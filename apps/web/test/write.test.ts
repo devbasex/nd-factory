@@ -11,12 +11,10 @@ import type { ReadTicket } from "../src/offline/sync.ts";
 import type { RouteId } from "../src/routes/route-table.ts";
 import {
   BLIND_KEY,
-  classifyDirect,
   createUnconfirmedStore,
   createWriter,
   deniedProjectOf,
   type DirectRecords,
-  type DirectVerdict,
   type SubmitContext,
   isUnappliedEnd,
   judgeReread,
@@ -27,10 +25,11 @@ import {
   type WriteOutcome,
   type WriterOptions,
 } from "../src/screens/shared/write.ts";
+import { classifyDirect, type DirectVerdict } from "../src/screens/shared/write-send.ts";
 import { testWrite } from "./offline/drafts.ts";
 
-// 画面の書き込み（#28 の詳細設計の「書き込み」）。操作の 3 つの区分で送り分け、直の送信の結果を 3 つに分け、
-// 結果の分からない送信を同じキーで送り直し、画面を離れても引き継ぐ
+// フロントの書き込み（#28 の詳細設計の「書き込み」）。操作の 3 つの区分で送り分け、直の送信の結果を 3 つに分け、
+// 結果の分からない送信を同じキーで送り直し、ページを離れても引き継ぐ
 
 const OWNER: SessionOwner = { userId: "usr_example-a", fingerprint: "fp-a" };
 
@@ -240,6 +239,11 @@ function deviceOf() {
 }
 
 describe("classifyDirect", () => {
+  it("GitHub の上限の 503 は、API が書く前に断ったものなので、送り直さずに理由を出せるよう拒否にする", () => {
+    expect(classifyDirect(itemFail(503, "github_rate_limited"), false)).toMatchObject({ kind: "rejected", status: 503, reason: "github_rate_limited", scope: "item" });
+    expect(classifyDirect(itemFail(503, "github_rate_limited"), true)).toMatchObject({ kind: "unknown", next: "stop" });
+  });
+
   it("初回のアイテムの成功で確定した", () => {
     expect(classifyDirect(itemOk({ id: "x" }), false)).toMatchObject({ kind: "confirmed", item: { ok: true, item: { id: "x" } } });
   });
@@ -252,7 +256,7 @@ describe("classifyDirect", () => {
   });
 
   it("in_progress・5xx・通信の失敗・HTTP 200 の response_invalid は確定したか分からず、送り直す", () => {
-    for (const reply of [itemFail(409, "in_progress"), whole(503, "unavailable"), NETWORK, INVALID]) {
+    for (const reply of [itemFail(409, "in_progress"), itemFail(503, "unavailable"), whole(503, "unavailable"), NETWORK, INVALID]) {
       expect(classifyDirect(reply, false)).toMatchObject({ kind: "unknown", next: "again" });
       expect(classifyDirect(reply, true)).toMatchObject({ kind: "unknown", next: "again" });
     }
@@ -366,7 +370,7 @@ describe("Writer.submit の送り分け", () => {
     expect(draft).toMatchObject({ operation: "approvals.answer", targetId: "a-1", projectId: "p-1", check });
     expect(draft.item).toMatchObject({ approval_id: "a-1", version: 3, material_digest: "d1g3st00", answer: "approved" });
     expect(draft.item["idempotency_key"]).toBe(draft.idempotencyKey);
-    // 押した後に画面の値が変わっても、置いたアイテムは変わらない
+    // 押した後にフロントの値が変わっても、置いたアイテムは変わらない
     check.version = 4;
     expect(draft.item["version"]).toBe(3);
   });
@@ -558,7 +562,7 @@ describe("Writer.submit の直の送信", () => {
     const { client, calls } = clientOf(() => whole(503, "unavailable"));
     const { writer } = writerOf(client, io);
     const outcome = await close(writer);
-    expect(outcome).toMatchObject({ kind: "unconfirmed", row: "unknown", checkAt: "R9", pending: { resend: "state_only" } });
+    expect(outcome).toMatchObject({ kind: "unconfirmed", row: "unknown", checkAt: "R28", pending: { resend: "state_only" } });
     expect(calls.filter((c) => c.name === "projects.archive")).toHaveLength(1);
   });
 
@@ -607,7 +611,7 @@ describe("Writer.submit の直の送信", () => {
     expect(outcome).not.toHaveProperty("tokenLost");
   });
 
-  it("画面を離れたら待ちを止め、記録を残す", async () => {
+  it("ページを離れたら待ちを止め、記録を残す", async () => {
     const { io } = ioOf();
     const records = recordsOf();
     const controller = new AbortController();
@@ -648,7 +652,7 @@ describe("冪等キーを持たず、2 回実行すると結果が変わり得�
   ])("%s では送り直さず、読み直しの結果を返す（受け入れ条件 11）", async (_name, reply) => {
     expect(classifyDirect(reply, false)).toMatchObject({ kind: "unknown" });
     const { writer, waits, records, calls } = setup(() => reply);
-    expect(await close(writer)).toMatchObject({ kind: "unconfirmed", row: "unknown", checkAt: "R9" });
+    expect(await close(writer)).toMatchObject({ kind: "unconfirmed", row: "unknown", checkAt: "R28" });
     expect(calls).toHaveLength(1);
     expect(waits).toEqual([]);
     expect([...records.rows.values()]).toMatchObject([{ operation: "projects.archive", phase: "stopped" }]);
@@ -689,7 +693,7 @@ describe("送った後にセッションが替わったとき（#290）", () => 
     ["初回の拒否", [itemFail(409, "version_mismatch")]],
     ["送り直しの成功", [NETWORK, itemOk({ id: "dlg-1", token: "tok" })]],
     ["送り直しの拒否", [NETWORK, itemFail(409, "version_mismatch")]],
-  ])("%sは画面へ渡さず、token も渡らない", async (_name, replies) => {
+  ])("%sはフロントへ渡さず、token も渡らない", async (_name, replies) => {
     const { writer, calls } = switching(replies);
     expect(await issue(writer)).toEqual({ kind: "aborted" });
     expect(calls).toHaveLength(replies.length);
@@ -733,7 +737,7 @@ describe("送った後にセッションが替わったとき（#290）", () => 
   });
 });
 
-// 端末のデータを使えないタブ（照合できない間）の押下。人に聞く前に画面が確かめる（press-check.ts）
+// 端末のデータを使えないタブ（照合できない間）の押下。人に聞く前にフロントが確かめる（press-check.ts）
 describe("照合できない間の押下", () => {
   const blindStore = () => storeOf({ records: null });
   const TEAM_OPS: OperationDef[] = [
@@ -789,7 +793,7 @@ describe("照合できない間の押下", () => {
     rows.push({ project_id: "p-2", team_id: "t-1", name: "acme-1" });
     expect(await createProject(writer)).toEqual({
       kind: "ask",
-      ask: { why: "found", words: "project", found: { name: "acme-1", createdAt: null, open: "/t/t-1?item=projects&project=p-2" } },
+      ask: { why: "found", words: "project", found: { name: "acme-1", createdAt: null, open: "/p/p-2/settings" } },
     });
     expect(calls).toHaveLength(1);
   });

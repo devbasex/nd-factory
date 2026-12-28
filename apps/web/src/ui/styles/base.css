@@ -1,0 +1,217 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--color-ground);
+  color: var(--color-text);
+  font-family: var(--font-family-base);
+  font-size: var(--font-size-body);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+/* 見出しと段落の余白は、ブラウザーの既定に任せずここで決める。上を広く下を狭くし、見出しを続く中身に寄せる */
+h1 {
+  font-size: var(--font-size-title);
+  margin-block: 0 var(--space-3);
+}
+h2 {
+  font-size: var(--font-size-section);
+  margin-block: var(--space-6) var(--space-2);
+}
+h3,
+h4 {
+  font-size: var(--font-size-body);
+  margin-block: var(--space-4) var(--space-1);
+}
+p,
+ul,
+ol,
+dl {
+  margin-block: var(--space-2);
+}
+a {
+  color: var(--color-link);
+}
+code,
+pre {
+  font-family: var(--font-family-mono);
+  font-size: inherit;
+}
+ul {
+  padding-inline-start: var(--space-6);
+}
+
+/* 押せる要素の最小の大きさは、ここの 1 か所で当てる（文中のリンクを除く） */
+button,
+input,
+select,
+textarea,
+summary,
+a:not(.nd-inline),
+[role="button"] {
+  min-inline-size: var(--size-target-min);
+  min-block-size: var(--size-target-min);
+}
+a:not(.nd-inline) {
+  display: inline-flex;
+  align-items: center;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button,
+input,
+select,
+textarea {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  padding-inline: var(--space-3);
+}
+/* iOS は 16px より小さい入力欄に触れると画面を拡大するので、スマートフォンの幅では入力欄だけを 16px に保つ */
+@media (max-width: 639px) {
+  input,
+  select,
+  textarea {
+    font-size: var(--font-size-input);
+  }
+}
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.nd-button {
+  transition: background-color var(--motion-color);
+}
+.nd-button[data-variant="primary"] {
+  background: var(--color-primary-bg);
+  color: var(--color-primary-text);
+}
+.nd-button[data-variant="approve"] {
+  background: var(--color-tone-approve-bg);
+  color: var(--color-tone-approve-text);
+}
+.nd-button[data-variant="danger"] {
+  background: var(--color-danger-bg);
+  color: var(--color-danger-text);
+}
+.nd-button:is(:disabled, [aria-disabled="true"]) {
+  background: var(--color-tone-neutral-bg);
+  color: var(--color-muted);
+}
+.nd-button-box {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-note {
+  font-size: var(--font-size-note);
+  color: var(--color-muted);
+}
+.nd-visually-hidden,
+.nd-skip:not(:focus) {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.nd-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+}
+/* URL が指していないパネルの題は h2 にするが、見た目は h1 とそろえる（ui/top-bar.tsx） */
+.nd-top h2 {
+  font-size: var(--font-size-title);
+  margin-block: 0 var(--space-3);
+}
+.nd-badge {
+  display: inline-flex;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-base);
+  font-size: var(--font-size-note);
+}
+.nd-badge[data-tone="waiting"] {
+  background: var(--color-tone-waiting-bg);
+  color: var(--color-tone-waiting-text);
+}
+.nd-badge[data-tone="running"] {
+  background: var(--color-tone-running-bg);
+  color: var(--color-tone-running-text);
+}
+.nd-badge[data-tone="done"] {
+  background: var(--color-tone-done-bg);
+  color: var(--color-tone-done-text);
+}
+.nd-badge[data-tone="stopped"] {
+  background: var(--color-tone-stopped-bg);
+  color: var(--color-tone-stopped-text);
+}
+.nd-badge[data-tone="failed"] {
+  background: var(--color-tone-failed-bg);
+  color: var(--color-tone-failed-text);
+}
+.nd-badge[data-tone="neutral"] {
+  background: var(--color-tone-neutral-bg);
+  color: var(--color-tone-neutral-text);
+}
+.nd-badge[data-tone="pending"] {
+  background: var(--color-tone-pending-bg);
+  color: var(--color-tone-pending-text);
+  border: 1px dashed currentColor;
+}
+/* 中身が変わっても幅の変わらない欄。幅の候補を data-longest に 1 行ずつ渡し、一番広い行に合わせる */
+.nd-steady {
+  display: inline-grid;
+  font-variant-numeric: tabular-nums;
+}
+.nd-steady::after {
+  content: attr(data-longest);
+  block-size: 0;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
+}
+.nd-pending {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-error {
+  color: var(--color-tone-failed-text);
+  background: var(--color-tone-failed-bg);
+  border-radius: var(--radius-base);
+  padding: var(--space-2) var(--space-3);
+}
+.nd-error > .nd-button-box + .nd-button-box {
+  margin-inline-start: var(--space-2);
+}
+/* 文の中のリンクは、リンクの色だと暗いテーマで地の色と見分けにくいので、文の色と下線で出す */
+.nd-error > .nd-inline {
+  color: inherit;
+}
+.nd-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-tone-stopped-bg);
+  color: var(--color-tone-stopped-text);
+}

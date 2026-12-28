@@ -3,20 +3,32 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { approvalEvidence } from "../src/approval-evidence.ts";
 import { EXIT_CODES } from "../src/exit-codes.ts";
+import { helpCatalog, helpPage } from "../src/help.ts";
 import type { OperationDef } from "../src/operation.ts";
+import { SECRET_TOOLS } from "../src/secret-tools.ts";
 import { type Settings, settingsSchema } from "../src/settings.ts";
 import type * as Artifacts from "./artifacts.ts";
 import { GenerateError } from "./generate-error.ts";
+import { missionScenarioList, readPluginFiles, secretToolsGuideFiles } from "./mission-scenarios.ts";
 
-// 形の正本から生成物を作る（設定の 3 つと、操作の表からの generated/*）。手で直すと次の check で差が出るため、直すのは正本の側だけにする
+// 形の正本から生成物を作る（設定の 3 つと、承認の証拠とヘルプの目次の JSON Schema と、操作の表からの generated/*）。手で直すと次の check で差が出るため、直すのは正本の側だけにする
 
 export const SCHEMA_PATH = "packages/contracts/schema/settings.schema.json";
+export const EVIDENCE_SCHEMA_PATH = "packages/contracts/schema/approval-evidence.schema.json";
+const HELP_SCHEMA_PATH = "packages/contracts/schema/help.schema.json";
+const HELP_PAGE_SCHEMA_PATH = "packages/contracts/schema/help-page.schema.json";
 export const EXAMPLE_PATH = "infra/settings.example.json";
 export const SETUP_DOC_PATH = "docs/operations/setup.md";
 
 export const GENERATED_DIR = "packages/contracts/generated";
 export const DUMMY_DIR = `${GENERATED_DIR}/dummy`;
+
+// ミッションシナリオの正本。操作の表と同じく、書き出す先でなくこのリポジトリのものを読む
+const MISSION_SCENARIOS_DIR = fileURLToPath(new URL("../data/mission-scenarios", import.meta.url));
+// シークレットの発行の手順などの文の正本。登録のページと同じ文を、手順書にも渡す
+const secretMessages = async (locale: "ja" | "en"): Promise<unknown> => JSON.parse(await readFile(new URL(`../../../apps/web/src/i18n/messages/${locale}/screens/secrets.json`, import.meta.url), "utf8"));
 
 export const EXIT_BEGIN = "<!-- exit-codes:begin -->";
 export const EXIT_END = "<!-- exit-codes:end -->";
@@ -27,8 +39,6 @@ const EXAMPLE: Settings = {
   prefix: "acme",
   environment: "test",
   login: { google: {} },
-  network: { vpc_cidr: "10.80.0.0/16" },
-  progress_db: { max_acu: 2 },
   budget: { monthly_usd: 30, scope: "tags" },
   ops: { notify_emails: [] },
 };
@@ -57,8 +67,13 @@ export function json(value: unknown): string {
   return `${spaced(JSON.parse(JSON.stringify(value)), "")}\n`;
 }
 
-function schemaText(): string {
-  return json(z.toJSONSchema(settingsSchema));
+/** generated/ の JSON の文字列。小さくするために字下げを除く。改行は残し、差分とマージを行ごとに保つ（#2952）。文字列の中の改行は \n と書かれるので、行の頭の空白は字下げだけである */
+export function flatJson(value: unknown): string {
+  return json(value).replace(/\n +/g, "\n");
+}
+
+function schemaText(schema: z.ZodType): string {
+  return json(z.toJSONSchema(schema));
 }
 
 function exampleText(): string {
@@ -106,7 +121,7 @@ async function readOrNull(path: string): Promise<string | null> {
 const SHOWN_PROBLEMS = 10;
 
 // 操作の表からの生成物。見本の照らしで外れれば何も書かずに投げる（終了コード 2）
-async function operationFiles(ops: readonly OperationDef[]): Promise<Array<[string, string]>> {
+export async function operationFiles(ops: readonly OperationDef[]): Promise<Array<[string, string]>> {
   // 操作の表とデータの読み込みの誤り（印の食い違い）も、ここで投げて終了コード 2 にするため、組む関数は呼ぶときに読む
   const a = await import("./artifacts.ts");
   const problems = [...a.checkExamples(ops), ...a.checkAfter(ops)];
@@ -129,15 +144,21 @@ function buildOperationFiles(a: typeof Artifacts, ops: readonly OperationDef[]):
   const dummies = ops.map((op) => [op.name, a.buildDummy(op)] as const);
   const index = Object.fromEntries(dummies.map(([name, doc]) => [name, doc === null ? null : `${name}.json`]));
   return [
-    [`${GENERATED_DIR}/operations.schema.json`, json(schemas)],
-    [`${GENERATED_DIR}/openapi.json`, json(a.buildOpenApi(ops))],
-    [`${GENERATED_DIR}/mcp-tools.json`, json(a.buildMcpTools(ops, schemas))],
-    [`${GENERATED_DIR}/routes.json`, json(a.buildRoutes(ops))],
-    [`${GENERATED_DIR}/reasons.json`, json(a.buildReasons(ops))],
-    [`${GENERATED_DIR}/pending.json`, json(a.buildPending(ops))],
-    [`${GENERATED_DIR}/input-fields.md`, a.buildInputFields(ops)],
-    [`${DUMMY_DIR}/index.json`, json(index)],
-    ...dummies.flatMap(([name, doc]): Array<[string, string]> => (doc === null ? [] : [[`${DUMMY_DIR}/${name}.json`, json(doc)]])),
+    [`${GENERATED_DIR}/operations.schema.json`, flatJson(schemas)],
+    [`${GENERATED_DIR}/openapi.json`, flatJson(a.buildOpenApi(ops))],
+    [`${GENERATED_DIR}/mcp-tools.json`, flatJson(a.buildMcpTools(ops, schemas))],
+    [`${GENERATED_DIR}/routes.json`, flatJson(a.buildRoutes(ops))],
+    [`${DUMMY_DIR}/index.json`, flatJson(index)],
+    ...dummies.flatMap(([name, doc]): Array<[string, string]> => (doc === null ? [] : [[`${DUMMY_DIR}/${name}.json`, flatJson(doc)]])),
+  ];
+}
+
+// 一覧はフロントが、ファイルの中身は nd ランタイムが読む。フロントに手順書の本文を束ねないよう、ファイルを分ける
+async function missionScenarioFiles(): Promise<Array<[string, string]>> {
+  const files = { ...(await readPluginFiles(MISSION_SCENARIOS_DIR)), ...(await secretToolsGuideFiles(SECRET_TOOLS, secretMessages)) };
+  return [
+    [`${GENERATED_DIR}/mission-scenarios.json`, flatJson(missionScenarioList(files))],
+    [`${GENERATED_DIR}/mission-scenario-files.json`, flatJson(files)],
   ];
 }
 
@@ -163,8 +184,9 @@ export async function generateArtifacts(root: string, mode: Mode): Promise<strin
   return generateArtifactsFor(root, mode, OPERATIONS);
 }
 
-// 操作の表を渡して生成する。generateArtifacts は操作の表（OPERATIONS）でこれを呼び、テストは表を変えて呼ぶ
-export async function generateArtifactsFor(root: string, mode: Mode, ops: readonly OperationDef[]): Promise<string[]> {
+// 操作の表を渡して生成する。generateArtifacts は操作の表（OPERATIONS）でこれを呼び、テストは表を変えて呼ぶ。
+// 操作の表の組み立ては 1 回に 1 秒を超えるので、ファイルの扱いだけを見るテストは、組み立て済みの結果を返す関数を build に渡す
+export async function generateArtifactsFor(root: string, mode: Mode, ops: readonly OperationDef[], build: typeof operationFiles = operationFiles): Promise<string[]> {
   const currentSetup = await readOrNull(join(root, SETUP_DOC_PATH));
   let setupWanted: string | null;
   try {
@@ -175,10 +197,14 @@ export async function generateArtifactsFor(root: string, mode: Mode, ops: readon
     else throw e;
   }
   const wanted: Array<[string, string | null]> = [
-    [SCHEMA_PATH, schemaText()],
+    [SCHEMA_PATH, schemaText(settingsSchema)],
     [EXAMPLE_PATH, exampleText()],
     [SETUP_DOC_PATH, setupWanted],
-    ...(await operationFiles(ops)),
+    [EVIDENCE_SCHEMA_PATH, schemaText(approvalEvidence)],
+    [HELP_SCHEMA_PATH, schemaText(helpCatalog)],
+    [HELP_PAGE_SCHEMA_PATH, schemaText(helpPage)],
+    ...(await missionScenarioFiles()),
+    ...(await build(ops)),
   ];
   const stale = await staleDummies(root, new Set(wanted.map(([rel]) => rel)));
 

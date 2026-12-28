@@ -1,0 +1,19 @@
+{
+  "features": {
+    "F27": "手元の会話を読む操作（#399）",
+    "F28": "手元の問いに答える操作（#400）"
+  },
+  "operations": {
+    "machine_downloads.list": {},
+    "local_sessions.list": {},
+    "local_messages.list": {},
+    "local_inputs.list": {},
+    "local_inputs.create": { "sameTarget": "item" },
+    "local_input_images.create": { "sameTarget": "item" },
+    "local_inputs.withdraw": { "sameTarget": ["input_id"] },
+    "local_inputs.interrupt": { "sameTarget": "item" },
+    "machine.local_messages.create": { "pending": true },
+    "machine.local_inputs.list": { "pending": true },
+    "machine.local_input_results.create": { "pending": true }
+  }
+}

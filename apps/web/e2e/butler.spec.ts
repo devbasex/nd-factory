@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { waitingList } from "./support/panel.ts";
 
 // バトラーに替える（#1445。docs/nd-factory/detail/decisions.md の「バトラーに替える」）。
 // バトラーの会話（role: butler）は人が話す会話でないので会話の一覧に出さず、バトラー待ちの依頼は人の「承認待ち・問い合わせ」に出さない
@@ -43,8 +44,8 @@ test("会話の一覧に、オーガナイザーの会話は出て、バトラ�
 
 test("バトラー待ちの依頼は、人の「承認待ち・問い合わせ」に並ばない", async ({ page }) => {
   await open(page, "/approvals");
-  const main = page.locator("main");
-  await expect(main.locator(`[data-row="${String(OPEN["approval_id"])}"]`)).toBeVisible();
-  await expect(main.locator(`[data-row="${String(HELD["approval_id"])}"]`)).toHaveCount(0);
-  await expect(main).not.toContainText("バトラーが捌いている問い");
+  const list = waitingList(page);
+  await expect(list.locator(`[data-row="${String(OPEN["approval_id"])}"]`)).toBeVisible();
+  await expect(list.locator(`[data-row="${String(HELD["approval_id"])}"]`)).toHaveCount(0);
+  await expect(list).not.toContainText("バトラーが捌いている問い");
 });

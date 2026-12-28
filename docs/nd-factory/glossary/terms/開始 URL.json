@@ -1,0 +1,7 @@
+{
+  "term": "開始 URL",
+  "identifier": "start_url",
+  "context": "project",
+  "meaning": "AWS の SSO（IAM Identity Center）にログインするときの入口の URL（start URL。例 `https://<名前>.awsapps.com/start`）。シークレットの登録では、SSO のリージョンと組にして `AWS_CONFIG_FILE` の設定ファイルの中身の代わりに送る。シークレットの値として扱い、応答・記録・ログに出さない",
+  "source": "docs/nd-factory/detail/secrets.md"
+}

@@ -6,6 +6,7 @@ import { heartbeatRequest } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { OUTDATED_FILE, REREGISTER_FLAG_FILE, SEND_AT_FILE } from "../src/client.ts";
 import { initCommand } from "../src/keys.ts";
+import { STOP_FILE } from "../src/pc-stops.ts";
 import { readSecretLine, registerCommand } from "../src/register.ts";
 import { readState, writeState } from "../src/state.ts";
 import { fakeIo, MACHINE_ID, NEW_TOKEN, reply, startServer, TOKEN, type FakeServer } from "./support.ts";
@@ -187,6 +188,15 @@ describe("registerCommand", () => {
     server = await startServer((_req, res) => reply(res, 200, { request_interval_seconds: 60 }));
     expect((await register({ api: server.origin, yes: true })).code).toBe(0);
     expect((await readState(dir))!.machine_id).toBe(MACHINE_ID);
+  });
+
+  it("解除された PC を登録し直すと、解除で止めた印を引き継がない（#3001）", async () => {
+    await initKey();
+    await writeState(dir, { ...(await readState(dir))!, machine_id: MACHINE_ID, machine_state: "deleted" });
+    await writeFile(join(dir, STOP_FILE), "{}");
+    server = await startServer((_req, res) => reply(res, 200, { request_interval_seconds: 60 }));
+    expect((await register({ api: server.origin, yes: true })).code).toBe(0);
+    await expect(stat(join(dir, STOP_FILE))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("401 は理由を出して終了コード 1", async () => {

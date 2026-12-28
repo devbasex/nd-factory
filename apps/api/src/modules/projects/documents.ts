@@ -1,5 +1,6 @@
 import { DEFAULT_DOC_PATHS, DOCUMENT_MAX_BYTES, documentOutline, OUTLINE_FILE, type OutlineNode } from "@nd-factory/contracts/document-outline";
-import type { OPERATIONS } from "@nd-factory/contracts/operations";
+import { imageTypeOf } from "@nd-factory/contracts/image-type";
+import { IMAGE_MAX_BYTES, type OPERATIONS } from "@nd-factory/contracts/operations";
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import { repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { repoPath } from "@nd-factory/contracts/values";
@@ -9,11 +10,11 @@ import { formatOf, titleOf } from "@nd-factory/core/document-title";
 import { failed } from "../teams/rules.ts";
 import type { ByteCache } from "./byte-cache.ts";
 import { excerptOf, foldedOf, searchableOf } from "./document-search.ts";
-import { type ContentsScope, type GithubContents, GithubContentsError } from "./github-app.ts";
+import { type ContentsScope, type GithubApp, type GithubContents, GithubContentsError } from "./github-app.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { loadAll, projectPk } from "./rows.ts";
 
-// documents.list・documents.get・documents.search（docs/nd-factory/detail/documents.md）。
+// documents.list・documents.get・documents.image・documents.search（docs/nd-factory/detail/documents.md）。
 // リポジトリの中身は GitHub が正本で、表にも S3 にも置かない。控えるのは、内容で決まる ID（コミット・ツリー・本文）で引くものだけ
 
 type ListOp = Extract<(typeof OPERATIONS)[number], { name: "documents.list" }>;
@@ -265,9 +266,8 @@ function entriesOf(files: readonly File[], outline: readonly OutlineNode[] | nul
   return outline === null ? { listed: rest, rest: [] } : { listed, rest };
 }
 
-function isWithin(path: string, places: readonly string[]): boolean {
-  return formatOf(path) !== null && places.some((place) => path.startsWith(directoryOf(place)));
-}
+const isInPlaces = (path: string, places: readonly string[]): boolean => places.some((place) => path.startsWith(directoryOf(place)));
+const isWithin = (path: string, places: readonly string[]): boolean => formatOf(path) !== null && isInPlaces(path, places);
 
 // GitHub を読む前に、登録したリポジトリかと、App が今そのリポジトリを読めるかを確かめる。控えた中身も、その後にだけ使う
 async function reading(
@@ -283,12 +283,12 @@ async function reading(
 
 // App が今そのリポジトリを読めるかを確かめてから読む。GitHub の断りは理由にして返す
 export async function readingAt(
-  deps: ProjectModuleDeps,
+  deps: { readonly github?: Pick<GithubApp, "contents"> | null },
   { installation_id, github_repo }: Pick<RepositoryRow, "installation_id" | "github_repo">,
   scope: ContentsScope,
   read: (github: GithubContents) => Promise<HandlerOutput>,
 ): Promise<HandlerOutput> {
-  if (deps.github === null) return refuse("documents_unreadable");
+  if (deps.github == null) return refuse("documents_unreadable");
   try {
     return await read(await deps.github.contents(installation_id, github_repo, scope));
   } catch (error) {
@@ -391,9 +391,12 @@ export async function blobTextOf(github: GithubContents, blob: Readonly<Record<s
   return text === null ? { refused: "document_not_text" } : { text };
 }
 
+type ImageOp = Extract<(typeof OPERATIONS)[number], { name: "documents.image" }>;
+type DocumentImage = Extract<ResultOf<ImageOp>, { ok: true }>["item"];
+
 type Opened = { readonly project_id: string; readonly repository: string; readonly commit: string; readonly pull_request?: number };
 
-export function createDocumentHandlers(deps: ProjectModuleDeps, cache: ByteCache): Readonly<Record<"documents.list" | "documents.get" | "documents.search", Handler>> {
+export function createDocumentHandlers(deps: ProjectModuleDeps, cache: ByteCache): Readonly<Record<"documents.list" | "documents.get" | "documents.image" | "documents.search", Handler>> {
   // 開いている版の Pull Request が変えた、文書の置き場の外の文書か。一覧を返した関数の控えが無ければ、GitHub に聞き直す
   const isChangedOutside = async (github: GithubContents, repository: RepositoryRow, { commit, pull_request: pull }: Opened, path: string): Promise<boolean> => {
     if (pull === undefined || formatOf(path) === null) return false;
@@ -421,6 +424,28 @@ export function createDocumentHandlers(deps: ProjectModuleDeps, cache: ByteCache
         if (found === null) return refuse("version_not_found");
         const result: SearchResult = { project_id: item.project_id, repository: repository.github_repo, commit, ...searchIn(found, item.query) };
         return { result: { ok: true, item: result }, writes: [] };
+      });
+    },
+
+    "documents.image": async (raw, ctx) => {
+      const item = raw as Opened & { readonly path: string };
+      const { commit, path, pull_request: pull } = item;
+      return reading(deps, ctx.db, item, scopeOf(pull), async (github, repository) => {
+        const media_type = imageTypeOf(path);
+        if (media_type === null) return refuse("document_not_found");
+        // 文書と同じく、置き場の中か、開く版の Pull Request が変えたものだけを見せる
+        if (!isInPlaces(path, placesOf(repository))) {
+          const head = pull === undefined ? null : await headOf(github, { expression: commit, branch: null, pull }, []);
+          if (head?.pull?.changed.includes(path) !== true) return refuse("document_not_found");
+        }
+        const found = await github.query("file: object(expression: $expression) { ... on Blob { oid byteSize } }", ", $expression: String!", { expression: `${commit}:${path}` });
+        const { oid, byteSize } = recordOf(found["file"]);
+        if (typeof oid !== "string" || Number(byteSize) === 0) return refuse("document_not_found");
+        if (Number(byteSize) > IMAGE_MAX_BYTES) return refuse("document_too_large");
+        // GitHub は base64 を行で折って返す
+        const data = textOf((await github.get(`/git/blobs/${oid}`))["content"]).replaceAll("\n", "");
+        const image: DocumentImage = { project_id: item.project_id, repository: repository.github_repo, commit, path, media_type, data };
+        return { result: { ok: true, item: image }, writes: [] };
       });
     },
 

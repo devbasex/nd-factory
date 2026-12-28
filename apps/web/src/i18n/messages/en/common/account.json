@@ -1,0 +1,89 @@
+{
+  "errors": {
+    "reason": {
+      "last_login": "This is your last sign-in method, so it cannot be removed. Link another one first",
+      "login_delete_in_progress": "Another sign-in method is being unlinked. Try again after it finishes",
+      "link_invalid": "The connection is no longer valid. Start connecting again",
+      "already_linked": "This account is already connected. Choose another account at the IdP",
+      "account_unidentifiable": "This account does not share an email address, so it cannot be connected. Share the email address at the IdP or choose another account",
+      "login_not_movable": "The sign-in method cannot be merged because the other user still has teams, PCs, or other data",
+      "first_signin": "This is your first sign-in. Choose whether to start new",
+      "result_unknown": "Could not confirm whether the sign-in method was unlinked. Check \"Account\" in the settings",
+      "delegation_ended": "Stopped because its personal access token ended",
+      "too_many_teams": "You belong to too many teams to delete your account at once. Leave some teams first"
+    }
+  },
+  "operations": {
+    "users_update": "Change your account settings",
+    "notices_mark_read": "Mark a notice as read",
+    "users_delete": "Delete account"
+  },
+  "fields": {
+    "delegations_create": {
+      "client_name": {
+        "label": "Client name",
+        "required": "Enter the client name",
+        "tooLong": "The client name is too long",
+        "invalid": "Enter the client name again"
+      },
+      "kind": {
+        "label": "Kind of operations",
+        "required": "Choose the kind of operations",
+        "invalid": "Choose the kind of operations again"
+      },
+      "project_ids": {
+        "label": "Projects",
+        "required": "Choose at least one project",
+        "tooFew": "Choose at least one project",
+        "tooMany": "Too many projects",
+        "invalid": "Choose the projects again"
+      },
+      "expires_at": {
+        "label": "Expiry",
+        "required": "Choose the expiry",
+        "invalid": "Choose the expiry again"
+      }
+    },
+    "delegations_revoke": {
+      "reason": {
+        "label": "Reason for revoking (optional)",
+        "required": "Enter a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Enter the reason again"
+      }
+    },
+    "users_update": {
+      "display_name": {
+        "label": "Display name",
+        "tooLong": "The display name is too long",
+        "invalid": "Rewrite the display name"
+      },
+      "locale": {
+        "label": "Language",
+        "required": "Choose a language",
+        "invalid": "Choose the language again"
+      },
+      "conversation_language": {
+        "label": "Conversation language",
+        "invalid": "Choose the conversation language again"
+      },
+      "time_zone": {
+        "label": "Time zone",
+        "required": "Choose a time zone",
+        "tooLong": "The time zone name is too long",
+        "invalid": "Choose the time zone again"
+      },
+      "color_theme": {
+        "label": "Color theme",
+        "invalid": "Choose the color theme again"
+      }
+    },
+    "notification_targets_create": {
+      "webhook_url": {
+        "label": "Slack Incoming Webhook URL",
+        "required": "Enter the URL",
+        "invalid": "Enter a URL that starts with https://hooks.slack.com/services/"
+      }
+    }
+  }
+}

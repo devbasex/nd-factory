@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
-import { awaitsChoice, closableNotice, commandTerminal, interruptResponse, settleTerminal, terminalAwaitsChoice, terminalDraft, typeCommand } from "../src/terminal.ts";
+import { awaitsChoice, choiceKind, closableNotice, commandTerminal, interruptResponse, settleTerminal, terminalAwaitsChoice, terminalDraft, typeCommand } from "../src/terminal.ts";
 
 const DIALOG = [" Try the new fullscreen renderer?", "", "   Flicker-free output", "", " ❯ 1. Yes", "   2. Not now", ""].join("\n");
 // Claude Code 2.1.349 の、フォルダの信頼の画面
@@ -43,6 +43,29 @@ describe("端末が選択画面の答えを待っているか", () => {
   });
 });
 
+describe("選択画面の種類（#2504）", () => {
+  // 別の PC で再開した会話で出る、アカウントの確認。見出しのほかの文と選択肢は作り物
+  const ACCOUNT = ["──────────", " This session belongs to another account", " ops@example.com", "", " ❯ Continue", "   Change login", "", " enter to confirm · esc to cancel"].join("\n");
+
+  it.each([
+    ["account", ACCOUNT],
+    ["trust", TRUST],
+    ["trust", "Do you trust the files in this folder?\n❯ 1. Yes, proceed\n  2. No, exit"],
+    ["permission", PERMISSION],
+    ["permission", "Do you want to make this edit to app.ts?\n❯ 1. Yes\n  2. No"],
+    ["other", DIALOG],
+    [null, PROMPT],
+  ])("%s と見分ける", (kind, screen) => {
+    expect(choiceKind(screen)).toBe(kind);
+  });
+
+  it("コマンドや前の会話にほかの種類の語があっても、選択肢に近い問いで決める", () => {
+    const command = ["──────────", " Bash command", "   This session belongs to another account", "   Yes, I trust this folder", " Do you want to proceed?", " ❯ 1. Yes", "   2. Yes, and don't ask again for: echo this session belongs to another account", "   3. No"].join("\n");
+    expect(choiceKind(command)).toBe("permission");
+    expect(choiceKind(`Do you want to proceed?\n──────────\n${DIALOG}`)).toBe("other");
+  });
+});
+
 describe("閉じてよいお知らせを Esc で閉じる（#973）", () => {
   it("決めるキーの案内が esc to close の選択画面は、文言を知らない版のお知らせでも閉じてよい", () => {
     expect(closableNotice(AUTOCOMPACT)).toBe(true);
@@ -77,19 +100,19 @@ describe("閉じてよいお知らせを Esc で閉じる（#973）", () => {
 
   it("お知らせは Esc を 1 回送って閉じ、入力欄に変われば、答えを待っていないとする", async () => {
     const { tmux, keys } = terminalOf(AUTOCOMPACT, PROMPT);
-    expect(await settleTerminal(tmux, "organizer", noWait)).toBe(false);
+    expect(await settleTerminal(tmux, "organizer", noWait)).toBeNull();
     expect(keys).toEqual(["Escape"]);
   });
 
   it("閉じても閉じきれなかったときと、Esc を送れなかったときは、答えを待っているとして人へ回す", async () => {
-    expect(await settleTerminal(terminalOf(AUTOCOMPACT, null).tmux, "organizer", noWait)).toBe(true);
-    expect(await settleTerminal(terminalOf(AUTOCOMPACT, PROMPT, 1).tmux, "organizer", noWait)).toBe(true);
+    expect(await settleTerminal(terminalOf(AUTOCOMPACT, null).tmux, "organizer", noWait)).toBe("other");
+    expect(await settleTerminal(terminalOf(AUTOCOMPACT, PROMPT, 1).tmux, "organizer", noWait)).toBe("other");
   });
 
   it("許可と信頼の確認には何も送らず、答えを待っているとする", async () => {
-    for (const screen of [PERMISSION, TRUST, DIALOG]) {
+    for (const [screen, kind] of [[PERMISSION, "permission"], [TRUST, "trust"], [DIALOG, "other"]] as const) {
       const { tmux, keys } = terminalOf(screen, PROMPT);
-      expect(await settleTerminal(tmux, "organizer", noWait)).toBe(true);
+      expect(await settleTerminal(tmux, "organizer", noWait)).toBe(kind);
       expect(keys).toEqual([]);
     }
   });
@@ -100,15 +123,15 @@ describe("閉じてよいお知らせを Esc で閉じる（#973）", () => {
   it("バトラーの端末も、オーガナイザーと同じ決まりで、esc to close の案内は Esc を 1 回送って閉じる（#1473）", async () => {
     expect(closableNotice(CLOUD_MEMORY)).toBe(true);
     const { tmux, keys, targets } = terminalOf(CLOUD_MEMORY, PROMPT);
-    expect(await settleTerminal(tmux, "butler", noWait)).toBe(false);
+    expect(await settleTerminal(tmux, "butler", noWait)).toBeNull();
     expect(keys).toEqual(["Escape"]);
     expect(new Set(targets)).toEqual(new Set(["butler"]));
   });
 
   it("バトラーの端末の許可と信頼の確認には何も送らず、答えを待っているとする（#1473）", async () => {
-    for (const screen of [PERMISSION, TRUST]) {
+    for (const [screen, kind] of [[PERMISSION, "permission"], [TRUST, "trust"]] as const) {
       const { tmux, keys, targets } = terminalOf(screen, PROMPT);
-      expect(await settleTerminal(tmux, "butler", noWait)).toBe(true);
+      expect(await settleTerminal(tmux, "butler", noWait)).toBe(kind);
       expect(await terminalAwaitsChoice(tmux, "butler")).toBe(true);
       expect(keys).toEqual([]);
       expect(new Set(targets)).toEqual(new Set(["butler"]));
@@ -188,8 +211,8 @@ describe("許す命令を端末へ打ち込む（#1492）", () => {
 // NOTE: 現状固定（#1822 のリファクタリングの前に、端末へ打つシェルの手順の振る舞いを固定する）。
 // 偽の tmux を PATH に置き、本物の sh で手順を動かす。会話のプロセスはこのテストのプロセス、端末のプロセスはその親にする
 describe.skipIf(process.platform !== "linux")("端末へ打つシェルの手順（現状固定）", () => {
-  /** 偽の tmux。端末のプロセスは pane、Escape を受けたら印のファイルを消す */
-  async function runScript(call: (sh: CommandRunner, marker: string, pid: number) => Promise<unknown>, opts: { pane: number; marker: boolean }): Promise<{ result: unknown; keys: string[] }> {
+  /** 偽の tmux。端末のプロセスは pane、Escape を受けたら印のファイルを消す。sleep も偽物で待たず、startsAfter 回目に印を置く（応答の始まりの代わり） */
+  async function runScript(call: (sh: CommandRunner, marker: string, pid: number) => Promise<unknown>, opts: { pane: number; marker: boolean; startsAfter?: number }): Promise<{ result: unknown; keys: string[] }> {
     const dir = await mkdtemp(join(tmpdir(), "nd-terminal-"));
     try {
       const log = join(dir, "keys.log");
@@ -200,6 +223,8 @@ describe.skipIf(process.platform !== "linux")("端末へ打つシェルの手順
         `#!/bin/sh\nshift 2\ncase "$1" in display-message) echo ${opts.pane} ;; send-keys) echo "$*" >> "${log}"; case "$*" in *Escape*) rm -f "${marker}" ;; esac ;; esac\n`,
       );
       await chmod(join(dir, "tmux"), 0o755);
+      await writeFile(join(dir, "sleep"), `#!/bin/sh\necho . >> "${dir}/sleeps"\n[ "$(wc -l < "${dir}/sleeps")" -ne ${opts.startsAfter ?? 0} ] || echo 2 > "${marker}"\n`);
+      await chmod(join(dir, "sleep"), 0o755);
       const sh: CommandRunner = (args) =>
         new Promise((resolve) => {
           const replaced = args.map((a) => (a.endsWith(".working") ? marker : a));
@@ -224,6 +249,12 @@ describe.skipIf(process.platform !== "linux")("端末へ打つシェルの手順
   it("応答を止める手順は、会話のプロセスが端末の下に無ければ何も送らず、印が無ければもう終わっていたとする", async () => {
     expect(await runScript((sh) => interruptResponse(sh, notice), { pane: 999_999_999, marker: true })).toEqual({ result: null, keys: [] });
     expect(await runScript((sh) => interruptResponse(sh, notice), { pane: process.ppid, marker: false })).toEqual({ result: "failed", keys: [] });
+  });
+
+  it("渡ったばかりの文の応答は、始まる印を待ってから止める。上限を過ぎても始まらなければ、何も打たずに、止めるものが無かったとする（#2375）", async () => {
+    const stopStarting = (sh: CommandRunner) => interruptResponse(sh, notice, true);
+    expect(await runScript(stopStarting, { pane: process.ppid, marker: false, startsAfter: 3 })).toEqual({ result: "delivered", keys: ["send-keys -t session -X cancel", "send-keys -t session Escape"] });
+    expect(await runScript(stopStarting, { pane: process.ppid, marker: false })).toEqual({ result: "failed", keys: [] });
   });
 
   it("命令を打つ手順は、会話のプロセスが端末の下にあり印が無ければ、さかのぼりを抜けて文字のまま打ってから Enter を打つ", async () => {

@@ -1,12 +1,27 @@
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { Duplex, PassThrough } from "node:stream";
+import { CHANNEL_PROTOCOL } from "@nd-factory/contracts/runtime-channel";
 import { containerMain } from "../../src/container-main.ts";
 import type { CommandRunner } from "../../src/command.ts";
+import type { DockerOperationDeps } from "../../src/docker-operations/area.ts";
 import type { EditorExec } from "../../src/editor.ts";
+import { sha256Hex as digestOf } from "../../src/tail.ts";
 
 // 偽の Docker の中の nd ランタイムのコンテナ。`docker cp` で入れたファイルを持ち、`docker exec -i` で、本物のコンテナの部分
 // （containerMain）を同じプロセスで動かす。`containers` は名前ごとのコンテナで、ほかのコンテナも置ける
+
+/** ログインの待ちのコンテナと開発コンテナと、セッションのコンテナの操作を使わないテストの、Docker の決めた操作の相手 */
+export const noOperationTargets: Pick<DockerOperationDeps, "loginContainers" | "devContainers" | "sessionParts" | "openShell" | "stream"> = {
+  openShell: () => Promise.reject(new Error("使わない")),
+  stream: () => { throw new Error("使わない"); },
+  loginContainers: { authArgs: () => Promise.reject(new Error("使わない")), authHoldArgs: () => Promise.reject(new Error("使わない")), authExecArgs: () => [], authHolds: async () => [] },
+  devContainers: { scan: async () => null, run: async () => null },
+  sessionParts: { containersAllowed: () => false, dir: "/nonexistent", bundlePath: "/nonexistent", files: () => Promise.reject(new Error("使わない")), published: null, values: () => { throw new Error("使わない"); } },
+};
+
+/** Docker の決めた操作を頼まないテストの、仕事の実装へ渡すもの */
+export const noOperate = (): Promise<never> => Promise.reject(new Error("決めた操作を頼んだ"));
 
 type FakeContainerState = { running: boolean; labels: Record<string, string>; image: string };
 
@@ -56,7 +71,8 @@ export function fakePartDocker(volume: string): FakePartDocker {
         const listed = [...fake.containers].filter(([, c]) => wanted.every(([name, value]) => c.labels[name] === value));
         return ok(listed.map(([name, c]) => `id-${name} ${c.running ? "running" : "exited"}\n`).join(""));
       }
-      if (command === "rm") fake.containers.delete(target);
+      // 名前でも、`container inspect` が返す ID でも消せる
+      if (command === "rm") fake.containers.delete(target.replace(/^id-/, ""));
       if (command === "start") fake.containers.get(target)!.running = true;
       if (command === "cp") copied = rest[0]!;
       return ok();
@@ -88,5 +104,24 @@ export const speaking =
     for await (const line of createInterface({ input: stdin })) {
       const message = JSON.parse(line) as { id: number; method?: string };
       if (message.method !== undefined && reply !== undefined) stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: message.id, result: reply })}\n`);
+    }
+  };
+
+/** 空の収集の結果 */
+const EMPTY_COLLECTED = { op: "collect", containers: [], sessions: [], statuses: [], reads: [], questions: [], messages: [] };
+
+/**
+ * コンテナの部分の代わりに、`jobs` の仕事を名乗り、頼みごとに `reply` の答えを返す相手。`reply` が undefined を返した頼みには答えない。
+ * 収集には空の結果を返す
+ */
+export const replying =
+  (jobs: readonly string[], reply: (method: string) => { result: unknown } | { error: { code: number; message: string } } | undefined): NonNullable<FakePartDocker["agent"]> =>
+  async ({ stdin, stdout, scriptPath }) => {
+    const params = { sha256: digestOf(await readFile(scriptPath, "utf8")), protocol: CHANNEL_PROTOCOL, jobs };
+    stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "hello", params })}\n`);
+    for await (const line of createInterface({ input: stdin })) {
+      const { id, method } = JSON.parse(line) as { id: number; method?: string };
+      const answer = method === undefined ? undefined : (reply(method) ?? (method === "collect" ? { result: EMPTY_COLLECTED } : undefined));
+      if (answer !== undefined) stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, ...answer })}\n`);
     }
   };

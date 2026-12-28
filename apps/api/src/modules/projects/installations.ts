@@ -1,17 +1,19 @@
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { githubFlowCodec, githubFlowKey, type GithubFlowRow, githubInstallationCodec, githubInstallationKey, type GithubInstallationRow } from "@nd-factory/contracts/rows/projects";
+import { type Principal, selfOf } from "@nd-factory/core/auth";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newIdempotencyKey } from "@nd-factory/core/ids";
 import { READERS_MAX } from "@nd-factory/contracts/operations";
+import { areRepositoriesDeferred, isPlanning } from "../operate.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
 import { type GithubApp, GithubContentsError, type Installation } from "./github-app.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { load, loadAll, type Loaded, loadProject, ownedTeam, personOf, repositoriesOf } from "./rows.ts";
 
-// GitHub App の導入の 4 操作。結ぶ流れは 始める → 戻りを確かめる → 結ぶ（docs/nd-factory/detail/users-and-teams.md の「プロジェクトとリポジトリ」）。
+// GitHub App の導入の 4 操作。結ぶ流れは 始める → 戻りを確かめる → 結ぶ（docs/nd-factory/detail/projects.md の「プロジェクトとリポジトリ」）。
 // ログには結果の種類だけを出す（認可コード・token・リポジトリの名前は出さない）
 
 // 取引の期限。GitHub で組織を選んで App を入れる間を含む
@@ -24,21 +26,24 @@ const FLOW_INVALID = { result: failed(409, "github_flow_invalid") };
 
 type FlowItem = { readonly team_id: Id<"team">; readonly state: string };
 
+// 流れを始めたセッションの列。ミッションの証明はサインインを持たないので、ミッションのセッションに結ぶ（Cognito の sub は UUID で、"mission" と重ならない）
+function flowSessionOf(principal: Principal): Pick<GithubFlowRow, "user_id" | "session_sub" | "session_id"> {
+  const self = selfOf(principal);
+  return { user_id: self.userId, session_sub: self.kind === "human" ? self.cognitoSub : "mission", session_id: self.sessionId ?? "unknown" };
+}
+
 // 始めた人の、始めたセッションの、そのチームの、期限の内の取引だけを返す
 async function openFlow(deps: ProjectModuleDeps, ctx: HandlerContext, { team_id, state }: FlowItem): Promise<Loaded<GithubFlowRow> | null> {
-  const { principal } = ctx;
-  if (principal.kind !== "human") throw new Error("人の主体だけが呼べる操作");
+  const mine = flowSessionOf(ctx.principal);
   const flow = await load(ctx.db, githubFlowCodec, githubFlowKey({ team_id, flow_id: state }));
-  const mine = flow !== null && flow.row.user_id === principal.userId && flow.row.session_sub === principal.cognitoSub && flow.row.session_id === principal.sessionId;
-  return mine && Date.parse(flow.row.expires_at) > deps.clock.epochMs() ? flow : null;
+  if (flow === null || flow.row.user_id !== mine.user_id || flow.row.session_sub !== mine.session_sub || flow.row.session_id !== mine.session_id) return null;
+  return Date.parse(flow.row.expires_at) > deps.clock.epochMs() ? flow : null;
 }
 
 export const installationsStartHandler =
   (deps: ProjectModuleDeps): Handler =>
   async (raw, ctx) => {
     const { team_id } = raw as { team_id: Id<"team"> };
-    const { principal } = ctx;
-    if (principal.kind !== "human") throw new Error("人の主体だけが呼べる操作");
     if (deps.github === null) return refuse("github_app_unconfigured");
     const owned = await ownedTeam(ctx, team_id);
     if (!owned.ok) return owned.refused;
@@ -47,9 +52,7 @@ export const installationsStartHandler =
     const row = rowToCreate(githubFlowCodec, {
       flow_id: state,
       team_id,
-      user_id: principal.userId,
-      session_sub: principal.cognitoSub,
-      session_id: principal.sessionId,
+      ...flowSessionOf(ctx.principal),
       expires_at: new Date(expiresMs).toISOString(),
       expire_at: expireAtSeconds(expiresMs),
       version: 1,
@@ -208,10 +211,16 @@ export type AllowedRepository = { readonly installationId: number; readonly repo
 
 const ALLOWED = Symbol("projects.allowed-repositories");
 
+/**
+ * リポジトリの確かめを確定に任せるか。セッションの AI が出した案を受けるときと、GitHub App の無い設置で案を受けるときは、
+ * 導入もリポジトリの名前も確かめず、確定のときに同じ操作が確かめる
+ */
+export const defersRepositories = ({ github }: Pick<ProjectModuleDeps, "github">, ctx: HandlerContext): boolean => areRepositoriesDeferred(ctx) || (github === null && isPlanning(ctx));
+
 // その人がそのチームへ登録できるリポジトリ。鍵は小文字の名前（GitHub は名前の大文字小文字を区別しない）。1 つの要求の要素どうしで使い回す
-export function allowedRepositories(deps: ProjectModuleDeps, ctx: HandlerContext, teamId: string, person: string): Promise<ReadonlyMap<string, AllowedRepository>> {
+export function allowedRepositories(deps: Pick<ProjectModuleDeps, "github">, ctx: HandlerContext, teamId: string, person: string): Promise<ReadonlyMap<string, AllowedRepository>> {
   const { github } = deps;
-  if (github === null) return Promise.resolve(new Map());
+  if (github === null || defersRepositories(deps, ctx)) return Promise.resolve(new Map());
   const shared = (ctx.requestScope.get(ALLOWED) ?? new Map()) as Map<string, Promise<ReadonlyMap<string, AllowedRepository>>>;
   ctx.requestScope.set(ALLOWED, shared);
   const key = `${teamId}/${person}`;

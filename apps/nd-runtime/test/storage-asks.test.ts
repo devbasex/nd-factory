@@ -20,8 +20,10 @@ import {
   type StorageCandidate,
   type StorageDecisionLine,
 } from "../src/storage-asks.ts";
+import { createStorageMonitor } from "../src/storage.ts";
 import { createStorageCleaner, startsStopped, storageCap } from "../src/storage-cleanup.ts";
 import { sessionNames } from "../src/session-containers.ts";
+import { readFlowingIssues } from "../src/session-queues.ts";
 import { MACHINE_ID } from "./support.ts";
 
 // 判断の要る片付け（#1764。docs/nd-factory/disk-space.md の「判断する AI」「片付けの判断のコンテナ」）
@@ -62,7 +64,7 @@ const container = (sessionId: string, name: string, more: Partial<StorageCandida
 });
 
 /** 偽の PC。セッションの状態・候補・送った文・判断の出力・行った操作・記録を持つ */
-function fakePc(sessions: { session_id: string; state: "running" | "stopped" }[], candidates: Record<string, StorageCandidate[]>) {
+function fakePc(sessions: { session_id: string; state: "running" | "stopped" | "paused" }[], candidates: Record<string, StorageCandidate[]>) {
   const pc = {
     nowMs: T0,
     sessions,
@@ -90,6 +92,7 @@ function fakePc(sessions: { session_id: string; state: "running" | "stopped" }[]
         return "done";
       },
       record: async (line) => void pc.lines.push(line),
+      decisions: async () => pc.lines,
       causes: () => [{ name: "docker:Build Cache", bytes: 6 * GB }],
     }),
   };
@@ -344,7 +347,7 @@ describe("AI が起動できなくても、スクリプトの片付け・抑制�
     const calls: string[][] = [];
     const docker: CommandRunner = async (args) => {
       calls.push([...args]);
-      if (args[0] === "container" && args[1] === "inspect") return ok("true\n");
+      if (args[0] === "container" && args[1] === "inspect") return ok("true false\n");
       return ok();
     };
     const cleaner = createStorageCleaner({ docker, machineId: MACHINE_ID, now: () => T0, sessions: async () => [{ session_id: SES, state: "running" }], logger: { info: () => undefined, warn: () => undefined } });
@@ -475,7 +478,7 @@ describe("現状固定: 段階の移り変わりと読めないとき", () => {
     let failSessions = true;
     const asks = createStorageAsks({
       ...pc.deps(),
-      logger: { info: () => undefined, warn: (message: string) => void warned.push(message) },
+      logger: { info: () => undefined, warn: (message) => void warned.push(message) },
       sessions: async () => {
         if (failSessions) throw new Error("docker ps failed");
         return pc.sessions;
@@ -494,22 +497,130 @@ describe("現状固定: 段階の移り変わりと読めないとき", () => {
   });
 });
 
+describe("決まった候補は、決まってから 24 時間は頼み直さない（#3151）", () => {
+  const HOUR = 60 * MIN;
+  const cache = (): StorageCandidate => ({ id: candidateId(SES, "build_cache", "build_cache"), session_id: SES, kind: "build_cache", name: "build_cache", bytes: 3 * GB, labeled: true, unsaved: false, in_use: false, issue: null });
+
+  it("段階が平常と注意を行き来しても、返事が済んだ候補は 24 時間のうちは頼まず、過ぎたらまた頼む", async () => {
+    const c = cache();
+    const pc = fakePc([{ session_id: SES, state: "running" }], { [SES]: [c] });
+    const asks = createStorageAsks(pc.deps());
+    await asks.tick("attention");
+    await asks.receive(SES, { candidate: c.id, result: "removed", reason: "消した" });
+    for (const passed of [HOUR, 22 * HOUR]) {
+      pc.nowMs += passed;
+      await asks.tick("normal");
+      await asks.tick("attention");
+    }
+    expect([pc.sent.length, pc.prompts.length]).toEqual([1, 0]);
+    pc.nowMs += HOUR;
+    await asks.tick("normal");
+    await asks.tick("attention");
+    expect(pc.sent).toHaveLength(2);
+  });
+
+  it("nd ランタイムを起こし直しても、推移の記録から決まった候補を引き、24 時間のうちは頼まない。頼んだだけの候補は頼み直す", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "nd-storage-asks-"));
+    try {
+      const answered = cache();
+      const unanswered = worktree(SES, "/work/acme/.worktrees/run/60");
+      const judged = container(SES2, "abc123def456", { labeled: true, issue: "21" });
+      const pc = fakePc(
+        [
+          { session_id: SES, state: "running" },
+          { session_id: SES2, state: "stopped" },
+        ],
+        { [SES]: [answered, unanswered], [SES2]: [judged] },
+      );
+      pc.judgeOut = JSON.stringify({ decisions: [{ candidate: judged.id, operation: "keep", reason: "Issue が開いている" }] });
+      pc.nowMs += 12 * HOUR;
+      /** 同じ状態ディレクトリで nd ランタイムを起こす */
+      const boot = () => {
+        const deps = pc.deps();
+        const monitor = createStorageMonitor({ dir, now: deps.now, logger: deps.logger, docker: async () => ok(), io: { platform: "linux", home: dir, env: {}, exec: async () => ({ code: 1, output: "" }) } });
+        return createStorageAsks({ ...deps, record: monitor.record, decisions: monitor.decisions });
+      };
+      const before = boot();
+      await before.tick("attention");
+      await before.receive(SES, { candidate: answered.id, result: "removed", reason: "消した" });
+      expect([pc.sent.length, pc.prompts.length]).toEqual([1, 1]);
+
+      // 日付をまたいでも、前の日のファイルから引く
+      pc.nowMs += 23 * HOUR;
+      await boot().tick("attention");
+      expect(pc.sent).toHaveLength(2);
+      expect(pc.sent[1]?.text).toContain(unanswered.id);
+      expect(pc.sent[1]?.text).not.toContain(answered.id);
+      expect(pc.prompts).toHaveLength(1);
+
+      pc.nowMs += HOUR;
+      await boot().tick("attention");
+      expect(pc.sent[2]?.text).toContain(answered.id);
+      expect(pc.prompts).toHaveLength(2);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+/** `ndf run --status` の出力。番号ごとの状態を渡す */
+const runs = (results: Record<number, string> = {}): CommandResult => ok(`${JSON.stringify({ tool: "run", status: "ok", items: Object.entries(results).map(([n, result]) => ({ kind: "issue", name: `#${n}`, result, step: "merge" })) })}\n`);
+
+/** リリースの実行の行。`name` は Issue の番号でなく、上げる版の段になる（形は NDF 12.19.0 の `ndf run --status`。中身は作り物） */
+const RELEASE_RUN = { kind: "release", name: "minor", result: "waiting", step: "wait_approval" };
+/** リリースの承認を待つ間の `ndf run --status` の出力 */
+const runsWithRelease = (results: Record<number, string>): CommandResult => ok(JSON.stringify({ items: [RELEASE_RUN, ...(JSON.parse(runs(results).stdout) as { items: unknown[] }).items] }));
+
+/** 実行の状態を読めない答え: 打てない・JSON でない・形の違う行が混じる（リリースの行があっても、Issue の行の形は確かめる） */
+const UNREADABLE: readonly CommandResult[] = [
+  { code: 1, stdout: "", stderr: "" },
+  ok("not json"),
+  ok(JSON.stringify({ items: [{ name: "#53" }] })),
+  ok(JSON.stringify({ items: [RELEASE_RUN, { kind: "issue", name: "minor", result: "running" }] })),
+];
+
+describe("流している Issue の番号を読む", () => {
+  const read = (state: CommandResult) => readFlowingIssues(async () => state, "/work/acme");
+
+  it("リリースの行が混ざっていても、流している Issue の番号を読む", async () => {
+    expect(await read(runsWithRelease({ 50: "running", 51: "queued", 52: "stopped" }))).toEqual(new Set([50, 51]));
+  });
+
+  it.each(UNREADABLE)("打てないか、Issue の行の形が違えば null を返す（%#）", async (state) => {
+    expect(await read(state)).toBeNull();
+  });
+});
+
 describe("現状固定: 決めた操作を、消す直前に事実を読み直してから行う", () => {
   const names = sessionNames(SES, MACHINE_ID);
   /** 偽の Docker とセッションの中の実行。答えは引数の並びで引き、呼ばれた順を残す */
-  function fakeActions(answers: { sidecar?: boolean; prune?: number; inspect?: CommandResult; rm?: number; listed?: CommandResult; remove?: number }) {
+  function fakeActions(answers: { sidecar?: boolean; pausedFrom?: (call: string) => boolean; cacheSize?: string; prune?: number; inspect?: CommandResult; rm?: number; listed?: CommandResult; runs?: CommandResult; remove?: number }) {
     const calls: string[] = [];
+    let paused = false;
+    /** 打ったものを残し、`pausedFrom` に当てはまったら、その後はセッションを凍らせる */
+    const called = (call: string): void => {
+      calls.push(call);
+      paused ||= answers.pausedFrom?.(call) === true;
+    };
     const docker: CommandRunner = async (args) => {
-      calls.push(args.join(" "));
-      if (args[0] === "container" && args[1] === "inspect" && args.at(-1) === names.sidecar) return ok(answers.sidecar === true ? "true\n" : "false\n");
+      // PC の Docker で状態を読むだけのものは、呼ばれた順に残さない
+      if (args[0] === "container" && args[1] === "inspect" && args.includes("{{.State.Running}} {{.State.Paused}}")) {
+        if (answers.pausedFrom?.("") === true) paused = true;
+        const running = args.at(-1) === names.sidecar ? answers.sidecar === true : true;
+        return ok(`${running} ${running && paused}\n`);
+      }
+      called(args.join(" "));
       const inner = args[0] === "exec" ? args.slice(5) : [];
+      if (inner[0] === "system") return ok(`Images\t1GB\nBuild Cache\t${answers.cacheSize ?? ""}\n`);
       if (inner[0] === "builder") return { code: answers.prune ?? 0, stdout: "", stderr: "" };
       if (inner[0] === "container" && inner[1] === "inspect") return answers.inspect ?? ok();
       if (inner[0] === "rm") return { code: answers.rm ?? 0, stdout: "", stderr: "" };
       return ok();
     };
     const runnerOf = (sessionId: string, command: string): CommandRunner => async (args) => {
-      calls.push(command === "sh" ? `${sessionId}:sh` : `${sessionId}:${command} ${args.join(" ")}`);
+      called(command === "sh" ? `${sessionId}:sh` : `${sessionId}:${command} ${args.join(" ")}`);
+      // 実行の状態は、クローンを最後の引数に渡して読む
+      if (command === "sh" && args.at(-1) === "/work/acme") return answers.runs ?? runs();
       if (command === "sh") return answers.listed ?? ok();
       return { code: answers.remove ?? 0, stdout: "", stderr: "" };
     };
@@ -524,6 +635,20 @@ describe("現状固定: 決めた操作を、消す直前に事実を読み直�
     expect(await fakeActions({ sidecar: false }).actions.execute(cache, "prune_build_cache")).toBe("changed");
     expect(await fakeActions({ sidecar: true }).actions.execute(cache, "prune_build_cache")).toBe("done");
     expect(await fakeActions({ sidecar: true, prune: 1 }).actions.execute(cache, "prune_build_cache")).toBe("failed");
+  });
+
+  it("0 バイトのビルドキャッシュは候補にせず、依頼も判断への送りも起きない。量があるか読めなければ候補にする（#3151）", async () => {
+    const flow = async (cacheSize: string) => {
+      const pc = fakePc([{ session_id: SES, state: "running" }], {});
+      const asks = createStorageAsks({ ...pc.deps(), facts: fakeActions({ sidecar: true, cacheSize }).actions.facts });
+      await asks.tick("attention");
+      pc.nowMs += 31 * MIN;
+      await asks.tick("attention");
+      return [pc.sent.length, pc.prompts.length];
+    };
+    expect(await flow("0B")).toEqual([0, 0]);
+    expect(await flow("1.2kB")).toEqual([1, 1]);
+    expect(await flow("?")).toEqual([1, 1]);
   });
 
   it("テスト用のコンテナは、止まっていて目印があるときだけ消す", async () => {
@@ -541,11 +666,119 @@ describe("現状固定: 決めた操作を、消す直前に事実を読み直�
     expect(await fakeActions({}).actions.execute({ ...wt, clone: undefined } as StorageCandidate, "remove_worktree")).toBe("changed");
     const done = fakeActions({ listed: row("0", "0") });
     expect(await done.actions.execute(wt, "remove_worktree")).toBe("done");
-    expect(done.calls).toEqual([`${SES}:sh`, `${SES}:git -C /work/acme worktree remove ${wt.name}`]);
+    expect(done.calls).toEqual([`${SES}:sh`, `${SES}:sh`, `${SES}:git -C /work/acme worktree remove ${wt.name}`]);
     expect(await fakeActions({ listed: row("1", "0") }).actions.execute(wt, "remove_worktree")).toBe("changed");
     expect(await fakeActions({ listed: row("0", "1") }).actions.execute(wt, "remove_worktree")).toBe("changed");
     expect(await fakeActions({ listed: ok("") }).actions.execute(wt, "remove_worktree")).toBe("changed");
     expect(await fakeActions({ listed: { code: 1, stdout: row("0", "0").stdout, stderr: "" } }).actions.execute(wt, "remove_worktree")).toBe("changed");
     expect(await fakeActions({ listed: row("0", "0"), remove: 1 }).actions.execute(wt, "remove_worktree")).toBe("failed");
+  });
+
+  it("消す直前に ndf run が流し始めているか、実行の状態を読めなければ、作業場所を消さない", async () => {
+    for (const state of [runs({ 40: "running" }), runs({ 40: "queued" }), ...UNREADABLE]) {
+      const pc = fakeActions({ listed: row("0", "0"), runs: state });
+      expect(await pc.actions.execute(wt, "remove_worktree")).toBe("changed");
+      expect(pc.calls.some((c) => c.includes("worktree remove"))).toBe(false);
+    }
+    expect(await fakeActions({ listed: row("0", "0"), runs: runs({ 40: "stopped", 41: "running" }) }).actions.execute(wt, "remove_worktree")).toBe("done");
+  });
+
+  describe("一時停止のセッションには docker exec を打たない（#3004）", () => {
+    const always = () => true;
+    const operations = [
+      [cache, "prune_build_cache"],
+      [test, "remove_test_container"],
+      [wt, "remove_worktree"],
+    ] as const;
+
+    it("候補を集めるとき: 一覧では動いているか止まっているセッションでも、凍っていれば何も打たず、候補にしない", async () => {
+      for (const state of ["running", "stopped"] as const) {
+        const pc = fakeActions({ sidecar: true, listed: row("0", "0"), pausedFrom: always });
+        expect(await pc.actions.facts({ session_id: SES, state })).toBeNull();
+        expect(pc.calls).toEqual([]);
+      }
+    });
+
+    it("候補を集める途中で凍ったら、続きを打たず、読みかけの事実を候補にしない", async () => {
+      const first = fakeActions({ sidecar: true, listed: row("0", "0"), pausedFrom: (c) => c === `${SES}:sh` });
+      expect(await first.actions.facts({ session_id: SES, state: "running" })).toBeNull();
+      expect(first.calls).toEqual([`${SES}:sh`]);
+      const ps = fakeActions({ sidecar: true, listed: row("0", "0"), pausedFrom: (c) => c.includes(" ps ") });
+      expect(await ps.actions.facts({ session_id: SES, state: "running" })).toBeNull();
+      expect(ps.calls.filter((c) => c.includes("system df"))).toEqual([]);
+    });
+
+    it("決めた片付けを行うとき: 凍っていれば、サイドカーへもセッションのコンテナへも打たず、変わったものとして返す", async () => {
+      for (const [candidate, operation] of operations) {
+        const pc = fakeActions({ sidecar: true, inspect: ok("false\t21\n"), listed: row("0", "0"), pausedFrom: always });
+        expect(await pc.actions.execute(candidate, operation)).toBe("changed");
+        expect(pc.calls).toEqual([]);
+      }
+    });
+
+    it("消す直前の読み直しの後に凍ったら消さず、打っている間に凍って失敗したものも失敗として残さない", async () => {
+      const container = fakeActions({ sidecar: true, inspect: ok("false\t21\n"), pausedFrom: (c) => c.includes("container inspect") });
+      expect(await container.actions.execute(test, "remove_test_container")).toBe("changed");
+      expect(container.calls).toHaveLength(1);
+      const prune = fakeActions({ sidecar: true, prune: 1, pausedFrom: (c) => c.includes("builder prune") });
+      expect(await prune.actions.execute(cache, "prune_build_cache")).toBe("changed");
+      let reads = 0;
+      const tree = fakeActions({ listed: row("0", "0"), pausedFrom: (c) => c === `${SES}:sh` && (reads += 1) === 2 });
+      expect(await tree.actions.execute(wt, "remove_worktree")).toBe("changed");
+      expect(tree.calls).toEqual([`${SES}:sh`, `${SES}:sh`]);
+    });
+
+    it("一覧で一時停止のセッションは、頼まず、判断にも回さない。再開したら頼む", async () => {
+      const pc = fakePc([{ session_id: SES, state: "paused" }], { [SES]: [cache, wt] });
+      const asks = createStorageAsks(pc.deps());
+      await asks.tick("attention");
+      expect([pc.sent.length, pc.prompts.length]).toEqual([0, 0]);
+      pc.sessions = [{ session_id: SES, state: "running" }];
+      pc.nowMs += 6 * MIN;
+      await asks.tick("attention");
+      expect(pc.sent).toHaveLength(1);
+    });
+  });
+
+  describe("ndf run が流している作業場所を、消す候補に入れない", () => {
+    const path = (n: number) => `/work/acme/.worktrees/run/${n}`;
+    // 変更もプロセスも無い。51 は衝突を解いている間でブランチが外れ、52 は別の場所に開いている
+    const listed = ok([[path(50), "run/50"], [path(51), ""], ["/work/other/tree", "run/52"], [path(53), "run/53"], [path(54), "run/54"]].map(([p, b]) => `w\t/work/acme\t${p}\t10\t0\t0\t0\t${b}`).join("\n"));
+    /** 頼んでから判断に回るまでを、本物の候補集めで流す */
+    const flow = async (state: CommandResult) => {
+      const { actions } = fakeActions({ listed, runs: state });
+      const pc = fakePc([{ session_id: SES, state: "running" }], {});
+      pc.judgeOut = JSON.stringify({ decisions: [{ candidate: candidateId(SES, "worktree", path(53)), operation: "remove_worktree", reason: "変更が無い" }] });
+      const asks = createStorageAsks({ ...pc.deps(), facts: actions.facts });
+      await asks.tick("attention");
+      pc.nowMs += 31 * MIN;
+      await asks.tick("attention");
+      return pc;
+    };
+
+    it("流している（running・queued）ものは依頼にも判断にも入れず、止まった実行と記録の無い作業場所は入れる", async () => {
+      const pc = await flow(runs({ 50: "running", 51: "running", 52: "queued", 53: "stopped" }));
+      for (const text of [pc.sent[0]?.text ?? "", pc.prompts[0] ?? ""]) {
+        for (const name of [path(50), path(51), "/work/other/tree"]) expect(text).not.toContain(name);
+        for (const name of [path(53), path(54)]) expect(text).toContain(name);
+      }
+      expect(pc.executed).toEqual([{ name: path(53), operation: "remove_worktree" }]);
+    });
+
+    it("リリースの承認を待つ間も、流している作業場所を候補に入れず、ほかは読めたものとして頼む", async () => {
+      const text = (await flow(runsWithRelease({ 50: "running", 51: "running", 52: "queued", 53: "stopped" }))).sent[0]?.text ?? "";
+      for (const name of [path(50), path(51), "/work/other/tree", "ndf run の状態を読めない"]) expect(text).not.toContain(name);
+      for (const name of [path(53), path(54)]) expect(text).toContain(name);
+    });
+
+    it("実行の状態を読めないときは、その事実を添えて頼み、判断が消すと答えても消さない", async () => {
+      for (const state of UNREADABLE) {
+        const pc = await flow(state);
+        expect(pc.sent[0]?.text).toContain("ndf run の状態を読めない");
+        expect(pc.prompts[0]).toContain('"run_unread":true');
+        expect(pc.executed).toEqual([]);
+        expect(pc.lines.filter((l) => l.operation === "refused").map((l) => l.reason)).toEqual(["remove_worktree: not_allowed"]);
+      }
+    });
   });
 });

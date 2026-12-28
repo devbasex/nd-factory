@@ -23,12 +23,13 @@ import type { Io } from "./io.ts";
 import { initCommand, machineIdOf, type KeysDeps } from "./keys.ts";
 import { type NodeEnv, RUNNING_NODE } from "./node-switch.ts";
 import { KEY_FILES, loadSigner } from "./keystore.ts";
+import { refusesForOwnService } from "./own-service.ts";
 import { acceptsDistributionKey, parseApi, sendFirstHeartbeat, type RegisterDeps } from "./register.ts";
 import { readState, STATE_FILE, writeState, type RuntimeState } from "./state.ts";
 import { confirmServiceReached } from "./status.ts";
 
-// `setup`: フロントに出たコマンド 1 つで、端末キー・登録・常駐サービスまでを終える（machines.md の「コマンド 1 つの登録」）。
-// 登録先のアカウントを出し、画面にだけ出ている確認コードを打ってもらう。確認コードの値は端末に出さない。
+// `setup`: フロントに出たコマンド 1 つで、端末キー・登録・常駐サービスまでを終える（machine-setup.md の「コマンド 1 つの登録」）。
+// 登録先のアカウントを出し、フロントにだけ出ている確認コードを打ってもらう。確認コードの値は端末に出さない。
 // token を受けるまでは常駐サービスを入れず、やめたときは、この回に作ったキーと配布物を消す。
 // 登録コード・確認コード・token はログにも表示にも出さない
 
@@ -159,6 +160,8 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
     io.err("直してから、フロントのコマンドをもう一度実行してください。何も変更していません");
     return 1;
   }
+
+  if (await refusesForOwnService(io, dir, "setup")) return 1;
 
   const before = await readState(dir);
   const owner = opts.code.slice("ndfr_".length).split(".")[0];

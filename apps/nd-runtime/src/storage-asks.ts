@@ -5,17 +5,18 @@ import { agentMarkOf } from "@nd-factory/contracts/hook-notice";
 import type { StorageStage } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
-import type { Logger } from "@nd-factory/core/log";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
-import { NOT_DELIVERED, readRelayRequests, type RelayWait, relayAndWait, writeRelayResult } from "./approval-triages.ts";
+import { NOT_DELIVERED, type RelayReading, type RelayResultJobs, relayRequestsOf, type RelayWait, relayAndWait } from "./approval-triages.ts";
 import { cut } from "./approvals.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
-import type { SessionPlace } from "./session-approvals.ts";
-import { sessionNames } from "./session-containers.ts";
+import type { LogWriter } from "./logs.ts";
+import { containerImage, sessionNames } from "./session-containers.ts";
+import { readFlowingIssues } from "./session-queues.ts";
+import { type SessionState, sessionActivity } from "./storage-cleanup.ts";
 import { parseDockerSize } from "./storage.ts";
 
 // 判断の要る片付け（#1764。設計は docs/nd-factory/disk-space.md の「判断する AI」「片付けの判断のコンテナ」）。
@@ -29,6 +30,8 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 /** 動いているセッションの返事を待つ長さ。過ぎたら判断のコンテナに回す */
 const ASK_WAIT_MS = 30 * MINUTE_MS;
+/** 決まった候補を、頼み直さず判断にも回さない長さ。推移の記録から引けるのは 24 時間までなので、それより長くしない */
+const SETTLED_MS = 24 * HOUR_MS;
 /** 候補を集め直す間隔 */
 const CHECK_EVERY_MS = 5 * MINUTE_MS;
 /** 判断のコンテナを起こす間隔の下限 */
@@ -55,7 +58,8 @@ const CLAUDE_ACCOUNTS = "claude-accounts";
 export const STORAGE_OPERATIONS = ["prune_build_cache", "remove_test_container", "remove_worktree", "ask_session", "ask_user", "keep"] as const;
 type StorageOperation = (typeof STORAGE_OPERATIONS)[number];
 
-type CandidateKind = "worktree" | "container" | "build_cache";
+const candidateKind = z.enum(["worktree", "container", "build_cache"]);
+type CandidateKind = z.infer<typeof candidateKind>;
 
 /** 判断の要る候補 1 件の事実。量・名前・Issue の番号だけを持ち、ファイルの中身は持たない */
 export type StorageCandidate = {
@@ -75,10 +79,10 @@ export type StorageCandidate = {
   readonly unsaved: boolean;
   /** 使っているプロセスがある・コンテナが動いている */
   readonly in_use: boolean;
+  /** `ndf run` の状態を読めず、流している作業場所かもしれない（作業場所だけ） */
+  readonly run_unread?: true;
   readonly issue: string | null;
 };
-
-type SessionState = { readonly session_id: string; readonly state: "running" | "stopped" };
 
 /** 候補の ID。セッション・種類・名前の要約値の頭 */
 export const candidateId = (sessionId: string, kind: CandidateKind, name: string): string => `st-${createHash("sha256").update(`${sessionId}\n${kind}\n${name}`).digest("hex").slice(0, 10)}`;
@@ -87,14 +91,14 @@ export const candidateId = (sessionId: string, kind: CandidateKind, name: string
 const isProtected = (c: StorageCandidate): boolean => (c.kind === "container" && !c.labeled) || (c.kind === "worktree" && c.unsaved);
 
 /**
- * 候補に選べる操作。目印の無いコンテナ・動いているコンテナ・未保存の変更か使うプロセスのある作業場所は消せない。
+ * 候補に選べる操作。目印の無いコンテナ・動いているコンテナ・未保存の変更か使うプロセスのある作業場所・`ndf run` の状態を読めない作業場所は消せない。
  * 作業場所はセッションの中の git で消すので、動いているセッションのものだけを消せる（止まっているものは、NDF の片付けの口ができるまで選ばせない）
  */
 function operationsFor(c: StorageCandidate, running: boolean): StorageOperation[] {
   const ops: StorageOperation[] = [];
   if (c.kind === "build_cache" && running) ops.push("prune_build_cache");
   if (c.kind === "container" && c.labeled && !c.in_use && running) ops.push("remove_test_container");
-  if (c.kind === "worktree" && !c.unsaved && !c.in_use && running) ops.push("remove_worktree");
+  if (c.kind === "worktree" && !c.unsaved && !c.in_use && c.run_unread !== true && running) ops.push("remove_worktree");
   if (running) ops.push("ask_session");
   ops.push("ask_user", "keep");
   return ops;
@@ -148,7 +152,7 @@ const KIND_TEXT: Readonly<Record<CandidateKind, string>> = { worktree: "作業�
 
 function candidateLine(c: StorageCandidate): string {
   const facts = [bytesText(c.bytes)];
-  if (c.kind === "worktree") facts.push(c.unsaved ? "未コミットか未 push の変更あり" : "変更なし", c.in_use ? "使っているプロセスあり" : "使っているプロセスなし");
+  if (c.kind === "worktree") facts.push(c.unsaved ? "未コミットか未 push の変更あり" : "変更なし", c.in_use ? "使っているプロセスあり" : "使っているプロセスなし", ...(c.run_unread === true ? ["ndf run の状態を読めない"] : []));
   if (c.kind === "container") facts.push(c.labeled ? `Issue ${c.issue ?? "?"} の目印あり` : "目印なし", c.in_use ? "動いている" : "止まっている");
   return `- ${c.id} ${KIND_TEXT[c.kind]} ${c.name}${c.branch === undefined || c.branch === "" ? "" : `（ブランチ ${c.branch}）`}: ${facts.join("・")}`;
 }
@@ -161,7 +165,7 @@ function askText(stage: StorageStage, causes: readonly Cause[], candidates: read
   return [
     agentMarkOf("ストレージの片付け"),
     `この PC のストレージの空きが減っています（段階: ${STAGE_TEXT[stage]}）。増えたもの: ${causesText(causes)}。`,
-    "このセッションの次のものを、消してよいか確かめ、消せるものは消してください。未コミットか未 push の変更があるもの・使っているプロセスがあるもの・作業中のものは消さず、残す理由を返してください。",
+    "このセッションの次のものを、消してよいか確かめ、消せるものは消してください。未コミットか未 push の変更があるもの・使っているプロセスがあるもの・ndf run が流しているもの・作業中のものは消さず、残す理由を返してください。",
     ...candidates.map(candidateLine),
     "終えたら 1 件ずつ、nd-storage removed <候補> --reason <理由> か nd-storage kept <候補> --reason <理由> で返してください。",
     `${ASK_WAIT_MS / MINUTE_MS} 分のうちに返事が無い候補は、nd-factory の片付けの判断に回します。`,
@@ -181,6 +185,7 @@ function judgePrompt(stage: StorageStage, causes: readonly Cause[], candidates: 
     labeled: c.labeled,
     unsaved: c.unsaved,
     in_use: c.in_use,
+    ...(c.run_unread === true ? { run_unread: true } : {}),
     issue: c.issue,
     session_running: running.has(c.session_id),
     operations: operationsFor(c, running.has(c.session_id)),
@@ -218,8 +223,8 @@ type ActionOutcome = "done" | "changed" | "failed";
 
 export type StorageAsksDeps = {
   now: () => number;
-  logger: Pick<Logger, "info" | "warn">;
-  /** このマシンのセッション。止まっているものも含む */
+  logger: Pick<LogWriter, "info" | "warn">;
+  /** このマシンのセッション。止まっているものと一時停止のものも含む */
   sessions: () => Promise<readonly SessionState[]>;
   /** セッションの候補を集める。読めなければ null */
   facts: (session: SessionState) => Promise<StorageCandidate[] | null>;
@@ -231,9 +236,14 @@ export type StorageAsksDeps = {
   execute: (candidate: StorageCandidate, operation: "prune_build_cache" | "remove_test_container" | "remove_worktree") => Promise<ActionOutcome>;
   /** 推移の記録に足す */
   record: (line: StorageDecisionLine) => Promise<void>;
+  /** 推移の記録から、指定の時刻より後の片付けの判断の行を読む */
+  decisions: (sinceMs: number) => Promise<readonly unknown[]>;
   /** 増えた原因 */
   causes: () => readonly Cause[];
 };
+
+/** 推移の記録の行のうち、候補が決まったもの（セッションの返事と、判断のコンテナの答え） */
+const settledLine = z.object({ at: z.iso.datetime(), by: z.enum(["session", "judge"]), session_id: z.string(), kind: candidateKind, name: z.string() });
 
 /** `nd-storage` の返し 1 件 */
 const answerRequest = z.strictObject({
@@ -262,14 +272,27 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
   let lastJudgeAtMs: number | null = null;
   /** 頼んだ候補（ID ごと）。返事か判断で決まるまで、同じ候補を重ねて頼まない */
   const asked = new Map<string, Asked>();
-  /** 決まった候補。段階が平常に戻るまで、もう頼まず判断にも回さない */
-  const settled = new Set<string>();
+  /** 決まった候補（ID ごとの決まった時刻）。SETTLED_MS の間は、段階が平常に戻っても頼まず判断にも回さない。起こした後の初めの回に、推移の記録から引く */
+  const settled = new Map<string, number>();
+  let settledLoaded = false;
 
   const at = (): string => new Date(deps.now()).toISOString();
   const record = async (line: Omit<StorageDecisionLine, "type" | "at" | "causes">): Promise<void> => {
     const full: StorageDecisionLine = { type: "decision", at: at(), causes: deps.causes(), ...line };
     deps.logger.info("storage_decision", { by: full.by, session_id: full.session_id ?? "", kind: full.kind ?? "", operation: full.operation, outcome: full.outcome });
     await deps.record(full).catch(() => deps.logger.warn("storage_decision_not_recorded", { operation: full.operation }));
+  };
+  const loadSettled = async (nowMs: number): Promise<void> => {
+    if (settledLoaded) return;
+    for (const row of await deps.decisions(nowMs - SETTLED_MS)) {
+      const line = settledLine.safeParse(row).data;
+      if (line !== undefined) settled.set(candidateId(line.session_id, line.kind, line.name), Date.parse(line.at));
+    }
+    settledLoaded = true;
+  };
+  const isSettled = (id: string, nowMs: number): boolean => {
+    const settledAtMs = settled.get(id);
+    return settledAtMs !== undefined && nowMs - settledAtMs < SETTLED_MS;
   };
   const target = (c: StorageCandidate) => ({ session_id: c.session_id, kind: c.kind, name: c.name, bytes: c.bytes });
 
@@ -290,7 +313,7 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
         sends.set(candidate.session_id, [...(sends.get(candidate.session_id) ?? []), candidate]);
         continue;
       }
-      settled.add(candidate.id);
+      settled.set(candidate.id, deps.now());
       const outcome = operation === "ask_user" || operation === "keep" ? "recorded" : await deps.execute(candidate, operation).catch((): ActionOutcome => "failed");
       await record({ by: "judge", ...target(candidate), operation, outcome, reason });
     }
@@ -312,7 +335,9 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
   const collect = async (stage: StorageStage, sessions: readonly SessionState[], nowMs: number): Promise<StorageCandidate[]> => {
     const toJudge: StorageCandidate[] = [];
     for (const session of sessions) {
-      const found = ((await deps.facts(session).catch(() => null)) ?? []).filter((c) => !settled.has(c.id)).slice(0, CANDIDATES_MAX);
+      // 一時停止のセッションは、再開するまで候補を集めず、頼まず、判断にも回さない
+      if (session.state === "paused") continue;
+      const found = ((await deps.facts(session).catch(() => null)) ?? []).filter((c) => !isSettled(c.id, nowMs)).slice(0, CANDIDATES_MAX);
       if (session.state === "running") {
         await askSession(
           stage,
@@ -336,9 +361,8 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
     tick: async (stage) => {
       if (running) return;
       if (stage === null || stage === "normal") {
-        // 満杯の 1 回が終わった。次に注意に入ったら、また頼む
+        // 満杯の 1 回が終わった。次に注意に入ったら、決まっていない候補はまた頼む
         asked.clear();
-        settled.clear();
         lastCheckAtMs = null;
         return;
       }
@@ -347,6 +371,7 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
       lastCheckAtMs = nowMs;
       running = true;
       try {
+        await loadSettled(nowMs);
         const sessions = await deps.sessions();
         const runningIds = new Set(sessions.filter((s) => s.state === "running").map((s) => s.session_id));
         const toJudge = await collect(stage, sessions, nowMs);
@@ -364,7 +389,7 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
       const a = asked.get(answer.candidate);
       if (a === undefined || a.candidate.session_id !== sessionId) return { result: "refused", reason: "unknown_candidate" };
       asked.delete(answer.candidate);
-      settled.add(answer.candidate);
+      settled.set(answer.candidate, deps.now());
       await record({ by: "session", ...target(a.candidate), operation: answer.result, outcome: "recorded", reason: reasonText(answer.reason) });
       return { result: "recorded" };
     },
@@ -415,6 +440,10 @@ export function parseWorktrees(sessionId: string, stdout: string): StorageCandid
   });
 }
 
+/** 作業場所が、NDF が Issue ごとに作る `run/<番号>` のものなら、その Issue が流している中にあるか。衝突を解く間はブランチが外れるので、パスでも見る */
+const isFlowing = (c: StorageCandidate, flowing: ReadonlySet<number>): boolean =>
+  [/\/run\/(\d+)$/.exec(c.name), /^run\/(\d+)$/.exec(c.branch ?? "")].some((found) => found !== null && flowing.has(Number(found[1])));
+
 /** サイドカーの中のコンテナの行（`ID<TAB>状態<TAB>Issue のラベル`）を候補にする。動いている目印付きのものは NDF の作業中なので候補にしない */
 export function parseContainers(sessionId: string, stdout: string): StorageCandidate[] {
   return stdout.split("\n").flatMap((line): StorageCandidate[] => {
@@ -437,16 +466,26 @@ export type StorageActionsDeps = {
 /** 候補を集める・決めた操作を行う、PC の Docker の側 */
 export function createStorageActions(deps: StorageActionsDeps): { facts: StorageAsksDeps["facts"]; execute: StorageAsksDeps["execute"] } {
   const run = async (runner: CommandRunner, args: readonly string[], timeoutMs = SHORT_MS): Promise<CommandResult | null> => await runner(args, { timeoutMs }).catch(() => null);
-  const inner = (sessionId: string) => async (args: readonly string[], timeoutMs = SHORT_MS) =>
-    await run(deps.docker, ["exec", sessionNames(sessionId, deps.machineId).sidecar, "docker", "--host", SIDECAR_SOCKET, ...args], timeoutMs);
-  const sidecarRunning = async (sessionId: string): Promise<boolean> =>
-    (await run(deps.docker, ["container", "inspect", "--format", "{{.State.Running}}", sessionNames(sessionId, deps.machineId).sidecar]))?.stdout.trim() === "true";
+  const activityOf = async (sessionId: string) => await sessionActivity(deps.docker, sessionId, deps.machineId);
+  /** サイドカーの中の Docker。打つたびに状態を読み、サイドカーが動いていないか、セッションが一時停止していれば、打たずに `asleep` を返す */
+  const inner = (sessionId: string) => async (args: readonly string[], timeoutMs = SHORT_MS): Promise<CommandResult | "asleep" | null> => {
+    const { paused, sidecar } = await activityOf(sessionId);
+    if (paused !== false || sidecar !== "running") return "asleep";
+    return await run(deps.docker, ["exec", sessionNames(sessionId, deps.machineId).sidecar, "docker", "--host", SIDECAR_SOCKET, ...args], timeoutMs);
+  };
+  /** セッションのコンテナの中の実行。打つたびに状態を読み、動いていないか一時停止していれば、打たずに失敗を返す */
+  const inSession =
+    (sessionId: string, command: string): CommandRunner =>
+    async (args, opts) => {
+      const { paused, container } = await activityOf(sessionId);
+      return paused === false && container === "running" ? await deps.runnerOf(sessionId, command)(args, opts) : { code: 1, stdout: "", stderr: "" };
+    };
 
   /** 止まっているセッションの作業場所は、作業場所のボリュームを読むだけでマウントした、ネットワークの無い一時のコンテナで読む。セッションは起こさない */
   const stoppedWorktrees = async (sessionId: string): Promise<string | null> => {
     const names = sessionNames(sessionId, deps.machineId);
-    const image = await run(deps.docker, ["container", "inspect", "--format", "{{.Image}}", names.container]);
-    if (image?.code !== 0 || image.stdout.trim() === "") return null;
+    const image = await containerImage(deps.docker, names.container, SHORT_MS);
+    if (image === null) return null;
     const result = await run(
       deps.docker,
       [
@@ -467,7 +506,7 @@ export function createStorageActions(deps: StorageActionsDeps): { facts: Storage
         ...["GIT_OPTIONAL_LOCKS=0", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0=*"].flatMap((env) => ["--env", env]),
         "--entrypoint",
         "sh",
-        image.stdout.trim(),
+        image,
         "-c",
         WORKTREE_SCRIPT,
       ],
@@ -478,50 +517,74 @@ export function createStorageActions(deps: StorageActionsDeps): { facts: Storage
 
   const buildCache = async (sessionId: string): Promise<StorageCandidate | null> => {
     const df = await inner(sessionId)(["system", "df", "--format", "{{.Type}}\t{{.Size}}"]);
-    const size = df?.code === 0 ? df.stdout.split("\n").find((line) => line.startsWith("Build Cache\t"))?.split("\t")[1] : undefined;
+    const size = df !== "asleep" && df?.code === 0 ? df.stdout.split("\n").find((line) => line.startsWith("Build Cache\t"))?.split("\t")[1] : undefined;
     if (size === undefined) return null;
-    return { id: candidateId(sessionId, "build_cache", "build_cache"), session_id: sessionId, kind: "build_cache", name: "build_cache", bytes: parseDockerSize(size), labeled: true, unsaved: false, in_use: false, issue: null };
+    const bytes = parseDockerSize(size);
+    // 空のキャッシュは、消しても空きが増えない
+    if (bytes === 0) return null;
+    return { id: candidateId(sessionId, "build_cache", "build_cache"), session_id: sessionId, kind: "build_cache", name: "build_cache", bytes, labeled: true, unsaved: false, in_use: false, issue: null };
+  };
+
+  /**
+   * 動いているセッションの作業場所のうち、`ndf run` が流していないもの。読めなければ null。
+   * 実行の状態は、時間のかかる作業場所の読み取りの後に読み、その間に流し始めたものも除く
+   */
+  const idleWorktrees = async (sessionId: string): Promise<StorageCandidate[] | null> => {
+    const sh = inSession(sessionId, "sh");
+    const listed = await run(sh, ["-c", WORKTREE_SCRIPT], 10 * MINUTE_MS);
+    if (listed?.code !== 0) return null;
+    const found = parseWorktrees(sessionId, listed.stdout);
+    const clones = [...new Set(found.flatMap((c) => c.clone ?? []))];
+    const flowing = new Map(await Promise.all(clones.map(async (clone) => [clone, await readFlowingIssues(sh, clone)] as const)));
+    return found.flatMap((c): StorageCandidate[] => {
+      const issues = flowing.get(c.clone ?? "") ?? null;
+      if (issues === null) return [{ ...c, run_unread: true }];
+      return isFlowing(c, issues) ? [] : [c];
+    });
   };
 
   const facts: StorageAsksDeps["facts"] = async (session) => {
+    // 一覧では止まっているか動いているセッションでも、今は一時停止していることがある
+    if ((await activityOf(session.session_id)).paused === true) return null;
     const found: StorageCandidate[] = [];
     if (session.state === "running") {
-      const listed = await run(deps.runnerOf(session.session_id, "sh"), ["-c", WORKTREE_SCRIPT], 10 * MINUTE_MS);
-      if (listed?.code === 0) found.push(...parseWorktrees(session.session_id, listed.stdout));
-      if (await sidecarRunning(session.session_id)) {
-        const ps = await inner(session.session_id)(["ps", "--all", "--format", `{{.ID}}\t{{.State}}\t{{.Label "${ISSUE_LABEL}"}}`]);
-        if (ps?.code === 0) found.push(...parseContainers(session.session_id, ps.stdout));
-        const cache = await buildCache(session.session_id);
-        if (cache !== null) found.push(cache);
-      }
+      found.push(...((await idleWorktrees(session.session_id)) ?? []));
+      const ps = await inner(session.session_id)(["ps", "--all", "--format", `{{.ID}}\t{{.State}}\t{{.Label "${ISSUE_LABEL}"}}`]);
+      if (ps !== "asleep" && ps?.code === 0) found.push(...parseContainers(session.session_id, ps.stdout));
+      const cache = await buildCache(session.session_id);
+      if (cache !== null) found.push(cache);
     } else {
+      // 止まっているセッションでは `ndf run` のプロセスも止まっているので、実行の状態を読まない。作業場所を消す操作も選べない
       const listed = await stoppedWorktrees(session.session_id);
       if (listed !== null) found.push(...parseWorktrees(session.session_id, listed));
     }
-    return found;
+    // 集める間に一時停止したセッションは、読みかけの事実で頼まず、判断にも回さない
+    return (await activityOf(session.session_id)).paused === true ? null : found;
   };
 
   const pruneBuildCache = async (c: StorageCandidate): Promise<ActionOutcome> => {
-    if (!(await sidecarRunning(c.session_id))) return "changed";
-    return (await inner(c.session_id)(["builder", "prune", "--force"], 10 * MINUTE_MS))?.code === 0 ? "done" : "failed";
+    const pruned = await inner(c.session_id)(["builder", "prune", "--force"], 10 * MINUTE_MS);
+    if (pruned === "asleep") return "changed";
+    return pruned?.code === 0 ? "done" : "failed";
   };
 
   const removeTestContainer = async (c: StorageCandidate): Promise<ActionOutcome> => {
-    if (!(await sidecarRunning(c.session_id))) return "changed";
     const now = await inner(c.session_id)(["container", "inspect", "--format", `{{.State.Running}}\t{{index .Config.Labels "${ISSUE_LABEL}"}}`, c.name]);
+    if (now === "asleep") return "changed";
     const [isRunning, issue = ""] = (now?.stdout.trim() ?? "").split("\t");
     if (now?.code !== 0 || isRunning !== "false" || issue === "") return "changed";
     // --force を付けないので、消す直前に動き出したものは Docker が断る
-    return (await inner(c.session_id)(["rm", c.name]))?.code === 0 ? "done" : "failed";
+    const removed = await inner(c.session_id)(["rm", c.name]);
+    if (removed === "asleep") return "changed";
+    return removed?.code === 0 ? "done" : "failed";
   };
 
-  // 作業場所: 読み直して、まだ変更も使うプロセスも無いときだけ、セッションの git で消す。--force を付けないので、変更があれば git が断る
+  // 作業場所: 読み直して、まだ変更も使うプロセスも無く、`ndf run` が流していないと分かるときだけ、セッションの git で消す。--force を付けないので、変更があれば git が断る
   const removeWorktree = async (c: StorageCandidate): Promise<ActionOutcome> => {
     if (c.clone === undefined) return "changed";
-    const again = await run(deps.runnerOf(c.session_id, "sh"), ["-c", WORKTREE_SCRIPT], 10 * MINUTE_MS);
-    const now = again?.code === 0 ? parseWorktrees(c.session_id, again.stdout).find((w) => w.name === c.name) : undefined;
-    if (now === undefined || now.unsaved || now.in_use) return "changed";
-    return (await run(deps.runnerOf(c.session_id, "git"), ["-C", c.clone, "worktree", "remove", c.name], 10 * MINUTE_MS))?.code === 0 ? "done" : "failed";
+    const now = (await idleWorktrees(c.session_id))?.find((w) => w.name === c.name);
+    if (now === undefined || now.unsaved || now.in_use || now.run_unread === true) return "changed";
+    return (await run(inSession(c.session_id, "git"), ["-C", c.clone, "worktree", "remove", c.name], 10 * MINUTE_MS))?.code === 0 ? "done" : "failed";
   };
 
   const actions: Readonly<Record<Parameters<StorageAsksDeps["execute"]>[1], (c: StorageCandidate) => Promise<ActionOutcome>>> = {
@@ -529,7 +592,11 @@ export function createStorageActions(deps: StorageActionsDeps): { facts: Storage
     remove_test_container: removeTestContainer,
     remove_worktree: removeWorktree,
   };
-  const execute: StorageAsksDeps["execute"] = async (c, operation) => await actions[operation](c);
+  const execute: StorageAsksDeps["execute"] = async (c, operation) => {
+    const outcome = await actions[operation](c);
+    // 打つ直前か打っている間に一時停止したものは、失敗として残さない
+    return outcome === "failed" && (await activityOf(c.session_id)).paused === true ? "changed" : outcome;
+  };
 
   return { facts, execute };
 }
@@ -544,7 +611,7 @@ export type JudgeRunnerDeps = {
 };
 
 /** 判断のコンテナの名前と、Claude の access token だけを置く一時のボリュームの名前 */
-const judgeNames = (machineId: string) => ({ container: `nd-storage-judge-${machineId.slice(-12)}`, volume: `nd-storage-judge-${machineId.slice(-12)}` });
+export const judgeNames = (machineId: string) => ({ container: `nd-storage-judge-${machineId.slice(-12)}`, volume: `nd-storage-judge-${machineId.slice(-12)}` });
 
 /**
  * 期限が判断の時間より先まで残る Claude のアカウントを 1 つ選び、access token だけを取り出す。無ければ 3 で終わる。
@@ -685,12 +752,12 @@ export async function ndStorageCommand(args: readonly string[], io: Io, deps: Re
   return 0;
 }
 
-/** コンテナの中の、まだ結果の無い返し。読めなければ空 */
-export async function readStorageAnswers(place: SessionPlace, signal?: AbortSignal): Promise<AnswerRequest[]> {
-  return await readRelayRequests(place, ANSWERS_DIR, answerRequest, signal);
+/** 読んだもののうち、まだ結果の無い返し */
+export function storageAnswersOf(reading: RelayReading): AnswerRequest[] {
+  return relayRequestsOf(reading, ANSWERS_DIR, answerRequest);
 }
 
 /** 結果をコンテナの中へ書き戻す。書けなければ偽 */
-export async function writeStorageOutcome(place: SessionPlace, requestId: string, outcome: AnswerOutcome, signal?: AbortSignal): Promise<boolean> {
-  return await writeRelayResult(place, ANSWERS_DIR, requestId, outcome, signal);
+export async function writeStorageOutcome(jobs: RelayResultJobs, sessionId: string, requestId: string, outcome: AnswerOutcome): Promise<boolean> {
+  return await jobs.write_relay_result({ session_id: sessionId, dir: ANSWERS_DIR, request_id: requestId, outcome });
 }

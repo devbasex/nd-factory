@@ -1,0 +1,9 @@
+{
+  "operations": {
+    "consultations.create": { "sameTarget": "item" },
+    "consultations.push": { "sameTarget": ["session_id"] },
+    "consultations.hand": { "sameTarget": "item" },
+    "consultation_diffs.list": {},
+    "machine.consultation_diffs.create": { "pending": true }
+  }
+}

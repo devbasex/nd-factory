@@ -897,6 +897,20 @@ describe("gitleaks の無い Linux x86_64 と aarch64 では、固定の版を�
     TIMEOUT,
   );
 
+  it(
+    "配布元が一度だけ 503 を返しても、どの取得も curl の再試行で取り直し、検査が動く（#2782）",
+    () => {
+      // 本物の curl は --retry があるときだけ 503 を取り直す。待ちを挟まないよう、その成否だけを真似る
+      const onFetch = `[[ " $* " == *" --retry "* ]] || { echo "curl: (22) The requested URL returned error: 503" >&2; exit 22; }`;
+      const { root, env, fetches } = machineWithoutGitleaks({ onFetch });
+      const before = head(root);
+      stage(root, { "src/clean.ts": CLEAN_FILE });
+      expectCommitted(root, before, commit(root, env));
+      expect(fetches()).toHaveLength(3);
+    },
+    TIMEOUT,
+  );
+
   it.each([
     { name: "取得に失敗する", options: { onFetch: "exit 22" } },
     { name: "実行ファイルがチェックサムのファイルの値と合わない", options: { tamper: "archive" } },

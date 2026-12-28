@@ -1,0 +1,13 @@
+{
+  "screens": {
+    "projects": {
+      "transfers": "移管の受け入れ待ち（{{team}}）",
+      "subs_one": "サブ {{count}} 件",
+      "subs_other": "サブ {{count}} 件",
+      "find": "プロジェクトとリポジトリの名前で絞り込む",
+      "notFound": "当てはまるプロジェクトはありません",
+      "none": "プロジェクトはありません",
+      "ownerCreates": "プロジェクトを作成できるのは、チームのオーナーだけです"
+    }
+  }
+}

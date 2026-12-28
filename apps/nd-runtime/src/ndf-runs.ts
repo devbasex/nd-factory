@@ -1,10 +1,12 @@
-import { askIdOf, knowsStatusVersion, NDF_RUN_STATUS_VERSIONS, NDF_STATUS_ARGS, NDF_SUPERVISOR_NAMES, NDF_SUPERVISOR_STATUS_VERSIONS, NDF_SUPERVISOR_STATUS_ARGS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput, ndfSupervisorAnswerArgs, ndfSupervisorAskArgs, ndfSupervisorAsking, ndfSupervisorOrderArgs, ndfVersionAtLeast } from "@nd-factory/contracts/ndf-run";
+import { askIdOf, knowsStatusVersion, NDF_RUN_STATUS_VERSIONS, NDF_STATUS_ARGS, NDF_SUPERVISOR_NAMES, NDF_SUPERVISOR_STATUS_VERSIONS, NDF_SUPERVISOR_STATUS_ARGS, ndfRunArgs, ndfRunOnceArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput, ndfSupervisorAnswerArgs, ndfSupervisorAskArgs, ndfSupervisorAsking, ndfSupervisorOrderArgs, ndfVersionAtLeast } from "@nd-factory/contracts/ndf-run";
 import { STOP_TEXT_MAX } from "@nd-factory/contracts/rows/common";
+import type { PlanFacts } from "@nd-factory/contracts/runtime-channel/queues";
 import { z } from "zod";
 import { githubRepo } from "@nd-factory/contracts/values";
 import { redact } from "@nd-factory/core/redact";
 import { type Approval, approvalOf, cut, type SupervisorApproval, supervisorApprovalOf } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
+import { planFactsOf } from "./plan-facts.ts";
 import { isErrno } from "./state.ts";
 
 // セッションのコンテナの中の `ndf run` を、NDF の公開の口だけで読み、答えを渡す。待っている承認は `ndf run --status`、答えを渡せる版かは `ndf --version` で見る。
@@ -12,6 +14,22 @@ import { isErrno } from "./state.ts";
 
 /** 打つ間隔（ミリ秒）。前に打ち始めてから数える */
 export const RUNS_POLL_MS = 60_000;
+/**
+ * 待っている質問と承認が増減したかを見る、軽い印を出す sh の文（docs/nd-factory/detail/decisions.md の「質問が出てから行が出るまで」）。`ndf` は起こさない。
+ * 印は、回答を待つ質問（`settled.json` の無いもの。形を直して人へ出したら `forwarded.json` が増える）・動いている `ndf run` のプロセス（承認を待つと終わる）・
+ * スーパーバイザーの計画の履歴の大きさ（判断と、起動した子の終わりで増える）から作る。中身は読まない。NDF が置き方を変えて見えなくなっても、RUNS_POLL_MS ごとの読み取りが拾う
+ */
+export const WAITING_MARK_SCRIPT = `s="\${NDF_STATE_HOME:-\${XDG_STATE_HOME:-$HOME/.local/state}}/ndf"
+{
+  for q in "$s"/ask/*/question.json; do
+    d="\${q%question.json}"
+    [ -f "$q" ] && [ ! -e "\${d}settled.json" ] || continue
+    printf "%s\\n" "$q"
+    [ ! -e "\${d}forwarded.json" ] || printf "forwarded\\n"
+  done
+  LC_ALL=C grep -alE "/(src|bin/start\\.py).run.[0-9]" /proc/[0-9]*/cmdline
+  find "$s/queue/history" -type f -printf "%f %s\\n"
+} 2>/dev/null | cksum`;
 /** 1 つのリポジトリで待つ上限（ミリ秒） */
 const RUNS_TIMEOUT_MS = 30_000;
 /** 待っている承認と、その Issue の PR の番号 */
@@ -48,7 +66,7 @@ const supervisorOf =
   };
 
 /**
- * スーパーバイザーが待つものへ答える。承認を待つ Issue と版上げの PR は、対象と人が読んだ資料の先頭のコミットを持つ決まった形（`ndf supervisor --approve`・`--reject`）で、
+ * スーパーバイザーが待つものへ答える。承認を待つ Issue・版上げの PR・PR を作らないリリースは、対象と人が読んだ資料の先頭のコミットを持つ決まった形（`ndf supervisor --approve`・`--reject`）で、
  * 判断の AI を通さずに渡す。その口を持たない前の版（引数の誤りで何もせずに断る）と、その形で答えられないものだけ、人の要望の文として次の判断へ渡す。
  * 止める合図のほかでは投げない
  */
@@ -72,6 +90,30 @@ export async function answerSupervisor(ndf: CommandRunner, path: string, waiting
 export async function orderSupervisor(ndf: CommandRunner, path: string, names: readonly string[], signal?: AbortSignal): Promise<NdfCommandResult> {
   const { state, text } = await runNdf(ndf, path, ndfSupervisorOrderArgs(names), signal);
   return { state, text };
+}
+
+/** 人の要望を、打つ所（path）のリポジトリの計画へ送る。名指しした Issue は、範囲の外でも流れる。止める合図のほかでは投げない */
+export async function askSupervisor(ndf: CommandRunner, path: string, text: string, signal?: AbortSignal): Promise<NdfCommandResult> {
+  const { state, text: reason } = await runNdf(supervisorOf(ndf), path, ndfSupervisorAskArgs(text), signal);
+  return { state, text: reason };
+}
+
+/** Issue 1 件だけを、計画に入れずに流し始める。止める合図のほかでは投げない */
+export async function runOnce(ndf: CommandRunner, path: string, issue: number, signal?: AbortSignal): Promise<NdfCommandResult> {
+  const { state, text } = await runNdf(ndf, path, ndfRunOnceArgs(issue), signal);
+  return { state, text };
+}
+
+/** 計画の番号と順を今読む。計画が無いか `ndf supervisor` の無い版なら空、読めなければ null。止める合図のほかでは投げない */
+export async function readPlanFacts(ndf: CommandRunner, path: string, nowMs: number, signal?: AbortSignal): Promise<PlanFacts | null> {
+  try {
+    const result = await supervisorOf(ndf)(NDF_SUPERVISOR_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+    if (result.code !== 0) return result.code === USAGE_ERROR_CODE ? { at: nowMs, repos: new Map(), wishes: [] } : null;
+    return planFactsOf(JSON.parse(result.stdout), nowMs);
+  } catch {
+    signal?.throwIfAborted();
+    return null;
+  }
 }
 
 /** 打った結果と、0 でない終了コードで終わったときの NDF の原因の種類（読めなければ null） */

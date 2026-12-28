@@ -1,3 +1,4 @@
+import { FEATURE_FLAG_NAMES, FEATURE_FLAGS } from "@nd-factory/contracts/feature-flags";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { globalFlagCodec, userFlagCodec } from "@nd-factory/contracts/rows/saas";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
@@ -17,6 +18,9 @@ const AT = "2026-12-01T00:00:00.000Z";
 
 type World = ReturnType<typeof world>;
 
+// 誰も値を決めていないときの値
+const DEFAULTS = Object.fromEntries(FEATURE_FLAG_NAMES.map((name) => [name, FEATURE_FLAGS[name].defaultValue]));
+
 const putGlobal = (w: World, name: string, on: boolean) => w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name, on, updated_at: AT }));
 const putUser = (w: World, user_id: typeof OWNER, name: string, on: boolean) =>
   w.table.seed("saas", writeRow(userFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name, user_id, on, updated_at: AT }));
@@ -25,8 +29,8 @@ const flagsOf = async (w: World, who = human(OWNER)) => (await w.read(who, "feat
 const onOf = (result: { flags: { name: string; on: boolean }[] }) => Object.fromEntries(result.flags.map((f) => [f.name, f.on]));
 
 describe("feature_flags.get", () => {
-  it("値の無い環境では、定義のどのフラグも Off で返す", async () => {
-    expect(onOf(await flagsOf(world()))).toEqual({ "notice.web_push": false, "notice.slack": false });
+  it("値の無い環境では、定義の既定値で返す", async () => {
+    expect(onOf(await flagsOf(world()))).toEqual({ "notice.web_push": true, "notice.slack": true, onboarding: true, mission_scenarios: true, local_browser: true, session_move: true, context_extension: true, element_pick: true, mission_token: true, connectors: false, "connectors.notion": false, acceptance_tests: true, message_history: true, terminal_panel: true, local_environment: false, machine_detach: true, plugins: true, session_pause: false, problem_report: false, "guide.safety_check": true });
   });
 
   it("呼んだ人の利用者の段が全体の値より先に効き、ほかの利用者には全体の値が効く", async () => {
@@ -35,46 +39,43 @@ describe("feature_flags.get", () => {
     putGlobal(w, "notice.slack", true);
     putUser(w, OWNER, "notice.web_push", true);
     putUser(w, OWNER, "notice.slack", false);
-    expect(onOf(await flagsOf(w))).toEqual({ "notice.web_push": true, "notice.slack": false });
-    expect(onOf(await flagsOf(w, human(MEMBER)))).toEqual({ "notice.web_push": false, "notice.slack": true });
+    expect(onOf(await flagsOf(w))).toEqual({ ...DEFAULTS, "notice.web_push": true, "notice.slack": false });
+    expect(onOf(await flagsOf(w, human(MEMBER)))).toEqual({ ...DEFAULTS, "notice.web_push": false, "notice.slack": true });
   });
 
   it("返すのは名前と真偽だけで、ほかの利用者の On/Off と利用者の ID を含まない", async () => {
     const w = world();
-    putUser(w, MEMBER, "notice.web_push", true);
+    putUser(w, MEMBER, "notice.web_push", false);
     putUser(w, MEMBER, "unknown.flag", true);
     const result = await flagsOf(w);
-    expect(onOf(result)).toEqual({ "notice.web_push": false, "notice.slack": false });
+    expect(onOf(result)).toEqual(DEFAULTS);
     for (const flag of result.flags) expect(Object.keys(flag).sort()).toEqual(["name", "on"]);
     expect(JSON.stringify(result)).not.toContain(MEMBER);
   });
 
   it("委任（AI のエージェント）には、委任した人に効く値を返す", async () => {
     const w = world();
-    putUser(w, OWNER, "notice.web_push", true);
-    expect(onOf(await flagsOf(w, delegation(OWNER)))["notice.web_push"]).toBe(true);
+    putUser(w, OWNER, "notice.web_push", false);
+    expect(onOf(await flagsOf(w, delegation(OWNER)))["notice.web_push"]).toBe(false);
   });
 
-  it("表を読めないときは、どのフラグも Off にしてログに残す", async () => {
+  it("表を読めないときは、既定値が On でも、どのフラグも Off にしてログに残す", async () => {
     const w = world();
     putGlobal(w, "notice.web_push", true);
     const lines: string[] = [];
     const broken = { ...w.db, query: async () => Promise.reject(Object.assign(new Error("boom"), { name: "ProvisionedThroughputExceededException" })) };
     const flags = featureFlagsOf(broken, w.clock, createLogger({ request_id: "-", fn: "test", endpoint: "user" }, (line) => lines.push(line)));
-    expect(await flags.valuesFor(OWNER)).toEqual([
-      { name: "notice.web_push", on: false },
-      { name: "notice.slack", on: false },
-    ]);
+    expect(await flags.valuesFor(OWNER)).toEqual(FEATURE_FLAG_NAMES.map((name) => ({ name, on: false })));
     expect(lines.join("\n")).toContain("フィーチャートグルの値を読めず");
   });
 
   it("読んだ値を 30 秒使い回し、過ぎたら読み直す", async () => {
     const w = world();
-    expect(onOf(await flagsOf(w))["notice.web_push"]).toBe(false);
-    putGlobal(w, "notice.web_push", true);
-    expect(onOf(await flagsOf(w))["notice.web_push"]).toBe(false);
-    w.now.ms += FLAG_CACHE_MS;
     expect(onOf(await flagsOf(w))["notice.web_push"]).toBe(true);
+    putGlobal(w, "notice.web_push", false);
+    expect(onOf(await flagsOf(w))["notice.web_push"]).toBe(true);
+    w.now.ms += FLAG_CACHE_MS;
+    expect(onOf(await flagsOf(w))["notice.web_push"]).toBe(false);
   });
 });
 
@@ -84,14 +85,14 @@ describe("whenFlagOn（Off の機能の操作を断る部品）", () => {
 
   it("呼んだ人に Off なら、操作を動かさずに 404 feature_disabled で断る", async () => {
     const w = world();
-    putUser(w, MEMBER, "notice.web_push", true);
+    putUser(w, OWNER, "notice.web_push", false);
     const guarded = whenFlagOn(featureFlagsOf(w.db, w.clock, w.log), "notice.web_push", ran);
     expect((await guarded({}, ctxOf(w))).result).toEqual(refusal(404, "feature_disabled"));
   });
 
   it("呼んだ人に On なら、操作をそのまま動かす", async () => {
     const w = world();
-    putUser(w, OWNER, "notice.web_push", true);
+    putUser(w, MEMBER, "notice.web_push", false);
     const guarded = whenFlagOn(featureFlagsOf(w.db, w.clock, w.log), "notice.web_push", ran);
     expect((await guarded({}, ctxOf(w))).result).toEqual({ ok: true, item: { ran: true } });
   });
@@ -100,12 +101,9 @@ describe("whenFlagOn（Off の機能の操作を断る部品）", () => {
 describe("ハートビートの応答の feature_flags", () => {
   it("マシンの持ち主に効く値を、名前と真偽で載せる", async () => {
     const e = await newEnv();
-    e.table.seed("saas", writeRow(userFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "notice.web_push", user_id: MACHINE_OWNER, on: true, updated_at: AT }));
+    e.table.seed("saas", writeRow(userFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "notice.web_push", user_id: MACHINE_OWNER, on: false, updated_at: AT }));
     const { response } = await register(e);
-    expect(bodyOf(response)["feature_flags"]).toEqual([
-      { name: "notice.web_push", on: true },
-      { name: "notice.slack", on: false },
-    ]);
+    expect(bodyOf(response)["feature_flags"]).toEqual(FEATURE_FLAG_NAMES.map((name) => ({ name, on: name !== "notice.web_push" && FEATURE_FLAGS[name].defaultValue })));
   });
 
   it("評価の部品を持たない API は載せない", async () => {

@@ -11,12 +11,11 @@ import {
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 進捗のパネルから、ndf run と ndf supervisor の AI の会話（実行の会話）を読むだけの形で開く（#1458）。
-// 広い幅は右のパネル、狭い幅は会話を覆うパネルで、同じ操作を確かめる
+// 会話を読めないときの理由と、計画の判断の会話は、単体テスト（run-talks.test.tsx）で確かめる
 
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
 const RUN_TALK = "0b6c1f0e-1d2a-4c3b-9e8f-7a6b5c4d3e2f";
-const JUDGE_TALK = "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d";
 
 const talkOf = (session: string, over: Partial<QueueTalk> = {}): QueueTalk => ({
   form: "secretary",
@@ -31,8 +30,7 @@ const talkOf = (session: string, over: Partial<QueueTalk> = {}): QueueTalk => ({
 });
 
 const queueOf = (
-  runTalks: QueueTalk[] | null,
-  judgeTalks?: QueueTalk[],
+  runTalks: QueueTalk[],
 ): {
   machine_id: string;
   session_id: string;
@@ -89,7 +87,6 @@ const queueOf = (
         talks: runTalks,
       },
     ],
-    ...(judgeTalks === undefined ? {} : { talks: judgeTalks }),
   },
   received_at: new Date().toISOString(),
 });
@@ -120,10 +117,6 @@ const TRANSCRIPTS: Readonly<Record<string, string>> = {
   [RUN_TALK]: transcriptOf(
     "Issue #569 の設計を読んでコードを書いてください",
     "一覧の並び順を直すコードを書きました",
-  ),
-  [JUDGE_TALK]: transcriptOf(
-    "次に流す Issue を判断してください",
-    "#569 を先に流します",
   ),
 };
 
@@ -233,99 +226,4 @@ test("Issue の実行の詳細から、その実行の AI の会話を読むだ�
       .getByRole("complementary", { name: "実行の詳細" })
       .locator('[data-part="run-talks"]'),
   ).toBeVisible();
-});
-
-test("計画の判断の会話は、進捗のパネルの一番下のカードから開け、Issue の詳細には出ない", async ({
-  page,
-}) => {
-  await open(
-    page,
-    "?panel=queue",
-    queueOf(
-      [talkOf(RUN_TALK)],
-      [talkOf(JUDGE_TALK, { form: "secretary", steps: ["judge"] })],
-    ),
-  );
-  const progress = page.getByRole("complementary", { name: "進捗" });
-  const card = progress.locator('section[data-card="judge-talks"]');
-  await expect(card).toBeVisible();
-  // 閉じて始まり、見出しに件数を出す。一番下に置く
-  await expect(card.locator("details")).not.toHaveAttribute("open");
-  await expect(card.locator("summary")).toContainText("計画の判断の会話 1");
-  await expect(
-    progress.locator("section.nd-queue-card").last(),
-  ).toHaveAttribute("data-card", "judge-talks");
-  await card.locator("summary").click();
-  await card
-    .locator(`[data-talk="${JUDGE_TALK}"]`)
-    .getByRole("link", { name: "会話を読む" })
-    .click();
-
-  const flow = talkPanel(page).locator('[data-part="talk-flow"]');
-  await expect(flow).toContainText("次に流す Issue を判断してください");
-  await expect(flow).toContainText("#569 を先に流します");
-  await expectReadOnly(page);
-  // 戻ると進捗へ戻る
-  await talkPanel(page).getByRole("link", { name: "戻る" }).click();
-  await expect(page.getByRole("complementary", { name: "進捗" })).toBeVisible();
-
-  // Issue の詳細には、計画の判断の会話を並べない
-  await page.goto(
-    `/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=run&repo=-&issue=569`,
-  );
-  const talks = page
-    .getByRole("complementary", { name: "実行の詳細" })
-    .locator('[data-part="run-talks"]');
-  await expect(talks.locator(`[data-talk="${RUN_TALK}"]`)).toBeVisible();
-  await expect(talks.locator(`[data-talk="${JUDGE_TALK}"]`)).toHaveCount(0);
-});
-
-test("記録が無い・消えた・読めないときは、その理由を出す", async ({ page }) => {
-  // NDF が会話の対応を返さない版
-  await open(page, "?panel=run&repo=-&issue=569", queueOf(null));
-  await expect(
-    page
-      .getByRole("complementary", { name: "実行の詳細" })
-      .locator('[data-part="talk-reason"]'),
-  ).toContainText("このバージョンの NDF は会話の履歴を返しません");
-});
-
-test("会話を残さない形で呼んだ工程と、残す期間を過ぎて消えた会話と、置き場の外の会話の理由を出す", async ({
-  page,
-}) => {
-  const gone = talkOf(RUN_TALK, {
-    steps: ["design"],
-    ended_at: new Date(Date.now() - 20 * 86_400_000).toISOString(),
-    keep_until: new Date(Date.now() - 6 * 86_400_000).toISOString(),
-    transcript: false,
-  });
-  const outside = talkOf(JUDGE_TALK, { steps: ["judge"], outside: true });
-  await open(page, "?panel=run&repo=-&issue=569", queueOf([gone], [outside]));
-  const talks = page
-    .getByRole("complementary", { name: "実行の詳細" })
-    .locator('[data-part="run-talks"]');
-  // build の工程は会話を残さない形で呼んだ
-  await expect(talks.locator('[data-part="talk-fresh"]')).toContainText(
-    "会話を残さない形で呼んだ",
-  );
-  await expect(talks.locator('[data-part="talk-fresh"]')).toContainText(
-    "build",
-  );
-  await talks
-    .locator(`[data-talk="${RUN_TALK}"]`)
-    .getByRole("link", { name: "会話を読む" })
-    .click();
-  await expect(
-    talkPanel(page).locator('[data-part="talk-reason"]'),
-  ).toContainText("消えました");
-  await expect(
-    talkPanel(page).locator('[data-part="talk-reason"]'),
-  ).toHaveAttribute("data-reason", "gone");
-
-  await page.goto(
-    `/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=talk&talk=${JUDGE_TALK}`,
-  );
-  await expect(
-    talkPanel(page).locator('[data-part="talk-reason"]'),
-  ).toContainText("決まった収集元の外");
 });

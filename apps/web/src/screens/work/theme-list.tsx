@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -44,7 +44,8 @@ function ThemeRow({ projectId, theme }: { projectId: string; theme: Theme }) {
   );
 }
 
-export function ThemeList({ client, io, projectId }: { client: RouteClient<"R14">; io: ScreenIo; projectId: string }) {
+// onRepository は、一覧と一緒に読んだリポジトリの GitHub の今の名前を知らせる
+export function ThemeList({ client, io, projectId, onRepository }: { client: RouteClient<"R14">; io: ScreenIo; projectId: string; onRepository: (name: string) => void }) {
   const { t } = useI18n();
   const returnTo = useLocation().pathname;
   const spec = useMemo(
@@ -60,6 +61,10 @@ export function ThemeList({ client, io, projectId }: { client: RouteClient<"R14"
   );
   const read = useScreenRead(spec, client, io);
   const set = valueOf(read);
+  const repository = set?.repository;
+  useEffect(() => {
+    if (repository !== undefined) onRepository(repository);
+  }, [repository, onRepository]);
   const starter = useMissionStart(client, io, projectId);
   const [name, setName] = useState("");
   const online = io.online();
@@ -69,7 +74,6 @@ export function ThemeList({ client, io, projectId }: { client: RouteClient<"R14"
   return (
     <div data-section="work-themes">
       <Exposed set={set} />
-      <p className="nd-note">{set.repository}</p>
       <section aria-label={t("screens.work.themes")}>
         <h2>{t("screens.work.themes")}</h2>
         {set.themes.length === 0 ? (

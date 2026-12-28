@@ -7,11 +7,12 @@ import { useUnsaved } from "../../ui/draft.ts";
 import { FieldError } from "../../ui/text-field.tsx";
 import type { Approval } from "./approval-material.tsx";
 import { DecisionOutline } from "./decision-outline.tsx";
-import { type Decision, ReasonField } from "./decision.tsx";
+import { type Decision, ReasonField, useAnswerDraft } from "./decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
+import { asksIssueFix } from "./release-designs.tsx";
 
 // オーガナイザーが人へ出すときに付け直した取り次ぎの資料（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「取り次ぎの資料の並び」、#1385・#1488）。
-// どの依頼も、決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料の 5 つを先に出す。取り次ぎの資料があれば、元の資料は閉じた折り畳みに置き、
+// どの依頼も、決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料の 5 つを先に出す。取り次ぎの資料があれば、元の資料は（要求の承認を除いて）閉じた折り畳みに置き、
 // 取り次ぎの資料の選択肢と記述欄で回答を受ける。取り次ぎの資料が無ければ、元の資料から同じ 5 つを組み、元の資料の残りを続けて出す
 
 const ANSWER = "approvals.answer";
@@ -25,7 +26,8 @@ export function RelayMaterial({ approval, titled = false, children }: { approval
     <>
       {timedOut}
       <DecisionOutline approval={approval} titled={titled} />
-      {approval.relay === null ? (
+      {/* 要求の承認の受け入れ条件は、承認するものそのものなので、折り畳まない（#2559） */}
+      {approval.relay === null || approval.gate === "requirement" ? (
         children
       ) : (
         <details data-part="relay-original">
@@ -59,8 +61,8 @@ export function valuesOf(approval: Pick<Approval, "gate" | "material">, chosen: 
 export function RelayAnswers({ approval, relay, decision, extra }: { approval: Approval; relay: Relay; decision: Decision; extra?: ReactNode }) {
   const { t } = useI18n();
   const id = useId();
-  const [option, setOption] = useState<string | null>(null);
-  const [note, setNote] = useState("");
+  const [option, setOption] = useAnswerDraft<string | null>("option", null);
+  const [note, setNote] = useAnswerDraft<string>("reason", "");
   const [errors, setErrors] = useState<FieldErrors>({});
   useUnsaved(option !== null || note !== "");
   const check = { version: approval.version, material_digest: approval.material_digest };
@@ -91,7 +93,7 @@ export function RelayAnswers({ approval, relay, decision, extra }: { approval: A
         ))}
         <FieldError id={`${id}-option-error`} errorKey={errors["option"]} />
       </fieldset>
-      {relay.free_text ? <ReasonField id={id} label={t("local.relay.note")} value={note} onChange={setNote} errorKey={errors["reason"]} /> : null}
+      {relay.free_text ? <ReasonField id={id} label={t("local.relay.note")} value={note} onChange={setNote} errorKey={errors["reason"]} {...(asksIssueFix(approval) ? { hint: t("screens.approvalDetail.designs.rejectHint") } : {})} /> : null}
       <div className="nd-answer-bar">
         {extra}
         <Button variant="primary" disabled={decision.locked} onClick={send}>

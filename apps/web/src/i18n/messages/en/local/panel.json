@@ -1,0 +1,17 @@
+{
+  "local": {
+    "panel": {
+      "queue": "Progress",
+      "scenarios": "Scenarios",
+      "run": "Run details",
+      "test": "Acceptance test details",
+      "approval": "Approval material",
+      "question": "Decision material",
+      "verification": "Verification request",
+      "editor": "Editor",
+      "talk": "Run conversation",
+      "terminal": "Terminal",
+      "tabs": "Switch panels"
+    }
+  }
+}

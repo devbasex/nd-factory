@@ -1,0 +1,113 @@
+{
+  "errors": {
+    "reason": {
+      "machine_offline": "The local machine is offline",
+      "local_env_not_running": "The local environment is not running. Start it, then open the app",
+      "local_env_removing": "The local environment is being deleted, so you cannot use it",
+      "not_machine_owner": "This is not your machine, or it was removed. Choose one of your machines",
+      "team_not_enabled": "The team of this project is off on the machine. Turn it on under \"Teams to use\" for the machine in your settings",
+      "browser_relay_unavailable": "This environment cannot connect to Chrome. Ask your administrator to check the environment settings",
+      "local_browser_not_registered": "This Chrome is not registered. Register it under \"Chrome on your PC\" in your account settings, then connect again",
+      "browser_challenge_used": "The connection details are out of date. Reload the page, then connect again",
+      "browser_signature_invalid": "We could not verify this as the extension of a registered Chrome. Register it again under \"Chrome on your PC\" in your account settings",
+      "local_browser_not_open": "That Chrome cannot be selected because nd-factory is not open on it or it is in use by another connection",
+      "browser_connection_closed": "The connection to Chrome has ended. Connect again",
+      "containers_unavailable": "The machine is offline or cannot use Docker. Start Docker 26 or later on the machine, update the nd runtime, and wait for it to connect",
+      "docker_unavailable": "The machine cannot use Docker. Start Docker, then try again",
+      "docker_too_old": "Docker on the machine is too old. Upgrade to 26 or later, then try again",
+      "github_login_required": "The machine needs a GitHub login. Set up the login, then try again",
+      "claude_login_required": "The machine needs a Claude login. Set up the login, then try again",
+      "runtime_outdated": "The nd runtime on the machine is too old for this operation (receiving secrets, consultations, continuing runs or changing NDF settings in a container, transferring from a PC). Update it on the machine, then try again",
+      "machine_key_retired": "This key was revoked and cannot be registered. Run `node nd-runtime.mjs init --new-key` on the machine to make a new key, then enter the new fingerprint",
+      "login_in_progress": "A sign-in or a removal for the same target is in progress. Finish or cancel it first.",
+      "auth_name_required": "Enter a Claude account name.",
+      "login_not_waiting": "This sign-in no longer accepts a code. Please retry.",
+      "login_closed": "This sign-in has already ended.",
+      "registration_not_confirming": "This machine is not waiting for a confirmation code. Wait for the view to update.",
+      "runtime_update_unavailable": "There is no newer version for this machine, or its current version cannot be updated from the screen. Reload the screen",
+      "machine_stopped": "This PC is resting. Press \"Bring back\" under \"Your machines\" in settings, or run `node nd-runtime.mjs start` on the PC, then try again",
+      "detach_changes_mismatch": "The changes left on the PC differ from the list you checked. Look at the latest list and choose again"
+    }
+  },
+  "fields": {
+    "machines_delete": {
+      "removal_kind": {
+        "label": "Why you are removing it",
+        "required": "Choose why you are removing it",
+        "invalid": "Choose why you are removing it again"
+      },
+      "reason": {
+        "label": "Reason for removing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    },
+    "machine_teams_update": {
+      "use": {
+        "label": "Running sessions",
+        "required": "Choose what to do with running sessions",
+        "invalid": "Choose again what to do with running sessions"
+      }
+    },
+    "machine_concurrency_update": {
+      "container": {
+        "label": "Per container",
+        "required": "Enter the limit per container",
+        "invalid": "Enter a whole number from 1 to 64"
+      },
+      "machine": {
+        "label": "Whole machine",
+        "invalid": "Enter a whole number from 1 to 64, or leave it empty"
+      }
+    },
+    "machine_auto_update_update": {
+      "enabled": {
+        "label": "Update nd runtime automatically",
+        "required": "Choose whether to update automatically",
+        "invalid": "Choose again whether to update automatically"
+      }
+    },
+    "machine_session_carry_update": {
+      "enabled": {
+        "label": "Make sessions resumable on another PC when they stop",
+        "required": "Choose whether to make sessions resumable on another PC",
+        "invalid": "Choose again whether to make sessions resumable on another PC"
+      }
+    },
+    "dev_containers_update": {
+      "show": {
+        "label": "Show conversations",
+        "required": "Choose whether to show conversations",
+        "invalid": "Choose again whether to show conversations"
+      }
+    },
+    "machines_create": {
+      "fingerprint": {
+        "label": "Fingerprint",
+        "required": "Enter the fingerprint",
+        "tooLong": "The fingerprint is too long",
+        "invalid": "Enter the fingerprint again"
+      },
+      "name": {
+        "label": "Machine name",
+        "required": "Enter a machine name",
+        "tooLong": "The machine name is too long",
+        "invalid": "Enter the machine name again"
+      }
+    },
+    "machine_detaches_create": {
+      "removal_kind": {
+        "label": "Why you are removing it",
+        "required": "Choose why you are removing it",
+        "invalid": "Choose why you are removing it again"
+      },
+      "reason": {
+        "label": "Reason for removing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
+    }
+  }
+}

@@ -1,11 +1,17 @@
-import type { ReactNode } from "react";
+import { type MouseEvent, type ReactNode, useContext } from "react";
 import { generatePath, Link, useLocation } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { routePath } from "../../routes/route-table.ts";
+import { projectsPath, routePath } from "../../routes/route-table.ts";
 import { Icon } from "../../ui/button.tsx";
 import { Menu } from "../../ui/menu.tsx";
 import type { Attention } from "../settings/attention.ts";
+import { itemOn } from "../settings/served-items.ts";
 import { AttentionCount, attentionPath } from "../settings/settings-frame.tsx";
+import { MESSAGES_PAGE_STATE } from "../../ui/panels.ts";
+import { ReportProblemContext } from "../../ui/report-problem.ts";
+import type { BarStop } from "./activity-bar.tsx";
+import { badgeCount } from "./bell-items.ts";
 import { ThemePicker } from "./theme-choice.tsx";
 
 export type AccountMenuProps = {
@@ -14,68 +20,80 @@ export type AccountMenuProps = {
   teams: readonly { team_id: string; name: string }[] | null;
   // 「チーム」で開くチーム。ヘッダーで選んだチームか、設定の「チーム」のタブと同じ決め方のチーム。席のあるチームが無ければ null
   team?: string | null;
-  // 見られるプロジェクト。「チーム」で開くチームのプロジェクトが 1 つなら、その設定まで開く。読めていなければ null
-  projects?: readonly { project_id: string; team_id: string }[] | null;
-  // 設定の要対応（web-screens.md の「設定」）。件数を出し、先頭の 1 件を欄の一番上に出す
+  // 「プロジェクト」で開く path（projects-entry.ts）。設定の「プロジェクト」のタブと同じ
+  projects?: string;
+  // 設定の要対応（web-settings.md の「設定」）。件数を出し、先頭の 1 件を名前の下に出す
   attention: readonly Attention[];
   // サインアウトの操作。見本のデータでは null
   signout: ReactNode;
-  // 置き場所。横に並べる幅では左ペインの下（名前の欄）、スマートフォンの幅ではヘッダー（マークだけ）に置く
-  place?: "side" | "header";
+  // 開いている設定のパネルのタブへ、開いていた項目のまま移る操作。パネルを開いていなければ null
+  focusSettings?: (() => void) | null;
+  // システムメッセージの履歴のページの入口を出すか。下端の帯の入口が無い、スマートフォンの幅だけで渡す
+  hasMessages?: boolean;
+  // アクティビティバーの人のマークの止まり方。スマートフォンの幅のヘッダーに置くときは渡さない
+  stop?: BarStop;
 };
 
-/** 「チーム」で開く URL。チームの設定を「プロジェクト」の項目を開いた形で出し、プロジェクトが 1 つならその設定まで開く（team.tsx の項目の値と同じ）。チームが無ければ null @internal */
-export function teamSettingsPath(teamId: string | null, projects: readonly { project_id: string; team_id: string }[] | null): string | null {
-  if (teamId === null) return null;
-  const owned = (projects ?? []).filter((project) => project.team_id === teamId);
-  const query = new URLSearchParams(owned.length === 1 ? { item: "projects", project: owned[0]!.project_id } : { item: "projects" });
-  return `${generatePath(routePath("R9"), { teamId })}?${query}`;
-}
-
-/** 「設定」の下に並べる、項目を開いた形で出す行（fewer-actions.md の「設定の入口」）。値の期限や端末の入れ替えのたびに開く項目だけを置く */
+/** 「設定」の下に並べる、項目を開いた形で出す行（fewer-actions.md の「設定の入口」）。値の期限や端末の入れ替えのたびに開く項目と、会話から 3 回で止められるようにするプラグイン（plugins.md の「押す回数」）だけを置く */
 const DIRECT_ITEMS = [
+  { item: "plugins", key: "frame.account.plugins" },
   { item: "secrets", key: "frame.account.secrets" },
   { item: "notifications", key: "frame.account.notifications" },
 ] as const;
 
-// アカウント欄。設定（とその下のシークレット・通知）・マシン・ndf設定・チーム・サインアウトを開き、配色テーマを選べる。設定の要対応の件数を、欄か印と「設定」に出す。
-// 要対応があれば、一番上に 1 件だけ出し、直す項目へ直に移る。出す 1 件は、設定の上の「対応する」がほかの区分から選ぶのと同じ先頭の 1 件（fewer-actions.md の「設定の入口」）。
-// 行の数はチームとプロジェクトの数で変えず、「設定」の位置を保つ（web-routes.md の「ナビゲーション」、#1558）
-export function AccountMenu({ name, teams, team = null, projects = null, attention, signout, place = "side" }: AccountMenuProps) {
+// アカウントのメニュー。人のマークから開く。設定（とその下のプラグイン・シークレット・通知）・マシン・ndf設定・プロジェクト・チーム・サインアウトを開き、配色テーマを選べる。設定の要対応の件数を、人のマークと「設定」に出す。
+// 一番上に名前と所属チームの数を出す。要対応があれば、その下に 1 件だけ出し、直す項目へ直に移る。出す 1 件は、設定の上の「対応する」がほかの区分から選ぶのと同じ先頭の 1 件（fewer-actions.md の「設定の入口」）。
+// 行の数はチームとプロジェクトの数で変えず、「設定」の位置を保つ（web-navigation.md の「ナビゲーション」、#1558）
+export function AccountMenu({ name, teams, team = null, projects = projectsPath(), attention, signout, focusSettings = null, hasMessages = false, stop }: AccountMenuProps) {
   const { t } = useI18n();
+  const flags = useContext(FeatureFlagsContext);
+  const report = useContext(ReportProblemContext);
   const { pathname, search } = useLocation();
   const me = routePath("R14");
   const machines = routePath("R19");
   const ndf = routePath("R23");
-  const teamPath = teamSettingsPath(team, projects);
+  const teamPath = team === null ? null : generatePath(routePath("R9"), { teamId: team });
   const count = <AttentionCount count={attention.length} at="settings" />;
   const first = attention[0];
   const here = (to: string) => (pathname === to ? "page" : undefined);
   const hereWith = (to: string) => (`${pathname}${search}` === to ? "page" : undefined);
   const directPath = (item: string) => `${me}?${new URLSearchParams({ item })}`;
-  // シークレットか通知を開いていれば、その行だけを今いる所にする
+  // プラグイン・シークレット・通知のどれかを開いていれば、その行だけを今いる所にする
   const settingsHere = DIRECT_ITEMS.some(({ item }) => hereWith(directPath(item)) !== undefined) ? undefined : here(me);
-  // ヘッダーでは人のマークと件数だけを見せ、名前は読み上げにだけ渡す
-  const label =
-    place === "header" ? (
-      <>
-        <Icon>
-          <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 20a8 8 0 0 1 16 0" />
-        </Icon>
-        <span className="nd-visually-hidden">{name ?? t("frame.account.title")}</span>
-        {count}
-      </>
-    ) : (
-      <span className="nd-menu-text">
-        {name ?? t("frame.account.title")}
-        {teams === null ? null : <small className="nd-note">{t("frame.account.teamCount", { count: teams.length })}</small>}
-        {count}
-      </span>
-    );
+  const badge = badgeCount(attention);
+  const title = badge === null ? t("frame.account.title") : `${t("frame.account.title")} ${t("settings.attentionCount", { count: attention.length })}`;
+  const openSettings = (event: MouseEvent, close: () => void) => {
+    // 別のタブで開く押し方は、リンクに任せる
+    if (focusSettings !== null && !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)) {
+      event.preventDefault();
+      focusSettings();
+    }
+    close();
+  };
+  // マークと件数だけを見せ、名前と件数は読み上げとツールチップで伝える
+  const mark = (
+    <>
+      <Icon>
+        <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 20a8 8 0 0 1 16 0" />
+      </Icon>
+      <span className="nd-visually-hidden">{title}</span>
+      {badge === null ? null : (
+        <span className="nd-count" data-count="settings" aria-hidden="true">
+          {badge}
+        </span>
+      )}
+    </>
+  );
   return (
-    <Menu className="nd-account" nav={place === "header" ? "account" : undefined} label={label}>
+    <Menu className="nd-account" nav="account" label={mark} button={{ ...stop, title }} closeOutside={stop !== undefined}>
       {(close) => (
         <>
+          {name === null && teams === null ? null : (
+            <p className="nd-menu-text" data-account="who">
+              {name}
+              {teams === null ? null : <small className="nd-note">{t("frame.account.teamCount", { count: teams.length })}</small>}
+            </p>
+          )}
           {first === undefined ? null : (
             <ul data-account="attention">
               <li>
@@ -87,12 +105,12 @@ export function AccountMenu({ name, teams, team = null, projects = null, attenti
           )}
           <ul>
             <li>
-              <Link to={me} aria-current={settingsHere} onClick={close}>
+              <Link to={me} aria-current={settingsHere} onClick={(event) => openSettings(event, close)}>
                 {t("frame.account.settings")}
                 {count}
               </Link>
             </li>
-            {DIRECT_ITEMS.map(({ item, key }) => {
+            {DIRECT_ITEMS.filter(({ item }) => itemOn(item, flags)).map(({ item, key }) => {
               const to = directPath(item);
               return (
                 <li key={item} className="nd-menu-sub">
@@ -102,6 +120,13 @@ export function AccountMenu({ name, teams, team = null, projects = null, attenti
                 </li>
               );
             })}
+            {hasMessages ? (
+              <li>
+                <Link to={routePath("R2")} state={MESSAGES_PAGE_STATE} onClick={close} data-account="messages">
+                  {t("systemMessages.history.title")}
+                </Link>
+              </li>
+            ) : null}
             <li>
               <Link to={machines} aria-current={here(machines)} onClick={close}>
                 {t("frame.account.machines")}
@@ -112,11 +137,31 @@ export function AccountMenu({ name, teams, team = null, projects = null, attenti
                 {t("frame.account.ndf")}
               </Link>
             </li>
+            <li>
+              <Link to={projects} aria-current={here(projects)} onClick={close} data-account="projects">
+                {t("frame.account.projects")}
+              </Link>
+            </li>
             {teamPath === null ? null : (
               <li>
-                <Link to={teamPath} aria-current={hereWith(teamPath)} onClick={close} data-account="team">
+                <Link to={teamPath} aria-current={here(teamPath)} onClick={close} data-account="team">
                   {t("frame.account.team")}
                 </Link>
+              </li>
+            )}
+            {report === null ? null : (
+              <li>
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  data-account="report"
+                  onClick={() => {
+                    close();
+                    report();
+                  }}
+                >
+                  {t("report.open")}
+                </button>
               </li>
             )}
           </ul>

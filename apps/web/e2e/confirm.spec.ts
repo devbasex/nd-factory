@@ -2,8 +2,9 @@ import { expect, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
 import { sentIds, snapshotCount, snapshotKinds } from "./support/device-db.ts";
 import { smallTargets } from "./support/measure.ts";
+import { paneled, waitingList } from "./support/panel.ts";
 
-// 確定待ち（I4）と、つながっていないときの 3 つの区分を、機能の画面から通して確かめる。送り先は生成したサンプルのダミーで、外へは何も送らない。
+// 確定待ち（I4）と、つながっていないときの 3 つの区分を、機能のページから通して確かめる。送り先は生成したサンプルのダミーで、外へは何も送らない。
 // 見本の ID は packages/contracts/src/operations/samples.ts・decisions.ts・notices.ts の見本と同じ。
 // 受付の終わった依頼と資料の変わった依頼は、approvals.answer の拒む見本（examples.refusals）で 409 state_mismatch・version_mismatch を返す
 
@@ -21,7 +22,7 @@ const NOTICE_OPEN = `ntc_${uuid(0xf001)}`;
 const main = (page: Page) => page.locator("main");
 const banner = (page: Page) => page.getByRole("status").first();
 const button = (page: Page, name: string) => main(page).getByRole("button", { name, exact: true });
-const waitingRow = (page: Page, id: string) => main(page).locator(`[data-row="${id}"]`);
+const waitingRow = (page: Page, id: string) => waitingList(page).locator(`[data-row="${id}"]`);
 const sentWith = async (page: Page, prefix: string) => (await sentIds(page)).filter((id) => id.startsWith(prefix));
 
 test.beforeEach(async ({ page }) => {
@@ -35,18 +36,18 @@ async function cacheApprovals(page: Page, ids: readonly string[]) {
     await waitingRow(page, id).getByRole("link").click();
     await expect(page, `${n + 1} 件目の依頼`).toHaveURL(new RegExp(`/approvals\\?item=approval%3A${id}$`));
     await expect(button(page, "承認"), `${n + 1} 件目の依頼`).toBeVisible();
-    // 画面は端末のデータを開く前に読んだ値を先に出すので、写しが置かれるまで待つ
+    // フロントは端末のデータを開く前に読んだ値を先に出すので、写しが置かれるまで待つ
     await expect.poll(() => snapshotCount(page, "approval")).toBe(n + 1);
     await page.goBack();
     await expect(waitingRow(page, id)).toBeVisible();
   }
 }
 
-// 開いた承認の詳細で、理由を書いて却下
+// 開いた設計の承認の詳細で、直す所を書いて変更要求（#2697）
 async function requestChanges(page: Page) {
-  await button(page, "却下").click();
+  await button(page, "変更要求").click();
   await main(page).getByRole("textbox").first().fill("作り物の理由");
-  await button(page, "却下を確定する").click();
+  await button(page, "変更要求を確定する").click();
 }
 
 test("確定待ちは、つながっていない間は確定せず、つながった後に今の状態と合うものだけ確定する", async ({ page, context }) => {
@@ -70,17 +71,29 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
   await expect(banner(page)).toContainText("送れなかった操作が 2 件あります");
   await expect(banner(page)).not.toContainText("確定待ち");
 
-  // 今の状態と合う依頼だけが答え済みになり、食い違った依頼はそれぞれの理由を出して、もう一度押せる
-  await waitingRow(page, OPEN).getByRole("link").click();
+  // 今の状態と合う依頼だけが答え済みになり、食い違った依頼はそれぞれの理由を出して、もう一度押せる。
+  // 理由は 1 度だけ出す。パネルの配置（640 px 以上）では、理由を書いた詳細のタブがどれも残るので、開き直さなくてもそこに出る
+  const kept = paneled(page.viewportSize()!);
+  const changed = async () => {
+    await expect(main(page)).toContainText("承認資料が変わりました");
+    await expect(button(page, "承認")).toBeEnabled();
+  };
+  if (kept) {
+    await changed();
+    // 確定した依頼の行は一覧から消え、結果はその詳細のタブに残る
+    await expect(waitingRow(page, OPEN)).toHaveCount(0);
+    await page.locator(`.nd-panels [data-layout-panel="waiting:approval:${OPEN}"]`).click();
+  } else await waitingRow(page, OPEN).getByRole("link").click();
   await expect(main(page).locator('[data-part="answered-notice"]')).toContainText("回答済み");
-  await page.goBack();
+  if (!kept) await page.goBack();
   await waitingRow(page, CLOSED).getByRole("link").click();
   await expect(main(page)).toContainText("この依頼はもう回答を待っていません");
   await expect(main(page).locator("[data-answered]")).toHaveCount(0);
   await page.goBack();
-  await waitingRow(page, CHANGED).getByRole("link").click();
-  await expect(main(page)).toContainText("承認資料が変わりました");
-  await expect(button(page, "承認")).toBeEnabled();
+  if (!kept) {
+    await waitingRow(page, CHANGED).getByRole("link").click();
+    await changed();
+  }
 
   // 拒まれた件は、再読み込みの後も入力した文を読め、確認の後に破棄できる
   await page.reload();
@@ -95,13 +108,11 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
 });
 
 test("つながっていないとき、つながってから押す操作は押せず、キャッシュして送る操作は溜めて送る", async ({ page, context }) => {
-  // 承認待ちの一覧（R16）へは、「承認待ち・問い合わせ」の入口から画面を読み直さずに移る
-  const bell = {
-    click: async () => {
-      await page.locator('[data-nav="waiting"]:visible').click();
-    },
-  };
-  const unread = (id: string) => waitingRow(page, id).locator("[data-unread]");
+  // 承認待ちの一覧は、「承認待ち・問い合わせ」の入口からページを読み直さずに開く。640 px 以上ではサイドバーに出て、会話を見たまま。640 px 未満ではページ（R16）へ移る
+  const paned = page.viewportSize()!.width >= 640;
+  const bell = page.locator('[data-nav="waiting"]:visible');
+  const row = waitingRow(page, OPEN);
+  const unread = row.locator("[data-unread]");
   // つながってから押す操作は、会話（R17）の文の欄の「送る」で確かめる
   await page.goto(`${DUMMY}${SESSION}`);
   const send = button(page, "送る");
@@ -110,16 +121,16 @@ test("つながっていないとき、つながってから押す操作は押�
   await field.fill("確かめ");
   await expect(send).toBeEnabled();
   await field.fill("");
-  // 画面は端末のデータへ置く前に読んだ値を先に出す。写しが置かれる前に移ると、外れた画面の応答は写しに残らず、
+  // フロントは端末のデータへ置く前に読んだ値を先に出す。写しが置かれる前に移ると、外れたページの応答は写しに残らず、
   // つながっていない間に戻った会話が「つながると読めます」になる。一覧と会話の写しが置かれてから移る
   await expect.poll(() => snapshotKinds(page)).toEqual(expect.arrayContaining(["local-sessions", "local-messages"]));
   await bell.click();
-  await expect(unread(OPEN)).toBeVisible();
+  await expect(unread).toBeVisible();
   await expect.poll(() => snapshotCount(page, "notices")).toBe(1);
 
   await context.setOffline(true);
-  // 画面を読み直さずに（履歴で）会話へ戻る
-  await page.goBack();
+  // ページを読み直さずに（履歴で）会話へ戻る
+  if (!paned) await page.goBack();
   await expect(send).toBeDisabled();
   // 押せない理由は注記で確かめる。has の中の locator は箱の中から探すので、main から始めない
   await expect(main(page).locator(".nd-button-box", { has: page.getByRole("button", { name: "送る", exact: true }) }).getByText("オンラインになると使えます")).toBeVisible();
@@ -127,8 +138,8 @@ test("つながっていないとき、つながってから押す操作は押�
   // 承認待ちの一覧で依頼の行を押すと、通知の既読が送る列に溜まる。
   // 押す前に、写しから未読の印が出るのを待つ（未読と分かる前に押した行は既読を送らない）
   await bell.click();
-  await expect(unread(OPEN)).toBeVisible();
-  await waitingRow(page, OPEN).getByRole("link").click();
+  await expect(unread).toBeVisible();
+  await row.getByRole("link").click();
   await page.goBack();
   await expect(banner(page)).toContainText("オフライン");
   expect(await sentWith(page, "ntc_")).toEqual([]);

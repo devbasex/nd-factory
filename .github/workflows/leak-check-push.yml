@@ -1,10 +1,12 @@
 name: leak-check-push
 
-# main と develop への push ごとの漏れの検査（#96 #101 の決定 8・9）。develop への push では全体の ci を流さないので、
-# ci から分けて push ごとに流す（#1824）。AWS の資格情報を持たない
+# main への push ごとの漏れの検査（#96 #101 の決定 8・9）。main への push では全体の ci を流さないので、
+# ci から分けて push ごとに流す（#1824）。AWS の資格情報を持たない。
+# 続けてマージすると、始まる前に取り消されて結果の無いコミットが残る。リリースするコミットの結果は、ci.yml の全体の回の同じ名前のジョブが出す（#2990）。
+# ジョブの環境から下を変えるときは、ci.yml の leak-check-push も同じに変える
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
 
 permissions:
   contents: read
@@ -15,15 +17,21 @@ concurrency:
   group: leak-check-push-${{ github.ref }}
   cancel-in-progress: false
 
+# GitHub からの取得の転送が 30 秒止まったら git が切り、actions/checkout がやり直す。
+# 切らないと 1 回の取得が 12 分続き、ジョブが時間の上限で打ち切られる
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
+
 jobs:
-  # 環境 leak-scan（使えるブランチは main と develop だけ）の秘密で実際の値の規則を重ね、
+  # 環境 leak-scan（使えるブランチは main だけ）の秘密で実際の値の規則を重ね、
   # nd-real-value の当たりは件数だけを出す（#96 #101 の決定 8・9）。必須のチェックではない。
   # 依存を入れない（環境の秘密を持つジョブで依存の導入の処理を動かさない。結合のテストは Pull Request の leak-check が打つ）
   leak-check-push:
     if: github.event_name == 'push'
     environment: leak-scan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

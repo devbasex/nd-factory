@@ -1,0 +1,464 @@
+{
+  "local": {
+    "queue": {
+      "band": {
+        "open": "進捗を開く",
+        "answer": "回答待ち {{count}}",
+        "failed": "失敗 {{count}}",
+        "running": "実行中 {{count}}",
+        "paused": "中断 {{count}}",
+        "waiting": "順番待ち {{count}}",
+        "waitingUnknown": "順番待ち 不明",
+        "blocked": "前工程待ち {{count}}",
+        "none": "実行はありません",
+        "approvalsUnreadable": "承認を読めません（更新が必要）",
+        "standby": "待機モード（{{time}} から）",
+        "standbyNote": "メッセージを送ると、見張りとバトラーが戻ります",
+        "others": "ほかに {{count}} 件"
+      },
+      "groupNote": {
+        "ci_merge": "スロットを返して CI とマージを待つ実行と、設計の承認かマージの承認を待つものです。同時実行の上限に数えません"
+      },
+      "slots": "実行中 {{running}} / {{limit}}",
+      "slotsNoLimit": "実行中 {{running}}",
+      "others": "ほかに {{count}} 件（上限に数えない CI・マージ待ちとリリース）",
+      "idle": "動いている実行はありません（{{reasons}}）",
+      "idleNoPlan": "計画に入っている Issue はありません",
+      "over": "再開した Issue があるため、一時的に上限を超えています",
+      "noWaiting": "このセッションの NDF からは、開始前の Issue をすべて読み取れないことがあります。NDF を 12.4.0 以降に更新すると、「着手前」に表示されます",
+      "flow": {
+        "card": "開発の流れ",
+        "worse": "前の週より悪化",
+        "waiting": "集計をまだ受けていません。nd ランタイムがおよそ 1 時間ごとに読み、届くと出ます",
+        "week": "{{from}} からの週（UTC）、マージ {{merged}} 件",
+        "weekOnly": "{{from}} からの週（UTC）",
+        "prToMerge": "PR を出してからマージまで（中央値）",
+        "reverted": "取り消した PR",
+        "count": "{{count}} 件",
+        "more": "{{from}} からの週より {{value}} 増",
+        "less": "{{from}} からの週より {{value}} 減",
+        "same": "{{from}} からの週と同じ",
+        "grown": {
+          "ci": "いちばん増えた待ち: CI の待ち（1 件あたり平均 {{value}} 増）",
+          "queue": "いちばん増えた待ち: マージの順番の待ち（1 件あたり平均 {{value}} 増）",
+          "human": "いちばん増えた待ち: 人の回答の待ち（1 件あたり平均 {{value}} 増）"
+        },
+        "notShown": {
+          "no_record": "マージの記録がまだ無いので、値を出していません",
+          "first_week": "比べる前の週の記録が無いので、値を出していません",
+          "few": "この週か前の週のマージの件数が少なく比べられないので、値を出していません",
+          "no_value": "NDF の集計に 2 つの値がそろっていないので、値を出していません"
+        }
+      },
+      "outsideAssignee": "担当者のために計画から外れた Issue: 担当者なし {{none}} 件、ほかの人の担当 {{others}} 件",
+      "approvalsUnreadable": "このセッションの NDF が返す計画の形のバージョンを読めないため、承認と問い合わせを表示できません。承認を待っているものがあるかもしれません。NDF か nd ランタイムを更新してください",
+      "unread": "このセッションのキューか実行を取得できませんでした。ここに無い Issue があるかもしれません。次の読み取りで、もう一度試します",
+      "pausedStopped": "セッションが停止しているため、キューは中断しています。セッションを再開すると、中断したところから続きます",
+      "beforeResume": "セッションを再開しました。次の読み取りまで、停止したときの状態を表示しています",
+      "pausedRunning": "キューは中断しています。会話で再開を依頼するか、ターミナルで ndf {{command}} --resume を実行すると、中断したところから続きます",
+      "empty": "このセッションで実行している Issue はありません。会話で Issue の開発を依頼するか、ターミナルで ndf {{command}} --detach を実行すると始まります。実行中と順番待ちの Issue がここに出ます",
+      "position": "{{n}} 番目",
+      "releaseName": "リリース（{{name}}）",
+      "release": {
+        "name": "{{repo}} のリリース（{{name}}）",
+        "elapsed": "開始から {{time}}",
+        "step": {
+          "open_pr": "PR の作成",
+          "wait_ci": "CI 待ち",
+          "wait_approval": "承認待ち",
+          "merge": "マージ",
+          "publish": "公開",
+          "wait_deploy": "デプロイ待ち",
+          "sync_back": "開発ブランチへの反映"
+        }
+      },
+      "titleUnread": "タイトルを読めませんでした",
+      "titleMissing": {
+        "no_cli": "redmine-cli が見つからないため、Redmine からタイトルを読めません。会話で redmine-cli のインストールを依頼してください",
+        "auth": "Redmine の認証に失敗したため、タイトルを読めません。接続先と API キーのシークレットを確認してください",
+        "forbidden": "チケットを見る権限が無いため、Redmine からタイトルを読めません。API キーの利用者の権限を確認してください",
+        "connect": "Redmine に接続できないため、タイトルを読めません。接続先とネットワークを確認してください",
+        "not_found": "Redmine にこの番号のチケットが見つからないため、タイトルを読めません",
+        "other": "Redmine からタイトルを読めませんでした。5 分以内にもう一度読みます"
+      },
+      "verifyOf": "{{issues}} の確認",
+      "designApproval": "設計承認待ち",
+      "received": "最終読み込み",
+      "reason": "理由: {{reason}}",
+      "result": {
+        "running": "実行中",
+        "queued": "順番待ち",
+        "blocked": "前工程待ち",
+        "locked": "ほかの PC が実行中",
+        "answered": "回答の送信待ち",
+        "asking": "判断待ち",
+        "continuing": "続き待ち",
+        "approval_held": "承認の前（衝突などが直るのを待つ）",
+        "human_work": "マージ後の確認待ち",
+        "waiting_on": "着手の条件待ち",
+        "handed": "運用の作業中",
+        "operation_answered": "回答が届いた",
+        "release": "リリースの判断待ち",
+        "stuck": "失敗",
+        "repeated": "同じ失敗が続いたため停止",
+        "auth_stopped": "認証切れで停止",
+        "escalated": "レフェリーが直せず停止",
+        "verifying": "確認待ち",
+        "done": "完了",
+        "lost": "中断",
+        "paused": "中断",
+        "skipped_closed": "クローズ済みのためスキップ",
+        "closed_after_stop": "止まった後に閉じた",
+        "closed": "Issue はクローズ済み"
+      },
+      "wait": {
+        "slot": "スロットが空けば開始",
+        "blocked_by": "前工程: {{issues}}",
+        "account_limit": "アカウントの上限待ち",
+        "auth": "再認証待ち",
+        "paused": "中断中",
+        "other_machine": "ほかの PC が実行中",
+        "operations_full": "先に渡した運用の作業が終われば開始",
+        "postponed": "時間をおいて開始",
+        "outside_scope": "実行してよい範囲の外",
+        "open_pulls": "開いている PR が上限に達している",
+        "merge_full": "マージ待ちが上限に達している",
+        "environment": "同じ環境の確認が終われば開始",
+        "foreign": "ほかのリポジトリからの起票のため後回し",
+        "leaving": "計画の対象から除く途中",
+        "disk": "ディスクの空き不足",
+        "filter_fault": "チケットの抽出条件の誤り"
+      },
+      "operation": {
+        "row": "次の手順 {{n}}（{{who}}）: {{text}}",
+        "next": "次の手順 {{n}}",
+        "by": "行う人",
+        "why": "AI が代われない理由",
+        "together": "続けて行う手順",
+        "who": {
+          "ai": "AI",
+          "human": "人"
+        }
+      },
+      "holder": {
+        "plan": "計画への追加待ち",
+        "referee": "レフェリーが対応中",
+        "butler": "バトラーが対応中",
+        "organizer": "オーガナイザーが対応中"
+      },
+      "holderName": {
+        "plan": "計画",
+        "referee": "レフェリー",
+        "butler": "バトラー",
+        "organizer": "オーガナイザー"
+      },
+      "escalated": {
+        "todo": "あなたがすること",
+        "why": "人に回した理由",
+        "unhandled": "捌けなかった",
+        "unhandledNote": "バトラーとオーガナイザーへ頼みましたが、捌かれませんでした",
+        "history": "経過",
+        "asked": "{{who}}へ頼んだ"
+      },
+      "ask": {
+        "approval": "承認を待っています",
+        "question": "質問への回答を待っています",
+        "verification": "検証依頼への回答を待っています",
+        "openApproval": "承認待ちの詳細を開く",
+        "openQuestion": "質問を開く",
+        "openVerification": "検証依頼を開く",
+        "triaging": "{{who}}が確認しています",
+        "answered": "回答を受けました。続きを始めるのを待っています",
+        "unknown": "実行の続きが始まるのを待っています"
+      },
+      "summary": {
+        "stoppedAt": "{{step}} で停止",
+        "blockedBy": "{{issues}} の完了を待っています",
+        "verifies_one": "確認 · {{count}} 件",
+        "verifies_other": "確認 · {{count}} 件",
+        "answer": "回答する",
+        "handle": "対処する"
+      },
+      "label": {
+        "ciWait": "CI 待ち",
+        "phase": {
+          "resolving_conflict": "衝突の解消",
+          "fixing": "CI の失敗の直し",
+          "waiting_slot": "スロットの取り直し待ち",
+          "waiting_others": "先のマージ待ち",
+          "waiting_ci": "CI 待ち"
+        },
+        "step": "{{step}} {{at}}/{{total}}",
+        "open": "{{name}} の状況（{{label}}）を開く"
+      },
+      "run": {
+        "holder": "受け持ち: {{who}}。次の時刻を過ぎても解決しなければ、「承認待ち・問い合わせ」に出ます:",
+        "back": "進捗へ戻る",
+        "backShort": "← 進捗",
+        "tokens": "{{used}} トークン（ほかにキャッシュの読み取り {{cached}}）",
+        "cost": "費用",
+        "started": "開始日時",
+        "updated": "最終更新",
+        "step": "今の工程: {{step}}",
+        "stoppedStep": "停止した工程: {{step}}",
+        "steps": "工程",
+        "noSteps": "このバージョンの NDF は工程ごとの経過を返しません。今の工程と状態だけを表示しています",
+        "stepsLoading": "工程ごとの経過を読み込んでいます。開いている間に、次の読み取りで出ます",
+        "output": "失敗した工程の出力の末尾",
+        "truncated": "（先頭部分は省略しています）",
+        "retries": "やり直し {{count}} 回",
+        "duration": "{{m}} 分 {{s}} 秒",
+        "pr": "PR #{{pr}}",
+        "notFound": "この実行は、このセッションにありません",
+        "place": "{{at}} / {{total}}",
+        "conditions": "確認すること",
+        "conditionsDone": "確認したら、Issue の本文でその条件の行を「- [x]」にするか、本文の「進行」に結果を書くと、済みになります",
+        "open": "詳細を開く"
+      },
+      "step": {
+        "done": "完了",
+        "running": "実行中",
+        "failed": "失敗",
+        "waiting": "承認待ち",
+        "pending": "未着手",
+        "skipped": "スキップ"
+      },
+      "card": {
+        "release": "リリース",
+        "verify": "マージ後の確認",
+        "ci_merge": "CI・マージ",
+        "develop": "開発",
+        "operation": "運用の作業",
+        "before": "着手前",
+        "failed": "失敗",
+        "elsewhere": "ほかの PC が実行中",
+        "paused": "中断",
+        "other": "そのほかの状態",
+        "done": "完了"
+      },
+      "cardEmpty": {
+        "develop": "開発している実行はありません",
+        "before": "順番を待つ Issue はありません"
+      },
+      "order": {
+        "handle": "{{name}} の並び順を変更",
+        "top": "先頭へ",
+        "up": "1 つ上へ",
+        "down": "1 つ下へ",
+        "menu": "{{name}} を動かす",
+        "scope": "並び順はリポジトリごとです。ほかのリポジトリの Issue の間へは動かせません",
+        "sending": "並び順を NDF へ渡しています",
+        "failed": "並び順を変更できなかったため、元の順に戻しました。理由: {{reason}}",
+        "unknown": "NDF から結果が届きませんでした"
+      },
+      "talk": {
+        "list": "AI の会話",
+        "judgeCard": "計画の判断の会話",
+        "judgeNote": "ndf supervisor が計画を判断した会話です。リポジトリごとに 1 つで、ほかの Issue の判断も入ります",
+        "form": {
+          "resume": "続ける会話",
+          "secretary": "常駐の会話",
+          "other": "会話（{{form}}）"
+        },
+        "steps": "工程: {{steps}}",
+        "live": "続いている",
+        "ended": "終了",
+        "open": "会話を読む",
+        "fallback": "今の形に替えた理由: {{reason}}",
+        "readOnly": "この会話は読むだけです。指示はセッションの会話で頼んでください",
+        "loading": "会話を読み込んでいます",
+        "offline": "PC がオンラインになると読み込みます",
+        "unsupported": "このバージョンの NDF は会話の履歴を返しません。NDF を更新すると読めます",
+        "fresh": "この工程は会話を残さない形で呼んだので、履歴はありません",
+        "freshSteps": "次の工程は会話を残さない形で呼んだので、履歴はありません: {{steps}}",
+        "gone": "会話の記録は {{at}} に消えました（終わってから 14 日残します）",
+        "goneNoTime": "会話の記録は消えました（終わってから 14 日残します）",
+        "outside": "会話の記録が決まった収集元の外にあるため、読みませんでした",
+        "notFound": "この会話は、今の進捗にありません",
+        "back": "戻る",
+        "flow": "実行の会話の履歴"
+      },
+      "held": "条件を待つ Issue {{count}}",
+      "more_one": "ほか {{count}} 件",
+      "more_other": "ほか {{count}} 件",
+      "own": {
+        "card": {
+          "own": "自分のIssue / Ticket",
+          "authored": "自分が起票したIssue / Ticket"
+        },
+        "note": {
+          "own": "自分が担当の開いた Issue / チケットのうち、計画に無いものです",
+          "authored": "自分が起票した開いた Issue / チケットのうち、自分が担当でなく、計画に無いものです"
+        },
+        "refresh": "更新",
+        "reading": "読み込んでいます",
+        "empty": {
+          "own": "計画に無い自分の Issue / チケットはありません",
+          "authored": "計画に無い、自分が起票した Issue / チケットはありません"
+        },
+        "unassigned": "担当者なし",
+        "assignees": "担当者: {{names}}",
+        "failed": "読み込めませんでした。ネットワークを確認してから、「更新」を押してください",
+        "problem": {
+          "not_linked": "GitHub のアカウントを連携していないため、読み込めません。アカウントのページで GitHub を連携してください",
+          "runtime_outdated": "PC の nd ランタイムが古いため、読み込めません。nd ランタイムを更新してください",
+          "not_running": "セッションが動いていないため、読み込めません。セッションを再開してください",
+          "machine_offline": "PC がオフラインか一時停止中のため、読み込めません",
+          "signed_out": "セッションの中の gh がログインしていないため、読み込めません。会話で GitHub へのログインを依頼してください",
+          "account_mismatch": "セッションの中の gh のアカウントが、連携した GitHub のアカウントと違うため、読み込めません。同じアカウントでログインし直してください",
+          "unreachable": "GitHub に接続できないため、読み込めません。時間をおいて「更新」を押してください",
+          "other": "読み込めませんでした。時間をおいて「更新」を押してください"
+        },
+        "unread": {
+          "no_cli": "redmine-cli が見つからないため、このリポジトリのチケットを読めません。会話で redmine-cli のインストールを依頼してください",
+          "auth": "Redmine の認証に失敗したため、このリポジトリのチケットを読めません。接続先と API キーのシークレットを確認してください",
+          "forbidden": "見る権限が無いため、このリポジトリの Issue / チケットを読めません",
+          "connect": "接続できないため、このリポジトリの Issue / チケットを読めません。接続先とネットワークを確認してください",
+          "not_found": "このリポジトリの Issue / チケットの一覧が見つかりません",
+          "other": "このリポジトリの Issue / チケットを読めませんでした"
+        },
+        "reason": {
+          "out_of_scope": "実行してよい範囲の外",
+          "repo_not_in_plan": "計画に無いリポジトリ",
+          "repo_left": "計画から除いたリポジトリ"
+        },
+        "state": {
+          "running": "依頼中",
+          "failed": "失敗",
+          "absent": "反映待ち"
+        },
+        "rest_one": "ほか {{count}} 件",
+        "rest_other": "ほか {{count}} 件",
+        "restAtLeast_one": "ほか {{count}} 件以上",
+        "restAtLeast_other": "ほか {{count}} 件以上",
+        "menu": "{{name}} の操作",
+        "plan": "計画に入れる",
+        "runOnce": "この Issue だけ実行する",
+        "adding": "計画に入れています",
+        "running": "実行を依頼しています",
+        "addFailed": "計画に入れられませんでした。理由: {{reason}}",
+        "runFailed": "実行できませんでした。理由: {{reason}}",
+        "absent": "NDF は受け付けましたが、進捗にまだ現れていません",
+        "unknown": "結果を確認できませんでした",
+        "held": "{{issues}} は、着手の条件が残っているため「条件を待つ Issue」に入りました",
+        "block": {
+          "offline": "この端末がオフラインのため、計画に入れられません",
+          "machine": "PC がオフラインか一時停止中のため、計画に入れられません",
+          "halted": "セッションが動いていないため、計画に入れられません"
+        }
+      },
+      "acceptance": {
+        "card": "受け入れテスト",
+        "place": "行える場所",
+        "allPlaces": "すべて（{{count}}）",
+        "placeCount": "{{place}}（{{count}}）",
+        "emptyPlace": "この場所で行えるテストはありません",
+        "more": "ほかの {{count}} 件を表示",
+        "rest": "{{repo}} に、ほかに {{count}} 件あります。終えると、残りが順に出ます",
+        "readAll": "{{repo}} の Issue で全部を読む",
+        "cut": "（長いため途中まで。続きは Issue で読めます）",
+        "next": "このあと受け入れテスト",
+        "places": {
+          "phone": "スマートフォン",
+          "pc_browser": "PC のブラウザー",
+          "os_device": "特定の OS の実機",
+          "permission": "権限が必要な設定",
+          "occasion": "場面が来たとき",
+          "unspecified": "行える場所の記載なし"
+        },
+        "state": {
+          "turn": "あなたの番",
+          "failed": "届きませんでした",
+          "running": "テスト中",
+          "sending": "送っています",
+          "elsewhere": "別のセッションでテスト中",
+          "dropping": "不要にしています"
+        },
+        "wait": {
+          "release": "リリースを待っています",
+          "delivery": "届くのを待っています",
+          "ai_check": "AI が確認しています"
+        },
+        "detail": {
+          "state": "今の状態",
+          "ready": "まだ始めていません",
+          "held": "まだ始められません",
+          "asked": "オーガナイザーが確認を頼んでいます。「承認待ち・問い合わせ」で回答できます",
+          "waiting": "待っているもの",
+          "colon": "：",
+          "os": {
+            "macos": "macOS",
+            "windows": "Windows",
+            "linux": "Linux",
+            "chromeos": "ChromeOS",
+            "ios": "iOS",
+            "android": "Android"
+          },
+          "issue": "元の Issue",
+          "guide": "手順書",
+          "heading": "{{path}} の「{{heading}}」",
+          "openDocument": "文書を開く",
+          "openGithub": "GitHub で開く",
+          "noGuide": "手順書なし",
+          "noGuideNext": "このテストには手順書がありません。何を確認するかは、元の Issue で読めます。",
+          "steps": {
+            "open": "開く所",
+            "do": "すること",
+            "expect": "よい状態"
+          },
+          "notFound": "このテストは一覧にありません。済んで一覧から外れたか、URL が違います。「進捗」の「受け入れテスト」から選び直してください",
+          "noGuideStart": "始めると、オーガナイザーが手順を作ってから進めます。",
+          "reflecting": "Issue に反映しています"
+        },
+        "action": {
+          "start": "テスト開始",
+          "resumeStart": "セッションを再開して始める",
+          "drop": "このテストは不要",
+          "withdraw": "取り下げる",
+          "resend": "もう一度送る",
+          "openTalk": "会話を開く",
+          "to": "「{{name}}」のオーガナイザーに送ります",
+          "stopped": "セッションは停止中です",
+          "sent": "オーガナイザーに送りました",
+          "withdrawn": "取り下げました",
+          "need": "このテストは「{{place}}」で行う想定です。",
+          "needUnknown": "このテストには、行える場所の記載がありません。",
+          "current": "今の環境は {{environment}} です。",
+          "currentUnknown": "今の環境は見分けられませんでした。",
+          "browserOn": "{{os}} の {{browser}}",
+          "anyBrowser": "ブラウザー",
+          "tablet": "{{environment}}（タブレット）",
+          "canSubstitute": "実機を用意できないときは、この環境で代えられます。",
+          "substitute": "この環境で代えて始める",
+          "copy": "実機で開く（リンクをコピー）",
+          "copyNext": "実機で始めるときは、コピーしたリンクを実機で開き、「テスト開始」を押してください。",
+          "sending": "オーガナイザーに送っています。応答の途中なら、次の切れ目で届きます。",
+          "sendingDrop": "このテストが不要なことを、オーガナイザーに送っています。",
+          "sendingResume": "セッションを再開しています。会話が戻ると届きます。",
+          "sendingOffline": "PC がオンラインになると届きます。",
+          "sendingOutdated": "nd ランタイムを更新すると届きます。",
+          "running": "AI が進めています。あなたの番になったら、ここに出ます。",
+          "dropping": "オーガナイザーが、Issue からこのテストを削除しています。",
+          "notDelivered": "オーガナイザーに届きませんでした。",
+          "unconfirmed": "オーガナイザーに届いたか確認できませんでした。もう一度送る前に、会話に出ていないかを見てください。",
+          "elsewhere": "「{{name}}」でテスト中です。",
+          "elsewhereUnknown": "別のセッションでテスト中です。",
+          "openElsewhere": "「{{name}}」の会話を開く",
+          "turn": "あなたの番です",
+          "turnMiddle": "あなたの番です（続きは AI が進めます）",
+          "instead": "「{{place}}」の代わりに、{{environment}} で確認します。OK と回答すると完了です。",
+          "slow": "まだ反映できていません。#{{issue}} を開いて、様子を見てください。",
+          "reflectAfterResume": "セッションを再開すると、回答を #{{issue}} に反映します。",
+          "openIssue": "#{{issue}} を開く",
+          "doneOk": "OK を #{{issue}} に反映しました。",
+          "doneBad": "不具合を起票し、#{{issue}} に関連付けました。直ると、このテストがもう一度出ます。",
+          "doneDrop": "オーガナイザーが #{{issue}} からこのテストを削除しました。",
+          "left": "#{{issue}} の残りは {{count}} 件です。",
+          "leftNone": "#{{issue}} の受け入れテストは残っていません。ほかの条件も済んでいれば、Issue は完了になります。",
+          "next": "次のテストへ",
+          "reflecting": "回答を #{{issue}} に反映しています。"
+        }
+      }
+    }
+  }
+}

@@ -11,7 +11,8 @@ import { Unread } from "../work/work-notes.tsx";
 import { MaterialLine } from "./material-line.tsx";
 
 // ミッションのセッションの開始のページ（docs/nd-factory/mission-work.md の「今のページの扱い」）。会話にまだ人の発言が無い間、入力欄の上に出す。
-// 前回の続き・ほかのテーマ・考える材料・新しく考えはじめるを並べる。押すと頼む文を入力欄に入れるだけで、送らない
+// 前回の続きと、テーマへの入口（ほかのテーマ・考える材料・この会話で考えはじめる）だけを並べる。押すと頼む文を入力欄に入れるだけで、送らない。
+// 選べるシナリオは、サブパネルの「シナリオ」（mission-scenarios.tsx）に並べる
 
 /** 前回の続きの下に並べるテーマの数 */
 const OTHER_THEMES = 5;
@@ -79,11 +80,9 @@ export function MissionStartPanel({ client, io, projectId, onFill }: StartProps)
         <Link to={myWorkPath}>{t("screens.mission.allThemes")}</Link>
       </p>
       <MaterialLine feed={feed} themes={set?.themes ?? null} workProjectId={projectId} now={io.clock.epochMs()} />
-      <section aria-label={t("screens.mission.newTitle")} data-part="new-thinking">
-        <h3>{t("screens.mission.newTitle")}</h3>
-        <p className="nd-note">{t("screens.mission.newLead")}</p>
+      <p>
         <Button onClick={() => onFill(t("screens.mission.newPrompt"))}>{t("screens.mission.newAction")}</Button>
-      </section>
+      </p>
     </section>
   );
 }

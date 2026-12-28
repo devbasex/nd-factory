@@ -4,6 +4,9 @@ import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { LOCAL_LIMIT_DEFAULTS } from "@nd-factory/contracts/settings";
 import { storedBytesIn30Days } from "../local/quota.ts";
 import { supportsFeature } from "./features.ts";
+import { detachView } from "./detach-rows.ts";
+import { stopView } from "./machine-stops.ts";
+import { makesCarries } from "./rows.ts";
 import { runtimeUpdateView } from "./runtime-updates.ts";
 import { silenceViewOf } from "./storage-alerts.ts";
 import { compareVersions } from "./version.ts";
@@ -84,7 +87,7 @@ export function runtimeOutdated(row: MachineRow, minVersion: string): boolean {
 }
 
 // ハートビートで受けた、マシンの今の様子の列のうち、まだ受けていなければ null にするもの
-const REPORTED_OR_NULL = ["last_heartbeat_at", "key_storage", "collector_state", "runtime_version", "clock_skew_seconds", "enabled_team_ids", "containers", "free_memory_bytes", "storage", "offline_reason", "container_concurrency", "machine_concurrency"] as const;
+const REPORTED_OR_NULL = ["last_heartbeat_at", "key_storage", "collector_state", "runtime_version", "clock_skew_seconds", "enabled_team_ids", "containers", "free_memory_bytes", "storage", "offline_reason", "node_switch_problem", "own_service", "terminals", "container_concurrency", "machine_concurrency"] as const;
 
 type OrNull<T, K extends keyof T> = { [P in K]-?: Exclude<T[P], undefined> | null };
 
@@ -121,6 +124,9 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number,
     min_runtime_version: limits.minRuntimeVersion,
     cloud_tokens: supportsFeature(row, "cloud_tokens"),
     handoff: supportsFeature(row, "handoff"),
+    session_move: supportsFeature(row, "session_move"),
+    secret_check: supportsFeature(row, "secret_check"),
+    session_carry: makesCarries(row),
     quota_state: quotaStateOf(row, stored, limits, nowMs),
     stored_bytes_30d: stored,
     max_stored_bytes: limits.maxStoredBytes,
@@ -134,13 +140,20 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number,
     storage_alert: row.storage_alert == null ? null : { level: row.storage_alert.level, acknowledged_at: row.storage_alert.acknowledged_at },
     storage_silence: silenceViewOf(row, nowMs),
     storage_unmeasured: row.storage_unmeasured ?? false,
-    docker_settings_blocked: row.docker_settings_blocked ?? false,
     container_concurrency: reported.container_concurrency,
     machine_concurrency: reported.machine_concurrency,
     dev_container_input: row.dev_container_input ?? false,
     input_images: supportsFeature(row, "images"),
+    input_cancel: supportsFeature(row, "message_cancel"),
+    editor_rename: supportsFeature(row, "editor_rename"),
     response_unverified_at: responseUnverifiedOf(row, nowMs),
     runtime_update: runtimeUpdateView(row, release, nowMs),
+    node_switch_problem: reported.node_switch_problem,
+    own_service: reported.own_service,
+    terminals: reported.terminals,
+    stop: stopView(row),
+    // 変更の一覧は別の行にあるので、machines.list が読んで重ねる
+    detach: detachView(row, null),
   };
 }
 

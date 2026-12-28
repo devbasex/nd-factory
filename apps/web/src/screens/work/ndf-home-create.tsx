@@ -1,4 +1,4 @@
-import { newNdfHomeUrl } from "@nd-factory/contracts/ndf-home";
+import { newPrivateRepositoryUrl } from "@nd-factory/contracts/ndf-home";
 import { useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
@@ -12,8 +12,8 @@ import { TextField } from "../../ui/text-field.tsx";
 export type NdfHomeCreateProps = {
   // 埋めておく名前（ndf-home か、空いている ndf-home-<番号>）
   name: string;
-  // 開いた後に呼ぶ（セットアップは、このステップを済んだものにする）
-  onOpened?: () => void;
+  // 開いた後に、作成する名前を渡して呼ぶ（セットアップは、このステップを済んだものにする）
+  onOpened?: (name: string) => void;
 };
 
 export function NdfHomeCreate({ name: initial, onOpened }: NdfHomeCreateProps) {
@@ -22,8 +22,8 @@ export function NdfHomeCreate({ name: initial, onOpened }: NdfHomeCreateProps) {
   const trimmed = name.trim();
   const open = () => {
     if (trimmed === "") return;
-    openExternal(newNdfHomeUrl(trimmed));
-    onOpened?.();
+    openExternal(newPrivateRepositoryUrl(trimmed));
+    onOpened?.(trimmed);
   };
   return (
     <div data-part="ndf-home-create">

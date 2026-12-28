@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { FeatureFlagsContext, type FeatureFlagValues } from "../src/app/feature-flags.ts";
 import { type SafetyChoices, SafetyChoicesContext } from "../src/screens/local/safety-card.tsx";
 import { ToolCallCard, NO_SUBAGENTS } from "../src/screens/local/tool-view.tsx";
 import { safetyResultOf } from "../src/transcript/safety.ts";
@@ -79,22 +80,30 @@ describe("会話の流れの中の置き場所", () => {
   const other = bash({ isError: false, parts: [{ type: "text", text: "ok" }] }, "toolu_ls");
 
   it("止める結果はツールの実行の 1 行に畳まず、自分のカードで出す", () => {
-    const shown = shownUnits([unit([other, bash(resultOf(safety("stop", [STOP])))])], false);
+    const shown = shownUnits([unit([other, bash(resultOf(safety("stop", [STOP])))])], false, true);
     expect(shown.map((u) => u.kind)).toEqual(["tool_group", "assistant"]);
   });
 
+  it("カードを出さない間（トグルが Off）は、止める結果も、ほかのツールの実行と同じく 1 行に畳む", () => {
+    const shown = shownUnits([unit([other, bash(resultOf(safety("stop", [STOP])))])], false, false);
+    expect(shown.map((u) => u.kind)).toEqual(["tool_group"]);
+  });
+
   it("通す結果は、ほかのツールの実行と同じく 1 行に畳む", () => {
-    const shown = shownUnits([unit([other, bash(resultOf(safety("pass", [])))])], false);
+    const shown = shownUnits([unit([other, bash(resultOf(safety("pass", [])))])], false, true);
     expect(shown.map((u) => u.kind)).toEqual(["tool_group"]);
   });
 });
 
 describe("SafetyCard", () => {
-  const draw = (block: Extract<AssistantBlock, { type: "tool_use" }>, choices: SafetyChoices | null) =>
+  const ON: FeatureFlagValues = new Map([["guide.safety_check", true]]);
+  const draw = (block: Extract<AssistantBlock, { type: "tool_use" }>, choices: SafetyChoices | null, flags = ON) =>
     render(
-      <SafetyChoicesContext value={choices}>
-        <ToolCallCard block={block} images={{ load: () => Promise.reject(new Error("読まない")) }} subagents={NO_SUBAGENTS} />
-      </SafetyChoicesContext>,
+      <FeatureFlagsContext value={flags}>
+        <SafetyChoicesContext value={choices}>
+          <ToolCallCard block={block} images={{ load: () => Promise.reject(new Error("読まない")) }} subagents={NO_SUBAGENTS} />
+        </SafetyChoicesContext>
+      </FeatureFlagsContext>,
     ).host;
   const choicesOf = (over: Partial<SafetyChoices> = {}): SafetyChoices => ({ inputs: [], online: true, busy: false, choose: vi.fn(), ...over });
 
@@ -149,6 +158,16 @@ describe("SafetyCard", () => {
   it("つながっていない間は押せない", () => {
     const host = draw(bash(resultOf(safety("stop", [STOP]))), choicesOf({ online: false }));
     expect([...host.querySelectorAll<HTMLButtonElement>('button[aria-label^="この道で進める"]')].every((b) => b.disabled)).toBe(true);
+  });
+
+  it.each<[string, FeatureFlagValues]>([
+    ["Off の", new Map([["guide.safety_check", false]])],
+    ["届いていない", new Map()],
+  ])("トグル guide.safety_check が%s間は、止めた結果もふつうのツールの行で出す", (_, flags) => {
+    const host = draw(bash(resultOf(safety("stop", [STOP]))), choicesOf(), flags);
+    expect(host.querySelector(".nd-safety-card")).toBeNull();
+    expect(host.querySelector(".nd-tool-card")).not.toBeNull();
+    expect(buttonNamed(host, "この道で進める")).toBeUndefined();
   });
 
   it("カードにできない結果は、ふつうのツールの行で出す", () => {

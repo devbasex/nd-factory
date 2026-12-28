@@ -1,14 +1,15 @@
-import { readRow } from "@nd-factory/contracts/row-codec";
-import { auditCodec, SAAS_AUDIT_PK, type AuditRow } from "@nd-factory/contracts/rows/audit";
+import { SAAS_AUDIT_PK, type AuditRow, type AuditSaasChange } from "@nd-factory/contracts/rows/audit";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import type { Db } from "@nd-factory/core/db";
 import type { HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, parseId } from "@nd-factory/core/ids";
+import { loadProject } from "../projects/rows.ts";
+import { missionNumbersOf, parsed, userOf } from "../audit/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
 
 // SaaS 管理の操作の記録の読み出し（saas_audit_records.list。docs/nd-factory/detail/saas-admin.md の「操作の記録」）。
-// 区切り SAAS の行を新しい順に返す。呼び名は記録に書かず、読むときに利用者の行から引く
+// 区切り SAAS の行を新しい順に返す。呼び名とプロジェクトの名前は記録に書かず、読むときに引く
 
 type ListItem = { readonly limit?: number; readonly cursor?: string };
 
@@ -20,23 +21,36 @@ function isCursor(value: string): boolean {
 
 const sortKeyOf = (row: AuditRow): string => (row.item_index === undefined ? `${row.at}#${row.audit_id}` : `${row.at}#${row.audit_id}#${String(row.item_index).padStart(3, "0")}`);
 
-function parsed(raw: Readonly<Record<string, unknown>>): AuditRow {
-  const read = readRow(auditCodec, raw);
-  if (!read.ok) throw new Error(`操作の記録の行の形が合わない: ${read.reason}`);
-  return read.row;
-}
-
-// 人か、人の委任の記録の、その人
-const userOf = ({ actor }: AuditRow): Id<"usr"> | null => (actor.kind === "human" || actor.kind === "delegation" ? ((actor.user_id as Id<"usr"> | undefined) ?? null) : null);
-
 // 主体の行は知らない項目も持てるため、返す項目を 1 つずつ写す（I9）
-function actorOf(row: AuditRow, names: ReadonlyMap<string, string>) {
+function actorOf(row: AuditRow, names: ReadonlyMap<string, string>, numbers: ReadonlyMap<string, number>) {
   const userId = userOf(row);
-  if (userId !== null) return { kind: row.actor.kind as "human" | "delegation", user_id: userId, display_name: names.get(userId) ?? "" };
+  if (userId !== null) {
+    const person = { user_id: userId, display_name: names.get(userId) ?? "" };
+    if (row.actor.kind === "mission") return { kind: "mission" as const, ...person, session_short_id: numbers.get(row.actor.session_id ?? "") ?? null };
+    return { kind: row.actor.kind as "human" | "delegation", ...person };
+  }
   return { kind: row.actor.kind === "migration" ? ("migration" as const) : ("system" as const) };
 }
 
-export async function listSaasAuditRecords(db: Db, item: ListItem): Promise<HandlerOutput> {
+// 記録に出てくるプロジェクトのうち、読む人に見えるものの名前（Value 9）
+async function projectNamesOf(db: Db, changes: readonly AuditSaasChange[], visible: () => Promise<readonly string[]>): Promise<ReadonlyMap<string, string>> {
+  const ids = new Set(changes.flatMap((c) => (c.kind === "developer_mode" ? [c.project_id] : [])));
+  if (ids.size === 0) return new Map();
+  const shown = (await visible()).filter((id) => ids.has(id));
+  const projects = await Promise.all(shown.map((id) => loadProject(db, id)));
+  return new Map(projects.flatMap((p) => (p === null ? [] : [[p.row.project_id, p.row.name] as const])));
+}
+
+function changeOf(change: AuditSaasChange, names: ReadonlyMap<string, string>, projects: ReadonlyMap<string, string>) {
+  if (change.user_id === undefined) return change;
+  const display_name = names.get(change.user_id) ?? "";
+  if (change.kind !== "developer_mode") return { ...change, display_name };
+  const { project_id, ...rest } = change;
+  const name = projects.get(project_id);
+  return { ...rest, display_name, project: name === undefined ? null : { project_id, name } };
+}
+
+export async function listSaasAuditRecords(db: Db, item: ListItem, reader: Id<"usr">, visible: () => Promise<readonly string[]>): Promise<HandlerOutput> {
   if (item.cursor !== undefined && !isCursor(item.cursor)) return { result: failed(400, "item_invalid"), writes: [] };
   const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
   const sort = item.cursor === undefined ? undefined : ({ column: "sk", op: "<", value: item.cursor } as const);
@@ -47,12 +61,16 @@ export async function listSaasAuditRecords(db: Db, item: ListItem): Promise<Hand
   const more = rows.length > limit;
   const targets = shown.flatMap((row) => [userOf(row), ...(row.saas ?? []).map((c) => (c.user_id ?? null) as Id<"usr"> | null)]).filter((id): id is Id<"usr"> => id !== null);
   const names = new Map(await Promise.all([...new Set(targets)].map(async (id) => [id, await displayNameOf(db, id)] as const)));
+  const numbers = await missionNumbersOf(db, shown);
+  const projects = await projectNamesOf(db, shown.flatMap((row) => row.saas ?? []), visible);
   const items = shown.map((row) => ({
     record_id: row.audit_id,
     occurred_at: row.at,
-    actor: actorOf(row, names),
+    actor: actorOf(row, names, numbers),
     operation: row.operation,
-    changes: (row.saas ?? []).map((c) => (c.user_id === undefined ? c : { ...c, display_name: names.get(c.user_id as Id<"usr">) ?? "" })),
+    changes: (row.saas ?? []).map((c) => changeOf(c, names, projects)),
+    // チームの監査ログ（modules/audit）と同じく、操作した本人にだけ返す
+    developer_mode: userOf(row) === reader ? (row.developer_mode?.kind ?? null) : null,
   }));
   return { result: { ok: true, items, next_cursor: more ? sortKeyOf(shown.at(-1)!) : null }, writes: [] };
 }

@@ -25,9 +25,14 @@ export function grantedDb(db: Db, grants: TableGrants = MACHINE_API_GRANTS): Db 
       allow(table, "QueryIndex");
       return db.queryIndex(table, ...rest);
     },
-    // 表の移しだけが使う。要求の処理のどの関数にも許していない
-    async scan(table) {
-      throw Object.assign(new Error(`権限が無い: Scan ${table}`), { name: "AccessDeniedException" });
+    async queryNewIndex(table, ...rest) {
+      allow(table, "QueryIndex");
+      return db.queryNewIndex(table, ...rest);
+    },
+    // 表の移しと定期の片付けが使う。要求の処理だけをする関数には許していない
+    async scan(table, ...rest) {
+      allow(table, "Scan");
+      return db.scan(table, ...rest);
     },
     async transactWrite(items) {
       for (const item of items) allow(item.table, WRITE_ACTIONS[item.op]);

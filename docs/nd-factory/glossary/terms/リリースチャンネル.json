@@ -1,0 +1,6 @@
+{
+  "term": "リリースチャンネル",
+  "context": "platform",
+  "meaning": "どの Release Manifest に従って自動で更新するかの区分。stable（安定版）と dev（最新版）の 2 つで、アカウントごとに 1 つ選ぶ。nd-factory・nd ランタイム・NDF をまとめて替える（#2695 の設計。まだ作っていない）",
+  "source": "docs/nd-factory/release-channels.md"
+}

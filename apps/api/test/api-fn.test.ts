@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { documentOf } from "@nd-factory/contracts/docs-fragments";
 import { defineOperation, isPending, okItem, type OperationDef } from "@nd-factory/contracts/operation";
 import { OPERATIONS, UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
+import { DIAGNOSIS_LOG_FIELDS as F } from "@nd-factory/contracts/server-diagnosis";
 import mcpToolsData from "../../../packages/contracts/generated/mcp-tools.json" with { type: "json" };
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import type { AuthSetup, Principal } from "@nd-factory/core/auth";
@@ -14,7 +15,7 @@ import { dispatch, type DispatchDeps, type Handler } from "@nd-factory/core/disp
 import type { Id } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context } from "aws-lambda";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 import { apiSettingsOf, cognitoTokenExchange, createApiHandler, createApiScope, defaultApiDeps, tableNamesOf, type ApiDeps } from "../src/entries/api-fn.ts";
 import { MACHINE_API_ENV } from "../../../packages/contracts/test/fixtures/machine-env.ts";
@@ -46,7 +47,7 @@ const openScope: ScopeReader = {
   projectOfTarget: async () => ({ kind: "none" }),
   laneOf: async () => [],
   transferTargetOf: async () => null,
-  isHumanOnlyItem: async () => false,
+  isHumanOnlyItem: async () => false, isMissionClosedItem: async () => true,
 };
 
 function setup(handler: Handler = echo) {
@@ -63,7 +64,7 @@ function setup(handler: Handler = echo) {
       sessionRevocation: async () => null,
       cognitoIdentity: async () => null,
       delegation: async () => null,
-      machine: async () => null,
+      machine: async () => null, mission: async () => null, connectedSession: async () => null,
     },
   };
   const deps: ApiDeps = {
@@ -75,7 +76,7 @@ function setup(handler: Handler = echo) {
     clock,
     log: (context) => createLogger(context, (line) => lines.push(line)),
   };
-  return { store, lines, handle: createApiHandler(deps) };
+  return { store, lines, deps, handle: createApiHandler(deps) };
 }
 
 function event(path: string, body: string | undefined, opts: { base64?: boolean; method?: string; token?: string | null } = {}): APIGatewayProxyEventV2 {
@@ -197,25 +198,16 @@ describe("tableNamesOf", () => {
 
 const ROUTES = routesData as readonly { path: string; operation: string }[];
 
-// #4 が処理を持つ 21 の操作（利用者とログインの 8 つと、チーム・席・招待の 13）
+// #4 が処理を持つ操作（利用者とログイン・チーム・席・招待）
 const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
 
-// #399・#400・#402・#617・#619・#620・#625・#626・#700・#792・#793・#752・#818・#819・#821・#865・#1597・#1763 が処理を持つ、人が呼ぶ操作（手元のマシンと登録の 8 つと、nd ランタイムの更新の 2 つと、ストレージの通知の確認と、GitHub の仲立ちの依頼の 2 つと、使用するチームと、手元の会話の読み出しの 2 つと、手元の入力の 4 つと、文に添える画像の送り先と、セッションのコンテナの 5 つと、セッションのキューと、止まった実行の 2 つと、NDF の認証の 6 つと、開発コンテナの一覧と表示の 2 つと、相談の 2 つと、既存のプロジェクトへ伝える操作と、相談の差分の読み出しと、ndf設定の 5 つ）
-const LOCAL_USER_OPERATIONS = ["dev_containers.list", "dev_containers.update", "github_requests.answer", "github_requests.list", "local_input_images.create", "local_inputs.create", "local_inputs.interrupt", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_sessions.list", "machine_auto_update.update", "machine_concurrency.update", "machine_downloads.list", "machine_registrations.confirm_code", "machine_registrations.create", "machine_registrations.get", "machine_runtime.update", "machine_storage_alerts.acknowledge", "machine_teams.update", "machines.create", "machines.delete", "machines.list", "ndf_auth_logins.cancel", "ndf_auth_logins.code", "ndf_auth_logins.create", "ndf_auths.delete", "ndf_auths.get", "ndf_auths.update", "ndf_setting_changes.create", "ndf_setting_changes.get", "ndf_setting_changes.withdraw", "ndf_setting_pulls.create", "ndf_settings.list", "secret_scans.create", "secret_scans.list", "secret_transfers.create", "secret_transfers.list", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_containers.create", "session_containers.delete", "session_containers.list", "session_containers.rename", "session_containers.restart", "session_containers.resume", "session_containers.stop", "session_queues.list", "session_handoffs.list", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_queue_order.update", "run_talk_messages.list", "session_editors.open", "session_editors.close", "session_editors.extend"];
-// #5 が処理を持つ 11 の操作（プロジェクト・GitHub App の導入・リポジトリ）と、#285 が処理を持つ 5 の操作（割り当てを移す・プロジェクトを永久にアーカイブする）、Issue の候補、#721 が処理を持つ 4 の操作（読むブランチの設定と、文書ビューアの読み出しと検索）
-const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6" || f === "F8" || f === "F38" || f === "F43") && op.owner !== "#818" && op.owner !== "#819" && op.owner !== "#821" && op.owner !== "#1597").map((op) => op.name);
-// #8 が処理を持つ 4 の操作（人を待つものの数と、承認の依頼）
-const DECISION_OPERATIONS = ["approvals.answer", "approvals.get", "approvals.list", "waiting_counts.get"];
-// #286 と #606 が処理を持つ 7 の操作（通知と通知先）
-const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
-// #770 が処理を持つ 3 の操作（許可されたドメイン）
-const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
-// audit_records.list は #287 が処理を持つ、操作の記録の読み出し
-// シークレットの操作（#754）
-const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list", "cloud_federations.update"];
-// #1750 が処理を持つ、フィーチャートグルの読み出しと、#1751 が処理を持つ SaaS 管理の操作
-const FEATURE_FLAG_OPERATIONS = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_audit_records.list"];
-const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS, ...FEATURE_FLAG_OPERATIONS, "audit_records.list"];
+// プロジェクト・GitHub App の導入・リポジトリ・割り当てを移す・Issue の候補・文書ビューア・テーマの操作
+const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6" || f === "F8" || f === "F38" || f === "F43") && op.owner !== "#1598" && op.owner !== "#818" && op.owner !== "#819" && op.owner !== "#821" && op.owner !== "#1597" && op.owner !== "#1983" && op.owner !== "#2120" && op.owner !== "#2165" && op.owner !== "#2140").map((op) => op.name);
+// 人を待つものの数と、承認の依頼の操作
+const DECISION_OPERATIONS = OPERATIONS.filter((op) => op.endpoint === "user" && (op.entity === "approvals" || op.entity === "waiting_counts")).map((op) => op.name);
+// API が処理を持つ操作。利用者が呼ぶ操作から、まだ処理の無いもの（UNSERVED_OPERATIONS）を除いて引く。操作を足しても、ここに名前も件数も足さない（#3087）
+const UNSERVED: ReadonlySet<string> = new Set(UNSERVED_OPERATIONS);
+const HANDLED_OPERATIONS = OPERATIONS.filter((op) => op.endpoint === "user" && !UNSERVED.has(op.name)).map((op) => op.name);
 
 describe("defaultApiDeps", () => {
   const tables = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
@@ -232,14 +224,6 @@ describe("defaultApiDeps", () => {
     AWS_REGION: "us-west-2",
   };
 
-  it("操作の表で #4 が持つ操作は 21 ある", () => {
-    expect(SIGNIN_TEAM_OPERATIONS).toHaveLength(21);
-  });
-
-  it("操作の表の F4〜F6・F8・F38・F43 の操作は 28 ある", () => {
-    expect(PROJECT_OPERATIONS).toHaveLength(28);
-  });
-
   // 経路だけが抜けると、どちらの単体テストも通ったまま、フロントからの呼び出しが 404 になる（session_clouds.list・session_containers.rename・session_queue_items.dismiss で起きた）。
   // apps は infra を import しないので、経路の一覧は文字として読む。#4 の操作は、一覧が操作の表から引く
   it("処理を持つ操作は、まだつながない audit_records.list のほか、どれもスタックの経路の一覧にある", () => {
@@ -248,7 +232,7 @@ describe("defaultApiDeps", () => {
     expect(missing).toEqual(["audit_records.list"]);
   });
 
-  it("ハンドラーの表の鍵が、操作の表の #4 の 19 と #5・#285・#721・#813 の 25 の操作と、手元のマシンと手元の会話の 10 と、#8 の 4 の操作と、#286・#606 の 7 の操作と、#770 の 3 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402・#721）", () => {
+  it("ハンドラーの表の鍵が、利用者が呼ぶ操作から UNSERVED_OPERATIONS を除いたものに一致する（条件 37・#287・#399・#400・#402・#721）", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());
     expect(deps.operations).toBe(OPERATIONS);
@@ -282,21 +266,20 @@ describe("defaultApiDeps", () => {
     expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());
   });
 
+  const unsigned = createApiHandler(defaultApiDeps(env, new FakeStore().asClient()));
   it.each(HANDLED_OPERATIONS.map((name) => [name]))("%s の経路は、token の無い要求を 401 で断つ", async (name) => {
     const route = ROUTES.find((r) => r.operation === name);
     expect(route).toBeDefined();
-    const store = new FakeStore();
-    const handle = createApiHandler(defaultApiDeps(env, store.asClient()));
-    const res = structured(await handle(event(route?.path ?? "", "[{}]", { token: null }), context()));
+    const res = structured(await unsigned(event(route?.path ?? "", "[{}]", { token: null }), context()));
     expect(res.statusCode).toBe(401);
     expect(res.headers?.["cache-control"]).toBe("no-store");
   });
 
-  it("手元のマシンの操作と手元の会話の読み出しは対象を持たない（持ち主の照合はハンドラーが行う）。ほかの操作の対象は引かない", async () => {
+  it("要素が対象を指さなければ、手元のマシンと手元の会話の操作を含むどの操作も対象を持たない（持ち主の照合はハンドラーが行う）。無いプロジェクトを指す要素の対象は引けない", async () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     const op = (name: string) => OPERATIONS.find((o) => o.name === name);
-    for (const name of LOCAL_USER_OPERATIONS) {
-      expect(await deps.scope.projectOfTarget(op(name) as OperationDef, {})).toEqual({ kind: "none" });
+    for (const name of HANDLED_OPERATIONS) {
+      expect(await deps.scope.projectOfTarget(op(name) as OperationDef, {}), name).toEqual({ kind: "none" });
     }
     expect(await deps.scope.projectOfTarget(op("projects.get") as OperationDef, { project_id: "prj_01890a5d-ac96-774b-bcce-000000000004" })).toBeNull();
   });
@@ -365,6 +348,13 @@ describe("defaultApiDeps", () => {
     expect(store.calls[0]?.input).toMatchObject({ TableName: "acme-test-users" });
     await deps.db.transactWrite([putIfAbsent({ table: "audit", item: { pk: "AUDIT#x", sk: "2026-11-21T03:04:05.000Z", schema_version: 1 }, onConflict: "return_existing" })]);
     expect(store.calls).toHaveLength(2);
+  });
+
+  it("環境変数がそろえば、ミッションの証明の読み手は、手元のマシンの表の証明の行を強い整合で読む", async () => {
+    const store = new FakeStore();
+    const [user, session] = ["usr_01890a5d-ac96-774b-bcce-000000000001", "ses_01890a5d-ac96-774b-bcce-000000000002"] as const;
+    expect(await defaultApiDeps(env, store.asClient()).auth.readers.mission(user, session)).toBeNull();
+    expect(store.calls.map((call) => call.input)).toMatchObject([{ TableName: "acme-test-local", Key: { pk: `USER#${user}`, sk: `MISSION#${session}` }, ConsistentRead: true }]);
   });
 
   it("環境変数がそろえば、Cognito の照らしと利用者の読み手（利用者の表を強い整合で読む）を持つ", async () => {
@@ -618,10 +608,29 @@ describe("エンドポイント machine の経路", () => {
     const serviceVersion = "2026.12.16-2230+0123456789ab";
     const deps: ApiDeps = { ...defaultApiDeps({ ...env, SERVICE_VERSION: serviceVersion }, new FakeStore().asClient()), machine: async () => ({ statusCode: 200, headers: { "dpop-nonce": "n-1" }, body: "{}" }) };
     const handle = createApiHandler(deps);
-    expect(structured(await handle(event("/v1/machine/heartbeats/create", "{}", { token: null }), context())).headers).toEqual({ "dpop-nonce": "n-1", "nd-service-version": serviceVersion });
+    expect(structured(await handle(event("/v1/machine/heartbeats/create", "{}", { token: null }), context())).headers).toEqual({ "dpop-nonce": "n-1", "nd-factory-app": "1", "nd-service-version": serviceVersion });
     const refused = structured(await handle(event("/v1/users/get", "[{}]", { token: null }), context()));
     expect(refused.statusCode).toBe(401);
     expect(refused.headers?.["nd-service-version"]).toBe(serviceVersion);
+  });
+
+  it("GET /version は、認証が無くても 204 で、サービスのバージョンとコミットの番号のヘッダーを返す", async () => {
+    const serviceVersion = "2026.12.16-2230+0123456789ab";
+    const handle = createApiHandler(defaultApiDeps({ ...env, SERVICE_VERSION: serviceVersion }, new FakeStore().asClient()));
+    const res = structured(await handle(event("/version", undefined, { method: "GET", token: null }), context()));
+    expect(res).toEqual({ statusCode: 204, headers: { "cache-control": "no-store", "nd-factory-app": "1", "nd-service-version": serviceVersion }, body: "" });
+  });
+
+  it("成功・断り・失敗のどの応答にも、サービスのバージョンが無くても、nd-factory の印のヘッダーを載せる", async () => {
+    const base = defaultApiDeps(env, new FakeStore().asClient());
+    const markOf = async (path: string, machine: ApiDeps["machine"]) => {
+      const { statusCode, headers } = structured(await createApiHandler({ ...base, ...(machine && { machine }) })(event(path, "[{}]", { token: null }), context()));
+      return [statusCode, headers?.["nd-factory-app"]];
+    };
+    expect(await markOf("/v1/machine/heartbeats/create", async () => ({ statusCode: 200, headers: {}, body: "{}" }))).toEqual([200, "1"]);
+    expect(await markOf("/v1/users/get", undefined)).toEqual([401, "1"]);
+    expect(await markOf("/v1/none", undefined)).toEqual([404, "1"]);
+    expect(await markOf("/v1/machine/heartbeats/create", () => Promise.reject(new Error("boom")))).toEqual([503, "1"]);
   });
 
   it("利用者向けの経路は machine の処理へ渡らない", async () => {
@@ -639,6 +648,30 @@ describe("エンドポイント machine の経路", () => {
       },
     };
     expect(structured(await createApiHandler(deps)(event("/v1/machine/heartbeats/create", "{}", { token: null }), context())).statusCode).toBe(503);
+  });
+
+  it.each([
+    { path: "/v1/teams/get", body: '[{"label":"one"}]', operation: "teams.get" },
+    { path: "/v1/machine/session_reports/create", body: "{}", operation: "machine.session_reports.create" },
+  ])("残り時間が 0.5 秒を切ると、時間切れになりそうな操作の名前を 1 回だけ残す（$operation）", async ({ path, body, operation }) => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const { lines, deps } = setup(() => new Promise(() => {}));
+    void createApiHandler({ ...deps, machine: () => new Promise(() => {}) })(event(path, body), context(10_000));
+    const near = () => lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["error"] === "DeadlineNearError");
+    await vi.advanceTimersByTimeAsync(9_499);
+    expect(near()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(near()).toMatchObject([{ [F.level]: "warn", [F.error]: "DeadlineNearError", request_id: "req-1", fn: "api-fn", [F.operation]: operation }]);
+  });
+
+  it("間に合った要求では、時間切れの手前の行を残さない", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const { lines, handle } = setup();
+    await handle(event("/v1/teams/get", '[{"label":"one"}]'), context(10_000));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(lines.join("\n")).not.toContain("DeadlineNearError");
   });
 
   it("既定の依存は machine の処理を持つ", () => {

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import { orderBlock } from "../src/screens/local/queue-order.tsx";
-import { movedIndex, movedName, orderOf, type QueueItem, queueView, type SessionQueue, withOrders } from "../src/screens/local/queue-view.ts";
+import { movedIndex, movedName, orderOf, placedNames, type QueueItem, queuedEntries, queueView, type SessionQueue, withOrders } from "../src/screens/local/queue-view.ts";
 
 // 進捗のパネルの順番待ちの並び順（#1580）。動かし方・動かした並びの当て方・動かせる条件。値はどれも作り物
 
 const queued = (name: string, position: number, over: Partial<QueueItem> = {}): QueueItem => ({ kind: "issue", repo: "web", github: "acme/web", name, result: "queued", reason: null, title: null, position, waits: [{ kind: "slot", issues: [] }], ...over });
 const queueOf = (items: QueueItem[], over: Partial<SessionQueue> = {}): SessionQueue => ({ command: "supervisor", status_version: "1", state: "running", concurrency: 2, running: 0, items, runs: [], order: true, ...over });
-const waitingOf = (queue: SessionQueue) => queueView(queue).groups.waiting;
+const waitingOf = (queue: SessionQueue) => queuedEntries(queueView(queue).groups);
 
 describe("並び順の動かし方", () => {
   it("先頭へ・1 つ上へ・1 つ下へ動かし、端からは動かさない", () => {
@@ -38,7 +38,7 @@ describe("順番待ちの行と、動かした並び", () => {
   it("動かした並びを、そのリポジトリの動かせる行の場所へ当て、ほかのリポジトリと動かせない行はそのまま置く", () => {
     const rows = waitingOf(queueOf([queued("#1", 1), queued("#7", 2, { repo: "docs" }), queued("#2", 3), queued("#3", 4, { result: "answered" }), queued("#4", 5)]));
     const shown = withOrders(rows, new Map([["web", ["#4", "#1", "#2"]]]));
-    expect(shown.map((row) => row.name)).toEqual(["#4", "#7", "#1", "#3", "#2"]);
+    expect(shown.map((row) => row.name)).toEqual(["#4", "#7", "#1", "#2", "#3"]);
     expect(orderOf(shown, "web")).toEqual(["#4", "#1", "#2"]);
     expect(orderOf(shown, "docs")).toEqual(["#7"]);
   });
@@ -48,24 +48,10 @@ describe("順番待ちの行と、動かした並び", () => {
     expect(withOrders(rows, new Map([["web", ["#2", "#1"]]])).map((row) => row.name)).toEqual(["#2", "#1", "#5"]);
   });
 
-  it("確認の Issue は、ほかの Issue と同じく順番待ちに並べて動かせ、確かめる元の番号の一覧を持つ。元の Issue は行に出さない（#1659）", () => {
-    const view = queueView(queueOf([queued("#1", 1), queued("#9", 2, { verifies: [4, 5] }), { ...queued("#4", 3), result: "human_work", position: null, waits: null }]));
-    expect(view.groups.waiting.map((row) => [row.key, row.verifies, row.orderable])).toEqual([
-      ["web/#1", null, true],
-      ["web/#9", [4, 5], true],
-    ]);
-    expect(view.hidden.map((row) => row.key)).toEqual(["web/#4"]);
-  });
-});
-
-describe("人の確認を待つ確認の Issue（#1659）", () => {
-  it("順番待ちの、動かせる行の後ろに置き、並び順は動かせない", () => {
-    const rows = waitingOf(queueOf([{ ...queued("#20", 1), result: "human_work", waits: null, verifies: [4] }, queued("#1", 2), queued("#2", 3)]));
-    expect(withOrders(rows, new Map([["web", ["#2", "#1"]]])).map((row) => [row.name, row.orderable])).toEqual([
-      ["#2", true],
-      ["#1", true],
-      ["#20", false],
-    ]);
+  it("ほかのカードに出している確認の Issue は、今の場所に残して、動かした並びと一緒に全部の名前を渡す（#2035）", () => {
+    expect(placedNames(["#1", "#9", "#2", "#3"], ["#3", "#1", "#2"])).toEqual(["#3", "#9", "#1", "#2"]);
+    // 動かしている間に順番待ちから抜けた行は渡さない
+    expect(placedNames(["#1", "#9", "#3"], ["#3", "#1", "#2"])).toEqual(["#3", "#9", "#1"]);
   });
 });
 

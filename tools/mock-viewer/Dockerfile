@@ -3,7 +3,7 @@
 FROM node:24-alpine
 WORKDIR /app
 RUN printf '{"type":"module","private":true}\n' > package.json \
-  && npm install --no-audit --no-fund --omit=dev playwright-core@1.65.1 \
+  && npm install --no-audit --no-fund --omit=dev playwright-core@1.66.1 \
   && npm cache clean --force
 COPY tools/mock-viewer/src/ ./src/
 COPY docs/nd-factory/mock/ /srv/mock/

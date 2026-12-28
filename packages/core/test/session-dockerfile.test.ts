@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SESSION_DOCKERFILE_MAX_BYTES, sessionDockerfileViolations } from "../src/session-dockerfile.ts";
 
-// プロジェクトの Dockerfile の守りの検査（docs/nd-factory/detail/session-images.md の「守り」）。値はどれも作り物
+// プロジェクトの Dockerfile の守りの検査（docs/nd-factory/detail/project-images.md の「守り」）。値はどれも作り物
 
 const HEAD = "ARG ND_SESSION_IMAGE\n";
 

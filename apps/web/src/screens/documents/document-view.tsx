@@ -7,6 +7,7 @@ import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { PANEL_BODY } from "../../ui/panel-body.ts";
 import type { ScreenReadView } from "../shared/read.ts";
+import type { PickSource } from "./attach-target.ts";
 import { useDocumentLocation } from "./document-url.ts";
 import { HtmlFrame, RunnableHtmlFrame } from "./html-frame.tsx";
 import { ID_PREFIX, type OpenDocument } from "./links.ts";
@@ -21,7 +22,7 @@ const CONTENTS_DEPTH = 3;
 const WIDE_BODY = 1100;
 
 // 本文の欄に、目次を右に並べる幅があるか
-function useWideBody(place: RefObject<HTMLElement | null>): boolean {
+export function useWideBody(place: RefObject<HTMLElement | null>): boolean {
   const [wide, setWide] = useState(false);
   useLayoutEffect(() => {
     const body = place.current?.closest(".nd-body");
@@ -47,7 +48,7 @@ export function unread<T>(read: ScreenReadView<T>): ReactNode {
   return null;
 }
 
-function Contents({ headings, to, wide }: { headings: readonly Heading[]; to: (slug: string) => string; wide: boolean }) {
+export function Contents({ headings, to, wide }: { headings: readonly Heading[]; to: (slug: string) => string; wide: boolean }) {
   const { t } = useI18n();
   const shown = headings.filter((heading) => heading.depth <= CONTENTS_DEPTH);
   if (shown.length < 2) return null;
@@ -81,16 +82,17 @@ export function ViewSwitch({ source, onChange }: { source: boolean; onChange: (s
 
 export type DocumentTo = (path: string, hash?: string, view?: "source") => string;
 
-type ViewProps = { text: string; format: "markdown" | "html"; title: string; source: boolean; open: OpenDocument; documentTo: DocumentTo; runnable?: boolean };
+type ViewProps = { text: string; format: "markdown" | "html"; title: string; source: boolean; open: OpenDocument; documentTo: DocumentTo; runnable?: boolean; pickSource?: PickSource | null };
 
-/** 読み終えた 1 つの文書の本文。runnable は、HTML に「動かす」を出すか */
-export function DocumentView({ text, format, title, source, open, documentTo, runnable = false }: ViewProps) {
+/** 読み終えた 1 つの文書の本文。runnable は、HTML に「動かす」を出すか。pickSource は、その HTML の要素を選べる版なら、その文書 */
+export function DocumentView({ text, format, title, source, open, documentTo, runnable = false, pickSource = null }: ViewProps) {
   const { t } = useI18n();
   const location = useDocumentLocation();
   const { path } = open;
   const columns = useRef<HTMLDivElement>(null);
   const wide = useWideBody(columns);
-  const Frame = runnable ? RunnableHtmlFrame : HtmlFrame;
+  const frame = { html: text, title, open, documentTo };
+  const frameKey = `${open.commit} ${path}`;
   const tree = useMemo(() => (format === "html" ? null : markdownTree(text, t("screens.documents.footnotes"))), [text, format, t]);
 
   // 見出しを指す URL ならその見出しへ、そうでなければ文書の先頭へ送る
@@ -114,7 +116,7 @@ export function DocumentView({ text, format, title, source, open, documentTo, ru
         {tree !== null ? (
           <MarkdownView tree={tree} open={open} documentTo={documentTo} />
         ) : format === "html" && !source ? (
-          <Frame key={`${open.commit} ${path}`} html={text} title={title} open={open} documentTo={documentTo} />
+          runnable ? <RunnableHtmlFrame key={frameKey} {...frame} source={pickSource} /> : <HtmlFrame key={frameKey} {...frame} />
         ) : (
           <p className="nd-plain">{text}</p>
         )}

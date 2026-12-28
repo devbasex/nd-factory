@@ -6,6 +6,7 @@ import { containerId, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/loca
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { DEV_CONTAINER_ID_FILE, DEV_RELAY_DIR, PROJECTS_LINKS, RELAY_ROOT } from "./collect.ts";
+import { type CommandRunner, createCommandRunner } from "./command.ts";
 import { anyRuntimeHook, currentSettingsPath, hookCalling, prepareHook, QUESTION_TOOL, removeHook, runtimeCall } from "./hook-settings.ts";
 import { RUNTIME_FILE, sha256OfFile, sha256OfFileOrNull, stableNodePath } from "./install.ts";
 import type { Io } from "./io.ts";
@@ -15,14 +16,14 @@ import { processStart, type SessionProcess } from "./processes.ts";
 import { continueChain, isRelayPrompt, relayRole, sessionRelayed } from "./relay-chain.ts";
 import { mentionContext, readSessionNumbers, SESSION_NUMBERS_FILE, startContext } from "./session-numbers.ts";
 import { noteHandoffs } from "./session-handoffs.ts";
-import { changedProjectContext, projectContext, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
+import { inMissionSession, parseToldProject, projectNewsSince, readProjectPatrols, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
 import { languageContext, readSessionLanguage, SESSION_LANGUAGE_FILE } from "./session-language.ts";
 import { backgroundPath, isSkipped, numbersOwedPath, parseSessionFile, projectToldPath, readBackground, statusPath, thresholdsPath, workingPath } from "./sessions.ts";
 import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
 
 // Claude Code の hook から呼ばれ、送る会話をセッションファイルで nd ランタイムへ知らせる部分（SessionStart・SessionEnd）と、
-// 問いに画面の答えを渡す部分（PermissionRequest・PostToolUse。questions.ts）と、会話に画面の文を渡す部分（裏で待つ `hook wait` と
+// 問いにフロントの答えを渡す部分（PermissionRequest・PostToolUse。questions.ts）と、会話にフロントの文を渡す部分（裏で待つ `hook wait` と
 // UserPromptSubmit と、応答の途中の PostToolBatch。messages.ts）と、会話に短いセッション ID とプロジェクトの設定の写しを伝える部分（session-numbers.ts・session-project.ts）と、
 // 引継ぎ文書を共有ディレクトリへ写す部分（session-handoffs.ts）と、その hook を利用者の settings.json に入れる・外すコマンド（hook-settings.ts）。会話ログは開かない。
 // 働くのはコンテナの中だけで、PC のシェルで始めた会話からは、何も書かず待たずに終わる
@@ -71,16 +72,16 @@ type BatchInput = Extract<HookInput, { hook_event_name: "PostToolBatch" }>;
 type ConversationInput = Exclude<HookInput, QuestionInput | BatchInput>;
 type TurnInput = Extract<HookInput, { background_tasks?: unknown }>;
 /** コンテナに置かれる、短いセッション ID の一覧（`numbers`）とプロジェクトの設定の写し（`project`）と対話の言語（`language`）の置き場と、リポジトリを取得した場所（`work`） */
-type ContextFiles = { readonly numbers: string; readonly project: string; readonly language: string; readonly work?: string };
+type ContextFiles = { readonly numbers: string; readonly project: string; readonly language: string; readonly work?: string; readonly ndf: CommandRunner };
 /** hook が呼ばれた会話の置き場と、起動のしかた。`startedMs` は、この hook のプロセスが始まった時刻 */
 type HookContext = { readonly place: HookPlace; readonly io: Io; readonly noRelay: boolean; readonly interactive: boolean; readonly startedMs: number; readonly files: ContextFiles };
 
 /**
  * hook の本体。標準入力の JSON から、始まった会話のセッションファイルを書き、終わった会話のものを消す（nd ランタイムは、消えたら残りを送り切る）。
- * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、画面の答えを渡すときと、応答の途中に画面の文を渡すときと、中継が送る文の印を残すときと、短いセッション ID を会話の文脈として渡すときのほかは何も出さない。
- * `wait` なら裏で画面の文を待ち、来たら標準エラーに出して 2 を返す（Claude Code が会話へ渡す）。`startedMs` は、このプロセスが始まった時刻
+ * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、フロントの答えを渡すときと、応答の途中にフロントの文を渡すときと、中継が送る文の印を残すときと、短いセッション ID を会話の文脈として渡すときのほかは何も出さない。
+ * `wait` なら裏でフロントの文を待ち、来たら標準エラーに出して 2 を返す（Claude Code が会話へ渡す）。`startedMs` は、このプロセスが始まった時刻
  */
-export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string; languageFile?: string; workDir?: string } = {}): Promise<number> {
+export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string; languageFile?: string; workDir?: string; ndf?: CommandRunner } = {}): Promise<number> {
   try {
     const chunks: Buffer[] = [];
     for await (const chunk of io.stdin) chunks.push(Buffer.from(chunk));
@@ -96,7 +97,7 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
       await onQuestion(place.dir, input, io, noRelay, signal);
       return 0;
     }
-    const files = { numbers: opts.numbersFile ?? SESSION_NUMBERS_FILE, project: opts.projectFile ?? SESSION_PROJECT_FILE, language: opts.languageFile ?? SESSION_LANGUAGE_FILE, ...(opts.workDir === undefined ? {} : { work: opts.workDir }) };
+    const files = { numbers: opts.numbersFile ?? SESSION_NUMBERS_FILE, project: opts.projectFile ?? SESSION_PROJECT_FILE, language: opts.languageFile ?? SESSION_LANGUAGE_FILE, ndf: opts.ndf ?? createCommandRunner("ndf", io.env), ...(opts.workDir === undefined ? {} : { work: opts.workDir }) };
     // 会話の圧縮でも SessionStart が来る。始まりの時刻を変えない。圧縮で消えた短いセッション ID と設定の写しは伝え直す
     if ("source" in input && input.source === "compact") {
       if (opts.wait !== true) await giveStartContext(place, input.session_id, files, io);
@@ -116,7 +117,7 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
   return 0;
 }
 
-/** 質問のツールの出来事。問いが開いたら画面の答えを待って渡し、答えが通ったら閉じる */
+/** 質問のツールの出来事。問いが開いたらフロントの答えを待って渡し、答えが通ったら閉じる */
 async function onQuestion(relay: string, input: QuestionInput, io: Io, noRelay: boolean, signal: AbortSignal | undefined): Promise<void> {
   if (input.hook_event_name === "PostToolUse") return await closeQuestion(relay, input.session_id, input.tool_input, input.tool_response);
   if (noRelay) return;
@@ -124,7 +125,7 @@ async function onQuestion(relay: string, input: QuestionInput, io: Io, noRelay: 
   if (answered !== null) io.out(answered);
 }
 
-/** ツールの実行の切れ目に、応答の途中に画面から送った文を、会話の文脈として渡す。サブエージェントも同じ会話の ID で呼ぶので、人の文は、人と話している会話にだけ渡す */
+/** ツールの実行の切れ目に、応答の途中にフロントから送った文を、会話の文脈として渡す。サブエージェントも同じ会話の ID で呼ぶので、人の文は、人と話している会話にだけ渡す */
 async function passContext(relay: string, input: BatchInput, io: Io, interactive: boolean): Promise<void> {
   const text = interactive && input.agent_id === undefined ? await takeMessage(relay, input.session_id) : null;
   if (text !== null) io.out(contextOutput(input.hook_event_name, text));
@@ -172,7 +173,7 @@ async function endTurn(input: TurnInput, { place, noRelay, interactive, startedM
   if (interactive) await endWork(place.dir, input.session_id, startedMs, input.hook_event_name === "Interrupt");
 }
 
-/** 画面の文を待ち、来たら標準エラーに出して 2 を返す。裏の作業（ndf run など）が残っていても待つ。何時間も続くことがあり、その終わりの知らせと重なれば UserPromptSubmit の hook が文を引き取る */
+/** フロントの文を待ち、来たら標準エラーに出して 2 を返す。裏の作業（ndf run など）が残っていても待つ。何時間も続くことがあり、その終わりの知らせと重なれば UserPromptSubmit の hook が文を引き取る */
 async function passMessage(input: ConversationInput, { place, io, startedMs }: HookContext, signal: AbortSignal | undefined): Promise<number> {
   const claude = await claudeProcess(io.env);
   // 中継が Claude Code を止めると、この hook だけが残ることがある。渡す相手のいない文を受け取らない
@@ -240,18 +241,18 @@ async function languageNews(files: ContextFiles): Promise<string | null> {
 
 /**
  * 会話へ伝える、設定の写しの要約。`start` なら会話の始まり（圧縮の後を含む）で、いつも伝える。そうでなければ、前に伝えたものから変わったときだけ伝える
- * （まだ伝えていなければ要約、伝えた後に変わったなら変わった知らせ）。伝えたものの SHA-256 を会話ごとに残す。写しが無ければ null
+ * （まだ伝えていなければ要約、伝えた後に変わったなら変わった知らせ）。サブリポジトリの巡回の設定がマージされて変わったときも、要約が変わるので伝わる。伝えたものの控えを会話ごとに残す。写しが無ければ null
  */
 async function projectNews(place: HookPlace, sessionId: string, files: ContextFiles, start: boolean): Promise<string | null> {
   const project = await readSessionProject(files.project);
   if (project === null) return null;
-  const summary = projectContext(project);
-  const told = projectToldPath(place.dir, sessionId);
-  const before = await readTextOrNull(told);
-  if (!start && before === sha256Hex(summary)) return null;
+  const [patrols, mission] = await Promise.all([readProjectPatrols(project, files.ndf), inMissionSession(files.work)]);
+  const toldPath = projectToldPath(place.dir, sessionId);
+  const news = projectNewsSince(start ? null : parseToldProject(await readTextOrNull(toldPath)), project, patrols, mission);
+  if (news === null) return null;
   await mkdir(join(place.dir, "sessions"), { recursive: true, mode: 0o700 });
-  await writeFileAtomic(told, sha256Hex(summary), 0o600);
-  return start || before === null ? summary : changedProjectContext(project);
+  await writeFileAtomic(toldPath, JSON.stringify(news.told), 0o600);
+  return news.text;
 }
 
 /**
@@ -267,7 +268,7 @@ async function speaksToPerson(place: HookPlace, id: string, env: NodeJS.ProcessE
 
 const sessionPath = (relay: string, id: string): string => join(relay, "sessions", `${id}.json`);
 
-type HookPlace = { readonly id: string; readonly dir: string; /** 画面から表示を始めた開発コンテナ */ readonly dev?: true };
+type HookPlace = { readonly id: string; readonly dir: string; /** フロントから表示を始めた開発コンテナ */ readonly dev?: true };
 
 /** 会話のセッションファイルを書く。前の作業の印は消す */
 async function writeSession(container: HookPlace, input: { session_id: string; transcript_path: string; source?: string | undefined; cwd?: string | undefined }, io: Io, { noRelay, interactive }: { noRelay: boolean; interactive: boolean }): Promise<void> {
@@ -368,7 +369,7 @@ async function noteBackground(relay: string, id: string, tasks: readonly unknown
 }
 
 /**
- * 画面から表示を始めた開発コンテナの中なら、そのコンテナの ID と共有ディレクトリ。配布物の隣の `container-id` で見分ける（PC とセッションのコンテナには無い）。
+ * フロントから表示を始めた開発コンテナの中なら、そのコンテナの ID と共有ディレクトリ。配布物の隣の `container-id` で見分ける（PC とセッションのコンテナには無い）。
  * ホームをほかのコンテナと共有していても混ざらないよう、ホームの下は見ない。共有ディレクトリは、動かした利用者ごとに分ける
  */
 async function devContainerPlace(io: Io): Promise<HookPlace | null> {

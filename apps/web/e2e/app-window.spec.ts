@@ -2,9 +2,10 @@ import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, expect, test } from "@playwright/test";
 import { signIn, stubNetwork, USER_ID } from "./support/network.ts";
+import { paneled } from "./support/panel.ts";
 
 // アプリとして開く（#1323）。インストール済みの Chrome のアプリの窓は、同じプロファイルのタブと保存（IndexedDB・Cookie）を共有し、
-// 開くのは URL だけである。同じ端末の新しい窓へ URL だけを渡して、開いていた画面とサインインがそのまま出ることを確かめる。
+// 開くのは URL だけである。同じ端末の新しい窓へ URL だけを渡して、開いていたページとサインインがそのまま出ることを確かめる。
 // 窓の種類（タブかアプリの窓か）は試験のブラウザーでは作れないので、Chrome の判定（DevTools の Installability と同じ値）を CDP で読む
 
 const NETWORK = { loginReady: true, finishLogin: true, samples: true };
@@ -33,11 +34,12 @@ test("Chrome がインストールできると判じ、指摘を出さない", a
   }
 });
 
-test("開いていた承認資料の URL を別の窓で開くと、サインインし直さずに同じ画面が出る", async ({ page, baseURL }) => {
+test("開いていた承認資料の URL を別の窓で開くと、サインインし直さずに同じページが出る", async ({ page, baseURL }) => {
   const rec = await stubNetwork(page, NETWORK);
   await signIn(page, DETAIL);
   await expect(page.locator(MATERIAL)).toBeVisible();
-  await expect(page).toHaveURL(`${baseURL}${DETAIL}`);
+  // 640 px 以上では、承認待ちの詳細の URL にそろう
+  await expect(page).toHaveURL(`${baseURL}${paneled(page.viewportSize()!) ? `/approvals?item=approval%3A${APPROVAL}` : DETAIL}`);
 
   // アプリの窓が受け取るのは、タブで開いていた URL だけ
   const app = await page.context().newPage();

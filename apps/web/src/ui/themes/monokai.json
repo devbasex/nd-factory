@@ -197,6 +197,32 @@
         "$value": "#ff5f8f",
         "$type": "color"
       }
+    },
+    "terminal": {
+      "red": {
+        "$value": "#e36f98",
+        "$type": "color"
+      },
+      "green": {
+        "$value": "#86b42b",
+        "$type": "color"
+      },
+      "yellow": {
+        "$value": "#b3b42b",
+        "$type": "color"
+      },
+      "blue": {
+        "$value": "#8293d1",
+        "$type": "color"
+      },
+      "magenta": {
+        "$value": "#a389d3",
+        "$type": "color"
+      },
+      "cyan": {
+        "$value": "#56adbc",
+        "$type": "color"
+      }
     }
   }
 }

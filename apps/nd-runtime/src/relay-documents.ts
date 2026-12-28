@@ -1,10 +1,13 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { type DocumentTarget, documentTargetOf, documentUrl } from "@nd-factory/contracts/relay-rules";
 import type { RelayEvidence } from "@nd-factory/contracts/rows/decisions";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { type CommandRunner, createCommandRunner } from "./command.ts";
-import { type Content, contentReader, type Git } from "./relay-contents.ts";
+import { type Content, contentReader, type Git, UNAVAILABLE } from "./relay-contents.ts";
 import type { Io } from "./io.ts";
 import { clonePathOf, readSessionProject } from "./session-project.ts";
+import { trackerOfProject } from "./session-queues.ts";
 import { sharedMockRef } from "./shared-documents.ts";
 
 // 取り次ぎの資料の読む資料を、GitHub で開くリンクにする（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）。中身は relay-contents.ts が実物から取る（#1506）。
@@ -20,8 +23,8 @@ export type DocumentResolver = {
   readonly primary: string | null;
   /** ファイルかコミットが、そのリポジトリのクローンにあるか。あれば指すコミットの 40 桁の SHA、無ければ直し方の文 */
   readonly commitOf: (repo: string, target: Exclude<DocumentTarget, { kind: "issue" }>) => Promise<{ readonly sha: string } | { readonly problem: string }>;
-  /** 指す先の中身。sha は commitOf が確かめたコミット（Issue と PR は null）。取れなければ unavailable、見せる中身が無ければ直し方の文 */
-  readonly contentOf: (repo: string, target: DocumentTarget, sha: string | null) => Promise<Content | { readonly problem: string }>;
+  /** 指す先の中身。sha は commitOf が確かめたコミット（Issue と PR は null）。取れなければ unavailable、見せる中身が無ければ直し方の文。管理先が Redmine のリポジトリの、PR と確かめられない番号は null（GitHub へリンクしない） */
+  readonly contentOf: (repo: string, target: DocumentTarget, sha: string | null) => Promise<Content | { readonly problem: string } | null>;
   /** モックの共有文書の URL が指すもの（`<プロジェクトの ID>/<文書の ID>`）。指せなければ直し方の文（#1698） */
   readonly mockOf: (url: string) => Promise<{ readonly ref: string } | { readonly problem: string }>;
 };
@@ -55,13 +58,19 @@ const shaOf = async (git: Git, dir: string, rev: string): Promise<string | null>
 export function documentResolver(repositories: readonly { readonly github_repo: string; readonly primary: boolean }[], mockOf: DocumentResolver["mockOf"], deps: { cloneOf?: (repo: string) => string; gh?: CommandRunner; clock?: Clock } = {}): DocumentResolver {
   const git = gitOf(createCommandRunner("git"));
   const cloneOf = deps.cloneOf ?? clonePathOf;
-  const known = (repo: string): boolean => repositories.some((r) => r.github_repo.toLowerCase() === repo.toLowerCase());
+  const known = (repo: string): string | undefined => repositories.find((r) => r.github_repo.toLowerCase() === repo.toLowerCase())?.github_repo;
+  // 設定の読み方は、セッションのキューと同じ。セッションに無いリポジトリはクローンが無く、GitHub とみなす。写しが無く、リポジトリの一覧が分からないときは、書かれた名前のクローンを見る
+  const isRedmine = async (repo: string): Promise<boolean> => {
+    const own = repositories.length === 0 ? repo : known(repo);
+    if (own === undefined) return false;
+    return trackerOfProject(await readFile(join(cloneOf(own), ".ndf", "project.json"), "utf8").catch(() => "")) !== null;
+  };
   return {
     mockOf,
     primary: repositories.find((r) => r.primary)?.github_repo ?? null,
-    contentOf: contentReader({ git, gh: deps.gh ?? createCommandRunner("gh"), clock: deps.clock ?? createClock(), cloneOf }),
+    contentOf: contentReader({ git, gh: deps.gh ?? createCommandRunner("gh"), clock: deps.clock ?? createClock(), cloneOf, isRedmine }),
     commitOf: async (repo, target) => {
-      if (!known(repo)) return { problem: `${repo} はこのセッションのリポジトリでないので、あるかを確かめられません。このセッションのリポジトリを指すか、Issue か PR を指してください` };
+      if (known(repo) === undefined) return { problem: `${repo} はこのセッションのリポジトリでないので、あるかを確かめられません。このセッションのリポジトリを指すか、Issue か PR を指してください` };
       const dir = cloneOf(repo);
       if (target.kind === "commit") {
         const sha = await shaOf(git, dir, target.sha);
@@ -100,8 +109,8 @@ async function documentOf(e: DocumentInput, index: number, resolver: DocumentRes
   const url = documentUrl(target, repo, sha);
   if (url.length > URL_MAX) return `${where}: リンクが ${String(URL_MAX)} 文字を超えます。短いパスを指してください`;
   const content = await resolver.contentOf(repo, target, sha);
-  if ("problem" in content) return `${where}: ${content.problem}`;
-  return { kind: target.kind, ref: e.ref, title: e.title, command: null, note: e.note, url, ...content };
+  if (content !== null && "problem" in content) return `${where}: ${content.problem}`;
+  return { kind: target.kind, ref: e.ref, title: e.title, command: null, note: e.note, url: content === null ? null : url, ...(content ?? UNAVAILABLE) };
 }
 
 /** 読む資料を、書かれた順のまま、リンクと中身を持つ形にする。どれかができなければ、できないものごとの 1 行 */

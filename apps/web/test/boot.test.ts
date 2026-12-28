@@ -19,21 +19,22 @@ const CONFIG = {
   idps: ["google", "github"],
 };
 const STORE_KEY = `user:${CONFIG.authority}:${CONFIG.client_id}`;
-// 前の版の画面が sessionStorage に token を置いた鍵
+// 前の版のフロントが sessionStorage に token を置いた鍵
 const OLD_KEY = `oidc.${STORE_KEY}`;
 const SELF: Record<string, unknown> = { ...(usersGetDoc as unknown as { normal: { item: Record<string, unknown> }[] }).normal[0]!.item, user_id: SAMPLE_SELF_ID };
 const RETURN = "https://app.example.com/?code=abc&state=xyz";
 
 beforeEach(freshIndexedDb);
 
-// 署名の無い作り物の access token。画面は claim を読むだけで署名を検証しない
+// 署名の無い作り物の access token。フロントは claim を読むだけで署名を検証しない
 function jwt(claims: Record<string, unknown>): string {
   const part = (v: unknown) => btoa(JSON.stringify(v)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
   return `${part({ alg: "none" })}.${part(claims)}.sig`;
 }
 
-const tokenOf = (session: string, serial = 1) =>
-  jwt({ sub: "sub-1", origin_jti: session, auth_time: Math.floor(Date.now() / 1000), serial });
+// サインインの時刻。呼ぶたびに今の時刻を読むと、秒をまたいだときに同じセッションの token が別の値になる
+const AUTH_TIME = Math.floor(Date.now() / 1000);
+const tokenOf = (session: string, serial = 1) => jwt({ sub: "sub-1", origin_jti: session, auth_time: AUTH_TIME, serial });
 const fingerprintOf = (session: string) => sessionFingerprint("sub-1", session);
 
 // oidc-client-ts が userStore へ渡す、利用者の値の直列化
@@ -198,7 +199,7 @@ describe("サインインの前", () => {
     expect(s.apiCalls).toHaveLength(0);
   });
 
-  it("キャッシュが無ければ IdP を選ぶ画面を返し、自分では認可の頁へ移らず、API も呼ばない", async () => {
+  it("キャッシュが無ければ IdP を選ぶページを返し、自分では認可の頁へ移らず、API も呼ばない", async () => {
     const s = setup();
     const state = as(await boot(s.deps), "signin");
     expect(state.idps).toEqual(["google", "github"]);
@@ -280,7 +281,7 @@ describe("ログインをつなぐ戻り", () => {
     expect(saved).toMatchObject({ link_id: "b", code: "a", stage: "exchanging" });
   });
 
-  it("サインインしていなければ、認可コードを履歴から消してサインインの画面を出す", async () => {
+  it("サインインしていなければ、認可コードを履歴から消してサインインのページを出す", async () => {
     const s = setup({ href: LINK_RETURN });
     as(await boot(s.deps), "signin");
     expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me?item=logins");
@@ -324,6 +325,22 @@ describe("GitHub App を結ぶ戻り（#259）", () => {
   });
 });
 
+describe("別のウィンドウで開いた GitHub の戻り（#2568）", () => {
+  it.each([
+    ["始めた元のタブへ認可コードを渡して閉じる", "b", 1],
+    ["始めた記録と合わなければ閉じない", "other", 0],
+  ])("%s", async (_label, state, closed) => {
+    await cachedSignin();
+    const s = setup({ href: "https://app.example.com/github/return?code=a&state=b" });
+    const owner = new Map([["nd.github", JSON.stringify({ teamId: "team_acme", state, back: "/me?item=work" })]]);
+    const close = vi.fn();
+    const opener = { sessionStorage: { getItem: (k: string) => owner.get(k) ?? null, setItem: (k: string, v: string) => void owner.set(k, v), removeItem: (k: string) => void owner.delete(k) } };
+    await boot({ ...s.deps, opened: { opener, close } });
+    expect(close).toHaveBeenCalledTimes(closed);
+    expect(owner.get("nd.github")!.includes('"returned"')).toBe(closed === 1);
+  });
+});
+
 describe("サインインの戻り", () => {
   it("キャッシュの無い初めてのサインインは、sessions.create の後にだけキャッシュを置き、users.get を読んで ready（条件 76）", async () => {
     const token = tokenOf("jti-new");
@@ -347,9 +364,9 @@ describe("サインインの戻り", () => {
     expect(state.api.opened).toEqual({ userId: SAMPLE_SELF_ID, fingerprint: await fingerprintOf("jti-new") });
   });
 
-  // サインインの画面（R1）からサインインし直したときは、サインインの画面へ戻さずオーガナイザー（R2）を開く（web-routes.md の「手数の目標」の「サインインから」）
+  // サインインのページ（R1）からサインインし直したときは、サインインのページへ戻さずオーガナイザー（R2）を開く（web-routes.md の「手数の目標」の「サインインから」）
   it.each([[undefined], ["https://evil.example.com/"], ["//evil.example.com"], ["/nowhere"], ["/signin"], ["/signin?x=1"]])(
-    "戻す先が画面マップの path でないかサインインの画面なら（%s）/ にする",
+    "戻す先がルートマップの path でないかサインインのページなら（%s）/ にする",
     async (returnTo) => {
       const s = setup({ href: RETURN, returnTo });
       await boot(s.deps);
@@ -357,7 +374,7 @@ describe("サインインの戻り", () => {
     },
   );
 
-  it("戻りの失敗は login_failed で、やり直すと読み直して IdP を選ぶ画面へ戻る", async () => {
+  it("戻りの失敗は login_failed で、やり直すと読み直して IdP を選ぶページへ戻る", async () => {
     const s = setup({ href: "https://app.example.com/?code=abc&state=bad", callback: "fail" });
     const state = as(await boot(s.deps), "returning");
     expect(state).toMatchObject({ target: "return:signin", error: "login_failed" });
@@ -399,7 +416,7 @@ describe("IdP か Cognito が断った戻りと、最初からのやり直し（
   it.each([
     ["access_denied", "denied"],
     ["server_error", "other"],
-  ] as const)("error=%s の戻りは、サインインの画面に理由（%s）を出し、交換も API も送らず、URL から error を消す", async (error, idpError) => {
+  ] as const)("error=%s の戻りは、サインインのページに理由（%s）を出し、交換も API も送らず、URL から error を消す", async (error, idpError) => {
     const s = setup({ href: `https://app.example.com/?error=${error}&error_description=x&state=xyz` });
     s.deps.signout = () => PORT;
     const state = as(await boot(s.deps), "signin");
@@ -455,7 +472,7 @@ describe("初めて見るログインの案内（#720）", () => {
     expect(next.self).toMatchObject({ kind: "ok", user: { id: SAMPLE_SELF_ID } });
   });
 
-  it("「別の方法でサインインする」は、利用者を作らず token を捨てて、失敗の知らせの無いサインインの画面へ戻す", async () => {
+  it("「別の方法でサインインする」は、利用者を作らず token を捨てて、失敗の知らせの無いサインインのページへ戻す", async () => {
     const s = setup({ href: RETURN, sessions: [firstSignin] });
     const state = as(await boot(s.deps), "first_signin");
     const next = as(await state.back(), "signin");
@@ -466,7 +483,7 @@ describe("初めて見るログインの案内（#720）", () => {
     expect(await loginRows()).toBe(0);
   });
 
-  it("「新しく始める」の sessions.create が失敗すれば、token を捨てて失敗を知らせるサインインの画面へ戻す", async () => {
+  it("「新しく始める」の sessions.create が失敗すれば、token を捨てて失敗を知らせるサインインのページへ戻す", async () => {
     const s = setup({ href: RETURN, sessions: [firstSignin, failure("unavailable")] });
     const state = as(await boot(s.deps), "first_signin");
     const next = as(await state.start(), "signin");
@@ -532,8 +549,8 @@ describe("サインインの成功を受け入れる照合（条件 75）", () =
   });
 });
 
-describe("前の版の画面のキャッシュ（条件 44）", () => {
-  it("sessionStorage のキャッシュは読まずに消し、IdP を選ぶ画面を返す", async () => {
+describe("前の版のフロントのキャッシュ（条件 44）", () => {
+  it("sessionStorage のキャッシュは読まずに消し、IdP を選ぶページを返す", async () => {
     const s = setup();
     s.session.set(OLD_KEY, stored(tokenOf("jti-old")));
     as(await boot(s.deps), "signin");
@@ -542,7 +559,7 @@ describe("前の版の画面のキャッシュ（条件 44）", () => {
     expect(s.apiCalls).toHaveLength(0);
   });
 
-  it("形の版が古い IndexedDB のキャッシュは読まずに消し、IdP を選ぶ画面を返す", async () => {
+  it("形の版が古い IndexedDB のキャッシュは読まずに消し、IdP を選ぶページを返す", async () => {
     await cachedSignin();
     const db = await openDb();
     const row = (await db.get("login", "login"))!;
@@ -568,7 +585,7 @@ describe("キャッシュからの起動", () => {
     expect(s.auth.signinRedirect).not.toHaveBeenCalled();
   });
 
-  it("Cognito が invalid_grant で拒んだら、キャッシュを消して IdP を選ぶ画面を返す", async () => {
+  it("Cognito が invalid_grant で拒んだら、キャッシュを消して IdP を選ぶページを返す", async () => {
     const s = setup({ refresh: "invalid_grant" });
     as(await boot(s.deps), "signin");
     expect(await loginRows()).toBe(0);
@@ -607,7 +624,7 @@ describe("キャッシュからの起動", () => {
     expect(s.deps.location.reload).toHaveBeenCalledOnce();
   });
 
-  it("取り直しの間にフラグが置かれたら、結果を捨てて IdP を選ぶ画面を返す", async () => {
+  it("取り直しの間にフラグが置かれたら、結果を捨てて IdP を選ぶページを返す", async () => {
     const s = setup();
     s.auth.signinSilent.mockImplementation(async () => {
       await s.loginStore.set(STORE_KEY, stored(tokenOf("jti-cached", 2)));
@@ -618,7 +635,7 @@ describe("キャッシュからの起動", () => {
     expect(s.apiCalls).toHaveLength(0);
   });
 
-  it("users.get が 401 なら、キャッシュを消して IdP を選ぶ画面を返し、送り直しを繰り返さない", async () => {
+  it("users.get が 401 なら、キャッシュを消して IdP を選ぶページを返し、送り直しを繰り返さない", async () => {
     const s = setup({ users: failure("unauthorized") });
     expect(as(await boot(s.deps), "signin").failed).toBe(true);
     expect(await loginRows()).toBe(0);
@@ -738,7 +755,7 @@ describe("apiSessionOf", () => {
   });
 });
 
-// #4 の画面のサインアウト。途中のフラグは、どの経路で開いても、サインインと利用者のデータを出す前に読む
+// #4 のフロントのサインアウト。途中のフラグは、どの経路で開いても、サインインと利用者のデータを出す前に読む
 describe("サインアウトの途中のフラグと専用の戻り先", () => {
   const PORT = { apiUrl: CONFIG.api_url } as unknown as SignoutPort;
   const withPort = (s: ReturnType<typeof setup>) => {
@@ -764,7 +781,7 @@ describe("サインアウトの途中のフラグと専用の戻り先", () => {
     expect(s.auth.signinRedirect).not.toHaveBeenCalled();
   });
 
-  it("/signed-out は、フラグが無くても手順へ渡す（完了の照合とサインインの画面）", async () => {
+  it("/signed-out は、フラグが無くても手順へ渡す（完了の照合とサインインのページ）", async () => {
     const s = setup({ href: "https://app.example.com/signed-out?error=login_required&state=b" });
     withPort(s);
     const state = as(await boot(s.deps), "signing_out");
@@ -774,7 +791,7 @@ describe("サインアウトの途中のフラグと専用の戻り先", () => {
     expect(s.auth.signinRedirect).toHaveBeenCalledWith(expect.objectContaining({ extraQueryParams: { identity_provider: "github" } }));
   });
 
-  // Google は断ったアカウントを覚え、指定が無いと選択の画面を出さずに同じ断りの画面へ送る（#1157）
+  // Google は断ったアカウントを覚え、指定が無いと選択のフロントを出さずに同じ断りのフロントへ送る（#1157）
   it("/signed-out から Google を選ぶと、アカウントを選ばせる prompt を付け、ふつうのサインインでは付けない", async () => {
     const returned = setup({ href: "https://app.example.com/signed-out" });
     withPort(returned);

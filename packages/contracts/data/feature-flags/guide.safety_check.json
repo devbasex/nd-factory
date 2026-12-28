@@ -1,0 +1,9 @@
+{
+  "order": 200,
+  "description": "守りの検査の結果のカードと、別の道を選ぶ操作（docs/nd-factory/beginner-mode.md の「結果をフロントで出す形」）。Off なら、結果はほかのツールの実行と同じ行で出す",
+  "descriptionKey": "feature_flag.guide_safety_check",
+  "defaultValue": true,
+  "kind": "release",
+  "removeBy": "2027-03-28",
+  "issue": "#1711"
+}

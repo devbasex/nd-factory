@@ -1,9 +1,10 @@
 // @vitest-environment node
+import { ND_FACTORY_APP_HEADER, ND_FACTORY_APP_VALUE } from "@nd-factory/contracts/app-mark";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 // アプリとして開く（#1323）。Chrome がアドレスバーに「インストール」を出す条件と、リンクをアプリの窓で開く設定を、
-// 配信する manifest とアイコンのファイルで確かめる。条件の出典は docs/nd-factory/detail/web-foundation.md の「アプリとして開く」
+// 配信する manifest とアイコンのファイルで確かめる。条件の出典は docs/nd-factory/detail/web-app-window.md
 
 type Icon = { src: string; sizes: string; type: string; purpose?: string };
 type Manifest = Record<string, unknown> & { icons: Icon[] };
@@ -40,7 +41,7 @@ describe("インストールできる条件", () => {
     for (const icon of manifest.icons.filter((i) => i.type === "image/png")) expect(pngSize(icon.src)).toBe(icon.sizes);
   });
 
-  it("画面が manifest を読み、iOS のホーム画面のアイコンも PNG を指す", () => {
+  it("フロントが manifest を読み、iOS のホーム画面のアイコンも PNG を指す", () => {
     expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest" />');
     const touch = /<link rel="apple-touch-icon" href="([^"]+)"/.exec(html)?.[1];
     expect(touch).toBeDefined();
@@ -53,4 +54,8 @@ describe("リンクをアプリの窓で開く", () => {
     expect(manifest.handle_links).toBe("preferred");
     expect(manifest.launch_handler).toEqual({ client_mode: ["navigate-existing", "auto"] });
   });
+});
+
+it("開いたままのページを Chrome の拡張機能が nd-factory と見分ける印が、HTML にある", () => {
+  expect(html).toContain(`<meta name="${ND_FACTORY_APP_HEADER}" content="${ND_FACTORY_APP_VALUE}" />`);
 });

@@ -1,14 +1,16 @@
 import { type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
-import { DocumentBody } from "../../ui/document-body.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import { isRequirementsCall } from "../../transcript/requirements-draft.ts";
 import { isSafetyCall } from "../../transcript/safety.ts";
 import { shownUnits } from "../../transcript/shown.ts";
 import type { AgentCall } from "../../transcript/subagent.ts";
 import type { AssistantBlock, AssistantUnit, DisplayUnit, LocalSessionRow, ToolResult } from "../../transcript/types.ts";
 import { ImageView, type ImageLoader } from "./image-view.tsx";
+import { MessageMarkdown } from "./message-text.tsx";
 import { QuestionCard } from "./question-card.tsx";
-import { SafetyCard } from "./safety-card.tsx";
+import { RequirementsCard } from "./requirements-card.tsx";
+import { SafetyCard, useSafetyCards } from "./safety-card.tsx";
 import { DiffText } from "../shared/diff-text.tsx";
 import { foldText, looksLikeDiff } from "./text-fold.ts";
 import { TranscriptDetailContext } from "./transcript-detail.ts";
@@ -74,10 +76,12 @@ type FoldedProps = {
   // plain は文字として、code は等幅の枠で、diff は等幅の枠で行ごとに色を付けて出す
   variant: "plain" | "code" | "diff";
   error?: boolean;
+  // plain の文の描き方。無ければ文字のまま
+  render?: (shown: string) => ReactNode;
 };
 
 /** 長い文を頭だけにして「残り N 行を表示」で全部を出す。文は変えず、色は CSS のクラスだけで付ける */
-export function FoldedText({ text, limit, variant, error = false }: FoldedProps) {
+export function FoldedText({ text, limit, variant, error = false, render }: FoldedProps) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const { head, restLines } = foldText(text, limit);
@@ -85,7 +89,7 @@ export function FoldedText({ text, limit, variant, error = false }: FoldedProps)
   const body = variant === "diff" ? <DiffText text={shown} /> : shown;
   const content =
     variant === "plain" ? (
-      <div className="nd-plain">{body}</div>
+      <div className="nd-plain">{render === undefined ? body : render(shown)}</div>
     ) : (
       <div className="nd-scroll nd-code" tabIndex={0} data-error={error}>
         <pre>{body}</pre>
@@ -164,12 +168,14 @@ function ToolInput({ block }: { block: ToolUse }) {
   );
 }
 
-/** ツールの呼び出し。要約と結果の状態を 1 行で出し、開くと入力と結果を出す。サブエージェントと問いと守りの検査の結果は別のカードにする */
+/** ツールの呼び出し。要約と結果の状態を 1 行で出し、開くと入力と結果を出す。サブエージェントと問いと守りの検査の結果と要件の案は別のカードにする */
 export function ToolCallCard({ block, images, subagents }: { block: ToolUse; images: ImageLoader; subagents: SubagentSource }) {
   const { t } = useI18n();
+  const safetyCards = useSafetyCards();
   if (block.name === "Agent" || block.name === "Task") return <SubagentCard block={block} images={images} subagents={subagents} />;
   if (block.name === "AskUserQuestion") return <QuestionCard block={block} />;
-  if (isSafetyCall(block)) return <SafetyCard block={block} />;
+  if (safetyCards && isSafetyCall(block)) return <SafetyCard block={block} />;
+  if (isRequirementsCall(block)) return <RequirementsCard block={block} />;
   return (
     <div className="nd-tool-card" data-tool={block.name} data-error={block.result?.isError === true}>
       <Disclosure label={toolSummary(block.name, block.input)} badge={<ResultBadge result={block.result} />}>
@@ -230,6 +236,7 @@ function SubagentConversation({ block, subagents }: { block: ToolUse; subagents:
   const [units, setUnits] = useState<readonly DisplayUnit[] | null>(null);
   const row = subagents.find({ id: block.id, resultAgentId: block.resultAgentId });
   const detail = useContext(TranscriptDetailContext);
+  const safetyCards = useSafetyCards();
 
   // 開いたときだけ読み出しを始め、閉じるか外れたら止める。行は一覧を読み直すたびに別のオブジェクトになるので、
   // 同じ会話を指す間は購読を作り直さないよう、会話を決める ID だけを依存値にする
@@ -252,7 +259,7 @@ function SubagentConversation({ block, subagents }: { block: ToolUse; subagents:
       {row === null ? (
         <p className="nd-note">{t("local.render.subagentMissing")}</p>
       ) : (
-        (units === null ? [] : shownUnits(units, detail)).map((unit) => <UnitView key={unit.key} unit={unit} images={subagents.images(row)} subagents={subagents} />)
+        (units === null ? [] : shownUnits(units, detail, safetyCards)).map((unit) => <UnitView key={unit.key} unit={unit} images={subagents.images(row)} subagents={subagents} />)
       )}
     </Disclosure>
   );
@@ -266,7 +273,7 @@ export function SubagentCard({ block, images, subagents }: { block: ToolUse; ima
   return (
     <div className="nd-tool-card" data-tool="subagent" data-error={block.result?.isError === true}>
       <Disclosure label={t("local.render.subagent", { description })} badge={<ResultBadge result={block.result} />}>
-        {report.length > 0 ? <DocumentBody markdown={report} links="app-or-https-confirm" copyCode /> : null}
+        {report.length > 0 ? <MessageMarkdown markdown={report} /> : null}
         {block.result?.parts.map((part, i) => (part.type === "image" ? <ImageView key={i} image={part.ref} images={images} /> : null))}
         <SubagentConversation block={block} subagents={subagents} />
       </Disclosure>

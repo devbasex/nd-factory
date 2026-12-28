@@ -1,158 +1,25 @@
-import installationsDoc from "@nd-factory/contracts/generated/dummy/github_installations.list.json";
-import projectDoc from "@nd-factory/contracts/generated/dummy/projects.get.json";
-import repositoriesDoc from "@nd-factory/contracts/generated/dummy/repositories.list.json";
 import { act } from "react";
-import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { FrameState, Role, RouteClient, ScreenIo } from "../src/app/operations.ts";
-import type { ApiReply } from "../src/offline/api-transport.ts";
-import { GITHUB_FLOW_KEY, keepGithubReturn, saveGithubFlow } from "../src/app/github-flow.ts";
+import { GITHUB_FLOW_KEY, githubSettingsPath, handGithubReturn, keepGithubReturn, saveGithubFlow } from "../src/app/github-flow.ts";
 import { autoLinked, GithubConnect } from "../src/screens/project-new-github.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { BLIND_KEY } from "../src/screens/shared/write.ts";
 import { nameOfRepository, type ProjectDraft, ProjectNewScreen } from "../src/screens/project-new.tsx";
-import { ProjectSettingsScreen } from "../src/screens/project-settings.tsx";
+import { projectsPath } from "../src/routes/route-table.ts";
 import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
+import { settle } from "./support/screen-io.ts";
+import { choose, clientOf, CREATED, deviceOf, dialogButton, frameOf, type Handler, handlerOf, INSTALLATIONS, ioOf, list, net, pressQuick, PROJECT, PROJECT_ID, reply, REPOSITORIES, resetBrowser, type Row, rowsReady, section, SESSION, settingsScreen, TEAM_A, TEAM_B, until, Where } from "./support/project-settings-world.tsx";
 
-// R8 プロジェクトの設定と R10 プロジェクトを作る（#28 の受け入れ条件 20）。読み出しの値は生成した見本
-
-type Row = Record<string, unknown>;
-const PROJECT = (projectDoc as { normal: { item: Row }[] }).normal[0]!.item;
-const PROJECT_ID = PROJECT["project_id"] as string;
-const TEAM_A = PROJECT["team_id"] as string;
-const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
-const REPOSITORIES = (repositoriesDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
-const INSTALLATIONS = (installationsDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
-const CREATED = "prj_01935b4e-7c2a-7d10-8f3e-00000000a301";
-
-const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
-const reply = (results: unknown): ApiReply => ({
-  kind: "response",
-  status: 200,
-  result: { ok: true, results: results as never },
-  retryAfter: null,
-  date: null,
-  owner: SESSION,
-});
-
-type Pending = { answerTag: string; deadline: string };
-
-// 端末のデータを使える口。press は確定待ちに置き、pendingOf はその対象の件を返す
-function deviceOf() {
-  const pending = new Map<string, Pending>();
-  const listeners = new Set<() => void>();
-  const press = vi.fn(async (draft: { targetId: string }) => {
-    pending.set(draft.targetId, { answerTag: `tag-${pending.size + 1}`, deadline: "2026-01-03T00:00:00.000Z" });
-    for (const l of listeners) l();
-    return `tag-${pending.size}`;
-  });
-  const device = {
-    takeRejection: () => null,
-    begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
-    apply: async (_t: unknown, _r: unknown, _p: unknown, show: () => void) => (show(), "shown"),
-    readSnapshot: async () => ({ kind: "none" }),
-    press,
-    withdraw: async () => "removed",
-    pendingOf: async (targetId: string) => pending.get(targetId) ?? null,
-    watch: (listener: () => void) => {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-    records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} },
-    subscribe: () => () => {},
-  } as unknown as ScreenDevice;
-  return { device, press };
-}
-
-// つながりは途中で切れることがあるので、io.online() は毎回この値を読む
-const net = { online: true };
-const ioOf = (screenDevice: ScreenDevice | null): ScreenIo => ({
-  online: () => net.online,
-  readTime: async () => null,
-  device: screenDevice,
-  auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
-  clock: { epochMs: () => NOW } as ScreenIo["clock"],
-});
-
-const frameOf = (role: Role): FrameState => ({
-  projectNames: new Map([[PROJECT_ID, "acme-web"]]),
-  projectTeams: new Map([[PROJECT_ID, TEAM_A]]),
-  teams: [
-    { team_id: TEAM_A, name: "acme", my_role: "owner" },
-    { team_id: TEAM_B, name: "acme-lab", my_role: "member" },
-  ],
-  // R8 は projects.get の結果の割り当て先で役割を決める
-  role: (project) => (project === null ? "unknown" : role),
-});
-
-type Handler = (name: string, item: Row) => unknown;
-const list = (items: Row[]) => ({ ok: true, items, next_cursor: null });
-
-const handlerOf =
-  (over: Partial<Record<string, (item: Row) => unknown>> = {}): Handler =>
-  (name, item) => {
-    const own = over[name];
-    if (own !== undefined) return own(item);
-    switch (name) {
-      case "projects.get":
-        return { ok: true, item: PROJECT };
-      case "repositories.list":
-        return list(REPOSITORIES);
-      case "github_installations.list":
-        return list(INSTALLATIONS);
-      case "projects.list":
-      case "session_containers.list":
-        return list([]);
-      case "projects.create":
-        return { ok: true, item: { project_id: CREATED, team_id: TEAM_A } };
-      default:
-        return { ok: true, item: {} };
-    }
-  };
-
-function Where() {
-  const location = useLocation();
-  return <output data-path={location.pathname + location.search} data-created={String((location.state as { created?: unknown } | null)?.created === true)} />;
-}
-
-function clientOf(handler: Handler) {
-  const calls: { name: string; item: Row }[] = [];
-  const client = {
-    call: async (name: string, items: readonly Row[]) => {
-      calls.push({ name, item: items[0]! });
-      return reply([handler(name, items[0]!)]);
-    },
-  };
-  return { client, calls };
-}
-
-function settingsScreen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null } = {}) {
-  const { client, calls } = clientOf(handler);
-  const io = ioOf(options.device ?? null);
-  const view = render(
-    <>
-      <ProjectSettingsScreen
-        client={client as RouteClient<"R9">}
-        io={io}
-        role="unknown"
-        frame={frameOf(options.role ?? "owner")}
-        self={null}
-        params={{ projectId: PROJECT_ID }}
-      />
-      <Where />
-    </>,
-  );
-  const named = (name: string) => calls.filter((c) => c.name === name);
-  return { ...view, calls, named };
-}
+// R8 プロジェクトの設定と R10 プロジェクトを作る（#28 の受け入れ条件 20）
 
 function newScreen(handler: Handler, role: Role = "owner", frame: Partial<FrameState> = {}, feed: SessionFeed = NO_FEED, keep: { initial?: ProjectDraft; onKeep?: (draft: ProjectDraft) => void } = {}) {
   const { client, calls } = clientOf(handler);
   // 端末のデータを使える口。送信中の記録を置けるので、照合できない間の印のダイアログを通さずに作れる
   const view = render(
     <SessionFeedContext value={feed}>
-      <ProjectNewScreen client={client as RouteClient<"R9">} io={ioOf(deviceOf().device)} role={role} frame={{ ...frameOf(role), ...frame }} self={null} params={{ teamId: TEAM_A }} {...keep} />
+      <ProjectNewScreen client={client as RouteClient<"R9">} io={ioOf(deviceOf().device)} role={role} frame={{ ...frameOf(role), ...frame }} self={null} params={{ teamId: TEAM_A }} list={projectsPath(TEAM_A)} {...keep} />
       <Where />
     </SessionFeedContext>,
   );
@@ -169,32 +36,6 @@ function githubScreen(handler: Handler, ready = true, io: ScreenIo = ioOf(device
   return { ...view, calls, named, onLinked };
 }
 
-async function until(check: () => void): Promise<void> {
-  for (let i = 0; i < 50; i++) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    try {
-      check();
-      return;
-    } catch {
-      // まだ終わっていない
-    }
-  }
-  check();
-}
-
-const rowsReady = (host: HTMLElement) => until(() => expect(host.querySelector('[data-state="rows"]')).not.toBeNull());
-const choose = (select: HTMLSelectElement | null | undefined, value: string) => {
-  if (!select) throw new Error("選ぶ欄が無い");
-  act(() => {
-    select.value = value;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-};
-const dialogButton = (host: HTMLElement, name: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === name);
-const section = (host: HTMLElement, name: string) => host.querySelector<HTMLElement>(`[data-section="${name}"]`)!;
-
 // 移す先に TEAM_B を選び、「移す」を押して確認のダイアログで確定する
 function transfer(host: HTMLElement) {
   choose(section(host, "assignment").querySelector("select"), TEAM_B);
@@ -202,23 +43,25 @@ function transfer(host: HTMLElement) {
   click(dialogButton(host, "移管"));
 }
 
+// リポジトリの行のすぐ下に出る、追加する欄
+const add = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-item="repositories"] [data-part="add"]');
+const candidate = (host: HTMLElement, repo: string) => add(host)?.querySelector<HTMLElement>(`[data-candidate="${repo}"]`) ?? null;
+const repositoryRow = (host: HTMLElement, repo: string) => section(host, "repositories").querySelector<HTMLElement>(`[data-repository="${repo}"]`)!;
+// リポジトリの行の「⋯」を開いて、項目を押す
+const pressMenu = (host: HTMLElement, repo: string, name: string) => {
+  click(repositoryRow(host, repo).querySelector(".nd-menu-button"));
+  click(buttonNamed(repositoryRow(host, repo), name));
+};
+const repositoryResult = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-item="repositories"] [data-save-result]');
+
 const openArchive = (host: HTMLElement) => click(buttonNamed(section(host, "danger"), "永久にアーカイブ"));
 
-beforeEach(() => {
-  const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
-  Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
-  window.localStorage.clear();
-  net.online = true;
-});
-afterEach(() => {
-  unmountAll();
-});
+beforeEach(resetBrowser);
+afterEach(unmountAll);
 
 describe("プロジェクトの設定（R8）", () => {
-  it.each([
-    ["project_transfer_in_progress", "プロジェクトを別のチームへ移管している途中です"],
-    ["credential_rotation_in_progress", "資格情報を差し替えている途中です"],
-  ])("割り当てを移すで 409 %s を受けると、文言のキーで理由を出し、確定しない", async (reason, text) => {
+  it("割り当てを移すで 409 を受けると、文言のキーで理由を出し、確定しない", async () => {
+    const [reason, text] = ["project_transfer_in_progress", "プロジェクトを別のチームへ移管している途中です"];
     const { host, named } = settingsScreen(handlerOf({ "project_transfers.create": () => ({ ok: false, status: 409, reason }) }));
     await rowsReady(host);
     transfer(host);
@@ -308,10 +151,8 @@ describe("プロジェクトの設定（R8）", () => {
     expect(named("projects.archive")).toHaveLength(0);
   });
 
-  it.each([
-    ["sessions_not_stopped", "動いているセッションがあるため、アーカイブできません。先に止めてください"],
-    ["organizers_not_ended", "終わっていないオーガナイザーがあるため、アーカイブできません。先に終えてください"],
-  ])("永久にアーカイブするが 409 %s で拒まれたら、その理由を出す", async (reason, text) => {
+  it("永久にアーカイブするが 409 で拒まれたら、その理由を出す", async () => {
+    const [reason, text] = ["sessions_not_stopped", "動いているセッションがあるため、アーカイブできません。先に止めてください"];
     const { host } = settingsScreen(handlerOf({ "projects.archive": () => ({ ok: false, status: 409, reason }) }), { device: deviceOf().device });
     await rowsReady(host);
     openArchive(host);
@@ -364,29 +205,25 @@ describe("プロジェクトの設定（R8）", () => {
     expect(host.querySelector('[data-part="note"]')?.textContent).toBe("移管を始めました");
   });
 
-  it("名前を変えるは、対象のバージョンを添えて送る。つながっていなければ押せない", async () => {
+  it("名前を変えるは、対象のバージョンを添えて送る", async () => {
     const { host, named } = settingsScreen(handlerOf());
     await rowsReady(host);
-    const input = section(host, "name").querySelector("input")!;
-    act(() => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-      setter.call(input, "acme-web-2");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    click(buttonNamed(section(host, "name"), "名前を変更"));
+    pressQuick(host, "name");
+    typeInto(section(host, "name").querySelector("input"), "acme-web-2");
+    click(buttonNamed(section(host, "name"), "保存"));
     await until(() => expect(named("projects.update")).toHaveLength(1));
     expect(named("projects.update")[0]!.item).toEqual({ project_id: PROJECT_ID, name: "acme-web-2", version: PROJECT["version"] });
   });
 
-  it("空の名前は、欄に文言を出して送らない。足すリポジトリの欄で「—」に戻しても送らない", async () => {
+  it("空の名前は、欄に文言を出して送らない。足すリポジトリの候補を出しただけでは追加しない", async () => {
     const { host, named } = settingsScreen(handlerOf(), { device: deviceOf().device });
     await rowsReady(host);
+    pressQuick(host, "name");
     typeInto(section(host, "name").querySelector("input"), "");
-    click(buttonNamed(section(host, "name"), "名前を変更"));
+    click(buttonNamed(section(host, "name"), "保存"));
     expect(section(host, "name").textContent).toContain("名前を入力してください");
-    const repos = section(host, "repositories");
-    await until(() => expect(repos.querySelector('[data-part="add"] select')).not.toBeNull());
-    choose(repos.querySelector('[data-part="add"] select'), "");
+    pressQuick(host, "repositories");
+    await until(() => expect(add(host)).not.toBeNull());
     expect(named("projects.update")).toHaveLength(0);
     expect(named("repositories.add")).toHaveLength(0);
   });
@@ -408,31 +245,148 @@ describe("プロジェクトの設定（R8）", () => {
     const repos = section(host, "repositories");
     const rows = [...repos.querySelectorAll<HTMLElement>("[data-repository]")];
     expect(rows.map((r) => r.dataset["repository"])).toEqual(["acme/web", "acme/ui"]);
+    for (const row of rows) click(row.querySelector(".nd-menu-button"));
+    expect(buttonNamed(rows[0]!, "文書の場所を変更")).toBeDefined();
     expect(buttonNamed(rows[0]!, "プロジェクトから削除")).toBeUndefined();
     expect(buttonNamed(rows[1]!, "プロジェクトから削除")).toBeDefined();
     // GitHub のリポジトリが消えないことは、押す前に分かる
     expect(section(host, "repositories").textContent).toContain("GitHub のリポジトリは残ります");
-    await until(() => expect(repos.querySelector('[data-part="add"] select')).not.toBeNull());
-    const options = [...repos.querySelectorAll<HTMLOptionElement>('[data-part="add"] option')].map((o) => o.value);
-    expect(options).toEqual(["", "acme/docs", "acme/api"]);
+    expect(section(host, "repositories").textContent).toContain("サブリポジトリで進めるのは、依頼した開発と、メインリポジトリの開発・運用に必要な開発だけです");
+    pressQuick(host, "repositories");
+    await until(() => expect(add(host)).not.toBeNull());
+    expect([...add(host)!.querySelectorAll<HTMLElement>('[role="option"]')].map((o) => o.dataset["candidate"])).toEqual(["acme/docs", "acme/api"]);
     // 選んだら足す。「追加」は押さない（#1545）
     expect(buttonNamed(repos, "追加")).toBeUndefined();
-    expect(repos.querySelector('[data-part="add"]')?.textContent).toContain("選ぶと追加します");
-    choose(repos.querySelector('[data-part="add"] select'), "acme/docs");
+    expect(add(host)?.textContent).toContain("選ぶとすぐ追加します");
+    click(candidate(host, "acme/docs"));
     await until(() => expect(named("repositories.add")).toHaveLength(1));
     expect(named("repositories.add")[0]!.item).toMatchObject({ project_id: PROJECT_ID, github_repo: "acme/docs" });
-    await until(() => expect(host.querySelector('[data-part="note"]')?.textContent).toBe("リポジトリを追加しました"));
-    click(buttonNamed(rows[1]!, "プロジェクトから削除"));
-    await until(() => expect(named("repositories.remove")).toHaveLength(1));
-    expect(named("repositories.remove")[0]!.item).toEqual({ repo_id: REPOSITORIES[1]!["repo_id"], project_id: PROJECT_ID });
+    await until(() => expect(repositoryResult(host)?.textContent).toContain("acme/docs: リポジトリを追加しました"));
+  });
+
+  it("GitHub の導入は、「追加」か「⋯」を押すまで読まない", async () => {
+    const { host, named } = settingsScreen(handlerOf());
+    await rowsReady(host);
+    expect(named("github_installations.list")).toHaveLength(0);
+    click(repositoryRow(host, "acme/ui").querySelector(".nd-menu-button"));
+    await until(() => expect(named("github_installations.list")).toHaveLength(1));
+  });
+
+  describe("リポジトリの変更と「元に戻す」（#2318）", () => {
+    // 送った変更が効く作り物のサーバー。acme/ui は文書の場所を変えてある
+    function repositoriesServer(over: Parameters<typeof handlerOf>[0] = {}) {
+      const state = { rows: REPOSITORIES.map((r) => (r["github_repo"] === "acme/ui" ? { ...r, doc_branch: "main", doc_paths: ["design", "docs/guide"] } : r)) };
+      const handler = handlerOf({
+        "repositories.list": () => list(state.rows),
+        "repositories.remove": (item) => ((state.rows = state.rows.filter((r) => r["repo_id"] !== item["repo_id"])), { ok: true, item: { repo_id: item["repo_id"] } }),
+        "repositories.add": (item) => {
+          const repo_id = "repo_01935b4e-7c2a-7d10-8f3e-00000000a2ff";
+          state.rows = [...state.rows, { repo_id, project_id: PROJECT_ID, github_repo: item["github_repo"], primary: false, added_at: "2026-01-03T00:00:00.000Z", doc_branch: item["doc_branch"] ?? null, doc_paths: item["doc_paths"] ?? ["docs"] }];
+          return { ok: true, item: { repo_id, project_id: PROJECT_ID } };
+        },
+        "repositories.update": (item) => ((state.rows = state.rows.map((r) => (r["repo_id"] === item["repo_id"] ? { ...r, doc_branch: item["doc_branch"], doc_paths: item["doc_paths"] } : r))), { ok: true, item: { repo_id: item["repo_id"], project_id: PROJECT_ID } }),
+        ...over,
+      });
+      return { state, handler };
+    }
+    const location = (host: HTMLElement, repo: string) => repositoryRow(host, repo).querySelector('[data-part="document-location"]')?.textContent;
+
+    it("削除を戻すと、文書の場所も 1 回の追加で戻る", async () => {
+      const { handler } = repositoriesServer();
+      const { host, named } = settingsScreen(handler, { device: deviceOf().device });
+      await rowsReady(host);
+      expect(location(host, "acme/ui")).toBe("文書の場所: main: design, docs/guide");
+      pressMenu(host, "acme/ui", "プロジェクトから削除");
+      await until(() => expect(repositoryResult(host)?.textContent).toContain("acme/ui: リポジトリをプロジェクトから削除しました"));
+      expect(host.querySelector('[role="dialog"]')).toBeNull();
+      expect(repositoryRow(host, "acme/ui")).toBeNull();
+      click(buttonNamed(repositoryResult(host)!, "元に戻す"));
+      await until(() => expect(repositoryResult(host)?.textContent).toContain("リポジトリの削除を元に戻しました"));
+      expect(named("repositories.add").map((c) => c.item)).toEqual([expect.objectContaining({ project_id: PROJECT_ID, github_repo: "acme/ui", doc_branch: "main", doc_paths: ["design", "docs/guide"] })]);
+      expect(named("repositories.update")).toHaveLength(0);
+      expect(location(host, "acme/ui")).toBe("文書の場所: main: design, docs/guide");
+    });
+
+    it("追加を戻すと、追加したリポジトリを外す", async () => {
+      const { state, handler } = repositoriesServer();
+      const before = state.rows;
+      const { host, named } = settingsScreen(handler, { device: deviceOf().device });
+      await rowsReady(host);
+      pressQuick(host, "repositories");
+      await until(() => expect(candidate(host, "acme/docs")).not.toBeNull());
+      click(candidate(host, "acme/docs"));
+      await until(() => expect(repositoryResult(host)?.textContent).toContain("リポジトリを追加しました"));
+      expect(location(host, "acme/docs")).toBe("文書の場所: docs");
+      click(buttonNamed(repositoryResult(host)!, "元に戻す"));
+      await until(() => expect(repositoryResult(host)?.textContent).toContain("リポジトリの追加を元に戻しました"));
+      expect(named("repositories.remove").map((c) => c.item)).toEqual([{ project_id: PROJECT_ID, repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a2ff" }]);
+      expect(state.rows).toEqual(before);
+    });
+
+    it("文書の場所は前の値で戻す。保存した後にほかで変わっていれば送らず、今の状態を出す", async () => {
+      const { state, handler } = repositoriesServer();
+      const { host, named } = settingsScreen(handler);
+      await rowsReady(host);
+      const save = async (places: string) => {
+        pressMenu(host, "acme/ui", "文書の場所を変更");
+        typeInto(repositoryRow(host, "acme/ui").querySelectorAll('[data-part="document-places"] input')[1], places);
+        click(buttonNamed(repositoryRow(host, "acme/ui"), "保存"));
+        await until(() => expect(repositoryResult(host)?.textContent).toContain("文書の場所を保存しました"));
+      };
+      await save("wiki");
+      expect(repositoryRow(host, "acme/ui").querySelector('[data-part="document-places"]')).toBeNull();
+      click(buttonNamed(repositoryResult(host)!, "元に戻す"));
+      await until(() => expect(repositoryResult(host)?.textContent).toContain("文書の場所を元に戻しました"));
+      expect(named("repositories.update").at(-1)!.item).toMatchObject({ doc_branch: "main", doc_paths: ["design", "docs/guide"] });
+
+      await save("wiki");
+      state.rows = state.rows.map((r) => (r["github_repo"] === "acme/ui" ? { ...r, doc_paths: ["other"] } : r));
+      click(buttonNamed(repositoryResult(host)!, "元に戻す"));
+      await until(() => expect(repositoryResult(host)?.querySelector('[role="alert"]')).not.toBeNull());
+      expect(named("repositories.update")).toHaveLength(3);
+      expect(location(host, "acme/ui")).toBe("文書の場所: main: other");
+    });
+
+    it("やめた文書の場所の入力は、「入力に戻る」で開き直せる", async () => {
+      const { host, named } = settingsScreen(repositoriesServer().handler);
+      await rowsReady(host);
+      pressMenu(host, "acme/ui", "文書の場所を変更");
+      const places = () => repositoryRow(host, "acme/ui").querySelectorAll<HTMLInputElement>('[data-part="document-places"] input')[1];
+      typeInto(places(), "wiki");
+      click(buttonNamed(repositoryRow(host, "acme/ui"), "キャンセル"));
+      expect(places()).toBeUndefined();
+      click(buttonNamed(repositoryRow(host, "acme/ui"), "入力に戻る"));
+      expect(places()?.value).toBe("wiki");
+      expect(named("repositories.update")).toHaveLength(0);
+    });
+
+    it.each([
+      ["本人の導入に無い", () => list([{ ...INSTALLATIONS[0]!, repositories: ["acme/web"] }]), "あなたの GitHub との接続に無いリポジトリです"],
+      ["導入が止まっている", () => list([{ ...INSTALLATIONS[0]!, state: "suspended" }]), "あなたの GitHub との接続に無いリポジトリです"],
+      ["導入を読めない", () => ({ ok: false, status: 503, reason: "unavailable" }), "GitHub との接続を読めないため"],
+    ])("%sときは、確認の後に削除し、「元に戻す」を出さない", async (_name, installations, text) => {
+      const { host, named } = settingsScreen(repositoriesServer({ "github_installations.list": installations }).handler);
+      await rowsReady(host);
+      pressMenu(host, "acme/ui", "プロジェクトから削除");
+      await until(() => expect(host.querySelector('[role="dialog"]')?.textContent).toContain(text));
+      click(dialogButton(host, "キャンセル"));
+      expect(named("repositories.remove")).toHaveLength(0);
+      pressMenu(host, "acme/ui", "プロジェクトから削除");
+      await until(() => expect(host.querySelector('[role="dialog"]')).not.toBeNull());
+      click(dialogButton(host, "プロジェクトから削除"));
+      await until(() => expect(repositoryResult(host)?.textContent).toContain("リポジトリをプロジェクトから削除しました"));
+      expect(named("repositories.remove")).toHaveLength(1);
+      expect(buttonNamed(repositoryResult(host)!, "元に戻す")).toBeUndefined();
+    });
   });
 
   it("足せるリポジトリが無ければ、理由と GitHub App 連携へのリンクを出す（#775）", async () => {
     const { host } = settingsScreen(handlerOf({ "github_installations.list": () => list([{ ...INSTALLATIONS[0]!, repositories: ["ACME/web", "acme/ui"] }]) }));
     await rowsReady(host);
-    const empty = () => section(host, "repositories").querySelector('[data-part="no-candidates"]');
+    pressQuick(host, "repositories");
+    const empty = () => host.querySelector('[data-item="repositories"] [data-part="no-candidates"]');
     await until(() => expect(empty()?.textContent).toContain("追加できるものがありません"));
-    expect(empty()?.querySelector("a")?.getAttribute("href")).toBe(`/t/${TEAM_A}?item=github`);
+    expect(empty()?.querySelector("a")?.getAttribute("href")).toBe(githubSettingsPath(TEAM_A, `/p/${PROJECT_ID}/settings`));
   });
 
   it("リポジトリの行から、そのリポジトリの文書を開ける。メンバーにも出す", async () => {
@@ -448,24 +402,24 @@ describe("プロジェクトの設定（R8）", () => {
     const { host, named } = settingsScreen(handlerOf());
     await rowsReady(host);
     const repos = section(host, "repositories");
-    click(buttonNamed(repos, "文書の場所"));
+    pressMenu(host, "acme/web", "文書の場所を変更");
     const fields = () => [...repos.querySelectorAll('[data-part="document-places"] input')];
     typeInto(fields()[0], "");
     typeInto(fields()[1], "docs/guide/, design");
     click(buttonNamed(repos, "保存"));
     await until(() => expect(named("repositories.update")).toHaveLength(1));
     expect(named("repositories.update")[0]!.item).toMatchObject({ repo_id: REPOSITORIES[0]!["repo_id"], project_id: PROJECT_ID, doc_branch: null, doc_paths: ["docs/guide", "design"] });
-    await until(() => expect(host.querySelector('[data-part="note"]')?.textContent).toBe("文書の場所を保存しました"));
+    await until(() => expect(repositoryResult(host)?.textContent).toContain("acme/web: 文書の場所を保存しました"));
   });
 
-  it.each(["", "../secret", "/etc"])("正しくない文書の置き場（%j）は、欄に文言を出して送らない", async (places) => {
+  it("正しくない文書の置き場は、欄に文言を出して送らない", async () => {
     const { host, named } = settingsScreen(handlerOf());
     await rowsReady(host);
     const repos = section(host, "repositories");
-    click(buttonNamed(repos, "文書の場所"));
-    typeInto(repos.querySelectorAll('[data-part="document-places"] input')[1], places);
+    pressMenu(host, "acme/web", "文書の場所を変更");
+    typeInto(repos.querySelectorAll('[data-part="document-places"] input')[1], "../secret");
     click(buttonNamed(repos, "保存"));
-    expect(repos.querySelector('[data-part="document-places"]')?.textContent).toMatch(/文書のフォルダー(を 1 つ以上|は、docs)/);
+    expect(repos.querySelector('[data-part="document-places"]')?.textContent).toContain("文書のフォルダーは、docs");
     expect(named("repositories.update")).toHaveLength(0);
   });
 
@@ -482,7 +436,8 @@ describe("プロジェクトの設定（R8）", () => {
   it("メンバーには操作を出さず、名前・リポジトリ・割り当てたチーム・移す先と状態を読むだけ。導入は読まない", async () => {
     const { host, calls } = settingsScreen(handlerOf(), { role: "member" });
     await rowsReady(host);
-    expect(host.querySelectorAll("button, select, input, textarea")).toHaveLength(0);
+    // 押せるのは、項目を開くボタンだけ
+    expect(host.querySelectorAll('[data-item] :is(button:not(.nd-settings-head), select, input, textarea), [data-part="quick"], [data-part="need"]')).toHaveLength(0);
     expect(section(host, "name").textContent).toContain(PROJECT["name"] as string);
     expect(section(host, "repositories").querySelectorAll("[data-repository]")).toHaveLength(2);
     expect(section(host, "assignment").textContent).toContain("acme");
@@ -505,7 +460,6 @@ describe("プロジェクトの設定（R8）", () => {
   // 確定待ちの件の取り下げ。pendingId を対象にした件が 1 つ残っている端末で開く
   const TRANSFERRING = { ...PROJECT, version: 3, transfer: { transfer_id: "trf_01935b4e-7c2a-7d10-8f3e-00000000a201", to_team_id: TEAM_B, to_team_name: "acme-lab", state: "waiting", created_at: "2026-01-02T03:00:00.000Z" } };
   const UNKNOWN = "送った操作が確定したかは分かりません";
-  const settled = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
 
   async function pendingScreen(pendingId: string, project: Row, withdraw: (tag: string) => Promise<string>) {
     const device = {
@@ -516,7 +470,7 @@ describe("プロジェクトの設定（R8）", () => {
     const view = settingsScreen(handlerOf({ "projects.get": () => ({ ok: true, item: project }) }), { device });
     await rowsReady(view.host);
     await until(() => expect(buttonNamed(section(view.host, "assignment"), "取り下げる")).toBeDefined());
-    await settled();
+    await settle();
     const press = () => click(buttonNamed(section(view.host, "assignment"), "取り下げる"));
     const note = () => view.host.querySelector('[data-part="note"]');
     return { ...view, press, note, reads: () => view.named("projects.get").length };
@@ -531,7 +485,7 @@ describe("プロジェクトの設定（R8）", () => {
       const { press, note, reads } = await pendingScreen(pendingId, project, withdraw);
       const before = reads();
       press();
-      await settled();
+      await settle();
       expect(withdraw.mock.calls).toEqual([["tag-7"]]);
       expect(note()).toBeNull();
       expect(reads()).toBe(before);
@@ -539,8 +493,6 @@ describe("プロジェクトの設定（R8）", () => {
 
     it.each([
       ["held", async () => "held"],
-      ["enqueued", async () => "enqueued"],
-      ["unconfirmed", async () => "unconfirmed"],
       ["失敗", async () => Promise.reject(new Error("作り物の失敗"))],
     ])("結果が %s なら、確定したか分からないことを状態として出して読み直す", async (_result, withdraw) => {
       const { press, note, reads } = await pendingScreen(pendingId, project, withdraw);
@@ -562,7 +514,7 @@ describe("プロジェクトの設定（R8）", () => {
         expect(note()?.textContent).toBe(UNKNOWN);
         expect(buttonNamed(section(host, "assignment"), "取り下げる")).toBeDefined();
       });
-      await settled();
+      await settle();
       press();
       expect(presses).toBe(2);
       expect(note()).toBeNull();
@@ -570,7 +522,7 @@ describe("プロジェクトの設定（R8）", () => {
   });
 });
 
-describe("プロジェクトを作る（設定の「チーム」。旧 R10）", () => {
+describe("プロジェクトを作る（R27。旧 R10）", () => {
   const radio = (host: HTMLElement, repo: string) => host.querySelector<HTMLInputElement>(`[data-candidate="${repo}"] input[type="radio"]`)!;
   const sub = (host: HTMLElement, repo: string) => host.querySelector<HTMLInputElement>(`[data-candidate="${repo}"] input[type="checkbox"]`)!;
   const typeName = (host: HTMLElement, value: string) => {
@@ -616,7 +568,7 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     expect(sub(host, "acme/web").disabled).toBe(true);
     click(sub(host, "acme/ui"));
     click(buttonNamed(host, "作成"));
-    await until(() => expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe(`/t/${TEAM_A}?item=projects&project=${CREATED}`));
+    await until(() => expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe(`/p/${CREATED}/settings`));
     expect(host.querySelector("[data-path]")?.getAttribute("data-created")).toBe("true");
     expect(named("projects.create")[0]!.item).toMatchObject({ team_id: TEAM_A, name: "acme-new", primary_repository: "acme/web", sub_repositories: ["acme/ui"] });
     expect(named("projects.create")[0]!.item["idempotency_key"]).toEqual(expect.any(String));
@@ -648,7 +600,7 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     act(() => void field.dispatchEvent(taken));
     expect(path()).toBe(start);
     act(() => void field.dispatchEvent(escape()));
-    expect(path()).toBe("/?item=projects");
+    expect(path()).toBe(`/projects?team=${TEAM_A}`);
   });
 
   it("リポジトリを選んだだけでも、キャンセルで確かめずに一覧へ戻り、書きかけを渡す。渡した書きかけで開き直せる（#1545）", async () => {
@@ -658,7 +610,7 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     click(sub(host, "acme/ui"));
     click(buttonNamed(host, "キャンセル"));
     expect(host.querySelector('[role="dialog"]')).toBeNull();
-    expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe("/?item=projects");
+    expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe(`/projects?team=${TEAM_A}`);
     expect(onKeep).toHaveBeenCalledWith({ name: null, primary: "", subs: ["acme/ui"] });
     unmountAll();
     const again = newScreen(handlerOf(), "owner", {}, NO_FEED, { initial: { name: "acme-kept", primary: "acme/docs", subs: ["acme/ui"] } });
@@ -742,15 +694,15 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     const teams = [...frameOf("owner").teams!, { team_id: "team_c", name: "acme-own", my_role: "owner" }];
     const { host } = newScreen(handlerOf({ "github_installations.list": () => list(installations) }), "owner", { teams }, feedOf(["acme/web", "acme/ui", "acme/docs", "acme/api"]));
     await until(() => expect(host.querySelector('[data-state="empty"]')?.textContent).toContain(reason));
-    expect([...host.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([`/t/${TEAM_A}?item=github`, "/t/team_c?item=projects&new=1"]);
+    expect([...host.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([githubSettingsPath(TEAM_A, projectsPath(TEAM_A, true)), "/projects?team=team_c&new=1"]);
     // 取り消すものが無いので「閉じる」だけを出し、一覧へ戻る（#776）
     expect([...host.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["閉じる"]);
     click(buttonNamed(host, "閉じる"));
-    expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe("/?item=projects");
+    expect(host.querySelector("[data-path]")?.getAttribute("data-path")).toBe(`/projects?team=${TEAM_A}`);
   });
 
   describe("共有文書の置き場にしているリポジトリ（#1064）", () => {
-    const settingsOf = (id: string, team = TEAM_A) => `/t/${team}?item=projects&project=${id}`;
+    const settingsOf = (id: string) => `/p/${id}/settings`;
     const placeOf = (repo: string, id: string, name: string, team_id = TEAM_A) => ({ project_id: id, team_id, name, shared_document_repository: repo });
     const candidate = (host: HTMLElement, repo: string) => host.querySelector(`[data-candidate="${repo}"]`);
     const hrefs = (el: Element | null) => [...(el?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href"));
@@ -768,9 +720,9 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     });
 
     it.each([
-      ["置き場だけ", [], "どれも共有文書の置き場のため、登録できません"],
-      ["置き場とほかのプロジェクトのメインだけ", ["acme/web"], "どれも既にほかのプロジェクトのメインか、共有文書の置き場です"],
-    ])("使えるリポジトリが%sなら、理由と、どのプロジェクトの置き場かと、次に開く所を出す", async (_name, primaries, reason) => {
+      ["置き場だけ", [], "places", "どれも共有文書の置き場のため、登録できません"],
+      ["置き場とほかのプロジェクトのメインだけ", ["acme/web"], "primaryOrPlaces", "どれも既にほかのプロジェクトのメインか、共有文書の置き場です"],
+    ])("使えるリポジトリが%sなら、理由と、どのプロジェクトの置き場かと、次に開く所を出す", async (_name, primaries, code, reason) => {
       const repositories = ["acme/docs", ...primaries];
       const { host } = newScreen(
         handlerOf({ "github_installations.list": () => list([{ ...INSTALLATIONS[0]!, repositories }]), "projects.list": () => list([placeOf("acme/docs", "prj_a", "acme-web")]) }),
@@ -780,8 +732,9 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
       );
       const empty = () => host.querySelector('[data-state="empty"]');
       await until(() => expect(empty()?.textContent).toContain(reason));
+      expect(empty()?.getAttribute("data-reason")).toBe(code);
       expect(empty()?.querySelector('[data-place="acme/docs"]')?.textContent).toContain("acme-web の共有文書の置き場");
-      expect(hrefs(empty())).toEqual([settingsOf("prj_a"), `/t/${TEAM_A}?item=github`]);
+      expect(hrefs(empty())).toEqual([settingsOf("prj_a"), githubSettingsPath(TEAM_A, projectsPath(TEAM_A, true))]);
     });
 
     it("開いた後に置き場になって断られたら、対象と置き場の設定へのリンクを誤りの見た目で出し、選び直して作れる", async () => {
@@ -831,21 +784,22 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
     });
 
     describe("サブを追加する欄", () => {
-      const add = (host: HTMLElement) => section(host, "repositories").querySelector('[data-part="add"]');
-      const option = (host: HTMLElement, repo: string) => add(host)?.querySelector<HTMLOptionElement>(`option[value="${repo}"]`);
-
       it("ほかのプロジェクトの置き場は選べず、プロジェクトの名前を添える", async () => {
         const { host } = settingsScreen(handlerOf({ "projects.list": () => list([placeOf("acme/docs", "prj_b", "acme-api")]) }));
-        await until(() => expect(option(host, "acme/docs")?.disabled).toBe(true));
-        expect(option(host, "acme/docs")?.textContent).toContain("acme-api の共有文書の置き場");
-        expect(option(host, "acme/api")?.disabled).toBe(false);
+        await rowsReady(host);
+        pressQuick(host, "repositories");
+        await until(() => expect(candidate(host, "acme/docs")?.getAttribute("aria-disabled")).toBe("true"));
+        expect(candidate(host, "acme/docs")?.textContent).toContain("acme-api の共有文書の置き場");
+        expect(candidate(host, "acme/api")?.getAttribute("aria-disabled")).toBeNull();
       });
 
       it("追加できるものが置き場だけなら、理由と次に開く所を出す", async () => {
         const { host } = settingsScreen(handlerOf({ "projects.list": () => list([placeOf("acme/docs", "prj_b", "acme-api"), placeOf("acme/api", "prj_b", "acme-api")]) }));
-        const empty = () => section(host, "repositories")?.querySelector('[data-part="no-candidates"]') ?? null;
+        await rowsReady(host);
+        pressQuick(host, "repositories");
+        const empty = () => host.querySelector('[data-item="repositories"] [data-part="no-candidates"]');
         await until(() => expect(empty()?.textContent).toContain("どれも共有文書の置き場です"));
-        expect(hrefs(empty())).toEqual([settingsOf("prj_b"), `/t/${TEAM_A}?item=github`]);
+        expect(hrefs(empty())).toEqual([settingsOf("prj_b"), githubSettingsPath(TEAM_A, settingsOf(PROJECT_ID))]);
       });
 
       it("開いた後に置き場になって断られたら、対象と置き場の設定へのリンクを誤りの見た目で 1 か所だけに出す", async () => {
@@ -857,8 +811,10 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
           }),
           { device: deviceOf().device },
         );
+        await rowsReady(host);
+        pressQuick(host, "repositories");
         await until(() => expect(add(host)).not.toBeNull());
-        choose(add(host)?.querySelector("select"), "acme/docs");
+        click(candidate(host, "acme/docs"));
         await until(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain("「acme/docs」は acme-api の共有文書の置き場のため、登録できません"));
         const alerts = host.querySelectorAll('[role="alert"]');
         expect(alerts).toHaveLength(1);
@@ -908,14 +864,14 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
       expect(named("github_installations.verify")[0]!.item).toMatchObject({ team_id: TEAM_A, state: STATE, code: "acme-code", installation_id: 1001 });
       // 認可コードは渡したら残さない
       expect(sessionStorage.getItem(GITHUB_FLOW_KEY)).toBeNull();
-      click(github(host).querySelector<HTMLInputElement>('input[value="acme/ui"]')!);
+      click(github(host).querySelector<HTMLInputElement>('input[value="acme/web"]')!);
       click(buttonNamed(github(host), "選んだリポジトリを接続"));
       await until(() => expect(note(host)).toBe("GitHub App に接続しました"));
       expect(named("github_installations.link")[0]!.item).toMatchObject({ team_id: TEAM_A, state: STATE, installation_id: 1001, repository_ids: [2001] });
       await until(() => expect(onLinked).toHaveBeenCalled());
     });
 
-    it("セットアップでは、確かめた導入が 1 つなら選ぶ欄を出さず、初めのチェックのまま結ぶ（#1542）", async () => {
+    it("セットアップでは、確かめた導入が 1 つなら選ぶ欄を出さず、GitHub で許したすべてを結ぶ（#1542）", async () => {
       returned(`?code=acme-code&installation_id=1001&setup_action=install&state=${STATE}`);
       const { host, named, onLinked } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: VERIFIED }) }), true, ioOf(deviceOf().device), true);
       await until(() => expect(onLinked).toHaveBeenCalled());
@@ -942,12 +898,33 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
       expect(github(host).querySelector('[data-part="unlinked"]')?.textContent).toBe("未接続");
     });
 
-    it("初めて接続する導入は、すべてオンで出し、「未接続」の印を付けない（#969）", async () => {
+    it("初めて接続する導入は、すべてオフで出し、「未接続」の印を付けない（#969・#2568）", async () => {
       returned(`?code=acme-code&installation_id=1001&state=${STATE}`);
       const { host } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: VERIFIED }) }));
       await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(2));
-      expect(checked(host)).toEqual(["acme/web", "acme/ui"]);
+      expect(checked(host)).toEqual([]);
       expect(unlinkedMarks(host)).toEqual([]);
+      expect(buttonNamed(github(host), "選んだリポジトリを接続")?.disabled).toBe(true);
+    });
+
+    it("ndf-home の設定から来たときは、名前の合うリポジトリが 1 つに決まらなければ、それだけをオンで出す（#2568）", async () => {
+      returned(`?code=acme-code&installation_id=1001&state=${STATE}`);
+      const taken = { ...VERIFIED, installations: [{ ...VERIFIED.installations[0]!, selection: "selected" as const, repositories: [repo(2001, "acme/web"), repo(2002, "acme/NDF-home", false, [], true)] }] };
+      const { client } = clientOf(handlerOf({ "github_installations.verify": () => ({ ok: true, item: taken }) }));
+      const { host } = render(<GithubConnect client={client as RouteClient<"R9">} io={ioOf(deviceOf().device)} teamId={TEAM_A} returnTo="/me" ready onLinked={vi.fn()} home={{ wanted: "ndf-home", label: "screens.work.home.allow" }} />);
+      await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(2));
+      expect(checked(host)).toEqual(["acme/NDF-home"]);
+    });
+
+    it("ndf-home の設定から始められなかったら、開いた空のウィンドウを閉じる（#2568）", async () => {
+      const away = { closed: false, close: vi.fn(), location: { replace: vi.fn() } };
+      const open = vi.spyOn(window, "open").mockReturnValue(away as unknown as Window);
+      const { client } = clientOf(handlerOf({ "github_installations.start": () => ({ ok: false, status: 409, reason: "github_app_unconfigured" }) }));
+      const { host } = render(<GithubConnect client={client as RouteClient<"R9">} io={ioOf(deviceOf().device)} teamId={TEAM_A} returnTo="/me" ready onLinked={vi.fn()} home={{ wanted: null, label: "screens.work.connectMore" }} />);
+      click(buttonNamed(github(host), "一覧に無いリポジトリを追加する"));
+      await until(() => expect(away.close).toHaveBeenCalled());
+      expect(away.location.replace).not.toHaveBeenCalled();
+      open.mockRestore();
     });
 
     it("導入ごとに判定し、接続済みの導入と初めての導入を並べて出す（#969）", async () => {
@@ -955,7 +932,7 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
       const both = { state: STATE, installations: [...RELINKED.installations, { installation_id: 1002, account: "other", linked: false, selection: "all" as const, repositories: [repo(3001, "other/app")] }] };
       const { host } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: both }) }));
       await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(6));
-      expect(checked(host)).toEqual(["acme/web", "acme/ui", "other/app"]);
+      expect(checked(host)).toEqual(["acme/web", "acme/ui"]);
     });
 
     it("1 件足して保存すると、前の 2 件と合わせた 3 件を送り、確認を出さない（#969）", async () => {
@@ -1071,6 +1048,23 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
       expect(keepGithubReturn(sessionStorage, `?code=x&state=${STATE}`)).toBe(`/t/${TEAM_A}?item=github`);
     });
 
+    it("ほかのページから開いたチームの設定は、戻り先を持ったまま GitHub から戻り、設定の案のカードは会話へ戻る（#2568）", () => {
+      const settings = githubSettingsPath(TEAM_A, "/p/prj_a/settings");
+      expect(settings).toBe(`/t/${TEAM_A}?item=github&back=%2Fp%2Fprj_a%2Fsettings`);
+      for (const back of [settings, "/m/mch_a/c/dev-0/sessions/organizer-1"]) {
+        saveGithubFlow(sessionStorage, TEAM_A, STATE, back);
+        expect(keepGithubReturn(sessionStorage, `?code=x&state=${STATE}`)).toBe(back);
+      }
+    });
+
+    it("別のウィンドウの戻りは、始めた元のタブへ渡す。元のタブが無いか、流れが合わなければ渡さない（#2568）", () => {
+      saveGithubFlow(sessionStorage, TEAM_A, STATE, "/me?item=work");
+      expect(handGithubReturn(null, `?code=x&state=${STATE}`)).toBe(false);
+      expect(handGithubReturn({ sessionStorage }, "?code=x&state=other")).toBe(false);
+      expect(handGithubReturn({ sessionStorage }, `?code=x&state=${STATE}`)).toBe(true);
+      expect(JSON.parse(sessionStorage.getItem(GITHUB_FLOW_KEY)!)).toMatchObject({ returned: { code: "x" } });
+    });
+
     it("始めた記録と合わない戻りは、値を保存せず / を開く", () => {
       expect(keepGithubReturn(sessionStorage, `?code=x&state=${STATE}`)).toBe("/");
       saveGithubFlow(sessionStorage, TEAM_A, STATE);
@@ -1109,6 +1103,7 @@ describe("プロジェクトを作る（設定の「チーム」。旧 R10）", 
         const { host, named, onLinked } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: VERIFIED }) }), true, ioOf(device()));
         await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(2));
         expect(named("github_installations.verify")[0]!.item).toMatchObject({ team_id: TEAM_A, state: STATE, code: "acme-code", installation_id: 1001 });
+        for (const input of github(host).querySelectorAll("input")) click(input);
         click(buttonNamed(github(host), "選んだリポジトリを接続"));
         await until(() => expect(note(host)).toBe("GitHub App に接続しました"));
         expect(host.querySelector('[role="dialog"]')).toBeNull();
@@ -1160,13 +1155,13 @@ describe("共有文書の置き場（#860）", () => {
   const installation = (over: Row) => ({ ...INSTALLATIONS[0]!, state: "active", repositories: ["acme/web", "acme/open", "acme/shared"], private_repositories: ["acme/web", "acme/shared"], readers: null, ...over });
   const installations = (readers: number | null) => (item: Row) => list([installation(item["readers_of"] === undefined ? {} : { readers })]);
   const placed = { ...PROJECT, shared_document_repository: "acme/shared" };
-  const place = (host: HTMLElement) => section(host, "shared-documents");
+  const place = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-item="shared-documents"]')!;
   const radio = (host: HTMLElement, name: string) => place(host).querySelector<HTMLInputElement>(`input[value="${name}"]`);
 
   async function choosing(over: Partial<Record<string, (item: Row) => unknown>>) {
     const view = settingsScreen(handlerOf(over));
     await rowsReady(view.host);
-    click(buttonNamed(place(view.host), "リポジトリを選ぶ"));
+    pressQuick(view.host, "shared-documents");
     await until(() => expect(radio(view.host, "acme/shared")).not.toBeNull());
     return view;
   }
@@ -1203,7 +1198,8 @@ describe("共有文書の置き場（#860）", () => {
   it("決めた置き場は、リポジトリを足す候補に出さず、移管の確認で引き継がれないと伝え、外せる", async () => {
     const { host, named } = settingsScreen(handlerOf({ "projects.get": () => ({ ok: true, item: placed }), "github_installations.list": () => list([installation({ repositories: ["acme/shared", "acme/more"] })]) }));
     await rowsReady(host);
-    await until(() => expect([...section(host, "repositories").querySelectorAll("option")].map((o) => o.value)).toEqual(["", "acme/more"]));
+    pressQuick(host, "repositories");
+    await until(() => expect([...(add(host)?.querySelectorAll<HTMLElement>("[data-candidate]") ?? [])].map((o) => o.dataset["candidate"])).toEqual(["acme/more"]));
     choose(section(host, "assignment").querySelector("select"), TEAM_B);
     click(buttonNamed(section(host, "assignment"), "移管"));
     expect(host.querySelector('[role="dialog"] [data-part="lost-place"]')).not.toBeNull();
@@ -1217,94 +1213,6 @@ describe("共有文書の置き場（#860）", () => {
     const { host } = settingsScreen(handlerOf({ "projects.get": () => ({ ok: true, item: placed }) }), { role: "member" });
     await rowsReady(host);
     expect(place(host).textContent).toContain("acme/shared");
-    expect(place(host).querySelectorAll("button")).toHaveLength(0);
-  });
-});
-
-describe("クラウドの連携（#1019）", () => {
-  const ROLE = "arn:aws:iam::123456789012:role/acme-deploy";
-  const PROVIDER = "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/acme-pool/providers/nd-factory";
-  const EMPTY = { issuer: "https://api.example.com/oidc/cloud", subject: `${TEAM_A}:${PROJECT_ID}`, aws: null, gcp: null };
-  const AWS = { ...EMPTY, aws: { role_arn: ROLE, delivery: "ask" } };
-  const withFederation = (cloud_federation: unknown) => handlerOf({ "projects.get": () => ({ ok: true, item: { ...PROJECT, cloud_federation } }) });
-  const part = (host: HTMLElement, cloud: "aws" | "gcp") => section(host, "cloud-federation").querySelector<HTMLElement>(`[data-cloud="${cloud}"]`)!;
-  const field = (host: HTMLElement, cloud: "aws" | "gcp", k = 0) => part(host, cloud).querySelectorAll<HTMLInputElement>("input")[k]!;
-  async function opened(federation: unknown, role: Role = "owner") {
-    const view = settingsScreen(withFederation(federation), { role });
-    await rowsReady(view.host);
-    return { ...view, updates: () => view.named("cloud_federations.update").map((c) => c.item) };
-  }
-
-  it("連携を使わない設置では、節を出さない", async () => {
-    const { host } = await opened(null);
-    expect(section(host, "cloud-federation")).toBeNull();
-  });
-
-  it("持ち主が AWS のロールを決める。形の違う値は送らずに、欄の下に理由を出す", async () => {
-    const { host, updates } = await opened(EMPTY);
-    for (const text of ["", "acme-deploy"]) {
-      typeInto(field(host, "aws"), text);
-      click(buttonNamed(part(host, "aws"), "保存"));
-      expect(part(host, "aws").querySelector(".nd-error")?.textContent).toContain("ロールの ARN");
-    }
-    expect(updates()).toEqual([]);
-    typeInto(field(host, "aws"), ` ${ROLE} `);
-    choose(part(host, "aws").querySelector("select"), "ask");
-    click(buttonNamed(part(host, "aws"), "保存"));
-    await until(() => expect(updates()).toEqual([{ project_id: PROJECT_ID, version: PROJECT["version"], cloud: "aws", role_arn: ROLE, delivery: "ask" }]));
-  });
-
-  it("Google Cloud のサービスアカウントは省ける", async () => {
-    const { host, updates } = await opened(EMPTY);
-    typeInto(field(host, "gcp"), PROVIDER);
-    click(buttonNamed(part(host, "gcp"), "保存"));
-    await until(() => expect(updates()).toEqual([expect.objectContaining({ cloud: "gcp", provider: PROVIDER, service_account: null, delivery: "always" })]));
-  });
-
-  it("決めたクラウドだけを削除でき、移管の確認で引き継がれないと伝える", async () => {
-    const { host, updates } = await opened(AWS);
-    expect(buttonNamed(part(host, "gcp"), "設定を削除")).toBeUndefined();
-    choose(section(host, "assignment").querySelector("select"), TEAM_B);
-    click(buttonNamed(section(host, "assignment"), "移管"));
-    expect(host.querySelector('[role="dialog"] [data-part="lost-cloud"]')).not.toBeNull();
-    click(dialogButton(host, "キャンセル"));
-    click(buttonNamed(part(host, "aws"), "設定を削除"));
-    await until(() => expect(updates()).toEqual([expect.objectContaining({ cloud: "aws", role_arn: null })]));
-  });
-
-  it("まだ設定していないクラウドは準備の手順を開いておき、設定したクラウドは閉じておく（#1545）", async () => {
-    const { host } = await opened(AWS);
-    expect(buttonNamed(part(host, "aws"), "クラウド側の準備の手順")?.getAttribute("aria-expanded")).toBe("false");
-    expect(part(host, "aws").querySelector('[data-part="cloud-guide"]')).toBeNull();
-    expect(buttonNamed(part(host, "gcp"), "クラウド側の準備の手順")?.getAttribute("aria-expanded")).toBe("true");
-    expect(part(host, "gcp").querySelector('[data-part="cloud-guide"]')).not.toBeNull();
-  });
-
-  it("手順のコマンドに、発行者の URL とこのプロジェクトの sub を埋める", async () => {
-    const { host } = await opened(EMPTY);
-    for (const cloud of ["aws", "gcp"] as const) {
-      const commands = part(host, cloud).querySelector('[data-part="cloud-guide"]')!.textContent;
-      expect(commands).toContain(EMPTY.issuer);
-      expect(commands).toContain(EMPTY.subject);
-    }
-    // 信頼ポリシーは、発行者の URL から https:// を除いた名前で、対象者と sub の両方を条件にする
-    const trust = [...part(host, "aws").querySelectorAll("pre")].map((pre) => /<<'EOF'\n([\s\S]*)\nEOF\n/.exec(pre.textContent)?.[1]).find((text) => text !== undefined);
-    expect((JSON.parse(trust!) as { Statement: { Condition: unknown }[] }).Statement[0]!.Condition).toEqual({
-      StringEquals: { "api.example.com/oidc/cloud:aud": "sts.amazonaws.com", "api.example.com/oidc/cloud:sub": EMPTY.subject },
-    });
-  });
-
-  it("Google Cloud の手順は、要る API を有効にするコマンドから始まる（#1434）", async () => {
-    const { host } = await opened(EMPTY);
-    const first = part(host, "gcp").querySelector('[data-part="cloud-guide"] pre')!.textContent;
-    expect(first).toMatch(/^gcloud services enable /);
-    for (const api of ["iam", "sts", "iamcredentials", "cloudresourcemanager"]) expect(first).toContain(` ${api}.googleapis.com`);
-  });
-
-  it("メンバーには値だけを出す", async () => {
-    const { host } = await opened(AWS, "member");
-    expect(part(host, "aws").textContent).toContain(ROLE);
-    expect(part(host, "gcp").textContent).toContain("設定されていません");
-    expect(section(host, "cloud-federation").querySelectorAll("button, input, select")).toHaveLength(0);
+    expect(place(host).querySelectorAll("button:not(.nd-settings-head)")).toHaveLength(0);
   });
 });

@@ -1,0 +1,89 @@
+/* 進捗のパネルの上の、どのセッションの進捗かと、固定の切り替え */
+/* 「シナリオ」の一覧（screens/mission/mission-scenarios.tsx）。行は 1 行を保ち、入りきらない説明を省く */
+.nd-scenario-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  inline-size: 100%;
+  min-block-size: var(--size-target-min);
+  padding: var(--space-2) var(--space-1);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nd-scenario-row > strong {
+  flex: none;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nd-scenario-row > .nd-note {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nd-scenario-row:hover:not(:disabled),
+.nd-scenario-row[aria-expanded="true"] {
+  background: var(--color-hover);
+}
+.nd-scenario-row:disabled {
+  color: var(--color-muted);
+  cursor: not-allowed;
+}
+.nd-queue > li > .nd-scenario-wish {
+  flex: 1 1 100%;
+  padding-block-end: var(--space-3);
+}
+
+.nd-progress-pin {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-1);
+  font-size: var(--font-size-note);
+}
+.nd-progress-pin > [data-part="progress-of"] {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.nd-progress-pin > .nd-button-box {
+  flex: none;
+}
+.nd-progress-pin button {
+  white-space: nowrap;
+}
+.nd-progress-pin button[aria-pressed="true"] {
+  background: var(--color-selected);
+  font-weight: 700;
+}
+.nd-panel-head[hidden] {
+  display: none;
+}
+/* 会話の横のパネルの見出しのタブ。進捗と、いま開いている中身 */
+.nd-panel-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.nd-panel-tabs > [role="tab"] {
+  background: none;
+}
+.nd-panel-tabs > [role="tab"][aria-selected="true"] {
+  background: var(--color-selected);
+  font-weight: 700;
+}
+
+/* ミッションのセッションの開始のページ（docs/nd-factory/mission-work.md の「今のページの扱い」）。前回の続きのテーマを囲む */
+.nd-mission-continue {
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  background: var(--color-surface);
+}

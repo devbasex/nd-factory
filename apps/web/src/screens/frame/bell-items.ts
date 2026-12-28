@@ -3,7 +3,7 @@ import { isAnswerable } from "@nd-factory/contracts/answerable";
 import { isSessionRun } from "@nd-factory/contracts/ndf-run";
 import { questionOpenedAt } from "@nd-factory/contracts/local-question";
 import { failurePlace } from "@nd-factory/contracts/queue-failures";
-import type { BrowserApproval } from "@nd-factory/contracts/rows/local";
+import type { BrowserApproval, TerminalWaitingKind } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
 import { preparingPath } from "../local/new-session-dialog.tsx";
@@ -14,7 +14,7 @@ import { isAtSession } from "../local/session-place.ts";
 import { panelOfGate, withPanel } from "../local/side-panel.tsx";
 import { isInputRefused } from "../shared/dev-container-input.tsx";
 
-// 自分の答えを待つもの（docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。「承認待ち・問い合わせ」の画面・その入口の件数・
+// 自分の答えを待つもの（docs/nd-factory/detail/web-navigation.md の「承認待ち・問い合わせ」）。「承認待ち・問い合わせ」のページ・その入口の件数・
 // 会話の帯が、同じ値を使う。枠のセッションの一覧と同じ値から決め、一覧の「要対応」と食い違わせない
 
 type ApprovalRow = ListRow<"approvals.list">;
@@ -23,7 +23,7 @@ type MachineRow = Pick<ListRow<"machines.list">, "machine_id" | "name" | "dev_co
 
 /**
  * 並べる種類。この 9 つだけを並べ、終わったことの知らせは並べない。question は `ndf ask` と標準の質問、verification は `ndf ask` の検証依頼、
- * permission は端末で選ぶ許可など、browser は会話のコマンドが待つブラウザーでの承認、interrupted は失敗でなく途中で中断した実行、
+ * permission は端末での選択（ツールの許可など）、browser は会話のコマンドが待つブラウザーでの承認、interrupted は失敗でなく途中で中断した実行、
  * resume は捌く会話が無いセッションの失敗をまとめた再開の案内（#1656）
  */
 export const BELL_KINDS = ["approval", "question", "verification", "permission", "browser", "failure", "interrupted", "login", "resume"] as const;
@@ -39,11 +39,12 @@ export type WaitingItem = { repo: string; name: string; reason: string | null };
 
 /** 答えるのに要る値。`ndf ask` の質問と検証依頼は、承認と同じ依頼なので approval */
 type BellAbout =
-  // estimate は検証依頼のかかる時間と影響。ほかの区分と、前の版が端末に残した写しでは null
-  | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number; estimate: string | null }
-  // 標準の質問（AskUserQuestion）。openQuestions は、画面から答えられる質問の ID
+  // estimate は検証依頼のかかる時間と影響。ほかの区分と、前の版が端末に残した写しでは null。issuer は依頼を出した役
+  | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number; estimate: string | null; issuer: ApprovalRow["issuer"] }
+  // 標準の質問（AskUserQuestion）。openQuestions は、フロントから答えられる質問の ID
   | { type: "question"; openQuestions: readonly string[] }
-  | { type: "permission" }
+  // choice は、端末の選択画面の種類。種類を送らない版の nd ランタイムの会話では other
+  | { type: "permission"; choice: TerminalWaitingKind }
   | { type: "browser"; approval: BrowserApproval }
   // run は、続きを流すか一覧から外せる実行。セッションのリポジトリの実行でなければ null。item は、run が無いときに対処済みにできるキューの項目
   // escalated は、捌く者が人へ回したわけと、人がすること（#1507）
@@ -67,7 +68,7 @@ export type BellItem = {
   machine: string;
   // いつから待っているか。分からなければ null
   since: string | null;
-  // 選んだときに開く画面（path と後ろの値）
+  // 選んだときに開くページ（path と後ろの値）
   to: string;
   // 結び付いた一覧の行の鍵。一覧の「要対応」に数える行。会話に結び付かなければ null
   sessionKey: string | null;
@@ -106,8 +107,17 @@ const live = (rows: readonly ListedSession[]): readonly ListedSession[] => rows.
 /** 「承認待ち・問い合わせ」で、その行を選んで開く URL */
 export const waitingPath = (key?: string): string => (key === undefined ? routePath("R16") : `${routePath("R16")}?${new URLSearchParams({ item: key })}`);
 
+/** ベル・アクティビティバーのアイコン・人のマークに重ねる件数。0 件と、読めていない間（null）は出さない */
+export const badgeCount = (items: readonly unknown[] | null): string | null => (items === null || items.length === 0 ? null : countText(items.length));
+
+/** 小さく添える件数の文字 */
+export const countText = (count: number): string => (count > 99 ? "99+" : String(count));
+
 /** 承認と `ndf ask` の質問の行の鍵 */
 export const approvalKey = (approvalId: string): string => `approval:${approvalId}`;
+
+/** 行の鍵が指す、承認と質問の依頼の ID。ほかの種類の行なら null */
+export const approvalIdOf = (key: string): string | null => /^approval:(.*)$/.exec(key)?.[1] ?? null;
 
 /** 止まった実行の行の鍵。進捗の「対処する」も、この鍵で同じ行を開く */
 export const failureKey = ({ machine_id, session_id, repo, name }: Pick<QueueFailure, "machine_id" | "session_id" | "repo" | "name">): string => `failure:${machine_id}/${session_id}/${repo ?? ""}${name}`;
@@ -117,7 +127,7 @@ type BellContext = {
   readonly machineName: ReadonlyMap<string, string>;
   // 見えるプロジェクトのうち、席のあるチームのものか
   readonly heldProject: (projectId: string) => boolean;
-  // PC で画面からの回答を許していない開発コンテナか
+  // PC でフロントからの回答を許していない開発コンテナか
   readonly isRefused: (machineId: string, containerId: string) => boolean;
   // 答えを渡せる自分のマシンの会話（own のうち、コンテナが動いているもの）
   readonly answerable: readonly ListedSession[];
@@ -152,14 +162,14 @@ function approvalItems(approvals: ReturnType<typeof openApprovals>, { machineNam
       session: found?.name ?? null,
       machine: machineName.get(approval.place.machine_id)!,
       since: approval.waiting_since,
-      // 通知の URL（R6）と同じ場所。会話が残っていれば承認資料のパネル、無ければ承認資料だけの画面
+      // 通知の URL（R6）と同じ場所。会話が残っていれば承認資料のパネル、無ければ承認資料だけのページ
       to:
         found === null
           ? generatePath(routePath("R6"), { projectId: approval.project_id, approvalId: approval.approval_id })
           : `${sessionPath(found.row)}${withPanel("", { panel: panelOfGate(approval.gate), id: approval.approval_id })}`,
       sessionKey: found?.key ?? null,
       place: found === null ? null : placeOf(found),
-      about: { type: "approval", approvalId: approval.approval_id, projectId: approval.project_id, gate: approval.gate, issues: approval.issues, version: approval.version, estimate: approval.estimate ?? null },
+      about: { type: "approval", approvalId: approval.approval_id, projectId: approval.project_id, gate: approval.gate, issues: approval.issues, version: approval.version, estimate: approval.estimate ?? null, issuer: approval.issuer },
     };
   });
 }
@@ -187,7 +197,7 @@ function sessionItems({ answerable, now }: BellContext): BellItem[] {
     }
     // 端末の印とブラウザーでの承認は、同じコンテナの `ndf run` の会話にも付くことがあるので、人が話す会話だけに数える
     if (row.row.role !== "organizer") return items;
-    if (state?.terminal_waiting === true) items.push({ ...base, kind: "permission", key: `permission:${row.key}`, title: null, since: state.terminal_waiting_since ?? null, about: { type: "permission" } });
+    if (state?.terminal_waiting === true) items.push({ ...base, kind: "permission", key: `permission:${row.key}`, title: null, since: state.terminal_waiting_since ?? null, about: { type: "permission", choice: state.terminal_waiting_kind ?? "other" } });
     const approval = state?.browser_approval;
     if (approval !== undefined && Date.parse(approval.expires_at) > now) {
       items.push({ ...base, kind: "browser", key: `browser:${row.key}/${approval.code}`, title: approval.command, since: approval.since ?? null, about: { type: "browser", approval } });
@@ -286,7 +296,7 @@ function loginItems(containers: readonly ContainerRow[], { machineName, heldProj
   return containers.flatMap((container): BellItem[] => {
     const machine = machineName.get(container.machine_id);
     if (container.state !== "failed" || container.problem === null || !LOGIN_PROBLEMS.has(container.problem.code) || machine === undefined || !heldProject(container.project_id)) return [];
-    // 準備の画面が、何をすればよいかとやり直しのボタンを出す。会話はまだ無いので一覧の行には結び付けない
+    // 準備のページが、何をすればよいかとやり直しのボタンを出す。会話はまだ無いので一覧の行には結び付けない
     return [
       {
         kind: "login",
@@ -312,7 +322,7 @@ export const bySince = (a: Pick<BellItem, "since">, b: Pick<BellItem, "since">):
 /**
  * 「承認待ち・問い合わせ」に並べるもの。待ち始めた古い順に並べる。承認かチームが読めていなければ null（0 件と見せない）。
  * 数えるのは自分のマシンのものだけで、席の無いチームのもの（承認のプロジェクト・セッションのコンテナのチーム）と、
- * PC で画面からの回答を許していない開発コンテナのものは出さない
+ * PC でフロントからの回答を許していない開発コンテナのものは出さない
  */
 export function bellItems({ rows, machines, containers, failures, approvals, teams, projects, now }: BellSource): readonly BellItem[] | null {
   if (approvals === null || teams === null) return null;
@@ -321,7 +331,7 @@ export function bellItems({ rows, machines, containers, failures, approvals, tea
   const machineName = new Map(machines.map((machine) => [machine.machine_id, machine.name]));
   // 見えるプロジェクトのうち、席のあるチームのものか。見えないプロジェクト（席を失ったチームのもの）も外す
   const heldProject = (projectId: string): boolean => held.has(projectTeam.get(projectId) ?? "");
-  // 画面から始めたセッションは、コンテナの行がプロジェクトを持つ。席の無いチームのコンテナの会話は出さない
+  // フロントから始めたセッションは、コンテナの行がプロジェクトを持つ。席の無いチームのコンテナの会話は出さない
   const lostContainers = new Set(containers.filter((c) => !heldProject(c.project_id)).map((c) => `${c.machine_id}/${c.session_id}`));
   const machineOf = new Map(machines.map((machine) => [machine.machine_id, machine]));
   const isRefused = (machineId: string, containerId: string): boolean => isInputRefused(machineOf.get(machineId), containerId);

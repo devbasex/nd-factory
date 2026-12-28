@@ -9,7 +9,7 @@ export type AllowedDomains = {
   domains: readonly string[];
   // 押したドメインを登録する。登録する口が無ければ null で、確認のダイアログにチェックを出さない
   allow: ((domain: string) => void) | null;
-  // 設定の画面で変えた後に読み直す
+  // 設定のページで変えた後に読み直す
   reload: () => void;
 };
 

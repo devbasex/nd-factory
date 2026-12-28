@@ -10,7 +10,7 @@ export type OfflineBannerProps = {
   reloadFailedAt?: string;
   // 保留の一覧を開く
   onShowHeld?: () => void;
-  // 送った後にサーバーが拒んだ操作の知らせ。利用者が閉じるまで、どの画面でも出す
+  // 送った後にサーバーが拒んだ操作の知らせ。利用者が閉じるまで、どのページでも出す
   notices?: readonly { key: number; text: string }[];
   onDismiss?: (key: number) => void;
 };

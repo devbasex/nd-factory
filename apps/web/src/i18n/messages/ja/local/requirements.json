@@ -1,0 +1,35 @@
+{
+  "local": {
+    "requirements": {
+      "title": "要件の案",
+      "lead": "そのまま直せます。直した文が、最初の Issue になります。",
+      "item": "{{heading}} {{number}}",
+      "toLater": "後にする",
+      "toLaterLabel": "後にする: {{text}}",
+      "toFirst": "最初の範囲にする",
+      "toFirstLabel": "最初の範囲にする: {{text}}",
+      "remove": "削除",
+      "removeLabel": "削除: {{text}}",
+      "add": "行を追加",
+      "addLabel": "{{heading}} に行を追加",
+      "many": "最初の範囲が {{count}} 件あります。{{limit}} 件までにすると、早く動くものを確認できます。",
+      "aiDecided": "AI が決めたこと（{{count}}）",
+      "aiDecidedNote": "自分で選んでいない項目です。違っていれば、上の文を直してください。",
+      "noRepository": "リポジトリはまだありません。作り始めるときに、AI が名前を質問します。",
+      "emptyWhat": "「{{heading}}」が空です。",
+      "emptyFirst": "「{{heading}}」が空です。1 件以上入力してください。",
+      "headingLine": "「## 」で始まる行は使えません。",
+      "tooLong": "文が長すぎます。{{max}} 文字までにしてください（今は {{count}} 文字）。",
+      "begin": "作り始める",
+      "beginNote": "押すと、AI が Issue を作成し、プロジェクトのセッションを開始します。",
+      "beginText": "この要件で作り始めてください。",
+      "talk": "もう少し話す",
+      "talkField": "直したいこと",
+      "talkSend": "送信",
+      "talkText": "要件の案を直してください。",
+      "sending": "送信しています。",
+      "answered": "この案への回答を送信しました。",
+      "replaced": "この後に、新しい案があります。"
+    }
+  }
+}

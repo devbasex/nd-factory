@@ -1,5 +1,5 @@
 import type { ListRow } from "../../app/operations.ts";
-import { GROUPS, movingEntries, queuedOf, type QueueRow, queueView } from "../local/queue-view.ts";
+import { GROUPS, movingEntries, queuedEntries, type QueueRow, queueView } from "../local/queue-view.ts";
 import { containerKey } from "../local/session-list.ts";
 
 // セッションのキューの進みと、見えるチームのキューへの絞り込み。考える材料（material.ts）が、プロジェクトが動いていないかを決めるのに使う
@@ -15,14 +15,14 @@ export type QueueProgress = { key: string; steady: number; movable: number; open
 
 /** セッションのキューの進み。halted は queueView と同じ（コンテナが止まっているか、再開した後の値がまだ届いていない） */
 export function progressOf(row: QueueRow, halted: boolean): QueueProgress {
-  const { groups, hidden } = queueView(row.queue, halted);
+  const { groups } = queueView(row.queue, halted);
   const paused = groups.paused.filter((entry) => entry.interrupted === null).length;
-  const waiting = queuedOf(groups, "waiting").length;
-  const open = [...GROUPS.filter((group) => group !== "done").flatMap((group) => groups[group]), ...hidden].filter((entry) => entry.planned && entry.issue !== null);
+  const waiting = queuedEntries(groups).length;
+  const open = GROUPS.filter((group) => group !== "done" && group !== "verifying").flatMap((group) => groups[group]).filter((entry) => entry.planned && entry.issue !== null);
   const movedAt = open.some((entry) => entry.since === null) ? null : latest([...open.flatMap((entry) => entry.since ?? []), ...row.queue.runs.map((run) => run.updated_at)]);
   return {
     key: containerKey(row),
-    steady: movingEntries(groups).length + waiting + queuedOf(groups, "blocked").length + paused,
+    steady: movingEntries(groups).length + waiting + groups.blocked.length + paused,
     movable: movingEntries(groups).length + waiting,
     open: open.length,
     movedAt,

@@ -56,6 +56,8 @@ export const problemBody = z.strictObject({
   type: z.literal("about:blank"),
   status: z.int(),
   reason: z.enum(REQUEST_REASONS.map((r) => r.code) as [RequestReasonCode, ...RequestReasonCode[]]),
+  // 本人が押すページの URL。ミッションの証明を human_only で断ったときだけ付く
+  url: z.url().optional(),
 });
 
 export type RequestReasonCode = (typeof REQUEST_REASONS)[number]["code"];

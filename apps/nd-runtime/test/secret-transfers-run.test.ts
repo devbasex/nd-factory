@@ -55,7 +55,7 @@ describe("runCommand: PC の認証情報の転送", () => {
     for (const value of Object.values(VALUES)) expect(elsewhere).not.toContain(value);
     expect(JSON.stringify(server.secretDeliveries)).not.toContain(VALUES.other);
     // 送り終えた確定は、もう送らない
-    await h.runFor(120_000);
+    await h.runFor(120_000, 10_000);
     expect(server.secretDeliveries).toHaveLength(1);
   });
 });

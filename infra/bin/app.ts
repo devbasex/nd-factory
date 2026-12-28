@@ -36,7 +36,7 @@ export function buildApp(app: App, env: NodeJS.ProcessEnv): void {
   const settingsPath = required(env, "ND_SETTINGS");
   const account = required(env, "CDK_DEFAULT_ACCOUNT");
   const region = required(env, "CDK_DEFAULT_REGION");
-  const settings = loadSettingsFile(settingsPath);
+  const settings = loadSettingsFile(settingsPath, (line) => console.error(line));
   const stacks = selectedStacks(env, settings.pipeline !== undefined);
   if (stacks.includes("pipeline") && !settings.pipeline) {
     throw new Error("設定のファイルに pipeline が無いため、pipeline のスタックは作れない");
@@ -54,6 +54,7 @@ export function buildApp(app: App, env: NodeJS.ProcessEnv): void {
       webDistPath: env.ND_WEB_DIST || DEFAULT_WEB_DIST,
       // 束ねた nd ランタイム。省くとスタックの既定の場所（npm run build:web が作る）を読む
       ...(env.ND_RUNTIME_BUNDLE ? { ndRuntimeBundlePath: env.ND_RUNTIME_BUNDLE } : {}),
+      ...(env.ND_SESSION_IMAGE ? { sessionImage: env.ND_SESSION_IMAGE } : {}),
       ...(settings.pipeline ? { synthesizer: new DefaultStackSynthesizer({ qualifier: appQualifier(settings) }) } : {}),
     });
     if (settings.pipeline) {

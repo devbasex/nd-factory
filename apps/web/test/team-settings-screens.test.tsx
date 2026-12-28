@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { FrameState, Role, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
+import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import { AuditScreen } from "../src/screens/audit.tsx";
 import { UsageScreen } from "../src/screens/usage.tsx";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
@@ -18,7 +19,7 @@ const item = (doc: unknown) => (doc as { normal: { item: Row }[] }).normal[0]!.i
 const items = (doc: unknown) => (doc as { normal: { items: Row[] }[] }).normal[0]!.items;
 const USAGE = item(usageDoc);
 const TEAM_ID = USAGE["team_id"] as string;
-// 形の外の秘密の値。結果の形が持たないので、画面のどこにも出ない
+// 形の外の秘密の値。結果の形が持たないので、フロントのどこにも出ない
 const SECRET = "example-model-key-value";
 const RECORDS = items(recordsDoc);
 const roleRecords = (role: "owner" | "member") => ((auditDoc as Doc).byRole![role][0] as { items: Row[] }).items;
@@ -82,7 +83,7 @@ const handlerOf =
 
 type Screen = (p: { client: never; io: ScreenIo; role: Role; frame: FrameState; self: null; params: Record<string, string> }) => ReactNode;
 
-function screen(Body: Screen, handler: Handler, role: Role = "owner") {
+function screen(Body: Screen, handler: Handler, role: Role = "owner", flags: ReadonlyMap<string, boolean> = new Map()) {
   const calls: { name: string; item: Row }[] = [];
   const client = {
     call: async (name: string, sent: readonly Row[]) => {
@@ -90,7 +91,11 @@ function screen(Body: Screen, handler: Handler, role: Role = "owner") {
       return reply([handler(name, sent[0]!)]);
     },
   };
-  const view = render(<Body client={client as never} io={ioOf()} role="unknown" frame={frameOf(role)} self={null} params={{ teamId: TEAM_ID }} />);
+  const view = render(
+    <FeatureFlagsContext value={flags}>
+      <Body client={client as never} io={ioOf()} role="unknown" frame={frameOf(role)} self={null} params={{ teamId: TEAM_ID }} />
+    </FeatureFlagsContext>,
+  );
   const named = (name: string) => calls.filter((c) => c.name === name);
   return { ...view, calls, named };
 }
@@ -211,12 +216,33 @@ describe("監査ログ（R9）", () => {
     expect(named("audit_records.list").every((c) => !("actor" in c.item))).toBe(true);
   });
 
+  it("ミッションのセッションの AI の記録は、だれのどのセッションかを出し、番号が無ければ番号を省く。主体の絞り込みでは本人にまとまる", async () => {
+    const mission = roleRecords("owner").find((r) => (r["actor"] as Row)["kind"] === "mission")!;
+    const unnumbered = { ...mission, record_id: `${String(mission["record_id"]).slice(0, -1)}f`, actor: { ...(mission["actor"] as Row), session_short_id: null } };
+    const { host } = screen(AuditScreen as Screen, handlerOf({ "audit_records.list": () => list([mission, unnumbered]) }));
+    await ready(host);
+    const rows = [...host.querySelectorAll("[data-record]")].map((row) => row.textContent);
+    expect(rows[0]).toContain("acme のセッション S12 の AI");
+    expect(rows[1]).toContain("acme のセッションの AI");
+    expect([...inputLabeled(section(host, "filters"), "実行者")!.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["すべて", "acme"]);
+  });
+
   it("絞り込みに当たる行の無いページに続きがあれば、行が現れるまで読み進める", async () => {
     const page = (it: Row) => (it["cursor"] === undefined ? { ok: true, items: [], next_cursor: "next-page" } : list(roleRecords("member")));
     const { host, named } = screen(AuditScreen as Screen, handlerOf({ "audit_records.list": page }), "member");
     await ready(host);
     expect(host.querySelectorAll("[data-record]")).toHaveLength(roleRecords("member").length);
     expect(named("audit_records.list").at(-1)!.item["cursor"]).toBe("next-page");
+  });
+
+  it.each([true, false])("API が返した開発者モードの印を、フィーチャートグル local_browser が On のときだけ出す（%s）", async (on) => {
+    const [base] = roleRecords("owner");
+    const marks = ["agent", "connected", null];
+    const records = marks.map((developer_mode, index) => ({ ...base, record_id: `${String(base!["record_id"]).slice(0, -1)}${index}`, developer_mode }));
+    const { host } = screen(AuditScreen as Screen, handlerOf({ "audit_records.list": () => list(records) }), "owner", new Map([["local_browser", on]]));
+    await ready(host);
+    const shown = [...host.querySelectorAll("[data-record]")].map((row) => row.textContent!.match(/開発者モードの(?: AI の操作|接続中)/)?.[0] ?? null);
+    expect(shown).toEqual(on ? ["開発者モードの AI の操作", "開発者モードの接続中", null] : [null, null, null]);
   });
 
   it("行の形が持つ項目だけを描き、形の外の値（秘密や個人情報）を出さない", async () => {

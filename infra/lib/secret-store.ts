@@ -13,10 +13,11 @@ import { ServiceTable } from "./service-table.ts";
 
 export type SecretStore = { readonly key: Key; readonly table: ServiceTable };
 
-export function addSecretStore(stack: Stack, s: Settings): SecretStore {
+/** 値を直に暗号化する対称の鍵を作る。使える関数は、呼ぶ側が関数の方針で決める */
+export function addValueKey(stack: Stack, id: string, description: string): Key {
   // 鍵を失うと、控えも含めてすべての値を読めなくなるので、スタックを消しても残す
-  const key = new Key(stack, "SecretsKey", {
-    description: "利用者が登録したシークレットの値の暗号化",
+  const key = new Key(stack, id, {
+    description,
     enableKeyRotation: true,
     removalPolicy: RemovalPolicy.RETAIN,
   });
@@ -33,6 +34,11 @@ export function addSecretStore(stack: Stack, s: Settings): SecretStore {
       conditions: { ArnEquals: { "aws:PrincipalArn": cdkRoleArn(stack, qualifier, "cfn-exec") } },
     }),
   );
+  return key;
+}
+
+export function addSecretStore(stack: Stack, s: Settings): SecretStore {
+  const key = addValueKey(stack, "SecretsKey", "利用者が登録したシークレットの値の暗号化");
   const table = new ServiceTable(stack, "DbSecrets", { purpose: "secrets", names: s });
   return { key, table };
 }

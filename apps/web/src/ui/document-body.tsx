@@ -1,29 +1,30 @@
-import type { Nodes, Root, Table } from "mdast";
+import type { ListItem, Nodes, Root, Table } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { createElement, Fragment, type ReactNode } from "react";
 import { Link } from "react-router";
+import { useI18n } from "../i18n/context.ts";
 import { isMapPath } from "../routes/route-table.ts";
 import { CopyButton } from "./copy-button.tsx";
 import { useExternalLink } from "./external-link.ts";
 
 // 資料の本文（信頼しない入力）を、Markdown の構文木の許した節だけから React の要素にする。HTML の文字列は作らない
 
-// リンクの行き先の決まり。どちらも、アプリと同じオリジンで画面マップに合うパスを画面の中の行き先にする。
+// リンクの行き先の決まり。どちらも、アプリと同じオリジンでルートマップに合うパスをフロントの中の行き先にする。
 // app-or-github は外の行き先を https://github.com の下だけにし（オーガナイザーの答えなど）、app-or-https は https: の全体を許す。
 // app-or-https-confirm は手元の会話（R17）の決まりで、手元のマシンのホストを外した https: を、押すと許可されたドメインのほかは確認のダイアログを挟んで開く
 type LinkPolicy = "app-or-github" | "app-or-https" | "app-or-https-confirm";
 
 /**
  * 文の中の語をリンクにする関数が返す、ただの文字かリンクの並び。行き先も resolveLink の決まりを通す。
- * lead があれば、語の代わりに lead を出し、その横に label（無ければ語）でリンクを出す
+ * lead があれば、語の代わりに lead を出し、その横に label（無ければ語）でリンクを出す。node は、行き先と開き方を自分で決める部品（番号のリンク）をそのまま出す
  */
-export type AutoLinkPart = string | { text: string; url: string; lead?: ReactNode; label?: string };
+type AutoLinkPart = string | { text: string; url: string; lead?: ReactNode; label?: string } | { node: ReactNode };
 type AutoLink = (text: string) => readonly AutoLinkPart[];
 
-// autolink を渡すと、文の節（コードとリンクの中を除く）の語をリンクにする
-export type DocumentBodyProps = { markdown: string; links?: LinkPolicy; origin?: string; copyCode?: boolean; autolink?: AutoLink };
+// autolink を渡すと、文の節（コードとリンクの中を除く）の語をリンクにする。trackerUrl はチケットの管理先の URL で、その下のチケットだけは http: も開ける（#2359）
+export type DocumentBodyProps = { markdown: string; links?: LinkPolicy; origin?: string; copyCode?: boolean; autolink?: AutoLink; trackerUrl?: string | null };
 
 export type ResolvedLink = { kind: "app"; to: string } | { kind: "external"; href: string } | { kind: "confirm"; href: string };
 
@@ -35,25 +36,27 @@ function isLocalHost(hostname: string): boolean {
   return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost");
 }
 
-/** 行き先をアプリのオリジンを基に解析し、決まりに合えば返す。合わなければ null（文字だけを描く） */
-export function resolveLink(href: string, policy: LinkPolicy, origin: string): ResolvedLink | null {
+/** 行き先をアプリのオリジンを基に解析し、決まりに合えば返す。合わなければ null（文字だけを描く）。http: は、trackerUrl の下のチケットだけを許す */
+export function resolveLink(href: string, policy: LinkPolicy, origin: string, trackerUrl: string | null = null): ResolvedLink | null {
   let url: URL;
   try {
     url = new URL(href, origin);
   } catch {
     return null;
   }
-  // 画面の中の行き先は、解析した後のオリジンがアプリと同じで、パスが画面マップに合うものだけ（別のオリジンの同じパスは含めない）。
-  // アプリのオリジンの画面マップに無いパスは、外のリンクにもしない
+  // フロントの中の行き先は、解析した後のオリジンがアプリと同じで、パスがルートマップに合うものだけ（別のオリジンの同じパスは含めない）。
+  // アプリのオリジンのルートマップに無いパスは、外のリンクにもしない
   if (url.origin === new URL(origin).origin) return isMapPath(url.pathname) ? { kind: "app", to: `${url.pathname}${url.search}${url.hash}` } : null;
-  if (url.protocol !== "https:") return null;
+  const isTicket = trackerUrl !== null && href.startsWith(`${trackerUrl}/issues/`);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && isTicket)) return null;
   if (policy === "app-or-https-confirm") return isLocalHost(url.hostname) ? null : { kind: "confirm", href: url.href };
   return policy === "app-or-https" || url.origin === GITHUB_ORIGIN ? { kind: "external", href: url.href } : null;
 }
 
 type Render = (node: Nodes, key: number) => ReactNode;
 
-function link(target: ResolvedLink | null, children: ReactNode, key: number, onFollow: (href: string) => void): ReactNode {
+/** 決めた行き先のリンク。行き先が null なら文字だけを描く。確認を挟む行き先は onFollow（external-link.ts の follow）に任せる */
+export function link(target: ResolvedLink | null, children: ReactNode, key: number, onFollow: (href: string) => void): ReactNode {
   if (target?.kind === "confirm") {
     // href を持たせない。新しいタブで開くのは、確認の後か、許可されたドメインのときだけ
     return (
@@ -94,6 +97,26 @@ function table(node: Table, key: number, render: Render): ReactNode {
   );
 }
 
+// チェックリストの項目の印。見た目は文書ビューアの印と同じで（styles/choice-fields.css の .task-list-item）、押しても変わらない
+function TaskMark({ checked }: { checked: boolean }) {
+  const { t } = useI18n();
+  return <input type="checkbox" checked={checked} disabled aria-label={t(checked ? "task.done" : "task.open")} />;
+}
+
+// リストの項目。チェックリストの項目には、文と同じ行に並ぶように、最初の段落（構文の決まりで必ずある）の頭に印を置く
+function listItem(node: ListItem, key: number, render: Render): ReactNode {
+  const [head, ...rest] = node.children;
+  if (typeof node.checked !== "boolean" || head?.type !== "paragraph") return <li key={key}>{node.children.map(render)}</li>;
+  return (
+    <li key={key} className="task-list-item">
+      <p>
+        <TaskMark checked={node.checked} /> {head.children.map(render)}
+      </p>
+      {rest.map(render)}
+    </li>
+  );
+}
+
 // 文の節を、autolink の分けたとおりに文字とリンクにする
 function linkedText(value: string, key: number, autolink: AutoLink, resolve: (href: string) => ResolvedLink | null, onFollow: (href: string) => void): ReactNode {
   const parts = autolink(value);
@@ -102,6 +125,7 @@ function linkedText(value: string, key: number, autolink: AutoLink, resolve: (hr
     <Fragment key={key}>
       {parts.map((part, i) => {
         if (typeof part === "string") return part;
+        if ("node" in part) return <Fragment key={i}>{part.node}</Fragment>;
         if (part.lead === undefined) return link(resolve(part.url), part.text, i, onFollow);
         return (
           <Fragment key={i}>
@@ -126,12 +150,18 @@ function renderer(resolve: (href: string) => ResolvedLink | null, onFollow: (hre
       case "paragraph":
         return element("p");
       case "heading":
-        // 画面の題が h1 なので 1 つ下げる
+        // ページの題が h1 なので 1 つ下げる
         return element(`h${Math.min(node.depth + 1, 6)}`);
       case "list":
-        return element(node.ordered ? "ol" : "ul");
+        return node.ordered ? (
+          <ol key={key} start={node.start ?? undefined}>
+            {children()}
+          </ol>
+        ) : (
+          element("ul")
+        );
       case "listItem":
-        return element("li");
+        return listItem(node, key, render);
       case "blockquote":
         return element("blockquote");
       case "emphasis":
@@ -162,6 +192,9 @@ function renderer(resolve: (href: string) => ResolvedLink | null, onFollow: (hre
         return table(node, key, render);
       case "link":
         return link(resolve(node.url), plain === null ? children() : node.children.map(plain), key, onFollow);
+      case "linkReference":
+        // 書いた人が付けたリンクなので、中の番号を別の行き先のリンクにしない
+        return <Fragment key={key}>{node.children.map(plain ?? render)}</Fragment>;
       case "image":
       case "imageReference":
         // 外の資源は読まず、代わりの文だけを出す
@@ -176,7 +209,7 @@ function renderer(resolve: (href: string) => ResolvedLink | null, onFollow: (hre
 }
 
 // origin はアプリのオリジン。省けば今のページのオリジン。copyCode を渡すと、コードのブロックにコピーのボタンを置く
-export function DocumentBody({ markdown, links = "app-or-github", origin = window.location.origin, copyCode = false, autolink }: DocumentBodyProps) {
+export function DocumentBody({ markdown, links = "app-or-github", origin = window.location.origin, copyCode = false, autolink, trackerUrl = null }: DocumentBodyProps) {
   const { follow, dialog } = useExternalLink();
   const tree = parseMarkdown(markdown);
   return (
@@ -185,7 +218,7 @@ export function DocumentBody({ markdown, links = "app-or-github", origin = windo
         // 解析が投げたときは、文をそのまま文字で出す
         <p className="nd-plain">{markdown}</p>
       ) : (
-        tree.children.map(renderer((href) => resolveLink(href, links, origin), follow, copyCode, autolink ?? null))
+        tree.children.map(renderer((href) => resolveLink(href, links, origin, trackerUrl), follow, copyCode, autolink ?? null))
       )}
       {dialog}
     </div>

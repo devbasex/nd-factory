@@ -92,8 +92,8 @@ describe("routeClientOf", () => {
   });
 });
 
-// 全体の設計の機能一覧のうち、画面が受け持つ機能（web-routes.md の画面一覧。F27 は R17 の手元の会話）。F9・F10・F13 はやめた機能（#632）。F17 も廃した（#1226）
-// F24（オーガナイザー）は、API を作る #10 まで画面を持たない
+// 全体の設計の機能一覧のうち、フロントが受け持つ機能（web-routes.md のページ一覧。F27 は R17 の手元の会話）。F9・F10・F13 はやめた機能（#632）。F17 も廃した（#1226）
+// F24（オーガナイザー）は、API を作る #10 までページを持たない
 const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`).filter((f) => !["F9", "F10", "F13", "F17"].includes(f)), "F27"];
 
 // ルートの操作の表のどの操作の機能（スキーマの正本の features）にも現れない機能
@@ -103,7 +103,7 @@ function uncoveredFeatures(table: Readonly<Record<string, readonly string[]>>, f
   return features.filter((f) => !covered.has(f));
 }
 
-describe("受け入れ条件 26: 画面の機能と、ルートの操作の対応", () => {
+describe("受け入れ条件 26: フロントの機能と、ルートの操作の対応", () => {
   it("F1〜F20（やめた F9・F10・F13・F17 を除く）・F27 のそれぞれが、1 つ以上のルートの操作に対応する", () => {
     expect(uncoveredFeatures(ROUTE_OPERATIONS, SCREEN_FEATURES)).toEqual([]);
   });
@@ -135,6 +135,12 @@ describe("roleFor", () => {
     expect(roleFor("R9", { teamId: TEAM_B }, teams, null)).toBe("member");
   });
 
+  it("R28 は、プロジェクトの割り当て先のチームの役割を返し、プロジェクトを読む前は unknown", () => {
+    expect(roleFor("R28", { projectId: "prj_x" }, teams, { team_id: TEAM_A })).toBe("owner");
+    expect(roleFor("R28", { projectId: "prj_x" }, teams, { team_id: TEAM_B })).toBe("member");
+    expect(roleFor("R28", { projectId: "prj_x" }, teams, null)).toBe("unknown");
+  });
+
   it("対象の行を読む前・読めないとき・行が無いときは unknown", () => {
     expect(roleFor("R9", { teamId: TEAM_A }, null, null)).toBe("unknown");
     expect(roleFor("R9", { teamId: "team_01935b4e-7c2a-7d10-8f3e-0000000000ff" }, teams, null)).toBe("unknown");
@@ -147,7 +153,7 @@ describe("roleFor", () => {
   });
 
   it("ほかのルートは役割で出し分けず unknown", () => {
-    for (const route of ["R1", "R2", "R6", "R14", "R16", "R17", "R18", "R19", "R20"] as const) {
+    for (const route of ["R1", "R2", "R6", "R14", "R16", "R17", "R18", "R19", "R20", "R27"] as const) {
       expect(roleFor(route, { teamId: TEAM_A }, teams, { team_id: TEAM_A }), route).toBe("unknown");
     }
   });
@@ -306,7 +312,7 @@ describe("createScreenIo", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("画面に送信の口を渡さず、端末のデータ・認証・時計はそのまま渡す", async () => {
+  it("ページに送信の口を渡さず、端末のデータ・認証・時計はそのまま渡す", async () => {
     const device = { begin: vi.fn(), apply: vi.fn(), deny: vi.fn(), readSnapshot: vi.fn(), press: vi.fn() };
     const io = createScreenIo({ send: vi.fn<ApiSender>(), online: () => true, device: device as never, auth, clock, perfNow: () => 0 });
     expect(io.device).toBe(device);

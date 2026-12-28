@@ -1,0 +1,6 @@
+{
+  "reason": "オーガナイザー専用の委任だけが呼べる起票の依頼（人が呼ぶと 403）",
+  "operations": [
+    "issue_requests.create"
+  ]
+}

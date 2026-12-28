@@ -1,5 +1,4 @@
-import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef } from "react";
-import { Link, useLocation } from "react-router";
+import { type ReactNode, useCallback, useContext, useMemo } from "react";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -9,15 +8,17 @@ import { TimeNote } from "../../ui/time-text.tsx";
 import { ApprovalBody, useApproval } from "../shared/approval-answer.tsx";
 import { GATE_KEYS } from "../shared/approval-material.tsx";
 import { useNoticeRead } from "../shared/notice-read.ts";
+import { SearchLink, usePlace } from "../shared/place.tsx";
 import { useRestartAsk } from "../shared/restart-ask.tsx";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
-import { useReloadOnChange, useVisibleReload } from "../shared/visible-reload.ts";
+import { useReloadOnChange, useReloadOnMark, useShownReload } from "../shared/visible-reload.ts";
 import { approvalKey, type BellItem, blocksConversation, waitingPath } from "../frame/bell-items.ts";
 import { SessionFeedContext } from "./session-feed.ts";
+import { isOpenAsk } from "./queue-ask.ts";
 import { isAboutIssue, isAtSession } from "./session-place.ts";
 import { type MaterialPanel, panelOfGate, withPanel } from "./side-panel.tsx";
 
-// 会話の回答待ちの並びと、補助パネルの承認資料・判断資料・検証依頼と、キュー・実行の詳細の承認待ちの行（docs/nd-factory/detail/web-screens.md の「補助パネル」）
+// 会話の回答待ちの並びと、会話から開くパネルの承認資料・判断資料・検証依頼と、キュー・実行の詳細の承認待ちの行（docs/nd-factory/detail/web-panels.md の「会話から開くパネル」）
 
 type LocalClient = RouteClient<"R17">;
 type ApprovalRow = ListRow<"approvals.list">;
@@ -26,13 +27,15 @@ type SessionRow = ListRow<"local_sessions.list">;
 export type SessionApprovals = {
   // この会話で、人が今答えられる待っている依頼。待ち始めた古い順。「承認待ち・問い合わせ」と同じく answerable が偽のものを外す（#1714）
   waiting: readonly ApprovalRow[];
+  // この会話で待っている依頼のすべて。今は答えられないもの（オーガナイザーが先に捌いているものなど）も含む。進捗が「判断待ち」のわけを分けるのに使う（#2095）
+  asks: readonly ApprovalRow[];
   // 読み直す。横の資料で答えが確定したときに呼ぶ
   reload: () => void;
 };
 
 /** この会話で待っている承認を読む。承認の一覧はプロジェクトごとなので、見られるプロジェクトの分を読んでから絞る */
-export function useSessionApprovals({ client, io, frame, session }: { client: LocalClient; io: ScreenIo; frame: FrameState; session: SessionRow | null }): SessionApprovals {
-  const { pathname } = useLocation();
+export function useSessionApprovals({ client, io, frame, session, hiddenToo = false }: { client: LocalClient; io: ScreenIo; frame: FrameState; session: Pick<SessionRow, "machine_id" | "container_id"> | null; hiddenToo?: boolean }): SessionApprovals {
+  const { pathname } = usePlace();
   const ids = frame.projectTeams === null ? null : [...frame.projectTeams.keys()].sort().join(" ");
   const projects = useCallback(async () => (ids === null ? { kind: "failed" as const } : { kind: "ok" as const, projectIds: ids === "" ? [] : ids.split(" ") }), [ids]);
   const spec = useMemo(
@@ -47,29 +50,24 @@ export function useSessionApprovals({ client, io, frame, session }: { client: Lo
   );
   const read = useScreenRead(spec, client, io);
   const { reload } = read;
-  useVisibleReload(reload, io);
+  useShownReload(reload, io, hiddenToo);
   useReloadOnChange(ids, reload);
   // 枠の一覧で承認が増減したら、次の間隔を待たずに読み直す。ほかの所で答えたものが、回答待ちにだけ残らない
   const { bell } = useContext(SessionFeedContext);
   const listed = bell === null ? null : bell.flatMap((item) => (item.about.type === "approval" ? [item.key] : [])).join();
-  const before = useRef(listed);
-  useEffect(() => {
-    if (before.current === listed) return;
-    const known = before.current !== null;
-    before.current = listed;
-    if (known) reload();
-  }, [listed, reload]);
+  useReloadOnMark(listed, reload);
 
   const rows = valueOf(read);
-  return { waiting: sessionWaiting(rows ?? [], session), reload };
+  const asks = sessionAsks(rows ?? [], session);
+  return { waiting: asks.filter(isOpenAsk), asks, reload };
 }
 
 /**
- * この会話で、人が今答えられる待っている依頼。待ち始めた古い順。プロジェクトごとに読んだ一覧を重ねるので、同じ依頼は 1 つにする。
- * 「承認待ち・問い合わせ」（bell-items.ts の openApprovals）と同じく、API の判定 answerable が偽のものを数えない。前の版の写しは answerable を持たない
+ * この会話で待っている依頼。待ち始めた古い順。プロジェクトごとに読んだ一覧を重ねるので、同じ依頼は 1 つにする。
+ * 回答待ちに数えるのは、「承認待ち・問い合わせ」（bell-items.ts の openApprovals）と同じく、API の判定 answerable が偽でないもの（isOpenAsk）だけ
  */
-function sessionWaiting(rows: readonly ApprovalRow[], session: Pick<SessionRow, "machine_id" | "container_id"> | null): ApprovalRow[] {
-  const byId = new Map(rows.filter((row) => row.state === "waiting" && row.answerable !== false && session !== null && isAtSession(row.place, session)).map((row) => [row.approval_id, row]));
+function sessionAsks(rows: readonly ApprovalRow[], session: Pick<SessionRow, "machine_id" | "container_id"> | null): ApprovalRow[] {
+  const byId = new Map(rows.filter((row) => row.state === "waiting" && session !== null && isAtSession(row.place, session)).map((row) => [row.approval_id, row]));
   return [...byId.values()].sort((a, b) => (a.waiting_since ?? "").localeCompare(b.waiting_since ?? ""));
 }
 
@@ -89,7 +87,7 @@ export function answerablesOf(approvals: readonly ApprovalRow[], items: readonly
 
 /** 承認資料と判断資料のパネルの中身。onAsk は、会話の入力欄に質問の下書きを入れる。送れない会話では null。onSettled は、答えが確定したときに呼ぶ */
 export function ApprovalPanel({ client, io, frame, onAsk, onSettled }: { client: LocalClient; io: ScreenIo; frame: FrameState; onAsk: ((title: string) => void) | null; onSettled: () => void }) {
-  const { search } = useLocation();
+  const { search } = usePlace();
   const approvalId = new URLSearchParams(search).get("id") ?? "";
   useNoticeRead(client, io);
   return <OneApproval key={approvalId} client={client} io={io} frame={frame} approvalId={approvalId} onAsk={onAsk} onSettled={onSettled} />;
@@ -97,7 +95,7 @@ export function ApprovalPanel({ client, io, frame, onAsk, onSettled }: { client:
 
 function OneApproval({ client, io, frame, approvalId, onAsk, onSettled }: { client: LocalClient; io: ScreenIo; frame: FrameState; approvalId: string; onAsk: ((title: string) => void) | null; onSettled: () => void }) {
   const { t } = useI18n();
-  const { pathname, search } = useLocation();
+  const { pathname, search } = usePlace();
   const returnTo = `${pathname}${search}`;
   const open = useApproval({ client, io, approvalId, returnTo, onSettled });
   const restart = useRestartAsk(client, io, returnTo);
@@ -109,24 +107,24 @@ function OneApproval({ client, io, frame, approvalId, onAsk, onSettled }: { clie
 
 function WaitingRows({ rows }: { rows: readonly ApprovalRow[] }) {
   const { t } = useI18n();
-  const { search } = useLocation();
+  const { search } = usePlace();
   return (
     <ul className="nd-queue">
       {rows.map((row) => (
         <li key={row.approval_id} data-row={row.approval_id}>
-          <Link className="nd-queue-row" to={{ search: withPanel(search, { panel: panelOfGate(row.gate), id: row.approval_id }) }}>
+          <SearchLink className="nd-queue-row" search={withPanel(search, { panel: panelOfGate(row.gate), id: row.approval_id })}>
             <StatusBadge tone="waiting" labelKey={GATE_KEYS[row.gate]} />
             <span>{row.title}</span>
             {row.waiting_since === null ? null : <TimeNote iso={row.waiting_since} />}
             <span>{t(READ_KEYS[panelOfGate(row.gate)])}</span>
-          </Link>
+          </SearchLink>
         </li>
       ))}
     </ul>
   );
 }
 
-/** 進捗のパネル。queue は画面から始めたセッションのキュー（#625）で、承認待ちの行も自分で並べる。ほかの会話では null にし、承認待ちの行だけを出す */
+/** 進捗のパネル。queue はフロントから始めたセッションのキュー（#625）で、承認待ちの行も自分で並べる。ほかの会話では null にし、承認待ちの行だけを出す */
 export function QueuePanel({ waiting, queue }: { waiting: readonly ApprovalRow[]; queue: ReactNode | null }) {
   const { t } = useI18n();
   if (queue !== null) return queue;
@@ -138,12 +136,12 @@ export function QueuePanel({ waiting, queue }: { waiting: readonly ApprovalRow[]
   );
 }
 
-/** 実行の詳細のパネル。その実行の承認待ちの行を添える。detail は画面から始めたセッションの実行の詳細（#625）で、ほかの会話では null にする */
-export function RunPanel({ waiting, detail }: { waiting: readonly ApprovalRow[]; detail: ReactNode | null }) {
+/** 実行の詳細のパネル。その実行の承認待ちの行を添える。repository はその実行のリポジトリ（repositoryOfRun）、detail はフロントから始めたセッションの実行の詳細（#625）で、ほかの会話では null にする */
+export function RunPanel({ waiting, repository, detail }: { waiting: readonly ApprovalRow[]; repository: string | null; detail: ReactNode | null }) {
   const { t } = useI18n();
-  const params = new URLSearchParams(useLocation().search);
+  const params = new URLSearchParams(usePlace().search);
   const issue = params.get("issue");
-  const own = issue === null ? [] : waiting.filter((row) => isAboutIssue(row, params.get("repo"), Number(issue)));
+  const own = issue === null ? [] : waiting.filter((row) => isAboutIssue(row, repository, Number(issue)));
   return (
     <>
       {own.length === 0 ? null : <WaitingRows rows={own} />}

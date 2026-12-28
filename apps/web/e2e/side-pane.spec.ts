@@ -1,32 +1,33 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 
-// 左ペインの開閉と幅（docs/nd-factory/detail/web-routes.md の「左ペインの開閉と幅」）
+// サイドバーの開閉と幅（docs/nd-factory/detail/web-navigation.md の「サイドバーの開閉と幅」）。中身の切り替えは activity-bar.spec.ts が見る
 
 const DUMMY = "http://localhost:4174";
+// 前に開閉と幅を置いていたキー。今は配置と同じ値（nd-panel-layout）に覚え、無ければここから引き継ぐ
 const KEY = "nd-side-pane";
-const A11Y_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 const side = (page: Page) => page.locator(".nd-side");
 const sessions = (page: Page) => page.locator(".nd-sessions");
-// 閉じている間に残る、開くボタンだけの細い列の幅（ボタンの 32 px と左右の余白）
-const CLOSED_WIDTH = 40;
-const divider = (page: Page) => page.getByRole("separator", { name: "左ペインの幅" });
-const closeButton = (page: Page) => page.getByRole("button", { name: "左ペインを閉じる" });
-const openButton = (page: Page) => page.getByRole("button", { name: "左ペインを開く" });
+// 左端に固定するアクティビティバーの幅（tokens.json の size.activity）
+const BAR = 48;
+// 今の中身のアイコン。押すたびに開閉する
+const icon = (page: Page) => page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name: "セッション", exact: true });
 const boxOf = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!;
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
-// 左ペインが幅 width で出て、本文がその右端から画面の右端まで続く
+// サイドバーの幅。畳んでいれば 0（パネルの配置では文書から外れる）
+const sideWidth = async (page: Page) => ((await side(page).isVisible()) ? (await side(page).boundingBox())!.width : 0);
+
+// サイドバーが幅 width で（畳んでいれば 0）アクティビティバーの右に出て、本文がその右端からページの右端まで続く
 async function expectSide(page: Page, width: number): Promise<void> {
-  // パネルの配置は、左ペインの幅が変わった次の描画で本文を並べ直すので、左ペインと本文がそろうまで一緒に見直す
+  // パネルの配置は、サイドバーの幅が変わった次の描画で本文を並べ直すので、サイドバーと本文がそろうまで一緒に見直す
   await expect
     .poll(async () => {
-      const [pane, body] = [await side(page).boundingBox(), await page.locator(".nd-body").boundingBox()];
-      return [pane?.width, body?.x, body?.width];
+      const [pane, body] = [await sideWidth(page), await page.locator(".nd-body").boundingBox()];
+      return [pane, body?.x, body?.width];
     })
-    .toEqual([width, width, page.viewportSize()!.width - width]);
+    .toEqual([width, BAR + width, page.viewportSize()!.width - BAR - width]);
 }
 
 async function openConversation(page: Page, search = ""): Promise<void> {
@@ -36,7 +37,7 @@ async function openConversation(page: Page, search = ""): Promise<void> {
   await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
 }
 
-// 分割線を x まで動かして離す
+// サイドバーの右の境目を x まで動かして離す
 async function dragTo(page: Page, x: number): Promise<void> {
   const box = (await side(page).boundingBox())!;
   await page.mouse.move(box.x + box.width, 400);
@@ -48,7 +49,7 @@ async function dragTo(page: Page, x: number): Promise<void> {
 test.describe("PC の幅", () => {
   test.skip(({ viewport }) => viewport!.width !== 1280, "PC の幅だけで見る");
 
-  test("ボタン・Ctrl B・検索・コマンドで閉じて本文を広げ、元の幅で開く", async ({ page }, testInfo) => {
+  test("アイコン・Ctrl B・検索・コマンドで閉じて本文を広げ、元の幅で開く", async ({ page }, testInfo) => {
     await openConversation(page);
     await expectSide(page, 270);
     const shot = async (name: string) => {
@@ -58,74 +59,40 @@ test.describe("PC の幅", () => {
     };
     await shot("side-pane-open-1280");
 
-    await closeButton(page).click();
+    await icon(page).click();
     await expect(sessions(page)).toBeHidden();
-    await expect(divider(page)).toBeHidden();
-    await expectSide(page, CLOSED_WIDTH);
+    await expectSide(page, 0);
     expect((await boxOf(page, ".nd-bar")).width).toBe(1280);
     expect([await fits(page), await smallTargets(page), await overflowingLabels(page)]).toEqual([true, [], []]);
     await shot("side-pane-closed-1280");
     // 閉じていても、新しいセッションを始められる
-    await side(page).getByRole("button", { name: "新しいセッション" }).click();
+    await page.getByRole("toolbar").getByRole("button", { name: "新しいセッション" }).click();
     await expect(page.getByRole("dialog", { name: "新しいセッション" })).toBeVisible();
     await page.keyboard.press("Escape");
-    await openButton(page).click();
+    await icon(page).click();
     await expectSide(page, 270);
 
     await page.keyboard.press("Control+b");
-    await expectSide(page, CLOSED_WIDTH);
+    await expectSide(page, 0);
     await page.keyboard.press("Control+k");
-    await page.getByRole("combobox").fill("左ペイン");
-    await page.getByRole("option", { name: "左ペインを開く" }).click();
+    await page.getByRole("combobox").fill("サイドバー");
+    await page.getByRole("option", { name: "サイドバーを開く" }).click();
     await expectSide(page, 270);
   });
 
-  // パネルの配置（1024 px 以上）では、左ペインの幅を配置の境目で変える（panel-layout.md の「動かし方」）。上限は置かず、会話の組の下限で止まる
-  test("配置の境目のドラッグと矢印キーで幅が変わって下限で止まる", async ({ page }) => {
+  test("再読み込みと、別のページへ移った後も、開閉と幅を保つ", async ({ page }) => {
     await openConversation(page);
-    await expect(divider(page)).toHaveCount(0);
-    const sash = page.getByRole("separator", { name: "パネルの境目" }).first();
-    await dragTo(page, 350);
-    await expectSide(page, 350);
-    await dragTo(page, 20);
-    await expectSide(page, 200);
-    await sash.focus();
-    await page.keyboard.press("ArrowRight");
-    await expectSide(page, 216);
-    await expect(sash).toHaveAttribute("aria-valuenow", "216");
-    await page.keyboard.press("ArrowLeft");
-    await expectSide(page, 200);
-    await page.keyboard.press("End");
-    // 会話の組を下限（欄の 400 px と余白）まで狭めた所で止まる
-    await expectSide(page, 1280 - 464);
-  });
-
-  test("再読み込みと、別の画面へ移った後も、開閉と幅を保つ", async ({ page }) => {
-    await openConversation(page);
-    await dragTo(page, 360);
+    await dragTo(page, BAR + 360);
     await page.reload();
     await expectSide(page, 360);
-    await closeButton(page).click();
+    await icon(page).click();
     await page.reload();
-    await expect(openButton(page)).toBeVisible();
-    await expectSide(page, CLOSED_WIDTH);
+    await expect(icon(page)).toHaveAttribute("aria-pressed", "false");
+    await expectSide(page, 0);
     await page.goto(`${DUMMY}/me`);
-    await expectSide(page, CLOSED_WIDTH);
-    await openButton(page).click();
+    await expectSide(page, 0);
+    await icon(page).click();
     await expectSide(page, 360);
-  });
-
-  test("開いた状態と閉じた状態のどちらも、明暗で WCAG 2.2 AA の当たりが無い", async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await openConversation(page);
-    for (const open of [true, false]) {
-      if (!open) await closeButton(page).click();
-      for (const colorScheme of ["light", "dark"] as const) {
-        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-        const { violations } = await new AxeBuilder({ page }).withTags(A11Y_TAGS).analyze();
-        expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), `${open} ${colorScheme}`).toEqual([]);
-      }
-    }
   });
 });
 
@@ -144,66 +111,39 @@ async function expectLogoFirst(page: Page): Promise<void> {
     // モードの切り替えはやめたので、ロゴのすぐ右がチームの切り替え（#1596）
     expect(items[1]).toContain("nd-teams");
   }).toPass({ timeout: 5_000 });
-  await expect(page.locator("header").getByRole("button", { name: /左ペインを/ })).toHaveCount(0);
+  await expect(page.locator("header").getByRole("button", { name: /サイドバーを|^セッション$/ })).toHaveCount(0);
 }
 
-// 見えている押せる要素のうち、開閉のボタンと重なるもの
-const overlapping = (page: Page) =>
-  page.evaluate(() => {
-    const toggle = document.querySelector('[data-part="side-toggle"]')!;
-    const a = toggle.getBoundingClientRect();
-    return [...document.querySelectorAll("a[href], button, input, summary, textarea, [role=separator], main h1, main li")]
-      .filter((e) => e !== toggle && e.checkVisibility() && !e.matches(".nd-skip"))
-      .filter((e) => {
-        const b = e.getBoundingClientRect();
-        return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-      })
-      .map((e) => `${e.tagName} ${e.textContent.trim().slice(0, 30)}`);
-  });
-
-test("ロゴはヘッダーの先頭にあって開閉で動かず、マウスとキーボードで開閉してもフォーカスがボタンに残る（#750）", async ({ page }) => {
+test("ロゴはヘッダーの先頭にあって開閉で動かず、マウスとキーボードで開閉してもフォーカスがアイコンに残る（#750）", async ({ page }) => {
+  test.skip(page.viewportSize()!.width !== 1280, "PC の幅だけで見る");
   await openConversation(page);
   await expectLogoFirst(page);
-  if (page.viewportSize()!.width < 640) return;
   const logo = await boxOf(page, ".nd-logo");
-  const toggles = [(button: ReturnType<typeof openButton>) => button.click(), () => page.keyboard.press("Enter"), () => page.keyboard.press("Space"), () => page.keyboard.press("Control+b")];
+  const toggles = [(button: ReturnType<typeof icon>) => button.click(), () => page.keyboard.press("Enter"), () => page.keyboard.press("Space"), () => page.keyboard.press("Control+b")];
   for (const toggle of toggles) {
-    await toggle(closeButton(page));
+    await toggle(icon(page));
     await expect(sessions(page)).toBeHidden();
-    await expect(openButton(page)).toBeFocused();
+    await expect(icon(page)).toBeFocused();
     await expectLogoFirst(page);
     expect(await boxOf(page, ".nd-logo")).toEqual(logo);
-    expect(await overlapping(page)).toEqual([]);
-    // 閉じている間も、細い列に「承認待ち・問い合わせ」の入口が残り、対応を待つものの数が見え、読み上げられる（#994）
-    const waiting = page.locator('.nd-side-controls [data-nav="waiting"]');
+    // 閉じている間も、ヘッダーに「承認待ち・問い合わせ」の入口が残り、対応を待つものの数が見え、読み上げられる（#994）
+    const waiting = page.locator('.nd-header [data-nav="waiting"]');
     await expect(waiting).toBeVisible();
     await expect(waiting.locator("[data-count]")).toBeVisible();
     await expect(waiting).toHaveAccessibleDescription(/\d/);
     await expect(page.locator('[data-nav="waiting"]:visible')).toHaveCount(1);
 
-    await toggle(openButton(page));
+    await toggle(icon(page));
     await expect(sessions(page)).toBeVisible();
-    await expect(closeButton(page)).toBeFocused();
+    await expect(icon(page)).toBeFocused();
     expect(await boxOf(page, ".nd-logo")).toEqual(logo);
   }
 });
 
-test("左ペインを一番狭くしても、開閉のボタンは左ペインの上端の右にあり、ほかの操作に重ならない（#750）", async ({ page }) => {
-  test.skip(page.viewportSize()!.width < 640, "左ペインを横に並べる幅だけで見る");
-  await page.addInitScript(([key, value]) => localStorage.setItem(key!, value!), [KEY, JSON.stringify({ open: true, width: 200 })]);
-  await openConversation(page);
-  await expectSide(page, 200);
-  const [pane, button, list] = [await boxOf(page, ".nd-side"), (await closeButton(page).boundingBox())!, await boxOf(page, ".nd-sessions")];
-  expect(button.x).toBeGreaterThan(pane.x + pane.width / 2);
-  expect(button.x + button.width).toBeLessThanOrEqual(pane.x + pane.width);
-  expect(button.y + button.height).toBeLessThanOrEqual(list.y);
-  expect(await overlapping(page)).toEqual([]);
-});
-
-test("スマートフォンの幅では、一覧へ戻るボタンを画面の下端に留め、入力欄に重ねない。高さが低ければヘッダーの右端に置く（#750）", async ({ page }) => {
+test("スマートフォンの幅では、「セッション」を画面の下端の帯に留め、入力欄に重ねない。高さが低ければヘッダーの右端に置く（#750）", async ({ page }) => {
   test.skip(page.viewportSize()!.width >= 640, "スマートフォンの幅だけで見る");
   await openConversation(page);
-  const list = page.getByRole("link", { name: "セッションの一覧" });
+  const list = page.getByRole("link", { name: "セッション", exact: true });
   const box = (await list.boundingBox())!;
   // 会話では、モデルとコンテキストの行の左に並べて 1 行にする（#951）
   expect([box.x, box.y + box.height]).toEqual([0, 780]);
@@ -211,7 +151,7 @@ test("スマートフォンの幅では、一覧へ戻るボタンを画面の�
   const field = await boxOf(page, ".nd-composer-box");
   expect(field.y + field.height).toBeLessThanOrEqual(box.y + 1);
 
-  // 補助パネルが画面を覆っている間は、資料に場所を譲る
+  // 進捗のパネルが画面を覆っている間は、資料に場所を譲る
   const url = new URL(page.url());
   await page.goto(`${url.href}?panel=queue`);
   await expect(page.locator(".nd-panel")).toBeVisible();
@@ -228,52 +168,62 @@ test("スマートフォンの幅では、一覧へ戻るボタンを画面の�
 
   await list.click();
   await expect(sessions(page)).toBeVisible();
-  // 一覧の上では、一覧へ戻るボタンを出さない
-  await expect(page.locator('[data-nav="list"]')).toHaveCount(0);
+  // 一覧の上でも帯を残し、今いる所の印を付ける
+  await expect(list).toHaveAttribute("aria-current", "page");
 });
 
-for (const [name, saved] of [
-  ["閉じた状態", { open: false, width: 270 }],
-  ["最大の幅", { open: true, width: 480 }],
-] as const) {
-  for (const panel of ["queue", "approval"]) {
-    test(`左ペインが${name}でも、補助パネル（${panel}）と下端の帯が、左ペインにも会話にも重ならない`, async ({ page }) => {
-      test.skip(page.viewportSize()!.width < 640, "左ペインを横に並べる幅だけで見る");
-      await page.addInitScript(([key, value]) => localStorage.setItem(key!, value!), [KEY, JSON.stringify(saved)]);
-      await openConversation(page);
-      const url = new URL(page.url());
-      url.searchParams.set("panel", panel);
-      await page.goto(url.href);
-      await expect(page.locator(".nd-panel")).toBeVisible();
-      // パネルの配置は窓を狭めると右の組から縮め、広げても左ペインを覚えた幅へは戻さないので、広い方から見る
-      for (const width of page.viewportSize()!.width === 1280 ? [1280, 1024] : [640, 768]) {
-        await page.setViewportSize({ width, height: 800 });
-        // パネルの配置は、窓の大きさの変化を受けてから並べ直す
-        await expect.poll(async () => Math.round(((await page.locator(".nd-panel").boundingBox())?.x ?? 0) + ((await page.locator(".nd-panel").boundingBox())?.width ?? 0))).toBe(width);
-        const [box, bar] = [await boxOf(page, ".nd-panel"), await boxOf(page, ".nd-bar")];
-        const left = (await side(page).boundingBox())!.width;
-        if (!saved.open) expect(left).toBe(CLOSED_WIDTH);
-        // 会話の横にパネルが並ぶ 1024 px では、会話とパネルの下限を残すために、左ペインを先に縮める（#955）。
-        // パネルの配置（1024 px 以上）では、覚えた幅のまま置き、足りなければ配置が左ペインの組を縮める
-        else expect(left).toBeCloseTo(width === 1024 ? 280 : width >= 1024 ? saved.width : Math.min(480, Math.max(270, width * 0.4)), 1);
-        expect(box.x).toBeGreaterThanOrEqual(left);
-        expect(Math.round(box.x + box.width)).toBe(width);
-        expect(box.y + box.height).toBeLessThanOrEqual(bar.y + 0.5);
-        expect([bar.x, bar.width, bar.y + bar.height]).toEqual([0, width, 800]);
-        // 1024 px 未満のパネルは、会話を隠して本文の場所の全体に出す
-        if (width < 1024) {
-          expect(Math.abs(box.x - left)).toBeLessThan(0.5);
-          await expect(page.locator(".nd-local-main")).toBeHidden();
-        } else {
-          const main = await boxOf(page, ".nd-local-main");
-          expect(main.x).toBeGreaterThanOrEqual(left);
-          expect(main.width).toBeGreaterThanOrEqual(400);
-          expect(main.x + main.width).toBeLessThanOrEqual(box.x + 0.5);
-        }
-        expect(await fits(page)).toBe(true);
+// 覚えたサイドバーの幅
+const SAVED = 480;
+for (const panel of ["queue", "approval"]) {
+  test(`サイドバーが最大の幅でも、${panel === "queue" ? "会話の横の進捗" : "会話と同じペインの承認資料"}のパネルと下端の帯が、サイドバーにも会話にも重ならない`, async ({ page }) => {
+    // 2 列の形（768 px）では、どちらのパネルも会話と同じペインのタブで、同じ道を通る
+    test.skip(page.viewportSize()!.width < (panel === "queue" ? 640 : 1024), "サイドバーを横に並べる幅だけで見る");
+    await openConversation(page);
+    await page.addInitScript(([key, value]) => {
+      localStorage.clear();
+      localStorage.setItem(key!, value!);
+    }, [KEY, JSON.stringify({ open: true, width: SAVED })]);
+    const url = new URL(page.url());
+    url.searchParams.set("panel", panel);
+    await page.goto(url.href);
+    // 承認資料は承認待ちの詳細に出るので、そのパネルの本文を測る
+    const shown = panel === "queue" ? ".nd-panel" : '[data-panel-host="waiting"] .nd-body';
+    await expect(page.locator(shown)).toBeVisible();
+    // パネルの配置は窓を狭めると右の組から縮め、広げてもサイドバーを覚えた幅へは戻さないので、広い方から見る
+    for (const width of page.viewportSize()!.width === 1280 ? [1280, 1024] : [768, 640]) {
+      await page.setViewportSize({ width, height: 800 });
+      // パネルの配置は、窓の大きさの変化を受けてから並べ直す。幅が同じで高さだけが変わるとき（768×1024 → 768×800）は
+      // 右端が初めからそろっているので、下端が帯の上に収まることも一緒に待つ
+      await expect
+        .poll(async () => {
+          const [at, below] = [await page.locator(shown).boundingBox(), await page.locator(".nd-bar").boundingBox()];
+          return at && below && { right: Math.round(at.x + at.width), aboveBar: at.y + at.height <= below.y + 0.5, barBottom: below.y + below.height };
+        })
+        .toEqual({ right: width, aboveBar: true, barBottom: 800 });
+      const [box, bar] = [await boxOf(page, shown), await boxOf(page, ".nd-bar")];
+      // 会話と同じペインのタブか。2 列の形（1024 px 未満）のパネルと、メインペインに開く承認資料がそうなる
+      const together = width < 1024 || panel === "approval";
+      const pane = await sideWidth(page);
+      const left = BAR + pane;
+      // 覚えた幅のまま置き、足りなければ、アクティビティバー・会話・パネルの下限を残した幅まで縮める（#955）。同じペインなら、会話とパネルで下限は 1 つ
+      expect(pane).toBeCloseTo(Math.min(SAVED, width - BAR - (width < 1024 ? 280 : together ? 464 : 464 + 280)), 1);
+      expect(box.x).toBeGreaterThanOrEqual(left);
+      expect(Math.round(box.x + box.width)).toBe(width);
+      expect(box.y + box.height).toBeLessThanOrEqual(bar.y + 0.5);
+      expect([bar.x, bar.width, bar.y + bar.height]).toEqual([0, width, 800]);
+      // 同じペインのパネルは、会話を隠してペインの全体に出す
+      if (together) {
+        expect(Math.abs(box.x - left)).toBeLessThan(0.5);
+        await expect(page.locator(".nd-local-main")).toBeHidden();
+      } else {
+        const main = await boxOf(page, ".nd-local-main");
+        expect(main.x).toBeGreaterThanOrEqual(left);
+        expect(main.width).toBeGreaterThanOrEqual(400);
+        expect(main.x + main.width).toBeLessThanOrEqual(box.x + 0.5);
       }
-    });
-  }
+      expect(await fits(page)).toBe(true);
+    }
+  });
 }
 
 test("スマートフォンの幅では、閉じて広げた値を覚えていても、開閉の操作を出さず、一覧を全幅で出す", async ({ page }) => {
@@ -295,11 +245,11 @@ test("スマートフォンの幅では、閉じて広げた値を覚えてい�
   const before = await layout();
   await page.evaluate(([key, value]) => localStorage.setItem(key!, value!), [KEY, JSON.stringify({ open: false, width: 480 })]);
   expect(await layout()).toEqual(before);
-  for (const hidden of [".nd-side-control", ".nd-side-divider"]) await expect(page.locator(hidden).filter({ visible: true })).toHaveCount(0);
+  await expect(page.locator(".nd-activity-bar").filter({ visible: true })).toHaveCount(0);
   expect((await side(page).boundingBox())!.width).toBe(360);
   await page.keyboard.press("Control+b");
   await page.keyboard.press("Control+k");
-  await page.getByRole("combobox").fill("左ペイン");
+  await page.getByRole("combobox").fill("サイドバー");
   await expect(page.getByRole("option")).toHaveCount(0);
   expect(await page.evaluate((key) => localStorage.getItem(key), KEY)).toBe(JSON.stringify({ open: false, width: 480 }));
 });

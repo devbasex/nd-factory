@@ -1,14 +1,18 @@
 import { createHash } from "node:crypto";
 import type { HeartbeatQueue, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { connectionCodec, localSessionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { connectionCodec, localSessionCodec, type MachineRow, type MachineStopMark, sessionContainerCodec } from "@nd-factory/contracts/rows/local";
 import type { Id } from "@nd-factory/core/ids";
+import { createLogger, type Logger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
+import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import { containersHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, restedResumes, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate, sessionsResume } from "../../src/modules/local/containers.ts";
+import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
 import { readInputs } from "../../src/modules/local/inputs.ts";
 import { markQueueViewed, queueRunViewed } from "../../src/modules/local/queue-views.ts";
 import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
+import { createMachineHandler } from "../../src/modules/machines/endpoint.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 import { bodyOf, fakeConnections, heartbeatBody, MCH as ENDPOINT_MCH, newEnv, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
@@ -49,6 +53,27 @@ const setup = (options: Parameters<typeof world>[0] = {}) => {
 };
 
 describe("始める・停止・再開・削除", () => {
+  it("休ませている PC と、休ませる指示をまだ受けていない PC では、始める・再開・再起動を machine_stopped で断り、停止はできる（#1769）", async () => {
+    const at = setup();
+    const [running, stopped] = [await at.running(), await at.running()];
+    await at.change("stop", stopped);
+    await at.report(stopped, { kind: "stopped" });
+    const mark: MachineStopMark = { kind: "rest", generation: 3, stopped_at: "2026-12-21T03:30:00.000Z", from: "front", sessions: [], phase: "stopped", left: [] };
+    const stop = (over: Partial<MachineStopMark>) => ({ stop: { mark: { ...mark, ...over }, progress: null, received_at: "2026-12-21T03:30:00.000Z" } });
+    const resting: Partial<MachineRow>[] = [stop({}), stop({ phase: "stopping" }), { stop_wanted: { order: { kind: "rest", order_id: uuid(7), force: false }, at: "2026-12-21T03:30:00.000Z" } }];
+    for (const over of resting) {
+      // つながっていなくても、休ませていることを理由にする
+      at.machine(MCH, OWNER, { containers: "ready", last_heartbeat_at: "2026-01-01T00:00:00.000Z", ...over });
+      expect(await at.create()).toEqual(refusal(409, "machine_stopped"));
+      expect(await at.change("resume", stopped)).toEqual(refusal(409, "machine_stopped"));
+      expect(await at.call(human(OWNER), "session_containers.restart", { machine_id: MCH, session_id: running }, false)).toEqual(refusal(409, "machine_stopped"));
+    }
+    expect(await at.change("stop", running)).toMatchObject({ ok: true });
+    // 戻している途中は、もう休ませていない
+    at.machine(MCH, OWNER, { containers: "ready", ...stop({ phase: "starting" }) });
+    expect(await at.create()).toMatchObject({ ok: true });
+  });
+
   it("始めると指示が残り、段階が一覧に出て、終わると動いている状態になる", async () => {
     const at = setup();
     const session = await at.created();
@@ -106,6 +131,18 @@ describe("始める・停止・再開・削除", () => {
     await at.change("resume", session);
     await at.report(session, { kind: "running" });
     expect((await at.list())[0]).not.toHaveProperty("project_image");
+  });
+
+  it("サイドカーを起こせず Docker の無いまま始めた理由を一覧に返し、次に起こせて始めたら消す（#2837）", async () => {
+    const at = setup();
+    const session = await at.created();
+    await at.report(session, { kind: "running", docker_problem: "newuidmap: Operation not permitted" });
+    expect(await at.list()).toMatchObject([{ state: "running", docker_problem: "newuidmap: Operation not permitted" }]);
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped" });
+    await at.change("resume", session);
+    await at.report(session, { kind: "running" });
+    expect((await at.list())[0]).not.toHaveProperty("docker_problem");
   });
 
   it("止めて、再開する。同じ指示の 2 回目は何も書かない", async () => {
@@ -215,10 +252,10 @@ describe("始める・停止・再開・削除", () => {
 
 describe("再起動（#1494）", () => {
   // nd ランタイムの知らせ。エンドポイントと同じく持ち主を添える（再開の照らしに使う）
-  const reportAs = async (at: ReturnType<typeof setup>, session_id: string, over: object) => {
+  const reportAs = async (at: ReturnType<typeof setup>, session_id: string, over: object, log?: Logger) => {
     const generation = (await at.instructions()).find((i) => i.session_id === session_id)?.generation ?? 1;
     const notice = { userId: OWNER, clock: at.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem(at, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds }) };
-    return sessionReportsCreate(at.db, MCH, [{ session_id, generation, ...over } as SessionReport], at.now.ms, undefined, notice);
+    return sessionReportsCreate(at.db, MCH, [{ session_id, generation, ...over } as SessionReport], at.now.ms, undefined, notice, log);
   };
   const restart = (at: ReturnType<typeof setup>, session_id: string, principal = human(OWNER)) => at.call(principal, "session_containers.restart", { machine_id: MCH, session_id }, false);
 
@@ -240,6 +277,31 @@ describe("再起動（#1494）", () => {
     expect(await at.list()).toMatchObject([{ state: "running" }]);
   });
 
+  it("止める支度の段階の知らせが続いても再起動の途中のままで、止まった知らせを受けたら再開を指示する（#2097）", async () => {
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    for (const step of ["settle", "handoff", "push", "stop"]) {
+      expect(await reportAs(at, session, { kind: "step", step })).toEqual(["recorded"]);
+      expect(await at.list()).toMatchObject([{ state: "stopping", step, restarting: true }]);
+    }
+    await reportAs(at, session, { kind: "stopped" });
+    expect(await at.instructions()).toMatchObject([{ kind: "start", generation: 3 }]);
+    expect(await at.list()).toMatchObject([{ state: "resuming", step: "image", problem: null }]);
+    expect((await at.list())[0]).not.toHaveProperty("restarting");
+  });
+
+  it("支度の段階の知らせの後に停止を押しても、再起動を取りやめた理由を残す（#2097）", async () => {
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    await reportAs(at, session, { kind: "step", step: "settle" });
+    await at.change("stop", session);
+    await reportAs(at, session, { kind: "stopped" });
+    expect(await at.list()).toMatchObject([{ state: "stopped", problem: { code: "restart_cancelled" } }]);
+    expect(await at.instructions()).toEqual([]);
+  });
+
   it("再起動で止めたときの支度の残りは、再開した後も一覧に残す（#1494）", async () => {
     const at = setup();
     const session = await at.running();
@@ -258,13 +320,63 @@ describe("再起動（#1494）", () => {
     expect(await at.list()).toMatchObject([{ state: "stopping" }]);
     expect((await at.list())[0]).not.toHaveProperty("restarting");
     await reportAs(at, stopped, { kind: "stopped" });
-    expect(await at.list()).toMatchObject([{ state: "stopped", problem: null }]);
+    expect(await at.list()).toMatchObject([{ state: "stopped", problem: { code: "restart_cancelled" } }]);
     expect(await at.instructions()).toEqual([]);
+    // 「再開」で起動し、取りやめた理由は消える
+    await at.change("resume", stopped);
+    expect(await at.list()).toMatchObject([{ state: "resuming", problem: null }]);
+    await reportAs(at, stopped, { kind: "running" });
+    // 再起動でない停止には、理由を残さない
+    await at.change("stop", stopped);
+    await reportAs(at, stopped, { kind: "stopped" });
+    expect(await at.list()).toMatchObject([{ state: "stopped", problem: null }]);
 
     const deleted = await at.running();
     await restart(at, deleted);
     expect(await at.change("delete", deleted)).toMatchObject({ ok: true, item: { state: "deleting" } });
     expect(at.table.row("local", { pk: `MACHINE#${MCH}`, sk: `CONTAINER#${deleted}` })).not.toHaveProperty("restart_at");
+  });
+
+  it("再起動を取りやめた後に強制停止へ切り替えても、取りやめた理由を残す（#1908）", async () => {
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    await at.change("stop", session);
+    await at.change("stop", session, { force: true });
+    await reportAs(at, session, { kind: "stopped" });
+    expect(await at.list()).toMatchObject([{ state: "stopped", problem: { code: "restart_cancelled" } }]);
+  });
+
+  type At = ReturnType<typeof setup>;
+  it.each([
+    ["取りやめ", async (at: At, id: string) => void (await at.change("stop", id)), { kind: "stopped" }, { reason: "restart_cancelled" }],
+    ["止める指示の失敗", async () => undefined, { kind: "failed", step: "stop", problem: { code: "stop_failed", text: "docker stop" } }, { reason: "stop_failed" }],
+    ["再開の断り", async (at: At) => void (await at.use(TEAM, "off_keep")), { kind: "stopped" }, { reason: "resume_refused", detail: "team_not_enabled" }],
+  ])("再起動が再開まで進まずに終わったら、理由をログに残す: %s（#1908）", async (_name, meanwhile, ending, expected) => {
+    const lines: string[] = [];
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    await meanwhile(at, session);
+    await reportAs(at, session, ending, createLogger({ request_id: "req-1", fn: "api", endpoint: "machine" }, (line) => lines.push(line)));
+    const { machine_id, session_id, level, force, reason, detail } = JSON.parse(lines[0] ?? "{}");
+    expect({ count: lines.length, machine_id, session_id, level, force, reason, detail }).toEqual({ count: 1, machine_id: MCH, session_id: session, level: "warn", force: false, detail: undefined, ...expected });
+    // コマンドの出力は載せない
+    expect(lines.join()).not.toContain("docker stop");
+  });
+
+  it("再開まで進んだ再起動と、再起動でない停止では、ログに残さない（#1908）", async () => {
+    const lines: string[] = [];
+    const log = createLogger({ request_id: "req-1", fn: "api", endpoint: "machine" }, (line) => lines.push(line));
+    const at = setup();
+    const session = await at.running();
+    await restart(at, session);
+    await reportAs(at, session, { kind: "step", step: "settle" }, log);
+    await reportAs(at, session, { kind: "stopped" }, log);
+    await reportAs(at, session, { kind: "running" }, log);
+    await at.change("stop", session);
+    await reportAs(at, session, { kind: "stopped" }, log);
+    expect(lines).toEqual([]);
   });
 
   it("止める段で失敗したら、再開せずに失敗の段階と理由を残す", async () => {
@@ -332,6 +444,14 @@ describe("満杯で Docker が止まる前に動いていたセッションの�
     expect(await at.list()).toMatchObject([{ state: "resuming", problem: null }]);
     expect(await ask(at, session)).toEqual({ settled: [session], started: false });
     expect(await at.instructions()).toMatchObject([{ kind: "start", generation: 2 }]);
+  });
+
+  it("休ませる指示と並んだら、済んだと返さず、断った理由も残さない（戻すときに再開する。#1769）", async () => {
+    const at = setup();
+    const session = await fallen(at);
+    at.machine(MCH, OWNER, { containers: "ready", stop_wanted: { order: { kind: "rest", order_id: uuid(7), force: false }, at: "2026-12-21T03:30:00.000Z" } });
+    expect(await ask(at, session)).toEqual({ settled: [], started: false });
+    expect(await at.list()).toMatchObject([{ state: "stopped", problem: null }]);
   });
 
   it("人が止めたセッションは再開しない。止まった後に人が再開して止め直したものも同じ", async () => {
@@ -896,10 +1016,11 @@ describe("ハートビート", () => {
 
   it("動いているセッションに、値を含まないプロジェクトの設定の写しを返す。シークレットとクラウドは、そのセッションに渡すものだけ（#1143）", async () => {
     const at = setup({ encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }) });
-    const secret = async (name: string, value: string) => (await at.call(human(OWNER), "secrets.create", { holder: "project", project_id: PRJ, name, kind: "env", delivery: "ask", value, description: "社内のレジストリ" })).item["secret_id"] as never;
+    const secret = async (name: string, value: string, over: object = { description: "社内のレジストリ" }) => (await at.call(human(OWNER), "secrets.create", { holder: "project", project_id: PRJ, name, kind: "env", delivery: "ask", value, ...over })).item["secret_id"] as never;
     const given = await secret("ACME_TOKEN", "acme-secret-value-1");
+    const slack = await secret("SLACK_BOT_TOKEN", "acme-secret-value-3", { tool: "slack" });
     await secret("ACME_OTHER", "acme-secret-value-2");
-    at.session({ secret_ids: [given], clouds: ["aws"] });
+    at.session({ secret_ids: [given, slack], clouds: ["aws"] });
     const projects = await sessionProjects(at.db, OWNED);
     expect(projects).toEqual([
       {
@@ -912,7 +1033,10 @@ describe("ハートビート", () => {
             { github_repo: "acme/api", primary: false },
             { github_repo: "acme/docs", primary: false },
           ],
-          secrets: [{ name: "ACME_TOKEN", kind: "env", description: "社内のレジストリ" }],
+          secrets: [
+            { name: "ACME_TOKEN", kind: "env", description: "社内のレジストリ" },
+            { name: "SLACK_BOT_TOKEN", kind: "env", description: null, label: "Slack の Bot User OAuth Token" },
+          ],
           clouds: ["aws"],
         },
       },
@@ -974,6 +1098,29 @@ describe("ハートビート", () => {
     const own = await at.running();
     seed(at);
     expect(await sessionNumberLists(at.db, OWNED)).toEqual([{ session_id: own, numbers: { short_id: 1, sessions: [] } }]);
+  });
+
+  it("ミッションのセッションには、持ち主の席のあるすべてのチームのセッションを載せ、開発のセッションと相談には、同じ組のほかにミッションのセッションだけを載せる（#2080・#2426）", async () => {
+    const at = setup();
+    const MINE = `ses_${uuid(0x87)}` as Id<"ses">;
+    const CONSULT = `ses_${uuid(0x88)}` as Id<"ses">;
+    const DEV = `ses_${uuid(0x89)}` as Id<"ses">;
+    const consultation = { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: false };
+    at.session({ session_id: MINE, consultation: { ...consultation, mission: true } as never, short_id: 1 });
+    at.session({ session_id: CONSULT, consultation: consultation as never, short_id: 2 });
+    at.session({ session_id: DEV, short_id: 3 });
+    at.session({ session_id: `ses_${uuid(0x8a)}` as Id<"ses">, machine_id: MCH2, short_id: 4, state: "stopped" });
+    at.session({ session_id: `ses_${uuid(0x8b)}` as Id<"ses">, machine_id: MEMBER_MCH, short_id: 5 });
+    at.session({ session_id: `ses_${uuid(0x8c)}` as Id<"ses">, state: "deleting", short_id: 6 });
+    // 席の無いチームのものは、止まっていても載せない
+    at.session({ session_id: `ses_${uuid(0x8d)}` as Id<"ses">, project_id: OTHER_PRJ, team_id: OTHER_TEAM, state: "stopped", short_id: 7 });
+    const listed = async () => Object.fromEntries((await sessionNumberLists(at.db, OWNED)).map(({ session_id, numbers }) => [session_id, numbers.sessions.map(({ short_id, state }) => [short_id, state])]));
+    expect(await listed()).toEqual({ [MINE]: [[4, "stopped"], [3, "running"], [2, "running"]], [CONSULT]: [[1, "running"]], [DEV]: [[4, "stopped"], [1, "running"]] });
+    // 席の無いチームのミッションは、開発のセッションにも載せない
+    at.session({ session_id: `ses_${uuid(0x8e)}` as Id<"ses">, project_id: OTHER_PRJ, team_id: OTHER_TEAM, consultation: { ...consultation, mission: true } as never, state: "stopped", short_id: 8 });
+    expect((await listed())[DEV]).toEqual([[4, "stopped"], [1, "running"]]);
+    at.seat(OTHER_TEAM, OWNER, "member");
+    expect(await listed()).toEqual({ [MINE]: [[8, "stopped"], [7, "stopped"], [4, "stopped"], [3, "running"], [2, "running"]], [CONSULT]: [[8, "stopped"], [1, "running"]], [DEV]: [[8, "stopped"], [4, "stopped"], [1, "running"]] });
   });
 
   it("止まっているセッションと、持ち主の席が無いチームのセッションには、短いセッション ID の一覧を返さない（#989）", async () => {
@@ -1070,6 +1217,40 @@ describe("ハートビート", () => {
     expect([reported.statusCode, bodyOf(reported)["results"]]).toEqual([200, ["closed"]]);
   });
 
+  it("HTTP の経路でも、再起動が再開まで進まずに終わった理由が、要求の ID の付いたログに残る（#1908）", async () => {
+    const lines: string[] = [];
+    const e = await newEnv();
+    const at = { ...e, handler: createMachineHandler({ ...e.deps, logFor: (context) => createLogger(context, (line) => lines.push(line)) }, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) };
+    const session_id = `ses_${uuid(1)}` as const;
+    const time = new Date(T0).toISOString();
+    e.table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: ENDPOINT_MCH, session_id, project_id: PRJ, team_id: TEAM, repository: "acme/web", branch: null, state: "stopping", step: "stop", problem: { code: "restart_cancelled", text: "" }, unsaved: null, generation: 2, instruction: "stop", confirmed: null, created_at: time, updated_at: time } as never));
+    const heartbeat = await send(at, { body: heartbeatBody({}, e.key) });
+    const reported = await send(at, { path: "/v1/machine/session_reports/create", body: { reports: [{ session_id, generation: 2, kind: "stopped" }] }, token: bodyOf(heartbeat)["token"] as string, nonce: serverNonceOf(heartbeat) });
+    expect([reported.statusCode, bodyOf(reported)["results"]]).toEqual([200, ["recorded"]]);
+    expect(lines.map((line) => JSON.parse(line)).filter((line) => line.reason !== undefined)).toMatchObject([{ request_id: expect.any(String), endpoint: "machine", session_id, reason: "restart_cancelled" }]);
+    // 知らせで状態が変わったことを、操作の名前と変わる前と後だけで残す（#2886）
+    const changes = lines.filter((line) => line.includes("state_from"));
+    expect(changes.map((line) => JSON.parse(line))).toMatchObject([{ operation: "machine.session_reports.create", state_from: "stopping", state_to: "stopped" }]);
+    expect(changes.join("\n")).not.toMatch(/(ses|mch|usr)_/);
+    // 読む・書くと結果は、終わりの行が持つ
+    expect(lines.map((line) => JSON.parse(line)).filter((line) => line.read_units !== undefined)).toMatchObject([{ operation: "machine.heartbeats.create" }, { operation: "machine.session_reports.create", access: "write", outcome: "ok" }]);
+  });
+
+  it("人の操作で状態が変わると、操作の名前と変わる前と後の行が残り、状態の変わらない書き込みでは残らない（#2886）", async () => {
+    const lines: string[] = [];
+    const at = setup({ logSink: (line) => lines.push(line) });
+    const session = await at.running();
+    const changes = () => lines.filter((line) => line.includes("state_from"));
+    expect(await at.call(human(OWNER), "session_containers.rename", { machine_id: MCH, session_id: session, name: "acme" }, false)).toMatchObject({ ok: true });
+    expect(changes()).toEqual([]);
+    expect(await at.change("stop", session)).toMatchObject({ ok: true });
+    expect(changes().map((line) => JSON.parse(line))).toMatchObject([{ operation: "session_containers.stop", state_from: "running", state_to: "stopping" }]);
+    expect(changes().join("\n")).not.toMatch(/(ses|mch|usr)_/);
+    // 断った要求では残らない
+    expect(await at.change("stop", `ses_${uuid(999)}`)).toMatchObject({ ok: false });
+    expect(changes()).toHaveLength(1);
+  });
+
   it("PC 本体のストレージの空きを測れていないことを machines.list に出し、測れるようになって載らなくなったら消す（#1902）", async () => {
     const e = await newEnv();
     const shown = () => machineView(e.table.rows("local").find((r) => String(r["sk"]).startsWith("MACHINE#")) as never, localLimitsOf({}), T0).storage_unmeasured;
@@ -1077,6 +1258,25 @@ describe("ハートビート", () => {
     expect([first.statusCode, shown()]).toEqual([200, true]);
     const next = await send(e, { body: heartbeatBody({}), token: bodyOf(first)["token"] as string, nonce: serverNonceOf(first) });
     expect([next.statusCode, shown()]).toEqual([200, false]);
+  });
+
+  it("同梱の Node.js へ移れていない理由を machines.list に出し、移れて載らなくなったら消す（#2114）", async () => {
+    const e = await newEnv();
+    const shown = () => machineView(e.table.rows("local").find((r) => String(r["sk"]).startsWith("MACHINE#")) as never, localLimitsOf({}), T0).node_switch_problem;
+    const first = await send(e, { body: heartbeatBody({ paused: true, node_switch_problem: "rolled_back" }, e.key) });
+    expect([first.statusCode, shown()]).toEqual([200, "rolled_back"]);
+    const next = await send(e, { body: heartbeatBody({}), token: bodyOf(first)["token"] as string, nonce: serverNonceOf(first) });
+    expect([next.statusCode, shown()]).toEqual([200, null]);
+  });
+
+  it("起動の設定を自分で管理している PC の、Node.js を替える先を machines.list に出し、載らなくなったら消す（#2202）", async () => {
+    const e = await newEnv();
+    const shown = () => machineView(e.table.rows("local").find((r) => String(r["sk"]).startsWith("MACHINE#")) as never, localLimitsOf({}), T0).own_service;
+    const own = { node_path: "/home/acme/.local/state/nd-runtime/node/current/bin/node" };
+    const first = await send(e, { body: heartbeatBody({ paused: true, node_switch_problem: "service_missing", own_service: own }, e.key) });
+    expect([first.statusCode, shown()]).toEqual([200, own]);
+    const next = await send(e, { body: heartbeatBody({}), token: bodyOf(first)["token"] as string, nonce: serverNonceOf(first) });
+    expect([next.statusCode, shown()]).toEqual([200, null]);
   });
 
   it("PC 本体のストレージの段階と空きを、一時停止の間も受けてマシンの行に残し、載せない前の版の nd ランタイムからは前の値を保つ（disk-space.md）", async () => {
@@ -1139,6 +1339,27 @@ describe("セッションのキュー", () => {
     expect(await since()).toBe(first);
     await queuesHeartbeat(at.db, MCH, [{ session_id: a, queue: release("検査が落ちた") }], at.now.ms);
     expect(await since()).toBe(new Date(at.now.ms).toISOString());
+  });
+
+  it("題の無い新しい値が届いても、前に届いた題を消さない。計画から消えて実行だけになっても引き継ぐ（#2277）", async () => {
+    const at = setup();
+    const a = (await at.running()) as Id<"ses">;
+    const run = (issue: number, title: string | null) => ({ repo: "web", issue, title, result: "done", step: null, reason: null, pr: null, usd: 0, started_at: null, updated_at: "2026-01-02T00:00:00.000Z", steps: null });
+    const item = (name: string, title: string | null) => ({ ...queueOf(name).items[0]!, title });
+    const send = async (queue: Partial<HeartbeatQueue["queue"]>) => {
+      await queuesHeartbeat(at.db, MCH, [{ session_id: a, queue: { ...queueOf("#1"), items: [], ...queue } }], at.now.ms);
+      const stored = (await read(at, a)).items[0]!["queue"] as HeartbeatQueue["queue"];
+      return [stored.items.map((i) => i.title), stored.runs.map((r) => r.title)];
+    };
+    await send({ items: [item("#1", "計画の題")], runs: [run(2, "実行の題")] });
+    expect(await send({ runs: [run(1, null), run(2, null), run(3, null)] })).toEqual([[], ["計画の題", "実行の題", null]]);
+    // 新しい題が届けば、それに替える
+    expect(await send({ items: [item("#1", null), item("#2", "直した題")] })).toEqual([["計画の題", "直した題"], []]);
+    // 管理先が Redmine と分かった行には、前に GitHub から読んだ題を引き継がない（#2357）。チケットの題は引き継ぐ
+    const tracker = { kind: "redmine" as const, url: "https://redmine.example.com" };
+    expect(await send({ items: [{ ...item("#1", null), tracker }], runs: [{ ...run(2, null), tracker }] })).toEqual([[null], [null]]);
+    await send({ items: [{ ...item("#1", "チケット 1"), tracker }], runs: [{ ...run(2, "チケット 2"), tracker }] });
+    expect(await send({ runs: [{ ...run(1, null), tracker }, { ...run(2, null), tracker: { ...tracker, url: null } }] })).toEqual([[], ["チケット 1", "チケット 2"]]);
   });
 
   // 現状固定テスト（#1384 のリファクタリング）: 本人のマシンの 1 つのセッションを引けないときは、無いときと同じに空を返す
@@ -1472,7 +1693,7 @@ describe("キューの失敗を会話へ自動で頼む（#1084・#1330・#1507�
     const listed = async () => (await w.read(human(OWNER), "session_queues.list", { machine_id: MCH, session_id: SES })).items[0]!["asked"];
     return { ...w, send, beat, asks, audits, listed };
   };
-  const text = (reason: string, digest = digestOf("#102", reason)) => `${ask(reason)}\n画面にはまだ出していません。人の判断か作業が必要なときだけ、次のコマンドで人へ回してください。20 分のうちに直らなければ、そのまま人へ出ます。\n- nd-approvals escalate-failure ${digest} --reason <人へ回す理由> --todo <人がすること>`;
+  const text = (reason: string, digest = digestOf("#102", reason)) => `${ask(reason)}\nフロントにはまだ出していません。人の判断か作業が必要なときだけ、次のコマンドで人へ回してください。20 分のうちに直らなければ、そのまま人へ出ます。\n- nd-approvals escalate-failure ${digest} --reason <人へ回す理由> --todo <人がすること>`;
   const digestOf = (name: string, reason: string | null) => createHash("sha256").update(JSON.stringify(["web", name, reason])).digest("hex");
   const ask = (reason: string) => `「web#102 一覧の並び順を直す」が止まっています。\n理由: ${reason}\n記録: web の ndf run --status\n原因を調べて、人に問わずにオーガナイザーの権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。`;
 

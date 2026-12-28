@@ -99,9 +99,9 @@ const OUTPUT = `<span class="g">dev@nd-s3</span>:<span class="b">/work/acme-web<
 
 const NOTICES = {
   stopped: ["セッションが止まっています。再開すると開けます", "再開"],
-  offline: ["つながっていません。つながると開けます", ""],
-  pcoffline: ["PC がつながっていません", "所有PC の状態を見る"],
-  denied: ["ターミナルは PC の持ち主だけが開けます", ""],
+  offline: ["オフラインです。オンラインになると開けます", ""],
+  pcoffline: ["PC と接続していません。PC と接続すると開けます", "PC の設定"],
+  denied: ["ターミナルは PC のオーナーだけが開けます", ""],
   ended: ["シェルが終わりました（終了コード 0）", "新しいシェルを開く"],
 };
 
@@ -117,7 +117,7 @@ function termBody(scene) {
 function bar(scene) {
   if (scene === "paste") return `<div class="bar" data-paste><span>3 行を貼り付けます。改行ごとに実行されます</span>
 <button class="pri" data-act="paste-run">貼り付ける</button><button data-act="paste-one">1 行にする</button><button data-act="paste-cancel">やめる</button></div>`;
-  if (scene === "reconnect") return `<div class="bar" data-reconnect><span>つなぎ直しています…（シェルは 15 分まで続きから使えます）</span></div>`;
+  if (scene === "reconnect") return `<div class="bar" data-reconnect><span>接続し直しています…（シェルは 15 分まで続きから使えます）</span></div>`;
   return "";
 }
 
@@ -125,7 +125,7 @@ const KEYS = ["Esc", "Tab", "Ctrl", "↑", "↓", "←", "→", "|", "~", "/"];
 
 function group(scene) {
   const tabList = tabs.map((tab) => `<div class="tab" role="tab" aria-selected="${tab.id === selected}" data-tab="${tab.id}">${tab.title}<small>acme/web</small><button class="x" aria-label="${tab.title}を閉じる" data-close="${tab.id}">×</button></div>`).join("");
-  return `<section class="group" aria-label="ターミナルの組">
+  return `<section class="group" aria-label="ターミナルペイン">
 <div class="tabs" role="tablist">${tabList}<button class="more" aria-label="ターミナルの操作" title="コピー・貼り付け・検索・読み上げに合わせる・閉じる">⋯</button></div>
 ${tabs.length === 0 ? `<div class="notice"><p>ターミナルはありません</p></div>` : termBody(scene)}
 <div>${bar(scene)}<div class="keys" aria-label="足りないキー">${KEYS.map((key) => `<button data-key="${key}" ${key === "Ctrl" ? `aria-pressed="${ctrl}"` : ""}>${key}</button>`).join("")}</div></div>

@@ -72,7 +72,7 @@ test("つながらない間に開き直しても、最後に受け取ったテ�
   await expect(page.locator("[data-theme]")).toHaveCount(2);
   await page.getByRole("link", { name: DETAIL.name }).click();
   await expect(main(page).locator('[data-section="decisions"]')).toContainText("送るのは担当者にする");
-  // テーマの画面を直に開き直しても読める
+  // テーマのページを直に開き直しても読める
   await page.reload();
   await expect(main(page).locator('[data-section="undecided"]')).toContainText("効果を何で見るか");
   expect(world.calls).toHaveLength(before);

@@ -12,7 +12,7 @@ import { useTicker } from "../shared/poll.ts";
 
 const REDRAW_MS = 30_000;
 
-/** 画面の今の時刻。読み出しが止まっている間（オフラインなど）も古さの表示が進むよう、見えている間は描き直す */
+/** フロントの今の時刻。読み出しが止まっている間（オフラインなど）も古さの表示が進むよう、見えている間は描き直す */
 export function useStatusNow(clock: Clock): number {
   useStatusTick();
   return clock.epochMs();

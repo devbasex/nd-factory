@@ -3,6 +3,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PollingShownContext, useForegroundPolling } from "../src/screens/shared/foreground-polling.ts";
+import { useShownReload } from "../src/screens/shared/visible-reload.ts";
+import type { ScreenIo } from "../src/app/operations.ts";
+import { RELOAD_INTERVAL_MS } from "../src/offline/sync.ts";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -17,8 +20,8 @@ const setVisibility = (next: "visible" | "hidden") => {
 type Probe = { lastReadAt: number | null; online: boolean };
 const probe: Probe = { lastReadAt: null, online: true };
 
-function Harness({ read }: { read: () => Promise<void> }) {
-  const result = useForegroundPolling(read, 2000);
+function Harness({ read, hiddenToo }: { read: () => Promise<void>; hiddenToo: boolean }) {
+  const result = useForegroundPolling(read, 2000, hiddenToo);
   probe.lastReadAt = result.lastReadAt;
   probe.online = result.online;
   return null;
@@ -26,13 +29,13 @@ function Harness({ read }: { read: () => Promise<void> }) {
 
 let unmount: (() => void) | null = null;
 let showPanel: (shown: boolean) => void = () => {};
-function mount(read: () => Promise<void>, shown = true) {
+function mount(read: () => Promise<void>, shown = true, hiddenToo = false) {
   const host = document.createElement("div");
   const root = createRoot(host);
   const render = (value: boolean) =>
     root.render(
       <PollingShownContext value={value}>
-        <Harness read={read} />
+        <Harness read={read} hiddenToo={hiddenToo} />
       </PollingShownContext>,
     );
   act(() => render(shown));
@@ -132,6 +135,37 @@ describe("useForegroundPolling", () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it("読み出しの途中で visible に戻ったら、その読み出しが終わった後に、間隔を待たずにもう 1 回だけ読む", async () => {
+    const finishes: (() => void)[] = [];
+    const read = vi.fn(() => new Promise<void>((resolve) => void finishes.push(resolve)));
+    mount(read);
+    await advance(0);
+    setVisibility("visible");
+    setVisibility("visible");
+    await advance(0);
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => finishes[0]?.());
+    expect(read).toHaveBeenCalledTimes(2);
+    await act(async () => finishes[1]?.());
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("読み出しの途中で visible に戻っても、終わる前に hidden にするかアンマウントすれば、もう 1 回は読まない", async () => {
+    for (const leave of [() => setVisibility("hidden"), () => unmount?.()]) {
+      state = "visible";
+      let finish: () => void = () => {};
+      const read = vi.fn(() => new Promise<void>((resolve) => void (finish = resolve)));
+      mount(read);
+      await advance(0);
+      setVisibility("visible");
+      leave();
+      await act(async () => finish());
+      expect(read).toHaveBeenCalledTimes(1);
+      unmount?.();
+      unmount = null;
+    }
+  });
+
   it("読み出しの失敗で止まらず、online が偽になる", async () => {
     const read = vi.fn(async () => {
       throw new Error("回線");
@@ -169,5 +203,46 @@ describe("useForegroundPolling", () => {
     showPanel(false);
     await advance(6000);
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("中身をほかのパネルに出している読み出し（hiddenToo）は、置いた欄が見えなくても間隔で読む。ページが見えない間は止める", async () => {
+    const read = vi.fn(async () => {});
+    mount(read, false, true);
+    await advance(2000);
+    expect(read).toHaveBeenCalledTimes(2);
+    setVisibility("hidden");
+    await advance(6000);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("useShownReload", () => {
+  const Reloading = ({ reload }: { reload: () => void }) => {
+    useShownReload(reload, { online: () => true } as ScreenIo);
+    return null;
+  };
+
+  it("欄が見えていない間は読まず、見えるようになったらすぐ 1 回読んで、間隔ごとに続ける", async () => {
+    const reload = vi.fn();
+    const root = createRoot(document.createElement("div"));
+    unmount = () => act(() => root.unmount());
+    const render = (shown: boolean) =>
+      act(() =>
+        root.render(
+          <PollingShownContext value={shown}>
+            <Reloading reload={reload} />
+          </PollingShownContext>,
+        ),
+      );
+    render(true);
+    await advance(RELOAD_INTERVAL_MS);
+    expect(reload).toHaveBeenCalledTimes(1);
+    render(false);
+    await advance(RELOAD_INTERVAL_MS * 3);
+    expect(reload).toHaveBeenCalledTimes(1);
+    render(true);
+    expect(reload).toHaveBeenCalledTimes(2);
+    await advance(RELOAD_INTERVAL_MS);
+    expect(reload).toHaveBeenCalledTimes(3);
   });
 });

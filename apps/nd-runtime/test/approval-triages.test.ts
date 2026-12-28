@@ -1,13 +1,14 @@
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessions";
 import { createClock } from "@nd-factory/core/clock";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createTriageQueue, ndApprovalsTriageCommand, outcomeOf, type PlacedTriage, readTriages, relayOf, writeTriageOutcome } from "../src/approval-triages.ts";
+import { createTriageQueue, ndApprovalsTriageCommand, outcomeOf, type PlacedTriage, readRelay, relayOf, triagesOf, writeTriageOutcome } from "../src/approval-triages.ts";
 import { ndApprovalsCommand } from "../src/approvals-preview.ts";
 import type { CommandRunner } from "../src/command.ts";
 import type { Io } from "../src/io.ts";
-import { issuerOf, type PlaceApprovals, sessionApprovalDue, type SessionPlace } from "../src/session-approvals.ts";
+import { issuerOf, sessionApprovalDue, type SessionPlace } from "../src/session-approvals.ts";
 
 // オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」、#1385）。
 // コンテナの中の `nd-approvals answer|escalate|withdraw` が共有の場所へ返しを書き、nd ランタイムが API へ送って結果を書き戻すまで
@@ -245,23 +246,38 @@ describe("捌きの控え（#1447）", () => {
 describe("nd ランタイムが返しを受け渡す", () => {
   /** コンテナの中の偽のコマンド。sh の打ち方を残し、決めた出力を返す */
   function placeWith(stdout: string, ndf: CommandRunner = async () => ({ code: 0, stdout: "{}", stderr: "" })) {
-    const calls: { command: string; args: readonly string[] }[] = [];
+    const calls: { command: string; args: readonly string[]; input: string | undefined }[] = [];
     const place: SessionPlace = {
       container_id: SESSION as SessionPlace["container_id"],
-      run: (command) => async (args) => {
-        calls.push({ command, args });
+      run: (command) => async (args, opts) => {
+        calls.push({ command, args, input: opts?.input });
         return command === "ndf" ? await ndf(args) : { code: 0, stdout, stderr: "" };
       },
     };
     return { place, calls };
   }
   const REQUEST_ID = "01890a5d-ac96-474b-8cce-000000000001";
-  const line = (item: object, id = REQUEST_ID) => `${id}.request\t${JSON.stringify({ request_id: id, digest: DIGEST, ...item })}`;
+  const line = (item: object, id = REQUEST_ID) => `triages/${id}.request\t${JSON.stringify({ request_id: id, digest: DIGEST, ...item })}`;
 
   it("コンテナの結果の無い返しを読み、そのコンテナのものとして送る形にする。形の違う行と名前の合わない行は読まない", async () => {
-    const { place, calls } = placeWith([line({ action: "withdraw", reason: "x" }), line({ action: "nope" }, "01890a5d-ac96-474b-8cce-000000000002"), `${REQUEST_ID}.request\t{`, "壊れた行"].join("\n"));
-    expect(await readTriages(place)).toEqual([{ request_id: REQUEST_ID, container_id: SESSION, digest: DIGEST, action: "withdraw", reason: "x" }]);
-    expect(calls[0]?.args.at(-1)).toBe(`/nd-relay/${SESSION}/triages`);
+    const { place, calls } = placeWith([line({ action: "withdraw", reason: "x" }), line({ action: "nope" }, "01890a5d-ac96-474b-8cce-000000000002"), `triages/01890a5d-ac96-474b-8cce-000000000003.request\t{`, "壊れた行"].join("\n"));
+    expect(triagesOf(await readRelay(place))).toEqual([{ request_id: REQUEST_ID, container_id: SESSION, digest: DIGEST, action: "withdraw", reason: "x" }]);
+    expect(calls[0]?.args.at(-1)).toBe(`/nd-relay/${SESSION}`);
+  });
+
+  it("どの置き場の依頼と、待っている質問と承認の印も、1 回のコマンドで読む。ほかの置き場の依頼は返しにしない", async () => {
+    const other = "01890a5d-ac96-474b-8cce-000000000002";
+    const { place, calls } = placeWith([line({ action: "withdraw", reason: "x" }), `storage/${other}.request\t{"request_id":"${other}"}`, "mark\t123 45", ""].join("\n"));
+    const reading = await readRelay(place);
+    expect(calls).toHaveLength(1);
+    expect(reading.mark).toBe("123 45");
+    expect([...reading.requests.keys()]).toEqual(["triages", "storage"]);
+    expect(triagesOf(reading)).toHaveLength(1);
+  });
+
+  it("コンテナを読めなければ、依頼は無く、印は分からない", async () => {
+    const place: SessionPlace = { container_id: SESSION as SessionPlace["container_id"], run: () => async () => ({ code: 1, stdout: "mark\t1 2", stderr: "" }) };
+    expect(await readRelay(place)).toEqual({ container_id: SESSION, requests: new Map(), mark: null });
   });
 
   it("同じ返しを 2 回送らず、結果を書いた返しは読み直しても足さない", () => {
@@ -303,12 +319,12 @@ describe("nd ランタイムが返しを受け渡す", () => {
     expect(await outcomeOf(escalate, refused, async () => null, null, null)).toEqual(refused);
   });
 
-  it("モックのリンクの無い設計の承認の資料が断られたら、直し方を添える。設計でない依頼には添えない（#1698）", async () => {
+  it("モックのリンクも無い理由も無い要求の承認の資料が断られたら、直し方を添える。ほかの依頼には添えない（#1698・#2560）", async () => {
     const escalate = { request_id: REQUEST_ID, container_id: SESSION, digest: DIGEST, action: "escalate", relay: { ...RELAY, free_text: true, evidence: [] } } as unknown as PlacedTriage;
     const refused = { result: "refused", status: 400, reason: "item_invalid" } as const;
-    const text = expect.stringContaining("モック（docs/mock/index.html）を開くリンクがありません") as string;
-    expect(await outcomeOf(escalate, refused, async () => null, null, null, { diff: "+++ b/docs/mock/index.html" })).toEqual({ ...refused, text });
+    expect(await outcomeOf(escalate, refused, async () => null, null, null, "requirement")).toEqual({ ...refused, text: expect.stringContaining("no_mock") as string });
     expect(await outcomeOf(escalate, refused, async () => null)).toEqual(refused);
+    expect(await outcomeOf(escalate, refused, async () => null, null, null, "merge")).toEqual(refused);
   });
 
   it("断られた結果に添えた文は、コマンドが理由に続けて出す", async () => {
@@ -322,7 +338,8 @@ describe("nd ランタイムが返しを受け渡す", () => {
   it("結果は、コンテナの中の同じ場所へ書き戻す", async () => {
     const { place, calls } = placeWith("");
     expect(await writeTriageOutcome(place, REQUEST_ID, { result: "recorded" })).toBe(true);
-    expect(calls[0]?.args.slice(-2)).toEqual([`/nd-relay/${SESSION}/triages/${REQUEST_ID}.result`, '{"result":"recorded"}']);
+    expect(calls[0]?.args).toContain(`/nd-relay/${SESSION}/triages/${REQUEST_ID}.result`);
+    expect(calls[0]?.input).toBe('{"result":"recorded"}');
   });
 });
 

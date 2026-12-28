@@ -1,8 +1,9 @@
 import type { Settings } from "@nd-factory/contracts/settings";
-import { Template } from "aws-cdk-lib/assertions";
+import type { Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
-import { AppStack } from "../lib/app-stack.ts";
-import { BASE_SETTINGS, TEST_ENV, hourlyCostResources, nameViolations, newApp, stackRuleViolations, tempNdRuntimeBundle, tempWebDist, untaggedResources } from "./support.ts";
+import type { AppStack } from "../lib/app-stack.ts";
+import { build as buildShared } from "./app-stack/support.ts";
+import { BASE_SETTINGS, hourlyCostResources, nameViolations, stackRuleViolations, untaggedResources } from "./support.ts";
 
 // 設定のファイルの cloud_federation と、クラウドの 1 時間の証明の発行者の資源（#1018。docs/nd-factory/detail/secrets.md の「1 時間の証明（OIDC）」）
 
@@ -23,8 +24,7 @@ const THROTTLE = { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 };
 const json = (value: unknown): string => JSON.stringify(value);
 
 function build(s: Settings): Built {
-  const stack = new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: s, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
-  const template = Template.fromStack(stack);
+  const { stack, template } = buildShared(s);
   return { stack, template, resources: template.toJSON().Resources as Record<string, CfnResource> };
 }
 
@@ -81,15 +81,15 @@ describe("AppStack の cloud_federation の無い設置（#1018 の受け入れ�
   it.each([
     ["GitHub なし", BASE_SETTINGS],
     ["GitHub あり", withGithub(BASE_SETTINGS)],
-  ])("%s: 発行者の鍵・関数・経路を作らず、ステージの経路の設定は GitHub の分だけ", (_name, settings) => {
+  ])("%s: 発行者の鍵・関数・経路を作らず、ステージの経路の設定はバージョンと GitHub の分だけ", (_name, settings) => {
     const b = build(settings);
     expect(cloudKeys(b)).toEqual([]);
     expect(ofType(b, "AWS::Lambda::Function").map(([, r]) => r.Properties?.FunctionName)).not.toContain("acme-test-cloud-oidc");
     expect(cloudRoutes(b)).toEqual([]);
     // どの関数にも、発行者と署名の環境変数を渡さない
     expect(json(b.resources)).not.toContain("CLOUD_OIDC_ISSUER");
-    const github = settings.login.github ? Object.fromEntries(GITHUB_ROUTES.map((key) => [key, THROTTLE])) : undefined;
-    expect(httpStage(b).Properties?.RouteSettings).toEqual(github);
+    const github = settings.login.github ? GITHUB_ROUTES : [];
+    expect(httpStage(b).Properties?.RouteSettings).toEqual(Object.fromEntries(["GET /version", ...github].map((key) => [key, THROTTLE])));
   });
 
   it("cloud_federation を足すと、資源は鍵・関数・経路の分だけ増え、それまでの資源の論理 ID と中身は変わらない", () => {
@@ -151,7 +151,7 @@ describe("AppStack の cloud_federation のある設置", () => {
 
   it("経路ごとに毎秒 5・バースト 10 で絞り、GitHub の仲介の経路の設定も残す", () => {
     const stage = httpStage(b);
-    expect(stage.Properties?.RouteSettings).toEqual(Object.fromEntries([...GITHUB_ROUTES, ...CLOUD_ROUTES].map((key) => [key, THROTTLE])));
+    expect(stage.Properties?.RouteSettings).toEqual(Object.fromEntries(["GET /version", ...GITHUB_ROUTES, ...CLOUD_ROUTES].map((key) => [key, THROTTLE])));
     expect(stage.DependsOn).toEqual(expect.arrayContaining(cloudRoutes(b).map(([id]) => id)));
   });
 

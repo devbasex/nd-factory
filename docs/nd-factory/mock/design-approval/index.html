@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>設計の承認と設計・リリース承認のモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は apps/web/src/ui/tokens.generated.css と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d); --selected: light-dark(#ebe7db, #383733);
+  --text: light-dark(#1f1e1c, #f2f0e8); --muted: light-dark(#5f5c54, #b3afa3); --border: light-dark(#e2dfd4, #3f3e3a); --link: light-dark(#9c4424, #eb9a7b); --focus: light-dark(#2563eb, #93c5fd);
+  --wait: light-dark(#dcfce7, #14532d); --onwait: light-dark(#14532d, #dcfce7); --look: light-dark(#fef9c3, #713f12); --onlook: light-dark(#713f12, #fef9c3);
+  --bad: light-dark(#fee2e2, #7f1d1d); --onbad: light-dark(#7f1d1d, #fee2e2); --plain: light-dark(#ebe7db, #3f3e3a); --onplain: light-dark(#3a3833, #ebe7db);
+  --yes: light-dark(#166534, #86efac); --onyes: light-dark(#ffffff, #14161c); --add: light-dark(#14532d, #dcfce7); --header: #2b2a27;
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+[hidden] { display: none !important }
+body { margin: 0; background: var(--side); color: var(--text); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, h4, p, ul, dl, dd, figure { margin: 0; padding: 0 }
+h1 { font-size: 18px } h2 { font-size: 16px } h3, h4 { font-size: 14px }
+button, select, textarea { font: inherit; color: inherit }
+.link { min-height: 44px; min-width: 44px; padding: 0; border: 0; background: none; color: var(--link); text-decoration: underline; text-align: left; cursor: pointer }
+.mute, dt { color: var(--muted); font-size: 12px }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 12px; background: var(--header); color: #f9fafb; border-bottom: 2px dashed #f9fafb; font-size: 12px }
+.tools select { min-height: 30px; color: #1f1e1c; background: #f9fafb; border: 1px solid #888; border-radius: 6px }
+#app { display: flex; flex-direction: column; min-height: 744px; margin: 0 auto; background: var(--ground); border-inline: 1px solid var(--border) }
+.phone #app { max-width: 390px }
+.top { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 16px; background: var(--header); color: #f9fafb }
+.top b { flex: 1 }
+.num { padding: 0 6px; border-radius: 9px; background: #fee2e2; color: #7f1d1d; font-size: 12px }
+.work { flex: 1; display: flex }
+.list { flex: 0 0 300px; background: var(--side); border-right: 1px solid var(--border) }
+.list h2 { padding: 16px 12px 8px; font-size: 14px }
+.phone .list { flex: 1; border: 0; background: var(--ground) }
+.row { display: grid; gap: 4px; justify-items: start; width: 100%; padding: 10px 12px; border: 0; border-left: 3px solid transparent; border-bottom: 1px solid var(--border); background: none; text-align: left; cursor: pointer }
+.row[aria-current=true] { border-left-color: var(--focus); background: var(--selected) }
+.main { flex: 1; display: flex; flex-direction: column }
+.body { flex: 1; display: grid; gap: 16px; align-content: start; max-width: 960px; padding: 20px 28px }
+.phone .body { padding: 16px }
+.head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center }
+.tag { display: inline-block; padding: 1px 8px; border-radius: 8px; background: var(--plain); color: var(--onplain); font-size: 12px; font-weight: 400 }
+.tag.wait { background: var(--wait); color: var(--onwait) } .tag.look { background: var(--look); color: var(--onlook) } .tag.bad { background: var(--bad); color: var(--onbad) }
+.facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px }
+.phone .facts { grid-template-columns: 1fr 1fr }
+.part { display: grid; gap: 8px }
+.part ul { padding-left: 22px }
+.tabs { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden }
+.tabs button { flex: 1; min-height: 44px; border: 0; background: none }
+.tabs [aria-pressed=true] { background: var(--selected); font-weight: 600 }
+/* Issue ごとの設計書と画面モック */
+.issue { border: 1px solid var(--border); border-radius: 8px; background: var(--surface) }
+.issue summary { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; min-height: 48px; padding: 8px 12px; font-weight: 600; cursor: pointer }
+.issue summary::before { content: "▸"; color: var(--muted) }
+.issue[open] summary::before { content: "▾" }
+.issue summary span:first-child { flex: 1 1 180px }
+.inside { display: grid; gap: 12px; padding: 4px 12px 14px }
+.first { padding-top: 12px }
+.part .chapters { display: grid; gap: 2px; padding: 0; list-style: none }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px }
+.shot { display: grid; gap: 4px; width: 100%; padding: 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--ground); text-align: left; cursor: pointer }
+.shot svg, .big svg { display: block; width: 100%; height: auto; border-radius: 4px }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+pre { margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--ground); font: 12px/1.6 ui-monospace, monospace; white-space: pre-wrap }
+ins, del { display: block; text-decoration: none } ins { color: var(--add) } del { color: var(--onbad) }
+.foot { display: grid; gap: 8px; padding: 12px 28px; border-top: 1px solid var(--border); background: var(--ground) }
+.phone .foot { padding: 12px 16px }
+.pc .foot { position: sticky; bottom: 0 }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.btn { min-height: 44px; min-width: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer }
+.btn.yes { background: var(--yes); border-color: var(--yes); color: var(--onyes); font-weight: 600 }
+textarea { width: 100%; min-height: 84px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 16px }
+.note { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface) }
+.bottom { display: none; border-top: 1px solid var(--border); background: var(--side) }
+.phone .bottom { display: flex }
+.bottom button { flex: 1; min-height: 48px; border: 0; background: none }
+/* 進捗 */
+.talk { flex: 1; padding: 20px 28px }
+.phone .talk { display: none }
+.queue { flex: 0 0 400px; display: grid; gap: 10px; align-content: start; padding: 12px; background: var(--side); border-left: 1px solid var(--border) }
+.phone .queue { flex: 1; border: 0 }
+.card { border: 1px solid var(--border); border-radius: 8px; background: var(--ground); overflow: hidden }
+.card h3 { display: flex; justify-content: space-between; padding: 8px 12px; background: var(--selected) }
+.card > p { padding: 8px 12px }
+.job { display: grid; gap: 2px; justify-items: start; padding: 8px 12px; border-top: 1px solid var(--border) }
+</style>
+</head>
+<body>
+<div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scene"></select></label>
+<label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
+<label>配色 <select id="color"><option value="light">ライト</option><option value="dark">ダーク</option></select></label></div>
+<div id="app"></div>
+<script>
+const SCENES = { list: "一覧", design: "設計の承認", "design-mock": "設計の承認（画面モックだけ）", "design-change": "変更要求を書く", release: "設計・リリース承認", "release-reject": "却下の理由を書く", "release-none": "見るものが無いリリース", "release-many": "Issue が多いリリース", "release-old": "前の版の NDF", document: "設計書の章を開いた", image: "画面モックを開いた", answered: "回答した後", progress: "進捗", loading: "読み込み中", error: "読めない", offline: "オフライン", owner: "回答できない人" };
+const VIEWERS = ["document", "image"];
+const $ = (id) => document.getElementById(id);
+const query = new URLSearchParams(location.search);
+const pick = (name, known, fallback) => (known.includes(query.get(name)) ? query.get(name) : fallback);
+const state = {
+  scene: pick("scene", Object.keys(SCENES), "list"),
+  view: pick("view", ["pc", "phone"], innerWidth < 640 ? "phone" : "pc"),
+  color: pick("color", ["light", "dark"], "light"),
+};
+// 開いた文書か画像の名前・戻る場面と位置・回答した依頼・書きかけの理由・人が変えた Issue の開け閉め
+let opened = state.scene === "image" ? "注文の一覧・並び順を選ぶ・PC" : "docs/orders.md「並び順」";
+let from = "release", kept = 0, answered = "release", reason = "", folds = {};
+
+const tag = (text, tone = "") => `<span class="tag ${tone}">${text}</span>`;
+const go = (scene, text, cls = "link") => `<button type="button" class="${cls}" data-go="${scene}">${text}</button>`;
+const part = (title, body, name = "") => `<section class="part" data-part="${name}"><h3>${title}</h3>${body}</section>`;
+const items = (lines) => `<ul>${lines.map((line) => `<li>${line}</li>`).join("")}</ul>`;
+
+// 画面モックの絵の代わり。実際のフロントは、リポジトリの PNG を出す
+const picture = (name, changed = false) => `<svg viewBox="0 0 240 150" role="img" aria-label="${name}"><rect width="240" height="150" fill="#fff"/><rect width="240" height="18" fill="#2b2a27"/><rect y="18" width="60" height="132" fill="#f3f1ea"/>${[34, 58, 82, 106].map((y, i) => `<rect x="72" y="${y}" width="${changed && i === 0 ? 100 : 150}" height="16" rx="3" fill="${i === 1 ? "#f6e6dd" : "#ebe7db"}"/>`).join("")}${changed ? '<rect x="180" y="34" width="42" height="16" rx="3" fill="#b04f2c"/>' : ""}<rect x="72" y="130" width="40" height="12" rx="3" fill="#166534"/></svg>`;
+const shot = (name, changed) => `<button type="button" class="shot" data-go="image" data-name="${name}">${picture(name, changed)}<span>${name}</span></button>`;
+const chapter = (name, change) => `<li><button type="button" class="link" data-go="document" data-name="${name}">${name}</button><br>${change}</li>`;
+const chapters = (title, rows) => `<h4>${title}</h4><ul class="chapters">${rows.map((row) => chapter(...row)).join("")}</ul>`;
+const SHOTS = `<div class="shots">${shot("注文の一覧・並び順を選ぶ・PC")}${shot("注文の一覧・並び順を選ぶ・スマホ")}</div>`;
+const MOCKS = `<h4>画面モック</h4>${SHOTS}`;
+const CHANGES = `<p>承認した設計（Pull Request #58）から変わった所だけを示しています</p><h4>docs/invoice.md</h4><pre><del>- 請求書は 1 通ずつ送る</del><ins>+ 請求書は 1 通ずつ送る。続けて送るときは「次へ」を押す</ins></pre>
+<div><button type="button" class="link" data-go="document" data-name="docs/invoice.md">docs/invoice.md を開く</button></div>
+<h4>請求書の送信・確認・PC</h4><div class="pair"><figure><figcaption class="mute">承認したとき</figcaption>${shot("承認したときの画像")}</figure><figure><figcaption class="mute">今</figcaption>${shot("今の画像", true)}</figure></div>`;
+
+// リリースに入る Issue。状態は NDF の資料（designs の state と approved）から決まる。look の 2 つだけを初めから開く
+const KINDS = { unseen: ["まだ見ていない設計", "look"], changed: ["承認の後に変わった", "look"], same: ["承認した設計のまま"], none: ["見るものなし"], unread: ["取得できませんでした", "bad"] };
+const isLook = ({ kind }) => KINDS[kind][1] === "look";
+const ISSUES = [
+  { name: "#41 注文の一覧の並び順を保存する", kind: "unseen", body: chapters("設計書の変わった章", [["docs/orders.md「並び順」", "選んだ並び順を利用者ごとに保存し、次に開いたときも同じ順にすると書いた"], ["docs/orders.md「決めたことと理由」", "端末でなくサーバーに保存する理由を足した"]]) + MOCKS },
+  { name: "#38 請求書を続けて送れるようにする", kind: "changed", body: CHANGES },
+  { name: "#35 検索の結果に件数を出す", kind: "same", body: "<p>設計書も画面モックも、承認した設計から変わった所はありません</p>" },
+  { name: "#44 保存のボタンが 2 回押せる不具合を直す", kind: "none", body: "<p>設計書と画面モックの変更はありません: 設計書に書いてある動きへ戻す直しのため</p>" },
+  { name: "#46 通知の文を短くする", kind: "unread", body: "<p>設計書と画面モックを取得できませんでした: 整えた記録がありません</p><p>変更の内容は、「含まれる Pull Request」で確認できます</p>" },
+];
+const NONE = [ISSUES[3], { name: "#47 依存するライブラリを上げる", kind: "none", body: "<p>設計書と画面モックの変更はありません: 画面と動きが変わらないため</p>" }];
+const MANY = [...ISSUES, ...Array.from({ length: 9 }, (_, i) => ({ ...ISSUES[(i % 2) + 2], name: `#${50 + i} 小さな直し ${i + 1}` }))];
+const tally = (issues) => Object.entries(KINDS).map(([kind, [label]]) => [label, issues.filter((i) => i.kind === kind).length]).filter(([, n]) => n > 0).map(([label, n]) => `${label} ${n} 件`).join("・");
+const designs = (body) => part("Issue ごとの設計書と画面モック", body, "designs");
+const issueRows = (issues) => `<p class="mute">${tally(issues)}</p>${issues.map((issue) => {
+  const { name, kind, body } = issue;
+  return `<details class="issue" data-kind="${kind}" data-name="${name}"${folds[name] ?? isLook(issue) ? " open" : ""}><summary><span>${name}</span>${tag(...KINDS[kind])}</summary><div class="inside">${body}</div></details>`;
+}).join("")}`;
+
+const APPROVALS = {
+  release: { tag: "設計・リリース承認", title: "2.4.0 のリリース", ref: "acme/web", blocks: "回答するまで、リリースされません", wait: "2 時間" },
+  design: { tag: "設計の承認", title: "注文の取り消しを受け付ける", ref: "acme/web#52", blocks: "回答するまで、この Issue の実装が始まりません", wait: "24 分" },
+  requirement: { tag: "要求の承認", title: "注文の控えをメールで送る", ref: "acme/web#53", blocks: "回答するまで、この Issue は作り始めません", wait: "5 分" },
+};
+const heading = (a) => `<div class="head">${state.view === "phone" ? go("list", "← 一覧") : ""}${tag(`◆ ${a.tag}`, "wait")}<h2>${a.title}</h2></div><p class="mute">${a.blocks}</p>
+<dl class="facts">${[["承認の区分", a.tag], ["プロジェクト", "acme-web"], ["リポジトリ", "acme/web"], ["待機", a.wait]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+const tabs = (names) => `<div class="tabs" role="group" aria-label="承認資料の見出し">${names.map((n, i) => `<button type="button" aria-pressed="${i === 0}">${n}</button>`).join("")}</div>`;
+
+const DESIGN_SHOTS = `<div class="shots">${shot("注文の詳細・取り消しを確かめる・PC")}${shot("注文の詳細・取り消しを確かめる・スマホ")}</div>`;
+const DESIGN_DOCS = chapters("設計書", [["docs/orders.md「注文の取り消し」", "発送の前の注文だけを取り消せると決めた"], ["docs/orders.md「決めたことと理由」", "取り消した注文を消さずに残す理由を書いた"]]);
+const designBody = (mockOnly) => heading(APPROVALS.design)
+  + part("決めること", "<p>この設計で実装を始めてよいか</p>")
+  + part("要点", items(["何のために: 間違えた注文を、問い合わせずに自分で取り消せるようにする", "変更しないこと: 発送した後の返品の手順", "あわせて決めること: 取り消した注文を一覧に残すか → 推す案: 残す（理由: 後から経緯を確認できる）"]))
+  + part("選ぶとどうなるか", items(["<strong>承認</strong><br>実装が始まります", "<strong>変更要求</strong><br>直す所を入力します。設計が直されたら、もう一度承認を求められます"]))
+  + part(mockOnly ? "先に作成した画面モック" : "先に作成した設計書と画面モック", `<div class="issue inside first">${mockOnly ? DESIGN_SHOTS : `${DESIGN_DOCS}<h4>画面モック</h4>${DESIGN_SHOTS}`}</div>`, "designs")
+  + part("読む資料", items(["Pull Request #61", "Issue acme/web#52"])) + tabs(["概要", "差分 4", "確認結果"]) + part("変わる動作", "<p>変更前: 注文の取り消しは、問い合わせて頼みます<br>変更後: 注文の詳細で「取り消す」を押せます</p>");
+
+// issues が null のときは、designs を知らせない前の版の NDF
+const releaseBody = (issues) => {
+  const look = issues?.filter(isLook).length;
+  const first = issues === null ? [] : [look > 0 ? `<button type="button" class="link" data-jump>入る Issue ${issues.length} 件のうち ${look} 件に、確認する設計があります</button>` : `入る Issue ${issues.length} 件に、確認する設計はありません`];
+  return heading(APPROVALS.release) + part("決めること", `<p>${issues === null ? "このバージョンをリリースしてよいか" : "この設計と中身で、このバージョンをリリースしてよいか"}</p>`)
+    + part("要点", items([...first, "新しい機能が 2 件あります", "未確認のことが 1 件あります", "元に戻すには約 10 分かかります"]))
+    + part("選ぶとどうなるか", items(["<strong>承認</strong><br>このバージョンが公開されます", `<strong>却下</strong><br>理由を入力して却下します。公開はされません${issues === null ? "" : "。理由に「#41: 直す所」と書くと、AI がその Issue を直してから、もう一度承認を求めます"}`]))
+    + designs(issues === null ? "<p>このバージョンの NDF は対応していません</p>" : issueRows(issues)) + part("読む資料", items(["Pull Request #70"])) + tabs(["概要", `含まれる Pull Request ${issues?.length ?? 5}`]) + part("利用者への影響", "<p>新機能: 並び順の保存・請求書の連続の送信<br>互換性: 変わりません</p>");
+};
+
+// 2 つの承認の、承認しないときの言葉。結果が違うので分ける
+const REFUSE = {
+  design: { word: "変更要求", scene: "design-change", label: "直す所", help: "入力した所を直した設計を、もう一度出します。" },
+  release: { word: "却下", scene: "release-reject", label: "理由", help: "1 件の Issue だけを直すときは「#41: 直す所」と書きます。直ってから、もう一度承認を求めます。番号を書かなければ、このリリースはここで止まります" },
+};
+const foot = (kind) => {
+  const { word, scene } = REFUSE[kind];
+  return `<div class="foot"><div class="acts"><button type="button" class="btn yes" data-send="${kind}">承認</button>${go(scene, word, "btn")}<button type="button" class="link">会話を開く</button></div></div>`;
+};
+const refuse = (kind) => {
+  const { word, label, help } = REFUSE[kind];
+  return `<div class="foot"><label for="reason">${label}</label><textarea id="reason" aria-describedby="help">${reason}</textarea><p class="mute" id="help">${help}</p><div class="acts"><button type="button" class="btn" data-send="${kind}">${word}を確定する</button>${go(kind, "やめる", "btn")}</div></div>`;
+};
+const list = ({ shown = "", gone = "" }) => `<nav class="list" aria-label="承認待ち・問い合わせ"><h2>あなたの回答や対処を待っているもの</h2>${Object.entries(APPROVALS).filter(([key]) => key !== gone).map(([key, a]) => `<button type="button" class="row" data-go="${key}" aria-current="${key === shown}">${tag(`◆ ${a.tag}`, "wait")}<span>${a.title}</span><span class="mute">acme-web　${a.ref}　待機 ${a.wait}</span><span class="mute">${a.blocks}</span></button>`).join("")}</nav>`;
+
+const viewer = (body) => `<div class="body"><div>${go(from, "← 承認資料へ戻る")}</div><h2>${opened}</h2>${body}<div><button type="button" class="link">GitHub で開く</button></div></div>`;
+const PROGRESS = `<main class="talk"><h1>会話</h1><p class="mute">会話はモックでは省いています</p></main><aside class="queue" aria-label="進捗"><h2>進捗</h2><p>実行中 1 / 3　<span class="mute">ほかに 3 件（上限に数えない CI・マージ待ちとリリース）</span></p>
+<section class="card" data-card="ci_merge"><h3><span>CI・マージ</span><span>3</span></h3><p class="mute">スロットを返して CI とマージを待つ実行と、設計の承認かマージの承認を待つものです。同時実行の上限に数えません</p>
+<div class="job"><strong>#52 注文の取り消しを受け付ける</strong>${tag("設計承認待ち", "wait")}${go("design", "承認待ちの詳細を開く")}</div><div class="job"><strong>#38 請求書を続けて送れるようにする</strong>${tag("CI 待ち")}</div><div class="job"><strong>#35 検索の結果に件数を出す</strong>${tag("マージ待ち")}</div></section>
+<section class="card"><h3><span>開発</span><span>1</span></h3><div class="job"><strong>#44 保存のボタンが 2 回押せる不具合を直す</strong>${tag("実装")}</div></section>
+<section class="card"><h3><span>着手前</span><span>1</span></h3><div class="job"><strong>#47 依存するライブラリを上げる</strong><span class="mute">1 番目</span></div></section></aside>`;
+
+// 場面ごとの資料と答えの欄
+const DETAILS = {
+  design: () => [designBody(false), foot("design")],
+  "design-mock": () => [designBody(true), foot("design")],
+  "design-change": () => [designBody(false), refuse("design")],
+  release: () => [releaseBody(ISSUES), foot("release")],
+  "release-reject": () => [releaseBody(ISSUES), refuse("release")],
+  "release-none": () => [releaseBody(NONE), foot("release")],
+  "release-many": () => [releaseBody(MANY), foot("release")],
+  "release-old": () => [releaseBody(null), foot("release")],
+  requirement: () => [`${heading(APPROVALS.requirement)}<p class="note">要求の承認の資料と答え方は、今のフロントから変えません（モックでは省いています）</p>`, ""],
+  document: () => [viewer('<div class="note part"><h3>この章の文</h3><p>実際のフロントは、設計書のこの章をここに出し、前後の章へもスクロールで読み進められます。</p></div>'), ""],
+  image: () => [`<div class="body"><h2>${opened}</h2><div class="big">${picture(opened)}</div><div>${go(from, "閉じる", "btn")}</div></div>`, ""],
+  offline: () => [`<p class="note" role="status">オフラインです。最後に受け取った資料を表示しています</p>${releaseBody(ISSUES)}`, '<div class="foot"><p>オンラインになると回答できます</p></div>'],
+  owner: () => [releaseBody(ISSUES), '<div class="foot"><p>回答できるのは、この実行を動かしている PC を登録した人だけです。</p></div>'],
+  loading: () => ['<p role="status">読み込み中</p>', ""],
+  error: () => [`<p role="alert">読み込めませんでした</p><div>${go("release", "もう一度読み込む", "btn")}</div>`, ""],
+};
+function workOf(scene, phone) {
+  if (scene === "progress") return PROGRESS;
+  if (scene === "list" || scene === "answered") {
+    const gone = scene === "answered" ? answered : "";
+    const note = gone === "" ? "" : `<p class="note" role="status">「${APPROVALS[gone].title}」への回答を送信しました</p>`;
+    if (phone) return `<main class="main">${note === "" ? "" : `<div class="body" style="flex: none">${note}</div>`}${list({ gone })}</main>`;
+    return `${list({ gone })}<main class="main"><div class="body"><h1>承認待ち・問い合わせ</h1>${note}<p>サイドバーの一覧から、回答や対処をするものを選んでください</p></div></main>`;
+  }
+  const [body, answer] = DETAILS[scene]();
+  const shown = (VIEWERS.includes(scene) ? from : scene).split("-")[0];
+  return `${phone ? "" : list({ shown: shown in APPROVALS ? shown : "release" })}<main class="main">${VIEWERS.includes(scene) ? body : `<div class="body">${body}</div>`}${answer}</main>`;
+}
+function render() {
+  const { scene, view, color } = state;
+  document.documentElement.dataset.color = color;
+  document.body.className = view;
+  for (const name of ["scene", "view", "color"]) $(name).value = state[name];
+  $("app").innerHTML = `<header class="top"><b>nd-factory</b><span>承認待ち・問い合わせ</span><span class="num">${scene === "answered" ? 2 : 3}</span></header><div class="work">${workOf(scene, view === "phone")}</div><nav class="bottom" aria-label="下端の帯"><button type="button">セッション</button><button type="button">リポジトリ</button><button type="button">新しいセッション</button></nav>`;
+}
+function show(scene) {
+  const back = VIEWERS.includes(state.scene) && scene === from;
+  if (VIEWERS.includes(scene)) [from, kept] = [state.scene, scrollY];
+  state.scene = scene;
+  render();
+  const field = $("reason");
+  if (field !== null && !back) field.focus();
+  else scrollTo(0, back ? kept : 0);
+}
+$("app").addEventListener("input", (e) => { reason = e.target.value; });
+$("app").addEventListener("toggle", (e) => { folds[e.target.dataset.name] = e.target.open; }, true);
+$("app").addEventListener("click", (e) => {
+  const button = e.target.closest("button");
+  if (button === null) return;
+  const { go: to, name, send, jump } = button.dataset;
+  if (jump !== undefined) document.querySelector("[data-part=designs]").scrollIntoView();
+  if (name !== undefined) opened = name;
+  if (send !== undefined) [answered, reason] = [send, ""];
+  if (send !== undefined || to !== undefined) show(to ?? "answered");
+});
+$("scene").innerHTML = Object.entries(SCENES).map(([key, name], i) => `<option value="${key}">${i + 1} ${name}</option>`).join("");
+for (const name of ["scene", "view", "color"]) $(name).addEventListener("change", (e) => { state[name] = e.target.value; folds = {}; render(); });
+render();
+</script>
+</body>
+</html>

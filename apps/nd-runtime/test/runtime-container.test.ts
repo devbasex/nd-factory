@@ -1,13 +1,14 @@
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { acceptsProtocol } from "@nd-factory/contracts/runtime-channel";
+import { acceptsProtocol, CHANNEL_PROTOCOL } from "@nd-factory/contracts/runtime-channel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { collectOnce, createCollectorContext } from "../src/collect.ts";
+import { containerMain } from "../src/container-main.ts";
 import { createRuntimeContainer, RUNTIME_CONTAINER, type RuntimeContainer, type RuntimeContainerDeps } from "../src/runtime-container.ts";
 import { sha256Hex } from "../src/tail.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer } from "./fixtures/collector.ts";
-import { type FakePartDocker, fakePartDocker, speaking } from "./fixtures/runtime-container.ts";
+import { type FakePartDocker, fakePartDocker, noOperationTargets, speaking } from "./fixtures/runtime-container.ts";
 import { jsonlLine } from "./fixtures/sessions.ts";
 import { MACHINE_ID } from "./support.ts";
 
@@ -46,7 +47,10 @@ const create = async (over: Partial<RuntimeContainerDeps> = {}): Promise<Runtime
     image: IMAGE,
     docker: docker.run,
     exec: docker.exec,
+    maskOf: async () => null,
+    ...noOperationTargets,
     startable: async () => true,
+    inUse: () => false,
     removeCollector: async () => void collectors.push("remove"),
     restoreCollector: async () => void collectors.push("restore"),
     now: () => now,
@@ -56,8 +60,8 @@ const create = async (over: Partial<RuntimeContainerDeps> = {}): Promise<Runtime
   opened.push(made);
   return made;
 };
-const offer = (content: string, protocol = 1) => ({ version: "2026.1221.901", sha256: sha256Hex(content), protocol });
-const place = async (container: RuntimeContainer, content = PART, protocol = 1): Promise<void> => await container.update(offer(content, protocol), true, async () => Buffer.from(content));
+const offer = (content: string, protocol = CHANNEL_PROTOCOL) => ({ version: "2026.1221.901", sha256: sha256Hex(content), protocol });
+const place = async (container: RuntimeContainer, content = PART, protocol = CHANNEL_PROTOCOL): Promise<void> => await container.update(offer(content, protocol), true, async () => Buffer.from(content));
 const placed = (): Promise<string | null> => readFile(join(root, "nd-runtime-container.mjs"), "utf8").catch(() => null);
 const argsOf = (command: string): string[][] => docker.calls.filter((args) => args[0] === command);
 /** 起きないコンテナの部分 */
@@ -123,11 +127,11 @@ describe("置き換え", () => {
 describe("前の実装へ戻す", () => {
   it.each([
     ["起きない", broken],
-    ["違う SHA-256 を名乗る", speaking(() => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256: "0".repeat(64), protocol: 1 } }], sha256Hex)],
-    ["受けない取り決めを名乗る", speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: 2 } }], sha256Hex)],
+    ["違う SHA-256 を名乗る", speaking(() => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256: "0".repeat(64), protocol: CHANNEL_PROTOCOL } }], sha256Hex)],
+    ["受けない取り決めを名乗る", speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: CHANNEL_PROTOCOL + 1 } }], sha256Hex)],
     ["形の違う行を出す", speaking(() => ["hello"], sha256Hex)],
-    ["名乗る前に Docker の操作を頼む", speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "docker", params: { name: "container_states" } }, { jsonrpc: "2.0", id: 2, method: "hello", params: { sha256: `${sha256}0`, protocol: 1 } }], sha256Hex)],
-    ["最初の仕事に違う形で答える", speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: 1 } }], sha256Hex, { op: "sweep", removed: [] })],
+    ["名乗る前に Docker の操作を頼む", speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "docker", params: { name: "container_states" } }, { jsonrpc: "2.0", id: 2, method: "hello", params: { sha256: `${sha256}0`, protocol: CHANNEL_PROTOCOL } }], sha256Hex)],
+    ["最初の仕事に違う形で答える", speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: CHANNEL_PROTOCOL } }], sha256Hex, { op: "sweep", removed: [] })],
   ])("%sコンテナの部分には任せず、3 回で止めてコンテナを消す", async (_, agent) => {
     docker.agent = agent;
     const container = await create();
@@ -139,13 +143,67 @@ describe("前の実装へ戻す", () => {
     expect(docker.containers.has(RUNTIME_CONTAINER)).toBe(false);
     // 収集コンテナは消していないので、作り直さない
     expect(collectors).toEqual([]);
-    // 1 時間は試さず、その後にもう一度試す
-    await container.keep();
-    expect(argsOf("cp")).toHaveLength(3);
-    now += HOUR;
+  });
+
+  it("続けて開けない間は、1 分・5 分・15 分と間隔を延ばして開き直し、15 分より延ばさない。開ければ収集を任せ直す", async () => {
+    docker.agent = broken;
+    const container = await create();
+    await place(container);
+    for (let i = 0; i < 4; i += 1) await container.keep();
+    for (const [index, minutes] of [1, 5, 15, 15].entries()) {
+      now += minutes * 60_000 - 1;
+      await container.keep();
+      expect(argsOf("cp")).toHaveLength(3 + index);
+      now += 1;
+      await container.keep();
+      expect(argsOf("cp")).toHaveLength(4 + index);
+      // 失敗を数えて、次の間隔を待ち始める
+      await container.keep();
+    }
     docker.agent = null;
+    now += 15 * 60_000;
     await container.keep();
     expect(container.open()).toBe(true);
+    expect(collectors.at(-1)).toBe("remove");
+  });
+
+  const cutOnce = async (container: RuntimeContainer): Promise<void> => {
+    await container.keep();
+    expect(container.open()).toBe(true);
+    docker.cut();
+    await vi.waitFor(() => expect(container.open()).toBe(false));
+  };
+
+  it.each([
+    ["Docker が応えない", async (container: RuntimeContainer) => {
+      docker.down = true;
+      await container.keep();
+      docker.down = false;
+    }],
+    ["Docker が起き直してコンテナが止まっている", async () => void (docker.containers.get(RUNTIME_CONTAINER)!.running = false)],
+  ])("%sときに切れた分は、失敗に数えない", async (_, restart) => {
+    const container = await create();
+    await place(container);
+    for (let i = 0; i < 5; i += 1) {
+      await cutOnce(container);
+      await restart(container);
+    }
+    await container.keep();
+    expect(container.open()).toBe(true);
+    expect(logs).not.toContain("runtime_container_stopped");
+  });
+
+  it("10 分より長く開いていたら、続けて失敗した数を 0 に戻す", async () => {
+    const container = await create();
+    await place(container);
+    for (let i = 0; i < 2; i += 1) await cutOnce(container);
+    await container.keep();
+    now += 10 * 60_000;
+    await cutOnce(container);
+    await cutOnce(container);
+    await container.keep();
+    expect(container.open()).toBe(true);
+    expect(logs).not.toContain("runtime_container_stopped");
   });
 
   it("置き換えた後に切れ続けたら収集コンテナを作り直し、間の収集は「使っていない」でなく「動いていない」にする", async () => {
@@ -157,11 +215,67 @@ describe("前の実装へ戻す", () => {
       expect(container.open()).toBe(true);
       docker.cut();
       await vi.waitFor(() => expect(container.open()).toBe(false));
-      expect(await collectOnce(missing, [])).toEqual({ unavailable: "not_running" });
+      expect(await collectOnce(missing, [])).toEqual({ unavailable: "not_running", failure: "not_open" });
     }
     await container.keep();
     expect(collectors.at(-1)).toBe("restore");
     expect(await collectOnce(missing, [])).toEqual({ unavailable: "not_used" });
+  });
+
+  describe("置き換えた後に、通り道が開くのを待つ間（#3172）", () => {
+    const missing = (container: RuntimeContainer) => ({ ...createCollectorContext(fakeDocker(volume, { collector: "missing" }).run, {}, join(root, "nd-runtime.mjs")), part: container });
+    /** 置き換え終えた後に、本体が起き直した所 */
+    const restarted = async (over: Partial<RuntimeContainerDeps> = {}): Promise<RuntimeContainer> => {
+      const before = await create();
+      await place(before);
+      await before.keep();
+      before.close();
+      return await create(over);
+    };
+
+    it("起動の直後は「待っている」とし、開けば集める", async () => {
+      const container = await restarted();
+      expect(await collectOnce(missing(container), [])).toEqual({ unavailable: "opening" });
+      await container.keep();
+      expect(await collectOnce(missing(container), [])).toMatchObject({ op: "collect" });
+    });
+
+    it("コンテナの部分を新しいものに入れ替える間も「待っている」とする", async () => {
+      const container = await create();
+      await place(container);
+      await container.keep();
+      await place(container, NEXT);
+      let start = (): void => undefined;
+      const gate = new Promise<void>((resolve) => {
+        start = resolve;
+      });
+      docker.agent = async (io) => {
+        await gate;
+        return await containerMain(["agent"], { ...io, relayRoot: volume });
+      };
+      const keeping = container.keep();
+      await vi.waitFor(() => expect(container.open()).toBe(false));
+      expect(await collectOnce(missing(container), [])).toEqual({ unavailable: "opening" });
+      start();
+      await keeping;
+      expect(await collectOnce(missing(container), [])).toMatchObject({ op: "collect" });
+    });
+
+    it("開けなければ、「動いていない」とする", async () => {
+      const container = await restarted();
+      docker.agent = broken;
+      await container.keep();
+      expect(await collectOnce(missing(container), [])).toEqual({ unavailable: "not_running", failure: "not_open" });
+    });
+
+    it("試し始めてから 20 分たっても開かなければ、「動いていない」とする", async () => {
+      const container = await restarted({ startable: async () => false });
+      await container.keep();
+      now += 20 * 60_000 - 1;
+      expect(await collectOnce(missing(container), [])).toEqual({ unavailable: "opening" });
+      now += 1;
+      expect(await collectOnce(missing(container), [])).toEqual({ unavailable: "not_running", failure: "not_open" });
+    });
   });
 
   it("新しいコンテナの部分が動かなければ、1 つ前へ戻して起こし直し、同じものは置き直さない", async () => {
@@ -188,18 +302,18 @@ describe("片方だけが古いとき", () => {
 
   it("本体だけが新しくなり、コンテナの部分が 1 つ前の取り決めでも動く。2 つ離れれば任せない", async () => {
     await place(await create());
-    const newer = await create({ protocol: 2, version: "2026.1222.900" });
+    const newer = await create({ protocol: CHANNEL_PROTOCOL + 1, version: "2026.1222.900" });
     await newer.keep();
     expect(newer.open()).toBe(true);
     newer.close();
-    const newest = await create({ protocol: 3, version: "2026.1223.900" });
+    const newest = await create({ protocol: CHANNEL_PROTOCOL + 2, version: "2026.1223.900" });
     await newest.keep();
     expect(newest.open()).toBe(false);
   });
 
   it("本体が受けられない取り決めと、SHA-256 の違うコンテナの部分は置かない", async () => {
     const container = await create();
-    await place(container, NEXT, 2);
+    await place(container, NEXT, CHANNEL_PROTOCOL + 1);
     expect(await placed()).toBeNull();
     await container.update(offer(PART), true, async () => Buffer.from(NEXT));
     expect(await placed()).toBeNull();
@@ -224,9 +338,9 @@ describe("片方だけが古いとき", () => {
 it("断った頼みが続いて 10 回を超えたら、通り道を閉じる。記録に引数を残さない", async () => {
   const written: Record<string, unknown>[] = [];
   const empty = { op: "collect", containers: [], sessions: [], statuses: [], reads: [], questions: [], messages: [] };
-  const asks = (count: number) => speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: 1 } }, ...Array.from({ length: count }, (_, i) => ({ jsonrpc: "2.0", id: i + 2, method: "docker", params: { name: "run_anything", secret: "値" } }))], sha256Hex, empty);
+  const asks = (count: number) => speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: CHANNEL_PROTOCOL } }, ...Array.from({ length: count }, (_, i) => ({ jsonrpc: "2.0", id: i + 2, method: "docker", params: { name: "run_anything", secret: "値" } }))], sha256Hex, empty);
   docker.agent = asks(10);
-  const container = await create({ log: (kind, fields = {}) => void written.push({ kind, ...fields }) });
+  const container = await create({ log: (kind, fields) => void written.push({ kind, ...fields }) });
   const refused = () => written.filter((line) => line["kind"] === "runtime_container_refused");
   await place(container);
   await container.keep();
@@ -239,4 +353,102 @@ it("断った頼みが続いて 10 回を超えたら、通り道を閉じる。
   const again = await create();
   await again.keep();
   await vi.waitFor(() => expect(again.open()).toBe(false));
+});
+
+describe("開く途中の分かれ道と記録（現状固定。#3194）", () => {
+  const PLACED = { kind: "runtime_container_updated", version: "2026.1221.901" };
+  const OPENED = { kind: "runtime_container_opened", version: "2026.1221.901" };
+  /** 記録を、種類と項目のまま集める */
+  const recorded = async (over: Partial<RuntimeContainerDeps> = {}) => {
+    const written: Record<string, unknown>[] = [];
+    const container = await create({ log: (kind, fields) => void written.push({ kind, ...fields }), ...over });
+    return { container, written };
+  };
+
+  it("通り道を開いている間に止めたら、開いた通り道を閉じ、置き換えたことにしない", async () => {
+    let start = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    docker.agent = async (io) => {
+      await gate;
+      return await containerMain(["agent"], { ...io, relayRoot: volume });
+    };
+    const { container, written } = await recorded();
+    await place(container);
+    const keeping = container.keep();
+    await vi.waitFor(() => expect(argsOf("cp")).toHaveLength(1));
+    container.close();
+    start();
+    await keeping;
+    expect([container.open(), container.replaced(), collectors]).toEqual([false, false, []]);
+    expect(written).toEqual([PLACED]);
+    // 止めた後は開かない
+    await container.keep();
+    expect(argsOf("cp")).toHaveLength(1);
+  });
+
+  it("置いたコンテナの部分が書き換えられていたら、動かさずに置き直しを待つ", async () => {
+    const { container } = await recorded();
+    await place(container);
+    await writeFile(join(root, "nd-runtime-container.mjs"), "壊れた中身");
+    expect(container.stale()).toBe(false);
+    await container.keep();
+    expect(docker.calls).toEqual([]);
+    expect(container.stale()).toBe(true);
+    await place(container);
+    await container.keep();
+    expect(container.open()).toBe(true);
+  });
+
+  it("利用者が使っている間は新しいコンテナの部分に替えず、使い終わったら替える", async () => {
+    let inUse = true;
+    const { container, written } = await recorded({ inUse: () => inUse });
+    await place(container);
+    await container.keep();
+    await place(container, NEXT);
+    await container.keep();
+    expect(argsOf("cp")).toHaveLength(1);
+    expect(await readFile(join(root, "nd-runtime-container.previous.mjs"), "utf8")).toBe(PART);
+    inUse = false;
+    await container.keep();
+    expect(argsOf("cp")).toHaveLength(2);
+    expect(written).toEqual([PLACED, OPENED, PLACED, OPENED]);
+    // 新しいものが動くと確かめたので、1 つ前のものは残さない
+    await expect(readFile(join(root, "nd-runtime-container.previous.mjs"))).rejects.toThrow();
+  });
+
+  it("起こせない理由を、Docker と名前の取り合いに分けて記録する", async () => {
+    const { container, written } = await recorded();
+    await place(container);
+    docker.down = true;
+    await container.keep();
+    docker.down = false;
+    docker.containers.set(RUNTIME_CONTAINER, { running: true, labels: {}, image: IMAGE });
+    await container.keep();
+    expect(written).toEqual([PLACED, { kind: "runtime_container_not_ready", reason: "docker" }, { kind: "runtime_container_not_ready", reason: "name_taken" }]);
+  });
+
+  it("取れないか SHA-256 の違うコンテナの部分と、動かずに 1 つ前へ戻したことを記録する", async () => {
+    const { container, written } = await recorded();
+    await container.update(offer(PART), true, async () => Promise.reject(new Error("取れない")));
+    await container.update(offer(PART), true, async () => Buffer.from(NEXT));
+    await place(container);
+    await container.keep();
+    await place(container, NEXT);
+    docker.agent = broken;
+    for (let i = 0; i < 4; i += 1) await container.keep();
+    const failed = { kind: "runtime_container_failed", reason: "not_opened" };
+    expect(written).toEqual([
+      { kind: "runtime_container_not_updated", version: "2026.1221.901", reason: "fetch_failed" },
+      { kind: "runtime_container_not_updated", version: "2026.1221.901", reason: "digest_mismatch" },
+      PLACED,
+      OPENED,
+      PLACED,
+      failed,
+      failed,
+      failed,
+      { kind: "runtime_container_rolled_back", version: "2026.1221.901" },
+    ]);
+  });
 });

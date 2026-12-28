@@ -8,7 +8,7 @@ import { createTranscriptEngine, MAIN_STREAM, type TranscriptEngine, type Worker
 import type { ChunkIn, DisplayUnit } from "./types.ts";
 
 // 会話ごとに Web Worker を作り、解析した表示単位の並びを受けて状態にする（docs/nd-factory/detail/local-conversation.md の「表示の流れ」）。
-// Worker を作れない環境（古いブラウザ・jsdom）と、2 回続けて落ちた後は、同じ関数を画面の側で動かす
+// Worker を作れない環境（古いブラウザ・jsdom）と、2 回続けて落ちた後は、同じ関数をフロントの側で動かす
 
 /** 表示単位の並びと、その流れの読み込みの状態 */
 type StreamView = {
@@ -42,7 +42,7 @@ export type WorkerLike = {
 };
 
 export type TranscriptOptions = {
-  // 無ければ Vite が束ねる Worker を作る。作れなければ null を返す（画面の側で動かす）
+  // 無ければ Vite が束ねる Worker を作る。作れなければ null を返す（フロントの側で動かす）
   createWorker?: () => WorkerLike | null;
 };
 
@@ -68,7 +68,7 @@ type TranscriptController = {
   dispose(): void;
 };
 
-/** 画面の側で動く Worker のつなぎ。要求は 1 本の列にして送り、前の units を受けてから次を送る（連番の順を崩さない） */
+/** フロントの側で動く Worker のつなぎ。要求は 1 本の列にして送り、前の units を受けてから次を送る（連番の順を崩さない） */
 function createTranscriptController(options: TranscriptOptions = {}): TranscriptController {
   const makeWorker = options.createWorker ?? defaultWorker;
   const log = createLogger({ request_id: "-", fn: "web", endpoint: "web" });
@@ -254,7 +254,7 @@ function createTranscriptController(options: TranscriptOptions = {}): Transcript
   };
 }
 
-/** Worker と同じ要求と返す値を、画面の側の関数呼び出しで行う（Worker を作れない環境の入れ物） */
+/** Worker と同じ要求と返す値を、フロントの側の関数呼び出しで行う（Worker を作れない環境の入れ物） */
 function createInlineTranscript(): TranscriptEngine {
   return createTranscriptEngine();
 }
@@ -265,7 +265,7 @@ export type UseTranscript = {
   oldestSeq: number | null;
   trimmedBefore: number | null;
   trimmedAfter: number | null;
-  // Worker を作り直した回数。変わったら、画面は端末のキャッシュとサーバーから読み直す
+  // Worker を作り直した回数。変わったら、フロントは端末のキャッシュとサーバーから読み直す
   epoch: number;
   // 返すのは、バイト列が続かず読み直しが要る会話ログの ID（空なら続いている）
   append(chunks: readonly ChunkIn[], caughtUp?: boolean): Promise<readonly string[]>;

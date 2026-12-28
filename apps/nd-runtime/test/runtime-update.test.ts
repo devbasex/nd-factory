@@ -1,20 +1,24 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import type { BrowserRequest } from "@nd-factory/contracts/browser-extension";
 import { createClock } from "@nd-factory/core/clock";
 import { signRuntimeManifest } from "@nd-factory/core/runtime-manifest";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import WebSocket, { WebSocketServer } from "ws";
 import { type Installation, makeInstallation } from "../../../packages/core/test/fakes/response-keys.ts";
-import { OUTDATED_FILE } from "../src/client.ts";
+import { OUTDATED_FILE, SEND_AT_FILE } from "../src/client.ts";
 import { RUNTIME_FILE } from "../src/install.ts";
 import type { ExecResult } from "../src/io.ts";
 import type { RunDeps } from "../src/run.ts";
-import { createRuntimeUpdater, EXIT_RESTART, UPDATE_FILE, watchUpdate } from "../src/runtime-update.ts";
+import { createRuntimeUpdater, endForRestart, EXIT_RESTART, UPDATE_FILE, watchUpdate } from "../src/runtime-update.ts";
 import { updateState } from "../src/state.ts";
 import type { MachineServerOptions } from "./fixtures/machine-server.ts";
+import { connectionId, SESSION, TICKET } from "./fixtures/browser-peer.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
-import { fakeIo } from "./support.ts";
+import { fakeIo, MACHINE_ID } from "./support.ts";
 
 // nd ランタイムの更新（#700）。偽の API・配布物・見張りで、run が新しい版へ入れ替えて終わるまでと、前の版へ戻すまでを確かめる
 
@@ -108,7 +112,8 @@ describe("新しい版への入れ替え", () => {
     const previous = join(h.dir, "nd-runtime.previous.mjs");
     expect(await readFile(previous, "utf8")).toBe(OLD);
     // サービスと同じ node で、入れ替える前に動くかを確かめる
-    expect(executed).toEqual([["/opt/homebrew/bin/node", [join(h.dir, "nd-runtime.next.mjs"), "--version"]]]);
+    // 起動した設定を見分けるために読む cgroup（own-service.ts）を除く
+    expect(executed.filter(([command]) => command !== "cat")).toEqual([["/opt/homebrew/bin/node", [join(h.dir, "nd-runtime.next.mjs"), "--version"]]]);
     expect(watched).toEqual([["/opt/homebrew/bin/node", previous]]);
     expect(await marker()).toEqual({ state: "restarting", from: "0.4.0", to: "0.5.0", pid: process.pid });
     expect((await stat(join(h.dir, RUNTIME_FILE))).mode & 0o777).toBe(0o600);
@@ -147,6 +152,16 @@ describe("新しい版への入れ替え", () => {
     expect(watched).toEqual([]);
   });
 
+  it("入れ替えて終わるときは、ファイルを開く所で止まった作業スレッドを待たないよう、自分に SIGKILL を送る（#1902）", async () => {
+    const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+    try {
+      endForRestart();
+      expect(kill.mock.calls).toEqual([[process.pid, "SIGKILL"]]);
+    } finally {
+      kill.mockRestore();
+    }
+  });
+
   it("取得できなければ、取得の失敗を知らせる", async () => {
     await setup();
     h.server.runtimeUpdate = { release: await release(), wanted: "auto" };
@@ -156,7 +171,26 @@ describe("新しい版への入れ替え", () => {
     expect(await current()).toBe(OLD);
   });
 
-  it("自動の更新は、作業の途中なら 30 分まで待つ。画面で求めた更新は待たない", async () => {
+  it("配布物が上限の 32 MiB を超えたら、取得の失敗を知らせる。転送（リダイレクト）は断る", async () => {
+    await setup();
+    h.server.runtimeUpdate = { release: await release(), wanted: "auto" };
+    const chunk = new Uint8Array(1024 * 1024);
+    const redirects: unknown[] = [];
+    const large = () => new Response(new ReadableStream({ start: (c) => (Array.from({ length: 33 }, () => c.enqueue(chunk)), c.close()) }));
+    start({
+      fetch: async (input, init) => {
+        if (String(input) !== URL_OF_RELEASE) return await fetch(input, init);
+        redirects.push(init?.redirect);
+        return large();
+      },
+    });
+    await h.runUntil(() => phases().includes("failed"));
+    expect(h.server.updateReports.at(-1)).toMatchObject({ problem: "fetch_failed" });
+    expect(redirects[0]).toBe("error");
+    expect(await current()).toBe(OLD);
+  });
+
+  it("自動の更新は、作業の途中なら 30 分まで待つ。フロントで求めた更新は待たない", async () => {
     await setup();
     const updater = createRuntimeUpdater({
       dir: h.dir,
@@ -180,11 +214,100 @@ describe("新しい版への入れ替え", () => {
   });
 });
 
+/** 常駐の全体を長い区間動かすので、混んだマシンでは既定の 5 秒を超えることがある */
+const LONG_TIMEOUT_MS = 60_000;
+
+describe("Chrome の操作の途中の、自動の更新", () => {
+  const MINUTE = 60_000;
+  /** 途中の 1 回ごとは見ないので、歩数を減らす */
+  const STRIDE_MS = 20_000;
+  let relay: WebSocketServer;
+  let port: PassThrough | null;
+  beforeEach(async () => {
+    relay = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    port = null;
+    await setup();
+    h.server.sessionInstructions = [{ session_id: SESSION, generation: 4, kind: "stop", repository: "acme/web", branch: null, confirmed: null } as never];
+    const browser = { session_id: SESSION, connection_id: connectionId(1), relay_url: "wss://relay.example.com/acme-test-ws", ticket: TICKET };
+    h.server.fixed.set("session_instructions/list", { status: 200, body: { instructions: [], browsers: [browser], request_interval_seconds: 2 } });
+    start({
+      editorConnect: () => new WebSocket(`ws://127.0.0.1:${(relay.address() as { port: number }).port}`),
+      sessionDocker: async (args, opts) => (args[0] === "container" ? { code: 0, stdout: `id-session ${MACHINE_ID} session`, stderr: "" } : await h.docker.run(args, opts)),
+      editorExec: async (args) => {
+        const stream = new PassThrough();
+        if (args.includes("browser-port")) port = stream;
+        return { stream, kill: () => undefined };
+      },
+    });
+    await h.runUntil(() => port !== null);
+    h.server.sessionInstructions = [];
+    h.server.fixed.set("session_instructions/list", { status: 200, body: { instructions: [], request_interval_seconds: 2 } });
+    // 口は、つながったかを確かめるために、タブの一覧を 1 回頼む
+    await ask({ op: "tabs" });
+  });
+  afterEach(() => {
+    for (const client of relay.clients) client.terminate();
+    relay.close();
+  });
+  /** コンテナの中の口が 1 つ頼む */
+  const ask = async (request: BrowserRequest): Promise<void> => {
+    port!.write(`${JSON.stringify({ id: 1, request })}\n`);
+    await vi.waitFor(() => expect(port!.readableLength).toBe(0));
+  };
+  const operate = (): Promise<void> => ask({ op: "command", tab: 1, session: null, method: "Page.reload", params: {} });
+  /** 更新を配る。返すのは、配ってからの長さ */
+  const deploy = async (): Promise<() => number> => {
+    h.server.runtimeUpdate = { release: await release(), wanted: "auto" };
+    const deployedAt = h.clock.now();
+    return () => h.clock.now() - deployedAt;
+  };
+
+  it("操作が続いている間は始まらず、操作が 2 分止まると始まる", async () => {
+    await operate();
+    const passed = await deploy();
+    for (let i = 0; i < 10; i += 1) {
+      await h.runFor(MINUTE, STRIDE_MS);
+      await operate();
+    }
+    await h.runFor(MINUTE, STRIDE_MS);
+    expect(phases()).toEqual([]);
+    expect(await finish()).toBe(EXIT_RESTART);
+    expect(passed()).toBeGreaterThanOrEqual(12 * MINUTE);
+    expect(passed()).toBeLessThan(15 * MINUTE);
+  }, LONG_TIMEOUT_MS);
+
+  it("操作が続いていても、30 分で始まる", async () => {
+    await operate();
+    const passed = await deploy();
+    while (phases().length === 0 && passed() < 40 * MINUTE) {
+      await h.runFor(MINUTE, STRIDE_MS);
+      if (phases().length === 0) await operate();
+    }
+    expect(passed()).toBeGreaterThanOrEqual(30 * MINUTE);
+    expect(passed()).toBeLessThan(33 * MINUTE);
+    expect(await finish()).toBe(EXIT_RESTART);
+  }, LONG_TIMEOUT_MS);
+
+  it("つないだだけで操作の無い接続は、待たせない", async () => {
+    const passed = await deploy();
+    expect(await finish()).toBe(EXIT_RESTART);
+    expect(passed()).toBeLessThan(2 * MINUTE);
+  }, LONG_TIMEOUT_MS);
+
+  it("フロントで求めた更新は、操作の途中でも待たない", async () => {
+    await operate();
+    const passed = await deploy();
+    h.server.runtimeUpdate = { release: await release(), wanted: "requested" };
+    expect(await finish()).toBe(EXIT_RESTART);
+    expect(passed()).toBeLessThan(2 * MINUTE);
+  }, LONG_TIMEOUT_MS);
+});
+
 describe("前の版へ戻す", () => {
   it.each([
     ["linux", "systemctl", ["--user", "restart", "nd-runtime.service"]],
     ["darwin", "launchctl", ["kickstart", "-k", "gui/1000/nd-factory.nd-runtime"]],
-  ] as const)("%s: 5 分たっても印が消えなければ、見張りが前の版を置いて起こし直し、前の版が画面へ知らせる", async (platform, command, args) => {
+  ] as const)("%s: 5 分たっても印が消えなければ、見張りが前の版を置いて起こし直し、前の版がフロントへ知らせる", async (platform, command, args) => {
     await setup();
     await writeFile(join(h.dir, RUNTIME_FILE), NEW);
     await writeFile(join(h.dir, "nd-runtime.previous.mjs"), OLD);
@@ -219,6 +342,38 @@ describe("前の版へ戻す", () => {
     const names = await readdir(join(h.dir, "logs"));
     const lines = (await Promise.all(names.map((name) => readFile(join(h.dir, "logs", name), "utf8")))).join("").split("\n").filter(Boolean);
     expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([expect.objectContaining({ level: "warn", msg: "runtime_rolled_back", from: "0.4.0", to: "0.5.0", reason })]);
+  });
+
+  /** 起動を失敗させて、`run_start_failed` の行を読む */
+  const failedStarts = async (version: string): Promise<Record<string, unknown>[]> => {
+    start({ version });
+    await h.finished().catch(() => undefined);
+    return h.io.err.filter((line) => line.includes('"run_start_failed"')).map((line) => JSON.parse(line) as Record<string, unknown>);
+  };
+  const updating = async (): Promise<void> => await writeFile(join(h.dir, UPDATE_FILE), JSON.stringify({ state: "restarting", from: "0.4.0", to: "0.5.0", pid: process.pid }));
+
+  it.each<[string, () => Promise<unknown>, { step: string; error: string }]>([
+    // 誤りの文には、ファイルのパスが入る
+    ["状態のファイルを読めない", async () => { await rm(join(h.dir, "state.json")); await mkdir(join(h.dir, "state.json")); }, { step: "state", error: "EISDIR" }],
+    ["状態のファイルが壊れている", () => writeFile(join(h.dir, "state.json"), "token-abc123 壊れた"), { step: "state", error: "not_registered" }],
+    ["ロックを取れない", () => mkdir(join(h.dir, "lock")), { step: "lock", error: "EISDIR" }],
+    ["送った時刻の記録を読めない", async () => { await rm(join(h.dir, SEND_AT_FILE)); await mkdir(join(h.dir, SEND_AT_FILE)); }, { step: "areas", error: "EISDIR" }],
+  ])("新しい版が起動の途中で落ちたら、版・段階・誤りの名前だけをログに残す: %s（#2894）", async (_, arrange, expected) => {
+    await setup();
+    await updating();
+    await arrange();
+    const [line, ...others] = await failedStarts("0.5.0");
+    expect(others).toEqual([]);
+    const { time: _time, request_id: _id, fn: _fn, endpoint: _endpoint, ...fields } = line ?? {};
+    expect(fields).toEqual({ level: "error", msg: "run_start_failed", version: "0.5.0", ...expected });
+  });
+
+  it("更新の途中でない起動の失敗と、印と違う版の失敗は、更新の失敗として残さない（#2894）", async () => {
+    await setup();
+    await writeFile(join(h.dir, "state.json"), "壊れた");
+    expect(await failedStarts("0.5.0")).toEqual([]);
+    await updating();
+    expect(await failedStarts("0.4.0")).toEqual([]);
   });
 
   it("新しい版が応答を受けて印を消したら、見張りは何もせずに終わる", async () => {

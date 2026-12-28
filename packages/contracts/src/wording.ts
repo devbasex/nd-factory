@@ -1,4 +1,4 @@
-// 利用者に見える文で、言い換えた前の語（#690・#736）。画面の文言（apps/web/src/i18n/ja.json）・通知の文・nd ランタイムの出力の
+// 利用者に見える文で、言い換えた前の語（#690・#736）。フロントの文言（apps/web/src/i18n/ の日本語）・拡張機能の文言・通知の文・nd ランタイムの出力の
 // テストがこの一覧を読み、どれかが戻ると落ちる。コードのコメント・識別子・設計の文書は対象にしない
 
 export type RetiredWord = {
@@ -29,7 +29,8 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /呼び名/u, use: "表示名" },
   { pattern: /作(?:る|り直|った|れ|られ)/u, use: "作成・再作成" },
   { pattern: /変え/u, use: "変更" },
-  { pattern: /移す|移し|移行|移せ/u, use: "移管" },
+  // パネルの「⋯」の「（ペインの名前）へ移す」は、プロジェクトの移管でなく、パネルを動かす操作の名前なので、そのまま出す（#2237）
+  { pattern: /(?<!\{\{pane\}\}へ)移す|移し|移行|移せ/u, use: "移管" },
   { pattern: /割り当てた/u, use: "所属チーム" },
   { pattern: /主のリポジトリ|サブのリポジトリ/u, use: "メインリポジトリ・サブリポジトリ" },
   { pattern: /(?<!除)外[すしせさ]/u, use: "削除・連携を解除・アンインストール" },
@@ -46,7 +47,7 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /クライアントの名前/u, use: "クライアント名" },
   // 承認・質問
   { pattern: /対応を待つもの|人を待つもの|対応待ち/u, use: "承認待ち・問い合わせ" },
-  { pattern: /(?<!問)題/u, use: "タイトル" },
+  { pattern: /(?<![問課])題/u, use: "タイトル" },
   { pattern: /答え/u, use: "回答" },
   { pattern: /問い(?!合わせ)/u, use: "質問" },
   { pattern: /要約値/u, use: "ハッシュ値" },
@@ -58,9 +59,13 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /抜粋を切|伏せ/u, use: "抜粋を省略・隠しました" },
   // マシン・セッション・キュー
   { pattern: /打[っつちた]/u, use: "実行・入力" },
-  { pattern: /(?<!受け)入れ/u, use: "インストール・入力" },
+  // 「入れ替える」は、前の値を新しい値に替えること（docs/nd-factory/secrets-page.md）で、入力ともインストールとも違う
+  // 「計画に入れる」は、Issue を計画の順番に加える操作の名前なので、そのまま出す（#2616）
+  // 「前に入れたもの」は、プラグインを読めないときに、今も使えるものを伝える文（docs/nd-factory/plugins.md の「様子」）
+  { pattern: /(?<!受け|計画に|前に)入れ(?!替)/u, use: "インストール・入力" },
   { pattern: /要[りるら]/u, use: "必要" },
-  { pattern: /課題/u, use: "Issue" },
+  // 「課題発見」は用語集にある巡回の種類の名前なので、そのまま出す
+  { pattern: /課題(?!発見)/u, use: "Issue" },
   { pattern: /流[すしせさ]/u, use: "実行・再開" },
   { pattern: /登録の token/u, use: "登録トークン" },
   // 「共有文書の置き場」は用語集にある名前なので、そのまま出す
@@ -84,7 +89,8 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /持ち込み/u, use: "自分の API キー" },
   { pattern: /操作の記録/u, use: "監査ログ" },
   { pattern: /主体|入口/u, use: "実行者・操作元" },
-  { pattern: /やめ/u, use: "キャンセル" },
+  // 保存していない変更のあるファイルを閉じるときの「やめる」は、承認を受けた選択肢の名前（docs/nd-factory/editor-tabs.md）なので、それだけの文はそのまま出す（#2672）
+  { pattern: /(?!^やめる$)やめ/u, use: "キャンセル" },
   { pattern: /直に送った|キャッシュして送る/u, use: "送信済みの操作・オフラインで保存した操作" },
   { pattern: /確かめ/u, use: "確認" },
   { pattern: /書いてください/u, use: "入力してください" },

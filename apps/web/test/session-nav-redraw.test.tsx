@@ -29,7 +29,7 @@ function feedOf(second: string, heartbeat: number): SessionFeed {
   return { ...NO_FEED, kind: "ready", machines, rows };
 }
 
-const navOf = (feed: SessionFeed) => <SessionNav feed={feed} teamId={null} onAllTeams={() => {}} mode="machine" onMode={() => {}} owned={[]} account={null} />;
+const navOf = (feed: SessionFeed) => <SessionNav feed={feed} teamId={null} onAllTeams={() => {}} mode="machine" onMode={() => {}} owned={[]} />;
 
 it("中身の変わらない受信ではどの行も描き直さず、状態の変わった行だけを描き直す", () => {
   const { rerender } = render(navOf(feedOf("working", 0)));

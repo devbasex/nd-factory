@@ -1,0 +1,9 @@
+{
+  "order": 80,
+  "description": "共有文書の要素を選んで会話の指示に添える（docs/nd-factory/element-pick.md）。共有文書の「要素を選ぶ」",
+  "descriptionKey": "feature_flag.element_pick",
+  "defaultValue": true,
+  "kind": "release",
+  "removeBy": "2027-03-25",
+  "issue": "#2362"
+}

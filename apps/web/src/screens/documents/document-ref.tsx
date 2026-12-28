@@ -26,6 +26,14 @@ export function DocumentRef({ current, onChoose }: { current: string | null; onC
   const id = useId();
   const [{ kind, value }, setParts] = useState(() => partsOf(current));
   const opened = partsOf(current);
+  // 欄を作り直さずに、選んだ版の外からの変化に合わせる。欄は開いたままにし、押したボタンのフォーカスを失わせない
+  const [seen, setSeen] = useState(current);
+  const [unfolded, setUnfolded] = useState(current !== null);
+  if (seen !== current) {
+    setSeen(current);
+    setParts(opened);
+    if (current !== null) setUnfolded(true);
+  }
   useUnsaved(kind !== opened.kind || value !== opened.value);
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -34,7 +42,7 @@ export function DocumentRef({ current, onChoose }: { current: string | null; onC
     onChoose(kind === "default" ? null : `${kind}:${text}`);
   };
   return (
-    <details className="nd-docs-ref" open={current !== null}>
+    <details className="nd-docs-ref" open={unfolded}>
       <summary>{t("screens.documents.ref.title")}</summary>
       <form onSubmit={submit}>
         <SelectField

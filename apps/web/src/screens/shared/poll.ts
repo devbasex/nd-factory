@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ScreenIo } from "../../app/operations.ts";
 
-// 間隔ごとの読み直しと描き直しの共通の部品（web-data.md の「間隔ごとの読み直し」）。画面のファイルは setInterval を使わず、ここを使う（lint が落とす）。
-// 読み直しは画面が見えていて、つながっている間だけ行う。止める条件が成り立ったら、もう 1 回読んでから止める。
+// 間隔ごとの読み直しと描き直しの共通の部品（web-data.md の「間隔ごとの読み直し」）。フロントのファイルは setInterval を使わず、ここを使う（lint が落とす）。
+// 読み直しはページが見えていて、つながっている間だけ行う（裏でも待つ usePollHidden を除く）。止める条件が成り立ったら、もう 1 回読んでから止める。
 // 完了の知らせが新しい状態より先に届くと、最後に読んだ値が古いまま残るためである
 
 type Online = Pick<ScreenIo, "online">;
@@ -50,6 +50,20 @@ export function usePollWhile(reload: () => void, active: boolean, intervalMs: nu
   usePollTargets(() => readRef.current(), active ? ONE : NONE, intervalMs, io);
 }
 
+/** active の間、ページが見えていないときだけ間隔ごとに reload を呼ぶ。裏に置いたまま、届くのを待つページが使う。見えている間の読み直しは usePollWhile が持つ */
+export function usePollHidden(reload: () => void, active: boolean, intervalMs: number, io: Online): void {
+  const read = useEffectEvent(() => {
+    if (!visible() && io.online()) reload();
+  });
+  useEffect(() => {
+    if (!active) return;
+    const worker = new Worker(new URL("./interval.worker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = () => read();
+    worker.postMessage(intervalMs);
+    return () => worker.terminate();
+  }, [active, intervalMs]);
+}
+
 /** active の間、見えているときだけ間隔ごとに描き直す。通信はしない。描き直しの回数を返す */
 export function useTicker(intervalMs: number, active = true): number {
   const [tick, setTick] = useState(0);
@@ -64,17 +78,10 @@ export function useTicker(intervalMs: number, active = true): number {
 }
 
 /**
- * active の間、見えているかによらず間隔ごとに run を呼ぶ（読み直しではなく、開いている間の生存の知らせ。セッションのエディターの期限の延長など）。
+ * 返す関数で止めるまで、見えているかによらず間隔ごとに run を呼ぶ（読み直しではなく、開いている間の生存の知らせ。セッションのエディターの期限の延長など）。
  * 裏のタブでも開いている間は続け、止めた後に最後の 1 回は呼ばない
  */
-export function useEvery(run: () => void, active: boolean, intervalMs: number): void {
-  const runRef = useRef(run);
-  useEffect(() => {
-    runRef.current = run;
-  }, [run]);
-  useEffect(() => {
-    if (!active) return;
-    const timer = window.setInterval(() => runRef.current(), intervalMs);
-    return () => window.clearInterval(timer);
-  }, [active, intervalMs]);
+export function startEvery(run: () => void, intervalMs: number): () => void {
+  const timer = window.setInterval(run, intervalMs);
+  return () => window.clearInterval(timer);
 }

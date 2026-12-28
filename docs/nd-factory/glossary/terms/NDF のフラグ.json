@@ -1,0 +1,6 @@
+{
+  "term": "NDF のフラグ",
+  "context": "platform",
+  "meaning": "NDF の設定のうち、機能を On/Off する真偽のキー（`features.<名前>`）。どれがあるかはマシンの `ndf settings schema` から読む。SaaS 管理ページで決めた値だけを、nd ランタイムがユーザーのスコープへ渡す。nd-factory の機能のフィーチャートグルとは別のもの",
+  "source": "docs/nd-factory/detail/saas-admin.md"
+}

@@ -1,22 +1,11 @@
 import type { Settings } from "@nd-factory/contracts/settings";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { CfnElement, Resource } from "aws-cdk-lib";
-import { Template } from "aws-cdk-lib/assertions";
+import type { Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
-import { AppStack } from "../lib/app-stack.ts";
-import {
-  BASE_SETTINGS,
-  GOOGLE_CLIENT_ID,
-  TEST_ENV,
-  hourlyCostResources,
-  nameViolations,
-  stackRuleViolations,
-  newApp,
-  tempNdRuntimeBundle,
-  tempWebDist,
-  untaggedResources,
-  withClientId,
-} from "./support.ts";
+import type { AppStack } from "../lib/app-stack.ts";
+import { build as buildShared } from "./app-stack/support.ts";
+import { BASE_SETTINGS, GOOGLE_CLIENT_ID, hourlyCostResources, nameViolations, stackRuleViolations, untaggedResources, withClientId } from "./support.ts";
 
 // Google と Cognito のログインの資源の今の形を固定する。
 // 構築の置き場を変えても、論理 ID・プロパティ・資源の間の参照が変わらないことを確かめる
@@ -29,11 +18,11 @@ type CfnResource = {
   DeletionPolicy?: string;
   UpdateReplacePolicy?: string;
 };
-type Built = { stack: AppStack; resources: Record<string, CfnResource> };
+type Built = { stack: AppStack; template: Template; resources: Record<string, CfnResource> };
 
 function build(s: Settings): Built {
-  const stack = new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: s, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
-  return { stack, resources: Template.fromStack(stack).toJSON().Resources as Record<string, CfnResource> };
+  const { stack, template } = buildShared(s);
+  return { stack, template, resources: template.toJSON().Resources as Record<string, CfnResource> };
 }
 
 const LOGIN_TYPES = [
@@ -44,7 +33,7 @@ const LOGIN_TYPES = [
   "AWS::SecretsManager::Secret",
 ];
 
-// スタックの直の子の L2 の資源（addLogin が作る）の中の論理 ID。ネットワーク・進行表の DB などの合成の部品
+// スタックの直の子の L2 の資源（addLogin が作る）の中の論理 ID。サービスの表などの合成の部品
 // （Resource でない Construct）の中の秘密の器は、ログインの資源に数えない
 function directResourceIds(stack: AppStack): Set<string> {
   const ids = new Set<string>();
@@ -397,7 +386,7 @@ describe("AppStack の GitHub の IdP と仲介（client_id あり）", () => {
     // HTTP API のステージ。WebSocket API のステージ（手元のマシン）は別にある
     const [, stage] = one(b, "AWS::ApiGatewayV2::Stage", (p) => p.StageName === "$default");
     expect(stage.Properties?.RouteSettings).toEqual(
-      Object.fromEntries(GITHUB_ROUTES.map((key) => [key, { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 }])),
+      Object.fromEntries(["GET /version", ...GITHUB_ROUTES].map((key) => [key, { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 }])),
     );
     expect(stage.DependsOn).toEqual(expect.arrayContaining(githubRoutes(b).map(([id]) => id)));
   });
@@ -446,10 +435,10 @@ describe("AppStack の GitHub の IdP と仲介（client_id あり）", () => {
   });
 
   it("名前・タグ・費用・スタックの決まりを守る", () => {
-    expect(nameViolations(Template.fromStack(b.stack), BASE_SETTINGS)).toEqual([]);
+    expect(nameViolations(b.template, BASE_SETTINGS)).toEqual([]);
     expect(untaggedResources(b.stack, BASE_SETTINGS)).toEqual([]);
-    expect(hourlyCostResources(Template.fromStack(b.stack))).toEqual([]);
-    expect(stackRuleViolations(Template.fromStack(b.stack))).toEqual([]);
+    expect(hourlyCostResources(b.template)).toEqual([]);
+    expect(stackRuleViolations(b.template)).toEqual([]);
   });
 });
 

@@ -9,9 +9,10 @@ SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 ENV HOME=/work/.nd/home LANG=C.UTF-8 DOCKER_HOST=unix:///work/.nd/run/docker.sock DISABLE_UPDATES=1 CLAUDE_CODE_NO_FLICKER=0 CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1
 # Claude Code・Codex は、セッションを始めるときと同じ手順（clis.sh）で、組み立てた時点の最新の版を入れる。Claude Code は公式のネイティブの配布物で、
 # 本体を /usr/local/lib/claude に置き、PATH の /usr/local/bin/claude からリンクする（session.sh の claude-entry は、このリンクの先を本物として残し、リンクを入口に置き換える）。
-# HOME はセッションのボリュームが覆うので消す。NDF は、公開のリポジトリの既定のブランチの最新を入れる
+# HOME はセッションのボリュームが覆うので消す。NDF は、公開のリポジトリの既定のブランチの最新を入れる。
+# gwscli は、公式の npm のパッケージの最新を入れる。本体は含まず、初めて使うときに配布元から取る（session-images.md の「gwscli は公式の npm のパッケージで入れる」）
 COPY clis.sh kiro.sh /opt/nd-session/
-RUN install -m 755 /opt/nd-session/kiro.sh /usr/local/bin/kiro-cli && bash /opt/nd-session/clis.sh && claude --version && codex --version && rm -rf "$HOME" \
+RUN install -m 755 /opt/nd-session/kiro.sh /usr/local/bin/kiro-cli && bash /opt/nd-session/clis.sh && claude --version && codex --version && npm install -g @googleworkspace/gwscli && rm -rf "$HOME" \
   && git init -q /opt/ai-plugins && cd /opt/ai-plugins \
   && git fetch -q --depth 1 https://github.com/devbasex/ai-plugins.git HEAD && git checkout -q FETCH_HEAD \
   && ln -s /opt/ai-plugins/plugins/ndf/bin/ndf /usr/local/bin/ndf \
@@ -21,6 +22,8 @@ RUN claude plugin marketplace add /opt/ai-plugins && claude plugin install ndf@a
   && ln -s .claude/ndf/shared/claude.json "$HOME/.claude.json.link" && rm -rf "$HOME/.claude.json" "$HOME/.claude/backups" && mv "$HOME/.claude.json.link" "$HOME/.claude.json" \
   && git config --global credential.https://github.com.helper '!gh auth git-credential'
 COPY tmux.conf /etc/tmux.conf
+# Google のファイルには gwscli を使う案内の Skill。Claude Code の管理の置き場に置き、どのセッションの Claude Code にも読ませる
+COPY google-files.md /etc/claude-code/.claude/skills/google-files/SKILL.md
 # nd ランタイムの配布物は入れない。コンテナを起動するたびに、nd ランタイムが今の版を /opt/nd-session/nd-runtime.mjs へ置く
 COPY session.sh nd-relay-container-setup.sh /opt/nd-session/
 WORKDIR /work

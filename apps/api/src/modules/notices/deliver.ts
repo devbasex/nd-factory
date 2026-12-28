@@ -1,11 +1,15 @@
-import { DIGEST_PENDING, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
+import { NOTICE_FLAGS } from "@nd-factory/contracts/feature-flags";
+import { DIGEST_HOURS_DEFAULT, DIGEST_PENDING, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow, storageNoticeFacts } from "@nd-factory/contracts/rows/notices";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { Clock } from "@nd-factory/core/clock";
 import { replaceRead, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
-import { loadApproval } from "../decisions/waiting.ts";
+import { answerableNow, notWaitedOf } from "../decisions/answerable.ts";
+import { loadApproval, stateOf, waitingApprovals } from "../decisions/waiting.ts";
+import type { GithubApp } from "../projects/github-app.ts";
 import { load, loadAll, type Loaded, loadProject, workProjectOf } from "../projects/rows.ts";
+import type { FeatureFlags } from "../saas/flags.ts";
 import { canSee } from "./create.ts";
 import { NOTICE_TTL_MS, noticeUrl, type Sender, type SendResult } from "./send.ts";
 import type { Message } from "./text.ts";
@@ -13,7 +17,10 @@ import { isUrgent } from "./urgency.ts";
 
 // 通知の行 1 つを、受け取る人の通知先へ送り、送達の状態を行に残す
 
-export type DeliverDeps = { readonly db: Db; readonly clock: Clock; readonly log: Logger; readonly send: Sender; readonly webOrigin: string };
+export type NoticeFlags = Pick<FeatureFlags, "isOn">;
+
+// github は、送る直前に依頼の PR の今の先頭と CI を読む。GitHub App を設定していない設置では null（一覧と同じく、PR を持つ依頼は答えられない）
+export type DeliverDeps = { readonly db: Db; readonly github: GithubApp | null; readonly clock: Clock; readonly log: Logger; readonly send: Sender; readonly flags: NoticeFlags; readonly webOrigin: string };
 
 const ATTEMPTS = 3;
 
@@ -23,6 +30,13 @@ const PUSHED_KINDS: ReadonlySet<NoticeRow["kind"]> = new Set(["approval", "quest
 export const userPk = (userId: string): string => `USER#${userId}`;
 
 export const destinationsOf = (db: Db, userId: string): Promise<Loaded<DestinationRow>[]> => loadAll(db, destinationCodec, userPk(userId), "DEST#", "notices");
+
+/** 通知先の受け取り方。選んでいないものは既定で補う */
+export const receivingOf = ({ show_details, digest, digest_hours }: Pick<DestinationRow, "show_details" | "digest" | "digest_hours">) => ({
+  show_details: show_details ?? false,
+  digest: digest ?? false,
+  digest_hours: digest_hours ?? [...DIGEST_HOURS_DEFAULT],
+});
 
 export const languageOf = async (db: Db, userId: string): Promise<string | undefined> => (await load(db, userCodec, { pk: userPk(userId), sk: "USER" }, "users"))?.row.language;
 
@@ -46,8 +60,13 @@ export async function recordDeliveries(deps: Pick<DeliverDeps, "db" | "log">, ke
   deps.log.warn("送達の状態を書けない", {});
 }
 
-/** 送った結果を通知先の状態に書き、送達の状態を返す。並んだ試し・外すに外れたら、そちらの書いた状態を残す */
+// 受け取る人に、その種類の通知のトグルが On か
+export const noticeOn = (flags: NoticeFlags, to: Pick<DestinationRow, "kind" | "user_id">): Promise<boolean> => flags.isOn(NOTICE_FLAGS[to.kind], to.user_id);
+
+/** 送った結果を通知先の状態に書き、送達の状態を返す。並んだ試し・外すに外れたら、そちらの書いた状態を残す。
+ * 受け取る人にトグルが Off なら送らず、通知先の状態も変えない */
 export async function sendTo(deps: DeliverDeps, read: Loaded<DestinationRow>, message: Message, language: string | undefined): Promise<NoticeRow["deliveries"][string]> {
+  if (!(await noticeOn(deps.flags, read.row))) return { state: "disabled", attempts: 0 };
   const result = await deps.send(read.row, message, language);
   const state = stateAfter(read.row.state, result);
   if (state !== read.row.state) {
@@ -56,16 +75,31 @@ export async function sendTo(deps: DeliverDeps, read: Loaded<DestinationRow>, me
   return { state: result === "sent" ? "sent" : "failed", attempts: 1 };
 }
 
+/**
+ * 送る直前に、通知の依頼を一覧（approvals.list）と同じ判定で読み直す。ready は一覧に行が出る、later は待っているが今は答えられない（捌いている途中・人が始めた受け入れテスト・CI が動いているなど）、
+ * gone は答え済み・取り下げ済み・出し直し済みで、もう出ない。依頼を持たない通知はいつも ready
+ */
+export async function readinessOf(deps: Pick<DeliverDeps, "db" | "github" | "clock" | "flags">, notice: Pick<NoticeRow, "project_id" | "target_id">): Promise<"ready" | "later" | "gone"> {
+  const { db, clock } = deps;
+  if (!notice.target_id.startsWith("apr_") || notice.project_id === undefined) return "ready";
+  const row = (await loadApproval(db, notice.project_id, notice.target_id))?.row;
+  if (row === undefined || stateOf(row) !== "waiting") return "gone";
+  const waiting = await waitingApprovals(db, row.project_id);
+  if (await answerableNow(deps, row, waiting, clock.epochMs())) return "ready";
+  return (await notWaitedOf(db, row, waiting)) === null ? "later" : "gone";
+}
+
 /** 通知 1 つの文。詳しい内容を出す通知先が無ければ、プロジェクトの名前を読まない */
 export async function noticeMessage(deps: Pick<DeliverDeps, "db" | "webOrigin">, notice: NoticeRow, detailed: boolean): Promise<Message> {
   const { db } = deps;
   // ストレージの通知はプロジェクトを持たない。印をマシンの ID にし、同じ PC の知らせを端末で 1 つにまとめる
-  if (notice.storage !== undefined || notice.project_id === undefined) return { kind: notice.kind, url: noticeUrl(deps.webOrigin, notice), tag: notice.target_id, storage: notice.storage };
-  // 仕事のリポジトリの通知には、詳しい内容を出す通知先でも名前と題を載せない（I36）
-  const hidden = detailed && (await workProjectOf(db, notice.user_id))?.row.project_id === notice.project_id;
+  if (notice.storage !== undefined || notice.project_id === undefined) return { kind: notice.kind, url: noticeUrl(deps.webOrigin, notice), tag: notice.target_id, storage: storageNoticeFacts.safeParse(notice.storage).data };
+  // 仕事のリポジトリの通知には、詳しい内容を出す通知先でも名前と題を、どの通知先でも依頼の題を載せない（I36）
+  const work = (await workProjectOf(db, notice.user_id))?.row.project_id === notice.project_id;
+  const hidden = detailed && work;
   const project = detailed && !hidden ? (await loadProject(db, notice.project_id))?.row.name : undefined;
-  // 依頼の題（「承認待ち・問い合わせ」の行の題）も、詳しい内容を出す通知先にだけ載せる
-  const subject = detailed && !hidden && notice.target_id.startsWith("apr_") ? (await loadApproval(db, notice.project_id, notice.target_id))?.row.title : undefined;
+  // 依頼の題（「承認待ち・問い合わせ」の行の題）は、詳しい内容を出さない通知先にも載せる
+  const subject = !work && notice.target_id.startsWith("apr_") ? (await loadApproval(db, notice.project_id, notice.target_id))?.row.title : undefined;
   return {
     kind: notice.kind,
     url: noticeUrl(deps.webOrigin, notice),
@@ -85,6 +119,8 @@ export async function deliverNotice(deps: DeliverDeps, key: RowKey): Promise<voi
   if (notice === undefined || Object.keys(notice.deliveries).length > 0) return;
   // 送るのは、人の答えを待つ依頼が出たときだけ。前の版の行（終わった・止まった・上限額）は一覧で読めるが、送らない
   if (!PUSHED_KINDS.has(notice.kind)) return;
+  // 廃止した macOS の許可の案内（#1912）の行も、読めるが送らない
+  if (notice.storage?.notice === "docker_settings_blocked") return;
   // 行ができた後に席を失った人には送らない（I2）。ストレージの通知は持ち主本人だけに作る
   if (notice.kind !== "storage" && !(await canSee(db, notice.user_id, notice.project_id))) return;
   const destinations = (await destinationsOf(db, notice.user_id)).filter((d) => d.row.state === "active");
@@ -94,10 +130,12 @@ export async function deliverNotice(deps: DeliverDeps, key: RowKey): Promise<voi
   const deferred = !expired && notice.kind !== "storage" && destinations.some((d) => d.row.digest === true) && !(await isUrgent(db, notice));
   const language = await languageOf(db, notice.user_id);
   const message = await noticeMessage(deps, notice, destinations.some((d) => d.row.show_details === true));
+  const readiness = expired ? "gone" : await readinessOf(deps, notice);
   const sent = await Promise.all(
     destinations.map(async (read): Promise<[string, NoticeRow["deliveries"][string]]> => {
-      if (expired) return [read.row.destination_id, { state: "skipped", attempts: 0 }];
-      if (deferred && read.row.digest === true) return [read.row.destination_id, { state: "pending", attempts: 0 }];
+      if (readiness === "gone") return [read.row.destination_id, { state: "skipped", attempts: 0 }];
+      // 今は一覧に出ない依頼は、出るまで待たせる（digest.ts が読み直して送る）。トグルが Off なら待たせず、sendTo が disabled にする
+      if ((readiness === "later" || (deferred && read.row.digest === true)) && (await noticeOn(deps.flags, read.row))) return [read.row.destination_id, { state: "pending", attempts: 0 }];
       return [read.row.destination_id, await sendTo(deps, read, message, language)];
     }),
   );

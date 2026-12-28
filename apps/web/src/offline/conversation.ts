@@ -3,10 +3,10 @@ import type { GuardedTx, Owner } from "./guarded-commit.ts";
 import { prepareGuard } from "./guarded-commit.ts";
 import type { DeviceDb } from "./db.ts";
 
-// 会話の写し（organizer-messages）の行の扱い。写しの値は organizer_messages.list の行の並び（画面の読み出しが置く形）で、
+// 会話の写し（organizer-messages）の行の扱い。写しの値は organizer_messages.list の行の並び（フロントの読み出しが置く形）で、
 // キャッシュして送る投稿は、送る列に置いた件の答えの ID（answer_tag）を持つ行として末尾に先映しする（#28 の Task 12）。
 // キャッシュして送る取り下げは、取り下げる項目の行に取り下げた時刻（withdrawn_at）を付けて先映しする。
-// 送る列・そろえ方・画面が同じ関数で行を読み書きし、写しの形を 1 か所にする
+// 送る列・そろえ方・フロントが同じ関数で行を読み書きし、写しの形を 1 か所にする
 
 export const CREATE = "organizer_messages.create";
 export const WITHDRAW = "organizer_messages.withdraw";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WEB_REWRITE_CODE, webMoveCode } from "../lib/web-rewrite.ts";
+import { WEB_MARK_CODE, WEB_REWRITE_CODE, webMoveCode } from "../lib/web-rewrite.ts";
 
 // 書き換えの関数の単体テスト。配信に載せるものと同じ文字列を評価して関数を取り出し、直に呼ぶ（#177 の決定 1）
 
@@ -97,5 +97,16 @@ describe("webMoveCode", () => {
       const given = requestAt("nd.example.com", uri, { code: { value: "x" } });
       expect(moveHandler({ request: structuredClone(given) })).toEqual(handler({ request: structuredClone(given) }));
     }
+  });
+});
+
+describe("WEB_MARK_CODE", () => {
+  it("応答に nd-factory の印のヘッダーを足し、ほかのヘッダーと状態を変えない", () => {
+    type Response = { statusCode: number; headers: Record<string, { value: string }> };
+    const mark = new Function(`${WEB_MARK_CODE}; return handler;`)() as (event: { response: Response }) => Response;
+    expect(mark({ response: { statusCode: 200, headers: { "content-type": { value: "text/html" } } } })).toEqual({
+      statusCode: 200,
+      headers: { "content-type": { value: "text/html" }, "nd-factory-app": { value: "1" } },
+    });
   });
 });

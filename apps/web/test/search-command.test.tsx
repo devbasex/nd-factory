@@ -10,7 +10,7 @@ import { NO_FEED, type SessionFeed } from "../src/screens/local/session-feed.ts"
 import { listSessions, teamFinder } from "../src/screens/local/session-list.ts";
 import { click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
-// 検索・コマンド（docs/nd-factory/detail/web-foundation.md の「検索・コマンド」）
+// 検索・コマンド（docs/nd-factory/detail/web-ui.md の「検索・コマンド」）
 
 const i18n = createI18n("ja", "UTC", () => NOW);
 const MACHINE = { machine_id: "mch_1", name: "acme-pc", state: "online", paused: false, places: [] };
@@ -50,12 +50,12 @@ const FEED: SessionFeed = {
   teams: TEAMS,
   projects: PROJECTS,
 };
-const all = (over: Partial<Parameters<typeof candidatesOf>[0]> = {}) => candidatesOf({ feed: FEED, teamId: null, owned: [TEAMS[0]!], sideOpen: null, search: "", ...over }, i18n);
+const all = (over: Partial<Parameters<typeof candidatesOf>[0]> = {}) => candidatesOf({ feed: FEED, teamId: null, owned: [TEAMS[0]!], flags: new Map(), sideOpen: null, search: "", ...over }, i18n);
 const ids = (rows: readonly { id: string }[], prefix = "") => rows.map((row) => row.id).filter((id) => id.startsWith(prefix));
 const toOf = (id: string, rows = all()) => {
   const go = rows.find((row) => row.id === id)?.go;
   if (go === undefined) return undefined;
-  return "to" in go ? go.to : "open" in go ? go.open : "toggle" in go ? go.toggle : "layout" in go ? `layout:${go.layout}` : `team:${go.teamList}`;
+  return "to" in go ? go.to : "open" in go ? go.open : "toggle" in go ? go.toggle : "side" in go ? `side:${go.side}` : "layout" in go ? `layout:${go.layout}` : `team:${go.teamList}`;
 };
 
 afterEach(unmountAll);
@@ -81,7 +81,9 @@ describe("候補", () => {
       "setting:/me",
       "setting:/me?item=profile",
       "setting:/me?item=logins",
+      "setting:/me?item=auth",
       "setting:/me?item=notifications",
+      "setting:/me?item=domains",
       "setting:/me?item=secrets",
       "setting:/me?item=teams",
       "setting:/me?item=work",
@@ -90,17 +92,26 @@ describe("候補", () => {
     ]);
   });
 
+  it("手元の Chrome の項目は、フィーチャートグル local_browser が On のときだけ候補に出す（#2215）", () => {
+    const shown = (flags: ReadonlyMap<string, boolean>) => ids(all({ flags }), "setting:/me?item=browsers");
+    expect(shown(new Map([["local_browser", true]]))).toEqual(["setting:/me?item=browsers"]);
+    expect([shown(new Map()), shown(new Map([["local_browser", false], ["onboarding", true]]))]).toEqual([[], []]);
+  });
+
   it("チームの項目は席のあるどのチームにも出し、プロジェクトの設定と作成は持ち主のチームにだけ出す", () => {
-    const items = ["name", "members", "github", "projects", "secrets", "audit"];
+    const items = ["name", "members", "github", "secrets", "audit"];
     expect(ids(all(), "setting:/t/team_b")).toEqual(["setting:/t/team_b", ...items.map((item) => `setting:/t/team_b?item=${item}`)]);
-    expect(ids(all(), "setting:/t/").filter((id) => id.includes("project="))).toEqual(["setting:/t/team_a?item=projects&project=prj_a"]);
+    // プロジェクトの一覧・設定・作成は、前の URL を経ずに R27 と R28 を直に開く（#2322）
+    expect(ids(all(), "setting:/projects").map((id) => toOf(id))).toEqual(["/projects?team=team_a", "/projects?team=team_b"]);
+    expect(ids(all(), "setting:/p/").map((id) => toOf(id))).toEqual(["/p/prj_a/settings"]);
     expect(ids(all(), "documents:")).toEqual(["documents:prj_a", "documents:prj_b"]);
     expect(toOf("documents:prj_a")).toBe("/p/prj_a/docs");
-    expect(ids(all(), "action:")).toEqual(["action:new-session", "action:create-project/team_a", "action:approvals", "action:past-sessions"]);
-    expect(toOf("action:create-project/team_a")).toBe("/t/team_a?item=projects&new=1");
-    // やめたルート（R8・R10〜R13）と、URL の # の節へは移さない
+    expect(ids(all(), "action:")).toEqual(["action:new-session", "action:create-project/team_a", "action:approvals", "action:help", "action:past-sessions"]);
+    expect(toOf("action:help")).toBe("/help");
+    expect(toOf("action:create-project/team_a")).toBe("/projects?team=team_a&new=1");
+    // やめたルート（R10〜R13）と、URL の # の節へは移さない
     const targets = ids(all(), "setting:").map((id) => toOf(id));
-    expect(targets.filter((to) => /\/settings$|\/execution$|\/usage$|\/audit$|\/projects\/new$|#/.test(to ?? ""))).toEqual([]);
+    expect(targets.filter((to) => /item=projects|\/execution$|\/usage$|\/audit$|\/projects\/new$|#/.test(to ?? ""))).toEqual([]);
   });
 
   it("会話は、URL の後ろの値を残して開く", () => {
@@ -189,7 +200,7 @@ describe("開いた面", () => {
     expect(press(window, "k", { ctrlKey: true }).defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(input());
     unmountAll();
-    vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
     const mac = show();
     expect(press(window, "k", { ctrlKey: true }).defaultPrevented).toBe(false);
     expect(mac.input()).toBeNull();
@@ -229,16 +240,31 @@ describe("開いた面", () => {
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain("新しいセッション");
     expect(host.querySelector('[data-part="new-session"]')).not.toBeNull();
   });
-  it("左ペインの開閉は、今と逆の操作だけを出して切り替える。横に並べない幅（null）では出さない", () => {
+  it("サイドバーの開閉は、今と逆の操作だけを出して切り替える。横に並べない幅（null）では出さない", () => {
     const labels = (sideOpen: boolean | null) => all({ sideOpen }).filter((row) => row.id === "action:toggle-side").map((row) => row.label);
-    expect([labels(true), labels(false), labels(null)]).toEqual([["左ペインを閉じる"], ["左ペインを開く"], []]);
+    expect([labels(true), labels(false), labels(null)]).toEqual([["サイドバーを畳む"], ["サイドバーを開く"], []]);
     const toggle = vi.fn();
-    const { host, input } = show(vi.fn(), { open: true, toggle });
+    const { host, input } = show(vi.fn(), { open: true, kind: "session", toggle, show: vi.fn() });
     click(host.querySelector('[data-nav="search"]'));
-    typeInto(input(), "左ペイン");
+    typeInto(input(), "サイドバーを畳む");
     press(input()!, "Enter");
     expect(toggle).toHaveBeenCalledOnce();
     expect(input()).toBeNull();
+  });
+  it("サイドバーの中身を選ぶと、その中身を出す。もう出している中身は畳まない。横に並べない幅（null）では出さない", () => {
+    const labels = (sideOpen: boolean | null) => all({ sideOpen }).filter((row) => "side" in row.go).map((row) => row.label);
+    expect([labels(false), labels(null)]).toEqual([["サイドバー: セッション", "サイドバー: 承認待ち・問い合わせ", "サイドバー: リポジトリ", "サイドバー: 検索", "サイドバー: 文書"], []]);
+    // 開いているか・選ぶ中身。もう出している中身でも、畳む操作（toggle）は呼ばない
+    for (const [open, picked] of [[true, "workspace"], [true, "session"], [false, "session"]] as const) {
+      const [toggle, showKind] = [vi.fn(), vi.fn()];
+      const { host, input } = show(vi.fn(), { open, kind: "session", toggle, show: showKind });
+      click(host.querySelector('[data-nav="search"]'));
+      typeInto(input(), "サイドバー:");
+      click(host.querySelector(`[data-candidate="action:side-${picked}"]`));
+      expect([showKind.mock.calls, toggle.mock.calls]).toEqual([[[picked]], []]);
+      expect(input()).toBeNull();
+      unmountAll();
+    }
   });
   it("初めの配置に戻すは、パネルの配置を描いている幅だけに出す", () => {
     const of = (layout: boolean) => all({ layout }).filter((row) => row.id === "action:reset-layout").map((row) => [row.label, toOf(row.id, all({ layout }))]);

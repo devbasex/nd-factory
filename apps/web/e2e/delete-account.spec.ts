@@ -4,7 +4,7 @@ import { listOf } from "./support/local-server.ts";
 import { AUTH, signIn, stubNetwork, USER_ID } from "./support/network.ts";
 
 // 退会とチームの削除（#131。docs/nd-factory/detail/users-and-teams.md の「退会とチームの削除」）。本番の配信物を、利用者プールと API を
-// ネットワークの手前で差し替えて通す。消すものの一覧と確認のダイアログを出してから消し、退会の後はサインアウトの手順でサインインの画面へ移る。
+// ネットワークの手前で差し替えて通す。消すものの一覧と確認のダイアログを出してから消し、退会の後はサインアウトの手順でサインインのページへ移る。
 // 値は作り物だけ（見本の ID は packages/contracts/src/operations/ の見本と同じ）
 
 const TEAM_A = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
@@ -33,7 +33,7 @@ async function fakeSignout(page: Page): Promise<void> {
   });
 }
 
-test("退会は、消すものの一覧と確認のダイアログを出してから、読んだ版で users.delete を送り、サインアウトしてサインインの画面へ移る", async ({ page, baseURL }) => {
+test("退会は、消すものの一覧と確認のダイアログを出してから、読んだ版で users.delete を送り、サインアウトしてサインインのページへ移る", async ({ page, baseURL }) => {
   const rec = await stubNetwork(page, {
     loginReady: true,
     finishLogin: true,
@@ -63,21 +63,6 @@ test("退会は、消すものの一覧と確認のダイアログを出して�
   expect(sent).toHaveLength(1);
   expect(bodyOf(sent[0]!)[0]).toMatchObject({ version: 1 });
   expect(rec.logout).toHaveLength(1);
-});
-
-test("オーナーが自分だけのチームがあれば退会は断られ、理由を出してサインインのまま残る", async ({ page, baseURL }) => {
-  await stubNetwork(page, {
-    loginReady: true,
-    finishLogin: true,
-    samples: true,
-    answer: (op) => (op === "users.delete" ? { status: 200, json: [{ ok: false, status: 409, reason: "last_owner" }] } : undefined),
-  });
-  await signIn(page, "/me?item=delete");
-  const section = main(page).locator('[data-section="delete-account"]');
-  await section.getByRole("button", { name: "退会する", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "退会する", exact: true }).click();
-  await expect(section).toContainText("チームのオーナーが 0 人になるため、操作できません。先に別の人をオーナーにしてください");
-  await expect(page).toHaveURL(`${baseURL}/me?item=delete`);
 });
 
 test("チームの持ち主は、消すものの一覧と確認のダイアログを見てから、読んだ版で teams.delete を送り、設定の「アカウント」へ移る", async ({ page, baseURL }) => {

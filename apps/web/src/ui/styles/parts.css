@@ -1,0 +1,250 @@
+.nd-spinner {
+  display: inline-block;
+  inline-size: var(--space-6);
+  block-size: var(--space-6);
+  border: 2px solid var(--color-border);
+  border-block-start-color: var(--color-primary-bg);
+  border-radius: 50%;
+  animation: nd-spin 1s linear infinite;
+}
+.nd-working {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: var(--space-2);
+}
+.nd-working > p {
+  margin: 0;
+}
+.nd-working > [data-part="working-detail"] {
+  grid-column: 2;
+}
+.nd-working .nd-spinner {
+  inline-size: 1em;
+  block-size: 1em;
+}
+.nd-working progress {
+  inline-size: 6em;
+  accent-color: var(--color-primary-bg);
+}
+@keyframes nd-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+/* 動いている印。大きさを変えず濃さだけを変え、隣の文を揺らさない */
+.nd-moving {
+  display: inline-block;
+  color: var(--color-primary-bg);
+  animation: nd-pulse 1.4s ease-in-out infinite;
+}
+@keyframes nd-pulse {
+  50% {
+    opacity: 0.3;
+    transform: rotate(0.25turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nd-spinner,
+  .nd-moving {
+    animation: none;
+  }
+  * {
+    transition: none !important;
+  }
+}
+
+.nd-list ul {
+  list-style: none;
+  padding: 0;
+}
+.nd-list li a {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  inline-size: 100%;
+  padding: var(--space-3);
+  margin-block-end: var(--space-2);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  color: inherit;
+  text-decoration: none;
+}
+.nd-list-head {
+  display: none;
+}
+/* 項目の名前と値の組を、入る数だけ横に並べる */
+.nd-detail {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr));
+  gap: var(--space-2) var(--space-4);
+}
+.nd-detail dt {
+  color: var(--color-muted);
+  font-size: var(--font-size-note);
+}
+.nd-detail dd {
+  margin: 0;
+}
+/* 検証依頼の手順。番号の印を左に、開く所・すること・こうなれば正しいを右に縦に並べる。長い語でも幅を超えない */
+.nd-verify-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nd-verify-steps > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: start;
+}
+.nd-verify-steps > li[data-done="true"] .nd-verify-step {
+  color: var(--color-muted);
+}
+.nd-verify-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  font-weight: 600;
+}
+.nd-verify-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.nd-verify-step dt {
+  color: var(--color-muted);
+  font-size: var(--font-size-note);
+}
+.nd-verify-step dd {
+  margin: 0;
+}
+.nd-verify-step [data-line="open"] dd {
+  font-weight: 600;
+}
+/* 入力欄は、読み書きしやすい幅で止める。続く欄とは、欄の中の名前との間より広く空ける */
+.nd-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-inline-size: var(--size-field-max);
+}
+/* 欄と、その横に添えるリンク。狭ければ下へ送る */
+.nd-field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+}
+.nd-field-row > .nd-field {
+  flex: 1 1 12rem;
+}
+.nd-field + .nd-field,
+.nd-field-row + .nd-field,
+.nd-field + .nd-button-box,
+.nd-field + button {
+  margin-block-start: var(--space-3);
+}
+/* 伏せた欄。目のボタンを欄の右端に重ね、値がボタンの下に隠れないよう空ける */
+.nd-secret-input {
+  position: relative;
+  display: grid;
+}
+.nd-secret-input > input {
+  padding-inline-end: calc(var(--size-target-min) + var(--space-1));
+}
+.nd-secret-input > button {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: none;
+  border-color: transparent;
+  color: var(--color-muted);
+}
+/* 元に戻せない操作だけを入れる枠 */
+.nd-danger {
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-base);
+  padding: var(--space-3) var(--space-4);
+  margin-block-start: var(--space-4);
+}
+.nd-dialog {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.nd-existing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-block: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+.nd-existing > p {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.nd-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-block-start: var(--space-4);
+}
+.nd-scroll {
+  overflow-x: auto;
+  max-inline-size: 100%;
+}
+.nd-scroll td,
+.nd-scroll th {
+  border: 1px solid var(--color-border);
+  padding: var(--space-1) var(--space-2);
+}
+/* 役のアイコン。丸い下地で、状態の印と見分ける */
+.nd-role-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+.nd-role-icon > svg {
+  inline-size: 18px;
+  block-size: 18px;
+}
+.nd-role-icon[data-ai-role="organizer"] {
+  background: var(--color-role-organizer-bg);
+  color: var(--color-role-organizer-text);
+}
+.nd-role-icon[data-ai-role="butler"] {
+  background: var(--color-role-butler-bg);
+  color: var(--color-role-butler-text);
+}
+.nd-role-icon[data-ai-role="referee"] {
+  background: var(--color-role-referee-bg);
+  color: var(--color-role-referee-text);
+}
+.nd-role-icon[data-ai-role="worker"] {
+  background: var(--color-role-worker-bg);
+  color: var(--color-role-worker-text);
+}

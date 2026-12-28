@@ -1,0 +1,6 @@
+{
+  "term": "出動",
+  "context": "local",
+  "meaning": "nd-factory のシステムの問題を nd-factory のセッションだけでは調べるか直せず、オーナーの開発コンテナの会話（監視役）が代わりに調べるか直すこと。場面と足りなかった手段を「出動の記録」として #988 に残す",
+  "source": "docs/nd-factory/self-diagnosis.md"
+}

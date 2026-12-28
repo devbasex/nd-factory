@@ -2,7 +2,7 @@ import type { HeartbeatResponse, RunTalkChunkRequest, RunTalkChunkResponse } fro
 import { sha256Hex } from "./tail.ts";
 
 // 実行の会話（ndf run と ndf supervisor が工程の中で呼ぶ AI の会話）の会話ログを、持ち主が進捗のパネルで開いている間だけ送る（#1458。
-// docs/nd-factory/detail/session-queues.md の「届け方」）。どの会話を開いたかとサーバーが次に受ける位置は、ハートビートの応答で受ける。
+// docs/nd-factory/detail/session-queues.md の「実行の会話の履歴」）。どの会話を開いたかとサーバーが次に受ける位置は、ハートビートの応答で受ける。
 // 送るのは、セッションのキューの読み取りで覚えた、その会話の会話ログのパスが分かるものだけ
 
 type Viewed = NonNullable<HeartbeatResponse["run_talk_viewed"]>;

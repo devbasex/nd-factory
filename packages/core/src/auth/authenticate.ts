@@ -1,16 +1,18 @@
 import type { DelegationKind } from "@nd-factory/contracts/operation";
+import type { DeveloperMark } from "@nd-factory/contracts/rows/audit";
 import { readRow, rowReplaceOf } from "@nd-factory/contracts/row-codec";
 import { delegationKey, delegationUsedCodec, delegationUsedKey, type DelegationRow, type DelegationUsedRow } from "@nd-factory/contracts/rows/users";
-import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
+import { ACCESS_TOKEN_LIFETIME_MS, DELEGATION_TOKEN_PREFIX, MACHINE_TOKEN_PREFIX, MISSION_TOKEN_PREFIX, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import type { Clock } from "../clock.ts";
 import { checkIfVersion, putIfAbsent, replaceIfVersion, rowToCreate, writeAtomically, type StoredVersion, type TransactItem } from "../conditional-write.ts";
 import type { Db, Row, StoredRow } from "../db.ts";
 import { parseId, type Id } from "../ids.ts";
-import type { Logger } from "../log.ts";
+import { errorNameOf, type Logger } from "../log.ts";
 import {
   isJwtShape,
   parseDelegationToken,
   parseMachineToken,
+  parseMissionToken,
   secretMatches,
   unauthorized,
   webhookSignatureMatches,
@@ -22,7 +24,8 @@ import {
 
 export { createCognitoCheck, type CognitoCheck, type CognitoCheckOptions, type CognitoClaims, type CognitoConfig } from "./tokens.ts";
 
-// 要求の主体を 1 つに決める（docs/nd-factory/detail/api.md の「認証と主体」）。受け口の種類と token の種類だけで決め、外から届く頭書きで変えない。
+// 要求の主体を 1 つに決める（docs/nd-factory/detail/api.md の「認証と主体」）。受け口の種類と token の種類だけで決め、外から届く頭書きで権限を広げない
+// （手元の Chrome のつないだタブの印だけを読み、本人の要求をミッションの証明と同じ主体へ狭める）。
 // 認可の判定（authorize）と操作の記録（audit）が主体を読む
 
 // 検証した Cognito の主体と、それに当たる IdP の主体。IdP の主体は要求の本文から採らず、検証した token の username で
@@ -68,6 +71,12 @@ export type CognitoAdmin = {
 // 印のある委任はプロジェクトの並びが空でよく、空の委任は手元の会話を読む操作（LOCAL_READ_OPERATIONS）だけを呼べる（requestReject）
 export type DelegationScope = { readonly projectIds: readonly Id<"prj">[]; readonly operations: DelegationKind; readonly localMachines?: boolean };
 
+// 開発者モードの接続（docs/nd-factory/local-browser.md の「開発者モード」）の印。agent は、つないだタブからの AI の操作で、つないだセッションを持つ。
+// 人に限る操作も本人と同じに通すが、操作の記録と冪等の鍵はそのセッションの AI として分ける。
+// connected は、その接続が開いている間に、同じサインインから来た印の無い要求で、記録に残すだけで扱いは変えない
+export type DeveloperConnection = { readonly connectionId: Id<"bcn">; readonly sessionId: Id<"ses"> };
+export type DeveloperUse = ({ readonly kind: "agent" } & DeveloperConnection) | { readonly kind: "connected" };
+
 export type Principal =
   // sessionId は検証した token の origin_jti（そのサインインのセッションの識別子）、boundAuthTime は対応の行の bound_auth_time
   // （結んだ時のサインインの時刻。UTC の ISO 8601）、authTime は要求の token の auth_time（エポックの秒。既にある利用者がサインインし直した
@@ -80,10 +89,12 @@ export type Principal =
       readonly sessionId: string;
       readonly boundAuthTime: string;
       readonly authTime: number;
+      readonly developer?: DeveloperUse;
     }
   // Cognito の token は正しいが、まだ利用者へ結んでいない主体（初めてのサインインとログインの付け替え）。sessions.create だけに渡し、そのハンドラーが
   // login の値（検証した主体とサーバーの側で得た IdP の主体）で利用者・ログインの組・IdP の主体の一意の行・Cognito の主体の対応の行を作る
-  | { readonly kind: "newcomer"; readonly login: CognitoLogin }
+  // isAgent は、手元の Chrome のつないだタブから来た印。AI の持つログインを本人に結ばせないよう、認可が断る
+  | { readonly kind: "newcomer"; readonly login: CognitoLogin; readonly isAgent?: true }
   | {
       readonly kind: "delegation";
       readonly userId: Id<"usr">;
@@ -91,12 +102,43 @@ export type Principal =
       readonly scope: DelegationScope;
       readonly clientName: string;
     }
+  // ミッションのセッションの AI と、手元の Chrome のつないだタブを操作する AI。sessionId はそのセッション（ses_…）で、人の sessionId（サインインのセッション）とは別のもの。
+  // つないだタブの印から接続を引けなければ null。isTab は、つないだタブから来た印
+  | { readonly kind: "mission"; readonly userId: Id<"usr">; readonly sessionId: Id<"ses"> | null; readonly isTab?: true }
   | { readonly kind: "machine"; readonly userId: Id<"usr">; readonly machineId: Id<"mch"> }
   | { readonly kind: "github" }
   // DB セットアップ関数（HTTP のルートも token も持たず、API と定期ジョブが非同期で呼ぶ。#13）。authenticate は作らず、
   // 関数が呼び出しで渡されたプロジェクトと用意の ID で作り、関数の中の処理の認可の判定と操作の記録の主体にする（docs/nd-factory/detail/api.md の「認証と主体」）
   | { readonly kind: "db_prep"; readonly projectId: Id<"prj">; readonly prepId: string }
   | { readonly kind: "patrol" };
+
+export type HumanPrincipal = Extract<Principal, { kind: "human" }>;
+export type SelfPrincipal = Extract<Principal, { kind: "human" } | { kind: "mission" }>;
+
+// 本人として扱う主体（本人のログインと、本人のミッションのセッションの AI）か。ミッションの証明に閉じる操作は、認可（authorize）が先に断る
+export function isSelf(principal: Principal): principal is SelfPrincipal {
+  return principal.kind === "human" || principal.kind === "mission";
+}
+
+// 開発者モードの接続の AI が操作しているなら、その接続とセッション。ほかは null
+export const developerAgentOf = (principal: Principal): DeveloperConnection | null => (principal.kind === "human" && principal.developer?.kind === "agent" ? principal.developer : null);
+
+// 手元の Chrome のつないだタブから来た要求か
+export const isFromTab = (principal: Principal): boolean => (principal.kind === "mission" && principal.isTab === true) || developerAgentOf(principal) !== null;
+
+// 操作の記録と承認の答えに残す、開発者モードの接続の印。無ければ undefined
+export function developerMarkOf(principal: Principal): DeveloperMark | undefined {
+  const agent = developerAgentOf(principal);
+  if (agent !== null) return { kind: "agent", connection_id: agent.connectionId };
+  return principal.kind === "human" && principal.developer !== undefined ? { kind: "connected" } : undefined;
+}
+
+// 本人だけが呼べる操作の主体と、その利用者。認可がほかの主体を断つので、投げるのは実装の誤りのとき
+export function selfOf(principal: Principal): SelfPrincipal {
+  if (!isSelf(principal)) throw new Error("本人の主体だけが呼べる操作");
+  return principal;
+}
+export const selfIdOf = (principal: Principal): Id<"usr"> => selfOf(principal).userId;
 
 // sessionRevokedAt は、operation が sessions.delete で要求のセッションの取り消しの行があったときだけその revoked_at、ほかは null。
 // session_ended は、署名・claim・期限を通した人の token のセッションが既に断たれているときだけ（取り消しの行がある（sessions.delete を除く）・
@@ -114,6 +156,8 @@ export type InboundRequest = {
   readonly operation: string;
   // Authorization の Bearer の値。無ければ null
   readonly token: string | null;
+  // 手元の Chrome のつないだタブの印の値（接続の ID）。無ければ null
+  readonly agentConnection?: string | null;
   // GitHub の Webhook だけ: 受けたままの本文のバイト列と X-Hub-Signature-256 の値。
   // 受け口は本文を文字列に直さずに渡す（API Gateway の isBase64Encoded なら base64 から、そうでなければ UTF-8 でバイト列に戻す）
   readonly rawBody?: Uint8Array;
@@ -136,8 +180,14 @@ export type DelegationRecord = {
   readonly stored: StoredVersion;
 };
 
+// 秘密の部分の要約・期限・取り消しを持つ資格の行（委任・マシン・ミッションの証明）
+type CredentialRecord = { readonly secretSha256: string; readonly expiresAt: string; readonly revokedAt: string | null };
+
 // 手元のマシンの行の読んだ値（#7）
-export type MachineRecord = { readonly secretSha256: string; readonly expiresAt: string; readonly revokedAt: string | null };
+export type MachineRecord = CredentialRecord;
+
+// ミッションの証明の行の読んだ値の 1 つ。差し替えの間は、今の証明と 1 つ前の証明の 2 つがある
+export type MissionRecord = CredentialRecord;
 
 // 行の読み手（ポート）。どれも表の本体を強い整合で読む。中身は行の持ち主の子が書く（core から apps へ依存しない）
 // Cognito の主体の対応の行の読んだ値（docs/nd-factory/detail/signin.md の「ログインの行」）。行は状態を持たず、行があることが結んでいることである。
@@ -171,6 +221,12 @@ export type AuthReaders = {
   // apps/api の閉じた読み手（entries/api-fn.ts）がまだ持つため、型に任意で残す。読み手の中身を書く #11 がその読み手と一緒に外す
   touchDelegation?(userId: Id<"usr">, delegationId: Id<"dlg">, at: string, ifBefore: string): Promise<void>;
   machine(userId: Id<"usr">, machineId: Id<"mch">): Promise<MachineRecord | null>;
+  mission(userId: Id<"usr">, sessionId: Id<"ses">): Promise<readonly MissionRecord[] | null>;
+  // 手元の Chrome のつないだタブの印の値（接続の ID のはずの、要求から届いた文字列）から、つないだ本人のセッションを引く。引けなければ null
+  connectedSession(userId: Id<"usr">, connectionId: string): Promise<Id<"ses"> | null>;
+  // 本人の、開いていて開発者モードが今も効く接続。connectionId はつないだタブの印の値で、null なら同じサインインから開いた接続を探す。
+  // 無いか、確かめられなければ null。読み手が無い環境では、開発者モードを効かせない
+  developerConnection?(principal: HumanPrincipal, connectionId: string | null): Promise<DeveloperConnection | null>;
 };
 
 export type AuthDeps = {
@@ -230,6 +286,14 @@ function isExpired(iso: string, nowMs: number): boolean {
   return !Number.isFinite(at) || at <= nowMs;
 }
 
+// 読んだ資格の行の照らし。署名 → 取り消し → 期限の順に見て、外れればその内訳、通れば null（行が無いのは呼び手が signature にする）
+function credentialFault(secret: string, row: CredentialRecord, clock: Clock): Outcome | null {
+  if (!secretMatches(secret, row.secretSha256)) return unauthorized("signature");
+  if (row.revokedAt !== null) return unauthorized("revoked");
+  if (isExpired(row.expiresAt, clock.epochMs())) return unauthorized("expired");
+  return null;
+}
+
 // 結ぶための照らし: 新しいサインインであることと、IdP の主体のサーバーの側での取得（検証した username で利用者プールを引き、
 // 利用者があり sub が token と同じこと）。外れは unauthorized（利用者が無いか別の sub が返るのは、外したログインの古い token に当たる）。
 // 表示の名前（accountLabel）は属性 email を前後の空白を除いて小文字へそろえた値で、無いか空なら null（ここでは断らない。sessions.create は結べる）。
@@ -278,6 +342,12 @@ async function human(token: string, operation: string, deps: AuthDeps): Promise<
   return login.ok ? ok({ kind: "newcomer", login: login.value }) : login;
 }
 
+// 開発者モードの接続の AI の鍵を、本人の鍵と分ける。本人の要求の保存した結果を、同じ鍵を送った AI へ返さない
+function agentKey(principal: HumanPrincipal, key: string): string {
+  const agent = developerAgentOf(principal);
+  return agent === null ? key : `MISSION#${key}#${agent.sessionId}`;
+}
+
 // 冪等の鍵の主体の部分（docs/nd-factory/detail/core.md の「冪等キー」）。
 // 主体の種類ごとに頭を変え、種類の違う主体の鍵が重ならないようにする（利用者の ID は usr_ の頭を持つ）
 export function idempotencyPrincipalKey(principal: Principal, operation: string): string {
@@ -291,12 +361,15 @@ export function idempotencyPrincipalKey(principal: Principal, operation: string)
   switch (principal.kind) {
     case "human":
       // logins.create だけは要求のセッションと結んだ時のサインインの時刻で区切り、同じ利用者の別のセッションの再送へ保存した結果を返さない
-      return operation === LOGINS_CREATE ? `${principal.userId}#LINK#${principal.cognitoSub}#${principal.sessionId}#${principal.boundAuthTime}` : principal.userId;
+      return agentKey(principal, operation === LOGINS_CREATE ? `${principal.userId}#LINK#${principal.cognitoSub}#${principal.sessionId}#${principal.boundAuthTime}` : principal.userId);
     case "newcomer":
       // 認可が sessions.create の外を先に拒むため、ここへ届くのは実装の誤り
       throw new Error(`まだ結んでいない人の冪等の鍵は sessions.create だけ: ${operation}`);
     case "delegation":
       return principal.userId;
+    case "mission":
+      // 本人の要求の保存した結果を、同じ鍵を送った AI へ返さない
+      return `MISSION#${principal.userId}#${principal.sessionId ?? ""}`;
     case "machine":
       return `MACHINE#${principal.userId}#${principal.machineId}`;
     case "db_prep":
@@ -315,10 +388,9 @@ async function delegation(token: string, deps: AuthDeps): Promise<Outcome> {
   if (parsed === null || userId === null || delegationId === null) return unauthorized("shape");
   // 委任の行と委任の使った時刻の行を強い整合で並べて読む
   const [row, used] = await Promise.all([deps.readers.delegation(userId, delegationId), deps.db.get("users", usedKeyOf(userId, delegationId), true)]);
-  if (row === null || !secretMatches(parsed.secret, row.secretSha256)) return unauthorized("signature");
-  const now = deps.clock.epochMs();
-  if (row.revokedAt !== null) return unauthorized("revoked");
-  if (isExpired(row.expiresAt, now)) return unauthorized("expired");
+  if (row === null) return unauthorized("signature");
+  const fault = credentialFault(parsed.secret, row, deps.clock);
+  if (fault !== null) return fault;
   // 秘密・取り消し・期限を通した後、委任した人の今の席の照らしを通したときだけ使った時刻の行を書く（外れた要求では作らず書き換えない）
   await touch(userId, delegationId, row, used, deps);
   return ok({ kind: "delegation", userId, delegationId, scope: row.scope, clientName: row.clientName });
@@ -376,7 +448,7 @@ async function touch(userId: Id<"usr">, delegationId: Id<"dlg">, row: Delegation
     const outcome = await writeAtomically(deps.db, [delegationUnchanged(userId, delegationId, row.stored), write], deps.log);
     if (!outcome.ok) warn({ result: "conflict" });
   } catch (error) {
-    warn({ error: error instanceof Error ? error.name : "unknown" });
+    warn({ error: errorNameOf(error) });
   }
 }
 
@@ -387,15 +459,35 @@ async function machine(token: string, deps: AuthDeps): Promise<Outcome> {
   const machineId = parsed === null ? null : parseId("mch", parsed.second);
   if (parsed === null || userId === null || machineId === null) return unauthorized("shape");
   const row = await deps.readers.machine(userId, machineId);
-  if (row === null || !secretMatches(parsed.secret, row.secretSha256)) return unauthorized("signature");
-  if (row.revokedAt !== null) return unauthorized("revoked");
-  if (isExpired(row.expiresAt, deps.clock.epochMs())) return unauthorized("expired");
-  return ok({ kind: "machine", userId, machineId });
+  if (row === null) return unauthorized("signature");
+  return credentialFault(parsed.secret, row, deps.clock) ?? ok({ kind: "machine", userId, machineId });
+}
+
+async function mission(token: string, deps: AuthDeps): Promise<Outcome> {
+  const parsed = parseMissionToken(token);
+  const userId = parsed === null ? null : parseId("usr", parsed.first);
+  const sessionId = parsed === null ? null : parseId("ses", parsed.second);
+  if (parsed === null || userId === null || sessionId === null) return unauthorized("shape");
+  const rows = await deps.readers.mission(userId, sessionId);
+  const row = rows?.find(({ secretSha256 }) => secretMatches(parsed.secret, secretSha256));
+  if (row === undefined) return unauthorized("signature");
+  return credentialFault(parsed.secret, row, deps.clock) ?? ok({ kind: "mission", userId, sessionId });
 }
 
 function github(req: InboundRequest, deps: AuthDeps): Outcome {
   if (deps.webhookSecret === null || req.rawBody === undefined) return unauthorized("endpoint");
   return webhookSignatureMatches(req.rawBody, deps.webhookSecret, req.signature ?? null) ? ok({ kind: "github" }) : unauthorized("signature");
+}
+
+// つないだタブから来た本人の要求を、ミッションの証明と同じ主体にする。印があれば、値から接続を引けなくても本人として通さない。
+// 開発者モードが今も効く接続だけは、本人の主体のまま AI の操作の印を付け、人に限る操作を止めない
+async function throughTab(principal: Principal, { agentConnection = null }: InboundRequest, { readers }: AuthDeps): Promise<Principal> {
+  if (principal.kind === "newcomer") return agentConnection === null ? principal : { ...principal, isAgent: true };
+  if (principal.kind !== "human") return principal;
+  const developer = (await readers.developerConnection?.(principal, agentConnection)) ?? null;
+  if (agentConnection === null) return developer === null ? principal : { ...principal, developer: { kind: "connected" } };
+  if (developer !== null) return { ...principal, developer: { kind: "agent", ...developer } };
+  return { kind: "mission", userId: principal.userId, sessionId: await readers.connectedSession(principal.userId, agentConnection), isTab: true };
 }
 
 async function decide(req: InboundRequest, deps: AuthDeps): Promise<Outcome> {
@@ -405,13 +497,15 @@ async function decide(req: InboundRequest, deps: AuthDeps): Promise<Outcome> {
   if (token === null || token.length === 0) return unauthorized("shape");
   switch (req.endpoint) {
     case "user":
-      if (token.startsWith("ndfd_")) return delegation(token, deps);
+      if (token.startsWith(DELEGATION_TOKEN_PREFIX)) return delegation(token, deps);
+      if (token.startsWith(MISSION_TOKEN_PREFIX)) return mission(token, deps);
       return isJwtShape(token) ? human(token, req.operation, deps) : unauthorized("shape");
     case "mcp":
-      // MCP は委任の token だけ。人の JWT は断る
-      return token.startsWith("ndfd_") ? delegation(token, deps) : unauthorized("endpoint");
+      // MCP は委任の token とミッションの証明だけ。人の JWT は断る
+      if (token.startsWith(MISSION_TOKEN_PREFIX)) return mission(token, deps);
+      return token.startsWith(DELEGATION_TOKEN_PREFIX) ? delegation(token, deps) : unauthorized("endpoint");
     case "machine":
-      return token.startsWith("ndfm_") ? machine(token, deps) : unauthorized("endpoint");
+      return token.startsWith(MACHINE_TOKEN_PREFIX) ? machine(token, deps) : unauthorized("endpoint");
   }
 }
 
@@ -419,16 +513,15 @@ export async function authenticate(req: InboundRequest, deps: AuthDeps): Promise
   let outcome: Outcome;
   try {
     outcome = await decide(req, deps);
+    if (outcome.ok) outcome = ok(await throughTab(outcome.value.principal, req, deps), outcome.value.sessionRevokedAt);
   } catch (error) {
     // 読み手が表に届かない
-    outcome = { ok: false, reason: "unavailable", cause: error instanceof Error ? error.name : "unknown" };
+    outcome = { ok: false, reason: "unavailable", cause: errorNameOf(error) };
   }
   // token・要約値・秘密の部分・JWT の項目は出さない。unauthorized の内訳はログにだけ出す
   // 受け口はログの文脈の必須の endpoint が持つ（項目に重ねて書くと field.endpoint に避けられる）
-  if (outcome.ok) {
-    deps.log?.info("主体を決めた", { principal: outcome.value.principal.kind, result: "ok" });
-    return { ok: true, principal: outcome.value.principal, sessionRevokedAt: outcome.value.sessionRevokedAt };
-  }
+  // 決められたときは出さない。主体の種類は、要求の終わりの行が持つ（docs/nd-factory/detail/cost.md の「ログの量」）
+  if (outcome.ok) return { ok: true, principal: outcome.value.principal, sessionRevokedAt: outcome.value.sessionRevokedAt };
   if (outcome.reason === "unavailable") {
     deps.log?.warn("認証の依存先に届かない", { result: "unavailable", error: outcome.cause });
     return { ok: false, reason: "unavailable" };

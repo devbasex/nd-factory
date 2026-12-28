@@ -1,0 +1,8 @@
+{
+  "features": {
+    "F46": "フィーチャートグルの操作（#1750）"
+  },
+  "operations": {
+    "feature_flags.get": {}
+  }
+}

@@ -10,7 +10,7 @@ import { TextField } from "../ui/text-field.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
 import { type SessionFeed, SessionFeedContext } from "./local/session-feed.ts";
 import { AddAccountForm, AddAccountResult } from "./me-ndf-auth-add.tsx";
-import { accountToAdd, type AuthTarget, connected, type MachineAuths, matchesTarget, type MissingAuth, missingAuths, type SetupRun, setupStep, withTried } from "./me-ndf-auth-steps.ts";
+import { accountToAdd, type AuthTarget, connected, type MachineAuths, matchesTarget, type MissingAuth, missingAuths, type SetupRun, type SetupStep, setupStep, withTried } from "./me-ndf-auth-steps.ts";
 import { canStopUsing, KIND_KEYS, LoginResult, type NdfAuths, OPEN_STATES, OpenLogin, POLL_MS, saveUnused, titleOf } from "./me-ndf-auths.tsx";
 import { readNdfAuths, SetupContext } from "./setup/setup-feed.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
@@ -91,7 +91,7 @@ export function missingCount({ machines }: AuthSetup): number | null {
   return machines.reduce((sum, m) => sum + m.missing.length, 0);
 }
 
-// Claude アカウントの追加の段（#927）。画面を開いている間だけ持つ。読み直した後は、足りない認証から続ける。
+// Claude アカウントの追加の段（#927）。ページを開いている間だけ持つ。読み直した後は、足りない認証から続ける。
 // form は名前と PC を選ぶ、run は選んだ PC を前から 1 台ずつ許可する。passed は終えたか飛ばした PC の数
 type Adding = { kind: "form" } | { kind: "run"; name: string; machineIds: readonly string[]; passed: number };
 
@@ -273,11 +273,42 @@ type WizardProps = PanelProps & { auths: MachineAuths; value: NdfAuths; startNow
 // Claude アカウントの追加で、この PC に足す名前。onNext は、この PC が済むか、飛ばすか、つながっていないときに呼ぶ
 type AddingHere = { name: string; onNext: () => void };
 
-// 1 台の PC の続けて許可。今の段は setupStep が決め、ここはログインを始めることと、画面を開いている間の進みだけを持つ
-function Wizard({ client, io, setup, auths, value, startNow, onClose, adding }: WizardProps) {
-  const { t } = useI18n();
-  const { machine } = auths;
-  const machineId = machine.machine_id;
+// 自動で次に始める認証。名前の決まっていない Claude アカウントは、入っている名前で始める。その名前をこの PC が使っていれば、名前を入れてもらう
+function nextTarget(step: SetupStep, value: NdfAuths): AuthTarget | null {
+  if (step.kind === "start") return step.target;
+  return step.kind === "name" && !nameTaken(value, DEFAULT_ACCOUNT) ? { kind: "claude", name: DEFAULT_ACCOUNT } : null;
+}
+
+// 今の段が受け持つ認証。残りが無ければ null
+function currentTarget(step: SetupStep): AuthTarget | null {
+  if (step.kind === "finished") return null;
+  return step.kind === "login" ? step.login : step.target;
+}
+
+// セットアップの途中なら、この PC の認証がそろったところでセットアップ（R18）へ戻す。手で戻る 1 手を無くす（fewer-actions.md の「セットアップ」）
+function useBackToSetup(finished: boolean) {
+  const inSetup = useContext(SetupContext).active;
+  const navigate = useNavigate();
+  const backToSetup = inSetup && finished;
+  useEffect(() => {
+    if (backToSetup) void navigate(routePath("R18"));
+  }, [backToSetup, navigate]);
+}
+
+// Claude アカウントの追加では、この PC が済むか飛ばすと次の PC へ進む。進むところなら真を返す
+function usePassToNext(adding: AddingHere | undefined, done: boolean): boolean {
+  const passing = adding !== undefined && done;
+  const nextRef = useRef(adding?.onNext);
+  nextRef.current = adding?.onNext;
+  useEffect(() => {
+    if (passing) nextRef.current?.();
+  }, [passing]);
+  return passing;
+}
+
+// 続けて許可の進み。始めたログインを追い、前が済んだら次を始める。busy は、送っているか、始めたログインが一覧に載るのを待つ間
+function useWizard({ client, io, setup, auths, value, startNow, adding }: WizardProps) {
+  const machineId = auths.machine.machine_id;
   const returnTo = authSetupPath(machineId);
   const { reload, follow } = setup;
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.me.failed", reload });
@@ -288,8 +319,8 @@ function Wizard({ client, io, setup, auths, value, startNow, onClose, adding }: 
   const [created, setCreated] = useState<string | null>(null);
   const waiting = created !== null && !value.logins.some((login) => login.login_id === created);
   const step = setupStep(missing, value, run);
-  const canStart = connected(auths);
-  const ready = canStart && !action.busy && !waiting;
+  const busy = action.busy || waiting;
+  const ready = connected(auths) && !busy;
 
   const start = ({ kind, name }: AuthTarget) => {
     setRun((before) => ({ ...before, running: true, tried: [...before.tried, { kind, name }] }));
@@ -301,6 +332,8 @@ function Wizard({ client, io, setup, auths, value, startNow, onClose, adding }: 
     if (step.kind === "login" && matchesTarget(auth, step.login)) action.run("ndf_auth_logins.cancel", {}, { ids: { machine_id: machineId, login_id: step.login.login_id } }, "settings.machines.auth.cancelled", mark);
     else mark();
   };
+  const skip = (target: AuthTarget) => setRun((before) => ({ ...before, running: true, skipped: [...before.skipped, target] }));
+  const restart = () => setRun({ running: true, tried: [], skipped: [] });
   useEffect(() => {
     follow(waiting ? machineId : null);
     return () => follow(null);
@@ -313,115 +346,133 @@ function Wizard({ client, io, setup, auths, value, startNow, onClose, adding }: 
   useEffect(() => {
     if (open !== null) setRun((before) => (before.running && before.tried.some((login) => matchesTarget(open, login)) ? before : { ...before, running: true, tried: [...before.tried, { kind: open.kind, name: open.name }] }));
   }, [open]);
-  // 名前の決まっていない Claude アカウントは、入っている名前で始める。その名前をこの PC が使っていれば、名前を入れてもらう
-  const named = step.kind === "name" && !nameTaken(value, DEFAULT_ACCOUNT) ? { kind: "claude" as const, name: DEFAULT_ACCOUNT } : null;
-  const next = ready ? (step.kind === "start" ? step.target : named) : null;
+  const next = ready ? nextTarget(step, value) : null;
   const startRef = useRef(start);
   startRef.current = start;
   useEffect(() => {
     if (next !== null) startRef.current(next);
     // 始めると tried に入り、段が start でなくなる。同じ認証を 2 度始めない
   }, [next]);
+  return { machineId, returnTo, reload, action, missing, skipped: run.skipped, step, busy, ready, start, stopUsing, skip, restart };
+}
 
-  // セットアップの途中なら、この PC の認証がそろったところでセットアップ（R18）へ戻す。手で戻る 1 手を無くす（fewer-actions.md の「セットアップ」）
-  const inSetup = useContext(SetupContext).active;
-  const navigate = useNavigate();
-  const backToSetup = inSetup && adding === undefined && step.kind === "finished" && !action.busy && !waiting;
-  useEffect(() => {
-    if (backToSetup) void navigate(routePath("R18"));
-  }, [backToSetup, navigate]);
+type WizardState = ReturnType<typeof useWizard>;
 
-  // 追加では、この PC が済むか飛ばすと次の PC へ進む。つながっていない PC も飛ばすが、進んでいるログインは残さない
-  const passing = adding !== undefined && !action.busy && !waiting && (step.kind === "finished" || (!canStart && step.kind !== "login"));
-  const nextRef = useRef(adding?.onNext);
-  nextRef.current = adding?.onNext;
-  useEffect(() => {
-    if (passing) nextRef.current?.();
-  }, [passing]);
-
-  const current = step.kind === "login" ? step.login : step.kind === "finished" ? null : step.target;
-  const skipped = (auth: MissingAuth) => run.skipped.some((target) => matchesTarget(auth, target));
-  let body;
-  if (action.busy || waiting) body = <WorkingNote label={t("settings.machines.auth.connecting")} />;
-  else {
-    switch (step.kind) {
-      case "login":
-        body = (
-          <>
-            {step.login.kind === "claude" ? null : <p className="nd-note">{t(KIND_KEYS[step.login.kind].lead)}</p>}
-            {step.login.kind === "github" ? <p className="nd-note">{t("settings.machines.auth.workflowLead")}</p> : null}
-            <OpenLogin key={step.login.login_id} {...{ client, io, machineId, returnTo, reload }} login={step.login} onRetry={() => start(step.login)} />
-            <p className="nd-note">{t("settings.authSetup.nextLead")}</p>
-          </>
-        );
-        break;
-      case "stopped":
-        body = (
-          <>
-            <LoginResult login={step.login} />
-            <div className="nd-auth-actions">
-              <Button variant="primary" disabled={!ready} onClick={() => start(step.login)}>
-                {t("settings.machines.auth.retry")}
-              </Button>
-              <Button onClick={() => setRun((before) => ({ ...before, running: true, skipped: [...before.skipped, step.target] }))}>{t("settings.authSetup.skip")}</Button>
-            </div>
-          </>
-        );
-        break;
-      case "name":
-        body = <AccountNameForm disabled={!ready} onSubmit={(account) => start({ kind: "claude", name: account })} />;
-        break;
-      case "start":
-      case "idle":
-        body = (
-          <>
-            <p className="nd-note">{t("settings.authSetup.startLead")}</p>
-            <div className="nd-auth-actions">
-              <Button variant="primary" disabled={!ready} onClick={() => setRun({ running: true, tried: [], skipped: [] })}>
-                {t("settings.authSetup.start", { count: missing.length })}
-              </Button>
-            </div>
-          </>
-        );
-        break;
-      case "finished":
-        body = null;
-    }
+// 今の段の中身。段は setupStep が決める
+function WizardStep({ client, io, wizard }: Pick<PanelProps, "client" | "io"> & { wizard: WizardState }) {
+  const { t } = useI18n();
+  const { machineId, returnTo, reload, missing, step, busy, ready, start, skip, restart } = wizard;
+  if (busy) return <WorkingNote label={t("settings.machines.auth.connecting")} />;
+  switch (step.kind) {
+    case "login":
+      return (
+        <>
+          {step.login.kind === "claude" ? null : <p className="nd-note">{t(KIND_KEYS[step.login.kind].lead)}</p>}
+          {step.login.kind === "github" ? <p className="nd-note">{t("settings.machines.auth.workflowLead")}</p> : null}
+          <OpenLogin key={step.login.login_id} {...{ client, io, machineId, returnTo, reload }} login={step.login} onRetry={() => start(step.login)} />
+          <p className="nd-note">{t("settings.authSetup.nextLead")}</p>
+        </>
+      );
+    case "stopped":
+      return (
+        <>
+          <LoginResult login={step.login} />
+          <div className="nd-auth-actions">
+            <Button variant="primary" disabled={!ready} onClick={() => start(step.login)}>
+              {t("settings.machines.auth.retry")}
+            </Button>
+            <Button onClick={() => skip(step.target)}>{t("settings.authSetup.skip")}</Button>
+          </div>
+        </>
+      );
+    case "name":
+      return <AccountNameForm disabled={!ready} onSubmit={(account) => start({ kind: "claude", name: account })} />;
+    case "start":
+    case "idle":
+      return (
+        <>
+          <p className="nd-note">{t("settings.authSetup.startLead")}</p>
+          <div className="nd-auth-actions">
+            <Button variant="primary" disabled={!ready} onClick={restart}>
+              {t("settings.authSetup.start", { count: missing.length })}
+            </Button>
+          </div>
+        </>
+      );
+    case "finished":
+      return null;
   }
+}
+
+// 足りない認証 1 件の行。飛ばしたか、ログインが切れたかを名前に添える
+function MissingItem({ auth, current, wizard }: { auth: MissingAuth; current: AuthTarget; wizard: WizardState }) {
+  const { t } = useI18n();
+  const { skipped, busy, stopUsing } = wizard;
+  const name = titleOf(t, auth);
+  const isSkipped = skipped.some((target) => matchesTarget(auth, target));
+  return (
+    <li aria-current={matchesTarget(auth, current) ? "step" : undefined}>
+      {isSkipped ? t("settings.authSetup.skippedName", { name }) : auth.relogin ? t("settings.authSetup.reloginName", { name }) : name}
+      {canStopUsing(auth) ? (
+        <Button disabled={busy} aria-label={t("settings.authSetup.stopUsingName", { name })} onClick={() => stopUsing(auth)}>
+          {t("settings.machines.auth.stopUsing")}
+        </Button>
+      ) : null}
+    </li>
+  );
+}
+
+// 足りない認証の一覧と、今の認証。Claude アカウントの追加では、件数を出さない
+function MissingList({ current, wizard, counted }: { current: AuthTarget; wizard: WizardState; counted: boolean }) {
+  const { t } = useI18n();
+  const { missing } = wizard;
+  return (
+    <>
+      {counted ? <p className="nd-note">{t("settings.authSetup.missing", { count: missing.length })}</p> : null}
+      <ol className="nd-auth-unused">
+        {missing.map((auth) => (
+          <MissingItem key={`${auth.kind}:${auth.name ?? ""}`} {...{ auth, current, wizard }} />
+        ))}
+      </ol>
+      {/* 次へ進んだことを、読み上げにも伝える */}
+      <p role="status">
+        <strong>{titleOf(t, current)}</strong>
+      </p>
+    </>
+  );
+}
+
+// 1 台の PC の続けて許可。進みは useWizard が持ち、ここは済んだ後の行き先と、並べ方だけを決める
+function Wizard(props: WizardProps) {
+  const { client, io, auths, value, onClose, adding } = props;
+  const { t } = useI18n();
+  const wizard = useWizard(props);
+  const { machineId, reload, action, missing, step, busy } = wizard;
+  const { name } = auths.machine;
+  const canStart = connected(auths);
+  const finished = step.kind === "finished";
+  useBackToSetup(adding === undefined && finished && !busy);
+
+  // つながっていない PC も飛ばすが、進んでいるログインは残さない
+  const passing = usePassToNext(adding, !busy && (finished || (!canStart && step.kind !== "login")));
   if (passing) return null;
+
+  const current = currentTarget(step);
   return (
     <section data-part="auth-setup-wizard" data-machine={machineId} data-step={step.kind}>
-      <h3>{t("settings.authSetup.heading", { name: machine.name })}</h3>
+      <h3>{t("settings.authSetup.heading", { name })}</h3>
       {current === null ? (
-        <p role="status">{missing.length === 0 ? t("settings.authSetup.complete", { name: machine.name }) : t("settings.authSetup.left", { count: missing.length })}</p>
+        <p role="status">{missing.length === 0 ? t("settings.authSetup.complete", { name }) : t("settings.authSetup.left", { count: missing.length })}</p>
       ) : (
-        <>
-          {adding === undefined ? <p className="nd-note">{t("settings.authSetup.missing", { count: missing.length })}</p> : null}
-          <ol className="nd-auth-unused">
-            {missing.map((auth) => (
-              <li key={`${auth.kind}:${auth.name ?? ""}`} aria-current={current !== null && matchesTarget(auth, current) ? "step" : undefined}>
-                {skipped(auth) ? t("settings.authSetup.skippedName", { name: titleOf(t, auth) }) : auth.relogin ? t("settings.authSetup.reloginName", { name: titleOf(t, auth) }) : titleOf(t, auth)}
-                {canStopUsing(auth) ? (
-                  <Button disabled={action.busy || waiting} aria-label={t("settings.authSetup.stopUsingName", { name: titleOf(t, auth) })} onClick={() => stopUsing(auth)}>
-                    {t("settings.machines.auth.stopUsing")}
-                  </Button>
-                ) : null}
-              </li>
-            ))}
-          </ol>
-          {/* 次へ進んだことを、読み上げにも伝える */}
-          <p role="status">
-            <strong>{titleOf(t, current)}</strong>
-          </p>
-        </>
+        <MissingList {...{ current, wizard }} counted={adding === undefined} />
       )}
       {current === null || canStart ? null : <p role="status">{t("settings.authSetup.notConnected")}</p>}
       {/* 始めたことは、下のログインの表示が示す */}
       {action.note?.key === "settings.machines.auth.started" ? null : <ActionNotes action={action} online />}
-      {body}
+      <WizardStep {...{ client, io, wizard }} />
       <UnusedAuths {...{ client, io, machineId, value, reload }} />
       <p>
-        <Button onClick={onClose}>{t(step.kind === "finished" ? "common.close" : "settings.authSetup.later")}</Button>
+        <Button onClick={onClose}>{t(finished ? "common.close" : "settings.authSetup.later")}</Button>
       </p>
       <AskDialog action={action} />
     </section>

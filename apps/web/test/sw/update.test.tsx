@@ -346,7 +346,7 @@ describe("切り替える前に、最新の版を探す", () => {
 });
 
 describe("切り替えをまたいで残す見え方", () => {
-  it("同じ画面でだけ 1 度返し、その後の読み直しでは返さない", () => {
+  it("同じページでだけ 1 度返し、その後の読み直しでは返さない", () => {
     const store = new Map<string, string>();
     const win = { location: { pathname: window.location.pathname }, sessionStorage: { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => void store.set(key, value) } };
     const stop = keepOnSwitch("mode", () => "machine");

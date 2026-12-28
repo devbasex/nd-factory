@@ -1,0 +1,52 @@
+import { z } from "zod";
+import { cloudName } from "../../cloud-federation.ts";
+import { idOf } from "../../ids.ts";
+import { PLUGINS_MAX, pluginName, pluginPath } from "../../plugins.ts";
+import { branchName, sessionContainerState, sessionName, sessionNumber } from "../../rows/local.ts";
+import { secretDescription, secretKind, secretName } from "../../rows/secrets.ts";
+import { commitSha, githubRepo } from "../../values.ts";
+
+// セッションのコンテナの `nd-doc` に伝える、共有文書の置き場（docs/nd-factory/shared-documents.md の「置き場をコンテナへ伝える」）。秘密は入らない。
+// github_repo は、決めていなければ null。team_id は、置き場を決めるページの URL に使う
+export const sharedDocumentPlace = z.object({ web_origin: z.url(), team_id: idOf("team"), project_id: idOf("prj"), github_repo: githubRepo.nullable() });
+export type SharedDocumentPlace = z.infer<typeof sharedDocumentPlace>;
+export const sessionDocumentPlace = z.object({ session_id: idOf("ses"), place: sharedDocumentPlace });
+export type SessionDocumentPlace = z.infer<typeof sessionDocumentPlace>;
+// 開発コンテナの `nd-doc` に伝える、プロジェクト 1 つの置き場。repositories は登録したリポジトリの全部で、今いるリポジトリの origin からプロジェクトを選ぶのに使う
+export const projectDocumentPlace = sharedDocumentPlace.extend({ repositories: z.array(githubRepo) });
+export type ProjectDocumentPlace = z.infer<typeof projectDocumentPlace>;
+
+// セッションのコンテナの中の AI に伝える、短いセッション ID（session-claude.md の「短いセッション ID」）。sessions は、同じ一覧に載せるほかのセッションで、
+// 新しい番号から SESSION_NUMBER_ENTRIES_MAX 件まで。name は人が付けた名前で、付けていなければ null
+export const SESSION_NUMBER_ENTRIES_MAX = 100;
+export const sessionNumberEntry = z.object({ short_id: sessionNumber, name: sessionName.nullable(), repository: githubRepo, branch: branchName.nullable(), state: sessionContainerState });
+export type SessionNumberEntry = z.infer<typeof sessionNumberEntry>;
+export const sessionNumbers = z.object({ short_id: sessionNumber, sessions: z.array(sessionNumberEntry).max(SESSION_NUMBER_ENTRIES_MAX) });
+export type SessionNumbers = z.infer<typeof sessionNumbers>;
+export const sessionNumbersOf = z.object({ session_id: idOf("ses"), numbers: sessionNumbers });
+export type SessionNumbersOf = z.infer<typeof sessionNumbersOf>;
+
+// セッションのコンテナの中の AI とスクリプトに伝える、プロジェクトの設定の写し（session-claude.md の「プロジェクトの設定の写し」）。秘密の値は入れない。
+// repositories は登録したリポジトリの全部で、主（primary）を先に置く。secrets と clouds は、このセッションに渡すと決めたものだけ。
+// consultation は相談のセッションか（相談では ndf supervisor の計画へ加えない）。リポジトリの追加には上限が無いので、写しは主から SESSION_PROJECT_REPOSITORIES_MAX 件までにする
+export const SESSION_PROJECT_REPOSITORIES_MAX = 100;
+// 写しに名前と用途を載せるシークレットの数。ミッションのセッションに渡す数には上限が無いので、写しだけを切る。載らない分も値は渡り、名前は環境変数 ND_SECRET_NAMES にある
+export const SESSION_PROJECT_SECRETS_MAX = 200;
+// label はシークレットの「ツールの名前 の 何の値か」。文にするのは API で、ツールを足しても nd ランタイムの更新を待たない。ツールの分からないものと、前の版の API の応答には無い
+export const sessionProjectSecret = z.object({ name: secretName, kind: secretKind, description: secretDescription.nullable(), label: z.string().min(1).max(200).optional() });
+export const sessionProject = z.object({
+  name: z.string().min(1).max(100),
+  consultation: z.boolean(),
+  repositories: z.array(z.object({ github_repo: githubRepo, primary: z.boolean() })).min(1).max(SESSION_PROJECT_REPOSITORIES_MAX),
+  secrets: z.array(sessionProjectSecret).max(SESSION_PROJECT_SECRETS_MAX),
+  clouds: z.array(cloudName).max(cloudName.options.length),
+});
+export type SessionProject = z.infer<typeof sessionProject>;
+export const sessionProjectOf = z.object({ session_id: idOf("ses"), project: sessionProject });
+export type SessionProjectOf = z.infer<typeof sessionProjectOf>;
+
+// セッションの Claude Code に渡すプラグインと Skill の一覧（docs/nd-factory/plugins.md の「1 つを置くまで」）。中身は入れず、nd ランタイムが repository の commit_sha から取る
+export const sessionPlugin = z.object({ name: pluginName, repository: githubRepo, path: pluginPath, commit_sha: commitSha });
+export type SessionPlugin = z.infer<typeof sessionPlugin>;
+export const sessionPluginsOf = z.object({ session_id: idOf("ses"), plugins: z.array(sessionPlugin).max(PLUGINS_MAX) });
+export type SessionPluginsOf = z.infer<typeof sessionPluginsOf>;

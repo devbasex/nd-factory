@@ -4,7 +4,7 @@ import { serveLocalApi } from "./support/local-api.ts";
 import { humanLine, machineRow, newWorld, serveLocal } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 会話を扱う範囲（#744）。保存先に PC のシェルの会話が残っていても画面に出ず、コンテナの中の会話は読み・答え・送信ができる。
+// 会話を扱う範囲（#744）。保存先に PC のシェルの会話が残っていてもフロントに出ず、コンテナの中の会話は読み・答え・送信ができる。
 // 手元の会話の操作は、本物の API の処理が偽の表を読んで返す
 
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";

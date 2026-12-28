@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { FLAG_DEFINITIONS } from "./feature-flags.generated.ts";
 import type { ReasonDef } from "./reasons.ts";
 
 // フィーチャートグルの定義の表（docs/nd-factory/detail/saas-admin.md の「フラグの定義」）。環境の値は置かず、
-// 名前・説明の文言のキー・既定値・種類・片付けの期限・受け持つ Issue だけを持つ。API の評価・SaaS 管理ページ・片付けの期限の検査が同じ表を引く
+// 名前・説明の文言のキー・既定値・種類・片付けの期限・受け持つ Issue だけを持つ。API の評価・SaaS 管理ページ・片付けの期限の検査が同じ表を引く。
+// 定義は 1 件ずつ data/feature-flags/<名前>.json に置き、npm run generate が feature-flags.generated.ts に集める。足すときは、ファイルを 1 つ置く
 
 // 種類。リリースは新しい機能を絞り、片付けの期限を持つ。運用は外へ出るもの（通知など）を止め、片付けない
 export type FlagKind = "release" | "ops";
@@ -10,8 +12,9 @@ export type FlagKind = "release" | "ops";
 type FlagDefinitionBase = {
   // フロントの翻訳のファイルのキー。文言そのものは定義に持たない
   readonly descriptionKey: string;
-  // 値の無い環境・読めないとき・定義に無い名前の値。どのフラグも Off
-  readonly defaultValue: false;
+  // どの段でも値を決めていないときの値。原則 On。作りが複数の PR に分かれ、まだ通して使えない間だけ Off にし、使えるようになる PR で On にする。
+  // Off にする間は、理由を定義のファイルの offReason に書く。値を読めない・届いていないときと定義に無い名前は、この値によらず Off
+  readonly defaultValue: boolean;
   // 受け持つ Issue
   readonly issue: `#${number}`;
 };
@@ -25,16 +28,23 @@ export type FlagDefinition =
 export const FLAG_NAME = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/;
 export const flagName = z.string().max(64).regex(FLAG_NAME);
 
-export const FEATURE_FLAGS = {
-  // Web Push の通知。送る関数での評価は通知のトグル化の Issue で足す
-  "notice.web_push": { descriptionKey: "feature_flag.notice_web_push", defaultValue: false, kind: "ops", removeBy: null, issue: "#1686" },
-  // Slack の通知。送る関数での評価は通知のトグル化の Issue で足す
-  "notice.slack": { descriptionKey: "feature_flag.notice_slack", defaultValue: false, kind: "ops", removeBy: null, issue: "#1686" },
-} as const satisfies Readonly<Record<string, FlagDefinition>>;
+// NDF のフラグの名前の頭。NDF の設定のキーと同じ名前で db-saas に置く。どのフラグがあるかはここに写さず、マシンから届いた `ndf settings schema` の定義から読む。
+// FEATURE_FLAGS の名前には、この頭を使わない
+export const NDF_FLAG_PREFIX = "features.";
+export const isNdfFlagName = (name: string): boolean => name.startsWith(NDF_FLAG_PREFIX) && flagName.safeParse(name).success;
+
+export const FEATURE_FLAGS = FLAG_DEFINITIONS satisfies Readonly<Record<string, FlagDefinition>>;
 
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;
 
 export const FEATURE_FLAG_NAMES = Object.keys(FEATURE_FLAGS) as readonly FeatureFlagName[];
+
+// 通知先の種類ごとの、通知を止める運用のフラグ。送る関数・設定の「通知」・導入の時の移行が同じ対応を引く
+export const NOTICE_FLAGS = { web_push: "notice.web_push", slack: "notice.slack" } as const satisfies Readonly<Record<"web_push" | "slack", FeatureFlagName>>;
+
+// 会話の文を送ると使ったことになるトグル。専用の操作が無いので、送る要求に名前を添える（docs/nd-factory/feature-usage.md の「トグルと操作の対応」）
+export const MESSAGE_FEATURES = ["element_pick", "onboarding", "mission_scenarios", "problem_report"] as const satisfies readonly FeatureFlagName[];
+export type MessageFeature = (typeof MESSAGE_FEATURES)[number];
 
 export function isFeatureFlagName(name: string): name is FeatureFlagName {
   return Object.hasOwn(FEATURE_FLAGS, name);
@@ -43,6 +53,9 @@ export function isFeatureFlagName(name: string): name is FeatureFlagName {
 // 評価した結果の 1 件（名前と真偽だけ）。feature_flags.get の応答とハートビートの応答が同じ形で渡す
 export const evaluatedFlag = z.strictObject({ name: flagName, on: z.boolean() });
 export type EvaluatedFlag = z.infer<typeof evaluatedFlag>;
+
+// 利用者のユーザーのスコープに書く NDF のフラグの 1 件（#1701）
+export const ndfFlag = evaluatedFlag.refine(({ name }) => isNdfFlagName(name), { message: "NDF のフラグの名前でない" });
 
 // 1 回の応答に載せるフラグの数の上限
 export const FEATURE_FLAGS_MAX = 200;

@@ -8,6 +8,7 @@ import { FIXTURE_LINES, sourceLines } from "./fixture.ts";
 // サブエージェントの会話を本体の呼び出しへ結ぶ（決定 20）と、最後の人の発言（R2 の行の名前）
 
 const row = (over: Partial<LocalSessionRow>): LocalSessionRow => ({
+  machine_id: "mch_1",
   container_id: "dev-0",
   session_id: "wrap-0001",
   agent_id: "agent0001",

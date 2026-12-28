@@ -1,15 +1,20 @@
 import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RouteClient, RouteScreenProps, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { NdfSettingsScreen } from "../src/screens/ndf-settings.tsx";
 import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
+import { io as writableIo, settle as settleWrite } from "./support/screen-io.ts";
+import { installLocks } from "./support/signout-env.ts";
 
 // ndf設定（R23）の一覧の「設定可能な項目だけ」の絞り込み（#957）と、スコープを先に選ぶ形（#1571）。docs/nd-factory/detail/ndf-settings.md
 
 type Row = Record<string, unknown>;
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000c001";
+// 書き込みは ID の形を検査するので、本物と同じ形にする
+const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const ALL_SCOPES = ["user", "pc", "repo"];
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 
@@ -38,11 +43,11 @@ const reading = (definitions: Row[] | null = DEFINITIONS): Row => ({
 afterEach(unmountAll);
 
 type Machine = { machine_id: string; name: string; state: string };
-const PC_A: Machine = { machine_id: "mch_a", name: "acme-pc", state: "online" };
+const PC_A: Machine = { machine_id: MACHINE, name: "acme-pc", state: "online" };
 
 async function open(
   at: string,
-  { state = "online", row = reading(), repositoryWritable = true, device = null as ScreenIo["device"], deviceOpening = false, sessions = [SES], machines = undefined as Machine[] | undefined, rowOf = (_machineId: string): Row | null => row, userValues = [] as Row[], repositories = [] as string[] } = {},
+  { state = "online", row = reading(), repositoryWritable = true, device = null as ScreenIo["device"], deviceOpening = false, sessions = [SES], machines = undefined as Machine[] | undefined, rowOf = (_machineId: string): Row | null => row, userValues = [] as Row[], repositories = [] as string[], changed = {} as Row, containerState = "running" } = {},
 ) {
   const calls: { name: string; item: Row }[] = [];
   const client = {
@@ -51,7 +56,7 @@ async function open(
       calls.push({ name, item });
       const machineId = item["machine_id"] as string;
       const found = rowOf(machineId);
-      const result = name === "ndf_settings.list" ? { ok: true, items: found === null ? [] : [{ ...found, machine_id: machineId, place: item["place"] }], next_cursor: null } : { ok: true, item: { machine_id: machineId, repository_writable: repositoryWritable, user_values: userValues, user_problems: [], changes: [], pulls: [] } };
+      const result = name === "ndf_settings.list" ? { ok: true, items: found === null ? [] : [{ ...found, machine_id: machineId, place: item["place"] }], next_cursor: null } : { ok: true, item: { machine_id: machineId, repository_writable: repositoryWritable, user_values: userValues, user_problems: [], changes: [], pulls: [], ...changed } };
       return { kind: "response", status: 200, result: { ok: true, results: [result] as never }, retryAfter: null, date: null, owner: SESSION };
     },
   } as unknown as RouteClient<"R23">;
@@ -66,9 +71,9 @@ async function open(
     ...NO_FEED,
     kind: "ready",
     machines: (machines ?? [{ ...PC_A, state }]).map((m) => ({ ...m, paused: false, places: [] })),
-    repositories: repositories.map((github_repo) => ({ project_id: "prj_a", github_repo })),
+    repositories: repositories.map((github_repo) => ({ project_id: PROJECT, github_repo })),
     // 2 つ目からのセッションは、別のリポジトリ
-    containers: sessions.map((session_id) => ({ machine_id: "mch_a", session_id, project_id: "prj_a", repository: session_id === SES ? "acme/web" : "acme/api", name: "画面の直し", state: "running", consultation: null })),
+    containers: sessions.map((session_id) => ({ machine_id: MACHINE, session_id, project_id: PROJECT, repository: session_id === SES ? "acme/web" : "acme/api", name: "画面の直し", state: containerState, consultation: null })),
   } as unknown as SessionFeed;
   const props = { client, io, frame: { deviceOpening } } as unknown as RouteScreenProps<"R23">;
   const { host } = render(
@@ -100,7 +105,7 @@ const choose = async (select: HTMLSelectElement | undefined, value: string) => {
   });
   await settle();
 };
-const search = (host: HTMLElement, text: string) => typeInto([...host.querySelectorAll("input")].find((i) => i.type !== "checkbox"), text);
+const search = (host: HTMLElement, text: string) => typeInto([...host.querySelectorAll("input")].find((i) => i.type !== "checkbox" && !i.matches(".nd-settings-find")), text);
 
 describe("設定可能な項目だけの絞り込み", () => {
   it.each([
@@ -158,7 +163,7 @@ describe("設定可能な項目だけの絞り込み", () => {
 
   it("設定可能な項目が 1 つも無ければ、理由を 1 行で出す", async () => {
     // セッションの無いリポジトリでは、リポジトリの値を読めない
-    const noRepository = await open("/me/ndf-settings?scope=repo&place=mch_a/acme/api", { repositories: ["acme/api"] });
+    const noRepository = await open(`/me/ndf-settings?scope=repo&place=${MACHINE}/acme/api`, { repositories: ["acme/api"] });
     expect(keys(noRepository)).toEqual([]);
     expect(noRepository.querySelector('[data-part="ndf-none-settable"]')!.textContent).toContain("セッション（相談でないもの）を始めてください");
     const none = await open("/me/ndf-settings", { row: reading(DEFINITIONS.map((d) => ({ ...d, scopes: ["repo"] }))) });
@@ -199,7 +204,7 @@ describe("最初に出す場所", () => {
   const AT = "/me/ndf-settings?scope=repo";
 
   it("最後に開いたセッションのリポジトリを出す（#1374）", async () => {
-    const device = deviceOf(async () => ({ kind: "value", value: { machine_id: "mch_a", container_id: OTHER, session_id: "organizer-1" } }));
+    const device = deviceOf(async () => ({ kind: "value", value: { machine_id: MACHINE, container_id: OTHER, session_id: "organizer-1" } }));
     expect(placeOf(await open(AT, { device, sessions }))).toBe("acme/api");
   });
 
@@ -241,10 +246,10 @@ describe("スコープを先に選び、そのスコープに要るものだけ�
   });
 
   it("所有PC では、所有PC の欄だけを出し、「PC だけ」を読む", async () => {
-    const host = await open("/me/ndf-settings?scope=pc&place=mch_a/acme/web", { machines: [PC_A, PC_B] });
+    const host = await open(`/me/ndf-settings?scope=pc&place=${MACHINE}/acme/web`, { machines: [PC_A, PC_B] });
     expect(fieldNames(host)).toEqual(["所有PC"]);
     expect(scopeGroup(host).compareDocumentPosition(host.querySelector('[data-part="ndf-place"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(host.calls.filter((c) => c.name === "ndf_settings.list").at(-1)?.item).toEqual({ machine_id: "mch_a", place: "pc" });
+    expect(host.calls.filter((c) => c.name === "ndf_settings.list").at(-1)?.item).toEqual({ machine_id: MACHINE, place: "pc" });
     expect(host.textContent).not.toContain("選ばない（PC だけ）");
   });
 
@@ -254,7 +259,7 @@ describe("スコープを先に選び、そのスコープに要るものだけ�
     expect(selectNamed(two, "リポジトリ")!.value).toBe("acme/web");
     // セッションのある PC だけが候補で、1 台なので欄にしない
     expect(two.querySelector('[data-part="ndf-only-choice"]')!.textContent).toBe("所有PC: acme-pc");
-    expect(two.calls.filter((c) => c.name === "ndf_settings.list").at(-1)?.item).toEqual({ machine_id: "mch_a", place: SES });
+    expect(two.calls.filter((c) => c.name === "ndf_settings.list").at(-1)?.item).toEqual({ machine_id: MACHINE, place: SES });
   });
 
   it("PC がすべてオフラインでも、前に届いた定義でユーザーの値を読む", async () => {
@@ -298,5 +303,107 @@ describe("スコープを先に選び、そのスコープに要るものだけ�
     await settle();
     expect(selectNamed(host, "リポジトリ")!.value).toBe("acme/web");
     expect(host.querySelector('[data-part="ndf-drafts"]')!.textContent).toContain("リポジトリの変更 1 件");
+  });
+});
+
+describe("値を読めないとき", () => {
+  const REPO = "/me/ndf-settings?scope=repo";
+  const unsupported = (): Row => ({ ...reading(null), values: [], problem: { code: "unsupported", text: "" } });
+
+  it("PC がオフラインなら、読み取った時刻と前の値を出す", async () => {
+    const host = await open(REPO, { state: "offline", row: { ...reading(), read_at: "2026-01-02T00:00:00.000Z" } });
+    expect(host.querySelector('[data-part="ndf-old"]')!.textContent).toContain("PC がオフライン");
+    expect(host.querySelector('[data-part="ndf-read"]')!.textContent).toContain("2026/01/02");
+    expect(host.querySelector('[data-ndf-key="flow.everywhere"] [data-part="effective"]')!.textContent).toBe("1");
+  });
+
+  it("この NDF で表示できなければ、動いているセッションだけを、そこから確かめずに再起動できる（#1494）", async () => {
+    installLocks();
+    const host = await open(REPO, { row: unsupported(), device: writableIo.device });
+    click(host.querySelector('[data-problem="unsupported"] [data-control="restart"]'));
+    await settleWrite();
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(host.calls.filter((call) => call.name === "session_containers.restart").map((call) => call.item)).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+    const stopped = await open(REPO, { row: unsupported(), containerState: "stopped" });
+    expect(stopped.querySelector('[data-problem="unsupported"]')).not.toBeNull();
+    expect(stopped.querySelector('[data-control="restart"]')).toBeNull();
+  });
+
+  it("値がまだ届いていなければ、読み取っていると出す", async () => {
+    const host = await open("/me/ndf-settings?scope=pc", { rowOf: () => null });
+    expect(host.querySelector('[data-part="ndf-missing"]')!.textContent).toContain("PC から読み取っています");
+  });
+
+  it("選んだリポジトリに動いているセッションが無ければ、読めない理由と読む方法を出し、「PC だけ」の値を読む（#1374）", async () => {
+    const host = await open(`/me/ndf-settings?scope=repo&place=${MACHINE}/acme/api`, { repositories: ["acme/web", "acme/api"] });
+    const notice = host.querySelector('[data-part="ndf-no-session"]')!.textContent;
+    expect(notice).toContain("acme/api のセッションがこの所有PC にないため、リポジトリの値を読めません");
+    expect(notice).toContain("このリポジトリのセッションを始めると読めます");
+    expect(host.calls.filter((call) => call.name === "ndf_settings.list").at(-1)!.item["place"]).toBe("pc");
+  });
+});
+
+describe("値の変更", () => {
+  const KEY = "flow.turns";
+  const CHANGE = "nsc_01935b4e-7c2a-7d10-8f3e-00000000f001";
+  const at = new Date(NOW).toISOString();
+  const turns = (): Row => ({
+    ...reading([definition(KEY, { unit: "回", rule: { type: "integer", minimum: 1, maximum: 9 } })]),
+    values: [{ key: KEY, scope: "repo", value: "5", path: null, merged: [], unused: [] }],
+  });
+  const change = (over: Row = {}): Row => ({ change_id: CHANGE, scope: "pc", key: KEY, value: "8", state: "pending", current: null, text: "", delivered: null, created_at: at, updated_at: at, ...over });
+  const pull = (over: Row = {}): Row => ({ change_id: CHANGE, repository: "acme/web", changes: [{ key: KEY, value: "8" }], state: "open", number: 42, conflicts: [], problem: null, text: "", created_at: at, updated_at: at, ...over });
+  const edit = (scope: string, options: Parameters<typeof open>[1]) => open(`/me/ndf-settings?scope=${scope}&key=${KEY}`, { row: turns(), device: writableIo.device, ...options });
+  const press = async (host: HTMLElement, name: string) => {
+    click(buttonNamed(host, name));
+    await settleWrite();
+  };
+  const sent = (host: Awaited<ReturnType<typeof open>>, name: string) => host.calls.filter((call) => call.name === name).map((call) => call.item);
+
+  beforeEach(() => installLocks());
+
+  it("所有PC の値の行き違いは、2 つの値を見せ、今の値から選び直せる（#752）", async () => {
+    const host = await edit("pc", { changed: { changes: [change({ state: "conflict", current: "6" })], user_problems: [{ machine_id: MACHINE, name: "acme-pc", text: "形が違う" }] } });
+    expect(host.querySelector('[data-part="ndf-edit"]')!.textContent).toContain("今の値は 6 回、保存しようとした値は 8 回");
+    expect(host.querySelector('[data-part="ndf-user-problem"]')!.textContent).toContain("acme-pc");
+    await press(host, "8 回 に変更");
+    expect(sent(host, "ndf_setting_changes.create")).toEqual([expect.objectContaining({ scope: "pc", value: "8", expected: "6" })]);
+  });
+
+  it("PC に渡る前の変更は取り下げられる（#752）", async () => {
+    const host = await edit("pc", { changed: { changes: [change()] } });
+    await press(host, "変更を取り下げる");
+    expect(sent(host, "ndf_setting_changes.withdraw")).toEqual([{ machine_id: MACHINE, change_id: CHANGE }]);
+  });
+
+  it("ユーザーの値の削除は確かめずに送り、「元に戻す」で削除する前の値を送る（#1544）", async () => {
+    const changed: Row = { user_values: [{ key: KEY, value: "3" }] };
+    const host = await edit("user", { changed });
+    expect(host.querySelector('[data-part="ndf-remove-note"]')!.textContent).toContain("所有PC かリポジトリの値、無ければ既定の値が効きます");
+    changed["user_values"] = [];
+    await press(host, "値を削除");
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(host.querySelector('[data-part="user-value"]')!.textContent).toContain("未設定");
+    await press(host, "元に戻す");
+    expect(sent(host, "ndf_setting_changes.create")).toEqual([expect.objectContaining({ value: null, expected: "3" }), expect.objectContaining({ value: "3", expected: null })]);
+  });
+
+  it("リポジトリの値の行き違いは今の値から選び直せ、作る前の変更は取り下げられる（#752）", async () => {
+    const waiting = CHANGE.replace("f001", "f002");
+    const host = await edit("repo", { changed: { pulls: [pull({ state: "pending", number: null, change_id: waiting, changes: [{ key: "flow.other", value: "1" }] }), pull({ state: "conflict", number: null, conflicts: [{ key: KEY, current: "6" }] })] } });
+    expect(host.querySelector('[data-part="ndf-edit"]')!.textContent).toContain("今の値は 6 回、保存しようとした値は 8 回");
+    await press(host, "変更に加え直す");
+    // 値の欄の横にも同じ名前のボタンがあるので、ためた変更の帯の中を押す
+    await press(host.querySelector<HTMLElement>('[data-part="ndf-drafts"]')!, "Pull Request を作成");
+    expect(sent(host, "ndf_setting_pulls.create")).toEqual([expect.objectContaining({ changes: [{ key: KEY, value: "8", expected: "6" }] })]);
+    await press(host, "変更を取り下げる");
+    expect(sent(host, "ndf_setting_changes.withdraw")).toEqual([{ machine_id: MACHINE, change_id: waiting }]);
+  });
+
+  it("プロジェクトに足したリポジトリの .ndf/ の用意は、最近の変更に Pull Request の番号と出す（#1601）", async () => {
+    const host = await edit("repo", { changed: { pulls: [pull({ changes: [], prepare: true })] } });
+    const pulls = host.querySelector('[data-part="ndf-pulls"]')!;
+    expect(pulls.textContent).toContain("プロジェクトに追加したリポジトリに、NDF の設定（.ndf/）を追加");
+    expect(pulls.querySelector("a")!.getAttribute("href")).toBe("https://github.com/acme/web/pull/42");
   });
 });

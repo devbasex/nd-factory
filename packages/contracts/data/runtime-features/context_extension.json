@@ -1,0 +1,4 @@
+{
+  "announced": true,
+  "description": "会話の量の上限の延長の待ちと答えの受け渡し（#2333。知らせない版には、始める指示に context_extension を付けない）"
+}

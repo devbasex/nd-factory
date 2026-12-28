@@ -2,13 +2,13 @@ import type { RouteClient } from "../../app/operations.ts";
 import type { RouteId } from "../../routes/route-table.ts";
 
 // 書く操作ごとに、済んだ後に古くなる読み出しを決めた表（書いた後の読み直しの表）と、済んだことを開いている読み出しへ知らせる口（web-data.md の「書いた後の読み直し」）。
-// 画面ごとに読み直す対象を手で渡すと漏れても型検査とテストで見つからないので、読み直す対象はこの表の 1 か所で決める
+// ページごとに読み直す対象を手で渡すと漏れても型検査とテストで見つからないので、読み直す対象はこの表の 1 か所で決める
 
-// 画面と枠のクライアントが呼べる操作の名前
+// フロントと枠のクライアントが呼べる操作の名前
 type CallableName = Parameters<RouteClient<RouteId | "frame">["call"]>[0];
 
 // 読む操作の動詞。操作の表の access が "read" の操作と同じ組であることは、テストが操作の表と照らす
-type ReadVerb = "get" | "list" | "history" | "search";
+type ReadVerb = "get" | "get_session" | "image" | "list" | "history" | "search";
 type ReadName = Extract<CallableName, `${string}.${ReadVerb}`>;
 type WriteName = Exclude<CallableName, ReadName>;
 
@@ -17,19 +17,27 @@ type WriteName = Exclude<CallableName, ReadName>;
  * 呼べる書く操作を 1 つでも書き漏らすと、型検査が落ちる。表が操作の表と合うことをテストが照らすので書き出す @internal
  */
 export const STALE_READS = {
+  "acceptance_tests.start": ["acceptance_tests.list"],
   "allowed_domains.create": ["allowed_domains.list"],
   "allowed_domains.delete": ["allowed_domains.list"],
-  "approvals.answer": ["approvals.get", "approvals.list", "waiting_counts.get", "notices.list"],
+  "approvals.answer": ["approvals.get", "approvals.list", "waiting_counts.get", "notices.list", "acceptance_tests.list"],
+  "browser_connections.choose": ["local_browsers.list"],
+  "browser_connections.close": ["browser_connections.list"],
+  "browser_connections.extend": [],
+  // つなぐと、1 回だけの値も替わる
+  "browser_connections.open": ["browser_connections.list", "local_browsers.list"],
   "cloud_federations.update": ["projects.get"],
   "delegations.create": ["delegations.list"],
   "delegations.revoke": ["delegations.list"],
   // ミッションのセッションを始めると、セッションが増える
   "consultations.create": ["session_containers.list", "local_sessions.list"],
   "dev_containers.update": ["dev_containers.list"],
-  "github_installations.link": ["github_installations.list"],
+  "github_installations.link": ["github_installations.list", "ndf_homes.list"],
   "github_installations.start": [],
   "github_installations.verify": ["github_installations.list"],
   "github_requests.answer": ["github_requests.list"],
+  "github_requests.dismiss": ["github_requests.list"],
+  "session_messages.dismiss": ["session_messages.list"],
   "invitations.accept": ["teams.list", "teams.get", "invitations.list", "seats.list", "projects.list"],
   "invitations.create": ["invitations.list"],
   "invitations.delete": ["invitations.list"],
@@ -37,7 +45,12 @@ export const STALE_READS = {
   "local_input_images.create": [],
   "local_inputs.create": ["local_inputs.list", "local_messages.list"],
   "local_inputs.interrupt": ["local_inputs.list", "local_messages.list"],
-  "local_inputs.withdraw": ["local_inputs.list", "local_messages.list"],
+  "local_inputs.withdraw": ["local_inputs.list", "local_messages.list", "session_messages.list", "acceptance_tests.list"],
+  "local_browsers.create": ["local_browsers.list"],
+  "local_browsers.delete": ["local_browsers.list"],
+  // 開いていることの知らせ。一覧を出しているページは、自分の間隔で読み直す
+  "local_browsers.report": [],
+  "local_browsers.update": ["local_browsers.list"],
   "login_links.create": [],
   "logins.create": ["users.get"],
   "logins.delete": ["users.get"],
@@ -46,9 +59,19 @@ export const STALE_READS = {
   "machine_registrations.confirm_code": ["machine_registrations.get", "machines.list"],
   "machine_registrations.create": ["machine_registrations.get", "machines.list"],
   "machine_runtime.update": ["machines.list"],
+  // 切ると、この PC のセッションのコピーも消える
+  "machine_session_carry.update": ["machines.list", "session_containers.list"],
+  "machine_starts.create": ["machines.list"],
+  "machine_stops.create": ["machines.list"],
   "machine_storage_alerts.acknowledge": ["machines.list"],
   "machine_teams.update": ["machines.list"],
+  // 開いても、状態は変わらない
+  "local_envs.open": [],
+  "local_envs.remove": ["local_envs.list"],
+  "local_envs.start": ["local_envs.list"],
+  "local_envs.stop": ["local_envs.list"],
   "machines.create": ["machines.list"],
+  "machine_detaches.create": ["machines.list", "ndf_auths.get", "dev_containers.list"],
   "machines.delete": ["machines.list", "ndf_auths.get", "dev_containers.list"],
   "ndf_auth_logins.cancel": ["ndf_auths.get"],
   "ndf_auth_logins.code": ["ndf_auths.get"],
@@ -63,55 +86,78 @@ export const STALE_READS = {
   "notification_targets.delete": ["notification_targets.list"],
   "notification_targets.test": ["notification_targets.list"],
   "notification_targets.update": ["notification_targets.list"],
+  "plugins.create": ["plugins.list"],
+  "plugins.delete": ["plugins.list"],
+  "plugins.update": ["plugins.list"],
   "project_transfers.accept": ["projects.list", "project_transfers.list", "teams.list"],
   "project_transfers.create": ["projects.list", "projects.get", "project_transfers.list"],
   "project_transfers.delete": ["projects.list", "projects.get", "project_transfers.list"],
   "projects.archive": ["projects.list", "projects.get"],
   "projects.create": ["projects.list", "projects.get"],
   "projects.update": ["projects.list", "projects.get"],
-  "repositories.add": ["repositories.list", "projects.get"],
-  "repositories.remove": ["repositories.list", "projects.get"],
+  "repositories.add": ["repositories.list", "projects.get", "sub_patrols.get"],
+  "repositories.remove": ["repositories.list", "projects.get", "sub_patrols.get"],
   "repositories.update": ["repositories.list", "projects.get"],
   "seats.delete": ["seats.list", "teams.list", "teams.get"],
   "seats.leave": ["seats.list", "teams.list", "teams.get"],
   "seats.update": ["seats.list", "teams.list", "teams.get"],
   // SaaS 管理の変更は、一覧と操作の記録を古くする
   "saas_flags.update": ["saas_flags.list", "saas_audit_records.list"],
+  "saas_developer_modes.update": ["saas_developer_modes.list", "saas_audit_records.list"],
   "saas_owners.add": ["saas_owners.list", "saas_audit_records.list"],
   "saas_owners.remove": ["saas_owners.list", "saas_audit_records.list"],
+  "secret_checks.create": ["secret_checks.list"],
   "secret_scans.create": ["secret_scans.list"],
   "secret_transfers.create": ["secret_transfers.list", "secrets.list"],
+  // 確定した変更の種類ごとに、同じ操作をふだんのページで書いた後と同じ読み出し
+  "setting_plans.apply": ["setting_plans.list", "invitations.list", "project_transfers.list", "seats.list", "ndf_auths.get", "dev_containers.list", "settings_backups.get", "notification_targets.list", "ndf_setting_changes.get", "ndf_settings.list", "teams.list", "teams.get", "projects.list", "projects.get", "repositories.list", "machines.list", "users.get", "secret_scans.list", "secret_transfers.list", "secrets.list", "session_containers.list", "local_sessions.list"],
+  // 控えが進んでいて断られたときも、差分とコミットを読み直す
+  "setting_plans.import": ["setting_plans.list", "settings_backups.get"],
   "secrets.create": ["secrets.list", "given_secrets.list"],
   "secrets.delete": ["secrets.list", "given_secrets.list"],
   "secrets.update": ["secrets.list", "given_secrets.list"],
   "session_containers.create": ["session_containers.list", "local_sessions.list"],
   "session_containers.delete": ["session_containers.list", "local_sessions.list"],
+  "session_containers.pause": ["session_containers.list", "local_sessions.list"],
   "session_containers.rename": ["session_containers.list", "local_sessions.list"],
   "session_containers.resume": ["session_containers.list", "local_sessions.list"],
   "session_containers.restart": ["session_containers.list", "local_sessions.list"],
   "session_containers.stop": ["session_containers.list", "local_sessions.list"],
+  "session_containers.unpause": ["session_containers.list", "local_sessions.list"],
+  "session_context_extensions.answer": ["session_containers.list"],
   "session_secrets.give": ["session_containers.list"],
-  // セッションのエディターは画面のどの読み出しにも出ない（開いたエディターはパネルが持つ）
+  // セッションのエディターはフロントのどの読み出しにも出ない（開いたエディターはパネルが持つ）
   "session_editors.close": [],
   "session_editors.extend": [],
   "session_editors.open": [],
+  // ターミナルも同じ（開いたタブは terminal-tabs.ts が持つ）
+  "session_terminals.close": [],
+  "session_terminals.open": [],
   "session_queue_items.dismiss": ["session_queues.list", "waiting_counts.get"],
   // 結果はコンテナの行（queue_order）で、NDF が受けた並びはキューで届く
   "session_queue_order.update": ["session_containers.list", "session_queues.list"],
+  "sub_patrols.update": ["sub_patrols.get"],
+  // 頼みはコンテナの行（queue_adds）に並び、NDF が受けたらキューに現れる
+  "session_queue_issues.add": ["session_containers.list", "session_queues.list"],
   "session_runs.continue": ["session_queues.list", "waiting_counts.get"],
   "session_runs.dismiss": ["session_queues.list", "waiting_counts.get"],
   "sessions.create": ["local_sessions.list", "session_containers.list"],
-  // サインアウト。読み直す画面は残らない
+  // サインアウト。読み直すページは残らない
   "sessions.delete": [],
+  // 控えを書ける状態に戻す。断られたときも、控えの今の状態とコミットを読み直す
+  "settings_backups.complete_import": ["settings_backups.get"],
+  "settings_backups.overwrite": ["settings_backups.get"],
   "shared_document_places.update": ["projects.get"],
   "spend_caps.update": ["usage.get"],
   "teams.create": ["teams.list", "teams.get"],
   "teams.update": ["teams.list", "teams.get"],
   "teams.delete": ["teams.list", "teams.get", "seats.list"],
   "users.update": ["users.get"],
-  // 退会。この後にサインアウトの手順へ移るので、読み直す画面は残らない
+  // 退会。この後にサインアウトの手順へ移るので、読み直すページは残らない
   "users.delete": [],
   "work_repositories.create": ["teams.list", "projects.list"],
+  "work_repositories.update": ["users.get", "projects.list", "session_containers.list"],
+  "work_repositories.delete": ["users.get", "projects.list", "session_containers.list"],
 } as const satisfies Record<WriteName, readonly ReadName[]>;
 
 type Listener = (stale: ReadonlySet<string>) => void;

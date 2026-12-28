@@ -1,11 +1,12 @@
 import type { ListRow } from "../../app/operations.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 import { STATE_FRESH_MS } from "./group-sessions.ts";
+import { isResting } from "./machine-rest.ts";
 import { isInputRefused } from "../shared/dev-container-input.tsx";
 import { movingEntries, queueView, type SessionQueue } from "./queue-view.ts";
 
 // 会話の末尾の、動いていることを示す 1 行の決め方（docs/nd-factory/detail/local-conversation.md の「動いていることの表示」）。
-// PC から届いた値だけで決め、動いているかを画面の側で推さない。時刻は引数で受け、1 秒ごとに数え直すのは描く側（session-activity-view.tsx）が行う
+// PC から届いた値だけで決め、動いているかをフロントの側で推さない。時刻は引数で受け、1 秒ごとに数え直すのは描く側（session-activity-view.tsx）が行う
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -26,13 +27,13 @@ export type Activity =
   | { kind: "disconnected"; at: number };
 
 export type ActivitySource = {
-  // この画面がつながっているか
+  // このページがつながっているか
   online: boolean;
   machine: MachineRow | null;
   session: SessionRow;
   // コンテナが止まっているか、準備の途中
   stopped: boolean;
-  // この会話に当たるキュー。画面から始めたセッションの今の会話でなければ null
+  // この会話に当たるキュー。フロントから始めたセッションの今の会話でなければ null
   queue: SessionQueue | null;
   // 待っている承認か質問がある
   approvalsWaiting: boolean;
@@ -71,7 +72,7 @@ function toolName({ name, input }: { name: string; input: unknown }): string {
 function backgroundOf(background: { count: number; since: string } | undefined, queue: SessionQueue | null): Background | null {
   const running = queue === null ? [] : movingEntries(queueView(queue).groups);
   if (running.length === 0) return background === undefined ? null : { kind: "background", count: background.count, since: timeOf(background.since) };
-  const starts = running.flatMap(({ run }) => timeOf(run?.started_at) ?? []);
+  const starts = running.flatMap(({ run, releaseProgress }) => timeOf(run?.started_at ?? releaseProgress?.started_at) ?? []);
   return {
     kind: "background",
     count: running.length,
@@ -87,7 +88,7 @@ const isBrowserWaiting = (state: SessionState, now: number): boolean => state.br
 /** 会話が人の答え（問い・端末の選択画面・ブラウザーでの承認）を待っているか */
 const isAsking = (state: SessionState, browser: boolean): boolean => state.kind === "asking" || state.terminal_waiting === true || browser;
 
-/** 画面かマシンがつながっていないか、最後に届いた時刻から STATE_FRESH_MS を過ぎたか */
+/** フロントかマシンがつながっていないか、最後に届いた時刻から STATE_FRESH_MS を過ぎたか */
 const isDisconnected = (online: boolean, machine: MachineRow | null, at: number, now: number): boolean => !online || (machine !== null && machine.state !== "online") || now - at > STATE_FRESH_MS;
 
 /** 最後に届いた時刻。終わった会話の時刻は進まないので、裏の実行だけが残るときはハートビートの時刻を見る */
@@ -97,12 +98,12 @@ const lastSeenAt = (ended: boolean, machine: MachineRow | null, state: SessionSt
 /** 作業も問いもしていない会話。待っている承認があっても、ほかの実行が動いていれば、動いていることを出す */
 const idleOf = (background: Background | null, approvalsWaiting: boolean): Activity | null => background ?? (approvalsWaiting ? { kind: "asking", background: null } : null);
 
-/** 動きを出す会話の状態。コンテナが止まっているか、マシンが一時停止しているか、状態が届いていなければ null */
-const shownStateOf = (stopped: boolean, machine: MachineRow | null, session: SessionRow): SessionState | null => (stopped || machine?.paused === true ? null : (session.state ?? null));
+/** 動きを出す会話の状態。コンテナが止まっているか、マシンが一時停止しているか休ませているか、状態が届いていなければ null */
+const shownStateOf = (stopped: boolean, machine: MachineRow | null, session: SessionRow): SessionState | null => (stopped || machine?.paused === true || (machine !== null && isResting(machine)) ? null : (session.state ?? null));
 
 /** 会話の末尾に出すもの。次の指示を待っているだけなら null */
 export function activityOf({ online, machine, session, stopped, queue, approvalsWaiting, units }: ActivitySource, now: number): Activity | null {
-  // 状態を送らない版の会話は、動いているとも切れているとも言えない。一時停止は、マシンの知らせが出す
+  // 状態を送らない版の会話は、動いているとも切れているとも言えない。一時停止と休止中は、マシンの知らせが出す
   const state = shownStateOf(stopped, machine, session);
   if (state === null) return null;
   const ended = state.kind === "ended";
@@ -115,7 +116,7 @@ export function activityOf({ online, machine, session, stopped, queue, approvals
   if (at === null) return null;
   if (isDisconnected(online, machine, at, now)) return { kind: "disconnected", at };
   if (isAsking(state, browser)) {
-    // 画面から答えられない開発コンテナの会話は、回答待ちと言わない
+    // フロントから答えられない開発コンテナの会話は、回答待ちと言わない
     return refused ? background : { kind: "asking", background };
   }
   if (state.kind === "working") return { ...workOf(session, units), background: background?.count ?? 0 };

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -275,7 +276,7 @@ describe("確定する", () => {
   });
 });
 
-describe("画面へ渡す入口", () => {
+describe("フロントへ渡す入口", () => {
   it("確定を送った後の「やめる」は、結果を受けるまでキャッシュを消さない", async () => {
     const replies = { "logins.create": [candidate()] };
     const s = await started(replies);

@@ -48,10 +48,10 @@ module.exports = {
     },
     {
       name: "web-uses-browser-core-only",
-      comment: "フロントが使う横断の部品は、ブラウザーで動く clock・ids・redact・log・sealed-code・ndf-setting・editor-relay・editor-files・handover-check・session-dockerfile だけ",
+      comment: "フロントと拡張機能が使う横断の部品は、ブラウザーで動く clock・ids・redact・log・sealed-code・ndf-setting・editor-relay・editor-files・terminal-relay・browser-relay・handover-check・session-dockerfile・requirements-body・sub-patrols だけ",
       severity: "error",
-      from: { path: "^apps/web/" },
-      to: { path: "^packages/core/src/", pathNot: "^packages/core/src/(clock|ids|redact|log|sealed-code|ndf-setting|editor-relay|editor-files|handover-check|session-dockerfile)([./]|$)" },
+      from: { path: "^apps/(web|browser-extension)/" },
+      to: { path: "^packages/core/src/", pathNot: "^packages/core/src/(clock|ids|redact|log|sealed-code|ndf-setting|editor-relay|editor-files|terminal-relay|browser-relay|handover-check|session-dockerfile|requirements-body|sub-patrols)([./]|$)" },
     },
     {
       name: "infra-depends-on-contracts-only",
@@ -84,7 +84,7 @@ module.exports = {
     {
       name: "screens-use-route-client-only",
       comment:
-        "フロントは、渡されたルートごとのクライアントだけで操作を呼ぶ。汎用のクライアントと送信を import すると、画面一覧の表（web-routes.md）の外の操作を呼べてしまう（#28 の決定 2・I14）。型だけの import は通す",
+        "フロントは、渡されたルートごとのクライアントだけで操作を呼ぶ。汎用のクライアントと送信を import すると、ページ一覧の表（web-routes.md）の外の操作を呼べてしまう（#28 の決定 2・I14）。型だけの import は通す",
       severity: "error",
       from: { path: "^apps/web/src/screens/" },
       to: {

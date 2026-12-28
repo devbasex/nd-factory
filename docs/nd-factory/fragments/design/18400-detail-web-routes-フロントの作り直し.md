@@ -1,0 +1,1 @@
+| フロントの作り直し | [ルートと操作](detail/web-routes.md#フロントの作り直し)・[ページごとの振る舞い](detail/web-screens.md#フロントの作り直し)・[見た目と語](detail/web-foundation.md#フロントの作り直し)・[会話](detail/local-conversation.md#ページの置き方)・[mock/](mock/README.md) |

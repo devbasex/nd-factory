@@ -10,7 +10,7 @@ import { SessionNav } from "../src/screens/local/session-nav.tsx";
 import { PastSessionsScreen } from "../src/screens/local/past-sessions.tsx";
 import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
-// 左ペインに残す停止中のセッションと、過去のセッション（R25）の画面（#991）
+// サイドバーに残す停止中のセッションと、過去のセッション（R25）のページ（#991）
 
 type SessionRow = ListRow<"local_sessions.list">;
 type ContainerRow = ListRow<"session_containers.list">;
@@ -77,7 +77,7 @@ function Screens({ feed, device, client }: { feed: SessionFeed; device: ScreenDe
     <SessionFeedContext value={feed}>
       <SessionMarksContext value={marks}>
         <aside>
-          <SessionNav feed={feed} teamId={null} onAllTeams={() => {}} mode="state" onMode={() => {}} owned={[]} account={null} />
+          <SessionNav feed={feed} teamId={null} onAllTeams={() => {}} mode="state" onMode={() => {}} owned={[]} />
         </aside>
         <main>
           <PastSessionsScreen client={client} io={IO} teamId={null} />
@@ -123,7 +123,7 @@ beforeEach(() => {
 });
 afterEach(unmountAll);
 
-describe("左ペインに残す停止中のセッション", () => {
+describe("サイドバーに残す停止中のセッション", () => {
   it("再開できて最近使ったものと、古くても未保存の変更があるものだけを出し、印を付ける。ほかは過去のセッションに並ぶ", async () => {
     const { side, main } = await show();
     expect(idsIn(side)).toEqual(["recent", "dirty"]);
@@ -155,7 +155,7 @@ describe("左ペインに残す停止中のセッション", () => {
   it("過去のセッションから固定すると先頭に残り、開き直しても残る。解除すると外れる", async () => {
     const device = fakeDevice();
     const first = await show({ device });
-    menu(first.main, "old", "左ペインに固定");
+    menu(first.main, "old", "サイドバーに固定");
     expect(idsIn(first.side)).toEqual(["old", "recent", "dirty"]);
     expect(rowOf(first.side, "old").querySelector('[data-part="pinned"]')!.textContent).toBe("固定");
     unmountAll();
@@ -167,11 +167,11 @@ describe("左ペインに残す停止中のセッション", () => {
 
   it("手で外すと過去のセッションにだけ残り、また使うと戻る。未保存の変更があるものは外せない", async () => {
     const { side, main, update } = await show();
-    menu(side, "recent", "左ペインに表示しない");
+    menu(side, "recent", "サイドバーに表示しない");
     expect(idsIn(side)).toEqual(["dirty"]);
     expect(idsIn(main)).toContain("recent");
     click(rowOf(side, "dirty").querySelector(".nd-menu-button"));
-    expect(buttonNamed(rowOf(side, "dirty"), "左ペインに表示しない")).toBeUndefined();
+    expect(buttonNamed(rowOf(side, "dirty"), "サイドバーに表示しない")).toBeUndefined();
     update(feedOf([talk("recent", sesOf(1), 0.5)], [held(1, 0.5)]));
     expect(idsIn(side)).toEqual(["recent"]);
   });
@@ -240,6 +240,18 @@ describe("過去のセッション", () => {
     expect(deleted.map((item) => item["session_id"])).toEqual([sesOf(1), sesOf(2)]);
     expect(main.querySelector('[data-part="past-result"]')!.textContent).toContain("1 件は指示できませんでした");
     expect(["recent", "old"].map((id) => boxOf(main, id).checked)).toEqual([true, false]);
+  });
+
+  it("別の PC から移してきたセッションを削除したら、元の PC に分が残っていることを結果に添える（#2388）", async () => {
+    const OFFICE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e202";
+    const left = held(2, 20, { machine_id: OFFICE, state: "moved", moved_to: MACHINE, carry_settled: true });
+    const { main, deleted } = await show({ feed: { ...feedOf(SESSIONS, [held(2, 20, { moved_from: OFFICE }), left], "online", [machineOf(OFFICE, "会社の MacBook", "online")]), followsMoves: true } });
+    click(boxOf(main, "old"));
+    click(buttonNamed(main, "選んだセッションを削除（1 件）"));
+    click(buttonNamed(main.querySelector("dialog")!, "削除する"));
+    await sentFrom(main);
+    expect(deleted).toEqual([{ machine_id: MACHINE, session_id: sesOf(2) }]);
+    expect(main.querySelector('[data-part="move-left-kept"]')!.textContent).toContain("元の PC（会社の MacBook）に残っている分は削除していません");
   });
 
   it("絞り込みで隠れたものは、選んであっても削除に数えない", async () => {

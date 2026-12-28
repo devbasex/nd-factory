@@ -1,6 +1,6 @@
 import { createOperationClient, type DummyDoc } from "@nd-factory/contracts/client";
 import { AFTER_ROWS } from "@nd-factory/contracts/operation";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { buildDummy } from "../../../packages/contracts/scripts/artifacts.ts";
 import {
   CREATED_COMMENT_IDS,
@@ -9,19 +9,9 @@ import {
   SCREEN_FIXTURE_OPERATIONS,
   THREAD_ID,
 } from "../../../packages/contracts/test/fixtures/screen-operations.ts";
-import { boot } from "../src/app/boot.ts";
-import {
-  createAfterLog,
-  createDummyApp,
-  createDummyClock,
-  createLoggedTransport,
-  DUMMY_EPOCH,
-  DUMMY_MARK,
-  readDummyParams,
-} from "../src/dummy/dummy-client.ts";
+import { findDummyLeaks } from "../scripts/check-dummy-free.ts";
+import { createAfterLog, createLoggedTransport, DUMMY_MARK, readDummyParams } from "../src/dummy/dummy-client.ts";
 import { createKeySet } from "../src/offline/crypto.ts";
-
-afterEach(() => vi.useRealTimers());
 
 const urlOf = (query: string) => new URL(`https://app.example.com/${query}`);
 
@@ -41,92 +31,9 @@ function memoryStorage() {
   return box;
 }
 
-const app = (query: string, storage = memoryStorage()) => createDummyApp(urlOf(query), { sessionStorage: storage as unknown as Storage, document });
-
-describe("readDummyParams", () => {
-  it("知らない値と値の無いときは既定に倒す", () => {
-    expect(readDummyParams(urlOf("?scenario=bogus&connection=bogus&role=admin&failure="))).toEqual({
-      scenario: "normal",
-      connection: "online",
-      role: "owner",
-      failure: null,
-    });
-  });
-
-  it("scenario・connection・role・failure を読む", () => {
-    expect(readDummyParams(urlOf("?scenario=slow&connection=pending&role=member&failure=in_progress_stuck"))).toEqual({
-      scenario: "slow",
-      connection: "pending",
-      role: "member",
-      failure: "in_progress_stuck",
-    });
-    expect(readDummyParams(urlOf("?connection=online")).connection).toBe("online");
-  });
-});
-
-describe("createDummyClock", () => {
-  it("作り物の基準の時刻に、sessionStorage の進めた量を足す", () => {
-    const storage = memoryStorage();
-    const clock = createDummyClock(storage);
-    expect(clock.iso()).toBe(DUMMY_EPOCH);
-    storage.setItem("nd.dummy.clockOffsetMs", String(90_000));
-    expect(clock.epochMs()).toBe(Date.parse(DUMMY_EPOCH) + 90_000);
-    storage.setItem("nd.dummy.clockOffsetMs", "壊れた値");
-    expect(clock.iso()).toBe(DUMMY_EPOCH);
-  });
-});
-
-describe("createDummyApp", () => {
-  it.each([
-    ["online", true, false],
-    ["offline", false, false],
-    ["pending", true, true],
-  ])("connection=%s", (connection, online, seedPending) => {
-    const dummy = app(`?connection=${connection}`);
-    expect(dummy.connectivity.online()).toBe(online);
-    expect(dummy.seedPending).toBe(seedPending);
-  });
-
-  it("scenario=error は failure を付けても failures を選ばず、要求全体の 503 を返す", async () => {
-    const reply = await app("?scenario=error&failure=not_found").frameSend({ name: "waiting_counts.get", items: [{}] });
-    expect(reply).toMatchObject({ kind: "response", status: 503, result: { ok: false, status: 503, reason: "unavailable" } });
-  });
-
-  it("応答の Date はダミーの時計の時刻", async () => {
-    const storage = memoryStorage();
-    storage.setItem("nd.dummy.clockOffsetMs", "60000");
-    const reply = await app("", storage).frameSend({ name: "waiting_counts.get", items: [{}] });
-    expect(reply).toMatchObject({ kind: "response", status: 200, date: new Date(Date.parse(DUMMY_EPOCH) + 60_000).toUTCString() });
-  });
-
-  it("scenario=slow は 2,000 ミリ秒待ってから normal を返す", async () => {
-    vi.useFakeTimers();
-    const done = vi.fn();
-    void app("?scenario=slow").frameSend({ name: "waiting_counts.get", items: [{}] }).then(done);
-    await vi.advanceTimersByTimeAsync(1999);
-    expect(done).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(done).toHaveBeenCalledWith(expect.objectContaining({ kind: "response", status: 200 }));
-  });
-
-  it("connection=offline では送らずに通信の失敗を返す", async () => {
-    expect(await app("?connection=offline").frameSend({ name: "waiting_counts.get", items: [{}] })).toMatchObject({ kind: "network" });
-  });
-
-  it("目印を document へ書き、サインインの無いまま ready まで起動できる", async () => {
-    const dummy = app("");
-    expect(document.documentElement.dataset["nd"]).toBe(DUMMY_MARK);
-    const state = await boot({
-      fetch: dummy.fetch,
-      createAuth: dummy.createAuth,
-      loginStore: dummy.loginStore,
-      signoutFlag: dummy.signoutFlag,
-      location: { href: "https://app.example.com/", reload: () => {}, assign: () => {} },
-      history: { replaceState: () => {} },
-      sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
-    });
-    expect(state).toMatchObject({ kind: "ready", self: { kind: "ok" } });
-  });
+it("成果物の検査は、ダミーのクライアントの目印を見つける", () => {
+  const modules = [{ id: "/repo/apps/web/src/main.tsx", renderedExports: [] }];
+  expect(findDummyLeaks(modules, [{ path: "a.js", text: `x="${DUMMY_MARK}"` }])).toEqual([expect.stringContaining(DUMMY_MARK)]);
 });
 
 // 書いた後の記録。生成と同じ buildDummy で作った作り物の操作のダミーを通して確かめる
@@ -216,14 +123,6 @@ describe("createAfterLog", () => {
     expect(await review(again.client)).toBe("approved");
   });
 
-  it("failure=in_progress_stuck は再読み込みの後も 409 のまま", async () => {
-    const storage = memoryStorage();
-    await answer((await tab("?failure=in_progress_stuck", storage)).client, "approved");
-    const again = await tab("?failure=in_progress_stuck", storage);
-    expect(await answer(again.client, "approved")).toMatchObject({ ok: true, results: [{ ok: false, reason: "in_progress" }] });
-    expect(await review(again.client)).toBe("waiting");
-  });
-
   it("scenario・connection・role のどれかが前と違うと記録を消す", async () => {
     const storage = memoryStorage();
     await answer((await tab("?role=owner", storage)).client, "approved");
@@ -272,11 +171,5 @@ describe("createAfterLog", () => {
     expect(a.ok && b.ok).toBe(true);
     const ids = (await comments((await tab("", storage)).client)).map((c) => c.comment_id);
     expect(ids).toEqual([...NORMAL_COMMENT_IDS, ...CREATED_COMMENT_IDS.slice(0, 2)]);
-  });
-
-  it("role=member は役割の見本を持つ一覧にメンバーの見本を返す", async () => {
-    const { client } = await tab("?role=member");
-    const res = await client.call("fixture_teams.list", [{ cursor: null }]);
-    expect(res.ok && res.results[0]?.ok && res.results[0].items.map((t) => t.my_role)).toEqual(["member"]);
   });
 });

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { RELAY_ROOT } from "./collect.ts";
+import type { TerminalWaitingKind } from "@nd-factory/contracts/rows/local";
 import type { CommandRunner } from "./command.ts";
 import { type SessionNotice, workingPath } from "./sessions.ts";
 
@@ -27,8 +28,7 @@ const CHOICE_KEYS = /\benter to \w/i;
  * 番号の無いもの（フォルダの信頼など）は、間に罫線をはさまずに決めるキーの案内が続くことで見分ける。入力欄は、すぐ下に罫線がある
  */
 export function awaitsChoice(screen: string): boolean {
-  const lines = screen.split("\n").map((line) => line.replace(/^[\s│|]+/, ""));
-  const at = lines.findLastIndex((line) => line.startsWith("❯"));
+  const { lines, at } = choiceLines(screen);
   if (at === -1) return false;
   const selected = /^❯\s*(\d+)\.\s/.exec(lines[at] ?? "")?.[1];
   if (selected !== undefined) return lines.some((line) => /^\d+\.\s/.test(line) && !line.startsWith(`${selected}.`));
@@ -42,17 +42,46 @@ const CLOSE_KEY = /\besc to close\b/i;
 /** 選択画面に出れば、閉じずに人へ回す語（ツールの許可・フォルダの信頼の確認）。迷う画面は閉じない */
 const GUARDED = /\b(trust|permission|allow|approve|proceed|do you want)/i;
 
+/** 行の頭の印（`❯`・`│`・`⚠` など）と選択肢の番号 */
+const LINE_HEAD = String.raw`^[^\p{L}\p{N}]*(?:\d+\.\s+)?`;
+const lineStarting = (words: string): RegExp => new RegExp(`${LINE_HEAD}(?:${words})`, "iu");
+/** 選択画面の種類を決める行の頭の語。行の途中の語では決めない（ツールの許可の選択肢には、コマンドの文が入りうる） */
+const KIND_LINES: readonly (readonly [TerminalWaitingKind, RegExp])[] = [
+  ["account", lineStarting(String.raw`this session belongs to another account\b`)],
+  ["trust", lineStarting(String.raw`yes, i trust this folder\b|do you trust the files in this folder\b`)],
+  ["permission", lineStarting(String.raw`do you want to (?:proceed|make this edit|create|overwrite|allow)\b`)],
+];
+
+/** 画面の行（枠の線を除く）と、選んでいる選択肢の行（無ければ -1）と、選択画面の最初の行 */
+function choiceLines(screen: string): { lines: readonly string[]; at: number; top: number } {
+  const lines = screen.split("\n").map((line) => line.replace(/^[\s│|]+/, ""));
+  const at = lines.findLastIndex((line) => line.startsWith("❯"));
+  return { lines, at, top: lines.findLastIndex((line, i) => i < at && RULE.test(line)) + 1 };
+}
+
+/**
+ * 端末が出している選択画面の種類。選択画面でなければ null、見分けられなければ other。
+ * 問いは選択肢のすぐ上に出るので、下の行から探す。ツールの許可の画面では、問いの上にコマンドやファイルの中身が並ぶ
+ */
+export function choiceKind(screen: string): TerminalWaitingKind | null {
+  if (!awaitsChoice(screen)) return null;
+  const { lines, top } = choiceLines(screen);
+  for (const line of lines.slice(top).reverse()) {
+    const found = KIND_LINES.find(([, words]) => words.test(line));
+    if (found !== undefined) return found[0];
+  }
+  return "other";
+}
+
 /**
  * 端末の選択画面が、Esc で閉じてよい案内か。決めるキーの案内が「esc to close」で、選択画面（入力欄の罫線の下から、キーの案内まで）に許可・信頼の語が無いものだけ。
  * 閉じると選ばずに今の設定のままで進む。許可と信頼の確認は、人が端末で答える
  */
 export function closableNotice(screen: string): boolean {
   if (!awaitsChoice(screen)) return false;
-  const lines = screen.split("\n").map((line) => line.replace(/^[\s│|]+/, ""));
-  const at = lines.findLastIndex((line) => line.startsWith("❯"));
+  const { lines, at, top } = choiceLines(screen);
   const keys = lines.findIndex((line, i) => i > at && CHOICE_KEYS.test(line));
   if (keys === -1 || !CLOSE_KEY.test(lines[keys] ?? "")) return false;
-  const top = lines.findLastIndex((line, i) => i < at && RULE.test(line)) + 1;
   return !lines.slice(top, keys + 1).some((line) => GUARDED.test(line));
 }
 
@@ -72,18 +101,19 @@ const CLOSE_SETTLE_MS = 500;
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * 役（role）の端末に、閉じてよい案内（closableNotice）が出ていれば Esc を 1 回送って閉じ、そのうえで端末が人の答えを待っているかを返す（#973）。
- * オーガナイザーとバトラーの端末に同じ決まりを当てる（#1473）。閉じられなかった案内は、待っているとして人へ回す。画面を読めなければ偽
+ * 役（role）の端末に、閉じてよい案内（closableNotice）が出ていれば Esc を 1 回送って閉じ、そのうえで端末が人の答えを待っている選択画面の種類を返す。待っていなければ null（#973）。
+ * オーガナイザーとバトラーの端末に同じ決まりを当てる（#1473）。閉じられなかった案内は、待っているとして人へ回す。画面を読めなければ null
  */
-export async function settleTerminal(tmux: CommandRunner, role: TerminalRole, wait: (ms: number) => Promise<void> = pause): Promise<boolean> {
+export async function settleTerminal(tmux: CommandRunner, role: TerminalRole, wait: (ms: number) => Promise<void> = pause): Promise<TerminalWaitingKind | null> {
   const screen = await capture(tmux, role);
-  if (screen === null) return false;
-  if (!closableNotice(screen)) return awaitsChoice(screen);
+  if (screen === null) return null;
+  const kind = choiceKind(screen);
+  if (!closableNotice(screen)) return kind;
   const sent = await tmux([...TMUX, "send-keys", "-t", TERMINALS[role], "Escape"], { timeoutMs: CAPTURE_TIMEOUT_MS }).catch(() => null);
-  if (sent?.code !== 0) return true;
+  if (sent?.code !== 0) return kind;
   await wait(CLOSE_SETTLE_MS);
   const after = await capture(tmux, role);
-  return after === null || awaitsChoice(after);
+  return after === null ? kind : choiceKind(after);
 }
 
 /**
@@ -100,12 +130,20 @@ t send-keys -t session -X cancel 2> /dev/null`;
 
 /** 会話の作業の印が無いときの、下の手順の終了コード */
 const IDLE = 3;
+/** 渡ったばかりの文の応答が始まる印を待つ、下の手順の回数（1 回 0.2 秒）。印は、文が会話に載るのとほぼ同時（1 秒のうち）に置かれる */
+const START_WAIT_TRIES = 25;
 /**
  * 会話の作業の印（$1）があるときだけ、端末に Esc を 1 回送り、印が消えるか替わるまで待つ。会話のプロセス（$2）がその端末の下に無ければ送らない
- * （同じコンテナの別の端末で始めた会話）。端末をさかのぼって読んでいる間は Esc が届かないので、先に抜ける
+ * （同じコンテナの別の端末で始めた会話）。端末をさかのぼって読んでいる間は Esc が届かないので、先に抜ける。
+ * 印が無ければ、待つ回数（$3。無ければ待たない）だけ待つ。過ぎたら何も打たずに終え、後の応答を止めない
  */
 const INTERRUPT = `
-was=$(cat "$1" 2> /dev/null) || exit ${IDLE}
+left=\${3:-0}
+until was=$(cat "$1" 2> /dev/null); do
+  [ "$left" -gt 0 ] || exit ${IDLE}
+  left=$((left - 1))
+  sleep 0.2
+done
 ${UNDER_SESSION_PANE}
 t send-keys -t session Escape || exit 1
 for _ in 1 2 3 4 5 6; do
@@ -115,11 +153,11 @@ done
 exit 1`;
 const INTERRUPT_TIMEOUT_MS = 15_000;
 
-/** 会話の今の応答を止める。止めたら delivered、もう終わっていれば failed。端末に届かないか、止まったと確かめられなければ null */
-export async function interruptResponse(sh: CommandRunner, notice: Pick<SessionNotice, "containerId" | "sessionId" | "process">): Promise<"delivered" | "failed" | null> {
+/** 会話の今の応答を止める。止めたら delivered、もう終わっていれば failed。端末に届かないか、止まったと確かめられなければ null。`starting` なら、渡ったばかりの文の応答が始まるのを短い間だけ待ち、始まらなければ failed */
+export async function interruptResponse(sh: CommandRunner, notice: Pick<SessionNotice, "containerId" | "sessionId" | "process">, starting = false): Promise<"delivered" | "failed" | null> {
   if (notice.process === undefined) return null;
   const marker = workingPath(join(RELAY_ROOT, notice.containerId), notice.sessionId);
-  const result = await sh(["-c", INTERRUPT, "sh", marker, String(notice.process.pid)], { timeoutMs: INTERRUPT_TIMEOUT_MS }).catch(() => null);
+  const result = await sh(["-c", INTERRUPT, "sh", marker, String(notice.process.pid), ...(starting ? [String(START_WAIT_TRIES)] : [])], { timeoutMs: INTERRUPT_TIMEOUT_MS }).catch(() => null);
   if (result?.code === IDLE) return "failed";
   return result?.code === 0 ? "delivered" : null;
 }

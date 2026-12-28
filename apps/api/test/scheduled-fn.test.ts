@@ -1,12 +1,14 @@
-import { connectionCodec, machineCodec, machineCountCodec, machineKey, purgeMarkCodec, userPurgeMarkCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { connectionCodec, machineCodec, machineCountCodec, machineKey, purgeMarkCodec, sessionCarryCodec, sessionCarryExpireAt, userPurgeMarkCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
 import { writeRow } from "@nd-factory/contracts/row-codec";
+import { DIAGNOSIS_LOG_FIELDS as F } from "@nd-factory/contracts/server-diagnosis";
 import { createClock } from "@nd-factory/core/clock";
-import { cond, putIfAbsent, type TransactItem } from "@nd-factory/core/conditional-write";
+import { cond, putIfAbsent, writeAtomically, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import { createLogger } from "@nd-factory/core/log";
 import type { Context } from "aws-lambda";
 import { describe, expect, it } from "vitest";
 import { fakeTable, type FakeTable } from "../../../packages/core/test/fakes/table.ts";
+import { purgeExpiredCarries, removeMachineCarries } from "../src/modules/local/session-carries.ts";
 import { createScheduledHandler, purgeDeletedUsers, purgeMachine, purgeRetiredMachines, purgeUser, type ScheduledDeps } from "../src/entries/scheduled-fn.ts";
 
 // 定期ジョブ（登録を解除したマシンと、消した利用者の分の削除）。設計は docs/nd-factory/detail/machines.md
@@ -104,6 +106,9 @@ function harness(extra: Partial<ScheduledDeps> = {}, nowMs: number = NOW): Harne
     buildRetire: fakeBuildRetire(),
     closeApprovals: async () => {},
     closeEditors: async () => {},
+    removeCarries: async () => {},
+    purgeLeftConsultations: async () => {},
+    purgeExpiredCarries: async () => {},
     noticeSilentMachines: async () => {},
     settleTransfers: async () => {},
     purgeMovedSecrets: async () => {},
@@ -535,9 +540,81 @@ describe("createScheduledHandler", () => {
     expect(seen).toEqual([false, true]);
   });
 
+  it("仕事の中でセッションの状態が変わると、仕事の名前と変わる前と後の行を残す（#2886）", async () => {
+    const key = { pk: `MACHINE#${M1}`, sk: "CONTAINER#acme" };
+    const h = harness({
+      settleTransfers: async () => {
+        await writeAtomically(h.deps.db, [{ table: "local", op: "delete", key, condition: cond.notExists("pk"), onConflict: "fail", stateChange: { from: "running", to: "stopping" } }]);
+      },
+    });
+    const { remainingMs: _unused, ...deps } = h.deps;
+    await createScheduledHandler(deps)({}, context);
+    expect(h.records().filter((r) => "state_from" in r)).toMatchObject([{ [F.job]: "settle_transfers", [F.stateFrom]: "running", [F.stateTo]: "stopping" }]);
+  });
+
   it("起こしの本文の形に依らず投げない", async () => {
     const h = harness();
     const { remainingMs: _unused, ...deps } = h.deps;
     await expect(createScheduledHandler(deps)(null, context)).resolves.toBeUndefined();
+  });
+});
+
+describe("再開用のコピー（session-move.md の「置き場と消える時」）", () => {
+  const DEADLINE_MS = 3 * DAY_MS;
+  const seedCarry = (table: FakeTable, machineId: string, session: number, createdMs: number): string => {
+    const session_id = `ses_01935b4e-7c2a-7d10-8f3e-${String(session).padStart(12, "0")}`;
+    const created_at = iso(createdMs);
+    table.seed("local", writeRow(sessionCarryCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id: machineId as Mch, session_id: session_id as `ses_${string}`, generation: 1, first_bytes: 7, rest_bytes: null, omitted: 0, recipients: [M3 as Mch], created_at, purge_pending: "1", expire_at: sessionCarryExpireAt({ created_at }) }));
+    return session_id;
+  };
+  const objectsOf = () => {
+    const removed: string[] = [];
+    return { removed, store: { uploadTarget: async () => ({ url: "", fields: {} }), downloadUrl: async () => "", remove: async (key: string) => void removed.push(key) } };
+  };
+
+  it("期限の過ぎたコピーだけを索引から引いて、置き場の 2 つの分と行を消す", async () => {
+    const { removed, store } = objectsOf();
+    const h: Harness = harness({ purgeExpiredCarries: (pending, outOfTime) => purgeExpiredCarries({ store, log: h.deps.log }, h.deps.db, pending, NOW, outOfTime) });
+    const old = seedCarry(h.table, M1, 1, NOW - DEADLINE_MS);
+    const fresh = seedCarry(h.table, M1, 2, NOW - DEADLINE_MS + 1);
+    await createScheduledHandler(h.deps)({}, { getRemainingTimeInMillis: () => 60_000 } as Context);
+    expect(removed.sort()).toEqual(["first", "rest"].map((part) => `${M1}/${old}/1-${NOW - DEADLINE_MS}/${part}`));
+    expect(h.table.rows("local").map((row) => row["sk"])).toEqual([`CARRY#${fresh}`]);
+  });
+
+  it("登録を解除したマシンで続いていた相談の、元の PC に残した会話は、マシンの行を消す前に消す。消せない回は行を残す", async () => {
+    let isReachable = false;
+    const seen: number[] = [];
+    const h: Harness = harness({
+      purgeLeftConsultations: async (machineId) => {
+        if (!isReachable) throw new Error("表に届かない");
+        seen.push(h.table.rows("local").filter((row) => row["pk"] === `MACHINE#${machineId}`).length);
+      },
+    });
+    seedFlag(h.table, M1, USER, NOW);
+    const rows = seedConversation(h.table, M1, 1);
+    expect(await purgeMachine(h.deps, M1, () => 60_000)).toBe("partial");
+    isReachable = true;
+    expect(await purgeMachine(h.deps, M1, () => 60_000)).toBe("done");
+    expect(seen).toEqual([rows + 1]);
+  });
+
+  it("登録を解除したマシンのコピーは、行を消す前に置き場から消す。消せない回は行を残す", async () => {
+    const { removed, store } = objectsOf();
+    let isReachable = false;
+    const h: Harness = harness({
+      removeCarries: async (machineId) => {
+        if (!isReachable) throw new Error("置き場に届かない");
+        await removeMachineCarries(store, h.deps.db, machineId);
+      },
+    });
+    seedFlag(h.table, M1, USER, NOW);
+    const session = seedCarry(h.table, M1, 1, NOW);
+    expect(await purgeMachine(h.deps, M1, () => 60_000)).toBe("partial");
+    expect(h.table.row("local", { pk: `MACHINE#${M1}`, sk: `CARRY#${session}` })).toBeDefined();
+    isReachable = true;
+    expect(await purgeMachine(h.deps, M1, () => 60_000)).toBe("done");
+    expect(removed).toHaveLength(2);
+    expect(h.table.rows("local")).toEqual([]);
   });
 });

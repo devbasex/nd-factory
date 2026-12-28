@@ -1,12 +1,17 @@
+import { ACCEPTANCE_TEST_OPERATIONS } from "./acceptance-tests.ts";
 import { type OperationDef, OperationDefinitionError } from "../operation.ts";
 import { ALLOWED_DOMAIN_OPERATIONS } from "./allowed-domains.ts";
+import { BROWSER_CONNECTION_OPERATIONS, BROWSER_CONNECTIONS_HIDDEN_FROM_DELEGATION } from "./browser-connections.ts";
 import { DECISION_OPERATIONS } from "./decisions.ts";
 import { AUDIT_OPERATIONS, DELEGATION_OPERATIONS } from "./delegations.ts";
 import { DEV_CONTAINER_OPERATIONS } from "./dev-containers.ts";
 import { DOCUMENT_OPERATIONS } from "./documents.ts";
 import { FEATURE_FLAG_OPERATIONS } from "./feature-flags.ts";
 import { GITHUB_REQUEST_OPERATIONS } from "./github-requests.ts";
+import { SESSION_MESSAGE_OPERATIONS } from "./session-messages.ts";
 import { SAAS_OPERATIONS } from "./saas.ts";
+import { LOCAL_BROWSER_OPERATIONS, LOCAL_BROWSERS_HIDDEN_FROM_DELEGATION } from "./local-browsers.ts";
+import { LOCAL_ENV_OPERATIONS } from "./local-envs.ts";
 import { LOCAL_OPERATIONS } from "./local.ts";
 import { MACHINE_ENDPOINT_OPERATIONS } from "./machine-endpoint.ts";
 import { MACHINE_REGISTRATION_OPERATIONS } from "./machine-registrations.ts";
@@ -16,20 +21,24 @@ import { NDF_SETTING_OPERATIONS } from "./ndf-settings.ts";
 import { NOTICE_OPERATIONS } from "./notices.ts";
 import { ORGANIZER_MACHINE_OPERATIONS, ORGANIZER_OPERATIONS } from "./organizers.ts";
 
-export { SHARED_DOCUMENTS } from "./documents.ts";
+export { IMAGE_MAX_BYTES, SHARED_DOCUMENTS } from "./documents.ts";
 export { READERS_MAX } from "./projects.ts";
 export { SAMPLE_SELF_ID } from "./organizers.ts";
 export { LOCAL_MESSAGES_PAGE_MAX, LOCAL_READ_OPERATIONS } from "./local.ts";
 export { RUN_TALK_MESSAGES_PAGE_MAX } from "./session-containers.ts";
 import { HIDDEN_FROM_DELEGATION as NDF_AUTHS_HIDDEN } from "./ndf-auths.ts";
 import { SECRET_SCAN_OPERATIONS, SECRET_SCANS_HIDDEN_FROM_DELEGATION } from "./secret-scans.ts";
+import { SECRET_CHECK_OPERATIONS, SECRET_CHECKS_HIDDEN_FROM_DELEGATION } from "./secret-checks.ts";
 import { SECRET_TRANSFER_OPERATIONS, SECRET_TRANSFERS_HIDDEN_FROM_DELEGATION } from "./secret-transfers.ts";
 export { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
+import { SETTING_PLAN_OPERATIONS, SETTING_PLANS_HIDDEN_FROM_DELEGATION } from "./setting-proposals.ts";
+import { SETTINGS_BACKUP_OPERATIONS, SETTINGS_BACKUPS_HIDDEN_FROM_DELEGATION } from "./settings-backups.ts";
+import { PLUGIN_OPERATIONS } from "./plugins.ts";
 import { PROJECT_OPERATIONS } from "./projects.ts";
 import { SECRET_OPERATIONS } from "./secrets.ts";
 
 // 委任には在ることも見せない操作（要素ごとの 404 で断る）
-export const HIDDEN_FROM_DELEGATION = [...NDF_AUTHS_HIDDEN, ...SECRET_SCANS_HIDDEN_FROM_DELEGATION, ...SECRET_TRANSFERS_HIDDEN_FROM_DELEGATION] as const;
+export const HIDDEN_FROM_DELEGATION = [...NDF_AUTHS_HIDDEN, ...SECRET_SCANS_HIDDEN_FROM_DELEGATION, ...SECRET_TRANSFERS_HIDDEN_FROM_DELEGATION, ...SECRET_CHECKS_HIDDEN_FROM_DELEGATION, ...SETTING_PLANS_HIDDEN_FROM_DELEGATION, ...SETTINGS_BACKUPS_HIDDEN_FROM_DELEGATION, ...LOCAL_BROWSERS_HIDDEN_FROM_DELEGATION, ...BROWSER_CONNECTIONS_HIDDEN_FROM_DELEGATION] as const;
 import { SESSION_CONTAINER_OPERATIONS } from "./session-containers.ts";
 import { TEAM_OPERATIONS } from "./teams.ts";
 import { THEME_OPERATIONS } from "./themes.ts";
@@ -40,10 +49,13 @@ import { USER_OPERATIONS } from "./users.ts";
 export const OPERATIONS = [
   ...USER_OPERATIONS,
   ...ALLOWED_DOMAIN_OPERATIONS,
+  ...LOCAL_BROWSER_OPERATIONS,
+  ...PLUGIN_OPERATIONS,
   ...TEAM_OPERATIONS,
   ...PROJECT_OPERATIONS,
   ...DOCUMENT_OPERATIONS,
   ...THEME_OPERATIONS,
+  ...SETTINGS_BACKUP_OPERATIONS,
   ...DECISION_OPERATIONS,
   ...NOTICE_OPERATIONS,
   ...DELEGATION_OPERATIONS,
@@ -51,13 +63,19 @@ export const OPERATIONS = [
   ...MACHINE_REGISTRATION_OPERATIONS,
   ...LOCAL_OPERATIONS,
   ...SESSION_CONTAINER_OPERATIONS,
+  ...ACCEPTANCE_TEST_OPERATIONS,
+  ...LOCAL_ENV_OPERATIONS,
+  ...BROWSER_CONNECTION_OPERATIONS,
   ...GITHUB_REQUEST_OPERATIONS,
+  ...SESSION_MESSAGE_OPERATIONS,
   ...NDF_AUTH_OPERATIONS,
   ...DEV_CONTAINER_OPERATIONS,
   ...NDF_SETTING_OPERATIONS,
   ...SECRET_OPERATIONS,
   ...SECRET_SCAN_OPERATIONS,
   ...SECRET_TRANSFER_OPERATIONS,
+  ...SECRET_CHECK_OPERATIONS,
+  ...SETTING_PLAN_OPERATIONS,
   ...USAGE_OPERATIONS,
   ...AUDIT_OPERATIONS,
   ...FEATURE_FLAG_OPERATIONS,
@@ -70,7 +88,7 @@ export const OPERATIONS = [
 export type Operation = (typeof OPERATIONS)[number];
 export type OperationName = Operation["name"];
 
-// 利用者が呼ぶ操作のうち、サーバーの側（apps/api）に受けるコードがまだ無いもの。画面はこれを呼ぶ項目と入口を出さない（#958）。
+// 利用者が呼ぶ操作のうち、サーバーの側（apps/api）に受けるコードがまだ無いもの。フロントはこれを呼ぶ項目と入口を出さない（#958）。
 // 受けるコードを作ったら、ここから外す。過不足は apps/api/test/api-fn.test.ts が、実際のハンドラーの表と照らして落とす
 export const UNSERVED_OPERATIONS = [
   "delegations.list",

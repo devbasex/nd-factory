@@ -37,10 +37,11 @@ type FakeOptions = {
   currentBootstrap?: number | null;
   profileError?: boolean;
   target?: Target;
-  azs?: number;
+  saas?: "done" | "pending" | "none";
 };
 
-type Fake = { deps: SetupDeps; calls: Call[]; out: string[]; err: string[] };
+// logPrefixes は、期限を付ける先として渡されたロググループの名前の頭
+type Fake = { deps: SetupDeps; calls: Call[]; out: string[]; err: string[]; logPrefixes: string[] };
 
 function isCdk(call: Call, sub: string): boolean {
   return call.args.includes("cdk") && call.args.includes(sub);
@@ -73,6 +74,7 @@ function fake(o: FakeOptions = {}): Fake {
   const calls: Call[] = [];
   const out: string[] = [];
   const err: string[] = [];
+  const logPrefixes: string[] = [];
   const deps: SetupDeps = {
     repoRoot: "/repo",
     cwd: "/",
@@ -103,15 +105,19 @@ function fake(o: FakeOptions = {}): Fake {
     async readOrganizationManager() {
       return { member: false, managementAccount: null };
     },
-    async readGetAzsCount() {
-      return o.azs ?? 3;
+    async readSaasMigration() {
+      return o.saas ?? "done";
+    },
+    async limitLogRetention(_target, prefixes) {
+      logPrefixes.push(...prefixes);
+      return [];
     },
     files: defaultFiles,
     digest: assemblyDigest,
     stdout: (line) => out.push(line),
     stderr: (line) => err.push(line),
   };
-  return { deps, calls, out, err };
+  return { deps, calls, out, err, logPrefixes };
 }
 
 function writes(f: Fake): number {
@@ -241,12 +247,18 @@ describe("runDiff", () => {
     expect(rows.join("\n")).toContain("ops.notify_emails");
   });
 
+  it("利用者が居るのに導入の時の移行が済んでいなければ、diff が知らせる（#2127）", async () => {
+    const f = fake({ saas: "pending" });
+    expect(await runDiff(diffOpts(), f.deps)).toBe(EXIT.OK);
+    expect(f.out.some((l) => l.includes("導入の時の移行が済んでいない"))).toBe(true);
+  });
+
   it("足りない設定があっても終了コードは 0 で、AWS へ書かない", async () => {
-    const f = fake({ azs: 1 });
+    const f = fake();
     const code = await runDiff(diffOpts(), f.deps);
     expect(code).toBe(EXIT.OK);
     expect(writes(f)).toBe(0);
-    expect(f.out.join("\n")).toContain("Fn::GetAZs が返す AZ が 1 つ");
+    expect(f.out.join("\n")).toContain("Google のクライアントの ID が");
   });
 
   it("足りない設定の照らしが投げても終了コードは 0 で、確かめられない行を出す", async () => {
@@ -301,6 +313,14 @@ describe("runDiff", () => {
     const code = await runDiff(diffOpts({ profile: "p", settings: "/nd-no-such/settings.json" }), f.deps);
     expect(code).toBe(EXIT.SETTINGS);
     expect(f.calls).toHaveLength(0);
+  });
+
+  it.each([{ progress_db: { max_acu: 2 } }, { network: { vpc_cidr: "10.80.0.0/16" } }])("使わなくなったキーを持つ設定のファイルでも 0（#2730。%j）", async (retired) => {
+    const path = join(mkdtempSync(join(tmpdir(), "nd-setup-retired-")), "s.json");
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(FIXTURE, "utf8")), ...retired }));
+    const f = fake();
+    expect(await runDiff(diffOpts({ settings: path }), f.deps)).toBe(EXIT.OK);
+    expect(cdkCalls(f, "diff")).toHaveLength(1);
   });
 
   it("設定のファイルが形に合わなければ 3 で、誤ったキーを 1 件 1 行で出す", async () => {
@@ -387,6 +407,16 @@ describe("runDeploy", () => {
     expect(f.calls.filter((c) => isCdk(c, "synth") || c.args.includes("build"))).toHaveLength(0);
   });
 
+  it("反映の後に、前の版が残した関数と CodeBuild のロググループへ期限を付ける。付けられなくても反映は成功のまま知らせる（#2710）", async () => {
+    const { out, confirm } = await diffThen(fake());
+    const f = fake();
+    expect(await runDeploy(deployOpts(out, confirm), f.deps)).toBe(EXIT.OK);
+    expect(f.logPrefixes).toEqual(["/aws/lambda/acme-test-", "/aws/codebuild/acme-test-"]);
+    f.deps.limitLogRetention = async () => Promise.reject(new Error("AccessDenied"));
+    expect(await runDeploy(deployOpts(out, confirm), f.deps)).toBe(EXIT.OK);
+    expect(f.err.join("\n")).toContain("AccessDenied");
+  });
+
   it("置き場を書き換えると 7 で、AWS へ書かない", async () => {
     const { out, confirm } = await diffThen(fake());
     writeFileSync(join(out, "acme-test-app.template.json"), "{}");
@@ -469,6 +499,7 @@ describe("synthesize", () => {
     expect(JSON.parse(readFileSync(join(out, STACKS_FILE), "utf8"))).toEqual({
       stacks: ["app"],
       stack_names: ["acme-test-app"],
+      log_group_prefixes: ["/aws/lambda/acme-test-", "/aws/codebuild/acme-test-"],
     });
     expect(f.calls[0]).toMatchObject({ command: "npm", args: ["run", "build", "-w", "apps/web"] });
   });

@@ -1,4 +1,4 @@
-// 答えた・取り下げられた依頼の、この端末に届いている通知を閉じる（画面の側で動く）。
+// 答えた・取り下げられた依頼の、この端末に届いている通知を閉じる（フロントの側で動く）。
 // 通知の tag は依頼の ID（apps/api の notices/deliver.ts）。Service Worker も通知も無いブラウザーでは何もしない
 
 type Registrations = { getRegistration(): Promise<{ getNotifications(filter: { tag: string }): Promise<readonly { close(): void }[]> } | undefined> };

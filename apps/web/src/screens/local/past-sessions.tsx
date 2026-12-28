@@ -12,15 +12,18 @@ import { TopBar } from "../../ui/top-bar.tsx";
 import { WorkingNote } from "../../ui/working-note.tsx";
 import { includesWords } from "../frame/search-candidates.ts";
 import { useWriter } from "../shared/use-writer.ts";
+import { stoppedKindOf } from "./machine-rest.ts";
 import { pastListOf, type UnreachableMachine } from "./past-list.ts";
-import { UnsavedCounts } from "./session-control.tsx";
 import { SessionFeedContext } from "./session-feed.ts";
+import { LeftKept } from "./session-left.tsx";
 import { containerKey, inTeam, type ListedSession, sortSessions } from "./session-list.ts";
 import { unsavedOf } from "./session-marks.ts";
+import { leftBehind } from "./session-move.ts";
 import { nameOf, SessionRow } from "./session-nav.tsx";
+import { UnsavedCounts } from "./unsaved-counts.tsx";
 
 // R25 過去のセッション（docs/nd-factory/detail/local-conversation.md の「過去のセッション」）。
-// 片付けられるコンテナ（停止中で残っているもの）を 1 つ 1 行で並べ、探す・左ペインに固定する・まとめて削除する。値は枠の一覧と同じものを使う
+// 片付けられるコンテナ（停止中で残っているもの）を 1 つ 1 行で並べ、探す・サイドバーに固定する・まとめて削除する。値は枠の一覧と同じものを使う
 
 type ContainerRow = ListRow<"session_containers.list">;
 
@@ -40,7 +43,7 @@ export type PastSessionsProps = { client: RouteClient<"R25">; io: ScreenIo; team
 export function PastSessionsScreen(props: PastSessionsProps) {
   const { t } = useI18n();
   const feed = useContext(SessionFeedContext);
-  // 止まった置き場の会話は、この画面を開いている間だけ読む（#1267）
+  // 止まった置き場の会話は、このページを開いている間だけ読む（#1267）
   const { watchPast } = feed;
   useEffect(() => watchPast(), [watchPast]);
   const { rows: sessions, unreachable } = pastListOf(inTeam(sortSessions([...feed.rows, ...feed.withoutSession]), props.teamId));
@@ -67,6 +70,8 @@ function PastList({ client, io, sessions, unreachable }: PastSessionsProps & { s
   const [filter, setFilter] = useState<Filter>("all");
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [targets, setTargets] = useState<readonly Target[] | null>(null);
+  // 削除を指示したセッションの、元の PC に残る分
+  const [left, setLeft] = useState<readonly ContainerRow[]>([]);
   const removal = useBulkDelete(client, io, feed.reload);
   const teamName = (session: ListedSession) => feed.teams?.find((team) => team.team_id === session.teamId)?.name ?? null;
 
@@ -83,6 +88,7 @@ function PastList({ client, io, sessions, unreachable }: PastSessionsProps & { s
   const confirm = async (sending: readonly Target[]) => {
     setTargets(null);
     const sent = await removal.run(sending);
+    setLeft(sending.flatMap(({ key, container }) => (sent.includes(key) ? leftBehind(feed, container) : [])));
     check(sent, false);
   };
 
@@ -116,6 +122,7 @@ function PastList({ client, io, sessions, unreachable }: PastSessionsProps & { s
           {removal.result.sent === 0 ? null : t("local.past.sent", { count: removal.result.sent })} {removal.result.failed === 0 ? null : t("local.past.notSent", { count: removal.result.failed })}
         </p>
       )}
+      <LeftKept feed={feed} left={left} />
       {shown.length === 0 && sessions.length > 0 ? <p role="status">{t("local.past.noMatch")}</p> : null}
       <div className="nd-sessions">
         <ul>
@@ -140,7 +147,7 @@ function PastList({ client, io, sessions, unreachable }: PastSessionsProps & { s
       </div>
       {unreachable.map(({ machine, count }) => (
         <p key={machine.machine_id} className="nd-note" data-part="past-unreachable">
-          {t("local.past.unreachable", { name: machine.name, count })}
+          {t(`local.past.${stoppedKindOf(machine) ?? "unreachable"}`, { name: machine.name, count })}
         </p>
       ))}
       {targets === null ? null : <DeleteDialog targets={targets} onConfirm={() => void confirm(targets)} onClose={() => setTargets(null)} />}
@@ -178,7 +185,7 @@ function DeleteDialog({ targets, onConfirm, onClose }: { targets: readonly Targe
   );
 }
 
-// 1 件ずつ順に指示を送る。1 件の失敗でほかを止めない。画面を離れたら、残りは送らない
+// 1 件ずつ順に指示を送る。1 件の失敗でほかを止めない。ページを離れたら、残りは送らない
 function useBulkDelete(client: RouteClient<"R25">, io: ScreenIo, reload: () => void) {
   const writer = useWriter(client, io, { returnTo: routePath("R25") });
   const [busy, setBusy] = useState(false);

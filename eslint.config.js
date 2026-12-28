@@ -36,7 +36,7 @@ export async function loadPlanNames(load = () => import(PLAN_EXPORT), required =
 }
 
 // 実行時のコードの置き場（`apps/*` の src）。テストのディレクトリと e2e を含まない
-const APP_DIRS = ["api", "web", "runner", "nd-runtime", "db-prep"];
+const APP_DIRS = ["api", "web", "runner", "nd-runtime", "browser-extension"];
 const WEB_SRC = ["apps/web/src/**/*.ts", "apps/web/src/**/*.tsx"];
 const API_SRC = ["apps/api/src/**/*.ts", "apps/api/src/**/*.tsx"];
 const OTHER_APP_SRC = APP_DIRS.filter((d) => d !== "api" && d !== "web").flatMap((d) => [
@@ -122,6 +122,7 @@ const boundaryRules = {
  */
 const SCREEN_INTERVAL_FILES = [
   "apps/web/src/screens/shared/poll.ts",
+  "apps/web/src/screens/shared/interval.worker.ts",
   "apps/web/src/screens/shared/foreground-polling.ts",
   "apps/web/src/screens/shared/read.ts",
 ];

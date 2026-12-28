@@ -16,6 +16,7 @@ import { placementLabel } from "./group-sessions.ts";
 import { pastCount, pastListOf } from "./past-list.ts";
 import { MovingMark } from "./session-activity-view.tsx";
 import { machineNotices } from "./machine-notices.ts";
+import { isRestedSession } from "./machine-rest.ts";
 import { MachineDot, MachineNotices } from "./machine-status.tsx";
 import { NewSessionDialog, NewSessionWriterContext, preparingPath } from "./new-session-dialog.tsx";
 import type { SessionFeed } from "./session-feed.ts";
@@ -56,13 +57,11 @@ export type SessionNavProps = {
   onMode: (mode: ListMode) => void;
   // 持ち主のチーム（新しいセッションのダイアログからプロジェクトを作成できる）
   owned: readonly { team_id: string }[];
-  // 左下のアカウント欄
-  account: ReactNode;
   // 一覧の上に出す「セットアップ」の残り。途中でなければ何も描かない
   setup?: ReactNode;
 };
 
-export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, owned, account, setup }: SessionNavProps) {
+export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, owned, setup }: SessionNavProps) {
   const { t, now } = useI18n();
   const { isListed } = useContext(SessionMarksContext);
   const everything = sortSessions([...feed.rows, ...feed.withoutSession]);
@@ -73,43 +72,40 @@ export function SessionNav({ feed, teamId, onAllTeams, mode, onMode, owned, acco
   const otherAttention = others.filter((row) => row.state === "attention").length;
   const unassigned = others.filter((row) => row.teamId === null).length;
   return (
-    <>
-      <nav className="nd-sessions" aria-label={t("local.list.title")}>
-        {setup}
-        <NewSession feed={feed} teamId={teamId} owned={owned} />
-        <div className="nd-modes" role="group" aria-label={t("local.list.mode.label")}>
-          {(["state", "machine"] as const).map((value) => (
-            <button key={value} type="button" aria-pressed={mode === value} onClick={() => onMode(value)}>
-              {t(`local.list.mode.${value}`)}
-            </button>
-          ))}
+    <nav className="nd-sessions" aria-label={t("local.list.title")}>
+      {setup}
+      <NewSession feed={feed} teamId={teamId} owned={owned} />
+      <div className="nd-modes" role="group" aria-label={t("local.list.mode.label")}>
+        {(["state", "machine"] as const).map((value) => (
+          <button key={value} type="button" aria-pressed={mode === value} onClick={() => onMode(value)}>
+            {t(`local.list.mode.${value}`)}
+          </button>
+        ))}
+      </div>
+      {feed.failedAt === null ? null : <ReloadFailedNotice at={feed.failedAt} />}
+      {feed.kind === "ready" ? null : <FeedNotice feed={feed} />}
+      {feed.kind === "ready" && rows.length === 0 && pastTotal === 0 ? <p className="nd-note">{t(teamId === null ? "local.list.empty" : "local.list.emptyTeam")}</p> : null}
+      {mode === "state"
+        ? byState(rows).map(({ state, sessions }) => <StateGroup key={state} state={state} sessions={sessions} feed={feed} />)
+        : byMachine(feed.machines, rows).map((group) => <MachineGroup key={group.machine.machine_id} group={group} feed={feed} />)}
+      {pastTotal === 0 ? null : (
+        <Link className="nd-link-block" data-part="past-sessions" to={routePath("R25")}>
+          {t("local.list.past", { title: t(titleKeyOf("R25")), count: pastTotal })}
+        </Link>
+      )}
+      {feed.kind === "ready" ? <PastEdge watch={feed.watchPast} /> : null}
+      {otherAttention === 0 && unassigned === 0 ? null : (
+        <div className="nd-sessions-others">
+          {otherAttention === 0 ? null : <p data-part="other-attention">{t("local.list.otherAttention", { count: otherAttention })}</p>}
+          {unassigned === 0 ? null : (
+            <p className="nd-note" data-part="unassigned">
+              {t("local.list.unassigned", { count: unassigned })}
+            </p>
+          )}
+          <Button onClick={onAllTeams}>{t("local.list.showAll")}</Button>
         </div>
-        {feed.failedAt === null ? null : <ReloadFailedNotice at={feed.failedAt} />}
-        {feed.kind === "ready" ? null : <FeedNotice feed={feed} />}
-        {feed.kind === "ready" && rows.length === 0 && pastTotal === 0 ? <p className="nd-note">{t(teamId === null ? "local.list.empty" : "local.list.emptyTeam")}</p> : null}
-        {mode === "state"
-          ? byState(rows).map(({ state, sessions }) => <StateGroup key={state} state={state} sessions={sessions} feed={feed} />)
-          : byMachine(feed.machines, rows).map((group) => <MachineGroup key={group.machine.machine_id} group={group} feed={feed} />)}
-        {pastTotal === 0 ? null : (
-          <Link className="nd-link-block" data-part="past-sessions" to={routePath("R25")}>
-            {t("local.list.past", { title: t(titleKeyOf("R25")), count: pastTotal })}
-          </Link>
-        )}
-        {feed.kind === "ready" ? <PastEdge watch={feed.watchPast} /> : null}
-        {otherAttention === 0 && unassigned === 0 ? null : (
-          <div className="nd-sessions-others">
-            {otherAttention === 0 ? null : <p data-part="other-attention">{t("local.list.otherAttention", { count: otherAttention })}</p>}
-            {unassigned === 0 ? null : (
-              <p className="nd-note" data-part="unassigned">
-                {t("local.list.unassigned", { count: unassigned })}
-              </p>
-            )}
-            <Button onClick={onAllTeams}>{t("local.list.showAll")}</Button>
-          </div>
-        )}
-      </nav>
-      {account}
-    </>
+      )}
+    </nav>
   );
 }
 
@@ -204,7 +200,7 @@ function MachineGroup({ group, feed }: { group: MachineSessions; feed: SessionFe
         <MachineDot machine={machine} /> {machine.name} <span className="nd-note nd-steady" data-longest={t("local.list.activeOf", { active: "99", total: "99" })}>{t("local.list.activeOf", { active: String(active), total: String(live.length + stopped.length) })}</span>
       </h2>
       {writer === null ? (
-        <MachineNotices notices={machineNotices(machine)} action={(notice) => (notice.kind === "outdated" ? steps : null)} />
+        <MachineNotices notices={machineNotices(machine)} action={(notice) => (notice.steps === true ? steps : null)} />
       ) : (
         <MachineAlerts {...writer} machine={machine} returnTo="/" reload={feed.reload} steps={steps} band />
       )}
@@ -234,11 +230,13 @@ const CONTAINER_NOTES: Partial<Record<ContainerRow["state"], MessageKey>> = {
   deleting: "local.control.state.deleting",
 };
 
-/** 行に添える、コンテナの途中の状態か待機モードか、失敗したこと（バッジを出さない過去のセッションの行でも分かるように。#1602） */
-function noteOf(container: ContainerRow | null): MessageKey | undefined {
+/** 行に添える、休止中か、コンテナの途中の状態か待機モードか、失敗したこと（バッジを出さない過去のセッションの行でも分かるように。#1602） */
+function noteOf({ container, machine }: Pick<ListedSession, "container" | "machine">): MessageKey | undefined {
   const failed = failedStateOf(container);
   if (failed !== null) return STATE_BADGES[failed].labelKey;
   if (container === null) return undefined;
+  // PC を休ませる操作で止めたセッション。人が止めたものと分ける
+  if (container.state === "stopped" && isRestedSession(machine, container.session_id)) return "local.machines.state.rested";
   // 待機モード（#1568）。動いているが、計画の見張りとバトラーを止めて休んでいる
   return container.state === "running" && container.standby_at !== undefined ? "local.control.state.standby" : CONTAINER_NOTES[container.state];
 }
@@ -272,7 +270,7 @@ export function SessionRow({ session, feed, team, badge, lead }: { session: List
   );
 }
 
-// 左ペインに固定する・外す。未保存の変更があるものは外せない
+// サイドバーに固定する・外す。未保存の変更があるものは外せない
 function MarkItems({ session, close }: { session: ListedSession; close: () => void }) {
   const { t, now } = useI18n();
   const marks = useContext(SessionMarksContext);
@@ -301,6 +299,10 @@ export const nameOf = (session: ListedSession, options: FormatOpts): string => (
 type SessionPlace = { machine_id: string; container_id: string; session_id: string };
 
 /** 会話（R17 の 3 つの値）の、一覧と同じ名前。中継で切り替わる前の会話も、今の会話の名前にする。一覧に無ければ null */
+/** 会話の URL へ移るときに履歴の値に付ける印。会話の入力欄へフォーカスを移す */
+export const TO_COMPOSER = { toComposer: true } as const;
+export const goesToComposer = (state: unknown): boolean => (state as Partial<typeof TO_COMPOSER> | null)?.toComposer === true;
+
 export function sessionNameOf(rows: readonly ListedSession[], ids: SessionPlace, options: FormatOpts): string | null {
   const same = (one: SessionPlace) => one.machine_id === ids.machine_id && one.container_id === ids.container_id && one.session_id === ids.session_id;
   const listed = rows.find(({ row, earlier }) => same(row) || earlier.some(same));
@@ -317,15 +319,15 @@ type SessionLinkProps = {
   asOfAgo: string | null;
 };
 
-// 行が描く値。マシンは受信のたびにハートビートの時刻が変わるので、描く名前と、動いている印だけを比べる
-const drawnOf = ({ session: { machine, ...session }, ...props }: SessionLinkProps): string => JSON.stringify([machine.name, isMoving({ machine, ...session }), session, props]);
+// 行が描く値。マシンは受信のたびにハートビートの時刻が変わるので、描く名前と、動いている印と、行に添える状態だけを比べる
+const drawnOf = ({ session: { machine, ...session }, ...props }: SessionLinkProps): string => JSON.stringify([machine.name, isMoving({ machine, ...session }), noteOf({ machine, ...session }), session, props]);
 
 // 行の中身。一覧は受信のたびに新しい値になるので、描く値が変わった行だけを描き直す
 const SessionLink = memo(function SessionLink({ session, team, badge, pinned, lastAgo, asOfAgo }: SessionLinkProps) {
   const { t, locale, timeZone } = useI18n();
   const { pathname, search } = useLocation();
   const { row, earlier, state, machine, asOf, lastHuman, container } = session;
-  const note = noteOf(container);
+  const note = noteOf(session);
   const shortId = container?.short_id ?? null;
   const name = nameOf(session, { locale, timeZone });
   const to = sessionPath(row);
@@ -401,8 +403,12 @@ function Ago({ iso, text }: { iso: string; text: string | null }) {
 function RowControl({ client, io, container, machine, feed, shown, returnTo }: { client: RouteClient<"R2">; io: ScreenIo; container: ContainerRow; machine: ListedSession["machine"]; feed: SessionFeed; shown: string; returnTo: string }) {
   const teamId = feed.projects.find((project) => project.project_id === container.project_id)?.team_id ?? null;
   const control = useSessionControl({ client, io, container, machine, teamId, returnTo, reload: feed.reload });
-  return control === null ? null : (
+  if (control === null) return null;
+  // 再起動の途中は、待っている理由と強制への切り替えを、再起動をやめる「停止」より先に出す
+  const noticesFirst = container.restarting === true;
+  return (
     <>
+      {noticesFirst ? <ControlNotices control={control} /> : null}
       <ForceMode control={control}>
         {(force, toggle) => (
           <>
@@ -417,7 +423,7 @@ function RowControl({ client, io, container, machine, feed, shown, returnTo }: {
           </>
         )}
       </ForceMode>
-      <ControlNotices control={control} />
+      {noticesFirst ? null : <ControlNotices control={control} />}
     </>
   );
 }

@@ -1,9 +1,11 @@
 import { CostExplorerClient, ListCostAllocationTagsCommand } from "@aws-sdk/client-cost-explorer";
-import { DescribeAvailabilityZonesCommand, DescribeSubnetsCommand, EC2Client } from "@aws-sdk/client-ec2";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DescribeOrganizationCommand, OrganizationsClient } from "@aws-sdk/client-organizations";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 import { fromIni } from "@aws-sdk/credential-providers";
+import { DynamoDBDocumentClient, GetCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
+import { OWNERS_PK, SAAS_OWNER_MARK_SK } from "@nd-factory/contracts/rows/saas";
 import { errorName } from "../lib/error-name.ts";
 
 // 設置のコマンドが AWS から読むものだけを置く。ここから AWS へ書き込まない。
@@ -109,28 +111,32 @@ export async function readOrganizationManager(target: Target): Promise<Organizat
   return { member: manager !== target.account, managementAccount: manager };
 }
 
-// Fn::GetAZs が返す AZ の数の見なし。既定の VPC の既定のサブネットがあれば、それのある AZ だけを返し、
-// 無ければ使える AZ をすべて返す
-export async function readGetAzsCount(target: Target): Promise<number> {
-  const ec2 = new EC2Client({ region: target.region, credentials: fromIni({ profile: target.profile }) });
-  const zones = new Set<string>();
-  let token: string | undefined;
-  do {
-    const page = await ec2.send(
-      new DescribeSubnetsCommand({ Filters: [{ Name: "default-for-az", Values: ["true"] }], NextToken: token }),
-    );
-    for (const subnet of page.Subnets ?? []) if (subnet.AvailabilityZone) zones.add(subnet.AvailabilityZone);
-    token = page.NextToken;
-  } while (token);
-  if (zones.size > 0) return zones.size;
+// 導入の時の移行（docs/nd-factory/detail/saas-admin.md）が済んだか。pending は、SaaS オーナーを付けた印の行が無いまま利用者が居ること。
+// 表がまだ無い（初めての反映の前）か、利用者が居なければ none
+export type SaasMigrationStatus = "done" | "pending" | "none";
 
-  const available = await ec2.send(
-    new DescribeAvailabilityZonesCommand({
-      Filters: [
-        { Name: "state", Values: ["available"] },
-        { Name: "zone-type", Values: ["availability-zone"] },
-      ],
-    }),
-  );
-  return (available.AvailabilityZones ?? []).length;
+export async function readSaasMigration(target: Target, tables: { saas: string; users: string }): Promise<SaasMigrationStatus> {
+  const db = DynamoDBDocumentClient.from(new DynamoDBClient({ region: target.region, credentials: fromIni({ profile: target.profile }) }));
+  try {
+    const mark = await db.send(new GetCommand({ TableName: tables.saas, Key: { pk: OWNERS_PK, sk: SAAS_OWNER_MARK_SK }, ConsistentRead: true, ProjectionExpression: "pk" }));
+    if (mark.Item !== undefined) return "done";
+    let startKey: Record<string, unknown> | undefined;
+    do {
+      const page = await db.send(
+        new ScanCommand({
+          TableName: tables.users,
+          FilterExpression: "sk = :user",
+          ExpressionAttributeValues: { ":user": "USER" },
+          Select: "COUNT",
+          ExclusiveStartKey: startKey,
+        }),
+      );
+      if ((page.Count ?? 0) > 0) return "pending";
+      startKey = page.LastEvaluatedKey;
+    } while (startKey !== undefined);
+    return "none";
+  } catch (e) {
+    if (errorName(e) === "ResourceNotFoundException") return "none";
+    throw e;
+  }
 }

@@ -1,0 +1,9 @@
+{
+  "features": {
+    "F40": "開発コンテナの一覧を読む操作（#792）"
+  },
+  "operations": {
+    "dev_containers.list": {},
+    "dev_containers.update": { "sameTarget": ["machine_id", "docker_container_id"] }
+  }
+}

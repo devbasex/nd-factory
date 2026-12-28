@@ -1,12 +1,13 @@
 import { z } from "zod";
+import { MESSAGE_FEATURES } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
-import { agentId, containerId, fileId, gapReason, INPUT_IMAGES_MAX, inputAnswers, inputFailure, inputImageFacts, inputOrigin, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionId, wrapperId } from "../rows/local.ts";
+import { agentId, containerId, fileId, gapReason, INPUT_IMAGES_MAX, inputAnswers, inputFailure, inputImageFacts, inputOrigin, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionId, sessionNumber, wrapperId } from "../rows/local.ts";
 import { localSessionStatusView } from "../local-session-status.ts";
 import { sessionCommands } from "../session-commands.ts";
 import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
 import { at } from "./fields.ts";
-import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
 import { list, MACHINE, one, uuid } from "./samples.ts";
 
 // F18・F27: 手元のマシンの配布物と、手元の会話の読み出し（#399）。
@@ -44,7 +45,7 @@ const localSessionRow = z.strictObject({
   // 最後に受けた LocalSessionStatus（無ければ null。サブエージェントの会話は常に null）
   status: localSessionStatusView.nullable(),
   status_received_at: at.nullable(),
-  // 今開いていて、画面から答えられる問いの ID（サブエージェントの会話は常に空）
+  // 今開いていて、フロントから答えられる問いの ID（サブエージェントの会話は常に空）
   open_questions: z.array(questionId).max(OPEN_QUESTIONS_MAX),
   // 会話の状態と、マシンがそれを最後に確かめた時刻。分からなければ null（サブエージェントの会話は常に null）。
   // マシンとつながらない間は、最後に受けた値のまま変わらない
@@ -125,7 +126,7 @@ const MESSAGES: LocalMessageRow[] = [message(0, {}), message(1, { gap: true, gap
 
 // local_sessions.list の入力。container_id と session_id は両方渡すか、どちらも渡さない（片方だけは落ちる。refinement は JSON Schema に出ないので、2 つの形の和で書く）
 // state は置き場の状態での絞り込み。active は止まっていない置き場の会話（同じ置き場の前の会話を含む）、ended は止まったか消えた置き場の会話で、
-// 分け方は画面の一覧の停止中と同じ（セッションのコンテナがあればその状態、無ければマシンが届けた置き場の状態）。省くと両方を返す
+// 分け方はフロントの一覧の停止中と同じ（セッションのコンテナがあればその状態、無ければマシンが届けた置き場の状態。削除したセッションは ended）。省くと両方を返す
 const SESSIONS_FILTER = {
   machine_id: idOf("mch").optional(),
   state: z.enum(["active", "ended"]).optional(),
@@ -140,6 +141,8 @@ const SESSION_IDS = { machine_id: idOf("mch"), container_id: containerId, sessio
 // failure は渡せなかった会話の文にだけ付く。届いていないと確かか、届いたか確かめられないか。無ければ、確かめられないとみなす。
 // images は画像を添えた会話の文にだけ付く（中身は、渡した後に会話ログから読む）。interrupt は応答の停止にだけ付く。その state は、delivered が止めた、failed がもう終わっていた、withdrawn が時間内に PC で止められなかった
 // origin は、人でなく nd-factory の仕組み（エージェント）が組んだ会話の文にだけ付く（#1085）
+// message_id は、文の取り消しを兼ねた応答の停止にだけ付く、取り消す文の入力の ID
+// from_short_id は、別のセッションから届いた文（origin が session_message）にだけ付く、送り元の短いセッション ID の番号
 const sentImage = z.strictObject({ image_id: idOf("img"), type: inputImageFacts.type, bytes: inputImageFacts.bytes });
 const localInput = z.strictObject({
   input_id: idOf("inp"),
@@ -147,7 +150,9 @@ const localInput = z.strictObject({
   answers: inputAnswers,
   images: z.array(sentImage).max(INPUT_IMAGES_MAX).optional(),
   interrupt: z.literal(true).optional(),
+  message_id: idOf("inp").optional(),
   origin: inputOrigin.optional(),
+  from_short_id: sessionNumber.optional(),
   state: localInputState,
   failure: inputFailure.optional(),
   created_at: at,
@@ -164,17 +169,17 @@ const input = (n: number, over: Partial<LocalInput>): LocalInput => ({
 });
 
 // answers が空でよいのは、画像だけの会話の文。images は会話の文にだけ付ける。どちらも外れたらハンドラーが 400 item_invalid で断る
-// origin は、画面の仕組みが組んだ会話の文（「会話に対処を頼む」）に付ける。人が打った文と答えには付けない。
-// シークレットを渡した知らせ（secrets_given）は API だけが組むので、ここでは受けない
-const ANSWER_FIELDS = z.strictObject({ question_id: inputQuestionId, answers: inputAnswers, images: z.array(idOf("img")).max(INPUT_IMAGES_MAX).optional(), origin: inputOrigin.extract(["ask_conversation"]).optional() });
+// origin は、フロントの仕組みが組んだ会話の文（「会話に対処を頼む」）に付ける。人が打った文と答えには付けない。
+// シークレットを渡した知らせ（secrets_given）は API だけが組むので、ここでは受けない。
+// feature は、この文を送るのに使った機能。操作の記録に名前だけを残し、入力の行と会話には渡さない
+const ANSWER_FIELDS = z.strictObject({ question_id: inputQuestionId, answers: inputAnswers, images: z.array(idOf("img")).max(INPUT_IMAGES_MAX).optional(), origin: inputOrigin.extract(["ask_conversation"]).optional(), feature: z.enum(MESSAGE_FEATURES).optional() });
 // 送り先を求める画像。合計の上限は refinement が JSON Schema に出ないので、ハンドラーが見る
 const IMAGE_FIELDS = z.strictObject({ images: z.array(z.strictObject(inputImageFacts)).min(1).max(INPUT_IMAGES_MAX) });
 // 画像の送り先。url へ、fields を先に、画像を最後の file の欄に入れて、multipart/form-data の POST で送る
 const imageTarget = z.strictObject({ image_id: idOf("img"), url: z.string().min(1), fields: z.array(z.strictObject({ name: z.string().min(1), value: z.string() })), expires_at: at });
-// 開発コンテナの会話で持ち主が PC で許していないことと、相談のセッションで仕事のリポジトリを GitHub で private と確かめられないこと（I38）と、画像を受け取れない版の nd ランタイム
+// 開発コンテナの会話で持ち主が PC で許していないことと、画像を受け取れない版の nd ランタイム
 const READONLY = { code: "local_readonly", status: 403, when: "always", keepsAccess: true } as const;
 const MACHINE_READ_ONLY = { code: "local_machine_read_only", status: 409, when: "always" } as const;
-const NOT_PRIVATE = { code: "repository_not_private", status: 409, when: "always" } as const;
 const IMAGES_UNSUPPORTED = { code: "images_unsupported", status: 409, when: "always" } as const;
 const NO_FIELDS = z.strictObject({});
 
@@ -227,7 +232,7 @@ export const LOCAL_OPERATIONS = [
     rowId: "input_id",
     examples: { normal: [list([input(1, { state: "failed" }), input(2, {}), input(3, { question_id: null, answers: ["テストも足して"] }), input(4, { question_id: null, answers: ["見本: 止まっています"], origin: "ask_conversation" })])], edge: [list([])] },
   }),
-  human("local_inputs.create", ["F28"], "local_inputs.list", IDEMPOTENT, {
+  human("local_inputs.create", ["F28"], "local_inputs.list", { ...IDEMPOTENT, ...missionClosed("/m/{machine_id}/c/{container_id}/sessions/{session_id}", "per_item") }, {
     fields: ANSWER_FIELDS,
     item: itemWith(ANSWER_FIELDS, { ...SESSION_IDS, idempotency_key: uuidValue }),
     sameTarget: "item",
@@ -236,7 +241,6 @@ export const LOCAL_OPERATIONS = [
       READONLY,
       MACHINE_READ_ONLY,
       { code: "question_closed", status: 409, when: "always" },
-      NOT_PRIVATE,
       IMAGES_UNSUPPORTED,
       // 画像が置き場に無いか、求めたときと違うか、ほかの入力が使った
       { code: "image_mismatch", status: 409, when: "always" },
@@ -249,10 +253,10 @@ export const LOCAL_OPERATIONS = [
     item: itemWith(IMAGE_FIELDS, { ...SESSION_IDS, idempotency_key: uuidValue }),
     sameTarget: "item",
     result: okItem(z.strictObject({ images: z.array(imageTarget).min(1).max(INPUT_IMAGES_MAX) })),
-    reasons: [READONLY, MACHINE_READ_ONLY, NOT_PRIVATE, IMAGES_UNSUPPORTED],
+    reasons: [READONLY, MACHINE_READ_ONLY, IMAGES_UNSUPPORTED],
     examples: { normal: [one({ images: [{ image_id: `img_${uuid(0xe400)}`, url: "https://example.com/input-images", fields: [{ name: "key", value: "example" }], expires_at: "2026-01-03T00:05:00.000Z" }] })], edge: [] },
   }),
-  // 渡す前の答えと文を取り下げる。渡せなかった会話の文は、画面から消す
+  // 渡す前の答えと文を取り下げる。渡せなかった会話の文は、フロントから消す
   human("local_inputs.withdraw", ["F28"], "local_inputs.list", {}, {
     fields: NO_FIELDS,
     item: itemWith(NO_FIELDS, { machine_id: idOf("mch"), input_id: idOf("inp") }),
@@ -264,13 +268,19 @@ export const LOCAL_OPERATIONS = [
     ],
     examples: { normal: [one({ input_id: input(2, {}).input_id })], edge: [] },
   }),
-  // 今の応答を止める（端末の Esc と同じ）。裏の作業は止めない。止められるのは、画面から始めたセッションのコンテナの会話だけ
+  // 今の応答を止める（端末の Esc と同じ）。裏の作業は止めない。止められるのは、フロントから始めたセッションのコンテナの会話だけ。
+  // message_id を添えると、その文がまだ会話に渡っていなければ文だけを取り消し、渡っていれば、その文を読んだ応答を止める。渡す前の文なら、その場で取り下げてその文の ID を返す
   human("local_inputs.interrupt", ["F28"], "local_inputs.list", IDEMPOTENT, {
     fields: NO_FIELDS,
-    item: itemWith(NO_FIELDS, { ...SESSION_IDS, container_id: idOf("ses"), idempotency_key: uuidValue }),
+    item: itemWith(NO_FIELDS, { ...SESSION_IDS, container_id: idOf("ses"), message_id: idOf("inp").optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
     result: okItem(z.strictObject({ input_id: idOf("inp") })),
-    reasons: [READONLY],
+    reasons: [
+      READONLY,
+      // 渡し始めた後の取り消しを受け取れない版の nd ランタイムか、取り下げる間に渡し始めた
+      { code: "already_delivered", status: 409, when: "always" },
+      { code: "input_closed", status: 409, when: "always" },
+    ],
     examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ input_id: input(0x20 + k, {}).input_id })), edge: [] },
   }),
 ] as const;

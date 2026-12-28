@@ -2,13 +2,13 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { SECRET_TRANSFER_ENTRIES_MAX, type SecretTransferEntry, secretTransferEntry, secretTransferTarget } from "../rows/local.ts";
+import { SECRET_TRANSFER_ENTRIES_MAX, type SecretTransferEntry, secretTransferEntry, secretTransferRequestTarget } from "../rows/local.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { list, one, PROJECT_A, uuid } from "./samples.ts";
 
 // F44: PC の認証情報の転送の確定（#1505。docs/nd-factory/secret-transfer.md の「値の届け方」「操作と行」）。確定するのも読むのも、マシンの持ち主本人のログインだけ。
-// 確定は候補ごとの登録先（置き場・名前・渡すプロジェクト・渡し方・置き換えるか）だけを持ち、値の欄を形の上で持たない。
+// 確定は候補ごとの登録先（置き場・名前・渡すプロジェクト・渡し方・置き換えるか）と用途だけを持ち、値の欄を形の上で持たない。
 // 値はマシンの nd ランタイムが確定の後に読み、受け取りの関数へ送る
 const { read, human } = ownedBy("#1505");
 
@@ -61,7 +61,7 @@ const transferOf = (n: number, over: Partial<Transfer>): Transfer => ({
 const waiting = (entries: SecretTransferEntry[]): SecretTransferEntry[] => entries.map((entry) => ({ ...entry, result: null }));
 
 // 確定の入力。送るのはフロントに出した行の明示だけで、探した結果の候補の番号で指す
-const FIELDS = z.strictObject({ scan_id: idOf("scn"), entries: z.array(secretTransferTarget).min(1).max(SECRET_TRANSFER_ENTRIES_MAX) });
+const FIELDS = z.strictObject({ scan_id: idOf("scn"), entries: z.array(secretTransferRequestTarget).min(1).max(SECRET_TRANSFER_ENTRIES_MAX) });
 
 // 確定を読む操作。委任には、403 でなく 404 を返す（secret-transfer.md の「守ること」）
 export const SECRET_TRANSFERS_HIDDEN_FROM_DELEGATION = ["secret_transfers.list"] as const;
@@ -83,10 +83,13 @@ export const SECRET_TRANSFER_OPERATIONS = [
     item: itemWith(FIELDS, { machine_id: idOf("mch"), idempotency_key: uuidValue }),
     sameTarget: ["machine_id"],
     // runtime_outdated: PC の nd ランタイムが転送を扱えない。not_copyable: 「写す」でない候補か、無い候補の番号を指した。
+    // description_required: 名前がツールのものでも置き換えでもない候補に、用途が無い。description_looks_secret: 用途に、秘密の値の形の文字がある。
     // 探した結果が無いか期限を過ぎたときは state_mismatch
     reasons: [
       { code: "runtime_outdated", status: 409, when: "always" },
       { code: "not_copyable", status: 400, when: "always" },
+      { code: "description_required", status: 400, when: "always" },
+      { code: "description_looks_secret", status: 400, when: "always" },
     ],
     result: okItem(transfer),
     examples: { normal: [one(transferOf(3, { state: "confirmed", entries: waiting(ENTRIES), delivered_at: null }))], edge: [] },

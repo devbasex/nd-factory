@@ -1,0 +1,77 @@
+/* 受け入れテストのカードの行。確認することは切らずに折り返して全部出す（#2522）。Issue の番号のほかは、どこを押しても詳細を開く（#2718） */
+.nd-acceptance-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
+.nd-acceptance-row + .nd-acceptance-row {
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-acceptance-row[data-state="turn"] > .nd-queue-tag {
+  font-weight: 600;
+}
+.nd-acceptance-row > [data-part="acceptance-issue"] {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  min-inline-size: var(--size-target-min);
+  min-block-size: var(--size-target-min);
+  overflow-wrap: anywhere;
+}
+.nd-acceptance-row > [data-part="acceptance-check"] {
+  flex: 1 0 100%;
+  min-inline-size: 0;
+  min-block-size: var(--size-target-min);
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.nd-acceptance-open::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+/* 受け入れテストの詳細（#2718） */
+.nd-acceptance-detail {
+  overflow-wrap: anywhere;
+}
+.nd-acceptance-note {
+  display: block;
+}
+/* 操作の欄。ボタンの並び（.nd-answer-bar）を、スマートフォンの幅で詳細の下端に留めるため、自分の箱を持たない */
+.nd-acceptance-actions {
+  display: contents;
+}
+/* ボタンと並べるリンク。ボタンと同じ形にする */
+.nd-acceptance-actions a.nd-button {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  text-decoration: none;
+}
+.nd-acceptance-actions a.nd-button:not([data-variant]) {
+  background: var(--color-surface);
+  color: inherit;
+}
+.nd-acceptance-ask {
+  margin-block: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+.nd-acceptance-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+}
+.nd-acceptance-filter,
+.nd-acceptance-more {
+  padding: var(--space-1) var(--space-2);
+}

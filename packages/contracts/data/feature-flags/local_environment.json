@@ -1,0 +1,10 @@
+{
+  "order": 150,
+  "description": "ローカル検証環境（docs/nd-factory/local-environment.md）。状態を読む操作と、開く・動かす・止める・消す操作",
+  "descriptionKey": "feature_flag.local_environment",
+  "defaultValue": false,
+  "offReason": "nd ランタイム・フロント・ストレージの片付けがそろうまで通して使えない",
+  "kind": "release",
+  "removeBy": "2027-03-27",
+  "issue": "#2792"
+}

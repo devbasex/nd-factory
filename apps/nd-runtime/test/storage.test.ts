@@ -1,10 +1,29 @@
+import type * as ChildProcess from "node:child_process";
+import type * as FsPromises from "node:fs/promises";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createLogger } from "@nd-factory/core/log";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
 import type { SessionPlace } from "../src/session-approvals.ts";
-import { createStorageMonitor, deliverHostDisk, floorsOf, forecastMs, nextStage, parseDockerSize, type StageMemory, type StorageMonitorDeps, targetOf } from "../src/storage.ts";
+import { createStorageMonitor, deliverHostDisk, floorsOf, forecastMs, nextStage, parseDockerSize, type StageMemory, type StorageMonitorDeps } from "../src/storage.ts";
+import { targetOf } from "../src/storage-target.ts";
+
+/** nd ランタイムが打ったコマンドと、開いたファイル。どのコマンドも起こさずに失敗させる */
+const touched = vi.hoisted(() => ({ commands: [] as string[][], files: [] as string[] }));
+vi.mock("node:child_process", async (original) => ({
+  ...(await original<typeof ChildProcess>()),
+  spawn: (command: string, args: string[]) => {
+    touched.commands.push([command, ...args]);
+    throw new Error("spawn");
+  },
+}));
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof FsPromises>();
+  const recorded = <A extends unknown[], R>(run: (...args: A) => R) => (...args: A): R => (touched.files.push(String(args[0])), run(...args));
+  return { ...fs, readFile: recorded(fs.readFile as (...args: unknown[]) => unknown), open: recorded(fs.open as (...args: unknown[]) => unknown) };
+});
 
 // PC 本体のストレージの見張り（#1715。docs/nd-factory/disk-space.md の「測るファイルシステム」「測る間隔と残すもの」「段階と動き」）
 
@@ -21,11 +40,11 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-const facts = { home: "/home/u", dockerRootDir: "/var/lib/docker", macDataFolder: null, windowsDockerDrive: null, distroDrive: null };
+const facts = { home: "/home/u", dockerRootDir: "/var/lib/docker", macDockerDisk: null, windowsDockerDrive: null, distroDrive: null };
 
 describe("測るファイルシステム", () => {
-  it("macOS の Docker Desktop は、設定のデータの置き場（無ければ既定）を測り、仮想ディスクの使用量も見る", () => {
-    expect(targetOf({ ...facts, os: "darwin", operatingSystem: "Docker Desktop", macDataFolder: "/Volumes/ext/docker" })).toMatchObject({
+  it("macOS の Docker Desktop は、使っている Docker.raw の置き場（分からなければ既定）を測り、仮想ディスクの使用量も見る", () => {
+    expect(targetOf({ ...facts, os: "darwin", operatingSystem: "Docker Desktop", macDockerDisk: "/Volumes/ext/docker/Docker.raw" })).toMatchObject({
       kind: "docker_desktop_mac",
       paths: ["/Volumes/ext/docker"],
       vdisk: "/Volumes/ext/docker/Docker.raw",
@@ -145,7 +164,7 @@ describe("計測と推移の記録", () => {
   const linuxEngine = JSON.stringify({ OperatingSystem: "Ubuntu 24.04 LTS", DockerRootDir: "/var/lib/docker" });
   const df = [JSON.stringify({ Type: "Images", Size: "12GB" }), JSON.stringify({ Type: "Build Cache", Size: "15.46GB" })].join("\n");
   const history = async (): Promise<Record<string, unknown>[]> => {
-    const names = (await readdir(join(root, "storage"))).sort();
+    const names = (await readdir(join(root, "storage"))).filter((name) => name.endsWith(".jsonl")).sort();
     const rows: Record<string, unknown>[] = [];
     for (const name of names) for (const line of (await readFile(join(root, "storage", name), "utf8")).split("\n").filter(Boolean)) rows.push(JSON.parse(line) as Record<string, unknown>);
     return rows;
@@ -265,101 +284,137 @@ describe("計測と推移の記録", () => {
     expect(monitor.stage()).toBe("stop");
   });
 
-  describe("macOS の Docker Desktop の設定", () => {
+  describe("macOS の Docker Desktop の Docker.raw の置き場（#1965）", () => {
     const macDesktop = JSON.stringify({ OperatingSystem: "Docker Desktop", DockerRootDir: "/var/lib/docker" });
-    const settings = () => join(root, "Library/Group Containers/group.com.docker/settings-store.json");
-    const DATA = "Library/Containers/com.docker.docker/Data/vms/0/data";
-    type Reply = Awaited<ReturnType<CommandRunner>>;
-    const allowed: Reply = { code: 0, stdout: JSON.stringify({ DataFolder: "/Volumes/ext/docker" }), stderr: "" };
-    const denied: Reply = { code: 1, stdout: "", stderr: "cat: settings-store.json: Operation not permitted" };
-    const missing: Reply = { code: 1, stdout: "", stderr: "cat: settings-store.json: No such file or directory" };
-    // 許可を待つ `cat` は、answer を呼ぶまで戻らない。計測の待つ上限は、待たずに来たことにする
-    const macOf = (over: { reply?: Reply; info?: string; platform?: NodeJS.Platform } = {}) => {
-      const fake: Fake = { now: T0, free: new Map([["/Volumes/ext/docker", 70 * GB], [join(root, DATA), 90 * GB], [root, 50 * GB], ["/var/lib/docker", 40 * GB]]), info: over.info ?? macDesktop, df };
-      const reads: string[] = [];
-      let signal: AbortSignal | undefined;
-      let answer = (_reply: Reply): void => undefined;
-      const state = { reply: over.reply };
-      const made = monitorOf(fake, {
-        io: { platform: over.platform ?? "darwin", home: root, env: {}, exec: async () => ({ code: 1, output: "" }) },
-        cat: async (args, opts) => {
-          reads.push(...args);
-          signal = opts?.signal;
-          return state.reply ?? (await new Promise<Reply>((resolve) => (answer = resolve)));
-        },
-        // 答えが決まっている cat は、この待ちより先に戻る
-        settingsWait: async () => await new Promise<void>((resolve) => setImmediate(resolve)),
-      });
-      const free = async () => (await history()).filter((r) => r["type"] === "sample").map((r) => r["free_bytes"]);
-      return { ...made, fake, state, reads, free, answer: async (reply: Reply) => (answer(reply), await new Promise<void>((resolve) => setImmediate(resolve))), signal: () => signal };
+    const VM = "/Applications/Docker.app/Contents/MacOS/com.docker.virtualization";
+    const SECRET = "tok-dummy-value";
+    const defaultData = () => join(root, "Library/Containers/com.docker.docker/Data/vms/0/data");
+    const movedData = () => join(root, "moved/DockerDesktop");
+    const spacedData = () => join(root, "My Disk - 2/Docker Data");
+    const vmLine = (data: string) => `${VM} --kernel /k/vmlinuz --disk ${data}/Docker.raw --networkType gvisor`;
+    /** `mine` は自分の利用者の、`others` はほかの利用者のプロセス。本物の ps と同じく、`-a` か `-A`・`-e` を付けたときだけ others も出す */
+    const macOf = async (over: { mine?: string[]; others?: string[]; ps?: CommandRunner; info?: string; platform?: NodeJS.Platform; disks?: string[] } = {}) => {
+      const free = new Map([[defaultData(), 90 * GB], [movedData(), 70 * GB], [spacedData(), 60 * GB], [root, 50 * GB], ["/var/lib/docker", 40 * GB]]);
+      for (const data of over.disks ?? [defaultData(), movedData(), spacedData()]) {
+        await mkdir(data, { recursive: true });
+        await writeFile(join(data, "Docker.raw"), Buffer.alloc(8192, 1));
+      }
+      const fake: Fake = { now: T0, free, info: over.info ?? macDesktop, df };
+      const processes = { mine: over.mine ?? [] };
+      const calls: (readonly string[])[] = [];
+      const logs: string[] = [];
+      const log = (msg: string, fields?: unknown) => void logs.push(JSON.stringify([msg, fields]));
+      const make = () =>
+        monitorOf(fake, {
+          io: { platform: over.platform ?? "darwin", home: root, env: {}, exec: async () => ({ code: 1, output: "" }) },
+          logger: { info: log, warn: log },
+          ps: async (args, opts) => {
+            calls.push(args);
+            if (over.ps !== undefined) return await over.ps(args, opts);
+            const all = args.some((arg) => /^-[a-z]*[aAe]/.test(arg));
+            return { code: 0, stdout: [...(all ? (over.others ?? []) : []), ...processes.mine, ""].join("\n"), stderr: "" };
+          },
+        }).monitor;
+      const samples = async () => (await history()).filter((r) => r["type"] === "sample");
+      return { make, fake, processes, calls, logs, samples };
     };
+    const missingLogs = (logs: readonly string[]) => logs.filter((line) => line.includes("storage_docker_disk_missing"));
 
-    it("設定にあるデータの置き場を測り、許可を求めているとはしない", async () => {
-      const m = macOf({ reply: allowed });
-      expect(m.monitor.dockerSettingsBlocked()).toBeNull();
-      await m.monitor.tick();
-      expect((await history())[0]).toMatchObject({ kind: "docker_desktop_mac", free_bytes: 70 * GB });
-      expect(m.monitor.dockerSettingsBlocked()).toBe(false);
+    it.each([
+      ["既定の場所", defaultData, 90],
+      ["移した場所", movedData, 70],
+      ["空白を含むパス", spacedData, 60],
+    ])("仮想マシンの引数 --disk が%sなら、そのディスクの空きと Docker.raw の大きさを測る", async (_name, data, freeGb) => {
+      const m = await macOf({ mine: ["/usr/libexec/other --disk /x/Docker.raw", vmLine(data())] });
+      await m.make().tick();
+      const [sample] = await m.samples();
+      expect(sample).toMatchObject({ kind: "docker_desktop_mac", free_bytes: freeGb * GB });
+      expect(sample?.["vdisk_bytes"]).toBeGreaterThan(0);
+      expect(missingLogs(m.logs)).toEqual([]);
     });
 
-    it("設定を開く所で許可を待って止まっても、既定の置き場を測って記録し続け、開き直さずに許可の待ちを知らせる（#1902・#1907）", async () => {
-      const m = macOf();
-      await m.monitor.tick();
-      m.fake.now = T0 + 5 * MIN;
-      await m.monitor.tick();
-      expect(await m.free()).toEqual([90 * GB, 90 * GB]);
-      expect(m.reads).toEqual([settings()]);
-      expect(m.warns.filter((msg) => msg === "storage_docker_settings_blocked")).toHaveLength(1);
-      expect(m.monitor.unmeasured()).toBe(false);
-      expect(m.monitor.dockerSettingsBlocked()).toBe(true);
-    });
-
-    it("後から許可されたら、待ちが消え、起き直さなくても次の見回りで設定の置き場を測る（#1907）", async () => {
-      const m = macOf();
-      await m.monitor.tick();
-      await m.answer(allowed);
-      expect(m.monitor.dockerSettingsBlocked()).toBe(false);
-      m.state.reply = allowed;
-      m.fake.now = T0 + MIN;
-      await m.monitor.tick();
-      expect(await m.free()).toEqual([90 * GB, 70 * GB]);
-    });
-
-    it("断られたら知らせ続け、1 日の間は読み直さず、その後に読めたら消える（#1907）", async () => {
-      const m = macOf({ reply: denied });
-      await m.monitor.tick();
-      m.fake.now = T0 + 23 * HOUR;
-      await m.monitor.tick();
-      expect(m.monitor.dockerSettingsBlocked()).toBe(true);
-      expect(m.reads).toEqual([settings()]);
-      m.state.reply = allowed;
-      m.fake.now = T0 + 24 * HOUR;
-      await m.monitor.tick();
-      expect(m.monitor.dockerSettingsBlocked()).toBe(false);
-      expect((await m.free()).at(-1)).toBe(70 * GB);
-    });
-
-    it("設定のファイルが無いだけなら、既定の置き場を測り、許可の待ちとしない", async () => {
-      const m = macOf({ reply: missing });
-      await m.monitor.tick();
-      expect(await m.free()).toEqual([90 * GB]);
-      expect(m.monitor.dockerSettingsBlocked()).toBe(false);
-    });
-
-    it("macOS でない PC と、Docker Desktop を使わない Mac では、設定を開かず、許可の待ちとしない（#1907）", async () => {
-      for (const over of [{ platform: "linux" as const, info: linuxEngine }, { platform: "linux" as const }, { info: JSON.stringify({ OperatingSystem: "OrbStack" }) }]) {
-        const m = macOf(over);
-        await m.monitor.tick();
-        expect(m.reads).toEqual([]);
-        expect(m.monitor.dockerSettingsBlocked()).toBe(false);
+    it("--disk が行の終わりにあっても、= でつないであっても読む", async () => {
+      for (const option of [`--disk ${movedData()}/Docker.raw`, `--disk=${movedData()}/Docker.raw`]) {
+        const m = await macOf({ mine: [`${VM} --cpus 4 ${option}`] });
+        await m.make().tick();
+        expect((await m.samples()).at(-1)).toMatchObject({ free_bytes: 70 * GB });
       }
     });
 
-    it("止めるときは、答えを待つ子プロセスを止める", async () => {
-      const m = macOf();
-      await m.monitor.tick();
-      m.monitor.close();
-      expect(m.signal()?.aborted).toBe(true);
+    it("プロセスか引数が無ければ、起き直した後も、前に読めた場所を測る", async () => {
+      const m = await macOf({ mine: [vmLine(movedData())] });
+      await m.make().tick();
+      for (const [i, mine] of [[], [`${VM} --kernel /k/vmlinuz`]].entries()) {
+        m.processes.mine = mine;
+        m.fake.now = T0 + (i + 1) * 5 * MIN;
+        await m.make().tick();
+      }
+      expect((await m.samples()).map((r) => r["free_bytes"])).toEqual([70 * GB, 70 * GB, 70 * GB]);
+    });
+
+    it("前に読めた場所も無ければ、既定の場所を測る", async () => {
+      const m = await macOf({ mine: ["/usr/libexec/other --disk /x/Docker.raw"] });
+      await m.make().tick();
+      expect((await m.samples())[0]).toMatchObject({ free_bytes: 90 * GB, vdisk_bytes: expect.any(Number) });
+      expect(missingLogs(m.logs)).toEqual([]);
+    });
+
+    it("測った場所に Docker.raw が無ければ、違うディスクかもしれないと 1 回だけログに残し、測り続ける", async () => {
+      const m = await macOf({ disks: [] });
+      const monitor = m.make();
+      await monitor.tick();
+      m.fake.now = T0 + 5 * MIN;
+      await monitor.tick();
+      expect((await m.samples()).map((r) => r["free_bytes"])).toEqual([90 * GB, 90 * GB]);
+      expect(missingLogs(m.logs)).toHaveLength(1);
+    });
+
+    it("ほかの利用者の Docker Desktop のプロセスを拾わない", async () => {
+      const m = await macOf({ others: [vmLine(movedData())] });
+      await m.make().tick();
+      expect((await m.samples())[0]).toMatchObject({ free_bytes: 90 * GB });
+    });
+
+    it("ps の出力は、読めても失敗しても、ログにも状態のディレクトリのファイルにも残さない", async () => {
+      const listing = `/usr/bin/tool --token ${SECRET}\n${vmLine(movedData())} --password ${SECRET}\n`;
+      const replies: CommandRunner[] = [
+        async () => ({ code: 0, stdout: listing, stderr: SECRET }),
+        async () => ({ code: 1, stdout: listing, stderr: SECRET }),
+        async () => {
+          throw new Error(listing);
+        },
+      ];
+      for (const ps of replies) {
+        const m = await macOf({ ps });
+        await m.make().tick();
+        expect(m.calls).toHaveLength(1);
+        expect(m.logs.length).toBeGreaterThan(0);
+        expect(m.logs.join("\n")).not.toContain(SECRET);
+      }
+      for (const name of await readdir(join(root, "storage"))) expect(await readFile(join(root, "storage", name), "utf8")).not.toContain(SECRET);
+    });
+
+    it("Docker Desktop の設定のファイルを開かず、cat も打たない", async () => {
+      const container = join(root, "Library/Group Containers/group.com.docker");
+      await mkdir(container, { recursive: true });
+      for (const [file, key] of [["settings-store.json", "DataFolder"], ["settings.json", "dataFolder"]] as const) await writeFile(join(container, file), JSON.stringify({ [key]: movedData() }));
+      const m = await macOf();
+      touched.commands.length = 0;
+      touched.files.length = 0;
+      // ps を差し替えず、既定のコマンドのまま動かす
+      await monitorOf(m.fake, { io: { platform: "darwin", home: root, env: {}, exec: async () => ({ code: 1, output: "" }) } }).monitor.tick();
+      expect(touched.commands).toEqual([["/bin/ps", "-xww", "-o", "args="]]);
+      expect(touched.files.length).toBeGreaterThan(0);
+      expect(touched.files.filter((path) => path.includes("group.com.docker"))).toEqual([]);
+      expect((await m.samples())[0]).toMatchObject({ free_bytes: 90 * GB });
+    });
+
+    it("macOS でない PC と、Docker Desktop を使わない Mac では、プロセスを調べない", async () => {
+      for (const over of [{ platform: "linux" as const, info: linuxEngine }, { platform: "linux" as const }, { info: JSON.stringify({ OperatingSystem: "OrbStack" }) }]) {
+        const m = await macOf(over);
+        await m.make().tick();
+        expect(m.calls).toEqual([]);
+      }
     });
   });
 
@@ -386,6 +441,67 @@ describe("計測と推移の記録", () => {
     release();
     await first;
     expect(monitor.unmeasured()).toBe(false);
+  });
+
+  it("測れない間は最後に測れた時刻と止まっている段階を、測れたら途切れた長さをログに残す。誤りの文とパスは書かない（#2894）", async () => {
+    const lines: Record<string, unknown>[] = [];
+    const log = createLogger({ request_id: "test", fn: "nd-runtime", endpoint: "run" }, (line) => void lines.push(JSON.parse(line) as Record<string, unknown>));
+    const rows = (name: string) => lines.filter((line) => line["msg"] === name).map(({ time: _time, level: _level, msg: _msg, request_id: _id, fn: _fn, endpoint: _endpoint, ...fields }) => fields);
+    const fake: Fake = { now: T0, free: new Map([["/var/lib/docker", 100 * GB]]), info: linuxEngine, df };
+    let hold: Promise<void> | null = null;
+    let release = (): void => undefined;
+    let reached = (): void => undefined;
+    const { monitor } = monitorOf(fake, {
+      logger: log,
+      statfs: async () => {
+        reached();
+        await hold;
+        return { bavail: (100 * GB) / 4096, bsize: 4096, blocks: (460 * GB) / 4096 };
+      },
+      // 計測の途中で、パスと認証の値の入った文の失敗を起こす
+      offline: () => {
+        if (fake.now === T0 + 5 * MIN) throw Object.assign(new Error("open /home/u/.secret token=abc123"), { code: "EACCES" });
+        return false;
+      },
+    });
+    await monitor.tick();
+    expect(rows("storage_unmeasured")).toEqual([]);
+
+    fake.now = T0 + 5 * MIN;
+    await monitor.tick();
+    const last_measured_at = new Date(T0).toISOString();
+    expect(rows("storage_unmeasured")).toEqual([{ reason: "EACCES", last_measured_at, step: "vdisk" }]);
+
+    hold = new Promise<void>((resolve) => (release = resolve));
+    fake.now = T0 + 10 * MIN;
+    const atSpace = new Promise<void>((resolve) => (reached = resolve));
+    const stuck = monitor.tick();
+    await atSpace;
+    fake.now = T0 + 21 * MIN;
+    await monitor.tick();
+    expect(rows("storage_unmeasured").slice(1)).toEqual([{ reason: "timeout", last_measured_at, step: "space" }]);
+    expect(rows("storage_measured")).toEqual([]);
+
+    fake.now = T0 + 25 * MIN;
+    release();
+    await stuck;
+    expect(rows("storage_measured")).toEqual([{ gap_ms: 25 * MIN }]);
+    expect(JSON.stringify(lines)).not.toMatch(/secret|abc123|\/home|\/var/);
+  });
+
+  it("起きてから 1 度も測れていなければ、最後に測れた時刻は null で、途切れた長さは測り始めてからにする（#2894）", async () => {
+    const lines: [string, unknown][] = [];
+    const log = (name: string, fields?: unknown): void => void lines.push([name, fields]);
+    const fake: Fake = { now: T0, free: new Map([["/var/lib/docker", 100 * GB]]), info: null, df };
+    const { monitor } = monitorOf(fake, { logger: { info: log, warn: log } });
+    await monitor.tick();
+    fake.now = T0 + 16 * MIN;
+    await monitor.tick();
+    expect(lines).toEqual([["storage_unmeasured", { reason: "timeout", last_measured_at: null, step: "target" }]]);
+    fake.info = linuxEngine;
+    fake.now = T0 + 21 * MIN;
+    await monitor.tick();
+    expect(lines.filter(([name]) => name === "storage_measured")).toEqual([["storage_measured", { gap_ms: 21 * MIN }]]);
   });
 
   it("PC のスリープなどで計測の間が空いただけでは、測れていないとしない", async () => {
@@ -457,7 +573,10 @@ describe("内訳・ハートビート・NDF への受け渡し", () => {
 
   it("nd-factory のラベルの有無・セッションごとの作業場所・/tmp・ビルドキャッシュ・nd-factory の外を内訳に残し、止まっているセッションは起こさない", async () => {
     const monitor = monitorOf();
+    expect(monitor.sessionBytes(SES_A)).toBeNull();
     await monitor.tick();
+    // 作業場所・サイドカーのデータ・書き込みの層の和。層に入っている /tmp と、サイドカーのデータに入っているビルドキャッシュは足さない
+    expect([SES_A, SES_B, "ses_x"].map(monitor.sessionBytes)).toEqual([54 * GB, 8 * GB, null]);
     const rows = (await readFile(join(root, "storage", "storage-2026-12-21.jsonl"), "utf8")).split("\n").filter(Boolean).map((line) => JSON.parse(line) as { type: string; items?: { name: string; bytes: number }[] });
     const items = Object.fromEntries((rows.find((r) => r.type === "breakdown")?.items ?? []).map((item) => [item.name, item.bytes]));
     expect(items).toEqual({
@@ -480,7 +599,7 @@ describe("内訳・ハートビート・NDF への受け渡し", () => {
     expect(calls.some((c) => c.join(" ").includes(`nd-${SES_B}`))).toBe(false);
   });
 
-  it("ハートビートには、段階・空き・見込み・内訳の上位を載せ、まだ測っていなければ載せない", async () => {
+  it("ハートビートには、段階・空き・見込み・内訳の上位と PC の Docker のビルドキャッシュを載せ、まだ測っていなければ載せない", async () => {
     const monitor = monitorOf();
     expect(monitor.report()).toBeNull();
     await monitor.tick();
@@ -496,7 +615,8 @@ describe("内訳・ハートビート・NDF への受け渡し", () => {
         { name: "docker:Local Volumes", bytes: 57 * GB },
         { name: "nd:volumes", bytes: 55 * GB },
         { name: `session:${SES_A}:docker`, bytes: 30 * GB },
-        { name: `session:${SES_A}:work`, bytes: 20 * GB },
+        // 大きい順では 5 件に入らなくても、PC の Docker のビルドキャッシュの量はいつも載せる（#2042）
+        { name: "docker:Build Cache", bytes: 2 * GB },
       ],
       measured_at: new Date(T0).toISOString(),
     });
@@ -515,9 +635,9 @@ describe("内訳・ハートビート・NDF への受け渡し", () => {
     const files = new Map<string, string>();
     const placeOf = (id: string, broken = false): SessionPlace => ({
       container_id: id as SessionPlace["container_id"],
-      run: (command) => async (args) => {
+      run: (command) => async (args, opts) => {
         if (broken) return { code: 1, stdout: "", stderr: "" };
-        if (command === "sh") files.set(args[3] ?? "", args[4] ?? "");
+        if (command === "sh") files.set(args[3] ?? "", opts?.input ?? "");
         if (command === "rm") files.delete(args[1] ?? "");
         return { code: 0, stdout: "", stderr: "" };
       },

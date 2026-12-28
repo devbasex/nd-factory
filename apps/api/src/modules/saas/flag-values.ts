@@ -1,4 +1,4 @@
-import { FEATURE_FLAG_NAMES, FEATURE_FLAGS, isFeatureFlagName } from "@nd-factory/contracts/feature-flags";
+import { FEATURE_FLAG_NAMES, FEATURE_FLAGS, isFeatureFlagName, isNdfFlagName } from "@nd-factory/contracts/feature-flags";
 import { FLAGS_PK, globalFlagCodec, globalFlagKey, userFlagCodec, userFlagKey, type GlobalFlagRow, type UserFlagRow } from "@nd-factory/contracts/rows/saas";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -7,6 +7,7 @@ import type { Id } from "@nd-factory/core/ids";
 import { load, loadAll, type Loaded } from "../projects/rows.ts";
 import { failed } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
+import { readNdfFlagMachines } from "./ndf-flags.ts";
 import { withOwnerCheck, type SaasOwnerCheck } from "./owners.ts";
 
 // フラグの値の読み出しと変更（saas_flags.list・saas_flags.update。docs/nd-factory/detail/saas-admin.md の「db-saas の行」）。
@@ -20,21 +21,29 @@ type UpdateItem = {
   readonly version: number | null;
 };
 
-// 定義のフラグを 1 行ずつ、全体の値と利用者の段の一覧で返す。表に無い名前の行は返さない
-export async function listFlagValues(db: Db): Promise<HandlerOutput> {
-  const [globals, users] = await Promise.all([loadAll(db, globalFlagCodec, FLAGS_PK, "GLOBAL#", "saas"), loadAll(db, userFlagCodec, FLAGS_PK, "USER#", "saas")]);
+// 定義のフラグと NDF のフラグを 1 行ずつ、全体の値と利用者の段の一覧で返す。NDF のフラグは、呼んだ人のマシンの NDF の定義にあるものと、値の残っているもの。
+// どちらにも無い名前の行は返さない
+export async function listFlagValues(ctx: HandlerContext): Promise<HandlerOutput> {
+  const { db } = ctx;
+  const [globals, users, machines] = await Promise.all([loadAll(db, globalFlagCodec, FLAGS_PK, "GLOBAL#", "saas"), loadAll(db, userFlagCodec, FLAGS_PK, "USER#", "saas"), readNdfFlagMachines(ctx)]);
   const names = new Map(await Promise.all([...new Set(users.map((u) => u.row.user_id as Id<"usr">))].map(async (id) => [id, await displayNameOf(db, id)] as const)));
-  const items = FEATURE_FLAG_NAMES.map((name) => {
-    const def = FEATURE_FLAGS[name];
+  const levelsOf = (name: string) => {
     const global = globals.find((g) => g.row.name === name)?.row;
     return {
-      name,
-      kind: def.kind,
-      remove_by: def.removeBy,
       global: global === undefined ? null : { on: global.on, version: global.version },
       users: users.filter((u) => u.row.name === name).map(({ row }) => ({ user_id: row.user_id, display_name: names.get(row.user_id as Id<"usr">) ?? "", on: row.on, version: row.version })),
     };
-  });
+  };
+  const definitions = machines.flatMap((m) => m.definitions);
+  const ndfNames = [...new Set([...definitions.map((d) => d.key), ...[...globals, ...users].map(({ row }) => row.name).filter(isNdfFlagName)])].sort();
+  const items = [
+    ...FEATURE_FLAG_NAMES.map((name) => ({ name, kind: FEATURE_FLAGS[name].kind, remove_by: FEATURE_FLAGS[name].removeBy, ...levelsOf(name) })),
+    ...ndfNames.map((name) => {
+      const definition = definitions.find((d) => d.key === name);
+      const readings = machines.flatMap(({ machine_id, name: machine_name, values }) => values.filter((v) => v.key === name).map((setting) => ({ machine_id, machine_name, setting })));
+      return { name, kind: "ndf", remove_by: null, ...levelsOf(name), ndf: { description: definition?.description ?? "", description_en: definition?.description_en ?? null, editable: definition !== undefined, readings } };
+    }),
+  ];
   return { result: { ok: true, items, next_cursor: null }, writes: [] };
 }
 
@@ -64,10 +73,16 @@ function levelWrite(item: UpdateItem, current: Loaded<GlobalFlagRow> | Loaded<Us
   return replaceRead({ table: "saas", codec: userFlagCodec, read, next: { ...read.row, on, updated_at: nowIso }, onConflict: "version_mismatch" });
 }
 
+// 変えてよい名前か。NDF のフラグは、呼んだ人のマシンの NDF の定義にあるものだけ。残った値を外すことは、どの NDF の定義にも無くなった名前でもできる
+async function isUpdatable(ctx: HandlerContext, { name, value }: UpdateItem): Promise<boolean> {
+  if (!isNdfFlagName(name)) return isFeatureFlagName(name);
+  return value === "unset" || (await readNdfFlagMachines(ctx)).some((m) => m.definitions.some((d) => d.key === name));
+}
+
 // saas_flags.update。定義に無い名前と居ない利用者は 404 not_found、段と利用者の組が合わなければ 400 item_invalid、読んだ版が今と違えば 409 version_mismatch
 export async function updateFlagValue(ctx: HandlerContext, me: Extract<SaasOwnerCheck, { ok: true }>, item: UpdateItem): Promise<HandlerOutput> {
   if ((item.level === "user") !== (item.user_id !== undefined)) return refuse(400, "item_invalid");
-  if (!isFeatureFlagName(item.name)) return refuse(404, "not_found");
+  if (!(await isUpdatable(ctx, item))) return refuse(404, "not_found");
   if (item.user_id !== undefined && (await ctx.db.get("users", { pk: `USER#${item.user_id}`, sk: "USER" }, true)) === null) return refuse(404, "not_found");
   const current = await readLevel(ctx.db, item);
   if ((current?.row.version ?? null) !== item.version) return refuse(409, "version_mismatch");

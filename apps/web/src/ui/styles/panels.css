@@ -1,0 +1,199 @@
+/* パネルの配置の枠（Dockview）の色。Dockview の CSS の変数（--dv-*）を今の色のトークンへ当てる 1 か所（panel-layout.md の「色」）。
+   明暗と配色テーマはトークンが替えるので、枠も同じ色で替わる。Dockview の持つテーマの色は使わない（screens/frame/panel-layout.tsx がテーマの名前に当てる） */
+.nd-panels {
+  /* 組の背景は、640 px 未満の並びのページの背景と同じ色にする。選ばれているタブの色とつながる */
+  --dv-group-view-background-color: var(--color-ground);
+  /* タブの列は中身の背景（--color-ground）と違う色にし、選ばれているタブを中身とつなげて浮かせる */
+  --dv-tabs-and-actions-container-background-color: var(--color-selected);
+  /* タブの形と色は、タブの中の .dv-default-tab が描く（下の「タブの形」） */
+  --dv-activegroup-visiblepanel-tab-background-color: transparent;
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-visiblepanel-tab-background-color: transparent;
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-activegroup-visiblepanel-tab-color: var(--color-text);
+  --dv-activegroup-hiddenpanel-tab-color: var(--color-muted);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--color-muted);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--color-muted);
+  --dv-tab-divider-color: var(--color-border);
+  --dv-separator-border: var(--color-border);
+  --dv-paneview-header-border-color: var(--color-border);
+  --dv-paneview-active-outline-color: var(--color-focus);
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--color-focus);
+  --dv-drag-over-background-color: var(--color-selected);
+  --dv-drag-over-border-color: var(--color-focus);
+  --dv-edge-dock-indicator-color: var(--color-focus);
+  --dv-tabs-container-scrollbar-color: var(--color-muted);
+  --dv-icon-hover-background-color: var(--color-hover);
+}
+/* パネルの中身の描き先（screens/frame/panel-hosts.tsx）は、並べ方に箱を足さない */
+.nd-slot {
+  display: contents;
+}
+/* パネルの配置（640 px 以上。screens/frame/panel-layout.tsx）。ヘッダーと下端の帯の間を Dockview が並べ、ページはスクロールしない。
+   中身はパネルの中でスクロールする。配置の左にアクティビティバーを固定する */
+/* 幅が 640 px を下回ってから配置を外すまでの間も、Dockview が前の幅で描いた箱でページを横に広げない */
+.nd-panels-root {
+  /* hidden と違い、スクロールする箱にしない。フォーカスで配置の全体が送られない */
+  overflow: clip;
+  min-inline-size: 0;
+}
+@media (min-width: 640px) {
+  .nd-frame:has(> .nd-panels-root) {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    block-size: 100dvh;
+    min-block-size: 0;
+    overflow: hidden;
+  }
+  .nd-frame:has(> .nd-panels-root) > .nd-header {
+    position: static;
+  }
+  .nd-frame:has(> .nd-panels-root) > .nd-bar {
+    z-index: 0;
+  }
+  .nd-panels-root {
+    /* Dockview の境目の線などの重なりの順を配置の中に閉じ、アクティビティバーから開くメニューの手前に出さない。組の「⋯」のメニューは、下端の状態の行の手前に出す */
+    z-index: 1;
+    grid-column: -2;
+    min-block-size: 0;
+    block-size: 100%;
+  }
+  /* 配置の中のメニューを開いている間だけ、配置をヘッダーの手前に出す。低い窓で上へ開いた面の上端を隠さない */
+  .nd-panels-root:has(.nd-menu-panel:not([hidden])) {
+    z-index: 3;
+  }
+  .nd-frame:has(> .nd-panels-root) > .nd-activity-bar {
+    position: static;
+    block-size: 100%;
+  }
+  /* パネルの中では、上に留めるものはパネルの上端に、下に留めるものはパネルの下端にそろえる */
+  .nd-panels {
+    --nd-top-space: 0px;
+    --nd-column-top: var(--nd-update-height);
+    --nd-bar-height: 0px;
+    /* 会話の入力欄などが使う、見えている高さ。パネルの中では、本文の欄の高さ（.nd-body の大きさの入れ物の単位） */
+    --nd-visible-height: 100cqb;
+  }
+  .nd-panels .nd-slot,
+  .nd-panels .dv-content-container > .nd-slot {
+    display: block;
+    block-size: 100%;
+  }
+  /* サイドバーの中身の描き先は箱を足さず、一覧を .nd-side の欄の中でスクロールさせる。:where で、ほかの中身の間に隠す指定（.nd-side:not(…)）を保つ */
+  .nd-panels :where(.nd-side) .nd-slot {
+    display: contents;
+  }
+  .nd-panels .nd-side {
+    position: static;
+    block-size: 100%;
+    border-inline-end: 0;
+  }
+  .nd-panels .nd-body {
+    position: relative;
+    block-size: 100%;
+    overflow-y: auto;
+    container: nd-panel-body / size;
+  }
+  /* ページの代わりにこの欄がスクロールするので、フォーカスで送った要素を、下に留めた会話の下端の領域（.nd-chat-dock）の下端の余白の下へ隠さない。
+     その領域の中の入力欄へフォーカスしたときに会話を送らないよう、余白の分だけにする */
+  .nd-panels .nd-body:has(.nd-chat-dock) {
+    scroll-padding-block-end: var(--space-2);
+  }
+  .nd-panels .nd-panel {
+    position: static;
+    block-size: 100%;
+    overflow-y: auto;
+  }
+  /* 実行の詳細は、会話から離して本文の欄の中に描く。スクロールは本文の欄が受け持ち、読んでいた位置を保つ（panel-layout.tsx の DetailSlot） */
+  .nd-panels .nd-body .nd-panel {
+    block-size: auto;
+    min-block-size: 100%;
+    overflow-y: visible;
+  }
+  /* タブの形（panel-layout.md の「動かし方」）。押せる所（.dv-tab）は列の高さいっぱいに保ち、上に間を空けて、中の .dv-default-tab にタブの形を描く。
+     選ばれているタブは上の左右の角を丸め、上と左右に細い枠を付け、下は中身とつなげて中身の背景の色にする。選ばれていないタブは列の色のまま */
+  .nd-panels .dv-tabs-container > .dv-tab {
+    padding: var(--space-1) 0 0;
+  }
+  .nd-panels .dv-tabs-container > .dv-tab::after {
+    border-start-start-radius: var(--radius-base);
+    border-start-end-radius: var(--radius-base);
+  }
+  /* 隣り合うタブの間の区切り（Dockview の ::before）は、タブの形の高さに合わせる */
+  .nd-panels .dv-tabs-container.dv-horizontal > .dv-tab:not(:first-child)::before {
+    inset-block-start: var(--space-1);
+    block-size: calc(100% - var(--space-1));
+  }
+  .nd-panels .dv-tab .dv-default-tab {
+    box-sizing: border-box;
+    padding: calc(var(--space-1) / 2) var(--space-2);
+    border-start-start-radius: var(--radius-base);
+    border-start-end-radius: var(--radius-base);
+  }
+  .nd-panels .dv-tab.dv-inactive-tab .dv-default-tab:hover {
+    background: var(--color-hover);
+  }
+  .nd-panels .dv-tab.dv-active-tab .dv-default-tab {
+    background: var(--color-ground);
+    box-shadow:
+      inset 0 1px 0 var(--color-border),
+      inset 1px 0 0 var(--color-border),
+      inset -1px 0 0 var(--color-border);
+  }
+  /* フォーカスのある組は、選ばれているタブの上端の線で示す。線はタブの丸みに沿い、タブの幅いっぱいに出る */
+  .nd-panels .dv-groupview.dv-active-group > .dv-tabs-and-actions-container .dv-tab.dv-active-tab .dv-default-tab {
+    box-shadow:
+      inset 0 2px 0 var(--color-focus),
+      inset 1px 0 0 var(--color-border),
+      inset -1px 0 0 var(--color-border);
+  }
+  /* プレビューのタブは題を斜体で出す。次に一覧で選んだ会話と入れ替わる（panel-layout.md の「セッションのタブ」） */
+  .nd-panels .dv-default-tab[data-preview="true"] .dv-default-tab-content {
+    font-style: italic;
+  }
+  /* 承認待ちの詳細の題は問いの 1 文、実行の詳細と受け入れテストの詳細の題は Issue の題、ターミナルの題はセッションの名前を含んで長いので、省いてタブの列に収める。全文はツールチップと読み上げで分かる */
+  .nd-panels :is([data-layout-tab="waiting"], [data-layout-tab="run"], [data-layout-tab="test"], [data-layout-tab="terminal"]) .dv-default-tab-content {
+    overflow: hidden;
+    max-inline-size: 9rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nd-panels .dv-default-tab-action .nd-icon {
+    inline-size: 0.875rem;
+    block-size: 0.875rem;
+  }
+  /* 落とす先を示す枠に、落ちるペインの名前を書く（screens/frame/layout-bind.ts が値を入れる） */
+  .nd-panels .dv-content-container > .dv-drop-target-dropzone > .dv-drop-target-selection::after {
+    content: var(--nd-drop-pane);
+    display: grid;
+    block-size: 100%;
+    place-items: center;
+    color: var(--color-text);
+    font-weight: 600;
+  }
+  .nd-panels .dv-sash:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: -1px;
+    background: var(--color-focus);
+  }
+  .nd-panels .nd-layout-menu {
+    align-self: center;
+  }
+  .nd-panels .nd-layout-menu > .nd-menu-button {
+    min-inline-size: var(--size-target-fine);
+    min-block-size: var(--size-target-fine);
+    border: 0;
+    background: none;
+    color: inherit;
+  }
+  /* 指で触れる端末では、タブの列と「⋯」を指で押せる大きさにする */
+  @media (any-pointer: coarse) {
+    .nd-panels {
+      --dv-tabs-and-actions-container-height: var(--size-target-min);
+    }
+    .nd-panels .nd-layout-menu > .nd-menu-button {
+      min-inline-size: var(--size-target-min);
+      min-block-size: var(--size-target-min);
+    }
+  }
+}

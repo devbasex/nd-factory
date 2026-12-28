@@ -4,7 +4,7 @@ import { NodeHttpHandler } from "@smithy/node-http-handler";
 import ky, { type AfterResponseHook, HTTPError, isForceRetryError, isHTTPError, isNetworkError, isTimeoutError, NetworkError, type Options, TimeoutError } from "ky";
 import type { Clock } from "./clock.ts";
 import type { Logger } from "./log.ts";
-import { classifyFailure, type FailureClass } from "./retry.ts";
+import { classifyFailure, RETRYABLE_STATUS_CODES, type FailureClass } from "./retry.ts";
 
 // 外への呼び出し。HTTP は ky、AWS は SDK の組み込みの再試行に、方針のデータの値を設定として渡すだけにし、待ちの計算を自前で持たない（決定 13・17）
 
@@ -19,7 +19,7 @@ export type HttpPolicyName = PolicyNameOfKind<"http">;
 export type AwsPolicyName = PolicyNameOfKind<"aws">;
 
 // ログの相手の種類
-export type OutboundPeer = "github" | "idp" | "push" | "slack" | "api";
+export type OutboundPeer = "github" | "idp" | "push" | "slack" | "api" | "connector";
 
 export type OutboundRequest = {
   method: HttpMethod;
@@ -51,7 +51,7 @@ export class InsecureUrlError extends Error {
   override name = "InsecureUrlError";
 }
 
-const RETRY_STATUS_CODES = [408, 429, 500, 502, 503, 504];
+const RETRY_STATUS_CODES = [...RETRYABLE_STATUS_CODES];
 const RETRY_AFTER_STATUS_CODES = [429, 503];
 
 // 結果へ写す応答の頭書き。ほか（set-cookie など）は運ばない
@@ -278,6 +278,13 @@ function failureResult(error: unknown): OutboundResult {
   }
   if (isTimeoutError(error) || isNetworkError(error)) return { status: 0, headers: {}, body: null, class: classifyFailure(error) };
   throw error;
+}
+
+// 応答の本文を流れのまま読む呼び手（コネクタの中継が MCP の SDK へ渡す）のための fetch。callHttp と違い、期限と再試行は呼び手が持つ。
+// https: のほかへは送らず、転送に従わない（3xx はそのまま返す）
+export async function fetchStream(url: string | URL, init?: RequestInit): Promise<Response> {
+  if (new URL(url).protocol !== "https:") throw new InsecureUrlError("https: でない宛先へは送らない");
+  return globalThis.fetch(url, { ...init, redirect: "manual" });
 }
 
 type HandleArgs = Parameters<NodeHttpHandler["handle"]>;

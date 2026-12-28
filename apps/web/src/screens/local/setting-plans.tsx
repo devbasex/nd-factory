@@ -1,0 +1,495 @@
+import type { SecretEntryChange, SessionSettingChange } from "@nd-factory/contracts/rows/local/setting-proposals";
+import type { ColorTheme, ConversationLanguage } from "@nd-factory/contracts/values";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { generatePath, Link } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
+import type { FrameState, ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
+import { type I18n, useI18n } from "../../i18n/context.ts";
+import type { Locale } from "../../i18n/locales.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
+import { routePath } from "../../routes/route-table.ts";
+import { Button } from "../../ui/button.tsx";
+import { showTheme } from "../../ui/color-theme.ts";
+import { SelectField } from "../../ui/select-field.tsx";
+import { StatusBadge } from "../../ui/status-badge.tsx";
+import { TextField } from "../../ui/text-field.tsx";
+import type { DisplaySettings } from "../me.tsx";
+import { usePlace } from "../shared/place.tsx";
+import { usePollWhile } from "../shared/poll.ts";
+import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
+import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
+import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import type { KeptDrafts } from "./kept-draft.ts";
+import { type LinkedRepositories, PlanGithub, type TeamNeed } from "./plan-github.tsx";
+import { hasSecretEntry, SecretEntryCard } from "./secret-entry.tsx";
+import { UnsavedCounts } from "./unsaved-counts.tsx";
+
+// ミッションのセッションで AI が書いた設定の案（docs/nd-factory/detail/api.md の「設定の案」）。会話の末尾に出し、人が直して選んだ変更だけを確定する。
+// 案にするのは、割り当てと見られる範囲を変える変更と、消すと戻せない変更だけ（docs/nd-factory/mission-setting-plans.md）。案を読んだだけでは何も変わらない。
+// PC から転送の案は件数だけを出し、中身を読んで確定するのは「シークレット」のページ（secret-transfer.tsx）で行う
+
+type Plan = ListRow<"setting_plans.list">;
+type PlanChange = Plan["changes"][number];
+type Change = Extract<PlanChange["change"], { kind: Exclude<SessionSettingChange, SecretEntryChange>["kind"] }>;
+/** 案の変更 1 件と、案の中の番号 */
+type Entry = PlanChange & { readonly index: number; readonly change: Change };
+type Values = PlanChange["before"];
+/** 見出しと値の文を持つ変更。会話のカードの種類と、設定の控えの取り込みの案（ndf-home-import.tsx）が使う種類 */
+type Described = Pick<PlanChange, "names" | "before"> & { readonly change: Extract<PlanChange["change"], { kind: Change["kind"] | "team_create" | "team_rename" | "project_rename" | "account" }> };
+
+/** 案を読み直す間隔（ミリ秒） */
+const POLL_MS = 5_000;
+
+/** カードで確定しない種類。PC から転送は件数だけを、シークレットの入力は別のカード（secret-entry.tsx）を出す。ほかは、設定の控えの取り込みの案か、前に書いた案だけにある種類で、このカードには出さない */
+const NOT_CONFIRMED_HERE: Readonly<Record<Exclude<PlanChange["change"]["kind"], Change["kind"]>, "count" | "entry" | "hidden">> = {
+  secret_transfer: "count",
+  secret_entry: "entry",
+  team_create: "hidden",
+  team_rename: "hidden",
+  project_rename: "hidden",
+  account: "hidden",
+  machine_team: "hidden",
+  machine_concurrency: "hidden",
+  session_create: "hidden",
+  ndf_user_setting: "hidden",
+  notification_target: "hidden",
+  solo_team_create: "hidden",
+  repository_add: "hidden",
+};
+// 前に書いた案の、同じ案で作るチームを指すプロジェクトの作成は、確定できないので出さない
+const isConfirmedHere = (change: PlanChange["change"]): change is Change => !(change.kind in NOT_CONFIRMED_HERE) && !("team_change" in change);
+
+const entriesOf = (plan: Plan): Entry[] => plan.changes.flatMap((entry, index) => (isConfirmedHere(entry.change) ? [{ ...entry, change: entry.change, index }] : []));
+const isOpen = (plan: Plan): boolean => !plan.direct && plan.changes.some(({ change, state }) => state === "open" && (isConfirmedHere(change) || NOT_CONFIRMED_HERE[change.kind] === "count"));
+
+/** アカウントの設定の変更が、今どの値にしたか。確定を待つ間は null */
+function accountValuesOf({ change, before, state }: PlanChange): Values | null {
+  if (change.kind !== "account" || state === "open") return null;
+  const { kind: _, ...values } = change;
+  return state === "applied" ? values : before;
+}
+
+type Props = {
+  client: RouteClient<"R17">;
+  io: ScreenIo;
+  frame: FrameState;
+  machineId: string;
+  sessionId: string;
+  // 端末のデータを開き終えたか。GitHub からの戻りは、その後に送る
+  ready: boolean;
+  // 直した名前と外した変更の置き場。GitHub へ移って戻っても、続きから確定できるようにする
+  kept: KeptDrafts;
+  // 出している案が変わったら呼ぶ。会話を末尾まで見ている人に、カードの全体を見せるため
+  onShown: (key: string) => void;
+  // 退会を確定したら呼ぶ（サインアウトの手順）
+  onDeleted?: (() => void) | undefined;
+};
+
+/** 選んだ変更を 1 件ずつ、前の確定の後に送る。断られたらそこで止まり、残りは案のまま残る。すべて確定したら onAll を呼ぶ */
+export function applyInOrder(action: SettingsAction, planId: string, chosen: readonly Pick<PlanChange & { index: number }, "index" | "change">[], onAll?: () => void): void {
+  const [first, ...rest] = chosen;
+  if (first === undefined) return;
+  action.run("setting_plans.apply", { index: first.index, change: first.change }, { ids: { plan_id: planId } }, "local.settingPlans.confirmed", () => (rest.length === 0 ? onAll?.() : applyInOrder(action, planId, rest, onAll)));
+}
+
+/** 退会を最後に回す。先に確定すると、残りの変更を送れなくなる */
+function leavingLast(chosen: readonly Pick<Entry, "index" | "change">[]) {
+  const isLeaving = ({ change }: Pick<Entry, "change">): boolean => change.kind === "account_delete";
+  return { ordered: [...chosen.filter((one) => !isLeaving(one)), ...chosen.filter(isLeaving)], leaves: chosen.some(isLeaving) };
+}
+
+/** 会話の末尾の、設定の案のカード */
+export function SettingPlans({ client, io, frame, machineId, sessionId, ready, kept, onShown, onDeleted }: Props) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const { pathname } = usePlace();
+  const spec = useMemo(
+    (): ReadSpec<"R17", Plan[]> => ({
+      reads: [{ op: "setting_plans.list", item: { machine_id: machineId, session_id: sessionId } }],
+      offline: "unreadable",
+      returnTo: pathname,
+      select: (parts) => rowsOf<Plan>(parts["setting_plans.list"]),
+    }),
+    [machineId, sessionId, pathname],
+  );
+  const read = useScreenRead(spec, client, io);
+  usePollWhile(read.reload, true, POLL_MS, io);
+  const action = useSettingsAction(client, io, { returnTo: pathname, failed: "local.settingPlans.failed", reload: read.reload });
+  const plans = valueOf(read);
+  const online = io.online();
+  // 確定を待つ案（新しい順に返る）
+  const shown = (plans ?? []).filter(isOpen);
+  // シークレットの入力のカード。入れ終えた後も、次の案が出るまでは「登録済み」を出す
+  const entriesOn = useContext(FeatureFlagsContext).get("mission_scenarios") === true;
+  const secretPlans = entriesOn ? (plans ?? []).filter((plan, at) => hasSecretEntry(plan) && (at === 0 || plan.changes.some(({ change, state }) => change.kind === "secret_entry" && state === "open"))) : [];
+  // チームごとの、導入で許したリポジトリ。読めるまでは無い
+  const [linked, setLinked] = useState<LinkedRepositories>(new Map());
+  const onLinked = useCallback((teamId: string, repositories: ReadonlySet<string> | null) => {
+    setLinked((before) => {
+      const next = new Map(before);
+      if (repositories === null) next.delete(teamId);
+      else next.set(teamId, repositories);
+      return next;
+    });
+  }, []);
+  // 導入を読み終えて接続の欄が増えたときも、末尾へ送る
+  const shownKey = [...shown.map((plan) => plan.plan_id), ...secretPlans.map((plan) => `secret:${plan.plan_id}`), ...linked.keys()].join(" ");
+  useEffect(() => onShown(shownKey), [shownKey, onShown]);
+  // 会話の AI がこのページを開いた後に作ったチームは、枠の一覧に無い。プロジェクトを作る案が出たら読み直し、選べるようにする
+  const creating = shown.filter((plan) => entriesOf(plan).some(({ change }) => change.kind === "project_create")).map((plan) => plan.plan_id).join(" ");
+  const reloadFrame = frame.reload;
+  useEffect(() => {
+    if (creating !== "") reloadFrame?.();
+  }, [creating, reloadFrame]);
+  if (shown.length + secretPlans.length === 0 && action.note === null) return null;
+
+  // 入力のカードは、ほかの案の有無によらず同じ所に置く。置く所が変わると、書きかけの値が消える
+  return (
+    <>
+      {secretPlans.length === 0 ? null : (
+        <div className="nd-setting-plans" data-part="secret-entries">
+          {secretPlans.map((plan) => (
+            <SecretEntryCard key={plan.plan_id} client={client} io={io} frame={frame} plan={plan} kept={kept} returnTo={pathname} />
+          ))}
+        </div>
+      )}
+      {shown.length === 0 && action.note === null ? null : (
+        <section className="nd-setting-plans" data-part="setting-plans" aria-labelledby="setting-plans-title">
+          <h2 id="setting-plans-title">{t("local.settingPlans.title")}</h2>
+          <ActionNotes action={action} online={online} />
+          <AskDialog action={action} />
+          {shown.map((plan) => (
+            <OpenPlan
+              key={plan.plan_id}
+              plan={plan}
+              online={online}
+              busy={action.busy}
+              linked={linked}
+              kept={kept}
+              teams={frame.teams}
+              connection={(need) => <PlanGithub key={need.teamId} client={client} io={io} need={need} returnTo={pathname} ready={ready} onLinked={onLinked} />}
+              onConfirm={(chosen) => {
+                const { ordered, leaves } = leavingLast(chosen);
+                applyInOrder(action, plan.plan_id, ordered, leaves ? onDeleted : undefined);
+              }}
+            />
+          ))}
+        </section>
+      )}
+    </>
+  );
+}
+
+/** 開いてから取り込みの案の確定でアカウントの設定が変わったら、フロントの言語・時刻帯・配色にすぐ当てる */
+export function useAccountChanges(plans: readonly Plan[] | null, onSettings: ((settings: DisplaySettings) => void) | undefined): void {
+  const { locale, timeZone } = useI18n();
+  // 初めて読んだときの案の値は、もうフロントに当たっている
+  const seen = useRef<ReadonlySet<string> | null>(null);
+  useEffect(() => {
+    if (plans === null) return;
+    const changed = plans.flatMap((plan) =>
+      plan.changes.flatMap((entry, index) => {
+        const values = accountValuesOf(entry);
+        return values === null ? [] : [{ key: `${plan.plan_id}/${index}/${entry.state}`, values }];
+      }),
+    );
+    const before = seen.current;
+    seen.current = new Set(changed.map(({ key }) => key));
+    const latest = before === null ? undefined : changed.find(({ key }) => !before.has(key));
+    if (latest === undefined) return;
+    const { values } = latest;
+    const language = values["conversation_language"];
+    onSettings?.({
+      locale: (values["locale"] ?? locale) as Locale,
+      timeZone: String(values["time_zone"] ?? timeZone),
+      ...(language == null ? {} : { conversationLanguage: language as ConversationLanguage }),
+    });
+    if (values["color_theme"] != null) showTheme(values["color_theme"] as ColorTheme);
+  }, [plans, onSettings, locale, timeZone]);
+}
+
+type ProjectCreate = Extract<Change, { kind: "project_create" }>;
+const repositoriesOf = (change: Pick<ProjectCreate, "primary_repository" | "sub_repositories">): string[] => [change.primary_repository, ...(change.sub_repositories ?? [])];
+
+/** 今すぐ確定できるか。プロジェクトの作成は、要るリポジトリをすべて許してあるときだけ */
+function isReady(change: Change, linked: LinkedRepositories): boolean {
+  if (change.kind !== "project_create") return true;
+  const allowed = change.team_id === undefined ? undefined : linked.get(change.team_id);
+  return allowed !== undefined && repositoriesOf(change).every((repository) => allowed.has(repository.toLowerCase()));
+}
+
+/** プロジェクトを作るチームごとの、要るリポジトリ */
+function needsOf(entries: readonly Entry[]): TeamNeed[] {
+  const needs = new Map<string, TeamNeed>();
+  for (const { change, names } of entries) {
+    if (change.kind !== "project_create" || change.team_id === undefined) continue;
+    const before = needs.get(change.team_id);
+    needs.set(change.team_id, {
+      teamId: change.team_id,
+      team: names.team,
+      repositories: [...new Set([...(before?.repositories ?? []), ...repositoriesOf(change)])],
+      primaries: [...(before?.primaries ?? []), change.primary_repository],
+    });
+  }
+  return [...needs.values()];
+}
+
+/** 案に人が加えた変え方。外した変更の番号と、直した名前と、選んだチームの ID */
+type Edits = { readonly skipped: readonly number[]; readonly names: Readonly<Record<number, string>>; readonly teams: Readonly<Record<number, string>> };
+const NO_EDITS: Edits = { skipped: [], names: {}, teams: {} };
+
+/** 人の変え方を、このタブに残して持つ */
+function useEdits(kept: KeptDrafts, planId: string): readonly [Edits, (next: Edits) => void] {
+  const name = `setting-plan:${planId}`;
+  const [edits, setEdits] = useState<Edits>(() => ({ ...NO_EDITS, ...(kept.read(name) as Partial<Edits> | null) }));
+  const change = (next: Edits) => {
+    setEdits(next);
+    kept.write(name, next);
+  };
+  return [edits, change];
+}
+
+type Team = NonNullable<FrameState["teams"]>[number];
+const ownedOf = (teams: FrameState["teams"]): Team[] => (teams ?? []).filter((team) => team.my_role === "owner");
+
+/** 選ぶ前に推すチーム。持ち主のチームが、1 人だけのチーム（ndf-home のチーム）を除いて 1 つのとき */
+function suggestedTeam(owned: readonly Team[]): Team | undefined {
+  const shared = owned.filter((team) => team.solo !== true);
+  return shared.length === 1 ? shared[0] : undefined;
+}
+
+/** 案の変更に、人が直した名前と、選んだチームを当てる。案に書いてあるチームは使わない（P2） */
+const editedEntries = (plan: Plan, { names, teams }: Edits, owned: readonly Team[]): Entry[] =>
+  entriesOf(plan).map((entry) => {
+    const { change, index, state } = entry;
+    if (state !== "open" || change.kind !== "project_create") return entry;
+    const { team_id: _, ...rest } = change;
+    const team = owned.find(({ team_id }) => team_id === teams[index]) ?? suggestedTeam(owned);
+    const picked = team === undefined ? {} : { team_id: team.team_id };
+    return { ...entry, change: { ...rest, ...picked, name: names[index] ?? change.name }, names: { ...entry.names, team: team?.name ?? null } };
+  });
+
+type OpenPlanProps = {
+  plan: Plan;
+  online: boolean;
+  busy: boolean;
+  linked: LinkedRepositories;
+  kept: KeptDrafts;
+  teams: FrameState["teams"];
+  // プロジェクトを作るチームの、GitHub App の接続の欄
+  connection: (need: TeamNeed) => ReactNode;
+  onConfirm: (chosen: readonly Pick<Entry, "index" | "change">[]) => void;
+};
+
+/** 確定を待つ案 1 つ。はじめはすべて選んであり、外した変更は確定しない。接続を待つプロジェクトの作成は、そろうまで送らない */
+function OpenPlan({ plan, online, busy, linked, kept, teams, connection, onConfirm }: OpenPlanProps) {
+  const { t } = useI18n();
+  const [edits, setEdits] = useEdits(kept, plan.plan_id);
+  const owned = ownedOf(teams);
+  const entries = editedEntries(plan, edits, owned);
+  if (entries.length === 0) return <TransferPlan plan={plan} />;
+  const selected = entries.filter(({ index, state }) => state === "open" && !edits.skipped.includes(index));
+  const chosen = selected.filter(({ change }) => isReady(change, linked)).map(({ index, change }) => ({ index, change: trimmed(change) }));
+  const toggle = (index: number, on: boolean) => setEdits({ ...edits, skipped: on ? edits.skipped.filter((other) => other !== index) : [...edits.skipped, index] });
+  return (
+    <div data-plan="open">
+      <p className="nd-note">{t("local.settingPlans.lead")}</p>
+      {entries.map((entry) => {
+        const { change, index } = entry;
+        const isSelected = selected.includes(entry);
+        return (
+          <PlanChangeRow key={index} title={titleOf(t, entry)} kind={change.kind} state={entry.state} isSelected={isSelected} disabled={busy} onSelect={(on) => toggle(index, on)}>
+            <ChangedValues entry={entry} />
+            <LostNote entry={entry} />
+            {isSelected ? <NameField change={change} saved={plan.changes[index]!.change} onChange={(name) => setEdits({ ...edits, names: { ...edits.names, [index]: name } })} /> : null}
+            {isSelected && change.kind === "project_create" ? (
+              <TeamField teamId={change.team_id} owned={teams === null ? null : owned} disabled={busy} onChange={(team) => setEdits({ ...edits, teams: { ...edits.teams, [index]: team } })} />
+            ) : null}
+          </PlanChangeRow>
+        );
+      })}
+      {needsOf(selected).map(connection)}
+      <Button variant="primary" needsConnection={!online} disabled={busy || chosen.length === 0 || chosen.some(({ change }) => hasBlank(change))} onClick={() => onConfirm(chosen)}>
+        {t("local.settingPlans.confirm", { count: chosen.length })}
+      </Button>
+    </div>
+  );
+}
+
+const trimmed = (change: Change): Change => (change.kind === "project_create" ? { ...change, name: change.name.trim() } : change);
+
+/** 空にできない欄が空か */
+const hasBlank = (change: Change): boolean => change.kind === "project_create" && change.name === "";
+
+/** 人が直せるプロジェクトの名前の欄。ほかの値は、会話で頼み直すか、選ばない */
+function NameField({ change, saved, onChange }: { change: Change; saved: PlanChange["change"]; onChange: (name: string) => void }) {
+  const { t } = useI18n();
+  if (change.kind !== "project_create") return null;
+  return <TextField label={t("local.settingPlans.projectName")} value={change.name} maxLength={100} {...(saved.kind === "project_create" ? { saved: saved.name } : {})} onChange={onChange} />;
+}
+
+/** 本人が選ぶ、プロジェクトを作るチーム。選ぶまで確定に含めない。owned は持ち主のチームで、読めるまでは null */
+function TeamField({ teamId, owned, disabled, onChange }: { teamId: string | undefined; owned: readonly Team[] | null; disabled: boolean; onChange: (teamId: string) => void }) {
+  const { t } = useI18n();
+  if (owned?.length === 0) return <p className="nd-note">{t("local.settingPlans.noTeam")}</p>;
+  return (
+    <SelectField
+      label={t("local.settingPlans.team")}
+      value={teamId ?? ""}
+      disabled={disabled}
+      options={[{ value: "", label: t("local.settingPlans.chooseTeam"), disabled: true }, ...(owned ?? []).map((team) => ({ value: team.team_id, label: team.name }))]}
+      onChange={onChange}
+    />
+  );
+}
+
+export function titleOf(t: I18n["t"], { change, names, before }: Described): string {
+  const unknown = t("local.settingPlans.unknown");
+  const [team, project, machine] = [names.team ?? unknown, names.project ?? unknown, names.machine ?? unknown];
+  switch (change.kind) {
+    case "team_create":
+      return t("local.settingPlans.changes.team_create", { name: change.name });
+    case "team_rename":
+      return t("local.settingPlans.changes.team_rename", { team, name: change.name });
+    case "project_create": {
+      const params = { team, name: change.name, repository: change.primary_repository };
+      const others = change.sub_repositories ?? [];
+      if (change.team_id === undefined) return t("local.settingPlans.changes.project_create_unassigned", { name: change.name, repositories: repositoriesOf(change).join(" ") });
+      return others.length === 0 ? t("local.settingPlans.changes.project_create", params) : t("local.settingPlans.changes.project_create_with", { ...params, others: others.join(" ") });
+    }
+    case "project_rename":
+      return t("local.settingPlans.changes.project_rename", { project, name: change.name });
+    case "account":
+      return t("local.settingPlans.changes.account");
+    case "project_transfer":
+    case "project_transfer_accept":
+      return t(`local.settingPlans.changes.${change.kind}`, { project, team });
+    case "project_archive":
+    case "work_repository_delete":
+      return t(`local.settingPlans.changes.${change.kind}`, { project });
+    case "invitation_create":
+      return t("local.settingPlans.changes.invitation_create", { team, email: change.email, role: t(`settings.team.roles.${change.role}`) });
+    case "shared_document_place":
+      return change.github_repo === null ? t("local.settingPlans.changes.shared_document_place_none", { project }) : t("local.settingPlans.changes.shared_document_place", { project, repository: change.github_repo });
+    case "work_repository_create":
+      return t("local.settingPlans.changes.work_repository_create", { team, repository: change.github_repo });
+    case "work_repository_update":
+      return t("local.settingPlans.changes.work_repository_update", { project, repository: change.github_repo });
+    case "account_delete":
+      return t("local.settingPlans.changes.account_delete", { name: String(before.display_name ?? unknown) });
+    case "team_delete":
+      return t("local.settingPlans.changes.team_delete", { team });
+    case "machine_delete":
+      return t("local.settingPlans.changes.machine_delete", { machine, reason: t(`screens.me.machines.removalKinds.${change.removal_kind}`) });
+    case "session_delete":
+      return t("local.settingPlans.changes.session_delete", { session: names.session ?? unknown, machine });
+  }
+}
+
+/** 確定すると戻せない変更と、失うもの */
+const LOST_KEYS = {
+  project_archive: "local.settingPlans.lost.project_archive",
+  work_repository_update: "local.settingPlans.lost.work_repository_update",
+  work_repository_delete: "local.settingPlans.lost.work_repository_delete",
+  account_delete: "local.settingPlans.lost.account_delete",
+  team_delete: "local.settingPlans.lost.team_delete",
+  machine_delete: "local.settingPlans.lost.machine_delete",
+  session_delete: "local.settingPlans.lost.session_delete",
+} as const satisfies Partial<Record<Change["kind"], MessageKey>>;
+
+/** 確定の前に読む、失うものと、元に戻せないこと。戻せる変更には出さない */
+function LostNote({ entry: { change, before, state } }: { entry: Entry }) {
+  const { t } = useI18n();
+  if (state !== "open" || !(change.kind in LOST_KEYS)) return null;
+  return (
+    <div className="nd-danger" data-part="lost">
+      <p>{t(LOST_KEYS[change.kind as keyof typeof LOST_KEYS])}</p>
+      {change.kind !== "session_delete" ? null : before.unsaved == null ? (
+        <p>{t("local.settingPlans.lost.unsavedKept")}</p>
+      ) : (
+        <p>
+          {t("local.settingPlans.lost.unsaved")} <UnsavedCounts unsaved={before.unsaved} />
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** アカウントの設定 1 つの値を、フロントに出す文にする */
+export function accountValueText({ t, locale }: Pick<I18n, "t" | "locale">, key: "display_name" | "locale" | "conversation_language" | "time_zone" | "color_theme", value: unknown): string {
+  if (key === "color_theme") return t(`screens.me.theme.names.${value as ColorTheme}`);
+  if (key === "locale" || key === "conversation_language") return new Intl.DisplayNames([locale], { type: "language", fallback: "code" }).of(String(value)) ?? String(value);
+  return String(value);
+}
+
+type ValueLine = { readonly label: string; readonly before: string; readonly after: string };
+
+/** 変える前の値と変えた後の値。名前の変更と作るものは、見出しの文で分かる */
+function valueLinesOf(i18n: I18n, { change, before }: Described): ValueLine[] {
+  const { t } = i18n;
+  if (change.kind === "account") {
+    return (["display_name", "locale", "conversation_language", "time_zone", "color_theme"] as const).flatMap((key) =>
+      change[key] === undefined ? [] : [{ label: t(`fields.users_update.${key}.label`), before: accountValueText(i18n, key, before[key]), after: accountValueText(i18n, key, change[key]) }],
+    );
+  }
+  if (change.kind === "shared_document_place" || change.kind === "work_repository_update" || change.kind === "work_repository_delete") {
+    const show = (value: unknown): string => (value == null ? t("local.settingPlans.none") : String(value));
+    return [{ label: t("local.settingPlans.repository"), before: show(before.github_repo), after: show("github_repo" in change ? change.github_repo : null) }];
+  }
+  return [];
+}
+
+type PlanChangeRowProps = { title: string; kind: PlanChange["change"]["kind"]; state: PlanChange["state"]; isSelected: boolean; disabled: boolean; onSelect: (on: boolean) => void; children: ReactNode };
+
+/** 案の変更 1 つの行。まだ変えていないものは選べ、変えたものには印を付ける */
+export function PlanChangeRow({ title, kind, state, isSelected, disabled, onSelect, children }: PlanChangeRowProps) {
+  return (
+    <div role="group" aria-label={title} className="nd-setting-change" data-change={kind} data-state={state}>
+      {state === "open" ? (
+        <label>
+          <input type="checkbox" checked={isSelected} disabled={disabled} onChange={(event) => onSelect(event.target.checked)} />
+          <span>{title}</span>
+        </label>
+      ) : (
+        <p>
+          {title} <StatusBadge tone="done" labelKey="local.settingPlans.applied" />
+        </p>
+      )}
+      {children}
+    </div>
+  );
+}
+
+export function ChangedValues({ entry }: { entry: Described }) {
+  const i18n = useI18n();
+  const lines = valueLinesOf(i18n, entry);
+  return lines.length === 0 ? null : (
+    <ul>
+      {lines.map((line) => (
+        <li key={line.label}>{i18n.t("local.settingPlans.value", line)}</li>
+      ))}
+    </ul>
+  );
+}
+
+/** PC から転送の案。登録先の置き場ごとに、読んで確定するページを開く */
+function TransferPlan({ plan }: { plan: Plan }) {
+  const { t } = useI18n();
+  const targets = plan.changes.flatMap(({ change }) => (change.kind === "secret_transfer" ? change.entries : []));
+  const teamIds = [...new Set(targets.flatMap(({ team_id }) => (team_id === null ? [] : [team_id])))];
+  return (
+    <div data-plan="transfer">
+      <p>{t("local.settingPlans.transfer", { count: targets.length })}</p>
+      {targets.some(({ holder }) => holder === "user") ? (
+        <Link className="nd-link-block" to={`${routePath("R14")}?item=secrets`}>
+          {t("local.settingPlans.transferOpen")}
+        </Link>
+      ) : null}
+      {teamIds.map((teamId) => (
+        <Link key={teamId} className="nd-link-block" to={`${generatePath(routePath("R9"), { teamId })}?item=secrets`}>
+          {t("local.settingPlans.transferOpenTeam")}
+        </Link>
+      ))}
+    </div>
+  );
+}

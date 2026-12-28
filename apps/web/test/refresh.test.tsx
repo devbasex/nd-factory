@@ -80,7 +80,7 @@ afterEach(() => {
 });
 
 describe("書いた後の読み直しの表", () => {
-  // 画面と枠のクライアントが呼べる操作
+  // フロントと枠のクライアントが呼べる操作
   const callable = new Set<string>([...Object.values(ROUTE_OPERATIONS).flat(), "teams.list", "projects.list"]);
   const ops = OPERATIONS.filter((op) => callable.has(op.name));
 

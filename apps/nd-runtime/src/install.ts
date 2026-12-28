@@ -5,13 +5,12 @@ import { createClock } from "@nd-factory/core/clock";
 import { bundledNodePath, hasBundledNode, launcherPath, launcherScript } from "./bundled-node.ts";
 import { hookCalling, removeHook, settingsWithHook } from "./hook-settings.ts";
 import type { ExecResult, Io } from "./io.ts";
+import { LAUNCHD_LABEL, refusesForOwnService, SERVICE_NAME, serviceFilePath } from "./own-service.ts";
 import { orMissing, readState, readTextOrNull, sleep, stateDir, writeFileAtomic, type RuntimeState } from "./state.ts";
 
 // nd ランタイムを利用者の OS ユーザーの常駐サービスとして入れ、外す。管理者の権限（sudo）は使わない。
 // 何を行うかは `installPlan` が副作用なしに並べ、`installCommand` が表示して確認を受けてから順に行う
 
-const SERVICE_NAME = "nd-runtime.service";
-const LAUNCHD_LABEL = "nd-factory.nd-runtime";
 export const RUNTIME_FILE = "nd-runtime.mjs";
 /** 0.2 台までが、PC の会話のセッションファイルと問い・文を置いていた場所 */
 const HOST_RELAY_DIR = "relay";
@@ -382,6 +381,7 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
     io.err("登録がまだ終わっていません。先に register を実行してください（手順は docs/operations/nd-runtime-setup.md）");
     return 1;
   }
+  if (await refusesForOwnService(io, dir, "install")) return 1;
 
   const steps = installPlan(io.platform, await installPaths(io, dir, state));
 
@@ -463,6 +463,30 @@ export async function enableService(io: Io): Promise<boolean> {
   return (await runSteps(steps, io)).ok;
 }
 
+/**
+ * `restart`: 動いているセッションを止めずに、常駐サービスだけを起こし直す（#2101）。
+ * OS のコマンドを直に打つと、常駐は止める合図を OS の終了とみてセッションを止めるので、起こし直す間だけ入れ替えの印を置く
+ */
+export async function restartServiceCommand(io: Io): Promise<number> {
+  const dir = stateDirOrTell(io);
+  if (dir === null) return 1;
+  const probe = await serviceProbe(io);
+  if (!probe.loaded && !probe.running) {
+    io.err("常駐サービスが動いていません。終了した nd-factory を戻すなら start、インストールしていなければ install を実行してください");
+    return 1;
+  }
+  const pendingPath = join(dir, APPLY_PENDING_FILE);
+  // 前の install の反映のやり残しの印なら、次の install がやり直すまで残す
+  const unapplied = await pathExists(pendingPath);
+  if (!unapplied) await writeFileAtomic(pendingPath, "", 0o600);
+  const result = await runSteps([execStep("restart-service", "サービスを再起動する", ...restartCommand(io.platform, io.uid))], io);
+  // 失敗しても消す。残すと、次の OS の終了でセッションを止めなくなる
+  if (!unapplied) await rm(pendingPath, { force: true });
+  if (!result.ok) return 1;
+  io.out("nd ランタイムを再起動しました。動いているセッションは止めていません");
+  return 0;
+}
+
 /** 打った時の PATH にあるディレクトリ。相対パスは、サービスや hook からは別の場所になるので除く */
 const pathDirs = (io: Io): string[] => (io.env.PATH ?? "").split(delimiter).filter((dir) => isAbsolute(dir));
 
@@ -540,6 +564,14 @@ export async function uninstallCommand(opts: { yes: boolean; purge: boolean }, i
   return 0;
 }
 
+/** `detach`: PC の hook と常駐サービスと設定のファイルを消す。セッションは止めた後なので、止める合図の印は置かない。失敗したら理由を出して false */
+export async function removeService(io: Io, dir: string): Promise<boolean> {
+  return (await runSteps(await uninstallPlan(io, dir, false), io)).ok;
+}
+
+/** 状態ディレクトリか。消す前に、取り違えていないかを名前で確かめる */
+export const isStateDir = (dir: string): boolean => basename(dir) === "nd-runtime";
+
 async function uninstallPlan(io: Io, dir: string, purge: boolean): Promise<InstallStep[]> {
   const runtimeCopy = join(dir, RUNTIME_FILE);
   const steps = unhookSteps(await settingsWithHook(io, runtimeCopy, (await readState(dir))?.extra_config_dirs ?? []), runtimeCopy);
@@ -564,16 +596,10 @@ async function uninstallPlan(io: Io, dir: string, purge: boolean): Promise<Insta
     }
   }
   // 消す先は、このコマンドが求めた状態ディレクトリだけにする（名前の確認は取り違えの防止）
-  if (purge && basename(dir) === "nd-runtime" && (await pathExists(dir))) {
+  if (purge && isStateDir(dir) && (await pathExists(dir))) {
     steps.push({ id: "purge-state", kind: "remove", description: `状態ディレクトリ（端末キーのファイル・状態・ログ）を消す: ${dir}`, path: dir, recursive: true });
   }
   return steps;
-}
-
-function serviceFilePath(io: Io): string {
-  return io.platform === "darwin"
-    ? join(io.home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`)
-    : join(io.home, ".config", "systemd", "user", SERVICE_NAME);
 }
 
 function isRegistered(state: RuntimeState | null): state is RuntimeState {

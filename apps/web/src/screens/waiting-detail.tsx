@@ -1,27 +1,35 @@
 import type { LocalQuestion } from "@nd-factory/contracts/local-question";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { shortSessionId, type TerminalWaitingKind } from "@nd-factory/contracts/rows/local";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { formatElapsed } from "../i18n/format.ts";
+import type { MessageKey } from "../i18n/translate.ts";
+import { Button } from "../ui/button.tsx";
 import { CopyButton } from "../ui/copy-button.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import type { BellItem } from "./frame/bell-items.ts";
+import { useDetailTalk } from "./frame/talk-request.ts";
 import { type AskedQuestion, askedQuestionsOf } from "./local/chunks.ts";
+import { EditorOpenerContext } from "./local/editor-open.tsx";
 import { NO_KEPT_DRAFTS } from "./local/kept-draft.ts";
 import { type LocalInput, QuestionAnswer, type QuestionAnswers, QuestionAnswersContext } from "./local/question-answer.tsx";
 import { EscalatedNoteText } from "./local/queue-panel.tsx";
+import { SessionFeedContext } from "./local/session-feed.ts";
 import { connectCommand } from "./local/session-head.tsx";
+import { containerOfRow } from "./local/session-list.ts";
 import { sessionPath } from "./local/session-nav.tsx";
 import { ApprovalBody, useApproval } from "./shared/approval-answer.tsx";
 import { useRestartAsk } from "./shared/restart-ask.tsx";
 import { useForegroundPolling } from "./shared/foreground-polling.ts";
+import { CommandBlock, RunOnMachine } from "./shared/run-on-machine.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 import { ResumeWaiting, StoppedWaiting } from "./waiting-run.tsx";
 
-// 「承認待ち・問い合わせ」（R16）で選んだ行の、材料と答えの欄（docs/nd-factory/detail/web-routes.md の「承認待ち・問い合わせ」）。
+// 「承認待ち・問い合わせ」（R16）で選んだ行の、材料と答えの欄（docs/nd-factory/detail/web-navigation.md の「承認待ち・問い合わせ」）。
 // 答えの欄は会話のものをそのまま使い、答えられる人の決まりも同じにする
 
 type Client = RouteClient<"R16">;
@@ -60,12 +68,43 @@ export function useAskedQuestions(client: Client, io: ScreenIo, items: readonly 
 
 type DetailProps = { client: Client; io: ScreenIo };
 
+type ApprovalWaitingProps = DetailProps & {
+  frame: FrameState;
+  approvalId: string;
+  // 一覧に無い依頼では分からないので、読めた依頼のものを使う
+  projectId?: string;
+  onSettled: () => void;
+  // 依頼が見つからないときに出すもの。無ければ「見つからない」を出す
+  missing?: ReactNode;
+  // 読めた依頼の題（まだ読めていなければ null）と、見つからないか見られないか
+  onRead?: (read: { title: string | null; missing: boolean }) => void;
+};
+
 /** 承認と `ndf ask` の質問。onSettled は、答えが確定したときに呼ぶ */
-export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSettled }: DetailProps & { frame: FrameState; approvalId: string; projectId: string; onSettled: () => void }) {
-  const open = useApproval({ client, io, approvalId, projectId, returnTo: "/approvals", onSettled });
+export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSettled, missing, onRead }: ApprovalWaitingProps) {
+  const { t } = useI18n();
+  const open = useApproval({ client, io, approvalId, ...(projectId === undefined ? {} : { projectId }), returnTo: "/approvals", onSettled });
   const restart = useRestartAsk(client, io, "/approvals");
-  // 詳細の枠の見出しが依頼のタイトルを出すので、資料の中で繰り返さない（#1488）
-  return <ApprovalBody open={open} io={io} frame={frame} restart={restart} titled />;
+  const { ask, openFile } = useDetailTalk(open.approval?.place ?? null);
+  const title = open.approval?.title;
+  const notFound = open.read.kind === "notFound" || open.read.kind === "empty";
+  useEffect(() => {
+    onRead?.({ title: title ?? null, missing: notFound });
+  }, [title, notFound]);
+  if (missing !== undefined && notFound) return missing;
+  return (
+    <EditorOpenerContext value={openFile}>
+      <ApprovalBody
+        open={open}
+        io={io}
+        frame={frame}
+        restart={restart}
+        extra={ask === null || title === undefined ? null : <Button onClick={() => ask(t("local.approval.askDraft", { title }))}>{t("local.approval.ask")}</Button>}
+        // 一覧の行の詳細では、枠の見出しが依頼のタイトルを出すので、資料の中で繰り返さない（#1488）
+        titled={projectId !== undefined}
+      />
+    </EditorOpenerContext>
+  );
 }
 
 /** 標準の質問（AskUserQuestion）。会話のカードと同じ欄で答える */
@@ -91,7 +130,7 @@ function QuestionWaiting({ client, io, place, openQuestions, asked, onSent }: De
       send: (questionId, values) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids: { machine_id, container_id, session_id } }, "local.answer.sent", onSent),
       withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id, input_id: inputId } }, "local.answer.withdrawn"),
       draft: null,
-      // 書きかけを残すのは会話の画面だけ（#1040）
+      // 書きかけを残すのは会話のページだけ（#1040）
       kept: NO_KEPT_DRAFTS,
     }),
     [openQuestions, inputs, online, action, machine_id, container_id, session_id, onSent],
@@ -162,17 +201,34 @@ function BrowserWaiting({ approval, now }: { approval: Extract<BellItem["about"]
   );
 }
 
-// 端末で選ぶ許可など。画面からは答えられないので、つなぐコマンドを出す
-function PermissionWaiting({ place }: { place: Place }) {
+// 端末の選択画面の種類の文言。見分けられなければ「選択画面」とだけ出す
+const CHOICE_KEYS = {
+  account: "screens.approvals.detail.choices.account",
+  trust: "screens.approvals.detail.choices.trust",
+  permission: "screens.approvals.detail.choices.permission",
+  other: "screens.approvals.detail.choices.other",
+} as const satisfies Record<TerminalWaitingKind, MessageKey>;
+
+// 端末での選択。フロントからは答えられないので、どの PC のどのセッションが何を聞いているかと、つなぐコマンドを出す
+function PermissionWaiting({ item, place, choice }: { item: BellItem; place: Place; choice: TerminalWaitingKind }) {
   const { t } = useI18n();
-  const { command } = connectCommand(place);
+  const { machines, containers, projects } = useContext(SessionFeedContext);
+  const machine = machines.find((m) => m.machine_id === place.machine_id);
+  const container = containerOfRow(place, containers);
+  const project = projects.find((p) => p.project_id === container?.project_id)?.name;
+  const session = [item.session, container?.short_id == null ? null : shortSessionId(container.short_id)].filter((part) => part !== null).join(" ・ ");
   return (
     <>
+      {machine === undefined ? null : <RunOnMachine machine={machine} />}
+      <DetailList
+        items={[
+          ...(session === "" ? [] : [{ name: t("screens.approvals.detail.session"), value: session }]),
+          ...(project === undefined ? [] : [{ name: t("screens.approvals.detail.project"), value: project }]),
+          { name: t("screens.approvals.detail.choice"), value: t(CHOICE_KEYS[choice]) },
+        ]}
+      />
       <p>{t("screens.approvals.detail.permission")}</p>
-      <div className="nd-scroll nd-code" tabIndex={0}>
-        <pre>{command}</pre>
-      </div>
-      <CopyButton text={command} labelKey="copy.command" />
+      <CommandBlock command={connectCommand(place).command} />
     </>
   );
 }
@@ -184,7 +240,7 @@ export function ItemWaiting({ client, io, item, asked, onSent, onDismissed }: De
   return (
     <>
       {about.type === "question" && place !== null ? <QuestionWaiting client={client} io={io} place={place} openQuestions={about.openQuestions} asked={asked} onSent={onSent} /> : null}
-      {about.type === "permission" && place !== null ? <PermissionWaiting place={place} /> : null}
+      {about.type === "permission" && place !== null ? <PermissionWaiting item={item} place={place} choice={about.choice} /> : null}
       {about.type === "browser" ? <BrowserWaiting approval={about.approval} now={io.clock.epochMs()} /> : null}
       {about.type === "failure" || about.type === "interrupted" ? (
         <>

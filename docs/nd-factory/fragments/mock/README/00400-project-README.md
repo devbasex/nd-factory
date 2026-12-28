@@ -1,1 +1,1 @@
-| 作り直す前の画面 | [project/](project/README.md) |
+| サインインと共通の状態 | [project/](project/README.md) |

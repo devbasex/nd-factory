@@ -1,0 +1,96 @@
+/* 保留の一覧と、仮のページの操作 */
+.nd-held {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  padding: var(--space-3);
+}
+.nd-held-item,
+.nd-actions > li {
+  margin-block-end: var(--space-3);
+}
+.nd-actions {
+  list-style: none;
+  padding: 0;
+}
+
+/* 承認待ちの一覧の行。行の全体を押せるリンクにする */
+.nd-queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.nd-queue-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  min-block-size: var(--size-target-min);
+  padding-block: 0.5rem;
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+/* 行の中身は、間を空けて横に並べる。行の全体を押せるリンクは幅いっぱいに広げる */
+.nd-queue > li:not(.nd-queue-row) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+.nd-queue > li > .nd-queue-row {
+  flex: 1 1 100%;
+}
+
+/* 行の中の入れ子の一覧は、行の幅いっぱいに次の段へ送る */
+.nd-queue-row > ul {
+  flex-basis: 100%;
+  margin-block: 0;
+}
+
+.nd-queue li + li {
+  border-block-start: 1px solid var(--color-border);
+}
+
+/* 「承認待ち・問い合わせ」。640 px 以上では一覧をサイドバーに出し、640 px 未満では一覧と、選んだ行の材料と答えの欄を入れ替える */
+.nd-waiting-blocks {
+  flex-basis: 100%;
+}
+/* PC の名前は途中で折らず、入らなければ次の行へ送る。行より長い名前だけを折り返す */
+.nd-machine-name {
+  display: inline-block;
+  max-inline-size: 100%;
+}
+.nd-queue-row[aria-current="true"] {
+  background: var(--color-hover);
+  box-shadow: inset 3px 0 0 var(--color-focus);
+  padding-inline-start: var(--space-2);
+}
+/* 詳細の先頭の、選んだ行と同じ印と問い。一覧のどの行の詳細かを示す */
+.nd-waiting-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* 詳細の見出しと、その左の一覧へ戻るリンク（1 つずつ出す幅だけ） */
+.nd-back-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+.nd-back-link {
+  flex: none;
+  white-space: nowrap;
+}
+.nd-waiting-detail {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.nd-waiting-detail:focus {
+  outline: none;
+}
+.nd-waiting[data-selected="true"] > .nd-waiting-list {
+  display: none;
+}

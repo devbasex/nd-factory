@@ -39,7 +39,7 @@ const record = (seq: number, amount: number, occurred: string) => ({
 });
 
 // 今月の使える量（rows/teams.ts の月の使った量とチームの月間上限額）。start_blocked は使える量の判定が返す
-// 「今新しく流せない」理由のコードで、始められるなら null。画面は上限を自分で比べず、料金プランの名前で分岐しない（I8）
+// 「今新しく流せない」理由のコードで、始められるなら null。フロントは上限を自分で比べず、料金プランの名前で分岐しない（I8）
 const usageItem = z.strictObject({
   team_id: idOf("team"),
   // UTC の年月
@@ -48,7 +48,7 @@ const usageItem = z.strictObject({
   // 月間上限額。決めていなければ null
   cap: money.nullable(),
   start_blocked: reasonCode.nullable(),
-  // 料金プランの行の名前（data/plans.json の name）。画面は見せるだけに使う
+  // 料金プランの行の名前（data/plans.json の name）。フロントは見せるだけに使う
   plan: planName,
   version,
 });
@@ -65,7 +65,7 @@ const USAGE: Usage = {
   version: 1,
 };
 
-// 月間上限額の入力欄。額は通貨の最小単位で、通貨はチームの通貨のまま変えない（画面 R12）
+// 月間上限額の入力欄。額は通貨の最小単位で、通貨はチームの通貨のまま変えない（R12 のページ）
 const CAP_FIELDS = z.strictObject({ amount: z.int().min(0).max(10_000_000_000) });
 
 export const USAGE_OPERATIONS = [
@@ -79,7 +79,7 @@ export const USAGE_OPERATIONS = [
         { ok: true, item: { ...USAGE, used: { amount_minor: 50_000, currency: "USD" }, start_blocked: "monthly_cap_reached" } },
         { ok: true, item: { ...USAGE, cap: null } },
       ],
-      // 使える量と費用の画面（R12）の未設定の状態。今月はまだ使っておらず、上限額を決めていない（#28 の設計の「いつもある設定を読む」）
+      // 使える量と費用のページ（R12）の未設定の状態。今月はまだ使っておらず、上限額を決めていない（#28 の設計の「いつもある設定を読む」）
       empty: { ok: true, item: { ...USAGE, used: { amount_minor: 0, currency: "USD" }, cap: null } },
       after: { "spend_caps.update": [{ ok: true, item: { ...USAGE, cap: { amount_minor: 10_000, currency: "USD" }, version: 2 } }] },
     },

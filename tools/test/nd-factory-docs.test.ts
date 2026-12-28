@@ -1,19 +1,28 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, matchesGlob, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, matchesGlob, relative } from "node:path";
 import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
 import { coversFindings, coversIn, NOT_COVERED, NOT_COVERED_FIX } from "../checks/src/staged-covers.ts";
-import { fragmentsOf, type Fragment } from "@nd-factory/contracts/docs-fragments";
+import type { Fragment } from "@nd-factory/contracts/docs-fragments";
 import { indexFindings, indexRows, linkOf } from "./support/docs-index.ts";
+import { brokenLinks, DOCS, fragmentsOf, GLOSSARY, ROOT, textOf, WORKTREE } from "./support/docs-text.ts";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const DOCS = join(ROOT, "docs", "nd-factory");
 const DETAIL = join(DOCS, "detail");
 const OPERATIONS = join(ROOT, "docs", "operations");
 
-const details = readdirSync(DETAIL).filter((name) => name.endsWith(".md"));
+/** `place`（DOCS からの相対）の直下の文書の名前。Git で追わないまとめの文書は、手元に無くても、断片の置き場があれば数える（#1914） */
+function documentsIn(place: string): string[] {
+  const fragments = join(DOCS, "fragments", place);
+  const split = readdirSync(fragments, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && readdirSync(join(fragments, entry.name)).some((name) => name.endsWith(".md")))
+    .map(({ name }) => `${name}.md`);
+  return [...new Set([...readdirSync(join(DOCS, place)).filter((name) => name.endsWith(".md")), ...split])].toSorted();
+}
+
+const details = documentsIn("detail");
+/** この階層の文書（用語集を除く） */
+const tops = documentsIn("").filter((name) => name !== GLOSSARY);
 
 function trackedFiles(): string[] {
   const listed = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -25,41 +34,18 @@ function coversOf(name: string): string[] {
   return coversIn(textOf(join(DETAIL, name)));
 }
 
-/** covers の glob に当たるか。記号の無い glob はパスそのものなので、文字列で比べる（全件を matchesGlob に通すと、混んだ CI で時間の上限を超える） */
+/**
+ * covers の glob に当たるか。matchesGlob は 1 回ごとに glob を読み直して重く、全ファイルと全 glob の組に通すと、混んだ機械で時間の上限を超える。
+ * そこで、記号の無い glob は文字列で比べ、ほかは最初の記号より前（どの当たるパスにも共通の先頭）が合うパスだけを通す
+ */
 function covered(path: string, glob: string): boolean {
-  return /[*?[\]{}()!\\]/.test(glob) ? matchesGlob(path, glob) : path === glob;
+  const symbol = glob.search(/[*?[\]{}()!\\+@]/);
+  if (symbol === -1) return path === glob;
+  return path.startsWith(glob.slice(0, symbol)) && matchesGlob(path, glob);
 }
 
 /** 断片から組み立てる文書（DOCS からの相対。拡張子なし） */
 const ASSEMBLED = ["README", "design", "mock/README"];
-
-/** 文書の本文。断片から組み立てる文書は、次の組み立てまで古いことがあるので、断片を読む */
-function textOf(path: string): string {
-  const fragments = fragmentsOf(DOCS, relative(DOCS, path).replace(/\.md$/, ""));
-  return fragments.length === 0 ? readFileSync(path, "utf8") : fragments.map(({ text }) => text).join("\n");
-}
-
-/** コードの囲みを除いた本文 */
-function proseOf(path: string): string {
-  return textOf(path).replace(/^```[\s\S]*?^```$/gm, "");
-}
-
-/** GitHub が見出しに付けるアンカー */
-function anchorsOf(path: string): Set<string> {
-  const anchors = new Set<string>();
-  for (const [, heading = ""] of proseOf(path).matchAll(/^#{1,6} +(.+)$/gm)) {
-    const base = heading
-      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-      .trim()
-      .toLowerCase()
-      .replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, "")
-      .replace(/ /g, "-");
-    let slug = base;
-    for (let n = 1; anchors.has(slug); n += 1) slug = `${base}-${n}`;
-    anchors.add(slug);
-  }
-  return anchors;
-}
 
 /** 1 本の文書の大きさの目安（バイト）。超えたら主題ごとに分ける（README の「機能の一覧」） */
 const SIZE_LIMIT = 64 * 1024;
@@ -69,7 +55,7 @@ const OVERSIZED = ["detail/decisions.md", "detail/local-conversation.md", "detai
 
 /** 文書の一式の、目安を超えた文書の名前（DOCS からの相対） */
 function oversized(limit: number): string[] {
-  const names = [...readdirSync(DOCS).filter((name) => name.endsWith(".md")), ...details.map((name) => `detail/${name}`)];
+  const names = [...tops, ...details.map((name) => `detail/${name}`)];
   return names.filter((name) => Buffer.byteLength(textOf(join(DOCS, name))) > limit);
 }
 
@@ -95,20 +81,27 @@ function bannedIn(text: string, words: readonly string[]): string[] {
   return text.split("\n").flatMap((line, i) => words.filter((word) => line.includes(word)).map((word) => `${i + 1}: ${word}`));
 }
 
+/** `globs` に当たり `exclude` に当たらないファイル（Git で追わない新しいものを含む）。`words` を渡すと、語のどれかを含むものだけにする。全ファイルを 1 つずつ照合して読むと、混んだ機械で時間の上限を超えるので、git に 1 回で絞らせる */
+function filesIn(globs: readonly string[], exclude: readonly string[], words?: readonly string[]): string[] {
+  const command = words === undefined ? ["ls-files", "--cached", "--others", "--exclude-standard"] : ["grep", "--untracked", "--no-color", "-a", "-l", "-F", ...words.flatMap((word) => ["-e", word])];
+  const pathspecs = [...globs.map((glob) => `:(glob)${glob}`), ...exclude.map((glob) => `:(exclude,glob)${glob}`)];
+  const { status, stdout, stderr } = spawnSync("git", [...command, "-z", "--", ...pathspecs], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  // git grep は、当たるファイルが無いと、何も出さずに 1 で終わる
+  if (status !== 0 && !(words !== undefined && status === 1 && stderr === "")) throw new Error(`git ${command[0] ?? ""} が終了コード ${String(status)} で失敗した: ${stderr}`);
+  return stdout.split("\0").filter((path) => path !== "");
+}
+
 describe("文書の一式 docs/nd-factory/", () => {
   it("使わない語を、除外していない文書・新しいモック・フロントのコードに書かない", () => {
     const settings = JSON.parse(readFileSync(join(ROOT, ".ndf", "glossary.json"), "utf8")) as GlossarySettings;
     const { paths, banned } = settings.check;
-    const listed = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-    const files = listed.split("\0").filter((path) => path !== "" && existsSync(join(ROOT, path)) && !banned.exclude.some((glob) => matchesGlob(path, glob)));
     const found = [
       { globs: paths, words: glossaryTerms(settings).flatMap((term) => term.deprecated ?? []) },
       { globs: banned.paths, words: banned.words },
     ].flatMap(({ globs, words }) => {
-      const targets = files.filter((path) => globs.some((glob) => matchesGlob(path, glob)));
       expect(words).not.toEqual([]);
-      expect(targets).toContain("docs/nd-factory/mock/ui-v12/index.html");
-      return targets.flatMap((path) => bannedIn(readFileSync(join(ROOT, path), "utf8"), words).map((hit) => `${path}:${hit}`));
+      expect(filesIn(globs, banned.exclude)).toContain("docs/nd-factory/mock/ui-v12/index.html");
+      return filesIn(globs, banned.exclude, words).flatMap((path) => bannedIn(readFileSync(join(ROOT, path), "utf8"), words).map((hit) => `${path}:${hit}`));
     });
     expect(found).toEqual([]);
   });
@@ -126,6 +119,12 @@ describe("文書の一式 docs/nd-factory/", () => {
     expect(wrong).toEqual([]);
   });
 
+  it("covers の glob の照合が、先頭で絞っても matchesGlob と同じ答えになる", () => {
+    const globs = ["a/b.ts", "a/**", "a/b*", "a/[!c]*", "**/b.ts", "a/{b,c}.ts", "a/@(b|c).ts", "a/+(b).ts", "@x/*.ts"];
+    const paths = ["a/b.ts", "a/c.ts", "a/d/b.ts", "b.ts", "ab/b.ts", "@x/b.ts"];
+    for (const glob of globs) expect(paths.filter((path) => covered(path, glob)), glob).toEqual(paths.filter((path) => matchesGlob(path, glob)));
+  });
+
   it("covers のどの glob も、今あるファイルに当たる", () => {
     const files = trackedFiles();
     const stale = details.flatMap((name) => {
@@ -138,13 +137,22 @@ describe("文書の一式 docs/nd-factory/", () => {
   });
 
   it("断片に分けた詳細設計書の covers を、まとめの文書でなく先頭の断片から読む（#1838）", () => {
-    const split = details.filter((name) => fragmentsOf(DOCS, `detail/${name.replace(/\.md$/, "")}`).length > 0);
+    const split = details.filter((name) => fragmentsOf(`detail/${name.replace(/\.md$/, "")}`).length > 0);
     expect(split).toContain("machines.md");
     for (const name of split) {
-      const [first] = fragmentsOf(DOCS, `detail/${name.replace(/\.md$/, "")}`);
+      const [first] = fragmentsOf(`detail/${name.replace(/\.md$/, "")}`);
       expect(coversOf(name), name).toEqual(coversIn(first?.text ?? ""));
       expect(coversOf(name), name).not.toEqual([]);
     }
+  });
+
+  it("まとめの文書を Git で追わず、すべて .gitignore に入れる（#1914）", () => {
+    const list = (...args: string[]) => execFileSync("git", [...args], { cwd: ROOT, encoding: "utf8" }).split("\n").filter((path) => path !== "");
+    const split = [...tops, ...details.map((name) => `detail/${name}`), "mock/README.md"].filter((name) => fragmentsOf(name.replace(/\.md$/, "")).length > 0);
+    const built = [...split, GLOSSARY, "glossary/platform.md"].map((name) => `docs/nd-factory/${name}`).toSorted();
+    expect(split).toContain("detail/machines.md");
+    expect(list("ls-files", "--", ...built)).toEqual([]);
+    expect(list("check-ignore", "--no-index", "--", ...built).toSorted()).toEqual(built);
   });
 
   it("covers にテスト・README・文書のパスを書かない", () => {
@@ -175,19 +183,19 @@ describe("文書の一式 docs/nd-factory/", () => {
   });
 
   /** README の索引に載せる文書（DOCS からの相対）。README は索引を持つ側なので除く */
-  const documents = [...readdirSync(DOCS).filter((name) => name.endsWith(".md") && name !== "README.md"), ...details.map((name) => `detail/${name}`)];
+  const documents = [...tops.filter((name) => name !== "README.md"), GLOSSARY, ...details.map((name) => `detail/${name}`)];
 
   it("README の索引が、この階層の文書とすべての詳細設計書を 1 度ずつ指す", () => {
-    expect(unlisted(indexRows(fragmentsOf(DOCS, "README")), documents)).toEqual([]);
+    expect(unlisted(indexRows(fragmentsOf("README")), documents)).toEqual([]);
   });
 
   it("モックの一覧が、すべてのモックの README.md を 1 度ずつ指す", () => {
     const mocks = readdirSync(join(DOCS, "mock"), { withFileTypes: true }).filter((entry) => entry.isDirectory());
-    expect(unlisted(indexRows(fragmentsOf(DOCS, "mock/README")), mocks.map(({ name }) => `${name}/README.md`))).toEqual([]);
+    expect(unlisted(indexRows(fragmentsOf("mock/README")), mocks.map(({ name }) => `${name}/README.md`))).toEqual([]);
   });
 
   it.each(ASSEMBLED)("%s の索引の表は、名前とリンクだけを持ち、リンクのパスの順に並ぶ", (document) => {
-    const fragments = fragmentsOf(DOCS, document);
+    const fragments = fragmentsOf(document);
     expect(indexRows(fragments)).not.toEqual([]);
     expect(indexFindings(fragments)).toEqual([]);
   });
@@ -215,7 +223,7 @@ describe("文書の一式 docs/nd-factory/", () => {
   });
 
   it("文書を 1 つ足す Pull Request は、索引の行の断片を足せば、まとめの文書を変えずに通る", () => {
-    const before = fragmentsOf(DOCS, "README");
+    const before = fragmentsOf("README");
     const added = [...documents, "new-feature.md"];
     expect(unlisted(indexRows(before), added)).toEqual(["new-feature.md"]);
     const at = before.findIndex(({ name }) => name === "00400-onboarding.md");
@@ -235,30 +243,12 @@ describe("文書の一式 docs/nd-factory/", () => {
 
   it("一式と運用の文書の中の相対リンクが、あるファイルと見出しを指す", () => {
     const docs = [
-      ...[...readdirSync(DOCS).filter((name) => name.endsWith(".md")), ...details.map((name) => `detail/${name}`)].map((name) => join(DOCS, name)),
+      ...[...tops, ...details.map((name) => `detail/${name}`)].map((name) => join(DOCS, name)),
       ...ASSEMBLED.filter((name) => name.includes("/")).map((name) => join(DOCS, `${name}.md`)),
       ...readdirSync(join(DOCS, "mock"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => join(DOCS, "mock", name, "README.md")),
       ...readdirSync(OPERATIONS).filter((name) => name.endsWith(".md")).map((name) => join(OPERATIONS, name)),
     ];
-    // 見出しの一覧はファイルごとに 1 度だけ作る（リンクごとに読み直すと、文書が増えて時間の上限を超える）
-    const anchorCache = new Map<string, Set<string>>();
-    const anchorsCached = (path: string): Set<string> => {
-      let anchors = anchorCache.get(path);
-      if (anchors === undefined) {
-        anchors = anchorsOf(path);
-        anchorCache.set(path, anchors);
-      }
-      return anchors;
-    };
-    const broken = docs.flatMap((from) =>
-      [...proseOf(from).matchAll(/\]\(([^)\s]+)\)/g)].flatMap(([, link = ""]) => {
-        if (/^[a-z]+:/i.test(link)) return [];
-        const [path = "", anchor] = decodeURIComponent(link).split("#");
-        const to = path === "" ? from : resolve(dirname(from), path);
-        const ok = existsSync(to) && (anchor === undefined || anchorsCached(to).has(anchor));
-        return ok ? [] : [`${relative(ROOT, from)}: ${link}`];
-      }),
-    );
+    const broken = docs.flatMap((from) => brokenLinks(relative(ROOT, from), WORKTREE));
     expect(broken).toEqual([]);
   });
 });

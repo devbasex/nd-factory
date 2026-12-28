@@ -1,0 +1,4 @@
+{
+  "announced": true,
+  "description": "相談の push していない差分の送信と、読んだ差分の元と GitHub の先端を照らす push（#819。知らせない版のマシンでは、相談を始められない）"
+}

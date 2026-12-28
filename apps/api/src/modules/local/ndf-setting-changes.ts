@@ -1,3 +1,4 @@
+import type { EvaluatedFlag } from "@nd-factory/contracts/feature-flags";
 import { type MachineNdfChange, NDF_CHANGE_BATCH_MAX, type NdfSettingResultsRequest, type NdfSettingsResponse } from "@nd-factory/contracts/machine-endpoint";
 import {
   type MachineRow,
@@ -15,14 +16,16 @@ import {
   ndfUserSettingsKey,
   type NdfUserSettingsRow,
 } from "@nd-factory/contracts/rows/local";
+import { isSelf } from "@nd-factory/core/auth";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, parseId } from "@nd-factory/core/ids";
-import { ndfSettingRefusal, sameNdfValue } from "@nd-factory/core/ndf-setting";
+import { type NdfSettingRefusal, ndfSettingRefusal, sameNdfValue } from "@nd-factory/core/ndf-setting";
 import { supportsFeature } from "../machines/features.ts";
 import { readOwnerMachines } from "../machines/rows.ts";
 import { load, loadAll } from "../projects/rows.ts";
+import { userNdfFlags, withNdfFlags } from "../saas/ndf-flags.ts";
 import { hiddenContainers } from "./consultations.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownMachine } from "./inputs.ts";
@@ -49,7 +52,7 @@ const expireAt = (ms: number): number => Math.floor(ms / 1000);
 
 // 所有PC の変更と、廃止したコンテナの変更（NDF_CHANGE_IN#）
 const readMachineChanges = async (db: Db, machineId: string): Promise<NdfChangeRow[]> => (await loadAll<NdfChangeRow>(db, ndfChangeCodec, `MACHINE#${machineId}`, "NDF_CHANGE", "local")).map((l) => l.row);
-const readUserSettings = async (db: Db, userId: string): Promise<NdfUserSettingsRow | null> => (await load<NdfUserSettingsRow>(db, ndfUserSettingsCodec, ndfUserSettingsKey({ user_id: userId }), "local"))?.row ?? null;
+export const readUserSettings = async (db: Db, userId: string): Promise<NdfUserSettingsRow | null> => (await load<NdfUserSettingsRow>(db, ndfUserSettingsCodec, ndfUserSettingsKey({ user_id: userId }), "local"))?.row ?? null;
 const readReceipt = async (db: Db, machineId: string): Promise<NdfUserReceiptRow | null> => (await load<NdfUserReceiptRow>(db, ndfUserReceiptCodec, ndfUserReceiptKey({ machine_id: machineId }), "local"))?.row ?? null;
 
 const isOpen = (row: NdfChangeRow, nowMs: number): boolean => (row.state === "pending" || row.state === "handed") && nowMs - Date.parse(row.created_at) < KEEP_MS;
@@ -127,7 +130,20 @@ async function changeOnMachine(deps: LocalDeps, given: Given): Promise<HandlerOu
   return done(given, added, replaced, () => wakeMachines(deps, ctx.db, userId, { type: "settings", machineId: machine.machine_id }));
 }
 
-// ユーザーの設定の変更。すべての PC へ渡るので、どの PC の定義にも合う値だけを受ける。キーを知らない前の NDF の PC は、値を使わないだけなので妨げない
+type UserValueRefusal = NdfSettingRefusal | "ndf_setting_not_read";
+
+/** ユーザーの設定に、この値を書けない理由（書けるなら null）を答える関数。すべての PC へ渡るので、どの PC の定義にも合う値だけを受ける。キーを知らない前の NDF の PC は、値を使わないだけなので妨げない */
+export async function userValueCheck(db: Db, userId: Id<"usr">, nowMs: number): Promise<(key: string, value: string) => UserValueRefusal | null> {
+  const all = await Promise.all((await readOwnerMachines(db, userId)).map((m) => readDefinitions(db, m.machine_id, NDF_PC_PLACE, nowMs)));
+  const read = all.filter((definitions) => definitions !== null);
+  return (key, value) => {
+    if (read.length === 0) return "ndf_setting_not_read";
+    const known = read.flatMap((definitions): NdfSettingDefinition[] => definitions.filter((d) => d.key === key));
+    return known.length === 0 ? "ndf_setting_not_allowed" : (known.map((d) => ndfSettingRefusal(d, "user", value)).find((r) => r !== null) ?? null);
+  };
+}
+
+// ユーザーの設定の変更
 async function changeOnUser(deps: LocalDeps, given: Given): Promise<HandlerOutput> {
   const { item, ctx, userId, nowMs } = given;
   const settings = await readUserSettings(ctx.db, userId);
@@ -136,12 +152,8 @@ async function changeOnUser(deps: LocalDeps, given: Given): Promise<HandlerOutpu
   if (!sameNdfValue(current, item.expected)) return refuse(409, "ndf_setting_changed");
   // 保存してある値は、どの NDF も知らなくなったキーでも消せる
   if (item.value !== null) {
-    const all = await Promise.all((await readOwnerMachines(ctx.db, userId)).map((m) => readDefinitions(ctx.db, m.machine_id, NDF_PC_PLACE, nowMs)));
-    const read = all.flatMap((definitions) => (definitions === null ? [] : [definitions]));
-    if (read.length === 0) return refuse(409, "ndf_setting_not_read");
-    const known = read.flatMap((definitions): NdfSettingDefinition[] => definitions.filter((d) => d.key === item.key));
-    const refusal = known.length === 0 ? "ndf_setting_not_allowed" : known.map((d) => ndfSettingRefusal(d, "user", item.value)).find((r) => r !== null);
-    if (refusal != null) return refuse(409, refusal);
+    const refusal = (await userValueCheck(ctx.db, userId, nowMs))(item.key, item.value);
+    if (refusal !== null) return refuse(409, refusal);
   }
   const next = [...values.filter((v) => v.key !== item.key), ...(item.value === null ? [] : [{ key: item.key, value: item.value }])].sort((a, b) => (a.key < b.key ? -1 : 1));
   if (Buffer.byteLength(JSON.stringify(next)) > USER_VALUES_MAX_BYTES) return refuse(409, "ndf_setting_invalid");
@@ -155,8 +167,8 @@ async function changeOnUser(deps: LocalDeps, given: Given): Promise<HandlerOutpu
 const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   const item = raw as CreateItem;
   const { principal } = ctx;
-  const machine = principal.kind === "human" ? await ownMachine(ctx, item.machine_id) : null;
-  if (principal.kind !== "human" || machine === null) return NOT_FOUND;
+  const machine = isSelf(principal) ? await ownMachine(ctx, item.machine_id) : null;
+  if (!isSelf(principal) || machine === null) return NOT_FOUND;
   // 無い値の削除
   if (item.value === null && item.expected === null) return refuse(409, "ndf_setting_changed");
   const given: Given = { item, ctx, userId: principal.userId, machine, nowMs: ctx.clock.epochMs() };
@@ -168,8 +180,8 @@ const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   }
 };
 
-const withdrawPull = async ({ db }: HandlerContext, machineId: string, changeId: string, nowMs: number): Promise<HandlerOutput> => {
-  const row = (await readPulls(db, machineId)).find((r) => r.change_id === changeId);
+const withdrawPull = async ({ db }: HandlerContext, machine: MachineRow, changeId: string, nowMs: number): Promise<HandlerOutput> => {
+  const row = (await readPulls(db, machine)).find((r) => r.change_id === changeId);
   if (row === undefined) return NOT_FOUND;
   if (row.state !== "pending") return STARTED;
   return { result: { ok: true, item: { change_id: row.change_id, state: "withdrawn" } }, writes: [withdrawnPull(row, nowMs)], conflicts: [{ result: STARTED.result }] };
@@ -177,12 +189,12 @@ const withdrawPull = async ({ db }: HandlerContext, machineId: string, changeId:
 
 const withdrawHandler: Handler = async (raw, ctx) => {
   const item = raw as { readonly machine_id: string; readonly change_id: string };
-  const machine = ctx.principal.kind === "human" ? await ownMachine(ctx, item.machine_id) : null;
+  const machine = isSelf(ctx.principal) ? await ownMachine(ctx, item.machine_id) : null;
   const changeId = parseId("nsc", item.change_id);
   if (machine === null || changeId === null) return NOT_FOUND;
   const nowMs = ctx.clock.epochMs();
   const row = (await readMachineChanges(ctx.db, machine.machine_id)).find((r) => r.change_id === changeId);
-  if (row === undefined) return await withdrawPull(ctx, machine.machine_id, changeId, nowMs);
+  if (row === undefined) return await withdrawPull(ctx, machine, changeId, nowMs);
   if (row.state !== "pending") return STARTED;
   return { result: { ok: true, item: { change_id: row.change_id, state: "withdrawn" } }, writes: [closed(row, { state: "withdrawn" }, nowMs, "state_mismatch")], conflicts: [{ result: STARTED.result }] };
 };
@@ -200,8 +212,8 @@ const getHandler: Handler = async (raw, ctx) => {
     Promise.all(machines.map(async (m) => ({ machine: m, receipt: await readReceipt(ctx.db, m.machine_id) }))),
     readMachineChanges(ctx.db, machine.machine_id),
     loadAll<NdfChangeRow>(ctx.db, ndfChangeCodec, `USER#${userId}`, "NDF_CHANGE#", "local"),
-    readPulls(ctx.db, machine.machine_id),
-    hiddenContainers(ctx, [machine.machine_id]),
+    readPulls(ctx.db, machine),
+    hiddenContainers(ctx),
   ]);
   const deliveredOf = (version: number) => {
     const got = receipts.filter(({ receipt }) => receipt !== null && receipt.problem === null && receipt.settings_version >= version);
@@ -223,8 +235,9 @@ const getHandler: Handler = async (raw, ctx) => {
       created_at: row.created_at,
       updated_at: row.updated_at,
     }));
+  // サブリポジトリの巡回の変更は、sub_patrols.get が返す
   const shown = pullRows
-    .filter((row) => row.expire_at * 1000 > nowMs && !hidden.has(row.place))
+    .filter((row) => row.sub_patrol === undefined && row.expire_at * 1000 > nowMs && (row.place === undefined || !hidden.has(row.place)))
     .sort((a, b) => (a.change_id < b.change_id ? 1 : -1))
     .slice(0, NDF_CHANGES_SHOWN_MAX);
   // Dockerfile の今の中身は大きいので、リポジトリごとに Dockerfile を変えた最も新しい変更にだけ付ける。フロントが読み直すのはそれだけである
@@ -234,6 +247,7 @@ const getHandler: Handler = async (raw, ctx) => {
     repository: row.repository,
     changes: row.changes.map(({ key, value }) => ({ key, value })),
     ...(row.dockerfile === undefined ? {} : { dockerfile: row.dockerfile.content === null ? ("remove" as const) : ("write" as const) }),
+    ...(row.prepare === undefined ? {} : { prepare: row.prepare }),
     state: isExpiredPull(row, nowMs) ? "expired" : row.state,
     number: row.number,
     conflicts: row.conflicts,
@@ -266,10 +280,16 @@ export async function hasNdfSettingChanges(db: Db, machine: Owned, nowMs: number
   }
 }
 
-// ユーザーの設定の全体と、渡す変更。渡した変更は handed にして、取り下げを止める。並んだ取り下げに負けた変更は渡さない。
+// マシンの持ち主のユーザーのスコープに書く NDF のフラグ（ハートビートの応答の ndf_features）。読めなければ投げ、呼び手が項目ごと載せない
+export async function ndfFlagsForMachine(db: Db, machine: Pick<Owned, "user_id">): Promise<EvaluatedFlag[]> {
+  return userNdfFlags(db, machine.user_id, (await readUserSettings(db, machine.user_id))?.values ?? []);
+}
+
+// ユーザーの設定の全体（NDF のフラグは、管理で決めた値と合わせたもの）と、渡す変更。渡した変更は handed にして、取り下げを止める。並んだ取り下げに負けた変更は渡さない。
 // 廃止したコンテナのスコープの変更は取り消す。所有PC へは移さない
 export async function ndfSettingsForMachine(db: Db, machine: Owned, nowMs: number): Promise<Pick<NdfSettingsResponse, "user" | "changes" | "repositories">> {
   const settings = await readUserSettings(db, machine.user_id);
+  const user = settings === null ? null : { version: settings.version, values: withNdfFlags(settings.values, await userNdfFlags(db, machine.user_id, settings.values)) };
   const changes: MachineNdfChange[] = [];
   for (const { row, gone } of (await dueChanges(db, nowMs, machine.machine_id)).slice(0, NDF_CHANGE_BATCH_MAX)) {
     if (gone) {
@@ -281,7 +301,7 @@ export async function ndfSettingsForMachine(db: Db, machine: Owned, nowMs: numbe
     changes.push({ change_id, key, value, expected });
   }
   const repositories = await pullsForMachine(db, machine, nowMs);
-  return { user: settings === null ? null : { version: settings.version, values: settings.values }, changes, ...(repositories === null ? {} : { repositories }) };
+  return { user, changes, ...(repositories === null ? {} : { repositories }) };
 }
 
 // 変更の結果と、ユーザーの設定を受け取った結果を残す。渡していないか、もう結果を受けた変更は closed
@@ -293,7 +313,7 @@ export async function ndfSettingResultsCreate(db: Db, machine: Pick<Owned, "mach
     const item = rowToCreate(ndfUserReceiptCodec, { version: 1, machine_id: machine.machine_id, settings_version: user.version, problem: user.problem, reported_at: new Date(nowMs).toISOString() });
     await writeAtomically(db, [{ ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY }]);
   }
-  await pullResultsCreate(db, machine.machine_id, request.pulls ?? [], nowMs);
+  await pullResultsCreate(db, machine, request.pulls ?? [], nowMs);
   const rows = request.results.length === 0 ? [] : await readMachineChanges(db, machine.machine_id);
   const results: ("recorded" | "closed")[] = [];
   for (const { change_id, state, current, text } of request.results) {

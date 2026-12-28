@@ -1,0 +1,18 @@
+{
+  "language": { "message": "ja", "description": "この文言の言語（HTML の lang に入れる）" },
+  "name": { "message": "nd-factory Chrome 接続" },
+  "description": { "message": "このPCの Chrome を、nd-factory のセッションの AI が操作できるようにする拡張機能です。" },
+  "use": { "message": "この nd-factory を使う" },
+  "added": { "message": "この nd-factory は追加済みです。" },
+  "unusable": { "message": "nd-factory のページ（https:// か localhost）を開いてから、もう一度アイコンを押してください。" },
+  "operating": { "message": "AI がこのタブを操作できます" },
+  "connected": { "message": "AI がこの Chrome を操作できます。" },
+  "disconnect": { "message": "切断" },
+  "scopeTitle": { "message": "AI が操作できる範囲" },
+  "scopeWarning": { "message": "AI は、ログイン中のあなたとして、あなたができることをすべて操作できます。Cookie も読めます。このPCのファイルも、サイトに渡せます。" },
+  "scopePage": { "message": "求めている nd-factory" },
+  "scopeSites": { "message": "操作するサイト" },
+  "scopeAll": { "message": "すべてのサイトと、開いているすべてのタブ。許可すると、次からは聞きません。" },
+  "allow": { "message": "すべてのサイトを許可して接続" },
+  "refuse": { "message": "接続しない" }
+}

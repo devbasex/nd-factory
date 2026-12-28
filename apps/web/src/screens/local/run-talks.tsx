@@ -1,6 +1,5 @@
 import type { QueueTalk, SessionQueue } from "@nd-factory/contracts/rows/local";
 import { useCallback, useMemo, useState } from "react";
-import { Link } from "react-router";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
@@ -8,7 +7,9 @@ import { TimeText } from "../../ui/time-text.tsx";
 import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { unitsOf } from "./chunks.ts";
 import type { ImageLoader } from "./image-view.tsx";
-import { withPanel } from "./side-panel.tsx";
+import { SearchLink } from "../shared/place.tsx";
+import { runSearchOf, withPanel } from "./side-panel.tsx";
+import { Speaker, turnHeads } from "./talk-speaker.tsx";
 import { UnitView } from "./unit-view.tsx";
 
 // 実行の会話（ndf run と ndf supervisor が工程の中で呼ぶ AI の会話）を、進捗のパネルの中で読むだけの形で開く（#1458。
@@ -60,9 +61,9 @@ function TalkLine({ talk, search, back }: { talk: QueueTalk; search: string; bac
       </p>
       {talk.fallback === null ? null : <p className="nd-note">{t("local.queue.talk.fallback", { reason: talk.fallback })}</p>}
       {id === null ? null : (
-        <Link className="nd-link-block" data-part="talk-open" to={{ search: withPanel(search, { ...back, panel: "talk", talk: id }) }}>
+        <SearchLink className="nd-link-block" data-part="talk-open" search={withPanel(search, { ...back, panel: "talk", talk: id })}>
           {t("local.queue.talk.open")}
-        </Link>
+        </SearchLink>
       )}
     </li>
   );
@@ -174,10 +175,12 @@ export function RunTalkBody({ client, place, queue, talk: talkId, search, halted
   }, [client, place, talkId, cursor]);
   useForegroundPolling(read, TALK_POLL_MS);
   const units = useMemo(() => (talkId === null ? [] : unitsOf(rows.map((row) => asMessage(talkId, row)))), [rows, talkId]);
-  const back = found?.run == null ? withPanel(search, { panel: "queue" }) : withPanel(search, { panel: "run", repo: found.run.repo, issue: String(found.run.issue) });
+  const run = runSearchOf(search);
+  // どの実行の会話かが URL にあれば、開いた詳細へ戻る
+  const back = run !== "" ? run : found?.run == null ? withPanel(search, { panel: "queue" }) : withPanel(search, { panel: "run", repo: found.run.repo, issue: String(found.run.issue) });
   const backLink = (
     <p>
-      <Link to={{ search: back }}>{t("local.queue.talk.back")}</Link>
+      <SearchLink search={back}>{t("local.queue.talk.back")}</SearchLink>
     </p>
   );
   if (found === null) {
@@ -189,6 +192,9 @@ export function RunTalkBody({ client, place, queue, talk: talkId, search, halted
     );
   }
   const { talk } = found;
+  // Issue の実行の会話はワーカー、計画の判断の会話はレフェリー
+  const speaker = found.run === null ? "referee" : "worker";
+  const heads = turnHeads(units);
   const reason = reasonOf(talk, halted, rows.length > 0, nowMs);
   return (
     <div data-part="run-talk">
@@ -211,6 +217,7 @@ export function RunTalkBody({ client, place, queue, talk: talkId, search, halted
         <ol className="nd-chat-flow" aria-label={t("local.queue.talk.flow")} data-part="talk-flow">
           {units.map((unit, i) => (
             <li key={i}>
+              {heads[i] ? <Speaker role={speaker} /> : null}
               <UnitView unit={unit} images={NO_IMAGES} />
             </li>
           ))}

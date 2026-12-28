@@ -1,18 +1,20 @@
 import { displayVersion } from "@nd-factory/contracts/version";
 import type { ReactNode } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
-import { useI18n } from "../../i18n/context.ts";
+import { type I18n, useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import type { RouteId } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { WorkingNote } from "../../ui/working-note.tsx";
 import { type MachineNotice, machineNotices } from "../local/machine-notices.ts";
 import { MachineNotices } from "../local/machine-status.tsx";
+import { RestBack } from "./machine-stop.tsx";
+import type { MessageLine, MessageStyle, SystemMessage } from "../../ui/system-messages.ts";
 import { useSettingsAction } from "./settings-action.ts";
 import { usePollWhile } from "./poll.ts";
 import { ActionNotes, AskDialog } from "./settings-parts.tsx";
 
-// 所有PC の nd ランタイムの更新（#700。runtime-update.md の「フロントからの更新」）。R19 の動作環境と、更新を求める帯（枠のセッションの一覧と R17）が使う
+// 所有PC の nd ランタイムの更新（#700。runtime-update.md の「フロントからの更新」）。R19 の動作環境と、更新を求める帯（枠のセッションの一覧）と、会話のトースト（machine-messages.tsx）が使う
 
 type Machine = ListRow<"machines.list">;
 type Update = NonNullable<Machine["runtime_update"]>;
@@ -44,6 +46,11 @@ const PROBLEMS: Record<NonNullable<State["problem"]>, { key: MessageKey; manual:
   no_response: { key: "local.runtimeUpdate.problem.no_response", manual: false },
 };
 
+// 終わってから DONE_SHOWN_MS を過ぎていない更新
+const isJustDone = (state: State | null, now: number): state is State => state?.phase === "succeeded" && now - Date.parse(state.at) < DONE_SHOWN_MS;
+const problemOf = (state: State | null) => (state?.phase === "failed" && state.problem !== null ? PROBLEMS[state.problem] : null);
+// 求めたが、PC がつながらず始まっていない更新
+const isWaiting = (machine: Machine, state: State): boolean => state.phase === "requested" && machine.state === "offline";
 const stageOf = (state: State | null) => (state === null || state.phase === "succeeded" || state.phase === "failed" ? null : STAGES[state.phase]);
 
 type Props<R extends RouteId> = {
@@ -54,12 +61,16 @@ type Props<R extends RouteId> = {
   reload: () => void;
   // 更新の手順（PC での打ち直し）へ進む部品。要るときだけ出す
   steps: ReactNode;
-  // 枠の一覧と会話の帯。自分で読み直している画面なのでここでは読み直さず、急がない更新（まだ最小の版を満たす）は勧めない
+  // 枠の一覧の帯。自分で読み直しているページなのでここでは読み直さず、急がない更新（まだ最小の版を満たす）は勧めない
   band?: boolean;
 };
 
 // 帯は、自動の更新がすぐ入れる版まで勧めない
 const offered = (machine: Machine, band: boolean): string | null => (band && !machine.runtime_outdated ? null : (machine.runtime_update?.available_version ?? null));
+
+type Problem = ReturnType<typeof problemOf>;
+const isPressable = (update: Update, available: string | null, problem: Problem): boolean => update.supported && (available !== null || (problem !== null && update.available_version !== null));
+const needsSteps = (update: Update, available: string | null, problem: Problem): boolean => problem?.manual === true || (available !== null && !update.supported);
 
 /** 更新のボタンと、進んでいる段階と、終わった結果。更新も結果も無ければ何も描かない */
 function RuntimeUpdate<R extends RouteId>({ machine, client, io, returnTo, reload, steps, band = false }: Props<R>) {
@@ -74,13 +85,13 @@ function RuntimeUpdate<R extends RouteId>({ machine, client, io, returnTo, reloa
     return (
       <div data-part="runtime-update" data-phase={state.phase}>
         <WorkingNote label={t(stage.key, { version: displayVersion(state.version) })} steps={stage.step === null ? null : { step: stage.step, total: STAGE_TOTAL }} since={state.started_at} />
-        {state.phase === "requested" && machine.state === "offline" ? <p className="nd-note">{t("local.runtimeUpdate.offline")}</p> : null}
+        {isWaiting(machine, state) ? <p className="nd-note">{t("local.runtimeUpdate.offline")}</p> : null}
       </div>
     );
   }
   const available = offered(machine, band);
-  const problem = state?.phase === "failed" && state.problem !== null ? PROBLEMS[state.problem] : null;
-  const done = state?.phase === "succeeded" && now() - Date.parse(state.at) < DONE_SHOWN_MS;
+  const problem = problemOf(state);
+  const done = isJustDone(state, now());
   if (available === null && problem === null && !done) return null;
   return (
     <div data-part="runtime-update" data-phase={state?.phase}>
@@ -89,8 +100,8 @@ function RuntimeUpdate<R extends RouteId>({ machine, client, io, returnTo, reloa
       {available === null ? null : <p>{t("local.runtimeUpdate.available", { version: displayVersion(available) })}</p>}
       {available !== null && !update.supported ? <p className="nd-note">{t("local.runtimeUpdate.unsupported")}</p> : null}
       {/* 帯で失敗を知らせるときも、その場でやり直せるようにする */}
-      {update.supported && (available !== null || (problem !== null && update.available_version !== null)) ? <UpdateButton machine={machine} client={client} io={io} returnTo={returnTo} reload={reload} /> : null}
-      {problem?.manual === true || (available !== null && !update.supported) ? steps : null}
+      {isPressable(update, available, problem) ? <UpdateButton machine={machine} client={client} io={io} returnTo={returnTo} reload={reload} /> : null}
+      {needsSteps(update, available, problem) ? steps : null}
     </div>
   );
 }
@@ -103,7 +114,7 @@ function UpdateButton<R extends RouteId>({ machine, client, io, returnTo, reload
   return (
     <>
       <ActionNotes action={action} online={online} />
-      <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={() => action.run("machine_runtime.update", {}, { ids: { machine_id: machine.machine_id } }, "local.runtimeUpdate.requested")}>
+      <Button variant="primary" needsConnection={!online} busy={action.busy} onClick={() => action.run("machine_runtime.update", {}, { ids: { machine_id: machine.machine_id } }, "local.runtimeUpdate.requested")}>
         {t("local.runtimeUpdate.action")}
       </Button>
       <AskDialog action={action} />
@@ -111,15 +122,131 @@ function UpdateButton<R extends RouteId>({ machine, client, io, returnTo, reload
   );
 }
 
-/** マシンの状態の文言と、nd ランタイムの更新。更新の部品が手を出さないときだけ、版の文言に更新の手順を添える */
-export function MachineAlerts<R extends RouteId>({ notices, ...props }: Props<R> & { notices?: readonly MachineNotice[] }) {
-  const { machine, steps } = props;
+/** マシンの状態の文言と、nd ランタイムの更新。休止中の知らせには「戻す」を添える（R19 の動作環境は、状態の行が出すので除く）。更新の部品が手を出さないときだけ、版の文言に更新の手順を添える */
+export function MachineAlerts<R extends RouteId>(props: Props<R>) {
+  const { machine, steps, band = false } = props;
   const update = machine.runtime_update ?? null;
   const handled = update !== null && (update.available_version !== null || stageOf(update.state) !== null);
+  const actionOf = (notice: MachineNotice) => {
+    if (notice.kind === "rest") return <RestBack {...props} />;
+    return notice.steps === true && !(notice.kind === "outdated" && handled) ? steps : null;
+  };
   return (
     <>
-      <MachineNotices notices={notices ?? machineNotices(machine)} action={(notice) => (notice.kind === "outdated" && !handled ? steps : null)} />
+      <MachineNotices notices={machineNotices(machine).filter(({ kind }) => band || kind !== "rest")} action={actionOf} />
       <RuntimeUpdate {...props} />
     </>
   );
 }
+
+// 更新のトーストの出し方。段階を足すと、ここに足すまで型検査が落ちる
+const UPDATE_STYLES: Readonly<Record<State["phase"], MessageStyle>> = {
+  requested: "progress",
+  fetching: "progress",
+  verifying: "progress",
+  replacing: "progress",
+  restarting: "progress",
+  succeeded: "notice",
+  failed: "action",
+};
+
+/**
+ * 更新のシステムメッセージ。1 台の PC に 1 つで、進んでいる段階が結果に替わる。出すことが無ければ null。
+ * outdated は、最小の版より古いことの知らせ（machineNotices の outdated）
+ */
+export function updateMessage<R extends RouteId>(props: Omit<Props<R>, "band">, { t, now }: I18n, outdated: MessageLine | null): Omit<SystemMessage, "scope" | "title"> | null {
+  const { machine, steps, ...button } = props;
+  const targets = [{ machine_id: machine.machine_id }];
+  const update = machine.runtime_update ?? null;
+  const state = update?.state ?? null;
+  const stage = stageOf(state);
+  if (state !== null && stage !== null) {
+    const lines = linesOf({ key: stage.key, values: { version: displayVersion(state.version) } }, isWaiting(machine, state) ? { key: "local.runtimeUpdate.offline" } : null);
+    return {
+      kind: "update",
+      // 段階が変わっても、同じ更新のトーストのままにする
+      mark: `underway:${state.started_at}`,
+      style: UPDATE_STYLES[state.phase],
+      text: textOf(lines, t),
+      record: { lines, targets },
+      detail: <WorkingNote steps={stage.step === null ? null : { step: stage.step, total: STAGE_TOTAL }} since={state.started_at} />,
+    };
+  }
+  const available = offered(machine, true);
+  const problem = problemOf(state);
+  if (outdated === null && problem === null) {
+    if (!isJustDone(state, now())) return null;
+    const lines: readonly MessageLine[] = [{ key: "local.runtimeUpdate.done", values: { version: displayVersion(machine.runtime_version ?? state.version) } }];
+    return { kind: "update", mark: `done:${state.started_at}`, style: UPDATE_STYLES.succeeded, text: textOf(lines, t), record: { lines, targets } };
+  }
+  const failed: MessageLine | null = problem === null || state === null ? null : { key: problem.key, values: { version: displayVersion(state.version) } };
+  const newer: MessageLine | null = available === null ? null : { key: "local.runtimeUpdate.available", values: { version: displayVersion(available) } };
+  const unsupported: MessageLine | null = available !== null && update?.supported === false ? { key: "local.runtimeUpdate.unsupported" } : null;
+  const lines = linesOf(failed, outdated, newer, unsupported);
+  const pressable = update !== null && isPressable(update, available, problem);
+  return {
+    kind: "update",
+    mark: failed === null ? `outdated:${machine.min_runtime_version}` : `failed:${state?.started_at ?? ""}`,
+    style: UPDATE_STYLES.failed,
+    text: textOf(lines, t),
+    record: { lines, targets },
+    detail: (
+      <>
+        {pressable ? <UpdateButton machine={machine} {...button} /> : null}
+        {!pressable || problem?.manual === true ? steps : null}
+      </>
+    ),
+  };
+}
+
+/** 更新のまとめの出どころ。PC の ID と重ならない */
+export const UPDATE_GROUP_SCOPE = "runtime-update";
+
+type Calm = { machine: Machine; state: State };
+// 対処が要らない更新（進んでいるか、終わったばかり）。失敗と、手での更新が要る PC は入らない
+const calmOf = (machine: Machine, now: number): Calm[] => {
+  const state = machine.runtime_update?.state ?? null;
+  return state !== null && (stageOf(state) !== null || (!machine.runtime_outdated && isJustDone(state, now))) ? [{ machine, state }] : [];
+};
+
+/** 同じバージョンへ更新している PC と、そのまとめのメッセージ */
+type UpdateGroup = { machineIds: ReadonlySet<string>; message: SystemMessage };
+
+/**
+ * 対処が要らない更新を、入れるバージョンごとに 1 つにまとめる。まとめに並べるのは shows の PC だけで、2 台に満たなければ quiet にする。
+ * machines には全部の PC を渡す。どれかの更新が続く間はまとめがあるので、閉じたことを忘れない
+ */
+export function updateGroups(machines: readonly Machine[], shows: (machineId: string) => boolean, { t, now }: I18n): readonly UpdateGroup[] {
+  const calm = machines.flatMap((machine) => calmOf(machine, now()));
+  return [...new Set(calm.map(({ state }) => state.version))].map((version) => {
+    const all = calm.filter(({ state }) => state.version === version);
+    const rows = all.filter(({ machine }) => shows(machine.machine_id));
+    const underway = rows.filter(({ state }) => stageOf(state) !== null);
+    const since = underway.map(({ state }) => state.started_at).toSorted()[0];
+    const title: MessageLine = { key: since === undefined ? "local.runtimeUpdate.group.done" : "local.runtimeUpdate.group.underway", values: { count: rows.length } };
+    const message: SystemMessage = {
+      scope: UPDATE_GROUP_SCOPE,
+      kind: `update:${version}`,
+      // 段階が進んでも PC が加わっても、同じ出来事のままにする
+      mark: version,
+      style: since === undefined ? UPDATE_STYLES.succeeded : "progress",
+      title: textOf([title], t),
+      text: rows.map(({ machine, state }) => t("local.runtimeUpdate.group.row", { name: machine.name, stage: stageText(machine, state, t) })).join("\n"),
+      // PC ごとの行は今の言語の文を差し込むので残さず、どの PC かだけを残す
+      record: { title, lines: [], targets: rows.map(({ machine }) => ({ machine_id: machine.machine_id })) },
+      ...(since === undefined ? {} : { detail: <WorkingNote since={since} /> }),
+      quiet: rows.length < 2,
+    };
+    return { machineIds: new Set(all.map(({ machine }) => machine.machine_id)), message };
+  });
+}
+
+// まとめの 1 行に出す今の段階。まだつながらない PC は、始まる条件だけを言う
+function stageText(machine: Machine, state: State, t: I18n["t"]): string {
+  const stage = stageOf(state);
+  if (stage === null) return t("local.runtimeUpdate.done", { version: displayVersion(machine.runtime_version ?? state.version) });
+  return isWaiting(machine, state) ? t("local.runtimeUpdate.offline") : t(stage.key, { version: displayVersion(state.version) });
+}
+
+const linesOf = (...lines: readonly (MessageLine | null)[]): readonly MessageLine[] => lines.filter((line) => line !== null);
+const textOf = (lines: readonly MessageLine[], t: I18n["t"]): string => lines.map(({ key, values }) => t(key, values)).join("\n");

@@ -7,18 +7,29 @@ import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { createClock } from "@nd-factory/core/clock";
 import { ndApprovalsCommand } from "./approvals-preview.ts";
+import { ndSecretCheckCommand } from "./secret-check.ts";
 import { ndSecretTransferCommand } from "./secret-transfer-plans.ts";
+import { ndSessionMessageCommand } from "./session-messages.ts";
+import { ndSettingsCommand } from "./setting-plans.ts";
 import { ndStorageCommand } from "./storage-asks.ts";
 import { sessionDockerfileCommand } from "./session-dockerfile-check.ts";
+import { onboardingCommand } from "./onboarding-command.ts";
 import { collectCommand, collectDevCommand, collectUserCommand, createCollectorContext, createDockerRunner, DEV_RELAY_DIR, RELAY_ROOT, type RunAsUser } from "./collect.ts";
 import { createIsolatedDockerRunner } from "./docker-config.ts";
-import { type PcStopDeps, quitMachine, startMachine, stopMachine } from "./pc-stops.ts";
+import { finishQuit, type PcStopDeps, QUIT_COMMAND, quitMachine, startMachine, stopMachine } from "./pc-stops.ts";
 import { devContainersCommand, devContainersInputCommand } from "./dev-containers.ts";
+import { browserPortCommand } from "./browser-port.ts";
+import { sessionCarryCommand } from "./session-carry.ts";
+import { sessionCarryRestoreCommand } from "./session-carry-restore.ts";
 import { editorFilesCommand } from "./editor-files.ts";
-import { githubGateCommand } from "./github-links.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
-import { disableService, enableService, installCommand, uninstallCommand } from "./install.ts";
+import { deleteRegistration, type RemovalStepsDeps, detachMachine, exportRootOf, finishDetach, REMOVAL_COMMAND } from "./detach.ts";
+import { serviceFilePath } from "./own-service.ts";
+import { disableService, enableService, installCommand, removeService, restartCommand, restartServiceCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
+import { ndBrowserCommand } from "./nd-browser.ts";
+import { ndFeatureUsageCommand } from "./feature-usage.ts";
+import { loadSigner } from "./keystore.ts";
 import { registerCommand } from "./register.ts";
 import { runCommand } from "./run.ts";
 import { endForRestart, EXIT_RESTART, WATCH_COMMAND, WATCH_RELOAD, watchUpdate } from "./runtime-update.ts";
@@ -27,7 +38,7 @@ import { ndDocCommand } from "./shared-documents.ts";
 import { readState, sleep, stateDir } from "./state.ts";
 import { statuslineCommand } from "./statusline.ts";
 import { createReserve } from "./storage-reserve.ts";
-import { pcOsOf } from "./storage.ts";
+import { pcOsOf } from "./storage-target.ts";
 import { createOsNotifier } from "./os-notice.ts";
 import { startPowerWatch } from "./power-watch.ts";
 import { createCommandRunner, createStreamRunner } from "./command.ts";
@@ -51,19 +62,22 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   register --api <URL> [--distribution-key <フィンガープリント>] [--yes]
                                              登録トークンを標準入力で受け、最初のハートビートを送る
   run                                        常駐して、コンテナの中の会話をフロントへ送る（常駐サービスが実行する）
-  status [--json]                            登録・常駐・一時停止・セッション・収集コンテナの状態を出す
+  status [--json]                            登録・常駐・送信の一時停止・セッション・収集コンテナの状態を出す
   pause                                      PC 全体で会話を送るのを止める（ハートビートだけを送る。セッションは動き続ける。止めるには stop）
   resume                                     送るのを再開する（止めていた間の会話は送らない）
   stop [--now]                               このPC を休ませる。全セッションを区切りまで進めてから止め、nd-factory のコンテナをすべて止める
                                              （--now は区切りと Git の書き込みを待たずに今すぐ止める）
   quit [--now]                               nd-factory を終了する。stop と同じに止めた後、常駐サービスも止め、PC の起動で起きないようにする
+  detach                                     このPC を切り離す。stop と同じに止め、残っている変更を push するか書き出すか捨てるかを選んでから、
+                                             PC の登録を解除し、nd-factory のコンテナ・ボリューム・ログイン・常駐サービス・端末キーを PC から削除する
   start                                      休ませた PC と、終了した nd-factory を戻す
+  restart                                    動いているセッションを止めずに、常駐サービスだけを再起動する
   install [--yes]                            常駐サービスとしてインストールする。前のバージョンが PC に追加した hook はアンインストールする
   uninstall [--yes] [--purge]                常駐サービスをアンインストールする（--purge は状態ディレクトリも削除する）
   dev-containers [add <名前>]                 自分で作成したコンテナのうちフロントに出すものと、出さないコンテナを理由と一緒に出す（コンテナの中も確認し直す）
                                              （add は、自分のものと確認できないコンテナを自分のコンテナとして追加する）
   dev-containers input <on|off>              自分で作成したコンテナの会話への、フロントからの送信と回答を許可する・止める（既定は off）
-  hook-install                               セッションのコンテナの中で、Claude Code の hook と statusLine をインストールする（これから始める会話を画面と連携する）
+  hook-install                               セッションのコンテナの中で、Claude Code の hook と statusLine をインストールする（これから始める会話をフロントと連携する）
   hook-uninstall                             Claude Code の hook と statusLine をアンインストールする
   hook [wait]                                会話の様子を nd ランタイムへ知らせ、フロントからの回答とメッセージを受け取る（Claude Code の hook が実行する）
   statusline                                 モデル・使用率・料金を端末に 1 行で出し、フロントへ送るファイルに書く（Claude Code の statusLine が実行する）
@@ -71,12 +85,19 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   nd-approvals                               コンテナの中で、nd ランタイムがフロントへ送る承認の行を 1 行ずつ出す（コンテナの中の nd-approvals が実行する）
   nd-approvals answer|escalate|withdraw      コンテナの中で、オーガナイザーがワーカーとレフェリーの依頼を捌く（自分で回答する・人へ出す・取り下げる）
   nd-approvals stats [--days <日数>]          コンテナの中で、捌きの控えから捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す
-  nd-secret-transfer scan|candidates|plan     「ndf-home」のコンテナの中で、PC の認証情報の候補を読み、転送の案を出す（確定はブラウザーで本人が行う）
+  nd-secret-transfer scan|candidates|plan     「ndf-home」のコンテナの中で、PC の認証情報の候補を読み、選んだものをシークレットに登録する（ミッションのセッションのほかでは、確定をブラウザーで本人が行う）
+  nd-settings show|plan                      ミッションのセッションのコンテナの中で、今の設定を読み、本人が確定する変更の案を出す（確定はブラウザーで本人が行う）
+  nd-session-message S<番号> --name <名前>    セッションのコンテナの中で、標準入力の文を、別のセッションのオーガナイザーへ送る
+  nd-feature-usage [<ファイル>]               セッションのコンテナの中で、機能の使われ方を出し、使われ方の少ない機能の名前をファイルに書く（SaaS オーナーの PC だけ）
+  nd-browser connect|status|close            セッションのコンテナの中で、利用者の PC の Chrome への接続を頼む・接続先の URL を出す・切る（接続の許可は本人がブラウザーで行う）
   nd-storage removed|kept <候補> --reason <理由>
                                              コンテナの中で、オーガナイザーがストレージの片付けの依頼に、消したもの・残したものを返す
   session-dockerfile [<ファイル>]             コンテナの中で、プロジェクトの Dockerfile（既定は .ndf/session.Dockerfile）に、組み立ての前と同じ守りの検査を掛ける
-  editor-files <作業場所>                     コンテナの中で、エディターのファイルの操作を標準入出力で受ける（nd ランタイムが docker exec で実行する）
-  github-gate                                ミッションのセッションのコンテナの中で、git と gh の要求を受けて nd ランタイムへ渡す（nd ランタイムが docker exec で実行する）
+  onboarding start|next|answer|finish|repository|draft|issue|session  ミッションのセッションのコンテナの中で、オンボーディングの回答を requirements.md に書き、次の質問を出す。repository は非公開のリポジトリを、issue は最初の Issue を、session は開発のセッションを 1 つだけ作成する。draft は要件の案をカードに出す
+  editor-files <作業場所>                     コンテナの中で、主リポジトリの作業場所とサブリポジトリの clone の、エディターのファイルの操作を標準入出力で受ける（nd ランタイムが docker exec で実行する）
+  browser-port <接続の ID>                    コンテナの中で、PC の Chrome と接続する CDP の口を開く（nd ランタイムが docker exec で実行する）
+  session-carry <コピーの事実>                一時のコンテナの中で、再開用のコピーの中身をまとめる（nd ランタイムが docker exec で実行する）
+  session-carry-restore <受け取る分>          コンテナの中で、標準入力で受けた再開用のコピーを作業場所へ戻す（nd ランタイムが docker exec で実行する）
   collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
   --version                                  バージョンを出す`;
 
@@ -170,7 +191,7 @@ const COMMANDS = new Map<string, Command>([
     "collect",
     async (rest, io, deps) => {
       // 収集コンテナの中で docker exec から root で呼ばれる。状態ディレクトリ・端末キー・token に触れない
-      // `--dev` は画面から表示を始めた開発コンテナの中で root で、`--user-root` はそこから Claude Code の利用者で呼ばれる（使い方には出さない）
+      // `--dev` はフロントから表示を始めた開発コンテナの中で root で、`--user-root` はそこから Claude Code の利用者で呼ばれる（使い方には出さない）
       const args = parseOrNull(rest, { dev: { type: "boolean" }, "user-root": { type: "string" } }, io);
       if (args === null) return EXIT_USAGE;
       const stdout = deps.stdout ?? process.stdout;
@@ -185,7 +206,6 @@ const COMMANDS = new Map<string, Command>([
       return await collectCommand(root, io.stdin, stdout);
     },
   ],
-  ["github-gate", noArgs(async (io, deps) => await githubGateCommand(io.stdin, deps.stdout ?? process.stdout))],
   [
     "install",
     async (rest, io) => {
@@ -283,11 +303,47 @@ const COMMANDS = new Map<string, Command>([
   ],
   ["stop", stopping(stopMachine)],
   ["quit", stopping(quitMachine)],
+  // フロントからの終了で、常駐が終わる前に自分で起こす（使い方には出さない）
+  [
+    QUIT_COMMAND,
+    noArgs(async (io) => {
+      const deps = await pcStopDepsOrNull(io);
+      return deps === null ? EXIT_FAILURE : await finishQuit(deps, createOsNotifier(await pcOsOf(io.platform), (command) => createCommandRunner(command)));
+    }),
+  ],
+  [
+    "detach",
+    noArgs(async (io) => {
+      const deps = await pcStopDepsOrNull(io);
+      if (deps === null) return EXIT_FAILURE;
+      return await detachMachine({ ...deps, ...removalDeps(io, deps.dir), interactive: io.interactive, ask: io.ask, exportRoot: exportRootOf(io.home), pcName: hostname() });
+    }),
+  ],
+  // フロントからの切り離しで、常駐が終わる前に自分で起こす（使い方には出さない）
+  [
+    REMOVAL_COMMAND,
+    noArgs(async (io) => {
+      const deps = await pcStopDepsOrNull(io);
+      if (deps === null) return EXIT_FAILURE;
+      const notify = createOsNotifier(await pcOsOf(io.platform), (command) => createCommandRunner(command));
+      return await finishDetach({ ...deps, ...removalDeps(io, deps.dir), exportRoot: exportRootOf(io.home), notify, restartService: async () => await io.exec(...restartCommand(io.platform, io.uid)) });
+    }),
+  ],
   [
     "start",
     noArgs(async (io) => {
       const deps = await pcStopDepsOrNull(io);
       return deps === null ? EXIT_FAILURE : await startMachine(deps);
+    }),
+  ],
+  [
+    "restart",
+    noArgs(async (io) => {
+      const restartedFrom = createClock().epochMs();
+      // Ctrl+C を受けても、置いた印を消してから終わる
+      const code = await withStopSignal(async () => await restartServiceCommand(io));
+      if (code !== 0) return code;
+      return (await confirmServiceReached(stateDirOf(io), restartedFrom, io)) ? 0 : EXIT_FAILURE;
     }),
   ],
   ["pause", noArgs(async (io) => await pauseCommand(stateDirOf(io), io))],
@@ -309,6 +365,11 @@ const COMMANDS = new Map<string, Command>([
   ["nd-doc", async (rest, io) => await ndDocCommand(rest, io)],
   ["nd-approvals", async (rest, io, deps) => await ndApprovalsCommand(rest, io, undefined, deps.relayRoot)],
   ["nd-secret-transfer", async (rest, io, deps) => await ndSecretTransferCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
+  ["nd-settings", async (rest, io, deps) => await ndSettingsCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
+  ["nd-secret-check", async (rest, io) => await ndSecretCheckCommand(rest, io)],
+  ["nd-session-message", async (rest, io, deps) => await ndSessionMessageCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
+  ["nd-feature-usage", async (rest, io, deps) => await ndFeatureUsageCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
+  ["nd-browser", async (rest, io, deps) => await ndBrowserCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   ["nd-storage", async (rest, io, deps) => await ndStorageCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   [
     "session-dockerfile",
@@ -320,6 +381,7 @@ const COMMANDS = new Map<string, Command>([
       return await sessionDockerfileCommand(rest[0], io);
     },
   ],
+  ["onboarding", async (rest, io) => await onboardingCommand(rest, io)],
   [
     "editor-files",
     async (rest, io, deps) => {
@@ -331,11 +393,44 @@ const COMMANDS = new Map<string, Command>([
       return await editorFilesCommand(root, process.stdin, deps.stdout ?? process.stdout);
     },
   ],
+  [
+    "browser-port",
+    async (rest, io, deps) => {
+      const [connectionId] = rest;
+      if (connectionId === undefined || rest.length !== 1) {
+        io.err("browser-port <接続の ID> の形で実行してください");
+        return EXIT_USAGE;
+      }
+      return await browserPortCommand(connectionId, io.stdin, deps.stdout ?? process.stdout);
+    },
+  ],
+  [
+    "session-carry",
+    async (rest, io, deps) => {
+      const [facts] = rest;
+      if (facts === undefined || rest.length !== 1) {
+        io.err("session-carry <コピーの事実の JSON> の形で実行してください");
+        return EXIT_USAGE;
+      }
+      return await sessionCarryCommand(facts, { work: "/work", relayRoot: deps.relayRoot ?? RELAY_ROOT }, io.out);
+    },
+  ],
+  [
+    "session-carry-restore",
+    async (rest, io, deps) => {
+      const [request] = rest;
+      if (request === undefined || rest.length !== 1) {
+        io.err("session-carry-restore <受け取る分の JSON> の形で実行してください");
+        return EXIT_USAGE;
+      }
+      return await sessionCarryRestoreCommand(request, { work: "/work", relayRoot: deps.relayRoot ?? RELAY_ROOT }, io.stdin, io.out);
+    },
+  ],
   ["hook-install", noArgs(async (io, deps) => await hookInstallCommand(io, deps.relayRoot))],
   ["hook-uninstall", noArgs(async (io, deps) => await hookUninstallCommand(io, deps.relayRoot))],
 ]);
 
-/** `stop`・`quit`・`start` が使う部品。登録していなければ理由を出して null。Docker は、常駐がセッションに使うのと同じ専用の設定で打つ */
+/** `stop`・`quit`・`start`・`detach` が使う部品。登録していなければ理由を出して null。Docker は、常駐がセッションに使うのと同じ専用の設定で打つ */
 async function pcStopDepsOrNull(io: Io): Promise<PcStopDeps | null> {
   const dir = stateDirOf(io);
   const machineId = (await readState(dir))?.machine_id;
@@ -346,6 +441,19 @@ async function pcStopDepsOrNull(io: Io): Promise<PcStopDeps | null> {
   const clock = createClock();
   const collectorName = createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs")).name;
   return { dir, machineId, collectorName, docker: createIsolatedDockerRunner(dir, io.env, io.home), reserveReady: createReserve({ dir }).verified, disableService: async () => await disableService(io), enableService: async () => await enableService(io), out: io.out, now: clock.epochMs, wait: sleep };
+}
+
+/** `detach` と、残りを消すプロセスが、PC から消すのに使う部品 */
+function removalDeps(io: Io, dir: string): Pick<RemovalStepsDeps, "reserve" | "serviceFile" | "removeService" | "deleteRegistration"> {
+  return {
+    reserve: createReserve({ dir }),
+    serviceFile: serviceFilePath(io),
+    removeService: async () => await removeService(io, dir),
+    deleteRegistration: async () => {
+      const keyStorage = (await readState(dir))?.key_storage;
+      return keyStorage !== undefined && (await deleteRegistration({ dir, version: ND_RUNTIME_VERSION, signer: loadSigner(keyStorage, dir, {}) }, sleep));
+    },
+  };
 }
 
 /** SIGINT・SIGTERM で、後始末をしてから終わらせる（`run` はロックを解いて WebSocket を閉じ、hook は問いを閉じる）。`run` は、合図の種類（signal.reason）で OS の終了を見分ける */

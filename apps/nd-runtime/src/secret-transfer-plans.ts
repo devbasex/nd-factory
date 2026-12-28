@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { SECRET_PLAN_REFUSALS, type SecretTransferPlanOutcome } from "@nd-factory/contracts/machine-endpoint";
+import type { SecretTransferPlanOutcome } from "@nd-factory/contracts/machine-endpoint";
 import { SECRET_PLAN_NOTE_MAX, SECRET_TRANSFER_ENTRIES_MAX, type SecretTransferPlanEntry, secretTransferPlanEntry } from "@nd-factory/contracts/rows/local";
 import { secretDelivery, secretName } from "@nd-factory/contracts/rows/secrets";
 import { SECRET_CANDIDATES_MAX, type SecretCandidate, secretCandidate } from "@nd-factory/contracts/secret-sources";
@@ -9,16 +9,15 @@ import { idOf } from "@nd-factory/contracts/ids";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
-import { NOT_DELIVERED, readRelayRequests, relayAndWait, type RelayWait, writeRelayResult } from "./approval-triages.ts";
+import { createRelayQueue, NOT_DELIVERED, type RelayReading, type RelayResultJobs, relayRequestsOf, relayAndWait, type RelayWait } from "./approval-triages.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { readJsonFile } from "./questions.ts";
-import type { SessionPlace } from "./session-approvals.ts";
 import { writeFileAtomic } from "./state.ts";
 
 // 相談しながら送る（docs/nd-factory/secret-transfer.md の「相談しながら送る」）。「ndf-home」のセッションの中の `nd-secret-transfer` は、
-// 候補を読むこと（scan・candidates）と案を書くこと（plan）だけができ、確定と値を扱う下位のコマンドを持たない。コンテナはマシンの鍵を持たないので、
+// 候補を読むこと（scan・candidates）と、送るものを出すこと（plan）だけができ、値を扱う下位のコマンドを持たない。ミッションのセッションでは、plan がその場で転送を始める。コンテナはマシンの鍵を持たないので、
 // nd-approvals の返しと同じく共有の場所（`/nd-relay/<コンテナ>/secret-transfers/`）へ依頼を書き、nd ランタイムが PC で探して API へ送り、結果を書き戻す。
 // 候補は名前・種類・場所・大きさ・推す扱いだけで、値はどこにも読まない。「ndf-home」のセッションでなければ、API が断り、候補を返さない
 
@@ -36,12 +35,12 @@ type SecretPlanRequest = z.infer<typeof requestFile>;
 export type PlacedSecretPlan = SecretPlanRequest & { readonly container_id: string };
 
 /**
- * 結果のファイル。scanned は探した候補、planned は案を受けた、refused は API か nd ランタイムが断った（scan_first は、先に探していない）、failed は送れなかった
+ * 結果のファイル。scanned は探した候補、planned は確定を待つ案を受けた、transferred は転送を始めた、refused は API か nd ランタイムが断った（scan_first は、先に探していない。index は断られた行の番号）、failed は送れなかった
  */
 const resultFile = z.discriminatedUnion("result", [
   z.strictObject({ result: z.literal("scanned"), candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX) }),
-  z.strictObject({ result: z.literal("planned") }),
-  z.strictObject({ result: z.literal("refused"), reason: z.enum([...SECRET_PLAN_REFUSALS, "scan_first"]) }),
+  z.strictObject({ result: z.enum(["planned", "transferred"]) }),
+  z.strictObject({ result: z.literal("refused"), reason: z.string(), index: z.int().min(0).optional() }),
   z.strictObject({ result: z.literal("failed"), text: z.string().max(2_000) }),
 ]);
 export type SecretPlanOutcome = z.infer<typeof resultFile>;
@@ -54,9 +53,12 @@ const USAGE = `使い方:
   nd-secret-transfer candidates
       最後に探した候補を、もう一度出す
   nd-secret-transfer plan --file <案の JSON>
-      転送の案を出す。案は {"entries": [{"candidate": <候補の番号>, "note": <理由の 1 文>, "name"?: <登録する名前>,
+      選んだ候補をシークレットに登録する。ミッションのセッションでは、確定を待たずにすぐ PC が値を読んで登録する。
+      ほかの「ndf-home」のセッションでは案になり、利用者がブラウザーの「PC から転送」で読んで確定したときだけ送る。
+      案の JSON は {"entries": [{"candidate": <候補の番号>, "note": <理由の 1 文>, "name"?: <登録する名前>,
       "delivery"?: "ask" | "always", "project_ids"?: [<渡すプロジェクトの ID>], "team_id"?: <チームの置き場の ID>, "replace"?: <同じ名前を置き換えるか>}]}。
-      指せるのは推す扱いが copy の候補だけ。案は何も送らない。利用者がブラウザーの「PC から転送」で案を読んで確定したときだけ、PC が値を送る
+      project_ids には、利用者が見られるどのプロジェクトも書ける（team_id を書いた行では、そのチームのプロジェクト）。省くと、プロジェクトのセッションには渡らない。
+      指せるのは推す扱いが copy の候補だけ。ツールの名前でも置き換えでもない行では、note がシークレットの用途になる。1 行でも断られたら何も送らない
 使えるのは「ndf-home」のセッションだけです。値（token・パスワード・確認コード）を会話に貼るよう利用者に頼まないでください。
 パスワードと確認コードが要るログインは、このセッションのターミナルで利用者に打ってもらいます`;
 
@@ -106,12 +108,24 @@ function candidateLines(candidates: readonly SecretCandidate[]): string[] {
   return candidates.map((c, i) => [String(i), c.advice, c.name ?? `(${c.tool ?? "名前なし"})`, c.kind, c.location, c.bytes === null ? "-" : `${c.bytes}B`, c.reason, c.selected ? "推す" : "-"].join("\t"));
 }
 
-const REFUSAL_TEXTS: Readonly<Record<Extract<SecretPlanOutcome, { result: "refused" }>["reason"], string>> = {
+const SCAN_FIRST = "nd ランタイムが、このセッションで探した候補を持っていません。先に nd-secret-transfer scan を打ってください";
+const REFUSAL_TEXTS: Readonly<Record<string, string>> = {
   not_solo: "このセッションは「ndf-home」のセッションではないので、PC の認証情報を扱えません",
   not_found: "このセッションが動いていると、サーバーで確かめられませんでした",
   not_copyable: "案が、推す扱いが copy でない候補を指しています。nd-secret-transfer scan でもう一度探してください",
-  scan_first: "nd ランタイムが、このセッションで探した候補を持っていません。先に nd-secret-transfer scan を打ってください",
+  scan_first: SCAN_FIRST,
+  runtime_outdated: "この PC の nd ランタイムが転送を扱えません。更新するよう利用者に伝えてください",
+  role_insufficient: "利用者がチームの持ち主ではないので、チームの置き場に登録できません",
+  name_taken: "同じ名前のシークレットがあります。置き換えるなら replace を true に、別に登録するなら name を変えてください",
+  name_not_allowed: "シークレットに登録できない名前です",
+  cloud_key_not_allowed: "長く使えるクラウドのキーは登録できません",
+  description_looks_secret: "note に秘密の値の形の文字があります。値を書かずに用途だけを書いてください",
 };
+/** 断られた理由の文。index があれば、どの行かを付ける。行の not_found は、置き場か渡すプロジェクトのもの */
+function refusalText({ reason, index }: Extract<SecretPlanOutcome, { result: "refused" }>): string {
+  const text = index !== undefined && reason === "not_found" ? "置き場か渡すプロジェクトが見つからないか、利用者が登録できません" : (REFUSAL_TEXTS[reason] ?? `サーバーが断りました（${reason}）`);
+  return index === undefined ? text : `entries[${index}]: ${text}。何も送っていません`;
+}
 
 type PlanCommandDeps = RelayWait & { relayRoot?: string };
 
@@ -144,7 +158,7 @@ export async function ndSecretTransferCommand(args: readonly string[], io: Io, d
   if (action === "candidates") {
     const candidates = await last();
     if (candidates === null) {
-      io.err(REFUSAL_TEXTS.scan_first);
+      io.err(SCAN_FIRST);
       return 1;
     }
     for (const line of candidateLines(candidates)) io.out(line);
@@ -155,7 +169,7 @@ export async function ndSecretTransferCommand(args: readonly string[], io: Io, d
   else {
     const candidates = await last();
     if (candidates === null) {
-      io.err(REFUSAL_TEXTS.scan_first);
+      io.err(SCAN_FIRST);
       return 1;
     }
     let raw: unknown;
@@ -182,13 +196,16 @@ export async function ndSecretTransferCommand(args: readonly string[], io: Io, d
       await writeFileAtomic(lastPath, JSON.stringify(outcome.candidates), 0o600);
       io.out("番号\t推す扱い\t名前\t種類\t場所\t大きさ\t理由\t初めに選ぶか");
       for (const line of candidateLines(outcome.candidates)) io.out(line);
-      io.out("値（token・パスワード・確認コード）を会話に貼るよう利用者に頼まないでください。案は nd-secret-transfer plan --file <案の JSON> で出します（nd-secret-transfer --help）");
+      io.out("値（token・パスワード・確認コード）を会話に貼るよう利用者に頼まないでください。送るものは nd-secret-transfer plan --file <案の JSON> で出します（nd-secret-transfer --help）");
       return 0;
     case "planned":
       io.out("案を出しました。利用者に、ブラウザーの「設定 > アカウント > シークレット > PC から転送」で案を読んで確定するよう伝えてください。確定するまで何も送りません");
       return 0;
+    case "transferred":
+      io.out("転送を始めました。この PC が値を読んで登録します。登録できたかは、ブラウザーの「設定 > アカウント > シークレット > PC から転送」で行ごとに見られます");
+      return 0;
     case "refused":
-      io.err(REFUSAL_TEXTS[outcome.reason]);
+      io.err(refusalText(outcome));
       return 1;
     case "failed":
       io.err(`送れませんでした: ${outcome.text}`);
@@ -198,14 +215,14 @@ export async function ndSecretTransferCommand(args: readonly string[], io: Io, d
 
 // ---- nd ランタイムの側 ----
 
-/** コンテナの中の、まだ結果の無い依頼。読めなければ空 */
-export async function readSecretPlanRequests(place: SessionPlace, signal?: AbortSignal): Promise<PlacedSecretPlan[]> {
-  return (await readRelayRequests(place, PLANS_DIR, requestFile, signal)).map((item) => ({ ...item, container_id: place.container_id }));
+/** 読んだもののうち、まだ結果の無い依頼 */
+export function secretPlanRequestsOf(reading: RelayReading): PlacedSecretPlan[] {
+  return relayRequestsOf(reading, PLANS_DIR, requestFile).map((item) => ({ ...item, container_id: reading.container_id }));
 }
 
 /** 結果をコンテナの中へ書き戻す。書けなければ偽 */
-export async function writeSecretPlanOutcome(place: SessionPlace, requestId: string, outcome: SecretPlanOutcome, signal?: AbortSignal): Promise<boolean> {
-  return await writeRelayResult(place, PLANS_DIR, requestId, outcome, signal);
+export async function writeSecretPlanOutcome(jobs: RelayResultJobs, sessionId: string, requestId: string, outcome: SecretPlanOutcome): Promise<boolean> {
+  return await jobs.write_relay_result({ session_id: sessionId, dir: PLANS_DIR, request_id: requestId, outcome });
 }
 
 /** API へ送る 1 回。session_id はコンテナ（セッション）の ID */
@@ -216,17 +233,9 @@ export type PlanSend = { readonly session_id: string; readonly candidates: reado
  * 同じ依頼を 2 回送らない
  */
 export function createSecretPlanQueue(scan: () => Promise<SecretCandidate[]>) {
-  let queue: PlacedSecretPlan[] = [];
-  const done = new Set<string>();
   const scanned = new Map<string, SecretCandidate[]>();
   return {
-    /** 読めた依頼を足す。新しく足したものがあれば真 */
-    add(found: readonly PlacedSecretPlan[]): boolean {
-      const added = found.filter((item) => !done.has(item.request_id) && !queue.some((q) => q.request_id === item.request_id));
-      queue = [...queue, ...added];
-      return added.length > 0;
-    },
-    next: (): PlacedSecretPlan | null => queue[0] ?? null,
+    ...createRelayQueue<PlacedSecretPlan>(),
     /**
      * 依頼 1 件の送るもの。探す依頼は、ここで PC の決めた場所を読む。案の依頼で、そのコンテナで探した候補が無ければ、送らずに断る結果
      */
@@ -241,15 +250,11 @@ export function createSecretPlanQueue(scan: () => Promise<SecretCandidate[]>) {
     },
     /** API の結果をコンテナへ書く結果にする。探した候補は、受けられたときだけ覚える */
     outcomeOf(item: PlacedSecretPlan, candidates: SecretCandidate[], result: SecretTransferPlanOutcome): SecretPlanOutcome {
-      if (result.result === "refused") return { result: "refused", reason: result.reason };
+      if (result.result === "refused") return result;
+      if (result.result === "transferred") return { result: "transferred" };
       if (item.action === "plan") return { result: "planned" };
       scanned.set(item.container_id, candidates);
       return { result: "scanned", candidates };
-    },
-    /** 結果を書き終えた依頼を外す */
-    settle(item: PlacedSecretPlan): void {
-      done.add(item.request_id);
-      queue = queue.filter((q) => q.request_id !== item.request_id);
     },
   };
 }

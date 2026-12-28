@@ -5,15 +5,17 @@ import type { Readable, Writable } from "node:stream";
 import { collectRequest, collectResponse, type CollectRequest, type CollectResponse, type MessageState, type SessionMessage } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, containerId } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
+import { z } from "zod";
 import { createCommandRunner, type CommandResult, type CommandRunner } from "./command.ts";
 import { endOfLog, hasLanded } from "./message-landing.ts";
 import { type ImageFile, pruneImages, putImage } from "./message-images.ts";
-import { handedMessage, listMessages, messagesDir, putMessage } from "./messages.ts";
+import { cancelMessage, handedMessage, listMessages, messagesDir, putMessage } from "./messages.ts";
 import { listQuestions, putAnswer, type QuestionAnswer } from "./questions.ts";
 import { parseProcStat } from "./processes.ts";
 import { listChangedLogs, type LogProbe } from "./pause-ranges.ts";
 import { checkTranscriptPath, isSkipped, listSessions, listSubagents, readStatusFile, statusPath, type SessionNotice } from "./sessions.ts";
 import { isErrno } from "./state.ts";
+import { RpcRefusal, RpcUnanswered } from "./rpc-peer.ts";
 import { readChunk, sha256Hex, tailDigest } from "./tail.ts";
 
 // 開発コンテナの会話ログを集める部分（設計書の決定 13・23・24）。
@@ -35,7 +37,7 @@ const SWEEP_AFTER_DAYS = 30;
 /** 後片付けの間隔（ミリ秒） */
 export const SWEEP_EVERY_MS = 86_400_000;
 
-// 画面から表示を始めた開発コンテナに置くもの（dev-container-relay.ts が置く）。配布物と同じディレクトリに並べる
+// フロントから表示を始めた開発コンテナに置くもの（dev-container-relay.ts が置く）。配布物と同じディレクトリに並べる
 /** コンテナの ID のファイル */
 export const DEV_CONTAINER_ID_FILE = "container-id";
 /** 共有ディレクトリの親。`<動かした利用者の番号>/<コンテナの ID>/` を、hook が作る */
@@ -45,6 +47,8 @@ export const PROJECTS_LINKS = "projects-links";
 
 const DAY_MS = 86_400_000;
 const CONTAINER_JSON_MAX_BYTES = 4_096;
+/** セッションの共有ディレクトリから 1 回に読むファイルの上限。引継ぎ文書の写し（64 KB が 16 個）は、JSON の書き方で膨らんでも収まる */
+const RELAY_FILE_MAX_BYTES = 8 * 1_048_576;
 const ACCOUNT_NAME_PATTERN = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 
 export type DockerResult = CommandResult;
@@ -68,13 +72,22 @@ export type CollectPart = {
   open(): boolean;
   /** 収集コンテナを置き換え終えたか。通り道が切れている間は、収集コンテナが無いことを「使っていない」とみなさない */
   replaced(): boolean;
-  /** `collectRequest` を 1 つ頼む。形は呼ぶ側が確かめる。失敗は投げる */
-  collect(request: CollectRequest): Promise<unknown>;
+  /** 置き換えた後で、起動の直後か、コンテナの部分の入れ替えのために、通り道が開くのを待っているか。開けなかった・切れた後と、待ちすぎた後は偽 */
+  opening(): boolean;
+  /** `collectRequest` を 1 つ頼む。結果の形は確かめてある。失敗は投げる */
+  collect(request: CollectRequest): Promise<CollectResponse>;
 };
 
 export type Cursor = Extract<CollectRequest, { op: "collect" }>["cursors"][number];
 export type CollectResult = Extract<CollectResponse, { op: "collect" }>;
-export type CollectorUnavailable = "not_running" | "docker_unavailable" | "not_used";
+/** `opening` は、通り道が開くのを待っている（異常ではない）。サーバーへは送らない（run/heartbeat.ts） */
+export type CollectorUnavailable = "not_running" | "docker_unavailable" | "not_used" | "opening";
+/**
+ * 集められなかった理由の種類（ログに残す）。stopped は収集コンテナが止まっている、not_open は通り道が開いていない、timed_out は時間切れ、refused は断られた、
+ * output は応答の形の違い、mkdir・cp・exec は収集コンテナで打ったコマンドの失敗、error はほか（待つ間に通り道が切れた、など）
+ */
+type CollectFailure = "stopped" | "not_open" | "timed_out" | "refused" | "output" | "mkdir" | "cp" | "exec" | "error";
+export type CollectUnavailable = { unavailable: Exclude<CollectorUnavailable, "not_running"> } | { unavailable: "not_running"; failure: CollectFailure };
 
 export function createCollectorContext(docker: DockerRunner, env: NodeJS.ProcessEnv, bundlePath: string): CollectorContext {
   const name = env.ND_RUNTIME_COLLECTOR;
@@ -84,20 +97,21 @@ export function createCollectorContext(docker: DockerRunner, env: NodeJS.Process
 /** 本物の実行器。利用者の Docker の設定（context）をそのまま使う */
 export const createDockerRunner = (): DockerRunner => createCommandRunner("docker");
 
-/** 収集コンテナの状態。`docker inspect` が「無い」なら not_used、止まっていれば not_running、`docker` を呼べなければ docker_unavailable */
-async function inspectCollector(ctx: CollectorContext): Promise<"running" | CollectorUnavailable> {
-  if (ctx.part?.open() === true) return "running";
+/** 収集コンテナを使えない理由。使えれば null。`docker inspect` が「無い」なら not_used（置き換えた後なら opening か not_running）、止まっていれば not_running、`docker` を呼べなければ docker_unavailable */
+async function inspectCollector(ctx: CollectorContext): Promise<CollectUnavailable | null> {
+  if (ctx.part?.open() === true) return null;
   let result: DockerResult;
   try {
     result = await ctx.docker(["inspect", "--format", "{{.State.Running}}", ctx.name], { timeoutMs: COLLECT_TIMEOUT_MS });
   } catch {
-    return "docker_unavailable";
+    return { unavailable: "docker_unavailable" };
   }
-  if (result.code !== 0) {
-    if (!/no such (object|container)/i.test(`${result.stdout}${result.stderr}`)) return "docker_unavailable";
-    return ctx.part?.replaced() === true ? "not_running" : "not_used";
-  }
-  return result.stdout.trim() === "true" ? "running" : "not_running";
+  const missing = result.code !== 0;
+  if (missing && !/no such (object|container)/i.test(`${result.stdout}${result.stderr}`)) return { unavailable: "docker_unavailable" };
+  if (!missing && result.stdout.trim() === "true") return null;
+  if (ctx.part?.opening() === true) return { unavailable: "opening" };
+  if (!missing) return { unavailable: "not_running", failure: "stopped" };
+  return ctx.part?.replaced() === true ? { unavailable: "not_running", failure: "not_open" } : { unavailable: "not_used" };
 }
 
 /** 収集コンテナの中の配布物のパス（`nd-runtime-<SHA-256 の先頭 12 字>.mjs`） */
@@ -108,7 +122,21 @@ async function bundleTarget(ctx: CollectorContext): Promise<string> {
   return ctx.cache.target;
 }
 
-class CollectorFailure extends Error {}
+class CollectorFailure extends Error {
+  readonly kind: CollectFailure;
+  /** `cause` は、応答の形が違うときの、合わなかった所 */
+  constructor(kind: CollectFailure, cause?: z.ZodError) {
+    super(kind, { cause });
+    this.kind = kind;
+  }
+}
+
+/** 失敗の種類。誤りの文は、パスや中身を含みうるので使わない */
+function failureOf(error: unknown): CollectFailure {
+  if (error instanceof CollectorFailure) return error.kind;
+  if (error instanceof RpcRefusal) return "refused";
+  return (error instanceof RpcUnanswered && error.reason === "timed_out") || isErrno(error, "ETIMEDOUT") ? "timed_out" : "error";
+}
 
 /**
  * 収集コンテナに配布物が無ければ、置き先を `mkdir -p` で作ってから `docker cp` で入れる（`docker cp` は置き先の親ディレクトリを作らない）。
@@ -128,10 +156,48 @@ async function ensureCollectorBundle(ctx: CollectorContext): Promise<string> {
   return target;
 }
 
-/** 応答の形を確かめる。中身はセッションから来るので、形の違うものは投げる */
+const collected = collectResponse.options[0].shape;
+/** `collect` の応答の並びごとの、1 件の形 */
+const COLLECTED_ITEMS = {
+  containers: collected.containers.element,
+  sessions: collected.sessions.element,
+  statuses: collected.statuses.element,
+  reads: collected.reads.element,
+  changed_logs: collected.changed_logs.unwrap().element,
+  questions: collected.questions.unwrap().element,
+  messages: collected.messages.unwrap().element,
+} as const satisfies Record<Exclude<keyof CollectResult, "op">, z.ZodType>;
+const ofContainer = z.looseObject({ container_id: containerId });
+
+/** `collect` の応答から、形の合わない件だけを外す。外した件のコンテナは、消えたとみなさず、読めないセッション（`unreadable`）を持つものとして残す */
+function dropUnfit(json: unknown): unknown {
+  if (typeof json !== "object" || json === null) return json;
+  const kept: Record<string, unknown> = { ...json };
+  const unread = new Set<string>();
+  for (const [name, item] of Object.entries(COLLECTED_ITEMS)) {
+    const list = kept[name];
+    if (!Array.isArray(list)) continue;
+    kept[name] = list.flatMap((one: unknown) => {
+      if (item.safeParse(one).success) return [one];
+      const id = ofContainer.safeParse(one).data?.container_id;
+      if (id === undefined) return [];
+      unread.add(id);
+      return name === "containers" ? [{ container_id: id, container_json: false, container_name: null, changed_at: null }] : [];
+    });
+  }
+  if (Array.isArray(kept["sessions"])) kept["sessions"] = [...(kept["sessions"] as unknown[]), ...[...unread].map((container_id) => ({ container_id, skipped: "unreadable" }))];
+  return kept;
+}
+
+/**
+ * 応答の形を確かめる。中身はセッションから来るので、形の違うものは投げる。`collect` は、1 つのセッションの置き場の中身で
+ * ほかのセッションまで読めなくならないよう、合わない件だけを外す
+ */
 export function parseCollected(request: CollectRequest, json: unknown): CollectResponse {
-  const parsed = collectResponse.safeParse(json);
-  if (!parsed.success || parsed.data.op !== request.op) throw new CollectorFailure("output");
+  const whole = collectResponse.safeParse(json);
+  const parsed = !whole.success && request.op === "collect" ? collectResponse.safeParse(dropUnfit(json)) : whole;
+  if (!parsed.success) throw new CollectorFailure("output", parsed.error);
+  if (parsed.data.op !== request.op) throw new CollectorFailure("output");
   return parsed.data;
 }
 
@@ -140,7 +206,7 @@ export function parseCollected(request: CollectRequest, json: unknown): CollectR
  * 失敗は投げる（`code` が ENOENT なら docker が無い）
  */
 async function execCollector(ctx: CollectorContext, request: CollectRequest): Promise<CollectResponse> {
-  if (ctx.part?.open() === true) return parseCollected(request, await ctx.part.collect(request));
+  if (ctx.part?.open() === true) return await ctx.part.collect(request);
   const target = await ensureCollectorBundle(ctx);
   const result = await ctx.docker(["exec", "-i", ctx.name, "node", target, "collect"], { input: JSON.stringify(request), timeoutMs: COLLECT_TIMEOUT_MS });
   if (result.code !== 0) {
@@ -174,9 +240,9 @@ export async function collectOnce(
   cursors: readonly Cursor[],
   maxBytes: number = BATCH_BODY_LIMIT,
   changedSince?: number,
-): Promise<CollectResult | { unavailable: CollectorUnavailable }> {
-  const state = await inspectCollector(ctx);
-  if (state !== "running") return { unavailable: state };
+): Promise<CollectResult | CollectUnavailable> {
+  const unavailable = await inspectCollector(ctx);
+  if (unavailable !== null) return unavailable;
   try {
     const response = await execCollector(ctx, {
       op: "collect",
@@ -186,7 +252,10 @@ export async function collectOnce(
     });
     return response as CollectResult;
   } catch (error) {
-    return { unavailable: isErrno(error, "ENOENT") ? "docker_unavailable" : "not_running" };
+    if (isErrno(error, "ENOENT")) return { unavailable: "docker_unavailable" };
+    // 待つ間に、本体がコンテナの部分を入れ替えるために閉じた
+    if (ctx.part?.opening() === true) return { unavailable: "opening" };
+    return { unavailable: "not_running", failure: failureOf(error) };
   }
 }
 
@@ -207,7 +276,7 @@ export function splitProbes(all: CollectResult["reads"]): { probes: Map<string, 
 }
 
 /** `docker ps -a` を 1 回打ち、Docker のコンテナの ID ごとの状態を返す。`docker` を呼べなければ null */
-export async function dockerContainerStates(ctx: CollectorContext): Promise<ReadonlyMap<string, "running" | "stopped"> | null> {
+export async function dockerContainerStates(ctx: CollectorContext): Promise<ReadonlyMap<string, "running" | "stopped" | "paused"> | null> {
   let result: DockerResult;
   try {
     result = await ctx.docker(["ps", "-a", "--no-trunc", "--format", "{{.ID}} {{.State}}"], { timeoutMs: COLLECT_TIMEOUT_MS });
@@ -215,11 +284,11 @@ export async function dockerContainerStates(ctx: CollectorContext): Promise<Read
     return null;
   }
   if (result.code !== 0) return null;
-  const states = new Map<string, "running" | "stopped">();
+  const states = new Map<string, "running" | "stopped" | "paused">();
   for (const line of result.stdout.split("\n")) {
     const [id, state] = line.trim().split(/\s+/);
     if (id === undefined || id === "") continue;
-    states.set(id, state === "running" ? "running" : "stopped");
+    states.set(id, state === "running" || state === "paused" ? state : "stopped");
   }
   return states;
 }
@@ -280,6 +349,16 @@ export async function messageOnce(ctx: CollectorContext, session: { container_id
   }
 }
 
+/** 会話へ置いた文を、hook が受け取る前なら外し、その後の状態を返す。収集コンテナを使えなければ null */
+export async function cancelOnce(ctx: CollectorContext, session: { container_id: string; session_id: string }, inputId: string): Promise<MessageState | null> {
+  try {
+    const response = await execCollector(ctx, { op: "message", container_id: session.container_id, session_id: session.session_id, message: null, cancel: inputId });
+    return response.op === "message" ? response.state : null;
+  } catch {
+    return null;
+  }
+}
+
 /** 会話の文に添える画像を書き、コンテナの中の絶対パスを返す。会話が無いか、収集コンテナを使えなければ null */
 export async function imageOnce(ctx: CollectorContext, { container_id, session_id, input_id }: { container_id: string; session_id: string; input_id: string }, image: ImageFile): Promise<string | null> {
   try {
@@ -332,6 +411,25 @@ async function realDirectory(path: string): Promise<string | null> {
   const info = await lstat(path).catch(() => null);
   if (info === null || !info.isDirectory()) return null;
   return await realpath(path).catch(() => null);
+}
+
+/**
+ * コンテナの部分が、`root` の下のセッションの共有ディレクトリのファイルを読む。中身はセッションが書くので、リンク・パイプ・上限を超えるものは読まない。
+ * 無いか読めなければ null
+ */
+export async function readRelayFile(root: string, sessionId: string, file: string): Promise<string | null> {
+  const dir = await realDirectory(join(root, sessionId));
+  if (dir === null) return null;
+  const handle = await open(join(dir, file), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null);
+  if (handle === null) return null;
+  try {
+    const info = await handle.stat();
+    return info.isFile() && info.size <= RELAY_FILE_MAX_BYTES ? await handle.readFile("utf8") : null;
+  } catch {
+    return null;
+  } finally {
+    await handle.close();
+  }
 }
 
 type ContainerJson = { dockerContainerId: string | null; name: string | null };
@@ -475,9 +573,10 @@ async function collectMessages(root: string, id: string, rootsOf: ProjectsRoots)
   );
 }
 
-/** 会話へ文を置く。載ったかを後で確かめるため、会話ログの今の終わりも残す */
-async function placeMessage(root: string, { container_id, session_id, message }: Extract<CollectRequest, { op: "message" }>, rootsOf: ProjectsRoots): Promise<MessageState> {
+/** 会話へ文を置くか、置いた文を外す。置くときは、載ったかを後で確かめるため、会話ログの今の終わりも残す */
+async function placeMessage(root: string, { container_id, session_id, message, cancel }: Extract<CollectRequest, { op: "message" }>, rootsOf: ProjectsRoots): Promise<MessageState> {
   const dir = join(root, container_id);
+  if (cancel !== undefined) return await cancelMessage(dir, session_id, cancel);
   const notice = message === null ? undefined : (await listSessions(dir, container_id)).find((one): one is SessionNotice => !isSkipped(one) && one.sessionId === session_id);
   const log = notice === undefined ? null : await endOfLog(notice.transcriptPath, await rootsOf(root, container_id));
   return await putMessage(dir, session_id, message, log);
@@ -608,7 +707,7 @@ async function readRequest(stdin: Readable): Promise<CollectRequest | null> {
 const writeResponse = (stdout: Writable, response: CollectResponse): Promise<void> =>
   new Promise<void>((resolve, reject) => stdout.write(JSON.stringify(response), (error) => (error ? reject(error) : resolve())));
 
-// ---- 画面から表示を始めた開発コンテナの中 ----
+// ---- フロントから表示を始めた開発コンテナの中 ----
 
 /** 利用者 1 人分の `collect --user-root <root>` を、その利用者で動かし、標準出力を返す。失敗は投げる */
 export type RunAsUser = (owner: { uid: number; gid: number }, root: string, input: string) => string;

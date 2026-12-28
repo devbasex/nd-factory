@@ -179,7 +179,7 @@ function world(logins: readonly LoginSpec[] = [X, Y]) {
       return read;
     },
     delegation: async () => null,
-    machine: async () => null,
+    machine: async () => null, mission: async () => null, connectedSession: async () => null,
   };
   const auth: AuthSetup = {
     cognito,
@@ -213,7 +213,7 @@ function world(logins: readonly LoginSpec[] = [X, Y]) {
         log,
       },
       { github: null, visibleProjects: async () => [] },
-      { send: async () => "unreachable", secrets: { put: async () => {}, remove: async () => {} }, secretPrefix: "" },
+      { send: async () => "unreachable", flags: { isOn: async () => true }, secrets: { put: async () => {}, remove: async () => {} }, secretPrefix: "" },
       { encrypt: async () => ({ ciphertext: new Uint8Array([1]) }), isPrivateRepository: async () => false },
     ),
     scope,

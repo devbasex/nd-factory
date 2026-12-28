@@ -47,7 +47,7 @@ header .count:hover { background: #ffffff26 }
 header .count b { min-width: 20px; padding: 0 5px; border-radius: 10px; background: #f9fafb; color: #2b2a27; font-size: 12px; text-align: center }
 .avatar { display: grid; place-items: center; width: var(--h); height: var(--h); padding: 0; border-radius: 50%; background: #ffffff24; color: inherit; border: 0; flex: none }
 
-/* 急ぎの帯（案 B）。どの画面でも、ヘッダーのすぐ下に 1 行だけ出す */
+/* 急ぎの帯（案 B）。どのページでも、ヘッダーのすぐ下に 1 行だけ出す */
 .band { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 8px 20px; background: var(--urgentbg); border-bottom: 1px solid var(--line) }
 .band p { flex: 1 1 260px }
 .band b, .urgent > b:first-child { color: var(--urgent) }
@@ -194,7 +194,7 @@ dialog th, dialog td { padding: 6px 4px; border-bottom: 1px solid var(--line); t
 </header>
 <div id="band"></div>
 <main id="main" tabindex="-1"></main>
-<nav class="tabs" id="tabs" aria-label="ミッションモードの画面"></nav>
+<nav class="tabs" id="tabs" aria-label="ミッションモードのフロント"></nav>
 <dialog id="dialog"></dialog>
 
 <script type="module">

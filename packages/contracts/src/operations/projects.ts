@@ -5,30 +5,30 @@ import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { secretDelivery } from "../rows/secrets.ts";
-import { githubIssueRef, githubRepo } from "../values.ts";
+import { githubIssueRef, githubRepo, issueAssignee } from "../values.ts";
 import { at, REASON_FIELDS, TEAM_SOLO, version } from "./fields.ts";
-import { OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
+import { missionClosed, ownedBy, OWNER_ONLY, OWNER_ONLY_IDEMPOTENT } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 
 // F4〜F6: プロジェクト・GitHub App の導入・リポジトリ・割り当ての移し（受け持つ子 #5）。
-// 画面 R8・R10 が読み書きする操作の最初の形は #28 が書く
+// R8・R10 のページが読み書きする操作の最初の形は #28 が書く
 const { read, write, human } = ownedBy("#5");
 const { human: humanCloud } = ownedBy("#1019");
 
 // 全部か無かの上限は要素 1 つの書き込みの件の数から見積もる（詳細設計の「全部か無かの上限」）。
 // projects.create はプロジェクト・主リポジトリ・メインの控え・サブのリポジトリ（SUB_REPOSITORIES_MAX まで）・割り当て・記録の行・冪等の済みの行の
-// 6 + 10 = 16 件、repositories.add はリポジトリの行・プロジェクトの行・記録の行・冪等の済みの行の 4 件。
+// 6 + 10 = 16 件と、リポジトリごとの .ndf/ の用意の行の 1 + 10 = 11 件。repositories.add はリポジトリの行・プロジェクトの行・.ndf/ の用意の行・記録の行・冪等の済みの行の 5 件。
 // どちらも、呼び出し元が今も持ち主であることの席の照らしが 1 件加わる（要素ごとにチームが違うときが最大）。
 // 主体が人のときは要求元の対応の行とセッションの取り消しの行の照らしの 2 件が 1 回だけ入るため、
 // 上限は 100 件から 2 件を残して決める（データの文書の「人の書き込みの要求元の照らし」）。
-// projects.create は 5 × 17 + 2 = 87 件、repositories.add は 19 × 5 + 2 = 97 件
+// projects.create は 3 × 28 + 2 = 86 件、repositories.add は 16 × 6 + 2 = 98 件
 const SUB_REPOSITORIES_MAX = 10;
-const PROJECTS_CREATE_MAX_ITEMS = 5;
-const REPOSITORIES_ADD_MAX_ITEMS = 19;
+const PROJECTS_CREATE_MAX_ITEMS = 3;
+const REPOSITORIES_ADD_MAX_ITEMS = 16;
 
-// プロジェクトの名前（画面の「プロジェクトを作る」の 1〜100 字）
-const projectName = z.string().min(1).max(100);
+// プロジェクトの名前（フロントの「プロジェクトを作る」の 1〜100 字）
+export const projectName = z.string().min(1).max(100);
 const githubUrl = z.string().regex(/^https:\/\/github\.com\//).max(300);
 const teamName = z.string().min(1).max(100);
 
@@ -38,12 +38,12 @@ const projectListRow = z.strictObject({
   project_id: idOf("prj"),
   team_id: idOf("team"),
   name: z.string().min(1),
-  // 共有文書の置き場のリポジトリ（docs/nd-factory/detail/users-and-teams.md の「共有文書の置き場」）。決めていなければ null。
-  // リポジトリを選ぶ画面が、登録できないものを選ぶ前に示すために読む
+  // 共有文書の置き場のリポジトリ（docs/nd-factory/detail/projects.md の「共有文書の置き場」）。決めていなければ null。
+  // リポジトリを選ぶページが、登録できないものを選ぶ前に示すために読む
   shared_document_repository: githubRepo.nullable(),
 });
 
-// 割り当てを移す途中の状態（rows/projects.ts の transfer）。画面は移す先と状態だけを読む。
+// 割り当てを移す途中の状態（rows/projects.ts の transfer）。フロントは移す先と状態だけを読む。
 // stopping は止めている途中、waiting は止め終えて移す先の持ち主の受け入れを待つ、withdrawn は取り下げた後の片づけの途中
 const transferView = z.strictObject({
   transfer_id: idOf("trf"),
@@ -90,7 +90,7 @@ type RepositoryListRow = z.infer<typeof repositoryListRow>;
 export const READERS_MAX = 100;
 
 // チームが結んだ GitHub App の導入の行。導入の状態・アカウントの名前・導入の対象のリポジトリは、使う時に GitHub から読んだ値
-// （docs/nd-factory/detail/users-and-teams.md の「プロジェクトとリポジトリ」）。repositories は、そのチームが登録の候補にできるリポジトリ
+// （docs/nd-factory/detail/projects.md の「プロジェクトとリポジトリ」）。repositories は、そのチームが登録の候補にできるリポジトリ
 const installationRow = z.strictObject({
   installation_id: z.int().min(1),
   team_id: idOf("team"),
@@ -105,7 +105,7 @@ const installationRow = z.strictObject({
 });
 
 // 開いている GitHub の Issue の行。開始のページ（R17）が、勧める作業として出す（docs/nd-factory/detail/web-screens.md）。
-// rank は NDF の棚卸しの順位で、無ければ null（画面は順位順、無ければ更新の新しい順に並べる）
+// rank は NDF の棚卸しの順位で、無ければ null（フロントは順位順、無ければ更新の新しい順に並べる）
 const issueCandidateRow = z.strictObject({
   project_id: idOf("prj"),
   repository: githubRepo,
@@ -120,13 +120,14 @@ const issueCandidateRow = z.strictObject({
   updated_at: at,
 });
 
-// Issue の絞り込みの入力欄（題と番号・リポジトリ・マイルストーンの名前）。issue は 1 つだけ指して確かめるときに使い、ほかの絞り込みは効かない。
+// Issue の絞り込みの入力欄（題と番号・リポジトリ・マイルストーンの名前・担当者の GitHub の名前か NO_ASSIGNEE）。issue は 1 つだけ指して確かめるときに使い、ほかの絞り込みは効かない。
 // 1 ページは 1 つのリポジトリの中だけを見るので、絞り込むと行が空で next_cursor だけがあるページが返りうる
 const CANDIDATE_FIELDS = z.strictObject({
   query: z.string().min(1).max(100).optional(),
   repository: githubRepo.optional(),
   milestone: z.string().min(1).max(300).optional(),
   issue: githubIssueRef.optional(),
+  assignee: issueAssignee.optional(),
 });
 
 // teams.list の見本のチーム
@@ -218,7 +219,7 @@ const ADD_FIELDS = z.strictObject({ github_repo: githubRepo });
 // 文書の読み方を変える入力欄（R9 のプロジェクトの項目）
 const REPOSITORY_UPDATE_FIELDS = z.strictObject({ doc_branch: docBranch, doc_paths: docPaths });
 
-// 画面を通らない要求が主を欠いても、形の誤り（400）でなく 409 で拒む（I1）ため、アイテムでは主を省ける
+// フロントを通らない要求が主を欠いても、形の誤り（400）でなく 409 で拒む（I1）ため、アイテムでは主を省ける
 const CREATE_ITEM_FIELDS = CREATE_FIELDS.partial({ primary_repository: true });
 
 // 呼び出した人に見えるプロジェクトの、共有文書の置き場。登録すると、Issue とセッションの候補に出る
@@ -276,11 +277,12 @@ const INCOMING: IncomingTransferRow = {
   created_at: "2026-01-02T00:00:00.000Z",
 };
 
-// 割り当ての移行の間と、資格情報の差し替えの保留の間は 409（I20）
-const TRANSFER_BLOCKED = [
+// 割り当ての移行の間は 409（I20）
+export const TRANSFER_BLOCKED = [
   { code: "project_transfer_in_progress", status: 409, when: "always" },
-  { code: "credential_rotation_in_progress", status: 409, when: "always" },
 ] as const;
+
+export const SESSIONS_NOT_STOPPED = { code: "sessions_not_stopped", status: 409, when: "always" } as const;
 
 // 移した後と取り下げた後の 1 件。見本のプロジェクトごとに、変えた後の行
 const transferred = (p: ProjectDetail, state: z.infer<typeof transferView>["state"]): ProjectDetail => ({
@@ -370,7 +372,7 @@ export const PROJECT_OPERATIONS = [
       },
     },
   }),
-  human("projects.create", ["F4"], "teams.list", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: PROJECTS_CREATE_MAX_ITEMS } }, {
+  human("projects.create", ["F4"], "teams.list", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: PROJECTS_CREATE_MAX_ITEMS }, ...missionClosed("/projects?team={team_id}&new=1") }, {
     fields: CREATE_FIELDS,
     reasons: [{ code: "primary_repository_missing", status: 409, when: "always" }, PRIMARY_TAKEN, ...REPOSITORY_REASONS],
     item: itemWith(CREATE_ITEM_FIELDS, { team_id: idOf("team"), idempotency_key: uuidValue }),
@@ -393,7 +395,7 @@ export const PROJECT_OPERATIONS = [
     examples: { normal: [one({ project_id: PROJECT_A, version: 2 })], edge: [] },
   }),
   // 共有文書の置き場を決める・外す。見られる範囲を決めるので人だけ（P2）。projects.update に足さないのは、委任から呼べる操作と印を分けるため
-  human("shared_document_places.update", ["F4"], "projects.get", OWNER_ONLY, {
+  human("shared_document_places.update", ["F4"], "projects.get", { ...OWNER_ONLY, ...missionClosed("/p/{project_id}/settings?item=shared-documents") }, {
     fields: SHARED_DOCUMENT_PLACE_FIELDS,
     item: itemWith(SHARED_DOCUMENT_PLACE_FIELDS, { project_id: idOf("prj"), version }),
     sameTarget: ["project_id"],
@@ -428,7 +430,7 @@ export const PROJECT_OPERATIONS = [
       edge: [list([{ ...INSTALLATIONS[0]!, account: "a".repeat(39), state: "suspended" as const, repositories: [], private_repositories: [], readers: 100 }])],
     },
   }),
-  // 導入を結ぶ流れの 3 つの操作（docs/nd-factory/detail/users-and-teams.md の「プロジェクトとリポジトリ」）。
+  // 導入を結ぶ流れの 3 つの操作（docs/nd-factory/detail/projects.md の「プロジェクトとリポジトリ」）。
   // start は取引を作り、App を入れる URL と、もう入れてある App を結ぶための認可の URL を返す。state はどちらの URL にも入っている
   human("github_installations.start", ["F5"], "github_installations.list", OWNER_ONLY_IDEMPOTENT, {
     item: z.strictObject({ team_id: idOf("team"), idempotency_key: uuidValue }),
@@ -465,7 +467,7 @@ export const PROJECT_OPERATIONS = [
           z.strictObject({
             installation_id: githubId,
             account: z.string().min(1).max(39),
-            // 呼び出した人が、この導入をこのチームへもう結んでいれば真。偽なら画面は候補をすべて選んで出す
+            // 呼び出した人が、この導入をこのチームへもう結んでいれば真。偽ならフロントは候補をすべて選んで出す
             linked: z.boolean(),
             // GitHub で App に許したリポジトリの範囲。selected（選んだリポジトリだけ）なら、フロントは選ぶ欄を出さずに結べる（fewer-actions.md の T2）
             selection: z.enum(["all", "selected"]),
@@ -551,8 +553,9 @@ export const PROJECT_OPERATIONS = [
   }),
   write("repositories.add", ["F5"], "manage", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: REPOSITORIES_ADD_MAX_ITEMS } }, {
     fields: ADD_FIELDS,
-    // primary は、主を替えようとする要求を 409 で拒む（I1）ための項目。登録できるのはサブだけ
-    item: itemWith(ADD_FIELDS, { project_id: idOf("prj"), primary: z.boolean().optional(), idempotency_key: uuidValue }),
+    // primary は、主を替えようとする要求を 409 で拒む（I1）ための項目。登録できるのはサブだけ。
+    // doc_branch と doc_paths は、外したリポジトリを元に戻すときに、文書の場所も 1 回で戻すための項目。無ければ既定にする
+    item: itemWith(ADD_FIELDS, { project_id: idOf("prj"), primary: z.boolean().optional(), doc_branch: docBranch.optional(), doc_paths: docPaths.optional(), idempotency_key: uuidValue }),
     reasons: [{ code: "primary_repository_exists", status: 409, when: "always" }, ...REPOSITORY_REASONS],
     sameTarget: "item",
     result: okItem(z.strictObject({ repo_id: idOf("repo"), project_id: idOf("prj") })),
@@ -568,7 +571,7 @@ export const PROJECT_OPERATIONS = [
     after: [{ read: "repositories.list", target: "item.repo_id" }],
     examples: { normal: REPOSITORIES.map((r) => one({ repo_id: r.repo_id, project_id: r.project_id })), edge: [] },
   }),
-  // 外した行は一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）。主は外せない
+  // 外した行は一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（フロントは確定の後に読み直す）。主は外せない
   write("repositories.remove", ["F5"], "manage", OWNER_ONLY, {
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, { repo_id: idOf("repo"), project_id: idOf("prj") }),
@@ -578,7 +581,7 @@ export const PROJECT_OPERATIONS = [
     examples: { normal: [one({ repo_id: REPOSITORIES[1]!.repo_id })], edge: [] },
   }),
   // 受け入れ先のチームに届いた移行の一覧（R9）。受け入れた後は一覧から消えるが、書いた後の見本は行を消す形を持たないので、
-  // 受け入れは反映先を持たない（画面は確定の後に読み直す）
+  // 受け入れは反映先を持たない（フロントは確定の後に読み直す）
   read("project_transfers.list", ["F6"], {
     item: z.strictObject({ team_id: idOf("team"), ...pageItem }),
     result: okList(incomingTransferRow),
@@ -589,7 +592,7 @@ export const PROJECT_OPERATIONS = [
     },
   }),
   // 確定待ちに置くとき、移す先のチームの ID と対象のバージョンを保存する（web-data.md の「操作の 3 つの扱い」）
-  human("project_transfers.create", ["F6"], "project_transfers.list", OWNER_ONLY_IDEMPOTENT, {
+  human("project_transfers.create", ["F6"], "project_transfers.list", { ...OWNER_ONLY_IDEMPOTENT, ...missionClosed("/p/{project_id}/settings?item=assignment") }, {
     fields: TRANSFER_FIELDS,
     item: itemWith(TRANSFER_FIELDS, { project_id: idOf("prj"), version, idempotency_key: uuidValue }),
     sameTarget: ["project_id"],
@@ -600,7 +603,7 @@ export const PROJECT_OPERATIONS = [
   }),
   // 確定待ちに置くとき、対象のバージョン・移行の ID・受け入れ先のチームの ID を保存する（web-data.md の「操作の 3 つの扱い」）。
   // 受け入れ先のチームはまだこのプロジェクトを見られないので、アイテムにプロジェクトの ID を持たせない
-  human("project_transfers.accept", ["F6"], "project_transfers.list", OWNER_ONLY, {
+  human("project_transfers.accept", ["F6"], "project_transfers.list", { ...OWNER_ONLY, ...missionClosed("/projects?team={team_id}") }, {
     item: z.strictObject({ transfer_id: idOf("trf"), team_id: idOf("team"), version }),
     sameTarget: ["transfer_id"],
     reasons: [PRIMARY_TAKEN, TEAM_SOLO],
@@ -617,13 +620,13 @@ export const PROJECT_OPERATIONS = [
     examples: { normal: [one({ transfer_id: TRANSFER_A, project_id: PROJECT_A })], edge: [] },
   }),
   // 永久にアーカイブした後のプロジェクトはどのチームからも見えない（読み出しは not_found）ので、反映先を持たない。確定待ちに置くとき、対象のバージョンを保存する
-  human("projects.archive", ["F6"], "projects.get", OWNER_ONLY, {
+  human("projects.archive", ["F6"], "projects.get", { ...OWNER_ONLY, ...missionClosed("/p/{project_id}/settings?item=danger") }, {
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, { project_id: idOf("prj"), version }),
     sameTarget: ["project_id"],
     result: okItem(z.strictObject({ project_id: idOf("prj") })),
-    // 差し替えの途中・割り当ての移し・オーガナイザー・セッションの順に見て、最初に当たったものを返す
-    reasons: [...TRANSFER_BLOCKED, { code: "organizers_not_ended", status: 409, when: "always" }, { code: "sessions_not_stopped", status: 409, when: "always" }],
+    // 割り当ての移し・オーガナイザー・セッションの順に見て、最初に当たったものを返す
+    reasons: [...TRANSFER_BLOCKED, { code: "organizers_not_ended", status: 409, when: "always" }, SESSIONS_NOT_STOPPED],
     examples: { normal: [one({ project_id: PROJECT_A })], edge: [] },
   }),
   // 指せない理由は、プロジェクトに登録していないリポジトリ・GitHub App がそのリポジトリの Issue を読めない（App の権限か導入の範囲）・

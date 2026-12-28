@@ -3,7 +3,7 @@ import type { TablePurpose } from "../../src/tables.ts";
 // マシンの API の関数が触ってよいテーブルと操作（#939）。infra のテストがスタックの権限と同じことを確かめ、
 // apps/api のテストがこの外を触ると拒む Db（packages/core/test/fakes/granted-db.ts）を使う。QueryIndex は索引を引くこと
 
-type TableAction = "GetItem" | "BatchGetItem" | "Query" | "QueryIndex" | "PutItem" | "UpdateItem" | "DeleteItem" | "ConditionCheckItem";
+type TableAction = "GetItem" | "BatchGetItem" | "Query" | "QueryIndex" | "PutItem" | "UpdateItem" | "DeleteItem" | "ConditionCheckItem" | "Scan";
 export type TableGrants = Readonly<Partial<Record<TablePurpose, readonly TableAction[]>>>;
 
 const READ_WRITE: readonly TableAction[] = ["GetItem", "BatchGetItem", "Query", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"];
@@ -14,14 +14,28 @@ export const MACHINE_API_GRANTS: TableGrants = {
   events: READ_WRITE,
   decisions: [...READ_WRITE, "QueryIndex"],
   audit: ["PutItem"],
-  notices: ["PutItem"],
+  // 引くのは、設定の控えに書く通知の受け取り方（#2119）
+  notices: ["PutItem", "Query"],
   teams: ["GetItem", "Query", "QueryIndex"],
   projects: ["GetItem", "Query", "QueryIndex", "UpdateItem", "ConditionCheckItem"],
   secrets: ["GetItem", "Query"],
-  // 始める指示に載せる持ち主の対話の言語（#1265）
-  users: ["GetItem"],
+  // 始める指示に載せる持ち主の対話の言語（#1265）と、ハートビートの応答に載せる、入れたプラグインの選択（#2961）
+  users: ["GetItem", "Query"],
   // ハートビートの応答に載せる、持ち主に効くフィーチャートグル（#1750）
   saas: ["Query"],
+  // コネクタの証明の発行（#2537）
+  connectors: ["PutItem"],
+};
+
+// コネクタの中継の関数（connector-fn。#2572）が触ってよいテーブルと操作。証明の確かめ・token の更新・操作の記録と、残せない接続の削除に使う
+export const CONNECTOR_FN_GRANTS: TableGrants = {
+  connectors: ["GetItem", "Query", "PutItem", "DeleteItem", "Scan"],
+  users: ["GetItem"],
+  teams: ["GetItem"],
+  projects: ["GetItem"],
+  local: ["GetItem"],
+  saas: ["Query"],
+  audit: ["PutItem"],
 };
 
 // PC から転送の値を受ける関数（secret-intake-fn。#1505）が触ってよいテーブルと操作。マシンの要求の照合（表 local と記録）と、

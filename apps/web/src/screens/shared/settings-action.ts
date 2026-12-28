@@ -5,21 +5,24 @@ import type { RouteId } from "../../routes/route-table.ts";
 import { useWriter } from "./use-writer.ts";
 import type { PressAsk, SubmitContext, UnconfirmedWrite, WriteOutcome } from "./write.ts";
 
-// 設定の画面（R8〜R10）の書き込みの確定と結果の文言。確定の後と拒まれた後は、書いた後の読み直しの表（stale-reads.ts）が開いている読み出しを読み直す。
-// reload は、表で決まらない画面の値（読み出しの外で持つ値）を読み直すときだけ渡す。
-// 確定待ちに置いた件は画面の確定待ちのバッジ（usePendingEntry）が出す
+// 設定のページ（R8〜R10）の書き込みの確定と結果の文言。確定の後と拒まれた後は、書いた後の読み直しの表（stale-reads.ts）が開いている読み出しを読み直す。
+// reload は、表で決まらないフロントの値（読み出しの外で持つ値）を読み直すときだけ渡す。
+// 確定待ちに置いた件はフロントの確定待ちのバッジ（usePendingEntry）が出す
 
 type ActionNote = { key: MessageKey; alert: boolean; params?: Readonly<Record<string, string | number>> };
 // 確定したときの文言。差し込む値（名前など）があれば params に渡す
 export type DoneNote = MessageKey | { key: MessageKey; params: Readonly<Record<string, string | number>> };
 const doneNote = (done: DoneNote): ActionNote => (typeof done === "string" ? { key: done, alert: false } : { ...done, alert: false });
 
-// 照合できない間に、画面が確かめても送ってよいと決められなかった押下。聞いた中身と、聞いた後に新しいキーで送る値
-type Pressed = { op: string; values: unknown; ctx: SubmitContext; done: DoneNote; onConfirmed?: (item: Record<string, unknown>) => void };
+// 拒まれた理由を受け、代わりの操作で続けるなら真を返す。真なら、拒まれた文言を出さない
+type OnRejected = (reason: string) => boolean;
+
+// 照合できない間に、フロントが確かめても送ってよいと決められなかった押下。聞いた中身と、聞いた後に新しいキーで送る値
+type Pressed = { op: string; values: unknown; ctx: SubmitContext; done: DoneNote; onConfirmed?: (item: Record<string, unknown>) => void; onRejected?: OnRejected };
 type Asked = { ask: PressAsk; pressed: Pressed };
 
 export type SettingsAction = {
-  run(op: string, values: unknown, ctx: Omit<SubmitContext, "onChecking">, done: DoneNote, onConfirmed?: (item: Record<string, unknown>) => void): void;
+  run(op: string, values: unknown, ctx: Omit<SubmitContext, "onChecking">, done: DoneNote, onConfirmed?: (item: Record<string, unknown>) => void, onRejected?: OnRejected): void;
   busy: boolean;
   note: ActionNote | null;
   // 拒まれた理由のコード。拒まれていなければ null
@@ -42,7 +45,7 @@ export type SettingsActionOptions = {
   returnTo: string;
   routeProjectId?: string | null;
   failed: MessageKey;
-  // 表で決まらない、画面の値の読み直し。無ければ表に任せる
+  // 表で決まらない、フロントの値の読み直し。無ければ表に任せる
   reload?: () => void;
   // 枠の操作で読み直す書き込み（招待の受け入れ）の、枠のクライアント
   frame?: RouteClient<"frame">;
@@ -79,6 +82,7 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
         onConfirmed?.((outcome.item["item"] ?? {}) as Record<string, unknown>);
         return;
       case "rejected":
+        if (pressed?.onRejected?.(outcome.reason) === true) return;
         setRejected(outcome.reason);
         setNote({ key: rejectedKey(outcome.status, outcome.reason), alert: true });
         reload();
@@ -129,9 +133,9 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
   };
 
   return {
-    run: (op, values, base, done, onConfirmed) => {
+    run: (op, values, base, done, onConfirmed, onRejected) => {
       const ctx: SubmitContext = { ...base, onChecking };
-      const pressed: Pressed = { op, values, ctx, done, ...(onConfirmed === undefined ? {} : { onConfirmed }) };
+      const pressed: Pressed = { op, values, ctx, done, ...(onConfirmed === undefined ? {} : { onConfirmed }), ...(onRejected === undefined ? {} : { onRejected }) };
       void send(() => writer.submit(op as never, values, ctx), done, onConfirmed, pressed);
     },
     busy,

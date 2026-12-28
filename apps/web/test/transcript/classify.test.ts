@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { secretsNoticeText } from "@nd-factory/contracts/secrets-notice";
 import { classifyLine } from "../../src/transcript/classify.ts";
 import type { LineEntry } from "../../src/transcript/types.ts";
 import { FIXTURE_LINES, fixtureLine, sourceLine } from "./fixture.ts";
@@ -148,6 +149,16 @@ describe("classifyLine の hook の知らせ", () => {
     const entry = entryOf(notice(`${mark}\n見本: 止まっています`));
     expect(entry).toMatchObject({ kind: "human", text: "見本: 止まっています", agent });
     expect(entry).not.toHaveProperty("fromScreen");
+  });
+
+  it("シークレットを渡した知らせは、応答の終わりに届いても途中に届いても、発言でなく知らせの行になる。形を読めなければ仕組みの文のまま出す（#2032）", () => {
+    const mark = "（nd-factory が送った依頼。人が書いた文ではない。出所: 「シークレットを渡す」）";
+    const text = secretsNoticeText([{ name: "ACME_TOKEN", kind: "env", again: false }], ["aws"]);
+    const expected = { kind: "secrets_notice", text, names: ["ACME_TOKEN"], missing: ["aws"] };
+    expect(entryOf(notice(`${mark}\n${text}`))).toMatchObject(expected);
+    const attachment = { type: "hook_additional_context", hookEvent: "PostToolBatch", content: [`${mark}\n${text}`] };
+    expect(classifyLine(sourceLine(JSON.stringify({ type: "attachment", uuid: "u-a", attachment })))).toMatchObject(expected);
+    expect(entryOf(notice(`${mark}\n見本: 知らない形`))).toMatchObject({ kind: "human", agent: { origin: "secrets_given", by: null } });
   });
 
   it("包みの無い発言は、印の文字を含んでいても元の文のまま", () => {

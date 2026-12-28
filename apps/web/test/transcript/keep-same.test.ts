@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { keepSame } from "../../src/transcript/keep-same.ts";
 import type { DisplayUnit } from "../../src/transcript/types.ts";
 
-// Worker から届き直した単位のうち、中身の変わらないものは前の値を使い、画面が描き直さないようにする（#1144）
+// Worker から届き直した単位のうち、中身の変わらないものは前の値を使い、フロントが描き直さないようにする（#1144）
 
 const human = (key: string, text: string): DisplayUnit => ({ kind: "human", key, at: null, text, images: [], source: { lines: [] } });
 // Worker の返事は structured clone で毎回作り直される

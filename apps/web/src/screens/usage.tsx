@@ -20,7 +20,7 @@ import { type SettingsAction, useSettingsAction } from "./shared/settings-action
 import { ActionNotes, AskDialog, errorsOf, ListState, rowsOf } from "./shared/settings-parts.tsx";
 
 // 設定の「チーム」（R9）の利用量と上限の項目。料金プランの名前・今月の使った額と上限額・使える量（判定が返す理由）・費用の記録（Issue ごと、新しい順）を出し、
-// 持ち主には月間上限額を変える操作を出す（users-and-teams.md の「画面の決まり」）。オフラインでは「読めない」画面。
+// 持ち主には月間上限額を変える操作を出す（users-and-teams.md の「フロントの決まり」）。オフラインでは「読めない」ページ。
 // 上限額は戻せるので確認を出さずに保存する。今月の使った額より小さい額を入れている間は、この後始められなくなることを欄の下に書く（fewer-actions.md の「確認の一覧」24）
 
 type Usage = Extract<ResultOf<Extract<(typeof OPERATIONS)[number], { name: "usage.get" }>>, { ok: true }>["item"];

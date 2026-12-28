@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { layoutFaults, smallTargets } from "./support/measure.ts";
 import { MOBILE_SCREENS, openChat, openNdfAuths } from "./support/mobile-screens.ts";
 
-// スマートフォンの機種の枠（playwright.config.ts の mobile）で、主な画面の崩れを一律に調べる（#1273）。
+// スマートフォンの機種の枠（playwright.config.ts の mobile）で、主なページの崩れを一律に調べる（#1273）。
 // 崩れは、文字の省略・画面の幅の外へのはみ出し・押せる要素の重なり・タッチの大きさ・留めた見出しと帯の透けを見る。
 // スクリーンショットの比べは mobile-screens.spec.ts（playwright.screens.config.ts）にある
 
@@ -35,9 +35,9 @@ for (const screen of MOBILE_SCREENS) {
   }
 }
 
-// #1270: 持ち主がスマートフォン（幅 390 px 前後）で見つけた、会話の画面の見出し・進捗の帯・本文の密度・入力欄と下端の崩れ
+// #1270: 持ち主がスマートフォン（幅 390 px 前後）で見つけた、会話のページの見出し・進捗の帯・本文の密度・入力欄と下端の崩れ
 const SCHEMES = ["light", "dark"] as const;
-const LONG_NAME = "会話の画面の見出しと進捗の帯を直す";
+const LONG_NAME = "会話のページの見出しと進捗の帯を直す";
 
 /** 見出しの名前のうち、省略記号に隠れずに読める先頭の字数 */
 async function readableChars(page: Page): Promise<number> {
@@ -60,7 +60,7 @@ async function readableChars(page: Page): Promise<number> {
 }
 
 for (const width of [360, 390]) {
-  test(`会話の見出し ${width}: 名前が 10 字以上読め、「⋯」と補助パネルの開閉が同じ大きさと形で、重ならない`, async ({ page }) => {
+  test(`会話の見出し ${width}: 名前が 10 字以上読め、「⋯」と「進捗」のボタンが同じ大きさと形で、重ならない`, async ({ page }) => {
     await page.setViewportSize({ width, height: 780 });
     await openChat(page, { name: LONG_NAME });
     for (const colorScheme of SCHEMES) {
@@ -106,7 +106,7 @@ for (const width of [360, 390]) {
     }
   });
 
-  test(`入力欄と下端 ${width}: 案内文が切れず、欄の下に余計な帯が無く、一覧と状態の行の高さが揃い、開く印が離れない`, async ({ page }) => {
+  test(`入力欄と下端 ${width}: 案内文が切れず、欄の下に余計な帯が無く、帯の名前がくっつかず、一覧と状態の行の高さが揃い、開く印が離れない`, async ({ page }) => {
     await page.setViewportSize({ width, height: 780 });
     await openChat(page);
     for (const colorScheme of SCHEMES) {
@@ -126,24 +126,27 @@ for (const width of [360, 390]) {
             return (style.overflowX !== "visible" && e.scrollWidth > e.clientWidth + 1) || (style.overflowY !== "visible" && e.scrollHeight > e.clientHeight + 1);
           })
           .map((e) => e.className);
-        const [list, line] = [".nd-to-list", ".nd-status-line"].map((s) => document.querySelector(s)!.getBoundingClientRect());
+        const [list, line] = [".nd-band", ".nd-status-line"].map((s) => document.querySelector(s)!.getBoundingClientRect());
         const more = document.querySelector(".nd-status-more")!.getBoundingClientRect();
         const last = [...document.querySelectorAll(".nd-status-line > .nd-status-item")].at(-1)!.getClientRects();
         const end = last[last.length - 1]!;
+        // 帯の名前の間。隣とくっつくと、1 つの名前に見える
+        const [first, second] = [...document.querySelectorAll(".nd-band > .nd-header-item > span")].map((e) => e.getBoundingClientRect());
         return {
+          apart: second!.left - first!.right >= 4,
           hint,
           scrolls,
           sameRow: Math.round(list!.top) === Math.round(line!.top) && Math.round(list!.height) === Math.round(line!.height),
           markNear: Math.abs(more.top - end.top) <= 2 && more.left - end.right <= 12,
         };
       });
-      expect(dock).toEqual({ hint: true, scrolls: [], sameRow: true, markNear: true });
+      expect(dock).toEqual({ apart: true, hint: true, scrolls: [], sameRow: true, markNear: true });
     }
   });
 }
 
-// #1540: 下端の帯に「セッションの一覧」と「新しいセッション」を並べても、帯の高さ（押せる大きさの 44 px）は 1 つのときと変わらず、幅からはみ出さない。
-// 会話では、モデルとコンテキストの行の左に並べる。会話のほかでは、幅いっぱいの帯を左右に分ける
+// #1540・#2089: 下端の帯に「セッション」「リポジトリ」「新しいセッション」を並べても、帯の高さ（押せる大きさの 44 px）は 1 つのときと変わらず、幅からはみ出さない。
+// 会話では、モデルとコンテキストの行の左に並べる。会話のほかでは、幅いっぱいの帯を 3 つに分ける
 const BAND_PLACES = [
   { name: "会話", open: (page: Page) => openChat(page) },
   { name: "承認待ち", open: (page: Page) => MOBILE_SCREENS.find((s) => s.name === "承認待ち")!.open(page) },
@@ -151,27 +154,28 @@ const BAND_PLACES = [
 
 for (const width of [360, 390]) {
   for (const place of BAND_PLACES) {
-    test(`下端の帯 ${place.name} ${width}: 一覧と新しいセッションが同じ高さの 1 行に並び、幅からはみ出さない`, async ({ page }) => {
+    test(`下端の帯 ${place.name} ${width}: セッション・リポジトリ・新しいセッションが同じ高さの 1 行に並び、幅からはみ出さない`, async ({ page }) => {
       await page.setViewportSize({ width, height: 780 });
       await place.open(page);
       await expect(page.locator('[data-nav="new-session"]')).toBeVisible();
       for (const colorScheme of SCHEMES) {
         await page.emulateMedia({ colorScheme });
         const band = await page.evaluate(() => {
-          const [list, add] = ['[data-nav="list"]', '[data-nav="new-session"]'].map((s) => document.querySelector<HTMLElement>(s)!);
-          const [a, b] = [list!.getBoundingClientRect(), add!.getBoundingClientRect()];
-          const cut = [list!, add!].flatMap((e) => [e, ...e.querySelectorAll<HTMLElement>("*")]).filter((e) => e.checkVisibility() && e.scrollWidth > e.clientWidth + 1);
+          const items = ["list", "workspace", "new-session"].map((nav) => document.querySelector<HTMLElement>(`[data-nav="${nav}"]`)!);
+          const boxes = items.map((e) => e.getBoundingClientRect());
+          const cut = items.flatMap((e) => [e, ...e.querySelectorAll<HTMLElement>("*")]).filter((e) => e.checkVisibility() && e.scrollWidth > e.clientWidth + 1);
           const line = document.querySelector(".nd-status-line")?.getBoundingClientRect();
           return {
-            heights: [Math.round(a.height), Math.round(b.height)],
-            sameTop: Math.round(a.top) === Math.round(b.top),
-            atBottom: Math.round(a.bottom) === window.innerHeight,
-            inside: a.left >= 0 && b.right <= document.documentElement.clientWidth && a.right <= b.left + 1,
-            clearOfLine: line === undefined || b.right <= line.left + 1,
+            heights: boxes.map((box) => Math.round(box.height)),
+            atBottom: boxes.every((box) => Math.round(box.bottom) === window.innerHeight),
+            inside: boxes.every((box, i) => box.left >= (boxes[i - 1]?.right ?? 0) - 1 && box.right <= document.documentElement.clientWidth),
+            clearOfLine: line === undefined || boxes[2]!.right <= line.left + 1,
             cut: cut.length,
+            // 名前は 1 行（12 px の文字）に収まる
+            wrapped: items.filter((e) => e.querySelector("span")!.getBoundingClientRect().height > 20).length,
           };
         });
-        expect(band).toEqual({ heights: [44, 44], sameTop: true, atBottom: true, inside: true, clearOfLine: true, cut: 0 });
+        expect(band).toEqual({ heights: [44, 44, 44], atBottom: true, inside: true, clearOfLine: true, cut: 0, wrapped: 0 });
         expect(await layoutFaults(page)).toEqual([]);
       }
     });
@@ -233,7 +237,7 @@ test("崩れの検査は、省略・はみ出し・重なり・透けを見つ�
   expect(faults.some((f) => f.startsWith("透け: HEADER") && f.endsWith("下の本文"))).toBe(true);
 });
 
-test("崩れが無い画面では、崩れの検査は何も返さない", async ({ page }) => {
+test("崩れが無いページでは、崩れの検査は何も返さない", async ({ page }) => {
   await page.setContent(`<meta name="viewport" content="width=device-width">
     <header style="position:fixed;top:0;left:0;width:100%;height:48px;background:#fff"><button style="width:48px;height:48px">a</button></header>
     <main style="padding-top:48px"><h1>nd-factory</h1><p>本文</p><button style="width:48px;height:48px">b</button></main>`);

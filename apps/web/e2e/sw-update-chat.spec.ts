@@ -2,7 +2,7 @@ import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/loc
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { goOffline, signInSaved, stubNetwork } from "./support/network.ts";
-import { closePanel } from "./support/panel.ts";
+import { closePanel, panelToggle, showChat } from "./support/panel.ts";
 import { type Delivery, type Release, releases, serve } from "./support/releases.ts";
 
 // 手元の会話を開いている間の、新しい版への切り替え（#760）。失うものがある間は待つこと・読んでいた位置が残ること・帯が配置を崩さないこと
@@ -65,7 +65,7 @@ async function pass(page: Page, seconds: number): Promise<void> {
   }
 }
 const expectSwitched = async (page: Page) => {
-  // 切り替えてよいかは 5 秒ごとに確かめるので、次の回が来る長さまで待つ。設定の値の応答が返らないときは、Service Worker が 5 秒で諦めるまで画面が出ない
+  // 切り替えてよいかは 5 秒ごとに確かめるので、次の回が来る長さまで待つ。設定の値の応答が返らないときは、Service Worker が 5 秒で諦めるまでフロントが出ない
   await expect.poll(() => marked(page).catch(() => true), { timeout: 20_000 }).toBe(false);
   await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible({ timeout: 15_000 });
 };
@@ -165,7 +165,9 @@ test("切り替えの後も、同じ会話・同じパネル・同じ位置が�
 for (const width of [360, 820, 1440]) {
   test(`幅 ${width}px で、どの帯が出ていても、会話の末尾まで送ってもヘッダーが上端に固定され、左右のペインの上端がそろう`, async ({ context, page }) => {
     await page.setViewportSize({ width, height: 800 });
-    const world = await openChat(context, page, "?panel=queue");
+    // 2 列の形では、進捗は会話と同じ組のタブで、開くと会話と帯が隠れる。会話を開いて帯を見る
+    const tabbed = width >= 640 && width < 1024;
+    const world = await openChat(context, page, tabbed ? "" : "?panel=queue");
     const aligned = async (state: string) => {
       for (const to of [0, 1e7]) {
         // 画像や開閉で高さが変わることがあるので、落ち着くまで送り直す
@@ -178,8 +180,8 @@ for (const width of [360, 820, 1440]) {
             const r = document.querySelector(selector)?.getBoundingClientRect();
             return r === undefined || r.height === 0 ? null : { top: Math.round(r.top), bottom: Math.round(r.bottom) };
           };
-          // パネルの配置（1024 px 以上）では、どのパネルも組のタブの列のすぐ下から始まる。タブの列の上端はヘッダーの下端にそろう
-          const strip = document.querySelector(".nd-panels .dv-tabs-and-actions-container")?.getBoundingClientRect();
+          // パネルの配置（640 px 以上）では、サイドバーのほかのパネルは組のタブの列のすぐ下から始まる。タブの列と、タブの列を持たないサイドバーの上端は、ヘッダーの下端にそろう
+          const strip = document.querySelector('.nd-panels .dv-groupview:not(:has([data-layout-panel="side"])) > .dv-tabs-and-actions-container')?.getBoundingClientRect();
           return {
             header: rect(".nd-header"),
             side: rect(".nd-side"),
@@ -195,13 +197,19 @@ for (const width of [360, 820, 1440]) {
         const top = box.strip?.bottom ?? box.header!.bottom;
         if (box.panel !== null) expect(box.panel.top, at).toBe(top);
         if (box.notice !== null) expect(box.notice.top, at).toBe(top);
-        // スマートフォンの幅では、左ペインを出さない
-        if (width >= 640) expect(box.side!.top, at).toBe(top);
+        // スマートフォンの幅では、サイドバーを出さない
+        if (width >= 640) expect(box.side!.top, at).toBe(box.header!.bottom);
         else expect(box.side, at).toBeNull();
         expect(box.wide, at).toBeLessThanOrEqual(0);
       }
     };
     await aligned("帯なし");
+    if (tabbed) {
+      await panelToggle(page).click();
+      await expect(page.locator(".nd-panel")).toBeVisible();
+      await aligned("進捗のタブ");
+      await showChat(page);
+    }
 
     // この版では読めない応答を返し、新しい版を待たせる
     await deploy(page);
@@ -211,12 +219,12 @@ for (const width of [360, 820, 1440]) {
     await expect(notice).toBeVisible();
     await aligned("古い版の知らせ");
     if (width >= 1024) {
-      // 会話の末尾でも、パネルを開いたままでも押せる
+      // 会話の横にパネルが並ぶ幅では、会話の末尾でも、パネルを開いたままでも押せる
       await notice.getByRole("button").click({ trial: true });
     }
     await page.screenshot({ path: test.info().outputPath(`notice-${width}.png`) });
 
-    await closePanel(page);
+    if (!tabbed) await closePanel(page);
     await expect(page.locator(".nd-panel")).toHaveCount(0);
     await aligned("古い版の知らせ（パネルなし）");
     await notice.getByRole("button").click({ trial: true });

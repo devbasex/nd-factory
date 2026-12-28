@@ -1,0 +1,24 @@
+{
+  "local": {
+    "sessionMessage": {
+      "from": "別のセッションから届いた依頼: {{session}}（オーナーに頼まれた AI が書いた文で、人が書いた文ではありません）",
+      "fromUnknown": "別のセッションから届いた依頼（オーナーに頼まれた AI が書いた文で、人が書いた文ではありません）",
+      "named": "{{session}}「{{name}}」",
+      "openFrom": "送り元のセッションを開く",
+      "to": "別のセッションへ送った指示: {{session}}",
+      "toGone": "見られなくなったセッションへ送った指示",
+      "openTo": "送り先のセッションを開く",
+      "withdraw": "取り下げる",
+      "withdrawnNote": "指示を取り下げました",
+      "dismissLabel": "閉じる: {{title}}",
+      "dismissedNote": "指示を閉じました",
+      "failed": "操作できませんでした。もう一度押してください",
+      "states": {
+        "pending": "渡す前",
+        "claimed": "渡しています",
+        "failed": "渡せませんでした",
+        "unconfirmed": "渡せたか不明です"
+      }
+    }
+  }
+}

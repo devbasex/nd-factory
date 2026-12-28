@@ -1,8 +1,9 @@
 import { type RuntimeUpdateResponse, type RuntimeUpdateRequest } from "@nd-factory/contracts/machine-endpoint";
 import { type MachineRow, type RuntimeUpdate } from "@nd-factory/contracts/rows/local";
+import { isSelf } from "@nd-factory/core/auth";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
-import { ownMachine } from "../local/inputs.ts";
+import { ownerMachine } from "../local/inputs.ts";
 import { wakeMachines } from "../local/wake.ts";
 import { type RuntimeFacts, supportsFeature } from "./features.ts";
 import type { MachineDeps } from "./index.ts";
@@ -80,7 +81,7 @@ export function finishedUpdate(last: RuntimeUpdate | undefined, runtimeVersion: 
 
 // 求めたばかりの更新がある自分のマシンを起こす（machines.list が読むたびに呼ぶ）
 export async function wakeRequested(deps: MachineDeps, ctx: Parameters<Handler>[1], rows: readonly MachineRow[]): Promise<void> {
-  if (ctx.principal.kind !== "human") return;
+  if (!isSelf(ctx.principal)) return;
   for (const row of rows) {
     const update = row.runtime_update;
     if (update?.phase !== "requested" || ctx.clock.epochMs() - Date.parse(update.at) >= WAKE_WINDOW_MS) continue;
@@ -93,7 +94,7 @@ const NOT_FOUND: HandlerOutput = { result: { ok: false, status: 404, reason: "no
 // 更新を求める。既に進めているときは、求め直さずに受ける
 export function machineRuntimeUpdateHandler(deps: Pick<MachineDeps, "release">): Handler {
   return async (raw, ctx) => {
-    const machine = await ownMachine(ctx, (raw as { readonly machine_id?: unknown }).machine_id);
+    const machine = await ownerMachine(ctx, (raw as { readonly machine_id?: unknown }).machine_id);
     if (machine === null) return NOT_FOUND;
     const nowMs = ctx.clock.epochMs();
     const { available_version: version, supported, state } = runtimeUpdateView(machine, deps.release?.version ?? null, nowMs);
@@ -108,7 +109,7 @@ export function machineRuntimeUpdateHandler(deps: Pick<MachineDeps, "release">):
 
 export const machineAutoUpdateHandler: Handler = async (raw, ctx) => {
   const item = raw as { readonly machine_id: string; readonly enabled: boolean };
-  const machine = await ownMachine(ctx, item.machine_id);
+  const machine = await ownerMachine(ctx, item.machine_id);
   if (machine === null) return NOT_FOUND;
   return {
     result: { ok: true, item: { machine_id: machine.machine_id, enabled: item.enabled } },

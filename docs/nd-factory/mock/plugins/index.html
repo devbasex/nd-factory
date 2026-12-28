@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>プラグインとシークレットのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は apps/web/src/ui/tokens.generated.css と同じ値にそろえる。新しい色は足さない */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --hover: light-dark(#efece3, #383733);
+  --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#fff, #262624); --soft: light-dark(#f6e6dd, #45312a);
+  --ok: light-dark(#166534, #4ade80); --danger: light-dark(#b42318, #ff9b94);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--side); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul { margin: 0 } ul { padding: 0; list-style: none }
+h1 { font-size: 18px } h2 { font-size: 16px } h3 { font-size: 14px }
+code { font: 13px/1.6 ui-monospace, monospace }
+.mute { color: var(--mute); font-size: 13px } .err { color: var(--danger) } .done { color: var(--ok) }
+button, select, input { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 4px 12px }
+button { cursor: pointer; white-space: nowrap } button:hover { background: var(--hover) }
+input, select { width: 100%; max-width: 32rem } input[type=checkbox], input[type=radio] { width: 20px; min-height: 20px; margin: 0; flex: none }
+.pri, .pri:hover { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+.danger, .danger:hover { color: var(--danger); border-color: var(--danger) }
+.link { border: 0; background: none; padding: 0 4px; color: var(--pri); text-decoration: underline; text-underline-offset: 3px; text-align: start }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 14px; background: #2b2a27; color: #f9fafb; font-size: 12px }
+.tools label { display: flex; gap: 6px; align-items: center } .tools select { width: auto; min-height: 30px; padding: 0 6px; color: var(--ink) } .tools output { font-family: ui-monospace, monospace }
+.app { max-width: 1280px; margin: 0 auto; min-height: 720px; background: var(--bg); border: 1px solid var(--line) }
+.app[data-view="390"] { max-width: 390px }
+.bar { position: relative; display: flex; align-items: center; gap: 8px; padding: 4px 12px; background: #2b2a27; color: #f9fafb }
+.bar button { background: none; border-color: #55534d; color: inherit } .bar button:hover { background: #55534d } .bar .space { flex: 1 }
+.menu { position: absolute; z-index: 2; top: 100%; inset-inline-end: 8px; width: min(300px, calc(100% - 16px)); padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: 0 6px 20px #0003 }
+.menu button { width: 100%; border: 0; color: inherit; text-align: start } .menu button:hover { background: var(--hover) } .menu .sub { padding-inline-start: 32px }
+.page { padding: 16px; display: grid; gap: 12px; align-content: start }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center } .stack { display: grid; gap: 12px } .field { display: grid; gap: 4px }
+.cols { display: grid; gap: 12px } .tabs { display: flex; flex-wrap: wrap; gap: 0 14px; border-bottom: 1px solid var(--line) }
+.tabs button { border: 0; border-radius: 0; background: none; padding: 0 2px } .tabs button[aria-current=page] { font-weight: 700; box-shadow: inset 0 -2px 0 var(--pri) }
+.app[data-view="1280"] .cols { grid-template-columns: 10rem 1fr; gap: 20px; align-items: start } .app[data-view="1280"] .tabs { display: grid; border: 0 }
+.app[data-view="1280"] .tabs button { text-align: start; padding: 0 8px } .app[data-view="1280"] .tabs button[aria-current=page] { box-shadow: inset 2px 0 0 var(--pri) }
+/* 設定の項目の行 */
+.item { border-bottom: 1px solid var(--line) } .item[data-open=true] { border: 1px solid var(--line); border-radius: 8px; background: var(--surface) }
+.toggle, .toggle:hover { width: 100%; white-space: normal; display: grid; grid-template-columns: 1fr 12px; gap: 0 8px; align-items: center; min-height: 56px; padding: 4px 8px; border: 0; background: none; text-align: start }
+.item[data-open=true] > .toggle { background: var(--soft); border-radius: 8px 8px 0 0 }
+.toggle::after { content: ""; width: 8px; height: 8px; border: solid; border-width: 0 2px 2px 0; transform: rotate(-45deg) } .toggle[aria-expanded=true]::after { transform: rotate(45deg) }
+.body { padding: 12px 8px; border-top: 1px solid var(--line); display: grid; gap: 12px }
+/* プラグインの一覧。1 行に、名前・種類・提供元と、切り替えと「⋯」 */
+.kinds { display: flex; flex-wrap: wrap; gap: 6px } .kinds button[aria-pressed=true] { background: var(--soft); border-color: var(--pri); font-weight: 700 }
+.row { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line) }
+.row > .more { grid-column: 1 / -1; padding: 8px 0 8px 12px; border-inline-start: 2px solid var(--pri); display: grid; gap: 10px }
+.app[data-view="390"] .row.wide { grid-template-columns: 1fr }
+.badge { display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; font-size: 12px; font-weight: 400 }
+.switch { display: inline-flex; align-items: center; gap: 8px; min-width: 64px } .switch i { width: 34px; height: 20px; border-radius: 10px; border: 1px solid var(--mute); position: relative; flex: none } .switch i::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 12px; height: 12px; border-radius: 6px; background: var(--mute) }
+.switch[aria-checked=true] i { background: var(--pri); border-color: var(--pri) } .switch[aria-checked=true] i::after { inset-inline-start: 17px; background: var(--onpri) }
+.dots { min-width: 44px } .check { display: flex; gap: 10px; align-items: center; min-height: 44px }
+.group > h4 { margin: 0; font-size: 13px; color: var(--mute) } .head { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.toast { position: sticky; bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 6px 20px #0003 }
+.warn { border: 1px solid var(--danger); border-radius: 8px; padding: 8px 12px } details summary { cursor: pointer; min-height: 44px; line-height: 44px }
+/* プラグインとシークレットの切り替え・アカウントグループを選ぶ所・ダイアログ */
+.segs { display: flex; border-bottom: 1px solid var(--line) } .segs button { flex: 1; max-width: 14rem; border: 0; border-radius: 0; background: none } .segs button[aria-pressed=true] { font-weight: 700; box-shadow: inset 0 -2px 0 var(--pri) }
+.groups { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--side) } .groups .field { flex: 1 1 12rem }
+.app { position: relative } .app:has(.scrim) { min-height: 980px }
+.scrim { position: absolute; z-index: 3; inset: 0; background: #0006; display: grid; place-items: start center; padding: 24px 12px }
+.dialog { width: min(34rem, 100%); padding: 16px; border-radius: 12px; background: var(--surface); display: grid; gap: 12px } .dialog ul { padding-inline-start: 18px; list-style: disc } .dialog .acts { justify-content: end }
+button:disabled, button:disabled:hover { cursor: default; background: var(--side); border-color: var(--line); color: var(--mute) }
+</style>
+</head>
+<body>
+<div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
+<label>様子 <select id="scene"><option value="used">使っている</option><option value="empty">まだ何も無い</option><option value="reauth">再認証が要る</option><option value="loading">読み込み中</option><option value="error">読めない</option><option value="offline">オフライン</option></select></label>
+<label>幅 <select id="view"><option value="1280">1280</option><option value="390">390</option></select></label>
+<label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label>
+<label>アカウントグループ <select id="groups"><option value="1">1 つだけ</option><option value="2">2 つ</option></select></label>
+<span>アクション <output id="count">0</output></span><span>URL <output id="url"></output></span></div>
+<main class="app" id="app"></main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const KIND = { connector: "コネクタ", skill: "Skill", plugin: "プラグイン" };
+const FROM = { nd: "nd-factory が用意", official: "Anthropic の公式の一覧", own: "GitHub: acme/ai-tools" };
+// 足せるもの。has は追加の前に見せる中身。値はどれも作り物
+const ALL = [
+  { id: "notion", kind: "connector", from: "nd", name: "Notion", use: "ページの検索と読み取り" },
+  { id: "slack", kind: "connector", from: "nd", name: "Slack", use: "メッセージの検索と投稿" },
+  { id: "hubspot", kind: "connector", from: "nd", name: "HubSpot", use: "顧客と商談の読み取り" },
+  { id: "sample-review", kind: "plugin", from: "official", name: "sample-review", use: "差分を観点ごとに見て、直す所を挙げる", has: { Skill: ["review", "review-security"], フック: ["編集の後に整形を実行"], "MCP サーバー": [] } },
+  { id: "sample-db", kind: "plugin", from: "official", name: "sample-db", use: "データベースの表を読み、SQL を書く", has: { Skill: ["query"], フック: [], "MCP サーバー": ["db（セッションのコンテナの中で動く）"] }, needs: "SAMPLE_DB_URL" },
+  { id: "sample-slides", kind: "skill", from: "official", name: "sample-slides", use: "発表の資料を作る", has: { Skill: ["sample-slides"] } },
+  { id: "release-notes", kind: "skill", from: "own", name: "release-notes", use: "リリースの説明を、決めた形で書く", has: { Skill: ["release-notes"] } },
+  { id: "team-kit", kind: "plugin", from: "own", name: "team-kit", use: "社内の書き方と、よく使う手順", has: { Skill: ["write-doc", "triage"], フック: [], "MCP サーバー": [] } },
+];
+const thing = (id) => ALL.find((x) => x.id === id);
+const PROJECTS = ["acme-web", "acme-docs（公開）"];
+// 登録済みのシークレット。group はアカウントグループの番号か any（どのグループでも使う）
+const SECRETS = [
+  { name: "AWS_CONFIG_FILE", use: "AWS の作業に使う", to: "acme-web", group: 0 },
+  { name: "OPENAI_API_KEY", use: "文章の要約を試す", to: "acme-web・acme-docs（公開）", group: 0 },
+];
+const MORE = [
+  { name: "AWS_CONFIG_FILE", use: "取引先 B の AWS の作業に使う", to: "shop-b", group: 1 },
+  { name: "SHOP_DB_URL", use: "検証用のデータベースを読む", to: "shop-b", group: 1 },
+  { name: "NPM_TOKEN", use: "自分のパッケージを公開する", to: "acme-web・shop-b", group: "any" },
+];
+// 始めるダイアログのプロジェクト。last は、前に使ったアカウントグループ（無ければ初めて）
+const START = { "acme-web": 0, "shop-b": 1, "new-app": null };
+const query = new URLSearchParams(location.search);
+for (const id of ["scene", "view", "color", "groups"]) if (query.has(id)) $(id).value = query.get(id);
+let S;
+function reset() {
+  const scene = $("scene").value;
+  const one = (over = {}) => ({ on: true, off: [], later: true, ...over });
+  const have = scene === "empty" ? {} : { notion: one({ off: ["acme-docs（公開）"] }), "sample-review": one({ update: true }), "release-notes": one({ ai: true, later: false, off: ["acme-docs（公開）"] }), "team-kit": one({ on: false }) };
+  if (scene === "reauth") have.slack = one({ reauth: true, off: ["acme-docs（公開）"] });
+  S = { have, page: "chat", kind: "all", find: "", open: null, look: null, step: null, repo: null, adding: false, toast: null, menu: false, all: null, count: 0, group: 0, dialog: null,
+    names: $("groups").value === "2" ? ["default", "取引先 B"] : ["default"], secrets: structuredClone($("groups").value === "2" ? [...SECRETS, ...MORE] : SECRETS), start: null, now: "acme-web" };
+  if (S.names.length > 1 && scene !== "empty") S.have["slack@1"] = one();
+  if (query.has("group")) S.group = Number(query.get("group"));
+  go(query.get("url") ?? "/chat");
+}
+const PAGES = { "/me?item=plugins": "list", "/me?item=plugins&add=1": "add", "/me?item=secrets": "secrets", "/me": "me", "/chat?new=1": "new" };
+function go(url) { Object.assign(S, { page: PAGES[url] ?? "chat", kind: "all", find: "", open: null, look: null, step: null, repo: null, adding: false, toast: null, menu: false, all: null, dialog: null }); if (S.page === "new") begin(); }
+const many = () => S.names.length > 1;
+// コネクタの接続は、アカウントグループごとに持つ。Skill とプラグインは分けない
+const keyOf = (id) => thing(id).kind === "connector" && S.group > 0 ? `${id}@${S.group}` : id;
+const held = (id) => S.have[keyOf(id)];
+const groupName = (g) => g === "any" ? "どのグループでも使う" : esc(S.names[g]);
+const pick = (name, arg, label, value, options, more = "") => `<label class="field"><span>${label}</span><select aria-label="${label}" data-pick="${name}" data-arg="${esc(arg)}" ${more}>${options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(value) ? "selected" : ""}>${l}</option>`).join("")}</select></label>`;
+const act = (name, arg, label, cls = "", more = "") => `<button type="button" class="${cls}" data-act="${name}" data-arg="${esc(arg)}" ${more}>${label}</button>`;
+const kinds = () => `<div class="kinds" role="group" aria-label="種類">${[["all", "すべて"], ["connector", "コネクタ"], ["skill", "Skills"]].map(([k, l]) => act("kind", k, l, "", `aria-pressed="${S.kind === k}"`)).join("")}</div>`;
+const hits = (x) => (S.kind === "all" || x.kind === S.kind) && `${x.name} ${x.use}`.toLowerCase().includes(S.find.trim().toLowerCase());
+const count = (x) => x.has ? Object.entries(x.has).filter(([, v]) => v.length > 0).map(([k, v]) => `${k} ${v.length}`).join("・") : "";
+const inside = (x) => `<div class="more" data-part="inside">${x.has ? `<ul>${Object.entries(x.has).map(([k, v]) => `<li><strong>${k}</strong> ${v.length ? v.map(esc).join("・") : "無し"}</li>`).join("")}</ul>
+  <p class="mute">届く範囲: セッションのコンテナの中。${x.kind === "skill" ? "AI への指示として読まれます。" : "フックと MCP サーバーは、AI の許可を通らずに動き、セッションに渡したシークレットも読めます。"}${x.from === "official" ? "公式の一覧にあることは、安全の保証ではありません。" : ""} バージョン <code>4f2a91c</code> に固定します。使えるのは Claude Code の会話です。Codex と Kiro には届きません。</p>` : `<p class="mute">nd-factory がログインを保ち、AI が道具として使います。書き込みは、1 回ごとに自分が確認します。</p>`}
+  ${x.needs ? `<p>シークレット <code>${x.needs}</code> を使います。${act("go", "/me?item=secrets", "シークレットに登録", "link")}</p>` : ""}</div>`;
+
+// ---- 「プラグイン」のページ ----
+function mine(x) {
+  const h = held(x.id), open = S.open === x.id, look = S.look === x.id;
+  const state = h.reauth ? '<strong class="err">! ログインが切れました</strong>。つなぎ直すまで使えません。' : `${x.from === "own" ? FROM.own : FROM[x.from]}${h.off.length ? ` ・ ${h.off.length} 件のプロジェクトで使わない` : ""}`;
+  return `<li class="row" data-id="${x.id}" data-on="${h.on}"><span><strong>${x.name}</strong> <span class="badge">${KIND[x.kind]}</span>${h.update ? ' <span class="badge">新しいバージョンあり</span>' : ""}${h.ai ? ' <span class="badge">AI が追加</span>' : ""}<br><span class="mute">${state}</span></span>
+    <span class="acts" style="flex-wrap:nowrap">${h.reauth ? act("link", x.id, "つなぎ直す", "pri", `aria-label="${x.name}をつなぎ直す"`) : `<button type="button" class="switch" role="switch" data-act="turn" data-arg="${x.id}" aria-checked="${h.on}" aria-label="${x.name}を使う"><i></i></button>`}${act("open", x.id, "⋯", "dots", `aria-label="${x.name}のほかの操作" aria-expanded="${open}"`)}</span>
+    ${S.step === x.id ? consent(x) : ""}${look ? inside(x) : ""}${open ? `<div class="more" data-part="menu">${h.update ? `<div><p>新しいバージョン <code>9c07be2</code>。変わる中身: Skill 1 件を追加、フックは同じ</p>${act("update", x.id, "更新する", "pri")}</div>` : ""}
+      <fieldset style="border:0;padding:0;margin:0"><legend><strong>使うプロジェクト</strong></legend>${PROJECTS.map((p) => `<label class="check"><input type="checkbox" data-act="use" data-arg="${x.id}:${p}" ${h.off.includes(p) ? "" : "checked"}>${p}</label>`).join("")}<label class="check"><input type="checkbox" data-act="later" data-arg="${x.id}" ${h.later ? "checked" : ""}>これから作るプロジェクトでも使う</label></fieldset>
+      <div class="acts">${act("look", x.id, "中身を見る")}${x.kind === "connector" ? act("cut", x.id, "切断する", "danger") : act("drop", x.id, "削除する", "danger")}</div></div>` : ""}</li>`;
+}
+const consent = (x) => `<div class="more" data-part="consent"><p>${x.name}の許可のページ（モックの代わり）。許可すると、ここへ戻ります。</p><div class="acts">${act("linked", x.id, "許可した", "pri")}${act("cancel", "", "許可しなかった")}</div></div>`;
+function list() {
+  const scene = $("scene").value;
+  if (scene === "loading") return `<p role="status">読み込み中…</p>`;
+  if (scene === "error") return `<div class="warn" role="alert"><p>プラグインを読めませんでした。動いているセッションでは、前に入れたものが使えます。</p>${act("retry", "", "もう一度読む", "pri")}</div>`;
+  const off = scene === "offline" ? '<p role="status">オフラインです。最後に読んだ一覧を出しています。変更は、つながってから行えます。</p>' : "";
+  const have = ALL.filter((x) => held(x.id) && hits(x)), part = (on) => have.filter((x) => held(x.id).on === on);
+  const block = (title, xs) => xs.length ? `<section class="stack" style="gap:4px" aria-label="${title}"><h3>${title}</h3>${[[many() ? `コネクタ（${groupName(S.group)}）` : "コネクタ", xs.filter((x) => x.kind === "connector")], [`${S.kind === "all" ? "その他のプラグイン" : "Skills"}${many() ? "（どのグループでも同じ）" : ""}`, xs.filter((x) => x.kind !== "connector")]].filter(([, ys]) => ys.length).map(([t, ys]) => `<div class="group" style="border:0;padding:0"><h4>${t}</h4><ul>${ys.map(mine).join("")}</ul></div>`).join("")}</section>` : "";
+  const none = Object.keys(S.have).length === 0 ? "<p>まだ何も入れていません。1 回入れれば、どの PC のどのセッションでも使えます。</p>" : have.length === 0 ? "<p>当てはまるものは入っていません。</p>" : "";
+  return `${off}${guide("plugins")}<input type="search" id="find" aria-label="入れたものを絞り込む" placeholder="絞り込む" value="${esc(S.find)}">${kinds()}<div id="found" class="stack">${none}${block("有効", part(true))}${block("無効", part(false))}
+    ${S.kind === "connector" ? "" : `<details><summary class="mute">初めから入っているもの（1 件）</summary><p data-id="ndf"><strong>NDF</strong> <span class="badge">プラグイン</span><br><span class="mute">nd-factory の開発の工程に使うので、止めることも消すこともできません。</span></p></details>`}</div>
+    <div>${act("go", "/me?item=plugins&add=1", "その他のプラグインを検索して追加 →", "link", scene === "offline" ? "disabled" : "")}</div>`;
+}
+const guide = (id) => id === "plugins"
+  ? '<p data-part="guide">AI の道具と手順を増やします。コネクタのログインの値は、AI に渡りません。</p>'
+  : '<p data-part="guide">値をセッションへ渡し、コマンドやスクリプトが直に使います。渡した値は AI からも読めます。</p>';
+
+// ---- シークレット ----
+function secret(x) {
+  const id = S.secrets.indexOf(x), open = S.open === `s${id}`;
+  return `<li class="row wide" data-secret="${x.name}"><span><strong><code>${x.name}</code></strong><br><span class="mute">${x.use} ・ 渡すプロジェクト: ${x.to}</span></span>
+    <span class="acts">${act("say", "値を入れ替える欄は「シークレットのページ」の設計のとおりです（モックでは省く）", "値を入れ替える", "", `aria-label="${x.name}の値を入れ替える"`)}${act("open", `s${id}`, "⋯", "dots", `aria-label="${x.name}のほかの操作" aria-expanded="${open}"`)}</span>
+    ${open ? `<div class="more">${many() ? `${pick("move", id, "アカウントグループ", x.group, [...S.names.map((n, g) => [g, esc(n)]), ["any", "どのグループでも使う"]])}<p class="mute">移すと、動いているセッションからも、次に始まるシェルから外れます。</p>` : ""}<p class="mute">用途・渡すプロジェクト・渡すとき・削除は「シークレットのページ」の設計のとおり（モックでは省く）</p></div>` : ""}</li>`;
+}
+function secrets() {
+  const of = (g) => S.secrets.filter((x) => x.group === g), rows = (xs) => `<ul>${xs.map(secret).join("")}</ul>`;
+  const own = $("scene").value === "empty" ? [] : many() ? of(S.group) : S.secrets;
+  return `${guide("secrets")}<div>${act("say", "登録の流れは「シークレットのページ」の設計のとおりです（モックでは省く）", many() ? `「${groupName(S.group)}」に登録` : "登録", "pri")}</div>
+    ${own.length ? rows(own) : "<p>まだ登録していません。</p>"}${many() && of("any").length ? `<section class="stack" style="gap:4px"><h3>どのグループでも使う</h3>${rows(of("any"))}</section>` : ""}`;
+}
+
+// ---- 「プラグインとシークレット」のページ ----
+const addGroup = () => act("group", "", "アカウントグループを追加");
+function both() {
+  const seg = (page, url, label) => act("go", url, label, "", `aria-pressed="${S.page === page}"`);
+  const top = many() ? `<div class="groups" data-part="groups">${pick("group", "", "アカウントグループ", S.group, S.names.map((n, g) => [g, esc(n)]))}${act("rename", "", "名前を変更")}${addGroup()}</div>` : "";
+  return `${top}<div class="segs" role="group" aria-label="表示">${seg("list", "/me?item=plugins", "プラグイン")}${seg("secrets", "/me?item=secrets", "シークレット")}</div>${S.page === "list" ? list() : secrets()}${many() ? "" : `<div>${addGroup()}</div>`}`;
+}
+function nameDialog() {
+  const adding = S.dialog === "group";
+  return `<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dt"><h2 id="dt">${adding ? "アカウントグループを追加" : "名前を変更"}</h2><label class="field"><span>名前</span><input id="group-name" value="${adding ? "" : esc(S.names[S.group])}" placeholder="取引先 B"></label>${adding ? '<p class="mute">本人のシークレットとコネクタを、仕事の相手ごとに分けられます。今あるものは動きません。GitHub のログインは分かれません。</p>' : ""}<div class="acts">${act("close", "", "キャンセル")}${act(adding ? "groupAdd" : "groupName", "", adding ? "追加" : "保存", "pri")}</div></div></div>`;
+}
+
+// ---- 新しいセッションのダイアログ ----
+const lastOf = (project) => { const g = START[project]; return g === null || g >= S.names.length ? null : g; };
+function begin() { S.start = { mission: false, project: "acme-web", group: lastOf("acme-web"), filled: true }; }
+function starting() {
+  const s = S.start, blank = many() && s.group === null;
+  const given = blank ? [] : S.secrets.filter((x) => (!many() || x.group === s.group || x.group === "any") && (s.mission || x.to.split("・").includes(s.project)));
+  const note = blank ? (s.mission ? "ミッションのセッションでは、毎回選びます。選ぶと開始できます。" : "このプロジェクトでは初めてです。選ぶと開始できます。") : s.filled ? `前に ${s.project} で使ったものを入れています。` : "";
+  return `<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dt" data-part="new-session"><h2 id="dt">新しいセッション</h2>
+    <div class="kinds" role="group" aria-label="セッションの種類">${act("mission", "", "プロジェクト", "", `aria-pressed="${!s.mission}"`)}${act("mission", "1", "ミッションモード", "", `aria-pressed="${s.mission}"`)}</div>
+    ${s.mission ? "" : pick("project", "", "プロジェクト", s.project, Object.keys(START).map((p) => [p, p]))}
+    ${many() ? `<div class="field" data-part="start-group">${pick("startGroup", "", "アカウントグループ", s.group ?? "", [...(blank ? [["", "選んでください"]] : []), ...S.names.map((n, g) => [g, esc(n)])], 'aria-describedby="gn"')}<p class="mute" id="gn">${note} 始めた後は変えられません。</p></div>` : ""}
+    ${pick("noop", "", "PC", "dev-pc", [["dev-pc", "dev-pc ・ メモリ空き 12 GB"]])}
+    <section data-part="given"><h3>渡すシークレット</h3>${blank ? '<p class="mute">アカウントグループを選ぶと、ここに名前が出ます。</p>' : given.length ? `<ul>${given.map((x) => `<li><code>${x.name}</code>${many() && x.group === "any" ? ' <span class="badge">どのグループでも使う</span>' : ""}</li>`).join("")}</ul>` : '<p class="mute">ありません。</p>'}</section>
+    <p class="mute">リポジトリ・ブランチ・名前の欄は、今のまま（モックでは省く）</p>
+    <div class="acts">${act("go", "/chat", "キャンセル")}${act("started", "", "開始", "pri", blank ? "disabled" : "")}</div></div></div>`;
+}
+
+// ---- 検索して追加するページ ----
+function offer(x) {
+  const have = held(x.id);
+  const button = have ? '<span class="done">✓ 追加済み</span>' : x.kind === "connector" ? act("link", x.id, "つなぐ", "pri", `aria-label="${x.name}をつなぐ"`) : act("add", x.id, "追加", "pri", `aria-label="${x.name}を追加"`);
+  return `<li class="row wide" data-offer="${x.id}"><span><strong>${x.name}</strong> <span class="badge">${KIND[x.kind]}</span><br><span class="mute">${x.use}<br>${FROM[x.from]}${count(x) ? ` ・ 中身: ${count(x)}` : ""}</span></span>
+    <span class="acts">${act("look", x.id, S.look === x.id ? "閉じる" : "中身を見る", "", `aria-label="${x.name}の中身を${S.look === x.id ? "閉じる" : "見る"}" aria-expanded="${S.look === x.id}"`)}${button}</span>${S.step === x.id ? consent(x) : ""}${S.look === x.id ? inside(x) : ""}</li>`;
+}
+function results() {
+  const word = S.find.trim().toLowerCase();
+  const groups = [["official", "Anthropic の公式の一覧"], ["own", "自分が足したリポジトリ"]];
+  if (S.kind !== "skill") groups.unshift(["nd", "コネクタ"]);
+  const out = groups.map(([from, title]) => {
+    if (from === "own" && !ALL.some((x) => x.from === "own" && held(x.id))) return "";
+    const xs = ALL.filter((x) => x.from === from && hits(x)); if (xs.length === 0) return "";
+    const cut = word === "" && S.all !== from && xs.length > 2;
+    return `<section class="stack" style="gap:4px" aria-label="${title}"><div class="head"><h3>${title}</h3>${cut ? act("all", from, "すべて表示", "link", `aria-label="${title}をすべて表示"`) : ""}</div><ul>${(cut ? xs.slice(0, 2) : xs).map(offer).join("")}</ul></section>`;
+  }).join("");
+  // 値で使うほうが向くサービスは、シークレットへ案内する
+  const secret = ["openai", "aws", "slack"].find((k) => word !== "" && k.includes(word));
+  const other = secret ? `<ul data-part="secret"><li class="row wide"><span><strong>${secret}</strong> <span class="badge">シークレット</span><br><span class="mute">${secret === "slack" ? "自作のスクリプトが Bot の token で投稿するとき" : "コマンドやスクリプトが、値を直に使うとき"}</span></span>${act("go", "/me?item=secrets", "シークレットを開く")}</li></ul>` : "";
+  return out + other || `<p role="status">「${esc(S.find)}」は見つかりません。「追加」から、GitHub のリポジトリを指して足せます。</p>`;
+}
+function add() {
+  const repo = S.repo === null ? "" : `<div class="group" data-part="repo">${S.repo === "" ? `<label class="field">GitHub のリポジトリ<input id="repo" placeholder="acme/ai-tools" value="acme/ai-tools"></label><p class="mute">公開のリポジトリと、自分が GitHub App に許したか、自分のプロジェクトに登録した非公開のリポジトリを足せます。</p><div class="acts">${act("read", "", "中身を読む", "pri")}${act("cancel", "", "キャンセル")}</div>` : `<h3>acme/ai-tools にあるもの</h3><ul>${ALL.filter((x) => x.from === "own").map(offer).join("")}</ul>`}</div>`;
+  return `<div>${act("go", "/me?item=plugins", "‹ プラグインとシークレット", "link")}</div><div class="head"><h2>プラグインを追加</h2><span style="position:relative">${act("adding", "", "追加 ▾", "", `aria-expanded="${S.adding}"`)}${S.adding ? `<span class="menu" style="inset-inline-end:0;width:16rem">${act("repo", "", "GitHub のリポジトリから追加")}</span>` : ""}</span></div>
+    ${many() ? `<p data-part="add-group">コネクタは、アカウントグループ「${groupName(S.group)}」につなぎます。ほかのプラグインは、どのグループでも使えます。</p>` : ""}${repo}<input type="search" id="find" aria-label="プラグインを検索" placeholder="名前か用途で検索" value="${esc(S.find)}">${kinds()}<div id="found" class="stack">${results()}</div>`;
+}
+// ---- 枠 ----
+function settings() {
+  const on = Object.keys(S.have).filter((id) => S.have[id].on).length, bad = Object.keys(S.have).filter((id) => S.have[id].reauth);
+  const open = S.page === "list" || S.page === "secrets";
+  const sub = `${bad.length ? `! 要対応 ${bad.map((id) => thing(id.split("@")[0]).name).join("・")}` : on ? `プラグイン ${on} 件が有効` : "プラグインはまだ入れていません"} ・ シークレット ${$("scene").value === "empty" ? 0 : S.secrets.length} 件`;
+  const item = () => `<li class="item" data-item="plugins" data-open="${open}"><button type="button" class="toggle" data-act="go" data-arg="${open ? "/me" : "/me?item=plugins"}" aria-expanded="${open}"><span><strong>プラグインとシークレット</strong><br><span class="mute">${sub}</span></span></button>${open ? `<div class="body">${both()}</div>` : ""}</li>`;
+  const plain = (names) => names.map((name) => `<li class="item"><div style="padding:14px 8px"><strong>${name}</strong></div></li>`).join("");
+  const me = () => `<h2>アカウント</h2><ul>${plain(["プロフィール", "ログイン方法", "NDF の認証"])}${item()}${plain(["通知"])}</ul>`;
+  return `<div class="page"><h1>設定</h1><div class="cols"><nav class="tabs" aria-label="設定">${["アカウント", "所有PC", "プロジェクト", "チーム"].map((t, i) => act("go", "/me", t, "", i === 0 ? 'aria-current="page"' : "")).join("")}</nav><div class="stack">${S.page === "add" ? add() : me()}${S.toast ? `<div class="toast" role="status"><span>${S.toast.text}</span>${S.toast.back ? act("undo", "", "元に戻す", "link") : ""}</div>` : ""}</div></div></div>`;
+}
+function bar() {
+  const menu = [["設定", "/me", ""], ["プラグインとシークレット", "/me?item=plugins", "sub"], ["通知", "/me", "sub"]];
+  return `<header class="bar"><strong>nd-factory</strong><span class="space"></span>${act("menu", "", "OT", "", `aria-label="OT アカウントと設定" aria-expanded="${S.menu}"`)}${S.menu ? `<div class="menu">${menu.map(([l, u, c]) => act("go", u, l, c)).join("")}</div>` : ""}</header>`;
+}
+const chat = () => `<div class="page"><h1>在庫の一覧の表示を直す</h1><p class="mute" data-part="head">${many() ? `<strong>${groupName(S.at ?? 0)}</strong> ・ ` : ""}${S.now} ・ dev-pc</p><div class="acts">${act("go", "/chat?new=1", "新しいセッション", "pri")}</div><p>右上の「OT」からメニューを開きます。</p></div>`;
+function draw() {
+  $("app").dataset.view = $("view").value; document.documentElement.dataset.color = $("color").value;
+  $("app").innerHTML = bar() + (S.page === "chat" ? chat() : S.page === "new" ? chat() + starting() : settings()) + (S.dialog ? nameDialog() : "");
+  $("count").value = S.count; $("url").value = Object.keys(PAGES).find((u) => PAGES[u] === S.page) ?? "/chat";
+}
+const keep = () => structuredClone(S.have);
+const say = (text, back) => { S.toast = { text, back }; };
+const LIVE = "動いているセッションでも、次の発言から";
+const ACTIONS = {
+  menu: () => { S.menu = !S.menu; }, go, kind: (k) => { S.kind = k; }, all: (g) => { S.all = g; }, cancel: () => { S.step = null; S.repo = null; },
+  open: (id) => { S.open = S.open === id ? null : id; S.look = null; }, look: (id) => { S.look = S.look === id ? null : id; },
+  turn: (id) => { const b = keep(); held(id).on = !held(id).on; say(`${thing(id).name}を${held(id).on ? "有効" : "無効"}にしました。${LIVE}${held(id).on ? "使えます" : "使われません"}。`, b); },
+  use: (arg) => { const [id, p] = arg.split(":"), b = keep(), off = held(id).off; held(id).off = off.includes(p) ? off.filter((x) => x !== p) : [...off, p]; say(`${p}で${held(id).off.includes(p) ? "使わない" : "使う"}ようにしました。`, b); },
+  later: (id) => { const b = keep(); held(id).later = !held(id).later; say(`これから作るプロジェクトで${held(id).later ? "使う" : "使わない"}ようにしました。`, b); },
+  add: (id) => { const b = keep(); S.have[id] = { on: true, off: [], later: true }; say(`${thing(id).name}を追加しました。${LIVE}使えます。`, b); },
+  drop: (id) => { const b = keep(); delete S.have[id]; S.open = null; say(`${thing(id).name}を削除しました。`, b); },
+  update: (id) => { const b = keep(); S.have[id].update = false; S.open = null; say(`${thing(id).name}を更新しました。`, b); },
+  link: (id) => { S.step = id; }, linked: (id) => { S.have[keyOf(id)] = { on: true, off: held(id)?.off ?? ["acme-docs（公開）"], later: held(id)?.later ?? true }; S.step = null; say(`${thing(id).name}をつなぎました。${LIVE}使えます。公開のプロジェクトでは、選ぶまで使いません。`); },
+  cut: (id) => { delete S.have[keyOf(id)]; S.open = null; say(`${thing(id).name}を切断し、預けたログインを消しました。もう一度つなげば戻ります。`); },
+  undo: () => { S.have = S.toast.back; S.toast = null; }, retry: () => { $("scene").value = "used"; const u = $("url").value; reset(); go(u); },
+  adding: () => { S.adding = !S.adding; }, repo: () => { S.adding = false; S.repo = ""; }, read: () => { S.repo = "acme/ai-tools"; }, say: (text) => say(text),
+  group: () => { S.dialog = "group"; }, rename: () => { S.dialog = "rename"; }, close: () => { S.dialog = null; },
+  groupAdd: () => { const name = $("group-name").value.trim(); if (name === "") return; S.names.push(name); S.group = S.names.length - 1; S.dialog = null; say(`アカウントグループ「${esc(name)}」を追加しました。今あるものは「${groupName(0)}」に残っています。`); },
+  groupName: () => { const name = $("group-name").value.trim(); if (name === "") return; S.names[S.group] = name; S.dialog = null; },
+  mission: (arg) => { const mission = arg === "1"; S.start = { ...S.start, mission, group: mission ? null : lastOf(S.start.project), filled: true }; },
+  started: () => { S.at = S.start.group; S.now = S.start.mission ? "ミッション" : S.start.project; S.page = "chat"; },
+};
+// 選ぶ欄。選んだ値を受ける
+const PICKS = {
+  noop: () => {}, group: (v) => { S.group = Number(v); S.open = null; }, startGroup: (v) => { S.start.group = Number(v); S.start.filled = false; },
+  project: (v) => { S.start = { ...S.start, project: v, group: lastOf(v), filled: true }; },
+  move: (v, id) => { const x = S.secrets[id]; x.group = v === "any" ? v : Number(v); S.open = null; say(`${x.name}を「${groupName(x.group)}」に移しました。`); },
+};
+$("app").addEventListener("change", (event) => { const el = event.target.closest("[data-pick]"); if (el === null) return; S.count += 1; const { pick: name, arg } = el.dataset; PICKS[name](el.value, arg); draw(); $("app").querySelector(`[data-pick="${name}"]`)?.focus(); });
+$("app").addEventListener("click", (event) => { const el = event.target.closest("[data-act]"); if (el === null || el.disabled) return; if ($("scene").value === "offline" && !["go", "menu", "kind", "open", "look"].includes(el.dataset.act)) { event.preventDefault(); say("オフラインでは変更できません。つながってから行ってください。"); draw(); return; } S.count += 1; const { act: name, arg } = el.dataset; ACTIONS[name](arg); draw(); $("app").querySelector(`[data-act="${name}"][data-arg="${CSS.escape(arg)}"]`)?.focus(); });
+$("app").addEventListener("input", (event) => { if (event.target.id !== "find") return; const at = event.target.selectionStart; S.find = event.target.value; draw(); $("find").focus(); $("find").setSelectionRange(at, at); });
+for (const id of ["scene", "view", "color", "groups"]) $(id).addEventListener("change", () => { const url = $("url").value; reset(); go(url); draw(); });
+reset(); draw();
+</script>
+</body>
+</html>

@@ -27,7 +27,7 @@ export type Count = { actions: number; pages: number };
  * 押した回数と、利用者の操作で開いたページの数を数える。数えるページは 3 つだけである。
  * (1) `open` で開いたページ（Web アプリを開く・通知と Slack から開く URL）、(2) 押したリンクの行き先へ移ったページ、
  * (3) サインインのように、別の配信元（IdP）へ出て戻ったページ。
- * ボタンの確定の結果として画面が自分で移った先（セッションを始めた後の準備の画面など）は、場面の終わりに当たるので数えない。
+ * ボタンの確定の結果としてページが自分で移った先（セッションを始めた後の準備のページなど）は、場面の終わりに当たるので数えない。
  * `result` は終わりの表示（`end`）が出るのを待ってから数を返す
  */
 export function countActions(page: Page, end: Locator) {
@@ -52,7 +52,7 @@ export function countActions(page: Page, end: Locator) {
     away = false;
   });
   return {
-    /** 画面の URL（絶対の URL）を開く。external は通知と Slack の中で押した 1 手を数える（中の操作は数えず、開く URL を始まりに置く） */
+    /** ページの URL（絶対の URL）を開く。external は通知と Slack の中で押した 1 手を数える（中の操作は数えず、開く URL を始まりに置く） */
     async open(url: string, opts: { external?: boolean } = {}): Promise<void> {
       if (opts.external === true) actions += 1;
       pages += 1;
@@ -62,7 +62,7 @@ export function countActions(page: Page, end: Locator) {
     async tap(locator: Locator): Promise<void> {
       actions += 1;
       const href = await locator.evaluate((e) => e.closest("a[href]")?.getAttribute("href") ?? null);
-      // 同じ画面の中の行き来（後ろの値だけが変わるもの）は、ページに数えない
+      // 同じページの中の行き来（後ろの値だけが変わるもの）は、ページに数えない
       const path = href === null ? null : new URL(href, page.url()).pathname;
       if (path !== null && path !== new URL(page.url()).pathname) expected.push(path);
       await locator.click();
@@ -126,7 +126,7 @@ export async function recordTiming(
 }
 
 // 幅か高さが下限より小さい押せる要素（文中のリンクと、フォーカスするまで隠すリンクとボタンを除く）。下限は、指で触れるものが 1 つも無い
-// 640 px 以上の端末では 32 px、ほかは 44 px（web-foundation.md の「画面の大きさの決まり」）
+// 640 px 以上の端末では 32 px、ほかは 44 px（web-ui.md の「部品と見た目の決まり」）
 export async function smallTargets(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const min = matchMedia("(min-width: 640px) and (not (any-pointer: coarse))").matches ? 32 : 44;
@@ -135,7 +135,8 @@ export async function smallTargets(page: Page): Promise<string[]> {
       // 読み上げだけに残して見た目を隠す（clip-path: inset(50%)）要素は、指で押す物でない
       .filter((e) => !e.matches(".nd-inline, .nd-skip:not(:focus)") && e.checkVisibility() && getComputedStyle(e).clipPath !== "inset(50%)")
       .map((e) => ({ e, box: e.getBoundingClientRect() }))
-      .filter(({ box }) => box.width < min || box.height < min)
+      // ブラウザーは大きさを 1/64 px の刻みで決める。刻みより小さい不足は、位置から大きさを引き算した小数の誤差（32 px が 31.99994 になる）なので数えない
+      .filter(({ box }) => Math.min(box.width, box.height) <= min - 1 / 64)
       .map(({ e, box }) => `${e.tagName} ${e.textContent?.trim()} ${box.width}x${box.height}`);
   });
 }
@@ -152,6 +153,27 @@ export async function menuShape(panel: Locator): Promise<{ items: number; height
       names: left(".nd-menu-name"),
       fonts: [...new Set(items.map((item) => getComputedStyle(item.querySelector(".nd-menu-name")!).fontSize))],
     };
+  });
+}
+
+/** 開いたメニューの面（ui/menu.tsx）と中の項目のうち、窓の外に出ているものと、ほかの部品に覆われているもの。項目は、面の中で見える所へ送ってから測る（#2274） */
+export async function menuOutside(panel: Locator): Promise<string[]> {
+  await panel.waitFor();
+  return panel.evaluate((el) => {
+    const inWindow = (r: DOMRect) => r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+    const show = (name: string, r: DOMRect) => `${name} ${Math.round(r.left)},${Math.round(r.top)}-${Math.round(r.right)},${Math.round(r.bottom)}`;
+    const items = [...el.querySelectorAll<HTMLElement>("a[href], button, .nd-menu-item")];
+    if (items.length === 0) return ["項目が無い"];
+    const face = el.getBoundingClientRect();
+    return [
+      ...(inWindow(face) ? [] : [show("面", face)]),
+      ...items.flatMap((item) => {
+        item.scrollIntoView({ block: "nearest" });
+        const r = item.getBoundingClientRect();
+        const seen = [r.left + 8, r.right - 8].every((x) => item.contains(document.elementFromPoint(x, r.top + r.height / 2)));
+        return inWindow(r) && seen ? [] : [show(item.textContent ?? "", r)];
+      }),
+    ];
   });
 }
 
@@ -222,7 +244,7 @@ const ELLIPSIS_ALLOWED = [
 ];
 
 /**
- * スマートフォンの幅の画面の崩れ（#1273）。見つけた崩れを「種類: 要素 中身」の形で並べて返す。
+ * スマートフォンの幅のページの崩れ（#1273）。見つけた崩れを「種類: 要素 中身」の形で並べて返す。
  * - 省略: 省略記号（text-overflow: ellipsis か行数の切り詰め）で文字が切れた要素。allowed に名指しした要素は除く
  * - はみ出し: 画面の幅の外へ出た要素。横に送れる枠や、切り取る枠の中にある要素は除く
  * - 重なり: 押せる要素どうしが重なったもの。片方がもう片方を含むものと、留めた要素の中と流れる本文の中の組は除く

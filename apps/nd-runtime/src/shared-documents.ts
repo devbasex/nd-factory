@@ -16,7 +16,7 @@ import { isErrno } from "./state.ts";
 // セッションのコンテナと開発コンテナの中の `nd-doc`（docs/nd-factory/shared-documents.md の「出す・直す」）。共有文書を置き場のリポジトリへ直に push し、
 // URL を返す。会話の作業場所には触れず、一時の bare の clone の中でコミットを組む。API は呼べない（I29）ので、置き場はファイルで受ける
 
-/** 置き場を書いたファイル。nd ランタイムが root で置く（session-containers.ts） */
+/** 置き場を書いたファイル。nd ランタイムが root で置く（docker-operations/session-files.ts） */
 export const DOCUMENT_PLACE_FILE = "/opt/nd-session/nd-doc.json";
 /** 開発コンテナでの置き場のファイル（dev-container-relay.ts）。使えるプロジェクトの全部が入る */
 export const DEV_DOCUMENT_PLACE_FILE = "/opt/nd-runtime/nd-doc.json";
@@ -45,7 +45,7 @@ const USAGE = `使い方: nd-doc <コマンド>
   remove <URL>                     共有文書を削除する
 自分で作成したコンテナでは、現在のリポジトリの origin からプロジェクトを選ぶ。1 つに決まらないときは、どのコマンドにも --project <プロジェクトの ID> を付ける`;
 
-/** 画面の枠の中で動かない書き方（shared-documents.md の「残る危険と、受け入れる理由」）。見つけても公開は止めない */
+/** フロントの枠の中で動かない書き方（shared-documents.md の「残る危険と、受け入れる理由」）。見つけても公開は止めない */
 const NOT_RUNNING: readonly { readonly pattern: RegExp; readonly text: string }[] = [
   { pattern: /\bsrc\s*=\s*["']?(?:https?:)?\/\//i, text: "外部の画像・スクリプトはフロントで読み込めません。ファイルの中に埋め込んでください" },
   { pattern: /<link\b[^>]*\bhref\s*=\s*["']?(?:https?:)?\/\//i, text: "外部の CSS はフロントで読み込めません。ファイルの中に埋め込んでください" },
@@ -148,7 +148,7 @@ async function deskOf({ dev, project }: Scope, io: Io, deps: NdDocDeps): Promise
   const place = dev ? await choosePlace(z.array(projectDocumentPlace).parse(given), project, originUrl) : sharedDocumentPlace.parse(given);
   if (project !== undefined && project !== place.project_id) throw new Refusal("project_not_found", `このセッションのプロジェクトは ${place.project_id} です。--project を付けずに実行してください`);
   if (place.github_repo === null) {
-    const settings = `${place.web_origin}/t/${place.team_id}?item=projects&project=${place.project_id}`;
+    const settings = `${place.web_origin}/p/${place.project_id}/settings?item=shared-documents`;
     throw new Refusal("shared_document_place_unset", `共有文書の保存先が決まっていません。プロジェクトのオーナーがこのページで決めると公開できます: ${settings}`);
   }
   return { place, repository: place.github_repo, git: (args, opts) => run([...GH_CREDENTIAL, ...args], opts), gh: deps.gh ?? createCommandRunner("gh", env), held: join(io.home, ".local", "state", "nd-doc") };
@@ -225,7 +225,7 @@ async function filesIn({ must, head }: Clone, folder: string): Promise<StoredFil
   });
 }
 
-/** 画面と同じく、HTML と Markdown が並んでいれば HTML を選ぶ */
+/** フロントと同じく、HTML と Markdown が並んでいれば HTML を選ぶ */
 const documentIn = (files: readonly StoredFile[]): StoredFile | undefined => files.filter(({ path }) => sharedDocumentIdOf(path) !== null).sort((a, b) => (a.path < b.path ? -1 : 1))[0];
 
 /** 文書のバージョン。フォルダの中身から決まる値で、ほかの文書の push では変わらない。文書が無ければ null */

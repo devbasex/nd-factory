@@ -11,7 +11,7 @@ import type { ScreenReadView } from "./read.ts";
 import type { SettingsAction } from "./settings-action.ts";
 import type { PressAsk } from "./write.ts";
 
-// 設定の画面（R9・R11〜R13）が共有する部品。書き込みの結果の文言・照合できない間に聞くダイアログ・入力欄の検査・別の組で読む一覧の状態
+// 設定のページ（R9・R11〜R13）が共有する部品。書き込みの結果の文言・照合できない間に聞くダイアログ・入力欄の検査・別の組で読む一覧の状態
 
 // 選んでいない欄と空の欄は値を渡さず、必須の欄の空として文言を出す
 const filled = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ""));
@@ -79,7 +79,7 @@ export function ActionNotes({ action, online, part }: { action: SettingsAction; 
   );
 }
 
-// 照合できない間に、画面が確かめても送ってよいと決められなかった押下を聞く。見つけたものがあれば、名前と作られた時刻と
+// 照合できない間に、フロントが確かめても送ってよいと決められなかった押下を聞く。見つけたものがあれば、名前と作られた時刻と
 // 「開く」「やめる」「もう 1 つ作る」を出す。内側の言葉（端末のデータ・二重に届く）を使わない
 export function AskDialog({ action }: { action: SettingsAction }) {
   return action.asked === null ? null : <AskConfirm ask={action.asked.ask} onSend={action.sendAsked} onClose={action.dropAsked} />;
@@ -93,7 +93,7 @@ export function AskConfirm({ ask, onSend, onClose }: { ask: PressAsk; onSend: ()
   let title: string;
   let body: string;
   let confirm: string;
-  // 見つけたものを開く選択肢。開く画面が無ければ出さない
+  // 見つけたものを開く選択肢。開くページが無ければ出さない
   let open: { path: string; label: string } | null = null;
   if (ask.why === "found") {
     const { name, createdAt, open: path } = ask.found;

@@ -17,8 +17,8 @@ describe("キューの進み", () => {
     expect(progress).toMatchObject({ key: "mch_1/ses_1", steady: 2, movable: 2 });
   });
 
-  it("順番待ちに並ぶ確認の Issue のうち、人の確認を待つものは、順調にも進められるものにも数えない。終わっていない Issue には、行に出ない元の Issue も数える（#1659）", () => {
-    const progress = progressOf(rowOf([item("#20", "human_work", { verifies: [9] }), item("#9", "human_work"), item("#14", "queued", { verifies: [9] })]), false);
+  it("確認の Issue のうち、人の確認を待つものは、順調にも進められるものにも数えない。終わっていない Issue には、人の確認だけが残る元の Issue も数え、確認待ち（verifying）は数えない（#1659）", () => {
+    const progress = progressOf(rowOf([item("#20", "human_work", { verifies: [9] }), item("#9", "human_work"), item("#14", "queued", { verifies: [9] }), item("#8", "verifying")]), false);
     expect(progress).toMatchObject({ steady: 1, movable: 1, open: 3 });
   });
 

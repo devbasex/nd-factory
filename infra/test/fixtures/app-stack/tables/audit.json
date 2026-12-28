@@ -1,0 +1,1 @@
+{ "table": "acme-test-db-audit", "logicalId": "DbAuditTable", "apiFnEnv": "AUDIT_TABLE" }

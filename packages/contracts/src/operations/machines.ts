@@ -1,10 +1,14 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
+import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX, machineStorage, offlineReason, runtimeUpdatePhase, runtimeUpdateProblem, storageAlertLevel, storageSilenceCause } from "../rows/local.ts";
+import { secretName } from "../rows/secrets.ts";
+import { DETACH_CHANGES_MAX, detachAnswer, detachChanges, machineDetach, ownerRemovalKind } from "../rows/local/machine-detaches.ts";
+import { machineTerminals } from "../rows/local/session-terminals.ts";
+import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX, machineOwnService, machineStopMark, machineStopProgress, machineStorage, nodeSwitchProblem, offlineReason, runtimeUpdatePhase, runtimeUpdateProblem, storageAlertLevel, storageSilenceCause } from "../rows/local.ts";
 import { at, optionalReason } from "./fields.ts";
-import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
 import { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
 import { pageItem } from "./paging.ts";
 import { list, uuid } from "./samples.ts";
@@ -17,7 +21,10 @@ const { read, human } = ownedBy("#7");
 const { human: humanTeams } = ownedBy("#620");
 const { human: humanConcurrency } = ownedBy("#628");
 const { human: humanUpdate } = ownedBy("#700");
+const { human: humanCarry } = ownedBy("#2251");
 const { write: writeStorage } = ownedBy("#1763");
+const { human: humanStop } = ownedBy("#1923");
+const { human: humanDetach } = ownedBy("#2814");
 
 // プロジェクトのチームを、そのマシンの使用するチームから外している。始める・再開するときの理由
 export const TEAM_NOT_ENABLED = { code: "team_not_enabled", status: 409, when: "always" } as const;
@@ -30,7 +37,7 @@ const placeRow = z.strictObject({
   removed_at: at.nullable(),
 });
 
-// 手元のマシンの 1 行（画面 R14 のマシンの一覧の項目）。状態は登録待ち・オンライン・オフライン・止めた。
+// 手元のマシンの 1 行（R14 のページのマシンの一覧の項目）。状態は登録待ち・オンライン・オフライン・止めた。
 // オフラインは最後のハートビートの時刻から導く（保存する状態ではない）。止めた理由は止めたマシンだけが持つ
 const machineRow = z.strictObject({
   machine_id: idOf("mch"),
@@ -53,6 +60,12 @@ const machineRow = z.strictObject({
   cloud_tokens: z.boolean(),
   // 最後のハートビートの nd ランタイムが、引継ぎ文書を写して置けるか（session-handoffs.md の「前のセッションから続ける」）。偽のマシンでは、前のセッションから続けられない
   handoff: z.boolean(),
+  // 最後のハートビートの nd ランタイムが、別の PC から移したセッションを受け取れるか（docs/nd-factory/session-move.md）。偽のマシンは、移す先に選べない
+  session_move: z.boolean(),
+  // 最後のハートビートの nd ランタイムが、シークレットの接続を確認できるか（docs/nd-factory/detail/secrets.md の「接続の確認」）。偽のマシンだけなら、入力のカードは確認を勧めず、更新を案内する
+  secret_check: z.boolean(),
+  // 停止したときに、別の PC で再開するためのコピーを作るか（持ち主が決めていなければ真）
+  session_carry: z.boolean(),
   quota_state: z.enum(["storage_full", "requests_limited", "none"]),
   // 30 日の窓の中に保存した量と、その上限（決定 28）
   stored_bytes_30d: z.int().min(0),
@@ -77,19 +90,21 @@ const machineRow = z.strictObject({
   storage_silence: z.strictObject({ since: at, ended_at: at.nullable(), cause: storageSilenceCause, acknowledged_at: at.nullable() }).nullable(),
   // 最後のハートビートの値。PC 本体のストレージの空きを、決めた時間を過ぎても測れていないか（#1902）
   storage_unmeasured: z.boolean(),
-  // 最後に知らせた、macOS の許可が無く Docker Desktop の設定を読めていないか（#1907）
-  docker_settings_blocked: z.boolean(),
   // 同時実行の上限（#628）。持ち主がまだ決めていなければ null（コンテナごとは 5、マシン全体はメモリから決める既定）
   container_concurrency: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX).nullable(),
   machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable(),
-  // 最後のハートビートの値。開発コンテナの会話への画面からの送信と回答を、PC で許しているか（#794）
+  // 最後のハートビートの値。開発コンテナの会話へのフロントからの送信と回答を、PC で許しているか（#794）
   dev_container_input: z.boolean(),
   // 会話の文に添えた画像を受け取れる版の nd ランタイムか
   input_images: z.boolean(),
+  // 渡し始めた後の会話の文も取り消せる版の nd ランタイムか
+  input_cancel: z.boolean(),
+  // セッションのエディターからファイルの名前を変えられる版の nd ランタイムか
+  editor_rename: z.boolean(),
   // nd ランタイムが、署名を検証できない応答を受けたと 7 日以内に報告した時刻。無ければ null
   response_unverified_at: at.nullable(),
   // nd ランタイムの更新（#700）。available_version は、この PC の版より新しい配っている版。無ければ null。
-  // supported は、この PC の版が画面の操作と自動の更新を受けられるか。auto は自動で更新するか。state は最後の更新
+  // supported は、この PC の版がフロントの操作と自動の更新を受けられるか。auto は自動で更新するか。state は最後の更新
   runtime_update: z.strictObject({
     available_version: z.string().min(1).max(64).nullable(),
     supported: z.boolean(),
@@ -104,6 +119,27 @@ const machineRow = z.strictObject({
         at,
       })
       .nullable(),
+  }),
+  // 最後のハートビートの値。nd ランタイムが同梱の Node.js へ移れていない理由（#2114）。移れていれば null
+  node_switch_problem: nodeSwitchProblem.nullable(),
+  // 最後のハートビートの値。起動の設定を利用者が自分で管理している PC の、設定の Node.js を替える先（#2202）。そうでないか、見分けない前の版では null
+  own_service: machineOwnService.nullable(),
+  // 最後のハートビートの値。ターミナルパネルの、今動いているシェルの数と、nd ランタイムが起動してから終えた数・終え損ねた数。知らせない前の版では null
+  terminals: machineTerminals.nullable(),
+  // PC を休ませる・戻す（docs/nd-factory/pc-stop.md の「フロントと操作の形」）。supported は、この PC の版が休ませる・戻す指示を、quit_supported は終了する指示を受けられるか。
+  // reported は PC から最後に届いた、止めた印の写し・止める途中の進み・届いた時刻で、休ませていなければ null。委任に見せないセッションの ID は除く。
+  // wanted は PC がまだ受けていない指示で、無ければ null。force は今すぐ止める
+  stop: z.strictObject({
+    supported: z.boolean(),
+    quit_supported: z.boolean(),
+    reported: z.strictObject({ mark: machineStopMark, progress: machineStopProgress.nullable(), received_at: at }).nullable(),
+    wanted: z.strictObject({ kind: z.enum(["rest", "quit", "start"]), force: z.boolean(), at }).nullable(),
+  }),
+  // つながっている PC の切り離し（docs/nd-factory/detail/pc-stops.md の「つながっている PC の切り離しの受け渡し」）。supported は、この PC の版が受けられるか。
+  // progress は進みで、切り離していなければ null。changes は最後に届いた変更の一覧で、まだ届いていなければ null。委任に見せないセッションの分は除く
+  detach: z.strictObject({
+    supported: z.boolean(),
+    progress: machineDetach.omit({ removal_kind: true }).extend({ changes: detachChanges.nullable() }).nullable(),
   }),
 });
 type MachineRow = z.infer<typeof machineRow>;
@@ -123,6 +159,9 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   min_runtime_version: ND_RUNTIME_MIN_VERSION,
   cloud_tokens: true,
   handoff: true,
+  session_move: true,
+  secret_check: false,
+  session_carry: true,
   quota_state: "none",
   stored_bytes_30d: 1_048_576,
   max_stored_bytes: 1_073_741_824,
@@ -146,13 +185,19 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   storage_alert: null,
   storage_silence: null,
   storage_unmeasured: false,
-  docker_settings_blocked: false,
   container_concurrency: null,
   machine_concurrency: null,
   dev_container_input: false,
   input_images: true,
+  input_cancel: true,
+  editor_rename: true,
   response_unverified_at: null,
   runtime_update: { available_version: null, supported: true, auto: true, state: null },
+  node_switch_problem: null,
+  own_service: null,
+  terminals: null,
+  stop: { supported: true, quit_supported: true, reported: null, wanted: null },
+  detach: { supported: false, progress: null },
   ...over,
 });
 
@@ -163,6 +208,41 @@ const MACHINES: MachineRow[] = [
   machine(3, { state: "suspended", suspended_reason: "token_reused", last_heartbeat_at: "2026-01-01T08:00:00.000Z", paused: true }),
 ];
 
+// 休ませ終えて戻す指示を待つ PC と、止めている途中で今すぐ止める指示を待つ PC
+const STOP_MARK: z.infer<typeof machineStopMark> = { kind: "rest", generation: 1_767_398_280_000, stopped_at: "2026-01-02T23:58:00.000Z", from: "front", sessions: [`ses_${uuid(0xe301)}`], phase: "stopped", left: [] };
+const RESTING = machine(5, {
+  stop: { supported: true, quit_supported: true, reported: { mark: STOP_MARK, progress: null, received_at: "2026-01-02T23:59:00.000Z" }, wanted: { kind: "start", force: false, at: "2026-01-02T23:59:30.000Z" } },
+});
+const STOPPING = machine(6, {
+  stop: {
+    supported: true,
+    quit_supported: true,
+    reported: {
+      mark: { ...STOP_MARK, phase: "stopping" },
+      progress: { sessions: [{ session_id: `ses_${uuid(0xe301)}`, step: "push", git: "git push", commits: 2 }], failed: false },
+      received_at: "2026-01-02T23:59:00.000Z",
+    },
+    wanted: { kind: "rest", force: true, at: "2026-01-02T23:59:30.000Z" },
+  },
+});
+
+// 止め終えて、変更の一覧の答えを待っている PC
+const DETACH_ID = uuid(0xe401);
+const COUNTED = { changes: 2, commits: 1, stashes: 0, digest: "a".repeat(64) };
+const DETACHING = machine(7, {
+  stop: { supported: true, quit_supported: true, reported: { mark: STOP_MARK, progress: null, received_at: "2026-01-02T23:59:00.000Z" }, wanted: null },
+  detach: {
+    supported: true,
+    progress: {
+      detach_id: DETACH_ID,
+      phase: "choosing",
+      problem: null,
+      at: "2026-01-02T23:59:00.000Z",
+      changes: [{ change_id: "b".repeat(64), session_id: `ses_${uuid(0xe301)}`, repository: "acme/web", kind: "repo", path: "web", choices: ["push", "export", "discard"], unknown: false, ...COUNTED }],
+    },
+  },
+});
+
 // 登録で作るマシン（k 件目の成功の結果と、一覧の k 件目の見本が同じ ID を持つ）
 const CREATED: MachineRow[] = Array.from({ length: AFTER_ROWS }, (_, k) =>
   machine(0x10 + k, { name: `acme-new-${k + 1}`, state: "pending", storage: null, last_heartbeat_at: null, key_storage: null, collector_state: null, runtime_version: null, clock_skew_seconds: null, places: [] }),
@@ -172,7 +252,13 @@ const CREATED: MachineRow[] = Array.from({ length: AFTER_ROWS }, (_, k) =>
 const CREATE_FIELDS = z.strictObject({ fingerprint: z.string().min(1).max(128), name: z.string().min(1).max(64) });
 
 // 外す入力欄。外す理由の種類は必ず選ぶ（既定の値を持たない）。自由な文の理由は任意（machine-security.md の決定 170）
-const DELETE_FIELDS = z.strictObject({ removal_kind: z.enum(["no_longer_used", "compromised"]), reason: optionalReason });
+const DELETE_FIELDS = z.strictObject({ removal_kind: ownerRemovalKind, reason: optionalReason });
+
+// つながっている PC の切り離し。start は止めて変更を数えさせ、answer は一覧の全部に選んだ答えと、確かめた数を渡す
+const CONNECTED_DETACH = z.discriminatedUnion("step", [
+  z.strictObject({ step: z.literal("start") }),
+  z.strictObject({ step: z.literal("answer"), detach_id: uuidValue, answers: z.array(detachAnswer).max(DETACH_CHANGES_MAX) }),
+]);
 
 // 使用するチームを 1 つずつ変える。オフにするときは、動いているセッションを続ける（off_keep）か止める（off_stop）かを必ず選ぶ（既定の値を持たない）
 const TEAM_FIELDS = z.strictObject({ use: z.enum(["on", "off_keep", "off_stop"]) });
@@ -187,6 +273,11 @@ const CONCURRENCY_FIELDS = z.strictObject({
 const NO_FIELDS = z.strictObject({});
 // 自動の更新を使うか
 const AUTO_UPDATE_FIELDS = z.strictObject({ enabled: z.boolean() });
+// 停止したときに、再開用のコピーを作るか
+const SESSION_CARRY_FIELDS = z.strictObject({ enabled: z.boolean() });
+
+// この PC の nd ランタイムの版が、休ませる・戻す・切り離す指示を受けられない
+const STOP_UNSUPPORTED = { code: "runtime_outdated", status: 409, when: "always" } as const;
 
 export const MACHINE_OPERATIONS = [
   read("machines.list", ["F18"], {
@@ -195,7 +286,7 @@ export const MACHINE_OPERATIONS = [
     rowId: "machine_id",
     examples: {
       normal: [list(MACHINES)],
-      edge: [list([machine(4, { name: "m".repeat(64), state: "pending", storage: null, last_heartbeat_at: null, key_storage: null, collector_state: null, runtime_version: null, clock_skew_seconds: null, places: [] })])],
+      edge: [list([machine(4, { name: "m".repeat(64), state: "pending", storage: null, last_heartbeat_at: null, key_storage: null, collector_state: null, runtime_version: null, clock_skew_seconds: null, places: [] })]), list([RESTING, STOPPING, DETACHING])],
       after: { "machines.create": CREATED },
     },
   }),
@@ -220,15 +311,27 @@ export const MACHINE_OPERATIONS = [
       edge: [],
     },
   }),
-  // 外したマシンは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（画面は確定の後に読み直す）
-  human("machines.delete", ["F18"], "machines.list", IDEMPOTENT, {
+  // 外したマシンは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（フロントは確定の後に読み直す）
+  human("machines.delete", ["F18"], "machines.list", { ...IDEMPOTENT, ...missionClosed("/me/machines?machine={machine_id}") }, {
     fields: DELETE_FIELDS,
     item: itemWith(DELETE_FIELDS, { machine_id: idOf("mch"), idempotency_key: uuidValue }),
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch") })),
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id } }], edge: [] },
   }),
-  // 反映先を持たない。画面は確定の後に読み直す
+  // PC を切り離す。connected が無ければ、無くした・壊れた PC を、サーバーの側だけで切り離す（docs/nd-factory/pc-stop.md の「無くした・壊れた PC」）。オフラインの PC だけを受け、ほかは state_mismatch。
+  // connected があれば、つながっている PC の切り離しを始めるか、選んだ答えを渡す。オンラインの PC だけを受け、切り離しを受けられない版の PC は runtime_outdated、
+  // 答えが最後に届いた一覧の全部にそろわないか、確かめた数が違えば detach_changes_mismatch。登録は、PC が消す前に自分で解除するので、ここでは解除せず、secret_names は空にする
+  // 登録の解除は machines.delete と同じ。secret_names は、その PC のセッションに渡したシークレットの名前（値は返さない）。登録を解除した後は読めないので、ここで返す
+  humanDetach("machine_detaches.create", ["F18"], "machines.list", { ...IDEMPOTENT, ...missionClosed("/me/machines?machine={machine_id}") }, {
+    fields: DELETE_FIELDS,
+    item: itemWith(DELETE_FIELDS, { machine_id: idOf("mch"), connected: CONNECTED_DETACH.optional(), idempotency_key: uuidValue }),
+    sameTarget: ["machine_id"],
+    result: okItem(z.strictObject({ machine_id: idOf("mch"), secret_names: z.array(secretName) })),
+    reasons: [FEATURE_DISABLED, STOP_UNSUPPORTED, { code: "detach_changes_mismatch", when: "always", status: 409 }],
+    examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, secret_names: ["ACME_API_TOKEN"] } }], edge: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, secret_names: [] } }] },
+  }),
+  // 反映先を持たない。フロントは確定の後に読み直す
   humanTeams("machine_teams.update", ["F35"], "machines.list", {}, {
     fields: TEAM_FIELDS,
     item: itemWith(TEAM_FIELDS, { machine_id: idOf("mch"), team_id: idOf("team") }),
@@ -236,7 +339,7 @@ export const MACHINE_OPERATIONS = [
     result: okItem(z.strictObject({ machine_id: idOf("mch"), enabled_team_ids: z.array(idOf("team")) })),
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, enabled_team_ids: [] } }], edge: [] },
   }),
-  // 反映先を持たない。画面は確定の後に読み直す。nd ランタイムは次のハートビートの応答で受け、動いているものを止めずに効かせる
+  // 反映先を持たない。フロントは確定の後に読み直す。nd ランタイムは次のハートビートの応答で受け、動いているものを止めずに効かせる
   humanConcurrency("machine_concurrency.update", ["F35"], "machines.list", {}, {
     fields: CONCURRENCY_FIELDS,
     item: itemWith(CONCURRENCY_FIELDS, { machine_id: idOf("mch") }),
@@ -260,6 +363,33 @@ export const MACHINE_OPERATIONS = [
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch"), enabled: z.boolean() })),
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, enabled: false } }], edge: [] },
+  }),
+  // 停止したときの再開用のコピーを、この PC で作るか（docs/nd-factory/session-move.md の「コピーを作る時」）。切ると、置いてあるこの PC のコピーも消す。
+  // 反映先を持たない。フロントは確定の後に読み直す。フィーチャートグル session_move が Off の間は 404 feature_disabled で断る
+  humanCarry("machine_session_carry.update", ["F18"], "machines.list", {}, {
+    fields: SESSION_CARRY_FIELDS,
+    item: itemWith(SESSION_CARRY_FIELDS, { machine_id: idOf("mch") }),
+    sameTarget: ["machine_id"],
+    result: okItem(z.strictObject({ machine_id: idOf("mch"), enabled: z.boolean() })),
+    reasons: [FEATURE_DISABLED],
+    examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, enabled: false } }], edge: [] },
+  }),
+  // PC を休ませるか、nd-factory を終了する（docs/nd-factory/pc-stop.md）。kind を省けば休ませる。PC のすべてのセッションに当たるので、戻す操作とともに、セッションの停止・再開と同じく人に限る。force は今すぐ止める。指示をマシンの行に残し、PC がつながったときに渡す。PC の様子は machines.list の stop で読む。
+  // 反映先を持たない。フロントは確定の後に読み直す
+  humanStop("machine_stops.create", ["F18"], "machines.list", IDEMPOTENT, {
+    item: z.strictObject({ machine_id: idOf("mch"), kind: z.enum(["rest", "quit"]).optional(), force: z.boolean(), idempotency_key: uuidValue }),
+    sameTarget: ["machine_id"],
+    result: okItem(z.strictObject({ machine_id: idOf("mch") })),
+    reasons: [STOP_UNSUPPORTED],
+    examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id } }], edge: [] },
+  }),
+  // 休ませた PC を戻す。generation は、押したときに見えていた印の世代。休ませ終えていないか、最後に届いた写しの世代と違えば state_mismatch
+  humanStop("machine_starts.create", ["F18"], "machines.list", IDEMPOTENT, {
+    item: z.strictObject({ machine_id: idOf("mch"), generation: z.int().min(1), idempotency_key: uuidValue }),
+    sameTarget: ["machine_id"],
+    result: okItem(z.strictObject({ machine_id: idOf("mch") })),
+    reasons: [STOP_UNSUPPORTED],
+    examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id } }], edge: [] },
   }),
   // ストレージの通知を確認する（disk-space.md の「知らせ方」）。今の知らせと途絶えの知らせの両方に確認の時刻を書き、繰り返しを止める。
   // 段階が上がれば、確認の後でもまた知らせる。知らせが無ければ state_mismatch、確認してあれば今の値を返す

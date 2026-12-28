@@ -1,11 +1,10 @@
 import { useEffect, useMemo } from "react";
-import { generatePath, Link } from "react-router";
+import { Link } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { reasonKey } from "../../i18n/translate.ts";
-import { routePath } from "../../routes/route-table.ts";
+import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
+import { projectSettingsPath } from "../../routes/route-table.ts";
 import { type ReadSpec, useScreenRead, valueOf } from "./read.ts";
-import type { SettingsAction } from "./settings-action.ts";
 
 // 見えるプロジェクトの共有文書の置き場。プロジェクトのリポジトリを選ぶ欄（作成とサブの追加）が、選べない理由と、断られた理由を出すために使う
 
@@ -19,13 +18,14 @@ export type DocumentPlaces = {
   refused: boolean;
 };
 
-export const isPlaceRefusal = ({ note }: SettingsAction): boolean => note?.key === reasonKey("repository_is_document_place");
+export const isPlaceRefusal = (reason: MessageKey | null | undefined): boolean => reason === reasonKey("repository_is_document_place");
 
-// 読めなければ、置き場が無いものとして出す。登録できるかはサーバーが決める
-export function useDocumentPlaces(client: RouteClient<"R9">, io: ScreenIo, returnTo: string, action: SettingsAction): DocumentPlaces {
+// refused は、置き場だからと断られたか（isPlaceRefusal）。読めなければ、置き場が無いものとして出す。登録できるかはサーバーが決める
+export function useDocumentPlaces<R extends "R27" | "R28">(client: RouteClient<R>, io: ScreenIo, returnTo: string, refused: boolean): DocumentPlaces {
   const spec = useMemo(
-    (): ReadSpec<"R9", Project[]> => ({
-      reads: [{ op: "projects.list", item: {}, pages: "all" }],
+    (): ReadSpec<R, Project[]> => ({
+      // どちらのルートもこの操作を持つが、型の引数のままでは絞れない
+      reads: [{ op: "projects.list" as Parameters<RouteClient<R>["call"]>[0], item: {}, pages: "all" }],
       offline: "unreadable",
       returnTo,
       select: (parts) => (parts["projects.list"] ?? []) as Project[],
@@ -34,8 +34,7 @@ export function useDocumentPlaces(client: RouteClient<"R9">, io: ScreenIo, retur
   );
   const read = useScreenRead(spec, client, io);
   const { reload } = read;
-  const refused = isPlaceRefusal(action);
-  // 画面を開いた後に置き場になったので、どのプロジェクトのものかを読み直す
+  // ページを開いた後に置き場になったので、どのプロジェクトのものかを読み直す
   useEffect(() => {
     if (refused) reload();
   }, [refused, reload]);
@@ -56,7 +55,7 @@ function PlaceLinks({ repositories, places }: PlacesOf) {
   const { t } = useI18n();
   const projects = new Map(repositories.flatMap(places.projectsOf).map((p) => [p.project_id, p]));
   return [...projects.values()].map((p) => (
-    <Link key={p.project_id} className="nd-link-block" to={`${generatePath(routePath("R9"), { teamId: p.team_id })}?${new URLSearchParams({ item: "projects", project: p.project_id })}`}>
+    <Link key={p.project_id} className="nd-link-block" to={projectSettingsPath(p.project_id)}>
       {t("screens.documentPlaces.open", { project: p.name })}
     </Link>
   ));

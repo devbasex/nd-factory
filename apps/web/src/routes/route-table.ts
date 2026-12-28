@@ -1,7 +1,7 @@
 import type { MessageKey } from "../i18n/translate.ts";
 import { ROUTE_OPERATIONS } from "./route-operations.generated.ts";
 
-// 画面マップの表。ルーター・ナビゲーション・e2e・操作の対応の検査がこの表を読む
+// ルートマップの表。ルーター・ナビゲーション・e2e・操作の対応の検査がこの表を読む
 
 export type RouteId = keyof typeof ROUTE_OPERATIONS;
 type RouteGroup = "signin" | "main" | "project" | "team" | "me";
@@ -34,6 +34,10 @@ const ROWS: Row[] = [
   ["R24", "/p/:projectId/themes/:themeId", "project", "theme", true],
   ["R25", "/sessions", "main", "pastSessions", true],
   ["R26", "/admin", "me", "admin", false],
+  ["R27", "/projects", "me", "projects", false],
+  ["R28", "/p/:projectId/settings", "project", "projectSettings", false],
+  ["R29", "/m/:machineId/c/:containerId/browser", "main", "browserPage", false],
+  ["R30", "/help/:documentId?", "main", "help", true],
 ];
 
 export const ROUTES: readonly RouteDef[] = ROWS.map(([id, path, group, name, offline]) => ({
@@ -52,22 +56,21 @@ export function routePath(id: RouteId): string {
   return route.path;
 }
 
-/** 画面の題の文言のキー */
+/** ページの題の文言のキー */
 export const titleKeyOf = (id: RouteId): MessageKey => ROUTES.find((r) => r.id === id)!.titleKey;
 
-const PATTERNS = ROUTES.map((r) => new RegExp(`^${r.path.replace(/:\w+/g, "[^/]+")}/?$`));
+const PATTERNS = ROUTES.map((r) => new RegExp(`^${r.path.replace(/\/:\w+\?/g, "(?:/[^/]+)?").replace(/:\w+/g, "[^/]+")}/?$`));
 
-// 設定を 3 つの区分にまとめてやめたチームのルート（R10〜R13。#621）の古い URL と、移す先の R9 の項目（?item=）。
+// 設定にまとめてやめたチームのルート（R11〜R13。#621）の古い URL と、移す先の R9 の項目（?item=）。
 // ブックマークと、届いた通知から開けるようにする。番号は使い回さない
-const MOVED: readonly { pattern: RegExp; item: string | null; extra?: Readonly<Record<string, string>> }[] = [
-  { pattern: /^\/t\/([^/]+)\/projects\/new\/?$/, item: "projects", extra: { new: "1" } },
+const MOVED: readonly { pattern: RegExp; item: string | null }[] = [
   // 実行の場所は、選べる場所が自分のマシンだけの間は項目を出さない（web-routes.md の「やめるルート」）
   { pattern: /^\/t\/([^/]+)\/execution\/?$/, item: null },
   { pattern: /^\/t\/([^/]+)\/usage\/?$/, item: "usage" },
   { pattern: /^\/t\/([^/]+)\/audit\/?$/, item: "audit" },
 ];
-// プロジェクトの設定（R8。#621）
-const MOVED_PROJECT = /^\/p\/([^/]+)\/settings\/?$/;
+// 設定の「チーム」（R9）と、やめたプロジェクトの作成のルート（R10）。「チーム」の中にあったプロジェクトの URL を引く
+const TEAM_PROJECTS = /^\/t\/([^/]+)(\/projects\/new)?\/?$/;
 // プロジェクトのページ（R3・R4・R5。#632）。どれもセッションの一覧へ移す
 const MOVED_TO_SESSIONS = /^\/p\/([^/]+)(?:\/start|\/sprints\/[^/]+)?\/?$/;
 
@@ -92,8 +95,20 @@ export function documentsPath(projectId: string, query: { readonly repo?: string
   return `${routePath("R22").replace(":projectId", encodeURIComponent(projectId))}${search === "" ? "" : `?${search}`}${hash === "" ? "" : `#${encodeURIComponent(hash)}`}`;
 }
 
-/** 設定の「チーム」で、プロジェクトの設定を開く path */
-export const projectSettingsPath = (teamId: string, projectId: string): string => teamSettingsPath(teamId, { item: "projects", project: projectId }, "");
+/** プロジェクトの設定（R28）を開く path。チームを入れないので、移管しても切れない */
+export const projectSettingsPath = (projectId: string): string => routePath("R28").replace(":projectId", encodeURIComponent(projectId));
+
+/** プロジェクトの一覧（R27）を開く path。チームを渡すとそのチームを先頭に出し、create なら作成の欄を開く */
+export function projectsPath(teamId?: string, create = false): string {
+  const search = new URLSearchParams({ ...(teamId === undefined ? {} : { team: teamId }), ...(create ? { new: "1" } : {}) }).toString();
+  return `${routePath("R27")}${search === "" ? "" : `?${search}`}`;
+}
+
+/** PC の Chrome の接続専用のページ（R29）を開く path。載せるのはマシンとセッションの ID だけで、チケットなどの秘密は載せない */
+export const browserPagePath = (machineId: string, containerId: string): string => routePath("R29").replace(":machineId", encodeURIComponent(machineId)).replace(":containerId", encodeURIComponent(containerId));
+
+/** ヘルプ（R30）を開く path。文書の id を渡さなければ目次を開く */
+export const helpPath = (documentId?: string, hash = ""): string => `/help${documentId === undefined ? "" : `/${encodeURIComponent(documentId)}`}${hash === "" ? "" : `#${encodeURIComponent(hash)}`}`;
 
 /** 設定の「ndf-home」を開く path */
 export const myWorkPath = `${routePath("R14")}?item=work`;
@@ -102,36 +117,53 @@ export const myWorkPath = `${routePath("R14")}?item=work`;
 export const themePath = (projectId: string, themeId: string): string => routePath("R24").replace(":projectId", encodeURIComponent(projectId)).replace(":themeId", encodeURIComponent(themeId));
 
 export function isMapPath(pathname: string): boolean {
-  return PATTERNS.some((pattern) => pattern.test(pathname)) || MOVED.some((m) => m.pattern.test(pathname)) || MOVED_PROJECT.test(pathname) || MOVED_TO_SESSIONS.test(pathname);
+  return PATTERNS.some((pattern) => pattern.test(pathname)) || TEAM_PROJECTS.test(pathname) || MOVED.some((m) => m.pattern.test(pathname)) || MOVED_TO_SESSIONS.test(pathname);
 }
 
-const teamSettingsPath = (teamId: string, params: Readonly<Record<string, string>>, search: string): string => {
+const teamSettingsPath = (teamId: string, item: string | null, search: string): string => {
   const query = new URLSearchParams(search);
-  for (const [key, value] of Object.entries(params)) query.set(key, value);
+  if (item !== null) query.set("item", item);
   const text = query.toString();
   return `${routePath("R9").replace(":teamId", encodeURIComponent(teamId))}${text === "" ? "" : `?${text}`}`;
 };
+
+/**
+ * 「チーム」の中にあったプロジェクトの一覧・設定・作成の欄の、前の URL の移す先（docs/nd-factory/project-settings.md の「前の URL とリンク」）。
+ * 前の URL でなければ null。URL の ID だけで決め、プロジェクトの一覧を読むのを待たない。ほかの検索の値（?notice= など）は残す
+ */
+export function movedProjectsPath(pathname: string, search: string): string | null {
+  const found = TEAM_PROJECTS.exec(pathname);
+  if (found === null) return null;
+  const [, teamId, closed] = found;
+  const kept = new URLSearchParams(search);
+  // 招待のリンクは、ほかの値があっても「チーム」が受ける
+  if (closed === undefined && (kept.get("item") !== "projects" || kept.has("invitation"))) return null;
+  const project = closed === undefined ? kept.get("project") : null;
+  const create = closed !== undefined || kept.get("new") === "1";
+  for (const name of ["item", "project", "new"]) kept.delete(name);
+  const to = project === null ? projectsPath(decodeURIComponent(teamId!), create) : projectSettingsPath(project);
+  return kept.size === 0 ? to : `${to}${to.includes("?") ? "&" : "?"}${kept}`;
+}
 
 /** やめたルートの移す先。teamId はヘッダーで選ぶチームで、変えないなら無い */
 export type Moved = { to: string; teamId?: string };
 
 /**
  * やめたルートの古い URL の移す先。古い URL でなければ null。プロジェクトの URL はプロジェクトのチームを引くので、
- * プロジェクトを読む前は "waiting"、見えないプロジェクトは "/" を返す。検索の値（?notice= など）は残す
+ * プロジェクトを読む前は "waiting" を返す。検索の値（?notice= など）は残す
  */
 export function movedPath(pathname: string, search: string, projectTeams: ReadonlyMap<string, string> | null): Moved | "waiting" | null {
-  for (const { pattern, item, extra } of MOVED) {
+  const projects = movedProjectsPath(pathname, search);
+  if (projects !== null) return { to: projects };
+  for (const { pattern, item } of MOVED) {
     const teamId = pattern.exec(pathname)?.[1];
-    if (teamId !== undefined) return { to: teamSettingsPath(decodeURIComponent(teamId), { ...(item === null ? {} : { item }), ...extra }, search) };
+    if (teamId !== undefined) return { to: teamSettingsPath(decodeURIComponent(teamId), item, search) };
   }
-  const settings = MOVED_PROJECT.exec(pathname)?.[1];
-  const projectId = settings ?? MOVED_TO_SESSIONS.exec(pathname)?.[1];
+  const projectId = MOVED_TO_SESSIONS.exec(pathname)?.[1];
   if (projectId === undefined) return null;
   if (projectTeams === null) return "waiting";
-  const id = decodeURIComponent(projectId);
-  const teamId = projectTeams.get(id);
-  if (settings === undefined) return { to: `/${search}`, ...(teamId === undefined ? {} : { teamId }) };
-  return { to: teamId === undefined ? "/" : teamSettingsPath(teamId, { item: "projects", project: id }, search) };
+  const teamId = projectTeams.get(decodeURIComponent(projectId));
+  return { to: `/${search}`, ...(teamId === undefined ? {} : { teamId }) };
 }
 
 export type ReturnKind = "return:signin" | "return:link" | "return:github" | "return:signout";

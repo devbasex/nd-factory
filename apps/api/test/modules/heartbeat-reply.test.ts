@@ -4,6 +4,10 @@ import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import { bodyOf, heartbeatBody, newEnv, send, type Env } from "./machine-harness.ts";
 
+const ACCOUNT = { session_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e410" as const, github_user_ids: ["1001"] };
+const READ = { ...ACCOUNT, read_id: "01935b4e-7c2a-7d10-8f3e-000000000d03", repositories: ["acme/app"] };
+const ADD = { ...ACCOUNT, add_id: "01935b4e-7c2a-7d10-8f3e-000000000d02", github: "acme/app", tracker: "github" as const, number: 7, how: { kind: "run_once" as const } };
+
 // NOTE: 現状固定（#1486 のリファクタリングの前に、ハートビートの応答が任意の欄をどの条件で・どの順で載せるかを固定する）。根拠は仕様でなく今の出力
 describe("ハートビートの応答の任意の欄（現状固定）", () => {
   const withFlags = (e: Env, on: boolean): Env => ({
@@ -22,6 +26,7 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
         hasSecretTransfers: async () => on,
         containersHeartbeat: async () => on,
         queueOrdersWanted: async () => (on ? [{ session_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e410", order_id: "01935b4e-7c2a-7d10-8f3e-000000000d01", repo: "app", github: "acme/app", names: ["#2", "#1"] }] : []),
+        ownIssuesAsks: async () => (on ? { reads: [READ], adds: [ADD] } : { reads: [], adds: [] }),
       },
       createApprovalMachineRoutes({ github: null }),
     ),
@@ -48,7 +53,9 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
       "shared_document_places",
       "session_numbers",
       "session_projects",
+      "session_plugins",
       "feature_flags",
+      "ndf_features",
       "concurrency",
     ]);
     expect(body).toMatchObject({
@@ -69,6 +76,55 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
   it("どの印も立たないときは、印の欄を載せない", async () => {
     const e = await newEnv({ machine: { owner_name: "acme-owner" } });
     const body = bodyOf(await send(withFlags(e, false), { body: heartbeatBody({}, e.key) }));
-    expect(Object.keys(body)).toEqual(["request_interval_seconds", "token", "socket_url", "owner_name", "shared_document_places", "session_numbers", "session_projects", "feature_flags", "concurrency"]);
+    expect(Object.keys(body)).toEqual(["request_interval_seconds", "token", "socket_url", "owner_name", "shared_document_places", "session_numbers", "session_projects", "session_plugins", "feature_flags", "ndf_features", "concurrency"]);
+  });
+
+  it("計画に無い自分の Issue の頼みは、扱えると知らせた nd ランタイムにだけ載せる（#2275）", async () => {
+    const reply = async (features: string, over: object = {}) => {
+      const e = await newEnv();
+      return bodyOf(await send(withFlags(e, true), { version: "2026.1226.100", features, body: heartbeatBody({ ...over }, e.key) }));
+    };
+    expect(await reply("own_issues")).toMatchObject({ own_issues_wanted: [READ], queue_adds_wanted: [ADD] });
+    for (const without of [await reply("editor"), await reply("own_issues", { paused: true })]) {
+      expect(without).not.toHaveProperty("own_issues_wanted");
+      expect(without).not.toHaveProperty("queue_adds_wanted");
+    }
+  });
+});
+
+// NOTE: 現状固定（#3061 のリファクタリングの前に、ハートビートが手元のマシンの経路の失敗をどこまで飲むかを固定する）。根拠は仕様でなく今の出力
+describe("ハートビートの読み書きが失敗したときの応答（現状固定）", () => {
+  type Routes = ReturnType<typeof createLocalMachineRoutes>;
+  const SES = ACCOUNT.session_id;
+  const FEATURES = "own_issues,editor,context_extension,local_environment,secret_check,machine_detach";
+  // 記録の確定の前に呼ぶものと、応答の印をまとめて読むもの。どちらも、投げれば応答を返さない
+  const UNSETTLED = ["retentionOf", "buildSessionWrites", "buildStatusWrites", "buildDevContainersWrite", "intervalFor", "hasInputs", "hasAuthLogins", "ndfSettingsViewed", "queueRunViewed", "runTalkViewed", "hasNdfSettingChanges", "hasSecretScans", "hasSecretTransfers", "hasGithubRequests"];
+  const ACTIVE = { owner_wanted: true, stop: { kind: "rest", generation: 3, stopped_at: "2026-12-11T02:00:00.000Z", from: "front", sessions: [SES], phase: "starting", left: [] }, containers: { state: "ready", sessions: [] }, terminals: { open: 0, ended: 0, end_failed: 0, ids: [] }, dev_containers: [] };
+
+  // 確定の後の読み書きをすべて失敗させる
+  async function failingBeat() {
+    const logs: string[] = [];
+    const e = await newEnv({ logSink: (line) => void logs.push(line) });
+    const fail = async (): Promise<never> => {
+      throw new Error("作り物の失敗");
+    };
+    const routes = Object.fromEntries(
+      Object.entries(createLocalMachineRoutes(e.localDeps)).map(([name, route]) => [
+        name,
+        UNSETTLED.includes(name) ? route : fail,
+      ]),
+    ) as unknown as Routes;
+    const approvals = { ...createApprovalMachineRoutes({ github: null }), heartbeat: fail };
+    const deps = { ...e.deps, featureFlags: { ...e.deps.featureFlags!, isOn: async () => true } };
+    const response = await send({ ...e, handler: createMachineHandler(deps, routes, approvals) }, { version: "2026.1226.100", features: FEATURES, body: heartbeatBody(ACTIVE, e.key) });
+    const errors = logs.map((line) => JSON.parse(line) as { level: string; msg: string }).filter((line) => line.level === "error").map((line) => line.msg);
+    return { status: response.statusCode, keys: Object.keys(bodyOf(response)), errors };
+  }
+
+  it("確定の後の読み書きがすべて失敗しても、token を返し、失敗ごとにログを残す", async () => {
+    const { status, keys, errors } = await failingBeat();
+    expect(status).toBe(200);
+    expect(keys).toEqual(["request_interval_seconds", "token", "socket_url", "owner", "feature_flags", "concurrency"]);
+    expect(errors).toEqual(["承認の依頼を書けない", "セッションのコンテナの状態を書けない", "手元の Chrome への接続を片付けられない", "セッションの再開を指示できない", "休ませた PC のセッションを再開できない", "セッションのキューを書けない", "セッションの最初の文を送れない", "順番待ちの並び順の結果を書けない", "計画に無い自分の Issue の結果を書けない", "計画に入れる頼みの結果を書けない", "延長の待ちを書けない", "延長の答えを読めない", "ローカル検証環境の状態を書けない", "ローカル検証環境への頼みを読めない", "共有文書の置き場を読めない", "短いセッション ID の一覧を読めない", "プロジェクトの設定の写しを読めない", "セッションに渡すプラグインの一覧を読めない", "後から渡すシークレットを読めない", "設定の控えの状態を読めない", "接続の確認の依頼を読めない", "NDF のフラグを読めない", "順番待ちの並び順の指示を読めない", "計画に無い自分の Issue の頼みを読めない", "受け入れテストの見出しを読めない"]);
   });
 });

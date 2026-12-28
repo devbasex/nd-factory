@@ -1,0 +1,10 @@
+{
+  "screens": {
+    "documentPlaces": {
+      "of": "Location for shared documents of {{project}}",
+      "refused": "“{{repository}}” cannot be registered because it is the location for shared documents of {{project}}. Choose another repository, or change the location for shared documents in the project settings",
+      "refusedUnknown": "The chosen repositories ({{repositories}}) include a location for shared documents, so they cannot be registered. Choose another repository, or change the location for shared documents in the project settings",
+      "open": "Open the settings of “{{project}}”"
+    }
+  }
+}

@@ -1,6 +1,7 @@
 import { readRow, type AnyRowCodec, type RowCodec } from "@nd-factory/contracts/row-codec";
 import { projectCodec, type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { userCodec } from "@nd-factory/contracts/rows/users";
+import { isSelf } from "@nd-factory/core/auth";
 import type { ScopeReader, Target, TeamId } from "@nd-factory/core/authorize";
 import { checkIfVersion, type ReadForReplace, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey, StoredRow, TableName } from "@nd-factory/core/db";
@@ -26,12 +27,12 @@ export async function load<L>(db: Db, codec: RowCodec<L>, key: RowKey, table: Ta
   return raw === null ? null : parsed(codec, raw);
 }
 
-// 区切りの下の、頭がそろう行を、強い整合で最後のページまで読む
-export async function loadAll<L>(db: Db, codec: RowCodec<L>, pk: string, skPrefix: string, table: TableName = "projects"): Promise<Loaded<L>[]> {
+// 区切りの下の、頭がそろう行を、最後のページまで読む。強い整合で読み、短い間隔で読み直す表示の値だけ、consistent を偽にして結果整合で読む（単位が半分になる）
+export async function loadAll<L>(db: Db, codec: RowCodec<L>, pk: string, skPrefix: string, table: TableName = "projects", consistent = true): Promise<Loaded<L>[]> {
   const out: Loaded<L>[] = [];
   let startKey: StoredRow | null = null;
   do {
-    const page = await db.query(table, { partition: { column: "pk", value: pk }, sort: { column: "sk", op: "begins_with", value: skPrefix } }, { consistent: true, startKey });
+    const page = await db.query(table, { partition: { column: "pk", value: pk }, sort: { column: "sk", op: "begins_with", value: skPrefix } }, { consistent, startKey });
     out.push(...page.items.map((raw) => parsed(codec, raw)));
     startKey = page.lastKey;
   } while (startKey !== null);
@@ -70,6 +71,18 @@ export async function isDocumentPlaceIn(db: Db, projectIds: readonly string[], n
   return projects.some((p) => p?.row.shared_documents !== undefined && names.includes(p.row.shared_documents.github_repo.toLowerCase()));
 }
 
+/** プロジェクトに登録できないリポジトリ（小文字の名前）の理由。本人の ndf-home のリポジトリか、見えるプロジェクトの共有文書の置き場。どちらでもなければ null */
+export async function reservedReasonOf(db: Db, userId: string, visible: () => Promise<readonly string[]>, names: readonly string[]): Promise<"repository_is_work" | "repository_is_document_place" | null> {
+  if (names.includes((await workRepositoryNameOf(db, userId)) ?? "")) return "repository_is_work";
+  return (await isDocumentPlaceIn(db, await visible(), names)) ? "repository_is_document_place" : null;
+}
+
+/** 登録するリポジトリの小文字の名前（先頭がメイン）。重なりがあれば null */
+export function distinctNamesOf(primary: string, subs: readonly string[] = []): string[] | null {
+  const names = [primary, ...subs].map((name) => name.toLowerCase());
+  return new Set(names).size === names.length ? names : null;
+}
+
 // 索引は候補を出すだけで、今の割り当ては本体を強い整合で読んで確かめる（決定 14）
 export function createProjectsOfTeams(db: Db): ScopeReader["projectsOfTeams"] {
   return async (teamIds) => {
@@ -97,9 +110,9 @@ export async function projectTargetOf(db: Db, value: unknown): Promise<Target | 
   return { kind: "project", projectId, teamId: (project.row.current_team_id as TeamId | undefined) ?? null };
 }
 
-// 操作した人。委任なら委任した人
+// 操作した人。委任なら委任した人、ミッションの証明ならその本人
 export function personOf(ctx: HandlerContext): Id<"usr"> {
-  if (ctx.principal.kind !== "human" && ctx.principal.kind !== "delegation") throw new Error("人か委任の主体だけが呼べる操作");
+  if (!isSelf(ctx.principal) && ctx.principal.kind !== "delegation") throw new Error("本人か委任の主体だけが呼べる操作");
   return ctx.principal.userId;
 }
 

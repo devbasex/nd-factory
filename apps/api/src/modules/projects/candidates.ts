@@ -1,4 +1,5 @@
 import { repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
+import { NO_ASSIGNEE } from "@nd-factory/contracts/values";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { GithubIssue } from "./github-app.ts";
 import { loadAll, projectPk } from "./rows.ts";
@@ -7,7 +8,7 @@ import type { ProjectModuleDeps } from "./index.ts";
 
 // issue_candidates.list。プロジェクトに登録したリポジトリの、開いている GitHub の Issue
 
-type Item = { readonly project_id: string; readonly query?: string; readonly repository?: string; readonly milestone?: string; readonly issue?: string; readonly limit?: number; readonly cursor?: string };
+type Item = { readonly project_id: string; readonly query?: string; readonly repository?: string; readonly milestone?: string; readonly issue?: string; readonly assignee?: string; readonly limit?: number; readonly cursor?: string };
 
 const refuse = (reason: string): HandlerOutput => ({ result: failed(409, reason), writes: [] });
 
@@ -59,10 +60,11 @@ export const issueCandidatesListHandler =
     // 途中で外したリポジトリのカーソル。続きは無い
     if (start < 0) return { result: { ok: true, items: [], next_cursor: null }, writes: [] };
     let after = item.cursor?.slice(cut + 1) || null;
+    const assignee = item.assignee === NO_ASSIGNEE ? null : item.assignee;
     // 読めないリポジトリは飛ばす。1 つが読めないだけで、ほかの Issue を選べなくしない
     for (let k = start; k < targets.length; k += 1) {
       const repository = targets[k] as RepositoryRow;
-      const page = github === null ? "unreadable" : await github.openIssues(repository.installation_id, repository.github_repo, after);
+      const page = github === null ? "unreadable" : await github.openIssues(repository.installation_id, repository.github_repo, after, assignee);
       after = null;
       if (page === "unreadable") continue;
       const following = targets[k + 1];

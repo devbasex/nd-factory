@@ -5,8 +5,8 @@ import { okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { commitSha, githubRepo, repoPath } from "../values.ts";
 import { at } from "./fields.ts";
-import { OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
-import { PRIMARY_TAKEN, REPOSITORY_IS_DOCUMENT_PLACE } from "./projects.ts";
+import { missionClosed, ownedBy, OWNER_ONLY, OWNER_ONLY_IDEMPOTENT } from "./marks.ts";
+import { PRIMARY_TAKEN, REPOSITORY_IS_DOCUMENT_PLACE, SESSIONS_NOT_STOPPED, TRANSFER_BLOCKED } from "./projects.ts";
 import { list, one, PROJECT_A, uuid } from "./samples.ts";
 
 // F43: 仕事のリポジトリの登録と、テーマを読む操作（docs/nd-factory/detail/work-repository.md）。
@@ -117,6 +117,19 @@ const REASONS = [
 // （docs/nd-factory/mission-work.md の「専用のリポジトリ」）。empty は、GitHub の作成のページが足せるファイルのほかに中身が無い
 const ndfHomeRow = z.strictObject({ github_repo: githubRepo, mark: z.enum(NDF_HOME_MARK_KINDS), empty: z.boolean(), private: z.boolean() });
 
+// 登録と、別のリポジトリへの変更を断る理由
+const REGISTER_REFUSED = [
+  { code: "team_not_solo", status: 409, when: "always" },
+  { code: "work_repository_exists", status: 409, when: "always" },
+  { code: "repository_not_allowed", status: 409, when: "always" },
+  // GitHub で private と確かめられない（公開・組織の内部への公開を含む。I38）
+  { code: "repository_not_private", status: 409, when: "always" },
+  // 呼び出した人に見えるプロジェクトが、もう登録している。そのチームの人に見えてしまう
+  { code: "repository_in_project", status: 409, when: "always" },
+  PRIMARY_TAKEN,
+  REPOSITORY_IS_DOCUMENT_PLACE,
+] as const;
+
 export const THEME_OPERATIONS = [
   // 1 人だけのチームの導入で読める ndf-home の候補。読めないリポジトリは、印の無い、中身のある、private と分からないものとして返す
   read("ndf_homes.list", ["F43"], {
@@ -137,22 +150,28 @@ export const THEME_OPERATIONS = [
     },
   }),
   // 1 人だけのチームへ、プロジェクトを作って登録する。1 人に 1 つ
-  human("work_repositories.create", ["F43"], "teams.list", OWNER_ONLY_IDEMPOTENT, {
+  human("work_repositories.create", ["F43"], "teams.list", { ...OWNER_ONLY_IDEMPOTENT, ...missionClosed("/me?item=work") }, {
     item: z.strictObject({ team_id: idOf("team"), github_repo: githubRepo, idempotency_key: uuidValue }),
     sameTarget: "item",
-    reasons: [
-      { code: "team_not_solo", status: 409, when: "always" },
-      { code: "work_repository_exists", status: 409, when: "always" },
-      { code: "repository_not_allowed", status: 409, when: "always" },
-      // GitHub で private と確かめられない（公開・組織の内部への公開を含む。I38）
-      { code: "repository_not_private", status: 409, when: "always" },
-      // 呼び出した人に見えるプロジェクトが、もう登録している。そのチームの人に見えてしまう
-      { code: "repository_in_project", status: 409, when: "always" },
-      PRIMARY_TAKEN,
-      REPOSITORY_IS_DOCUMENT_PLACE,
-    ],
+    reasons: REGISTER_REFUSED,
     result: okItem(z.strictObject({ project_id: idOf("prj"), team_id: idOf("team") })),
     examples: { normal: [one({ project_id: PROJECT_A, team_id: `team_${uuid(0xa001)}` })], edge: [] },
+  }),
+  // 別のリポジトリに変える。今のプロジェクト（project_id）を永久にアーカイブし、新しいプロジェクトを作って指す。操作の記録に、前（repo_id）と後（new_repo_id）のリポジトリを残す
+  human("work_repositories.update", ["F43"], "repositories.list", { ...OWNER_ONLY, auditKeys: ["project_id", "repo_id", "new_repo_id"], ...missionClosed("/me?item=work") }, {
+    item: z.strictObject({ project_id: idOf("prj"), repo_id: idOf("repo"), github_repo: githubRepo }),
+    sameTarget: ["project_id"],
+    reasons: [...REGISTER_REFUSED, ...TRANSFER_BLOCKED, SESSIONS_NOT_STOPPED],
+    result: okItem(z.strictObject({ project_id: idOf("prj"), new_repo_id: idOf("repo") })),
+    examples: { normal: [one({ project_id: `prj_${uuid(0xc011)}`, new_repo_id: `repo_${uuid(0xc012)}` })], edge: [] },
+  }),
+  // 登録を外す。プロジェクトを永久にアーカイブし、GitHub のリポジトリには何もしない。repo_id は、操作の記録に残すために受け、今の登録と違えば断る
+  human("work_repositories.delete", ["F43"], "repositories.list", { ...OWNER_ONLY, auditKeys: ["project_id", "repo_id"], ...missionClosed("/me?item=work") }, {
+    item: z.strictObject({ project_id: idOf("prj"), repo_id: idOf("repo") }),
+    sameTarget: ["project_id"],
+    reasons: [...TRANSFER_BLOCKED, SESSIONS_NOT_STOPPED],
+    result: okItem(z.strictObject({ project_id: idOf("prj") })),
+    examples: { normal: [one({ project_id: PROJECT_A })], edge: [] },
   }),
   read("themes.list", ["F43"], {
     item: z.strictObject({ project_id: idOf("prj") }),

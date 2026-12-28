@@ -4,10 +4,6 @@ import { ND_RUNTIME_MIN_VERSION } from "../src/operations/machine-endpoint.ts";
 import { INFRA_DEFAULTS, infraValues, LOCAL_LIMIT_DEFAULTS, localValues, parseSettings, type Settings } from "../src/settings.ts";
 
 const example = JSON.parse(readFileSync(new URL("../../../infra/settings.example.json", import.meta.url), "utf8")) as unknown;
-const schema = JSON.parse(readFileSync(new URL("../schema/settings.schema.json", import.meta.url), "utf8")) as {
-  properties: { network: { properties: { vpc_cidr: { pattern: string } } } };
-};
-const schemaCidr = new RegExp(schema.properties.network.properties.vpc_cidr.pattern);
 
 function base(): Record<string, unknown> {
   return { prefix: "acme", environment: "test", login: { google: {} } };
@@ -33,6 +29,7 @@ describe("parseSettings", () => {
         login: { google: { client_id: "example-client-id.apps.googleusercontent.com" } },
         pipeline: { repository: "example-org/example-app", branch: "main", notify_emails: ["ops@example.com"] },
       },
+      ignored: [],
     });
   });
 
@@ -122,6 +119,20 @@ describe("parseSettings", () => {
     expect(ok({})).toBe(false);
   });
 
+  it("Docker Hub の認証情報は、秘密の名前だけを受け、ARN と値を受けない（#2217）", () => {
+    const ok = (dockerhub_secret: unknown) => parseSettings({ ...base(), pipeline: { repository: "example-org/example-app", branch: "main", dockerhub_secret } }).ok;
+    expect(ok(undefined)).toBe(true);
+    expect(ok("example/dockerhub")).toBe(true);
+    for (const name of ["", "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme/test/progress-db-admin-AbCdEf", "example/*", "a".repeat(513), { username: "example", token: "example" }]) expect(ok(name), JSON.stringify(name)).toBe(false);
+  });
+
+  it("データを持つ資源を消す承認は、論理 ID・種類・UTC の期限の組だけを受ける（#1982）", () => {
+    const ok = (approval: unknown) => parseSettings({ ...base(), pipeline: { repository: "example-org/example-app", branch: "main", approved_data_loss: [approval] } }).ok;
+    const good = { id: "OldBucket", type: "AWS::S3::Bucket", until: "2026-01-31T00:00:00Z" };
+    expect(ok(good)).toBe(true);
+    for (const wrong of [{ id: "*" }, { type: "S3" }, { until: "2026-01-31" }, { until: undefined }]) expect(ok({ ...good, ...wrong }), JSON.stringify(wrong)).toBe(false);
+  });
+
   it("オブジェクトでない入力を最上位の誤りにする", () => {
     expect(parseSettings([])).toEqual({ ok: false, issues: [expect.stringMatching(/^\(最上位\): /)] });
   });
@@ -137,7 +148,7 @@ describe("parseSettings の login.github", () => {
   }
 
   it("3 つのキーがそろう設定を受け、値をそのまま返す", () => {
-    expect(parseSettings(withGithub(KEYS))).toEqual({ ok: true, value: withGithub(KEYS) });
+    expect(parseSettings(withGithub(KEYS))).toEqual({ ok: true, value: withGithub(KEYS), ignored: [] });
   });
 
   it("client_id をまだ書かない設定を受ける", () => {
@@ -210,8 +221,8 @@ describe("parseSettings の cloud_federation（#1018）", () => {
   }
 
   it("枠と使う枠がそろう設定を受け、値をそのまま返す。無い設定も受ける", () => {
-    expect(parseSettings({ ...base(), cloud_federation: KEYS })).toEqual({ ok: true, value: { ...base(), cloud_federation: KEYS } });
-    expect(parseSettings(base())).toEqual({ ok: true, value: base() });
+    expect(parseSettings({ ...base(), cloud_federation: KEYS })).toEqual({ ok: true, value: { ...base(), cloud_federation: KEYS }, ignored: [] });
+    expect(parseSettings(base())).toEqual({ ok: true, value: base(), ignored: [] });
   });
 
   it("枠が 2 つの差し替えの途中を受ける", () => {
@@ -300,8 +311,6 @@ describe("parseSettings のインフラのキー", () => {
   function infra(): Record<string, unknown> {
     return {
       ...base(),
-      network: { vpc_cidr: "10.80.0.0/16" },
-      progress_db: { max_acu: 2 },
       budget: { monthly_usd: 30, scope: "tags" },
       ops: { notify_emails: ["ops@example.com"] },
     };
@@ -312,69 +321,31 @@ describe("parseSettings のインフラのキー", () => {
     return r.ok ? [] : r.issues;
   }
 
-  it("5 つのキーを持つ設定のファイルを受け、値をそのまま返す", () => {
+  it("2 つのキーを持つ設定のファイルを受け、値をそのまま返す", () => {
     const r = parseSettings(infra());
-    expect(r).toEqual({ ok: true, value: infra() });
+    expect(r).toEqual({ ok: true, value: infra(), ignored: [] });
   });
 
-  it("5 つのキーを持たない設定のファイルと、空の入れ物を受ける", () => {
+  it("2 つのキーを持たない設定のファイルと、空の入れ物を受ける", () => {
     expect(parseSettings(base()).ok).toBe(true);
-    expect(parseSettings({ ...base(), network: {}, progress_db: {}, budget: {}, ops: {} }).ok).toBe(true);
-  });
-
-  it.each(["10.80.0.0/16", "172.16.0.0/20", "192.168.16.0/20"])("CIDR の接頭辞 16〜20 は通る（%s）", (vpc_cidr) => {
-    expect(parseSettings({ ...base(), network: { vpc_cidr } }).ok).toBe(true);
-  });
-
-  it.each(["10.0.0.0/15", "10.80.0.0/21", "10.80.0.0", "10.80.0.256/16", "10.80.0.0/x", "fd00::/16", ""])(
-    "CIDR の形と接頭辞の誤りを 1 件にする（%s）",
-    (vpc_cidr) => {
-      const issues = issuesOf({ ...base(), network: { vpc_cidr } });
-      expect(issues).toHaveLength(1);
-      expect(issues[0]).toMatch(/^network\.vpc_cidr: /);
-    },
-  );
-
-  it("CIDR のホストの部分が 0 でないと誤りにする", () => {
-    expect(issuesOf({ ...base(), network: { vpc_cidr: "10.80.1.0/16" } })).toEqual([
-      expect.stringMatching(/^network\.vpc_cidr: /),
-    ]);
-    expect(parseSettings({ ...base(), network: { vpc_cidr: "10.80.16.0/20" } }).ok).toBe(true);
-    expect(parseSettings({ ...base(), network: { vpc_cidr: "10.80.8.0/20" } }).ok).toBe(false);
+    expect(parseSettings({ ...base(), budget: {}, ops: {} }).ok).toBe(true);
   });
 
   it.each([
-    "10.80.0.0/16",
-    "10.80.128.0/17",
-    "10.80.192.0/18",
-    "10.80.224.0/19",
-    "10.80.240.0/20",
-    "10.80.1.0/16",
-    "10.80.64.0/17",
-    "10.80.32.0/18",
-    "10.80.16.0/19",
-    "10.80.8.0/20",
-    "10.80.0.1/20",
-    "10.80.0.0/21",
-    "010.80.0.0/16",
-  ])("生成した JSON Schema の pattern と parseSettings の判定がそろう（%s）", (vpc_cidr) => {
-    expect(schemaCidr.test(vpc_cidr)).toBe(parseSettings({ ...base(), network: { vpc_cidr } }).ok);
+    { progress_db: { max_acu: 2 } },
+    { network: { vpc_cidr: "10.80.0.0/16" } },
+    { progress_db: null, network: "x" },
+  ])("使わなくなったキーは中身を見ずに読み飛ばし、値に入れずにキーを返す（%j）", (retired) => {
+    const r = parseSettings({ ...infra(), ...retired });
+    expect(r).toMatchObject({ ok: true, value: infra() });
+    if (r.ok) {
+      expect(r.value).toEqual(infra());
+      expect([...r.ignored].sort()).toEqual(Object.keys(retired).sort());
+    }
   });
 
-  it.each([1, 1.5, 16])("最大 ACU の 1〜16 の 0.5 刻みは通る（%s）", (max_acu) => {
-    expect(parseSettings({ ...base(), progress_db: { max_acu } }).ok).toBe(true);
-  });
-
-  it.each([0.5, 16.5, 1.25, 0, -1])("最大 ACU の範囲と刻みの誤りを 1 件にする（%s）", (max_acu) => {
-    const issues = issuesOf({ ...base(), progress_db: { max_acu } });
-    expect(issues).toHaveLength(1);
-    expect(issues[0]).toMatch(/^progress_db\.max_acu: /);
-  });
-
-  it("最大 ACU が数でないと型の誤りにする", () => {
-    expect(issuesOf({ ...base(), progress_db: { max_acu: "2" } })).toEqual([
-      expect.stringMatching(/^progress_db\.max_acu: 型が違う/),
-    ]);
+  it("使わなくなったキーのほかの知らないキーは、一緒に書いても誤りにする", () => {
+    expect(issuesOf({ ...base(), progress_db: {}, progres_db: {} })).toEqual(["progres_db: 知らないキー"]);
   });
 
   it.each([1, 30, 100_000])("予算の額の 1〜100,000 の整数は通る（%s）", (monthly_usd) => {
@@ -411,9 +382,6 @@ describe("parseSettings のインフラのキー", () => {
   });
 
   it("入れ物の中の未知のキーを 1 件の誤りにする", () => {
-    expect(issuesOf({ ...base(), network: { vpc_cidr: "10.80.0.0/16", subnet_mask: 24 } })).toEqual([
-      "network.subnet_mask: 知らないキー",
-    ]);
     expect(issuesOf({ ...base(), budget: { amount: 30 } })).toEqual(["budget.amount: 知らないキー"]);
     expect(issuesOf({ ...base(), ops: { notify: [] } })).toEqual(["ops.notify: 知らないキー"]);
   });
@@ -421,9 +389,6 @@ describe("parseSettings のインフラのキー", () => {
   it("#13 の読まないキーはまだ知らないキーにする", () => {
     expect(issuesOf({ ...base(), limits: { max_concurrent_lanes: 20 } })).toEqual([
       expect.stringMatching(/^limits: 知らないキー/),
-    ]);
-    expect(issuesOf({ ...base(), progress_db: { rotation_retry_limit: 3 } })).toEqual([
-      "progress_db.rotation_retry_limit: 知らないキー",
     ]);
     expect(issuesOf({ ...base(), retention: { records_days: 365 } })).toEqual([
       expect.stringMatching(/^retention: 知らないキー/),
@@ -440,8 +405,6 @@ describe("infraValues", () => {
 
   it("キーの無い設定では既定を返す", () => {
     expect(infraValues(settingsOf(base()))).toEqual({
-      vpcCidr: "10.80.0.0/16",
-      maxAcu: 2,
       budgetUsd: 30,
       budgetScope: "tags",
       opsEmails: [],
@@ -450,19 +413,16 @@ describe("infraValues", () => {
   });
 
   it("空の入れ物でも既定を返す", () => {
-    expect(infraValues(settingsOf({ ...base(), network: {}, progress_db: {}, budget: {}, ops: {} }))).toEqual(INFRA_DEFAULTS);
+    expect(infraValues(settingsOf({ ...base(), budget: {}, ops: {} }))).toEqual(INFRA_DEFAULTS);
   });
 
   it("書いたキーだけを設定の値にする", () => {
     const s = settingsOf({
       ...base(),
-      network: { vpc_cidr: "172.16.0.0/20" },
       budget: { scope: "account" },
       ops: { notify_emails: ["ops@example.com"] },
     });
     expect(infraValues(s)).toEqual({
-      vpcCidr: "172.16.0.0/20",
-      maxAcu: 2,
       budgetUsd: 30,
       budgetScope: "account",
       opsEmails: ["ops@example.com"],
@@ -478,8 +438,6 @@ describe("infraValues", () => {
   it("既定は設定のファイルの形に合う", () => {
     const r = parseSettings({
       ...base(),
-      network: { vpc_cidr: INFRA_DEFAULTS.vpcCidr },
-      progress_db: { max_acu: INFRA_DEFAULTS.maxAcu },
       budget: { monthly_usd: INFRA_DEFAULTS.budgetUsd, scope: INFRA_DEFAULTS.budgetScope },
       ops: { notify_emails: [...INFRA_DEFAULTS.opsEmails] },
     });

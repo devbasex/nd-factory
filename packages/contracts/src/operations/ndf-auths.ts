@@ -7,7 +7,7 @@ import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { one, uuid } from "./samples.ts";
 
-// F34: NDF の認証を、画面からマシンに設定する（#626。machine-auth.md の「フロントからの認証」）。始めるのも読むのも、マシンの持ち主本人のログインだけ。
+// F34: NDF の認証を、フロントからマシンに設定する（#626。machine-auth.md の「フロントからの認証」）。始めるのも読むのも、マシンの持ち主本人のログインだけ。
 // どれも指示を残すだけで、ログインはマシンの nd ランタイムが CLI で行う。認証コードはブラウザーで暗号化した暗号文だけを受け、平文を受けない
 const { read, human } = ownedBy("#626");
 
@@ -15,7 +15,7 @@ const MACHINE = `mch_${uuid(0xe701)}`;
 const LOGIN = (n: number): string => `aul_${uuid(0xe800 + n)}`;
 const PUBLIC_KEY = `B${"A".repeat(86)}`;
 
-// 画面に出すログイン 1 回か、認証を外す指示 1 回（removal）。暗号文は返さない
+// フロントに出すログイン 1 回か、認証を外す指示 1 回（removal）。暗号文は返さない
 const login = z.strictObject({
   login_id: idOf("aul"),
   kind: ndfAuthKind,
@@ -24,14 +24,14 @@ const login = z.strictObject({
   state: authLoginState,
   url: authUrl.nullable(),
   user_code: authUserCode.nullable(),
-  // 画面が認証コードを暗号化する公開鍵。claude で、マシンが出した後だけ
+  // フロントが認証コードを暗号化する公開鍵。claude で、マシンが出した後だけ
   public_key: authPublicKey.nullable(),
   problem: authLoginProblem.nullable(),
   // URL を出す前の段階（#691）。マシンがまだ受け取っていなければ null。初回の準備（image）は、イメージの組み立ての段（分からなければ null）と始めた時刻を添える
   phase: authLoginPhase.nullable(),
   build_steps: imageBuildSteps.nullable(),
   image_started_at: at.nullable(),
-  // マシンが最後に準備を知らせた時刻。画面は、受け取りも知らせも無いまま時間が経ったら、マシンが応答しないと出す
+  // マシンが最後に準備を知らせた時刻。フロントは、受け取りも知らせも無いまま時間が経ったら、マシンが応答しないと出す
   phase_reported_at: at.nullable(),
   created_at: at,
   expires_at: at,

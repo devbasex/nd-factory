@@ -7,8 +7,9 @@ export type FailureClass = "retryable" | "conflict" | "not_found" | "rejected" |
 
 // retryable は失敗の性質（一時の失敗で、時を置けば通り得る）で、ライブラリが繰り返したかは表さない。
 // 冪等でない要求の 408・500・502・503・504・時間切れは届いたか分からず繰り返さないが、相手が断ったのでもないため retryable にし、繰り返すかは呼び手が決める
-// 408 は callHttp が繰り返す状態（RETRY_STATUS_CODES）と揃える。使い切った 408 は相手が断ったのでなく時間切れ
-const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+// 408 は callHttp が繰り返す状態と揃える（outbound.ts はこの並びを ky へ渡す）。使い切った 408 は相手が断ったのでなく時間切れ
+export const RETRYABLE_STATUS_CODES = [408, 429, 500, 502, 503, 504] as const;
+const RETRYABLE_STATUS: ReadonlySet<number> = new Set(RETRYABLE_STATUS_CODES);
 
 // ky の時間切れとネットワークの誤り・AbortSignal.timeout の時間切れ・AWS SDK の呼びすぎと相手の障害（SDK が再試行を使い切った後に届く）。
 // 呼びすぎは HTTP の状態が 400 のもの（DynamoDB の RequestLimitExceeded など）があり、状態では retryable にならないため名前で見る

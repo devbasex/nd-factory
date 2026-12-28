@@ -1,3 +1,4 @@
+import { STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
 import type { Page, Route } from "@playwright/test";
 
 // 手元のマシンと手元の会話の e2e（R17・R2・R14）が、API の操作を、作り物のサーバーとして返す。
@@ -12,13 +13,13 @@ type Row = Record<string, unknown>;
 
 export type LocalWorld = {
   chunks: Chunk[];
-  // session のほかの会話のチャンク（会話の ID ごと）。無い会話は chunks を返す
+  // session のほかの会話のチャンク（会話の ID ごと。別の PC の同じ ID の会話を分けるときは「マシンの ID/会話の ID」ごと）。無い会話は chunks を返す
   chunksOf: Record<string, Chunk[]>;
   session: Row | null;
   machine: Row;
   // session のほかに local_sessions.list が返す行
   others: Row[];
-  // ほかの操作の名前ごとの結果（R2・R14 の画面が読む分）。関数なら、入力の要素ごとに呼んで結果を作る
+  // ほかの操作の名前ごとの結果（R2・R14 のページが読む分）。関数なら、入力の要素ごとに呼んで結果を作る。Promise を返せば、決まるまで返事を待たせる
   replies: Record<string, unknown>;
   // 呼ばれた操作の記録（名前と入力）
   calls: { name: string; item: Row }[];
@@ -69,6 +70,9 @@ export function machineRow(over: Row = {}): Row {
     runtime_outdated: false,
     cloud_tokens: true,
     handoff: true,
+    session_move: false,
+    secret_check: false,
+    session_carry: true,
     min_runtime_version: "0.1.0",
     quota_state: "none",
     stored_bytes_30d: 1048576,
@@ -78,7 +82,11 @@ export function machineRow(over: Row = {}): Row {
     containers: "ready",
     free_memory_bytes: null,
     storage_unmeasured: false,
-    docker_settings_blocked: false,
+    node_switch_problem: null,
+    own_service: null,
+    terminals: null,
+    stop: { supported: true, quit_supported: true, reported: null, wanted: null },
+    detach: { supported: false, progress: null },
     container_concurrency: null,
     storage: null,
     reserve_missing: false,
@@ -88,10 +96,22 @@ export function machineRow(over: Row = {}): Row {
     machine_concurrency: null,
     dev_container_input: true,
     input_images: true,
+    input_cancel: false,
+    editor_rename: false,
     runtime_update: { available_version: null, supported: true, auto: true, state: null },
     ...over,
   };
 }
+
+type StopMark = { kind?: "rest" | "quit"; phase?: "stopping" | "stopped" | "starting"; generation?: number; sessions?: readonly string[] };
+
+/** 休ませた PC の machines.list の stop。progress は止める途中の進み、wanted は PC がまだ受けていない指示 */
+export const machineStop = (mark: StopMark, progress: Row | null = null, wanted: Row | null = null): Row => ({
+  supported: true,
+  quit_supported: true,
+  reported: { mark: { kind: "rest", generation: 1, stopped_at: "2026-01-02T12:30:00.000Z", from: "front", sessions: [], phase: "stopped", left: [], ...mark }, progress, received_at: new Date().toISOString() },
+  wanted,
+});
 
 export function newWorld(over: Partial<LocalWorld> = {}): LocalWorld {
   return { chunks: [], chunksOf: {}, session: sessionRow(), machine: machineRow(), others: [], replies: {}, calls: [], repliedAt: [], ...over };
@@ -162,7 +182,7 @@ function inState(rows: readonly Row[], state: unknown, world: LocalWorld): Row[]
   const containers = new Map((reply?.items ?? []).map((c) => [`${String(c["machine_id"])}/${String(c["session_id"])}`, c]));
   const ended = (row: Row): boolean => {
     const container = containers.get(`${String(row["machine_id"])}/${String(row["container_id"])}`);
-    if (container !== undefined) return ["stopped", "failed", "deleting"].includes(String(container["state"]));
+    if (container !== undefined) return STOPPED_CONTAINER_STATES.some((state) => state === container["state"]);
     return row["place_state"] === "stopped" || row["place_state"] === "removed";
   };
   return rows.filter((row) => ended(row) === (state === "ended"));
@@ -188,19 +208,22 @@ export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
       if (name === "machines.list") return listOf([world.machine]);
       if (name === "local_sessions.list") {
         if (world.session === null) return { ok: false, status: 404, reason: "not_found" };
-        return listOf(one["session_id"] === undefined ? inState([world.session, ...world.others], one["state"], world) : [world.others.find((row) => row["session_id"] === one["session_id"]) ?? world.session]);
+        return listOf(one["session_id"] === undefined ? inState([world.session, ...world.others], one["state"], world) : [[world.session, ...world.others].find((row) => row["session_id"] === one["session_id"] && row["machine_id"] === one["machine_id"]) ?? world.others.find((row) => row["session_id"] === one["session_id"]) ?? world.session]);
       }
       if (name !== "local_messages.list") return listOf([]);
       world.repliedAt.push(Date.now());
-      return pageOf(world.chunksOf[String(one["session_id"])] ?? world.chunks, one);
+      return pageOf(world.chunksOf[`${String(one["machine_id"])}/${String(one["session_id"])}`] ?? world.chunksOf[String(one["session_id"])] ?? world.chunks, one);
     };
     return route.fulfill({
       status: 200,
       headers: { "access-control-allow-origin": origin, "access-control-allow-headers": "authorization, content-type" },
       // 結果は、入力の件数だけ並べる
-      json: items.map(resultOf),
+      json: await Promise.all(items.map(resultOf)),
     });
   });
 }
+
+/** 次の読み直し（5 秒ごと）を待たずに、差し替えた行を受け取らせる。ページが見える状態へ戻ったときと同じ読み出し */
+export const receive = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
 
 export const urlOf = (): string => `/m/${MACHINE}/c/dev-0/sessions/organizer-1`;

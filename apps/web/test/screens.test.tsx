@@ -4,7 +4,7 @@ import noticesListDoc from "@nd-factory/contracts/generated/dummy/notices.list.j
 import projectsListDoc from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
 import { SAMPLE_SELF_ID } from "@nd-factory/contracts/operations";
-import { act } from "react";
+import { act, useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type AppDeps, frameStateOf, SCREENS, useFrameData } from "../src/app/App.tsx";
@@ -13,6 +13,7 @@ import { frameClientOf, type RouteClient, type RouteParams, type ScreenIo } from
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import { RELOAD_INTERVAL_MS } from "../src/offline/sync.ts";
 import { ApprovalsScreen } from "../src/screens/approvals.tsx";
+import { AnsweredContext, WaitingSide } from "../src/screens/waiting-list.tsx";
 import type { BellItem } from "../src/screens/frame/bell-items.ts";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import type { RouteId } from "../src/routes/route-table.ts";
@@ -25,7 +26,7 @@ import { SigninScreen } from "../src/screens/signin.tsx";
 import { DEVICE_PARTS } from "../src/app/device.ts";
 import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
 import { CATALOG } from "../src/ui/catalog.ts";
-import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, unmountAll, until } from "./support/render.tsx";
 
 // 起動が返す API の出所の作り物。送信の口は組み立ての作り物が持つので、ここは読まれない
 const API = { baseUrl: "https://api.example.com", session: async () => null, opened: { userId: "u", fingerprint: "f" }, refresh: async () => false };
@@ -48,21 +49,21 @@ function deps(over: Partial<AppDeps> = {}): AppDeps {
   };
 }
 
-describe("機能の画面の表", () => {
-  // 仮の画面（placeholder.tsx）を消し、R1 のほかのルートがすべて機能の画面を持つ（#28 の受け入れ条件 27）
-  it("R1 のほかのルートはすべて、表に機能の画面を持つ", () => {
+describe("機能のページの表", () => {
+  // 仮のページ（placeholder.tsx）を消し、R1 のほかのルートがすべて機能のページを持つ（#28 の受け入れ条件 27）
+  it("R1 のほかのルートはすべて、表に機能のページを持つ", () => {
     const missing = ROUTES.filter((r) => r.id !== "R1" && SCREENS[r.id as Exclude<RouteId, "R1">] === undefined).map((r) => r.id);
     expect(missing).toEqual([]);
     expect(Object.keys(SCREENS).sort()).toEqual(ROUTES.filter((r) => r.id !== "R1").map((r) => r.id).sort());
   });
 
-  it("画面の置き場に仮の画面のモジュールが無い", () => {
+  it("ページの置き場に仮のページのモジュールが無い", () => {
     const modules = Object.keys(import.meta.glob("../src/screens/**/*.tsx"));
     expect(modules.filter((path) => /placeholder/i.test(path))).toEqual([]);
   });
 });
 
-describe("サインインの画面とアカウントの設定", () => {
+describe("サインインのページとアカウントの設定", () => {
   // 選択肢は設定の値の idps だけから出す（#4 の受け入れ条件 2・39）
   it("サインインの選択肢は idps の IdP だけで、押した IdP を渡す", () => {
     const onSignin = vi.fn();
@@ -89,7 +90,7 @@ describe("サインインの画面とアカウントの設定", () => {
     expect(buttons[0]?.querySelectorAll("path")).toHaveLength(4);
   });
 
-  // 文言の出典は src/i18n/ja.json の signin.moved（#693・#718）
+  // 文言の出典は i18n/messages/ja/common/signin.json の signin.moved（#693・#718）
   it("古い URL から移ってきたときは、カードの上に URL が変わった知らせを出し、閉じられる。閉じたら見出しへフォーカスを移す", () => {
     const moved = render(<SigninScreen idps={["google"]} onSignin={() => {}} offline={false} moved />).host;
     const note = moved.querySelector('[role="note"]');
@@ -133,7 +134,7 @@ describe("ルーター", () => {
       (routes) => createMemoryRouter(routes, { initialEntries: [path] }),
     );
 
-  it.each(ROUTES.map((r) => [r.path.replace(/:\w+/g, "x_1"), r.id]))("%s は %s", async (path, id) => {
+  it.each(ROUTES.map((r) => [r.path.replace(/:\w+\??/g, "x_1"), r.id]))("%s は %s", async (path, id) => {
     const { host } = render(null);
     const target = router(path);
     const host2 = document.createElement("div");
@@ -237,7 +238,7 @@ describe("App", () => {
     click(buttonNamed(first.host, "新しく始める"));
     expect(start).toHaveBeenCalledOnce();
     expect(back).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(first.host.querySelector('[data-state="signin"]')).not.toBeNull());
+    await vi.waitFor(() => expect(first.host.querySelector('[data-state="signin"]')).not.toBeNull(), { interval: 1 });
     first.done();
 
     const unrestored = await draw({ kind: "restore_unavailable" }, { reload });
@@ -254,11 +255,11 @@ describe("App", () => {
     failed.done();
   });
 
-  it("ready は枠の中に画面を出し、R1 を開くと idps の選択肢でサインインし直せる", async () => {
+  it("ready は枠の中にページを出し、R1 を開くと idps の選択肢でサインインし直せる", async () => {
     window.history.replaceState(null, "", "/me");
     const ready = await draw({ kind: "ready", self: { kind: "ok", user: ROW }, idps: ["google"], relogin: noop, api: API });
     expect(ready.host.querySelector("main h1")?.textContent).toBe("設定");
-    await vi.waitFor(() => expect(ready.host.textContent).toContain("sub-1"));
+    await vi.waitFor(() => expect(ready.host.textContent).toContain("sub-1"), { interval: 1 });
     ready.done();
     window.history.replaceState(null, "", "/");
 
@@ -287,27 +288,37 @@ describe("App", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("アカウント欄は 1 か所だけに出す。左ペインを並べない幅ではヘッダーに、並べる幅では左ペインの下に置く（#995）", async () => {
+  it("アカウントのメニューは 1 か所だけに出す。サイドバーを並べない幅ではヘッダーに、並べる幅ではアクティビティバーに置く（#995・#2221）", async () => {
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
-    const placesOf = (host: HTMLElement) => [...host.querySelectorAll(".nd-account")].map((e) => (e.closest(".nd-header") === null ? (e.closest(".nd-side") === null ? "other" : "side") : "header"));
+    const placesOf = (host: HTMLElement) => [...host.querySelectorAll(".nd-account")].map((e) => (e.closest(".nd-header") === null ? (e.closest(".nd-activity-bar") === null ? "other" : "activity") : "header"));
     const narrow = await draw(ready);
     expect(placesOf(narrow.host)).toEqual(["header"]);
     narrow.done();
 
-    // jsdom は matchMedia を持たないので、横に並べる幅に当たるものを置く
+    // jsdom は matchMedia と ResizeObserver を持たないので、横に並べる幅に当たるものと、何もしないものを置く
     const matchMedia = (query: string) => ({ matches: query === "(min-width: 640px)", media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
     Object.defineProperty(window, "matchMedia", { value: matchMedia, configurable: true, writable: true });
+    vi.stubGlobal("ResizeObserver", class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
     try {
       const wide = await draw(ready);
-      expect(placesOf(wide.host)).toEqual(["side"]);
+      // パネルの配置は遅れて読み込むので、アクティビティバーが描かれるまで待つ
+      await vi.waitFor(async () => {
+        await settle();
+        expect(placesOf(wide.host)).toEqual(["activity"]);
+      }, { timeout: 10_000 });
       expect(wide.host.querySelector('.nd-header [data-nav="account"]')).toBeNull();
       wide.done();
     } finally {
       Reflect.deleteProperty(window, "matchMedia");
+      vi.unstubAllGlobals();
     }
   });
 
-  it("?open=notices を付けた URL は、「承認待ち・問い合わせ」の画面を開く（#994）", async () => {
+  it("?open=notices を付けた URL は、「承認待ち・問い合わせ」のページを開く（#994）", async () => {
     window.history.replaceState(null, "", "/me?open=notices");
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: noop, api: API };
     const shown = await draw(ready, { sender: () => async () => ({ kind: "aborted", reason: "session" }) });
@@ -318,7 +329,7 @@ describe("App", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("言語を替えると、画面の文言が翻訳のファイルの文に変わる", async () => {
+  it("言語を替えると、フロントの文言が翻訳のファイルの文に変わる", async () => {
     const view = await draw({ kind: "login_waiting" }, { i18n: createI18n("en", "UTC", () => 0) });
     expect(view.host.textContent).toContain("Waiting for sign-in");
     expect(document.documentElement.lang).toBe("en");
@@ -373,13 +384,13 @@ describe("useFrameData", () => {
 
   it("プロジェクトの名前と割り当てたチームを、枠の操作の結果から作る", async () => {
     const { seen } = probe(sender(), "R2", {});
-    await vi.waitFor(() => expect(seen.frame?.projectNames).toEqual(new Map([[PROJECT, "acme-web"]])));
+    await vi.waitFor(() => expect(seen.frame?.projectNames).toEqual(new Map([[PROJECT, "acme-web"]])), { interval: 1 });
     expect(seen.frame?.projectTeams).toEqual(new Map([[PROJECT, TEAM_A]]));
   });
 
   it("前に開いたチームと役割が違っても、対象のチームの役割を渡す。対象の行が 2 ページ目にあっても読んでから決める", async () => {
     const { seen, move } = probe(sender(), "R9", { teamId: TEAM_A });
-    await vi.waitFor(() => expect(seen.frame?.role(null)).toBe("owner"));
+    await vi.waitFor(() => expect(seen.frame?.role(null)).toBe("owner"), { interval: 1 });
     move("R9", { teamId: TEAM_B });
     expect(seen.frame?.role(null)).toBe("member");
     // プロジェクトの項目は、前に開いたチームでなく、プロジェクトの割り当て先のチームで決める
@@ -402,10 +413,10 @@ describe("useFrameData", () => {
       },
     });
     const { seen } = probe(send, "R9", { teamId: TEAM_A });
-    await vi.waitFor(() => expect(seen.frame?.projectNames.get(PROJECT)).toBe("acme-web"));
+    await vi.waitFor(() => expect(seen.frame?.projectNames.get(PROJECT)).toBe("acme-web"), { interval: 1 });
     expect(seen.frame?.role(null)).toBe("unknown");
     await act(async () => release?.());
-    await vi.waitFor(() => expect(seen.frame?.role(null)).toBe("owner"));
+    await vi.waitFor(() => expect(seen.frame?.role(null)).toBe("owner"), { interval: 1 });
   });
 
   it("プロジェクトのページの古い URL は、ヘッダーのチームをそのプロジェクトのチームに替えて、セッションの一覧へ移す（#632）", async () => {
@@ -416,9 +427,9 @@ describe("useFrameData", () => {
     const root = createRoot(host);
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: async () => {}, api: API };
     await act(async () => root.render(<App deps={deps({ sender: () => sender() })} state={ready} />));
-    await vi.waitFor(() => expect(window.location.pathname).toBe("/"));
+    await vi.waitFor(() => expect(window.location.pathname).toBe("/"), { interval: 1 });
     click(host.querySelector(".nd-teams > button"));
-    await vi.waitFor(() => expect(host.querySelector('.nd-teams [aria-pressed="true"]')?.getAttribute("data-team")).toBe(TEAM_A));
+    await vi.waitFor(() => expect(host.querySelector('.nd-teams [aria-pressed="true"]')?.getAttribute("data-team")).toBe(TEAM_A), { interval: 1 });
     act(() => root.unmount());
     host.remove();
   });
@@ -431,7 +442,7 @@ describe("useFrameData", () => {
     expect(seen.frame?.role(null)).toBe("unknown");
   });
 
-  it("画面を移ってもチームを読み直さずに残し、つながっていなくてもアカウント欄とチームの切り替えに出す", async () => {
+  it("ページを移ってもチームを読み直さずに残し、つながっていなくてもアカウントのメニューとチームの切り替えに出す", async () => {
     window.history.replaceState(null, "", "/");
     let online = true;
     const listeners = new Set<() => void>();
@@ -447,14 +458,14 @@ describe("useFrameData", () => {
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: async () => {}, api: API };
     await act(async () => root.render(<App deps={deps({ connectivity, sender: () => send })} state={ready} />));
     const open = (menu: string) => click(host.querySelector(`.${menu} > button`));
-    // アカウント欄は所属チームを一覧にせず、読んだチームとプロジェクトから「チーム」の 1 行の行き先を決める（#1558）
+    // アカウントのメニューは所属チームを一覧にせず、読んだチームから「チーム」の 1 行の行き先を決める（#1558）
     const teamLink = () => host.querySelector<HTMLAnchorElement>('.nd-account a[data-account="team"]');
     open("nd-account");
-    await vi.waitFor(() => expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}?item=projects&project=${PROJECT}`));
+    await vi.waitFor(() => expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}`), { interval: 1 });
     const reads = (name: string) => send.mock.calls.filter(([call]) => call.name === name).length;
     const before = { teams: reads("teams.list"), projects: reads("projects.list") };
 
-    // つながりが切れた後に、アカウント欄から別の画面へ移る
+    // つながりが切れた後に、アカウントのメニューから別のページへ移る
     await act(async () => {
       online = false;
       for (const l of listeners) l();
@@ -463,7 +474,7 @@ describe("useFrameData", () => {
     await settle();
     expect(window.location.pathname).toBe(`/t/${TEAM_A}`);
     open("nd-account");
-    expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}?item=projects&project=${PROJECT}`);
+    expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}`);
     open("nd-teams");
     expect([...host.querySelectorAll(".nd-teams li button")].map((e) => e.textContent)).toEqual(["すべてのチーム", "acme", "acme-lab"]);
     expect({ teams: reads("teams.list"), projects: reads("projects.list") }).toEqual(before);
@@ -473,7 +484,7 @@ describe("useFrameData", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("サインインの画面では枠の操作を読まない", async () => {
+  it("サインインのページでは枠の操作を読まない", async () => {
     const send = sender();
     probe(send, "R1", {});
     await settle();
@@ -481,7 +492,7 @@ describe("useFrameData", () => {
   });
 });
 
-// ---- 画面のテストの共通の作り物 ----
+// ---- フロントのテストの共通の作り物 ----
 
 const OWNER_SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const replyOf = (results: unknown): ApiReply => ({
@@ -517,22 +528,6 @@ function chatIo(device: ScreenDevice | null = null, now = NOW): ScreenIo {
 
 const listReply = (items: unknown[]) => [{ ok: true, items, next_cursor: null }];
 const FRAME = { projectNames: new Map(), projectTeams: null, teams: null, role: () => "unknown" as const };
-// 非同期の段（Web Crypto の要約など）を挟む処理が終わるまで、描き直しを流しながら待つ
-async function until(check: () => void): Promise<void> {
-  for (let i = 0; i < 50; i++) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    try {
-      check();
-      return;
-    } catch {
-      // まだ終わっていない
-    }
-  }
-  check();
-}
-
 // ---- R16 承認待ちの一覧（#28 の Task 13） ----
 
 type ByProject = { byProject: Record<string, [{ items: Record<string, unknown>[] }]> };
@@ -552,7 +547,7 @@ const HELD = WAITING.filter((row) => row["answerable"] === false);
 const MINE = WAITING.filter((row) => row["place"] !== null && row["answerable"] !== false);
 const OTHERS = WAITING.filter((row) => row["place"] === null);
 
-type R16Options = { fail?: (name: string, project: string) => boolean; empty?: readonly string[]; settled?: ReadonlySet<string>; device?: ScreenDevice; now?: number; self?: string | null; bell?: readonly BellItem[]; machines?: readonly unknown[]; answers?: Record<string, (item: Record<string, unknown>) => unknown>; at?: string };
+type R16Options = { fail?: (name: string, project: string) => boolean; empty?: readonly string[]; settled?: ReadonlySet<string>; device?: ScreenDevice; now?: number; self?: string | null; bell?: readonly BellItem[]; machines?: readonly unknown[]; containers?: readonly unknown[]; projects?: readonly unknown[]; answers?: Record<string, (item: Record<string, unknown>) => unknown>; at?: string };
 
 function approvalsScreen(options: R16Options = {}) {
   const calls: { name: string; items: readonly Record<string, unknown>[] }[] = [];
@@ -576,7 +571,7 @@ function approvalsScreen(options: R16Options = {}) {
       );
     },
   } as unknown as RouteClient<"R16">;
-  const feed = { ...NO_FEED, kind: "ready" as const, bell: options.bell ?? [], machines: (options.machines ?? []) as typeof NO_FEED.machines, reload: vi.fn() };
+  const feed = { ...NO_FEED, kind: "ready" as const, bell: options.bell ?? [], machines: (options.machines ?? []) as typeof NO_FEED.machines, containers: (options.containers ?? []) as typeof NO_FEED.containers, projects: (options.projects ?? []) as typeof NO_FEED.projects, reload: vi.fn() };
   const view = render(
     <SessionFeedContext value={feed}>
       <ApprovalsScreen
@@ -616,7 +611,7 @@ describe("承認待ちの一覧（R16）", () => {
     );
   });
 
-  it("人を待つ行は、種類のバッジ・プロジェクトの名前・リポジトリと課題・題・待ち時間・未読の点・始めたオーガナイザー・止まることを出し、行は同じ画面で材料を開くリンクになる", async () => {
+  it("人を待つ行は、種類のバッジ・プロジェクトの名前・リポジトリと課題・題・待ち時間・未読の点・始めたオーガナイザー・止まることを出し、行は同じページで材料を開くリンクになる", async () => {
     const { host } = approvalsScreen();
     const approval = allRows(approvalsListDoc).find((r) => r["gate"] === "design")!;
     const row = () => host.querySelector(`[data-row="${approval["approval_id"] as string}"]`)!;
@@ -631,7 +626,15 @@ describe("承認待ちの一覧（R16）", () => {
     expect(row().querySelector('[data-part="blocks"]')?.textContent).toContain("実装が始まりません");
   });
 
-  it("画面から答えられない開発コンテナの承認は、件数にも別の節にも並べない。許すと並ぶ（#952）", async () => {
+  it("要求の承認の行は、種類の名前と、作り始めないことを出す（#1960）", async () => {
+    const { host } = approvalsScreen();
+    const approval = allRows(approvalsListDoc).find((r) => r["gate"] === "requirement")!;
+    const row = () => host.querySelector(`[data-row="${approval["approval_id"] as string}"]`);
+    await until(() => expect(row()?.textContent).toContain("要求の承認"));
+    expect(row()?.querySelector('[data-part="blocks"]')?.textContent).toContain("作り始めません");
+  });
+
+  it("フロントから答えられない開発コンテナの承認は、件数にも別の節にも並べない。許すと並ぶ（#952）", async () => {
     const machinesWith = (input: boolean) => [...new Set(MINE.map((row) => (row["place"] as { machine_id: string }).machine_id))].map((machine_id) => ({ machine_id, name: "acme-pc", dev_container_input: input }));
     const refused = approvalsScreen({ machines: machinesWith(false) }).host;
     await until(() => expect(rowIdsIn(refused, "others")).toEqual(OTHERS.map(idOfWaiting)));
@@ -640,8 +643,8 @@ describe("承認待ちの一覧（R16）", () => {
     await until(() => expect(rowIdsIn(allowed, "waiting")).toEqual(MINE.map(idOfWaiting)));
   });
 
-  it("待ち時間は、画面の口の時計で数える（ダミーの mode では、見本の日時と同じ基準のダミーの時計）", async () => {
-    // 翻訳の文脈の時刻（端末の時刻）は NOW のままで、画面の口の時計だけを見本の直後にする
+  it("待ち時間は、フロントの口の時計で数える（ダミーの mode では、見本の日時と同じ基準のダミーの時計）", async () => {
+    // 翻訳の文脈の時刻（端末の時刻）は NOW のままで、フロントの口の時計だけを見本の直後にする
     const { host } = approvalsScreen({ now: Date.parse("2026-01-02T03:00:00.000Z") });
     const approval = allRows(approvalsListDoc).find((r) => r["gate"] === "design")!;
     await until(() => expect(host.querySelector(`[data-row="${approval["approval_id"] as string}"]`)?.textContent).toContain("待機 2 時間"));
@@ -666,6 +669,12 @@ describe("承認待ちの一覧（R16）", () => {
     await until(() =>
       expect(calls.filter((c) => c.name === "notices.mark_read").map((c) => c.items)).toEqual([[{ notice_id: unread["notice_id"] }]]),
     );
+  });
+
+  it.each([["slack", { via: "slack" }], ["acme", {}]])("URL の via=%s は、知っている通知の種類のときだけ既読の要求に添える（#2580）", async (via, added) => {
+    const unread = NOTICES.find((n) => n["read_at"] === null)!;
+    const { calls } = approvalsScreen({ at: `/approvals?${new URLSearchParams({ item: `approval:${unread["target_id"] as string}`, notice: unread["notice_id"] as string, via })}` });
+    await until(() => expect(calls.filter((c) => c.name === "notices.mark_read").map((c) => c.items)).toEqual([[{ notice_id: unread["notice_id"], ...added }]]));
   });
 
   it("端末のデータを使えるときは、既読を送る列に置き、確定待ちの対象の行にバッジを出す", async () => {
@@ -762,7 +771,7 @@ describe("承認待ちの一覧（R16）", () => {
 
   const PLACE = { machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e201", container_id: "dev-0", session_id: "organizer-1" };
   const waitingItem = (over: Partial<BellItem> & Pick<BellItem, "kind" | "key" | "about">): BellItem => ({ title: null, session: "acme-organizer", machine: "acme-pc", since: "2026-01-01T00:00:00.000Z", to: "/to", sessionKey: "s", place: PLACE, ...over });
-  const permission = waitingItem({ kind: "permission", key: "permission:s", about: { type: "permission" } });
+  const permission = waitingItem({ kind: "permission", key: "permission:s", about: { type: "permission", choice: "other" } });
   const browser = waitingItem({
     kind: "browser",
     key: "browser:s/ABCD-1234",
@@ -788,6 +797,57 @@ describe("承認待ちの一覧（R16）", () => {
     expect(detail.querySelector('[data-part="conversation"]')?.getAttribute("href")).toBe("/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-0/sessions/organizer-1");
   });
 
+  // 端末での選択の詳細を開く。所有PC は 2 台で、会話は 1 台目にある
+  const openChoice = async (choice: "account" | "trust" | "permission" | "other", machine: object = {}) => {
+    const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+    const item = { ...permission, place: { ...PLACE, container_id: SES }, about: { type: "permission" as const, choice } };
+    const { host } = approvalsScreen({
+      empty: ["approvals.list"],
+      bell: [item],
+      machines: [
+        { machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e202", name: "家の Linux", state: "online", key_storage: "tpm", storage: null },
+        { machine_id: PLACE.machine_id, name: "MacBook", state: "online", key_storage: "secure_enclave", storage: null, ...machine },
+      ],
+      containers: [{ machine_id: PLACE.machine_id, session_id: SES, project_id: PROJECT_ROWS[0]!.project_id, short_id: 12 }],
+      projects: PROJECT_ROWS,
+      at: `/approvals?item=${encodeURIComponent(item.key)}`,
+    });
+    await until(() => expect(host.querySelector('[data-part="run-on-machine"]')).not.toBeNull());
+    return host.querySelector<HTMLElement>('[data-part="detail"]')!;
+  };
+
+  it("端末での選択の詳細は、PC の名前と OS・セッション・プロジェクト・聞かれていること・コマンドを、この順に出す（#2504）", async () => {
+    const text = (await openChoice("other")).textContent!;
+    const parts = ["MacBook（macOS）", "acme-organizer ・ S12", PROJECT_ROWS[0]!.name, "聞かれていること", "docker exec -it"];
+    const at = parts.map((part) => text.indexOf(part));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(text).not.toContain("家の Linux");
+    expect(text).not.toContain("オフライン");
+  });
+
+  it("PC がオフラインなら、端末での選択の詳細にそう出す（#2504）", async () => {
+    expect((await openChoice("other", { state: "offline" })).querySelector('[data-part="run-on-machine"]')?.textContent).toContain("オフライン");
+  });
+
+  it("OS は PC が知らせたストレージの種類から出し、分からなければ PC の名前だけを出す（#2504）", async () => {
+    const nameOf = async (machine: object) => (await openChoice("other", machine)).querySelector('[data-part="run-on-machine"] strong')?.textContent;
+    expect(await nameOf({ key_storage: "tpm", storage: { kind: "docker_engine_wsl" } })).toBe("MacBook（Windows（WSL2））");
+    unmountAll();
+    expect(await nameOf({ key_storage: "file", storage: undefined })).toBe("MacBook");
+  });
+
+  it.each([
+    ["account", "ターミナルでの選択", "アカウントの確認"],
+    ["trust", "ターミナルでの選択", "フォルダーの信頼の確認"],
+    ["permission", "ツールの許可", "ツールの許可"],
+    ["other", "ターミナルでの選択", "選択画面"],
+  ] as const)("画面の種類が %s なら、種類の名前を「%s」、聞かれていることを「%s」と出す（#2504）", async (choice, kind, asked) => {
+    const detail = await openChoice(choice);
+    expect(detail.querySelector('[data-part="detail-head"]')?.textContent).toContain(kind);
+    expect([...detail.querySelectorAll("dd")].at(-1)?.textContent).toBe(asked);
+  });
+
   it("会話に結び付かない止まった項目は、行に PC の名前だけを出し、開くと題と止まることを出す。対処済みにすると一覧から外して知らせを出す（現状固定。#1101）", async () => {
     const stopped = waitingItem({ kind: "failure", key: "failure:s/release", title: "0.0.2 のリリース", session: null, place: { ...PLACE, container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e401" }, about: { type: "failure", reason: "作り物の理由", run: null, item: { repo: "web", name: "release", reason: "作り物の理由" } } });
     const { host } = approvalsScreen({ empty: ["approvals.list"], bell: [stopped], answers: { "session_queue_items.dismiss": () => ({ ok: true, item: {} }) } });
@@ -798,10 +858,45 @@ describe("承認待ちの一覧（R16）", () => {
     const detail = host.querySelector('[data-part="detail"]')!;
     // 先頭に、一覧の行と同じ印と問いを出す（#1250）
     expect(detail.querySelector('[data-part="detail-head"]')?.textContent).toBe("✕失敗0.0.2 のリリース");
-    expect(detail.querySelector("h2 + .nd-note")?.textContent).toBe(link.querySelector('[data-part="blocks"]')?.textContent);
+    expect(detail.querySelector(".nd-back-head + .nd-note")?.textContent).toBe(link.querySelector('[data-part="blocks"]')?.textContent);
     click(buttonNamed(host, "対処済み"));
     await until(() => expect(host.querySelector('[data-part="answered-notice"]')?.textContent ?? "").toBe("「0.0.2 のリリース」を一覧から削除しました閉じる"));
     expect(rowIdsIn(host, "waiting")).toEqual([]);
+  });
+
+  it("承認待ちの詳細で対処済みにすると、読み直す前でも、サイドバーの一覧の行も外れる（#2107）", async () => {
+    const stopped = waitingItem({ kind: "failure", key: "failure:s/release", title: "0.0.2 のリリース", session: null, place: { ...PLACE, container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e401" }, about: { type: "failure", reason: "作り物の理由", run: null, item: { repo: "web", name: "release", reason: "作り物の理由" } } });
+    const client = {
+      call: async (name: string, sent: readonly unknown[]) => replyOf(sent.map(() => (name.endsWith(".list") ? { ok: true, items: [], next_cursor: null } : { ok: true, item: {} }))),
+    } as unknown as RouteClient<"R16">;
+    const source = { client, io: chatIo(null), projects: async () => ({ kind: "ok" as const, items: PROJECT_ROWS as never, date: null }) };
+    function Both() {
+      const answered = useState<ReadonlyMap<string, string>>(new Map());
+      return (
+        <AnsweredContext value={answered}>
+          <div data-list="panel">
+            <ApprovalsScreen {...source} role="unknown" frame={FRAME} self={SAMPLE_SELF_ID} params={{}} />
+          </div>
+          <div data-list="side">
+            <WaitingSide {...source} />
+          </div>
+        </AnsweredContext>
+      );
+    }
+    // 枠の一覧（bell）は読み直されず、対処済みにした行を持ち続ける
+    const { host } = render(
+      <SessionFeedContext value={{ ...NO_FEED, kind: "ready", bell: [stopped], reload: vi.fn() }}>
+        <Both />
+      </SessionFeedContext>,
+      {},
+      `/approvals?item=${encodeURIComponent(stopped.key)}`,
+    );
+    const side = host.querySelector<HTMLElement>('[data-list="side"]')!;
+    await until(() => expect(rowIdsIn(side, "waiting")).toEqual([stopped.key]));
+    expect(side.querySelector('[aria-current="true"]')).not.toBeNull();
+    click(buttonNamed(host, "対処済み"));
+    await until(() => expect(rowIdsIn(side, "waiting")).toEqual([]));
+    expect(side.textContent).toContain("回答や対処を待っているものはありません");
   });
 
   it("標準の質問に答えると、行に送ったことを添えて残し、知らせを出す（現状固定。#1101）", async () => {
@@ -841,46 +936,12 @@ describe("承認待ちの一覧（R16）", () => {
     expect(row(old.key).textContent).not.toContain("待機");
   });
 
-  it("一覧と右のパネルの境目を矢印・Home・End で動かし、変えた幅は開き直しても残る。ダブルクリックで既定に戻る（#985）", async () => {
-    // CSS の代わりに、下限と上限を置き、渡した幅で描いたことにする。並べ方と、一覧の下限は e2e/waiting.spec.ts が見る
-    const style = document.createElement("style");
-    style.textContent = ".nd-waiting-detail { min-width: 280px; max-width: 700px; }";
-    document.head.append(style);
-    const widthVar = () => document.documentElement.style.getPropertyValue("--nd-waiting-width");
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ width: Number.parseFloat(widthVar()) || 500 }) as DOMRect);
-    const at = `/approvals?item=${encodeURIComponent(permission.key)}`;
-    const divider = async () => {
-      unmountAll();
-      const { host } = approvalsScreen({ empty: ["approvals.list"], bell: [permission], at });
-      await until(() => expect(host.querySelector('[role="separator"]')).not.toBeNull());
-      return host.querySelector<HTMLElement>('[role="separator"]')!;
-    };
-    const press = (target: HTMLElement, key: string) => act(() => void target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
-    try {
-      const first = await divider();
-      expect(["aria-label", "aria-controls", "aria-valuemin", "aria-valuemax", "aria-valuenow"].map((name) => first.getAttribute(name))).toEqual(["右のパネルの幅", "waiting-detail", "280", "700", "500"]);
-      expect(document.getElementById("waiting-detail")?.getAttribute("data-part")).toBe("detail");
-      const after = (target: HTMLElement, key: string) => (press(target, key), widthVar());
-      expect([after(first, "ArrowLeft"), after(first, "ArrowLeft"), after(first, "ArrowRight")]).toEqual(["516px", "532px", "516px"]);
-      // 読み込み直しと同じく、画面を作り直しても覚えた幅で開く
-      const again = await divider();
-      expect(widthVar()).toBe("516px");
-      expect([after(again, "Home"), after(again, "End")]).toEqual(["280px", "700px"]);
-      act(() => void again.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
-      expect(widthVar()).toBe("");
-    } finally {
-      style.remove();
-      window.localStorage.clear();
-      vi.restoreAllMocks();
-    }
-  });
-
   it("選んだものが一覧から消えたら、もう待っていないと出す（#763）", async () => {
     const { host } = approvalsScreen({ empty: ["approvals.list"], bell: [permission], at: `/approvals?item=${encodeURIComponent(browser.key)}` });
     await until(() => expect(host.querySelector('[data-part="detail"]')?.textContent).toContain("待っていません"));
   });
 
-  it("承認が答えられたら、一覧から外して次の行を開き、枠の一覧も読み直す。（#763）", async () => {
+  it("640 px 未満でも、承認が答えられたら一覧から外し、次の行に替えずに答えた行を出し続ける。枠の一覧も読み直す（#763・#2110）", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const first = MINE[0]!;
     let state = "waiting";
@@ -898,14 +959,17 @@ describe("承認待ちの一覧（R16）", () => {
     act(() => void vi.advanceTimersByTime(RELOAD_INTERVAL_MS));
     await until(() => expect(host.querySelector('[data-part="answered-notice"]')).not.toBeNull());
     expect(rowIdsIn(host, "waiting")).not.toContain(idOfWaiting(first));
-    expect(host.querySelector('[data-row] a[aria-current="true"]')).not.toBeNull();
+    // どの行も選ばず、答えた行の詳細と、一覧へ戻るリンクが残る
+    expect(host.querySelector('[data-row] a[aria-current="true"]')).toBeNull();
+    expect(host.querySelector('[data-part="detail"] dl')).not.toBeNull();
+    expect(host.querySelector('[data-part="detail"] [data-control="back"]')?.getAttribute("href")).toBe("/approvals");
     expect(feed.reload).toHaveBeenCalled();
   });
 
   // 答えた後は一覧と依頼を同時に読み直すので、どちらが先に届くかは決まらない（#1901）
-  it("答えた承認が、確定を読むより先に一覧から消えても、その次の行を開く", async () => {
+  it("640 px 未満でも、答えた承認が、確定を読むより先に一覧から消えても、答えた行を出し続ける", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-    const [, answered, next] = MINE.map(idOfWaiting);
+    const [, answered] = MINE.map(idOfWaiting);
     const settled = new Set<string>();
     let state = "waiting";
     const sample = (approvalsGetDoc as unknown as { normal: { item: Record<string, unknown> }[] }).normal[0]!.item;
@@ -922,6 +986,50 @@ describe("承認待ちの一覧（R16）", () => {
     state = "answered";
     act(() => void vi.advanceTimersByTime(RELOAD_INTERVAL_MS));
     await until(() => expect(host.querySelector('[data-part="answered-notice"]')).not.toBeNull());
-    expect(host.querySelector('[data-row]:has(a[aria-current="true"])')?.getAttribute("data-row")).toBe(next);
+    expect(host.querySelector('[data-row] a[aria-current="true"]')).toBeNull();
+    expect(host.querySelector('[data-part="detail"] dl')).not.toBeNull();
+  });
+
+  describe("640 px 以上", () => {
+    beforeEach(() => {
+      // jsdom は matchMedia を持たないので、サイドバーを並べる幅に当たるものを置く
+      const matchMedia = (query: string) => ({ matches: query === "(min-width: 640px)", media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+      Object.defineProperty(window, "matchMedia", { value: matchMedia, configurable: true, writable: true });
+    });
+    afterEach(() => void Reflect.deleteProperty(window, "matchMedia"));
+
+    const answerFirst = async (before: () => void) => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const first = MINE[0]!;
+      let state = "waiting";
+      const sample = (approvalsGetDoc as unknown as { normal: { item: Record<string, unknown> }[] }).normal[0]!.item;
+      const answer = { word: "approved", reason: null, option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" };
+      const { host, feed } = approvalsScreen({
+        at: `/approvals?item=${encodeURIComponent(`approval:${idOfWaiting(first)}`)}`,
+        answers: { "approvals.get": (item) => ({ ok: true, item: { ...sample, ...item, ...(state === "waiting" ? {} : { state, answer }) } }) },
+      });
+      await until(() => expect(host.querySelector('[data-part="detail"] dl')).not.toBeNull());
+      const title = host.querySelector('[data-part="detail-head"]')!.textContent;
+      before();
+      state = "answered";
+      act(() => void vi.advanceTimersByTime(RELOAD_INTERVAL_MS));
+      await until(() => expect(host.querySelector('[data-part="answered-notice"]')).not.toBeNull());
+      expect(host.querySelector('[data-part="detail-head"]')?.textContent).toBe(title);
+      expect(host.querySelector('[data-part="detail"] [data-answered]')?.textContent).toContain("acme");
+      expect(feed.reload).toHaveBeenCalled();
+      return host;
+    };
+
+    it("承認が答えられても、次の行に替えず、答えた行の結果を出したまま、フォーカスを詳細に留める（#2329）", async () => {
+      const host = await answerFirst(() => (document.activeElement as HTMLElement | null)?.blur());
+      expect(document.activeElement).toBe(host.querySelector('[data-part="detail"]'));
+    });
+
+    it("ほかの所を使っている間に答えが確定しても、フォーカスを奪わない（#2329）", async () => {
+      const other = document.body.appendChild(document.createElement("input"));
+      await answerFirst(() => other.focus());
+      expect(document.activeElement).toBe(other);
+      other.remove();
+    });
   });
 });

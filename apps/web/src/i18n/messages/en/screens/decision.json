@@ -1,0 +1,27 @@
+{
+  "screens": {
+    "decision": {
+      "items": {
+        "project": "Project",
+        "waitingSince": "Waiting since",
+        "answer": "Answer",
+        "answeredBy": "Answered by",
+        "answeredAt": "Answered at",
+        "none": "None"
+      },
+      "states": {
+        "changed": "The approval material has changed",
+        "notWaiting": "This request is no longer waiting for an answer",
+        "canceled": "Current state: canceled",
+        "delivering": "Your answer was accepted. Passing it to the run",
+        "checking": "Checking whether it was confirmed",
+        "notConfirmed": "Not confirmed. You can press again",
+        "inProgress": "Still processing, or could not check whether it was confirmed",
+        "unconfirmed": "Could not check whether it was confirmed",
+        "resultUnknown": "It is unknown whether your operation was confirmed",
+        "failed": "Could not confirm",
+        "willSend": "The following will be sent. It is what you had when you pressed the answer button, without any changes made to the fields since"
+      }
+    }
+  }
+}

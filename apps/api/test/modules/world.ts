@@ -2,9 +2,10 @@ import type { ApprovalAnswerResult, ApprovalRequest, ApprovalTriage, WaitingPlac
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { machineCodec, type MachineRow, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { localEnvCodec, type LocalEnvRow } from "@nd-factory/contracts/rows/local/local-envs";
 import { projectCodec, type ProjectRow, repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { seatCodec, teamCodec } from "@nd-factory/contracts/rows/teams";
-import { cognitoSubjectCodec, userCodec } from "@nd-factory/contracts/rows/users";
+import { cognitoSubjectCodec, loginCodec, userCodec } from "@nd-factory/contracts/rows/users";
 import type { AuthSetup, Principal } from "@nd-factory/core/auth";
 import { visibleProjectIds } from "@nd-factory/core/authorize";
 import { createClock } from "@nd-factory/core/clock";
@@ -16,19 +17,32 @@ import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
 import { createAllowedDomainHandlers } from "../../src/modules/allowed-domains/index.ts";
+import { createLocalBrowserHandlers } from "../../src/modules/local-browsers/index.ts";
+import { createPluginHandlers } from "../../src/modules/plugins/index.ts";
 import { createSaasHandlers } from "../../src/modules/saas/index.ts";
+import { createAuditHandlers } from "../../src/modules/audit/index.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { createApprovalMachineRoutes, createDecisionHandlers } from "../../src/modules/decisions/index.ts";
 import { createNoticeHandlers, type NoticeModuleDeps } from "../../src/modules/notices/index.ts";
 import { createLocalHandlers } from "../../src/modules/local/index.ts";
 import type { EditorAccess } from "../../src/modules/local/editors.ts";
+import type { ImageStore } from "../../src/modules/local/input-images.ts";
+import { closeChromeLinks, closeLoginLinks, withDeveloperLinksClosed } from "../../src/modules/local/relay-links.ts";
+import type { CarryAccess } from "../../src/modules/local/session-carries.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import type { GithubApp, GithubIssue } from "../../src/modules/projects/github-app.ts";
 import { createProjectHandlers } from "../../src/modules/projects/index.ts";
+import { createProjectsOfTeams } from "../../src/modules/projects/rows.ts";
 import type { SecretEncryptor } from "../../src/modules/secrets/encrypt.ts";
 import { createSecretHandlers } from "../../src/modules/secrets/index.ts";
+import { createOperate } from "../../src/modules/operate.ts";
+import { releaseSeatsOf } from "../../src/modules/teams/delete.ts";
 import { createTeamHandlers } from "../../src/modules/teams/index.ts";
+import { createUserHandlers, type UserModuleDeps } from "../../src/modules/users/index.ts";
+import { usersUpdateHandler } from "../../src/modules/users/profile.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
+import { createMachineHandlers } from "../../src/modules/machines/index.ts";
+import { localLimitsOf } from "../../src/modules/machines/limits.ts";
 
 // 振り分け（認可・確定）と本物のハンドラーとマシン側の部品を、偽の表の上で動かす。索引は本体の行から生で引く
 
@@ -42,20 +56,28 @@ export const [TEAM, OTHER_TEAM] = [id("team", 1), id("team", 2)];
 export const [PRJ, OTHER_PRJ] = [id("prj", 1), id("prj", 2)];
 export const [MCH, MCH2, MEMBER_MCH] = [id("mch", 1), id("mch", 2), id("mch", 3)];
 export const SES = `ses_${uuid(0x51)}` as const;
+/** 配っている nd ランタイム */
+// 検証環境の合言葉（作り物）
+export const GATE_KEY = "EXAMPLE-".repeat(5);
+export const RELEASE = { version: "2026.1210.1200", manifest: null };
 const REPOS = ["acme/Web", "acme/api", "acme/docs"];
 
 export const human = (userId: Id<"usr">): Principal => ({ kind: "human", userId, cognitoSub: `sub-${userId}`, sessionId: "session-1", boundAuthTime: AT, authTime: 1 });
 export const delegation = (userId: Id<"usr">): Principal => ({ kind: "delegation", userId, delegationId: `dlg_${uuid(9)}` as Id<"dlg">, scope: { projectIds: [PRJ], operations: "manage" }, clientName: "acme-agent" });
+
+export const mission = (userId: Id<"usr">): Principal => ({ kind: "mission", userId, sessionId: SES });
 
 export type Result = { ok: boolean; status?: number; reason?: string; item: Record<string, unknown>; items: Record<string, unknown>[]; next_cursor: string | null };
 
 export const issue = (number: number, over: Partial<GithubIssue> = {}): GithubIssue => ({ number, title: `作業 ${number}`, url: `https://github.com/acme/web/issues/${number}`, author: "acme-dev", milestone: null, updated_at: AT, ...over });
 
 export type FakeIssues = Record<string, readonly GithubIssue[] | "unreadable">;
-const fakeIssuesApp = (issues: FakeIssues): Pick<GithubApp, "openIssues" | "openIssue"> => ({
-  async openIssues(_installation, repository, after) {
-    const all = issues[repository] ?? [];
-    if (all === "unreadable") return all;
+// 担当者は、GitHub が Issue の行に返さないので、番号ごとに別に渡す。無い番号は担当者なし
+const fakeIssuesApp = (issues: FakeIssues, assignees: Readonly<Record<number, string>>): Pick<GithubApp, "openIssues" | "openIssue"> => ({
+  async openIssues(_installation, repository, after, assignee) {
+    const open = issues[repository] ?? [];
+    if (open === "unreadable") return open;
+    const all = assignee === undefined ? open : open.filter((i) => (assignees[i.number] ?? null) === assignee);
     const start = Number(after ?? 0);
     return { issues: all.slice(start, start + 100), next: start + 100 < all.length ? String(start + 100) : null };
   },
@@ -65,7 +87,7 @@ const fakeIssuesApp = (issues: FakeIssues): Pick<GithubApp, "openIssues" | "open
   },
 });
 
-export function world(options: { plan?: string; issues?: FakeIssues; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; logSink?: (line: string) => void } = {}) {
+export function world(options: { images?: ImageStore; plan?: string; issues?: FakeIssues; assignees?: Readonly<Record<number, string>>; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; carries?: CarryAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; cognito?: Partial<UserModuleDeps["cognito"]>; logSink?: (line: string) => void } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -91,7 +113,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   seat(TEAM, MEMBER, "member");
   seat(OTHER_TEAM, OUTSIDER, "owner");
   const project = (project_id: Id<"prj">, team: Id<"team">, over: Partial<ProjectRow> = {}) =>
-    table.seed("projects", writeRow(projectCodec, { schema_version: 1, version: 1, incarnation: INC, project_id, name: "acme-web", current_team_id: team, progress_db_state: "none", progress_db_rotation_seq: 0, progress_db_rotation_pending: false, progress_db_rotation_attempts: 0, running_sprints: 0, gh_token_generation: 0, created_at: AT, ...over } as ProjectRow));
+    table.seed("projects", writeRow(projectCodec, { schema_version: 1, version: 1, incarnation: INC, project_id, name: "acme-web", current_team_id: team, running_sprints: 0, gh_token_generation: 0, created_at: AT, ...over } as ProjectRow));
   project(PRJ, TEAM);
   project(OTHER_PRJ, OTHER_TEAM);
   REPOS.forEach((github_repo, k) => table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", k + 1), project_id: PRJ, github_repo, installation_id: 1001, primary: k === 0, added_at: AT })));
@@ -103,26 +125,46 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
   machine(MEMBER_MCH, MEMBER);
 
   const scope = createApiScope(db);
+  const flags = featureFlagsOf(db, clock, log);
   const github =
     options.github ??
     (options.issues === undefined && options.pullRequest === undefined && options.pullTitles === undefined
       ? null
-      : ({ ...fakeIssuesApp(options.issues ?? {}), ...(options.pullRequest === undefined ? {} : { pullRequest: options.pullRequest }), ...(options.pullTitles === undefined ? {} : { pullTitles: options.pullTitles }) } as GithubApp));
+      : ({ ...fakeIssuesApp(options.issues ?? {}, options.assignees ?? {}), ...(options.pullRequest === undefined ? {} : { pullRequest: options.pullRequest }), ...(options.pullTitles === undefined ? {} : { pullTitles: options.pullTitles }) } as GithubApp));
   const isPrivateRepository = async () => options.isPrivate?.() ?? true;
   const modules = { github, visibleProjects: (p: Principal) => visibleProjectIds(p, scope) };
+  const projectsOf = async (on: Db, teamId: Id<"team">) => (await createProjectsOfTeams(on)([teamId])).length;
+  const operate = createOperate({ scope, handlers: () => handlers });
+  // Cognito の利用者は、もう消えているものとする
+  const closeEditors: UserModuleDeps["closeEditors"] = (db, userId, opener) => closeLoginLinks({ access: options.editors, db, nowMs: now.ms }, userId, opener);
+  const users = createUserHandlers({ cognito: { getUser: async () => null, ...options.cognito }, clock, log, closeEditors, releaseSeats: releaseSeatsOf } as never);
+  const handlers: DispatchDeps["handlers"] = withDeveloperLinksClosed({
+    ...createProjectHandlers({ ...modules, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
+    ...createDecisionHandlers({ ...modules, flags, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
+    ...createTeamHandlers({ clock, log, projectsOf }),
+    "users.update": usersUpdateHandler({ log } as never),
+    "users.delete": users["users.delete"],
+    "sessions.create": users["sessions.create"],
+    "login_links.create": users["login_links.create"],
+    "logins.create": users["logins.create"],
+    "sessions.delete": users["sessions.delete"],
+    "logins.delete": users["logins.delete"],
+    "users.get": users["users.get"],
+    ...createMachineHandlers({ limits: localLimitsOf({}), downloads: null, release: RELEASE, apiUrl: null, responseChain: null, flags, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }) }),
+    ...createAllowedDomainHandlers(),
+    ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks({ access: options.editors, db, nowMs: now.ms }, userId, localBrowserId)),
+    ...createPluginHandlers({ flags, github }),
+    ...createAuditHandlers(),
+    ...createSaasHandlers(flags, modules.visibleProjects),
+    ...createLocalHandlers({ ...(options.images === undefined ? {} : { images: options.images }), flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), isPrivateRepository }),
+    ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository })),
+    ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, flags, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
+  }, (on) => ({ access: options.editors, db: on, nowMs: now.ms }));
   const deps: DispatchDeps = {
     operations: OPERATIONS,
-    handlers: {
-      ...createProjectHandlers({ ...modules, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
-      ...createDecisionHandlers({ ...modules, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
-      ...createTeamHandlers({ clock, log }),
-      ...createAllowedDomainHandlers(),
-      ...createSaasHandlers(featureFlagsOf(db, clock, log)),
-      ...createLocalHandlers({ github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), isPrivateRepository }),
-      ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository })),
-      ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
-    },
+    handlers,
     scope,
+    webOrigin: "https://app.example.com",
     auth: {} as AuthSetup,
     db,
     clock,
@@ -142,7 +184,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
 
   // マシン側の部品は、マシンの API の関数に許した表だけに触れる
   const machineDb = grantedDb(db);
-  const approvalMachineRoutes = createApprovalMachineRoutes({ github });
+  const approvalMachineRoutes = createApprovalMachineRoutes({ github, flags });
   // 待っている承認を載せたハートビート（要求の照合が済んだ後の部分）。sessions は、Docker にあるコンテナ
   // オーガナイザーの会話へ頼んだことを残す操作の記録の行（#1385）
   const askAudit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
@@ -153,7 +195,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
     machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.approval_triages.create", status: 200, reasons: [], outcome: "ok", targetIds, conversationRole: by, itemIndex: index });
   const triages = (items: readonly ApprovalTriage[], machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) =>
     approvalMachineRoutes.triages(machineDb, { machine_id: machineId, user_id }, items, { clock, log, audit: triageAudit, ask: { clock, audit: askAudit } });
-  const answers = () => approvalMachineRoutes.answers(machineDb, MCH, log);
+  const answers = (withAnsweredAt = false) => approvalMachineRoutes.answers(machineDb, MCH, withAnsweredAt, log);
   const answerFailed = (result: ApprovalAnswerResult) => approvalMachineRoutes.answerFailed(machineDb, MCH, result, new Date(now.ms).toISOString(), log);
   // 承認資料を送る 1 回
   // 同じ問いへ前の答えを送り直したことを、主体 system で残す操作の記録の行
@@ -161,7 +203,34 @@ export function world(options: { plan?: string; issues?: FakeIssues; pullRequest
     machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.approvals.create", status: 200, reasons, outcome: "ok", targetIds: { approval_id: approvalId }, system: { projectId } });
   const requestApproval = (request: ApprovalRequest, machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => approvalMachineRoutes.create(machineDb, { machine_id: machineId, user_id }, request, clock, log, resentAudit);
   const unseat = (team_id: string, user_id: string) => db.transactWrite([{ op: "delete", table: "teams", key: { pk: `TEAM#${team_id}`, sk: `SEAT#${user_id}` }, condition: { kind: "exists", path: "pk" } } as never]);
-  return { waits, requestApproval, answers, answerFailed, triages, table, db, log, now, clock, call, read, machine, project, seat, unseat, session };
+  /** 検証環境を 1 つ置き、それを指す要素を返す */
+  const localEnv = (over: Partial<LocalEnvRow> = {}) => {
+    const row: LocalEnvRow = {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: MCH,
+      project_id: PRJ,
+      name: "shop",
+      state: "running",
+      reason: null,
+      memory_mb: { total: 540, db: 60 },
+      storage_mb: { data: 1229, rebuildable: 4505 },
+      urls: { local: "http://shop.localhost:18081", tailnet: null },
+      code_at: AT,
+      gate_key: GATE_KEY,
+      request: null,
+      reported_at: AT,
+      ...over,
+    };
+    table.seed("local", writeRow(localEnvCodec, row));
+    return { machine_id: row.machine_id, project_id: row.project_id };
+  };
+  return { deps, waits, requestApproval, answers, answerFailed, triages, table, db, log, now, clock, call, read, machine, project, seat, unseat, session, localEnv };
 }
+
+/** 本人に GitHub のアカウントをつなぐ */
+export const linkGithub = (table: ReturnType<typeof fakeTable>, subject = "1001", user_id = OWNER) =>
+  table.seed("users", writeRow(loginCodec, { schema_version: 1, version: 1, incarnation: INC, user_id, idp: "github", subject, cognito_sub: `sub-github-${subject}`, bound_auth_time: AT, linked_at: AT, email_verified: true }));
 
 export const refusal = (status: number, reason: string) => ({ ok: false, status, reason });

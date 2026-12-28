@@ -15,7 +15,7 @@ const DETACHED = { outlet: null, matches: [], isDataRoute: false };
 
 /**
  * パネルの中身を、そのパネルで開いた URL のまま描く（docs/nd-factory/panel-layout.md の「URL と戻る」）。location が null なら今の URL のまま描く。
- * 設定のパネルにフォーカスがある間も、会話の組は前に開いた会話の URL で描き続け、中の移動もその会話の URL から解く。
+ * 設定のパネルにフォーカスがある間も、会話のペインは前に開いた会話の URL で描き続け、中の移動もその会話の URL から解く。
  * ルートの文脈は、残した URL でも今の URL でもいつも切り離したものにする。React Router の useNavigate は、この文脈で使うフックを替えるので、
  * 描いている間に替えると部品のフックの並びが崩れる。今の URL か残した URL かで部品の並びも変えないので、フォーカスを戻しても中身を作り直さない
  */

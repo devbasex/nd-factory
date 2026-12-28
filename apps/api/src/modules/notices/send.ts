@@ -37,6 +37,14 @@ export function noticeUrl(webOrigin: string, row: Pick<NoticeRow, "target_id" | 
   return `${webOrigin}/approvals?${new URLSearchParams({ item: `approval:${row.target_id}`, notice: row.notice_id })}`;
 }
 
+// 開いたページが、どの種類の通知から来たかを既読の要求に添えられるよう、URL に種類を足す。開いたページが既読にしない URL（まとめ・試し・ストレージの通知）は変えない
+function openedFrom({ url, storage }: Message, kind: DestinationRow["kind"]): string {
+  const opened = new URL(url);
+  if (storage !== undefined || !opened.searchParams.has("notice")) return url;
+  opened.searchParams.set("via", kind);
+  return opened.href;
+}
+
 // できてから 60 分を過ぎた通知は送らない。Web Push の配信の側にも同じ時間で捨てさせる
 export const NOTICE_TTL_MS = 3_600_000;
 
@@ -50,7 +58,7 @@ export function createSender(deps: SenderDeps): Sender {
   const push = async (to: DestinationRow, message: Message, language: Language): Promise<SendResult> => {
     if (deps.vapid === null) return "unreachable";
     const { endpoint, p256dh, auth } = JSON.parse(await deps.secret(to.secret_name)) as { endpoint: string; p256dh: string; auth: string };
-    const { headers, body } = generateRequestDetails({ endpoint, keys: { p256dh, auth } }, JSON.stringify({ title: pushTitle(message, language, to), body: messageText(message, language, to, (text) => text), url: message.url, tag: message.tag, kind: message.kind }), {
+    const { headers, body } = generateRequestDetails({ endpoint, keys: { p256dh, auth } }, JSON.stringify({ title: pushTitle(message, language), body: messageText(message, language, to, (text) => text), url: message.url, tag: message.tag, kind: message.kind }), {
       TTL: NOTICE_TTL_MS / 1000,
       urgency: "high",
       vapidDetails: { subject: deps.webOrigin, publicKey: deps.vapid.publicKey, privateKey: await deps.secret(deps.vapid.privateKeyId) },
@@ -66,7 +74,7 @@ export function createSender(deps: SenderDeps): Sender {
   };
   const slack = async (to: DestinationRow, message: Message, language: Language): Promise<SendResult> => {
     const { webhook_url } = JSON.parse(await deps.secret(to.secret_name)) as { webhook_url: string };
-    const title = message.storage === undefined ? "" : `${slackPlain(pushTitle(message, language, to))}\n`;
+    const title = message.storage === undefined ? "" : `${slackPlain(pushTitle(message, language))}\n`;
     const answer = await callHttp(
       { method: "post", url: webhook_url, body: { text: `${title}${messageText(message, language, to, slackPlain)}\n${message.url}` }, idempotent: repeatable(message), peer: "slack" },
       "http-notify",
@@ -79,7 +87,7 @@ export function createSender(deps: SenderDeps): Sender {
   return async (to, message, locale) => {
     const language: Language = locale?.startsWith("en") === true ? "en" : "ja";
     try {
-      return await (to.kind === "web_push" ? push : slack)(to, message, language);
+      return await (to.kind === "web_push" ? push : slack)(to, { ...message, url: openedFrom(message, to.kind) }, language);
     } catch (error) {
       // 1 つの通知先の失敗で、ほかの通知先を止めない
       deps.outbound.log.error("通知先へ送れない", { kind: to.kind, error: error instanceof Error ? error.name : "unknown" });

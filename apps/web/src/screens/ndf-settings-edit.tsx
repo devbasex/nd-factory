@@ -19,8 +19,8 @@ import { usePollWhile } from "./shared/poll.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
-// ndf設定の変更（#752。detail/ndf-settings.md の「変更の画面」）。1 つのキーを、ユーザー・所有PC・コンテナのスコープで追加・変更・削除する。
-// リポジトリのスコープの変更は、画面の中にためてから、まとめて 1 つの Pull Request にする。1 件だけなら、値の横の「Pull Request を作成」で 1 回で出す。
+// ndf設定の変更（#752。detail/ndf-settings.md の「値の変更」）。1 つのキーを、ユーザー・所有PC・コンテナのスコープで追加・変更・削除する。
+// リポジトリのスコープの変更は、フロントの中にためてから、まとめて 1 つの Pull Request にする。1 件だけなら、値の横の「Pull Request を作成」で 1 回で出す。
 // 値の削除は戻せるので確認を出さず、次に効く値をボタンの横に書き、結果の知らせに「元に戻す」を出す（fewer-actions.md の N2・N3）。
 // 入力欄は NDF の定義の形から作り、変えられるかと値の形は、API・nd ランタイムと同じ規則（core の ndf-setting.ts）で見る
 
@@ -83,7 +83,7 @@ export type Editing = {
   readonly receivedAt: string;
   // まだ読めていなければ null
   readonly changes: Changes | null;
-  // まだ Pull Request にしていない、リポジトリの変更。画面を開いている間だけ持つ
+  // まだ Pull Request にしていない、リポジトリの変更。ページを開いている間だけ持つ
   readonly drafts: Drafts;
   readonly setDrafts: (next: Drafts) => void;
   readonly reload: () => void;
@@ -324,14 +324,14 @@ export function DraftBar({ editing }: { editing: Editing }) {
   );
 }
 
-export const PullLink = ({ pull: { number, repository } }: { pull: Pull }) =>
+export const PullLink = ({ pull: { number, repository } }: { pull: Pick<Pull, "number" | "repository"> }) =>
   number === null ? null : (
     <a href={`https://github.com/${repository}/pull/${number}`} target="_blank" rel="noopener noreferrer">
       {`#${number}`}
     </a>
   );
 
-export function PullProblem({ pull: { problem, text } }: { pull: Pull }) {
+export function PullProblem({ pull: { problem, text } }: { pull: Pick<Pull, "problem" | "text"> }) {
   const { t } = useI18n();
   return (
     <>
@@ -445,6 +445,7 @@ export function RecentChanges({ changes, editing, rows }: { changes: Changes; ed
                     <li key={key}>{value === null ? t("settings.ndf.pulls.remove", { key }) : t("settings.ndf.pulls.set", { key, value: valueText(t, { value }, unitOf.get(key) ?? null) })}</li>
                   ))}
                   {pull.dockerfile === undefined ? null : <li>{t(pull.dockerfile === "write" ? "settings.ndf.pulls.dockerfile" : "settings.ndf.pulls.dockerfileRemove", { path: SESSION_DOCKERFILE_PATH })}</li>}
+                  {pull.prepare === true ? <li>{t("settings.ndf.pulls.prepare")}</li> : null}
                 </ul>
                 <PullProblem pull={pull} />
                 {pull.state === "pending" ? (

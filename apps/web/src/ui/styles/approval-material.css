@@ -1,0 +1,155 @@
+/* 会話に残す承認の行と、承認資料。資料の下端に、質問・却下・承認を留める */
+.nd-decide {
+  margin-block: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+.nd-decide h3 {
+  margin-block-start: 0;
+}
+.nd-context-limit {
+  border-radius: var(--radius-base);
+  background: var(--color-tone-stopped-bg);
+  color: var(--color-tone-stopped-text);
+  overflow-wrap: anywhere;
+}
+.nd-context-limit p {
+  margin: 0;
+  padding: 0 var(--space-2) var(--space-1);
+}
+.nd-tabs {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+.nd-tabs > button:not(:first-child, :last-child) {
+  border-inline-start: 0;
+  border-radius: 0;
+}
+/* 承認と問い合わせの 5 つの並び（#1488）。読む資料の長いタイトルも、枠の幅で折り返す */
+[data-outline="documents"] li {
+  overflow-wrap: anywhere;
+}
+/* 判断資料。比べる表は横に流し、開いた根拠に印を付ける */
+.nd-ask-compare {
+  overflow-x: auto;
+}
+/* 根拠の抜粋と見本は、段落の文も読めるよう枠の幅で折り返し、長い語も途中で折る。それでも超えるものは枠の中だけで横に流す（#1449）。
+   根拠の場所とコマンドも枠の幅で折り返す */
+.nd-excerpt pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Markdown の資料の抜粋は文書と同じ部品で描く。表は枠の中で横にスクロールする（#1661） */
+.nd-excerpt[data-format="markdown"] {
+  min-inline-size: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  overflow-wrap: anywhere;
+}
+/* 表の欄は語の途中で折らず、収まらない表は横にスクロールさせる */
+.nd-excerpt[data-format="markdown"] table {
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+.nd-excerpt[data-format="markdown"] table code {
+  white-space: nowrap;
+}
+.nd-excerpt[data-format="markdown"] .nd-document > :first-child {
+  margin-block-start: 0;
+}
+.nd-excerpt[data-format="markdown"] .nd-document > :last-child {
+  margin-block-end: 0;
+}
+[data-part="ask-evidence"] > li {
+  min-inline-size: 0;
+}
+[data-part="ask-evidence"] > li > p {
+  overflow-wrap: anywhere;
+}
+[data-part="ask-evidence"] > li[aria-current="true"] {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.nd-checks {
+  padding: 0;
+  list-style: none;
+}
+.nd-checks > li {
+  display: flex;
+  gap: var(--space-2);
+  align-items: start;
+  margin-block: var(--space-2);
+}
+.nd-panel [data-material] {
+  overflow-wrap: anywhere;
+}
+:is(.nd-panel, [data-panel-host="waiting"]) .nd-approval-foot {
+  position: sticky;
+  inset-block-end: 0;
+  max-block-size: 60%;
+  overflow-y: auto;
+  border-block-start: 1px solid var(--color-border);
+  background: var(--color-ground);
+}
+.nd-panel .nd-answer-bar {
+  position: static;
+}
+/* 受け入れテストの詳細は、手順を読みながら押せるよう、スマートフォンの幅で下端に固定する。横にしたスマートフォンでは固定しない（#2746） */
+@media (max-width: 639px) and (min-height: 500px) {
+  .nd-acceptance-detail .nd-answer-bar {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 1;
+  }
+  .nd-panel:has(.nd-acceptance-actions .nd-answer-bar) {
+    scroll-padding-block-end: calc(var(--size-target-min) * 2 + var(--space-8));
+  }
+}
+/* 設計・リリース承認の、Issue ごとの設計書とモック（#3096） */
+.nd-design-issue {
+  margin-block: var(--space-2);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  overflow-wrap: anywhere;
+}
+.nd-design-issue > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding-block: var(--space-1);
+  cursor: pointer;
+}
+.nd-design-issue > summary::before {
+  content: "▸" / "";
+}
+.nd-design-issue[open] > summary::before {
+  content: "▾" / "";
+}
+.nd-design-issue > summary > span:first-child {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+}
+/* 設計書の 1 行は長いので、枠の幅で折り返す */
+.nd-design-diff pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* 承認したときと今の画像は、狭い幅でも横に並べて見比べる */
+.nd-mock-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.nd-design-jump {
+  vertical-align: top;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-link);
+  text-align: start;
+  text-decoration: underline;
+}

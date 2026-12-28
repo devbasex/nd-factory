@@ -1,5 +1,5 @@
 // ミッションモードのモックを確かめる。使い方: node check.mjs http://127.0.0.1:8000/mission/index.html
-// 画面の写しは shots/ に書く（Git には入れない）。1 つでも外れれば終了コード 1 で終わる
+// ページの写しは shots/ に書く（Git には入れない）。1 つでも外れれば終了コード 1 で終わる
 /* global URL, console, document, process */
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -52,13 +52,13 @@ for (const [width, height] of [[360, 740], [768, 1024], [1280, 800]]) {
 }
 check("3 つの幅・2 つの配色・6 つの状態で横にはみ出さない", failed === 0);
 
-// 2. 最初の画面は前回の仕事の続きが主で、動いているプロジェクトは要約と割り込みだけ
+// 2. 最初のページは前回の仕事の続きが主で、動いているプロジェクトは要約と割り込みだけ
 await page.setViewportSize({ width: 1280, height: 800 });
 await open("state=calm");
 await has("順調: テーマの続きが主役に出る", ".hero", "次に考えること");
 await has("順調: 用が無いと言い切る", ".aside", "今は任せて大丈夫です");
 await has("順調: 1 行にまとめる", ".aside", "順調 6 件");
-check("順調: 実行ごとの行・ログ・費用を最初の画面に出さない", !/#\d+|\$\d|実行中|ログ/.test(await text("#main")), await text("#main"));
+check("順調: 実行ごとの行・ログ・費用を最初のページに出さない", !/#\d+|\$\d|実行中|ログ/.test(await text("#main")), await text("#main"));
 const area = async (selector) => { const box = await page.locator(selector).boundingBox(); return box.width; };
 check("中央の幅が右の列の 2 倍以上ある", await area(".hero") >= 2 * await area(".aside"));
 const top = async (selector) => (await page.locator(selector).boundingBox()).y;

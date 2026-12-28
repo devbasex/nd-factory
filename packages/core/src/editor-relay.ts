@@ -12,6 +12,8 @@ export const RELAY_LIMITS = {
   compressOverBytes: 400,
   bundleMs: 8,
   retransmitMs: 1_500,
+  /** 中身の無い包みを流す間隔。API Gateway は無通信が 10 分続くと接続を閉じるので、1 回落ちても間に合う短さにする */
+  keepAliveMs: 4 * 60_000,
   /** 1 つの包みを開いた後の大きさの上限。縮めた通で大きなメモリを取らせない */
   maxPacketBytes: 64 * 1024 * 1024,
 } as const;
@@ -26,15 +28,19 @@ export type RelayItem = { readonly channel: number; readonly kind: number; reado
 
 /**
  * 項目の種類。ファイルの操作（files）は、一覧・読む・書く・名前の検索・中身の検索・変わった知らせを運ぶ。中身と答えの形は editor-files.ts にある。
+ * 手元の Chrome の操作（browser）の中身と答えの形は browser-relay.ts にある。
+ * 別の PC で再開したときに引き継がなかったものの一覧（carry）の形は、contracts の session-carry.ts にある。
+ * ターミナルパネルの入出力（terminal）の形は terminal-relay.ts にある。
+ * browserStream は、手元の Chrome の接続が途切れをまたいで続きを合わせる通で、形は contracts の browser-extension.ts にある。
  * 1〜7 は code-server の形で使っていた番号で、前の版の相手と取り違えないよう使い回さない
  */
-export const RELAY_KINDS = { files: 8 } as const;
+export const RELAY_KINDS = { files: 8, terminal: 9, browser: 10, carry: 11, browserStream: 12 } as const;
 
 /**
- * 開くファイルと行。path はリポジトリの作業場所からの相対の path、issue は実行の作業場所（`.worktrees/run/<番号>/`）を先に探す Issue の番号。
- * 開くファイルと行は URL に入れない（docs/nd-factory/detail/web-screens.md の「エディターのパネル」）
+ * 開くファイルと行。path はリポジトリの作業場所からの相対の path、repo はそのリポジトリ（owner/name。無ければセッションの主リポジトリ）、issue は実行の作業場所（`.worktrees/run/<番号>/`）を先に探す Issue の番号。
+ * 開くファイルと行は URL に入れない（docs/nd-factory/detail/web-panels.md の「エディターのパネル」）
  */
-export type EditorFileTarget = { readonly path: string; readonly line: number; readonly issue: number | null };
+export type EditorFileTarget = { readonly path: string; readonly line: number; readonly issue: number | null; readonly repo?: string };
 /** ファイルを開いた作業場所。worktree は実行の作業場所、main はメインの作業場所 */
 export type EditorFilePlace = "worktree" | "main";
 
@@ -81,7 +87,16 @@ export type RelayEndpoint = {
   close(): void;
 };
 
-export type RelayEndpointOptions = { readonly bundleMs?: number; readonly retransmitMs?: number };
+export type RelayEndpointOptions = {
+  readonly bundleMs?: number;
+  readonly retransmitMs?: number;
+  /** この間隔で、中身の無い包みを流す。相手は項目の無い包みとして受け、受け取りを返すので、中継の両方の接続に通が流れる。省くと流さない */
+  readonly keepAliveMs?: number;
+  /** 今、keepAliveMs の包みを流すか。偽の間は流さず、途切れも数えない。省くといつも流す */
+  readonly keepAliveWhen?: () => boolean;
+  /** 鍵を交わした後、keepAliveMs の 3 回分の間、相手から何も届かなければ呼ぶ */
+  readonly onSilent?: () => void;
+};
 
 export class RelayProtocolError extends Error {
   override name = "RelayProtocolError";
@@ -90,6 +105,8 @@ export class RelayProtocolError extends Error {
 const CURVE = { name: "ECDH", namedCurve: "P-256" } as const;
 const INFO = { browser: "nd-factory/editor-relay/v1/browser-to-runtime", runtime: "nd-factory/editor-relay/v1/runtime-to-browser" } as const;
 const ITEM_HEADER_BYTES = 9;
+/** 続けて何回、何も届かなければ、途切れたとみなすか */
+const SILENT_TICKS = 3;
 const RAW = 0;
 const DEFLATED = 1;
 
@@ -111,7 +128,7 @@ export function fromBase64(text: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-const base64url = (bytes: Uint8Array): string => toBase64(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+export const base64url = (bytes: Uint8Array): string => toBase64(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 const fromBase64url = (text: string): Uint8Array<ArrayBuffer> => fromBase64(text.replaceAll("-", "+").replaceAll("_", "/") + "=".repeat((4 - (text.length % 4)) % 4));
 
 /** 項目を 1 つのバイト列に並べる。項目ごとに channel（4 バイト）・kind（1 バイト）・長さ（4 バイト）・中身 */
@@ -290,6 +307,20 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
     }, bundleMs);
   };
 
+  let silentTicks = 0;
+  const keepAlive = (): void => {
+    if (keys === null || options.keepAliveWhen?.() === false) return;
+    silentTicks += 1;
+    if (silentTicks > SILENT_TICKS) return options.onSilent?.();
+    // 送り待ちがあるときは、その通か送り直しが流れている
+    if (outbox.length > 0) return;
+    sending = sending.then(async () => {
+      await seal([]);
+      pump();
+    });
+  };
+  const keepAliveTimer = options.keepAliveMs === undefined ? null : setInterval(keepAlive, options.keepAliveMs);
+
   const open = async (text: string): Promise<void> => {
     if (keys === null) throw new RelayProtocolError("鍵を交わす前に中身が届いた");
     const sealed = fromBase64(text);
@@ -360,6 +391,7 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
       if (keys !== null) schedule();
     },
     async receive(text) {
+      silentTicks = 0;
       const step = async (): Promise<void> => {
         const data = DATA_FRAME.exec(text);
         if (data !== null) {
@@ -387,6 +419,7 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
       closed = true;
       if (bundleTimer !== null) clearTimeout(bundleTimer);
       if (retransmitTimer !== null) clearTimeout(retransmitTimer);
+      if (keepAliveTimer !== null) clearInterval(keepAliveTimer);
       bundleTimer = null;
       retransmitTimer = null;
     },

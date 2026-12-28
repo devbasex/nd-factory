@@ -1,4 +1,4 @@
-import { pino, type Logger as PinoLogger, type LoggerOptions } from "pino";
+import { pino, type DestinationStream, type Logger as PinoLogger, type LoggerOptions } from "pino";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { redact } from "./redact.ts";
@@ -21,6 +21,11 @@ export type Logger = {
   error(msg: string, fields?: LogFields): void;
   child(fields: LogFields): Logger;
 };
+
+// ログの項目に出す例外の名前。Error でなければ unknown
+export function errorNameOf(error: unknown): string {
+  return error instanceof Error ? error.name : "unknown";
+}
 
 const UNSERIALIZABLE = "[unserializable]";
 
@@ -145,7 +150,17 @@ function consoleLine(line: string, level: unknown): void {
   else out.info(line);
 }
 
-// sink を渡さなければ既定の書き先（Node では pino の標準出力、ブラウザーでは console へ JSON の 1 行）へ書く
+const STDOUT_FD = 1;
+
+// Node の既定の書き先。標準出力へ同期で書き、ログの呼び出しから戻る前に行を書き終える。
+// pino の既定は非同期で、Lambda は呼び出しが終わると関数を止めるため、書き込みを待つ間に続けて出した行が失われる（#3163）。
+// ブラウザー版の pino は destination を持たず、書き先は browser.write が決める
+function stdoutDestination(): DestinationStream | undefined {
+  const { destination } = pino as Partial<Pick<typeof pino, "destination">>;
+  return destination?.({ dest: STDOUT_FD, sync: true });
+}
+
+// sink を渡さなければ既定の書き先（Node では標準出力、ブラウザーでは console へ JSON の 1 行）へ書く
 export function createLogger(context: LogContext, sink?: (line: string) => void): Logger {
   const emit = (line: string, level?: Level): void => quietly(() => (sink === undefined ? consoleLine(line, level) : sink(line)));
   const levelLabel = (label: string) => ({ level: label });
@@ -171,6 +186,6 @@ export function createLogger(context: LogContext, sink?: (line: string) => void)
       write: (record: object) => quietly(() => emit(JSON.stringify(record), (record as { level?: Level }).level)),
     },
   };
-  const root = sink === undefined ? pino(options) : pino(options, { write: (line: string) => emit(withoutNewline(line)) });
+  const root = pino(options, sink === undefined ? stdoutDestination() : { write: (line: string) => emit(withoutNewline(line)) });
   return wrap(root.child(loggable(context)), newKeyIdSecret(), []);
 }

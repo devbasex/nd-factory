@@ -1,11 +1,11 @@
 /**
- * develop の定期の全体の `ci` の 2 つの手順（#1824。設計は docs/nd-factory/detail/ci.md の「develop の定期の全体の実行」）。
+ * main の定期の全体の `ci` の 2 つの手順（#1824。設計は docs/nd-factory/detail/ci-schedule.md の「main の定期の全体の実行」）。
  *
  *     node tools/checks/src/ci-schedule.ts scope <所有者/名前> <コミット>
  *     node tools/checks/src/ci-schedule.ts notify <所有者/名前> <実行の ID> <コミット> <ブランチ> <GitHub の URL>
  *
  * `scope` は、そのコミットで定期か手動の全体の回が既に成功していれば `full=false`、そうでなければ `full=true` を 1 行出す。
- * `notify` は、定期の回の落ちたジョブ・実行の URL・前に成功した回からのコミットの範囲を、同じ題の開いた Issue があればコメントで足し、
+ * `notify` は、定期の回の落ちたジョブ（時間切れと取り消しを含む）・実行の URL・前に成功した回からのコミットの範囲を、同じ題の開いた Issue があればコメントで足し、
  * 無ければ Issue を起こす。題は NDF の `ndf supervisor` が定期実行で落ちたチェックに使う題と同じにし、同じ失敗で Issue を 2 件にしない。
  * GitHub は `gh api`（環境変数 `GH_TOKEN`）で読み書きする。`gh` が失敗したら例外にし、終了コード 1 で落ちる。
  */
@@ -25,6 +25,9 @@ const FULL_EVENTS: readonly string[] = ["schedule", "workflow_dispatch"];
 
 /** 全体の回を流すワークフローのファイルの名前 */
 const WORKFLOW = "ci.yml";
+
+/** 落ちたジョブと数える結論。`timeout-minutes` で打ち切られたジョブの結論は `cancelled` になる */
+const FAILED_CONCLUSIONS: readonly (string | null)[] = ["failure", "timed_out", "cancelled"];
 
 /** 起こした Issue を使い回してよい作成者の関わり（外の人が同じ題で作った Issue に書かない） */
 const TRUSTED_ASSOCIATIONS: readonly string[] = ["OWNER", "MEMBER", "COLLABORATOR"];
@@ -62,10 +65,10 @@ export function issueTitle(branch: string): string {
 /** 失敗の知らせに要る材料 */
 export type Failure = { repo: string; runId: string; sha: string; branch: string; server: string };
 
-/** 定期の回の落ちたジョブの名前（行列のジョブは値つき） */
+/** 定期の回の落ちたジョブの名前（行列のジョブは値つき）と結論 */
 export function failedJobs(gh: GhRun, repo: string, runId: string): string[] {
   const got = ghJson<{ jobs: JobRow[] }>(gh, ["api", `repos/${repo}/actions/runs/${runId}/jobs?per_page=100`]);
-  return got.jobs.filter((job) => job.conclusion === "failure").map((job) => job.name);
+  return got.jobs.filter((job) => FAILED_CONCLUSIONS.includes(job.conclusion)).map((job) => `${job.name}（${String(job.conclusion)}）`);
 }
 
 /** 前に成功した全体の回からのコミットの範囲の文 */
@@ -127,7 +130,8 @@ export function notify(gh: GhRun, failure: Failure): string {
 }
 
 const runGh: GhRun = (args) => {
-  const got = spawnSync("gh", args, { encoding: "utf8" });
+  // 回の一覧の応答は既定の上限（1 MiB）を超える
+  const got = spawnSync("gh", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   return { status: got.status, stdout: got.stdout ?? "" };
 };
 

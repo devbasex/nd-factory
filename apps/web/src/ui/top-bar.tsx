@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 
-// 画面の上の帯。題と説明を出す。主操作を出す画面は無いので、主操作の置き場は持たない
+// ページの上の帯。題と説明を出す。主操作を出すページは無いので、主操作の置き場は持たない
 export type TopBarProps = { title: string; description?: string };
 
 /**

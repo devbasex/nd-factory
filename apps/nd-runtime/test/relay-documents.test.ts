@@ -161,3 +161,46 @@ describe("読む資料の中身を実物から取る（#1506）", () => {
     expect(JSON.stringify(found)).not.toContain("ghp_");
   });
 });
+
+describe("チケットの管理先が Redmine のリポジトリ（#2358）", () => {
+  const ISSUE = "api repos/acme/tickets/issues/12";
+  const REDMINE = [{ github_repo: "acme/tickets", primary: true }, ...REPOSITORIES.map((r) => ({ ...r, primary: false }))];
+  const PULL = { title: "月で絞る", changedFiles: 0, additions: 0, deletions: 0, files: [], statusCheckRollup: [], latestReviews: [] };
+  const NOT_GITHUB = { kind: "issue", url: null, content: { kind: "unavailable" }, excerpt: "" };
+  const read = async (ref: string, gh: CommandRunner, repositories = REDMINE) => {
+    const found = await documentsOf([doc("issue", ref)], documentResolver(repositories, NO_MOCK, { cloneOf: (repo) => join(root, repo.slice(repo.indexOf("/") + 1)), gh }));
+    return "documents" in found ? found.documents[0] : found;
+  };
+
+  beforeAll(async () => {
+    await mkdir(join(root, "tickets", ".ndf"), { recursive: true });
+    await writeFile(join(root, "tickets", ".ndf", "project.json"), JSON.stringify({ issues: { primary: "redmine", redmine: { url: "https://redmine.example.com" } } }));
+  });
+
+  it.each(["#12", "#12:無い節", "acme/tickets#12", "Acme/tickets#12"])("%s は、同じ番号の GitHub の Issue の題・本文・見出し・リンクを出さず、断らない", async (ref) => {
+    const gh = ghOf({ [ISSUE]: { title: "無関係な題", body: "## 無関係な見出し\n\n無関係な本文" }, "api repos/Acme/tickets/issues/12": { title: "無関係な題", body: "無関係な本文" } });
+    const found = await read(ref, gh);
+    expect(found).toMatchObject(NOT_GITHUB);
+    expect(JSON.stringify(found)).not.toContain("無関係");
+    expect(relayEvidence.safeParse(found).error).toBeUndefined();
+  });
+
+  it("gh で読めず PR と確かめられない番号も、GitHub へリンクしない", async () => {
+    expect(await read("#12", ghOf({}))).toMatchObject(NOT_GITHUB);
+  });
+
+  it("プロジェクトの設定の写しが無くても、クローンの設定から見分ける", async () => {
+    expect(await read("acme/tickets#12", ghOf({ [ISSUE]: { title: "無関係な題", body: "" } }), [])).toMatchObject(NOT_GITHUB);
+  });
+
+  it("Pull Request は、題・リンク・指した節の抜粋を今のまま読む", async () => {
+    const gh = ghOf({ [ISSUE]: { title: "t", body: "## 変更\n\n絞り込みを足す", pull_request: {} }, "pr view 12 --repo acme/tickets": PULL });
+    expect(await read("#12:変更", gh)).toMatchObject({ url: "https://github.com/acme/tickets/issues/12", content: { kind: "pull", title: "月で絞る" }, excerpt: "絞り込みを足す" });
+  });
+
+  it("同じセッションの、管理先が GitHub のリポジトリと、セッションに無いリポジトリの Issue は今のまま読む", async () => {
+    const issue = { title: "絞り込み", body: "本文" };
+    const gh = ghOf({ "api repos/acme/web/issues/12": issue, "api repos/other/tickets/issues/12": issue });
+    for (const repo of ["acme/web", "other/tickets"]) expect(await read(`${repo}#12`, gh)).toMatchObject({ url: `https://github.com/${repo}/issues/12`, content: { kind: "issue", title: "絞り込み" }, excerpt: "本文" });
+  });
+});

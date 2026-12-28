@@ -7,7 +7,7 @@ import { sealCode } from "@nd-factory/core/sealed-code";
 import type { z } from "zod";
 import { type CloudSigner, createCloudTokens } from "../cloud-oidc/tokens.ts";
 import { readSessionSecrets } from "../secrets/delivery.ts";
-import { sessionOfRequest, stillSeated } from "./session-givable.ts";
+import { isLive, sessionOfRequest, stillSeated } from "./session-givable.ts";
 
 // セッションへ渡すクラウドの 1 時間の証明（docs/nd-factory/detail/secrets.md の「渡し方」）。始める途中の 1 回目も、動いている間の入れ替えも、
 // 同じ要求で受ける。求められるたびに今の席・割り当て・設定で照らすので、席を外した人と止めたセッションには次の分が出ない
@@ -18,8 +18,6 @@ export type IssuedCloudTokens =
   | { readonly ok: false; readonly refusal: string };
 
 const refused = (refusal: string): IssuedCloudTokens => ({ ok: false, refusal });
-
-const isLive = (session: SessionContainerRow): boolean => session.instruction === "start" || session.state === "running";
 
 /** このセッションが渡すシークレットと、環境変数の名前が重なるクラウド。自分で登録した値を優先し、そのクラウドの証明は出さない */
 async function overriddenClouds(db: Db, userId: string, session: SessionContainerRow): Promise<(cloud: CloudName) => boolean> {

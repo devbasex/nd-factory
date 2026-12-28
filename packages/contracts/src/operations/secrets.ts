@@ -1,10 +1,12 @@
 import { z } from "zod";
+import { awsSso, awsSsoChange, ssoRegion } from "../aws-sso.ts";
 import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { SESSION_SECRETS_MAX, sessionContainerState } from "../rows/local.ts";
-import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretHolderId, secretKind, secretName } from "../rows/secrets.ts";
+import { SECRET_PROJECTS_MAX, SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretHolderId, secretKind, secretName, secretToolId } from "../rows/secrets.ts";
+import { registeredToolId } from "../secret-tools.ts";
 import { githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -31,6 +33,12 @@ const secretItem = z.strictObject({
   // 渡すプロジェクトのうち、今見えるもの。置き場がプロジェクトなら null
   project_ids: z.array(idOf("prj")).nullable(),
   has_value: z.boolean(),
+  // ツールの ID。行に無ければ、名前がツールの決まった名前のものだけに入る
+  tool: secretToolId.nullable(),
+  // 値を入れ替えた日時。記録が無ければ null
+  value_updated_at: at.nullable(),
+  // AWS の開始 URL とリージョンの 2 つで登録したものの、SSO のリージョン。ほかは null。開始 URL は返さない
+  sso_region: ssoRegion.nullable(),
   updated_by: idOf("usr"),
   updated_at: at,
   version,
@@ -46,42 +54,55 @@ const secret = (n: number, over: Partial<SecretItem>): SecretItem => ({
   description: null,
   project_ids: [PROJECT_A],
   has_value: true,
+  tool: null,
+  value_updated_at: null,
+  sso_region: null,
   updated_by: `usr_${uuid(1)}`,
   updated_at: "2026-01-01T00:00:00.000Z",
   version: 1,
   ...over,
 });
-const SECRETS = [secret(1, {}), secret(2, { name: "NPM_CONFIG_USERCONFIG", kind: "file", delivery: "ask", description: "社内のレジストリの設定" })];
+const SECRETS = [secret(1, {}), secret(2, { name: "NPM_CONFIG_USERCONFIG", kind: "file", delivery: "ask", description: "社内のレジストリの設定", tool: "npmrc", value_updated_at: "2026-01-01T00:00:00.000Z" })];
 
 // 値の長さはバイトで数えるため、ここでは文字の数だけを見て、正しい上限は操作が照らす。環境変数に入れられない NUL は受けない
 // eslint-disable-next-line no-control-regex
 const value = z.string().min(1).max(SECRET_VALUE_MAX_BYTES).regex(/^[^\u0000]*$/);
+// 名前が AWS_CONFIG_FILE のファイルは、設定ファイルの中身の代わりに、開始 URL とリージョンの組でも受ける。ほかの名前と種類では操作が断る。
+// 変更で片方だけを送れるのは、組で登録したものだけ（ほかは value_required）
+const newValue = z.union([value, awsSso]);
+const changedValue = z.union([value, awsSsoChange]);
 
-const common = { kind: secretKind, delivery: secretDelivery, description: secretDescription.optional() };
-const projects = { project_ids: z.array(idOf("prj")).max(100) };
+// tool が無ければ description が要る（操作が description_required で断る）
+const create = { name: secretName, kind: secretKind, delivery: secretDelivery, description: secretDescription.optional(), tool: registeredToolId.optional() };
+const projects = { project_ids: z.array(idOf("prj")).max(SECRET_PROJECTS_MAX) };
 
 // 値を省けるのは置き場がプロジェクトのときだけ。要る名前を知らせるための、値の無いシークレットになる
 const CREATE_FIELDS = z.discriminatedUnion("holder", [
-  z.strictObject({ ...USER, name: secretName, ...common, ...projects, value }),
-  z.strictObject({ ...PROJECT, name: secretName, ...common, value: value.optional() }),
-  z.strictObject({ ...TEAM, name: secretName, ...common, ...projects, value }),
+  z.strictObject({ ...USER, ...create, ...projects, value: newValue }),
+  z.strictObject({ ...PROJECT, ...create, value: newValue.optional() }),
+  z.strictObject({ ...TEAM, ...create, ...projects, value: newValue }),
 ]);
 
-// 値のほかは送った内容で置き換える。値を省くと前の値のまま。名前は変えられない
+// 送った項目だけを変える。description は null で消す。値があるものの kind は、値と一緒に変える。名前は変えられない。
+// project_ids は今選べるプロジェクトの分だけを置き換え、選べないものは行に残す
+const update = { kind: secretKind.optional(), delivery: secretDelivery.optional(), description: secretDescription.nullable().optional(), value: changedValue.optional() };
+const updateProjects = { project_ids: projects.project_ids.optional() };
 const UPDATE_FIELDS = z.discriminatedUnion("holder", [
-  z.strictObject({ ...USER, ...common, ...projects, value: value.optional() }),
-  z.strictObject({ ...PROJECT, ...common, value: value.optional() }),
-  z.strictObject({ ...TEAM, ...common, ...projects, value: value.optional() }),
+  z.strictObject({ ...USER, ...update, ...updateProjects }),
+  z.strictObject({ ...PROJECT, ...update }),
+  z.strictObject({ ...TEAM, ...update, ...updateProjects }),
 ]);
 
 const TARGET_FIELDS = z.discriminatedUnion("holder", [z.strictObject(USER), z.strictObject(PROJECT), z.strictObject(TEAM)]);
 
 const AUDITED = { auditKeys: ["secret_id", "project_id", "team_id"] };
 
-const VALUE_REASONS = [
+const WRITE_REASONS = [
   { code: "value_too_long", status: 400, when: "always" },
   // 長く使えるクラウドのキー
   { code: "cloud_key_not_allowed", status: 400, when: "always" },
+  // 用途の欄に、秘密の値の形の文字がある
+  { code: "description_looks_secret", status: 400, when: "always" },
 ] as const;
 
 // 始めるセッションに証明を渡せるクラウドの行。渡し方の決め方はシークレットと同じ
@@ -132,7 +153,7 @@ export const SECRET_OPERATIONS = [
     sameTarget: "item",
     secretFields: ["value"],
     result: okItem(secretItem),
-    reasons: [{ code: "name_taken", status: 409, when: "always" }, { code: "name_not_allowed", status: 400, when: "always" }, ...VALUE_REASONS],
+    reasons: [{ code: "name_taken", status: 409, when: "always" }, { code: "name_not_allowed", status: 400, when: "always" }, { code: "description_required", status: 400, when: "always" }, ...WRITE_REASONS],
     examples: { normal: [one(secret(4, { name: "ACME_API_KEY" }))], edge: [] },
   }),
   human("secrets.update", ["F44"], "secrets.list", { ...AUDITED, secretInput: true }, {
@@ -140,7 +161,7 @@ export const SECRET_OPERATIONS = [
     item: itemWith(UPDATE_FIELDS, { secret_id: idOf("sec"), version }),
     sameTarget: ["secret_id"],
     result: okItem(secretItem),
-    reasons: VALUE_REASONS,
+    reasons: [{ code: "value_required", status: 400, when: "always" }, ...WRITE_REASONS],
     examples: { normal: [one({ ...SECRETS[0]!, delivery: "ask", version: 2 })], edge: [] },
   }),
   human("secrets.delete", ["F44"], "secrets.list", AUDITED, {

@@ -3,7 +3,7 @@ import { RETRY_POLICIES } from "@nd-factory/contracts/data";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClock } from "../src/clock.ts";
 import { createLogger } from "../src/log.ts";
-import { awsClient, awsClientConfigOf, callHttp, DeadlineHttpHandler, InsecureUrlError, kyOptionsOf, type AwsClientConfig, type OutboundRequest } from "../src/outbound.ts";
+import { awsClient, awsClientConfigOf, callHttp, DeadlineHttpHandler, fetchStream, InsecureUrlError, kyOptionsOf, type AwsClientConfig, type OutboundRequest } from "../src/outbound.ts";
 import { leakedSecrets, SECRET_SAMPLES } from "./fixtures/secrets.ts";
 
 // HTTP は fetch の差し替えと偽のタイマーで確かめる。AWS は呼ばず、クライアントの設定だけを照らす。
@@ -526,5 +526,20 @@ describe("awsClient", () => {
     // @ts-expect-error http-github は http の方針
     const call = () => awsClient(DynamoDBClient, "http-github");
     expect(typeof call).toBe("function");
+  });
+});
+
+describe("fetchStream", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("呼び手が follow を渡しても転送に従わず、3xx をそのまま返す", async () => {
+    const { calls, fetch } = fakeFetch(() => new Response(null, { status: 307, headers: { location: "https://other.example.com/" } }));
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => fetch(new Request(url, init)));
+    expect((await fetchStream("https://api.example.com/mcp", { redirect: "follow" })).status).toBe(307);
+    expect(calls.map(({ url, redirect }) => [url, redirect])).toEqual([["https://api.example.com/mcp", "manual"]]);
+  });
+
+  it("https: でない宛先へは送らない", async () => {
+    await expect(fetchStream("http://api.example.com/mcp")).rejects.toThrow(InsecureUrlError);
   });
 });

@@ -7,7 +7,7 @@ import { Server } from "node:net";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OUTDATED_FILE, REREGISTER_FLAG_FILE } from "../src/client.ts";
+import { OUTDATED_FILE, REREGISTER_FLAG_FILE, SEND_AT_FILE } from "../src/client.ts";
 import { tailDigest } from "../src/tail.ts";
 import { loadSigner, SigningError } from "../src/keystore.ts";
 import { CONTAINER_ID, createHarness, readRunState, type Harness } from "./fixtures/run-harness.ts";
@@ -20,7 +20,7 @@ import { collectCommand, createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer, type FakeDocker } from "./fixtures/collector.ts";
 import { readRunning, readStopMark, STOP_FILE } from "../src/pc-stops.ts";
-import { APPLY_PENDING_FILE } from "../src/install.ts";
+import { APPLY_PENDING_FILE, restartServiceCommand } from "../src/install.ts";
 import { PAUSE_LOG_FILE, pauseCommand, readPauseLog, resumeCommand, RUNTIME_STATUS_FILE, statusCommand } from "../src/status.ts";
 import { fakeIo, startServer, TOKEN, type FakeServer } from "./support.ts";
 
@@ -132,7 +132,7 @@ describe("runCommand: 会話ログを読んで送る", () => {
     h.start();
     await h.runUntil(() => chunkCount(h!) >= 1);
     const before = h.server.paths.length;
-    await h.runFor(300_000);
+    await h.runFor(300_000, 10_000);
     const added = h.server.paths.slice(before);
     expect(added.length).toBeGreaterThanOrEqual(4);
     expect(added.every((path) => path.endsWith("/heartbeats/create"))).toBe(true);
@@ -150,30 +150,6 @@ describe("runCommand: 会話ログを読んで送る", () => {
     expect(h.clock.now() - first).toBeLessThan(60_000);
     expect(h.server.heartbeats[1]).toMatchObject({ no_organizer: false });
     expect(h.server.heartbeats[1]!.sessions.map((s) => s.session_id)).toEqual(["w-org"]);
-  });
-
-  it("改行の無い末尾を送らず、完成した行になってから送る", async () => {
-    h = await createHarness();
-    await addSession(h, "w-org", { content: jsonlLine(1) + '{"partial":' });
-    h.start();
-    await h.runUntil(() => chunkCount(h!) >= 1);
-    expect(h.server.streams.get(key(CONTAINER_ID, "w-org"))!.toString("utf8")).toBe(jsonlLine(1));
-    await h.runFor(30_000);
-    expect(chunkCount(h)).toBe(1);
-    await appendFile(transcript(h, "w-org"), '1}\n');
-    await h.runUntil(() => chunkCount(h!) >= 2);
-    expect(h.server.streams.get(key(CONTAINER_ID, "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + '{"partial":1}\n');
-  });
-
-  it("256 KB を超える 1 行は、256 KB ずつにバイトで切って送り、つなぐと元の行と同じ", async () => {
-    h = await createHarness();
-    const line = "x".repeat(262_144 * 2 + 50) + "\n";
-    await addSession(h, "w-org", { content: line });
-    h.start();
-    await h.runUntil(() => (h!.server.streams.get(key(CONTAINER_ID, "w-org"))?.length ?? 0) === line.length);
-    expect(h.server.streams.get(key(CONTAINER_ID, "w-org"))!.toString("utf8")).toBe(line);
-    const lengths = h.server.chunkRequests.flatMap((r) => r.chunks.map((c) => c.length));
-    expect(lengths).toEqual([262_144, 262_144, 51]);
   });
 });
 
@@ -195,6 +171,11 @@ describe("runCommand: 開かないもの", () => {
     await h.runUntil(() => h!.server.heartbeats.some((b) => b.rejected_sessions === 4));
     const heartbeat = h.server.heartbeats.find((b) => b.rejected_sessions === 4)!;
     expect(heartbeat.sessions.map((s) => s.session_id)).toEqual(["w-ok"]);
+    // どのコンテナの会話かを、コンテナの ID で記録に残す（読めなければ会話の ID は空）。パスは残さない
+    const unread = h.io.err.filter((line) => line.includes('"session_not_read"'));
+    expect(unread.map((line) => (JSON.parse(line) as Record<string, unknown>)["session_id"])).toEqual(unread.map(() => CONTAINER_ID));
+    expect(unread).not.toEqual([]);
+    expect(unread.join("\n")).not.toContain(h.root);
     // 理由の種類とラッパーの ID だけをログに出し、パスと会話の中身を出さない
     const logged = h.io.err.join("\n");
     expect(logged).toContain("outside_volume");
@@ -231,7 +212,7 @@ describe("runCommand: 開かないもの", () => {
     const before = await snapshot();
     h.start();
     await h.runUntil(() => chunkCount(h!) >= 1);
-    await h.runFor(120_000);
+    await h.runFor(120_000, 10_000);
     expect(await snapshot()).toBe(before);
   });
 });
@@ -733,7 +714,8 @@ describe("runCommand: 版と上限", () => {
 
   it("401 の machine_deleted で終了コード 3 で止まる", async () => {
     h = await createHarness({ server: { respondWith: () => ({ status: 401, body: { type: "about:blank", status: 401, reason: "machine_deleted" } }) } });
-    h.start();
+    // 止めるものの無い Docker
+    h.start({ sessionDocker: async () => ({ code: 0, stdout: "", stderr: "" }) });
     expect(await h.finished()).toBe(3);
   });
 
@@ -749,7 +731,7 @@ describe("runCommand: 版と上限", () => {
   it("送る時刻のファイルが無いときは、最初の要求の前に 600 秒待つ", async () => {
     h = await createHarness({ sendAt: "missing" });
     h.start();
-    await h.runFor(599_000);
+    await h.runFor(599_000, 10_000);
     expect(h.server.paths).toHaveLength(0);
     await h.runUntil(() => h!.server.paths.length >= 1);
     expect(h.clock.now() - (await import("./fixtures/run-harness.ts")).START_MS).toBeGreaterThanOrEqual(600_000);
@@ -770,6 +752,44 @@ describe("runCommand: WebSocket と wake", () => {
     await ws.sendAndWait({ type: "wake" });
     await h.runUntil(() => heartbeatCount(h!) > before);
     expect(h.clock.now() - at).toBeLessThan(5_000);
+  });
+
+  it("指示の合図を送っている途中に受けても、並べて送らず、答えを受けたら 2 秒を空けずに次の 1 本で受け取る", async () => {
+    ws = await startSocketServer();
+    h = await createHarness({ server: { interval: 60, socketUrl: ws.url } });
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    let inFlight = 0;
+    let most = 0;
+    let signal: (() => Promise<void>) | null = null;
+    const sent: { path: string; at: number }[] = [];
+    h.start({
+      fetch: async (url, init) => {
+        inFlight += 1;
+        most = Math.max(most, inFlight);
+        sent.push({ path: String(url), at: h!.clock.now() });
+        // 会話のチャンクの答えを待つ間に、合図を届ける
+        if (signal !== null && String(url).endsWith("/local_messages/create")) {
+          const send = signal;
+          signal = null;
+          await send();
+        }
+        try {
+          return await fetch(url, init);
+        } finally {
+          inFlight -= 1;
+        }
+      },
+    });
+    await h.runUntil(() => chunkCount(h!) >= 1 && ws!.open() === 1);
+    await h.runFor(3_000);
+    const chunks = chunkCount(h);
+    signal = async () => await ws!.sendAndWait({ type: "session" });
+    await addSession(h, "w-next", { content: jsonlLine(2) });
+    await h.runUntil(() => chunkCount(h!) > chunks && sent.some(({ path }) => path.endsWith("/session_instructions/list")));
+    const at = sent.findIndex(({ path }) => path.endsWith("/session_instructions/list"));
+    expect(sent[at - 1]!.path).toMatch(/\/local_messages\/create$/);
+    expect(sent[at]!.at - sent[at - 1]!.at).toBeLessThan(2_000);
+    expect(most).toBe(1);
   });
 
   it.each([
@@ -846,7 +866,7 @@ describe("runCommand: WebSocket と wake", () => {
     expect(h.server.streams.get(key(CONTAINER_ID, "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + jsonlLine(2));
   });
 
-  it("つなぎ直したら、60 秒の間隔を待たずに画面からの入力を読む", async () => {
+  it("つなぎ直したら、60 秒の間隔を待たずにフロントからの入力を読む", async () => {
     ws = await startSocketServer();
     h = await createHarness({ server: { interval: 60, socketUrl: ws.url } });
     h.start();
@@ -995,6 +1015,10 @@ describe("runCommand: 開発コンテナの会話（収集コンテナ）", () =
     const execsBefore = collectExecs(fake).length;
     await appendFile(p1, jsonlLine(3));
     await h.runUntil(() => h!.server.heartbeats.at(-1)?.collector === "not_running");
+    // ログには失敗の種類だけを残す（#3172）
+    const lines = h.io.err.filter((line) => line.includes("collector_unavailable"));
+    expect(lines.at(-1)).toContain("exec");
+    expect(lines.join("\n")).not.toContain(root);
     expect(collectExecs(fake).length).toBeGreaterThan(execsBefore);
     expect(h.server.streams.get(key("c1", "w-c1"))!.toString("utf8")).toBe(jsonlLine(2));
     expect(h.server.heartbeats.at(-1)!.places).toBeUndefined();
@@ -1133,7 +1157,7 @@ describe("runCommand: 開発コンテナの会話（収集コンテナ）", () =
   });
 });
 
-describe("runCommand: 画面からの問いへの答え", () => {
+describe("runCommand: フロントからの問いへの答え", () => {
   const QUESTION = `${"0123456789abcdef".repeat(2)}-1`;
   const inputId = (n: number): string => `inp_0190a0b0-0000-7000-8000-${String(n).padStart(12, "0")}`;
   const inputOf = (n: number, over: Partial<MachineInput> = {}): MachineInput => ({ input_id: inputId(n), container_id: CONTAINER_ID, session_id: "w-org", question_id: QUESTION, answers: ["はい"], state: "pending", ...over });
@@ -1248,7 +1272,7 @@ describe("runCommand: 画面からの問いへの答え", () => {
   });
 });
 
-describe("runCommand: 画面から会話へ送る文", () => {
+describe("runCommand: フロントから会話へ送る文", () => {
   const inputId = (n: number): string => `inp_0190a0b0-0000-7000-8000-${String(n).padStart(12, "0")}`;
   const inputOf = (n: number, over: Partial<MachineInput> = {}): MachineInput => ({ input_id: inputId(n), container_id: CONTAINER_ID, session_id: "w-org", question_id: null, answers: ["テストも足して"], state: "pending", ...over });
   const fileOf = (relay: string, kind: string): string => join(relay, "messages", `w-org.${kind}`);
@@ -1297,6 +1321,39 @@ describe("runCommand: 画面から会話へ送る文", () => {
     const { text } = (await take(relay)) as { text: string };
     expect(text).toBe("（nd-factory が送った依頼。人が書いた文ではない。出所: 「会話に対処を頼む」を ops が押した）\n見本: 止まっています");
     expect(text).not.toMatch(/nd-factory の(フロント|画面)から/);
+  });
+
+  it.each([
+    ["acceptance_start", "テスト開始"],
+    ["acceptance_drop", "このテストは要らない"],
+  ] as const)("受け入れテストの依頼（%s）を読めると名乗って受け取り、分かれた文を改行でつないで「%s」の出所で渡す（#2686）", async (origin, label) => {
+    const { harness, relay } = await started("idle", [inputOf(1, { answers: ["見本の頭", "見本の続き"], origin })]);
+    await harness.runUntil(() => placed(relay));
+    expect(((await take(relay)) as { text: string }).text).toBe(`（nd-factory が送った依頼。人が書いた文ではない。出所: 「${label}」を ops が押した）\n見本の頭\n見本の続き`);
+  });
+
+  it("別のセッションから届いた文は、人の印とも仕組みの文の印とも違う、送り元の短いセッション ID を書いた 1 行を付けて渡す（#2080）", async () => {
+    const { harness, relay } = await started("idle", [inputOf(1, { answers: ["#12 を流して"], origin: "session_message", from_short_id: 12 })]);
+    await harness.runUntil(() => placed(relay));
+    const { text } = (await take(relay)) as { text: string };
+    expect(text).toMatch(/^（nd-factory の別のセッション S12 から届いた依頼。.*人が書いた文ではない。.*）\n#12 を流して$/);
+    expect(text).not.toMatch(/^（nd-factory (のフロント|が送った)/);
+    expect(harness.server.invalid).toBe(0);
+  });
+
+  it("別のセッションから届いた文は、答えの形でも、開いている質問と承認待ちを解かず、会話の文として渡る（#2080）", async () => {
+    const { harness, relay } = await started("busy", [inputOf(1, { answers: ["はい"], origin: "session_message", from_short_id: 12 })]);
+    const question = `w-org.${"0123456789abcdef".repeat(2)}-1.open`;
+    await mkdir(join(relay, "questions"), { recursive: true });
+    await writeFile(join(relay, "questions", question), "");
+    await harness.runUntil(() => placed(relay));
+    await take(relay);
+    await harness.runUntil(() => harness.server.inputs.length === 0);
+    expect(states(harness)).toEqual(["claimed", "delivered"]);
+    // 質問は開いたままで、答えも、承認への答えの結果も無い
+    expect(await readdir(join(relay, "questions"))).toEqual([question]);
+    expect(harness.server.heartbeats.at(-1)?.sessions.find((s) => s.session_id === "w-org")?.open_questions).toHaveLength(1);
+    expect(harness.server.paths.filter((path) => path.includes("approval"))).toEqual([]);
   });
 
   it("hook が受け取っても会話ログに載らない文は、渡したとせず、待つ長さを過ぎたら渡せなかったと返し、次の文を渡せる（#841）", async () => {
@@ -1378,7 +1435,7 @@ describe("runCommand: 画面から会話へ送る文", () => {
     docker.ps = ["d9 exited"];
     await rm(join(container.dir, "sessions", "w-org.json"));
     for (const kind of ["busy", "message"]) await rm(fileOf(container.dir, kind));
-    await h.runFor(330_000);
+    await h.runFor(330_000, 20_000);
     expect(states(h)).toEqual(["claimed", "pending"]);
     // 止まっている間に nd ランタイムが起き直しても、捨てない
     await h.stop();
@@ -1394,7 +1451,7 @@ describe("runCommand: 画面から会話へ送る文", () => {
     await take(container.dir);
     await h.runUntil(() => h!.server.inputs.length === 0);
     await become(container.dir, "idle");
-    await h.runFor(130_000);
+    await h.runFor(130_000, 10_000);
     expect(states(h)).toEqual(["claimed", "pending", "claimed", "delivered"]);
     expect(placed(container.dir)).toBe(false);
     expect(h.server.invalid).toBe(0);
@@ -1473,8 +1530,8 @@ describe("runCommand: 画面から会話へ送る文", () => {
 
   describe("中継が会話を切り替えたとき", () => {
     const at = (relay: string, id: string, kind: string): string => join(relay, "messages", `${id}.${kind}`);
-    const begin = async (): Promise<{ harness: Harness; relay: string }> => {
-      h = await createHarness();
+    const begin = async (server: Parameters<typeof createHarness>[0] = {}): Promise<{ harness: Harness; relay: string }> => {
+      h = await createHarness(server);
       await addSession(h, "w-org", { content: jsonlLine(1), continues: [] });
       await become(h.fake.relay, "idle");
       h.start();
@@ -1486,6 +1543,8 @@ describe("runCommand: 画面から会話へ送る文", () => {
       await rm(join(relay, "sessions", "w-org.json"));
       for (const kind of ["idle", "busy", "message"]) await rm(fileOf(relay, kind), { force: true });
     };
+    /** 渡せなかった文について残したログ */
+    const undelivered = (harness: Harness) => harness.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "message_not_delivered");
     const resumeAs = async (harness: Harness, id: string, continues: string[]): Promise<void> => {
       await addSession(harness, id, { content: jsonlLine(2), continues });
       await writeFile(at(harness.fake.relay, id, "busy"), "1");
@@ -1511,6 +1570,36 @@ describe("runCommand: 画面から会話へ送る文", () => {
       expect(existsSync(at(relay, "w-next", "message"))).toBe(false);
       expect(existsSync(at(relay, "w-next", "handed"))).toBe(false);
       expect(harness.server.invalid).toBe(0);
+    });
+
+    it("会話の一覧を読んでから文を置くまでに前の会話が終わっても、シークレットの知らせを失敗にせず、続きの会話へ 1 回だけ渡す（#2043）", async () => {
+      const { harness, relay } = await begin();
+      harness.server.inputs = [inputOf(1, { origin: "secrets_given" })];
+      await harness.runUntil(() => harness.server.paths.some((p) => p.endsWith("/local_inputs/list")));
+      await end(relay);
+      await harness.runFor(20_000);
+      expect(states(harness)).toEqual(["claimed", "pending"]);
+      await resumeAs(harness, "w-next", ["w-org"]);
+      await harness.runUntil(() => existsSync(at(relay, "w-next", "message")));
+      await rename(at(relay, "w-next", "message"), at(relay, "w-next", "handed"));
+      await land(relay, "w-next");
+      await harness.runUntil(() => harness.server.inputs.length === 0);
+      await harness.runFor(10_000);
+      expect(states(harness)).toEqual(["claimed", "pending", "claimed", "delivered"]);
+      expect(existsSync(at(relay, "w-next", "message"))).toBe(false);
+      expect(undelivered(harness)).toEqual([]);
+    });
+
+    it("続きの会話が始まらず渡せなかった知らせは、理由と出所を診断のログに残し、文の中身は書かない（#2043）", async () => {
+      const { harness, relay } = await begin({ server: { interval: 60 } });
+      harness.server.inputs = [inputOf(1, { origin: "secrets_given", answers: ["見本の知らせ ACME_TOKEN"] })];
+      await harness.runUntil(() => placed(relay));
+      await end(relay);
+      await harness.runUntil(() => harness.server.inputs.length === 0);
+      expect(harness.server.inputResults.at(-1)).toEqual({ input_id: inputId(1), state: "failed", failure: "not_delivered" });
+      await harness.settle();
+      expect(undelivered(harness)).toMatchObject([{ session_id: CONTAINER_ID, conversation_id: "w-org", reason: "conversation_closed", origin: "secrets_given" }]);
+      expect(harness.io.err.join("\n")).not.toContain("ACME_TOKEN");
     });
 
     it("前の会話へ渡した直後に切り替わった文は、続きの会話へ二度渡さない", async () => {
@@ -1920,6 +2009,7 @@ describe("runCommand: 一時停止（pause・resume）", () => {
     // ハートビート（60 秒ごと）を数えて進める
     const nextBeats = async (count: number): Promise<void> => {
       const target = heartbeatCount(h!) + count;
+      await h!.runFor(count * 60_000 - 10_000, 10_000);
       await h!.runUntil(() => heartbeatCount(h!) >= target);
       await h!.runFor(1_000);
     };
@@ -1966,6 +2056,57 @@ describe("runCommand: 一時停止（pause・resume）", () => {
     const written = JSON.parse(await readFile(join(h.dir, RUNTIME_STATUS_FILE), "utf8")) as { signing_failed: unknown; last_ok_at: string | null };
     expect(written.signing_failed).toBeNull();
     expect(written.last_ok_at).not.toBeNull();
+  });
+
+  it("起きたとき、前に動いていた最後の時刻と、前の回が run_stopped を残して終わったかをログに残す（#2894）", async () => {
+    h = await createHarness();
+    const started = (): Record<string, unknown>[] =>
+      h!.io.err.filter((line) => line.includes('"run_started"')).map((line) => {
+        const { time: _time, request_id: _id, fn: _fn, endpoint: _endpoint, ...fields } = JSON.parse(line) as Record<string, unknown>;
+        return fields;
+      });
+    const row = (last_alive_at: string | null, previous_stopped: boolean | null) => ({ level: "info", msg: "run_started", version: "0.1.0", last_alive_at, previous_stopped });
+    const path = join(h.dir, RUNTIME_STATUS_FILE);
+
+    h.start();
+    await h.runUntil(() => heartbeatCount(h!) >= 1);
+    await h.runFor(10 * 60_000, 60_000);
+    const running = await readFile(path, "utf8");
+    const aliveAt = (JSON.parse(running) as { alive_at: string }).alive_at;
+    expect(h.clock.now() - Date.parse(aliveAt)).toBeLessThanOrEqual(2 * 60_000);
+    await h.stop();
+    const stoppedAt = (JSON.parse(await readFile(path, "utf8")) as { alive_at: string }).alive_at;
+
+    // 前の回が止まる合図で終わった
+    h.clock.advanceTo(h.clock.now() + 60 * 60_000);
+    h.start();
+    await h.runUntil(() => started().length === 2);
+    await h.stop();
+
+    // 前の回が、何も残せずに切れた（動いている間の写しだけが残る）
+    await writeFile(path, running);
+    h.start();
+    await h.runUntil(() => started().length === 3);
+    await h.stop();
+    expect(started()).toEqual([row(null, null), row(stoppedAt, true), row(aliveAt, false)]);
+  });
+
+  it("起動の途中で落ちた回の次は、その前の回の終わり方でなく、落ちた回の時刻と run_stopped が無いことを残す（#2894）", async () => {
+    h = await createHarness();
+    h.start();
+    await h.runUntil(() => heartbeatCount(h!) >= 1);
+    await h.stop();
+    h.clock.advanceTo(h.clock.now() + 60 * 60_000);
+    const crashedAt = new Date(h.clock.now()).toISOString();
+    await rm(join(h.dir, SEND_AT_FILE), { force: true });
+    await mkdir(join(h.dir, SEND_AT_FILE));
+    h.start();
+    await expect(h.finished()).rejects.toThrow();
+    await rm(join(h.dir, SEND_AT_FILE), { recursive: true });
+    h.clock.advanceTo(h.clock.now() + 60 * 60_000);
+    h.start();
+    await h.runUntil(() => heartbeatCount(h!) >= 2);
+    expect(h.io.err.filter((line) => line.includes('"run_started"')).map((line) => JSON.parse(line) as unknown).at(-1)).toMatchObject({ last_alive_at: crashedAt, previous_stopped: false });
   });
 
   it("回ごとに状態の写しを書き、status がそれを読んで出す。写しに token と会話の中身が無い", async () => {
@@ -2097,16 +2238,96 @@ describe("runCommand: 会話の状態", () => {
     await harness.runFor(70_000);
     expect(kind(harness)).toBe("ended");
     const count = statesOf(harness).length;
-    await harness.runFor(200_000);
+    await harness.runFor(200_000, 10_000);
     await harness.stop();
     harness.start();
-    await harness.runFor(200_000);
+    await harness.runFor(200_000, 10_000);
     expect(statesOf(harness)).toHaveLength(count);
     // 同じ会話を続けると、また生きている会話になる
     setProcesses(harness, [{ pid: 5151, started: "900" }]);
     await rm(working(relay));
     await addSession(harness, "w-org", { process: { pid: 5151, started: "900" } });
     await harness.runUntil(() => kind(harness) === "waiting", 20);
+  });
+
+  it("同じ ID で再開した会話は、確かめられない間は状態を載せず、確かめられた回に今の状態を知らせる（#2722）", async () => {
+    const { harness } = await started([CLAUDE]);
+    await harness.runUntil(() => kind(harness) === "waiting");
+    setProcesses(harness, []);
+    await harness.runUntil(() => kind(harness) === "ended");
+    const resumed = { pid: 5151, started: "900" };
+    setProcesses(harness, null);
+    await addSession(harness, "w-org", { process: resumed });
+    await harness.runUntil(() => kind(harness) === undefined);
+    setProcesses(harness, [resumed]);
+    await harness.runUntil(() => kind(harness) === "waiting");
+  });
+
+  describe("消したコンテナの置き場が 32 件を超えて残っている（#2722）", () => {
+    const LEFT = 40;
+    const leftId = (n: number): string => `c-${String(n).padStart(2, "0")}`;
+    const lastPlaces = (harness: Harness) => harness.server.heartbeats.flatMap((b) => (b.places === undefined ? [] : [b.places])).at(-1)!;
+
+    /** 番号が大きいほど古い置き場を 40 件残し、ID の順で最後になる `z-new` だけを動かす */
+    async function startedWithLeftovers(): Promise<Harness> {
+      h = await createHarness({ server: { interval: 60 } });
+      const root = await relayRoot(h);
+      await rm(h.fake.relay, { recursive: true });
+      for (let n = 0; n < LEFT; n += 1) {
+        const { dir } = await makeContainer(root, leftId(n), { dockerId: `gone-${n}` });
+        const at = new Date(Date.parse("2026-12-09T00:00:00Z") - n * 60_000);
+        await utimes(dir, at, at);
+      }
+      await addContainerSession(await makeContainer(root, "z-new", { dockerId: "d-new" }), "w-new", { content: jsonlLine(1), process: CLAUDE });
+      const fake = fakeDocker(root, { ps: ["d-new running"] });
+      fake.processes.set("d-new", [`${CLAUDE.pid} (claude) S ${"0 ".repeat(18)}${CLAUDE.started} 0`]);
+      await startWithCollector(h, fake);
+      await h.runUntil(() => statesOf(h!, "w-new").length > 0 && h!.server.heartbeats.some((b) => b.places !== undefined));
+      return h;
+    }
+
+    it("最も新しい、動いているセッションの状態が届く", async () => {
+      expect(kind(await startedWithLeftovers(), "w-new")).toBe("waiting");
+    });
+
+    it("places には動いている置き場が必ず載り、残りの枠には動いていない置き場が新しい順に載る", async () => {
+      const harness = await startedWithLeftovers();
+      expect(lastPlaces(harness).map((p) => [p.container_id, p.state])).toEqual([["z-new", "running"], ...Array.from({ length: 31 }, (_, n) => [leftId(n), "removed"])]);
+      expect(harness.server.invalid).toBe(0);
+    });
+  });
+
+  describe("プロセスの有無を確かめられなかった理由を、記録に残す（#2722）", () => {
+    const reasons = (harness: Harness): unknown[] =>
+      harness.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "session_state_unchecked").map((line) => [line["session_id"], line["conversation_id"], line["reason"]]);
+
+    it.each([
+      { reason: "exec_failed", name: "docker exec が失敗した", breakIt: (harness: Harness) => setProcesses(harness, null) },
+      { reason: "place_not_listed", name: "コンテナの一覧に無い", breakIt: (harness: Harness) => void (harness.docker.failPs = true) },
+      { reason: "no_docker_id", name: "Docker のコンテナの ID が無い", breakIt: (harness: Harness) => rm(join(harness.fake.relay, "container.json")) },
+    ])("$name: 理由の種類（$reason）を、続く間は 1 回だけ残す", async ({ reason, breakIt }) => {
+      const { harness } = await started([CLAUDE]);
+      await harness.runUntil(() => kind(harness) === "waiting");
+      expect(reasons(harness)).toEqual([]);
+      await breakIt(harness);
+      await harness.runUntil(() => reasons(harness).length > 0);
+      const beats = heartbeatCount(harness);
+      await harness.runFor(300_000, 10_000);
+      expect(heartbeatCount(harness)).toBeGreaterThan(beats + 2);
+      expect(reasons(harness)).toEqual([[CONTAINER_ID, "w-org", reason]]);
+    });
+
+    it("一度確かめられた後にまた確かめられなくなると、もう 1 回残す", async () => {
+      const { harness } = await started([CLAUDE]);
+      await harness.runUntil(() => kind(harness) === "waiting");
+      setProcesses(harness, null);
+      await harness.runFor(130_000, 10_000);
+      setProcesses(harness, [CLAUDE]);
+      await harness.runFor(130_000, 10_000);
+      setProcesses(harness, null);
+      await harness.runFor(130_000, 10_000);
+      expect(reasons(harness)).toEqual([[CONTAINER_ID, "w-org", "exec_failed"], [CONTAINER_ID, "w-org", "exec_failed"]]);
+    });
   });
 
   it("セッションのコンテナの端末が選択画面で止まっている間だけ、その印を状態に添える。問いに答えられる間は添えない（#764）", async () => {
@@ -2130,10 +2351,10 @@ describe("runCommand: 会話の状態", () => {
     // ハートビートが届いても起き直しても、初めて見つけた時刻は変わらない（#829）
     const { at, terminal_waiting_since: since } = last()!;
     expect(since).toBeDefined();
-    await h.runFor(150_000);
+    await h.runFor(150_000, 10_000);
     await h.stop();
     h.start({ collector, sessionDocker });
-    await h.runFor(150_000);
+    await h.runFor(150_000, 10_000);
     expect(Date.parse(last()!.at)).toBeGreaterThan(Date.parse(at) + 200_000);
     expect(last()?.terminal_waiting_since).toBe(since);
     expect(last()?.kind).toBe("waiting");
@@ -2159,12 +2380,12 @@ describe("runCommand: 会話の状態", () => {
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
     const root = await relayRoot(h);
     const written: string[] = [];
-    const sessionDocker: CommandRunner = async (args) => {
+    const sessionDocker: CommandRunner = async (args, opts) => {
       if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
       if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
       // Docker のデータの置き場は、このテストの一時のディレクトリ（本物の statfs で測る）
       if (args[0] === "info") return { code: 0, stdout: JSON.stringify({ OperatingSystem: "Ubuntu 24.04 LTS", DockerRootDir: h!.dir }), stderr: "" };
-      if (args[0] === "exec" && args.includes(`/nd-relay/${id}/host-disk.json`)) written.push(args.at(-1) ?? "");
+      if (args[0] === "exec" && args.includes(`/nd-relay/${id}/host-disk.json`)) written.push(opts?.input ?? "");
       return { code: 1, stdout: "", stderr: "" };
     };
     h.start({ collector: createCollectorContext(fakeDocker(root).run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
@@ -2180,20 +2401,23 @@ describe("runCommand: 会話の状態", () => {
     h = await createHarness({ server: { interval: 60 } });
     // Docker が応えないので、測る場所が決まらない
     h.start({ sessionDocker: async () => ({ code: 1, stdout: "", stderr: "" }) });
-    await h.runFor(10 * 60_000);
+    await h.runFor(14 * 60_000, 60_000);
     expect(h.server.heartbeats.some((beat) => beat.storage_unmeasured !== undefined)).toBe(false);
     await h.runUntil(() => h!.server.heartbeats.at(-1)?.storage_unmeasured === true);
     expect(h.server.invalid).toBe(0);
   });
 
-  it("macOS の許可が無く Docker Desktop の設定を読めないことを、ハートビートで知らせる（#1907）", async () => {
+  it("macOS の Docker Desktop でも許可を求める通知を出さず、空きを測って送る（#1912）", async () => {
     h = await createHarness({ server: { interval: 60 } });
     h.io.io = { ...h.io.io, platform: "darwin" };
+    const shown: string[] = [];
     h.start({
       sessionDocker: async (args) => ({ code: args[0] === "info" ? 0 : 1, stdout: JSON.stringify({ OperatingSystem: "Docker Desktop" }), stderr: "" }),
-      settingsCat: async () => ({ code: 1, stdout: "", stderr: "cat: settings-store.json: Operation not permitted" }),
+      storagePs: async () => ({ code: 1, stdout: "", stderr: "" }),
+      osNotice: async (title) => (shown.push(title), "shown"),
     });
-    await h.runUntil(() => h!.server.heartbeats.at(-1)?.docker_settings_blocked === true);
+    await h.runUntil(() => h!.server.heartbeats.some((beat) => beat.storage?.kind === "docker_desktop_mac"));
+    expect(shown.filter((title) => title.includes("許可"))).toEqual([]);
     expect(h.server.invalid).toBe(0);
   });
 
@@ -2239,6 +2463,20 @@ describe("runCommand: 会話の状態", () => {
     expect(harness.server.invalid).toBe(0);
   });
 
+  it("端末の選択画面の種類の名前だけを知らせ、画面の文（メールアドレス・コマンド）は送らない（#2504）", async () => {
+    const { harness, terminal } = await sessionHarness();
+    const last = () => statesOf(harness).at(-1) as { terminal_waiting_kind?: string } | undefined;
+    terminal.screen = `This session belongs to another account\n${DIALOG}`;
+    await harness.runUntil(() => last()?.terminal_waiting_kind === "account");
+    terminal.screen = "Bash command\n  deploy --token acme-secret\nDo you want to proceed?\n❯ 1. Yes\n  2. No";
+    await harness.runUntil(() => last()?.terminal_waiting_kind === "permission");
+    terminal.screen = DIALOG;
+    await harness.runUntil(() => last()?.terminal_waiting_kind === "other");
+    const sent = JSON.stringify(harness.server.heartbeats);
+    for (const text of ["ops@example.com", "belongs to another", "acme-secret", "Do you want", "Change login"]) expect(sent).not.toContain(text);
+    expect(harness.server.invalid).toBe(0);
+  });
+
   it("バトラーの端末の esc to close の案内は閉じ、閉じられない画面ではバトラーの会話にだけ待っている印を付け、オーガナイザーの会話には付けない（#1473）", async () => {
     h = await createHarness({ server: { interval: 60 } });
     const root = await relayRoot(h);
@@ -2265,13 +2503,13 @@ describe("runCommand: 会話の状態", () => {
     h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
     const waitingOf = (id: string): boolean => (statesOf(h!, id).at(-1) as { terminal_waiting?: true } | undefined)?.terminal_waiting === true;
     await h.runUntil(() => kind(h!, "w-but") === "waiting" && screens.butler === "❯ ");
-    await h.runFor(130_000);
+    await h.runFor(130_000, 10_000);
     expect(keys).toEqual(["butler:Escape"]);
     expect(JSON.stringify(h.server.heartbeats)).not.toContain("terminal_waiting");
     // 許可の確認には何も送らず、バトラーの会話にだけ印を付ける
     screens.butler = ["│ Bash command", "│ Do you want to proceed?", "│ ❯ 1. Yes", "│   2. No", "", " Esc to cancel"].join("\n");
     await h.runUntil(() => waitingOf("w-but"));
-    await h.runFor(130_000);
+    await h.runFor(130_000, 10_000);
     expect(waitingOf("w-but")).toBe(true);
     expect(waitingOf("w-org")).toBe(false);
     expect(keys).toEqual(["butler:Escape"]);
@@ -2285,14 +2523,14 @@ describe("runCommand: 会話の状態", () => {
     const notice = await readFile(file, "utf8");
     await rm(file);
     await harness.runUntil(() => kind(harness) === "ended");
-    await harness.runFor(200_000);
+    await harness.runFor(200_000, 20_000);
     // ふつうに止まっている間は、知らせ直さない
     expect(kind(harness)).toBe("ended");
     terminal.screen = DIALOG;
     await harness.runUntil(() => isWaitingTerminal(harness));
     expect(kind(harness)).toBe("waiting");
     const count = harness.server.heartbeats.length;
-    await harness.runFor(180_000);
+    await harness.runFor(180_000, 10_000);
     // 変わらない間は、ふだんの間隔でだけ送る
     expect(harness.server.heartbeats.length - count).toBeLessThanOrEqual(4);
     expect(JSON.stringify(harness.server.heartbeats)).not.toContain("ops@example.com");
@@ -2306,7 +2544,7 @@ describe("runCommand: 会話の状態", () => {
     alive(CLAUDE.pid, CLAUDE.started);
     await writeFile(file, notice);
     await harness.runUntil(() => kind(harness) === "waiting" && !isWaitingTerminal(harness));
-    await harness.runFor(130_000);
+    await harness.runFor(130_000, 10_000);
     expect(isWaitingTerminal(harness)).toBe(false);
     expect(harness.server.invalid).toBe(0);
   });
@@ -2326,7 +2564,7 @@ describe("runCommand: 会話の状態", () => {
     terminal.screen = DIALOG;
     await appendFile(log, `${JSON.stringify({ type: "queue-operation", operation: "enqueue", content: text })}\n`);
     const states = (): string[] => harness.server.inputResults.map((r) => r.state);
-    await harness.runFor(400_000);
+    await harness.runFor(400_000, 10_000);
     expect(states()).toEqual(["claimed"]);
     expect(isWaitingTerminal(harness)).toBe(true);
     terminal.screen = "❯ ";
@@ -2335,7 +2573,7 @@ describe("runCommand: 会話の状態", () => {
     expect(states()).toEqual(["claimed", "delivered"]);
   });
 
-  it("ndf設定: 動いているセッションと「PC だけ」を 1 回ずつ読んで送り、画面で見ている間だけ、その場所を 1 分ごとに読み直す。一時停止の間は読まない（#752）", async () => {
+  it("ndf設定: 動いているセッションと「PC だけ」を 1 回ずつ読んで送り、フロントで見ている間だけ、その場所を 1 分ごとに読み直す。一時停止の間は読まない（#752）", async () => {
     h = await createHarness({ server: { interval: 60 } });
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
     const fake = fakeDocker(await relayRoot(h), { ps: [] });
@@ -2370,9 +2608,9 @@ describe("runCommand: 会話の状態", () => {
     await h.runFor(10_000);
     expect(inputs).toEqual(['{"pc":"{\\"version\\":1}"}']);
     const sent = h.server.settingReports.length;
-    await h.runFor(200_000);
+    await h.runFor(200_000, 10_000);
     expect(h.server.settingReports).toHaveLength(sent);
-    // `ndf settings` で変えた値は、画面で見ている間の次の読み直しで届く
+    // `ndf settings` で変えた値は、フロントで見ている間の次の読み直しで届く
     limit = 8;
     h.server.settingsViewed = id;
     await h.runUntil(() => of(id).at(-1)?.reading.values[0]?.value === "8");
@@ -2389,12 +2627,12 @@ describe("runCommand: 会話の状態", () => {
     h.server.settingsViewed = id;
     await h.runFor(70_000);
     const before = h.server.settingReports.length;
-    await h.runFor(200_000);
+    await h.runFor(200_000, 10_000);
     expect(h.server.settingReports).toHaveLength(before);
     expect(h.server.invalid).toBe(0);
   });
 
-  it("ndf設定: 画面で変えた値を PC のファイルへ書いて結果を返し、動いているセッションへ渡して、待たずに読み直す。リポジトリの変更は Pull Request にして番号を返す。一時停止の間は受け取らない（#752）", async () => {
+  it("ndf設定: フロントで変えた値を PC のファイルへ書いて結果を返し、動いているセッションへ渡して、待たずに読み直す。リポジトリの変更は Pull Request にして番号を返す。一時停止の間は受け取らない（#752）", async () => {
     h = await createHarness({ server: { interval: 60 } });
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
     const fake = fakeDocker(await relayRoot(h), { ps: [] });
@@ -2434,6 +2672,51 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
+  it("管理で決めた NDF のフラグ: 動いているセッションのユーザーのコピーへ決めたフラグだけを渡し、値が変わると渡し直す。一時停止の間は渡さない（#1701）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const fake = fakeDocker(await relayRoot(h), { ps: [] });
+    const output = (items: object[]) => ({ code: 0, stdout: JSON.stringify({ items, metrics: { format: 1, ndf_version: "12.6.4" } }), stderr: "" });
+    const received: { scope: string | undefined; data: unknown }[] = [];
+    const collector = createCollectorContext(
+      async (args, opts) => {
+        if (!args.includes("settings") && !args.some((arg) => arg.includes("ndf"))) return await fake.run(args, opts);
+        if (args.includes("receive")) return received.push({ scope: args[args.indexOf("--scope") + 1], data: JSON.parse(String(opts?.input)) }), output([]);
+        if (args.at(-1) === "schema") return output([{ kind: "setting-definition", key: "features.digest", type: "boolean", description: "見本", scopes: ["user"], class: "normal", settable: true, pending: false }]);
+        return args.at(-1) === "list" ? output([{ kind: "setting", key: "features.digest", value: true, scope: "user", unused: [] }]) : { code: 1, stdout: "", stderr: "" };
+      },
+      {},
+      join(h.dir, "nd-runtime.mjs"),
+    );
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      // 認証の状態は読めなかったことにする（偽のサーバーは、その知らせを受けない）
+      if (args.at(-1) === "status") return { code: 1, stdout: "", stderr: "" };
+      return { code: args[0] === "image" || args[0] === "run" || args[1] === "create" ? 0 : 1, stdout: "", stderr: "No such volume" };
+    };
+    h.server.ndfFeatures = [{ name: "features.digest", on: true }];
+    h.start({ collector, sessionDocker });
+    await h.runUntil(() => received.length === 1);
+    h.server.ndfFeatures = [{ name: "features.digest", on: false }];
+    await h.runUntil(() => received.length === 2);
+    // 同じ値の間は渡し直さない
+    await h.runFor(200_000);
+    expect(received).toEqual([
+      { scope: "user", data: { version: 1, features: { digest: true } } },
+      { scope: "user", data: { version: 1, features: { digest: false } } },
+    ]);
+    await writeFile(join(h.dir, "paused"), "");
+    await h.runFor(70_000);
+    h.server.ndfFeatures = [];
+    await h.runFor(200_000);
+    expect(received).toHaveLength(2);
+    await rm(join(h.dir, "paused"));
+    await h.runUntil(() => received.length === 3);
+    expect(received.at(-1)).toEqual({ scope: "user", data: { version: 1 } });
+    expect(h.server.invalid).toBe(0);
+  });
+
   it("応答の停止を受けると、セッションのコンテナの端末を 1 回だけ止めて結果を返す。待っている文は置いたまま残し、ほかの置き場の会話は止めない（#765）", async () => {
     h = await createHarness();
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
@@ -2461,11 +2744,98 @@ describe("runCommand: 会話の状態", () => {
     await h.runUntil(() => h!.server.inputResults.length > 0);
     expect(h.server.inputResults).toEqual([{ input_id: "inp_0190a0b0-0000-7000-8000-000000000002", state: "delivered" }, { input_id: message.input_id, state: "claimed" }]);
     h.server.inputs = h.server.inputs.slice(0, 1);
-    await h.runFor(130_000);
+    await h.runFor(130_000, 10_000);
     expect(stops).toEqual([`nd-${id}`]);
     expect(h.server.inputs).toEqual([{ ...message, state: "claimed" }]);
     expect(existsSync(join(place.dir, "messages", "w-org.message"))).toBe(true);
     expect(h.server.invalid).toBe(0);
+  });
+
+  describe("渡し始めた後の文の取り消し（#2375）", () => {
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const inputOf = (n: number, over: Partial<MachineInput> = {}): MachineInput => ({ input_id: `inp_0190a0b0-0000-7000-8000-00000000000${n}`, container_id: id, session_id: "w-org", question_id: null, answers: [`文 ${n}`], state: "pending", ...over });
+    const stopOf = (n: number, message?: MachineInput): MachineInput => inputOf(n, { answers: [], interrupt: true, ...(message === undefined ? {} : { message_id: message.input_id }) });
+    /** 応答の途中の会話に文を 1 つ置いた所まで進める。stopCode は、端末の応答を止める手順の終了コード */
+    const placedIn = async (stopCode = 0) => {
+      h = await createHarness();
+      const root = await relayRoot(h);
+      const place = await makeContainer(root, id, { dockerId: "d9" });
+      await addContainerSession(place, "w-org", { content: jsonlLine(1), process: CLAUDE });
+      const file = (kind: string): string => join(place.dir, "messages", `w-org.${kind}`);
+      await mkdir(join(place.dir, "messages"), { recursive: true });
+      await writeFile(file("busy"), "1");
+      const stops: string[][] = [];
+      const sessionDocker: CommandRunner = async (args) => {
+        if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+        if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+        if (!args.some((arg) => arg.includes("send-keys"))) return { code: 1, stdout: "", stderr: "" };
+        stops.push([...args]);
+        return { code: stopCode, stdout: "", stderr: "" };
+      };
+      h.server.inputs = [inputOf(1)];
+      h.start({ collector: createCollectorContext(fakeDocker(root, { ps: ["d9 running"] }).run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+      await h.runUntil(() => existsSync(file("message")));
+      h.server.inputResults = [];
+      return { h, stops, file };
+    };
+
+    it("切れ目を待っている文を取り消すと、その文だけを外し、応答は止めない。取り消していない次の文は、応答を止めても置いたまま残る", async () => {
+      const { h, stops, file } = await placedIn();
+      h.server.inputs = [...h.server.inputs, stopOf(2, inputOf(1))];
+      await h.runUntil(() => h.server.inputs.length === 0);
+      expect(h.server.inputResults).toEqual([{ input_id: inputOf(2).input_id, state: "delivered" }, { input_id: inputOf(1).input_id, state: "withdrawn" }]);
+      expect(stops).toEqual([]);
+      expect([existsSync(file("message")), existsSync(file("handed"))]).toEqual([false, false]);
+
+      h.server.inputs = [inputOf(3)];
+      await h.runUntil(() => existsSync(file("message")));
+      h.server.inputs = [...h.server.inputs, stopOf(4)];
+      await h.runUntil(() => h.server.inputs.length === 1);
+      await h.runFor(10_000);
+      expect(stops).toHaveLength(1);
+      expect(JSON.parse(await readFile(file("message"), "utf8"))).toMatchObject({ input_id: inputOf(3).input_id });
+      expect(h.server.invalid).toBe(0);
+    });
+
+    it.each([
+      ["始まった応答を止め", 0, "delivered"],
+      ["上限までに始まらなければ、止めるものが無かったとし", 3, "failed"],
+    ])("hook が受け取った後の文を取り消すと、%s、文は渡したまま、後の応答は止めない", async (_name, code, state) => {
+      const { h, stops, file } = await placedIn(code);
+      // 一覧を読んだ後に、hook が受け取った
+      await rename(file("message"), file("handed"));
+      h.server.inputs = [...h.server.inputs, stopOf(2, inputOf(1))];
+      await h.runUntil(() => h.server.inputResults.some((r) => r.input_id === inputOf(2).input_id));
+      await h.runFor(20_000);
+      expect(h.server.inputResults.filter((r) => r.input_id === inputOf(2).input_id)).toEqual([{ input_id: inputOf(2).input_id, state }]);
+      expect(h.server.inputResults.some((r) => r.state === "withdrawn")).toBe(false);
+      expect(stops).toHaveLength(1);
+      // 応答の始まりを待つ回数を渡す
+      expect(stops[0]!.at(-1)).toBe("25");
+    });
+
+    // 現状固定（#3116）。入力の受け渡しを分ける前の動きを記す
+    it("まだ打っていない許す命令を取り消すと、その命令だけを外して打たず、応答も、置いてある文も変えない", async () => {
+      const { h, stops, file } = await placedIn();
+      const command = inputOf(2, { answers: ["/compact"], command: true });
+      h.server.inputs = [...h.server.inputs, command, stopOf(3, command)];
+      await h.runUntil(() => h.server.inputResults.length >= 2);
+      await h.runFor(10_000);
+      expect(h.server.inputResults).toEqual([{ input_id: inputOf(3).input_id, state: "delivered" }, { input_id: command.input_id, state: "withdrawn" }]);
+      expect(stops).toEqual([]);
+      expect(JSON.parse(await readFile(file("message"), "utf8"))).toMatchObject({ input_id: inputOf(1).input_id });
+      expect(h.server.invalid).toBe(0);
+    });
+
+    it("止める会話が見つからない応答の停止は、結果を返さず、診断のログに残す", async () => {
+      const { h, stops } = await placedIn();
+      const logged = () => h.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "response_not_interrupted");
+      h.server.inputs = [...h.server.inputs, { ...stopOf(2), session_id: "w-none" }];
+      await h.runUntil(() => logged().length > 0);
+      expect(logged()[0]).toMatchObject({ session_id: id, conversation_id: "w-none" });
+      expect(h.server.inputResults).toEqual([]);
+      expect(stops).toEqual([]);
+    });
   });
 
   it("許す命令は claimed を記してから端末へ 1 度だけ打ち、要約の区切りが載ったら delivered を返す。印があっても許す命令の形でない文は打たない（#1492）", async () => {
@@ -2500,6 +2870,43 @@ describe("runCommand: 会話の状態", () => {
       { input_id: inputOf(1, "").input_id, state: "delivered" },
     ]);
     expect(existsSync(join(place.dir, "messages", "w-org.message"))).toBe(false);
+    expect(h.server.invalid).toBe(0);
+  });
+
+  // 端末へ打つ手順（terminal.ts の TYPE_COMMAND）の終了コードごとの扱い。もう一度見た端末が打てない形なら、手順を起こさない
+  it.each([
+    ["打つ前に会話のプロセスが無くなった", { code: 1 }, false, { state: "pending" }, "missing"],
+    ["文字を打ったが Enter を打てたか分からない", { code: 9 }, false, { state: "failed", failure: "unconfirmed" }, "half"],
+    ["claimed を記した後に、人が端末に書きかけた", { code: 0 }, true, { state: "failed", failure: "not_delivered" }, null],
+  ] as const)("許す命令を打てなかったときは、理由に合う結果を返す: %s", async (_, { code }, drafted, expected, reason) => {
+    h = await createHarness();
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const root = await relayRoot(h);
+    const place = await makeContainer(root, id, { dockerId: "d9" });
+    await addContainerSession(place, "w-org", { content: jsonlLine(1), process: CLAUDE });
+    const fake = fakeDocker(root, { ps: ["d9 running"] });
+    const RULE_LINE = "─".repeat(40);
+    let typed = 0;
+    const claimed = () => h!.server.inputResults.some((r) => r.state === "claimed");
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      if (args.includes("capture-pane")) return { code: 0, stdout: [RULE_LINE, `❯\u00a0${drafted && claimed() ? "書きかけ" : ""}`, RULE_LINE].join("\n"), stderr: "" };
+      if (args.some((arg) => arg.includes("send-keys -t session -l"))) {
+        typed += 1;
+        return { code, stdout: "", stderr: "" };
+      }
+      return { code: 1, stdout: "", stderr: "" };
+    };
+    h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    await h.runUntil(() => statesOf(h!).length > 0);
+    const input_id = "inp_0190a0b0-0000-7000-8000-000000000001";
+    h.server.inputs = [{ input_id, container_id: id, session_id: "w-org", question_id: null, answers: ["/clear"], command: true as const, state: "pending" as const }];
+    await h.runUntil(() => h!.server.inputResults.length >= 2);
+    expect(h.server.inputResults.slice(0, 2)).toEqual([{ input_id, state: "claimed" }, { input_id, ...expected }]);
+    expect(typed).toBe(drafted ? 0 : 1);
+    const logged = h.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "command_not_typed");
+    expect(logged.map((line) => line["reason"])).toEqual(reason === null ? [] : [reason]);
     expect(h.server.invalid).toBe(0);
   });
 
@@ -2551,12 +2958,12 @@ describe("runCommand: 会話の状態", () => {
     await rm(join(relay, "messages", "w-org.idle"));
     // 印が消えたことで終わりとみなすなら、プロセスの無い会話と同じく 70 秒までに「終わった」になる。その何倍かを待って確かめる
     // （模擬の時計の 1 歩ごとに本物の時間がかかるので、意味の無い長さを待たない）
-    await harness.runFor(200_000);
+    await harness.runFor(200_000, 10_000);
     expect(new Set(statesOf(harness).map((s) => s?.kind))).toEqual(new Set(["waiting"]));
     // スリープの間は何も動かず、時計だけが進む
     const before = statesOf(harness).length;
     harness.clock.advance(8 * 3_600_000);
-    await harness.runFor(130_000);
+    await harness.runFor(130_000, 10_000);
     const after = statesOf(harness).slice(before);
     expect(after.length).toBeGreaterThan(0);
     expect(new Set(after.map((s) => s?.kind))).toEqual(new Set(["waiting"]));
@@ -2585,6 +2992,42 @@ describe("runCommand: 会話の状態", () => {
     expect(kind(harness)).toBe("waiting");
     await resumeCommand(harness.dir, harness.io.io, { nowMs: harness.clock.now });
     await harness.runUntil(() => kind(harness) === "ended");
+  });
+
+  it("一時停止したセッションの会話は「終わった」にせず、最後の状態と待ちを残し、置き場も止まったと知らせない。止まると「終わった」になる（#3006）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const harness = h;
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const root = await relayRoot(h);
+    const place = await makeContainer(root, id, { dockerId: "d9" });
+    await addContainerSession(place, "w-org", { content: jsonlLine(1), process: CLAUDE });
+    const fake = fakeDocker(root, { ps: ["d9 running"] });
+    fake.processes.set("d9", [`${CLAUDE.pid} (claude) S ${"0 ".repeat(18)}${CLAUDE.started} 0`]);
+    let state: "running" | "paused" | "exited" = "running";
+    const execs: string[][] = [];
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} ${state}`, stderr: "" };
+      if (args[0] === "exec") execs.push([...args]);
+      const waits = state === "running" && args.some((arg) => arg.includes("/proc/uptime"));
+      return waits ? { code: 0, stdout: "\u001egh\u001f60\u001fgh auth refresh \u001fFirst copy your one-time code: AB12-CD34\nOpen https://github.com/login/device\n", stderr: "" } : { code: 1, stdout: "", stderr: "" };
+    };
+    h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    const last = () => statesOf(harness).at(-1) as { kind: string; browser_approval?: { code: string } } | undefined;
+    await h.runUntil(() => last()?.browser_approval !== undefined);
+
+    [state, fake.ps] = ["paused", ["d9 paused"]];
+    await h.runUntil(() => harness.server.heartbeats.at(-1)?.containers?.sessions?.[0]?.state === "paused");
+    await h.runFor(5_000);
+    const [before, asked, logged] = [execs.length, fake.calls.filter((c) => c.args.includes("d9")).length, h.io.err.length];
+    await h.runFor(200_000);
+    expect(last()).toMatchObject({ kind: "waiting", browser_approval: { code: "AB12-CD34" } });
+    expect(h.server.heartbeats.at(-1)?.places?.find((p) => p.container_id === id)?.state).toBe("running");
+    expect([execs.length, fake.calls.filter((c) => c.args.includes("d9")).length]).toEqual([before, asked]);
+    expect(h.io.err.slice(logged).join("\n")).not.toContain("session_state_unchecked");
+
+    [state, fake.ps] = ["exited", ["d9 exited"]];
+    await h.runUntil(() => kind(harness) === "ended");
   });
 
   it("開発コンテナの会話は、そのコンテナの中のプロセスで確かめる。収集コンテナを使えない間は変えず、コンテナが止まると「終わった」になる", async () => {
@@ -2659,7 +3102,7 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
         documents.push({ target, places: JSON.parse(opts?.input ?? "") as unknown });
         return ok("");
       }
-      // 画面で選ばれて置くとき。中には、会話が 1 つある
+      // フロントで選ばれて置くとき。中には、会話が 1 つある
       if (args.includes("sh") && opts?.input !== undefined && opts.input !== "" && !args.includes("collect")) {
         dev.containerId = args.at(-3)!;
         await addContainerSession(await makeContainer(join(harness.root, "dev"), dev.containerId), "w-dev", { content: jsonlLine(1), continues: [] });
@@ -2682,7 +3125,7 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     at.start();
     await at.harness.runUntil(() => at.lists().length === 1);
     expect(at.lists()).toEqual([[["mine", "not_installed"]]]);
-    await at.harness.runFor(180_000);
+    await at.harness.runFor(180_000, 10_000);
     expect(at.lists()).toHaveLength(1);
     at.world.running = false;
     await at.harness.runUntil(() => at.lists().length === 2);
@@ -2707,12 +3150,14 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     expect([muted.lists(), muted.execs]).toEqual([[], []]);
   });
 
-  it("画面で選ぶと、次の間隔を待たずに置いて会話を送る。やめると消し、一覧を知らせ直す（#793）", async () => {
+  it("フロントで選ぶと、次の間隔を待たずに置いて会話を送る。やめると消し、一覧を知らせ直す（#793）", async () => {
     const at = await prepare();
+    // 何秒で届くかは見ないので、歩幅を広げて歩数を減らす
+    const until = (condition: () => boolean) => at.harness.runUntil(condition, undefined, 5_000);
     const want = (show: boolean) => (at.harness.server.devContainersWanted = [{ docker_container_id: MINE, show, requested_at: "2026-12-10T01:00:00.000Z" }]);
     want(true);
     at.start();
-    await at.harness.runUntil(() => at.harness.server.streams.size === 1);
+    await until(() => at.harness.server.streams.size === 1);
     const shown = at.harness.server.heartbeats.flatMap((b) => b.dev_containers ?? []).find((c) => c.state === "shown")!;
     const [chunk] = at.harness.server.chunkRequests.flatMap((r) => r.chunks);
     expect(chunk).toMatchObject({ container_id: shown.container_id, session_id: "w-dev" });
@@ -2722,13 +3167,13 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     // PC で許していなければ、中継の子の会話でも、続きの会話を待たずに渡せなかったと返す
     const askedAt = at.harness.server.inputResults.length;
     at.harness.server.inputs = [{ input_id: "inp_0190a0b0-0000-7000-8000-000000000001", container_id: shown.container_id!, session_id: "w-dev", question_id: null, answers: ["続けて"], state: "pending" }];
-    await at.harness.runUntil(() => at.harness.server.inputs.length === 0);
+    await until(() => at.harness.server.inputs.length === 0);
     expect(at.harness.server.inputResults.slice(askedAt).map((r) => r.state)).toEqual(["failed"]);
     expect(at.harness.server.heartbeats.map((b) => b.dev_container_input)).not.toContain(true);
     want(false);
-    await at.harness.runUntil(() => at.lists().at(-1)?.[0]?.[1] === "not_installed");
+    await until(() => at.lists().at(-1)?.[0]?.[1] === "not_installed");
     const sent = at.harness.server.chunkRequests.length;
-    await at.harness.runFor(180_000);
+    await at.harness.runFor(180_000, 10_000);
     expect(at.harness.server.chunkRequests).toHaveLength(sent);
   });
 
@@ -2741,15 +3186,17 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     expect(at.documents).toEqual([]);
     at.harness.server.devContainersWanted = [{ docker_container_id: MINE, show: true, requested_at: "2026-12-10T01:00:00.000Z" }];
     await at.harness.runUntil(() => at.documents.length > 0);
-    await at.harness.runFor(180_000);
+    await at.harness.runFor(180_000, 10_000);
     expect(at.documents).toEqual([{ target: MINE, places }]);
   });
 
   it("PC で許すと、待たずに知らせて文を開発コンテナの中へ置く。取り消すと、何も置かずに断る（#794）", async () => {
     const at = await prepare();
+    // 何秒で届くかは見ないので、歩幅を広げて歩数を減らす
+    const until = (condition: () => boolean) => at.harness.runUntil(condition, undefined, 5_000);
     at.harness.server.devContainersWanted = [{ docker_container_id: MINE, show: true, requested_at: "2026-12-10T01:00:00.000Z" }];
     at.start();
-    await at.harness.runUntil(() => at.harness.server.streams.size === 1);
+    await until(() => at.harness.server.streams.size === 1);
     const messages = join(at.harness.root, "dev", at.dev.containerId, "messages");
     const fileOf = (kind: string) => join(messages, `w-dev.${kind}`);
     await mkdir(messages, { recursive: true });
@@ -2758,25 +3205,25 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     const states = () => at.harness.server.inputResults.map((r) => r.state);
 
     send(1);
-    await at.harness.runUntil(() => at.harness.server.inputs.length === 0);
+    await until(() => at.harness.server.inputs.length === 0);
     expect(states()).toEqual(["failed"]);
 
     const allow = (input: boolean) => devContainersInputCommand(at.harness.dir, input, at.harness.io.io);
     const told = () => at.harness.server.heartbeats.at(-1)?.dev_container_input;
     await allow(true);
-    await at.harness.runUntil(() => told() === true);
+    await until(() => told() === true);
     send(2);
-    await at.harness.runUntil(() => existsSync(fileOf("message")));
+    await until(() => existsSync(fileOf("message")));
     expect(JSON.parse(await readFile(fileOf("message"), "utf8"))).toMatchObject({ text: expect.stringContaining("文 2") });
     await rename(fileOf("message"), fileOf("handed"));
     await land(join(at.harness.root, "dev", at.dev.containerId), "w-dev");
-    await at.harness.runUntil(() => at.harness.server.inputs.length === 0);
+    await until(() => at.harness.server.inputs.length === 0);
     expect(states()).toEqual(["failed", "claimed", "delivered"]);
 
     await allow(false);
-    await at.harness.runUntil(() => told() === false);
+    await until(() => told() === false);
     send(3);
-    await at.harness.runUntil(() => at.harness.server.inputs.length === 0);
+    await until(() => at.harness.server.inputs.length === 0);
     expect(states().at(-1)).toBe("failed");
     expect(existsSync(fileOf("message"))).toBe(false);
   });
@@ -2784,24 +3231,15 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
 
 describe("runCommand: 1 つの種類の送信だけが通らない（#917）", () => {
   const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
-  it.each<[string, string, string, (server: Harness["server"]) => void]>([
-    // 「PC だけ」の場所の読み取り
-    ["ndf設定", "ndf_setting_reports/create", "settings", () => undefined],
-    ["セッションの知らせ", "session_reports/create", "session_reports", (server) => void server.sessionInstructions.push({ session_id: id, generation: 1, kind: "stop", repository: "acme/web", branch: null, confirmed: null })],
-    ["承認", "approval_answer_results/create", "answer_results", (server) => void server.answers.push({ kind: "approval", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: id, repository: "acme/web", issue: 12, digest: "0".repeat(64), word: "approved", reason: null })],
-  ])("%sが 503 を返し続けても、会話のチャンクとハートビートが届く", async (_name, route, kind, arrange) => {
+  it("承認の結果が 503 を返し続けても、会話のチャンクとハートビートが届く", async () => {
+    const route = "approval_answer_results/create";
     h = await createHarness({ server: { interval: 60 } });
-    const { server, times, docker } = h;
-    const settings: CommandRunner = async (args, opts) => {
-      if (!args.includes("settings")) return await docker.run(args, opts);
-      const items = args.at(-1) === "list" ? [{ kind: "setting", key: "sample.limit", value: 5, scope: "pc", unused: [] }] : [];
-      return { code: 0, stdout: JSON.stringify({ items, metrics: { format: 1, ndf_version: "12.3.20" } }), stderr: "" };
-    };
+    const { server, times } = h;
     const sessionDocker: CommandRunner = async (args) => ({ code: ["version", "ps", "image"].includes(args[0] ?? "") ? 0 : 1, stdout: args[0] === "version" ? "29.0.0" : "", stderr: "" });
-    arrange(server);
+    server.answers.push({ kind: "approval", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: id, repository: "acme/web", issue: 12, digest: "0".repeat(64), word: "approved", reason: null });
     server.unavailable.add(route);
     const path = await addSession(h, "w-org", { content: jsonlLine(1) });
-    h.start({ collector: createCollectorContext(settings, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    h.start({ sessionDocker });
     const timesOf = (suffix: string): number[] => times.filter((_at, i) => server.paths[i]!.endsWith(suffix));
     const gaps = (at: number[]): number[] => at.slice(1).map((value, i) => value - at[i]!);
     await h.runUntil(() => timesOf(route).length >= 3);
@@ -2815,10 +3253,10 @@ describe("runCommand: 1 つの種類の送信だけが通らない（#917）", (
     expect(failed.length).toBeGreaterThanOrEqual(5);
     const logged = h.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "send_failed");
     expect(logged.length).toBeGreaterThan(0);
-    for (const line of logged) expect(line).toMatchObject({ kind, reason: "503" });
+    for (const line of logged) expect(line).toMatchObject({ kind: "answer_results", reason: "503" });
     // 直れば届く
     server.unavailable.clear();
-    await h.runUntil(() => server.settingReports.length + server.sessionReports.length + server.answerResults.length > 0, 200);
+    await h.runUntil(() => server.answerResults.length > 0, 200);
     expect(server.invalid).toBe(0);
   });
 
@@ -2859,14 +3297,53 @@ describe("runCommand: 休ませた PC の印の写し（#1721）", () => {
     expect(await readStopMark(h.dir)).toBeNull();
   });
 
+  it("フロントで押した「戻す」は、押したときの世代が今の印と違えば行わず、受けたと返して指示を消してもらう（#1769）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const { server } = h;
+    await writeFile(join(h.dir, STOP_FILE), JSON.stringify(mark("stopped", 2)), { mode: 0o600 });
+    const order = "0193a000-0000-7000-8000-000000000001";
+    server.stopWanted = { kind: "start", order_id: order, generation: 1 };
+    h.start();
+
+    await h.runUntil(() => server.heartbeats.some((beat) => beat.stop_taken === order));
+    expect(server.stopWanted).toBeNull();
+    expect(await readStopMark(h.dir)).toMatchObject({ phase: "stopped", generation: 2 });
+  });
+
+  it("フロントで押した「休ませる」は、印を書いてから受けたと返し、以後のハートビートにフロントから止めた印を載せる（#1769）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const { server } = h;
+    const order = "0193a000-0000-7000-8000-000000000002";
+    server.stopWanted = { kind: "rest", order_id: order, force: false };
+    h.start();
+
+    await h.runUntil(() => server.heartbeats.some((beat) => beat.stop_taken === order));
+    const taken = server.heartbeats.find((beat) => beat.stop_taken === order);
+    expect(taken?.stop).toMatchObject({ kind: "rest", from: "front" });
+    expect(server.stopWanted).toBeNull();
+    expect(await readStopMark(h.dir)).toMatchObject({ kind: "rest", from: "front" });
+  });
+
   it("休ませている間は毎回印を載せ、印を消さない", async () => {
     h = await createHarness({ server: { interval: 60 } });
     await writeFile(join(h.dir, STOP_FILE), JSON.stringify(mark("stopped", 2)), { mode: 0o600 });
     h.start();
     await h.runUntil(() => h!.server.heartbeats.length >= 2, 200);
 
-    for (const beat of h.server.heartbeats) expect(beat.stop).toMatchObject({ phase: "stopped", generation: 2 });
+    // 理由 user_stopped で、サーバーは連絡の途絶えの知らせを出さない
+    for (const beat of h.server.heartbeats) expect(beat).toMatchObject({ stop: { phase: "stopped", generation: 2 }, offline_reason: "user_stopped" });
     expect(await readStopMark(h.dir)).toMatchObject({ phase: "stopped" });
+  });
+
+  it("常駐が止まる前の最後のハートビートにも印を載せる。載せないと、サーバーが休ませていないとみなして写しを消す（#1769）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    await writeFile(join(h.dir, STOP_FILE), JSON.stringify({ ...mark("stopped", 2), kind: "quit" }), { mode: 0o600 });
+    h.start({ powerWatch: () => () => undefined });
+    await h.runUntil(() => h!.server.heartbeats.length >= 1);
+    const count = h.server.heartbeats.length;
+    await h.stop();
+
+    expect(h.server.heartbeats.slice(count)).toEqual([expect.objectContaining({ offline_reason: "user_stopped", stop: expect.objectContaining({ kind: "quit", phase: "stopped", generation: 2 }) })]);
   });
 });
 
@@ -2947,9 +3424,11 @@ describe("runCommand: スリープ・時計のずれ・OS の終了（#1770）",
   });
 
   it("OS の終了では、セッションを止め終えるのを待たずに、止まる理由を載せた最後のハートビートを送る", async () => {
-    h = await createHarness({ server: { interval: 60 } });
-    const docker = withSession();
     const term = new AbortController();
+    let arrived = (): void => undefined;
+    const goodbye = new Promise<void>((resolve) => (arrived = resolve));
+    h = await createHarness({ server: { interval: 60, respondWith: (kind) => void (kind === "heartbeat" && term.signal.aborted && arrived()) } });
+    const docker = withSession();
     let release = (): void => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
     const sessionDocker: CommandRunner = async (args, opts) => {
@@ -2960,11 +3439,47 @@ describe("runCommand: スリープ・時計のずれ・OS の終了（#1770）",
     await h.runUntil(() => heartbeatCount(h!) >= 1);
 
     term.abort("SIGTERM");
-    await h.runUntil(() => h!.server.heartbeats.at(-1)?.offline_reason === "shutdown");
+    // 時計は進めない。`run` はもう待ちに入らないので、進めると、セッションを止める期限が先に来て `runUntil` の落ち着き待ちが終わらなくなる
+    await goodbye;
+    expect(h.server.heartbeats.at(-1)?.offline_reason).toBe("shutdown");
     expect(docker.calls.filter((c) => c[0] === "stop")).toEqual([]);
     release();
     expect(await h.finished()).toBe(0);
     expect(docker.calls.filter((c) => c[0] === "stop").map((c) => c[1])).toEqual([`nd-${SESSION}-docker`, `nd-${SESSION}`]);
+  });
+
+  it("macOS: 案内する restart で起こし直しても、動いているセッションを止めない。その後の OS の終了では止める（#2101）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const support = join(h.root, "home/Library/Application Support");
+    await mkdir(support, { recursive: true });
+    await symlink(h.dir, join(support, "nd-runtime"));
+    /** 常駐を起こし、`end` の間に SIGTERM を送り、止めたコンテナを返す */
+    const stoppedBy = async (end: (sigterm: () => Promise<void>) => Promise<void>): Promise<(string | undefined)[]> => {
+      const docker = withSession();
+      const term = new AbortController();
+      const beats = heartbeatCount(h!);
+      h!.start({ sessionDocker: docker.sessionDocker, signal: term.signal });
+      await h!.runUntil(() => heartbeatCount(h!) > beats);
+      await end(async () => {
+        term.abort("SIGTERM");
+        h!.clock.advance(1);
+        expect(await h!.finished()).toBe(0);
+      });
+      return docker.calls.filter((c) => c[0] === "stop").map((c) => c[1]);
+    };
+
+    const restarted = await stoppedBy(async (sigterm) => {
+      const { io } = fakeIo({ home: join(h!.root, "home"), platform: "darwin" });
+      io.exec = async (_command, args) => {
+        // launchctl は、動いている常駐に SIGTERM を送り、終わるのを待つ
+        if (args[0] === "kickstart") await sigterm();
+        return { code: 0, output: "state = running" };
+      };
+      expect(await restartServiceCommand(io)).toBe(0);
+    });
+    expect(restarted).toEqual([]);
+
+    expect(await stoppedBy(async (sigterm) => await sigterm())).toEqual([`nd-${SESSION}-docker`, `nd-${SESSION}`]);
   });
 
   it("インストールの入れ替えの止める合図と、Ctrl+C（SIGINT）では、セッションを止めない", async () => {

@@ -154,6 +154,16 @@ export type MigrateEvent = {
   readonly refusedByReason: RefusedByReason;
 };
 
+// スケジュールの起動（infra/lib/app-stack.ts の SaasMigrateSchedule）。スケジュールは UUID を作れないので、migrate_id は起点が作る
+export type ScheduledMigrateEvent = { readonly scheduled: "saas" };
+
+// スケジュールの起動を、運用者の起動と同じ形にする。ほかの起動はそのまま返す（形は createMigrateHandler が確かめる）
+export function startEventOf(event: MigrateEvent | ScheduledMigrateEvent, newId: () => string): MigrateEvent {
+  // 空の起動（null）でも投げずに渡し、起動イベントの確かめがログに残す
+  if (event === null || !("scheduled" in event)) return event;
+  return { purpose: event.scheduled, migrate_id: newId(), cursor: null, refused: 0, refusedByReason: {} };
+}
+
 export type MigrateHandlerDeps = Omit<MigrateDeps, "remainingMs"> & {
   // 続きの起動を非同期で起こす（自分の関数を Event の呼び出しで起こす）
   readonly reinvoke: (event: MigrateEvent) => Promise<void>;
@@ -206,6 +216,8 @@ export function createMigrateHandler(deps: MigrateHandlerDeps): (event: MigrateE
     const refusedByReason = addReasons(event.refusedByReason ?? {}, out.refusedByReason);
     if (!out.done) {
       await deps.reinvoke({ purpose: event.purpose, migrate_id: migrateId, cursor: out.cursor, refused, refusedByReason });
+      // 起こせたときだけ出す。migrate_page の後に migrate_continued も migrate_done も無ければ、途中で止まっている。続きの位置（鍵の値）は載せない
+      log.info("migrate_continued", { purpose: event.purpose, refused, refusedByReason });
       return;
     }
     // 拒んだ行が残れば error（読み手の見る形で保存できずに残った行があると運用者が気づく）
@@ -232,8 +244,9 @@ async function earliestUser(deps: Pick<MigrateDeps, "db" | "remainingMs">): Prom
   return found.earliest === null ? null : (found.earliest.userId as Id<"usr">);
 }
 
-// 導入の時の移行。すでに利用者のいる環境で、作った時刻の最も早い利用者を最初の SaaS オーナーにする（記録の主体は「移行」）。
-// 結果の種類だけをログに出し、利用者の ID は出さない
+// 導入の時の移行。何度流しても結果は変わらない。結果の種類だけをログに出し、利用者の ID は出さない。
+// すでに利用者のいる環境で、作った時刻の最も早い利用者を最初の SaaS オーナーにする（記録の主体は「移行」）。
+// 利用者の居ない環境では、後の初めてのサインインが最初の SaaS オーナーになれるよう、印の行を owners が 0 で開ける
 export async function migrateSaas(deps: MigrateDeps, migrateId: string): Promise<void> {
   if ((await readMark(deps.db)) !== null) {
     deps.log.info("saas_first_owner", { result: "already" });
@@ -244,6 +257,6 @@ export async function migrateSaas(deps: MigrateDeps, migrateId: string): Promise
     deps.log.error("saas_first_owner", { result: "scan_incomplete" });
     return;
   }
-  const result = userId === null ? "no_users" : await assignFirstSaasOwnerByMigration(deps.db, deps.clock, userId, migrateId);
+  const result = await assignFirstSaasOwnerByMigration(deps.db, deps.clock, userId, migrateId);
   deps.log.info("saas_first_owner", { result });
 }

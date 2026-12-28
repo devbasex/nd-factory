@@ -1,0 +1,57 @@
+{
+  "screens": {
+    "projectNew": {
+      "sections": {
+        "installations": "GitHub App のインストール先",
+        "repositories": "リポジトリ"
+      },
+      "items": {
+        "team": "所属チーム",
+        "primary": "メイン",
+        "sub": "サブ",
+        "primaryOf": "{{project}} のメイン"
+      },
+      "installationStates": {
+        "active": "使える",
+        "suspended": "止まっています"
+      },
+      "empty": {
+        "installations": "このチームはまだ GitHub App に接続していません",
+        "unlinked": "「{{team}}」はまだ GitHub App に接続していません",
+        "repositories": "「{{team}}」の GitHub App の対象に、使えるリポジトリがありません",
+        "primary": "「{{team}}」で使えるリポジトリは、どれも既にほかのプロジェクトのメインです。1 つのリポジトリをメインにできるのは、チームの中で 1 つのプロジェクトだけです",
+        "places": "「{{team}}」で使えるリポジトリは、どれも共有文書の置き場のため、登録できません。ほかのリポジトリを追加するか、プロジェクトの設定の「共有文書の置き場」を変更してください",
+        "primaryOrPlaces": "「{{team}}」で使えるリポジトリは、どれも既にほかのプロジェクトのメインか、共有文書の置き場です。ほかのリポジトリを追加するか、プロジェクトの設定の「共有文書の置き場」を変更してください"
+      },
+      "memberNote": "チームのオーナーに作成を依頼してください",
+      "actions": {
+        "create": "作成",
+        "addRepositories": "GitHub App 連携でリポジトリを追加",
+        "createIn": "「{{team}}」で作成"
+      },
+      "states": {
+        "failed": "作成できませんでした"
+      },
+      "github": {
+        "title": "GitHub App 連携",
+        "lead": "GitHub App をアカウントか組織にインストールし、このチームで使うリポジトリを選びます",
+        "install": "GitHub App インストール",
+        "connect": "GitHub App に接続",
+        "leaving": "GitHub へ移ります",
+        "choose": "このチームで使うリポジトリを選んでください",
+        "allow": "{{account}} のリポジトリ",
+        "link": "選んだリポジトリを接続",
+        "linked": "GitHub App に接続しました",
+        "cancelled": "GitHub での確認が完了していません。始め直してください",
+        "requested": "組織の管理者に GitHub App の承認を依頼しました。承認の後に「GitHub App に接続」を押してください",
+        "failed": "GitHub App に接続できませんでした",
+        "unlinked": "未接続",
+        "losing": {
+          "body": "チェックをオフにしたリポジトリは、このチームで使えなくなります。次のものに影響があります",
+          "repository": "{{repository}}: プロジェクト「{{project}}」のリポジトリ",
+          "shared_documents": "{{repository}}: プロジェクト「{{project}}」の共有文書の置き場"
+        }
+      }
+    }
+  }
+}

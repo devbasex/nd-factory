@@ -1,6 +1,6 @@
 import { type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { type MachineRow, sessionQueueCodec } from "@nd-factory/contracts/rows/local";
+import { type MachineRow, sessionQueueCodec, type SessionQueueRow } from "@nd-factory/contracts/rows/local";
 import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { Id } from "@nd-factory/core/ids";
@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { sessionInstructions, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { retentionOf } from "../../src/modules/local/consultations.ts";
 import { consultationDiffsCreate } from "../../src/modules/local/consultation-diffs.ts";
+import type { ImageStore } from "../../src/modules/local/input-images.ts";
 import { messagesCreate } from "../../src/modules/local/accept.ts";
 import { buildSessionWrites, buildStatusWrites } from "../../src/modules/local/rows.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
@@ -34,14 +35,20 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
       },
     }),
   } as unknown as GithubApp;
-  const w = world({ github: app, encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }) });
+  const images: ImageStore = {
+    uploadTarget: async (key) => ({ url: "https://example.com/images", fields: { key } }),
+    downloadUrl: async (key) => `https://example.com/images/${key}`,
+    find: async () => null,
+    remove: async () => {},
+  };
+  const w = world({ images, github: app, encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }) });
   w.project(WORK, TEAM);
   w.table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", 0x20), project_id: WORK, github_repo: "acme/Notes", installation_id: 1001, primary: true, added_at: "2026-12-01T00:00:00.000Z" }));
   w.table.seed("users", writeRow(userCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, login_count: 1, display_name: "acme-dev", created_at: "2026-12-01T00:00:00.000Z", work_project_id: WORK }));
   const machine = (over: Partial<MachineRow> = {}, machineId: Id<"mch"> = MCH) => w.machine(machineId, OWNER, { containers: "ready", runtime_version: "0.20.0", runtime_features: ["consultation", "consultation_diff"], ...over });
   machine();
   machine({}, MCH2);
-  const consult = (over: object = {}) => w.call(ME, "consultations.create", { project_id: WORK, theme_id: THEME, machine_id: MCH, web: true, ...over });
+  const consult = (over: object = {}) => w.call(ME, "consultations.create", { project_id: WORK, theme_id: THEME, machine_id: MCH, ...over });
   const list = async () => (await w.read(ME, "session_containers.list", {})).items;
   const machineRow = () => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow;
   const instructions = async (withConsultations = true, withMaterials = false) => (await sessionInstructions(w.db, machineRow(), { withTeams: false, withSecrets: true, withConsultations, withRuns: true, withClis: false, withMaterials, nowMs: w.now.ms })).instructions;
@@ -55,7 +62,7 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
     return session;
   };
   // nd ランタイムが送る、push していない差分。既定は、コミット COMMIT の 1 ファイルの差分
-  const diff = (session_id: string, over: object = {}) => consultationDiffsCreate(w.db, MCH, { session_id, diff: { commit: COMMIT, base: BASE, behind: false, complete: true, files: [{ path: "support/theme.md", change: "modified", patch: "@@ -1 +1,2 @@\n # 問い合わせ\n+- 請求から始める\n" }], ...over } }, w.now.ms);
+  const diff = (session_id: string, over: object = {}) => consultationDiffsCreate(w.db, { machine_id: MCH }, { session_id, diff: { commit: COMMIT, base: BASE, behind: false, complete: true, files: [{ path: "support/theme.md", change: "modified", patch: "@@ -1 +1,2 @@\n # 問い合わせ\n+- 請求から始める\n" }], ...over } }, w.now.ms);
   // 人が差分を読んでから押す。read が偽なら、差分の届く前に押す
   const push = async (session_id: string, commit = COMMIT, read = true) => {
     if (read) await diff(session_id, { commit });
@@ -77,11 +84,11 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
 };
 
 describe("相談を始める", () => {
-  it("テーマと Web を使うかを指示に添え、テーマごとに 1 つだけ作る", async () => {
+  it("テーマを指示に添え、テーマごとに 1 つだけ作る。前の版のフロントが送る web は使わない（#2415）", async () => {
     const at = setup();
     const first = await at.consult({ web: false });
     expect(first).toMatchObject({ ok: true, item: { state: "preparing" } });
-    expect(await at.instructions()).toEqual([{ session_id: first.item["session_id"], generation: 1, kind: "start", repository: "acme/Notes", branch: null, confirmed: null, consultation: { theme_id: THEME, web: false } }]);
+    expect(await at.instructions()).toEqual([{ session_id: first.item["session_id"], generation: 1, kind: "start", repository: "acme/Notes", branch: null, confirmed: null, consultation: { theme_id: THEME, web: true } }]);
     // 別のマシンを選んでも、今ある相談を返す
     expect((await at.consult({ machine_id: MCH2 })).item).toEqual(first.item);
     expect((await at.consult({ theme_id: `thm_${uuid(0xc2)}` })).item["session_id"]).not.toBe(first.item["session_id"]);
@@ -105,7 +112,7 @@ describe("相談を始める", () => {
 
   it("いつも渡すシークレットがあっても、始めるときも再開するときも渡さず、選んで送ったものは断る（#754）", async () => {
     const at = setup();
-    const made = await at.call(ME, "secrets.create", { holder: "project", project_id: WORK, name: "ACME_TOKEN", kind: "env", delivery: "always", value: "token-value-1" });
+    const made = await at.call(ME, "secrets.create", { holder: "project", project_id: WORK, name: "ACME_TOKEN", kind: "env", delivery: "always", description: "見本", value: "token-value-1" });
     expect(made).toMatchObject({ ok: true });
     const session = (await at.consult()).item["session_id"] as string;
     expect((await at.instructions())[0]).not.toHaveProperty("secrets");
@@ -237,7 +244,7 @@ describe("書く前の差分（#819）", () => {
     const session = await at.running();
     const read = async () => (await at.read(ME, "consultation_diffs.list", { machine_id: MCH, session_id: session })).items;
     await at.diff(session);
-    expect(await consultationDiffsCreate(at.db, MCH, { session_id: session, diff: null }, at.now.ms)).toBe("recorded");
+    expect(await consultationDiffsCreate(at.db, { machine_id: MCH }, { session_id: session, diff: null }, at.now.ms)).toBe("recorded");
     expect(await read()).toEqual([]);
     await at.diff(session);
     await at.change("delete", session);
@@ -258,31 +265,30 @@ describe("書く前の差分（#819）", () => {
   });
 });
 
-describe("private でなくなったとき（I38）", () => {
+describe("ndf-home が private でなくなったとき", () => {
   it.each([
     ["public に変わった", { visibility: "PUBLIC" }],
     ["会社の全員が読めるようになった", { visibility: "INTERNAL" }],
     ["GitHub に確かめられない", { visibility: "PRIVATE", unreachable: true }],
     ["見え方が分からない", { visibility: undefined }],
-  ] as const)("%s とき、始める・再開・文を送る・push を断り、応答の停止は受ける", async (_name, now) => {
-    const NOT_PRIVATE = refusal(409, "repository_not_private");
+  ] as const)("%s ときも、始める・再開・文と画像を送る・push を止めない", async (_name, now) => {
     const at = setup();
+    at.machine({ runtime_features: ["consultation", "consultation_diff", "images"] });
     const session = await at.running();
     const beat = [{ container_id: session, session_id: "organizer-1", name: "main", role: "organizer", started_at: "2026-12-10T00:00:00.000Z" }] as Parameters<typeof buildSessionWrites>[2];
     await at.db.transactWrite([...(await buildSessionWrites(at.db, MCH, beat, at.now.ms, await retentionOf(at.db, MCH)))]);
     const where = { machine_id: MCH, container_id: session, session_id: "organizer-1" };
-    const send = () => at.call(ME, "local_inputs.create", { ...where, question_id: null, answers: ["続けて"] });
-    expect((await send()).ok).toBe(true);
 
     Object.assign(at.github, now);
-    expect(await send()).toEqual(NOT_PRIVATE);
-    expect(await at.push(session)).toEqual(NOT_PRIVATE);
-    expect(await at.consult({ theme_id: `thm_${uuid(0xc2)}` })).toEqual(NOT_PRIVATE);
-    expect((await at.call(ME, "local_inputs.interrupt", where)).ok).toBe(true);
+    expect(await at.call(ME, "local_inputs.create", { ...where, question_id: null, answers: ["続けて"] })).toMatchObject({ ok: true });
+    expect(await at.call(ME, "local_input_images.create", { ...where, images: [{ type: "image/png", bytes: 1_234, sha256: "a".repeat(64) }] })).toMatchObject({ ok: true });
+    expect(await at.push(session)).toMatchObject({ ok: true });
+    expect((await at.instructions())[0]).toMatchObject({ session_id: session, kind: "push" });
+    await at.report({ kind: "pushed" });
     await at.change("stop", session);
     await at.report({ kind: "stopped" });
-    expect(await at.change("resume", session)).toEqual(NOT_PRIVATE);
-    expect(await at.consult()).toEqual(NOT_PRIVATE);
+    expect(await at.change("resume", session)).toMatchObject({ ok: true, item: { state: "resuming" } });
+    expect(await at.consult({ theme_id: `thm_${uuid(0xc2)}` })).toMatchObject({ ok: true, item: { state: "preparing" } });
   });
 });
 
@@ -327,8 +333,9 @@ describe("材料を足す（#820）", () => {
     return at;
   };
   // 持ち主のマシンにある、材料のプロジェクトのふつうのセッションと、そのキュー
-  const queueOf = (at: ReturnType<typeof setup>) => {
-    at.session();
+  const RUNNING_ITEMS: SessionQueueRow["queue"]["items"] = [{ kind: "issue", repo: "Web", name: "#12", result: "running", reason: null, title: null, position: null, waits: null, github: "acme/Web" }];
+  const queueOf = (at: ReturnType<typeof setup>, items = RUNNING_ITEMS, session = SES) => {
+    at.session({ session_id: session });
     at.table.seed(
       "local",
       writeRow(sessionQueueCodec, {
@@ -336,13 +343,25 @@ describe("材料を足す（#820）", () => {
         version: 1,
         incarnation: INC,
         machine_id: MCH,
-        session_id: SES,
-        queue: { status_version: "1", state: "running", concurrency: 2, running: 1, items: [{ kind: "issue", repo: "Web", name: "#12", result: "running", reason: null, title: null, position: null, waits: null, github: "acme/Web" }], runs: [] },
+        session_id: session,
+        queue: { status_version: "1", state: "running", concurrency: 2, running: 1, items, runs: [] },
         received_at: new Date(at.now.ms).toISOString(),
         expire_at: Math.floor(at.now.ms / 1000) + DAY,
       }),
     );
   };
+
+  it("進みの項目が上限を超えても、サブリポジトリの実行中と順番待ちの先頭を落とさない（#2625）", async () => {
+    const at = materialSetup();
+    const rows = (repo: string, count: number, result: string) => Array.from({ length: count }, (_, i) => ({ kind: "issue", repo, name: `#${i + 1}`, result, reason: null, title: null, position: result === "queued" ? i + 1 : null, waits: null }));
+    // キューはセッションごとに 60 件までなので、同じプロジェクトの 2 つのセッションで上限を超える
+    queueOf(at, rows("Web", 60, "queued"));
+    queueOf(at, [...rows("api", 1, "running"), ...rows("api", 3, "queued").map((row) => ({ ...row, name: `#1${row.name.slice(1)}` }))], `ses_${uuid(0x52)}`);
+    await at.consult({ materials: [PRJ] });
+    const items = (await at.instructions(true, true))[0]?.materials?.[0]?.progress.items ?? [];
+    expect(items).toHaveLength(60);
+    expect(items.filter((item) => item.repo === "api").map((item) => item.name)).toEqual(["#1", "#11", "#12", "#13"]);
+  });
 
   it("選んだプロジェクトだけを、リポジトリ・文書の置き場・進みと一緒に、相談の start に添える。consultation には選んだ ID を載せない", async () => {
     const at = materialSetup();

@@ -73,7 +73,7 @@ describe("runNdfCommand", () => {
   });
 });
 
-// NDF 12.2.2 の、設計の承認の材料と、本番へのマージの承認の材料の形（中身は作り物）
+// NDF 12.2.2 の、設計のレビューと差分を持つ承認の材料と、本番へのマージの承認の材料の形（中身は作り物）
 const DESIGN = {
   what: "設計の方針",
   pr: "https://github.com/acme/app/pull/5",
@@ -85,15 +85,15 @@ const MERGE = { what: "本番へのマージ", pulls: ["https://github.com/acme/
 
 describe("承認資料", () => {
   const approvalsOf = async (over: Record<string, unknown>) => {
-    const [approval] = (await readRunApprovals(returns(output([item(1, { result: "waiting", step: "approve_design", approval: DESIGN, ...over })])), repo)) ?? [];
+    const [approval] = (await readRunApprovals(returns(output([item(1, { result: "waiting", step: "approve_requirement", approval: DESIGN, ...over })])), repo)) ?? [];
     return { digest: approval?.digest, approval };
   };
 
-  it("設計の承認と本番へのマージの承認を、承認資料の項目にする", async () => {
+  it("設計のレビューと差分を持つ承認と、本番へのマージの承認を、承認資料の項目にする", async () => {
     const design = await approvalsOf({});
     expect(design.approval).toEqual({
       issue: 1,
-      step: "approve_design",
+      step: "approve_requirement",
       what: "設計の方針",
       digest: design.digest,
       pr: null,
@@ -102,6 +102,61 @@ describe("承認資料", () => {
     const { what: _what, ...merge } = MERGE;
     expect((await approvalsOf({ step: "approve_merge", approval: MERGE })).approval?.material).toEqual({ summary: null, diff: null, design_review: null, merge: { ...merge, reask: null }, unknown_fields: [], truncated: [] });
     expect((await approvalsOf({ approval: { ...DESIGN, design_review: { skipped: "モードを選んだ理由" } } })).approval?.material.design_review).toEqual({ skipped: "モードを選んだ理由", rounds: null, findings: [] });
+  });
+
+  describe("要求の承認（#1960）", () => {
+    const REQUIREMENT = {
+      what: "絞り込みを作ってよいか",
+      purpose: "探すのに時間がかかる",
+      acceptance_criteria: ["月で絞れる"],
+      unchanged: ["並び順"],
+      decisions: [{ decide: "選び方", recommendation: "選択欄", reason: "1 回で済む" }],
+      approved_criteria: ["年で絞れる"],
+    };
+    const materialOf = async (approval: object) => (await approvalsOf({ step: "approve_requirement", approval })).approval?.material;
+
+    it("目的・受け入れ条件・変えないこと・決めること・前に承認した受け入れ条件を、資料の項目にする", async () => {
+      const { what: _what, ...fields } = REQUIREMENT;
+      expect(await materialOf(REQUIREMENT)).toEqual({ summary: null, diff: null, design_review: null, merge: null, ...fields, unknown_fields: [], truncated: [] });
+    });
+
+    it("項目の無い資料では項目ごと無いまま送り、形の違う項目は名前だけを、長い並びは切ったことを送る", async () => {
+      expect(Object.keys((await materialOf({ what: "作ってよいか" })) ?? {})).toEqual(["summary", "design_review", "diff", "merge", "unknown_fields", "truncated"]);
+      const material = await materialOf({ ...REQUIREMENT, decisions: [{ decide: "選び方" }], acceptance_criteria: Array.from({ length: 101 }, () => "x") });
+      expect(material).toMatchObject({ unknown_fields: ["decisions"], truncated: ["acceptance_criteria"] });
+      expect(material).not.toHaveProperty("decisions");
+      expect(material?.acceptance_criteria).toHaveLength(100);
+    });
+  });
+
+  describe("設計書とモックの項目（#2697）", () => {
+    const url = "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/a.md";
+    const about = { issue: 12, pr: 80, title: "絞り込み" };
+    const chapters = [{ path: "docs/a.md", chapter: "絞り込み", change: "月で絞る", url }];
+    const mocks = [{ path: "docs/mock/a.png", screen: "一覧・PC", url }];
+    const approved = { pull: "https://github.com/acme/web/pull/58", commit: "0123456789abcdef0123456789abcdef01234567" };
+    const changes = [{ path: "docs/a.md", removed: false, diff: "-古い", url }];
+    const materialOf = async (designs: unknown, step = "approve_design") => (await approvalsOf({ step, approval: { what: "この設計でよいか", designs } })).approval?.material;
+
+    it("章とモック・承認の後に変わった所・無し・取れなかったを、状態ごとに送る", async () => {
+      const none = { state: "none", ...about, approved, detail: "変わった所は無い" };
+      const unavailable = { state: "unavailable", issue: null, pr: 81, title: null, reason: "記録が無い" };
+      expect((await materialOf([{ state: "known", ...about, chapters, mocks }, { state: "known", ...about, approved, changes }, none, unavailable]))?.designs).toEqual([
+        { state: "known", ...about, chapters, mocks, changes: [] },
+        { state: "known", ...about, approved, chapters: [], mocks: [], changes },
+        none,
+        unavailable,
+      ]);
+    });
+
+    it("項目の無い前の版の資料には足さず、形の違う項目は名前だけを送り、長い差分は切ったことを添える", async () => {
+      expect(await materialOf(undefined)).not.toHaveProperty("designs");
+      const broken = await materialOf([{ state: "known", ...about }]);
+      expect(broken).not.toHaveProperty("designs");
+      expect(broken?.unknown_fields).toEqual(["designs"]);
+      const long = await materialOf([{ state: "known", ...about, approved, changes: [{ ...changes[0], diff: "x".repeat(20_001) }] }]);
+      expect(long?.truncated).toEqual(["designs"]);
+    });
   });
 
   it("要約値に費用と CI の結果を入れない。承認の中身・工程・課題が変われば変わる（I5）", async () => {
@@ -260,6 +315,42 @@ describe("承認資料", () => {
     expect(await releasePull(null)).toEqual([]);
   });
 
+  // NDF 12.10.0 の `ndf supervisor --status` の、版上げの PR を作らないリリースの承認待ちの形（#2306。中身は作り物）
+  const RELEASE_COMMIT = {
+    ...RELEASE_PULL,
+    version: "2026.12.24-1225",
+    pr: "",
+    into: "承認すると 0123456789ab に sample--v2026.12.24-1225 のタグと GitHub Release を作り、本番へ反映され得る",
+    recommend: { choice: "approve", reason: "直すコードは無い" },
+    confirmations: "まとめの Issue は無い",
+    commit: `https://github.com/acme/app/commit/${RELEASE_PULL.head}`,
+    unreleased: "main の先頭 fedcba987654 は選んだ 0123456789ab より進んでいて、まだ出さない変更は PR 2 件（コミット 3 件）",
+    links: [{ kind: "diff", url: `https://github.com/acme/app/commit/${RELEASE_PULL.head}`, label: "コミット 0123456789ab" }],
+  };
+
+  it("PR を作らないリリースの承認は、バージョンとコミットを題にした行を 1 つ作り、まだ出さない変更を資料に入れる（#2306）", async () => {
+    const { version, head, into, pulls, deploys_checked, risks, confirmations, unreleased } = RELEASE_COMMIT;
+    const releases = await releasePull(RELEASE_COMMIT);
+    expect(releases).toEqual([
+      {
+        issue: null,
+        step: "release",
+        what: "バージョン 2026.12.24-1225（コミット 0123456）を本番へ出すか",
+        pr: null,
+        reply: { approved: "2026.12.24-1225 で出す", rejected: "2026.12.24-1225 はまだ出さない。理由: " },
+        target: "release",
+        digest: releases[0]?.digest,
+        material: { summary: null, design_review: null, diff: null, version, recommendation: "承認してよい。直すコードは無い", confirmations, unreleased, merge: { pulls, head, into, deploys_checked, risks, reask: null }, unknown_fields: [], truncated: [] },
+      },
+    ]);
+    // 出すコミットが変われば別の承認になる
+    expect((await releasePull({ ...RELEASE_COMMIT, head: "f".repeat(40) }))[0]?.digest).not.toBe(releases[0]?.digest);
+  });
+
+  it.each([["commit"], ["head"], ["version"]])("PR も %s も無いリリースは、何を出すかを示せないので行を作らない（#2306）", async (name) => {
+    expect(await releasePull({ ...RELEASE_COMMIT, [name]: undefined })).toEqual([]);
+  });
+
   it("バージョンの無い PR（本番のブランチを戻す PR）は NDF の文を題にする", async () => {
     const { pr, head } = RELEASE_PULL;
     const [release] = await releasePull({ what: "main を develop へ戻す PR のマージ", pr, head });
@@ -312,7 +403,7 @@ describe("承認資料", () => {
   });
 
   it("知らない版か、ndf を読めなければ null を返す", async () => {
-    expect(await readRunApprovals(returns(output([item(1, { result: "waiting", step: "approve_design", approval: DESIGN })], "2.0")), repo)).toBeNull();
+    expect(await readRunApprovals(returns(output([item(1, { result: "waiting", step: "approve_requirement", approval: DESIGN })], "2.0")), repo)).toBeNull();
     expect(await readRunApprovals(fails("ETIMEDOUT"), repo)).toBeNull();
   });
 });

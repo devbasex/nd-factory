@@ -3,7 +3,7 @@ import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
-import { AccountMenu, teamSettingsPath } from "../src/screens/frame/account-menu.tsx";
+import { AccountMenu } from "../src/screens/frame/account-menu.tsx";
 import { HomeScreen } from "../src/screens/frame/home.tsx";
 import { StatusLine } from "../src/screens/frame/status-line.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
@@ -12,7 +12,7 @@ import { type ListedSession, listSessions, openNdfVersion } from "../src/screens
 import { createI18n } from "../src/i18n/context.ts";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 
-// 最初の画面（R2）と、枠のアカウント欄・下端の帯
+// 最初のページ（R2）と、枠のアカウントのメニュー・下端の帯
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const MACHINE = { machine_id: "mch_1", name: "acme-pc", state: "online", paused: false, places: [] };
@@ -60,7 +60,7 @@ beforeEach(() => {
 });
 afterEach(unmountAll);
 
-describe("最初の画面（R2）", () => {
+describe("最初のページ（R2）", () => {
   it("最後に開いたセッションが今も一覧にあれば、その会話を開く", async () => {
     const { path } = show({ last: ROW as never });
     await settle();
@@ -100,7 +100,7 @@ describe("最初の画面（R2）", () => {
     expect(host.querySelector<HTMLInputElement>('[role="dialog"] input')!.value).toBe("マイチーム");
     click([...host.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "作成"));
     // 端末の記録が無い作り物でも、同じ名前のチームが無いと一覧で確かめて、聞かずに送る
-    await vi.waitFor(() => expect(call).toHaveBeenCalled());
+    await vi.waitFor(() => expect(call).toHaveBeenCalled(), { interval: 1 });
     expect(frameCall.mock.calls[0]![0]).toBe("teams.list");
     expect(call.mock.calls[0]![0]).toBe("teams.create");
     expect(call.mock.calls[0]![1][0]).toMatchObject({ name: "マイチーム" });
@@ -116,26 +116,26 @@ describe("最初の画面（R2）", () => {
     it("同じ名前のチームがあれば、その名前と作られた時刻と「開く」「やめる」「もう 1 つ作る」を出し、開くとそのチームへ移る", async () => {
       const { host, call, path } = show({ teams: [], device: false, listed: [{ team_id: "team_c", name: "マイチーム", my_role: "owner" }], createdAt: new Date(NOW - 60_000).toISOString() });
       press(host);
-      await vi.waitFor(() => expect(dialogText(host)).toContain("「マイチーム」という名前のチームが、1 分前に作成されています"));
+      await vi.waitFor(() => expect(dialogText(host)).toContain("「マイチーム」という名前のチームが、1 分前に作成されています"), { interval: 1 });
       expect(dialogButtons(host)).toEqual(["そのチームを開く", "キャンセル", "もう 1 つ作成"]);
       // 作る操作は送っていない（読んだのは作られた時刻の teams.get だけ）
       expect(call.mock.calls.map((c) => c[0])).toEqual(["teams.get"]);
       expect(dialogText(host)).not.toMatch(/端末のデータ|二重に届/);
       click(buttonNamed(host, "そのチームを開く"));
-      await vi.waitFor(() => expect(path()).toBe("/t/team_c"));
+      await vi.waitFor(() => expect(path()).toBe("/t/team_c"), { interval: 1 });
     });
 
     it("「もう 1 つ作る」を押すと作り、「やめる」を押すと作らない", async () => {
       const listed = [{ team_id: "team_c", name: "マイチーム", my_role: "owner" }];
       const first = show({ teams: [], device: false, listed });
       press(first.host);
-      await vi.waitFor(() => expect(buttonNamed(first.host, "もう 1 つ作成")).toBeDefined());
+      await vi.waitFor(() => expect(buttonNamed(first.host, "もう 1 つ作成")).toBeDefined(), { interval: 1 });
       click(buttonNamed(first.host, "もう 1 つ作成"));
-      await vi.waitFor(() => expect(first.call.mock.calls.map((c) => c[0])).toEqual(["teams.get", "teams.create"]));
+      await vi.waitFor(() => expect(first.call.mock.calls.map((c) => c[0])).toEqual(["teams.get", "teams.create"]), { interval: 1 });
       unmountAll();
       const second = show({ teams: [], device: false, listed });
       press(second.host);
-      await vi.waitFor(() => expect(buttonNamed(second.host, "もう 1 つ作成")).toBeDefined());
+      await vi.waitFor(() => expect(buttonNamed(second.host, "もう 1 つ作成")).toBeDefined(), { interval: 1 });
       click(buttonNamed(second.host, "キャンセル"));
       await settle();
       expect(second.host.querySelector('[role="dialog"]')).toBeNull();
@@ -145,11 +145,11 @@ describe("最初の画面（R2）", () => {
     it("一覧を読み直せなければ、確かめられない理由を示して聞く", async () => {
       const { host, call } = show({ teams: [], device: false, listed: null });
       press(host);
-      await vi.waitFor(() => expect(dialogText(host)).toContain("チームの一覧を読めず、同じ名前のチームが無いかを確認できません"));
+      await vi.waitFor(() => expect(dialogText(host)).toContain("チームの一覧を読めず、同じ名前のチームが無いかを確認できません"), { interval: 1 });
       expect(dialogButtons(host)).toEqual(["キャンセル", "作成"]);
       expect(call).not.toHaveBeenCalled();
       press(host);
-      await vi.waitFor(() => expect(call.mock.calls.map((c) => c[0])).toEqual(["teams.create"]));
+      await vi.waitFor(() => expect(call.mock.calls.map((c) => c[0])).toEqual(["teams.create"]), { interval: 1 });
     });
   });
 
@@ -165,32 +165,34 @@ describe("最初の画面（R2）", () => {
   });
 });
 
-// 要対応 2 件。先頭は PC の動作環境で、アカウント欄の一番上に出る
+// 要対応 2 件。先頭は PC の動作環境で、アカウントのメニューの、名前の下に出る
 const TWO_ATTENTIONS: readonly Attention[] = [
   { tab: "machines", item: "environment", key: "settings.attention.machine", machineId: "mch_a" },
   { tab: "team", item: "create", key: "settings.attention.noTeam" },
 ];
 
-describe("アカウント欄", () => {
-  it("設定（とその下のシークレット・通知）・マシン・ndf設定・チームへの行き先と、サインアウトを出す。所属チームとプロジェクトの一覧は出さない（#1558・#1541）", () => {
+describe("アカウントのメニュー", () => {
+  it("設定（とその下のシークレット・通知）・マシン・ndf設定・プロジェクト・チームへの行き先と、サインアウトを出す。所属チームとプロジェクトの一覧は出さない（#1558・#1541）", () => {
     const { host } = render(<AccountMenu name="acme" teams={[{ team_id: "team_a", name: "acme-lab" }]} team="team_a" attention={[]} signout={<button type="button">サインアウト</button>} />);
-    expect(host.querySelector("button")!.textContent).toBe("acme1 チームに所属");
+    expect(host.textContent).not.toContain("acme");
     click(host.querySelector("button"));
+    // 名前と所属チームの数は、メニューの一番上に出す（#2221）
+    expect(host.querySelector(".nd-menu-panel")!.firstElementChild!.textContent).toBe("acme1 チームに所属");
     expect([...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["設定", "/me"],
       ["シークレット", "/me?item=secrets"],
       ["通知", "/me?item=notifications"],
       ["所有PC", "/me/machines"],
       ["ndf設定", "/me/ndf-settings"],
-      ["チーム", "/t/team_a?item=projects"],
+      ["プロジェクト", "/projects"],
+      ["チーム", "/t/team_a"],
     ]);
     expect(buttonNamed(host, "サインアウト")).toBeDefined();
   });
 
-  it("チームとプロジェクトがいくつあっても、行は同じ 6 つで、「チーム」は選んだチームの「プロジェクト」の項目を開く（#1558）", () => {
+  it("チームがいくつあっても、行は同じ 7 つで、「プロジェクト」は渡された行き先を、「チーム」は選んだチームの設定を、項目を開かずに出す（#1558・#2323）", () => {
     const teams = Array.from({ length: 20 }, (_, i) => ({ team_id: `team_${i}`, name: `acme-${i}` }));
-    const projects = teams.flatMap((team) => [1, 2, 3].map((n) => ({ project_id: `prj_${team.team_id}_${n}`, team_id: team.team_id, name: `acme-web-${n}` })));
-    const { host } = render(<AccountMenu name="acme" teams={teams} team="team_3" projects={projects} attention={[]} signout={null} />);
+    const { host } = render(<AccountMenu name="acme" teams={teams} team="team_3" projects="/p/prj_a/settings" attention={[]} signout={null} />);
     click(host.querySelector("button"));
     expect([...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["設定", "/me"],
@@ -198,7 +200,8 @@ describe("アカウント欄", () => {
       ["通知", "/me?item=notifications"],
       ["所有PC", "/me/machines"],
       ["ndf設定", "/me/ndf-settings"],
-      ["チーム", "/t/team_3?item=projects"],
+      ["プロジェクト", "/p/prj_a/settings"],
+      ["チーム", "/t/team_3"],
     ]);
   });
 
@@ -213,35 +216,25 @@ describe("アカウント欄", () => {
     expect(current("/me?item=logins")).toEqual(["設定"]);
   });
 
-  it("「チーム」で開くチームのプロジェクトが 1 つなら、そのプロジェクトの設定まで開く（#1558）", () => {
-    const projects = [
-      { project_id: "prj_web", team_id: "team_a" },
-      { project_id: "prj_api", team_id: "team_b" },
-      { project_id: "prj_ops", team_id: "team_b" },
-    ];
-    expect(teamSettingsPath("team_a", projects)).toBe("/t/team_a?item=projects&project=prj_web");
-    expect(teamSettingsPath("team_b", projects)).toBe("/t/team_b?item=projects");
-    expect(teamSettingsPath("team_c", projects)).toBe("/t/team_c?item=projects");
-    expect(teamSettingsPath("team_a", null)).toBe("/t/team_a?item=projects");
-  });
-
   it("席のあるチームが無いときは、「チーム」の行を出さない（#1558）", () => {
-    const { host } = render(<AccountMenu name="acme" teams={[]} team={null} projects={[]} attention={[]} signout={null} />);
+    const { host } = render(<AccountMenu name="acme" teams={[]} team={null} attention={[]} signout={null} />);
     click(host.querySelector("button"));
-    expect([...host.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["設定", "シークレット", "通知", "所有PC", "ndf設定"]);
-    expect(teamSettingsPath(null, [{ project_id: "prj_web", team_id: "team_a" }])).toBeNull();
+    expect([...host.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["設定", "シークレット", "通知", "所有PC", "ndf設定", "プロジェクト"]);
   });
 
-  it("設定の要対応の件数を、欄と「設定」の行に出す。0 件なら出さない（#621）", () => {
+  it("設定の要対応の件数を、人のマークと「設定」の行に出し、読み上げの名前と説明にも入れる。0 件なら出さない（#621・#2221）", () => {
     const { host } = render(<AccountMenu name="acme" teams={[]} attention={TWO_ATTENTIONS} signout={null} />);
     expect(host.querySelector('[data-count="settings"]')!.textContent).toBe("2");
-    expect(host.querySelector("button")!.textContent).toContain("要対応 2 件");
-    click(host.querySelector("button"));
+    const mark = host.querySelector("button")!;
+    expect([mark.querySelector(".nd-visually-hidden")!.textContent, mark.title]).toEqual(["アカウントと設定 要対応 2 件", "アカウントと設定 要対応 2 件"]);
+    const none = render(<AccountMenu name={null} teams={null} attention={[]} signout={null} />).host.querySelector("button")!;
+    expect([none.querySelector("[data-count]"), none.textContent, none.title]).toEqual([null, "アカウントと設定", "アカウントと設定"]);
+    click(mark);
     const settings = [...host.querySelectorAll("a")].find((a) => a.getAttribute("href") === "/me")!;
     expect(settings.textContent).toBe("設定2要対応 2 件");
   });
 
-  it("要対応があれば、一番上に先頭の 1 件だけを出し、直す項目へ直に移る。無ければ出さない（#1543）", () => {
+  it("要対応があれば、行の一番上に先頭の 1 件だけを出し、直す項目へ直に移る。無ければ出さない（#1543）", () => {
     const { host } = render(<AccountMenu name="acme" teams={[]} attention={TWO_ATTENTIONS} signout={null} />);
     click(host.querySelector("button"));
     const top = host.querySelectorAll('[data-account="attention"] a');
@@ -252,32 +245,19 @@ describe("アカウント欄", () => {
     expect(none.querySelector('[data-account="attention"]')).toBeNull();
   });
 
-  it("ヘッダーに置くと、マークと要対応の件数だけを見せ、名前は読み上げに回し、同じ行き先を開く（#995）", () => {
-    const { host } = render(<AccountMenu name="acme" teams={[{ team_id: "team_a", name: "acme-lab" }]} team="team_a" attention={TWO_ATTENTIONS} signout={<button type="button">サインアウト</button>} place="header" />);
-    const button = host.querySelector(".nd-account > button")!;
-    expect(button.getAttribute("data-nav")).toBe("account");
-    expect(button.querySelector("svg")).not.toBeNull();
-    expect(button.querySelector('[data-count="settings"]')!.textContent).toBe("2");
-    expect(button.querySelector(".nd-visually-hidden")!.textContent).toBe("acme");
-    // 所属の数の行は、ヘッダーのマークには出さない
-    expect(button.textContent).not.toContain("チームに所属");
-    click(button);
-    expect([...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["PC の動作環境に対応が必要です", "/me/machines?item=environment&machine=mch_a"],
-      ["設定2要対応 2 件", "/me"],
-      ["シークレット", "/me?item=secrets"],
-      ["通知", "/me?item=notifications"],
-      ["所有PC", "/me/machines"],
-      ["ndf設定", "/me/ndf-settings"],
-      ["チーム", "/t/team_a?item=projects"],
-    ]);
-    expect(buttonNamed(host, "サインアウト")).toBeDefined();
-  });
-
-  it("ヘッダーのマークは、要対応が 0 件なら件数を出さない", () => {
-    const { host } = render(<AccountMenu name={null} teams={null} attention={[]} signout={null} place="header" />);
-    expect(host.querySelector("[data-count]")).toBeNull();
-    expect(host.querySelector(".nd-account > button")!.textContent).toBe("アカウント");
+  it("設定のパネルを開いていれば、「設定」はそのタブへ移るだけで、URL を開き直さない。別のタブで開く押し方はリンクのままにする（#2221）", () => {
+    const focusSettings = vi.fn();
+    const { host } = render(<AccountMenu name="acme" teams={[]} attention={[]} signout={null} focusSettings={focusSettings} />);
+    const settings = () => host.querySelector<HTMLAnchorElement>('a[href="/me"]')!;
+    const press = (init: MouseEventInit) => {
+      click(host.querySelector("button"));
+      const event = new MouseEvent("click", { bubbles: true, cancelable: true, ...init });
+      act(() => void settings().dispatchEvent(event));
+      return [event.defaultPrevented, focusSettings.mock.calls.length];
+    };
+    expect(press({ ctrlKey: true })).toEqual([false, 0]);
+    expect(press({})).toEqual([true, 1]);
+    expect(host.querySelector("button")!.getAttribute("aria-expanded")).toBe("false");
   });
 });
 

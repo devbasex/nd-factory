@@ -1,6 +1,7 @@
 import { readRow, rowReplaceOf } from "@nd-factory/contracts/row-codec";
 import { type SeatRow, type TeamRow, seatCodec, teamCodec } from "@nd-factory/contracts/rows/teams";
 import { putIfAbsent, replaceIfVersion, rowToCreate } from "@nd-factory/core/conditional-write";
+import { selfIdOf } from "@nd-factory/core/auth";
 import type { Db, Row } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
@@ -36,6 +37,7 @@ type GetItem = { readonly team_id: Id<"team"> };
 type CreateItem = { readonly name: string; readonly solo?: true };
 type UpdateItem = { readonly team_id: Id<"team">; readonly name: string; readonly version: number };
 
+// 本人のログインの利用者。ミッションの証明に閉じる操作（招待・チームの削除）が使う
 export function humanId(ctx: Parameters<Handler>[1]): Id<"usr"> {
   if (ctx.principal.kind !== "human") throw new Error("人の主体だけが呼べる操作");
   return ctx.principal.userId;
@@ -46,7 +48,7 @@ export const teamsListHandler =
   (_deps: TeamModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as ListItem;
-    const seats = await createSeatsOf(ctx.db)(humanId(ctx));
+    const seats = await createSeatsOf(ctx.db)(selfIdOf(ctx.principal));
     const rows: { team_id: Id<"team">; name: string; my_role: SeatRow["role"]; solo?: true }[] = [];
     for (const seat of seats) {
       const team = await readTeam(ctx.db, seat.teamId);
@@ -61,7 +63,7 @@ export const teamsGetHandler =
   (_deps: TeamModuleDeps): Handler =>
   async (raw, ctx) => {
     const { team_id } = raw as GetItem;
-    if ((await seatOf(ctx.db, team_id, humanId(ctx))) === null) return { result: failed(404, "not_found"), writes: [] };
+    if ((await seatOf(ctx.db, team_id, selfIdOf(ctx.principal))) === null) return { result: failed(404, "not_found"), writes: [] };
     const team = await readTeam(ctx.db, team_id);
     if (team === null) return { result: failed(404, "not_found"), writes: [] };
     return { result: { ok: true, item: detailOf(team.row) }, writes: [] };
@@ -72,7 +74,7 @@ export const teamsCreateHandler =
   (deps: TeamModuleDeps): Handler =>
   async (raw, ctx) => {
     const { name, ...item } = raw as CreateItem;
-    const userId = humanId(ctx);
+    const userId = selfIdOf(ctx.principal);
     const teamId = newId("team", deps.clock);
     const now = deps.clock.iso();
     const team = putIfAbsent({

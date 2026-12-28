@@ -2,6 +2,7 @@ import { type CallResult, createOperationClient, httpTransport } from "@nd-facto
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import { tagOf } from "./crypto.ts";
 import { type DeviceDb, readOwner } from "./db.ts";
+import { apiFailureRecorder } from "./front-failures.ts";
 import { withSigninLock } from "./quarantine.ts";
 
 // API への送り方。照合した token をそのまま送り、照合と送信の開始の間にサインアウトや
@@ -96,7 +97,28 @@ class Aborted extends Error {
 export const sameSession = (a: SessionOwner, b: SessionOwner | null): boolean =>
   b !== null && a.userId === b.userId && a.fingerprint === b.fingerprint;
 
+// 応答のうちの失敗。要求全体の失敗は 1 件、アイテムごとの失敗はその数だけ返す。本文とアイテムの中身は渡さない
+function failuresOf(reply: ApiReply): { status: number; reason: string }[] {
+  if (reply.kind === "aborted") return [];
+  if (reply.kind === "network") return [{ status: 0, reason: "network" }];
+  const { result, status } = reply;
+  // 形に合わない応答の result.status は 0 なので、HTTP の状態を使う
+  if (!result.ok) return [{ status, reason: result.reason }];
+  return (result.results as ({ ok: true } | { ok: false; status: number; reason: string })[]).flatMap((item) => (item.ok ? [] : [{ status: item.status, reason: item.reason }]));
+}
+
+// API の失敗は、どの場面の送信も通るここの 1 か所で覚える
 export function createGuardedSender(d: GuardedDeps): ApiSender {
+  const send = guardedSend(d);
+  return async (call) => {
+    const record = apiFailureRecorder(call.name);
+    const reply = await send(call);
+    failuresOf(reply).forEach(record);
+    return reply;
+  };
+}
+
+function guardedSend(d: GuardedDeps): ApiSender {
   return async (call) => {
     let session: ApiSession | null;
     try {

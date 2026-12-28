@@ -2,7 +2,7 @@
 
 会話の入力欄にマイクのボタンを置き、話した内容を文字にして欄へ入れる設計である。[音声の送り先](#音声の扱い) と [費用](#費用) について、オーナーの承認を受けて（2026-12-20、[#1624](https://github.com/devbasex/nd-factory/pull/1624)）作った。決まりは [手元の会話の音声入力](detail/local-conversation.md#音声入力) へ移した。この文書は、比べた案と選んだ理由を残す。
 
-nd-factory が回す開発のための機能で、フロントの会話（[手元の会話](detail/local-conversation.md)）の入力欄だけを変える。見た目は [モック](mock/voice-input/README.md) にある。Issue は [#1605](https://github.com/devbasex/nd-factory/issues/1605)、まとめの Issue は [#1592](https://github.com/devbasex/nd-factory/issues/1592) である。
+nd-factory が回す開発のための機能で、フロントの会話（[手元の会話](detail/local-conversation.md)）の入力欄だけを変える。Issue は [#1605](https://github.com/devbasex/nd-factory/issues/1605)、まとめの Issue は [#1592](https://github.com/devbasex/nd-factory/issues/1592) である。
 
 ## オーナーの要望
 
@@ -143,7 +143,7 @@ B には、このほかに、音声を受けて流す API（Lambda と WebSocket
 | 認識の口 | `apps/web/src/screens/local/voice-input.ts` | 認識の始め・止め・取り消しと状態。ブラウザーの `SpeechRecognition` をインタフェースの裏に置き、テストで差し替えられるようにする（Value 11）。対話の言語の対応表もここに 1 つだけ置く |
 | ボタンと 1 行 | `apps/web/src/screens/local/voice-input-view.tsx`・`message-composer.tsx` | マイクのボタン・録音中の 1 行・使えない理由。欄の上の 1 行の順は `message-composer.tsx` が選ぶ |
 | 文言 | 翻訳のファイル | 上の表の文。言語を足すときにコードを書き換えない（Value 5） |
-| e2e | `apps/web/e2e/` | ブラウザーの `SpeechRecognition` を作り物に替え、PC とスマートフォンの幅で、話す・入れる・直す・送る・取り消す・キーボード・使えないときを確かめる |
+| テスト | `apps/web/e2e/voice-input.spec.ts`・`apps/web/test/voice-input.test.tsx` | どちらもブラウザーの `SpeechRecognition` を作り物に替える。e2e は PC の幅で、話す・入れる・直す・送るの主な流れだけを通す。取り消す・キーボード・読み上げ・使えないときは、ブラウザーの配置に依らないので単体テストで確かめる |
 
 できたら、[手元の会話](detail/local-conversation.md) の詳細設計書に決まりを移し、`covers:` に新しいファイルを当てる。
 

@@ -91,19 +91,13 @@ describe("ハートビートでのストレージの通知", () => {
     expect(reply["storage_acknowledged"]).toBe("stop");
   });
 
-  it("macOS の許可の待ちは、待ち始めに 1 回だけ知らせ、載らない回は前の値を保ち、許可されたら消える（#1907）", async () => {
+  it("前の版の nd ランタイムが macOS の許可の待ちを送っても、ハートビートを受け、知らせず、送った出来事は記録に残す（#1912）", async () => {
     const e = await newEnv();
-    const beat = pc(e);
-    await beat({ docker_settings_blocked: false });
-    expect(noticeKinds(e)).toEqual([]);
-    await beat({ docker_settings_blocked: true }, NOW + MIN);
-    // 起き直した直後は載らない
-    await beat({}, NOW + 2 * MIN);
-    await beat({ docker_settings_blocked: true }, NOW + 24 * 60 * MIN);
-    expect(noticesOf(e)).toEqual([expect.objectContaining({ user_id: OWNER, target_id: MCH, storage: expect.objectContaining({ notice: "docker_settings_blocked", machine_name: "acme-pc" }) })]);
-    expect(machineRowNow(e)).toMatchObject({ docker_settings_blocked: true });
-    await beat({ docker_settings_blocked: false }, NOW + 25 * 60 * MIN);
-    expect(machineRowNow(e)).toMatchObject({ docker_settings_blocked: false });
+    const line = { type: "os_notice", at: new Date(NOW).toISOString(), notice: "docker_settings_blocked", result: "shown" };
+    await pc(e)({ docker_settings_blocked: true, storage_log: [line] });
+    expect(noticesOf(e)).toEqual([]);
+    expect(machineRowNow(e)).not.toHaveProperty("docker_settings_blocked");
+    expect(recordsOf(e)).toEqual([expect.objectContaining({ source: "machine", lines: [line] })]);
   });
 
   it("予備タンクが無いことは、段階が平常でも停止と同じに知らせる", async () => {

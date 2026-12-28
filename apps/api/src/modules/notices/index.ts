@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { DIGEST_HOURS_DEFAULT, digestHoursOf, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
+import { FEATURE_DISABLED, NOTICE_FLAGS } from "@nd-factory/contracts/feature-flags";
+import { digestHoursOf, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -7,7 +8,7 @@ import { newId } from "@nd-factory/core/ids";
 import type { ProjectModuleDeps } from "../projects/index.ts";
 import { load, type Loaded, parsed, personOf } from "../projects/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
-import { destinationsOf, languageOf, stateAfter, userPk } from "./deliver.ts";
+import { destinationsOf, languageOf, type NoticeFlags, noticeOn, receivingOf, stateAfter, userPk } from "./deliver.ts";
 import type { SecretStore } from "./secrets.ts";
 import type { Sender } from "./send.ts";
 
@@ -16,6 +17,7 @@ import type { Sender } from "./send.ts";
 export type NoticeModuleDeps = Pick<ProjectModuleDeps, "visibleProjects"> & {
   readonly webOrigin: string;
   readonly send: Sender;
+  readonly flags: NoticeFlags;
   readonly secrets: SecretStore;
   // 通知先の秘密の名前の頭
   readonly secretPrefix: string;
@@ -65,23 +67,23 @@ const listHandler =
 const markReadHandler =
   (deps: NoticeModuleDeps): Handler =>
   async (raw, ctx) => {
-    const { notice_id } = raw as { readonly notice_id: string };
+    const { notice_id, via } = raw as { readonly notice_id: string; readonly via?: DestinationRow["kind"] };
     const [read] = await newestNotices(ctx.db, personOf(ctx), (row) => row.notice_id === notice_id, 1);
     if (read === undefined || !(await deps.visibleProjects(ctx.principal)).some((id) => id === read.row.project_id)) return NOT_FOUND;
     if (read.row.read_at !== undefined) return done({ notice_id, read_at: read.row.read_at });
     const read_at = ctx.clock.iso();
-    return done({ notice_id, read_at }, [replaceRead({ table: "notices", codec: noticeCodec, read, next: { ...read.row, read_at }, onConflict: "rebuild" })]);
+    const marked = done({ notice_id, read_at }, [replaceRead({ table: "notices", codec: noticeCodec, read, next: { ...read.row, read_at }, onConflict: "rebuild" })]);
+    // 通知から開いて初めて読んだときだけ、その通知を使ったと残す。読み直しでは残さない
+    return via === undefined ? marked : { ...marked, auditFeature: NOTICE_FLAGS[via] };
   };
 
-const targetView = ({ destination_id, kind, last4, fingerprint, state, show_details, digest, digest_hours, created_at }: DestinationRow) => ({
+const targetView = ({ destination_id, kind, last4, fingerprint, state, created_at, ...row }: DestinationRow) => ({
   destination_id,
   kind,
   last4,
   fingerprint,
   state,
-  show_details: show_details ?? false,
-  digest: digest ?? false,
-  digest_hours: digest_hours ?? [...DIGEST_HOURS_DEFAULT],
+  ...receivingOf(row),
   created_at,
 });
 
@@ -130,7 +132,7 @@ const updateHandler: Handler = async (raw, ctx) => {
   return read === null ? NOT_FOUND : withSettings(read, { ...settings, ...(digest_hours === undefined ? {} : { digest_hours: digestHoursOf(digest_hours) }) });
 };
 
-// 止まった通知先にも送る。届けば送れる状態へ戻す
+// 止まった通知先にも送る。届けば送れる状態へ戻す。本人にトグルが Off なら、送らずに 404 feature_disabled で断る
 const testHandler =
   (deps: NoticeModuleDeps): Handler =>
   async (raw, ctx) => {
@@ -138,6 +140,7 @@ const testHandler =
     const user = personOf(ctx);
     const read = await loadDestination(ctx.db, user, destination_id);
     if (read === null) return NOT_FOUND;
+    if (!(await noticeOn(deps.flags, read.row))) return { result: failed(FEATURE_DISABLED.status, FEATURE_DISABLED.code), writes: [] };
     const language = await languageOf(ctx.db, user);
     if (!(await ctx.checkRequester())) return { result: failed(409, "state_mismatch"), writes: [] };
     const result = await deps.send(read.row, { kind: "test", url: `${deps.webOrigin}/me`, tag: destination_id }, language);

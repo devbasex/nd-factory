@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { delegation, human, INC, issue, MCH, MEMBER, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, TEAM, world } from "./world.ts";
 
-// 共有文書の置き場を決める（docs/nd-factory/detail/users-and-teams.md の「共有文書の置き場」）。振り分け・認可・本物のハンドラーを、偽の表と偽の GitHub の上で動かす
+// 共有文書の置き場を決める（docs/nd-factory/detail/projects.md の「共有文書の置き場」）。振り分け・認可・本物のハンドラーを、偽の表と偽の GitHub の上で動かす
 
 const AT = "2026-12-01T00:00:00.000Z";
 const SHARED = "acme/Shared";

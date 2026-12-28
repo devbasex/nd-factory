@@ -7,13 +7,13 @@ import { useNoticeHeight } from "../../ui/notice-height.ts";
 import { useWriter } from "../shared/use-writer.ts";
 import { isAsked, unitsOf } from "./chunks.ts";
 import { stateKindOf, timeOf } from "./group-sessions.ts";
-import { machineBlock } from "./new-session.ts";
+import { startBlock } from "./new-session.ts";
 import { type SessionFeed, SessionFeedContext } from "./session-feed.ts";
 import { containerKey } from "./session-list.ts";
 import { useSessionName } from "./session-nav.tsx";
 
 // 開始のページで元のセッションを選んだ後の、今作った空のセッションの片付け（docs/nd-factory/detail/web-screens.md の「空のセッションの片付け」）。
-// 元のセッションの再開に数分かかり、その間に画面を移れるので、枠に 1 つだけ置く。未保存の変更は、マシンの nd ランタイムが数えて止める
+// 元のセッションの再開に数分かかり、その間にページを移れるので、枠に 1 つだけ置く。未保存の変更は、マシンの nd ランタイムが数えて止める
 
 type ContainerRow = ListRow<"session_containers.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -74,8 +74,8 @@ async function judge(client: Client, feed: SessionFeed, { empty, target }: Job):
   if (row.unsaved !== null) return { kind: "keep", why: unsavedWhy(row) };
   const machine = feed.machines.find((m) => m.machine_id === row.machine_id);
   const talks = feed.rows.flatMap((listed) => [...listed.earlier, listed.row]).filter((talk) => talk.agent_id === null && isAt(empty)({ machine_id: talk.machine_id, session_id: talk.container_id as Place["session_id"] }));
-  // マシンとつながっていなければ、届いた会話が最後までか分からない
-  if (machine === undefined || machineBlock(machine, null, "unknown") !== null || talks.length === 0) return { kind: "keep", why: "unchecked" };
+  // マシンとつながっていないか、休ませていれば（会話の収集も止まる）、届いた会話が最後までか分からない
+  if (machine === undefined || startBlock(machine, null, "unknown") !== null || talks.length === 0) return { kind: "keep", why: "unchecked" };
   for (const talk of talks) {
     const why = await askedIn(client, talk);
     if (why !== null) return { kind: "keep", why };
@@ -146,7 +146,7 @@ export function useSessionCleanup(client: Client, io: ScreenIo, feed: SessionFee
   return useMemo(() => ({ kept, discard, cancel, dismiss }), [kept, discard, cancel, dismiss]);
 }
 
-/** 空のセッションを残したことの知らせ。どの画面へ移っていても読めるよう、枠に出す */
+/** 空のセッションを残したことの知らせ。どのページへ移っていても読めるよう、枠に出す */
 export function SessionKeptNotice() {
   const { kept } = useContext(SessionCleanupContext);
   return kept.length === 0 ? null : <KeptNotice />;

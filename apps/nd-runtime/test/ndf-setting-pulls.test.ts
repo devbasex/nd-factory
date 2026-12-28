@@ -25,7 +25,7 @@ const setup = (reply: CommandResult | Error) => {
       return state.reply;
     },
     argsOf: async () => (command) => command,
-    runner: async () => async (command) => (command === "schema" ? answer([definition("sample.limit"), definition("sample.hook", { class: "command" }), definition("sample.pc", { scopes: ["pc"] })]) : answer([])),
+    runner: async () => async (command) => (command === "schema" ? answer([definition("sample.limit"), definition("sample.hook", { class: "command" }), definition("sample.pc", { scopes: ["pc"] }), definition("sample.map", { type: "object", maximum: undefined })]) : answer([])),
     now: () => at.ms,
     onResult: () => undefined,
     onProblem: () => undefined,
@@ -44,6 +44,17 @@ describe("createNdfSettingPulls", () => {
     expect(results).toEqual([{ change_id: ID, state: "open", number: 42, conflicts: [], problem: null, text: "" }]);
     s.pulls.sent(results);
     expect(s.pulls.results()).toEqual([]);
+  });
+
+  it(".ndf/ の用意は、定義を読まずに settings-prepare で打つ。失敗の理由の秘密の形は伏せる", async () => {
+    const s = setup(said("open", 42));
+    await s.accept([pull({ changes: [], prepare: true })]);
+    expect(s.calls.map((c) => c.command)).toEqual(["settings-prepare acme/web nd-factory/ndf-prepare-0000000000a1"]);
+    expect(s.pulls.results()).toMatchObject([{ change_id: ID, state: "open", number: 42 }]);
+    const refused = setup(fails(21, `測れない ${SECRET}`));
+    await refused.accept([pull({ changes: [], prepare: true })]);
+    expect(refused.pulls.results()).toMatchObject([{ state: "failed", problem: "setting_refused" }]);
+    expect(JSON.stringify(refused.pulls.results())).not.toContain(SECRET);
   });
 
   it("番号のある変更は、状態だけを読む。読めなければ結果を出さない", async () => {
@@ -77,6 +88,7 @@ describe("createNdfSettingPulls", () => {
     ["使用しないチーム", pull(), [], "repo_not_allowed"],
     ["実行を決めるキー", pull({ changes: [{ key: "sample.hook", value: "1", expected: null }] }), [TEAM], "setting_refused"],
     ["リポジトリに置けないキー", pull({ changes: [{ key: "sample.pc", value: "1", expected: null }] }), [TEAM], "setting_refused"],
+    ["値がオブジェクトのキー", pull({ changes: [{ key: "sample.map", value: '{"acme/api":{}}', expected: null }] }), [TEAM], "setting_refused"],
     ["範囲の外の値", pull({ changes: [{ key: "sample.limit", value: "10", expected: null }] }), [TEAM], "setting_refused"],
   ])("サーバーから届いても、%sの変更は打たない", async (_name, given, teams, problem) => {
     const s = setup(said("open", 42));

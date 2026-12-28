@@ -45,7 +45,7 @@ function open(container: Row = containerRow()) {
 
 const nameButton = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('h1 [data-part="head-name"]');
 const field = (host: HTMLElement) => host.querySelector<HTMLInputElement>('h1 input[data-part="rename"]');
-// 送った結果が画面に出るまで、少しずつ進める
+// 送った結果がフロントに出るまで、少しずつ進める
 async function until(check: () => void): Promise<void> {
   for (let i = 0; i < 50; i++) {
     await act(async () => {

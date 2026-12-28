@@ -6,6 +6,7 @@
   "automerge": true,
   "automergeType": "pr",
   "platformAutomerge": false,
+  "rebaseWhen": "conflicted",
   "packageRules": [
     {
       "description": "npm のライブラリは扱わない（Issue #1364 の対象外）",
@@ -33,11 +34,6 @@
       "description": "Playwright のイメージのタグ（v1.2.3-noble）の版と、OS の名前",
       "matchPackageNames": ["mcr.microsoft.com/playwright"],
       "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-(?<compatibility>[a-z]+)$"
-    },
-    {
-      "description": "PostgreSQL のメジャー版は、本番の Aurora（infra/lib/progress-db.ts）に合わせる。同じタグの新しい要約値だけを上げる",
-      "matchPackageNames": ["public.ecr.aws/docker/library/postgres"],
-      "allowedVersions": "/^16$/"
     },
     {
       "description": "Node.js のメジャー版は、Lambda の実行環境（infra/lib/node-function.ts の Runtime.NODEJS_*）に合わせる",
@@ -70,7 +66,7 @@
     },
     {
       "customType": "regex",
-      "description": "ワークフローの、要約値で固定したイメージ（services・container・docker run）",
+      "description": "要約値で固定したイメージ（ワークフローの container）",
       "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
       "matchStrings": ["(?<depName>[a-z0-9.-]+(?:/[a-z0-9._-]+)+):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[0-9a-f]{64})"],
       "datasourceTemplate": "docker"
@@ -97,6 +93,15 @@
       "matchStrings": ["ref: (?<currentDigest>[0-9a-f]{40}) # (?<currentValue>ndf--v[0-9.]+)"],
       "datasourceTemplate": "github-tags",
       "depNameTemplate": "devbasex/ai-plugins"
+    },
+    {
+      "customType": "regex",
+      "description": "ヘルプに載せる NDF の文書（配布のタグと、それが指すコミット）。契約を照らす NDF の Pull Request が検査で止まっても上がるよう、依存の名前を分けて別の Pull Request にする（docs/nd-factory/help.md の「NDF の文書のバージョン」）",
+      "managerFilePatterns": ["/^docs/nd-factory/help-page\\.json$/"],
+      "matchStrings": ["\"commit\": \"(?<currentDigest>[0-9a-f]{40})\",\\s*\"tag\": \"(?<currentValue>ndf--v[0-9.]+)\""],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "ndf-help-docs",
+      "packageNameTemplate": "devbasex/ai-plugins"
     }
   ]
 }

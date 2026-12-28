@@ -1,0 +1,49 @@
+{
+  "local": {
+    "status": {
+      "label": "Session status",
+      "effort": "effort {{effort}}",
+      "context": "Context",
+      "limit5h": "5 hours {{used}}%",
+      "limit7d": "7 days {{used}}%",
+      "note": " (caution)",
+      "warn": " (warning)",
+      "reached": " (limit)",
+      "updatedAt": "Updated {{at}}",
+      "staleAt": "Value from {{at}}",
+      "stale": "(old value)",
+      "details": "Details",
+      "version": "Claude Code {{version}}",
+      "ndfVersion": "NDF {{version}}",
+      "account": "Account {{account}}"
+    },
+    "contextLimit": {
+      "title": "At the size limit. Not a malfunction ({{used}})",
+      "relayed": "Waiting to switch to a new conversation. It switches automatically once the handover is done, and you can continue on this screen. Until then, Claude may be unable to do anything else.",
+      "other": "You can continue in a new conversation. If it runs under \"ndf relay\", it switches automatically once the handover is done. Otherwise, paste the handover block that Claude shows last into a new conversation.",
+      "waiting_one": "Waiting for {{count}} background task to finish.",
+      "waiting_other": "Waiting for {{count}} background tasks to finish.",
+      "runs": " Running ndf run: {{runs}}"
+    },
+    "activity": {
+      "moving": "Working",
+      "thinking": "Thinking…",
+      "tool": "Running {{name}}…",
+      "works_one": "{{count}} task",
+      "works_other": "{{count}} tasks",
+      "alsoWorks_one": "{{count}} in the background",
+      "alsoWorks_other": "{{count}} in the background",
+      "timeTokens": "{{time}} · ↓ {{tokens}} tokens",
+      "facts": "({{facts}})",
+      "separator": " · ",
+      "asking": "Waiting for your answer",
+      "disconnected": "Disconnected. Last update received {{at}}",
+      "say": {
+        "working": "Claude is working",
+        "background": "Working in the background",
+        "disconnected": "Disconnected",
+        "done": "Finished working"
+      }
+    }
+  }
+}

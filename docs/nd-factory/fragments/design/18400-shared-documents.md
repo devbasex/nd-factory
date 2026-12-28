@@ -1,1 +1,1 @@
-| 共有文書 | [shared-documents.md](shared-documents.md)・[detail/documents.md](detail/documents.md#共有文書)・[detail/session-containers.md](detail/session-containers.md#共有文書を出す)・[mock/](mock/documents/README.md) |
+| 共有文書 | [shared-documents.md](shared-documents.md)・[detail/documents.md](detail/documents.md#共有文書)・[detail/session-containers.md](detail/session-claude.md#共有文書を出す)・[mock/](mock/documents/README.md) |

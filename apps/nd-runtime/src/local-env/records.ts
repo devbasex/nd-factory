@@ -1,0 +1,44 @@
+import { join } from "node:path";
+import { idOf } from "@nd-factory/contracts/ids";
+import { localEnvName, localEnvStatus } from "@nd-factory/contracts/rows/local/local-envs";
+import { z } from "zod";
+import { readTextOrNull, writeSmall } from "../state.ts";
+
+// 検証環境ごとの覚え書き（状態ディレクトリの `local-envs.json`）。Docker から読めないことだけを持つ。受付の合言葉は書かない
+
+const RECORDS_FILE = "local-envs.json";
+
+const time = z.int().min(0);
+export const localEnvRecord = z.object({
+  name: localEnvName,
+  project_id: idOf("prj"),
+  /** starting のまま残っていたら、起こす途中で nd ランタイムが終わった */
+  phase: z.enum(["starting", "running", "stopped", "failed"]),
+  /** 止まっているときだけ入る */
+  reason: localEnvStatus.shape.reason,
+  /** 最後に検査を通った環境定義。まだ無ければ null */
+  definition: z.unknown(),
+  /** 最後に起こし始めた時刻 */
+  started_at: time,
+  /** 最後に使った時刻 */
+  used_at: time,
+  /** 起こした受付の、Docker が持つ起きた時刻。再起動の見分けに使う */
+  gate_started_at: z.string().nullable(),
+  code_at: time.nullable(),
+  memory_mb: localEnvStatus.shape.memory_mb,
+});
+export type LocalEnvStatus = z.infer<typeof localEnvStatus>;
+export type LocalEnvRecord = z.infer<typeof localEnvRecord>;
+
+/** 無いか読めなければ空にする */
+export async function readLocalEnvRecords(dir: string): Promise<readonly LocalEnvRecord[]> {
+  const text = await readTextOrNull(join(dir, RECORDS_FILE));
+  try {
+    return text === null ? [] : z.array(localEnvRecord).parse(JSON.parse(text));
+  } catch {
+    return [];
+  }
+}
+
+/** 満杯などで書けなければ偽を返す */
+export const writeLocalEnvRecords = async (dir: string, records: readonly LocalEnvRecord[]): Promise<boolean> => await writeSmall(join(dir, RECORDS_FILE), `${JSON.stringify(records)}\n`);

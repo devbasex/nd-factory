@@ -9,12 +9,13 @@ import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { openModal } from "../ui/open-modal.ts";
 import { TextField } from "../ui/text-field.tsx";
+import { RunOnMachine } from "./shared/run-on-machine.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
 
-// 前の手順（init・register・install）で登録する R20 の中身と、R19 の更新の手順（machines.md の「登録とマシンの確認」）
+// 前の手順（init・register・install）で登録する R20 の中身と、R19 の更新の手順（machine-setup.md の「登録とマシンの確認」）
 
 // 登録の手順で打つコマンド
 const VERIFY_COMMANDS = [
@@ -24,7 +25,7 @@ const VERIFY_COMMANDS = [
 const INIT_COMMAND = "node nd-runtime.mjs init";
 const INSTALL_COMMAND = "node nd-runtime.mjs install";
 
-/** 発行の結果。token は、受け取れなかったか、画面を読み直して消えていれば null */
+/** 発行の結果。token は、受け取れなかったか、ページを読み直して消えていれば null */
 type Registered = { token: string | null; command: string };
 
 type Download = ListRow<"machine_downloads.list">;
@@ -135,7 +136,7 @@ export function LegacyRegister({ client, io, download, step, onStep }: LegacyReg
 }
 
 /** 更新の手順（配布物の取得・照合と install）。R19 の動作環境の項目から開く */
-export function UpdateMachineDialog({ client, io, onClose }: { client: RouteClient<"R19">; io: ScreenIo; onClose: () => void }) {
+export function UpdateMachineDialog({ machine, client, io, onClose }: { machine: ListRow<"machines.list">; client: RouteClient<"R19">; io: ScreenIo; onClose: () => void }) {
   const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
@@ -156,6 +157,7 @@ export function UpdateMachineDialog({ client, io, onClose }: { client: RouteClie
   if (download !== undefined) {
     body = (
       <>
+        <RunOnMachine machine={machine} />
         <DownloadStep download={download} />
         <Command label={t("screens.me.register.update")} text={INSTALL_COMMAND} />
       </>

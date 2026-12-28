@@ -2,7 +2,7 @@ import { IDEMPOTENCY_TTL_SECONDS, keepsAccessReason, type OperationDef, PROJECT_
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
-import type { CallOptions, RouteClient, ScreenIo } from "../../app/operations.ts";
+import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import type { ApiReply, SessionOwner } from "../../offline/api-transport.ts";
 import { WITHDRAW } from "../../offline/conversation.ts";
@@ -10,17 +10,17 @@ import { lockNameOf } from "../../offline/direct-records.ts";
 import { buildItem } from "../../offline/item-build.ts";
 import { missingChecks, operationClassOf } from "../../offline/operation-classes.ts";
 import type { Draft, HeldCheck } from "../../offline/outbox.ts";
-import { checkDeadline } from "../../offline/resend-time.ts";
 import { retryUntilFrom } from "../../offline/send-wait.ts";
 import type { ReadTicket } from "../../offline/sync.ts";
 import type { RouteId } from "../../routes/route-table.ts";
 import { type Found, type ListWords, pressCheckOf } from "./press-check.ts";
-import { handleAuthReply, type MemoryHold } from "./read.ts";
+import type { MemoryHold } from "./read.ts";
+import { type Caller, callerOf, classifyDirect, type DirectVerdict, type ItemResult, send, type SendPort, sendTimed } from "./write-send.ts";
 
-// 画面の書き込み（#28 の詳細設計の「書き込み」）。入力の検査を通った値から共通の組み立てでアイテムを組み、
+// フロントの書き込み（#28 の詳細設計の「書き込み」）。入力の検査を通った値から共通の組み立てでアイテムを組み、
 // 操作の 3 つの区分に従って送る列・確定待ち・直の送信へ分ける。直の送信の結果は、確定した・確定していない・
 // 確定したか分からないの 3 つに分け、分からないときは同じアイテムと同じ冪等キーで送り直す。
-// 確定したか分からない送信は、初回の送信の前に記録を作り、画面を離れても引き継ぐ
+// 確定したか分からない送信は、初回の送信の前に記録を作り、ページを離れても引き継ぐ
 
 // 送り直しの回数の上限
 /** @internal */
@@ -32,72 +32,6 @@ const RESEND_MAX_MS = 16_000;
 /** @internal */
 export const BLIND_KEY = "nd-direct-blind";
 const KEY_TTL_MS = IDEMPOTENCY_TTL_SECONDS * 1000;
-// 認証の取り直しの後に、同じ送信を送り直す回数
-const AUTH_RETRY = 1;
-// 送り直し 1 回あたりの時刻の読み出しの回数（時刻の新しさの照合で送らなかったときに 1 度読み直す）
-const TIME_READS = 2;
-
-type ItemResult = { ok: true; item?: unknown } | { ok: false; status: number; reason: string };
-
-// ---- 応答の分け方 ----
-
-// 直の送信の応答の分け方。scope は拒否がアイテムか要求全体か。next は確定したか分からないときの続け方
-// （again は間を空けて送り直す、wait は Retry-After まで待って送り直す、stop は送り直しをやめて読み直す）
-/** @internal */
-export type DirectVerdict =
-  | { kind: "confirmed"; item: Record<string, unknown> }
-  | { kind: "rejected"; scope: "item" | "request"; status: number; reason: string; retryAfter: string | null }
-  | {
-      kind: "unknown";
-      next: "again" | "wait" | "stop";
-      resent: boolean;
-      scope: "item" | "request" | "none";
-      status: number | null;
-      reason: string | null;
-      retryAfter: string | null;
-      date: string | null;
-    }
-  | { kind: "auth" };
-
-const REJECTABLE = new Set([400, 403, 404, 409, 422]);
-
-/** @internal */
-export function classifyDirect(reply: Exclude<ApiReply, { kind: "aborted" }>, resent: boolean): DirectVerdict {
-  const unknown = (next: "again" | "wait" | "stop", scope: "item" | "request" | "none", status: number | null, reason: string | null) =>
-    ({
-      kind: "unknown",
-      next,
-      resent,
-      scope,
-      status,
-      reason,
-      retryAfter: reply.kind === "response" ? reply.retryAfter : null,
-      date: reply.kind === "response" ? reply.date : null,
-    }) as const;
-  if (reply.kind === "network") return unknown("again", "none", null, null);
-  const { result } = reply;
-  if (!result.ok) {
-    if (reply.status === 401) return { kind: "auth" };
-    if (reply.status === 429) {
-      return resent
-        ? unknown("wait", "request", 429, result.reason)
-        : { kind: "rejected", scope: "request", status: 429, reason: result.reason, retryAfter: reply.retryAfter };
-    }
-    // HTTP 200 の response_invalid（status 0）と 5xx は、サーバーで済んだかを確かめられない
-    if (result.status === 0 || reply.status >= 500 || result.status >= 500) return unknown("again", "request", result.status, result.reason);
-    if (resent) return unknown("stop", "request", result.status, result.reason);
-    return { kind: "rejected", scope: "request", status: result.status, reason: result.reason, retryAfter: reply.retryAfter };
-  }
-  const item = result.results[0] as ItemResult | undefined;
-  if (item === undefined) return unknown("again", "none", null, null);
-  if (item.ok) return { kind: "confirmed", item: item as Record<string, unknown> };
-  if (item.reason === "in_progress") return unknown("again", "item", item.status, item.reason);
-  if (!REJECTABLE.has(item.status)) return unknown("again", "item", item.status, item.reason);
-  // 送り直しには今の認可が掛かるので、送り直しの拒否は 1 回目の結果を示さない
-  if (resent) return unknown("stop", "item", item.status, item.reason);
-  return { kind: "rejected", scope: "item", status: item.status, reason: item.reason, retryAfter: null };
-}
-
 // 権限の喪失を示し得る拒否のとき、失効の処理へ渡すプロジェクトの ID。プロジェクトに属する操作のアイテムの 404 と、
 // 権限の喪失を示さない印の無い理由のアイテムの 403 だけが当たる。初回と送り直しの両方に当てる
 /** @internal */
@@ -116,7 +50,7 @@ export function deniedProjectOf(
 }
 
 // 同じキーの送り直しの応答が「未適用の終了」（アイテムの 409 で、理由が in_progress でない）か。
-// 判定はここ 1 か所に置き、judgeReread と画面の確定のボタンの判定はこれだけを使う
+// 判定はここ 1 か所に置き、judgeReread とフロントの確定のボタンの判定はこれだけを使う
 /** @internal */
 export function isUnappliedEnd(lastReply: DirectVerdict | null): boolean {
   return (
@@ -232,8 +166,8 @@ export function judgeReread(op: string, sent: Row, lastReply: DirectVerdict | nu
   return "unknown";
 }
 
-// 判断できないときに、画面で確かめる場所
-const CHECK_AT: Readonly<Record<string, RouteId>> = { "projects.archive": "R9" };
+// 判断できないときに、フロントで確かめる場所
+const CHECK_AT: Readonly<Record<string, RouteId>> = { "projects.archive": "R28" };
 
 // ---- 待ち ----
 
@@ -246,7 +180,7 @@ export function resendWaitMs(attempt: number, reply: ApiReply, wallNow: number):
   return Math.min(RESEND_BASE_MS * 2 ** Math.max(0, attempt - 1), RESEND_MAX_MS);
 }
 
-// 待ち終えたら真、画面を離れて止めたら偽
+// 待ち終えたら真、ページを離れて止めたら偽
 const sleepFor = (ms: number, signal?: AbortSignal): Promise<boolean> =>
   new Promise((resolve) => {
     if (signal?.aborted === true) return resolve(false);
@@ -289,7 +223,7 @@ export type UnconfirmedWrite = {
 // 確認と登録は、保留の件を書く排他ロックの中で 1 つのトランザクションで行う。anew は新しいキーで始め直す件で、
 // 残った件と並べて置く。session はこのタブのセッションが端末の持ち主に合わない。
 // denied は残った件のプロジェクトを今の権限で見られない（中身を返さない）。
-// 端末側の実装は offline/direct-records.ts で、画面は ScreenIo.device.records をそのまま渡す
+// 端末側の実装は offline/direct-records.ts で、フロントは ScreenIo.device.records をそのまま渡す
 export type DirectRecords = {
   claim(
     write: UnconfirmedWrite,
@@ -318,7 +252,7 @@ export type UnconfirmedStore = {
   settle(claim: Claim): Promise<void>;
   // 照合の値を持たない冪等キーつきの操作の通常の確定を出さない間は真
   blinded(): boolean;
-  // 画面を離れた。端末のデータベースの記録は残し、このタブのロックを放す
+  // ページを離れた。端末のデータベースの記録は残し、このタブのロックを放す
   leave(): Promise<void>;
 };
 
@@ -475,8 +409,9 @@ export function createUnconfirmedStore(d: UnconfirmedStoreDeps): UnconfirmedStor
 // ---- 書き込み ----
 
 // 冪等キーを持たないが、繰り返し送っても結果が増えない操作。会話の項目の取り下げは、渡す前で取り下げ前の項目にだけ
-// 掛かる（docs/nd-factory/detail/organizer.md の「会話」）。結果が分からなくても記録を残さず、押し直せるようにする
-const REPEATABLE: ReadonlySet<string> = new Set([WITHDRAW]);
+// 掛かる（docs/nd-factory/detail/organizer.md の「会話」）。シークレット・プロジェクトの名前・共有文書の置き場・クラウドの連携の変更は
+// 見ていた版が今の版のときだけ掛かり、結果はすぐ保存の部品（instant-save.tsx）が読み直して確かめる。結果が分からなくても記録を残さず、押し直せるようにする
+const REPEATABLE: ReadonlySet<string> = new Set([WITHDRAW, "secrets.update", "projects.update", "shared_document_places.update", "cloud_federations.update"]);
 
 export type WriteOutcome =
   // item は createOperationClient が検証した成功のアイテム。tokenLost は 1 度だけ返す値を受け取れなかった
@@ -488,13 +423,13 @@ export type WriteOutcome =
   | { kind: "pending" }
   | { kind: "offline" }
   | { kind: "aborted" }
-  // 組んだアイテムが形に外れたか、照合の値がそろわない。画面の誤りなので共通のエラーを出す
+  // 組んだアイテムが形に外れたか、照合の値がそろわない。フロントの誤りなので共通のエラーを出す
   | { kind: "failed" }
   // 別のタブが同じ操作の結果を確かめている
   | { kind: "busy" }
   // 同じ操作と対象に残った件がある。新しく組まず、残った件の「確かめ直す」を主の操作にする
   | { kind: "resume"; pending: UnconfirmedWrite }
-  // 照合できない間に、画面が確かめても送ってよいと決められなかった。聞いてから startAnew で送る
+  // 照合できない間に、フロントが確かめても送ってよいと決められなかった。聞いてから startAnew で送る
   | { kind: "ask"; ask: PressAsk };
 
 // 照合できない間の押下で、人に聞く中身（press-check.ts）。found は同じ名前や宛先のものがある、unreadable は一覧を読み直せない、
@@ -507,7 +442,7 @@ export type PressAsk =
 export type SubmitContext = {
   // ルートの ID（アイテムの項目の名前と値）
   ids: Record<string, string>;
-  // 確定を押した時点に画面が表示していた照合の値
+  // 確定を押した時点にフロントが表示していた照合の値
   check?: Record<string, string | number | null>;
   // 割り当ての受け入れの、押した時点の受け入れ先
   transfer?: { teamId: string; transferId: string };
@@ -533,13 +468,10 @@ export type WriterOptions = {
   frame?: RouteClient<"frame">;
   ops?: readonly OperationDef[];
   perfNow?: () => number;
-  // 画面を離れたら待ちと送り直しを止める
+  // ページを離れたら待ちと送り直しを止める
   signal?: AbortSignal;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<boolean>;
 };
-
-type Caller = (name: string, items: readonly unknown[], options?: CallOptions) => Promise<ApiReply>;
-const callerOf = (client: unknown): Caller => (client as { call: Caller }).call.bind(client);
 
 // 記録の対象。ルートの ID を名前の順に並べた JSON で、startAnew がルートの ID へ戻す
 const targetOf = (ids: Record<string, string>) => JSON.stringify(Object.keys(ids).sort().map((k) => [k, ids[k]]));
@@ -596,228 +528,214 @@ function sentAtOf(reply: Exclude<ApiReply, { kind: "aborted" }>, apiNow: number 
   return Number.isNaN(date) ? apiNow : date;
 }
 
+// 書き込みの各段が使うもの。frame は枠の操作を送る口で、枠のクライアントが無ければ null
+type WriteTools = SendPort & {
+  readonly options: WriterOptions;
+  readonly store: UnconfirmedStore;
+  readonly signal: AbortSignal | undefined;
+  readonly sleep: NonNullable<WriterOptions["sleep"]>;
+  readonly frameClient: RouteClient<"frame"> | null;
+  readonly frame: Caller | null;
+};
+
+// 送っている 1 件。ticket は送信を始めた時点の番号で、端末のデータを使えなければ null
+type Sending = { readonly owner: SessionOwner; readonly def: OperationDef; readonly claim: Claim; readonly item: Row; readonly ticket: ReadTicket | null };
+
+const beginRead = async ({ device }: ScreenIo): Promise<ReadTicket | null> => (device === null ? null : device.begin());
+
+// ページを離れたか、送った後にセッションが替わった。待ちと送り直しと読み直しを止める
+const isAway = async ({ io, signal }: WriteTools, owner: SessionOwner): Promise<boolean> => signal?.aborted === true || !(await io.auth.isCurrent(owner));
+
+function toolsOf(client: unknown, io: ScreenIo, options: WriterOptions): WriteTools {
+  const frameClient = options.frame ?? io.frame ?? null;
+  return {
+    call: callerOf(client),
+    io,
+    returnTo: options.returnTo,
+    perfNow: options.perfNow ?? (() => performance.now()),
+    options,
+    store: options.store,
+    signal: options.signal,
+    sleep: options.sleep ?? sleepFor,
+    frameClient,
+    frame: frameClient === null ? null : callerOf(frameClient),
+  };
+}
+
+// 権限の喪失を示し得る拒否を失効の処理へ渡す。端末のデータを使えるときは送信を始めた時点の番号で deny、
+// 使えないときはメモリの保留
+async function passDenied({ io, options }: WriteTools, { owner, def, item, ticket }: Sending, verdict: DirectVerdict): Promise<void> {
+  const projectId = deniedProjectOf(def, item, verdict, options.routeProjectId ?? null);
+  if (projectId === null || !(await io.auth.isCurrent(owner))) return;
+  if (io.device !== null) {
+    if (ticket !== null) await io.device.deny(ticket, projectId);
+  } else await options.hold?.hold(projectId);
+}
+
+// 対象を読み直す。読めなければ undefined
+async function reread({ call, frame }: WriteTools, pending: UnconfirmedWrite, sent: Row): Promise<unknown> {
+  const rule = REREAD[pending.operation];
+  if (rule === undefined) return undefined;
+  const via = rule.via === "frame" ? frame : call;
+  if (via === null) return undefined;
+  const reply = await via(rule.read, [rule.itemOf(sent)]).catch(() => null);
+  if (reply === null || reply.kind !== "response" || !reply.result.ok) return undefined;
+  const first = reply.result.results[0] as (ItemResult & { items?: unknown[] }) | undefined;
+  if (first === undefined || !first.ok) return undefined;
+  return first.items ?? first.item;
+}
+
+async function stopAndReread(tools: WriteTools, { owner, claim, item }: Sending, pending: UnconfirmedWrite): Promise<WriteOutcome> {
+  const { store, io } = tools;
+  // 記録に残した中身があればそれを、無ければ（秘密の入力）送る中身を、読み直した対象と比べる
+  const sent = pending.item ?? item;
+  const stopped: UnconfirmedWrite = { ...pending, phase: "stopped" };
+  await store.update(claim, stopped);
+  const state = (await isAway(tools, owner)) ? undefined : await reread(tools, stopped, sent);
+  const rule = REREAD[stopped.operation];
+  // 対象が送った中身のとおりに変わっていれば、届いたとして記録を消す（応答だけを失った送信を失敗に見せない）
+  const done = state === undefined ? null : (rule?.delivered?.(state, sent, io.selfName?.() ?? null) ?? null);
+  if (done !== null) {
+    await store.settle(claim);
+    return { kind: "confirmed", item: done };
+  }
+  const row = judgeReread(stopped.operation, sent, stopped.lastReply, state);
+  // 未適用の終了と分かった件は記録を消す。次の押下で新しいキーを作れる
+  if (row === "not_confirmed") await store.settle(claim);
+  // 残す件には、読み直して分かったこと（別の回答・取り下げ・まだ待っている）を添えて、保留の件の一覧に出す
+  const checked = row === "not_confirmed" || rule?.checkedOf === undefined ? undefined : rule.checkedOf(state);
+  const left: UnconfirmedWrite = checked === undefined ? stopped : { ...stopped, checked };
+  if (checked !== undefined) await store.update(claim, left);
+  const checkAt = row === "unknown" ? CHECK_AT[stopped.operation] : undefined;
+  return { kind: "unconfirmed", row, state, pending: left, ...(checkAt === undefined ? {} : { checkAt }) };
+}
+
+function confirmedOutcome(def: OperationDef, verdict: Extract<DirectVerdict, { kind: "confirmed" }>, resent: boolean): WriteOutcome {
+  // 送り直しの成功は、1 度だけ返す値を null にして返る
+  const lost = resent && def.onceOnly.some((path) => path.split(".").reduce<unknown>((v, k) => asRow(v)?.[k], verdict.item) === null);
+  return lost ? { kind: "confirmed", item: verdict.item, tokenLost: true } : { kind: "confirmed", item: verdict.item };
+}
+
+// 同じアイテムと同じキーで送り直す。上限・期限・送り直しをやめる応答で止め、読み直す
+// last は直前の応答で、確かめ直す（recheck）は待たずに 1 回だけ送るので null
+async function resend(tools: WriteTools, sending: Sending, pending: UnconfirmedWrite, last: ApiReply | null, limit: number): Promise<WriteOutcome> {
+  const { store, io, sleep, signal } = tools;
+  const { owner, def, claim, item } = sending;
+  let current = pending;
+  let lastReply = last;
+  for (let attempt = 1; attempt <= limit; attempt++) {
+    if (lastReply !== null && !(await sleep(resendWaitMs(attempt, lastReply, io.clock.epochMs()), signal))) break;
+    if (await isAway(tools, owner)) break;
+    const reply = await sendTimed(tools, def.name, item, current);
+    if (reply === "expired") break;
+    // 送っていないか、サインインへ移った。結果は分からないまま記録を残す
+    if (reply === null || reply.kind === "aborted") {
+      await store.update(claim, { ...current, phase: "stopped" });
+      return { kind: "aborted" };
+    }
+    if (await isAway(tools, owner)) break;
+    lastReply = reply;
+    const verdict = classifyDirect(reply, true);
+    if (verdict.kind === "confirmed") {
+      await store.settle(claim);
+      return confirmedOutcome(def, verdict, true);
+    }
+    current = { ...current, lastReply: verdict };
+    await store.update(claim, current);
+    await passDenied(tools, sending, verdict);
+    if (verdict.kind === "unknown" && verdict.next === "stop") break;
+  }
+  return stopAndReread(tools, sending, current);
+}
+
+// 直に送る。初回の送信の前に記録を登録し、キーを持つ操作だけ初回の前に API の時刻を読む
+async function direct(tools: WriteTools, owner: SessionOwner, def: OperationDef, built: BuiltItem, input: unknown, ctx: SubmitContext, anew: boolean): Promise<WriteOutcome> {
+  const { store, io, options, perfNow } = tools;
+  const pending = unsentWrite(owner, def, built, input, ctx.ids, options.routeProjectId ?? null);
+  const got = await store.claim(pending, { anew });
+  if (got.kind !== "claimed") return unclaimedOutcome(got);
+  const { claim } = got;
+
+  const sending: Sending = { owner, def, claim, item: built.item, ticket: await beginRead(io) };
+  const time = built.idempotencyKey === null ? null : await io.readTime();
+  const sentPerf = perfNow();
+  const reply = await send(tools, def.name, built.item);
+  if (reply === null || reply.kind === "aborted") {
+    await store.release(claim);
+    return { kind: "aborted" } as const;
+  }
+  const verdict = classifyDirect(reply, false);
+  const current: UnconfirmedWrite = { ...pending, sentAt: sentAtOf(reply, time?.apiNow ?? null), sentPerf, lastReply: verdict };
+  if (verdict.kind === "confirmed") {
+    await store.settle(claim);
+    return confirmedOutcome(def, verdict, false);
+  }
+  if (verdict.kind === "rejected") {
+    await store.settle(claim);
+    await passDenied(tools, sending, verdict);
+    return { kind: "rejected", status: verdict.status, reason: verdict.reason, retryAfter: verdict.retryAfter } as const;
+  }
+  if (REPEATABLE.has(def.name)) {
+    await store.settle(claim);
+    return { kind: "unconfirmed", row: "unknown", state: undefined, pending: current } as const;
+  }
+  await store.update(claim, current);
+  // キーを持たない操作は送り直さず、対象を読み直す。セッションが替わっていれば、記録だけを残して止める
+  if (built.idempotencyKey === null || (await isAway(tools, owner))) return stopAndReread(tools, sending, current);
+  ctx.onChecking?.();
+  return resend(tools, sending, current, reply, RESEND_LIMIT);
+}
+
+// 照合できない間の押下を、聞かずに送れるか確かめる。送れるなら null
+async function pressAsk({ io, call, frameClient }: WriteTools, name: string, item: Row): Promise<PressAsk | null> {
+  const check = pressCheckOf(name);
+  switch (check.kind) {
+    case "repeatable":
+      return null;
+    case "ask":
+      // 端末のデータを開いている途中（ほかのタブがサインインのロックを持つ間を含む）は聞かずに送る
+      return io.deviceWaiting?.() === true ? null : { why: "twice", twice: check.twice };
+    case "list": {
+      const found = await check.find({ frame: frameClient, call }, item).catch(() => "unreadable" as const);
+      if (found === null) return null;
+      return found === "unreadable" ? { why: "unreadable", words: check.words } : { why: "found", words: check.words, found };
+    }
+  }
+}
+
+// 端末の送る列に置く。queued は、キャッシュして送る操作か。偽なら確定待ちに置く
+async function pressQueued(device: NonNullable<ScreenIo["device"]>, { routeProjectId = null }: WriterOptions, def: OperationDef, queued: boolean, built: BuiltItem, values: unknown, ctx: SubmitContext): Promise<WriteOutcome> {
+  const { name } = def;
+  if (missingChecks(name, ctx.check).length > 0) return { kind: "failed" };
+  const draft: Draft = {
+    operation: name,
+    targetId: targetIdOf(def, ctx.ids),
+    projectId: ctx.ids[PROJECT_FIELD] ?? routeProjectId,
+    input: values,
+    ...(ctx.check === undefined ? {} : { check: { ...ctx.check } }),
+    ...(ctx.transfer === undefined ? {} : { transfer: ctx.transfer }),
+    item: built.item,
+    localId: built.localId,
+    idempotencyKey: built.idempotencyKey,
+  };
+  const answerTag = await device.press(draft);
+  // 端末に保存できなかった。結果は端末の帯の結果の一覧に出る
+  if (answerTag === null) return { kind: "failed" };
+  return queued ? { kind: "queued", answerTag } : { kind: "pending" };
+}
+
 export function createWriter<R extends RouteId>(client: RouteClient<R>, io: ScreenIo, options: WriterOptions): Writer<R> {
   const ops = options.ops ?? (OPERATIONS as readonly OperationDef[]);
-  const call = callerOf(client);
-  const frameClient = options.frame ?? io.frame ?? null;
-  const frame = frameClient === null ? null : callerOf(frameClient);
-  const perfNow = options.perfNow ?? (() => performance.now());
-  const sleep = options.sleep ?? sleepFor;
-  const { store, signal } = options;
-  const left = () => signal?.aborted === true;
-  // 画面を離れたか、送った後にセッションが替わった。待ちと送り直しと読み直しを止める
-  const away = async (owner: SessionOwner) => left() || !(await io.auth.isCurrent(owner));
+  const tools = toolsOf(client, io, options);
+  const { store } = options;
 
-  // 送り始めたセッションのままのときだけ、結果を画面へ渡す。替わっていれば、成功（token を含む）も失敗も渡さない
+  // 送り始めたセッションのままのときだけ、結果をフロントへ渡す。替わっていれば、成功（token を含む）も失敗も渡さない
   async function forSession(run: (owner: SessionOwner) => Promise<WriteOutcome>): Promise<WriteOutcome> {
     const owner = io.auth.current();
     if (owner === null) return { kind: "aborted" };
     const outcome = await run(owner);
     const answered = outcome.kind === "confirmed" || outcome.kind === "rejected" || outcome.kind === "unconfirmed";
     return answered && !(await io.auth.isCurrent(owner)) ? { kind: "aborted" } : outcome;
-  }
-
-  // 権限の喪失を示し得る拒否を失効の処理へ渡す。端末のデータを使えるときは送信を始めた時点の番号で deny、
-  // 使えないときはメモリの保留
-  async function passDenied(owner: SessionOwner, def: OperationDef, item: Row, verdict: DirectVerdict, ticket: ReadTicket | null) {
-    const projectId = deniedProjectOf(def, item, verdict, options.routeProjectId ?? null);
-    if (projectId === null || !(await io.auth.isCurrent(owner))) return;
-    if (io.device !== null) {
-      if (ticket !== null) await io.device.deny(ticket, projectId);
-    } else await options.hold?.hold(projectId);
-  }
-
-  // 401 を共通の関数で扱い、取り直せたら同じ本文で 1 回だけ送り直す。サインインへ移るか前のセッションなら null
-  async function send(name: string, item: Row, callOptions?: CallOptions): Promise<ApiReply | null> {
-    let reply = await call(name, [item], callOptions);
-    for (let attempt = 0; reply.kind !== "aborted" && classifyDirect(reply, false).kind === "auth"; attempt++) {
-      const handled = await handleAuthReply(reply, io.auth, options.returnTo);
-      if (handled !== "retry" || attempt >= AUTH_RETRY) return null;
-      reply = await call(name, [item], callOptions);
-    }
-    return reply;
-  }
-
-  // 期限の内と確かめてから、時刻の読み出しを始めた時点（timed）を添えて送る。送信の口が時刻の新しさの照合で
-  // 送らなかった（stale-time）ときは、時刻を読み直して 1 度だけ送り直す（send.ts の送る列と同じ回数）。
-  // 期限の外か期限を確かめられなければ expired
-  async function sendTimed(name: string, item: Row, pending: UnconfirmedWrite): Promise<ApiReply | null | "expired"> {
-    let reply: ApiReply | null = null;
-    for (let read = 0; read < TIME_READS; read++) {
-      const time = await io.readTime();
-      const deadline = checkDeadline(
-        { kind: "direct", pressedAt: pending.sentAt ?? 0, pressedFloor: null, sendStarted: true, sentAt: pending.sentAt, sentPerf: pending.sentPerf ?? undefined },
-        time?.apiNow ?? null,
-        io.clock.epochMs(),
-        perfNow(),
-      );
-      if (deadline !== "send" || time === null) return "expired";
-      reply = await send(name, item, { timed: { since: time.since } });
-      if (reply === null || reply.kind !== "aborted" || reply.reason !== "stale-time") return reply;
-    }
-    return reply;
-  }
-
-  // 対象を読み直す。読めなければ undefined
-  async function reread(pending: UnconfirmedWrite, sent: Row): Promise<unknown> {
-    const rule = REREAD[pending.operation];
-    if (rule === undefined) return undefined;
-    const via = rule.via === "frame" ? frame : call;
-    if (via === null) return undefined;
-    const reply = await via(rule.read, [rule.itemOf(sent)]).catch(() => null);
-    if (reply === null || reply.kind !== "response" || !reply.result.ok) return undefined;
-    const first = reply.result.results[0] as (ItemResult & { items?: unknown[] }) | undefined;
-    if (first === undefined || !first.ok) return undefined;
-    return first.items ?? first.item;
-  }
-
-  async function stopAndReread(owner: SessionOwner, claim: Claim, pending: UnconfirmedWrite, sent: Row): Promise<WriteOutcome> {
-    const stopped: UnconfirmedWrite = { ...pending, phase: "stopped" };
-    await store.update(claim, stopped);
-    const state = (await away(owner)) ? undefined : await reread(stopped, sent);
-    const rule = REREAD[stopped.operation];
-    // 対象が送った中身のとおりに変わっていれば、届いたとして記録を消す（応答だけを失った送信を失敗に見せない）
-    const done = state === undefined ? null : (rule?.delivered?.(state, sent, io.selfName?.() ?? null) ?? null);
-    if (done !== null) {
-      await store.settle(claim);
-      return { kind: "confirmed", item: done };
-    }
-    const row = judgeReread(stopped.operation, sent, stopped.lastReply, state);
-    // 未適用の終了と分かった件は記録を消す。次の押下で新しいキーを作れる
-    if (row === "not_confirmed") await store.settle(claim);
-    // 残す件には、読み直して分かったこと（別の回答・取り下げ・まだ待っている）を添えて、保留の件の一覧に出す
-    const checked = row === "not_confirmed" || rule?.checkedOf === undefined ? undefined : rule.checkedOf(state);
-    const left: UnconfirmedWrite = checked === undefined ? stopped : { ...stopped, checked };
-    if (checked !== undefined) await store.update(claim, left);
-    const checkAt = row === "unknown" ? CHECK_AT[stopped.operation] : undefined;
-    return { kind: "unconfirmed", row, state, pending: left, ...(checkAt === undefined ? {} : { checkAt }) };
-  }
-
-  const confirmed = (def: OperationDef, verdict: Extract<DirectVerdict, { kind: "confirmed" }>, resent: boolean): WriteOutcome => {
-    // 送り直しの成功は、1 度だけ返す値を null にして返る
-    const lost = resent && def.onceOnly.some((path) => path.split(".").reduce<unknown>((v, k) => asRow(v)?.[k], verdict.item) === null);
-    return lost ? { kind: "confirmed", item: verdict.item, tokenLost: true } : { kind: "confirmed", item: verdict.item };
-  };
-
-  // 同じアイテムと同じキーで送り直す。上限・期限・送り直しをやめる応答で止め、読み直す
-  async function resend(
-    owner: SessionOwner,
-    def: OperationDef,
-    claim: Claim,
-    pending: UnconfirmedWrite,
-    item: Row,
-    ticket: ReadTicket | null,
-    // 直前の応答。確かめ直す（recheck）は待たずに 1 回だけ送るので null
-    last: ApiReply | null,
-    limit: number,
-  ): Promise<WriteOutcome> {
-    let current = pending;
-    let lastReply = last;
-    for (let attempt = 1; attempt <= limit; attempt++) {
-      if (lastReply !== null && !(await sleep(resendWaitMs(attempt, lastReply, io.clock.epochMs()), signal))) break;
-      if (await away(owner)) break;
-      const reply = await sendTimed(def.name, item, current);
-      if (reply === "expired") break;
-      // 送っていないか、サインインへ移った。結果は分からないまま記録を残す
-      if (reply === null || reply.kind === "aborted") {
-        await store.update(claim, { ...current, phase: "stopped" });
-        return { kind: "aborted" };
-      }
-      if (await away(owner)) break;
-      lastReply = reply;
-      const verdict = classifyDirect(reply, true);
-      if (verdict.kind === "confirmed") {
-        await store.settle(claim);
-        return confirmed(def, verdict, true);
-      }
-      current = { ...current, lastReply: verdict };
-      await store.update(claim, current);
-      await passDenied(owner, def, item, verdict, ticket);
-      if (verdict.kind === "unknown" && verdict.next === "stop") break;
-    }
-    return stopAndReread(owner, claim, current, current.item ?? item);
-  }
-
-  // 直に送る。初回の送信の前に記録を登録し、キーを持つ操作だけ初回の前に API の時刻を読む
-  async function direct(
-    owner: SessionOwner,
-    def: OperationDef,
-    built: BuiltItem,
-    input: unknown,
-    ctx: SubmitContext,
-    anew: boolean,
-  ): Promise<WriteOutcome> {
-    const pending = unsentWrite(owner, def, built, input, ctx.ids, options.routeProjectId ?? null);
-    const got = await store.claim(pending, { anew });
-    if (got.kind !== "claimed") return unclaimedOutcome(got);
-    const { claim } = got;
-
-    const ticket = io.device === null ? null : await io.device.begin();
-    const time = built.idempotencyKey === null ? null : await io.readTime();
-    const sentPerf = perfNow();
-    const reply = await send(def.name, built.item);
-    if (reply === null || reply.kind === "aborted") {
-      await store.release(claim);
-      return { kind: "aborted" } as const;
-    }
-    const verdict = classifyDirect(reply, false);
-    const current: UnconfirmedWrite = { ...pending, sentAt: sentAtOf(reply, time?.apiNow ?? null), sentPerf, lastReply: verdict };
-    if (verdict.kind === "confirmed") {
-      await store.settle(claim);
-      return confirmed(def, verdict, false);
-    }
-    if (verdict.kind === "rejected") {
-      await store.settle(claim);
-      await passDenied(owner, def, built.item, verdict, ticket);
-      return { kind: "rejected", status: verdict.status, reason: verdict.reason, retryAfter: verdict.retryAfter } as const;
-    }
-    if (REPEATABLE.has(def.name)) {
-      await store.settle(claim);
-      return { kind: "unconfirmed", row: "unknown", state: undefined, pending: current } as const;
-    }
-    await store.update(claim, current);
-    // キーを持たない操作は送り直さず、対象を読み直す。セッションが替わっていれば、記録だけを残して止める
-    if (built.idempotencyKey === null || (await away(owner))) return stopAndReread(owner, claim, current, built.item);
-    ctx.onChecking?.();
-    return resend(owner, def, claim, current, built.item, ticket, reply, RESEND_LIMIT);
-  }
-
-  // 照合できない間の押下を、聞かずに送れるか確かめる。送れるなら null
-  async function pressAsk(name: string, item: Row): Promise<PressAsk | null> {
-    const check = pressCheckOf(name);
-    switch (check.kind) {
-      case "repeatable":
-        return null;
-      case "ask":
-        // 端末のデータを開いている途中（ほかのタブがサインインのロックを持つ間を含む）は聞かずに送る
-        return io.deviceWaiting?.() === true ? null : { why: "twice", twice: check.twice };
-      case "list": {
-        const found = await check.find({ frame: frameClient, call }, item).catch(() => "unreadable" as const);
-        if (found === null) return null;
-        return found === "unreadable" ? { why: "unreadable", words: check.words } : { why: "found", words: check.words, found };
-      }
-    }
-  }
-
-  // 端末の送る列に置く。queued は、キャッシュして送る操作か。偽なら確定待ちに置く
-  async function pressQueued(device: NonNullable<ScreenIo["device"]>, def: OperationDef, queued: boolean, built: BuiltItem, values: unknown, ctx: SubmitContext): Promise<WriteOutcome> {
-    const { name } = def;
-    if (missingChecks(name, ctx.check).length > 0) return { kind: "failed" };
-    const draft: Draft = {
-      operation: name,
-      targetId: targetIdOf(def, ctx.ids),
-      projectId: ctx.ids[PROJECT_FIELD] ?? options.routeProjectId ?? null,
-      input: values,
-      ...(ctx.check === undefined ? {} : { check: { ...ctx.check } }),
-      ...(ctx.transfer === undefined ? {} : { transfer: ctx.transfer }),
-      item: built.item,
-      localId: built.localId,
-      idempotencyKey: built.idempotencyKey,
-    };
-    const answerTag = await device.press(draft);
-    // 端末に保存できなかった。結果は端末の帯の結果の一覧に出る
-    if (answerTag === null) return { kind: "failed" };
-    return queued ? { kind: "queued", answerTag } : { kind: "pending" };
   }
 
   async function submitWith(name: string, values: unknown, ctx: SubmitContext, anew: boolean): Promise<WriteOutcome> {
@@ -832,15 +750,15 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
     const built = buildItem({ operation: name, fields: values, ids: ctx.ids, check: ctx.check }, { clock: io.clock, ops });
     if (!built.ok) return { kind: "failed" };
 
-    // 照合の値を持たない冪等キーつきの操作は、照合できない間は画面が確かめ、送ってよいと決められなければ聞く
+    // 照合の値を持たない冪等キーつきの操作は、照合できない間はフロントが確かめ、送ってよいと決められなければ聞く
     const noCheck = ctx.check?.["version"] === undefined;
     if (!queueable && !anew && def.idempotencyKey && noCheck && store.blinded()) {
-      const ask = await pressAsk(name, built.item);
+      const ask = await pressAsk(tools, name, built.item);
       if (ask !== null) return { kind: "ask", ask };
     }
 
-    if (queueable) return pressQueued(device, def, cls.class === "queued", built, values, ctx);
-    return forSession((owner) => direct(owner, def, built, values, ctx, anew));
+    if (queueable) return pressQueued(device, options, def, cls.class === "queued", built, values, ctx);
+    return forSession((owner) => direct(tools, owner, def, built, values, ctx, anew));
   }
 
   return {
@@ -856,11 +774,8 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
         if (got.kind === "session") return { kind: "aborted" };
         if (got.kind === "denied") return DENIED;
         const current = got.kind === "existing" ? got.pending : pending;
-        const ticket = io.device === null ? null : await io.device.begin();
-        if (current.resend === "with_body" && current.item !== null) {
-          return resend(owner, def, got.claim, current, current.item, ticket, null, 1);
-        }
-        return stopAndReread(owner, got.claim, current, current.item ?? {});
+        const sending: Sending = { owner, def, claim: got.claim, item: current.item ?? {}, ticket: await beginRead(io) };
+        return current.resend === "with_body" && current.item !== null ? resend(tools, sending, current, null, 1) : stopAndReread(tools, sending, current);
       });
     },
 
@@ -873,7 +788,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
       const ids = idsOfTarget(from.target);
       const built = buildItem({ operation: from.operation, fields, ids: {} }, { clock: io.clock, ops });
       if (!built.ok) return { kind: "failed" };
-      return forSession((owner) => direct(owner, def, built, from.input, { ids }, true));
+      return forSession((owner) => direct(tools, owner, def, built, from.input, { ids }, true));
     },
   };
 }

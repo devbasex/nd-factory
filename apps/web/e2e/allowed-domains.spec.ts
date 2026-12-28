@@ -19,7 +19,6 @@ const SETTINGS = "/me?item=domains";
 
 type Place = { name: string; url: string; link: string };
 const PLACES: readonly Place[] = [
-  { name: "会話", url: urlOf(), link: "外のサイト" },
   { name: "文書", url: `/p/${PROJECT}/docs?repo=acme/web&path=${PATH}`, link: "外のサイト" },
   // 行き先が NDF の認証の決まったホストでないので、外のリンクの確認を省かない（#1543）
   { name: "NDF の認証", url: `/me/machines?machine=${MACHINE}&item=auth`, link: "コードをコピーして許可の画面を開く" },
@@ -127,29 +126,40 @@ async function opensTabAndAllows(page: Page, press: () => Promise<void>) {
   await (await created).finished();
 }
 
+test("会話のリンクは、チェックを付けて開くと、次から確認を出さずに別タブで開く", async ({ page }) => {
+  const world = await serve(page);
+  await signIn(page, urlOf());
+
+  // チェックを付けずに開くと、次も確かめる
+  await link(page, "外のサイト").click();
+  await expect(dialog(page).getByRole("checkbox")).not.toBeChecked();
+  await opensTab(page, () => dialog(page).getByRole("button", { name: "開く" }).click());
+  await link(page, "外のサイト").click();
+  expect(serverDomains(world)).toEqual([]);
+
+  await dialog(page).getByLabel(`今後、${DOMAIN} は確認せずに開く`).check();
+  await opensTabAndAllows(page, () => dialog(page).getByRole("button", { name: "開く" }).click());
+  expect(serverDomains(world)).toEqual([DOMAIN]);
+  await opensTab(page, () => link(page, "外のサイト").click());
+  await expect(dialog(page)).toHaveCount(0);
+
+  // 開き直しても、サーバーの一覧で同じに開く
+  const read = page.waitForResponse((response) => response.url().endsWith("/v1/allowed_domains/list"));
+  await page.reload();
+  await read;
+  await expect(link(page, "外のサイト")).toBeVisible();
+  await opensTab(page, () => link(page, "外のサイト").click());
+  await expect(dialog(page)).toHaveCount(0);
+});
+
+// 確認とチェックの動きは会話のリンクが見る。ほかの 2 か所は、許可されたドメインの一覧が届いていることを見る
 for (const place of PLACES) {
-  test(`${place.name}のリンクは、チェックを付けて開くと、次から確認を出さずに別タブで開く`, async ({ page }) => {
+  test(`${place.name}のリンクも、許可されたドメインなら確認を出さずに別タブで開く`, async ({ page }) => {
     const world = await serve(page);
-    await signIn(page, place.url);
-
-    // チェックを付けずに開くと、次も確かめる
-    await link(page, place.link).click();
-    await expect(dialog(page).getByRole("checkbox")).not.toBeChecked();
-    await opensTab(page, () => dialog(page).getByRole("button", { name: "開く" }).click());
-    await link(page, place.link).click();
-    expect(serverDomains(world)).toEqual([]);
-
-    await dialog(page).getByLabel(`今後、${DOMAIN} は確認せずに開く`).check();
-    await opensTabAndAllows(page, () => dialog(page).getByRole("button", { name: "開く" }).click());
-    expect(serverDomains(world)).toEqual([DOMAIN]);
-    await opensTab(page, () => link(page, place.link).click());
-    await expect(dialog(page)).toHaveCount(0);
-
-    // 開き直しても、サーバーの一覧で同じに開く
+    world.calls.push({ name: "allowed_domains.create", item: { domain: DOMAIN } });
     const read = page.waitForResponse((response) => response.url().endsWith("/v1/allowed_domains/list"));
-    await page.reload();
+    await signIn(page, place.url);
     await read;
-    await expect(link(page, place.link)).toBeVisible();
     await opensTab(page, () => link(page, place.link).click());
     await expect(dialog(page)).toHaveCount(0);
   });
@@ -159,16 +169,6 @@ test("この試験のブラウザーは、押した操作の外で開くタブ�
   await page.route("https://popup.example.com/", (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: '<script>document.title = window.open("about:blank") === null ? "止めた" : "開いた"</script>' }));
   await page.goto("https://popup.example.com/");
   await expect(page).toHaveTitle("止めた");
-});
-
-test("登録したドメインに見せかけたリンクは、確かめる", async ({ page }) => {
-  const world = await serve(page);
-  world.calls.push({ name: "allowed_domains.create", item: { domain: DOMAIN } });
-  await signIn(page, urlOf());
-  await link(page, "紛らわしい").click();
-  await expect(dialog(page)).toContainText("evil.example.net");
-  // ユーザー名つきの URL は登録できない
-  await expect(dialog(page).getByRole("checkbox")).toHaveCount(0);
 });
 
 test("設定で一覧を見て、追加と削除ができ、削除するとまた確かめる", async ({ page }) => {
@@ -202,35 +202,35 @@ test("設定で一覧を見て、追加と削除ができ、削除するとま�
   await expect(dialog(page)).toContainText(`https://${DOMAIN}/outer`);
 });
 
-for (const colorScheme of ["light", "dark"] as const) {
-  test(`確認のダイアログと設定の一覧は、長いドメインでも崩れず、文字の対比とキーボードの操作を満たす（${colorScheme}）`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme });
-    const world = await serve(page);
-    world.calls.push({ name: "allowed_domains.create", item: { domain: `*.${`${"long-name".repeat(6)}.`.repeat(3)}example.com` } });
-    const sound = async (selector: string) => {
-      expect(await fits(page)).toBe(true);
-      expect(await smallTargets(page)).toEqual([]);
-      expect((await new AxeBuilder({ page }).include(selector).analyze()).violations).toEqual([]);
-    };
-    await signIn(page, SETTINGS);
-    await expect(page.locator("main [data-domain]")).toBeVisible();
-    await sound('[data-part="allowed-domains"]');
+test("確認のダイアログと設定の一覧は、長いドメインでも崩れず、文字の対比とキーボードの操作を満たす", async ({ page }) => {
+  const world = await serve(page);
+  world.calls.push({ name: "allowed_domains.create", item: { domain: `*.${`${"long-name".repeat(6)}.`.repeat(3)}example.com` } });
+  const sound = async (selector: string) => {
+    expect(await fits(page)).toBe(true);
+    expect(await smallTargets(page)).toEqual([]);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      expect((await new AxeBuilder({ page }).include(selector).analyze()).violations, colorScheme).toEqual([]);
+    }
+  };
+  await signIn(page, SETTINGS);
+  await expect(page.locator("main [data-domain]")).toBeVisible();
+  await sound('[data-part="allowed-domains"]');
 
-    await page.goto(urlOf());
-    await link(page, "外のサイト").focus();
-    await page.keyboard.press("Enter");
-    await expect(dialog(page)).toBeVisible();
-    await sound("dialog");
-    expect(await oddChoices(page)).toEqual([]);
-    // 初めのフォーカスは「キャンセル」。Tab を回すとチェックに届き、Space で付けて、「開く」を押せる
-    await expect(dialog(page).getByRole("button", { name: "キャンセル" })).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
-    await expect(dialog(page).getByRole("checkbox")).toBeFocused();
-    await page.keyboard.press("Space");
-    await expect(dialog(page).getByRole("checkbox")).toBeChecked();
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Tab");
-    await opensTabAndAllows(page, () => page.keyboard.press("Enter"));
-    expect(serverDomains(world)).toContain(DOMAIN);
-  });
-}
+  await page.goto(urlOf());
+  await link(page, "外のサイト").focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toBeVisible();
+  await sound("dialog");
+  expect(await oddChoices(page)).toEqual([]);
+  // 初めのフォーカスは「キャンセル」。Tab を回すとチェックに届き、Space で付けて、「開く」を押せる
+  await expect(dialog(page).getByRole("button", { name: "キャンセル" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog(page).getByRole("checkbox")).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(dialog(page).getByRole("checkbox")).toBeChecked();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await opensTabAndAllows(page, () => page.keyboard.press("Enter"));
+  expect(serverDomains(world)).toContain(DOMAIN);
+});

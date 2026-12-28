@@ -1,0 +1,3 @@
+{
+  "path": "/m/:machineId/c/:containerId/sessions/:sessionId"
+}

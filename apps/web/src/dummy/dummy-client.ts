@@ -29,13 +29,19 @@ import invitationsAccept from "@nd-factory/contracts/generated/dummy/invitations
 import invitationsCreate from "@nd-factory/contracts/generated/dummy/invitations.create.json";
 import invitationsDelete from "@nd-factory/contracts/generated/dummy/invitations.delete.json";
 import invitationsList from "@nd-factory/contracts/generated/dummy/invitations.list.json";
+import documentsImage from "@nd-factory/contracts/generated/dummy/documents.image.json";
 import documentsGet from "@nd-factory/contracts/generated/dummy/documents.get.json";
 import documentsHistory from "@nd-factory/contracts/generated/dummy/documents.history.json";
 import documentsList from "@nd-factory/contracts/generated/dummy/documents.list.json";
 import themesGet from "@nd-factory/contracts/generated/dummy/themes.get.json";
 import ndfHomesList from "@nd-factory/contracts/generated/dummy/ndf_homes.list.json";
+import settingsBackupsCompleteImport from "@nd-factory/contracts/generated/dummy/settings_backups.complete_import.json";
+import settingsBackupsGet from "@nd-factory/contracts/generated/dummy/settings_backups.get.json";
+import settingsBackupsOverwrite from "@nd-factory/contracts/generated/dummy/settings_backups.overwrite.json";
 import themesList from "@nd-factory/contracts/generated/dummy/themes.list.json";
 import workRepositoriesCreate from "@nd-factory/contracts/generated/dummy/work_repositories.create.json";
+import workRepositoriesUpdate from "@nd-factory/contracts/generated/dummy/work_repositories.update.json";
+import workRepositoriesDelete from "@nd-factory/contracts/generated/dummy/work_repositories.delete.json";
 import documentsSearch from "@nd-factory/contracts/generated/dummy/documents.search.json";
 import issueCandidatesList from "@nd-factory/contracts/generated/dummy/issue_candidates.list.json";
 import loginsDelete from "@nd-factory/contracts/generated/dummy/logins.delete.json";
@@ -55,14 +61,25 @@ import ndfSettingChangesCreate from "@nd-factory/contracts/generated/dummy/ndf_s
 import ndfSettingChangesGet from "@nd-factory/contracts/generated/dummy/ndf_setting_changes.get.json";
 import ndfSettingChangesWithdraw from "@nd-factory/contracts/generated/dummy/ndf_setting_changes.withdraw.json";
 import ndfSettingPullsCreate from "@nd-factory/contracts/generated/dummy/ndf_setting_pulls.create.json";
+import subPatrolsGet from "@nd-factory/contracts/generated/dummy/sub_patrols.get.json";
+import subPatrolsUpdate from "@nd-factory/contracts/generated/dummy/sub_patrols.update.json";
 import secretScansCreate from "@nd-factory/contracts/generated/dummy/secret_scans.create.json";
 import secretScansList from "@nd-factory/contracts/generated/dummy/secret_scans.list.json";
+import secretChecksCreate from "@nd-factory/contracts/generated/dummy/secret_checks.create.json";
+import secretChecksList from "@nd-factory/contracts/generated/dummy/secret_checks.list.json";
 import secretTransfersCreate from "@nd-factory/contracts/generated/dummy/secret_transfers.create.json";
 import secretTransfersList from "@nd-factory/contracts/generated/dummy/secret_transfers.list.json";
+import settingPlansImport from "@nd-factory/contracts/generated/dummy/setting_plans.import.json";
+import settingPlansApply from "@nd-factory/contracts/generated/dummy/setting_plans.apply.json";
+import settingPlansList from "@nd-factory/contracts/generated/dummy/setting_plans.list.json";
 import ndfSettingsList from "@nd-factory/contracts/generated/dummy/ndf_settings.list.json";
 import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.create.json";
+import machineDetachesCreate from "@nd-factory/contracts/generated/dummy/machine_detaches.create.json";
 import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
 import machineAutoUpdateUpdate from "@nd-factory/contracts/generated/dummy/machine_auto_update.update.json";
+import machineSessionCarryUpdate from "@nd-factory/contracts/generated/dummy/machine_session_carry.update.json";
+import machineStartsCreate from "@nd-factory/contracts/generated/dummy/machine_starts.create.json";
+import machineStopsCreate from "@nd-factory/contracts/generated/dummy/machine_stops.create.json";
 import machineStorageAlertsAcknowledge from "@nd-factory/contracts/generated/dummy/machine_storage_alerts.acknowledge.json";
 import machineRuntimeUpdate from "@nd-factory/contracts/generated/dummy/machine_runtime.update.json";
 import machineConcurrencyUpdate from "@nd-factory/contracts/generated/dummy/machine_concurrency.update.json";
@@ -72,6 +89,11 @@ import noticesList from "@nd-factory/contracts/generated/dummy/notices.list.json
 import allowedDomainsCreate from "@nd-factory/contracts/generated/dummy/allowed_domains.create.json";
 import allowedDomainsDelete from "@nd-factory/contracts/generated/dummy/allowed_domains.delete.json";
 import allowedDomainsList from "@nd-factory/contracts/generated/dummy/allowed_domains.list.json";
+import localBrowsersCreate from "@nd-factory/contracts/generated/dummy/local_browsers.create.json";
+import localBrowsersDelete from "@nd-factory/contracts/generated/dummy/local_browsers.delete.json";
+import localBrowsersList from "@nd-factory/contracts/generated/dummy/local_browsers.list.json";
+import localBrowsersReport from "@nd-factory/contracts/generated/dummy/local_browsers.report.json";
+import localBrowsersUpdate from "@nd-factory/contracts/generated/dummy/local_browsers.update.json";
 import noticesMarkRead from "@nd-factory/contracts/generated/dummy/notices.mark_read.json";
 import notificationTargetsCreate from "@nd-factory/contracts/generated/dummy/notification_targets.create.json";
 import notificationTargetsDelete from "@nd-factory/contracts/generated/dummy/notification_targets.delete.json";
@@ -102,6 +124,11 @@ import repositoriesGet from "@nd-factory/contracts/generated/dummy/repositories.
 import repositoriesList from "@nd-factory/contracts/generated/dummy/repositories.list.json";
 import repositoriesRemove from "@nd-factory/contracts/generated/dummy/repositories.remove.json";
 import repositoriesUpdate from "@nd-factory/contracts/generated/dummy/repositories.update.json";
+import pluginCatalogGet from "@nd-factory/contracts/generated/dummy/plugin_catalog.get.json";
+import pluginsCreate from "@nd-factory/contracts/generated/dummy/plugins.create.json";
+import pluginsDelete from "@nd-factory/contracts/generated/dummy/plugins.delete.json";
+import pluginsList from "@nd-factory/contracts/generated/dummy/plugins.list.json";
+import pluginsUpdate from "@nd-factory/contracts/generated/dummy/plugins.update.json";
 import secretsCreate from "@nd-factory/contracts/generated/dummy/secrets.create.json";
 import secretsDelete from "@nd-factory/contracts/generated/dummy/secrets.delete.json";
 import secretsList from "@nd-factory/contracts/generated/dummy/secrets.list.json";
@@ -111,10 +138,13 @@ import sessionHandoffsList from "@nd-factory/contracts/generated/dummy/session_h
 import sessionSecretsList from "@nd-factory/contracts/generated/dummy/session_secrets.list.json";
 import givenSecretsList from "@nd-factory/contracts/generated/dummy/given_secrets.list.json";
 import sessionContainersCreate from "@nd-factory/contracts/generated/dummy/session_containers.create.json";
+import sessionContextExtensionsAnswer from "@nd-factory/contracts/generated/dummy/session_context_extensions.answer.json";
 import sessionContainersList from "@nd-factory/contracts/generated/dummy/session_containers.list.json";
 import sessionContainersResume from "@nd-factory/contracts/generated/dummy/session_containers.resume.json";
 import sessionContainersRestart from "@nd-factory/contracts/generated/dummy/session_containers.restart.json";
 import sessionContainersStop from "@nd-factory/contracts/generated/dummy/session_containers.stop.json";
+import sessionContainersPause from "@nd-factory/contracts/generated/dummy/session_containers.pause.json";
+import sessionContainersUnpause from "@nd-factory/contracts/generated/dummy/session_containers.unpause.json";
 import sessionContainersRename from "@nd-factory/contracts/generated/dummy/session_containers.rename.json";
 import sessionContainersDelete from "@nd-factory/contracts/generated/dummy/session_containers.delete.json";
 import sessionRunsContinue from "@nd-factory/contracts/generated/dummy/session_runs.continue.json";
@@ -124,12 +154,32 @@ import consultationsCreate from "@nd-factory/contracts/generated/dummy/consultat
 import consultationsPush from "@nd-factory/contracts/generated/dummy/consultations.push.json";
 import consultationsHand from "@nd-factory/contracts/generated/dummy/consultations.hand.json";
 import githubRequestsAnswer from "@nd-factory/contracts/generated/dummy/github_requests.answer.json";
+import githubRequestsDismiss from "@nd-factory/contracts/generated/dummy/github_requests.dismiss.json";
 import githubRequestsList from "@nd-factory/contracts/generated/dummy/github_requests.list.json";
+import sessionMessagesDismiss from "@nd-factory/contracts/generated/dummy/session_messages.dismiss.json";
+import sessionMessagesList from "@nd-factory/contracts/generated/dummy/session_messages.list.json";
 import consultationDiffsList from "@nd-factory/contracts/generated/dummy/consultation_diffs.list.json";
+import browserConnectionsList from "@nd-factory/contracts/generated/dummy/browser_connections.list.json";
+import browserConnectionsGetSession from "@nd-factory/contracts/generated/dummy/browser_connections.get_session.json";
+import browserConnectionsOpen from "@nd-factory/contracts/generated/dummy/browser_connections.open.json";
+import browserConnectionsChoose from "@nd-factory/contracts/generated/dummy/browser_connections.choose.json";
+import browserConnectionsExtend from "@nd-factory/contracts/generated/dummy/browser_connections.extend.json";
+import browserConnectionsClose from "@nd-factory/contracts/generated/dummy/browser_connections.close.json";
 import sessionEditorsOpen from "@nd-factory/contracts/generated/dummy/session_editors.open.json";
 import sessionEditorsClose from "@nd-factory/contracts/generated/dummy/session_editors.close.json";
 import sessionEditorsExtend from "@nd-factory/contracts/generated/dummy/session_editors.extend.json";
+import sessionTerminalsOpen from "@nd-factory/contracts/generated/dummy/session_terminals.open.json";
+import sessionTerminalsClose from "@nd-factory/contracts/generated/dummy/session_terminals.close.json";
+import localEnvsList from "@nd-factory/contracts/generated/dummy/local_envs.list.json";
+import localEnvsOpen from "@nd-factory/contracts/generated/dummy/local_envs.open.json";
+import localEnvsStart from "@nd-factory/contracts/generated/dummy/local_envs.start.json";
+import localEnvsStop from "@nd-factory/contracts/generated/dummy/local_envs.stop.json";
+import localEnvsRemove from "@nd-factory/contracts/generated/dummy/local_envs.remove.json";
 import sessionQueuesList from "@nd-factory/contracts/generated/dummy/session_queues.list.json";
+import acceptanceTestsList from "@nd-factory/contracts/generated/dummy/acceptance_tests.list.json";
+import acceptanceTestsStart from "@nd-factory/contracts/generated/dummy/acceptance_tests.start.json";
+import sessionOwnIssuesGet from "@nd-factory/contracts/generated/dummy/session_own_issues.get.json";
+import sessionQueueIssuesAdd from "@nd-factory/contracts/generated/dummy/session_queue_issues.add.json";
 import runTalkMessagesList from "@nd-factory/contracts/generated/dummy/run_talk_messages.list.json";
 import seatsDelete from "@nd-factory/contracts/generated/dummy/seats.delete.json";
 import seatsLeave from "@nd-factory/contracts/generated/dummy/seats.leave.json";
@@ -146,7 +196,10 @@ import usageGet from "@nd-factory/contracts/generated/dummy/usage.get.json";
 import usageRecordsList from "@nd-factory/contracts/generated/dummy/usage_records.list.json";
 import usersGet from "@nd-factory/contracts/generated/dummy/users.get.json";
 import saasAuditRecordsList from "@nd-factory/contracts/generated/dummy/saas_audit_records.list.json";
+import saasFeatureUsageGet from "@nd-factory/contracts/generated/dummy/saas_feature_usage.get.json";
 import saasFlagsList from "@nd-factory/contracts/generated/dummy/saas_flags.list.json";
+import saasDeveloperModesList from "@nd-factory/contracts/generated/dummy/saas_developer_modes.list.json";
+import saasDeveloperModesUpdate from "@nd-factory/contracts/generated/dummy/saas_developer_modes.update.json";
 import saasFlagsUpdate from "@nd-factory/contracts/generated/dummy/saas_flags.update.json";
 import saasOwnersAdd from "@nd-factory/contracts/generated/dummy/saas_owners.add.json";
 import saasOwnersList from "@nd-factory/contracts/generated/dummy/saas_owners.list.json";
@@ -184,7 +237,7 @@ export const DUMMY_MARK = "nd-factory:dummy-client";
 const SLOW_MS = 2000;
 
 /** ダミーの時計の基準の時刻 @internal */
-export const DUMMY_EPOCH = "2026-01-02T03:04:05.000Z";
+const DUMMY_EPOCH = "2026-01-02T03:04:05.000Z";
 
 // sessionStorage の鍵。書いた後の記録・再送の記録・冪等キーごとの送信回数は、1 つの値にまとめて暗号化して AFTER_KEY に置く
 const AFTER_KEY = "nd.dummy.after";
@@ -243,12 +296,18 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "issue_candidates.list": issueCandidatesList as DummyDoc,
   "documents.list": documentsList as DummyDoc,
   "documents.get": documentsGet as DummyDoc,
+  "documents.image": documentsImage as DummyDoc,
   "documents.search": documentsSearch as DummyDoc,
   "documents.history": documentsHistory as DummyDoc,
   "ndf_homes.list": ndfHomesList as DummyDoc,
   "work_repositories.create": workRepositoriesCreate as DummyDoc,
+  "work_repositories.update": workRepositoriesUpdate as DummyDoc,
+  "work_repositories.delete": workRepositoriesDelete as DummyDoc,
   "themes.list": themesList as DummyDoc,
   "themes.get": themesGet as DummyDoc,
+  "settings_backups.get": settingsBackupsGet as DummyDoc,
+  "settings_backups.complete_import": settingsBackupsCompleteImport as DummyDoc,
+  "settings_backups.overwrite": settingsBackupsOverwrite as DummyDoc,
   "users.get": usersGet as DummyDoc,
   "saas_users.get": saasUsersGet as DummyDoc,
   "saas_flags.list": saasFlagsList as DummyDoc,
@@ -256,11 +315,24 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "saas_owners.list": saasOwnersList as DummyDoc,
   "saas_owners.add": saasOwnersAdd as DummyDoc,
   "saas_owners.remove": saasOwnersRemove as DummyDoc,
+  "saas_developer_modes.list": saasDeveloperModesList as DummyDoc,
+  "saas_developer_modes.update": saasDeveloperModesUpdate as DummyDoc,
   "saas_audit_records.list": saasAuditRecordsList as DummyDoc,
+  "saas_feature_usage.get": saasFeatureUsageGet as DummyDoc,
   "logins.delete": loginsDelete as DummyDoc,
   "allowed_domains.list": allowedDomainsList as DummyDoc,
   "allowed_domains.create": allowedDomainsCreate as DummyDoc,
   "allowed_domains.delete": allowedDomainsDelete as DummyDoc,
+  "local_browsers.create": localBrowsersCreate as DummyDoc,
+  "local_browsers.delete": localBrowsersDelete as DummyDoc,
+  "local_browsers.list": localBrowsersList as DummyDoc,
+  "local_browsers.report": localBrowsersReport as DummyDoc,
+  "local_browsers.update": localBrowsersUpdate as DummyDoc,
+  "plugin_catalog.get": pluginCatalogGet as DummyDoc,
+  "plugins.create": pluginsCreate as DummyDoc,
+  "plugins.delete": pluginsDelete as DummyDoc,
+  "plugins.list": pluginsList as DummyDoc,
+  "plugins.update": pluginsUpdate as DummyDoc,
   "secrets.list": secretsList as DummyDoc,
   "secrets.create": secretsCreate as DummyDoc,
   "secrets.update": secretsUpdate as DummyDoc,
@@ -276,11 +348,14 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "machines.list": machinesList as DummyDoc,
   "local_sessions.list": localSessionsList as DummyDoc,
   "local_messages.list": localMessagesList as DummyDoc,
+  "session_context_extensions.answer": sessionContextExtensionsAnswer as DummyDoc,
   "session_containers.list": sessionContainersList as DummyDoc,
   "session_containers.create": sessionContainersCreate as DummyDoc,
   "session_containers.resume": sessionContainersResume as DummyDoc,
   "session_containers.restart": sessionContainersRestart as DummyDoc,
   "session_containers.stop": sessionContainersStop as DummyDoc,
+  "session_containers.pause": sessionContainersPause as DummyDoc,
+  "session_containers.unpause": sessionContainersUnpause as DummyDoc,
   "session_containers.rename": sessionContainersRename as DummyDoc,
   "session_containers.delete": sessionContainersDelete as DummyDoc,
   "session_runs.continue": sessionRunsContinue as DummyDoc,
@@ -290,19 +365,43 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "consultations.push": consultationsPush as DummyDoc,
   "consultations.hand": consultationsHand as DummyDoc,
   "consultation_diffs.list": consultationDiffsList as DummyDoc,
+  "browser_connections.list": browserConnectionsList as DummyDoc,
+  "browser_connections.get_session": browserConnectionsGetSession as DummyDoc,
+  "browser_connections.open": browserConnectionsOpen as DummyDoc,
+  "browser_connections.choose": browserConnectionsChoose as DummyDoc,
+  "browser_connections.extend": browserConnectionsExtend as DummyDoc,
+  "browser_connections.close": browserConnectionsClose as DummyDoc,
   "session_editors.open": sessionEditorsOpen as DummyDoc,
   "session_editors.close": sessionEditorsClose as DummyDoc,
   "session_editors.extend": sessionEditorsExtend as DummyDoc,
+  "session_terminals.open": sessionTerminalsOpen as DummyDoc,
+  "session_terminals.close": sessionTerminalsClose as DummyDoc,
+  "local_envs.list": localEnvsList as DummyDoc,
+  "local_envs.open": localEnvsOpen as DummyDoc,
+  "local_envs.start": localEnvsStart as DummyDoc,
+  "local_envs.stop": localEnvsStop as DummyDoc,
+  "local_envs.remove": localEnvsRemove as DummyDoc,
   "github_requests.list": githubRequestsList as DummyDoc,
   "github_requests.answer": githubRequestsAnswer as DummyDoc,
+  "github_requests.dismiss": githubRequestsDismiss as DummyDoc,
+  "session_messages.list": sessionMessagesList as DummyDoc,
+  "session_messages.dismiss": sessionMessagesDismiss as DummyDoc,
   "session_queues.list": sessionQueuesList as DummyDoc,
+  "acceptance_tests.list": acceptanceTestsList as DummyDoc,
+  "acceptance_tests.start": acceptanceTestsStart as DummyDoc,
+  "session_own_issues.get": sessionOwnIssuesGet as DummyDoc,
+  "session_queue_issues.add": sessionQueueIssuesAdd as DummyDoc,
   "run_talk_messages.list": runTalkMessagesList as DummyDoc,
   "machines.create": machinesCreate as DummyDoc,
   "machines.delete": machinesDelete as DummyDoc,
+  "machine_detaches.create": machineDetachesCreate as DummyDoc,
   "machine_teams.update": machineTeamsUpdate as DummyDoc,
   "machine_concurrency.update": machineConcurrencyUpdate as DummyDoc,
   "machine_runtime.update": machineRuntimeUpdate as DummyDoc,
   "machine_auto_update.update": machineAutoUpdateUpdate as DummyDoc,
+  "machine_session_carry.update": machineSessionCarryUpdate as DummyDoc,
+  "machine_stops.create": machineStopsCreate as DummyDoc,
+  "machine_starts.create": machineStartsCreate as DummyDoc,
   "machine_storage_alerts.acknowledge": machineStorageAlertsAcknowledge as DummyDoc,
   "machine_downloads.list": machineDownloadsList as DummyDoc,
   "machine_registrations.confirm_code": machineRegistrationsConfirmCode as DummyDoc,
@@ -315,9 +414,16 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "ndf_setting_changes.create": ndfSettingChangesCreate as DummyDoc,
   "ndf_setting_changes.withdraw": ndfSettingChangesWithdraw as DummyDoc,
   "ndf_setting_pulls.create": ndfSettingPullsCreate as DummyDoc,
+  "sub_patrols.get": subPatrolsGet as DummyDoc,
+  "sub_patrols.update": subPatrolsUpdate as DummyDoc,
   "secret_scans.list": secretScansList as DummyDoc,
   "secret_scans.create": secretScansCreate as DummyDoc,
+  "secret_checks.list": secretChecksList as DummyDoc,
   "secret_transfers.list": secretTransfersList as DummyDoc,
+  "setting_plans.list": settingPlansList as DummyDoc,
+  "setting_plans.apply": settingPlansApply as DummyDoc,
+  "setting_plans.import": settingPlansImport as DummyDoc,
+  "secret_checks.create": secretChecksCreate as DummyDoc,
   "secret_transfers.create": secretTransfersCreate as DummyDoc,
   "ndf_auths.get": ndfAuthsGet as DummyDoc,
   "ndf_auths.delete": ndfAuthsDelete as DummyDoc,
@@ -363,7 +469,7 @@ export function readDummyParams(url: URL): DummyParams {
 }
 
 /** 作り物の基準の時刻に、sessionStorage の進めた量（ミリ秒）を足した時刻を返す。読めない量は 0 にする @internal */
-export function createDummyClock(storage: Pick<Storage, "getItem">): Clock {
+function createDummyClock(storage: Pick<Storage, "getItem">): Clock {
   const offsetOf = (): number => {
     try {
       const raw = storage.getItem(CLOCK_OFFSET_KEY);
@@ -632,7 +738,7 @@ export type DummyApp = {
   seedPending: boolean;
   offlineData: NonNullable<AppDeps["offlineData"]>;
   frameSend: ApiSender;
-  // 画面の時計と認証の扱い。応答の Date と同じダミーの時計で、どのセッションの照合もダミーのセッションに合わせる
+  // フロントの時計と認証の扱い。応答の Date と同じダミーの時計で、どのセッションの照合もダミーのセッションに合わせる
   clock: Clock;
   screenAuth: NonNullable<AppDeps["screenAuth"]>;
   fetch: typeof fetch;
@@ -647,7 +753,7 @@ const LINK_KEY = "nd.dummy.link";
 const LINK_FLOW_ID = "dummy-link-flow";
 
 // R14 のサインインの手段をつなぐ入口のダミー。IdP へ移る代わりに、IdP から戻った状態（照合したアカウントの確認を待つ段）を
-// 作り物の値で sessionStorage に置き、画面を読み込み直す。確定は送らず、結んだ段を返す
+// 作り物の値で sessionStorage に置き、ページを読み込み直す。確定は送らず、結んだ段を返す
 function createDummyLink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Window, "location">>, connectivity: Connectivity): LinkLogin {
   const read = (): LinkFlow | null => {
     const raw = win.sessionStorage.getItem(LINK_KEY);
@@ -681,7 +787,7 @@ function createDummyLink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Wind
 }
 
 // R14 の今のログインを外す入口のダミー。サーバーへは送らず、確認の後にダミーのセッションの記録（つなぐ流れ・書いた後の記録）を
-// 片づけてサインインの画面へ移る。つながっていなければ使えないと返す（#28 の設計文書の「今のログインの連携の解除」）
+// 片づけてサインインのページへ移る。つながっていなければ使えないと返す（#28 の設計文書の「今のログインの連携の解除」）
 function createDummyUnlink(win: Pick<Window, "sessionStorage"> & Partial<Pick<Window, "location">>, connectivity: Connectivity): UnlinkCurrent {
   return async () => {
     if (!connectivity.online()) return { kind: "unavailable" };

@@ -284,6 +284,8 @@ describe("defineOperation の既定の値を検査が読む", () => {
     const keys = [
       "endpoint",
       "humanOnly",
+      "missionClosed",
+      "closedInTab",
       "mcpRead",
       "ownerOnly",
       "allOrNothing",
@@ -369,6 +371,8 @@ describe("defineOperation が返す定義", () => {
       features: [],
       access: "write",
       humanOnly: "never",
+      missionClosed: null,
+      closedInTab: false,
       mcpRead: null,
       delegationKind: null,
       ownerOnly: true,
@@ -403,6 +407,8 @@ describe("defineOperation が返す定義", () => {
       features: [],
       access: "write",
       humanOnly: "never",
+      missionClosed: null,
+      closedInTab: false,
       mcpRead: null,
       delegationKind: null,
       ownerOnly: true,
@@ -437,7 +443,7 @@ describe("defineOperation が返す定義", () => {
   it("入力に無い項目を定義に足さない", () => {
     const op = defineOperation({ ...read(), extra: 1 } as Input);
     expect(Object.hasOwn(op, "extra")).toBe(false);
-    expect(Object.keys(op)).toHaveLength(31);
+    expect(Object.keys(op)).toHaveLength(33);
   });
 
   it("入力の値を書き換えない", () => {

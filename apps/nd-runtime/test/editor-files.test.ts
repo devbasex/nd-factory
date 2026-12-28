@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -124,6 +124,80 @@ describe("検索", () => {
   });
 });
 
+describe("サブリポジトリ", () => {
+  let api: string;
+  let multi: EditorFiles;
+  const OTHERS = [{ repo: "acme/api", cloned: true }, { repo: "acme/ui", cloned: true }, { repo: "acme/later", cloned: false }];
+  const repositories = async () => [["acme/demo", "demo"], ["acme/api", "api"], ["acme/ui", "ui"], ["acme/later", "later"]].map(([repo, name]) => ({ repo: repo!, root: join(place, name!) }));
+
+  beforeEach(async () => {
+    api = join(place, "api");
+    for (const name of ["api", "ui"]) {
+      await mkdir(join(place, name, "src"), { recursive: true });
+      await writeFile(join(place, name, "src/lib.ts"), `export const needle = "${name}";\n`);
+      await writeFile(join(place, name, ".env"), "TOKEN=needle-value\n");
+      execFileSync("git", ["init", "-q", join(place, name)]);
+    }
+    multi = await createEditorFiles(root, { emit: (event) => events.push(event), watchMs: 20, repositories });
+  });
+  afterEach(() => multi.close());
+
+  it("主リポジトリの一覧の答えに、ほかのリポジトリと clone の有無を添える。主リポジトリだけなら添えない", async () => {
+    expect(await multi.handle({ op: "list", path: "" })).toMatchObject({ ok: true, others: OTHERS });
+    const alone = await createEditorFiles(root, { emit: () => undefined, repositories: async () => [{ repo: "acme/demo", root }] });
+    expect(await alone.handle({ op: "list", path: "" })).not.toHaveProperty("others");
+  });
+
+  it("同じ path のファイルを 3 つのリポジトリから読み、書いたリポジトリのファイルだけが変わる", async () => {
+    expect(await multi.handle({ op: "list", path: "/acme/api" })).toMatchObject({ ok: true, entries: [{ name: "src", kind: "directory" }, { name: ".env", kind: "file" }] });
+    for (const [path, content] of [["src/lib.ts", "export const needle = 1;\n"], ["/acme/api/src/lib.ts", 'export const needle = "api";\n'], ["/acme/ui/src/lib.ts", 'export const needle = "ui";\n']] as const) {
+      expect(await multi.handle({ op: "read", path }), path).toMatchObject({ ok: true, content });
+    }
+    expect(await multi.handle({ op: "write", path: "/acme/api/src/lib.ts", content: "saved\n", base: sha('export const needle = "api";\n') })).toMatchObject({ ok: true });
+    expect(await Promise.all(["demo", "api", "ui"].map((name) => readFile(join(place, name, "src/lib.ts"), "utf8")))).toEqual(["export const needle = 1;\n", "saved\n", 'export const needle = "ui";\n']);
+  });
+
+  it("名前と中身の検索は、clone のあるリポジトリをすべて探し、どのリポジトリでも秘密を含みうるファイルを中身の検索から除く", async () => {
+    expect(await multi.handle({ op: "find", query: "lib" })).toMatchObject({ ok: true, paths: ["src/lib.ts", "/acme/api/src/lib.ts", "/acme/ui/src/lib.ts"] });
+    const reply = await multi.handle({ op: "grep", query: "needle" });
+    expect("matches" in reply ? reply.matches.map((one) => one.path).sort() : []).toEqual(["/acme/api/src/lib.ts", "/acme/ui/src/lib.ts", "notes.txt", "src/lib.ts"]);
+  });
+
+  it("検索の数の上限はリポジトリごとで、1 つのリポジトリの結果がほかを押し出さない", async () => {
+    await writeFile(join(root, "many.txt"), "needle\n".repeat(300));
+    const reply = await multi.handle({ op: "grep", query: "needle" });
+    const paths = "matches" in reply ? reply.matches.map((one) => one.path) : [];
+    expect(paths.filter((path) => !path.startsWith("/"))).toHaveLength(200);
+    expect(paths).toContain("/acme/ui/src/lib.ts");
+  });
+
+  it("プロジェクトに無いリポジトリ・clone の無いリポジトリ・.git の中・ほかのリポジトリや外を指すリンクは断る", async () => {
+    await symlink(join(outside, "secret.txt"), join(api, "out-link.txt"));
+    await symlink(join(root, "notes.txt"), join(api, "main-link.txt"));
+    const refused = ["/acme/unknown/a.txt", "/acme/later/a.txt", "/acme/demo/notes.txt", "/acme/api/.git/config", "/acme/api/out-link.txt", "/acme/api/main-link.txt"];
+    for (const path of refused) {
+      expect(await multi.handle({ op: "read", path }), path).toEqual({ ok: false, error: "outside" });
+      expect(await multi.handle({ op: "write", path, content: "x", base: null }), path).toEqual({ ok: false, error: "outside" });
+    }
+    expect(await readFile(join(outside, "secret.txt"), "utf8")).toBe("outside-content\n");
+    // リポジトリを渡さなければ、サブリポジトリの path はどれも断る
+    expect(await files.handle({ op: "read", path: "/acme/api/src/lib.ts" })).toEqual({ ok: false, error: "outside" });
+  });
+
+  it("clone の場所が外を指すリンクなら、clone とみなさない", async () => {
+    await symlink(outside, join(place, "later"));
+    execFileSync("git", ["init", "-q", outside]);
+    expect(await multi.handle({ op: "list", path: "" })).toMatchObject({ others: OTHERS });
+    expect(await multi.handle({ op: "read", path: "/acme/later/secret.txt" })).toEqual({ ok: false, error: "outside" });
+  });
+
+  it("変わった知らせは、変わったリポジトリの path で届く", async () => {
+    await multi.handle({ op: "watch", paths: ["src/lib.ts", "/acme/api/src/lib.ts"] });
+    await writeFile(join(api, "src/lib.ts"), "changed by ai\n");
+    await vi.waitFor(() => expect(events).toEqual([{ event: "changed", path: "/acme/api/src/lib.ts", sha256: sha("changed by ai\n") }]), { timeout: 5_000, interval: 10 });
+  });
+});
+
 describe("変わった知らせ", () => {
   it("見張るファイルが大きさの同じ中身へ書き換えられても知らせ、自分の保存では知らせない", async () => {
     expect(await files.handle({ op: "watch", paths: ["notes.txt"] })).toEqual({ ok: true });
@@ -134,13 +208,91 @@ describe("変わった知らせ", () => {
   });
 });
 
+describe("名前の変更", () => {
+  const textOf = (path: string): Promise<string> => readFile(join(root, path), "utf8");
+
+  it("中身を変えずに名前だけが替わり、元の名前は残らない", async () => {
+    expect(await files.handle({ op: "rename", path: "src/lib.ts", name: "main.ts" })).toEqual({ ok: true });
+    expect(await readdir(join(root, "src"))).toEqual(["main.ts"]);
+    expect(await textOf("src/main.ts")).toBe("export const needle = 1;\n");
+  });
+
+  it("同じ名前のファイル・フォルダー・壊れたリンクがあれば exists で断り、どちらの中身も変わらない", async () => {
+    await symlink("gone.txt", join(root, "broken.txt"));
+    for (const name of [".env", "src", "broken.txt", "notes.txt"]) expect(await files.handle({ op: "rename", path: "notes.txt", name }), name).toEqual({ ok: false, error: "exists" });
+    expect(await textOf("notes.txt")).toBe("a needle line\n");
+    expect(await textOf(".env")).toBe("TOKEN=needle-value\n");
+    expect(await readlink(join(root, "broken.txt"))).toBe("gone.txt");
+  });
+
+  it("作業場所の外と .git の中は outside で断り、中身も名前も変わらない", async () => {
+    // 外のフォルダーと .git の中に、作業場所の中を指すリンクがあっても、そのリンクの名前は変えない
+    await symlink(join(root, "notes.txt"), join(outside, "back.txt"));
+    await symlink(join(root, "notes.txt"), join(root, ".git/back.txt"));
+    await symlink(".git", join(root, "git-dir"));
+    const before = [await readdir(outside), await readdir(join(root, ".git"))];
+    for (const path of ["out-link.txt", "out-dir/secret.txt", "out-dir/back.txt", ".git/config", "git-dir/config", "git-dir/back.txt"]) expect(await files.handle({ op: "rename", path, name: "moved" }), path).toEqual({ ok: false, error: "outside" });
+    expect([await readdir(outside), await readdir(join(root, ".git"))]).toEqual(before);
+    expect(await readFile(join(outside, "secret.txt"), "utf8")).toBe("outside-content\n");
+    expect(await readdir(root)).not.toContain("moved");
+  });
+
+  it("フォルダー・フォルダーを指すリンク・無いファイルは not_found で断る", async () => {
+    await symlink("src", join(root, "in-dir"));
+    for (const path of ["src", "in-dir", "nothing.txt"]) expect(await files.handle({ op: "rename", path, name: "moved" }), path).toEqual({ ok: false, error: "not_found" });
+    expect(await readdir(root)).toEqual(expect.arrayContaining(["src", "in-dir"]));
+  });
+
+  it("リンクは、指す先でなくリンクの名前だけが変わる", async () => {
+    expect(await files.handle({ op: "rename", path: "in-link.ts", name: "renamed.ts" })).toEqual({ ok: true });
+    expect((await lstat(join(root, "renamed.ts"))).isSymbolicLink()).toBe(true);
+    expect(await readlink(join(root, "renamed.ts"))).toBe("src/lib.ts");
+    expect(await readdir(join(root, "src"))).toEqual(["lib.ts"]);
+    expect(await readdir(root)).not.toContain("in-link.ts");
+  });
+
+  it("見張りが新しい名前へ移り、外からの書き換えが届いて、元の名前が消えた知らせは出ない", async () => {
+    await files.handle({ op: "watch", paths: ["notes.txt"] });
+    expect(await files.handle({ op: "rename", path: "notes.txt", name: "memo.txt" })).toEqual({ ok: true });
+    await writeFile(join(root, "memo.txt"), "by ai\n");
+    await vi.waitFor(() => expect(events).toContainEqual({ event: "changed", path: "memo.txt", sha256: sha("by ai\n") }), { timeout: 5_000, interval: 10 });
+    expect(events.filter((one) => one.path === "notes.txt" || one.sha256 === null)).toEqual([]);
+  });
+
+  it("元の名前を消せなければ failed を返し、新しい名前を残さず、元の名前の見張りを続ける", async () => {
+    const stuck = await createEditorFiles(root, {
+      emit: (event) => events.push(event),
+      watchMs: 20,
+      remove: async (path) => {
+        if (path.endsWith("notes.txt")) throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+        await unlink(path);
+      },
+    });
+    try {
+      await stuck.handle({ op: "watch", paths: ["notes.txt"] });
+      expect(await stuck.handle({ op: "rename", path: "notes.txt", name: "memo.txt" })).toEqual({ ok: false, error: "failed" });
+      expect(await readdir(root)).not.toContain("memo.txt");
+      expect(await textOf("notes.txt")).toBe("a needle line\n");
+      await writeFile(join(root, "notes.txt"), "by ai\n");
+      await vi.waitFor(() => expect(events).toContainEqual({ event: "changed", path: "notes.txt", sha256: sha("by ai\n") }), { timeout: 5_000, interval: 10 });
+    } finally {
+      stuck.close();
+    }
+  });
+
+  it("受けない名前は、直に呼んでも invalid で断る", async () => {
+    for (const name of ["../moved", ".git", "-x"]) expect(await files.handle({ op: "rename", path: "notes.txt", name }), name).toEqual({ ok: false, error: "invalid" });
+    expect(await textOf("notes.txt")).toBe("a needle line\n");
+  });
+});
+
 describe("editor-files のコマンド", () => {
   it("1 行 1 つの JSON で要求を受け、同じ番号で答える。形の違う要求は invalid で答える", async () => {
     const input = new PassThrough();
     const output = new PassThrough();
     const lines: string[] = [];
     output.on("data", (chunk: Buffer) => lines.push(...chunk.toString("utf8").split("\n").filter((one) => one !== "")));
-    const done = editorFilesCommand(root, input, output);
+    const done = editorFilesCommand(root, input, output, async () => []);
     input.write(`${JSON.stringify({ id: 3, op: "read", path: "src/lib.ts" })}\n`);
     input.write(`${JSON.stringify({ id: 4, op: "read", path: "../outside/secret.txt" })}\n`);
     input.end();

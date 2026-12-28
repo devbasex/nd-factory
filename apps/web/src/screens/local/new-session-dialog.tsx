@@ -1,10 +1,10 @@
 import { NDF_HOME_NAME } from "@nd-factory/contracts/ndf-home";
 import { SESSION_NAME_MAX } from "@nd-factory/contracts/rows/local";
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { generatePath, Link, useNavigate } from "react-router";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { machineSettingsPath, myWorkPath, routePath } from "../../routes/route-table.ts";
+import { machineSettingsPath, myWorkPath, projectSettingsPath, projectsPath, routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { FormDialog } from "../../ui/form-dialog.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
@@ -19,19 +19,20 @@ import { NdfHomeCreate } from "../work/ndf-home-create.tsx";
 import { BLOCK_KEYS, existingSession, freeGb, knownRepository, type MachineAuth, type MachineChoice, machineChoices } from "./new-session.ts";
 import type { SessionFeed } from "./session-feed.ts";
 import { containerPath, useSessionName } from "./session-nav.tsx";
-import { useHandoffChoice } from "./session-handoffs.tsx";
-import { useSecretChoice } from "./session-secrets.tsx";
+import { type HandoffStart, useHandoffChoice } from "./session-handoffs.tsx";
+import { type AskedSecrets, useSecretChoice } from "./session-secrets.tsx";
 
 // 「新しいセッション」のダイアログ（docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）。
 // プロジェクト・リポジトリ・ブランチ・マシンを選んで始め、準備の段階を出す会話の場所（R17）へ移る。
-// プロジェクトの欄の先頭の「ミッションモード」を選ぶと、ndf-home のミッションのセッションを始める（docs/nd-factory/mission-work.md の
-// 「セッションとしてのミッションモード」）。リポジトリ・ブランチ・前のセッションから続けるの欄を隠し、マシンと名前だけを選ぶ。いくつでも始められる
+// プロジェクトの欄の上の切り替えで「ミッションモード」を選ぶと、ndf-home のミッションのセッションを始める（docs/nd-factory/mission-work.md の
+// 「セッションとしてのミッションモード」）。プロジェクトを含む開発の欄を隠し、マシンと名前だけを選ぶ。いくつでも始められる
 
-/** プロジェクトの欄で、ミッションモードを指す値（プロジェクトの ID は prj_ で始まるので重ならない） */
-const MISSION_CHOICE = "mission";
+/** 始めるセッションの種類。project はリポジトリの開発、mission はリポジトリ外の作業 */
+const SESSION_KINDS = ["project", "mission"] as const;
+type SessionKind = (typeof SESSION_KINDS)[number];
 
-// ndf-home のプロジェクト。読んでいる間は undefined、まだ無ければ null
-function useWorkProject(client: RouteClient<"R2">, io: ScreenIo): string | null | undefined {
+/** ndf-home のプロジェクト。読んでいる間は undefined、まだ無ければ null */
+export function useWorkProject(client: RouteClient<"R2">, io: ScreenIo): string | null | undefined {
   const spec = useMemo(
     (): ReadSpec<"R2", { work_project_id?: string } | null> => ({
       reads: [{ op: "users.get", item: {} }],
@@ -49,23 +50,38 @@ function useWorkProject(client: RouteClient<"R2">, io: ScreenIo): string | null 
 /** 枠の書き込みの口。枠の一覧と同じ R2 の操作で送る */
 export const NewSessionWriterContext = createContext<{ client: RouteClient<"R2">; io: ScreenIo } | null>(null);
 
+/** 「このプロジェクトの設定」を開いて離れたときの書きかけ。teamId は、ダイアログを開いたときに選んでいたチーム */
+export type NewSessionDraft = {
+  readonly teamId: string | null;
+  readonly projectId: string;
+  readonly repository: string;
+  readonly branch: string;
+  readonly name: string;
+  readonly machineId: string;
+  readonly asked: AskedSecrets;
+  readonly from: HandoffStart | undefined;
+};
+
+/** 残した書きかけ。ページを移っても残るよう、ログインの間に 1 つだけ置く。端末には保存しない */
+export const NewSessionDraftContext = createContext<readonly [NewSessionDraft | null, (next: NewSessionDraft | null) => void]>([null, () => {}]);
+
 /** 準備の段階を出す会話の場所。会話がまだ無いので、置き場と会話の ID の両方にセッションのコンテナの ID を入れる */
 export const preparingPath = (machineId: string, sessionId: string): string => generatePath(routePath("R17"), { machineId, containerId: sessionId, sessionId });
 
-// ダイアログを開いている間に 1 回、自分のマシンの NDF の認証を読む
-function useMachineAuths(client: RouteClient<"R2">, machineIds: readonly string[], online: boolean): (machineId: string) => MachineAuth {
+/** 自分のマシンの NDF の認証を、選ばせている間に 1 回読む。machineIds が空なら読まない */
+export function useMachineAuths(client: RouteClient<"R2"> | null, machineIds: readonly string[], online: boolean): (machineId: string) => MachineAuth {
   const [read, setRead] = useState<{ key: string; auths: ReadonlyMap<string, MachineAuth> } | null>(null);
   // 一覧は 5 秒ごとに新しい配列で届くので、ID が変わったときだけ読み直す
   const key = machineIds.join(",");
   useEffect(() => {
-    if (!online || key === "") return;
+    if (client === null || !online || key === "") return;
     return untilCleanup(
       readNdfAuths(client, key.split(",")),
       (found) => setRead({ key, auths: new Map([...found].map(([id, value]) => [id, authsReady(value) ? "ready" : "missing"])) }),
       () => setRead({ key, auths: new Map() }),
     );
   }, [client, key, online]);
-  if (!online) return () => "unknown";
+  if (client === null || !online) return () => "unknown";
   return (machineId) => (read?.key === key ? (read.auths.get(machineId) ?? "unknown") : "reading");
 }
 
@@ -97,7 +113,7 @@ function filled<K extends string>(key: K, value: string): Partial<Record<K, stri
 
 type MachineFieldProps = { choices: readonly MachineChoice[]; machine: MachineChoice | undefined; onChange: (machineId: string) => void; onClose: () => void };
 
-/** マシンを選ぶ欄。選べないマシンの理由と直す画面、選べるマシンが無いときのマシンの設定への案内を添える */
+/** マシンを選ぶ欄。選べないマシンの理由と直すページ、選べるマシンが無いときのマシンの設定への案内を添える */
 function MachineField({ choices, machine, onChange, onClose }: MachineFieldProps) {
   const { t } = useI18n();
   return (
@@ -141,8 +157,22 @@ function MachineField({ choices, machine, onChange, onClose }: MachineFieldProps
   );
 }
 
+/** 始めるセッションの種類の切り替え。見た目はセッションの一覧の並べ方の切り替えと同じ */
+function KindSwitch({ kind, onChange }: { kind: SessionKind; onChange: (kind: SessionKind) => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="nd-modes" role="group" aria-label={t("local.start.kind.label")} data-part="session-kind">
+      {SESSION_KINDS.map((value) => (
+        <button key={value} type="button" aria-pressed={kind === value} onClick={() => onChange(value)}>
+          {t(`local.start.kind.${value}`)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** ミッションモードの説明。ndf-home がまだ無ければ、作る案内を出す */
-function MissionNote({ workProjectId, onClose }: { workProjectId: string | null | undefined; onClose: () => void }) {
+export function MissionNote({ workProjectId, onClose }: { workProjectId: string | null | undefined; onClose: () => void }) {
   const { t } = useI18n();
   if (workProjectId === undefined) return <p className="nd-note">{t("local.start.missionReading")}</p>;
   if (workProjectId === null) {
@@ -165,6 +195,14 @@ function MissionNote({ workProjectId, onClose }: { workProjectId: string | null 
   );
 }
 
+/** 選べるプロジェクトが無いときの知らせ。一覧を読み終えるまでは、無いと書かない */
+function ProjectsNote({ read }: { read: SessionFeed["projectsRead"] }) {
+  const { t } = useI18n();
+  if (read === "reading") return <p className="nd-note" role="status" data-part="projects-reading">{t("local.start.projectsReading")}</p>;
+  if (read === "failed") return <p className="nd-note" role="alert" data-part="projects-unread">{t("local.start.projectsUnread")}</p>;
+  return <p className="nd-note" data-part="no-projects">{t("local.start.noProjects")}</p>;
+}
+
 export type NewSessionDialogProps = {
   open: boolean;
   onClose: () => void;
@@ -173,6 +211,10 @@ export type NewSessionDialogProps = {
   teamId: string | null;
   // 持ち主のチーム（プロジェクトを作成できる）
   owned: readonly { team_id: string }[];
+  // 「前のセッションから続ける」を選んだ状態で開くときの、続ける元
+  from?: HandoffStart;
+  // 「入力に戻る」で開くときの、残した書きかけ
+  draft?: NewSessionDraft;
 };
 
 export function NewSessionDialog(props: NewSessionDialogProps) {
@@ -180,135 +222,215 @@ export function NewSessionDialog(props: NewSessionDialogProps) {
   return props.open && writer !== null ? <OpenNewSession {...props} client={writer.client} io={writer.io} /> : null;
 }
 
-function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSessionDialogProps & { client: RouteClient<"R2">; io: ScreenIo }) {
-  const { t } = useI18n();
-  const navigate = useNavigate();
-  const online = io.online();
-  const action = useSettingsAction(client, io, { returnTo: "/", failed: "local.answer.actionFailed", reload: feed.reload });
+/** 開いたときに欄へ入れておく値。残した書きかけがあればそれを、無ければ続ける元のセッションのプロジェクトとリポジトリを使う */
+function initialValues(draft: NewSessionDraft | undefined, given: HandoffStart | undefined): Omit<NewSessionDraft, "teamId" | "asked"> & { readonly asked: AskedSecrets | undefined } {
+  if (draft !== undefined) return draft;
+  return { projectId: given?.project_id ?? "", repository: given?.repository ?? "", branch: "", name: "", machineId: "", asked: undefined, from: given };
+}
 
-  const workProjectId = useWorkProject(client, io);
+/** 設定を開いて離れる前に残す書きかけ。何も選ばず、書いていなければ null。selected は、欄に出ているプロジェクトとリポジトリと、選んだ引継ぎ文書 */
+function draftToKeep(written: Omit<NewSessionDraft, "from">, selected: { projectId: string; repository: string; picked: HandoffStart["continue_from"] | undefined }): NewSessionDraft | null {
+  const { projectId, repository, picked } = selected;
+  const isWritten = [written.projectId, written.repository, written.branch.trim(), written.name.trim(), written.machineId].some((value) => value !== "") || written.asked.ids.size > 0 || picked !== undefined;
+  if (!isWritten) return null;
+  return { ...written, projectId, repository, from: picked === undefined ? undefined : { project_id: projectId, repository, continue_from: picked } };
+}
+
+/** 「プロジェクトを作成」の入口。選んでいるチーム（「すべてのチーム」なら持ち主の最初のチーム）で作れなければ出さない */
+function CreateProjectLink({ teamId, owned, onClose }: Pick<NewSessionDialogProps, "teamId" | "owned" | "onClose">) {
+  const { t } = useI18n();
+  const team = teamId ?? owned[0]?.team_id;
+  if (team === undefined || !owned.some((own) => own.team_id === team)) return null;
+  return (
+    <p>
+      <Link className="nd-link-block" to={projectsPath(team, true)} onClick={onClose}>
+        {t("local.start.createProject")}
+      </Link>
+    </p>
+  );
+}
+
+/** 始めるセッションの種類。切り替えるまでは開発。一覧を読み終えて、プロジェクトが 1 つも無いと分かったときだけミッションモードにする */
+function useSessionKind(read: SessionFeed["projectsRead"], projects: readonly unknown[]): readonly [SessionKind, (kind: SessionKind) => void] {
+  const [chosen, setChosen] = useState<SessionKind | null>(null);
+  const initial = read === "read" && projects.length === 0 ? "mission" : "project";
+  return [chosen ?? initial, setChosen];
+}
+
+/** プロジェクトとリポジトリの選択。選ぶまでは、最初のプロジェクトと、主のリポジトリ */
+function useRepositoryChoice(feed: SessionFeed, teamId: string | null, initial: { projectId: string; repository: string }) {
   const projects = useMemo(() => feed.projects.filter((p) => teamId === null || p.team_id === teamId), [feed.projects, teamId]);
-  // 選ぶまでは最初のプロジェクト。プロジェクトが無ければミッションモード（一覧を読み終える前に開いても、届いたら最初のプロジェクトにする）
-  const [projectId, setProjectId] = useState("");
-  const mission = projectId === MISSION_CHOICE || (projectId === "" && projects.length === 0);
-  const project = mission ? undefined : (projects.find((p) => p.project_id === projectId) ?? projects[0]);
+  // ミッションモードの間も持ち続け、戻したときに選んだものを残す
+  const [projectId, setProjectId] = useState(initial.projectId);
+  const [repository, setRepository] = useState(initial.repository);
+  const project = projects.find((p) => p.project_id === projectId) ?? projects[0];
   // 主のリポジトリを先に出す
   const repositories = feed.repositories.filter((r) => r.project_id === project?.project_id).sort((a, b) => Number(b.primary ?? false) - Number(a.primary ?? false));
-  const [repository, setRepository] = useState("");
-  const repo = repositories.find((r) => r.github_repo === repository)?.github_repo ?? repositories[0]?.github_repo ?? "";
-  const [branch, setBranch] = useState("");
-  const [name, setName] = useState("");
-  const known = knownRepository(feed.containers, repo);
-  // 一覧に並ぶのは自分のセッションだけなので、ほかの人のものは当たらない。ミッションのセッションはいくつでも持てるので知らせない
-  const existing = mission ? null : existingSession(feed.containers, repo);
-  const nameOf = useSessionName(feed);
+  const repo = (repositories.find((r) => r.github_repo === repository) ?? repositories[0])?.github_repo ?? "";
+  const chooseProject = (value: string) => {
+    setProjectId(value);
+    setRepository("");
+  };
+  return { projects, project, repositories, repo, chosen: { projectId, repository }, chooseProject, chooseRepository: setRepository };
+}
+
+/** マシンの選択。選ぶまでと、選んだマシンが選べなくなったときは、空きの多いマシン */
+function useMachineChoice(client: RouteClient<"R2">, feed: SessionFeed, online: boolean, teamId: string | null, initial: string) {
   const authOf = useMachineAuths(client, feed.machines.map((m) => m.machine_id), online);
-  const teamOfChoice = mission ? (feed.projects.find((p) => p.project_id === workProjectId)?.team_id ?? null) : (project?.team_id ?? null);
-  const choices = machineChoices(feed.machines, teamOfChoice, authOf);
-  const [machineId, setMachineId] = useState("");
-  // 選んだマシンが選べなくなったら、空きの多いマシンへ戻す
+  const choices = machineChoices(feed.machines, teamId, authOf);
+  const [machineId, setMachineId] = useState(initial);
   const machine = choices.find((c) => c.machine.machine_id === machineId && c.block === null) ?? choices.find((c) => c.block === null);
   // 選べるマシンがまだ無く、NDF の認証を読んでいる途中のマシンがあれば、読み終えるまで「開始」を押せなくする（押しても何も起きないため）
   const authsReading = machine === undefined && choices.some((c) => c.block === "authReading");
-  const createTeam = teamId ?? owned[0]?.team_id ?? null;
-  const canCreate = createTeam !== null && owned.some((team) => team.team_id === createTeam);
+  return { choices, machine, machineId, setMachineId, authsReading };
+}
 
-  const publicRepository = usePublicRepository(client, project?.project_id, repo, online);
-  const secrets = useSecretChoice(client, project?.project_id, repo, online, machine?.machine.cloud_tokens ?? true);
-  const handoff = useHandoffChoice(client, project?.project_id, repo, online, machine?.machine, feed.machines);
+type ProjectFieldsProps = { choice: ReturnType<typeof useRepositoryChoice>; read: SessionFeed["projectsRead"]; isPublic: boolean; hasNdf: boolean | null; handoffs: ReactNode; onSettings: (projectId: string) => void };
 
-  const openExisting = ({ kind, container }: NonNullable<typeof existing>) => {
+/** 選んだリポジトリに NDF の設定が無いと分かったときの、セットアップを勧める文 */
+function NdfNote({ hasNdf }: { hasNdf: boolean | null }) {
+  const { t } = useI18n();
+  if (hasNdf !== false) return null;
+  return (
+    <p className="nd-note" data-part="ndf-missing">
+      {t("local.start.ndfMissing")}
+    </p>
+  );
+}
+
+/** プロジェクトとリポジトリを選ぶ欄。リポジトリのすぐ下に、引継ぎ文書の選択と、公開のリポジトリの説明を添える。選べるプロジェクトが無ければ、その知らせ */
+function ProjectFields({ choice, read, isPublic, hasNdf, handoffs, onSettings }: ProjectFieldsProps) {
+  const { t } = useI18n();
+  const { projects, project, repositories, repo } = choice;
+  if (project === undefined) {
+    return (
+      <>
+        <ProjectsNote read={read} />
+        <NdfNote hasNdf={hasNdf} />
+      </>
+    );
+  }
+  return (
+    <>
+      <div className="nd-field-row">
+        <SelectField label={t("local.start.project")} value={project.project_id} options={projects.map((p) => ({ value: p.project_id, label: p.name ?? p.project_id }))} onChange={choice.chooseProject} />
+        <Link className="nd-link-block" to={projectSettingsPath(project.project_id)} onClick={() => onSettings(project.project_id)} data-part="project-settings">
+          {t("local.start.projectSettings")}
+        </Link>
+      </div>
+      {repositories.length > 1 ? (
+        <SelectField label={t("local.start.repository")} value={repo} options={repositories.map((r) => ({ value: r.github_repo, label: r.github_repo }))} onChange={choice.chooseRepository} />
+      ) : (
+        <p data-part="repository">
+          {t("local.start.repository")}: {repo}
+        </p>
+      )}
+      {handoffs}
+      {repo !== "" && isPublic ? (
+        <p className="nd-note" data-part="public-note">
+          {t("local.start.publicNote")}
+        </p>
+      ) : null}
+      <NdfNote hasNdf={hasNdf} />
+    </>
+  );
+}
+
+/** 同じリポジトリの自分のセッションの知らせと、それを開くボタン */
+function ExistingNote({ existing, feed, onClose }: { existing: NonNullable<ReturnType<typeof existingSession>>; feed: SessionFeed; onClose: () => void }) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const nameOf = useSessionName(feed);
+  const { kind, container } = existing;
+  const open = () => {
     onClose();
-    // 停止中なら、再開のボタンのある準備の画面へ移る
+    // 停止中なら、再開のボタンのある準備のページへ移る
     void navigate(kind === "stopped" ? preparingPath(container.machine_id, container.session_id) : containerPath(feed, container));
   };
+  return (
+    <div className="nd-existing" role="status" data-part="existing-session" data-existing={kind}>
+      <p>{t(`local.start.existing.${kind}.note`, { name: nameOf(container) })}</p>
+      <Button onClick={open}>{t(`local.start.existing.${kind}.action`)}</Button>
+    </div>
+  );
+}
 
-  const startMission = () => {
-    if (typeof workProjectId !== "string" || machine === undefined || !online || action.busy) return;
-    const values = { machine_id: machine.machine.machine_id, web: false, ...filled("name", name) };
-    action.run("consultations.create", { project_id: workProjectId, ...values }, { ids: { project_id: workProjectId } }, "local.start.started", (item) => {
+/** 始めるブランチの欄。候補を読めていなければ、そのことを添える */
+function BranchField({ branch, branches, onChange }: { branch: string; branches: readonly string[]; onChange: (branch: string) => void }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <TextField label={t("local.start.branch")} value={branch} onChange={onChange} suggestions={branches} />
+      <p className="nd-note" data-part="branch-note">
+        {t("local.start.branchNote")} {branches.length === 0 ? t("local.start.branchesUnknown") : null}
+      </p>
+    </>
+  );
+}
+
+function OpenNewSession({ onClose, feed, teamId, owned, from: given, draft, client, io }: NewSessionDialogProps & { client: RouteClient<"R2">; io: ScreenIo }) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const online = io.online();
+  const initial = initialValues(draft, given);
+  const [, keep] = useContext(NewSessionDraftContext);
+  const action = useSettingsAction(client, io, { returnTo: "/", failed: "local.answer.actionFailed", reload: feed.reload });
+
+  const workProjectId = useWorkProject(client, io);
+  const choice = useRepositoryChoice(feed, teamId, initial);
+  const { project, repo } = choice;
+  const [kind, setKind] = useSessionKind(feed.projectsRead, choice.projects);
+  const mission = kind === "mission";
+  const [branch, setBranch] = useState(initial.branch);
+  const [name, setName] = useState(initial.name);
+  const known = knownRepository(feed.containers, repo);
+  // 一覧に並ぶのは自分のセッションだけなので、ほかの人のものは当たらない。ミッションのセッションはいくつでも持てるので知らせない
+  // 続ける元のセッションは、開くように勧めない
+  const existing = mission ? null : existingSession(feed.containers.filter((c) => c.session_id !== initial.from?.continue_from.session_id), repo);
+  const chosenProject = mission ? feed.projects.find((p) => p.project_id === workProjectId) : project;
+  const { choices, machine, machineId, setMachineId, authsReading } = useMachineChoice(client, feed, online, chosenProject?.team_id ?? null, initial.machineId);
+
+  const publicRepository = usePublicRepository(client, project?.project_id, repo, online);
+  const secrets = useSecretChoice(client, project?.project_id, repo, online, machine?.machine.cloud_tokens ?? true, initial.asked);
+  const handoff = useHandoffChoice(client, project?.project_id, repo, online, machine?.machine, feed.machines, initial.from?.continue_from);
+
+  const leaveForSettings = (projectId: string) => {
+    keep(draftToKeep({ teamId, ...choice.chosen, branch, name, machineId, asked: secrets.asked }, { projectId, repository: repo, picked: handoff.values.continue_from }));
+    onClose();
+  };
+
+  // 始める指示を送り、受け付けられたら準備の段階を出す会話の場所へ移る
+  const begin = (operation: "consultations.create" | "session_containers.create", projectId: string, machineId: string, values: Record<string, unknown>) =>
+    action.run(operation, { machine_id: machineId, ...values }, { ids: { project_id: projectId } }, "local.start.started", (item) => {
       const sessionId = item["session_id"];
       if (typeof sessionId !== "string") return;
       onClose();
-      void navigate(preparingPath(values.machine_id, sessionId));
+      void navigate(preparingPath(machineId, sessionId));
     });
-  };
 
   const start = () => {
-    if (mission) return startMission();
-    if (project === undefined || repo === "" || machine === undefined || !online || action.busy || secrets.reading) return;
-    const values = { machine_id: machine.machine.machine_id, repository: repo, ...filled("branch", branch), ...filled("name", name), ...secrets.values, ...handoff.values };
-    action.run("session_containers.create", values, { ids: { project_id: project.project_id } }, "local.start.started", (item) => {
-      const sessionId = item["session_id"];
-      if (typeof sessionId !== "string") return;
-      onClose();
-      void navigate(preparingPath(values.machine_id, sessionId));
-    });
+    if (machine === undefined || !online || action.busy) return;
+    const { machine_id } = machine.machine;
+    if (mission) {
+      if (typeof workProjectId === "string") begin("consultations.create", workProjectId, machine_id, { project_id: workProjectId, ...filled("name", name) });
+      return;
+    }
+    if (project === undefined || repo === "" || secrets.reading) return;
+    begin("session_containers.create", project.project_id, machine_id, { repository: repo, ...filled("branch", branch), ...filled("name", name), ...secrets.values, ...handoff.values });
   };
 
+  const notReady = mission ? typeof workProjectId !== "string" : project === undefined || secrets.reading;
   return (
-    <FormDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} confirmDisabled={mission ? typeof workProjectId !== "string" || authsReading : secrets.reading || authsReading} onConfirm={start} onClose={onClose}>
+    <FormDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} confirmDisabled={authsReading || notReady} onConfirm={start} onClose={onClose}>
       <div data-part="new-session" data-mission={mission}>
-        <SelectField
-          label={t("local.start.project")}
-          value={mission ? MISSION_CHOICE : (project?.project_id ?? "")}
-          options={[{ value: MISSION_CHOICE, label: t("local.start.mission") }, ...projects.map((p) => ({ value: p.project_id, label: p.name ?? p.project_id }))]}
-          onChange={(value) => {
-            setProjectId(value);
-            setRepository("");
-          }}
-        />
-        {mission ? (
-          <MissionNote workProjectId={workProjectId} onClose={onClose} />
-        ) : projects.length === 0 ? (
-          <p className="nd-note" data-part="no-projects">
-            {t("local.start.noProjects")}
-          </p>
-        ) : (
-          <>
-            {repositories.length > 1 ? (
-              <SelectField label={t("local.start.repository")} value={repo} options={repositories.map((r) => ({ value: r.github_repo, label: r.github_repo }))} onChange={setRepository} />
-            ) : (
-              <p data-part="repository">
-                {t("local.start.repository")}: {repo}
-              </p>
-            )}
-            {handoff.part}
-            {repo !== "" && publicRepository === true ? (
-              <p className="nd-note" data-part="public-note">
-                {t("local.start.publicNote")}
-              </p>
-            ) : null}
-          </>
-        )}
-        {!mission && known.ndf === false ? (
-          <p className="nd-note" data-part="ndf-missing">
-            {t("local.start.ndfMissing")}
-          </p>
-        ) : null}
-        {existing === null ? null : (
-          <div className="nd-existing" role="status" data-part="existing-session" data-existing={existing.kind}>
-            <p>{t(`local.start.existing.${existing.kind}.note`, { name: nameOf(existing.container) })}</p>
-            <Button onClick={() => openExisting(existing)}>{t(`local.start.existing.${existing.kind}.action`)}</Button>
-          </div>
-        )}
-        {canCreate && !mission ? (
-          <p>
-            <Link className="nd-link-block" to={`${generatePath(routePath("R9"), { teamId: createTeam })}?item=projects&new=1`} onClick={onClose}>
-              {t("local.start.createProject")}
-            </Link>
-          </p>
-        ) : null}
+        <KindSwitch kind={kind} onChange={setKind} />
+        {mission ? <MissionNote workProjectId={workProjectId} onClose={onClose} /> : null}
+        {mission ? null : <ProjectFields choice={choice} read={feed.projectsRead} isPublic={publicRepository === true} hasNdf={known.ndf} handoffs={handoff.part} onSettings={leaveForSettings} />}
+        {existing === null ? null : <ExistingNote existing={existing} feed={feed} onClose={onClose} />}
+        {mission ? null : <CreateProjectLink teamId={teamId} owned={owned} onClose={onClose} />}
         <TextField label={t("local.start.name")} value={name} onChange={setName} maxLength={SESSION_NAME_MAX} />
         <p className="nd-note">{t("local.start.nameNote")}</p>
-        {mission ? null : (
-          <>
-            <TextField label={t("local.start.branch")} value={branch} onChange={setBranch} suggestions={known.branches} />
-            <p className="nd-note" data-part="branch-note">
-              {t("local.start.branchNote")} {known.branches.length === 0 ? t("local.start.branchesUnknown") : null}
-            </p>
-          </>
-        )}
+        {mission || project === undefined ? null : <BranchField branch={branch} branches={known.branches} onChange={setBranch} />}
         <MachineField choices={choices} machine={machine} onChange={setMachineId} onClose={onClose} />
         {mission ? null : secrets.part}
         <ActionNotes action={action} online={online} />

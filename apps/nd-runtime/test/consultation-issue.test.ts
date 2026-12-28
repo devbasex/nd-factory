@@ -29,6 +29,7 @@ case "$*" in
     if [ -f "${root}/fail-at" ] && [ "$(cat "${root}/fail-at")" = "$n" ]; then echo "HTTP 422: Validation Failed" >&2; exit 1; fi
     cat > "${root}/made/$n.json"
     echo "https://github.com/${REPO}/issues/$n" ;;
+  "api user "*) [ -f "${root}/no-user" ] && { echo "HTTP 403" >&2; exit 1; }; echo '{"assignees":["acme-dev"]}' ;;
   *visibility*) cat "${root}/visibility" ;;
 esac
 `,
@@ -43,16 +44,23 @@ const issue = (texts: object, visibility = "private") => {
   const ran = spawnSync("bash", [SCRIPT, "consult-issue", REPO, visibility], { input: JSON.stringify(texts), env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: join(root, "no-work") }, encoding: "utf8" });
   return { code: ran.status, out: ran.stdout };
 };
-const made = async () => await Promise.all((await readdir(join(root, "made"))).sort().map(async (name) => JSON.parse(await readFile(join(root, "made", name), "utf8")) as { title: string; body: string }));
+const made = async () => await Promise.all((await readdir(join(root, "made"))).sort().map(async (name) => JSON.parse(await readFile(join(root, "made", name), "utf8")) as { title: string; body: string; assignees?: string[] }));
+const MINE = { assignees: ["acme-dev"] };
 
 const TEXT = { title: "請求の問い合わせの返事を下書きする", body: "返事の下書きを AI が作り、担当者が送る。\n- 引用 `x` と \"y\" と $HOME と {mvv}\n" };
 
 describe("consult-issue", () => {
-  it("読んだ題と本文を、1 文字も変えずに Issue にする", async () => {
+  it("読んだ題と本文を、1 文字も変えずに、本人を担当者にした Issue にする（#2235）", async () => {
     const { code, out } = issue({ issues: [TEXT, { title: "2 つ目", body: "b" }], mvv: null });
     expect(code).toBe(0);
     expect(handedUrls(out)).toEqual([`https://github.com/${REPO}/issues/41`, `https://github.com/${REPO}/issues/42`]);
-    expect(await made()).toEqual([TEXT, { title: "2 つ目", body: "b" }]);
+    expect(await made()).toEqual([{ ...TEXT, ...MINE }, { title: "2 つ目", body: "b", ...MINE }]);
+  });
+
+  it("本人の名前を読めなければ、担当者を付けずに作る（#2235）", async () => {
+    await writeFile(join(root, "no-user"), "");
+    expect(issue({ issues: [TEXT], mvv: null }).code).toBe(0);
+    expect(await made()).toEqual([TEXT]);
   });
 
   it("方針の見直しを先に作り、ほかの本文の前提の行の番号だけを替える", async () => {
@@ -60,7 +68,7 @@ describe("consult-issue", () => {
     const { code, out } = issue({ issues: [{ ...TEXT, body: `${TEXT.body}${MVV_PREREQUISITE}` }], mvv });
     expect(code).toBe(0);
     expect(handedUrls(out)).toHaveLength(2);
-    expect(await made()).toEqual([mvv, { ...TEXT, body: `${TEXT.body}${MVV_PREREQUISITE.replace("{mvv_issue}", "41")}` }]);
+    expect(await made()).toEqual([{ ...mvv, ...MINE }, { ...TEXT, body: `${TEXT.body}${MVV_PREREQUISITE.replace("{mvv_issue}", "41")}`, ...MINE }]);
   });
 
   it.each([

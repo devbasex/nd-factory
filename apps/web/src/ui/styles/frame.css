@@ -1,0 +1,140 @@
+/* 所有PC のストレージの通知の帯（#1763）。PC ごとに 1 行。文とボタンは狭い幅で折り返す */
+.nd-storage-banner {
+  flex-direction: column;
+}
+.nd-storage-line,
+.nd-storage-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-storage-line > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* 枠（web-navigation.md の「ナビゲーション」）。スマートフォンは 1 段で、一覧とページを 1 つずつ出す */
+:root {
+  --nd-top-space: var(--size-header);
+  /* 古い版の知らせの高さ。出ている間だけ、notice-height.ts が測った値を入れる */
+  --nd-update-height: 0px;
+  /* 本文の列の中で上に留めるものの位置。左右のペインは、知らせに関わらず --nd-top-space にそろえる */
+  --nd-column-top: calc(var(--nd-top-space) + var(--nd-update-height));
+  --nd-bar-height: env(safe-area-inset-bottom, 0px);
+  /* キーボードが覆う分を除いた高さ。会話の入力欄がある間だけ、visible-height.ts が測った値を入れる */
+  --nd-visible-height: 100dvh;
+  scroll-padding-block-start: calc(var(--nd-column-top) + var(--space-2));
+}
+.nd-frame {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100vh;
+}
+.nd-body {
+  flex: 1;
+  min-inline-size: 0;
+}
+.nd-body > main {
+  padding: var(--space-4);
+  padding-block-end: var(--space-8);
+}
+.nd-icon {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nd-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--size-header);
+  padding-inline: var(--space-1);
+  background: var(--color-header-bg);
+  color: var(--color-header-text);
+}
+/* ヘッダーのボタンは帯の高さより低いので、開いた面を帯の下端まで離し、帯に重ねない */
+.nd-header .nd-menu-panel {
+  margin-block-start: var(--space-1);
+}
+.nd-header > :focus-visible,
+.nd-header .nd-menu-button:focus-visible {
+  outline-color: var(--color-header-text);
+  outline-offset: -2px;
+}
+.nd-header-item,
+.nd-logo {
+  flex: none;
+  justify-content: center;
+  color: inherit;
+  text-decoration: none;
+}
+.nd-header-item {
+  position: relative;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-base);
+  padding: 0;
+}
+.nd-header-item[aria-current="page"] {
+  box-shadow: inset 0 0 0 1px var(--color-header-muted);
+}
+.nd-logo {
+  gap: var(--space-2);
+  font-weight: 700;
+}
+.nd-logo svg {
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+}
+.nd-logo rect {
+  fill: var(--color-header-text);
+}
+.nd-logo path {
+  fill: var(--color-header-bg);
+}
+.nd-find {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+  color: var(--color-header-muted);
+}
+.nd-logo > span,
+.nd-band > .nd-header-item > span,
+.nd-find > :is(span, kbd) {
+  display: none;
+}
+/* 「ヘルプ」の入口。狭い幅では印だけを見せ、名前は読み上げに残す */
+.nd-help-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* スマートフォンの幅の「セッション」「リポジトリ」「新しいセッション」。高さの低い端末では、印だけをヘッダーの右端に並べる */
+.nd-band {
+  display: flex;
+  flex: none;
+}
+.nd-band > .nd-header-item {
+  display: flex;
+  align-items: center;
+}
+.nd-count {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  border-radius: var(--radius-base);
+  padding-inline: var(--space-1);
+  font-size: var(--font-size-note);
+  background: var(--color-tone-failed-bg);
+  color: var(--color-tone-failed-text);
+}

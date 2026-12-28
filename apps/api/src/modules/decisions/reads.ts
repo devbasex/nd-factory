@@ -1,14 +1,14 @@
-import { type AnswerRow, answerCodec, answerKey, approvalCodec, approvalRefCodec, approvalRefKey, type ApprovalRow, isHeld, triageReasonOf } from "@nd-factory/contracts/rows/decisions";
+import { type AnswerRow, answerCodec, answerKey, approvalCodec, approvalRefCodec, approvalRefKey, type ApprovalRow, triagedBy, triageReasonOf } from "@nd-factory/contracts/rows/decisions";
 import type { Target } from "@nd-factory/core/authorize";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
-import { load, parsed, projectPk, projectTargetOf } from "../projects/rows.ts";
+import { load, parsed, personOf, projectPk, projectTargetOf } from "../projects/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
 import { WAKE_WINDOW_MS } from "../local/inputs.ts";
 import { wakeMachines } from "../local/wake.ts";
-import { answerableNow, notWaitedOf, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable } from "./answerable.ts";
+import { answerableNow, isHandledElsewhere, notWaitedOf, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable } from "./answerable.ts";
 import type { DecisionModuleDeps } from "./index.ts";
 import { readMaterial, readRelay } from "./material.ts";
 import { loadApproval, stateOf, waitingApprovals } from "./waiting.ts";
@@ -45,11 +45,17 @@ const listView = (ctx: HandlerContext, row: ApprovalRow, answerable: boolean) =>
   version: row.version,
   place: placeOf(ctx, row),
   answerable,
+  issuer: row.issuer ?? null,
 });
 
 // 一覧の行。どの行も、人が今答えられるかを同じ判定で添える。waiting は行のプロジェクトの待っている依頼で、同じ承認を後から出し直した依頼を探す
 const listViews = (deps: DecisionModuleDeps, ctx: HandlerContext, rows: readonly ApprovalRow[], waiting: readonly ApprovalRow[]) =>
-  Promise.all(rows.map(async (row) => listView(ctx, row, await answerableNow(deps.github, ctx.db, row, waiting, ctx.clock.epochMs()))));
+  Promise.all(
+    rows.map(async (row) => {
+      const nowMs = ctx.clock.epochMs();
+      return { ...listView(ctx, row, await answerableNow({ ...deps, db: ctx.db }, row, waiting, nowMs)), triaged_by: stateOf(row) === "waiting" ? triagedBy(row, nowMs) : null };
+    }),
+  );
 
 const waitingOf = async (db: Db, projects: readonly string[]): Promise<ApprovalRow[]> => (await Promise.all(projects.map((id) => waitingApprovals(db, id)))).flat();
 
@@ -58,7 +64,7 @@ export const waitingCountsGetHandler =
   (deps: DecisionModuleDeps): Handler =>
   async (_raw, ctx) => {
     const waiting = await waitingOf(ctx.db, await deps.visibleProjects(ctx.principal));
-    const answerable = await Promise.all(waiting.map((row) => answerableNow(deps.github, ctx.db, row, waiting, ctx.clock.epochMs())));
+    const answerable = await Promise.all(waiting.map((row) => answerableNow({ ...deps, db: ctx.db }, row, waiting, ctx.clock.epochMs())));
     return { result: { ok: true, item: { waiting: answerable.filter(Boolean).length, stopped: 0 } }, writes: [] };
   };
 
@@ -98,11 +104,11 @@ export const approvalsListHandler =
     return { result: { ok: true, items: await listViews(deps, ctx, items, waiting), next_cursor: rows.length > limit ? (items.at(-1)?.approval_id ?? null) : null }, writes: [] };
   };
 
-async function answerOf(db: Db, row: ApprovalRow) {
+async function answerOf(db: Db, row: ApprovalRow, reader: Id<"usr">) {
   const answer = row.answer_id === undefined ? null : await load<AnswerRow>(db, answerCodec, answerKey({ project_id: row.project_id, parent_id: row.approval_id, answer_id: row.answer_id }), "decisions");
   if (answer === null) return null;
-  const { word, reason, option, step, answered_by: by, answered_at } = answer.row;
-  return { word, reason: reason ?? null, option: option ?? null, step: step ?? null, answered_by_name: (await displayNameOf(db, by.user_id as Id<"usr">)) || by.user_id, answered_at };
+  const { word, reason, option, step, answered_by: by, answered_at, developer_mode: mark } = answer.row;
+  return { word, reason: reason ?? null, option: option ?? null, step: step ?? null, answered_by_name: (await displayNameOf(db, by.user_id as Id<"usr">)) || by.user_id, answered_at, developer_mode: by.user_id === reader ? (mark?.kind ?? null) : null };
 }
 
 export const approvalsGetHandler =
@@ -116,12 +122,13 @@ export const approvalsGetHandler =
     const place = placeOf(ctx, row);
     const waiting = stateOf(row) === "waiting";
     const nowMs = ctx.clock.epochMs();
-    const [material, relay, answer, pullRequest, notWaited] = await Promise.all([
+    const [material, relay, answer, pullRequest, notWaited, elsewhere] = await Promise.all([
       readMaterial(ctx.db, approval_id),
       row.relay === true ? readRelay(ctx.db, approval_id) : null,
-      answerOf(ctx.db, row),
+      answerOf(ctx.db, row, personOf(ctx)),
       repository === undefined || row.pr === undefined ? null : pullRequestOf(deps.github, ctx.db, row.project_id, repository, row.pr),
       waiting ? waitingApprovals(ctx.db, row.project_id).then((rows) => notWaitedOf(ctx.db, row, rows)) : null,
+      waiting && isHandledElsewhere({ ...deps, db: ctx.db }, row, nowMs),
     ]);
     // 答えられない理由。待っていない依頼は、だれが読んでも同じ理由にする（#1181）
     const cannotAnswer = !waiting ? null : (notWaited ?? (place === null ? "not_owner" : null));
@@ -136,7 +143,8 @@ export const approvalsGetHandler =
         ok: true,
         item: {
           // 一覧と同じ判定を、ここで読んだ資料と PR の今の値で行う
-          ...listView(ctx, row, waiting && requestAnswerable(notWaited === null, row.pr, material, pullRequest?.github ?? null, isHeld(row, nowMs))),
+          ...listView(ctx, row, waiting && requestAnswerable(notWaited === null, row.pr, material.merge?.head ?? null, pullRequest?.github ?? null, elsewhere)),
+          ...(row.tracker === undefined ? {} : { tracker: row.tracker }),
           delivery: row.delivery ?? null,
           delivery_reason: row.delivery_reason ?? null,
           // 置き場は、持ち主本人のログインにだけ返る
@@ -151,6 +159,7 @@ export const approvalsGetHandler =
           answer,
           // オーガナイザーが人へ出すときに付け直した取り次ぎの資料と、人へ出た理由（#1385）。フロントは取り次ぎの資料を元の資料より先に出す
           relay,
+          relay_by: row.relay_by ?? null,
           triage_reason: triageReasonOf(row, nowMs),
         },
       },

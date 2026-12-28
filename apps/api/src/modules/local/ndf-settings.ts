@@ -5,6 +5,7 @@ import {
   NDF_PC_PLACE,
   type NdfSettingDefinition,
   type NdfSettingRule,
+  type NdfSettingValue,
   ndfSchemaCodec,
   ndfSchemaKey,
   type NdfSchemaRow,
@@ -20,6 +21,7 @@ import {
   sessionContainerKey,
   type SessionContainerState,
 } from "@nd-factory/contracts/rows/local";
+import { isSelf } from "@nd-factory/core/auth";
 import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
@@ -43,7 +45,7 @@ const VIEW_TTL_SECONDS = 3_600;
 const VIEW_MIN_GAP = 10_000;
 
 const overwrite = (item: ReturnType<typeof rowToCreate>): TransactItem => ({ ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
-const readValues = async (db: Db, machineId: string, place: string): Promise<NdfValuesRow | null> => (await load<NdfValuesRow>(db, ndfValuesCodec, ndfValuesKey({ machine_id: machineId, place }), "local"))?.row ?? null;
+export const readValues = async (db: Db, machineId: string, place: string): Promise<NdfValuesRow | null> => (await load<NdfValuesRow>(db, ndfValuesCodec, ndfValuesKey({ machine_id: machineId, place }), "local"))?.row ?? null;
 const readSchema = async (db: Db, machineId: string, digest: string): Promise<NdfSchemaRow | null> => (await load<NdfSchemaRow>(db, ndfSchemaCodec, ndfSchemaKey({ machine_id: machineId, digest }), "local"))?.row ?? null;
 const readView = async (db: Db, machineId: string): Promise<NdfViewRow | null> => (await load<NdfViewRow>(db, ndfViewCodec, ndfViewKey({ machine_id: machineId }), "local"))?.row ?? null;
 
@@ -54,11 +56,17 @@ export async function readDefinitions(db: Db, machineId: string, place: string, 
   return (await readSchema(db, machineId, values.definitions_digest))?.definitions ?? null;
 }
 
+// その場所の、最後に届いた値。期限を過ぎたか、まだ届いていなければ空
+export async function readSettingValues(db: Db, machineId: string, place: string, nowMs: number): Promise<readonly NdfSettingValue[]> {
+  const row = await readValues(db, machineId, place);
+  return row === null || row.expire_at * 1000 <= nowMs ? [] : row.values;
+}
+
 // ---- フロント（ndf_settings.list） ----
 
 // 見ている場所を残す。場所を変えたか、しばらく見ていなかったときは、nd ランタイムに知らせて待たずに読ませる。
 // 書けないときも、読み出しの応答は変えない
-async function markViewed(deps: LocalDeps, db: Db, ownerId: Id<"usr">, machineId: string, place: string, nowMs: number): Promise<void> {
+export async function markViewed(deps: LocalDeps, db: Db, ownerId: Id<"usr">, machineId: string, place: string, nowMs: number): Promise<void> {
   try {
     const view = await readView(db, machineId);
     const age = view?.place === place ? nowMs - Date.parse(view.viewed_at) : Number.POSITIVE_INFINITY;
@@ -79,7 +87,7 @@ export function ndfSettingsListHandler(deps: LocalDeps): Handler {
     const machine = (await readOwnerMachines(ctx.db, principal.userId)).find((m) => m.state !== "deleted" && m.machine_id === wanted);
     if (machine === undefined) return EMPTY_LIST;
     const nowMs = ctx.clock.epochMs();
-    if (principal.kind === "human") await markViewed(deps, ctx.db, principal.userId, machine.machine_id, place, nowMs);
+    if (isSelf(principal)) await markViewed(deps, ctx.db, principal.userId, machine.machine_id, place, nowMs);
     const row = await readValues(ctx.db, machine.machine_id, place);
     if (row === null || row.expire_at * 1000 <= nowMs) return EMPTY_LIST;
     const schema = row.definitions_digest === null ? null : await readSchema(ctx.db, machine.machine_id, row.definitions_digest);

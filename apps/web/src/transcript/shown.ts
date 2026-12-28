@@ -1,4 +1,6 @@
+import { hasNews } from "@nd-factory/contracts/secrets-notice";
 import { isAgentCall } from "./fold.ts";
+import { isRequirementsCall } from "./requirements-draft.ts";
 import { isSafetyCall } from "./safety.ts";
 import type { AssistantBlock, AssistantUnit, DisplayUnit, ImageRef } from "./types.ts";
 
@@ -6,10 +8,13 @@ import type { AssistantBlock, AssistantUnit, DisplayUnit, ImageRef } from "./typ
 // 既定では内部の行と思考を出さない。本文が空の思考は、切り替えを入れても出さない。描くときだけに使い、元の単位の並びは変えない
 // （動いていることの表示や送った文の照合は、元の並びを読む）
 
-/** detail は、内部の行と本文のある思考も出す切り替え。入れたときは何も隠さないので、ツールの実行もまとめない */
-export function shownUnits(units: readonly DisplayUnit[], detail: boolean): readonly DisplayUnit[] {
+/**
+ * detail は、内部の行と本文のある思考も出す切り替え。入れたときは何も隠さないので、ツールの実行もまとめない。
+ * safetyCards は、守りの検査の結果をカードで出すか（トグル guide.safety_check）。出さなければ、ほかのツールの実行と同じくまとめる
+ */
+export function shownUnits(units: readonly DisplayUnit[], detail: boolean, safetyCards = false): readonly DisplayUnit[] {
   const visible = visibleUnits(units, detail);
-  return detail ? visible : groupTools(visible);
+  return detail ? visible : groupTools(visible, (block) => isGrouped(block) && !(safetyCards && isSafetyCall(block)));
 }
 
 function visibleUnits(units: readonly DisplayUnit[], detail: boolean): readonly DisplayUnit[] {
@@ -33,6 +38,8 @@ function visibleUnits(units: readonly DisplayUnit[], detail: boolean): readonly 
 // 出さない単位は null。思考を除いて中身の残らない応答も出さない
 function shownUnit(unit: DisplayUnit, detail: boolean): DisplayUnit | null {
   if (unit.kind === "internal") return detail ? unit : null;
+  // 前に知らせたシークレットを渡し直しただけの知らせは、切り替えを入れても出さない
+  if (unit.kind === "secrets_notice") return hasNews(unit) ? unit : null;
   if (unit.kind === "sidechain") {
     const units = visibleUnits(unit.units, detail);
     return units.length === 0 && unit.units.length > 0 ? null : { ...unit, units };
@@ -60,33 +67,35 @@ export function isQuestionCall(block: AssistantBlock): boolean {
   return block.type === "tool_use" && block.name === "AskUserQuestion";
 }
 
-// 1 行にまとめるツールの実行か。サブエージェントと問いと守りの検査の結果は、自分のカードで出す
+// 1 行にまとめるツールの実行か。サブエージェントと問いと要件の案は、自分のカードで出す（守りの検査の結果は、トグルを見て shownUnits が除く）
 function isGrouped(block: AssistantBlock): boolean {
-  return block.type === "tool_use" && !isAgentCall(block) && !isQuestionCall(block) && !isSafetyCall(block);
+  return block.type === "tool_use" && !isAgentCall(block) && !isQuestionCall(block) && !isRequirementsCall(block);
 }
 
+type Grouped = (block: AssistantBlock) => boolean;
+
 // 応答を、まとめるツールの実行だけの部分と、それ以外の部分に、出た順のまま分ける
-function splitTools(unit: AssistantUnit): readonly AssistantUnit[] {
-  if (!unit.blocks.some(isGrouped)) return [unit];
+function splitTools(unit: AssistantUnit, grouped: Grouped): readonly AssistantUnit[] {
+  if (!unit.blocks.some(grouped)) return [unit];
   const asks = unit.blocks.some(isQuestionCall);
   const parts: { start: number; blocks: AssistantBlock[] }[] = [];
   unit.blocks.forEach((block, i) => {
     const tail = parts.at(-1);
-    if (tail !== undefined && isGrouped(tail.blocks[0]!) === isGrouped(block)) tail.blocks.push(block);
+    if (tail !== undefined && grouped(tail.blocks[0]!) === grouped(block)) tail.blocks.push(block);
     else parts.push({ start: i, blocks: [block] });
   });
   return parts.map(({ start, blocks }) => ({ ...unit, key: start === 0 ? unit.key : `${unit.key}:${start}`, ...(asks ? { asks } : {}), blocks }));
 }
 
 // 続いたツールの実行を 1 つの単位にまとめる。1 件だけでもまとめ、次の実行が始まっても行の形と鍵を変えない
-function groupTools(units: readonly DisplayUnit[]): readonly DisplayUnit[] {
-  const grouped: DisplayUnit[] = [];
-  for (const unit of units.flatMap<DisplayUnit>((each) => (each.kind === "assistant" ? splitTools(each) : [each]))) {
-    const tail = grouped.at(-1);
-    if (unit.kind === "sidechain") grouped.push({ ...unit, units: groupTools(unit.units) });
-    else if (unit.kind !== "assistant" || !unit.blocks.some(isGrouped)) grouped.push(unit);
-    else if (tail?.kind === "tool_group") grouped[grouped.length - 1] = { ...tail, units: [...tail.units, unit] };
-    else grouped.push({ kind: "tool_group", key: `T${unit.key}`, at: unit.at, units: [unit] });
+function groupTools(units: readonly DisplayUnit[], grouped: Grouped): readonly DisplayUnit[] {
+  const shown: DisplayUnit[] = [];
+  for (const unit of units.flatMap<DisplayUnit>((each) => (each.kind === "assistant" ? splitTools(each, grouped) : [each]))) {
+    const tail = shown.at(-1);
+    if (unit.kind === "sidechain") shown.push({ ...unit, units: groupTools(unit.units, grouped) });
+    else if (unit.kind !== "assistant" || !unit.blocks.some(grouped)) shown.push(unit);
+    else if (tail?.kind === "tool_group") shown[shown.length - 1] = { ...tail, units: [...tail.units, unit] };
+    else shown.push({ kind: "tool_group", key: `T${unit.key}`, at: unit.at, units: [unit] });
   }
-  return grouped;
+  return shown;
 }

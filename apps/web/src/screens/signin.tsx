@@ -2,6 +2,7 @@ import type { WebConfig } from "@nd-factory/contracts/web-config";
 import { type ReactNode, useRef, useState } from "react";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
+import { helpPath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 
 type Idp = WebConfig["idps"][number];
@@ -28,7 +29,7 @@ const IDP_LOGOS: Record<Idp, ReactNode> = {
   ),
 };
 
-// R1。選択肢は画面の設定の値の idps だけから出す。設定していない IdP は選べない。
+// R1。選択肢はフロントの設定の値の idps だけから出す。設定していない IdP は選べない。
 // moved が真なら、古い URL から移ってきたので、カードの上に URL が変わった知らせを出す。知らせは閉じられる（#693・#718）。
 // children は、カードの中の説明の下に出す告知（サインインの失敗・サインアウトの結果）。
 // onRestart があれば、各社のボタンの下に、サインインの途中の状態を捨てて最初からやり直す操作を出す（#1157）
@@ -91,6 +92,10 @@ export function SigninScreen({ idps, onSignin, onRestart, offline, moved = false
             </Button>
           </div>
         )}
+        {/* ルーターの外のページなので、読み込み直して開く */}
+        <a className="nd-signin-help" href={helpPath()}>
+          {t("signin.help")}
+        </a>
       </div>
     </section>
   );

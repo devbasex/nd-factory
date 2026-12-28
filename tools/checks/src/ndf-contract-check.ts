@@ -15,7 +15,8 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-import { NDF_RUN_STATUS_VERSIONS, NDF_STATUS_ARGS, NDF_STATUS_RESULTS, NDF_STOP_RESULTS, NDF_SUPERVISOR_STATUS_VERSIONS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput } from "@nd-factory/contracts/ndf-run";
+import { parseLocalEnvDefinition } from "@nd-factory/contracts/local-env-definition";
+import { NDF_RUN_STATUS_VERSIONS, NDF_STATUS_ARGS, NDF_STATUS_RESULTS, NDF_STOP_RESULTS, NDF_SUPERVISOR_STATUS_VERSIONS, ndfRunArgs, ndfRunOnceArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput } from "@nd-factory/contracts/ndf-run";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { z } from "zod";
 
@@ -33,11 +34,13 @@ import {
   withFixedContract,
 } from "./ndf-contract-fetch.ts";
 
-/** 食い違い。`check` は照らすことの番号（詳細設計の 1〜5）、`path` は NDF のリポジトリの中の契約のファイル（5 はコード）のパス */
-export type ContractFinding = { check: 1 | 2 | 3 | 4 | 5; path: string; id?: string; detail: string };
+/** 食い違い。`check` は照らすことの番号（詳細設計の 1〜6）、`path` は NDF のリポジトリの中の契約のファイル（5 はコード、6 は見本）のパス */
+export type ContractFinding = { check: 1 | 2 | 3 | 4 | 5 | 6; path: string; id?: string; detail: string };
 
 const schemaNode = z.record(z.string(), z.unknown());
-const argsSchema = z.looseObject({ oneOf: z.tuple([z.looseObject({ properties: z.record(z.string(), z.looseObject({ type: z.string() })) })]) });
+/** 引数 1 つの形。`items` は、並びで受ける引数（位置引数の `issues`）の 1 件の形 */
+const argNode = z.looseObject({ type: z.string(), items: z.looseObject({ type: z.unknown() }).optional() });
+const argsSchema = z.looseObject({ oneOf: z.tuple([z.looseObject({ properties: z.record(z.string(), argNode) })]) });
 const resultSchema = z.looseObject({
   properties: z.looseObject({
     metrics: z.looseObject({ properties: schemaNode }),
@@ -67,33 +70,35 @@ const ITEM_SAMPLE = {
 /** 契約のファイルの `$id`。相対の参照（`$ref`）を、NDF のリポジトリの中の置き場から引くためだけに使う */
 const schemaId = (path: string): string => `https://ndf.invalid/${CONTRACT_DIR}/${path}`;
 
-/** スキーマに通らない所を返す。通れば null。`refs` は、スキーマが参照する契約のファイル */
-function schemaError(schema: Record<string, unknown>, value: unknown, refs: readonly Record<string, unknown>[] = []): string | null {
+/** スキーマに通らない所を返す関数を作る（通れば null）。`refs` は、スキーマが参照する契約のファイル。スキーマの読み込みは重いので、見本ごとに繰り返さない */
+function schemaChecker(schema: Record<string, unknown>, refs: readonly Record<string, unknown>[] = []): (value: unknown) => string | null {
   try {
     // 上流だけの語（`x-ndf-positional`）で止めない。形式（`date-time` など）は見本を読む側（zod）が確かめる
     const ajv = new Ajv2020({ strict: false, validateFormats: false });
     for (const ref of refs) ajv.addSchema(ref);
     const validate = ajv.compile(schema);
-    return validate(value) ? null : ajv.errorsText(validate.errors);
+    return (value) => (validate(value) ? null : ajv.errorsText(validate.errors));
   } catch (error) {
-    return `スキーマを読めない: ${(error as Error).message}`;
+    const unreadable = `スキーマを読めない: ${(error as Error).message}`;
+    return () => unreadable;
   }
 }
 
 /** 引数の配列を、スキーマが形を決めるオブジェクトへ直す。知らない引数はそのまま載せ、スキーマに落とさせる */
-function argsObject(args: readonly string[], properties: Record<string, { type: string }>): Record<string, unknown> {
+function argsObject(args: readonly string[], properties: Record<string, z.infer<typeof argNode>>): Record<string, unknown> {
   const rest = args.slice(args.indexOf("run") + 1);
   const object: Record<string, unknown> = {};
-  const issues: number[] = [];
+  // 打つのは文字列なので、スキーマが整数と決めたときだけ数に直す。番号の型は NDF の版で違う（12.16.0 から、`#R番号` も受ける文字列）
+  const typed = (type: unknown, value: string | undefined) => (type === "integer" ? Number(value) : value);
+  const issues: unknown[] = [];
   for (let arg = rest.shift(); arg !== undefined; arg = rest.shift()) {
     if (!arg.startsWith("--")) {
-      issues.push(Number(arg));
+      issues.push(typed(properties.issues?.items?.type, arg));
       continue;
     }
     const [name = "", ...inline] = arg.split("=");
     const type = properties[name]?.type ?? "boolean";
-    const value = inline.length > 0 ? inline.join("=") : type === "boolean" ? true : rest.shift();
-    object[name] = type === "integer" ? Number(value) : value;
+    object[name] = inline.length === 0 && type === "boolean" ? true : typed(type, inline.length > 0 ? inline.join("=") : rest.shift());
   }
   return issues.length === 0 ? object : { issues, ...object };
 }
@@ -104,8 +109,9 @@ function checkArgs(files: ContractFiles): ContractFinding[] {
   const parsed = argsSchema.safeParse(files.json[ARGS_PATH]);
   if (!parsed.success) return [{ check: 1, path, detail: "契約のファイルの形が読めない" }];
   const form = parsed.data.oneOf[0];
-  return [...COMMANDS.map((command) => ({ id: command.kind, args: ndfRunArgs(command) })), { id: "status", args: [...NDF_STATUS_ARGS] }].flatMap(({ id, args }) => {
-    const error = schemaError(form, argsObject(args, form.properties));
+  const errorOf = schemaChecker(form);
+  return [...COMMANDS.map((command) => ({ id: command.kind, args: ndfRunArgs(command) })), { id: "run_once", args: ndfRunOnceArgs(12) }, { id: "status", args: [...NDF_STATUS_ARGS] }].flatMap(({ id, args }) => {
+    const error = errorOf(argsObject(args, form.properties));
     return error === null ? [] : [{ check: 1 as const, path, id, detail: `打つ引数がスキーマに通らない: ${error}` }];
   });
 }
@@ -134,9 +140,10 @@ function checkResult(files: ContractFiles): ContractFinding[] {
   for (const value of values.filter((name) => !translated.includes(name))) findings.push({ check: 3, path, id: value, detail: "訳し方を決めていない result の値がある" });
   for (const value of translated.filter((name) => !values.includes(name))) findings.push({ check: 3, path, id: value, detail: "訳す result の値がスキーマに無い" });
 
+  const errorOf = schemaChecker({ $id: schemaId(RESULT_PATH), type: "object", properties: { metrics, items } }, refs);
   for (const result of NDF_STATUS_RESULTS) {
     const sample = { metrics: { status_version: 1 }, items: [{ ...ITEM_SAMPLE, result }] };
-    const error = schemaError({ $id: schemaId(RESULT_PATH), type: "object", properties: { metrics, items } }, sample, refs);
+    const error = errorOf(sample);
     if (error !== null) findings.push({ check: 4, path, id: result, detail: `読める見本がスキーマに通らない: ${error}` });
     const output = ndfStatusOutput.safeParse(sample);
     if (!output.success || !output.data.items.every((item) => ndfStatusItem.safeParse(item).success)) {
@@ -159,9 +166,24 @@ function checkVersions(files: ContractFiles): ContractFinding[] {
   });
 }
 
-/** 照らすこと 1〜5 を照らし、食い違いを返す */
+/** 6: NDF が配る環境定義の見本を、nd ランタイムが受ける（#2903） */
+function checkLocalEnvSamples(files: ContractFiles): ContractFinding[] {
+  return Object.entries(files.samples).flatMap(([path, text]) => {
+    if (text === null) return [{ check: 6 as const, path, detail: "環境定義の見本が無い" }];
+    let value: unknown;
+    try {
+      value = JSON.parse(text);
+    } catch {
+      return [{ check: 6 as const, path, detail: "環境定義の見本が JSON でない" }];
+    }
+    const parsed = parseLocalEnvDefinition(value);
+    return parsed.ok ? [] : parsed.violations.map((violation) => ({ check: 6 as const, path, id: violation.path, detail: `環境定義の見本を受けない: ${violation.rule}` }));
+  });
+}
+
+/** 照らすこと 1〜6 を照らし、食い違いを返す */
 export function compareContract(files: ContractFiles): ContractFinding[] {
-  return [...checkArgs(files), ...checkResult(files), ...checkVersions(files)];
+  return [...checkArgs(files), ...checkResult(files), ...checkVersions(files), ...checkLocalEnvSamples(files)];
 }
 
 function cell(text: string): string {
@@ -252,11 +274,11 @@ export async function mainNdfContractCheck(
     // 読めたコミットを先に出す
     const lines = [`read: fixed ${fixed.commit}`, ...(tip === null ? [] : [`read: tip ${tip.commit}`])];
     const fixedFindings = compareContract(fixed);
-    lines.push(`checked: fixed ${fixed.commit} 1-5`);
+    lines.push(`checked: fixed ${fixed.commit} 1-6`);
     let tipFindings: ContractFinding[] | null = null;
     if (tip !== null) {
       tipFindings = compareContract(tip);
-      lines.push(`checked: tip ${tip.commit} 1-5`);
+      lines.push(`checked: tip ${tip.commit} 1-6`);
     }
     const code = fixedFindings.length > 0 ? 1 : 0;
 

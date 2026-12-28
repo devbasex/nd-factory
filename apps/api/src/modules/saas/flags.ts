@@ -1,4 +1,4 @@
-import { FEATURE_FLAG_NAMES, FEATURE_FLAGS, type EvaluatedFlag, type FeatureFlagName } from "@nd-factory/contracts/feature-flags";
+import { FEATURE_FLAG_NAMES, type EvaluatedFlag, type FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import { FLAGS_PK, globalFlagCodec, userFlagCodec } from "@nd-factory/contracts/rows/saas";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
@@ -19,7 +19,7 @@ type FlagTable = {
   readonly users: ReadonlyMap<string, ReadonlyMap<string, boolean>>;
 };
 
-// 区切り FLAGS を強整合で読む。形の合わない行があれば投げる（評価は既定値の Off になる）
+// 区切り FLAGS を強整合で読む。形の合わない行があれば投げる（評価は Off になる）
 async function readFlagTable(db: Db): Promise<FlagTable> {
   const [globals, users] = await Promise.all([loadAll(db, globalFlagCodec, FLAGS_PK, "GLOBAL#", "saas"), loadAll(db, userFlagCodec, FLAGS_PK, "USER#", "saas")]);
   const byUser = new Map<string, Map<string, boolean>>();
@@ -79,8 +79,9 @@ function createFeatureFlags(provider: Provider, log: Logger): FeatureFlags {
   OpenFeature.setProvider(domain, provider);
   const client = OpenFeature.getClient(domain).setLogger(SILENT);
   const isOn = async (name: FeatureFlagName, userId: string): Promise<boolean> => {
-    const details = await client.getBooleanDetails(name, FEATURE_FLAGS[name].defaultValue, { targetingKey: userId });
-    if (details.errorCode !== undefined) log.warn("フィーチャートグルの値を読めず、既定値を使う", { flag: name, error_code: details.errorCode });
+    // SDK に渡す値は、提供者が読めずに投げたときの値。定義の既定値（決めていないときの値）は decideFlag が使う
+    const details = await client.getBooleanDetails(name, false, { targetingKey: userId });
+    if (details.errorCode !== undefined) log.warn("フィーチャートグルの値を読めず、Off として扱う", { flag: name, error_code: details.errorCode });
     return details.value;
   };
   return {

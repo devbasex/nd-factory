@@ -1,0 +1,1 @@
+{ "table": "acme-test-db-teams", "logicalId": "DbTeamsTable", "apiFnEnv": "TEAMS_TABLE" }

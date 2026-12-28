@@ -4,7 +4,7 @@ import type { BarFacts } from "../local/session-list.ts";
 
 // 下端の帯。つながりのほかは、今の値が分かるものだけを出す（facts が null なら、つながりだけ）。
 // 右端に nd-factory と、開いている会話の NDF のバージョンを出す。ndf が null（会話を開いていないか、届いていない）なら nd-factory だけを出す。
-// 幅が足りなければ、バージョンを先に隠す（ui.css の .nd-bar）
+// 幅が足りなければ、バージョンを先に隠す（ui/styles/frame-widths.css の .nd-bar）
 export function StatusLine({ online, facts, ndf }: { online: boolean; facts: BarFacts | null; ndf: string | null }) {
   const { t } = useI18n();
   const service = serviceVersion()?.version ?? null;

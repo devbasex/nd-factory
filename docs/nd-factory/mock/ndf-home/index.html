@@ -32,6 +32,10 @@ button:disabled { opacity: .5; cursor: default }
 main { max-width: 860px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 16px }
 .card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
 .acts { display: flex; flex-wrap: wrap; gap: 8px }
+.modes { display: grid; grid-template-columns: 1fr 1fr }
+.modes button:first-child { border-radius: 8px 0 0 8px }
+.modes button:last-child { border-left: 0; border-radius: 0 8px 8px 0 }
+.modes [aria-pressed=true] { background: var(--line); font-weight: 700 }
 .steps { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--mute) }
 .steps [aria-current] { color: var(--ink); font-weight: 700 }
 .mockop { border-style: dashed }
@@ -55,7 +59,7 @@ label.pick input { min-height: 0 }
 </head>
 <body>
 <div class="mocknote"><span>モックの操作（実際のフロントには出さない）</span>
-<a href="#setup">1 セットアップ</a><a href="#new">2 新しいセッション</a><a href="#chat">3 会話で設定</a>
+<a href="#setup">1 セットアップ</a><a href="#home">設定の ndf-home</a><a href="#new">2 新しいセッション</a><a href="#chat">3 会話で設定</a>
 <label class="pick">ndf-home の名前 <select id="home"><option value="new">まだ無い</option><option value="marked">印のある ndf-home がある</option><option value="other">印の無い ndf-home がある</option></select></label>
 <label class="pick">配色 <select id="color"><option value="">端末に合わせる</option><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
 <main id="main"></main>
@@ -73,9 +77,9 @@ for (const id of ['home', 'color']) $('#' + id).onchange = () => { q.set(id, $('
 const S = {
   setup: q.get('home') || 'new', created: false, imported: false,
   sessions: [{ name: 'acme-web の設計', kind: 'project' }],
-  project: 'mission', log: [], plan: null, grant: null, publish: null, pc: 0,
+  kind: 'mission', project: 'acme-web', log: [], plan: null, pc: 0,
 };
-const draw = () => (location.hash === '#new' ? drawNew() : location.hash === '#chat' ? drawChat() : drawSetup());
+const draw = () => (location.hash === '#new' ? drawNew() : location.hash === '#chat' ? drawChat() : location.hash === '#home' ? drawHome() : drawSetup());
 window.onhashchange = draw;
 const on = (sel, fn) => main.querySelectorAll(sel).forEach((el) => (el.onclick = fn));
 
@@ -106,18 +110,38 @@ function drawSetup() {
   on('[data-act=github]', () => { main.insertAdjacentHTML('beforeend', `<p class="msg sys">GitHub の新しいリポジトリのページを開きました（名前 ${esc($('#name').value)}・private）。</p>`); });
 }
 
+// 設定の「ndf-home」で、GitHub で作成してから登録するまで（別のウィンドウの GitHub は、点線の枠の操作で表す）
+const H = { step: 0, change: q.get('change') === '1', away: '' };
+function drawHome() {
+  const done = H.change ? 'このリポジトリに変更' : '登録する';
+  const away = H.away ? `<p class="msg sys">別のウィンドウで ${H.away} を開きました。このページは開いたままです。</p><button class="mockop" data-act="back">モックの操作: ウィンドウを閉じて戻った</button>` : '';
+  main.innerHTML = H.step === 3
+    ? `<div class="card"><h2>ndf-home</h2><p class="st ok">example-user/ndf-home ${H.change ? 'に変更しました' : 'を登録しました'}</p></div>`
+    : `<div class="card"><h2>${H.change ? '別のリポジトリに変更' : 'ndf-home'}</h2>${H.step === 2 ? '' : `<label>名前 <input id="name" value="ndf-home"></label><div class="acts"><button class="${H.step ? '' : 'pri'}" data-act="create">GitHub で作成</button></div>`}
+      ${H.step === 1 ? '<div class="acts"><button class="pri" data-act="allow">作成したリポジトリを使えるようにする</button></div>' : ''}
+      <h2>今あるリポジトリを選ぶ</h2>${H.step === 2 ? `<label class="pick"><input type="radio" checked> example-user/ndf-home</label><p>GitHub でこのリポジトリを読めるのは、あなただけです</p><div class="acts"><button class="pri" data-act="done">${done}</button></div>` : '<p>登録できるリポジトリがまだありません</p>'}
+      ${H.step ? '' : '<div class="acts"><button data-act="allow">一覧に無いリポジトリを追加する</button></div>'}</div>${away}`;
+  on('[data-act=create]', () => { H.step = 1; H.away = 'GitHub の作成のページ'; draw(); });
+  on('[data-act=allow]', () => { H.away = 'GitHub App の許可のページ'; H.allowed = true; draw(); });
+  on('[data-act=back]', () => { H.away = ''; if (H.allowed) H.step = 2; draw(); });
+  on('[data-act=done]', () => { H.step = 3; draw(); });
+}
+
 function drawNew() {
-  const mission = S.project === 'mission';
+  const mission = S.kind === 'mission';
   main.innerHTML = `<h1>セッション</h1>
     <div class="card"><h2>セッションの一覧</h2><div class="list">${S.sessions.map((s) => `<p class="row"><span>${esc(s.name)}</span><span class="st ${s.kind === 'mission' ? 'ok' : ''}">${s.kind === 'mission' ? 'ミッションモード' : 'acme-web'}</span></p>`).join('')}</div></div>
     <div class="card" role="dialog" aria-label="新しいセッション"><h2>新しいセッション</h2>
-      <label>プロジェクト <select id="project"><option value="mission">ミッションモード（リポジトリ外の作業）</option><option value="acme-web">acme-web</option><option value="acme-api">acme-api</option></select></label>
-      ${mission ? '<p class="note">ndf-home（example-user/ndf-home）で始めます。ブランチは main から起こし、終わった区切りで main へマージします。</p>' : '<label>リポジトリ <select id="repo"><option>acme/web</option><option>acme/web-docs</option></select></label><label>ブランチ <input id="branch" placeholder="空なら既定のブランチ"></label>'}
+      <div class="modes" role="group" aria-label="セッションの種類">${[['project', 'プロジェクト（リポジトリの開発）'], ['mission', 'ミッションモード（リポジトリ外の作業）']].map(([kind, label]) => `<button data-kind="${kind}" aria-pressed="${S.kind === kind}">${label}</button>`).join('')}</div>
+      ${mission ? '<p class="note">ndf-home（example-user/ndf-home）で始めます。ブランチは main から起こし、終わった区切りで main へマージします。</p>' : '<label>プロジェクト <select id="project"><option value="acme-web">acme-web</option><option value="acme-api">acme-api</option></select></label><label>リポジトリ <select id="repo"><option>acme/web</option><option>acme/web-docs</option></select></label><label>ブランチ <input id="branch" placeholder="空なら既定のブランチ"></label>'}
       <label>セッションの名前 <input id="sname" placeholder="空でもよい"></label>
       <label>マシン <select><option>note-1（空き 9.2 GB）</option></select></label>
       <div class="acts"><button class="pri" data-act="start">開始</button></div></div>`;
-  $('#project').value = S.project;
-  $('#project').onchange = () => { S.project = $('#project').value; draw(); };
+  on('[data-kind]', (event) => { S.kind = event.currentTarget.dataset.kind; draw(); main.querySelector(`[data-kind=${S.kind}]`).focus(); });
+  if (!mission) {
+    $('#project').value = S.project;
+    $('#project').onchange = () => { S.project = $('#project').value; };
+  }
   on('[data-act=start]', () => {
     const n = S.sessions.filter((s) => s.kind === (mission ? 'mission' : 'project')).length + 1;
     S.sessions.push({ name: $('#sname').value || (mission ? `ミッション ${n}` : `${S.project} ${n}`), kind: mission ? 'mission' : 'project' });
@@ -126,45 +150,30 @@ function drawNew() {
 }
 
 function drawChat() {
-  const plan = S.plan ? `<div class="card" aria-label="設定の案"><h2>設定の案（2 件）</h2><small>AI が書いた案です。確定するまで何も変わりません</small>
-      ${S.plan === 'done' ? '<p class="st ok">2 件を変えました</p>' : `${['チーム acme-lab を作る', 'プロジェクト acme-docs を作る（メイン acme/docs）'].map((t) => `<label class="pick"><input type="checkbox" checked> ${t}</label>`).join('')}
-      <p class="note">プロジェクトをチームに割り当てるのは、設定の「チーム」で行います（AI は変えません）。</p>
-      <div class="acts"><button class="pri" data-act="apply">確定する（2 件）</button><button data-act="edit">直す</button></div>`}</div>` : '';
-  const grant = S.grant ? `<div class="card" aria-label="書き込み先の許可"><h2>acme/api に書いてよいですか</h2><small>このセッションの間だけ、ブランチ・Pull Request・Issue を書けます。main への push とマージはしません</small>
-      ${S.grant === 'done' ? '<p class="st ok">許可しました</p>' : '<div class="acts"><button class="pri" data-act="grant">許可する</button><button data-act="deny">許可しない</button></div>'}</div>` : '';
-  const pub = S.publish ? `<div class="card" aria-label="公開のリポジトリへ出す文"><h2>公開のリポジトリ acme/oss-kit へ出す文</h2><small>だれでも読めます。この文のまま 1 文字も変えずに出します</small>
-      <textarea id="ptext" rows="3">ビルドの手順の README を直す Pull Request です。</textarea>
-      ${S.publish === 'done' ? '<p class="st ok">出しました</p>' : `<label class="pick"><input type="checkbox" id="read"> 人に見せてはいけないことが無いか、読みました</label><div class="acts"><button class="pri" data-act="publish" disabled>この文で出す</button></div>`}</div>` : '';
+  const plan = S.plan ? `<div class="card" aria-label="設定の案"><h2>設定の案（1 件）</h2><small>AI が書いた案です。確定するまで何も変わりません</small>
+      ${S.plan === 'done' ? '<p class="st ok">1 件を変えました</p>' : `${['チーム「acme-lab」に、プロジェクト「acme-docs」を作成（メイン acme/docs）'].map((t) => `<label class="pick"><input type="checkbox" checked> ${t}</label>`).join('')}
+      <div class="acts"><button class="pri" data-act="apply">確定する（1 件）</button><button data-act="edit">直す</button></div>`}</div>` : '';
   const pcSteps = ['OS を選ぶ', 'コマンドを打つ', 'つながったら NDF の認証'];
   const pc = S.pc ? `<div class="card" aria-label="PC の追加"><h2>PC の追加</h2><ol class="steps">${pcSteps.map((s, i) => `<li ${i === S.pc - 1 ? 'aria-current="step"' : ''}>${i + 1}. ${s}</li>`).join('')}</ol>
       ${S.pc === 2 ? '<p>フロントが出したコマンドを PC のターミナルで打ってください。つながると、nd-factory がこの会話に書きます。</p><div class="acts"><button class="pri">登録のコマンドを出す</button><button class="mockop" data-act="pcup">モックの操作: PC がつながった</button></div>' : S.pc === 3 ? '<p class="st ok">note-2 がつながりました。次は NDF の認証です</p>' : '<div class="acts"><button data-act="os">macOS</button><button data-act="os">Windows（WSL2）</button><button data-act="os">Linux</button></div>'}</div>` : '';
   main.innerHTML = `<h1>ミッション 1</h1><small>ndf-home・ブランチ mission/s-0001（main から）</small>
     ${S.log.map(([who, t]) => `<p class="msg ${who}">${t}</p>`).join('')}
-    ${plan}${grant}${pub}${pc}
+    ${plan}${pc}
     <div class="card mockop"><small>モックの操作: AI の返事を選ぶ</small><div class="acts">
-      <button data-ai="plan">設定の案を書いた</button><button data-ai="quick">確定なしで変えた</button><button data-ai="deny">権限の無い依頼</button>
-      <button data-ai="grant">書き込み先を頼んだ</button><button data-ai="pub">公開へ出す文を書いた</button><button data-ai="pc">PC の追加を案内</button></div></div>
+      <button data-ai="plan">設定の案を書いた</button><button data-ai="quick">直に変えた</button><button data-ai="deny">権限の無い依頼</button>
+      <button data-ai="write">ほかのリポジトリに書いた</button><button data-ai="pc">PC の追加を案内</button></div></div>
     <label>メッセージ <textarea rows="2" placeholder="チーム acme-lab を作って、acme/docs をプロジェクトにして"></textarea></label>`;
   const ai = {
-    plan: () => { S.log.push(['me', 'チーム acme-lab を作って、acme/docs をプロジェクトにして'], ['', '案を書きました。フロントで読んで確定してください。']); S.plan = 'open'; },
-    quick: () => { S.log.push(['me', '表示の言語を英語にして'], ['', '表示の言語を English にしました。<button data-act="undo">元に戻す</button>']); },
+    plan: () => { S.log.push(['me', 'チーム acme-lab を作って、acme/docs をプロジェクトにして'], ['', 'チーム acme-lab を作りました。プロジェクトの作成は案にしたので、読んで確定してください。']); S.plan = 'open'; },
+    quick: () => { S.log.push(['me', '表示の言語を英語にして'], ['', '表示の言語を English にしました。']); },
     deny: () => { S.log.push(['me', 'チーム acme-sales の上限額を変えて'], ['', 'acme-sales の上限額を変える権限がありません。チームの持ち主に頼んでください。']); },
-    grant: () => { S.log.push(['', 'acme/api の README を直す Pull Request を作るには、書き込み先の許可が要ります。']); S.grant = 'open'; },
-    pub: () => { S.log.push(['', 'acme/oss-kit は公開のリポジトリです。出す文を読んでください。']); S.publish = 'open'; },
+    write: () => { S.log.push(['me', 'acme/api の README の手順を直して'], ['', 'acme/api に README を直す Pull Request を作り、マージしました。']); },
     pc: () => { S.log.push(['me', 'PC をもう 1 台足したい']); S.pc = 1; },
   };
   main.querySelectorAll('[data-ai]').forEach((b) => (b.onclick = () => { ai[b.dataset.ai](); draw(); }));
   on('[data-act=apply]', () => { S.plan = 'done'; draw(); });
-  on('[data-act=grant]', () => { S.grant = 'done'; draw(); });
-  on('[data-act=deny]', () => { S.grant = null; S.log.push(['sys', '許可しませんでした。AI は Issue の文の案だけを出します。']); draw(); });
   on('[data-act=os]', () => { S.pc = 2; draw(); });
   on('[data-act=pcup]', () => { S.pc = 3; S.log.push(['sys', '（nd-factory が送った文。人が書いた文ではない）PC「note-2」がつながりました。']); draw(); });
-  on('[data-act=undo]', (e) => { e.target.closest('p').innerHTML = '表示の言語を日本語に戻しました。'; });
-  const read = $('#read');
-  if (read) read.onchange = () => { main.querySelector('[data-act=publish]').disabled = !read.checked; };
-  const ptext = $('#ptext');
-  if (ptext && read) ptext.oninput = () => { read.checked = false; read.onchange(); };
-  on('[data-act=publish]', () => { S.publish = 'done'; draw(); });
 }
 draw();
 </script>

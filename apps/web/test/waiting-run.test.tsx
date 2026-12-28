@@ -5,7 +5,7 @@ import type { ApiReply } from "../src/offline/api-transport.ts";
 import type { BellItem } from "../src/screens/frame/bell-items.ts";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { ItemWaiting } from "../src/screens/waiting-detail.tsx";
-import ja from "../src/i18n/ja.json";
+import { ja } from "../src/i18n/messages.generated.ts";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 
 // 「承認待ち・問い合わせ」の止まった行の操作（#974）。どの行にも利用者ができる操作があり、続きがまた止まったら、そのことと同じ理由かが分かる
@@ -230,5 +230,50 @@ describe("続きから実行の指示の様子（現状固定）", () => {
     expect(host.textContent).toContain(ja.screens.approvals.detail.resumeFirst);
     expect(variantOf(buttonNamed(host, "再開"))).toBe("primary");
     expect(continueButton(host)).toBeUndefined();
+  });
+});
+
+describe("止まった行の詳細", () => {
+  const WITH_RUN = { reason: null, run: { issue: 12, updatedAt: STOPPED_AT, step: null, stepId: null, reason: null }, item: null };
+
+  it("「一覧から削除」を押すと、見せた止まりの更新時刻を添えて送り、一覧から外す（#865）", async () => {
+    const { host, calls, dismissed } = screen(failedRun("テストが落ちた"));
+    click(buttonNamed(host, "一覧から削除"));
+    await until(() => expect(dismissed()).toBe(1));
+    expect(calls("session_runs.dismiss")).toEqual([expect.objectContaining({ machine_id: PC, session_id: SES, issue: 12, updated_at: STOPPED_AT })]);
+  });
+
+  it("「続きから実行」を押すと、見せた止まりの更新時刻を添えて 1 回だけ送る（#865）", async () => {
+    const { host, calls } = screen(failedRun("テストが落ちた"));
+    click(buttonNamed(host, "続きから実行"));
+    await until(() => expect(calls("session_runs.continue")).toHaveLength(1));
+    expect(calls("session_runs.continue")).toEqual([expect.objectContaining({ machine_id: PC, session_id: SES, issue: 12, updated_at: STOPPED_AT })]);
+  });
+
+  it("再開で続きを始められなかった中断は、そのことと理由を出し、続きから実行できる（#932）", () => {
+    const { host } = screen({ ...failedRun(""), kind: "interrupted", about: { type: "interrupted", cause: "stop", continueProblem: "tmux: command not found", ...WITH_RUN } });
+    const problem = host.querySelector('[data-part="resume-problem"]');
+    expect(problem?.textContent).toContain("続きを始められませんでした");
+    expect(problem?.querySelector("pre")?.textContent).toBe("tmux: command not found");
+    expect(buttonNamed(host, "続きから実行")?.disabled).toBe(false);
+  });
+
+  it("人へ回した失敗は、人がすることと理由を出す（#1507）", () => {
+    const item = failedRun("公開できない");
+    const { host } = screen({ ...item, about: { ...item.about, escalated: { why: "公開の権限が無い", todo: "レジストリで権限を付ける" } } as BellItem["about"] });
+    expect(host.querySelector('[data-part="escalated-todo"]')?.textContent).toBe("レジストリで権限を付ける");
+    expect(host.querySelector('[data-part="escalated-why"]')?.textContent).toBe("公開の権限が無い");
+    expect(host.querySelector('[data-part="escalated-unhandled"]')).toBeNull();
+  });
+
+  it("捌く会話が無いセッションは、人がすること・理由・件数と、止まっていれば再開を出す（#1656）", () => {
+    const item: BellItem = { ...release(), kind: "resume", about: { type: "resume", count: 3, machineId: PC, containerId: SES } };
+    const stopped = screen(item, { state: "stopped" }).host;
+    const text = (part: string) => stopped.querySelector(`[data-part="${part}"]`)?.textContent;
+    expect(text("resume-todo")).toBe(ja.screens.approvals.detail.resume.todo);
+    expect(text("resume-why")).toBe(ja.screens.approvals.detail.resume.why);
+    expect(text("resume-count")).toBe("捌かれていない失敗: 3 件");
+    expect(buttonNamed(stopped, "再開")?.disabled).toBe(false);
+    expect(buttonNamed(screen(item).host, "再開")).toBeUndefined();
   });
 });

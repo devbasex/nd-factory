@@ -5,15 +5,17 @@ import { createContext, type MouseEvent, type ReactNode, useContext, useEffect, 
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
-import { DocumentBody } from "../../ui/document-body.tsx";
 import { MARKS, StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeNote } from "../../ui/time-text.tsx";
 import { commandText } from "../../transcript/subagent.ts";
 import { isQuestionCall } from "../../transcript/shown.ts";
 import type { AssistantBlock, DisplayUnit, ImageRef } from "../../transcript/types.ts";
+import { splitReport } from "../report/report-message.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { type ImageLoader, ImageView } from "./image-view.tsx";
+import { MessageMarkdown, PlainMessage } from "./message-text.tsx";
 import { LinkedText } from "./question-option.tsx";
+import { FromSession } from "./from-session.tsx";
 import { Disclosure, FoldedText, NO_SUBAGENTS, type SubagentSource, ToolCallCard, ToolGroupCard, ToolOutput } from "./tool-view.tsx";
 
 // 表示単位 1 つの描き方（docs/nd-factory/detail/local-conversation.md の「決めたことと理由」）。会話の中身はプロンプトの注入でも書ける信頼しない入力なので、
@@ -51,12 +53,12 @@ function SourceView({ source, sources }: { source: SourceRef; sources: SourceLoa
   );
 }
 
-// asks は、同じ発言に問い（AskUserQuestion）があること。問いの直前の本文は、カードと同じくリポジトリへのリンクを付ける（#624）
+// asks は、同じ発言に問い（AskUserQuestion）があること。問いの直前の本文は、カードと同じく `ファイル名:行` のリンクも付ける（#624）
 function Block({ block, images, subagents, asks }: { block: AssistantBlock; images: ImageLoader; subagents: SubagentSource; asks: boolean }) {
   const { t } = useI18n();
   switch (block.type) {
     case "text":
-      return asks ? <LinkedText markdown={block.text} copyCode /> : <DocumentBody markdown={block.text} links="app-or-https-confirm" copyCode />;
+      return asks ? <LinkedText markdown={block.text} copyCode /> : <MessageMarkdown markdown={block.text} />;
     case "thinking":
       // 本文が空の思考は、shownUnits が流れから除く
       return (
@@ -80,7 +82,7 @@ function Block({ block, images, subagents, asks }: { block: AssistantBlock; imag
 function DocumentDisclosure({ label, markdown }: { label: ReactNode; markdown: string }) {
   return (
     <Disclosure label={label}>
-      <DocumentBody markdown={markdown} links="app-or-https-confirm" copyCode />
+      <MessageMarkdown markdown={markdown} />
     </Disclosure>
   );
 }
@@ -154,28 +156,67 @@ function TaskNotice({ unit }: { unit: Extract<DisplayUnit, { kind: "task_notice"
   );
 }
 
-// 出所ごとの、見出しに出す操作の名前（画面のボタンの名前と同じ文言）
-const ORIGIN_LABELS = { ask_conversation: "screens.approvals.actions.askConversation", secrets_given: "local.give.open", secret_transfer_plan: "screens.secretTransfer.title", github_request: "local.github.origin" } as const satisfies Record<InputOrigin, MessageKey>;
+// シークレットを渡した知らせ。名前を畳んだ 1 行にし、入れられなかった CLI は畳まずに出す
+function SecretsNoticeLine({ unit }: { unit: Extract<DisplayUnit, { kind: "secrets_notice" }> }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {unit.names.length === 0 ? null : (
+        <div className="nd-task-notice">
+          <Disclosure label={t("local.render.secretsNotice.given")}>
+            <ul>
+              {unit.names.map((name) => (
+                <li key={name}>
+                  <code>{name}</code>
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
+        </div>
+      )}
+      {unit.missing.length === 0 ? null : (
+        <p className="nd-plain">
+          <StatusBadge tone="stopped" labelKey="local.render.systemWarning" /> {t("local.render.secretsNotice.missing", { clis: unit.missing.join(t("local.render.toolGroupSeparator")) })}
+        </p>
+      )}
+    </>
+  );
+}
+
+// 出所ごとの、見出しに出す操作の名前（フロントのボタンの名前と同じ文言）
+const ORIGIN_LABELS = { ask_conversation: "screens.approvals.actions.askConversation", secrets_given: "local.give.open", secret_transfer_plan: "screens.secretTransfer.title", github_request: "local.github.origin", machine_added: "routes.machineNew.title", secret_entry: "local.secretEntry.title", acceptance_start: "local.render.fromAgent.acceptanceStart", acceptance_drop: "local.render.fromAgent.acceptanceDrop" } as const satisfies Record<Exclude<InputOrigin, "session_message">, MessageKey>;
 
 /** nd-factory の仕組み（エージェント）が組んだ文の見出し。人の見出しと分け、出所と、押した人がいればその呼び名を添える */
-function agentHeading(t: ReturnType<typeof useI18n>["t"], { origin, by }: AgentSender): string {
+function agentHeading(t: ReturnType<typeof useI18n>["t"], origin: keyof typeof ORIGIN_LABELS | null, by: string | null): string {
   const from = origin === null ? t("local.render.fromAgent.plain") : t("local.render.fromAgent.origin", { origin: t(ORIGIN_LABELS[origin]) });
   return by === null ? from : t("local.render.fromAgent.by", { from, by });
+}
+
+function AgentNote({ agent }: { agent: AgentSender }) {
+  const { t } = useI18n();
+  return agent.origin === "session_message" ? <FromSession shortId={agent.session ?? null} /> : <p className="nd-note">{agentHeading(t, agent.origin, agent.by)}</p>;
 }
 
 /** Claude が Read で開いた画像を、パスから引く表。送った文の「画像 1」の印から開く */
 export const ReadImagesContext = createContext<ReadonlyMap<string, ImageRef>>(new Map());
 
-// 人の発言。画面から送った文の後ろのパスの行は「画像 1」の印に替え、Claude が開いた画像があれば、押すと出す
+// 人の発言。フロントから送った文の後ろのパスの行は「画像 1」の印に替え、Claude が開いた画像があれば、押すと出す
 function HumanMessage({ unit, images }: { unit: Extract<DisplayUnit, { kind: "human" }>; images: ImageLoader }) {
   const { t } = useI18n();
   const read = useContext(ReadImagesContext);
-  const { text, paths } = sentPartsOf(unit);
+  const { text: sent, paths } = sentPartsOf(unit);
+  const report = splitReport(sent);
+  const text = report?.said ?? sent;
   return (
     <>
       {unit.fromScreen ? <p className="nd-note">{t("local.render.fromScreen")}</p> : null}
-      {unit.agent === undefined ? null : <p className="nd-note">{agentHeading(t, unit.agent)}</p>}
-      {text === "" && paths.length > 0 ? null : <FoldedText text={text} limit={HUMAN_FOLD} variant="plain" />}
+      {unit.agent === undefined ? null : <AgentNote agent={unit.agent} />}
+      {text === "" && paths.length > 0 ? null : <FoldedText text={text} limit={HUMAN_FOLD} variant="plain" render={(shown) => <PlainMessage text={shown} />} />}
+      {report === null ? null : (
+        <Disclosure label={t("report.attached")}>
+          <PlainMessage text={report.state} />
+        </Disclosure>
+      )}
       {paths.map((path, i) => {
         const name = t("local.message.image.name", { number: i + 1 });
         const image = path === null ? undefined : read.get(path);
@@ -235,6 +276,8 @@ function Body({ unit, images, subagents, sources }: BodyProps): ReactNode {
       return <SystemLine unit={unit} />;
     case "task_notice":
       return <TaskNotice unit={unit} />;
+    case "secrets_notice":
+      return <SecretsNoticeLine unit={unit} />;
     case "internal":
       return (
         <Disclosure label={t("local.render.internal", { count: unit.count })}>
@@ -274,9 +317,9 @@ function copyTextOf(unit: DisplayUnit): string | null {
   return text.trim() === "" ? null : text;
 }
 
-// 畳んだ 1 行だけの単位（ツールの実行・思考・内部の行・裏の作業の行・中継が送った文）。時刻と元の行は、開いたときだけ出す
+// 畳んだ 1 行だけの単位（ツールの実行・思考・内部の行・裏の作業の行・シークレットを渡した知らせ・中継が送った文）。時刻と元の行は、開いたときだけ出す
 function isQuiet(unit: DisplayUnit): boolean {
-  if (unit.kind === "internal" || unit.kind === "tool_group" || unit.kind === "task_notice" || unit.kind === "relay_prompt") return true;
+  if (unit.kind === "internal" || unit.kind === "tool_group" || unit.kind === "task_notice" || unit.kind === "secrets_notice" || unit.kind === "relay_prompt") return true;
   if (unit.kind !== "assistant") return false;
   const folded = unit.blocks.map((block) => (block.type === "thinking" ? block.text !== "" : block.type === "tool_use" && !isQuestionCall(block)));
   return folded.includes(true) && unit.blocks.every((block, i) => folded[i] || block.type === "thinking");
@@ -292,7 +335,7 @@ export function UnitView({ unit, images, subagents = NO_SUBAGENTS, sources }: Pr
   const source = sourceOf(unit);
   const copyText = copyTextOf(unit);
   const hasSource = source !== null && sources !== undefined;
-  // スマートフォンの幅では、発言の操作を、発言を押したときだけ出す（ui.css の「発言の操作」）。ほかの幅では、この値を見た目に使わない
+  // スマートフォンの幅では、発言の操作を、発言を押したときだけ出す（ui/styles/conversation.css の「発言の操作」）。ほかの幅では、この値を見た目に使わない
   const [selected, setSelected] = useState(false);
   const hasActions = copyText !== null || hasSource;
   return (

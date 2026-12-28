@@ -4,6 +4,7 @@ import { onTouched } from "../sw/kept-scroll.ts";
 import { keepOnSwitch, keptView } from "../sw/kept-view.ts";
 import { Button } from "../ui/button.tsx";
 import { PANEL_BODY } from "../ui/panel-body.ts";
+import { keepClearOfToasts } from "../ui/toast-place.ts";
 
 // 会話の流れの入れ物。R17 が使う
 
@@ -43,7 +44,7 @@ class KeepPlace extends Component<{ watch: unknown; take: () => () => void }> {
 }
 
 // フレームごとに step を呼ぶ。step が false を返すか、limit フレームを過ぎたら終わる（ended）。利用者が自分でスクロールしたとき（user）と、
-// 新しく始めたり画面を離れたりして前のものをやめたとき（replaced）も止め、done に止まった理由を渡す
+// 新しく始めたりページを離れたりして前のものをやめたとき（replaced）も止め、done に止まった理由を渡す
 type FramesEnd = "ended" | "user" | "replaced";
 type RunFrames = (step: () => boolean, limit: number, done?: (end: FramesEnd) => void) => void;
 function useFrames(): RunFrames {
@@ -238,7 +239,7 @@ export type ConversationFlowProps = {
   unseenLabel?: (count: number) => string;
   // 末尾へ戻るボタンの読み上げの名前
   toEndLabel: string;
-  // 変わると流れの幅が変わる値（補助パネルの開閉）。変わっても、読んでいた位置を保つ
+  // 変わると流れの幅が変わる値（会話から開くパネルの開閉）。変わっても、読んでいた位置を保つ
   layoutKey?: string | null;
   // 流れのすぐ下に出すもの
   children?: ReactNode;
@@ -377,6 +378,7 @@ function useKeptPlace(flow: RefObject<HTMLElement | null>, atEndRef: RefObject<b
 export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLabel, dataState, unseenLabel, toEndLabel, layoutKey = null, children, dock }: ConversationFlowProps) {
   const flowRef = useRef<HTMLOListElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
+  useEffect(() => (dockRef.current === null ? undefined : keepClearOfToasts(dockRef.current)), []);
   const run = useFrames();
   const hold = useMemo(() => holdWith(run), [run]);
   const keys = useMemo(() => items.map((item) => item.key), [items]);

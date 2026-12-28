@@ -1,0 +1,4 @@
+{
+  "announced": true,
+  "description": "nd ランタイムのコンテナの配布物の受け取り（#1765。知らせない版は、更新の応答の auto_update を読めない）"
+}

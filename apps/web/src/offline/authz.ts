@@ -73,7 +73,7 @@ export function addDenied(prev: AuthzRecord, id: string, deniedSeq: number): Aut
   };
 }
 
-// 記録を書き換える側は exclusive、画面へ反映する側は shared。持つ間はほかの錠を取らず、ネットワークを待たない
+// 記録を書き換える側は exclusive、フロントへ反映する側は shared。持つ間はほかの錠を取らず、ネットワークを待たない
 export async function withAuthzLock<T>(mode: "shared" | "exclusive", fn: () => Promise<T>): Promise<T> {
   return await navigator.locks.request("nd-authz", { mode }, fn);
 }

@@ -64,7 +64,7 @@ const devContainerChoiceSchema = z.object({
 });
 export type DevContainerChoice = z.infer<typeof devContainerChoiceSchema>;
 
-const runtimeStateSchema = z.looseObject({
+export const runtimeStateSchema = z.looseObject({
   transcripts: z.array(transcriptRecordSchema).optional(),
   status_sent: z.array(statusRecordSchema).optional(),
   paused_ranges: z.array(pausedRangeSchema).optional(),
@@ -72,10 +72,16 @@ const runtimeStateSchema = z.looseObject({
   reported_sessions: z.array(reportedSessionSchema).optional().catch(undefined),
   /** 一度でも一覧に出た開発コンテナの Docker の ID と、最後に会話を集めていたか（`run` が書く。dev-containers.ts） */
   dev_containers: z.array(z.object({ docker_container_id: z.string(), shown: z.boolean() })).optional().catch(undefined),
-  /** 画面で選んだ、開発コンテナの会話の表示（`run` が書く。dev-container-relay.ts） */
+  /** フロントで選んだ、開発コンテナの会話の表示（`run` が書く。dev-container-relay.ts） */
   dev_container_choices: z.array(devContainerChoiceSchema).optional().catch(undefined),
   /** クラウドの 1 時間の証明を入れ替えるセッションと、置いた証明の期限（ミリ秒。空にしたら null）。証明は残さない（`run` が書く。session-cloud-tokens.ts） */
   cloud_tokens: z.array(z.object({ session_id: z.string(), generation: z.number().int().min(1), expires_at_ms: z.number().nullable() })).optional().catch(undefined),
+  /** ミッションの証明を頼んでいるセッションの ID。証明は残さない（`run` が書く。session-mission-tokens.ts） */
+  mission_token_sessions: z.array(z.string()).optional().catch(undefined),
+  /** コネクタの証明を頼んでいるセッションの ID。証明は残さない（`run` が書く。session-connector-proofs.ts） */
+  connector_proof_sessions: z.array(z.string()).optional().catch(undefined),
+  /** セッションごとの、最後に受けた指示の世代（`run` が書く。session-generations.ts） */
+  session_generations: z.array(z.object({ session_id: z.string(), generation: z.number().int().min(1) })).optional().catch(undefined),
   /** 0.2 台までの `install --config-dir` が足した設定のディレクトリ。前に足した hook を探すのにだけ使い、`run` が消す */
   extra_config_dirs: z.array(z.string()).optional(),
   /** 接続先（API の origin。`register --api` の値） */
@@ -298,8 +304,13 @@ async function readLockText(path: string): Promise<string | null> {
 
 /** ロックのファイルがあり、その持ち主のプロセスが動いているか（`status` が `run` の動きを確かめる。ロックは取らない） */
 export async function lockOwnerAlive(dir: string, name = "lock"): Promise<boolean> {
+  return (await lockOwner(dir, name)) !== null;
+}
+
+/** ロックの持ち主の、動いているプロセスの ID。無いか、動いていなければ null */
+export async function lockOwner(dir: string, name = "lock"): Promise<number | null> {
   const text = await readLockText(join(dir, name));
-  return text !== null && isProcessAlive(text);
+  return text !== null && isProcessAlive(text) ? Number(text) : null;
 }
 
 /** ロックの中身（プロセスの ID）のプロセスが動いているか。数でない中身は動いていないものとして扱う */

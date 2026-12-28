@@ -1,8 +1,7 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import { sharedDocumentIdOf } from "@nd-factory/contracts/document-outline";
 import { SHARED_DOCUMENTS } from "@nd-factory/contracts/operations";
-import { type ReactNode, useCallback, useContext, useEffect, useMemo } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useContext, useEffect, useMemo } from "react";
 import { Link, useNavigate } from "react-router";
 import type { OpNamed, RouteScreenProps } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -14,20 +13,22 @@ import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
 import { TimeNote, TimeText } from "../../ui/time-text.tsx";
-import { TopBar } from "../../ui/top-bar.tsx";
 import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "../shared/read.ts";
-import { DocumentIndex, type DocumentRow, type DocumentSet, documentsOf } from "./document-list.tsx";
+import type { PickSource } from "./attach-target.ts";
+import { type DocumentRow, type DocumentSet, documentsOf } from "./document-list.tsx";
+import { DocumentRowLink } from "./document-row-link.tsx";
 import { DocumentSearch } from "./document-search.tsx";
 import { DocumentTabContext, useDocumentLocation } from "./document-url.ts";
 import { type DocumentTo, DocumentView, unread, ViewSwitch } from "./document-view.tsx";
 import { githubFileUrl } from "./links.ts";
-import { DocumentSideContext } from "./side-slot.ts";
 
 // R22 の共有文書（docs/nd-factory/detail/documents.md の「共有文書」）。一覧はいつも最新の版で、開く文書だけ前の版を指せる
 
 type Body = Extract<ResultOf<OpNamed<"documents.get">>, { ok: true }>["item"];
 type History = Extract<ResultOf<OpNamed<"documents.history">>, { ok: true }>["item"];
 type Reading = Pick<RouteScreenProps<"R22">, "client" | "io"> & { projectId: string };
+/** 選んだ要素を添える先を決めるのに使う値 */
+type Picking = Pick<PickSource, "self" | "deviceOpening">;
 
 // これより長く直していない文書は「古い文書」に畳む
 const OLD_MS = 90 * 24 * 60 * 60_000;
@@ -66,9 +67,9 @@ function Versions({ history, current, onChoose }: { history: History; current: P
   return <SelectField label={t("screens.documents.shared.version")} value={current?.commit ?? ""} options={options} onChange={choose} />;
 }
 
-type PaneProps = Reading & { id: string; commit: string | null; paths: ReadonlySet<string> };
+type PaneProps = Reading & Picking & { id: string; commit: string | null; paths: ReadonlySet<string> };
 
-function SharedDocument({ client, io, projectId, id, commit, paths }: PaneProps) {
+function SharedDocument({ client, io, self, deviceOpening, projectId, id, commit, paths }: PaneProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const tab = useContext(DocumentTabContext);
@@ -131,6 +132,10 @@ function SharedDocument({ client, io, projectId, id, commit, paths }: PaneProps)
   }
   if (body === null || open === null || name === null) return unread(read) ?? <Loading />;
   const title = name;
+  const latest = history?.versions[0]!.commit;
+  // AI が取り出すのは最新の版なので、前の版では要素を選ばせない
+  const pickSource =
+    latest === body.commit ? { projectId, url: new URL(documentsPath(projectId, { doc: id, ref: `commit:${body.commit}` }), window.location.origin).href, self, device: io.device, deviceOpening } : null;
   return (
     <>
       <h2 className="nd-docs-title">{title}</h2>
@@ -146,12 +151,12 @@ function SharedDocument({ client, io, projectId, id, commit, paths }: PaneProps)
         <External href={githubFileUrl(open, body.path)}>{t("screens.documents.openGithub")}</External>
       </div>
       <p className="nd-note">{t("screens.documents.shared.readers")}</p>
-      {history !== null && history.versions[0]!.commit !== body.commit ? (
+      {latest !== undefined && latest !== body.commit ? (
         <p className="nd-docs-note" role="note">
           <strong>{t("screens.documents.shared.past")}</strong> <Link to={documentsPath(projectId, { doc: id })}>{t("screens.documents.shared.openLatest")}</Link>
         </p>
       ) : null}
-      <DocumentView text={body.text} format={body.format} title={title} source={source} open={open} documentTo={documentTo} runnable />
+      <DocumentView text={body.text} format={body.format} title={title} source={source} open={open} documentTo={documentTo} runnable pickSource={pickSource} />
     </>
   );
 }
@@ -161,10 +166,10 @@ function Rows({ documents, current, documentTo }: { documents: readonly Document
     <ul>
       {documents.map(({ path, title, updated_at }) => (
         <li key={path}>
-          <Link to={documentTo(path)} className="nd-docs-match" aria-current={sharedDocumentIdOf(path) === current ? "page" : undefined}>
+          <DocumentRowLink to={documentTo(path)} className="nd-docs-match" aria-current={sharedDocumentIdOf(path) === current ? "true" : undefined}>
             {title}
             {updated_at === undefined ? null : <TimeNote iso={updated_at} />}
-          </Link>
+          </DocumentRowLink>
         </li>
       ))}
     </ul>
@@ -195,17 +200,17 @@ function useSharedSet({ client, io, projectId }: Reading, id: string | null): Sh
   };
 }
 
-type StateProps = { shared: SharedSet; projectId: string; teamId: string | null };
+type StateProps = { shared: SharedSet; projectId: string };
 
 // 並べる共有文書が無いときの表示。あれば null
-function SharedState({ shared: { read, unset, empty }, projectId, teamId }: StateProps) {
+function SharedState({ shared: { read, unset, empty }, projectId }: StateProps) {
   const { t } = useI18n();
   if (unset) {
     return (
       <div className="nd-docs-note" data-state="unset">
         <strong>{t("errors.reason.shared_document_place_unset")}</strong>
         <p>{t("screens.documents.shared.unsetHelp")}</p>
-        {teamId === null ? null : <Link to={projectSettingsPath(teamId, projectId)}>{t("screens.documents.shared.settings")}</Link>}
+        <Link to={projectSettingsPath(projectId)}>{t("screens.documents.shared.settings")}</Link>
       </div>
     );
   }
@@ -238,64 +243,44 @@ function SharedList({ client, io, projectId, shared: { set }, current }: ListPro
   );
 }
 
-type SectionProps = Reading & { teamId: string | null; current: string | null };
+type SectionProps = Reading & { current: string | null };
 
 /** 一覧の「共有文書」の節。共有文書の本文を開いていない所で、一覧を自分で読む */
-export function SharedSection({ teamId, current, ...reading }: SectionProps) {
+export function SharedSection({ current, ...reading }: SectionProps) {
   const shared = useSharedSet(reading, current);
   return (
     <>
-      <SharedState shared={shared} projectId={reading.projectId} teamId={teamId} />
+      <SharedState shared={shared} projectId={reading.projectId} />
       <SharedList {...reading} shared={shared} current={current} />
     </>
   );
 }
 
-type Props = Reading & { teamId: string | null; id: string | null; repositorySection: ReactNode };
+type Props = Reading & Picking & { id: string };
 
-/** 共有文書の本文。枠の左の列があれば（1024 px 未満）、一覧も出す。repositorySection は一覧の「リポジトリの文書」の節の中身 */
-export function SharedDocuments({ client, io, projectId, teamId, id, repositorySection }: Props) {
+/** 共有文書の本文 */
+export function SharedDocuments({ client, io, self, deviceOpening, projectId, id }: Props) {
   const { t } = useI18n();
   const params = new URLSearchParams(useDocumentLocation().search);
-  const side = useContext(DocumentSideContext);
   // 版は commit:<SHA> だけ。ほかの書き方は API に送り、形の誤りとして断らせる
   const commit = params.get("ref")?.replace(/^commit:/, "") ?? null;
   const shared = useSharedSet({ client, io, projectId }, id);
   const { set, unset } = shared;
   const paths = useMemo(() => new Set(set === null ? [] : documentsOf(set).map(({ path }) => path)), [set]);
-  const state = <SharedState shared={shared} projectId={projectId} teamId={teamId} />;
-  // 本文の側に同じ理由を出しているときは、一覧に重ねて出さない
-  const section = (
-    <>
-      {id === null || unset ? null : state}
-      <SharedList client={client} io={io} projectId={projectId} shared={shared} current={id} />
-    </>
-  );
   return (
-    <>
-      <TopBar title={t("screens.documents.sources.shared")} />
-      {side === null ? null : createPortal(<DocumentIndex back shared={section} repository={repositorySection} />, side)}
-      <div className="nd-docs" data-chosen data-document={id}>
-        {id === null ? null : (
-          <p className="nd-docs-back">
-            <Link to={documentsPath(projectId, { repo: SHARED_DOCUMENTS })}>{t("screens.documents.list.title")}</Link>
-          </p>
-        )}
-        {set?.private === false ? (
-          <section className="nd-docs-note" data-tone="failed" role="alert">
-            <strong>{t("screens.documents.shared.exposedTitle")}</strong>
-            <p>{t("screens.documents.shared.exposed", { repository: set.repository })}</p>
-            <External href={`https://github.com/${set.repository}/settings`}>{t("screens.documents.shared.exposedOpen")}</External>
-          </section>
-        ) : null}
-        {id !== null && !unset ? (
-          <SharedDocument key={`${id} ${commit}`} client={client} io={io} projectId={projectId} id={id} commit={commit} paths={paths} />
-        ) : set === null || paths.size === 0 ? (
-          state
-        ) : (
-          <p>{t("screens.documents.shared.choose")}</p>
-        )}
-      </div>
-    </>
+    <div className="nd-docs" data-document={id}>
+      {set?.private === false ? (
+        <section className="nd-docs-note" data-tone="failed" role="alert">
+          <strong>{t("screens.documents.shared.exposedTitle")}</strong>
+          <p>{t("screens.documents.shared.exposed", { repository: set.repository })}</p>
+          <External href={`https://github.com/${set.repository}/settings`}>{t("screens.documents.shared.exposedOpen")}</External>
+        </section>
+      ) : null}
+      {unset ? (
+        <SharedState shared={shared} projectId={projectId} />
+      ) : (
+        <SharedDocument key={`${id} ${commit}`} client={client} io={io} self={self} deviceOpening={deviceOpening} projectId={projectId} id={id} commit={commit} paths={paths} />
+      )}
+    </div>
   );
 }

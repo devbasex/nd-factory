@@ -198,7 +198,7 @@ describe("セッションへ渡す証明", () => {
     ["AWS_ROLE_ARN", "gcp"],
   ])("同じ名前のシークレット（%s）を渡すセッションには、そのクラウドの証明を出さない", async (name, left) => {
     const w = await configured();
-    const made = await w.call(human(OWNER), "secrets.create", { holder: "project", project_id: PRJ, name, kind: "file", delivery: "ask", value: "acme-value-123" });
+    const made = await w.call(human(OWNER), "secrets.create", { holder: "project", project_id: PRJ, name, kind: "file", delivery: "ask", description: "見本", value: "acme-value-123" });
     expect(made).toMatchObject({ ok: true });
     w.session({ secret_ids: [made.item["secret_id"] as never] });
     expect(Object.keys((await w.issue()).tokens!).sort()).toEqual([left, "expires_at"].sort());
@@ -212,6 +212,19 @@ describe("セッションへ渡す証明", () => {
   it("連携を使わない設置では出さない", async () => {
     const w = await configured();
     expect(await w.issue({ signer: undefined })).toEqual({ refusal: "not_configured" });
+  });
+});
+
+describe("セッションの一覧の clouds（#2229）", () => {
+  it.each<[string, CloudName[] | undefined, object]>([
+    ["渡すと決めたクラウドを返す", ["aws"], { clouds: ["aws"] }],
+    ["渡すものが空なら返さない", [], {}],
+    ["決めていなければ返さない", undefined, {}],
+  ])("%s", async (_name, clouds, expected) => {
+    const w = setup();
+    w.session({ state: "stopped", clouds });
+    const row = (await w.read(human(OWNER), "session_containers.list", {})).items.find((s) => s["session_id"] === SES)!;
+    expect("clouds" in row ? { clouds: row["clouds"] } : {}).toEqual(expected);
   });
 });
 

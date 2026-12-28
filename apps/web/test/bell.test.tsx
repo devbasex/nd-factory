@@ -1,13 +1,13 @@
 import { askFixText, failureTitle } from "@nd-factory/contracts/queue-failures";
-import { afterEach, describe, expect, it } from "vitest";
-import ja from "../src/i18n/ja.json";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ja } from "../src/i18n/messages.generated.ts";
 import type { ListRow } from "../src/app/operations.ts";
 import { type BellItem, bellItems, type BellSource, blocksConversation, withAttention } from "../src/screens/frame/bell-items.ts";
 import { withGivenName } from "../src/screens/local/group-sessions.ts";
 import { failuresOf, type QueueRow, queueView } from "../src/screens/local/queue-view.ts";
 import { byState, listSessions, teamChoices } from "../src/screens/local/session-list.ts";
 import { WaitingLink } from "../src/screens/frame/waiting-link.tsx";
-import { render, unmountAll } from "./support/render.tsx";
+import { click, render, unmountAll } from "./support/render.tsx";
 
 // 自分の対応を待つもの（承認・質問・再ログイン）の決め方と、「承認待ち・問い合わせ」の入口の描き方
 
@@ -133,6 +133,12 @@ describe("ベルに並べるもの", () => {
     ]);
     const rows = withAttention(source.rows, items);
     expect(rows.filter((row) => row.state === "attention").map((row) => row.row.session_id).sort()).toEqual(["login", "menu"]);
+  });
+
+  it("端末での選択は、届いた画面の種類を持つ。種類を送らない版の nd ランタイムの会話では other にする（#2504）", () => {
+    const state = { kind: "waiting" as const, at: AT, terminal_waiting: true as const };
+    const items = bellItems(sourceOf([session("old", "waiting", { state }), session("new", "waiting", { state: { ...state, terminal_waiting_kind: "account" } })]))!;
+    expect(new Map(items.map((item) => [item.session, item.about]))).toEqual(new Map([["old", { type: "permission", choice: "other" }], ["new", { type: "permission", choice: "account" }]]));
   });
 
   it("待ち始めた時刻は、ハートビートが届いても動かず、待ちの長い順に並ぶ。時刻の無い会話は null にして最後に並べる（#829）", () => {
@@ -276,7 +282,7 @@ describe("ベルに並べるもの", () => {
     expect(withAttention(source.rows, items)).toEqual(source.rows);
   });
 
-  it("会話の残っていない承認は、通知と同じく承認資料だけの画面を開く", () => {
+  it("会話の残っていない承認は、通知と同じく承認資料だけのページを開く", () => {
     const [item] = bellItems(sourceOf([], { approvals: [approval("apr_1")] }))!;
     expect(item?.to).toBe("/p/prj_a/approvals/apr_1");
     expect(item?.sessionKey).toBeNull();
@@ -339,7 +345,7 @@ describe("席を失ったチーム", () => {
   });
 });
 
-describe("画面から答えられない開発コンテナ（#952）", () => {
+describe("フロントから答えられない開発コンテナ（#952）", () => {
   const everything = (id: string, containerId: string) =>
     session(id, "asking", {
       container_id: containerId,
@@ -431,7 +437,7 @@ const item = (n: number, over: Partial<BellItem> = {}): BellItem => ({
   to: `/m/${PC}/c/dev-0/sessions/web?panel=approval&id=apr_${n}`,
   sessionKey: `${PC}/dev-0/web`,
   place: { machine_id: PC, container_id: "dev-0", session_id: "web" },
-  about: { type: "approval", approvalId: `apr_${n}`, projectId: "prj_a", gate: "design", issues: [], version: 1, estimate: null },
+  about: { type: "approval", approvalId: `apr_${n}`, projectId: "prj_a", gate: "design", issues: [], version: 1, estimate: null, issuer: null },
   ...over,
 });
 
@@ -440,23 +446,33 @@ describe("「承認待ち・問い合わせ」の入口の描き方（#994）", 
   const description = (host: HTMLElement) => document.getElementById(link(host).getAttribute("aria-describedby") ?? "")?.textContent ?? null;
   const BELL_MARK = "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0";
 
-  it.each(["header", "side"] as const)("%s に置いても、印はベルで、読み上げの名前は「承認待ち・問い合わせ」のまま。押すとその画面を開く", (place) => {
-    const { host } = render(<WaitingLink items={[item(1)]} place={place} />);
+  it("印はベルで、読み上げの名前は「承認待ち・問い合わせ」のまま。サイドバーを横に並べない幅では、押すとそのページを開く", () => {
+    const { host } = render(<WaitingLink items={[item(1)]} side={null} />);
     expect(link(host).querySelector("svg path")?.getAttribute("d")).toBe(BELL_MARK);
     expect(link(host).querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
     expect(link(host).querySelector(".nd-waiting-name")?.textContent).toBe("承認待ち・問い合わせ");
     expect(link(host).getAttribute("href")).toBe("/approvals");
   });
 
+  it("サイドバーを横に並べる幅では、ページへのリンクでなくボタンになり、押すたびにサイドバーへ承認待ちの一覧を出す", () => {
+    const show = vi.fn();
+    const { host } = render(<WaitingLink items={[item(1)]} side={{ show }} />);
+    const bell = host.querySelector<HTMLButtonElement>('button[data-nav="waiting"]')!;
+    expect(bell.querySelector(".nd-waiting-name")?.textContent).toBe("承認待ち・問い合わせ");
+    click(bell);
+    click(bell);
+    expect(show.mock.calls).toEqual([["approvals"], ["approvals"]]);
+  });
+
   it("件数は 0 のときは出さず、99 を超えると 99+ にし、数は名前でなく説明で読み上げる", () => {
-    const zero = render(<WaitingLink items={[]} place="header" />).host;
+    const zero = render(<WaitingLink items={[]} side={null} />).host;
     expect(zero.querySelector("[data-count]")).toBeNull();
-    const unread = render(<WaitingLink items={null} place="header" />).host;
+    const unread = render(<WaitingLink items={null} side={null} />).host;
     expect(unread.querySelector("[data-count]")).toBeNull();
     expect(description(unread)).toBe("読み込めていません");
-    const many = render(<WaitingLink items={Array.from({ length: 100 }, (_, n) => item(n))} place="header" />).host;
+    const many = render(<WaitingLink items={Array.from({ length: 100 }, (_, n) => item(n))} side={null} />).host;
     expect(many.querySelector("[data-count]")?.textContent).toBe("99+");
-    const three = render(<WaitingLink items={[item(1), item(2), item(3)]} place="header" />).host;
+    const three = render(<WaitingLink items={[item(1), item(2), item(3)]} side={null} />).host;
     expect(three.querySelector("[data-count]")?.textContent).toBe("3");
     expect(description(three)).toContain("3 件");
   });
@@ -481,6 +497,10 @@ describe("計画が問うている行と承認を待つ実行は、人へ出た�
     expect(withAttention(source.rows, items).map((found) => found.state)).toEqual(["idle"]);
     // 依頼がまだ届いていなくても、キューの行から足さない
     expect(itemsOf([])).toEqual([]);
+  });
+
+  it("人が始めた受け入れテストの検証依頼（API の answerable が偽）は、ベルにも件数にも入れない（#2746）", () => {
+    expect(itemsOf([approval("apr_test", { gate: "verify", issues: ["acme/web#7"], place, answerable: false })]).filter((item) => item.about.type === "approval")).toEqual([]);
   });
 
   it("オーガナイザーが人へ出した依頼（answerable が真）は、依頼の行 1 つだけを出し、キューの行から別の行を足さない", () => {
@@ -586,7 +606,7 @@ describe("失敗は、捌く者が人へ回すか、段を尽くして捌けな�
     for (const [result, waits] of [["stopped", added], ["lost", added], ["stopped", held], ["lost", held]] as const) {
       const row = rowOf([], [run({ result, ...waits })], { triager: null });
       expect([result, kinds(row), kinds(row, 24 * 60 * MINUTE), failuresOf(row, false, NOW + 24 * 60 * MINUTE)]).toEqual([result, [], [], []]);
-      expect(queueView(row.queue, false, { ...row, nowMs: NOW }).groups.other.map((entry) => [entry.name, entry.state, entry.owner])).toEqual([["#3", { key: "local.queue.result.waiting_on" }, null]]);
+      expect(queueView(row.queue, false, { ...row, nowMs: NOW }).groups.waiting_on.map((entry) => [entry.name, entry.state, entry.owner])).toEqual([["#3", { key: "local.queue.result.waiting_on" }, null]]);
     }
     // ほかの理由の止まりは、計画に載るのを待った後、捌く会話が無ければ再開の案内として出る
     expect(kinds(rowOf([], [run({ reason: "検査が落ちた" })], { triager: null }), 3 * MINUTE)).toEqual([["resume", null]]);
@@ -647,7 +667,7 @@ describe("失敗は、捌く者が人へ回すか、段を尽くして捌けな�
     expect(found).toMatchObject({ kind: "login", about: { type: "login", reason: "ログインが切れている" }, to: expect.stringContaining("item=auth") });
   });
 
-  it("API が会話へ送る文は、画面の「会話に対処を頼む」が日本語で送る文と同じ", () => {
+  it("API が会話へ送る文は、フロントの「会話に対処を頼む」が日本語で送る文と同じ", () => {
     const template = ja.screens.approvals.detail.askText;
     const fact = { repo: "web", github: "acme/web", name: "#3", title: "絞り込み", reason: "止まった" };
     const text = (reason: string, record: string) => template.replace("{{title}}", failureTitle(fact)).replace("{{reason}}", reason).replace("{{record}}", record);

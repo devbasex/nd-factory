@@ -1,12 +1,13 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
-import { RefText } from "../../ui/github-ref.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import { UrlText, urlParts } from "../../ui/url-text.tsx";
 import { EditorFileButton, fileRefOf } from "../local/editor-open.tsx";
 import type { Approval } from "./approval-material.tsx";
 import { ExcerptBody, isMarkdownEvidence } from "./document-content.tsx";
+import { SearchLink, usePlace } from "./place.tsx";
 
 // `ndf ask` の質問の判断資料（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）。決めること・推奨・選択肢・読む資料は、
 // 先に出す 5 つの並び（decision-outline.tsx、#1488）が持つ。判断資料は概要・選択肢の比較・根拠の 3 つまでのタブで、どのタブと根拠を開くかは URL の値（tab・ev）で決める。
@@ -29,9 +30,21 @@ const evidenceSearch = (search: string, index: number): string => {
 
 /**
  * 文の中の根拠の場所（`src/a.ts:10-12`・`acme/api#34` など）を、根拠を開くリンクにする。長い場所から先に当てる。
- * 根拠に無い PR と Issue の参照は、GitHub へのリンクにする（#1153）
+ * 根拠に無い PR と Issue の参照は GitHub へのリンクに（#1153）、https: の URL はその URL へのリンクにする（#2601）
  */
 function Linked({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: EvidenceHref }) {
+  // URL の一部が根拠の場所と同じでも、URL を途中で切らない
+  return (
+    <>
+      {urlParts(text).map((part, index) => {
+        if (typeof part === "string") return <EvidenceText key={index} text={part} ask={ask} hrefOf={hrefOf} />;
+        return ask.evidence.some((e) => e.ref === part.url) ? <EvidenceText key={index} text={part.url} ask={ask} hrefOf={hrefOf} /> : <UrlText key={index} text={part.url} />;
+      })}
+    </>
+  );
+}
+
+function EvidenceText({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: EvidenceHref }) {
   const refs = ask.evidence.map((e, index) => ({ ref: e.ref, index })).sort((a, b) => b.ref.length - a.ref.length);
   const parts: ReactNode[] = [];
   let rest = text;
@@ -43,14 +56,14 @@ function Linked({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: Evidenc
       if (at >= 0 && (hit === null || at < hit.at)) hit = { at, ref, index };
     }
     if (hit === null) {
-      parts.push(<RefText key={key} text={rest} />);
+      parts.push(<UrlText key={key} text={rest} />);
       break;
     }
-    if (hit.at > 0) parts.push(<RefText key={key++} text={rest.slice(0, hit.at)} />);
+    if (hit.at > 0) parts.push(<UrlText key={key++} text={rest.slice(0, hit.at)} />);
     parts.push(
-      <Link key={key++} className="nd-inline" to={{ search: hrefOf(hit.index) }} data-evidence-link={hit.index}>
+      <SearchLink key={key++} className="nd-inline" search={hrefOf(hit.index)} data-evidence-link={hit.index}>
         {hit.ref}
-      </Link>,
+      </SearchLink>,
     );
     rest = rest.slice(hit.at + hit.ref.length);
   }
@@ -59,17 +72,17 @@ function Linked({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: Evidenc
 
 /** 文の中の根拠の場所と PR・Issue の参照をリンクにした文。先に出す 5 つの並び（decision-outline.tsx）が、元の質問の文に使う */
 export function AskText({ text, ask }: { text: string; ask: Ask }) {
-  const { search } = useLocation();
+  const { search } = usePlace();
   return <Linked text={text} ask={ask} hrefOf={(index) => evidenceSearch(search, index)} />;
 }
 
 /** 根拠の抜粋を「根拠」のタブで開くリンク。先に出す 5 つの並びの読む資料が使う（#1506） */
 export function EvidenceLink({ index, children }: { index: number; children: ReactNode }) {
-  const { search } = useLocation();
+  const { search } = usePlace();
   return (
-    <Link to={{ search: evidenceSearch(search, index) }} data-evidence-link={index}>
+    <SearchLink search={evidenceSearch(search, index)} data-evidence-link={index}>
       {children}
-    </Link>
+    </SearchLink>
   );
 }
 
@@ -138,7 +151,9 @@ function Compare({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
               <tr key={name}>
                 <th scope="row">{name}</th>
                 {ask.options.map((o) => (
-                  <td key={o.label}>{o.compare.find((c) => c.name === name)?.value ?? null}</td>
+                  <td key={o.label}>
+                    <Linked text={o.compare.find((c) => c.name === name)?.value ?? ""} ask={ask} hrefOf={hrefOf} />
+                  </td>
                 ))}
               </tr>
             ))}
@@ -162,7 +177,7 @@ function Compare({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
 }
 
 /** 根拠の抜粋と、GitHub で開くリンク。chosen の根拠へ移ってフォーカスを置く */
-function Evidence({ evidence, chosen }: { evidence: Ask["evidence"]; chosen: number | null }) {
+function Evidence({ evidence, chosen, repo }: { evidence: Ask["evidence"]; chosen: number | null; repo: string | undefined }) {
   const { t } = useI18n();
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -177,7 +192,7 @@ function Evidence({ evidence, chosen }: { evidence: Ask["evidence"]; chosen: num
         <li key={index} data-evidence={index} tabIndex={-1} aria-current={chosen === index ? "true" : undefined}>
           <p>
             <StatusBadge tone="neutral" labelKey={`local.ask.evidenceKinds.${e.kind}`} />{" "}
-            <EditorFileButton target={e.kind === "file" ? fileRefOf(e.ref) : null}>
+            <EditorFileButton target={e.kind === "file" ? fileRefOf(e.ref, { issue: null, ...(repo === undefined ? {} : { repo }) }) : null}>
               <code>{e.ref}</code>
             </EditorFileButton>
             {e.url === null ? null : (
@@ -189,7 +204,11 @@ function Evidence({ evidence, chosen }: { evidence: Ask["evidence"]; chosen: num
               </>
             )}
           </p>
-          {e.note === null ? null : <p>{e.note}</p>}
+          {e.note === null ? null : (
+            <p>
+              <UrlText text={e.note} />
+            </p>
+          )}
           {e.command === null ? null : <p className="nd-note">{t("local.ask.command", { command: e.command })}</p>}
           {/* 抜粋の無い資料に空の枠を出さない（#1488） */}
           {e.excerpt === "" ? null : <ExcerptBody text={e.excerpt} markdown={isMarkdownEvidence(e.kind, e.ref)} />}
@@ -204,10 +223,11 @@ function Evidence({ evidence, chosen }: { evidence: Ask["evidence"]; chosen: num
 /**
  * 判断資料。タブと開く根拠は URL の値で決める。概要は出すものがあるときだけ、選択肢の比較は取り次ぎの資料が無いときだけ出す
  * （取り次ぎの資料があれば、元の選択肢の名前を出さず、回答の選択肢を 1 組にする。#1488）
+ * repo は、根拠のファイルのリポジトリ（owner/name）
  */
-export function AskMaterial({ ask, relayed = false }: { ask: Ask; relayed?: boolean }) {
+export function AskMaterial({ ask, repo, relayed = false }: { ask: Ask; repo?: string | undefined; relayed?: boolean }) {
   const { t } = useI18n();
-  const { search } = useLocation();
+  const { pathname, search } = usePlace();
   const navigate = useNavigate();
   const params = new URLSearchParams(search);
   const hrefOf: EvidenceHref = (index) => evidenceSearch(search, index);
@@ -225,13 +245,13 @@ export function AskMaterial({ ask, relayed = false }: { ask: Ask; relayed?: bool
     <>
       <div className="nd-modes nd-tabs" role="group" aria-label={t("local.ask.tabs.label")}>
         {tabs.map((name) => (
-          <button key={name} type="button" aria-pressed={name === tab} onClick={() => void navigate({ search: tabSearch(name) }, { replace: true })}>
+          <button key={name} type="button" aria-pressed={name === tab} onClick={() => void navigate({ pathname, search: tabSearch(name) }, { replace: true })}>
             {name === "evidence" ? `${t("local.ask.tabs.evidence")} ${ask.evidence.length}` : t(`local.ask.tabs.${name}`)}
           </button>
         ))}
       </div>
       <div data-tab={tab}>
-        {tab === "overview" ? <Overview ask={ask} relayed={relayed} hrefOf={hrefOf} /> : tab === "compare" ? <Compare ask={ask} hrefOf={hrefOf} /> : <Evidence evidence={ask.evidence} chosen={chosen} />}
+        {tab === "overview" ? <Overview ask={ask} relayed={relayed} hrefOf={hrefOf} /> : tab === "compare" ? <Compare ask={ask} hrefOf={hrefOf} /> : <Evidence evidence={ask.evidence} chosen={chosen} repo={repo} />}
       </div>
     </>
   );

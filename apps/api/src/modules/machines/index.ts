@@ -3,14 +3,17 @@ import type { Target } from "@nd-factory/core/authorize";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import type { EditorAccess } from "../local/editors.ts";
+import type { FeatureFlags } from "../saas/index.ts";
 import type { ConnectionApi } from "../local/wake.ts";
 import { type LocalLimits, localLimitsOf } from "./limits.ts";
+import { machineDetachesCreateHandler } from "./machine-detaches.ts";
 import { machineRegistrationsConfirmCodeHandler, machineRegistrationsCreateHandler, machineRegistrationsGetHandler } from "./registrations.ts";
+import { machineStartsCreateHandler, machineStopsCreateHandler } from "./machine-stops.ts";
 import { storageAlertAcknowledgeHandler } from "./storage-alerts.ts";
 import { machineAutoUpdateHandler, machineRuntimeUpdateHandler, type ReleasedRuntime, releaseOf } from "./runtime-updates.ts";
 import { machineDownloadsListHandler, machinesCreateHandler, machinesDeleteHandler, machinesListHandler } from "./registry.ts";
 
-// 手元のマシンのモジュール（#399）。この入口は 10 の操作のハンドラーの表と、エンドポイント machine の要求の処理（createMachineHandler）を組む
+// 手元のマシンのモジュール（#399）。この入口は 12 の操作のハンドラーの表と、エンドポイント machine の要求の処理（createMachineHandler）を組む
 
 export type MachineDeps = {
   readonly limits: LocalLimits;
@@ -28,6 +31,8 @@ export type MachineDeps = {
   readonly connections?: ConnectionApi;
   // セッションのエディターの中継。登録を解除したマシンのエディターを閉じる。無ければ閉じない
   readonly editors?: EditorAccess;
+  // フィーチャートグル。無ければ、トグルの下の操作を断る
+  readonly flags?: Pick<FeatureFlags, "isOn">;
   readonly log?: Logger;
 };
 
@@ -50,17 +55,20 @@ export function createMachineHandlers(deps: MachineDeps): Readonly<Record<string
     "machines.create": machinesCreateHandler(deps),
     "machines.list": machinesListHandler(deps),
     "machines.delete": machinesDeleteHandler(deps),
+    "machine_detaches.create": machineDetachesCreateHandler(deps),
     "machine_downloads.list": machineDownloadsListHandler(deps),
     "machine_registrations.create": machineRegistrationsCreateHandler(deps),
     "machine_registrations.get": machineRegistrationsGetHandler(deps),
     "machine_registrations.confirm_code": machineRegistrationsConfirmCodeHandler(),
     "machine_runtime.update": machineRuntimeUpdateHandler(deps),
     "machine_auto_update.update": machineAutoUpdateHandler,
+    "machine_stops.create": machineStopsCreateHandler,
+    "machine_starts.create": machineStartsCreateHandler,
     "machine_storage_alerts.acknowledge": storageAlertAcknowledgeHandler,
   };
 }
 
-const MACHINE_OPERATIONS: ReadonlySet<string> = new Set(["machines.create", "machines.list", "machines.delete", "machine_downloads.list", "machine_registrations.create", "machine_registrations.get", "machine_registrations.confirm_code", "machine_runtime.update", "machine_auto_update.update", "machine_storage_alerts.acknowledge"]);
+const MACHINE_OPERATIONS: ReadonlySet<string> = new Set(["machines.create", "machines.list", "machines.delete", "machine_detaches.create", "machine_downloads.list", "machine_registrations.create", "machine_registrations.get", "machine_registrations.confirm_code", "machine_runtime.update", "machine_auto_update.update", "machine_stops.create", "machine_starts.create", "machine_storage_alerts.acknowledge"]);
 
 // どの操作の対象も、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
 // 手元のマシンの操作でなければ null（認可の読み手が、対象の無い操作として断つ）

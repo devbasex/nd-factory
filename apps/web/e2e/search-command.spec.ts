@@ -5,7 +5,7 @@ import { humanLine, listOf, newWorld, pushLines, serveLocal, sessionRow, urlOf }
 import { smallTargets } from "./support/measure.ts";
 import { goOffline, signInSaved, stubNetwork } from "./support/network.ts";
 
-// 検索・コマンド（docs/nd-factory/detail/web-foundation.md の「検索・コマンド」）
+// 検索・コマンド（docs/nd-factory/detail/web-ui.md の「検索・コマンド」）
 
 const DUMMY = "http://localhost:4174";
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
@@ -44,7 +44,7 @@ test("セッション・プロジェクト・設定・操作を、キーボー�
   await page.keyboard.press("Escape");
   await expect(input(page)).toHaveCount(0);
   await go(page, name, new RegExp(name));
-  // プロジェクトの画面は無いので、そのチームのセッションの一覧にする
+  // プロジェクトのページは無いので、そのチームのセッションの一覧にする
   await expect(page).toHaveURL(`${DUMMY}/`);
   await expect(page.locator(".nd-teams > button")).not.toContainText("すべてのチーム");
 

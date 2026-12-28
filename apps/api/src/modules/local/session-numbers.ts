@@ -3,7 +3,7 @@ import { sessionContainerKey, sessionNumberCodec, sessionNumberKey, type Session
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 
-// 短いセッション ID の採番（docs/nd-factory/detail/session-containers.md の「短いセッション ID」）。持ち主ごとに 1 つの行（USER#<持ち主> / SESSION_NUMBER）が
+// 短いセッション ID の採番（docs/nd-factory/detail/session-claude.md の「短いセッション ID」）。持ち主ごとに 1 つの行（USER#<持ち主> / SESSION_NUMBER）が
 // 最後に付けた番号を持ち、付けるたびに読んだ値を条件に進める。減らさないので、削除したセッションの番号は使い回さない
 
 /** 持ち主の採番の行を強整合で読む。無ければ null（まだ 1 つも付けていない）。読めない行は投げる（番号を 0 からやり直して重ねない） */

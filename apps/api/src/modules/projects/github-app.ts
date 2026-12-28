@@ -36,9 +36,12 @@ type Unreadable = "unreadable";
 export class GithubContentsError extends Error {
   override name = "GithubContentsError";
   readonly cause: "rate" | "access";
-  constructor(cause: "rate" | "access") {
+  // GitHub が断った応答の状態コード。応答の状態でなく中身から決めたときは無い
+  readonly status: number | undefined;
+  constructor(cause: "rate" | "access", status?: number) {
     super(`GitHub のリポジトリの中身を読めない（${cause}）`);
     this.cause = cause;
+    this.status = status;
   }
 }
 
@@ -59,6 +62,11 @@ export const MERGE_CHECK_CONTEXT = "nd-factory/approval";
 // コミットに付けるチェックの状態と、GitHub に出す 1 行の説明（GitHub の上限は 140 字）
 export type CommitStatus = { readonly state: "success" | "pending"; readonly description: string };
 
+// GitHub がチェックを断った呼び出し（token はリポジトリ 1 つに絞った導入の token の発行、status はチェックの書き込み）と、その状態コード
+export type CommitStatusRefusal = { readonly call: "token" | "status"; readonly status: number };
+// リポジトリを含む、この App の導入。can_write_statuses は、その導入に Commit statuses の書き込みが承認されているか
+export type RepositoryInstallation = { readonly installation_id: number; readonly can_write_statuses: boolean };
+
 export type GithubApp = {
   readonly clientId: string;
   readonly slug: string;
@@ -69,8 +77,9 @@ export type GithubApp = {
   installationsOfUser(userToken: string, only: number | undefined, max: number): Promise<readonly UserInstallation[] | "too_many">;
   // 導入の今の状態。消えていれば null
   installation(installationId: number): Promise<Installation | null>;
-  // 開いている課題の 1 ページ（更新の新しい順に 100 件まで）。Pull Request は入らない。after は前のページの next
-  openIssues(installationId: number, repository: string, after: string | null): Promise<{ readonly issues: readonly GithubIssue[]; readonly next: string | null } | Unreadable>;
+  // 開いている課題の 1 ページ（更新の新しい順に 100 件まで）。Pull Request は入らない。after は前のページの next。
+  // assignee は担当者の GitHub の名前で、null なら担当者のいない課題、省けば絞らない
+  openIssues(installationId: number, repository: string, after: string | null, assignee?: string | null): Promise<{ readonly issues: readonly GithubIssue[]; readonly next: string | null } | Unreadable>;
   // 開いている課題の 1 件。無い番号・閉じた課題・Pull Request の番号なら null
   openIssue(installationId: number, repository: string, number: number): Promise<GithubIssue | null | Unreadable>;
   // Pull Request の変更の量と検査の結果。無い番号なら null
@@ -78,10 +87,16 @@ export type GithubApp = {
   // Pull Request のタイトル。1 回の問い合わせで読み、無い番号は入らない
   pullTitles(installationId: number, repository: string, numbers: readonly number[]): Promise<ReadonlyMap<number, string> | Unreadable>;
   // コミットに承認のチェック（MERGE_CHECK_CONTEXT）を付ける。token は、そのリポジトリの Commit statuses の書き込みだけに絞る。
-  // App に権限が無い・導入の範囲に無いリポジトリは "refused"
-  commitStatus(installationId: number, repository: string, sha: string, status: CommitStatus): Promise<"set" | "refused">;
+  // App に権限が無い・導入の範囲に無いリポジトリなどで GitHub が断れば、断られた呼び出しと状態コード
+  commitStatus(installationId: number, repository: string, sha: string, status: CommitStatus): Promise<"set" | CommitStatusRefusal>;
+  // リポジトリを含む導入。App がどの導入でもこのリポジトリを含まなければ null
+  installationOfRepository(repository: string): Promise<RepositoryInstallation | null>;
   // リポジトリの中身の読み手。呼ぶたびに、App が今そのリポジトリを読めるかを token の発行で確かめる（発行した token は控える）
   contents(installationId: number, repository: string, scope: ContentsScope): Promise<GithubContents>;
+  // 公開のリポジトリの読み手。公開と確かめられなければ、無いリポジトリと同じ GithubContentsError（access）を投げる。
+  // App の導入に無いリポジトリの token は発行できないので、carrier（呼び出した人が読めるリポジトリ）の、中身を読む権限を持たない token で読む。
+  // その token で見えるのは、公開のものと carrier があることだけである。carrier が無いか使えなければ、token を付けずに読む（呼び出しの上限が低い）
+  publicContents(repository: string, carrier: { readonly installationId: number; readonly name: string } | null): Promise<Pick<GithubContents, "get">>;
 };
 
 export type GithubAppConfig = { readonly appId: string; readonly clientId: string; readonly slug: string; readonly clientSecretId: string; readonly privateKeyId: string };
@@ -136,7 +151,8 @@ function repositoriesOf(entries: readonly unknown[]): GithubRepository[] {
 
 // 課題の本文は要らないので、要る項目だけを GraphQL で読む（REST の一覧は本文と Pull Request を含む）
 const ISSUE_FIELDS = "number title url updatedAt state author { login } milestone { title }";
-const ISSUES_QUERY = `query($owner: String!, $name: String!, $after: String) { repository(owner: $owner, name: $name) { issues(first: ${PER_PAGE}, after: $after, states: OPEN, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${ISSUE_FIELDS} } pageInfo { hasNextPage endCursor } } } }`;
+// GitHub は、担当者の絞りに null を渡すと担当者のいない課題だけを返すので、絞らないときは項目ごと渡さない
+const ISSUES_QUERY = `query($owner: String!, $name: String!, $after: String, $filter: IssueFilters) { repository(owner: $owner, name: $name) { issues(first: ${PER_PAGE}, after: $after, states: OPEN, filterBy: $filter, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${ISSUE_FIELDS} } pageInfo { hasNextPage endCursor } } } }`;
 const ISSUE_QUERY = `query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { ${ISSUE_FIELDS} } } }`;
 const PULL_REQUEST_QUERY =
   "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid changedFiles additions deletions commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } }";
@@ -161,13 +177,13 @@ function pullRequestOf(value: unknown): GithubPullRequest {
 }
 
 export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: string) => Promise<string>, deps: OutboundDeps): GithubApp {
-  const call = (method: "get" | "post", path: string, token: string, body?: unknown, policy: HttpPolicyName = "http-notify"): Promise<OutboundResult> =>
+  const call = (method: "get" | "post", path: string, token: string | null, body?: unknown, policy: HttpPolicyName = "http-notify"): Promise<OutboundResult> =>
     callHttp(
       {
         method,
         url: `${API_URL}${path}`,
         ...(body === undefined ? {} : { body }),
-        headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": USER_AGENT },
+        headers: { ...(token === null ? {} : { authorization: `Bearer ${token}` }), accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": USER_AGENT },
         // post は導入の token の発行と GraphQL の読み出しだけで、繰り返しても困らない
         idempotent: true,
         peer: "github",
@@ -236,7 +252,7 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
     if (status === 429 || (status === 403 && (headers["x-ratelimit-remaining"] === "0" || headers["retry-after"] !== undefined))) throw new GithubContentsError("rate");
     if (status === 401 || status === 403 || status === 404 || status === 422) {
       refused();
-      throw new GithubContentsError("access");
+      throw new GithubContentsError("access", status);
     }
     return okBody(result);
   }
@@ -283,18 +299,46 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
       };
     },
 
+    async publicContents(repository, carrier) {
+      const key = carrier === null ? "" : `${carrier.installationId}/${carrier.name}/public`;
+      const token = carrier === null ? null : await contentsToken(key, carrier.installationId, carrier.name, { metadata: "read" }).catch((error: unknown) => {
+        if (error instanceof GithubContentsError && error.cause === "access") return null;
+        throw error;
+      });
+      const get = async (path: string) => {
+        const result = await call("get", `/repos/${repository}${path}`, token, undefined, "http-github-read");
+        // 名前の変わったリポジトリは転送で返る。転送には従わず、無いものとして扱う
+        if (result.status >= 300 && result.status < 400) throw new GithubContentsError("access");
+        return contentsBody(result, () => void contentsTokens.delete(key));
+      };
+      const found = await get("");
+      if (found["private"] !== false || found["visibility"] !== "public") throw new GithubContentsError("access");
+      return { get };
+    },
+
     async commitStatus(installationId, repository, sha, { state, description }) {
       const key = `${installationId}/${repository}/statuses`;
       const forget = () => void contentsTokens.delete(key);
+      let calling: CommitStatusRefusal["call"] = "token";
       try {
         const token = await contentsToken(key, installationId, repository, { statuses: "write" });
+        calling = "status";
         // 同じ先頭に同じ名前で付け直すと、GitHub は最後の状態を使うので、繰り返しても困らない
         contentsBody(await call("post", `/repos/${repository}/statuses/${sha}`, token, { state, context: MERGE_CHECK_CONTEXT, description }), forget);
         return "set";
       } catch (error) {
-        if (error instanceof GithubContentsError && error.cause === "access") return "refused";
+        if (error instanceof GithubContentsError && error.cause === "access" && error.status !== undefined) return { call: calling, status: error.status };
         throw error;
       }
+    },
+
+    async installationOfRepository(repository) {
+      const jwt = appJwt(config.appId, await secretOf(config.privateKeyId), deps.clock.epochMs());
+      const found = await call("get", `/repos/${repository}/installation`, jwt, undefined, "http-github-read");
+      if (found.status === 404) return null;
+      const { id, permissions } = okBody(found);
+      if (!isGithubId(id)) throw new Error("GitHub の導入の形が違う");
+      return { installation_id: id, can_write_statuses: fieldsOf(permissions)["statuses"] === "write" };
     },
 
     async exchangeCode(code) {
@@ -351,8 +395,8 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
       return { account: login, state: "active", repositories: repositoriesOf(entries).map((r, k) => ({ ...r, private: fieldsOf(entries[k])["visibility"] === "private" })) };
     },
 
-    async openIssues(installationId, repository, after) {
-      const found = await repositoryField(installationId, repository, ISSUES_QUERY, { after }, "issues");
+    async openIssues(installationId, repository, after, assignee) {
+      const found = await repositoryField(installationId, repository, ISSUES_QUERY, { after, ...(assignee === undefined ? {} : { filter: { assignee } }) }, "issues");
       if (found === "unreadable") return found;
       const { nodes, pageInfo } = fieldsOf(found);
       const { hasNextPage, endCursor } = fieldsOf(pageInfo);

@@ -1,0 +1,61 @@
+{
+  "systemMessages": {
+    "label": "System messages",
+    "more_one": "{{count}} more",
+    "more_other": "{{count}} more",
+    "fold": "Show fewer",
+    "openEnvironment": "Open the PC's environment",
+    "noticeKept": {
+      "title": "Notified request not opened",
+      "text": "You have unsaved input on this page. Going to the request discards it",
+      "go": "Go to the request"
+    },
+    "extension": {
+      "ask": "This conversation is close to its limit. Extend it by 100,000 tokens?",
+      "left": "{{time}} left. After that, it hands over and restarts",
+      "extend": "Extend",
+      "decline": "Don't extend",
+      "open": "Open conversation",
+      "extending": "Extending…",
+      "declining": "Preparing to restart…",
+      "extended": "Extended by 100,000 tokens. The conversation continues",
+      "declined": "Handover and restart have started",
+      "late": "The restart has already started. Not extended",
+      "failed": "Couldn't send. Press again"
+    },
+    "history": {
+      "title": "System message history",
+      "open": "Open system message history",
+      "unseen_one": "System message history, {{count}} not seen yet",
+      "unseen_other": "System message history, {{count}} not seen yet",
+      "filter": "Filter by type",
+      "all": "All",
+      "kinds": {
+        "action": "Action",
+        "progress": "Progress",
+        "notice": "Notice"
+      },
+      "clear": "Clear",
+      "clearCount_one": "Clear {{count}}",
+      "clearCount_other": "Clear {{count}}",
+      "clearNone": "Nothing to clear. Unresolved and in-progress messages are kept",
+      "cleared_one": "Cleared {{count}}.",
+      "cleared_other": "Cleared {{count}}.",
+      "left_one": "{{count}} not finished yet, kept",
+      "left_other": "{{count}} not finished yet, kept",
+      "undo": "Undo",
+      "resolved": "Resolved {{at}}",
+      "times_one": "{{count}} time (first {{first}}, last {{last}})",
+      "times_other": "{{count}} times (first {{first}}, last {{last}})",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "request": "Approval request",
+      "unknownMachine": "PC not in the list",
+      "empty": "No system messages yet",
+      "emptyNote": "Messages shown as toasts are kept on this device, for 7 days or up to 200",
+      "none": "No system messages of this type",
+      "showAll": "Show all",
+      "unsaved": "Can't save to this device. Kept only while this page is open"
+    }
+  }
+}

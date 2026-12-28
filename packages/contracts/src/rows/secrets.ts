@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ssoRegion } from "../aws-sso.ts";
 import { idOf } from "../ids.ts";
 import { rowCodec } from "../row-codec.ts";
 import { utcDateTime } from "../values.ts";
@@ -17,7 +18,7 @@ export const secretContextOf = ({ holder_id, secret_id }: SecretRef): Record<str
 // 受ける値の上限。AWS の SSO の設定（プロファイル 40 で約 5.3 KB）と kubeconfig が収まる（docs/nd-factory/secret-transfer.md の「上限」）
 export const SECRET_VALUE_MAX_BYTES = 32_768;
 
-// 1 つのセッションに渡す値の合計の上限。コンテナの置き場（tmpfs の 1 MB）に、入れ替えの前後の 2 つの版と env.sh が収まる
+// 1 回に届ける値の合計の上限。選んで渡すセッションでは渡す合計の上限で、超えたらどれも渡さない。アカウントの全部を渡すミッションのセッションでは、超えた分を次の回に分ける
 export const SESSION_SECRET_VALUES_MAX_BYTES = 262_144;
 
 // KMS の Encrypt で直に暗号化できる値の上限。超える値は AWS Encryption SDK でデータキーに包む（envelope: "esdk"）
@@ -29,6 +30,8 @@ const CIPHERTEXT_MAX_BYTES = 6_144;
 const ENVELOPE_CIPHERTEXT_MAX_BYTES = 40_960;
 
 const bytesUpTo = (max: number) => z.instanceof(Uint8Array).refine((bytes) => bytes.byteLength > 0 && bytes.byteLength <= max);
+// AWS Encryption SDK で包んだ暗号文の列。コネクタの行も使う
+export const envelopeCiphertext = bytesUpTo(ENVELOPE_CIPHERTEXT_MAX_BYTES);
 
 // 環境変数の名前。使えない名前（PATH など）は操作が断る
 export const secretName = z.string().max(128).regex(/^[A-Z_][A-Z0-9_]*$/);
@@ -39,11 +42,16 @@ export const secretHolderId = z.union([idOf("usr"), idOf("prj"), idOf("team")]);
 export type SecretRef = { readonly holder_id: string; readonly secret_id: string };
 const holderPk = (row: Pick<SecretRef, "holder_id">) => `HOLDER#${row.holder_id}`;
 
+// 1 つのシークレットを渡すプロジェクトの数の上限
+export const SECRET_PROJECTS_MAX = 100;
 // env は環境変数に値を入れ、file は中身をファイルに置いて、環境変数にそのパスを入れる
 export const secretKind = z.enum(["env", "file"]);
 // いつも渡すか、始めるときに選んだ回だけ渡すか
 export const secretDelivery = z.enum(["always", "ask"]);
-export const secretDescription = z.string().min(1).max(500);
+export const SECRET_DESCRIPTION_MAX = 500;
+export const secretDescription = z.string().min(1).max(SECRET_DESCRIPTION_MAX);
+// 登録で選んだツールの ID。行と応答の読み手は一覧（secret-tools.ts）にあるかを見ない。一覧から外したツールの行も読めるままにする
+export const secretToolId = z.string().regex(/^[a-z][a-z0-9_]*$/);
 
 // シークレット（HOLDER#<置き場> / SECRET#<シークレット>）。上書き。値を持たず、暗号文は別の行に置く
 export const secretRow = overwriteRow(1, {
@@ -58,6 +66,14 @@ export const secretRow = overwriteRow(1, {
   // 登録したときのチーム。置き場がプロジェクトのときだけ持ち、今の割り当てと違えば渡さない
   team_id: idOf("team").optional(),
   has_value: z.boolean(),
+  // 登録で送られたツールの ID。次の value_updated_at と同じく、前からの行には無い
+  tool: secretToolId.optional(),
+  // 値を入れ替えた日時。updated_at は、値のほかを変えても進む
+  value_updated_at: utcDateTime.optional(),
+  // 登録した日時。動いているミッションのセッションへ、足したものとして知らせるのに使う（#2413 より前からの行には無い）
+  created_at: utcDateTime.optional(),
+  // AWS の開始 URL とリージョンの 2 つで登録したものだけが持つ、SSO のリージョン。あれば、暗号文は開始 URL である
+  sso_region: ssoRegion.optional(),
   updated_by: idOf("usr"),
   updated_at: utcDateTime,
 });
@@ -69,7 +85,7 @@ const secretValueColumns = { secret_id: idOf("sec"), holder_id: secretHolderId }
 const secretValueRowV1 = overwriteRow(1, { ...secretValueColumns, ciphertext: bytesUpTo(CIPHERTEXT_MAX_BYTES) });
 // 版 2 は、AWS Encryption SDK で包んだ暗号文（envelope: "esdk"）を持てる。無ければ版 1 と同じ KMS の直の暗号文。
 // 包んだ行だけを版 2 で書き、ほかは版 1 のまま書く（下の secretEnvelopeValueCodec）
-export const secretValueRow = overwriteRow(2, { ...secretValueColumns, ciphertext: bytesUpTo(ENVELOPE_CIPHERTEXT_MAX_BYTES), envelope: z.literal("esdk").optional() });
+export const secretValueRow = overwriteRow(2, { ...secretValueColumns, ciphertext: envelopeCiphertext, envelope: z.literal("esdk").optional() });
 export type SecretValueRow = z.infer<typeof secretValueRow>;
 export const secretValueKey = (row: SecretRef): RowKey => ({ pk: holderPk(row), sk: `VALUE#${row.secret_id}` });
 

@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CostExplorerClient } from "@aws-sdk/client-cost-explorer";
-import { EC2Client } from "@aws-sdk/client-ec2";
+import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { OrganizationsClient } from "@aws-sdk/client-organizations";
 import { SSMClient } from "@aws-sdk/client-ssm";
 import { STSClient } from "@aws-sdk/client-sts";
@@ -13,8 +13,8 @@ import {
   ProfileError,
   readBootstrapVersion,
   readCostAllocationTags,
-  readGetAzsCount,
   readOrganizationManager,
+  readSaasMigration,
   resolveProfile,
 } from "../setup/aws-reader.ts";
 
@@ -193,49 +193,45 @@ describe("readOrganizationManager", () => {
   });
 });
 
-describe("readGetAzsCount", () => {
+describe("readSaasMigration（#2127）", () => {
   beforeEach(() => awsFiles("[profile acme-test]\nregion = us-west-2\n"));
 
-  function subnets(zones: string[]) {
-    return { Subnets: zones.map((z) => ({ AvailabilityZone: z, DefaultForAz: true })) };
+  const TABLES = { saas: "acme-test-db-saas", users: "acme-test-db-users" };
+
+  // 印の行のある鍵（pk/sk）と、表 users のページごとの利用者の数を返す表
+  function tables(marks: string[], userPages: number[]) {
+    const pages = [...userPages];
+    return vi.spyOn(DynamoDBDocumentClient.prototype, "send").mockImplementation((async (command: Sent) => {
+      if (command.constructor.name === "GetCommand") {
+        const { pk, sk } = command.input["Key"] as { pk: string; sk: string };
+        return marks.includes(`${pk}/${sk}`) ? { Item: { pk } } : {};
+      }
+      const count = pages.shift() ?? 0;
+      return { Count: count, ...(pages.length > 0 ? { LastEvaluatedKey: { pk: "next", sk: "next" } } : {}) };
+    }) as never);
   }
 
-  const AVAILABLE = { AvailabilityZones: ["us-west-2a", "us-west-2b", "us-west-2c"].map((z) => ({ ZoneName: z })) };
-
-  it("既定のサブネットが 3 つの AZ にあれば 3", async () => {
-    const send = vi
-      .spyOn(EC2Client.prototype, "send")
-      .mockResolvedValue(subnets(["us-west-2a", "us-west-2b", "us-west-2c"]) as never);
-    expect(await readGetAzsCount(TARGET)).toBe(3);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(sentName(send.mock.calls[0]!)).toBe("DescribeSubnetsCommand");
-    expect(sentInput(send.mock.calls[0]!)).toMatchObject({ Filters: [{ Name: "default-for-az", Values: ["true"] }] });
+  it("SaaS オーナーを付けた印があれば done で、利用者を数えない", async () => {
+    const send = tables(["OWNERS/MARK"], [1]);
+    expect(await readSaasMigration(TARGET, TABLES)).toBe("done");
+    expect(send.mock.calls.map(sentName)).toEqual(["GetCommand"]);
   });
 
-  it("既定のサブネットが 1 つの AZ にだけあれば、使える AZ が 3 つでも 1", async () => {
-    const send = vi.spyOn(EC2Client.prototype, "send").mockImplementation((async (command: Sent) =>
-      command.constructor.name === "DescribeSubnetsCommand" ? subnets(["us-west-2a"]) : AVAILABLE) as never);
-    expect(await readGetAzsCount(TARGET)).toBe(1);
-    expect(send.mock.calls.map(sentName)).toEqual(["DescribeSubnetsCommand"]);
+  it("印が無く、利用者が居れば pending（続きのページも読む）", async () => {
+    tables([], [0, 1]);
+    expect(await readSaasMigration(TARGET, TABLES)).toBe("pending");
   });
 
-  it("既定のサブネットが無ければ使える AZ の数", async () => {
-    const send = vi.spyOn(EC2Client.prototype, "send").mockImplementation((async (command: Sent) =>
-      command.constructor.name === "DescribeSubnetsCommand" ? subnets([]) : AVAILABLE) as never);
-    expect(await readGetAzsCount(TARGET)).toBe(3);
-    expect(send.mock.calls.map(sentName)).toEqual(["DescribeSubnetsCommand", "DescribeAvailabilityZonesCommand"]);
-    expect(sentInput(send.mock.calls[1]!)).toMatchObject({
-      Filters: [
-        { Name: "state", Values: ["available"] },
-        { Name: "zone-type", Values: ["availability-zone"] },
-      ],
-    });
+  it("印が無くても、利用者が居なければ none", async () => {
+    tables([], [0, 0]);
+    expect(await readSaasMigration(TARGET, TABLES)).toBe("none");
   });
 
-  it("既定のサブネットの続きのページも数え、同じ AZ は 1 つに数える", async () => {
-    vi.spyOn(EC2Client.prototype, "send")
-      .mockResolvedValueOnce({ ...subnets(["us-west-2a", "us-west-2a"]), NextToken: "next" } as never)
-      .mockResolvedValueOnce(subnets(["us-west-2b"]) as never);
-    expect(await readGetAzsCount(TARGET)).toBe(2);
+  it("表がまだ無ければ none、権限が無ければ投げる", async () => {
+    const send = vi.spyOn(DynamoDBDocumentClient.prototype, "send");
+    send.mockRejectedValueOnce(Object.assign(new Error("no table"), { name: "ResourceNotFoundException" }) as never);
+    expect(await readSaasMigration(TARGET, TABLES)).toBe("none");
+    send.mockRejectedValueOnce(Object.assign(new Error("denied"), { name: "AccessDeniedException" }) as never);
+    await expect(readSaasMigration(TARGET, TABLES)).rejects.toThrow("denied");
   });
 });

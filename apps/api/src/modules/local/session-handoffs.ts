@@ -11,7 +11,7 @@ import { load, loadAll, loadProject, repositoriesOf } from "../projects/rows.ts"
 import { seatOf } from "../teams/seats-of.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
-import { ANY } from "./rows.ts";
+import { ANY, isMovedAway } from "./rows.ts";
 
 // 前のセッションから続ける（#1162。docs/nd-factory/detail/session-handoffs.md の「前のセッションから続ける」）。
 // 引継ぎ文書の写しを、持ち主だけが読める行に、セッションと文書ごとに最新の 1 つ持つ。正本はコンテナの中の文書のままで、
@@ -32,9 +32,12 @@ export async function handoffDeletes(db: Db, machineId: string, sessionId: strin
   return rows.map(({ row }) => ({ table: "local", op: "delete", key: sessionHandoffKey(row), condition: ANY, onConflict: "fail" }));
 }
 
-// 写しを渡してよいセッションか。持ち主が今もそのチームの席を持ち、プロジェクトがセッションの後でほかのチームへ移っていない、相談でないセッション
+// テーマの相談（ミッションのセッションでない相談）か。引継ぎ文書を持たない
+const isThemeTalk = (row: SessionContainerRow): boolean => row.consultation !== undefined && row.consultation.mission !== true;
+
+// 写しを渡してよいセッションか。持ち主が今もそのチームの席を持ち、プロジェクトがセッションの後でほかのチームへ移っていない、テーマの相談でないセッション
 async function handable(db: Db, userId: string, row: SessionContainerRow): Promise<boolean> {
-  if (row.consultation !== undefined) return false;
+  if (isThemeTalk(row)) return false;
   const project = await loadProject(db, row.project_id);
   return project?.row.current_team_id === row.team_id && (await seatOf(db, row.team_id as Id<"team">, userId as Id<"usr">)) !== null;
 }
@@ -43,7 +46,8 @@ async function handable(db: Db, userId: string, row: SessionContainerRow): Promi
 async function findOwnSession(db: Db, userId: string, sessionId: string): Promise<SessionContainerRow | null> {
   for (const machine of (await readOwnerMachines(db, userId as Id<"usr">)).filter((m) => m.state !== "deleted")) {
     const row = (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machine.machine_id, session_id: sessionId }), "local"))?.row;
-    if (row !== undefined) return row;
+    // 別の PC へ移した後の行は、続きの元にしない
+    if (row !== undefined && !isMovedAway(row)) return row;
   }
   return null;
 }
@@ -71,8 +75,8 @@ export const sessionHandoffsListHandler: Handler = async (raw, ctx) => {
   if (!readsOwnLocal(principal)) return EMPTY_LIST;
   const nowMs = ctx.clock.epochMs();
   const machines = (await readOwnerMachines(ctx.db, principal.userId)).filter((m) => m.state !== "deleted");
-  const hidden = await hiddenContainers(ctx, machines.map((m) => m.machine_id));
-  const sessions = (await Promise.all(machines.map((m) => readContainers(ctx.db, m.machine_id)))).flat().filter((row) => row.project_id === item.project_id && !hidden.has(row.session_id));
+  const hidden = await hiddenContainers(ctx);
+  const sessions = (await Promise.all(machines.map((m) => readContainers(ctx.db, m.machine_id)))).flat().filter((row) => row.project_id === item.project_id && !isMovedAway(row) && !hidden.has(row.session_id));
   const usable = await Promise.all(sessions.map((row) => handable(ctx.db, principal.userId, row)));
   const found = await Promise.all(sessions.filter((_, k) => usable[k]).map(async (session) => (await readHandoffs(ctx.db, session.machine_id, session.session_id, nowMs)).filter((h) => sameRepository(h.repository, item.repository)).map((handoff) => ({ session, handoff }))));
   const lastOf = ({ handoff }: { handoff: SessionHandoffRow }): string => handoff.written_at ?? handoff.received_at;
@@ -104,11 +108,11 @@ export const handoffsConsistent = (handoffs: readonly SessionHandoffDocument[]):
 
 /**
  * セッション 1 つの写しを、送られた一覧で今の全部にする。同じ SHA-256 のものは書かず、無くなった名前の写しは消す。
- * このマシンに無いセッションと相談のセッションの写しは受けない（closed）。プロジェクトに登録していないリポジトリの文書は捨てる
+ * このマシンに無いセッションとテーマの相談の写しは受けない（closed）。プロジェクトに登録していないリポジトリの文書は捨てる
  */
 export async function sessionHandoffsCreate(db: Db, machineId: Id<"mch">, request: z.infer<typeof sessionHandoffsRequest>, nowMs: number): Promise<"recorded" | "closed"> {
   const session = (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: request.session_id }), "local"))?.row;
-  if (session === undefined || session.consultation !== undefined || session.state === "deleting") return "closed";
+  if (session === undefined || isThemeTalk(session) || session.state === "deleting") return "closed";
   const registered = (await repositoriesOf(db, session.project_id)).map((r) => r.row.github_repo);
   const sent = request.handoffs.filter((h) => registered.some((repo) => sameRepository(repo, h.repository)));
   const before = await loadAll<SessionHandoffRow>(db, sessionHandoffCodec, `MACHINE#${machineId}`, sessionHandoffPrefix(session.session_id), "local");

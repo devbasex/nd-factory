@@ -1,45 +1,19 @@
-import { type DockerOperation, dockerOperation, RPC_ERROR } from "@nd-factory/contracts/runtime-channel";
-import type { CommandRunner } from "./command.ts";
-import { RpcRefusal } from "./rpc-peer.ts";
-import { LABEL } from "./session-containers.ts";
+import { type DockerOperation, dockerOperation } from "@nd-factory/contracts/runtime-channel";
+import { type DockerOperationDeps, refuse } from "./docker-operations/area.ts";
+import * as auth from "./docker-operations/auth.ts";
+import * as carries from "./docker-operations/carries.ts";
+import * as devContainers from "./docker-operations/dev-containers.ts";
+import * as editor from "./docker-operations/editor.ts";
+import * as queues from "./docker-operations/queues.ts";
+import * as sessionContainers from "./docker-operations/session-containers.ts";
+import * as sessions from "./docker-operations/sessions.ts";
 
 // Docker の決めた操作（docs/nd-factory/runtime-split.md の「Docker の決めた操作」）。Docker を操作するのは本体だけで、
-// nd ランタイムのコンテナは、ここの一覧の名前と、型の決まった引数だけを頼める。`docker` の引数は本体が組む
-
-const DOCKER_SHORT_MS = 30_000;
-const EXEC_MS = 60_000;
-/** セッションのコンテナの利用者（session/base.Dockerfile）。管理者では打たない */
-const SESSION_USER = "node";
-
-export type DockerOperationDeps = { docker: CommandRunner; machineId: string };
-
-const refuse = (message: string): never => {
-  throw new RpcRefusal(RPC_ERROR.invalidParams, message);
-};
-
-/** 自分のマシンのセッションのコンテナの ID。違うコンテナなら断る。名前は後から別のコンテナを指しうるので、ID で打つ */
-async function ownSessionId({ docker, machineId }: DockerOperationDeps, container: string): Promise<string> {
-  const format = `{{.Id}} {{index .Config.Labels "${LABEL}.machine"}} {{index .Config.Labels "${LABEL}.role"}}`;
-  const found = await docker(["container", "inspect", "--format", format, container], { timeoutMs: DOCKER_SHORT_MS });
-  const [id = "", machine, role] = found.stdout.trim().split(" ");
-  return found.code === 0 && id !== "" && machine === machineId && role === "session" ? id : refuse("このマシンのセッションのコンテナではありません");
-}
+// nd ランタイムのコンテナは、ここの一覧の名前と、型の決まった引数だけを頼める。`docker` の引数は本体が組む。
+// 中身は、機能のまとまりごとに docker-operations/ のファイルが持つ
 
 type Operations = { readonly [Name in DockerOperation["name"]]: (deps: DockerOperationDeps, params: Extract<DockerOperation, { name: Name }>) => Promise<unknown> };
-const OPERATIONS: Operations = {
-  container_states: async ({ docker }) => {
-    const listed = await docker(["ps", "--all", "--no-trunc", "--format", "{{.ID}} {{.State}}"], { timeoutMs: DOCKER_SHORT_MS });
-    if (listed.code !== 0) throw new Error("docker ps");
-    return listed.stdout.split("\n").flatMap((line) => {
-      const [id = "", state] = line.trim().split(" ");
-      return id === "" ? [] : [{ id, running: state === "running" }];
-    });
-  },
-  session_exec: async (deps, { container, command, input }) => {
-    const id = await ownSessionId(deps, container);
-    return await deps.docker(["exec", ...(input === undefined ? [] : ["--interactive"]), "--user", SESSION_USER, id, ...command], { timeoutMs: EXEC_MS, ...(input === undefined ? {} : { input }) });
-  },
-};
+const OPERATIONS: Operations = { ...auth.OPERATIONS, ...carries.OPERATIONS, ...devContainers.OPERATIONS, ...editor.OPERATIONS, ...queues.OPERATIONS, ...sessionContainers.OPERATIONS, ...sessions.OPERATIONS };
 
 /** 操作の名前（記録用）。名前の形でなければ伏せる */
 export function operationName(params: unknown): string {

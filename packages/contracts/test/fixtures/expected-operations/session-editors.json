@@ -1,0 +1,7 @@
+{
+  "operations": {
+    "session_editors.open": { "sameTarget": ["session_id"] },
+    "session_editors.close": { "sameTarget": ["editor_id"] },
+    "session_editors.extend": { "sameTarget": ["editor_id"] }
+  }
+}

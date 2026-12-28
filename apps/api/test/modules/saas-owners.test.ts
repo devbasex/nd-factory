@@ -1,6 +1,7 @@
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { readRow, writeRow } from "@nd-factory/contracts/row-codec";
 import { auditCodec, SAAS_AUDIT_PK } from "@nd-factory/contracts/rows/audit";
+import { machineCodec, type MachineRow, sessionContainerCodec } from "@nd-factory/contracts/rows/local";
 import { OWNERS_PK, saasOwnerCodec, saasOwnerMarkCodec } from "@nd-factory/contracts/rows/saas";
 import { TABLES } from "@nd-factory/contracts/tables";
 import { cognitoSubjectCodec, loginCodec, userCodec } from "@nd-factory/contracts/rows/users";
@@ -8,13 +9,13 @@ import type { AuthSetup, CognitoAdmin, Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
 import { dispatch, type DispatchDeps } from "@nd-factory/core/dispatch";
-import type { Id } from "@nd-factory/core/ids";
+import { newMigrateId, type Id } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
 import type { Context } from "aws-lambda";
 import { describe, expect, it } from "vitest";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
-import { createMigrateHandler, migrateSaas } from "../../src/entries/migrate.ts";
+import { createMigrateHandler, migrateSaas, startEventOf } from "../../src/entries/migrate.ts";
 import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaasOwnerOf, saasAdminOf } from "../../src/modules/saas/index.ts";
 import { releaseSeatsOf } from "../../src/modules/teams/delete.ts";
 import { createUserHandlers, type UserModuleDeps } from "../../src/modules/users/index.ts";
@@ -51,8 +52,14 @@ function world() {
   const log = createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => undefined);
   // db-saas への次の確定の直前に 1 回だけ差し込む処理（並んだ要求を、確定の直前に割り込ませる）
   let beforeCommit: (() => Promise<unknown>) | null = null;
+  // 要求を処理する関数（api-fn）の権限に Scan は無い。サインインの処理が表を走査したら、本物と同じく断る
+  const denyScan = { on: false };
   const db: Db = {
     ...table.db,
+    async scan(name, opts) {
+      if (denyScan.on) throw Object.assign(new Error("not authorized to perform: dynamodb:Scan"), { name: "AccessDeniedException" });
+      return table.db.scan(name, opts);
+    },
     async transactWrite(items) {
       const hook = beforeCommit;
       if (hook !== null && items.some((i) => i.table === "saas")) {
@@ -72,7 +79,7 @@ function world() {
   };
   const deps: DispatchDeps = {
     operations: OPERATIONS,
-    handlers: { ...createUserHandlers(users), ...createSaasHandlers(featureFlagsOf(db, clock, log)) },
+    handlers: { ...createUserHandlers(users), ...createSaasHandlers(featureFlagsOf(db, clock, log), async () => []) },
     scope: createApiScope(db),
     auth: {} as AuthSetup,
     db,
@@ -83,7 +90,9 @@ function world() {
   const call = async (principal: Principal, operation: string, item: object = {}): Promise<Result> => {
     const op = OPERATIONS.find((o) => o.name === operation);
     const body = op?.idempotencyKey === true ? { idempotency_key: key((keys += 1)), ...item } : item;
+    denyScan.on = true;
     const result = await dispatch({ endpoint: "user", channel: "screen", operation, token: null, principal, items: [body], requestId: "req-1", remainingMs: () => 10_000 }, deps);
+    denyScan.on = false;
     return (result.kind === "items" ? result.items[0] : result) as Result;
   };
   // サインインの済んだ利用者（作った時刻を指せる）
@@ -111,9 +120,12 @@ function world() {
   return { table, db, clock, log, call, user, owners, ownerIds, markOwners, saasRecords, createdUsers, raceWith: (hook: () => Promise<unknown>) => (beforeCommit = hook) };
 }
 
+const migrate = (w: ReturnType<typeof world>) => migrateSaas({ db: w.db, clock: w.clock, log: w.log, remainingMs: () => 60_000, tables: TABLES }, MIGRATE_ID);
+
 describe("最初の SaaS オーナー", () => {
-  it("その環境で最初に作られた利用者に付き、2 人目には付かない。記録は区切り SAAS に、作った利用者の人の主体で残る", async () => {
+  it("利用者の居ない環境で移行が開けた後、最初に作られた利用者に付き、2 人目には付かない。記録は区切り SAAS に、作った利用者の人の主体で残る", async () => {
     const w = world();
+    await migrate(w);
     const first = await w.call(newcomer(1), "sessions.create", { start_new: true });
     const second = await w.call(newcomer(2), "sessions.create", { start_new: true });
     expect([first.ok, second.ok]).toEqual([true, true]);
@@ -124,6 +136,7 @@ describe("最初の SaaS オーナー", () => {
 
   it("同時に 2 人が初めてサインインしても、SaaS オーナーは 1 人だけに付き、2 人とも利用者になる", async () => {
     const w = world();
+    await migrate(w);
     let raced: Result | undefined;
     // 1 人目の確定の直前に、2 人目のサインインが先に確定する
     w.raceWith(async () => (raced = await w.call(newcomer(2), "sessions.create", { start_new: true })));
@@ -134,10 +147,22 @@ describe("最初の SaaS オーナー", () => {
     expect(w.markOwners()).toBe(1);
     expect(w.saasRecords()).toHaveLength(1);
   });
+
+  it("移行をまだ流していない新しい環境では、表を走査せずに利用者だけを作り、後の移行が作った時刻の最も早い利用者に付ける", async () => {
+    const w = world();
+    const first = await w.call(newcomer(1), "sessions.create", { start_new: true });
+    const second = await w.call(newcomer(2), "sessions.create", { start_new: true });
+    expect([first.ok, second.ok]).toEqual([true, true]);
+    expect(w.createdUsers()).toHaveLength(2);
+    expect(w.ownerIds()).toEqual([]);
+    expect(w.markOwners()).toBeUndefined();
+    await migrate(w);
+    expect(w.ownerIds()).toEqual([first.item?.["user_id"]]);
+    expect(w.markOwners()).toBe(1);
+  });
 });
 
 describe("導入の時の移行", () => {
-  const migrate = (w: ReturnType<typeof world>) => migrateSaas({ db: w.db, clock: w.clock, log: w.log, remainingMs: () => 60_000, tables: TABLES }, MIGRATE_ID);
 
   it("作った時刻の最も早い利用者に付け、2 回流しても結果が変わらず、記録に主体「移行」が 1 件だけ残る", async () => {
     const w = world();
@@ -160,6 +185,21 @@ describe("導入の時の移行", () => {
     const handler = createMigrateHandler({ db: w.db, clock: w.clock, log: w.log, tables: TABLES, reinvoke: async () => undefined });
     await handler({ purpose: "saas", migrate_id: MIGRATE_ID, cursor: null, refused: 0, refusedByReason: {} }, { getRemainingTimeInMillis: () => 60_000 } as Context);
     expect(w.ownerIds()).toEqual([B]);
+  });
+
+  it("スケジュールが起こすと、運用者が起こさなくても流れ、次の回は何も変えない（#2127）", async () => {
+    const w = world();
+    w.user(A, "2026-11-03T00:00:00.000Z");
+    w.user(B, "2026-11-01T00:00:00.000Z");
+    const handler = createMigrateHandler({ db: w.db, clock: w.clock, log: w.log, tables: TABLES, reinvoke: async () => undefined });
+    const run = () => handler(startEventOf({ scheduled: "saas" }, newMigrateId), { getRemainingTimeInMillis: () => 60_000 } as Context);
+    await run();
+    expect(w.ownerIds()).toEqual([B]);
+    const records = w.saasRecords();
+    expect(records).toHaveLength(1);
+    await run();
+    expect(w.ownerIds()).toEqual([B]);
+    expect(w.saasRecords()).toEqual(records);
   });
 
   it("すでに SaaS オーナーが付いた環境では何もしない", async () => {
@@ -185,10 +225,13 @@ describe("導入の時の移行", () => {
     expect(w.ownerIds()).toEqual([B]);
   });
 
-  it("利用者の居ない環境では何も書かず、後の初めてのサインインが最初の SaaS オーナーになる", async () => {
+  it("利用者の居ない環境では数 0 の印の行だけを書いて開け、後の初めてのサインインが最初の SaaS オーナーになる。2 回流しても変わらない", async () => {
     const w = world();
     await migrate(w);
+    await migrate(w);
     expect(w.ownerIds()).toEqual([]);
+    expect(w.markOwners()).toBe(0);
+    expect(w.saasRecords()).toEqual([]);
     const first = await w.call(newcomer(1), "sessions.create", { start_new: true });
     expect(w.ownerIds()).toEqual([first.item?.["user_id"]]);
   });
@@ -216,6 +259,21 @@ describe("SaaS オーナーを足す・外す", () => {
       ["saas_owners.remove", [{ kind: "owner", user_id: A, display_name: "name-1", action: "remove" }]],
       ["saas_owners.add", [{ kind: "owner", user_id: B, display_name: "name-2", action: "add" }]],
     ]);
+  });
+
+  it("ミッションのセッションの AI の記録は、利用者とセッションの番号を返し、番号を引けない行も返す", async () => {
+    const w = world();
+    w.user(A);
+    w.owners(A);
+    const id = (kind: string, n: number) => `${kind}_01890a5d-ac96-774b-bcce-${n.toString(16).padStart(12, "0")}`;
+    const base = { schema_version: 1, version: 1, incarnation: INC } as const;
+    w.table.seed("local", writeRow(machineCodec, { ...base, user_id: A, machine_id: id("mch", 1), name: "acme-pc", fingerprint: "fp", token_sha256: { current: "a".repeat(64), retired: [] }, recent_jtis: [], state: "online", created_at: AT, last_heartbeat_at: AT } as MachineRow));
+    w.table.seed("local", writeRow(sessionContainerCodec, { ...base, machine_id: id("mch", 1), session_id: id("ses", 1), project_id: id("prj", 1), team_id: id("team", 1), repository: "acme/web", branch: null, short_id: 12, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: AT, updated_at: AT }));
+    for (const n of [1, 2])
+      w.table.seed("audit", writeRow(auditCodec, { schema_version: 1, audit_id: id("aud", n), request_id: "req-0", at: AT, actor: { kind: "mission", user_id: A, session_id: id("ses", n) }, channel: "mcp", operation: "saas_owners.add", target_ids: [], item_index: 0, saas: [{ kind: "owner", user_id: B, action: "add" }], result: { outcome: "ok", status: 200, reasons: [] }, expire_at: 1_900_000_000 }));
+    const { items } = await w.call(human(A), "saas_audit_records.list");
+    const actor = { kind: "mission", user_id: A, display_name: "name-1" };
+    expect(items?.map((r) => r["actor"])).toEqual([{ ...actor, session_short_id: null }, { ...actor, session_short_id: 12 }]);
   });
 
   it("居ない利用者は足せない（404）", async () => {
@@ -399,6 +457,24 @@ describe("フラグの値を変える", () => {
     expect(listed.items).toEqual([
       { name: "notice.web_push", kind: "ops", remove_by: null, global: { on: false, version: 2 }, users: [] },
       { name: "notice.slack", kind: "ops", remove_by: null, global: null, users: [{ user_id: B, display_name: "name-2", on: true, version: 1 }] },
+      { name: "onboarding", kind: "release", remove_by: "2027-03-21", global: null, users: [] },
+      { name: "mission_scenarios", kind: "release", remove_by: "2027-03-23", global: null, users: [] },
+      { name: "local_browser", kind: "release", remove_by: "2027-03-23", global: null, users: [] },
+      { name: "session_move", kind: "release", remove_by: "2027-03-24", global: null, users: [] },
+      { name: "context_extension", kind: "release", remove_by: "2027-03-24", global: null, users: [] },
+      { name: "element_pick", kind: "release", remove_by: "2027-03-25", global: null, users: [] },
+      { name: "mission_token", kind: "release", remove_by: "2027-03-25", global: null, users: [] },
+      { name: "connectors", kind: "release", remove_by: "2027-03-25", global: null, users: [] },
+      { name: "connectors.notion", kind: "ops", remove_by: null, global: null, users: [] },
+      { name: "acceptance_tests", kind: "release", remove_by: "2027-03-26", global: null, users: [] },
+      { name: "message_history", kind: "release", remove_by: "2027-03-27", global: null, users: [] },
+      { name: "terminal_panel", kind: "release", remove_by: "2027-03-27", global: null, users: [] },
+      { name: "local_environment", kind: "release", remove_by: "2027-03-27", global: null, users: [] },
+      { name: "machine_detach", kind: "release", remove_by: "2027-03-27", global: null, users: [] },
+      { name: "plugins", kind: "release", remove_by: "2027-03-27", global: null, users: [] },
+      { name: "session_pause", kind: "release", remove_by: "2027-03-27", global: null, users: [] },
+      { name: "problem_report", kind: "release", remove_by: "2027-03-27", global: null, users: [] },
+      { name: "guide.safety_check", kind: "release", remove_by: "2027-03-28", global: null, users: [] },
     ]);
     expect(await w.call(human(A), "saas_flags.update", { name: "notice.slack", level: "user", user_id: B, value: "unset", version: 1 })).toEqual({ ok: true, item: { name: "notice.slack", level: "user", user_id: B, on: null, version: null } });
     expect(w.saasRecords().map((r) => r.saas)).toEqual([

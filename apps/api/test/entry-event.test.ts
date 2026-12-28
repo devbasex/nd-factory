@@ -20,7 +20,7 @@ type Kind = {
   // 確かめを通った起動が最後に出す見出し
   readonly doneMsg: string;
   readonly baseEvent: Record<string, unknown>;
-  // 表の用途ごとに、その表の後に続けて走査する表（移しの saas は、移し終えた後に最初の SaaS オーナーを探して表 users を走査する）
+  // 表の用途ごとに、その表の後に続けて走査する表（移しの saas は、移し終えた後に最初の SaaS オーナーを探して表 users を、通知先を探して表 notices を走査する）
   readonly followingScans: Partial<Record<TablePurpose, readonly TablePurpose[]>>;
   readonly run: (deps: { db: Db; log: Logger; reinvoke: (e: unknown) => Promise<void> }, event: unknown) => Promise<void>;
 };

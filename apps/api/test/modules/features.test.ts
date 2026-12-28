@@ -1,3 +1,5 @@
+import { RUNTIME_FEATURES } from "@nd-factory/contracts/machine-endpoint";
+import { RUNTIME_FEATURES_MAX } from "@nd-factory/contracts/rows/local";
 import { describe, expect, it } from "vitest";
 import { runtimeFacts, supportsFeature } from "../../src/modules/machines/features.ts";
 
@@ -29,6 +31,8 @@ describe("supportsFeature", () => {
 
   it("形の違う名前と多すぎる名前は、行に書かない", () => {
     expect(runtimeFacts("2026.1216.2230", `a b,${"x".repeat(65)},,ok`).runtime_features).toEqual(["ok"]);
-    expect(runtimeFacts("2026.1216.2230", Array.from({ length: 40 }, () => "ok").join(",")).runtime_features).toHaveLength(32);
+    // 今の nd ランタイムの知らせは、1 つも切れずに残る
+    expect(runtimeFacts("2026.1216.2230", RUNTIME_FEATURES.join(",")).runtime_features).toEqual(RUNTIME_FEATURES);
+    expect(runtimeFacts("2026.1216.2230", Array.from({ length: RUNTIME_FEATURES_MAX + 8 }, () => "ok").join(",")).runtime_features).toHaveLength(RUNTIME_FEATURES_MAX);
   });
 });

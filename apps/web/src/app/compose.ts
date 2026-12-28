@@ -18,6 +18,7 @@ import {
 } from "../offline/api-transport.ts";
 import { type Connectivity, createConnectivity } from "../offline/connectivity.ts";
 import { DB_NAME, type DeviceDb, withDeviceDb } from "../offline/db.ts";
+import { forgetFrontFailures } from "../offline/front-failures.ts";
 import type { LoginStore } from "../offline/login-store.ts";
 import { flagPresent, SIGNOUT_FLAG_KEY, watchFlag } from "../offline/signout-flag.ts";
 import { registerServiceWorker } from "../sw/register.ts";
@@ -30,6 +31,8 @@ import { DEVICE_PARTS, deviceBrowser } from "./device.ts";
 import { type DeviceProblem, DeviceUnavailable } from "./device-problem.tsx";
 import { forgetKeptDrafts } from "../screens/local/kept-draft.ts";
 import { forgetLayout } from "../screens/frame/kept-layout.ts";
+import { forgetToldSession } from "../screens/report/told-session.ts";
+import { forgetSessionFiles } from "../screens/local/editor-connection.ts";
 import { forgetGithubFlow } from "./github-flow.ts";
 import { createLinkLogin, forgetLinkCache } from "./link-flow.ts";
 import { routeClientOf } from "./operations.ts";
@@ -57,6 +60,7 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
     location: win.location,
     history: win.history,
     sessionStorage: win.sessionStorage,
+    opened: { opener: win.opener as Window | null, close: () => win.close() },
     reload: () => win.location.reload(),
     saveLocale: (locale: Locale) => saveLocale(win.localStorage, locale),
   };
@@ -88,7 +92,7 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
 
 type RealDeps = Pick<
   AppDeps & BootDeps,
-  "serviceWorker" | "appUpdate" | "fetch" | "postForm" | "createAuth" | "loginStore" | "signoutFlag" | "connectivity" | "sender" | "offlineData" | "linkLoginOf" | "signout" | "signedOut"
+  "serviceWorker" | "appUpdate" | "fetch" | "postForm" | "download" | "createAuth" | "loginStore" | "signoutFlag" | "connectivity" | "sender" | "offlineData" | "linkLoginOf" | "signout" | "signedOut"
 >;
 
 /** 送信の口の場面。端末のデータを使えるか @internal */
@@ -98,7 +102,7 @@ type SceneBase = {
   baseUrl: string;
   fetch: typeof fetch;
   ops?: GuardedDeps["ops"];
-  // 画面を開いたセッション。送るセッションがこれと違えば送らない
+  // フロントを開いたセッション。送るセッションがこれと違えば送らない
   opened: SessionOwner;
   // 送るセッション。期限切れの取り直しもここで済ませる
   session: () => Promise<ApiSession | null>;
@@ -110,7 +114,7 @@ export type SenderSceneDeps = {
   "no-device": SceneBase & { flagged: () => boolean };
 };
 
-// 錠の中でセッションを読み直し、送るセッションと画面を開いたセッションの両方と同じときだけ送る
+// 錠の中でセッションを読み直し、送るセッションとフロントを開いたセッションの両方と同じときだけ送る
 function sessionCheck(d: SceneBase, flagged: () => boolean): GuardedDeps["check"] {
   return async (_call, owner) => {
     if (flagged() || !sameSession(owner, d.opened)) return "session";
@@ -119,7 +123,7 @@ function sessionCheck(d: SceneBase, flagged: () => boolean): GuardedDeps["check"
   };
 }
 
-/** 場面に合う照合の関数で送信の口を作る。画面とルートごとのクライアントは、どの場面の口かを読まない @internal */
+/** 場面に合う照合の関数で送信の口を作る。フロントとルートごとのクライアントは、どの場面の口かを読まない @internal */
 export function senderFor<S extends SenderScene>(scene: S, d: SenderSceneDeps[S]): ApiSender {
   const base = { baseUrl: d.baseUrl, fetch: d.fetch, ops: d.ops, session: d.session };
   switch (scene) {
@@ -129,7 +133,7 @@ export function senderFor<S extends SenderScene>(scene: S, d: SenderSceneDeps[S]
     }
     case "device": {
       const deps = d as SenderSceneDeps["device"];
-      // 端末の照合は createApiSender が持つ。画面を開いたセッションと違うセッションは、端末のデータを読む前に外す
+      // 端末の照合は createApiSender が持つ。フロントを開いたセッションと違うセッションは、端末のデータを読む前に外す
       return createApiSender({
         ...deps,
         session: async () => {
@@ -161,7 +165,7 @@ export type SignoutPortDeps = {
   log: ReturnType<typeof createLogger>;
 };
 
-/** サインアウトと連携の解除の手順へ渡す、画面の外の部品を組む @internal */
+/** サインアウトと連携の解除の手順へ渡す、フロントの外の部品を組む @internal */
 export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
   const { win, auth } = d;
   const openDb = () => DEVICE_PARTS.openDeviceDb({ onClosed: DEVICE_PARTS.forgetDeviceMemory });
@@ -223,14 +227,17 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
       await subscription?.unsubscribe();
     },
     broadcast: () => d.channel?.postMessage(SIGNOUT_MESSAGE),
-    // このタブのログインをつなぐ流れと GitHub App を結ぶ流れのキャッシュと、書きかけの文も消す
+    // このタブのログインをつなぐ流れと GitHub App を結ぶ流れのキャッシュと、書きかけの文と、開いているファイルと、覚えた失敗と、問題を前に伝えた先も消す
     forgetMemory() {
       DEVICE_PARTS.forgetDeviceMemory();
       forgetLinkCache(win.sessionStorage);
       forgetGithubFlow(win.sessionStorage);
       forgetKeptDrafts(win.sessionStorage);
-      // 次の人へ前の人のパネルの配置を残さない（panel-layout.md の「配置を覚える所」）
+      // 次の人へ前の人のパネルの配置を残さない。サイドバーの開閉と幅は残す（panel-layout.md の「配置を覚える所」）
       forgetLayout(win.localStorage);
+      forgetToldSession(win.localStorage);
+      forgetSessionFiles();
+      forgetFrontFailures();
     },
     connectivity: d.connectivity,
     wait: (ms) => new Promise((resolve) => win.setTimeout(resolve, ms)),
@@ -254,6 +261,7 @@ export function watchSignedOut(
 ): () => void {
   const fire = () => {
     DEVICE_PARTS.forgetDeviceMemory();
+    forgetFrontFailures();
     onSignedOut();
   };
   const onMessage = (event: Event) => {
@@ -287,7 +295,7 @@ function restart(win: BrowserEnv["window"], api: ApiSource): void {
 // problem は開けなかった理由。開けたら null
 type OpenedDevice = { db: DeviceDb | null; send: ApiSender; problem: DeviceProblem | null };
 
-// 端末のデータの持ち主かログインの行が、画面を開いたセッションと合わない
+// 端末のデータの持ち主かログインの行が、フロントを開いたセッションと合わない
 class OwnerMismatch extends Error {
   override readonly name = "OwnerMismatch";
 }
@@ -319,7 +327,7 @@ type DeviceOpener = {
 };
 
 /**
- * 画面を開いたセッションの端末のデータベースを開き、中断した移行と隔離を片付けて、送信の口を作る。
+ * フロントを開いたセッションの端末のデータベースを開き、中断した移行と隔離を片付けて、送信の口を作る。
  * 開けないか、持ち主とログインの行が今のセッションと合わなければ、端末のデータを使わない送信の口にし、reopen で開き直す
  */
 function openDevices(win: BrowserEnv["window"], apiFetch: typeof fetch, log: ReturnType<typeof createLogger>): DeviceOpener {
@@ -375,6 +383,8 @@ function openDevices(win: BrowserEnv["window"], apiFetch: typeof fetch, log: Ret
 
 /** ファイルを送り終えるのを待つ上限。送り先の期限と同じ 5 分 */
 const POST_FORM_MS = 300_000;
+/** 配布物を取り終えるのを待つ上限 */
+const DOWNLOAD_MS = 60_000;
 
 // ダミーでないときの、本物のブラウザーにつなぐ依存
 function realDeps(win: BrowserEnv["window"]): RealDeps {
@@ -421,13 +431,24 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
     // 大域の fetch を呼ぶのは起動の組み立ての 1 か所だけ
     fetch: apiFetch,
     postForm: async (url, form) => (await apiFetch(url, { method: "POST", body: form, signal: AbortSignal.timeout(POST_FORM_MS) })).ok,
+    download: async (path) => {
+      const response = await apiFetch(path, { signal: AbortSignal.timeout(DOWNLOAD_MS) });
+      if (!response.ok) throw new Error(`配布物を取得できない（${response.status}）`);
+      return new Uint8Array(await response.arrayBuffer());
+    },
     // 認可の途中の state は、頁の移動をまたいで要るのでタブの sessionStorage に置く
     createAuth: authOf,
     loginStore,
     signoutFlag: { present: flagPresent, watch: (onFlag) => watchFlag(onFlag, win) },
     connectivity,
     signout: (config) => signoutPortOf({ win, config, auth: authOf(config), apiFetch, loginStore, connectivity, channel, log }),
-    signedOut: { watch: (onSignedOut) => watchSignedOut(win, channel, onSignedOut) },
+    signedOut: {
+      watch: (onSignedOut) =>
+        watchSignedOut(win, channel, () => {
+          forgetSessionFiles();
+          onSignedOut();
+        }),
+    },
     sender,
     offlineData: {
       async open(api) {
@@ -441,7 +462,7 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
           send,
           readers: DEVICE_PARTS.createReaders(send),
           connectivity,
-          // 次の回までに取り直す。取り直せないときは、画面の読み書きが受けた 401 がサインインへ戻す
+          // 次の回までに取り直す。取り直せないときは、フロントの読み書きが受けた 401 がサインインへ戻す
           onAuth: () => void api.refresh().catch(() => false),
           onStale: () => restart(win, api),
         });

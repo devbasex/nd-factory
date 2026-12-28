@@ -1,0 +1,246 @@
+import { PLUGIN_BYTES_MAX, PLUGIN_CONTENTS_MAX, PLUGIN_FOLDERS_MAX, type PluginProblem, pluginName, pluginPath, RESERVED_PLUGIN_NAMES } from "@nd-factory/contracts/plugins";
+import { secretName } from "@nd-factory/contracts/rows/secrets";
+import type { PluginRow } from "@nd-factory/contracts/rows/users";
+import { GithubContentsError } from "../projects/github-app.ts";
+import type { RepositoryReader } from "./repository.ts";
+
+// 1 つのコミットの SHA にあるプラグインか Skill の、名前と中身の一覧（docs/nd-factory/plugins.md の「追加の前に見せるもの」）。
+// 置き場と書き方は、Claude Code の plugin.json の決まり（https://code.claude.com/docs/en/plugins-reference）に従う
+
+type Content = PluginRow["contents"][number];
+type Kind = Content["kind"];
+export type FoundPlugin = Pick<PluginRow, "name" | "kind" | "contents">;
+// 追加の前に見せるもの。足せないものは problem に理由を持つ
+type ShownPlugin = FoundPlugin & { readonly secret_names: readonly string[]; readonly mcp_hosts: readonly string[]; readonly problem: PluginProblem | null };
+type UnreadPlugin = { readonly name: null; readonly kind: null; readonly contents: readonly []; readonly secret_names: readonly []; readonly mcp_hosts: readonly []; readonly problem: PluginProblem };
+type Folder = { readonly path: string } & (ShownPlugin | UnreadPlugin);
+type Entry = { readonly path: string; readonly sha: string; readonly size: number; readonly isLink: boolean };
+type File = Pick<Entry, "sha" | "size">;
+
+// 読む設定のファイル（plugin.json・hooks.json など）の、1 つの大きさと数の上限
+const CONFIG_BYTES_MAX = 1024 * 1024;
+const CONFIG_FILES_MAX = 20;
+const NAME_MAX = 200;
+const SYMLINK_MODE = "120000";
+const MANIFEST = ".claude-plugin/plugin.json";
+const SKILL_FILE = "SKILL.md";
+// Claude Code が中身を読む、決まった置き場。ここがシンボリックリンクだと、一覧に出ない中身が動きうるので受けない
+const COMPONENT_ROOTS: ReadonlySet<string> = new Set([".claude-plugin", "skills", "commands", "agents", "hooks", "monitors", "bin", ".mcp.json", ".lsp.json", SKILL_FILE]);
+
+class UnreadablePlugin extends Error {
+  readonly problem: PluginProblem;
+  constructor(problem: PluginProblem) {
+    super(problem);
+    this.problem = problem;
+  }
+}
+
+const recordOf = (value: unknown): Readonly<Record<string, unknown>> => (value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
+const listOf = (value: unknown): readonly unknown[] => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
+const baseOf = (path: string): string => path.split("/").at(-1) ?? path;
+// 宣言の中の ./ で始まるパスを、プラグインの根からのパスにする。根は空の文字列
+const placeOf = (declared: string): string => declared.replace(/^\.(?:\/|$)/, "").replace(/\/+$/, "");
+const under = (dir: string, path: string): boolean => dir === "" || path.startsWith(`${dir}/`);
+
+// MCP サーバーの設定の ${名前} と ${名前:-初めの値}
+const REFERENCE = /\$\{(\w+)(?::-([^}]*))?\}/g;
+// Claude Code かコンテナが値を持つので、シークレットではない。GITHUB_TOKEN など、登録できない名前の秘密は出す
+const AMBIENT_NAMES: ReadonlySet<string> = new Set(["CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA", "CLAUDE_PROJECT_DIR", "HOME", "PATH", "PWD", "USER"]);
+
+const secretNamesOf = (servers: readonly unknown[]): string[] =>
+  [...new Set([...JSON.stringify(servers).matchAll(REFERENCE)].map(([, name = ""]) => name).filter((name) => !AMBIENT_NAMES.has(name) && secretName.safeParse(name).success))].sort();
+
+// URL のうち、ホストの名前だけを出す（利用者の名前・パス・クエリには秘密の値がありうる）。ホストが環境変数で決まるなら ${名前} のまま出す
+function hostOf(url: string): string | null {
+  const names: string[] = [];
+  const filled = url.replace(REFERENCE, (_, name: string, initial?: string) => initial || `nd-ref-${names.push(name) - 1}-`);
+  for (const text of [filled, `https://${filled}`]) {
+    const host = URL.canParse(text) ? new URL(text).hostname : "";
+    if (host !== "") return host.replace(/nd-ref-(\d+)-/g, (label, at: string) => (names[Number(at)] === undefined ? label : `\${${names[Number(at)]}}`)).slice(0, NAME_MAX);
+  }
+  return null;
+}
+const hostsOf = (servers: readonly Readonly<Record<string, unknown>>[]): string[] =>
+  [...new Set(servers.flatMap(({ url }) => (typeof url === "string" ? [hostOf(url)] : [])))].filter((host) => host !== null).sort();
+
+const RUNNER = /\b(?:npm|pnpm|yarn|bun)\b/;
+const INSTALL = /\b(?:npm|pnpm|yarn|bun)\s+(?:install|i|ci|add)\b(?!.*\s(?:-g|--global)\b)/;
+
+// 起動のたびに、自分のフォルダへ依存を入れる MCP サーバーか。置いたフォルダは読み取り専用なので起動できない（docs/nd-factory/plugin-trials.md の「実在のプラグインを読み取り専用のフォルダから動かす」）
+const installsIntoItself = ({ command, args, cwd }: Readonly<Record<string, unknown>>, scripts: Readonly<Record<string, unknown>>): boolean => {
+  const words = [command, ...listOf(args)].map(String);
+  const line = words.join(" ");
+  if (!`${line} ${String(cwd)}`.includes("CLAUDE_PLUGIN_ROOT")) return false;
+  const ran = RUNNER.test(line) ? words.flatMap((word) => (Object.hasOwn(scripts, word) ? [String(scripts[word])] : [])) : [];
+  return [line, ...ran].some((each) => INSTALL.test(each) && !each.includes("CLAUDE_PLUGIN_DATA"));
+};
+
+async function entriesAt(reader: RepositoryReader, commitSha: string): Promise<readonly Entry[]> {
+  const commit = await reader.get(`/git/commits/${commitSha}`);
+  const tree = await reader.get(`/git/trees/${String(recordOf(commit["tree"])["sha"])}?recursive=1`);
+  if (!Array.isArray(tree["tree"])) throw new Error("GitHub のファイルの一覧の形が違う");
+  // 一覧が途中で切れると、中身の一覧に出ないものが残る
+  if (tree["truncated"] === true) throw new UnreadablePlugin("plugin_too_large");
+  return tree["tree"].map(recordOf).flatMap((entry) => (entry["type"] === "blob" ? [{ path: String(entry["path"]), sha: String(entry["sha"]), size: Number(entry["size"] ?? 0), isLink: entry["mode"] === SYMLINK_MODE }] : []));
+}
+
+function filesIn(entries: readonly Entry[], path: string): ReadonlyMap<string, File> {
+  const files = new Map<string, File>();
+  let bytes = 0;
+  for (const { path: full, sha, size, isLink } of entries) {
+    if (!under(path, full)) continue;
+    const inside = path === "" ? full : full.slice(path.length + 1);
+    if (isLink && COMPONENT_ROOTS.has(inside.split("/")[0]!)) throw new UnreadablePlugin("plugin_invalid");
+    bytes += size;
+    files.set(inside, { sha, size });
+  }
+  if (bytes > PLUGIN_BYTES_MAX) throw new UnreadablePlugin("plugin_too_large");
+  return files;
+}
+
+async function pluginAt(reader: RepositoryReader, repository: string, path: string, entries: readonly Entry[]): Promise<ShownPlugin> {
+  const files = filesIn(entries, path);
+  let opened = 0;
+  // 無いか JSON でなければ null
+  const json = async (place: string): Promise<unknown> => {
+    const file = files.get(place);
+    if (file === undefined) return null;
+    if (file.size > CONFIG_BYTES_MAX || (opened += 1) > CONFIG_FILES_MAX) throw new UnreadablePlugin("plugin_too_large");
+    const { content } = await reader.get(`/git/blobs/${file.sha}`);
+    if (typeof content !== "string") throw new Error("GitHub のファイルの形が違う");
+    try {
+      return JSON.parse(Buffer.from(content, "base64").toString("utf8")) as unknown;
+    } catch {
+      return null;
+    }
+  };
+
+  if (!files.has(MANIFEST)) {
+    if (!files.has(SKILL_FILE)) throw new UnreadablePlugin("plugin_invalid");
+    // 単独の Skill は、フォルダの名前が Skill の名前になる。nd ランタイムが、同じ名前のプラグインに包む
+    const name = pluginName.safeParse(baseOf(path === "" ? repository : path).toLowerCase());
+    if (!name.success) throw new UnreadablePlugin("plugin_invalid");
+    return { name: name.data, kind: "skill", contents: [{ kind: "skill", name: name.data }], secret_names: [], mcp_hosts: [], problem: RESERVED_PLUGIN_NAMES.includes(name.data) ? "reserved_name" : null };
+  }
+
+  const manifest = recordOf(await json(MANIFEST));
+  const name = pluginName.safeParse(manifest["name"]);
+  if (!name.success) throw new UnreadablePlugin("plugin_invalid");
+  const found = new Map<string, Content>();
+  const add = (kind: Kind, names: readonly string[]) => {
+    for (const each of names) if (each !== "") found.set(`${kind}/${each}`, { kind, name: each.slice(0, NAME_MAX) });
+  };
+
+  // Skill。決まった置き場に、宣言した置き場を足す
+  const skillsIn = (dir: string) => [...files.keys()].filter((file) => baseOf(file) === SKILL_FILE && under(dir, file) && file.slice(dir === "" ? 0 : dir.length + 1).split("/").length <= 2);
+  const skillName = (file: string) => file.split("/").at(-2) ?? name.data;
+  add("skill", skillsIn("skills").map(skillName));
+  for (const declared of listOf(manifest["skills"]).map(String)) {
+    const inside = skillsIn(placeOf(declared));
+    add("skill", inside.length === 0 ? [declared] : inside.map(skillName));
+  }
+  if (files.has(SKILL_FILE) && found.size === 0) add("skill", [name.data]);
+
+  // コマンドとエージェント。宣言があれば、決まった置き場の代わりになる
+  for (const [kind, key] of [["command", "commands"], ["agent", "agents"]] as const) {
+    for (const declared of manifest[key] === undefined ? [`./${key}`] : listOf(manifest[key])) {
+      if (typeof declared !== "string") {
+        add(kind, Object.keys(recordOf(declared)));
+        continue;
+      }
+      const place = placeOf(declared);
+      const inside = [...files.keys()].filter((file) => file.endsWith(".md") && (file === place || under(place, file)));
+      add(kind, inside.length === 0 && manifest[key] !== undefined ? [declared] : inside.map((file) => baseOf(file).slice(0, -".md".length)));
+    }
+  }
+
+  // 決まった置き場のファイルと、宣言（ファイルか、その場に書いた設定）を合わせて読む。読めないファイルは、あることが分かるようにパスを出す
+  const merged = async (standard: string, declared: unknown, take: (config: unknown, isInline: boolean) => boolean, kind: Kind) => {
+    for (const source of [...(files.has(standard) ? [standard] : []), ...listOf(declared)]) {
+      const config = typeof source === "string" ? await json(placeOf(source)) : source;
+      if (!take(config, typeof source !== "string")) add(kind, [String(typeof source === "string" ? source : standard)]);
+    }
+  };
+  const takeKeys = (kind: Kind, wrapper: string) => (config: unknown, _isInline: boolean): boolean => {
+    const map = recordOf(config);
+    add(kind, Object.keys(recordOf(map[wrapper] ?? map)));
+    return config !== null;
+  };
+  await merged("hooks/hooks.json", manifest["hooks"], (config, isInline) => {
+    const { hooks, modules } = recordOf(config);
+    add("mod", listOf(modules).map(String));
+    add("hook", Object.keys(recordOf(isInline ? config : hooks)));
+    return isInline || hooks !== undefined || modules !== undefined;
+  }, "hook");
+  const servers: Readonly<Record<string, unknown>>[] = [];
+  const takeServers = takeKeys("mcp_server", "mcpServers");
+  await merged(".mcp.json", manifest["mcpServers"], (config, isInline) => {
+    const map = recordOf(config);
+    servers.push(...Object.values(recordOf(map["mcpServers"] ?? map)).map(recordOf));
+    return takeServers(config, isInline);
+  }, "mcp_server");
+  await merged(".lsp.json", manifest["lspServers"], takeKeys("lsp_server", "lspServers"), "lsp_server");
+
+  const monitors = recordOf(manifest["experimental"])["monitors"] ?? manifest["monitors"] ?? (files.has("monitors/monitors.json") ? "monitors/monitors.json" : []);
+  const watched = typeof monitors === "string" ? await json(placeOf(monitors)) : monitors;
+  add("monitor", Array.isArray(watched) ? watched.map((each) => String(recordOf(each)["name"] ?? "monitor")) : [typeof monitors === "string" ? monitors : "monitor"]);
+  add("executable", [...files.keys()].filter((file) => under("bin", file)).map((file) => file.slice("bin/".length)));
+
+  if (found.size > PLUGIN_CONTENTS_MAX) throw new UnreadablePlugin("plugin_too_large");
+  const problemOf = async (): Promise<PluginProblem | null> => {
+    if (RESERVED_PLUGIN_NAMES.includes(name.data)) return "reserved_name";
+    // 秘密の値の置き場はシークレットだけなので、プラグインの設定の欄に入れさせるものは足せない
+    if (Object.values(recordOf(manifest["userConfig"])).map(recordOf).some(({ required, sensitive }) => required === true && sensitive === true)) return "plugin_needs_secret_setting";
+    const scripts = servers.some((server) => RUNNER.test(JSON.stringify(server))) ? recordOf(recordOf(await json("package.json"))["scripts"]) : {};
+    return servers.some((server) => installsIntoItself(server, scripts)) ? "plugin_needs_writable_folder" : null;
+  };
+  return { name: name.data, kind: "plugin", contents: [...found.values()], secret_names: secretNamesOf(servers), mcp_hosts: hostsOf(servers), problem: await problemOf() };
+}
+
+/** 読めなければ理由のコードを返す。GitHub の呼び出しの上限に当たったら GithubContentsError を投げる */
+async function orProblem<T>(read: () => Promise<T>): Promise<T | PluginProblem> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof UnreadablePlugin) return error.problem;
+    // リポジトリは読めているので、その SHA か、今の先頭のコミットが無い
+    if (error instanceof GithubContentsError && error.cause === "access") return "plugin_invalid";
+    throw error;
+  }
+}
+
+/** 足せないものは、理由のコードを返す */
+export const readPlugin = (reader: RepositoryReader, repository: string, path: string, commitSha: string): Promise<FoundPlugin | PluginProblem> =>
+  orProblem(async () => {
+    const { name, kind, contents, problem } = await pluginAt(reader, repository, path, await entriesAt(reader, commitSha));
+    return problem ?? { name, kind, contents };
+  });
+
+// path の下で、plugin.json か SKILL.md のあるフォルダ。プラグインの中の Skill は、そのプラグインの中身なので除く
+function foldersIn(entries: readonly Entry[], path: string): string[] {
+  const foldersOf = (file: string) => entries.flatMap(({ path: full }) => (full === file ? [""] : full.endsWith(`/${file}`) ? [full.slice(0, -file.length - 1)] : [])).filter((dir) => dir === path || under(path, dir));
+  const plugins = new Set(foldersOf(MANIFEST));
+  const isInPlugin = (dir: string) => plugins.has("") || dir.split("/").some((_, k, names) => plugins.has(names.slice(0, k + 1).join("/")));
+  return [...plugins, ...foldersOf(SKILL_FILE).filter((dir) => !isInPlugin(dir))].sort();
+}
+
+/** path の下のプラグインと Skill を、追加の前に見せる形で返す。commitSha が null なら、今の先頭のコミットに決める */
+export const readFolders = (reader: RepositoryReader, repository: string, path: string, commitSha: string | null): Promise<{ readonly commit_sha: string; readonly plugins: readonly Folder[]; readonly omitted: number } | PluginProblem> =>
+  orProblem(async () => {
+    const sha = commitSha ?? (await headOf(reader));
+    const entries = await entriesAt(reader, sha);
+    const found = foldersIn(entries, path);
+    if (found.length === 0) throw new UnreadablePlugin("plugin_invalid");
+    const shown = found.filter((dir) => pluginPath.safeParse(dir).success).slice(0, PLUGIN_FOLDERS_MAX);
+    const plugins = await Promise.all(shown.map(async (dir): Promise<Folder> => {
+      const read = await orProblem(() => pluginAt(reader, repository, dir, entries));
+      return { path: dir, ...(typeof read === "string" ? { name: null, kind: null, contents: [], secret_names: [], mcp_hosts: [], problem: read } : read) };
+    }));
+    return { commit_sha: sha, plugins, omitted: found.length - shown.length };
+  });
+
+async function headOf(reader: RepositoryReader): Promise<string> {
+  const { default_branch: branch } = await reader.get("");
+  const { commit } = await reader.get(`/branches/${encodeURIComponent(String(branch))}`);
+  return String(recordOf(commit)["sha"]);
+}

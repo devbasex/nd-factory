@@ -7,7 +7,7 @@ import { signIn, stubNetwork } from "./support/network.ts";
 // 一覧で選ぶとプレビューのタブで開き次で入れ替わる・ダブルクリックと入力で固定・開いている会話を選ぶとそのタブへ移る・2 つを並べて別々に送れる・
 // URL がフォーカスした会話を指す・「戻る」で前の会話に戻る・見えない会話の本文を読み直さない・下書きがタブの移動で残る
 
-test.skip(({ viewport }) => viewport!.width < 1024, "パネルの配置で描く幅だけで見る");
+test.skip(({ viewport }) => viewport!.width < 1024, "会話を並べられる幅だけで見る");
 
 test.beforeEach(async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
@@ -98,9 +98,9 @@ test("2 つの会話を並べると、それぞれの入力欄に送る先の名
   await tabOf(page, "organizer-1").dblclick();
   await listed(page, "organizer-2").click();
   await expect(chatTabs(page)).toHaveCount(2);
-  // 同じ組の「⋯」の「右に分ける」で、選んでいる会話を右の組へ移す
+  // 「⋯」の「サブペインへ移す」で、選んでいる会話を右へ移す
   await groupOf(page, "organizer-2").locator(".nd-layout-menu > .nd-menu-button").click();
-  await page.locator('.nd-layout-menu [data-control="split-right"]').click();
+  await page.locator('.nd-layout-menu [data-control="move-to-sub"]').click();
   await expect(shownFlows(page)).toHaveCount(2);
   const [left, right] = await Promise.all([groupOf(page, "organizer-1").boundingBox(), groupOf(page, "organizer-2").boundingBox()]);
   expect(right!.x).toBeGreaterThan(left!.x);

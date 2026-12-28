@@ -3,7 +3,7 @@ import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { utcDateTime } from "../values.ts";
 import { approvalGate } from "./decisions.ts";
-import { storageItem, storageNoticeKind } from "./local.ts";
+import { storageItem, storageNoticeKind, storedStorageNoticeKind } from "./local.ts";
 import { ISSUE_TITLE_MAX, overwriteRow, type RowKey, sha256Hex } from "./common.ts";
 
 // db-notices の行（知らせ・通知先）
@@ -31,9 +31,10 @@ export const DIGEST_HOURS_MAX = 24;
 export const digestHours = z.array(z.int().min(0).max(23)).min(1).max(DIGEST_HOURS_MAX);
 export const digestHoursOf = (hours: readonly number[]): number[] => [...new Set(hours)].sort((a, b) => a - b);
 
-// 通知先ごとの送達の状態。pending は、まとめて受け取る通知先へ、決めた時刻か急ぎへ変わるまで送るのを待っている
+// 通知先ごとの送達の状態。pending は、まとめて受け取る通知先へ、決めた時刻か急ぎへ変わるまで送るのを待っている。
+// disabled は、受け取る人にフィーチャートグルが Off なので送らなかった（On に戻しても送り直さない）
 export const noticeDelivery = z.strictObject({
-  state: z.enum(["pending", "sent", "failed", "skipped"]),
+  state: z.enum(["pending", "sent", "failed", "skipped", "disabled"]),
   attempts: z.int().min(0),
 });
 
@@ -47,7 +48,7 @@ export const storageNoticeFacts = z.object({
 });
 export type StorageNoticeFacts = z.infer<typeof storageNoticeFacts>;
 
-// 知らせ（USER#<利用者> / NOTICE#<時刻>#<ID>）。上書き（既読は画面、送達は送り手が、読んだ行から作った行全体を replaceIfVersion で書く）
+// 知らせ（USER#<利用者> / NOTICE#<時刻>#<ID>）。上書き（既読はフロント、送達は送り手が、読んだ行から作った行全体を replaceIfVersion で書く）
 export const noticeRow = overwriteRow(1, {
   notice_id: idOf("ntc"),
   user_id: idOf("usr"),
@@ -57,12 +58,12 @@ export const noticeRow = overwriteRow(1, {
   // 承認の依頼の ID。spr は廃止したスプリントの通知の行だけが、mch（マシンの ID）は storage の行だけが持つ
   target_id: z.union([idOf("apr"), idOf("spr"), idOf("mch")]),
   // storage の行だけが持つ、文の材料。送る関数はマシンの行を読めないので、行を作るときに書いておく
-  storage: storageNoticeFacts.optional(),
+  storage: storageNoticeFacts.extend({ notice: storedStorageNoticeKind }).optional(),
   // 知らせる Issue の番号と、その 1 つ目の題。前の版の書き手が作った行には無い
   issue_numbers: z.array(z.int().min(1)).min(1).max(NOTICE_ISSUES_MAX).optional(),
   issue_title: z.string().min(1).max(ISSUE_TITLE_MAX).optional(),
   // 承認の通知の 1 行目に載せる、何を承認するか（区分とリリースの版）と、知らせた時点の CI（passed: PR の CI が通った・none: PR が無く CI を待たない）。
-  // behavior は承認資料の変わる動作の 1 文で、詳しい内容を出す通知先にだけ載せる。送る関数は承認資料を読めないので、行を作るときに書いておく。前の版の行と質問には無い
+  // behavior は承認資料の変わる動作の 1 文で、詳しい内容を出す通知先にだけ載せる。行を作るときに書いておく。前の版の行と質問には無い
   approval: z
     .strictObject({ gate: approvalGate, ci: z.enum(["passed", "none"]), version: z.string().min(1).max(NOTICE_VERSION_MAX).optional(), behavior: z.string().min(1).max(NOTICE_BEHAVIOR_MAX).optional() })
     .optional(),

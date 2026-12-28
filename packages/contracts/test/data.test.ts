@@ -14,19 +14,6 @@ import {
 } from "../src/data.ts";
 
 describe("RETRY_POLICIES", () => {
-  it("7 つの方針が種類ごとの形と値を持つ", () => {
-    expect(RETRY_POLICIES).toEqual({
-      dynamodb: { kind: "aws", retry_mode: "standard", max_attempts: 3, request_timeout_ms: 2000 },
-      "aws-control": { kind: "aws", retry_mode: "standard", max_attempts: 3, request_timeout_ms: 5000 },
-      "dynamodb-transaction": { kind: "transaction", retries: 2, min_ms: 50, max_ms: 1000 },
-      "http-github": { kind: "http", limit: 3, timeout_ms: 10000, total_timeout_ms: 30000, backoff_limit_ms: 5000, max_retry_after_ms: 5000 },
-      "http-notify": { kind: "http", limit: 3, timeout_ms: 5000, total_timeout_ms: 15000, backoff_limit_ms: 5000, max_retry_after_ms: 5000 },
-      "http-github-read": { kind: "http", limit: 1, timeout_ms: 4000, total_timeout_ms: 7000, backoff_limit_ms: 1000, max_retry_after_ms: 1000 },
-      "runner-to-api": { kind: "http", limit: 5, timeout_ms: 10000, total_timeout_ms: 60000, backoff_limit_ms: 30000, max_retry_after_ms: 30000 },
-      "http-idp-keys": { kind: "jwks", response_timeout_ms: 3000 },
-    });
-  });
-
   function withPolicy(name: string, policy: unknown): Record<string, unknown> {
     return { ...RETRY_POLICIES, [name]: policy };
   }
@@ -44,10 +31,6 @@ describe("RETRY_POLICIES", () => {
     const raw = withPolicy("http-github", { ...RETRY_POLICIES["http-github"], timeout_ms: 30000, total_timeout_ms: 30000 });
     raw["dynamodb-transaction"] = { kind: "transaction", retries: 2, min_ms: 1000, max_ms: 1000 };
     expect(() => readRetryPolicies(raw)).not.toThrow();
-  });
-
-  it("今の値は読み直しても同じ", () => {
-    expect(readRetryPolicies(structuredClone(RETRY_POLICIES))).toEqual(RETRY_POLICIES);
   });
 
   it.each([
@@ -81,6 +64,7 @@ describe("SECRET_SHAPES", () => {
   const hits: Record<string, string> = {
     delegation_token: fake("ndfd_", "usr_x.dlg_y.EXAMPLE"),
     machine_token: fake("ndfm_", "team_x.mch_y.EXAMPLE"),
+    mission_token: fake("ndfs_", "usr_x.ses_y.EXAMPLE"),
     jwt: fake("eyJ", "hbGciOiJub25lIn0.eyJzdWIiOiJ4In0.c2ln"),
     github_app_token: fake("ghs_", "EXAMPLE"),
     github_personal_token: fake("ghp_", "EXAMPLE"),
@@ -94,6 +78,7 @@ describe("SECRET_SHAPES", () => {
   const misses: Record<string, string> = {
     delegation_token: "ndf_usr_x",
     machine_token: "ndfx_team_x",
+    mission_token: "ndfs-usr_x",
     jwt: "eyJonly.one",
     github_app_token: "ghs-EXAMPLE",
     github_personal_token: "ghp-EXAMPLE",

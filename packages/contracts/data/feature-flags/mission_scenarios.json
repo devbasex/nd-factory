@@ -1,0 +1,9 @@
+{
+  "order": 40,
+  "description": "ミッションシナリオ（docs/nd-factory/mission-scenarios.md の「費用とトグル」）。設定の手順書を、ミッションのセッションのコンテナへ置くことと、フロントの「設定を進める」の一覧と、シークレットの入力のカード",
+  "descriptionKey": "feature_flag.mission_scenarios",
+  "defaultValue": true,
+  "kind": "release",
+  "removeBy": "2027-03-23",
+  "issue": "#2199"
+}

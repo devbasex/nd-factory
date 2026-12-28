@@ -1,0 +1,1 @@
+{ "table": "acme-test-db-users", "logicalId": "DbUsersTable", "apiFnEnv": "USERS_TABLE" }

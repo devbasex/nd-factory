@@ -6,6 +6,7 @@ import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import type { AuditSaasChange } from "@nd-factory/contracts/rows/audit";
+import { isPlanning } from "../operate.ts";
 import type { SaasOwnerHooks, UserModuleDeps } from "./index.ts";
 import { load } from "./load.ts";
 import { partitionRows } from "./move.ts";
@@ -14,7 +15,7 @@ import type { Loaded } from "./writes.ts";
 
 // 退会（users.delete。docs/nd-factory/detail/users-and-teams.md の「退会とチームの削除」）。
 // 1 つのトランザクションで、利用者の行・ログインの組・IdP の主体の一意の行・Cognito の主体の対応の行・チームの席を消し、利用者の削除待ちの行を書く。
-// 確定の前に Cognito の利用者を消す。残りの行（委任・許可されたドメイン・通知と通知先・マシンと手元の会話）は定期ジョブ（purgeUser）が消す
+// 確定の前に Cognito の利用者を消す。残りの行（委任・許可されたドメイン・手元の Chrome・通知と通知先・マシンと手元の会話）は定期ジョブ（purgeUser）が消す
 
 // 1 回の書き込みで組む件の上限。dispatch が足す記録・冪等キー・要求元の照らしを含めて TransactWriteItems の上限 100 に収める
 export const USER_DELETE_MAX_WRITES = 80;
@@ -103,6 +104,8 @@ export const usersDeleteHandler =
     if (principal.kind !== "human") throw new Error("人の主体だけが呼べる操作");
     const item = raw as DeleteItem;
     if (deps.releaseSeats === undefined) throw new Error("席を外す関数が配線されていない");
+    // 設定の案を受けるときは、サインインの利用者を消さない。マシンの API の関数はログインの行を並べて読めないので、ほかの理由は確定が確かめる
+    if (isPlanning(ctx)) return (await deps.releaseSeats(ctx.db, principal.userId)) === "last_owner" ? refused(409, "last_owner") : { result: { ok: true, item: { user_id: principal.userId } }, writes: [] };
     const plan = await planUserDelete(ctx.db, principal.userId, item.version, ctx.clock.iso(), deps.releaseSeats, deps.saasOwners);
     if (!plan.ok) {
       deps.log?.info("退会を断った", { result: "rejected", reason: plan.reason });

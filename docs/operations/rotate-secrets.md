@@ -20,8 +20,6 @@
 | [GitHub の OAuth App の client secret](#google-と-github-のサインインの-client-secret)（`<prefix>/<environment>/github-oauth`） | 1 年 | 無い |
 | [GitHub App の client secret と秘密鍵](#github-app-の-client-secret-と秘密鍵)（`<prefix>/<environment>/github-app-client-secret`・`github-app-private-key`） | 1 年 | 無い |
 | [Web Push の VAPID の秘密鍵](#web-push-の-vapid-の秘密鍵)（`<prefix>/<environment>/web-push-private-key`） | 置かない | 端末への通知。利用者が端末を足し直すまで届かない |
-| [進行表の DB の管理の役割](#進行表の-db-の管理の役割)（`<prefix>/<environment>/progress-db-admin`） | 置かない | DB の用意の関数（数分） |
-| [プロジェクトごとの DB の URL](#回す手順を持たない器)（`<prefix>/<environment>/progress-db/` の下） | — | — |
 | [通知先の値](#回す手順を持たない器)（`<prefix>/<environment>/notify/` の下） | — | — |
 
 GitHub のサインインの仲介の署名の鍵は KMS の外へ出ないので、器でなく設定のファイルで替える（[署名の鍵を差し替える](idp-and-apps.md#署名の鍵を差し替える)）。このリポジトリのリリースだけに使う GitHub App の秘密鍵は器に置かないが、替え方は [GitHub App](#github-app-の-client-secret-と秘密鍵) の 1〜2 と 5 と同じで、器の代わりに `~/.config/nd-factory-release/private-key.pem` を置き換える。
@@ -93,13 +91,13 @@ Google の OAuth クライアントも GitHub の OAuth App も、secret を 2 �
 
 ## GitHub App の client secret と秘密鍵
 
-API の関数が実行のときに器を読み、読んだ値を 5 分まで使い続ける。GitHub App は client secret も秘密鍵も複数を同時に持てるので、止まる時間は無い。client secret と秘密鍵は別々に回してよい。漏れたのが片方なら、その片方だけを回す。
+API の関数（秘密鍵は通知を送る関数とマシンの API の関数も）が実行のときに器を読み、読んだ値を 5 分まで使い続ける。GitHub App は client secret も秘密鍵も複数を同時に持てるので、止まる時間は無い。client secret と秘密鍵は別々に回してよい。漏れたのが片方なら、その片方だけを回す。
 
 | 順 | すること | 古い値 |
 | --- | --- | --- |
 | 1 | 組織の「Developer settings > GitHub Apps」の App で、新しい client secret（「Generate a new client secret」）か秘密鍵（「Generate a private key」。`.pem` が落ちる）を作る | 使える |
 | 2 | 器へ入れる。client secret は [器の値を入れる](#器の値を入れる) で `<prefix>/<environment>/github-app-client-secret` へ。秘密鍵は落ちた `.pem` を `--secret-string file://<.pem>` で `<prefix>/<environment>/github-app-private-key` へ入れ、入れた後に `.pem` を消す | 使える |
-| 3 | 5 分より長く待つ。API の関数が前の値を使い終える | 使える |
+| 3 | 5 分より長く待つ。器を読むどの関数も、前の値を使い終える | 使える |
 | 4 | フロントで、接続したリポジトリの一覧が読めることを確かめる（秘密鍵）。client secret は、「GitHub App 連携」の「GitHub App インストール」から GitHub へ行き、フロントへ戻れることを確かめる | 使える |
 | 5 | 1 の画面で、古い client secret か古い秘密鍵を消す | 使えない |
 
@@ -119,56 +117,8 @@ VAPID の鍵の組は、端末の購読がそれぞれ公開鍵に結ばれて�
 
 戻すときは、器を `AWSPREVIOUS` の版へ戻し、`web_push.public_key` を前の値に戻して反映する。6 で足し直した端末は、もう一度足し直す。
 
-## 進行表の DB の管理の役割
-
-器は DB の用意の関数だけが読み、Data API を呼ぶたびに器の値で DB へ入る（[秘密を読める関数](../nd-factory/detail/app-stack.md#秘密を読める関数)）。クラスタのパスワードは、スタックが作ったときに器から入れたもので、器の値を替えてもクラスタのパスワードは替わらない。クラスタの側を替える段は、反映のパイプラインと設置のコマンドの外で AWS の資源を変えるので、承認の要る段である。
-
-クラスタのパスワードを替えてから、器の `AWSCURRENT` を新しい版へ移すまでの間（数分）、用意の関数は DB へ入れない。この間に始まった用意と[資格情報の差し替え](../nd-factory/detail/database.md#差し替えで古い接続を切る)は通らず、保留が残る。そのため周期では回さず、用意と差し替えが動いていない時間に回す。
-
-1. 承認を受ける
-2. 新しい値を、器の版の段 `AWSPENDING` に入れる。今の値の JSON の `password` だけを替える。値は画面に出さない
-
-   ```bash
-   (
-     set -o pipefail
-     umask 077
-     file=$(mktemp) || exit 1
-     trap 'rm -f "$file"' EXIT
-     id=<prefix>/<environment>/progress-db-admin
-     password=$(aws secretsmanager get-random-password … --password-length 32 --exclude-punctuation --query RandomPassword --output text) || exit 1
-     aws secretsmanager get-secret-value … --secret-id "$id" --query SecretString --output text \
-       | jq --arg p "$password" '.password = $p' > "$file" || exit 1
-     aws secretsmanager put-secret-value … --secret-id "$id" --secret-string "file://$file" \
-       --version-stages AWSPENDING --query VersionId
-   )
-   ```
-
-   出力の版の ID を控える。この時点では、用意の関数は今の値で DB へ入り続ける
-
-3. 承認の要る段。`AWSPENDING` の値をクラスタのパスワードにし、クラスタが使えるまで待つ
-
-   ```bash
-   (
-     umask 077
-     file=$(mktemp) || exit 1
-     trap 'rm -f "$file"' EXIT
-     aws secretsmanager get-secret-value … --secret-id <prefix>/<environment>/progress-db-admin \
-         --version-stage AWSPENDING --query SecretString --output text \
-       | jq '{DBClusterIdentifier: .dbClusterIdentifier, MasterUserPassword: .password, ApplyImmediately: true}' > "$file" || exit 1
-     aws rds modify-db-cluster … --cli-input-json "file://$file" --query DBCluster.Status
-   )
-   aws rds wait db-cluster-available … --db-cluster-identifier <prefix>-<environment>-progress-db
-   ```
-
-4. 器の `AWSCURRENT` を 2 の版へ移す: `aws secretsmanager update-secret-version-stage … --secret-id <prefix>/<environment>/progress-db-admin --version-stage AWSCURRENT --move-to-version-id <2 の版の ID> --remove-from-version-id <今の AWSCURRENT の版の ID>`。続けて `AWSPENDING` を外す: `aws secretsmanager update-secret-version-stage … --secret-id <prefix>/<environment>/progress-db-admin --version-stage AWSPENDING --remove-from-version-id <2 の版の ID>`
-5. 新しい値で入れることを確かめる: `aws rds-data execute-statement … --resource-arn <クラスタの ARN> --secret-arn <器の ARN> --database postgres --sql "SELECT 1"`。一時停止の後は `DatabaseResumingException` が返るため、間を置いて打ち直す。古い値はクラスタのパスワードでなくなった時点（3）で使えない
-6. 3 から 4 の間に用意か差し替えが通らなかったプロジェクトは、関数の呼び直しが新しい値で入り直す。呼び直しの上限を超えて保留が残れば運用へ知らせが届く（[DB の決まり](../nd-factory/detail/database.md) の I22）ので、その知らせに従う
-
-3 で失敗したら、クラスタのパスワードは替わっていないので、`AWSPENDING` を外して終える。4 の後に 5 が通らないときは、3 が効いていない。3 を打ち直す。
-
 ## 回す手順を持たない器
 
 | 器 | 理由と替え方 |
 | --- | --- |
-| プロジェクトごとの DB の URL | 値を作り、替えるのは DB の用意の関数である。割り当てを移すたびに[資格情報の差し替え](../nd-factory/detail/database.md#割り当てを移すときの差し替え)で替わり、古いパスワードでの接続は切られる。人は器を直に替えない |
 | 通知先の値 | 利用者が通知先を足すたびに API の関数が作り、外すと消す。値は利用者のもの（Slack の Webhook の URL、端末の購読）で、替えるのは利用者である。Slack の URL が漏れたら、利用者が Slack で Webhook を作り直し、フロントで通知先を外して足し直す |

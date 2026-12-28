@@ -2,7 +2,7 @@ import { Copy, DockerfileParser, From, Onbuild, Run } from "dockerfile-ast";
 import { SESSION_DOCKERFILE_MAX_BYTES } from "@nd-factory/contracts/rows/local";
 import { secretShapeIn } from "./redact.ts";
 
-// プロジェクトの Dockerfile（主リポジトリの .ndf/session.Dockerfile）の守りの検査（docs/nd-factory/detail/session-images.md の「守り」）。
+// プロジェクトの Dockerfile（主リポジトリの .ndf/session.Dockerfile）の守りの検査（docs/nd-factory/detail/project-images.md の「守り」）。
 // nd ランタイムが組み立ての前に、フロントが保存の前に、コンテナの中の AI が Pull Request の前に、同じ検査を打つ。
 // Dockerfile は広く使われる構文の部品（dockerfile-ast。VS Code の Dockerfile の言語サーバーが使う）で読み、正規表現で自前に読まない
 // フロントでも動くよう node: の組み込みを読まない（決定 6）

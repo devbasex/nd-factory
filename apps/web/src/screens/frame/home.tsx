@@ -8,6 +8,7 @@ import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { conversationWith } from "../local/session-chain.ts";
+import { currentPlaceIn } from "../local/session-move-chain.ts";
 import { SessionFeedContext } from "../local/session-feed.ts";
 import { SetupContext } from "../setup/setup-feed.ts";
 import { sessionPath } from "../local/session-nav.tsx";
@@ -16,8 +17,8 @@ import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { CreateTeam } from "../team-create.tsx";
 
-// R2 最初の画面。セットアップの途中ならセットアップ（R18）へ、そうでなければ最後に開いたセッションの会話（R17）へ移し、
-// 無ければ次にすることを案内する（web-routes.md の「画面マップ」）
+// R2 最初のページ。セットアップの途中ならセットアップ（R18）へ、そうでなければ最後に開いたセッションの会話（R17）へ移し、
+// 無ければ次にすることを案内する（web-routes.md の「ルートマップ」）
 
 // チームの作成（teams.create）は R2 の操作の表に無いので、R9 のクライアントで送る
 export type HomeProps = { teamClient: RouteClient<"R9">; io: ScreenIo; frame: FrameState; online: boolean };
@@ -29,7 +30,7 @@ export function HomeScreen({ teamClient, io, frame, online }: HomeProps) {
   const setup = useContext(SetupContext);
   const last = useLastOpened(io.device, frame.deviceOpening === true);
   const action = useSettingsAction(teamClient, io, { returnTo: "/", failed: "screens.team.states.failed" });
-  // 「一覧」から来たときは、会話へ移さない
+  // 下端の帯の「セッション」などから来たときは、会話へ移さない
   const asked = (state as { showList?: unknown } | null)?.showList === true;
 
   if (setup.active && !asked) return <Navigate to={`${routePath("R18")}${search}`} replace />;
@@ -38,7 +39,7 @@ export function HomeScreen({ teamClient, io, frame, online }: HomeProps) {
   else if (feed.kind === "uncached") body = <EmptyState kind="offlineNotCached" nextTo={routePath("R14")} />;
   else if (feed.kind === "loading" || last === undefined) body = <Loading />;
   else {
-    const opened = last === null ? undefined : conversationWith(feed.rows, last);
+    const opened = last === null ? undefined : conversationWith(feed.rows, currentPlaceIn(feed, last));
     if (opened !== undefined && !asked) return <Navigate to={`${sessionPath(opened.row)}${search}`} replace />;
     body = <Guide sessions={feed.rows.length} machines={feed.machines.length} />;
   }

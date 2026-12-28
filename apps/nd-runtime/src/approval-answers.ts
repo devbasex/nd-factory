@@ -1,21 +1,21 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { ApprovalEvidence } from "@nd-factory/contracts/approval-evidence";
 import type { ApprovalAnswer, ApprovalAnswerResult } from "@nd-factory/contracts/machine-endpoint";
+import type { SessionJobResult, SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import { z } from "zod";
-import type { CommandRunner } from "./command.ts";
-import type { Approval, SupervisorApproval } from "./approvals.ts";
-import { answerSupervisor, type NdfCommandResult, ndfTakesAnswers, readRunApprovals, readSupervisorApprovals, runNdfCommand } from "./ndf-runs.ts";
+import { evidenceOf, isHumanOnly } from "./approval-evidence.ts";
 import { createSerialResults, type SerialResults } from "./serial-results.ts";
-import { cloneFor, type SessionPlace } from "./session-approvals.ts";
-import { answerAsk } from "./session-asks.ts";
 import { isErrno, writeFileAtomic } from "./state.ts";
 
-// 画面からの答えを、セッションのコンテナの中の `ndf run`・`ndf supervisor`・`ndf ask` へ渡す（docs/nd-factory/detail/runner.md）。
+// フロントからの答えを、セッションのコンテナの中の `ndf run`・`ndf supervisor`・`ndf ask` へ渡す（docs/nd-factory/detail/runner.md）。
 // 起き直した後も打つ回数の上限を守れるように、打つ前にファイルへ書く
 
 /** 打った答えの記録（状態ディレクトリの中） */
 export const APPROVAL_ANSWERS_FILE = "approval-answers.json";
 const RECORDS_MAX = 200;
+/** 証拠を書けずに承認を渡さなかったとき、人へ見せる理由 */
+const NO_EVIDENCE = "承認の証拠をセッションのコンテナに書けなかったので、承認を渡していない";
 /** 答えを打った後、まだ打ち直さない間と、打つ回数の上限 */
 type Retry = { readonly waitMs: number; readonly tries: number };
 /** 同じ承認か質問をまだ待っているときは、60 秒ごとに 3 回まで打つ */
@@ -26,7 +26,7 @@ const SUPERVISOR_RETRY: Retry = { waitMs: 15 * 60_000, tries: 1 };
 /** `at` は最後に打つ前の時刻。`text` は答えを打ったときの NDF の理由 */
 const recordSchema = z.object({ answer_id: z.string(), at: z.int(), tries: z.int(), text: z.string().nullable().optional() });
 type Record = z.infer<typeof recordSchema>;
-const fileSchema = z.object({ records: z.array(recordSchema) });
+export const fileSchema = z.object({ records: z.array(recordSchema) });
 
 type RunAnswer = Extract<ApprovalAnswer, { kind: "approval" }>;
 type AskAnswer = Extract<ApprovalAnswer, { kind: "ask" }>;
@@ -34,8 +34,14 @@ type AskAnswer = Extract<ApprovalAnswer, { kind: "ask" }>;
 export type AnswerRunnerDeps = {
   dir: string;
   nowMs: () => number;
-  /** 動いているセッションのコンテナ。無ければ null */
-  sessionPlace: (containerId: string) => Promise<SessionPlace | null>;
+  /** セッションのコンテナが動いているか */
+  isRunning: (containerId: string) => Promise<boolean>;
+  /** 待っているものを読み、答えを NDF へ渡す（session-jobs.ts） */
+  jobs: Pick<SessionJobs, "find_answer" | "takes_answers" | "give_answer">;
+  /** 本人の答えの証拠を置くセッション（ミッションのセッション）か。調べられなければ投げる */
+  takesEvidence: (containerId: string) => Promise<boolean>;
+  /** 証拠を、中の利用者が書けない所に置く。置けたら真 */
+  placeEvidence: (containerId: string, evidence: ApprovalEvidence) => Promise<boolean>;
   signal?: AbortSignal | undefined;
   /** 答えを 1 つ打ち終えた（送る結果ができたか、待っている承認を読み直すとよい） */
   onDone: () => void;
@@ -74,12 +80,13 @@ export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
     await writeFileAtomic(join(dir, APPROVAL_ANSWERS_FILE), `${JSON.stringify({ records: [...rest, record].slice(-RECORDS_MAX) })}\n`, 0o600);
   };
 
-  /** 答えを打つ場所（答えのリポジトリの、主リポジトリかサブリポジトリのクローン）。コンテナの中にそのクローンが無ければその理由 */
-  const placeOf = async (i: ApprovalAnswer): Promise<{ path: string; ndf: CommandRunner } | string> => {
-    const session = await deps.sessionPlace(i.container_id);
-    if (session === null) return "セッションのコンテナが動いていない";
-    const clone = await cloneFor(session, i.repository, signal);
-    return clone === null ? `コンテナに origin が ${i.repository} のクローンが無い` : { path: clone.path, ndf: session.run("ndf") };
+  type Found = Extract<SessionJobResult<"find_answer">, { state: "found" }>;
+  /** 答えを渡す所と、今待っているもの。セッションが動いていないか、中に答えのリポジトリのクローンが無ければ、その理由の文 */
+  const find = async (i: ApprovalAnswer, checks: () => Promise<boolean>): Promise<Found | "unread" | "gone" | { problem: string }> => {
+    if (!(await deps.isRunning(i.container_id))) return { problem: "セッションのコンテナが動いていない" };
+    const found = await deps.jobs.find_answer({ answer: i, check: await checks() });
+    if (found.state === "no_clone") return { problem: `コンテナに origin が ${i.repository} のクローンが無い` };
+    return found.state === "found" ? found : found.state;
   };
 
   /** 前に打った記録から、まだ打ち直さない（wait）か、回数が尽きた（spent）か、打つ（go）かを決める */
@@ -98,57 +105,36 @@ export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
     return ran;
   };
 
-  /** スーパーバイザーが待つもの（`reply` を持つ）と、`ndf run` が待つ Issue の承認で、答えの渡し方が違うところ */
-  type AnswerRoute = {
-    readonly retry: Retry;
-    /** 答えを打ってよい NDF か */
-    readonly usable: () => Promise<boolean>;
-    readonly run: () => Promise<NdfCommandResult>;
-    /** 打てなかったと分かれば、待たずに理由を返すか */
-    readonly failFast: boolean;
-  };
-  type Waiting = Approval | SupervisorApproval;
-  /** 今待っているもの。`ndf run` が待つ Issue を先に見て、無ければスーパーバイザーが待つものを見る。リリース（issue が null）はスーパーバイザーだけが待つ */
-  const readWaiting = async (i: RunAnswer, place: { path: string; ndf: CommandRunner }): Promise<readonly Waiting[] | null> => {
-    const runs = i.issue === null ? [] : await readRunApprovals(place.ndf, place.path, signal);
-    if (runs === null) return null;
-    if (runs.some((a) => a.issue === i.issue && a.digest === i.digest)) return runs;
-    return await readSupervisorApprovals(place.ndf, place.path, signal);
-  };
-  const routeOf = (i: RunAnswer, place: { path: string; ndf: CommandRunner }, waiting: Waiting): AnswerRoute => {
-    if ("reply" in waiting) {
-      return { retry: SUPERVISOR_RETRY, usable: async () => true, run: () => answerSupervisor(place.ndf, place.path, waiting, i, signal), failFast: true };
-    }
-    const issue = waiting.issue ?? 0;
-    return {
-      retry: ANSWER_RETRY,
-      // 古い NDF は、落ちて起動し直すときに答えを付け直し、読んでいない次の承認を通しうる（I5）
-      usable: () => ndfTakesAnswers(place.ndf, signal),
-      run: () => runNdfCommand(place.ndf, place.path, i.word === "approved" ? { kind: "approve", issue } : { kind: "reject", issue, reason: i.reason ?? "" }, signal),
-      failFast: false,
-    };
+  /** `ndf` を打つ前に、本人の答えの証拠を置く。置けないか、証拠を組めなければ偽で、答えを打たない */
+  const evidenced = async (i: ApprovalAnswer, waiting: Parameters<typeof evidenceOf>[1]): Promise<boolean> => {
+    if (!isHumanOnly(waiting) || !(await deps.takesEvidence(i.container_id))) return true;
+    const evidence = evidenceOf(i, waiting);
+    if (evidence !== null && (await deps.placeEvidence(i.container_id, evidence))) return true;
+    deps.onProblem("evidence_not_placed");
+    return false;
   };
 
   /** 答えを渡す。打つ直前に読み直し、人が読んだ承認をまだ待っているときだけ打つ（I5） */
   const answerRun = async (i: RunAnswer): Promise<ApprovalAnswerResult | null> => {
-    const place = await placeOf(i);
-    if (typeof place === "string") return failed(i, "launch_failed", place);
-    const approvals = await readWaiting(i, place);
-    if (approvals === null) return null;
-    const waiting = approvals.find((a) => a.issue === i.issue && a.digest === i.digest);
+    const found = await find(i, async () => true);
+    if (found === "unread") return null;
+    if (typeof found === "object" && "problem" in found) return failed(i, "launch_failed", found.problem);
     const before = await recordOf(i);
     // 打った後に待たなくなったか、別の承認を待つようになったら、渡っている。届いたことは、待っている承認の知らせを受けた API が決める
-    if (waiting === undefined) return before === undefined ? failed(i, "approval_changed", null) : null;
-    const route = routeOf(i, place, waiting);
-    const next = retryOf(before, route.retry);
+    if (found === "gone" || found.held === null) return before === undefined ? failed(i, "approval_changed", null) : null;
+    const { path, held } = found;
+    // スーパーバイザーが待つもの（`reply` を持つ）は、打てなかったと分かれば、待たずに理由を返す
+    const supervised = "reply" in held;
+    const next = retryOf(before, supervised ? SUPERVISOR_RETRY : ANSWER_RETRY);
     if (next === "wait") return null;
     if (next === "spent") return failed(i, "launch_failed", before?.text ?? null);
-    if (!(await route.usable())) return failed(i, "answer_unavailable", null);
-    const ran = await recorded(i, before, route.run);
+    // 古い NDF は、落ちて起動し直すときに答えを付け直し、読んでいない次の承認を通しうる（I5）
+    if (!supervised && !(await deps.jobs.takes_answers({ session_id: i.container_id }))) return failed(i, "answer_unavailable", null);
+    if (!(await evidenced(i, held))) return failed(i, "launch_failed", NO_EVIDENCE);
+    const ran = await recorded(i, before, async () => await deps.jobs.give_answer({ answer: i, path, held }));
     // 人が読んだ後に待ちが変わった（先頭が進んだなど）と NDF が断れば、その理由を添えて、答えの前の待ちへ戻す
     if (ran.state === "refused") return failed(i, "approval_changed", ran.text);
-    // 打てなかったと分かれば、待たずに理由を返す
-    return route.failFast && (ran.state === "failed" || ran.state === "unusable") ? failed(i, "launch_failed", ran.text) : null;
+    return supervised && (ran.state === "failed" || ran.state === "unusable") ? failed(i, "launch_failed", ran.text) : null;
   };
 
   /**
@@ -160,9 +146,14 @@ export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
     const next = retryOf(before, ANSWER_RETRY);
     if (next === "wait") return null;
     if (next === "spent") return failed(i, "launch_failed", before?.text ?? null);
-    const place = await placeOf(i);
-    if (typeof place === "string") return failed(i, "launch_failed", place);
-    const ran = await recorded(i, before, () => answerAsk(place.ndf, place.path, i, signal));
+    // ミッションのセッションでは、質問を読み直して、人が読んだものと同じかと、人だけが答える承認かを確かめる
+    const found = await find(i, async () => await deps.takesEvidence(i.container_id));
+    if (found === "unread") return null;
+    if (found === "gone") return before === undefined ? failed(i, "approval_changed", null) : null;
+    if ("problem" in found) return failed(i, "launch_failed", found.problem);
+    const { path, held } = found;
+    if (held !== null && !(await evidenced(i, held))) return failed(i, "launch_failed", NO_EVIDENCE);
+    const ran = await recorded(i, before, async () => await deps.jobs.give_answer({ answer: i, path, held }));
     // 取り下げたか、違う回答が先に効いた質問には、もう渡せない
     return ran.state === "closed" ? failed(i, "approval_changed", ran.text) : null;
   };
