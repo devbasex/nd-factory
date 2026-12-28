@@ -225,6 +225,14 @@ function PluginItem({ plugin, online, busy, save, touched, onToggle, onRemove }:
           ⋯
         </Button>
       </div>
+      {/* unplaced_reasons は、この項目ができる前に端末へ置いた写しには無い */}
+      {plugin.enabled
+        ? (plugin.unplaced_reasons as Plugin["unplaced_reasons"] | undefined)?.map((reason) => (
+            <p key={reason} data-part="unplaced">
+              {t("screens.plugins.unplaced.title")} {t(`screens.plugins.unplaced.${reason}`)}
+            </p>
+          ))
+        : null}
       <SaveResult save={save} target={id} part="enabled" online={online} />
       {open ? (
         <div id={more} className="nd-plugin-more" data-part="more">

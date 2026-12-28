@@ -77,6 +77,10 @@ describe("ミッションの証明で送る文", () => {
     await writeAtomically(at.db, [{ table: "local", op: "delete", key: { pk: `MACHINE#${MCH}`, sk: `CONTAINER#${SES}` }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" } as never]);
     expect(await at.say({})).toEqual(refusal(404, "not_found"));
     expect(await at.inputs()).toEqual([]);
+    // 文を添えない開始は、送り元が分からなくても通す（docs/nd-factory/work-teams.md の「保存する形と操作」）
+    const start = (over: object) => at.call(AI, "session_containers.create", { project_id: PRJ, machine_id: MCH, repository: "acme/web", ...over });
+    expect(await start({ first_message: "README を直してください" })).toEqual(refusal(404, "not_found"));
+    expect(await start({})).toMatchObject({ ok: true });
   });
 
   it("始めたセッションの最初の文にも、送り元の印が付く。1 回だけ送る", async () => {

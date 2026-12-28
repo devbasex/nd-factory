@@ -2,7 +2,7 @@ import { z } from "zod";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, okItem, okList } from "../operation.ts";
-import { PLUGIN_CONTENTS_MAX, PLUGIN_FOLDERS_MAX, PLUGIN_PROBLEMS, pluginName, pluginPath } from "../plugins.ts";
+import { PLUGIN_CONTENTS_MAX, PLUGIN_FOLDERS_MAX, PLUGIN_PROBLEMS, PLUGIN_UNPLACED_REASONS, pluginName, pluginPath } from "../plugins.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { secretName } from "../rows/secrets.ts";
 import { pluginRow } from "../rows/users.ts";
@@ -38,6 +38,8 @@ const listedRow = z.strictObject({
   owner_only: z.boolean(),
   // AI のエージェントが足したか
   added_by_agent: z.boolean(),
+  // 呼び出した人に見えるプロジェクトのセッションに、この SHA を置けなかった理由の種類。どの PC・セッション・プロジェクトで起きたかと、件数は返さない
+  unplaced_reasons: z.array(z.enum(PLUGIN_UNPLACED_REASONS)),
   created_at: at,
   version,
 });
@@ -84,6 +86,7 @@ const plugin = (n: number, over: Partial<ListedRow> = {}): ListedRow => ({
   future_projects: true,
   owner_only: false,
   added_by_agent: false,
+  unplaced_reasons: [],
   created_at: "2026-01-01T00:00:00.000Z",
   version: 1,
   ...over,
@@ -148,7 +151,7 @@ export const PLUGIN_OPERATIONS = [
     reasons: [FEATURE_DISABLED],
     examples: {
       normal: [list(PLUGINS)],
-      edge: [list([plugin(1, { repository: null, path: null, contents: null, project_ids: [PROJECT_A], future_projects: null, owner_only: true })])],
+      edge: [list([plugin(1, { repository: null, path: null, contents: null, project_ids: [PROJECT_A], future_projects: null, owner_only: true, unplaced_reasons: ["not_fetched"] })])],
       after: { "plugins.create": CREATED, "plugins.update": CHANGED },
     },
   }),

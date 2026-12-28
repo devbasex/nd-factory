@@ -10,7 +10,7 @@ import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
 import { sessionPlugins } from "../../src/modules/local/containers.ts";
 import { createGithubApp } from "../../src/modules/projects/github-app.ts";
-import { delegation, human, id, INC, MCH, mission, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, type Result, T0, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, id, INC, MCH, MEMBER, mission, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, type Result, T0, TEAM, uuid, world } from "./world.ts";
 
 // plugin_catalog.get・plugins.list・plugins.create・plugins.update・plugins.delete（docs/nd-factory/plugins.md の「API と記録」「委任の範囲」「読めるリポジトリ」「名前の重なり」）。
 // 振り分けと本物のハンドラーと GitHub の読み手を、偽の GitHub の応答の上で動かし、session_plugins の中身まで通して見る
@@ -570,6 +570,59 @@ describe("委任の範囲", () => {
     const at = setup();
     await at.added(mission(OWNER), "acme-open/tools");
     expect(await at.list()).toMatchObject([{ future_projects: true, added_by_agent: true }]);
+  });
+});
+
+describe("PC が置けなかったもの", () => {
+  type Failure = { readonly on: number; readonly reason?: string; readonly commit_sha?: string };
+  const failing = (at: ReturnType<typeof setup>, ...failures: Failure[]) =>
+    at.w.machine(MCH, OWNER, { unplaced_plugins: failures.map(({ on, reason = "not_fetched", commit_sha = SHA }) => ({ name: "deploy-tools", commit_sha, reason, session_ids: [ses(on)] })) as never });
+  const reasons = async (at: ReturnType<typeof setup>, who: Principal = ME) => (await at.list(who)).map((row) => row["unplaced_reasons"]);
+
+  it("置けなかった理由の種類を、重ねずに本人の一覧に返す。報告から消えたら返さない", async () => {
+    const at = setup();
+    await at.added(ME, "acme-open/tools");
+    expect(await reasons(at)).toEqual([[]]);
+    failing(at, { on: 1 }, { on: 2 }, { on: 2, reason: "refused" });
+    expect(await reasons(at)).toEqual([["not_fetched", "refused"]]);
+    failing(at);
+    expect(await reasons(at)).toEqual([[]]);
+  });
+
+  it("前の SHA・無効のもの・使わないプロジェクト・終わったセッションの分は返さない", async () => {
+    const at = setup();
+    const { plugin_id } = await at.added(ME, "acme-open/tools");
+    failing(at, { on: 1, commit_sha: NEXT }, { on: 9 });
+    expect(await reasons(at)).toEqual([[]]);
+    failing(at, { on: 1 });
+    await at.update(ME, { plugin_id, version: 1, remove_project_ids: [PRJ] });
+    expect(await reasons(at)).toEqual([[]]);
+    await at.update(ME, { plugin_id, version: 2, add_project_ids: [PRJ] });
+    expect(await reasons(at)).toEqual([["not_fetched"]]);
+    await at.update(ME, { plugin_id, version: 3, enabled: false });
+    expect(await reasons(at)).toEqual([[]]);
+  });
+
+  it("同じものを入れたほかの人の一覧には出ない", async () => {
+    const at = setup();
+    await at.added(ME, "acme-open/tools");
+    await at.added(human(MEMBER), "acme-open/tools");
+    failing(at, { on: 1 });
+    expect(await reasons(at)).toEqual([["not_fetched"]]);
+    expect(await reasons(at, human(MEMBER))).toEqual([[]]);
+  });
+
+  it("委任には、範囲の中のセッションで起きた分の理由だけを返し、範囲の外で起きたことも、外のプロジェクトも出さない", async () => {
+    const at = setup();
+    await at.added(ME, "acme-open/tools");
+    failing(at, { on: 2 });
+    expect(await reasons(at)).toEqual([["not_fetched"]]);
+    const quiet = await at.list(AGENT);
+    expect(quiet.map((row) => row["unplaced_reasons"])).toEqual([[]]);
+    failing(at, { on: 1 }, { on: 2, reason: "refused" });
+    const seen = await at.list(AGENT);
+    expect(seen.map((row) => row["unplaced_reasons"])).toEqual([["not_fetched"]]);
+    for (const leak of [HIDDEN_PRJ, "acme-hidden", ses(2)]) expect(JSON.stringify([quiet, seen])).not.toContain(leak);
   });
 });
 

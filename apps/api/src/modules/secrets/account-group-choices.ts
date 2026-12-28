@@ -1,9 +1,11 @@
 import { accountGroupsCodec, type AccountGroupRef, FIRST_ACCOUNT_GROUP, type HeldAccountGroupRef, type SessionAccountGroup } from "@nd-factory/contracts/rows/account-groups";
+import type { SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import type { SecretRow } from "@nd-factory/contracts/rows/secrets";
 import { replaceRead, type TransactItem } from "@nd-factory/core/conditional-write";
-import type { HandlerContext } from "@nd-factory/core/dispatch";
+import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
 import { ownSessionOf } from "../local/consultations.ts";
 import { personOf } from "../projects/rows.ts";
+import { type FeatureFlags, whenFlagOn } from "../saas/index.ts";
 import { secretRowsOf } from "./delivery.ts";
 import { addedGroupsOf, groupOfNewSession, loadAccountGroups, usableInGroup } from "./account-groups.ts";
 
@@ -14,11 +16,20 @@ type Column = SecretRow["account_group"];
 const columnOf = <R extends HeldAccountGroupRef>(ref: R): Exclude<R, typeof FIRST_ACCOUNT_GROUP> | undefined => (ref === FIRST_ACCOUNT_GROUP ? undefined : (ref as Exclude<R, typeof FIRST_ACCOUNT_GROUP>));
 export const refOf = (column: Column): HeldAccountGroupRef => column ?? FIRST_ACCOUNT_GROUP;
 
+/** アカウントグループを指す要求だけを、トグル account_groups の下に置く。指さない分は前と同じに通す */
+export function whenGroupsOn(flags: Pick<FeatureFlags, "isOn">, handler: Handler): Handler {
+  const guarded = whenFlagOn(flags, "account_groups", handler);
+  return (raw, ctx) => ((raw as { readonly account_group?: string }).account_group === undefined ? handler : guarded)(raw, ctx);
+}
+
+/** 呼んだ AI のセッションの列。isSessionKnown は、そのセッションの行があり、そこから引いたか */
+type Caller = { readonly group: SessionAccountGroup | undefined; readonly isSessionKnown: boolean };
+
 /** ミッションのセッションの AI なら、そのセッションの列。セッションが分からなければ、選ばずに始めたセッションと同じに見る。本人の要求なら null */
-export async function groupOfCaller({ principal, db }: HandlerContext): Promise<{ readonly group: SessionAccountGroup | undefined } | null> {
+export async function groupOfCaller({ principal, db }: HandlerContext): Promise<Caller | null> {
   if (principal.kind !== "mission") return null;
   const session = principal.sessionId === null ? undefined : await ownSessionOf(db, principal.userId, principal.sessionId);
-  return { group: session === undefined ? await groupOfNewSession(db, principal.userId) : session.account_group };
+  return session === undefined ? { group: await groupOfNewSession(db, principal.userId), isSessionKnown: false } : { group: session.account_group, isSessionKnown: true };
 }
 
 /** この主体に見せてよい、本人のシークレットか。本人には全部、ミッションのセッションの AI には、そのセッションで使えるものだけ */
@@ -40,21 +51,32 @@ export async function hiddenSecretIds(ctx: HandlerContext): Promise<ReadonlySet<
 }
 
 /** 指されたアカウントグループの列。無いものと、AI のセッションのものでないものは、見分けられないよう、どちらも null */
-async function columnFor<R extends AccountGroupRef>(ctx: HandlerContext, ref: R): Promise<{ readonly column: ReturnType<typeof columnOf<R>> } | null> {
+async function columnFor<R extends AccountGroupRef>(ctx: HandlerContext, ref: R, caller: Caller | null): Promise<{ readonly column: ReturnType<typeof columnOf<R>> } | null> {
   const column = columnOf(ref);
-  const caller = await groupOfCaller(ctx);
   if (caller !== null && caller.group !== column) return null;
   return column === undefined || (await addedGroupsOf(ctx.db, personOf(ctx))).some(({ group_id }) => group_id === column) ? { column } : null;
 }
 
 /** 一覧を絞るアカウントグループの列。指せなければ null */
-export const groupToList = async (ctx: HandlerContext, ref: HeldAccountGroupRef): Promise<{ readonly column: Column } | null> => (ref === "any" ? { column: "any" } : columnFor(ctx, ref));
+export const groupToList = async (ctx: HandlerContext, ref: HeldAccountGroupRef): Promise<{ readonly column: Column } | null> => (ref === "any" ? { column: "any" } : columnFor(ctx, ref, await groupOfCaller(ctx)));
 
-/** 始める前の一覧が見るアカウントグループの列。省くと、本人には選ばずに始めたとき、AI にはそのセッションのもの。指せなければ null */
-export async function groupToStart(ctx: HandlerContext, ref: AccountGroupRef | undefined): Promise<{ readonly group: SessionAccountGroup | undefined } | null> {
-  if (ref === undefined) return (await groupOfCaller(ctx)) ?? { group: await groupOfNewSession(ctx.db, personOf(ctx)) };
-  const found = await columnFor(ctx, ref);
-  return found === null ? null : { group: found.column };
+/**
+ * 始めるセッションと、始める前の一覧が見るアカウントグループの列。省くと、本人には選ばずに始めたとき、AI にはそのセッションのもの。指せなければ null。
+ * isInherited は、AI が自分のセッションのものを引き継ぐか
+ */
+export async function groupToStart(ctx: HandlerContext, ref: AccountGroupRef | undefined): Promise<{ readonly group: SessionAccountGroup | undefined; readonly isInherited: boolean } | null> {
+  const caller = await groupOfCaller(ctx);
+  const isInherited = caller?.isSessionKnown === true;
+  if (ref === undefined) return { group: caller === null ? await groupOfNewSession(ctx.db, personOf(ctx)) : caller.group, isInherited };
+  const found = await columnFor(ctx, ref, caller);
+  return found === null ? null : { group: found.column, isInherited };
+}
+
+/** 始めるセッションの行に残す列。指せなければ null */
+export async function columnsToStart(ctx: HandlerContext, ref: AccountGroupRef | undefined): Promise<Pick<SessionContainerRow, "account_group" | "account_group_inherited"> | null> {
+  const start = await groupToStart(ctx, ref);
+  if (start === null) return null;
+  return { ...(start.group === undefined ? {} : { account_group: start.group }), ...(start.isInherited ? { account_group_inherited: true } : {}) };
 }
 
 /** シークレットを入れる先。sameName は、同じ名前があれば断る列、guards は、確かめた後に組が変わっていないことの条件 */
