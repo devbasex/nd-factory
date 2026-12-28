@@ -1,6 +1,7 @@
 import { CONVERSATION_LANGUAGES, type ConversationLanguage } from "@nd-factory/contracts/values";
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { generatePath, Link, useLocation } from "react-router";
+import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { ListRow, RouteScreenProps } from "../app/operations.ts";
 import type { SelfResult } from "../app/session-client.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -23,11 +24,12 @@ import { AllowedDomainList } from "./me-allowed-domains.tsx";
 import { LocalBrowserList } from "./me-local-browsers.tsx";
 import { AuthSetupPanel, missingCount, useAuthSetup } from "./me-ndf-auth-setup.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
-import { type PluginCounts, PluginList } from "./me-plugins.tsx";
+import { PLUGIN_SECRET_VIEWS, type PluginCounts, PluginList, PluginsAndSecrets } from "./me-plugins.tsx";
 import { SecretTransfer } from "./secret-transfer.tsx";
 import type { Secret } from "./secret-parts.tsx";
 import { SecretList } from "./secrets.tsx";
 import { countItem, type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
+import { mergedTitle } from "./settings/settings-index.ts";
 import { projectNameOf } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
@@ -40,7 +42,7 @@ import { CreateTeam } from "./team-create.tsx";
 import { MyWork } from "./work/my-work.tsx";
 import { ThemePicker } from "./frame/theme-choice.tsx";
 
-// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯・配色テーマ）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・手元の Chrome（フロントの名前は「PC の Chrome」）・プラグイン・シークレット・委任（フロントの名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・ndf-home を項目に並べる
+// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯・配色テーマ）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・手元の Chrome（フロントの名前は「PC の Chrome」）・プラグインとシークレット（フィーチャートグル plugins が Off の間は「シークレット」だけ）・委任（フロントの名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・ndf-home を項目に並べる
 // （users-and-teams.md の「フロントの決まり」、web-settings.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの連携の解除（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
@@ -258,6 +260,17 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
     );
   const { reload } = user;
   const { teams } = frame;
+  const merged = mergedTitle("secrets", useContext(FeatureFlagsContext));
+  const secretsCount = (count: number) => t("settings.secrets.count", { count });
+  // まとめた行には、読めた方の件数だけを出す
+  const mergedCounts: Pick<SettingsItem, "state" | "value"> = {
+    state: (plugins?.all ?? 0) + (secrets?.length ?? 0) > 0 ? "done" : plugins === null || secrets === null ? null : "unset",
+    value:
+      [
+        ...(plugins === null ? [] : [`${t("settings.me.plugins")} ${t("settings.me.pluginsCount", { count: plugins.enabled })}`]),
+        ...(secrets === null ? [] : [`${t("settings.secrets.title")} ${secretsCount(secrets.length)}`]),
+      ].join(" ・ ") || null,
+  };
   const items: SettingsItem[] =
     row === null
       ? []
@@ -308,20 +321,21 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
             body: <LocalBrowserList {...{ client, io }} onCount={setBrowsers} />,
           },
           {
-            id: "plugins",
-            title: "settings.me.plugins",
-            ...countItem(plugins?.all ?? null, t("settings.me.pluginsNone"), () => t("settings.me.pluginsCount", { count: plugins?.enabled ?? 0 })),
-            body: <PluginList {...{ client, io }} onCount={setPlugins} />,
-          },
-          {
+            // トグルの値が後から届いてもシークレットの中身を作り直さないよう、まとめた後も同じ id にする
             id: "secrets",
-            title: "settings.secrets.title",
-            ...countItem(secrets?.length ?? null, t("settings.secrets.none"), (count) => t("settings.secrets.count", { count })),
+            ...(merged === null
+              ? { title: "settings.secrets.title", ...countItem(secrets?.length ?? null, t("settings.secrets.none"), secretsCount) }
+              : { title: merged, views: PLUGIN_SECRET_VIEWS, ...mergedCounts }),
             body: (
-              <>
-                <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} editable onList={setSecrets} />
-                <SecretTransfer {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} />
-              </>
+              <PluginsAndSecrets
+                plugins={merged === null ? null : <PluginList {...{ client, io }} onCount={setPlugins} />}
+                secrets={
+                  <>
+                    <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} editable onList={setSecrets} />
+                    <SecretTransfer {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} />
+                  </>
+                }
+              />
             ),
           },
           {
