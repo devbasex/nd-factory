@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { EDITOR_ID, containerOf, open, OTHER_SES, RELAY_URL, SES, TICKET, ago } from "./support/editor-session.ts";
 import { type LocalWorld, listOf, receive } from "./support/local-server.ts";
 import { layoutTab } from "./support/panel.ts";
-import { type FakeShells, fakeShells } from "./support/terminal-shell.ts";
+import { CAT_READY, type FakeShells, fakeShells } from "./support/terminal-shell.ts";
 
 // ターミナルパネル（docs/nd-factory/terminal-panel.md。#2978）。640 px 以上の幅で、パネルの配置の中のターミナルを見る。
 // シェルは偽（support/terminal-shell.ts）で、端末の表示・中継の運び方・配置は本物を通す
@@ -59,6 +59,11 @@ async function openShell(page: Page): Promise<void> {
 async function run(page: Page, command: string): Promise<void> {
   await page.keyboard.type(command);
   await page.keyboard.press("Enter");
+}
+/** `cat` を始め、貼り付けを確かめる形に端末が替わるまで待つ。替わる前に貼ると、その文字が cat の行に残る */
+async function runCat(page: Page): Promise<void> {
+  await run(page, "cat");
+  await expect(rows(page)).toContainText(CAT_READY);
 }
 /** 「⋯」から、選んでいるタブを別のペインへ動かす */
 async function moveTo(page: Page, pane: "main" | "sub" | "terminal"): Promise<void> {
@@ -185,12 +190,8 @@ test("複数行の貼り付けは、すぐ走りうるときだけパネルの�
   await expect(rows(page)).toContainText("echo 2");
   await expect(band).toHaveCount(0);
   await page.keyboard.press("Enter");
-  await run(page, "cat");
-  // 1 行に折れた端末でも、cat が受ける形に替わるのを待つ
-  await expect.poll(async () => {
-    await paste(page, "あ\nい\nう");
-    return await band.count();
-  }).toBe(1);
+  await runCat(page);
+  await paste(page, "あ\nい\nう");
   await expect(band).toContainText("3 行を貼り付けます。改行ごとに実行されます");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await band.getByRole("button", { name: "1 行にする" }).click();
@@ -271,11 +272,8 @@ const SCENES: Readonly<Record<string, { state?: string; replies?: Record<string,
   paste: {
     go: async (page) => {
       await openShell(page);
-      await run(page, "cat");
-      await expect.poll(async () => {
-        await paste(page, "a\nb\nc");
-        return await panel(page).locator(".nd-terminal-paste").count();
-      }).toBe(1);
+      await runCat(page);
+      await paste(page, "a\nb\nc");
     },
     says: "3 行を貼り付けます",
   },
