@@ -1,0 +1,9 @@
+{
+  "order": 230,
+  "description": "受信が途絶えた PC の診断の案内と、出力をセッションへ渡す欄（docs/nd-factory/pc-diagnosis.md の「フロントの案内」）。PC で打つ `nd-runtime diagnose` は、Off でも使える",
+  "descriptionKey": "feature_flag.pc_diagnosis_guide",
+  "defaultValue": true,
+  "kind": "release",
+  "removeBy": "2027-03-28",
+  "issue": "#3028"
+}

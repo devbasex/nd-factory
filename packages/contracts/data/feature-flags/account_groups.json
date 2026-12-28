@@ -1,5 +1,5 @@
 {
-  "order": 230,
+  "order": 240,
   "description": "アカウントグループ（docs/nd-factory/work-teams.md）。足す・名前を変える・消す操作と、シークレットを入れるグループを選ぶ操作。取り違えない判定は、このトグルを見ない",
   "descriptionKey": "feature_flag.account_groups",
   "defaultValue": false,

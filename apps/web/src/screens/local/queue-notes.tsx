@@ -1,5 +1,6 @@
 import { ndfListsQueuedRuns, supervisorStatusUnreadable } from "@nd-factory/contracts/ndf-run";
 import { useI18n } from "../../i18n/context.ts";
+import { StatusBadge } from "../../ui/status-badge.tsx";
 import { OrderAskDialog, type QueueOrdering } from "./queue-order.tsx";
 import { idleReasons, movingEntries, type QueueEntry, type QueueView, type SessionQueue, type StateLabel } from "./queue-view.ts";
 
@@ -28,6 +29,23 @@ function IdleNote({ reasons }: { reasons: readonly StateLabel[] }) {
     </p>
   );
 }
+
+/** セッションの一時停止中であることと、値が止めた時点のものであること（docs/nd-factory/session-pause.md の「フロント」） */
+export function FrozenNote() {
+  const { t } = useI18n();
+  return (
+    <>
+      <StatusBadge tone="paused" labelKey="local.list.state.paused" /> <span className="nd-note">{t("local.queue.frozen")}</span>
+    </>
+  );
+}
+
+/** 上の知らせの、進捗のパネルと実行の詳細の頭に置く 1 行 */
+export const FrozenLine = () => (
+  <p role="status" data-part="queue-frozen">
+    <FrozenNote />
+  </p>
+);
 
 /** 知らせを決める、キューとコンテナの様子。beforeResume は、再開した後の値がまだ届いていないか */
 type QueueState = { queue: SessionQueue; halted: boolean; beforeResume: boolean };

@@ -58,6 +58,8 @@ export type SaasOwnerHooks = {
 export type UserModuleDeps = {
   readonly cognito: CognitoAdmin;
   readonly beginnerModeOn?: (userId: Id<"usr">) => Promise<boolean>;
+  /** 持ち主のマシンの接続へ、すぐハートビートを送るよう知らせる。無ければ、次のハートビートで伝わる */
+  readonly wakeOwner?: (db: Db, userId: Id<"usr">) => Promise<void>;
   readonly clock: Clock;
   readonly config: UserModuleConfig;
   readonly link: LinkPorts;

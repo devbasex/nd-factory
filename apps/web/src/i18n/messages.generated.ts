@@ -7,6 +7,7 @@ import enCommonFrame from "./messages/en/common/frame.json";
 import enCommonInstantSave from "./messages/en/common/instant-save.json";
 import enCommonMachines from "./messages/en/common/machines.json";
 import enCommonOrganizers from "./messages/en/common/organizers.json";
+import enCommonPcDiagnosis from "./messages/en/common/pc-diagnosis.json";
 import enCommonProject from "./messages/en/common/project.json";
 import enCommonReport from "./messages/en/common/report.json";
 import enCommonRequests from "./messages/en/common/requests.json";
@@ -82,6 +83,7 @@ import jaCommonFrame from "./messages/ja/common/frame.json";
 import jaCommonInstantSave from "./messages/ja/common/instant-save.json";
 import jaCommonMachines from "./messages/ja/common/machines.json";
 import jaCommonOrganizers from "./messages/ja/common/organizers.json";
+import jaCommonPcDiagnosis from "./messages/ja/common/pc-diagnosis.json";
 import jaCommonProject from "./messages/ja/common/project.json";
 import jaCommonReport from "./messages/ja/common/report.json";
 import jaCommonRequests from "./messages/ja/common/requests.json";
@@ -159,6 +161,7 @@ export const en = {
   ...enCommonInstantSave,
   ...enCommonMachines,
   ...enCommonOrganizers,
+  ...enCommonPcDiagnosis,
   ...enCommonProject,
   ...enCommonReport,
   ...enCommonRequests,
@@ -342,6 +345,7 @@ export const ja = {
   ...jaCommonInstantSave,
   ...jaCommonMachines,
   ...jaCommonOrganizers,
+  ...jaCommonPcDiagnosis,
   ...jaCommonProject,
   ...jaCommonReport,
   ...jaCommonRequests,

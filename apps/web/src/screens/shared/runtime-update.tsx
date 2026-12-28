@@ -63,6 +63,8 @@ type Props<R extends RouteId> = {
   steps: ReactNode;
   // 枠の一覧の帯。自分で読み直しているページなのでここでは読み直さず、急がない更新（まだ最小の版を満たす）は勧めない
   band?: boolean;
+  // 受信が途絶えた PC の文に添える部品
+  offlineHelp?: ReactNode;
 };
 
 // 帯は、自動の更新がすぐ入れる版まで勧めない
@@ -124,11 +126,12 @@ function UpdateButton<R extends RouteId>({ machine, client, io, returnTo, reload
 
 /** マシンの状態の文言と、nd ランタイムの更新。休止中の知らせには「戻す」を添える（R19 の動作環境は、状態の行が出すので除く）。更新の部品が手を出さないときだけ、版の文言に更新の手順を添える */
 export function MachineAlerts<R extends RouteId>(props: Props<R>) {
-  const { machine, steps, band = false } = props;
+  const { machine, steps, band = false, offlineHelp = null } = props;
   const update = machine.runtime_update ?? null;
   const handled = update !== null && (update.available_version !== null || stageOf(update.state) !== null);
   const actionOf = (notice: MachineNotice) => {
     if (notice.kind === "rest") return <RestBack {...props} />;
+    if (notice.kind === "offline") return offlineHelp;
     return notice.steps === true && !(notice.kind === "outdated" && handled) ? steps : null;
   };
   return (

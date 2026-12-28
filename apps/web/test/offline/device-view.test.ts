@@ -217,6 +217,31 @@ describe("フロントと端末のデータ", () => {
     t.db.close();
   });
 
+  it("そろえ方の回の途中に押した件も、その回が終わったら 30 秒を待たずに送る", async () => {
+    const t = await setup();
+    let reached = () => {};
+    const reading = new Promise<void>((resolve) => (reached = resolve));
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    // 送る件を決めた後の、ページの読み直しの所で回を止める
+    vi.spyOn(t.deps.readers, "screen").mockImplementationOnce(async () => {
+      reached();
+      await released;
+      return { kind: "ok", snapshots: [], missing: [] };
+    });
+    const stop = t.view.start();
+    await reading;
+    await t.view.press(t.draft("n-1", "notices.mark_read"));
+    await t.view.press(t.draft("n-2", "notices.mark_read"));
+    expect(t.writes()).toHaveLength(0);
+    release();
+    await t.view.idle();
+    expect(t.writes().map((r) => r.items[0]?.["id"])).toEqual(["n-1", "n-2"]);
+    expect(await t.db.count("outbox")).toBe(0);
+    stop();
+    t.db.close();
+  });
+
   it("API の Date を一度も受けていない端末で押した確定待ちは、送らずに期限切れの保留にする", async () => {
     const t = await setup({ apiTime: null });
     const stop = t.view.start();

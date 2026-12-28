@@ -31,7 +31,7 @@ import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "..
 import { createConnectedSessionReader, createDeveloperConnectionReader } from "../modules/local/browser-connections.ts";
 import { createMissionReader } from "../modules/local/mission-tokens.ts";
 import { isMissionClosedItem } from "../modules/local/missions.ts";
-import { createConnectionApi } from "../modules/local/wake.ts";
+import { createConnectionApi, wakeMachines } from "../modules/local/wake.ts";
 import type { EditorAccess } from "../modules/local/editors.ts";
 import { closeChromeLinks, closeLoginLinks, type LinkClosing, withDeveloperLinksClosed } from "../modules/local/relay-links.ts";
 import { createEditorStore } from "@nd-factory/core/editor-tickets";
@@ -531,6 +531,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       {
         cognito: cognitoAdmin,
         beginnerModeOn: (userId) => flags.isOn("guide.beginner_mode", userId),
+        wakeOwner: async (on, userId) => void (await wakeMachines(localDeps, on, userId)),
         clock,
         config: settings?.config ?? CLOSED_CONFIG,
         link,

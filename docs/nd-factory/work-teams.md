@@ -232,7 +232,7 @@ Skill とプラグインは分けず、どれを選んでいても同じもの�
 | --- | --- |
 | `account_groups.list`・`create`・`update`・`delete`（新しい操作） | 本人のものだけを扱う。消せるのは、シークレットも接続も入っていない、追加したものだけ。中身があれば 409 `account_group_in_use`（`api-fn` は表 `connectors` を引くだけの権限を持つ）。消して 1 つに戻るときは、同じ名前のシークレットが残っていないことも条件にする（409 `name_taken`） |
 | `secrets.create`・`update`・`list`、コネクタをつなぐ・一覧・変える操作（#2417 で作る） | `account_group` |
-| `session_secrets.list`（始める前の一覧） | `account_group`。選んだもので始めたときに渡るものを返す |
+| `session_secrets.list`（始める前の一覧） | `account_group`。選んだもので始めたときに渡るものを返す。省くと、本人には選ばずに始めたときのもの、ミッションのセッションの AI にはそのセッションのものを返す。委任が指すと 404 にし、分けていることを見せない |
 | `session_containers.create`・`consultations.create` | `account_group` |
 
 2 つ以上の人が指定を省いたときは、次のとおりにする。
@@ -251,7 +251,7 @@ Skill とプラグインは分けず、どれを選んでいても同じもの�
 
 - 本人のシークレットの一覧・変更・削除・[接続の確認](mission-scenarios.md#接続の確認)・[今の設定](detail/api.md#今の設定) で、別のグループのものは、無いものと同じに扱う
 - 登録は、指定を省いてもそのセッションのものに入る。選ばずに始めたセッションからは、登録できない（404）
-- 別のグループか「どのグループでも使う」へ移す変更は、[案](#今の-2-つの決まりとの両立) にする作りができるまで 404 で断る。無いグループを指したときと同じ応答なので、ほかのグループが在ることは分からない
+- 別のグループか「どのグループでも使う」へ移す変更は、[案](#今の-2-つの決まりとの両立) にする作りができるまで 404 で断る。無いグループを指したときと同じ応答なので、ほかのグループが在ることは分からない。「どのグループでも使う」から自分のセッションのものへ絞る変更は、届く先が減るので通す
 - [開発者モード](local-browser.md#開発者モード) の接続は、本人の操作として扱う
 
 ## 取り違えない守り
@@ -261,7 +261,7 @@ Skill とプラグインは分けず、どれを選んでいても同じもの�
 **決まりは 1 つである。** 本人のシークレットと接続は、その `account_group` が、セッションの行に書いたものと同じか、`any` のときだけ使える。`none` のセッションと、消したアカウントグループのセッションには、`any` の分だけを渡す。いくつ持っているかは、判定に使わない。
 
 - **始めた後は、使うアカウントグループを変えられない。** 変える操作を作らない。変えられると、前の値が会話とプロセスに残ったまま、次の鍵が渡る。別の相手の仕事は、別のセッションで始める
-- 判定は 1 つの関数（`apps/api/src/modules/secrets/account-groups.ts` の `usableInGroup`）にし、次の 2 か所から使う（Value 13）。シークレットは `apps/api/src/modules/secrets/delivery.ts` の `readSessionSecrets` と `accountSecretRows`、コネクタは `apps/api/src/modules/local/connector-proofs.ts` の `readUsableConnector` である
+- 判定は 1 つの関数（`apps/api/src/modules/secrets/account-groups.ts` の `usableInGroup`）にし、次の 2 か所から使う（Value 13）。シークレットは `apps/api/src/modules/secrets/delivery.ts` の `readSessionSecrets` と `accountSecretRows`、コネクタは `apps/api/src/modules/local/connector-proofs.ts` の `readUsableConnector` である。ミッションのセッションの AI に見せるシークレットも、同じ関数で絞る（`account-group-choices.ts` の `visibleToCaller`）
 - 消したかどうかは、アカウントグループの行を呼び出しのたびに読んで見る。読むのは、追加したもので始めたセッションだけで、鍵や接続の行と並べて読む
 - 1 つのセッションに渡すものが決まっていない所は、次のように見る。始める前の一覧と、選ばずに始めるときは、行に追加したものがあれば `none`。シークレットの接続の確認は、そのシークレットと同じアカウントグループ。無くした PC の値を替えるための名前は、移した値も残っているので絞らない
 - 今の守り（席・割り当て・渡すプロジェクト・チームの上限）は、どれもそのまま残し、その上に足す

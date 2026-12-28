@@ -1,6 +1,6 @@
 import { expect, type Page, type Request, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
-import { receive } from "./support/local-server.ts";
+import { listOf, newWorld, pushLines, receive, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { SELF, signIn, stubNetwork } from "./support/network.ts";
 
 // 進め方（ビギナーモードと通常モード。#1706、docs/nd-factory/beginner-mode.md の「選び方と切り替え」「フィーチャートグル」）。
@@ -84,4 +84,29 @@ test("トグルが Off なら、進め方の欄を出さず、ほかの欄の保
     .toBe(1);
   expect(account.updates[0]).not.toHaveProperty("guide_mode");
   expect(account.mode).toBe("beginner");
+});
+
+test("進め方の欄に、AI の文が次に送る発言から変わることを、幅に収めて出す", async ({ page }) => {
+  await openGeneral(page, newAccount(true));
+  const help = guide(page).getByText("AI の文は、次に送る発言から変わります");
+  await help.scrollIntoViewIfNeeded();
+  await expect(help).toBeVisible();
+  expect(await guide(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test("会話の途中で切り替えても会話は続き、hook が Claude へ渡した知らせは、会話の文として出さない（#1709）", async ({ page }) => {
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  const world = newWorld({ session: sessionRow() });
+  const news = "nd-factory: 利用者が、進め方をビギナーモードに変えた。";
+  world.replies["local_inputs.list"] = listOf([]);
+  pushLines(world, [
+    JSON.stringify({ type: "user", uuid: "u-1", timestamp: "2026-12-28T00:00:01.000Z", message: { role: "user", content: "ログインの続きを進めて" } }),
+    JSON.stringify({ type: "attachment", uuid: "h-1", timestamp: "2026-12-28T00:00:02.000Z", attachment: { type: "hook_additional_context", hookEvent: "UserPromptSubmit", content: [news] } }),
+    JSON.stringify({ type: "assistant", uuid: "a-1", timestamp: "2026-12-28T00:00:03.000Z", message: { id: "msg-1", role: "assistant", model: "example-model", content: [{ type: "text", text: "変更の提案（プルリクエスト）を作ります。" }] } }),
+  ]);
+  await serveLocal(page, world);
+  await signIn(page, urlOf());
+  await expect(page.getByText("ログインの続きを進めて")).toBeVisible();
+  await expect(page.getByText("変更の提案（プルリクエスト）を作ります。")).toBeVisible();
+  await expect(page.getByText(news)).toHaveCount(0);
 });

@@ -103,6 +103,8 @@ export type SyncDeps = {
 export type Sync = {
   start(): () => void;
   runOnce(): Promise<RoundReport>;
+  // ほかの回が通していれば、終わるのを待ってから通す。待っている間に重ねて呼んだ分は、同じ 1 回にまとめる
+  runAfter(): Promise<RoundReport>;
   // フロントの読み出しを送る前に呼ぶ。端末のデータの持ち主が無ければ null
   begin(): Promise<ReadTicket | null>;
   // begin の後に送った読み出しの結果を、段 3〜5 と同じ処理で写しに置き、共有ロックの中で表示を判定して show を呼ぶ
@@ -418,7 +420,7 @@ function createEntrances(d: SyncDeps, { refresh }: Scope, { holdProject, applyRe
 }
 
 // 段 1〜4 を順に打つ 1 回。1 つのタブだけが錠を取って打つ
-function createRounds(d: SyncDeps, scope: Scope, { replace, reload }: Snapshots): Pick<Sync, "runOnce"> {
+function createRounds(d: SyncDeps, scope: Scope, { replace, reload }: Snapshots): Pick<Sync, "runOnce" | "runAfter"> {
   const { guardOf, refresh } = scope;
   const stage1 = createStage1(d, scope);
 
@@ -481,32 +483,44 @@ function createRounds(d: SyncDeps, scope: Scope, { replace, reload }: Snapshots)
     }
   }
 
-  const runOnce = (): Promise<RoundReport> =>
-    navigator.locks.request(SYNC_LOCK, { ifAvailable: true }, async (lock): Promise<RoundReport> => {
-      if (lock === null) return { kind: "busy" };
-      const owner = d.owner();
-      if (owner === null) return { kind: "no-owner" };
-      if (owner.flagged()) return { kind: "flagged" };
-      if (await dropUnreadableAuthz(d.db, owner)) {
-        d.log.warn("見られる対象の記録を読めないため、記録と写しを消した");
-        d.notify();
-      }
-      if (!d.connectivity.online()) return { kind: "offline" };
-      if ((await prepareGuard(d.db, owner)) === null) return { kind: "no-owner" };
-      try {
-        return await run(owner);
-      } finally {
-        d.onRound?.();
-      }
-    });
+  // 錠を取った後に通す
+  async function locked(): Promise<RoundReport> {
+    const owner = d.owner();
+    if (owner === null) return { kind: "no-owner" };
+    if (owner.flagged()) return { kind: "flagged" };
+    if (await dropUnreadableAuthz(d.db, owner)) {
+      d.log.warn("見られる対象の記録を読めないため、記録と写しを消した");
+      d.notify();
+    }
+    if (!d.connectivity.online()) return { kind: "offline" };
+    if ((await prepareGuard(d.db, owner)) === null) return { kind: "no-owner" };
+    try {
+      return await run(owner);
+    } finally {
+      d.onRound?.();
+    }
+  }
 
-  return { runOnce };
+  const runOnce = (): Promise<RoundReport> =>
+    navigator.locks.request(SYNC_LOCK, { ifAvailable: true }, async (lock): Promise<RoundReport> => (lock === null ? { kind: "busy" } : locked()));
+
+  let waiting: Promise<RoundReport> | null = null;
+  const runAfter = (): Promise<RoundReport> => {
+    waiting ??= navigator.locks.request(SYNC_LOCK, async (): Promise<RoundReport> => {
+      // ここから先に足した件はこの回に入らないことがあるので、次に呼ばれたら新しく待つ
+      waiting = null;
+      return locked();
+    });
+    return waiting;
+  };
+
+  return { runOnce, runAfter };
 }
 
 export function createSync(d: SyncDeps): Sync {
   const scope = createScope(d);
   const snapshots = createSnapshots(d, scope);
-  const { runOnce } = createRounds(d, scope, snapshots);
+  const { runOnce, runAfter } = createRounds(d, scope, snapshots);
 
   let running: Promise<void> = Promise.resolve();
   const tick = () => {
@@ -519,6 +533,7 @@ export function createSync(d: SyncDeps): Sync {
 
   return {
     runOnce,
+    runAfter,
     ...createEntrances(d, scope, snapshots),
     idle: () => running,
     start() {
