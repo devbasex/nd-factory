@@ -16,11 +16,17 @@ export class RpcRefusal extends Error {
   }
 }
 
-/** 相手が時間内に答えなかった */
-export class RpcTimeout extends Error {}
+/** 答えを受けられなかった。`timed_out` は時間切れ、`closed` は通り道が閉じた */
+export class RpcUnanswered extends Error {
+  readonly reason: "timed_out" | "closed";
+  constructor(reason: "timed_out" | "closed") {
+    super(reason === "closed" ? "通り道が閉じています" : "相手が時間内に答えませんでした");
+    this.reason = reason;
+  }
+}
 
 export type RpcPeer = {
-  /** 相手に頼み、答えを待つ。断られた・時間切れ・通り道が閉じたときは投げる */
+  /** 相手に頼み、答えを待つ。断られたら `RpcRefusal`、時間切れか通り道が閉じたら `RpcUnanswered` を投げる */
   request(method: string, params: unknown, timeoutMs: number): Promise<unknown>;
   close(): void;
   /** 通り道が閉じた（相手が終わった・`close`・読めない行） */
@@ -39,7 +45,7 @@ export function createRpcPeer(input: Readable, output: Writable, handle: (method
   const close = (): void => {
     if (!open) return;
     open = false;
-    for (const { reject } of pending.values()) reject(new Error("通り道が閉じました"));
+    for (const { reject } of pending.values()) reject(new RpcUnanswered("closed"));
     pending.clear();
     input.off("data", onData);
     output.end();
@@ -102,14 +108,14 @@ export function createRpcPeer(input: Readable, output: Writable, handle: (method
 
   return {
     request: async (method, params, timeoutMs) => {
-      if (!open) throw new Error("通り道が閉じています");
+      if (!open) throw new RpcUnanswered("closed");
       const id = nextId;
       nextId += 1;
       let timer: NodeJS.Timeout | undefined;
       try {
         return await new Promise<unknown>((resolve, reject) => {
           pending.set(id, { resolve, reject });
-          timer = setTimeout(() => reject(new RpcTimeout("相手が時間内に答えませんでした")), timeoutMs);
+          timer = setTimeout(() => reject(new RpcUnanswered("timed_out")), timeoutMs);
           send({ jsonrpc: "2.0", id, method, params });
         });
       } finally {

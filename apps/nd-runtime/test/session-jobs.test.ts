@@ -1,16 +1,17 @@
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
-import type { Readable, Writable } from "node:stream";
-import { CHANNEL_PROTOCOL, SESSION_JOBS, type SessionJobs } from "@nd-factory/contracts/runtime-channel";
+import { CHANNEL_PROTOCOL, RPC_ERROR, SESSION_JOBS, type SessionJobs } from "@nd-factory/contracts/runtime-channel";
+import { queueFacts } from "@nd-factory/contracts/runtime-channel/queues";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import type { CommandRunner } from "../src/command.ts";
 import { createRuntimeContainer, type RuntimeContainer } from "../src/runtime-container.ts";
 import { sessionNames } from "../src/session-containers.ts";
 import { delegateJobs } from "../src/session-jobs.ts";
+import { newIssueFacts } from "../src/session-queues.ts";
 import { sha256Hex } from "../src/tail.ts";
-import { type FakePartDocker, fakePartDocker, noOperationTargets, speaking } from "./fixtures/runtime-container.ts";
+import { type FakePartDocker, fakePartDocker, noOperationTargets, replying, speaking } from "./fixtures/runtime-container.ts";
 import { localJobs } from "./fixtures/session-jobs.ts";
 import { MACHINE_ID } from "./support.ts";
 
@@ -40,6 +41,7 @@ let root: string;
 let part: FakePartDocker;
 let container: RuntimeContainer;
 let logs: string[];
+let written: Record<string, unknown>[];
 /** 本体が直に打ったコマンド（前の実装） */
 let direct: string[][];
 /** セッションのコンテナの中で、決めた操作から打ったコマンド */
@@ -54,7 +56,7 @@ beforeEach(async () => {
   await mkdir(join(root, "nd-relay"));
   part = fakePartDocker(join(root, "nd-relay"));
   part.containers.set(CONTAINER, { running: true, labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.role": "session" }, image: "x" });
-  [logs, direct, operated, beforeExec] = [[], [], [], () => undefined];
+  [logs, written, direct, operated, beforeExec] = [[], [], [], [], () => undefined];
   const docker: CommandRunner = async (args) => {
     if (args[0] !== "exec" || !args.includes(`id-${CONTAINER}`)) return await part.run(args);
     operated.push([...args]);
@@ -75,7 +77,10 @@ beforeEach(async () => {
     removeCollector: async () => undefined,
     restoreCollector: async () => void logs.push("collector_restored"),
     now: () => NOW,
-    log: (kind) => void logs.push(kind),
+    log: (kind, fields) => {
+      logs.push(kind);
+      written.push({ kind, ...fields });
+    },
   });
   local = localJobs((_id, command) => async (args) => {
     direct.push([command, ...args]);
@@ -143,16 +148,7 @@ describe("前の実装へ戻る", () => {
   });
 
   it("名乗った仕事だけをコンテナの部分に任せ、名乗らない仕事は本体の中の実装で行う", async () => {
-    const collected = { op: "collect", containers: [], sessions: [], statuses: [], reads: [], questions: [], messages: [] };
-    const answering = (jobsOf: readonly string[]) => async ({ stdin, stdout, scriptPath }: { stdin: Readable; stdout: Writable; scriptPath: string }): Promise<void> => {
-      const params = { sha256: sha256Hex(await readFile(scriptPath, "utf8")), protocol: CHANNEL_PROTOCOL, jobs: jobsOf };
-      stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "hello", params })}\n`);
-      for await (const line of createInterface({ input: stdin })) {
-        const { id, method } = JSON.parse(line) as { id: number; method?: string };
-        if (method !== undefined) stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result: method === "collect" ? collected : false })}\n`);
-      }
-    };
-    part.agent = answering(["terminal_awaits_choice", "a_job_of_later"]);
+    part.agent = replying(["terminal_awaits_choice", "a_job_of_later"], (method) => (method === "collect" ? undefined : { result: false }));
     await open();
     // 本体の中の実装なら真を返す
     expect(await jobs.terminal_awaits_choice({ session_id: SESSION, role: "organizer" })).toBe(false);
@@ -176,21 +172,110 @@ describe("前の実装へ戻る", () => {
     expect(direct).toEqual([]);
   });
 
-  it("仕事に違う形で答え続けるコンテナの部分は、3 回で止めて収集コンテナへ戻し、仕事は本体で行う", async () => {
-    // 最初の仕事（空の収集）には答え、セッションの仕事には同じ形で答える
-    const empty = { op: "collect", containers: [], sessions: [], statuses: [], reads: [], questions: [], messages: [] };
-    part.agent = speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: CHANNEL_PROTOCOL, jobs: Object.keys(SESSION_JOBS) } }], sha256Hex, empty);
+});
+
+describe("仕事が失敗しても、通り道を閉じない", () => {
+  const ALL = Object.keys(SESSION_JOBS);
+  /** 頼まれた仕事の名前 */
+  let asked: string[];
+  /** 仕事には `answer` を返し、生きているかの確かめには `alive` のときだけ断って答える */
+  const agentOf = (answer: Parameters<typeof replying>[1], alive = true) => {
+    asked = [];
+    return replying(ALL, (method) => {
+      asked.push(method);
+      if (method === "collect") return undefined;
+      return method === "ping" ? (alive ? { error: { code: RPC_ERROR.methodNotFound, message: "知らない頼みです" } } : undefined) : answer(method);
+    });
+  };
+  const failed = () => written.filter(({ kind }) => kind === "runtime_container_job_failed").map(({ kind: _, ...fields }) => fields);
+  afterEach(() => void vi.useRealTimers());
+
+  it.each([
+    ["断られ", { error: { code: RPC_ERROR.internal, message: "行えませんでした" } }, { reason: "refused" }],
+    ["違う形で答えられ", { result: "秘密の値" }, { reason: "wrong_shape", fields: ["(root)"] }],
+  ])("何度%sても、その回だけ本体で行い、収集とほかの仕事を続ける", async (_, answer, logged) => {
+    part.agent = agentOf((method) => (method === "terminal_awaits_choice" ? answer : { result: "trust" }));
     await open();
-    for (let i = 0; i < 3; i += 1) {
-      await container.keep();
+    for (let i = 0; i < 5; i += 1) {
       expect(await jobs.terminal_awaits_choice({ session_id: SESSION, role: "organizer" })).toBe(true);
-      await vi.waitFor(() => expect(container.open()).toBe(false));
+      await container.keep();
     }
-    await container.keep();
-    expect(container.open()).toBe(false);
-    expect(logs.filter((kind) => kind === "runtime_container_job_failed")).toHaveLength(3);
-    expect(logs).toEqual(expect.arrayContaining(["runtime_container_stopped", "collector_restored"]));
-    expect(part.containers.has(CONTAINER)).toBe(true);
+    expect(direct).toHaveLength(5);
+    expect(asked.filter((method) => method === "terminal_awaits_choice")).toHaveLength(5);
+    expect(failed()).toEqual(Array.from({ length: 5 }, () => ({ job: "terminal_awaits_choice", ...logged })));
+    expect(container.open()).toBe(true);
+    expect(await container.collect({ op: "collect", cursors: [], max_bytes: 1 })).toMatchObject({ op: "collect" });
+    // ほかの仕事は、コンテナの部分が答える
     expect(await jobs.settle_terminal({ session_id: SESSION, role: "organizer" })).toBe("trust");
+    expect(direct).toHaveLength(5);
+    expect(logs).not.toContain("runtime_container_failed");
+  });
+
+  it("くり返すと二重に効く仕事は、断られても本体でやり直さず、分からないと返す", async () => {
+    part.agent = agentOf(() => ({ error: { code: RPC_ERROR.internal, message: "行えませんでした" } }));
+    await open();
+    expect(await jobs.type_command({ ...CONVERSATION, line: "/compact" })).toBe("half");
+    expect(direct).toEqual([]);
+    expect(container.open()).toBe(true);
+  });
+
+  it("形が違うときは、合わなかった項目の名前だけを残し、Map のキーと値を残さない", async () => {
+    part.agent = agentOf(() => ({ result: { queue: null, facts: { ...z.encode(queueFacts, newIssueFacts()), origins: [["/work/himitsu", 5]], later: "himitsu" }, problems: [] } }));
+    await open();
+    await container.work("read_queue", { session_id: SESSION, now: NOW, facts: newIssueFacts(), viewed: null }).catch(() => undefined);
+    const [line] = failed();
+    expect(line).toMatchObject({ job: "read_queue", reason: "wrong_shape" });
+    expect(line!["fields"]).toEqual(expect.arrayContaining(["facts.origins.*", "facts.later"]));
+    expect(JSON.stringify(line)).not.toContain("himitsu");
+  });
+
+  it("会話の収集の答えの形が違うときも、合わなかった項目の名前を残し、通り道を閉じない", async () => {
+    await open();
+    let collects = 0;
+    part.agent = replying(ALL, (method) => {
+      if (method !== "collect") return { result: null };
+      collects += 1;
+      // 1 回目は、通り道を開くときの最初の仕事
+      return collects === 1 ? undefined : { result: { op: "collect", containers: "himitsu" } };
+    });
+    part.cut();
+    await vi.waitFor(() => expect(container.open()).toBe(false));
+    await container.keep();
+    await expect(container.collect({ op: "collect", cursors: [], max_bytes: 1 })).rejects.toThrow();
+    const [line] = failed();
+    expect(line).toMatchObject({ job: "collect", reason: "wrong_shape" });
+    expect(line!["fields"]).toEqual(expect.arrayContaining(["containers"]));
+    expect(JSON.stringify(line)).not.toContain("himitsu");
+    expect(container.open()).toBe(true);
+  });
+
+  it.each([
+    ["生きていれば、通り道を閉じない", true],
+    ["応えなければ、通り道を閉じて開き直す", false],
+  ])("時間切れのときは本体で行う。相手が%s", async (_, alive) => {
+    part.agent = agentOf(() => undefined, alive);
+    await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const choice = jobs.settle_terminal({ session_id: SESSION, role: "organizer" });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(await choice).toBe("trust");
+    expect(direct).toHaveLength(1);
+    expect(failed()).toEqual([{ job: "settle_terminal", reason: "timed_out" }]);
+    // 後から頼んだ収集が返れば、確かめの頼みは相手に届き、答えがあれば返っている
+    await container.collect({ op: "collect", cursors: [], max_bytes: 1 });
+    expect(asked).toContain("ping");
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(container.open()).toBe(alive);
+    vi.useRealTimers();
+    await container.keep();
+    expect(container.open()).toBe(true);
+    expect(logs.filter((kind) => kind === "runtime_container_opened")).toHaveLength(alive ? 1 : 2);
+  });
+
+  it("途中で切れた仕事は、切れたと記録する", async () => {
+    await open();
+    beforeExec = () => part.cut();
+    await jobs.settle_terminal({ session_id: SESSION, role: "organizer" });
+    expect(failed()).toEqual([{ job: "settle_terminal", reason: "closed" }]);
   });
 });
