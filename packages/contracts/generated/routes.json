@@ -113,6 +113,34 @@
 
 {
 "method": "POST",
+"path": "/v1/plugins/list",
+"operation": "plugins.list",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/plugins/create",
+"operation": "plugins.create",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/plugins/update",
+"operation": "plugins.update",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/plugins/delete",
+"operation": "plugins.delete",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/teams/list",
 "operation": "teams.list",
 "endpoint": "user"

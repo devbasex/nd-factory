@@ -33,6 +33,7 @@ import { SECRET_TRANSFER_OPERATIONS, SECRET_TRANSFERS_HIDDEN_FROM_DELEGATION } f
 export { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
 import { SETTING_PLAN_OPERATIONS, SETTING_PLANS_HIDDEN_FROM_DELEGATION } from "./setting-proposals.ts";
 import { SETTINGS_BACKUP_OPERATIONS, SETTINGS_BACKUPS_HIDDEN_FROM_DELEGATION } from "./settings-backups.ts";
+import { PLUGIN_OPERATIONS } from "./plugins.ts";
 import { PROJECT_OPERATIONS } from "./projects.ts";
 import { SECRET_OPERATIONS } from "./secrets.ts";
 
@@ -49,6 +50,7 @@ export const OPERATIONS = [
   ...USER_OPERATIONS,
   ...ALLOWED_DOMAIN_OPERATIONS,
   ...LOCAL_BROWSER_OPERATIONS,
+  ...PLUGIN_OPERATIONS,
   ...TEAM_OPERATIONS,
   ...PROJECT_OPERATIONS,
   ...DOCUMENT_OPERATIONS,

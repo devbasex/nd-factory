@@ -4,7 +4,7 @@ import { ID_KINDS, UUID_V7_PATTERN } from "@nd-factory/contracts/ids";
 import { REASON_CODE } from "@nd-factory/contracts/reasons";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { auditCodec, type AuditBrowser, type AuditConnector, type AuditContextExtension, type AuditGithub, type AuditPlacedPlugins, type AuditRow, type AuditSaasChange, type AuditSetting } from "@nd-factory/contracts/rows/audit";
+import { auditCodec, type AuditBrowser, type AuditConnector, type AuditContextExtension, type AuditGithub, type AuditPlacedPlugins, type AuditPlugin, type AuditRow, type AuditSaasChange, type AuditSetting } from "@nd-factory/contracts/rows/audit";
 import { developerAgentOf, developerMarkOf, type Principal } from "./auth/authenticate.ts";
 import type { Clock } from "./clock.ts";
 import { putIfAbsent, WriteSpecError, writeAtomically, WriteUnavailableError, type TransactItem } from "./conditional-write.ts";
@@ -70,6 +70,8 @@ export type AuditEntry = {
   readonly connector?: AuditConnector;
   // セッションに置いたプラグインの報告を受けた記録だけが持つ
   readonly placedPlugins?: AuditPlacedPlugins;
+  // プラグインを足したか更新した要素だけが持つ
+  readonly plugin?: AuditPlugin;
   // 専用の操作を持たない機能を使った記録だけが持つ
   readonly feature?: FeatureFlagName;
   // SaaS 管理の変更。持つ行は区切り SAAS に置く
@@ -180,6 +182,7 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     ...(entry.contextExtension === undefined ? {} : { context_extension: entry.contextExtension }),
     ...(entry.connector === undefined ? {} : { connector: entry.connector }),
     ...(entry.placedPlugins === undefined ? {} : { placed_plugins: entry.placedPlugins }),
+    ...(entry.plugin === undefined ? {} : { plugin: entry.plugin }),
     ...(entry.feature === undefined ? {} : { feature: entry.feature }),
     ...(entry.saas === undefined || entry.saas.length === 0 ? {} : { saas: entry.saas }),
     result: {

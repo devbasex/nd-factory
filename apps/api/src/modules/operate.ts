@@ -32,6 +32,7 @@ export function createOperate(deps: { readonly scope: ScopeReader; readonly stag
 /** 本人として操作のハンドラーを呼ぶときの文脈。人の要求を持たないので、外へ働きかける直前の要求元の照合（checkRequester）は通さない */
 export const humanContextOf = (db: Db, clock: Clock, userId: Id<"usr">): HandlerContext => ({
   principal: { kind: "human", userId, cognitoSub: "", sessionId: "", boundAuthTime: "", authTime: 0 },
+  channel: "screen",
   authz: { decision: "allow", projectId: null, role: null },
   clock,
   db,
