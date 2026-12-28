@@ -120,7 +120,7 @@
     "message_history": "Open the system message history",
     "terminal_panel": "Open a shell in the session container from the terminal panel",
     "local_environment": "Run the app under development in a local environment on your PC and open it",
-    "machine_detach": "Detach a lost or broken machine from the web app",
+    "machine_detach": "Detach a machine from the web app",
     "session_pause": "Pause a session and continue it right where it left off",
     "plugins": "Use the plugins and skills added to your account in Claude Code in every session",
     "problem_report": "Report a problem you find in the web app to your own session, with the state of the app attached"

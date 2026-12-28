@@ -260,7 +260,8 @@ describe("R19 の自分のマシン", () => {
     const text = machineItem(host)!.textContent!;
     expect(text).toContain("このPCのキーはファイルに置いています（キーの保管庫を使えませんでした）");
     expect(text).toContain("Intel の Mac・WSL2・TPM が無い");
-    expect(text).toContain("収集コンテナが動いていません");
+    expect(text).toContain("セッションの会話を PC から集められていません");
+    expect(text).not.toContain("収集コンテナ");
     expect(text).toContain("nd ランタイムを更新してください（0.2.0 以上が必要です）");
     expect(text).toContain("盗まれた兆候");
     // 鍵の作り直しは同梱の Node.js で動く入口で打ち、PC の Node.js を前提にしない（#1718）
@@ -325,13 +326,60 @@ describe("R19 の自分のマシン", () => {
   });
 
   it.each([
-    ["つながっている PC", { state: "online" }, true],
-    ["切り離しの指示を受けられる版の、つながっている PC", { state: "online", detach: { supported: true, progress: null } }, true],
-    ["トグルが Off の間", { state: "offline" }, false],
-  ])("%s には「このPC を切り離す」を出さず、登録の解除は残す（#2814）", async (_label, over, machineDetach) => {
+    ["機能を知らせていない、つながっている PC", { state: "online" }, true],
+    ["トグルが Off の間、オフラインの PC", { state: "offline" }, false],
+    ["トグルが Off の間、機能を知らせている、つながっている PC", { state: "online", detach: { supported: true, progress: null } }, false],
+  ])("%s には「このPC を切り離す」を出さず、登録の解除は残す（#2814・#3002）", async (_label, over, machineDetach) => {
     const { host } = machinesScreen({ machineDetach, handler: machinesHandler([machineRow(over)]) });
     await until(() => expect(buttonNamed(host, "登録を解除")).toBeDefined());
     expect(buttonNamed(host, "このPC を切り離す")).toBeUndefined();
+  });
+
+  describe("つながっている PC の切り離し（#3002）", () => {
+    const DETACH_ID = "01935b4e-7c2a-7d10-8f3e-00000000e401";
+    const change = (id: string, over: Row = {}): Row => ({ change_id: id.repeat(64), session_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e410", repository: "acme/web", kind: "repo", path: "web", choices: ["push", "export", "discard"], unknown: false, changes: 2, commits: 1, stashes: 0, digest: "a".repeat(64), ...over });
+    const detaching = (phase: string, changes: readonly Row[] | null = null): Row => ({ supported: true, progress: { detach_id: DETACH_ID, phase, problem: null, at: "2026-01-02T00:00:00.000Z", changes } });
+    const part = (host: HTMLElement) => host.querySelector('[data-part="machine-detach-connected"]');
+    const sent = (calls: readonly { name: string; item: Row }[]) => calls.filter((c) => c.name === "machine_detaches.create").map(({ item }) => item);
+
+    it("トグルが On で、機能を知らせているときに出し、押すと確認を挟まずに止め始める", async () => {
+      const over = { "machine_detaches.create": () => ({ ok: true, item: { machine_id: MACHINE, secret_names: [] } }) };
+      const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow({ state: "online", detach: { supported: true, progress: null } })], over) });
+      await until(() => expect(buttonNamed(host, "このPC を切り離す")).toBeDefined());
+      click(buttonNamed(host, "このPC を切り離す"));
+      await until(() => expect(sent(calls)).toEqual([{ machine_id: MACHINE, removal_kind: "no_longer_used", connected: { step: "start" }, idempotency_key: expect.any(String) }]));
+      expect(dialog()).toBeNull();
+    });
+
+    it("すべて選んで確認するまで答えを送らず、選べない残し方は出さない", async () => {
+      const changes = [change("b"), change("c", { kind: "volume", path: "", choices: ["discard"], unknown: true, changes: 0, commits: 0 })];
+      const over = { "machine_detaches.create": () => ({ ok: true, item: { machine_id: MACHINE, secret_names: [] } }) };
+      const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow({ state: "online", detach: detaching("choosing", changes) })], over) });
+      await until(() => expect(part(host)?.querySelectorAll("input")).toHaveLength(4));
+      const radios = [...part(host)!.querySelectorAll("input")];
+      expect(radios.some((radio) => radio.checked)).toBe(false);
+      const next = () => buttonNamed(host, "切り離しに進む") as HTMLButtonElement;
+      click(radios[1]);
+      expect(next().disabled).toBe(true);
+      click(radios[3]);
+      expect(next().disabled).toBe(false);
+      click(next());
+      expect(sent(calls)).toEqual([]);
+      click(dialogButton("消して切り離す"));
+      const counted = ({ change_id, changes: files, commits, stashes, digest }: Row) => ({ change_id, changes: files, commits, stashes, digest });
+      await until(() => expect(sent(calls).map((item) => item["connected"])).toEqual([{ step: "answer", detach_id: DETACH_ID, answers: [{ ...counted(changes[0]!), choice: "export" }, { ...counted(changes[1]!), choice: "discard" }] }]));
+    });
+
+    it("変更を残している途中の PC の登録をフロントから解除しても、切り離しを終えたとは出さない", async () => {
+      let rows = [machineRow({ state: "online", detach: detaching("saving") })];
+      const over = { "machines.list": () => list(rows), "machines.delete": () => ((rows = []), { ok: true, item: { machine_id: MACHINE } }) };
+      const { host } = machinesScreen({ handler: machinesHandler([], over) });
+      await until(() => expect(part(host)?.textContent).toContain("選んだとおりに変更を残しています"));
+      expect(host.querySelector('[data-part="machine-stop"]')).toBeNull();
+      await pressRemove(host, "no_longer_used");
+      await until(() => expect(machineItem(host)).toBeNull());
+      expect(host.querySelector('[data-part="machine-detach-done"]')).toBeNull();
+    });
   });
 
   // 登録の解除は 2 回送っても結果が増えないので、照合できない間も聞かずに送る（#688）

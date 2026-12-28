@@ -225,10 +225,10 @@
         },
         "keyInFile": "このPCのキーはファイルに置いています（キーの保管庫を使えませんでした）。理由の候補: Intel の Mac・WSL2・TPM が無い",
         "collector": {
-          "running": "収集コンテナ: 動いています",
-          "not_running": "収集コンテナ: 動いていません",
-          "docker_unavailable": "収集コンテナ: Docker を使えません",
-          "not_used": "収集コンテナ: 使っていません"
+          "running": "会話の収集: 動いています",
+          "not_running": "会話の収集: 集められていません",
+          "docker_unavailable": "会話の収集: Docker を使えません",
+          "not_used": "会話の収集: 使っていません"
         },
         "suspendedReasons": {
           "token_reused": "登録トークンが盗まれた兆候があるため、停止しました",

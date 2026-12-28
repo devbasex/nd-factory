@@ -54,6 +54,7 @@ import enScreensHelp from "./messages/en/screens/help.json";
 import enScreensHome from "./messages/en/screens/home.json";
 import enScreensMe from "./messages/en/screens/me.json";
 import enScreensMission from "./messages/en/screens/mission.json";
+import enScreensPlugins from "./messages/en/screens/plugins.json";
 import enScreensProjectNew from "./messages/en/screens/project-new.json";
 import enScreensProjectSettings from "./messages/en/screens/project-settings.json";
 import enScreensProjects from "./messages/en/screens/projects.json";
@@ -127,6 +128,7 @@ import jaScreensHelp from "./messages/ja/screens/help.json";
 import jaScreensHome from "./messages/ja/screens/home.json";
 import jaScreensMe from "./messages/ja/screens/me.json";
 import jaScreensMission from "./messages/ja/screens/mission.json";
+import jaScreensPlugins from "./messages/ja/screens/plugins.json";
 import jaScreensProjectNew from "./messages/ja/screens/project-new.json";
 import jaScreensProjectSettings from "./messages/ja/screens/project-settings.json";
 import jaScreensProjects from "./messages/ja/screens/projects.json";
@@ -202,6 +204,7 @@ export const en = {
   ...enScreensHome,
   ...enScreensMe,
   ...enScreensMission,
+  ...enScreensPlugins,
   ...enScreensProjectNew,
   ...enScreensProjectSettings,
   ...enScreensProjects,
@@ -303,6 +306,7 @@ export const en = {
     ...enScreensHome["screens"],
     ...enScreensMe["screens"],
     ...enScreensMission["screens"],
+    ...enScreensPlugins["screens"],
     ...enScreensProjectNew["screens"],
     ...enScreensProjectSettings["screens"],
     ...enScreensProjects["screens"],
@@ -382,6 +386,7 @@ export const ja = {
   ...jaScreensHome,
   ...jaScreensMe,
   ...jaScreensMission,
+  ...jaScreensPlugins,
   ...jaScreensProjectNew,
   ...jaScreensProjectSettings,
   ...jaScreensProjects,
@@ -483,6 +488,7 @@ export const ja = {
     ...jaScreensHome["screens"],
     ...jaScreensMe["screens"],
     ...jaScreensMission["screens"],
+    ...jaScreensPlugins["screens"],
     ...jaScreensProjectNew["screens"],
     ...jaScreensProjectSettings["screens"],
     ...jaScreensProjects["screens"],

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { acceptsProtocol, CHANNEL_PROTOCOL } from "@nd-factory/contracts/runtime-channel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { collectOnce, createCollectorContext } from "../src/collect.ts";
+import { containerMain } from "../src/container-main.ts";
 import { createRuntimeContainer, RUNTIME_CONTAINER, type RuntimeContainer, type RuntimeContainerDeps } from "../src/runtime-container.ts";
 import { sha256Hex } from "../src/tail.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer } from "./fixtures/collector.ts";
@@ -214,11 +215,67 @@ describe("前の実装へ戻す", () => {
       expect(container.open()).toBe(true);
       docker.cut();
       await vi.waitFor(() => expect(container.open()).toBe(false));
-      expect(await collectOnce(missing, [])).toEqual({ unavailable: "not_running" });
+      expect(await collectOnce(missing, [])).toEqual({ unavailable: "not_running", failure: "not_open" });
     }
     await container.keep();
     expect(collectors.at(-1)).toBe("restore");
     expect(await collectOnce(missing, [])).toEqual({ unavailable: "not_used" });
+  });
+
+  describe("置き換えた後に、通り道が開くのを待つ間（#3172）", () => {
+    const missing = (container: RuntimeContainer) => ({ ...createCollectorContext(fakeDocker(volume, { collector: "missing" }).run, {}, join(root, "nd-runtime.mjs")), part: container });
+    /** 置き換え終えた後に、本体が起き直した所 */
+    const restarted = async (over: Partial<RuntimeContainerDeps> = {}): Promise<RuntimeContainer> => {
+      const before = await create();
+      await place(before);
+      await before.keep();
+      before.close();
+      return await create(over);
+    };
+
+    it("起動の直後は「待っている」とし、開けば集める", async () => {
+      const container = await restarted();
+      expect(await collectOnce(missing(container), [])).toEqual({ unavailable: "opening" });
+      await container.keep();
+      expect(await collectOnce(missing(container), [])).toMatchObject({ op: "collect" });
+    });
+
+    it("コンテナの部分を新しいものに入れ替える間も「待っている」とする", async () => {
+      const container = await create();
+      await place(container);
+      await container.keep();
+      await place(container, NEXT);
+      let start = (): void => undefined;
+      const gate = new Promise<void>((resolve) => {
+        start = resolve;
+      });
+      docker.agent = async (io) => {
+        await gate;
+        return await containerMain(["agent"], { ...io, relayRoot: volume });
+      };
+      const keeping = container.keep();
+      await vi.waitFor(() => expect(container.open()).toBe(false));
+      expect(await collectOnce(missing(container), [])).toEqual({ unavailable: "opening" });
+      start();
+      await keeping;
+      expect(await collectOnce(missing(container), [])).toMatchObject({ op: "collect" });
+    });
+
+    it("開けなければ、「動いていない」とする", async () => {
+      const container = await restarted();
+      docker.agent = broken;
+      await container.keep();
+      expect(await collectOnce(missing(container), [])).toEqual({ unavailable: "not_running", failure: "not_open" });
+    });
+
+    it("試し始めてから 20 分たっても開かなければ、「動いていない」とする", async () => {
+      const container = await restarted({ startable: async () => false });
+      await container.keep();
+      now += 20 * 60_000 - 1;
+      expect(await collectOnce(missing(container), [])).toEqual({ unavailable: "opening" });
+      now += 1;
+      expect(await collectOnce(missing(container), [])).toEqual({ unavailable: "not_running", failure: "not_open" });
+    });
   });
 
   it("新しいコンテナの部分が動かなければ、1 つ前へ戻して起こし直し、同じものは置き直さない", async () => {

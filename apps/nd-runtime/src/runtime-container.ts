@@ -38,6 +38,8 @@ const HELLO_MS = 30_000;
 const FIRST_JOB_MS = 5 * 60_000;
 /** セッションの仕事 1 つを待つ長さ。中で打つコマンドは、それぞれの上限で先に終わる */
 const SESSION_JOB_MS = 10 * 60_000;
+/** 通り道が開くのを、異常とみなさずに待つ長さ（コンテナを作り、最初の仕事を終えるまで） */
+const OPENING_MAX_MS = CREATE_MS + FIRST_JOB_MS;
 /** 仕事が時間切れになった相手が、生きているかを確かめるときに待つ長さ */
 const ALIVE_MS = 30_000;
 /** 続けてこの回数失敗したら戻す */
@@ -148,6 +150,10 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
   /** 次に開く前に、コンテナを作り直す */
   let rebuild = false;
   let keeping: Promise<void> | null = null;
+  /** 通り道が開くのを待ち始めた時刻。まだ試していないか、開いていれば null */
+  let openingSince: number | null = null;
+  /** 最後に開いた後か起動の後に、開けなかったか切れた */
+  let broken = false;
   let stopped = false;
   const statuses = createStatusReads();
   const operationDeps = (signal: AbortSignal): DockerOperationDeps => {
@@ -169,6 +175,7 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
   const fail = (reason: "not_opened" | "closed"): void => {
     uncounted = reason;
     rebuild = true;
+    broken = true;
     log("runtime_container_failed", { reason });
   };
   const resetFailures = (): void => {
@@ -304,9 +311,11 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
 
   const open = async (image: string): Promise<void> => {
     const { current } = record;
+    if (channel === null) openingSince ??= deps.now();
     if (current === null || !(await deps.startable())) return;
     if (channel !== null && (channel.sha256 === current.sha256 || deps.inUse())) return;
     closeChannel();
+    openingSince ??= deps.now();
     if ((await countFailure()) && failures >= FAILURES_MAX) {
       await giveUp(current.sha256);
       return;
@@ -338,6 +347,8 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
     }
     channel = opened;
     const openedAt = deps.now();
+    openingSince = null;
+    broken = false;
     void opened.peer.closed.then(() => {
       if (channel !== opened) return;
       channel = null;
@@ -372,7 +383,9 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
       return await request(peer);
     } catch (error) {
       const reason = failureReasonOf(error);
-      log("runtime_container_job_failed", { job, reason, ...(error instanceof z.ZodError ? { fields: wrongFieldsOf(error) } : {}) });
+      // 収集の応答は、形の合わなかった所を `cause` に持つ
+      const shape = error instanceof Error && error.cause instanceof z.ZodError ? error.cause : error;
+      log("runtime_container_job_failed", { job, reason, ...(shape instanceof z.ZodError ? { fields: wrongFieldsOf(shape) } : {}) });
       // 頼んだ側はすぐに本体の中の実装へ移れるよう、確かめ終わるのを待たせない
       if (reason === "timed_out") void closeIfDead(peer);
       throw error;
@@ -382,6 +395,7 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
   return {
     open: () => channel !== null,
     replaced: () => record.replaced,
+    opening: () => record.replaced && channel === null && !broken && (openingSince === null || deps.now() - openingSince < OPENING_MAX_MS),
     collect: async (request) => await ask("collect", async (peer) => parseCollected(request, await peer.request("collect", request, COLLECT_TIMEOUT_MS))),
     works: (name) => channel?.jobs.has(name) === true,
     work: async (name, params) =>

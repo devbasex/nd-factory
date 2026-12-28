@@ -1015,6 +1015,10 @@ describe("runCommand: 開発コンテナの会話（収集コンテナ）", () =
     const execsBefore = collectExecs(fake).length;
     await appendFile(p1, jsonlLine(3));
     await h.runUntil(() => h!.server.heartbeats.at(-1)?.collector === "not_running");
+    // ログには失敗の種類だけを残す（#3172）
+    const lines = h.io.err.filter((line) => line.includes("collector_unavailable"));
+    expect(lines.at(-1)).toContain("exec");
+    expect(lines.join("\n")).not.toContain(root);
     expect(collectExecs(fake).length).toBeGreaterThan(execsBefore);
     expect(h.server.streams.get(key("c1", "w-c1"))!.toString("utf8")).toBe(jsonlLine(2));
     expect(h.server.heartbeats.at(-1)!.places).toBeUndefined();

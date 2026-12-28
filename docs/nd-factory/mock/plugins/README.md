@@ -39,3 +39,18 @@
 | まだ何も無い・再認証が要る | — | [何も無い](issue-2941-phone-list-empty.png)・[再認証](issue-2941-phone-list-reauth.png) |
 | 読み込み中・読めない・オフライン | — | [読み込み中](issue-2941-phone-list-loading.png)・[読めない](issue-2941-phone-list-error.png)・[オフライン](issue-2941-phone-list-offline.png) |
 | 見つからない | — | [画像](issue-2941-phone-add-none.png) |
+
+## 実装したページ
+
+上のモックは設計の全体で、次は今のフロントを作り物の値で動かして撮ったものである。追加への道・更新・使うプロジェクト・コネクタの行は、まだ無い。
+
+| 場面 | 1280 px | 390 px |
+| --- | --- | --- |
+| アカウントのメニューの「プラグイン」 | [画像](issue-3169-pc-menu.png) | [画像](issue-3169-phone-menu.png) |
+| 入っているもの（すべて） | [画像](issue-3169-pc-list.png) | [画像](issue-3169-phone-list.png) |
+| 「コネクタ」に切り替えた（当てはまるものが無い） | [画像](issue-3169-pc-connectors.png) | [画像](issue-3169-phone-connectors.png) |
+| 「⋯」の「中身を見る」を押した | [画像](issue-3169-pc-more.png) | [画像](issue-3169-phone-more.png) |
+| 無効にした直後 | [画像](issue-3169-pc-disabled.png) | [画像](issue-3169-phone-disabled.png) |
+| 削除した直後 | [画像](issue-3169-pc-removed.png) | [画像](issue-3169-phone-removed.png) |
+| まだ何も無い | [画像](issue-3169-pc-empty.png) | [画像](issue-3169-phone-empty.png) |
+| 読めない・オフライン | — | [読めない](issue-3169-phone-error.png)・[オフライン](issue-3169-phone-offline.png) |

@@ -229,6 +229,26 @@ describe("仕事が失敗しても、通り道を閉じない", () => {
     expect(JSON.stringify(line)).not.toContain("himitsu");
   });
 
+  it("会話の収集の答えの形が違うときも、合わなかった項目の名前を残し、通り道を閉じない", async () => {
+    await open();
+    let collects = 0;
+    part.agent = replying(ALL, (method) => {
+      if (method !== "collect") return { result: null };
+      collects += 1;
+      // 1 回目は、通り道を開くときの最初の仕事
+      return collects === 1 ? undefined : { result: { op: "collect", containers: "himitsu" } };
+    });
+    part.cut();
+    await vi.waitFor(() => expect(container.open()).toBe(false));
+    await container.keep();
+    await expect(container.collect({ op: "collect", cursors: [], max_bytes: 1 })).rejects.toThrow();
+    const [line] = failed();
+    expect(line).toMatchObject({ job: "collect", reason: "wrong_shape" });
+    expect(line!["fields"]).toEqual(expect.arrayContaining(["containers"]));
+    expect(JSON.stringify(line)).not.toContain("himitsu");
+    expect(container.open()).toBe(true);
+  });
+
   it.each([
     ["生きていれば、通り道を閉じない", true],
     ["応えなければ、通り道を閉じて開き直す", false],

@@ -6,7 +6,7 @@
       "paused": "Sending paused. Run `nd-runtime resume` on the machine to start sending again",
       "quota": "The send limit has been reached. The conversation logs remain on the machine and arrive from where they left off once the limit recovers",
       "outdated": "Update nd runtime (version {{version}} or later is required). Conversations do not arrive until you update",
-      "collectorNotRunning": "Conversations inside containers cannot be collected (the collector container is not running)",
+      "collectorNotRunning": "Session conversations cannot be collected from the machine right now. The nd runtime retries automatically, so wait a little. If this continues, update the nd runtime on the machine and check that Docker is running",
       "dockerUnavailable": "Docker is stopped. Start Docker on the PC to continue",
       "responseUnverified": "At {{at}}, this machine received a response whose signature could not be verified, and discarded it. If this continues, tell the operator of the service. A forged response may have arrived",
       "storageUnmeasured": "The free disk space of the machine cannot be measured. Alerts and cleanup do not start even if space runs low. Answer any permission request shown on the machine, and check that Docker is running",
@@ -154,6 +154,63 @@
         "openSecrets": "Open secrets",
         "found": "If you find the PC later, run `nd-runtime detach` on it to keep the changes you choose and delete the nd-factory data",
         "close": "Close these steps"
+      },
+      "connected": {
+        "lead": "When you no longer use a PC, you can choose which changes to keep and then detach it. All sessions stop first. You confirm once more before anything is deleted",
+        "state": {
+          "stopping": "Stopping in order to detach",
+          "choosing": "Waiting for you to choose how to keep the changes",
+          "saving": "Keeping the changes as you chose",
+          "failed": "The list of changes could not be made"
+        },
+        "stoppingHelp": "When everything has stopped, the changes left on this PC are listed here",
+        "savingHelp": "After the changes are kept, the PC is unregistered and its nd-factory data is deleted",
+        "waitsConnection": "This continues when the PC connects",
+        "cancelHelp": "To stop detaching, press \"Bring back\"",
+        "problem": {
+          "changed": "The changes left on the PC are different now. Choose again from the new list",
+          "save_failed": "Some changes could not be kept, so nothing was deleted. Choose another way to keep the remaining changes",
+          "docker_unavailable": "Docker is not available on the PC. Start Docker, then start again",
+          "too_many_changes": "Too many changes are left. Reduce them on the PC and start again, or run `nd-runtime detach` on the PC"
+        },
+        "again": "Start again",
+        "listLead": "Choose how to keep each remaining change. Nothing is deleted until you have chosen for all of them. Files excluded by .gitignore are not listed",
+        "listNone": "No changes are left. Files excluded by .gitignore are not counted",
+        "listUnread": "The list of changes has not been received. Start again",
+        "recommend": "If unsure, push committed changes and export unfinished files to the PC. When you push, anyone who can see the repository can also read the unfinished files",
+        "kind": {
+          "repo": "Repository",
+          "files": "Files outside a repository",
+          "earlier": "Earlier files that were set aside",
+          "volume": "A session whose files cannot be read"
+        },
+        "legend": "{{kind}}: {{path}}",
+        "from": "Session: {{session}}",
+        "counts": {
+          "repo": "Uncommitted changes {{changes}}, unpushed commits {{commits}}, stashes {{stashes}}",
+          "files": "Files: {{changes}}"
+        },
+        "unknown": "Some parts could not be counted. More changes may remain",
+        "choice": {
+          "push": "Push (to a new branch)",
+          "export": "Export to the PC (kept in the nd-factory-export folder)",
+          "discard": "Discard (cannot be undone)"
+        },
+        "left": "Changes you have not chosen for: {{count}}",
+        "next": "Continue to detach",
+        "confirm": {
+          "title": "Delete nd-factory from this PC?",
+          "body": "The changes on {{name}} are kept as you chose, then the PC is unregistered and its nd-factory data is deleted. This cannot be undone. Its conversations can no longer be read",
+          "picked": "Push {{push}}, export {{export}}, discard {{discard}}",
+          "removed": "Deleted: session containers and volumes, credentials, the device key, the reserve file and the background service",
+          "kept": "Kept: the export folder, other containers you made, and the Claude and GitHub sign-ins of the PC",
+          "submit": "Delete and detach"
+        },
+        "done": {
+          "title": "{{name}} was detached",
+          "body": "The PC was unregistered. It continues deleting its nd-factory data. If anything remains, run `nd-runtime detach` on the PC to delete it",
+          "close": "Close"
+        }
       }
     }
   }
