@@ -281,11 +281,22 @@
       "more_one": "{{count}} more",
       "more_other": "{{count}} more",
       "own": {
-        "card": "My Issues / Tickets",
-        "note": "Open issues and tickets assigned to you that are not in the plan",
+        "card": {
+          "own": "My Issues / Tickets",
+          "authored": "Issues / Tickets I Created"
+        },
+        "note": {
+          "own": "Open issues and tickets assigned to you that are not in the plan",
+          "authored": "Open issues and tickets you created that are not assigned to you and are not in the plan"
+        },
         "refresh": "Refresh",
         "reading": "Loading",
-        "empty": "You have no issues or tickets outside the plan",
+        "empty": {
+          "own": "You have no issues or tickets outside the plan",
+          "authored": "No issues or tickets you created are outside the plan"
+        },
+        "unassigned": "Unassigned",
+        "assignees": "Assignees: {{names}}",
         "failed": "Could not load. Check your network, then select Refresh",
         "problem": {
           "not_linked": "Could not load because no GitHub account is linked. Link GitHub on the account page",

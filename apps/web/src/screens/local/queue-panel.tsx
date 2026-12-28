@@ -58,7 +58,7 @@ import {
   withBuilt,
   withOrders,
 } from "./queue-view.ts";
-import { HeldNote, isEntry, OwnIssuesCard, ownDragType, PlaceZone, PlacingLine, rowCollision, type WaitingRow, withPlacing } from "./own-issues.tsx";
+import { HeldNote, isEntry, OwnIssuesCards, ownDragType, PlaceZone, PlacingLine, rowCollision, type WaitingRow, withPlacing } from "./own-issues.tsx";
 import { AcceptanceCard, AcceptanceWaitText } from "./acceptance-card.tsx";
 import { type AcceptanceList, acceptanceOf, type AcceptanceWait } from "./acceptance-view.ts";
 import { landedAdds, placingAdds, type QueueAdds } from "./queue-adds.tsx";
@@ -966,7 +966,7 @@ export function QueuePanelBody({
             {placing.map((add) => <PlacingLine key={add.key} placing={add} />)}
           </Card>
         </PlaceZone>
-        <OwnIssuesCard own={own} queue={queue} />
+        <OwnIssuesCards own={own} queue={queue} />
         {flow}
       </>,
     );
@@ -1085,7 +1085,7 @@ export function QueuePanelBody({
           </Fragment>
         );
       })}
-      {own === null ? null : <OwnIssuesCard own={own} queue={queue} />}
+      {own === null ? null : <OwnIssuesCards own={own} queue={queue} />}
       {STATE_CARDS.map((card) => {
         // 行の無い組は出さない
         const rows = entriesIn(view.groups, card);

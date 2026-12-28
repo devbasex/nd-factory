@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { NDF_SUPERVISOR_NAMES } from "../ndf-run.ts";
 import { ownIssuesWanted, queueAddResult, queueAddWanted } from "../operations/machine-endpoint.ts";
-import { deliveryFlow, ownIssue, OWN_ISSUES_MAX, ownIssuesFound, QUEUE_TITLE_MAX, queueRunTarget, sessionQueue, storageStage } from "../rows/local.ts";
+import { deliveryFlow, ownIssue, OWN_ISSUES_ASSIGNEES_MAX, OWN_ISSUES_MAX, ownIssuesFound, QUEUE_TITLE_MAX, queueRunTarget, sessionQueue, storageStage } from "../rows/local.ts";
 import { ACCEPTANCE_TESTS_MAX, acceptanceTest, acceptanceTestsHeading } from "../rows/local/acceptance-tests.ts";
 import { githubRepo, utcDateTime } from "../values.ts";
 import { commandCwd } from "./command.ts";
@@ -64,7 +64,7 @@ export const acceptanceList = z.strictObject({ github: githubRepo, ...acceptance
 export type AcceptanceList = z.infer<typeof acceptanceList>;
 
 // 題は、本体がシークレットの値を伏せてから切るので、読んだままで返す
-const rawOwnIssues = ownIssuesFound.extend({ issues: z.array(ownIssue.extend({ title: z.string() })).max(OWN_ISSUES_MAX) });
+const rawOwnIssues = ownIssuesFound.extend({ issues: z.array(ownIssue.extend({ title: z.string(), assignees: z.array(z.string()).max(OWN_ISSUES_ASSIGNEES_MAX).optional() })).max(OWN_ISSUES_MAX) });
 export type RawOwnIssues = z.infer<typeof rawOwnIssues>;
 
 // `ndf` を打った結果。unknown は、受けたかが分からない

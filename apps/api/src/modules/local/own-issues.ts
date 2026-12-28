@@ -74,7 +74,7 @@ const isFresh = (row: OwnIssuesRow, nowMs: number): boolean => isAnswered(row) &
 const getHandler =
   (deps: LocalDeps): Handler =>
   async (raw, ctx) => {
-    const item = raw as { readonly machine_id: string; readonly session_id: string; readonly refresh?: true };
+    const item = raw as { readonly machine_id: string; readonly session_id: string; readonly authored?: true; readonly refresh?: true };
     const { principal, db } = ctx;
     const opened = await openedBy(ctx, item);
     if (!isSelf(principal) || opened === null) return refuse(404, "not_found");
@@ -90,10 +90,11 @@ const getHandler =
     const unread = (problem: NonNullable<OwnIssuesFound["problem"]>): HandlerOutput => ({ result: { ok: true, item: { ...target, reading: false, read_at: null, problem, repositories: [], issues: [] } }, writes: [] });
     const users = await linkedGithubUsers(db, principal.userId);
     if (users === null) return unread("not_linked");
-    if (!supportsFeature(machine, "own_issues")) return unread("runtime_outdated");
+    const authored = item.authored === undefined ? {} : { authored: item.authored };
+    if (!supportsFeature(machine, item.authored === true ? "authored_issues" : "own_issues")) return unread("runtime_outdated");
 
     const nowMs = ctx.clock.epochMs();
-    const stored = (await load<OwnIssuesRow>(db, ownIssuesCodec, ownIssuesKey(row), "local"))?.row ?? null;
+    const stored = (await load<OwnIssuesRow>(db, ownIssuesCodec, ownIssuesKey({ ...target, ...authored }), "local"))?.row ?? null;
     // つなぐアカウントを変えたら、前のアカウントで読んだ結果を見せない
     const held = stored === null || isExpired(stored.expire_at, nowMs) || !sameMembers(stored.github_user_ids, users) ? null : stored;
     const found = held?.found == null ? null : within(held.found, await repositoryNames(db, row.project_id));
@@ -102,7 +103,7 @@ const getHandler =
     if (blocked !== null) return unread(blocked);
     if (held !== null && isWaiting(held, nowMs)) return shown(found, true);
 
-    const asked = rowToCreate(ownIssuesCodec, { version: 1, ...target, read_id: newIdempotencyKey(ctx.clock), asked_at: ctx.clock.iso(), github_user_ids: users, found: held?.found ?? null, expire_at: Math.floor(nowMs / 1000) + ROW_TTL_SECONDS });
+    const asked = rowToCreate(ownIssuesCodec, { version: 1, ...target, ...authored, read_id: newIdempotencyKey(ctx.clock), asked_at: ctx.clock.iso(), github_user_ids: users, found: held?.found ?? null, expire_at: Math.floor(nowMs / 1000) + ROW_TTL_SECONDS });
     await writeAtomically(db, [{ ...putIfAbsent({ table: "local", item: asked, onConflict: "fail" }), condition: ANY }]);
     await wakeMachines(deps, db, principal.userId, { type: "wake", machineId: row.machine_id });
     return shown(found, true);
@@ -174,10 +175,10 @@ export async function ownIssuesAsks(db: Db, machineId: string, nowMs: number): P
   const running = new Map((await readContainers(db, machineId)).filter(({ state }) => state === "running").map((row) => [row.session_id as string, row]));
   const waiting = (await loadAll<OwnIssuesRow>(db, ownIssuesCodec, `MACHINE#${machineId}`, "OWN_ISSUES#", "local")).filter(({ row }) => isWaiting(row, nowMs));
   const reads = await Promise.all(
-    waiting.map(async ({ row: { session_id, read_id, github_user_ids } }): Promise<OwnIssuesWanted[]> => {
+    waiting.map(async ({ row: { session_id, read_id, github_user_ids, authored } }): Promise<OwnIssuesWanted[]> => {
       const container = running.get(session_id);
       const repositories = container === undefined ? [] : await repositoryNames(db, container.project_id);
-      return repositories.length === 0 ? [] : [{ session_id: session_id as Id<"ses">, read_id, github_user_ids, repositories }];
+      return repositories.length === 0 ? [] : [{ session_id: session_id as Id<"ses">, read_id, github_user_ids, repositories, ...(authored === undefined ? {} : { authored }) }];
     }),
   );
   const adds = [...running.values()].flatMap(({ session_id, queue_adds = [] }) =>
@@ -189,8 +190,9 @@ export async function ownIssuesAsks(db: Db, machineId: string, nowMs: number): P
 /** 読んだ結果を、プロジェクトのリポジトリのものだけに絞って書く。頼み直した後に届いた前の頼みの結果は捨てる。読めた分だけの結果（more）は、頼みを待ちのまま残して書く */
 export async function ownIssuesResults(db: Db, machineId: string, results: readonly OwnIssuesResult[], nowMs: number): Promise<void> {
   for (const { session_id, read_id, found, more } of results) {
-    const [container, held] = await Promise.all([readContainer(db, machineId, session_id), load<OwnIssuesRow>(db, ownIssuesCodec, ownIssuesKey({ machine_id: machineId as Id<"mch">, session_id }), "local")]);
-    if (container === null || held === null || held.row.read_id !== read_id || isAnswered(held.row)) continue;
+    const [container, rows] = await Promise.all([readContainer(db, machineId, session_id), loadAll<OwnIssuesRow>(db, ownIssuesCodec, `MACHINE#${machineId}`, `OWN_ISSUES#${session_id}`, "local")]);
+    const held = rows.find(({ row }) => row.read_id === read_id);
+    if (container === null || held === undefined || isAnswered(held.row)) continue;
     const value = { ...within(found, await repositoryNames(db, container.project_id)), read_id, at: new Date(nowMs).toISOString(), ...(more === undefined ? {} : { more }) };
     await writeAtomically(db, [
       {
