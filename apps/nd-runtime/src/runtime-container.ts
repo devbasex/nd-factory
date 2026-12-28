@@ -45,7 +45,7 @@ const FAILURES_MAX = 3;
 const REFUSALS_MAX = 10;
 
 const part = z.strictObject({ version: z.string(), sha256: z.string(), protocol: z.int() });
-const partRecord = z.strictObject({
+export const partRecord = z.strictObject({
   /** 置いてあるコンテナの部分 */
   current: part.nullable(),
   /** 今のものが動くと確かめるまで残す、1 つ前のコンテナの部分 */

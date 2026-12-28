@@ -76,6 +76,7 @@ import { addResponseKeys } from "./response-keys.ts";
 import { contentDigest, releaseDraft, type RuntimeParts } from "./release-draft.ts";
 import { RELEASE_DRAFT_METADATA } from "./release-manifest.ts";
 import { RELEASE_METADATA } from "./runtime-release.ts";
+import { passStableReadsTo } from "./stable-reads.ts";
 import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, grantSecretPurge, type SecretStore } from "./secret-store.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { WEB_MARK_CODE, WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
@@ -289,7 +290,8 @@ export class AppStack extends Stack {
         redirectUri: idpResponseUrl(s, this.region),
       });
     }
-    const { machineApi, local, localKey, downloads, runtimeParts } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
+    const ndRuntimeBundlePath = props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE;
+    const { machineApi, local, localKey, downloads, runtimeParts } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
     this.addGithubApp(names, s.github_app, fn, [...senders, machineApi]);
     // ハートビートの応答に、マシンの持ち主に効くフラグを載せる
     grantFlagReads(machineApi, saas);
@@ -315,7 +317,10 @@ export class AppStack extends Stack {
     };
 
     // 反映のステージがこの値に番号を足し、Release Manifest に署名する（release-manifest.ts）
-    if (s.pipeline) this.addMetadata(RELEASE_DRAFT_METADATA, releaseDraft(runtimeParts, props.webDistPath, props.sessionImage));
+    if (s.pipeline) {
+      this.addMetadata(RELEASE_DRAFT_METADATA, releaseDraft(runtimeParts, { webDistPath: props.webDistPath, ndRuntimeBundlePath }, props.sessionImage));
+      passStableReadsTo(this);
+    }
 
     new BucketDeployment(this, "WebDeployment", {
       sources: [Source.asset(props.webDistPath), Source.jsonData("config.json", this.webConfig), Source.jsonData(WEB_FILES_KEY, webFilesOf(props.webDistPath, downloads))],

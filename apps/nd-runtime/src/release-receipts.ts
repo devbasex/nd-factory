@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import { DATA_FORMS, type ReleaseChannel, type ReleaseManifest } from "@nd-factory/contracts/release-manifest";
+import { DATA_FORMS } from "@nd-factory/contracts/data-form";
+import type { ReleaseChannel, ReleaseManifest } from "@nd-factory/contracts/release-manifest";
 import { z } from "zod";
 import { readTextOrNull, writeFileAtomic } from "./state.ts";
 
@@ -13,7 +14,7 @@ const channel = z.enum(["stable", "dev"]) satisfies z.ZodType<ReleaseChannel>;
 const sequence = z.int().min(0);
 /** 入れた版と、それを指していた Release Manifest */
 const installed = z.object({ channel, sequence, version: z.string() });
-const receiptsSchema = z.object({
+export const receiptsSchema = z.object({
   /** チャンネルごとに受けた最大の通し番号。まだ受けていなければ 0。下げない */
   received: z.object({ stable: sequence, dev: sequence }),
   /** 最後に受けた Release Manifest の floors.stable */

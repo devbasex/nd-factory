@@ -64,6 +64,8 @@ export function tempNdRuntimeBundle(content: string = ND_RUNTIME_BUNDLE_CONTENT)
   writeFileSync(join(dir, "nd-runtime-container.mjs"), ND_RUNTIME_CONTAINER_CONTENT);
   // 束ねるときに隣へ書く、登録のスクリプト（#1718）
   writeFileSync(join(dir, "nd-setup.sh"), "#!/bin/sh\n# 作り物の nd-setup.sh\n");
+  // 組み立てのときに隣へ置く、NDF の記録の形の番号（#3070）
+  writeFileSync(join(dir, "ndf-record-format.json"), JSON.stringify({ summary: "作り物", writes: 1, reads: { from: 1, to: 1 } }));
   return file;
 }
 

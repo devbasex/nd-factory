@@ -64,7 +64,7 @@ const devContainerChoiceSchema = z.object({
 });
 export type DevContainerChoice = z.infer<typeof devContainerChoiceSchema>;
 
-const runtimeStateSchema = z.looseObject({
+export const runtimeStateSchema = z.looseObject({
   transcripts: z.array(transcriptRecordSchema).optional(),
   status_sent: z.array(statusRecordSchema).optional(),
   paused_ranges: z.array(pausedRangeSchema).optional(),

@@ -1,12 +1,14 @@
 import { generateKeyPairSync } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { ReleaseDraft } from "@nd-factory/contracts/release-manifest";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { contentDigest } from "../lib/release-draft.ts";
 import { releaseManifest, type ReleaseManifestParts } from "../lib/release-manifest.ts";
+import { newAppStack } from "./app-stack/support.ts";
 import { GUARD, limitedUntil } from "./guard-support.ts";
 import { BUCKET, DIGEST, loadCore, synth, world } from "./release-support.ts";
-import { BASE_SETTINGS, PIPELINE_SETTINGS } from "./support.ts";
+import { BASE_SETTINGS, PIPELINE_SETTINGS, tempNdRuntimeBundle } from "./support.ts";
 
 // Release Manifest と通し番号（docs/nd-factory/release-channels.md）。aws と GitHub は偽で、署名の部品は core の本物を通す
 
@@ -152,10 +154,30 @@ describe("アプリのスタック", () => {
     expect(pin).toContain(`"${commit}"`);
   });
 
+  it("データの形の番号は、NDF の配布物の番号と照らしてから載せる", async () => {
+    const form = JSON.parse(readFileSync(new URL("../../packages/contracts/data/data-form.json", import.meta.url), "utf8")) as ReleaseDraft["data"];
+    expect((await w.manifest(await w.deploy())).data).toEqual({ writes: form.writes, reads: form.reads });
+
+    const bundle = tempNdRuntimeBundle();
+    writeFileSync(join(dirname(bundle), "ndf-record-format.json"), JSON.stringify({ writes: 99, reads: { from: 1, to: 99 } }));
+    expect(() => newAppStack(PIPELINE_SETTINGS, undefined, bundle)).toThrow(/data-form\.json の ndf を合わせ/);
+  });
+
+  it("今の stable が読める番号の口は、行を書く関数へ、既定の空（制限なし）で渡る", () => {
+    const { Parameters, Resources } = synth(PIPELINE_SETTINGS);
+    expect(Parameters.StableDataReadsTo).toMatchObject({ Default: "" });
+    const functions = Object.values(Resources as Record<string, { Type: string; Properties: { FunctionName?: string; Environment?: { Variables: Record<string, unknown> } } }>).filter(({ Type }) => Type === "AWS::Lambda::Function");
+    for (const name of ["api-fn", "machine-api", "machine-socket", "row-migrate", "notify-fn", "local-purge"]) {
+      const fn = functions.find(({ Properties }) => Properties.FunctionName?.endsWith(`-${name}`));
+      expect(fn?.Properties.Environment?.Variables.STABLE_DATA_READS_TO, name).toEqual({ Ref: "StableDataReadsTo" });
+    }
+  });
+
   it("反映のパイプラインが無い設置は、指し先も中身も持たない", () => {
     const { Metadata, Parameters } = synth(BASE_SETTINGS);
     expect(Metadata).not.toHaveProperty("ReleaseDraft");
     expect(Parameters).not.toHaveProperty("ReleaseChannelDev");
+    expect(Parameters).not.toHaveProperty("StableDataReadsTo");
   });
 
   it("指し先のパラメーターを、まだどの資源にも渡さない（今の PC の更新の動きを変えない）", () => {

@@ -32,7 +32,7 @@ const failed = (text: string): Outcome => ({ state: "failed", text: cut(text, QU
 /** 打った頼み。outcome は決まった結果で、まだ待っていれば無い */
 const recordSchema = z.object({ add_id: z.string(), at: z.number(), outcome: z.object({ state: z.enum(["applied", "failed"]), text: z.string().nullable() }).optional() });
 type AddRecord = z.infer<typeof recordSchema>;
-const recordsFile = z.object({ records: z.array(recordSchema) });
+export const recordsFile = z.object({ records: z.array(recordSchema) });
 
 /** 断る理由の文。`gh` の文は載せない */
 const ACCOUNT_PROBLEMS = {
