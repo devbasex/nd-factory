@@ -9,7 +9,7 @@ import type { SecretAsk } from "./secrets.tsx";
 import { useOpenItem } from "./settings/settings-frame.tsx";
 import { usePendingEntry } from "./shared/decision.tsx";
 import { type ReadSpec, type ScreenReadView, useScreenRead } from "./shared/read.ts";
-import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
+import type { SettingsAction } from "./shared/settings-action.ts";
 
 // プロジェクトの設定（R28）のページの状態。読み出し・変えた結果・項目の行の開閉を分けて持つ（docs/nd-factory/project-settings.md の「項目の行」）
 
@@ -36,11 +36,10 @@ export function useProjectRead(client: RouteClient<"R28">, io: ScreenIo, { proje
   return useScreenRead(spec, client, io);
 }
 
-/** 項目を変える操作と、その結果と、確定待ちの件 */
-export function useProjectChanges(client: RouteClient<"R28">, io: ScreenIo, at: At & { read: ScreenReadView<ProjectDetail> }) {
-  const { projectId, returnTo } = at;
+/** 項目を変える操作と、その結果と、確定待ちの件。action は、確認のダイアログ（AskDialog）を置く部品が作って渡す */
+export function useProjectChanges(client: RouteClient<"R28">, io: ScreenIo, at: At & { read: ScreenReadView<ProjectDetail>; action: SettingsAction }) {
+  const { projectId, action } = at;
   const { reload } = at.read;
-  const action = useSettingsAction(client, io, { returnTo, routeProjectId: projectId, failed: "screens.projectSettings.states.failed", reload });
   const { setNote } = action;
   const edits = useNamePlace(client, io, at);
   const repositoryEdits = useRepositoryEdits(client, io, at);

@@ -32,7 +32,7 @@ import { type PendingEntry, projectNameOf, ReasonField, withdrawEntry } from "./
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { LocalEnvs, LocalEnvsSummary } from "./shared/local-envs.tsx";
 import type { ScreenReadView } from "./shared/read.ts";
-import type { SettingsAction } from "./shared/settings-action.ts";
+import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { SecretNames } from "./shared/secret-names.tsx";
 import { ActionNotes, AskDialog, KeptNote } from "./shared/settings-parts.tsx";
 
@@ -432,7 +432,8 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
   const heading = usePaneFocus(projectId, visit?.fromList === true || created ? null : projectId);
 
   const read = useProjectRead(client, io, { projectId, returnTo });
-  const changes = useProjectChanges(client, io, { projectId, returnTo, read });
+  const action = useSettingsAction(client, io, { returnTo, routeProjectId: projectId, failed: "screens.projectSettings.states.failed", reload: read.reload });
+  const changes = useProjectChanges(client, io, { projectId, returnTo, read, action });
   const rows = useProjectRows(heading, changes);
   // 項目の中で読むものを、行の印と今の値と、足りないものの欄に使う
   const [secrets, setSecrets] = useState<readonly Secret[] | null>(null);
@@ -474,7 +475,7 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
       >
         {shown === null ? unreadBody(read) : null}
       </SettingsFrame>
-      <AskDialog action={changes.action} />
+      <AskDialog action={action} />
     </>
   );
 }
