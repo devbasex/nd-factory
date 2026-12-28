@@ -885,6 +885,67 @@ describe("hook: 対話の言語（#1208）", () => {
   });
 });
 
+describe("hook: 進め方（#1709）", () => {
+  const BEGINNER = { version: 1, beginner: { stage: "starter" }, features: { beginner_mode: true } };
+  const TO_BEGINNER = "進め方をビギナーモードに変えた";
+  const TO_STANDARD = "進め方を通常モードに変えた";
+  let settingsFile: string;
+  beforeEach(async () => {
+    settingsFile = join(home, ".config", "ndf", "settings", "user.json");
+    await mkdir(join(home, ".config", "ndf", "settings"), { recursive: true });
+    await writeFile(join(home, "session-numbers.json"), JSON.stringify({ short_id: 12, sessions: [] }));
+  });
+  const choose = (settings: object): Promise<void> => writeFile(settingsFile, JSON.stringify(settings));
+  /** hook を 1 回打ち、会話へ渡した文脈を返す。何も渡さなければ空 */
+  const contextOf = async (stdin: string): Promise<string> => {
+    const fake = fakeIo({ home, env: {}, stdin });
+    fake.io.scriptPath = join(state, "nd-runtime.mjs");
+    expect(await hookCommand(fake.io, relayRoot, undefined, { numbersFile: join(home, "session-numbers.json"), projectFile: join(home, "none.json"), languageFile: join(home, "none.json") })).toBe(0);
+    expect(fake.err).toEqual([]);
+    return fake.out.length === 0 ? "" : (JSON.parse(fake.out.join("\n")) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext;
+  };
+  const start = (source = "startup"): Promise<string> => contextOf(input({ source }));
+  const say = (): Promise<string> => contextOf(input({ hook_event_name: "UserPromptSubmit", source: undefined, prompt: "続けて" }));
+
+  it("会話の途中で切り替えると、どちらの向きも、次の発言で 1 回だけ渡す", async () => {
+    await start();
+    expect(await say()).toBe("");
+    await choose(BEGINNER);
+    expect(await say()).toContain(TO_BEGINNER);
+    expect(await say()).toBe("");
+    await choose({ version: 1 });
+    expect(await say()).toContain(TO_STANDARD);
+    expect(await say()).toBe("");
+  });
+
+  it("ビギナーモードで始まった会話には、変わったと渡さない。中継が切り替えた会話でも同じ", async () => {
+    await choose(BEGINNER);
+    expect(await start()).not.toContain("進め方");
+    expect(await say()).toBe("");
+    await rm(join(relayDir, "sessions", `${SESSION}.guide`));
+    await writeFile(join(relayDir, "sessions", `${SESSION}.numbers`), "");
+    expect(await say()).not.toContain("進め方");
+    expect(await say()).toBe("");
+  });
+
+  it("止まっている間に切り替えた会話は、再開したときに渡す", async () => {
+    await choose(BEGINNER);
+    await start();
+    await choose({ version: 1 });
+    expect(await start("resume")).toContain(TO_STANDARD);
+    expect(await say()).toBe("");
+  });
+
+  it("設定を JSON として読めない間は何も渡さず、読めたら前に伝えたものと比べる", async () => {
+    await choose(BEGINNER);
+    await start();
+    await writeFile(settingsFile, "{");
+    expect(await say()).toBe("");
+    await choose(BEGINNER);
+    expect(await say()).toBe("");
+  });
+});
+
 describe("hook: セッションのコンテナで、中継の外から始めた会話（#1457）", () => {
   const CONTAINER = "ses_01890a5d-ac96-774b-bcce-0000000000c1";
   const [REAL, NEXT, TRIAL, CLEARED] = ["0190a0b0-0000-7000-8000-0000000000d1", "0190a0b0-0000-7000-8000-0000000000d2", "0190a0b0-0000-7000-8000-0000000000d3", "0190a0b0-0000-7000-8000-0000000000d4"];

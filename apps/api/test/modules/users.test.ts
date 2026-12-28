@@ -30,7 +30,7 @@ import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/
 import { createUserHandlers, type UserModuleConfig, type UserModuleDeps } from "../../src/modules/users/index.ts";
 import { createAuthReaders } from "../../src/modules/users/readers.ts";
 import { loginLinksCreateHandler, loginsCreateHandler, LOGIN_LINK_TTL_MS } from "../../src/modules/users/link.ts";
-import { usersGetHandler, usersUpdateHandler } from "../../src/modules/users/profile.ts";
+import { guideModeOfUser, usersGetHandler, usersUpdateHandler } from "../../src/modules/users/profile.ts";
 import { sessionsCreateHandler, sessionsDeleteHandler } from "../../src/modules/users/sessions.ts";
 import { load } from "../../src/modules/users/load.ts";
 import { deleteCognitoUser, loginsDeleteHandler, planUnlink } from "../../src/modules/users/unlink.ts";
@@ -702,6 +702,34 @@ describe("usersUpdateHandler", () => {
       const back = await usersUpdateHandler(on)(update({ guide_mode: "standard", version: 3 }), humanCtx(table, userId));
       expect((await commit(table, back.writes)).ok).toBe(true);
       expect(outcomeResult(await usersGetHandler(on)({}, humanCtx(table, userId)))).toMatchObject({ guide_mode: "standard", version: 4 });
+    });
+
+    it("進め方が変わった更新だけ、確定の後に持ち主のマシンへ知らせる（#1709）", async () => {
+      const { table, userId } = await signedIn();
+      const woken: string[] = [];
+      const waking: UserModuleDeps = { ...flagged(true), wakeOwner: async (_db, owner) => void woken.push(owner) };
+      const save = async (over: Record<string, unknown>): Promise<void> => {
+        const { writes, afterCommit } = await usersUpdateHandler(waking)(update(over), humanCtx(table, userId));
+        expect((await commit(table, writes)).ok).toBe(true);
+        await afterCommit?.();
+      };
+      await save({ guide_mode: "standard" });
+      await save({ version: 2 });
+      expect(woken).toEqual([]);
+      await save({ guide_mode: "beginner", version: 3 });
+      await save({ guide_mode: "beginner", version: 4 });
+      await save({ guide_mode: "standard", version: 5 });
+      expect(woken).toEqual([userId, userId]);
+    });
+
+    it("nd ランタイムへ渡す値は、トグルと合わせた結果にする。選んでいない人と、行の無い人は standard（#1709）", async () => {
+      const { table, userId } = await signedIn();
+      expect(await guideModeOfUser(table.db, userId, true)).toBe("standard");
+      const chosen = await usersUpdateHandler(flagged(true))(update({ guide_mode: "beginner" }), humanCtx(table, userId));
+      expect((await commit(table, chosen.writes)).ok).toBe(true);
+      expect(await guideModeOfUser(table.db, userId, true)).toBe("beginner");
+      expect(await guideModeOfUser(table.db, userId, false)).toBe("standard");
+      expect(await guideModeOfUser(table.db, "usr_01890a5d-ac96-774b-bcce-0000000000ff", true)).toBe("standard");
     });
 
     it("トグルが Off なら、残っている beginner を standard として返し、値は消さない。On に戻すと続きから beginner", async () => {
