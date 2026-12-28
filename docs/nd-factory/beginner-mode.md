@@ -1,12 +1,12 @@
 # ビギナーモード
 
-13 歳以上で自分の GitHub のアカウントを持てる、開発の初心者のためのモードの設計である。できることは通常モードと変えず、言葉・手順の案内・問いの形・失敗の説明を変え、開発しながら学ぶ支援を足す。2026-12-21 にオーナーが承認した。作ったのは [守り](#守り) の結果のカードと別の道を選ぶ操作だけで、ほかは [作りの Issue の分け方](#作りの-issue-の分け方) の順にこれから作る。8 の 18 歳未満の Claude の認証の道は、[18 歳未満の人の Claude の認証の道](#18-歳未満の人の-claude-の認証の道) に調べた結果を書き、選ぶ道をオーナーの判断に出している。
+13 歳以上で自分の GitHub のアカウントを持てる、開発の初心者のためのモードの設計である。できることは通常モードと変えず、言葉・手順の案内・問いの形・失敗の説明を変え、開発しながら学ぶ支援を足す。2026-12-21 にオーナーが承認した。作ったのは [守り](#守り) の結果のカードと別の道を選ぶ操作だけで、ほかは [作りの Issue の分け方](#作りの-issue-の分け方) の順にこれから作る。18 歳未満の人が Claude を使う道は調べ終えており、扱いを [3 つの案](#18-歳未満の人の-claude-の認証の道) からオーナーが決める。
 
 nd-factory が回す開発（B）のための機能である。Issue は [#1689](https://github.com/devbasex/nd-factory/issues/1689)、見た目は [モック](mock/beginner-mode/README.md) にある。GitHub のアカウントを持たない人向けのキッズモードは [#1695](https://github.com/devbasex/nd-factory/issues/1695)、シナリオに沿って作りたいものを聞き取るオンボーディングは [#1691](https://github.com/devbasex/nd-factory/issues/1691) が扱い、ここでは決めない。
 
 ## 承認で決めたこと
 
-2026-12-21 に、次の推す案のとおりに承認した。1 の「別の Issue」は #1713 で、結果は [18 歳未満の人の Claude の認証の道](#18-歳未満の人の-claude-の認証の道) にある。
+2026-12-21 に、次の推す案のとおりに承認した。1 の、規約が許す形を調べた結果は [18 歳未満の人の Claude の認証の道](#18-歳未満の人の-claude-の認証の道) にある。
 
 | # | 問い | 推す案 | 詳しい所 |
 | --- | --- | --- | --- |
@@ -47,7 +47,7 @@ nd-factory が回す開発（B）のための機能である。Issue は [#1689]
 | サービス | 規約の条件 | nd-factory での扱い |
 | --- | --- | --- |
 | [GitHub](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service) | 13 歳以上 | 本人のアカウントを使う |
-| [Claude](https://www.anthropic.com/legal/consumer-terms) | 18 歳以上（国の決まりが高ければそちら） | NDF の認証で [必須](detail/machine-auth.md) なので、18 歳未満は本人のアカウントで進めない |
+| [Claude](https://www.anthropic.com/legal/consumer-terms) | 18 歳以上（住む所の決まりの年齢が高ければそちら） | NDF の認証で [必須](detail/machine-auth.md) なので、18 歳未満は本人のアカウントで進めない |
 | [OpenAI（Codex）](https://openai.com/policies/terms-of-use/) | 13 歳以上。18 歳未満は保護者の許可が要る | 今は任意の認証で、Claude の代わりにならない |
 
 - **「用意するもの」を、始める前に 1 度に見せる。** パソコン・メールアドレス・Claude のアカウント（18 歳以上・料金がかかる）を並べ、途中で初めて費用や条件を知ることを無くす
@@ -56,20 +56,29 @@ nd-factory が回す開発（B）のための機能である。Issue は [#1689]
 
 ### 18 歳未満の人の Claude の認証の道
 
-#1713 で、2026-12-21 に Anthropic の公式の文書を読んで調べた。NDF の認証で Claude に入る道は、Claude のアカウントの OAuth（Pro・Max か Team・Enterprise）と、端末で登録する API キー（`ndf relay account add-api-key`。[Claude アカウントの欄](detail/machine-auth.md#claude-アカウントの欄)）の 2 つである。[Claude Code の認証](https://code.claude.com/docs/en/iam) は、ほかに Amazon Bedrock・Google Cloud・Microsoft Foundry を挙げるが、NDF の認証はそれを登録しない。
+次の表は、Anthropic の公式の文書を 2026-12-28 に読んで調べた結果である。NDF の認証で Claude に入る道は、Claude のアカウントのログイン（個人の契約か、組織の Team・Enterprise）と、端末で登録する API キー（`ndf relay account add-api-key`。[Claude アカウントの欄](detail/machine-auth.md#claude-アカウントの欄)）である。
 
 | 道 | 公式の文書の条件 | 18 歳未満の人が使えるか |
 | --- | --- | --- |
-| 本人の Claude のアカウント（Free・Pro・Max） | [消費者の規約](https://www.anthropic.com/legal/consumer-terms) の 2 は、18 歳以上か、住む所で同意できる年齢の高い方を求める。[年齢の確かめ](https://support.claude.com/en/articles/15171100-age-assurance-on-claude) は、18 歳未満らしい兆しがあればアカウントを止め、年齢の確認を求める。[アプリの年齢の制限](https://support.claude.com/en/articles/13117299-minimum-age-requirement-access-restriction) は、アプリストアが 18 歳未満と知らせた人のサインインを断る | 使えない。保護者の同意で下がる条件は無い |
-| 保護者のアカウントを使う | 消費者の規約の 2 は、ログインの情報・API キーを人に渡すことと、アカウントをほかの人に使わせることを禁じる | 使えない |
-| 保護者が個人で API キーを取る | [商用の規約](https://www.anthropic.com/legal/commercial-terms) は「消費者の利用のためのものではない」とし、組織の名で結ぶには組織を縛る権限を求める | 使えない。家庭の利用は消費者の利用である |
-| 組織（学校・教室・会社）が API キーを用意する | 商用の規約で、組織は自分の利用者（Users）へ提供できる。[利用ポリシー](https://www.anthropic.com/legal/aup) は、未成年が直に使う製品に [未成年に提供する組織の指針](https://support.claude.com/en/articles/9307344-responsible-use-of-anthropic-s-models-guidelines-for-organizations-serving-minors) を守らせる。指針は、年齢の確かめ・内容のフィルタ・見張りと報告・COPPA などの法令を守ることと、その公開・AI であることの明示を組織に求め、Anthropic が監査する | 使える。守りの責めは、キーを用意した組織が負う |
-| 組織の Team・Enterprise のアカウント | 商用の規約の下で組織が持つ。18 歳未満の人を組織の利用者にしてよいかは、公式の文書に書かれていない。[開発者への子どもの安全の案内](https://support.claude.com/en/articles/15591275-child-safety-guidance-for-developers) は、Anthropic 自身の消費者向けのサービスを 18 歳以上に限ると書く | 分からない。組織が Anthropic に確かめるまで案内しない |
-| 学校向けの提供（Claude for Teachers・Claude for Education） | [Claude for Teachers](https://support.claude.com/en/articles/15926041-claude-for-teachers-your-data-and-our-terms) は米国の K-12 の教員だけのもので、生徒のアカウントは無い。[Claude for Education](https://www.anthropic.com/education) は大学の学生・教職員向けである | 13〜17 歳の生徒の道にはならない |
+| 本人の Claude のアカウント | [消費者の規約](https://www.anthropic.com/legal/consumer-terms) の 2 は、18 歳以上か、住む所で同意できる年齢の高い方を求める。[年齢の確かめ](https://support.claude.com/en/articles/15171100-age-assurance-on-claude) は、18 歳未満らしい兆しがあればアカウントを止め、年齢の確認を求める。[アプリの年齢の制限](https://support.claude.com/en/articles/13117299-minimum-age-requirement-access-restriction) も、アカウントを作ることと使うことを 18 歳以上に限る | 使えない |
+| 保護者の同意を得て、本人のアカウントを使う | 上の 3 つの文書に、保護者の同意で年齢の条件を下げる決まりは見当たらない | 使えない |
+| 保護者のアカウントを使う | 消費者の規約の 2 は、ログインの情報と API キーを人に渡すことも、アカウントをほかの人に使わせることも禁じる | 使えない |
+| 保護者が個人で API キーを取る | [商用の規約](https://www.anthropic.com/legal/commercial-terms) は、消費者の利用のためのものではないとする。消費者の規約の下のキーは、人に渡せない | 使えない |
+| 組織（学校・教室・会社）が API キーを用意する | 商用の規約は、組織が自分の製品やサービスを利用者へ提供することを認める。[利用ポリシー](https://www.anthropic.com/legal/aup) は、未成年が直に使う製品に [未成年に提供する組織の指針](https://support.claude.com/en/articles/9307344-responsible-use-of-anthropic-s-models-guidelines-for-organizations-serving-minors) を守らせる。指針は、年齢の確かめ・内容のフィルタ・見張りなどの守り、子どもを守る法令に従うことの公開、AI であることの明示を組織に求める | 規約の上では道がある。守りの責めは組織が負い、使った分だけ払う従量の課金になる |
+| 組織の Team・Enterprise のアカウント（月額の席） | 商用の規約の下で組織が契約する。18 歳未満の人に席を割り当ててよいかは、調べた文書に見当たらない。[開発者への子どもの安全の案内](https://support.claude.com/en/articles/15591275-child-safety-guidance-for-developers) が 18 歳以上に限ると書くのは、消費者向けのサービスである | 分からない。Anthropic に確かめるまで案内しない |
+| 学校向けの提供 | [Claude for Teachers](https://support.claude.com/en/articles/15926041-claude-for-teachers-your-data-and-our-terms) は米国の K-12 の教職員だけのもので、生徒のアカウントは無い。[Claude for Education](https://www.anthropic.com/education) は大学向けである | 13〜17 歳の生徒の道にならない |
 
-- **13〜17 歳の人が自分で用意できる道は無い。** 年齢の条件を下げる保護者の同意の仕組みも、Anthropic は出していない
-- **規約の中の道は、組織が API キーを用意し、未成年に提供する組織の指針の守りを負う形だけである。** NDF の認証は API キーを登録できるので、nd-factory と NDF に足す仕組みは要らない。指針の守りのうち、年齢の確かめと内容のフィルタは組織が持ち、nd-factory は持たない（Value 6 の自分で設置する形では、設置した組織が運用者である）
-- **推す案:** ビギナーモードの対象は 13 歳以上のままにする。「用意するもの」には、Claude は 18 歳以上で、18 歳未満は学校や教室などの組織が Claude の API キーを用意したときだけ使える、と出す。保護者のアカウントや個人の API キーを勧めない。組織の Team・Enterprise は、Anthropic の答えが公式の文書に載るまで案内に入れない。この案と、ほかの案（対象を 18 歳以上に上げる・18 歳未満にはまだ使えないとだけ出す）のどれを採るかは、オーナーが決める
+**13〜17 歳の人が自分や家庭で用意できる道は、見つからなかった。** 残るのは組織の 2 つの道で、API キーは従量の課金になり、Team・Enterprise の席は使ってよいかが分からない。nd-factory では従量の課金を想定しない（オーナー、2026-12-28）ので、API キーの道は勧めない。
+
+「13 歳以上」との関係は、次の 3 つの案から**オーナーが決める**。推す案は A で、承認で決めたことの 1 と同じ扱いを続ける。
+
+| 案 | モードの対象 | 18 歳未満の人に「用意するもの」で出すこと | 良い所と困る所 |
+| --- | --- | --- | --- |
+| A（推す） | 13 歳以上のまま | Claude は 18 歳以上なので、今は最後まで進めないこと | 規約にも費用の方針にも合い、[モック](mock/beginner-mode/README.md) の文のまま作れる。13〜17 歳は、道が開くまで「NDF の認証」で止まる。席を使ってよいと Anthropic に確かめられたら、案内に足す |
+| B | 13 歳以上のまま | 学校や教室などの組織が API キーを用意したときだけ進めること | 13〜17 歳の一部が今から使える。従量の課金を勧めることになり、指針の守りを組織が用意しなければならない |
+| C | 18 歳以上に上げる | 対象の外であること | 対象と使える人が一致する。道が開いたときに対象を戻す直しが要り、GitHub だけを使える 13〜17 歳に理由を伝える所が無くなる |
+
+どの案でも、保護者のアカウントや個人の API キーを使う形は勧めない。
 
 ## 変わるもの
 
@@ -240,7 +249,7 @@ NDF の `ndf safety check` が標準出力の最後の 1 行に出す結果 JSON
 - Off のときは、選ぶステップと設定の欄を出さず、`guide_mode` の値が残っていても通常モードとして扱う。値は消さないので、On に戻すと続きから使える
 - nd ランタイムへは、トグルと `guide_mode` を合わせた結果だけを渡す。NDF の側の `features.beginner_mode` も、この結果で決める
 - 守りは、このトグルの下に置かない。両方のモードで効くので、別のトグル `guide.safety_check` にし、ビギナーモードより先か同時に On にする
-- `guide.safety_check` は、#1686 の土台ができてからつなぐ。それまでは、NDF の設定 `features.safety_check`（既定は Off）が検査を回すかを決め、フロントは NDF が返した「気をつける」と「止める」の結果だけをカードにする。Off なら NDF は結果を返さないので、カードは出ない
+- どちらのトグルも、まだフラグの定義に無い。`guide.safety_check` をつなぐまでは、NDF の設定 `features.safety_check`（既定は Off）が検査を回すかを決め、フロントは NDF が返した「気をつける」と「止める」の結果だけをカードにする。Off なら NDF は結果を返さないので、カードは出ない
 
 ## NDF に求めること
 
@@ -272,14 +281,14 @@ nd-factory は、ビギナーモードを `beginner.stage` の `starter`、通�
 
 | # | 作るもの | 先に要るもの |
 | --- | --- | --- |
-| 1 | `guide_mode` の欄・設定の「一般」の欄・トグル `guide.beginner_mode` | #1686 の土台 |
+| 1 | `guide_mode` の欄・設定の「一般」の欄・トグル `guide.beginner_mode` | 無し（[フィーチャートグルの土台](feature-toggles.md) はできている） |
 | 2 | 翻訳のファイルの `beginner` の区切り・語の説明の部品・失敗の説明の並び・書かない言い方の検査 | 1 |
 | 3 | セットアップの選ぶステップ・用意するもの・GitHub のアカウント・最初のリポジトリ・1 つずつ開く形 | 1・2 |
 | 4 | nd ランタイムから NDF への受け渡しと、次の発言から効かせる hook | 1・NDF の見直し 1〜3 |
 | 5 | 学ぶ支援のカード・理解の記録とその操作 | 4・NDF の見直し 4 |
-| 6 | 守りの結果のカードと、別の道を選ぶ操作（作った。トグルは #1686 を待つ） | NDF の見直し 5 |
+| 6 | 守りの結果のカードと、別の道を選ぶ操作（作った。トグル `guide.safety_check` はまだつないでいない） | NDF の見直し 5 |
 | 7 | #1691 のシナリオへの受け渡し | 3・4・#1691 の作り |
-| 8 | 18 歳未満の人の Claude の認証の道を調べて決める | 無し |
+| 8 | 18 歳未満の人の Claude の認証の道を調べて決める（調べた。扱いはオーナーが決める） | 無し |
 
 NDF の見直しは、devbasex/ai-plugins に別の Issue を立てる。どの Issue も、PC とスマートフォンの幅の e2e を同じ PR で足す。
 
@@ -298,8 +307,8 @@ NDF の見直しは、devbasex/ai-plugins に別の Issue を立てる。どの 
 
 | こと | 起きたときの影響 |
 | --- | --- |
-| 組織の Team・Enterprise のアカウントを、18 歳未満の人に使わせてよいか | 公式の文書に無い。案内に入れないので、組織が API キーで用意しない限り、13〜17 歳はセットアップの「NDF の認証」で止まる |
-| 18 歳未満の人の道（[推す案](#18-歳未満の人の-claude-の認証の道)）をどれにするか | オーナーが決めるまで、「用意するもの」は Claude を 18 歳以上とだけ出す |
+| 組織の Team・Enterprise の席を、18 歳未満の人に割り当ててよいか | 公式の文書に見当たらない。Anthropic に確かめるまで案内に入れない。使えないなら、月額の契約で 18 歳未満の人が使える道は無い |
+| 18 歳未満の人の扱いを [3 つの案](#18-歳未満の人の-claude-の認証の道) のどれにするか | オーナーが決めるまで、18 歳未満の人には「今は最後まで進めない」と出す（案 A と同じ） |
 | 守りの上限の値が妥当か | 低すぎれば普通の作品が止まり、高すぎれば相手に負担が掛かる。検証環境で試して決め直す |
 | スクリプトが、組み立てた宛て先や間接の繰り返しをどこまで見つけられるか | 見落とす。試しの実行で実際の要求を数えて補う |
 | 試しの実行の要求を、セッションのコンテナで数える方法 | 決まるまで、作った物の段はコードの検査と AI だけになる |
