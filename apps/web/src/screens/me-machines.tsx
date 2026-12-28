@@ -6,7 +6,7 @@ import { type ReactNode, useContext, useEffect, useMemo, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router";
 import { STATE_TARGET } from "../app/device-copies.ts";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
-import { useI18n } from "../i18n/context.ts";
+import { type I18n, useI18n } from "../i18n/context.ts";
 import { formatDateTime } from "../i18n/format.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
@@ -28,6 +28,7 @@ import { leftOn } from "./local/session-move.ts";
 import { useSessionName } from "./local/session-nav.tsx";
 import { NdfContainersPanel, NdfContainersSummary, OtherContainersPanel, OtherContainersSummary, splitContainers, useDevContainers } from "./me-dev-containers.tsx";
 import { UpdateMachineDialog } from "./me-machine-legacy.tsx";
+import { type MachineRemoval, REMOVAL_KINDS, type RemovalKind, useMachineRemoval } from "./me-machine-removal.ts";
 import { type MissingAuth, missingAuths } from "./me-ndf-auth-steps.ts";
 import { type NdfAuths, NdfAuthsPanel, ndfAuthsState, NdfAuthsSummary, useNdfAuths } from "./me-ndf-auths.tsx";
 import { environmentState } from "./settings/attention.ts";
@@ -35,9 +36,9 @@ import { type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx"
 import { readNdfAuths } from "./setup/setup-feed.ts";
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
-import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
+import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "./shared/read.ts";
 import { ConnectedDetach, DetachedNotice, hidesRest, useDetachedMachine, useDetachStateKey } from "./shared/connected-detach.tsx";
-import { DetachButton, type DetachedMachine, DetachedSteps } from "./shared/machine-detach.tsx";
+import { DetachButton, DetachedSteps } from "./shared/machine-detach.tsx";
 import { LocalEnvs, LocalEnvsSummary } from "./shared/local-envs.tsx";
 import { MachineStateText, MachineStop } from "./shared/machine-stop.tsx";
 import { MachineAlerts } from "./shared/runtime-update.tsx";
@@ -54,7 +55,6 @@ type Machine = ListRow<"machines.list">;
 type LocalSessionRow = ListRow<"local_sessions.list">;
 type Machines = { machines: Machine[]; sessions: LocalSessionRow[] };
 type Team = { readonly team_id: string; readonly name: string };
-type RemovalKind = "no_longer_used" | "compromised";
 
 const KEY_STORAGE_KEYS: Record<NonNullable<Machine["key_storage"]>, MessageKey> = {
   secure_enclave: "screens.me.machines.keyStorage.secure_enclave",
@@ -71,15 +71,7 @@ const SUSPENDED_KEYS: Record<NonNullable<Machine["suspended_reason"]>, MessageKe
   token_reused: "screens.me.machines.suspendedReasons.token_reused",
   owner_reported: "screens.me.machines.suspendedReasons.owner_reported",
 };
-const REMOVAL_KINDS: readonly RemovalKind[] = ["no_longer_used", "compromised"];
-const REMOVAL_DEFAULT: RemovalKind = "no_longer_used";
-// 登録を解除する 2 つの操作。無くした・壊れた PC の切り離しは、盗難・紛失を選んでおく（同じキーで登録し直せなくする、守る側）
-type RemovalOp = "machines.delete" | "machine_detaches.create";
-const REMOVALS: Record<RemovalOp, { kind: RemovalKind; title: MessageKey; body: MessageKey; confirm: MessageKey; done: MessageKey }> = {
-  "machines.delete": { kind: REMOVAL_DEFAULT, title: "screens.me.machines.removeTitle", body: "screens.me.machines.removeBody", confirm: "screens.me.machines.remove", done: "screens.me.machines.removed" },
-  "machine_detaches.create": { kind: "compromised", title: "local.detach.title", body: "local.detach.body", confirm: "local.detach.button", done: "local.detach.done" },
-};
-const removalOpOf = (op: string | undefined): RemovalOp => (op === "machine_detaches.create" ? op : "machines.delete");
+
 const REMOVAL_KEYS: Record<RemovalKind, MessageKey> = {
   no_longer_used: "screens.me.machines.removalKinds.no_longer_used",
   compromised: "screens.me.machines.removalKinds.compromised",
@@ -97,9 +89,8 @@ function useMissingAuths(client: RouteClient<"R19">, io: ScreenIo, machines: rea
   return useMemo(() => (own === null ? [] : missingAuths(own, machines.flatMap((m) => (m.machine_id === own.machine_id ? [] : (auths.get(m.machine_id) ?? []))))), [own, machines, auths]);
 }
 
-export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
-  const { t } = useI18n();
-  const returnTo = routePath("R19");
+/** 本人のマシンと、その会話の一覧。fresh は今読めた一覧で、読めていないか写しなら null */
+function useOwnMachines(client: RouteClient<"R19">, io: ScreenIo) {
   const spec = useMemo(
     (): ReadSpec<"R19", Machines> => ({
       reads: [
@@ -108,80 +99,25 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
       ],
       snapshot: { kind: "own-machines", targetId: STATE_TARGET },
       offline: "readable",
-      returnTo,
+      returnTo: routePath("R19"),
       select: (parts) => ({
         machines: rowsOf<Machine>(parts["machines.list"]),
         sessions: rowsOf<LocalSessionRow>(parts["local_sessions.list"]),
       }),
     }),
-    [returnTo],
+    [],
   );
   const read = useScreenRead(spec, client, io);
   useVisibleReload(read.reload, io);
-  const action = useSettingsAction(client, io, { returnTo, failed: "screens.me.failed", reload: read.reload });
-  const online = io.online();
-  const [search, setSearch] = useSearchParams();
-  const navigate = useNavigate();
-  // つながらない間は枠がチームを読めないので、端末に残したチームの名前で出す
-  const stored = useContext(SessionFeedContext).teams;
-  const teams = frame.teams ?? stored;
-  const [updating, setUpdating] = useState(false);
-  const [removing, setRemoving] = useState<{ op: RemovalOp; machine: Machine } | null>(null);
-  // 切り離した PC の残りの手順。閉じるまで出す
-  const [detached, setDetached] = useState<DetachedMachine | null>(null);
-  // 理由の種類は「使わなくなった」を選んでおく。紛失・盗難は選び直す（fewer-actions.md の M5）
-  const [kind, setKind] = useState<RemovalKind>(REMOVAL_DEFAULT);
-  const [reason, setReason] = useState("");
-  const [errors, setErrors] = useState<FieldErrors>({});
-  // 最後に押した登録解除。残った件があるときの「新しく送る」は、この押下の値を送る
-  const [pressed, setPressed] = useState<{ op: RemovalOp; machineId: string; values: Record<string, unknown> } | null>(null);
-  const [anew, setAnew] = useState(false);
   const value = valueOf(read);
-  // 写しは前に読んだ一覧なので、マシンが消えたかの判定には使わない
-  const fresh = read.kind === "empty" || (read.kind === "rows" && !read.stale);
-  useForgetRemovedMachines(io.device, fresh ? value : null);
-  const leaving = useDetachedMachine(fresh ? (value?.machines ?? null) : null, read.reload, io);
-  const detachStateOf = useDetachStateKey();
-  // 設定するマシンは ?machine= で指す。無いか一覧に無ければ先頭のマシン
-  const chosen = search.get("machine");
-  const machine = value?.machines.find((m) => m.machine_id === chosen) ?? value?.machines[0] ?? null;
-  const auths = useNdfAuths(client, io, machine?.machine_id ?? null);
-  const missing = useMissingAuths(client, io, value?.machines ?? [], auths.value);
-  const devContainers = useDevContainers(client, io, machine?.machine_id ?? null);
+  const fresh = read.kind === "empty" || (read.kind === "rows" && !read.stale) ? value : null;
+  return { read, value, machines: value?.machines ?? null, fresh };
+}
 
-  const close = () => {
-    setRemoving(null);
-    setKind(REMOVAL_DEFAULT);
-    setReason("");
-    setErrors({});
-  };
-  const startRemoval = (op: RemovalOp, target: Machine) => {
-    setKind(REMOVALS[op].kind);
-    setRemoving({ op, machine: target });
-  };
-  // 確定したら、切り離しだけ残りの手順を出す。PC は一覧から消えるので、名前は今の一覧から取る
-  const showSteps = (item: Record<string, unknown>) => {
-    const { machine_id, secret_names } = item;
-    leaving.forget(String(machine_id));
-    if (Array.isArray(secret_names)) setDetached({ name: value?.machines.find((m) => m.machine_id === machine_id)?.name ?? String(machine_id), secretNames: secret_names.map(String) });
-  };
-  const remove = () => {
-    if (removing === null) return;
-    const { op, machine: target } = removing;
-    const values = { removal_kind: kind, ...(reason === "" ? {} : { reason }) };
-    const invalid = fieldErrorsOf(checkFields(op, values));
-    if (invalid !== null) {
-      setErrors(invalid);
-      return;
-    }
-    const machineId = target.machine_id;
-    close();
-    setPressed({ op, machineId, values });
-    action.run(op, values, { ids: { machine_id: machineId } }, REMOVALS[op].done, showSteps);
-  };
-  const removeAnew = () => {
-    if (pressed !== null) action.runAnew(pressed.op, pressed.values, { ids: { machine_id: pressed.machineId } }, REMOVALS[pressed.op].done, showSteps);
-  };
+/** 設定するマシン。?machine= で指す。無いか一覧に無ければ先頭のマシン */
+function useChosenMachine(machines: readonly Machine[] | null): { machine: Machine | null; choose: (machineId: string) => void } {
+  const [search, setSearch] = useSearchParams();
+  const chosen = search.get("machine");
   const choose = (machineId: string) =>
     setSearch(
       (before) => {
@@ -191,184 +127,246 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
       },
       { replace: true },
     );
-  const registerButton = (
-    <Button variant={value?.machines.length === 0 ? "primary" : "normal"} needsConnection={!online} disabled={value === null} onClick={() => navigate(routePath("R20"))}>
-      {t("screens.me.machines.register")}
-    </Button>
-  );
+  return { machine: machines?.find((m) => m.machine_id === chosen) ?? machines?.[0] ?? null, choose };
+}
 
-  // 読み出しの状態。マシンが無ければ empty にし、登録の項目を要対応で出す
-  let state: ReactNode;
-  if (value !== null) state = null;
-  else if (read.kind === "loading") state = <Loading />;
-  else if (read.kind === "offline") state = <EmptyState kind="offlineNotCached" nextTo="/" />;
-  else if (read.kind === "notFound" || read.kind === "held") state = <EmptyState kind="notFound" nextTo="/" />;
-  else state = <ErrorNotice code="unavailable" onRetry={read.reload} />;
+export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
+  const { t } = useI18n();
+  const { read, value, machines, fresh } = useOwnMachines(client, io);
+  const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload: read.reload });
+  const online = io.online();
+  // つながらない間は枠がチームを読めないので、端末に残したチームの名前で出す
+  const stored = useContext(SessionFeedContext).teams;
+  const teams = frame.teams ?? stored;
+  const [updating, setUpdating] = useState(false);
+  const [anew, setAnew] = useState(false);
+  // 写しは前に読んだ一覧なので、マシンが消えたかの判定には使わない
+  useForgetRemovedMachines(io.device, fresh);
+  const leaving = useDetachedMachine(fresh?.machines ?? null, read.reload, io);
+  const removal = useMachineRemoval({ action, machines, onRemoved: leaving.forget });
+  const detachStateOf = useDetachStateKey();
+  const { machine, choose } = useChosenMachine(machines);
+  const machineId = machine?.machine_id ?? null;
+  const auths = useNdfAuths(client, io, machineId);
+  const missing = useMissingAuths(client, io, machines ?? [], auths.value);
+  const devContainers = useDevContainers(client, io, machineId);
+  const registerButton = <RegisterButton online={online} machines={machines} />;
 
   let items: SettingsItem[] = [];
-  if (value !== null && machine === null) {
+  if (value !== null && machine === null) items = [registerItem(t, registerButton)];
+  if (value !== null && machine !== null) {
+    const c: ItemContext = { t, machine, client, io, reload: read.reload };
+    const detach = <DetachButton machine={machine} online={online} busy={action.busy} onPress={() => removal.start("machine_detaches.create", machine)} />;
     items = [
-      {
-        id: "register",
-        title: "settings.machines.register",
-        state: "action",
-        value: t("settings.machines.registerValue"),
-        body: (
-          <>
-            <p>{t("settings.machines.registerLead")}</p>
-            {registerButton}
-          </>
-        ),
-      },
-    ];
-  } else if (value !== null && machine !== null) {
-    // このマシンの会話の数を、会話のコンテナの ID で数える
-    const conversations = (containerId: string) => value.sessions.filter((s) => s.machine_id === machine.machine_id && s.container_id === containerId).length;
-    const detachState = detachStateOf(machine);
-    const { ndf, others, viewOnly } = splitContainers(machine, collectedPlaces(machine, value.sessions), devContainers.value?.items ?? []);
-    items = [
-      {
-        id: "environment",
-        title: "settings.machines.environment",
-        state: environmentState(machine),
-        value: machine.state === "suspended" ? t("settings.machines.suspended") : detachState !== null ? t(detachState) : restOf(machine) === null ? <MachineSeen machine={machine} /> : <MachineStateText machine={machine} />,
-        body: <Environment machine={machine} client={client} io={io} reload={read.reload} onUpdate={() => setUpdating(true)} detach={<DetachButton machine={machine} online={online} busy={action.busy} onPress={() => startRemoval("machine_detaches.create", machine)} />} />,
-      },
-      {
-        // フィーチャートグル local_environment が Off の間は、枠が出さない（settings/served-items.ts）
-        id: "local-env",
-        title: "local.env.title",
-        state: null,
-        value: <LocalEnvsSummary {...{ client, io, returnTo }} target={{ machineId: machine.machine_id }} />,
-        body: <LocalEnvs {...{ client, io, returnTo }} target={{ machineId: machine.machine_id }} />,
-      },
-      {
-        id: "auth",
-        title: "settings.machines.auth.title",
-        state: ndfAuthsState(auths.value),
-        value: <NdfAuthsSummary value={auths.value} />,
-        body: <NdfAuthsPanel client={client} io={io} machineId={machine.machine_id} value={auths.value} missing={missing} reload={auths.reload} />,
-      },
-      ...(usesTeams(machine, teams)
-        ? [
-            {
-              id: "teams",
-              title: "settings.machines.teams",
-              state: "done",
-              value: enabledTeamNames(machine, teams).join("・") || t("settings.machines.teamsNone"),
-              body: <MachineTeams machine={machine} reload={read.reload} teams={teams} {...{ client, io, frame }} />,
-            } satisfies SettingsItem,
-          ]
-        : []),
-      {
-        id: "containers",
-        title: "settings.machines.containers",
-        state: ndf.length === 0 ? "unset" : "done",
-        value: <NdfContainersSummary rows={ndf} />,
-        body: (
-          <NdfContainersPanel
-            machine={machine}
-            client={client}
-            io={io}
-            reload={devContainers.reload}
-            rows={ndf}
-            conversations={conversations}
-          />
-        ),
-      },
-      {
-        id: "dev-containers",
-        title: "settings.machines.devContainers.title",
-        state: null,
-        value: <OtherContainersSummary value={devContainers.value} others={others} viewOnly={viewOnly} />,
-        body: <OtherContainersPanel machine={machine} client={client} io={io} others={others} viewOnly={viewOnly} conversations={conversations} {...devContainers} />,
-      },
-      {
-        id: "limits",
-        title: "settings.machines.limits",
-        state: "done",
-        value: concurrencyValue(machine, t),
-        body: (
-          <MachineConcurrency key={`${machine.machine_id}:${machine.container_concurrency}:${machine.machine_concurrency}`} machine={machine} reload={read.reload} client={client} io={io} />
-        ),
-      },
-      {
-        // フィーチャートグル session_move が Off の間は、枠が出さない（settings/served-items.ts）
-        id: "session-carry",
-        title: "settings.machines.sessionCarry",
-        state: makesCarries(machine) ? "done" : "unset",
-        value: t(makesCarries(machine) ? "settings.machines.sessionCarryOn" : "settings.machines.sessionCarryOff"),
-        body: <SessionCarry machine={machine} client={client} io={io} reload={read.reload} />,
-      },
-      {
-        id: "removal",
-        title: "settings.machines.removal",
-        state: null,
-        value: t("settings.machines.removalValue"),
-        body: (
-          <>
-            <p>{t("settings.machines.removalLead")}</p>
-            <Button needsConnection={!online} disabled={action.busy} onClick={() => startRemoval("machines.delete", machine)}>
-              {t("screens.me.machines.remove")}
-            </Button>
-          </>
-        ),
-      },
+      environmentItem(c, detachStateOf(machine), <Environment machine={machine} client={client} io={io} reload={read.reload} onUpdate={() => setUpdating(true)} detach={detach} />),
+      localEnvItem(c),
+      authItem(c, auths, missing),
+      ...teamsItems(c, teams, frame),
+      ...containerItems(c, value.sessions, devContainers),
+      limitsItem(c),
+      sessionCarryItem(c),
+      removalItem(c, action.busy, () => removal.start("machines.delete", machine)),
     ];
   }
 
-  const removal = REMOVALS[removing?.op ?? "machines.delete"];
-  const selector =
-    value === null || value.machines.length === 0 ? null : (
-      <div className="nd-settings-selector" data-part="machine-select">
-        <SelectField
-          label={t("settings.machines.choose")}
-          value={machine?.machine_id ?? ""}
-          options={value.machines.map((m) => ({ value: m.machine_id, label: m.name }))}
-          onChange={choose}
-        />
-        {registerButton}
-      </div>
-    );
-
   return (
-    <div data-part="local-machines" data-machine={machine?.machine_id} data-state={value === null ? undefined : value.machines.length === 0 ? "empty" : "rows"}>
+    <div data-part="local-machines" data-machine={machine?.machine_id} data-state={listState(machines)}>
       <SettingsFrame
         tab="machines"
-        selector={selector}
+        selector={machines === null || machine === null ? null : <MachineSelector machines={machines} machine={machine} onChoose={choose} registerButton={registerButton} />}
         notice={
           <>
-            {state}
-            {detached === null ? null : <DetachedSteps detached={detached} onClose={() => setDetached(null)} />}
-            {leaving.name === null ? null : <DetachedNotice name={leaving.name} onClose={leaving.close} />}
-            <WriteNotes action={{ ...action, recheck: () => action.recheckAs(REMOVALS[removalOpOf(action.left?.operation)].done, showSteps) }} online={online} onAnew={() => setAnew(true)} />
+            {value === null ? <UnreadNotice read={read} /> : null}
+            <DetachResults removal={removal} leaving={leaving} />
+            <WriteNotes action={{ ...action, recheck: removal.recheck }} online={online} onAnew={() => setAnew(true)} />
           </>
         }
         items={items}
       />
       {updating && machine != null ? <UpdateMachineDialog machine={machine} client={client} io={io} onClose={() => setUpdating(false)} /> : null}
-      <ConfirmDialog
-        reason="lost"
-        open={removing !== null}
-        title={t(removal.title)}
-        body={t(removal.body, { name: removing?.machine.name ?? "" })}
-        confirmLabel={t(removal.confirm)}
-        onConfirm={remove}
-        onClose={close}
-      >
-        <SelectField
-          label={t("fields.machines_delete.removal_kind.label")}
-          value={kind}
-          options={REMOVAL_KINDS.map((v) => ({ value: v, label: t(REMOVAL_KEYS[v]) }))}
-          onChange={(next) => setKind(REMOVAL_KINDS.find((v) => v === next) ?? REMOVAL_DEFAULT)}
-        />
-        <FieldAlert errorKey={errors["removal_kind"]} />
-        <ReasonField id="nd-machine-remove-reason" label={t("fields.machines_delete.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
-      </ConfirmDialog>
-      <WriteDialogs action={action} anew={anew} onAnew={removeAnew} onClose={() => setAnew(false)} />
+      <RemovalDialog state={removal} />
+      <WriteDialogs action={action} anew={anew} onAnew={removal.removeAnew} onClose={() => setAnew(false)} />
     </div>
   );
 }
+
+const listState = (machines: readonly Machine[] | null): "empty" | "rows" | undefined => (machines === null ? undefined : machines.length === 0 ? "empty" : "rows");
+
+// 切り離した PC の残りの手順と、つながっている PC の切り離しを終えた知らせ
+function DetachResults({ removal, leaving }: { removal: MachineRemoval; leaving: ReturnType<typeof useDetachedMachine> }) {
+  return (
+    <>
+      {removal.detached === null ? null : <DetachedSteps detached={removal.detached} onClose={removal.closeSteps} />}
+      {leaving.name === null ? null : <DetachedNotice name={leaving.name} onClose={leaving.close} />}
+    </>
+  );
+}
+
+// 登録の解除と切り離しの前の確認
+function RemovalDialog({ state }: { state: MachineRemoval }) {
+  const { t } = useI18n();
+  const { removal, removing, form } = state;
+  return (
+    <ConfirmDialog
+      reason="lost"
+      open={removing !== null}
+      title={t(removal.title)}
+      body={t(removal.body, { name: removing?.machine.name ?? "" })}
+      confirmLabel={t(removal.confirm)}
+      onConfirm={state.remove}
+      onClose={state.close}
+    >
+      <SelectField label={t("fields.machines_delete.removal_kind.label")} value={form.kind} options={REMOVAL_KINDS.map((v) => ({ value: v, label: t(REMOVAL_KEYS[v]) }))} onChange={state.chooseKind} />
+      <FieldAlert errorKey={form.errors["removal_kind"]} />
+      <ReasonField id="nd-machine-remove-reason" label={t("fields.machines_delete.reason.label")} value={form.reason} onChange={state.setReason} errorKey={form.errors["reason"]} />
+    </ConfirmDialog>
+  );
+}
+
+// 一覧をまだ読めていないときの表示
+function UnreadNotice({ read }: { read: ScreenReadView<Machines> }) {
+  if (read.kind === "loading") return <Loading />;
+  if (read.kind === "offline") return <EmptyState kind="offlineNotCached" nextTo="/" />;
+  if (read.kind === "notFound" || read.kind === "held") return <EmptyState kind="notFound" nextTo="/" />;
+  return <ErrorNotice code="unavailable" onRetry={read.reload} />;
+}
+
+function RegisterButton({ online, machines }: { online: boolean; machines: readonly Machine[] | null }) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  return (
+    <Button variant={machines?.length === 0 ? "primary" : "normal"} needsConnection={!online} disabled={machines === null} onClick={() => navigate(routePath("R20"))}>
+      {t("screens.me.machines.register")}
+    </Button>
+  );
+}
+
+type SelectorProps = { machines: readonly Machine[]; machine: Machine; onChoose: (machineId: string) => void; registerButton: ReactNode };
+
+function MachineSelector({ machines, machine, onChoose, registerButton }: SelectorProps) {
+  const { t } = useI18n();
+  return (
+    <div className="nd-settings-selector" data-part="machine-select">
+      <SelectField label={t("settings.machines.choose")} value={machine.machine_id} options={machines.map((m) => ({ value: m.machine_id, label: m.name }))} onChange={onChoose} />
+      {registerButton}
+    </div>
+  );
+}
+
+// ---- 項目 ----
+
+// 選んだマシンの項目がどれも使うもの
+type ItemContext = EnvironmentProps & { t: I18n["t"] };
+
+// マシンが無いときの、登録の項目。要対応で出す
+const registerItem = (t: I18n["t"], registerButton: ReactNode): SettingsItem => ({
+  id: "register",
+  title: "settings.machines.register",
+  state: "action",
+  value: t("settings.machines.registerValue"),
+  body: (
+    <>
+      <p>{t("settings.machines.registerLead")}</p>
+      {registerButton}
+    </>
+  ),
+});
+
+function environmentValue({ t, machine }: ItemContext, detachState: MessageKey | null): ReactNode {
+  if (machine.state === "suspended") return t("settings.machines.suspended");
+  if (detachState !== null) return t(detachState);
+  return restOf(machine) === null ? <MachineSeen machine={machine} /> : <MachineStateText machine={machine} />;
+}
+
+const environmentItem = (c: ItemContext, detachState: MessageKey | null, body: ReactNode): SettingsItem => ({
+  id: "environment",
+  title: "settings.machines.environment",
+  state: environmentState(c.machine),
+  value: environmentValue(c, detachState),
+  body,
+});
+
+// フィーチャートグル local_environment が Off の間は、枠が出さない（settings/served-items.ts）
+function localEnvItem({ machine, client, io }: ItemContext): SettingsItem {
+  const props = { client, io, returnTo: routePath("R19"), target: { machineId: machine.machine_id } };
+  return { id: "local-env", title: "local.env.title", state: null, value: <LocalEnvsSummary {...props} />, body: <LocalEnvs {...props} /> };
+}
+
+const authItem = ({ machine, client, io }: ItemContext, auths: ReturnType<typeof useNdfAuths>, missing: readonly MissingAuth[]): SettingsItem => ({
+  id: "auth",
+  title: "settings.machines.auth.title",
+  state: ndfAuthsState(auths.value),
+  value: <NdfAuthsSummary value={auths.value} />,
+  body: <NdfAuthsPanel client={client} io={io} machineId={machine.machine_id} value={auths.value} missing={missing} reload={auths.reload} />,
+});
+
+function teamsItems({ t, machine, client, io, reload }: ItemContext, teams: readonly Team[] | null, frame: Frame): SettingsItem[] {
+  if (!usesTeams(machine, teams)) return [];
+  return [
+    {
+      id: "teams",
+      title: "settings.machines.teams",
+      state: "done",
+      value: enabledTeamNames(machine, teams).join("・") || t("settings.machines.teamsNone"),
+      body: <MachineTeams machine={machine} reload={reload} teams={teams} {...{ client, io, frame }} />,
+    },
+  ];
+}
+
+// 「ndfコンテナ」と「その他のコンテナ」
+function containerItems({ machine, client, io }: ItemContext, sessions: readonly LocalSessionRow[], devContainers: ReturnType<typeof useDevContainers>): SettingsItem[] {
+  // このマシンの会話の数を、会話のコンテナの ID で数える
+  const conversations = (containerId: string) => sessions.filter((s) => s.machine_id === machine.machine_id && s.container_id === containerId).length;
+  const { ndf, others, viewOnly } = splitContainers(machine, collectedPlaces(machine, sessions), devContainers.value?.items ?? []);
+  return [
+    {
+      id: "containers",
+      title: "settings.machines.containers",
+      state: ndf.length === 0 ? "unset" : "done",
+      value: <NdfContainersSummary rows={ndf} />,
+      body: <NdfContainersPanel machine={machine} client={client} io={io} reload={devContainers.reload} rows={ndf} conversations={conversations} />,
+    },
+    {
+      id: "dev-containers",
+      title: "settings.machines.devContainers.title",
+      state: null,
+      value: <OtherContainersSummary value={devContainers.value} others={others} viewOnly={viewOnly} />,
+      body: <OtherContainersPanel machine={machine} client={client} io={io} others={others} viewOnly={viewOnly} conversations={conversations} {...devContainers} />,
+    },
+  ];
+}
+
+const limitsItem = ({ t, machine, client, io, reload }: ItemContext): SettingsItem => ({
+  id: "limits",
+  title: "settings.machines.limits",
+  state: "done",
+  value: concurrencyValue(machine, t),
+  body: <MachineConcurrency key={`${machine.machine_id}:${machine.container_concurrency}:${machine.machine_concurrency}`} machine={machine} reload={reload} client={client} io={io} />,
+});
+
+// フィーチャートグル session_move が Off の間は、枠が出さない（settings/served-items.ts）
+const sessionCarryItem = ({ t, machine, client, io, reload }: ItemContext): SettingsItem => ({
+  id: "session-carry",
+  title: "settings.machines.sessionCarry",
+  state: makesCarries(machine) ? "done" : "unset",
+  value: t(makesCarries(machine) ? "settings.machines.sessionCarryOn" : "settings.machines.sessionCarryOff"),
+  body: <SessionCarry machine={machine} client={client} io={io} reload={reload} />,
+});
+
+const removalItem = ({ t, io }: ItemContext, busy: boolean, onPress: () => void): SettingsItem => ({
+  id: "removal",
+  title: "settings.machines.removal",
+  state: null,
+  value: t("settings.machines.removalValue"),
+  body: (
+    <>
+      <p>{t("settings.machines.removalLead")}</p>
+      <Button needsConnection={!io.online()} disabled={busy} onClick={onPress}>
+        {t("screens.me.machines.remove")}
+      </Button>
+    </>
+  ),
+});
 
 // 最後に受けた時刻。受けたことが無ければその旨
 function MachineSeen({ machine }: { machine: Machine }) {
@@ -620,7 +618,7 @@ function MachineTeams({ machine, teams, client, io, frame, reload }: { machine: 
 const CONCURRENCY_UPDATE = "machine_concurrency.update";
 
 // 項目の要約。持ち主が決めていない段は既定（マシン全体はメモリから決めるので「自動」）
-function concurrencyValue(machine: Machine, t: ReturnType<typeof useI18n>["t"]): string {
+function concurrencyValue(machine: Machine, t: I18n["t"]): string {
   const container = machine.container_concurrency ?? CONTAINER_CONCURRENCY_DEFAULT;
   const whole = machine.machine_concurrency ?? null;
   return whole === null ? t("screens.me.machines.concurrency.valueAuto", { container }) : t("screens.me.machines.concurrency.value", { container, machine: whole });
