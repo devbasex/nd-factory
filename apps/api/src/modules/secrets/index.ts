@@ -27,12 +27,12 @@ import { type Id, newId } from "@nd-factory/core/ids";
 import { humanContextOf } from "../operate.ts";
 import type { ProjectModuleDeps } from "../projects/index.ts";
 import { createProjectsOfTeams, load, loadAll, loadProject, type Loaded, ownedProject, ownedTeam, personOf, projectUnchanged, repositoriesOf } from "../projects/rows.ts";
-import { type FeatureFlags, whenFlagOn } from "../saas/index.ts";
+import type { FeatureFlags } from "../saas/index.ts";
 import { cloudDeliveries } from "../local/session-clouds.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { createAccountGroupHandlers } from "./account-group-handlers.ts";
-import { groupToEnter, groupToList, groupToStart, refOf, visibleToCaller } from "./account-group-choices.ts";
+import { groupToEnter, groupToList, groupToStart, refOf, visibleToCaller, whenGroupsOn } from "./account-group-choices.ts";
 import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, winningSecrets } from "./delivery.ts";
 import type { SealedSecret, SecretEncryptor } from "./encrypt.ts";
 import { descriptionRefusal, nameRefusal, valueRefusal } from "@nd-factory/contracts/secret-rules";
@@ -393,16 +393,11 @@ const givenSecretsHandler: Handler = async (raw, ctx) => {
 };
 
 export function createSecretHandlers(deps: SecretModuleDeps & { readonly flags: Pick<FeatureFlags, "isOn"> }): Readonly<Record<string, Handler>> {
-  // アカウントグループを指す登録と変更だけを、トグルの下に置く。指さない分は前と同じに通す
-  const whenGroupsOn = (handler: Handler): Handler => {
-    const guarded = whenFlagOn(deps.flags, "account_groups", handler);
-    return (raw, ctx) => ((raw as { readonly account_group?: string }).account_group === undefined ? handler : guarded)(raw, ctx);
-  };
   return {
     ...createAccountGroupHandlers(deps.flags),
     "secrets.list": listHandler(deps),
-    "secrets.create": whenGroupsOn(createHandler(deps)),
-    "secrets.update": whenGroupsOn((raw, ctx) => updateSecret(deps)(raw as UpdateItem, ctx)),
+    "secrets.create": whenGroupsOn(deps.flags, createHandler(deps)),
+    "secrets.update": whenGroupsOn(deps.flags, (raw, ctx) => updateSecret(deps)(raw as UpdateItem, ctx)),
     "secrets.delete": deleteHandler,
     "session_secrets.list": sessionSecretsHandler(deps),
     "session_clouds.list": sessionCloudsHandler(deps),
