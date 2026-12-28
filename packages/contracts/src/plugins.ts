@@ -9,6 +9,22 @@ export const PLUGINS_MAX = 50;
 export const PLUGIN_BYTES_MAX = 20 * 1024 * 1024;
 export const PLUGIN_CONTENTS_MAX = 500;
 
+// リポジトリを 1 回読んで、追加の前に見せるフォルダの数の上限。超えた分は数だけを返すので、パスで絞って読む
+export const PLUGIN_FOLDERS_MAX = 50;
+
+// 足せない理由（「追加の前に見せるもの」と、plugin-trials.md の「実在のプラグインを読み取り専用のフォルダから動かす」）。plugin_catalog.get はフォルダごとに返し、plugins.create と plugins.update は断る理由にする
+export const PLUGIN_PROBLEMS = [
+  // 読める plugin.json か SKILL.md が無い・名前の形が違う・決まった置き場がシンボリックリンク
+  "plugin_invalid",
+  "plugin_too_large",
+  "reserved_name",
+  // MCP サーバーが、起動のときに自分のフォルダへ依存を入れる。置いたフォルダは読み取り専用なので動かない
+  "plugin_needs_writable_folder",
+  // 必須の秘密の値を、プラグインの設定の欄に入れさせる。値の置き場はシークレットだけにする
+  "plugin_needs_secret_setting",
+] as const;
+export type PluginProblem = (typeof PLUGIN_PROBLEMS)[number];
+
 // 1 つを取得して PC の置き場に残すもの（Git の pack）の大きさの上限。中身の上限に、フォルダの一覧と圧縮の手間の分（1 MB）を足す
 export const PLUGIN_PACK_BYTES_MAX = PLUGIN_BYTES_MAX + 1024 * 1024;
 

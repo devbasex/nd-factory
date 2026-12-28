@@ -24,6 +24,7 @@
 | `local_browsers.update` | `/v1/local_browsers/update` | F2 | 依頼と材料の読み出しだけ（`local_browsers.list`） | `human_only` | 書く |
 | `local_browsers.report` | `/v1/local_browsers/report` | F2 | 依頼と材料の読み出しだけ（`local_browsers.list`） | `human_only` | 書く |
 | `local_browsers.delete` | `/v1/local_browsers/delete` | F2 | 依頼と材料の読み出しだけ（`local_browsers.list`） | `human_only` | 書く |
+| `plugin_catalog.get` | `/v1/plugin_catalog/get` | F2 | ツール | — | 読む（read） |
 | `plugins.list` | `/v1/plugins/list` | F2 | ツール | — | 読む（read） |
 | `plugins.create` | `/v1/plugins/create` | F2 | ツール | — | 書く（manage） |
 | `plugins.update` | `/v1/plugins/update` | F2 | ツール | — | 書く（manage） |
@@ -327,7 +328,7 @@
 | F1〜F3（`sessions.*`・`users.*`・`login_links.*`・`logins.*`・`teams.*`・`seats.*`・`invitations.*`） | #4 |
 | F2 の許可されたドメイン（`allowed_domains.*`） | #770 |
 | F2 の手元の Chrome の登録（`local_browsers.*`） | #2206 |
-| F2 の入れたプラグインの選択（`plugins.*`） | #2968 |
+| F2 の入れたプラグインの選択（`plugins.*`）と、追加の前に見せる中身（`plugin_catalog.*`） | #2968 |
 | F4〜F6・F8（`projects.*`・`shared_document_places.*`・`github_installations.*`・`repositories.*`・`project_transfers.*`・`issue_candidates.list`） | #5 |
 | F38（`documents.*`） | #721 |
 | F43（`ndf_homes.*`・`work_repositories.*`・`themes.*`） | #813 |

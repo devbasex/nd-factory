@@ -77,6 +77,16 @@
 {
 "ok": false,
 "status": 409,
+"reason": "plugin_needs_writable_folder"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "plugin_needs_secret_setting"
+},
+{
+"ok": false,
+"status": 409,
 "reason": "name_taken"
 }
 ],
