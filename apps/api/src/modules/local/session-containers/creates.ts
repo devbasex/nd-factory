@@ -1,4 +1,5 @@
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
+import type { AccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
 import type { ContinueFrom, MachineRow } from "@nd-factory/contracts/rows/local";
 import type { TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -8,7 +9,7 @@ import { ownMachine } from "../inputs.ts";
 import { chooseClouds } from "../session-clouds.ts";
 import { chooseSecrets } from "../session-secrets.ts";
 import { continuedFrom } from "../session-handoffs.ts";
-import { groupOfNewSession } from "../../secrets/account-groups.ts";
+import { columnsToStart, whenGroupsOn } from "../../secrets/account-group-choices.ts";
 import { missionSender } from "../missions.ts";
 import { NOT_FOUND, isActive, refuse } from "./rows.ts";
 import { type Startable, addContainer, privateCheck, startable } from "./starts.ts";
@@ -16,7 +17,7 @@ import { stopWrites } from "./stops.ts";
 
 // 新しいセッションを始める操作
 
-type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly repository: string; readonly branch?: string; readonly name?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly continue_from?: ContinueFrom; readonly first_message?: string };
+type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly repository: string; readonly branch?: string; readonly name?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly continue_from?: ContinueFrom; readonly first_message?: string; readonly account_group?: AccountGroupRef };
 
 const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   const item = raw as CreateItem;
@@ -24,16 +25,18 @@ const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   if (machine === null) return NOT_FOUND;
   const can = await startable(ctx, machine, item.project_id, item.repository);
   if ("result" in can) return can;
-  const accountGroup = await groupOfNewSession(ctx.db, machine.user_id);
-  const secrets = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: item.project_id, teamId: can.teamId, accountGroup }, can.repository, item.secret_ids, deps.isPrivateRepository);
+  const grouped = await columnsToStart(ctx, item.account_group);
+  if (grouped === null) return NOT_FOUND;
+  const secrets = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: item.project_id, teamId: can.teamId, accountGroup: grouped.account_group }, can.repository, item.secret_ids, deps.isPrivateRepository);
   if (!secrets.ok) return refuse(409, secrets.reason);
   const clouds = await chooseClouds(can.project, item.clouds, privateCheck(deps, can.repository));
   if (!clouds.ok) return refuse(409, clouds.reason);
   const continued = item.continue_from === undefined ? null : await continueWrites(ctx, machine, can, item.project_id, item.continue_from);
   if (continued !== null && "result" in continued) return continued;
-  const sender = await missionSender(ctx);
+  // 送り元の分からない AI の文は残さない。文が無ければ、送り元が分からなくても始められる
+  const sender = item.first_message === undefined ? {} : await missionSender(ctx);
   if (sender === null) return NOT_FOUND;
-  const added = await addContainer(ctx, machine, can, { project_id: item.project_id, branch: item.branch ?? null, ...(accountGroup === undefined ? {} : { account_group: accountGroup }), ...(item.name === undefined ? {} : { name: item.name }), ...(secrets.ids.length === 0 ? {} : { secret_ids: secrets.ids }), ...(clouds.clouds.length === 0 ? {} : { clouds: clouds.clouds }), ...(item.continue_from === undefined ? {} : { continue_from: item.continue_from }), ...(item.first_message === undefined ? {} : { first_message: item.first_message, ...(sender.from_session === undefined ? {} : { first_message_from: sender.from_session }) }) });
+  const added = await addContainer(ctx, machine, can, { project_id: item.project_id, branch: item.branch ?? null, ...grouped, ...(item.name === undefined ? {} : { name: item.name }), ...(secrets.ids.length === 0 ? {} : { secret_ids: secrets.ids }), ...(clouds.clouds.length === 0 ? {} : { clouds: clouds.clouds }), ...(item.continue_from === undefined ? {} : { continue_from: item.continue_from }), ...(item.first_message === undefined ? {} : { first_message: item.first_message, ...(sender.from_session === undefined ? {} : { first_message_from: sender.from_session }) }) });
   return added.result.ok && continued !== null ? { ...added, writes: [...added.writes, ...continued] } : added;
 };
 
@@ -47,5 +50,5 @@ async function continueWrites(ctx: HandlerContext, machine: MachineRow, can: Sta
 }
 
 export const createHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
-  "session_containers.create": createHandler(deps),
+  "session_containers.create": whenGroupsOn(deps.flags ?? { isOn: async () => false }, createHandler(deps)),
 });

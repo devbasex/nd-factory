@@ -191,6 +191,8 @@ const sessionContainerColumns = {
   instruction: sessionInstructionKind.nullable(),
   // 削除の指示で、人が失うと確かめた中身。確かめていなければ null
   confirmed: unsavedWork.nullable(),
+  // ミッションのセッションの AI が始めて、そのセッションのアカウントグループを引き継いだ印。本人が選んだものではないので、「前に使ったもの」に数えない
+  account_group_inherited: z.literal(true).optional(),
   created_at: utcDateTime,
   updated_at: utcDateTime,
 };

@@ -1,3 +1,4 @@
+import type { AccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
 import { branchName, type Consultation } from "@nd-factory/contracts/rows/local";
 import type { Handler } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
@@ -13,14 +14,14 @@ import { type HandItem, handoverOf } from "../handovers.ts";
 import { materialsVisible } from "../consultation-materials.ts";
 import { type Change, changeHandler } from "./changes.ts";
 import { NOT_FOUND, STATE_MISMATCH, accepted, instruct, refuse } from "./rows.ts";
-import { groupOfNewSession } from "../../secrets/account-groups.ts";
+import { columnsToStart, whenGroupsOn } from "../../secrets/account-group-choices.ts";
 import { accountSeen } from "./secrets.ts";
 import { addContainer, consultationRefused, startable } from "./starts.ts";
 import { resume } from "./resumes.ts";
 
 // 相談の操作
 
-type ConsultItem = { readonly project_id: string; readonly theme_id?: string; readonly name?: string; readonly machine_id: string; readonly folder?: string; readonly materials?: readonly string[] };
+type ConsultItem = { readonly project_id: string; readonly theme_id?: string; readonly name?: string; readonly machine_id: string; readonly folder?: string; readonly materials?: readonly string[]; readonly account_group?: AccountGroupRef };
 
 /** 相談の印から、選んだ材料を除いたもの */
 export const withoutMaterials = ({ materials: _materials, ...rest }: Consultation): Consultation => rest;
@@ -38,10 +39,14 @@ const consultHandler =
     if (machine === null || work?.row.project_id !== item.project_id) return NOT_FOUND;
     // 見えないプロジェクトは、あることを知らせないよう、無いときと同じに断る
     if (item.materials !== undefined && !(await materialsVisible(ctx.db, machine.user_id, item.project_id, item.materials))) return NOT_FOUND;
+    const grouped = await columnsToStart(ctx, item.account_group);
+    if (grouped === null) return NOT_FOUND;
     const themeId = item.theme_id;
     if (themeId !== undefined) {
       for (const own of (await readOwnerMachines(ctx.db, machine.user_id as Id<"usr">)).filter((m) => m.state !== "deleted")) {
         const row = (await readContainers(ctx.db, own.machine_id)).find((r) => r.consultation?.theme_id === themeId && r.project_id === item.project_id && !isMovedAway(r) && r.moving_to === undefined);
+        // 始めた後は変えられないので、別のアカウントグループを指した続きは受けない
+        if (row !== undefined && item.account_group !== undefined && row.account_group !== grouped.account_group) return STATE_MISMATCH;
         if (row !== undefined) return resume(deps)(row, ctx, own, item.materials === undefined ? {} : { materials: item.materials });
       }
     } else if (!supportsFeature(machine, "mission")) return refuse(409, "runtime_outdated");
@@ -54,8 +59,6 @@ const consultHandler =
     if ("result" in can) return can;
     const materials = item.materials ?? [];
     const theme = themeId === undefined ? { theme_id: newId("thm", ctx.clock), mission: true as const } : { theme_id: themeId };
-    const accountGroup = await groupOfNewSession(ctx.db, machine.user_id);
-    const grouped = accountGroup === undefined ? {} : { account_group: accountGroup };
     return consultationRefused(machine, materials) ?? addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, ...(item.name === undefined ? {} : { name: item.name }), ...grouped, ...(await accountSeen(ctx.db, machine.user_id, { consultation: theme, ...grouped })), consultation: { ...theme, ...(item.folder === undefined ? {} : { folder: item.folder }), ...(materials.length === 0 ? {} : { materials: [...materials] }) } });
   };
 
@@ -86,7 +89,7 @@ const hand = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
 };
 
 export const consultationHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
-  "consultations.create": consultHandler(deps),
+  "consultations.create": whenGroupsOn(deps.flags ?? { isOn: async () => false }, consultHandler(deps)),
   "consultations.push": changeHandler(push),
   "consultations.hand": changeHandler(hand(deps)),
 });
