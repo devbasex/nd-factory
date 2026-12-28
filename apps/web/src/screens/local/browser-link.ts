@@ -8,7 +8,7 @@ import type { ListRow, OneItem, RouteClient, ScreenIo } from "../../app/operatio
 import { holdLock, holdSwitch, READING_LOCK } from "../../ui/draft.ts";
 import { startEvery } from "../shared/poll.ts";
 import { announceWritten } from "../shared/stale-reads.ts";
-import { classifyDirect } from "../shared/write.ts";
+import { classifyDirect } from "../shared/write-send.ts";
 import type { RelayWorkerInput, RelayWorkerOutput } from "./browser-relay.worker.ts";
 
 // 手元の Chrome への接続（docs/nd-factory/detail/browser-card.md）を、フロントのページに 1 つだけ持つ。

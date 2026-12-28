@@ -3,7 +3,7 @@ import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileEvent, type EditorFileReply, 
 import { RELAY_KINDS, RELAY_LIMITS, type RelayItem } from "@nd-factory/core/editor-relay";
 import type { TerminalRequest } from "@nd-factory/core/terminal-relay";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
-import { classifyDirect } from "../shared/write.ts";
+import { classifyDirect } from "../shared/write-send.ts";
 import { blockOfRefusal, type EditorBlock } from "./editor-state.ts";
 import { connectRelay, type RelaySocketOptions } from "./relay-socket.ts";
 

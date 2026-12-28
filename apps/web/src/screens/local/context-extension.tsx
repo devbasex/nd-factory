@@ -9,7 +9,7 @@ import { messageId, type SystemMessage, SystemMessagesContext } from "../../ui/s
 import { startForegroundPolling } from "../shared/foreground-polling.ts";
 import { useTicker } from "../shared/poll.ts";
 import { announceWritten } from "../shared/stale-reads.ts";
-import { classifyDirect } from "../shared/write.ts";
+import { classifyDirect } from "../shared/write-send.ts";
 import type { SessionFeed } from "./session-feed.ts";
 import { containerPath, useSessionName } from "./session-nav.tsx";
 
