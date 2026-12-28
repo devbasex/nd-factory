@@ -1,6 +1,6 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { seatCodec, teamCodec } from "@nd-factory/contracts/rows/teams";
-import { allowedDomainCodec, cognitoSubjectCodec, localBrowserCodec, loginCodec, loginDeleteCodec, loginSubjectCodec, userCodec } from "@nd-factory/contracts/rows/users";
+import { allowedDomainCodec, cognitoSubjectCodec, localBrowserCodec, loginCodec, loginDeleteCodec, loginSubjectCodec, understandingCodec, userCodec } from "@nd-factory/contracts/rows/users";
 import { TABLE_PURPOSES } from "@nd-factory/contracts/tables";
 import type { CognitoAdmin } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
@@ -26,6 +26,7 @@ const clock = createClock(() => NOW);
 const id = <K extends string>(kind: K, n: number) => `${kind}_01890a5d-ac96-774b-bcce-${n.toString(16).padStart(12, "0")}` as `${K}_${string}`;
 const USER = id("usr", 1) as Id<"usr">;
 const OTHER = id("usr", 2) as Id<"usr">;
+const UNDERSTANDING_ISSUE = "acme/web#12";
 const TEAM_A = id("team", 1) as Id<"team">;
 const TEAM_B = id("team", 2) as Id<"team">;
 
@@ -88,12 +89,13 @@ function seedUser(table: FakeTable): void {
   );
   table.seed("users", writeRow(loginSubjectCodec, { ...meta, version: 1, user_id: USER, idp: "google", subject: SUBJECT, cognito_sub: COGNITO_SUB, bound_auth_time: AT }));
   table.seed("users", writeRow(cognitoSubjectCodec, { ...meta, version: 1, cognito_sub: COGNITO_SUB, cognito_username: USERNAME, idp: "google", subject: SUBJECT, user_id: USER, bound_auth_time: AT }));
-  // 定期ジョブが消す行（許可されたドメイン・手元の Chrome・通知先・最終閲覧時刻）
+  // 定期ジョブが消す行（許可されたドメイン・手元の Chrome・理解の記録・通知先・最終閲覧時刻）
   table.seed("users", writeRow(allowedDomainCodec, { ...meta, version: 1, user_id: USER, domain: "example.com", created_at: AT }));
   table.seed(
     "users",
     writeRow(localBrowserCodec, { ...meta, version: 1, local_browser_id: id("lbr", 1), user_id: USER, name: "macOS の Chrome", os: "macos", public_key: `B${"A".repeat(86)}`, origins: ["https://staging.example.com"], created_at: AT }),
   );
+  table.seed("users", writeRow(understandingCodec, { ...meta, user_id: USER, viewpoint: "security", stage: "discussed", at: AT, issue: UNDERSTANDING_ISSUE }));
   table.seed("notices", { pk: `USER#${USER}`, sk: "DEST#dst_1", schema_version: 1, label: EMAIL });
   table.seed("local", { pk: `USER#${USER}`, sk: "LOCAL_READ", schema_version: 1 });
   table.seed("secrets", { pk: `HOLDER#${USER}`, sk: "SECRET#sec_1", schema_version: 1 });
@@ -262,7 +264,7 @@ describe("users.delete（退会。#131）", () => {
     expect(calls.deleted).toEqual([]);
   });
 
-  it("定期ジョブが消し終えると、呼び名・メールアドレス・IdP の主体がどの表にも残らず、操作の記録は利用者の ID だけを残して名前を引けない", async () => {
+  it("定期ジョブが消し終えると、呼び名・メールアドレス・IdP の主体・理解の記録がどの表にも残らず、操作の記録は利用者の ID だけを残して名前を引けない", async () => {
     const table = fakeTable();
     seedUser(table);
     const out = await call(table, noCalls());
@@ -270,7 +272,7 @@ describe("users.delete（退会。#131）", () => {
     expect(await purgeUser(scheduledDeps(table), USER, () => 60_000)).toBe("done");
 
     const everything = JSON.stringify(TABLE_PURPOSES.map((purpose) => table.rows(purpose)));
-    for (const value of [NAME, EMAIL, SUBJECT]) expect(everything, value).not.toContain(value);
+    for (const value of [NAME, EMAIL, SUBJECT, UNDERSTANDING_ISSUE]) expect(everything, value).not.toContain(value);
     expect(table.rows("users").filter((r) => String(r["pk"]) === `USER#${USER}`)).toEqual([]);
     expect(table.rows("notices").filter((r) => String(r["pk"]) === `USER#${USER}`)).toEqual([]);
     expect(table.rows("local").filter((r) => String(r["pk"]) === `USER#${USER}`)).toEqual([]);

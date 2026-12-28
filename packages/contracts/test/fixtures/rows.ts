@@ -113,6 +113,8 @@ import {
   localBrowserRow,
   pluginKey,
   pluginRow,
+  understandingKey,
+  understandingRow,
   cognitoSubjectKey,
   cognitoSubjectRow,
   delegationKey,
@@ -274,6 +276,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       commit_sha: "a".repeat(40), previous_commit_sha: "b".repeat(40), contents: [{ kind: "skill", name: "release-notes" }], enabled: true, scope: { kind: "selected", project_ids: [id("prj", 1)] },
       latest: { commit_sha: null, checked_at: AT }, added_via: { channel: "mcp", agent: true }, created_at: AT,
     },
+  },
+  understanding: {
+    schema: understandingRow,
+    keyOf: understandingKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, user_id: USR, viewpoint: "security", stage: "discussed", at: AT, issue: "acme/web#12" },
   },
   global_flag: {
     schema: globalFlagRow,

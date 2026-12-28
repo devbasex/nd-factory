@@ -1047,6 +1047,154 @@
 }
 },
 
+"/v1/understandings/list": {
+"post": {
+"operationId": "understandings.list",
+"description": "list understandings",
+"x-same-target": "item",
+"requestBody": {
+"required": true,
+"content": {
+"application/json": {
+"schema": {
+"minItems": 1,
+"maxItems": 100,
+"type": "array",
+"items": {
+"$ref": "#/components/schemas/understandings.list.item"
+}
+}
+}
+}
+},
+"responses": {
+"200": {
+"description": "results per item",
+"content": {
+"application/json": {
+"schema": {
+"type": "array",
+"items": {
+"$ref": "#/components/schemas/understandings.list.result"
+}
+}
+}
+}
+},
+"default": {
+"description": "request error",
+"content": {
+"application/problem+json": {
+"schema": {
+"$ref": "#/components/schemas/problem"
+}
+}
+}
+}
+}
+}
+},
+
+"/v1/understandings/advance": {
+"post": {
+"operationId": "understandings.advance",
+"description": "advance understandings",
+"x-same-target": [
+"viewpoint"
+],
+"requestBody": {
+"required": true,
+"content": {
+"application/json": {
+"schema": {
+"minItems": 1,
+"maxItems": 100,
+"type": "array",
+"items": {
+"$ref": "#/components/schemas/understandings.advance.item"
+}
+}
+}
+}
+},
+"responses": {
+"200": {
+"description": "results per item",
+"content": {
+"application/json": {
+"schema": {
+"type": "array",
+"items": {
+"$ref": "#/components/schemas/understandings.advance.result"
+}
+}
+}
+}
+},
+"default": {
+"description": "request error",
+"content": {
+"application/problem+json": {
+"schema": {
+"$ref": "#/components/schemas/problem"
+}
+}
+}
+}
+}
+}
+},
+
+"/v1/understandings/revert": {
+"post": {
+"operationId": "understandings.revert",
+"description": "revert understandings",
+"x-same-target": [
+"viewpoint"
+],
+"requestBody": {
+"required": true,
+"content": {
+"application/json": {
+"schema": {
+"minItems": 1,
+"maxItems": 100,
+"type": "array",
+"items": {
+"$ref": "#/components/schemas/understandings.revert.item"
+}
+}
+}
+}
+},
+"responses": {
+"200": {
+"description": "results per item",
+"content": {
+"application/json": {
+"schema": {
+"type": "array",
+"items": {
+"$ref": "#/components/schemas/understandings.revert.result"
+}
+}
+}
+}
+},
+"default": {
+"description": "request error",
+"content": {
+"application/problem+json": {
+"schema": {
+"$ref": "#/components/schemas/problem"
+}
+}
+}
+}
+}
+}
+},
+
 "/v1/teams/list": {
 "post": {
 "operationId": "teams.list",
@@ -10962,6 +11110,72 @@
 },
 "required": [
 "plugin_id"
+],
+"additionalProperties": false
+},
+
+"understandings.list.item": {
+"type": "object",
+"properties": {},
+"additionalProperties": false
+},
+
+"understandings.advance.item": {
+"type": "object",
+"properties": {
+"viewpoint": {
+"type": "string",
+"enum": [
+"completeness",
+"exceptions",
+"non_functional",
+"resources",
+"security"
+]
+},
+"stage": {
+"type": "string",
+"enum": [
+"discussed",
+"explained"
+]
+},
+"issue": {
+"type": "string",
+"pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}#[1-9]\\d*$"
+}
+},
+"required": [
+"viewpoint",
+"stage"
+],
+"additionalProperties": false
+},
+
+"understandings.revert.item": {
+"type": "object",
+"properties": {
+"viewpoint": {
+"type": "string",
+"enum": [
+"completeness",
+"exceptions",
+"non_functional",
+"resources",
+"security"
+]
+},
+"stage": {
+"type": "string",
+"enum": [
+"not_discussed",
+"discussed"
+]
+}
+},
+"required": [
+"viewpoint",
+"stage"
 ],
 "additionalProperties": false
 },
@@ -25087,6 +25301,708 @@
 "reason": {
 "type": "string",
 "const": "scope_insufficient"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+}
+]
+}
+]
+},
+
+"understandings.list.result": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": true
+},
+"items": {
+"type": "array",
+"items": {
+"type": "object",
+"properties": {
+"viewpoint": {
+"type": "string",
+"enum": [
+"completeness",
+"exceptions",
+"non_functional",
+"resources",
+"security"
+]
+},
+"stage": {
+"type": "string",
+"enum": [
+"not_discussed",
+"discussed",
+"explained"
+]
+},
+"changed_at": {
+"anyOf": [
+{
+"type": "string",
+"format": "date-time",
+"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+},
+{
+"type": "null"
+}
+]
+},
+"issue": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}#[1-9]\\d*$"
+},
+{
+"type": "null"
+}
+]
+}
+},
+"required": [
+"viewpoint",
+"stage",
+"changed_at",
+"issue"
+],
+"additionalProperties": false
+}
+},
+"next_cursor": {
+"type": [
+"string",
+"null"
+]
+}
+},
+"required": [
+"ok",
+"items",
+"next_cursor"
+],
+"additionalProperties": false
+},
+{
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 400
+},
+"reason": {
+"type": "string",
+"const": "item_invalid"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "not_found"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 403
+},
+"reason": {
+"type": "string",
+"const": "role_insufficient"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "feature_disabled"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+}
+]
+}
+]
+},
+
+"understandings.advance.result": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": true
+},
+"item": {
+"type": "object",
+"properties": {
+"viewpoint": {
+"type": "string",
+"enum": [
+"completeness",
+"exceptions",
+"non_functional",
+"resources",
+"security"
+]
+},
+"stage": {
+"type": "string",
+"enum": [
+"not_discussed",
+"discussed",
+"explained"
+]
+},
+"changed_at": {
+"anyOf": [
+{
+"type": "string",
+"format": "date-time",
+"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+},
+{
+"type": "null"
+}
+]
+},
+"issue": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}#[1-9]\\d*$"
+},
+{
+"type": "null"
+}
+]
+}
+},
+"required": [
+"viewpoint",
+"stage",
+"changed_at",
+"issue"
+],
+"additionalProperties": false
+}
+},
+"required": [
+"ok",
+"item"
+],
+"additionalProperties": false
+},
+{
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 400
+},
+"reason": {
+"type": "string",
+"const": "item_invalid"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "not_found"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 403
+},
+"reason": {
+"type": "string",
+"const": "role_insufficient"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "version_mismatch"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "state_mismatch"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "feature_disabled"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+}
+]
+}
+]
+},
+
+"understandings.revert.result": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": true
+},
+"item": {
+"type": "object",
+"properties": {
+"viewpoint": {
+"type": "string",
+"enum": [
+"completeness",
+"exceptions",
+"non_functional",
+"resources",
+"security"
+]
+},
+"stage": {
+"type": "string",
+"enum": [
+"not_discussed",
+"discussed",
+"explained"
+]
+},
+"changed_at": {
+"anyOf": [
+{
+"type": "string",
+"format": "date-time",
+"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+},
+{
+"type": "null"
+}
+]
+},
+"issue": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}#[1-9]\\d*$"
+},
+{
+"type": "null"
+}
+]
+}
+},
+"required": [
+"viewpoint",
+"stage",
+"changed_at",
+"issue"
+],
+"additionalProperties": false
+}
+},
+"required": [
+"ok",
+"item"
+],
+"additionalProperties": false
+},
+{
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 400
+},
+"reason": {
+"type": "string",
+"const": "item_invalid"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "not_found"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 403
+},
+"reason": {
+"type": "string",
+"const": "role_insufficient"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "version_mismatch"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "state_mismatch"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "feature_disabled"
 },
 "fields": {
 "type": "array",

@@ -74,6 +74,8 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "plugins.create": ONLINE,
   "plugins.update": ONLINE,
   "plugins.delete": ONLINE,
+  "understandings.advance": ONLINE,
+  "understandings.revert": ONLINE,
   "delegations.create": ONLINE,
   "delegations.revoke": ONLINE,
   "machines.create": ONLINE,

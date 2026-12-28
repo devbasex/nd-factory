@@ -43,6 +43,7 @@ export const HIDDEN_FROM_DELEGATION = [...ACCOUNT_GROUPS_HIDDEN_FROM_DELEGATION,
 import { SESSION_CONTAINER_OPERATIONS } from "./session-containers.ts";
 import { TEAM_OPERATIONS } from "./teams.ts";
 import { THEME_OPERATIONS } from "./themes.ts";
+import { UNDERSTANDING_OPERATIONS } from "./understandings.ts";
 import { USAGE_OPERATIONS } from "./usage.ts";
 import { USER_OPERATIONS } from "./users.ts";
 
@@ -52,6 +53,7 @@ export const OPERATIONS = [
   ...ALLOWED_DOMAIN_OPERATIONS,
   ...LOCAL_BROWSER_OPERATIONS,
   ...PLUGIN_OPERATIONS,
+  ...UNDERSTANDING_OPERATIONS,
   ...TEAM_OPERATIONS,
   ...PROJECT_OPERATIONS,
   ...DOCUMENT_OPERATIONS,
