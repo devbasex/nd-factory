@@ -28,7 +28,7 @@ type ConversationDeps = { db: DeviceDb; cache: CacheStore; owner: Owner; clock: 
 type QueueDeps = ConversationDeps & {
   outbox: Outbox;
   sender: QueueSender;
-  sync: Pick<Sync, "runOnce">;
+  sync: Pick<Sync, "runOnce" | "runAfter">;
   state: DeviceState;
   reading: DeviceReading;
   pressedFloor: () => Promise<number | null>;
@@ -93,12 +93,16 @@ export function createDeviceQueue(d: QueueDeps) {
   const { db, owner, outbox, state, log } = d;
 
   let sending: Promise<void> = Promise.resolve();
-  // つながっている間に押した件は、次の起動の元を待たずに送る。ほかの回が通していれば何もしない
+  // つながっている間に押した件は、次の起動の元を待たずに送る。ほかの回が通していれば、その回は送る件を始めに決めていて
+  // 今の件を送らないので、終わった後にもう 1 回通す
   const sendNow = () => {
-    sending = d.sync.runOnce().then(
-      () => {},
-      (error: unknown) => log.warn("そろえ方の回が失敗した", { error: errorNameOf(error) }),
-    );
+    sending = d.sync
+      .runOnce()
+      .then((report) => (report.kind === "busy" ? d.sync.runAfter() : report))
+      .then(
+        () => {},
+        (error: unknown) => log.warn("そろえ方の回が失敗した", { error: errorNameOf(error) }),
+      );
   };
 
   async function press(draft: Draft): Promise<string | null> {
