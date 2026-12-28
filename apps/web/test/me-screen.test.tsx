@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import delegationsListDoc from "@nd-factory/contracts/generated/dummy/delegations.list.json";
+import secretsListDoc from "@nd-factory/contracts/generated/dummy/secrets.list.json";
 import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -180,6 +181,85 @@ describe("R14 の利用者の表示の出所", () => {
     const { host, calls } = meScreen();
     await until(() => expect(host.querySelector('[data-part="identity"]')?.textContent).toContain(NORMAL.user_id));
     expect(calls.some((c) => c.name === "users.get")).toBe(true);
+  });
+});
+
+describe("アカウントの項目の行と、読めないときの表示（現状固定）", () => {
+  const rows = (host: HTMLElement) =>
+    Object.fromEntries([...host.querySelectorAll<HTMLElement>("[data-item]")].map((item) => [item.dataset["item"], [item.dataset["itemState"], item.querySelector(".nd-settings-name small")?.textContent ?? null]]));
+  const stateOf = (host: HTMLElement) => host.querySelector(".nd-settings")!.parentElement!.getAttribute("data-state");
+  const failed = () => ({ ok: false, status: 503, reason: "unavailable" });
+  const SECRETS = (secretsListDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
+  const TEAMS = [
+    { team_id: "team_1", name: "acme", my_role: "owner" },
+    { team_id: "team_2", name: "acme-lab", my_role: "member" },
+  ];
+  const lists = (one: Row[]) => ({
+    "notification_targets.list": () => list(one),
+    "allowed_domains.list": () => list(one),
+    "secrets.list": () => list(one),
+    "plugins.list": () => list(one),
+  });
+  const PLUGINS = new Map([["plugins", true]]) as FeatureFlagValues;
+  const BOOT: SelfSource = { kind: "boot", self: { kind: "ok", user: { id: "sub-boot", created_at: "2026-01-02T23:30:00.000Z" } } };
+
+  it("何も設定していないユーザーでは、行は未設定になる", async () => {
+    const { host } = meScreen({ handler: handlerOf({ ...NORMAL, display_name: "" }, lists([])), teams: [] });
+    await until(() => expect(rows(host)["secrets"]?.[0]).toBe("unset"));
+    expect(rows(host)).toEqual({
+      profile: ["unset", "表示名なし ・ 日本語 ・ Asia/Tokyo"],
+      logins: ["done", "Google（ops@example.com） ・ GitHub（ops@example.com）"],
+      auth: ["unknown", null],
+      notifications: ["unset", "フロントを開いていないときも、承認の依頼などを受け取れます"],
+      domains: ["unset", "外部のリンクは、開く前に毎回行き先を確認します"],
+      secrets: ["unset", "API キーや接続情報を登録できます"],
+      teams: ["unset", "チームの作成が必要です"],
+      work: ["unset", "未登録"],
+      delete: ["unknown", "アカウントと個人のデータを消します"],
+    });
+    expect(stateOf(host)).toBe("unset");
+  });
+
+  it("設定したユーザーでは、行に今の値を出す", async () => {
+    const { host } = meScreen({ handler: handlerOf({ ...NORMAL, work_project_id: PROJECT }, { ...lists([]), "secrets.list": () => list(SECRETS) }), teams: TEAMS });
+    await until(() => expect(rows(host)["secrets"]?.[0]).toBe("done"));
+    expect(rows(host)).toEqual({
+      profile: ["done", "acme ・ 日本語 ・ Asia/Tokyo"],
+      logins: ["done", "Google（ops@example.com） ・ GitHub（ops@example.com）"],
+      auth: ["unknown", null],
+      notifications: ["unset", "フロントを開いていないときも、承認の依頼などを受け取れます"],
+      domains: ["unset", "外部のリンクは、開く前に毎回行き先を確認します"],
+      secrets: ["done", "2 件登録済み"],
+      teams: ["done", "acme ・ acme-lab"],
+      work: ["done", "登録済み"],
+      delete: ["unknown", "アカウントと個人のデータを消します"],
+    });
+    expect(stateOf(host)).toBe("rows");
+  });
+
+  it.each([
+    ["どちらも 0 件の", {}, ["unset", "プラグイン 0 件が有効 ・ シークレット 0 件登録済み"]],
+    ["プラグインを読めない", { "plugins.list": failed }, ["unknown", "シークレット 0 件登録済み"]],
+    ["シークレットを読めない", { "secrets.list": failed }, ["unknown", "プラグイン 0 件が有効"]],
+    ["どちらも読めない", { "plugins.list": failed, "secrets.list": failed }, ["unknown", null]],
+  ])("プラグインとシークレットをまとめた行は、%sとき、読めた方の件数だけを出す", async (_name, over, shown) => {
+    const { host, calls } = meScreen({ handler: handlerOf(NORMAL, { ...lists([]), ...over }), flags: PLUGINS });
+    await until(() => expect(calls.some((c) => c.name === "plugins.list")).toBe(true));
+    await until(() => expect(rows(host)["secrets"]).toEqual(shown));
+  });
+
+  it.each([
+    ["起動が読んだ利用者を読み直せないときは", { source: BOOT, handler: handlerOf(NORMAL, { "users.get": failed }) }, ["ユーザー IDsub-boot利用を始めた日時2026/01/02 23:30 UTC", "今は利用できませんもう一度"]],
+    ["起動が読んだ利用者を読み直している間は", { source: BOOT, device: Object.assign(deviceOf(), { begin: () => new Promise(() => {}) }) }, ["ユーザー IDsub-boot利用を始めた日時2026/01/02 23:30 UTC", "読み込んでいます"]],
+    ["読めないときは", { handler: handlerOf(NORMAL, { "users.get": failed }) }, ["今は利用できませんもう一度"]],
+    ["見つからないときは", { handler: handlerOf(NORMAL, { "users.get": () => ({ ok: false, status: 404, reason: "not_found" }) }) }, ["見つからないか、見る権限がありませんセッションの一覧へ移る"]],
+    ["つながらず、控えも無いときは", { online: false, device: deviceOf() }, ["オンラインになると表示できますセッションの一覧へ移る"]],
+    ["読んでいる間は", { device: Object.assign(deviceOf(), { begin: () => new Promise(() => {}) }) }, ["読み込んでいます"]],
+  ])("%s、項目を出さずに知らせだけを出す", async (_name, options: Options, shown) => {
+    const { host } = meScreen(options);
+    const notice = () => [...host.querySelector(".nd-settings-columns > div > div")!.children].map((one) => one.textContent);
+    await until(() => expect(notice()).toEqual(shown));
+    expect([rows(host), stateOf(host)]).toEqual([{}, null]);
   });
 });
 
