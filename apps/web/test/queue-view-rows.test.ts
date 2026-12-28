@@ -138,7 +138,7 @@ describe("キューの項目から作る行（現状固定）", () => {
     const { groups } = queueView(queue);
     return GROUPS.flatMap((group) => groups[group].map((entry) => ({ in: group, ...entry })));
   };
-  // 行は画面が欄の名前で読むだけなので、欄の並びは固定しない
+  // 行はフロントが欄の名前で読むだけなので、欄の並びは固定しない
   const sorted = (entry: object): string => JSON.stringify(Object.fromEntries(Object.entries(entry).sort(([a], [b]) => a.localeCompare(b))));
   const linesOf = (queue: SessionQueue): string =>
     entriesOf(queue)
