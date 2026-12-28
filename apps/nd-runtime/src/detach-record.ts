@@ -16,7 +16,7 @@ export const DETACH_LOCK = "detach.lock";
 const PATH_MAX = 300;
 
 const settledChange = detachAnswer.pick({ change_id: true, digest: true }).extend({ choice: detachChoice });
-const detachRecord = z.strictObject({
+export const detachRecord = z.strictObject({
   detach_id: z.string(),
   /** saving は答えのとおりに残している、removing は残し終えて PC から消している */
   stage: z.enum(["saving", "removing"]),
