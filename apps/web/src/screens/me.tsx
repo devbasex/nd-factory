@@ -1,4 +1,4 @@
-import { CONVERSATION_LANGUAGES, type ConversationLanguage, type GuideMode } from "@nd-factory/contracts/values";
+import type { ConversationLanguage, GuideMode } from "@nd-factory/contracts/values";
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { generatePath, Link, useLocation } from "react-router";
 import { FeatureFlagsContext } from "../app/feature-flags.ts";
@@ -26,6 +26,7 @@ import { LocalBrowserList } from "./me-local-browsers.tsx";
 import { type AuthSetup, AuthSetupPanel, missingCount, useAuthSetup } from "./me-ndf-auth-setup.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
 import { PLUGIN_SECRET_VIEWS, type PluginCounts, PluginList, PluginsAndSecrets } from "./me-plugins.tsx";
+import { LOCALES, Profile } from "./me-profile.tsx";
 import { SecretTransfer } from "./secret-transfer.tsx";
 import type { Secret } from "./secret-parts.tsx";
 import { SecretList } from "./secrets.tsx";
@@ -41,7 +42,6 @@ import { useWriter } from "./shared/use-writer.ts";
 import type { PressAsk, SubmitContext, WriteOutcome } from "./shared/write.ts";
 import { CreateTeam } from "./team-create.tsx";
 import { MyWork } from "./work/my-work.tsx";
-import { ThemePicker } from "./frame/theme-choice.tsx";
 
 // R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯・配色テーマ・進め方）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・手元の Chrome（フロントの名前は「PC の Chrome」）・プラグインとシークレット（フィーチャートグル plugins が Off の間は「シークレット」だけ）・委任（フロントの名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・ndf-home を項目に並べる
 // （users-and-teams.md の「フロントの決まり」、web-settings.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
@@ -102,7 +102,7 @@ export type MeProps = Omit<RouteScreenProps<"R14">, "self"> & {
   onDeleted?: () => void;
 };
 
-type SelfRow = {
+export type SelfRow = {
   user_id: string;
   display_name: string;
   locale: Locale;
@@ -121,11 +121,6 @@ type Login = { idp: Idp; subject: string; account_label: string; is_current: boo
 type Delegation = ListRow<"delegations.list">;
 
 const IDP_KEYS: Record<Idp, MessageKey> = { google: "screens.me.idps.google", github: "screens.me.idps.github" };
-
-const LOCALES: readonly { value: Locale; key: MessageKey }[] = [
-  { value: "ja", key: "screens.me.locales.ja" },
-  { value: "en", key: "screens.me.locales.en" },
-];
 
 const DELEGATION_STATES: Record<Delegation["state"], { tone: StatusBadgeProps["tone"]; key: MessageKey }> = {
   active: { tone: "running", key: "screens.me.delegations.states.active" },
@@ -570,85 +565,12 @@ function DeleteAccount({ client, io, frame, row, onDeleted }: Pick<MeProps, "cli
 }
 
 // 項目の中身が受ける値
-type SettingsProps = Pick<MeProps, "client" | "io" | "frame" | "idps" | "webPushPublicKey" | "unlinkCurrent" | "linkLogin" | "onSettings"> & {
+type SettingsProps = Pick<MeProps, "client" | "io" | "frame" | "idps" | "webPushPublicKey" | "unlinkCurrent" | "linkLogin"> & {
   ownStorage: boolean;
   row: SelfRow;
   returnTo: string;
   reload: () => void;
 };
-
-// ---- 呼び名・言語・対話の言語・時刻帯 ----
-
-// 対話の言語の表示の名前は、フロントの表示の言語で Intl から引く（言語を足すときに翻訳のファイルを書き換えない）
-const conversationLanguageLabel = (locale: Locale, language: ConversationLanguage): string => new Intl.DisplayNames([locale], { type: "language", fallback: "code" }).of(language) ?? language;
-
-// 時刻帯の一覧はブラウザーの IANA の名前。UTC と保存済みの名前は、一覧に無くても選べるようにする
-const timeZonesWith = (current: string): string[] => [...new Set(["UTC", current, ...Intl.supportedValuesOf("timeZone")])];
-
-type ProfileProps = Pick<SettingsProps, "row" | "client" | "io" | "returnTo" | "onSettings" | "reload">;
-
-function Profile({ row, client, io, returnTo, onSettings, reload }: ProfileProps) {
-  const { t, locale: shown } = useI18n();
-  const action = useSettingsAction(client, io, { returnTo, failed: "screens.me.failed", reload });
-  const online = io.online();
-  const [name, setName] = useState(row.display_name);
-  const [locale, setLocale] = useState(row.locale);
-  const [conversationLanguage, setConversationLanguage] = useState(row.conversation_language);
-  const [timeZone, setTimeZone] = useState(row.time_zone);
-  const [errors, setErrors] = useState<FieldErrors>({});
-  // 読み直して版が変わったら、欄をサーバーの値へ戻す
-  useEffect(() => {
-    setName(row.display_name);
-    setLocale(row.locale);
-    setConversationLanguage(row.conversation_language);
-    setTimeZone(row.time_zone);
-  }, [row.version, row.display_name, row.locale, row.conversation_language, row.time_zone]);
-  useUnsaved(locale !== row.locale || conversationLanguage !== row.conversation_language || timeZone !== row.time_zone);
-  const zones = useMemo(() => timeZonesWith(row.time_zone), [row.time_zone]);
-
-  const save = () => {
-    const values = { display_name: name, locale, conversation_language: conversationLanguage, time_zone: timeZone };
-    const invalid = fieldErrorsOf(checkFields("users.update", values));
-    setErrors(invalid ?? {});
-    if (invalid !== null) return;
-    action.run("users.update", values, { ids: {}, check: { version: row.version } }, "screens.me.profile.saved", () =>
-      onSettings?.({ locale, timeZone, conversationLanguage }),
-    );
-  };
-
-  return (
-    <section data-part="profile">
-      <ActionNotes action={action} online={online} />
-      <TextField label={t("fields.users_update.display_name.label")} value={name} onChange={setName} errorKey={errors["display_name"]} saved={row.display_name} />
-      <SelectField
-        label={t("fields.users_update.locale.label")}
-        value={locale}
-        options={LOCALES.map((l) => ({ value: l.value, label: t(l.key) }))}
-        onChange={(v) => setLocale(v as Locale)}
-      />
-      <SelectField
-        label={t("fields.users_update.conversation_language.label")}
-        value={conversationLanguage}
-        options={CONVERSATION_LANGUAGES.map((language) => ({ value: language, label: conversationLanguageLabel(shown, language) }))}
-        onChange={(v) => setConversationLanguage(v as ConversationLanguage)}
-      />
-      <SelectField
-        label={t("fields.users_update.time_zone.label")}
-        value={timeZone}
-        options={zones.map((zone) => ({ value: zone, label: zone }))}
-        onChange={setTimeZone}
-      />
-      <p>
-        <Button needsConnection={!online && io.device === null} disabled={action.busy} onClick={save}>
-          {t("screens.me.profile.save")}
-        </Button>
-      </p>
-      <AskDialog action={action} />
-      {/* 配色テーマは選んだらすぐ出して保存するので、上の「設定を保存する」に含めない */}
-      <ThemePicker />
-    </section>
-  );
-}
 
 // ---- サインインの手段 ----
 

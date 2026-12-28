@@ -1,163 +1,21 @@
 import "fake-indexeddb/auto";
-import delegationsListDoc from "@nd-factory/contracts/generated/dummy/delegations.list.json";
 import secretsListDoc from "@nd-factory/contracts/generated/dummy/secrets.list.json";
-import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Clock } from "@nd-factory/core/clock";
 import { App, type AppDeps, unlinkCurrentOf } from "../src/app/App.tsx";
 import { DEVICE_PARTS } from "../src/app/device.ts";
-import type { ScreenDevice } from "../src/app/device-view.ts";
-import { FeatureFlagsContext, type FeatureFlagValues } from "../src/app/feature-flags.ts";
-import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
+import type { FeatureFlagValues } from "../src/app/feature-flags.ts";
+import type { RouteClient } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
-import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
-import { Delegations, IssuedDialog, type LinkFlow, type LinkLogin, type MeProps, MeScreen, type SelfSource, type UnlinkCurrent } from "../src/screens/me.tsx";
+import type { ApiSender } from "../src/offline/api-transport.ts";
+import { Delegations, IssuedDialog, type LinkFlow, type SelfSource, type UnlinkCurrent } from "../src/screens/me.tsx";
 import { CATALOG } from "../src/ui/catalog.ts";
+import { clientOf, DELEGATIONS, deviceOf, dialog, dialogButton, EDGE, FRAME, handlerOf, ioOf, linkOf, list, loginRow, meScreen, NORMAL, type Options, PROJECT, reply, type Row, type Self, SESSION } from "./support/me-screen.tsx";
 import { buttonNamed, click, NOW, render, unmountAll, typeInto, until } from "./support/render.tsx";
 import { installLocks, itemError, ok, signedInPort } from "./support/signout-env.ts";
 
 // R14 アカウントの設定（#28 の受け入れ条件 16）。読み出しの値は生成した見本
-
-type Row = Record<string, unknown>;
-type Self = Row & { user_id: string; logins: Row[] };
-const NORMAL = (usersGetDoc as { normal: { item: Self }[] }).normal[0]!.item;
-const EDGE = (usersGetDoc as { edge: { item: Self }[] }).edge[0]!.item;
-const DELEGATIONS = (delegationsListDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
-const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
-
-const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
-const reply = (results: unknown): ApiReply => ({
-  kind: "response",
-  status: 200,
-  result: { ok: true, results: results as never },
-  retryAfter: null,
-  date: null,
-  owner: SESSION,
-});
-
-// 端末のデータの口の作り物。読んだ値をそのまま出し、写しは利用者の行（self）だけを持つ
-const deviceOf = (snapshot: Self | null = null) => ({
-  takeRejection: () => null,
-  begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
-  apply: async (_t: unknown, _r: unknown, _p: unknown, show: () => void) => (show(), "shown"),
-  deny: async () => "held",
-  readSnapshot: async (kind: string) =>
-    kind === "self" && snapshot !== null ? { kind: "value", value: snapshot, receivedAt: NOW, generation: 0 } : { kind: "none" },
-  pendingOf: async () => null,
-  watch: () => () => {},
-  records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} },
-  subscribe: () => () => {},
-}) as unknown as ScreenDevice;
-const ioOf = (o: { online?: boolean; device?: ScreenDevice | null; snapshot?: Self; readTime?: ScreenIo["readTime"]; isCurrent?: ScreenIo["auth"]["isCurrent"] } = {}): ScreenIo => ({
-  online: () => o.online ?? true,
-  readTime: o.readTime ?? (async () => null),
-  // つながっていないときは、組の準備で置いた利用者の写しを読む
-  device: o.device === undefined ? deviceOf(o.online === false ? (o.snapshot ?? NORMAL) : null) : o.device,
-  auth: { current: () => SESSION, isCurrent: o.isCurrent ?? (async () => true), refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
-  clock: { epochMs: () => NOW } as ScreenIo["clock"],
-});
-
-const FRAME: FrameState = {
-  projectNames: new Map([[PROJECT, "acme-web"]]),
-  projectTeams: new Map([[PROJECT, "team_01935b4e-7c2a-7d10-8f3e-00000000a001"]]),
-  teams: null,
-  role: () => "unknown",
-};
-
-type Handler = (name: string, item: Row) => unknown;
-
-function clientOf(handler: Handler) {
-  const calls: { name: string; item: Row }[] = [];
-  const client = {
-    call: async (name: string, items: readonly Row[]) => {
-      calls.push({ name, item: items[0]! });
-      return reply([handler(name, items[0]!)]);
-    },
-  };
-  return { client, calls };
-}
-
-const list = (items: Row[]) => ({ ok: true, items, next_cursor: null });
-const handlerOf =
-  (self: Self = NORMAL, over: Partial<Record<string, (item: Row) => unknown>> = {}): Handler =>
-  (name, item) => {
-    const own = over[name];
-    if (own !== undefined) return own(item);
-    switch (name) {
-      case "users.get":
-        return { ok: true, item: self };
-      case "delegations.list":
-        return list(DELEGATIONS);
-      case "notification_targets.list":
-      case "machines.list":
-      case "local_sessions.list":
-      case "machine_downloads.list":
-        return list([]);
-      case "delegations.create":
-        return { ok: true, item: { delegation_id: "dlg_01935b4e-7c2a-7d10-8f3e-00000000f010", token: "example-delegation-token-1" } };
-      default:
-        return { ok: true, item: {} };
-    }
-  };
-
-type Options = {
-  handler?: Handler;
-  source?: SelfSource;
-  linkLogin?: LinkLogin;
-  unlinkCurrent?: UnlinkCurrent;
-  online?: boolean;
-  device?: ScreenDevice | null;
-  snapshot?: Self;
-  idps?: MeProps["idps"];
-  webPushPublicKey?: string;
-  onSettings?: MeProps["onSettings"];
-  flags?: FeatureFlagValues;
-  ownStorage?: boolean;
-  readTime?: ScreenIo["readTime"];
-  isCurrent?: ScreenIo["auth"]["isCurrent"];
-  locale?: "ja" | "en";
-  teams?: FrameState["teams"];
-  onDeleted?: () => void;
-};
-
-function meScreen(o: Options = {}) {
-  const { client, calls } = clientOf(o.handler ?? handlerOf());
-  const view = render(
-    <FeatureFlagsContext value={o.flags ?? new Map()}>
-    <MeScreen
-      client={client as RouteClient<"R14">}
-      io={ioOf({ online: o.online, device: o.device, snapshot: o.snapshot, readTime: o.readTime, isCurrent: o.isCurrent })}
-      role="unknown"
-      frame={o.teams === undefined ? FRAME : { ...FRAME, teams: o.teams }}
-      self={o.source ?? { kind: "read" }}
-      params={{}}
-      linkLogin={o.linkLogin}
-      unlinkCurrent={o.unlinkCurrent}
-      idps={o.idps ?? ["google", "github"]}
-      webPushPublicKey={o.webPushPublicKey}
-      onSettings={o.onSettings}
-      ownStorage={o.ownStorage}
-      {...(o.onDeleted === undefined ? {} : { onDeleted: o.onDeleted })}
-    />
-    </FeatureFlagsContext>,
-    createI18n(o.locale ?? "ja", "UTC", () => NOW),
-  );
-  return { ...view, calls };
-}
-
-const loginRow = (host: HTMLElement, idp: string) => host.querySelector<HTMLElement>(`[data-login="${idp}"]`);
-const dialog = () => document.querySelector<HTMLElement>("dialog");
-const dialogButton = (name: string) => [...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === name);
-
-function linkOf(flow: LinkFlow | null): LinkLogin & { [K in keyof LinkLogin]: ReturnType<typeof vi.fn> } {
-  return {
-    start: vi.fn(async () => "redirected" as const),
-    resume: vi.fn(async () => flow),
-    confirm: vi.fn(async (id: string): Promise<LinkFlow> => ({ id, stage: "linked" })),
-    cancel: vi.fn(async () => {}),
-  };
-}
 
 // 時刻帯の選択肢は 400 件を超え、描き直しの大半を占めるので、使うものだけにする
 vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["America/Los_Angeles", "Asia/Tokyo"]);
