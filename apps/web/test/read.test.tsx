@@ -1062,6 +1062,81 @@ describe("useScreenRead（R16 のプロジェクトごとの読み分け）", ()
     expect(hold.hold).not.toHaveBeenCalled();
   });
 
+  // 現状固定（#3206）。runPerProject を分ける前に、前の写しで補う経路と、読み直せない経路を固定する
+  it("同じ対象の操作が 2 つなら 1 件の写しにまとめ、一時的に読めないプロジェクトは前の写しの行を出して数える", async () => {
+    const g = generationOf();
+    const d = deviceOf(g.generation);
+    d.snapshots.set("approvals-list/waiting:prj_2", { value: { "approvals.list": [{ id: "apr_old" }], "notices.list": [{ id: "ntc_old" }] }, seq: 0 });
+    const { client } = clientOf<"R16">((name, items) => {
+      const project = (items[0] as { project_ids: string[] }).project_ids[0];
+      return items.length === 1 && project === "prj_1" ? ok([list([{ id: name === "approvals.list" ? "apr_1" : "ntc_1" }])]) : fail(503, "unavailable");
+    });
+    const { io } = ioOf({ device: d.device });
+    const perProject = { kind: "approvals-list" as const, prefix: "waiting" };
+    const both = {
+      ...spec(async () => ({ kind: "ok", projectIds: ["prj_1", "prj_2"] })),
+      reads: [{ op: "approvals.list", item: {}, perProject }, { op: "notices.list", item: {}, perProject }],
+      select: (parts) => ["approvals.list", "notices.list"].map((op) => (parts[op] as { id: string }[]).map((r) => r.id).join(",")).join("/"),
+    } as ReadSpec<"R16", string>;
+    const { host } = render(<Probe spec={both} client={client} io={io} options={{ generation: g.generation }} />);
+    await settle();
+    expect(shownOf(host)).toBe("rows:apr_1,apr_old/ntc_1,ntc_old unread=1");
+    expect(d.applied).toEqual([
+      { kind: "ok", missing: [], snapshots: [{ kind: "approvals-list", targetId: "waiting:prj_1", value: { "approvals.list": [{ id: "apr_1" }], "notices.list": [{ id: "ntc_1" }] } }] },
+    ]);
+  });
+
+  it("一時的に失敗した後に projects.list も読めなければ、失敗したプロジェクトを数えず、読めた行だけを出す", async () => {
+    const g = generationOf();
+    const d = deviceOf(g.generation);
+    const { client } = clientOf<"R16">(() => ok([list([{ id: "apr_1" }]), { ok: false, status: 503, reason: "unavailable" }]));
+    const projects = vi.fn<() => Promise<{ kind: "ok"; projectIds: string[] } | { kind: "failed" }>>(async () => ({ kind: "failed" })).mockResolvedValueOnce({ kind: "ok", projectIds: ["prj_1", "prj_2"] });
+    const { io } = ioOf({ device: d.device });
+    const { host } = render(<Probe spec={spec(projects)} client={client} io={io} options={{ generation: g.generation }} />);
+    await settle();
+    expect(projects).toHaveBeenCalledTimes(2);
+    expect(shownOf(host)).toBe("rows:apr_1 unread=0");
+    expect(d.applied).toMatchObject([{ missing: [] }]);
+  });
+
+  it("行を出した後に projects.list を読めなければ、数を外して行を残し、失敗の印を付ける", async () => {
+    const g = generationOf();
+    const d = deviceOf(g.generation);
+    const { client } = clientOf<"R16">(() => ok([list([{ id: "apr_1" }])]));
+    const projects = vi.fn<() => Promise<{ kind: "ok"; projectIds: string[] } | { kind: "failed" }>>(async () => ({ kind: "failed" })).mockResolvedValueOnce({ kind: "ok", projectIds: ["prj_1"] });
+    const { io } = ioOf({ device: d.device });
+    const options = { generation: g.generation };
+    const listSpec = spec(projects);
+    function Shown() {
+      const { reload, loadMore: _loadMore, reloading: _reloading, ...state } = useScreenRead(listSpec, client, io, options);
+      return <button onClick={reload}>{JSON.stringify(state)}</button>;
+    }
+    const { host } = render(<Shown />);
+    await settle();
+    const button = host.querySelector("button")!;
+    const rows = { kind: "rows", value: "apr_1", stale: false, generation: 0 };
+    expect(JSON.parse(button.textContent)).toEqual({ ...rows, failedAt: null, unreadProjects: 0 });
+    click(button);
+    await settle();
+    expect(projects).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(button.textContent)).toEqual({ ...rows, failedAt: io.clock.epochMs() });
+  });
+
+  it("応答を写しが退けて、場所の一覧の写しも無ければ、読み直して出す", async () => {
+    const g = generationOf();
+    const d = deviceOf(g.generation);
+    let sent = 0;
+    const { client } = clientOf<"R16">(() => {
+      if (++sent === 1) d.snapshots.set("approvals-list/waiting:prj_1", { value: [{ id: "apr_9" }], seq: 1.5 });
+      return ok([list([{ id: `apr_${sent}` }])]);
+    });
+    const { io } = ioOf({ device: d.device });
+    const { host } = render(<Probe spec={spec(async () => ({ kind: "ok", projectIds: ["prj_1"] }))} client={client} io={io} options={{ generation: g.generation }} />);
+    await settle();
+    expect(sent).toBe(2);
+    expect(shownOf(host)).toBe("rows:apr_2 unread=0");
+  });
+
   it("projects.list を読み切れないと、数を出さずにエラーにする", async () => {
     const g = generationOf();
     const { client, calls } = clientOf<"R16">(() => ok([]));
