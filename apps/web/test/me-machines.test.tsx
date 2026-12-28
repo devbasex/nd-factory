@@ -342,7 +342,7 @@ describe("R19 の自分のマシン", () => {
     const sent = (calls: readonly { name: string; item: Row }[]) => calls.filter((c) => c.name === "machine_detaches.create").map(({ item }) => item);
 
     it("トグルが On で、機能を知らせているときに出し、押すと確認を挟まずに止め始める", async () => {
-    const over = { "machine_detaches.create": () => ({ ok: true, item: { machine_id: MACHINE, secret_names: [] } }) };
+      const over = { "machine_detaches.create": () => ({ ok: true, item: { machine_id: MACHINE, secret_names: [] } }) };
       const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow({ state: "online", detach: { supported: true, progress: null } })], over) });
       await until(() => expect(buttonNamed(host, "このPC を切り離す")).toBeDefined());
       click(buttonNamed(host, "このPC を切り離す"));
@@ -352,7 +352,7 @@ describe("R19 の自分のマシン", () => {
 
     it("すべて選んで確認するまで答えを送らず、選べない残し方は出さない", async () => {
       const changes = [change("b"), change("c", { kind: "volume", path: "", choices: ["discard"], unknown: true, changes: 0, commits: 0 })];
-    const over = { "machine_detaches.create": () => ({ ok: true, item: { machine_id: MACHINE, secret_names: [] } }) };
+      const over = { "machine_detaches.create": () => ({ ok: true, item: { machine_id: MACHINE, secret_names: [] } }) };
       const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow({ state: "online", detach: detaching("choosing", changes) })], over) });
       await until(() => expect(part(host)?.querySelectorAll("input")).toHaveLength(4));
       const radios = [...part(host)!.querySelectorAll("input")];
