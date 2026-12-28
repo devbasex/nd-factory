@@ -29,7 +29,15 @@ type MergeCheckFailure =
   // PR が無いか、App から読めない
   | "MergeCheckPullUnreadableError"
   // GitHub が token の発行かチェックの書き込みを断った
-  | "MergeCheckRefusedError";
+  | "MergeCheckRefusedError"
+  // GitHub か秘密の器の応答が、期限までに返らない
+  | "MergeCheckTimeoutError";
+
+/**
+ * チェックを付け終えるのを待つ上限。GitHub の呼び出しの期限（方針 http-notify）は、マシンの API の関数の時間切れ（API_FUNCTION_TIMING の 10 秒）より長い。
+ * そのまま待つと関数ごと時間切れになり、依頼も答えも渡らないので、残りの処理の時間を空けて切り上げる
+ */
+export const MERGE_CHECK_WAIT_MS = 4_000;
 
 /**
  * PR の今の先頭に付けるチェック。本番へ出す承認の依頼が無ければ成功、あれば、人が今の先頭で承認したときだけ成功にする。
@@ -70,10 +78,16 @@ export async function syncMergeCheckOf(github: GithubApp | null, db: Db, row: Pi
   const repository = repositoryOf(row);
   if (row.pr === undefined || repository === undefined || !MERGE_GATES.has(row.gate)) return;
   const warn = (error: string): void => log.warn("承認のチェックを付けられない", { approval_id: row.approval_id, error });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<MergeCheckFailure>((resolve) => {
+    timer = setTimeout(() => resolve("MergeCheckTimeoutError"), MERGE_CHECK_WAIT_MS);
+  });
   try {
-    const synced = await syncMergeCheck(github, db, row.project_id, repository, row.pr);
+    const synced = await Promise.race([syncMergeCheck(github, db, row.project_id, repository, row.pr), expired]);
     if (typeof synced === "string") warn(synced);
   } catch (error) {
     warn(errorNameOf(error));
+  } finally {
+    clearTimeout(timer);
   }
 }

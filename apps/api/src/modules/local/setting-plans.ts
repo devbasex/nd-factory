@@ -17,7 +17,7 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
 import { readMachine, readOwnerMachines, teamEnabled } from "../machines/rows.ts";
 import { destinationsOf, receivingOf } from "../notices/deliver.ts";
-import { type Operate, planningContextOf } from "../operate.ts";
+import { type Operate, planningContextOf, sessionPlanningContextOf } from "../operate.ts";
 import { createProjectsOfTeams, distinctNamesOf, load, loadAll, loadProject, type Loaded, repositoriesOf, reservedReasonOf } from "../projects/rows.ts";
 import { incomingTransferOf } from "../projects/transfers.ts";
 import { secretRowsOf } from "../secrets/delivery.ts";
@@ -507,7 +507,7 @@ export async function settingPlansCreate(deps: LocalDeps, db: Db, clock: Clock, 
   if (container.consultation?.mission !== true) return refused("not_mission");
   if (request.changes.length === 0) return { result: "settings", settings: await currentSettingsOf(db, container, userId, nowMs, detailed) };
 
-  const ctx = planningContextOf(db, clock, userId);
+  const ctx = sessionPlanningContextOf(db, clock, userId);
   const changes: SettingPlanChange[] = [];
   for (const [index, change] of request.changes.entries()) {
     if (change.kind === "secret_entry") {
