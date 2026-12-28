@@ -1,6 +1,7 @@
 import type { Clock } from "@nd-factory/core/clock";
 import { createContext, useSyncExternalStore } from "react";
-import { type ScreenDevice, STATE_TARGET } from "../app/device-view.ts";
+import { STATE_TARGET } from "../app/device-copies.ts";
+import type { ScreenDevice } from "../app/device-view.ts";
 import { messageId, type MessageRecord, type MessageStyle, type SyncedMessages, type SystemMessage } from "./system-messages.ts";
 
 // システムメッセージの履歴（docs/nd-factory/detail/system-messages.md の「システムメッセージの履歴」）。

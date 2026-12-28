@@ -2,7 +2,7 @@ import { isListedConversation } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ScreenDevice } from "../../app/device-view.ts";
-import { STATE_TARGET } from "../../app/device-view.ts";
+import { STATE_TARGET } from "../../app/device-copies.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { type BellItem, bellItems, withAttention } from "../frame/bell-items.ts";
 import { progressOf, type QueueProgress } from "../mission/summary.ts";
