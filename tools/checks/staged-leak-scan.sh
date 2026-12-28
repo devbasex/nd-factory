@@ -104,7 +104,7 @@ gitleaks_hint() {
   local os="$1" arch="$2" version="${3:-}" asset
   [[ -z "$version" ]] && version="<バージョン。tools/checks/install-gitleaks.sh の GITLEAKS_VERSION を見る>"
   if ! asset="$(gitleaks_asset "$os" "$arch")"; then
-    echo "  gitleaks の入れ方: 手元の検査はこの OS と CPU（$os $arch）に対応していない。WSL2 か Linux か macOS で commit する" >&2
+    echo "  gitleaks の入れ方: 手元の検査はこの OS と CPU（$os ${arch}）に対応していない。WSL2 か Linux か macOS で commit する" >&2
     return 0
   fi
   if is_installable "$asset"; then

@@ -28,7 +28,7 @@ case "$os/$arch" in
   Linux/x86_64 | Linux/amd64) asset=linux_x64 ;;
   Linux/aarch64 | Linux/arm64) asset=linux_arm64 ;;
   *)
-    echo "install-gitleaks: この OS と CPU（$os $arch）の配布の資産を置けない。置けるのは Linux の x86_64 と aarch64 だけである" >&2
+    echo "install-gitleaks: この OS と CPU（$os ${arch}）の配布の資産を置けない。置けるのは Linux の x86_64 と aarch64 だけである" >&2
     exit 1
     ;;
 esac
