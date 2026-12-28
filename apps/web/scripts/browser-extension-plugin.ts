@@ -1,3 +1,4 @@
+import { BROWSER_EXTENSION_VERSION_KEY } from "@nd-factory/contracts/release-files";
 import { zipSync } from "fflate";
 import { createHash } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
@@ -51,7 +52,11 @@ export function browserExtensionPlugin(): Plugin {
     async load(id) {
       if (id !== `\0${ID}`) return null;
       const { url, version, zip } = await pack();
-      if (!serving) this.emitFile({ type: "asset", fileName: url.slice(1), source: zip });
+      if (!serving) {
+        this.emitFile({ type: "asset", fileName: url.slice(1), source: zip });
+        // 合成が、配っている版として Release Manifest に載せる（infra/lib/release-draft.ts）
+        this.emitFile({ type: "asset", fileName: BROWSER_EXTENSION_VERSION_KEY, source: JSON.stringify({ version }) });
+      }
       return `export const url = ${JSON.stringify(url)};\nexport const version = ${JSON.stringify(version)};`;
     },
   };

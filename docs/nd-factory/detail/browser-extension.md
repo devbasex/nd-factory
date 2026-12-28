@@ -46,7 +46,7 @@ covers:
 
 ## バージョンと配布物
 
-フロントを束ねるとき（反映のパイプラインの `npm run build:web`）に、`apps/web/scripts/browser-extension-plugin.ts` が拡張機能も束ねて zip にし、フロントの配布物の `/downloads/nd-browser-extension-<要約値>.zip` に置く。フロントには、その URL とバージョンを仮のモジュール `virtual:nd-browser-extension` で渡す。
+フロントを束ねるとき（反映のパイプラインの `npm run build:web`）に、`apps/web/scripts/browser-extension-plugin.ts` が拡張機能も束ねて zip にし、フロントの配布物の `/downloads/nd-browser-extension-<要約値>.zip` に置く。隣の `nd-browser-extension.json` には、[Release Manifest](pipeline.md#release-manifest-を作る) に載せるバージョンを書く。フロントには、その URL とバージョンを仮のモジュール `virtual:nd-browser-extension` で渡す。
 
 | 決まり | 理由 |
 | --- | --- |

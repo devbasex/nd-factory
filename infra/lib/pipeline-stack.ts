@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { gzipSync } from "node:zlib";
+import { brotliCompressSync } from "node:zlib";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { Duration, Stack, type StackProps } from "aws-cdk-lib";
 import { type BuildEnvironmentVariable, BuildEnvironmentVariableType, BuildSpec, ComputeType, LinuxArmBuildImage, LinuxBuildImage, PipelineProject } from "aws-cdk-lib/aws-codebuild";
@@ -46,7 +46,11 @@ import {
   stackName,
   usersTableIdentity,
 } from "./naming.ts";
-import { CHAIN_PARAMETER, RELEASE_PARAMETER } from "./response-key-chain.ts";
+import { RELEASE_CLAIMS_PREFIX, RELEASES_PREFIX } from "@nd-factory/contracts/release-files";
+import { WEB_BUCKET_ID } from "./diagnosis-function.ts";
+import { RELEASE_CLAIM_ENV, type ReleaseClaimTarget } from "./release-claim.ts";
+import { RELEASE_SEQUENCE_ENV } from "./release-manifest.ts";
+import { CHAIN_PARAMETER, CHANNEL_PARAMETER, RELEASE_PARAMETER } from "./response-key-chain.ts";
 
 // 反映のパイプラインのスタック。取る → 準備 → 反映 を CodePipeline で直に組む。人の承認の段は持たない（持ち主の決定、2026-11-25、#164）。
 // 反映するのと同じ合成の結果の差分を準備の記録に残すため、差分と要約値は準備のアクションが作り、
@@ -167,6 +171,7 @@ export function prepareBuildSpec(s: Settings, appStack: string): BuildSpec {
         "BUILD_URL",
         "SETTINGS_VERSION",
         "SETTINGS_SHA256",
+        RELEASE_SEQUENCE_ENV,
       ],
     },
     phases: {
@@ -195,6 +200,9 @@ export function prepareBuildSpec(s: Settings, appStack: string): BuildSpec {
           'export COMMIT="$CODEBUILD_RESOLVED_SOURCE_VERSION"',
           `export STACKS=${appStack}`,
           'export BUILD_URL="$CODEBUILD_BUILD_URL"',
+          // Release Manifest の通し番号。取れなくても反映は続けるので、番号の無い印の 0 を渡す
+          `cd ${INFRA_DIR} && ${RELEASE_SEQUENCE_ENV}="$(node lib/release-claim.ts || echo 0)"`,
+          `export ${RELEASE_SEQUENCE_ENV}`,
           'echo "コミット $COMMIT / 合成の結果の要約値 $ASSEMBLY_DIGEST / スタック $STACKS"',
         ],
       },
@@ -206,7 +214,8 @@ export function prepareBuildSpec(s: Settings, appStack: string): BuildSpec {
   });
 }
 
-// 反映の直前の検査と、応答キーの証明（response-key-chain.ts）と、nd ランタイムの配布物の署名（runtime-release.ts）を 1 つの ESM に束ね、gzip と base64 にする。
+// 反映の直前の検査と、応答キーの証明（response-key-chain.ts）と、nd ランタイムの配布物の署名（runtime-release.ts）と、Release Manifest（release-manifest.ts）を
+// 1 つの ESM に束ね、brotli と base64 にする。gzip では BuildSpec の上限（25,600 文字）を超える。
 // 反映の段は起点のブランチのソースを受けないので、手順へ埋め込む。S3 のアセットにすると、反映のプロジェクトのロールに読み取りの権限が要る
 export function bundleDeployGuard(): string {
   const result = buildSync({
@@ -215,10 +224,12 @@ export function bundleDeployGuard(): string {
       contents: `import { main } from "./deploy-guard.ts";
 import { mainChain } from "./response-key-chain.ts";
 import { mainRelease } from "./runtime-release.ts";
+import { mainManifest } from "./release-manifest.ts";
 import { certifyKey, declareSwitch, distributionKeyOf, fingerprintOf } from "../../packages/core/src/auth/response-signature.ts";
 import { derToRaw } from "../../packages/core/src/auth/dpop.ts";
 import { signRuntimeManifest } from "../../packages/core/src/auth/runtime-manifest.ts";
-const commands = { "response-key-chain": () => mainChain({ certifyKey, declareSwitch, distributionKeyOf, fingerprintOf, derToRaw }), "runtime-release": () => mainRelease({ signRuntimeManifest, derToRaw }) };
+import { openReleaseManifest, signReleaseManifest } from "../../packages/core/src/auth/release-manifest.ts";
+const commands = { "response-key-chain": () => mainChain({ certifyKey, declareSwitch, distributionKeyOf, fingerprintOf, derToRaw }), "runtime-release": () => mainRelease({ signRuntimeManifest, derToRaw }), "release-manifest": () => mainManifest({ signReleaseManifest, openReleaseManifest, fingerprintOf, derToRaw }) };
 await (commands[process.argv[3]] ?? main)();
 `,
       resolveDir: fileURLToPath(new URL(".", import.meta.url)),
@@ -233,7 +244,7 @@ await (commands[process.argv[3]] ?? main)();
     charset: "utf8",
     logLevel: "silent",
   });
-  return gzipSync(result.outputFiles[0]!.contents, { level: 9 }).toString("base64");
+  return brotliCompressSync(result.outputFiles[0]!.contents).toString("base64");
 }
 
 // 反映のアクションの手順。合成し直さず、直前の検査を打ち、受けた合成の結果の要約値を数え直して、
@@ -249,7 +260,7 @@ export function deployBuildSpec(appStack: string, cdkVersion: string, guard: str
       },
       build: {
         commands: [
-          `printf %s '${guard}' | base64 -d | gunzip > /tmp/nd-deploy-guard.mjs`,
+          `printf %s '${guard}' | base64 -d | node -e 'process.stdin.pipe(require("node:zlib").createBrotliDecompress()).pipe(process.stdout)' > /tmp/nd-deploy-guard.mjs`,
           "node /tmp/nd-deploy-guard.mjs cdk.out",
           `ACTUAL_DIGEST="$(cd cdk.out && ${ASSEMBLY_DIGEST_SHELL})"`,
           'echo "準備が作った要約値 $EXPECTED_DIGEST / 数え直した要約値 $ACTUAL_DIGEST"',
@@ -257,14 +268,21 @@ export function deployBuildSpec(appStack: string, cdkVersion: string, guard: str
           // 代入だけの命令にして、失敗を終了コードに残す。今の証明を読めないときだけ失敗する
           'RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"',
           'RUNTIME_RELEASE="$(node /tmp/nd-deploy-guard.mjs cdk.out runtime-release)"',
+          'RELEASE_CHANNEL_DEV="$(node /tmp/nd-deploy-guard.mjs cdk.out release-manifest)"',
           // 前の値を引き継がせない。専用の bootstrap へ切り替える前からあるスタックは、旧い版のパラメーターの名前を持つ。
           // 空の値は、テンプレートに無いパラメーターとして渡さないよう、引数ごと省く
-          `cdk deploy --app cdk.out --require-approval never --no-previous-parameters ${appStack} \${RESPONSE_KEY_CHAIN:+--parameters "${appStack}:${CHAIN_PARAMETER}=$RESPONSE_KEY_CHAIN"} \${RUNTIME_RELEASE:+--parameters "${appStack}:${RELEASE_PARAMETER}=$RUNTIME_RELEASE"}`,
+          `cdk deploy --app cdk.out --require-approval never --no-previous-parameters ${appStack} \${RESPONSE_KEY_CHAIN:+--parameters "${appStack}:${CHAIN_PARAMETER}=$RESPONSE_KEY_CHAIN"} \${RUNTIME_RELEASE:+--parameters "${appStack}:${RELEASE_PARAMETER}=$RUNTIME_RELEASE"} \${RELEASE_CHANNEL_DEV:+--parameters "${appStack}:${CHANNEL_PARAMETER}=$RELEASE_CHANNEL_DEV"}`,
         ],
       },
     },
   });
 }
+
+// フロントの配信のバケット。名前は CloudFormation が、スタックの名前と論理 ID を小文字にして付ける
+const webBucketArn = (partition: string, appStack: string) => `arn:${partition}:s3:::${appStack}-${WEB_BUCKET_ID.toLowerCase()}*`;
+
+// 同じ名前が無いときだけ書ける許可。条件を付けない書き込みは IAM が拒むので、作ったものを書き換えられない
+const createOnly = (resource: string) => new PolicyStatement({ actions: ["s3:PutObject"], resources: [resource], conditions: { Null: { "s3:if-none-match": "false" } } });
 
 export type PipelineStackProps = StackProps & {
   settings: Settings;
@@ -407,6 +425,7 @@ export class PipelineStack extends Stack {
                 EXPECTED_DIGEST: { value: prepareAction.variable("ASSEMBLY_DIGEST") },
                 SETTINGS_VERSION: { value: prepareAction.variable("SETTINGS_VERSION") },
                 SETTINGS_SHA256: { value: prepareAction.variable("SETTINGS_SHA256") },
+                [RELEASE_SEQUENCE_ENV]: { value: prepareAction.variable(RELEASE_SEQUENCE_ENV) },
                 PIPELINE_EXECUTION_ID: { value: GlobalVariables.executionId },
               },
             }),
@@ -502,11 +521,12 @@ export class PipelineStack extends Stack {
 
   // 準備のプロジェクトと、その権限
   private createPrepareProject(s: Settings, appStack: string, guard: GuardConfig, settingsParam: StringParameter): PipelineProject {
+    const claimTarget: ReleaseClaimTarget = { region: guard.region, account: guard.account, appStack, lookupRole: cdkRoleArn(guard, guard.qualifier, "lookup") };
     const prepareProject = new PipelineProject(this, "PrepareProject", {
       projectName: pipelineResourceNames(s).prepareProject,
       buildSpec: prepareBuildSpec(s, appStack),
       environment: BUILD_ENVIRONMENT,
-      environmentVariables: dockerHubVariables(s),
+      environmentVariables: { ...dockerHubVariables(s), [RELEASE_CLAIM_ENV]: { value: this.toJsonString(claimTarget) } },
       timeout: Duration.minutes(30),
     });
     // 読むだけ: 設定のパラメーターと、差分のための lookup の役割
@@ -514,6 +534,12 @@ export class PipelineStack extends Stack {
       new PolicyStatement({ actions: ["ssm:GetParameter"], resources: [settingsParam.parameterArn] }),
     );
     prepareProject.addToRolePolicy(new PolicyStatement({ actions: ["sts:AssumeRole"], resources: [cdkRoleArn(guard, guard.qualifier, "lookup")] }));
+    // Release Manifest の通し番号を取る。見えるのは取った番号の名前だけで、書けるのは新しい番号だけ
+    const webBucket = webBucketArn(this.partition, appStack);
+    prepareProject.addToRolePolicy(
+      new PolicyStatement({ actions: ["s3:ListBucket"], resources: [webBucket], conditions: { StringEquals: { "s3:prefix": RELEASE_CLAIMS_PREFIX } } }),
+    );
+    prepareProject.addToRolePolicy(createOnly(`${webBucket}/${RELEASE_CLAIMS_PREFIX}*`));
     return prepareProject;
   }
 
@@ -581,6 +607,10 @@ export class PipelineStack extends Stack {
     deployProject.addToRolePolicy(
       new PolicyStatement({ effect: Effect.DENY, actions: ["dynamodb:Scan"], resources: [`${installationTables}/index/*`] }),
     );
+    // 準備が取った通し番号と前の Release Manifest を読み、新しい Release Manifest を置く
+    const releases = `${webBucketArn(this.partition, appStack)}/${RELEASES_PREFIX}`;
+    deployProject.addToRolePolicy(new PolicyStatement({ actions: ["s3:GetObject"], resources: [`${releases}*`] }));
+    deployProject.addToRolePolicy(createOnly(`${releases}*.jws`));
     return deployProject;
   }
 }

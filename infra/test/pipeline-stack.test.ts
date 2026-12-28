@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gunzipSync } from "node:zlib";
+import { brotliDecompressSync } from "node:zlib";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { App, Stack } from "aws-cdk-lib";
 import type { BuildSpec } from "aws-cdk-lib/aws-codebuild";
@@ -335,6 +335,16 @@ describe("prepareBuildSpec", () => {
     expect(sha).toBe(createHash("sha256").update(value, "utf8").digest("hex"));
   });
 
+  it("合成の後に Release Manifest の通し番号を取り、取れなくても 0 を渡して続ける", () => {
+    const claim = indexOf("release-claim.ts");
+    expect(claim).toBeGreaterThan(indexOf("cdk synth"));
+    const run = (node: string) =>
+      execFileSync("bash", ["-c", `set -e; node() { ${node}; }; ${commands[claim]}; printf %s "$RELEASE_SEQUENCE"`], { encoding: "utf8", env: { ...process.env, CODEBUILD_SRC_DIR: join(import.meta.dirname, "../..") } });
+    expect(run("printf 7")).toBe("7");
+    expect(run("return 1").trim()).toBe("0");
+    expect((JSON.parse(spec) as { env: { "exported-variables": string[] } }).env["exported-variables"]).toContain("RELEASE_SEQUENCE");
+  });
+
   it("出力の成果物は cdk.out と approval だけ", () => {
     const parsed = JSON.parse(spec) as { artifacts: { files: string[] } };
     expect(parsed.artifacts.files).toEqual(["cdk.out/**/*", "approval/**/*"]);
@@ -347,7 +357,7 @@ describe("deployBuildSpec", () => {
   const indexOf = (part: string) => commands.findIndex((c) => c.includes(part));
 
   it("直前の検査 → 要約値の照合 → 反映 の順", () => {
-    expect(commands[0]).toBe("printf %s 'Z3VhcmQ=' | base64 -d | gunzip > /tmp/nd-deploy-guard.mjs");
+    expect(commands[0]).toMatch(/^printf %s 'Z3VhcmQ=' \| base64 -d \| node -e .+ > \/tmp\/nd-deploy-guard\.mjs$/);
     expect(commands[1]).toBe("node /tmp/nd-deploy-guard.mjs cdk.out");
     expect(indexOf("ACTUAL_DIGEST=")).toBeGreaterThan(1);
     expect(indexOf("cdk deploy")).toBe(commands.length - 1);
@@ -369,15 +379,17 @@ describe("deployBuildSpec", () => {
   });
 
   it("検査と要約値の照合の後に応答キーの証明と配布物の署名を作り、空でないときだけアプリのスタックのパラメーターへ渡す", () => {
-    expect(commands.at(-2)).toBe('RUNTIME_RELEASE="$(node /tmp/nd-deploy-guard.mjs cdk.out runtime-release)"');
-    expect(commands.at(-3)).toBe('RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"');
+    expect(commands.at(-2)).toBe('RELEASE_CHANNEL_DEV="$(node /tmp/nd-deploy-guard.mjs cdk.out release-manifest)"');
+    expect(commands.at(-3)).toBe('RUNTIME_RELEASE="$(node /tmp/nd-deploy-guard.mjs cdk.out runtime-release)"');
+    expect(commands.at(-4)).toBe('RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"');
     expect(indexOf("RESPONSE_KEY_CHAIN=")).toBeGreaterThan(indexOf("exit 1"));
-    const args = (chain: string, release = "") =>
-      execFileSync("bash", ["-c", `cdk() { printf '%s\\n' "$@"; }; ${commands.at(-1)}`], { encoding: "utf8", env: { ...process.env, RESPONSE_KEY_CHAIN: chain, RUNTIME_RELEASE: release } })
+    const args = (chain: string, release = "", channel = "") =>
+      execFileSync("bash", ["-c", `cdk() { printf '%s\\n' "$@"; }; ${commands.at(-1)}`], { encoding: "utf8", env: { ...process.env, RESPONSE_KEY_CHAIN: chain, RUNTIME_RELEASE: release, RELEASE_CHANNEL_DEV: channel } })
         .trim()
         .split("\n");
     expect(args("a.b-c,d_e").slice(-3)).toEqual(["acme-test-app", "--parameters", "acme-test-app:ResponseKeyChain=a.b-c,d_e"]);
     expect(args("a.b-c", "0.5.0,h.p.s").slice(-2)).toEqual(["--parameters", "acme-test-app:RuntimeRelease=0.5.0,h.p.s"]);
+    expect(args("a.b-c", "0.5.0,h.p.s", "1042").slice(-2)).toEqual(["--parameters", "acme-test-app:ReleaseChannelDev=1042"]);
     expect(args("").at(-1)).toBe("acme-test-app");
   });
 
@@ -387,7 +399,7 @@ describe("deployBuildSpec", () => {
 });
 
 describe("bundleDeployGuard", () => {
-  const code = () => gunzipSync(Buffer.from(bundleDeployGuard(), "base64")).toString("utf8");
+  const code = () => brotliDecompressSync(Buffer.from(bundleDeployGuard(), "base64")).toString("utf8");
 
   it("束ねた結果の import は node: の組み込みだけで、同じ入力からは同じ文字列", () => {
     const imports = [...code().matchAll(/(?:from|import)\s*"([^"]+)"/g)].map((m) => m[1]!);
@@ -474,7 +486,8 @@ describe("PipelineStack の準備と反映のプロジェクトとその権限",
       Environment: environment,
       ServiceRole: { "Fn::GetAtt": ["PrepareProjectRoleD85ED828", "Arn"] },
     });
-    expect(project.Environment).not.toHaveProperty("EnvironmentVariables");
+    // 渡すのは、Release Manifest の通し番号を取る置き場の引き方だけ
+    expect((project.Environment as { EnvironmentVariables: Array<{ Name: string }> }).EnvironmentVariables.map((v) => v.Name)).toEqual(["ND_RELEASE_CLAIM"]);
     expect(buildSpecOf("PrepareProjectCCCEB6FC")).toBe(specText(prepareBuildSpec(PIPELINE_SETTINGS, "acme-test-app")));
   });
 
@@ -522,6 +535,22 @@ describe("PipelineStack の準備と反映のプロジェクトとその権限",
       }),
       allow("sts:AssumeRole", role("lookup")),
     ]);
+  });
+
+  // CDK が付ける成果物の置き場の権限と見分けるため、フロントの配信のバケットを指す文だけを返す
+  const releaseStatements = (policyId: string) =>
+    (properties(policyId).PolicyDocument as { Statement: Array<{ Resource: unknown }> }).Statement.filter((s) => JSON.stringify(s.Resource).includes("webbucket"));
+  const webBucket = (path = "") => arn(`s3:::acme-test-app-webbucket*${path}`);
+  // 同じ名前が無いときだけ書ける。条件を付けない書き込みは拒む
+  const createOnly = (path: string) => ({ ...allow("s3:PutObject", webBucket(path)), Condition: { Null: { "s3:if-none-match": "false" } } });
+
+  it("準備は通し番号を取った印だけを、反映は Release Manifest だけを、新しく置ける", () => {
+    expect(releaseStatements("PrepareProjectRoleDefaultPolicy9F6A3CC8")).toEqual([
+      { ...allow("s3:ListBucket", webBucket()), Condition: { StringEquals: { "s3:prefix": "releases/claims/" } } },
+      createOnly("/releases/claims/*"),
+    ]);
+    const deploy = Object.keys(resources(built.template)).find((id) => id.startsWith("DeployProjectRoleDefaultPolicy"))!;
+    expect(releaseStatements(deploy)).toEqual([allow("s3:GetObject", webBucket("/releases/*")), createOnly("/releases/*.jws")]);
   });
 
   it("反映の役割に書いた権限の文", () => {

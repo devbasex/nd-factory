@@ -1,6 +1,6 @@
 {
   "term": "通し番号",
   "context": "platform",
-  "meaning": "Release Manifest が持つ、2 つのリリースチャンネルを通して増える整数。新しいか古いかは、見せる番号でなくこれで比べる（#2695 の設計。まだ作っていない）",
+  "meaning": "Release Manifest が持つ、2 つのリリースチャンネルを通して増える整数。新しいか古いかは、見せる番号でなくこれで比べる（#2695 の設計。反映のたびに番号を取っているが、まだ PC は読まない）",
   "source": "docs/nd-factory/release-channels.md"
 }

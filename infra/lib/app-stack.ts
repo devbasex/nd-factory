@@ -72,6 +72,8 @@ import {
 } from "./naming.ts";
 import { nodeFunction } from "./node-function.ts";
 import { addResponseKeys } from "./response-keys.ts";
+import { contentDigest, releaseDraft, type RuntimeParts } from "./release-draft.ts";
+import { RELEASE_DRAFT_METADATA } from "./release-manifest.ts";
 import { RELEASE_METADATA } from "./runtime-release.ts";
 import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, grantSecretPurge, type SecretStore } from "./secret-store.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
@@ -185,6 +187,8 @@ export type AppStackProps = StackProps & {
   ndRuntimeBundlePath?: string;
   // サービスのバージョンとコミットの番号。API が応答のヘッダで返す。省くと返さない
   serviceVersion?: string;
+  // 反映のパイプラインが置いたセッションのイメージ（`<置き場>:<タグ>@sha256:<64 桁>`）。Release Manifest にダイジェストだけを載せる
+  sessionImage?: string;
 };
 
 export class AppStack extends Stack {
@@ -283,7 +287,7 @@ export class AppStack extends Stack {
         redirectUri: idpResponseUrl(s, this.region),
       });
     }
-    const { machineApi, local, localKey, downloads } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
+    const { machineApi, local, localKey, downloads, runtimeParts } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
     // ハートビートの応答に、マシンの持ち主に効くフラグを載せる
     grantFlagReads(machineApi, saas);
     grantConnectorProofs(machineApi, connectors.table);
@@ -306,6 +310,9 @@ export class AppStack extends Stack {
       // 独自のドメインへ移した設置は、サインインのページで、サインインと通知の端末の追加をし直す案内を出す
       ...(s.domain ? { origin_moved: true as const } : {}),
     };
+
+    // 反映のステージがこの値に番号を足し、Release Manifest に署名する（release-manifest.ts）
+    if (s.pipeline) this.addMetadata(RELEASE_DRAFT_METADATA, releaseDraft(runtimeParts, props.webDistPath, props.sessionImage));
 
     new BucketDeployment(this, "WebDeployment", {
       sources: [Source.asset(props.webDistPath), Source.jsonData("config.json", this.webConfig), Source.jsonData(WEB_FILES_KEY, webFilesOf(props.webDistPath, downloads))],
@@ -517,7 +524,7 @@ export class AppStack extends Stack {
     // 通知が急ぎかを決めるために、セッションのキューの行を読むだけの関数（通知を送る関数）
     queueReaders: readonly NodejsFunction[];
     serviceVersion: string | undefined;
-  }): { machineApi: NodejsFunction; local: ServiceTable; localKey: IKey; downloads: readonly string[] } {
+  }): { machineApi: NodejsFunction; local: ServiceTable; localKey: IKey; downloads: readonly string[]; runtimeParts: RuntimeParts } {
     // 操作の記録の表（audit）。エンドポイント machine と $connect は、照合の書き込みと記録の行を 1 回のトランザクションで書く
     // （apps/api/src/modules/machines の machineAuditItem）
     const { names, settings: s, api, audit, userFunction } = props;
@@ -606,7 +613,7 @@ export class AppStack extends Stack {
     const purged = [props.users, props.shared.notices, props.shared.teams, props.secrets.table].map((t) => t.table.tableArn);
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query", "dynamodb:DeleteItem"], resources: purged }));
     new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
-    return { machineApi: apiFunction, local, localKey: key, downloads: download.files };
+    return { machineApi: apiFunction, local, localKey: key, downloads: download.files, runtimeParts: download.parts };
   }
 
   // 行の版を上げるときの表の移しと版の数えの関数（docs/nd-factory/detail/database.md の「行の版を上げる」）。運用者が表の用途を指して起こす。
@@ -872,7 +879,7 @@ export class AppStack extends Stack {
   // 束ねた nd ランタイムを、合成のときに読んで SHA-256 を求め、名前に先頭 12 字を入れて /downloads/ へ置く。
   // 名前が内容で決まるので、反映では古い版のファイルを消さず（prune しない）、配信のキャッシュを無効にしない。
   // 隣の nd-setup.sh（登録のコマンドが取るスクリプト。#1718）と、コンテナの部分（#1765）も同じ決まりで置く
-  private addNdRuntimeDownload(props: { bucket: IBucket; webOrigin: string; bundlePath: string }): { url: string; sha256: string; setup: { url: string; sha256: string }; files: readonly string[] } {
+  private addNdRuntimeDownload(props: { bucket: IBucket; webOrigin: string; bundlePath: string }): { url: string; sha256: string; setup: { url: string; sha256: string }; files: readonly string[]; parts: RuntimeParts } {
     let content: Buffer;
     try {
       content = readFileSync(props.bundlePath);
@@ -910,7 +917,11 @@ export class AppStack extends Stack {
     const [, containerVersion, protocol] = ND_RUNTIME_CONTAINER_VERSION_LINE.exec(containerContent.toString("utf8")) ?? [];
     if (containerVersion === undefined) throw new Error(`nd ランタイムのコンテナの部分にバージョンが無い: ${ND_RUNTIME_CONTAINER_FILE}（npm run build:web を打ってからやり直す）`);
     this.addMetadata(RELEASE_METADATA, { version, sha256, container: { version: containerVersion, sha256: containerSha256, protocol: Number(protocol) } });
-    return { url: `${props.webOrigin}/${name}`, sha256, setup: { url: `${props.webOrigin}/${setupName}`, sha256: setupSha256 }, files: [name, containerName, setupName] };
+    const parts: RuntimeParts = {
+      runtime: { version, content: contentDigest(content.toString("utf8"), version), sha256 },
+      runtime_container: { version: containerVersion, content: contentDigest(containerContent.toString("utf8"), containerVersion), sha256: containerSha256, protocol: Number(protocol) },
+    };
+    return { url: `${props.webOrigin}/${name}`, sha256, setup: { url: `${props.webOrigin}/${setupName}`, sha256: setupSha256 }, files: [name, containerName, setupName], parts };
   }
 
   // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machine-messages.md の「会話の文に画像を添える」）。フロントは期限付きの送り先へ直に送り、

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Settings } from "@nd-factory/contracts/settings";
@@ -38,6 +38,9 @@ export function withClientId(s: Settings): Settings {
 export function tempWebDist(): string {
   const dir = mkdtempSync(join(tmpdir(), "nd-web-dist-"));
   writeFileSync(join(dir, "index.html"), "<!doctype html><title>test</title>\n");
+  // 配っている Chrome の拡張機能のバージョン。フロントのビルドが書く
+  mkdirSync(join(dir, "downloads"));
+  writeFileSync(join(dir, "downloads", "nd-browser-extension.json"), JSON.stringify({ version: "2026.1216.952.41234" }));
   return dir;
 }
 
