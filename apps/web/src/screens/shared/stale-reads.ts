@@ -152,6 +152,8 @@ export const STALE_READS = {
   "teams.create": ["teams.list", "teams.get"],
   "teams.update": ["teams.list", "teams.get"],
   "teams.delete": ["teams.list", "teams.get", "seats.list"],
+  "understandings.advance": ["understandings.list"],
+  "understandings.revert": ["understandings.list"],
   "users.update": ["users.get"],
   // 退会。この後にサインアウトの手順へ移るので、読み直すページは残らない
   "users.delete": [],

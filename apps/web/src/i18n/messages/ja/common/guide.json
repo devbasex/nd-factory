@@ -25,6 +25,20 @@
     "nextReport": "ページを開き直しても同じ表示が続くときは、「問題を伝える」を押してください。",
     "nextCheck": "表示を確認して、必要ならもう一度操作してください。"
   },
+  "understanding": {
+    "viewpoints": {
+      "completeness": "機能の抜け漏れ",
+      "exceptions": "例外の扱い",
+      "non_functional": "非機能の要件",
+      "resources": "資源の管理",
+      "security": "セキュリティ"
+    },
+    "stages": {
+      "not_discussed": "まだ話していない",
+      "discussed": "一緒に考えた",
+      "explained": "自分で説明できた"
+    }
+  },
   "beginner": {
     "errors": {
       "reason": {

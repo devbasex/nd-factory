@@ -110,6 +110,16 @@
         "restored": "Guidance set back to \"{{mode}}\"",
         "disabled": "Guidance cannot be chosen right now"
       },
+      "understanding": {
+        "title": "What you have discussed",
+        "help": "The viewpoints you have discussed while learning. Only you can see this. You can go back to an earlier stage at any time",
+        "empty": "No viewpoints discussed yet",
+        "row": "{{viewpoint}}: {{stage}}",
+        "revert": "Back to \"{{stage}}\"",
+        "revertOf": "Set {{viewpoint}} back to \"{{stage}}\"",
+        "reverted": "Set back to \"{{stage}}\"",
+        "restored": "Restored the previous stage"
+      },
       "locales": {
         "ja": "Japanese",
         "en": "English"
