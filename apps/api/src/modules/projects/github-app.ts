@@ -83,6 +83,10 @@ export type GithubApp = {
   commitStatus(installationId: number, repository: string, sha: string, status: CommitStatus): Promise<"set" | "refused">;
   // リポジトリの中身の読み手。呼ぶたびに、App が今そのリポジトリを読めるかを token の発行で確かめる（発行した token は控える）
   contents(installationId: number, repository: string, scope: ContentsScope): Promise<GithubContents>;
+  // 公開のリポジトリの読み手。公開と確かめられなければ、無いリポジトリと同じ GithubContentsError（access）を投げる。
+  // App の導入に無いリポジトリの token は発行できないので、carrier（呼び出した人が読めるリポジトリ）の、中身を読む権限を持たない token で読む。
+  // その token で見えるのは、公開のものと carrier があることだけである。carrier が無いか使えなければ、token を付けずに読む（呼び出しの上限が低い）
+  publicContents(repository: string, carrier: { readonly installationId: number; readonly name: string } | null): Promise<Pick<GithubContents, "get">>;
 };
 
 export type GithubAppConfig = { readonly appId: string; readonly clientId: string; readonly slug: string; readonly clientSecretId: string; readonly privateKeyId: string };
@@ -163,13 +167,13 @@ function pullRequestOf(value: unknown): GithubPullRequest {
 }
 
 export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: string) => Promise<string>, deps: OutboundDeps): GithubApp {
-  const call = (method: "get" | "post", path: string, token: string, body?: unknown, policy: HttpPolicyName = "http-notify"): Promise<OutboundResult> =>
+  const call = (method: "get" | "post", path: string, token: string | null, body?: unknown, policy: HttpPolicyName = "http-notify"): Promise<OutboundResult> =>
     callHttp(
       {
         method,
         url: `${API_URL}${path}`,
         ...(body === undefined ? {} : { body }),
-        headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": USER_AGENT },
+        headers: { ...(token === null ? {} : { authorization: `Bearer ${token}` }), accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": USER_AGENT },
         // post は導入の token の発行と GraphQL の読み出しだけで、繰り返しても困らない
         idempotent: true,
         peer: "github",
@@ -283,6 +287,23 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
         },
         get: async (path) => contentsBody(await call("get", `/repos/${repository}${path}`, token, undefined, "http-github-read"), forget),
       };
+    },
+
+    async publicContents(repository, carrier) {
+      const key = carrier === null ? "" : `${carrier.installationId}/${carrier.name}/public`;
+      const token = carrier === null ? null : await contentsToken(key, carrier.installationId, carrier.name, { metadata: "read" }).catch((error: unknown) => {
+        if (error instanceof GithubContentsError && error.cause === "access") return null;
+        throw error;
+      });
+      const get = async (path: string) => {
+        const result = await call("get", `/repos/${repository}${path}`, token, undefined, "http-github-read");
+        // 名前の変わったリポジトリは転送で返る。転送には従わず、無いものとして扱う
+        if (result.status >= 300 && result.status < 400) throw new GithubContentsError("access");
+        return contentsBody(result, () => void contentsTokens.delete(key));
+      };
+      const found = await get("");
+      if (found["private"] !== false || found["visibility"] !== "public") throw new GithubContentsError("access");
+      return { get };
     },
 
     async commitStatus(installationId, repository, sha, { state, description }) {

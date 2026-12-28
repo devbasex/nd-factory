@@ -218,7 +218,7 @@ const ALLOWED = Symbol("projects.allowed-repositories");
  */
 export const defersRepositories = ({ github }: Pick<ProjectModuleDeps, "github">, ctx: HandlerContext): boolean => github === null && isPlanning(ctx);
 
-export function allowedRepositories(deps: ProjectModuleDeps, ctx: HandlerContext, teamId: string, person: string): Promise<ReadonlyMap<string, AllowedRepository>> {
+export function allowedRepositories(deps: Pick<ProjectModuleDeps, "github">, ctx: HandlerContext, teamId: string, person: string): Promise<ReadonlyMap<string, AllowedRepository>> {
   const { github } = deps;
   if (github === null) return Promise.resolve(new Map());
   const shared = (ctx.requestScope.get(ALLOWED) ?? new Map()) as Map<string, Promise<ReadonlyMap<string, AllowedRepository>>>;
