@@ -24,6 +24,10 @@ type Tab = {
   /** 相手が `<領域>.enable` で頼んだ領域。セッションごとに持つ */
   readonly enabled: Map<Session, Set<string>>;
   readonly children: Map<string, Child>;
+  /** 答えを待っている撮影の数 */
+  capturing: number;
+  /** 相手が、スクリーンキャストを頼んでいるか */
+  casting: boolean;
 };
 type Connection = {
   readonly id: ConnectionRequest["connection_id"];
@@ -51,6 +55,8 @@ type Refusal = Extract<BrowserReply, { ok: false }>;
 const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "iframe" }, { type: "worker" }] };
 /** 守りのために、拡張機能がどのセッションでも有効にする領域（`protect`）。相手が頼むまで、知らせを送らない。ほかの領域の知らせは、相手が頼んだときにしか Chrome から来ない */
 const GUARD_DOMAINS = new Set(["Network", "Page"]);
+/** 撮影の間だけ頼むスクリーンキャスト（タブの動画）。描かせるためだけのもので、使わないので小さくする */
+const CAST = { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16 };
 /** Chrome は、30 秒なにも起きない Service Worker を止める */
 const KEEP_AWAKE_MS = 20_000;
 /** つなぐときに、開いているタブを集めるのを待つ長さ。答えないタブは、答えたときに加わる */
@@ -188,7 +194,7 @@ async function assertNotFactory(connection: Connection, tabId: number): Promise<
 function adopt(connection: Connection, tabId: number): Promise<void> {
   const before = connection.tabs.get(tabId);
   if (before !== undefined) return before.adopted;
-  const tab: Tab = { ready: false, adopted: Promise.resolve(), watched: new Map(), enabled: new Map(), children: new Map() };
+  const tab: Tab = { ready: false, adopted: Promise.resolve(), watched: new Map(), enabled: new Map(), children: new Map(), capturing: 0, casting: false };
   connection.tabs.set(tabId, tab);
   return (tab.adopted = guardTab(connection, tabId, tab));
 }
@@ -229,6 +235,17 @@ async function gather(connection: Connection): Promise<void> {
 async function openBlank({ page }: Connection): Promise<number> {
   const { windowId } = await chrome.tabs.get(page.sender!.tab!.id!);
   return (await chrome.tabs.create({ url: "about:blank", active: false, windowId })).id!;
+}
+
+/** スクリーンショットを撮る。Chrome は裏のタブを描かず、撮影が返らないので、撮る間だけスクリーンキャストも頼んで描かせる。タブは前に出さない（e2e/screenshot.spec.ts） */
+async function capture(tabId: number, tab: Tab, params: Params): Promise<Params> {
+  // Chrome は届いた順に始めるので、スクリーンキャストの答えは待たない。相手が頼んだものには触らない
+  if (++tab.capturing === 1 && !tab.casting) void cdp(tabId, null, "Page.startScreencast", CAST).catch(ignore);
+  try {
+    return await cdp(tabId, null, "Page.captureScreenshot", params);
+  } finally {
+    if (--tab.capturing === 0 && !tab.casting) void cdp(tabId, null, "Page.stopScreencast").catch(ignore);
+  }
 }
 
 const refusal = (error: Refusal["error"]): Refusal => ({ ok: false, error });
@@ -284,7 +301,9 @@ async function perform(connection: Connection, request: BrowserRequest): Promise
   if (action === "enable") tab.enabled.set(session, new Set(tab.enabled.get(session)).add(domain));
   if (action === "disable") tab.enabled.get(session)?.delete(domain);
   if (GUARD_REMOVERS.has(method)) return { ok: true, result: {} };
-  const result = await cdp(request.tab, session, method, params);
+  if (method === "Page.startScreencast") tab.casting = true;
+  if (method === "Page.stopScreencast") tab.casting = false;
+  const result = await (session === null && method === "Page.captureScreenshot" ? capture(request.tab, tab, params) : cdp(request.tab, session, method, params));
   // 待つ間に操作の外に出たタブの中身は渡さない
   return tabs.get(request.tab) === tab ? { ok: true, result } : refusal("tab");
 }
@@ -301,6 +320,8 @@ function isKnown(tab: Tab, session: Session): boolean {
 /** 相手が頼んだ知らせか。Target の知らせは、相手の Target.setAutoAttach で決まる */
 function isAsked(tab: Tab, session: Session, method: string): boolean {
   if (method === "Target.attachedToTarget" || method === "Target.detachedFromTarget") return tab.watched.has(session);
+  // 撮影のために拡張機能が頼んだスクリーンキャストは渡さない
+  if (method === "Page.screencastFrame" && !tab.casting) return false;
   const domain = method.split(".")[0]!;
   return !GUARD_DOMAINS.has(domain) || tab.enabled.get(session)?.has(domain) === true;
 }

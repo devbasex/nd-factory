@@ -1,5 +1,7 @@
 import { chromium, expect, type BrowserContext, type Page } from "@playwright/test";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -91,4 +93,57 @@ export async function addOrigin(context: BrowserContext, id: string, page: Page)
   await expect.poll(() => popup.run(`document.querySelector("#use").disabled`)).toBe(false);
   await popup.run(`document.querySelector("#use").click()`);
   await expect(page.locator("html[data-nd-browser-extension]")).toHaveCount(1);
+}
+
+/** Playwright がつながっていない Chromium の、1 つのページか Service Worker。`evaluate` は Playwright の `Page` と同じに使える */
+export type Bare = Pick<Page, "evaluate">;
+
+/** ディスプレイの無い Linux（CI）で、窓を出す先の仮想のディスプレイ。CI の Playwright のイメージに Xvfb が入っている */
+async function openDisplay(): Promise<{ name: string; close: () => void }> {
+  // 空いている番号を Xvfb が選び、受けられるようになったら書き出す
+  const child = spawn("Xvfb", ["-displayfd", "1", "-screen", "0", "1280x900x24"], { stdio: ["ignore", "pipe", "ignore"] });
+  const [number] = (await once(child.stdout, "data")) as [Buffer];
+  return { name: `:${number.toString().trim()}`, close: () => void child.kill() };
+}
+
+/**
+ * `profile` を、窓の出る（headless でない）Chromium で `url` から開き直す。Playwright がタブにつながると、裏のタブの撮影も返ってしまうので、本人の Chrome のように
+ * 裏のタブの描画が止まる条件は、Playwright をつながずに作る
+ */
+export async function openBare(profile: string, url: string): Promise<{ attach: (prefix: string) => Promise<Bare>; close: () => Promise<void> }> {
+  const portFile = join(profile, "DevToolsActivePort");
+  rmSync(portFile, { force: true });
+  const flags = ["--no-first-run", "--no-default-browser-check", "--no-sandbox", "--password-store=basic", "--use-mock-keychain", "--remote-debugging-port=0"];
+  const display = process.platform === "linux" && process.env.DISPLAY === undefined ? await openDisplay() : undefined;
+  const child = spawn(chromium.executablePath(), [`--user-data-dir=${profile}`, `--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`, ...flags, url], { stdio: "ignore", env: { ...process.env, ...(display && { DISPLAY: display.name }) } });
+  const exited = once(child, "exit");
+  await expect.poll(() => existsSync(portFile) && readFileSync(portFile, "utf8").includes("\n"), { timeout: 15_000 }).toBe(true);
+  const port = readFileSync(portFile, "utf8").split("\n")[0];
+
+  /** URL が `prefix` で始まるページか Service Worker につなぐ */
+  const attach = async (prefix: string): Promise<Bare> => {
+    const find = async () => ((await (await fetch(`http://127.0.0.1:${port}/json`)).json()) as { url: string; webSocketDebuggerUrl: string }[]).find((target) => target.url.startsWith(prefix))?.webSocketDebuggerUrl;
+    await expect.poll(find).toBeDefined();
+    const socket = new WebSocket((await find())!);
+    await once(socket, "open");
+    const waiting = new Map<number, (answer: { result: { result: { value?: unknown } } }) => void>();
+    socket.addEventListener("message", ({ data }) => {
+      const answer = JSON.parse(String(data)) as { id: number; result: { result: { value?: unknown } } };
+      waiting.get(answer.id)?.(answer);
+    });
+    let sent = 0;
+    const evaluate = async (run: unknown, given?: unknown) => {
+      const id = ++sent;
+      const answered = new Promise<{ result: { result: { value?: unknown } } }>((resolve) => waiting.set(id, resolve));
+      socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression: `(${String(run)})(${JSON.stringify(given) ?? ""})`, returnByValue: true, awaitPromise: true } }));
+      return (await answered).result.result.value;
+    };
+    return { evaluate: evaluate as Page["evaluate"] };
+  };
+  const close = async () => {
+    child.kill();
+    await exited;
+    display?.close();
+  };
+  return { attach, close };
 }

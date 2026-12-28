@@ -97,7 +97,7 @@ WebKit と Firefox の枠 `webkit`・`firefox`（幅 1280 px）は、ブラウ�
 
 コミットごとに変わる表示（設定のページのサービスのバージョンとコミットの番号）は、場所を残したまま見えなくして撮る（spec の `VARYING`）。そうした表示をフロントに足したら、`VARYING` に足す。
 
-文字の描き方は OS とフォントで変わるので、スクリーンショットの比べは、`ci.yml` の `e2e-screens` の `container` にある Playwright のイメージ（要約値で固定）の中でだけ打つ。`npm run e2e` には入らない。イメージの版は `apps/web/package.json` の `@playwright/test` と同じにし、ずれると CI の定義のテストが落ちる。拡張機能の e2e も同じイメージのブラウザーを使うので、`apps/browser-extension/package.json` の `@playwright/test` も同じ版にする。Renovate が、イメージと `@playwright/test` を 1 つの Pull Request で上げる（[道具とイメージの版](ci.md#道具とイメージの版)）。イメージの中の利用者は checkout した置き場の持ち主と違い、git が履歴を読むのを断る（組み立てはバージョンを git の履歴から決める）ので、打つ前に置き場を `safe.directory` に登録する。
+文字の描き方は OS とフォントで変わるので、スクリーンショットの比べは、`ci.yml` の `e2e-screens` の `container` にある Playwright のイメージ（要約値で固定）の中でだけ打つ。`npm run e2e` には入らない。イメージの版は `apps/web/package.json` の `@playwright/test` と同じにし、ずれると CI の定義のテストが落ちる。拡張機能の e2e も同じイメージのブラウザーと Xvfb（[裏のタブの撮影](browser-extension.md#裏のタブの撮影) のテストが窓を出す、仮想のディスプレイ）を使うので、`apps/browser-extension/package.json` の `@playwright/test` も同じ版にする。Renovate が、イメージと `@playwright/test` を 1 つの Pull Request で上げる（[道具とイメージの版](ci.md#道具とイメージの版)）。イメージの中の利用者は checkout した置き場の持ち主と違い、git が履歴を読むのを断る（組み立てはバージョンを git の履歴から決める）ので、打つ前に置き場を `safe.directory` に登録する。
 
 フロントの見た目を意図して変えたときと、`@playwright/test` の版が上がったとき（Renovate の Pull Request で `e2e-screens` が落ちたときを含む）と、`main` を取り込んでフロントが変わったときは、スクリーンショットを撮り直して同じ Pull Request に入れる。
 
