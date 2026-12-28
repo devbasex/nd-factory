@@ -3,11 +3,12 @@ import { createIsolatedDockerExec } from "../docker-config.ts";
 import type { CollectorContext } from "../collect.ts";
 import type { FeatureFlagHolder } from "../feature-flags.ts";
 import { RUNTIME_CONTAINER, type RuntimeContainer } from "../runtime-container.ts";
+import { DEVICE_JOBS, type DeviceJobs } from "../ndf-auths.ts";
 import { createNdfSettingsDelivery } from "../ndf-setting-changes.ts";
 import { readPcSettings, sessionSettingsReceiver } from "../ndf-settings.ts";
 import { isMachineStopped } from "../pc-stops.ts";
 import type { SessionPlace } from "../session-approvals.ts";
-import { createSessionJobs, delegateJobs } from "../session-jobs.ts";
+import { createSessionJobs, delegateJobs, partJobs } from "../session-jobs.ts";
 import { createSessionLinks } from "../session-links.ts";
 import { createCarryAsks } from "../session-carry-asks.ts";
 import { createCarryOmittedStore } from "../session-carry-omitted.ts";
@@ -208,11 +209,17 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   const localJobs = createSessionJobs({ runnerOf: sessionContainers.runnerOf, maskedRunnerOf, sharedRunnerOf, operate: async (operation) => await runtimeContainer.operate(operation), readRelayFile, signal });
   /** セッションの中身を読む仕事と、答えを渡す仕事。nd ランタイムのコンテナに任せ、動かない間は本体で行う */
   const jobs = delegateJobs(runtimeContainer, localJobs);
+  /** デバイスの形のログインを頼む側。コンテナの部分が動いていれば先に試し、最後は本体で行う */
+  const loginSides = (): readonly DeviceJobs[] => {
+    const part = partJobs(runtimeContainer, DEVICE_JOBS);
+    return part === null ? [localJobs] : [part, localJobs];
+  };
   return {
     manager: sessionContainers,
     places: sessionPlaces,
     isRunning: async (sessionId: string): Promise<boolean> => (await sessionPlaces()).some((place) => place.container_id === sessionId),
     jobs,
+    loginSides,
     /** セッションのコンテナの中のプログラムとシェルへのつなぎ。同じくコンテナの部分に任せ、動かない間は本体で行う */
     links: createSessionLinks(runtimeContainer, localJobs),
     /** セッションのコンテナの名前 */

@@ -50,6 +50,12 @@ describe("Claude アカウントのログインの待ちのコンテナ（#705�
     expect(m.authExecArgs("nd-auth-x", ["login", "claude-code", "main"])).toEqual(["exec", "--interactive", "nd-auth-x", "bash", "/opt/nd-session/session.sh", "login", "claude-code", "main"]);
   });
 
+  it("名前を付けたログインのコンテナには、残りを探して消せるよう、待ちのコンテナと同じ役目のラベルを付ける。状態を読むコンテナには付けない", async () => {
+    const m = manager(fakeDocker());
+    expect(await m.authArgs(["login", "github"], true, "nd-auth-x")).toEqual(expect.arrayContaining(["--name", "nd-auth-x", "dev.nd-factory.role=auth-hold", `dev.nd-factory.machine=${MACHINE_ID}`]));
+    expect(await m.authArgs(["status"], true)).not.toContain("dev.nd-factory.role=auth-hold");
+  });
+
   it("このマシンが残した待ちのコンテナだけを名前で返す。Docker を読めなければ null", async () => {
     const docker = fakeDocker();
     const made = (role: string, machine = MACHINE_ID): Made => ({ running: true, labels: { "dev.nd-factory.machine": machine, "dev.nd-factory.role": role }, args: [] });

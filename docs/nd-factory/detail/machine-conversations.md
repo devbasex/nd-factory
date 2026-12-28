@@ -32,7 +32,7 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 会話の状態 | `src/processes.ts`・`src/run/notices.ts` | Claude Code のプロセスがまだあるかを確かめ、[会話の状態](#会話の状態) を決める |
-| nd ランタイムのコンテナ | `src/runtime-container.ts`・`src/container-main.ts`・`src/rpc-peer.ts`・`src/docker-operations.ts`・`src/docker-operations/` | 本体がコンテナを作って通り道を開き、収集の役と [セッションの仕事](machine-inputs.md#モジュールの構成) を任せる。コンテナの部分の入口・通り道の JSON-RPC 2.0・Docker の決めた操作（機能のまとまりごとのファイル。[nd ランタイムを分ける](../runtime-split.md#4-で作っている形)。セッションのコンテナの範囲は [セッションのコンテナの決めた操作](session-containers.md#セッションのコンテナの決めた操作)、エディターの範囲は [本体とコンテナの分け方](session-editor.md#本体とコンテナの分け方)） |
+| nd ランタイムのコンテナ | `src/runtime-container.ts`・`src/container-main.ts`・`src/rpc-peer.ts`・`src/docker-operations.ts`・`src/docker-operations/` | 本体がコンテナを作って通り道を開き、収集の役と [セッションの仕事](machine-inputs.md#モジュールの構成) を任せる。コンテナの部分の入口・通り道の JSON-RPC 2.0・Docker の決めた操作（機能のまとまりごとのファイル。[nd ランタイムを分ける](../runtime-split.md#4-で作っている形)。セッションのコンテナの範囲は [セッションのコンテナの決めた操作](session-containers.md#セッションのコンテナの決めた操作)、エディターの範囲は [本体とコンテナの分け方](session-editor.md#本体とコンテナの分け方)、NDF の認証の範囲は [本体とコンテナの分け方](machine-auth.md#本体とコンテナの分け方)） |
 
 ## 会話が届くまで
 

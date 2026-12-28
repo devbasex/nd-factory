@@ -212,6 +212,7 @@ describe("端末の口のあるシェル", () => {
 
 describe("ログインの待ちのコンテナ", () => {
   const loginContainers: DockerOperationDeps["loginContainers"] = {
+    authArgs: async (command, _build, name) => [...(name === undefined ? [] : [name]), ...command],
     authHoldArgs: async (name, seconds) => ["run", "--name", name, "--label", `dev.nd-factory.machine=${MACHINE_ID}`, "--label", "dev.nd-factory.role=auth-hold", "sh", "hold", String(seconds)],
     authExecArgs: (name, command) => ["exec", "--interactive", name, ...command],
     authHolds: async () => [`nd-auth-${LOGIN}`, `nd-auth-${LOGIN_OTHER}`],
@@ -234,6 +235,44 @@ describe("ログインの待ちのコンテナ", () => {
     await run({ name: "login_container_remove", login_id: null });
     await run({ name: "login_container_remove", login_id: LOGIN_FAKE });
     expect(docker.calls.filter(([command]) => command === "rm")).toEqual([["rm", "--force", `id-nd-auth-${LOGIN}`]]);
+  });
+
+  it("デバイスの形の CLI の出力を続けて読み、終わりに終了コードを返す。閉じると CLI を止めてコンテナを消す", async () => {
+    let emit: (text: string) => void = () => undefined;
+    let exit: (code: number) => void = () => undefined;
+    const written: string[] = [];
+    const started: (readonly string[])[] = [];
+    const { docker, run } = setup({
+      loginContainers,
+      stream: (args) => {
+        started.push(args);
+        const exited = new Promise<number>((resolve) => (exit = resolve));
+        return { onOutput: (listener) => (emit = listener), write: (text) => written.push(text), kill: () => exit(137), exited };
+      },
+    });
+    const { stream_id } = (await run({ name: "login_device_open", login_id: LOGIN, kind: "github" })) as { stream_id: number };
+    expect(started).toEqual([[`nd-auth-${LOGIN}`, "login", "github"]]);
+    emit("ABCD-1234\n");
+    expect(await run({ name: "session_stream_read", stream_id })).toEqual({ data: Buffer.from("ABCD-1234\n").toString("base64") });
+    await run({ name: "session_stream_write", stream_id, data: Buffer.from("\n").toString("base64"), end: false });
+    expect(written).toEqual(["\n"]);
+    await expect(run({ name: "session_terminal_resize", stream_id, cols: 80, rows: 24 })).rejects.toMatchObject({ code: -32602 });
+    const last = run({ name: "session_stream_read", stream_id });
+    docker.containers.set(`nd-auth-${LOGIN}`, { running: true, labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.role": "auth-hold" }, image: "x" });
+    await run({ name: "session_stream_close", stream_id });
+    expect(await last).toEqual({ data: null, code: 137 });
+    expect(docker.containers.has(`nd-auth-${LOGIN}`)).toBe(false);
+  });
+
+  it.each([
+    ["Claude アカウントのデバイスの形", { name: "login_device_open", login_id: LOGIN, kind: "claude" }],
+    ["イメージの指定", { name: "login_device_open", login_id: LOGIN, kind: "github", image: "alpine" }],
+    ["コマンドの指定", { name: "auth_status", command: "sh" }],
+    ["知らない認証", { name: "auth_logout", kind: "aws", account: null }],
+  ])("%sを断り、何も打たない", async (_, params) => {
+    const { docker, run } = setup({ loginContainers });
+    await expect(run(params)).rejects.toMatchObject({ code: -32602 });
+    expect(docker.calls).toEqual([]);
   });
 });
 

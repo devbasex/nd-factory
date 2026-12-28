@@ -12,9 +12,10 @@ import { sha256Hex as digestOf } from "../../src/tail.ts";
 // （containerMain）を同じプロセスで動かす。`containers` は名前ごとのコンテナで、ほかのコンテナも置ける
 
 /** ログインの待ちのコンテナと開発コンテナと、セッションのコンテナの操作を使わないテストの、Docker の決めた操作の相手 */
-export const noOperationTargets: Pick<DockerOperationDeps, "loginContainers" | "devContainers" | "sessionParts" | "openShell"> = {
+export const noOperationTargets: Pick<DockerOperationDeps, "loginContainers" | "devContainers" | "sessionParts" | "openShell" | "stream"> = {
   openShell: () => Promise.reject(new Error("使わない")),
-  loginContainers: { authHoldArgs: () => Promise.reject(new Error("使わない")), authExecArgs: () => [], authHolds: async () => [] },
+  stream: () => { throw new Error("使わない"); },
+  loginContainers: { authArgs: () => Promise.reject(new Error("使わない")), authHoldArgs: () => Promise.reject(new Error("使わない")), authExecArgs: () => [], authHolds: async () => [] },
   devContainers: { scan: async () => null, run: async () => null },
   sessionParts: { containersAllowed: () => false, dir: "/nonexistent", bundlePath: "/nonexistent", files: () => Promise.reject(new Error("使わない")), published: null, values: () => { throw new Error("使わない"); } },
 };
@@ -70,7 +71,8 @@ export function fakePartDocker(volume: string): FakePartDocker {
         const listed = [...fake.containers].filter(([, c]) => wanted.every(([name, value]) => c.labels[name] === value));
         return ok(listed.map(([name, c]) => `id-${name} ${c.running ? "running" : "exited"}\n`).join(""));
       }
-      if (command === "rm") fake.containers.delete(target);
+      // 名前でも、`container inspect` が返す ID でも消せる
+      if (command === "rm") fake.containers.delete(target.replace(/^id-/, ""));
       if (command === "start") fake.containers.get(target)!.running = true;
       if (command === "cp") copied = rest[0]!;
       return ok();

@@ -4,7 +4,7 @@ import { newId } from "@nd-factory/core/ids";
 import { createClock } from "@nd-factory/core/clock";
 import { OUTDATED_FILE, readOutdated, readSendTimes, REREGISTER_FLAG_FILE, SEND_WINDOW_MS } from "./client.ts";
 import { type CollectorContext, createCollectorContext, createDockerRunner, messageOnce } from "./collect.ts";
-import type { CommandRunner } from "./command.ts";
+import { type CommandRunner, createStreamRunner } from "./command.ts";
 import { createIsolatedDockerExec, createIsolatedDockerRunner } from "./docker-config.ts";
 import { createFeatureFlagHolder } from "./feature-flags.ts";
 import type { Io } from "./io.ts";
@@ -43,7 +43,7 @@ import { compareVersions, createRuntimeUpdater, isStartingAfterUpdate } from "./
 import { DISCONNECTED_INTERVAL_MS, type DueFlags, nextSend, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
 import { acquireLock, readState, sleep as sleepReal, updateState, withoutHostRecords } from "./state.ts";
 import { PAUSE_LOG_FILE, PAUSED_FILE } from "./status.ts";
-import { type ReserveKeeper, guardDocker } from "./storage-recovery.ts";
+import { type ReserveKeeper, guardDocker, guardStream } from "./storage-recovery.ts";
 import { startsStopped } from "./storage-cleanup.ts";
 import { watchFiles } from "./tail.ts";
 import { openTerminalShell } from "./terminal-shell.ts";
@@ -212,7 +212,9 @@ async function assemble(base: RunBase, enter: EnterStep) {
     docker: sessionDocker,
     exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
     maskOf: async (sessionId) => await sessions.manager.maskOf(sessionId),
+    stream: guardStream(deps.dockerStream ?? createStreamRunner("docker"), containersAllowed),
     loginContainers: {
+      authArgs: async (...args) => await sessions.manager.authArgs(...args),
       authHoldArgs: async (...args) => await sessions.manager.authHoldArgs(...args),
       authExecArgs: (...args) => sessions.manager.authExecArgs(...args),
       authHolds: async () => await sessions.manager.authHolds(),

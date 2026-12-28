@@ -4,8 +4,9 @@ import type { z } from "zod";
 import { diffOf } from "../consultation-diffs.ts";
 import { readHandoffNote } from "../session-handoffs.ts";
 import type { SessionJobsDeps, UnknownResults } from "./area.ts";
+import { createLoginJobs, UNKNOWN_LOGIN_RESULTS } from "./auth-logins.ts";
 
-// 認証と文書の範囲の仕事。引継ぎ文書の写しの読み取り・共有文書の置き場・相談の差分・クラウドの証明の入れ替え
+// 認証と文書の範囲の仕事。引継ぎ文書の写しの読み取り・共有文書の置き場・相談の差分・クラウドの証明の入れ替えと、NDF の認証（auth-logins.ts）
 // （docs/nd-factory/runtime-split.md の「4 で作っている形」）。証明の値は、本体が持ったまま、書く操作だけを頼む
 
 /** コマンドが終わったときの結果 */
@@ -20,6 +21,7 @@ export function createJobs({ operate, readRelayFile }: SessionJobsDeps): AreaJob
     return shape.safeParse(result).data ?? null;
   };
   return {
+    ...createLoginJobs(operate),
     read_handoffs: async ({ session_id }) => await readHandoffNote(readRelayFile, session_id),
     place_documents: async ({ session_id, place }) => (await ask({ name: "session_documents_place", session_id, place }, commandDone))?.code ?? null,
     read_consultation_diff: async ({ session_id }) => {
@@ -31,4 +33,4 @@ export function createJobs({ operate, readRelayFile }: SessionJobsDeps): AreaJob
   };
 }
 
-export const UNKNOWN_RESULTS: UnknownResults<"auth"> = {};
+export const UNKNOWN_RESULTS: UnknownResults<"auth"> = UNKNOWN_LOGIN_RESULTS;

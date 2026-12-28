@@ -1,7 +1,7 @@
-import type { SessionJobName, SessionJobParams, SessionJobResult, SessionJobs } from "@nd-factory/contracts/runtime-channel";
+import type { SessionJobName, SessionJobResult, SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import { LINK_ITEM_MAX_BYTES, type SessionLinkItem, type SessionLinkTarget } from "@nd-factory/contracts/runtime-channel/editor";
 import { RpcUnanswered } from "./rpc-peer.ts";
-import type { JobPart } from "./session-jobs.ts";
+import { type JobPart, partJobs } from "./session-jobs.ts";
 
 // セッションのつなぎの、本体の側（docs/nd-factory/detail/session-editor.md の「本体とコンテナの分け方」）。エディターのファイルの操作・手元の Chrome の口・ターミナルの
 // シェルを、nd ランタイムのコンテナの部分に開かせ、項目を運ぶ。コンテナの部分が動かないか、つなぎの仕事を名乗らなければ、本体の中の同じ実装で開く。
@@ -42,15 +42,13 @@ export class SessionLinkError extends Error {
 }
 
 export function createSessionLinks(part: JobPart, local: LinkJobs): SessionLinks {
-  const work = <N extends (typeof LINK_JOBS)[number]>(name: N) => async (params: SessionJobParams<N>): Promise<SessionJobResult<N>> => await part.work(name, params);
-  const remote: LinkJobs = { session_link_open: work("session_link_open"), session_link_send: work("session_link_send"), session_link_receive: work("session_link_receive"), session_link_close: work("session_link_close") };
-
   let lastId = 0;
   /** 開いた側。答えを受けられなければ、開きかけを止めさせて、本体で開き直す */
   const openOn = async (link_id: number, target: SessionLinkTarget): Promise<LinkJobs> => {
     let side = local;
     let opened: SessionJobResult<"session_link_open"> | null = null;
-    if (LINK_JOBS.every((name) => part.works(name))) {
+    const remote = partJobs(part, LINK_JOBS);
+    if (remote !== null) {
       opened = await remote.session_link_open({ link_id, target }).catch(() => null);
       if (opened !== null) side = remote;
       // 通り道は開いたままのことがあるので、コンテナの部分に開いたものを残さない

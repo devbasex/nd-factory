@@ -1,5 +1,5 @@
 import { RELAY_ROOT } from "../collect.ts";
-import { AUTH_HOLD_ROLE, authMounts, type ImageProgress, LABEL, refuseUnsafeArgs, RELAY_VOLUME, SCRIPT, SessionFailure, type SessionManager, sessionNames, volume, WORK } from "../session-containers.ts";
+import { AUTH_HOLD_ROLE, authMounts, LABEL, refuseUnsafeArgs, RELAY_VOLUME, SCRIPT, SessionFailure, type SessionManager, sessionNames, volume, WORK } from "../session-containers.ts";
 import { type ManagerDeps, script, type SessionHost } from "./host.ts";
 import type { SessionImages } from "./images.ts";
 
@@ -9,21 +9,30 @@ import type { SessionImages } from "./images.ts";
 export function createOneOffArgs(deps: ManagerDeps, { run, must, launch, version, labels, inspect, inspectContainer, oneOff }: SessionHost, { ensureImage, presentImage }: SessionImages) {
   const { machineId } = deps;
 
-  /** 認証の一時のコンテナの前に、イメージと認証ボリュームと中の置き場を用意する。`build` が偽で、イメージがまだ無ければ null */
-  const prepareAuth = async (build: boolean, onImage?: (progress: ImageProgress) => void): Promise<{ tag: string; auth: string } | null> => {
+  const mustBeReady = async (): Promise<void> => {
     if ((await version()) !== "ready") throw new SessionFailure("docker_unavailable", "");
+  };
+
+  const prepareLogin: SessionManager["prepareLogin"] = async (onImage) => {
+    await mustBeReady();
+    await ensureImage(onImage);
+  };
+
+  /** 認証の一時のコンテナの前に、イメージと認証ボリュームと中の置き場を用意する。`build` が偽で、イメージがまだ無ければ null */
+  const prepareAuth = async (build: boolean): Promise<{ tag: string; auth: string } | null> => {
+    await mustBeReady();
     if (!build && (await presentImage()) === null) return null;
-    const tag = await ensureImage(onImage);
+    const tag = await ensureImage();
     const auth = sessionNames("", machineId).auth;
     if ((await inspect("volume", auth, "shared")) === null) await must("container_failed", ["volume", "create", ...labels("shared", "auth"), auth]);
     await script(await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(auth, "/auth")], ["auth-init"])), "container_failed");
     return { tag, auth };
   };
 
-  const authArgs: SessionManager["authArgs"] = async (command, build, name, onImage) => {
-    const prepared = await prepareAuth(build, onImage);
+  const authArgs: SessionManager["authArgs"] = async (command, build, name) => {
+    const prepared = await prepareAuth(build);
     if (prepared === null) return null;
-    const args = oneOff(prepared.tag, [...(name === undefined ? [] : ["--name", name]), "--interactive", "--cap-drop", "ALL", ...authMounts(prepared.auth)], command);
+    const args = oneOff(prepared.tag, [...(name === undefined ? [] : ["--name", name, ...labels("shared", AUTH_HOLD_ROLE)]), "--interactive", "--cap-drop", "ALL", ...authMounts(prepared.auth)], command);
     refuseUnsafeArgs(args);
     return args;
   };
@@ -48,8 +57,8 @@ export function createOneOffArgs(deps: ManagerDeps, { run, must, launch, version
     };
   };
 
-  const authHoldArgs: SessionManager["authHoldArgs"] = async (name, seconds, onImage) => {
-    const prepared = await prepareAuth(true, onImage);
+  const authHoldArgs: SessionManager["authHoldArgs"] = async (name, seconds) => {
+    const prepared = await prepareAuth(true);
     if (prepared === null) throw new SessionFailure("container_failed", "");
     const args = oneOff(prepared.tag, ["--detach", "--name", name, ...labels("shared", AUTH_HOLD_ROLE), "--cap-drop", "ALL", ...authMounts(prepared.auth)], ["hold", String(seconds)]);
     refuseUnsafeArgs(args);
@@ -74,5 +83,5 @@ export function createOneOffArgs(deps: ManagerDeps, { run, must, launch, version
     return result.stdout.split("\n").flatMap((line) => (line.trim() === "" ? [] : [line.trim()]));
   };
 
-  return { authArgs, settingsArgs, settingsPullArgs, authHoldArgs, carryArgs, authExecArgs, authHolds };
+  return { prepareLogin, authArgs, settingsArgs, settingsPullArgs, authHoldArgs, carryArgs, authExecArgs, authHolds };
 }

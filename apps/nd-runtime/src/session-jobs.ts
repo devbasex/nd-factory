@@ -35,6 +35,12 @@ const UNKNOWN_RESULTS: { readonly [N in SessionJobName]?: SessionJobResult<N> } 
   ...sessions.UNKNOWN_RESULTS,
 };
 
+/** 始めた側だけが中身を持つ仕事の、コンテナの部分にだけ頼む口。`names` のどれかを行えなければ null */
+export function partJobs<N extends SessionJobName>(part: JobPart, names: readonly N[]): Pick<SessionJobs, N> | null {
+  if (!names.every((name) => part.works(name))) return null;
+  return Object.fromEntries(names.map((name) => [name, async (params: SessionJobParams<N>) => await part.work(name, params)])) as unknown as Pick<SessionJobs, N>;
+}
+
 /** コンテナの部分が名乗った仕事は、通り道が開いている間はそちらに頼む。名乗らない仕事と、開いていないか答えを受けられない仕事は、本体の中の実装（`local`）で行う */
 export function delegateJobs(part: JobPart, local: SessionJobs): SessionJobs {
   const delegate = <N extends SessionJobName>(name: N) => async (params: SessionJobParams<N>): Promise<SessionJobResult<N>> => {

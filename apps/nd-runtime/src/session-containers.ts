@@ -198,11 +198,13 @@ export type SessionManager = {
   idle(): Promise<void>;
   /** 指示の処理か、イメージの用意を進めている */
   busy(): boolean;
+  /** NDF の認証のログインの前に、セッションのイメージを用意する。まだ無ければ、段を知らせながら組み立てる */
+  prepareLogin(onImage: (progress: ImageProgress) => void): Promise<void>;
   /**
    * NDF の認証の CLI を、認証ボリュームだけをマウントした一時のコンテナで打つ `docker` の引数（session.sh の `command`）。
-   * 認証ボリュームと中の置き場を用意する。`build` が偽で、イメージがまだ無ければ null（組み立てない）。`name` はコンテナの名前（止めるときに使う）
+   * 認証ボリュームと中の置き場を用意する。`build` が偽で、イメージがまだ無ければ null（組み立てない）。`name` はログインのコンテナの名前で、付けると役目のラベルも付き、残りを `authHolds` で探せる
    */
-  authArgs(command: readonly string[], build: boolean, name?: string, onImage?: (progress: ImageProgress) => void): Promise<string[] | null>;
+  authArgs(command: readonly string[], build: boolean, name?: string): Promise<string[] | null>;
   /**
    * NDF の設定を、ネットワークもボリュームも渡さない一時のコンテナで読む `docker` の引数を作る関数（session.sh の `settings`。標準入力は PC の設定のファイルの中身）。
    * イメージがまだ無ければ null（組み立てない）
@@ -217,10 +219,10 @@ export type SessionManager = {
    * Claude アカウントのログインの待ちを残すコンテナを、裏で起動する `docker` の引数（session.sh の `hold`）。
    * 1 段目と 2 段目は、このコンテナへ `authExecArgs` で打つ。`seconds` で自ら終わり、`--rm` で消える。イメージがまだ無ければ組み立てる
    */
-  authHoldArgs(name: string, seconds: number, onImage?: (progress: ImageProgress) => void): Promise<string[]>;
+  authHoldArgs(name: string, seconds: number): Promise<string[]>;
   /** 待ちを残したコンテナ `name` で、session.sh の `command` を打つ `docker` の引数。標準入力を渡せる */
   authExecArgs(name: string, command: readonly string[]): string[];
-  /** このマシンが残した、ログインの待ちのコンテナの名前。Docker を使えなければ null */
+  /** このマシンに残っている、ログインのコンテナの名前。Docker を使えなければ null */
   authHolds(): Promise<string[] | null>;
   /**
    * 止まったセッションの再開用のコピーをまとめる一時のコンテナを、裏で起動する `docker` の引数（session.sh の `hold`）。
@@ -401,7 +403,7 @@ const AUTH_MOUNTS = [
 export const volume = (src: string, dst: string, more = ""): string[] => ["--mount", `type=volume,src=${src},dst=${dst}${more}`];
 type AuthPlace = (typeof AUTH_MOUNTS)[number][0];
 export const authMounts = (auth: string, places: readonly AuthPlace[] = AUTH_MOUNTS.map(([sub]) => sub)): string[] => AUTH_MOUNTS.flatMap(([sub, dst]) => (places.includes(sub) ? volume(auth, dst, `,volume-subpath=${sub}`) : []));
-/** Claude アカウントのログインの待ちを残すコンテナのラベルの役目。nd ランタイムを起こし直した後に、これで探して消す */
+/** ログインのコンテナ（Claude アカウントの待ちと、デバイスの形の CLI）のラベルの役目。nd ランタイムを起こし直した後に、これで探して消す */
 export const AUTH_HOLD_ROLE = "auth-hold";
 /** 1 つのログインのための一時のコンテナの名前 */
 export const authContainerName = (loginId: string): string => `nd-auth-${loginId}`;
