@@ -244,7 +244,7 @@ async function noticeNow(deps: AwaitDeps, key: Parameters<typeof openApprovalKey
 }
 
 /**
- * 承認資料を受けて依頼を作る。プロジェクトは、セッションを始めたときに決まっている。応答を失った送り直しには、書かずに recorded を返す。
+ * 承認資料を受けて依頼を作る。プロジェクトは、セッションを始めたときに決まっている。応答を失った送り直しには、依頼を書かず、PR のチェックだけを付け直して recorded を返す。
  * どの依頼も知らせる印を付けて作り、人を待つ依頼はすぐ通知の行を作って印を消す。捌く者を待つ依頼は、捌く者が人へ出したときに知らせる（triagesNoticed）。ほかは、人を待つようになったときにハートビートが知らせる。
  * 同じ出所と要約値の問いに 24 時間以内の答え（人・バトラー・オーガナイザー）があれば、人に限るものを除き、その答えを主体 system で 1 回だけ送り直す。
  * 送り直した後にまた来たら、経緯の印（repeated）を付けて、ふつうの依頼と同じく捌く者へ回す
@@ -257,18 +257,26 @@ async function createApproval(deps: AwaitDeps & { readonly github: Github }, mac
   const openKey = { machine_id, container_id, digest };
   // 依頼のリポジトリは、セッションのリポジトリか、プロジェクトに登録したサブリポジトリ（同じコンテナの別のクローン。#1229）
   if (container === null || !(await isProjectRepository(db, container.row, repository))) return "closed";
-  if ((await load(db, openApprovalCodec, openApprovalKey(openKey), "decisions")) !== null) return "recorded";
   const { project_id } = container.row;
-  const now = clock.iso();
-  const approval_id = newId("apr", clock);
   const issue = request.issue === null ? undefined : `${repository}#${request.issue}`;
   const gate = gateOf(request.step);
+  const origin = { owner_id, machine_id, container_id, repository };
+  // 本番へ出す承認を待ち始めた PR は、人が承認するまでチェックを成功にしない。
+  // 依頼を書いた要求がチェックを付ける前に途切れることがあるので、行が既にある送り直しでも付ける
+  const syncCheck = (approval_id: string) => syncMergeCheckOf(github, db, { project_id, approval_id, gate, origin, ...(issue === undefined ? {} : { issue }), ...(request.pr === null ? {} : { pr: request.pr }) }, log);
+  const recorded = async (): Promise<boolean> => {
+    const open = await load(db, openApprovalCodec, openApprovalKey(openKey), "decisions");
+    if (open !== null) await syncCheck(open.row.approval_id);
+    return open !== null;
+  };
+  if (await recorded()) return "recorded";
+  const now = clock.iso();
+  const approval_id = newId("apr", clock);
   // 要求の承認を取り直す依頼には、前に人が承認した受け入れ条件を入れる（#2560）
   const asked = gate === "requirement" && issue !== undefined ? { ...request, material: await withApprovedCriteria(db, project_id, issue, request.material) } : request;
   const material = cleanMaterial(asked.material);
   const about = { project_id, approval_id, gate, ...(issue === undefined ? {} : { issue }), ...(request.tracker === undefined ? {} : { tracker: request.tracker }) };
   const openItem = putIfAbsent({ table: "decisions", item: rowToCreate(openApprovalCodec, { ...openKey, version: 1, approval_id, project_id }), onConflict: "rebuild" });
-  const origin = { owner_id, machine_id, container_id, repository };
   const previous = await previousAnswerOf(db, openKey, repository, clock.epochMs());
   // 前の答えの使い回しで、人に限る承認（要求・リリース・取り返しのつかない操作など）を代えない
   const resend = previous !== null && previous.answered_by.kind !== "system" && organizerMayAnswer(about.gate, material);
@@ -292,13 +300,12 @@ async function createApproval(deps: AwaitDeps & { readonly github: Github }, mac
     ];
   }
   const written = await writeAtomically(db, writes, log);
-  // 本番へ出す承認を待ち始めた PR は、人が承認するまでチェックを成功にしない
-  if (written.ok) await syncMergeCheckOf(github, db, { ...about, origin: { owner_id, machine_id, container_id, repository }, ...(request.pr === null ? {} : { pr: request.pr }) }, log);
+  if (written.ok) await syncCheck(approval_id);
   // 出し直した依頼の前の依頼と、待つ実行の無い依頼を閉じる
   if (written.ok) await cancelUnwaited(db, project_id, log);
   if (written.ok) await noticeNow(deps, openKey, now, log);
   // 並んだ同じ要求が先に書いていれば、印がある。どちらでもなければ、マシンに送り直させる
-  if (written.ok || (await load(db, openApprovalCodec, openApprovalKey(openKey), "decisions")) !== null) return "recorded";
+  if (written.ok || (await recorded())) return "recorded";
   throw new Error("セッションの承認の依頼を書けない");
 }
 
