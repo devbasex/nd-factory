@@ -19,6 +19,7 @@ import {
   RefRepoContext,
   refUrl,
 } from "../../ui/github-ref.tsx";
+import { RoleIcon, roleOf } from "../../ui/role-icon.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { UrlText, urlParts } from "../../ui/url-text.tsx";
 import {
@@ -480,6 +481,18 @@ function Text({ text, ask }: { text: string; ask: Ask | null }) {
   );
 }
 
+/** 取り次ぎの資料をだれが作ったか。作った役の値が無い前の資料では、文だけを残してアイコンを出さない（#3179） */
+function RelayFrom({ by }: { by: Approval["relay_by"] }) {
+  const { t } = useI18n();
+  const role = roleOf(by);
+  return (
+    <p className={role === null ? "nd-note" : "nd-speaker nd-note"} data-part="relay-from">
+      {role === null ? null : <RoleIcon role={role} named />}
+      <span>{t(`local.relay.from.${by === "butler" ? "butler" : "organizer"}`)}</span>
+    </p>
+  );
+}
+
 /** 5 つの並び。中身の無い節（推す回答の無い検証依頼・要点や読む資料の無いもの）は節ごと出さない */
 export function DecisionOutline({
   approval,
@@ -502,7 +515,7 @@ export function DecisionOutline({
         {...(relay === null ? {} : { "data-relay": "", lang: relay.language })}
       >
         {relay === null ? null : (
-          <p className="nd-note">{t("local.relay.from")}</p>
+          <RelayFrom by={approval.relay_by} />
         )}
         {outline.heading === null ? null : (
           <h2>{plainText(outline.heading)}</h2>

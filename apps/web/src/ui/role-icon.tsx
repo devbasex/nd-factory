@@ -57,6 +57,9 @@ export const ROLES = {
 
 export type AiRole = keyof typeof ROLES;
 
+/** API の値から決めた役。値が無いか、フロントの知らない値なら、推測せず null（アイコンを出さない） */
+export const roleOf = (value: string | null | undefined): AiRole | null => (value != null && Object.hasOwn(ROLES, value) ? (value as AiRole) : null);
+
 /** named は、隣に役の名前の文があること。読み上げは文だけにし、アイコンの名前を重ねない。マウスを載せたときの説明はどちらでも出す */
 export function RoleIcon({ role, named = false }: { role: AiRole; named?: boolean }) {
   const { t } = useI18n();
