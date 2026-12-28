@@ -126,19 +126,21 @@ export const OPERATIONS = [
   z.strictObject({ name: z.literal("session_mission_token_remove"), ...session }),
 ] as const;
 
+// 失敗したコマンドの終了コード。コマンドの失敗でなければ無い
+const exitCode = { exit_code: z.int().optional() };
 // コマンドの結果。終わらなかったか打たなかったときは、種類（ETIMEDOUT・STORAGE_RESERVING・name_taken など）と人が読む理由
-export const sessionOutcome = z.union([commandOutcome.options[0], z.strictObject({ error: z.string().max(64), text: z.string() })]);
+export const sessionOutcome = z.union([commandOutcome.options[0], z.strictObject({ error: z.string().max(64), text: z.string(), ...exitCode })]);
 export type SessionOutcome = z.infer<typeof sessionOutcome>;
 // placed は、選んだとおりのものが置いてある名前。removed は、置いてあったものを消したか
 export const pluginsKept = z.object({ placed: z.array(z.string()), removed: z.boolean() });
 // problem は、取れずに組み立てへ戻る理由。取れたら null。none は置き場を持たない設置
-export const sessionImagePulled = z.strictObject({ problem: z.enum(["none", "session_image_not_published", "session_image_pull_failed", "session_image_digest_mismatch"]).nullable() });
+export const sessionImagePulled = z.strictObject({ problem: z.enum(["none", "session_image_not_published", "session_image_pull_failed", "session_image_digest_mismatch"]).nullable(), ...exitCode });
 export type SessionImagePulled = z.infer<typeof sessionImagePulled>;
 export const projectImageFound = projectImage.extend({ present: z.boolean() });
 export type ProjectImageFound = z.infer<typeof projectImageFound>;
 // problem は、受け取れなかったか、置けなかったか。text は手順の出力の末尾で、渡した値は伏せてある
-export const sessionValuesPlaced = z.strictObject({ problem: z.enum(["not_received", "not_placed"]).nullable(), text: z.string() });
+export const sessionValuesPlaced = z.strictObject({ problem: z.enum(["not_received", "not_placed"]).nullable(), text: z.string(), ...exitCode });
 export type SessionValuesPlaced = z.infer<typeof sessionValuesPlaced>;
-// revision は置いた組の版、missing_clis は入れられなかったクラウドの CLI
-export const sessionSecretsGiven = sessionValuesPlaced.extend({ revision: z.int().min(0), missing_clis: z.array(sessionCli) });
+// revision は置いた組の版、missing_clis は入れられなかったクラウドの CLI、cli_exit_code はそのうち最後に失敗した手順の終了コード
+export const sessionSecretsGiven = sessionValuesPlaced.extend({ revision: z.int().min(0), missing_clis: z.array(sessionCli), cli_exit_code: z.int().optional() });
 export type SessionSecretsGiven = z.infer<typeof sessionSecretsGiven>;

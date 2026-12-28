@@ -33,10 +33,16 @@ export function createTokenPlacer(deps: ManagerDeps, { replaceScript }: Containe
     return (await docker(["exec", "--interactive", container, ...SCRIPT, ...command], { input, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null))?.code === 0;
   };
 
+  /** ミッションの証明の呼び方だけを置く。`code` は 0 なら置けた、null なら手順の失敗でない */
+  const prepareMissionToken = async (session_id: string): Promise<{ readonly code: number | null }> => {
+    const prepared = await placeValue({ name: "session_mission_token_prepare", session_id });
+    return { code: prepared?.problem === null ? 0 : (prepared?.exit_code ?? null) };
+  };
+
   /** ミッションの証明を置く。空の文字列なら、呼び方だけを置く。null なら消す */
   const placeMissionToken = async (session_id: string, token: string | null): Promise<boolean> => {
     if (token === null) return (await placeValue({ name: "session_mission_token_remove", session_id }))?.problem === null;
-    if (token === "") return (await placeValue({ name: "session_mission_token_prepare", session_id }))?.problem === null;
+    if (token === "") return (await prepareMissionToken(session_id)).code === 0;
     const api = deps.missionApi?.() ?? null;
     if (api === null) return false;
     // nd ランタイムだけが新しくなったコンテナの手順は、まだ `mission-token` を知らない
@@ -79,6 +85,6 @@ export function createTokenPlacer(deps: ManagerDeps, { replaceScript }: Containe
     if (i.cloud_tokens === true || keepsValues) await placeCloudTokens(i, running);
   };
 
-  return { renewCloudTokens, receivedCloudTokens, takeCloudTokens, placeMissionToken, placeConnectorProof, placeValues };
+  return { renewCloudTokens, receivedCloudTokens, takeCloudTokens, prepareMissionToken, placeMissionToken, placeConnectorProof, placeValues };
 }
 export type TokenPlacer = ReturnType<typeof createTokenPlacer>;
