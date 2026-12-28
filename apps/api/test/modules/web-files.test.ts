@@ -61,6 +61,15 @@ describe("古い版のファイルを消す", () => {
     for (const key of ["index.html", WEB_FILES_KEY, "assets/same.js", RUNTIME, SUPERSEDED_WEB_FILES_KEY]) expect(w.has(key), key).toBe(true);
   });
 
+  it("Release Manifest と、通し番号を取った印は、いつまでも消えない（#3068）", async () => {
+    const w = world();
+    w.put("releases/claims/1.json");
+    w.put("releases/1.jws");
+    w.deploy();
+    for (let i = 0; i < 3; i += 1) await w.purgeAfter(WEB_FILE_RETENTION_DAYS);
+    expect([w.has("releases/claims/1.json"), w.has("releases/1.jws")]).toEqual([true, true]);
+  });
+
   it("前の版へ戻したファイルは残り、もう一度置き換わった時から数え直す", async () => {
     const w = world();
     w.deploy("assets/a.js");

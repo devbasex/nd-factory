@@ -265,7 +265,7 @@ export async function checkSimulations(config: GuardConfig, aws: AwsCli): Promis
 }
 
 // 引き受けた資格情報は、子プロセスの環境変数にだけ渡す
-export async function assume(config: GuardConfig, roleArn: string, what: string, aws: AwsCli): Promise<Record<string, string>> {
+export async function assume(config: Pick<GuardConfig, "region">, roleArn: string, what: string, aws: AwsCli): Promise<Record<string, string>> {
   const response = await awsJson<{ Credentials?: { AccessKeyId?: string; SecretAccessKey?: string; SessionToken?: string } }>(aws, [
     "sts",
     "assume-role",
