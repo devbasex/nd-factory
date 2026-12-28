@@ -479,6 +479,18 @@
       ]
     },
     {
+      "title": "安定版を出す・急ぎの直しだけを先に出す",
+      "summary": "安定版と最新版を分けているプロジェクトで、安定版を出し、重い不具合の直しだけを待たずに届ける",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/stable-version.md",
+      "covers": [
+        "plugins/ndf/skills/release/references/release-workflow.md",
+        "plugins/ndf/src/ndf/domains/run/release_channel.py",
+        "plugins/ndf/src/ndf/domains/run/release_pinned.py"
+      ]
+    },
+    {
       "title": "進み具合を見る",
       "summary": "頼んだ仕事が進んでいるか、待っているか、自分の作業が要るかを見分ける",
       "section": "開発の手順",

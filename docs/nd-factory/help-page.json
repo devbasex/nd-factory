@@ -409,6 +409,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/stable-version.md",
+      "id": "ndf-stable-version",
+      "audience": "user",
+      "en": {
+        "title": "Release a stable version or an urgent fix",
+        "summary": "Ship changes that have proven safe, or send out one serious fix without the wait"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/progress.md",
       "id": "ndf-progress",
       "audience": "user",
