@@ -4,6 +4,7 @@ import enCommonAccount from "./messages/en/common/account.json";
 import enCommonCommon from "./messages/en/common/common.json";
 import enCommonDocuments from "./messages/en/common/documents.json";
 import enCommonFrame from "./messages/en/common/frame.json";
+import enCommonGuide from "./messages/en/common/guide.json";
 import enCommonInstantSave from "./messages/en/common/instant-save.json";
 import enCommonMachines from "./messages/en/common/machines.json";
 import enCommonOrganizers from "./messages/en/common/organizers.json";
@@ -79,6 +80,7 @@ import jaCommonAccount from "./messages/ja/common/account.json";
 import jaCommonCommon from "./messages/ja/common/common.json";
 import jaCommonDocuments from "./messages/ja/common/documents.json";
 import jaCommonFrame from "./messages/ja/common/frame.json";
+import jaCommonGuide from "./messages/ja/common/guide.json";
 import jaCommonInstantSave from "./messages/ja/common/instant-save.json";
 import jaCommonMachines from "./messages/ja/common/machines.json";
 import jaCommonOrganizers from "./messages/ja/common/organizers.json";
@@ -156,6 +158,7 @@ export const en = {
   ...enCommonCommon,
   ...enCommonDocuments,
   ...enCommonFrame,
+  ...enCommonGuide,
   ...enCommonInstantSave,
   ...enCommonMachines,
   ...enCommonOrganizers,
@@ -269,6 +272,15 @@ export const en = {
     ...enCommonSessions["fields"],
     ...enCommonTeam["fields"],
   },
+  "beginner": {
+    ...enCommonGuide["beginner"],
+    ...enScreensProjectSettings["beginner"],
+    ...enScreensSetup["beginner"],
+    "screens": {
+      ...enScreensProjectSettings["beginner"]["screens"],
+      ...enScreensSetup["beginner"]["screens"],
+    },
+  },
   "local": {
     ...enLocalApproval["local"],
     ...enLocalAsk["local"],
@@ -339,6 +351,7 @@ export const ja = {
   ...jaCommonCommon,
   ...jaCommonDocuments,
   ...jaCommonFrame,
+  ...jaCommonGuide,
   ...jaCommonInstantSave,
   ...jaCommonMachines,
   ...jaCommonOrganizers,
@@ -451,6 +464,15 @@ export const ja = {
     ...jaCommonSecrets["fields"],
     ...jaCommonSessions["fields"],
     ...jaCommonTeam["fields"],
+  },
+  "beginner": {
+    ...jaCommonGuide["beginner"],
+    ...jaScreensProjectSettings["beginner"],
+    ...jaScreensSetup["beginner"],
+    "screens": {
+      ...jaScreensProjectSettings["beginner"]["screens"],
+      ...jaScreensSetup["beginner"]["screens"],
+    },
   },
   "local": {
     ...jaLocalApproval["local"],

@@ -117,5 +117,14 @@
         "unread": "Your GitHub connection could not be read, so it is unknown whether you can add this repository back. Another owner may have to do it"
       }
     }
+  },
+  "beginner": {
+    "screens": {
+      "projectSettings": {
+        "sessionImage": {
+          "noSession": "Start a session (not a consultation) on {{repository}} to create the {{term_pull_request}} from that session's PC."
+        }
+      }
+    }
   }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createI18n, type I18n, I18nContext } from "../i18n/context.ts";
 import { ConversationLanguageContext } from "../i18n/conversation-language.ts";
 import type { DisplaySettings } from "../screens/me.tsx";
@@ -8,7 +8,7 @@ import type { BootState } from "./boot.ts";
 import type { AppDeps } from "./app-deps.ts";
 import { Content } from "./boot-screen.tsx";
 import { StaleContext } from "./frame-banner.tsx";
-import { SettingsContext } from "./settings-context.ts";
+import { GuideModeContext, SettingsContext } from "./settings-context.ts";
 
 /** @internal */
 export { frameStateOf, useFrameData } from "./frame-data.ts";
@@ -50,6 +50,9 @@ export function App({ deps, state }: { deps: AppDeps; state: BootState }) {
   const [conversationLanguage, setConversationLanguage] = useState(() =>
     deps.selfFrom === "read" || state.kind !== "ready" || state.self.kind !== "ok" ? null : (state.self.user.conversation_language ?? null),
   );
+  // 進め方。ダミーの利用者と読めていないときは通常モード。トグルと合わせて文に効かせるのは GuideWording
+  const [guideMode, setGuideMode] = useState(() => (deps.selfFrom === "read" || state.kind !== "ready" || state.self.kind !== "ok" ? undefined : state.self.user.guide_mode) ?? "standard");
+  const guide = useMemo(() => ({ mode: guideMode, show: setGuideMode }), [guideMode]);
   const apply = useCallback(
     ({ locale, timeZone, conversationLanguage: language }: DisplaySettings) => {
       saveLocale?.(locale);
@@ -74,9 +77,11 @@ export function App({ deps, state }: { deps: AppDeps; state: BootState }) {
     <I18nContext value={i18n}>
       <ConversationLanguageContext value={conversationLanguage}>
         <SettingsContext value={apply}>
-          <StaleContext value={stale ? (appUpdate ?? null) : null}>
-            <Content deps={deps} state={state} />
-          </StaleContext>
+          <GuideModeContext value={guide}>
+            <StaleContext value={stale ? (appUpdate ?? null) : null}>
+              <Content deps={deps} state={state} />
+            </StaleContext>
+          </GuideModeContext>
         </SettingsContext>
       </ConversationLanguageContext>
     </I18nContext>
