@@ -1,6 +1,6 @@
 import type { MachineAuthLogin } from "@nd-factory/contracts/machine-endpoint";
-import { sealCode } from "@nd-factory/core/sealed-code";
-import { describe, expect, it } from "vitest";
+import { createOpeningKey, sealCode } from "@nd-factory/core/sealed-code";
+import { describe, expect, it, vi } from "vitest";
 import type { CommandResult, StreamProcess } from "../src/command.ts";
 import { codeIn, createNdfAuthManager, type NdfAuthDeps, ndfResultOf, statusesOf, urlIn } from "../src/ndf-auths.ts";
 import added from "./fixtures/ndf-account-add.json" with { type: "json" };
@@ -493,6 +493,157 @@ describe("nd ランタイムを起こし直した後", () => {
     at.auths.refresh();
     await at.auths.idle();
     expect(at.calls.filter((c) => c.args[0] === "rm").map((c) => c.args[2])).toEqual([HOLD]);
+  });
+});
+
+// 現状固定。createNdfAuthManager を分ける前の振る舞いを、ほかのテストが通らない経路で記録する
+describe("ログインの失敗・期限・状態の読み直し", () => {
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const missingDocker = () => {
+    throw Object.assign(new Error("spawn docker ENOENT"), { code: "ENOENT" });
+  };
+
+  it.each([
+    ["受け付けたばかりでないデバイスの形", { kind: "github", name: null, state: "sent" }],
+    ["名前の無い Claude アカウント", { name: null }],
+  ] as const)("%s のログインは、何も打たずに cli_failed を知らせる", async (_label, over) => {
+    const at = setup();
+    at.auths.accept([at.login(over)]);
+    await at.auths.idle();
+    expect(at.calls).toEqual([]);
+    expect(at.streams).toEqual([]);
+    expect(at.auths.reports()).toEqual([{ login_id: LOGIN, kind: "failed", problem: "cli_failed" }]);
+  });
+
+  it("Docker が無ければ cli_missing を知らせる", async () => {
+    const at = setup(missingDocker);
+    at.auths.accept([at.login({ removal: true })]);
+    await at.auths.idle();
+    expect(at.auths.reports()).toEqual([{ login_id: LOGIN, kind: "failed", problem: "cli_missing" }]);
+    expect(at.problems).toEqual([]);
+  });
+
+  it("用意が思わぬ理由で投げたら cli_failed と、調べるための理由を残す。引数を作れなければ理由は残さない", async () => {
+    const thrown = setup(undefined, async () => {
+      throw new Error("broken");
+    });
+    thrown.auths.accept([thrown.login({ kind: "github", name: null })]);
+    await thrown.auths.idle();
+    expect(thrown.auths.reports()).toEqual([{ login_id: LOGIN, kind: "failed", problem: "cli_failed" }]);
+    expect(thrown.problems).toEqual(["ndf_auth_error"]);
+
+    const unbuilt = setup(undefined, async () => null);
+    unbuilt.auths.accept([unbuilt.login({ kind: "github", name: null })]);
+    await unbuilt.auths.idle();
+    expect(unbuilt.auths.reports()).toEqual([{ login_id: LOGIN, kind: "failed", problem: "cli_failed" }]);
+    expect(unbuilt.problems).toEqual([]);
+  });
+
+  it("分けられない理由で NDF が止まったら、その種類を残す", async () => {
+    const at = setup(ndfSteps("code_succeeded", { code: 1, stdout: JSON.stringify({ status: "stopped", summary: "ほか", items: [], cause: { kind: "refused" } }), stderr: "" }));
+    at.auths.accept([at.login()]);
+    await at.auths.idle();
+    expect(at.problems).toEqual(["ndf_stopped_refused"]);
+  });
+
+  it("開けない暗号文は、2 段目を打たずに rejected を知らせる", async () => {
+    const at = setup(urlStep);
+    at.auths.accept([at.login()]);
+    await at.auths.idle();
+    at.auths.sent(at.auths.reports(), undefined);
+    at.auths.accept([at.login({ state: "sent", sealed: await sealCode((await createOpeningKey()).publicKey, PLAIN) })]);
+    await at.auths.idle();
+    expect(at.auths.reports()).toEqual([
+      { login_id: LOGIN, kind: "received" },
+      { login_id: LOGIN, kind: "failed", problem: "rejected" },
+    ]);
+    expect(at.calls.some((c) => c.args.includes("claude-code"))).toBe(false);
+  });
+
+  it("URL とコードを出さずに終わったデバイスの形のログインは、成功で終わっても cli_failed を知らせる", async () => {
+    const at = setup();
+    at.auths.accept([at.login({ kind: "github", name: null })]);
+    await settled();
+    at.streams[0]?.exit(0);
+    await at.auths.idle();
+    expect(at.auths.reports()).toEqual([{ login_id: LOGIN, kind: "failed", problem: "cli_failed" }]);
+  });
+
+  it("準備の間は 20 秒ごとに同じ段階を送り直し、10 分で終わらないデバイスの形のログインは、止めて expired を知らせる", async () => {
+    vi.useFakeTimers();
+    try {
+      let release = (): void => undefined;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const at = setup(undefined, async (command) => {
+        await gate;
+        return [...command];
+      });
+      at.auths.accept([at.login({ kind: "github", name: null })]);
+      const first = at.auths.reports()[0];
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(at.auths.reports()).toEqual([first]);
+      expect(at.auths.reports()[0]).not.toBe(first);
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(at.streams).toHaveLength(1);
+      // CLI を起動したら送り直さない
+      const starting = at.auths.reports()[0];
+      await vi.advanceTimersByTimeAsync(10 * 60_000 - 1);
+      expect(at.auths.reports()[0]).toBe(starting);
+      await vi.advanceTimersByTimeAsync(1);
+      await at.auths.idle();
+      expect(at.calls.map((c) => c.args)).toEqual([["rm", "--force", HOLD]]);
+      expect(at.auths.reports()).toEqual([{ login_id: LOGIN, kind: "failed", problem: "expired" }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("進めている間と、認証コードを待つ 10 分の間だけ busy になる", async () => {
+    const at = setup(urlStep);
+    expect(at.auths.busy()).toBe(false);
+    at.auths.accept([at.login()]);
+    expect(at.auths.busy()).toBe(true);
+    await at.auths.idle();
+    expect(at.auths.busy()).toBe(true);
+    at.clock.ms += 10 * 60_000;
+    expect(at.auths.busy()).toBe(false);
+  });
+
+  it("状態は 10 分ごとに読み直し、送った状態だけを消す", async () => {
+    const at = setup(() => ({ code: 0, stdout: "{}", stderr: "" }));
+    at.auths.refresh();
+    await at.auths.idle();
+    const old = at.auths.statuses();
+    expect(old).toHaveLength(3);
+    at.clock.ms += 10 * 60_000 - 1;
+    at.auths.refresh();
+    await at.auths.idle();
+    expect(at.calls).toHaveLength(1);
+    at.clock.ms += 1;
+    at.auths.refresh();
+    await at.auths.idle();
+    expect(at.calls).toHaveLength(2);
+    // 送っている間に読み直した新しい状態は残す
+    at.auths.sent([], old);
+    expect(at.auths.statuses()).toHaveLength(3);
+    at.auths.sent([], at.auths.statuses());
+    expect(at.auths.statuses()).toBeUndefined();
+  });
+
+  it("状態を読めなければ、前の状態を変えない。投げたときだけ理由を残す", async () => {
+    const at = setup(() => ({ code: 1, stdout: "{}", stderr: "" }));
+    at.auths.refresh();
+    await at.auths.idle();
+    expect([at.auths.statuses(), at.problems]).toEqual([undefined, []]);
+    const noImage = setup(undefined, async () => null);
+    noImage.auths.refresh();
+    await noImage.auths.idle();
+    expect([noImage.calls, noImage.problems]).toEqual([[], []]);
+    const thrown = setup(missingDocker);
+    thrown.auths.refresh();
+    await thrown.auths.idle();
+    expect([thrown.auths.statuses(), thrown.problems]).toEqual([undefined, ["ndf_auth_status_unreadable"]]);
   });
 });
 
