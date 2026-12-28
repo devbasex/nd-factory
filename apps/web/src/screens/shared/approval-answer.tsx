@@ -23,6 +23,7 @@ import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 import { type ScreenReadView, useScreenRead } from "./read.ts";
 import { ReloadFailedNotice } from "./reload-failed.tsx";
 import { RelayAnswers, RelayMaterial } from "./relay-material.tsx";
+import { asksIssueFix } from "./release-designs.tsx";
 import { isRestartAsk, RestartAnswers, type RestartAsk } from "./restart-ask.tsx";
 import { type AcceptanceAsk, VERIFY_NOTE_KEYS, VERIFY_WORD_KEYS, VerifyAnswers, verifyWordKeys } from "./verify-material.tsx";
 import { useShownReload } from "./visible-reload.ts";
@@ -247,7 +248,7 @@ function Answers({ approval, decision, extra, restart, io, acceptance }: { appro
 
   const reasonError = isDesign && errors["reason"] === "fields.approvals_answer.reason.required" ? "screens.approvalDetail.designs.reasonRequired" : errors["reason"];
   const reasonField = (
-    <ReasonField id={reasonId} label={t(reasonKey)} value={reason} onChange={setReason} errorKey={reasonError} />
+    <ReasonField id={reasonId} label={t(reasonKey)} value={reason} onChange={setReason} errorKey={reasonError} {...(asksIssueFix(approval) ? { hint: t("screens.approvalDetail.designs.rejectHint") } : {})} />
   );
   // 会話から頼まれた再起動は、「再起動」と「再起動しない」だけで答える。押すまで止めない
   if (restart !== undefined && isRestartAsk(approval)) return <RestartAnswers approval={approval} decision={decision} restart={restart} io={io} extra={extra} />;

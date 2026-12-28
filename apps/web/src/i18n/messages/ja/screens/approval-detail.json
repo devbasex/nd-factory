@@ -149,7 +149,29 @@
         "imageLoading": "画像を読み込んでいます",
         "imageFailed": "画像を取得できませんでした",
         "openGithub": "GitHub で開く",
-        "reasonRequired": "直す所を入力してください"
+        "reasonRequired": "直す所を入力してください",
+        "perIssue": "Issue ごとの設計書と画面モック",
+        "changedChapters": "設計書の変わった章",
+        "pull": "Pull Request #{{number}}",
+        "sinceApproval": "承認した設計から変わった所だけを示しています",
+        "before": "承認したときの画像",
+        "now": "今の画像",
+        "open": "{{path}} を開く",
+        "removed": "{{path}}（削除）",
+        "same": "設計書も画面モックも、承認した設計から変わった所はありません",
+        "none": "設計書と画面モックの変更はありません: {{detail}}",
+        "unavailable": "設計書と画面モックを取得できませんでした: {{reason}}",
+        "seePulls": "変更の内容は、「含まれる Pull Request」で確認できます",
+        "noChapters": "設計書を直さなかった理由: {{detail}}",
+        "counted": "{{label}} {{count}} 件",
+        "states": {
+          "unseen": "まだ見ていない設計",
+          "changed": "承認の後に変わった",
+          "unavailable": "取得できませんでした",
+          "same": "承認した設計のまま",
+          "none": "見るものなし"
+        },
+        "rejectHint": "1 件の Issue だけを直すときは「#41: 直す所」と書きます。直ってから、もう一度承認を求めます。番号を書かなければ、このリリースはここで止まります"
       }
     }
   }

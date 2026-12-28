@@ -149,7 +149,29 @@
         "imageLoading": "Loading the image",
         "imageFailed": "Could not get the image",
         "openGithub": "Open on GitHub",
-        "reasonRequired": "Enter what to fix"
+        "reasonRequired": "Enter what to fix",
+        "perIssue": "Design documents and screen mocks by issue",
+        "changedChapters": "Changed chapters of the design documents",
+        "pull": "Pull Request #{{number}}",
+        "sinceApproval": "Only what changed since the approved design is shown",
+        "before": "Image when approved",
+        "now": "Image now",
+        "open": "Open {{path}}",
+        "removed": "{{path}} (removed)",
+        "same": "Neither the design documents nor the screen mocks changed since the approved design",
+        "none": "No design documents or screen mocks changed: {{detail}}",
+        "unavailable": "Could not get the design documents and screen mocks: {{reason}}",
+        "seePulls": "See what changed in \"Included PRs\"",
+        "noChapters": "Why no design document was changed: {{detail}}",
+        "counted": "{{label}}: {{count}}",
+        "states": {
+          "unseen": "Design not seen yet",
+          "changed": "Changed after approval",
+          "unavailable": "Could not be obtained",
+          "same": "Same as the approved design",
+          "none": "Nothing to see"
+        },
+        "rejectHint": "To fix just one issue, write \"#41: what to fix\". You are asked again after it is fixed. Without a number, this release stops here"
       }
     }
   }

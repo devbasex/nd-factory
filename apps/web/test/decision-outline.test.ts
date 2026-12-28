@@ -107,7 +107,10 @@ describe("5 つの並び", () => {
       { label: "変更要求", description: "直す所を入力します。設計が直されたら、もう一度承認を求められます" },
     ]);
     const release = outlineOf(of("release"), t);
-    expect(release.decide).toBe("このバージョンをリリースしてよいか");
+    expect(release.decide).toBe("この設計と中身で、このバージョンをリリースしてよいか");
+    // 設計の項目を知らせない前の版の NDF では、設計を見たことにしない
+    const old = of("release");
+    expect(outlineOf({ ...old, material: { ...old.material!, designs: undefined } }, t).decide).toBe("このバージョンをリリースしてよいか");
     expect(release.options.map((o) => o.label)).toEqual(["承認", "却下"]);
     expect(release.points).toContain("新しい機能が 1 件あります");
   });
