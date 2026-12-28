@@ -37,37 +37,15 @@ export type NoticesDeps = {
   readonly placeApprovals: () => readonly PlaceApprovals[] | null;
 };
 
-export function createNotices({ initial, keep, now, log }: RunBase, { collector, readings, dev, jobs, isPaused, placeApprovals }: NoticesDeps) {
-  const { reportedAll, sessionSkills } = readings;
-  /** 2xx のハートビートで最後に知らせた手元の会話。起き直した後も、止まっていた間に終わった会話を見つけるため、`state.json` に残す */
-  const reported = new Map<string, ReportedSession>((initial.reported_sessions ?? []).map((r) => [keyOf(r.session.container_id, r.session.session_id), r]));
-  /** 最後のハートビートの前に、プロセスがあると確かめた会話と、無いと確かめた会話（`processKeyOf`） */
-  const aliveProcesses = new Set<string>();
-  const goneProcesses = new Set<string>();
-  /** 最後のハートビートの前に、プロセスの有無を確かめられなかった会話（`noticeKey`）と、その理由。同じ理由が続く間は、記録に書き直さない */
-  let unchecked: ReadonlyMap<string, UncheckedReason> = new Map();
-  /**
-   * 最後のハートビートの前に、端末が選択画面の答えを待っていたセッションのコンテナと、その選択画面を、端末（オーガナイザーとバトラー）ごとに持つ（#1473）。
-   * 起き直した後は、最後に知らせた時刻から続ける
-   */
-  const lastWaiting = (terminal: TerminalRole): ReadonlyMap<string, TerminalWait> =>
-    new Map(
-      [...reported.values()].flatMap(({ session: { container_id, role, state } }) =>
-        state?.terminal_waiting_since === undefined || terminalRoleOf(role) !== terminal ? [] : [[container_id, { since: state.terminal_waiting_since, kind: state.terminal_waiting_kind }] as const],
-      ),
-    );
-  let waitingTerminals: Readonly<Record<TerminalRole, ReadonlyMap<string, TerminalWait>>> = { organizer: lastWaiting("organizer"), butler: lastWaiting("butler") };
-  /** 最後のハートビートの前に、コマンドがブラウザーでの承認を待っていたセッションのコンテナと、その承認 */
-  let browserApprovals: ReadonlyMap<string, BrowserApproval> = new Map();
-  /** 最後に送れた使える命令（JSON。メモリ）。起こし直した後は、サーバーが前の値を残す */
-  const sentCommands = new Map<string, string>();
-  /** 会話の使える命令のうち、まだ送れていないもの。送るものが無ければ undefined */
-  const unsentCommandsOf = (notice: SessionNotice): SessionCommands | undefined => {
-    const commands = commandsOf(notice, sessionSkills.get(noticeKey(notice)));
-    return commands === null || sentCommands.get(noticeKey(notice)) === JSON.stringify(commands) ? undefined : commands;
-  };
-  keep(() => ({ reported_sessions: [...reported.values()] }));
+/** 2xx のハートビートで最後に知らせた手元の会話（`noticeKey`） */
+type Reported = ReadonlyMap<string, ReportedSession>;
 
+const noticeKey = (notice: SessionNotice): string => keyOf(notice.containerId, notice.sessionId);
+const processKeyOf = (notice: SessionNotice): string => JSON.stringify([noticeKey(notice), notice.process]);
+const endedSignature = (notice: SessionNotice): string => JSON.stringify(["ended", notice.process]);
+
+/** 会話の開いている問いと、`ndf ask` の質問 */
+function createQuestions({ readings, placeApprovals }: Pick<NoticesDeps, "readings" | "placeApprovals">) {
   const openQuestions = (containerId: string, sessionId: string): string[] =>
     readings.questions
       .filter((q) => q.open && q.container_id === containerId && q.session_id === sessionId)
@@ -78,16 +56,21 @@ export function createNotices({ initial, keep, now, log }: RunBase, { collector,
     const sessionIds = [...continues, sessionId];
     return placeApprovals()?.some((place) => place.container_id === containerId && place.approvals.some((approval) => approval.asker != null && sessionIds.includes(approval.asker))) === true;
   };
-  const noticeKey = (notice: SessionNotice): string => keyOf(notice.containerId, notice.sessionId);
-  const processKeyOf = (notice: SessionNotice): string => JSON.stringify([noticeKey(notice), notice.process]);
-  const endedSignature = (notice: SessionNotice): string => JSON.stringify(["ended", notice.process]);
+  return { openQuestions, asksWaiting };
+}
+
+/** 会話ごとの Claude Code のプロセスの有無 */
+function createProcessChecks(log: RunBase["log"], { collector, readings, isPaused }: NoticesDeps, reported: Reported) {
+  const { reportedAll } = readings;
+  /** 最後のハートビートの前に、プロセスがあると確かめた会話と、無いと確かめた会話（`processKeyOf`） */
+  const aliveProcesses = new Set<string>();
+  const goneProcesses = new Set<string>();
+  /** 最後のハートビートの前に、プロセスの有無を確かめられなかった会話（`noticeKey`）と、その理由。同じ理由が続く間は、記録に書き直さない */
+  let unchecked: ReadonlyMap<string, UncheckedReason> = new Map();
   /** 終わりの hook が来ないまま、プロセスが無くなった会話か。同じプロセスは戻らないので、一度確かめたら確かめ直さない */
   const isGone = (notice: SessionNotice): boolean =>
     notice.process !== undefined && (goneProcesses.has(processKeyOf(notice)) || reported.get(noticeKey(notice))?.signature === endedSignature(notice));
-  /** 会話の手元の様子。最後に知らせたときから変われば、次の間隔を待たずにハートビートを送る */
-  const signatureOf = (notice: SessionNotice): string =>
-    isGone(notice) ? endedSignature(notice) : JSON.stringify([notice.process ?? null, notice.working === true, notice.workingSince ?? null, notice.background ?? null, openQuestions(notice.containerId, notice.sessionId), asksWaiting(notice)]);
-  const isUnreported = (notice: SessionNotice): boolean => reported.get(noticeKey(notice))?.signature !== signatureOf(notice);
+  const isAlive = (notice: SessionNotice): boolean => aliveProcesses.has(processKeyOf(notice));
 
   /** 会話ごとの Claude Code のプロセスがまだあるかを確かめる。確かめられなかったものは、どちらの集まりにも入れず、理由を記録に残す。`places` には、ハートビートに載せる件数に切る前の置き場を渡す */
   const checkProcesses = async (places: readonly HeartbeatPlace[]): Promise<void> => {
@@ -127,6 +110,25 @@ export function createNotices({ initial, keep, now, log }: RunBase, { collector,
     }
     unchecked = failed;
   };
+  return { isGone, isAlive, checkProcesses };
+}
+
+/** 動いているセッションのコンテナが人を待っている様子。端末の選択画面と、コマンドのブラウザーでの承認 */
+function createWaits(now: RunBase["now"], { readings, jobs, isPaused }: NoticesDeps, reported: Reported) {
+  /**
+   * 最後のハートビートの前に、端末が選択画面の答えを待っていたセッションのコンテナと、その選択画面を、端末（オーガナイザーとバトラー）ごとに持つ（#1473）。
+   * 起き直した後は、最後に知らせた時刻から続ける
+   */
+  const lastWaiting = (terminal: TerminalRole): ReadonlyMap<string, TerminalWait> =>
+    new Map(
+      [...reported.values()].flatMap(({ session: { container_id, role, state } }) =>
+        state?.terminal_waiting_since === undefined || terminalRoleOf(role) !== terminal ? [] : [[container_id, { since: state.terminal_waiting_since, kind: state.terminal_waiting_kind }] as const],
+      ),
+    );
+  let waitingTerminals: Readonly<Record<TerminalRole, ReadonlyMap<string, TerminalWait>>> = { organizer: lastWaiting("organizer"), butler: lastWaiting("butler") };
+  /** 最後のハートビートの前に、コマンドがブラウザーでの承認を待っていたセッションのコンテナと、その承認 */
+  let browserApprovals: ReadonlyMap<string, BrowserApproval> = new Map();
+
   /** 動いているセッションのコンテナが人を待っているかを見る。端末の選択画面の答え（閉じてよいお知らせは閉じる）と、コマンドのブラウザーでの承認 */
   const checkWaits = async (sessions: NonNullable<HeartbeatContainers["sessions"]>): Promise<void> => {
     const running = sessions.filter(({ state }) => state === "running").map(({ session_id }) => session_id);
@@ -157,25 +159,50 @@ export function createNotices({ initial, keep, now, log }: RunBase, { collector,
     waitingTerminals = { organizer: new Map([...keptOf(waitingTerminals.organizer), ...organizer.flat()]), butler: new Map([...keptOf(waitingTerminals.butler), ...butler.flat()]) };
     browserApprovals = new Map([...keptOf(browserApprovals), ...approvals.flat()]);
   };
+  return {
+    /** 端末（オーガナイザーとバトラー）ごとの、選択画面の答えを待っているコンテナ */
+    waiting: (terminal: TerminalRole): ReadonlyMap<string, TerminalWait> => waitingTerminals[terminal],
+    browserApproval: (containerId: string): BrowserApproval | undefined => browserApprovals.get(containerId),
+    checkWaits,
+  };
+}
+
+type Questions = ReturnType<typeof createQuestions>;
+type ProcessChecks = ReturnType<typeof createProcessChecks>;
+type Waits = ReturnType<typeof createWaits>;
+
+/** 会話ごとの今の様子。最後に知らせたものから変わったかと、知らせる状態 */
+function createSessionStates({ openQuestions, asksWaiting }: Questions, processes: ProcessChecks, waits: Waits, reported: Reported) {
+  const { isGone } = processes;
+  /** 会話の手元の様子。最後に知らせたときから変われば、次の間隔を待たずにハートビートを送る */
+  const signatureOf = (notice: SessionNotice): string =>
+    isGone(notice) ? endedSignature(notice) : JSON.stringify([notice.process ?? null, notice.working === true, notice.workingSince ?? null, notice.background ?? null, openQuestions(notice.containerId, notice.sessionId), asksWaiting(notice)]);
+  const isUnreported = (notice: SessionNotice): boolean => reported.get(noticeKey(notice))?.signature !== signatureOf(notice);
   /** 知らせる会話の状態。確かめられない間は、最後に知らせた状態と時刻のままにする。一度も確かめられていなければ、分からない */
   const sessionStateOf = (notice: SessionNotice, at: string): HeartbeatSession["state"] => {
     if (notice.process === undefined) return undefined;
     if (isGone(notice)) return { kind: "ended", at };
-    if (!aliveProcesses.has(processKeyOf(notice))) {
+    if (!processes.isAlive(notice)) {
       const last = reported.get(noticeKey(notice))?.session.state;
       return last?.kind === "ended" ? undefined : last;
     }
     // 人が話す会話にだけ載せる。同じコンテナの ndf run の会話に載せると、1 つの承認が 2 つ並ぶ
-    const approval = notice.role === "organizer" ? browserApprovals.get(notice.containerId) : undefined;
+    const approval = notice.role === "organizer" ? waits.browserApproval(notice.containerId) : undefined;
     const browser = approval === undefined ? {} : { browser_approval: approval };
     if (openQuestions(notice.containerId, notice.sessionId).length > 0 || asksWaiting(notice)) return { kind: "asking", at, ...browser };
     // 端末は会話の役ごとに分かれるので、バトラーの端末の待ちをオーガナイザーの会話に付けない（#1473）
-    const wait = waitingTerminals[terminalRoleOf(notice.role)].get(notice.containerId);
+    const wait = waits.waiting(terminalRoleOf(notice.role)).get(notice.containerId);
     const terminal = wait === undefined ? {} : waitFields(wait);
     const { working, workingSince, background } = notice;
     if (working === true) return { kind: "working", at, ...terminal, ...browser, ...(workingSince === undefined ? {} : { since: new Date(workingSince).toISOString() }) };
     return { kind: "waiting", at, ...terminal, ...browser, ...(background === undefined ? {} : { background: { count: background.count, since: new Date(background.since).toISOString() } }) };
   };
+  return { signatureOf, isUnreported, sessionStateOf };
+}
+
+/** ファイルの消えた会話と、始まる前に止まっている会話。今の会話の一覧に無くても、サーバーへ知らせるもの */
+function createLostSessions({ readings, dev }: NoticesDeps, { isGone }: ProcessChecks, waits: Waits, reported: Reported) {
+  const { reportedAll } = readings;
   /** 知らせた後にセッションファイルが消えた会話。その置き場の今のセッションファイルを読めていないものは除く */
   const vanished = (): ReportedSession[] => {
     if (readings.containerScan === null) return [];
@@ -196,11 +223,15 @@ export function createNotices({ initial, keep, now, log }: RunBase, { collector,
       .reduce<ReportedSession | undefined>((last, one) => (last === undefined || Date.parse(one.session.started_at) > Date.parse(last.session.started_at) ? one : last), undefined);
   /** 再開したが、会話の始まる前に端末が選択画面（ログイン・フォルダの信頼など）で止まっている会話。セッションファイルはまだ無いか、前のプロセスのもの */
   const blockedSessions = (): ReportedSession[] =>
-    [...waitingTerminals.organizer.keys()].flatMap((id) => (reportedAll().some((notice) => notice.containerId === id && notice.role === "organizer" && !isGone(notice)) ? [] : (lastOrganizerOf(id) ?? [])));
+    [...waits.waiting("organizer").keys()].flatMap((id) => (reportedAll().some((notice) => notice.containerId === id && notice.role === "organizer" && !isGone(notice)) ? [] : (lastOrganizerOf(id) ?? [])));
   const isBlocked = (containerId: string, sessionId: string): boolean => blockedSessions().some(({ session }) => session.container_id === containerId && session.session_id === sessionId);
   /** 終わったことを、もう 1 度だけ知らせる会話 */
   const endedSessions = (): ReportedSession[] => vanished().filter(({ session }) => session.state?.kind !== "ended" && !isBlocked(session.container_id, session.session_id));
+  return { vanished, lastOrganizerOf, blockedSessions, isBlocked, endedSessions };
+}
 
+/** 同じコンテナのほかの会話を引く */
+function createNeighbors({ reportedAll }: Readings) {
   /** そのコンテナのオーガナイザーとバトラーの会話（続きを受けた前の会話を含む）。`ndf ask` の質問を出した者を見分ける（#1385） */
   const askersOf = (containerId: string): Askers =>
     new Map(reportedAll().flatMap(({ containerId: id, role, continues, sessionId }) => (id === containerId && role !== "conductor" ? [...(continues ?? []), sessionId].map((one) => [one, role] as const) : [])));
@@ -209,6 +240,27 @@ export function createNotices({ initial, keep, now, log }: RunBase, { collector,
     reportedAll()
       .filter((n) => n.containerId === containerId && n.role === "organizer" && n.sessionId !== sessionId)
       .reduce<number | undefined>((last, n) => Math.max(last ?? 0, Date.parse(n.startedAt)), undefined);
+  return { askersOf, organizerStartedAfter };
+}
+
+export function createNotices({ initial, keep, now, log }: RunBase, deps: NoticesDeps) {
+  const { reportedAll, sessionSkills } = deps.readings;
+  /** 2xx のハートビートで最後に知らせた手元の会話。起き直した後も、止まっていた間に終わった会話を見つけるため、`state.json` に残す */
+  const reported = new Map<string, ReportedSession>((initial.reported_sessions ?? []).map((r) => [keyOf(r.session.container_id, r.session.session_id), r]));
+  keep(() => ({ reported_sessions: [...reported.values()] }));
+  const questions = createQuestions(deps);
+  const processes = createProcessChecks(log, deps, reported);
+  const waits = createWaits(now, deps, reported);
+  const { signatureOf, isUnreported, sessionStateOf } = createSessionStates(questions, processes, waits, reported);
+  const { vanished, lastOrganizerOf, blockedSessions, isBlocked, endedSessions } = createLostSessions(deps, processes, waits, reported);
+
+  /** 最後に送れた使える命令（JSON。メモリ）。起こし直した後は、サーバーが前の値を残す */
+  const sentCommands = new Map<string, string>();
+  /** 会話の使える命令のうち、まだ送れていないもの。送るものが無ければ undefined */
+  const unsentCommandsOf = (notice: SessionNotice): SessionCommands | undefined => {
+    const commands = commandsOf(notice, sessionSkills.get(noticeKey(notice)));
+    return commands === null || sentCommands.get(noticeKey(notice)) === JSON.stringify(commands) ? undefined : commands;
+  };
 
   /** 知らせた会話を覚え直す。終わったと知らせた後に消えたファイルの分は、もう覚えておかない。セッションのコンテナがある間は、再開の途中で止まったことを知らせる先として、最後の会話だけを残す */
   const rememberReported = (sessions: HeartbeatRequest["sessions"], containers: HeartbeatContainers | undefined): void => {
@@ -235,24 +287,22 @@ export function createNotices({ initial, keep, now, log }: RunBase, { collector,
   };
   return {
     reported: (): readonly ReportedSession[] => [...reported.values()],
-    /** 端末（オーガナイザーとバトラー）ごとの、選択画面の答えを待っているコンテナ */
-    waiting: (terminal: TerminalRole): ReadonlyMap<string, TerminalWait> => waitingTerminals[terminal],
+    waiting: waits.waiting,
     /** 次の間隔を待たずに知らせる会話があるか */
     unreported: (): boolean => endedSessions().length > 0 || reportedAll().some((notice) => (isUnreported(notice) || unsentCommandsOf(notice) !== undefined) && !isBlocked(notice.containerId, notice.sessionId)),
     noticeKey,
-    isGone,
+    isGone: processes.isGone,
     isUnreported,
     isBlocked,
-    openQuestions,
+    openQuestions: questions.openQuestions,
     unsentCommandsOf,
     sessionStateOf,
     blockedSessions,
     endedSessions,
     lastOrganizerOf,
-    organizerStartedAfter,
-    askersOf,
-    checkProcesses,
-    checkWaits,
+    ...createNeighbors(deps.readings),
+    checkProcesses: processes.checkProcesses,
+    checkWaits: waits.checkWaits,
     rememberReported,
   };
 }
