@@ -10,6 +10,7 @@ import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
+import { OpenTerminalContext } from "../frame/open-terminal.ts";
 import { CommandBlock, RunOnMachine } from "../shared/run-on-machine.tsx";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { GithubDialog, GithubMenuItem } from "./github-requests.tsx";
@@ -20,6 +21,7 @@ import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
 import { canRename, HeadName, ShortIdCopy } from "./session-rename.tsx";
 import { statusCells } from "./session-status.ts";
 import { useStatusNow } from "./session-status-view.tsx";
+import { TerminalEntry } from "./terminal-entry.tsx";
 
 // 会話（R17）の見出し（docs/nd-factory/detail/local-conversation.md の「見出し」）。名前（押すとその場で直せる）・短いセッション ID・状態・置き場・ブランチと、
 // 「再開」・「⋯」（表示・ツール・セッション・削除）・エディター・進捗を開くボタンを置く
@@ -65,13 +67,21 @@ function nameLabel(data: SessionData, format: FormatOpts): string {
   return data.nameIsStartedAt ? formatDateTime(data.name, format) : data.name;
 }
 
-// 「ターミナルに接続」のダイアログ。フロントが作ったコンテナでは、シェルを開くコマンドを、会話に入るコマンドの前に並べる
-function TerminalDialog({ machine, session, container, onClose }: { machine: MachineRow | null; session: SessionRow; container: ContainerRow | null; onClose: () => void }) {
+// 「ターミナルに接続」のダイアログ。先頭にターミナルパネルで開くボタンを置き、その下に PC のターミナルで打つコマンドを残す。フロントが作ったコンテナでは、シェルを開くコマンドを、会話に入るコマンドの前に並べる
+function TerminalDialog({ machine, session, container, online, onClose }: { machine: MachineRow | null; session: SessionRow; container: ContainerRow | null; online: boolean; onClose: () => void }) {
   const { t } = useI18n();
   const { command, attach } = connectCommand(session);
   const shell = shellCommand(session.container_id, container);
+  const hasPanel = useContext(OpenTerminalContext) !== null;
+  const lead = t(shell !== null ? "local.session.terminalChoose" : attach ? "local.session.terminalAttach" : "local.session.terminalResume");
   return (
-    <FormDialog open title={t("local.session.terminal")} body={t(shell !== null ? "local.session.terminalChoose" : attach ? "local.session.terminalAttach" : "local.session.terminalResume")} closeLabel={t("common.close")} onClose={onClose}>
+    <FormDialog open title={t("local.session.terminal")} {...(hasPanel ? {} : { body: lead })} closeLabel={t("common.close")} onClose={onClose}>
+      {hasPanel ? (
+        <>
+          <TerminalEntry session={session} online={online} onOpen={onClose} />
+          <p>{lead}</p>
+        </>
+      ) : null}
       {machine === null ? null : <RunOnMachine machine={machine} />}
       {shell === null ? null : (
         <section data-part="terminal-shell">
@@ -284,7 +294,7 @@ export function LocalSessionHead({ project = null, client, io, machine, session,
         </div>
       </div>
       {control === null ? null : <ControlNotices control={control} docked={noticesDocked} />}
-      {terminal ? <TerminalDialog machine={machine} session={session} container={container} onClose={() => setTerminal(false)} /> : null}
+      {terminal ? <TerminalDialog machine={machine} session={session} container={container} online={io.online()} onClose={() => setTerminal(false)} /> : null}
       {github && githubProps !== null ? <GithubDialog {...githubProps} onClose={() => setGithub(false)} /> : null}
       <PlaceLine project={project} machine={machine} session={session} branch={branch} folder={data.folder} now={now} />
       {container?.consultation == null ? null : <ExposedLine key={container.project_id} client={client} projectId={container.project_id} online={io.online()} />}

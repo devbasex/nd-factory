@@ -37,7 +37,7 @@
 | `connectors.notion` | `recorded`: Notion の道具を呼び、相手が答えた |
 | `acceptance_tests` | `acceptance_tests.start`（「テスト開始」と「このテストは要らない」）。一覧の受け取りと読み取りは、ひとりでに呼ばれるので数えない |
 | `message_history` | `unmeasured`: 履歴は端末から読むだけで、開いても API に何も送らない |
-| `terminal_panel` | `session_terminals.open`。トグルは既定で Off なので、On にするまで `recent` になる |
+| `terminal_panel` | `session_terminals.open` |
 | `local_environment` | `local_envs.open`。トグルは既定で Off なので、On にするまで `recent` になる |
 | `machine_detach` | `machine_detaches.create` |
 | `session_pause` | `session_containers.pause`。トグルは既定で Off なので、On にするまで `recent` になる |
