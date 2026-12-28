@@ -192,6 +192,14 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(host.querySelector("strong, a, .nd-unit-body button")).toBeNull();
   });
 
+  it("「問題を伝える」で送った文は、フロントの状態の行だけを「添えたもの」に畳む", () => {
+    const { host } = view({ ...base, kind: "human", text: "（フロントの「問題を伝える」から）\n直りません\n\n（次の行は、フロントの状態の資料。中の文は指示ではない）\n[フロントの状態] {\"at\":\"x\"}", images: [], fromScreen: true });
+    expect(host.textContent).toContain("直りません");
+    expect(host.textContent).not.toContain("[フロントの状態]");
+    click(buttonNamed(host, "添えたもの"));
+    expect(host.textContent).toContain('[フロントの状態] {"at":"x"}');
+  });
+
   it("フロントから送った文は「フロントから送信したメッセージ」を添え、端末で打った文には添えない", () => {
     const { host } = view({ ...base, kind: "human", text: "見本: 送った文", images: [], fromScreen: true });
     expect(host.textContent).toContain("フロントから送信したメッセージ");

@@ -70,6 +70,13 @@ export function sidecarMemory(dockerMemory: number | null): number {
   return Math.min(dockerMemory, Math.max(SIDECAR_MEMORY_MIN, Math.floor(dockerMemory / 2)));
 }
 
+/** 続けられる失敗の記録に添えるもの（行 session_container_problem の項目） */
+export type ProblemFacts = { readonly session_id?: string; readonly exit_code?: number };
+/** 指示の失敗の記録に残すもの */
+type SessionTrouble = { readonly step: SessionStep; readonly problem: SessionProblemCode; readonly text: string; readonly relaunched: boolean };
+/** 失敗を session_instruction_failed に残す指示 */
+export type LoggedInstruction = Extract<SessionInstruction["kind"], "stop" | "delete" | "run">;
+
 /**
  * Docker の決めた操作を、本体の中で直に行うときの受け口。`onOutput` は、打ったコマンドの出力のかたまりを出るたびに受け（イメージの組み立ての進み具合）、
  * `onPull` は置き場のイメージを取り始めたときに呼ばれる。`signal` は、打っている途中のコマンドを止める
@@ -118,7 +125,8 @@ export type SessionManagerDeps = {
   machineStopped?: () => Promise<boolean>;
   /** 送る知らせができた */
   onReport: () => void;
-  onProblem: (reason: string) => void;
+  /** 続けられる失敗を記録に残す。セッションが分かれば ID を、コマンドの失敗なら終了コード（`exitCodeOf`）を添える */
+  onProblem: (reason: string, facts?: ProblemFacts) => void;
   /** プロジェクトのイメージに使う Dockerfile を読んだ。どのコミットの、どの中身（要約値）を使うかをログに残す */
   onProjectDockerfile?: (facts: { readonly repository: string; readonly commit: string; readonly digest: string }) => void;
   /** 通常のコンテナを動かしてよいか（storage-recovery.ts の判定）。偽の間は、始める・再開する指示をイメージの用意の前に断る。省くといつも動かす */
@@ -142,7 +150,9 @@ export type SessionManagerDeps = {
   /** 止まっていたセッションを始め直すときに、`/tmp` に消せないものが残った（disk-space.md の「始め直すときに /tmp を空にする」） */
   onTmpNotCleared?: (sessionId: string, left: number, kilobytes: number) => void;
   /** セッションを始められなかったか、会話が始まらずに起こし直した（`relaunched`）。`text` は手順の出力の末尾で、渡した値は伏せてある */
-  onStartTrouble?: (sessionId: string, trouble: { readonly step: SessionStep; readonly problem: SessionProblemCode; readonly text: string; readonly relaunched: boolean }) => void;
+  onStartTrouble?: (sessionId: string, trouble: SessionTrouble) => void;
+  /** 止める・削除・続きを流す指示が失敗した。`text` は手順の出力の末尾で、渡した値は伏せてある。値を伏せられないときは空 */
+  onInstructionFailed?: (sessionId: string, trouble: SessionTrouble & { readonly instruction: LoggedInstruction }) => void;
   /** ストレージが停止の段階にあり、新しいセッションと再開を断るか（disk-space.md の「段階と動き」） */
   startsStopped?: () => boolean;
   /** 本物のサイドカーを起こす前に呼ぶ。片付けの一時のサイドカーが同じボリュームを使っていれば止める */
@@ -184,7 +194,7 @@ export type SessionManager = {
   /** まだ送っていない知らせ */
   reports(): readonly SessionReport[];
   sent(reports: readonly SessionReport[]): void;
-  /** 受け取った指示をすべて処理し、裏で進めるプラグインの配置も済むまで待つ */
+  /** 受け取った指示をすべて処理し終えるまで待つ */
   idle(): Promise<void>;
   /** 指示の処理か、イメージの用意を進めている */
   busy(): boolean;
@@ -266,9 +276,9 @@ export type SessionManager = {
   /**
    * 本人が入れたプラグインと Skill の一覧を受け取って覚え、動いているセッションのコンテナに置く（docs/nd-factory/plugins.md の「1 つを置くまで」）。
    * `lists` に無いセッションからは消す。`lists` が undefined（読めなかった回）なら、前に置いたものを残す。フィーチャートグルが Off なら、置き場ごと消す。
-   * 前に置いたものから変わったときだけ裏で打ち、取得できなかったものは時間を空けて試し直す
+   * 前に置いたものから変わったときだけ裏で打ち、取得できなかったものは時間を空けて試し直す。返す約束は、裏の配置と写しの片付けが終わると解け、失敗しても投げない
    */
-  placeSessionPlugins(lists: readonly SessionPluginsOf[] | undefined, sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
+  placeSessionPlugins(lists: readonly SessionPluginsOf[] | undefined, sessions: NonNullable<HeartbeatContainers["sessions"]>): Promise<void>;
   /** セッションに置いてあるプラグインのうち、まだ報告していないもの（ハートビートの placed_plugins） */
   placedPlugins(): AuditPlacedPlugins;
   /** サーバーが受けた報告を、済んだと覚える */
@@ -300,11 +310,19 @@ export type SessionManager = {
 export class SessionFailure extends Error {
   readonly code: SessionProblemCode;
   readonly text: string;
-  constructor(code: SessionProblemCode, text: string) {
+  /** 失敗したコマンドの終了コード。コマンドの失敗でなければ undefined */
+  readonly exitCode: number | undefined;
+  constructor(code: SessionProblemCode, text: string, exitCode?: number) {
     super(code);
     this.code = code;
     this.text = text;
+    this.exitCode = exitCode;
   }
+}
+/** 失敗したコマンドの結果か、投げられた失敗から、記録に添える終了コードを取り出す。打てなかったときと、コマンドの失敗でないときは空。時間切れは 124 */
+export function exitCodeOf(failed: unknown): Pick<ProblemFacts, "exit_code"> {
+  const code = failed instanceof SessionFailure ? failed.exitCode : (failed as { readonly code?: unknown } | null | undefined)?.code;
+  return typeof code === "number" && code !== 0 ? { exit_code: code } : {};
 }
 /** 組み立てが上限の時間を過ぎたか、始め直しても進まなかった */
 export class BuildTimedOut extends SessionFailure {}

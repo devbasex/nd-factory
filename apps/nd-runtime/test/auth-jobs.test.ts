@@ -131,8 +131,8 @@ const doAll = async (from: SessionJobs) => ({
 const EXPECTED = {
   handoffs: { handoffs: [{ ...NOTE.handoffs[0], sha256: sha256Hex("本文\n") }], too_large: 1 },
   noHandoffs: null,
-  placed: true,
-  removed: true,
+  placed: 0,
+  removed: 0,
   diff: { diff: { ...DIFF, complete: true } },
   noDiff: null,
   renewed: true,
@@ -199,7 +199,7 @@ describe("コンテナの部分へ任せる", () => {
   it("このマシンのセッションでなければ断られ、置けなかったことにする。通り道は開いたまま", async () => {
     await open();
     part.containers.get(containerOf(CONSULTATION))!.labels["dev.nd-factory.machine"] = "mch_other";
-    expect(await jobs.place_documents({ session_id, place: PLACE })).toBe(false);
+    expect(await jobs.place_documents({ session_id, place: PLACE })).toBeNull();
     expect(await jobs.renew_cloud_tokens({ session_id, tokens: "received" })).toBe(false);
     expect(calls).toEqual([]);
     expect(container.open()).toBe(true);

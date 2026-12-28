@@ -63,11 +63,8 @@ function setup({ on = true, meddle }: { on?: boolean; meddle?: Parameters<typeof
   const problems: string[] = [];
   const flags = { on };
   const m = manager(docker, { usesPlugins: () => flags.on, onProblem: (reason: string) => problems.push(reason), now: () => now });
-  /** 一覧を渡し、裏の配置が済むまで待つ。本物の Git を動かす長さは機械の負荷で変わるので、時間を決めたポーリングでは待たない */
-  const place = async (plugins: SessionPlugin[] | undefined): Promise<void> => {
-    m.placeSessionPlugins(plugins === undefined ? undefined : [{ session_id: SES, plugins }], RUNNING);
-    await m.idle();
-  };
+  /** 一覧を渡し、裏の配置が終わるまで待つ */
+  const place = (plugins: SessionPlugin[] | undefined) => m.placeSessionPlugins(plugins === undefined ? undefined : [{ session_id: SES, plugins }], RUNNING);
   const reported = () => m.placedPlugins().flatMap(({ plugins }) => plugins.map(({ name }) => name));
   return { m, docker, steps, problems, flags, place, reported };
 }
@@ -144,8 +141,10 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     const sha = commit(DEMO);
     let isDown = true;
     const { m, place, reported, problems, steps } = setup({ meddle: (step, result) => (isDown && step === "plugin-fetch" ? { code: 1, stdout: "", stderr: "" } : result) });
-    m.placeSessionPlugins([{ session_id: SES, plugins: [plugin(sha)] }], []);
+    await m.placeSessionPlugins([{ session_id: SES, plugins: [plugin(sha)] }], []);
     expect((await settle(m, instruction())).at(-1)).toMatchObject({ kind: "running" });
+    // 始めたときの配置は、会話を待たせずに裏で続く。同じ一覧を渡して、その終わりを待つ
+    await place([plugin(sha)]);
     expect(problems).toEqual(["session_plugin_not_fetched"]);
     expect(m.placedPlugins()).toEqual([]);
     isDown = false;
@@ -169,8 +168,7 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     await place([plugin(sha, { name: "good", path: "good" })]);
     expect(reported()).toEqual(["good"]);
     expect(await placed()).toEqual(["good"]);
-    m.placeSessionPlugins([], RUNNING);
-    await m.idle();
+    await m.placeSessionPlugins([], RUNNING);
     expect(m.placedPlugins()).toEqual([{ session_id: SES, plugins: [] }]);
     expect(await placed()).toEqual([]);
   });
@@ -191,7 +189,7 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
   it("フィーチャートグルが Off の間は、一覧を受けても置かず、置き場も管理の設定も残さない。On なら、何も入れていなくても用意する", async () => {
     const sha = commit(DEMO);
     const { m, flags, place, steps } = setup({ on: false });
-    m.placeSessionPlugins([{ session_id: SES, plugins: [plugin(sha)] }], []);
+    await m.placeSessionPlugins([{ session_id: SES, plugins: [plugin(sha)] }], []);
     await settle(m, instruction());
     await place([plugin(sha)]);
     expect(existsSync(join(root, "opt/plugins"))).toBe(false);
@@ -209,7 +207,7 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
 
   it("同じ SHA の写しが PC にあれば取得せずに使い、30 日使わなかった写しは消す", async () => {
     const sha = commit(DEMO);
-    const { place, reported, steps } = setup();
+    const { m, place, reported, steps } = setup();
     await place([plugin(sha)]);
     expect(reported()).toEqual(["demo"]);
     await place([]);
@@ -221,7 +219,7 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     await writeFile(old, "");
     await utimes(old, (now - 31 * DAY) / 1000, (now - 31 * DAY) / 1000);
     now += DAY;
-    await place([plugin(sha)]);
+    await m.placeSessionPlugins([{ session_id: SES, plugins: [plugin(sha)] }], RUNNING);
     expect(existsSync(old)).toBe(false);
   });
 

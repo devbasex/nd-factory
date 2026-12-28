@@ -2,7 +2,8 @@ import { APPROVAL_EVIDENCE_DIR } from "@nd-factory/contracts/approval-evidence";
 import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
 import type { BundledFile, PlacedFile } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { receiveFile } from "../command.ts";
-import { SCRIPT, Superseded } from "../session-containers.ts";
+import type { CommandResult } from "../command.ts";
+import { exitCodeOf, SCRIPT, Superseded } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 
 // 動いているコンテナの中へ、ファイルと手順を置く。中身は引数に載せず、標準入力で渡す
@@ -28,23 +29,19 @@ export const scriptCommand = (text: string): string[] => ["sh", "-c", REPLACE_SC
 export function createContainerFiles(deps: ManagerDeps, { operate }: SessionHost) {
   const { signal } = deps;
 
-  /** 決めた操作で置く。置けたら真。断られても打てなくても、投げずに偽にする */
-  const placed = async (operation: DockerOperation): Promise<boolean> =>
-    await operate(operation).then(
-      ({ code }) => code === 0,
-      () => false,
-    );
+  /** 決めた操作で置く。結果を返し、断られても打てなくても投げずに null にする */
+  const placed = async (operation: DockerOperation): Promise<CommandResult | null> => await operate(operation).catch(() => null);
 
-  /** 会話の利用者は読むだけのファイルを `text` にする。空の文字列なら消す。置けたら真 */
-  const placeFile = async (sessionId: string, file: PlacedFile, text: string): Promise<boolean> => await placed({ name: "session_file_place", session_id: sessionId, file, text });
-  /** 本体が中身を持つファイルを今の版にする。置けたら真 */
-  const placeBundle = async (sessionId: string, bundle: BundledFile): Promise<boolean> => await placed({ name: "session_bundle_place", session_id: sessionId, bundle });
+  /** 会話の利用者は読むだけのファイルを `text` にする。空の文字列なら消す */
+  const placeFile = async (sessionId: string, file: PlacedFile, text: string): Promise<CommandResult | null> => await placed({ name: "session_file_place", session_id: sessionId, file, text });
+  /** 本体が中身を持つファイルを今の版にする */
+  const placeBundle = async (sessionId: string, bundle: BundledFile): Promise<CommandResult | null> => await placed({ name: "session_bundle_place", session_id: sessionId, bundle });
 
   /** ファイルを今の版に置き換える。できなければ、記録に残して、今あるもので続ける */
   const refreshFile = async (sessionId: string, bundle: BundledFile, problem: string): Promise<void> => {
     const done = await placeBundle(sessionId, bundle);
     if (signal?.aborted === true) throw new Superseded();
-    if (!done) deps.onProblem(problem);
+    if (done?.code !== 0) deps.onProblem(problem, { session_id: sessionId, ...exitCodeOf(done) });
   };
 
   /** Claude Code の起動の前に、tmux の設定と、hook の元になる nd ランタイムを今の版にする。前のイメージから作ったコンテナにも、再開で届く */
@@ -55,8 +52,8 @@ export function createContainerFiles(deps: ManagerDeps, { operate }: SessionHost
     await refreshFile(sessionId, "runtime", "session_hook_not_refreshed");
   };
 
-  /** コンテナの中の手順を今の版にする。手順と、`ndf`・`nd-approvals`・`claude` の入口は root のもので、会話の利用者（node）には書けないままにする。できたら真 */
-  const replaceScript = async (sessionId: string): Promise<boolean> => await placeBundle(sessionId, "script");
+  /** コンテナの中の手順を今の版にする。手順と、`ndf`・`nd-approvals`・`claude` の入口は root のもので、会話の利用者（node）には書けないままにする */
+  const replaceScript = async (sessionId: string): Promise<CommandResult | null> => await placeBundle(sessionId, "script");
 
   return { placed, placeFile, placeBundle, refreshFiles, replaceScript };
 }

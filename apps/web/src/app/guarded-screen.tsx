@@ -6,6 +6,7 @@ import { type RouteDef, ROUTES } from "../routes/route-table.ts";
 import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
 import { usePlace } from "../screens/shared/place.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
+import { ToastStack } from "../ui/toast-stack.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { withoutStored } from "./device-view.ts";
 import type { ScreenIo } from "./operations.ts";
@@ -44,7 +45,15 @@ export function GuardedScreen({ route, io, reload, children }: { route: RouteDef
 export function FrameFailed({ reload }: { reload: () => void }) {
   const error = useRouteError();
   useEffect(() => rememberRenderFailure(error), [error]);
-  return <ErrorNotice code="unavailable" onRetry={reload} />;
+  return (
+    <>
+      <ErrorNotice code="unavailable" onRetry={reload} />
+      {/* 枠が無い間も、「問題を伝える」で伝えたことを出す。トーストを描けなくても、上の案内は残す */}
+      <ErrorBoundary resetKeys={[]} fallback={() => null}>
+        <ToastStack />
+      </ErrorBoundary>
+    </>
+  );
 }
 
 // 会話のルート（R17）。パネルの配置のチャットのタブは、URL の外でこのルートの部品を描く

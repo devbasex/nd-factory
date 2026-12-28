@@ -12,7 +12,7 @@
         "docs/operations/editor-measurement.md",
         "docs/operations/retire-accounts-table.md",
         "docs/nd-factory/manual/local-environment.md",
-        "docs/nd-factory/manual/plugins.md",
+        "docs/nd-factory/manual/problem-report.md",
         "docs/nd-factory/manual/terminal.md",
         "docs/nd-factory/manual/verification-repositories.md"
       ]
@@ -386,6 +386,15 @@
       ]
     },
     {
+      "title": "プラグインを追加して、止める・削除するマニュアル",
+      "summary": "AI ができることを増やすプラグインを GitHub から追加し、使わないものを止める・削除する",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/plugins.md",
+      "covers": [
+        "apps/web/src/screens/me-plugin*.tsx"
+      ]
+    },
+    {
       "title": "シークレットを登録して、接続を確認するマニュアル",
       "summary": "会話の中のカードで外部のサービスの鍵を登録し、つながるかを確認する",
       "section": "使い方",
@@ -424,6 +433,18 @@
         "apps/web/src/screens/frame/message-history.tsx",
         "apps/web/src/screens/frame/messages-button.tsx",
         "apps/web/src/screens/frame/open-messages.ts"
+      ]
+    },
+    {
+      "title": "PC の登録・更新と、休ませる・終了する・切り離すの違い",
+      "summary": "PC にする操作を選んで手順へ進む。PC で命令を打って nd-factory を終了する",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/machines.md",
+      "covers": [
+        "apps/nd-runtime/src/pc-stops.ts",
+        "apps/web/src/screens/shared/machine-stop.tsx",
+        "apps/web/src/screens/shared/machine-detach.tsx",
+        "apps/web/src/screens/shared/connected-detach.tsx"
       ]
     },
     {

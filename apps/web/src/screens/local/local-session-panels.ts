@@ -17,6 +17,7 @@ import type { useProgressPane } from "./progress-pane.ts";
 import type { KnownRepos } from "./queue-panel.tsx";
 import { useStatusNow } from "./session-status-view.tsx";
 import { type PanelKind, panelOf, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
+import { terminalsOfSession, useTerminalPanels } from "./terminal-panels.ts";
 
 // 会話の横のパネル（進捗・資料・エディターなど）のどれを描くかと、開く・閉じる・移る操作
 
@@ -30,7 +31,7 @@ export const placeFlags = (state: unknown): { stay: boolean; tabFocus: boolean; 
 };
 
 /** 進捗のほかの中身（実行の詳細・承認資料・判断資料）か */
-const isContentKind = (kind: PanelKind | null): boolean => kind !== null && kind !== "queue" && kind !== "scenarios";
+const isContentKind = (kind: PanelKind | null): boolean => kind !== null && kind !== "queue" && kind !== "scenarios" && kind !== "terminal";
 
 type ShownPanelSource = { place: TalkPlace; editorAllowed: boolean; pane: ProgressPane; gone: boolean };
 
@@ -38,7 +39,9 @@ type ShownPanelSource = { place: TalkPlace; editorAllowed: boolean; pane: Progre
 function useShownPanel({ place: { location, dock, owner, opened, requested, progressKind, progressSearch }, editorAllowed, pane, gone }: ShownPanelSource) {
   // 会話の中に描くパネル。描いている間は、会話を覆う。開いているファイルが無いエディターは描かない
   const openFile = lastSeenFile(useOpenFiles().rows, opened.container_id);
-  const panel = requested === "editor" && (!editorAllowed || openFile === undefined) ? null : requested;
+  // 開いているターミナルが無い（読み込み直した・最後の 1 つを閉じた）なら、会話を出す
+  const lacksTerminal = terminalsOfSession(useTerminalPanels(), opened.container_id).front === undefined && requested === "terminal";
+  const panel = lacksTerminal || (requested === "editor" && (!editorAllowed || openFile === undefined)) ? null : requested;
   // パネルの配置では、フォーカスのある会話の実行が動いていれば、進捗のパネルを開く
   const offered = owner && pane.open;
   const offer = dock?.offer;
@@ -50,10 +53,10 @@ function useShownPanel({ place: { location, dock, owner, opened, requested, prog
   useEffect(() => {
     if (gone) leave?.(location.pathname, null);
   }, [gone, leave, location.pathname]);
-  // この会話で最後に見ていたパネル（シナリオのほか）の、URL の後ろの値。見出しのボタンで、もう一度開く
+  // この会話で最後に見ていたパネル（シナリオとターミナルのほか）の、URL の後ろの値。見出しのボタンで、もう一度開く
   const seenPanel = useRef("");
   useEffect(() => {
-    if (panel !== null && panel !== "scenarios") seenPanel.current = location.search;
+    if (panel !== null && panel !== "scenarios" && panel !== "terminal") seenPanel.current = location.search;
   }, [panel, location.search]);
   // 進捗のほかに最後に開いた中身（実行の詳細・承認資料・判断資料）の、URL の後ろの値。見出しのタブで、進捗から戻る。
   // パネルの配置では、最後に見た実行の詳細のパネルが指す実行で、進捗の行の印に使う
@@ -65,7 +68,7 @@ function useShownPanel({ place: { location, dock, owner, opened, requested, prog
   }, [content]);
   // スマートフォンの幅で、開いているファイルが無いエディターは出さず、リポジトリのページへ移る。そのページは最後に開いた会話のセッションに合わせるので、先に残す
   const needsTree = dock === null && requested === "editor" && editorAllowed && openFile === undefined;
-  return { openFile, panel, seenPanel, content, needsTree };
+  return { openFile, panel, seenPanel, content, needsTree, lacksTerminal };
 }
 
 /** リポジトリのページへ移る。needsTree の間は、開くファイルの無いエディターの代わりに移る。返すのは、エディターのメニューの「リポジトリの検索」 */
@@ -149,11 +152,15 @@ type PanelsSource = ShownPanelSource & { io: ScreenIo; repository: string | null
 export function useTalkPanels({ io, place, editorAllowed, pane, gone, repository, knownRepos }: PanelsSource) {
   const { location, opened } = place;
   const navigate = useNavigate();
-  const { needsTree, seenPanel, ...shown } = useShownPanel({ place, editorAllowed, pane, gone });
+  const { needsTree, lacksTerminal, seenPanel, ...shown } = useShownPanel({ place, editorAllowed, pane, gone });
   const now = useStatusNow(io.clock);
   const { isFromFiles, ...flags } = placeFlags(location.state);
   const openFileSearch = useWorkspaceMoves(navigate, isFromFiles, needsTree, io.device, opened);
   const moves = usePanelMoves({ place, pane, navigate, isFromFiles, seenPanel });
+  // URL に ?panel=terminal を残すと、広い幅で開いたターミナルが、狭めたときに会話を覆う
+  useEffect(() => {
+    if (lacksTerminal) moves.backToTalk();
+  }, [lacksTerminal]);
   const editor = useEditorOpener({ opened, pathname: location.pathname, repository, knownRepos, allowed: editorAllowed, openEditorPanel: moves.openEditorPanel });
   return { ...shown, ...flags, isFromFiles, now, openFileSearch, ...moves, ...editor };
 }

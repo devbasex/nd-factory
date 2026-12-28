@@ -94,7 +94,7 @@ check("追加のページも切り替わる", (await ids("data-offer")).every((i
 // 3. 押す回数（設計書の「押す回数」の表）。検索の文字の入力は数えない
 await open({ scene: "used" });
 await press("OT アカウントと設定");
-await press("プラグイン");
+await press("プラグインとシークレット");
 await press("その他のプラグインを検索して追加 →");
 await page.locator("#find").fill("sample-slides");
 await press("sample-slidesを追加");
@@ -106,7 +106,7 @@ await press("sample-slidesを追加");
 same("「プラグイン」のページから 1 つ入れる", await count(), 2);
 await open({ scene: "used" });
 await press("OT アカウントと設定");
-await press("プラグイン");
+await press("プラグインとシークレット");
 await turn("sample-review");
 same("会話から無効にする", [await count(), await app.locator('[data-id="sample-review"]').getAttribute("data-on")], [3, "false"]);
 await press("元に戻す");
@@ -120,7 +120,7 @@ await press("削除する");
 same("「プラグイン」のページから削除する", [await count(), await app.locator('[data-id="sample-review"]').count()], [2, 0]);
 await open({ scene: "empty" });
 await press("OT アカウントと設定");
-await press("プラグイン");
+await press("プラグインとシークレット");
 await press("その他のプラグインを検索して追加 →");
 await press("Notionをつなぐ");
 await press("許可した");
@@ -139,10 +139,11 @@ for (const [word, offers] of [["slack", ["slack"]], ["openai", []]]) {
   await page.locator("#find").fill(word);
   same(`探す ${word}`, [await ids("data-offer"), await app.locator('[data-part="secret"]').count()], [offers, 1]);
 }
-// 6. プラグインとシークレットの両方に、違いの 1 文がある
+// 6. 1 つのページの 2 つの表示の両方に、違いの 1 文がある。どちらの URL でも、同じ項目が開く
 for (const [url, words] of [[LIST, "コネクタのログインの値は、AI に渡りません"], ["/me?item=secrets", "渡した値は AI からも読めます"]]) {
   await open({ scene: "used", url });
   check(`案内 ${url}`, (await text()).includes(words));
+  same(`項目は 1 つ ${url}`, [await ids("data-item"), await app.locator('[data-item="plugins"]').getAttribute("data-open")], [["plugins"], "true"]);
 }
 
 // 7. AI が足したものは印が付き、本人が広げるまで、これから作るプロジェクトで使わない
@@ -153,6 +154,76 @@ const later = app.getByRole("checkbox", { name: "これから作るプロジェ�
 same("初めは広げない", await later.isChecked(), false);
 await later.click();
 same("本人が広げる", await later.isChecked(), true);
+
+// 8. アカウントグループが 1 つだけなら、「アカウントグループを追加」のほかに語も欄も出ない（docs/nd-factory/work-teams.md）
+const NEW = "/chat?new=1";
+const SECRETS = "/me?item=secrets";
+const pick = (label, option) => app.getByLabel(label, { exact: true }).selectOption({ label: option });
+for (const url of ["/chat", LIST, SECRETS, ADD, NEW]) {
+  await open({ scene: "used", groups: "1", url });
+  same(`1 つだけ ${url}`, (await text()).split("\n").filter((line) => /グループ|default/.test(line)), [LIST, SECRETS].includes(url) ? ["アカウントグループを追加"] : []);
+}
+// 名前を決めるだけで足せ、足した後は選べる
+await open({ scene: "used", groups: "1", url: SECRETS });
+await press("アカウントグループを追加");
+await app.getByLabel("名前", { exact: true }).fill("取引先 B");
+await press("追加");
+same("足すまでに押す数", await count(), 2);
+same("足したものを選んでいる", await app.locator('[data-pick="group"] option:checked').innerText(), "取引先 B");
+same("今あるものは動かない", await app.locator("[data-secret]").count(), 0);
+await pick("アカウントグループ", "default");
+same("初めのものに残る", await ids("data-secret"), ["AWS_CONFIG_FILE", "OPENAI_API_KEY"]);
+
+// 9. 始めるダイアログ。前に使ったものが入り、初めてのプロジェクトとミッションは、選ぶまで始められない
+const start = app.getByRole("button", { name: "開始", exact: true });
+const given = () => app.locator('[data-part="given"] code').allInnerTexts();
+await open({ scene: "used", groups: "2" });
+await press("新しいセッション");
+await pick("プロジェクト", "shop-b");
+same("取引先 B のものだけが渡る", await given(), ["AWS_CONFIG_FILE", "SHOP_DB_URL", "NPM_TOKEN"]);
+await start.click();
+same("前に使ったプロジェクトへ移る", [await count(), (await app.locator('[data-part="head"]').innerText()).split(" ・ ")[0]], [3, "取引先 B"]);
+await open({ scene: "used", groups: "2" });
+await press("新しいセッション");
+await pick("プロジェクト", "new-app");
+same("初めてのプロジェクトは選ぶまで始められない", await start.isDisabled(), true);
+await pick("アカウントグループ", "取引先 B");
+await start.click();
+same("初めてのプロジェクトで始める", await count(), 4);
+await open({ scene: "used", groups: "2" });
+await press("新しいセッション");
+await press("ミッションモード");
+same("ミッションは選ぶまで始められない", await start.isDisabled(), true);
+await pick("アカウントグループ", "default");
+await start.click();
+same("ミッションを始める", await count(), 4);
+
+// 10. 2 つの人のページと始めるダイアログが崩れない
+const GROUP_SHOTS = [
+  ["one-plugins", { groups: "1", url: LIST }, async () => {}],
+  ["one-secrets", { groups: "1", url: SECRETS }, async () => {}],
+  ["one-start", { groups: "1", url: NEW }, async () => {}],
+  ["add", { groups: "1", url: SECRETS }, () => press("アカウントグループを追加")],
+  ["two-plugins", { groups: "2", group: "1", url: LIST }, async () => {}],
+  ["two-secrets", { groups: "2", group: "1", url: SECRETS }, async () => {}],
+  ["two-move", { groups: "2", group: "1", url: SECRETS }, () => press("SHOP_DB_URLのほかの操作")],
+  ["two-start", { groups: "2", url: NEW }, () => pick("プロジェクト", "shop-b")],
+  ["two-start-first", { groups: "2", url: NEW }, () => pick("プロジェクト", "new-app")],
+  ["two-start-mission", { groups: "2", url: NEW }, () => press("ミッションモード")],
+];
+for (const [view, height] of [["1280", 800], ["390", 844]]) {
+  await page.setViewportSize({ width: Number(view), height });
+  for (const color of ["light", "dark"]) {
+    const found = [];
+    for (const [name, query, step] of GROUP_SHOTS) {
+      await open({ scene: "used", view, color, ...query });
+      await step();
+      for (const line of await broken()) found.push(`${name}: ${line}`);
+      if (shots && color === "light") await app.screenshot({ path: `${shots}/issue-3187-${view === "390" ? "phone" : "pc"}-${name}.png` });
+    }
+    check(`アカウントグループが崩れない ${view} ${color}`, found.length === 0, `${found.length} 件: ${found.slice(0, 5).join(" / ")}`);
+  }
+}
 
 console.log(failed === 0 && errors.length === 0 ? "OK" : "NG", failed, "errors", JSON.stringify(errors));
 await browser.close();

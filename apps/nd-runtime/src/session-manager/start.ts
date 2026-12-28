@@ -1,7 +1,7 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts } from "@nd-factory/contracts/rows/local";
 import { githubLogin } from "@nd-factory/contracts/values";
-import { isThemeTalk, LONG_MS, missionBranchOf, SessionFailure, sessionNames } from "../session-containers.ts";
+import { exitCodeOf, isThemeTalk, LONG_MS, missionBranchOf, SessionFailure, sessionNames } from "../session-containers.ts";
 import { type ManagerDeps, type Names, script, type SessionHost } from "./host.ts";
 import type { InstructionQueue, Step } from "./queue.ts";
 import type { SessionImages } from "./images.ts";
@@ -95,11 +95,13 @@ function createStartStages(deps: ManagerDeps, parts: StartParts) {
     if (i.consultation !== undefined) {
       await parts.materials.noteMaterials(i, names.container, unread);
       // 前の版が置いた管理の設定。Claude Code の起動の前に消す。消せなければ記録に残し、道具が断たれたまま始める
-      if (!(await placeBundle(i.session_id, "no_managed_settings")) && signal?.aborted !== true) deps.onProblem("managed_settings_not_removed");
+      const removed = await placeBundle(i.session_id, "no_managed_settings");
+      if (removed?.code !== 0 && signal?.aborted !== true) deps.onProblem("managed_settings_not_removed", { session_id: i.session_id, ...exitCodeOf(removed) });
     }
     if (missionBranchOf(i) !== null) await parts.missions.placeMission(i, dockerProblem);
     // 会話の案内が、共通のイメージで始めた理由を読む。用意できれば前に置いたものを消す。置けなくても始める
-    if (!(await placeFile(i.session_id, "project_image", chosen.problem === undefined ? "" : JSON.stringify(chosen.problem))) && signal?.aborted !== true) deps.onProblem("project_image_not_noted");
+    const noted = await placeFile(i.session_id, "project_image", chosen.problem === undefined ? "" : JSON.stringify(chosen.problem));
+    if (noted?.code !== 0 && signal?.aborted !== true) deps.onProblem("project_image_not_noted", { session_id: i.session_id, ...exitCodeOf(noted) });
     // Claude Code の起動の引数は、置き場があるときだけ付く。取得できないものがあっても、待ちすぎずに始める
     await parts.placedPlugins.placeForStart(i.session_id);
   };

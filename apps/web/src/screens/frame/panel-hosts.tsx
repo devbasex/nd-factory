@@ -35,6 +35,12 @@ export function usePanelHosts(): PanelHosts {
   return hosts;
 }
 
+/**
+ * 1 つずつ出す幅で、開いているターミナルの描き先を会話の中に付ける口。onShown は、付けた描き先に中身を描かせる。
+ * 中身は枠が描き続けるので、幅を跨いでも端末を作り直さない
+ */
+export const TerminalHostContext = createContext<{ readonly hostOf: (id: TerminalPanelId) => HTMLElement; readonly onShown: (id: TerminalPanelId) => void } | null>(null);
+
 // 描き先を付け替える間に外れたフォーカス。付け替えた後に、同じ要素へ戻す（幅を跨ぐと、描き先が配置の中と外か、配置の形の間を移る）
 const leftFocus = new WeakMap<HTMLElement, HTMLElement>();
 

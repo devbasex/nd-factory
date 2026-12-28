@@ -1,6 +1,6 @@
 import { PROJECT_IMAGE_NAME } from "../project-image.ts";
 import { readSessionFiles, SESSION_IMAGE_LABEL, SESSION_IMAGE_NAMES, sessionImageTags } from "../session-image.ts";
-import { PREPARE_RETRY_MS, SessionFailure } from "../session-containers.ts";
+import { exitCodeOf, PREPARE_RETRY_MS, SessionFailure } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { SessionImages } from "./images.ts";
 import type { ProjectImages } from "./project-images.ts";
@@ -50,30 +50,30 @@ export function createImageUpkeep(deps: ManagerDeps, host: SessionHost, { ensure
     try {
       if ((await version()) !== "ready") throw new SessionFailure("docker_unavailable", "");
       await ensureImage();
-    } catch {
+    } catch (error) {
       prepared = { at: now(), ok: false };
-      if (signal?.aborted !== true) deps.onProblem("image_prepare_failed");
+      if (signal?.aborted !== true) deps.onProblem("image_prepare_failed", exitCodeOf(error));
       return;
     }
     try {
       await refreshImage();
-    } catch {
+    } catch (error) {
       // 組み立て直せなくても、今のイメージでセッションを始められる。次に確かめ直すときに試し直す
-      if (signal?.aborted !== true) deps.onProblem("image_refresh_failed");
+      if (signal?.aborted !== true) deps.onProblem("image_refresh_failed", exitCodeOf(error));
     }
     try {
       // 共通のイメージを組み立て直した後にも続けて打つので、新しい共通のイメージから作り直す
       await projectImages.prepareProjects();
-    } catch {
+    } catch (error) {
       // 用意できなくても、始めるセッションが組み立てる。次に確かめ直すときに試し直す
       projectImages.forgetKept();
-      if (signal?.aborted !== true) deps.onProblem("project_image_prepare_failed");
+      if (signal?.aborted !== true) deps.onProblem("project_image_prepare_failed", exitCodeOf(error));
     }
     try {
       await pruneImages();
-    } catch {
+    } catch (error) {
       // 消せなくても、セッションと更新は止めない。次に起き直したときに試し直す
-      if (signal?.aborted !== true) deps.onProblem("image_prune_failed");
+      if (signal?.aborted !== true) deps.onProblem("image_prune_failed", exitCodeOf(error));
     } finally {
       prepared = { at: now(), ok: true };
     }
@@ -82,8 +82,8 @@ export function createImageUpkeep(deps: ManagerDeps, host: SessionHost, { ensure
   const cleanup = async (): Promise<void> => {
     try {
       await pruneImages();
-    } catch {
-      if (signal?.aborted !== true) deps.onProblem("image_prune_failed");
+    } catch (error) {
+      if (signal?.aborted !== true) deps.onProblem("image_prune_failed", exitCodeOf(error));
     }
   };
 

@@ -1,5 +1,6 @@
 import type { SessionCli } from "@nd-factory/contracts/machine-endpoint";
-import { SCRIPT, sessionNames, Superseded } from "../session-containers.ts";
+import type { CommandResult } from "../command.ts";
+import { exitCodeOf, SCRIPT, sessionNames, Superseded } from "../session-containers.ts";
 import { type ManagerDeps, type SessionHost } from "./host.ts";
 import type { ContainerFiles } from "./container-files.ts";
 
@@ -17,12 +18,12 @@ export function createContainerTools(deps: ManagerDeps, { run }: SessionHost, { 
   const { machineId, signal } = deps;
 
   /** `steps` を順に打つ。どれかが失敗したら、記録に `problem` を残して止め、今ある版で続ける */
-  const updateSteps = async (steps: readonly (() => Promise<boolean>)[], problem: string): Promise<void> => {
+  const updateSteps = async (session_id: string, steps: readonly (() => Promise<CommandResult | null>)[], problem: string): Promise<void> => {
     for (const step of steps) {
-      const done = await step().catch(() => false);
+      const done = await step().catch(() => null);
       if (signal?.aborted === true) throw new Superseded();
-      if (!done) {
-        deps.onProblem(problem);
+      if (done?.code !== 0) {
+        deps.onProblem(problem, { session_id, ...exitCodeOf(done) });
         return;
       }
     }
@@ -31,7 +32,7 @@ export function createContainerTools(deps: ManagerDeps, { run }: SessionHost, { 
   /** コンテナの中の手順と NDF を新しい版にする。前のイメージから作ったコンテナも、再開で今の手順になる。できなければ、今ある版で続ける */
   const updateNdf = async (sessionId: string): Promise<void> => {
     const { container } = sessionNames(sessionId, machineId);
-    await updateSteps([async () => await replaceScript(sessionId), async () => (await run(["exec", container, ...SCRIPT, "update-ndf"], NDF_UPDATE_MS)).code === 0], "session_ndf_not_updated");
+    await updateSteps(sessionId, [async () => await replaceScript(sessionId), async () => await run(["exec", container, ...SCRIPT, "update-ndf"], NDF_UPDATE_MS)], "session_ndf_not_updated");
   };
 
   /**
@@ -42,7 +43,7 @@ export function createContainerTools(deps: ManagerDeps, { run }: SessionHost, { 
    */
   const updateClis = async (sessionId: string, clouds: readonly SessionCli[]): Promise<void> => {
     const clis = clouds.length === 0 ? [] : (["claude", "codex", ...clouds] as const);
-    await updateSteps([async () => await placeBundle(sessionId, "clis_script"), async () => await placed({ name: "session_clis_update", session_id: sessionId, clis: [...clis] })], "session_cli_not_updated");
+    await updateSteps(sessionId, [async () => await placeBundle(sessionId, "clis_script"), async () => await placed({ name: "session_clis_update", session_id: sessionId, clis: [...clis] })], "session_cli_not_updated");
   };
 
   return { updateNdf, updateClis };

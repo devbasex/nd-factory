@@ -12,7 +12,7 @@ import type { DockPanelId } from "../../ui/panels.ts";
 // 会話から開くパネルの枠（docs/nd-factory/detail/web-panels.md の「会話から開くパネル」）。承認資料・判断資料・検証依頼の中身は approval-panel.tsx、
 // セッションのエディターの中身は editor-panel.tsx にある
 
-const KINDS = ["queue", "scenarios", "run", "test", "talk", "approval", "question", "verification", "editor"] as const;
+const KINDS = ["queue", "scenarios", "run", "test", "talk", "approval", "question", "verification", "editor", "terminal"] as const;
 export type PanelKind = (typeof KINDS)[number];
 /** 依頼の資料を出すパネル */
 export type MaterialPanel = Extract<PanelKind, "approval" | "question" | "verification">;

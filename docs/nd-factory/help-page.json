@@ -325,6 +325,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/plugins.md",
+      "id": "plugins",
+      "audience": "user",
+      "en": {
+        "title": "Add, turn off, or delete plugins",
+        "summary": "Add plugins from GitHub to extend what the AI can do, and turn off or delete the ones you do not use"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/secret-entry.md",
       "id": "secret-entry",
       "audience": "user",
@@ -358,6 +367,15 @@
       "en": {
         "title": "Look back at system messages",
         "summary": "Read messages that disappeared or that you closed, and go on to fix open problems"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/machines.md",
+      "id": "machines",
+      "audience": "user",
+      "en": {
+        "title": "Register, update, rest, quit, or detach a PC",
+        "summary": "Choose what to do with your PC, and quit nd-factory with a command on the PC"
       }
     },
     {
@@ -710,7 +728,7 @@
       "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
     },
     {
-      "path": "docs/nd-factory/manual/plugins.md",
+      "path": "docs/nd-factory/manual/problem-report.md",
       "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
     },
     {

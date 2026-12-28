@@ -35133,7 +35133,8 @@
 "enum": [
 "element_pick",
 "onboarding",
-"mission_scenarios"
+"mission_scenarios",
+"problem_report"
 ]
 },
 "machine_id": {

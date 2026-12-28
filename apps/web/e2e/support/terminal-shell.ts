@@ -9,6 +9,8 @@ type Shell = { cols: number; rows: number; mode: "bash" | "less" | "vim" | "cat"
 const PROMPT = "\x1b[32mdev@web\x1b[0m:\x1b[34m/work/web\x1b[0m$ ";
 const PASTE_ON = "\x1b[?2004h";
 const PASTE_OFF = "\x1b[?2004l";
+/** `cat` が入力を受け始めたことの印 */
+export const CAT_READY = "cat の入力待ち";
 const LOG = Array.from({ length: 200 }, (_, i) => `${i + 1} 行目の記録`);
 
 export type FakeShells = {
@@ -40,7 +42,11 @@ export function fakeShells(): FakeShells {
       shells.delete(id);
       return event(shell, { event: "exit", reason: "exited", code: 0 });
     }
-    if (line === "cat") return void (shell.mode = "cat");
+    if (line === "cat") {
+      shell.mode = "cat";
+      // 括弧つきの貼り付けを切る符号の後に出す。これが見えれば、端末も切り替えを読み終えている
+      return print(shell, `${CAT_READY}\r\n`);
+    }
     if (line.startsWith("less ") || line.startsWith("vim ")) {
       Object.assign(shell, { mode: line.startsWith("less") ? "less" : "vim", top: 0, text: "", isInserting: false });
       print(shell, "\x1b[?1049h\x1b[?1h");

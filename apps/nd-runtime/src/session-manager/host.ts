@@ -9,7 +9,7 @@ import { SIDECAR_DOCKER_CONFIG_LABEL } from "../session-image.ts";
 import { RpcRefusal } from "../rpc-peer.ts";
 import { hasSecretsTmpfs } from "../session-secrets.ts";
 import { isErrno } from "../state.ts";
-import { ASK_SCREEN_ENV, CONSULT_BRANCH_LABEL, CONSULT_REPO_LABEL, EXIT_CODES, GITHUB_LOGIN_DIR, type Inspected, LABEL, LONG_MS, type OperateWatch, refuseUnsafeArgs, SCRIPT, SESSION_LABEL, SessionFailure, type SessionManagerDeps, type sessionNames, SHORT_MS, Stalled, Superseded, textOf } from "../session-containers.ts";
+import { ASK_SCREEN_ENV, CONSULT_BRANCH_LABEL, CONSULT_REPO_LABEL, EXIT_CODES, exitCodeOf, GITHUB_LOGIN_DIR, type Inspected, LABEL, LONG_MS, type OperateWatch, refuseUnsafeArgs, SCRIPT, SESSION_LABEL, SessionFailure, type SessionManagerDeps, type sessionNames, SHORT_MS, Stalled, Superseded, textOf } from "../session-containers.ts";
 
 // セッションのコンテナとボリュームに触れる `docker` の呼び出し。失敗を種類に直し、自分のラベルの付いたものだけに触れ、コンテナを作る引数の守りを必ず通す
 
@@ -27,7 +27,7 @@ export type Names = ReturnType<typeof sessionNames>;
 
 /** session.sh の手順。失敗の種類は終了コードから引く */
 export const script = async (result: CommandResult, otherwise: SessionProblemCode): Promise<string> => {
-  if (result.code !== 0) throw new SessionFailure(EXIT_CODES[result.code] ?? otherwise, textOf(result));
+  if (result.code !== 0) throw new SessionFailure(EXIT_CODES[result.code] ?? otherwise, textOf(result), result.code);
   return result.stdout;
 };
 
@@ -53,7 +53,7 @@ export function createSessionHost(deps: HostDeps) {
   };
   const must = async (code: SessionProblemCode, args: readonly string[], timeoutMs?: number, idleMs?: number, onOutput?: (text: string) => void): Promise<CommandResult> => {
     const result = await run(args, timeoutMs, idleMs, onOutput);
-    if (result.code !== 0) throw new SessionFailure(code, textOf(result));
+    if (result.code !== 0) throw new SessionFailure(code, textOf(result), result.code);
     return result;
   };
   /** コンテナを作るか、一時のコンテナを動かす。引数の守りを必ず通す */
@@ -77,7 +77,7 @@ export function createSessionHost(deps: HostDeps) {
     const result = await run([kind, "inspect", name]);
     if (result.code !== 0) {
       if (missing(result)) return null;
-      throw new SessionFailure("docker_unavailable", textOf(result));
+      throw new SessionFailure("docker_unavailable", textOf(result), result.code);
     }
     const found = (JSON.parse(result.stdout) as Record<string, unknown>[])[0] ?? {};
     const own = ((kind === "container" ? (found["Config"] as Record<string, unknown> | undefined)?.["Labels"] : found["Labels"]) ?? {}) as Record<string, string>;
@@ -102,7 +102,8 @@ export function createSessionHost(deps: HostDeps) {
   };
   /** 公開のイメージ `image` の最新を取り、手元のイメージの ID を返す。取れなければ記録に残し、手元にあるもので続ける。手元にも無ければ null */
   const pullLatest = async (image: string, problem: string): Promise<string | null> => {
-    if ((await run(["pull", image], LONG_MS)).code !== 0) deps.onProblem(problem);
+    const pulled = await run(["pull", image], LONG_MS);
+    if (pulled.code !== 0) deps.onProblem(problem, exitCodeOf(pulled));
     return await imageId(image);
   };
 
@@ -113,10 +114,10 @@ export function createSessionHost(deps: HostDeps) {
     const failed = operationFailure.safeParse(answer);
     if (!failed.success) return shape.parse(answer);
     if (signal?.aborted === true) throw new Superseded();
-    const { error, text } = failed.data;
+    const { error, text, exit_code } = failed.data;
     if (error === "stalled") throw new Stalled();
     const code = sessionProblemCode.safeParse(error);
-    if (code.success) throw new SessionFailure(code.data, text);
+    if (code.success) throw new SessionFailure(code.data, text, exit_code);
     // 相手のコンテナの確かめを打てなかった
     if (error === "ENOENT") throw new SessionFailure("docker_unavailable", "docker のコマンドがありません");
     throw Object.assign(new Error(`決めた操作 ${operation.name}: ${error}`), { code: error });
@@ -133,7 +134,7 @@ export function createSessionHost(deps: HostDeps) {
   };
   const mustOperate = async (code: SessionProblemCode, operation: DockerOperation): Promise<CommandResult> => {
     const result = await operate(operation);
-    if (result.code !== 0) throw new SessionFailure(code, textOf(result));
+    if (result.code !== 0) throw new SessionFailure(code, textOf(result), result.code);
     return result;
   };
 
