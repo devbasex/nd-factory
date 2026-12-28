@@ -1,23 +1,20 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
-import type { SessionPart } from "@nd-factory/contracts/runtime-channel/session-containers";
-import { type Inspected, isUp, SessionFailure, sessionNames, Superseded } from "../session-containers.ts";
-import type { ManagerDeps, SessionHost } from "./host.ts";
+import type { SessionPart, SessionPartFound } from "@nd-factory/contracts/runtime-channel/session-containers";
+import { isUp, SessionFailure, Superseded } from "../session-containers.ts";
+import type { SessionHost } from "./host.ts";
 import type { Step } from "./queue.ts";
 
 // セッションを一時停止し、凍った所から続ける（docs/nd-factory/session-pause.md の「止める順と戻す順」）
 
-type Parts = Readonly<Record<SessionPart, Inspected | null>>;
+type Parts = Readonly<Record<SessionPart, SessionPartFound | null>>;
 
 /** 凍らせる順。コンテナの中の `docker` がサイドカーを呼ぶので、サイドカーだけが凍った間にコンテナを動かさない。戻す順は逆 */
 const FREEZE_ORDER = ["session", "sidecar"] as const satisfies readonly SessionPart[];
 const THAW_ORDER = FREEZE_ORDER.toReversed();
 
 /** 一時停止と、そこからの再開の手順 */
-export function createPauses({ machineId }: Pick<ManagerDeps, "machineId">, { inspectContainer, mustOperate }: SessionHost) {
-  const partsOf = async (sessionId: string): Promise<Parts> => {
-    const names = sessionNames(sessionId, machineId);
-    return { session: await inspectContainer(names.container, sessionId), sidecar: await inspectContainer(names.sidecar, sessionId) };
-  };
+export function createPauses({ findPart, mustOperate }: SessionHost) {
+  const partsOf = async (sessionId: string): Promise<Parts> => ({ session: await findPart(sessionId, "session"), sidecar: await findPart(sessionId, "sidecar") });
 
   /** 動いている部品を凍らせる。サイドカーは無くてよい */
   const freezeParts = async (session_id: string, parts: Parts): Promise<void> => {
@@ -57,7 +54,7 @@ export function createPauses({ machineId }: Pick<ManagerDeps, "machineId">, { in
 
   const unpause = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("container");
-    if (!isUp(await inspectContainer(sessionNames(i.session_id, machineId).container, i.session_id))) throw new SessionFailure("unpause_failed", "");
+    if (!isUp(await findPart(i.session_id, "session"))) throw new SessionFailure("unpause_failed", "");
     await thaw(i.session_id);
     return { session_id: i.session_id, generation: i.generation, kind: "running" };
   };

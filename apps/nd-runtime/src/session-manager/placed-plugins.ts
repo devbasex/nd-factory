@@ -2,11 +2,11 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import type { SessionPlugin } from "@nd-factory/contracts/machine-endpoint";
-import { PLUGIN_PACK_BYTES_MAX, type PluginUnplacedReason, PLUGINS_MAX, RESERVED_PLUGIN_NAMES } from "@nd-factory/contracts/plugins";
+import { type PluginUnplacedReason, PLUGINS_MAX, RESERVED_PLUGIN_NAMES } from "@nd-factory/contracts/plugins";
 import { type AuditPlacedPlugins, PLACED_SESSIONS_MAX } from "@nd-factory/contracts/rows/audit";
 import { SESSION_CONTAINERS_MAX, type UnplacedPlugins } from "@nd-factory/contracts/rows/local";
 import { pluginsKept } from "@nd-factory/contracts/runtime-channel/session-containers";
-import { exitCodeOf, LONG_MS, type ProblemFacts, SCRIPT, type SessionManager, sessionNames } from "../session-containers.ts";
+import { exitCodeOf, type ProblemFacts, type SessionManager } from "../session-containers.ts";
 import { orMissing, writeFileAtomic } from "../state.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 
@@ -39,8 +39,8 @@ class SessionPaused extends Error {}
 /** セッションごとの、置こうとしている一覧（JSON）と、置けなかったものを試し直す時刻 */
 type Aim = { readonly key: string; retryAt: number | null };
 
-export function createPlacedPlugins(deps: ManagerDeps, { run, operate, isPaused }: SessionHost) {
-  const { machineId, signal, now } = deps;
+export function createPlacedPlugins(deps: ManagerDeps, { operate, runStep, isPaused }: SessionHost) {
+  const { signal, now } = deps;
   const dir = join(deps.dir, PLUGINS_DIR);
   /** 最後に受け取った、セッションごとの一覧。まだ受け取っていなければ null */
   let received: ReadonlyMap<string, readonly SessionPlugin[]> | null = null;
@@ -69,8 +69,7 @@ export function createPlacedPlugins(deps: ManagerDeps, { run, operate, isPaused 
     const copy = join(dir, copyOf(plugin));
     const kept = await orMissing(readFile(copy), null);
     if (kept !== null) return kept.toString("base64");
-    const { repository, path, commit_sha } = plugin;
-    const fetched = await run(["exec", sessionNames(sessionId, machineId).container, ...SCRIPT, "plugin-fetch", repository, path, commit_sha, String(PLUGIN_PACK_BYTES_MAX)], LONG_MS);
+    const fetched = await runStep(sessionId, { kind: "plugin_fetch", plugin });
     if (fetched.code !== 0 || fetched.stdout === "") throw Object.assign(new Error("プラグインを取得できない"), { code: fetched.code });
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await writeFileAtomic(copy, Buffer.from(fetched.stdout, "base64"), 0o600);

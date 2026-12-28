@@ -1,16 +1,15 @@
 import { type SessionProblemCode, sessionProblemCode } from "@nd-factory/contracts/rows/local";
 import { missionBranch } from "@nd-factory/contracts/rows/local/consultations";
 import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
-import { sessionOutcome } from "@nd-factory/contracts/runtime-channel/session-containers";
-import type { z } from "zod";
+import { type ContainerStep, type FoundImage, imageFound, type ImageFound, sessionOutcome, type SessionPart, type SessionPartFound, sessionPartFound, type SessionVolume } from "@nd-factory/contracts/runtime-channel/session-containers";
+import { z } from "zod";
 import type { CommandResult } from "../command.ts";
 import { PROJECT_DOCKERFILE_LABEL, PROJECT_DOCKERFILE_NONE } from "../project-image.ts";
 import { SIDECAR_DOCKER_CONFIG_LABEL } from "../session-image.ts";
 import { RpcRefusal } from "../rpc-peer.ts";
 import { hasSecretsTmpfs } from "../session-secrets.ts";
 import { isErrno } from "../state.ts";
-import { sessionActivity } from "../storage-cleanup.ts";
-import { ASK_SCREEN_ENV, CONSULT_BRANCH_LABEL, CONSULT_REPO_LABEL, EXIT_CODES, exitCodeOf, GITHUB_LOGIN_DIR, type Inspected, LABEL, LONG_MS, type OperateWatch, refuseUnsafeArgs, SCRIPT, SESSION_LABEL, SessionFailure, type SessionManagerDeps, type sessionNames, SHORT_MS, Stalled, Superseded, textOf } from "../session-containers.ts";
+import { ASK_SCREEN_ENV, CONSULT_BRANCH_LABEL, CONSULT_REPO_LABEL, EXIT_CODES, exitCodeOf, GITHUB_LOGIN_DIR, LABEL, type OperateWatch, refuseUnsafeArgs, SCRIPT, SESSION_LABEL, SessionFailure, type SessionManagerDeps, type sessionNames, SHORT_MS, Stalled, Superseded, textOf } from "../session-containers.ts";
 
 // セッションのコンテナとボリュームに触れる `docker` の呼び出し。失敗を種類に直し、自分のラベルの付いたものだけに触れ、コンテナを作る引数の守りを必ず通す
 
@@ -85,17 +84,12 @@ export function createSessionHost(deps: HostDeps) {
     if (own[`${LABEL}.machine`] !== machineId || own[`${LABEL}.session`] !== sessionId) throw new SessionFailure("name_taken", `${name} は、このセッションが作ったものではありません`);
     return found;
   };
-  const inspectContainer = async (name: string, sessionId: string): Promise<Inspected | null> => {
+  const inspectContainer = async (name: string, sessionId: string): Promise<SessionPartFound | null> => {
     const found = await inspect("container", name, sessionId);
     const labels = (found?.["Config"] as { Labels?: Record<string, string> } | undefined)?.Labels;
     const state = found?.["State"] as { Running?: boolean; Paused?: boolean } | undefined;
     const paused = state?.Paused === true;
     return found === null ? null : { paused, memory: Number((found["HostConfig"] as { Memory?: number } | undefined)?.Memory ?? 0), running: state?.Running === true && !paused, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]), consult: labels?.[CONSULT_REPO_LABEL] !== undefined, mission: labels?.[CONSULT_BRANCH_LABEL] === missionBranch(sessionId), github: ((found["Mounts"] ?? []) as readonly { Destination?: string }[]).some((m) => m.Destination === GITHUB_LOGIN_DIR), asks: (found["Config"] as { Env?: readonly string[] | null } | undefined)?.Env?.includes(ASK_SCREEN_ENV) === true, dockerfile: labels?.[PROJECT_DOCKERFILE_LABEL] ?? PROJECT_DOCKERFILE_NONE, dockerConfig: labels?.[SIDECAR_DOCKER_CONFIG_LABEL] ?? null };
-  };
-  const isPaused = async (sessionId: string): Promise<boolean> => (await sessionActivity(docker, sessionId, machineId)).paused === true;
-  /** 見回りの失敗を記録に残す。打っている間にセッションが一時停止で凍っていれば、不具合ではないので残さない。`failed` は、終了コードを取り出す失敗 */
-  const patrolFailed = async (sessionId: string, reason: string, failed?: unknown): Promise<void> => {
-    if (signal?.aborted !== true && !(await isPaused(sessionId))) deps.onProblem(reason, { session_id: sessionId, ...exitCodeOf(failed) });
   };
   const ensureVolume = async (name: string, sessionId: string): Promise<void> => {
     if ((await inspect("volume", name, sessionId)) === null) await must("container_failed", ["volume", "create", ...labels(sessionId, "volume"), name]);
@@ -103,22 +97,10 @@ export function createSessionHost(deps: HostDeps) {
 
   const oneOff = (tag: string, args: readonly string[], command: readonly string[]): string[] => ["run", "--rm", "--init", "--label", `${LABEL}.machine=${machineId}`, "--security-opt", "no-new-privileges", ...args, tag, ...SCRIPT, ...command];
 
-  /** 手元のイメージの ID。無ければ null */
-  const imageId = async (image: string): Promise<string | null> => {
-    const id = await run(["image", "inspect", "--format", "{{.Id}}", image]);
-    return id.code === 0 && id.stdout.trim() !== "" ? id.stdout.trim() : null;
-  };
-  /** 公開のイメージ `image` の最新を取り、手元のイメージの ID を返す。取れなければ記録に残し、手元にあるもので続ける。手元にも無ければ null */
-  const pullLatest = async (image: string, problem: string): Promise<string | null> => {
-    const pulled = await run(["pull", image], LONG_MS);
-    if (pulled.code !== 0) deps.onProblem(problem, exitCodeOf(pulled));
-    return await imageId(image);
-  };
-
   /** Docker の決めた操作を、通り道を使わずに直に行い、`shape` の答えを返す（runtime-container.ts の operate）。操作の失敗は、`docker` を打つ `run` と同じ失敗に直して投げる */
   const ask = async <T>(shape: z.ZodType<T>, operation: DockerOperation, watch?: OperateWatch): Promise<T> => {
     if (deps.operate === undefined) throw new Error("Docker の決めた操作を行う手段がありません");
-    const answer = await deps.operate(operation, { ...watch, ...(signal === undefined ? {} : { signal }) });
+    const answer = await deps.operate(operation, { ...watch, masksLater: true, ...(signal === undefined ? {} : { signal }) });
     const failed = operationFailure.safeParse(answer);
     if (!failed.success) return shape.parse(answer);
     if (signal?.aborted === true) throw new Superseded();
@@ -146,6 +128,27 @@ export function createSessionHost(deps: HostDeps) {
     return result;
   };
 
-  return { run, must, launch, version, labels, inspect, inspectContainer, isPaused, patrolFailed, ensureVolume, oneOff, imageId, pullLatest, ask, operate, mustOperate };
+  // ---- 決めた操作で読む・手順を打つ ----
+
+  /** セッションの部品の今の姿。無ければ null。自分のものでなければ失敗にする */
+  const findPart = async (session_id: string, part: SessionPart): Promise<SessionPartFound | null> => await ask(sessionPartFound.nullable(), { name: "session_part_find", session_id, part });
+  /** セッションのボリュームがあるか。自分のものでなければ失敗にする */
+  const hasVolume = async (session_id: string, volume: SessionVolume): Promise<boolean> => await ask(z.boolean(), { name: "session_volume_find", session_id, volume });
+  /** 手元のイメージ。無ければ null */
+  const findImage = async (image: FoundImage): Promise<ImageFound> => await ask(imageFound, { name: "image_find", image });
+  /** 動いているセッションのコンテナの中で、会話の利用者として手順を打つ。出力は伏せていないので、見せる前に伏せる */
+  const runStep = async (session_id: string, step: ContainerStep, watch?: OperateWatch): Promise<CommandResult> => await operate({ name: "session_step_run", session_id, step }, watch);
+
+  /** セッションのコンテナとサイドカーのどちらかが凍っているか。凍らせる順（セッションのコンテナが先）に読む。読めない部品は凍っていないとみなし、投げない */
+  const isPaused = async (sessionId: string): Promise<boolean> => {
+    for (const part of ["session", "sidecar"] as const) if ((await findPart(sessionId, part).catch(() => null))?.paused === true) return true;
+    return false;
+  };
+  /** 見回りの失敗を記録に残す。打っている間にセッションが一時停止で凍っていれば、不具合ではないので残さない。`failed` は、終了コードを取り出す失敗 */
+  const patrolFailed = async (sessionId: string, reason: string, failed?: unknown): Promise<void> => {
+    if (signal?.aborted !== true && !(await isPaused(sessionId))) deps.onProblem(reason, { session_id: sessionId, ...exitCodeOf(failed) });
+  };
+
+  return { run, must, launch, version, labels, inspect, inspectContainer, ensureVolume, oneOff, ask, operate, mustOperate, findPart, hasVolume, findImage, runStep, isPaused, patrolFailed };
 }
 export type SessionHost = ReturnType<typeof createSessionHost>;

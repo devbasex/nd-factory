@@ -1,6 +1,6 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import type { SessionProblemCode, SessionStep } from "@nd-factory/contracts/rows/local";
-import { type LoggedInstruction, SCRIPT, SessionFailure, type SessionManager, sessionNames, START_MS, Superseded } from "../session-containers.ts";
+import { type LoggedInstruction, SessionFailure, type SessionManager, Superseded } from "../session-containers.ts";
 import { type ManagerDeps, script, type SessionHost } from "./host.ts";
 import type { InstructionQueue, Step } from "./queue.ts";
 import type { ContainerFiles } from "./container-files.ts";
@@ -35,8 +35,8 @@ const firstStepOf = (kind: SessionInstruction["kind"]): SessionStep => {
 const isLogged = (kind: SessionInstruction["kind"]): kind is LoggedInstruction => kind === "stop" || kind === "delete" || kind === "run";
 
 /** 指示の処理 */
-export function createInstructions(deps: ManagerDeps, { run, inspectContainer }: SessionHost, queue: InstructionQueue, { replaceScript }: ContainerFiles, { masked, maskOf }: SecretPlacer, actions: InstructionActions) {
-  const { machineId, signal } = deps;
+export function createInstructions(deps: ManagerDeps, { findPart, runStep }: SessionHost, queue: InstructionQueue, { replaceScript }: ContainerFiles, { masked, maskOf }: SecretPlacer, actions: InstructionActions) {
+  const { signal } = deps;
   const { report } = queue;
   const { start } = actions.start;
   const { stop, interrupt } = actions.stops;
@@ -48,10 +48,9 @@ export function createInstructions(deps: ManagerDeps, { run, inspectContainer }:
   const continueRun = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("run");
     queue.mustBeEnabled(i);
-    const { container } = sessionNames(i.session_id, machineId);
-    if (i.issue === undefined || (await inspectContainer(container, i.session_id))?.running !== true) throw new SessionFailure("run_not_started", "");
+    if (i.issue === undefined || (await findPart(i.session_id, "session"))?.running !== true) throw new SessionFailure("run_not_started", "");
     await replaceScript(i.session_id);
-    await script(await run(["exec", container, ...SCRIPT, "run", i.repository, String(i.issue)], START_MS), "run_not_started");
+    await script(await runStep(i.session_id, { kind: "run", repository: i.repository, issue: i.issue }), "run_not_started");
     return { session_id: i.session_id, generation: i.generation, kind: "run_started" };
   };
 
@@ -72,7 +71,7 @@ export function createInstructions(deps: ManagerDeps, { run, inspectContainer }:
    */
   const isMaskable = async ({ kind, session_id }: SessionInstruction): Promise<boolean> => {
     if ((await maskOf(session_id)) !== null) return true;
-    return kind !== "run" && (await inspectContainer(sessionNames(session_id, machineId).container, session_id).then((found) => found?.running !== true, () => false));
+    return kind !== "run" && (await findPart(session_id, "session").then((found) => found?.running !== true, () => false));
   };
 
   /** 段階 `at` での失敗を知らせる。手順が落ちたときの出力には、渡した値が出ることがあるので、伏せてから載せる */
