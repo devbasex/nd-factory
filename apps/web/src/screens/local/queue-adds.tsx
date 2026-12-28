@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ListRow, OneItem, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { classifyRead } from "../shared/read.ts";
+import { classifyRead } from "../shared/reply-verdict.ts";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { AskDialog } from "../shared/settings-parts.tsx";
 import { isThemeTalk } from "../shared/theme-talk.ts";

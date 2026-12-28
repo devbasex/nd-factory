@@ -7,11 +7,8 @@ import { AUTHZ_GENERATION_KEY, generationStoreOf } from "../src/offline/authz-ge
 import type { ReadTicket } from "../src/offline/sync.ts";
 import {
   type AuthzGeneration,
-  classifyRead,
   createAuthzGeneration,
   createMemoryHold,
-  handleAuthReply,
-  mergePage,
   type ReadOptions,
   type ReadPart,
   type ReadSpec,
@@ -19,6 +16,7 @@ import {
   toScreenRead,
   useScreenRead,
 } from "../src/screens/shared/read.ts";
+import { classifyRead, handleAuthReply, mergePage } from "../src/screens/shared/reply-verdict.ts";
 import type { RouteId } from "../src/routes/route-table.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
 
