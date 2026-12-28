@@ -378,6 +378,7 @@ export function createApiHandlers(
     ...createAllowedDomainHandlers(),
     ...createTeamHandlers({
       clock: deps.clock,
+      flags: notices.flags,
       // チームを消す前に、割り当てたプロジェクトを数える（modules/teams は modules/projects を読まない）
       projectsOf: async (db, teamId) => (await createProjectsOfTeams(db)([teamId])).length,
       ...log,

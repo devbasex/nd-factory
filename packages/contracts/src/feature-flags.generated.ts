@@ -25,4 +25,5 @@ export const FLAG_DEFINITIONS = {
   "self_diagnosis": { descriptionKey: "feature_flag.self_diagnosis", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#2875" },
   "pc_diagnosis_guide": { descriptionKey: "feature_flag.pc_diagnosis_guide", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#3028" },
   "account_groups": { descriptionKey: "feature_flag.account_groups", defaultValue: false, kind: "release", removeBy: "2027-03-28", issue: "#3253" },
+  "guide.kids_mode": { descriptionKey: "feature_flag.guide_kids_mode", defaultValue: false, requires: "guide.safety_check", kind: "release", removeBy: "2027-03-28", issue: "#3241" },
 } as const;

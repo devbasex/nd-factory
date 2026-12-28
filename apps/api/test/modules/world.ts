@@ -142,7 +142,7 @@ export function world(options: { images?: ImageStore; plan?: string; issues?: Fa
   const handlers: DispatchDeps["handlers"] = withDeveloperLinksClosed({
     ...createProjectHandlers({ ...modules, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
     ...createDecisionHandlers({ ...modules, flags, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
-    ...createTeamHandlers({ clock, log, projectsOf }),
+    ...createTeamHandlers({ clock, flags, log, projectsOf }),
     "users.update": usersUpdateHandler({ log } as never),
     "users.delete": users["users.delete"],
     "sessions.create": users["sessions.create"],
