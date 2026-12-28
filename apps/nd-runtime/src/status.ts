@@ -97,11 +97,11 @@ export async function pauseCommand(dir: string, io: Io, deps: PauseDeps = {}): P
   const now = deps.nowMs ?? systemClock.epochMs;
   try {
     if ((await readPausedAt(dir)) !== null) {
-      io.out("すでに一時停止しています");
+      io.out("すでに送信の一時停止をしています");
       return 0;
     }
   } catch (error) {
-    io.err(`一時停止中を示すファイルを読めません: ${reasonOf(error)}`);
+    io.err(`送信の一時停止を示すファイルを読めません: ${reasonOf(error)}`);
     return 1;
   }
   const at = now();
@@ -109,16 +109,16 @@ export async function pauseCommand(dir: string, io: Io, deps: PauseDeps = {}): P
     // 前の pause が印を置く前に落ちて、再開の時刻の無い記録が残っていれば、それを使う（記録を 2 つにしない）
     await updatePauseLog(dir, (records) => (records.some((r) => r.resumed_at === undefined) ? records : [...records, { paused_at: at, converted: [] }]), deps);
   } catch (error) {
-    io.err(`一時停止の記録を書けません: ${reasonOf(error)}`);
+    io.err(`送信の一時停止の記録を書けません: ${reasonOf(error)}`);
     return 1;
   }
   try {
     await writeFileAtomic(join(dir, PAUSED_FILE), `${new Date(at).toISOString()}\n`, 0o600);
   } catch (error) {
-    io.err(`一時停止中を示すファイルを書けません: ${reasonOf(error)}`);
+    io.err(`送信の一時停止を示すファイルを書けません: ${reasonOf(error)}`);
     return 1;
   }
-  io.out("一時停止しました。再開するまで会話を送りません（PC が動いていることだけを送ります）");
+  io.out("送信の一時停止をしました。再開するまで会話を送りません（PC が動いていることだけを送ります）");
   return 0;
 }
 
@@ -142,11 +142,11 @@ export async function resumeCommand(dir: string, io: Io, deps: PauseDeps = {}): 
       },
     );
   } catch (error) {
-    io.err(`一時停止の記録を読めません: ${reasonOf(error)}`);
+    io.err(`送信の一時停止の記録を読めません: ${reasonOf(error)}`);
     return 1;
   }
   if (pausedAt === null && !open) {
-    io.out("一時停止していません");
+    io.out("送信の一時停止をしていません");
     return 0;
   }
   const at = now();
@@ -162,16 +162,16 @@ export async function resumeCommand(dir: string, io: Io, deps: PauseDeps = {}): 
       { ...deps, malformed: [{ paused_at: 0, converted: [] }] },
     );
   } catch (error) {
-    io.err(`一時停止の記録を書けません: ${reasonOf(error)}`);
+    io.err(`送信の一時停止の記録を書けません: ${reasonOf(error)}`);
     return 1;
   }
   try {
     await rm(join(dir, PAUSED_FILE), { force: true });
   } catch (error) {
-    io.err(`一時停止中を示すファイルを消せません: ${reasonOf(error)}`);
+    io.err(`送信の一時停止を示すファイルを消せません: ${reasonOf(error)}`);
     return 1;
   }
-  io.out(malformed ? "再開しました。一時停止の記録が壊れていたので、これまでに書かれてまだ送っていない会話は送りません" : "再開しました。止めていた間に書かれた会話は送りません");
+  io.out(malformed ? "再開しました。送信の一時停止の記録が壊れていたので、これまでに書かれてまだ送っていない会話は送りません" : "再開しました。止めていた間に書かれた会話は送りません");
   return 0;
 }
 
@@ -410,9 +410,9 @@ function liveFields(live: RuntimeSnapshot | null, nowMs: number) {
 /** status の中身を人が読む行にして出す */
 function printStatus(report: StatusReport, io: Io): void {
   printRuntime(report, io);
-  io.out(report.paused === null ? "一時停止: していません" : `一時停止: 一時停止中（止めた時刻 ${report.paused.paused_at || "（不明）"}）。再開は resume`);
+  io.out(report.paused === null ? "送信の一時停止: していません" : `送信の一時停止: しています（止めた時刻 ${report.paused.paused_at || "（不明）"}）。再開は resume`);
   if (report.rest !== null) io.out(restLine(report.rest));
-  if (report.pause_log_unreadable !== null) io.out(`一時停止の記録を読めないので、送るのを止めています: ${report.pause_log_unreadable}（記録が壊れているときは resume で再開できます）`);
+  if (report.pause_log_unreadable !== null) io.out(`送信の一時停止の記録を読めないので、送るのを止めています: ${report.pause_log_unreadable}（記録が壊れているときは resume で再開できます）`);
   if (report.send_declined) io.out("会話の送信: しない（register で「続けない」を選んでいます。送るには --yes を付けて register をもう一度実行してください）");
   if (report.outdated !== null) io.out(`更新: nd ランタイムを更新してください（必要なバージョン ${displayVersion(report.outdated.min_version)}）`);
   if (report.limited !== null) io.out(`量の上限: 送る量の上限で待っています（${report.limited.kind}、再開 ${report.limited.until}）`);

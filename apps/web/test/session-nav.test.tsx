@@ -399,12 +399,12 @@ describe("枠のセッションの一覧", () => {
     await until(() => expect(host.textContent).toContain("セッションがありません"));
     click(buttonNamed(host, "PC 別"));
     const machine = host.querySelector(`[data-machine="${MACHINE}"]`)!;
-    expect(machine.textContent).toContain("一時停止中です。PC で `nd-runtime resume` を実行すると送り始めます");
+    expect(machine.textContent).toContain("送信を一時停止中です。PC で `nd-runtime resume` を実行すると送り始めます");
     expect(machine.textContent).toContain("送る量の上限に達しています。PC の会話ログは残っているので、上限がリセットされると、続きから届きます");
     expect(machine.textContent).toContain("Docker が止まっています。PC で Docker を起動すると続きます");
     // 版の文言から R14 の手順へ進める
     expect(machine.querySelector('[data-notice="outdated"] a')!.getAttribute("href")).toBe(`/me/machines?machine=${MACHINE}&item=environment`);
-    expect(machine.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("一時停止中");
+    expect(machine.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("送信を一時停止中");
   });
 
   it("更新が要る PC には、帯からその場で「更新する」を押せ、進んでいる段階を出す。急がない更新は勧めない（#700）", async () => {
