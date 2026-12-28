@@ -1,6 +1,6 @@
-import { isListedConversation } from "@nd-factory/contracts/rows/local";
+import { isListedConversation, isPausedContainer } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
-import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ScreenDevice } from "../../app/device-view.ts";
 import { STATE_TARGET } from "../../app/device-copies.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
@@ -16,7 +16,7 @@ import { type PastKind, usePastSessions, withPast } from "./past-feed.ts";
 import { sessionKey, withGivenName } from "./group-sessions.ts";
 import { failuresOf, hasMoving, isInterrupted, queueCounts, type QueueFailure, type QueueRow } from "./queue-view.ts";
 import { useForgetRemovedMachines } from "./session-cache.ts";
-import { type BarFacts, barFacts, containerKey, containersWithoutSession, isBeforeResume, isHalted, type ListedSession, listSessions, teamFinder } from "./session-list.ts";
+import { type BarFacts, barFacts, containerKey, containerOfRow, containersWithoutSession, isBeforeResume, isHalted, type ListedSession, listSessions, teamFinder } from "./session-list.ts";
 import { isMovedRow } from "./session-move-chain.ts";
 import { useStatusTick } from "./session-status-view.tsx";
 
@@ -83,6 +83,13 @@ export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], m
 
 /** Ready が読んだ一覧を、枠と最初のページ（R2）へ渡す */
 export const SessionFeedContext = createContext<SessionFeed>(NO_FEED);
+
+/** その置き場のセッションが一時停止で、文と答えを再開まで待たせているか。凍らせる途中と再開の途中も、API は渡さない */
+export function useIsHeld(place: { machine_id: string; container_id: string } | null): boolean {
+  const { containers } = useContext(SessionFeedContext);
+  const container = place === null ? null : containerOfRow(place, containers);
+  return container !== null && isPausedContainer(container);
+}
 
 type LastSeen = { names: ReadonlyMap<string, string>; branches: ReadonlyMap<string, string> };
 

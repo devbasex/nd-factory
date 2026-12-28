@@ -7,9 +7,11 @@ import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { DEV_CONTAINER_ID_FILE, DEV_RELAY_DIR, PROJECTS_LINKS, RELAY_ROOT } from "./collect.ts";
 import { type CommandRunner, createCommandRunner } from "./command.ts";
+import { guideModeIn, guideModeNews } from "./guide-mode.ts";
 import { anyRuntimeHook, currentSettingsPath, hookCalling, prepareHook, QUESTION_TOOL, removeHook, runtimeCall } from "./hook-settings.ts";
 import { RUNTIME_FILE, sha256OfFile, sha256OfFileOrNull, stableNodePath } from "./install.ts";
 import type { Io } from "./io.ts";
+import { pcSettingsPath } from "./ndf-settings.ts";
 import { closeSessionMessages, endWork, startWork, takeMessage, waitForInterrupt, waitForMessage } from "./messages.ts";
 import { closeQuestion, closeSessionQuestions, exists, waitForAnswer } from "./questions.ts";
 import { processStart, type SessionProcess } from "./processes.ts";
@@ -18,7 +20,7 @@ import { mentionContext, readSessionNumbers, SESSION_NUMBERS_FILE, startContext 
 import { noteHandoffs } from "./session-handoffs.ts";
 import { inMissionSession, parseToldProject, projectNewsSince, readProjectPatrols, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
 import { languageContext, readSessionLanguage, SESSION_LANGUAGE_FILE } from "./session-language.ts";
-import { backgroundPath, isSkipped, numbersOwedPath, parseSessionFile, projectToldPath, readBackground, statusPath, thresholdsPath, workingPath } from "./sessions.ts";
+import { backgroundPath, guideToldPath, isSkipped, numbersOwedPath, parseSessionFile, projectToldPath, readBackground, statusPath, thresholdsPath, workingPath } from "./sessions.ts";
 import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
 
@@ -71,8 +73,8 @@ type QuestionInput = Extract<HookInput, { tool_name: string }>;
 type BatchInput = Extract<HookInput, { hook_event_name: "PostToolBatch" }>;
 type ConversationInput = Exclude<HookInput, QuestionInput | BatchInput>;
 type TurnInput = Extract<HookInput, { background_tasks?: unknown }>;
-/** コンテナに置かれる、短いセッション ID の一覧（`numbers`）とプロジェクトの設定の写し（`project`）と対話の言語（`language`）の置き場と、リポジトリを取得した場所（`work`） */
-type ContextFiles = { readonly numbers: string; readonly project: string; readonly language: string; readonly work?: string; readonly ndf: CommandRunner };
+/** コンテナに置かれる、短いセッション ID の一覧（`numbers`）とプロジェクトの設定の写し（`project`）と対話の言語（`language`）とユーザーの ndf設定（`settings`）の置き場と、リポジトリを取得した場所（`work`） */
+type ContextFiles = { readonly numbers: string; readonly project: string; readonly language: string; readonly settings: string; readonly work?: string; readonly ndf: CommandRunner };
 /** hook が呼ばれた会話の置き場と、起動のしかた。`startedMs` は、この hook のプロセスが始まった時刻 */
 type HookContext = { readonly place: HookPlace; readonly io: Io; readonly noRelay: boolean; readonly interactive: boolean; readonly startedMs: number; readonly files: ContextFiles };
 
@@ -97,7 +99,7 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
       await onQuestion(place.dir, input, io, noRelay, signal);
       return 0;
     }
-    const files = { numbers: opts.numbersFile ?? SESSION_NUMBERS_FILE, project: opts.projectFile ?? SESSION_PROJECT_FILE, language: opts.languageFile ?? SESSION_LANGUAGE_FILE, ndf: opts.ndf ?? createCommandRunner("ndf", io.env), ...(opts.workDir === undefined ? {} : { work: opts.workDir }) };
+    const files = { numbers: opts.numbersFile ?? SESSION_NUMBERS_FILE, project: opts.projectFile ?? SESSION_PROJECT_FILE, language: opts.languageFile ?? SESSION_LANGUAGE_FILE, settings: pcSettingsPath(io.env, io.home, "user"), ndf: opts.ndf ?? createCommandRunner("ndf", io.env), ...(opts.workDir === undefined ? {} : { work: opts.workDir }) };
     // 会話の圧縮でも SessionStart が来る。始まりの時刻を変えない。圧縮で消えた短いセッション ID と設定の写しは伝え直す
     if ("source" in input && input.source === "compact") {
       if (opts.wait !== true) await giveStartContext(place, input.session_id, files, io);
@@ -217,19 +219,19 @@ async function giveStartContext(place: HookPlace, sessionId: string, files: Cont
   if (place.dev === true) return false;
   const numbers = await readSessionNumbers(files.numbers);
   const project = await projectNews(place, sessionId, files, true);
-  const texts = [await languageNews(files), numbers === null ? null : startContext(numbers), project].filter((text) => text !== null);
+  const texts = [await languageNews(files), await guideNews(place, sessionId, files, true), numbers === null ? null : startContext(numbers), project].filter((text) => text !== null);
   if (texts.length > 0) io.out(contextOutput("SessionStart", texts.join("\n\n")));
   return numbers !== null;
 }
 
-/** 人の発言の S<番号> がどのセッションかを伝える。中継が起動し直した会話では、始まりの分もここで伝える。設定の写しが前に伝えたものから変わっていれば、それも伝える */
+/** 人の発言の S<番号> がどのセッションかを伝える。中継が起動し直した会話では、始まりの分もここで伝える。進め方か設定の写しが前に伝えたものから変わっていれば、それも伝える */
 async function giveTurnContext(place: HookPlace, input: TurnInput, files: ContextFiles, io: Io): Promise<void> {
   if (place.dev === true) return;
   const owed = numbersOwedPath(place.dir, input.session_id);
   const owing = await exists(owed);
   const numbers = await readSessionNumbers(files.numbers);
   if (numbers !== null && owing) await rm(owed, { force: true });
-  const texts = [owing ? await languageNews(files) : null, numbers !== null && owing ? startContext(numbers) : null, numbers === null ? null : mentionContext(numbers, input.prompt ?? ""), await projectNews(place, input.session_id, files, false)].filter((text) => text !== null);
+  const texts = [owing ? await languageNews(files) : null, await guideNews(place, input.session_id, files, owing), numbers !== null && owing ? startContext(numbers) : null, numbers === null ? null : mentionContext(numbers, input.prompt ?? ""), await projectNews(place, input.session_id, files, false)].filter((text) => text !== null);
   if (texts.length > 0) io.out(contextOutput("UserPromptSubmit", texts.join("\n\n")));
 }
 
@@ -237,6 +239,20 @@ async function giveTurnContext(place: HookPlace, input: TurnInput, files: Contex
 async function languageNews(files: ContextFiles): Promise<string | null> {
   const language = await readSessionLanguage(files.language);
   return language === null ? null : languageContext(language);
+}
+
+/** 会話へ伝える、進め方が変わった知らせ。変わっていないか、今の進め方を読めなければ null。`start` なら会話の始まり。伝えたものの控えを会話ごとに残す */
+async function guideNews(place: HookPlace, sessionId: string, files: ContextFiles, start: boolean): Promise<string | null> {
+  const now = guideModeIn(await readTextOrNull(files.settings));
+  if (now === null) return null;
+  const toldPath = guideToldPath(place.dir, sessionId);
+  const told = await readTextOrNull(toldPath);
+  const news = guideModeNews(told, now, start);
+  if (news !== null || (start && told === null)) {
+    await mkdir(join(place.dir, "sessions"), { recursive: true, mode: 0o700 });
+    await writeFileAtomic(toldPath, now, 0o600);
+  }
+  return news;
 }
 
 /**
@@ -316,7 +332,7 @@ async function noteProjects(relay: string, projects: string): Promise<void> {
 
 /** 終わった会話のセッションファイルと印を消し、問いと文の受け渡しを閉じる */
 async function closeSession(relay: string, id: string): Promise<void> {
-  for (const path of [sessionPath(relay, id), workingPath(relay, id), backgroundPath(relay, id), statusPath(relay, id), thresholdsPath(relay, id), numbersOwedPath(relay, id), projectToldPath(relay, id)]) await rm(path, { force: true });
+  for (const path of [sessionPath(relay, id), workingPath(relay, id), backgroundPath(relay, id), statusPath(relay, id), thresholdsPath(relay, id), numbersOwedPath(relay, id), projectToldPath(relay, id), guideToldPath(relay, id)]) await rm(path, { force: true });
   await closeSessionQuestions(relay, id);
   await closeSessionMessages(relay, id);
 }

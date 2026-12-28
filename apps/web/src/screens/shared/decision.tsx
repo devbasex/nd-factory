@@ -200,10 +200,10 @@ export function useDecision(o: DecisionOptions): Decision {
   };
 }
 
-type StatusProps = { decision: Decision; state: "waiting" | "answered" | "canceled"; delivery: string | null; online: boolean };
+type StatusProps = { decision: Decision; state: "waiting" | "answered" | "canceled"; delivery: string | null; held: boolean; online: boolean };
 
-// 答えの状態の知らせ。確定待ち・確かめ直し・資料が変わった・待っていない・実行へ渡している
-export function DecisionStatus({ decision, state, delivery, online }: StatusProps) {
+// 答えの状態の知らせ。確定待ち・確かめ直し・資料が変わった・待っていない・実行へ渡している。held は、セッションの一時停止で再開まで待たせているか
+export function DecisionStatus({ decision, state, delivery, held, online }: StatusProps) {
   const { t } = useI18n();
   const [confirming, setConfirming] = useState(false);
   // 押した後に読み直して待っていなければ、資料の変化でなく「待っていない」を出す
@@ -219,7 +219,7 @@ export function DecisionStatus({ decision, state, delivery, online }: StatusProp
       )}
       {state === "answered" && (delivery === "pending" || delivery === "delivering") ? (
         <p className="nd-note" role="status">
-          {t("screens.decision.states.delivering")}
+          {t(held ? "screens.decision.states.held" : "screens.decision.states.delivering")}
         </p>
       ) : null}
       {decision.left === null ? null : (

@@ -11,7 +11,7 @@ const AT = "2026-01-02T00:00:00.000Z";
 const NOW = Date.parse(AT) + 1_000;
 const input = (n: number, state: string): LocalInput => ({ input_id: `inp_${n}`, question_id: null, answers: [`文 ${n}`], state, created_at: AT }) as unknown as LocalInput;
 const screenUnit = (text: string): DisplayUnit => ({ kind: "human", key: `u-${text}`, at: "2026-01-02T00:00:01.000Z", text, images: [], fromScreen: true, source: { lines: [0] } });
-const context = (over: Partial<SentContext> = {}): SentContext => ({ now: NOW, working: false, stopped: false, delayReason: "local.message.delay.waiting" as MessageKey, keys: new Map(), ...over });
+const context = (over: Partial<SentContext> = {}): SentContext => ({ now: NOW, working: false, stopped: false, held: false, delayReason: "local.message.delay.waiting" as MessageKey, keys: new Map(), ...over });
 const labels = (placed: ReturnType<typeof placeSent>) => placed.tail.map((row) => [row.text, row.mark.badge.labelKey, row.mark.note]);
 
 describe("placeSent", () => {

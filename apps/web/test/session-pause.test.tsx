@@ -1,18 +1,29 @@
 // @vitest-environment jsdom
+import approvalsGetDoc from "@nd-factory/contracts/generated/dummy/approvals.get.json";
+import { type LocalQuestion, localQuestionDigest } from "@nd-factory/contracts/local-question";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ListRow, RouteClient } from "../src/app/operations.ts";
+import type { FrameState, ListRow, RouteClient } from "../src/app/operations.ts";
+import { createI18n } from "../src/i18n/context.ts";
 import { withAttention } from "../src/screens/frame/bell-items.ts";
 import type { NamedSessionRow } from "../src/screens/local/group-sessions.ts";
+import { NO_KEPT_DRAFTS } from "../src/screens/local/kept-draft.ts";
+import { delayReasonOf } from "../src/screens/local/message-delay.ts";
+import { type QuestionAnswers, QuestionAnswer, QuestionAnswersContext } from "../src/screens/local/question-answer.tsx";
+import { QueueBand, QueuePanelBody, RunDetailBody } from "../src/screens/local/queue-panel.tsx";
+import type { QueueItem, SessionQueue } from "../src/screens/local/queue-view.ts";
+import { placeSent } from "../src/screens/local/sent-rows.ts";
 import { controlBlock, useSessionControl } from "../src/screens/local/session-control.tsx";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { LocalSessionHead } from "../src/screens/local/session-head.tsx";
-import { byMachine, type ListedSession, listSessions } from "../src/screens/local/session-list.ts";
+import { byMachine, frozenAtOf, type ListedSession, listSessions } from "../src/screens/local/session-list.ts";
 import { STATE_BADGES } from "../src/screens/local/session-nav.tsx";
+import { ApprovalBody, type OpenApproval } from "../src/screens/shared/approval-answer.tsx";
+import type { Approval } from "../src/screens/shared/approval-material.tsx";
 import { MARKS } from "../src/ui/status-badge.tsx";
 import { click, NOW, render, unmountAll } from "./support/render.tsx";
 import { clientOf, io, settle } from "./support/screen-io.ts";
 
-// セッションの一時停止と再開（#3007。docs/nd-factory/session-pause.md の「フロント」）。マシンの進みは、行を差し替えて描き直して表す
+// セッションの一時停止と再開（#3007・#3236。docs/nd-factory/session-pause.md の「フロント」と「文と答え」）。マシンの進みは、行を差し替えて描き直して表す
 
 type Row = Record<string, unknown>;
 type MachineRow = ListRow<"machines.list">;
@@ -160,5 +171,124 @@ describe("一覧と見出しの状態", () => {
   it("起動中の数に数えず、停止中のまとまりにも入れない", () => {
     const [own] = byMachine([machineOf()], listed({ state: "paused" }));
     expect([own!.active, own!.live.length, own!.stopped.length]).toEqual([0, 1, 0]);
+  });
+});
+
+describe("一時停止の間に送った文と答え（#3236）", () => {
+  const HELD = "再開すると渡します";
+  const { t } = createI18n("ja", "UTC", () => NOW);
+  const input = (state: string, over: Row = {}) => ({ input_id: "inp_1", question_id: null, answers: ["続きもお願い"], state, created_at: AT, ...over }) as never;
+
+  it.each(["pending", "claimed"])("送った文（%s）は会話の末尾に残り、送った直後から、応答の途中でも「再開すると渡します」と添える", (state) => {
+    const session = talkOf();
+    const rowOf = (held: boolean) => placeSent([], [input(state)], false, null, { now: NOW, working: true, stopped: false, held, delayReason: delayReasonOf({ machine: machineOf(), session, held }), keys: new Map() }).tail[0]!;
+    expect(rowOf(true).text).toBe("続きもお願い");
+    expect(t(rowOf(true).mark.note!)).toContain(HELD);
+    expect(t(rowOf(false).mark.note!)).not.toContain(HELD);
+  });
+
+  it("PC がオフラインなら、先に片付けることとして、オンラインになると渡すと出す", () => {
+    expect(t(delayReasonOf({ machine: machineOf({ state: "offline" }), session: talkOf(), held: true }))).toContain("オンラインになると渡します");
+  });
+
+  it("質問への回答に添える。渡し終えた回答には添えない", () => {
+    const questions: LocalQuestion[] = [{ question: "どちらにしますか", header: "", multiSelect: false, options: [{ label: "A", description: "" }] }] as never;
+    const id = `${localQuestionDigest(questions)}-${NOW}`;
+    const noteOf = (state: string, held: boolean) => {
+      const answers: QuestionAnswers = { openQuestions: [id], inputs: [input(state, { question_id: id, answers: ["A"] })], online: true, held, busy: false, send: () => {}, withdraw: () => {}, draft: null, kept: NO_KEPT_DRAFTS };
+      const { host } = render(<QuestionAnswersContext value={answers}><QuestionAnswer questions={questions}>問い</QuestionAnswer></QuestionAnswersContext>);
+      expect(host.textContent).toContain("A");
+      return host.querySelector('[data-part="answer-held"]')?.textContent ?? null;
+    };
+    expect(noteOf("pending", true)).toContain(HELD);
+    expect([noteOf("pending", false), noteOf("delivered", true)]).toEqual([null, null]);
+  });
+
+  describe("承認の回答", () => {
+    const FRAME: FrameState = { projectNames: new Map(), projectTeams: new Map(), teams: [], role: () => "unknown" };
+    const SAMPLE = (approvalsGetDoc as unknown as { normal: { item: Approval }[] }).normal.map(({ item }) => item).find(({ gate, place }) => gate !== "ask" && place !== null)!;
+    const shown = (state: string, delivery: string) => {
+      const approval = {
+        ...SAMPLE,
+        place: { ...SAMPLE.place!, machine_id: IDS.machine_id, container_id: IDS.session_id },
+        state: "answered",
+        delivery,
+        answer: { word: "approved", reason: null, option: null, step: null, answered_by_name: "acme", developer_mode: null, answered_at: AT },
+      } as unknown as Approval;
+      const decision = { submit: () => {}, locked: false, note: null, left: null, recheck: () => {}, startAnew: () => {}, sends: [], pending: null, withdraw: () => {} };
+      const open = { read: { kind: "rows", failedAt: null }, approval, decision } as unknown as OpenApproval;
+      return render(
+        <SessionFeedContext value={{ ...NO_FEED, containers: [containerOf({ state })] }}>
+          <ApprovalBody open={open} io={io} frame={FRAME} />
+        </SessionFeedContext>,
+      ).host;
+    };
+
+    it.each(["pausing", "paused", "unpausing"])("%s の間は、答えを残し、渡していると言わずに「再開すると渡します」と出す", (state) => {
+      const host = shown(state, "pending");
+      expect(host.querySelector("[data-answered]")?.textContent).toContain("承認");
+      expect(host.textContent).toContain(HELD);
+      expect(host.textContent).not.toContain("実行へ渡しています");
+    });
+
+    it("動いているセッションの回答と、渡し終えた回答には出さない", () => {
+      expect(shown("running", "pending").textContent).toContain("実行へ渡しています");
+      expect(shown("running", "pending").textContent).not.toContain(HELD);
+      expect(shown("paused", "delivered").textContent).not.toContain(HELD);
+    });
+  });
+});
+
+describe("一時停止中の進捗（#3236）", () => {
+  const HOUR = 60 * 60_000;
+  const minutesAgo = (n: number) => new Date(NOW - n * 60_000).toISOString();
+  const item = (over: Row): QueueItem => ({ kind: "issue", repo: "acme-app", name: "#1", result: "running", reason: null, title: "一覧を直す", position: null, waits: null, ...over }) as unknown as QueueItem;
+  const run = { repo: "acme-app", issue: 1, result: "running", step: "build", reason: null, pr: null, usd: 0, started_at: minutesAgo(12), updated_at: AT, steps: null };
+  const release = { kind: "release", name: "patch", title: null, github: "acme/acme-app", release_progress: { step: "wait_ci", version: "0.4.1", pr: null, started_at: minutesAgo(5) } };
+  const QUEUE = { status_version: "1", state: "running", concurrency: 2, running: 1, items: [item({}), item(release)], runs: [run] } as unknown as SessionQueue;
+  const frozenAt = frozenAtOf(containerOf({ state: "paused", paused_at: AT }), null);
+  const base = { queue: QUEUE, halted: false, search: "" };
+  const panel = (now: number, at: string | null) => render(<QueuePanelBody {...base} receivedAt={AT} now={now} frozenAt={at} />).host;
+  const elapsed = (host: HTMLElement) => ["row-elapsed", "release-elapsed"].map((part) => host.querySelector(`[data-part="${part}"]`)?.textContent);
+
+  it("値が止まった時刻は止めた時刻で、無ければ値を受けた時刻。凍らせている途中と、動いているか停止中のセッションには無い", () => {
+    const at = (over: Row) => frozenAtOf(containerOf(over), "2026-01-01T00:00:00.000Z");
+    expect([at({ state: "paused", paused_at: AT }), at({ state: "unpausing" })]).toEqual([AT, "2026-01-01T00:00:00.000Z"]);
+    expect(["pausing", "running", "stopped"].map((state) => at({ state, paused_at: AT }))).toEqual([null, null, null]);
+  });
+
+  it("帯とパネルと実行の詳細に、「一時停止中」と、止めた時点の値であることを出し、最後に読めた値を残す", () => {
+    const parts = [
+      render(<QueueBand {...base} session answers={null} onOpen={() => {}} frozenAt={frozenAt} />).host.querySelector('[data-group="frozen"]'),
+      panel(NOW, frozenAt).querySelector('[data-part="queue-frozen"]'),
+      render(<RunDetailBody {...base} repo="acme-app" name="#1" now={NOW} frozenAt={frozenAt} />).host.querySelector('[data-part="queue-frozen"]'),
+    ];
+    for (const part of parts) {
+      expect(part?.querySelector('.nd-badge[data-tone="paused"]')?.textContent).toContain("一時停止中");
+      expect(part?.textContent).toContain("止めた時点の値です");
+      expect(part?.textContent).not.toMatch(/停止中(?<!一時停止中)|失敗|切断/);
+    }
+    expect(panel(NOW, frozenAt).querySelector('[data-entry="acme-app/#1"]')?.textContent).toContain("一覧を直す");
+    expect(panel(NOW, null).querySelector('[data-part="queue-frozen"]')).toBeNull();
+  });
+
+  it("実行もリリースも、時間がたっても経過時間が増えない。動いている間は増える", () => {
+    expect(elapsed(panel(NOW + HOUR, frozenAt))).toEqual(["12 分", "開始から 5 分"]);
+    expect(elapsed(panel(NOW + HOUR, null))).toEqual(["1 時間", "開始から 1 時間"]);
+  });
+
+  it("実行の詳細の開始は、時間とともに進む「前」でなく時刻で出す", () => {
+    const started = (at: string | null) => render(<RunDetailBody {...base} repo="acme-app" name="#1" now={NOW} frozenAt={at} />).host.querySelector(`time[datetime="${run.started_at}"]`)?.textContent;
+    expect(started(null)).toContain("前");
+    expect(started(frozenAt)).not.toContain("前");
+  });
+
+  it.each([
+    ["ja", "送信を一時停止中", "一時停止中"],
+    ["en", "Sending paused", "Paused"],
+  ] as const)("PC が送信を一時停止しているときの案内（%s）は「%s」と言い、セッションの「%s」と分かれる", (locale, sending, session) => {
+    const { t } = createI18n(locale, "UTC", () => NOW);
+    for (const key of ["local.queue.own.problem.machine_offline", "local.queue.own.block.machine"] as const) expect(t(key)).toContain(sending);
+    expect(t("local.list.state.paused")).toBe(session);
   });
 });

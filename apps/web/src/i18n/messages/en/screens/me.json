@@ -105,7 +105,7 @@
           "beginner": "Guides you one step at a time and explains the terms",
           "standard": "Keeps the guidance short"
         },
-        "help": "You can do the same things in either mode, and change this at any time",
+        "help": "You can do the same things in either mode. What the AI writes changes from your next message. Change this at any time",
         "saved": "Guidance set to \"{{mode}}\"",
         "restored": "Guidance set back to \"{{mode}}\"",
         "disabled": "Guidance cannot be chosen right now"
