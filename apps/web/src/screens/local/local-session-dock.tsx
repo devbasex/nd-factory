@@ -74,7 +74,7 @@ function TalkComposer({ talk, state, statusLine, alert, activityLine }: DockProp
       movedAway={move === "moving" || move === "moved"}
       runningPath={state.running === null ? null : sessionPath(state.running)}
       now={now}
-      delayReason={delayReasonOf(machine, session)}
+      delayReason={delayReasonOf({ machine, session, held: talk.held })}
       preset={writing.preset}
       inputs={inputs}
       landed={writing.landed}

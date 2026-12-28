@@ -14,6 +14,7 @@
         "notWaiting": "This request is no longer waiting for an answer",
         "canceled": "Current state: canceled",
         "delivering": "Your answer was accepted. Passing it to the run",
+        "held": "Your answer was accepted. The session is paused. Delivered when you resume",
         "checking": "Checking whether it was confirmed",
         "notConfirmed": "Not confirmed. You can press again",
         "inProgress": "Still processing, or could not check whether it was confirmed",

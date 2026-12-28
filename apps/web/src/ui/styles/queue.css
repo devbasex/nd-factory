@@ -55,6 +55,12 @@
 .nd-queue-band > [data-group="standby"] > [data-part="standby-note"] {
   margin-inline-start: var(--space-2);
 }
+/* 一時停止中の知らせ（#3236）。狭い幅でも件数を押し出さないよう、縮めて省略する。全文は進捗のパネルで読む */
+.nd-queue-band > [data-group="frozen"] {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* 承認を読めない知らせ（#1608）。狭い幅でも件数を押し出さないよう、縮めて省略する。全文は進捗のパネルで読む */
 .nd-queue-band > [data-group="approvals-unreadable"] {
   min-inline-size: 0;

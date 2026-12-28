@@ -21,6 +21,8 @@ export type QuestionAnswers = {
   openQuestions: readonly string[];
   inputs: readonly LocalInput[];
   online: boolean;
+  /** セッションの一時停止で、答えを再開まで待たせているか */
+  held: boolean;
   busy: boolean;
   /** 送る。確定したら onSent を呼ぶ */
   send(questionId: string, answers: readonly string[], onSent?: () => void): void;
@@ -80,6 +82,11 @@ export function QuestionAnswer({ questions, children }: { questions: readonly Lo
           <p>
             <StatusBadge {...state} />
           </p>
+          {answers.held && (last.state === "pending" || last.state === "claimed") ? (
+            <p className="nd-note" data-part="answer-held">
+              {t("local.control.paused.held")}
+            </p>
+          ) : null}
           <p className="nd-plain">{last.answers.join("\n")}</p>
           {last.state === "pending" ? (
             <p>
