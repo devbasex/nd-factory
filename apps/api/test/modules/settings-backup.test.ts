@@ -1,8 +1,9 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
+import { accountGroupsCodec } from "@nd-factory/contracts/rows/account-groups";
 import { type NdfUserSettingsRow, ndfUserSettingsCodec } from "@nd-factory/contracts/rows/local";
 import { destinationCodec } from "@nd-factory/contracts/rows/notices";
 import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
-import { secretCodec, type SecretRow, secretValueCodec } from "@nd-factory/contracts/rows/secrets";
+import { type SecretRow, secretValueCodec, secretWriterOf } from "@nd-factory/contracts/rows/secrets";
 import { teamCodec } from "@nd-factory/contracts/rows/teams";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import { readSettingsBackup, SETTINGS_BACKUP_PATHS, type SettingsBackupFile } from "@nd-factory/contracts/settings-backup";
@@ -24,7 +25,8 @@ function setup() {
   const settings = (values: NdfUserSettingsRow["values"]) => table.seed("local", writeRow(ndfUserSettingsCodec, { ...base, user_id: OWNER, values, updated_at: AT }));
   const secret = (holder_id: string, name: string, over: Partial<SecretRow> = {}) => {
     const secret_id = `sec_${uuid((n += 1))}`;
-    table.seed("secrets", writeRow(secretCodec, { ...base, secret_id, holder_id, name, kind: "env", delivery: "ask", has_value: true, updated_by: MEMBER, updated_at: AT, ...over }));
+    const row = { ...base, secret_id, holder_id, name, kind: "env", delivery: "ask", has_value: true, updated_by: MEMBER, updated_at: AT, ...over } as unknown as SecretRow;
+    table.seed("secrets", writeRow(secretWriterOf(row), row));
     table.seed("secrets", writeRow(secretValueCodec, { ...base, schema_version: 2, secret_id, holder_id, ciphertext: new TextEncoder().encode("example-ciphertext") }));
   };
   const destination = (kind: "web_push" | "slack", over: object = {}) =>
@@ -99,6 +101,19 @@ describe("控えの中身", () => {
       { holder: "project", project_id: PRJ, name: "DB_PASSWORD", kind: "env", delivery: "ask" },
     ]);
     expect(all).not.toContain("本人の説明");
+  });
+
+  it("同じ名前の本人のシークレットは、アカウントグループの ID か any を付けて全部書く。初めのものには付けず、グループの名前は書かない", async () => {
+    const w = setup();
+    const group = `acg_${uuid(1)}`;
+    w.table.seed("users", writeRow(accountGroupsCodec, { ...base, user_id: OWNER, default_name: "acme-first", groups: [{ group_id: group, name: "acme-client" }] }));
+    w.secret(OWNER, "NPM_TOKEN", { project_ids: [], account_group: "any" });
+    w.secret(OWNER, "NPM_TOKEN", { project_ids: [], account_group: group });
+    w.secret(OWNER, "NPM_TOKEN", { project_ids: [] });
+    const { read, all } = await w.build();
+    const item = { holder: "user", name: "NPM_TOKEN", kind: "env", delivery: "ask", project_ids: [] };
+    expect(read("secrets")).toEqual([item, { ...item, account_group: group }, { ...item, account_group: "any" }]);
+    expect(all).not.toMatch(/acme-first|acme-client/);
   });
 });
 

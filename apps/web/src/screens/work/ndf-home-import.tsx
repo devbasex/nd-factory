@@ -156,8 +156,8 @@ function Differences({ backup, online, busy, onSubmit }: ChoiceProps) {
           <h4>{t("screens.work.import.secrets.title")}</h4>
           <p className="nd-note">{t("screens.work.import.secrets.lead")}</p>
           <ul>
-            {backup.secrets.map(({ index, name }) => (
-              <li key={index}>{name}</li>
+            {backup.secrets.map(({ index, name, account_group }) => (
+              <li key={index}>{account_group === "choose" ? t("screens.work.import.secrets.chooseGroup", { name }) : name}</li>
             ))}
           </ul>
           <Link className="nd-link-block" to={`${routePath("R14")}?item=secrets`}>
