@@ -243,14 +243,14 @@ describe("状態を出す部品", () => {
     expect(render(<ErrorNotice code="unknown" />).host.querySelector("button")).toBeNull();
   });
 
-  it("状態のバッジは 7 つの調子を、色のほかに形の印と文言で出す", () => {
-    expect(TONES).toHaveLength(7);
+  it("状態のバッジは 8 つの調子を、色のほかに形の印と文言で出す", () => {
+    expect(TONES).toHaveLength(8);
     const marks = TONES.map((tone) => {
       const { host } = render(<StatusBadge tone={tone} labelKey="pending.waiting" />);
       expect(host.textContent).toContain("オンラインになってから確定");
       return host.querySelector("[aria-hidden]")?.textContent;
     });
-    expect(new Set(marks).size).toBe(7);
+    expect(new Set(marks).size).toBe(8);
   });
 
   it("オフラインの帯は、つながっていて何も無ければ出ない", () => {

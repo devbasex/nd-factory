@@ -10,6 +10,8 @@ export const MARKS = {
   failed: "✕",
   neutral: "○",
   pending: "◌",
+  // 絵文字の形で出さない
+  paused: "⏸\uFE0E",
 } as const;
 
 export type Tone = keyof typeof MARKS;

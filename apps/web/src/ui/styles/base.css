@@ -176,6 +176,12 @@ textarea {
   color: var(--color-tone-pending-text);
   border: 1px dashed currentColor;
 }
+/* 停止中と見分けられるよう、色を分けて実線で囲む */
+.nd-badge[data-tone="paused"] {
+  background: var(--color-tone-neutral-bg);
+  color: var(--color-tone-neutral-text);
+  border: 1px solid currentColor;
+}
 /* 中身が変わっても幅の変わらない欄。幅の候補を data-longest に 1 行ずつ渡し、一番広い行に合わせる */
 .nd-steady {
   display: inline-grid;

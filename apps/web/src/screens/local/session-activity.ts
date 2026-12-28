@@ -31,7 +31,7 @@ export type ActivitySource = {
   online: boolean;
   machine: MachineRow | null;
   session: SessionRow;
-  // コンテナが止まっているか、準備の途中
+  // コンテナが止まっているか、準備の途中か、一時停止中
   stopped: boolean;
   // この会話に当たるキュー。フロントから始めたセッションの今の会話でなければ null
   queue: SessionQueue | null;

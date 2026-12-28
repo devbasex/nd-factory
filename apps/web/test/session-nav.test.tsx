@@ -321,6 +321,16 @@ describe("枠のセッションの一覧", () => {
       expect(groups).toEqual([[null, "ID S12 をコピー"], ["表示", "サイドバーに固定"], ["セッション", "名前を変更", "再起動", "停止", "強制モード"], [null, "削除"]]);
     });
 
+    it("一時停止中の行は「一時停止中」と出し、「⋯」に停止中からの再開でなく一時停止からの再開を出す。戻す途中は「再開しています」と出す（#3007）", async () => {
+      const paused = show({ sessions: [talk], containers: [held({ state: "paused", paused_at: AT })], writer: true });
+      await until(() => expect(groups(paused.host).map(([state]) => state)).toEqual(["paused"]));
+      expect(paused.host.querySelector('[data-group="paused"]')!.textContent).toContain("一時停止中");
+      click(row(paused.host).querySelector(".nd-session-menu button"));
+      expect([...row(paused.host).querySelectorAll("[data-control]")].map((item) => [item.getAttribute("data-control"), item.textContent])).toEqual([["unpause", "再開"], ["stop", "停止"], ["delete", "削除"]]);
+      const { host } = show({ sessions: [talk], containers: [held({ state: "unpausing", paused_at: AT })] });
+      await until(() => expect(row(host).querySelector('[data-part="container-state"]')?.textContent).toBe("再開しています"));
+    });
+
     it("再起動の途中の行は、強制への切り替えを、再起動をやめる「停止」より先に出す（#1908）", async () => {
       const { host } = show({ sessions: [talk], containers: [held({ state: "stopping", step: "settle", restarting: true })], writer: true });
       await until(() => expect(row(host).querySelector(".nd-session-menu button")).not.toBeNull());
