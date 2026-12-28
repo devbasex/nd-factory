@@ -12,7 +12,7 @@ import { sessionPlugins } from "../../src/modules/local/containers.ts";
 import { createGithubApp } from "../../src/modules/projects/github-app.ts";
 import { delegation, human, id, INC, MCH, mission, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, type Result, T0, TEAM, uuid, world } from "./world.ts";
 
-// plugins.list・plugins.create・plugins.update・plugins.delete（docs/nd-factory/plugins.md の「API と記録」「委任の範囲」「読めるリポジトリ」「名前の重なり」）。
+// plugin_catalog.get・plugins.list・plugins.create・plugins.update・plugins.delete（docs/nd-factory/plugins.md の「API と記録」「委任の範囲」「読めるリポジトリ」「名前の重なり」）。
 // 振り分けと本物のハンドラーと GitHub の読み手を、偽の GitHub の応答の上で動かし、session_plugins の中身まで通して見る
 
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs1", format: "pem" } });
@@ -58,6 +58,44 @@ const REPOS: Record<string, Repo> = {
       [NEXT]: { ...under("skills/release-notes", manifest("ndf")) },
     },
   },
+  "acme-open/catalog": {
+    isPublic: true,
+    commits: {
+      [SHA]: { "skills/old/SKILL.md": "x" },
+      [NEXT]: {
+        "README.md": "x",
+        ...under("plugins/remote", {
+          ...manifest("remote", { skills: "./skills" }),
+          "skills/inside/SKILL.md": "x",
+          ".mcp.json": JSON.stringify({
+            mcpServers: {
+              one: { type: "http", url: "https://user:acme-secret-value@MCP.example.com:8443/v1?key=acme-secret-value", headers: { Authorization: "Bearer ${REMOTE_TOKEN}", "X-Plain": "acme-secret-value" } },
+              two: { type: "http", url: "${REMOTE_BASE:-https://default.example.com}/mcp" },
+              three: { type: "http", url: "https://${REMOTE_HOST}/mcp" },
+              // Claude Code が読む URL の決まりでは、\\ も区切りで、つなぐ先は real.example.com
+              five: { type: "http", url: "https://real.example.com\\@fake.example.com/mcp" },
+              four: { command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/server.js"], env: { KEY: "${LOCAL_KEY}", HOME: "${HOME}" } },
+            },
+          }),
+        }),
+        // 実在のプラグインと同じ、起動のたびに自分のフォルダへ依存を入れる形
+        ...under("plugins/installs", {
+          ...manifest("installs", { mcpServers: { chat: { command: "bun", args: ["run", "--cwd", "${CLAUDE_PLUGIN_ROOT}", "--silent", "start"] } } }),
+          "package.json": JSON.stringify({ scripts: { start: "bun install --no-summary && bun server.ts" } }),
+        }),
+        ...under("plugins/installs-directly", manifest("installs-directly", { mcpServers: { chat: { command: "sh", args: ["-c", "cd ${CLAUDE_PLUGIN_ROOT} && npm ci && node server.js"] } } })),
+        // データの置き場へ入れるものと、まとめ済みのものは動く
+        ...under("plugins/installs-to-data", manifest("installs-to-data", { mcpServers: { chat: { command: "sh", args: ["-c", "cd ${CLAUDE_PLUGIN_DATA} && npm install && node ${CLAUDE_PLUGIN_ROOT}/server.js"] } } })),
+        ...under("plugins/bundled", { ...manifest("bundled", { mcpServers: { chat: { command: "bun", args: ["${CLAUDE_PLUGIN_ROOT}/dist.js"] } } }), "package.json": JSON.stringify({ scripts: { setup: "bun install" }, dependencies: { zod: "1" } }) }),
+        ...under("plugins/asks", manifest("asks", { userConfig: { api_token: { type: "string", title: "t", description: "d", required: true, sensitive: true } } })),
+        ...under("plugins/asks-optional", manifest("asks-optional", { userConfig: { api_token: { type: "string", title: "t", description: "d", sensitive: true } } })),
+        ...under("plugins/nameless", manifest("Not A Name")),
+        ...under("plugins/ours", manifest("ndf")),
+        "skills/release-notes/SKILL.md": "x",
+      },
+    },
+  },
+  "acme-open/many": { isPublic: true, commits: { [SHA]: Object.fromEntries(Array.from({ length: 53 }, (_, n) => [`skills/s${String(n).padStart(2, "0")}/SKILL.md`, "x"])) } },
   "acme-open/linked": { isPublic: true, links: ["hooks"], commits: { [SHA]: { ...manifest("linked"), hooks: "../elsewhere" } } },
   "acme/mine": { isPublic: false, commits: { [SHA]: manifest("mine"), [NEXT]: manifest("mine") } },
   "acme/theirs": { isPublic: false, commits: { [SHA]: manifest("theirs") } },
@@ -97,7 +135,7 @@ function fakeGithub() {
     reads.push({ path: pathname, token });
     const repo = REPOS[name];
     if (repo === undefined || state.gone.has(name) || (!repo.isPublic && !(scopes.get(token ?? "") ?? []).includes(name))) return missing();
-    if (rest === "") return Response.json({ full_name: name, private: !repo.isPublic, visibility: repo.isPublic ? "public" : "private" });
+    if (rest === "") return Response.json({ full_name: name, private: !repo.isPublic, visibility: repo.isPublic ? "public" : "private", default_branch: "feature/main" });
     const commit = /^\/git\/commits\/(\w+)$/.exec(rest)?.[1];
     if (commit !== undefined) {
       const files = repo.commits[commit];
@@ -106,6 +144,8 @@ function fakeGithub() {
       trees.set(tree, { files, links: repo.links ?? [] });
       return Response.json({ sha: commit, tree: { sha: tree } });
     }
+    // 今の先頭は、最後のコミット
+    if (rest === "/branches/feature%2Fmain") return Response.json({ commit: { sha: Object.keys(repo.commits).at(-1) } });
     const tree = trees.get(/^\/git\/trees\/(\w+)$/.exec(rest)?.[1] ?? "");
     if (tree !== undefined) {
       for (const text of Object.values(tree.files)) blobs.set(oidOf(text), text);
@@ -147,6 +187,7 @@ function setup({ on = true }: { on?: boolean } = {}) {
     expect(result).toMatchObject({ ok: true });
     return { plugin_id: String(result.item["plugin_id"]), version: 1 };
   };
+  const look = (who: Principal, repository: string, path = "", commit_sha?: string) => w.read(who, "plugin_catalog.get", { repository, path, ...(commit_sha === undefined ? {} : { commit_sha }) });
   const list = async (who: Principal = ME) => (await w.read(who, "plugins.list", {})).items;
   const update = (who: Principal, item: object) => w.read(who, "plugins.update", item);
   const remove = (who: Principal, plugin_id: string) => w.read(who, "plugins.delete", { plugin_id });
@@ -154,7 +195,7 @@ function setup({ on = true }: { on?: boolean } = {}) {
   // セッションの番号ごとの、ハートビートが渡すプラグインの名前
   const given = async () => Object.fromEntries((await sessionPlugins(w.db, { machineId: MCH, userId: OWNER })).map(({ session_id, plugins }) => [session_id, plugins.map((p) => p.name)]));
   const audits = (operation: string) => w.table.rows("audit").filter((row) => row["operation"] === operation && row["item_index"] !== undefined);
-  return { w, hub, lines, add, added, list, update, remove, rows, given, audits };
+  return { w, hub, lines, add, added, look, list, update, remove, rows, given, audits };
 }
 
 describe("本人の選択", () => {
@@ -347,6 +388,95 @@ describe("読めるリポジトリ", () => {
   });
 });
 
+describe("追加の前に見せる中身", () => {
+  type Found = { path: string; name: string | null; problem: string | null };
+  const foldersOf = (answer: unknown) => (answer as { item: { plugins: Found[] } }).item.plugins;
+
+  it("SHA を省くと今の先頭のコミットに決め、プラグインと Skill のフォルダを返す。プラグインの中の Skill は、別に出さない", async () => {
+    const at = setup();
+    const answer = await at.look(ME, "acme-open/catalog");
+    expect(answer).toMatchObject({ ok: true, item: { repository: "acme-open/catalog", commit_sha: NEXT, omitted: 0 } });
+    expect(foldersOf(answer).map(({ path, name, problem }) => [path, name, problem])).toEqual([
+      ["plugins/asks", "asks", "plugin_needs_secret_setting"],
+      ["plugins/asks-optional", "asks-optional", null],
+      ["plugins/bundled", "bundled", null],
+      ["plugins/installs", "installs", "plugin_needs_writable_folder"],
+      ["plugins/installs-directly", "installs-directly", "plugin_needs_writable_folder"],
+      ["plugins/installs-to-data", "installs-to-data", null],
+      ["plugins/nameless", null, "plugin_invalid"],
+      ["plugins/ours", "ndf", "reserved_name"],
+      ["plugins/remote", "remote", null],
+      ["skills/release-notes", "release-notes", null],
+    ]);
+    // 見るだけでは、選択を足さない
+    expect(at.rows()).toEqual([]);
+  });
+
+  it("SHA を渡すと、そのコミットを読む。パスを渡すと、その下だけを返す", async () => {
+    const at = setup();
+    expect(foldersOf(await at.look(ME, "acme-open/catalog", "", SHA))).toMatchObject([{ path: "skills/old", kind: "skill", contents: [{ kind: "skill", name: "old" }] }]);
+    expect(foldersOf(await at.look(ME, "acme-open/catalog", "skills"))).toMatchObject([{ path: "skills/release-notes" }]);
+    expect(foldersOf(await at.look(ME, "acme-open/catalog", "plugins/remote"))).toMatchObject([{ path: "plugins/remote" }]);
+  });
+
+  it("使うシークレットの名前と、つなぐ先のホストを返し、設定に書かれた値は、応答にもログにも出さない", async () => {
+    const at = setup();
+    const answer = await at.look(ME, "acme-open/catalog", "plugins/remote");
+    expect(foldersOf(answer)).toMatchObject([{ secret_names: ["LOCAL_KEY", "REMOTE_BASE", "REMOTE_HOST", "REMOTE_TOKEN"], mcp_hosts: ["${REMOTE_HOST}", "default.example.com", "mcp.example.com", "real.example.com"] }]);
+    expect(JSON.stringify([answer, at.lines])).not.toContain("acme-secret-value");
+  });
+
+  it("見せたパスと SHA で足すと、同じ名前と中身で入る", async () => {
+    const at = setup();
+    const { item } = (await at.look(ME, "acme-open/tools")) as unknown as { item: { commit_sha: string; plugins: (Found & { contents: unknown })[] } };
+    await at.add(ME, "acme-open/tools", item.plugins[0]!.path, item.commit_sha);
+    expect(await at.list()).toMatchObject([{ name: item.plugins[0]!.name, contents: item.plugins[0]!.contents, commit_sha: NEXT }]);
+  });
+
+  it.each([
+    ["plugins/installs", "plugin_needs_writable_folder"],
+    ["plugins/asks", "plugin_needs_secret_setting"],
+  ])("動かないと分かった形は、足すときも断る: %s", async (path, reason) => {
+    const at = setup();
+    expect(await at.add(ME, "acme-open/catalog", path, NEXT)).toEqual(refusal(409, reason));
+    expect(at.rows()).toEqual([]);
+  });
+
+  it("50 件を超えるフォルダは、出していない数を返す", async () => {
+    const answer = await setup().look(ME, "acme-open/many");
+    expect(foldersOf(answer)).toHaveLength(50);
+    expect(answer).toMatchObject({ item: { omitted: 3 } });
+  });
+
+  it.each([
+    ["path の下に plugin.json も SKILL.md も無い", "nowhere", undefined],
+    ["その SHA が無い", "", "c".repeat(40)],
+  ])("409 plugin_invalid で断る: %s", async (_name, path, sha) => {
+    expect(await setup().look(ME, "acme-open/catalog", path, sha)).toEqual(refusal(409, "plugin_invalid"));
+  });
+
+  it("読めないリポジトリは、存在しないリポジトリと同じ 404 で断る。委任は、委任の範囲のものだけを読める", async () => {
+    const at = setup();
+    const reader = agentOf([PRJ], "read");
+    const answers = [
+      ...(await Promise.all(["acme/theirs", "acme/unallowed", "acme/absent", "nobody/absent"].map((repository) => at.look(ME, repository)))),
+      ...(await Promise.all(["acme/mine", "acme/hidden", "acme/absent"].map((repository) => at.look(reader, repository)))),
+    ];
+    expect(answers).toEqual(answers.map(() => refusal(404, "not_found")));
+    expect(at.hub.minted.flatMap((m) => m.repositories)).not.toContain("theirs");
+    expect(foldersOf(await at.look(ME, "acme/mine"))).toMatchObject([{ path: "", name: "mine" }]);
+    expect(foldersOf(await at.look(reader, "acme/api"))).toMatchObject([{ path: "", name: "in-project" }]);
+    // 断った要求の記録に、読めないリポジトリの名前を残さない
+    expect(JSON.stringify(at.w.table.rows("audit"))).not.toMatch(/theirs|unallowed|hidden/);
+  });
+
+  it("GitHub の呼び出しの上限に当たれば、503 で断る", async () => {
+    const at = setup();
+    at.hub.state.limited = true;
+    expect(await at.look(ME, "acme-open/tools")).toEqual(refusal(503, "github_rate_limited"));
+  });
+});
+
 describe("委任の範囲", () => {
   // 範囲の外のプロジェクトがあることを示す文字
   const leaks = [HIDDEN_PRJ, "acme-hidden", "acme/hidden"];
@@ -475,7 +605,7 @@ it("フィーチャートグル plugins が Off の間は、どの操作も 404 
   const off = setup({ on: false });
   for (const row of at.rows()) off.w.table.seed("users", row as never);
   const before = structuredClone(off.rows());
-  const answers = [await off.w.read(ME, "plugins.list", {}), await off.add(ME, "acme-open/skills", "copy"), await off.update(ME, { plugin_id, version: 1, enabled: false }), await off.remove(ME, plugin_id)];
+  const answers = [await off.look(ME, "acme-open/tools"), await off.w.read(ME, "plugins.list", {}), await off.add(ME, "acme-open/skills", "copy"), await off.update(ME, { plugin_id, version: 1, enabled: false }), await off.remove(ME, plugin_id)];
   expect(answers).toEqual(answers.map(() => refusal(404, "feature_disabled")));
   expect(off.rows()).toEqual(before);
 });

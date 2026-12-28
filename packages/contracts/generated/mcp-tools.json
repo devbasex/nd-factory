@@ -1230,6 +1230,452 @@
 },
 
 {
+"name": "plugin_catalog.get",
+"description": "get plugin_catalog",
+"inputSchema": {
+"type": "object",
+"properties": {
+"items": {
+"type": "array",
+"minItems": 1,
+"maxItems": 100,
+"items": {
+"type": "object",
+"properties": {
+"repository": {
+"type": "string",
+"pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+},
+"path": {
+"type": "string",
+"maxLength": 500,
+"pattern": "^(?:(?!\\.{1,2}(?:\\/|$))[^/\\\\\\p{Cc}]+(?:\\/(?!\\.{1,2}(?:\\/|$))[^/\\\\\\p{Cc}]+)*)?$"
+},
+"commit_sha": {
+"type": "string",
+"pattern": "^[0-9a-f]{40}$"
+}
+},
+"required": [
+"repository",
+"path"
+],
+"additionalProperties": false
+}
+}
+},
+"required": [
+"items"
+]
+},
+"outputSchema": {
+"type": "array",
+"items": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": true
+},
+"item": {
+"type": "object",
+"properties": {
+"repository": {
+"type": "string",
+"pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+},
+"commit_sha": {
+"type": "string",
+"pattern": "^[0-9a-f]{40}$"
+},
+"plugins": {
+"maxItems": 50,
+"type": "array",
+"items": {
+"type": "object",
+"properties": {
+"path": {
+"type": "string",
+"maxLength": 500,
+"pattern": "^(?:(?!\\.{1,2}(?:\\/|$))[^/\\\\\\p{Cc}]+(?:\\/(?!\\.{1,2}(?:\\/|$))[^/\\\\\\p{Cc}]+)*)?$"
+},
+"name": {
+"anyOf": [
+{
+"type": "string",
+"maxLength": 64,
+"pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+},
+{
+"type": "null"
+}
+]
+},
+"kind": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"plugin",
+"skill"
+]
+},
+{
+"type": "null"
+}
+]
+},
+"contents": {
+"maxItems": 500,
+"type": "array",
+"items": {
+"type": "object",
+"properties": {
+"kind": {
+"type": "string",
+"enum": [
+"skill",
+"command",
+"agent",
+"hook",
+"mcp_server",
+"lsp_server",
+"monitor",
+"mod",
+"executable"
+]
+},
+"name": {
+"type": "string",
+"minLength": 1,
+"maxLength": 200
+}
+},
+"required": [
+"kind",
+"name"
+],
+"additionalProperties": false
+}
+},
+"secret_names": {
+"maxItems": 500,
+"type": "array",
+"items": {
+"type": "string",
+"maxLength": 128,
+"pattern": "^[A-Z_][A-Z0-9_]*$"
+}
+},
+"mcp_hosts": {
+"maxItems": 500,
+"type": "array",
+"items": {
+"type": "string",
+"minLength": 1,
+"maxLength": 200
+}
+},
+"problem": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"plugin_invalid",
+"plugin_too_large",
+"reserved_name",
+"plugin_needs_writable_folder",
+"plugin_needs_secret_setting"
+]
+},
+{
+"type": "null"
+}
+]
+}
+},
+"required": [
+"path",
+"name",
+"kind",
+"contents",
+"secret_names",
+"mcp_hosts",
+"problem"
+],
+"additionalProperties": false
+}
+},
+"omitted": {
+"type": "integer",
+"minimum": 0,
+"maximum": 9007199254740991
+}
+},
+"required": [
+"repository",
+"commit_sha",
+"plugins",
+"omitted"
+],
+"additionalProperties": false
+}
+},
+"required": [
+"ok",
+"item"
+],
+"additionalProperties": false
+},
+{
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 400
+},
+"reason": {
+"type": "string",
+"const": "item_invalid"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "not_found"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 403
+},
+"reason": {
+"type": "string",
+"const": "role_insufficient"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "feature_disabled"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "github_app_unconfigured"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 503
+},
+"reason": {
+"type": "string",
+"const": "github_rate_limited"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "plugin_invalid"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "plugin_too_large"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+}
+]
+}
+]
+}
+},
+"annotations": {
+"readOnlyHint": true,
+"idempotentHint": false,
+"destructiveHint": false
+}
+},
+
+{
 "name": "plugins.list",
 "description": "list plugins",
 "inputSchema": {
@@ -1625,6 +2071,7 @@
 
 "outputSchema": {
 "type": "array",
+
 "items": {
 "oneOf": [
 {
@@ -1671,6 +2118,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "oneOf": [
 {
@@ -2121,6 +2569,64 @@
 },
 "reason": {
 "type": "string",
+"const": "plugin_needs_writable_folder"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "plugin_needs_secret_setting"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
 "const": "name_taken"
 },
 "fields": {
@@ -2152,7 +2658,9 @@
 
 {
 "name": "plugins.update",
+
 "description": "update plugins",
+
 "inputSchema": {
 "type": "object",
 "properties": {
@@ -2213,6 +2721,7 @@
 "items"
 ]
 },
+
 "outputSchema": {
 "type": "array",
 "items": {
@@ -2624,6 +3133,64 @@
 },
 "reason": {
 "type": "string",
+"const": "plugin_needs_writable_folder"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "plugin_needs_secret_setting"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
 "const": "name_taken"
 },
 "fields": {
@@ -2645,6 +3212,7 @@
 ]
 }
 },
+
 "annotations": {
 "readOnlyHint": false,
 "idempotentHint": false,
