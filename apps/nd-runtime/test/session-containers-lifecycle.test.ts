@@ -1,3 +1,4 @@
+import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { guardDocker } from "../src/storage-recovery.ts";
@@ -411,4 +412,28 @@ describe("始める・停止・再開・削除", () => {
     expect([...reports, ...m.reports()].filter((r) => r.kind !== "step")).toEqual([{ ...DONE, generation: 2, kind: "stopped" }]);
     expect(docker.containers.has(NAMES.container)).toBe(false);
   });
+});
+
+it("指示の手順は、どれも決めた操作だけで Docker に触れる。直に打つのは、値を伏せるために渡したシークレットを読み直すときだけ（#2919）", async () => {
+  const docker = fakeDocker();
+  const direct: string[][] = [];
+  const recorder: CommandRunner = async (args, opts) => {
+    direct.push([...args]);
+    return await docker.runner(args, opts);
+  };
+  const over = { docker: recorder, operationDocker: docker.runner, receiveHandoff: async () => ({ repository: "acme/web", name: "a.md", body: "引継ぎ" }) };
+  const m = manager(docker, over);
+  docker.scripts["clone"] = ok("docker: yes\n");
+  const kinds: string[] = [];
+  const steps: Partial<SessionInstruction>[] = [{ kind: "start", handoff: true }, { kind: "pause" }, { kind: "unpause" }, { kind: "run", issue: 1 }, { kind: "stop" }, { kind: "start" }, { kind: "delete" }];
+  for (const [i, step] of steps.entries()) kinds.push(...(await process(m, instruction({ ...step, generation: i + 1 }))).map(({ kind }) => kind));
+  expect(kinds).toEqual(["running", "paused", "running", "run_started", "stopped", "running", "deleted"]);
+  expect(docker.inputs.some(({ input }) => input === "引継ぎ")).toBe(true);
+  expect(direct).toEqual([]);
+
+  // 起こし直した後の失敗。渡した値を、コンテナの置き場から読み直す
+  await process(m, instruction({ generation: 10 }));
+  docker.scripts["run"] = bad(1, "失敗");
+  expect(await process(manager(docker, over), instruction({ kind: "run", issue: 1, generation: 11 }))).toMatchObject([{ kind: "failed" }]);
+  expect(direct).toEqual([["exec", NAMES.container, "sh", "-c", expect.stringContaining("cat ")]]);
 });

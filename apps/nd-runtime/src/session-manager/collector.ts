@@ -1,31 +1,31 @@
-import { RELAY_ROOT } from "../collect.ts";
+import { collectorFound } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { COLLECTOR_IMAGE } from "../session-image.ts";
-import { exitCodeOf, FORMER_COLLECTOR_IMAGE, LONG_MS, RELAY_VOLUME, SessionFailure, textOf, volume } from "../session-containers.ts";
-import { type ManagerDeps, missing, type SessionHost } from "./host.ts";
+import { exitCodeOf, FORMER_COLLECTOR_IMAGE } from "../session-containers.ts";
+import { type ManagerDeps, type SessionHost } from "./host.ts";
 
 // 会話ログの収集コンテナ（docs/operations/nd-runtime-setup.md）
 
 /** 収集コンテナ */
-export function createCollector(deps: ManagerDeps, { run, must, launch, pullLatest }: SessionHost) {
+export function createCollector(deps: ManagerDeps, { run, ask, operate, mustOperate, findImage }: SessionHost) {
 
 
   /** 収集コンテナを用意する。nd ランタイムが作った収集コンテナが、取った最新と違うイメージなら作り直す（収集は、置いた配布物が消えても置き直す） */
   const ensureCollector = async (): Promise<void> => {
     if (deps.collectorReplaced?.() === true) return;
-    const { collectorName: name } = deps;
-    const latest = await pullLatest(COLLECTOR_IMAGE, "collector_image_not_pulled");
-    const state = await run(["container", "inspect", "--format", "{{.State.Running}} {{.Image}} {{.Config.Image}}", name]);
-    if (state.code === 0) {
-      const [running, image, from] = state.stdout.trim().split(" ");
-      const outdated = latest !== null && image !== undefined && image !== latest && (from === COLLECTOR_IMAGE || from === FORMER_COLLECTOR_IMAGE);
+    const pulled = await operate({ name: "collector_image_pull" });
+    if (pulled.code !== 0) deps.onProblem("collector_image_not_pulled", exitCodeOf(pulled));
+    // 取れなければ、手元にあるもので続ける
+    const latest = await findImage("collector");
+    const found = await ask(collectorFound, { name: "collector_find" });
+    if (found !== null) {
+      const outdated = latest !== null && found.image_id !== latest.id && found.own_image;
       if (!outdated) {
-        if (running !== "true") await must("container_failed", ["start", name]);
+        if (!found.running) await mustOperate("container_failed", { name: "collector_start" });
         return;
       }
-      await must("container_failed", ["rm", "--force", name]);
-    } else if (!missing(state)) throw new SessionFailure("docker_unavailable", textOf(state));
-    const made = await launch(["run", "--detach", "--name", name, "--restart", "no", "--network", "none", ...volume(RELAY_VOLUME, RELAY_ROOT), COLLECTOR_IMAGE, "sh", "-c", `chmod 1777 ${RELAY_ROOT} && mkdir -p /opt/nd-runtime && exec sleep infinity`], LONG_MS);
-    if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
+      await mustOperate("container_failed", { name: "collector_remove" });
+    }
+    await mustOperate("container_failed", { name: "collector_create" });
   };
 
   /** 収集コンテナを消す。利用者が別のイメージで作ったものは残す */

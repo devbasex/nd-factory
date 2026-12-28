@@ -1,9 +1,8 @@
 import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
-import { readDockerMemory } from "../concurrency.ts";
-import { SIDECAR_DOCKER_CONFIG_VERSION, SIDECAR_IMAGE } from "../session-image.ts";
-import { exitCodeOf, LABEL, missionBranchOf, SessionFailure, sessionNames, sidecarMemory, textOf } from "../session-containers.ts";
+import { SIDECAR_DOCKER_CONFIG_VERSION } from "../session-image.ts";
+import { exitCodeOf, LABEL, missionBranchOf, SessionFailure, sessionNames, textOf } from "../session-containers.ts";
 import { lacksDefaultIds } from "../sidecar-ids.ts";
-import { commandResult, type ManagerDeps, type Names, type SessionHost } from "./host.ts";
+import { commandResult, type ManagerDeps, type SessionHost } from "./host.ts";
 import type { SecretPlacer } from "./secrets.ts";
 
 // Docker のサイドカー（docs/nd-factory/detail/session-containers.md の「セッションのコンテナ」）。起こし、メモリの上限を合わせ、メモリ不足の強制終了を数える
@@ -14,8 +13,8 @@ const MEMORY_EVENTS = "/sys/fs/cgroup/memory.events";
 const SIDECAR_TRIES = 60;
 /** サイドカー */
 export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }: Pick<SecretPlacer, "masked">) {
-  const { docker, machineId, signal, wait } = deps;
-  const { run, ask, operate, mustOperate, inspectContainer, patrolFailed, imageId } = host;
+  const { machineId, wait } = deps;
+  const { run, ask, operate, mustOperate, findPart, findImage, runStep, patrolFailed } = host;
   /** サイドカーのメモリの上限を今の値に合わせたセッション */
   const memoryFitted = new Set<string>();
   /** 最後に数えた、サイドカーのメモリ不足の強制終了の数 */
@@ -30,12 +29,11 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }:
   };
 
   /** 今あるサイドカーのメモリの上限を、作り直さずに合わせる。Docker が使えるメモリを読めなければ変えない（上げた上限を、動いている間に 4 GB へ戻さない） */
-  const fitSidecarMemory = async (sessionId: string, current: number): Promise<void> => {
-    const dockerMemory = await readDockerMemory(docker, signal);
-    if (dockerMemory === null) return;
-    const fitted = current === sidecarMemory(dockerMemory) || (await ask(commandResult.nullable(), { name: "sidecar_memory_fit", session_id: sessionId }))?.code;
-    if (fitted === true || fitted === 0) memoryFitted.add(sessionId);
-    else if (fitted !== undefined) await patrolFailed(sessionId, "session_sidecar_memory_not_updated", { code: fitted });
+  const fitSidecarMemory = async (sessionId: string): Promise<void> => {
+    const fitted = await ask(commandResult.nullable(), { name: "sidecar_memory_fit", session_id: sessionId });
+    if (fitted === null) return;
+    if (fitted.code === 0) memoryFitted.add(sessionId);
+    else await patrolFailed(sessionId, "session_sidecar_memory_not_updated", fitted);
   };
 
   const countMemoryKills = async (sidecar: string, sessionId: string): Promise<void> => {
@@ -52,23 +50,22 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }:
   const checkSidecar = async (sessionId: string): Promise<void> => {
     const { sidecar } = sessionNames(sessionId, machineId);
     if (!memoryFitted.has(sessionId)) {
-      const found = await inspectContainer(sidecar, sessionId);
-      if (found !== null) await fitSidecarMemory(sessionId, found.memory);
+      if ((await findPart(sessionId, "sidecar")) !== null) await fitSidecarMemory(sessionId);
     }
     await countMemoryKills(sidecar, sessionId);
   };
 
-  const ensureSidecar = async (names: Names, sessionId: string, narrow: boolean): Promise<void> => {
+  const ensureSidecar = async (sessionId: string, narrow: boolean): Promise<void> => {
     const pulled = await operate({ name: "sidecar_image_pull" });
     if (pulled.code !== 0) deps.onProblem("session_sidecar_image_not_pulled", { session_id: sessionId, ...exitCodeOf(pulled) });
-    const latest = await imageId(SIDECAR_IMAGE);
-    let found = await inspectContainer(names.sidecar, sessionId);
+    const latest = await findImage("sidecar");
+    let found = await findPart(sessionId, "sidecar");
     // 止まっているサイドカーが前のイメージか、ビルドキャッシュの上限の設定の前に作ったものなら、作り直す。中で取ったイメージは別のボリューム（names.images）にあるので残る
-    if (found !== null && !found.running && ((latest !== null && found.image !== latest) || found.dockerConfig !== SIDECAR_DOCKER_CONFIG_VERSION)) {
+    if (found !== null && !found.running && ((latest !== null && found.image !== latest.id) || found.dockerConfig !== SIDECAR_DOCKER_CONFIG_VERSION)) {
       await mustOperate("container_failed", { name: "session_part_remove", session_id: sessionId, part: "sidecar" });
       found = null;
     }
-    if (found !== null) await fitSidecarMemory(sessionId, found.memory);
+    if (found !== null) await fitSidecarMemory(sessionId);
     else await mustOperate("container_failed", { name: "sidecar_create", session_id: sessionId });
     if (found?.running !== true) {
       // 設定は作業場所に置くので、起こすたびに置き直す（セッションの中から変えられても、次の起動で戻る）
@@ -79,10 +76,10 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }:
       memoryKills.set(sessionId, 0);
     }
     for (let tries = 0; ; tries += 1) {
-      const answered = await run(["exec", names.container, "docker", "version"]);
+      const answered = await runStep(sessionId, { kind: "docker_answers" });
       if (answered.code === 0) return;
       // 起動に失敗して終わったサイドカーは、待っても応えない
-      if (tries >= SIDECAR_TRIES || (await inspectContainer(names.sidecar, sessionId))?.running !== true) throw new SessionFailure("container_failed", textOf(await run(["logs", "--tail", "20", names.sidecar])), answered.code);
+      if (tries >= SIDECAR_TRIES || (await findPart(sessionId, "sidecar"))?.running !== true) throw new SessionFailure("container_failed", textOf(await operate({ name: "sidecar_log_read", session_id: sessionId })), answered.code);
       await wait(1_000);
     }
   };
@@ -91,11 +88,11 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }:
    * サイドカーを起こす。ミッションのセッションは Docker を使わない会話もできるので、起こせなければ理由を返して Docker の無いまま始める。
    * Docker を使うリポジトリの開発のセッションは、失敗にする
    */
-  const startSidecar = async (i: SessionInstruction, names: Names): Promise<string | undefined> => {
+  const startSidecar = async (i: SessionInstruction): Promise<string | undefined> => {
     try {
       const narrow = lacksDefaultIds(await operate({ name: "one_off_run", task: { kind: "id_range" } }));
       await shareWork(i.session_id, narrow);
-      await ensureSidecar(names, i.session_id, narrow);
+      await ensureSidecar(i.session_id, narrow);
       return undefined;
     } catch (error) {
       if (missionBranchOf(i) === null || !(error instanceof SessionFailure) || error.code !== "container_failed") throw error;

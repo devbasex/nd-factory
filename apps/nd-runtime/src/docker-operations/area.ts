@@ -25,6 +25,8 @@ export type SessionOperationParts = {
   dir: string;
   /** コンテナの中の hook が使う配布物 */
   bundlePath: string;
+  /** 会話ログの収集コンテナの名前 */
+  collectorName: string;
   files: () => Promise<SessionFiles>;
   /** 反映のパイプラインが置いたセッションのイメージ。無ければ null */
   published: string | null;
@@ -53,6 +55,8 @@ export type DockerOperationDeps = {
   onOutput?: (text: string) => void;
   /** 本体の中で直に行うときに、置き場のイメージを取り始めたことを受ける */
   onPull?: () => void;
+  /** 本体の中で直に行うときに、手順の出力を伏せずに受ける。見せる前に、呼んだ側が伏せる */
+  masksLater?: true;
   /** 通り道が閉じた。打っている途中のコマンドを止める */
   signal: AbortSignal;
 };

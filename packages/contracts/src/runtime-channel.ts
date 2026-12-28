@@ -12,7 +12,7 @@ import * as sessions from "./runtime-channel/sessions.ts";
 // 仕事（JOBS）と Docker の決めた操作（OPERATIONS）の形は、機能のまとまりごとに runtime-channel/ のファイルが持つ。足すときは、そのまとまりのファイルだけを変える
 
 // 取り決めの版。Docker の決めた操作を足すか、形を変えたら 1 つ上げる。仕事を足すだけなら、名乗りの jobs で分かるので上げない
-export const CHANNEL_PROTOCOL = 11;
+export const CHANNEL_PROTOCOL = 12;
 // 本体が受ける取り決めか。今の版と、1 つ前の版を受ける
 export const acceptsProtocol = (protocol: number, own: number = CHANNEL_PROTOCOL): boolean => protocol === own || protocol === own - 1;
 

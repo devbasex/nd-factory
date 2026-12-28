@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { ProjectImageFound, SessionImagePulled, SessionOutcome } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
+import { dropOwnBuildCache } from "../build-cache.ts";
 import { projectBuildArgs, projectDockerfileDigest, projectImage, projectImageTag } from "../project-image.ts";
 import { exitCodeOf, IMAGE_DIR, LONG_MS, Superseded } from "../session-containers.ts";
 import { contentTag, parsePublishedImage, sessionBuildArgs, sessionImageTags, SIDECAR_IMAGE, writeImageContext } from "../session-image.ts";
@@ -60,6 +61,7 @@ async function withContext<T>({ sessionParts }: DockerOperationDeps, work: (cont
 }
 
 export const IMAGE_OPERATIONS = {
+  build_cache_drop: async (deps) => await settled(async () => await dropOwnBuildCache(hostOf(deps).run)),
   session_image_pull: async (deps) => await settled(async () => await pullPublishedImage(hostOf(deps).run, deps.sessionParts.published, await commonImage(deps), deps.onPull)),
   sidecar_image_pull: async (deps) => await settled(async () => await hostOf(deps).run(["pull", SIDECAR_IMAGE], LONG_MS)),
   session_image_build: async (deps, { layer, timeout_ms }) =>

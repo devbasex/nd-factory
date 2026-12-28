@@ -57,7 +57,7 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
   const sidecars = createSidecars(deps, host, secrets);
 
   const consultations = createConsultations(deps, host, images);
-  const pauses = createPauses(deps, host);
+  const pauses = createPauses(host);
   const stops = createStops(deps, host, queue, files, pauses);
   const start = createStart(deps, {
     host, queue, images, projectImages, files, placedLists, placedProjects, placedPlugins, sidecars, secrets, tokens, hooks,
