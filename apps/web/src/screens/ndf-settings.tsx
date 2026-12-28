@@ -21,7 +21,7 @@ import { useLastOpened } from "./shared/last-opened.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 import { usePollWhile } from "./shared/poll.ts";
-import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
+import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "./shared/read.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 import { SettingsFrame } from "./settings/settings-frame.tsx";
 
@@ -195,8 +195,21 @@ function UserSettings({ places, client, io, filter }: { places: readonly NdfPlac
 
 type PlaceProps = { place: NdfPlace; scope: Scope; client: RouteClient<"R23">; io: ScreenIo; filter: Filter; drafts: Drafts; setDrafts: (next: Drafts) => void };
 
+/** 開いた時より前の値なら、PC が読み直すまで短い間隔で読む。待っている間は true。ユーザーは nd-factory の値を出すので、定義が届いていれば待たない */
+function useWaitForMachine(value: Reading | null, { place, scope, io }: Pick<PlaceProps, "place" | "scope" | "io">, reload: () => void): boolean {
+  const [openedAt] = useState(() => io.clock.epochMs());
+  const [gaveUp, setGaveUp] = useState(false);
+  const stale = value === null || (scope !== "user" && Date.parse(value.read_at) < openedAt - FRESH_MS) || (value.definitions === null && value.problem === null);
+  const waiting = io.online() && place.live && !gaveUp && stale;
+  const waitTick = useCallback(() => {
+    if (io.clock.epochMs() - openedAt > WAIT_MAX_MS) setGaveUp(true);
+    else reload();
+  }, [reload, io, openedAt]);
+  usePollWhile(waitTick, waiting, WAIT_RELOAD_MS, io);
+  return waiting;
+}
+
 function PlaceSettings({ place, scope, client, io, filter, drafts, setDrafts }: PlaceProps) {
-  const { t } = useI18n();
   const { machineId, container } = place;
   const spec = useMemo(() => readingSpec(machineId, container), [machineId, container]);
   const read = useScreenRead(spec, client, io);
@@ -206,68 +219,91 @@ function PlaceSettings({ place, scope, client, io, filter, drafts, setDrafts }: 
   const receivedAt = value?.received_at ?? null;
   const { changes, reload: reloadChanges } = useChanges(client, io, place, scope, receivedAt, reload);
   useVisibleReload(reloadChanges, io);
-  const user = scope === "user";
-  // 開いた時より前の値なら、PC が読み直すまで短い間隔で読む。ユーザーは nd-factory の値を出すので、定義が届いていれば待たない
-  const [openedAt] = useState(() => io.clock.epochMs());
-  const [gaveUp, setGaveUp] = useState(false);
-  const waiting = io.online() && place.live && !gaveUp && (value === null || (!user && Date.parse(value.read_at) < openedAt - FRESH_MS) || (value.definitions === null && value.problem === null));
-  const waitTick = useCallback(() => {
-    if (io.clock.epochMs() - openedAt > WAIT_MAX_MS) setGaveUp(true);
-    else reload();
-  }, [reload, io, openedAt]);
-  usePollWhile(waitTick, waiting, WAIT_RELOAD_MS, io);
+  const waiting = useWaitForMachine(value, { place, scope, io }, reload);
 
-  if (value === null) {
-    if (read.kind === "loading") return <Loading />;
-    if (read.kind === "offline") return <EmptyState kind="offlineNotCached" nextTo="/" />;
-    if (read.kind !== "rows" && read.kind !== "empty") return <ErrorNotice code="unavailable" onRetry={reload} />;
-    return (
-      <div role="status" data-part="ndf-missing" data-state="empty">
-        <p>{t(waiting ? "settings.ndf.missing.waiting" : user ? "settings.ndf.missing.user" : "settings.ndf.missing.none")}</p>
-        {waiting ? null : <p className="nd-note">{t("settings.ndf.missing.help")}</p>}
-      </div>
-    );
-  }
+  if (value === null) return <NoReading kind={read.kind} scope={scope} waiting={waiting} reload={reload} />;
   const reloadAll = () => {
     reloadChanges();
     reload();
   };
   return (
     <div data-state="rows">
-      {user ? (
-        <p className="nd-note" data-part="ndf-read">
-          {t("settings.ndf.user.definitions", { name: place.machineName, version: value.ndf_version ?? "" })}
-        </p>
-      ) : (
-        <p className="nd-note" data-part="ndf-read">
-          {value.ndf_version === null ? null : `${t("settings.ndf.version", { version: value.ndf_version })} ・ `}
-          {t("settings.ndf.readAt")} <TimeText iso={value.read_at} mode="absolute" />（<TimeText iso={value.read_at} mode="relative" />）
-          {waiting ? ` ・ ${t("settings.ndf.reloading")}` : null}
-        </p>
-      )}
-      {user || (io.online() && place.live) ? null : <p data-part="ndf-old">{t("settings.ndf.old")}</p>}
-      {user ? <p className="nd-note" data-part="ndf-user-note">{t("settings.ndf.user.note")}</p> : null}
-      {user
-        ? null
-        : (value.undelivered ?? []).map(({ scope: at, text }) => (
-            <p key={at} data-part="ndf-undelivered">
-              {t("settings.ndf.undelivered", { scope: scopeName(t, at), text })}
-            </p>
-          ))}
-      {(changes?.user_problems ?? []).map(({ machine_id, name, text }) => (
-        <p key={machine_id} data-part="ndf-user-problem">
-          {t("settings.ndf.userProblem", { name, text })}
-        </p>
-      ))}
+      {scope === "user" ? <UserReadingNotes value={value} place={place} /> : <PlaceReadingNotes value={value} waiting={waiting} connected={io.online() && place.live} />}
+      <UserProblems problems={changes?.user_problems ?? []} />
       {value.problem === null ? (
         <Settings value={value} scope={scope} filter={filter} editing={{ client, io, place, receivedAt: value.received_at, changes, drafts, setDrafts, reload: reloadAll }} />
       ) : (
-        <div data-part="ndf-problem" data-problem={value.problem.code}>
-          <p>{t(PROBLEM_KEYS[value.problem.code])}</p>
-          {value.problem.text === "" ? null : <p className="nd-note">{value.problem.text}</p>}
-          {value.problem.code === "unsupported" && place.kind === "repository" && place.session === "running" ? <RestartSession client={client} io={io} place={place} /> : null}
-        </div>
+        <ReadingProblem problem={value.problem} client={client} io={io} place={place} />
       )}
+    </div>
+  );
+}
+
+/** 値がまだ無いとき。読み込み中・つながらない・読めない・PC から届いていない、のどれかを出す */
+function NoReading({ kind, scope, waiting, reload }: { kind: ScreenReadView<unknown>["kind"]; scope: Scope; waiting: boolean; reload: () => void }) {
+  const { t } = useI18n();
+  if (kind === "loading") return <Loading />;
+  if (kind === "offline") return <EmptyState kind="offlineNotCached" nextTo="/" />;
+  if (kind !== "rows" && kind !== "empty") return <ErrorNotice code="unavailable" onRetry={reload} />;
+  return (
+    <div role="status" data-part="ndf-missing" data-state="empty">
+      <p>{t(waiting ? "settings.ndf.missing.waiting" : scope === "user" ? "settings.ndf.missing.user" : "settings.ndf.missing.none")}</p>
+      {waiting ? null : <p className="nd-note">{t("settings.ndf.missing.help")}</p>}
+    </div>
+  );
+}
+
+/** ユーザーのスコープの但し書き。どの PC の定義を使っているかを出す */
+function UserReadingNotes({ value, place }: { value: Reading; place: NdfPlace }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <p className="nd-note" data-part="ndf-read">
+        {t("settings.ndf.user.definitions", { name: place.machineName, version: value.ndf_version ?? "" })}
+      </p>
+      <p className="nd-note" data-part="ndf-user-note">{t("settings.ndf.user.note")}</p>
+    </>
+  );
+}
+
+/** 所有PC とリポジトリのスコープの但し書き。いつ読んだ値かと、NDF に反映できていないスコープを出す */
+function PlaceReadingNotes({ value, waiting, connected }: { value: Reading; waiting: boolean; connected: boolean }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <p className="nd-note" data-part="ndf-read">
+        {value.ndf_version === null ? null : `${t("settings.ndf.version", { version: value.ndf_version })} ・ `}
+        {t("settings.ndf.readAt")} <TimeText iso={value.read_at} mode="absolute" />（<TimeText iso={value.read_at} mode="relative" />）
+        {waiting ? ` ・ ${t("settings.ndf.reloading")}` : null}
+      </p>
+      {connected ? null : <p data-part="ndf-old">{t("settings.ndf.old")}</p>}
+      {(value.undelivered ?? []).map(({ scope, text }) => (
+        <p key={scope} data-part="ndf-undelivered">
+          {t("settings.ndf.undelivered", { scope: scopeName(t, scope), text })}
+        </p>
+      ))}
+    </>
+  );
+}
+
+/** ユーザーの設定を NDF に反映できていない PC */
+function UserProblems({ problems }: { problems: NonNullable<Editing["changes"]>["user_problems"] }) {
+  const { t } = useI18n();
+  return problems.map(({ machine_id, name, text }) => (
+    <p key={machine_id} data-part="ndf-user-problem">
+      {t("settings.ndf.userProblem", { name, text })}
+    </p>
+  ));
+}
+
+/** PC が値を読めなかった理由と、直せるときはその操作 */
+function ReadingProblem({ problem, client, io, place }: { problem: NonNullable<Reading["problem"]> } & Pick<PlaceProps, "client" | "io" | "place">) {
+  const { t } = useI18n();
+  return (
+    <div data-part="ndf-problem" data-problem={problem.code}>
+      <p>{t(PROBLEM_KEYS[problem.code])}</p>
+      {problem.text === "" ? null : <p className="nd-note">{problem.text}</p>}
+      {problem.code === "unsupported" && place.kind === "repository" && place.session === "running" ? <RestartSession client={client} io={io} place={place} /> : null}
     </div>
   );
 }
