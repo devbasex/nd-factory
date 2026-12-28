@@ -3,6 +3,7 @@ import { ssoRegion } from "../aws-sso.ts";
 import { idOf } from "../ids.ts";
 import { rowCodec } from "../row-codec.ts";
 import { utcDateTime } from "../values.ts";
+import { groupedRowCodecs, heldAccountGroup } from "./account-groups.ts";
 import { expireAt, overwriteRow, type RowKey, versionlessRow } from "./common.ts";
 
 // db-secrets の行（シークレット・その暗号文・名前の重なりを防ぐ行・消した記録）。docs/nd-factory/detail/secrets.md の「保管」
@@ -54,7 +55,7 @@ export const secretDescription = z.string().min(1).max(SECRET_DESCRIPTION_MAX);
 export const secretToolId = z.string().regex(/^[a-z][a-z0-9_]*$/);
 
 // シークレット（HOLDER#<置き場> / SECRET#<シークレット>）。上書き。値を持たず、暗号文は別の行に置く
-export const secretRow = overwriteRow(1, {
+const secretColumns = {
   secret_id: idOf("sec"),
   holder_id: secretHolderId,
   name: secretName,
@@ -76,7 +77,10 @@ export const secretRow = overwriteRow(1, {
   sso_region: ssoRegion.optional(),
   updated_by: idOf("usr"),
   updated_at: utcDateTime,
-});
+};
+// 版 2 は、本人のシークレットが入るアカウントグループを持てる
+const secretRowV1 = overwriteRow(1, secretColumns);
+export const secretRow = overwriteRow(2, { ...secretColumns, account_group: heldAccountGroup.optional() });
 export type SecretRow = z.infer<typeof secretRow>;
 export const secretKey = (row: SecretRef): RowKey => ({ pk: holderPk(row), sk: `SECRET#${row.secret_id}` });
 
@@ -112,7 +116,7 @@ export type SecretDeletedRow = z.infer<typeof secretDeletedRow>;
 export const secretDeletedKey = (row: SecretRef): RowKey => ({ pk: holderPk(row), sk: `DELETED#${row.secret_id}` });
 
 // #754 で足した行で、前の版の行が無いため旧形式の補いを持たない
-export const secretCodec = rowCodec({ latest: { version: 1, schema: secretRow }, writeVersion: 1, keyOf: secretKey });
+export const { codec: secretCodec, writerOf: secretWriterOf } = groupedRowCodecs({ v1: secretRowV1, v2: secretRow, keyOf: secretKey });
 export const secretValueCodec = rowCodec({
   latest: { version: 2, schema: secretValueRow },
   previous: {

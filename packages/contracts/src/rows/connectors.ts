@@ -3,6 +3,7 @@ import { idOf } from "../ids.ts";
 import { rowCodec } from "../row-codec.ts";
 import type { RowSpec } from "../tables.ts";
 import { utcDateTime } from "../values.ts";
+import { groupedRowCodecs, heldAccountGroup } from "./account-groups.ts";
 import { expireAt, identifier, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
 import { envelopeCiphertext } from "./secrets.ts";
 
@@ -33,7 +34,7 @@ type HolderRef = { readonly holder_id: string };
 const holderPk = ({ holder_id }: HolderRef): string => `HOLDER#${holder_id}`;
 
 // 接続（HOLDER#<持ち主> / CONNECTION#<接続>）。一覧が読む行で、token を持たない。持ち主は、今は利用者だけ
-export const connectorConnectionRow = overwriteRow(1, {
+const connectorConnectionColumns = {
   connection_id: idOf("cnn"),
   holder_id: idOf("usr"),
   connector: connectorId,
@@ -47,7 +48,10 @@ export const connectorConnectionRow = overwriteRow(1, {
   tools_read_at: utcDateTime.optional(),
   connected_at: utcDateTime,
   updated_at: utcDateTime,
-});
+};
+// 版 2 は、接続が入るアカウントグループを持てる
+const connectorConnectionRowV1 = overwriteRow(1, connectorConnectionColumns);
+export const connectorConnectionRow = overwriteRow(2, { ...connectorConnectionColumns, account_group: heldAccountGroup.optional() });
 export type ConnectorConnectionRow = z.infer<typeof connectorConnectionRow>;
 export const connectorConnectionKey = (row: Pick<ConnectorConnectionRow, "holder_id" | "connection_id">): RowKey => ({ pk: holderPk(row), sk: `CONNECTION#${row.connection_id}` });
 
@@ -123,7 +127,7 @@ export const connectorProofRow = versionlessRow(1, {
 export type ConnectorProofRow = z.infer<typeof connectorProofRow>;
 export const connectorProofKey = (row: Pick<ConnectorProofRow, "proof_sha256">): RowKey => ({ pk: `PROOF#${row.proof_sha256}`, sk: "PROOF" });
 
-export const connectorConnectionCodec = rowCodec({ latest: { version: 1, schema: connectorConnectionRow }, writeVersion: 1, keyOf: connectorConnectionKey });
+export const { codec: connectorConnectionCodec, writerOf: connectorConnectionWriterOf } = groupedRowCodecs({ v1: connectorConnectionRowV1, v2: connectorConnectionRow, keyOf: connectorConnectionKey });
 export const connectorValueCodec = rowCodec({ latest: { version: 1, schema: connectorValueRow }, writeVersion: 1, keyOf: connectorValueKey });
 export const connectorAppCodec = rowCodec({ latest: { version: 1, schema: connectorAppRow }, writeVersion: 1, keyOf: connectorAppKey });
 export const connectorLimitCodec = rowCodec({ latest: { version: 1, schema: connectorLimitRow }, writeVersion: 1, keyOf: connectorLimitKey });

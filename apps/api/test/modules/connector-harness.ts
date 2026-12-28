@@ -6,7 +6,8 @@ import { createLogger } from "@nd-factory/core/log";
 import { type ConnectorTokens } from "../../src/modules/connectors/cipher.ts";
 import { connectorProofPlain, connectorProofsResponse } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { connectorConnectionCodec, type ConnectorConnectionRow, connectorLimitCodec, type ConnectorLimitRow } from "@nd-factory/contracts/rows/connectors";
+import { accountGroupsCodec } from "@nd-factory/contracts/rows/account-groups";
+import { type ConnectorConnectionRow, connectorConnectionWriterOf, connectorLimitCodec, type ConnectorLimitRow } from "@nd-factory/contracts/rows/connectors";
 import { machineCodec, type MachineRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { projectCodec, type ProjectRow } from "@nd-factory/contracts/rows/projects";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
@@ -114,6 +115,7 @@ export function fakeNotion(tokens: ConnectorTokens, events: string[] = []) {
 
 export const textsOf = (result: Awaited<ReturnType<Client["callTool"]>>): string => result.content.map((one) => (one.type === "text" ? one.text : one.type)).join("\n");
 
+export const [GROUP_A, GROUP_B] = [`acg_${uuid(0xa)}`, `acg_${uuid(0xb)}`] as const;
 export const AT = "2026-12-11T00:00:00.000Z";
 export const HOUR = 3_600_000;
 export const RELAY_FUNCTION_URL = "https://relay-fn.example.com/";
@@ -132,8 +134,10 @@ export async function setup({ on = ["connectors", "connectors.notion"], canTouch
   };
   session();
   const connection = (over: Partial<ConnectorConnectionRow> = {}) =>
-    e.table.seed("connectors", writeRow(connectorConnectionCodec, { ...base, connection_id: CNN, holder_id: OWNER, connector: "notion", app: { kind: "auto", client_id: "client-1" }, access: "write", state: "connected", connected_at: AT, updated_at: AT, ...over }));
+    e.table.seed("connectors", writeRow(connectorConnectionWriterOf(over), { ...base, connection_id: CNN, holder_id: OWNER, connector: "notion", app: { kind: "auto", client_id: "client-1" }, access: "write", state: "connected", connected_at: AT, updated_at: AT, ...over }));
   connection();
+  const groups = (...ids: string[]) =>
+    e.table.seed("users", writeRow(accountGroupsCodec, { ...base, user_id: OWNER, default_name: "default", groups: ids.map((group_id) => ({ group_id, name: "acme" })) }));
   const limit = (value: ConnectorLimitRow["limit"], team: string = TEAM) => e.table.seed("connectors", writeRow(connectorLimitCodec, { ...base, holder_id: team, connector: "notion", limit: value, updated_by: OWNER, updated_at: AT }));
 
   const lines: string[] = [];
@@ -163,6 +167,6 @@ export async function setup({ on = ["connectors", "connectors.notion"], canTouch
   const machine = (over: Partial<MachineRow>) => e.table.seed("local", writeRow(machineCodec, { ...(machineRowNow(e) as MachineRow), ...over }));
   const project = (over: Partial<ProjectRow>) => e.table.seed("projects", writeRow(projectCodec, { ...(e.table.row("projects", { pk: `PROJECT#${PRJ}`, sk: "PROJECT" }) as ProjectRow), ...over }));
   const leaveSeat = () => e.table.remove("teams", { pk: `TEAM#${TEAM}`, sk: `SEAT#${OWNER}` });
-  return { e, lines, session, connection, limit, post, ask, sealedOf, issue, caller, call, proofs, audits, machine, project, leaveSeat };
+  return { e, lines, session, connection, groups, limit, post, ask, sealedOf, issue, caller, call, proofs, audits, machine, project, leaveSeat };
 }
 

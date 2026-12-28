@@ -1,5 +1,5 @@
 import type { RowCodec } from "@nd-factory/contracts/row-codec";
-import { connectorConnectionCodec, connectorConnectionKey, connectorValueCodec, connectorValueKey } from "@nd-factory/contracts/rows/connectors";
+import { connectorConnectionCodec, connectorConnectionKey, connectorConnectionWriterOf, connectorValueCodec, connectorValueKey } from "@nd-factory/contracts/rows/connectors";
 import { replaceRead, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey } from "@nd-factory/core/db";
 import { load } from "../projects/rows.ts";
@@ -24,7 +24,7 @@ export function createConnectorStore(db: Db): ConnectorStore {
   return {
     connection: async (ref) => (await load(db, connectorConnectionCodec, connectorConnectionKey(ref), TABLE))?.row ?? null,
     value: async (ref) => (await load(db, connectorValueCodec, valueKeyOf(ref), TABLE))?.row ?? null,
-    replaceConnection: (read, next) => replace(connectorConnectionCodec, connectorConnectionKey(read), read, next),
+    replaceConnection: (read, next) => replace(connectorConnectionWriterOf(next), connectorConnectionKey(read), read, next),
     replaceValue: (read, next) => replace(connectorValueCodec, connectorValueKey(read), read, next),
   };
 }
