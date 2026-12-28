@@ -16,7 +16,7 @@ export function usePanelHosts(): PanelHosts {
   const [hosts] = useState(() => {
     const hostOf = (kind: HostedKindId | DockKind | "editor") => {
       const host = document.createElement("div");
-      // 描き先は並べ方に箱を足さない（ui/ui.css の .nd-slot）
+      // 描き先は並べ方に箱を足さない（ui/styles/panels.css の .nd-slot）
       host.className = "nd-slot";
       host.dataset["panelHost"] = kind;
       return host;

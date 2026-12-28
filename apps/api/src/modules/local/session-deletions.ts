@@ -17,7 +17,7 @@ export async function purgeSession(db: Db, row: SessionContainerRow, userId: str
 
 // 削除したセッションのキューと ndf設定の値と引継ぎ文書の写しは、行と一緒に消す
 export async function deletedWrites(db: Db, row: SessionContainerRow): Promise<TransactItem[]> {
-  const keys = [sessionQueueKey(row), ownIssuesKey(row), ndfValuesKey({ machine_id: row.machine_id, place: row.session_id })];
+  const keys = [sessionQueueKey(row), ownIssuesKey(row), ownIssuesKey({ ...row, authored: true }), ndfValuesKey({ machine_id: row.machine_id, place: row.session_id })];
   return [
     { table: "local", op: "delete", key: sessionContainerKey(row), condition: cond.eq("version", row.version), onConflict: "fail" },
     ...keys.map((key): TransactItem => ({ table: "local", op: "delete", key, condition: ANY, onConflict: "fail" })),

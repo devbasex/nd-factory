@@ -13,6 +13,8 @@ import type { SessionQueue } from "./queue-view.ts";
 
 type ContainerRow = ListRow<"session_containers.list">;
 export type OwnIssues = OneItem<"session_own_issues.get">;
+/** 自分が担当のもの（own）と、自分が起票し自分が担当でないもの（authored。#3063）のどちらか */
+export type OwnKind = "own" | "authored";
 export type OwnIssue = OwnIssues["issues"][number];
 type ServerAdd = NonNullable<ContainerRow["queue_adds"]>[number];
 type AddHow = ServerAdd["how"];
@@ -72,7 +74,7 @@ export type QueueAdds = {
   action: SettingsAction;
   io: ScreenIo;
   /** 計画に無い自分の Issue / チケットを読む。refresh は、API が覚えた結果を使わずに読み直す */
-  load: (refresh: boolean) => Promise<{ item: OwnIssues } | { reason: string | null }>;
+  load: (kind: OwnKind, refresh: boolean) => Promise<{ item: OwnIssues } | { reason: string | null }>;
 };
 
 /** 計画に入れる頼みの様子。持ち主でないか、計画を持たない相談のセッションなら null */
@@ -113,8 +115,8 @@ export function useQueueAdds(
     sending: action.busy,
     action,
     io,
-    load: async (refresh) => {
-      const reply = await client.call("session_own_issues.get", [{ machine_id: container.machine_id, session_id: container.session_id, ...(refresh ? { refresh: true as const } : {}) }]).catch(() => null);
+    load: async (kind, refresh) => {
+      const reply = await client.call("session_own_issues.get", [{ machine_id: container.machine_id, session_id: container.session_id, ...(kind === "authored" ? { authored: true as const } : {}), ...(refresh ? { refresh: true as const } : {}) }]).catch(() => null);
       const read = reply === null ? null : classifyRead(reply, "get");
       if (read?.kind === "rows") return { item: (read.results[0] as { item: OwnIssues }).item };
       return { reason: read?.kind === "error" ? (read.reason ?? null) : null };

@@ -37,7 +37,7 @@ import { ndDocCommand } from "./shared-documents.ts";
 import { readState, sleep, stateDir } from "./state.ts";
 import { statuslineCommand } from "./statusline.ts";
 import { createReserve } from "./storage-reserve.ts";
-import { pcOsOf } from "./storage.ts";
+import { pcOsOf } from "./storage-target.ts";
 import { createOsNotifier } from "./os-notice.ts";
 import { startPowerWatch } from "./power-watch.ts";
 import { createCommandRunner, createStreamRunner } from "./command.ts";

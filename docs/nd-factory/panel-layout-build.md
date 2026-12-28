@@ -80,7 +80,7 @@ Dockview（JS が gzip で約 96 KiB）は、640 px 以上でだけ `ui/frame/fr
 
 ### 色
 
-Dockview の CSS の変数（`--dv-*`）を、今の色のトークン（`ui/tokens.json` から作る `--nd-*`）へ `ui.css` の 1 か所で当てる。配色テーマ（#1586）で色を替えると、パネルの枠も同じトークンで替わる。Dockview の持つテーマの色は使わない。
+Dockview の CSS の変数（`--dv-*`）を、今の色のトークン（`ui/tokens.json` から作る `--nd-*`）へ `ui/styles/panels.css` の 1 か所で当てる。配色テーマ（#1586）で色を替えると、パネルの枠も同じトークンで替わる。Dockview の持つテーマの色は使わない。
 
 ## 入っている作りのうち変えるもの
 

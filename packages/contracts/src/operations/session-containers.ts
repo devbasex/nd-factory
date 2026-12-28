@@ -4,7 +4,7 @@ import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, dockerProblem, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, ownIssuesFound, QUEUE_ADDS_MAX, queueAdd, queueOrder, repositoryFacts, SESSION_CARRY_RECIPIENTS_MAX, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, dockerProblem, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, ownIssuesAuthored, ownIssuesFound, QUEUE_ADDS_MAX, queueAdd, queueOrder, repositoryFacts, SESSION_CARRY_RECIPIENTS_MAX, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
 import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
 import { localEnvName } from "../rows/local/local-envs.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
@@ -419,9 +419,9 @@ export const SESSION_CONTAINER_OPERATIONS = [
   }),
   // 計画に無い自分の Issue / チケット（#2275）。持ち主本人だけが読める。5 分以内に読んだ結果があればそれを返し、無ければ nd ランタイムに読むよう頼んで reading を返す。
   // フロントは reading が false になるまで読み直す。refresh は「更新」で、覚えた結果を使わずに頼み直す（結果を待つ間は付けない）。
-  // 読めない理由は、断らずに problem で返す
+  // authored は、自分が担当のものの代わりに、自分が起票し自分が担当でないものを読む印（#3063）。読めない理由は、断らずに problem で返す
   readOwn("session_own_issues.get", ["F31"], {
-    item: z.strictObject({ ...TARGET, refresh: z.literal(true).optional() }),
+    item: z.strictObject({ ...TARGET, authored: ownIssuesAuthored, refresh: z.literal(true).optional() }),
     result: okItem(ownIssues),
     targetId: "session_id",
     reasons: [TEAM_NOT_ENABLED, TRANSFERRING],

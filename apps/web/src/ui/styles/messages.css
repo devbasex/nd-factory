@@ -1,0 +1,170 @@
+/* 手元の会話（R17）の表示単位。中身は信頼しない入力で、文字として出す（#399 の詳細設計の「描き方と守り」） */
+.nd-plain {
+  white-space: pre-wrap;
+  margin: 0;
+}
+.nd-unit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+/* 自分の発言は吹き出しにし、応答は枠の無い本文にする */
+.nd-unit-body {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.nd-unit[data-kind="human"],
+.nd-unit[data-kind="command"] {
+  align-items: flex-end;
+}
+.nd-unit:is([data-kind="human"], [data-kind="command"]) > .nd-unit-body {
+  max-inline-size: 85%;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--space-4);
+  background: var(--color-selected);
+  line-height: 1.6;
+}
+/* 時刻・コピー・元の行。発言より控えめにする */
+.nd-unit-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  max-inline-size: 100%;
+}
+.nd-unit-foot > .nd-source {
+  display: contents;
+}
+/* 送った文の状態。発言の吹き出しのすぐ下に、時刻と同じ小ささで並べる */
+.nd-sent-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin: 0;
+}
+.nd-unit-foot > .nd-source > :not(button) {
+  flex-basis: 100%;
+  min-inline-size: 0;
+}
+.nd-unit-foot button,
+.nd-code-head button,
+.nd-unit .nd-disclosure-head button {
+  border: 0;
+  background: none;
+  color: var(--color-muted);
+  padding-inline: var(--space-2);
+}
+.nd-unit-foot button,
+.nd-code-head {
+  font-size: var(--font-size-note);
+}
+:is(.nd-unit-foot, .nd-code-head, .nd-unit .nd-disclosure-head) button:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+/* ツールの実行など、畳んだ 1 行だけの単位は、開くまで時刻と元の行を出さない */
+.nd-unit[data-quiet="true"]:not(:has([data-open="true"])) > .nd-unit-foot {
+  display: none;
+}
+.nd-code-block {
+  margin-block: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+.nd-code-block pre {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+}
+.nd-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline-start: var(--space-3);
+  background: var(--color-side);
+  color: var(--color-muted);
+}
+.nd-unit[data-kind="gap"],
+.nd-unit[data-kind="file_switch"],
+.nd-unit[data-kind="relay_switch"],
+.nd-unit[data-kind="relay_prompt"],
+.nd-unit[data-kind="system"],
+.nd-unit[data-kind="compact"] {
+  align-items: center;
+  text-align: center;
+}
+.nd-code pre {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  white-space: pre;
+}
+/* 打つコマンド。横に送らず折り返し、最後まで見せる */
+.nd-code-wrap pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.nd-code[data-error="true"] pre {
+  border-color: var(--color-tone-failed-text);
+  background: var(--color-tone-failed-bg);
+  color: var(--color-tone-failed-text);
+}
+.nd-diff-line[data-kind="add"] {
+  background: var(--color-tone-waiting-bg);
+  color: var(--color-tone-waiting-text);
+}
+.nd-diff-line[data-kind="del"] {
+  background: var(--color-tone-failed-bg);
+  color: var(--color-tone-failed-text);
+}
+.nd-diff-line[data-kind="hunk"] {
+  background: var(--color-tone-running-bg);
+  color: var(--color-tone-running-text);
+}
+.nd-disclosure-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* 開いた中身は、左の線で会話と分ける */
+.nd-disclosure[data-open="true"] > div:last-child {
+  margin-block: var(--space-1) var(--space-2);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--color-border);
+}
+/* ツールの実行は、枠の無い控えめな 1 行にする */
+.nd-tool-card,
+.nd-unit .nd-disclosure {
+  font-size: var(--font-size-body);
+  line-height: 1.5;
+}
+:is(.nd-tool-card, .nd-task-notice) > .nd-disclosure > .nd-disclosure-head {
+  flex-wrap: nowrap;
+}
+:is(.nd-tool-card, .nd-task-notice) > .nd-disclosure > .nd-disclosure-head > button {
+  margin-inline-start: calc(var(--space-2) * -1);
+}
+:is(.nd-tool-card, .nd-task-notice) > .nd-disclosure > .nd-disclosure-head > button,
+.nd-task-notice > p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-task-notice > p {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--font-size-body);
+  line-height: 1.5;
+}
+.nd-tool-card .nd-badge {
+  flex: none;
+}
+.nd-tool-card .nd-badge[data-tone="done"] {
+  background: none;
+  color: var(--color-muted);
+}

@@ -3,7 +3,7 @@ import { evaluatedFlag, FEATURE_FLAGS_MAX, ndfFlag } from "../../feature-flags.t
 import { idOf } from "../../ids.ts";
 import { auditPlacedPlugins } from "../../rows/audit.ts";
 import { uuid } from "../../rows/common.ts";
-import { collectorState, containerHostState, containerId, DEV_CONTAINERS_MAX, devContainer, devContainerRequest, keyStorage, localRole, localSessionStateShape, machineOwnService, machineStopMark, machineStopOrder, machineStopProgress, machineStorage, nodeSwitchProblem, offlineReason, OPEN_QUESTIONS_MAX, PLACES_MAX, placeState, questionId, QUEUE_ADDS_MAX, queueRunTarget, SESSION_CONTAINERS_MAX, sessionQueue, STORAGE_LOG_MAX, storageAlertLevel, storageLogLine, talkId, wrapperId } from "../../rows/local.ts";
+import { collectorState, containerHostState, containerId, DEV_CONTAINERS_MAX, devContainer, devContainerRequest, keyStorage, localRole, localSessionStateShape, machineOwnService, machineStopMark, machineStopOrder, machineStopProgress, machineStorage, nodeSwitchProblem, offlineReason, OPEN_QUESTIONS_MAX, OWN_ISSUES_READS, PLACES_MAX, placeState, questionId, QUEUE_ADDS_MAX, queueRunTarget, SESSION_CONTAINERS_MAX, sessionQueue, STORAGE_LOG_MAX, storageAlertLevel, storageLogLine, talkId, wrapperId } from "../../rows/local.ts";
 import { ACCEPTANCE_REPOSITORIES_MAX } from "../../rows/local/acceptance-tests.ts";
 import { MACHINE_TERMINALS_MAX, machineTerminals } from "../../rows/local/session-terminals.ts";
 import { sessionCommands } from "../../session-commands.ts";
@@ -115,7 +115,7 @@ export const heartbeatRequest = z
     // 順番待ちの並び順の指示を打った結果（#1580）。まだ送っていないものだけ。この項目を知らない前の版は載せない
     queue_order_results: z.array(queueOrderResult).max(SESSION_CONTAINERS_MAX).optional(),
     // 計画に無い自分の Issue / チケットを読んだ結果と、計画に入れる頼みを打った結果（#2275）。2xx を受けるまで載せる。一時停止の間も載せる。この項目を知らない前の版は載せない
-    own_issues_results: z.array(ownIssuesResult).max(SESSION_CONTAINERS_MAX).optional(),
+    own_issues_results: z.array(ownIssuesResult).max(SESSION_CONTAINERS_MAX * OWN_ISSUES_READS).optional(),
     queue_add_results: z.array(queueAddResult).max(SESSION_CONTAINERS_MAX * QUEUE_ADDS_MAX).optional(),
     // 会話の量の上限の延長の待ち（#2333）。始まったときと終わったとき（wait が null）に載せ、待つ間は毎回載せる。載せないセッションは、サーバーが前の値を保つ。
     // この項目を知らない前の版と、一時停止の間は載せない
@@ -201,7 +201,7 @@ export const heartbeatResponse = z.object({
   queue_orders_wanted: z.array(queueOrderWanted).max(SESSION_CONTAINERS_MAX).optional(),
   // 計画に無い自分の Issue / チケットを読む頼みと、計画に入れる頼み（#2275）。使える機能 own_issues を知らせた nd ランタイムにだけ、結果を受けるまで毎回載せる。
   // nd ランタイムは、read_id と add_id を覚え、同じ頼みを 2 回行わない。前の版の nd ランタイムは、知らない項目として読み飛ばす
-  own_issues_wanted: z.array(ownIssuesWanted).max(SESSION_CONTAINERS_MAX).optional(),
+  own_issues_wanted: z.array(ownIssuesWanted).max(SESSION_CONTAINERS_MAX * OWN_ISSUES_READS).optional(),
   queue_adds_wanted: z.array(queueAddWanted).max(SESSION_CONTAINERS_MAX * QUEUE_ADDS_MAX).optional(),
   // 要求の acceptance_tests のうち、一覧を送ってほしいもの（要約値か数が違うか、残す期限が近い。#2520）。nd ランタイムは machine.acceptance_tests.create で送る
   acceptance_tests_wanted: z.array(acceptanceWanted).max(SESSION_CONTAINERS_MAX * ACCEPTANCE_REPOSITORIES_MAX).optional(),

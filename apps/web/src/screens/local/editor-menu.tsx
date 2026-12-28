@@ -12,7 +12,7 @@ import { closeOpenFile, isRead, type OpenFile, type OpenFiles } from "./editor-o
 import type { menuBlocksOf } from "./editor-state.ts";
 
 // ファイルのタブの、本文の上のメニュー（docs/nd-factory/editor-tabs.md の「メニュー」）。
-// 広ければ「ファイル」「編集」「検索」の 3 つ、エディターの幅が 480 px より狭ければ「⋯ メニュー」1 つ（ui.css の .nd-editor-bar）、
+// 広ければ「ファイル」「編集」「検索」の 3 つ、エディターの幅が 480 px より狭ければ「⋯ メニュー」1 つ（ui/styles/editor.css の .nd-editor-bar）、
 // スマートフォンの幅では題の行の「⋯」1 つに、同じ項目を出す
 
 /** メニューの切り取り・コピー・貼り付けができなかったことの知らせ。doc は、そのときの本文 */

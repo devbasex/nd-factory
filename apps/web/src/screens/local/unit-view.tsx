@@ -327,7 +327,7 @@ export function UnitView({ unit, images, subagents = NO_SUBAGENTS, sources }: Pr
   const source = sourceOf(unit);
   const copyText = copyTextOf(unit);
   const hasSource = source !== null && sources !== undefined;
-  // スマートフォンの幅では、発言の操作を、発言を押したときだけ出す（ui.css の「発言の操作」）。ほかの幅では、この値を見た目に使わない
+  // スマートフォンの幅では、発言の操作を、発言を押したときだけ出す（ui/styles/conversation.css の「発言の操作」）。ほかの幅では、この値を見た目に使わない
   const [selected, setSelected] = useState(false);
   const hasActions = copyText !== null || hasSource;
   return (

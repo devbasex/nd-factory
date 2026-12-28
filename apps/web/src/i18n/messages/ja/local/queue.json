@@ -281,11 +281,22 @@
       "more_one": "ほか {{count}} 件",
       "more_other": "ほか {{count}} 件",
       "own": {
-        "card": "自分のIssue / Ticket",
-        "note": "自分が担当の開いた Issue / チケットのうち、計画に無いものです",
+        "card": {
+          "own": "自分のIssue / Ticket",
+          "authored": "自分が起票したIssue / Ticket"
+        },
+        "note": {
+          "own": "自分が担当の開いた Issue / チケットのうち、計画に無いものです",
+          "authored": "自分が起票した開いた Issue / チケットのうち、自分が担当でなく、計画に無いものです"
+        },
         "refresh": "更新",
         "reading": "読み込んでいます",
-        "empty": "計画に無い自分の Issue / チケットはありません",
+        "empty": {
+          "own": "計画に無い自分の Issue / チケットはありません",
+          "authored": "計画に無い、自分が起票した Issue / チケットはありません"
+        },
+        "unassigned": "担当者なし",
+        "assignees": "担当者: {{names}}",
         "failed": "読み込めませんでした。ネットワークを確認してから、「更新」を押してください",
         "problem": {
           "not_linked": "GitHub のアカウントを連携していないため、読み込めません。アカウントのページで GitHub を連携してください",
