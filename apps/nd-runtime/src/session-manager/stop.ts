@@ -1,6 +1,6 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { hasUnsavedWork, type StopLeft, stopLeft, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
-import { interruptScript, sessionNames, stepsOut, stopScript } from "../session-containers.ts";
+import { interruptScript, isUp, sessionNames, stepsOut, stopScript } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { InstructionQueue, Step } from "./queue.ts";
 import type { ContainerFiles } from "./container-files.ts";
@@ -55,8 +55,8 @@ export function createStops(deps: ManagerDeps, { run, operate, mustOperate, insp
       if (ended.code !== 0) deps.onProblem("session_stop_not_clean");
       left = leftOf(ended.stdout);
     }
-    if ((await inspectContainer(names.sidecar, i.session_id))?.running === true) await mustOperate("stop_failed", { name: "session_part_stop", session_id: i.session_id, part: "sidecar" });
-    if (found?.running === true) await mustOperate("stop_failed", { name: "session_part_stop", session_id: i.session_id, part: "session" });
+    if (isUp(await inspectContainer(names.sidecar, i.session_id))) await mustOperate("stop_failed", { name: "session_part_stop", session_id: i.session_id, part: "sidecar" });
+    if (isUp(found)) await mustOperate("stop_failed", { name: "session_part_stop", session_id: i.session_id, part: "session" });
     return left;
   };
 

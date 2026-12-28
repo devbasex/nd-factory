@@ -20,7 +20,7 @@ covers:
 
 | 場所 | 責務 |
 | --- | --- |
-| `src/pc-stops.ts` | PC で打つ `stop`・`quit`・`start`、止めた印（`stop.json`）、動いていたセッションの記録（`running-sessions.json`）の読み書き |
+| `src/pc-stops.ts` | PC で打つ `stop`・`quit`・`start`、止めた印（`stop.json`）、動いていたセッションの記録（`running-sessions.json`）と、休ませるときに一時停止中だったセッションの記録（`paused-sessions.json`）の読み書き |
 | `src/pc-stops.ts` の `createStopOrders` | サーバーから受けた休ませる・終了する・戻す指示を、常駐の裏で 1 つずつ行う。止める順は PC で打つ `stop` と同じ `stopMachine` を通す。渡し方は [作った所](../pc-stop.md#作った所) |
 | `src/interruptions.ts` | 操作せずに止まったセッションの見分け、起こす前の Git の確かめ、ハートビートに載せる印の写し、OS の終了のときの止め方 |
 | `src/install.ts` の `disableService`・`enableService` | `quit` と `start` が常駐サービスを止める・戻す |
@@ -35,6 +35,18 @@ covers:
 | `apps/web/src/screens/shared/connected-detach.tsx` | [つながっている PC の切り離しのフロント](#つながっている-pc-の切り離しのフロント)。始めるボタン・変更の一覧・消す直前の確認・進みと結果 |
 | `src/install.ts` の `restartServiceCommand` | `restart` が、動いているセッションを止めずに常駐サービスだけを[起こし直す](#起こし直すrestart) |
 | `src/run/stops.ts`・`src/run/heartbeat.ts`・`src/run.ts` | 写しをハートビートに載せ、応答の `stop_seen` を渡す。スリープの見分けと、SIGTERM を受けたときの片付け |
+
+## 一時停止中のセッションを止める
+
+`stop`・`quit`・切り離しは、[一時停止](../session-pause.md) で凍ったセッションも見つけて止める。
+
+| 決まり | 理由 |
+| --- | --- |
+| 支度の前に、サイドカー、コンテナの順に `docker unpause` する。今すぐ止めるときも同じ | 支度は `docker exec` で打つので、凍ったままでは打てない |
+| 予備タンクを確かめていないなどで戻せなければ、`docker stop` も打たず、一時停止のまま残す。止め終えた印の `left` に名前を載せ、失敗で終わる | 予備タンクを確かめる前にコンテナを動かさない。確かめた後にもう一度打てば止まる |
+| コンテナだけを戻せなければ、先に戻したサイドカーを凍らせ直す | 片方だけが凍った形を残さない |
+| 印の `sessions`（戻すときに起こす対象）に入れない。止める途中で終わって打ち直しても入らないよう、`paused-sessions.json` に残す | 一時停止は、人が動かさないと選んだ状態のため |
+| OS の終了のときは戻さず、動いていた記録にも足さない | 残された時間が短い。次の起動でも、自動では再開しない |
 
 ## 終了する（`quit`）と戻す
 

@@ -158,6 +158,8 @@ export type SessionManagerDeps = {
 export type SessionManager = {
   /** Docker を使えるかと、このマシンにある自分の作ったコンテナ */
   state(): Promise<HeartbeatContainers>;
+  /** セッションが今、一時停止で凍っているか（session-pause.md の「一時停止の間に止めるもの」）。見回りの `docker exec` が失敗したときに、不具合と見分ける。読めなければ偽。投げない */
+  isPaused(sessionId: string): Promise<boolean>;
   /** 動いているミッションのセッションの ID。コンテナが変えられないラベルから読む。Docker を使えなければ空 */
   missions(): Promise<readonly string[]>;
   /** 動いているセッションのコンテナの中で、コマンドを打つ実行器 */
@@ -444,7 +446,10 @@ export function handedUrls(stdout: string): string[] {
 // mission は、ミッションのセッションのブランチのラベルを持つか。承認の証拠を置くかを決めるときに使う
 // github は、GitHub のログインの置き場をマウントしているか。前の版が作った相談のコンテナは持たない
 // asks は、`ndf ask` の質問と承認をフロントで受ける印（ASK_SCREEN_ENV）を持つか。前の版が作ったミッションのセッションのコンテナは持たない
-export type Inspected = { readonly running: boolean; readonly memory: number; readonly image: string; readonly secrets: boolean; readonly consult: boolean; readonly mission: boolean; readonly github: boolean; readonly asks: boolean; readonly dockerfile: string; readonly dockerConfig: string | null };
+// running は、動いていて凍っていないか。paused は、一時停止（docker pause）で凍っているか。Docker の `State.Running` は凍っている間も真のまま
+export type Inspected = { readonly running: boolean; readonly paused: boolean; readonly memory: number; readonly image: string; readonly secrets: boolean; readonly consult: boolean; readonly mission: boolean; readonly github: boolean; readonly asks: boolean; readonly dockerfile: string; readonly dockerConfig: string | null };
+/** コンテナが起きているか。一時停止で凍っているものも、止めるか消すまでは起きている */
+export const isUp = (found: Pick<Inspected, "running" | "paused"> | null): boolean => found !== null && (found.running || found.paused);
 export const CONSULT_REPO_LABEL = `${LABEL}.consult-repo`;
 export const CONSULT_BRANCH_LABEL = `${LABEL}.consult-branch`;
 /** `ndf ask` の質問を、フロントが読んで回答を返す印（decisions.md の「質問を会話の中で受ける」）。無ければ会話は標準の質問で聞く */

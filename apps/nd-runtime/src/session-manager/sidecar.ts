@@ -15,7 +15,7 @@ const SIDECAR_TRIES = 60;
 /** サイドカー */
 export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }: Pick<SecretPlacer, "masked">) {
   const { docker, machineId, signal, wait } = deps;
-  const { run, ask, operate, mustOperate, inspectContainer, imageId } = host;
+  const { run, ask, operate, mustOperate, inspectContainer, patrolFailed, imageId } = host;
   /** サイドカーのメモリの上限を今の値に合わせたセッション */
   const memoryFitted = new Set<string>();
   /** 最後に数えた、サイドカーのメモリ不足の強制終了の数 */
@@ -35,7 +35,7 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }:
     if (dockerMemory === null) return;
     const fitted = current === sidecarMemory(dockerMemory) || (await ask(commandResult.nullable(), { name: "sidecar_memory_fit", session_id: sessionId }))?.code;
     if (fitted === true || fitted === 0) memoryFitted.add(sessionId);
-    else if (fitted !== undefined) deps.onProblem("session_sidecar_memory_not_updated");
+    else if (fitted !== undefined) await patrolFailed(sessionId, "session_sidecar_memory_not_updated");
   };
 
   const countMemoryKills = async (sidecar: string, sessionId: string): Promise<void> => {
@@ -109,9 +109,7 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }:
     const result = await run(["ps", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=docker`, "--filter", "status=running", "--format", `{{.Label "${LABEL}.session"}}`]).catch(() => null);
     const sessions = result?.code === 0 ? result.stdout.split("\n").filter((line) => line !== "") : [];
     for (const sessionId of sessions) {
-      await checkSidecar(sessionId).catch(() => {
-        if (signal?.aborted !== true) deps.onProblem("session_sidecar_not_checked");
-      });
+      await checkSidecar(sessionId).catch(async () => await patrolFailed(sessionId, "session_sidecar_not_checked"));
     }
     checkingSidecars = false;
   };

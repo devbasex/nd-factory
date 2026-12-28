@@ -113,7 +113,8 @@ export function createInterruptions(deps: InterruptionDeps): Interruptions {
     if (missed) for (const id of await readRunning(dir)) lost.add(id);
     missed = false;
     const running = new Set(sessions.flatMap((s) => (s.state === "running" ? [s.session_id] : [])));
-    for (const id of running) forget(id);
+    // 一時停止中のセッションは止まっていない。人が動かさないと選んだので、止まっても再開しない
+    for (const { session_id, state } of sessions) if (state !== "stopped") forget(session_id);
     // 復旧の間に消えたコンテナは、再開を頼まない。戻している途中の印にあるものは、印の写しで頼む
     const present = new Set<string>(sessions.map((s) => s.session_id));
     for (const id of [...fromFull]) {

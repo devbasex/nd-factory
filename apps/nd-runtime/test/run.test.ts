@@ -2992,6 +2992,42 @@ describe("runCommand: 会話の状態", () => {
     await harness.runUntil(() => kind(harness) === "ended");
   });
 
+  it("一時停止したセッションの会話は「終わった」にせず、最後の状態と待ちを残し、置き場も止まったと知らせない。止まると「終わった」になる（#3006）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const harness = h;
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const root = await relayRoot(h);
+    const place = await makeContainer(root, id, { dockerId: "d9" });
+    await addContainerSession(place, "w-org", { content: jsonlLine(1), process: CLAUDE });
+    const fake = fakeDocker(root, { ps: ["d9 running"] });
+    fake.processes.set("d9", [`${CLAUDE.pid} (claude) S ${"0 ".repeat(18)}${CLAUDE.started} 0`]);
+    let state: "running" | "paused" | "exited" = "running";
+    const execs: string[][] = [];
+    const sessionDocker: CommandRunner = async (args) => {
+      if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${id} ${state}`, stderr: "" };
+      if (args[0] === "exec") execs.push([...args]);
+      const waits = state === "running" && args.some((arg) => arg.includes("/proc/uptime"));
+      return waits ? { code: 0, stdout: "\u001egh\u001f60\u001fgh auth refresh \u001fFirst copy your one-time code: AB12-CD34\nOpen https://github.com/login/device\n", stderr: "" } : { code: 1, stdout: "", stderr: "" };
+    };
+    h.start({ collector: createCollectorContext(fake.run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    const last = () => statesOf(harness).at(-1) as { kind: string; browser_approval?: { code: string } } | undefined;
+    await h.runUntil(() => last()?.browser_approval !== undefined);
+
+    [state, fake.ps] = ["paused", ["d9 paused"]];
+    await h.runUntil(() => harness.server.heartbeats.at(-1)?.containers?.sessions?.[0]?.state === "paused");
+    await h.runFor(5_000);
+    const [before, asked, logged] = [execs.length, fake.calls.filter((c) => c.args.includes("d9")).length, h.io.err.length];
+    await h.runFor(200_000);
+    expect(last()).toMatchObject({ kind: "waiting", browser_approval: { code: "AB12-CD34" } });
+    expect(h.server.heartbeats.at(-1)?.places?.find((p) => p.container_id === id)?.state).toBe("running");
+    expect([execs.length, fake.calls.filter((c) => c.args.includes("d9")).length]).toEqual([before, asked]);
+    expect(h.io.err.slice(logged).join("\n")).not.toContain("session_state_unchecked");
+
+    [state, fake.ps] = ["exited", ["d9 exited"]];
+    await h.runUntil(() => kind(harness) === "ended");
+  });
+
   it("開発コンテナの会話は、そのコンテナの中のプロセスで確かめる。収集コンテナを使えない間は変えず、コンテナが止まると「終わった」になる", async () => {
     h = await createHarness({ server: { interval: 60 } });
     const harness = h;

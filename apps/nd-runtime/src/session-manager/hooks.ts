@@ -13,7 +13,7 @@ const HOOK_RUNTIME = `${HOME}/.local/state/nd-runtime/nd-runtime.mjs`;
 const REPLACE_HOOK = `test -f "$1" || exit 0; ${receiveFile("600")}; node "$1" hook-install > /dev/null`;
 
 /** 動いているコンテナの hook */
-export function createHooks(deps: ManagerDeps, { run }: SessionHost, { replaceScript }: ContainerFiles) {
+export function createHooks(deps: ManagerDeps, { run, patrolFailed }: SessionHost, { replaceScript }: ContainerFiles) {
   const { docker, machineId, signal } = deps;
   /** hook を今の版に入れ替えたセッションと、置いた写しの SHA-256。入れ替えているか、写しを確かめている間は null */
   const refreshed = new Map<string, string | null>();
@@ -32,7 +32,7 @@ export function createHooks(deps: ManagerDeps, { run }: SessionHost, { replaceSc
       // 下で、次の機会に試し直す
     }
     refreshed.delete(sessionId);
-    if (signal?.aborted !== true) deps.onProblem("session_hook_not_refreshed");
+    await patrolFailed(sessionId, "session_hook_not_refreshed");
   };
 
   /** 置いた写しの SHA-256 を覚える。待つ間にセッションが止まって印が消えていれば、消えたままにする */
@@ -63,11 +63,12 @@ export function createHooks(deps: ManagerDeps, { run }: SessionHost, { replaceSc
     const done = await replaceScript(sessionId);
     if (done) return;
     refreshed.delete(sessionId);
-    if (signal?.aborted !== true) deps.onProblem("session_guide_not_refreshed");
+    await patrolFailed(sessionId, "session_guide_not_refreshed");
   };
 
   const refreshHooks: SessionManager["refreshHooks"] = (sessions) => {
     for (const { session_id, state } of sessions) {
+      if (state === "paused") continue;
       const placed = refreshed.get(session_id);
       if (state !== "running") refreshed.delete(session_id);
       else if (placed === undefined) void refreshRunning(session_id);

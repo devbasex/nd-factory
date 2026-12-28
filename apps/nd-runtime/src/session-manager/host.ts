@@ -9,6 +9,7 @@ import { SIDECAR_DOCKER_CONFIG_LABEL } from "../session-image.ts";
 import { RpcRefusal } from "../rpc-peer.ts";
 import { hasSecretsTmpfs } from "../session-secrets.ts";
 import { isErrno } from "../state.ts";
+import { sessionActivity } from "../storage-cleanup.ts";
 import { ASK_SCREEN_ENV, CONSULT_BRANCH_LABEL, CONSULT_REPO_LABEL, EXIT_CODES, GITHUB_LOGIN_DIR, type Inspected, LABEL, LONG_MS, type OperateWatch, refuseUnsafeArgs, SCRIPT, SESSION_LABEL, SessionFailure, type SessionManagerDeps, type sessionNames, SHORT_MS, Stalled, Superseded, textOf } from "../session-containers.ts";
 
 // セッションのコンテナとボリュームに触れる `docker` の呼び出し。失敗を種類に直し、自分のラベルの付いたものだけに触れ、コンテナを作る引数の守りを必ず通す
@@ -87,7 +88,14 @@ export function createSessionHost(deps: HostDeps) {
   const inspectContainer = async (name: string, sessionId: string): Promise<Inspected | null> => {
     const found = await inspect("container", name, sessionId);
     const labels = (found?.["Config"] as { Labels?: Record<string, string> } | undefined)?.Labels;
-    return found === null ? null : { memory: Number((found["HostConfig"] as { Memory?: number } | undefined)?.Memory ?? 0), running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]), consult: labels?.[CONSULT_REPO_LABEL] !== undefined, mission: labels?.[CONSULT_BRANCH_LABEL] === missionBranch(sessionId), github: ((found["Mounts"] ?? []) as readonly { Destination?: string }[]).some((m) => m.Destination === GITHUB_LOGIN_DIR), asks: (found["Config"] as { Env?: readonly string[] | null } | undefined)?.Env?.includes(ASK_SCREEN_ENV) === true, dockerfile: labels?.[PROJECT_DOCKERFILE_LABEL] ?? PROJECT_DOCKERFILE_NONE, dockerConfig: labels?.[SIDECAR_DOCKER_CONFIG_LABEL] ?? null };
+    const state = found?.["State"] as { Running?: boolean; Paused?: boolean } | undefined;
+    const paused = state?.Paused === true;
+    return found === null ? null : { paused, memory: Number((found["HostConfig"] as { Memory?: number } | undefined)?.Memory ?? 0), running: state?.Running === true && !paused, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]), consult: labels?.[CONSULT_REPO_LABEL] !== undefined, mission: labels?.[CONSULT_BRANCH_LABEL] === missionBranch(sessionId), github: ((found["Mounts"] ?? []) as readonly { Destination?: string }[]).some((m) => m.Destination === GITHUB_LOGIN_DIR), asks: (found["Config"] as { Env?: readonly string[] | null } | undefined)?.Env?.includes(ASK_SCREEN_ENV) === true, dockerfile: labels?.[PROJECT_DOCKERFILE_LABEL] ?? PROJECT_DOCKERFILE_NONE, dockerConfig: labels?.[SIDECAR_DOCKER_CONFIG_LABEL] ?? null };
+  };
+  const isPaused = async (sessionId: string): Promise<boolean> => (await sessionActivity(docker, sessionId, machineId)).paused === true;
+  /** 見回りの失敗を記録に残す。打っている間にセッションが一時停止で凍っていれば、不具合ではないので残さない */
+  const patrolFailed = async (sessionId: string, reason: string): Promise<void> => {
+    if (signal?.aborted !== true && !(await isPaused(sessionId))) deps.onProblem(reason);
   };
   const ensureVolume = async (name: string, sessionId: string): Promise<void> => {
     if ((await inspect("volume", name, sessionId)) === null) await must("container_failed", ["volume", "create", ...labels(sessionId, "volume"), name]);
@@ -137,6 +145,6 @@ export function createSessionHost(deps: HostDeps) {
     return result;
   };
 
-  return { run, must, launch, version, labels, inspect, inspectContainer, ensureVolume, oneOff, imageId, pullLatest, ask, operate, mustOperate };
+  return { run, must, launch, version, labels, inspect, inspectContainer, isPaused, patrolFailed, ensureVolume, oneOff, imageId, pullLatest, ask, operate, mustOperate };
 }
 export type SessionHost = ReturnType<typeof createSessionHost>;

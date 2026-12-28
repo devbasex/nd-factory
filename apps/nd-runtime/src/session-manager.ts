@@ -47,7 +47,7 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
   const tools = createContainerTools(deps, host, files);
   const hooks = createHooks(deps, host, files);
   const standbys = createStandbys(deps, host, queue);
-  const placedLists = createPlacedLists(deps, files);
+  const placedLists = createPlacedLists(deps, host, files);
   const placedProjects = createPlacedProjects(deps, host, queue, files);
   const placedPlugins = createPlacedPlugins(deps, host);
   const secrets = createSecretPlacer(deps, host, queue);

@@ -43,6 +43,8 @@ export function createArea({ base: { dir, log, status }, link: { exchange, finis
     const { sessions: listed } = await sessions.manager.state();
     if (listed === undefined) return false;
     for (const { session_id, state } of listed) {
+      // 一時停止の間は、最後に知らせた値を残す
+      if (state === "paused") continue;
       const facts = state === "running" ? queues.issueFacts.get(session_id) : undefined;
       const read = facts?.acceptance ?? null;
       if (facts === undefined || read === null) {

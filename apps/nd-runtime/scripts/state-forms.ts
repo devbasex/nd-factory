@@ -32,6 +32,7 @@ export const STATE_FORMS: Readonly<Record<string, z.ZodType>> = {
   "pause-log.json": pauseLog,
   "queue-adds.json": queueAdds,
   "release-receipts.json": receiptsSchema,
+  "paused-sessions.json": runningRecord,
   "running-sessions.json": runningRecord,
   "runtime-container.json": partRecord,
   "session-carry-wait.json": waiting,

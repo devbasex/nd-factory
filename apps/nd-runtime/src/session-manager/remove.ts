@@ -1,6 +1,6 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { hasUnsavedWork, type UnsavedWork } from "@nd-factory/contracts/rows/local";
-import { sessionNames } from "../session-containers.ts";
+import { isUp, sessionNames } from "../session-containers.ts";
 import { type ManagerDeps, script, type SessionHost } from "./host.ts";
 import type { Step } from "./queue.ts";
 import type { SessionImages } from "./images.ts";
@@ -23,7 +23,7 @@ export function createRemoval(deps: ManagerDeps, { operate, mustOperate, inspect
     const work = await inspect("volume", names.work, i.session_id);
     const images = await inspect("volume", names.images, i.session_id);
     const exchange = await inspect("volume", names.exchange, i.session_id);
-    const running = container?.running === true;
+    const running = isUp(container);
     // 動いているセッションは、下で断れば動き続ける。クラウドの証明の入れ替えは、断らないと決めて止めるとき（halt）にやめる
     if (!running || work === null) deps.forgetCloudTokens(i.session_id);
     if (work !== null) {

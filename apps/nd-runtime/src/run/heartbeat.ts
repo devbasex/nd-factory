@@ -1,5 +1,5 @@
 import { type HeartbeatContainers, type HeartbeatPlace, heartbeatRequest, type HeartbeatRequest, type HeartbeatResponse, heartbeatResponse, type HeartbeatSession, STATUS_BATCH_MAX } from "@nd-factory/contracts/machine-endpoint";
-import { PLACES_MAX } from "@nd-factory/contracts/rows/local";
+import { isSessionContainer, PLACES_MAX } from "@nd-factory/contracts/rows/local";
 import { sendSigned } from "../client.ts";
 import { type CollectorContext, dockerContainerStates } from "../collect.ts";
 import { keyOf } from "../conversations.ts";
@@ -65,10 +65,14 @@ export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, s
     const states = await dockerContainerStates(collector);
     if (states === null) return undefined;
     const at = now();
+    const isPaused = ({ container_id: id, docker_container_id: docker }: { container_id: string; docker_container_id?: string | undefined }): boolean => isSessionContainer(id) && docker !== undefined && states.get(docker) === "paused";
+    readings.pausedPlaces = new Set(readings.containerScan.containers.filter(isPaused).map(({ container_id }) => container_id));
     return readings.containerScan.containers.map((container): HeartbeatPlace => {
       const previous = readings.placeSeen.get(container.container_id);
       const docker = container.docker_container_id;
-      const state: HeartbeatPlace["state"] = docker === undefined ? (previous?.state ?? "running") : (states.get(docker) ?? "removed");
+      const actual = docker === undefined ? (previous?.state ?? "running") : (states.get(docker) ?? "removed");
+      // 凍ったセッションの会話とプロセスは残っているので、止まったとは知らせない。人が自分で凍らせた開発コンテナは、今までどおり止まったものとする
+      const state: HeartbeatPlace["state"] = actual !== "paused" ? actual : isPaused(container) ? "running" : "stopped";
       const seenAt = state === "running" ? at : (previous?.at ?? container.changed_at ?? at);
       // 初めて見た置き場は、ディレクトリの変更の時刻を変わった時刻にする
       const changedAt = previous === undefined ? (container.changed_at ?? at) : previous.state === state ? previous.changedAt : at;

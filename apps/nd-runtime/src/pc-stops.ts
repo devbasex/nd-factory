@@ -6,6 +6,8 @@ import { z } from "zod";
 import { type CommandRunner, spawnApart } from "./command.ts";
 import { DETACH_LOCK, readDetachRecord, removeDetachRecord } from "./detach-record.ts";
 import type { Io } from "./io.ts";
+import { sessionActivity } from "./storage-cleanup.ts";
+import { guardDocker } from "./storage-recovery.ts";
 import { interruptScript, LABEL, REPOSITORY_LABEL, sessionNames, stepsOut, stopScript, unsavedScript } from "./session-containers.ts";
 import { waitForCarries } from "./session-carry-wait.ts";
 import { lockOwnerAlive, readTextOrNull, writeFileAtomic } from "./state.ts";
@@ -17,6 +19,8 @@ import { lockOwnerAlive, readTextOrNull, writeFileAtomic } from "./state.ts";
 export const STOP_FILE = "stop.json";
 /** 常駐が最後に見た、動いているセッション（`["ses_…"]`）。常駐も Docker も突然止まりうるので、次に見られたときに止まったものを見分けるために残す（interruptions.ts） */
 const RUNNING_FILE = "running-sessions.json";
+/** 休ませるときに一時停止中だったセッション。止める途中で終わって打ち直したときに、戻してから止めたものを、戻すときに起こす対象に入れないために残す */
+const PAUSED_FILE = "paused-sessions.json";
 /** Git の書き込みが終わるのを待つ上限。過ぎても待ち続け、待っているものを出す（`--now` で待たずに止められる） */
 const GIT_WAIT_MS = 10 * 60_000;
 /** Git のプロセスを見直す間隔 */
@@ -39,21 +43,22 @@ export async function readStopMark(dir: string): Promise<StopMark | null> {
 
 export const runningRecord = z.array(idOf("ses"));
 
-/** 最後に見た、動いているセッション。無いか読めなければ空（分からないものは起こさない） */
-export async function readRunning(dir: string): Promise<string[]> {
+const readSessionIds = async (path: string): Promise<string[]> => {
   try {
-    return runningRecord.parse(JSON.parse((await readTextOrNull(join(dir, RUNNING_FILE))) ?? "[]"));
+    return runningRecord.parse(JSON.parse((await readTextOrNull(path)) ?? "[]"));
   } catch {
     return [];
   }
-}
+};
+const writeSessionIds = async (path: string, sessions: readonly string[]): Promise<void> => {
+  const text = `${JSON.stringify([...sessions].sort())}\n`;
+  if (((await readTextOrNull(path)) ?? "[]\n") !== text) await writeFileAtomic(path, text, 0o600);
+};
+/** 最後に見た、動いているセッション。無いか読めなければ空（分からないものは起こさない） */
+export const readRunning = async (dir: string): Promise<string[]> => await readSessionIds(join(dir, RUNNING_FILE));
 
 /** 動いているセッションを残す。変わらなければ書かない */
-export async function writeRunning(dir: string, sessions: readonly string[]): Promise<void> {
-  const text = `${JSON.stringify([...sessions].sort())}\n`;
-  const path = join(dir, RUNNING_FILE);
-  if (((await readTextOrNull(path)) ?? "[]\n") !== text) await writeFileAtomic(path, text, 0o600);
-}
+export const writeRunning = async (dir: string, sessions: readonly string[]): Promise<void> => await writeSessionIds(join(dir, RUNNING_FILE), sessions);
 
 /** 休ませているか。戻している途中（starting）は休ませていない。印を読めなければ休ませている側に倒す */
 export async function isMachineStopped(dir: string): Promise<boolean> {
@@ -84,7 +89,7 @@ export type PcStopDeps = {
   /** 収集コンテナの名前 */
   collectorName: string;
   docker: CommandRunner;
-  /** 予備タンクを確かめてあるか。無い間は、戻すときに収集コンテナを起こさず、常駐が予備タンクを作ってから起こす（disk-space.md の「予備タンクが無い間」） */
+  /** 予備タンクを確かめてあるか。無い間は、一時停止中のセッションを戻さない。戻すときも収集コンテナを起こさず、常駐が予備タンクを作ってから起こす（disk-space.md の「予備タンクが無い間」） */
   reserveReady: () => Promise<boolean>;
   /** 常駐サービスを止め、PC の起動で起きないようにする（`quit`）。失敗したら理由を出して偽 */
   disableService: () => Promise<boolean>;
@@ -108,20 +113,21 @@ const isAborted = (deps: Pick<PcStopDeps, "signal">): boolean => deps.signal?.ab
 /** セッションの ID の形（ラベルの値が違う形なら、このPC のセッションとみなさない） */
 const SESSION_ID = /^ses_[0-9a-f-]{36}$/;
 
-type RunningSession = { readonly sessionId: string; readonly repository: string };
+/** paused は、一時停止（docker pause）で凍っているか */
+type RunningSession = { readonly sessionId: string; readonly repository: string; readonly paused: boolean };
 
 /** セッションを止めるのに使う部品。常駐も、OS の終了のときに使う（forceStopSessions） */
 export type SessionStopDeps = Pick<PcStopDeps, "machineId" | "docker" | "out" | "now" | "wait" | "gitWaitMs" | "signal">;
 
-/** このPC のラベルの付いた、動いているセッションのコンテナ。Docker を呼べなければ null */
+/** このPC のラベルの付いた、動いているか一時停止で凍っているセッションのコンテナ。Docker を呼べなければ null */
 async function runningSessions(deps: SessionStopDeps): Promise<RunningSession[] | null> {
   const listed = await deps
-    .docker(["ps", "--filter", `label=${LABEL}.machine=${deps.machineId}`, "--filter", `label=${LABEL}.role=session`, "--filter", "status=running", "--format", `{{.Label "${LABEL}.session"}} {{.Label "${REPOSITORY_LABEL}"}}`], { timeoutMs: DOCKER_SHORT_MS })
+    .docker(["ps", "--filter", `label=${LABEL}.machine=${deps.machineId}`, "--filter", `label=${LABEL}.role=session`, "--filter", "status=running", "--filter", "status=paused", "--format", `{{.Label "${LABEL}.session"}} {{.Label "${REPOSITORY_LABEL}"}} {{.State}}`], { timeoutMs: DOCKER_SHORT_MS })
     .catch(() => null);
   if (listed === null || listed.code !== 0) return null;
   return listed.stdout.split("\n").flatMap((line) => {
-    const [sessionId = "", repository = ""] = line.trim().split(" ");
-    return SESSION_ID.test(sessionId) ? [{ sessionId, repository }] : [];
+    const [sessionId = "", repository = "", state] = line.trim().split(" ");
+    return SESSION_ID.test(sessionId) ? [{ sessionId, repository, paused: state === "paused" }] : [];
   });
 }
 
@@ -189,6 +195,22 @@ async function waitGit(deps: SessionStopDeps, container: string, opts: StopOptio
 /** 止める。動いていない・無いコンテナは済んでいるとみなす */
 async function dockerStop(deps: SessionStopDeps, name: string): Promise<void> {
   await deps.docker(["stop", name], { timeoutMs: DOCKER_STOP_MS }).catch(() => null);
+}
+
+/**
+ * 一時停止で凍ったセッションを、止める前の支度を打てるように、サイドカー、コンテナの順に戻す（session-pause.md の「止める順と戻す順」）。
+ * 予備タンクを確かめていないなどで戻せなければ、一時停止のまま残して偽を返す。先に戻したサイドカーは凍らせ直す
+ */
+async function thaw(deps: RestDeps, sessionId: string): Promise<boolean> {
+  const names = sessionNames(sessionId, deps.machineId);
+  const ready = await deps.reserveReady();
+  const docker = guardDocker(deps.docker, () => ready);
+  const unpause = async (name: string): Promise<boolean> => await docker(["unpause", name], { timeoutMs: DOCKER_SHORT_MS }).then(({ code }) => code === 0, () => false);
+  const { sidecar, container } = await sessionActivity(deps.docker, sessionId, deps.machineId);
+  if (sidecar === "paused" && !(await unpause(names.sidecar))) return false;
+  if (container !== "paused" || (await unpause(names.container))) return true;
+  if (sidecar === "paused") await deps.docker(["pause", names.sidecar], { timeoutMs: DOCKER_SHORT_MS }).catch(() => null);
+  return false;
 }
 
 /** push していないコミットの数。数えられなければ null */
@@ -271,8 +293,10 @@ async function stopSessions(deps: SessionStopDeps, running: readonly RunningSess
  * Docker を呼べなければ null（Docker が先に止まった）
  */
 export async function forceStopSessions(deps: SessionStopDeps, deadline: Promise<void>): Promise<{ readonly sessions: readonly string[]; readonly left: readonly string[] } | null> {
-  const running = await Promise.race([runningSessions(deps), deadline.then(() => null)]);
-  if (running === null) return null;
+  const found = await Promise.race([runningSessions(deps), deadline.then(() => null)]);
+  if (found === null) return null;
+  // 一時停止中のセッションは支度を打てず、次の起動でも再開しないので、Docker の終了に任せる
+  const running = found.filter((session) => !session.paused);
   const sessions = running.map((s) => s.sessionId);
   const left = new Set(sessions);
   const stopping = running.map(async (session) => {
@@ -293,10 +317,13 @@ export async function stopMachine(deps: RestDeps, opts: StopOptions): Promise<nu
   const command = opts.kind === "quit" ? "quit" : "stop";
   const before = await readStopMark(deps.dir);
   const running = await runningSessions(deps);
-  // 操作せずに止まって（Docker の終了など）まだ再開していないものも、戻す対象に入れる
-  const sessions = [...new Set([...(before?.sessions ?? []), ...(running ?? []).map((s) => s.sessionId), ...(await readRunning(deps.dir))])];
   // 休ませている間にもう一度打ったときは、最初に止めた時刻とどこからを保つ。戻している途中に打ったときは、新しく止め直す
   const kept = before?.phase === "starting" ? null : before;
+  // 一時停止は人が動かさないと選んだ状態なので、戻す対象に入れない
+  const paused = new Set([...(kept === null ? [] : await readSessionIds(join(deps.dir, PAUSED_FILE))), ...(running ?? []).flatMap((s) => (s.paused ? [s.sessionId] : []))]);
+  await writeSessionIds(join(deps.dir, PAUSED_FILE), [...paused]);
+  // 操作せずに止まって（Docker の終了など）まだ再開していないものも、戻す対象に入れる
+  const sessions = [...new Set([...(before?.sessions ?? []), ...(running ?? []).map((s) => s.sessionId), ...(await readRunning(deps.dir))])].filter((id) => !paused.has(id));
   // 印の無い所からは時刻で始める。1 から数え直すと、前の印を見て押した古い「戻す」が、同じ数になった新しい印に当たる。
   // 終了した後に stop を打っても、常駐は止まったままなので、終了した印のままにする
   const mark: StopMark = { kind: opts.kind === "quit" || kept?.kind === "quit" ? "quit" : "rest", generation: before === null ? deps.now() : before.generation + 1, stopped_at: kept?.stopped_at ?? new Date(deps.now()).toISOString(), from: kept?.from ?? opts.from ?? "pc", sessions, phase: "stopping", left: [] };
@@ -307,16 +334,21 @@ export async function stopMachine(deps: RestDeps, opts: StopOptions): Promise<nu
     return 1;
   }
   if (running.length > 0) deps.out(`${running.length} 個のセッションを${opts.force ? "今すぐ" : "、区切りまで進めてから"}止めています`);
-  await stopSessions(deps, running, opts);
+  const thawed = await Promise.all(running.map(async (session) => !session.paused || (await thaw(deps, session.sessionId))));
+  const frozen = running.filter((_, at) => thawed[at] !== true).map((s) => sessionNames(s.sessionId, deps.machineId));
+  for (const { container } of frozen) deps.out(`${container}: 一時停止から戻せなかったため、一時停止のまま残しました`);
   if (isAborted(deps)) return 1;
-  await waitForCarries(deps, running.map((s) => s.sessionId));
+  const stopping = running.filter((_, at) => thawed[at] === true);
+  await stopSessions(deps, stopping, opts);
+  if (isAborted(deps)) return 1;
+  await waitForCarries(deps, stopping.map((s) => s.sessionId));
   if (isAborted(deps)) return 1;
   await dockerStop(deps, deps.collectorName);
 
-  // 止まったことを確かめる。動いているものが残れば、止め直してもう一度見る
+  // 止まったことを確かめる。動いているものが残れば、止め直してもう一度見る。一時停止のまま残したものは、凍ったまま止めない
   let left = await stillRunning(deps);
   if (left !== null && left.length > 0) {
-    for (const name of left) await dockerStop(deps, name);
+    for (const name of left) if (!frozen.some(({ container, sidecar }) => name === container || name === sidecar)) await dockerStop(deps, name);
     left = await stillRunning(deps);
   }
   if (isAborted(deps)) return 1;

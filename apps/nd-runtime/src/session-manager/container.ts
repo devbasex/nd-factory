@@ -1,6 +1,6 @@
 import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { PROJECT_DOCKERFILE_NONE } from "../project-image.ts";
-import { type Inspected, isThemeTalk, missionBranchOf } from "../session-containers.ts";
+import { type Inspected, isThemeTalk, isUp, missionBranchOf } from "../session-containers.ts";
 import type { ManagerDeps, Names, SessionHost } from "./host.ts";
 import type { ProjectChoice } from "./project-images.ts";
 import type { Stops } from "./stop.ts";
@@ -29,7 +29,7 @@ export function createContainers(deps: ManagerDeps, host: SessionHost, { halt }:
     const lacksConsult = i.consultation !== undefined && !(found.consult && found.github);
     // 印の無い前のミッションのコンテナでは、承認と質問がフロントに出ない
     const lacksAsks = missionBranchOf(i) !== null && !found.asks;
-    const otherDockerfile = !found.running && chosen.problem === undefined && found.dockerfile !== (chosen.project?.dockerfile ?? PROJECT_DOCKERFILE_NONE);
+    const otherDockerfile = !isUp(found) && chosen.problem === undefined && found.dockerfile !== (chosen.project?.dockerfile ?? PROJECT_DOCKERFILE_NONE);
     if (!lacksSecrets && !lacksConsult && !lacksAsks && !otherDockerfile) return found;
     // 置き場・ラベル・マウントは作るときにしか決められない。作業も会話もボリュームにあるので、コンテナだけを作り直す
     await halt(i);
@@ -61,7 +61,7 @@ export function createContainers(deps: ManagerDeps, host: SessionHost, { halt }:
     const running = found?.running === true;
     if (!running) {
       // サイドカーは、前に起動したときのネットワークを持ったままなので、止めておく
-      if ((await inspectContainer(names.sidecar, i.session_id))?.running === true) await mustOperate("container_failed", { name: "session_part_stop", session_id: i.session_id, part: "sidecar" });
+      if (isUp(await inspectContainer(names.sidecar, i.session_id))) await mustOperate("container_failed", { name: "session_part_stop", session_id: i.session_id, part: "sidecar" });
       await mustOperate("container_failed", { name: "session_part_start", session_id: i.session_id, part: "session" });
       // 作ったばかりのコンテナの /tmp は空なので、止まっていたコンテナだけを片付ける
       if (found !== null) await clearTmp(i.session_id, names.container);

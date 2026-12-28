@@ -19,6 +19,8 @@ export function createArea({ base: { log, now, status, waker }, link, readings, 
   const isOn = (): boolean => featureFlags.isOn("context_extension") && !status.paused;
   const closing = new AbortController();
   const watched = new Map<string, Watched>();
+  /** 一時停止で凍っているセッション。読まず、答えも渡さず、見た印を残す */
+  let paused: ReadonlySet<string> = new Set();
   const pending = new Map<string, Pending>();
   /** 答えの ID ごとの、まだ受け取られていない結果 */
   const outcomes = new Map<string, ContextExtensionOutcome>();
@@ -56,7 +58,7 @@ export function createArea({ base: { log, now, status, waker }, link, readings, 
     if (closing.signal.aborted) return;
     if (result === null) {
       one.retryAtMs = now() + RETRY_MS;
-      log("context_extension_not_given", { session_id });
+      if (!(await sessions.manager.isPaused(session_id))) log("context_extension_not_given", { session_id });
       return;
     }
     pending.delete(answer_id);
@@ -67,8 +69,8 @@ export function createArea({ base: { log, now, status, waker }, link, readings, 
   return {
     poll: (at) => {
       if (!isOn()) return;
-      for (const [sessionId, one] of watched) if (!one.reading && at >= one.retryAtMs && isWatchable(sessionId, one)) void read(sessionId, one);
-      for (const one of pending.values()) if (!one.giving && at >= one.retryAtMs) void give(one);
+      for (const [sessionId, one] of watched) if (!paused.has(sessionId) && !one.reading && at >= one.retryAtMs && isWatchable(sessionId, one)) void read(sessionId, one);
+      for (const one of pending.values()) if (!paused.has(one.answered.session_id) && !one.giving && at >= one.retryAtMs) void give(one);
     },
     due: () => {
       const all = [...watched.values()];
@@ -90,7 +92,8 @@ export function createArea({ base: { log, now, status, waker }, link, readings, 
     },
     heard: (response, containers) => {
       const running = new Set(containers.filter(({ state }) => state === "running").map(({ session_id }) => session_id));
-      for (const sessionId of watched.keys()) if (!running.has(sessionId)) watched.delete(sessionId);
+      paused = new Set(containers.filter(({ state }) => state === "paused").map(({ session_id }) => session_id));
+      for (const sessionId of watched.keys()) if (!running.has(sessionId) && !paused.has(sessionId)) watched.delete(sessionId);
       for (const sessionId of running) if (!watched.has(sessionId)) watched.set(sessionId, { stamp: "", reading: false, retryAtMs: 0, extension: null, reported: null });
       // サーバーは結果を受けるまで毎回載せ、期限の 60 秒後にやめる。載らなくなった答えは打ち直さない
       const answers = new Map((response.context_extension_answers ?? []).map((answered) => [answered.answer_id, answered]));

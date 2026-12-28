@@ -75,9 +75,11 @@ function fakeNdf(clock: Clock, { old = false, offered = true } = {}) {
 describe("runCommand: 上限の延長", { timeout: 30_000 }, () => {
   let h: Harness;
   let ndf: ReturnType<typeof fakeNdf>;
+  let state: "running" | "paused";
   beforeEach(async () => {
     h = await createHarness({ server: { interval: 60 } });
     h.server.featureFlags = [{ name: "context_extension", on: true }];
+    state = "running";
   });
   afterEach(async () => await h.cleanup());
 
@@ -89,7 +91,7 @@ describe("runCommand: 上限の延長", { timeout: 30_000 }, () => {
     ndf = fakeNdf(h.clock, over);
     const sessionDocker: CommandRunner = async (args) => {
       if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
-      if (args[0] === "ps") return { code: 0, stdout: `${SES} running`, stderr: "" };
+      if (args[0] === "ps") return { code: 0, stdout: `${SES} ${state}`, stderr: "" };
       if (args.includes(WATCH)) return await ndf.watch(args.at(-1)!);
       if (args.includes("extension")) return ndf.ask(args.includes("--answer") ? args.at(-1) : undefined);
       return { code: 1, stdout: "", stderr: "" };
@@ -172,6 +174,18 @@ describe("runCommand: 上限の延長", { timeout: 30_000 }, () => {
     h.server.extensionAnswers = [{ session_id: SES, wait_id: "ab".repeat(32), answer_id: ANSWER_ID, answer: "extend" }];
     await h.runFor(70_000);
     expect([ndf.watches, ndf.answers, waits(), results()]).toEqual([0, [], [], []]);
+  });
+
+  it("セッションの一時停止の間は、コンテナの中を見ず、最後に読めた待ちを残す（#3006）", async () => {
+    await start();
+    await begin();
+    state = "paused";
+    await h.runUntil(() => h.server.heartbeats.at(-1)?.containers?.sessions?.[0]?.state === "paused");
+    await h.runFor(5_000);
+    const { watches } = ndf;
+    await h.runFor(60_000);
+    expect(ndf.watches).toBe(watches);
+    expect(waits().at(-1)).toEqual(waits()[0]);
   });
 
   it("送信の一時停止の間は待ちを載せず、再開すると続きの待ちを載せる", async () => {

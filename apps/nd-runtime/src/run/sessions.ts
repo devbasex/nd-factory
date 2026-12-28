@@ -56,7 +56,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
       generationOf: generations.of,
       isStopped: async (sessionId) => {
         const { sessions } = await sessionContainers.state();
-        return sessions !== undefined && !sessions.some((s) => s.session_id === sessionId && s.state === "running");
+        return sessions !== undefined && !sessions.some((s) => s.session_id === sessionId && s.state !== "stopped");
       },
       place: async (sessionId, tokens) => await sessionContainers.placeCloudTokens(sessionId, tokens),
       onChange: () => {
@@ -199,6 +199,8 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   /** 動いているセッションのコンテナ。会話のコンテナの ID は、セッションの ID と同じ */
   const sessionPlaces = async (): Promise<SessionPlace[]> =>
     ((await sessionContainers.state()).sessions ?? []).flatMap((s) => (s.state === "running" ? [{ container_id: s.session_id, run: (command: string) => sessionContainers.runnerOf(s.session_id, command) }] : []));
+  /** 一時停止で凍っているセッションの ID。見回りは打たず、最後に読めた値を残す */
+  const pausedIds = async (): Promise<ReadonlySet<string>> => new Set(((await sessionContainers.state()).sessions ?? []).flatMap((s) => (s.state === "paused" ? [s.session_id] : [])));
   const maskedRunnerOf = (sessionId: string, command: string): CommandRunner => maskedRunner(sessionContainers.runnerOf(sessionId, command), async () => await sessionContainers.maskOf(sessionId));
   const statuses = createStatusReads();
   const sharedRunnerOf = (sessionId: string, command: string, shared: SharedRead): CommandRunner => statuses.share(sessionId, shared, sessionContainers.runnerOf(sessionId, command), async () => await sessionContainers.maskOf(sessionId));
@@ -210,6 +212,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   return {
     manager: sessionContainers,
     places: sessionPlaces,
+    pausedIds,
     isRunning: async (sessionId: string): Promise<boolean> => (await sessionPlaces()).some((place) => place.container_id === sessionId),
     jobs,
     /** セッションのコンテナの中のプログラムとシェルへのつなぎ。同じくコンテナの部分に任せ、動かない間は本体で行う */

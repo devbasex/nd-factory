@@ -1,5 +1,5 @@
 {
-  "digest": "3927fd671f7fb269",
+  "digest": "fe6d614958fef1d8",
   "forms": {
     "db-audit/audit": {"written":"a16468b928935ec0","readable":["a16468b928935ec0"]},
     "db-connectors/connector_app": {"written":"00abdff5ace2fe52","readable":["00abdff5ace2fe52"]},
@@ -122,6 +122,7 @@
     "nd-runtime/local-envs.json": {"written":"5a62149bc5b76807","readable":["5a62149bc5b76807"]},
     "nd-runtime/own-service.json": {"written":"c611a378eb9311f0","readable":["c611a378eb9311f0"]},
     "nd-runtime/pause-log.json": {"written":"2a9ead52ee6b9637","readable":["2a9ead52ee6b9637"]},
+    "nd-runtime/paused-sessions.json": {"written":"67e0d94a2e9803e4","readable":["67e0d94a2e9803e4"]},
     "nd-runtime/queue-adds.json": {"written":"f29eb6cde9fd87b0","readable":["f29eb6cde9fd87b0"]},
     "nd-runtime/release-receipts.json": {"written":"839b5acb8ae9b944","readable":["839b5acb8ae9b944"]},
     "nd-runtime/running-sessions.json": {"written":"67e0d94a2e9803e4","readable":["67e0d94a2e9803e4"]},

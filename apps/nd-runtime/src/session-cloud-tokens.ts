@@ -61,6 +61,10 @@ export function createCloudTokenKeeper(deps: CloudTokenKeeperDeps, restored: rea
   }
   const records = (): CloudTokenRecord[] => [...entries.values()].flatMap((e) => (e.starting === null ? [{ ...e.session, expires_at_ms: e.expiresAtMs }] : []));
   const changed = (): void => deps.onChange();
+  /** 一時停止で凍っているセッション。受け取らず、置き場にも触れず、相手は忘れない（session-pause.md の「一時停止の間に止めるもの」） */
+  let paused: ReadonlySet<string> = new Set();
+  const isHeld = (entry: Entry): boolean => entry.starting === null && paused.has(entry.session.session_id);
+  const active = (): Entry[] => [...entries.values()].filter((entry) => !isHeld(entry));
   const drop = (entry: Entry): void => {
     entries.delete(entry.session.session_id);
     changed();
@@ -68,7 +72,7 @@ export function createCloudTokenKeeper(deps: CloudTokenKeeperDeps, restored: rea
 
   /** 期限の過ぎた証明を空にする。受け取りは続ける */
   const emptyExpired = async (at: number): Promise<void> => {
-    for (const entry of [...entries.values()]) {
+    for (const entry of active()) {
       if (entry.expiresAtMs === null || at < entry.expiresAtMs) continue;
       entry.expiresAtMs = null;
       await deps.place(entry.session.session_id, null);
@@ -110,13 +114,29 @@ export function createCloudTokenKeeper(deps: CloudTokenKeeperDeps, restored: rea
     changed();
   };
 
+  /** 一時停止から戻ったセッションの証明を、期限を待たずにすぐ取り直す */
+  const resume = (sessionId: string): void => {
+    paused = new Set([...paused].filter((id) => id !== sessionId));
+    const entry = entries.get(sessionId);
+    if (entry === undefined || entry.starting !== null) return;
+    entry.nextAtMs = Number.NEGATIVE_INFINITY;
+    deps.onDue();
+  };
+
   return {
+    resume,
+    /** 一時停止中のセッションを、今のものにそろえる。外れたセッションは、すぐ取り直す */
+    follow: (sessionIds: readonly string[]): void => {
+      const resumed = [...paused].filter((id) => !sessionIds.includes(id));
+      paused = new Set(sessionIds);
+      for (const id of resumed) resume(id);
+    },
     /** 入れ替える相手と、置いた証明の期限 */
     records,
     /** 受け取るか、期限の過ぎた証明を空にする時刻が来ている */
     due: (): boolean => {
       const at = deps.now();
-      return [...entries.values()].some((e) => at >= e.nextAtMs || (e.expiresAtMs !== null && at >= e.expiresAtMs));
+      return active().some((e) => at >= e.nextAtMs || (e.expiresAtMs !== null && at >= e.expiresAtMs));
     },
     /** 始める途中のセッションの最初の証明を受け取って置く。置けたら真、サーバーが渡さないと決めたら偽。受け取れなければ投げる */
     receive: (session: Session): Promise<boolean> =>
@@ -136,7 +156,7 @@ export function createCloudTokenKeeper(deps: CloudTokenKeeperDeps, restored: rea
     exchange: async (send: (request: Session & { public_key: string }) => Promise<{ sealed: SealedSecrets | null } | null>): Promise<void> => {
       const at = deps.now();
       await emptyExpired(at);
-      const entry = [...entries.values()].find((e) => at >= e.nextAtMs);
+      const entry = active().find((e) => at >= e.nextAtMs);
       if (entry === undefined) return;
       const { session_id, generation } = entry.session;
       entry.session = { session_id, generation: Math.max(generation, deps.generationOf(session_id) ?? 0) };
@@ -144,6 +164,8 @@ export function createCloudTokenKeeper(deps: CloudTokenKeeperDeps, restored: rea
       const answer = await send({ ...entry.session, public_key: key.publicKey });
       // 待っている間に忘れたか、始め直した
       if (entries.get(entry.session.session_id) !== entry) return;
+      // 待っている間に一時停止した。戻ったときに取り直す
+      if (isHeld(entry)) return;
       if (answer !== null && answer.sealed === null) return await refused(entry, at);
       const tokens = answer?.sealed == null ? null : await openSealed(key, answer.sealed, cloudTokens);
       if (tokens !== null && (await deps.place(entry.session.session_id, tokens)) && entries.get(entry.session.session_id) === entry) return placed(entry, tokens, at);

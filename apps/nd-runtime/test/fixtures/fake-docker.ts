@@ -7,7 +7,8 @@ export const SES2 = "ses_01890a5d-ac96-774b-bcce-0000000000a2" as const;
 export const NAMES = sessionNames(SES, MACHINE_ID);
 export const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
-export type Made = { running: boolean; labels: Record<string, string>; args: string[]; memory?: number };
+/** paused は、一時停止で凍っているか。本物と同じく、`running` は真のままにする */
+export type Made = { running: boolean; paused?: boolean; labels: Record<string, string>; args: string[]; memory?: number };
 export const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
 export const bad = (code: number, stderr: string): CommandResult => ({ code, stdout: "", stderr });
 
@@ -53,6 +54,8 @@ export function fakeDocker() {
       const [first, second, third] = args as [string, string, string];
       const option = (name: string) => args.flatMap((arg, i) => (arg === name ? [String(args[i + 1])] : []));
       const labels = Object.fromEntries(option("--label").map((l) => l.split("=") as [string, string]));
+      // 本物と同じく、凍ったコンテナへの exec は断る
+      if (first === "exec" && [...fake.containers].some(([name, c]) => c.paused === true && args.includes(name))) return bad(1, "Error response from daemon: Container is paused, unpause the container before exec");
       const script = args.indexOf("/opt/nd-session/session.sh");
       if (script !== -1) {
         const result = fake.scripts[args[script + 1] ?? ""] ?? ok();
@@ -100,13 +103,14 @@ export function fakeDocker() {
         if (found === undefined && third === "--format" && String(args[3]).includes("{{.Id}}") && args.at(-1) === NAMES.container) return ok(`${NAMES.container} ${MACHINE_ID} session\n`);
         if (found === undefined) return bad(1, "Error: No such container");
         if (args.some((a) => a.includes("{{.Id}}"))) return ok(`${String(args.at(-1))} ${found.labels["dev.nd-factory.machine"]} ${found.labels["dev.nd-factory.role"]}\n`);
+        if (args.includes("{{.State.Running}} {{.State.Paused}}")) return ok(`${found.running} ${found.paused === true}\n`);
         // 収集コンテナは、作ったイメージの名前を `sh` の前に持つ。ID は作った名前ごとに 1 つとする
         const from = found.args[found.args.indexOf("sh") - 1] ?? "";
         return ok(args.some((a) => a.includes("{{.Config.Image}}")) ? `${found.running} sha256:${from} ${from}\n` : `${found.running}\n`);
       }
       if (first === "container") {
         const found = fake.containers.get(third);
-        return found === undefined ? bad(1, "Error: No such container") : ok(JSON.stringify([{ Config: { Labels: found.labels, Env: found.args.flatMap((arg, i) => (found.args[i - 1] === "--env" ? [arg] : [])) }, State: { Running: found.running }, Mounts: found.args.flatMap((arg) => (/^type=volume/.test(arg) ? [{ Destination: /,dst=([^,]+)/.exec(arg)?.[1] }] : [])), Image: "sha256:made", HostConfig: { Memory: found.memory ?? 0, Tmpfs: found.args.includes("--tmpfs") ? { "/run/nd-secrets": "" } : null } }]));
+        return found === undefined ? bad(1, "Error: No such container") : ok(JSON.stringify([{ Config: { Labels: found.labels, Env: found.args.flatMap((arg, i) => (found.args[i - 1] === "--env" ? [arg] : [])) }, State: { Running: found.running, Paused: found.paused === true }, Mounts: found.args.flatMap((arg) => (/^type=volume/.test(arg) ? [{ Destination: /,dst=([^,]+)/.exec(arg)?.[1] }] : [])), Image: "sha256:made", HostConfig: { Memory: found.memory ?? 0, Tmpfs: found.args.includes("--tmpfs") ? { "/run/nd-secrets": "" } : null } }]));
       }
       if (first === "volume" && second === "inspect") {
         const found = fake.volumes.get(third);
@@ -128,10 +132,10 @@ export function fakeDocker() {
           return key === undefined ? [] : [{ key, value }];
         });
         const found = [...fake.containers.entries()].filter(([, c]) => wanted.every(({ key, value }) => c.labels[key] === value));
-        if (args.includes("status=running")) return ok(found.flatMap(([, c]) => (c.running ? [c.labels["dev.nd-factory.session"]] : [])).join("\n"));
+        if (args.includes("status=running")) return ok(found.flatMap(([, c]) => (c.running && c.paused !== true ? [c.labels["dev.nd-factory.session"]] : [])).join("\n"));
         if (args.includes("{{.Names}}")) return ok(found.map(([name]) => name).join("\n"));
         if (args.includes('{{.Label "dev.nd-factory.repository"}}')) return ok(found.map(([, c]) => c.labels["dev.nd-factory.repository"] ?? "").join("\n"));
-        return ok(found.map(([, c]) => `${c.labels["dev.nd-factory.session"]} ${c.running ? "running" : "exited"}`).join("\n"));
+        return ok(found.map(([, c]) => `${c.labels["dev.nd-factory.session"]} ${c.paused === true ? "paused" : c.running ? "running" : "exited"}`).join("\n"));
       }
       return ok();
     }) as CommandRunner,
