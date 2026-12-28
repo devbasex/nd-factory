@@ -139,7 +139,7 @@
         "summaryViewOnly": "{{total}} in total ・ {{viewOnly}} view only",
         "none": "No other containers with Claude Code besides the ndf containers",
         "notReported": "Not received from the machine yet",
-        "notReportedHelp": "The machine has not sent its list yet. Update the nd runtime to the latest version to see it. Machines that are paused, or set not to send conversations, do not send the list.",
+        "notReportedHelp": "The machine has not sent its list yet. Update the nd runtime to the latest version to see it. Machines with sending paused, or set not to send conversations, do not send the list.",
         "lead": "Containers you created on this machine. In two steps, a container becomes an ndf container and nd-factory can handle its conversations. You do not need to recreate it.",
         "steps": {
           "read": "Press \"Show conversations\" to read its Claude Code conversations (view only).",
@@ -168,7 +168,7 @@
         "showRequestedViewOnly": "Asked the machine to start showing conversations. Until you allow sending and answering, the container stays under \"Other containers\" as view only",
         "hideRequested": "Asked the machine to stop showing conversations. The container is listed under \"Other containers\" without its conversations",
         "requested": {
-          "show": "Preparing… (if this does not finish, update the nd runtime to the latest version and check that the machine is not paused)",
+          "show": "Preparing… (if this does not finish, update the nd runtime to the latest version and check that sending is not paused on the machine)",
           "hide": "Stopping…"
         },
         "confirm": {

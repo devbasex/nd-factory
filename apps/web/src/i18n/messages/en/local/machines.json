@@ -3,7 +3,7 @@
     "notices": {
       "offline": "Not connected to the machine (last received {{at}}). Claude Code on the machine has not necessarily stopped",
       "offlineNever": "Not connected to the machine. Claude Code on the machine has not necessarily stopped",
-      "paused": "Paused. Run `nd-runtime resume` on the machine to start sending again",
+      "paused": "Sending paused. Run `nd-runtime resume` on the machine to start sending again",
       "quota": "The send limit has been reached. The conversation logs remain on the machine and arrive from where they left off once the limit recovers",
       "outdated": "Update nd runtime (version {{version}} or later is required). Conversations do not arrive until you update",
       "collectorNotRunning": "Conversations inside containers cannot be collected (the collector container is not running)",
@@ -71,7 +71,7 @@
       "state": {
         "online": "Online",
         "offline": "Not connected",
-        "paused": "Paused",
+        "paused": "Sending paused",
         "pending": "Waiting for registration",
         "suspended": "Suspended",
         "rested": "Resting",
@@ -79,7 +79,7 @@
       },
       "noHeartbeat": "No connection from the machine yet",
       "containerNote": "Containers are shown only to tell them apart. Only the person who registered this machine can read its conversations",
-      "hiddenNote": "Conversations started with `ND_RUNTIME_NO_RELAY` and conversations started while paused are not shown here"
+      "hiddenNote": "Conversations started with `ND_RUNTIME_NO_RELAY` and conversations started while sending was paused are not shown here"
     },
     "runOn": {
       "label": "Run on:",
