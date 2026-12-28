@@ -5,6 +5,7 @@ import { act } from "react";
 import { type InitialEntry, useLocation } from "react-router";
 import { expect, vi } from "vitest";
 import type { ScreenDevice } from "../../src/app/device-view.ts";
+import { FeatureFlagsContext } from "../../src/app/feature-flags.ts";
 import type { FrameState, Role, RouteClient, ScreenIo } from "../../src/app/operations.ts";
 import type { ApiReply } from "../../src/offline/api-transport.ts";
 import { projectsPath } from "../../src/routes/route-table.ts";
@@ -131,11 +132,11 @@ export function clientOf(handler: Handler) {
   return { client, calls };
 }
 
-export function settingsScreen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: InitialEntry } = {}) {
+export function settingsScreen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: InitialEntry; flags?: ReadonlyMap<string, boolean> } = {}) {
   const { client, calls } = clientOf(handler);
   const io = ioOf(options.device ?? null);
   const view = render(
-    <>
+    <FeatureFlagsContext value={options.flags ?? new Map()}>
       <ProjectSettingsScreen
         client={client as RouteClient<"R28">}
         io={io}
@@ -146,7 +147,7 @@ export function settingsScreen(handler: Handler, options: { role?: Role; device?
         list={projectsPath(TEAM_A)}
       />
       <Where />
-    </>,
+    </FeatureFlagsContext>,
     {},
     options.at,
   );
