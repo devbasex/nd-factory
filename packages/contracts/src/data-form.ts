@@ -16,6 +16,8 @@ const readable = dataForms.refine(({ writes, reads }) => reads.from <= writes &&
 export const dataFormFile = z.intersection(readable, z.object({ ndf: readable }));
 
 const DATA_FORM = dataFormFile.parse(dataFormData);
+/** 今のコードが保存する形の番号と、読める範囲。nd ランタイムが、渡された版が状態ディレクトリを読めるかを決めるのに使う */
+export const DATA_FORMS: DataForms = { writes: DATA_FORM.writes, reads: DATA_FORM.reads };
 
 /**
  * Release Manifest の `data`。`ndf` は、組み立てのときに NDF の配布物から読んだ記録の番号（plugins/ndf/contracts/record-format.json）。

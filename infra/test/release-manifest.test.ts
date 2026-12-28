@@ -1,106 +1,27 @@
-import { generateKeyPairSync, type JsonWebKey, sign as signData } from "node:crypto";
+import { generateKeyPairSync } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
-import { type ReleaseDraft, releaseManifestSchema } from "@nd-factory/contracts/release-manifest";
 import { dirname, join } from "node:path";
-import { Template } from "aws-cdk-lib/assertions";
+import type { ReleaseDraft } from "@nd-factory/contracts/release-manifest";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { AppStack } from "../lib/app-stack.ts";
-import type { AwsCli } from "../lib/deploy-guard.ts";
-import { claimSequence } from "../lib/release-claim.ts";
 import { contentDigest } from "../lib/release-draft.ts";
 import { releaseManifest, type ReleaseManifestParts } from "../lib/release-manifest.ts";
-import { releaseStore } from "../lib/release-store.ts";
 import { newAppStack } from "./app-stack/support.ts";
 import { GUARD, limitedUntil } from "./guard-support.ts";
-import { BASE_SETTINGS, newApp, PIPELINE_SETTINGS, TEST_ENV, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
+import { BUCKET, DIGEST, loadCore, synth, world } from "./release-support.ts";
+import { BASE_SETTINGS, PIPELINE_SETTINGS, tempNdRuntimeBundle } from "./support.ts";
 
 // Release Manifest と通し番号（docs/nd-factory/release-channels.md）。aws と GitHub は偽で、署名の部品は core の本物を通す
 
-const BUCKET = "amzn-s3-demo-bucket";
-const REPOSITORY = "public.ecr.aws/example/nd-session";
-const DIGEST = `sha256:${"9".repeat(64)}`;
-const PROTECTED = [{ type: "deletion" }, { type: "non_fast_forward" }, { type: "pull_request" }, { type: "required_status_checks", parameters: { required_status_checks: [{ context: "check" }] } }];
-const claimOf = (n: number) => ({ number: "2026.12.28-0524", commit: String(n).repeat(40), created_at: "2026-12-28T05:24:00.000Z" });
-const template = (draft: ReleaseDraft) => ({ Parameters: { ReleaseChannelDev: {} }, Metadata: { ReleaseDraft: draft } });
-
-const synth = (settings: typeof BASE_SETTINGS, bundle?: string): { Metadata: { ReleaseDraft: ReleaseDraft }; Parameters: Record<string, unknown>; Resources: Record<string, unknown> } =>
-  Template.fromStack(
-    new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle(bundle), sessionImage: `${REPOSITORY}:0123456789ab@${DIGEST}` }),
-  ).toJSON() as never;
-
-type Core = ReleaseManifestParts;
-// infra は core を import しない決まりなので、部品をパスで読む
-const load = async (file: string) => (await import(new URL(`../../packages/core/src/auth/${file}`, import.meta.url).href)) as Partial<Core>;
-
-let core: Core;
+let core: ReleaseManifestParts;
 let draft: ReleaseDraft;
 beforeAll(async () => {
-  core = { ...(await load("response-signature.ts")), ...(await load("release-manifest.ts")), ...(await load("dpop.ts")) } as Core;
+  core = await loadCore();
   draft = synth(PIPELINE_SETTINGS).Metadata.ReleaseDraft;
 });
 
-// S3・CloudFormation・KMS の代わり。S3 は、条件を付けた書き込みだけを、同じ名前があるときに断る
-function world() {
-  const objects = new Map<string, string>();
-  const key = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  const state = { channel: "", signing: key, failing: "", now: Date.parse("2026-12-28T04:46:00Z"), refused: (_now: number): Response | null => null };
-  const logs: string[] = [];
-  const ok = (value: unknown) => ({ status: 0, stdout: JSON.stringify(value), stderr: "" });
-  const refused = (code: string) => ({ status: 254, stdout: "", stderr: `An error occurred (${code}) when calling the operation` });
-  const aws: AwsCli = async (args) => {
-    const value = (name: string) => args[args.indexOf(name) + 1]!;
-    if (args[1] === state.failing) return refused("AccessDeniedException");
-    switch (args[1]) {
-      case "assume-role":
-        return ok({ Credentials: { AccessKeyId: "x", SecretAccessKey: "x", SessionToken: "x" } });
-      case "describe-stacks":
-        return ok({
-          Stacks: [{
-            Parameters: [{ ParameterKey: "ReleaseChannelDev", ParameterValue: state.channel }],
-            Outputs: [{ OutputKey: "WebBucketName", OutputValue: BUCKET }, { OutputKey: "DistributionKeyArn", OutputValue: `arn:aws:kms:${TEST_ENV.region}:${TEST_ENV.account}:key/distribution` }],
-          }],
-        });
-      case "get-public-key":
-        return ok({ PublicKey: state.signing.publicKey.export({ format: "der", type: "spki" }).toString("base64") });
-      case "sign":
-        return ok({ Signature: signData("sha256", readFileSync(value("--message").replace("fileb://", "")), state.signing.privateKey).toString("base64") });
-      case "list-objects-v2":
-        return ok([...objects.keys()].filter((name) => name.startsWith(value("--prefix"))));
-      case "get-object":
-        if (!objects.has(value("--key"))) return refused("NoSuchKey");
-        writeFileSync(args[args.indexOf("--key") + 2]!, objects.get(value("--key"))!);
-        return ok({});
-      case "put-object":
-        if (args.includes("--if-none-match") && objects.has(value("--key"))) return refused("PreconditionFailed");
-        objects.set(value("--key"), readFileSync(value("--body"), "utf8"));
-        return ok({});
-      default:
-        throw new Error(`知らない命令: ${args.slice(0, 2).join(" ")}`);
-    }
-  };
-  const store = releaseStore({ bucket: BUCKET, account: "123456789012", region: "us-west-2" }, aws);
-  const claim = (n = 1) => claimSequence(store, claimOf(n));
-  const make = (sequence: number | string, given = draft) =>
-    releaseManifest(GUARD, template(given), String(sequence), core, { aws, fetch: async () => state.refused(state.now) ?? Response.json(PROTECTED), sleep: async (ms) => { state.now += ms; }, log: (line) => logs.push(line) });
-  return {
-    objects, state, logs, claim, make,
-    /** 反映 1 回。cdk deploy が失敗すれば、CloudFormation はパラメーターを前の値へ戻す */
-    async deploy({ given = draft, deployFails = false } = {}) {
-      const sequence = await claim();
-      const channel = await make(sequence, given);
-      if (!deployFails) state.channel = channel;
-      return sequence;
-    },
-    async manifest(sequence: number | string) {
-      const jwk = state.signing.publicKey.export({ format: "jwk" }) as JsonWebKey;
-      return releaseManifestSchema.parse(await core.openReleaseManifest(objects.get(`releases/${sequence}.jws`)!, [await core.fingerprintOf(jwk)]));
-    },
-  };
-}
-
 let w: ReturnType<typeof world>;
 beforeEach(() => {
-  w = world();
+  w = world(core, draft);
 });
 
 describe("通し番号", () => {

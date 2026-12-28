@@ -76,7 +76,7 @@ nd-factory のフロントから始めたセッションが、このリポジト
 使うコマンドと使う時機は、ここに書かず、セッションの始めに hook が会話へ入れるオーガナイザーの目録に従う。目録は NDF が持ち（devbasex/ai-plugins#6510）、nd-factory のセッションにだけある手段（`nd-approvals`・`nd-doc`・`session.sh update-ndf`）は `.ndf/settings.json` の `organizer.commands` で足す（#1373）。承認ゲート・人の作業（`human:` の行）・NDF の新しいバージョンが出ると、hook がその手段を 1 行で添える。
 
 - 承認と判断は `AskUserQuestion` で聞く。会話の途中の文は、オーナーのフロントに届かないことがある。承認ゲートの外の判断は、推奨の案で決めて報告に書く
-- 承認はリリースの承認（GitHub Release とタグを作る前）の 1 回だけにする。`main` へのマージは承認を待たない（反映先は検証環境だけ）。Issue にラベル `ndf: approve-before-merge` を付けない（2026-12-17 のオーナーの決定）
+- 承認は、作る前（設計書かモックを先に作る Issue は設計の承認、先に作らない Issue は standard の類だけが要求の承認）と、リリースの前（GitHub Release とタグを作る前の設計・リリース承認 1 回）に受ける。`main` へのマージは承認を待たない（反映先は検証環境だけ）。Issue にラベル `ndf: approve-before-merge` を付けない（2026-12-17 のオーナーの決定。作る前の承認は #1960・#2697）
 - 報告は日本語で、Issue と Pull Request の番号には題か URL を添える。使った量はトークンで書き、ドルでは書かない
 - 実機の確かめが要る受け入れ条件は、`human:` を先頭に付けて Issue に残す。確かめていないものを済んだと書かない
 - NDF の不具合と足りない機能は、回避して終わらせず、`devbasex/ai-plugins` に起票する

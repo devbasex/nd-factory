@@ -1,3 +1,4 @@
+import { STEPPING_STONE_KEY } from "@nd-factory/contracts/release-files";
 import { SUPERSEDED_WEB_FILES_KEY, WEB_FILE_RETENTION_DAYS, WEB_FILES_KEY } from "@nd-factory/contracts/web-files";
 import type { DeleteObjectsCommand} from "@aws-sdk/client-s3";
 import { type S3Client } from "@aws-sdk/client-s3";
@@ -68,6 +69,29 @@ describe("古い版のファイルを消す", () => {
     w.deploy();
     for (let i = 0; i < 3; i += 1) await w.purgeAfter(WEB_FILE_RETENTION_DAYS);
     expect([w.has("releases/claims/1.json"), w.has("releases/1.jws")]).toEqual([true, true]);
+  });
+
+  it("踏み台の版のファイルは、番号の形が替わって一覧を書かなくなった後も、いつまでも消えない（#3069）", async () => {
+    const w = world();
+    const stone = ["downloads/nd-runtime-bbbbbbbbbbbb.mjs", "downloads/nd-runtime-container-bbbbbbbbbbbb.mjs"];
+    w.deploy(RUNTIME, STEPPING_STONE_KEY);
+    w.deploy(...stone, STEPPING_STONE_KEY);
+    w.put(STEPPING_STONE_KEY, JSON.stringify({ files: stone }));
+    w.deploy("downloads/nd-runtime-cccccccccccc.mjs");
+    for (let i = 0; i < 3; i += 1) await w.purgeAfter(WEB_FILE_RETENTION_DAYS);
+    expect([...stone, STEPPING_STONE_KEY].map(w.has)).toEqual([true, true, true]);
+    // 踏み台でなくなった前の版は、ほかのファイルと同じに消える
+    expect(w.has(RUNTIME)).toBe(false);
+  });
+
+  it("踏み台の一覧の形が壊れていれば失敗し、何も消さない（#3069）", async () => {
+    const w = world();
+    w.deploy();
+    w.put("assets/old.js");
+    w.put(SUPERSEDED_WEB_FILES_KEY, JSON.stringify({ "assets/old.js": START }));
+    w.put(STEPPING_STONE_KEY, JSON.stringify({ files: [] }));
+    await expect(w.purgeAfter(100)).rejects.toThrow();
+    expect(w.has("assets/old.js")).toBe(true);
   });
 
   it("前の版へ戻したファイルは残り、もう一度置き換わった時から数え直す", async () => {

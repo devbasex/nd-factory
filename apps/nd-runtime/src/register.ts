@@ -7,6 +7,7 @@ import { REREGISTER_FLAG_FILE, SEND_AT_FILE, sendSigned, type ClientContext } fr
 import { machineIdOf } from "./keys.ts";
 import type { Io } from "./io.ts";
 import { loadSigner, type KeyDeps } from "./keystore.ts";
+import { RECEIPTS_FILE } from "./release-receipts.ts";
 import { readState, writeFileAtomic, writeState, type RuntimeState } from "./state.ts";
 
 // `register`: フロントで発行した登録の token を標準入力で受け、最初のハートビートを送って登録を終える
@@ -106,6 +107,8 @@ export async function sendFirstHeartbeat(
   delete pending.machine_id;
   const machineId = machineIdOf(pending);
   if (machineId !== undefined) pending.machine_id = machineId;
+  // 受けた通し番号も登録ごとに数え直す。別の設置の番号とは比べられない
+  await rm(join(dir, RECEIPTS_FILE), { force: true });
   await writeState(dir, pending);
   // 登録の直後の最初のハートビートを待たずに送れるよう、送る時刻のファイルを空で作る
   await writeFileAtomic(join(dir, SEND_AT_FILE), "", 0o600);

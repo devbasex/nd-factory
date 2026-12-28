@@ -368,6 +368,40 @@ const ISSUE_REQUEST: ApprovalDetail = {
   },
 };
 
+// リリースに入る Issue ごとの設計書とモック（#3096）。まだ見ていない設計・承認の後に変わった・承認した設計のまま・見るものなし・取得できなかった、を 1 件ずつ持つ
+const apiFile = (path: string, commit = HEAD) => ({ path, url: `https://github.com/acme/api/blob/${commit}/${path}` });
+const INVOICE_DESIGN = { pull: "https://github.com/acme/api/pull/31", commit: DESIGN_COMMIT };
+const RELEASE_DESIGNS: NonNullable<ApprovalMaterial["designs"]> = [
+  {
+    state: "known",
+    issue: 34,
+    pr: 36,
+    title: "請求の一覧を月で絞り込めるようにする",
+    chapters: [{ ...apiFile("docs/invoices.md"), chapter: "月の絞り込み", change: "選んだ月を URL に残し、開き直しても同じ一覧にすると書いた" }],
+    mocks: [
+      { ...apiFile("docs/mock/invoices-pc.png"), screen: "請求の一覧・PC" },
+      { ...apiFile("docs/mock/invoices-phone.png"), screen: "請求の一覧・スマートフォン" },
+    ],
+    changes: [],
+  },
+  {
+    state: "known",
+    issue: 30,
+    pr: 37,
+    title: "請求の CSV に月の列を足す",
+    approved: INVOICE_DESIGN,
+    chapters: [],
+    mocks: [],
+    changes: [
+      { ...apiFile("docs/csv.md"), removed: false, diff: ["--- a/docs/csv.md", "+++ b/docs/csv.md", "@@ -4 +4 @@", "-列は請求番号と金額だけにする", "+列は請求番号・月・金額にする"].join("\n") },
+      { ...apiFile("docs/mock/csv-pc.png"), removed: false, diff: "Binary files a/docs/mock/csv-pc.png and b/docs/mock/csv-pc.png differ" },
+    ],
+  },
+  { state: "none", issue: 28, pr: 38, title: "請求の検索に件数を出す", approved: INVOICE_DESIGN, detail: "承認した設計から変わった所は無い" },
+  { state: "none", issue: 40, pr: 41, title: "保存のボタンが 2 回押せる不具合を直す", detail: "設計書に書いてある動きへ戻す直しのため" },
+  { state: "unavailable", issue: 42, pr: 43, title: "通知の文を短くする", reason: "設計書とモックを整えた記録が無い" },
+];
+
 const RELEASE: ApprovalDetail = {
   ...DESIGN,
   approval_id: RELEASE_ID,
@@ -388,6 +422,7 @@ const RELEASE: ApprovalDetail = {
     level_reason: { state: "known", text: "機能の追加に当たる" },
     included_pulls: { state: "known", items: [{ number: 36, title: "請求の一覧を月で絞り込めるようにする" }] },
     rollback: { state: "unavailable", reason: "判断の回答に書かれていなかった" },
+    designs: RELEASE_DESIGNS,
   },
 };
 

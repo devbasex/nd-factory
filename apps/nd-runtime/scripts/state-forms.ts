@@ -7,6 +7,7 @@ import { localEnvRecord } from "../src/local-env/records.ts";
 import { ownService } from "../src/own-service.ts";
 import { runningRecord } from "../src/pc-stops.ts";
 import { recordsFile as queueAdds } from "../src/queue-adds.ts";
+import { receiptsSchema } from "../src/release-receipts.ts";
 import { partRecord } from "../src/runtime-container.ts";
 import { updateMarker } from "../src/runtime-update.ts";
 import { waiting } from "../src/session-carry-wait.ts";
@@ -28,6 +29,7 @@ export const STATE_FORMS: Readonly<Record<string, z.ZodType>> = {
   "own-service.json": ownService,
   "pause-log.json": pauseLog,
   "queue-adds.json": queueAdds,
+  "release-receipts.json": receiptsSchema,
   "running-sessions.json": runningRecord,
   "runtime-container.json": partRecord,
   "session-carry-wait.json": waiting,

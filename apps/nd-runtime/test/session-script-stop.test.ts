@@ -67,6 +67,10 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     expect((await readFile(join(root, "claude.log"), "utf8")).trim().split("\n")).toEqual([market, "plugin update ndf@ai-plugins -y --scope user"]);
     const want = source.source === "directory" ? { source: "git", url: "https://github.com/devbasex/ai-plugins.git" } : source;
     expect(JSON.parse(await readFile(settings, "utf8"))).toEqual({ model: "opus", extraKnownMarketplaces: { "ai-plugins": { source: want } } });
+    // 管理の設定で範囲が managed に変わっていれば、その範囲を更新する
+    await writeFile(join(plugins, "installed_plugins.json"), JSON.stringify({ plugins: { "ndf@ai-plugins": [{ scope: "managed" }] } }));
+    expect(await run(["update-ndf"], "", undefined, { HOME: root })).toBe(0);
+    expect((await readFile(join(root, "claude.log"), "utf8")).trim().split("\n").at(-1)).toBe("plugin update ndf@ai-plugins -y --scope managed");
   });
 
   it("stop・run: キューの外で流している実行だけを番号で区切り、この停止で止めたものを残す。続きは同じ番号で流す（#865）", async () => {

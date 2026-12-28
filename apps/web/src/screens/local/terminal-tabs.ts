@@ -1,7 +1,7 @@
 import { TERMINALS_PER_SESSION } from "@nd-factory/contracts/rows/local/session-terminals";
 import { decodeTerminalReply, TERMINAL_LIMITS, type TerminalEvent, type TerminalExitReason, type TerminalRequest, type TerminalSize } from "@nd-factory/core/terminal-relay";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
-import { classifyDirect } from "../shared/write.ts";
+import { classifyDirect } from "../shared/write-send.ts";
 import type { Opened } from "./editor-files-link.ts";
 import { type EditorBlock, editorBlockOf } from "./editor-state.ts";
 

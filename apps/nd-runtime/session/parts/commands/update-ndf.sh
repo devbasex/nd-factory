@@ -9,6 +9,8 @@ update-ndf)
   else
     timeout 150 claude plugin marketplace update ai-plugins >&2
   fi
-  timeout 120 claude plugin update ndf@ai-plugins -y --scope user >&2
+  # 導入の記録が managed だけなら（ndf-entry の説明）、user を指すと「入っていない」と断られる
+  scope=$(jq -r 'if ([.plugins["ndf@ai-plugins"][]?.scope] | (index("managed") and (index("user") | not))) then "managed" else "user" end' "$plugins/installed_plugins.json" 2> /dev/null) || true
+  timeout 120 claude plugin update ndf@ai-plugins -y --scope "${scope:-user}" >&2
   timeout 240 ndf --version
   ;;

@@ -20,6 +20,7 @@ import {
   type StorageCandidate,
   type StorageDecisionLine,
 } from "../src/storage-asks.ts";
+import { createStorageMonitor } from "../src/storage.ts";
 import { createStorageCleaner, startsStopped, storageCap } from "../src/storage-cleanup.ts";
 import { sessionNames } from "../src/session-containers.ts";
 import { readFlowingIssues } from "../src/session-queues.ts";
@@ -91,6 +92,7 @@ function fakePc(sessions: { session_id: string; state: "running" | "stopped" }[]
         return "done";
       },
       record: async (line) => void pc.lines.push(line),
+      decisions: async () => pc.lines,
       causes: () => [{ name: "docker:Build Cache", bytes: 6 * GB }],
     }),
   };
@@ -495,6 +497,72 @@ describe("現状固定: 段階の移り変わりと読めないとき", () => {
   });
 });
 
+describe("決まった候補は、決まってから 24 時間は頼み直さない（#3151）", () => {
+  const HOUR = 60 * MIN;
+  const cache = (): StorageCandidate => ({ id: candidateId(SES, "build_cache", "build_cache"), session_id: SES, kind: "build_cache", name: "build_cache", bytes: 3 * GB, labeled: true, unsaved: false, in_use: false, issue: null });
+
+  it("段階が平常と注意を行き来しても、返事が済んだ候補は 24 時間のうちは頼まず、過ぎたらまた頼む", async () => {
+    const c = cache();
+    const pc = fakePc([{ session_id: SES, state: "running" }], { [SES]: [c] });
+    const asks = createStorageAsks(pc.deps());
+    await asks.tick("attention");
+    await asks.receive(SES, { candidate: c.id, result: "removed", reason: "消した" });
+    for (const passed of [HOUR, 22 * HOUR]) {
+      pc.nowMs += passed;
+      await asks.tick("normal");
+      await asks.tick("attention");
+    }
+    expect([pc.sent.length, pc.prompts.length]).toEqual([1, 0]);
+    pc.nowMs += HOUR;
+    await asks.tick("normal");
+    await asks.tick("attention");
+    expect(pc.sent).toHaveLength(2);
+  });
+
+  it("nd ランタイムを起こし直しても、推移の記録から決まった候補を引き、24 時間のうちは頼まない。頼んだだけの候補は頼み直す", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "nd-storage-asks-"));
+    try {
+      const answered = cache();
+      const unanswered = worktree(SES, "/work/acme/.worktrees/run/60");
+      const judged = container(SES2, "abc123def456", { labeled: true, issue: "21" });
+      const pc = fakePc(
+        [
+          { session_id: SES, state: "running" },
+          { session_id: SES2, state: "stopped" },
+        ],
+        { [SES]: [answered, unanswered], [SES2]: [judged] },
+      );
+      pc.judgeOut = JSON.stringify({ decisions: [{ candidate: judged.id, operation: "keep", reason: "Issue が開いている" }] });
+      pc.nowMs += 12 * HOUR;
+      /** 同じ状態ディレクトリで nd ランタイムを起こす */
+      const boot = () => {
+        const deps = pc.deps();
+        const monitor = createStorageMonitor({ dir, now: deps.now, logger: deps.logger, docker: async () => ok(), io: { platform: "linux", home: dir, env: {}, exec: async () => ({ code: 1, output: "" }) } });
+        return createStorageAsks({ ...deps, record: monitor.record, decisions: monitor.decisions });
+      };
+      const before = boot();
+      await before.tick("attention");
+      await before.receive(SES, { candidate: answered.id, result: "removed", reason: "消した" });
+      expect([pc.sent.length, pc.prompts.length]).toEqual([1, 1]);
+
+      // 日付をまたいでも、前の日のファイルから引く
+      pc.nowMs += 23 * HOUR;
+      await boot().tick("attention");
+      expect(pc.sent).toHaveLength(2);
+      expect(pc.sent[1]?.text).toContain(unanswered.id);
+      expect(pc.sent[1]?.text).not.toContain(answered.id);
+      expect(pc.prompts).toHaveLength(1);
+
+      pc.nowMs += HOUR;
+      await boot().tick("attention");
+      expect(pc.sent[2]?.text).toContain(answered.id);
+      expect(pc.prompts).toHaveLength(2);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 /** `ndf run --status` の出力。番号ごとの状態を渡す */
 const runs = (results: Record<number, string> = {}): CommandResult => ok(`${JSON.stringify({ tool: "run", status: "ok", items: Object.entries(results).map(([n, result]) => ({ kind: "issue", name: `#${n}`, result, step: "merge" })) })}\n`);
 
@@ -526,12 +594,13 @@ describe("流している Issue の番号を読む", () => {
 describe("現状固定: 決めた操作を、消す直前に事実を読み直してから行う", () => {
   const names = sessionNames(SES, MACHINE_ID);
   /** 偽の Docker とセッションの中の実行。答えは引数の並びで引き、呼ばれた順を残す */
-  function fakeActions(answers: { sidecar?: boolean; prune?: number; inspect?: CommandResult; rm?: number; listed?: CommandResult; runs?: CommandResult; remove?: number }) {
+  function fakeActions(answers: { sidecar?: boolean; cacheSize?: string; prune?: number; inspect?: CommandResult; rm?: number; listed?: CommandResult; runs?: CommandResult; remove?: number }) {
     const calls: string[] = [];
     const docker: CommandRunner = async (args) => {
       calls.push(args.join(" "));
       if (args[0] === "container" && args[1] === "inspect" && args.at(-1) === names.sidecar) return ok(answers.sidecar === true ? "true\n" : "false\n");
       const inner = args[0] === "exec" ? args.slice(5) : [];
+      if (inner[0] === "system") return ok(`Images\t1GB\nBuild Cache\t${answers.cacheSize ?? ""}\n`);
       if (inner[0] === "builder") return { code: answers.prune ?? 0, stdout: "", stderr: "" };
       if (inner[0] === "container" && inner[1] === "inspect") return answers.inspect ?? ok();
       if (inner[0] === "rm") return { code: answers.rm ?? 0, stdout: "", stderr: "" };
@@ -555,6 +624,20 @@ describe("現状固定: 決めた操作を、消す直前に事実を読み直�
     expect(await fakeActions({ sidecar: false }).actions.execute(cache, "prune_build_cache")).toBe("changed");
     expect(await fakeActions({ sidecar: true }).actions.execute(cache, "prune_build_cache")).toBe("done");
     expect(await fakeActions({ sidecar: true, prune: 1 }).actions.execute(cache, "prune_build_cache")).toBe("failed");
+  });
+
+  it("0 バイトのビルドキャッシュは候補にせず、依頼も判断への送りも起きない。量があるか読めなければ候補にする（#3151）", async () => {
+    const flow = async (cacheSize: string) => {
+      const pc = fakePc([{ session_id: SES, state: "running" }], {});
+      const asks = createStorageAsks({ ...pc.deps(), facts: fakeActions({ sidecar: true, cacheSize }).actions.facts });
+      await asks.tick("attention");
+      pc.nowMs += 31 * MIN;
+      await asks.tick("attention");
+      return [pc.sent.length, pc.prompts.length];
+    };
+    expect(await flow("0B")).toEqual([0, 0]);
+    expect(await flow("1.2kB")).toEqual([1, 1]);
+    expect(await flow("?")).toEqual([1, 1]);
   });
 
   it("テスト用のコンテナは、止まっていて目印があるときだけ消す", async () => {

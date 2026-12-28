@@ -30,6 +30,8 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 /** 動いているセッションの返事を待つ長さ。過ぎたら判断のコンテナに回す */
 const ASK_WAIT_MS = 30 * MINUTE_MS;
+/** 決まった候補を、頼み直さず判断にも回さない長さ。推移の記録から引けるのは 24 時間までなので、それより長くしない */
+const SETTLED_MS = 24 * HOUR_MS;
 /** 候補を集め直す間隔 */
 const CHECK_EVERY_MS = 5 * MINUTE_MS;
 /** 判断のコンテナを起こす間隔の下限 */
@@ -56,7 +58,8 @@ const CLAUDE_ACCOUNTS = "claude-accounts";
 export const STORAGE_OPERATIONS = ["prune_build_cache", "remove_test_container", "remove_worktree", "ask_session", "ask_user", "keep"] as const;
 type StorageOperation = (typeof STORAGE_OPERATIONS)[number];
 
-type CandidateKind = "worktree" | "container" | "build_cache";
+const candidateKind = z.enum(["worktree", "container", "build_cache"]);
+type CandidateKind = z.infer<typeof candidateKind>;
 
 /** 判断の要る候補 1 件の事実。量・名前・Issue の番号だけを持ち、ファイルの中身は持たない */
 export type StorageCandidate = {
@@ -235,9 +238,14 @@ export type StorageAsksDeps = {
   execute: (candidate: StorageCandidate, operation: "prune_build_cache" | "remove_test_container" | "remove_worktree") => Promise<ActionOutcome>;
   /** 推移の記録に足す */
   record: (line: StorageDecisionLine) => Promise<void>;
+  /** 推移の記録から、指定の時刻より後の片付けの判断の行を読む */
+  decisions: (sinceMs: number) => Promise<readonly unknown[]>;
   /** 増えた原因 */
   causes: () => readonly Cause[];
 };
+
+/** 推移の記録の行のうち、候補が決まったもの（セッションの返事と、判断のコンテナの答え） */
+const settledLine = z.object({ at: z.iso.datetime(), by: z.enum(["session", "judge"]), session_id: z.string(), kind: candidateKind, name: z.string() });
 
 /** `nd-storage` の返し 1 件 */
 const answerRequest = z.strictObject({
@@ -266,14 +274,27 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
   let lastJudgeAtMs: number | null = null;
   /** 頼んだ候補（ID ごと）。返事か判断で決まるまで、同じ候補を重ねて頼まない */
   const asked = new Map<string, Asked>();
-  /** 決まった候補。段階が平常に戻るまで、もう頼まず判断にも回さない */
-  const settled = new Set<string>();
+  /** 決まった候補（ID ごとの決まった時刻）。SETTLED_MS の間は、段階が平常に戻っても頼まず判断にも回さない。起こした後の初めの回に、推移の記録から引く */
+  const settled = new Map<string, number>();
+  let settledLoaded = false;
 
   const at = (): string => new Date(deps.now()).toISOString();
   const record = async (line: Omit<StorageDecisionLine, "type" | "at" | "causes">): Promise<void> => {
     const full: StorageDecisionLine = { type: "decision", at: at(), causes: deps.causes(), ...line };
     deps.logger.info("storage_decision", { by: full.by, session_id: full.session_id ?? "", kind: full.kind ?? "", operation: full.operation, outcome: full.outcome });
     await deps.record(full).catch(() => deps.logger.warn("storage_decision_not_recorded", { operation: full.operation }));
+  };
+  const loadSettled = async (nowMs: number): Promise<void> => {
+    if (settledLoaded) return;
+    for (const row of await deps.decisions(nowMs - SETTLED_MS)) {
+      const line = settledLine.safeParse(row).data;
+      if (line !== undefined) settled.set(candidateId(line.session_id, line.kind, line.name), Date.parse(line.at));
+    }
+    settledLoaded = true;
+  };
+  const isSettled = (id: string, nowMs: number): boolean => {
+    const settledAtMs = settled.get(id);
+    return settledAtMs !== undefined && nowMs - settledAtMs < SETTLED_MS;
   };
   const target = (c: StorageCandidate) => ({ session_id: c.session_id, kind: c.kind, name: c.name, bytes: c.bytes });
 
@@ -294,7 +315,7 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
         sends.set(candidate.session_id, [...(sends.get(candidate.session_id) ?? []), candidate]);
         continue;
       }
-      settled.add(candidate.id);
+      settled.set(candidate.id, deps.now());
       const outcome = operation === "ask_user" || operation === "keep" ? "recorded" : await deps.execute(candidate, operation).catch((): ActionOutcome => "failed");
       await record({ by: "judge", ...target(candidate), operation, outcome, reason });
     }
@@ -316,7 +337,7 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
   const collect = async (stage: StorageStage, sessions: readonly SessionState[], nowMs: number): Promise<StorageCandidate[]> => {
     const toJudge: StorageCandidate[] = [];
     for (const session of sessions) {
-      const found = ((await deps.facts(session).catch(() => null)) ?? []).filter((c) => !settled.has(c.id)).slice(0, CANDIDATES_MAX);
+      const found = ((await deps.facts(session).catch(() => null)) ?? []).filter((c) => !isSettled(c.id, nowMs)).slice(0, CANDIDATES_MAX);
       if (session.state === "running") {
         await askSession(
           stage,
@@ -340,9 +361,8 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
     tick: async (stage) => {
       if (running) return;
       if (stage === null || stage === "normal") {
-        // 満杯の 1 回が終わった。次に注意に入ったら、また頼む
+        // 満杯の 1 回が終わった。次に注意に入ったら、決まっていない候補はまた頼む
         asked.clear();
-        settled.clear();
         lastCheckAtMs = null;
         return;
       }
@@ -351,6 +371,7 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
       lastCheckAtMs = nowMs;
       running = true;
       try {
+        await loadSettled(nowMs);
         const sessions = await deps.sessions();
         const runningIds = new Set(sessions.filter((s) => s.state === "running").map((s) => s.session_id));
         const toJudge = await collect(stage, sessions, nowMs);
@@ -368,7 +389,7 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
       const a = asked.get(answer.candidate);
       if (a === undefined || a.candidate.session_id !== sessionId) return { result: "refused", reason: "unknown_candidate" };
       asked.delete(answer.candidate);
-      settled.add(answer.candidate);
+      settled.set(answer.candidate, deps.now());
       await record({ by: "session", ...target(a.candidate), operation: answer.result, outcome: "recorded", reason: reasonText(answer.reason) });
       return { result: "recorded" };
     },
@@ -488,7 +509,10 @@ export function createStorageActions(deps: StorageActionsDeps): { facts: Storage
     const df = await inner(sessionId)(["system", "df", "--format", "{{.Type}}\t{{.Size}}"]);
     const size = df?.code === 0 ? df.stdout.split("\n").find((line) => line.startsWith("Build Cache\t"))?.split("\t")[1] : undefined;
     if (size === undefined) return null;
-    return { id: candidateId(sessionId, "build_cache", "build_cache"), session_id: sessionId, kind: "build_cache", name: "build_cache", bytes: parseDockerSize(size), labeled: true, unsaved: false, in_use: false, issue: null };
+    const bytes = parseDockerSize(size);
+    // 空のキャッシュは、消しても空きが増えない
+    if (bytes === 0) return null;
+    return { id: candidateId(sessionId, "build_cache", "build_cache"), session_id: sessionId, kind: "build_cache", name: "build_cache", bytes, labeled: true, unsaved: false, in_use: false, issue: null };
   };
 
   /**

@@ -21,7 +21,9 @@
         "rollback": "Rolling back takes about {{minutes}} minutes",
         "purpose": "Purpose: {{purpose}}",
         "unchanged": "Not changing: {{text}}",
-        "decision": "Also decide: {{decide}} → Recommended: {{recommendation}} (reason: {{reason}})"
+        "decision": "Also decide: {{decide}} → Recommended: {{recommendation}} (reason: {{reason}})",
+        "designs": "{{count}} of {{total}} included issues have a design to check",
+        "noDesigns": "None of the {{total}} included issues has a design to check"
       },
       "documents": {
         "title": "Documents to read",
@@ -53,7 +55,8 @@
         "releasePull": "Merge the release Pull Request into production?",
         "other": "Let this step proceed?",
         "issueRequest": "Create this issue?",
-        "verify": "Follow the steps and answer whether it works as expected"
+        "verify": "Follow the steps and answer whether it works as expected",
+        "designRelease": "Release this version with this design and content?"
       },
       "effects": {
         "requirementApprove": "Work starts with these acceptance criteria",
@@ -72,7 +75,9 @@
           "as_expected": "The check is done and the target issue can be closed",
           "different": "Enter the step that differed and what happened. The AI looks into the cause and fixes it",
           "cannot": "Enter why you cannot. Choose this also when you will check later"
-        }
+        },
+        "releaseRejectFix": "Rejects it with a reason. Nothing is published. Write \"#41: what to fix\" in the reason, and the AI fixes that issue and asks you again",
+        "mergeRejectFix": "Rejects it with a reason. Nothing is merged. Write \"#41: what to fix\" in the reason, and the AI fixes that issue and asks you again"
       }
     }
   }

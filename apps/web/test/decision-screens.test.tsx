@@ -403,10 +403,24 @@ describe("承認の詳細（R6）", () => {
     expect(host.querySelector('[data-outline="documents"] a[href="https://github.com/acme/api/pull/40"]')).not.toBeNull();
     expect(host.querySelector(`[data-part="merge-line"] a[href="https://github.com/acme/api/commit/${merge.head}"]`)?.textContent).toBe(merge.head.slice(0, 7));
     const unsupported = [...host.querySelectorAll('[data-told="unsupported"]')].map((item) => item.getAttribute("data-item"));
-    expect(unsupported).toEqual(["user_impact", "level_reason", "rollback"]);
+    expect(unsupported).toEqual(["designs", "user_impact", "level_reason", "rollback"]);
     click(buttonNamed(host, "含まれる Pull Request 3"));
     expect(host.querySelector(`[data-tab="pulls"] a[href="${merge.pulls[0]!}"]`)).not.toBeNull();
-    expect(host.querySelector('[data-told="unsupported"]')).toBeNull();
+    expect(host.querySelector('[data-tab="pulls"] [data-told="unsupported"]')).toBeNull();
+  });
+
+  it("設計の項目を知らせない前の版の NDF のリリースの承認も、設計の欄のほかは今までどおり読めて答えられ、却下の理由に Issue の直しの書き方を出さない（#3096）", async () => {
+    const { designs: _designs, ...material } = RELEASE["material"] as Row;
+    const old = { ...RELEASE, material };
+    const { host, answers } = screen({ rows: [old] });
+    await ready(host);
+    expect(host.querySelector('[data-item="designs"]')?.textContent).toBe("このバージョンの NDF は対応していません");
+    for (const part of ["このバージョンをリリースしてよいか", "請求の一覧を、月で絞り込める", "機能の追加に当たる"]) expect(host.textContent).toContain(part);
+    click(buttonNamed(host, "却下"));
+    expect(host.querySelector("[data-answers]")?.textContent).not.toContain("#41");
+    click(buttonNamed(host, "承認"));
+    await until(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({ answer: "approved", approval_id: RELEASE["approval_id"] });
   });
 
   it("リリースの PR の承認は、決めること・推す回答・要点・選ぶとどうなるか・読む資料（その PR のタイトルとリンク）を先に出し、含む PR をタイトルとリンクで出す（#1488）", async () => {
@@ -466,17 +480,17 @@ describe("承認の詳細（R6）", () => {
     expect(host.querySelector('[data-part="confirmations"]')).toBeNull();
   });
 
-  it("リリースの確認とリリースの PR の承認は区分で見分けられ、資料の先頭に承認の種類ごとの固定の文を出さない", async () => {
+  it("設計・リリース承認とリリースの PR の承認は種類の名前で見分けられ、資料の先頭に承認の種類ごとの固定の文を出さない", async () => {
     const shown = async (row: Row) => {
       const { host } = screen({ rows: [row] });
       await ready(host);
       return host.textContent;
     };
     const version = await shown(RELEASE);
-    expect(version).toContain("リリースの確認");
+    expect(version).toContain("◆設計・リリース承認");
     const pull = await shown(RELEASE_PULL);
     expect(pull).toContain("リリースの Pull Request のマージの承認");
-    expect(pull).not.toContain("リリースの確認");
+    expect(pull).not.toContain("◆設計・リリース承認");
     for (const row of [DESIGN, MERGE, RELEASE, RELEASE_PULL]) {
       const text = await shown(row);
       for (const fixed of ["を決めます。", "してよいかを決めます"]) expect(text).not.toContain(fixed);
@@ -798,9 +812,9 @@ describe("承認の区分（#1252）", () => {
   it.each<[string, Row, string, string | null]>([
     ["要求の承認", { gate: "requirement" }, "要求の承認", "要求の承認"],
     ["設計の承認", { gate: "design" }, "設計の承認", "設計の承認"],
-    ["本番へのマージの承認", { gate: "merge" }, "本番へのマージの承認", "リリースの承認"],
-    ["リリースの確認", { gate: "release" }, "リリースの確認", "リリースの承認"],
-    ["リリースの PR の承認", { gate: "release_pull" }, "リリースの Pull Request のマージの承認", "リリースの承認"],
+    ["本番へのマージの承認", { gate: "merge" }, "本番へのマージの承認", "設計・リリース承認"],
+    ["設計・リリース承認", { gate: "release" }, "設計・リリース承認", "設計・リリース承認"],
+    ["リリースの PR の承認", { gate: "release_pull" }, "リリースの Pull Request のマージの承認", "設計・リリース承認"],
     ["質問", { gate: "ask" }, "質問", null],
     ["検証依頼", { gate: "verify" }, "検証依頼", null],
   ])("%s は、種類の印と区分を出す。区分に当たらない依頼は、承認と呼ばず区分の行を出さない", async (_name, { gate }, badge, category) => {

@@ -7,7 +7,7 @@
         "merge": "Production merge approval",
         "other": "Other question",
         "issueRequest": "Issue request",
-        "release": "Release confirmation",
+        "release": "Design and release approval",
         "releasePull": "Release pull request merge approval",
         "ask": "Question",
         "verify": "Verification request"
@@ -15,7 +15,7 @@
       "categories": {
         "requirement": "Requirement approval",
         "design": "Design approval",
-        "release": "Release approval"
+        "release": "Design and release approval"
       },
       "actions": {
         "filter": "Filter by project",

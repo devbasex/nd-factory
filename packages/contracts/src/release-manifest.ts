@@ -37,10 +37,13 @@ export type ReleaseDraft = z.infer<typeof releaseDraftSchema>;
 export const releaseClaimSchema = z.object({ number, commit, created_at: z.iso.datetime() });
 export type ReleaseClaim = z.infer<typeof releaseClaimSchema>;
 
+const releaseChannel = z.enum(["stable", "dev"]);
+export type ReleaseChannel = z.infer<typeof releaseChannel>;
+
 export const releaseManifestSchema = z.object({
   format: z.literal(1),
   number,
-  channel: z.enum(["stable", "dev"]),
+  channel: releaseChannel,
   sequence,
   created_at: z.iso.datetime(),
   components: builtComponents.extend({ service: z.object({ commit }) }),

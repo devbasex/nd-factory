@@ -9,6 +9,9 @@ export const PLUGINS_MAX = 50;
 export const PLUGIN_BYTES_MAX = 20 * 1024 * 1024;
 export const PLUGIN_CONTENTS_MAX = 500;
 
+// 1 つを取得して PC の置き場に残すもの（Git の pack）の大きさの上限。中身の上限に、フォルダの一覧と圧縮の手間の分（1 MB）を足す
+export const PLUGIN_PACK_BYTES_MAX = PLUGIN_BYTES_MAX + 1024 * 1024;
+
 // 名前の形。小文字の英数字を 1 つの - でつなぐ。セッションのコンテナのフォルダの名前になるので、. で始まる名前・区切りの / ・大文字と小文字だけの違いを通さない
 export const pluginName = z.string().max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 

@@ -10,7 +10,8 @@ import { TTL_ATTRIBUTE } from "@nd-factory/contracts/rows/common";
 import { TABLE_PURPOSES, TABLES } from "@nd-factory/contracts/tables";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
-import { SUPERSEDED_WEB_FILES_KEY, WEB_FILES_KEY, type WebFiles } from "@nd-factory/contracts/web-files";
+import { STEPPING_STONE_KEY } from "@nd-factory/contracts/release-files";
+import { type SteppingStone, SUPERSEDED_WEB_FILES_KEY, WEB_FILES_KEY, type WebFiles } from "@nd-factory/contracts/web-files";
 import { ArnFormat, CfnOutput, Duration, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
 import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute, WebSocketApi, WebSocketStage } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration, WebSocketLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
@@ -110,6 +111,8 @@ const NOTIFY_DIGEST_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/no
 const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/dist/nd-runtime.mjs", import.meta.url));
 // 束ねた nd ランタイムの 1 行目のバージョン（apps/nd-runtime/scripts/bundle.ts が入れる）。署名する値が中身と食い違わないよう、ファイルそのものから読む
 const ND_RUNTIME_VERSION_LINE = /^\/\/ nd-runtime (\d+\.\d+\.\d+)\n/;
+// 年月日の番号（`2026.1228.524`）
+const DATED_VERSION = /^\d{4}\./;
 // 束ねた nd ランタイムの隣に、束ねるとき（apps/nd-runtime/scripts/bundle.ts）が書く登録のスクリプト
 const ND_SETUP_FILE = "nd-setup.sh";
 // 同じ隣に書く、nd ランタイムのコンテナの部分（#1765）と、その 1 行目のバージョンと取り決めの版
@@ -702,7 +705,7 @@ export class AppStack extends Stack {
       retryAttempts: 0,
     });
     fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:ListBucket"], resources: [bucket.bucketArn] }));
-    fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:GetObject"], resources: [WEB_FILES_KEY, SUPERSEDED_WEB_FILES_KEY].map((key) => bucket.arnForObjects(key)) }));
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:GetObject"], resources: [WEB_FILES_KEY, SUPERSEDED_WEB_FILES_KEY, STEPPING_STONE_KEY].map((key) => bucket.arnForObjects(key)) }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:PutObject"], resources: [bucket.arnForObjects(SUPERSEDED_WEB_FILES_KEY)] }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:DeleteObject"], resources: [bucket.arnForObjects("*")] }));
     new Schedule(this, "WebPurgeSchedule", {
@@ -909,24 +912,26 @@ export class AppStack extends Stack {
     const setupSha256 = createHash("sha256").update(setupContent).digest("hex");
     const setupName = ndSetupDownloadName(setupSha256);
     const containerName = ndRuntimeContainerDownloadName(containerSha256);
+    const version = ND_RUNTIME_VERSION_LINE.exec(content.toString("utf8"))?.[1];
+    if (version === undefined) throw new Error(`束ねた nd ランタイムにバージョンが無い: ${props.bundlePath}（npm run build:web を打ってからやり直す）`);
+    // 番号を SemVer に替えると書かなくなり、置き場の一覧は最後の年月日の版（踏み台の版）を指し続ける。読むのは古い版のファイルを消す関数だけ
+    const steppingStone: SteppingStone | null = DATED_VERSION.test(version) ? { files: [name, containerName] } : null;
     new BucketDeployment(this, "NdRuntimeDeployment", {
-      sources: [Source.data(name, content.toString("utf8")), Source.data(containerName, containerContent.toString("utf8")), Source.data(setupName, setupContent.toString("utf8"))],
+      sources: [...(steppingStone === null ? [] : [Source.jsonData(STEPPING_STONE_KEY, steppingStone)]), Source.data(name, content.toString("utf8")), Source.data(containerName, containerContent.toString("utf8")), Source.data(setupName, setupContent.toString("utf8"))],
       destinationBucket: props.bucket,
       prune: false,
       contentType: "text/javascript; charset=utf-8",
       cacheControl: [CacheControl.fromString("public, max-age=31536000, immutable")],
     });
-    // 反映のステージがこの値に署名し、マシンへ配る（runtime-release.ts）
-    const version = ND_RUNTIME_VERSION_LINE.exec(content.toString("utf8"))?.[1];
-    if (version === undefined) throw new Error(`束ねた nd ランタイムにバージョンが無い: ${props.bundlePath}（npm run build:web を打ってからやり直す）`);
     const [, containerVersion, protocol] = ND_RUNTIME_CONTAINER_VERSION_LINE.exec(containerContent.toString("utf8")) ?? [];
     if (containerVersion === undefined) throw new Error(`nd ランタイムのコンテナの部分にバージョンが無い: ${ND_RUNTIME_CONTAINER_FILE}（npm run build:web を打ってからやり直す）`);
+    // 反映のステージがこの値に署名し、マシンへ配る（runtime-release.ts）
     this.addMetadata(RELEASE_METADATA, { version, sha256, container: { version: containerVersion, sha256: containerSha256, protocol: Number(protocol) } });
     const parts: RuntimeParts = {
       runtime: { version, content: contentDigest(content.toString("utf8"), version), sha256 },
       runtime_container: { version: containerVersion, content: contentDigest(containerContent.toString("utf8"), containerVersion), sha256: containerSha256, protocol: Number(protocol) },
     };
-    return { url: `${props.webOrigin}/${name}`, sha256, setup: { url: `${props.webOrigin}/${setupName}`, sha256: setupSha256 }, files: [name, containerName, setupName], parts };
+    return { url: `${props.webOrigin}/${name}`, sha256, setup: { url: `${props.webOrigin}/${setupName}`, sha256: setupSha256 }, files: [name, containerName, setupName, ...(steppingStone === null ? [] : [STEPPING_STONE_KEY])], parts };
   }
 
   // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machine-messages.md の「会話の文に画像を添える」）。フロントは期限付きの送り先へ直に送り、

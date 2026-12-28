@@ -19,9 +19,10 @@ describe("session.sh", SCRIPT_TIMEOUT, () => {
     // 前の版の案内。1 行目だけが今の版と同じで、フロントの文の扱いが無い
     const old = "利用者は、この会話を nd-factory の画面から見ている。画面から送られた文は、! や / で始まっていてもコマンドとして実行されない。\n- 前の版の案内。";
     const oldConsult = `${old}\nこれは、ndf-home のリポジトリのテーマ thm_old の相談である。`;
+    const oldButler = `${old}\nこの会話はバトラーで、このセッションの承認待ちと問い合わせの依頼を捌く。人とは話さず、画面の会話の一覧にも出ない。`;
     const bash = async (file: string, args: string[]): Promise<string> =>
       await new Promise((resolve, reject) =>
-        execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real"), ND_CLAUDE_BIN: join(root, "native", "claude"), ND_LANGUAGE: join(root, "language.json"), ND_MISSION_SCENARIOS: join(root, "mission-scenarios") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
+        execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real"), ND_CLAUDE_BIN: join(root, "native", "claude"), ND_LANGUAGE: join(root, "language.json"), ND_MISSION_SCENARIOS: join(root, "mission-scenarios"), ND_PLUGINS: join(root, "plugins") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
       );
     /** 本物の代わりに引数を返す claude を、イメージと同じくリンクで置き、入口を 2 回置き換えてから `args` で起動する */
     const launched = async (args: string[]): Promise<string[]> => {
@@ -121,6 +122,23 @@ describe("session.sh", SCRIPT_TIMEOUT, () => {
       });
     });
 
+    describe("本人が入れたプラグイン（#2969）", () => {
+      const talk = ["--append-system-prompt", old, "--resume", "x"];
+      it.each([
+        ["人が会話する Claude Code", true, talk, true],
+        ["置き場の無い（トグルが Off）会話", false, talk, false],
+        ["バトラー", true, ["--append-system-prompt", oldButler, "--resume", "x"], false],
+        ["ndf run のワーカー", true, ["-p", "--append-system-prompt", "あなたは開発者です。"], false],
+        ["案内を渡さない ndf run のワーカー", true, ["-p", "--tools", "Read,Edit,Bash", "--permission-mode", "acceptEdits", "依頼"], false],
+        ["会話でないコマンド", true, ["plugin", "list", "--json"], false],
+      ])("--plugin-dir を付けるのは、置き場があるときの、人が会話する Claude Code だけ: %s", async (_name, placed, given, expected) => {
+        await mkdir(join(root, ".nd"));
+        if (placed) await mkdir(join(root, "plugins"));
+        const args = await launched(given);
+        expect(args.flatMap((arg, i) => (arg === "--plugin-dir" ? [args[i + 1]] : []))).toEqual(expected ? [join(root, "plugins")] : []);
+      });
+    });
+
     describe("対話の言語（#1208）", () => {
       const placeLanguage = async (language: ConversationLanguage): Promise<void> => await writeFile(join(root, "language.json"), sessionLanguageText(language));
 
@@ -164,7 +182,7 @@ describe("session.sh", SCRIPT_TIMEOUT, () => {
       await writeFile(join(root, ".nd", "consultation"), "  \n");
       await mkdir(join(root, ".claude"), { recursive: true });
       await writeFile(join(root, ".claude", "settings.json"), JSON.stringify({ skipDangerousModePermissionPrompt: true }));
-      const given = `${old}\nこの会話はバトラーで、このセッションの承認待ちと問い合わせの依頼を捌く。人とは話さず、画面の会話の一覧にも出ない。\n- 前の版の捌きの案内。`;
+      const given = `${oldButler}\n- 前の版の捌きの案内。`;
       const args = await launched(["--permission-mode", "auto", "--append-system-prompt", given]);
       const guide = args[args.indexOf("--append-system-prompt") + 1] ?? "";
       expect(args[args.indexOf("--permission-mode") + 1]).toBe("bypassPermissions");
@@ -196,6 +214,15 @@ describe("session.sh", SCRIPT_TIMEOUT, () => {
       await writeFile(join(plugins, "installed_plugins.json"), JSON.stringify({ plugins: { "ndf@ai-plugins": [{ scope: "user", installPath }] } }));
       expect(await sh(["-c", '"$ND_NDF_ENTRY" relay ls'])).toBe(`${version} relay ls\n`);
     }
+    // 管理の設定が ndf を有効にすると、Claude Code は導入の記録の範囲を managed に変える。イメージの古い版へ落ちない
+    const record = async (rows: readonly object[]): Promise<void> => await writeFile(join(plugins, "installed_plugins.json"), JSON.stringify({ plugins: { "ndf@ai-plugins": rows } }));
+    const older = { installPath: join(root, "12.2.9"), lastUpdated: "2026-12-27T00:00:00.000Z" };
+    const newer = { installPath: join(root, "12.3.17"), lastUpdated: "2026-12-28T00:00:00.000Z" };
+    await record([{ scope: "managed", ...newer }]);
+    expect(await sh(["-c", '"$ND_NDF_ENTRY" relay ls'])).toBe("12.3.17 relay ls\n");
+    // 両方あれば後に更新した方で、プロジェクトだけの導入は見ない
+    await record([{ scope: "managed", ...newer }, { scope: "user", ...older }, { scope: "project", ...older, lastUpdated: "2026-12-29T00:00:00.000Z" }]);
+    expect(await sh(["-c", '"$ND_NDF_ENTRY" relay ls'])).toBe("12.3.17 relay ls\n");
   });
 
   it("approvals-entry: nd-approvals は、作業場所によらず、hook と同じ nd ランタイムの写しの nd-approvals を呼ぶ（#1372）", async () => {
