@@ -24,7 +24,7 @@ const PROJECT = "prj_01890a5d-ac96-774b-bcce-0000000000c1";
 const DIGEST = "0123456789ab";
 const VALUE = "作り物のシークレットの値";
 const TOKEN = "作り物のクラウドの証明";
-const FILES = { "base.Dockerfile": "FROM a", Dockerfile: "FROM b", "project.Dockerfile": "FROM c", "clis.sh": "clis", "kiro.sh": "kiro", "session.sh": "手順", "tmux.conf": "tmux", "nd-relay-container-setup.sh": "relay" } satisfies SessionFiles;
+const FILES = { "base.Dockerfile": "FROM a", Dockerfile: "FROM b", "project.Dockerfile": "FROM c", "clis.sh": "clis", "kiro.sh": "kiro", "session.sh": "手順", "tmux.conf": "tmux", "google-files.md": "google", "nd-relay-container-setup.sh": "relay" } satisfies SessionFiles;
 const COMMON = sessionImageTags(FILES).session;
 const namesOf = (id: string) => sessionNames(id, MACHINE_ID);
 const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
