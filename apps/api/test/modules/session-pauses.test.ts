@@ -3,9 +3,11 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { localSessionCodec, type MachineRow, type SessionContainerRow, sessionContainerCodec } from "@nd-factory/contracts/rows/local";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { describe, expect, it } from "vitest";
+import { removeImages } from "../../src/modules/local/input-images.ts";
 import { containersHeartbeat, sessionInstructions, sessionNumberLists, sessionReportsCreate, sessionSecretsWanted, sessionsResume } from "../../src/modules/local/containers.ts";
-import { hasInputs, inputsList } from "../../src/modules/local/inputs.ts";
+import { hasInputs, inputResultsCreate, inputsList } from "../../src/modules/local/inputs.ts";
 import { fakeEditorStore } from "./editor-store-fake.ts";
+import { fakeImageStore } from "./image-store-fake.ts";
 import { bodyOf, fakeConnections, heartbeatBody, INCARNATION, MCH as ENDPOINT_MCH, newEnv, OWNER as ENDPOINT_OWNER, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, mission, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
@@ -20,7 +22,8 @@ const DAY_MS = 86_400_000;
 const flagRow = (on: boolean) => writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "session_pause", on, updated_at: AT });
 
 function setup({ isOn = true, features = ["pause", "editor", "continue_run", "terminal"], session = {} }: { isOn?: boolean; features?: string[]; session?: Partial<SessionContainerRow> } = {}) {
-  const w = world({ encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }), editors: { store: fakeEditorStore(), relay: fakeConnections(), relayUrl: "wss://relay.example.com/acme-test-ws" } });
+  const images = fakeImageStore(() => w.now.ms);
+  const w = world({ images: images.store, encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }), editors: { store: fakeEditorStore(), relay: fakeConnections(), relayUrl: "wss://relay.example.com/acme-test-ws" } });
   const setFlag = (on: boolean) => w.table.seed("saas", flagRow(on));
   if (isOn) setFlag(true);
   w.machine(MCH, OWNER, { containers: "ready", runtime_features: features });
@@ -45,7 +48,7 @@ function setup({ isOn = true, features = ["pause", "editor", "continue_run", "te
     expect(await operate("unpause")).toMatchObject({ ok: true, item: { state: "unpausing" } });
     expect(await report({ kind: "running" })).toEqual(["recorded"]);
   };
-  return { ...w, setFlag, operate, row, listed, machineRow, instructions, report, beat, say, interrupt, given, pause, unpause };
+  return { ...w, images, setFlag, operate, row, listed, machineRow, instructions, report, beat, say, interrupt, given, pause, unpause };
 }
 
 describe("一時停止と再開の操作", () => {
@@ -287,6 +290,127 @@ describe("一時停止の間に待たせるもの", () => {
     expect(await sessionSecretsWanted(at.db, { row: at.machineRow() }, at.now.ms)).toEqual([]);
     await at.unpause();
     expect(await sessionSecretsWanted(at.db, { row: at.machineRow() }, at.now.ms)).toEqual([{ session_id: SES, generation: at.row().generation, revision: 1 }]);
+  });
+});
+
+describe("一時停止の間に待たせる文の画像", () => {
+  const PNG = { type: "image/png", bytes: 1_234, sha256: "a".repeat(64) };
+  const HELD = /^held\//;
+
+  function withImages() {
+    const at = setup({ features: ["pause", "images"] });
+    /** 画像を置いて、置き場のキーと ID を返す */
+    const upload = async () => {
+      const made = await at.call(ME, "local_input_images.create", { ...TALK, images: [PNG] });
+      const imageId = (made.item["images"] as { image_id: string }[])[0]!.image_id;
+      at.images.put(`${MCH}/${imageId}`, PNG);
+      return imageId;
+    };
+    const sayWith = async (text: string) => {
+      const image = await upload();
+      const made = await at.call(ME, "local_inputs.create", { ...TALK, question_id: null, answers: [text], images: [image] });
+      expect(made).toMatchObject({ ok: true });
+      return { image, inputId: String(made.item["input_id"]) };
+    };
+    const pass = (days: number) => {
+      at.now.ms += days * DAY_MS;
+      at.images.expire();
+      at.machine(MCH, OWNER, { containers: "ready", runtime_features: ["pause", "images"], last_heartbeat_at: new Date(at.now.ms).toISOString() });
+    };
+    /** nd ランタイムへ渡る会話の文と、取り出し先から取れる画像の数 */
+    const received = async () => {
+      const { inputs } = (await inputsList(at.db, MCH, { messages: true, origins: true }, at.now.ms, at.images.store))!;
+      return inputs.map(({ input_id, answers, images = [] }) => ({ input_id, answers, images: images.filter(({ url }) => at.images.objects.has(new URL(url).pathname.replace("/images/", ""))).length }));
+    };
+    /** 渡し始めて、渡した結果まで記す */
+    const settle = async (inputId: string) => {
+      for (const state of ["claimed", "delivered"] as const) {
+        const recorded = (await inputResultsCreate(at.db, MCH, { results: [{ input_id: inputId, state }] }, at.now.ms))!;
+        expect(recorded.results).toEqual(["recorded"]);
+        await at.db.transactWrite(recorded.writes);
+        await removeImages(at.images.store, recorded.ended);
+      }
+    };
+    return { ...at, upload, sayWith, pass, received, settle, keys: () => [...at.images.objects.keys()] };
+  }
+
+  it("指示したときに残っていた文も、一時停止の間に送った文も、29 日の後の再開で画像ごと渡り、渡した後に画像が残らない", async () => {
+    const at = withImages();
+    const before = await at.sayWith("前の文");
+    await at.pause();
+    const during = await at.sayWith("間の文");
+    at.pass(29);
+    await at.unpause();
+    expect(await at.received()).toEqual([{ input_id: before.inputId, answers: ["前の文"], images: 1 }]);
+    await at.settle(before.inputId);
+    expect(await at.received()).toEqual([{ input_id: during.inputId, answers: ["間の文"], images: 1 }]);
+    await at.settle(during.inputId);
+    expect(at.keys()).toEqual([]);
+  });
+
+  it("再開した後にもう一度一時停止すると、画像を残す日数も数え直す", async () => {
+    const at = withImages();
+    const { inputId } = await at.sayWith("前の文");
+    await at.pause();
+    at.pass(20);
+    await at.unpause();
+    await at.pause();
+    at.pass(20);
+    await at.unpause();
+    expect(await at.received()).toEqual([{ input_id: inputId, answers: ["前の文"], images: 1 }]);
+  });
+
+  it("取り下げると、一時停止の間の写しも消える", async () => {
+    const at = withImages();
+    const { inputId } = await at.sayWith("前の文");
+    await at.pause();
+    expect(at.keys().some((key) => HELD.test(key))).toBe(true);
+    expect(await at.call(ME, "local_inputs.withdraw", { machine_id: MCH, input_id: inputId }, false)).toMatchObject({ ok: true });
+    expect(at.keys()).toEqual([]);
+  });
+
+  it("文を作らずに残った画像と、一時停止していない間の文の画像は写さず、1 日で消える", async () => {
+    const at = withImages();
+    await at.sayWith("動いている間の文");
+    expect(at.keys().filter((key) => HELD.test(key))).toEqual([]);
+    const other = withImages();
+    await other.upload();
+    await other.pause();
+    await other.upload();
+    other.pass(1.01);
+    expect(other.keys()).toEqual([]);
+  });
+
+  it("写している間に渡し終えた文の写しは残さない", async () => {
+    const at = withImages();
+    const { inputId } = await at.sayWith("前の文");
+    const { copy } = at.images.store;
+    let isFirst = true;
+    at.images.store.copy = async (...args) => {
+      if (isFirst) {
+        isFirst = false;
+        await at.settle(inputId);
+        at.images.put(args[0], PNG);
+      }
+      await copy(...args);
+    };
+    expect(await at.operate("pause")).toMatchObject({ ok: true });
+    expect(at.keys()).toEqual([]);
+  });
+
+  it("画像を写せなければ、一時停止も文も受けない", async () => {
+    const at = withImages();
+    await at.sayWith("前の文");
+    const { copy } = at.images.store;
+    at.images.store.copy = () => Promise.reject(new Error("写せない"));
+    await at.operate("pause").catch(() => null);
+    expect(at.row().state).toBe("running");
+    at.images.store.copy = copy;
+    await at.pause();
+    const image = await at.upload();
+    at.images.store.copy = () => Promise.reject(new Error("写せない"));
+    await at.call(ME, "local_inputs.create", { ...TALK, question_id: null, answers: ["間の文"], images: [image] }).catch(() => null);
+    expect((await at.read(ME, "local_inputs.list", TALK)).items).toHaveLength(1);
   });
 });
 

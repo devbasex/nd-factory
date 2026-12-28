@@ -584,7 +584,7 @@ export class AppStack extends Stack {
       key.grant(reader, "kms:Decrypt");
     }
     for (const fn of [apiFunction, userFunction]) fn.addEnvironment(API_ENV_NAMES.inputImagesBucket, inputImages.bucketName);
-    // 画像の一時置き場: api-fn は送り先の署名（PutObject）・大きさと種類を見る（GetObject）・取り下げで消す（DeleteObject）。
+    // 画像の一時置き場: api-fn は送り先の署名と待たせる文の画像の写し（PutObject）・大きさと種類を見る（GetObject）・取り下げで消す（DeleteObject）。
     // マシンの API の関数は取り出し先の署名（GetObject）と、渡した結果を記すときに消す（DeleteObject）。どちらもバケットの一覧は読めない
     userFunction.addToRolePolicy(new PolicyStatement({ actions: ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"], resources: [inputImages.arnForObjects("*")] }));
     apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["s3:GetObject", "s3:DeleteObject"], resources: [inputImages.arnForObjects("*")] }));
@@ -937,6 +937,7 @@ export class AppStack extends Stack {
 
   // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machine-messages.md の「会話の文に画像を添える」）。フロントは期限付きの送り先へ直に送り、
   // nd ランタイムは期限付きの取り出し先から取る。届けたときに API が消し、消しそこねたものと入力を作らずに残ったものは 1 日の後にライフサイクルが消す。
+  // 一時停止の間に待たせる文の画像だけは、API が held/ の下へ写し、文の期限（30 日）まで残す。短い方の規則が勝つので、1 日の規則はマシンの ID（mch_）の下に絞る
   // 消したものが残らないようバージョニングは使わない。CORS はフロントのオリジンからの POST（期限付きの送り先への送信）だけを許す。
   // 名前は CloudFormation に任せる（実際の値をリポジトリに書かない）。ほかの置き場と同じく、スタックを消しても残す
   private addInputImages(webOrigin: string): Bucket {
@@ -945,7 +946,10 @@ export class AppStack extends Stack {
       encryption: BucketEncryption.S3_MANAGED,
       enforceSSL: true,
       versioned: false,
-      lifecycleRules: [{ id: "expire-input-images", expiration: Duration.days(1), abortIncompleteMultipartUploadAfter: Duration.days(1) }],
+      lifecycleRules: [
+        { id: "expire-input-images", prefix: "mch_", expiration: Duration.days(1), abortIncompleteMultipartUploadAfter: Duration.days(1) },
+        { id: "expire-held-input-images", prefix: "held/", expiration: Duration.days(30), abortIncompleteMultipartUploadAfter: Duration.days(1) },
+      ],
       cors: [{ allowedOrigins: [webOrigin], allowedMethods: [HttpMethods.POST], maxAge: Duration.hours(1).toSeconds() }],
       removalPolicy: RemovalPolicy.RETAIN,
     });
