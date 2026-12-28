@@ -209,7 +209,7 @@ Claude が応答している間、フロントからその応答を止められ�
 ### 許す命令
 
 - 会話の整理の 2 つから始める。Remote Control でも、この 2 つはスマートフォンと Web から動く（[Remote Control の Limitations](https://code.claude.com/docs/en/remote-control#limitations)）
-- 許可・ログイン・設定を変える命令（`/permissions`・`/login`・`/config`・`/model` など）と、端末で選択肢を選ばせる命令（`/resume`・`/rewind` など）は載せない。足すときは、この表と承認を改める
+- 許可・ログイン・設定を変える命令（`/permissions`・`/login`・`/config`・`/model` など）と、端末で選択肢を選ばせる命令（`/resume`・`/rewind` など）は載せない。足すときは、contracts の一覧（`packages/contracts/src/session-commands.ts`）と承認を改める
 
 ### 一覧を送る
 

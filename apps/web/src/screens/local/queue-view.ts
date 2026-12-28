@@ -384,12 +384,15 @@ export const isQueuedGroup = (group: QueueGroup): boolean => group === "waiting"
 /** スロットの空きを待つ行（回答の送信待ちを含む） */
 export const queuedEntries = ({ waiting, answered }: QueueView["groups"]): QueueEntry[] => [...waiting, ...answered];
 
+/** 設計の承認を待つ工程の ID。設計書かモックを先に作る Issue が、実装の前に止まる（#3097） */
+const DESIGN_APPROVAL_STEP = "approve_design";
+
 /**
  * `ndf run` の工程の並び。NDF の工程の型（standard・light など）が使う ID を 1 本にまとめたもので、どの型でもこの順に進む。
  * 工程ごとの経過（steps）は実行の一部にしか届かず、型ごとに数も違うので、実行どうしの進みはこの並びで比べる
  */
 const STEP_ORDER: readonly string[] = [
-  ...["claim", "split", "prepare", "write_tests", "build", "docs", "switch_build", "write_design", "check", "split_built", "need_review", "review", "switch_deploy"],
+  ...["claim", "split", "prepare", DESIGN_APPROVAL_STEP, "write_tests", "build", "docs", "switch_build", "write_design", "check", "split_built", "need_review", "review", "switch_deploy"],
   ...["pr", "push", "verify", "approve_merge", SLOT_FREEING_STEP, "deploy", "close"],
 ];
 const MERGE_APPROVAL_AT = STEP_ORDER.indexOf("approve_merge");
@@ -405,10 +408,10 @@ function stepRank(run: QueueRun | null): number {
   return last < 0 ? -1 : last + 0.5;
 }
 
-/** 判断か回答の送信を待つ行のカード。待っている工程で決める。マージの承認から後は CI・マージ、作りの途中は開発、まだ始めていないものは着手前 */
+/** 判断か回答の送信を待つ行のカード。待っている工程で決める。設計の承認と、マージの承認から後は CI・マージ、作りの途中は開発、まだ始めていないものは着手前 */
 function askedCard(run: QueueRun | null): StageCard {
   if (run === null || run.step === null) return "before";
-  return stepRank(run) >= MERGE_APPROVAL_AT ? "ci_merge" : "develop";
+  return run.step === DESIGN_APPROVAL_STEP || stepRank(run) >= MERGE_APPROVAL_AT ? "ci_merge" : "develop";
 }
 
 const isStateCard = (group: QueueGroup): group is StateCard => (STATE_CARDS as readonly QueueGroup[]).includes(group);

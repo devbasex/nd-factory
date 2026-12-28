@@ -17,31 +17,14 @@ nd-factory は、`ndf run` の引数と結果の JSON のうち、NDF が契約�
 | --- | --- | --- |
 | 固定の点 | `ndf-pin.json` | 照らす NDF のコミット（`ndf_ref`）と、それを指す配布のタグ（`ndf_tag`）。`ndf_ref` のキーは、この 1 か所だけに置く |
 | 使う形 | `packages/contracts/src/ndf-run.ts` | 打つ引数の配列・読む項目・訳す `result` の値。nd ランタイムがこのまま使う（[ランナー](runner.md)） |
-| 取得 | `ndf-contract-fetch.ts` | 公開のリポジトリから、1 つのコミットの `run.args.schema.json`・`run.result.schema.json` と、その `$ref` が指すファイル（`approval-material.schema.json`・`usage.schema.json` など）を辿って、資格情報なしで取る。形の版の値は、同じコミットのコード（`run/report.py` の `STATUS_VERSION`・`queue/status.py` の `STATE_FORMAT`）から、環境定義の見本は Skill `local-env` の `assets/` から読む |
+| 取得 | `ndf-contract-fetch.ts` | 公開のリポジトリから、1 つのコミットの引数と結果のスキーマ・形の版の値・環境定義の見本を、資格情報なしで取る |
 | 照合 | `ndf-contract-check.ts` | 固定の点と、NDF の先端の両方を、使う形と比べる |
 | 承認の証拠の形 | `packages/contracts/src/approval-evidence.ts`・`packages/contracts/schema/approval-evidence.schema.json` | nd ランタイムが書き、NDF が読む [承認の証拠](#承認の証拠) の形。JSON Schema は zod の定義から作る |
 | 承認の証拠を組む | `apps/nd-runtime/src/approval-evidence.ts` | 本人の答えと、人が読んだ資料から証拠を組む |
 
 ## 照合の流れ
 
-```mermaid
-flowchart LR
-  F["固定の点のスキーマ"] --> C{"使う形と比べる"}
-  T["先端のスキーマ"] --> C
-  C -->|固定の点で食い違う| X["失敗"]
-  C -->|先端だけ食い違う| W["並べるだけで通す"]
-```
-
-比べるのは次の 6 つである。Pull Request・`main` への push・毎日の定期に動かす。
-
-| # | 照らすこと | 見つかること |
-| --- | --- | --- |
-| 1 | nd ランタイムが組む `ndf run` の引数（承認・却下・[1 件だけ流す](own-issues.md#計画に入れる)・読む）が、引数のスキーマに通る | 引数が無くなった・値の形が変わった |
-| 2 | 読む項目が、結果のスキーマにある | 項目の名前が変わった |
-| 3 | `result` の値の一覧が、[結果の訳し方](runner.md#結果の訳し方) の値と同じ | NDF が値を足した。訳し方を決めるまで、固定の点を上げられない |
-| 4 | 結果のスキーマに通る見本を、nd ランタイムの読む形が受ける | 項目の型が変わった |
-| 5 | その NDF が返す形の版（`ndf run --status` と `ndf supervisor --status` の `metrics.status_version`）が、nd ランタイムの読める版に入っている | 読めない版を返す NDF へ、固定の点が上がろうとしている |
-| 6 | NDF が配る環境定義の見本（Web・Expo・Flutter）を、nd ランタイムの[検査](local-environments.md#立てる部品)が受ける | NDF が環境定義に項目を足した・値の形を変えた |
+固定の点のスキーマと食い違えば失敗にし、先端だけの食い違いは並べるだけで通す。照らす対象は `ndf-contract-check.ts` にある。NDF が `result` の値を足したときは、[訳し方](runner.md#結果の訳し方) を決めるまで固定の点を上げられない。
 
 ## 固定の点と、マシンで動く版
 
@@ -89,8 +72,6 @@ flowchart LR
 
 | 起きたこと | 扱い |
 | --- | --- |
-| 固定の点のスキーマと食い違う | 終了コード 1 |
-| 固定の点を取得できない・引数か設定を読めない・要約を書けない | 終了コード 2。食い違いと区別する |
 | 先端を取得できない | 警告だけを出して続ける |
 | 先端のスキーマとだけ食い違う | 一覧に出して通す。次に版を上げるときに直す所が分かる |
 
@@ -113,4 +94,3 @@ Renovate が、新しい配布のタグ（`ndf--v*`）が出るたびに、`ndf_
 
 1. `npm run ndf-contract` を打ち、食い違いに合わせて `ndf-run.ts` と訳し方を直す
 2. `tools/test/fixtures/` の写しを、新しい固定の点のスキーマ（引数と結果と、その参照先。説明の文を除く）に替える
-
