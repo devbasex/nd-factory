@@ -11,12 +11,10 @@ import type { ReadTicket } from "../src/offline/sync.ts";
 import type { RouteId } from "../src/routes/route-table.ts";
 import {
   BLIND_KEY,
-  classifyDirect,
   createUnconfirmedStore,
   createWriter,
   deniedProjectOf,
   type DirectRecords,
-  type DirectVerdict,
   type SubmitContext,
   isUnappliedEnd,
   judgeReread,
@@ -27,6 +25,7 @@ import {
   type WriteOutcome,
   type WriterOptions,
 } from "../src/screens/shared/write.ts";
+import { classifyDirect, type DirectVerdict } from "../src/screens/shared/write-send.ts";
 import { testWrite } from "./offline/drafts.ts";
 
 // フロントの書き込み（#28 の詳細設計の「書き込み」）。操作の 3 つの区分で送り分け、直の送信の結果を 3 つに分け、
