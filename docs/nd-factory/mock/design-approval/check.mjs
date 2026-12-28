@@ -64,7 +64,7 @@ for (const [view, width, height] of [["pc", 1280, 800], ["phone", 390, 844]]) {
   await press("← 承認資料へ戻る");
   await app.locator(".shot").first().click();
   check(`${view} 画面モックが開く`, (await app.locator(".big svg").count()) === 1);
-  await press("← 承認資料へ戻る");
+  await press("閉じる");
   await press("変更要求");
   await page.locator("#reason").fill("取り消しを確かめる文を短くする");
   await press("変更要求を確定する");
@@ -78,7 +78,7 @@ for (const [view, width, height] of [["pc", 1280, 800], ["phone", 390, 844]]) {
   await app.locator("[data-kind=same] summary").click();
   await app.locator("[data-kind=unseen] summary").click();
   await app.locator("[data-kind=changed] .shot").first().click();
-  await press("← 承認資料へ戻る");
+  await press("閉じる");
   check(`${view} 戻っても、開け閉めが残る`, (await opened()) === "changed,same", await opened());
   await press("承認");
   check(`${view} 1 回の承認で終わる`, (await text()).includes("「2.4.0 のリリース」への回答を送信しました"));

@@ -158,9 +158,9 @@ const DESIGN_SHOTS = `<div class="shots">${shot("注文の詳細・取り消し�
 const DESIGN_DOCS = chapters("設計書", [["docs/orders.md「注文の取り消し」", "発送の前の注文だけを取り消せると決めた"], ["docs/orders.md「決めたことと理由」", "取り消した注文を消さずに残す理由を書いた"]]);
 const designBody = (mockOnly) => heading(APPROVALS.design)
   + part("決めること", "<p>この設計で実装を始めてよいか</p>")
-  + part("要点", items(["何のために: 間違えた注文を、問い合わせずに自分で取り消せるようにする", "変えないこと: 発送した後の返品の手順", "あわせて決めること: 取り消した注文を一覧に残すか → 推す案: 残す（理由: 後から経緯を確認できる）"]))
-  + part("選ぶとどうなるか", items(["<strong>承認</strong><br>実装が始まります。リリースの前には、この設計から変わった所だけを示します", "<strong>変更要求</strong><br>直す所を入力します。設計が直されたら、もう一度承認を求められます", "<strong>この Issue を除外する</strong><br>この Issue を閉じ、作りません"]))
-  + part(mockOnly ? "先に作った画面モック" : "先に作った設計書と画面モック", `<div class="issue inside first">${mockOnly ? DESIGN_SHOTS : `${DESIGN_DOCS}<h4>画面モック</h4>${DESIGN_SHOTS}`}</div>`, "designs")
+  + part("要点", items(["何のために: 間違えた注文を、問い合わせずに自分で取り消せるようにする", "変更しないこと: 発送した後の返品の手順", "あわせて決めること: 取り消した注文を一覧に残すか → 推す案: 残す（理由: 後から経緯を確認できる）"]))
+  + part("選ぶとどうなるか", items(["<strong>承認</strong><br>実装が始まります", "<strong>変更要求</strong><br>直す所を入力します。設計が直されたら、もう一度承認を求められます"]))
+  + part(mockOnly ? "先に作成した画面モック" : "先に作成した設計書と画面モック", `<div class="issue inside first">${mockOnly ? DESIGN_SHOTS : `${DESIGN_DOCS}<h4>画面モック</h4>${DESIGN_SHOTS}`}</div>`, "designs")
   + part("読む資料", items(["Pull Request #61", "Issue acme/web#52"])) + tabs(["概要", "差分 4", "確認結果"]) + part("変わる動作", "<p>変更前: 注文の取り消しは、問い合わせて頼みます<br>変更後: 注文の詳細で「取り消す」を押せます</p>");
 
 // issues が null のときは、designs を知らせない前の版の NDF
@@ -175,13 +175,12 @@ const releaseBody = (issues) => {
 
 // 2 つの承認の、承認しないときの言葉。結果が違うので分ける
 const REFUSE = {
-  design: { word: "変更要求", scene: "design-change", label: "直す所", help: "書いた所を直した設計を、もう一度出します" },
+  design: { word: "変更要求", scene: "design-change", label: "直す所", help: "入力した所を直した設計を、もう一度出します。" },
   release: { word: "却下", scene: "release-reject", label: "理由", help: "1 件の Issue だけを直すときは「#41: 直す所」と書きます。直ってから、もう一度承認を求めます。番号を書かなければ、このリリースはここで止まります" },
 };
 const foot = (kind) => {
   const { word, scene } = REFUSE[kind];
-  const drop = kind === "design" ? '<button type="button" class="btn" data-send="design">この Issue を除外する</button>' : "";
-  return `<div class="foot"><div class="acts"><button type="button" class="btn yes" data-send="${kind}">承認</button>${go(scene, word, "btn")}${drop}<button type="button" class="link">会話を開く</button></div></div>`;
+  return `<div class="foot"><div class="acts"><button type="button" class="btn yes" data-send="${kind}">承認</button>${go(scene, word, "btn")}<button type="button" class="link">会話を開く</button></div></div>`;
 };
 const refuse = (kind) => {
   const { word, label, help } = REFUSE[kind];
@@ -208,7 +207,7 @@ const DETAILS = {
   "release-old": () => [releaseBody(null), foot("release")],
   requirement: () => [`${heading(APPROVALS.requirement)}<p class="note">要求の承認の資料と答え方は、今のフロントから変えません（モックでは省いています）</p>`, ""],
   document: () => [viewer('<div class="note part"><h3>この章の文</h3><p>実際のフロントは、設計書のこの章をここに出し、前後の章へもスクロールで読み進められます。</p></div>'), ""],
-  image: () => [viewer(`<div class="big">${picture(opened)}</div>`), ""],
+  image: () => [`<div class="body"><h2>${opened}</h2><div class="big">${picture(opened)}</div><div>${go(from, "閉じる", "btn")}</div></div>`, ""],
   offline: () => [`<p class="note" role="status">オフラインです。最後に受け取った資料を表示しています</p>${releaseBody(ISSUES)}`, '<div class="foot"><p>オンラインになると回答できます</p></div>'],
   owner: () => [releaseBody(ISSUES), '<div class="foot"><p>回答できるのは、この実行を動かしている PC を登録した人だけです。</p></div>'],
   loading: () => ['<p role="status">読み込み中</p>', ""],

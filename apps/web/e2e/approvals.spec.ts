@@ -1,8 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
-import { smallTargets } from "./support/measure.ts";
+import { smallTargets, spilledText } from "./support/measure.ts";
 import { waitingList } from "./support/panel.ts";
 
+// 設計の承認（#2697）は、設計書とモックを開いて答える所までを、3 つの幅で確かめる。
 // R16 承認待ち・問い合わせの主な流れを、生成したサンプルのダミーで通して確かめる（#28 の受け入れ条件 7）。並びの細かな場合分け・却下・資料が変わったとき・
 // つながらないとき・通知から開いたときは、単体テスト（test/screens.test.tsx・test/decision-screens.test.tsx）が確かめる。
 // 見本の ID は packages/contracts/src/operations/decisions.ts の見本と同じ
@@ -34,3 +35,46 @@ test("自分の答えを待つものが先に並び、行を押すと同じペ�
   await expect(page.locator('main [data-part="answered-notice"]')).toContainText("回答済み");
   await expect(list.locator(`[data-row="${APPROVAL}"]`)).toHaveCount(0);
 });
+
+// 設計の承認を開き、画像まで読めた詳細
+async function openDesign(page: Page) {
+  await page.goto(`${DUMMY}/approvals?item=approval%3A${APPROVAL}`);
+  const designs = page.locator('main [data-part="designs"]');
+  await expect(designs.locator('[data-mock="shown"]')).toHaveCount(2);
+  return designs;
+}
+
+const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+test("設計の承認は、モックを重ねて開き、設計書の章を文書ビューアで開いて戻れる。どの幅でもはみ出さない（#2697）", async ({ page }) => {
+  const designs = await openDesign(page);
+  expect(await fits(page)).toBe(true);
+  expect(await spilledText(page, '[data-part="designs"] li')).toEqual([]);
+  expect(await smallTargets(page)).toEqual([]);
+
+  await designs.getByRole("button", { name: "ログイン・PC" }).click();
+  const image = page.getByRole("dialog", { name: "ログイン・PC" });
+  await expect(image.getByRole("img", { name: "ログイン・PC" })).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  await image.getByRole("button", { name: "閉じる" }).click();
+  await expect(image).toHaveCount(0);
+
+  await designs.getByRole("link", { name: "docs/design.md「サインイン」" }).click();
+  await expect(page).toHaveURL(/\/docs\?repo=acme%2Fweb&ref=pr%3A34&path=docs%2Fdesign\.md/);
+  await expect(page.locator('[data-document="docs/design.md"]')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('main [data-part="designs"]')).toBeVisible();
+});
+
+for (const answer of ["承認", "変更要求"] as const) {
+  test(`設計の承認に「${answer}」で答えられる（#2697）`, async ({ page }) => {
+    await openDesign(page);
+    await button(page, answer).click();
+    if (answer === "変更要求") {
+      await page.locator("main").getByRole("textbox", { name: "直す所" }).fill("戻り先を書く");
+      expect(await fits(page)).toBe(true);
+      await button(page, "変更要求を確定する").click();
+    }
+    await expect(page.locator('main [data-part="answered-notice"]')).toContainText("回答済み");
+  });
+}

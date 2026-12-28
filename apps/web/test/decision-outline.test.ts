@@ -100,12 +100,24 @@ describe("5 つの並び", () => {
   });
 
   it("設計の承認とリリースの確認は、区分ごとの決めることと、回答のボタンと同じ名前の選択肢を出す", () => {
-    expect(outlineOf(of("design"), t).decide).toBe("この設計で実装を始めてよいか");
+    const design = outlineOf(of("design"), t);
+    expect(design.decide).toBe("この設計で実装を始めてよいか");
+    expect(design.options).toEqual([
+      { label: "承認", description: "実装が始まります" },
+      { label: "変更要求", description: "直す所を入力します。設計が直されたら、もう一度承認を求められます" },
+    ]);
     const release = outlineOf(of("release"), t);
     expect(release.decide).toBe("このバージョンをリリースしてよいか");
     expect(release.options.map((o) => o.label)).toEqual(["承認", "却下"]);
     expect(release.points).toContain("新しい機能が 1 件あります");
   });
+});
+
+it("設計の承認の要点は、目的・変えないこと・決めることを、数で切らずに先頭へ出す（#2697）", () => {
+  const design = of("design");
+  const decisions = Array.from({ length: 6 }, (_, i) => ({ decide: `問い ${i}`, recommendation: "案", reason: "訳" }));
+  const { points } = outlineOf({ ...design, material: { ...design.material!, purpose: "早く探す", unchanged: ["並び順"], decisions } }, t);
+  expect(points.slice(0, 8)).toEqual(["何のために: 早く探す", "変更しないこと: 並び順", ...decisions.map((d) => `あわせて決めること: ${d.decide} → 推す案: 案（理由: 訳）`)]);
 });
 
 describe("設計の承認のモック（#1698）", () => {
@@ -132,7 +144,7 @@ describe("設計の承認のモック（#1698）", () => {
 
   it("取り次ぎの資料が無ければ、差分が変えたモックを、その Pull Request の版の文書ビューアで開くリンクを先頭に出す", () => {
     const design = of("design");
-    const approval: Approval = { ...design, pull_request: { ...design.pull_request, url: "https://github.com/acme/web/pull/36" } as Approval["pull_request"], material: { ...design.material!, diff: "+++ b/docs/mock/panels/index.html\n+++ b/docs/design.md" } };
+    const approval: Approval = { ...design, pull_request: { ...design.pull_request, url: "https://github.com/acme/web/pull/36" } as Approval["pull_request"], material: { ...design.material!, designs: undefined, diff: "+++ b/docs/mock/panels/index.html\n+++ b/docs/design.md" } };
     const { documents } = outlineOf(approval, t);
     expect(documents[0]).toMatchObject({ title: "モック docs/mock/panels/index.html", href: null });
     const to = new URL(documents[0]!.to!, "https://nd.example.com");

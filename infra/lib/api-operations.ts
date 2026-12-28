@@ -128,6 +128,7 @@ export const PROJECT_OPERATIONS: readonly string[] = [
   "issue_candidates.list",
   "documents.list",
   "documents.get",
+  "documents.image",
   "documents.search",
   "documents.history",
   "ndf_homes.list",
