@@ -541,6 +541,14 @@ describe("計画の形の版を読めないとき（#1608）", () => {
     expect(shown("3", [])[0]).toContain("承認を待っているものがあるかもしれません");
     for (const version of ["1", "2", "none"]) expect(shown(version)).toEqual([null, null]);
   });
+
+  it("計画が無くても版を読めなければ、始め方の案内でなく、更新が要ることを出す", () => {
+    const partsOf = (status_version: string) => {
+      const { host } = render(<QueuePanelBody queue={queueOf({ status_version, state: null, items: [] })} receivedAt={null} halted={false} search="" now={NOW} />);
+      return ["approvals-unreadable", "queue-empty"].map((part) => host.querySelector(`[data-part="${part}"]`) !== null);
+    };
+    expect([partsOf("3"), partsOf("1")]).toEqual([[true, false], [false, true]]);
+  });
 });
 
 describe("実行の詳細", () => {
