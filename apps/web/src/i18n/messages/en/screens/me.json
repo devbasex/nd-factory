@@ -225,10 +225,10 @@
         },
         "keyInFile": "This machine keeps its key in a file (the key store could not be used). Possible reasons: Intel Mac, WSL2, or no TPM",
         "collector": {
-          "running": "Collector container: running",
-          "not_running": "Collector container: not running",
-          "docker_unavailable": "Collector container: Docker is unavailable",
-          "not_used": "Collector container: not used"
+          "running": "Conversation collection: running",
+          "not_running": "Conversation collection: not working",
+          "docker_unavailable": "Conversation collection: Docker is unavailable",
+          "not_used": "Conversation collection: not used"
         },
         "suspendedReasons": {
           "token_reused": "Suspended because there are signs that the registration token was stolen",

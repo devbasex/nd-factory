@@ -229,7 +229,7 @@ export type RuntimeSnapshot = {
   /** 端末キーで署名できなかった最後の失敗。要求が通ったら null。この項目ができる前の版が書いた写しには無い */
   signing_failed?: SigningFailure | null;
   sessions: SnapshotSession[];
-  /** 収集コンテナの状態（`running`・`not_running`・`docker_unavailable`・`not_used`） */
+  /** 収集コンテナの状態（`running`・`not_running`・`docker_unavailable`・`not_used`・`opening`） */
   collector: string;
   containers: SnapshotContainer[];
   log_dir: string;

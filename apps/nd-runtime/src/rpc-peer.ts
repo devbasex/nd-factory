@@ -16,6 +16,9 @@ export class RpcRefusal extends Error {
   }
 }
 
+/** 相手が時間内に答えなかった */
+export class RpcTimeout extends Error {}
+
 export type RpcPeer = {
   /** 相手に頼み、答えを待つ。断られた・時間切れ・通り道が閉じたときは投げる */
   request(method: string, params: unknown, timeoutMs: number): Promise<unknown>;
@@ -106,7 +109,7 @@ export function createRpcPeer(input: Readable, output: Writable, handle: (method
       try {
         return await new Promise<unknown>((resolve, reject) => {
           pending.set(id, { resolve, reject });
-          timer = setTimeout(() => reject(new Error("相手が時間内に答えませんでした")), timeoutMs);
+          timer = setTimeout(() => reject(new RpcTimeout("相手が時間内に答えませんでした")), timeoutMs);
           send({ jsonrpc: "2.0", id, method, params });
         });
       } finally {

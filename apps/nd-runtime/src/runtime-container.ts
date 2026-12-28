@@ -38,6 +38,8 @@ const HELLO_MS = 30_000;
 const FIRST_JOB_MS = 5 * 60_000;
 /** セッションの仕事 1 つを待つ長さ。中で打つコマンドは、それぞれの上限で先に終わる */
 const SESSION_JOB_MS = 10 * 60_000;
+/** 通り道が開くのを、異常とみなさずに待つ長さ（コンテナを作り、最初の仕事を終えるまで） */
+const OPENING_MAX_MS = CREATE_MS + FIRST_JOB_MS;
 /** この長さの間に、この回数失敗したら戻す。前の実装へ戻したら、この長さの後にもう一度試す */
 const FAILURE_WINDOW_MS = 60 * 60_000;
 const FAILURES_MAX = 3;
@@ -124,6 +126,10 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
   /** 次に開く前に、コンテナを作り直す */
   let rebuild = false;
   let keeping: Promise<void> | null = null;
+  /** 通り道が開くのを待ち始めた時刻。まだ試していないか、開いていれば null */
+  let openingSince: number | null = null;
+  /** 最後に開いた後か起動の後に、開けなかったか切れた */
+  let broken = false;
   let stopped = false;
   const statuses = createStatusReads();
   const operationDeps = (signal: AbortSignal): DockerOperationDeps => {
@@ -145,6 +151,7 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
   const fail = (reason: string): void => {
     failures = [...failures.filter((at) => deps.now() - at < FAILURE_WINDOW_MS), deps.now()];
     rebuild = true;
+    broken = true;
     log("runtime_container_failed", { reason });
   };
   const closeChannel = (): void => {
@@ -255,9 +262,11 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
 
   const open = async (image: string): Promise<void> => {
     const { current } = record;
+    if (channel === null) openingSince ??= deps.now();
     if (current === null || !(await deps.startable())) return;
     if (channel !== null && (channel.sha256 === current.sha256 || deps.inUse())) return;
     closeChannel();
+    openingSince ??= deps.now();
     if (failures.filter((at) => deps.now() - at < FAILURE_WINDOW_MS).length >= FAILURES_MAX) {
       if (!resting) await giveUp(current.sha256);
       return;
@@ -288,6 +297,8 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
       return;
     }
     channel = opened;
+    openingSince = null;
+    broken = false;
     void opened.peer.closed.then(() => {
       if (channel !== opened) return;
       channel = null;
@@ -307,6 +318,7 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
   return {
     open: () => channel !== null,
     replaced: () => record.replaced,
+    opening: () => record.replaced && channel === null && !broken && (openingSince === null || deps.now() - openingSince < OPENING_MAX_MS),
     collect: async (request) => {
       const { peer } = channel ?? {};
       if (peer === undefined) throw new Error("通り道が開いていません");

@@ -125,7 +125,8 @@ export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, s
       ...(status.paused || waiting === null ? {} : { approvals_waiting: waitingPlaces(waiting) }),
       paused: status.paused,
       dev_container_input: dev.input,
-      collector: readings.collectorState,
+      // 通り道が開くのを待つ間は異常ではないので、知らせの出ない running で送る。値を足すと、それを知らない前の版の API とフロントが受けられない
+      collector: readings.collectorState === "opening" ? "running" : readings.collectorState,
       no_organizer: readings.containerScan?.noOrganizer ?? true,
       rejected_sessions: rejected.filter((item) => item.scope === "session").length,
       key_storage: initial.key_storage,
