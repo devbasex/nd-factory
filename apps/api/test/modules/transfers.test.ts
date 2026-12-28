@@ -159,8 +159,7 @@ describe("割り当てを移す・プロジェクトを永久にアーカイブ�
   ])("%sのプロジェクトの行も、読めて、移せて、永久にアーカイブできる（#2732）", async (_, columns) => {
     const seeded = () => {
       const w = transferWorld();
-      const row = Object.entries(w.table.row("projects", PROJECT_KEY)!).filter(([column]) => !column.startsWith("progress_db_"));
-      w.table.seed("projects", { ...Object.fromEntries(row), ...columns } as never);
+      w.table.seed("projects", { ...w.table.row("projects", PROJECT_KEY)!, ...columns } as never);
       return w;
     };
     const w = seeded();

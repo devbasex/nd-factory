@@ -112,7 +112,7 @@ export function world(options: { images?: ImageStore; plan?: string; issues?: Fa
   seat(TEAM, MEMBER, "member");
   seat(OTHER_TEAM, OUTSIDER, "owner");
   const project = (project_id: Id<"prj">, team: Id<"team">, over: Partial<ProjectRow> = {}) =>
-    table.seed("projects", writeRow(projectCodec, { schema_version: 1, version: 1, incarnation: INC, project_id, name: "acme-web", current_team_id: team, progress_db_state: "none", progress_db_rotation_seq: 0, progress_db_rotation_pending: false, progress_db_rotation_attempts: 0, running_sprints: 0, gh_token_generation: 0, created_at: AT, ...over } as ProjectRow));
+    table.seed("projects", writeRow(projectCodec, { schema_version: 1, version: 1, incarnation: INC, project_id, name: "acme-web", current_team_id: team, running_sprints: 0, gh_token_generation: 0, created_at: AT, ...over } as ProjectRow));
   project(PRJ, TEAM);
   project(OTHER_PRJ, OTHER_TEAM);
   REPOS.forEach((github_repo, k) => table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", k + 1), project_id: PRJ, github_repo, installation_id: 1001, primary: k === 0, added_at: AT })));
