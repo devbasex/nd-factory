@@ -16,7 +16,7 @@ import { sessionDockerfileCommand } from "./session-dockerfile-check.ts";
 import { onboardingCommand } from "./onboarding-command.ts";
 import { collectCommand, collectDevCommand, collectUserCommand, createCollectorContext, createDockerRunner, DEV_RELAY_DIR, RELAY_ROOT, type RunAsUser } from "./collect.ts";
 import { createIsolatedDockerRunner } from "./docker-config.ts";
-import { type PcStopDeps, quitMachine, startMachine, stopMachine } from "./pc-stops.ts";
+import { finishQuit, type PcStopDeps, QUIT_COMMAND, quitMachine, startMachine, stopMachine } from "./pc-stops.ts";
 import { devContainersCommand, devContainersInputCommand } from "./dev-containers.ts";
 import { browserPortCommand } from "./browser-port.ts";
 import { sessionCarryCommand } from "./session-carry.ts";
@@ -303,6 +303,14 @@ const COMMANDS = new Map<string, Command>([
   ],
   ["stop", stopping(stopMachine)],
   ["quit", stopping(quitMachine)],
+  // フロントからの終了で、常駐が終わる前に自分で起こす（使い方には出さない）
+  [
+    QUIT_COMMAND,
+    noArgs(async (io) => {
+      const deps = await pcStopDepsOrNull(io);
+      return deps === null ? EXIT_FAILURE : await finishQuit(deps, createOsNotifier(await pcOsOf(io.platform), (command) => createCommandRunner(command)));
+    }),
+  ],
   [
     "detach",
     noArgs(async (io) => {

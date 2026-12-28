@@ -36,9 +36,9 @@ export const machineStopProgress = z.strictObject({
   failed: z.boolean(),
 });
 export type MachineStopProgress = z.infer<typeof machineStopProgress>;
-// フロントから受けた操作。rest は休ませる（force は今すぐ止める）、start は戻す。start は、押したときに見えていた印の世代（generation）を持ち、PC の印と同じときだけ行う
+// フロントから受けた操作。rest は休ませる、quit は nd-factory を終了する（どちらも force は今すぐ止める）、start は戻す。quit は、機能 machine_quit を知らせる版の PC にだけ渡す。start は、押したときに見えていた印の世代（generation）を持ち、PC の印と同じときだけ行う
 export const machineStopOrder = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("rest"), order_id: uuid, force: z.boolean() }),
+  z.strictObject({ kind: z.enum(["rest", "quit"]), order_id: uuid, force: z.boolean() }),
   z.strictObject({ kind: z.literal("start"), order_id: uuid, generation: z.int().min(1) }),
 ]);
 export type MachineStopOrder = z.infer<typeof machineStopOrder>;

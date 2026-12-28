@@ -1,0 +1,128 @@
+import { itemReasonsOf } from "@nd-factory/contracts/operation";
+import { OPERATIONS } from "@nd-factory/contracts/operations";
+import { PLUGIN_BYTES_MAX, PLUGIN_PROBLEMS, PLUGINS_MAX } from "@nd-factory/contracts/plugins";
+import { REQUEST_REASONS } from "@nd-factory/contracts/reasons";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
+import { createI18n } from "../src/i18n/context.ts";
+import type { Locale } from "../src/i18n/locales.ts";
+import { PluginAdd } from "../src/screens/me-plugin-add.tsx";
+import { click, NOW, render, typeInto, unmountAll, until } from "./support/render.tsx";
+import { installLocks } from "./support/signout-env.ts";
+
+// プラグインを追加するページの、断られた理由の文と、入力の読み取り（docs/nd-factory/plugins.md の「検索して追加するページ」）。通しは e2e/plugins.spec.ts が見る
+
+type Answer = { ok: true; item: unknown } | { ok: false; status: number; reason: string };
+const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
+const SHA = "a".repeat(40);
+const FOLDER = { path: "skills/notes", name: "notes", kind: "skill", contents: [{ kind: "skill", name: "notes" }], secret_names: [], mcp_hosts: [], problem: null };
+const CATALOG = { repository: "acme/skills", commit_sha: SHA, plugins: [FOLDER], omitted: 0 };
+
+beforeEach(() => installLocks());
+afterEach(unmountAll);
+
+/** 答えを決めた作り物の API につないで描く。requestReason は、要求の全体を断る理由 */
+function open({ locale = "ja", catalog = { ok: true, item: CATALOG }, create, requestReason }: { locale?: Locale; catalog?: Answer; create?: Answer; requestReason?: string }) {
+  const sent: { name: string; item: Record<string, unknown> }[] = [];
+  const client = {
+    call: async (name: string, items: readonly Record<string, unknown>[]) => {
+      sent.push({ name, item: items[0]! });
+      const result = requestReason === undefined ? { ok: true, results: [name === "plugin_catalog.get" ? catalog : create] } : { ok: false, status: 503, reason: requestReason };
+      return { kind: "response", status: 200, result, retryAfter: null, date: null, owner: SESSION };
+    },
+  } as unknown as RouteClient<"R14">;
+  const io = {
+    online: () => true,
+    readTime: async () => null,
+    device: null,
+    auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
+    clock: { epochMs: () => NOW },
+  } as unknown as ScreenIo;
+  const { host } = render(<PluginAdd client={client} io={io} plugins={[]} />, createI18n(locale, "UTC", () => NOW));
+  const read = (repository: string, folder = "") => {
+    const [name, path] = host.querySelectorAll("input");
+    typeInto(name, repository);
+    typeInto(path, folder);
+    click(host.querySelector('button[type="submit"]'));
+  };
+  return { host, sent, read, alert: () => host.querySelector('[role="alert"]')?.textContent ?? "" };
+}
+
+const reasonsOf = (name: string) => itemReasonsOf(OPERATIONS.find((op) => op.name === name)!);
+const unknownText = (locale: Locale) => createI18n(locale, "UTC", () => NOW).t("errors.reason.unknown");
+// 文字の種類で、その言語の文かを見る
+const isIn = (locale: Locale, text: string) => /[ぁ-んァ-ヶ一-龠]/u.test(text) === (locale === "ja");
+
+describe.each(["ja", "en"] as const)("断られた理由の文（%s）", (locale) => {
+  it.each(reasonsOf("plugin_catalog.get").map(({ code, status }) => [code, status] as const))("中身を読むときの %s", async (reason, status) => {
+    const page = open({ locale, catalog: { ok: false, status, reason } });
+    page.read("acme/skills");
+    await until(() => expect(page.alert()).not.toBe(""));
+    expect(page.alert()).not.toBe(unknownText(locale));
+    expect(isIn(locale, page.alert())).toBe(true);
+  });
+
+  it.each(reasonsOf("plugins.create").map(({ code, status }) => [code, status] as const))("追加するときの %s", async (reason, status) => {
+    const page = open({ locale, create: { ok: false, status, reason } });
+    page.read("acme/skills");
+    await until(() => expect(page.host.querySelector("[data-folder]")).not.toBeNull());
+    click(page.host.querySelector('[data-folder] button[data-variant="primary"]'));
+    // 処理の途中という答えは、断りでなく、結果を確かめられない状態として出す
+    const shown = () => (reason === "in_progress" ? page.host.querySelector('[data-folder] [role="status"]')?.textContent ?? "" : page.alert());
+    await until(() => expect(shown()).not.toBe(""));
+    expect(shown()).not.toBe(unknownText(locale));
+    expect(isIn(locale, shown())).toBe(true);
+  });
+
+  it.each(REQUEST_REASONS.map(({ code }) => code).filter((code) => code !== "unauthorized" && code !== "session_ended"))("要求の全体を断る %s も、何かの文を出す", async (requestReason) => {
+    const page = open({ locale, requestReason });
+    page.read("acme/skills");
+    await until(() => expect(page.alert()).not.toBe(""));
+    expect(isIn(locale, page.alert())).toBe(true);
+  });
+
+  it.each(PLUGIN_PROBLEMS.map((problem) => [problem]))("読めたが追加できない %s は、理由を行に出し、「追加」を出さない", async (problem) => {
+    const page = open({ locale, catalog: { ok: true, item: { ...CATALOG, plugins: [{ ...FOLDER, problem }] } } });
+    page.read("acme/skills");
+    await until(() => expect(page.host.querySelector(`[data-reason="${problem}"]`)).not.toBeNull());
+    const text = page.host.querySelector(`[data-reason="${problem}"]`)!.textContent;
+    expect(text).not.toContain(unknownText(locale));
+    expect(isIn(locale, text)).toBe(true);
+    expect(page.host.querySelector('[data-folder] button[data-variant="primary"]')).toBeNull();
+  });
+
+  it("件数と大きさの上限は、API の決まりと同じ数を出す", () => {
+    const { t } = createI18n(locale, "UTC", () => NOW);
+    expect(t("screens.plugins.refused.plugin_limit")).toContain(String(PLUGINS_MAX));
+    expect(t("screens.plugins.refused.plugin_too_large")).toContain(`${PLUGIN_BYTES_MAX / 1024 / 1024} MB`);
+  });
+});
+
+describe("リポジトリとフォルダの入力", () => {
+  it.each([
+    ["acme/skills", "", "acme/skills", ""],
+    [" https://github.com/acme/skills.git ", "/skills/notes/", "acme/skills", "skills/notes"],
+    ["https://github.com/acme/skills/", "", "acme/skills", ""],
+  ])("%s と「%s」を読む", async (repository, folder, name, path) => {
+    const page = open({});
+    page.read(repository, folder);
+    await until(() => expect(page.sent).toEqual([{ name: "plugin_catalog.get", item: { repository: name, path } }]));
+  });
+
+  it.each([
+    ["acme", ""],
+    ["https://example.com/acme/skills", ""],
+    ["acme/skills", "../secrets"],
+  ])("形の違う %s と「%s」は、送らずに欄の下で伝える", async (repository, folder) => {
+    const page = open({});
+    page.read(repository, folder);
+    await until(() => expect(page.host.querySelector('input[aria-invalid="true"]')).not.toBeNull());
+    expect(page.sent).toEqual([]);
+  });
+});
+
+it("上限を超えて出していないものがあれば、その数と、フォルダで絞ることを伝える", async () => {
+  const page = open({ catalog: { ok: true, item: { ...CATALOG, omitted: 7 } } });
+  page.read("acme/skills");
+  await until(() => expect(page.host.querySelector('[data-part="omitted"]')?.textContent).toContain("7 件"));
+});
