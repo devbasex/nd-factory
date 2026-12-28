@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { WEB_FILES_KEY, webFilesSchema } from "@nd-factory/contracts/web-files";
+import { STEPPING_STONE_KEY } from "@nd-factory/contracts/release-files";
+import { steppingStoneSchema, WEB_FILES_KEY, webFilesSchema } from "@nd-factory/contracts/web-files";
 import { App } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { expect, it } from "vitest";
@@ -11,22 +12,34 @@ import { build, functionNamed, newAppStack, type PolicyStatementJson, soleResour
 
 const filesIn = (dir: string) => readdirSync(dir, { recursive: true, withFileTypes: true }).flatMap((e) => (e.isFile() ? [relative(dir, join(e.parentPath, e.name))] : []));
 
-it("今の版の一覧は、フロントの置き場へ反映するすべてのファイル（配布物と切り替えの宣言を含む）と同じ（#2710）", () => {
-  const dist = tempWebDist();
-  writeFileSync(join(dist, "icon.svg"), "<svg/>");
-  // アセットの写しを見るので、写しを飛ばす newApp は使わない
+// アセットの写しを見るので、写しを飛ばす newApp は使わない
+function deployedDirs(dist: string, bundle?: string): string[] {
   const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
-  const stack = newAppStack(PIPELINE_SETTINGS, app, tempNdRuntimeBundle(), dist);
+  const stack = newAppStack(PIPELINE_SETTINGS, app, tempNdRuntimeBundle(bundle), dist);
   const out = app.synth().directory;
-  const deployed = Object.values(resources(Template.fromStack(stack)))
+  return Object.values(resources(Template.fromStack(stack)))
     .filter((r) => r.Type === "Custom::CDKBucketDeployment" && JSON.stringify(r.Properties?.["DestinationBucketName"]).includes("WebBucket"))
     .flatMap((r) => r.Properties?.["SourceObjectKeys"] as string[])
     .map((key) => join(out, `asset.${key.replace(/\.zip$/, "")}`));
-  const list = deployed.map((dir) => join(dir, WEB_FILES_KEY)).flatMap((path) => { try { return [readFileSync(path, "utf8")]; } catch { return []; } });
+}
+const readIn = (dirs: readonly string[], key: string) => dirs.map((dir) => join(dir, key)).flatMap((path) => { try { return [readFileSync(path, "utf8")]; } catch { return []; } });
+
+it("今の版の一覧は、フロントの置き場へ反映するすべてのファイル（配布物と切り替えの宣言を含む）と同じ（#2710）", () => {
+  const dist = tempWebDist();
+  writeFileSync(join(dist, "icon.svg"), "<svg/>");
+  const deployed = deployedDirs(dist);
+  const list = readIn(deployed, WEB_FILES_KEY);
   expect(list).toHaveLength(1);
   const { files } = webFilesSchema.parse(JSON.parse(list[0]!));
   expect(files).toEqual(deployed.flatMap(filesIn).sort());
   expect(files).toEqual(expect.arrayContaining(["index.html", "icon.svg", "config.json", "downloads/nd-response-chain.txt", expect.stringMatching(/^downloads\/nd-runtime-[0-9a-f]{12}\.mjs$/)]));
+});
+
+it("年月日の番号の版だけが、踏み台の一覧に自分のファイルを書く。SemVer の版は書かず、最後の一覧を残す（#3069）", () => {
+  const stones = (version: string) => readIn(deployedDirs(tempWebDist(), `// nd-runtime ${version}\n`), STEPPING_STONE_KEY);
+  const [dated] = stones("2026.1228.524");
+  expect(steppingStoneSchema.parse(JSON.parse(dated!)).files).toEqual([expect.stringMatching(/^downloads\/nd-runtime-[0-9a-f]{12}\.mjs$/), expect.stringMatching(/^downloads\/nd-runtime-container-[0-9a-f]{12}\.mjs$/)]);
+  expect(stones("12.21.0")).toEqual([]);
 });
 
 it("1 日 1 回だけ起き、書けるのは置き換わった時刻の一覧だけ（#2710）", () => {
@@ -39,5 +52,6 @@ it("1 日 1 回だけ起き、書けるのは置き換わった時刻の一覧�
   const policy = soleResource(template, "権限", (r) => r.Type === "AWS::IAM::Policy" && JSON.stringify(r.Properties?.["Roles"]).includes(`"${role}"`)).props;
   const statements = (policy["PolicyDocument"] as { Statement: PolicyStatementJson[] }).Statement;
   expect(statements.map((s) => s.Action)).toEqual(["s3:ListBucket", "s3:GetObject", "s3:PutObject", "s3:DeleteObject"]);
+  expect(JSON.stringify(statements.find((s) => s.Action === "s3:GetObject")?.Resource)).toContain(`/${STEPPING_STONE_KEY}`);
   expect(JSON.stringify(statements.find((s) => s.Action === "s3:PutObject")?.Resource)).toContain("/superseded-web-files.json");
 });

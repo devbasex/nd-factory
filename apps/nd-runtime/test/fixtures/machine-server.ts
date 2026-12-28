@@ -95,7 +95,7 @@ export type MachineServer = {
   settingChanges: Pick<NdfSettingsResponse, "user" | "changes" | "repositories">;
   settingResults: NdfSettingResultsRequest[];
   /** nd ランタイムの更新。release が null でない間は入れる版を返し、wanted があればハートビートで知らせる。終わりの知らせを受けると wanted を消す */
-  runtimeUpdate: Pick<RuntimeUpdateResponse, "release" | "wanted" | "auto_update">;
+  runtimeUpdate: Pick<RuntimeUpdateResponse, "release" | "wanted" | "auto_update" | "release_manifest">;
   /** 受けた受け入れテストの一覧の要求。本物のサーバーと同じく、見出しを受けていない要約値の一覧を応答の `acceptance_tests_wanted` で求める */
   acceptanceRequests: AcceptanceTestsCreateRequest[];
   /** 応答の `own_issues_wanted`。続きの無い結果を受けると外れる */

@@ -15,7 +15,8 @@ export const CHANNEL_PROTOCOL = 8;
 // 本体が受ける取り決めか。今の版と、1 つ前の版を受ける
 export const acceptsProtocol = (protocol: number, own: number = CHANNEL_PROTOCOL): boolean => protocol === own || protocol === own - 1;
 
-// コンテナの部分の配布物の名前。中身の SHA-256 で決まるので、本体は、配布キーで確かめたマニフェストの値だけから取得の URL を作れる
+// 配布物の名前。中身の SHA-256 で決まるので、本体は、配布キーで確かめたマニフェストの値だけから取得の URL を作れる
+export const runtimeFileName = (sha256Hex: string): string => `nd-runtime-${sha256Hex.slice(0, 12)}.mjs`;
 export const runtimeContainerFileName = (sha256Hex: string): string => `nd-runtime-container-${sha256Hex.slice(0, 12)}.mjs`;
 
 export const rpcMessage = z.union([

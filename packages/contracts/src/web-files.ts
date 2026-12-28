@@ -15,6 +15,10 @@ export const WEB_FILE_RETENTION_DAYS = 7;
 export const webFilesSchema = z.object({ files: z.array(z.string().min(1)).refine((files) => files.includes("index.html"), "index.html が無い") });
 export type WebFiles = z.infer<typeof webFilesSchema>;
 
+/** STEPPING_STONE_KEY の中身。一覧にあるファイルは、置き換わっても消さない */
+export const steppingStoneSchema = z.object({ files: z.array(z.string().min(1)).min(1) });
+export type SteppingStone = z.infer<typeof steppingStoneSchema>;
+
 /** キーはファイル、値は置き換わったと見つけた時刻（epoch のミリ秒） */
 export const supersededWebFilesSchema = z.record(z.string(), z.number().int());
 export type SupersededWebFiles = z.infer<typeof supersededWebFilesSchema>;

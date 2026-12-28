@@ -27,6 +27,9 @@ const builtComponents = z.object({
   browser_extension: z.object({ version: z.string().regex(/^\d+(?:\.\d+){1,3}$/) }),
 });
 
+/** 今のコードが保存する形の番号と、読める範囲。反映が Release Manifest に書き、nd ランタイムが、渡された版が状態ディレクトリを読めるかを決めるのに使う */
+export const DATA_FORMS = { writes: 1, reads: { from: 1, to: 1 } } as const;
+
 const data = z.object({ writes: dataForm, reads: z.object({ from: dataForm, to: dataForm }) });
 /** 一緒に動かしてよい、前の Release Manifest の通し番号 */
 const accepts = z.object({ front: z.array(sequence), runtime: z.array(sequence) });
@@ -39,10 +42,13 @@ export type ReleaseDraft = z.infer<typeof releaseDraftSchema>;
 export const releaseClaimSchema = z.object({ number, commit, created_at: z.iso.datetime() });
 export type ReleaseClaim = z.infer<typeof releaseClaimSchema>;
 
+const releaseChannel = z.enum(["stable", "dev"]);
+export type ReleaseChannel = z.infer<typeof releaseChannel>;
+
 export const releaseManifestSchema = z.object({
   format: z.literal(1),
   number,
-  channel: z.enum(["stable", "dev"]),
+  channel: releaseChannel,
   sequence,
   created_at: z.iso.datetime(),
   components: builtComponents.extend({ service: z.object({ commit }) }),

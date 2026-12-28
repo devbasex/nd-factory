@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BROWSER_EXTENSION_VERSION_KEY } from "@nd-factory/contracts/release-files";
-import { type ReleaseDraft, releaseDraftSchema } from "@nd-factory/contracts/release-manifest";
+import { DATA_FORMS, type ReleaseDraft, releaseDraftSchema } from "@nd-factory/contracts/release-manifest";
 
 // Release Manifest のうち、合成のときに決まる分（docs/nd-factory/release-channels.md の「Release Manifest」）。
 // 反映のステージはリポジトリのファイルを受けないので、アプリのスタックがテンプレートに書いて渡す
@@ -35,7 +35,7 @@ export function releaseDraft(parts: RuntimeParts, webDistPath: string, sessionIm
     },
     // 一緒に動かしてよい組・データの形の番号・nd ランタイムの下限は、それを決める仕組み（作りの順 5・8）が入るまで、初めの値にする
     accepts: { front: [], runtime: [] },
-    data: { writes: 1, reads: { from: 1, to: 1 } },
+    data: DATA_FORMS,
     floors: { runtime: 1 },
   });
 }
