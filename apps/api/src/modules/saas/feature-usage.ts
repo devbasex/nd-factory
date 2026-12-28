@@ -41,6 +41,8 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   session_pause: ["session_containers.pause"],
   plugins: ["plugins.create"],
   problem_report: "recorded",
+  // カードは会話ログを読んで出すだけで、API に何も届かない。別の道を選ぶのは検査が止めたときだけで、その数は使われ方を表さない
+  "guide.safety_check": "unmeasured",
 };
 
 // 使われ方が少なくて当たり前なので判定しない操作。読む操作（ページを開くと呼ばれ、使ったかを表さない）のほか、

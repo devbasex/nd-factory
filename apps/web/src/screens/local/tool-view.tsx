@@ -10,7 +10,7 @@ import { ImageView, type ImageLoader } from "./image-view.tsx";
 import { MessageMarkdown } from "./message-text.tsx";
 import { QuestionCard } from "./question-card.tsx";
 import { RequirementsCard } from "./requirements-card.tsx";
-import { SafetyCard } from "./safety-card.tsx";
+import { SafetyCard, useSafetyCards } from "./safety-card.tsx";
 import { DiffText } from "../shared/diff-text.tsx";
 import { foldText, looksLikeDiff } from "./text-fold.ts";
 import { TranscriptDetailContext } from "./transcript-detail.ts";
@@ -171,9 +171,10 @@ function ToolInput({ block }: { block: ToolUse }) {
 /** ツールの呼び出し。要約と結果の状態を 1 行で出し、開くと入力と結果を出す。サブエージェントと問いと守りの検査の結果と要件の案は別のカードにする */
 export function ToolCallCard({ block, images, subagents }: { block: ToolUse; images: ImageLoader; subagents: SubagentSource }) {
   const { t } = useI18n();
+  const safetyCards = useSafetyCards();
   if (block.name === "Agent" || block.name === "Task") return <SubagentCard block={block} images={images} subagents={subagents} />;
   if (block.name === "AskUserQuestion") return <QuestionCard block={block} />;
-  if (isSafetyCall(block)) return <SafetyCard block={block} />;
+  if (safetyCards && isSafetyCall(block)) return <SafetyCard block={block} />;
   if (isRequirementsCall(block)) return <RequirementsCard block={block} />;
   return (
     <div className="nd-tool-card" data-tool={block.name} data-error={block.result?.isError === true}>
@@ -235,6 +236,7 @@ function SubagentConversation({ block, subagents }: { block: ToolUse; subagents:
   const [units, setUnits] = useState<readonly DisplayUnit[] | null>(null);
   const row = subagents.find({ id: block.id, resultAgentId: block.resultAgentId });
   const detail = useContext(TranscriptDetailContext);
+  const safetyCards = useSafetyCards();
 
   // 開いたときだけ読み出しを始め、閉じるか外れたら止める。行は一覧を読み直すたびに別のオブジェクトになるので、
   // 同じ会話を指す間は購読を作り直さないよう、会話を決める ID だけを依存値にする
@@ -257,7 +259,7 @@ function SubagentConversation({ block, subagents }: { block: ToolUse; subagents:
       {row === null ? (
         <p className="nd-note">{t("local.render.subagentMissing")}</p>
       ) : (
-        (units === null ? [] : shownUnits(units, detail)).map((unit) => <UnitView key={unit.key} unit={unit} images={subagents.images(row)} subagents={subagents} />)
+        (units === null ? [] : shownUnits(units, detail, safetyCards)).map((unit) => <UnitView key={unit.key} unit={unit} images={subagents.images(row)} subagents={subagents} />)
       )}
     </Disclosure>
   );
