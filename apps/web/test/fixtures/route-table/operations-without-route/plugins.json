@@ -1,9 +1,0 @@
-{
-  "reason": "選択を足す・変える・消す API だけを先に作った（#2968）。呼ぶ「プラグイン」のページは #2962 が作るので、作るまでの間だけ、ここに挙げる",
-  "operations": [
-    "plugins.list",
-    "plugins.create",
-    "plugins.update",
-    "plugins.delete"
-  ]
-}

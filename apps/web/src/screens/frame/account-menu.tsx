@@ -1,10 +1,12 @@
-import type { MouseEvent, ReactNode } from "react";
+import { type MouseEvent, type ReactNode, useContext } from "react";
 import { generatePath, Link, useLocation } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { projectsPath, routePath } from "../../routes/route-table.ts";
 import { Icon } from "../../ui/button.tsx";
 import { Menu } from "../../ui/menu.tsx";
 import type { Attention } from "../settings/attention.ts";
+import { itemOn } from "../settings/served-items.ts";
 import { AttentionCount, attentionPath } from "../settings/settings-frame.tsx";
 import { MESSAGES_PAGE_STATE } from "../../ui/panels.ts";
 import type { BarStop } from "./activity-bar.tsx";
@@ -31,17 +33,19 @@ export type AccountMenuProps = {
   stop?: BarStop;
 };
 
-/** 「設定」の下に並べる、項目を開いた形で出す行（fewer-actions.md の「設定の入口」）。値の期限や端末の入れ替えのたびに開く項目だけを置く */
+/** 「設定」の下に並べる、項目を開いた形で出す行（fewer-actions.md の「設定の入口」）。値の期限や端末の入れ替えのたびに開く項目と、会話から 3 回で止められるようにするプラグイン（plugins.md の「押す回数」）だけを置く */
 const DIRECT_ITEMS = [
+  { item: "plugins", key: "frame.account.plugins" },
   { item: "secrets", key: "frame.account.secrets" },
   { item: "notifications", key: "frame.account.notifications" },
 ] as const;
 
-// アカウントのメニュー。人のマークから開く。設定（とその下のシークレット・通知）・マシン・ndf設定・プロジェクト・チーム・サインアウトを開き、配色テーマを選べる。設定の要対応の件数を、人のマークと「設定」に出す。
+// アカウントのメニュー。人のマークから開く。設定（とその下のプラグイン・シークレット・通知）・マシン・ndf設定・プロジェクト・チーム・サインアウトを開き、配色テーマを選べる。設定の要対応の件数を、人のマークと「設定」に出す。
 // 一番上に名前と所属チームの数を出す。要対応があれば、その下に 1 件だけ出し、直す項目へ直に移る。出す 1 件は、設定の上の「対応する」がほかの区分から選ぶのと同じ先頭の 1 件（fewer-actions.md の「設定の入口」）。
 // 行の数はチームとプロジェクトの数で変えず、「設定」の位置を保つ（web-navigation.md の「ナビゲーション」、#1558）
 export function AccountMenu({ name, teams, team = null, projects = projectsPath(), attention, signout, focusSettings = null, hasMessages = false, stop }: AccountMenuProps) {
   const { t } = useI18n();
+  const flags = useContext(FeatureFlagsContext);
   const { pathname, search } = useLocation();
   const me = routePath("R14");
   const machines = routePath("R19");
@@ -52,7 +56,7 @@ export function AccountMenu({ name, teams, team = null, projects = projectsPath(
   const here = (to: string) => (pathname === to ? "page" : undefined);
   const hereWith = (to: string) => (`${pathname}${search}` === to ? "page" : undefined);
   const directPath = (item: string) => `${me}?${new URLSearchParams({ item })}`;
-  // シークレットか通知を開いていれば、その行だけを今いる所にする
+  // プラグイン・シークレット・通知のどれかを開いていれば、その行だけを今いる所にする
   const settingsHere = DIRECT_ITEMS.some(({ item }) => hereWith(directPath(item)) !== undefined) ? undefined : here(me);
   const badge = badgeCount(attention);
   const title = badge === null ? t("frame.account.title") : `${t("frame.account.title")} ${t("settings.attentionCount", { count: attention.length })}`;
@@ -104,7 +108,7 @@ export function AccountMenu({ name, teams, team = null, projects = projectsPath(
                 {count}
               </Link>
             </li>
-            {DIRECT_ITEMS.map(({ item, key }) => {
+            {DIRECT_ITEMS.filter(({ item }) => itemOn(item, flags)).map(({ item, key }) => {
               const to = directPath(item);
               return (
                 <li key={item} className="nd-menu-sub">
