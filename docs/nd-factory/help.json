@@ -189,7 +189,9 @@
         "apps/web/src/screens/local/attached-*",
         "apps/web/src/screens/local/voice-input*",
         "apps/web/src/screens/local/response-stop.ts",
-        "apps/web/src/screens/local/context-extension.tsx"
+        "apps/web/src/screens/local/context-extension.tsx",
+        "apps/web/src/screens/local/talk-speaker.tsx",
+        "apps/web/src/ui/role-icon.tsx"
       ]
     },
     {

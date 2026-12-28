@@ -15,4 +15,4 @@ VS Code（microsoft/vscode の `extensions/theme-*`、2026-12-20 の `main`）�
 | Monokai | 選択 #75715E → #414339（白い文字が届かない）、補足 #75715E → #B3AF9A、注釈 #88846F → #9A9680、予約語と危険の文字 #F92672 → #FF5C8D・#FF5F8F、主のボタン #75715E → 地 #A6E22E と文字 #272822 |
 | Solarized Dark | 文字 #839496 → #C3CCCC、補足 → #B0BCBC、選択 #005A6F → #004A5C、主のボタン #2AA19899 → 地 #2AA198 と文字 #002B36、リンク・名前 #268BD2 → #7CC2F0、注釈 #586E75 → #8A9EA4、予約語 #859900 → #A3B800、文字列 #2AA198 → #3CC2B8、数 #D33682 → #F27AB0、危険の枠線 #DC322F → #F0504C、フォーカス #2AA19899 → #3CC2B8 |
 
-テーマを足すときは、`tokens.json` の色のうち `brand` のほかをすべて持つ `<テーマ>.json` を置き、`packages/contracts/src/values.ts` の `COLOR_THEMES` と `../themes.ts` の明暗の表に足して `npm run generate` を打つ。抜けと対比は `apps/web/test/build-tokens.test.ts` が落とす。
+テーマを足すときは、`tokens.json` の色のうち `brand` と `role` のほかをすべて持つ `<テーマ>.json` を置き、`packages/contracts/src/values.ts` の `COLOR_THEMES` と `../themes.ts` の明暗の表に足して `npm run generate` を打つ。抜けと対比は `apps/web/test/build-tokens.test.ts` が落とす。

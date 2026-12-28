@@ -17,6 +17,7 @@ import { Menu, MenuCopy, MenuGroup, MenuItem, MenuToggle } from "../src/ui/menu.
 import { MoneyText } from "../src/ui/money-text.tsx";
 import { OfflineBanner } from "../src/ui/offline-banner.tsx";
 import { PendingBadge } from "../src/ui/pending-badge.tsx";
+import { type AiRole, RoleIcon, ROLES } from "../src/ui/role-icon.tsx";
 import { SelectField } from "../src/ui/select-field.tsx";
 import { StatusBadge, TONES } from "../src/ui/status-badge.tsx";
 import { TextField } from "../src/ui/text-field.tsx";
@@ -35,9 +36,32 @@ describe("部品のカタログ", () => {
   it("ディレクトリの部品のファイルと両方向で一致する", () => {
     const files = readdirSync(dir).filter((f) => f.endsWith(".tsx"));
     expect(CATALOG.map((c) => c.file).sort()).toEqual(files.sort());
-    expect(CATALOG).toHaveLength(29);
-    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(29);
+    expect(CATALOG).toHaveLength(30);
+    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(30);
     expect(CATALOG.filter((c) => c.component.name !== c.name)).toEqual([]);
+  });
+});
+
+describe("役のアイコン", () => {
+  it.each<[AiRole, string]>([
+    ["organizer", "オーガナイザー"],
+    ["butler", "バトラー"],
+    ["referee", "レフェリー"],
+    ["worker", "ワーカー"],
+  ])("%s は、アイコンが役の名前を持ち、マウスを載せると名前が出る", (role, name) => {
+    const icon = render(<RoleIcon role={role} />).host.querySelector(".nd-role-icon")!;
+    expect([icon.getAttribute("role"), icon.getAttribute("aria-label"), icon.getAttribute("title")]).toEqual(["img", name, name]);
+  });
+
+  it("隣に役の名前の文があるときは読み上げず、マウスを載せたときの説明は残す", () => {
+    const icon = render(<RoleIcon role="worker" named />).host.querySelector(".nd-role-icon")!;
+    expect([icon.getAttribute("aria-hidden"), icon.hasAttribute("aria-label"), icon.getAttribute("title")]).toEqual(["true", false, "ワーカー"]);
+  });
+
+  it("4 つの絵は互いに違い、外の画像やフォントを読み込まない", () => {
+    const arts = (Object.keys(ROLES) as AiRole[]).map((role) => render(<RoleIcon role={role} />).host.querySelector("svg")!.innerHTML);
+    expect(new Set(arts).size).toBe(4);
+    expect(arts.filter((art) => /<(?:image|use|text|style)|href|url\(/.test(art))).toEqual([]);
   });
 });
 

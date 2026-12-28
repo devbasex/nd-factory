@@ -2,7 +2,7 @@ import type { QueueTalk, SessionQueue } from "@nd-factory/contracts/rows/local";
 import { afterEach, describe, expect, it } from "vitest";
 import type { RouteClient } from "../src/app/operations.ts";
 import { JudgeTalksCard, RunTalkBody, RunTalkRows } from "../src/screens/local/run-talks.tsx";
-import { NOW, render, unmountAll } from "./support/render.tsx";
+import { NOW, render, unmountAll, until } from "./support/render.tsx";
 
 afterEach(unmountAll);
 
@@ -44,6 +44,30 @@ describe("実行の会話を読めない理由（#1458）", () => {
     const host = render(<RunTalkBody client={client} place={PLACE} queue={queueOf(talkOf(over))} talk={TALK} search="" halted={false} nowMs={NOW} />).host;
     const shown = host.querySelector<HTMLElement>('[data-part="talk-reason"]')!;
     expect([shown.dataset["reason"], shown.textContent]).toEqual([reason, expect.stringContaining(text)]);
+  });
+});
+
+describe("実行の会話の役（#1963）", () => {
+  const LINES = [
+    { type: "user", uuid: "u-1", message: { role: "user", content: "見本の指示" } },
+    { type: "assistant", uuid: "a-1", message: { id: "m-1", role: "assistant", content: [{ type: "text", text: "見本の答え" }] } },
+    { type: "assistant", uuid: "a-2", message: { id: "m-2", role: "assistant", content: [{ type: "text", text: "見本の続き" }] } },
+  ];
+  const bytes = Buffer.from(LINES.map((line) => `${JSON.stringify(line)}\n`).join(""));
+  const item = { offset: 0, length: bytes.length, received_at: new Date(NOW).toISOString(), body: bytes.toString("base64") };
+  const reading = {
+    call: async (_name: string, [asked]: { cursor?: string }[]) => ({ kind: "response", result: { ok: true, results: [{ ok: true, items: asked!.cursor === undefined ? [item] : [], next_cursor: null }] } }),
+  } as unknown as RouteClient<"R17">;
+
+  it.each<[string, SessionQueue, string, string]>([
+    ["Issue の実行", { runs: [{ repo: "web", issue: 7, talks: [talkOf()] }], talks: [] } as unknown as SessionQueue, "worker", "ワーカー"],
+    ["計画の判断", queueOf(talkOf()), "referee", "レフェリー"],
+  ])("%s の会話は、AI の発言のまとまりの頭にだけ、受け持つ役のアイコンと名前を出す", async (_name, queue, role, name) => {
+    const { host } = render(<RunTalkBody client={reading} place={PLACE} queue={queue} talk={TALK} search="" halted={false} nowMs={NOW} />);
+    await until(() => expect(host.textContent).toContain("見本の続き"));
+    const rows = [...host.querySelectorAll('[data-part="talk-flow"] > li')];
+    expect(rows.map((row) => row.querySelector(".nd-speaker")?.textContent ?? null)).toEqual([null, name, null]);
+    expect(rows[1]!.querySelector(".nd-role-icon")!.getAttribute("data-ai-role")).toBe(role);
   });
 });
 
