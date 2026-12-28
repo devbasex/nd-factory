@@ -305,7 +305,7 @@ describe("HTTP の経路", () => {
     const common = { schema_version: 1 as const, version: 1, incarnation: INC };
     const past = at(NOW - 60_000);
     const expire_at = NOW / 1000 + 86_400;
-    e.table.seed("projects", writeRow(projectCodec, { ...common, project_id: PRJ, name: "acme-web", current_team_id: TEAM, progress_db_state: "none", progress_db_rotation_seq: 0, progress_db_rotation_pending: false, progress_db_rotation_attempts: 0, running_sprints: 0, gh_token_generation: 0, created_at: past } as never));
+    e.table.seed("projects", writeRow(projectCodec, { ...common, project_id: PRJ, name: "acme-web", current_team_id: TEAM, running_sprints: 0, gh_token_generation: 0, created_at: past } as never));
     e.table.seed("teams", writeRow(seatCodec, { ...common, team_id: TEAM, user_id: OWNER, role: "owner", added_at: past } as never));
     e.table.seed("secrets", writeRow(secretCodec, { ...common, secret_id: SECRET, holder_id: OWNER, name: "NPM_TOKEN", kind: "env", delivery: "ask", project_ids: [PRJ], tool: "npm", has_value: true, value_updated_at: past, updated_by: OWNER, updated_at: past } as SecretRow));
     const container = { ...common, machine_id: MCH, project_id: PRJ, team_id: TEAM, repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: at(NOW - 30_000), updated_at: past };

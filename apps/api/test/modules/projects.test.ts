@@ -326,6 +326,14 @@ describe("プロジェクトとリポジトリ（I1・I3）", () => {
     expect(await w.one(human(OWNER), "projects.list", {})).toEqual({ ok: true, items: [{ project_id: projectId, team_id: TEAM, name: "acme-web", shared_document_repository: null }], next_cursor: null });
   });
 
+  it("新しいプロジェクトの行に、廃した進行テーブルの DB の列を書かない（#3081）", async () => {
+    const w = world();
+    const projectId = await w.created();
+    const row = w.table.row("projects", { pk: `PROJECT#${projectId}`, sk: "PROJECT" })!;
+    expect(row).toMatchObject({ project_id: projectId, name: "acme-web" });
+    expect(Object.keys(row).filter((column) => column.startsWith("progress_db_"))).toEqual([]);
+  });
+
   it("リポジトリが非公開かは、確かめられたときだけ真で返す。見えない人と、登録していないリポジトリには 404 を返す", async () => {
     const w = world();
     const projectId = await w.created(["acme/repo-1"]);

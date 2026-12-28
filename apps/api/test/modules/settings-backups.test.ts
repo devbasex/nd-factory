@@ -159,7 +159,7 @@ describe("マシンの経路", () => {
     const lines: string[] = [];
     const e = await newEnv({ local: { github: githubOf("PRIVATE") }, logSink: (line) => lines.push(line) });
     const { table } = e;
-    table.seed("projects", writeRow(projectCodec, { ...base, project_id: HOME, name: "ndf-home", current_team_id: TEAM, progress_db_state: "none", progress_db_rotation_seq: 0, progress_db_rotation_pending: false, progress_db_rotation_attempts: 0, running_sprints: 0, gh_token_generation: 0, created_at: AT }));
+    table.seed("projects", writeRow(projectCodec, { ...base, project_id: HOME, name: "ndf-home", current_team_id: TEAM, running_sprints: 0, gh_token_generation: 0, created_at: AT }));
     seedHome(table);
     seedSettings(table, [{ key: "run.repairs", value: "31415" }, { key: "notify.slack_mention", value: JSON.stringify(TOKEN) }, { key: "notify.slack_channel", value: JSON.stringify(MCH) }]);
     const secret_id = `sec_${uuid(0x71)}`;

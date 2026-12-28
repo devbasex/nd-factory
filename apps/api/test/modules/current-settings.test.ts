@@ -39,7 +39,7 @@ async function setup() {
     e.table.seed("teams", writeRow(seatCodec, { ...common, team_id, user_id: user, role, added_at: AT } as never));
   };
   const project = (project_id: Id<"prj">, team_id: Id<"team">, name: string, repositories: readonly string[], over: Partial<ProjectRow> = {}) => {
-    e.table.seed("projects", writeRow(projectCodec, { ...common, project_id, name, current_team_id: team_id, progress_db_state: "none", progress_db_rotation_seq: 0, progress_db_rotation_pending: false, progress_db_rotation_attempts: 0, running_sprints: 0, gh_token_generation: 0, created_at: AT, ...over } as ProjectRow));
+    e.table.seed("projects", writeRow(projectCodec, { ...common, project_id, name, current_team_id: team_id, running_sprints: 0, gh_token_generation: 0, created_at: AT, ...over } as ProjectRow));
     repositories.forEach((github_repo, k) => e.table.seed("projects", writeRow(repositoryCodec, { ...common, repo_id: id("repo", Number(`0x${project_id.slice(-2)}`) * 16 + k), project_id, github_repo, installation_id: 1001, primary: k === 0, added_at: AT })));
   };
   const session = (n: number, over: Partial<SessionContainerRow>) =>
