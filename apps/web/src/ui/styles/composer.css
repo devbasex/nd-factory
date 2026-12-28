@@ -1,0 +1,340 @@
+.nd-chat-flow {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin-block: var(--space-4);
+}
+.nd-chat-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* 入力欄などは会話の下端に固定する。下端の帯がある幅では、その上に置く */
+.nd-chat {
+  --nd-chat-bottom: var(--nd-bar-height);
+}
+.nd-chat-dock {
+  position: sticky;
+  inset-block-end: var(--nd-chat-bottom);
+  /* 会話が短くても、画面の下に置く */
+  margin-block-start: auto;
+  padding-block-end: var(--space-2);
+  background: var(--color-ground);
+}
+/* 会話の末尾の、動いていることを示す 1 行 */
+.nd-activity > * {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  inline-size: 100%;
+  min-block-size: var(--size-target-min);
+  margin: 0;
+  padding: 0 var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--color-muted);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+}
+/* 1 行に収め、足りない分は、していることの文を省く */
+.nd-activity [data-part="activity-doing"] {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-activity [data-part="activity-time"] {
+  flex: none;
+  margin-inline-start: calc(-1 * var(--space-1));
+  font-variant-numeric: tabular-nums;
+}
+/* 裏の作業の文は短いので省かず、足りない分は件数と時間の側を省く */
+.nd-activity[data-activity="background"] [data-part="activity-doing"] {
+  flex: none;
+}
+.nd-activity[data-activity="background"] [data-part="activity-time"] {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-activity > a {
+  color: var(--color-text);
+  cursor: pointer;
+}
+.nd-activity > a:hover {
+  background: var(--color-hover);
+}
+/* 入力欄の上の 1 行。入りきらない文は省き、押すと全文を開く */
+.nd-dock-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--font-size-note);
+}
+/* 押せる範囲が入力欄の枠へ少し重なるので、ボタンの枠は描かない */
+.nd-dock-line > :not(details) .nd-button {
+  border-color: transparent;
+  font-size: inherit;
+  text-decoration: underline;
+}
+.nd-dock-line > :not(details) .nd-button:not([data-variant="primary"]) {
+  background: none;
+}
+.nd-dock-line > details {
+  flex: 1;
+  min-inline-size: 0;
+}
+.nd-dock-line > details > summary {
+  overflow: hidden;
+  padding-inline: var(--space-2);
+  line-height: var(--size-target-min);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nd-dock-line > details:not([open]) > summary {
+  block-size: var(--size-target-min);
+}
+.nd-dock-line > details[open] > summary {
+  padding-block: var(--space-2);
+  line-height: inherit;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+/* 札を枠で囲むと、入りきらないときに丸ごと省かれ、行も高くなる。印と文字だけにする */
+.nd-dock-line > details > summary > .nd-badge {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+/* 録音中の 1 行の赤い点と、声の大きさの棒。認識は声の大きさを返さないので、声が聞こえている間だけ棒を動かす */
+.nd-voice-dot {
+  display: inline-block;
+  inline-size: 0.625em;
+  block-size: 0.625em;
+  border-radius: 50%;
+  background: var(--color-danger-ink);
+  animation: nd-pulse 1.2s ease-in-out infinite;
+}
+.nd-voice-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  block-size: 1em;
+  vertical-align: middle;
+}
+.nd-voice-level > i {
+  inline-size: 3px;
+  block-size: 30%;
+  border-radius: 2px;
+  background: var(--color-primary-bg);
+}
+.nd-voice-level[data-speaking="true"] > i {
+  animation: nd-voice-bar 0.9s ease-in-out infinite;
+}
+.nd-voice-level > i:nth-child(2n) {
+  animation-delay: -0.3s;
+}
+.nd-voice-level > i:nth-child(3n) {
+  animation-delay: -0.6s;
+}
+@keyframes nd-voice-bar {
+  50% {
+    block-size: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nd-voice-dot,
+  .nd-voice-level[data-speaking="true"] > i {
+    animation: none;
+  }
+}
+/* 開くと、下に並ぶ文ごとにボタンがある */
+.nd-dock-line:has(> details[open]) > .nd-sent-actions {
+  display: none;
+}
+/* つながっていない間にボタンへ添える理由は、枠の帯が出すので、行を高くせず読み上げだけに残す */
+.nd-composer .nd-button-box > .nd-note {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+/* スマートフォンの幅で入力欄の上に出す、再起動の進みと理由 */
+.nd-dock-restart {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--font-size-note);
+}
+.nd-dock-restart p {
+  margin: 0;
+}
+/* 停止中の案内と、その横の「再開」 */
+.nd-composer-resume {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-dock-text {
+  display: flex;
+  align-items: center;
+  gap: 0 var(--space-2);
+  min-block-size: var(--size-target-min);
+  margin: 0;
+  padding-inline: var(--space-2);
+  font-size: var(--font-size-note);
+}
+.nd-dock-text > a {
+  display: inline-flex;
+  align-items: center;
+}
+.nd-chat-end {
+  scroll-margin-block-end: var(--nd-chat-bottom);
+}
+/* 欄の上の 1 行の右に置く、止めるボタン。文字を切らず、1 行に入らなければ次の行へ送る */
+.nd-composer:has(> .nd-halt) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.nd-composer:has(> .nd-halt) > * {
+  flex: 0 0 100%;
+  min-inline-size: 0;
+}
+.nd-composer:has(> .nd-halt) > :is(.nd-activity, .nd-dock-line, .nd-dock-text) {
+  flex: 1 1 10rem;
+}
+/* ボタンを添えた行と開いた行は、文が読める幅を残す */
+.nd-composer:has(> .nd-halt) > .nd-dock-line:is(:has(> .nd-sent-actions), :has(> details[open])) {
+  flex-basis: 20rem;
+}
+/* 止めるボタンと並ぶ間は、足りない分を時間の側から省き、していることの文を残す */
+.nd-composer:has(> .nd-halt) > .nd-activity [data-part="activity-time"] {
+  flex: 0 100 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-composer:has(> .nd-halt) > .nd-activity[data-activity="thinking"] [data-part="activity-doing"] {
+  flex: none;
+}
+.nd-composer > .nd-halt {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-end: var(--space-1);
+  margin-inline-start: auto;
+}
+.nd-halt .nd-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+  font-size: var(--font-size-note);
+  white-space: nowrap;
+}
+.nd-composer-box {
+  --nd-box-space: var(--space-2);
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: var(--nd-box-space);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--space-4);
+}
+.nd-attached-images,
+.nd-image-problems {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  list-style: none;
+}
+.nd-image-problems {
+  font-size: var(--font-size-note);
+  overflow-wrap: anywhere;
+}
+/* 5 枚まで並ぶ。狭い幅では横に送り、会話の見える高さを減らさない */
+.nd-attached-images {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+}
+.nd-attached-images > li {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+}
+.nd-attached-images img {
+  inline-size: calc(var(--space-6) * 2);
+  block-size: calc(var(--space-6) * 2);
+  object-fit: cover;
+  border: 1px solid var(--color-border);
+}
+/* 添えた要素。3 つまで縦に並べ、開いた行は高さを抑えて中で送る */
+.nd-attached-elements {
+  margin: 0;
+  padding: 0 var(--space-2);
+  list-style: none;
+  font-size: var(--font-size-note);
+}
+.nd-attached-elements > li {
+  display: flex;
+  align-items: flex-start;
+}
+.nd-attached-elements details {
+  flex: 1;
+  min-inline-size: 0;
+}
+.nd-attached-elements summary {
+  overflow: hidden;
+  line-height: var(--size-target-min);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nd-attached-elements pre {
+  max-block-size: 8rem;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.nd-composer-box:focus-within {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+/* 枠を含めて、見えている高さの 3 分の 1 まで、書いた分だけ伸びる。超えた分は中で送る。field-sizing を知らないブラウザーでは、2 行のまま中で送る */
+.nd-composer textarea {
+  flex: 1;
+  min-inline-size: 0;
+  max-block-size: calc(var(--nd-visible-height) / 3 - 2 * var(--nd-box-space) - 2px);
+  padding: var(--space-2);
+  border: 0;
+  outline: none;
+  background: none;
+  font-size: var(--font-size-chat);
+  line-height: 1.6;
+  resize: none;
+  field-sizing: content;
+}
+.nd-composer textarea::placeholder {
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+.nd-composer-box .nd-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}

@@ -1,0 +1,100 @@
+/* ndf設定。スコープの切り替えは、名前の長さに合わせた幅で 4 つを並べる */
+.nd-ndf-scopes {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: var(--space-1);
+  max-inline-size: var(--size-field-max);
+  margin-block-end: var(--space-3);
+}
+.nd-ndf-scopes > button {
+  padding-inline: var(--space-1);
+  background: none;
+}
+.nd-ndf-scopes > button[aria-pressed="true"] {
+  background: var(--color-selected);
+  font-weight: 700;
+}
+/* 状態の印が無い行なので、中身の左端を見出しの余白だけにそろえる */
+.nd-ndf-item {
+  --nd-settings-indent: 0px;
+}
+.nd-ndf-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: none;
+  max-inline-size: 50%;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+.nd-ndf-table {
+  inline-size: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.nd-ndf-table :is(th, td) {
+  padding: var(--space-2) var(--space-1);
+  border-block-end: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+  text-align: start;
+  vertical-align: top;
+}
+/* 機能の使われ方の日ごとの数。狭い幅でも日付を途中で折り返さない */
+.nd-ndf-table.nd-saas-usage-days {
+  table-layout: auto;
+}
+.nd-saas-usage-days :is(caption, tbody th) {
+  text-align: start;
+}
+.nd-saas-usage-days tbody th {
+  white-space: nowrap;
+}
+.nd-ndf-edit {
+  margin-block-start: var(--space-4);
+}
+.nd-ndf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.nd-ndf-reason {
+  overflow-wrap: anywhere;
+}
+/* ためた変更は、一覧のどこを見ていても Pull Request にできるよう、下の帯の上に留める */
+.nd-ndf-drafts {
+  position: sticky;
+  inset-block-end: var(--nd-bar-height);
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+/* 項目の中身を入れ替えて開く欄の、見出し（「‹ 一覧 / 開いているもの」）と、下に並べる確定・キャンセル */
+.nd-pane-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+}
+.nd-pane-heading > a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: 44px;
+}
+.nd-pane-heading > h2 {
+  margin-block: 0;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.nd-pane-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-4);
+}

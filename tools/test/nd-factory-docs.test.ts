@@ -34,9 +34,14 @@ function coversOf(name: string): string[] {
   return coversIn(textOf(join(DETAIL, name)));
 }
 
-/** covers の glob に当たるか。記号の無い glob はパスそのものなので、文字列で比べる（全件を matchesGlob に通すと、混んだ CI で時間の上限を超える） */
+/**
+ * covers の glob に当たるか。matchesGlob は 1 回ごとに glob を読み直して重く、全ファイルと全 glob の組に通すと、混んだ機械で時間の上限を超える。
+ * そこで、記号の無い glob は文字列で比べ、ほかは最初の記号より前（どの当たるパスにも共通の先頭）が合うパスだけを通す
+ */
 function covered(path: string, glob: string): boolean {
-  return /[*?[\]{}()!\\]/.test(glob) ? matchesGlob(path, glob) : path === glob;
+  const symbol = glob.search(/[*?[\]{}()!\\+@]/);
+  if (symbol === -1) return path === glob;
+  return path.startsWith(glob.slice(0, symbol)) && matchesGlob(path, glob);
 }
 
 /** 断片から組み立てる文書（DOCS からの相対。拡張子なし） */
@@ -112,6 +117,12 @@ describe("文書の一式 docs/nd-factory/", () => {
       return owners.length === 1 ? [] : [`${path}: ${owners.join(", ") || "受け持ちが無い"}`];
     });
     expect(wrong).toEqual([]);
+  });
+
+  it("covers の glob の照合が、先頭で絞っても matchesGlob と同じ答えになる", () => {
+    const globs = ["a/b.ts", "a/**", "a/b*", "a/[!c]*", "**/b.ts", "a/{b,c}.ts", "a/@(b|c).ts", "a/+(b).ts", "@x/*.ts"];
+    const paths = ["a/b.ts", "a/c.ts", "a/d/b.ts", "b.ts", "ab/b.ts", "@x/b.ts"];
+    for (const glob of globs) expect(paths.filter((path) => covered(path, glob)), glob).toEqual(paths.filter((path) => matchesGlob(path, glob)));
   });
 
   it("covers のどの glob も、今あるファイルに当たる", () => {

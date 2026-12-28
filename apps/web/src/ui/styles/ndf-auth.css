@@ -1,0 +1,204 @@
+/* NDF の認証（#712）。どの認証も同じ列（状態・名前・補足・操作）の行にし、列の幅を固定して、行どうしで左端・ラベル・ボタンの位置をそろえる */
+.nd-auth-panel h3,
+.nd-auth-panel h4 {
+  margin-block: var(--space-6) var(--space-2);
+}
+.nd-auth-rows {
+  container: auth-rows / inline-size;
+  list-style: none;
+  padding-inline-start: 0;
+  margin-block: var(--space-2) 0;
+}
+.nd-auth-row {
+  padding-block: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-auth-line {
+  display: grid;
+  grid-template-columns: 9rem 9rem minmax(0, 1fr) 12rem;
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+}
+.nd-auth-note > p {
+  margin: 0;
+}
+.nd-auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+/* 進めている処理と、アカウント名の入力は、その行の下に、名前の列の位置から続けて出す */
+.nd-auth-progress {
+  margin-block-start: var(--space-2);
+  margin-inline-start: calc(9rem + var(--space-3));
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--color-border);
+}
+/* 入力欄や説明の下のボタンの行を、上にくっつけない */
+.nd-auth-progress > .nd-auth-actions {
+  margin-block-start: var(--space-3);
+}
+/* 続けて許可には名前の列が無いので、左端から出す（#895） */
+[data-part="auth-setup-wizard"] .nd-auth-progress {
+  margin-inline-start: 0;
+}
+/* 追加の行は、ボタンを名前の列の左端に置き、幅は名前の列に縛らず行の右端までを使う（#926） */
+[data-part="ndf-auth-add"] .nd-auth-name {
+  grid-column: 2 / -1;
+}
+/* 認証の名前と、使う・使わないを替えるボタンの並び（#896） */
+.nd-auth-unused li {
+  padding-block: var(--space-1);
+}
+.nd-auth-unused li > .nd-button-box {
+  margin-inline-start: var(--space-2);
+}
+/* タブレットの幅では、補足を下の段に回す */
+@media (max-width: 1023px) {
+  .nd-auth-line {
+    grid-template-columns: 9rem minmax(0, 1fr) 12rem;
+  }
+  .nd-auth-note {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+}
+/* 欄が狭い（スマートフォンの幅・左に区分を並べて狭く分けたパネル）と、補足と操作を下の段に回し、操作はどの行も左端から並べる */
+@container auth-rows (max-width: 560px) {
+  .nd-auth-line {
+    grid-template-columns: 9rem minmax(0, 1fr);
+  }
+  .nd-auth-note,
+  .nd-auth-actions {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  .nd-auth-progress {
+    margin-inline-start: 0;
+  }
+  /* 追加の行には状態が無いので、ボタンを左端から置く */
+  [data-part="ndf-auth-add"] .nd-auth-state {
+    display: none;
+  }
+  [data-part="ndf-auth-add"] .nd-auth-name {
+    grid-column: 1 / -1;
+  }
+}
+/* Claude アカウントの表（#1319）。1 アカウント 1 行にし、セルの中で折り返さない。誤り・結果・進めている処理は、その行の下に表の幅いっぱいで出す */
+[data-part="ndf-auth-claude"] {
+  container: accounts / inline-size;
+}
+.nd-account-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  margin-block: var(--space-2) 0;
+}
+.nd-account-table th,
+.nd-account-table td {
+  padding: var(--space-1) var(--space-2);
+  text-align: start;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.nd-account-table thead th {
+  font-size: var(--font-size-note);
+  font-weight: 600;
+  color: var(--color-muted);
+}
+.nd-account > tr:first-child > * {
+  border-block-start: 1px solid var(--color-border);
+}
+/* 長い名前は、はみ出さずに名前のセルの中で折り返す */
+.nd-account-table .nd-account-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.nd-account-kind {
+  margin-inline-start: var(--space-2);
+  font-weight: 400;
+}
+.nd-account-table td.nd-account-pin {
+  text-align: center;
+}
+.nd-account-menu .nd-menu-button {
+  min-inline-size: 44px;
+  text-align: center;
+}
+.nd-account-below > td {
+  white-space: normal;
+  padding-block-start: 0;
+}
+.nd-account-below p {
+  margin: 0;
+}
+.nd-account-below .nd-auth-progress {
+  margin-inline-start: 0;
+}
+.nd-account-below .nd-auth-actions {
+  margin-block: var(--space-2);
+}
+[data-part="ndf-auth-account-error"] > td {
+  color: var(--color-muted);
+  font-size: var(--font-size-note);
+}
+/* 名前を押してメールと組織を開くボタンは、欄が狭いときだけ出す */
+.nd-account-open,
+.nd-account-table [data-part="ndf-auth-account-more"] {
+  display: none;
+}
+/* 設定のパネルで左に区分を並べた欄では、列を減らさず、戻る時刻を使用率の下に回し、長いメールをセルの中で折り返す */
+@container accounts (max-width: 880px) {
+  .nd-account-reset {
+    display: block;
+    font-size: var(--font-size-note);
+  }
+  .nd-account-kind {
+    white-space: nowrap;
+  }
+  .nd-account-table .nd-account-email {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .nd-account-table th,
+  .nd-account-table td {
+    padding-inline: var(--space-1);
+  }
+}
+/* 欄が狭い（スマートフォンの幅・タブレットで横に一覧を出したとき）と、名前・状態・5 時間・7 日だけを 1 行に残す */
+@container accounts (max-width: 640px) {
+  .nd-account-label,
+  .nd-account-kind,
+  .nd-account-reset,
+  .nd-account-table .nd-account-wide {
+    display: none;
+  }
+  .nd-account-table [data-part="ndf-auth-account-more"] {
+    display: table-row;
+  }
+  .nd-account-table [data-part="ndf-auth-account-more"] .nd-account-reset {
+    display: inline;
+  }
+  .nd-account-open {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 44px;
+    min-inline-size: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-link);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  /* 長い状態（使用率を取れなかった など）は、はみ出さずにセルの中で折り返す */
+  .nd-account-table .nd-account-state {
+    white-space: normal;
+  }
+}
+.nd-command {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}

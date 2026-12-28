@@ -1,0 +1,29 @@
+/* アカウントのメニュー。人のマークに要対応の件数を重ね、開いた面の一番上に名前と所属チームの数を出す */
+.nd-account > .nd-menu-button > .nd-count {
+  position: absolute;
+  margin: 0;
+}
+.nd-account [data-account="who"] {
+  margin: 0;
+  padding: var(--space-1) var(--space-3) var(--space-2);
+  border-block-end: 1px solid var(--color-border);
+}
+/* 要対応の先頭の 1 件。ほかの行き先と区切って、名前の下に置く */
+.nd-account [data-account="attention"] {
+  font-weight: 700;
+  border-block-end: 1px solid var(--color-border);
+}
+/* スマートフォンの幅では、ヘッダーに人のマークを置く */
+.nd-header > .nd-account {
+  flex: none;
+}
+.nd-header > .nd-account > .nd-menu-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+}

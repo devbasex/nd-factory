@@ -3,7 +3,7 @@ import { ReasonField } from "../src/screens/shared/decision.tsx";
 import { TextField } from "../src/ui/text-field.tsx";
 import { render, unmountAll } from "./support/render.tsx";
 
-// ui.css と読み上げが頼る、欄の誤りの文の形（#1101）
+// 見た目（ui/styles/）と読み上げが頼る、欄の誤りの文の形（#1101）
 
 afterEach(unmountAll);
 

@@ -1,0 +1,20 @@
+/* すぐ保存した結果と「元に戻す」・「もう一度」 */
+.nd-save-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-save-result > p {
+  margin-block: var(--space-1);
+}
+/* 会話の末尾に出す、AI が書いた設定の案のカードと、その変更 1 件 */
+.nd-setting-plans,
+.nd-browser-card {
+  min-inline-size: 0;
+  margin-block: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  overflow-wrap: anywhere;
+}

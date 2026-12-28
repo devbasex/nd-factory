@@ -1,0 +1,91 @@
+.nd-question-card,
+.nd-safety-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+}
+/* 守りの検査の結果は、当たった決まりごとに区切る */
+.nd-safety-finding + .nd-safety-finding {
+  border-block-start: 1px solid var(--color-border);
+  margin-block-start: var(--space-2);
+  padding-block-start: var(--space-2);
+}
+/* オンボーディングの要件の案のカード。行は、狭ければボタンを下へ送る */
+.nd-requirements-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+}
+.nd-requirements-card section,
+.nd-requirements-card details,
+.nd-requirements-card [data-part="talk"] {
+  margin-block-start: var(--space-3);
+}
+.nd-requirements-fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+.nd-requirements-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.nd-requirements-items > li,
+.nd-requirements-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  margin-block: var(--space-2);
+}
+.nd-requirements-items > li > input {
+  flex: 1 1 16rem;
+  min-inline-size: 0;
+}
+/* GitHub への書き込みの依頼のカード */
+.nd-github-request,
+.nd-session-message {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  margin-block-start: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+}
+.nd-image-button {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.nd-image-button img {
+  display: block;
+  max-block-size: 320px;
+  max-inline-size: 100%;
+}
+.nd-image-button[data-full="true"] img {
+  max-block-size: none;
+}
+/* 文中の確認つきのリンクは、文字と同じ大きさにする（押せる要素の最小の大きさは文中のリンクを除く） */
+.nd-link-button {
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.nd-url {
+  user-select: all;
+}
+
+.nd-banner [data-notice] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}

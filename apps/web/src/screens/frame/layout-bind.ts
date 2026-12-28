@@ -134,7 +134,7 @@ function watchDrops(layout: LayoutState, api: DockviewApi): void {
   api.onWillShowOverlay((event) => {
     // 2 列の形では、ペインの中身・サイドバーへのドロップも、重ねる枠を出さず、落としても動かさない
     if (isOverSide(event) || (layout.now.form === "tablet" && !isReorder(event))) return event.preventDefault();
-    // 落ちるペインの名前を、重ねる枠に書く（ui/ui.css）
+    // 落ちるペインの名前を、重ねる枠に書く（ui/styles/panels.css）
     const pane = event.group?.id ?? "";
     if (isPaneId(pane)) layout.root.current?.style.setProperty("--nd-drop-pane", JSON.stringify(layout.now.t(PANES[paneAt(pane, event.position)].title)));
   });
