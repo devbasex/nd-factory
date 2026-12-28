@@ -726,7 +726,7 @@ describe("ミッションのセッションに置く承認の証拠（#2418）",
 
   it.each([
     ["要求の承認", item(12, "waiting", { step: "approve_requirement", approval: { what: "これを作ってよいか", acceptance_criteria: ["絞れる"] } }), { kind: "requirement", issue: 12, pull_request: null, head: null }],
-    ["廃止した設計の承認の工程（#1961）", item(12, "waiting", { step: "approve_design", approval: { what: "設計の方針" } }), { kind: "other", issue: 12, pull_request: null, head: null }],
+    ["設計の承認（#2697）", item(12, "waiting", { step: "approve_design", approval: { what: "設計の方針" } }), { kind: "design", issue: 12, pull_request: null, head: null }],
     ["知らない工程の承認", item(12, "waiting", { step: "approve_new", approval: { what: "新しい承認" } }), { kind: "other", issue: 12 }],
   ])("承認の種類を工程の名前から決める: %s", async (_name, waiting, expected) => {
     const m = await mission([waiting]);

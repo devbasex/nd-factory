@@ -62,11 +62,19 @@ else
 fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/nd-setup.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+# macOS の sh は、未定義の変数で止まると、$? が 0 のまま EXIT の trap に入る。最後まで進んだ印が無ければ、0 で終わらせない（#3120）
+finished=''
+cleanup() {
+  status=$?
+  rm -rf "$work" || :
+  if [ "$status" -eq 0 ] && [ -z "$finished" ]; then status=1; fi
+  exit "$status"
+}
+trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 archive="$work/node-v$NODE_VERSION-$platform.tar.gz"
-echo "Node.js $NODE_VERSION を取得しています（$platform）"
+echo "Node.js $NODE_VERSION を取得しています（${platform}）"
 curl -fsSLo "$archive" "$NODE_ORIGIN/v$NODE_VERSION/node-v$NODE_VERSION-$platform.tar.gz" || fail "Node.js を取得できませんでした"
 [ "$(sum "$archive")" = "$node_sum" ] || fail "取得した Node.js の SHA-256 が合いません。何も変更していません"
 curl -fsSLo "$work/nd-runtime.mjs" "$runtime_url" || fail "nd ランタイムを取得できませんでした"
@@ -76,3 +84,4 @@ tar -xzf "$archive" -C "$work/node" --strip-components 1 || fail "Node.js を展
 
 # 状態ディレクトリへは nd ランタイムが置く（同じ配布物をもう一度照合する）。端末から確認コードを打つので、標準入力は端末のまま渡す
 ND_RUNTIME_NODE_ARCHIVE="$archive" "$work/node/bin/node" "$work/nd-runtime.mjs" setup "$@"
+finished=1

@@ -15,15 +15,15 @@ export const deliveryReason = z.enum(["answer_unavailable", "approval_changed", 
 
 // 承認の依頼の区分。要求の承認・本番へのマージの承認・NDF の知らない工程の承認・起票の依頼・リリースの確認（バージョンを出すか）・
 // リリースの PR のマージの承認・`ndf ask` の質問・`ndf ask` の検証依頼（人にしかできない確認の手順）
-// （docs/nd-factory/detail/decisions.md の「区分が、だれが答えられるかを決める」）。design（設計の承認）は廃止した区分で、過去の行を読むためだけに残し、新しい依頼には使わない（#1961）
+// （docs/nd-factory/detail/decisions.md の「区分が、だれが答えられるかを決める」）。design（設計の承認）は、設計書かモックを先に作った Issue が、実装の前に求める（#2697）
 export const approvalGate = z.enum(["requirement", "design", "merge", "other", "issue_request", "release", "release_pull", "ask", "verify"]);
 export type ApprovalGate = z.infer<typeof approvalGate>;
 // 区分は止まった工程の名前で決める。本文を読んで推し量らない
-const GATES: Readonly<Record<string, ApprovalGate>> = { approve_requirement: "requirement", approve_merge: "merge", release: "release", release_pull: "release_pull", ask: "ask", ask_verification: "verify" };
+const GATES: Readonly<Record<string, ApprovalGate>> = { approve_requirement: "requirement", approve_design: "design", approve_merge: "merge", release: "release", release_pull: "release_pull", ask: "ask", ask_verification: "verify" };
 /** 止まった工程の名前の区分 */
 export const gateOf = (step: string): ApprovalGate => GATES[step] ?? "other";
-// 承認の区分。人が承認するのは、要求の承認（これを作ってよいか）とリリースの承認（本番へのマージ・リリース）の 2 つだけである。
-// design は、過去に回答した設計の承認を読むためだけに残す（#1961）。ほかの依頼（質問・検証依頼・起票の依頼・その他の質問）は承認と呼ばない（docs/nd-factory/detail/decisions.md の「承認の区分」）
+// 承認の区分。人が承認するのは、要求の承認（これを作ってよいか）・設計の承認（この設計で実装を始めてよいか）・リリースの承認（本番へのマージ・リリース）の 3 つだけである。
+// ほかの依頼（質問・検証依頼・起票の依頼・その他の質問）は承認と呼ばない（docs/nd-factory/detail/decisions.md の「承認の区分」）
 export type ApprovalCategory = "requirement" | "design" | "release";
 export const APPROVAL_CATEGORIES: Readonly<Record<ApprovalGate, ApprovalCategory | null>> = {
   requirement: "requirement",
@@ -98,6 +98,33 @@ export const toldMaterial = {
   level_reason: told({ text: materialLine }),
 } as const;
 export type ToldName = keyof typeof toldMaterial;
+
+// Issue の Pull Request 1 つの、設計書の章とモック（docs/nd-factory/detail/decisions.md の「設計書とモックの項目」）。設計の承認は先に作ったもの、
+// リリースの承認はリリースに入る Issue ごとの変わった所を持つ。url は、承認するコミットのファイルを指す GitHub の URL
+export const DESIGN_FILES_MAX = 100;
+export const DESIGN_DIFF_MAX = 20_000;
+const designUrl = z.string().min(1).max(2_000);
+const designAbout = {
+  issue: z.int().min(1).nullable(),
+  pr: z.int().min(1),
+  title: materialLine.nullable(),
+  // 設計の承認を済ませた Issue だけが持つ。承認した設計の Pull Request の URL と、承認したコミット
+  approved: z.strictObject({ pull: designUrl, commit: z.string().min(1).max(64) }).optional(),
+};
+const designRow = z.discriminatedUnion("state", [
+  z.strictObject({
+    state: z.literal("known"),
+    ...designAbout,
+    chapters: z.array(z.strictObject({ path: z.string().min(1).max(500), chapter: materialLine, change: materialLine, url: designUrl })).max(DESIGN_FILES_MAX),
+    mocks: z.array(z.strictObject({ path: z.string().min(1).max(500), screen: materialLine, url: designUrl })).max(DESIGN_FILES_MAX),
+    // 承認した設計から変わったファイル。設計の承認を済ませた Issue だけが持ち、ほかは空
+    changes: z.array(z.strictObject({ path: z.string().min(1).max(500), removed: z.boolean(), diff: z.string().max(DESIGN_DIFF_MAX), url: designUrl })).max(DESIGN_FILES_MAX),
+    // 設計書を直さなかった理由
+    detail: materialLine.optional(),
+  }),
+  z.strictObject({ state: z.literal("none"), ...designAbout, detail: materialLine }),
+  z.strictObject({ state: z.literal("unavailable"), ...designAbout, reason: materialLine }),
+]);
 
 // `ndf ask` の質問の判断資料（docs/nd-factory/detail/decisions.md の「判断資料」）。NDF の質問（ask.schema.json の question）のうち、読む人へ見せるもの。
 // 抜粋は NDF が実物から取ったもので、nd ランタイムと API が伏せ字を通し、上限で切る
@@ -223,6 +250,8 @@ export const approvalMaterial = z.strictObject({
   unreleased: materialLine.optional(),
   ...requirementMaterial,
   ...z.object(toldMaterial).partial().shape,
+  // 設計書の章とモック。知らせない前の版の NDF の資料には無い
+  designs: z.array(designRow).max(MATERIAL_PULLS_MAX).optional(),
   // `ndf ask` の質問だけが持つ判断資料
   ask: askMaterial.optional(),
   // `ndf ask` の検証依頼だけが持つ材料
@@ -265,7 +294,7 @@ export const triageReasonOf = (row: TriageFacts & { readonly triage_reason?: Tri
 export const isAcceptanceTest = (material: Pick<ApprovalMaterial, "verify"> | null): boolean => material?.verify?.acceptance_test_id !== undefined;
 
 /**
- * オーガナイザーが代わりに答えてよいか。要求の承認・リリースの承認（承認の区分。過去の設計の承認を含む）・何を問うか分からない承認（other）・取り返しのつかない操作・受け入れテストの行の ID の付いた検証依頼は答えられない。
+ * オーガナイザーが代わりに答えてよいか。要求の承認・設計の承認・リリースの承認（承認の区分）・何を問うか分からない承認（other）・取り返しのつかない操作・受け入れテストの行の ID の付いた検証依頼は答えられない。
  * 取り返しのつかない操作は、NDF が印を付けるまで、`ndf ask` の質問のうち戻し方（reversible）を持たないもので見分ける。`nd-approvals` の行と API が同じものを使う
  */
 export function organizerMayAnswer(gate: ApprovalGate, material: Pick<ApprovalMaterial, "ask" | "verify"> | null): boolean {

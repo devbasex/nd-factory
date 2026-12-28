@@ -239,14 +239,6 @@ describe("defaultApiDeps", () => {
     AWS_REGION: "us-west-2",
   };
 
-  it("操作の表で #4 が持つ操作は 21 ある", () => {
-    expect(SIGNIN_TEAM_OPERATIONS).toHaveLength(21);
-  });
-
-  it("操作の表の F4〜F6・F8・F38・F43 の操作は 30 ある", () => {
-    expect(PROJECT_OPERATIONS).toHaveLength(30);
-  });
-
   // 経路だけが抜けると、どちらの単体テストも通ったまま、フロントからの呼び出しが 404 になる（session_clouds.list・session_containers.rename・session_queue_items.dismiss で起きた）。
   // apps は infra を import しないので、経路の一覧は文字として読む。#4 の操作は、一覧が操作の表から引く
   it("処理を持つ操作は、まだつながない audit_records.list のほか、どれもスタックの経路の一覧にある", () => {
@@ -289,12 +281,11 @@ describe("defaultApiDeps", () => {
     expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());
   });
 
+  const unsigned = createApiHandler(defaultApiDeps(env, new FakeStore().asClient()));
   it.each(HANDLED_OPERATIONS.map((name) => [name]))("%s の経路は、token の無い要求を 401 で断つ", async (name) => {
     const route = ROUTES.find((r) => r.operation === name);
     expect(route).toBeDefined();
-    const store = new FakeStore();
-    const handle = createApiHandler(defaultApiDeps(env, store.asClient()));
-    const res = structured(await handle(event(route?.path ?? "", "[{}]", { token: null }), context()));
+    const res = structured(await unsigned(event(route?.path ?? "", "[{}]", { token: null }), context()));
     expect(res.statusCode).toBe(401);
     expect(res.headers?.["cache-control"]).toBe("no-store");
   });

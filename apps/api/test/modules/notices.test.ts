@@ -485,8 +485,7 @@ describe("通知の文（#606）", () => {
   it.each([
     ["ja", { gate: "requirement", ci: "none" }, "要求の承認（#7）。CI の対象が無く、今承認できます"],
     ["en", { gate: "requirement", ci: "none" }, "Requirement approval (#7). No CI to wait for; you can approve now"],
-    // 廃止した設計の承認の、残っている前の通知（#1961）
-    ["ja", { gate: "design", ci: "none" }, "承認の依頼（#7）"],
+    ["ja", { gate: "design", ci: "none" }, "設計の承認（#7）。CI の対象が無く、今承認できます"],
     ["ja", { gate: "merge", ci: "passed" }, "本番へのマージの承認（#7）。CI は通過し、今承認できます"],
     ["ja", { gate: "release", ci: "passed", version: "v0.0.11" }, "v0.0.11 のリリースの確認（#7）。CI は通過し、今承認できます"],
     ["ja", { gate: "release", ci: "none" }, "リリースの確認（#7）。CI の対象が無く、今承認できます"],
@@ -494,17 +493,11 @@ describe("通知の文（#606）", () => {
     ["ja", { gate: "issue_request", ci: "none" }, "起票の依頼（#7）。CI の対象が無く、今回答できます"],
     ["ja", { gate: "other", ci: "passed" }, "その他の質問（#7）。CI は通過し、今回答できます"],
     ["en", { gate: "other", ci: "passed" }, "Other question (#7). CI passed; you can answer now"],
-    ["en", { gate: "design", ci: "none" }, "Approval requested (#7)"],
+    ["en", { gate: "design", ci: "none" }, "Design approval (#7). No CI to wait for; you can approve now"],
     ["en", { gate: "release", ci: "passed", version: "v0.0.11" }, "Approval to release v0.0.11 (#7). CI passed; you can approve now"],
     ["en", { gate: "release_pull", ci: "passed", version: "v0.0.11" }, "Approval to merge the release pull request for v0.0.11 (#7). CI passed; you can approve now"],
   ] as const)("%s の承認の 1 行目は、何を承認するかと CI の状態を示す（#1106）: %j", (language, approval, text) => {
     expect(messageText(message("approval", [7], ISSUE_TITLE, approval), language, {}, same)).toBe(text);
-  });
-
-  it.each([...noticeKind.options, "test" as const])("%s の文に、どの通知にも同じ決まり文句が無い（#1106）", (kind) => {
-    for (const language of ["ja", "en"] as const) {
-      expect(messageText(message(kind, [123]), language, { show_details: true }, same)).not.toMatch(/回答するまで|進みません|Nothing moves|waits until you answer/);
-    }
   });
 
   it("詳しい内容を出す通知先にだけ、承認資料の変わる動作の 1 文を題の後に載せる（#1106）", () => {

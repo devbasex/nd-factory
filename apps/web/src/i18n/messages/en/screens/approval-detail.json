@@ -76,15 +76,18 @@
         "reply": "Reply",
         "as_expected": "As expected",
         "different": "Not as expected",
-        "cannot": "Can't do / later"
+        "cannot": "Can't do / later",
+        "design_changes": "Request changes"
       },
       "actions": {
         "confirmRequestChanges": "Confirm rejection",
         "createIssue": "Create the issue",
-        "skipIssue": "Do not create the issue"
+        "skipIssue": "Do not create the issue",
+        "confirmDesignChanges": "Confirm requested changes"
       },
       "effects": {
-        "mergeRequestChanges": "If you request changes to a production merge, this issue stops there."
+        "mergeRequestChanges": "If you request changes to a production merge, this issue stops there.",
+        "designRequestChanges": "The design is submitted again after what you entered is fixed."
       },
       "ci": {
         "success": "CI passed.",
@@ -134,6 +137,19 @@
         "added": "Added",
         "removed": "Removed",
         "changed": "Changed"
+      },
+      "designs": {
+        "title": "Design documents and screen mocks made first",
+        "onlyChapters": "Design documents made first",
+        "onlyMocks": "Screen mocks made first",
+        "chapters": "Design documents",
+        "chapter": "{{path}}: {{chapter}}",
+        "mocks": "Screen mocks",
+        "reason": "What to fix",
+        "imageLoading": "Loading the image",
+        "imageFailed": "Could not get the image",
+        "openGithub": "Open on GitHub",
+        "reasonRequired": "Enter what to fix"
       }
     }
   }

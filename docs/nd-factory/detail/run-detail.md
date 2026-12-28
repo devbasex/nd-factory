@@ -6,13 +6,6 @@ covers:
 
 1 つの実行の工程・理由・[実行の会話](session-queues.md#実行の会話の履歴)を読むタブである。何を出すかは [進捗と実行の詳細](local-conversation.md#進捗と実行の詳細) に、置き方の設計は [承認待ちと実行の詳細](../panel-layout-waiting.md) にある。
 
-| まとまり | 場所 | 責務 |
-| --- | --- | --- |
-| 中身 | `apps/web/src/screens/local/run-detail.tsx` | 実行の詳細と実行の会話を描く。640 px 未満の会話の中のパネルと、枠が描くタブで同じ部品を使う |
-| 外側 | `apps/web/src/screens/local/detail-panel.tsx` | 読み上げの名前・セッションの名前の行・開いたときのフォーカス。[受け入れテストの詳細](acceptance-tests.md#詳細)と分け合う |
-| 枠の側 | `apps/web/src/ui/frame/frame-run.tsx`・`frame-waiting.tsx` の `DetailTabFrame` | `frame-run.tsx` は本文の囲みを持ち、受け入れテストの詳細にも使う。`DetailTabFrame` は、タブの題・ページの題の段・見えない間の読み直しの止め方を中身へ渡し、承認待ちの詳細と分け合う |
-| キューの読み出し | `apps/web/src/screens/local/session-queue.ts` | セッションごとに 1 つの読み出しを、会話・進捗・実行の詳細で分け合う |
-
 進捗の行などから開く実行の詳細は、進捗とは別のパネル（種類 `run`）で、出現場所の初期値はサブペインである。進捗だけをメインペインへ動かすと、一覧と詳細が並ぶ（Value 1）。プレビューのタブ・フォーカス・題の省略・見えない間の読み直しは、[承認待ちの詳細](panel-layout.md#進捗と承認待ちの詳細)と同じ決まりにする。違う所だけを書く。
 
 - **1 つの実行を、いつも同じ 1 つのタブに開く**。id は `run:<コンテナ>/<リポジトリ>/<Issue か行の名前>` である（`ui/panels.ts` の `runPanelId`）。実行の会話も、その実行の詳細と同じタブの中で開き、「戻る」で詳細へ戻る。どの実行のものでもない計画の判断の会話だけは、会話ごとのタブにし、「戻る」で進捗へ移る

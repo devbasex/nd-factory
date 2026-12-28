@@ -43,6 +43,9 @@ const CASES: readonly Case[] = [
   { route: "ndf_setting_results/create", body: { results: [{ change_id: idOf("nsc"), state: "applied", current: null, text: "" }] }, reply: '{"results":["closed"],"request_interval_seconds":60}' },
 ];
 
+// 本文の形の断りと 409 は、どの操作も同じ確定（commitAndReply）を通るので、秘密を渡す操作と承認を受ける操作で確かめる
+const REPRESENTATIVE_CASES = CASES.filter(({ route }) => route === "session_secrets/list" || route === "approvals/create");
+
 const auditsOf = (e: Env, route: string) => e.table.rows("audit").filter((row) => row["operation"] === `machine.${route.replace("/", ".")}`);
 
 async function post(e: Env, route: string, body: unknown, before: () => void = () => {}) {
@@ -65,7 +68,7 @@ describe("照合を終えた後の操作ごとの処理", () => {
     expect(audits[0]?.["target_ids"]).toEqual(targets.length === 0 ? [] : expect.arrayContaining([...targets]));
   });
 
-  it.each(CASES)("$route: 本文の形が違えば 400 body_invalid で、行も記録も書かない", async ({ route }) => {
+  it.each(REPRESENTATIVE_CASES)("$route: 本文の形が違えば 400 body_invalid で、行も記録も書かない", async ({ route }) => {
     const e = await newEnv();
     const { response, nonce } = await post(e, route, { unknown_field: 1 });
     expect([response.statusCode, response.body]).toEqual([400, '{"type":"about:blank","status":400,"reason":"body_invalid"}']);
@@ -73,7 +76,7 @@ describe("照合を終えた後の操作ごとの処理", () => {
     expect(auditsOf(e, route)).toHaveLength(0);
   });
 
-  it.each(CASES)("$route: 照合の後に行が変わっていれば 409 token_conflict で、記録を書かない", async ({ route, body }) => {
+  it.each(REPRESENTATIVE_CASES)("$route: 照合の後に行が変わっていれば 409 token_conflict で、記録を書かない", async ({ route, body }) => {
     const e = await newEnv();
     const { response } = await post(e, route, body, () => {
       e.afterMachineRead = () => e.table.seed("local", { ...(e.table.row("local", machineKeyOf()) as Record<string, unknown>), version: 99 });

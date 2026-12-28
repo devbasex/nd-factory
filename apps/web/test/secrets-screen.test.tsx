@@ -475,6 +475,35 @@ describe("登録で選ぶツール", () => {
     expect(sent("secrets.create").map((item) => item["name"])).toEqual(["SLACK_BOT_TOKEN", "SLACK_CHANNEL_ID", "SLACK_CHANNEL_ID", "SLACK_TEAM_ID"]);
   });
 
+  // 現状固定（#3116）。登録の欄を部品に分ける前の、欄の並びと注意を記す
+  it.each([
+    ["ツールを選んだ欄", "redash", ["div:REDASH_URL", "div:REDASH_API_KEY", "p", "p", "div", "p", "fieldset:projects", "details:secret-more", "p", "p", "div"], ["名前（URL）", "名前（API キー）"]],
+    ["自由入力の欄", undefined, ["div", "p", "div", "p", "div", "p", "fieldset:projects", "details:secret-more", "p", "p", "div"], []],
+  ] as const)("欄の並び: %s", async (_label, tool, parts, names) => {
+    const { host } = screen(USER, [[]]);
+    await openNew(host, tool);
+    const form = host.querySelector<HTMLElement>('[data-part="secret-form"]')!;
+    expect([...form.children].map((part) => [part.tagName.toLowerCase(), (part as HTMLElement).dataset["part"] ?? (part as HTMLElement).dataset["entry"]].filter((text) => text !== undefined).join(":"))).toEqual(parts);
+    const more = form.querySelector<HTMLDetailsElement>('[data-part="secret-more"]')!;
+    expect(more.open).toBe(false);
+    expect([...more.querySelectorAll("label")].map((label) => label.textContent)).toEqual([...names, "渡し方", "渡すとき"]);
+    expect(more.querySelector("summary")!.textContent).toContain("環境変数");
+  });
+
+  it("名前の形が外れると、畳んだ欄を開いてその名前へ移り、プロジェクトの理由は選ぶ欄に結び付ける", async () => {
+    const { host, sent } = screen(USER, [[]]);
+    await openNew(host, "openai");
+    typeInto(field(host, OPENAI), VALUE);
+    typeInto(field(host, "名前"), "1-bad");
+    click(exact(host, "登録"));
+    expect(host.querySelector<HTMLDetailsElement>('[data-part="secret-more"]')!.open).toBe(true);
+    const projects = host.querySelector('[data-part="projects"]')!;
+    expect(document.getElementById(projects.getAttribute("aria-describedby")!)!.textContent).toBe(t("screens.secrets.chooseProjects"));
+    expect(document.activeElement).toBe(projects.querySelector("input"));
+    expect(field(host, "名前")!.getAttribute("aria-invalid")).toBe("true");
+    expect(sent("secrets.create")).toEqual([]);
+  });
+
   it("続けて送る間は、登録を押せない", async () => {
     const pressable: boolean[] = [];
     const { host, sent } = screen(USER, [[]], { answer: () => (pressable.push(!exact(document.body, "登録")!.disabled), { ok: true, item: secretRow() }) });

@@ -67,6 +67,37 @@
 .nd-image-button[data-full="true"] img {
   max-block-size: none;
 }
+/* 設計の承認のモック。欄の幅に入る数だけ並べ、押すと元の大きさで開く */
+.nd-mocks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+.nd-mocks > li,
+.nd-chapters > li {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.nd-mock {
+  display: block;
+  inline-size: 100%;
+  padding: var(--space-2);
+  text-align: start;
+}
+.nd-mock img {
+  display: block;
+  inline-size: 100%;
+  max-block-size: 320px;
+  object-fit: contain;
+}
+.nd-mock-dialog {
+  max-inline-size: calc(100vw - 2 * var(--space-3));
+}
+.nd-mock-dialog h2 {
+  overflow-wrap: anywhere;
+}
 /* 文中の確認つきのリンクは、文字と同じ大きさにする（押せる要素の最小の大きさは文中のリンクを除く） */
 .nd-link-button {
   min-inline-size: 0;

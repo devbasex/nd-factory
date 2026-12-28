@@ -14,7 +14,13 @@ import { delegation, human, id, INC, MEMBER, OTHER_PRJ, OUTSIDER, OWNER, PRJ, re
 
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs1", format: "pem" } });
 const COMMIT = "a".repeat(40);
-const oidOf = (text: string) => createHash("sha1").update(text).digest("hex");
+const oids = new Map<string, string>();
+// 偽の GitHub は要求ごとに全部の文書を引き直すので、同じ文のハッシュを使い回す
+const oidOf = (text: string): string => {
+  const oid = oids.get(text) ?? createHash("sha1").update(text).digest("hex");
+  oids.set(text, oid);
+  return oid;
+};
 
 type Repo = { branches: Record<string, Record<string, string>>; defaultBranch: string };
 // 偽の Pull Request。ref は branches のキー。files は変えたファイルと種類
@@ -94,10 +100,39 @@ function setup(files: Record<string, string>, over: { branches?: Repo["branches"
   const list = (who = human(MEMBER), item: object = {}) => w.read(who, "documents.list", { project_id: PRJ, repository: "acme/web", ...item });
   const get = (path: string, who = human(MEMBER), item: object = {}) => w.read(who, "documents.get", { project_id: PRJ, repository: "acme/web", commit: COMMIT, path, ...item });
   const search = (query: string, item: object = {}, who = human(MEMBER)) => w.read(who, "documents.search", { project_id: PRJ, repository: "acme/web", commit: COMMIT, query, ...item });
-  return { w, list, get, search, requests, lines, now, readable, limit: () => (limited = true) };
+  const image = (path: string, item: object = {}, who = human(MEMBER)) => w.read(who, "documents.image", { project_id: PRJ, repository: "acme/web", commit: COMMIT, path, ...item });
+  return { w, list, get, image, search, requests, lines, now, readable, limit: () => (limited = true) };
 }
 
 const FILES = { "docs/b.md": "---\ntitle: x\n---\n```\n# コード\n```\n## `B` の **設計**\n", "docs/a.md": "# A\n", "docs/page.html": "<!doctype html><title>ページ &amp; 表</title>", "docs/image.png": "x", "src/index.ts": "secret", "README.md": "# 根\n" };
+
+describe("画像を開く（#2697）", () => {
+  it("文書の置き場の画像を、種類と base64 の中身で返す", async () => {
+    const { image } = setup(FILES);
+    expect(await image("docs/image.png")).toEqual({ ok: true, item: { project_id: PRJ, repository: "acme/Web", commit: COMMIT, path: "docs/image.png", media_type: "image/png", data: Buffer.from("x").toString("base64") } });
+  });
+
+  it("置き場の外の画像は、開く版の Pull Request が変えたものだけを返す", async () => {
+    const ref = "refs/pull/7/head";
+    const files = { ...FILES, "mock/new.png": "new", "mock/old.png": "old" };
+    const { image } = setup(FILES, { branches: { [ref]: files }, pulls: { 7: { files: { "mock/new.png": "ADDED" } } } });
+    const at = { commit: commitOf(ref), pull_request: 7 };
+    expect(await image("mock/new.png", at)).toMatchObject({ ok: true, item: { data: Buffer.from("new").toString("base64") } });
+    for (const refused of [await image("mock/old.png", at), await image("mock/new.png", { commit: commitOf(ref) })]) expect(refused).toMatchObject(refusal(409, "document_not_found"));
+  });
+
+  it("画像でない形式・SVG・無いパスを document_not_found に、4 MB を超える画像を document_too_large にする", async () => {
+    const { image } = setup({ ...FILES, "docs/a.svg": "<svg/>", "docs/big.png": "x".repeat(4 * 1024 * 1024 + 1) });
+    for (const path of ["docs/a.md", "docs/a.svg", "docs/gone.png", "src/index.ts"]) expect(await image(path)).toMatchObject(refusal(409, "document_not_found"));
+    expect(await image("docs/big.png")).toMatchObject(refusal(409, "document_too_large"));
+  });
+
+  it("チームの席の無い人には 404 だけを返し、GitHub を呼ばない", async () => {
+    const { image, requests } = setup(FILES);
+    expect(await image("docs/image.png", {}, human(OUTSIDER))).toMatchObject(refusal(404, "not_found"));
+    expect(requests).toEqual([]);
+  });
+});
 
 describe("文書の一覧（#721）", () => {
   it("文書の置き場の下の Markdown と HTML だけを、最初の見出しの名前でパスの順に並べ、コミットを返す", async () => {

@@ -44,7 +44,36 @@
 "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
 "merge": null,
 "unknown_fields": [],
-"truncated": []
+"truncated": [],
+"designs": [
+{
+"state": "known",
+"issue": 12,
+"pr": 34,
+"title": "サインインを作る",
+"chapters": [
+{
+"path": "docs/design.md",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/design.md",
+"chapter": "サインイン",
+"change": "サインインを外部の IdP に任せると決めた"
+}
+],
+"mocks": [
+{
+"path": "docs/mock/login-pc.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-pc.png",
+"screen": "ログイン・PC"
+},
+{
+"path": "docs/mock/login-phone.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-phone.png",
+"screen": "ログイン・スマートフォン"
+}
+],
+"changes": []
+}
+]
 },
 "pull_request": null,
 "pull_titles": [],
@@ -1032,7 +1061,36 @@
 "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
 "merge": null,
 "unknown_fields": [],
-"truncated": []
+"truncated": [],
+"designs": [
+{
+"state": "known",
+"issue": 12,
+"pr": 34,
+"title": "サインインを作る",
+"chapters": [
+{
+"path": "docs/design.md",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/design.md",
+"chapter": "サインイン",
+"change": "サインインを外部の IdP に任せると決めた"
+}
+],
+"mocks": [
+{
+"path": "docs/mock/login-pc.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-pc.png",
+"screen": "ログイン・PC"
+},
+{
+"path": "docs/mock/login-phone.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-phone.png",
+"screen": "ログイン・スマートフォン"
+}
+],
+"changes": []
+}
+]
 },
 "pull_request": null,
 "pull_titles": [],
@@ -1815,7 +1873,36 @@
 "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
 "merge": null,
 "unknown_fields": [],
-"truncated": []
+"truncated": [],
+"designs": [
+{
+"state": "known",
+"issue": 12,
+"pr": 34,
+"title": "サインインを作る",
+"chapters": [
+{
+"path": "docs/design.md",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/design.md",
+"chapter": "サインイン",
+"change": "サインインを外部の IdP に任せると決めた"
+}
+],
+"mocks": [
+{
+"path": "docs/mock/login-pc.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-pc.png",
+"screen": "ログイン・PC"
+},
+{
+"path": "docs/mock/login-phone.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-phone.png",
+"screen": "ログイン・スマートフォン"
+}
+],
+"changes": []
+}
+]
 },
 "pull_request": null,
 "pull_titles": [],
@@ -1878,7 +1965,36 @@
 "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
 "merge": null,
 "unknown_fields": [],
-"truncated": []
+"truncated": [],
+"designs": [
+{
+"state": "known",
+"issue": 12,
+"pr": 34,
+"title": "サインインを作る",
+"chapters": [
+{
+"path": "docs/design.md",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/design.md",
+"chapter": "サインイン",
+"change": "サインインを外部の IdP に任せると決めた"
+}
+],
+"mocks": [
+{
+"path": "docs/mock/login-pc.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-pc.png",
+"screen": "ログイン・PC"
+},
+{
+"path": "docs/mock/login-phone.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-phone.png",
+"screen": "ログイン・スマートフォン"
+}
+],
+"changes": []
+}
+]
 },
 "pull_request": null,
 "pull_titles": [],
@@ -2661,7 +2777,36 @@
 "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
 "merge": null,
 "unknown_fields": [],
-"truncated": []
+"truncated": [],
+"designs": [
+{
+"state": "known",
+"issue": 12,
+"pr": 34,
+"title": "サインインを作る",
+"chapters": [
+{
+"path": "docs/design.md",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/design.md",
+"chapter": "サインイン",
+"change": "サインインを外部の IdP に任せると決めた"
+}
+],
+"mocks": [
+{
+"path": "docs/mock/login-pc.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-pc.png",
+"screen": "ログイン・PC"
+},
+{
+"path": "docs/mock/login-phone.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-phone.png",
+"screen": "ログイン・スマートフォン"
+}
+],
+"changes": []
+}
+]
 },
 "pull_request": null,
 "pull_titles": [],
@@ -2724,7 +2869,36 @@
 "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
 "merge": null,
 "unknown_fields": [],
-"truncated": []
+"truncated": [],
+"designs": [
+{
+"state": "known",
+"issue": 12,
+"pr": 34,
+"title": "サインインを作る",
+"chapters": [
+{
+"path": "docs/design.md",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/design.md",
+"chapter": "サインイン",
+"change": "サインインを外部の IdP に任せると決めた"
+}
+],
+"mocks": [
+{
+"path": "docs/mock/login-pc.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-pc.png",
+"screen": "ログイン・PC"
+},
+{
+"path": "docs/mock/login-phone.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-phone.png",
+"screen": "ログイン・スマートフォン"
+}
+],
+"changes": []
+}
+]
 },
 "pull_request": null,
 "pull_titles": [],
@@ -3507,7 +3681,36 @@
 "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
 "merge": null,
 "unknown_fields": [],
-"truncated": []
+"truncated": [],
+"designs": [
+{
+"state": "known",
+"issue": 12,
+"pr": 34,
+"title": "サインインを作る",
+"chapters": [
+{
+"path": "docs/design.md",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/design.md",
+"chapter": "サインイン",
+"change": "サインインを外部の IdP に任せると決めた"
+}
+],
+"mocks": [
+{
+"path": "docs/mock/login-pc.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-pc.png",
+"screen": "ログイン・PC"
+},
+{
+"path": "docs/mock/login-phone.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-phone.png",
+"screen": "ログイン・スマートフォン"
+}
+],
+"changes": []
+}
+]
 },
 "pull_request": null,
 "pull_titles": [],
@@ -3570,7 +3773,36 @@
 "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
 "merge": null,
 "unknown_fields": [],
-"truncated": []
+"truncated": [],
+"designs": [
+{
+"state": "known",
+"issue": 12,
+"pr": 34,
+"title": "サインインを作る",
+"chapters": [
+{
+"path": "docs/design.md",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/design.md",
+"chapter": "サインイン",
+"change": "サインインを外部の IdP に任せると決めた"
+}
+],
+"mocks": [
+{
+"path": "docs/mock/login-pc.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-pc.png",
+"screen": "ログイン・PC"
+},
+{
+"path": "docs/mock/login-phone.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-phone.png",
+"screen": "ログイン・スマートフォン"
+}
+],
+"changes": []
+}
+]
 },
 "pull_request": null,
 "pull_titles": [],
@@ -4353,7 +4585,36 @@
 "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
 "merge": null,
 "unknown_fields": [],
-"truncated": []
+"truncated": [],
+"designs": [
+{
+"state": "known",
+"issue": 12,
+"pr": 34,
+"title": "サインインを作る",
+"chapters": [
+{
+"path": "docs/design.md",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/design.md",
+"chapter": "サインイン",
+"change": "サインインを外部の IdP に任せると決めた"
+}
+],
+"mocks": [
+{
+"path": "docs/mock/login-pc.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-pc.png",
+"screen": "ログイン・PC"
+},
+{
+"path": "docs/mock/login-phone.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-phone.png",
+"screen": "ログイン・スマートフォン"
+}
+],
+"changes": []
+}
+]
 },
 "pull_request": null,
 "pull_titles": [],
@@ -4416,7 +4677,36 @@
 "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
 "merge": null,
 "unknown_fields": [],
-"truncated": []
+"truncated": [],
+"designs": [
+{
+"state": "known",
+"issue": 12,
+"pr": 34,
+"title": "サインインを作る",
+"chapters": [
+{
+"path": "docs/design.md",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/design.md",
+"chapter": "サインイン",
+"change": "サインインを外部の IdP に任せると決めた"
+}
+],
+"mocks": [
+{
+"path": "docs/mock/login-pc.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-pc.png",
+"screen": "ログイン・PC"
+},
+{
+"path": "docs/mock/login-phone.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-phone.png",
+"screen": "ログイン・スマートフォン"
+}
+],
+"changes": []
+}
+]
 },
 "pull_request": null,
 "pull_titles": [],
@@ -5199,7 +5489,36 @@
 "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
 "merge": null,
 "unknown_fields": [],
-"truncated": []
+"truncated": [],
+"designs": [
+{
+"state": "known",
+"issue": 12,
+"pr": 34,
+"title": "サインインを作る",
+"chapters": [
+{
+"path": "docs/design.md",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/design.md",
+"chapter": "サインイン",
+"change": "サインインを外部の IdP に任せると決めた"
+}
+],
+"mocks": [
+{
+"path": "docs/mock/login-pc.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-pc.png",
+"screen": "ログイン・PC"
+},
+{
+"path": "docs/mock/login-phone.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-phone.png",
+"screen": "ログイン・スマートフォン"
+}
+],
+"changes": []
+}
+]
 },
 "pull_request": null,
 "pull_titles": [],
@@ -5262,7 +5581,36 @@
 "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
 "merge": null,
 "unknown_fields": [],
-"truncated": []
+"truncated": [],
+"designs": [
+{
+"state": "known",
+"issue": 12,
+"pr": 34,
+"title": "サインインを作る",
+"chapters": [
+{
+"path": "docs/design.md",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/design.md",
+"chapter": "サインイン",
+"change": "サインインを外部の IdP に任せると決めた"
+}
+],
+"mocks": [
+{
+"path": "docs/mock/login-pc.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-pc.png",
+"screen": "ログイン・PC"
+},
+{
+"path": "docs/mock/login-phone.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-phone.png",
+"screen": "ログイン・スマートフォン"
+}
+],
+"changes": []
+}
+]
 },
 "pull_request": null,
 "pull_titles": [],
@@ -6045,7 +6393,36 @@
 "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
 "merge": null,
 "unknown_fields": [],
-"truncated": []
+"truncated": [],
+"designs": [
+{
+"state": "known",
+"issue": 12,
+"pr": 34,
+"title": "サインインを作る",
+"chapters": [
+{
+"path": "docs/design.md",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/design.md",
+"chapter": "サインイン",
+"change": "サインインを外部の IdP に任せると決めた"
+}
+],
+"mocks": [
+{
+"path": "docs/mock/login-pc.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-pc.png",
+"screen": "ログイン・PC"
+},
+{
+"path": "docs/mock/login-phone.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-phone.png",
+"screen": "ログイン・スマートフォン"
+}
+],
+"changes": []
+}
+]
 },
 "pull_request": null,
 "pull_titles": [],
@@ -6108,7 +6485,36 @@
 "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
 "merge": null,
 "unknown_fields": [],
-"truncated": []
+"truncated": [],
+"designs": [
+{
+"state": "known",
+"issue": 12,
+"pr": 34,
+"title": "サインインを作る",
+"chapters": [
+{
+"path": "docs/design.md",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/design.md",
+"chapter": "サインイン",
+"change": "サインインを外部の IdP に任せると決めた"
+}
+],
+"mocks": [
+{
+"path": "docs/mock/login-pc.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-pc.png",
+"screen": "ログイン・PC"
+},
+{
+"path": "docs/mock/login-phone.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-phone.png",
+"screen": "ログイン・スマートフォン"
+}
+],
+"changes": []
+}
+]
 },
 "pull_request": null,
 "pull_titles": [],
@@ -6891,7 +7297,36 @@
 "diff": "diff --git a/docs/design.md b/docs/design.md\n--- a/docs/design.md\n+++ b/docs/design.md\n@@ -1 +1 @@\n-サインインは無い\n+サインインは外部の IdP に任せる",
 "merge": null,
 "unknown_fields": [],
-"truncated": []
+"truncated": [],
+"designs": [
+{
+"state": "known",
+"issue": 12,
+"pr": 34,
+"title": "サインインを作る",
+"chapters": [
+{
+"path": "docs/design.md",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/design.md",
+"chapter": "サインイン",
+"change": "サインインを外部の IdP に任せると決めた"
+}
+],
+"mocks": [
+{
+"path": "docs/mock/login-pc.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-pc.png",
+"screen": "ログイン・PC"
+},
+{
+"path": "docs/mock/login-phone.png",
+"url": "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/docs/mock/login-phone.png",
+"screen": "ログイン・スマートフォン"
+}
+],
+"changes": []
+}
+]
 },
 "pull_request": null,
 "pull_titles": [],

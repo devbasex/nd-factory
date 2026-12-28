@@ -393,6 +393,13 @@
 
 {
 "method": "POST",
+"path": "/v1/documents/image",
+"operation": "documents.image",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/documents/search",
 "operation": "documents.search",
 "endpoint": "user"

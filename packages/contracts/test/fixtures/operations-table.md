@@ -64,6 +64,7 @@
 | `issue_candidates.list` | `/v1/issue_candidates/list` | F8 | ツール | — | 読む（read） |
 | `documents.list` | `/v1/documents/list` | F38 | ツール | — | 読む（read） |
 | `documents.get` | `/v1/documents/get` | F38 | ツール | — | 読む（read） |
+| `documents.image` | `/v1/documents/image` | F38 | ツール | — | 読む（read） |
 | `documents.search` | `/v1/documents/search` | F38 | ツール | — | 読む（read） |
 | `documents.history` | `/v1/documents/history` | F38 | ツール | — | 読む（read） |
 | `ndf_homes.list` | `/v1/ndf_homes/list` | F43 | ツール | — | 読む（read） |

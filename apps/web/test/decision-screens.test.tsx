@@ -254,16 +254,16 @@ describe("承認の詳細（R6）", () => {
     });
   });
 
-  it("「却下」は理由の欄を開き、理由が空なら文言を出して確定しない", async () => {
+  it("「変更要求」は理由の欄を開き、理由が空なら文言を出して確定しない", async () => {
     const { host, answers } = screen({ rows: [DESIGN] });
     await ready(host);
     expect(host.querySelector("textarea")).toBeNull();
-    click(buttonNamed(host, "却下"));
-    click(buttonNamed(host, "却下を確定する"));
-    await until(() => expect(host.textContent).toContain("却下する理由を入力してください"));
+    click(buttonNamed(host, "変更要求"));
+    click(buttonNamed(host, "変更要求を確定する"));
+    await until(() => expect(host.textContent).toContain("直す所を入力してください"));
     expect(answers()).toHaveLength(0);
     type(host.querySelector("textarea")!, "作り物の指摘");
-    click(buttonNamed(host, "却下を確定する"));
+    click(buttonNamed(host, "変更要求を確定する"));
     await until(() => expect(answers()).toHaveLength(1));
     expect(answers()[0]).toMatchObject({ answer: "request_changes", reason: "作り物の指摘" });
   });
@@ -277,7 +277,7 @@ describe("承認の詳細（R6）", () => {
     };
     const { host } = screen({ rows: [DESIGN] });
     await ready(host);
-    click(buttonNamed(host, "却下"));
+    click(buttonNamed(host, "変更要求"));
     type(host.querySelector("textarea")!, "書きかけの指摘");
     expect(await reopen(DESIGN)).toBe("書きかけの指摘");
     expect(await reopen({ ...DESIGN, material_digest: "f".repeat(64) })).toBeUndefined();
@@ -300,10 +300,10 @@ describe("承認の詳細（R6）", () => {
     else expect(answered).toContain(text);
   });
 
-  it("答えは「承認」と「却下」だけ。Issue を外すのは、キューのページで行う", async () => {
+  it("答えは「承認」と「変更要求」だけ。Issue を外すのは、キューのページで行う", async () => {
     const { host } = screen({ rows: [DESIGN] });
     await ready(host);
-    expect(answerButtons(host)).toEqual(["承認", "却下"]);
+    expect(answerButtons(host)).toEqual(["承認", "変更要求"]);
   });
 
   it("設計の承認は、その Pull Request の版の文書を開くリンクを出す。Pull Request の無い承認と、マージの承認には出さない", async () => {
@@ -661,9 +661,9 @@ describe("承認の詳細（R6）", () => {
     const { device, removed } = leftoverDevice("approvals.answer", "approval_id", DESIGN);
     const { host, answers } = screen({ rows: [DESIGN], device });
     await ready(host);
-    click(buttonNamed(host, "却下"));
+    click(buttonNamed(host, "変更要求"));
     type(host.querySelector("textarea")!, "作り物の指摘");
-    click(buttonNamed(host, "却下を確定する"));
+    click(buttonNamed(host, "変更要求を確定する"));
     await until(() => expect(buttonNamed(host, "新しく送る")).toBeDefined());
     expect(buttonNamed(host, "確認し直す")).toBeDefined();
     expect(answers()).toHaveLength(0);
@@ -682,13 +682,13 @@ describe("承認の詳細（R6）", () => {
     const { device } = leftoverDevice("approvals.answer", "approval_id", DESIGN);
     const { host, answers } = screen({ rows: [DESIGN], device });
     await ready(host);
-    click(buttonNamed(host, "却下"));
+    click(buttonNamed(host, "変更要求"));
     type(host.querySelector("textarea")!, "作り物の指摘");
-    click(buttonNamed(host, "却下を確定する"));
+    click(buttonNamed(host, "変更要求を確定する"));
     await until(() => expect(buttonNamed(host, "新しく送る")).toBeDefined());
     type(host.querySelector("textarea")!, "書き直した指摘");
     const dialog = openAnew(host);
-    expect(shownIn(dialog)).toEqual(["却下", "作り物の指摘"]);
+    expect(shownIn(dialog)).toEqual(["変更要求", "作り物の指摘"]);
     confirmAnew(dialog);
     await until(() => expect(answers()).toHaveLength(1));
     expect(answers()[0]).toMatchObject({ answer: "request_changes", reason: "作り物の指摘" });

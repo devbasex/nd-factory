@@ -221,6 +221,9 @@ const MATERIAL: ApprovalMaterial = {
   truncated: [],
 };
 
+const DESIGN_COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const designFile = (path: string) => ({ path, url: `https://github.com/acme/web/blob/${DESIGN_COMMIT}/${path}` });
+
 const DESIGN: ApprovalDetail = {
   approval_id: APPROVAL_A,
   gate: "design",
@@ -231,7 +234,24 @@ const DESIGN: ApprovalDetail = {
   can_answer: true,
   cannot_answer_reason: null,
   material_digest: DIGEST,
-  material: MATERIAL,
+  // 先に作った設計書とモック（#2697）
+  material: {
+    ...MATERIAL,
+    designs: [
+      {
+        state: "known",
+        issue: 12,
+        pr: 34,
+        title: "サインインを作る",
+        chapters: [{ ...designFile("docs/design.md"), chapter: "サインイン", change: "サインインを外部の IdP に任せると決めた" }],
+        mocks: [
+          { ...designFile("docs/mock/login-pc.png"), screen: "ログイン・PC" },
+          { ...designFile("docs/mock/login-phone.png"), screen: "ログイン・スマートフォン" },
+        ],
+        changes: [],
+      },
+    ],
+  },
   pull_request: null,
   pull_titles: [],
   issue_request: null,

@@ -43,8 +43,6 @@ Chrome がインストールできると判じる条件と、nd-factory の値�
 - **開いていたページ**: どのページも URL だけで開ける（[ページのルートと操作](web-routes.md)）。承認資料のパネルや会話も URL の値で開き直せる
 - **サインイン・端末の写し・送る前の操作**: [端末のデータ](web-data.md) の IndexedDB にある。Chrome と Edge のアプリの窓は、インストールしたプロファイルのタブと IndexedDB・Cookie を共有する
 
-アプリの窓は、e2e では Chromium の CDP（`PWA.install` と `PWA.launch`）で作れる（`apps/web/e2e/browser-connection.spec.ts`）。OS のアイコンや通知など、OS と結び付く所は実機で確かめる。
-
 ## アプリの窓からブラウザーのタブで開く
 
 [PC の Chrome の接続専用のページ](browser-card.md#接続専用のページ) だけは、アプリの窓でなくブラウザーのタブで開く。`scope` が `/` なので、フロントの URL はどれもアプリの範囲に入り、ふつうのリンクではアプリの窓から出られない。`app/app-window.ts` の `openInBrowserTab` が、**空のタブ（`about:blank`）を開いてから、そのタブを目的の URL へ移す**。
@@ -67,8 +65,6 @@ Chrome がインストールできると判じる条件と、nd-factory の値�
 | デスクトップの Chrome・Edge | アドレスバーの「インストール」（Edge は「アプリを利用可能」） | 「アプリで開く」と `handle_links`・`launch_handler` が効く | タブと共有 |
 | Android の Chrome | メニューの「アプリをインストール」。ホーム画面に入る | 範囲のリンクは OS がアプリへ渡す。`launch_handler` は確かめていない | Chrome と共有 |
 | iOS・iPadOS の Safari | 共有の「ホーム画面に追加」だけ | リンクはアプリで開かない | Safari と分かれる。ホーム画面のアプリで 1 度サインインし直す |
-
-通知（Web Push）は [承認と通知](decisions.md#通知先) のとおりで、アプリの窓でも同じ Service Worker が受ける。
 
 ## 足さないもの
 

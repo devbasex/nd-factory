@@ -351,6 +351,8 @@ function Overview({ approval }: { approval: Approval }) {
   return (
     <>
       {gate === "requirement" && material !== null ? <RequirementMaterial material={material} /> : null}
+      {/* 設計の承認の目的・変えないこと・決めることは、先に出す要点が持つ */}
+      {gate === "design" && material !== null ? <RequirementMaterial material={{ ...material, purpose: undefined, unchanged: undefined, decisions: undefined }} /> : null}
       <MergeLine approval={approval} />
       {target.length === 0 ? null : (
         <section className="nd-decide">

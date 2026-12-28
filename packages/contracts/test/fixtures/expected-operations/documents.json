@@ -5,6 +5,7 @@
   "operations": {
     "documents.list": {},
     "documents.get": {},
+    "documents.image": {},
     "documents.search": {},
     "documents.history": {}
   }

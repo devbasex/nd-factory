@@ -77,6 +77,7 @@ const GENERATED = [
   `${DUMMY_DIR}/issue_candidates.list.json`,
   `${DUMMY_DIR}/documents.list.json`,
   `${DUMMY_DIR}/documents.get.json`,
+  `${DUMMY_DIR}/documents.image.json`,
   `${DUMMY_DIR}/documents.search.json`,
   `${DUMMY_DIR}/documents.history.json`,
   `${DUMMY_DIR}/ndf_homes.list.json`,

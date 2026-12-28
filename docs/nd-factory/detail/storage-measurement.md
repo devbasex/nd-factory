@@ -31,12 +31,6 @@ nd ランタイムは、Docker のデータを置いた PC 本体のファイル
 
 Docker Desktop の設定のファイル（`~/Library/Group Containers/group.com.docker/`）は開かない。開くと、macOS がほかのアプリのデータへの許可を、nd ランタイムが起き直すたびに利用者へ求めるためである。測るたびに、次の順で決める。
 
-| 順 | 見るもの | 測る場所 |
-| --- | --- | --- |
-| 1 | 自分の利用者の `com.docker.virtualization` のプロセスの引数 `--disk` | その `Docker.raw` のあるディスク |
-| 2 | 1 が無いとき、前に 1 で読めた場所（状態のディレクトリの `storage/docker-disk`） | 覚えた場所のあるディスク |
-| 3 | どちらも無いとき | 既定の `~/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw` のあるディスク |
-
 - 引数は `/bin/ps -xww -o args=` で読む。ほかの利用者のプロセスは一覧に出ない。常駐サービスには言語の設定が無く、`ps` が日本語などを含むパスを別の表し方に替えるので、UTF-8 を指定する
 - 一覧にはほかのプロセスの秘密が入りうる。`--disk` の `Docker.raw` のパスだけを取り出し、一覧も `ps` の失敗の中身も、ログとエラーに残さない
 - パスには空白が入りうるので、`--disk` の後から、次の ` --` か行の終わりまでを値とする。`/` で始まり `/Docker.raw` で終わる値だけを使う

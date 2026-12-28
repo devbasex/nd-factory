@@ -31,6 +31,10 @@ describe("操作の見本の値", () => {
     expect(values.sort()).toEqual(["2026-01-02T00:00:00.000Z", "acme/api#34", "請求の API の承認"].sort());
   });
 
+  it("画像の種類は「/」を含んでも列挙の値なので照らさず、同じ見本のパスは照らす", () => {
+    expect(sampleValues([{ path: "docs/mock/login.png", media_type: "image/png" }, { media_type: "image/webp" }])).toEqual(["docs/mock/login.png"]);
+  });
+
   it("見本の値が文字列のリテラルの全体として成果物にあれば違反にし、文の一部なら通す", () => {
     const modules = [{ id: "/repo/apps/web/src/main.tsx", renderedExports: [] }];
     expect(findDummyLeaks(modules, [{ path: "a.js", text: "x=`acme/api#34`" }], ["acme/api#34"])).toEqual([expect.stringContaining("acme/api#34")]);

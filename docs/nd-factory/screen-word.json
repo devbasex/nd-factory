@@ -152,7 +152,7 @@
         "other_product"
       ]
     },
-    "apps/nd-runtime/src/run/inputs.ts": {
+    "apps/nd-runtime/src/run/input-messages.ts": {
       "lines": 1,
       "reasons": [
         "physical",
@@ -425,6 +425,12 @@
         "other_product"
       ]
     },
+    "apps/web/src/i18n/messages/ja/screens/approval-detail.json": {
+      "lines": 3,
+      "reasons": [
+        "other_product"
+      ]
+    },
     "apps/web/src/i18n/messages/ja/screens/approvals.json": {
       "lines": 1,
       "reasons": [
@@ -583,6 +589,12 @@
     },
     "apps/web/test/decision-outline.test.ts": {
       "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/test/design-material.test.tsx": {
+      "lines": 2,
       "reasons": [
         "other_product"
       ]
@@ -937,9 +949,10 @@
       ]
     },
     "docs/nd-factory/manual/approvals.md": {
-      "lines": 5,
+      "lines": 13,
       "reasons": [
-        "physical"
+        "physical",
+        "other_product"
       ]
     },
     "docs/nd-factory/manual/secrets-and-logins.md": {
@@ -969,7 +982,7 @@
       ]
     },
     "docs/nd-factory/mock/design-approval/README.md": {
-      "lines": 5,
+      "lines": 7,
       "reasons": [
         "other_product"
       ]
@@ -1026,6 +1039,12 @@
       "lines": 5,
       "reasons": [
         "definition"
+      ]
+    },
+    "docs/nd-factory/test-procedure/approvals.md": {
+      "lines": 13,
+      "reasons": [
+        "other_product"
       ]
     },
     "docs/nd-factory/test-procedure/local-browser.md": {

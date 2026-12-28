@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
+import { IMAGE_MEDIA_TYPES } from "../image-type.ts";
 import { okItem, okList } from "../operation.ts";
 import { commitSha, documentRef, gitBranch, githubRepo, repoPath } from "../values.ts";
 import { at } from "./fields.ts";
@@ -127,6 +128,19 @@ const opened = { project_id: idOf("prj"), commit: commitSha, pull_request: pullN
 // 1 つの文書の本文。title と updated_at は、共有文書だけが持つ。共有文書の commit は、開いた版の文書を最後に直したコミット
 const documentBody = z.strictObject({ project_id: idOf("prj"), repository: githubRepo, commit: commitSha, path: repoPath, format, text: z.string(), title: title.optional(), updated_at: at.optional() });
 
+/** documents.image が返す画像の上限。base64 にした応答が Lambda の上限（6 MB）に収まる大きさ */
+export const IMAGE_MAX_BYTES = 4 * 1024 * 1024;
+
+// リポジトリの画像 1 つ。data は base64。種類は image-type.ts が決める
+const documentImage = z.strictObject({
+  project_id: idOf("prj"),
+  repository: githubRepo,
+  commit: commitSha,
+  path: repoPath,
+  media_type: z.enum(IMAGE_MEDIA_TYPES),
+  data: z.string().min(1),
+});
+
 // 共有文書の版。新しい順。deleted は、その版で文書を消したか
 const documentHistory = z.strictObject({
   project_id: idOf("prj"),
@@ -152,6 +166,16 @@ const FOUND: z.infer<typeof searchResult> = {
   matches: [{ title: "acme-web の設計", path: "docs/design.md", format: "markdown", excerpt: { before: "nd-factory のフロントで読む", hit: "見本", after: "の文書である。" } }],
   truncated: false,
   unsearched: 0,
+};
+
+// 1 × 1 の PNG
+const IMAGE: z.infer<typeof documentImage> = {
+  project_id: PROJECT_A,
+  repository: REPOSITORY,
+  commit: COMMIT,
+  path: "docs/mock/login.png",
+  media_type: "image/png",
+  data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
 };
 
 // repo_not_in_project は登録していないリポジトリ、documents_unreadable は GitHub App がリポジトリの中身を読めない（権限・導入の範囲・止められた導入）
@@ -201,6 +225,22 @@ export const DOCUMENT_OPERATIONS = [
         one({ project_id: PROJECT_A, repository: "acme/shared", commit: COMMIT, path: SHARED_PATH, format: "html", text: "<title>検索の画面の 2 案</title><h1>検索の画面の 2 案</h1>", title: "検索の画面の 2 案", updated_at: "2026-01-02T00:00:00.000Z" }),
       ],
       edge: [one({ project_id: PROJECT_A, repository: REPOSITORY, commit: COMMIT, path: "docs/design.md", format: "markdown", text: "" })],
+    },
+  }),
+  // モックなどの画像を、承認の資料の中で開く。読めるのは、documents.get と同じく文書の置き場の中と、その Pull Request が変えたもの
+  read("documents.image", ["F38"], {
+    item: z.strictObject({ ...opened, repository: githubRepo, path: repoPath }),
+    result: okItem(documentImage),
+    targetId: "repository",
+    reasons: [
+      ...REASONS,
+      // 無いファイルと、文書の置き場の外や画像でない形式のパスを分けない（ファイルの有無を伝えない）
+      { code: "document_not_found", status: 409, when: "always" },
+      { code: "document_too_large", status: 409, when: "always" },
+    ],
+    examples: {
+      normal: [one(IMAGE)],
+      edge: [one({ ...IMAGE, path: "docs/mock/login.webp", media_type: "image/webp" })],
     },
   }),
   read("documents.search", ["F38"], {

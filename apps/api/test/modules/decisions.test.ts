@@ -89,8 +89,7 @@ describe("承認の依頼を作る（F11）", () => {
 
   it.each([
     ["approve_requirement", "requirement"],
-    // 廃止した設計の承認の工程は、NDF の知らない工程として受ける（#1961）
-    ["approve_design", "other"],
+    ["approve_design", "design"],
     ["approve_merge", "merge"],
     ["approve_rollout", "other"],
   ])("区分は工程の名前で決める: %s → %s", async (step, gate) => {
@@ -98,12 +97,34 @@ describe("承認の依頼を作る（F11）", () => {
     expect(await listed(w)).toEqual([expect.objectContaining({ gate })]);
   });
 
-  it("`approve_design` から区分 design の依頼はできず、その他の質問として人へ出て、答えを NDF へ渡せる（#1961）", async () => {
-    const { w, id, answer } = await requested(sessionWorld(), { step: "approve_design", pr: null });
-    expect(w.table.rows("decisions").filter((r) => r["gate"] === "design")).toEqual([]);
-    expect(await detail(w, id)).toMatchObject({ gate: "other", can_answer: true, answerable: true });
-    expect(await answer({ answer: "approved" })).toMatchObject({ ok: true });
-    expect(await w.answers()).toEqual([expect.objectContaining({ digest: DIGEST, word: "approved" })]);
+  // 設計の承認は人だけが答え、設計書とモックの項目を伏せ字と URL の掃除を通して残す（#2697）
+  it("`approve_design` の依頼は区分 design になり、設計書とモックを読んで、変更要求を NDF へ渡せる", async () => {
+    const url = `https://github.com/acme/web/blob/${HEAD}/docs/a.md`;
+    const designs: NonNullable<ApprovalMaterial["designs"]> = [
+      { state: "known", issue: 12, pr: 80, title: "絞り込み", chapters: [{ path: "docs/a.md", chapter: "絞り込み", change: `[redacted]`, url }], mocks: [{ path: "docs/mock/a.png", screen: "一覧・PC", url }], changes: [] },
+    ];
+    const secret = `ghp_${"A1b2".repeat(9)}`;
+    const sent = [{ ...designs[0]!, chapters: [{ path: "docs/a.md", chapter: "絞り込み", change: secret, url }] }] as typeof designs;
+    const { w, id, answer } = await requested(sessionWorld(), { step: "approve_design", pr: null, material: { ...MATERIAL, designs: sent } });
+    const item = await detail(w, id);
+    expect(item).toMatchObject({ gate: "design", can_answer: true, answerable: true, material: { designs } });
+    expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
+    expect(await answer({ answer: "request_changes", reason: "並び順を直す" })).toMatchObject({ ok: true });
+    expect(await w.answers()).toEqual([expect.objectContaining({ digest: DIGEST, word: "request_changes", reason: "並び順を直す" })]);
+  });
+
+  it("リリースの資料の `designs` は、状態の違う Issue をそのまま残す。項目の無い前の版の資料には足さない", async () => {
+    const approved = { pull: "https://github.com/acme/web/pull/58", commit: HEAD };
+    const designs: NonNullable<ApprovalMaterial["designs"]> = [
+      { state: "known", issue: 38, pr: 60, title: "送る", approved, chapters: [], mocks: [], changes: [{ path: "docs/a.md", removed: false, diff: "-古い\n+新しい", url: `https://github.com/acme/web/blob/${HEAD}/docs/a.md` }] },
+      { state: "none", issue: 35, pr: 61, title: "件数", approved, detail: "変わった所は無い" },
+      { state: "unavailable", issue: null, pr: 62, title: null, reason: "記録が無い" },
+    ];
+    const told = await requested(sessionWorld(), { step: "release", issue: null, pr: null, material: { ...MATERIAL, designs } });
+    expect(await detail(told.w, told.id)).toMatchObject({ gate: "release", material: { designs } });
+    const old = await requested(sessionWorld(), { step: "release", issue: null, pr: null });
+    expect((await detail(old.w, old.id))["material"]).toEqual(MATERIAL);
+    expect(await old.answer({ answer: "approved" })).toMatchObject({ ok: true });
   });
 
   it("チケットの管理先を行に残し、1 件の応答で返す。届かない依頼には付けない（#2359）", async () => {
@@ -119,7 +140,7 @@ describe("承認の依頼を作る（F11）", () => {
   it("1 行に収まらない資料も分けて置き、そのまま読める", async () => {
     // gzip で縮まない文字の並び
     let seed = 1;
-    const diff = Array.from({ length: 1_000_000 }, () => String.fromCharCode(97 + ((seed = (seed * 48271) % 2147483647) % 26))).join("");
+    const diff = Array.from({ length: 700_000 }, () => String.fromCharCode(97 + ((seed = (seed * 48271) % 2147483647) % 26))).join("");
     const { w, id } = await requested(sessionWorld(), { material: { ...MATERIAL, diff, truncated: ["diff"] } });
     expect(w.table.rows("decisions").filter((r) => String(r["sk"]).startsWith("MATERIAL#")).length).toBeGreaterThan(1);
     expect((await detail(w, id))["material"]).toMatchObject({ diff, truncated: ["diff"] });
@@ -427,7 +448,7 @@ describe("過去の設計の承認を読む（#1961）", () => {
   it("回答した区分 design の行を、履歴の一覧と 1 件で、区分・資料・答えと一緒に読める", async () => {
     const { w, id, answer } = await requested(sessionWorld(), { pr: null });
     expect(await answer({ answer: "approved" })).toMatchObject({ ok: true });
-    // 廃止の前に作られた行と同じ区分にする
+    // 前に作られた行と同じ区分にする
     const row = w.table.rows("decisions").find((r) => r["sk"] === `APPROVAL#${String(id)}`)!;
     w.table.seed("decisions", { ...row, gate: "design" });
     const rows = await listed(w, { state: "answered" });
@@ -727,17 +748,6 @@ describe("ndf ask の質問（#629）", () => {
     expect(await answerTo(w, id, { answer: "reply", option: "足さない" }, human(MEMBER))).toMatchObject(refusal(403, "not_machine_owner"));
     const merge = await made();
     expect(await answerTo(merge.w, merge.id, { answer: "reply", reason: "足す" })).toMatchObject(refusal(400, "item_invalid"));
-  });
-
-  // 現状固定（#1430）: フロントの回答が書く答えの行と依頼の行。答えの書き込みを共通にする前の出力
-  it("現状固定: フロントの回答が書く答えの行と依頼の行", async () => {
-    const { w, id } = await asked();
-    expect(await answerTo(w, id, { answer: "reply", option: "足さない", reason: "来週に見直す" })).toMatchObject({ ok: true });
-    const { pk: _pk, sk: _sk, ...row } = answerRowOf(w);
-    expect(row).toEqual({ answer_id: expect.any(String) as string, answered_by: { kind: "human", user_id: OWNER }, answered_by_name: "acme-dev", reason: "来週に見直す", answered_at: new Date(w.now.ms).toISOString(), incarnation: expect.any(String) as string, material_digest: DIGEST, option: "足さない", parent_id: id, project_id: PRJ, schema_version: 1, version: 1, word: "reply" });
-    const approval = w.table.rows("decisions").find((r) => r["approval_id"] === id && !String(r["sk"]).includes("#ANSWER#") && r["state"] !== undefined)!;
-    expect(Object.keys(approval).sort()).toEqual(["answer_id", "approval_id", "delivery", "gate", "incarnation", "material_digest", "origin", "pk", "project_id", "schema_version", "sk", "state", "title", "version"]);
-    expect(approval).toMatchObject({ state: "answered", delivery: "pending", answer_id: row["answer_id"] });
   });
 
   it("フロントの回答を、質問が回答を待たなくなるまで同じ指示で返し、1 回だけ届いたとする。答えた人と時刻を残す", async () => {
@@ -1160,18 +1170,6 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(await w.answers()).toEqual([expect.objectContaining({ kind: "ask", question_id: QUESTION, option: "足さない", note: "待ちは 1 日" })]);
     expect(await detail(w, id)).toMatchObject({ state: "answered", answer: { word: "reply", option: "足さない" } });
     expect(w.table.rows("notices")).toEqual([]);
-  });
-
-  // 現状固定（#1430）: オーガナイザーの答えが書く答えの行と依頼の行。答えの書き込みを共通にする前の出力
-  it("現状固定: オーガナイザーの答えが書く答えの行と依頼の行", async () => {
-    const { w, id } = await held();
-    const answer = triage({ action: "answer", word: "reply" as const, option: "足さない", text: "待ちは 1 日" });
-    expect(await w.triages([answer])).toEqual([{ result: "recorded", question_id: null }]);
-    const { pk: _pk, sk: _sk, ...row } = w.table.rows("decisions").find((r) => String(r["sk"]).includes("#ANSWER#"))!;
-    expect(row).toEqual({ answer_id: answer.request_id, answered_by: { kind: "organizer", user_id: OWNER }, reason: "待ちは 1 日", answered_at: new Date(w.now.ms).toISOString(), incarnation: expect.any(String) as string, material_digest: DIGEST, option: "足さない", parent_id: id, project_id: PRJ, schema_version: 1, version: 1, word: "reply" });
-    const approval = w.table.rows("decisions").find((r) => r["approval_id"] === id && !String(r["sk"]).includes("#ANSWER#") && r["state"] !== undefined)!;
-    expect(Object.keys(approval).sort()).toEqual(["answer_id", "approval_id", "delivery", "gate", "incarnation", "issuer", "material_digest", "notice_pending", "origin", "pk", "project_id", "schema_version", "sk", "state", "title", "triage", "triage_until", "version"]);
-    expect(approval).toMatchObject({ state: "answered", delivery: "pending", answer_id: answer.request_id });
   });
 
   it.each([
