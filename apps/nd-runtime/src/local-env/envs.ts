@@ -31,17 +31,9 @@ async function removeLabeled(docker: CommandRunner, env: string, list: readonly 
   if (found.length > 0) checked(await docker([...remove, ...new Set(found)], { timeoutMs: SHORT_MS }), "docker_failed");
 }
 
-/** `dir` は状態ディレクトリ。名前がプロジェクトごとに違うことは、呼ぶ側が守る */
-export async function createLocalEnvs(deps: LocalEnvDeps & { readonly dir: string }) {
-  const { dir, docker, now } = deps;
+/** 検証環境の覚え書き。変えるたびに `dir` へ書く */
+async function openBook(dir: string) {
   const records = new Map((await readLocalEnvRecords(dir)).map((record) => [record.name, record]));
-  const tails = new Map<string, Promise<unknown>>();
-  /** 起こす頼みを受けて、まだ終えていないもの */
-  const starting = new Set<string>();
-  /** 数の上限に数える、起こしている途中のもの */
-  const reserved = new Set<string>();
-  /** 前に判定した時刻。スリープの見分けに使う */
-  const checkedAt = new Map<string, number>();
 
   // 書けなくても、動いている間はメモリの値で判定する
   let saving: Promise<unknown> = Promise.resolve();
@@ -49,17 +41,28 @@ export async function createLocalEnvs(deps: LocalEnvDeps & { readonly dir: strin
     saving = saving.then(async () => await writeLocalEnvRecords(dir, [...records.values()]));
     await saving;
   };
+  const put = async (record: LocalEnvRecord): Promise<void> => {
+    records.set(record.name, record);
+    await save();
+  };
   const patch = async (name: string, fields: Partial<LocalEnvRecord>): Promise<void> => {
     const record = records.get(name);
-    if (record === undefined) return;
-    records.set(name, { ...record, ...fields });
-    await save();
+    if (record !== undefined) await put({ ...record, ...fields });
   };
   const forget = async (name: string): Promise<void> => {
     records.delete(name);
     await save();
   };
+  const markUsed = async (name: string, atMs: number): Promise<void> => {
+    const record = records.get(name);
+    if (record?.phase === "running" && record.used_at < atMs) await patch(name, { used_at: atMs });
+  };
+  return { records: records as ReadonlyMap<string, LocalEnvRecord>, put, patch, forget, markUsed };
+}
 
+/** 名前ごとに、操作を頼まれた順に並べる */
+function createOrder() {
+  const tails = new Map<string, Promise<unknown>>();
   /** 同じ検証環境の操作を 1 つずつ行う */
   const inOrder = <T>(name: string, work: () => Promise<T>): Promise<T> => {
     const next = (tails.get(name) ?? Promise.resolve()).then(work);
@@ -69,12 +72,13 @@ export async function createLocalEnvs(deps: LocalEnvDeps & { readonly dir: strin
     );
     return next;
   };
+  return inOrder;
+}
 
-  const markUsed = async (name: string, atMs: number): Promise<void> => {
-    const record = records.get(name);
-    if (record?.phase === "running" && record.used_at < atMs) await patch(name, { used_at: atMs });
-  };
+type Book = Awaited<ReturnType<typeof openBook>>;
 
+/** 覚え書きと Docker の今を突き合わせ、止め、状態を組み立てる */
+function createKeeper(docker: CommandRunner, { records, patch }: Book) {
   /** 覚え書きを Docker の今に合わせる。動いているときだけ、そのコンテナを返す */
   const settle = async (name: string): Promise<ReadonlyMap<string, EnvContainer> | null> => {
     const record = records.get(name);
@@ -123,6 +127,16 @@ export async function createLocalEnvs(deps: LocalEnvDeps & { readonly dir: strin
     await measure(name, containers);
     return await view(name, hasCrashed(name, servicesOf(records.get(name)!), containers) ? "failed" : "running");
   };
+  return { settle, halt, view, statusNow };
+}
+
+type Keeper = ReturnType<typeof createKeeper>;
+
+/** 起こす。`raise` が終わったら、取った分を `release` で返す */
+function createRaiser(deps: LocalEnvDeps, { records, put, patch, forget }: Book, { settle }: Keeper) {
+  const { docker, now } = deps;
+  /** 数の上限に数える、起こしている途中のもの */
+  const reserved = new Set<string>();
 
   /** 数の上限に空きがあれば、起こす分を取って null を返す。無ければ、動いているものの名前を返す */
   const reserve = async (name: string): Promise<readonly string[] | null> => {
@@ -148,8 +162,7 @@ export async function createLocalEnvs(deps: LocalEnvDeps & { readonly dir: strin
     const definition = given === null ? previous?.definition : given.definition;
     const startedAt = now();
     const blank = { gate_started_at: null, code_at: null, memory_mb: null, definition: null, used_at: startedAt, started_at: startedAt };
-    records.set(name, { ...blank, ...previous, name, project_id: project, phase: "starting", reason: null });
-    await save();
+    await put({ ...blank, ...previous, name, project_id: project, phase: "starting", reason: null });
     const result = await startLocalEnv(deps, { env: name, definition, source: given?.source ?? null });
     if (!result.ok && !result.replaced) {
       // 動いていたものには触れていないので、そのまま続ける。初めてなら、起こすものがまだ無い
@@ -168,7 +181,11 @@ export async function createLocalEnvs(deps: LocalEnvDeps & { readonly dir: strin
     });
     return result;
   };
+  return { raise, release: (name: string): void => void reserved.delete(name) };
+}
 
+/** 止める決まり */
+function createJudge({ docker, now }: LocalEnvDeps, { records, markUsed }: Book, { settle, halt }: Keeper) {
   /** 止める決まりに当たれば止める。止まっていたと分かったものも返す */
   const judge = async (name: string, sessionsOf: (projectId: string) => readonly ProjectSession[]): Promise<LocalEnvStopped | null> => {
     if (records.get(name)?.phase !== "running") {
@@ -189,6 +206,23 @@ export async function createLocalEnvs(deps: LocalEnvDeps & { readonly dir: strin
     if (requestedAt !== null) await markUsed(name, requestedAt);
     return isIdle(records.get(name)!.used_at, now()) ? await stop("idle") : null;
   };
+  return judge;
+}
+
+/** `dir` は状態ディレクトリ。名前がプロジェクトごとに違うことは、呼ぶ側が守る */
+export async function createLocalEnvs(deps: LocalEnvDeps & { readonly dir: string }) {
+  const { dir, docker, now } = deps;
+  const book = await openBook(dir);
+  const { records, patch, forget, markUsed } = book;
+  const keeper = createKeeper(docker, book);
+  const { settle, halt, view, statusNow } = keeper;
+  const { raise, release } = createRaiser(deps, book, keeper);
+  const judge = createJudge(deps, book, keeper);
+  const inOrder = createOrder();
+  /** 起こす頼みを受けて、まだ終えていないもの */
+  const starting = new Set<string>();
+  /** 前に判定した時刻。スリープの見分けに使う */
+  const checkedAt = new Map<string, number>();
 
   return {
     /** 覚えている検証環境。止まっているものも含む */
@@ -203,7 +237,7 @@ export async function createLocalEnvs(deps: LocalEnvDeps & { readonly dir: strin
           return await raise(name, given);
         } finally {
           starting.delete(name);
-          reserved.delete(name);
+          release(name);
         }
       });
     },
