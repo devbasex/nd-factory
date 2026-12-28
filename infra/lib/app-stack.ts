@@ -57,7 +57,7 @@ import { API_FN_OPERATIONS } from "./api-operations.ts";
 import { ApiRoutes, loadRoutes } from "./api-routes.ts";
 import { CostWatch } from "./cost-watch.ts";
 import { type Stage, confirmationStage } from "./confirmation-stage.ts";
-import { addConnectorFunction, addConnectorStore, grantConnectorProofs } from "./connector-store.ts";
+import { addConnectorFunction, addConnectorStore, grantConnectionReads, grantConnectorProofs } from "./connector-store.ts";
 import { limitDeploymentWait } from "./deployment-timeout.ts";
 import { addLogGroups } from "./log-groups.ts";
 import {
@@ -296,6 +296,7 @@ export class AppStack extends Stack {
     // ハートビートの応答に、マシンの持ち主に効くフラグを載せる
     grantFlagReads(machineApi, saas);
     grantConnectorProofs(machineApi, connectors.table);
+    grantConnectionReads(fn, connectors.table);
     addConnectorFunction(this, { names, webOrigin, connectors, localKey, machineApi, tables: { users, teams, projects, local, saas, audit } });
 
     this.addRowVersionFunctions({ names, settings: s, tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, local, secrets.table, saas, connectors.table], localKey });
@@ -567,7 +568,7 @@ export class AppStack extends Stack {
     });
     // エンドポイント machine は認可を持たない。トークンと証明は関数が照合する。PC から転送の値の受け取りだけは、暗号化だけができる関数へつなぐ
     new ApiRoutes(this, "MachineRoutes", { api, fn: apiFunction, endpoints: ["machine"], except: SECRET_INTAKE_OPERATIONS });
-    const intake = this.addSecretIntake({ names, api, environment: { ...environment, API_URL: api.apiEndpoint, [API_ENV_NAMES.webOrigin]: props.webOrigin }, local, key, audit, secrets: props.secrets, shared: props.shared });
+    const intake = this.addSecretIntake({ names, api, environment: { ...environment, API_URL: api.apiEndpoint, [API_ENV_NAMES.webOrigin]: props.webOrigin }, local, key, audit, secrets: props.secrets, shared: { ...props.shared, users: props.users } });
     const socket = this.addMachineSocket({ names, table: local, apiFunction, environment, key, audit });
     apiFunction.addEnvironment("MACHINE_SOCKET_URL", socket.url);
     apiFunction.addEnvironment("MACHINE_SOCKET_ENDPOINT", socket.managementEndpoint);
@@ -737,7 +738,7 @@ export class AppStack extends Stack {
     key: IKey;
     audit: ServiceTable;
     secrets: SecretStore;
-    shared: Readonly<Record<"teams" | "projects", ServiceTable>>;
+    shared: Readonly<Record<"teams" | "projects" | "users", ServiceTable>>;
   }): NodejsFunction {
     const fn = nodeFunction(this, "SecretIntakeFunction", {
       functionName: props.names.secretIntakeFunction,
@@ -752,6 +753,8 @@ export class AppStack extends Stack {
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:ConditionCheckItem"], resources: [teams, projects] }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${teams}/index/*`, `${projects}/index/*`] }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:ConditionCheckItem"], resources: [props.secrets.table.table.tableArn] }));
+    // 登録の前に、本人がアカウントグループを分けているかを見る（docs/nd-factory/work-teams.md）
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [props.shared.users.table.tableArn] }));
     grantSecretEncrypt(fn, props.secrets.key);
     new ApiRoutes(this, "SecretIntakeRoutes", { api: props.api, fn, endpoints: ["machine"], only: SECRET_INTAKE_OPERATIONS });
     return fn;

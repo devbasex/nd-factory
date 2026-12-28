@@ -4,10 +4,9 @@ import { developerAgentOf, isSelf, type Principal } from "@nd-factory/core/auth"
 import type { Db } from "@nd-factory/core/db";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
 import { type Id, newIdempotencyKey, parseId } from "@nd-factory/core/ids";
-import { readMachine, readOwnerMachines } from "../machines/rows.ts";
-import { readContainers } from "./consultations.ts";
+import { readMachine } from "../machines/rows.ts";
+import { ownSessionOf } from "./consultations.ts";
 import { isMissionRow, readContainer } from "./containers.ts";
-import { isMovedAway } from "./rows.ts";
 
 // ミッションの証明（ミッションのセッションの AI）が呼ぶ、セッションの操作の決まり（docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）
 
@@ -18,9 +17,7 @@ const senderSessionOf = (principal: Principal): Id<"ses"> | null | undefined => 
 export async function missionSender({ principal, db, clock }: HandlerContext): Promise<Pick<LocalInputRow, "origin" | "from_session"> | null> {
   const sessionId = senderSessionOf(principal);
   if (sessionId === undefined || !isSelf(principal)) return {};
-  const machines = await readOwnerMachines(db, principal.userId);
-  const rows = (await Promise.all(machines.map(({ machine_id }) => readContainers(db, machine_id)))).flat();
-  const own = rows.find((row) => row.session_id === sessionId && !isMovedAway(row));
+  const own = sessionId === null ? undefined : await ownSessionOf(db, principal.userId, sessionId);
   if (own?.short_id === undefined) return null;
   return { origin: "session_message", from_session: { session_id: own.session_id, short_id: own.short_id, request_id: newIdempotencyKey(clock) } };
 }

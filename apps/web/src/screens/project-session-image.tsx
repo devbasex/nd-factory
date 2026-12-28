@@ -4,6 +4,7 @@ import { provideNodeBuffer } from "../app/node-buffer.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "../ui/button.tsx";
+import { GuideText } from "../ui/guide-text.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { PullBadge, PullLink, PullProblem } from "./ndf-settings-edit.tsx";
 import { type Changes, type Pull, pullStatusOf } from "./ndf-settings-view.ts";
@@ -59,7 +60,7 @@ export function SessionImageSection({ projectId, repository, client, io, returnT
       <p className="nd-note">{t("screens.projectSettings.sessionImage.lead", { repository, path: SESSION_DOCKERFILE_PATH })}</p>
       {containers === null ? null : container === null ? (
         <p className="nd-note" data-part="session-image-no-session">
-          {t("screens.projectSettings.sessionImage.noSession", { repository })}
+          <GuideText text={t("screens.projectSettings.sessionImage.noSession", { repository })} />
         </p>
       ) : (
         <DockerfileEditor key={`${container.machine_id}/${container.session_id}`} projectId={projectId} container={container} client={client} io={io} returnTo={returnTo} onPull={onPull} />

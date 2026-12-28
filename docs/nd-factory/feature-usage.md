@@ -40,12 +40,14 @@
 | `terminal_panel` | `session_terminals.open` |
 | `local_environment` | `local_envs.open`。トグルは既定で Off なので、On にするまで `recent` になる |
 | `machine_detach` | `machine_detaches.create` |
-| `session_pause` | `session_containers.pause`。トグルは既定で Off なので、On にするまで `recent` になる |
+| `session_pause` | `session_containers.pause`（一時停止）。再開は、一時停止したものへの操作なので数えない |
 | `plugins` | `plugins.create`（足した）。切り替えと更新は、足したものへの操作なので数えない |
 | `problem_report` | `recorded`: 「問題を伝える」のダイアログから送った（`local_inputs.create`）。トグルは既定で Off なので、On にするまで `recent` になる |
 | `guide.safety_check` | `unmeasured`: カードは会話ログを読んで出すだけで、出しても API に何も送らない。別の道を選ぶのは検査が止めたときだけなので、その数は使われ方を表さない |
 | `guide.beginner_mode` | `recorded`: 進め方でビギナーモードを選んだ（`users.update`）。通常モードへ戻した分は数えない。トグルは既定で Off なので、On にするまで `recent` になる |
+| `pc_diagnosis_guide` | `unmeasured`: 案内は端末で出すだけで、渡すのはほかの会話の文と同じ `local_inputs.create` である。専用の操作が無い |
 | `self_diagnosis` | `unmeasured`: `nd-diagnose` は PC の中だけで答え、API に何も送らない |
+| `account_groups` | `account_groups.create`。トグルは既定で Off なので、On にするまで `recent` になる |
 
 - [理解の記録](beginner-mode.md#理解の記録の操作) の操作（`understandings.*`）は、操作ごとの数にも入れない。答えた回数を、件数でも本人のほかの人に見せないためである
 - ひとりでに呼ばれる操作は、書かない。例えば `browser_connections.open` は途切れた接続をつなぎ直すときにも呼ばれ、`machine.session_carries.create` はセッションを止めるたびに呼ばれる

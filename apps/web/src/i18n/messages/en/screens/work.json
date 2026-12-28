@@ -163,6 +163,7 @@
         "secrets": {
           "title": "Secrets to register again",
           "lead": "The backup has only the names, not the values",
+          "chooseGroup": "{{name}} (choose an account group when you register it)",
           "open": "Register secrets"
         },
         "refused": {

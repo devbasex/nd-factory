@@ -1,0 +1,4 @@
+{
+  "announced": true,
+  "description": "つながらない PC の診断 `nd-runtime diagnose`（#3028。知らせない版のマシンでは、フロントが `nd-runtime status` を案内する）"
+}

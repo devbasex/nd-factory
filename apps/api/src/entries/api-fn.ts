@@ -374,7 +374,7 @@ export function createApiHandlers(
     ...createProjectHandlers({ ...projects, isPrivateRepository: secrets.isPrivateRepository, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
     ...createDecisionHandlers({ github: projects.github, visibleProjects: projects.visibleProjects, flags: notices.flags, ...(projects.connections === undefined ? {} : { connections: projects.connections }), ...log }),
     ...createNoticeHandlers({ ...notices, visibleProjects: projects.visibleProjects, webOrigin: deps.config.webOrigin }),
-    ...createSecretHandlers({ visibleProjects: projects.visibleProjects, ...secrets }),
+    ...createSecretHandlers({ visibleProjects: projects.visibleProjects, ...secrets, flags: notices.flags }),
     ...createAllowedDomainHandlers(),
     ...createTeamHandlers({
       clock: deps.clock,

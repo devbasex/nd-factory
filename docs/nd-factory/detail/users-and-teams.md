@@ -19,6 +19,7 @@ covers:
   - "apps/web/src/screens/me-local-browsers.tsx"
   - "apps/web/src/screens/me-plugin-add.tsx"
   - "apps/web/src/screens/me-plugins.tsx"
+  - "apps/web/src/screens/me-profile.tsx"
   - "apps/web/src/screens/plugin-removal.ts"
   - "apps/web/src/screens/shared/browser-install-guide.tsx"
   - "packages/contracts/src/browser-extension.ts"

@@ -107,10 +107,37 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /この PC/u, use: "このPC" },
 ];
 
-/** 文に残っている言い換えた前の語を「当たった語 → 代わりの語」で返す */
-export function retiredWordsIn(text: string): string[] {
-  return RETIRED_WORDS.flatMap(({ pattern, use }) => {
+/**
+ * 利用者を遠ざける、書かない言い方（docs/nd-factory/beginner-mode.md の「接し方」）。両方のモードの文に当てる。
+ * 「〜するだけ」は手順を軽く見せる形だけを拾い、範囲を絞る「〜するときだけ」「〜するだけなら」は拾わない
+ */
+const AVOIDED_PHRASES: Readonly<Record<"ja" | "en", readonly RetiredWord[]>> = {
+  ja: [
+    { pattern: /^それはできません/u, use: "やりたいことを先に受け止める" },
+    { pattern: /規約違反です/u, use: "相手や自分に起きること" },
+    { pattern: /初心者/u, use: "言葉の説明" },
+    { pattern: /簡単(?:です|に|な)/u, use: "すること" },
+    { pattern: /(?:する|押す|選ぶ|開く|貼る|待つ)だけ(?:で|。|$)/u, use: "すること" },
+    { pattern: /正しくは/u, use: "どちらで進めますか" },
+  ],
+  en: [
+    { pattern: /^(?:you|that) can(?:not|'t) (?:do|be done)/iu, use: "acknowledge what the person wants first" },
+    { pattern: /(?:violates|against) the terms/iu, use: "what happens to others or to the person" },
+    { pattern: /\b(?:for|as an?) beginners?\b/iu, use: "an explanation of the term" },
+    { pattern: /\b(?:easy|easily|simply|obviously)\b/iu, use: "what to do" },
+    { pattern: /\bjust (?:click|press|select|choose|open|paste|run|wait)\b/iu, use: "what to do" },
+    { pattern: /\bthe (?:correct|right) way\b/iu, use: "ask which one to use" },
+  ],
+};
+
+const hitsOf = (words: readonly RetiredWord[], text: string): string[] =>
+  words.flatMap(({ pattern, use }) => {
     const hit = pattern.exec(text);
     return hit === null ? [] : [`${hit[0]} → ${use}`];
   });
-}
+
+/** 文に残っている言い換えた前の語を「当たった語 → 代わりの語」で返す */
+export const retiredWordsIn = (text: string): string[] => hitsOf(RETIRED_WORDS, text);
+
+/** 文に残っている書かない言い方を「当たった言い方 → 代わりに書くこと」で返す */
+export const avoidedPhrasesIn = (locale: "ja" | "en", text: string): string[] => hitsOf(AVOIDED_PHRASES[locale], text);

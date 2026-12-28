@@ -15,7 +15,7 @@ import { repositoriesOf } from "../../src/modules/projects/rows.ts";
 import { human, id, INC, MCH, MCH2, OTHER_TEAM, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // アカウントグループを取り違えない守りのうち、シークレットの分（docs/nd-factory/work-teams.md の「取り違えない守り」）。
-// 書く操作はまだ無いので、行を置いて確かめる。コネクタの分は connector-proofs.test.ts と connector-fn.test.ts にある
+// 消したアカウントグループのものも並べるので、行を置いて確かめる。足す・入れる・移す操作は account-group-operations.test.ts、コネクタの分は connector-proofs.test.ts と connector-fn.test.ts にある
 
 const ME = human(OWNER);
 const AT = "2026-12-01T00:00:00.000Z";
@@ -27,6 +27,7 @@ type Group = SecretRow["account_group"];
 function setup({ groups = [A, B] }: { groups?: readonly string[] } = {}) {
   const github = { contents: async () => ({ query: async () => ({ visibility: "PRIVATE" }) }) } as unknown as GithubApp;
   const w = world({ github, encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }) });
+  w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "account_groups", on: true, updated_at: AT }));
   w.project(WORK, TEAM);
   for (const [n, project_id, github_repo] of [[0x20, WORK, "acme/ndf-home"], [0x21, NEXT_PRJ, "acme/next"]] as const) {
     w.table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", n), project_id, github_repo, installation_id: 1001, primary: true, added_at: AT }));
@@ -46,10 +47,10 @@ function setup({ groups = [A, B] }: { groups?: readonly string[] } = {}) {
   };
   const move = (secret_id: string, account_group: Group) => change(secret_id, account_group === undefined ? {} : { account_group });
   let made = 0;
-  // 同じ名前を並べる操作はまだ無いので、別の名前で登録してから行を直す。値は「名前@グループ」
+  // 消したアカウントグループのものも置けるよう、初めのものに別の名前で登録してから行を直す。値は「名前@グループ」
   const secret = async (name: string, account_group: Group, over: object = {}): Promise<string> => {
     const label = { [A]: "a", [B]: "b", any: "any" }[account_group ?? ""] ?? "first";
-    const created = await w.call(ME, "secrets.create", { holder: "user", project_ids: [PRJ], name: `ACME_TMP_${(made += 1)}`, kind: "env", delivery: "always", description: "見本の用途", value: `${name}@${label}`, ...over });
+    const created = await w.call(ME, "secrets.create", { holder: "user", account_group: "default", project_ids: [PRJ], name: `ACME_TMP_${(made += 1)}`, kind: "env", delivery: "always", description: "見本の用途", value: `${name}@${label}`, ...over });
     expect(created).toMatchObject({ ok: true });
     const secret_id = created.item["secret_id"] as string;
     change(secret_id, { name, ...(account_group === undefined ? {} : { account_group }) });

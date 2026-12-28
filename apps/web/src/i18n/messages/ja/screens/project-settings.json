@@ -117,5 +117,14 @@
         "unread": "GitHub との接続を読めないため、あなたが元に戻せるリポジトリか分かりません。元に戻すには、ほかのオーナーの操作が必要になることがあります"
       }
     }
+  },
+  "beginner": {
+    "screens": {
+      "projectSettings": {
+        "sessionImage": {
+          "noSession": "{{repository}} のセッション（相談でないもの）を始めると、そのセッションの PC から{{term_pull_request}}を作成できます。"
+        }
+      }
+    }
   }
 }

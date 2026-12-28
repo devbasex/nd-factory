@@ -3,6 +3,7 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import type { Id } from "@nd-factory/core/ids";
 import { userValueCheck } from "../local/ndf-setting-changes.ts";
 import { settingsBackupStatus } from "../local/settings-backups.ts";
+import { addedGroupsOf } from "../secrets/account-groups.ts";
 import { BLOB_FIELDS, blobTextOf, readingAt, recordOf, refuse, textOf } from "./documents.ts";
 import type { GithubApp, GithubContents } from "./github-app.ts";
 import type { ProjectModuleDeps } from "./index.ts";
@@ -46,18 +47,19 @@ export async function readingBackup(deps: { readonly github?: Pick<GithubApp, "c
     // private と確かめてから、中身を読む（I38）
     if ((await github.query("visibility"))["visibility"] !== "PRIVATE") return refuse("repository_not_private");
     const commit = recordOf(recordOf((await github.query(SELECTION))["home"])["target"]);
-    const [ndf_user, account, teams, projects, secrets, current, ndfRefusal] = await Promise.all([
+    const [ndf_user, account, teams, projects, secrets, current, groups, ndfRefusal] = await Promise.all([
       readFile(github, commit, "ndf_user"),
       readFile(github, commit, "account"),
       readFile(github, commit, "teams"),
       readFile(github, commit, "projects"),
       readFile(github, commit, "secrets"),
       readCurrentSettings(ctx.db, userId),
+      addedGroupsOf(ctx.db, userId),
       userValueCheck(ctx.db, userId, ctx.clock.epochMs()),
     ]);
     const items: BackupItems = { ndf_user: ndf_user.items, account: account.items, teams: teams.items, projects: projects.items, secrets: secrets.items };
     const files = [ndf_user, account, teams, projects, secrets];
-    const found = diffSettings(items, current, ndfRefusal);
+    const found = diffSettings(items, { ...current, accountGroups: new Set(groups.map(({ group_id }) => group_id)) }, ndfRefusal);
     const item: SettingsBackupResult = {
       project_id: projectId,
       commit: commit["oid"] === undefined ? null : textOf(commit["oid"]),

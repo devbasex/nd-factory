@@ -1,0 +1,42 @@
+{
+  "terms": {
+    "repository": {
+      "name": "リポジトリ",
+      "paired": "作品の保管場所（リポジトリ）",
+      "meaning": "作品のファイルと、変更の記録を保管する場所です。GitHub にあります。"
+    },
+    "pull_request": {
+      "name": "Pull Request",
+      "paired": "変更の提案（Pull Request）",
+      "meaning": "変更した内容を、作品に取り込む前に確認してもらうための提案です。"
+    },
+    "terminal": {
+      "name": "ターミナル",
+      "paired": "文字で操作するアプリ（ターミナル）",
+      "meaning": "文字で命令を入力して、PC を動かすアプリです。"
+    }
+  },
+  "failure": {
+    "happened": "起きたこと",
+    "next": "次にすること",
+    "record": "詳しい記録",
+    "code": "理由のコード: {{code}}",
+    "nextRetry": "「もう一度」を押してください。同じ表示が続くときは、少し時間をおいてから試してください。",
+    "nextReport": "ページを開き直しても同じ表示が続くときは、「問題を伝える」を押してください。",
+    "nextCheck": "表示を確認して、必要ならもう一度操作してください。"
+  },
+  "beginner": {
+    "errors": {
+      "reason": {
+        "network_error": "nd-factory のサーバーに接続できませんでした。インターネットの接続が切れていることがあります。",
+        "store_unavailable": "データの保存先を、今は利用できません。",
+        "unavailable": "nd-factory のサーバーから、結果を受け取れませんでした。",
+        "unknown": "操作を終えられませんでした。理由はまだ分かっていません。"
+      }
+    },
+    "instantSave": {
+      "conflict": "ほかの端末か人が先に変更しました。今の状態を表示しています。",
+      "unknown": "保存できたかを確認できませんでした。"
+    }
+  }
+}

@@ -12,11 +12,13 @@ type GetOp = Extract<(typeof OPERATIONS)[number], { name: "settings_backups.get"
 export type SettingsBackupResult = Omit<Extract<ResultOf<GetOp>, { ok: true }>["item"], "backup">;
 export type Difference = SettingsBackupResult["differences"][number];
 type Refused = SettingsBackupResult["refused"][number];
+type SecretToRegister = SettingsBackupResult["secrets"][number];
 
 /** 検査を通った控えの項目と、ファイルの中の位置 */
 export type Indexed<T> = { readonly index: number; readonly item: T };
 export type BackupItems = { readonly [F in SettingsBackupFile]: readonly Indexed<SettingsBackupItem<F>>[] };
-type Current = { readonly items: SettingsItems; readonly registered: ReadonlySet<string> };
+// accountGroups は、本人がこのサーバーで追加したアカウントグループの ID
+type Current = { readonly items: SettingsItems; readonly registered: ReadonlySet<string>; readonly accountGroups: ReadonlySet<string> };
 type Team = SettingsBackupItem<"teams">;
 type Project = SettingsBackupItem<"projects">;
 type Repository = Project["repositories"][number];
@@ -61,7 +63,7 @@ const withoutIds = ({ name, repositories, shared_documents }: Project) => ({ nam
 /** 差分・登録し直すシークレット・取り込めない項目。控えに無くこのサーバーにだけある設定は、取り込みで変わらないので返さない */
 export function diffSettings(
   given: BackupItems,
-  { items: current, registered }: Current,
+  { items: current, registered, accountGroups }: Current,
   ndfRefusal: (key: string, value: string) => Refused["reason"] | null,
 ): Pick<SettingsBackupResult, "differences" | "secrets" | "refused"> {
   const refused: Refused[] = [];
@@ -118,7 +120,12 @@ export function diffSettings(
     });
   }
 
-  // 控えのシークレットを、このサーバーの置き場と渡すプロジェクトの ID で書き直したもの。当たる置き場が無ければ null
+  // 本人のシークレットのアカウントグループ。ID がこのサーバーのものに当たらなければ、登録するときに本人が選ぶ
+  const groupOf = (item: Secret): SecretToRegister["account_group"] => {
+    if (item.holder !== "user" || item.account_group === undefined) return undefined;
+    return item.account_group === "any" || accountGroups.has(item.account_group) ? item.account_group : "choose";
+  };
+  // 控えのシークレットを、このサーバーの置き場と渡すプロジェクトの ID で書き直したもの。当たる置き場かアカウントグループが無ければ null
   const here = (item: Secret): Secret | null => {
     const common = { name: item.name, kind: item.kind, delivery: item.delivery };
     if (item.holder === "project") {
@@ -126,7 +133,11 @@ export function diffSettings(
       return project_id === undefined ? null : { holder: "project", project_id, ...common };
     }
     const project_ids = item.project_ids.map((id) => projects.get(id)?.project_id ?? id).sort();
-    if (item.holder === "user") return { holder: "user", ...common, project_ids };
+    if (item.holder === "user") {
+      const account_group = groupOf(item);
+      if (account_group === "choose") return null;
+      return { holder: "user", ...common, project_ids, ...(account_group === undefined ? {} : { account_group }) };
+    }
     const team_id = teams.get(item.team_id)?.team_id;
     return team_id === undefined ? null : { holder: "team", team_id, ...common, project_ids };
   };
@@ -141,7 +152,8 @@ export function diffSettings(
     const isRegistered = now !== undefined && registered.has(secretPlace(now));
     if (isRegistered && wanted !== null && now.kind === wanted.kind && now.delivery === wanted.delivery && projectIds(now) === projectIds(wanted)) return [];
     const { name, kind, delivery, holder } = item;
-    return [{ index, name, kind, delivery, holder, holder_name: nameOfHolder(item), projects: item.holder === "project" ? [] : item.project_ids.map((id) => projectNames.get(id) ?? null), registered: isRegistered }];
+    const account_group = groupOf(item);
+    return [{ index, name, kind, delivery, holder, holder_name: nameOfHolder(item), ...(account_group === undefined ? {} : { account_group }), projects: item.holder === "project" ? [] : item.project_ids.map((id) => projectNames.get(id) ?? null), registered: isRegistered }];
   });
   return { differences, secrets, refused };
 }

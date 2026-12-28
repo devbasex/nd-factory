@@ -1247,6 +1247,34 @@
 
 {
 "method": "POST",
+"path": "/v1/account_groups/list",
+"operation": "account_groups.list",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/account_groups/create",
+"operation": "account_groups.create",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/account_groups/update",
+"operation": "account_groups.update",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/account_groups/delete",
+"operation": "account_groups.delete",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/secret_scans/list",
 "operation": "secret_scans.list",
 "endpoint": "user"

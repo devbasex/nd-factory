@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouteClient } from "../src/app/operations.ts";
-import { EDITOR_EXTEND_INTERVAL_MS, EDITOR_LINGER_MS } from "../src/screens/local/editor-state.ts";
-import { sessionFilesOf } from "../src/screens/local/editor-connection.ts";
+import { EDITOR_DROP_WAIT_MS, EDITOR_EXTEND_INTERVAL_MS, EDITOR_LINGER_MS } from "../src/screens/local/editor-state.ts";
+import { forgetSessionFiles, restSessionFiles, sessionFilesOf } from "../src/screens/local/editor-connection.ts";
 
 // リポジトリのツリー・検索・エディターのパネルが分け合う接続（docs/nd-factory/panel-layout.md の「リポジトリと検索」）の、開く・閉じる・延ばすの数え方。
 // 中継は、つながらないままの偽にする。ファイルの操作の行き来は e2e（side-files.spec.ts・editor-panel.spec.ts）が見る
@@ -19,6 +19,11 @@ class IdleSocket extends EventTarget {
   }
   close() {
     this.readyState = IdleSocket.CLOSED;
+  }
+  /** 相手から切れる */
+  drop() {
+    this.close();
+    this.dispatchEvent(new Event("close"));
   }
 }
 
@@ -121,5 +126,107 @@ describe("セッションごとに 1 本の接続", () => {
     editor();
     await vi.advanceTimersByTimeAsync(EDITOR_EXTEND_INTERVAL_MS);
     expect(names()).toEqual(["session_editors.open", "session_editors.extend", "session_editors.close"]);
+  });
+});
+
+describe("つながらないとき・開けなくなったとき・捨てるとき（現状固定）", () => {
+  const OPEN = "session_editors.open";
+  const CLOSE = "session_editors.close";
+  const stateOf = (files: ReturnType<typeof newFiles>) => {
+    const { opened, linked, refused } = files.getState();
+    return { opened, linked, refused };
+  };
+  const sockets = () => IdleSocket.made.map(({ readyState }) => readyState);
+  const { CONNECTING, CLOSED } = IdleSocket;
+  /** 1 つの部品が使っている接続 */
+  async function held() {
+    const { client, names } = newClient();
+    const files = newFiles();
+    const release = files.hold(client);
+    await settle();
+    return { client, names, files, release };
+  }
+
+  it("使っている間に切れたら、前のエディターを閉じてつなぎ直し、待つ長さを過ぎても戻らなければ理由を出す。やり直すと開き直す", async () => {
+    const { names, files } = await held();
+    IdleSocket.made[0]!.drop();
+    await vi.waitFor(() => expect(names()).toEqual([OPEN, OPEN, CLOSE]));
+    expect([sockets(), stateOf(files)]).toEqual([[CLOSED, CONNECTING], { opened: true, linked: false, refused: null }]);
+    await vi.advanceTimersByTimeAsync(EDITOR_DROP_WAIT_MS);
+    expect(stateOf(files)).toEqual({ opened: true, linked: false, refused: "dropped" });
+    files.retry();
+    expect(stateOf(files)).toEqual({ opened: false, linked: false, refused: null });
+    await settle();
+    expect([names(), sockets()]).toEqual([[OPEN, OPEN, CLOSE, CLOSE, OPEN], [CLOSED, CLOSED, CONNECTING]]);
+    expect(stateOf(files)).toEqual({ opened: true, linked: false, refused: null });
+  });
+
+  it("開く操作が投げたら失敗の理由を出し、使い終えると残さずに終える", async () => {
+    const { client, names } = newClient();
+    (client.call as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("offline"));
+    const files = newFiles();
+    const release = files.hold(client);
+    await settle();
+    expect(stateOf(files)).toEqual({ opened: false, linked: false, refused: "failed" });
+    release();
+    expect([names(), stateOf(files)]).toEqual([[OPEN], { opened: false, linked: false, refused: null }]);
+  });
+
+  it("使っている間に開けなくなったら切って閉じ、開けるようになると開き直す", async () => {
+    const { names, files } = await held();
+    files.allow(false);
+    expect([names(), sockets(), stateOf(files)]).toEqual([[OPEN, CLOSE], [CLOSED], { opened: false, linked: false, refused: null }]);
+    files.allow(true);
+    await settle();
+    expect([names(), sockets()]).toEqual([[OPEN, CLOSE, OPEN], [CLOSED, CONNECTING]]);
+  });
+
+  it("開けない間に使い終えたら、残さずに終える", async () => {
+    const { files, release, names } = await held();
+    files.allow(false);
+    release();
+    await vi.advanceTimersByTimeAsync(EDITOR_LINGER_MS);
+    expect([names(), stateOf(files)]).toEqual([[OPEN, CLOSE], { opened: false, linked: false, refused: null }]);
+  });
+
+  it("セッションが止まると、読んだツリーを捨て、残している接続だけを切る", async () => {
+    const { files, release, names } = await held();
+    files.remember("src", []);
+    restSessionFiles(() => true);
+    expect([files.listings.size, names(), files.getState().opened]).toEqual([0, [OPEN], true]);
+    release();
+    restSessionFiles(() => true);
+    expect([names(), files.getState().opened]).toEqual([[OPEN, CLOSE], false]);
+  });
+
+  it("捨てると、知らせを出して切り、変わった印と読んだツリーを消し、次は別の接続になる", async () => {
+    const { files, names } = await held();
+    const [notify, onForget] = [vi.fn(), vi.fn()];
+    files.remember("src", []);
+    files.onForget = onForget;
+    files.mark("a.ts", true);
+    files.subscribe(notify);
+    forgetSessionFiles();
+    expect([names(), sockets(), files.listings.size]).toEqual([[OPEN, CLOSE], [CLOSED], 0]);
+    expect(files.getState()).toEqual({ opened: false, linked: false, refused: null, changed: new Set(), others: [] });
+    expect([notify, onForget].map((one) => one.mock.calls.length)).toEqual([1, 1]);
+    expect(sessionFilesOf(files.place)).not.toBe(files);
+  });
+
+  it("ファイルの変わった印は、変わったときだけ知らせ、購読を外すと知らせない", () => {
+    const files = newFiles();
+    const notify = vi.fn();
+    const stop = files.subscribe(notify);
+    files.mark("a.ts", true);
+    files.mark("a.ts", true);
+    expect([[...files.getState().changed], notify.mock.calls.length]).toEqual([["a.ts"], 1]);
+    files.mark("a.ts", false);
+    stop();
+    files.mark("b.ts", true);
+    expect([[...files.getState().changed], notify.mock.calls.length]).toEqual([["b.ts"], 2]);
+  });
+
+  it("つながっていない間のファイルの操作は、待たずに失敗を返す", async () => {
+    expect(await newFiles().request({ op: "list", path: "" })).toEqual({ ok: false, error: "failed" });
   });
 });

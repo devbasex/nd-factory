@@ -5,6 +5,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
 import type { RouteId } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
+import { FailureSteps } from "../../ui/failure-steps.tsx";
 import { useCancel } from "../settings/settings-pane.tsx";
 import { type ScreenReadView, valueOf } from "./read.ts";
 import type { DoneNote } from "./settings-action.ts";
@@ -46,6 +47,8 @@ type SaveNote = {
   alert: boolean;
   text: Exclude<DoneNote, string>;
   reason: MessageKey | null;
+  /** サーバーが返した理由のコード。ビギナーモードの「詳しい記録」に出す */
+  code: string | null;
   undo: (() => void) | null;
   retry: (() => void) | null;
   origin: HTMLElement | undefined;
@@ -141,7 +144,7 @@ export function useInstantSave<S, R extends RouteId>(client: RouteClient<R>, io:
 
   const say = ({ change }: Job<S>, more: Partial<SaveNote> & Pick<SaveNote, "text">) => {
     const { target, part, origin } = change;
-    setNote({ target, part, origin, alert: true, reason: null, undo: null, retry: null, ...more });
+    setNote({ target, part, origin, alert: true, reason: null, code: null, undo: null, retry: null, ...more });
   };
   const succeed = async (job: Job<S>, state: S, before: S) => {
     const { change } = job;
@@ -160,9 +163,9 @@ export function useInstantSave<S, R extends RouteId>(client: RouteClient<R>, io:
   };
   const conflict = (job: Job<S>) => say(job, { text: { key: job.change.conflict ?? "instantSave.conflict", params: {} } });
   // 確定しなかった。残りは送らずに捨て、前の状態を出す
-  const fail = (job: Job<S>, reason: MessageKey | null) => {
+  const fail = (job: Job<S>, reason: MessageKey | null, code: string | null = null) => {
     drop(job.change.target);
-    say(job, { text: { key: "instantSave.failed", params: {} }, reason, retry: job.change.field === true && !job.undoing ? null : () => press(job.change, job.undoing, job.undoing ? job.base : undefined) });
+    say(job, { text: { key: "instantSave.failed", params: {} }, reason, code, retry: job.change.field === true && !job.undoing ? null : () => press(job.change, job.undoing, job.undoing ? job.base : undefined) });
   };
   // 結果が分からないか、ほかで先に変わった。読み直して、今の状態から決める
   const settleByRead = async (job: Job<S>, after: S, base: S) => {
@@ -204,7 +207,7 @@ export function useInstantSave<S, R extends RouteId>(client: RouteClient<R>, io:
       case "confirmed":
         return succeed(job, confirmed((outcome.item["item"] ?? {}) as Record<string, unknown>, after), base);
       case "rejected":
-        if (outcome.reason !== "version_mismatch") return fail(job, rejectedKey(outcome.status, outcome.reason));
+        if (outcome.reason !== "version_mismatch") return fail(job, rejectedKey(outcome.status, outcome.reason), outcome.reason);
         // 自動では送り直さない。見ていた状態を元に決めた変更だからである
         await reread();
         drop(change.target);
@@ -249,7 +252,7 @@ export function useInstantSave<S, R extends RouteId>(client: RouteClient<R>, io:
 
 /** 変えたまとまりのすぐ下に出す、保存しているところ・結果・「元に戻す」・「もう一度」。まとまりを包む要素に data-save-part を付ける */
 export function SaveResult<S>({ save, target, part, online, name }: { save: InstantSave<S>; target: string; part: string; online: boolean; name?: string }) {
-  const { t } = useI18n();
+  const { t, guideMode } = useI18n();
   if (save.saving(target, part)) {
     return (
       <p className="nd-note" role="status">
@@ -266,23 +269,33 @@ export function SaveResult<S>({ save, target, part, online, name }: { save: Inst
     const back = note.origin?.isConnected === true ? note.origin : box?.querySelector<HTMLElement>("button, input");
     back?.focus();
   };
+  const text = `${name === undefined ? "" : `${name}: `}${t(note.text.key, note.text.params)}${note.reason === null ? "" : ` ${t(note.reason)}`}`;
+  const retry =
+    note.retry === null ? null : (
+      <Button needsConnection={!online} onClick={andReturn(note.retry)}>
+        {t("common.retry")}
+      </Button>
+    );
+  if (note.alert && guideMode === "beginner") {
+    return (
+      <div className="nd-save-result" data-save-result={part}>
+        <div className="nd-error" role="alert">
+          <FailureSteps happened={text} next={t(retry === null ? "failure.nextCheck" : "failure.nextRetry")} action={retry} code={note.code} />
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="nd-save-result" data-save-result={part}>
       <p className={note.alert ? "nd-error" : "nd-result"} role={note.alert ? "alert" : "status"}>
-        {name === undefined ? null : `${name}: `}
-        {t(note.text.key, note.text.params)}
-        {note.reason === null ? null : ` ${t(note.reason)}`}
+        {text}
       </p>
       {note.undo === null ? null : (
         <Button needsConnection={!online} onClick={andReturn(note.undo)}>
           {t("instantSave.undo")}
         </Button>
       )}
-      {note.retry === null ? null : (
-        <Button needsConnection={!online} onClick={andReturn(note.retry)}>
-          {t("common.retry")}
-        </Button>
-      )}
+      {retry}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { okItem } from "../operation.ts";
+import { heldAccountGroup } from "../rows/account-groups.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { settingsBackupState } from "../rows/local/settings-backups.ts";
 import { SETTINGS_BACKUP_FILE_REFUSALS, SETTINGS_BACKUP_ITEMS, SETTINGS_BACKUP_PATHS, SETTINGS_BACKUP_REFUSALS, type SettingsBackupFile } from "../settings-backup.ts";
@@ -48,6 +49,9 @@ export const secretToRegister = z.strictObject({
   holder: z.enum(["user", "team", "project"]),
   // 置き場のチームかプロジェクトの、控えの中の名前。本人の置き場か、控えから分からなければ null
   holder_name: z.string().nullable(),
+  // 本人のシークレットのアカウントグループの ID か any。choose は、控えの ID に当たるものがこのサーバーに無く、登録するときに本人が選ぶ印。
+  // 初めのアカウントグループのものと、本人のものでないシークレットには無い
+  account_group: z.union([heldAccountGroup, z.literal("choose")]).optional(),
   // 渡すプロジェクトの、控えの中の名前。分からないものは null
   projects: z.array(z.string().nullable()),
   registered: z.boolean(),
@@ -126,7 +130,7 @@ export const SETTINGS_BACKUP_OPERATIONS = [
           backup: { state: "written", written_at: STAMP.written_at },
           files: FILES.map((name) => (name === "teams" ? { file: name, state: "refused" as const, reason: "not_json" as const } : { file: name, state: "read" as const, ...STAMP })),
           differences: [{ file: "ndf_user", index: 0, key: "notify.slack_channel", current: null, current_withheld: true, backup: '"dev"' }],
-          secrets: [],
+          secrets: [{ index: 0, name: "NPM_TOKEN", kind: "env", delivery: "ask", holder: "user", holder_name: null, account_group: "choose", projects: ["acme-web"], registered: false }],
           refused: [{ file: "ndf_user", index: 1, reason: "secret_like", key: null }, { file: "ndf_user", index: 2, reason: "ndf_setting_not_allowed", key: "example.unknown" }],
         }),
       ],

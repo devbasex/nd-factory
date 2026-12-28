@@ -22,6 +22,8 @@ const ITEMS: { [F in SettingsBackupFile]: SettingsBackupItem<F>[] } = {
   projects: [{ project_id: PRJ, team_id: TEAM, name: "acme-web", repositories: [{ github_id: 123_456_789_012, github_repo: "acme/web", primary: true }], shared_documents: "acme/docs" }],
   secrets: [
     { holder: "user", name: "NPM_TOKEN", kind: "env", delivery: "always", project_ids: [PRJ] },
+    { holder: "user", name: "NPM_TOKEN", kind: "env", delivery: "always", project_ids: [PRJ], account_group: id("acg", 1) },
+    { holder: "user", name: "NPM_TOKEN", kind: "env", delivery: "always", project_ids: [PRJ], account_group: "any" },
     { holder: "team", team_id: TEAM, name: "KUBECONFIG", kind: "file", delivery: "ask", project_ids: [] },
     { holder: "project", project_id: PRJ, name: "DB_PASSWORD", kind: "env", delivery: "ask" },
   ],
@@ -102,6 +104,13 @@ describe("項目ごとの検査", () => {
       expect(written.refused).toEqual(refusedAs(reason));
       expect(written.text).not.toContain(text);
     }
+  });
+
+  it("本人のシークレットのアカウントグループは ID か any だけを受け、名前とほかの置き場の欄は受けない", () => {
+    const secret = { name: "NPM_TOKEN", kind: "env", delivery: "ask", project_ids: [] };
+    expect(refusalOf("secrets", { holder: "user", ...secret, account_group: "acme-client" })).toEqual(refusedAs("shape_invalid"));
+    expect(refusalOf("secrets", { holder: "user", ...secret, account_group: id("acg", 1), account_group_name: "acme-client" })).toEqual(refusedAs("unknown_key"));
+    expect(refusalOf("secrets", { holder: "team", team_id: TEAM, ...secret, account_group: id("acg", 1) })).toEqual(refusedAs("unknown_key"));
   });
 
   it("ndf設定の値の中の、\\u で書いた秘密の形と、秘密の値を持つ名前のキーを見つける", () => {
