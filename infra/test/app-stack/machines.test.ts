@@ -137,12 +137,17 @@ describe("AppStack の画像の一時置き場", () => {
   // 会話の文に添える画像（#1045）。docs/nd-factory/detail/machine-messages.md の「画像で守ること」
   const imagesBucket = () => soleResource(built.template, "InputImagesBucket", (r) => r.Type === "AWS::S3::Bucket" && JSON.stringify(r.Properties).includes("expire-input-images"));
 
-  it("画像の一時置き場は公開せず SSE-S3 で暗号化し、バージョニングを使わず、1 日の後に画像と途中の送信を消す", () => {
+  it("画像の一時置き場は公開せず SSE-S3 で暗号化し、バージョニングを使わず、1 日の後に画像と途中の送信を、30 日の後に待たせる文の画像の写しを消す", () => {
     const { props } = imagesBucket();
     expect(props["PublicAccessBlockConfiguration"]).toEqual({ BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true });
     expect(props["BucketEncryption"]).toEqual({ ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: "AES256" } }] });
     expect(props["VersioningConfiguration"]).toBeUndefined();
-    expect(props["LifecycleConfiguration"]).toEqual({ Rules: [{ Id: "expire-input-images", Status: "Enabled", ExpirationInDays: 1, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 } }] });
+    expect(props["LifecycleConfiguration"]).toEqual({
+      Rules: [
+        { Id: "expire-input-images", Status: "Enabled", Prefix: "mch_", ExpirationInDays: 1, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 } },
+        { Id: "expire-held-input-images", Status: "Enabled", Prefix: "held/", ExpirationInDays: 30, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 } },
+      ],
+    });
   });
 
   it("画像の一時置き場の CORS は、フロントのオリジンからの POST だけを許す", () => {

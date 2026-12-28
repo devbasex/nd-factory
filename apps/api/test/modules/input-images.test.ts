@@ -7,10 +7,11 @@ import { createClock } from "@nd-factory/core/clock";
 import { dispatch, type DispatchDeps } from "@nd-factory/core/dispatch";
 import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
-import { createImageStore, type ImageStore } from "../../src/modules/local/input-images.ts";
+import { createImageStore } from "../../src/modules/local/input-images.ts";
 import { createLocalHandlers, localTargetOf } from "../../src/modules/local/index.ts";
 import { isMissionClosedItem } from "../../src/modules/local/missions.ts";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
+import { fakeImageStore, type Stored } from "./image-store-fake.ts";
 import * as mh from "./machine-harness.ts";
 
 // 会話の文に添える画像（docs/nd-factory/detail/machine-messages.md の「会話の文に画像を添える」）。一時置き場は、手元の Map で代える
@@ -25,28 +26,12 @@ const SUBS = { [OWNER]: "acme-sub-1", [OTHER]: "acme-sub-2" };
 const PNG = { type: "image/png", bytes: 1_234, sha256: "a".repeat(64) } as const;
 const SESSION = { machine_id: MCH, container_id: "dev-0", session_id: "organizer-1" };
 
-type Stored = { type: string; bytes: number; sha256: string };
-function fakeStore() {
-  const objects = new Map<string, Stored>();
-  const asked: { key: string; facts: Stored }[] = [];
-  const store: ImageStore = {
-    uploadTarget: async (key, facts) => {
-      asked.push({ key, facts });
-      return { url: "https://example.com/images", fields: { key } };
-    },
-    downloadUrl: async (key) => `https://example.com/images/${key}?signed`,
-    find: async (key) => objects.get(key) ?? null,
-    remove: async (key) => void objects.delete(key),
-  };
-  return { objects, asked, store };
-}
-
 const human = (userId: typeof OWNER): Principal => ({ kind: "human", userId, cognitoSub: SUBS[userId]!, sessionId: "acme-jti-1", boundAuthTime: BOUND_AT, authTime: 1 });
 const agent: Principal = { kind: "delegation", userId: OWNER, delegationId: id("dlg", 30), scope: { operations: "read", projectIds: [id("prj", 5)], localMachines: true }, clientName: "acme-agent" };
 
 function world(machine: Partial<MachineRow> = {}, session: Partial<LocalSessionRow> = {}) {
   const table = fakeTable();
-  const images = fakeStore();
+  const images = fakeImageStore();
   for (const [user_id, cognito_sub] of Object.entries(SUBS)) table.seed("users", { pk: `COGNITO#${cognito_sub}`, sk: "COGNITO", schema_version: 1, version: 1, cognito_sub, user_id, bound_auth_time: BOUND_AT });
   const incarnation = mh.INCARNATION;
   table.seed(
@@ -187,7 +172,7 @@ describe("画像を添えた文の受け渡し（エンドポイント machine�
   const IMAGE: InputImage = { image_id: id("img", 1), ...PNG };
   const KEY = `${mh.MCH}/${IMAGE.image_id}`;
   async function online() {
-    const images = fakeStore();
+    const images = fakeImageStore();
     const e = await mh.newEnv({ local: { images: images.store } });
     let { token, nonce } = await mh.register(e);
     images.objects.set(KEY, PNG);
@@ -240,6 +225,13 @@ describe("createImageStore（S3 の署名）", () => {
     const policy = JSON.parse(Buffer.from(fields["Policy"]!, "base64").toString("utf8")) as { expiration: string; conditions: unknown[] };
     expect(policy.conditions).toEqual(expect.arrayContaining([["content-length-range", PNG.bytes, PNG.bytes], { key: "acme/image" }, { "Content-Type": PNG.type }, { "x-amz-meta-sha256": PNG.sha256 }]));
     expect(Math.abs(Date.parse(policy.expiration) - before - 300_000)).toBeLessThan(5_000);
+  });
+
+  it("写しは、種類と SHA-256 を付け直して、同じバケットの中へ作る", async () => {
+    const sent: unknown[] = [];
+    const recording = { send: async (command: { input: unknown }) => void sent.push(command.input) } as unknown as S3Client;
+    await createImageStore(recording, "amzn-s3-demo-bucket").copy("acme/image", "held/acme/image", PNG);
+    expect(sent).toEqual([{ Bucket: "amzn-s3-demo-bucket", Key: "held/acme/image", CopySource: "amzn-s3-demo-bucket/acme/image", MetadataDirective: "REPLACE", ContentType: PNG.type, Metadata: { sha256: PNG.sha256 } }]);
   });
 
   it("取り出し先は 10 分で切れる", async () => {

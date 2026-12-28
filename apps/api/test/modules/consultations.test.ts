@@ -39,6 +39,7 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
     uploadTarget: async (key) => ({ url: "https://example.com/images", fields: { key } }),
     downloadUrl: async (key) => `https://example.com/images/${key}`,
     find: async () => null,
+    copy: async () => {},
     remove: async () => {},
   };
   const w = world({ images, github: app, encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }) });
