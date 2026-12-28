@@ -198,6 +198,32 @@
         "$type": "color"
       }
     },
+    "terminal": {
+      "red": {
+        "$value": "#e07d7d",
+        "$type": "color"
+      },
+      "green": {
+        "$value": "#0dbc79",
+        "$type": "color"
+      },
+      "yellow": {
+        "$value": "#e5e510",
+        "$type": "color"
+      },
+      "blue": {
+        "$value": "#5c9ce2",
+        "$type": "color"
+      },
+      "magenta": {
+        "$value": "#d176d1",
+        "$type": "color"
+      },
+      "cyan": {
+        "$value": "#11a8cd",
+        "$type": "color"
+      }
+    },
     "brand": {
       "google": {
         "bg": {

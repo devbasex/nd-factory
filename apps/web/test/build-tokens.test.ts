@@ -100,6 +100,8 @@ describe("色の対比", () => {
     // 危険の文字と、文書のコードの色分け（コードの枠は surface、引用や表の中では ground と side の上にも出る。#1586）
     const CODES = ["comment", "keyword", "string", "number", "title", "deletion"];
     expect(low(["ground", "surface", "side"].flatMap((bg): [string, string][] => [["danger.ink", bg], ...CODES.map((code): [string, string] => [`code.${code}`, bg])]), 4.5)).toEqual([]);
+    // 端末の文字の色と、端末の地（#2977）
+    expect(low(["red", "green", "yellow", "blue", "magenta", "cyan"].map((name) => [`terminal.${name}`, "surface"]), 4.5)).toEqual([]);
   });
 });
 

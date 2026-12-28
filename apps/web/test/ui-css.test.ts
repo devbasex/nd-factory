@@ -41,6 +41,7 @@ const REGION_RULES = [
   ".nd-auth-panel h3,",
   ".nd-body > main:has(> .nd-local-session) {",
   '.nd-panel[data-panel="editor"] {',
+  ".nd-terminal {",
   ".nd-files-links {",
   ".nd-decide {",
   ".nd-status {",

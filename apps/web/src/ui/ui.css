@@ -32,6 +32,7 @@
 @import "./styles/ndf-auth.css"; /* NDF の認証 */
 @import "./styles/conversation.css"; /* 手元の会話のページと見出し */
 @import "./styles/editor.css"; /* エディター */
+@import "./styles/terminal.css"; /* ターミナル */
 @import "./styles/files.css"; /* リポジトリのツリーと検索 */
 @import "./styles/approval-material.css"; /* 承認の行と承認資料 */
 @import "./styles/conversation-status.css"; /* 会話の status と送りの余白 */
