@@ -6,7 +6,7 @@ import type { AssistantBlock } from "../../transcript/types.ts";
 import { Button } from "../../ui/button.tsx";
 import { type RefRepo, RefRepoContext } from "../../ui/github-ref.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
-import { ActionNotes } from "../shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { LearnContext, type LearnTalk } from "./learn-talk.ts";
 
 // 学ぶ問いのカード（docs/nd-factory/beginner-mode.md の「学ぶ問いのカード」）。気づき・理由・問いを出し、答えると起きることと理由を見せる。
@@ -108,6 +108,7 @@ function OpenCard({ id, question, learn, step, setStep }: { id: string; question
         </div>
       )}
       <ActionNotes action={action} online={online} />
+      <AskDialog action={action} />
       <p className="nd-learn-choices">
         {action.note?.alert === true ? (
           <Button disabled={!online} busy={action.busy} onClick={() => record(step)}>
