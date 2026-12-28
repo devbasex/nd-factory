@@ -866,11 +866,7 @@ async function showOverlaid<R extends RouteId, T>(
   if (io.device === null || spec.snapshot === undefined) return;
   const found = await readStored(io.device, spec.snapshot, ops);
   if (found.kind !== "value") return;
-  set({
-    state: { kind: "rows", value: partsOf(ops, found.value), stale: false, failedAt: null, generation: found.generation },
-    projects: projectIdsOf(spec.snapshot.kind, found.value),
-    cursors,
-  });
+  set({ ...storedRowsOf(spec.snapshot.kind, ops, found), cursors });
 }
 
 type FoundSnapshot = Extract<Awaited<ReturnType<Device["readSnapshot"]>>, { kind: "value" }>;
