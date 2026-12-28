@@ -4,7 +4,7 @@ import { createClock } from "@nd-factory/core/clock";
 import type { RouteId } from "../routes/route-table.ts";
 import type { SessionFeed } from "../screens/local/session-feed.ts";
 import { approvalIdOf } from "../screens/frame/bell-items.ts";
-import { classifyRead } from "../screens/shared/read.ts";
+import { classifyRead } from "../screens/shared/reply-verdict.ts";
 import { PANELS_MEDIA, routedKindOf, TAB_ROUTES } from "../ui/panels.ts";
 import { Button } from "../ui/button.tsx";
 import { writingHere } from "../ui/draft.ts";

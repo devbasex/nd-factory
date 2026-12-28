@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1753,6 +1753,9 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
     writeFileSync(join(webDist, "nd-runtime.mjs"), "// nd-runtime 2026.1216.2230\nexport const main = () => 0;\n");
     // 束ねるときに隣へ書く登録のスクリプトの代わり（スタックが配布物と一緒に置く）
     writeFileSync(join(webDist, "nd-runtime-container.mjs"), "// nd-runtime-container 2026.1216.2231 protocol 1\nexport const main = () => 0;\n");
+    // フロントのビルドが書く、Chrome の拡張機能のバージョンの代わり
+    mkdirSync(join(webDist, "downloads"));
+    writeFileSync(join(webDist, "downloads", "nd-browser-extension.json"), JSON.stringify({ version: "2026.1216.952.41234" }));
     writeFileSync(join(webDist, "nd-setup.sh"), "#!/bin/sh\n# 作り物の nd-setup.sh\n");
     synthRoutes = synthesize(webDist, outDir);
   }, SYNTH_TIMEOUT);

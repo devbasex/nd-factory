@@ -8,6 +8,7 @@ import { retryUntilFrom } from "../../offline/send-wait.ts";
 import { kindDefOf, projectIdsOf, type SnapshotKind } from "../../offline/snapshot-kinds.ts";
 import type { ReadTicket, ScreenRead } from "../../offline/sync.ts";
 import type { RouteId } from "../../routes/route-table.ts";
+import { classifyRead, handleAuthReply, type ItemResult, mergePage, pageOf, type ReadVerdict } from "./reply-verdict.ts";
 import { onStaleReads } from "./stale-reads.ts";
 
 // ページの読み出し（#28 の詳細設計の「読み出し」）。写しがあれば先に出し、裏で読み直した結果を状態に分け、
@@ -253,68 +254,6 @@ export function createMemoryHold(d: {
   };
 }
 
-// ---- 応答の分け方 ----
-
-type ReadVerdict =
-  | { kind: "rows" | "empty"; results: readonly unknown[] }
-  | { kind: "notFound" }
-  // reason は、1 件のアイテムの拒否の理由（API が理由を決めた操作だけが持つ）
-  | { kind: "error"; status: number | null; retryAfter: string | null; date: string | null; reason?: string }
-  | { kind: "auth"; reason: string; owner: SessionOwner }
-  | { kind: "aborted" };
-
-type ItemResult = { ok: true; item?: unknown; items?: unknown[]; next_cursor?: string | null } | { ok: false; status: number; reason: string };
-
-// 応答を行あり・空・エラー・見つからない・認証・送っていないに分ける。1 つでもアイテムの 404 があれば見つからない。
-// SaaS 管理ページが利用者を 1 回だけ引く読み出しも、この分け方で読む
-export function classifyRead(reply: ApiReply, verb: "get" | "list"): ReadVerdict {
-  if (reply.kind === "aborted") return { kind: "aborted" };
-  if (reply.kind === "network") return { kind: "error", status: null, retryAfter: null, date: null };
-  const { result } = reply;
-  if (!result.ok) {
-    if (reply.status === 401) return { kind: "auth", reason: result.reason, owner: reply.owner };
-    return { kind: "error", status: result.status === 0 ? null : result.status, retryAfter: reply.retryAfter, date: reply.date };
-  }
-  const items = result.results as readonly ItemResult[];
-  if (items.some((item) => !item.ok && item.status === 404)) return { kind: "notFound" };
-  const refused = items.find((item) => !item.ok);
-  if (refused !== undefined && !refused.ok) return { kind: "error", status: null, retryAfter: null, date: reply.date, reason: refused.reason };
-  const empty = verb === "list" && items.every((item) => item.ok && (item.items ?? []).length === 0);
-  return { kind: empty ? "empty" : "rows", results: items };
-}
-
-// ---- 認証 ----
-
-type ScreenAuth = ScreenIo["auth"];
-
-// 401 を、送ったセッションが今のものかで分けて扱う。前のセッションの 401 で今のセッションからサインアウトさせない
-export async function handleAuthReply(reply: ApiReply, auth: ScreenAuth, returnTo: string): Promise<"retry" | "signin" | "ignored"> {
-  if (reply.kind !== "response" || reply.status !== 401 || reply.result.ok) return "ignored";
-  // 送ったセッションが現行でない（切り替えの後に届いた）なら、その応答だけを捨てる
-  if (!(await auth.isCurrent(reply.owner))) return "ignored";
-  if (reply.result.reason === "session_ended") {
-    await auth.sessionEnded(reply.owner);
-    return "signin";
-  }
-  if (await auth.refresh()) return "retry";
-  await auth.signin(returnTo);
-  return "signin";
-}
-
-// ---- ページ ----
-
-// 続きのページを並びの順を保って足し、上限を超えた最も古い行を落とす。append は新しい順の一覧（末尾が古い）、
-// prepend は時系列の昇順で過去へ遡る一覧（先頭が古い）
-/** @internal */
-export function mergePage(prev: unknown[], page: unknown[], order: "append" | "prepend", limit: number | undefined): unknown[] {
-  if (order === "append") {
-    const merged = [...prev, ...page];
-    return limit === undefined ? merged : merged.slice(0, limit);
-  }
-  const merged = [...page, ...prev];
-  return limit === undefined || merged.length <= limit ? merged : merged.slice(merged.length - limit);
-}
-
 // ---- 写しへ置く単位 ----
 
 type RouteOp<R extends RouteId> = Parameters<RouteClient<R>["call"]>[0];
@@ -498,13 +437,6 @@ const sameSession = (a: SessionOwner, b: SessionOwner): boolean => a.userId === 
 
 const verbOf = (op: string): "get" | "list" => (op.endsWith(".list") ? "list" : "get");
 
-function pageOf(verdict: ReadVerdict): { value: unknown; cursor: string | null } {
-  if (verdict.kind !== "rows" && verdict.kind !== "empty") return { value: undefined, cursor: null };
-  const first = verdict.results[0] as Extract<ItemResult, { ok: true }> | undefined;
-  if (first?.items !== undefined) return { value: first.items, cursor: first.next_cursor ?? null };
-  return { value: first?.item, cursor: null };
-}
-
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export function useScreenRead<R extends RouteId, T>(
@@ -564,7 +496,7 @@ export function useScreenRead<R extends RouteId, T>(
       if (sync) flushSync(() => setInner(next));
       else setInner(next);
     };
-    void run(specRef.current, client, io, generation, hold, innerRef, memory, depth.current.pages, order.current, set, () => alive, reload).catch(() => {
+    void run({ spec: specRef.current, client, io, generation, hold, ref: innerRef, memory, depth: depth.current.pages, order: order.current, set, alive: () => alive, again: reload }).catch(() => {
       if (alive && innerRef.current.state.kind === "loading") set({ ...LOADING, state: { kind: "error" } });
     }).finally(() => {
       if (alive) setSettled(round);
@@ -625,40 +557,36 @@ function opsOf<R extends RouteId>(spec: ReadSpec<R, unknown>): string[] {
 
 type Setter = (next: Inner, sync?: boolean) => void;
 
-async function run<R extends RouteId, T>(
-  spec: ReadSpec<R, T>,
-  client: RouteClient<R>,
-  io: ScreenIo,
-  generation: AuthzGeneration,
-  hold: MemoryHold | undefined,
-  ref: { current: Inner },
-  memory: Inner | null,
-  depth: number,
-  order: { sent: number; applied: number },
-  set: Setter,
-  alive: () => boolean,
-  again: () => void,
-): Promise<void> {
+// 1 回の読み出しに要るもの
+type ReadRun<R extends RouteId, T> = {
+  spec: ReadSpec<R, T>;
+  client: RouteClient<R>;
+  io: ScreenIo;
+  generation: AuthzGeneration;
+  hold: MemoryHold | undefined;
+  // 今の表示
+  ref: { current: Inner };
+  // この鍵で前に読めた値
+  memory: Inner | null;
+  // 読み足したページの数
+  depth: number;
+  order: { sent: number; applied: number };
+  set: Setter;
+  alive: () => boolean;
+  again: () => void;
+};
+
+async function run<R extends RouteId, T>(r: ReadRun<R, T>): Promise<void> {
+  const { spec, io, memory, set, alive } = r;
   const device = io.device;
-  const ops = opsOf(spec);
   let shown: Inner | null = null;
 
   // 1. 写しを先に出す
   if (device !== null && spec.snapshot !== undefined) {
-    const found = await readStored(device, spec.snapshot, ops);
-    if (!alive()) return;
-    if (found.kind === "session") return;
-    if (found.kind === "held") set({ ...LOADING, state: { kind: "held" } });
-    if (found.kind === "value") {
-      const parts = partsOf(ops, found.value);
-      shown = {
-        state: { kind: "rows", value: parts, stale: true, failedAt: null, generation: found.generation },
-        projects: projectIdsOf(spec.snapshot.kind, found.value),
-        // 読み直しの間も「続き」を残す
-        cursors: memory?.cursors ?? {},
-      };
-      set(shown);
-    }
+    const found = await readStored(device, spec.snapshot, opsOf(spec));
+    if (!alive() || found.kind === "session") return;
+    // 出した値を ref が映す前に 2 の判定をするので、間に await を挟まない
+    shown = showSnapshot(r, spec.snapshot.kind, found);
   }
 
   // プロジェクトごとの読み分けは、場所の一覧の写しのプロジェクトごとの写しをつないで先に出す
@@ -672,80 +600,110 @@ async function run<R extends RouteId, T>(
   }
 
   // 2. つながっていなければ読み直さない
-  if (!io.online()) {
-    const readable = (spec.offline ?? "readable") === "readable" && device !== null;
-    const current = ref.current.state.kind === "rows" ? ref.current : null;
-    const base = readable ? shown : current;
-    const value = base !== null && base.state.kind === "rows" ? base.state.value : null;
-    set({ state: { kind: "offline", value }, projects: base?.projects ?? [], cursors: {} });
-    return;
-  }
+  if (!io.online()) return showOffline(r, shown);
 
-  if (spec.perProject !== undefined) return runPerProject(spec, client, io, generation, hold, ref, order, set, alive, again);
+  if (spec.perProject !== undefined) return runPerProject(spec, r.client, io, r.generation, r.hold, r.ref, r.order, set, alive, r.again);
+  return reread(r, shown);
+}
 
-  // 3. 送る前に番号とセッションを取る
+// 写しの値を古い印を付けて出し、出した値を返す。値が無ければ null（保留なら保留の表示にする）
+function showSnapshot<R extends RouteId, T>({ spec, memory, set }: ReadRun<R, T>, kind: SnapshotKind, found: Awaited<ReturnType<typeof readStored>>): Inner | null {
+  if (found.kind === "held") set({ ...LOADING, state: { kind: "held" } });
+  if (found.kind !== "value") return null;
+  const shown: Inner = {
+    state: { kind: "rows", value: partsOf(opsOf(spec), found.value), stale: true, failedAt: null, generation: found.generation },
+    projects: projectIdsOf(kind, found.value),
+    // 読み直しの間も「続き」を残す
+    cursors: memory?.cursors ?? {},
+  };
+  set(shown);
+  return shown;
+}
+
+// つながっていないときの表示。「読める」ルートは先に出した写しを、端末のデータを使えないか「読めない」ルートは表示中の行を出す
+function showOffline<R extends RouteId, T>({ spec, io, ref, set }: ReadRun<R, T>, shown: Inner | null): void {
+  const readable = (spec.offline ?? "readable") === "readable" && io.device !== null;
+  const base = readable ? shown : ref.current;
+  if (base === null || base.state.kind !== "rows") set({ state: { kind: "offline", value: null }, projects: [], cursors: {} });
+  else set({ state: { kind: "offline", value: base.state.value }, projects: base.projects, cursors: {} });
+}
+
+// 3. 送る前に番号とセッションを取り、読み直した結果を出す。shown は先に出した写し
+async function reread<R extends RouteId, T>(r: ReadRun<R, T>, shown: Inner | null): Promise<void> {
+  const { spec, io, generation, hold, memory, order, set, alive, again } = r;
   const ticket = await ticketOf(io, generation);
   if (ticket === null || !alive()) return;
   const sent = ++order.sent;
+  const fetched = await fetchReads(r, ticket.owner);
+  if (fetched === "stop") return;
 
-  const fetched = new Map<string, Fetched>();
-  for (const read of spec.reads) {
-    const limit = spec.snapshot === undefined ? undefined : kindDefOf(spec.snapshot.kind)?.limit;
-    const result = await fetchAll(client, read, read.item, io, spec.returnTo, ticket.owner, {
-      depth,
-      merge: (rows, page) => mergePage(rows, page, spec.order ?? "append", limit),
-    });
-    if (result === "stop" || !alive()) return;
-    fetched.set(read.op, result);
-  }
-
-  const mainOp = spec.reads[0].op;
-  const main = fetched.get(mainOp)!;
-  const parts = new Map<string, ReadPart>();
-  for (const [op, f] of fetched) parts.set(op, partOf(f));
+  const ops = opsOf(spec);
+  const { verdict } = fetched.get(spec.reads[0].op)!;
+  const parts = new Map([...fetched].map(([op, f]) => [op, partOf(f)]));
   const previous = shown !== null && shown.state.kind === "rows" ? snapshotValueOf(ops, { ...shown.state.value }) : null;
   const read = toScreenRead(spec, {
     groups: [{ snapshot: spec.snapshot, projectId: spec.projectId, parts, previous }],
   });
 
-  // 読み直せなかった。写しを残し、上に「読み直せませんでした」を出す
-  if (main.verdict.kind === "error" || main.verdict.kind === "aborted") {
-    if (main.verdict.kind === "aborted") return;
-    const kept = shown ?? memory;
-    if (kept !== null && kept.state.kind === "rows") set({ ...kept, state: { ...kept.state, failedAt: io.clock.epochMs() } });
-    else if (kept === null) set({ ...LOADING, state: { kind: "error", ...(main.verdict.reason === undefined ? {} : { reason: main.verdict.reason }) } });
-    return;
-  }
+  if (verdict.kind === "aborted") return;
+  if (verdict.kind === "error") return showFailed(io, shown ?? memory, verdict.reason, set);
+  if (verdict.kind === "notFound") return applyNotFound(spec, io, ticket, read, shown, hold, sent, order, set, again);
 
-  if (main.verdict.kind === "notFound") {
-    await applyNotFound(spec, io, ticket, read, shown, hold, sent, order, set, again);
-    return;
-  }
-
-  // 失効の世代が進む前の値は引き継がない。読めなかった部分に、見られなくなったプロジェクトが新しい世代の値として残る
-  const before =
-    memory !== null && "generation" in memory.state && memory.state.generation === ticket.generation
-      ? (memory.state.value as Record<string, unknown>)
-      : {};
-  const value: Record<string, unknown> = previous === null ? { ...before } : partsOf(ops, previous);
-  for (const [op, part] of parts) if (part.kind === "ok") value[op] = part.value;
-  const projects = projectIdsOf(spec.snapshot?.kind ?? "section", value);
-  const cursors = Object.fromEntries([...fetched].map(([op, f]) => [op, f.cursor]));
-  // 主でない読み出しだけが失敗したときも、その部分は前の値のままなので「読み直せませんでした」を出す
-  const failedAt = [...fetched.values()].some((f) => f.verdict.kind === "error") ? io.clock.epochMs() : null;
-  const next = (gen: number): Inner => ({
-    state:
-      main.verdict.kind === "empty"
-        ? { kind: "empty", value, generation: gen }
-        : { kind: "rows", value, stale: false, failedAt, generation: gen },
-    projects,
-    cursors,
-  });
-
+  const { projects, cursors, next } = mergedInner(r, fetched, parts, previous === null ? carriedParts(memory, ticket.generation) : partsOf(ops, previous));
   const result = await present(io, ticket, read, projects, generation, hold, sent, order, next, set, alive, again);
   // 写しに残った新しい値か、削除の印のとおりの表示へ戻す。送る列の件を重ねるページは、重ねた写しの値を出す
   if (result === "dropped") await showStored(spec, io, ops, set, again);
   else if (result === "shown" && spec.overlaid === true) await showOverlaid(spec, io, ops, cursors, set);
+}
+
+// ページの読み出しを順に送り、操作の名前ごとの結果にする。読み出しをやめるなら stop
+async function fetchReads<R extends RouteId, T>({ spec, client, io, depth, alive }: ReadRun<R, T>, owner: SessionOwner): Promise<Map<string, Fetched> | "stop"> {
+  const fetched = new Map<string, Fetched>();
+  for (const read of spec.reads) {
+    const limit = spec.snapshot === undefined ? undefined : kindDefOf(spec.snapshot.kind)?.limit;
+    const result = await fetchAll(client, read, read.item, io, spec.returnTo, owner, {
+      depth,
+      merge: (rows, page) => mergePage(rows, page, spec.order ?? "append", limit),
+    });
+    if (result === "stop" || !alive()) return "stop";
+    fetched.set(read.op, result);
+  }
+  return fetched;
+}
+
+// 読み直せなかった。前の値（kept）を残し、上に「読み直せませんでした」を出す
+function showFailed(io: ScreenIo, kept: Inner | null, reason: string | undefined, set: Setter): void {
+  if (kept === null) set({ ...LOADING, state: { kind: "error", ...(reason === undefined ? {} : { reason }) } });
+  else if (kept.state.kind === "rows") set({ ...kept, state: { ...kept.state, failedAt: io.clock.epochMs() } });
+}
+
+// 読めた部分を前の値（before）に重ねた、行ありか空の状態。世代は出すときに決まるので、next で受ける
+function mergedInner<R extends RouteId, T>(
+  { spec, io }: ReadRun<R, T>,
+  fetched: ReadonlyMap<string, Fetched>,
+  parts: ReadonlyMap<string, ReadPart>,
+  before: ReadParts,
+): Pick<Inner, "projects" | "cursors"> & { next: (gen: number) => Inner } {
+  const value: Record<string, unknown> = { ...before };
+  for (const [op, part] of parts) if (part.kind === "ok") value[op] = part.value;
+  const projects = projectIdsOf(spec.snapshot?.kind ?? "section", value);
+  const cursors = Object.fromEntries([...fetched].map(([op, f]) => [op, f.cursor]));
+  const empty = fetched.get(spec.reads[0].op)!.verdict.kind === "empty";
+  // 主でない読み出しだけが失敗したときも、その部分は前の値のままなので「読み直せませんでした」を出す
+  const failedAt = [...fetched.values()].some((f) => f.verdict.kind === "error") ? io.clock.epochMs() : null;
+  const next = (gen: number): Inner => ({
+    state: empty ? { kind: "empty", value, generation: gen } : { kind: "rows", value, stale: false, failedAt, generation: gen },
+    projects,
+    cursors,
+  });
+  return { projects, cursors, next };
+}
+
+// 読めなかった部分に残す、前に読めた値。失効の世代が進む前の値は引き継がない。
+// 見られなくなったプロジェクトが新しい世代の値として残るため
+function carriedParts(memory: Inner | null, generation: number | null): ReadParts {
+  if (memory === null || !("generation" in memory.state) || memory.state.generation !== generation) return {};
+  return memory.state.value;
 }
 
 // 読み直した値を出す。端末のデータを使えれば応答を置いてから出し、置いた結果を返す（保留なら保留の表示にする）。
@@ -1179,7 +1137,7 @@ async function runPerProject<R extends RouteId, T>(
   });
 
   const result = await present(io, ticket, read, [...new Set(shownProjects)], generation, hold, sent, order, next, set, alive, again);
-  // 後に読んだ写し（そろえ方の回など）がこの応答を退けた。run の showStored と同じく、置かれた写しを出す。
+  // 後に読んだ写し（そろえ方の回など）がこの応答を退けた。reread の showStored と同じく、置かれた写しを出す。
   // 写しをつなげなければ読み直す（新しい番号で送るので、同じ理由では退けられない）（#449）
   if (result === "dropped") {
     const stored = await storedPerProject(spec, io.device!);

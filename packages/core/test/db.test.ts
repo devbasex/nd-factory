@@ -3,7 +3,7 @@ import { BatchGetCommand, DynamoDBDocumentClient, GetCommand, QueryCommand, Scan
 import { describe, expect, it } from "vitest";
 import { cond, deleteIfVersion, putIfAbsent, replaceIfVersion, writeAtomically, WriteConversionError, WriteUnavailableError } from "../src/conditional-write.ts";
 import { createLogger } from "../src/log.ts";
-import { meterReads } from "../src/read-meter.ts";
+import { meterReads, readWarningOf } from "../src/read-meter.ts";
 import { createDb, dynamoDocumentClient, TABLE_PURPOSES, type TableNames } from "../src/db.ts";
 
 // 偽の文書のクライアントへ渡る命令の形を照らす。DynamoDB は呼ばない
@@ -99,6 +99,32 @@ describe("createDb", () => {
     expect(input).not.toHaveProperty("ConsistentRead");
   });
 
+  const NEW_INDEX = ["local", "container-sessions", { partition: { column: "container_id", value: "dev-0" } }, {}] as const;
+
+  it("queryNewIndex は、読める索引なら queryIndex と同じ頁を返す", async () => {
+    const { sent, client } = fakeClient(() => ({ Items: [{ pk: "p" }] }));
+    expect(await createDb(client, NAMES).queryNewIndex(...NEW_INDEX)).toEqual({ items: [{ pk: "p" }], lastKey: null });
+    expect(inputOf(sent[0], QueryCommand)).toMatchObject({ TableName: "acme-dev-db-local", IndexName: "container-sessions" });
+  });
+
+  it("queryNewIndex は、埋めている途中の索引を断る応答（ValidationException）で null を返し、ログに出す索引の名前を残す", async () => {
+    const { client } = fakeClient(() => Object.assign(new Error("filling"), { name: "ValidationException" }));
+    const read = await meterReads(async () => ({ page: await createDb(client, NAMES).queryNewIndex(...NEW_INDEX), warning: readWarningOf(0) }));
+    expect(read).toEqual({ page: null, warning: { unreadable_indexes: ["container-sessions"] } });
+  });
+
+  it("後から足した索引を queryIndex で読むコードは、型の検査で落ちる", () => {
+    const db = createDb(fakeClient().client, NAMES);
+    // @ts-expect-error 埋めている間の読み方を持たない読みなので、受けない
+    const read = () => db.queryIndex(...NEW_INDEX);
+    expect(read).toBeTypeOf("function");
+  });
+
+  it("queryNewIndex は、ほかの失敗をそのまま投げる", async () => {
+    const { client } = fakeClient(() => Object.assign(new Error("slow down"), { name: "ThrottlingException" }));
+    await expect(createDb(client, NAMES).queryNewIndex(...NEW_INDEX)).rejects.toMatchObject({ name: "ThrottlingException" });
+  });
+
   it("scan は Limit・ExclusiveStartKey・ConsistentRead を渡し、続きの鍵を RowKey で返す", async () => {
     const { sent, client } = fakeClient(() => ({ Items: [], LastEvaluatedKey: { pk: "USER#u", sk: "USER" } }));
     const db = createDb(client, NAMES);
@@ -186,7 +212,7 @@ describe("createDb の名前の無い表", () => {
     const calls = [
       () => db.get("projects", { pk: "p", sk: "s" }, true),
       () => db.query("projects", { partition: { column: "pk", value: "p" } }, { consistent: true }),
-      () => db.queryIndex("notices", "by-user", { partition: { column: "user_id", value: "u" } }, {}),
+      () => db.queryIndex("notices", "digest-pending", { partition: { column: "digest_pending", value: "1" } }, {}),
       () => db.scan("projects", { limit: 1, consistent: false, startKey: null }),
       () => db.update("projects", { pk: "p", sk: "s" }, [{ kind: "set", path: "name", value: "x" }], cond.exists("pk")),
     ];
@@ -227,8 +253,8 @@ describe("createDb の query・queryIndex の頁の選択肢", () => {
     },
     {
       name: "queryIndex",
-      run: (db: ReturnType<typeof createDb>, opts: Parameters<ReturnType<typeof createDb>["queryIndex"]>[3]) => db.queryIndex("events", "by-kind", KEY_COND, opts),
-      base: { TableName: "acme-dev-db-events", IndexName: "by-kind", KeyConditionExpression: "#kp = :kp", ExpressionAttributeNames: { "#kp": "pk" }, ExpressionAttributeValues: { ":kp": "PROJECT#p" }, ReturnConsumedCapacity: "TOTAL" },
+      run: (db: ReturnType<typeof createDb>, opts: Parameters<ReturnType<typeof createDb>["queryIndex"]>[3]) => db.queryIndex("events", "waiting", KEY_COND, opts),
+      base: { TableName: "acme-dev-db-events", IndexName: "waiting", KeyConditionExpression: "#kp = :kp", ExpressionAttributeNames: { "#kp": "pk" }, ExpressionAttributeValues: { ":kp": "PROJECT#p" }, ReturnConsumedCapacity: "TOTAL" },
     },
   ] as const;
 

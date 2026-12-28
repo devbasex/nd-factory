@@ -3,7 +3,7 @@ import { generateKeyPairSync, sign as signData } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { gunzipSync } from "node:zlib";
+import { brotliDecompressSync } from "node:zlib";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { bundleDeployGuard } from "../lib/pipeline-stack.ts";
 import { MAX_CHAIN_BYTES, mainChain, withinLimit } from "../lib/response-key-chain.ts";
@@ -155,7 +155,7 @@ describe("反映のステージの、応答キーの証明", () => {
   let guard: string;
   beforeAll(() => {
     guard = join(mkdtempSync(join(tmpdir(), "nd-chain-bundle-")), "guard.mjs");
-    writeFileSync(guard, gunzipSync(Buffer.from(bundleDeployGuard(), "base64")));
+    writeFileSync(guard, brotliDecompressSync(Buffer.from(bundleDeployGuard(), "base64")));
   });
 
   type Over = { chain?: string; outputs?: boolean; previous?: boolean; parameter?: boolean; stack?: "missing" | "denied"; fail?: string; signWith?: keyof typeof keys; distribution?: keyof typeof keys };

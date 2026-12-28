@@ -1,3 +1,4 @@
+import { RELEASES_PREFIX } from "@nd-factory/contracts/release-files";
 import { SUPERSEDED_WEB_FILES_KEY, type SupersededWebFiles, supersededWebFilesSchema, WEB_FILE_RETENTION_DAYS, WEB_FILES_KEY, webFilesSchema } from "@nd-factory/contracts/web-files";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Logger } from "@nd-factory/core/log";
@@ -27,7 +28,8 @@ export async function purgeWebFiles({ store, clock, log }: { store: WebFileStore
   const superseded: SupersededWebFiles = {};
   const expired: string[] = [];
   for (const { key, modifiedMs } of stored) {
-    if (current.has(key)) continue;
+    // Release Manifest と通し番号を取った印は、置き換わるものでない。消すと、最後の通し番号が分からなくなる
+    if (current.has(key) || key.startsWith(RELEASES_PREFIX)) continue;
     // 置き直されたファイル（前の版への戻しなど）は、置いた時刻から数え直す
     const sinceMs = Math.max(known[key] ?? nowMs, modifiedMs);
     if (nowMs - sinceMs >= RETENTION_MS) expired.push(key);

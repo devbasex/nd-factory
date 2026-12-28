@@ -25,6 +25,10 @@ export function grantedDb(db: Db, grants: TableGrants = MACHINE_API_GRANTS): Db 
       allow(table, "QueryIndex");
       return db.queryIndex(table, ...rest);
     },
+    async queryNewIndex(table, ...rest) {
+      allow(table, "QueryIndex");
+      return db.queryNewIndex(table, ...rest);
+    },
     // 表の移しと定期の片付けが使う。要求の処理だけをする関数には許していない
     async scan(table, ...rest) {
       allow(table, "Scan");

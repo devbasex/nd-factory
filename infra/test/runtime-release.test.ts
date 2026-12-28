@@ -3,7 +3,7 @@ import { createHash, generateKeyPairSync, sign as signData } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gunzipSync } from "node:zlib";
+import { brotliDecompressSync } from "node:zlib";
 import type { Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { AwsCli } from "../lib/deploy-guard.ts";
@@ -139,7 +139,7 @@ describe("反映のステージの、nd ランタイムの配布物の署名", (
 
 it("束ねた検査に、配布物の署名の命令がある", () => {
   const dir = mkdtempSync(join(tmpdir(), "nd-release-"));
-  writeFileSync(join(dir, "guard.mjs"), gunzipSync(Buffer.from(bundleDeployGuard(), "base64")));
+  writeFileSync(join(dir, "guard.mjs"), brotliDecompressSync(Buffer.from(bundleDeployGuard(), "base64")));
   writeFileSync(join(dir, "acme-test-app.template.json"), "{}");
   const result = spawnSync(process.execPath, [join(dir, "guard.mjs"), dir, "runtime-release"], { encoding: "utf8", env: { ND_GUARD_CONFIG: JSON.stringify(GUARD) } });
   expect(result).toMatchObject({ status: 0, stdout: "" });
