@@ -2,6 +2,7 @@ import { machineStopMark } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
 import { savedAcceptanceLists } from "../src/acceptance-tests.ts";
 import { fileSchema as approvalAnswers } from "../src/approval-answers.ts";
+import { detachRecord } from "../src/detach-record.ts";
 import { choicesSchema } from "../src/dev-containers.ts";
 import { localEnvRecord } from "../src/local-env/records.ts";
 import { ownService } from "../src/own-service.ts";
@@ -23,6 +24,7 @@ import { savedSchema as storageAlert } from "../src/storage-notices.ts";
 export const STATE_FORMS: Readonly<Record<string, z.ZodType>> = {
   "acceptance-tests.json": savedAcceptanceLists,
   "approval-answers.json": approvalAnswers,
+  "detach.json": detachRecord,
   "dev-containers.json": choicesSchema,
   "issue-titles.json": savedTitlesFile,
   "local-envs.json": z.array(localEnvRecord),

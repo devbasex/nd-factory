@@ -51,7 +51,7 @@ describe("Release Manifest", () => {
     expect(await w.manifest(sequence)).toEqual({
       format: 1, number: "2026.12.28-0524", channel: "dev", sequence: 1, created_at: "2026-12-28T05:24:00.000Z",
       components: { service: { commit: "1".repeat(40) }, ...draft.components },
-      accepts: { front: [], runtime: [] }, data: { writes: 1, reads: { from: 1, to: 1 } }, floors: { stable: 0, runtime: 1 },
+      accepts: { front: [], runtime: [] }, data: { writes: 2, reads: { from: 1, to: 2 } }, floors: { stable: 0, runtime: 1 },
     });
   });
 
