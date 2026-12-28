@@ -12,11 +12,13 @@ function saved(key: string): boolean {
 
 /** 覚えた切り替え（覚えていなければ false）と、切り替えて覚える関数 */
 export function useRememberedFlag(key: string): [value: boolean, set: (next: boolean) => void] {
-  const [value, setValue] = useState(() => saved(key));
+  const [held, setHeld] = useState(() => ({ key, value: saved(key) }));
+  // 同じ部品のまま鍵が替わったら（会話を切り替えたなど）、その鍵で覚えた値を読む
+  const value = held.key === key ? held.value : saved(key);
   // 描き直しても同じ関数を返す（memo の依存に入れられるように）
   const set = useCallback(
     (next: boolean) => {
-      setValue(next);
+      setHeld({ key, value: next });
       try {
         window.localStorage.setItem(key, String(next));
       } catch {

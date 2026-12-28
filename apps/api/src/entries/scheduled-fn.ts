@@ -5,6 +5,7 @@ import type { Clock } from "@nd-factory/core/clock";
 import { cond, writeAtomically, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey, StoredRow, TableName } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
+import { withStateChangeLog } from "@nd-factory/core/state-changes";
 import type { Context } from "aws-lambda";
 
 // 定期ジョブ（docs/nd-factory/detail/machines.md）。登録を解除したマシンの会話の行（パーティション MACHINE#<マシン>）と、
@@ -12,8 +13,10 @@ import type { Context } from "aws-lambda";
 // チームの削除（teams.delete）が削除待ちの行を書いたチームの区切りの残りの行（表 teams の TEAM#<チーム>）を消す
 // （docs/nd-factory/detail/users-and-teams.md の「退会とチームの削除」）。
 // マシンの行（USER#<持ち主> / MACHINE#<マシン>）は、登録を解除した後も残す。消すのは利用者を消したときの purgeUser だけである。
-// 割り当てを移すプロジェクトの続き（docs/nd-factory/detail/users-and-teams.md）と、移したかアーカイブしたプロジェクトのシークレットの削除
+// 割り当てを移すプロジェクトの続き（docs/nd-factory/detail/projects.md）と、移したかアーカイブしたプロジェクトのシークレットの削除
 // （docs/nd-factory/detail/secrets.md）も同じ回に行う。
+// 期限の過ぎた再開用のコピー（docs/nd-factory/session-move.md の「置き場と消える時」）も、同じ回に消す。
+// ストレージの空きが注意以上のまま連絡の途絶えたマシンの知らせ（docs/nd-factory/disk-space.md の「連絡が途絶えたとき」）も、同じ回に作る。
 // 消す処理は何度行っても同じ結果になり、フラグは残りが無いときだけ消すので、途中で止まっても次の回が続きを消す
 
 const TABLE = "local";
@@ -43,9 +46,16 @@ export type ScheduledDeps = {
   readonly buildRetire: (row: MachineRow, kind: "owner_deleted", nowMs: number) => readonly TransactItem[];
   // 承認のモジュールの closeMachineApprovals。登録を解除したマシンの、待っている承認の依頼を取り消す
   readonly closeApprovals: (machineId: string) => Promise<void>;
-  // 手元の会話のモジュールの closeEditors。登録を解除したマシンのセッションのエディターを閉じ、中継の接続を切る
+  // 手元の会話のモジュールの closeLinks。登録を解除したマシンのセッションのエディターと手元の Chrome への接続を切る
   readonly closeEditors: (machineId: string) => Promise<void>;
+  // 手元の会話のモジュールの removeMachineCarries。登録を解除したマシンが作った再開用のコピーを、置き場から消す
+  readonly removeCarries: (machineId: string) => Promise<void>;
+  // 手元の会話のモジュールの purgeLeftConsultations。登録を解除したマシンで続いていた相談の、元の PC に残した会話を消す
+  readonly purgeLeftConsultations: (machineId: string) => Promise<void>;
+  // 手元の会話のモジュールの purgeExpiredCarries。期限の過ぎた再開用のコピーの、置き場の中身と行を消す
+  readonly purgeExpiredCarries: (pending: readonly StoredRow[], outOfTime: () => boolean) => Promise<void>;
   // プロジェクトのモジュールの settleTransfers。割り当てを移すプロジェクトのセッションを止め、取り下げた移しを片づける
+  readonly noticeSilentMachines: (watched: readonly StoredRow[], outOfTime: () => boolean) => Promise<void>;
   readonly settleTransfers: (outOfTime: () => boolean) => Promise<void>;
   // シークレットのモジュールの purgeMovedProjectSecrets。移したかアーカイブしたプロジェクトのシークレットの行を消す
   readonly purgeMovedSecrets: (outOfTime: () => boolean) => Promise<void>;
@@ -109,15 +119,15 @@ async function deleteRow(deps: ScheduledDeps, key: RowKey): Promise<void> {
   await writeAtomically(deps.db, [{ table: TABLE, op: "delete", key, condition: ALWAYS, onConflict: "fail" }]);
 }
 
-// スパースインデックス purge-pending から、ソートキーが sk の削除待ちの行（射影の列だけ）を全部引く
-async function listPending(deps: ScheduledDeps, sk: "PURGE" | "PURGE_USER" | "PURGE_TEAM"): Promise<StoredRow[]> {
+// スパースインデックス purge-pending から、ソートキーが sk の行（射影の列だけ）を全部引く。CARRY# だけは、セッションごとの行を頭の一致で引く
+async function listPending(deps: ScheduledDeps, sk: "PURGE" | "PURGE_USER" | "PURGE_TEAM" | "STORAGE_WATCH" | "CARRY#"): Promise<StoredRow[]> {
   const out: StoredRow[] = [];
   let startKey: StoredRow | null = null;
   do {
     const page = await deps.db.queryIndex(
       TABLE,
       "purge-pending",
-      { partition: { column: "purge_pending", value: "1" }, sort: { column: "sk", op: "=", value: sk } },
+      { partition: { column: "purge_pending", value: "1" }, sort: { column: "sk", op: sk === "CARRY#" ? "begins_with" : "=", value: sk } },
       { limit: PENDING_PAGE, startKey },
     );
     out.push(...page.items);
@@ -244,6 +254,10 @@ async function purgeMachineStep(deps: ScheduledDeps, machineId: string, remainin
     await deps.closeApprovals(machineId);
     // 表 local の行を消す前に、エディターを閉じる（行が消えると、チケットの表のエディターを引けない）
     await deps.closeEditors(machineId);
+    // 再開用のコピーも、行から置き場のキーを引くので先に消す
+    await deps.removeCarries(machineId);
+    // 相談だと示す行が消えると、元の PC に残した会話を引けない
+    await deps.purgeLeftConsultations(machineId);
     const outcome = await purgePartition(deps, pk, "PURGE", remainingMs);
     if (outcome === "partial") return "partial";
     // 残りが無いときだけフラグを消す
@@ -368,7 +382,7 @@ async function purgeUserStep(deps: ScheduledDeps, userId: string, remainingMs: (
     }
     if (pending) return "partial";
     const pk = `USER#${userId}`;
-    // 表 users（委任・許可されたドメイン・つなぐ流れ）・notices（通知と通知先）・secrets（利用者のシークレット）の利用者の区切りを消してから、表 local の区切りを消す
+    // 表 users（委任・許可されたドメイン・手元の Chrome・つなぐ流れ）・notices（通知と通知先）・secrets（利用者のシークレット）の利用者の区切りを消してから、表 local の区切りを消す
     if ((await purgeOwned(deps, userId, USER_TABLES, remainingMs)) === "partial") return "partial";
     if ((await purgePartition(deps, pk, "PURGE_USER", remainingMs)) === "partial") return "partial";
     // 最後に利用者の削除待ちの行を消す
@@ -454,7 +468,10 @@ export async function purgeDeletedTeams(deps: ScheduledDeps): Promise<PurgeRepor
 
 // 仕事の並び。量の少ない割り当ての移しを先にする。利用者の分をマシンの分より先にするのは、同じ回のうちに登録解除したマシンの会話を消し始めるため。後の課題は 1 行を足す
 const JOBS: readonly { readonly name: string; readonly run: (deps: ScheduledDeps) => Promise<unknown> }[] = [
+  // 時間に縛られる知らせなので、消す仕事より先にする
+  { name: "notice_silent_machines", run: async (deps) => deps.noticeSilentMachines(await listPending(deps, "STORAGE_WATCH"), () => outOfTime(deps.remainingMs)) },
   { name: "settle_transfers", run: (deps) => deps.settleTransfers(() => outOfTime(deps.remainingMs)) },
+  { name: "purge_expired_carries", run: async (deps) => deps.purgeExpiredCarries(await listPending(deps, "CARRY#"), () => outOfTime(deps.remainingMs)) },
   { name: "purge_deleted_users", run: purgeDeletedUsers },
   { name: "purge_deleted_teams", run: purgeDeletedTeams },
   { name: "purge_retired_machines", run: purgeRetiredMachines },
@@ -467,7 +484,7 @@ export function createScheduledHandler(deps: Omit<ScheduledDeps, "remainingMs">)
     const work: ScheduledDeps = { ...deps, remainingMs: () => context.getRemainingTimeInMillis() };
     for (const job of JOBS) {
       try {
-        await job.run(work);
+        await withStateChangeLog(deps.log.child({ job: job.name }), () => job.run(work));
       } catch (error) {
         deps.log.error("定期ジョブの仕事が失敗した", { job: job.name, error: errorName(error) });
       }

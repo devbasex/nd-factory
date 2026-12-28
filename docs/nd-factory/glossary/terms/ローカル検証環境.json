@@ -1,0 +1,7 @@
+{
+  "term": "ローカル検証環境",
+  "identifier": "local_environment",
+  "context": "local",
+  "meaning": "開発中のアプリを、所有PC の Docker で動かし、本人と AI が開いて試す環境。プロジェクトと所有PC の組に 1 つ持ち、nd ランタイムが環境定義（主リポジトリの .ndf/local-env.json）から立てる。同じプロジェクトの最後のセッションが止まるか、1 時間使わなければ止まり、データは残る。フロントでは「検証環境」と出す。nd-factory 自体の開発で main を反映する AWS の「検証環境」とは別のもの（#2791 の設計。まだ作っていない）",
+  "source": "docs/nd-factory/local-environment.md"
+}

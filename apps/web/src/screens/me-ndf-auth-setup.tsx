@@ -91,7 +91,7 @@ export function missingCount({ machines }: AuthSetup): number | null {
   return machines.reduce((sum, m) => sum + m.missing.length, 0);
 }
 
-// Claude アカウントの追加の段（#927）。画面を開いている間だけ持つ。読み直した後は、足りない認証から続ける。
+// Claude アカウントの追加の段（#927）。ページを開いている間だけ持つ。読み直した後は、足りない認証から続ける。
 // form は名前と PC を選ぶ、run は選んだ PC を前から 1 台ずつ許可する。passed は終えたか飛ばした PC の数
 type Adding = { kind: "form" } | { kind: "run"; name: string; machineIds: readonly string[]; passed: number };
 
@@ -273,7 +273,7 @@ type WizardProps = PanelProps & { auths: MachineAuths; value: NdfAuths; startNow
 // Claude アカウントの追加で、この PC に足す名前。onNext は、この PC が済むか、飛ばすか、つながっていないときに呼ぶ
 type AddingHere = { name: string; onNext: () => void };
 
-// 1 台の PC の続けて許可。今の段は setupStep が決め、ここはログインを始めることと、画面を開いている間の進みだけを持つ
+// 1 台の PC の続けて許可。今の段は setupStep が決め、ここはログインを始めることと、ページを開いている間の進みだけを持つ
 function Wizard({ client, io, setup, auths, value, startNow, onClose, adding }: WizardProps) {
   const { t } = useI18n();
   const { machine } = auths;

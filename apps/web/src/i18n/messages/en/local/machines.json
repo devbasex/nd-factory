@@ -1,0 +1,224 @@
+{
+  "local": {
+    "notices": {
+      "offline": "Not connected to the machine (last received {{at}}). Claude Code on the machine has not necessarily stopped",
+      "offlineNever": "Not connected to the machine. Claude Code on the machine has not necessarily stopped",
+      "paused": "Sending paused. Run `nd-runtime resume` on the machine to start sending again",
+      "quota": "The send limit has been reached. The conversation logs remain on the machine and arrive from where they left off once the limit recovers",
+      "outdated": "Update nd runtime (version {{version}} or later is required). Conversations do not arrive until you update",
+      "collectorNotRunning": "Session conversations cannot be collected from the machine right now. The nd runtime retries automatically, so wait a little. If this continues, update the nd runtime on the machine and check that Docker is running",
+      "dockerUnavailable": "Docker is stopped. Start Docker on the PC to continue",
+      "responseUnverified": "At {{at}}, this machine received a response whose signature could not be verified, and discarded it. If this continues, tell the operator of the service. A forged response may have arrived",
+      "storageUnmeasured": "The free disk space of the machine cannot be measured. Alerts and cleanup do not start even if space runs low. Answer any permission request shown on the machine, and check that Docker is running",
+      "nodeSwitch": {
+        "fetch_failed": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. Node.js could not be downloaded. Check the network of the machine. The switch is retried automatically",
+        "digest_mismatch": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. The downloaded Node.js differs from the expected value (SHA-256). Reinstall on the machine with the steps below. If this continues, tell the operator of the service",
+        "start_failed": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. The bundled Node.js did not run on this machine. Reinstall on the machine with the steps below",
+        "replace_failed": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. The files could not be written. Check the free disk space of the machine. The switch is retried automatically",
+        "service_missing": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. The service configuration was not found. Reinstall on the machine with the steps below",
+        "rolled_back": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. It could not start or connect after the switch, so the previous setup was restored. Reinstall on the machine with the steps below"
+      },
+      "ownService": {
+        "switchPath": "You manage the startup configuration of nd runtime yourself on this machine. Change the Node.js path in that configuration to the bundled Node.js, then restart nd runtime. New path: {{path}}",
+        "digest_mismatch": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. The downloaded Node.js differs from the expected value (SHA-256). The switch is retried automatically with the next version. If this continues, tell the operator of the service",
+        "start_failed": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. The bundled Node.js did not run on this machine. The switch is retried automatically with the next version. If this continues, tell the operator of the service",
+        "rolled_back": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. It could not start or connect after the switch, so the previous setup was restored. The switch is retried automatically with the next version. If this continues, tell the operator of the service"
+      },
+      "updateSteps": "How to update",
+      "rest": {
+        "asked": "Asked the PC to rest. It starts stopping when it receives the request",
+        "stopping": "Stopping to rest or quit",
+        "rested": "Resting (since {{at}})",
+        "quit": "nd-factory was quit ({{at}}). Run `node nd-runtime.mjs start` on the PC to bring it back",
+        "returning": "Bringing back",
+        "askedQuit": "Asked the PC to quit nd-factory. It starts stopping when it receives the request"
+      }
+    },
+    "runtimeUpdate": {
+      "action": "Update",
+      "requested": "Update requested",
+      "available": "A new version of nd runtime, {{version}}, is available. Running sessions do not stop when you update",
+      "unsupported": "This version cannot be updated from the screen. Update it once on the machine with the steps below. After that, you can update from the screen and it also updates automatically",
+      "offline": "The update starts when the machine connects",
+      "done": "nd runtime was updated to {{version}}",
+      "group": {
+        "underway_one": "Updating {{count}} PC",
+        "underway_other": "Updating {{count}} PCs",
+        "done_one": "Updated {{count}} PC",
+        "done_other": "Updated {{count}} PCs",
+        "row": "{{name}}: {{stage}}"
+      },
+      "phase": {
+        "requested": "Telling the machine to update to {{version}}",
+        "fetching": "Downloading {{version}}",
+        "verifying": "Checking the signature and contents of {{version}}",
+        "replacing": "Replacing with {{version}}",
+        "restarting": "Restarting on {{version}} and reconnecting"
+      },
+      "problem": {
+        "fetch_failed": "{{version}} could not be downloaded. Check the network of the machine, then update again",
+        "signature_invalid": "{{version}} was not installed because its signature could not be verified. The current version keeps running. If this continues, tell the operator of the service",
+        "digest_mismatch": "{{version}} was not installed because its contents differ from the signed value (SHA-256). The current version keeps running. If this continues, tell the operator of the service",
+        "node_missing": "Could not update to {{version}}. The Node.js that the nd runtime uses was not found. Reinstall on the machine with the steps below (they fetch a fixed version of Node.js)",
+        "start_failed": "{{version}} was not installed because it did not run on this machine. Reinstall on the machine with the steps below (they fetch a fixed version of Node.js)",
+        "replace_failed": "The files of {{version}} could not be written. Check the free disk space of the machine, then update again",
+        "rolled_back": "{{version}} could not start or connect after the update, so the previous version was restored. It will not be retried automatically",
+        "not_installed": "Could not update to {{version}} because nd runtime is not running from its installed location. Reinstall on the machine with the steps below",
+        "no_response": "The update to {{version}} has not progressed for 10 minutes. Check the power and network of the machine, then update again"
+      }
+    },
+    "machines": {
+      "title": "Local machines",
+      "state": {
+        "online": "Online",
+        "offline": "Not connected",
+        "paused": "Sending paused",
+        "pending": "Waiting for registration",
+        "suspended": "Suspended",
+        "rested": "Resting",
+        "quit": "Quit"
+      },
+      "noHeartbeat": "No connection from the machine yet",
+      "containerNote": "Containers are shown only to tell them apart. Only the person who registered this machine can read its conversations",
+      "hiddenNote": "Conversations started with `ND_RUNTIME_NO_RELAY` and conversations started while sending was paused are not shown here"
+    },
+    "runOn": {
+      "label": "Run on:",
+      "withOs": "{{machine}} ({{os}})",
+      "offline": "This machine is offline now. Check its power and network before you run the command"
+    },
+    "rest": {
+      "state": {
+        "running": "Running",
+        "asked": "Asked the PC to rest",
+        "stopping": "Stopping",
+        "quitting": "Stopping to quit",
+        "rested": "Resting (since {{at}})",
+        "quit": "nd-factory was quit ({{at}})",
+        "returning": "Bringing back",
+        "askedQuit": "Asked the PC to quit nd-factory",
+        "quitUnfinished": "nd-factory has not quit yet"
+      },
+      "waitsConnection": "This starts when the PC connects",
+      "rest": "Rest this PC",
+      "now": "Stop now",
+      "back": "Bring back",
+      "again": "Rest again",
+      "sent": "Request sent",
+      "restHelp": "Stops every session so it can continue later, then stops the containers. \"Bring back\" resumes only the sessions running now",
+      "unsupported": "Update the nd runtime on the PC to rest it from here",
+      "steps": {
+        "refuse": "Refuse new work",
+        "settle": "Pause the running steps",
+        "handoff": "Save handoffs of conversations and plans",
+        "push": "Check that changes are kept",
+        "stop": "Stop the containers and check"
+      },
+      "session": "{{name}} ({{repository}})",
+      "waiting": "Waiting for: {{git}} in {{session}} (nothing stops until the Git write finishes)",
+      "remaining": "Up to {{minutes}} min left (estimate). You can keep using the PC while you wait",
+      "noProgress": "The PC has not reported its progress yet",
+      "hurried": "Asked the PC to stop now",
+      "losses": {
+        "title": "If you cannot wait",
+        "lead": "Stopping now may lose the following",
+        "unsettled": "Steps not paused yet: {{names}}",
+        "git": "{{git}} in {{session}}",
+        "handoffs": "Handoffs not updated yet: {{names}}",
+        "commits": "Commits not pushed: {{count}}",
+        "uncounted": "Sessions whose unpushed commits are not counted: {{names}}",
+        "none": "Nothing was found that stopping now would lose",
+        "unknown": "Steps not paused, handoffs not updated, and commits not pushed may be lost"
+      },
+      "failed": "The last operation could not finish. Check that Docker is running on the PC, then try again",
+      "left": "Some containers did not stop: {{names}}",
+      "backSessions": "\"Bring back\" resumes only the sessions that were running: {{names}}",
+      "backNone": "No sessions were running. \"Bring back\" lets you start new sessions",
+      "backCommand": "You can also run `node nd-runtime.mjs start` on the PC",
+      "quitHelp": "The background service is also stopped, so you cannot bring it back from here. Run this command in a terminal on the PC",
+      "quitNote": "Restarting the PC does not start it automatically",
+      "quit": "Quit nd-factory",
+      "quitAgain": "Quit again",
+      "quitBefore": "Stops every session and the background service. Restarting the PC does not start it. After quitting, you cannot bring it back from here. To bring it back, run `{{command}}` in a terminal on the PC",
+      "quitUnsupported": "Update the nd runtime on the PC to quit nd-factory from here"
+    },
+    "detach": {
+      "button": "Detach this PC",
+      "lead": "You can detach a lost or broken PC without connecting to it. Its registration is removed and its connections are refused",
+      "title": "Detach this PC?",
+      "body": "Unregister {{name}}. This cannot be undone. Its conversations can no longer be read and its pending approval requests are cancelled. Data on the PC is not deleted",
+      "done": "Detached",
+      "steps": {
+        "title": "{{name}} was detached. Complete the remaining steps yourself",
+        "lead": "Connections from this PC are no longer accepted. To disable the sign-ins and values left on it, do the following. These steps disappear when you leave or reload the page",
+        "claude": "Claude: in settings, sign this PC out",
+        "github": "GitHub: under Sessions, sign this PC out. Under Applications, revoke GitHub CLI (gh on your other PCs must sign in again)",
+        "codex": "Codex: in the ChatGPT security settings, sign out",
+        "aws": "AWS CLI: ask your IAM Identity Center administrator to end your sessions. If an access key was stored on the PC, deactivate it in IAM",
+        "google": "Google Cloud CLI: in your Google Account, revoke access for Google Cloud SDK",
+        "secrets": "Reissue these secrets given to sessions on this PC at their original services, then replace their values on the secrets page",
+        "noSecrets": "No registered secrets were given to sessions on this PC",
+        "openSecrets": "Open secrets",
+        "found": "If you find the PC later, run `nd-runtime detach` on it to keep the changes you choose and delete the nd-factory data",
+        "close": "Close these steps"
+      },
+      "connected": {
+        "lead": "When you no longer use a PC, you can choose which changes to keep and then detach it. All sessions stop first. You confirm once more before anything is deleted",
+        "state": {
+          "stopping": "Stopping in order to detach",
+          "choosing": "Waiting for you to choose how to keep the changes",
+          "saving": "Keeping the changes as you chose",
+          "failed": "The list of changes could not be made"
+        },
+        "stoppingHelp": "When everything has stopped, the changes left on this PC are listed here",
+        "savingHelp": "After the changes are kept, the PC is unregistered and its nd-factory data is deleted",
+        "waitsConnection": "This continues when the PC connects",
+        "cancelHelp": "To stop detaching, press \"Bring back\"",
+        "problem": {
+          "changed": "The changes left on the PC are different now. Choose again from the new list",
+          "save_failed": "Some changes could not be kept, so nothing was deleted. Choose another way to keep the remaining changes",
+          "docker_unavailable": "Docker is not available on the PC. Start Docker, then start again",
+          "too_many_changes": "Too many changes are left. Reduce them on the PC and start again, or run `nd-runtime detach` on the PC"
+        },
+        "again": "Start again",
+        "listLead": "Choose how to keep each remaining change. Nothing is deleted until you have chosen for all of them. Files excluded by .gitignore are not listed",
+        "listNone": "No changes are left. Files excluded by .gitignore are not counted",
+        "listUnread": "The list of changes has not been received. Start again",
+        "recommend": "If unsure, push committed changes and export unfinished files to the PC. When you push, anyone who can see the repository can also read the unfinished files",
+        "kind": {
+          "repo": "Repository",
+          "files": "Files outside a repository",
+          "earlier": "Earlier files that were set aside",
+          "volume": "A session whose files cannot be read"
+        },
+        "legend": "{{kind}}: {{path}}",
+        "from": "Session: {{session}}",
+        "counts": {
+          "repo": "Uncommitted changes {{changes}}, unpushed commits {{commits}}, stashes {{stashes}}",
+          "files": "Files: {{changes}}"
+        },
+        "unknown": "Some parts could not be counted. More changes may remain",
+        "choice": {
+          "push": "Push (to a new branch)",
+          "export": "Export to the PC (kept in the nd-factory-export folder)",
+          "discard": "Discard (cannot be undone)"
+        },
+        "left": "Changes you have not chosen for: {{count}}",
+        "next": "Continue to detach",
+        "confirm": {
+          "title": "Delete nd-factory from this PC?",
+          "body": "The changes on {{name}} are kept as you chose, then the PC is unregistered and its nd-factory data is deleted. This cannot be undone. Its conversations can no longer be read",
+          "picked": "Push {{push}}, export {{export}}, discard {{discard}}",
+          "removed": "Deleted: session containers and volumes, credentials, the device key, the reserve file and the background service",
+          "kept": "Kept: the export folder, other containers you made, and the Claude and GitHub sign-ins of the PC",
+          "submit": "Delete and detach"
+        },
+        "done": {
+          "title": "{{name}} was detached",
+          "body": "The PC was unregistered. It continues deleting its nd-factory data. If anything remains, run `nd-runtime detach` on the PC to delete it",
+          "close": "Close"
+        }
+      }
+    }
+  }
+}

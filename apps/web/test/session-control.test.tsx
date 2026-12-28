@@ -4,6 +4,7 @@ import type { ListRow, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { ControlButtons, controlBlock, ControlNotices, prepOf, useSessionControl } from "../src/screens/local/session-control.tsx";
 import { useResume } from "../src/screens/local/session-secrets.tsx";
 import { act } from "react";
+import { stopOf } from "./support/machine-stop.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
 
 // セッションの停止・再開・削除（#667）。指示を送ってからの流れは e2e（session-control.spec.ts）で確かめる
@@ -27,11 +28,12 @@ function Probe({ held, at, online }: { held: ContainerRow; at: MachineRow | null
     </>
   );
 }
-function ResumeProbe({ client, send, consultation }: { client: Parameters<typeof useResume>[0]; send: () => void; consultation: object | null }) {
+type Given = Pick<Parameters<ReturnType<typeof useResume>["press"]>[0], "secret_ids" | "clouds">;
+function ResumeProbe({ client, send, consultation, given = {} }: { client: Parameters<typeof useResume>[0]; send: () => void; consultation: object | null; given?: Given }) {
   const resume = useResume(client, send);
   return (
     <>
-      <button onClick={() => resume.press({ project_id: "prj_a", repository: "acme/web", consultation })} />
+      <button onClick={() => resume.press({ project_id: "prj_a", repository: "acme/web", consultation, ...given })} />
       {resume.dialog}
     </>
   );
@@ -46,6 +48,8 @@ describe("停止・再開・削除のボタン", () => {
   it("動いているものには停止と削除、止まったものと失敗したものには再開と削除を出し、途中のものには進みだけを出す", () => {
     expect(buttons(show(container()))).toEqual([["restart", false], ["stop", false], ["delete", false]]);
     for (const state of ["stopped", "failed"]) expect(buttons(show(container({ state })))).toEqual([["resume", false], ["delete", false]]);
+    // 移動済みの行には操作を出さない（#2247）
+    expect(buttons(show(container({ state: "moved" })))).toEqual([]);
     const stopping = show(container({ state: "stopping" }));
     expect(buttons(stopping)).toEqual([]);
     expect(stopping.querySelector('[data-part="control-progress"]')!.textContent).toContain("最長 120 秒");
@@ -56,6 +60,20 @@ describe("停止・再開・削除のボタン", () => {
     // 再起動の停止の後に再開を断られたら、停止中のまま理由を出す
     const refused = show(container({ state: "stopped", problem: { code: "resume_refused", text: "team_not_enabled" } }));
     expect(refused.querySelector('[data-part="control-problem"]')!.textContent).toContain("再開できませんでした");
+  });
+
+  it("再起動の途中に PC の nd ランタイムから連絡が無ければ、つながるのを待っていることを出し、上限を過ぎたとは出さない（#1908）", () => {
+    const held = container({ state: "stopping", step: "settle", restarting: true, updated_at: "2026-01-02T23:00:00.000Z" });
+    const part = (host: HTMLElement, name: string) => host.querySelector(`[data-part="${name}"]`);
+    const away = show(held, machine({ state: "offline" }));
+    expect(part(away, "control-unreachable")!.textContent).toContain("連絡がない");
+    expect(part(away, "control-prep-overdue")).toBeNull();
+    expect(away.querySelector<HTMLButtonElement>('[data-control="force-now"]')!.disabled).toBe(false);
+    const here = show(held);
+    expect(part(here, "control-unreachable")).toBeNull();
+    expect(part(here, "control-prep-overdue")).not.toBeNull();
+    // 途中でなければ、待っているとは出さない
+    expect(part(show(container(), machine({ state: "offline" })), "control-unreachable")).toBeNull();
   });
 
   it("止めるのに失敗したものには、再開でなく停止と削除を出し、理由の下にもう一度止めるボタンを添える（#1602）", () => {
@@ -89,7 +107,7 @@ describe("停止・再開・削除のボタン", () => {
 
   it.each([
     ["ふつうのセッションは、渡るシークレットとクラウドを読んでから再開する", null, [["session_secrets.list", "session_clouds.list"], 0]],
-    ["相談は、シークレットも証明も渡さないので読まずに再開する", {}, [[], 1]],
+    ["ミッションのセッションは、アカウントのシークレットがすべて渡り選ぶものが無いので、読まずに再開する（#2413）", {}, [[], 1]],
   ])("再開: %s", (_name, consultation, expected) => {
     const call = vi.fn((_name: string) => new Promise<never>(() => {}));
     const send = vi.fn();
@@ -121,6 +139,27 @@ describe("停止・再開・削除のボタン", () => {
     expect([document.querySelector("dialog"), send.mock.calls]).toEqual([null, [expected]]);
   });
 
+  // 前に渡したもの（行の secret_ids と clouds）だけを選んでおき、一覧に無いか値の無いものは送らない（#2229）
+  const ask = (secret_id: string, name: string, has_value = true) => ({ secret_id, holder: "team", name, kind: "env", delivery: "ask", has_value });
+  it.each<[string, Given, string[], object]>([
+    ["前に渡したシークレット", { secret_ids: ["sec_1"] }, ["ACME_API_KEY ・ チーム"], { secret_ids: ["sec_1"], clouds: [] }],
+    ["前に渡したクラウドの証明", { clouds: ["gcp"] }, ["Google Cloud"], { secret_ids: [], clouds: ["gcp"] }],
+    ["消えたか、ほかの置き場が優先するようになったシークレット", { secret_ids: ["sec_gone", "sec_1"] }, ["ACME_API_KEY ・ チーム"], { secret_ids: ["sec_1"], clouds: [] }],
+    ["値が無くなったシークレット", { secret_ids: ["sec_3"] }, [], { secret_ids: [], clouds: [] }],
+    ["何も渡していない", {}, [], { secret_ids: [], clouds: [] }],
+  ])("再開: 前に渡したものだけを選んでおく（%s）", async (_name, given, checked, expected) => {
+    const secrets = [ask("sec_1", "ACME_API_KEY"), ask("sec_2", "ACME_OTHER"), ask("sec_3", "ACME_EMPTY", false)];
+    const clouds = [{ cloud: "aws", delivery: "ask" }, { cloud: "gcp", delivery: "ask" }];
+    const call = vi.fn(async (name: string) => ({ kind: "response", result: { ok: true, results: [{ ok: true, items: name === "session_clouds.list" ? clouds : secrets, next_cursor: null }] } }));
+    const send = vi.fn();
+    const { host } = render(<ResumeProbe client={{ call } as never} send={send} consultation={null} given={given} />);
+    await act(async () => click(host.querySelector("button")));
+    expect([...document.querySelectorAll<HTMLInputElement>("dialog input:checked")].map((input) => input.closest("label")!.textContent)).toEqual(checked);
+    expect(send).not.toHaveBeenCalled();
+    click([...document.querySelectorAll<HTMLButtonElement>("dialog button")].find((b) => b.textContent === "再開"));
+    expect(send.mock.calls).toEqual([[expected]]);
+  });
+
   // 現状固定: 渡るものを読んでいる間に部品を外したら、読み終えても送らない（#1503 のリファクタリングの前に置く）
   it("再開: 渡るものを読み終える前に外した部品からは送らない", async () => {
     const answers: ((value: unknown) => void)[] = [];
@@ -131,6 +170,18 @@ describe("停止・再開・削除のボタン", () => {
     unmountAll();
     await act(async () => answers.forEach((answer) => answer({ kind: "response", result: { ok: true, results: [{ ok: true, items: [], next_cursor: null }] } })));
     expect([answers.length, send.mock.calls]).toEqual([2, []]);
+  });
+
+  it("休ませた PC では、再開だけを止めて戻し方を出し、削除は受ける（#1924）", () => {
+    const rested = show(container({ state: "stopped" }), machine({ stop: stopOf() }));
+    expect(buttons(rested)).toEqual([["resume", true], ["delete", false]]);
+    expect(reason(rested)).toContain("「所有PC」の「戻す」");
+    expect(reason(rested)).toContain("node nd-runtime.mjs start");
+    // 再起動も断る。止める・削除する指示は届く
+    expect(buttons(show(container(), machine({ stop: stopOf({ mark: { phase: "stopping" } }) })))).toEqual([["restart", true], ["stop", false], ["delete", false]]);
+    // オフラインでも、連絡が無いことを異常として出さない
+    const away = show(container({ state: "stopping", step: "settle" }), machine({ state: "offline", stop: stopOf() }));
+    expect(away.querySelector('[data-part="control-unreachable"]')).toBeNull();
   });
 
   it("停止と再起動は確かめずに送り（#1494）、未保存の変更があるものの削除では数を示す", () => {

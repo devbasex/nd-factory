@@ -1,16 +1,21 @@
 import { newId, newTokenSecret, parseId, type Id } from "@nd-factory/core/ids";
 import { distributionKeyOf } from "@nd-factory/core/response-signature";
-import type { Principal } from "@nd-factory/core/auth";
-import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import { type Principal, selfIdOf } from "@nd-factory/core/auth";
+import type { TransactItem } from "@nd-factory/core/conditional-write";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { connectionCodec } from "@nd-factory/contracts/rows/local";
+import { connectionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Db } from "@nd-factory/core/db";
-import { localReadAllowed } from "../local/visibility.ts";
+import { hiddenContainers } from "../local/consultations.ts";
+import { EMPTY_LIST, readsOwnLocal } from "../local/visibility.ts";
+import { isPlanning } from "../operate.ts";
+import { detachView, readDetachChanges } from "./detach-rows.ts";
 import type { MachineDeps } from "./index.ts";
 import { machineView } from "./limits.ts";
 import { buildRegister, buildRetire, ownerNameColumn, readMachine, readMachineCount, readOwnerMachines, sha256Hex, type RemovalKind } from "./rows.ts";
+import { wakeStops, withoutHidden } from "./machine-stops.ts";
 import { wakeRequested } from "./runtime-updates.ts";
-import { closeEditors } from "../local/editors.ts";
+import { closeLinks } from "../local/relay-links.ts";
 
 // マシンを持ち主（利用者）に登録し、一覧を読み、登録を解除し、配布物を受け取る 4 つの操作のハンドラー。
 // マシンは持ち主のパーティションに置き、チームの席も役割も見ない（machines.md の決定 218）。ほかの人のマシンは無いものと同じ 404 にする
@@ -25,7 +30,7 @@ const LIST_LIMIT_DEFAULT = 50;
 
 export const record = (value: unknown): Record<string, unknown> => (value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {});
 
-// 人のログインの利用者。create と delete は人だけの操作（認可が人以外を断つ）なので、人でなければ投げて 503 にする
+// 人のログインの利用者。delete はミッションの証明にも閉じる操作（認可が人以外を断つ）なので、人でなければ投げて 503 にする
 function humanOwner(principal: Principal): Id<"usr"> {
   if (principal.kind !== "human") throw new TypeError("人のログインだけが呼べる操作");
   return principal.userId;
@@ -35,7 +40,7 @@ function humanOwner(principal: Principal): Id<"usr"> {
 // token はこの 1 回だけ返す（冪等のキーの 2 回目は dispatch が token を null にして返す）
 export function machinesCreateHandler(deps: MachineDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
-    const owner = humanOwner(ctx.principal);
+    const owner = selfIdOf(ctx.principal);
     const body = record(item);
     const count = await readMachineCount(ctx.db, owner);
     // 上限に達していれば書かない。登録を解除していないマシン（登録待ちを含む）が数える対象
@@ -70,12 +75,13 @@ export function machinesCreateHandler(deps: MachineDeps): Handler {
   };
 }
 
-// 主体が人のログインなら本人、委任なら委任した人を持ち主とし、読めない主体には空の一覧を返す（I30）。
+// 主体が人のログインかミッションの証明なら本人、委任なら委任した人を持ち主とし、読めない主体には空の一覧を返す（I30）。
 // 登録を解除していないマシンを、マシンの ID の順（登録の順）に返す
 export function machinesListHandler(deps: MachineDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
-    const owner = ctx.principal.kind === "human" || ctx.principal.kind === "delegation" ? ctx.principal.userId : null;
-    if (owner === null || !localReadAllowed(ctx.principal, owner)) return { result: { ok: true, items: [], next_cursor: null }, writes: [] };
+    const { principal } = ctx;
+    if (!readsOwnLocal(principal)) return EMPTY_LIST;
+    const owner = principal.userId;
     const body = record(item);
     const limit = typeof body["limit"] === "number" ? body["limit"] : LIST_LIMIT_DEFAULT;
     const cursor = typeof body["cursor"] === "string" ? body["cursor"] : null;
@@ -85,8 +91,15 @@ export function machinesListHandler(deps: MachineDeps): Handler {
     const last = page.at(-1);
     const nowMs = ctx.clock.epochMs();
     await wakeRequested(deps, ctx, page);
+    await wakeStops(deps, ctx, page);
+    const detaching = await readDetachChanges(ctx.db, page);
+    const hidden = page.some((row) => row.stop !== undefined || row.detach !== undefined) ? await hiddenContainers(ctx) : new Set<string>();
+    const items = page.map((row) => {
+      const view = machineView(row, deps.limits, nowMs, deps.release?.version ?? null);
+      return { ...view, stop: withoutHidden(view.stop, hidden), detach: detachView(row, detaching.get(row.machine_id)?.changes ?? null, hidden) };
+    });
     return {
-      result: { ok: true, items: page.map((row) => machineView(row, deps.limits, nowMs, deps.release?.version ?? null)), next_cursor: rest.length > page.length && last !== undefined ? last.machine_id : null },
+      result: { ok: true, items, next_cursor: rest.length > page.length && last !== undefined ? last.machine_id : null },
       writes: [],
     };
   };
@@ -102,11 +115,23 @@ export function machinesDeleteHandler(deps: Pick<MachineDeps, "connections" | "e
     const machineId = parseId("mch", String(body["machine_id"]));
     const row = machineId === null ? null : await readMachine(ctx.db, owner, machineId);
     if (row === null || row.state === "deleted") return { result: NOT_FOUND, writes: [] };
-    await cutConnection(deps, ctx.db, owner, row.machine_id as Id<"mch">);
-    // そのマシンのエディターをすべて閉じ、つながっているフロントも切る（session-editor.md の「切るとき」）
-    await closeEditors(deps.editors, ctx.db, row.machine_id, () => true, deps.log);
-    return { result: { ok: true, item: { machine_id: row.machine_id } }, writes: buildRetire(row, body["removal_kind"] as RemovalKind, ctx.clock.epochMs()) };
+    return { result: { ok: true, item: { machine_id: row.machine_id } }, writes: await retireMachine(deps, ctx, row, body["removal_kind"] as RemovalKind) };
   };
+}
+
+/** 自分のマシンの登録を解除する書き込み。設定の案を受けるときのほかは、接続を切る要求も出す（登録の解除と、無くした PC の切り離しが使う） */
+export async function retireMachine(deps: Pick<MachineDeps, "connections" | "editors" | "log">, ctx: HandlerContext, row: MachineRow, kind: RemovalKind): Promise<readonly TransactItem[]> {
+  const writes = buildRetire(row, kind, ctx.clock.epochMs());
+  // 設定の案を受けるときは、まだ解除しないので切らない
+  if (isPlanning(ctx)) return writes;
+  await cutMachine(deps, ctx.db, row, ctx.clock.epochMs());
+  return writes;
+}
+
+/** 登録を解除するマシンの接続を切る。そのマシンのエディターと手元の Chrome への接続もすべて切り、つながっているフロントも切る（session-editor.md の「切るとき」） */
+export async function cutMachine(deps: Pick<MachineDeps, "connections" | "editors" | "log">, db: Db, row: MachineRow, nowMs: number): Promise<void> {
+  await cutConnection(deps, db, row.user_id as Id<"usr">, row.machine_id as Id<"mch">);
+  await closeLinks({ access: deps.editors, db, nowMs, log: deps.log }, row.machine_id, () => true, "machine");
 }
 
 async function cutConnection(deps: Pick<MachineDeps, "connections" | "log">, db: Db, owner: Id<"usr">, machineId: Id<"mch">): Promise<void> {

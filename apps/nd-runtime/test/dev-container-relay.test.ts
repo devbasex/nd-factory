@@ -3,25 +3,16 @@ import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
-import type { CollectResponse, ProjectDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
+import type { ProjectDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
+import type { DevContainerCommand } from "@nd-factory/contracts/runtime-channel/dev-containers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { collectDevCommand, collectUserCommand, type CollectResult, type RunAsUser } from "../src/collect.ts";
-import type { CommandRunner } from "../src/command.ts";
-import { createDevContainerRelay } from "../src/dev-container-relay.ts";
-import { type ProbeCache, scanDevContainers } from "../src/dev-containers.ts";
 import { hookSettingsText } from "../src/hook-settings.ts";
 import type { DevContainerChoice } from "../src/state.ts";
+import { API, type Box, devWorld, EMPTY, idOf, ME, WEB } from "./fixtures/dev-containers.ts";
 import { jsonlLine } from "./fixtures/sessions.ts";
 
 // 開発コンテナを作り直さずに、中の会話を集める部分（#793）。本物の docker は打たず、打ったコマンドと標準入力を見る
-
-const ME = 1000;
-const idOf = (n: number): string => n.toString(16).padStart(64, "0");
-const labels = (project: string): Record<string, string> => ({ "com.docker.compose.project": project, "com.docker.compose.service": "dev", "com.docker.compose.container-number": "1", "com.docker.compose.project.working_dir": "/home/me/web" });
-const PLACE_FILE = "/opt/nd-runtime/nd-doc.json";
-const EMPTY: CollectResult = { op: "collect", containers: [], sessions: [], statuses: [], reads: [] };
-
-type Box = { id: string; name: string; owner?: number; startedAt?: string; labels: Record<string, string> };
 
 let tmp: string;
 beforeEach(async () => {
@@ -32,38 +23,65 @@ afterEach(async () => {
   await rm(tmp, { recursive: true, force: true });
 });
 
-/** 偽の docker の上で動かす。`ran` に、持ち主を確かめた後に中で打ったもの（調べるコマンドを除く）を残す */
-function setup(boxes: Box[], choices: readonly DevContainerChoice[] = []) {
-  const world = { boxes, owner: ME, code: 0, answer: EMPTY as CollectResponse, ran: [] as { id: string; kind: "install" | "uninstall" | "collect" | "documents"; args: readonly string[]; input: string }[], recreated: [] as string[], problems: [] as string[] };
-  const docker: CommandRunner = async (args, opts) => {
-    const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
-    if (args[0] === "ps") return ok(world.boxes.map((b) => `${b.id}\n`).join(""));
-    if (args[0] === "context") return ok("unix:///var/run/docker.sock\n");
-    if (args[0] === "container") {
-      const line = (b: Box) => `${JSON.stringify({ id: b.id, name: `/${b.name}`, running: true, paused: false, started_at: b.startedAt ?? "t1", read_only: false, labels: b.labels })}\n`;
-      return ok(world.boxes.filter((b) => args.includes(b.id)).map(line).join(""));
-    }
-    const id = args.find((arg) => world.boxes.some((b) => b.id === arg))!;
-    if (args.includes("collect")) {
-      world.ran.push({ id, kind: "collect", args, input: String(opts?.input) });
-      return { ...ok(JSON.stringify(world.answer)), code: world.code };
-    }
-    if (!args.includes("--interactive")) return ok("claude\nv24.1.0 /usr/bin/node\nend\n");
-    world.ran.push({ id, kind: args.includes(PLACE_FILE) ? "documents" : opts?.input === "" ? "uninstall" : "install", args, input: String(opts?.input) });
-    return { ...ok(""), code: world.code };
-  };
-  const deps = { docker, uid: ME, collectorName: "nd-relay-collector", ownerOf: async (path: string) => (path === "/home/me/web" ? world.owner : 0) };
-  const relay = createDevContainerRelay({ ...deps, bundlePath: join(tmp, "nd-runtime.mjs"), choices, onRecreated: (id) => world.recreated.push(id), onProblem: (reason) => world.problems.push(reason) });
-  const cache: ProbeCache = new Map();
-  const scan = async () => (await scanDevContainers(deps, { added: new Set(), known: new Set(), collected: new Set() }, cache))!;
-  const pass = async () => await relay.apply(await scan(), new Set());
-  const want = (id: string, show: boolean) => relay.want([{ docker_container_id: id, show, requested_at: "2026-01-02T00:00:00.000Z" }]);
-  const ran = () => world.ran.map(({ id, kind }) => [id, kind]);
-  return { world, relay, scan, pass, want, ran };
-}
+const setup = (boxes: Box[], choices: readonly DevContainerChoice[] = []) => devWorld(tmp, boxes, choices);
 
-const WEB: Box = { id: idOf(1), name: "web-dev-1", labels: labels("web") };
-const API: Box = { id: idOf(2), name: "api-dev-1", labels: labels("api") };
+describe("nd ランタイムのコンテナが頼んだ、決まったコマンド", () => {
+  const NONE: ReadonlySet<string> = new Set();
+  const COLLECT: DevContainerCommand = { kind: "collect", request: { op: "collect", cursors: [], max_bytes: 1 } };
+  const MESSAGE: DevContainerCommand = { kind: "collect", request: { op: "message", container_id: "web", session_id: "w-1", message: { input_id: "inp_0190a0b0-0000-7000-8000-000000000001", text: "続けて" } } };
+  const CLEAR: DevContainerCommand = { kind: "collect", request: { op: "message", container_id: "web", session_id: "w-1", message: null } };
+
+  it("持ち主が表示を始めたコンテナにだけ打ち、やめた後は、置いたものを消すコマンドだけを打つ", async () => {
+    const at = setup([WEB, API]);
+    await at.pass();
+    expect(await at.relay.run(NONE, true, WEB.id, { kind: "install" })).toBeNull();
+    at.want(WEB.id, true);
+    await at.pass();
+    at.world.ran.length = 0;
+    expect(await at.relay.run(NONE, true, WEB.id, { kind: "install" })).toMatchObject({ code: 0 });
+    expect(await at.relay.run(NONE, true, WEB.id, COLLECT)).toMatchObject({ code: 0 });
+    expect(await at.relay.run(NONE, true, WEB.id, { kind: "uninstall" })).toBeNull();
+    for (const command of [{ kind: "install" }, { kind: "uninstall" }, COLLECT] satisfies DevContainerCommand[]) expect(await at.relay.run(NONE, true, API.id, command)).toBeNull();
+    expect(at.ran()).toEqual([[WEB.id, "install"], [WEB.id, "collect"]]);
+
+    at.want(WEB.id, false);
+    await at.pass();
+    at.world.ran.length = 0;
+    expect(await at.relay.run(NONE, true, WEB.id, COLLECT)).toBeNull();
+    expect(await at.relay.run(NONE, true, WEB.id, { kind: "uninstall" })).toMatchObject({ code: 0 });
+    expect(at.ran()).toEqual([[WEB.id, "uninstall"]]);
+  });
+
+  it("持ち主が送信を許していなければ会話へ何も置かず、今は自分のものと確かめられなければ何も打たない", async () => {
+    const at = setup([WEB]);
+    at.want(WEB.id, true);
+    await at.pass();
+    at.world.ran.length = 0;
+    expect(await at.relay.run(NONE, false, WEB.id, MESSAGE)).toBeNull();
+    expect(await at.relay.run(NONE, true, WEB.id, MESSAGE)).toMatchObject({ code: 0 });
+    // コンテナを起こしたフォルダが、ほかの人のものになった
+    at.world.owner = 0;
+    expect(await at.relay.run(NONE, true, WEB.id, COLLECT)).toBeNull();
+    expect(at.ran()).toEqual([[WEB.id, "collect"]]);
+  });
+
+  it("送信の許しを取り消した後も、置いてあった文の片付けは行う", async () => {
+    const at = setup([WEB]);
+    at.want(WEB.id, true);
+    await at.pass();
+    expect(await at.relay.run(NONE, false, WEB.id, CLEAR)).toMatchObject({ code: 0 });
+  });
+
+  it("nd ランタイムを起こし直した直後は、まだ調べていなくても、前に置いたコンテナを読める。置き直しは調べた後にだけ行う", async () => {
+    const before = setup([WEB]);
+    before.want(WEB.id, true);
+    await before.pass();
+    const at = setup([WEB, API], before.relay.choices());
+    expect(await at.relay.run(NONE, true, WEB.id, COLLECT)).toMatchObject({ code: 0 });
+    expect(await at.relay.run(NONE, true, WEB.id, { kind: "install" })).toBeNull();
+    expect(await at.relay.run(NONE, true, API.id, COLLECT)).toBeNull();
+  });
+});
 
 describe("置く・消す", () => {
   it("選んだコンテナにだけ 1 回置き、会話のコンテナの ID を返す。選ばなければ、中では何も動かさない", async () => {
@@ -94,10 +112,10 @@ describe("置く・消す", () => {
   it("調べた後に自分のものでなくなっていれば、置かずに失敗とし、次の回にやり直す", async () => {
     const at = setup([WEB]);
     at.want(WEB.id, true);
-    const before = await at.scan();
-    at.world.owner = 2000;
-    expect(await at.relay.apply(before, new Set())).toMatchObject([{ state: "install_failed" }]);
+    at.world.afterScan = () => (at.world.owner = 2000);
+    expect(await at.pass()).toMatchObject([{ state: "install_failed" }]);
     expect([at.ran(), at.world.problems]).toEqual([[], ["install_failed"]]);
+    at.world.afterScan = () => undefined;
     at.world.owner = ME;
     expect(await at.pass()).toMatchObject([{ state: "shown" }]);
   });
@@ -156,7 +174,7 @@ describe("ラベルで表示する（#794）", () => {
     expect([...at.ran(), ...again.ran()].filter(([, kind]) => kind === "install")).toHaveLength(1);
   });
 
-  it("選びの記録を失っていても、画面でやめたコンテナには置かない", async () => {
+  it("選びの記録を失っていても、フロントでやめたコンテナには置かない", async () => {
     const at = setup([LABELED]);
     at.want(WEB.id, false);
     expect(await at.pass()).toMatchObject([{ state: "not_installed" }]);

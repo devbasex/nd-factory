@@ -30,7 +30,7 @@ describe("2 つのプロジェクトにある同じリポジトリ（#775）", (
       const session_id = started.item["session_id"] as Id<"ses">;
       expect((await w.read(me, "session_containers.list", {})).items).toContainEqual(expect.objectContaining({ session_id, project_id, repository: "acme/Web" }));
 
-      expect(await w.requestApproval({ container_id: session_id, repository: "acme/web", issue: 12, pr: null, step: "approve_design", what: "設計の方針", digest: "d".repeat(64), material: MATERIAL })).toBe("recorded");
+      expect(await w.requestApproval({ container_id: session_id, repository: "acme/web", issue: 12, pr: null, step: "approve_requirement", what: "絞り込みを作ってよいか", digest: "d".repeat(64), material: MATERIAL })).toBe("recorded");
       const approvals = (await w.read(me, "approvals.list", { project_ids: [project_id], state: "waiting" })).items;
       expect(approvals).toEqual([expect.objectContaining({ project_id, place: expect.objectContaining({ container_id: session_id }) })]);
     }

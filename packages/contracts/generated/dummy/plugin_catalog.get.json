@@ -1,0 +1,123 @@
+{
+"operation": "plugin_catalog.get",
+"normal": [
+{
+"ok": true,
+"item": {
+"repository": "acme/skills",
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"plugins": [
+{
+"path": "deploy",
+"name": "deploy-tools",
+"kind": "plugin",
+"contents": [
+{
+"kind": "hook",
+"name": "PreToolUse"
+},
+{
+"kind": "mcp_server",
+"name": "deploy-api"
+}
+],
+"secret_names": [
+"DEPLOY_TOKEN"
+],
+"mcp_hosts": [
+"mcp.example.com"
+],
+"problem": null
+},
+{
+"path": "skills/release-notes",
+"name": "release-notes",
+"kind": "skill",
+"contents": [
+{
+"kind": "skill",
+"name": "release-notes"
+}
+],
+"secret_names": [],
+"mcp_hosts": [],
+"problem": null
+}
+],
+"omitted": 0
+}
+}
+],
+"empty": {
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+"edge": [
+{
+"ok": true,
+"item": {
+"repository": "acme/skills",
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"plugins": [
+{
+"path": "",
+"name": null,
+"kind": null,
+"contents": [],
+"secret_names": [],
+"mcp_hosts": [],
+"problem": "plugin_invalid"
+}
+],
+"omitted": 1
+}
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "github_app_unconfigured"
+},
+{
+"ok": false,
+"status": 503,
+"reason": "github_rate_limited"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "plugin_invalid"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "plugin_too_large"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
+}

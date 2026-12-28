@@ -49,6 +49,10 @@ export type WakeClosed = {
   reason: WakeCloseReason;
   /** 握手が拒まれたときの HTTP の状態コード（401・409・426・429 など）。つながらなかった理由が回線なら無し */
   status?: number;
+  /** 回線の誤りの名前（`ECONNRESET` など）。誤りの文は、接続先が入るので持たない */
+  error?: string;
+  /** WebSocket の終了の番号。終了の知らせの無いまま切れたら 1006 */
+  closeCode?: number;
   /** 429 の `Retry-After`（秒） */
   retryAfterSeconds?: number;
 };
@@ -82,6 +86,9 @@ export function connectWake(ctx: ClientContext, onMessage: (type: SocketMessage[
   /** 送った ping の pong を待つタイマー。待っていなければ無し */
   let pongTimer: NodeJS.Timeout | undefined;
 
+  /** つながった後の回線の誤り。`ws` は知らせずに 1006 で閉じるので、下の接続から覚える */
+  let lineError: string | undefined;
+
   const finish = (info: Omit<WakeClosed, "everOpened">): void => {
     if (finished) return;
     finished = true;
@@ -112,6 +119,11 @@ export function connectWake(ctx: ClientContext, onMessage: (type: SocketMessage[
     if (finished) return;
     const socket = new WebSocket(state.socket_url, { headers, handshakeTimeout: HANDSHAKE_TIMEOUT_MS, maxPayload: MESSAGE_MAX_BYTES, followRedirects: false, perMessageDeflate: false });
     ws = socket;
+    socket.on("upgrade", ({ socket: line }) => {
+      line.on("error", (error) => {
+        lineError = errorName(error);
+      });
+    });
     // 握手が拒まれた（101 以外）。状態コードと Retry-After を知らせる
     socket.on("unexpected-response", (req, res) => {
       const retryAfter = Number(res.headers["retry-after"]);
@@ -144,8 +156,8 @@ export function connectWake(ctx: ClientContext, onMessage: (type: SocketMessage[
       const type = isBinary ? null : messageType(rawToString(data));
       if (type !== null) onMessage(type);
     });
-    socket.on("error", () => finish({ reason: "error" }));
-    socket.on("close", () => finish({ reason: "closed" }));
+    socket.on("error", (error) => finish({ reason: "error", error: errorName(error) }));
+    socket.on("close", (closeCode) => finish({ reason: "closed", closeCode, ...(lineError === undefined ? {} : { error: lineError }) }));
   })();
 
   return {
@@ -159,6 +171,11 @@ export function connectWake(ctx: ClientContext, onMessage: (type: SocketMessage[
       finish({ reason: "closed" });
     },
   };
+}
+
+/** 誤りの名前。コードがあればコード、無ければ種類の名前 */
+function errorName(error: Error): string {
+  return "code" in error && typeof error.code === "string" ? error.code : error.name;
 }
 
 function rawToString(data: RawData): string {

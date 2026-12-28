@@ -100,7 +100,7 @@ async function expectSwitched(page: Page, old: Release, next: Release): Promise<
   expect(await status(page, old.lazyChunk)).toBe(404);
 }
 
-// 画面の時計を進める。30 秒ごとに、裏の取得と install が進む間を実時間で少し空ける
+// フロントの時計を進める。30 秒ごとに、裏の取得と install が進む間を実時間で少し空ける
 async function pass(context: BrowserContext, seconds: number): Promise<void> {
   for (let left = seconds; left > 0; left -= 30) {
     await context.clock.fastForward(Math.min(left, 30) * 1000);
@@ -108,7 +108,7 @@ async function pass(context: BrowserContext, seconds: number): Promise<void> {
   }
 }
 
-test("操作していない画面は、反映から 5 分以内に、何も押さずに新しい版で開き直し、繰り返さない", async ({ context }) => {
+test("操作していないフロントは、反映から 5 分以内に、何も押さずに新しい版で開き直し、繰り返さない", async ({ context }) => {
   const [a, b] = versions as [Release, Release];
   await context.clock.install();
   const page = await openControlled(context);

@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
+import { developerMarkKind } from "../rows/audit.ts";
 import { sha256Hex, STOP_TEXT_MAX, uuid as uuidValue } from "../rows/common.ts";
-import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, PULL_TITLE_MAX, PULL_TITLES_MAX, relayMaterial, triageReason, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
+import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, approvalIssuer, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, PULL_TITLE_MAX, PULL_TITLES_MAX, relayMaterial, triageReason, triageState, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { containerId } from "../rows/local.ts";
-import { githubIssueRef, githubRepo } from "../values.ts";
+import { githubIssueRef, githubRepo, issueTracker } from "../values.ts";
 import { at, version } from "./fields.ts";
-import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
 import { pageItem, projectsItem } from "./paging.ts";
 import { APPROVAL_A, byProject, list, MACHINE, one, ORG_ACTIVE, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 
@@ -35,8 +36,16 @@ const waitingRow = {
   // 人が今答えればそのまま進むか（docs/nd-factory/detail/decisions.md の「人が今答えられるものだけを出す」）。待っていない依頼は偽。
   // 「承認待ち・問い合わせ」の一覧・ベル・通知は、真の行だけを出す
   answerable: z.boolean(),
+  // 依頼を出した者。API はいつも返し、行に値の無い前の依頼は null（推測で埋めない）。欄の無い前の応答も読めるよう、無いことも許す（#3178）
+  issuer: approvalIssuer.nullish(),
 };
-const approvalListRow = z.strictObject({ approval_id: idOf("apr"), gate: approvalGate, ...waitingRow });
+const approvalListRow = z.strictObject({
+  approval_id: idOf("apr"),
+  gate: approvalGate,
+  ...waitingRow,
+  // 人へ出る前に、先に捌いている者（期限の前だけ）。answerable が偽のわけのうち、これだけを見分ける。人へ出したものと、待っていない依頼は null
+  triaged_by: triageState.exclude(["human"]).nullable(),
+});
 type ApprovalListRow = z.infer<typeof approvalListRow>;
 
 // 一覧のアイテム。承認待ちの一覧は state に waiting を指して、プロジェクトごとに読む。
@@ -67,6 +76,8 @@ const approvalDetail = z.strictObject({
   approval_id: idOf("apr"),
   gate: approvalGate,
   ...waitingRow,
+  // 依頼のリポジトリのチケットの管理先。GitHub なら無い。フロントが、文の中の番号の行き先を決めるのに使う（#2359）
+  tracker: issueTracker.optional(),
   delivery: deliveryState.nullable(),
   // 答えを渡せなかった理由。文（delivery_text）は、マシンの持ち主本人にだけ返す
   delivery_reason: deliveryReason.nullable(),
@@ -107,12 +118,15 @@ const approvalDetail = z.strictObject({
       outcome: z.strictObject({ created: z.boolean(), reason: z.enum(["destination_unregistered", "visibility_widened"]).nullable() }).nullable(),
     })
     .nullable(),
+  // developer_mode は、手元の Chrome の開発者モードの印。回答した本人が読むときだけ返す。
   // option は `ndf ask` の質問の回答で選んだ選択肢の名前、step は検証依頼の「期待と違う」で違った手順の番号
   answer: z
-    .strictObject({ word: approvalWord, reason: text.nullable(), option: option.nullable(), step: verifyStepNumber.nullable(), answered_by_name: z.string().min(1).max(100), answered_at: at })
+    .strictObject({ word: approvalWord, reason: text.nullable(), option: option.nullable(), step: verifyStepNumber.nullable(), answered_by_name: z.string().min(1).max(100), answered_at: at, developer_mode: developerMarkKind.nullable() })
     .nullable(),
   // オーガナイザーが人へ出すときに付け直した取り次ぎの資料（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」）。付けていなければ null
   relay: relayMaterial.nullable(),
+  // 取り次ぎの資料を作った者。API はいつも返し、資料の無い依頼と、値の無い前の資料は null（推測で埋めない）。無いことも許すわけは issuer と同じ（#3178）
+  relay_by: triageState.exclude(["human"]).nullish(),
   // 人へ出た理由。escalated はオーガナイザーが人へ出した、timed_out はオーガナイザーが期限までに捌かなかった、no_organizer はオーガナイザーがいなかった。
   // オーガナイザー待ちの依頼と、欄の無い前の依頼は null
   triage_reason: triageReason.nullable(),
@@ -141,7 +155,7 @@ const PLACE = { machine_id: MACHINE, container_id: "dev-1-a1b2c3", repository: "
 // 開いた直後に末尾へ送られて、会話の上の操作のボタンが上の帯に半分隠れる（アクセシビリティの検査の target-size に当たる）
 const VERIFY_PLACE = { ...PLACE, container_id: "dev-2-d4e5f6" };
 const RELEASE_ID = `apr_${uuid(0xd062)}`;
-const approval = (id: string, gate: ApprovalListRow["gate"], over: Partial<ApprovalListRow>): ApprovalListRow => ({ approval_id: id, gate, ...waiting(over) });
+const approval = (id: string, gate: ApprovalListRow["gate"], over: Partial<ApprovalListRow>): ApprovalListRow => ({ approval_id: id, gate, triaged_by: null, ...waiting(over) });
 
 // 一覧では答えを待つのに、答えを送ると今の状態と食い違う見本の依頼。受付が終わった依頼と、資料が変わった依頼
 // （approvals.answer の拒む見本。確定待ちが、つながった後に今の状態と合うものだけ確定することを確かめる）
@@ -150,8 +164,11 @@ const APPROVAL_CLOSED = `apr_${uuid(0xd042)}`;
 const HELD_ID = `apr_${uuid(0xd0b2)}`;
 const HELD_PLACE = { ...PLACE, container_id: "dev-3-a7b8c9" };
 const APPROVAL_CHANGED = `apr_${uuid(0xd052)}`;
+// 要求の承認の、初回と取り直し
+const REQUIREMENT_ID = `apr_${uuid(0xd0c2)}`;
+const REQUIREMENT_AGAIN_ID = `apr_${uuid(0xd0d2)}`;
 
-// 待ち始めた時刻は、API の返す順にせず混ぜる。画面が古い順に並べ直すことを確かめられるようにする
+// 待ち始めた時刻は、API の返す順にせず混ぜる。フロントが古い順に並べ直すことを確かめられるようにする
 const APPROVALS: ApprovalListRow[] = [
   approval(APPROVAL_A, "design", {
     title: "ログイン画面の設計の承認",
@@ -172,8 +189,10 @@ const APPROVALS: ApprovalListRow[] = [
   approval(`apr_${uuid(0xd092)}`, "verify", { project_id: PROJECT_B, issues: ["acme/api#123"], title: "本物の SSO の設定で、セッションから AWS にログインできること", estimate: "約 5 分。動いているセッションには影響しない", waiting_since: "2026-01-02T02:55:00.000Z", place: VERIFY_PLACE }),
   approval(APPROVAL_CLOSED, "design", { title: "受付の終わった依頼の確認", waiting_since: "2026-01-02T01:40:00.000Z" }),
   approval(APPROVAL_CHANGED, "design", { title: "資料の変わった依頼の確認", waiting_since: "2026-01-02T01:50:00.000Z" }),
-  // ワーカーが出し、オーガナイザーが先に捌いている質問（#1385）。人が今答えられないので、画面は並べない
-  approval(HELD_ID, "ask", { project_id: PROJECT_B, issues: ["acme/api#40"], title: "オーガナイザーが捌いている質問", waiting_since: "2026-01-02T02:58:00.000Z", place: HELD_PLACE, answerable: false }),
+  approval(REQUIREMENT_ID, "requirement", { title: "請求の一覧の絞り込みを作ってよいか", issues: ["acme/web#18"], waiting_since: "2026-01-02T02:10:00.000Z" }),
+  approval(REQUIREMENT_AGAIN_ID, "requirement", { title: "請求の CSV の書き出しを作ってよいか", issues: ["acme/web#19"], waiting_since: "2026-01-02T02:20:00.000Z" }),
+  // ワーカーが出し、オーガナイザーが先に捌いている質問（#1385）。人が今答えられないので、フロントは並べない
+  approval(HELD_ID, "ask", { project_id: PROJECT_B, issues: ["acme/api#40"], title: "オーガナイザーが捌いている質問", waiting_since: "2026-01-02T02:58:00.000Z", place: HELD_PLACE, answerable: false, issuer: "worker", triaged_by: "organizer" }),
 ];
 
 const longest = { title: "t".repeat(200), issues: Array.from({ length: 20 }, (_, i) => `acme/web#${i + 1}`) };
@@ -206,6 +225,9 @@ const MATERIAL: ApprovalMaterial = {
   truncated: [],
 };
 
+const DESIGN_COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const designFile = (path: string) => ({ path, url: `https://github.com/acme/web/blob/${DESIGN_COMMIT}/${path}` });
+
 const DESIGN: ApprovalDetail = {
   approval_id: APPROVAL_A,
   gate: "design",
@@ -216,13 +238,73 @@ const DESIGN: ApprovalDetail = {
   can_answer: true,
   cannot_answer_reason: null,
   material_digest: DIGEST,
-  material: MATERIAL,
+  // 先に作った設計書とモック（#2697）
+  material: {
+    ...MATERIAL,
+    designs: [
+      {
+        state: "known",
+        issue: 12,
+        pr: 34,
+        title: "サインインを作る",
+        chapters: [{ ...designFile("docs/design.md"), chapter: "サインイン", change: "サインインを外部の IdP に任せると決めた" }],
+        mocks: [
+          { ...designFile("docs/mock/login-pc.png"), screen: "ログイン・PC" },
+          { ...designFile("docs/mock/login-phone.png"), screen: "ログイン・スマートフォン" },
+        ],
+        changes: [],
+      },
+    ],
+  },
   pull_request: null,
   pull_titles: [],
   issue_request: null,
   answer: null,
   relay: null,
   triage_reason: null,
+};
+
+// 要求の承認（#1960）。初回は、前に承認した受け入れ条件を持たない
+const REQUIREMENT: ApprovalDetail = {
+  ...DESIGN,
+  approval_id: REQUIREMENT_ID,
+  gate: "requirement",
+  title: "請求の一覧の絞り込みを作ってよいか",
+  issues: ["acme/web#18"],
+  organizer_id: null,
+  organizer_title: null,
+  waiting_since: "2026-01-02T02:10:00.000Z",
+  material: {
+    ...MATERIAL,
+    summary: null,
+    design_review: null,
+    diff: null,
+    recommendation: "承認してよい。どの条件もテストで確かめられる",
+    purpose: "請求が増え、目当ての月の請求を探すのに時間がかかっている",
+    acceptance_criteria: ["月を選ぶと、その月の請求だけが並ぶ", "選んだ月が URL に残り、開き直しても同じ一覧が出る"],
+    unchanged: ["請求の並び順", "請求の一覧を見られる人"],
+    decisions: [{ decide: "月をどう選ぶか", recommendation: "一覧の上に月の選択欄を置く", reason: "操作が 1 回で済み、スマートフォンでも押しやすい" }],
+  },
+};
+
+// 承認の後に受け入れ条件の意味が変わり、取り直すもの。条件を 1 つ変え、1 つ足し、1 つ消した
+const REQUIREMENT_AGAIN: ApprovalDetail = {
+  ...REQUIREMENT,
+  approval_id: REQUIREMENT_AGAIN_ID,
+  title: "請求の CSV の書き出しを作ってよいか",
+  issues: ["acme/web#19"],
+  waiting_since: "2026-01-02T02:20:00.000Z",
+  material: {
+    ...MATERIAL,
+    summary: null,
+    design_review: null,
+    diff: null,
+    purpose: "請求を会計のソフトへ手で写している",
+    acceptance_criteria: ["請求の一覧を CSV で書き出せる", "1 回に 1,000 件まで書き出せる", "書き出した人と時刻が操作の記録に残る"],
+    unchanged: ["請求の一覧の並び"],
+    decisions: [],
+    approved_criteria: ["請求の一覧を CSV で書き出せる", "1 回に 100 件まで書き出せる", "書き出しの終わりをメールで知らせる"],
+  },
 };
 
 const MERGE: ApprovalDetail = {
@@ -290,6 +372,40 @@ const ISSUE_REQUEST: ApprovalDetail = {
   },
 };
 
+// リリースに入る Issue ごとの設計書とモック（#3096）。まだ見ていない設計・承認の後に変わった・承認した設計のまま・見るものなし・取得できなかった、を 1 件ずつ持つ
+const apiFile = (path: string, commit = HEAD) => ({ path, url: `https://github.com/acme/api/blob/${commit}/${path}` });
+const INVOICE_DESIGN = { pull: "https://github.com/acme/api/pull/31", commit: DESIGN_COMMIT };
+const RELEASE_DESIGNS: NonNullable<ApprovalMaterial["designs"]> = [
+  {
+    state: "known",
+    issue: 34,
+    pr: 36,
+    title: "請求の一覧を月で絞り込めるようにする",
+    chapters: [{ ...apiFile("docs/invoices.md"), chapter: "月の絞り込み", change: "選んだ月を URL に残し、開き直しても同じ一覧にすると書いた" }],
+    mocks: [
+      { ...apiFile("docs/mock/invoices-pc.png"), screen: "請求の一覧・PC" },
+      { ...apiFile("docs/mock/invoices-phone.png"), screen: "請求の一覧・スマートフォン" },
+    ],
+    changes: [],
+  },
+  {
+    state: "known",
+    issue: 30,
+    pr: 37,
+    title: "請求の CSV に月の列を足す",
+    approved: INVOICE_DESIGN,
+    chapters: [],
+    mocks: [],
+    changes: [
+      { ...apiFile("docs/csv.md"), removed: false, diff: ["--- a/docs/csv.md", "+++ b/docs/csv.md", "@@ -4 +4 @@", "-列は請求番号と金額だけにする", "+列は請求番号・月・金額にする"].join("\n") },
+      { ...apiFile("docs/mock/csv-pc.png"), removed: false, diff: "Binary files a/docs/mock/csv-pc.png and b/docs/mock/csv-pc.png differ" },
+    ],
+  },
+  { state: "none", issue: 28, pr: 38, title: "請求の検索に件数を出す", approved: INVOICE_DESIGN, detail: "承認した設計から変わった所は無い" },
+  { state: "none", issue: 40, pr: 41, title: "保存のボタンが 2 回押せる不具合を直す", detail: "設計書に書いてある動きへ戻す直しのため" },
+  { state: "unavailable", issue: 42, pr: 43, title: "通知の文を短くする", reason: "設計書とモックを整えた記録が無い" },
+];
+
 const RELEASE: ApprovalDetail = {
   ...DESIGN,
   approval_id: RELEASE_ID,
@@ -310,6 +426,7 @@ const RELEASE: ApprovalDetail = {
     level_reason: { state: "known", text: "機能の追加に当たる" },
     included_pulls: { state: "known", items: [{ number: 36, title: "請求の一覧を月で絞り込めるようにする" }] },
     rollback: { state: "unavailable", reason: "判断の回答に書かれていなかった" },
+    designs: RELEASE_DESIGNS,
   },
 };
 
@@ -332,7 +449,7 @@ const RELEASE_PULL: ApprovalDetail = {
       head: HEAD,
       into: "承認すると main へマージし、本番へ反映され得る",
       deploys_checked: ["検証環境で確かめた結果は無い（理由は risks）"],
-      // 同じ文の危険は、画面で 1 行と件数にまとめる
+      // 同じ文の危険は、フロントで 1 行と件数にまとめる
       risks: ["#36: 検証環境のデプロイの記録が無い", "#37: 検証環境のデプロイの記録が無い", "#38: 検証環境のデプロイの記録が無い"],
       reask: null,
     },
@@ -424,6 +541,8 @@ const RELAYED: ApprovalDetail = {
   title: "検証環境の e2e の場所",
   waiting_since: "2026-01-02T02:58:00.000Z",
   triage_reason: "escalated",
+  issuer: "worker",
+  relay_by: "organizer",
   relay: {
     language: "ja",
     title: "e2e を流す検証環境を、今月だけ足してよいか",
@@ -444,7 +563,7 @@ const RELAYED: ApprovalDetail = {
 
 // 一覧の見本のほかの依頼。ダミーの 1 件の読み出しは先頭を返すので、答えた後の見本のためだけに持つ
 const OTHER: ApprovalDetail = { ...DESIGN, approval_id: `apr_${uuid(0xd012)}`, gate: "other" };
-const APPROVAL_DETAILS = [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, ASK, RELEASE_PULL, VERIFY, OTHER];
+const APPROVAL_DETAILS = [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, ASK, RELEASE_PULL, VERIFY, REQUIREMENT, REQUIREMENT_AGAIN, OTHER];
 
 type AnswerWord = z.infer<typeof APPROVAL_FIELDS>["answer"];
 const ANSWER_WORDS: readonly AnswerWord[] = ["approved", "request_changes", "rejected", "reply", "as_expected", "different", "cannot"];
@@ -459,7 +578,7 @@ const answered = (d: ApprovalDetail, word: AnswerWord): ApprovalDetail => ({
   // 起票の依頼の答えは、NDF へ渡さない
   delivery: d.gate === "issue_request" ? null : "pending",
   issue_request: d.issue_request === null ? null : { ...d.issue_request, outcome: { created: word === "approved", reason: null } },
-  answer: { word, reason: ANSWER_REASONS[word] ?? null, option: word === "reply" ? "足さない" : null, step: word === "different" ? 1 : null, answered_by_name: "acme", answered_at: ANSWERED_AT },
+  answer: { word, reason: ANSWER_REASONS[word] ?? null, option: word === "reply" ? "足さない" : null, step: word === "different" ? 1 : null, answered_by_name: "acme", answered_at: ANSWERED_AT, developer_mode: null },
 });
 
 // 長い本文の見本。英数字を長く続けると、生成の秘密の形の照らしが遅くなるので、日本語の文字にする。
@@ -496,12 +615,12 @@ export const DECISION_OPERATIONS = [
     result: okItem(approvalDetail),
     targetId: "approval_id",
     examples: {
-      normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE), one(RELEASE), one(ASK), one(RELEASE_PULL), one(VERIFY), one(RELAYED)],
+      normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE), one(RELEASE), one(ASK), one(RELEASE_PULL), one(VERIFY), one(REQUIREMENT), one(REQUIREMENT_AGAIN), one(RELAYED)],
       edge: [one({ ...DESIGN, title: "t".repeat(200), can_answer: false, cannot_answer_reason: "not_owner", material: { ...MATERIAL, summary: longText, design_review: { skipped: "設計のレビューをせずに承認へ進んだ", rounds: null, findings: [] }, truncated: ["diff"] } })],
       after: Object.fromEntries(ANSWER_WORDS.map((word) => [`approvals.answer.${word}`, APPROVAL_DETAILS.map((d) => one(answered(d, word)))])),
     },
   }),
-  human("approvals.answer", ["F12"], "approvals.get", IDEMPOTENT, {
+  human("approvals.answer", ["F12"], "approvals.get", { ...IDEMPOTENT, ...missionClosed("/approvals?item=approval:{approval_id}") }, {
     fields: APPROVAL_FIELDS,
     item: itemWith(APPROVAL_FIELDS, { approval_id: idOf("apr"), version, material_digest: sha256Hex, idempotency_key: uuidValue }),
     sameTarget: ["approval_id"],

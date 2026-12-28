@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { compareContract, mainNdfContractCheck } from "../checks/src/ndf-contract-check.ts";
-import { ARGS_PATH, CONTRACT_DIR, ContractFetchError, type ContractFiles, fetchContract, MATERIAL_PATH, PIN_KEY, RESULT_PATH, VERSION_SOURCES, versionIn } from "../checks/src/ndf-contract-fetch.ts";
+import { ARGS_PATH, CONTRACT_DIR, ContractFetchError, type ContractFiles, fetchContract, LOCAL_ENV_SAMPLES, MATERIAL_PATH, PIN_KEY, RESULT_PATH, VERSION_SOURCES, versionIn } from "../checks/src/ndf-contract-fetch.ts";
 
 type Json = Record<string, unknown>;
 
@@ -79,6 +79,17 @@ function writeVersions(repo: string, versions: Versions): void {
   }
 }
 
+/** 環境定義の見本。固定の点の NDF（12.20.4）の Web の見本と同じ項目を持つ */
+const SAMPLE = JSON.stringify({
+  version: 1,
+  open: "web",
+  services: {
+    web: { image: "node:24-slim", command: ["sh", "-c", "npm install && exec npm run dev"], port: 3000, code: "/app", caches: { modules: "/app/node_modules" }, env: { PGHOST: "db" }, memory_mb: 1024, needs: ["db"] },
+    db: { image: "postgres:17", port: 5432, env: { POSTGRES_PASSWORD: "example" }, volumes: { data: "/var/lib/postgresql/data" } },
+  },
+});
+const SAMPLES: ContractFiles["samples"] = Object.fromEntries(LOCAL_ENV_SAMPLES.map((path) => [path, SAMPLE]));
+
 type Upstream = { url: string; fixed: string; tip: string; repo: string };
 
 /**
@@ -90,6 +101,10 @@ function makeUpstream(fixed: Record<string, Json>, tip: Record<string, Json>, fi
   git(repo, ["init", "-q", "-b", "main"]);
   writeContract(repo, fixed);
   writeVersions(repo, fixedVersions);
+  for (const path of LOCAL_ENV_SAMPLES) {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), SAMPLE);
+  }
   git(repo, ["add", "-A"]);
   git(repo, ["commit", "-q", "-m", "fixed"]);
   const fixedCommit = git(repo, ["rev-parse", "HEAD"]);
@@ -123,7 +138,7 @@ function capture(): { out: string[]; err: string[] } {
 }
 
 /** 食い違いの番号と id */
-const compared = (json: Record<string, unknown>, versions: Versions = VERSIONS) => compareContract({ commit: "c".repeat(40), json, versions }).map((f) => `${f.check} ${f.id ?? ""}`);
+const compared = (json: Record<string, unknown>, versions: Versions = VERSIONS, samples = SAMPLES) => compareContract({ commit: "c".repeat(40), json, versions, samples }).map((f) => `${f.check} ${f.id ?? ""}`);
 
 describe("compareContract", () => {
   it("固定の点の契約と食い違わない", () => {
@@ -131,10 +146,17 @@ describe("compareContract", () => {
   });
 
   it("1: 打つ引数がスキーマから消えるか、値の形が変わると、打つものごとに食い違う", () => {
-    expect(compared(contract((args) => delete args["--detach"]))).toEqual(["1 approve", "1 reject"]);
+    expect(compared(contract((args) => delete args["--detach"]))).toEqual(["1 approve", "1 reject", "1 run_once"]);
     expect(compared(contract((args) => delete args["--status"]))).toEqual(["1 status"]);
     expect(compared(contract((args) => void (args["--reject"] = { type: "boolean" })))).toEqual(["1 reject"]);
     expect(compared(contract((args) => void (args["--reject"] = { type: "string", enum: ["no"] })))).toEqual(["1 reject"]);
+  });
+
+  it("1: Issue の番号は、整数でも文字列でも通り、ほかの型なら食い違う", () => {
+    const issuesOf = (type: string) => contract((args) => void ((args.issues as Json).items = { type }));
+    expect(compared(issuesOf("integer"))).toEqual([]);
+    expect(compared(issuesOf("string"))).toEqual([]);
+    expect(compared(issuesOf("object"))).toEqual(["1 approve", "1 reject", "1 run_once"]);
   });
 
   it("2: 読む項目がスキーマから消えると食い違う", () => {
@@ -171,6 +193,12 @@ describe("compareContract", () => {
   it("契約のファイルの形が読めなければ、食い違いにする", () => {
     expect(compared({ [ARGS_PATH]: {}, [RESULT_PATH]: null })).toEqual(["1 ", "2 "]);
   });
+
+  it("6: 環境定義の見本が無いか、受けない項目を持てば食い違う（#2903）", () => {
+    const [web = "", expo = "", flutter = ""] = LOCAL_ENV_SAMPLES;
+    const unknown = JSON.stringify({ ...JSON.parse(SAMPLE), networks: {} });
+    expect(compared(contract(), VERSIONS, { [web]: unknown, [expo]: null, [flutter]: "{" })).toEqual(["6 networks", "6 ", "6 "]);
+  });
 });
 
 describe("fetchContract", () => {
@@ -178,8 +206,8 @@ describe("fetchContract", () => {
 
   it("固定の点と既定の枝の先端の契約と、形の版を読む", async () => {
     const up = makeUpstream(contract(), contract(addResult), VERSIONS, { run: 1, supervisor: null });
-    expect(await fetchContract({ kind: "fixed", commit: up.fixed }, up.url, work())).toEqual({ commit: up.fixed, json: contract(), versions: VERSIONS });
-    expect(await fetchContract({ kind: "tip" }, up.url, work())).toEqual({ commit: up.tip, json: contract(addResult), versions: { run: 1, supervisor: null } });
+    expect(await fetchContract({ kind: "fixed", commit: up.fixed }, up.url, work())).toEqual({ commit: up.fixed, json: contract(), versions: VERSIONS, samples: SAMPLES });
+    expect(await fetchContract({ kind: "tip" }, up.url, work())).toEqual({ commit: up.tip, json: contract(addResult), versions: { run: 1, supervisor: null }, samples: SAMPLES });
   });
 
   it("契約のファイルが無い・JSON でない・固定の点がコミットの形でないと ContractFetchError", async () => {
@@ -206,23 +234,16 @@ describe("mainNdfContractCheck", () => {
     const up = makeUpstream(contract(), contract());
     const result = await run(up.url, up.fixed);
     expect(result.code).toBe(0);
-    expect(result.out).toBe(`read: fixed ${up.fixed}\nread: tip ${up.tip}\nchecked: fixed ${up.fixed} 1-5\nchecked: tip ${up.tip} 1-5\n`);
+    expect(result.out).toBe(`read: fixed ${up.fixed}\nread: tip ${up.tip}\nchecked: fixed ${up.fixed} 1-6\nchecked: tip ${up.tip} 1-6\n`);
     expect(result.summary.startsWith("# 前の手順の要約\n")).toBe(true);
     expect(result.summary).toContain("食い違いの行は無い");
   });
 
-  // 上流の作成と照合は本物の git を 1 回ずつ打つ。2 つを 1 件にまとめると、混んだ CI で時間の上限を超えたので分ける
-  it("固定の点で食い違えば 1", async () => {
-    const fixed = makeUpstream(contract(addResult), contract());
+  it("固定の点で食い違うか、固定の点の NDF が読めない形の版を返せば 1（#1608）", async () => {
+    const fixed = makeUpstream(contract(addResult), contract(), { run: 1, supervisor: 3 });
     const failed = await run(fixed.url, fixed.fixed);
     expect(failed.code).toBe(1);
     expect(failed.out).toContain(`mismatch: fixed 3 ${CONTRACT_DIR}/${RESULT_PATH} paused:`);
-  });
-
-  it("固定の点の NDF が読めない形の版を返せば 1（#1608）", async () => {
-    const up = makeUpstream(contract(), contract(), { run: 1, supervisor: 3 });
-    const failed = await run(up.url, up.fixed);
-    expect(failed.code).toBe(1);
     expect(failed.out).toContain(`mismatch: fixed 5 ${VERSION_SOURCES.supervisor.path} supervisor: 読めない形の版 3 を返す`);
   });
 

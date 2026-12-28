@@ -22,7 +22,7 @@ import { useVisibleReload } from "./shared/visible-reload.ts";
 // 開発コンテナは、会話の表示を選び、PC で送信と回答を許したら「ndfコンテナ」に出す。ほかは「その他のコンテナ」に出し、表示だけのものには次にすることを添える。
 // PC が自分のものと確かめたコンテナだけが届く。
 // 外したコンテナがあることは分からないので、件数を出さず、PC で打つコマンドを案内する。
-// 画面からの送信と回答（#794）は、PC で許す。ここからは許せない。
+// フロントからの送信と回答（#794）は、PC で許す。ここからは許せない。
 // 会話の表示を始める・やめる（#793）は、押した後に PC が済ませるまで「準備しています」と出し、短い間隔で読み直す
 
 type DevContainerList = ListRow<"dev_containers.list">;
@@ -75,7 +75,7 @@ function isChosen(container: DevContainer, machine: Machine): boolean {
 
 /**
  * 会話の置き場と開発コンテナを、「ndfコンテナ」と「その他のコンテナ」に分ける。
- * 「ndfコンテナ」は、画面から送信と回答もできるものだけにする（#956）。表示を選んでも PC で許していなければ、表示のみとして「その他のコンテナ」に出す。
+ * 「ndfコンテナ」は、フロントから送信と回答もできるものだけにする（#956）。表示を選んでも PC で許していなければ、表示のみとして「その他のコンテナ」に出す。
  * 「その他のコンテナ」のコンテナの会話の置き場は、「ndfコンテナ」に出さない。
  * 一覧に無いコンテナの置き場（一覧が届かない古い nd ランタイム・つながらずに開いたとき）は、どこにも出なくならないよう「ndfコンテナ」に残す
  */
@@ -100,7 +100,7 @@ export function splitContainers(
 export function useDevContainers(client: RouteClient<"R19">, io: ScreenIo, machineId: string | null): DevContainersRead {
   const spec = useMemo(
     (): ReadSpec<"R19", DevContainerList | null> => ({
-      // マシンが無い間は、画面の一覧と同じ読み出しで置き換える（中身は使わない）
+      // マシンが無い間は、フロントの一覧と同じ読み出しで置き換える（中身は使わない）
       reads: machineId === null ? [{ op: "machines.list", item: {}, pages: "all" }] : [{ op: "dev_containers.list", item: { machine_id: machineId } }],
       offline: "unreadable",
       returnTo: routePath("R19"),
@@ -170,7 +170,7 @@ function chosenStateText(t: Translator, container: DevContainer, conversations: 
   return count === null ? t(STATE_KEYS.shown) : count === 0 ? t("settings.machines.devContainers.shownNone") : t("settings.machines.devContainers.shownCount", { count });
 }
 
-// 画面から表示を終了できるか。前の手順で設置したもの（会話のコンテナの ID が無い）はやめられない
+// フロントから表示を終了できるか。前の手順で設置したもの（会話のコンテナの ID が無い）はやめられない
 const canHide = (container: DevContainer): boolean => !container.requested && (container.container_id !== undefined || container.state === "install_failed");
 
 // 会話の表示を終える。終えられないコンテナには出さない

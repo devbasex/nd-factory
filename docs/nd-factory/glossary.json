@@ -74,14 +74,14 @@
     {
       "term": "アカウント",
       "context": "identity",
-      "meaning": "設定の 4 つの区分（アカウント・所有PC・チーム・ndf設定）の 1 つで、本人に 1 回設定すれば、どの PC からも使えるもの（一般・サインイン方法・通知・シークレットなど）を置く所（R14 `/me`）。Claude や GitHub のアカウントとは別のもので、そちらは「Claude アカウント」「GitHub のアカウント」と書く",
-      "source": "docs/nd-factory/detail/web-screens.md"
+      "meaning": "設定の 5 つの区分（アカウント・所有PC・プロジェクト・チーム・ndf設定）の 1 つで、本人に 1 回設定すれば、どの PC からも使えるもの（一般・サインイン方法・通知・シークレットなど）を置く所（R14 `/me`）。Claude や GitHub のアカウントとは別のもので、そちらは「Claude アカウント」「GitHub のアカウント」と書く",
+      "source": "docs/nd-factory/detail/web-settings.md"
     },
     {
       "term": "所有PC",
       "context": "local",
-      "meaning": "設定の 4 つの区分（アカウント・所有PC・チーム・ndf設定）の 1 つで、自分が登録した PC（手元のマシン）を選び、登録・動作環境・登録の解除を行う所。PC はチームでなく本人に結ぶので、チームの区分に置かない。設計の文書では「自分のマシン」とも書く",
-      "source": "docs/nd-factory/detail/web-screens.md"
+      "meaning": "設定の 5 つの区分（アカウント・所有PC・プロジェクト・チーム・ndf設定）の 1 つで、自分が登録した PC（手元のマシン）を選び、登録・動作環境・登録の解除を行う所。PC はチームでなく本人に結ぶので、チームの区分に置かない。設計の文書では「自分のマシン」とも書く",
+      "source": "docs/nd-factory/detail/web-settings.md"
     },
     {
       "term": "NDF の結果 JSON",
@@ -100,7 +100,7 @@
       "identifier": "primary_repository",
       "context": "project",
       "meaning": "チームの中で、リポジトリをメイン（主リポジトリ）にしているプロジェクトを指す行。同時に届いた作成と移しの受け入れを 1 つずつ通し、同じメインのプロジェクトを 2 つ作らせない。主の正本はリポジトリの行が持つ",
-      "source": "docs/nd-factory/detail/users-and-teams.md"
+      "source": "docs/nd-factory/detail/projects.md"
     },
     {
       "term": "プロジェクトの割り当て",
@@ -116,7 +116,7 @@
       "deprecated": [
         "プロジェクトを閉じる"
       ],
-      "source": "docs/nd-factory/detail/users-and-teams.md"
+      "source": "docs/nd-factory/detail/projects.md"
     },
     {
       "term": "委任",
@@ -151,7 +151,7 @@
     {
       "term": "承認の依頼",
       "context": "judgment",
-      "meaning": "ndf run が承認の工程（設計・本番へのマージ）で止まったときと、オーガナイザーが起票を頼んだときに、人の承認を求めるもの",
+      "meaning": "ndf run が承認の工程（要求・設計・本番へのマージ）で止まったときと、オーガナイザーが起票を頼んだときに、人の承認を求めるもの",
       "source": "docs/nd-factory/design.md"
     },
     {
@@ -175,7 +175,7 @@
     {
       "term": "決まった形の答え",
       "context": "judgment",
-      "meaning": "スーパーバイザーが待つ Issue とリリースの PR の承認への答えを、文でなく、承認の対象とフロントが見せた承認資料の先頭のコミットを持つコマンド（`ndf supervisor --approve`・`--reject`）で渡すもの。NDF は判断の AI を通さずに今の待ちと突き合わせる",
+      "meaning": "スーパーバイザーが待つ Issue・リリースの PR・PR を作らないリリースの承認への答えを、文でなく、承認の対象とフロントが見せた承認資料の先頭のコミットを持つコマンド（`ndf supervisor --approve`・`--reject`）で渡すもの。NDF は判断の AI を通さずに今の待ちと突き合わせる",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
@@ -187,30 +187,30 @@
     {
       "term": "通知",
       "context": "notice",
-      "meaning": "人の答えを待つ依頼（承認・質問・検証依頼）が「承認待ち・問い合わせ」に新しく出たことを、利用者へ届けるもの。通知先へ送り、フロントに並ぶ。前の版が作った「終わった」「止まった」の通知は、フロントで読めるが送らない",
+      "meaning": "人の答えを待つ依頼（承認・質問・検証依頼）が「承認待ち・問い合わせ」に新しく出たことを、利用者へ届けるもの。通知先へ送り、フロントに並ぶ。例外として、所有PC のストレージの通知も通知先へ送るが、「承認待ち・問い合わせ」には並べない。前の版が作った「終わった」「止まった」の通知は、フロントで読めるが送らない",
       "source": "docs/nd-factory/design.md"
     },
     {
       "term": "依頼の題",
       "context": "notice",
-      "meaning": "承認・質問・検証依頼の依頼が持つ、何を求めるかの 1 行（NDF の文）。「承認待ち・問い合わせ」の行の題で、Web Push の通知の題（「承認: 依頼の題」）には「詳しい内容を表示する」を入れた通知先でだけ載せる",
+      "meaning": "承認・質問・検証依頼の依頼が持つ、何を求めるかの 1 行（NDF の文）。「承認待ち・問い合わせ」の行の題で、Web Push の通知の題（「承認: 依頼の題」）にも載せる。ndf-home のリポジトリの依頼では載せない",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
       "term": "承認の行",
       "context": "notice",
       "meaning": "nd ランタイムがセッションのコンテナから読み、「承認待ち・問い合わせ」へ送る依頼 1 件（`ndf run` の承認・計画の行・`ndf ask` の質問・検証依頼）。コンテナの中では `nd-approvals` で 1 行ずつ見られ、同じ Issue か同じ digest の行が 2 つ以上あれば「重なり」の印が付く",
-      "source": "docs/nd-factory/detail/session-containers.md"
+      "source": "docs/nd-factory/detail/session-claude.md"
     },
     {
       "term": "承認待ち・問い合わせ",
       "context": "notice",
-      "meaning": "自分の答えを待つもの（承認・質問・ツールの許可・ブラウザーでの承認・失敗・再ログイン）を、すべてのセッションとプロジェクトから集め、その場で答えるページ。どの幅でも入口は 1 つだけで（640 px 以上は左ペインの上、未満はヘッダー）、印はベル、件数を添える",
+      "meaning": "自分の答えを待つもの（承認・質問・ターミナルでの選択・ブラウザーでの承認・失敗・再ログイン）を、すべてのセッションとプロジェクトから集め、その場で答えるページ。どの幅でも入口はヘッダーの 1 つだけで、印はベル、件数を添える",
       "deprecated": [
         "対応待ち",
         "対応待ちの一覧"
       ],
-      "source": "docs/nd-factory/detail/web-routes.md"
+      "source": "docs/nd-factory/detail/web-navigation.md"
     },
     {
       "term": "受け持つ者がいる失敗",
@@ -240,12 +240,6 @@
       "context": "notice",
       "meaning": "通知の文に載せる、プロジェクトの名前と課題の題と、承認の通知では承認資料の変わる動作の 1 文。通知先ごとに、本人が「詳しい内容を表示する」を入れたときだけ載せる。既定は載せない",
       "source": "docs/nd-factory/detail/decisions.md"
-    },
-    {
-      "term": "進行テーブルの DB",
-      "context": "execution",
-      "meaning": "NDF 11 の進行テーブルを置く前提で用意した PostgreSQL。プロジェクトごとに分ける。ndf run は使わず、使い方は NDF が記録を DB に置く形が決まった後に決める",
-      "source": "docs/nd-factory/design.md"
     },
     {
       "term": "サービスのテーブル",
@@ -300,12 +294,6 @@
       "context": "judgment",
       "meaning": "確定した答えを、ランナーが ndf run の --approve か --reject で NDF へ渡し終えるまでの流れ。状態は未渡し・渡し中・届いた・失敗。起票の依頼の答えは対象外",
       "source": "docs/nd-factory/detail/decisions.md"
-    },
-    {
-      "term": "資格情報の差し替え",
-      "context": "platform",
-      "meaning": "進行テーブルの DB の役割のパスワードを新しい値へ替え、古い値での接続を断つこと。プロジェクトの差し替えの番号で順を決める",
-      "source": "docs/nd-factory/detail/database.md"
     },
     {
       "term": "AI のオーガナイザー",
@@ -373,7 +361,7 @@
     {
       "term": "保留の件",
       "context": "platform",
-      "meaning": "送らないと決まり、サーバーから結果を受けていない操作。利用者が破棄を確認するまで端末に暗号化して残す",
+      "meaning": "送らないと決まった操作と、送ったが結果の分からない操作。利用者が破棄を確認するか、再確認で届いたか処理されなかったと分かるまで、端末に暗号化して残す",
       "source": "docs/nd-factory/detail/web-data.md"
     },
     {
@@ -419,7 +407,7 @@
       "term": "アプリの窓",
       "context": "platform",
       "meaning": "ブラウザーへインストールした nd-factory を、タブでなくアドレスバーの無い専用の窓で開いたもの。同じプロファイルのタブと保存（IndexedDB・Cookie）を共有し、受け取るのは URL だけ。フロントでは Chrome の語（「インストール」「アプリで開く」）のままにする",
-      "source": "docs/nd-factory/detail/web-foundation.md"
+      "source": "docs/nd-factory/detail/web-app-window.md"
     },
     {
       "term": "招待",
@@ -491,19 +479,19 @@
       "term": "GitHub App の導入",
       "context": "project",
       "meaning": "GitHub の組織か個人のアカウントに nd-factory の GitHub App をインストールしたもの。チームのオーナーが接続すると、その人が読めることを確認して許可したリポジトリを、チームのプロジェクトへ登録できる。同じ導入を複数のチームが接続できる。フロントでは「GitHub App のインストール先」と出す",
-      "source": "docs/nd-factory/detail/users-and-teams.md"
+      "source": "docs/nd-factory/detail/projects.md"
     },
     {
       "term": "GitHub App 連携",
       "context": "project",
       "meaning": "チームの設定の項目と、プロジェクトの作成のページの見出しで、GitHub App をインストールし（「GitHub App インストール」）、インストール済みの App に接続して（「GitHub App に接続」）、チームで使うリポジトリを選ぶ機能。設計の文書の「GitHub App を結ぶ」「GitHub との接続」に当たる",
-      "source": "docs/nd-factory/detail/users-and-teams.md"
+      "source": "docs/nd-factory/detail/projects.md"
     },
     {
       "term": "未接続のリポジトリ",
       "context": "project",
       "meaning": "GitHub App 連携でリポジトリを選び直すとき、もう接続した GitHub App の導入のリポジトリのうち、今の接続で許していないもの（接続の後に GitHub で増えたものを含む）。フロントではチェックを外した状態で「未接続」と印を付けて出す。比べるのはリポジトリの ID",
-      "source": "docs/nd-factory/detail/users-and-teams.md"
+      "source": "docs/nd-factory/detail/projects.md"
     },
     {
       "term": "持ち込みのキー",
@@ -539,14 +527,14 @@
       "term": "短いセッション ID",
       "context": "execution",
       "meaning": "フロントから始めたセッションに、始めたときに 1 つ付ける持ち主ごとの連番。`S12` の形で書き、一覧と会話の見出しに出る。停止・再開・名前の変更・会話の切り替えで変わらず、削除したセッションの番号は使い回さない。コンテナの名前に使う長い ID（`ses_…`）とは別のもの",
-      "source": "docs/nd-factory/detail/session-containers.md"
+      "source": "docs/nd-factory/detail/session-claude.md"
     },
     {
       "term": "プロジェクトの設定の写し",
       "identifier": "session_project",
       "context": "execution",
       "meaning": "nd-factory のフロントで設定したプロジェクトの設定（名前・主リポジトリとサブリポジトリ・セッションに渡すシークレットの名前と種類と説明・クラウドの連携）を、値を含めずにセッションのコンテナへ置いたもの。nd ランタイムが開始と再開のたびと変わったときに置き、session.sh がサブリポジトリの取得と ndf supervisor の計画へ加えることに、hook が会話への案内に使う。端末のキャッシュの「写し」とは別のもの",
-      "source": "docs/nd-factory/detail/session-containers.md"
+      "source": "docs/nd-factory/detail/session-claude.md"
     },
     {
       "term": "開発コンテナ",
@@ -570,13 +558,22 @@
     {
       "term": "Docker のサイドカー",
       "context": "execution",
-      "meaning": "docker を使うリポジトリのセッションにだけ付ける、rootless の Docker を動かすコンテナ。セッションのコンテナとネットワークと作業場所を共有し、ホストの Docker には届かない",
-      "source": "docs/nd-factory/detail/session-images.md"
+      "meaning": "docker を使うリポジトリのセッションと、ミッションのセッションにだけ付ける、rootless の Docker を動かすコンテナ。セッションのコンテナとネットワークと作業場所を共有し、ホストの Docker には届かない",
+      "source": "docs/nd-factory/detail/session-containers.md"
+    },
+    {
+      "term": "一時のサイドカー",
+      "context": "local",
+      "meaning": "止まっているセッションを起こさずに片付けるため、nd ランタイムがそのセッションの Docker のサイドカーのデータのボリュームだけをマウントして起こす、ネットワークの無い Docker のコンテナ。ビルドキャッシュと閉じた Issue のテスト用コンテナを消したら消す（#1761）",
+      "source": "docs/nd-factory/disk-space.md"
     },
     {
       "term": "セッションのエディター",
       "context": "execution",
-      "meaning": "セッションのコンテナの中で動かす code-server（VS Code）を、持ち主本人がフロントの補助パネルから開いたもの。ファイルのツリー・表示・編集・検索・ターミナルを使える。フロントと別のオリジンに置く",
+      "meaning": "セッションのコンテナの中のファイルを、持ち主本人がフロントのパネル（出現場所の初期値はメインペイン）で開いて読み書きするもの。本文は CodeMirror 6 で描き、エディターの中継でファイルの操作を運ぶ",
+      "deprecated": [
+        "エディターのページ"
+      ],
       "source": "docs/nd-factory/detail/session-editor.md"
     },
     {
@@ -584,6 +581,12 @@
       "context": "execution",
       "meaning": "セッションのエディターのブラウザーと nd ランタイムをつなぐ、API Gateway の WebSocket と Lambda。暗号文を分けて運び、中身を読まない",
       "source": "docs/nd-factory/detail/session-editor.md"
+    },
+    {
+      "term": "エディターのファイルの操作",
+      "context": "execution",
+      "meaning": "エディターの中継に載せる、セッションのコンテナの中のファイルの一覧・読む・書く・名前の変更・名前の検索・中身の検索・ファイルが変わったことを伝える合図。nd ランタイムがエディターの接続ごとに docker exec を 1 本だけ打って運び、主リポジトリと clone のあるサブリポジトリの作業場所の外と `.git` の中は拒む。保存は読んだときの中身の要約値が合うときだけ書く",
+      "source": "docs/nd-factory/detail/session-editor-files.md"
     },
     {
       "term": "接続チケット",
@@ -594,13 +597,7 @@
     {
       "term": "エディターのオリジン",
       "context": "execution",
-      "meaning": "セッションのエディターのページだけを配る CloudFront の既定のドメインのオリジン。フロントのオリジンと分け、エディターの中継はブラウザーの Origin がこのオリジンのときだけつなぐ",
-      "source": "docs/nd-factory/detail/session-editor.md"
-    },
-    {
-      "term": "エディターのページ",
-      "context": "execution",
-      "meaning": "エディターのオリジンが配る、セッションのエディターを開くための小さなページの 1 揃い（読み込むページ・Service Worker・VS Code の WebSocket を置き換えるスクリプト）。フロントから接続チケットを受けてエディターの中継へつなぎ、VS Code の画面のファイルと通信を中継に載せる。VS Code の画面のファイルそのものは持たない",
+      "meaning": "前のエディター（code-server の形）のために足した、CloudFront の既定のドメインのオリジン。何も載せず、フロントも使わず、エディターの中継もこのオリジンからはつながせない。配信はスタックから外し、空の S3 の置き場だけが、消すまで残る",
       "source": "docs/nd-factory/detail/session-editor.md"
     },
     {
@@ -648,7 +645,7 @@
     {
       "term": "確認のロール",
       "context": "project",
-      "meaning": "オーガナイザーのセッションが、1 時間の証明で引き受ける検証環境の AWS のロール。反映の結果を読むことと、シークレットの鍵の確認専用の行の暗号化と復号だけができる。設定のファイルに `pipeline.check_role` を書いた設置だけが持つ",
+      "meaning": "オーガナイザーのセッションが、1 時間の証明で引き受ける検証環境の AWS のロール。反映の結果を読むこと、シークレットの鍵の確認専用の行の暗号化と復号、診断の関数を呼ぶことだけができる。設定のファイルに `pipeline.check_role` を書いた設置だけが持つ",
       "source": "docs/nd-factory/detail/pipeline.md"
     },
     {
@@ -667,13 +664,13 @@
       "term": "登録コード",
       "context": "execution",
       "meaning": "手元のマシンを登録するコマンドに入る、10 分で切れて 1 回だけ使えるコード。これだけでは登録できず、登録の token とは別のもの",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-setup.md"
     },
     {
       "term": "確認コード",
       "context": "execution",
       "meaning": "マシンの登録で、見つかった端末が本人のものかを確認するためにフロントにだけ出す 6 桁の数字。ターミナルで打ってもらい、端末キーに結び付けて照合する",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-setup.md"
     },
     {
       "term": "配布キー",
@@ -714,7 +711,7 @@
     {
       "term": "日付と時刻のバージョン",
       "context": "platform",
-      "meaning": "フロントと API・nd ランタイム・main へのリリースのバージョン。コミットの時刻（日本時間）から自動で決まり、`2026.12.16-2230` の形で見せる。nd ランタイムの中では、比べるために `2026.1216.2230` の形で持つ",
+      "meaning": "フロントと API・nd ランタイム・リリースのタグのバージョン。コミットの時刻（日本時間）から自動で決まり、`2026.12.16-2230` の形で見せる。nd ランタイムの中では、比べるために `2026.1216.2230` の形で持つ",
       "source": "docs/nd-factory/detail/repository.md"
     },
     {
@@ -874,8 +871,8 @@
       "term": "入力の出所",
       "identifier": "origin",
       "context": "local",
-      "meaning": "フロントから会話へ送る文のうち、人でなく nd-factory の仕組み（エージェント）が組んだ文に付ける、どの操作から送ったかの印。付いた文は、会話では人の見出しでなく「nd-factory からの依頼」と出し、Claude に届く頭の 1 行も人の印と分ける。付いていない文は人が書いた文",
-      "source": "docs/nd-factory/detail/machine-inputs.md"
+      "meaning": "フロントから会話へ送る文のうち、人でなく nd-factory の仕組み（エージェント）が組んだ文に付ける、どの操作から送ったかの印。付いた文は、会話では人の見出しでなく「nd-factory からの依頼」と出し（シークレットを渡した知らせだけは 1 行にたたむ）、Claude に届く頭の 1 行も人の印と分ける。付いていない文は人が書いた文",
+      "source": "docs/nd-factory/detail/machine-messages.md"
     },
     {
       "term": "応答の停止",
@@ -887,7 +884,7 @@
       "term": "ツールの実行の切れ目",
       "context": "local",
       "meaning": "Claude Code の応答の途中で、一度に呼んだツールがすべて終わり、次にモデルを呼ぶ前の時点。フロントから応答の途中に送った文を、応答を止めずに会話へ渡す",
-      "source": "docs/nd-factory/detail/machine-inputs.md"
+      "source": "docs/nd-factory/detail/machine-messages.md"
     },
     {
       "term": "共有ディレクトリ",
@@ -899,7 +896,7 @@
       "term": "画像の一時置き場",
       "context": "local",
       "meaning": "フロントから会話の文に添えて送る画像を、nd ランタイムが取るまで置く専用の S3 バケット。手元の入力が終わると消し、残ったものも 1 日で消える",
-      "source": "docs/nd-factory/detail/machine-inputs.md"
+      "source": "docs/nd-factory/detail/machine-messages.md"
     },
     {
       "term": "セッションファイル",
@@ -991,7 +988,7 @@
     {
       "term": "要対応",
       "context": "local",
-      "meaning": "人の対応を待っている状態。Claude セッションでは、自分が答えられる承認・質問・ツールの許可・ブラウザーでの承認・失敗か中断した実行があること。設定では、直さないと開発を始められない項目があること",
+      "meaning": "人の対応を待っている状態。Claude セッションでは、自分が答えられる承認・質問・ターミナルでの選択・ブラウザーでの承認・失敗か中断した実行があること。設定では、直さないと開発を始められない項目があること",
       "deprecated": [
         "返事待ち"
       ],
@@ -1032,7 +1029,7 @@
       "term": "待機モード",
       "identifier": "standby",
       "context": "local",
-      "meaning": "セッションのコンテナで、進捗のパネルの「進行中」と「順番待ち」がどちらも空のまま 50 分たったときに、計画の見張りとバトラーを止めて休む状態（英語は Standby）。オーガナイザーの会話は起動したまま人の入力を待ち、人が文を送るか答えると解ける",
+      "meaning": "セッションのコンテナで、キューに、動いているものと順番を待つものがどちらも無いまま 50 分たったときに、計画の見張りとバトラーを止めて休む状態（英語は Standby）。オーガナイザーの会話は起動したまま人の入力を待ち、人が文を送るか答えると解ける",
       "source": "docs/nd-factory/detail/session-restarts.md"
     },
     {
@@ -1121,7 +1118,7 @@
       "term": "前工程待ち",
       "identifier": "blocked",
       "context": "execution",
-      "meaning": "キューの Issue が、先に終わるべき Issue（blocked by）を待つ状態。スロットが空いても流さない",
+      "meaning": "キューの Issue が、先に終わるべき Issue（blocked by）を待つ状態。スロットが空いても流さない。進捗では「着手前」のカードの「条件を待つ Issue」に出す",
       "deprecated": [
         "完了待ち"
       ],
@@ -1131,14 +1128,14 @@
       "term": "CI・マージ待ち",
       "identifier": "ci_merge",
       "context": "execution",
-      "meaning": "`ndf run` が工程 `merge` に入ってスロットを返し、CI とマージ（とその後の工程）を待っている状態。スロットを使わないリリース（版上げ）も含む。同時実行の上限に数えず、進捗のパネルでは「進行中」と別の組に出す",
+      "meaning": "`ndf run` がスロットを返し（NDF のスロットの状態が `freed` か `wanted`。状態を出さない前の NDF では工程 `merge` に入ったとき）、CI とマージ（とその後の工程）を待っている状態。工程 `merge` の中でも、衝突を解く間はスロットを取り直すので含めない。同時実行の上限に数えず、進捗のパネルでは「CI・マージ」のカードに出す。見出しには状態の語でなく工程の語「CI・マージ」を使う",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
       "term": "マージ後の確認待ち",
       "identifier": "human_work",
       "context": "execution",
-      "meaning": "キューの Issue が、本文の着手の条件に残る `human:` の確認を待つ NDF の状態。多くは開発とマージが済み、実機などでの確認だけが残る。確認した人が結果を書くまで流さない。利用者の回答が要る「承認待ち」とは別のもので、要対応の件数に入れない。進捗には組として出さず、確認の Issue は順番待ちに並べ、確認だけが残る元の Issue は行に出さない",
+      "meaning": "キューの Issue が、本文の着手の条件に残る `human:` の確認を待つ NDF の状態。多くは開発とマージが済み、実機などでの確認だけが残る。確認した人が結果を書くまで流さない。利用者の回答が要る「承認待ち」とは別のもので、要対応の件数に入れない。進捗では「マージ後の確認」のカードに出す。作りの記録が無いもの（作るかを人が選ぶものなど）は「着手前」に出す",
       "deprecated": [
         "人の作業待ち"
       ],
@@ -1148,7 +1145,7 @@
       "term": "確認の Issue",
       "identifier": "verifies",
       "context": "execution",
-      "meaning": "マージ後に元の Issue に残った確認のために NDF が起票する Issue。`ndf verify` が環境ごとに 1 つ起票し、AI が代わりに確認する Issue と、版の確認の Issue の 2 種類で、どちらも複数の元の Issue をまとめる。キューの行に、確認する元の Issue の番号の一覧を持つ。進捗では順番待ちにほかの Issue と同じ行で出し、「確認」の語と残る件数を添える",
+      "meaning": "マージ後に元の Issue に残った確認のために NDF が起票する Issue。`ndf verify` が環境ごとに 1 つ起票し、AI が代わりに確認する Issue と、版の確認の Issue の 2 種類で、どちらも複数の元の Issue をまとめる。キューの行に、確認する元の Issue の番号の一覧を持つ。進捗では「マージ後の確認」のカードにほかの Issue と同じ行で出し、「確認」の語と残る件数を添える",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
@@ -1161,14 +1158,14 @@
       "term": "着手の条件待ち",
       "identifier": "waiting_on",
       "context": "execution",
-      "meaning": "キューの Issue が、本文の着手の条件のうち、人の作業でないものが揃うのを待つ状態。揃えば人の対処なしに流れる",
+      "meaning": "キューの Issue が、本文の着手の条件のうち、人の作業でないものが揃うのを待つ状態。揃えば人の対処なしに流れる。進捗では「着手前」のカードの「条件を待つ Issue」に出す",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
       "term": "承認の前",
       "identifier": "approval_held",
       "context": "execution",
-      "meaning": "キューの Issue が承認の工程まで来たが、PR がマージ先と衝突しているなどで、計画がまだ承認を問わない状態。揃えば承認待ちになる。人が今答えられないので「承認待ち・問い合わせ」に出さず、待ち・済みに置く。キューに無い実行が承認を待っていても、答えられる承認の依頼が無ければ、こちらに出す",
+      "meaning": "キューの Issue が承認の工程まで来たが、PR がマージ先と衝突しているなどで、計画がまだ承認を問わない状態。揃えば承認待ちになる。人が今答えられないので「承認待ち・問い合わせ」に出さず、進捗では「CI・マージ」（リリースなら「リリース」）のカードに置く。キューに無い実行が承認を待っていても、答えられる承認の依頼が無ければ、こちらに出す",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
@@ -1181,7 +1178,7 @@
       "term": "対処済みにする",
       "context": "execution",
       "meaning": "続けられる実行の無い止まったキューの項目（リリースの失敗など）を、「承認待ち・問い合わせ」から外す操作。理由の違う失敗は、また出る。実行のある行を外すのは「一覧から削除」",
-      "source": "docs/nd-factory/detail/web-routes.md"
+      "source": "docs/nd-factory/detail/web-navigation.md"
     },
     {
       "term": "同時実行の上限",
@@ -1199,7 +1196,7 @@
       "term": "画面ログインの無い常駐",
       "context": "execution",
       "meaning": "nd ランタイムを動かす OS ユーザーが画面にログインしていない間も動く常駐（利用者が自分で作った LaunchDaemon や、SSH だけで使うマシンの常駐）。macOS の Secure Enclave の端末キーはこの間は使えないので、端末キーをファイルに置いて（`--key-storage file`）登録する",
-      "source": "docs/nd-factory/detail/machines.md"
+      "source": "docs/nd-factory/detail/machine-setup.md"
     },
     {
       "term": "動作環境",
@@ -1244,7 +1241,7 @@
     {
       "term": "リリースの確認",
       "context": "judgment",
-      "meaning": "スーパーバイザーが、バージョンを出すかを決める前に止まって求める承認。利用者への影響・バージョンの理由・含まれる PR を資料に添え、承認と同じ操作で答える",
+      "meaning": "スーパーバイザーが、バージョンを出すかを決める前か、PR を作らないリリースを本番へ出す前に止まって求める承認。利用者への影響・バージョンの理由・含まれる PR を資料に添え、承認と同じ操作で答える。フロントの種類の名前は「設計・リリース承認」",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
@@ -1256,21 +1253,21 @@
     {
       "term": "承認の区分",
       "context": "judgment",
-      "meaning": "人が承認する依頼の分け方。設計の承認とリリースの承認の 2 つだけで、ほかの依頼（質問・検証依頼・起票の依頼・その他の質問）は承認と呼ばない。依頼の区分（止まった工程の名前）から決まる",
+      "meaning": "人が承認する依頼の分け方。要求の承認・設計の承認・「設計・リリース承認」の 3 つだけで、ほかの依頼（質問・検証依頼・起票の依頼・その他の質問）は承認と呼ばない。依頼の区分（止まった工程の名前）から決まる",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
       "term": "設計の承認",
       "identifier": "design",
       "context": "judgment",
-      "meaning": "承認の区分の 1 つ。この設計で実装を始めてよいかを、設計の要約・設計の文書の差分・確認結果を見て承認する",
+      "meaning": "承認の区分の 1 つ。設計書かモックを先に作る Issue で、作る前に、この設計で実装を始めてよいかを、先に作った設計書とモックを見て承認する",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
       "term": "リリースの承認",
       "identifier": "release",
       "context": "judgment",
-      "meaning": "承認の区分の 1 つ。本番へ出してよいか（本番へのマージ・リリースの確認・リリースの PR のマージ）を承認する",
+      "meaning": "本番へ出してよいか（本番へのマージ・リリースの確認・リリースの PR のマージ）の承認の総称。承認の区分とフロントの表示では「設計・リリース承認」と呼ぶ",
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
@@ -1293,6 +1290,12 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
+      "term": "おまかせ",
+      "context": "local",
+      "meaning": "質問のカードのどの問いにも置く答え方。AI に決めさせ、決めたことを AI が決めたこととして示すよう頼む文で渡す。選んだ答えとも書いた答えとも一緒に送らない",
+      "source": "docs/nd-factory/detail/local-conversation.md"
+    },
+    {
       "term": "質問のカード",
       "context": "judgment",
       "meaning": "会話の中に出す質問。標準の質問（AskUserQuestion）では問いと選択肢と答えの欄を持ち、`ndf ask` の質問では、判断資料と「承認待ち・問い合わせ」へのリンクを持つ 1 行にする",
@@ -1312,87 +1315,72 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
-      "term": "左ペイン",
-      "context": "platform",
-      "meaning": "640 px 以上の幅で、枠の左に本文と並べる列。セッションの一覧（文書ビューアでは文書の一覧）を出し、閉じることと幅を変えることができる",
-      "source": "docs/nd-factory/detail/web-routes.md"
-    },
-    {
-      "term": "補助パネル",
-      "context": "platform",
-      "meaning": "Claude セッションの会話の横に開く欄。進捗・実行の詳細・承認資料・判断資料・検証依頼・セッションのエディターのどれか 1 つを出す",
-      "source": "docs/nd-factory/detail/web-screens.md"
-    },
-    {
       "term": "パネル",
       "context": "platform",
-      "meaning": "パネルの配置の中で、タブ 1 つで開く中身の単位。種類はセッション・チャット・進捗・問い合わせ・エディター・設定・文書（後からターミナル）と、サイドバーに出す作業場所・検索（#1679）",
-      "source": "docs/nd-factory/panel-layout.md"
-    },
-    {
-      "term": "パネルの組",
-      "context": "platform",
-      "meaning": "パネルの配置の中で、タブの列を共有するパネルのまとまり。選んでいるタブのパネルだけを出し、組の端へタブを落とすと組が分かれ、タブの列へ落とすとまとまる",
+      "meaning": "ペインに置く中身の単位。タブ 1 つが、パネル 1 つを開く（サイドバーでは、アクティビティバーのアイコン 1 つが開く）。種類は、セッションの一覧・承認待ちの一覧・リポジトリ・検索・文書の一覧・会話・エディター・文書・承認待ちの詳細・設定・進捗・実行の詳細・ターミナル。種類ごとに出現場所の記憶を持つ。パネルの中の区切りはカードと呼ぶ（#2205）",
       "source": "docs/nd-factory/panel-layout.md"
     },
     {
       "term": "パネルの配置",
       "context": "platform",
-      "meaning": "パネルの組の並び・大きさ・タブの順。1024 px 以上で利用者が VS Code のように動かせ、端末ごとに版つきで覚える",
+      "meaning": "4 つのペインの大きさと、どのペインにどのパネルがどの順のタブであるか。640 px 以上で描き、1024 px 以上では利用者がパネルを動かせ、端末ごとに版つきで覚える",
       "source": "docs/nd-factory/panel-layout.md"
     },
     {
       "term": "初めの配置",
       "context": "platform",
-      "meaning": "何も動かしていない人のパネルの配置。左にセッション、真ん中に会話、右に進捗の並びで、「初めの配置に戻す」でいつでもこの形に戻せる",
+      "meaning": "何も動かしていない人のパネルの配置。サイドバーにセッションの一覧、メインペインに会話、サブペインに進捗を置き、ターミナルペインは出さない。「初めの配置に戻す」は、出現場所の記憶とペインの大きさを初期値に戻し、開いているパネルを閉じずに初期値のペインへ移す",
       "source": "docs/nd-factory/panel-layout.md"
     },
     {
       "term": "プレビューのタブ",
       "context": "platform",
-      "meaning": "セッションの一覧で 1 回選んで開いた、題を斜体で出すチャットのタブ。次に別のセッションを選ぶと入れ替わり、ダブルクリック・入力・送信・ドラッグで固定する",
+      "meaning": "一覧やツリーで 1 回選んで開いた、題を斜体で出すタブ。チャットのタブ・文書のタブ・承認待ちの詳細・実行の詳細と、ファイルのタブにある。ファイルのタブは、セッションが違っても全体で 1 つだけにする。次に同じ種類の別のもの（承認待ちの詳細なら別の行、実行の詳細なら別の実行）を選ぶと入れ替わる。ダブルクリック・入力・ほかのペインへ動かすことで固定し、チャットのタブは送信でも固定する",
       "source": "docs/nd-factory/panel-layout.md"
     },
     {
       "term": "アクティビティバー",
       "context": "platform",
-      "meaning": "1024 px と 640〜1023 px の幅で、フロントの左端に固定する縦のアイコンの列。VS Code の Activity Bar に当たり、サイドバーの中身（セッション・作業場所・検索）を切り替え、今の中身のアイコンをもう一度押すとサイドバーを畳む。下端の歯車で設定のパネルを開く。パネルの配置の外に置き、動かせない（#1679）",
+      "meaning": "640 px 以上の幅で、フロントの左端に固定する縦のアイコンの列。VS Code の Activity Bar に当たり、サイドバーのパネル（セッションの一覧・承認待ちの一覧・リポジトリ・検索・文書の一覧）をタブの代わりに切り替え、今の中身のアイコンをもう一度押すとサイドバーを畳む。下端の人のマークでアカウントのメニューを開く。ペインの外に置き、動かせない（#1679）",
       "source": "docs/nd-factory/panel-layout.md"
     },
     {
       "term": "サイドバー",
       "context": "platform",
-      "meaning": "アクティビティバーの右に置く、タブの列の代わりに中身の題を出すパネルの組。セッション・作業場所（今見ている会話のセッションのファイルのツリー）・検索のどれか 1 つを出し、畳むことと幅を変えることができる。中身はほかのパネルと同じく別の組へ動かせる（#1679）",
+      "meaning": "4 つのペインの 1 つで、左に置く。一覧とツリー（セッションの一覧・承認待ちの一覧・リポジトリ・検索・文書の一覧）のどれか 1 つを出し、タブの代わりにアクティビティバーで切り替える。畳むことと幅を変えることができる。置くパネルはほかのペインへ動かせず、項目を押すと、開くパネルの出現場所のペインに開く（#1679・#2205）",
+      "deprecated": [
+        "左ペイン"
+      ],
       "source": "docs/nd-factory/panel-layout.md"
     },
     {
       "term": "実行の詳細",
       "context": "platform",
-      "meaning": "補助パネルの 1 つ。キューの Issue の実行の、工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量を出す。従量で払った実行には費用も出す",
+      "meaning": "パネルの種類の 1 つで、実行ごとに 1 つのタブで開く。出現場所の初期値はサブペイン。キューの Issue の実行の、工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量を出す。従量で払った実行には費用も出す",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
       "term": "実行の会話",
       "context": "platform",
-      "meaning": "`ndf run` と `ndf supervisor` が工程の中で呼ぶ AI の会話のうち、NDF が会話の対応（`talks`）に出すもの（`claude -p --resume` で続ける会話と、tmux に常駐する対話の会話）。人が話す手元の会話と別のもので、進捗のパネルから読むだけの形で開け、セッションの一覧・検索・通知・承認待ちには出さない",
+      "meaning": "`ndf run` と `ndf supervisor` が工程の中で呼ぶ AI の会話のうち、NDF が会話の対応（`talks`）に出すもの（`claude -p --resume` で続ける会話と、tmux に常駐する対話の会話）。人が話す手元の会話と別のもので、実行の詳細か進捗から読むだけの形で開け、セッションの一覧・検索・通知・承認待ちには出さない",
       "source": "docs/nd-factory/detail/session-queues.md"
     },
     {
       "term": "進捗",
       "context": "platform",
-      "meaning": "補助パネルの 1 つ。Claude セッションのキューと、会話から流した `ndf run` の実行の、状態・今の工程・工程の進み・経過時間を並べる",
+      "meaning": "パネルの種類の 1 つで、出現場所の初期値はサブペイン。Claude セッションのキューと、会話から流した `ndf run` の実行の、状態・今の工程・工程の進み・経過時間を並べる",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
       "term": "進捗のカード",
       "context": "platform",
-      "meaning": "進捗のパネルの区切り。「進行中」は実行中だけ、「順番待ち」は順番を待つ Issue（並び順に並べる）、ほか（待ち・済み）は組ごとに 1 枚ずつ（失敗・中断・前工程待ち・そのほかの状態・完了。行の無い組は出さない）。どのカードも見出し（名前と件数）を押して開閉でき、進行中・順番待ちは開いて、待ち・済みの組は閉じて始まる。どれに入れるかは、行の組だけで決める",
+      "meaning": "進捗のパネルの区切り。工程のカード（リリース・マージ後の確認・CI・マージ・開発・運用の作業・着手前）をリリースに近い順に並べ、その下に状態のカード（失敗・ほかの PC が実行中・中断・そのほかの状態・完了）を置く。セッションの持ち主には、着手前のすぐ下に、計画に無い自分の Issue / チケットを並べる「自分のIssue / Ticket」と、自分が起票し自分が担当でないものを並べる「自分が起票したIssue / Ticket」のカードも、閉じた形で出す。受け入れテストがあれば、リリースのすぐ下にそのカードを出す。いちばん下に、「開発の流れ」のカードを閉じた形で置く。行の無い工程と状態のカードは、開発と着手前のほかは出さない。どのカードも見出し（名前と件数）を押して開閉でき、マージ後の確認と状態のカードは閉じて始まる。どれに入れるかは、行の状態と今いる工程で決める",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
       "term": "回答待ち",
       "context": "platform",
-      "meaning": "1 つの会話で、人の答えを待っている承認・質問・ツールの許可・ブラウザーでの承認の合計。進捗の帯に件数を出す。失敗と中断は含めない",
+      "meaning": "1 つの会話で、人の答えを待っている承認・質問・ターミナルでの選択・ブラウザーでの承認の合計。進捗の帯に件数を出す。失敗と中断は含めない",
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
@@ -1408,13 +1396,13 @@
       "term": "検索・コマンド",
       "context": "platform",
       "meaning": "ヘッダーか Ctrl K で開き、セッション・プロジェクト・設定・操作を 1 つの入力で探して移る欄",
-      "source": "docs/nd-factory/detail/web-foundation.md"
+      "source": "docs/nd-factory/detail/web-ui.md"
     },
     {
       "term": "セットアップ",
       "context": "platform",
       "meaning": "サインイン直後から最初のセッションまでの 6 つのステップの案内。済んだかは今の状態から決める",
-      "source": "docs/nd-factory/detail/web-screens.md"
+      "source": "docs/nd-factory/detail/web-settings.md"
     },
     {
       "term": "標準の質問",
@@ -1450,13 +1438,13 @@
       "term": "プロジェクトの Dockerfile",
       "context": "execution",
       "meaning": "プロジェクトの主リポジトリの `.ndf/session.Dockerfile`。共通のイメージを `FROM` にして、そのプロジェクトのセッションに要る道具を足す。宛て先のブランチに入ったものだけを使い、設定のページかオーガナイザーが Pull Request で変える",
-      "source": "docs/nd-factory/detail/session-images.md"
+      "source": "docs/nd-factory/detail/project-images.md"
     },
     {
       "term": "プロジェクトのイメージ",
       "context": "execution",
       "meaning": "nd ランタイムがプロジェクトの Dockerfile から PC の上で組み立てるセッションのイメージ（`nd-project:<要約値>`）。置き場には置かない。組み立てられなければ、セッションは共通のイメージで始まり、理由をフロントに出す",
-      "source": "docs/nd-factory/detail/session-images.md"
+      "source": "docs/nd-factory/detail/project-images.md"
     },
     {
       "term": "Kiro の入口",
@@ -1468,7 +1456,7 @@
       "term": "処理中の印",
       "context": "platform",
       "meaning": "マシンの処理を待つ間に、今していることの一文に添える回るインジケーターか進み具合のバー。始めた時刻が分かれば経過時間も出す",
-      "source": "docs/nd-factory/detail/web-foundation.md"
+      "source": "docs/nd-factory/detail/web-ui.md"
     },
     {
       "term": "独自のドメイン",
@@ -1503,7 +1491,7 @@
     {
       "term": "ndf設定",
       "context": "local",
-      "meaning": "NDF の設定を、設定のスコープごとに読み、追加・編集・削除するページ。リポジトリの値だけは Pull Request で変える。設定の 4 つ目の区分。nd-factory 自体の設定（アカウント・所有PC・チーム）とは別のもの",
+      "meaning": "NDF の設定を、設定のスコープごとに読み、追加・編集・削除するページ。リポジトリの値だけは Pull Request で変える。設定の 5 つ目の区分。nd-factory 自体の設定（アカウント・所有PC・プロジェクト・チーム）とは別のもの",
       "source": "docs/nd-factory/detail/ndf-settings.md"
     },
     {
@@ -1528,13 +1516,13 @@
     {
       "term": "ミッションモード",
       "context": "platform",
-      "meaning": "利用者の仕事の続きを主役にし、動いているプロジェクトは人の答えが要るときと異常のときだけ割り込ませるフロントの並べ方。プロジェクト MVV の Mission とは別のもの",
+      "meaning": "利用者の仕事の続きを主役にする使い方。「新しいセッション」のプロジェクトの欄の上の切り替えで「ミッションモード」を選び、ミッションのセッションとして始める。プロジェクト MVV の Mission とは別のもの",
       "source": "docs/nd-factory/mission-mode.md"
     },
     {
       "term": "チャットモード",
       "context": "platform",
-      "meaning": "Claude セッションの会話を中心にしたフロントの並べ方。セッションの一覧・会話・補助パネルからなる",
+      "meaning": "Claude セッションの会話を中心にしたフロントの並べ方。サイドバーのセッションの一覧・メインペインの会話・サブペインの進捗からなる。今のフロントの並べ方はこれ 1 つで、ミッションモードとの切り替えは無い",
       "source": "docs/nd-factory/mission-mode.md"
     },
     {
@@ -1550,15 +1538,9 @@
       "source": "docs/nd-factory/mission-work.md"
     },
     {
-      "term": "相談",
-      "context": "local",
-      "meaning": "テーマの文書を育てるために、利用者が AI と行う会話。テーマごとに 1 つのコンテナで動き、GitHub のログインを持たない。承認済みの設計（#1573）で、ミッションのセッションに替える",
-      "source": "docs/nd-factory/mission-work.md"
-    },
-    {
       "term": "材料",
       "context": "project",
-      "meaning": "利用者が選んだプロジェクトの Issue・進み・文書・MVV の写し。相談の AI が読むだけで、元のプロジェクトには書かない",
+      "meaning": "利用者が選んだプロジェクトの Issue・進み・文書・MVV の写し。テーマの相談の AI が読むだけで、元のプロジェクトには書かない。API の操作で選び、今のフロントには選ぶ欄が無い",
       "source": "docs/nd-factory/mission-work.md"
     },
     {
@@ -1634,24 +1616,6 @@
       "source": "docs/nd-factory/detail/local-conversation.md"
     },
     {
-      "term": "固定の SHA",
-      "context": "platform",
-      "meaning": "漏れの検査の非公開の検査で、呼び出しのワークフローが leak-check-secret.yml を呼ぶときに使う 40 桁のコミットの SHA。持ち主が検査のコードを読んで承認した main の上のコミットで、起動の入力の検査のコードのコミット（code_sha）と同じでなければ秘密を渡さない。検査のコードを main で変えたら、世代を切り替えて更新する",
-      "source": "docs/nd-factory/detail/leak-check.md"
-    },
-    {
-      "term": "検査用の GitHub App",
-      "context": "platform",
-      "meaning": "漏れの検査の非公開の検査が成功したときだけ、公開のリポジトリの Pull Request の head に成功のステータス leak-check-secret を付ける GitHub App。持ち主が作り、公開のリポジトリにだけ入れる。main のルールセットは、この App が付けたステータスだけを必須に数える。nd-factory の GitHub App とは別のもの",
-      "source": "docs/nd-factory/detail/leak-check.md"
-    },
-    {
-      "term": "起動のワークフロー",
-      "context": "platform",
-      "meaning": "漏れの検査の非公開リポジトリに写すワークフロー（見本は leak-check-dispatch.yml）。15 分ごとに、同じリポジトリのブランチから出た開いた main 向けの Pull Request を読み、まだ探していない head と世代の組ごとに呼び出しのワークフローを起動する",
-      "source": "docs/nd-factory/detail/leak-check.md"
-    },
-    {
       "term": "対話の言語",
       "context": "identity",
       "meaning": "セッションの AI が応答する言語。利用者が設定の「アカウント」で、フロントの表示の言語とは別に選ぶ。選んでいなければフロントの表示の言語に従う。nd-factory の値を正として、セッションを始めるたびに Claude Code の language 設定へ渡し、会話の始まりに「（言語）で応答してください」と伝える",
@@ -1660,8 +1624,8 @@
     {
       "term": "配色テーマ",
       "context": "identity",
-      "meaning": "フロントの配色。標準（OS の明暗に合わせる）と、VS Code に入っているライト 3 つ・ダーク 3 つから、利用者が設定の「アカウント」かアカウント欄で選ぶ。アカウントの設定に置くので、どの端末でも同じ配色になる。仕事のリポジトリの「テーマ」とは別のもの",
-      "source": "docs/nd-factory/detail/web-foundation.md"
+      "meaning": "フロントの配色。標準（OS の明暗に合わせる）と、VS Code に入っているライト 3 つ・ダーク 3 つから、利用者が設定の「アカウント」かアカウントのメニューで選ぶ。アカウントの設定に置くので、どの端末でも同じ配色になる。仕事のリポジトリの「テーマ」とは別のもの",
+      "source": "docs/nd-factory/detail/web-ui.md"
     },
     {
       "term": "退会",
@@ -1690,7 +1654,7 @@
     {
       "term": "プロジェクトの片付け",
       "context": "project",
-      "meaning": "永久にアーカイブしたプロジェクトの、進行テーブルの DB のデータベース・役割・パスワードの秘密と、1 年の後の承認の依頼と承認資料を消す定期ジョブの仕事。アーカイブのときに置く削除待ちの行から始まる",
+      "meaning": "永久にアーカイブしたプロジェクトの承認の依頼と承認資料を、1 年の後に消す定期ジョブの仕事。アーカイブのときに置く削除待ちの行から始まる",
       "source": "docs/nd-factory/detail/database.md"
     },
     {
@@ -1703,19 +1667,19 @@
       "term": "機種の枠",
       "context": "platform",
       "meaning": "e2e の枠（Playwright の project）のうち、スマートフォンの機種の設定（幅・モバイルの表示・タッチ・端末の倍率）を真似るもの。幅だけを変える枠と分ける。今は mobile（Pixel 7）の 1 つで、崩れの検査だけを打つ",
-      "source": "docs/nd-factory/detail/ci.md"
+      "source": "docs/nd-factory/detail/ci-e2e.md"
     },
     {
       "term": "崩れの検査",
       "context": "platform",
       "meaning": "主なページを機種の枠で開き、文字の省略・画面の幅の外へのはみ出し・押せる要素の重なり・タッチの大きさ・留めた見出しと帯の透けを一律に調べる e2e",
-      "source": "docs/nd-factory/detail/ci.md"
+      "source": "docs/nd-factory/detail/ci-e2e.md"
     },
     {
       "term": "スクリーンショットの比べ",
       "context": "platform",
       "meaning": "主なページを機種の枠でライトとダークの両方で撮り、リポジトリに置いた前のスクリーンショットと画素で比べる検査。差が出たら CI が落ち、差の画像を成果物に残す。端末のキャッシュの写しとは別のもの",
-      "source": "docs/nd-factory/detail/ci.md"
+      "source": "docs/nd-factory/detail/ci-e2e.md"
     },
     {
       "term": "運用の見張り",
@@ -1738,13 +1702,13 @@
     {
       "term": "秘密を回す",
       "context": "platform",
-      "meaning": "サービス自身が使う秘密の値を新しい値へ替え、古い値を無効にすること。漏れたとき・読めた人が役を外れたとき・周期で行う。プロジェクトの DB の役割のパスワードを替える「資格情報の差し替え」と、利用者が登録するシークレットは含まない",
+      "meaning": "サービス自身が使う秘密の値を新しい値へ替え、古い値を無効にすること。漏れたとき・読めた人が役を外れたとき・周期で行う。利用者が登録するシークレットは含まない",
       "source": "docs/operations/rotate-secrets.md"
     },
     {
       "term": "書く前の差分",
       "context": "local",
-      "meaning": "相談の AI がコミットし、まだ GitHub に書いていない文書の変更。利用者はフロントでこれを読み、「文書に書く」を押したときだけ、読んだコミットがndf-home のリポジトリに書かれる",
+      "meaning": "AI がコミットし、まだ GitHub に push していない文書の変更。nd ランタイムが作って API へ送る。前の版の nd ランタイムだけがこれを元に push の指示を受け、今の版では AI が直に push する",
       "source": "docs/nd-factory/detail/work-repository.md"
     },
     {
@@ -1826,7 +1790,7 @@
       "term": "PC から転送",
       "identifier": "secret_transfer",
       "context": "project",
-      "meaning": "PC（手元のマシン）で使っている環境変数と設定のファイルを、nd ランタイムが決めた場所から探して候補にし、本人がフロントで選んで確定した分だけをシークレットに登録すること。値は確定の後に PC で読み、暗号化だけができる関数へ送る。「ndf-home」の会話で AI が作る転送の案は、フロントで選択と登録先の初期値になり、本人が確定したときだけ送る",
+      "meaning": "PC（手元のマシン）で使っている環境変数と設定のファイルを、nd ランタイムが決めた場所から探して候補にし、本人がフロントで選んで確定した分だけをシークレットに登録すること。値は確定の後に PC で読み、暗号化だけができる関数へ送る。「ndf-home」の会話で AI が作る転送の案は、フロントで選択と登録先の初期値になり、本人が確定したときだけ送る。ミッションのセッションの AI は、案を作らず、確定を待たずに転送を始める",
       "source": "docs/nd-factory/secret-transfer.md"
     },
     {
@@ -1840,7 +1804,7 @@
       "term": "転送の案",
       "identifier": "secret_transfer_plan",
       "context": "project",
-      "meaning": "ndf-home のセッションの AI が、利用者と相談して書く、どの転送の候補を・どの置き場と名前で・どの渡し方で登録するかの下書き。値を持たず、送るのは利用者がフロントで読んで確定したときだけ",
+      "meaning": "ミッションでない ndf-home のセッションの AI が、利用者と相談して書く、どの転送の候補を・どの置き場と名前で・どの渡し方で登録するかの下書き。値を持たず、送るのは利用者がフロントで読んで確定したときだけ",
       "source": "docs/nd-factory/secret-transfer.md"
     },
     {
@@ -1859,7 +1823,7 @@
     {
       "term": "入力に戻る",
       "context": "platform",
-      "meaning": "入力の途中でキャンセルしたときや、書きかけのままチームを切り替えたときに、出す案内に添えるボタン。押すと同じ欄を同じ入力のまま開き直す。入力はページの状態にだけ残し、端末に保存しない。確認のダイアログの代わりに、戻せるようにする形",
+      "meaning": "入力の途中でキャンセルしたとき、書きかけのままチームを切り替えたとき、「新しいセッション」の書きかけからプロジェクトの設定を開いたときに、出す案内に添えるボタン。押すと同じ欄を同じ入力のまま開き直す。入力はページの状態にだけ残し、端末に保存しない。確認のダイアログの代わりに、戻せるようにする形",
       "source": "docs/nd-factory/detail/web-screens.md"
     },
     {
@@ -1875,73 +1839,85 @@
     {
       "term": "ミッションのセッション",
       "context": "local",
-      "meaning": "「新しいセッション」でプロジェクトの欄の「ミッションモード（リポジトリ外の作業）」を選んで始めるセッション。メインのリポジトリは ndf-home に決まり、サブのリポジトリとブランチを選ばない。1 人がいくつでも持て、セッションごとに main から起こしたブランチ mission/<セッションの ID> で進め、区切りのコミットは nd-factory が Pull Request でマージする",
+      "meaning": "「新しいセッション」で、プロジェクトの欄の上の切り替えの「ミッションモード（リポジトリ外の作業）」を選んで始めるセッション。メインのリポジトリは ndf-home に決まり、サブのリポジトリとブランチを選ばない。1 人がいくつでも持て、セッションごとに main から起こしたブランチ mission/<セッションの ID> で進め、push とマージは AI が本人の GitHub のログインで直に行う",
       "source": "docs/nd-factory/mission-work.md"
     },
     {
       "term": "設定の案",
       "context": "local",
-      "meaning": "ミッションのセッションの AI が書く、nd-factory の設定の変更の下書き。nd ランタイムが API へ送り、本人がフロントで読んで確定した項目だけが変わる。元に戻せて、秘密・見える人・費用・権限に関わらない変更だけは確定なしで変え、「元に戻す」を出す。PC から転送の転送の案もこの種類の 1 つ（承認済み・これから作る。#1573）",
+      "meaning": "nd-factory の設定の変更のうち、本人の確定が要るものの下書き。本人がフロントで読んで確定した項目だけが変わる。ミッションのセッションの AI が書くのは、割り当てと見られる範囲を変える変更・消すと戻せない変更・シークレットの入力だけで、ほかの設定は AI が直に変える。PC から転送の転送の案と、取り込みの案も、この種類である",
       "source": "docs/nd-factory/detail/api.md"
     },
     {
       "term": "GitHub の仲立ち",
       "context": "local",
-      "meaning": "ミッションのセッションのコンテナの git と gh の要求を受け、PC の gh のログインで GitHub を呼ぶ nd ランタイムの機能。コンテナに GitHub のログインを置かず、書き込み先の許可と公開の範囲の規則で通すかを決める（承認済み・これから作る。#1573）",
+      "meaning": "前の版の nd ランタイムが、ミッションのセッションのコンテナの git と gh の要求を受けて GitHub を呼んだ機能。今の版には無く、git と gh が本人のログインで直に GitHub を呼ぶ",
       "source": "docs/nd-factory/mission-work.md"
     },
     {
       "term": "書き込み先の許可",
       "context": "local",
-      "meaning": "ミッションのセッションが ndf-home の外の private のリポジトリに書いてよいと、本人がフロントで決める操作。そのセッションの間だけ効き、会話の文や読んだファイルからは起きない（承認済み・これから作る。#1573）",
+      "meaning": "前の版の nd ランタイムのミッションのセッションが ndf-home の外の private のリポジトリに書いてよいと、本人がフロントで決める操作。今の版では要らない。そのセッションの間だけ効き、会話の文や読んだファイルからは起きない",
       "source": "docs/nd-factory/mission-work.md"
     },
     {
       "term": "音声入力",
       "context": "local",
-      "meaning": "会話の入力欄のマイクのボタンで話し、ブラウザーの音声認識が返した文字を欄へ入れること。自動では送らず、人が読んで直してから送る。nd-factory は音声を受け取らず残さない（設計の承認を待つ。#1605）",
+      "meaning": "会話の入力欄のマイクのボタンで話し、ブラウザーの音声認識が返した文字を欄へ入れること。自動では送らず、人が読んで直してから送る。nd-factory は音声を受け取らず残さない（#1605）",
       "source": "docs/nd-factory/voice-input.md"
     },
     {
       "term": "フィーチャートグル",
       "context": "platform",
-      "meaning": "機能を環境ごとに On/Off する仕組みと、その 1 つ 1 つ（フラグ）。名前・既定値（Off）・種類（リリース・運用）・片付けの期限は `packages/contracts` に、環境の値はその環境のテーブル `db-saas` に置き、API が全体と利用者の段から評価する。評価の口は OpenFeature の SDK（設計の承認を待つ。#1686）",
-      "source": "docs/nd-factory/feature-toggles.md"
+      "meaning": "機能を環境ごとに On/Off する仕組みと、その 1 つ 1 つ（フラグ）。名前・既定値（原則 On）・種類（リリース・運用）・片付けの期限は `packages/contracts` に、環境の値はその環境のテーブル `db-saas` に置き、API が全体と利用者の段から評価する。評価の口は OpenFeature の SDK",
+      "source": "docs/nd-factory/detail/saas-admin.md"
+    },
+    {
+      "term": "提供者",
+      "context": "platform",
+      "meaning": "OpenFeature の SDK へフラグの値を渡す部品（provider）。nd-factory の提供者は `db-saas` の区切り `FLAGS` を読み、判定の関数で利用者・全体・既定値の順に決める",
+      "source": "docs/nd-factory/detail/saas-admin.md"
+    },
+    {
+      "term": "片付けの期限",
+      "context": "platform",
+      "meaning": "種類がリリースのフィーチャートグルを外す期限。足した日から 90 日で、過ぎると CI の検査が落ちる。運用のフラグは持たない",
+      "source": "docs/nd-factory/detail/saas-admin.md"
     },
     {
       "term": "SaaS オーナー",
       "context": "identity",
-      "meaning": "nd-factory の 1 つの環境（設置）を運営する利用者。SaaS 管理ページを使え、ほかの利用者を SaaS オーナーにする・外すことができる。最初の SaaS オーナーはその環境で最初に作られた利用者で、最後の 1 人は外せない。チームのオーナー（席の役割）とは別のもの（設計の承認を待つ。#1686）",
+      "meaning": "nd-factory の 1 つの環境（設置）を運営する利用者。SaaS 管理ページを使え、ほかの利用者を SaaS オーナーにする・外すことができる。最初の SaaS オーナーはその環境で最初に作られた利用者で、最後の 1 人は外せず、退会もできない。チームのオーナー（席の役割）とは別のもの",
       "source": "docs/nd-factory/feature-toggles.md"
     },
     {
       "term": "SaaS 管理ページ",
       "context": "identity",
-      "meaning": "設定の区分「SaaS 管理」（R26 `/admin`）。SaaS オーナーにだけ出し、フィーチャートグル・SaaS オーナー・操作の記録の項目を持つ。ほかの人には区分があることも伝えない（設計の承認を待つ。#1686）",
+      "meaning": "設定の区分「SaaS 管理」（R26 `/admin`）。SaaS オーナーにだけ出し、フィーチャートグル・SaaS オーナー・開発者モード・機能の使われ方・操作の記録の項目を持つ。ほかの人には区分があることも伝えない。利用者の ID か確認済みのメールアドレスの完全一致で 1 人を指し、ほかの利用者を一覧で見せない",
       "source": "docs/nd-factory/feature-toggles.md"
     },
     {
       "term": "オンボーディング",
       "context": "project",
-      "meaning": "シナリオを選んで問いに答えると、リポジトリの作成・聞き取り・掘り下げ・要件の案・最初の Issue まで進み、開発が始まる流れ。ミッションのセッションの会話で行う。サインイン直後の「セットアップ」とは別のもの（設計の承認を待つ。#1691）",
+      "meaning": "シナリオを選んで問いに答えると、リポジトリの作成・聞き取り・掘り下げ・要件の案・最初の Issue まで進み、開発が始まる流れ。ミッションのセッションの会話で行う。サインイン直後の「セットアップ」とは別のもの（2026-12-21 に承認を受けた設計。シナリオの定義の形・1 つずつ見せる質問のカード・開始のページの「新しく作る」と聞き取りと掘り下げ・要件の案のカードと「作り始める」を作った。#1691）",
       "source": "docs/nd-factory/onboarding.md"
     },
     {
       "term": "シナリオ",
       "context": "project",
-      "meaning": "オンボーディングの進め方の定義。作るものの種類（ブラウザのゲーム・スマホのゲーム・自由）ごとに 1 つのファイルで、問いの順・掘り下げの観点・要件の見出しを持つ（設計の承認を待つ。#1691）",
+      "meaning": "オンボーディングの進め方の定義。作るものの種類（ブラウザのゲーム・スマホのゲーム・自由）ごとに 1 つのファイルで、問いの順・掘り下げの観点・要件の見出しを持つ。`packages/contracts/data/scenarios/` に置く。設定の定型の作業の手順書である「ミッションシナリオ」とは別のもの（#1691）",
       "source": "docs/nd-factory/onboarding.md"
     },
     {
       "term": "掘り下げ",
       "context": "project",
-      "meaning": "オンボーディングで、決まった問いの後に、AI が答えの全体を読み、足りない点・矛盾・作れる大きさかを見て問いを足すこと。数に上限があり、考えた過程は見せない（設計の承認を待つ。#1691）",
+      "meaning": "オンボーディングで、決まった問いの後に、AI が答えの全体を読み、足りない点・矛盾・作れる大きさかを見て問いを足すこと。聞くことが無い・上限・「ここまででまとめる」で終わり、残った点は AI が決めたことにする。考えた過程は見せない（#1691）",
       "source": "docs/nd-factory/onboarding.md"
     },
     {
       "term": "要件の案",
       "context": "project",
-      "meaning": "オンボーディングの答えを AI が整理した下書き。作るもの・遊び方（使い方）・最初に作る範囲・後で足すものの 4 つの見出しと、AI が決めたことを持つ。本人がフロントで直して確定すると、最初の Issue になる（設計の承認を待つ。#1691）",
+      "meaning": "オンボーディングの答えを AI が整理した下書き。作るもの・遊び方（使い方）・最初に作る範囲・後で足すものの 4 つの見出しと、AI が決めたことを持つ。会話のカードで本人が直し、「作り始める」を押すと、直した文のまま最初の Issue になる",
       "source": "docs/nd-factory/onboarding.md"
     },
     {
@@ -1978,70 +1954,94 @@
       "term": "PC を休ませる",
       "identifier": "rest",
       "context": "local",
-      "meaning": "所有PC の操作の 1 つ。新しい着手を断り、全セッションを止める前の支度をしてから止め、nd-factory のコンテナをすべて止める。常駐は残り、「戻す」で休ませる前に動いていたセッションだけが再開する。フロントの状態は「休止中」と出す。コンテナを止めない待機モードとは別のもの（設計の承認を待つ。#1721）",
+      "meaning": "所有PC の操作の 1 つ。新しい着手を断り、全セッションを止める前の支度をしてから止め、nd-factory のコンテナをすべて止める。常駐は残り、「戻す」で休ませる前に動いていたセッションだけが再開する。フロントの状態は「休止中」と出す。コンテナを止めない待機モードとは別のもの（#1721）",
       "source": "docs/nd-factory/pc-stop.md"
     },
     {
       "term": "nd-factory を終了する",
       "identifier": "quit",
       "context": "local",
-      "meaning": "所有PC の操作の 1 つ。PC を休ませるのと同じに止めた後、常駐サービスも止め、OS の起動で起きないようにする。フロントからは戻せず、PC で `nd-runtime start` を打って戻す（設計の承認を待つ。#1721）",
+      "meaning": "所有PC の操作の 1 つ。PC を休ませるのと同じに止めた後、常駐サービスも止め、OS の起動で起きないようにする。フロントからは戻せず、PC で `nd-runtime start` を打って戻す（#1721）",
       "source": "docs/nd-factory/pc-stop.md"
     },
     {
       "term": "PC を切り離す",
       "identifier": "detach",
       "context": "local",
-      "meaning": "所有PC の操作の 1 つ。止めた後、未コミット・未 push の変更の扱いを利用者がリポジトリごとに選んでから、登録の解除と、その PC の nd-factory のコンテナ・ボリューム・イメージ・認証情報・端末キー・予備タンク・常駐の削除までを 1 つの流れで行う。無くした PC はフロントだけで切り離せる（設計の承認を待つ。#1721）",
+      "meaning": "所有PC の操作の 1 つ。止めた後、未コミット・未 push の変更の扱いを利用者がリポジトリごとに選んでから、登録の解除と、その PC の nd-factory のコンテナ・ボリューム・イメージ・認証情報・端末キー・予備タンク・常駐の削除までを 1 つの流れで行う。無くした PC はフロントだけで切り離せる（#1721）",
       "source": "docs/nd-factory/pc-stop.md"
     },
     {
       "term": "止めた印",
       "context": "local",
-      "meaning": "PC を休ませる・終了する・切り離すの操作で、nd ランタイムが PC の状態ディレクトリに書く記録。種類・世代・止めた時刻・止めたセッションを持ち、正本は PC にある。印がある間は、どの入口からもセッションを始めない（設計の承認を待つ。#1721）",
+      "meaning": "PC を休ませる・終了する・切り離すの操作で、nd ランタイムが PC の状態ディレクトリに書く記録。種類・世代・止めた時刻・止めたセッションを持ち、正本は PC にある。印がある間は、どの入口からもセッションを始めない（#1721）",
       "source": "docs/nd-factory/pc-stop.md"
     },
     {
       "term": "ストレージの段階",
       "context": "local",
-      "meaning": "手元のマシンの PC 本体の空きから nd ランタイムが決める、平常・注意・抑制・停止の 4 つの段階。注意で片付けを早め、抑制で同時実行の上限を下げ、停止で新しいセッションと新しい Issue の着手を止める（設計の承認を待つ。#1715）",
+      "meaning": "手元のマシンの PC 本体の空きから nd ランタイムが決める、平常・注意・抑制・停止の 4 つの段階。注意で片付けを早め、抑制で同時実行の上限を下げ、停止で新しいセッションと新しい Issue の着手を止める（#1715・#1761）",
+      "source": "docs/nd-factory/disk-space.md"
+    },
+    {
+      "term": "推移の記録",
+      "context": "local",
+      "meaning": "nd ランタイムが状態のディレクトリの storage/ に残す、PC 本体の空き・内訳・ストレージの段階の変わり目と、片付けの判断（増えた原因・消したもの・残したものと理由）の追記だけの記録。日ごとの JSON Lines で、30 日で消す。満杯の後でも、直前に何が増えたかを追うために使う（#1715・#1764）",
       "source": "docs/nd-factory/disk-space.md"
     },
     {
       "term": "予備タンク",
       "context": "local",
-      "meaning": "手元のマシンの PC 本体に平常時に作っておく、実体のある決まった大きさのファイル。満杯で Docker が止まったときだけ消し、Docker を起こす空きにする。無い間は、片付けの役のほかの nd-factory のコンテナを動かさない。PC を休ませる間と nd-factory を終了する間は残し、PC を切り離すときに消す（設計の承認を待つ。#1715・#1721）",
+      "meaning": "手元のマシンの PC 本体に平常時に作っておく、実体のある決まった大きさのファイル。満杯で Docker が止まったときだけ消し、Docker を起こす空きにする。無い間は、片付けの役のほかの nd-factory のコンテナを動かさない。PC を休ませる間と nd-factory を終了する間は残し、PC を切り離すときに消す（#1715・#1721）",
       "source": "docs/nd-factory/disk-space.md"
     },
     {
       "term": "通常のコンテナ",
       "context": "local",
-      "meaning": "予備タンクが無い間に動かさない、nd-factory のコンテナ。セッションのコンテナ・Docker のサイドカー・会話の収集のコンテナ・ログインの待ちのコンテナなど、片付けの役のほかのすべて（設計の承認を待つ。#1715）",
+      "meaning": "予備タンクが無い間に動かさない、nd-factory のコンテナ。セッションのコンテナ・Docker のサイドカー・会話の収集のコンテナ・ログインの待ちのコンテナなど、片付けの役のほかのすべて。nd ランタイムがコンテナを起こす入口は、すべてこの判定を通る（作った。#1715）",
       "source": "docs/nd-factory/disk-space.md"
     },
     {
       "term": "片付けの判断のコンテナ",
       "context": "local",
-      "meaning": "ストレージの段階が注意以上で、動いているセッションに任せられない片付けの候補があるときだけ nd ランタイムが起こし、AI に消すかを選ばせるコンテナ。AI にはツールも Docker のソケットも渡さず、決めた操作から選んだ答えを受けて nd ランタイムが実行する（設計の承認を待つ。#1715）",
+      "meaning": "ストレージの段階が注意以上で、動いているセッションに任せられない片付けの候補があるときだけ nd ランタイムが起こし、AI に消すかを選ばせるコンテナ。AI にはツールも Docker のソケットも渡さず、決めた操作から選んだ答えを受けて nd ランタイムが検査してから実行する（#1715・#1764）",
       "source": "docs/nd-factory/disk-space.md"
     },
     {
       "term": "nd ランタイムの本体",
       "context": "local",
-      "meaning": "nd ランタイムのうち、手元のマシンの PC 本体に常駐として残す部分。同梱の Node.js で動き、端末キーの署名・サービスとの通信・PC 本体の空きの計測・Docker を起こすこと・Docker の決めた操作の実行・nd ランタイムのコンテナの起動と更新を受け持つ。PC の Node.js は使わない（設計の承認を待つ。#1718）",
+      "meaning": "nd ランタイムのうち、手元のマシンの PC 本体に常駐として残す部分。同梱の Node.js で動き、端末キーの署名・サービスとの通信・PC 本体の空きの計測・Docker を起こすこと・Docker の決めた操作の実行・nd ランタイムのコンテナの起動と更新を受け持つ。PC の Node.js は使わない（#1718・#1765）",
+      "source": "docs/nd-factory/runtime-split.md"
+    },
+    {
+      "term": "同梱の Node.js",
+      "context": "local",
+      "meaning": "nd ランタイムが動くための、決まった版の公式の Node.js。束ねるときに版と OS ごとの SHA-256 を配布物に書き込み、手元のマシンの状態ディレクトリの node/<版>/ に置く。常駐サービスは node/current を通して指し、PC の Node.js は使わない",
+      "source": "docs/nd-factory/runtime-split.md"
+    },
+    {
+      "term": "登録のスクリプト",
+      "context": "local",
+      "meaning": "フロントの登録のコマンドが取って SHA-256 を照合し、sh で動かす nd-setup.sh。同梱の Node.js と nd ランタイムの配布物を取って照合し、その Node.js で setup を起こすので、PC に Node.js が無くても登録できる",
       "source": "docs/nd-factory/runtime-split.md"
     },
     {
       "term": "nd ランタイムのコンテナ",
       "context": "local",
-      "meaning": "nd ランタイムのうち、PC 本体でなくてもできる会話の収集・セッションの組み立て・ディスクの片付けなどを受け持つ、手元のマシンの Docker の中のコンテナ。ネットワークを持たず、nd ランタイムの本体とだけ標準入出力でやりとりする。Docker のソケットと端末キーを持たず、収集コンテナに代わる（設計の承認を待つ。#1718）",
+      "meaning": "nd ランタイムのうち、PC 本体でなくてもできる会話の収集・セッションの組み立て・ディスクの片付けなどを受け持つ、手元のマシンの Docker の中のコンテナ。ネットワークを持たず、nd ランタイムの本体とだけ標準入出力でやりとりする。Docker のソケットと端末キーを持たず、収集コンテナに代わる。動かない間は、本体が収集コンテナへ戻す（会話の収集を作った。#1765）",
       "source": "docs/nd-factory/runtime-split.md"
     },
     {
       "term": "Docker の決めた操作",
       "context": "local",
-      "meaning": "nd ランタイムのコンテナが nd ランタイムの本体に頼める、Docker の操作の名前と型の決まった引数の一覧。本体のコードだけが持ち、本体が引数から docker の引数を組んで行う。コンテナからもサービスの応答からも増やせない（設計の承認を待つ。#1718）",
+      "meaning": "nd ランタイムのコンテナが nd ランタイムの本体に頼める、Docker の操作の名前と型の決まった引数の一覧。本体のコードだけが持ち、本体が引数から docker の引数を組んで行う。コンテナからもサービスの応答からも増やせない（最初の一覧を作った。#1765）",
       "source": "docs/nd-factory/runtime-split.md"
+    },
+    {
+      "term": "定期の全体の実行",
+      "context": "platform",
+      "meaning": "既定のブランチ `main` の先頭で、CI のワークフロー `ci` のすべてのジョブを 1 日 3 回の定期（UTC の 0・5・10 時台）と手動で流すこと。`main` への push では流さない。先頭のコミットで既に成功していれば最初のジョブだけで終え、定期の回が落ちたら Issue を起票する",
+      "source": "docs/nd-factory/detail/ci-schedule.md"
     }
   ]
 }

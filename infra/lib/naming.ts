@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { runtimeContainerFileName, runtimeFileName } from "@nd-factory/contracts/runtime-channel";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { App, CfnResource, Stack, Tags } from "aws-cdk-lib";
 import { Construct, type IConstruct } from "constructs";
@@ -6,7 +7,7 @@ import { Construct, type IConstruct } from "constructs";
 // 資源の名前・秘密の器の名前・タグの作り方。名前とタグを設定の接頭辞と環境から作り、
 // ほかのサービスや旧い側の資源と費用を分けて読めるようにする
 
-type Naming = Pick<Settings, "prefix" | "environment">;
+export type Naming = Pick<Settings, "prefix" | "environment">;
 
 export type StackKey = "app" | "pipeline";
 
@@ -68,6 +69,7 @@ export function appResourceNames(s: Naming) {
     webOriginAccess: resourceName(s, "web"),
     distributionComment: resourceName(s, "web"),
     webRewriteFunction: resourceName(s, "web-rewrite"),
+    webMarkFunction: resourceName(s, "web-mark"),
     // API の起点の関数（apps/api/src/entries/api-fn.ts）
     apiFunction: resourceName(s, "api-fn"),
     api: resourceName(s, "api"),
@@ -95,29 +97,38 @@ export function appResourceNames(s: Naming) {
     // WebSocket API のステージ。URL の末尾になる。API の ID は CloudFormation が付けて名前で限れないので、アプリ専用の bootstrap の
     // 権限の境界は、このステージの名前で接続の管理の ARN を限る。設置ごとに名前を分け、別の設置の接続を境界の外に置く
     machineSocketStage: resourceName(s, "ws"),
-    // セッションのエディター（#681）。中継の WebSocket の API と関数・チケットの表・エディターのオリジンの配信。
+    // セッションのエディター（#681）。中継の WebSocket の API と関数・チケットの表。
     // 中継のステージの名前は machineSocketStage と同じにし、権限の境界の接続の管理の許可に収める
     editorRelayApi: resourceName(s, "editor-relay"),
     editorRelayFunction: resourceName(s, "editor-relay"),
     editorTable: resourceName(s, "editor-tickets"),
-    editorOriginAccess: resourceName(s, "editor"),
-    editorDistributionComment: resourceName(s, "editor"),
-    // エディターのオリジンの応答に CSP などのヘッダーを付ける CloudFront の関数
-    editorHeadersFunction: resourceName(s, "editor-headers"),
     localPurgeFunction: resourceName(s, "local-purge"),
     localPurgeSchedule: resourceName(s, "local-purge"),
+    // コネクタの中継の関数と、残せない接続を消すスケジュール（docs/nd-factory/connectors.md）
+    connectorFunction: resourceName(s, "connector-fn"),
+    connectorPurgeSchedule: resourceName(s, "connector-purge"),
     // 行の版を上げるときの表の移しと版の数えの関数（docs/nd-factory/detail/database.md の「行の版を上げる」）
     migrateFunction: resourceName(s, "row-migrate"),
+    // 導入の時の移行を自動で流すスケジュール（docs/nd-factory/detail/saas-admin.md の「導入の時の移行」）
+    saasMigrateSchedule: resourceName(s, "saas-migrate"),
     censusFunction: resourceName(s, "row-census"),
-    vpc: resourceName(s, "vpc"),
-    dbSecurityGroup: resourceName(s, "db-sg"),
-    progressDb: resourceName(s, "progress-db"),
-    progressDbAdminSecret: secretName(s, "progress-db-admin"),
-    dbPrepFunction: resourceName(s, "db-prep"),
-    dbPrepLogGroup: resourceName(s, "db-prep"),
+    // 機能の使われ方を数える関数とスケジュール（docs/nd-factory/feature-usage.md）
+    featureUsageFunction: resourceName(s, "feature-usage"),
+    featureUsageSchedule: resourceName(s, "feature-usage"),
+    // フロントの置き場の古い版のファイルを消す関数とスケジュール（docs/nd-factory/detail/app-stack.md の「フロントの古い版のファイルを消す」）
+    webPurgeFunction: resourceName(s, "web-purge"),
+    webPurgeSchedule: resourceName(s, "web-purge"),
     opsTopic: resourceName(s, "ops"),
     budget: resourceName(s, "budget"),
   };
+}
+
+// Lambda の関数でない（CloudFront の関数）名前のキー
+const CLOUDFRONT_FUNCTION_KEYS: readonly string[] = ["webRewriteFunction", "webMarkFunction"] satisfies (keyof AppResourceNames)[];
+
+// 構造化したログを出すアプリの Lambda の関数。ロググループの名前は関数と同じ（log-groups.ts）
+export function appFunctionNames(s: Naming): string[] {
+  return Object.entries(appResourceNames(s)).flatMap(([key, name]) => (key.endsWith("Function") && !CLOUDFRONT_FUNCTION_KEYS.includes(key) ? [name] : []));
 }
 
 // db-users の表の構成の ID。#86 が作った。変えると表が作り直され、利用者のログインの結び付けを失う
@@ -142,14 +153,16 @@ export function pipelineResourceNames(s: Naming) {
     pipeline: resourceName(s, "pipeline"),
     prepareProject: resourceName(s, "prepare"),
     deployProject: resourceName(s, "deploy"),
-    // セッションのイメージの段のプロジェクト（CPU ごとの組み立てと、まとめて置く Publish）
-    imageProjects: { arm64: resourceName(s, "image-arm64"), amd64: resourceName(s, "image-amd64"), publish: resourceName(s, "image-publish") },
+    // セッションのイメージの段のプロジェクト（CPU ごとの組み立てと、まとめて置く Publish と、反映の後に古いイメージを消す Prune）
+    imageProjects: { arm64: resourceName(s, "image-arm64"), amd64: resourceName(s, "image-amd64"), publish: resourceName(s, "image-publish"), prune: resourceName(s, "image-prune") },
     notifyTopic: resourceName(s, "notify"),
     failedRule: resourceName(s, "pipeline-failed"),
     // 失敗が続いたときに「反映が止まっている」を送る関数（deploy-stall.ts）
     stalledFunction: resourceName(s, "pipeline-stalled"),
     settingsParameter: settingsParameterName(s),
     checkRole: resourceName(s, "check"),
+    // 診断の関数・そのロググループ・回数の表（diagnosis-function.ts）。アプリの反映のロールが触れる名前（<prefix>-<environment>- で始まる）から外す
+    diagnosis: `${s.prefix}_${s.environment}_check-read`,
   };
 }
 
@@ -196,12 +209,21 @@ export function cdkRoleArn(
   return `arn:${t.partition}:iam::${t.account}:role/cdk-${qualifier}-${kind}-role-${t.account}-${t.region}`;
 }
 
-// nd ランタイムの配布物の置き場の名前（フロントの配信のバケットの下）。名前に SHA-256 の先頭 12 字を入れ、版ごとに URL を分ける。
+// 配布物の置き場の名前（フロントの配信のバケットの下）。名前に SHA-256 の先頭 12 字を入れ、版ごとに URL を分ける。
 // 事前条件: sha256Hex は 12 字以上の 16 進
-export function ndRuntimeDownloadName(sha256Hex: string): string {
+function downloadName(stem: string, extension: string, sha256Hex: string): string {
   if (!/^[0-9a-f]{12,}$/.test(sha256Hex)) throw new Error("SHA-256 は 16 進の文字列にする");
-  return `downloads/nd-runtime-${sha256Hex.slice(0, 12)}.mjs`;
+  return `downloads/${stem}-${sha256Hex.slice(0, 12)}.${extension}`;
 }
+
+// nd ランタイムの配布物
+export const ndRuntimeDownloadName = (sha256Hex: string): string => `downloads/${runtimeFileName(sha256Hex)}`;
+
+// nd ランタイムのコンテナの部分の配布物（#1765）。nd ランタイムの本体が、署名したマニフェストの SHA-256 から同じ名前を作る
+export const ndRuntimeContainerDownloadName = (sha256Hex: string): string => `downloads/${runtimeContainerFileName(sha256Hex)}`;
+
+// 登録のコマンドが取るスクリプト nd-setup.sh（#1718）
+export const ndSetupDownloadName = (sha256Hex: string): string => downloadName("nd-setup", "sh", sha256Hex);
 
 // 利用者プールのドメインの URL。フロントの設定の値の authority と、Google に登録する戻り先の元になる
 export function loginDomainUrl(s: Naming, region: string): string {

@@ -1,0 +1,12 @@
+{
+  "operations": {
+    "sessions.create": { "sameTarget": "item" },
+    "sessions.delete": { "sameTarget": "item" },
+    "users.get": {},
+    "users.update": { "sameTarget": ["version"] },
+    "login_links.create": { "sameTarget": "item" },
+    "logins.create": { "sameTarget": "item" },
+    "logins.delete": { "sameTarget": ["idp", "subject"] },
+    "users.delete": { "sameTarget": ["version"] }
+  }
+}

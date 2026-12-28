@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
-import { conversationLanguage, githubIssueRef, githubRepo, utcDateTime } from "../values.ts";
+import { conversationLanguage, githubIssueRef, githubRepo, issueTracker, utcDateTime } from "../values.ts";
+import { developerMark } from "./audit.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, STOP_TEXT_MAX, uuid, versionlessRow } from "./common.ts";
+import { substitution } from "./local/acceptance-environments.ts";
 
 // db-decisions の行（承認の依頼・答え・承認資料）。規則は docs/nd-factory/detail/decisions.md にある
 
@@ -11,15 +13,20 @@ export const deliveryState = z.enum(["pending", "delivering", "delivered", "fail
 // 答えを NDF へ渡せなかった理由。NDF の口が足りない・待っている承認が読んだものと違う・起動できなかった
 export const deliveryReason = z.enum(["answer_unavailable", "approval_changed", "launch_failed"]);
 
-// 承認の依頼の区分。設計の承認・本番へのマージの承認・NDF の知らない工程の承認・起票の依頼・リリースの確認（バージョンを出すか）・
+// 承認の依頼の区分。要求の承認・本番へのマージの承認・NDF の知らない工程の承認・起票の依頼・リリースの確認（バージョンを出すか）・
 // リリースの PR のマージの承認・`ndf ask` の質問・`ndf ask` の検証依頼（人にしかできない確認の手順）
-// （docs/nd-factory/detail/decisions.md の「区分が、だれが答えられるかを決める」）
-export const approvalGate = z.enum(["design", "merge", "other", "issue_request", "release", "release_pull", "ask", "verify"]);
+// （docs/nd-factory/detail/decisions.md の「区分が、だれが答えられるかを決める」）。design（設計の承認）は、設計書かモックを先に作った Issue が、実装の前に求める（#2697）
+export const approvalGate = z.enum(["requirement", "design", "merge", "other", "issue_request", "release", "release_pull", "ask", "verify"]);
 export type ApprovalGate = z.infer<typeof approvalGate>;
-// 承認の区分。人が承認するのは、設計の承認（実装を始めてよいか）とリリースの承認（本番へのマージ・リリース）の 2 つだけで、
+// 区分は止まった工程の名前で決める。本文を読んで推し量らない
+const GATES: Readonly<Record<string, ApprovalGate>> = { approve_requirement: "requirement", approve_design: "design", approve_merge: "merge", release: "release", release_pull: "release_pull", ask: "ask", ask_verification: "verify" };
+/** 止まった工程の名前の区分 */
+export const gateOf = (step: string): ApprovalGate => GATES[step] ?? "other";
+// 承認の区分。人が承認するのは、要求の承認（これを作ってよいか）・設計の承認（この設計で実装を始めてよいか）・リリースの承認（本番へのマージ・リリース）の 3 つだけである。
 // ほかの依頼（質問・検証依頼・起票の依頼・その他の質問）は承認と呼ばない（docs/nd-factory/detail/decisions.md の「承認の区分」）
-export type ApprovalCategory = "design" | "release";
+export type ApprovalCategory = "requirement" | "design" | "release";
 export const APPROVAL_CATEGORIES: Readonly<Record<ApprovalGate, ApprovalCategory | null>> = {
+  requirement: "requirement",
   design: "design",
   merge: "release",
   release: "release",
@@ -61,7 +68,7 @@ export const designFinding = z.strictObject({
 });
 
 // NDF が項目ごとに知らせる状態。値がある（known）・無いと確かめた（none。何が無いか）・取れなかった（unavailable。理由）。
-// 項目そのものが無い資料は、その項目を知らない NDF か、前の nd ランタイムが作ったもの。画面は「この NDF は知らせない」と出す
+// 項目そのものが無い資料は、その項目を知らない NDF か、前の nd ランタイムが作ったもの。フロントは「この NDF は知らせない」と出す
 const told = <S extends z.ZodRawShape>(shape: S) =>
   z.discriminatedUnion("state", [z.strictObject({ state: z.literal("known"), ...shape }), z.strictObject({ state: z.literal("none"), detail: materialLine }), z.strictObject({ state: z.literal("unavailable"), reason: materialLine })]);
 const lineList = z.array(materialLine).max(MATERIAL_ITEMS_MAX);
@@ -91,6 +98,33 @@ export const toldMaterial = {
   level_reason: told({ text: materialLine }),
 } as const;
 export type ToldName = keyof typeof toldMaterial;
+
+// Issue の Pull Request 1 つの、設計書の章とモック（docs/nd-factory/detail/decisions.md の「設計書とモックの項目」）。設計の承認は先に作ったもの、
+// リリースの承認はリリースに入る Issue ごとの変わった所を持つ。url は、承認するコミットのファイルを指す GitHub の URL
+export const DESIGN_FILES_MAX = 100;
+export const DESIGN_DIFF_MAX = 20_000;
+const designUrl = z.string().min(1).max(2_000);
+const designAbout = {
+  issue: z.int().min(1).nullable(),
+  pr: z.int().min(1),
+  title: materialLine.nullable(),
+  // 設計の承認を済ませた Issue だけが持つ。承認した設計の Pull Request の URL と、承認したコミット
+  approved: z.strictObject({ pull: designUrl, commit: z.string().min(1).max(64) }).optional(),
+};
+const designRow = z.discriminatedUnion("state", [
+  z.strictObject({
+    state: z.literal("known"),
+    ...designAbout,
+    chapters: z.array(z.strictObject({ path: z.string().min(1).max(500), chapter: materialLine, change: materialLine, url: designUrl })).max(DESIGN_FILES_MAX),
+    mocks: z.array(z.strictObject({ path: z.string().min(1).max(500), screen: materialLine, url: designUrl })).max(DESIGN_FILES_MAX),
+    // 承認した設計から変わったファイル。設計の承認を済ませた Issue だけが持ち、ほかは空
+    changes: z.array(z.strictObject({ path: z.string().min(1).max(500), removed: z.boolean(), diff: z.string().max(DESIGN_DIFF_MAX), url: designUrl })).max(DESIGN_FILES_MAX),
+    // 設計書を直さなかった理由
+    detail: materialLine.optional(),
+  }),
+  z.strictObject({ state: z.literal("none"), ...designAbout, detail: materialLine }),
+  z.strictObject({ state: z.literal("unavailable"), ...designAbout, reason: materialLine }),
+]);
 
 // `ndf ask` の質問の判断資料（docs/nd-factory/detail/decisions.md の「判断資料」）。NDF の質問（ask.schema.json の question）のうち、読む人へ見せるもの。
 // 抜粋は NDF が実物から取ったもので、nd ランタイムと API が伏せ字を通し、上限で切る
@@ -163,8 +197,26 @@ export const verifyMaterial = z.strictObject({
   steps: z.array(verifyStep).min(1).max(VERIFY_STEPS_MAX),
   rollback: askText,
   asked_at: utcDateTime,
+  // 受け入れテストの行の ID（docs/nd-factory/human-checks.md の「人の番」）。付いた依頼は人だけが答える。受け入れテストでない依頼と、送らない nd ランタイムの依頼は持たない
+  acceptance_test_id: z.string().min(1).max(200).optional(),
+  // NDF の検証リクエストに着手の条件（condition）があるか。偽なら、答えは「済んだ」「できない」の 2 つになる。欄が無ければ、送らない nd ランタイムの依頼で、分からない（偽と読まない）
+  has_condition: z.boolean().optional(),
 });
 export type VerifyMaterial = z.infer<typeof verifyMaterial>;
+
+// 要求の承認の資料（docs/nd-factory/detail/decisions.md の「要求の承認の資料」）。知らせない NDF があるので、どの項目も省ける
+const requirementMaterial = {
+  // 何のために作るか
+  purpose: materialLine.optional(),
+  // 承認する、Issue の受け入れ条件。作る前なので、満たしたかと確かめたテストは持たない（確認結果の criteria とは別）
+  acceptance_criteria: lineList.optional(),
+  // 変えないこと
+  unchanged: lineList.optional(),
+  // 「決めること」と、推す案と理由
+  decisions: z.array(z.strictObject({ decide: materialLine, recommendation: materialLine, reason: materialLine })).max(MATERIAL_ITEMS_MAX).optional(),
+  // 前に承認した受け入れ条件。承認を取り直すときだけ持つ。前に人が承認した依頼があれば API が入れ（#2560）、無ければ NDF が知らせた値のまま
+  approved_criteria: lineList.optional(),
+} as const;
 
 export const approvalMaterial = z.strictObject({
   // 設計の要約（Markdown）
@@ -194,7 +246,12 @@ export const approvalMaterial = z.strictObject({
   recommendation: materialLine.optional(),
   // リリースの PR が出すバージョンの残りの確認（まとめの Issue の URL と、残りの件数の NDF の文）。知らせない NDF の資料には無い
   confirmations: materialLine.optional(),
+  // PR を作らないリリースが、選んだコミットの後に残す、まだ出さない変更（NDF の文）。ほかの承認の資料には無い
+  unreleased: materialLine.optional(),
+  ...requirementMaterial,
   ...z.object(toldMaterial).partial().shape,
+  // 設計書の章とモック。知らせない前の版の NDF の資料には無い
+  designs: z.array(designRow).max(MATERIAL_PULLS_MAX).optional(),
   // `ndf ask` の質問だけが持つ判断資料
   ask: askMaterial.optional(),
   // `ndf ask` の検証依頼だけが持つ材料
@@ -208,7 +265,7 @@ export type ApprovalMaterial = z.infer<typeof approvalMaterial>;
 // オーガナイザー（セッションの会話の AI）・バトラー（捌き専用の会話の AI）。ワーカーとレフェリーの依頼は、まずバトラーかオーガナイザーが捌く
 export const approvalIssuer = z.enum(["worker", "referee", "organizer", "butler"]);
 export type ApprovalIssuer = z.infer<typeof approvalIssuer>;
-// 依頼をだれが捌いているか。butler はバトラー待ち・organizer はオーガナイザー待ちで画面に出さない、human は人へ出した（欄の無い前の行も同じ）
+// 依頼をだれが捌いているか。butler はバトラー待ち・organizer はオーガナイザー待ちでフロントに出さない、human は人へ出した（欄の無い前の行も同じ）
 export const triageState = z.enum(["butler", "organizer", "human"]);
 export type TriageState = z.infer<typeof triageState>;
 // 人へ出た理由。捌く者が人へ出した・捌く期限を過ぎた・バトラーもオーガナイザーもいない
@@ -218,11 +275,14 @@ export { TRIAGE_WINDOW_MS } from "../triage-window.ts";
 
 type TriageFacts = { readonly triage?: TriageState | undefined; readonly triage_until?: string | undefined };
 
-/** バトラーかオーガナイザーが捌いている（画面に出さない）か。期限の前かは問わない */
+/** バトラーかオーガナイザーが捌いている（フロントに出さない）か。期限の前かは問わない */
 export const isTriaging = (row: TriageFacts): boolean => row.triage === "butler" || row.triage === "organizer";
 
 /** バトラー待ちかオーガナイザー待ちで、期限の前か。真なら人は答えられない（isAnswerable の held） */
 export const isHeld = (row: TriageFacts, nowMs: number): boolean => isTriaging(row) && row.triage_until !== undefined && nowMs < Date.parse(row.triage_until);
+
+/** 期限の前で、今捌いている者。人へ出したか期限を過ぎていれば null */
+export const triagedBy = (row: TriageFacts, nowMs: number): Exclude<TriageState, "human"> | null => (isHeld(row, nowMs) && row.triage !== undefined && row.triage !== "human" ? row.triage : null);
 
 /** 人へ出た理由。捌く者を待ったまま期限を過ぎたものは timed_out。人へ出していなければ null */
 export const triageReasonOf = (row: TriageFacts & { readonly triage_reason?: TriageReason | undefined }, nowMs: number): TriageReason | null => {
@@ -230,13 +290,17 @@ export const triageReasonOf = (row: TriageFacts & { readonly triage_reason?: Tri
   return row.triage_reason ?? null;
 };
 
+/** 受け入れテストの検証依頼（行の ID の付いたもの）か。捌く者に回さず、人だけが答える（docs/nd-factory/human-checks.md の「人の番」） */
+export const isAcceptanceTest = (material: Pick<ApprovalMaterial, "verify"> | null): boolean => material?.verify?.acceptance_test_id !== undefined;
+
 /**
- * オーガナイザーが代わりに答えてよいか。設計の承認・リリースの承認（承認の区分）・何を問うか分からない承認（other）・取り返しのつかない操作は答えられない。
+ * オーガナイザーが代わりに答えてよいか。要求の承認・設計の承認・リリースの承認（承認の区分）・何を問うか分からない承認（other）・取り返しのつかない操作・受け入れテストの行の ID の付いた検証依頼は答えられない。
  * 取り返しのつかない操作は、NDF が印を付けるまで、`ndf ask` の質問のうち戻し方（reversible）を持たないもので見分ける。`nd-approvals` の行と API が同じものを使う
  */
-export function organizerMayAnswer(gate: ApprovalGate, material: Pick<ApprovalMaterial, "ask"> | null): boolean {
+export function organizerMayAnswer(gate: ApprovalGate, material: Pick<ApprovalMaterial, "ask" | "verify"> | null): boolean {
   if (APPROVAL_CATEGORIES[gate] !== null || gate === "other" || gate === "issue_request") return false;
   if (gate === "ask") return material?.ask !== undefined && material.ask.reversible !== null;
+  if (gate === "verify") return !isAcceptanceTest(material);
   return true;
 }
 
@@ -256,7 +320,7 @@ export const RELAY_DOCUMENT_TITLE_MAX = 80;
 export const RELAY_DOCUMENT_NOTE_MAX = 120;
 // 読む資料が指せるもの。mock は共有文書に出したモックで、フロントの中で描かれた形で開く（#1698）。ほかは GitHub で開くリンクにできる（コマンドの出力はリンクにできないので指せない）
 export const RELAY_DOCUMENT_KINDS = ["mock", "file", "issue", "commit"] as const;
-// 読む資料に出す中身の上限（#1506）。抜粋の行と字、変わるファイルの数とパスの字。超えた分は、画面のリンクで開いて読む
+// 読む資料に出す中身の上限（#1506）。抜粋の行と字、変わるファイルの数とパスの字。超えた分は、フロントのリンクで開いて読む
 export const RELAY_EXCERPT_LINES = 24;
 export const RELAY_EXCERPT_MAX = 1_500;
 export const RELAY_FILES_MAX = 10;
@@ -307,7 +371,7 @@ export const relayOption = z.strictObject({
   option: z.string().min(1).max(ASK_LABEL_MAX).optional(),
 });
 export type RelayOption = z.infer<typeof relayOption>;
-// no_mock は、設計の承認にモックが無い理由（#1698）。decide（決めること）と points（要点）は、前の版が作った資料に無い。summary（1 つの長い文）は前の版の資料だけが持つ
+// no_mock は、要求の承認にモックが無い理由（#1698・#2560）。decide（決めること）と points（要点）は、前の版が作った資料に無い。summary（1 つの長い文）は前の版の資料だけが持つ
 export const relayMaterial = z.strictObject({
   language: conversationLanguage,
   title: z.string().min(1).max(RELAY_TITLE_MAX),
@@ -354,13 +418,19 @@ export const approvalRow = overwriteRow(1, {
   lane_id: idOf("lane").optional(),
   origin: approvalOrigin.optional(),
   issue: githubIssueRef.optional(),
+  // 依頼のリポジトリのチケットの管理先。GitHub でないときだけ付き、送らない前の nd ランタイムの行と前に書いた行には無い（#2359）
+  tracker: issueTracker.optional(),
   gate: approvalGate,
   // 何を承認するか（NDF の文）
   title: z.string().min(1).max(200),
   // 検証依頼のかかる時間と影響（材料の cost を切ったもの）。一覧が資料を読まずに出す。ほかの区分と前に書いた行には無い
   estimate: z.string().min(1).max(200).optional(),
+  // 検証依頼の材料の、受け入れテストの行の ID。一覧と通知と 5 秒ごとの読み出しが、資料を読まずに、人が始めたテストの依頼かを決める。受け入れテストでない依頼には無い
+  acceptance_test_id: verifyMaterial.shape.acceptance_test_id,
   // Issue の Pull Request か、リリースの PR の番号。まだ無ければ無い
   pr: z.int().min(1).optional(),
+  // 承認資料の merge.head（資料に無ければ null）。一覧と待ちの数と通知が、PR の今の先頭と比べるために、大きい資料を読まずに済ませる。PR を持たない依頼と前に書いた行には無い（#2940）
+  asked_head: z.string().max(64).nullable().optional(),
   material_digest: sha256Hex,
   state: decisionState,
   // 答えの ID は答えの要素の冪等の鍵（UUID）
@@ -370,7 +440,7 @@ export const approvalRow = overwriteRow(1, {
   delivery_reason: deliveryReason.optional(),
   delivery_text: z.string().max(STOP_TEXT_MAX).optional(),
   waiting_since: utcDateTime.optional(),
-  // 作ったときに人が答えられず（PR の先頭が資料と違うか CI が success でない）、まだ知らせていない。答えられるようになったら 1 回だけ知らせて消す。
+  // 作ったばかりか捌く者を待っていてまだ知らせていないか、答えを渡せずに待ちへ戻った。人を待つようになったら 1 回だけ通知の行を作って消す（PR の先頭と CI は、送る関数が確かめる）。
   // この印の無い行（前の版が作った行を含む）は、もう知らせてある
   notice_pending: z.literal(true).optional(),
   // 依頼を出した者。送らない前の nd ランタイムの行と前に書いた行には無く、オーガナイザーが出したものとして扱う
@@ -381,6 +451,8 @@ export const approvalRow = overwriteRow(1, {
   triage_until: utcDateTime.optional(),
   triage_reason: triageReason.optional(),
   relay: z.literal(true).optional(),
+  // 取り次ぎの資料を作った者。資料を受けたとき、依頼が待っていた捌く者を資料と一緒に書く。資料の無い行と、前に書いた行には無い（#3178）
+  relay_by: triageState.exclude(["human"]).optional(),
   // 同じ出所と要約値の問いへ前の答えを送り直した後に、また来た依頼（docs/nd-factory/detail/decisions.md の「同じ問いへ前の答えを送り直す」）。捌く者へ頼む文に経緯を添える
   repeated: z.literal(true).optional(),
 });
@@ -455,9 +527,13 @@ export const answerRow = overwriteRow(1, {
   option: z.string().min(1).max(ASK_LABEL_MAX).optional(),
   // 検証依頼の「期待と違う」で、違った手順の番号（1 から）
   step: z.int().min(1).max(VERIFY_STEPS_MAX).optional(),
+  // 受け入れテストを、要る環境の代わりに別の環境で行ったこと。始めた記録は後で消えるので、答えた時点のものを残す。代えていない答えには無い
+  substitution: substitution.optional(),
   material_digest: sha256Hex.optional(),
   head_sha: z.string().regex(/^[0-9a-f]{40}$/).optional(),
   answered_by: answeredBy,
+  // 開発者モードの接続の印（操作の記録と同じもの）。ほかの答えには無い
+  developer_mode: developerMark.optional(),
   // 質問に回答した人の、答えた時点の呼び名。マシンの API の関数は利用者のテーブルを読めないので、答えと一緒に残す（#939）。
   // 呼び名の無い人の答え・前に書いた行・質問でない答えには無い
   answered_by_name: z.string().min(1).max(100).optional(),

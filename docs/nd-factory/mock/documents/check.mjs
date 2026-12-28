@@ -1,5 +1,5 @@
 // 共有文書のモックを確かめる。使い方: node check.mjs http://127.0.0.1:8000/documents/index.html
-// 画面の写しは shots/ に書く（Git には入れない）。1 つでも外れれば終了コード 1 で終わる
+// ページの写しは shots/ に書く（Git には入れない）。1 つでも外れれば終了コード 1 で終わる
 /* global URL, console, document, process */
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";

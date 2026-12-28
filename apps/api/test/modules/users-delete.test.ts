@@ -1,6 +1,6 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { seatCodec, teamCodec } from "@nd-factory/contracts/rows/teams";
-import { allowedDomainCodec, cognitoSubjectCodec, loginCodec, loginDeleteCodec, loginSubjectCodec, userCodec } from "@nd-factory/contracts/rows/users";
+import { allowedDomainCodec, cognitoSubjectCodec, localBrowserCodec, loginCodec, loginDeleteCodec, loginSubjectCodec, userCodec } from "@nd-factory/contracts/rows/users";
 import { TABLE_PURPOSES } from "@nd-factory/contracts/tables";
 import type { CognitoAdmin } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
@@ -75,6 +75,7 @@ const ctxOf = (table: FakeTable, checks: { passed: boolean } = { passed: true })
     sessionRevokedAt: null,
     checkRequester: (async () => checks.passed) as unknown as HandlerContext["checkRequester"],
     attemptId: "attempt",
+    requestScope: new Map(),
   }) as unknown as HandlerContext;
 
 const meta = { schema_version: 1 as const, incarnation: INC };
@@ -87,8 +88,12 @@ function seedUser(table: FakeTable): void {
   );
   table.seed("users", writeRow(loginSubjectCodec, { ...meta, version: 1, user_id: USER, idp: "google", subject: SUBJECT, cognito_sub: COGNITO_SUB, bound_auth_time: AT }));
   table.seed("users", writeRow(cognitoSubjectCodec, { ...meta, version: 1, cognito_sub: COGNITO_SUB, cognito_username: USERNAME, idp: "google", subject: SUBJECT, user_id: USER, bound_auth_time: AT }));
-  // 定期ジョブが消す行（許可されたドメイン・通知先・最終閲覧時刻）
+  // 定期ジョブが消す行（許可されたドメイン・手元の Chrome・通知先・最終閲覧時刻）
   table.seed("users", writeRow(allowedDomainCodec, { ...meta, version: 1, user_id: USER, domain: "example.com", created_at: AT }));
+  table.seed(
+    "users",
+    writeRow(localBrowserCodec, { ...meta, version: 1, local_browser_id: id("lbr", 1), user_id: USER, name: "macOS の Chrome", os: "macos", public_key: `B${"A".repeat(86)}`, origins: ["https://staging.example.com"], created_at: AT }),
+  );
   table.seed("notices", { pk: `USER#${USER}`, sk: "DEST#dst_1", schema_version: 1, label: EMAIL });
   table.seed("local", { pk: `USER#${USER}`, sk: "LOCAL_READ", schema_version: 1 });
   table.seed("secrets", { pk: `HOLDER#${USER}`, sk: "SECRET#sec_1", schema_version: 1 });
@@ -115,10 +120,14 @@ function scheduledDeps(table: FakeTable): ScheduledDeps {
     remainingMs: () => 60_000,
     buildRetire: () => [],
     closeApprovals: async () => {},
+    noticeSilentMachines: async () => {},
     settleTransfers: async () => {},
     purgeMovedSecrets: async () => {},
     closeConnection: async () => {},
     closeEditors: async () => {},
+    removeCarries: async () => {},
+    purgeLeftConsultations: async () => {},
+    purgeExpiredCarries: async () => {},
   };
 }
 
@@ -223,6 +232,25 @@ describe("users.delete（退会。#131）", () => {
     seedUser(table);
     for (let n = 0; n < USER_DELETE_MAX_WRITES; n += 1) seedTeam(table, id("team", 100 + n) as Id<"team">, [{ userId: USER, role: "member" }]);
     expect((await call(table, noCalls())).result).toEqual({ ok: false, status: 409, reason: "too_many_teams" });
+  });
+
+  // 現状固定（#1884 のリファクタリングの前に、今の振る舞いを記録する）
+  it("現状固定: IdP の主体の行がほかの利用者のもので、Cognito の対応の行が無いログインは、その行を消さず Cognito も呼ばない", async () => {
+    const table = fakeTable();
+    seedUser(table);
+    table.remove("users", { pk: `COGNITO#${COGNITO_SUB}`, sk: "COGNITO" });
+    table.seed("users", writeRow(loginSubjectCodec, { ...meta, version: 1, user_id: OTHER, idp: "google", subject: SUBJECT, cognito_sub: COGNITO_SUB, bound_auth_time: AT }));
+    const calls = noCalls();
+    const out = await call(table, calls);
+    expect(out.result).toEqual({ ok: true, item: { user_id: USER } });
+    expect(calls).toEqual({ deleted: [], signedOut: [] });
+    expect(out.writes.map((w) => `${w.table} ${w.op} ${JSON.stringify(w.key ?? null)}`)).toEqual([
+      `users delete ${JSON.stringify({ pk: `USER#${USER}`, sk: "USER" })}`,
+      `users delete ${JSON.stringify({ pk: `USER#${USER}`, sk: `LOGIN#google#${SUBJECT}` })}`,
+      `local put ${JSON.stringify({ pk: `USER#${USER}`, sk: "PURGE_USER" })}`,
+    ]);
+    expect(await commit(table, out.writes)).toEqual({ ok: true });
+    expect(table.row("users", { pk: `LOGIN#google#${SUBJECT}`, sk: "LOGIN" })).toMatchObject({ user_id: OTHER });
   });
 
   it("要求元の照合が外れたら、Cognito を呼ばずに 409 state_mismatch", async () => {

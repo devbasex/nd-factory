@@ -7,13 +7,14 @@ import { createCommandRunner } from "./command.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { ASK_STEP } from "./session-asks.ts";
-import { type Askers, issuerOf, type PlaceApprovals, readSessionApprovalsOr, type SessionPlace } from "./session-approvals.ts";
+import type { PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessions";
+import { type Askers, issuerOf, readSessionApprovalsOr, type SessionPlace } from "./session-approvals.ts";
 import { isSkipped, listSessions } from "./sessions.ts";
 import { ndApprovalsStatsCommand } from "./triage-ledger.ts";
 
-// セッションのコンテナの中の `nd-approvals`（docs/nd-factory/detail/session-containers.md の「承認の行を確かめる」）。
+// セッションのコンテナの中の `nd-approvals`（docs/nd-factory/detail/session-claude.md の「承認の行を確かめる」）。
 // nd ランタイムがこのコンテナからフロントへ送る承認の行を、同じ読み方（readSessionApprovals）で読み、1 行ずつ出す。
-// サーバーの側の重ね合わせと画面の描き方は、ここでは見えない
+// サーバーの側の重ね合わせとフロントの描き方は、ここでは見えない
 
 /** 今のコンテナを指す場所。コンテナの ID はサーバーへ送らないので、見分けるための仮の値 */
 const THIS_CONTAINER = "this-container";

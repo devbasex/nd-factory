@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>リリースチャンネルのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は apps/web/src/ui/tokens.generated.css と同じ値にそろえる。新しい色は足さない */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --hover: light-dark(#efece3, #383733);
+  --pri: light-dark(#b04f2c, #eb9a7b); --soft: light-dark(#f6e6dd, #45312a);
+  --ok: light-dark(#166534, #4ade80); --danger: light-dark(#b42318, #ff9b94);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--side); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul, dl, dd { margin: 0 }
+ul { padding: 0; list-style: none }
+h1 { font-size: 18px } h2 { font-size: 14px } h3 { font-size: 15px }
+.mute { color: var(--mute); font-size: 13px }
+button { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; min-width: 44px; padding: 4px 14px; cursor: pointer }
+button:hover { background: var(--hover) }
+button:disabled { color: var(--mute); background: var(--side); cursor: not-allowed }
+summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--pri) }
+summary::before { content: "▸"; margin-inline-end: 8px }
+[open] > summary::before { content: "▾" }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 14px; background: #2b2a27; color: #f9fafb; font-size: 12px }
+.tools select { min-height: 30px }
+
+#app { max-width: 1280px; margin: 0 auto; min-height: 760px; background: var(--bg); display: flex; flex-direction: column }
+#app[data-view=phone] { max-width: 390px }
+.body { flex: 1; display: grid; grid-template-columns: 200px minmax(0, 1fr) }
+.kinds { padding: 16px 8px; background: var(--side); border-inline-end: 1px solid var(--line); display: grid; gap: 4px; align-content: start }
+.kinds button { border: 0; background: none; text-align: start }
+.kinds [aria-current] { background: var(--soft); font-weight: 700 }
+main { padding: 20px 24px; display: grid; gap: 12px; align-content: start; max-width: 860px }
+.item { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden }
+.item > button { width: 100%; border: 0; border-radius: 0; display: flex; gap: 10px; align-items: center; text-align: start; background: none }
+.item > button .now { margin-inline-start: auto; color: var(--mute); font-size: 13px; text-align: end }
+.item.open > button { background: var(--soft); font-weight: 700 }
+.item.open > button .now { color: inherit; font-weight: 400 }
+.in { padding: 14px 16px; display: grid; gap: 14px }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+.ch { display: grid; gap: 8px; grid-template-rows: auto 1fr auto; padding: 14px; border: 1px solid var(--line); border-radius: 10px }
+.ch.on { border: 2px solid var(--pri); padding: 13px }
+.ch .head { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; justify-content: space-between }
+.ch .foot { display: grid; gap: 6px }
+.on-mark { min-height: 44px; display: flex; align-items: center; font-weight: 700; color: var(--ok) }
+.note { padding: 10px 12px; border-radius: 8px; background: var(--side); display: grid; gap: 6px }
+.err { color: var(--danger) }
+.pcs li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 8px 0; border-block-start: 1px solid var(--line) }
+dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 18px }
+dt { color: var(--mute) }
+.bar { padding: 4px 16px; border-block-start: 1px solid var(--line); background: var(--side); font-size: 13px; color: var(--mute); display: flex; justify-content: space-between; gap: 12px }
+#app[data-view=phone] .body { grid-template-columns: minmax(0, 1fr) }
+#app[data-view=phone] .kinds, #app[data-view=phone] .bar { display: none }
+#app[data-view=phone] main { padding: 14px 12px }
+#app[data-view=phone] .two { grid-template-columns: minmax(0, 1fr) }
+</style>
+</head>
+<body>
+<div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scene"></select></label>
+<label>幅 <select id="view"><option value="pc">PC</option><option value="phone">スマートフォン（390 px）</option></select></label>
+<label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<div id="app"></div>
+<script type="module">
+const SCENES = {
+  dev: '最新版を使っている（安定版に替えられる）', stable: '安定版を使っている', blocked: '安定版に替えられない', switching: '替えている途中',
+  unsent: '送っていない操作が残っている', none: '安定版がまだ無い', loading: '読み込み中', error: '読めない', offline: 'オフライン',
+};
+const params = new URLSearchParams(location.search);
+const pick = (name, allowed, first) => (allowed.includes(params.get(name)) ? params.get(name) : first);
+let scene = pick('scene', Object.keys(SCENES), 'dev');
+const view = pick('view', ['pc', 'phone'], innerWidth < 640 ? 'phone' : 'pc');
+const color = pick('color', ['light', 'dark'], 'light');
+document.documentElement.dataset.color = color;
+const app = document.querySelector('#app');
+app.dataset.view = view;
+
+const NUMBERS = { stable: '12.21.0', dev: '12.21.1-dev.5' };
+const TITLES = { stable: '安定版（stable）', dev: '最新版（dev）' };
+const ABOUT = {
+  stable: '最新版で 7 日以上動かし、大きな不具合が無いものだけが届きます。',
+  dev: '新しい機能と直しが、できたその日に届きます。安定版に戻せない期間ができることがあります。',
+};
+// 今のチャンネル
+const current = () => (scene === 'stable' || scene === 'switching' ? 'stable' : 'dev');
+// 替えられない理由と、次にいつ替えられるか
+const reason = (to) => ({
+  blocked: to === 'stable' && '最新版で保存したデータを、今の安定版（12.21.0）が読めません。次の安定版が出ると替えられます。',
+  unsent: 'この端末に、送っていない操作が 1 件あります。送り終えると替えられます。',
+  none: to === 'stable' && '最初の安定版が出ると選べます。',
+  offline: 'オフラインです。つながると替えられます。',
+}[scene] || '');
+
+const channel = (to) => {
+  const on = current() === to;
+  const why = on ? '' : reason(to);
+  const number = to === 'stable' && scene === 'none' ? 'まだありません' : NUMBERS[to];
+  return `<section class="ch ${on ? 'on' : ''}" aria-labelledby="h-${to}"><div class="head"><h3 id="h-${to}">${TITLES[to]}</h3><span>${number}</span></div><p>${ABOUT[to]}</p>
+<div class="foot">${on ? '<p class="on-mark">✓ 使用中</p>' : `<button data-to="${to}" ${why ? `disabled aria-describedby="why-${to}"` : ''}>${to === 'stable' ? '安定版' : '最新版'}に替える</button>`}${why ? `<p id="why-${to}">${why}</p>` : ''}</div></section>`;
+};
+const PCS = [['自宅の Mac', '替わりました'], ['会社のノート PC', '作業の切れ目を待っています'], ['開発用の Linux', 'つながっていません。次につながると替わります']];
+const progress = () => (scene === 'switching' ? `<section class="note" role="status" aria-labelledby="h-pcs"><h3 id="h-pcs">安定版に替えています（PC 3 台のうち 1 台が済み）</h3><p>動いているセッションは止まりません。このページを閉じても進みます。</p>
+<ul class="pcs">${PCS.map(([name, state]) => `<li><b>${name}</b><span>${state}</span></li>`).join('')}</ul></section>` : '');
+// 見本のコミット（作り物の値）
+const SAMPLE_COMMIT = '0123456789ab';
+const parts = () => {
+  const dev = current() === 'dev';
+  const rows = [['フロントと API', SAMPLE_COMMIT], ['nd ランタイム', dev ? '12.21.1-dev.3' : '12.21.0-dev.38'], ['NDF', dev ? '12.21.4' : '12.21.0'], ['PC の Chrome の拡張機能', '2027.105.903']];
+  return `<details><summary>部品のバージョン</summary><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></details>`;
+};
+const inside = () => {
+  if (scene === 'loading') return '<p role="status">読み込んでいます…</p>';
+  if (scene === 'error') return '<p class="err" role="alert">リリースチャンネルを読み込めませんでした。</p><div><button data-to="retry">もう一度読み込む</button></div>';
+  return `<p>すべての PC と、このサイトのバージョンをまとめて選びます。どちらも自動で新しくなります。</p>${progress()}<div class="two">${channel('stable')}${channel('dev')}</div>${parts()}`;
+};
+const row = (name, now) => `<div class="item"><button><span>${name}</span><span class="now">${now}</span></button></div>`;
+const now = () => (scene === 'loading' || scene === 'error' ? '' : `${TITLES[current()]} ${NUMBERS[current()]}`);
+
+function draw() {
+  app.innerHTML = `<div class="body"><nav class="kinds" aria-label="設定の区分">${['アカウント', '所有PC', 'プロジェクト', 'チーム', 'ndf設定'].map((k, i) => `<button ${i ? '' : 'aria-current="page"'}>${k}</button>`).join('')}</nav>
+<main><h1>設定 / アカウント</h1>${row('一般', '日本語 ・ Asia/Tokyo')}${row('サインイン方法', 'Google ・ GitHub')}
+<div class="item open"><button aria-expanded="true"><span role="heading" aria-level="2">リリースチャンネル</span><span class="now">${now()}</span></button><div class="in">${inside()}</div></div>
+${row('通知', '設定済み')}<p class="mute">nd-factory ${NUMBERS[current()]}（コミット 0123456789ab）</p></main></div>
+<footer class="bar"><span>${scene === 'offline' ? 'オフライン' : '接続中'}</span><span>nd-factory ${NUMBERS[current()]}</span></footer>`;
+}
+app.addEventListener('click', (event) => {
+  const to = event.target.closest('[data-to]')?.dataset.to;
+  if (!to) return;
+  scene = { stable: 'switching', dev: 'dev', retry: 'dev' }[to];
+  draw();
+  document.querySelector('#scene').value = scene;
+});
+document.querySelector('#scene').innerHTML = Object.entries(SCENES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+for (const [id, value] of [['scene', scene], ['view', view], ['color', color]]) {
+  const select = document.querySelector(`#${id}`);
+  select.value = value;
+  select.addEventListener('change', () => { params.set(id, select.value); location.search = params; });
+}
+draw();
+</script>
+</body>
+</html>

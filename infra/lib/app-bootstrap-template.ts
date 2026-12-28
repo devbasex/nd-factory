@@ -1,3 +1,4 @@
+import { CONNECTOR_CONTEXT } from "@nd-factory/contracts/rows/connectors";
 import { SECRET_CONTEXT } from "@nd-factory/contracts/rows/secrets";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { parse } from "yaml";
@@ -79,7 +80,7 @@ function arnShapes(input: BootstrapInput) {
     userPool: [arn("cognito-idp", "userpool/*")],
     // 表 local を暗号化する KMS の鍵。名前で限れないので、許可の条件でこの設置のタグと使い方を限る（署名の鍵と条件が違うので別の形にする）
     localKey: [arn("kms", "key/*")],
-    // シークレットの値を暗号化する KMS の鍵。権限の境界がタグと暗号化の文脈で限る
+    // シークレットの値と、コネクタの相手の token を暗号化する KMS の鍵。権限の境界がタグと暗号化の文脈で限る
     secretsKey: [arn("kms", "key/*")],
     // 定期ジョブのスケジュール（スケジュールのグループによらず、この設置の名前のもの）
     schedule: [arn("scheduler", `schedule/*/${prefix}-*`)],
@@ -87,20 +88,13 @@ function arnShapes(input: BootstrapInput) {
     socketConnections: [arn("execute-api", `*/${appResourceNames(s).machineSocketStage}/*/@connections/*`)],
     // タグを持てないので、この設置に限れない
     originAccessControl: [arn("cloudfront", "origin-access-control/*", "")],
-    ec2: [arn("ec2", "*")],
-    // 種類を * にしない。スナップショットはタグの拒否が当たらず、同じ接頭辞のバックアップを消せてしまう
-    rds: ["cluster", "db", "cluster-pg", "subgrp"].map((kind) => arn("rds", `${kind}:${prefix}-*`)),
     secret: [arn("secretsmanager", `secret:${secretPrefix}/*`)],
-    ecsCluster: [arn("ecs", `cluster/${prefix}-*`)],
     // パイプラインの失敗の知らせのトピックも同じ接頭辞を持つので、アプリのトピックは名前で指す
     topic: [arn("sns", appResourceNames(s).opsTopic)],
     budget: [arn("budgets", `budget/${prefix}-*`, "")],
     bootstrapVersion: [arn("ssm", `parameter/cdk-bootstrap/${qualifier}/version`)],
-    serviceLinkedRole: ["rds", "ecs", "replication.dynamodb"].map((service) => iam(`role/aws-service-role/${service}.amazonaws.com/*`)),
-    ecrRepository: [arn("ecr", `repository/${prefix}-*`)],
-    dbCluster: [arn("rds", `cluster:${prefix}-*`)],
+    serviceLinkedRole: [iam("role/aws-service-role/replication.dynamodb.amazonaws.com/*")],
     distribution: [distribution],
-    securityGroup: [arn("ec2", "security-group/*")],
     appRole: [iam(`role/${resourceName(s, "app")}-*`)],
     boundary: bootstrap.boundaryPolicy,
     executionPolicy: bootstrap.executionPolicy,
@@ -216,14 +210,12 @@ const grant = (on: ListShape, service: string, actions: string): Grant => ({
 });
 
 // この設置の名前で始まる資源は、そのサービスの操作をまとめて許す。操作を 1 つずつ並べると、
-// 管理ポリシーの上限の 6,144 文字に収まらない。名前で限れない資源（EC2・Cognito・CloudFront）は操作の形で限り、
-// タグでも限る（Cognito と CloudFront は許可の条件、EC2 は otherInstallationDenies の拒否）
+// 管理ポリシーの上限の 6,144 文字に収まらない。名前で限れない資源（Cognito・CloudFront）は操作の形で限り、
+// 許可の条件のタグでも限る
 const own = (on: ListShape, service: string): Grant => grant(on, service, "*");
 
 const ASSET_READ = grant("assets", "s3", "GetObject*");
 const API_GATEWAY = [own("apiGateway", "apigateway")];
-const ec2 = (actions: string): Grant[] => [grant("any", "ec2", "Describe*"), grant("ec2", "ec2", `${actions} *Tags`)];
-const RDS = [grant("any", "rds", "Describe*"), own("rds", "rds")];
 const userPool = [grant("any", "cognito-idp", "CreateUserPool DescribeUserPoolDomain"), grant("tagged", "cognito-idp", "*UserPool* *Provider *Resource *Branding*")];
 const CUSTOM_RESOURCE = [own("function", "lambda")];
 const SECRET = [grant("any", "secretsmanager", "GetRandomPassword"), own("secret", "secretsmanager")];
@@ -232,7 +224,6 @@ const SECRET = [grant("any", "secretsmanager", "GetRandomPassword"), own("secret
 // IAM のロールと方針の操作は、条件つきの文（iamStatements）が持つ
 export const EXECUTION_ALLOW: Readonly<Record<string, readonly Grant[]>> = {
   "AWS::ApiGatewayV2::Api": API_GATEWAY,
-  "AWS::ApiGatewayV2::Authorizer": API_GATEWAY,
   "AWS::ApiGatewayV2::Integration": API_GATEWAY,
   "AWS::ApiGatewayV2::Route": API_GATEWAY,
   "AWS::ApiGatewayV2::Stage": API_GATEWAY,
@@ -265,18 +256,6 @@ export const EXECUTION_ALLOW: Readonly<Record<string, readonly Grant[]>> = {
     grant("any", "dynamodb", "ListTables"),
     grant("serviceLinkedRole", "iam", "CreateServiceLinkedRole"),
   ],
-  "AWS::EC2::InternetGateway": ec2("*InternetGateway"),
-  "AWS::EC2::Route": ec2("*Route"),
-  "AWS::EC2::RouteTable": ec2("*RouteTable"),
-  "AWS::EC2::SecurityGroup": ec2("*SecurityGroup*"),
-  "AWS::EC2::SecurityGroupEgress": ec2("*SecurityGroup*"),
-  "AWS::EC2::SecurityGroupIngress": ec2("*SecurityGroup*"),
-  "AWS::EC2::Subnet": ec2("*Subnet *SubnetAttribute"),
-  "AWS::EC2::SubnetRouteTableAssociation": ec2("*RouteTable ReplaceRouteTableAssociation"),
-  "AWS::EC2::VPC": ec2("*Vpc *VpcAttribute"),
-  "AWS::EC2::VPCEndpoint": ec2("*VpcEndpoint*"),
-  "AWS::EC2::VPCGatewayAttachment": ec2("*InternetGateway"),
-  "AWS::ECS::Cluster": [grant("any", "ecs", "CreateCluster"), own("ecsCluster", "ecs")],
   "AWS::IAM::Policy": [],
   "AWS::IAM::Role": [],
   // 署名の鍵。操作は管理ポリシーの上限に収めるためワイルドカードで書き、署名（kms:Sign）はどちらにも当たらない
@@ -285,11 +264,9 @@ export const EXECUTION_ALLOW: Readonly<Record<string, readonly Grant[]>> = {
   "AWS::Lambda::Function": [own("function", "lambda"), grant("layer", "lambda", "GetLayerVersion"), ASSET_READ],
   "AWS::Lambda::LayerVersion": [grant("layer", "lambda", "*LayerVersion"), ASSET_READ],
   "AWS::Lambda::Permission": [own("function", "lambda")],
+  // 関数の URL（コネクタの中継）。操作の資源は関数の ARN なので、関数の行の許可に収まる
+  "AWS::Lambda::Url": [own("function", "lambda")],
   "AWS::Logs::LogGroup": [grant("any", "logs", "Describe*"), own("logGroup", "logs")],
-  "AWS::RDS::DBCluster": [...RDS, grant("serviceLinkedRole", "iam", "CreateServiceLinkedRole")],
-  "AWS::RDS::DBClusterParameterGroup": RDS,
-  "AWS::RDS::DBInstance": RDS,
-  "AWS::RDS::DBSubnetGroup": RDS,
   // フロントのドメイン名の A と AAAA（設定の domain）。ホストゾーンと名前の条件が要るので、操作は domainStatements が持つ
   "AWS::Route53::RecordSet": [],
   "AWS::S3::Bucket": [own("bucket", "s3")],
@@ -298,9 +275,7 @@ export const EXECUTION_ALLOW: Readonly<Record<string, readonly Grant[]>> = {
   "AWS::SNS::Topic": [own("topic", "sns")],
   "AWS::SNS::TopicPolicy": [own("topic", "sns")],
   "AWS::SecretsManager::Secret": SECRET,
-  "AWS::SecretsManager::SecretTargetAttachment": SECRET,
   "Custom::CDKBucketDeployment": CUSTOM_RESOURCE,
-  "Custom::VpcRestrictDefaultSG": CUSTOM_RESOURCE,
 };
 
 // 手元のオーガナイザー（#399）の資源の型ごとの許可。実行の管理ポリシーの上限の 6,144 文字に収まらないので、
@@ -316,7 +291,7 @@ export const LOCAL_EXECUTION_ALLOW: Readonly<Record<string, readonly Grant[]>> =
 };
 
 // アプリのスタックが渡すロールの渡し先
-const PASSED_TO_SERVICES = ["lambda.amazonaws.com", "ecs-tasks.amazonaws.com"];
+const PASSED_TO_SERVICES = ["lambda.amazonaws.com"];
 // 2 つ目の実行の管理ポリシーが持つ渡し先。スケジューラーは定期ジョブの関数を呼ぶロールを受ける
 const LOCAL_PASSED_TO_SERVICES = ["scheduler.amazonaws.com"];
 
@@ -487,26 +462,20 @@ const APP_BOUNDARY: readonly Grant[] = [
     "GetObject* GetBucket* List* DeleteObject* PutObject PutObjectLegalHold PutObjectRetention PutObjectTagging PutObjectVersionTagging Abort*",
   ),
   grant("distribution", "cloudfront", "GetInvalidation CreateInvalidation"),
-  // 既定の SG の規則を外す関数
-  grant("securityGroup", "ec2", "AuthorizeSecurityGroupIngress AuthorizeSecurityGroupEgress RevokeSecurityGroupIngress RevokeSecurityGroupEgress"),
-  // ランナーのタスクの実行のロール
-  grant("any", "ecr", "GetAuthorizationToken"),
-  grant("ecrRepository", "ecr", "BatchCheckLayerAvailability GetDownloadUrlForLayer BatchGetImage"),
   // GitHub のサインインの仲介の関数: ID token の署名と公開鍵の読み
   grant("key", "kms", "Sign GetPublicKey"),
   // API の起点の関数（api-fn）: 利用者の照合・サインアウト・連携の解除で消す Cognito の利用者（#4）
   grant("userPool", "cognito-idp", "AdminGetUser AdminUserGlobalSignOut AdminDeleteUser"),
   // 手元のオーガナイザーの関数: 表 local の読み書き（DynamoDB が鍵を使う）
   grant("localKey", "kms", "Decrypt DescribeKey Encrypt GenerateDataKey* ReEncrypt*"),
-  // シークレットの値の暗号化と復号。関数が鍵を直に呼ぶ
+  // シークレットの値とコネクタの token の暗号化と復号。関数が鍵を直に呼ぶ
   grant("secretsKey", "kms", "Decrypt Encrypt GenerateDataKey"),
   // 手元のオーガナイザーの関数: WebSocket の接続へ送る・切る
   grant("socketConnections", "execute-api", "ManageConnections"),
   // 定期ジョブを呼ぶスケジューラーのロールと、自分を起こし直す表の移しと版の数えの関数（#88。各ロールは自分の関数の ARN だけを許す）
   grant("function", "lambda", "InvokeFunction"),
-  // DB の用意の関数と、通知先の値の器を作り・消す api-fn（#286）
-  grant("dbCluster", "rds-data", "ExecuteStatement BeginTransaction CommitTransaction RollbackTransaction"),
-  grant("secret", "secretsmanager", "CreateSecret DeleteSecret DescribeSecret GetSecretValue PutSecretValue UpdateSecretVersionStage"),
+  // 通知先の値の器を作り・消す api-fn（#286）
+  grant("secret", "secretsmanager", "CreateSecret DeleteSecret GetSecretValue PutSecretValue"),
 ];
 
 export function appPermissionsBoundary(input: BootstrapInput): PolicyDocument {
@@ -516,19 +485,18 @@ export function appPermissionsBoundary(input: BootstrapInput): PolicyDocument {
     Version: "2012-10-17",
     Statement: [
       // ディストリビューション・鍵・利用者プールは名前で限れないので、この設置のタグが付いたものだけを許す。表 local の鍵は、
-      // 関数が直に呼ばず DynamoDB を通して使うので、DynamoDB を通した使用に限る。直に呼べるのは、暗号化の文脈の用途がシークレットのときだけにする
+      // 関数が直に呼ばず DynamoDB を通して使うので、DynamoDB を通した使用に限る。直に呼べるのは、暗号化の文脈の用途がシークレットかコネクタのときだけにする
       ...allowStatements(APP_BOUNDARY, shapes, {
         distribution: tagged,
         key: tagged,
         userPool: tagged,
         localKey: { StringEquals: { ...tagged.StringEquals as object, "kms:ViaService": `dynamodb.${input.region}.amazonaws.com` } },
         secretsKey: {
-          StringEquals: { ...tagged.StringEquals as object, "kms:EncryptionContext:purpose": SECRET_CONTEXT.purpose },
+          StringEquals: { ...tagged.StringEquals as object, "kms:EncryptionContext:purpose": [SECRET_CONTEXT.purpose, CONNECTOR_CONTEXT.purpose] },
         },
       }),
       ...domainBoundaryStatements(input),
       { Effect: "Deny", Action: ["ssm:PutParameter", "ssm:DeleteParameter", "ssm:DeleteParameters"], Resource: shapes.parameters },
-      // SG の規則は名前で限れないので、別の設置の分をタグで拒む
       ...otherInstallationDenies(input.settings),
     ],
   };

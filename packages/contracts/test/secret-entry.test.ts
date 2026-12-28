@@ -1,0 +1,26 @@
+import { describe, expect, it } from "vitest";
+import { appliedSettingChange, sessionSettingChange, settingChange } from "../src/rows/local/setting-proposals.ts";
+
+// シークレットの入力のカードの案の形（#2184。docs/nd-factory/mission-scenarios.md の「守り」）。値の欄が無いことを固定する
+
+const ENTRY = { kind: "secret_entry", place: { holder: "user", project_ids: [] }, name: "NPM_TOKEN", secret_kind: "env", delivery: "ask", tool: "npm", description: "見本の用途" };
+const SECRET_ID = "sec_01890a5d-ac96-774b-bcce-000000000001";
+const VALUE = "example-secret-value";
+const SHAPES = [
+  ["AI が書く案", sessionSettingChange, ENTRY],
+  ["案の行", settingChange, ENTRY],
+  ["確定", appliedSettingChange, { ...ENTRY, secret_id: SECRET_ID }],
+] as const;
+
+describe("secret_entry の形", () => {
+  it.each(SHAPES)("%s は、値の無いものだけを受ける", (_name, shape, entry) => {
+    expect(shape.safeParse(entry).success).toBe(true);
+    for (const more of [{ value: VALUE }, { secret: VALUE }, { place: { ...entry.place, value: VALUE } }]) expect(shape.safeParse({ ...entry, ...more }).success, JSON.stringify(more)).toBe(false);
+  });
+
+  it("登録したシークレットの ID は確定だけが持ち、確定では要る", () => {
+    expect(sessionSettingChange.safeParse({ ...ENTRY, secret_id: SECRET_ID }).success).toBe(false);
+    expect(settingChange.safeParse({ ...ENTRY, secret_id: SECRET_ID }).success).toBe(false);
+    expect(appliedSettingChange.safeParse(ENTRY).success).toBe(false);
+  });
+});

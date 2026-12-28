@@ -30,7 +30,8 @@ export type Release = {
 export async function releases(count: number): Promise<Release[]> {
   const sw = await readFile(join(DIST, "sw.js"), "utf8");
   const version = /\b[0-9a-f]{16}\b/.exec(sw)?.[0];
-  const paths = [...new Set([...sw.matchAll(/["'`](\/[\w./-]+\.\w+)["'`]/g)].map((m) => m[1]!))].filter(
+  // 一覧が長いと、圧縮が配列を "/a.js,/b.js".split(",") の 1 つの文字列に縮めるので、コンマの区切りも読む
+  const paths = [...new Set([...sw.matchAll(/["'`,](\/[\w./-]+\.\w+)(?=["'`,])/g)].map((m) => m[1]!))].filter(
     (path) => path !== "/config.json" && path !== "/sw.js",
   );
   // 分けて読み込む設定の「チーム」（R9）のチャンク
@@ -63,7 +64,7 @@ export type Delivery = {
   close(): Promise<void>;
 };
 
-// loginReady は、画面の設定の値の login_ready（サインインして使う試験で真にする）
+// loginReady は、フロントの設定の値の login_ready（サインインして使う試験で真にする）
 export async function serve(first: Release, { loginReady = false } = {}): Promise<Delivery> {
   let release = first;
   let apiUrl: string | null = "https://api.example.com";
@@ -92,7 +93,7 @@ export async function serve(first: Release, { loginReady = false } = {}): Promis
       return send(200, "application/json", JSON.stringify(value));
     }
     if (path === "/sw.js") return send(200, "text/javascript", release.sw);
-    // 画面の path は index.html を返す
+    // ページの path は index.html を返す
     const file = release.files.get(extname(path) === "" ? "/index.html" : path);
     if (file === undefined) return send(404, "text/plain", "not found");
     void readFile(join(DIST, file)).then((body) => send(200, TYPES[extname(file)] ?? "application/octet-stream", body));

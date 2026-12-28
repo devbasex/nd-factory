@@ -18,8 +18,11 @@ import {
   type DelegationRecord,
   type InboundRequest,
   type MachineRecord,
+  type MissionRecord,
+  type Principal,
 } from "../src/auth/authenticate.ts";
 import { createClock } from "../src/clock.ts";
+import type { Id } from "../src/ids.ts";
 import { createLogger } from "../src/log.ts";
 import { fakeTable } from "./fakes/table.ts";
 
@@ -62,6 +65,7 @@ const USER = id("usr", 1);
 const DELEGATION = id("dlg", 2);
 const TEAM = id("team", 3);
 const MACHINE = id("mch", 4);
+const SESSION = id("ses", 5);
 const PROJECT = id("prj", 6);
 const PREP = "prep-acme-1";
 
@@ -131,6 +135,7 @@ type World = {
   // 委任した人が今持つ席の数（既定は 1。0 にすると、委任した人が席を失ったことになる）
   seats?: number;
   machine?: MachineRecord | null;
+  mission?: MissionRecord | readonly MissionRecord[] | null;
   fail?: Error;
   // 結んだ主体（cognito-sub-1）の対応の行の bound_auth_time
   boundAuthTime?: string;
@@ -169,9 +174,17 @@ function readers(world: World): AuthReaders {
       guard();
       return world.delegation ?? null;
     },
+    async mission() {
+      guard();
+      return world.mission == null ? null : [world.mission].flat();
+    },
     async machine() {
       guard();
       return world.machine ?? null;
+    },
+    async connectedSession(userId, connectionId) {
+      guard();
+      return userId === USER && connectionId === CONNECTION ? SESSION : null;
     },
   };
 }
@@ -194,6 +207,8 @@ function setup(world: World = {}, opts: { fetcher?: Fetcher; webhookSecret?: str
   return { deps, lines, table };
 }
 
+/** 手元の Chrome のつないだタブの印の値 */
+const CONNECTION = `bcn_${"0".repeat(8)}-0000-7000-8000-${"0".repeat(12)}`;
 const req = (endpoint: InboundRequest["endpoint"], token: string | null, operation = "projects.get"): InboundRequest => ({ endpoint, operation, token });
 
 // 委任の token と行
@@ -393,11 +408,12 @@ describe("authenticate: 人（Cognito の access token）", () => {
       idempotencyPrincipalKey({ kind: "human", userId: USER, cognitoSub: "c", sessionId: "s", boundAuthTime: iso(NOW), authTime: NOW_SEC }, "users.update"),
       idempotencyPrincipalKey({ kind: "delegation", userId: id("usr", 7), delegationId: DELEGATION, scope: { projectIds: [PROJECT], operations: "run" }, clientName: "acme-agent" }, "reports.create"),
       idempotencyPrincipalKey({ kind: "machine", userId: USER, machineId: MACHINE }, "machines.heartbeat"),
+      idempotencyPrincipalKey({ kind: "mission", userId: USER, sessionId: SESSION }, "teams.create"),
       idempotencyPrincipalKey({ kind: "db_prep", projectId: PROJECT, prepId: PREP }, "db_prep.record"),
       idempotencyPrincipalKey({ kind: "github" }, "github.webhooks.create"),
       idempotencyPrincipalKey({ kind: "patrol" }, "patrol.run"),
     ];
-    expect(keys).toEqual([USER, id("usr", 7), `MACHINE#${USER}#${MACHINE}`, `DBPREP#${PROJECT}#${PREP}`, "GITHUB", "PATROL"]);
+    expect(keys).toEqual([USER, id("usr", 7), `MACHINE#${USER}#${MACHINE}`, `MISSION#${USER}#${SESSION}`, `DBPREP#${PROJECT}#${PREP}`, "GITHUB", "PATROL"]);
     expect(new Set(keys).size).toBe(keys.length);
     const login = { cognitoSub: "c", username: "google_c", sessionId: "s", idp: "google", subject: "g", authTime: NOW_SEC, accountLabel: null, emailVerified: false } as const;
     expect(() => idempotencyPrincipalKey({ kind: "newcomer", login }, "users.get")).toThrow();
@@ -702,6 +718,82 @@ describe("authenticate: 手元のマシン", () => {
     for (const [request, record] of cases) {
       await expect(authenticate(request, setup({ machine: record }).deps)).resolves.toEqual(UNAUTHORIZED);
     }
+  });
+});
+
+describe("authenticate: ミッションの証明", () => {
+  function missionFixture(over: Partial<MissionRecord> = {}) {
+    const secret = newSecret();
+    return { token: `ndfs_${USER}.${SESSION}.${secret}`, record: { secretSha256: sha256(secret), expiresAt: iso(NOW + 3_600_000), revokedAt: null, ...over } };
+  }
+
+  it("行と合えば、利用者向けの操作と MCP で、利用者とセッションの ID を持つ主体に決まる", async () => {
+    const f = missionFixture();
+    for (const endpoint of ["user", "mcp"] as const) {
+      await expect(authenticate(req(endpoint, f.token), setup({ mission: f.record }).deps)).resolves.toEqual({ ok: true, principal: { kind: "mission", userId: USER, sessionId: SESSION }, sessionRevokedAt: null });
+    }
+  });
+
+  it("行が無い・取り消し・期限切れ・秘密の違い・形の違い・マシンの経路は unauthorized", async () => {
+    const f = missionFixture();
+    const cases: [InboundRequest, MissionRecord | null][] = [
+      [req("user", f.token), null],
+      [req("user", f.token), { ...f.record, revokedAt: iso(NOW - 1) }],
+      [req("user", f.token), { ...f.record, expiresAt: iso(NOW) }],
+      [req("user", missionFixture().token), f.record],
+      [req("user", `ndfs_${USER}.${MACHINE}.${newSecret()}`), f.record],
+      [req("machine", f.token), f.record],
+    ];
+    for (const [request, record] of cases) {
+      await expect(authenticate(request, setup({ mission: record }).deps)).resolves.toEqual(UNAUTHORIZED);
+    }
+  });
+
+  it("差し替えの間は、今の証明も 1 つ前の証明も通り、期限はそれぞれの行で照らす", async () => {
+    const [now, earlier] = [missionFixture(), missionFixture({ expiresAt: iso(NOW) })];
+    const mission = [now.record, earlier.record];
+    expect((await authenticate(req("user", now.token), setup({ mission }).deps)).ok).toBe(true);
+    await expect(authenticate(req("user", earlier.token), setup({ mission }).deps)).resolves.toEqual(UNAUTHORIZED);
+    const kept = { ...earlier.record, expiresAt: iso(NOW + 1) };
+    expect((await authenticate(req("user", earlier.token), setup({ mission: [now.record, kept] }).deps)).ok).toBe(true);
+  });
+});
+
+describe("authenticate: 手元の Chrome のつないだタブの印", () => {
+  const marked = (agentConnection: string, token = cognitoToken(), operation?: string): InboundRequest => ({ ...req("user", token, operation), agentConnection });
+
+  it("本人の要求は、つないだセッションのミッションの証明と同じ主体になる。引けない値でも、空でも、本人には決まらない", async () => {
+    const { deps } = setup();
+    const mission = (sessionId: string | null) => ({ ok: true, principal: { kind: "mission", userId: USER, sessionId, isTab: true }, sessionRevokedAt: null });
+    await expect(authenticate(marked(CONNECTION), deps)).resolves.toEqual(mission(SESSION));
+    for (const value of ["bcn_unknown", ""]) await expect(authenticate(marked(value), deps)).resolves.toEqual(mission(null));
+  });
+
+  it("開発者モードが今も効く接続の印なら、本人の主体のまま AI の操作の印が付き、印の無い要求には接続中の印が付く", async () => {
+    const { deps } = setup();
+    const developer = { connectionId: CONNECTION as Id<"bcn">, sessionId: SESSION };
+    const withReader: AuthDeps = { ...deps, readers: { ...deps.readers, developerConnection: async (_principal, value) => (value === null || value === CONNECTION ? developer : null) } };
+    await expect(authenticate(marked(CONNECTION), withReader)).resolves.toMatchObject({ principal: { kind: "human", userId: USER, developer: { kind: "agent", ...developer } } });
+    await expect(authenticate(req("user", cognitoToken()), withReader)).resolves.toMatchObject({ principal: { kind: "human", userId: USER, developer: { kind: "connected" } } });
+    await expect(authenticate(marked("bcn_unknown"), withReader)).resolves.toMatchObject({ principal: { kind: "mission", isTab: true } });
+  });
+
+  it("開発者モードの接続の AI の冪等の鍵は、本人の鍵と重ならず、接続中の印は鍵を変えない", () => {
+    const human: Principal = { kind: "human", userId: USER, cognitoSub: "c", sessionId: "s", boundAuthTime: iso(NOW), authTime: NOW_SEC };
+    const agent: Principal = { ...human, developer: { kind: "agent", connectionId: CONNECTION as Id<"bcn">, sessionId: SESSION } };
+    for (const operation of ["approvals.answer", "logins.create"]) {
+      const own = idempotencyPrincipalKey(human, operation);
+      expect(idempotencyPrincipalKey(agent, operation)).not.toBe(own);
+      expect(idempotencyPrincipalKey({ ...human, developer: { kind: "connected" } }, operation)).toBe(own);
+    }
+  });
+
+  it("まだ結んでいない人の要求は、AI の操作の印を持つ", async () => {
+    await expect(authenticate(marked(CONNECTION, cognitoToken({ sub: "cognito-sub-new" }), "sessions.create"), setup().deps)).resolves.toMatchObject({ ok: true, principal: { kind: "newcomer", isAgent: true } });
+  });
+
+  it("token が正しくなければ、印があっても unauthorized", async () => {
+    await expect(authenticate(marked(CONNECTION, cognitoToken({ exp: NOW_SEC - 1 })), setup().deps)).resolves.toEqual(UNAUTHORIZED);
   });
 });
 

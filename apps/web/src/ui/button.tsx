@@ -6,9 +6,11 @@ export type ButtonProps = ComponentProps<"button"> & {
   variant?: "primary" | "approve" | "danger" | "normal";
   // つながってから押す操作で、今つながっていないときに真。押せなくして理由を出す
   needsConnection?: boolean;
+  // 押した操作の結果を待つ間に真。disabled と違い、押したボタンからキーボードのフォーカスを外さず、押しても何もしない
+  busy?: boolean;
 };
 
-export function Button({ variant = "normal", needsConnection = false, disabled, children, "aria-describedby": describedBy, ...rest }: ButtonProps) {
+export function Button({ variant = "normal", needsConnection = false, busy = false, disabled, children, onClick, "aria-describedby": describedBy, ...rest }: ButtonProps) {
   const { t } = useI18n();
   const note = useId();
   // 渡された説明（押す前に読ませる影響など）に、つながっていない理由を重ねる
@@ -21,6 +23,8 @@ export function Button({ variant = "normal", needsConnection = false, disabled, 
         className="nd-button"
         data-variant={variant}
         disabled={disabled === true || needsConnection}
+        aria-disabled={busy ? true : undefined}
+        onClick={busy ? (event) => event.preventDefault() : onClick}
         aria-describedby={described === "" ? undefined : described}
       >
         {children}

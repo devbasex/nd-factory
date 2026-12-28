@@ -1,5 +1,5 @@
-// セッションのエディターの中継の運び方（docs/nd-factory/detail/session-editor.md の「中継の運び方」）。ブラウザーのエディターのページと nd ランタイムが、
-// 中継（API Gateway の WebSocket と Lambda）を挟んで、VS Code の通信を運ぶ。中継は通の中身を開かずに相手へ渡すだけで、ここは両端の部品である。
+// セッションのエディターの中継の運び方（docs/nd-factory/detail/session-editor.md の「中継の運び方」）。ブラウザーのエディターのパネルと nd ランタイムが、
+// 中継（API Gateway の WebSocket と Lambda）を挟んで、ファイルの操作を運ぶ。中継は通の中身を開かずに相手へ渡すだけで、ここは両端の部品である。
 // - 8 ミリ秒の間に出た通信（項目）を 1 つの包みに束ね、400 バイトを超えたら縮め（deflate）、暗号化し、base64 にして 32,000 字ずつの通に分ける
 // - 通に番号を付け、受け手が並べ直す。受け取った番号を相手へ返し（ack）、返っていない通は 32 通までしか送らない。返らない通は送り直す
 // - 暗号は、つなぐたびに作る P-256 の鍵の組を最初の通（hello）で交わし、ECDH と HKDF-SHA-256 で向きごとの AES-256-GCM の鍵を作る
@@ -12,6 +12,8 @@ export const RELAY_LIMITS = {
   compressOverBytes: 400,
   bundleMs: 8,
   retransmitMs: 1_500,
+  /** 中身の無い包みを流す間隔。API Gateway は無通信が 10 分続くと接続を閉じるので、1 回落ちても間に合う短さにする */
+  keepAliveMs: 4 * 60_000,
   /** 1 つの包みを開いた後の大きさの上限。縮めた通で大きなメモリを取らせない */
   maxPacketBytes: 64 * 1024 * 1024,
 } as const;
@@ -21,33 +23,41 @@ export const RELAY_MAX_FRAME_BYTES = 32 * 1024;
 
 export type RelaySide = "browser" | "runtime";
 
-/** 運ぶ通信の 1 つ。channel は束ねた中の VS Code の接続か HTTP の要求の番号、kind はその種類（RELAY_KINDS） */
+/** 運ぶ通信の 1 つ。channel は束ねた中の要求の番号、kind はその種類（RELAY_KINDS） */
 export type RelayItem = { readonly channel: number; readonly kind: number; readonly data: Uint8Array };
 
 /**
- * 項目の種類。開く（中身は URL の path と query）・中身・閉じる・HTTP の要求と応答・ファイルの行を開く。
- * ファイルの行を開く（openFile）は、フロントのファイルの名前から、開いている VS Code にその行を出させる。中身は EditorFileTarget の JSON で、
- * nd ランタイムは同じ番号の httpResponse で、開いた作業場所（EditorFilePlace）の JSON を返す
+ * 項目の種類。ファイルの操作（files）は、一覧・読む・書く・名前の検索・中身の検索・変わった知らせを運ぶ。中身と答えの形は editor-files.ts にある。
+ * 手元の Chrome の操作（browser）の中身と答えの形は browser-relay.ts にある。
+ * 別の PC で再開したときに引き継がなかったものの一覧（carry）の形は、contracts の session-carry.ts にある。
+ * ターミナルパネルの入出力（terminal）の形は terminal-relay.ts にある。
+ * browserStream は、手元の Chrome の接続が途切れをまたいで続きを合わせる通で、形は contracts の browser-extension.ts にある。
+ * 1〜7 は code-server の形で使っていた番号で、前の版の相手と取り違えないよう使い回さない
  */
-export const RELAY_KINDS = { open: 1, text: 2, binary: 3, close: 4, httpRequest: 5, httpResponse: 6, openFile: 7 } as const;
+export const RELAY_KINDS = { files: 8, terminal: 9, browser: 10, carry: 11, browserStream: 12 } as const;
 
 /**
- * 開くファイルと行。path はリポジトリの作業場所からの相対の path、issue は実行の作業場所（`.worktrees/run/<番号>/`）を先に探す Issue の番号。
- * 開くファイルと行は URL に入れず、この項目だけで運ぶ（docs/nd-factory/detail/web-screens.md の「エディターのパネル」）
+ * 開くファイルと行。path はリポジトリの作業場所からの相対の path、repo はそのリポジトリ（owner/name。無ければセッションの主リポジトリ）、issue は実行の作業場所（`.worktrees/run/<番号>/`）を先に探す Issue の番号。
+ * 開くファイルと行は URL に入れない（docs/nd-factory/detail/web-panels.md の「エディターのパネル」）
  */
-export type EditorFileTarget = { readonly path: string; readonly line: number; readonly issue: number | null };
+export type EditorFileTarget = { readonly path: string; readonly line: number; readonly issue: number | null; readonly repo?: string };
 /** ファイルを開いた作業場所。worktree は実行の作業場所、main はメインの作業場所 */
 export type EditorFilePlace = "worktree" | "main";
 
 const FILE_PATH_MAX = 1_024;
 const LINE_MAX = 9_999_999;
 
-/** 受けた値が、開いてよいファイルと行なら返す。上の階層・絶対の path・制御文字・`-` で始まる名前は受けない */
+/** 作業場所からの相対の path として受けてよいか。上の階層・絶対の path・制御文字・`-` で始まる名前は受けない */
+export function isWorkspacePath(path: unknown): path is string {
+  if (typeof path !== "string" || path.length === 0 || path.length > FILE_PATH_MAX || path.includes("\\") || [...path].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f)) return false;
+  return !path.split("/").some((part) => part === "" || part === "." || part === ".." || part.startsWith("-"));
+}
+
+/** 受けた値が、開いてよいファイルと行なら返す。path は isWorkspacePath で確かめる */
 export function editorFileTarget(value: unknown): EditorFileTarget | null {
   if (typeof value !== "object" || value === null) return null;
   const { path, line, issue } = value as Record<string, unknown>;
-  if (typeof path !== "string" || path.length === 0 || path.length > FILE_PATH_MAX || path.includes("\\") || [...path].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f)) return null;
-  if (path.split("/").some((part) => part === "" || part === "." || part === ".." || part.startsWith("-"))) return null;
+  if (!isWorkspacePath(path)) return null;
   if (typeof line !== "number" || !Number.isInteger(line) || line < 1 || line > LINE_MAX) return null;
   if (issue !== null && (typeof issue !== "number" || !Number.isInteger(issue) || issue < 1 || issue > LINE_MAX)) return null;
   return { path, line, issue };
@@ -59,30 +69,6 @@ export const EDITOR_PROTOCOL = "nd-editor.v1";
 export const EDITOR_TICKET_PROTOCOL_PREFIX = "nd-ticket.";
 /** nd ランタイムがチケットを載せるヘッダー */
 export const EDITOR_TICKET_HEADER = "nd-editor-ticket";
-
-/** HTTP の要求（RELAY_KINDS.httpRequest）と応答（httpResponse）の頭。path は `/` で始まる URL の path と query */
-export type RelayHttpRequestHead = { readonly method: string; readonly path: string; readonly headers: Readonly<Record<string, string>> };
-export type RelayHttpResponseHead = { readonly status: number; readonly headers: Readonly<Record<string, string>> };
-
-/** HTTP の頭と本文を 1 つの項目の中身にする。頭の長さ（4 バイト）・頭の JSON・本文 */
-export function encodeHttp(head: RelayHttpRequestHead | RelayHttpResponseHead, body: Uint8Array): Uint8Array<ArrayBuffer> {
-  const json = new TextEncoder().encode(JSON.stringify(head));
-  const out = new Uint8Array(4 + json.length + body.length);
-  new DataView(out.buffer).setUint32(0, json.length);
-  out.set(json, 4);
-  out.set(body, 4 + json.length);
-  return out;
-}
-
-/** encodeHttp の逆。頭が欠けているか JSON でなければ投げる */
-export function decodeHttp(data: Uint8Array): { readonly head: Record<string, unknown>; readonly body: Uint8Array } {
-  if (data.length < 4) throw new RelayProtocolError("HTTP の頭が欠けている");
-  const length = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(0);
-  if (4 + length > data.length) throw new RelayProtocolError("HTTP の頭が欠けている");
-  const head: unknown = JSON.parse(new TextDecoder().decode(data.subarray(4, 4 + length)));
-  if (typeof head !== "object" || head === null || Array.isArray(head)) throw new RelayProtocolError("HTTP の頭が読めない");
-  return { head: head as Record<string, unknown>, body: data.subarray(4 + length) };
-}
 
 export type RelayTransport = { send(text: string): void };
 
@@ -101,7 +87,16 @@ export type RelayEndpoint = {
   close(): void;
 };
 
-export type RelayEndpointOptions = { readonly bundleMs?: number; readonly retransmitMs?: number };
+export type RelayEndpointOptions = {
+  readonly bundleMs?: number;
+  readonly retransmitMs?: number;
+  /** この間隔で、中身の無い包みを流す。相手は項目の無い包みとして受け、受け取りを返すので、中継の両方の接続に通が流れる。省くと流さない */
+  readonly keepAliveMs?: number;
+  /** 今、keepAliveMs の包みを流すか。偽の間は流さず、途切れも数えない。省くといつも流す */
+  readonly keepAliveWhen?: () => boolean;
+  /** 鍵を交わした後、keepAliveMs の 3 回分の間、相手から何も届かなければ呼ぶ */
+  readonly onSilent?: () => void;
+};
 
 export class RelayProtocolError extends Error {
   override name = "RelayProtocolError";
@@ -110,6 +105,8 @@ export class RelayProtocolError extends Error {
 const CURVE = { name: "ECDH", namedCurve: "P-256" } as const;
 const INFO = { browser: "nd-factory/editor-relay/v1/browser-to-runtime", runtime: "nd-factory/editor-relay/v1/runtime-to-browser" } as const;
 const ITEM_HEADER_BYTES = 9;
+/** 続けて何回、何も届かなければ、途切れたとみなすか */
+const SILENT_TICKS = 3;
 const RAW = 0;
 const DEFLATED = 1;
 
@@ -131,7 +128,7 @@ export function fromBase64(text: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-const base64url = (bytes: Uint8Array): string => toBase64(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+export const base64url = (bytes: Uint8Array): string => toBase64(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 const fromBase64url = (text: string): Uint8Array<ArrayBuffer> => fromBase64(text.replaceAll("-", "+").replaceAll("_", "/") + "=".repeat((4 - (text.length % 4)) % 4));
 
 /** 項目を 1 つのバイト列に並べる。項目ごとに channel（4 バイト）・kind（1 バイト）・長さ（4 バイト）・中身 */
@@ -310,6 +307,20 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
     }, bundleMs);
   };
 
+  let silentTicks = 0;
+  const keepAlive = (): void => {
+    if (keys === null || options.keepAliveWhen?.() === false) return;
+    silentTicks += 1;
+    if (silentTicks > SILENT_TICKS) return options.onSilent?.();
+    // 送り待ちがあるときは、その通か送り直しが流れている
+    if (outbox.length > 0) return;
+    sending = sending.then(async () => {
+      await seal([]);
+      pump();
+    });
+  };
+  const keepAliveTimer = options.keepAliveMs === undefined ? null : setInterval(keepAlive, options.keepAliveMs);
+
   const open = async (text: string): Promise<void> => {
     if (keys === null) throw new RelayProtocolError("鍵を交わす前に中身が届いた");
     const sealed = fromBase64(text);
@@ -380,6 +391,7 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
       if (keys !== null) schedule();
     },
     async receive(text) {
+      silentTicks = 0;
       const step = async (): Promise<void> => {
         const data = DATA_FRAME.exec(text);
         if (data !== null) {
@@ -407,6 +419,7 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
       closed = true;
       if (bundleTimer !== null) clearTimeout(bundleTimer);
       if (retransmitTimer !== null) clearTimeout(retransmitTimer);
+      if (keepAliveTimer !== null) clearInterval(keepAliveTimer);
       bundleTimer = null;
       retransmitTimer = null;
     },

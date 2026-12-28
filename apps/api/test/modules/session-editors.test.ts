@@ -1,5 +1,7 @@
 import type { SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import { writeRow } from "@nd-factory/contracts/row-codec";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
+import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { createLogger } from "@nd-factory/core/log";
 import { createClock } from "@nd-factory/core/clock";
 import { EDITOR_LINK_TTL_MS, EDITOR_TICKET_TTL_MS } from "@nd-factory/core/editor-tickets";
@@ -10,22 +12,23 @@ import { forgetLinkedForTest } from "../../src/modules/editors/relay.ts";
 import { EDITOR_PROTOCOL, EDITOR_TICKET_HEADER, EDITOR_TICKET_PROTOCOL_PREFIX } from "@nd-factory/core/editor-relay";
 import { hashTicket } from "../../src/modules/editors/tickets.ts";
 import { containersHeartbeat, sessionReportsCreate } from "../../src/modules/local/containers.ts";
-import { closeLoginEditors, editorInstructions, hasPendingEditors, readEditors, type EditorAccess } from "../../src/modules/local/editors.ts";
+import { editorInstructions, hasPendingEditors, readEditors, type EditorAccess } from "../../src/modules/local/editors.ts";
+import { closeLoginLinks } from "../../src/modules/local/relay-links.ts";
 import { machinesDeleteHandler } from "../../src/modules/machines/registry.ts";
 import { fakeEditorStore } from "./editor-store-fake.ts";
 import { fakeConnections } from "./machine-harness.ts";
-import { delegation, human, MCH, MEMBER, OWNER, refusal, SES, TEAM, world } from "./world.ts";
+import { delegation, human, INC, MCH, MEMBER, OWNER, refusal, SES, TEAM, world } from "./world.ts";
 
 // セッションのエディターを開く・閉じる操作と、nd ランタイムへのチケットの受け渡し（session-editor.md の「開くまでの流れ」「接続チケット」「切るとき」）
 
 const RELAY_URL = "wss://relay.example.com/acme-test-ws";
-const EDITOR_ORIGIN = "https://editor.example.com";
+const APP_ORIGIN = "https://app.example.com";
 const TARGET = { machine_id: MCH, session_id: SES };
 
 const setup = (options: { editors?: boolean; features?: string[] } = {}) => {
   const store = fakeEditorStore();
   const relay = fakeConnections();
-  const access: EditorAccess = { store, relay, relayUrl: RELAY_URL, editorOrigin: EDITOR_ORIGIN };
+  const access: EditorAccess = { store, relay, relayUrl: RELAY_URL };
   const w = world(options.editors === false ? {} : { editors: access });
   w.machine(MCH, OWNER, { containers: "ready", runtime_features: options.features ?? ["editor"] });
   w.session();
@@ -38,11 +41,11 @@ const setup = (options: { editors?: boolean; features?: string[] } = {}) => {
   const machineRow = () => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow;
   const deliver = () => editorInstructions(access, w.db, machineRow(), w.now.ms);
   // 中継の Lambda で両端をつなぎ、結んだ接続の ID を返す
-  const relayHandler = createEditorRelayHandler({ store, editorOrigin: EDITOR_ORIGIN, clock: createClock(() => w.now.ms), log: createLogger({ request_id: "t", fn: "editor-relay-fn", endpoint: "editor-relay" }, () => {}), connectionsFor: () => relay });
+  const relayHandler = createEditorRelayHandler({ store, appOrigin: APP_ORIGIN, clock: createClock(() => w.now.ms), log: createLogger({ request_id: "t", fn: "editor-relay-fn", endpoint: "editor-relay" }, () => {}), connectionsFor: () => relay });
   const context = (routeKey: string, connectionId: string) => ({ routeKey, connectionId, domainName: "relay.example.com", stage: "acme-test-ws" });
   const link = async (browserTicket: string, runtimeTicket: string) => {
     const runtime = await relayHandler({ headers: { [EDITOR_TICKET_HEADER]: runtimeTicket }, requestContext: context("$connect", "runtime-conn=") });
-    const browser = await relayHandler({ headers: { "Sec-WebSocket-Protocol": `${EDITOR_PROTOCOL}, ${EDITOR_TICKET_PROTOCOL_PREFIX}${browserTicket}`, Origin: EDITOR_ORIGIN }, requestContext: context("$connect", "browser-conn=") });
+    const browser = await relayHandler({ headers: { "Sec-WebSocket-Protocol": `${EDITOR_PROTOCOL}, ${EDITOR_TICKET_PROTOCOL_PREFIX}${browserTicket}`, Origin: APP_ORIGIN }, requestContext: context("$connect", "browser-conn=") });
     return [runtime.statusCode, browser.statusCode];
   };
   return { ...w, store, relay, access, open, opened, machineRow, deliver, link };
@@ -54,7 +57,7 @@ describe("エディターを開く", () => {
   it("持ち主本人が動いているセッションを開くと、ブラウザー用のチケットを返し、表には要約値だけが残る", async () => {
     const at = setup();
     const result = await at.open();
-    expect(result).toMatchObject({ ok: true, item: { session_id: SES, relay_url: RELAY_URL, editor_origin: EDITOR_ORIGIN, ticket_expires_at: new Date(at.now.ms + EDITOR_TICKET_TTL_MS).toISOString() } });
+    expect(result).toMatchObject({ ok: true, item: { session_id: SES, relay_url: RELAY_URL, ticket_expires_at: new Date(at.now.ms + EDITOR_TICKET_TTL_MS).toISOString() } });
     const ticket = result.item["ticket"] as string;
     expect(ticket).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const stored = JSON.stringify([...at.store.rows.entries()]);
@@ -124,6 +127,60 @@ describe("nd ランタイムへのチケット", () => {
   });
 });
 
+describe("移動済みのセッションの一覧だけの接続", () => {
+  const FEATURES = ["editor", "carry_list"];
+  const movedSetup = ({ on = true, features = FEATURES } = {}) => {
+    const at = setup({ features });
+    at.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "session_move", on, updated_at: "2026-12-01T00:00:00.000Z" }));
+    at.session({ state: "moved" });
+    return at;
+  };
+
+  it("持ち主本人が開け、一覧だけの接続である印を付けて渡す。動いているセッションには付けない", async () => {
+    const at = movedSetup();
+    const { editor_id, ticket } = await at.opened();
+    const handed = await at.deliver();
+    expect(handed).toMatchObject([{ editor_id, session_id: SES, carry_only: true }]);
+    expect(await at.link(ticket, handed[0]!.ticket)).toEqual([200, 200]);
+
+    const running = setup({ features: FEATURES });
+    await running.opened();
+    expect((await running.deliver())[0]).not.toHaveProperty("carry_only");
+  });
+
+  it("フィーチャートグル session_move が Off の間は、今までと同じく state_mismatch で断る", async () => {
+    const at = movedSetup({ on: false });
+    expect(await at.open()).toEqual(refusal(409, "state_mismatch"));
+    expect(at.store.rows.size).toBe(0);
+  });
+
+  it("移動済みでない止まったセッションは、On でも開けない", async () => {
+    const at = movedSetup();
+    at.session({ state: "stopped" });
+    expect(await at.open()).toEqual(refusal(409, "state_mismatch"));
+  });
+
+  it("ほかの人には 404、委任には 403 を返す", async () => {
+    const at = movedSetup();
+    expect(await at.open(human(MEMBER))).toEqual(refusal(404, "not_found"));
+    expect(await at.open(delegation(OWNER))).toMatchObject({ status: 403, reason: "human_only" });
+  });
+
+  it("一覧に答えられない nd ランタイムでは開けず、開いた後に前の版へ戻っていれば、指示を渡さずに閉じる", async () => {
+    expect(await movedSetup({ features: ["editor", "session_move"] }).open()).toEqual(refusal(409, "runtime_outdated"));
+    const at = movedSetup();
+    await at.opened();
+    expect(await editorInstructions(at.access, at.db, { ...at.machineRow(), runtime_features: ["editor", "session_move"] }, at.now.ms)).toEqual([]);
+    expect(await readEditors(at.db, MCH)).toEqual([]);
+  });
+
+  it("期限を延ばせないので、15 分で終わる", async () => {
+    const at = movedSetup();
+    const { editor_id } = await at.opened();
+    expect(await at.call(human(OWNER), "session_editors.extend", { ...TARGET, editor_id }, false)).toEqual(refusal(409, "editor_closed"));
+  });
+});
+
 describe("切るとき", () => {
   // 開いて両端を結び、中継の 2 つの接続の ID を返す
   const linked = async (at: ReturnType<typeof setup>) => {
@@ -182,7 +239,7 @@ describe("切るとき", () => {
     const at = setup();
     await linked(at);
     const handler = machinesDeleteHandler({ editors: at.access });
-    const ctx = { principal: human(OWNER), db: at.db, clock: at.clock } as unknown as Parameters<typeof handler>[1];
+    const ctx = { principal: human(OWNER), db: at.db, clock: at.clock, requestScope: new Map() } as unknown as Parameters<typeof handler>[1];
     expect((await handler({ machine_id: MCH, removal_kind: "uninstalled" }, ctx)).result).toMatchObject({ ok: true });
     expect(at.relay.deleted.sort()).toEqual([...cut].sort());
   });
@@ -195,13 +252,13 @@ describe("切るとき", () => {
     expect(second).toMatchObject({ ok: true });
     expect(await readEditors(at.db, MCH)).toEqual(expect.arrayContaining([expect.objectContaining({ editor_id: first, cognito_sub: `sub-${OWNER}`, login_session_id: "session-1" })]));
 
-    expect(await closeLoginEditors(at.access, at.db, OWNER, { cognitoSub: `sub-${OWNER}`, sessionId: "session-1" })).toBe(1);
+    expect(await closeLoginLinks({ access: at.access, db: at.db, nowMs: at.now.ms }, OWNER, { cognitoSub: `sub-${OWNER}`, sessionId: "session-1" })).toBe(1);
     expect(at.relay.deleted.sort()).toEqual([...cut].sort());
     expect((await readEditors(at.db, MCH)).map((row) => row.editor_id)).toEqual([second.item["editor_id"]]);
 
     // ほかの主体のものは切らない
-    expect(await closeLoginEditors(at.access, at.db, OWNER, { cognitoSub: "sub-other" })).toBe(0);
-    expect(await closeLoginEditors(at.access, at.db, OWNER, { cognitoSub: `sub-${OWNER}` })).toBe(1);
+    expect(await closeLoginLinks({ access: at.access, db: at.db, nowMs: at.now.ms }, OWNER, { cognitoSub: "sub-other" })).toBe(0);
+    expect(await closeLoginLinks({ access: at.access, db: at.db, nowMs: at.now.ms }, OWNER, { cognitoSub: `sub-${OWNER}` })).toBe(1);
     expect(await readEditors(at.db, MCH)).toEqual([]);
   });
 

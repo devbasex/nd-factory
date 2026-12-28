@@ -1,18 +1,19 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { ApprovalCategory } from "@nd-factory/contracts/rows/decisions";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
-import { type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { documentsPath } from "../../routes/route-table.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
 import { DocumentBody } from "../../ui/document-body.tsx";
-import { GithubRef, GithubRepoContext, RefText } from "../../ui/github-ref.tsx";
+import { GithubRef, type RefRepo, RefRepoContext, RefText } from "../../ui/github-ref.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { AskMaterial } from "./ask-material.tsx";
+import { RequirementMaterial } from "./requirement-material.tsx";
 import { VerifyMaterial } from "./verify-material.tsx";
 import { DiffText } from "./diff-text.tsx";
-import { diffFileTargets } from "../local/editor-open.tsx";
+import { diffFileTargets, type RunPlace } from "../local/editor-open.tsx";
 import { groupRisks } from "./risk-groups.ts";
 
 // 承認資料の中身（docs/nd-factory/detail/decisions.md の「承認資料」）。承認の詳細（R6）と、会話の横のパネル（R17）が同じものを出す。
@@ -24,6 +25,7 @@ export type Approval = Extract<ResultOf<GetOp>, { ok: true }>["item"];
 type RunMaterial = NonNullable<Approval["material"]>;
 
 export const GATE_KEYS: Record<Approval["gate"], MessageKey> = {
+  requirement: "screens.approvals.kinds.requirement",
   design: "screens.approvals.kinds.design",
   merge: "screens.approvals.kinds.merge",
   other: "screens.approvals.kinds.other",
@@ -36,6 +38,7 @@ export const GATE_KEYS: Record<Approval["gate"], MessageKey> = {
 
 // 承認の区分の名前（docs/nd-factory/detail/decisions.md の「承認の区分」）
 export const CATEGORY_KEYS: Record<ApprovalCategory, MessageKey> = {
+  requirement: "screens.approvals.categories.requirement",
   design: "screens.approvals.categories.design",
   release: "screens.approvals.categories.release",
 };
@@ -53,10 +56,10 @@ const TOLD_CI_KEYS = {
   running: "screens.approvalDetail.ci.pending",
 } as const;
 
-// owner/name#N を、課題の番号と GitHub の行き先に分ける
+// owner/name#N を、リポジトリと課題の番号に分ける
 export const issueOf = (ref: string) => {
   const [repository = "", number = ""] = ref.split("#");
-  return { ref, repository, number: Number(number), href: `https://github.com/${repository}/issues/${number}` };
+  return { repository, number: Number(number) };
 };
 
 const isRelease = (gate: Approval["gate"]): boolean => gate === "release" || gate === "release_pull";
@@ -143,14 +146,29 @@ function useMissing(): (told: Told | undefined) => { kind: "unsupported" | "none
   };
 }
 
+// 知らせの無い項目を、省くか。要求の承認は作る前の依頼で、変わる動作や確認結果を持たないのが普通なので、「対応していません」を並べない（#2559）
+const OnlyToldContext = createContext(false);
+
 type Known<T> = Extract<NonNullable<T>, { state: "known" }>;
 
 function ToldItem<T extends Told>({ name, told, children }: { name: string; told: T | undefined; children: (known: Known<T>) => ReactNode }) {
   const missing = useMissing()(told);
+  if (useContext(OnlyToldContext) && told === undefined) return null;
   return (
     <div data-item={name} data-told={missing?.kind ?? "known"}>
       {missing === null ? children(told as Known<T>) : <p className="nd-note">{missing.text}</p>}
     </div>
+  );
+}
+
+/** 1 つの項目だけの節 */
+function ToldSection<T extends Told>({ title, ...item }: { title: string; name: string; told: T | undefined; children: (known: Known<T>) => ReactNode }) {
+  if (useContext(OnlyToldContext) && item.told === undefined) return null;
+  return (
+    <section>
+      <h3>{title}</h3>
+      <ToldItem {...item} />
+    </section>
   );
 }
 
@@ -164,6 +182,7 @@ function Unverified({ material }: { material: RunMaterial | null }) {
   const risks = material?.merge?.risks ?? [];
   // 取れなかったときも、NDF が見つけたものは出す
   const found = told === undefined || told.state === "none" ? [] : told.items;
+  if (useContext(OnlyToldContext) && told === undefined && risks.length === 0) return null;
   return (
     <section>
       <h3>{t("screens.approvalDetail.items.unverified")}</h3>
@@ -232,48 +251,42 @@ function ChangeReason({ material }: { material: RunMaterial | null }) {
   const { t } = useI18n();
   return (
     <>
-      <section>
-        <h3>{t("screens.approvalDetail.items.behaviorChange")}</h3>
-        <ToldItem name="behavior_change" told={material?.behavior_change}>
-          {(change) => (
+      <ToldSection title={t("screens.approvalDetail.items.behaviorChange")} name="behavior_change" told={material?.behavior_change}>
+        {(change) => (
+          <DetailList
+            items={[
+              { name: t("screens.approvalDetail.items.before"), value: <RefText text={change.before} /> },
+              { name: t("screens.approvalDetail.items.after"), value: <RefText text={change.after} /> },
+            ]}
+          />
+        )}
+      </ToldSection>
+      <ToldSection title={t("screens.approvalDetail.items.impact")} name="impact" told={material?.impact}>
+        {(impact) => (
+          <>
+            <Lines lines={impact.changed} />
             <DetailList
-              items={[
-                { name: t("screens.approvalDetail.items.before"), value: <RefText text={change.before} /> },
-                { name: t("screens.approvalDetail.items.after"), value: <RefText text={change.after} /> },
-              ]}
+              items={AREAS.map((area) => ({
+                name: t(`screens.approvalDetail.impact.${area}`),
+                value: (
+                  <span data-impact={impact[area].result}>
+                    <strong>{t(`screens.approvalDetail.impact.${impact[area].result}`)}</strong> <RefText text={impact[area].detail} />
+                  </span>
+                ),
+              }))}
             />
-          )}
-        </ToldItem>
-      </section>
-      <section>
-        <h3>{t("screens.approvalDetail.items.impact")}</h3>
-        <ToldItem name="impact" told={material?.impact}>
-          {(impact) => (
-            <>
-              <Lines lines={impact.changed} />
-              <DetailList
-                items={AREAS.map((area) => ({
-                  name: t(`screens.approvalDetail.impact.${area}`),
-                  value: (
-                    <span data-impact={impact[area].result}>
-                      <strong>{t(`screens.approvalDetail.impact.${impact[area].result}`)}</strong> <RefText text={impact[area].detail} />
-                    </span>
-                  ),
-                }))}
-              />
-            </>
-          )}
-        </ToldItem>
-      </section>
+          </>
+        )}
+      </ToldSection>
     </>
   );
 }
 
-/** 関連する資料。5 つの並びの読む資料に無い、含む Pull Request だけを出す（リリースの PR の承認は別の見出しに出す） */
+/** 関連する資料。5 つの並びの読む資料に無い、含む Pull Request だけを出す（リリースの承認は「含まれる Pull Request」のタブに出す） */
 function Related({ approval }: { approval: Approval }) {
   const { t } = useI18n();
   const pulls = approval.material?.merge?.pulls ?? [];
-  if (pulls.length === 0 || approval.gate === "release_pull") return null;
+  if (pulls.length === 0 || isRelease(approval.gate)) return null;
   return (
     <section>
       <h3>{t("screens.approvalDetail.items.pulls")}</h3>
@@ -288,14 +301,17 @@ export function pullDocumentsPath({ gate, project_id, pull_request: pr }: Approv
   return gate !== "design" || repo === undefined ? null : documentsPath(project_id, { repo, ref: `pr:${number}`, ...(path === undefined ? {} : { path }) });
 }
 
-// マージ先の文（NDF の文）から、ブランチの名前だけを取る。取れなければ文のまま出す
-const branchOf = (into: string): string => /([\w./-]+)\s*へ/u.exec(into)?.[1] ?? into;
+// マージ先の文（NDF の文）から、ブランチの名前だけを取る。マージしない承認（PR を作らないリリース）の文からは取れず、null
+const branchOf = (into: string): string | null => /([\w./-]+)\s*へ/u.exec(into)?.[1] ?? null;
 
-// 先頭のコミットを置くリポジトリ（owner/name）。Pull Request の URL か、最初の課題から取る
-export function repositoryOf({ pull_request: pr, issues }: Approval): string | null {
+// 承認のリポジトリ（owner/name）。Pull Request の URL、最初の課題、承認の置き場の順に取る
+function repositoryOf({ pull_request: pr, issues, place }: Approval): string | null {
   const [, repo] = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/\d+$/.exec(pr?.url ?? "") ?? [];
-  return repo ?? (issues[0] === undefined ? null : issueOf(issues[0]).repository || null);
+  return repo ?? (issues[0] === undefined ? null : issueOf(issues[0]).repository || null) ?? place?.repository ?? null;
 }
+
+/** 承認の文の中の番号が指すリポジトリと管理先。管理先の届かない承認（前の nd ランタイムのもの）は GitHub とみなす */
+export const refRepoOf = (approval: Approval): RefRepo => ({ repo: repositoryOf(approval), redmine: approval.tracker ?? null });
 
 // マージ先と先頭のコミットを 1 行に出す。SHA は 7 字に縮め、全体は title で読める
 function MergeLine({ approval }: { approval: Approval }) {
@@ -303,6 +319,7 @@ function MergeLine({ approval }: { approval: Approval }) {
   const merge = approval.material?.merge ?? null;
   if (merge === null || (merge.into === null && merge.head === null)) return null;
   const repository = repositoryOf(approval);
+  const branch = merge.into === null ? null : branchOf(merge.into);
   const head =
     merge.head === null ? null : repository === null ? (
       <code title={merge.head}>{merge.head.slice(0, 7)}</code>
@@ -313,7 +330,7 @@ function MergeLine({ approval }: { approval: Approval }) {
     );
   return (
     <p data-part="merge-line">
-      {merge.into === null ? null : t("screens.approvalDetail.items.intoBranch", { branch: branchOf(merge.into) })}
+      {branch === null ? merge.into : t("screens.approvalDetail.items.intoBranch", { branch })}
       {merge.into === null || head === null ? null : " · "}
       {head}
     </p>
@@ -327,11 +344,15 @@ function Overview({ approval }: { approval: Approval }) {
   // 中身を持つ項目だけを出す。無ければ出さない
   const target = [
     ...(material?.version === undefined ? [] : [{ name: t("screens.approvalDetail.items.version"), value: material.version }]),
+    ...(material?.unreleased === undefined ? [] : [{ name: t("screens.approvalDetail.items.unreleased"), value: <RefText text={material.unreleased} /> }]),
     ...(merge === null || merge.reask === null ? [] : [{ name: t("screens.approvalDetail.items.reask"), value: <RefText text={merge.reask} /> }]),
     ...(material?.on_github === undefined ? [] : [{ name: t("screens.approvalDetail.items.onGithub"), value: <RefText text={material.on_github} /> }]),
   ];
   return (
     <>
+      {gate === "requirement" && material !== null ? <RequirementMaterial material={material} /> : null}
+      {/* 設計の承認の目的・変えないこと・決めることは、先に出す要点が持つ */}
+      {gate === "design" && material !== null ? <RequirementMaterial material={{ ...material, purpose: undefined, unchanged: undefined, decisions: undefined }} /> : null}
       <MergeLine approval={approval} />
       {target.length === 0 ? null : (
         <section className="nd-decide">
@@ -354,23 +375,20 @@ function Overview({ approval }: { approval: Approval }) {
       )}
       {isRelease(gate) ? <ReleaseReason material={material} /> : <ChangeReason material={material} />}
       <Unverified material={material} />
-      {gate === "release_pull" ? <DeploysChecked material={material} /> : null}
-      <section>
-        <h3>{t("screens.approvalDetail.items.rollback")}</h3>
-        <ToldItem name="rollback" told={material?.rollback}>
-          {(rollback) => (
-            <>
-              <p className="nd-plain">
-                <RefText text={rollback.steps} />
-              </p>
-              <p>
-                {t("screens.approvalDetail.items.rollbackMinutes", { minutes: String(rollback.minutes) })}{" "}
-                {t(rollback.data_change ? "screens.approvalDetail.items.dataChanged" : "screens.approvalDetail.items.dataUnchanged")}
-              </p>
-            </>
-          )}
-        </ToldItem>
-      </section>
+      {isRelease(gate) ? <DeploysChecked material={material} /> : null}
+      <ToldSection title={t("screens.approvalDetail.items.rollback")} name="rollback" told={material?.rollback}>
+        {(rollback) => (
+          <>
+            <p className="nd-plain">
+              <RefText text={rollback.steps} />
+            </p>
+            <p>
+              {t("screens.approvalDetail.items.rollbackMinutes", { minutes: String(rollback.minutes) })}{" "}
+              {t(rollback.data_change ? "screens.approvalDetail.items.dataChanged" : "screens.approvalDetail.items.dataUnchanged")}
+            </p>
+          </>
+        )}
+      </ToldSection>
       <Related approval={approval} />
     </>
   );
@@ -379,13 +397,14 @@ function Overview({ approval }: { approval: Approval }) {
 // ---- 差分・含まれる PR ----
 
 /**
- * 差分の実行の作業場所（`.worktrees/run/<番号>/`）の Issue の番号。依頼が、待っている実行の置き場のリポジトリの Issue を 1 つだけ指すときだけ。
- * ほかのリポジトリの Issue は、セッションの作業場所に無い
+ * 承認の実行のリポジトリと Issue の番号。番号は、Issue を 1 つだけ指し、それが承認のリポジトリのものであるときだけ持ち、
+ * 差分の実行の作業場所（`.worktrees/run/<番号>/`）を探すのに使う
  */
-function runIssueOf(approval: Approval): number | null {
-  const [only, ...rest] = approval.issues;
-  const [repository, number] = only?.split("#") ?? [];
-  return rest.length === 0 && repository !== undefined && repository === approval.place?.repository && number !== undefined ? Number(number) : null;
+function runPlaceOf(approval: Approval): RunPlace {
+  const repo = repositoryOf(approval);
+  const [only, ...rest] = approval.issues.map(issueOf);
+  const isRun = only !== undefined && rest.length === 0 && only.repository === repo;
+  return { issue: isRun ? Number(only.number) : null, ...(repo === null ? {} : { repo }) };
 }
 
 function Diff({ approval }: { approval: Approval }) {
@@ -401,7 +420,7 @@ function Diff({ approval }: { approval: Approval }) {
           <h3>{t("screens.approvalDetail.items.documentDiff")}</h3>
           <div className="nd-scroll nd-code" tabIndex={0}>
             <pre data-diff="">
-              <DiffText text={material.diff} files={diffFileTargets(material.diff, runIssueOf(approval))} />
+              <DiffText text={material.diff} files={diffFileTargets(material.diff, runPlaceOf(approval))} />
             </pre>
           </div>
         </section>
@@ -417,7 +436,7 @@ function Diff({ approval }: { approval: Approval }) {
 
 /** 含む PR。番号と題の全体を、その PR へのリンクにする（#1148・#1153） */
 function IncludedPulls({ approval }: { approval: Approval }) {
-  const repository = useContext(GithubRepoContext);
+  const { repo } = useContext(RefRepoContext);
   const { material } = approval;
   const pulls = material?.merge?.pulls ?? [];
   // リリースの PR の承認は、含まれる PR を URL の並びで知らせる
@@ -428,7 +447,7 @@ function IncludedPulls({ approval }: { approval: Approval }) {
         <ul>
           {pulls.items.map((pull) => (
             <li key={pull.number}>
-              <GithubRef repo={repository} number={pull.number}>
+              <GithubRef repo={repo} number={pull.number}>
                 #{pull.number} {pull.title}
               </GithubRef>
             </li>
@@ -487,62 +506,59 @@ function DeploysChecked({ material }: { material: RunMaterial | null }) {
 
 function Checks({ approval }: { approval: Approval }) {
   const { t } = useI18n();
+  const only = useContext(OnlyToldContext);
   const { material, pull_request: pr } = approval;
   return (
     <>
-      <section>
-        <h3>{t("screens.approvalDetail.items.criteria")}</h3>
-        <ToldItem name="criteria" told={material?.criteria}>
-          {(criteria) => (
-            <ul className="nd-checks">
-              {criteria.items.map((item, index) => (
-                <li key={index}>
-                  <StatusBadge tone={item.met ? "done" : "failed"} labelKey={item.met ? "screens.approvalDetail.items.met" : "screens.approvalDetail.items.unmet"} />
-                  <span>
-                    <RefText text={item.criterion} />
-                    <br />
-                    <span className="nd-note">
-                      <RefText text={item.test} />
-                    </span>
+      <ToldSection title={t("screens.approvalDetail.items.criteria")} name="criteria" told={material?.criteria}>
+        {(criteria) => (
+          <ul className="nd-checks">
+            {criteria.items.map((item, index) => (
+              <li key={index}>
+                <StatusBadge tone={item.met ? "done" : "failed"} labelKey={item.met ? "screens.approvalDetail.items.met" : "screens.approvalDetail.items.unmet"} />
+                <span>
+                  <RefText text={item.criterion} />
+                  <br />
+                  <span className="nd-note">
+                    <RefText text={item.test} />
                   </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </ToldItem>
-      </section>
-      <section>
-        <h3>{t("screens.approvalDetail.items.ci")}</h3>
-        <ToldItem name="ci" told={material?.ci}>
-          {(ci) => (
-            <>
-              <p>
-                {t(TOLD_CI_KEYS[ci.result])} {t("screens.approvalDetail.items.ciAt", { head: ci.head.slice(0, 8), passed: String(ci.passed) })}
-              </p>
-              {ci.failed.length === 0 ? null : <p>{t("screens.approvalDetail.items.ciFailed", { names: ci.failed.join(" ") })}</p>}
-              {ci.running.length === 0 ? null : <p>{t("screens.approvalDetail.items.ciRunning", { names: ci.running.join(" ") })}</p>}
-            </>
-          )}
-        </ToldItem>
-        {pr === null ? null : pr.github === null ? (
-          <p>{t("screens.approvalDetail.items.githubUnread")}</p>
-        ) : (
-          <p>
-            {t("screens.approvalDetail.items.githubNow")} {t("screens.approvalDetail.items.diff", { files: pr.github.changed_files, lines: pr.github.changed_lines })} {t(CI_KEYS[pr.github.ci])}
-          </p>
+                </span>
+              </li>
+            ))}
+          </ul>
         )}
-      </section>
-      <section>
-        <h3>{t("screens.approvalDetail.items.review")}</h3>
-        <ToldItem name="review" told={material?.review}>
-          {(review) => (
-            <>
-              <p>{t("screens.approvalDetail.items.codeReviewed", { rounds: String(review.rounds), fixes: String(review.fixes), count: String(review.findings.length) })}</p>
-              <Findings findings={review.findings} />
-            </>
+      </ToldSection>
+      {only && material?.ci === undefined && pr === null ? null : (
+        <section>
+          <h3>{t("screens.approvalDetail.items.ci")}</h3>
+          <ToldItem name="ci" told={material?.ci}>
+            {(ci) => (
+              <>
+                <p>
+                  {t(TOLD_CI_KEYS[ci.result])} {t("screens.approvalDetail.items.ciAt", { head: ci.head.slice(0, 8), passed: String(ci.passed) })}
+                </p>
+                {ci.failed.length === 0 ? null : <p>{t("screens.approvalDetail.items.ciFailed", { names: ci.failed.join(" ") })}</p>}
+                {ci.running.length === 0 ? null : <p>{t("screens.approvalDetail.items.ciRunning", { names: ci.running.join(" ") })}</p>}
+              </>
+            )}
+          </ToldItem>
+          {pr === null ? null : pr.github === null ? (
+            <p>{t("screens.approvalDetail.items.githubUnread")}</p>
+          ) : (
+            <p>
+              {t("screens.approvalDetail.items.githubNow")} {t("screens.approvalDetail.items.diff", { files: pr.github.changed_files, lines: pr.github.changed_lines })} {t(CI_KEYS[pr.github.ci])}
+            </p>
           )}
-        </ToldItem>
-      </section>
+        </section>
+      )}
+      <ToldSection title={t("screens.approvalDetail.items.review")} name="review" told={material?.review}>
+        {(review) => (
+          <>
+            <p>{t("screens.approvalDetail.items.codeReviewed", { rounds: String(review.rounds), fixes: String(review.fixes), count: String(review.findings.length) })}</p>
+            <Findings findings={review.findings} />
+          </>
+        )}
+      </ToldSection>
       {material === null || material.design_review === null ? null : <DesignReview review={material.design_review} />}
       <DeploysChecked material={material} />
     </>
@@ -558,13 +574,15 @@ function Tabs({ tabs }: { tabs: readonly Tab[] }) {
   const [chosen, setChosen] = useState("overview");
   return (
     <>
-      <div className="nd-modes nd-tabs" role="group" aria-label={t("screens.approvalDetail.tabs.label")}>
-        {tabs.map((tab) => (
-          <button key={tab.id} type="button" aria-pressed={tab.id === chosen} onClick={() => setChosen(tab.id)}>
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {tabs.length === 1 ? null : (
+        <div className="nd-modes nd-tabs" role="group" aria-label={t("screens.approvalDetail.tabs.label")}>
+          {tabs.map((tab) => (
+            <button key={tab.id} type="button" aria-pressed={tab.id === chosen} onClick={() => setChosen(tab.id)}>
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
       <div data-tab={chosen}>{tabs.find((tab) => tab.id === chosen)?.body}</div>
     </>
   );
@@ -579,17 +597,21 @@ function RunApprovalMaterial({ approval }: { approval: Approval }) {
   // NDF が「見つからなかった」と書いた行は数えない
   const pulls = material?.merge?.pulls.filter((line) => /^https:/.test(line)).length;
   const counted = (label: string, count: number | undefined) => (count === undefined ? label : `${label} ${count}`);
+  // 作る前の依頼（要求の承認）は、中身のある見出しだけを並べる
+  const only = gate === "requirement";
+  const hasDiff = pr !== null || size !== undefined || (material?.diff ?? null) !== null;
+  const hasChecks = pr !== null || [material?.criteria, material?.ci, material?.review].some((told) => told !== undefined) || (material?.design_review ?? null) !== null;
   const overview = { id: "overview", label: t("screens.approvalDetail.tabs.overview"), body: <Overview approval={approval} /> };
   return (
-    <>
+    <OnlyToldContext value={only}>
       <Tabs
         tabs={
           isRelease(gate)
             ? [overview, { id: "pulls", label: counted(t("screens.approvalDetail.tabs.pulls"), included?.state === "known" ? included.items.length : pulls), body: <IncludedPulls approval={approval} /> }]
             : [
                 overview,
-                { id: "diff", label: counted(t("screens.approvalDetail.tabs.diff"), files), body: <Diff approval={approval} /> },
-                { id: "checks", label: t("screens.approvalDetail.tabs.checks"), body: <Checks approval={approval} /> },
+                ...(only && !hasDiff ? [] : [{ id: "diff", label: counted(t("screens.approvalDetail.tabs.diff"), files), body: <Diff approval={approval} /> }]),
+                ...(only && !hasChecks ? [] : [{ id: "checks", label: t("screens.approvalDetail.tabs.checks"), body: <Checks approval={approval} /> }]),
               ]
         }
       />
@@ -599,7 +621,7 @@ function RunApprovalMaterial({ approval }: { approval: Approval }) {
       {material === null || material.unknown_fields.length === 0 ? null : (
         <p className="nd-note">{t("screens.approvalDetail.items.unknownFields", { names: material.unknown_fields.join(" ") })}</p>
       )}
-    </>
+    </OnlyToldContext>
   );
 }
 
@@ -611,12 +633,12 @@ export function Material({ approval }: { approval: Approval }) {
   const relayed = approval.relay !== null;
   return (
     <section data-material="" aria-label={t("screens.approvalDetail.items.material")}>
-      {/* 文の `#番号` と含む PR が指すリポジトリ。PR も課題も無い承認（リリースの確認など）は、承認の置き場のリポジトリ */}
-      <GithubRepoContext value={repositoryOf(approval) ?? approval.place?.repository ?? null}>
+      {/* 文の `#番号` と含む PR が指すリポジトリ。PR も課題も無い承認（リリースの確認など）は、承認の置き場のリポジトリになる */}
+      <RefRepoContext value={refRepoOf(approval)}>
       {approval.material?.verify !== undefined ? (
         <VerifyMaterial approvalId={approval.approval_id} verify={approval.material.verify} relayed={relayed} />
       ) : approval.material?.ask !== undefined ? (
-        <AskMaterial ask={approval.material.ask} relayed={relayed} />
+        <AskMaterial ask={approval.material.ask} repo={runPlaceOf(approval).repo} relayed={relayed} />
       ) : request === null ? (
         <RunApprovalMaterial approval={approval} />
       ) : (
@@ -634,7 +656,7 @@ export function Material({ approval }: { approval: Approval }) {
           <DocumentBody markdown={request.body} links="app-or-https" />
         </>
       )}
-      </GithubRepoContext>
+      </RefRepoContext>
     </section>
   );
 }

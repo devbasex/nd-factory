@@ -60,6 +60,11 @@ describe("見る場所", () => {
     const stopped = placesOf({ ...feed, containers: feed.containers.slice(0, 1) });
     expect(stopped.find((p) => p.id === "mch_a/acme/web")).toMatchObject({ container: SES, session: "stopped", live: false, repository: REPO });
   });
+  it("ミッションのセッションは、開発のセッションと同じに変更の宛て先にする（#2422）", () => {
+    const [, talk] = feed.containers;
+    const [place] = placesOf({ ...feed, containers: [{ ...talk!, consultation: { ...talk!.consultation!, mission: true } }] }).filter((p) => p.id === "mch_a/acme/web");
+    expect(place).toMatchObject({ container: "ses_c", repository: REPO });
+  });
   it("最初は最後に開いたセッションのリポジトリを出し、無ければ動いているセッションのある場所、それも無ければ先頭を出す", () => {
     const places = placesOf(feed);
     expect(defaultPlace(places, { machineId: "mch_b", sessionId: "ses_b" })?.id).toBe("mch_b/Acme/Notes");

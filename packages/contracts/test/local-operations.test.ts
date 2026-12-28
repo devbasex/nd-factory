@@ -310,6 +310,9 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
     expect(ok(heartbeatRequest, { ...paused, places: [place("c1")] })).toBe(false);
     expect(ok(heartbeatRequest, { ...paused, sessions: [session("dev-0", "h1")] })).toBe(false);
     expect(ok(heartbeatRequest, { ...paused, statuses: [status()] })).toBe(false);
+    const resume_sessions = ["ses_01890a5d-ac96-774b-bcce-0000000000a1"];
+    expect(ok(heartbeatRequest, heartbeat({ resume_sessions }))).toBe(true);
+    expect(ok(heartbeatRequest, { ...paused, resume_sessions })).toBe(false);
   });
 
   it("places は 32 個ちょうどで通り、33 個・host・形の外の container_id は落ちる。statuses の 17 個も落ちる", () => {
@@ -320,6 +323,18 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
     expect(ok(heartbeatRequest, heartbeat({ places: [place("Bad#Id")] }))).toBe(false);
     const statuses = Array.from({ length: 17 }, (_, i) => status({ session_id: `w${i}` }));
     expect(ok(heartbeatRequest, heartbeat({ statuses }))).toBe(false);
+  });
+
+  it("PC 本体のストレージの段階と空きを載せたハートビートは、一時停止の間も通り、storage を知らない前の版の API も断らずに読み飛ばす", () => {
+    const storage = { stage: "stop", reasons: ["free"], kind: "docker_engine_linux", free_bytes: 19_000_000_000, total_bytes: 460_000_000_000, forecast_seconds: 0, top: [{ name: "session:ses_x:work", bytes: 3_000_000_000 }], measured_at: AT };
+    const { places: _p, ...paused } = heartbeat({ paused: true, sessions: [], storage });
+    expect([ok(heartbeatRequest, heartbeat({ storage })), ok(heartbeatRequest, paused)]).toEqual([true, true]);
+    expect([ok(heartbeatRequest, heartbeat({ storage: { ...storage, stage: "full" } })), ok(heartbeatRequest, heartbeat({ storage: { ...storage, top: Array.from({ length: 6 }, () => storage.top[0]) } }))]).toEqual([false, false]);
+    // 前の版の API の形（storage の項目が無い z.object）。知らない項目を落として受ける
+    const { storage: _storage, ...olderShape } = heartbeatRequest.shape;
+    const olderApi = z.object(olderShape);
+    const read = olderApi.safeParse(heartbeat({ storage }));
+    expect([read.success, read.data !== undefined && "storage" in read.data]).toEqual([true, false]);
   });
 
   it("socketMessage は wake と input だけ", () => {

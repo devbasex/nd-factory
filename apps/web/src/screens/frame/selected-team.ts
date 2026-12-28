@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { type ScreenDevice, STATE_TARGET } from "../../app/device-view.ts";
+import { STATE_TARGET } from "../../app/device-copies.ts";
+import type { ScreenDevice } from "../../app/device-view.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 
 /** 設定の「チーム」でチームを替えたときに、ヘッダーで選ぶチーム。「すべてのチーム」のままなら替えない（セッションの一覧が急に絞られるため） */
@@ -8,10 +9,10 @@ export const headerAfterSettings = (selected: string | null, opened: string): st
 /** ヘッダーでチームを選んだときに、設定の「チーム」が移る先。「すべてのチーム」か、開いているチームを選んだなら移らない（null） */
 export const settingsAfterHeader = (picked: string | null, opened: string): string | null => (picked === null || picked === opened ? null : picked);
 
-// ヘッダーで選んだチーム。見え方だけの選びなので、URL でなく端末に残す（web-routes.md の「ナビゲーション」）。
+// ヘッダーで選んだチーム。見え方だけの選びなので、URL でなく端末に残す（web-navigation.md の「ナビゲーション」）。
 // null は「すべてのチーム」。端末のデータを使えないときは、開いている間だけ覚える
 export function useSelectedTeam(device: ScreenDevice | null): readonly [string | null, (teamId: string | null) => void] {
-  // undefined は、この画面でまだ選んでいない
+  // undefined は、このページでまだ選んでいない
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
   const [stored, setStored] = useState<string | null>(null);
   useEffect(() => {

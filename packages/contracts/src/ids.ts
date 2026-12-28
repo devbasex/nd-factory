@@ -9,8 +9,15 @@ import { z } from "zod";
 // edt は、セッションのエディター 1 つ（2 つの接続チケットと、中継で結んだ 2 つの接続）の ID。チケットの表の行が持つ（docs/nd-factory/detail/session-editor.md の「接続チケット」）
 // scn は、PC の認証情報の候補を探す依頼 1 回の ID（docs/nd-factory/secret-transfer.md の「操作と行」）
 // stf は、PC の認証情報の転送の確定 1 回の ID（docs/nd-factory/secret-transfer.md の「値の届け方」）
-// img は、会話の文に添える画像の ID。手元の入力の行が持ち、画像の一時置き場のオブジェクトのキーになる（docs/nd-factory/detail/machine-inputs.md の「会話の文に画像を添える」）
-export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn", "stf"] as const;
+// spl は、設定の案 1 つの ID（docs/nd-factory/detail/api.md の「設定の案」）
+// sck は、シークレットの接続の確認の依頼 1 回の ID（docs/nd-factory/mission-scenarios.md の「接続の確認」）
+// img は、会話の文に添える画像の ID。手元の入力の行が持ち、画像の一時置き場のオブジェクトのキーになる（docs/nd-factory/detail/machine-messages.md の「会話の文に画像を添える」）
+// lbr は、アカウントに登録した手元の Chrome 1 つの ID（docs/nd-factory/local-browser.md の「接続の保存」）
+// bcn は、手元の Chrome への接続 1 つの ID。nd ランタイムが接続を頼んだときに作る（docs/nd-factory/local-browser.md の「nd ランタイムとの間の形」）
+// cnn はコネクタの接続、cap はチームが登録したコネクタのアプリ、cnf はコネクタの書き込みの確認の ID（docs/nd-factory/connectors.md の「保管と更新」）
+// trm は、ターミナルパネルのターミナル 1 つの ID（docs/nd-factory/terminal-panel.md の「API の操作」）
+// plg は、アカウントに入れたプラグインか Skill 1 つの選択の ID（docs/nd-factory/plugins.md の「保存するもの」）
+export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn", "stf", "spl", "lbr", "bcn", "sck", "cnn", "cap", "cnf", "trm", "plg"] as const;
 
 export type IdKind = (typeof ID_KINDS)[number];
 

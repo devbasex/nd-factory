@@ -8,11 +8,11 @@ import { MoneyText } from "../../ui/money-text.tsx";
 import { type StatusCell, statusCells } from "./session-status.ts";
 import { useTicker } from "../shared/poll.ts";
 
-// status の描き方（docs/nd-factory/detail/local-conversation.md の「画面の置き方」）。注意と警告は、色のほかに印と言葉でも出す
+// status の描き方（docs/nd-factory/detail/local-conversation.md の「ページの置き方」）。注意と警告は、色のほかに印と言葉でも出す
 
 const REDRAW_MS = 30_000;
 
-/** 画面の今の時刻。読み出しが止まっている間（オフラインなど）も古さの表示が進むよう、見えている間は描き直す */
+/** フロントの今の時刻。読み出しが止まっている間（オフラインなど）も古さの表示が進むよう、見えている間は描き直す */
 export function useStatusNow(clock: Clock): number {
   useStatusTick();
   return clock.epochMs();

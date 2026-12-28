@@ -1,7 +1,7 @@
 import type { CloudTokens } from "@nd-factory/contracts/machine-endpoint";
 import { sealCode } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
-import { type CloudTokenRecord, createCloudTokenKeeper, REFRESH_BEFORE_MS, RETRY_MS } from "../src/session-cloud-tokens.ts";
+import { type CloudTokenRecord, createCloudTokenKeeper, REFRESH_BEFORE_MS, REFUSED_RETRY_MS, RETRY_MS } from "../src/session-cloud-tokens.ts";
 
 // クラウドの 1 時間の証明の受け取りと入れ替え（docs/nd-factory/detail/secrets.md の「渡し方」）。時計と置き場とサーバーを差し替えて、待たずに確かめる
 
@@ -17,10 +17,15 @@ function setup(restored: readonly CloudTokenRecord[] = []) {
   const placed: (string | null)[] = [];
   let placeable = true;
   let changes = 0;
+  // 最後に受けた指示の世代。null は覚えていない
+  let generation: number | null = null;
+  let stopped = false;
   const keeper = createCloudTokenKeeper(
     {
       now: () => at,
       onDue: () => undefined,
+      generationOf: () => generation,
+      isStopped: async () => stopped,
       place: async (_id, tokens) => {
         if (!placeable) return false;
         placed.push(tokens?.aws?.token ?? null);
@@ -45,6 +50,12 @@ function setup(restored: readonly CloudTokenRecord[] = []) {
     advance: (ms: number) => (at += ms),
     now: () => at,
     changes: () => changes,
+    instructed: (next: number | null) => {
+      generation = next;
+    },
+    stop: () => {
+      stopped = true;
+    },
     unplaceable: () => {
       placeable = false;
     },
@@ -122,18 +133,43 @@ describe("動いている間", () => {
     expect(w.placed).toEqual(["acme-cloud-token-1", null, "acme-cloud-token-2"]);
   });
 
-  it("サーバーが渡さないと決めたら求めるのをやめ、期限に空にして相手から外す", async () => {
+  it("始めた後の指示で世代が進んだら、今の世代で求めて入れ替え、覚えた世代が消えても続ける（#3040）", async () => {
+    const w = await running();
+    // サーバーと同じく、今の世代の要求にだけ渡す
+    const answer = (current: number, token: string) =>
+      w.keeper.exchange(async (r) => ({ sealed: r.generation === current ? await sealCode(r.public_key, JSON.stringify(tokensUntil(w.now() + HOUR, token)), "cloud-tokens") : null }));
+    w.instructed(3);
+    await answer(3, "acme-cloud-token-2");
+    expect([w.placed, w.keeper.records()]).toEqual([["acme-cloud-token-1", "acme-cloud-token-2"], [{ session_id: SES, generation: 3, expires_at_ms: w.now() + HOUR }]]);
+    w.instructed(null);
+    w.advance(HOUR - REFRESH_BEFORE_MS);
+    await answer(3, "acme-cloud-token-3");
+    expect(w.placed.at(-1)).toBe("acme-cloud-token-3");
+  });
+
+  it("サーバーが渡さないと返したら間を空けて求め直し、期限に空にした後も、渡せるようになったら戻す（#3040）", async () => {
     const w = await running();
     await w.refuse();
+    w.advance(REFUSED_RETRY_MS - 1);
     expect(w.keeper.due()).toBe(false);
-    w.advance(REFRESH_BEFORE_MS);
+    w.advance(1);
     expect(w.keeper.due()).toBe(true);
-    let asked = 0;
-    await w.keeper.exchange(async () => {
-      asked += 1;
-      return null;
-    });
-    expect([asked, w.placed, w.keeper.records(), w.keeper.due()]).toEqual([0, ["acme-cloud-token-1", null], [], false]);
+    await w.refuse();
+    expect(w.placed).toEqual(["acme-cloud-token-1"]);
+    w.advance(REFRESH_BEFORE_MS - REFUSED_RETRY_MS);
+    await w.refuse();
+    expect([w.placed, w.keeper.records()]).toEqual([["acme-cloud-token-1", null], [{ ...SESSION, expires_at_ms: null }]]);
+    w.advance(REFUSED_RETRY_MS);
+    await w.issue(tokensUntil(w.now() + HOUR, "acme-cloud-token-2"));
+    expect(w.placed).toEqual(["acme-cloud-token-1", null, "acme-cloud-token-2"]);
+  });
+
+  it("渡さないと返り、コンテナも止まっていたら、求め直さずに相手から外す（#3040）", async () => {
+    const w = await running();
+    w.stop();
+    await w.refuse();
+    w.advance(3 * HOUR);
+    expect([w.keeper.records(), w.keeper.due()]).toEqual([[], false]);
   });
 
   it("止めたセッションは忘れ、待っている間に忘れた答えは置かない", async () => {
@@ -161,4 +197,53 @@ it("起こし直した後は、残した相手の入れ替えを続け、期限�
   expect([asked, w.keeper.due()]).toEqual([[{ session_id: other, generation: 3 }], false]);
   w.advance(HOUR - REFRESH_BEFORE_MS);
   expect(w.keeper.due()).toBe(true);
+});
+
+describe("一時停止（#3006）", () => {
+  const started = async () => {
+    const w = setup();
+    const receiving = w.keeper.receive(SESSION);
+    await w.issue(tokensUntil(T0 + HOUR));
+    await receiving;
+    return w;
+  };
+
+  it("一時停止の間は、期限が来ても受け取らず、置き場にも触れず、相手を忘れない。外れたらすぐ取り直す", async () => {
+    const w = await started();
+    w.keeper.follow([SES]);
+    w.advance(2 * HOUR);
+    expect(w.keeper.due()).toBe(false);
+    await w.issue(tokensUntil(w.now() + HOUR, "acme-cloud-token-2"));
+    expect(w.placed).toEqual(["acme-cloud-token-1"]);
+    expect(w.keeper.records()).toEqual([{ ...SESSION, expires_at_ms: T0 + HOUR }]);
+
+    w.keeper.follow([]);
+    expect(w.keeper.due()).toBe(true);
+    await w.issue(tokensUntil(w.now() + HOUR, "acme-cloud-token-2"));
+    // 期限の過ぎた証明を空にしてから、新しいものを置く
+    expect(w.placed).toEqual(["acme-cloud-token-1", null, "acme-cloud-token-2"]);
+  });
+
+  it("resume は、期限まで間があってもすぐ取り直す。証明を渡していないセッションでは何もしない", async () => {
+    const w = await started();
+    w.keeper.follow([SES]);
+    w.keeper.resume("ses_01890a5d-ac96-774b-bcce-0000000000b1");
+    expect(w.keeper.due()).toBe(false);
+    w.keeper.resume(SES);
+    expect(w.keeper.due()).toBe(true);
+    await w.issue(tokensUntil(w.now() + HOUR, "acme-cloud-token-2"));
+    expect(w.placed.at(-1)).toBe("acme-cloud-token-2");
+  });
+
+  it("受け取っている間に一時停止したら、置かずに、戻ってから取り直す", async () => {
+    const w = await started();
+    w.advance(HOUR - REFRESH_BEFORE_MS);
+    await w.keeper.exchange(async (r) => {
+      w.keeper.follow([SES]);
+      return { sealed: await sealCode(r.public_key, JSON.stringify(tokensUntil(w.now() + HOUR, "acme-cloud-token-2")), "cloud-tokens") };
+    });
+    expect(w.placed).toEqual(["acme-cloud-token-1"]);
+    w.keeper.follow([]);
+    expect(w.keeper.due()).toBe(true);
+  });
 });

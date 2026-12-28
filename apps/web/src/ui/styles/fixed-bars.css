@@ -1,0 +1,188 @@
+/* 答えの欄は箱を作らない。固定の帯が動ける範囲（包む箱）をページの本文の全体にし、
+   答えの欄が画面の外にある間に帯が欄の頭まで引き上がって、課題や選択肢の上へ重ならないようにする */
+.nd-answers {
+  display: contents;
+}
+/* 承認の詳細と問いの答え。スマートフォンの幅では、画面の下端に固定する */
+.nd-answer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+}
+/* スマートフォンの幅では、下の固定の帯の高さを送りの余白に入れ、フォーカスした要素を帯の下に隠さない（WCAG 2.4.11） */
+@media (max-width: 639px) {
+  :root {
+    --nd-bar-space: 0px;
+    scroll-padding-block-end: calc(var(--nd-bar-height) + var(--nd-bar-space) + var(--space-2));
+  }
+  :root:has(.nd-chat-dock) {
+    --nd-bar-space: calc(var(--size-target-min) + var(--space-8));
+  }
+  /* 答えの 3 つのボタンは狭い幅で 2 段に折り返すので、2 段分を空ける */
+  :root:has(.nd-answer-bar) {
+    --nd-bar-space: calc(var(--size-target-min) * 2 + var(--space-8));
+  }
+  :root:has(.nd-composer) {
+    --nd-bar-space: calc(var(--size-target-min) * 5 + var(--space-8));
+  }
+  .nd-answer-bar {
+    position: sticky;
+    inset-block-end: var(--nd-bar-height);
+    background: var(--color-ground);
+  }
+}
+/* 会話の下の行は、押せる大きさを保ち、押せる範囲を隣の余白へ重ねて見た目の高さを詰める */
+@media (max-width: 639px) {
+  .nd-composer-box {
+    --nd-box-space: var(--space-1);
+    /* 添えるボタンが入っても、薄い文を 1 行に収める。間は入力欄の余白で空く */
+    gap: 0;
+  }
+  /* 下は欄の枠の余白と線へはみ出す */
+  .nd-activity {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nd-activity > *,
+  .nd-dock-text,
+  .nd-dock-line:not(:has(> details[open])) {
+    margin-block-end: calc(-1 * var(--space-1) - 1px);
+  }
+  .nd-chat-dock {
+    padding-block-end: 0;
+  }
+  /* 止めるボタンも同じだけ重ねる。枠は描かず、見える面を押せる範囲より小さくして、欄の枠に掛けない */
+  .nd-composer > .nd-halt {
+    margin-block-end: calc(-1 * var(--space-1) - 1px);
+  }
+  .nd-halt .nd-button {
+    border-color: transparent;
+    border-block-width: calc(var(--space-1) + 1px);
+    background-clip: padding-box;
+  }
+  /* 文字で分かるので印は省き、横の行の文の幅を残す */
+  .nd-halt .nd-icon {
+    display: none;
+  }
+  .nd-composer:has(> .nd-halt) > .nd-activity > * {
+    padding-inline-end: 0;
+  }
+  .nd-halt .nd-button:not(:disabled) {
+    background-color: var(--color-hover);
+  }
+  /* Esc の案内は、横に行が見えている間は読み上げだけに残し、行の文の幅を残す */
+  :root:not(:has(.nd-composer textarea:focus)) .nd-halt > .nd-note,
+  .nd-composer:has(> :is(.nd-dock-line, .nd-dock-text)) > .nd-halt > .nd-note {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  /* 項目の名前は、読み上げだけに残す */
+  .nd-status-name {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  /* 値が増えても、押せる高さの中に収める。開いた項目は、押した行の上に出す */
+  .nd-status {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  /* 左に並ぶ帯と同じ高さの、文の流れの行にする。2 行に折り返しても、開く印は前の文字から離れない（#1270） */
+  .nd-status > .nd-status-line {
+    display: block;
+    align-content: center;
+    block-size: var(--size-target-min);
+    overflow: hidden;
+    line-height: 1.4;
+    text-align: end;
+  }
+  .nd-status-line > .nd-status-item {
+    overflow-wrap: normal;
+  }
+  .nd-status-line > .nd-status-item + .nd-status-item::before {
+    margin-inline: var(--space-1);
+  }
+  .nd-status-line > .nd-status-more {
+    margin-inline-start: var(--space-1);
+  }
+  /* 入力欄に触れている間（キーボードが出ている間）は、欄とボタンと、当たるときだけの知らせを残す */
+  :root:has(.nd-composer textarea:focus) :is(.nd-activity, .nd-context-limit, .nd-composer .nd-status) {
+    display: none;
+  }
+  /* 欄の枠の線を、画面の下端で切らない */
+  :root:has(.nd-composer textarea:focus) .nd-chat-dock {
+    padding-block-end: var(--space-1);
+  }
+  /* 会話の流れの中にあるので、消すと会話が動く。場所を残して見えなくする */
+  :root:has(.nd-composer textarea:focus) .nd-queue-band {
+    visibility: hidden;
+  }
+}
+@media (max-width: 639px) and (min-height: 500px) {
+  :root:has(.nd-composer textarea:focus) {
+    --nd-bar-height: env(safe-area-inset-bottom, 0px);
+  }
+  :root:has(.nd-composer textarea:focus) .nd-band {
+    display: contents;
+  }
+  :root:has(.nd-composer textarea:focus) .nd-band > .nd-header-item {
+    display: none;
+  }
+  /* 会話では、帯をモデルとコンテキストの行の左に並べて 1 行にする。「新しいセッション」は印だけにする */
+  :root:has(.nd-chat-dock):not(:has(.nd-panel)) {
+    /* 「セッション」と「リポジトリ」が 1 行に入る幅。広げると、360 px で右の状態の行から開く印だけが折り返す */
+    --nd-band-width: calc(7.5rem + var(--size-target-min));
+    --nd-bar-height: env(safe-area-inset-bottom, 0px);
+  }
+  :root:has(.nd-chat-dock) .nd-band {
+    inset-inline-end: auto;
+    inline-size: var(--nd-band-width);
+    box-shadow: none;
+    background: none;
+  }
+  /* 余りは、名前の長さに足して分ける。書体で幅が少し変わっても折り返さない */
+  :root:has(.nd-chat-dock) .nd-band > .nd-header-item {
+    flex: 1 1 auto;
+    /* 幅を広げられないので、文字を 1 px 小さくして、隣の名前とくっついて 1 つに見えないようにする */
+    font-size: calc(var(--font-size-note) - 0.0625rem);
+  }
+  /* 余りは名前の間に先に取る。幅の広い書体でも、隣の名前とくっつかない */
+  :root:has(.nd-chat-dock) .nd-band > .nd-header-item + .nd-header-item:not(.nd-to-new) {
+    margin-inline-start: var(--space-1);
+  }
+  :root:has(.nd-chat-dock) .nd-band > .nd-to-new {
+    flex: none;
+    inline-size: var(--size-target-min);
+  }
+  :root:has(.nd-chat-dock) .nd-band > .nd-to-new > span {
+    display: none;
+  }
+  .nd-status > .nd-status-line {
+    margin-inline-start: calc(var(--nd-band-width) - var(--space-4));
+  }
+  /* 出す値が無くても、帯の場所を空ける */
+  :root:not(:has(.nd-composer textarea:focus)) .nd-chat-dock:not(:has(.nd-status)) {
+    padding-block-end: var(--size-target-min);
+  }
+}
+/* 横にしたスマートフォン。下端の固定の帯を本文の流れに戻して、本文の高さを残す */
+@media (max-width: 639px) and (max-height: 499px) {
+  :root:has(.nd-answer-bar, .nd-chat-dock, .nd-composer) {
+    --nd-bar-space: 0px;
+  }
+  .nd-answer-bar,
+  .nd-body .nd-chat-dock {
+    position: static;
+  }
+}
+.nd-choices {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}

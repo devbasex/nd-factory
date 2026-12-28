@@ -2,25 +2,25 @@ import { expect, type Page } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./local-server.ts";
 import { signIn, stubNetwork } from "./network.ts";
 
-// スマートフォンの機種の枠で調べる主な画面と、その開き方（#1273）。崩れの検査（mobile-layout.spec.ts）と
-// スクリーンショットの比べ（mobile-screens.spec.ts）が同じ画面を同じ中身で開く
+// スマートフォンの機種の枠で調べる主なページと、その開き方（#1273）。崩れの検査（mobile-layout.spec.ts）と
+// スクリーンショットの比べ（mobile-screens.spec.ts）が同じページを同じ中身で開く
 
 const DUMMY = "http://localhost:4174";
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
-// 画面の時計を止める。相対の時刻（「3 分前」）が、日ごとにも撮る間にも変わらないようにする（タイマーは動く）
+// フロントの時計を止める。相対の時刻（「3 分前」）が、日ごとにも撮る間にも変わらないようにする（タイマーは動く）
 const NOW = new Date("2026-12-18T03:00:00.000Z");
 
-/** ダミーの mode で開く主な画面。会話と進捗は、本番の mode で作り物のサーバーから開く（openChat） */
+/** ダミーの mode で開く主なページ。会話と進捗は、本番の mode で作り物のサーバーから開く（openChat） */
 const SCREENS = [
   { name: "セッション一覧", path: "/" },
   { name: "過去のセッション", path: "/sessions" },
   { name: "承認待ち", path: "/approvals" },
   { name: "承認の詳細", path: `/p/${PROJECT}/approvals/x_1` },
   { name: "設定", path: "/me" },
-  { name: "プロジェクトの設定", path: `/t/${TEAM}?item=projects&project=${PROJECT}` },
+  { name: "プロジェクトの設定", path: `/p/${PROJECT}/settings` },
 ] as const;
 
 async function openDummy(page: Page, path: string): Promise<void> {
@@ -136,28 +136,28 @@ const relayAccount = (over: Record<string, unknown> = {}) => ({
 });
 const claude = (name: string, account: Record<string, unknown>) => ({ kind: "claude", name, state: "ready", usage_percent: null, resets_at: null, account: relayAccount(account) });
 
-/** 所有PC の NDF の認証に出す Claude アカウント 3 件（#1319）。error を渡すと、2 件目を使用率を読めなかった行にする */
-export const claudeAccounts = (error: string | null = null) => [
+/** 所有PC の NDF の認証に出す Claude アカウント 3 件（#1319） */
+const CLAUDE_ACCOUNTS = [
   claude("g1", { pinned: true }),
-  claude("g2", error === null ? { state: "limited", five_hour: 100 } : { state: "unreadable", five_hour: null, seven_day: null, five_hour_resets_at: null, seven_day_resets_at: null, error }),
+  claude("g2", { state: "limited", five_hour: 100 }),
   claude("key", { kind: "api_key", email: null, org_name: null, percent: null, five_hour: null, seven_day: null, five_hour_resets_at: null, seven_day_resets_at: null }),
 ];
 
 /** 所有PC の NDF の認証（R19 の項目）を、Claude アカウントの表が出るまで開く（#1319） */
-export async function openNdfAuths(page: Page, accounts: readonly object[] = claudeAccounts()): Promise<LocalWorld> {
+export async function openNdfAuths(page: Page): Promise<LocalWorld> {
   await page.clock.setFixedTime(NOW);
   const world = newWorld();
-  const statuses = [{ kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null }, ...accounts];
+  const statuses = [{ kind: "github", name: null, state: "ready", usage_percent: null, resets_at: null }, ...CLAUDE_ACCOUNTS];
   world.replies["teams.list"] = listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]);
   world.replies["ndf_auths.get"] = { ok: true, item: { machine_id: MACHINE, statuses, reported_at: NOW.toISOString(), running_sessions: 0, unused: [], logins: [] } };
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
   await signIn(page, `/me/machines?machine=${MACHINE}&item=auth`);
-  await expect(page.locator('main [data-part="ndf-auth-account"]')).toHaveCount(accounts.length);
+  await expect(page.locator('main [data-part="ndf-auth-account"]')).toHaveCount(CLAUDE_ACCOUNTS.length);
   return world;
 }
 
-/** 主な画面の名前と開き方 */
+/** 主なページの名前と開き方 */
 export const MOBILE_SCREENS: readonly { name: string; open: (page: Page) => Promise<void> }[] = [
   ...SCREENS.map(({ name, path }) => ({ name, open: (page: Page) => openDummy(page, path) })),
   { name: "会話と進捗の帯", open: (page: Page) => openChat(page) },

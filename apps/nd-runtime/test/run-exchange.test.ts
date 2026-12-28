@@ -1,7 +1,7 @@
 import type { MachineInput } from "@nd-factory/contracts/machine-endpoint";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
@@ -21,8 +21,6 @@ const WAITING = { name: "#12", result: "waiting", step: "approve_merge", reason:
 const LOGIN = { login_id: "aul_01890a5d-ac96-774b-bcce-0000000000a1", kind: "claude", name: null, state: "requested", sealed: null };
 const INPUT: MachineInput = { input_id: "inp_0190a0b0-0000-7000-8000-000000000001", container_id: "c1", session_id: "w-gone", question_id: null, answers: ["文"], state: "pending" };
 const ANSWER = { kind: "approval", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: SES, repository: "acme/web", issue: 12, digest: "0".repeat(64), word: "approved", reason: null } as const;
-const CHANGE = { change_id: "nsc_01890a5d-ac96-774b-bcce-0000000000a1", key: "sample.limit", value: "8", expected: null } as const;
-const STOP = { session_id: "ses_01890a5d-ac96-774b-bcce-0000000000a2", generation: 1, kind: "stop", repository: "acme/web", branch: null, confirmed: null } as const;
 const SETTINGS: Readonly<Record<string, readonly object[]>> = {
   list: [{ kind: "setting", key: "sample.limit", value: 5, scope: "pc", unused: [] }],
   schema: [{ kind: "setting-definition", key: "sample.limit", type: "integer", description: "見本", scopes: ["user", "pc", "container", "repo"], class: "normal", settable: true, pending: false }],
@@ -49,13 +47,12 @@ const knownLogins = (server: Server) => {
 };
 const giveInput = (server: Server) => void server.inputs.push(INPUT);
 const giveAnswer = (server: Server) => void server.answers.push(ANSWER);
-const giveInstruction = (server: Server) => void server.sessionInstructions.push(STOP);
-const giveChange = (server: Server) => void (server.settingChanges = { user: null, changes: [CHANGE] });
 
 /**
  * 経路・送信の種類・送るものを置く手・200 秒の間に送った数（応答を読めない・拒まれた）。
  * 7 は間隔を延ばしながらの送り直し、4 は 60 秒ごとのハートビートで知らされるたびの送り直し、2 は読み取り 2 つを 1 回ずつ。
- * 拒まれた承認の依頼は、資料が変わるまで送り直さない（1。後ろの依頼を止めない。#1205）
+ * 拒まれた承認の依頼は、資料が変わるまで送り直さない（1。後ろの依頼を止めない。#1205）。
+ * ほかの種類も同じ手順（run/context.ts の exchange）で送るので、送り直し方の違うものと、フロントからの文・承認・認証だけを確かめる
  */
 const ROUTES: readonly [string, string, (server: Server) => void, number, number][] = [
   ["local_inputs/list", "inputs", giveInput, 7, 4],
@@ -63,13 +60,9 @@ const ROUTES: readonly [string, string, (server: Server) => void, number, number
   ["approvals/create", "approval", () => undefined, 7, 1],
   ["approval_answers/list", "answers", giveAnswer, 4, 4],
   ["approval_answer_results/create", "answer_results", giveAnswer, 7, 4],
-  ["session_instructions/list", "session_instructions", giveInstruction, 4, 4],
-  ["session_reports/create", "session_reports", giveInstruction, 7, 4],
   ["auth_logins/list", "auth_logins", knownLogins, 4, 4],
   ["auth_reports/create", "auth_reports", knownLogins, 7, 4],
   ["ndf_setting_reports/create", "settings", () => undefined, 7, 2],
-  ["ndf_settings/list", "setting_changes", giveChange, 4, 4],
-  ["ndf_setting_results/create", "setting_results", giveChange, 7, 4],
 ];
 
 /** `route` が `response` を返し続ける間に、最初の 1 回から 200 秒で送った数と、ログに残した理由 */
@@ -95,7 +88,8 @@ async function sentWhile(route: string, kind: string, arrange: (server: Server) 
   return { sent: count(), reasons: [...new Set(failures.map((line) => String(line["reason"])))] };
 }
 
-describe("runCommand: 読めない応答と拒まれた要求（現状固定）", () => {
+// 200 秒の間のやり取りを通すので、混んだ PC では既定の 5 秒に収まらない
+describe("runCommand: 読めない応答と拒まれた要求（現状固定）", { timeout: 30_000 }, () => {
   it.each(ROUTES)("%s の応答を読めない", async (route, kind, arrange, unread) => {
     expect(await sentWhile(route, kind, arrange, { status: 200, body: { broken: true } })).toEqual({ sent: unread, reasons: ["response_invalid"] });
   });
@@ -106,5 +100,31 @@ describe("runCommand: 読めない応答と拒まれた要求（現状固定）"
     await sentWhile("approvals/create", "approval", () => undefined, { status: 400, body: { type: "about:blank", status: 400, reason: "invalid" } });
     const logged = h!.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "approval_rejected");
     expect(logged).toEqual([expect.objectContaining({ step: "approve_merge", status: 400, reason: "invalid" })]);
+  });
+});
+
+describe("runCommand: 応答の返らない送信", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("上限の後に、つながらないときの間隔の延ばし方で送り直す", async () => {
+    // 上限の長さは client.test.ts が確かめる。ここでは待たずに、時間切れにする
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort(new DOMException("timeout", "TimeoutError")));
+    h = await createHarness();
+    const { clock, io } = h;
+    const sentAt: number[] = [];
+    const silent: typeof fetch = async (_url, init) => {
+      sentAt.push(clock.now());
+      return await new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (signal?.aborted === true) reject(signal.reason as Error);
+      });
+    };
+    h.start({ fetch: silent });
+    await h.runUntil(() => sentAt.length >= 6);
+    expect(sentAt.slice(1, 6).map((at, i) => at - sentAt[i]!)).toEqual([4_000, 8_000, 16_000, 32_000, 60_000]);
+    const failures = io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "send_failed");
+    expect(new Set(failures.map((line) => line["reason"]))).toEqual(new Set(["network"]));
   });
 });

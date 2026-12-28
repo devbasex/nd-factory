@@ -2,7 +2,7 @@ import type { ListRow } from "../../app/operations.ts";
 import type { NdfAuths } from "../me-ndf-auths.tsx";
 import { machineNeedsAction } from "../settings/attention.ts";
 
-// サインイン直後のセットアップ（R18。web-screens.md の「サインイン直後のセットアップ」）の 6 つのステップを、今の状態から決める。
+// サインイン直後のセットアップ（R18。web-settings.md の「サインイン直後のセットアップ」）の 6 つのステップを、今の状態から決める。
 // 保存した印は使わない。途中で閉じても、別の端末で進めても、開き直すと今の状態から続きが出る。
 // ただし ndf-home を作成（home）は、作ったかをサーバーが知らない（GitHub App を入れる前）ので、この端末で「GitHub で作る」か「あとで作る」を押したかで決める
 

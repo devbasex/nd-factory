@@ -1,0 +1,7 @@
+{
+  "operations": {
+    "allowed_domains.list": {},
+    "allowed_domains.create": { "sameTarget": ["domain"] },
+    "allowed_domains.delete": { "sameTarget": ["domain"] }
+  }
+}

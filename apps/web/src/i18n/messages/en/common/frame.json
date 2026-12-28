@@ -1,0 +1,192 @@
+{
+  "nav": {
+    "waitingList": "Waiting for you",
+    "team": "Manage team {{name}}"
+  },
+  "frame": {
+    "side": {
+      "title": "Sidebar",
+      "close": "Collapse sidebar",
+      "open": "Open sidebar",
+      "show": "Sidebar: {{name}}"
+    },
+    "activity": {
+      "label": "Activity bar",
+      "attention": "Some sessions need attention",
+      "toggle": "{{name}} ({{key}} to toggle)"
+    },
+    "panels": {
+      "menuOf": "Panel actions for {{name}}",
+      "moveTo": "Move to {{pane}}",
+      "opensIn": "{{name}} opens in {{pane}}",
+      "chat": "Conversation",
+      "page": "Page",
+      "document": "Document",
+      "terminal": "Terminal",
+      "panes": {
+        "main": "Main pane",
+        "sub": "Sub pane",
+        "terminal": "Terminal pane"
+      },
+      "maximize": "Maximize",
+      "restore": "Restore size",
+      "close": "Close this panel",
+      "reset": "Reset to the initial layout",
+      "resize": "Panel border",
+      "waiting": "Request detail",
+      "workspace": "Repositories",
+      "workspaceOf": "Repositories: {{name}}",
+      "search": "Search",
+      "run": {
+        "session": "Session: {{name}}",
+        "name": "{{kind}}: {{name}}"
+      },
+      "progress": {
+        "open": "Open the progress panel",
+        "following": "Current conversation: {{name}}",
+        "pinned": "Pinned: {{name}}",
+        "pin": "Pin to this session"
+      }
+    },
+    "teams": {
+      "label": "Teams",
+      "all": "All teams",
+      "allShort": "All",
+      "now": "Switch team. Current: {{team}}",
+      "attention_one": "{{count}} needs attention",
+      "attention_other": "{{count}} need attention",
+      "unread": "Teams are not loaded",
+      "createProject": "Create a project in {{team}}"
+    },
+    "bell": {
+      "waiting_one": "{{count}} item waiting for you",
+      "waiting_other": "{{count}} items waiting for you",
+      "unread": "Not loaded",
+      "unreadList": "Items waiting for you are not loaded. They load once you are connected",
+      "kinds": {
+        "approval": "Approval",
+        "question": "Question",
+        "verification": "Verification",
+        "failure": "Failed",
+        "login": "Log in again",
+        "permission": "Terminal choice",
+        "browser": "Browser approval",
+        "interrupted": "Interrupted",
+        "resume": "Resume",
+        "toolPermission": "Tool permission"
+      }
+    },
+    "account": {
+      "title": "Account and settings",
+      "settings": "Settings",
+      "plugins": "Plugins",
+      "secrets": "Secrets",
+      "notifications": "Notifications",
+      "machines": "Machines",
+      "ndf": "NDF settings",
+      "projects": "Projects",
+      "team": "Team",
+      "teamCount_one": "Member of {{count}} team",
+      "teamCount_other": "Member of {{count}} teams"
+    },
+    "bar": {
+      "online": "Connected",
+      "offline": "Not connected",
+      "machine_one": "{{machine}}: {{count}} active",
+      "machine_other": "{{machine}}: {{count}} active",
+      "account": "Claude account",
+      "service": "nd-factory {{service}}",
+      "versions": "nd-factory {{service}} ・ NDF {{ndf}}"
+    },
+    "search": {
+      "title": "Search and commands",
+      "label": "Find sessions, projects, settings, and actions",
+      "results": "Results",
+      "kinds": {
+        "session": "Sessions",
+        "project": "Projects",
+        "setting": "Settings",
+        "action": "Actions"
+      },
+      "found_one": "{{count}} result",
+      "found_other": "{{count}} results",
+      "none": "No results",
+      "truncated": "Showing up to {{count}} per type. Type more to narrow down",
+      "documents": "Documents of {{project}}",
+      "sharedDocuments": "Shared documents of {{project}}",
+      "openFile": "Open file by name",
+      "help": "Open help"
+    }
+  },
+  "routes": {
+    "signin": {
+      "title": "Sign in"
+    },
+    "home": {
+      "title": "Sessions"
+    },
+    "approvalDetail": {
+      "title": "Approval"
+    },
+    "projects": {
+      "title": "Projects"
+    },
+    "projectSettings": {
+      "title": "Project settings"
+    },
+    "team": {
+      "title": "Team"
+    },
+    "projectNew": {
+      "title": "Create a project"
+    },
+    "execution": {
+      "title": "Execution"
+    },
+    "usage": {
+      "title": "Usage and cost"
+    },
+    "audit": {
+      "title": "Audit log"
+    },
+    "me": {
+      "title": "Account"
+    },
+    "approvals": {
+      "title": "Waiting for you"
+    },
+    "localSession": {
+      "title": "Local conversation"
+    },
+    "machines": {
+      "title": "Your machines"
+    },
+    "machineNew": {
+      "title": "Register a machine"
+    },
+    "setup": {
+      "title": "Setup"
+    },
+    "documents": {
+      "title": "Documents"
+    },
+    "theme": {
+      "title": "Theme"
+    },
+    "ndfSettings": {
+      "title": "NDF settings"
+    },
+    "pastSessions": {
+      "title": "Past sessions"
+    },
+    "admin": {
+      "title": "SaaS admin"
+    },
+    "browserPage": {
+      "title": "Chrome connection"
+    },
+    "help": {
+      "title": "Help"
+    }
+  }
+}

@@ -14,7 +14,7 @@ import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
-import { scopeName } from "./ndf-settings-scope.ts";
+import { reasonText, scopeName } from "./ndf-settings-scope.ts";
 import { BLOCKED_KEYS, ChangeBadge, DraftBar, type Editing, RecentChanges, RepositoryBadge, ScopeEditor, useChanges } from "./ndf-settings-edit.tsx";
 import { defaultPlace, type Drafts, groupsOf, latestChange, matchesQuery, type NdfPick, type NdfPlace, newestReading, placeOfScope, placesOf, readersOf, repositoryNamesOf, rowsOfReading, SCOPES, type Scope, settableRows, type SettingRow, statusOf, unusedKeysOf, userValueOf, valueOfScope, valueText } from "./ndf-settings-view.ts";
 import { useLastOpened } from "./shared/last-opened.ts";
@@ -28,7 +28,7 @@ import { SettingsFrame } from "./settings/settings-frame.tsx";
 // R23 ndf設定（#752。detail/ndf-settings.md）。スコープを先に選び、そのスコープに要る場所（所有PC・リポジトリ）だけを下で選ぶ（#1571）。
 // 所有PC とリポジトリでは、選んだ場所で NDF の今効いている値と決めたスコープを読み、ユーザーではユーザーの値を読む。
 // 値は、行を開いて変える（ndf-settings-edit.tsx）。検索で 1 件に絞れたら、その行を開く。
-// 値・スコープ・使わなかった理由は NDF の答えのままで、優先順位と重ね方をここに書かない。キーの名前も画面のコードに書かない
+// 値・スコープ・使わなかった理由は NDF の答えのままで、優先順位と重ね方をここに書かない。キーの名前もフロントのコードに書かない
 
 type Reading = ListRow<"ndf_settings.list">;
 
@@ -38,14 +38,6 @@ const WAIT_MAX_MS = 45_000;
 // PC は、見ている場所を 1 分ごとに読む。これより新しい値なら、開いた直後に待たない
 const FRESH_MS = 60_000;
 
-const REASON_KEYS: Readonly<Record<string, MessageKey>> = {
-  overridden: "settings.ndf.reasons.overridden",
-  larger: "settings.ndf.reasons.larger",
-  smaller: "settings.ndf.reasons.smaller",
-  scope_not_allowed: "settings.ndf.reasons.scope_not_allowed",
-  invalid: "settings.ndf.reasons.invalid",
-  removed: "settings.ndf.reasons.removed",
-};
 const PROBLEM_KEYS: Readonly<Record<NonNullable<Reading["problem"]>["code"], MessageKey>> = {
   unsupported: "settings.ndf.problems.unsupported",
   format_unknown: "settings.ndf.problems.format_unknown",
@@ -453,10 +445,6 @@ function UserValue({ row, changes }: { row: SettingRow; changes: Editing["change
 
 function ScopeValues({ row }: { row: SettingRow }) {
   const { t } = useI18n();
-  const reason = (code: string): string => {
-    const key = REASON_KEYS[code];
-    return key === undefined ? t("settings.ndf.reasons.other", { reason: code }) : t(key);
-  };
   return (
     <>
       <table className="nd-ndf-table">
@@ -483,7 +471,7 @@ function ScopeValues({ row }: { row: SettingRow }) {
               <th scope="row">{scopeName(t, unused.scope)}</th>
               <td>{valueText(t, unused, row.unit)}</td>
               <td>
-                {reason(unused.reason)}
+                {reasonText(t, unused.reason)}
                 <Path path={unused.path} />
               </td>
             </tr>

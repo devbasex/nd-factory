@@ -37,6 +37,21 @@ const overflow = async (label) => {
   if (shots) await page.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.png`, fullPage: true });
 };
 
+// 0. 設定で、GitHub で作成してから登録・変更するまで。押す数を数える
+for (const [query, last, finished] of [["", "登録する", "を登録しました"], ["change=1", "このリポジトリに変更", "に変更しました"]]) {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await open(query, "#home");
+  check("作成の入口は 1 つ", (await page.getByRole("button", { name: "GitHub で作成" }).count()) === 1 && (await page.locator("#main a").count()) === 0);
+  let pressed = 0;
+  for (const name of ["GitHub で作成", "作成したリポジトリを使えるようにする", last]) {
+    await press(name);
+    pressed += 1;
+    await overflow(`home ${last} ${pressed}`);
+    if (name !== last) await press("モックの操作: ウィンドウを閉じて戻った");
+  }
+  await has(`${pressed} 回押すと終わる`, finished);
+}
+
 // 1. どの幅・配色・場面でも、横にはみ出さない（会話は全部の返事を出した後）
 for (const [width, height] of [[360, 740], [768, 1024], [1280, 800]]) {
   await page.setViewportSize({ width, height });
@@ -48,7 +63,7 @@ for (const [width, height] of [[360, 740], [768, 1024], [1280, 800]]) {
     await open(`color=${color}`, "#new");
     await overflow(`${width} ${color} new`);
     await open(`color=${color}`, "#chat");
-    for (const name of ["設定の案を書いた", "確定なしで変えた", "権限の無い依頼", "書き込み先を頼んだ", "公開へ出す文を書いた", "PC の追加を案内"]) await press(name);
+    for (const name of ["設定の案を書いた", "直に変えた", "権限の無い依頼", "ほかのリポジトリに書いた", "PC の追加を案内"]) await press(name);
     await overflow(`${width} ${color} chat`);
   }
 }
@@ -75,34 +90,25 @@ check("ミッションモードでリポジトリを選ばせない", (await pag
 await press("開始");
 await press("開始");
 check("ミッションのセッションを 2 つ持てる", (await page.locator(".row", { hasText: "ミッションモード" }).count()) === 2);
+await press("プロジェクト（リポジトリの開発）");
 await page.locator("#project").selectOption("acme-web");
 check("ふつうのプロジェクトではリポジトリとブランチを選ぶ", (await page.locator("#repo").count()) === 1 && (await page.locator("#branch").count()) === 1);
 
-// 5. 会話から設定を変える: 案はフロントで確定し、戻せる変更は「元に戻す」、権限の無いものは変えない
+// 5. 会話から設定を変える: プロジェクトの作成は案をフロントで確定し、ほかの設定は AI が直に変え、権限の無いものは変えない
 await open("", "#chat");
 await press("設定の案を書いた");
 await has("確定までは何も変わらない", "確定するまで何も変わりません");
-await has("割り当ては AI が変えない", "AI は変えません");
-await press("確定する（2 件）");
-await has("確定すると変わる", "2 件を変えました");
-await press("確定なしで変えた");
-await press("元に戻す");
-await has("戻せる変更は元に戻せる", "日本語に戻しました");
+await press("確定する（1 件）");
+await has("確定すると変わる", "1 件を変えました");
+await press("直に変えた");
+await has("ほかの設定は確定を待たずに変わる", "English にしました");
 await press("権限の無い依頼");
 await has("権限の無いものは変えない", "権限がありません");
 
-// 6. ほかのリポジトリへの書き込みは許可が要り、公開の宛先へは読んだ文だけを出す
-await press("書き込み先を頼んだ");
-await press("許可する");
-await has("書き込み先を許可できる", "許可しました");
-await press("公開へ出す文を書いた");
-check("読む前は出せない", await page.getByRole("button", { name: "この文で出す" }).isDisabled());
-await page.locator("#read").check();
-await page.locator("#ptext").fill("直した文");
-check("文を直すと読んだ印が外れる", await page.getByRole("button", { name: "この文で出す" }).isDisabled());
-await page.locator("#read").check();
-await press("この文で出す");
-await has("読んだ文を出せる", "出しました");
+// 6. ほかのリポジトリへも、許可を求めるカードを出さずに直に書く
+await press("ほかのリポジトリに書いた");
+await has("ほかのリポジトリへ直に書ける", "マージしました");
+check("書き込みの許可を求めない", (await page.getByRole("button", { name: "許可する" }).count()) === 0);
 
 // 7. PC の追加を 1 手ずつ案内し、つながったら次へ進む
 await press("PC の追加を案内");

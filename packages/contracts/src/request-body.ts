@@ -2,7 +2,7 @@ import { MAX_ITEMS, type OperationDef } from "./operation.ts";
 
 // 要求の本文（アイテムの配列）の検査と、キーの順によらない JSON（docs/nd-factory/detail/contracts.md の「呼び出しの規約」）。
 // サーバーの振り分け（packages/core の dispatch）とダミーの送り手（client.ts）が同じ規則で照らすため、ここだけに置く。
-// 画面からも読むため、zod と操作の定義のほかを import しない
+// フロントからも読むため、zod と操作の定義のほかを import しない
 
 // 要求全体の誤りの理由のうち、本文で決まるもの（readHttpCall の検査の順）
 export type BodyFaultReason = "body_not_json" | "body_not_array" | "body_empty" | "too_many_items" | "duplicate_item";

@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 
-// 検証環境の画面を確かめるときの、試験用アカウントのログイン（docs/nd-factory/verification-browser.md の「渡すもの」）。
+// 検証環境のフロントを確かめるときの、試験用アカウントのログイン（docs/nd-factory/verification-browser.md の「渡すもの」）。
 // オーナーがシークレット VERIFY_BROWSER_LOGIN（ファイルの型）で渡し、環境変数にはファイルのパスだけが入る。
 // 中身は url・username・password・totp_secret（Base32）の 4 つのキーの JSON。
 // どの失敗の文にも、ファイルの中身を出さない（JSON の読みの失敗の文は、中身の一部をそのまま含む）
@@ -32,7 +32,7 @@ const loginSchema = z.strictObject({
 });
 
 export type VerifyLogin = {
-  // 画面の起点（origin）。パスとクエリは持たない
+  // フロントの起点（origin）。パスとクエリは持たない
   url: string;
   username: string;
   password: string;

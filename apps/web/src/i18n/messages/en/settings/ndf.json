@@ -1,0 +1,210 @@
+{
+  "settings": {
+    "ndf": {
+      "lead": "Read and change NDF settings by scope. For Machine and Repository, the value in effect at the selected place and the scope that decided it are also shown. Open a row to change it. Repository values are changed through a pull request.",
+      "place": "Place",
+      "machine": "Machine",
+      "repository": "Repository",
+      "noRepository": "There is no repository to choose. Add a repository to a project, or start a session for a repository.",
+      "noSession": {
+        "none": "Repository values for {{repository}} can't be read because this machine has no session for it. They are read from the repository inside a session. Start a session for this repository to read them.",
+        "stopped": "No session for {{repository}} is running, so the last repository values received are shown. Start a session for this repository to read the current values."
+      },
+      "scope": "Scope",
+      "user": {
+        "definitions": "Showing the settings of NDF {{version}} on {{name}}.",
+        "note": "User values are the same on all of your machines. Machine or repository values may take precedence. Check the value in effect under the Machine or Repository scope.",
+        "unset": "Not set",
+        "unsetDefault": "Not set (default: {{value}})"
+      },
+      "scopes": {
+        "default": "Default",
+        "user": "User",
+        "pc": "Machine",
+        "container": "Container",
+        "repo": "Repository",
+        "local": "Personal",
+        "launch": "This launch"
+      },
+      "search": "Search settings",
+      "onlySettable": "Only settings you can set in {{scope}}",
+      "shown_one": "{{count}} setting",
+      "shown_other": "{{count}} settings",
+      "hiddenMore_one": "{{count}} more that can't be set",
+      "hiddenMore_other": "{{count}} more that can't be set",
+      "hiddenOnly_one": "{{count}} match in settings that can't be set",
+      "hiddenOnly_other": "{{count}} matches in settings that can't be set",
+      "noneSettable": "There are no settings you can set in {{scope}}.",
+      "noMatch": "No matching settings",
+      "group": "{{group}} settings",
+      "decided": "Set by {{scope}}",
+      "here": "{{scope}}: {{value}}",
+      "on": "On",
+      "off": "Off",
+      "none": "None",
+      "withUnit": "{{value}} {{unit}}",
+      "hidden": "Set (value not shown)",
+      "tooLarge": "Set (too large to show)",
+      "table": {
+        "caption": "Values by scope",
+        "scope": "Scope",
+        "value": "Value",
+        "note": "Status",
+        "effective": "In effect",
+        "merged": "Combined into one value: {{scopes}}",
+        "unset": "No value",
+        "notAllowed": "Cannot be set in this scope"
+      },
+      "reasons": {
+        "overridden": "Another scope takes priority",
+        "larger": "Not used: the smaller value wins",
+        "smaller": "Not used: the larger value wins",
+        "scope_not_allowed": "Not used: cannot be set in this scope",
+        "invalid": "Not used: wrong type of value",
+        "removed": "Not used: this environment variable is no longer supported",
+        "other": "Not used ({{reason}})"
+      },
+      "classes": {
+        "command": "This setting decides a command to run, so its value never leaves your machine. Check the file shown in the status column."
+      },
+      "pending": "NDF does not use this setting yet. Writing a value changes nothing.",
+      "unknown": {
+        "title": "Keys this NDF does not use",
+        "lead": "These keys are in the settings files, but NDF at this place ignores them.",
+        "row": "{{scope}} ・ {{path}}"
+      },
+      "retired": {
+        "title": "Values left in the retired Container scope",
+        "lead": "The Container scope has been retired, so these values are not used. Set the values you need again in the Machine or Repository scope.",
+        "row": "{{path}}"
+      },
+      "version": "NDF {{version}}",
+      "readAt": "Read",
+      "reloading": "Reading again from your machine",
+      "old": "The machine is offline or the session is stopped, so the last received values are shown.",
+      "noMachine": {
+        "title": "Register a machine to see NDF settings",
+        "body": "The list of settings is read from NDF on your machine.",
+        "act": "Register a machine"
+      },
+      "missing": {
+        "waiting": "Reading from your machine. This can take about a minute.",
+        "none": "No values have arrived for this place yet.",
+        "help": "Check that the machine is online and its nd runtime is the latest version. \"Machine only\" appears once the session image is ready.",
+        "user": "No machine has sent the setting definitions yet."
+      },
+      "problems": {
+        "unsupported": "This version of NDF cannot show its settings. Restart the session, or start a new one, to get a newer NDF.",
+        "format_unknown": "The nd runtime on the machine cannot read the settings format of this NDF. Update the nd runtime.",
+        "ndf_missing": "The ndf command was not found in this container.",
+        "unreadable": "NDF cannot read a settings file. Fix the file to see the settings."
+      },
+      "undelivered": "The {{scope}} settings could not be applied to NDF at this place. {{text}}",
+      "userProblem": "The User settings could not be applied to NDF on {{name}}. {{text}}",
+      "edit": {
+        "title": "Change the {{scope}} value",
+        "field": "Value",
+        "fieldUnit": "Value ({{unit}})",
+        "choose": "Choose a value",
+        "range": {
+          "min": "{{value}} or more",
+          "over": "more than {{value}}",
+          "max": "{{value}} or less",
+          "under": "less than {{value}}",
+          "and": ", "
+        },
+        "wide": "Applies to all of your machines.",
+        "pc": "Applies to every container on this machine.",
+        "other": "The {{scope}} value is in effect now. Saving may not change the value in effect at this place.",
+        "fileOnly": "The settings file on this machine has {{value}}. Once you save a User setting, the file keeps only the values saved in nd-factory.",
+        "save": "Save",
+        "saved": "Change saved",
+        "invalid": "This value cannot be set. Check the range and format",
+        "remove": "Remove value",
+        "removeNext": "After removal, the {{scope}} value ({{value}}) takes effect at this place.",
+        "removeUnknown": "The value in effect at this place after removal appears once the change is applied.",
+        "removeUser": "After removal, the machine or repository value, or the default, takes effect on all of your machines.",
+        "removed": "Removal saved",
+        "undo": "Undo",
+        "withdraw": "Withdraw change",
+        "withdrawn": "Change withdrawn",
+        "conflict": "The value changed before your change was applied. It is now {{current}}; you tried to save {{value}}.",
+        "redo": "Change to {{value}}",
+        "redoRemove": "Remove value",
+        "concurrency": "Open the concurrency limits of your machine",
+        "unavailable": "Could not load the values you can change. Reload the page.",
+        "blocked": {
+          "unknown": "NDF at this place has no definition of this setting, so it cannot be changed.",
+          "notAllowed": "This setting cannot be set in {{scope}}. Choose another scope.",
+          "noRepository": "To change {{scope}} values, read them from a repository session. Start a session (not a consultation) for the repository on this machine.",
+          "managed": "nd-factory decides this setting from the concurrency limits of your machine.",
+          "pending": "NDF does not use this setting yet, so it cannot be changed.",
+          "runtime": "To change settings, update the nd runtime on the machine to the latest version.",
+          "runtimeRepository": "To change Repository values, update the nd runtime on the machine to the latest version.",
+          "class": "This setting affects commands or safeguards, so it cannot be changed on this screen. Edit the settings file on the machine or in the repository.",
+          "form": "This setting does not fit in a single field, so it cannot be changed on this screen. Edit the settings file on the machine or in the repository."
+        }
+      },
+      "changes": {
+        "title": "Changes in the last 30 days",
+        "lead": "Changes made while the machine is offline or the container is stopped are applied when it runs again. They expire if they cannot be applied for 30 days.",
+        "none": "No changes yet.",
+        "set": "Changed {{key}} to {{value}} in {{scope}}",
+        "remove": "Removed {{key}} from {{scope}}",
+        "status": {
+          "waiting": "Not applied yet",
+          "done": "Applied",
+          "conflict": "Not applied: the value changed first",
+          "failed": "Could not be applied",
+          "withdrawn": "Withdrawn",
+          "expired": "Expired"
+        },
+        "count": "Applied on {{done}} of {{total}} machines"
+      },
+      "repo": {
+        "lead": "Changes .ndf/ in {{repository}} through a pull request. The change takes effect after the merge.",
+        "add": "Add to changes",
+        "again": "Add to changes again",
+        "undo": "Undo",
+        "draft": "Not in a pull request yet",
+        "draftSet": "The change to {{value}} is not in a pull request yet. It is lost if you close this screen.",
+        "draftRemove": "The removal is not in a pull request yet. It is lost if you close this screen.",
+        "setting": "Change to {{value}}",
+        "removing": "Remove value",
+        "bar": "Changes for a pull request",
+        "count_one": "{{count}} repository change",
+        "count_other": "{{count}} repository changes",
+        "create": "Create pull request",
+        "created": "Changes accepted. Your machine will create the pull request"
+      },
+      "pulls": {
+        "title": "Repository changes",
+        "set": "Change {{key}} to {{value}}",
+        "remove": "Remove {{key}}",
+        "status": {
+          "waiting": "Creating pull request",
+          "open": "In a pull request",
+          "merged": "Merged",
+          "closed": "Closed without merging",
+          "unchanged": "Not created: the repository already has the value",
+          "conflict": "Not created: the value changed first",
+          "failed": "Could not create the pull request",
+          "withdrawn": "Withdrawn",
+          "expired": "Expired"
+        },
+        "problems": {
+          "github_login_required": "The machine needs a GitHub sign-in. Approve GitHub under NDF sign-ins in Settings.",
+          "repo_not_writable": "The GitHub sign-in cannot write to this repository.",
+          "repo_not_allowed": "This repository cannot be used on this machine now. Check the project registration and the teams this machine is used for.",
+          "clone_failed": "Could not get the repository.",
+          "push_refused": "GitHub refused the push to the branch. Check the repository rules.",
+          "setting_refused": "NDF refused the change.",
+          "pull_request_failed": "Could not create the pull request on GitHub."
+        },
+        "dockerfile": "Change {{path}}",
+        "dockerfileRemove": "Remove {{path}}",
+        "prepare": "Add the NDF settings (.ndf/) to the repository added to the project"
+      }
+    }
+  }
+}

@@ -185,3 +185,8 @@ regex = '''\bndfd_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{32,}'''
 id = "nd-machine-token"
 description = "nd-factory の手元のマシンの登録の token"
 regex = '''\bndfm_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{32,}'''
+
+[[rules]]
+id = "nd-mission-token"
+description = "nd-factory のミッションの証明"
+regex = '''\bndfs_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{32,}'''

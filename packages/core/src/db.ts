@@ -1,12 +1,14 @@
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, GetCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
+import { BatchGetCommand, DynamoDBDocumentClient, GetCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
+import type { SettledIndex } from "@nd-factory/contracts/tables";
 import { AuditAppendOnlyError, checkAuditAppendOnly, expressionsOf, WriteConversionError, type Condition, type TransactItem, type Update } from "./conditional-write.ts";
 import { awsClient } from "./outbound.ts";
+import { addReadUnits, noteUnreadableIndex } from "./read-meter.ts";
 
 // Db のポートと、DynamoDB の文書のクライアントで満たす実装。条件式は conditional-write の expressionsOf だけが書き出す
 
 // 表の用途（docs/nd-factory/detail/database.md の「サービスのテーブル」）。実際の名前は起点が環境変数から TableNames で渡す
-export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local", "secrets"] as const;
+export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local", "secrets", "saas", "connectors"] as const;
 
 export type TableName = (typeof TABLE_PURPOSES)[number];
 
@@ -59,10 +61,14 @@ export type ScanOptions = { readonly limit: number; readonly startKey: RowKey | 
 
 export type Db = {
   get(table: TableName, key: RowKey, consistent: boolean): Promise<StoredRow | null>;
+  // 重なりの無い鍵の行を、columns の列だけまとめて読む。無い行は返さず、並びは決まらない。1 行ずつの get より、要求の数だけ CPU の時間が減る
+  getMany(table: TableName, keys: readonly RowKey[], consistent: boolean, columns: readonly string[]): Promise<StoredRow[]>;
   query(table: TableName, keyCond: KeyCondition, opts: QueryOptions & { readonly consistent: boolean }): Promise<Page>;
   // 索引は結果整合で、候補を出すだけに使う（決定 14）。強い整合の読みを持たない
-  queryIndex(table: TableName, index: string, keyCond: KeyCondition, opts: QueryOptions): Promise<Page>;
-  // 表の移しだけが使う（API の要求の処理は使わない）
+  queryIndex(table: TableName, index: SettledIndex, keyCond: KeyCondition, opts: QueryOptions): Promise<Page>;
+  // 後から足した索引を読む。埋め終わるまで（反映の後の数分）は null を返すので、呼び手は索引を使わない読み方に替える
+  queryNewIndex(table: TableName, index: string, keyCond: KeyCondition, opts: QueryOptions): Promise<Page | null>;
+  // 表の移しと片付けが使う（API の要求の処理は使わない。api-fn の権限に Scan は無い）
   scan(table: TableName, opts: ScanOptions): Promise<{ readonly items: StoredRow[]; readonly lastKey: RowKey | null }>;
   // 1 つのトランザクションで書く。条件の外れと衝突は SDK の TransactionCanceledException のまま投げる（訳しは writeAtomically）。
   // 記録の表への追記でない件（更新・削除・照らし・条件の無い上書き）があれば送らずに AuditAppendOnlyError を投げる
@@ -127,7 +133,7 @@ function transactItemOf(item: TransactItem, names: TableNames): TransactWriteIte
     }
     case "update": {
       if (item.update === undefined) throw new TypeError("update の書き込みに更新が無い");
-      return { Update: { TableName, Key, ...(expressionsOf(item.condition, item.update) as ReturnType<typeof expressionsOf> & { UpdateExpression: string }) } };
+      return { Update: { TableName, Key, ...expressionsOf(item.condition, item.update) } };
     }
     case "delete":
       return { Delete: { TableName, Key, ...expressionsOf(item.condition) } };
@@ -164,34 +170,65 @@ function markConversion<C extends TransactWriteCommand | UpdateCommand>(command:
   return command;
 }
 
+// 読みの応答に、使った読み取り単位を付けさせる（費用は変わらない）
+const METERED = { ReturnConsumedCapacity: "TOTAL" } as const;
+
+// 1 回のまとめての読みで渡せる鍵の数（DynamoDB の上限）
+const BATCH_GET_MAX = 100;
+
+/**
+ * 後から足した索引の読みで、DynamoDB が要求を断ったら（ValidationException）null にする。埋めている途中の索引の読みは、この名前で断られる。
+ * 例外の文は、起きたときに記録に残らず確かめられていないので、見分けに使わない。索引の誤りで断られ続けても気づけるよう、要求の終わりのログに索引の名前を残す
+ */
+export async function nullWhileFilling(index: string, read: () => Promise<Page>): Promise<Page | null> {
+  try {
+    return await read();
+  } catch (error) {
+    if (!(error instanceof Error) || error.name !== "ValidationException") throw error;
+    noteUnreadableIndex(index);
+    return null;
+  }
+}
+
 export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db {
+  // 表か索引の 1 頁を読み、読んだ量を数える。only は、読む先ごとに違う指定
+  const queryPage = async (table: TableName, keyCond: KeyCondition, opts: QueryOptions, only: { ConsistentRead: boolean } | { IndexName: string }): Promise<Page> => {
+    const out = await client.send(new QueryCommand({ TableName: tableNameOf(names, table), ...only, ...keyConditionOf(keyCond), ...pageOptionsOf(opts), ...METERED }));
+    addReadUnits(out.ConsumedCapacity?.CapacityUnits);
+    return { items: out.Items ?? [], lastKey: out.LastEvaluatedKey ?? null };
+  };
   return {
     async get(table, key, consistent) {
-      const out = await client.send(new GetCommand({ TableName: tableNameOf(names, table), Key: keyOf(key), ConsistentRead: consistent }));
+      const out = await client.send(new GetCommand({ TableName: tableNameOf(names, table), Key: keyOf(key), ConsistentRead: consistent, ...METERED }));
+      addReadUnits(out.ConsumedCapacity?.CapacityUnits);
       return out.Item ?? null;
     },
-    async query(table, keyCond, opts) {
-      const out = await client.send(
-        new QueryCommand({
-          TableName: tableNameOf(names, table),
-          ...keyConditionOf(keyCond),
-          ConsistentRead: opts.consistent,
-          ...pageOptionsOf(opts),
-        }),
-      );
-      return { items: out.Items ?? [], lastKey: out.LastEvaluatedKey ?? null };
+    async getMany(table, keys, consistent, columns) {
+      const TableName = tableNameOf(names, table);
+      const shared = {
+        ConsistentRead: consistent,
+        ProjectionExpression: columns.map((_, i) => `#c${i}`).join(", "),
+        ExpressionAttributeNames: Object.fromEntries(columns.map((column, i) => [`#c${i}`, column])),
+      };
+      const read = async (batch: readonly RowKey[]): Promise<StoredRow[]> => {
+        const rows: StoredRow[] = [];
+        let Keys: Record<string, unknown>[] = batch.map(keyOf);
+        // 応答の大きさの上限などで残った鍵を読み直す。1 件も読めない回は DynamoDB が例外にするので、必ず減る
+        while (Keys.length > 0) {
+          const out = await client.send(new BatchGetCommand({ RequestItems: { [TableName]: { ...shared, Keys } }, ...METERED }));
+          for (const used of out.ConsumedCapacity ?? []) addReadUnits(used.CapacityUnits);
+          rows.push(...(out.Responses?.[TableName] ?? []));
+          Keys = out.UnprocessedKeys?.[TableName]?.Keys ?? [];
+        }
+        return rows;
+      };
+      const batches = Array.from({ length: Math.ceil(keys.length / BATCH_GET_MAX) }, (_, i) => keys.slice(i * BATCH_GET_MAX, (i + 1) * BATCH_GET_MAX));
+      return (await Promise.all(batches.map(read))).flat();
     },
-    async queryIndex(table, index, keyCond, opts) {
-      const out = await client.send(
-        new QueryCommand({
-          TableName: tableNameOf(names, table),
-          IndexName: index,
-          ...keyConditionOf(keyCond),
-          ...pageOptionsOf(opts),
-        }),
-      );
-      return { items: out.Items ?? [], lastKey: out.LastEvaluatedKey ?? null };
-    },
+    query: (table, keyCond, opts) => queryPage(table, keyCond, opts, { ConsistentRead: opts.consistent }),
+    // 索引は整合の読みを持たないので、ConsistentRead を送らない
+    queryIndex: (table, index, keyCond, opts) => queryPage(table, keyCond, opts, { IndexName: index }),
+    queryNewIndex: (table, index, keyCond, opts) => nullWhileFilling(index, () => queryPage(table, keyCond, opts, { IndexName: index })),
     async scan(table, opts) {
       const out = await client.send(
         new ScanCommand({
@@ -213,7 +250,7 @@ export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db 
     async update(table, key, update, condition) {
       // 記録の表は追記だけ（I9）
       if (table === "audit") throw new AuditAppendOnlyError("記録の表の行を書き換えない（追記だけ）");
-      const expressions = expressionsOf(condition, update) as ReturnType<typeof expressionsOf> & { UpdateExpression: string };
+      const expressions = expressionsOf(condition, update);
       try {
         await client.send(markConversion(new UpdateCommand({ TableName: tableNameOf(names, table), Key: keyOf(key), ...expressions })));
         return true;

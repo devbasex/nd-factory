@@ -6,23 +6,28 @@ import { closeNotices } from "../../sw/close-notices.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { useUnsaved } from "../../ui/draft.ts";
-import { DetailList } from "../../ui/detail-list.tsx";
+import { DetailList, type DetailListProps } from "../../ui/detail-list.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
+import { RoleIcon, roleOf, ROLES } from "../../ui/role-icon.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { FieldError } from "../../ui/text-field.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
+import { keptDrafts } from "../local/kept-draft.ts";
 import { SessionFeedContext } from "../local/session-feed.ts";
 import { type Approval, CATEGORY_KEYS, GATE_KEYS, issueOf, Material } from "./approval-material.tsx";
-import { type Decision, DecisionStatus, projectNameOf, ReasonField, useDecision, Waiting } from "./decision.tsx";
+import { type Decision, DecisionStatus, forgetAnswerDraft, KeptAnswerContext, projectNameOf, ReasonField, useAnswerDraft, useDecision, Waiting } from "./decision.tsx";
+import { DesignImageContext, type DesignImageLoader, designImageLoader } from "./design-material.tsx";
+import { DeveloperMark } from "./developer-mark.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 import { type ScreenReadView, useScreenRead } from "./read.ts";
 import { ReloadFailedNotice } from "./reload-failed.tsx";
 import { RelayAnswers, RelayMaterial } from "./relay-material.tsx";
+import { asksIssueFix } from "./release-designs.tsx";
 import { isRestartAsk, RestartAnswers, type RestartAsk } from "./restart-ask.tsx";
-import { VERIFY_NOTE_KEYS, VERIFY_WORD_KEYS, VerifyAnswers } from "./verify-material.tsx";
-import { useVisibleReload } from "./visible-reload.ts";
+import { type AcceptanceAsk, VERIFY_NOTE_KEYS, VERIFY_WORD_KEYS, VerifyAnswers, verifyWordKeys } from "./verify-material.tsx";
+import { useShownReload } from "./visible-reload.ts";
 
 // 承認の依頼 1 件を読み、答える。承認の詳細（R6）と、会話の承認カード・承認資料のパネル（R17）が使う
 // （web-screens.md の「承認の流れ」）
@@ -40,8 +45,33 @@ const WORD_KEYS: Record<Word, MessageKey> = {
   ...VERIFY_WORD_KEYS,
 };
 
+/** 承認の答えの語の文言。設計の承認で承認しない答えは、直した設計がもう一度届くので「変更要求」と呼ぶ（#2697） */
+const wordKeyOf = (gate: Approval["gate"], word: Word): MessageKey => (gate === "design" && word === "request_changes" ? "screens.approvalDetail.words.design_changes" : WORD_KEYS[word]);
+
 /** 答えに添えた文の名前。回答は回答の文、検証依頼は答えごとの名前、ほかは理由 */
 const noteKeyOf = (word: Word): MessageKey => (word === "reply" ? "local.ask.note" : word === "as_expected" || word === "different" || word === "cannot" ? VERIFY_NOTE_KEYS[word] : "fields.approvals_answer.reason.label");
+
+type Translate = ReturnType<typeof useI18n>["t"];
+
+/**
+ * 答えの中身（答えの語・選んだ選択肢・手順の番号・添えた文）を、項目の名前と値で並べる。内部の値（reply など）は出さない。
+ * 答え済みの依頼の表示と、保留の件の一覧（held-list.tsx）が使う。wordKey は答えの語の文言を差し替えるとき（起票の依頼）に渡す
+ */
+export function answerItems(
+  t: Translate,
+  answer: { word: string; option?: string | null | undefined; step?: number | null | undefined; reason?: string | null | undefined },
+  wordKey?: MessageKey,
+): DetailListProps["items"] {
+  const word = answer.word as Word;
+  const key = wordKey ?? (Object.hasOwn(WORD_KEYS, word) ? WORD_KEYS[word] : undefined);
+  return [
+    ...(key === undefined ? [] : [{ name: t("screens.decision.items.answer"), value: t(key) }]),
+    ...(answer.option == null ? [] : [{ name: t("local.ask.answeredOption"), value: answer.option }]),
+    // 前の版が端末に残した写しには step が無い
+    ...(answer.step == null ? [] : [{ name: t("local.verify.answeredStep"), value: String(answer.step) }]),
+    ...(answer.reason == null ? [] : [{ name: t(noteKeyOf(word)), value: answer.reason }]),
+  ];
+}
 
 // 起票の依頼の 2 つの答えの語
 const ISSUE_WORD_KEYS: Partial<Record<Word, MessageKey>> = {
@@ -60,10 +90,10 @@ const DELIVERY_KEYS: Record<NonNullable<Approval["delivery_reason"]>, MessageKey
   launch_failed: "screens.approvalDetail.delivery.launch_failed",
 };
 
-/** R6 と R17 のクライアントは、どちらもこの画面の操作を持つ */
+/** R6 と R17 のクライアントは、どちらもこのページの操作を持つ */
 export type ApprovalClient = RouteClient<"R6">;
 
-export type OpenApproval = { read: ScreenReadView<Approval | null>; approval: Approval | null; decision: Decision };
+export type OpenApproval = { read: ScreenReadView<Approval | null>; approval: Approval | null; decision: Decision; loadImage: DesignImageLoader };
 
 /** 承認の依頼を読み、答えの口を作る。projectId が分からない所（会話の横のパネル）では、読めた依頼のものを使う。onSettled は、開いている間に答えが確定したときに呼ぶ */
 export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalId: string; projectId?: string; returnTo: string; onSettled?: () => void }): OpenApproval {
@@ -80,7 +110,7 @@ export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalI
     [approvalId, projectId, returnTo],
   );
   const read = useScreenRead(spec, client, io);
-  useVisibleReload(read.reload, io);
+  useShownReload(read.reload, io);
   const approval = read.kind === "rows" || read.kind === "offline" ? read.value : null;
   // 読み直しの間に書き込みの口を作り直さないよう、読めたプロジェクトを覚えておく
   const known = useRef(projectId ?? "");
@@ -106,17 +136,25 @@ export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalI
       settled.current.run();
     }
   }, [state]);
-  return { read, approval, decision };
+  const loadImage = useMemo(() => designImageLoader(client), [client]);
+  return { read, approval, decision, loadImage };
 }
 
 function Heading({ approval, frame, now }: { approval: Approval; frame: FrameState; now: number }) {
   const { t } = useI18n();
   const repositories = approval.gate === "issue_request" ? [] : [...new Set([...approval.issues.map((ref) => issueOf(ref).repository), ...(approval.place === null ? [] : [approval.place.repository])])];
-  // 承認の区分（設計の承認・リリースの承認）。区分に当たらない依頼（質問・検証依頼など）は承認と呼ばず、区分の行を出さない
+  // 承認の区分（要求の承認・設計の承認・リリースの承認）。区分に当たらない依頼（質問・検証依頼など）は承認と呼ばず、区分の行を出さない
   const category = APPROVAL_CATEGORIES[approval.gate];
+  const role = roleOf(approval.issuer);
   return (
     <section>
-      <p>
+      <p className={role === null ? undefined : "nd-speaker"} data-part="issuer">
+        {role === null ? null : (
+          <>
+            <RoleIcon role={role} named />
+            <span>{t(ROLES[role].nameKey)}</span>
+          </>
+        )}
         <StatusBadge tone="waiting" labelKey={GATE_KEYS[approval.gate]} />
       </p>
       <DetailList
@@ -131,7 +169,7 @@ function Heading({ approval, frame, now }: { approval: Approval; frame: FrameSta
   );
 }
 
-// 確定した答えが NDF へ渡らなかった理由。画面から渡せないときは、マシンの端末で打つコマンドも出す
+// 確定した答えが NDF へ渡らなかった理由。フロントから渡せないときは、マシンの端末で打つコマンドも出す
 function DeliveryFailed({ approval }: { approval: Approval }) {
   const { t } = useI18n();
   if (approval.delivery !== "failed") return null;
@@ -145,7 +183,7 @@ function DeliveryFailed({ approval }: { approval: Approval }) {
             {t("screens.approvalDetail.words.approved")} <code>{`ndf run ${issueOf(issue).number} --approve`}</code>
           </li>
           <li>
-            {t("screens.approvalDetail.words.request_changes")} <code>{`ndf run ${issueOf(issue).number} --reject "${t("fields.approvals_answer.reason.label")}"`}</code>
+            {t(wordKeyOf(approval.gate, "request_changes"))} <code>{`ndf run ${issueOf(issue).number} --reject "${t("fields.approvals_answer.reason.label")}"`}</code>
           </li>
         </ul>
       ) : null}
@@ -154,23 +192,28 @@ function DeliveryFailed({ approval }: { approval: Approval }) {
   );
 }
 
-function Answered({ approval }: { approval: Approval }) {
+function Answered({ approval, acceptance }: { approval: Approval; acceptance: AcceptanceAsk | undefined }) {
   const { t } = useI18n();
   const { answer, issue_request: request } = approval;
   if (answer === null) return null;
-  const wordKey = (request === null ? undefined : ISSUE_WORD_KEYS[answer.word]) ?? WORD_KEYS[answer.word];
+  const wordKey = (request === null ? undefined : ISSUE_WORD_KEYS[answer.word]) ?? { ...WORD_KEYS, request_changes: wordKeyOf(approval.gate, "request_changes"), ...verifyWordKeys(approval.material?.verify, acceptance) }[answer.word];
   const outcome = request?.outcome;
+  const [word, ...rest] = answerItems(t, answer, wordKey);
   return (
     <section data-answered="">
       <DetailList
         items={[
-          { name: t("screens.decision.items.answer"), value: t(wordKey) },
-          { name: t("screens.decision.items.answeredBy"), value: answer.answered_by_name },
+          word!,
+          {
+            name: t("screens.decision.items.answeredBy"),
+            value: (
+              <>
+                {answer.answered_by_name} <DeveloperMark mark={answer.developer_mode} />
+              </>
+            ),
+          },
           { name: t("screens.decision.items.answeredAt"), value: <TimeText iso={answer.answered_at} mode="absolute" /> },
-          ...(answer.option === null ? [] : [{ name: t("local.ask.answeredOption"), value: answer.option }]),
-          // 前の版が端末に残した写しには step が無い
-          ...(answer.step == null ? [] : [{ name: t("local.verify.answeredStep"), value: String(answer.step) }]),
-          ...(answer.reason === null ? [] : [{ name: t(noteKeyOf(answer.word)), value: answer.reason }]),
+          ...rest,
         ]}
       />
       {outcome !== undefined && outcome !== null && outcome.reason !== null ? <p role="status">{t(OUTCOME_KEYS[outcome.reason])}</p> : null}
@@ -180,12 +223,12 @@ function Answered({ approval }: { approval: Approval }) {
 
 // 答えの欄。承認は確認のダイアログなしの 1 手（決定 23）。却下は理由の欄を開く手で確認を兼ねる。extra は「質問する」などの、答えでないボタン
 // 起票の依頼は、起票しないときに添える任意の理由の欄を初めから出す。restart は、会話から頼まれた再起動を送る口（送れないページでは無い）
-function Answers({ approval, decision, extra, restart, io }: { approval: Approval; decision: Decision; extra?: ReactNode; restart?: RestartAsk | undefined; io: ScreenIo }) {
+function Answers({ approval, decision, extra, restart, io, acceptance }: { approval: Approval; decision: Decision; extra?: ReactNode; restart?: RestartAsk | undefined; io: ScreenIo; acceptance: AcceptanceAsk | undefined }) {
   const { t } = useI18n();
-  const [rejecting, setRejecting] = useState(false);
-  const [reason, setReason] = useState("");
+  const [rejecting, setRejecting] = useAnswerDraft<boolean>("rejecting", false);
+  const [reason, setReason] = useAnswerDraft<string>("reason", "");
   // 選んだ選択肢。"" は「選ばない（文だけで答える）」、null はまだ選んでいない
-  const [option, setOption] = useState<string | null>(null);
+  const [option, setOption] = useAnswerDraft<string | null>("option", null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const reasonId = useId();
   useUnsaved(option !== null);
@@ -194,6 +237,8 @@ function Answers({ approval, decision, extra, restart, io }: { approval: Approva
     if (rejecting) document.getElementById(reasonId)?.focus();
   }, [rejecting, reasonId]);
   const isRequest = approval.gate === "issue_request";
+  const isDesign = approval.gate === "design";
+  const reasonKey: MessageKey = isDesign ? "screens.approvalDetail.designs.reason" : "fields.approvals_answer.reason.label";
   const check = { version: approval.version, material_digest: approval.material_digest };
 
   // 入力欄の形で検査してから確定する。sends は「新しく送る」の確認に出す内容で、理由を添えられる答えなら、空のときも「なし」と出す
@@ -204,21 +249,22 @@ function Answers({ approval, decision, extra, restart, io }: { approval: Approva
     setErrors(invalid ?? {});
     if (invalid !== null) return;
     decision.submit(values, check, [
-      { name: t("screens.decision.items.answer"), value: t((isRequest ? ISSUE_WORD_KEYS[answer] : undefined) ?? WORD_KEYS[answer]) },
-      ...(takesReason ? [{ name: t("fields.approvals_answer.reason.label"), value: reason || t("screens.decision.items.none") }] : []),
+      { name: t("screens.decision.items.answer"), value: t((isRequest ? ISSUE_WORD_KEYS[answer] : undefined) ?? wordKeyOf(approval.gate, answer)) },
+      ...(takesReason ? [{ name: t(reasonKey), value: reason || t("screens.decision.items.none") }] : []),
     ]);
   };
 
+  const reasonError = isDesign && errors["reason"] === "fields.approvals_answer.reason.required" ? "screens.approvalDetail.designs.reasonRequired" : errors["reason"];
   const reasonField = (
-    <ReasonField id={reasonId} label={t("fields.approvals_answer.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
+    <ReasonField id={reasonId} label={t(reasonKey)} value={reason} onChange={setReason} errorKey={reasonError} {...(asksIssueFix(approval) ? { hint: t("screens.approvalDetail.designs.rejectHint") } : {})} />
   );
   // 会話から頼まれた再起動は、「再起動」と「再起動しない」だけで答える。押すまで止めない
   if (restart !== undefined && isRestartAsk(approval)) return <RestartAnswers approval={approval} decision={decision} restart={restart} io={io} extra={extra} />;
   // オーガナイザーが付け直した取り次ぎの資料があれば、その選択肢と記述欄で答える（#1385）
   if (approval.relay !== null) return <RelayAnswers approval={approval} relay={approval.relay} decision={decision} extra={extra} />;
   const verify = approval.material?.verify;
-  // 検証依頼は、その 3 つの答えだけで答える。材料の無い検証依頼（届かない形）には、答えの欄を出さない
-  if (approval.gate === "verify") return verify === undefined ? null : <VerifyAnswers approval={approval} verify={verify} decision={decision} extra={extra} />;
+  // 検証依頼は、その答えの語だけで答える。材料の無い検証依頼（届かない形）には、答えの欄を出さない
+  if (approval.gate === "verify") return verify === undefined ? null : <VerifyAnswers approval={approval} verify={verify} decision={decision} extra={extra} acceptance={acceptance} />;
   const ask = approval.material?.ask;
   if (approval.gate === "ask" && ask !== undefined) {
     // 回答は、選択肢の名前か文の少なくともどちらか。マージとリリースの承認は、承認カードでだけ受ける
@@ -276,10 +322,11 @@ function Answers({ approval, decision, extra, restart, io }: { approval: Approva
       {rejecting ? (
         <>
           {approval.gate === "merge" ? <p className="nd-note">{t("screens.approvalDetail.effects.mergeRequestChanges")}</p> : null}
+          {isDesign ? <p className="nd-note">{t("screens.approvalDetail.effects.designRequestChanges")}</p> : null}
           {reasonField}
           <p>
             <Button variant="primary" disabled={decision.locked} onClick={() => send("request_changes")}>
-              {t("screens.approvalDetail.actions.confirmRequestChanges")}
+              {t(isDesign ? "screens.approvalDetail.actions.confirmDesignChanges" : "screens.approvalDetail.actions.confirmRequestChanges")}
             </Button>
           </p>
         </>
@@ -290,7 +337,7 @@ function Answers({ approval, decision, extra, restart, io }: { approval: Approva
           {t("screens.approvalDetail.words.approved")}
         </Button>
         <Button disabled={decision.locked} onClick={() => setRejecting(true)}>
-          {t("screens.approvalDetail.words.request_changes")}
+          {t(wordKeyOf(approval.gate, "request_changes"))}
         </Button>
       </div>
     </div>
@@ -304,30 +351,38 @@ const CANNOT_ANSWER_KEYS = {
   not_owner: "screens.approvalDetail.items.ownerOnly",
 } as const satisfies Record<NonNullable<Approval["cannot_answer_reason"]>, MessageKey>;
 
-/** 答えの欄と、答えた後の答え・答えた人・時刻・渡した結果 */
-function AnswerPart({ open, io, extra, restart }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode; restart?: RestartAsk | undefined }) {
+/** 答えの欄と、答えた後の答え・答えた人・時刻・渡した結果。acceptance は、受け入れテストの詳細で答えるときだけ渡す */
+export function AnswerPart({ open, io, extra, restart, acceptance }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode; restart?: RestartAsk | undefined; acceptance?: AcceptanceAsk }) {
   const { t } = useI18n();
   const { approval, decision } = open;
+  // 資料が変わったら書きかけを引き継がないよう、資料ごとに分けて置く
+  const owner = io.auth.current()?.userId ?? null;
+  const place = approval === null ? null : `${approval.approval_id}/${approval.material_digest}`;
+  const kept = useMemo(() => keptDrafts(window.sessionStorage, place === null ? null : owner, place ?? ""), [owner, place]);
+  const settled = approval !== null && approval.state !== "waiting";
+  useEffect(() => {
+    if (settled) forgetAnswerDraft(kept);
+  }, [settled, kept]);
   if (approval === null) return null;
   return (
-    <>
-      <Answered approval={approval} />
+    <KeptAnswerContext value={kept}>
+      <Answered approval={approval} acceptance={acceptance} />
       <DeliveryFailed approval={approval} />
       <DecisionStatus decision={decision} state={approval.state} delivery={approval.delivery} online={io.online()} />
       {/* 資料が変わったら、開いていた理由の欄を持ち越さない */}
       {approval.state !== "waiting" || decision.pending !== null ? null : approval.can_answer ? (
-        <Answers key={approval.material_digest} approval={approval} decision={decision} extra={extra} restart={restart} io={io} />
+        <Answers key={approval.material_digest} approval={approval} decision={decision} extra={extra} restart={restart} io={io} acceptance={acceptance} />
       ) : (
         <p className="nd-note" role="status" data-cannot-answer={approval.cannot_answer_reason ?? "not_owner"}>
           {t(CANNOT_ANSWER_KEYS[approval.cannot_answer_reason ?? "not_owner"])}
         </p>
       )}
-    </>
+    </KeptAnswerContext>
   );
 }
 
 /**
- * 承認資料と答えの欄。読み込み中・読めない・端末に無いときは、その旨を出す。titled は、画面の枠が依頼のタイトルをもう出しているか。
+ * 承認資料と答えの欄。読み込み中・読めない・端末に無いときは、その旨を出す。titled は、フロントの枠が依頼のタイトルをもう出しているか。
  * restart は、会話から頼まれた再起動を送る口
  */
 export function ApprovalBody({ open, io, frame, extra, titled = false, restart }: { open: OpenApproval; io: ScreenIo; frame: FrameState; extra?: ReactNode; titled?: boolean; restart?: RestartAsk }) {
@@ -341,9 +396,11 @@ export function ApprovalBody({ open, io, frame, extra, titled = false, restart }
       {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
       <div data-state="rows">
         <Heading approval={approval} frame={frame} now={io.clock.epochMs()} />
-        <RelayMaterial approval={approval} titled={titled}>
-          <Material approval={approval} />
-        </RelayMaterial>
+        <DesignImageContext value={open.loadImage}>
+          <RelayMaterial approval={approval} titled={titled}>
+            <Material approval={approval} />
+          </RelayMaterial>
+        </DesignImageContext>
         <div className="nd-approval-foot">
           <AnswerPart open={open} io={io} extra={extra} restart={restart} />
         </div>

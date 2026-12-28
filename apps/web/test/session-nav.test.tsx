@@ -10,6 +10,7 @@ import { useForgetRemovedMachines } from "../src/screens/local/session-cache.ts"
 import { useSessionFeed } from "../src/screens/local/session-feed.ts";
 import { teamChoices } from "../src/screens/local/session-list.ts";
 import { type ListMode, SessionNav } from "../src/screens/local/session-nav.tsx";
+import { stopOf } from "./support/machine-stop.ts";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 
 // 枠の左の列のセッションの一覧と、チームの切り替え（docs/nd-factory/detail/local-conversation.md の「セッションの一覧」）
@@ -106,7 +107,7 @@ async function until(check: () => void): Promise<void> {
   check();
 }
 
-// 画面から始めたセッションのコンテナ（F30）
+// フロントから始めたセッションのコンテナ（F30）
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
 const heldContainer = (over: Row = {}): Row => ({ machine_id: MACHINE, session_id: SES, project_id: "prj_a", repository: "acme/web", branch: null, state: "stopped", step: null, problem: null, unsaved: null, created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:00:00.000Z", ...over });
 
@@ -119,7 +120,7 @@ function Probe({ client, device, teams, projects, writer }: { client: unknown; d
   return (
     <NewSessionWriterContext value={writer ? source : null}>
       <TeamSwitch teams={feed.teams === null ? null : teamChoices(feed.teams, feed.rows)} selected={teamId} onSelect={setTeam} owned={[]} createTeam={null} />
-      <SessionNav feed={feed} teamId={teamId} onAllTeams={() => setTeam(null)} mode={mode} onMode={setMode} owned={[]} account={null} />
+      <SessionNav feed={feed} teamId={teamId} onAllTeams={() => setTeam(null)} mode={mode} onMode={setMode} owned={[]} />
     </NewSessionWriterContext>
   );
 }
@@ -145,6 +146,51 @@ beforeEach(() => {
   window.localStorage.clear();
 });
 afterEach(unmountAll);
+
+describe("プロジェクトの一覧を読み終えたか（#2391）", () => {
+  const TEAMS = [{ team_id: "team_a", name: "acme" }];
+  it.each([
+    ["まだ届いていなければ、読んでいる途中", { teams: TEAMS, projects: null }, "reading"],
+    ["チームだけがまだでも、読んでいる途中", { teams: null, projects: [] }, "reading"],
+    ["読めなければ、読めなかった", { teams: TEAMS, projects: null, failed: true }, "failed"],
+    ["つながらなければ、読めなかった", { teams: null, projects: null, online: false }, "failed"],
+    ["両方が届けば、0 件でも読み終えた", { teams: TEAMS, projects: [] }, "read"],
+  ])("%s", async (_name, given, expected) => {
+    const source = { client: clientOf([], [], []).client as unknown as RouteClient<"R2">, io: io(), online: true, ...given };
+    function Shown() {
+      return <output>{useSessionFeed(source as never).projectsRead}</output>;
+    }
+    const { host } = render(<Shown />);
+    await act(async () => {});
+    expect(host.querySelector("output")?.textContent).toBe(expected);
+  });
+});
+
+describe("休ませた PC（#1924）", () => {
+  const OTHER_SES = SES.replace("e401", "e402");
+  const sessions = [SES, OTHER_SES].map((id) => inContainer(id, "web", { session_id: `claude-${id.slice(-3)}` }));
+  const containers = [heldContainer(), heldContainer({ session_id: OTHER_SES })];
+  const states = (host: HTMLElement) => [...host.querySelectorAll("[data-local-session]")].map((row) => [row.getAttribute("data-local-session"), row.querySelector('[data-part="container-state"]')?.textContent ?? null]).sort();
+
+  it("休ませる操作で止めたセッションの行だけに「休止中」を出し、PC 別の一覧に知らせと「戻す」を出す", async () => {
+    const { host } = show({ machines: [machineRow({ state: "offline", stop: stopOf() })], sessions, containers, writer: true });
+    await until(() => expect(states(host)).toEqual([["claude-401", "休止中"], ["claude-402", null]]));
+    click(buttonNamed(host, "PC 別"));
+    await until(() => expect(host.querySelector('[data-notice="rest"]')).not.toBeNull());
+    expect(host.querySelector('[data-notice="rest"]')!.textContent).toMatch(/^休止中（.+ から）/u);
+    expect(buttonNamed(host, "戻す")).toBeDefined();
+    expect(host.querySelector('[data-notice="offline"]')).toBeNull();
+    expect(host.querySelector(".nd-machine-dot")!.getAttribute("data-state")).toBe("rested");
+  });
+
+  it("止めていない PC では、休止中を出さず、オフラインの知らせを出す", async () => {
+    const { host } = show({ machines: [machineRow({ state: "offline" })], sessions, containers, writer: true });
+    await until(() => expect(states(host)).toEqual([["claude-401", null], ["claude-402", null]]));
+    click(buttonNamed(host, "PC 別"));
+    await until(() => expect(host.querySelector('[data-notice="offline"]')).not.toBeNull());
+    expect(host.querySelector('[data-notice="rest"]')).toBeNull();
+  });
+});
 
 describe("枠のセッションの一覧", () => {
   it("会話をフォルダの名前で見分け、長い名前は省略しても全文を読める", async () => {
@@ -267,6 +313,23 @@ describe("枠のセッションの一覧", () => {
       expect(buttonNamed(form, "名前を保存")!.disabled).toBe(true);
     });
 
+    it("行の「⋯」は、コピー・表示・セッション・削除のまとまりで並ぶ（#1496）", async () => {
+      const { host } = show({ sessions: [talk], containers: [held()], writer: true });
+      await until(() => expect(row(host).querySelector(".nd-session-menu button")).not.toBeNull());
+      click(row(host).querySelector(".nd-session-menu button"));
+      const groups = [...row(host).querySelectorAll(".nd-menu-group")].map((group) => [group.querySelector(".nd-menu-heading")?.textContent ?? null, ...[...group.querySelectorAll(".nd-menu-name")].map((name) => name.textContent)]);
+      expect(groups).toEqual([[null, "ID S12 をコピー"], ["表示", "サイドバーに固定"], ["セッション", "名前を変更", "再起動", "停止", "強制モード"], [null, "削除"]]);
+    });
+
+    it("再起動の途中の行は、強制への切り替えを、再起動をやめる「停止」より先に出す（#1908）", async () => {
+      const { host } = show({ sessions: [talk], containers: [held({ state: "stopping", step: "settle", restarting: true })], writer: true });
+      await until(() => expect(row(host).querySelector(".nd-session-menu button")).not.toBeNull());
+      click(row(host).querySelector(".nd-session-menu button"));
+      const controls = [...row(host).querySelectorAll<HTMLElement>("[data-control]")].map((control) => control.dataset["control"]);
+      expect(controls.indexOf("force-now")).toBeGreaterThanOrEqual(0);
+      expect(controls.indexOf("force-now")).toBeLessThan(controls.indexOf("stop"));
+    });
+
     it("名前をまだ付けていない前からのセッションは、会話の名前を欄に出し、削除の途中は名前を変えさせない", async () => {
       const unnamed = show({ sessions: [talk], containers: [held({ name: null })], writer: true });
       await until(() => expect(row(unnamed.host).querySelector(".nd-session-menu button")).not.toBeNull());
@@ -277,7 +340,7 @@ describe("枠のセッションの一覧", () => {
       const deleting = show({ sessions: [talk], containers: [held({ state: "deleting" })], writer: true });
       await until(() => expect(row(deleting.host).querySelector(".nd-session-menu button")).not.toBeNull());
       click(row(deleting.host).querySelector(".nd-session-menu button"));
-      expect(buttonNamed(row(deleting.host), "左ペインに固定")).toBeDefined();
+      expect(buttonNamed(row(deleting.host), "サイドバーに固定")).toBeDefined();
       expect(buttonNamed(row(deleting.host), "名前を変更")).toBeUndefined();
     });
   });
@@ -336,12 +399,12 @@ describe("枠のセッションの一覧", () => {
     await until(() => expect(host.textContent).toContain("セッションがありません"));
     click(buttonNamed(host, "PC 別"));
     const machine = host.querySelector(`[data-machine="${MACHINE}"]`)!;
-    expect(machine.textContent).toContain("一時停止中です。PC で `nd-runtime resume` を実行すると送り始めます");
+    expect(machine.textContent).toContain("送信を一時停止中です。PC で `nd-runtime resume` を実行すると送り始めます");
     expect(machine.textContent).toContain("送る量の上限に達しています。PC の会話ログは残っているので、上限がリセットされると、続きから届きます");
-    expect(machine.textContent).toContain("コンテナの中の会話を集められません（Docker を使えません）");
+    expect(machine.textContent).toContain("Docker が止まっています。PC で Docker を起動すると続きます");
     // 版の文言から R14 の手順へ進める
     expect(machine.querySelector('[data-notice="outdated"] a')!.getAttribute("href")).toBe(`/me/machines?machine=${MACHINE}&item=environment`);
-    expect(machine.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("一時停止中");
+    expect(machine.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("送信を一時停止中");
   });
 
   it("更新が要る PC には、帯からその場で「更新する」を押せ、進んでいる段階を出す。急がない更新は勧めない（#700）", async () => {
@@ -411,5 +474,69 @@ describe("枠のセッションの一覧", () => {
       { kind: "local-sessions", targetId: `${OTHER}/dev-0/organizer-1`, value: { session: null } },
       { kind: "local-messages", targetId: `${OTHER}/dev-0/organizer-1`, value: { items: [], older: false } },
     ]);
+  });
+});
+
+describe("一覧の一部だけを読めないとき", () => {
+  it("local_sessions.list だけが失敗しても「読み直せませんでした」を出し、次に読めたら消す", async () => {
+    let failing = true;
+    const base = clientOf([machineRow()], [sessionRow()], []);
+    const client = { call: async (name: string) => (failing && name === "local_sessions.list" ? reply({ ok: false, status: 503, reason: "unavailable" }) : base.client.call(name)) };
+    let reload = () => {};
+    function Nav() {
+      const [source] = useState(() => ({ client: client as unknown as RouteClient<"R2">, io: io(), online: true, teams: [], projects: [] }));
+      const feed = useSessionFeed(source);
+      reload = feed.reload;
+      return <SessionNav feed={feed} teamId={null} onAllTeams={() => {}} mode="state" onMode={() => {}} owned={[]} />;
+    }
+    const { host } = render(<Nav />);
+    await until(() => expect(host.textContent).toContain("読み直せませんでした"));
+    failing = false;
+    await act(async () => reload());
+    await until(() => expect(host.querySelectorAll("[data-local-session]")).toHaveLength(1));
+    expect(host.textContent).not.toContain("読み直せませんでした");
+  });
+
+  it("読めない間は、読み直しをくり返しても「読み直せませんでした」を出し入れしない", async () => {
+    let reads = 0;
+    // 読み直すたびに、端末のキャッシュの写しを先に出す
+    const stored = new Map<string, unknown>();
+    const device = {
+      readSnapshot: async (kind: string, id: string) => (stored.has(`${kind}/${id}`) ? { kind: "value", value: stored.get(`${kind}/${id}`), receivedAt: NOW, generation: 0 } : { kind: "none" }),
+      begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
+      apply: async (_t: unknown, read: { snapshots: { kind: string; targetId: string; value: unknown }[] }, _projects: unknown, show: () => void) => {
+        for (const { kind, targetId, value } of read.snapshots) stored.set(`${kind}/${targetId}`, value);
+        show();
+        return "shown";
+      },
+      pendingOf: async () => null,
+      remember: async () => {},
+      subscribe: () => () => {},
+    } as unknown as ScreenDevice;
+    const base = clientOf([machineRow()], [sessionRow()], []);
+    const client = { call: async (name: string) => (name === "machines.list" && (reads += 1) > 1 ? reply({ ok: false, status: 503, reason: "unavailable" }) : base.client.call(name)) };
+    let reload = () => {};
+    function Nav() {
+      const [source] = useState(() => ({ client: client as unknown as RouteClient<"R2">, io: io(device), online: true, teams: [], projects: [] }));
+      const feed = useSessionFeed(source);
+      reload = feed.reload;
+      return <SessionNav feed={feed} teamId={null} onAllTeams={() => {}} mode="state" onMode={() => {}} owned={[]} />;
+    }
+    const { host } = render(<Nav />);
+    await until(() => expect(host.querySelectorAll("[data-local-session]")).toHaveLength(1));
+    await act(async () => reload());
+    await until(() => expect(host.textContent).toContain("読み直せませんでした"));
+    // 足したか外した要素を残す
+    const moved: string[] = [];
+    const watcher = new MutationObserver((all) => moved.push(...all.flatMap((one) => [...one.addedNodes, ...one.removedNodes].map((node) => node.textContent ?? ""))));
+    watcher.observe(host, { subtree: true, childList: true });
+    for (const count of [reads + 1, reads + 2]) {
+      await act(async () => reload());
+      await until(() => expect(reads).toBeGreaterThanOrEqual(count));
+    }
+    await act(async () => {});
+    watcher.disconnect();
+    expect(moved).toEqual([]);
+    expect([host.textContent!.includes("読み直せませんでした"), host.querySelectorAll("[data-local-session]").length]).toEqual([true, 1]);
   });
 });

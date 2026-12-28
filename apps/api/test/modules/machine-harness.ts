@@ -13,6 +13,7 @@ import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.t
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../../src/modules/machines/machine-auth.ts";
+import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/table.ts";
 
@@ -103,7 +104,7 @@ export function machineRowOf(key: KeyPair, secret: string, over: Partial<Machine
 
 // 表は、スタックがマシンの API の関数に許した範囲でだけ触れる（外れると本番と同じく 503 になる）。
 // 状態 pending のマシンの行（登録の token と端末キーのフィンガープリントを結んだもの）と持ち主の行を置いた環境
-export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Partial<typeof LIMITS>; local?: Partial<LocalDeps> } = {}): Promise<Env> {
+export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Partial<typeof LIMITS>; local?: Partial<LocalDeps>; logSink?: (line: string) => void } = {}): Promise<Env> {
   const table = fakeTable();
   const key = await makeKey();
   const secret = newTokenSecret();
@@ -133,7 +134,8 @@ export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Par
     connections,
     db: grantedDb(db),
     clock: createClock(() => clock.ms),
-    logFor: (context) => createLogger(context, () => {}),
+    featureFlags: featureFlagsOf(grantedDb(db), createClock(() => clock.ms), createLogger({ request_id: "-", fn: "test", endpoint: "machine" }, () => {})),
+    logFor: (context) => createLogger(context, over.logSink ?? (() => {})),
     socketUrl: SOCKET_URL,
     webOrigin: WEB_ORIGIN,
   };

@@ -142,7 +142,7 @@ describe("ログインの移し（#720）", () => {
     const authDeps = (authTime: number): AuthDeps => ({
       cognito: async () => ({ ok: true, value: { sub: GITHUB.cognitoSub, username: GITHUB.username, authTime, originJti: "acme-jti-next" } }),
       webhookSecret: null,
-      readers: { ...createAuthReaders(table.db, cognito, IDPS), delegation: async () => null, machine: async () => null },
+      readers: { ...createAuthReaders(table.db, cognito, IDPS), delegation: async () => null, machine: async () => null, mission: async () => null, connectedSession: async () => null },
       db: table.db,
       seatsOf: async () => [],
       clock,
@@ -159,6 +159,13 @@ describe("ログインの移し（#720）", () => {
     expect(signin.result).toEqual({ ok: true, item: { user_id: google } });
 
     expect(await authenticate({ ...request, operation: "users.get" }, authDeps(GITHUB.authTime))).toEqual({ ok: false, reason: "session_ended" });
+  });
+
+  it("期限で消えるミッションの証明の行だけが残っていても、移しを止めない", async () => {
+    const { table, google, empty } = await world();
+    table.seed("local", { pk: `USER#${empty}`, sk: "MISSION#ses_01890a5d-ac96-774b-bcce-000000000009" });
+    const { exchanged } = await exchange(table, google, empty);
+    expect(itemOf(exchanged)).toMatchObject({ move: { remaining: [] } });
   });
 
   it("移しの元にチームの席と PC が残っていれば、交換はそれを返し、確定は 409 login_not_movable で何も書かない", async () => {

@@ -10,7 +10,7 @@ import { createConnectionApi, type ConnectionApi } from "../modules/local/wake.t
 // ロールは、中継の API の接続の管理と、チケットの表の読み書きだけを持つ。操作の記録は書かない（チケットと接続の ID を残さない）
 
 /** 中継の関数の環境変数の名前 */
-export const EDITOR_RELAY_ENV = { table: API_ENV_NAMES.editorTable, origin: API_ENV_NAMES.editorOrigin } as const;
+export const EDITOR_RELAY_ENV = { table: API_ENV_NAMES.editorTable, origin: API_ENV_NAMES.webOrigin } as const;
 
 export type EditorRelayEvent = {
   readonly headers?: Readonly<Record<string, string | undefined>>;
@@ -40,7 +40,7 @@ function handlerOf(env: NodeJS.ProcessEnv): (event: EditorRelayEvent) => Promise
   const store = createEditorStore(dynamoDocumentClient(), env[EDITOR_RELAY_ENV.table] ?? "");
   return createEditorRelayHandler({
     store,
-    editorOrigin: env[EDITOR_RELAY_ENV.origin] ?? "",
+    appOrigin: env[EDITOR_RELAY_ENV.origin] ?? "",
     clock: createClock(),
     log: createLogger({ request_id: "editor-relay", fn: "editor-relay-fn", endpoint: "editor-relay" }),
     connectionsFor: (endpoint) => createConnectionApi(endpoint),

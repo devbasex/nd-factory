@@ -1,6 +1,7 @@
 import { type Settings, infraValues } from "@nd-factory/contracts/settings";
-import { TAG_KEYS, appResourceNames, idpResponseUrl } from "../lib/naming.ts";
-import type { CostAllocationTagStatus, OrganizationManager, Target } from "./aws-reader.ts";
+import { TABLES } from "@nd-factory/contracts/tables";
+import { TAG_KEYS, appResourceNames, idpResponseUrl, resourceName } from "../lib/naming.ts";
+import type { CostAllocationTagStatus, OrganizationManager, SaasMigrationStatus, Target } from "./aws-reader.ts";
 
 // diff の出力の最後に出す、足りない設定の一覧。足りない設定があっても反映はでき、終了コードは変えない。
 // 照らしは関数の配列で持ち、ほかの課題は MISSING_CHECKS へ照らしを足すだけにする。AWS は読むだけで書かない
@@ -10,7 +11,7 @@ export type MissingContext = {
   target: Target;
   readCostAllocationTags: (target: Target, keys: string[]) => Promise<Record<string, CostAllocationTagStatus>>;
   readOrganizationManager: (target: Target) => Promise<OrganizationManager>;
-  readGetAzsCount: (target: Target) => Promise<number>;
+  readSaasMigration: (target: Target, tables: { saas: string; users: string }) => Promise<SaasMigrationStatus>;
 };
 
 // key は照らしの種類（テストと後の課題が行を見分ける）。text は利用者へ出す 1 行
@@ -139,32 +140,14 @@ async function checkOpsNotifyEmails(ctx: MissingContext): Promise<MissingItem[]>
   ];
 }
 
-// AZ は Fn::GetAZs から 2 つ選ぶため、返す AZ が 2 つ未満だと反映がネットワークを作れずに止まる
-const MIN_GET_AZS = 2;
-
-// 値をシェルの 1 つの引数にする。安全な文字だけならそのまま、ほかは単一引用符で囲み、中の ' は '\'' にする
-export function shellArg(value: string): string {
-  if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(value)) return value;
-  return `'${value.replaceAll("'", `'\\''`)}'`;
-}
-
-async function checkGetAzs(ctx: MissingContext): Promise<MissingItem[]> {
-  let count: number;
-  try {
-    count = await ctx.readGetAzsCount(ctx.target);
-  } catch {
-    return [
-      {
-        key: "get_azs",
-        text: "Fn::GetAZs が返す AZ の数を確かめられない（ec2:DescribeSubnets・ec2:DescribeAvailabilityZones を許した profile で読む）",
-      },
-    ];
-  }
-  if (count >= MIN_GET_AZS) return [];
+// 利用者が居るのに導入の時の移行が済んでいない環境では、SaaS 管理ページがだれにも出ない
+async function checkSaasMigration(ctx: MissingContext): Promise<MissingItem[]> {
+  const names = { saas: resourceName(ctx.settings, TABLES.saas.suffix), users: resourceName(ctx.settings, TABLES.users.suffix) };
+  if ((await ctx.readSaasMigration(ctx.target, names)) !== "pending") return [];
   return [
     {
-      key: "get_azs",
-      text: `Fn::GetAZs が返す AZ が ${count} つで、反映がネットワークを作れずに止まる。既定の VPC の別の AZ に既定のサブネットを作る（aws ec2 create-default-subnet --profile=${shellArg(ctx.target.profile)} --region=${shellArg(ctx.target.region)} --availability-zone <AZ>）か、既定のサブネットをすべて消す`,
+      key: "saas_migration",
+      text: `利用者が居るのに、導入の時の移行が済んでいない。済むまで、SaaS 管理ページがだれにも出ない。アプリのスタックの反映の後にスケジュール ${appResourceNames(ctx.settings).saasMigrateSchedule} が自動で流し、失敗しても 1 時間ごとに流し直す。反映から 1 時間を過ぎても出るなら、docs/operations/saas-owner.md の「流れていないとき」の順で調べる`,
     },
   ];
 }
@@ -176,7 +159,7 @@ export const MISSING_CHECKS: readonly MissingCheck[] = [
   { label: "Web Push", run: checkWebPush },
   { label: "コスト配分タグ", run: checkCostAllocationTags },
   { label: "運用の知らせの宛先", run: checkOpsNotifyEmails },
-  { label: "Fn::GetAZs が返す AZ の数", run: checkGetAzs },
+  { label: "導入の時の移行", run: checkSaasMigration },
 ];
 
 function errorText(e: unknown): string {

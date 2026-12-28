@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { EncryptCommand } from "@aws-sdk/client-kms";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { KMS_DIRECT_MAX_BYTES, secretNameCodec } from "@nd-factory/contracts/rows/secrets";
+import { KMS_DIRECT_MAX_BYTES, secretCodec, secretNameCodec, type SecretRow } from "@nd-factory/contracts/rows/secrets";
 import { seatKey } from "@nd-factory/contracts/rows/teams";
 import { cognitoSubjectCodec } from "@nd-factory/contracts/rows/users";
 import { SECRET_TOOLS } from "@nd-factory/contracts/secret-tools";
@@ -18,9 +18,10 @@ const inTeam = { holder: "team", team_id: TEAM };
 const inProject = { holder: "project", project_id: PRJ };
 const mine = { holder: "user" };
 const settings = { kind: "env", delivery: "always" };
-const teamSecret = { ...inTeam, name: "NPM_TOKEN", ...settings, project_ids: [PRJ], value: VALUE };
-const projectSecret = { ...inProject, name: "NPM_TOKEN", ...settings, value: VALUE };
-const userSecret = { ...mine, name: "NPM_TOKEN", ...settings, project_ids: [PRJ], value: VALUE };
+const purpose = { description: "社内のレジストリ" };
+const teamSecret = { ...inTeam, name: "NPM_TOKEN", ...settings, ...purpose, project_ids: [PRJ], value: VALUE };
+const projectSecret = { ...inProject, name: "NPM_TOKEN", ...settings, ...purpose, value: VALUE };
+const userSecret = { ...mine, name: "NPM_TOKEN", ...settings, ...purpose, project_ids: [PRJ], value: VALUE };
 const HOLDERS = [
   ["利用者", mine, userSecret, OWNER],
   ["プロジェクト", inProject, projectSecret, PRJ],
@@ -42,11 +43,13 @@ function secretWorld(encrypt?: SecretEncryptor) {
   return { ...w, lines, encrypted, kinds, ciphertexts, names };
 }
 
+const secretRowOf = (w: ReturnType<typeof secretWorld>) => w.table.rows("secrets").find((r) => String(r["sk"]).startsWith("SECRET#"))!;
+
 describe("シークレットの登録", () => {
   it.each(HOLDERS)("%s の置き場に作成・一覧・変更・削除ができ、値は返らない", async (_label, holder, create, holderId) => {
     const w = secretWorld();
-    const { item } = await w.call(ME, "secrets.create", { ...create, description: "社内のレジストリ" });
-    const created = { secret_id: expect.stringMatching(/^sec_/), holder_id: holderId, name: "NPM_TOKEN", ...settings, description: "社内のレジストリ", project_ids: holder === inProject ? null : [PRJ], has_value: true, updated_by: OWNER, updated_at: new Date(T0).toISOString(), version: 1 };
+    const { item } = await w.call(ME, "secrets.create", create);
+    const created = { secret_id: expect.stringMatching(/^sec_/), holder_id: holderId, name: "NPM_TOKEN", ...settings, ...purpose, project_ids: holder === inProject ? null : [PRJ], has_value: true, tool: "npm", value_updated_at: new Date(T0).toISOString(), sso_region: null, updated_by: OWNER, updated_at: new Date(T0).toISOString(), version: 1 };
     expect(item).toEqual(created);
     expect(w.encrypted).toEqual([{ value: VALUE, holder_id: holderId, secret_id: item["secret_id"] }]);
     expect((await w.read(ME, "secrets.list", holder)).items).toEqual([created]);
@@ -54,7 +57,7 @@ describe("シークレットの登録", () => {
 
     const target = { ...holder, secret_id: item["secret_id"] };
     const rest = holder === inProject ? {} : { project_ids: [] };
-    const changed = await w.read(ME, "secrets.update", { ...target, kind: "file", delivery: "ask", ...rest, value: "acme-next", version: 1 });
+    const changed = await w.read(ME, "secrets.update", { ...target, kind: "file", delivery: "ask", description: null, ...rest, value: "acme-next", version: 1 });
     expect(changed.item).toMatchObject({ kind: "file", delivery: "ask", description: null, has_value: true, version: 2 });
     expect(w.ciphertexts()).toEqual([[2]]);
 
@@ -65,12 +68,102 @@ describe("シークレットの登録", () => {
     expect(w.table.rows("secrets")[0]).toMatchObject({ name: "NPM_TOKEN", deleted_by: OWNER, deleted_at: new Date(T0).toISOString(), expire_at: Math.floor(T0 / 1000) + 365 * 86_400 });
   });
 
-  it("値を省いた変更は前の値のままにする", async () => {
+  it("tool と value_updated_at の無い前からの行も一覧に出し、ツールは決まった名前から引く。ある行はその値を出し、変更しても消さない", async () => {
+    const w = secretWorld();
+    const seed = (n: number, name: string, over: Partial<SecretRow> = {}) => {
+      const secret_id = `sec_${uuid(n)}` as const;
+      w.table.seed("secrets", writeRow(secretCodec, { schema_version: 1, version: 1, incarnation: INC, secret_id, holder_id: TEAM, name, kind: "env", delivery: "always", project_ids: [PRJ], has_value: true, updated_by: OWNER, updated_at: "2026-12-01T00:00:00.000Z", ...over }));
+      return secret_id;
+    };
+    seed(1, "ACME_OLD_KEY");
+    seed(2, "OPENAI_API_KEY");
+    // 一覧に無い ID（後の Release のツールなど）でも読める
+    const written = { tool: "acme_tool", value_updated_at: "2026-12-02T00:00:00.000Z" };
+    const secret_id = seed(3, "SLACK_BOT_TOKEN", written);
+    expect((await w.read(ME, "secrets.list", inTeam)).items).toMatchObject([
+      { name: "ACME_OLD_KEY", tool: null, value_updated_at: null },
+      { name: "OPENAI_API_KEY", tool: "openai", value_updated_at: null },
+      { name: "SLACK_BOT_TOKEN", ...written },
+    ]);
+    const changed = await w.read(ME, "secrets.update", { ...inTeam, secret_id, ...settings, delivery: "ask", project_ids: [PRJ], version: 1 });
+    expect(changed.item).toMatchObject({ delivery: "ask", ...written });
+    expect(w.table.rows("secrets").find((r) => r["secret_id"] === secret_id)).toMatchObject(written);
+  });
+
+  it("登録で送ったツールと、値を入れ替えた日時を行に書く。日時は、値のほかを変えても進まない", async () => {
+    const w = secretWorld();
+    const { description: _description, ...without } = teamSecret;
+    const { item } = await w.call(ME, "secrets.create", { ...without, name: "ACME_OPENAI_KEY", tool: "openai" });
+    expect(item).toMatchObject({ tool: "openai", description: null, value_updated_at: new Date(T0).toISOString() });
+    const target = { ...inTeam, secret_id: item["secret_id"] };
+    w.now.ms = T0 + 1000;
+    const moved = await w.read(ME, "secrets.update", { ...target, delivery: "ask", version: 1 });
+    expect(moved.item).toMatchObject({ value_updated_at: new Date(T0).toISOString(), updated_at: new Date(T0 + 1000).toISOString() });
+    const replaced = await w.read(ME, "secrets.update", { ...target, value: "acme-next", version: 2 });
+    expect(replaced.item).toMatchObject({ tool: "openai", value_updated_at: new Date(T0 + 1000).toISOString() });
+    expect(secretRowOf(w)).toMatchObject({ tool: "openai", value_updated_at: new Date(T0 + 1000).toISOString() });
+  });
+
+  it.each([
+    ["delivery", { delivery: "ask" }],
+    ["description", { description: "読み取り用" }],
+    ["project_ids", { project_ids: [] }],
+    ["value", { value: "acme-next" }],
+    ["kind と value", { kind: "file", value: "acme-next" }],
+  ])("%s だけを送ると、送らない項目は変わらない", async (_label, sent) => {
     const w = secretWorld();
     const { item } = await w.call(ME, "secrets.create", teamSecret);
-    const changed = await w.read(ME, "secrets.update", { ...inTeam, secret_id: item["secret_id"], ...settings, delivery: "ask", project_ids: [PRJ], version: 1 });
-    expect(changed.item).toMatchObject({ has_value: true, version: 2 });
-    expect(w.ciphertexts()).toEqual([[1]]);
+    const { value, ...shown } = { value: undefined, ...sent };
+    expect((await w.read(ME, "secrets.update", { ...inTeam, secret_id: item["secret_id"], ...sent, version: 1 })).item).toEqual({ ...item, ...shown, version: 2 });
+    expect(w.ciphertexts()).toEqual([[value === undefined ? 1 : 2]]);
+  });
+
+  it("値があるものの渡し方だけを変えると value_required で断り、値の無いものは変えられる", async () => {
+    const w = secretWorld();
+    const { item } = await w.call(ME, "secrets.create", projectSecret);
+    const target = { ...inProject, secret_id: item["secret_id"], version: 1 };
+    expect(await w.read(ME, "secrets.update", { ...target, kind: "file" })).toEqual(refusal(400, "value_required"));
+    expect(secretRowOf(w)).toMatchObject({ kind: "env", version: 1 });
+    // 今と同じ渡し方を添えるのは、変更に当たらない
+    expect(await w.read(ME, "secrets.update", { ...target, ...settings, delivery: "ask" })).toMatchObject({ ok: true });
+    const { value: _value, ...without } = projectSecret;
+    const { item: empty } = await w.call(ME, "secrets.create", { ...without, name: "ACME_EMPTY" });
+    expect((await w.read(ME, "secrets.update", { ...inProject, secret_id: empty["secret_id"], kind: "file", version: 1 })).item).toMatchObject({ kind: "file", has_value: false });
+  });
+
+  it.each(HOLDERS)("%s の置き場で、ツールも用途も無い登録を description_required で断る", async (_label, _holder, create) => {
+    const w = secretWorld();
+    const { description: _description, ...without } = create;
+    expect(await w.call(ME, "secrets.create", without)).toEqual(refusal(400, "description_required"));
+    expect(w.table.rows("secrets")).toEqual([]);
+    expect(await w.call(ME, "secrets.create", { ...without, tool: "npm" })).toMatchObject({ ok: true });
+  });
+
+  it("一覧に無いツールと、シークレットに登録しないツールでは登録できない", async () => {
+    const w = secretWorld();
+    for (const tool of ["acme_tool", "github", "aws_access_key"]) expect(await w.call(ME, "secrets.create", { ...teamSecret, tool })).toMatchObject({ ok: false, status: 400 });
+    expect(w.table.rows("secrets")).toEqual([]);
+  });
+
+  it("値の形の用途は、登録でも変更でも description_looks_secret で断り、当たった文字をどこにも残さない", async () => {
+    const w = secretWorld();
+    const pasted = `ghp_${"a".repeat(20)}`;
+    const refused = await w.call(ME, "secrets.create", { ...teamSecret, description: `社内のレジストリ ${pasted}` });
+    expect(refused).toEqual(refusal(400, "description_looks_secret"));
+    expect(w.table.rows("secrets")).toEqual([]);
+    const { item } = await w.call(ME, "secrets.create", teamSecret);
+    expect(await w.read(ME, "secrets.update", { ...inTeam, secret_id: item["secret_id"], description: pasted, version: 1 })).toEqual(refusal(400, "description_looks_secret"));
+    expect(secretRowOf(w)).toMatchObject({ ...purpose, version: 1 });
+    expect(JSON.stringify([w.table.rows("audit"), w.table.rows("idempotency"), w.lines])).not.toContain(pasted);
+  });
+
+  it("値の無い登録は、プロジェクトの置き場だけが受け、ほかの置き場では断る", async () => {
+    const w = secretWorld();
+    for (const [, holder, create] of HOLDERS) {
+      const { value: _value, ...without } = create;
+      expect(await w.call(ME, "secrets.create", without)).toMatchObject(holder === inProject ? { ok: true, item: { has_value: false, value_updated_at: null } } : { ok: false, status: 400 });
+    }
+    expect(w.kinds()).toEqual(["NAME", "SECRET"]);
   });
 
   it("値の無いプロジェクトのシークレットを作れ、後から値を入れられる", async () => {
@@ -163,6 +256,82 @@ describe("シークレットの登録", () => {
   });
 });
 
+describe("AWS の開始 URL とリージョンの 2 つでの登録", () => {
+  const START_URL = "https://acme-hidden.awsapps.example/start";
+  const aws = { name: "AWS_CONFIG_FILE", kind: "file", delivery: "always", tool: "aws_sso", value: { start_url: START_URL, region: "us-west-2" } };
+  const PLACES = [["利用者", { ...mine, project_ids: [PRJ] }, mine], ["プロジェクト", inProject, inProject], ["チーム", { ...inTeam, project_ids: [PRJ] }, inTeam]] as const;
+
+  it.each(PLACES)("%s の置き場に登録でき、開始 URL だけを暗号化し、リージョンは一覧に返す", async (_label, place, holder) => {
+    const w = secretWorld();
+    const { item } = await w.call(ME, "secrets.create", { ...place, ...aws });
+    expect(item).toMatchObject({ name: "AWS_CONFIG_FILE", kind: "file", tool: "aws_sso", has_value: true, sso_region: "us-west-2", value_updated_at: new Date(T0).toISOString() });
+    expect(w.encrypted.map(({ value }) => value)).toEqual([START_URL]);
+    expect((await w.read(ME, "secrets.list", holder)).items).toEqual([item]);
+  });
+
+  it("開始 URL とリージョンを 1 つずつ変えられ、送らない方は変わらない。値を入れ替えた日時は、どちらでも進む", async () => {
+    const w = secretWorld();
+    const { item } = await w.call(ME, "secrets.create", { ...inProject, ...aws });
+    const target = { ...inProject, secret_id: item["secret_id"] };
+    w.now.ms = T0 + 1000;
+    const region = await w.read(ME, "secrets.update", { ...target, value: { region: "eu-west-1" }, version: 1 });
+    expect(region.item).toMatchObject({ sso_region: "eu-west-1", value_updated_at: new Date(T0 + 1000).toISOString(), version: 2 });
+    expect(w.ciphertexts()).toEqual([[1]]);
+    w.now.ms = T0 + 2000;
+    const url = await w.read(ME, "secrets.update", { ...target, value: { start_url: "https://acme-next.awsapps.example/start" }, version: 2 });
+    expect(url.item).toMatchObject({ sso_region: "eu-west-1", value_updated_at: new Date(T0 + 2000).toISOString(), version: 3 });
+    expect(w.ciphertexts()).toEqual([[2]]);
+    // 値のほかを変えても、リージョンは残る
+    expect((await w.read(ME, "secrets.update", { ...target, delivery: "ask", version: 3 })).item).toMatchObject({ sso_region: "eu-west-1", delivery: "ask" });
+  });
+
+  it("貼った設定ファイルは片方だけでは変えられず、2 つを送れば組に、設定ファイルを送れば貼った形に替わる", async () => {
+    const w = secretWorld();
+    const { item } = await w.call(ME, "secrets.create", { ...inProject, ...aws, value: "[profile acme]" });
+    expect(item).toMatchObject({ sso_region: null });
+    const target = { ...inProject, secret_id: item["secret_id"] };
+    for (const value of [{ region: "eu-west-1" }, { start_url: START_URL }]) expect(await w.read(ME, "secrets.update", { ...target, value, version: 1 })).toEqual(refusal(400, "value_required"));
+    expect((await w.read(ME, "secrets.update", { ...target, value: aws.value, version: 1 })).item).toMatchObject({ sso_region: "us-west-2" });
+    expect((await w.read(ME, "secrets.update", { ...target, value: "[profile acme]", version: 2 })).item).toMatchObject({ sso_region: null });
+    expect(secretRowOf(w)).not.toHaveProperty("sso_region");
+    expect(w.encrypted.map(({ value }) => value)).toEqual(["[profile acme]", START_URL, "[profile acme]"]);
+  });
+
+  it("値の無い登録に、後から 2 つの値を入れられる", async () => {
+    const w = secretWorld();
+    const { value: _value, ...without } = aws;
+    const { item } = await w.call(ME, "secrets.create", { ...inProject, ...without });
+    expect((await w.read(ME, "secrets.update", { ...inProject, secret_id: item["secret_id"], value: aws.value, version: 1 })).item).toMatchObject({ has_value: true, sso_region: "us-west-2" });
+    expect(w.ciphertexts()).toEqual([[1]]);
+  });
+
+  it.each([
+    ["https でない開始 URL", { value: { ...aws.value, start_url: "http://acme-hidden.awsapps.example/start" } }],
+    ["改行で別の行を足す開始 URL", { value: { ...aws.value, start_url: `${START_URL}\ncredential_process = acme` } }],
+    ["形の違うリージョン", { value: { ...aws.value, region: "us-west-2\n[default]" } }],
+    ["片方だけ", { value: { start_url: START_URL } }],
+    ["ほかの名前", { name: "ACME_CONFIG" }],
+    ["環境変数で渡す形", { kind: "env" }],
+  ])("%s では登録せず、開始 URL をどこにも残さない", async (_label, over) => {
+    const w = secretWorld();
+    const refused = await w.call(ME, "secrets.create", { ...inProject, ...aws, ...over });
+    expect(refused).toMatchObject(refusal(400, "item_invalid"));
+    expect(w.table.rows("secrets")).toEqual([]);
+    expect(JSON.stringify([refused, w.table.rows("audit"), w.table.rows("idempotency"), w.lines])).not.toContain("acme-hidden");
+  });
+
+  it("登録と変更の応答・操作の記録・冪等の記録・表・ログに、開始 URL もその SHA-256 も出ない", async () => {
+    const w = secretWorld();
+    const created = await w.call(ME, "secrets.create", { ...inTeam, project_ids: [PRJ], ...aws });
+    const updated = await w.read(ME, "secrets.update", { ...inTeam, secret_id: created.item["secret_id"], value: { start_url: START_URL }, version: 1 });
+    expect(updated).toMatchObject({ ok: true });
+    expect([w.table.rows("audit").length > 0, w.table.rows("idempotency").length, w.lines.length > 0]).toEqual([true, 1, true]);
+    const seen = JSON.stringify([created, updated, (["secrets", "audit", "idempotency"] as const).flatMap((name) => w.table.rows(name)), w.lines]);
+    const digest = createHash("sha256").update(START_URL).digest();
+    for (const trace of ["acme-hidden", digest.toString("hex"), digest.toString("base64")]) expect(seen).not.toContain(trace);
+  });
+});
+
 describe("シークレットを見られる人", () => {
   it("メンバーはチームとプロジェクトの名前を見られるが、登録も変更も削除もできない", async () => {
     const w = secretWorld();
@@ -222,6 +391,35 @@ describe("シークレットを見られる人", () => {
     expect(await w.names(OUT, inProject)).toEqual(["NPM_TOKEN"]);
     // チームの置き場のシークレットは残り、渡す先からは移したプロジェクトが外れて見える
     expect((await w.read(ME, "secrets.list", inTeam)).items).toEqual([{ ...shared, project_ids: [] }]);
+  });
+
+  it.each([
+    ["利用者", mine, userSecret],
+    ["チーム", inTeam, teamSecret],
+  ])("%s の置き場で、今選べないプロジェクトは、送らないときも、足す・外す・元に戻すときも行に残り、応答には出ない", async (_label, holder, create) => {
+    const w = secretWorld();
+    const SECOND = id("prj", 0x77);
+    w.project(SECOND, TEAM);
+    const { item } = await w.call(ME, "secrets.create", { ...create, project_ids: [PRJ, SECOND] });
+    // SECOND をほかのチームへ移し、本人から見えなくする
+    w.project(SECOND, OTHER_TEAM);
+    let version = 1;
+    const update = async (sent: object) => (await w.read(ME, "secrets.update", { ...holder, secret_id: item["secret_id"], ...sent, version: version++ })).item["project_ids"];
+    const stored = () => [...(secretRowOf(w)["project_ids"] as string[])].sort();
+    expect(await update({ delivery: "ask" })).toEqual([PRJ]);
+    expect(stored()).toEqual([PRJ, SECOND].sort());
+    // 外す
+    expect(await update({ project_ids: [] })).toEqual([]);
+    expect(stored()).toEqual([SECOND]);
+    // 元に戻す（足す）
+    expect(await update({ project_ids: [PRJ] })).toEqual([PRJ]);
+    expect(stored()).toEqual([PRJ, SECOND].sort());
+    // 見えないものを送れば、残っているものでも断る
+    expect(await w.read(ME, "secrets.update", { ...holder, secret_id: item["secret_id"], project_ids: [PRJ, SECOND], version })).toEqual(refusal(404, "not_found"));
+    expect(stored()).toEqual([PRJ, SECOND].sort());
+    // また見えるようになれば、応答に出る
+    w.project(SECOND, TEAM);
+    expect([...((await w.read(ME, "secrets.list", holder)).items[0]!["project_ids"] as string[])].sort()).toEqual([PRJ, SECOND].sort());
   });
 });
 

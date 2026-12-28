@@ -3,15 +3,15 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { APPROVAL_TRIAGES_MAX, type ApprovalTriage, type ApprovalTriageResult, triageReturn, type TriageReturn } from "@nd-factory/contracts/machine-endpoint";
 import { ndfAskRetractArgs } from "@nd-factory/contracts/ndf-run";
-import { designMockProblem, relayProblems } from "@nd-factory/contracts/relay-rules";
-import { askEvidence, RELAY_APPROVAL_WORDS, RELAY_DOCUMENT_KINDS, RELAY_DOCUMENT_NOTE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_VERIFY_WORDS, relayMaterial, type RelayMaterial, relayOption, relayUnmatched } from "@nd-factory/contracts/rows/decisions";
+import { mockProblem, relayProblems } from "@nd-factory/contracts/relay-rules";
+import { type ApprovalGate, askEvidence, RELAY_APPROVAL_WORDS, RELAY_DOCUMENT_KINDS, RELAY_DOCUMENT_NOTE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_VERIFY_WORDS, relayMaterial, type RelayMaterial, relayOption, relayUnmatched } from "@nd-factory/contracts/rows/decisions";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
-import { failureOf } from "./ndf-runs.ts";
+import { failureOf, WAITING_MARK_SCRIPT } from "./ndf-runs.ts";
 import { readJsonFile } from "./questions.ts";
 import { type DocumentResolver, documentsOf, sessionDocumentResolver } from "./relay-documents.ts";
 import type { SessionPlace } from "./session-approvals.ts";
@@ -30,8 +30,8 @@ const FILE_MAX_BYTES = 262_144;
 /** コマンドが結果を待つ長さと、見に行く間隔（ミリ秒） */
 const TRIAGE_WAIT_MS = 60_000;
 const POLL_MS = 500;
-/** nd ランタイムが、コンテナの返しを見に行く間隔（ミリ秒）。コマンドが待つ 60 秒のうちに届ける */
-export const TRIAGE_POLL_MS = 10_000;
+/** nd ランタイムが、コンテナの依頼と返しと、待っている質問と承認の印を見に行く間隔（ミリ秒）。1 回につきコンテナごとに `docker exec` を 1 回だけ打つ */
+export const RELAY_POLL_MS = 5_000;
 
 /** 返しのファイル。どのコンテナのものかは、書いた場所で nd ランタイムが決める */
 const requestFile = triageReturn;
@@ -51,7 +51,8 @@ export type TriageOutcome = z.infer<typeof resultFile>;
 
 const USAGE = `使い方:
   nd-approvals answer <digest> --word <回答の語> [--option <選択肢>] [--text <文>] [--step <番号>]
-      自分で回答する。回答の語は approved・request_changes（文が必要）・reply（ndf ask の質問）・as_expected・different・cannot（検証依頼）
+      自分で回答する。回答の語は approved・request_changes（文が必要）・reply（ndf ask の質問）・as_expected・different・cannot（検証依頼）。
+      要求の承認・リリースの承認・取り返しのつかない操作には、オーガナイザーもバトラーも回答できない。人へ出す
   nd-approvals escalate <digest> --file <取り次ぎの資料の JSON>
       人へ出す。資料は language・title・decide（決めること。1 文）・recommendation（option と reason。理由は 2 文まで）・
       points（要点。1〜5 個で 1 つ 1 文）・options（2〜4 個の label と description。description は選ぶと利用者に何が起きるか。
@@ -60,8 +61,9 @@ const USAGE = `使い方:
       evidence（読む資料を読む順に。kind・ref・title・note。kind は ${RELAY_DOCUMENT_KINDS.join("・")} のどれか。
       ref は owner/name#番号[:節の見出し]・owner/name:<パス>[:行[-行]]・owner/name@<SHA>。リンクと中身（変わるファイル・CI の結果・
       節や行の抜粋）は ref から取るので、url と抜粋は書かない。note に points と同じ文は書けない）
-      設計の承認では、モックを nd-doc publish で共有文書に出し、evidence の先頭に kind を mock、ref を共有文書の URL にして置く。
-      モックが無ければ no_mock に無い理由を書く。どちらも無ければ断られる
+      要求の承認では、モックを nd-doc publish で共有文書に出し、evidence の先頭に kind を mock、ref を共有文書の URL にして置く。
+      モックが無ければ no_mock に無い理由（見た目を変えないなら、そのこと）を書く。
+      どちらも無ければ断られる
   nd-approvals withdraw <digest> --reason <文>
       取り下げる（ndf ask の質問と検証依頼だけ）
   nd-approvals escalate-failure <digest> --reason <人へ回す理由> --todo <人がすること>
@@ -239,27 +241,61 @@ export async function relayAndWait<T>(dir: string, item: { readonly request_id: 
 
 // ---- nd ランタイムの側 ----
 
-// 結果の無い返しを 1 行ずつ `<名前>\t<中身>` で出す。中身は 1 行の JSON で、改行を含むものは読まない
-const READ_SCRIPT = 'cd "$1" 2>/dev/null || exit 0; for f in *.request; do [ -f "$f" ] || continue; [ -e "${f%.request}.result" ] && continue; printf "%s\\t" "$f"; head -c 262144 "$f"; printf "\\n"; done';
+/** 印の行の名前。依頼の行の名前は `<置き場>/<ID>.request` なので重ならない */
+const MARK_NAME = "mark";
+// どの置き場の依頼も、結果の無いものを 1 行ずつ `<置き場>/<名前>\t<中身>` で出し、最後に待っている質問と承認の印の行を出す。中身は 1 行の JSON で、改行を含むものは読まない
+const READ_SCRIPT = `if cd "$1" 2>/dev/null; then
+  for f in */*.request; do
+    [ -f "$f" ] || continue
+    [ -e "\${f%.request}.result" ] && continue
+    printf "%s\\t" "$f"; head -c ${FILE_MAX_BYTES} "$f"; printf "\\n"
+  done
+fi
+printf "${MARK_NAME}\\t"
+${WAITING_MARK_SCRIPT}`;
 const WRITE_SCRIPT = 'umask 077; printf %s "$2" > "$1.tmp" && mv "$1.tmp" "$1"';
 
 /** そのマシンのコンテナの返し 1 件 */
 export type PlacedTriage = ApprovalTriage;
 
-/**
- * コンテナの中の共有の場所の置き場 dirName の、まだ結果の無い依頼（`<依頼の ID>.request`）を、形 schema で読む。依頼の ID とファイルの名前が違うものと、読めないものは飛ばす。
- * コンテナの中のコマンドが共有の場所へ書いた依頼を nd ランタイムが受ける、ほかの置き場（secret-transfer-plans.ts）も使う
- */
-export async function readRelayRequests<T extends { readonly request_id: string }>(place: SessionPlace, dirName: string, schema: z.ZodType<T>, signal?: AbortSignal): Promise<T[]> {
-  const result = await place.run("sh")(["-c", READ_SCRIPT, "sh", `${RELAY_ROOT}/${place.container_id}/${dirName}`], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+/** 動いているコンテナ 1 つの共有の場所を、1 回で読んだもの */
+export type RelayReading = {
+  readonly container_id: SessionPlace["container_id"];
+  /** まだ結果の無い依頼の中身（JSON の文）。置き場ごとの、依頼の ID から引く表 */
+  readonly requests: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  /** 待っている質問と承認の印（WAITING_MARK_SCRIPT）。前の回と違えば、増えたか減った。読めなければ null */
+  readonly mark: string | null;
+};
+
+/** コンテナの中の、どの置き場の依頼と、待っている質問と承認の印も 1 回の `docker exec` で読む。読めなければ、依頼は空・印は null */
+export async function readRelay(place: SessionPlace, signal?: AbortSignal): Promise<RelayReading> {
+  const result = await place.run("sh")(["-c", READ_SCRIPT, "sh", `${RELAY_ROOT}/${place.container_id}`], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   signal?.throwIfAborted();
-  if (result?.code !== 0) return [];
-  return result.stdout.split("\n").flatMap((line) => {
+  const requests = new Map<string, Map<string, string>>();
+  let mark: string | null = null;
+  for (const line of result?.code === 0 ? result.stdout.split("\n") : []) {
     const tab = line.indexOf("\t");
-    const id = REQUEST_NAME.exec(line.slice(0, tab))?.[1];
-    if (tab < 0 || id === undefined || line.length > FILE_MAX_BYTES) return [];
+    if (tab < 0 || line.length > FILE_MAX_BYTES) continue;
+    const name = line.slice(0, tab);
+    const text = line.slice(tab + 1);
+    if (name === MARK_NAME) mark = text === "" ? null : text;
+    const slash = name.indexOf("/");
+    const id = REQUEST_NAME.exec(name.slice(slash + 1))?.[1];
+    if (slash < 0 || id === undefined) continue;
+    const dirName = name.slice(0, slash);
+    requests.set(dirName, (requests.get(dirName) ?? new Map<string, string>()).set(id, text));
+  }
+  return { container_id: place.container_id, requests, mark };
+}
+
+/**
+ * 読んだもののうち、置き場 dirName の依頼（`<依頼の ID>.request`）を、形 schema で取り出す。依頼の ID とファイルの名前が違うものと、読めないものは飛ばす。
+ * コンテナの中のコマンドが共有の場所へ書いた依頼を nd ランタイムが受ける、ほかの置き場（secret-transfer-plans.ts・setting-plans.ts）も使う
+ */
+export function relayRequestsOf<T extends { readonly request_id: string }>(reading: RelayReading, dirName: string, schema: z.ZodType<T>): T[] {
+  return [...(reading.requests.get(dirName) ?? [])].flatMap(([id, text]) => {
     try {
-      const item = schema.safeParse(JSON.parse(line.slice(tab + 1))).data;
+      const item = schema.safeParse(JSON.parse(text)).data;
       return item !== undefined && item.request_id === id ? [item] : [];
     } catch {
       return [];
@@ -267,16 +303,20 @@ export async function readRelayRequests<T extends { readonly request_id: string 
   });
 }
 
-/** 依頼の結果（`<依頼の ID>.result`）を、コンテナの中の共有の場所の置き場 dirName へ書き戻す。書けなければ偽 */
-export async function writeRelayResult(place: SessionPlace, dirName: string, requestId: string, outcome: unknown, signal?: AbortSignal): Promise<boolean> {
-  const path = `${RELAY_ROOT}/${place.container_id}/${dirName}/${requestId}.result`;
-  const result = await place.run("sh")(["-c", WRITE_SCRIPT, "sh", path, JSON.stringify(outcome)], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+/** コンテナの中のファイル path を、中身 text で置き換える（一時のファイルに書いてから移す）。書けなければ偽 */
+export async function writeRelayFile(place: SessionPlace, path: string, text: string, signal?: AbortSignal): Promise<boolean> {
+  const result = await place.run("sh")(["-c", WRITE_SCRIPT, "sh", path, text], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   return result?.code === 0;
 }
 
-/** コンテナの中の、まだ結果の無い返し。読めなければ空 */
-export async function readTriages(place: SessionPlace, signal?: AbortSignal): Promise<PlacedTriage[]> {
-  return (await readRelayRequests(place, TRIAGES_DIR, requestFile, signal)).map((item) => ({ ...item, container_id: place.container_id as ApprovalTriage["container_id"] }));
+/** 依頼の結果（`<依頼の ID>.result`）を、コンテナの中の共有の場所の置き場 dirName へ書き戻す。書けなければ偽 */
+export async function writeRelayResult(place: SessionPlace, dirName: string, requestId: string, outcome: unknown, signal?: AbortSignal): Promise<boolean> {
+  return await writeRelayFile(place, `${RELAY_ROOT}/${place.container_id}/${dirName}/${requestId}.result`, JSON.stringify(outcome), signal);
+}
+
+/** 読んだもののうち、まだ結果の無い返し */
+export function triagesOf(reading: RelayReading): PlacedTriage[] {
+  return relayRequestsOf(reading, TRIAGES_DIR, requestFile).map((item) => ({ ...item, container_id: reading.container_id as ApprovalTriage["container_id"] }));
 }
 
 /** 結果をコンテナの中へ書き戻す。書けなければ偽（次に読んだとき、まだ結果の無い返しとしてもう一度送る） */
@@ -291,24 +331,43 @@ export async function retractAsk(place: SessionPlace, path: string, questionId: 
   return result.code === 0 ? null : failureOf(result).text;
 }
 
-/** 受け取った返しの並びと、送り終えたもの。同じ返しを 2 回送らない */
-export function createTriageQueue() {
-  let queue: PlacedTriage[] = [];
+/** コンテナの依頼の並び。1 件ずつ送り、同じ依頼を 2 回送らない */
+export function createRelayQueue<T extends { readonly request_id: string }>() {
+  let queue: T[] = [];
   const done = new Set<string>();
   return {
-    /** 読めた返しを足す。新しく足したものがあれば真 */
-    add(found: readonly PlacedTriage[]): boolean {
+    /** 読めた依頼を足す。新しく足したものがあれば真 */
+    add(found: readonly T[]): boolean {
       const added = found.filter((item) => !done.has(item.request_id) && !queue.some((q) => q.request_id === item.request_id));
       queue = [...queue, ...added];
       return added.length > 0;
     },
-    /** 次に送るもの */
-    next: (): PlacedTriage[] => queue.slice(0, APPROVAL_TRIAGES_MAX),
-    /** 結果を書き終えた返しを外す */
-    settle(items: readonly PlacedTriage[]): void {
-      for (const item of items) done.add(item.request_id);
-      queue = queue.filter((q) => !done.has(q.request_id));
+    /** isReplaced に当たる依頼を、今読めたもので置き換える。送るものがあれば真 */
+    replace(isReplaced: (item: T) => boolean, found: readonly T[]): boolean {
+      const waiting = found.filter((item) => !done.has(item.request_id));
+      queue = [...queue.filter((item) => !isReplaced(item)), ...waiting];
+      return waiting.length > 0;
     },
+    next: (): T | null => queue[0] ?? null,
+    /** 先頭から max 件まで */
+    batch: (max: number): T[] => queue.slice(0, max),
+    /** 結果を書き終えた依頼を外す */
+    settle(item: T): void {
+      done.add(item.request_id);
+      queue = queue.filter((q) => q.request_id !== item.request_id);
+    },
+  };
+}
+
+/** 受け取った返しの並びと、送り終えたもの。同じ返しを 2 回送らない */
+export function createTriageQueue() {
+  const { add, batch, settle } = createRelayQueue<PlacedTriage>();
+  return {
+    add,
+    /** 次に送るもの */
+    next: (): PlacedTriage[] => batch(APPROVAL_TRIAGES_MAX),
+    /** 結果を書き終えた返しを外す */
+    settle: (items: readonly PlacedTriage[]): void => items.forEach(settle),
   };
 }
 
@@ -324,7 +383,7 @@ function unmatchedRelayText(item: PlacedTriage, askLabels: readonly string[] | n
  * サーバーの結果を、コンテナへ書く結果にする。取り下げを受けたら、NDF で取り下げられたかを結果にする。
  * issue は依頼の Issue（`owner/name#番号`。分からなければ null）で、コマンドが捌きの控えに書く。
  * askLabels は依頼の元の質問の選択肢の名前（質問でなければ null）で、取り次ぎの資料が断られたときに使える選択肢を添える。
- * design は設計の承認の差分（設計の承認でなければ null）で、モックのリンクが無くて断られたときに直し方を添える（#1698）
+ * gate は依頼の区分（依頼が分からなければ null）で、要求の承認がモックのリンクが無くて断られたときに直し方を添える（#1698・#2560）
  */
 export async function outcomeOf(
   item: PlacedTriage,
@@ -332,11 +391,11 @@ export async function outcomeOf(
   retract: (questionId: string, reason: string) => Promise<string | null>,
   issue: string | null = null,
   askLabels: readonly string[] | null = null,
-  design: { readonly diff: string | null } | null = null,
+  gate: ApprovalGate | null = null,
 ): Promise<TriageOutcome> {
   if (result === undefined) return { result: "failed", text: "サーバーの応答に結果が無かった" };
   if (result.result === "refused") {
-    const text = result.reason === "item_invalid" ? (unmatchedRelayText(item, askLabels) ?? (item.action === "escalate" && design !== null ? designMockProblem(item.relay, design.diff) : null)) : null;
+    const text = result.reason === "item_invalid" ? (unmatchedRelayText(item, askLabels) ?? (item.action === "escalate" && gate !== null ? mockProblem(gate, item.relay) : null)) : null;
     return text === null ? result : { ...result, text };
   }
   if (item.action !== "withdraw" || result.question_id === null) return { result: "recorded", issue };

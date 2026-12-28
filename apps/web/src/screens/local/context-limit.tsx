@@ -9,7 +9,7 @@ import { movingEntries, queueView, type SessionQueue } from "./queue-view.ts";
 type ContextLimitNoticeProps = {
   session: Pick<ListRow<"local_sessions.list">, "status" | "state">;
   queue: SessionQueue | null;
-  // 画面から始めたセッションの会話。いつも中継（ndf relay）の中で動く
+  // フロントから始めたセッションの会話。いつも中継（ndf relay）の中で動く
   relayed: boolean;
 };
 

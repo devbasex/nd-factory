@@ -37,20 +37,24 @@ export async function readMachine(db: Db, userId: Id<"usr">, machineId: Id<"mch"
   return read.ok ? read.row : null;
 }
 
-// 持ち主の登録を解除していないマシンの行を、強整合ですべて読む。読めない行は見せない（迷うときは見せない）
-export async function readOwnerMachines(db: Db, userId: Id<"usr">): Promise<MachineRow[]> {
+// 持ち主のマシンの行を、登録を解除したものも含めてすべて読む。読めない行は見せない（迷うときは見せない）
+// 強整合で読む。マシンの行は大きいので、短い間隔で読み直す表示だけ、consistent を偽にして結果整合で読む（単位が半分になる）
+export async function readEveryMachine(db: Db, userId: Id<"usr">, consistent = true): Promise<MachineRow[]> {
   const rows: StoredRow[] = [];
   let startKey: StoredRow | null = null;
   do {
-    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: `USER#${userId}` }, sort: { column: "sk", op: "begins_with", value: "MACHINE#" } }, { consistent: true, startKey });
+    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: `USER#${userId}` }, sort: { column: "sk", op: "begins_with", value: "MACHINE#" } }, { consistent, startKey });
     rows.push(...page.items);
     startKey = page.lastKey;
   } while (startKey !== null);
   return rows.flatMap((raw) => {
     const read = readRow(machineCodec, raw);
-    return read.ok && read.row.state !== "deleted" ? [read.row] : [];
+    return read.ok ? [read.row] : [];
   });
 }
+
+// 持ち主の登録を解除していないマシンの行をすべて読む。consistent は readEveryMachine と同じ
+export const readOwnerMachines = async (db: Db, userId: Id<"usr">, consistent = true): Promise<MachineRow[]> => (await readEveryMachine(db, userId, consistent)).filter((row) => row.state !== "deleted");
 
 // 持ち主のマシンの数の行を強整合で読む。無ければ null（最初の登録の前）。読めない行は投げる（数を 0 とみなして上限を抜けない）
 export async function readMachineCount(db: Db, userId: Id<"usr">): Promise<MachineCountRow | null> {
@@ -110,35 +114,45 @@ export async function ownerNameColumn(db: Db, userId: Id<"usr">): Promise<Pick<M
 // 使用するチームか。持ち主がまだ選んでいなければ、どのチームも使用する。席があるかは見ない
 export const teamEnabled = (machine: Pick<MachineRow, "enabled_team_ids">, teamId: string): boolean => machine.enabled_team_ids?.includes(teamId) ?? true;
 
+// 停止したときに、再開用のコピーを作る PC か。持ち主がまだ決めていなければ作る
+export const makesCarries = (machine: Pick<MachineRow, "session_carry">): boolean => machine.session_carry ?? true;
+
 // 使用するチームの設定が、読んだときのままであることの条件。始める操作が、オフにする操作と並んで通らないようにする
 export const teamsUnchanged = (machine: Pick<MachineRow, "enabled_team_ids">): Condition => (machine.enabled_team_ids === undefined ? cond.notExists("enabled_team_ids") : cond.eq("enabled_team_ids", machine.enabled_team_ids));
 
 // 登録の解除の理由の種類（machines.delete の入力の 2 つに、利用者を消したときの owner_deleted を足す）
 export type RemovalKind = NonNullable<MachineRow["removal_kind"]>;
 
-// 値の有無によらず通る条件（接続の行の削除に使う。行が無くても通る）
-const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
+// 値の有無によらず通る条件（接続の行などの削除に使う。行が無くても通る）
+export const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
 // 登録を解除する書き込み: [マシンの行を deleted にする（行の版と、解除していないことを条件にする）, 削除待ちのフラグを作る,
 // 接続の行を消す, 持ち主のマシンの数を 1 引く, 止めたキーの行を作る（止めたか、盗まれた疑いで解除したときだけ）]。1 回のトランザクションで確定する。
 // フラグを作る書き込みと接続の行を消す書き込みを同じトランザクションにするので、フラグが立った後に接続の行が残らない
 export function buildRetire(row: MachineRow, kind: RemovalKind, nowMs: number): readonly TransactItem[] {
-  const at = new Date(nowMs).toISOString();
-  const mark: Omit<PurgeMarkRow, "incarnation" | "schema_version"> = { machine_id: row.machine_id, user_id: row.user_id, deleted_at: at, purge_pending: PURGE_PENDING };
   return [
     {
       table: "local",
       op: "update",
       key: machineKey(row),
       update: [
-        { kind: "set", path: "state", value: "deleted" },
-        { kind: "set", path: "deleted_at", value: at },
-        { kind: "set", path: "removal_kind", value: kind },
+        ...Object.entries(retiredColumns(kind, nowMs)).map(([path, value]): UpdateAction => ({ kind: "set", path, value })),
         { kind: "increment", path: "version", by: 1 },
       ],
       condition: cond.and(cond.exists("pk"), cond.eq("version", row.version), cond.ne("state", "deleted")),
       onConflict: "state_mismatch",
     },
+    ...retireAlso(row, kind, nowMs),
+  ];
+}
+
+/** 登録を解除したマシンの行に書く列。PC が自分で解除するときは、要求の照合の書き込みに重ねる */
+export const retiredColumns = (kind: RemovalKind, nowMs: number) => ({ state: "deleted", deleted_at: new Date(nowMs).toISOString(), removal_kind: kind }) as const;
+
+/** 登録を解除するときに、マシンの行と同じトランザクションで書くもの */
+export function retireAlso(row: MachineRow, kind: RemovalKind, nowMs: number): readonly TransactItem[] {
+  const mark: Omit<PurgeMarkRow, "incarnation" | "schema_version"> = { machine_id: row.machine_id, user_id: row.user_id, deleted_at: new Date(nowMs).toISOString(), purge_pending: PURGE_PENDING };
+  return [
     putIfAbsent({ table: "local", item: rowToCreate(purgeMarkCodec, mark), onConflict: "fail" }),
     { table: "local", op: "delete", key: { pk: `USER#${row.user_id}`, sk: `CONNECTION#${row.machine_id}` }, condition: ANY, onConflict: "fail" },
     // 数の行は、登録したマシンの分があるので 0 より大きい。足りなければ（行が壊れている）確定せず 503 にする
@@ -188,6 +202,8 @@ export type MachineRowPatch = {
   readonly expectState: "pending" | "online";
   // 経路ごとに書く列（状態・最後のハートビートの時刻・要求の数の窓など）
   readonly set?: Readonly<Record<string, unknown>>;
+  // 経路ごとに消す列
+  readonly remove?: readonly string[];
   readonly rotation: TokenRotation;
   // rotation が replace のとき、新しい送った未使用の値の要約値
   readonly newSha256?: string;
@@ -222,12 +238,14 @@ export async function commitMachineRequest(db: Db, row: MachineRow, accept: Mach
   if (patch.advanceNonce) sets["server_nonce"] = accept.nextServerNonce;
   if (patch.rotation !== "keep") sets["token_sha256"] = rotateTokens(row.token_sha256, accept.tokenUse, patch.rotation, patch.newSha256);
   Object.assign(sets, patch.set ?? {});
-  if (!machineRow.safeParse({ ...row, ...sets, version: row.version + 1 }).success) {
+  const removed = patch.remove ?? [];
+  const next = Object.fromEntries(Object.entries({ ...row, ...sets, version: row.version + 1 }).filter(([path]) => !removed.includes(path)));
+  if (!machineRow.safeParse(next).success) {
     log?.warn("マシンの行の形に合わない値を書かない", { machine_id: row.machine_id });
     return "invalid";
   }
   const update: UpdateAction[] = Object.entries(sets).map(([path, value]): UpdateAction => ({ kind: "set", path, value }));
-  update.push({ kind: "increment", path: "version", by: 1 });
+  update.push(...removed.map((path): UpdateAction => ({ kind: "remove", path })), { kind: "increment", path: "version", by: 1 });
   const machine: TransactItem = {
     table: "local",
     op: "update",

@@ -1,0 +1,98 @@
+/* 手元の会話の status。入力欄の下に 1 行で出す。注意と警告は、色のほかに印と言葉でも出す。古い値は全体を弱める */
+.nd-status {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-2);
+  font-size: var(--font-size-note);
+}
+.nd-status-line,
+.nd-status-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+}
+.nd-status-line {
+  min-block-size: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+button.nd-status-line {
+  cursor: pointer;
+}
+.nd-status-item {
+  overflow-wrap: anywhere;
+}
+.nd-status-item + .nd-status-item::before {
+  content: "·" / "";
+  margin-inline-end: var(--space-2);
+}
+/* 閉じている間は、開くと読める項目を隠す */
+.nd-status[data-open="false"] > .nd-status-details {
+  display: none;
+}
+.nd-status[data-stale="true"] {
+  color: var(--color-muted);
+}
+.nd-usage {
+  display: inline-flex;
+  gap: var(--space-1);
+  border-radius: var(--radius-base);
+}
+.nd-usage[data-level="note"] {
+  padding-inline: var(--space-1);
+  background: var(--color-tone-stopped-bg);
+  color: var(--color-tone-stopped-text);
+}
+.nd-usage:is([data-level="warn"], [data-level="reached"]) {
+  padding-inline: var(--space-1);
+  background: var(--color-tone-failed-bg);
+  color: var(--color-tone-failed-text);
+}
+/* 画面の外の単位も描く（content-visibility で省かない）。省くと高さを見積もりで置き、スクロールで画面に入るたびに実の高さへ変わって、
+   中身の高さとスクロールバーが跳ねる。600 の単位で、描く手間はスクロールの間のフレームの落ち方を変えなかった（#1144）。行の仮想化もしない */
+.nd-local-session .nd-chat-flow article {
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+/* 下へ戻るボタンは、固定した領域のすぐ上に浮かべる */
+.nd-chat-jump {
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  /* ボタンが出入りしても、入れ物の上端を動かさない（位置の跳ねに数えられる。#1144） */
+  min-block-size: calc(var(--size-target-min) + var(--space-2));
+  padding-block-end: var(--space-2);
+  pointer-events: none;
+}
+.nd-chat-jump button {
+  pointer-events: auto;
+}
+.nd-chat-newer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+/* 送った文が長くても、下端の固定の領域で会話を隠さない */
+.nd-sent-messages {
+  max-block-size: 25vh;
+  overflow-y: auto;
+}
+.nd-sent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+/* 固定した領域の中にフォーカスがある間は、その側の送りの余白を外す。余白を残すと、1 文字を打つたびに会話が動く */
+:root:root:has(.nd-chat-dock :focus) {
+  scroll-padding-block-end: 0;
+}
+:root:root:has(.nd-local-top :focus) {
+  scroll-padding-block-start: 0;
+}

@@ -1,0 +1,59 @@
+{
+  "local": {
+    "browser": {
+      "asked": "The AI is asking to control Chrome",
+      "elsewhere": "Chrome is connected on another page",
+      "ended": {
+        "lost": "The Chrome connection was lost",
+        "busy": "Another nd-factory page is connected to Chrome. Disconnect on that page, then connect again",
+        "disconnected": "Chrome was disconnected",
+        "idle": "Chrome was disconnected after 15 minutes without activity",
+        "maxDuration": "Chrome was disconnected because 8 hours have passed since it was connected"
+      },
+      "connecting": "Connecting to Chrome",
+      "waiting": "Connecting to Chrome. If the extension window opens, allow access there",
+      "purpose": "Purpose: {{purpose}}",
+      "sites": "Sites: {{origins}}",
+      "power": "On the sites you allow, the AI can do everything you can do while signed in",
+      "details": "Details",
+      "connect": "Connect",
+      "reconnect": "Reconnect",
+      "refuse": "Don't connect",
+      "setup": "Set up the connection",
+      "update": "Update the extension",
+      "failed": "Could not connect to Chrome. Try again",
+      "guideTitle": "Open this conversation in Chrome on your PC, then follow these steps to connect",
+      "guideLast": "Press \"Connect\" shown here",
+      "on": "The AI can control Chrome",
+      "scope": "{{origins}} / {{tabs}} tabs",
+      "tabs": "{{tabs}} tabs",
+      "disconnect": "Disconnect",
+      "disconnectFailed": "Could not disconnect Chrome. Try again",
+      "openPage": "Open in browser",
+      "copyLink": "Copy link",
+      "choices": {
+        "title": "Chrome on another PC",
+        "connect": "Connect {{name}}",
+        "none": "No other Chrome is registered. On the PC you want to use, register it under \"Chrome on your PC\" in your account settings",
+        "closed": "nd-factory is not open. Open nd-factory in Chrome on that PC to select it",
+        "inUse": "In use by another connection. Disconnect it to select this one",
+        "notAllowed": "Site access is not allowed yet. Connect once in Chrome on that PC and allow it to select it",
+        "waiting": "Connecting to {{name}}",
+        "failed": "Could not connect to the Chrome you selected. Select it again"
+      },
+      "developer": {
+        "tag": "Developer mode",
+        "agent": "AI action in developer mode",
+        "connected": "While connected in developer mode",
+        "ended": "This was a developer mode connection. Any token the AI took from a page still works after you disconnect. If anything looks suspicious, sign out"
+      },
+      "page": {
+        "session": "Session: {{name}}",
+        "noName": "Unnamed session",
+        "noRequest": "Waiting for the AI to ask to control Chrome",
+        "keepOpen": "Keep this tab open so the AI can keep working",
+        "guideTitle": "Follow these steps in Chrome on this PC to connect"
+      }
+    }
+  }
+}

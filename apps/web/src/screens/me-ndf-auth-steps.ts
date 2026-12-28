@@ -17,7 +17,7 @@ export const connected = ({ machine }: Pick<MachineAuths, "machine">): boolean =
 const has = (value: NdfAuths, state: "ready" | "relogin", { kind, name }: AuthTarget): boolean => value.statuses.some((s) => s.kind === kind && s.name === name && s.state === state);
 const claudeNames = (value: NdfAuths, state: "ready" | "relogin"): string[] => value.statuses.flatMap((s) => (s.kind === "claude" && s.state === state && s.name !== null ? [s.name] : []));
 
-/** ログインで登録する Claude アカウントの名前。API キーは画面からログインしないので、ほかの PC にあっても求めない（#1238） */
+/** ログインで登録する Claude アカウントの名前。API キーはフロントからログインしないので、ほかの PC にあっても求めない（#1238） */
 const loginNames = (value: NdfAuths): string[] => value.statuses.flatMap((s) => (s.kind === "claude" && s.state === "ready" && s.name !== null && s.account?.kind !== "api_key" ? [s.name] : []));
 
 /** 進んでいる Claude アカウントのログインの名前 */
@@ -33,7 +33,7 @@ export function accountToAdd(own: NdfAuths, name: string): MissingAuth[] {
   return has(own, "ready", target) || isUnused(own, target) ? [] : [{ ...target, relogin: false }];
 }
 
-/** 足りない認証に、この画面で始めたが済んでいない Claude アカウントを足す。どの PC にもまだ無い名前は、失敗すると足りない認証から消えるため（#927） */
+/** 足りない認証に、このページで始めたが済んでいない Claude アカウントを足す。どの PC にもまだ無い名前は、失敗すると足りない認証から消えるため（#927） */
 export function withTried(missing: readonly MissingAuth[], own: NdfAuths, tried: readonly AuthTarget[]): readonly MissingAuth[] {
   const names = new Set(tried.flatMap((login) => (login.kind === "claude" && login.name !== null && !missing.some((auth) => matchesTarget(auth, login)) ? [login.name] : [])));
   return names.size === 0 ? missing : [...missing, ...[...names].flatMap((name) => accountToAdd(own, name))];
@@ -61,7 +61,7 @@ export function missingAuths(own: NdfAuths, others: readonly NdfAuths[]): Missin
 /** 名前の決まっていない Claude アカウントには、どの名前のログインも当たる */
 export const matchesTarget = (target: AuthTarget, login: AuthTarget): boolean => target.kind === login.kind && (target.name === null || target.name === login.name);
 
-/** 画面を開いている間だけの進み。読み直すと消え、足りない認証とログインから決め直す */
+/** ページを開いている間だけの進み。読み直すと消え、足りない認証とログインから決め直す */
 export type SetupRun = {
   // 次を自動で始めるか。「続けて許可」を押すか、進んでいるログインを見つけると真になる
   running: boolean;

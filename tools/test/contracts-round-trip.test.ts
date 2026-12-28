@@ -108,6 +108,7 @@ const NON_OPERATION_ROUTES: readonly NonOperationRoute[] = [
   { receiver: "mcp", route: "GET /mcp", why: "readMcpCall が 405 を返す（経路が無いと API Gateway が 404 を返し、Lambda に届かない）" },
   { receiver: "mcp", route: "DELETE /mcp", why: "readMcpCall が 405 を返す（経路が無いと API Gateway が 404 を返し、Lambda に届かない）" },
   { receiver: "github", route: "POST /v1/github/webhooks", why: "GitHub の Webhook の受け口（docs/nd-factory/detail/api.md の「ほかに足すもの」）" },
+  { receiver: "version", route: "GET /version", why: "動いている API のバージョンを読む経路（docs/nd-factory/detail/api.md の「応答に載せるバージョン」）" },
 ];
 
 /**
@@ -147,10 +148,15 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machines.list",
   "machines.create",
   "machines.delete",
+  "machine_detaches.create",
   "machine_teams.update",
   "machine_concurrency.update",
   "machine_runtime.update",
   "machine_auto_update.update",
+  "machine_session_carry.update",
+  "machine_stops.create",
+  "machine_starts.create",
+  "machine_storage_alerts.acknowledge",
   "machine_downloads.list",
   "machine_registrations.confirm_code",
   "machine_registrations.create",
@@ -169,11 +175,18 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_containers.stop",
   "session_containers.resume",
   "session_containers.restart",
+  "session_containers.pause",
+  "session_containers.unpause",
   "session_containers.delete",
   "session_runs.continue",
   "session_runs.dismiss",
   "session_queue_items.dismiss",
   "session_queue_order.update",
+  "acceptance_tests.list",
+  "acceptance_tests.start",
+  "session_own_issues.get",
+  "session_queue_issues.add",
+  "session_context_extensions.answer",
   "run_talk_messages.list",
   "session_containers.rename",
   "consultations.create",
@@ -183,6 +196,24 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_editors.open",
   "session_editors.close",
   "session_editors.extend",
+  "session_terminals.open",
+  "session_terminals.close",
+  "local_envs.list",
+  "local_envs.open",
+  "local_envs.start",
+  "local_envs.stop",
+  "local_envs.remove",
+  "browser_connections.list",
+  "browser_connections.get_session",
+  "browser_connections.open",
+  "browser_connections.choose",
+  "browser_connections.extend",
+  "browser_connections.close",
+  "github_requests.list",
+  "github_requests.answer",
+  "github_requests.dismiss",
+  "session_messages.list",
+  "session_messages.dismiss",
   "ndf_auths.get",
   "ndf_auths.delete",
   "ndf_auths.update",
@@ -196,10 +227,17 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "ndf_setting_changes.create",
   "ndf_setting_changes.withdraw",
   "ndf_setting_pulls.create",
+  "sub_patrols.get",
+  "sub_patrols.update",
   "secret_scans.list",
   "secret_scans.create",
   "secret_transfers.list",
   "secret_transfers.create",
+  "secret_checks.list",
+  "secret_checks.create",
+  "setting_plans.list",
+  "setting_plans.apply",
+  "setting_plans.import",
 ];
 
 /** #5 と #285 が api-fn へつなぐ受け口 user の 17 の操作（プロジェクト・GitHub App の導入・リポジトリ・割り当てを移す・プロジェクトを永久にアーカイブする）。スタックの PROJECT_OPERATIONS と同じ集まり */
@@ -232,16 +270,22 @@ const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_ta
 const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list"];
 /** 許可されたドメインの 3 つの操作（#770） */
 const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
-/** Issue の候補・文書ビューア・ndf-home のリポジトリ・共有文書の置き場・クラウドの連携の 10 の操作。スタックの PROJECT_OPERATIONS の残りと同じ集まり */
-const PROJECT_REST_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.search", "documents.history", "ndf_homes.list", "work_repositories.create", "shared_document_places.update", "cloud_federations.update", "themes.list", "themes.get"];
+/** 手元の Chrome の登録の 4 つの操作（#2206） */
+const LOCAL_BROWSER_OPERATIONS = ["local_browsers.list", "local_browsers.create", "local_browsers.update", "local_browsers.report", "local_browsers.delete"];
+/** 入れたプラグインの選択の 4 つの操作（#2968） */
+const PLUGIN_OPERATIONS = ["plugin_catalog.get", "plugins.list", "plugins.create", "plugins.update", "plugins.delete"];
+/** フィーチャートグルの読み出し（#1750）と SaaS 管理の操作（#1751） */
+const FEATURE_FLAG_OPERATIONS = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_developer_modes.list", "saas_developer_modes.update", "saas_audit_records.list", "saas_feature_usage.get"];
+/** Issue の候補・文書ビューア・ndf-home のリポジトリ・共有文書の置き場・クラウドの連携・設定の控えとの差分・止めた控えの選び方の 17 の操作。スタックの PROJECT_OPERATIONS の残りと同じ集まり */
+const PROJECT_REST_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.image", "documents.search", "documents.history", "ndf_homes.list", "work_repositories.create", "work_repositories.update", "work_repositories.delete", "shared_document_places.update", "cloud_federations.update", "themes.list", "themes.get", "settings_backups.get", "settings_backups.complete_import", "settings_backups.overwrite"];
 
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   {
     kind: "endpoint",
     endpoint: "user",
-    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...PROJECT_REST_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS],
+    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...PROJECT_REST_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...PLUGIN_OPERATIONS, ...SECRET_OPERATIONS, ...FEATURE_FLAG_OPERATIONS],
     until: "残りの操作の課題",
-    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#721 は文書の読み出し・検索・設定の 4 の操作を、#6 は Issue の候補の操作を、#286 と #606 は通知と通知先の 7 の操作を、#770 は許可されたドメインの 3 の操作を、#754 はシークレットの 4 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
+    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#721 は文書の読み出し・検索・設定の 4 の操作を、#6 は Issue の候補の操作を、#286 と #606 は通知と通知先の 7 の操作を、#770 は許可されたドメインの 3 の操作を、#2206 は手元の Chrome の登録の 4 の操作を、#754 はシークレットの 4 の操作を、#1750 はフィーチャートグルの読み出しを、#1751 は SaaS 管理の 6 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
   },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）。#4 が api-fn を反映し、F1〜F3 の MCP の道具を出す" },
   { kind: "receiver", receiver: "github", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
@@ -250,13 +294,48 @@ const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
 // ---- 照らしの関数（作り物の入力を渡せる純粋な関数） ----
 
 /** JSON Schema の検証の関数（ajv の draft 2020-12）。日時やメールの形は ajv-formats で照らす */
-const AJV = new Ajv2020({ strict: true, strictTypes: false });
-// ajv-formats は CommonJS の書き出しで、NodeNext の型では既定の書き出しの .default が関数になる
-addFormats.default(AJV);
+type Validator = (value: unknown) => boolean;
 
-function jsonValidator(schema: JsonSchema): (value: unknown) => boolean {
+function newAjv(): Ajv2020 {
+  const ajv = new Ajv2020({ strict: true, strictTypes: false });
+  // ajv-formats は CommonJS の書き出しで、NodeNext の型では既定の書き出しの .default が関数になる
+  addFormats.default(ajv);
+  return ajv;
+}
+
+const AJV = newAjv();
+
+function jsonValidator(schema: JsonSchema): Validator {
   const validate = AJV.compile(schema);
   return (value) => validate(value) === true;
+}
+
+/**
+ * 共通の形（`defs`）を指す形の検証の関数を作る。`refPrefix` は、共通の形を指す参照の頭。
+ * 共通の形の全体を読むのは重いので 1 回だけ読み、同じ形の検証の関数も使い回す（形ごとに読み直すと、操作の数の 2 乗の時間が掛かる）
+ */
+function validatorsWith(defs: Record<string, JsonSchema>, refPrefix = "#/$defs/"): (schema: JsonSchema) => Validator {
+  const ajv = newAjv();
+  const rebase = (text: string, to: string): JsonSchema => JSON.parse(text.replaceAll(`"${refPrefix}`, `"${to}`)) as JsonSchema;
+  ajv.addSchema({ $defs: rebase(JSON.stringify(defs), "#/$defs/") }, "shared");
+  const known = new Map<string, Validator>();
+  return (schema) => {
+    const text = JSON.stringify(schema);
+    let validator = known.get(text);
+    if (validator === undefined) {
+      const validate = ajv.compile(rebase(text, "shared#/$defs/"));
+      validator = (value) => validate(value) === true;
+      known.set(text, validator);
+    }
+    return validator;
+  };
+}
+
+/** 生成物の JSON Schema と OpenAPI の形から検証の関数を作るもの */
+type GeneratedValidators = Record<"jsonSchema" | "openapi", (schema: JsonSchema) => Validator>;
+
+function validatorsOf(generated: GeneratedView): GeneratedValidators {
+  return { jsonSchema: validatorsWith(generated.jsonSchema.$defs), openapi: validatorsWith(generated.openapi.components.schemas, "#/components/schemas/") };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -300,12 +379,6 @@ function mutate(value: unknown): Mutation[] {
   return out;
 }
 
-/** OpenAPI の `#/components/schemas/` の参照を、同じ形を `$defs` に置いた JSON Schema の参照へ書き換える */
-function openApiSchema(schema: JsonSchema, components: Record<string, JsonSchema>): JsonSchema {
-  const rewrite = (v: unknown): JsonSchema => JSON.parse(JSON.stringify(v).replaceAll('"#/components/schemas/', '"#/$defs/')) as JsonSchema;
-  return { ...rewrite(schema), $defs: rewrite(components) };
-}
-
 function defKey(name: string, part: Part): string {
   return `${name}.${part}`;
 }
@@ -334,22 +407,21 @@ function bodySchema(body: JsonBody): JsonSchema {
  * 包みが受けた要素を dispatch と同じ要素の zod で検証する。MCP の入力の形は配列の包みと件数だけを持ち、要素の検査は dispatch が担う）。
  * 結果の関数は OpenAPI と MCP の出力で配列に包む。OpenAPI の形は受け口 user の操作だけ、MCP の形は人だけでない受け口 user の操作だけが持つ
  */
-function representationsOf(op: OperationView, shapes: OperationShapes, generated: GeneratedView): Representation[] {
+function representationsOf(op: OperationView, shapes: OperationShapes, generated: GeneratedView, validators: GeneratedValidators): Representation[] {
   const reps: Representation[] = [];
   const openapi = hasOpenApi(op) ? openApiOf(op, generated) : undefined;
   if (hasOpenApi(op) && openapi === undefined) throw new Error(`OpenAPI に ${op.method} ${op.route} が無い`);
   const tool = hasMcp(op) ? generated.mcpTools.find((t) => t.name === op.name) : undefined;
   if (hasMcp(op) && tool === undefined) throw new Error("MCP の道具が無い");
-  const { schemas } = generated.openapi.components;
   for (const part of PARTS) {
     const key = defKey(op.name, part);
     if (generated.jsonSchema.$defs[key] === undefined) throw new Error(`JSON Schema に ${key} が無い`);
     const zodSchema = shapes[part];
     const byZod = (v: unknown) => zodSchema.safeParse(v).success;
     reps.push({ form: "zod", part, accepts: byZod });
-    reps.push({ form: "json-schema", part, accepts: jsonValidator({ $ref: `#/$defs/${key}`, $defs: generated.jsonSchema.$defs }) });
+    reps.push({ form: "json-schema", part, accepts: validators.jsonSchema({ $ref: `#/$defs/${key}` }) });
     if (openapi !== undefined) {
-      const api = jsonValidator(openApiSchema(bodySchema(part === "item" ? openapi.requestBody : openapi.responses["200"]), schemas));
+      const api = validators.openapi(bodySchema(part === "item" ? openapi.requestBody : openapi.responses["200"]));
       reps.push({ form: "openapi", part, accepts: (v) => api([v]) });
     }
     if (tool === undefined) continue;
@@ -382,11 +454,11 @@ function agreementIssues(label: string, reps: readonly Representation[], example
  * 基準を生成物に置かないので、どちらかの形から上限が欠けても上限ちょうどと上限超過を並べて食い違いを見つける（人だけの操作の OpenAPI も照らす）。
  * 要素は通る見本だけを並べ、件数と包みの形だけを違える。MCP の包みは `items` の無い入力と、`items` が配列でない入力を拒む
  */
-function requestCountIssues(op: OperationView, generated: GeneratedView, element: unknown): string[] {
+function requestCountIssues(op: OperationView, generated: GeneratedView, validators: GeneratedValidators, element: unknown): string[] {
   const openapi = openApiOf(op, generated);
   if (openapi === undefined) return [];
   const tool = hasMcp(op) ? generated.mcpTools.find((t) => t.name === op.name) : undefined;
-  const api = jsonValidator(openApiSchema(bodySchema(openapi.requestBody), generated.openapi.components.schemas));
+  const api = validators.openapi(bodySchema(openapi.requestBody));
   const wrapper = tool === undefined ? undefined : jsonValidator(tool.inputSchema);
   const forms: { form: Form; accepts: (items: unknown[]) => boolean }[] = [
     { form: "openapi", accepts: api },
@@ -412,13 +484,14 @@ function requestCountIssues(op: OperationView, generated: GeneratedView, element
  * 要素の検査を通る見本で MCP の道具の入力の包みも照らす。形が未定の操作は飛ばす
  */
 function roundTripIssues(ops: readonly OperationView[], generated: GeneratedView): string[] {
+  const validators = validatorsOf(generated);
   const issues: string[] = [];
   for (const op of ops) {
     const { shapes } = op;
     if (shapes === null) continue;
     let reps: Representation[];
     try {
-      reps = representationsOf(op, shapes, generated);
+      reps = representationsOf(op, shapes, generated, validators);
     } catch (e) {
       issues.push(`${op.name}: ${e instanceof Error ? e.message : String(e)}`);
       continue;
@@ -433,7 +506,7 @@ function roundTripIssues(ops: readonly OperationView[], generated: GeneratedView
     }
     // 要求の件数の境目は、要素の検査を通る見本だけを並べて照らす（見本を拒む形は上で当たりにしている）
     const valid = shapes.examples.item.find((e) => shapes.item.safeParse(e).success);
-    if (hasOpenApi(op) && valid !== undefined) issues.push(...requestCountIssues(op, generated, valid));
+    if (hasOpenApi(op) && valid !== undefined) issues.push(...requestCountIssues(op, generated, validators, valid));
   }
   return issues;
 }
@@ -527,8 +600,7 @@ function arrayShapeIssues(ops: readonly OperationView[], generated: GeneratedVie
 /** UTC の日時だけを通す形か。時刻帯の無い日時と UTC でない時刻帯の日時を拒み、UTC の日時を通す */
 const UTC_SAMPLES = { accept: "2026-01-02T03:04:05Z", reject: ["2026-01-02T03:04:05", "2026-01-02T03:04:05+09:00"] } as const;
 
-function isUtcDateTime(schema: JsonSchema, defs: Record<string, JsonSchema>): boolean {
-  const validate = jsonValidator({ ...schema, $defs: defs });
+function isUtcDateTime(validate: Validator): boolean {
   return validate(UTC_SAMPLES.accept) && UTC_SAMPLES.reject.every((v) => !validate(v));
 }
 
@@ -562,12 +634,13 @@ function walkObjects(schema: JsonSchema, path: string, visit: (schema: JsonSchem
 function timeAndMoneyIssues(generated: GeneratedView): string[] {
   const issues: string[] = [];
   const defs = generated.jsonSchema.$defs;
+  const validatorOf = validatorsWith(defs);
   for (const [name, schema] of Object.entries(defs)) {
     walkObjects(schema, name, (obj, path) => {
       const properties = asSchema(obj.properties) ?? {};
       for (const [key, sub] of Object.entries(properties)) {
         const child = asSchema(sub);
-        if (key.endsWith("_at") && child !== undefined && !isUtcDateTime(child, defs)) issues.push(`${path}.${key}: UTC の日時の形でない`);
+        if (key.endsWith("_at") && child !== undefined && !isUtcDateTime(validatorOf(child))) issues.push(`${path}.${key}: UTC の日時の形でない`);
       }
       const required = Array.isArray(obj.required) ? (obj.required as unknown[]) : [];
       if (Object.hasOwn(properties, "amount_minor") && !required.includes("currency")) {
@@ -1098,6 +1171,7 @@ const FAKE_EXCLUSIONS: readonly RouteExclusion[] = [
   { kind: "endpoint", endpoint: "machine", until: "#4", why: "作り物の受け口" },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "作り物の操作でない受け口" },
   { kind: "receiver", receiver: "github", until: "#4", why: "作り物の操作でない受け口" },
+  { kind: "receiver", receiver: "version", until: "#4", why: "作り物の操作でない受け口" },
 ];
 
 /** 作り物の除外の表の受け口 user の行に、反映済みの操作を持たせる */
@@ -1151,7 +1225,7 @@ describe("照らすこと 1: 見本と変形を 4 つの形で検証し、通る
     const generated = fakeGenerated(ops);
     const forms = (name: string) => {
       const op = find(ops, name);
-      return [...new Set(representationsOf(op, shapesOf(op), generated).map((r) => r.form))];
+      return [...new Set(representationsOf(op, shapesOf(op), generated, validatorsOf(generated)).map((r) => r.form))];
     };
     expect(forms("teams.list")).toEqual(["zod", "json-schema", "openapi", "mcp"]);
     expect(forms("teams.delete")).toEqual(["zod", "json-schema", "openapi"]);
@@ -1677,11 +1751,16 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
     const outDir = mkdtempSync(join(tmpdir(), "nd-cdk-out-"));
     temps.push(webDist, outDir);
     writeFileSync(join(webDist, "index.html"), "<!doctype html><title>test</title>\n");
-    // エディターのページ（スタックがエディターの置き場へ載せる）
-    mkdirSync(join(webDist, "editor"));
-    writeFileSync(join(webDist, "editor", "index.html"), "<!doctype html><title>editor</title>\n");
     // 束ねた nd ランタイムの代わり（スタックが合成のときに読んで、1 行目のバージョンと SHA-256 を求める）
     writeFileSync(join(webDist, "nd-runtime.mjs"), "// nd-runtime 2026.1216.2230\nexport const main = () => 0;\n");
+    // 束ねるときに隣へ書く登録のスクリプトの代わり（スタックが配布物と一緒に置く）
+    writeFileSync(join(webDist, "nd-runtime-container.mjs"), "// nd-runtime-container 2026.1216.2231 protocol 1\nexport const main = () => 0;\n");
+    // 組み立てのときに隣へ置く、NDF の記録の形の番号の代わり（スタックが合成のときに読んで、Release Manifest の data に取り込む）
+    writeFileSync(join(webDist, "ndf-record-format.json"), JSON.stringify({ summary: "作り物", writes: 1, reads: { from: 1, to: 1 } }));
+    // フロントのビルドが書く、Chrome の拡張機能のバージョンの代わり
+    mkdirSync(join(webDist, "downloads"));
+    writeFileSync(join(webDist, "downloads", "nd-browser-extension.json"), JSON.stringify({ version: "2026.1216.952.41234" }));
+    writeFileSync(join(webDist, "nd-setup.sh"), "#!/bin/sh\n# 作り物の nd-setup.sh\n");
     synthRoutes = synthesize(webDist, outDir);
   }, SYNTH_TIMEOUT);
 

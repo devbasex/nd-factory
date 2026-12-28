@@ -2,6 +2,37 @@
   "$schema": "https://raw.githubusercontent.com/devbasex/ai-plugins/main/plugins/ndf/skills/development-workflow/schemas/project.schema.json",
   "version": 1,
   "phase": "initial",
+  "workflow": {
+    "assembled_docs": "untracked",
+    "doc_patrol": { "catalog": "docs/nd-factory/help.json" },
+    "health": {
+      "items": {
+        "unused-features": { "file": ".ndf/unused-features.json" }
+      }
+    },
+    "regenerate": [
+      {
+        "paths": ["package-lock.json"],
+        "command": "npm install --package-lock-only"
+      },
+      {
+        "paths": [
+          "packages/contracts/generated/**",
+          "packages/contracts/src/feature-flags.generated.ts",
+          "packages/contracts/src/operations/machine-endpoint.generated.ts",
+          "apps/api/src/modules/local/parts.generated.ts",
+          "apps/nd-runtime/session/session.sh",
+          "packages/contracts/schema/settings.schema.json",
+          "packages/contracts/schema/approval-evidence.schema.json",
+          "infra/settings.example.json",
+          "apps/web/src/ui/tokens.generated.css",
+          "apps/web/src/routes/route-operations.generated.ts",
+          "apps/web/src/i18n/messages.generated.ts"
+        ],
+        "command": "npm run generate"
+      }
+    ]
+  },
   "test": {
     "strategy": "local-full",
     "suites": [
@@ -16,6 +47,7 @@
           "apps/api",
           "apps/web/src",
           "apps/web/test",
+          "apps/browser-extension",
           "infra",
           "tools",
           "vitest.config.ts",
@@ -83,6 +115,28 @@
         ]
       },
       {
+        "name": "ci-rules",
+        "runner": "vitest",
+        "kind": "lint",
+        "command": "npx vitest run tools/test/ci-definition.test.ts tools/test/e2e-scope.test.ts tools/test/ci-schedule.test.ts",
+        "needs": [],
+        "paths": [],
+        "ci_jobs": [
+          ".github/workflows/ci.yml#check"
+        ]
+      },
+      {
+        "name": "wording-rules",
+        "runner": "vitest",
+        "kind": "lint",
+        "command": "npx vitest run apps/nd-runtime/test/wording.test.ts apps/web/test/i18n.test.ts",
+        "needs": [],
+        "paths": [],
+        "ci_jobs": [
+          ".github/workflows/ci.yml#check"
+        ]
+      },
+      {
         "name": "knip",
         "runner": "knip",
         "kind": "lint",
@@ -100,6 +154,7 @@
         "needs": [],
         "paths": [
           "apps/web",
+          "apps/browser-extension",
           "packages/contracts"
         ],
         "ci_jobs": [
@@ -132,15 +187,15 @@
   },
   "branch_strategy": {
     "kind": "custom",
-    "release_strategy": "merge_base_branch",
+    "release_strategy": "trunk",
     "branches": {
       "production": "main",
-      "base": "develop"
+      "base": "main"
     },
     "sprint": {
-      "start": "base",
+      "start": "production",
       "integrate": "check",
-      "doc_prs": "base"
+      "doc_prs": "sprint"
     },
     "release": {
       "form": "service",
@@ -148,21 +203,23 @@
         "kind": "none"
       },
       "version_form": "datetime",
-      "tag": null,
-      "github_release": false,
+      "tag": "{version}",
+      "github_release": true,
+      "ci": { "workflow": "ci.yml", "checks": ["leak-check-push"] },
       "cd": null,
       "deliveries": [
         {
-          "target": "本番のリリース（main へのマージ。本番の環境ができるまで反映先は無い）",
-          "kind": "auto",
-          "trigger": "develop から main への Pull Request のマージを本番のリリースとする。本番の環境ができるまで、実際に反映される先は無い。反映のパイプラインの起点を develop へ切り替えるまでは、main への push でパイプラインが起動する（反映の段への遷移は止めてある）。この行は main へのマージの前にリリース承認ゲートを通すために置くので、消さず、手で反映の行にしない",
+          "target": "本番のリリース（GitHub Release のタグ。本番の環境ができるまで反映先は無い）",
+          "kind": "manual",
+          "trigger": "リリース承認ゲートの承認の後に ndf run --release が作るタグと GitHub Release。本番の環境ができるまで、届く先は自分で設置する人だけである",
           "channel": "production",
-          "versioned": false
+          "versioned": false,
+          "manual_reason": "main へのマージでは届かず、承認の後のタグで届くため"
         },
         {
           "target": "検証環境のアプリのスタック（反映のパイプライン）",
           "kind": "auto",
-          "trigger": "反映のパイプラインの起点を develop へ切り替えた後は、develop への push で準備から反映まで進む。パイプラインの個々の実行は承認を待たず、develop へのマージはリリースの承認を取らない。切り替えて反映を再開するまでは反映されない",
+          "trigger": "main への push で、反映のパイプラインが準備から反映まで進む。パイプラインの個々の実行は承認を待たず、main へのマージはリリースの承認を取らない",
           "channel": "base",
           "versioned": false
         },
@@ -184,6 +241,20 @@
         }
       ]
     },
+    "deploy_environments": [
+      {
+        "name": "staging",
+        "role": "verify",
+        "channel": "base",
+        "approval": false
+      },
+      {
+        "name": "production",
+        "role": "production",
+        "channel": "production",
+        "approval": true
+      }
+    ],
     "channels": [
       {
         "name": "stable",

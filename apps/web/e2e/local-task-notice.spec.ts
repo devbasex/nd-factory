@@ -51,7 +51,7 @@ test("裏の作業の行は 1 行で出て、報告は押すと開く。明暗�
   await notices.last().getByRole("button", { name: "バックグラウンドの作業が終わりました" }).click();
   await expect(notices.last().getByRole("heading", { name: "見本の報告" })).toBeVisible();
   // 開いた中身の末尾が下の入力欄に重ならないよう、末尾へ送ってから測る。離れている間だけ浮く「最新の発言へ」も消える
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.evaluate(() => (document.querySelector(".nd-panels .nd-body") ?? window).scrollTo(0, (document.querySelector(".nd-panels .nd-body") ?? document.documentElement).scrollHeight));
   await expect(page.getByRole("button", { name: "最新の発言へ" })).toHaveCount(0);
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });

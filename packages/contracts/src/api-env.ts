@@ -6,7 +6,7 @@ export const API_ENV_NAMES = Object.freeze({
   appClientId: "COGNITO_APP_CLIENT_ID",
   authorizeUrl: "COGNITO_AUTHORIZE_URL",
   tokenUrl: "COGNITO_TOKEN_URL",
-  // 画面の URL。マシンの API の関数（共有文書の置き場）と、通知を送る関数も読む
+  // フロントの URL。マシンの API の関数（共有文書の置き場）と、通知を送る関数も読む
   webOrigin: "WEB_ORIGIN",
   idpNames: "IDP_NAMES",
   enabledIdps: "ENABLED_IDPS",
@@ -23,23 +23,39 @@ export const API_ENV_NAMES = Object.freeze({
   vapidPrivateKeyId: "VAPID_PRIVATE_KEY_ID",
   // シークレットの値を暗号化する KMS の鍵の ID
   secretsKeyId: "SECRETS_KEY_ID",
+  // コネクタの相手の token を暗号化する KMS の鍵の ID。コネクタの中継の関数だけが読む
+  connectorsKeyId: "CONNECTORS_KEY_ID",
+  // コネクタの中継の関数の URL。マシンの API の関数だけが読み、コネクタの証明に添えて nd ランタイムへ渡す
+  connectorRelayUrl: "CONNECTOR_RELAY_URL",
   // 会話の文に添える画像の一時置き場のバケットの名前。マシンの API の関数も読む
   inputImagesBucket: "INPUT_IMAGES_BUCKET",
+  // 再開用のコピーの置き場のバケットの名前（docs/nd-factory/session-move.md の「置き場と消える時」）。api-fn・マシンの API の関数・定期ジョブの関数が読む
+  sessionCarriesBucket: "SESSION_CARRIES_BUCKET",
   // 配布キーの切り替えの宣言を置くバケットの名前（反映のパイプラインがある設置だけが持つ）。マシンの API の関数だけが読む。
   // 置く所は RESPONSE_CHAIN_OBJECT_KEY（docs/nd-factory/detail/machine-security.md の「配布キーを替える」）
   responseChainBucket: "RESPONSE_CHAIN_BUCKET",
+  // フロントの置き場のバケットの名前。古い版のファイルを消す関数だけが読む
+  webBucket: "WEB_BUCKET",
   // サービスのバージョンとコミットの番号。応答のヘッダで返す
   serviceVersion: "SERVICE_VERSION",
-  // セッションのエディターの接続チケットの表の名前とエディターのオリジン。中継の関数・api-fn・マシンの API の関数・定期ジョブの関数が読む
+  // セッションのエディターの接続チケットの表の名前。中継の関数・api-fn・マシンの API の関数・定期ジョブの関数が読む
   editorTable: "EDITOR_TABLE",
-  editorOrigin: "EDITOR_ORIGIN",
   // 中継の WebSocket の URL（wss://）と、接続の管理の端点（https://）。中継の関数は要求から組むので持たない
   editorRelayUrl: "EDITOR_RELAY_URL",
   editorRelayEndpoint: "EDITOR_RELAY_ENDPOINT",
   // 人の確定の段階（ai か human）。アプリのスタックが設定から決めて入れ、反映の直前の検査（infra/lib/assembly-check.ts）が同じ名前で照らす。
   // 無いか値が違えば human とみなす（docs/nd-factory/detail/api.md の「人の確定の段階」）
   confirmationStage: "ND_CONFIRMATION_STAGE",
+  // 環境の種類（設定のファイルの environment_kind を書いた設置だけが持つ）。SaaS 管理ページに出す
+  environmentKind: "ND_ENVIRONMENT_KIND",
+  // 今の stable が読めるデータの形の番号の上限（Release Manifest の data.reads.to）。反映のパイプラインがある設置だけが持ち、stable が無い間は空。
+  // packages/core/src/stable-reads.ts が読む
+  stableDataReadsTo: "STABLE_DATA_READS_TO",
 } as const);
+
+// 動いている API のバージョンだけを返す、認証の無い GET の経路。中身は持たず、応答のヘッダー nd-service-version で返す。
+// NDF の設定 verify.arrival（.ndf/settings.json）が、変更が検証環境に届いたかを見るために読む
+export const SERVICE_VERSION_PATH = "/version";
 
 // 応答キーの証明と配布キーの切り替えの宣言（パラメーター ResponseKeyChain の値そのもの）を、アプリのスタックが置くオブジェクトのキー。
 // マシンの API の関数は、ここから宣言を読む。宣言は公開してよい（公開鍵のフィンガープリントと署名だけ）ので、配信の /downloads/ の下に置く

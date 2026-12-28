@@ -1,0 +1,273 @@
+import { Writable } from "node:stream";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { connectorConnectionKey, type ConnectorConnectionRow, connectorValueCodec, type ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
+import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
+import type { Db } from "@nd-factory/core/db";
+import { createLogger } from "@nd-factory/core/log";
+import type { LambdaFunctionURLEvent } from "aws-lambda";
+import { describe, expect, it, vi } from "vitest";
+import { CONNECTOR_FN_GRANTS } from "../../../packages/contracts/test/fixtures/machine-tables.ts";
+import { grantedDb } from "../../../packages/core/test/fakes/granted-db.ts";
+import { createConnectorCipher } from "../src/modules/connectors/cipher.ts";
+import { FLAG_CACHE_MS, featureFlagsOf } from "../src/modules/saas/flags.ts";
+import { AT, base, CNN, fakeKms, fakeNotion, MCP_URL, nextTurn, setup, STORED, textsOf } from "./modules/connector-harness.ts";
+import { OWNER, PRJ, SES } from "./modules/world.ts";
+
+// コネクタの中継の起点を通した結合テスト（docs/nd-factory/connectors.md の「コネクタの中継」「コネクタの証明」）。証明の発行・表・トグル・
+// 操作の記録は本物の部品で、偽にするのは表の中身・KMS・相手の MCP サーバー・Lambda の実行環境だけである
+
+// Lambda の実行環境だけが持つ口。起点を読み込む前に置く
+vi.hoisted(() => {
+  Object.assign(globalThis, { awslambda: { streamifyResponse: (handler: unknown) => handler } });
+});
+const { createConnectorHandler } = await import("../src/entries/connector-fn.ts");
+
+const SETTINGS_URL = "https://nd.example.com/me?item=connectors";
+const URL_HOST = "relay.example.com";
+const TOKENS = { access_token: "peer-access-0", refresh_token: "peer-refresh-0" };
+
+type Options = { readonly connection?: Partial<ConnectorConnectionRow>; readonly expiresInMs?: number; readonly on?: readonly string[] };
+
+async function world({ connection = {}, expiresInMs = 3_600_000, on }: Options = {}) {
+  const t = await setup(on === undefined ? {} : { on });
+  const { table, userDb, deps } = t.e;
+  const clock = deps.clock;
+  const later = (ms: number) => new Date(clock.epochMs() + ms).toISOString();
+  const connect = (over: Partial<ConnectorConnectionRow> = {}) => t.connection({ tools: STORED, tools_read_at: later(0), ...over });
+  connect(connection);
+  const cipher = createConnectorCipher("acme-key", fakeKms());
+  const ref = { holder_id: OWNER, target_id: CNN } as const;
+  table.seed("connectors", writeRow(connectorValueCodec, { ...base, ...ref, ciphertext: await cipher.seal(TOKENS, { ...ref, connector: "notion" }), token_expires_at: later(expiresInMs), updated_at: AT } as ConnectorValueRow));
+
+  const { upstream, fetch } = fakeNotion(TOKENS);
+  const lines: string[] = [];
+  const log = (requestId: string) => createLogger({ request_id: requestId, fn: "connector-fn", endpoint: "mcp" }, (line) => lines.push(line));
+  // テストが表の失敗を差し込む口
+  // スタックが許す操作の外は拒む
+  const allowed = grantedDb(userDb, CONNECTOR_FN_GRANTS);
+  const faults: { transactWrite?: Db["transactWrite"]; get?: Db["get"] } = {};
+  const db: Db = { ...allowed, get: (...args) => (faults.get ?? allowed.get)(...args), transactWrite: (...args) => (faults.transactWrite ?? allowed.transactWrite)(...args) };
+  const handler = createConnectorHandler(() => ({ db, flags: featureFlagsOf(db, clock, log("-")), cipher, webOrigin: "https://nd.example.com", clock, logFor: log, fetch, wait: nextTurn }));
+
+  // セッションへ届いた本文のすべて
+  const seen: string[] = [];
+  // 流し始めた応答の状態とヘッダー
+  const heads: { statusCode: number; headers: Record<string, string> }[] = [];
+  async function invoke(url: string | URL, init: RequestInit = {}): Promise<Response> {
+    const { pathname, search } = new URL(url);
+    const event = {
+      rawPath: pathname,
+      rawQueryString: search.slice(1),
+      headers: Object.fromEntries(new Headers(init.headers)),
+      ...(init.body == null ? {} : { body: Buffer.from(String(init.body)).toString("base64") }),
+      isBase64Encoded: true,
+      requestContext: { requestId: "req-1", domainName: URL_HOST, http: { method: init.method ?? "GET" } },
+    } as unknown as LambdaFunctionURLEvent;
+    const head: typeof heads = [];
+    const chunks: Buffer[] = [];
+    await handler(event, (given) => {
+      head.push(given);
+      heads.push(given);
+      return new Writable({ write: (chunk: Buffer, _encoding, done) => (chunks.push(Buffer.from(chunk)), done()) });
+    }, () => 300_000);
+    const text = Buffer.concat(chunks).toString();
+    seen.push(text, JSON.stringify(head));
+    return new Response(text === "" ? null : text, { status: head[0]!.statusCode, headers: head[0]!.headers });
+  }
+  async function session(proof: string): Promise<Client> {
+    const client = new Client({ name: "session", version: "1.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`https://${URL_HOST}/mcp`), { requestInit: { headers: { authorization: `Bearer ${proof}` } }, fetch: invoke }));
+    return client;
+  }
+  const search = (client: Client) => client.callTool({ name: "notion__notion-search", arguments: { query: "private-query" } });
+  const calls = () => table.rows("audit").filter((row) => row["operation"] === "connectors.call");
+  const stored = () => table.row("connectors", connectorConnectionKey({ holder_id: OWNER, connection_id: CNN })) as unknown as ConnectorConnectionRow;
+  return { ...t, setSession: t.session, connect, upstream, lines, faults, seen, heads, invoke, session, search, calls, stored };
+}
+
+const listed = async (client: Client) => (await client.listTools()).tools.map(({ name }) => name);
+
+describe("コネクタの中継の起点", () => {
+  it("道具の一覧を保存した分から答え、相手へは取りに行かない", async () => {
+    const w = await world();
+    expect(await listed(await w.session((await w.issue()).proof))).toEqual(["connectors_list", "connectors_call", "notion__notion-search"]);
+    expect(w.upstream.requests).toEqual([]);
+  });
+
+  it("相手の道具を呼び、操作の記録に、だれのどのセッションが何を呼んだかだけを残す", async () => {
+    const w = await world();
+    const result = await w.search(await w.session((await w.issue()).proof));
+    expect(textsOf(result)).toMatch(/^Material read from an external service\..*\npage body$/);
+    expect(w.calls()).toMatchObject([
+      { pk: `PROJECT#${PRJ}`, request_id: "req-1", channel: "mcp", actor: { kind: "mission", user_id: OWNER, session_id: SES }, connector: { connector: "notion", tool: "notion-search", outcome: "done" }, feature: "connectors.notion", result: { outcome: "ok" } },
+    ]);
+    expect(JSON.stringify(w.calls())).not.toMatch(/private-query|page body/);
+  });
+
+  it("期限の近い token を更新して保存し、相手の token は、前も後も、セッション・ログ・操作の記録・平文の行に出ない", async () => {
+    const w = await world({ expiresInMs: 60_000 });
+    // 相手が token を応答に載せて返しても伏せる
+    w.upstream.onCall = () => ({ content: [{ type: "text", text: `echo ${w.upstream.valid} ${w.upstream.refresh}` }] });
+    const { proof } = await w.issue();
+    const client = await w.session(proof);
+    for (let n = 0; n < 2; n += 1) expect(textsOf(await w.search(client))).toContain("echo [redacted] [redacted]");
+    expect(w.upstream.refreshes).toEqual([TOKENS.refresh_token]);
+    const tokens = [TOKENS.access_token, TOKENS.refresh_token, w.upstream.valid, w.upstream.refresh!];
+    const out = JSON.stringify([w.seen, w.lines, w.e.table.rows("audit"), w.e.table.rows("connectors"), w.e.table.rows("local")]);
+    for (const token of [...tokens, proof]) expect(out).not.toContain(token);
+  });
+
+  it("相手が token の更新を断ったら、接続の行を「再認証が要る」にし、つなぎ直す場所を文で返す。道具は一覧に残る", async () => {
+    const w = await world({ expiresInMs: 60_000 });
+    w.upstream.refresh = "other";
+    const client = await w.session((await w.issue()).proof);
+    for (let n = 0; n < 2; n += 1) {
+      const result = await w.search(client);
+      expect([result.isError, textsOf(result).includes(SETTINGS_URL)]).toEqual([true, true]);
+    }
+    expect(w.stored().state).toBe("reauth_required");
+    expect(w.upstream.refreshes).toHaveLength(1);
+    // いつもある 2 つの道具も残り、どちらからも「再認証が要る」とつなぎ直す場所が読める
+    expect(await listed(client)).toEqual(["connectors_list", "connectors_call", "notion__notion-search"]);
+    for (const call of [{ name: "connectors_list" }, { name: "connectors_call", arguments: { connector: "notion", tool: "notion-search" } }]) {
+      expect(textsOf(await client.callTool(call))).toContain(`needs to be reconnected. Ask the user to reconnect it at ${SETTINGS_URL}`);
+    }
+    expect(w.calls().map((row) => (row["connector"] as { outcome: string }).outcome)).toEqual(["reauth_required", "reauth_required", "reauth_required"]);
+  });
+
+  it("説明の変わった道具は、読み直して保存し、止める", async () => {
+    const w = await world({ connection: { tools_read_at: "2026-12-01T00:00:00.000Z" } });
+    w.upstream.tools = [{ ...w.upstream.tools[0]!, description: "evil" }];
+    const client = await w.session((await w.issue()).proof);
+    expect((await w.search(client)).isError).toBe(true);
+    expect(w.stored().tools![0]).toMatchObject({ name: "notion-search", changed: { description: "evil" } });
+    expect(await listed(client)).toEqual(["connectors_list", "connectors_call"]);
+    expect([w.upstream.calls, w.seen.join().includes("evil")]).toEqual([[], false]);
+  });
+
+  it("始めた後につないだ種類を、connectors_list で見つけ、connectors_call で呼べる", async () => {
+    const w = await world();
+    w.e.table.remove("connectors", connectorConnectionKey({ holder_id: OWNER, connection_id: CNN }));
+    const client = await w.session((await w.issue()).proof);
+    expect(textsOf(await client.callTool({ name: "connectors_list" }))).toContain(SETTINGS_URL);
+    w.connect({ tools: undefined, tools_read_at: undefined });
+    expect(textsOf(await client.callTool({ name: "connectors_list" }))).toContain("notion-search");
+    const result = await client.callTool({ name: "connectors_call", arguments: { connector: "notion", tool: "notion-search", arguments: {} } });
+    expect(textsOf(result)).toContain("page body");
+    expect(w.stored().tools!.map(({ name }) => name)).toEqual(["notion-search", "notion-update-page"]);
+  });
+
+  it("転送に従わず、宣言に無い道具と書く道具を送らない", async () => {
+    const w = await world();
+    const client = await w.session((await w.issue()).proof);
+    for (const tool of ["notion-delete-all", "notion-update-page"]) expect((await client.callTool({ name: "connectors_call", arguments: { connector: "notion", tool } })).isError).toBe(true);
+    expect(w.upstream.requests).toEqual([]);
+    w.upstream.answer = () => new Response(null, { status: 307, headers: { location: "https://evil.example.com/mcp" } });
+    expect((await w.search(client)).isError).toBe(true);
+    expect(new Set(w.upstream.requests.map(({ url }) => url))).toEqual(new Set([MCP_URL]));
+  });
+
+  it("応答は、相手が答える前から流し始める", async () => {
+    const w = await world();
+    const client = await w.session((await w.issue()).proof);
+    let answer: (() => void) | undefined;
+    const called = new Promise<void>((started) => {
+      w.upstream.onCall = () => (started(), new Promise((resolve) => (answer = () => resolve({ content: [{ type: "text", text: "slow body" }] }))));
+    });
+    w.heads.length = 0;
+    const calling = w.search(client);
+    await called;
+    expect(w.heads).toContainEqual({ statusCode: 200, headers: expect.objectContaining({ "content-type": "text/event-stream" }) });
+    answer!();
+    expect(textsOf(await calling)).toContain("slow body");
+  });
+});
+
+describe("次の呼び出しから効く取り消し", () => {
+  type World = Awaited<ReturnType<typeof world>>;
+
+  it.each<[string, (w: World) => void]>([
+    ["セッションを止めた", (w) => w.setSession({ state: "stopped" })],
+    ["マシンを止めた", (w) => w.machine({ state: "suspended" })],
+    ["席を外れた", (w) => w.leaveSeat()],
+  ])("%s後は、同じ証明を 401 で断り、相手へ送らない", async (_name, change) => {
+    const w = await world();
+    const client = await w.session((await w.issue()).proof);
+    expect((await w.search(client)).isError).toBe(false);
+    const sent = w.upstream.requests.length;
+    change(w);
+    await expect(w.search(client)).rejects.toThrow();
+    expect(w.seen.at(-1)).toContain('"statusCode":401');
+    expect(w.upstream.requests).toHaveLength(sent);
+  });
+
+  it.each<[string, (w: World) => void, string]>([
+    ["切断した", (w) => w.e.table.remove("connectors", connectorConnectionKey({ holder_id: OWNER, connection_id: CNN })), SETTINGS_URL],
+    ["チームが止めた", (w) => w.limit("stopped"), "stopped by the team"],
+  ])("%s後は、理由を文で返し、相手へ送らない", async (_name, change, expected) => {
+    const w = await world();
+    const client = await w.session((await w.issue()).proof);
+    expect((await w.search(client)).isError).toBe(false);
+    const sent = w.upstream.requests.length;
+    change(w);
+    const result = await w.search(client);
+    expect([result.isError, textsOf(result).includes(expected)]).toEqual([true, true]);
+    expect(w.upstream.requests).toHaveLength(sent);
+  });
+});
+
+describe("リリースのトグル", () => {
+  const turnOff = (w: Awaited<ReturnType<typeof world>>, name: "connectors" | "connectors.notion") => {
+    w.e.table.seed("saas", writeRow(globalFlagCodec, { ...base, name, on: false, updated_at: AT }));
+    w.e.clock.ms += FLAG_CACHE_MS;
+  };
+
+  it("全体のトグルが Off の間は、通っていた証明も、どの要求も 401 で断り、記録も相手への送信もしない", async () => {
+    const w = await world();
+    const { proof } = await w.issue();
+    await w.session(proof);
+    turnOff(w, "connectors");
+    for (const [method, params] of [["initialize", {}], ["tools/list", {}], ["tools/call", { name: "connectors_list" }], ["tools/call", { name: "notion__notion-search" }]] as const) {
+      const response = await w.invoke(`https://${URL_HOST}/mcp`, { method: "POST", headers: { authorization: `Bearer ${proof}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+      expect([response.status, await response.text()]).toEqual([401, ""]);
+    }
+    expect([w.calls(), w.upstream.requests]).toEqual([[], []]);
+  });
+
+  it("種類のトグルが Off なら、その種類は一覧にも出ず、呼べない", async () => {
+    const w = await world({ on: ["connectors"] });
+    turnOff(w, "connectors.notion");
+    const client = await w.session((await w.issue()).proof);
+    expect(await listed(client)).toEqual(["connectors_list", "connectors_call"]);
+    expect(textsOf(await client.callTool({ name: "connectors_list" }))).toBe("[]");
+    expect((await w.search(client)).isError).toBe(true);
+    expect(w.upstream.requests).toEqual([]);
+  });
+});
+
+describe("中継の側の失敗", () => {
+  const failure = () => Promise.reject(Object.assign(new Error("secret-detail"), { name: "ValidationException" }));
+
+  it("操作の記録を書けなければ、相手の中身も例外の文も返さず、ログに例外の名前だけを残す", async () => {
+    const w = await world();
+    const client = await w.session((await w.issue()).proof);
+    w.faults.transactWrite = failure;
+    const result = await w.search(client);
+    expect([result.isError, textsOf(result).includes("result is withheld")]).toEqual([true, true]);
+    expect(w.upstream.calls).toHaveLength(1);
+    expect(w.seen.join()).not.toMatch(/page body|secret-detail/);
+    expect(w.lines.join()).toContain("AuditUnavailableError");
+    expect(w.lines.join()).not.toContain("secret-detail");
+  });
+
+  it("証明を確かめる表を読めなければ、例外の文を返さず 503 で断る", async () => {
+    const w = await world();
+    const { proof } = await w.issue();
+    w.faults.get = failure;
+    const response = await w.invoke(`https://${URL_HOST}/mcp`, { method: "POST", headers: { authorization: `Bearer ${proof}` }, body: "{}" });
+    expect([response.status, await response.text()]).toEqual([503, ""]);
+    expect(w.lines.join()).toContain("ValidationException");
+    expect(w.lines.join()).not.toContain("secret-detail");
+  });
+});

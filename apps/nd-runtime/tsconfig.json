@@ -1,4 +1,9 @@
 {
   "extends": "../../tsconfig.base.json",
+  // @xterm/addon-serialize の型はフロントの @xterm/xterm を読み、その型がブラウザーの型（lib="dom"）を混ぜる。
+  // nd ランタイムは表示の無い端末（@xterm/headless）だけを使うので、その型へ向ける
+  "compilerOptions": {
+    "paths": { "@xterm/xterm": ["../../node_modules/@xterm/headless/typings/xterm-headless.d.ts"] }
+  },
   "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
 }

@@ -6,16 +6,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ROUTE_OPERATIONS } from "../src/routes/route-operations.generated.ts";
 import { ITEM_OPERATIONS, itemServed } from "../src/screens/settings/served-items.ts";
 
-// サーバーの側に受けるコードの無い操作（UNSERVED_OPERATIONS）を、画面から呼べる形で出さない（#958）。
+// サーバーの側に受けるコードの無い操作（UNSERVED_OPERATIONS）を、フロントから呼べる形で出さない（#958）。
 // 一覧そのものの過不足は apps/api/test/api-fn.test.ts が照らす
 
 const SRC = fileURLToPath(new URL("../src/", import.meta.url));
-// 受けるコードの無い操作を呼ぶ画面のファイルと、それを丸ごと隠す設定の項目。新しく呼ぶなら、隠す項目を作ってからここへ足す
+// 受けるコードの無い操作を呼ぶページのファイルと、それを丸ごと隠す設定の項目。新しく呼ぶなら、隠す項目を作ってからここへ足す
 const HIDDEN_BY: Readonly<Record<string, string>> = { "screens/me.tsx": "delegations", "screens/usage.tsx": "usage" };
 // 名前を並べるだけで、呼ばないファイル。見本の応答・生成した一覧・隠す項目の定義・書いた後の読み直しの表
 const NOT_CALLING = /^(dummy\/|routes\/route-operations\.generated\.ts$|screens\/settings\/served-items\.ts$|screens\/shared\/stale-reads\.ts$)/;
 
-// 画面が呼べる（画面一覧の表にある）もの。表に無い操作は、ルートごとのクライアントが送らない（route-client.test.ts）
+// フロントが呼べる（ページ一覧の表にある）もの。表に無い操作は、ルートごとのクライアントが送らない（route-client.test.ts）
 const ROUTED: ReadonlySet<string> = new Set(Object.values(ROUTE_OPERATIONS).flat());
 const CALLABLE = UNSERVED_OPERATIONS.filter((name) => ROUTED.has(name));
 
@@ -28,7 +28,7 @@ describe("サーバーの側の無い操作", () => {
     vi.resetModules();
   });
 
-  it("画面のコードが呼ぶのは、隠した設定の項目の中だけ", () => {
+  it("ページのコードが呼ぶのは、隠した設定の項目の中だけ", () => {
     const files = readdirSync(SRC, { recursive: true, encoding: "utf8" }).filter((file) => /\.tsx?$/.test(file) && !NOT_CALLING.test(file));
     const calls = files.flatMap((file) => namesIn(readFileSync(`${SRC}${file}`, "utf8")).map((name) => ({ file, name })));
     expect(calls.length).toBeGreaterThan(0);

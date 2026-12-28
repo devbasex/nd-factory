@@ -80,6 +80,17 @@ describe("詳細設計書の covers にテストのパスを書いた commit を
     expect(head(root)).not.toBe(before);
   });
 
+  it("断片に分けた詳細設計書の先頭の断片の covers にテストのパスを足しても止める（#1838）", () => {
+    const root = hookedRepo();
+    const before = head(root);
+    const fragment = "docs/nd-factory/fragments/detail/feature/00100.md";
+    put(root, { [fragment]: detail("src/feature.ts", "src/feature.test.ts") });
+    const result = commit(root);
+    expect(result.status, result.output).not.toBe(0);
+    expect(head(root)).toBe(before);
+    expect(result.output).toContain(`${fragment}:4: - "src/feature.test.ts"`);
+  });
+
   it("詳細設計書を含まない commit は止めない（テストのファイルを足しても）", () => {
     const root = hookedRepo();
     const before = head(root);

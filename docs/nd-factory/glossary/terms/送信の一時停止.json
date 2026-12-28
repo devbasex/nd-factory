@@ -1,0 +1,6 @@
+{
+  "term": "送信の一時停止",
+  "context": "local",
+  "meaning": "PC で nd-runtime pause を打ち、その PC の会話をサーバーへ送るのを止めること。セッションは動き続ける。nd-runtime resume で送り始める。セッションを凍らせる一時停止とは別のもの",
+  "source": "docs/nd-factory/session-pause.md"
+}

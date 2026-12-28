@@ -4,26 +4,41 @@ import {
   mockPathsOf,
   mockTargetOf,
 } from "@nd-factory/contracts/relay-rules";
+import { VERIFY_WORDS } from "@nd-factory/contracts/rows/decisions";
+import { useRef } from "react";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey, Translator } from "../../i18n/translate.ts";
 import { documentsPath } from "../../routes/route-table.ts";
-import { GithubRepoContext, RefText } from "../../ui/github-ref.tsx";
+import {
+  issueRefText,
+  issueUrl,
+  type Redmine,
+  type RefRepo,
+  refParts,
+  RefRepoContext,
+  refUrl,
+} from "../../ui/github-ref.tsx";
+import { RoleIcon, roleOf } from "../../ui/role-icon.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import { UrlText, urlParts } from "../../ui/url-text.tsx";
 import {
   type Approval,
   issueOf,
   pullDocumentsPath,
-  repositoryOf,
+  refRepoOf,
 } from "./approval-material.tsx";
 import { type Ask, AskText, EvidenceLink } from "./ask-material.tsx";
+import { DesignMaterial } from "./design-material.tsx";
 import { DocumentContent, type DocumentEvidence } from "./document-content.tsx";
+import { asksIssueFix, IssueDesigns, lookPointOf } from "./release-designs.tsx";
+import { isDoneAsk, verifyWordKeys } from "./verify-material.tsx";
 
 // 承認と問い合わせを、人が上から読むだけで判断できる同じ並びで出す（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）。
 // 並びは、決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料の 5 つ。取り次ぎの資料があればそれから、無ければ元の資料から組む。
 // 元の資料の残り（変わる動作・確認結果・差分など）は、この 5 つと重なるものを除いて後に出す
 
-/** 読む資料 1 件。href は GitHub で開く URL、to はこの画面の中の行き先。どちらも無ければリンクにしない（コマンドの出力など）。
+/** 読む資料 1 件。href は GitHub で開く URL、to はこのページの中の行き先。どちらも無ければリンクにしない（コマンドの出力など）。
  * content は取り次ぎの資料が持つ中身（#1506）、excerptAt は元の質問の根拠のうち、抜粋を持つものの位置（「根拠」のタブで開く） */
 type OutlineDocument = {
   readonly title: string;
@@ -52,29 +67,42 @@ export type Outline = {
 
 /**
  * 文の中の Markdown の記号を除く。コードの印（`）・強調（** と __）・見出しの #・リンクの [文](URL) は文だけにする。
- * 人が読む所に記号をそのまま出さないため @internal
+ * 人が読む所に記号をそのまま出さないため。URL の中の記号は、行き先が変わるので残す @internal
  */
 export function plainText(text: string): string {
-  return text
+  const unmarked = text
     .replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1")
-    .replace(/`+/g, "")
-    .replace(/\*\*|__/g, "")
+    .replace(/`+/g, "");
+  return urlParts(unmarked)
+    .map((part) =>
+      typeof part === "string" ? part.replace(/\*\*|__/g, "") : part.url,
+    )
+    .join("")
     .replace(/^\s{0,3}#{1,6}\s+/gm, "")
     .trim();
 }
 
-/** 根拠か読む資料の ref を、GitHub で開く URL にする。リポジトリは ref に無ければ repo。ファイルは既定のブランチの今の版を指す @internal */
+/**
+ * 根拠か読む資料の ref を、GitHub で開く URL にする。リポジトリは ref に無ければ repo。ファイルは既定のブランチの今の版を指す。
+ * 管理先が Redmine なら、Issue の ref の行き先は文の中の参照と同じ決まりにする（裸の `#番号` は PR かチケットかが決まらないので null） @internal
+ */
 export function refHref(
   kind: string,
   ref: string,
   repo: string | null,
+  redmine: Redmine | null = null,
 ): string | null {
+  if (kind === "issue" && redmine !== null) {
+    const [part] = refParts(ref, repo, redmine);
+    return part === undefined || typeof part === "string" ? null : refUrl(part);
+  }
   const target = documentTargetOf(kind, ref);
   const owner = target?.repo ?? repo;
   return target === null || owner === null ? null : documentUrl(target, owner);
 }
 
 const DECIDE_KEYS: Record<Approval["gate"], MessageKey> = {
+  requirement: "local.outline.decideBy.requirement",
   design: "local.outline.decideBy.design",
   merge: "local.outline.decideBy.merge",
   release: "local.outline.decideBy.release",
@@ -148,6 +176,15 @@ function runPoints(material: Material | null, t: Translator): string[] {
   ].slice(0, 5);
 }
 
+/** 設計の承認の要点。何のために・変えないこと・あわせて決めること。決めることを見落とさないよう、数で切らない */
+function designPoints({ purpose, unchanged = [], decisions = [] }: Material, t: Translator): string[] {
+  return [
+    ...(purpose === undefined ? [] : [t("local.outline.points.purpose", { purpose })]),
+    ...unchanged.map((text) => t("local.outline.points.unchanged", { text })),
+    ...decisions.map(({ decide, recommendation, reason }) => t("local.outline.points.decision", { decide, recommendation, reason })),
+  ];
+}
+
 /** 設計の Pull Request が変えたモックを並べる数。残りは「この Pull Request の文書を読む」から開く */
 const PULL_MOCKS_MAX = 5;
 
@@ -170,18 +207,25 @@ function pullMocks(approval: Approval, t: Translator): OutlineDocument[] {
     });
 }
 
-/** 取り次ぎの資料の読む資料。モックは共有文書を開き、ほかは GitHub で開く。モックが無い設計は、無いことと理由を先頭に出す（#1698） */
+/** 取り次ぎの資料の読む資料。モックは共有文書を開いて先頭に出し、ほかは GitHub で開く。モックが無い設計は、無いことと理由を先頭に出す（#1698） */
 function relayDocuments(
   relay: NonNullable<Approval["relay"]>,
   t: Translator,
-  repo: string | null,
+  { repo, redmine }: RefRepo,
 ): OutlineDocument[] {
-  const documents = relay.evidence.map((e) => {
+  const mocksFirst = [
+    ...relay.evidence.filter((e) => e.kind === "mock"),
+    ...relay.evidence.filter((e) => e.kind !== "mock"),
+  ];
+  const documents = mocksFirst.map((e) => {
     const mock = e.kind === "mock" ? mockTargetOf(e.ref) : null;
     return {
       title: e.title ?? e.ref,
       note: e.note,
-      href: e.url ?? refHref(e.kind, e.ref, repo),
+      // 中身（content）を持つ資料は、nd ランタイムがリンクも決めている。url が null なら GitHub に無いもの（Redmine のチケット）なので、ref から補わない（#2358）
+      href:
+        e.url ??
+        (e.content === undefined ? refHref(e.kind, e.ref, repo, redmine) : null),
       to:
         mock === null ? null : documentsPath(mock.project_id, { doc: mock.doc }),
       content: e,
@@ -203,13 +247,15 @@ function relayDocuments(
 /** 承認の読む資料。設計のモック・Pull Request・その版の文書・Issue の順 */
 function runDocuments(approval: Approval, t: Translator): OutlineDocument[] {
   const pr = approval.pull_request;
+  const redmine = approval.tracker ?? null;
   const [, number] = /\/pull\/(\d+)$/.exec(pr?.url ?? "") ?? [];
   const title = approval.pull_titles.find(
     (p) => String(p.number) === number,
   )?.title;
   const documents = pullDocumentsPath(approval);
   return [
-    ...pullMocks(approval, t),
+    // モックの項目があれば、そちらが並べる
+    ...(approval.material?.designs === undefined ? pullMocks(approval, t) : []),
     ...(pr === null || number === undefined
       ? []
       : [
@@ -230,12 +276,18 @@ function runDocuments(approval: Approval, t: Translator): OutlineDocument[] {
             to: documents,
           },
         ]),
-    ...approval.issues.map((ref) => ({
-      title: t("local.outline.documents.issue", { ref }),
-      note: null,
-      href: issueOf(ref).href,
-      to: null,
-    })),
+    // 依頼の Issue は番号の種類が決まっているので、管理先のリンクにする
+    ...approval.issues.map((ref) => {
+      const { repository, number } = issueOf(ref);
+      return {
+        title: t("local.outline.documents.issue", {
+          ref: redmine === null ? ref : issueRefText(number, redmine),
+        }),
+        note: null,
+        href: issueUrl(repository, number, redmine),
+        to: null,
+      };
+    }),
   ];
 }
 
@@ -253,9 +305,11 @@ function runOptions(approval: Approval, t: Translator): Outline["options"] {
       },
     ];
   }
+  // Issue ごとの直しを頼める承認では、却下の説明に書き方を添える
+  const fix = asksIssueFix(approval) ? "Fix" : "";
   const kind =
-    approval.gate === "design"
-      ? "design"
+    approval.gate === "requirement" || approval.gate === "design"
+      ? approval.gate
       : approval.gate === "release"
         ? "release"
         : approval.gate === "merge" || approval.gate === "release_pull"
@@ -267,8 +321,8 @@ function runOptions(approval: Approval, t: Translator): Outline["options"] {
       description: t(`local.outline.effects.${kind}Approve`),
     },
     {
-      label: t("screens.approvalDetail.words.request_changes"),
-      description: t(`local.outline.effects.${kind}Reject`),
+      label: t(kind === "design" ? "screens.approvalDetail.words.design_changes" : "screens.approvalDetail.words.request_changes"),
+      description: t(kind === "release" || kind === "merge" ? `local.outline.effects.${kind}Reject${fix}` : `local.outline.effects.${kind}Reject`),
     },
   ];
 }
@@ -277,7 +331,7 @@ function runOptions(approval: Approval, t: Translator): Outline["options"] {
 function originalOutline(
   approval: Approval,
   t: Translator,
-  repo: string | null,
+  { repo, redmine }: RefRepo,
 ): Omit<Outline, "heading"> {
   const { material } = approval;
   const ask = material?.ask;
@@ -293,7 +347,7 @@ function originalOutline(
       documents: ask.evidence.map((e, index) => ({
         title: e.ref,
         note: e.note,
-        href: e.url ?? refHref(e.kind, e.ref, repo),
+        href: e.url ?? refHref(e.kind, e.ref, repo, redmine),
         to: null,
         ...(e.excerpt === "" ? {} : { excerptAt: index }),
       })),
@@ -301,33 +355,35 @@ function originalOutline(
   }
   const verify = material?.verify;
   if (verify !== undefined) {
+    // 対象は Issue と決まっているので、裸の番号でも管理先のリンクにする
+    const target = Number(verify.target.ref.slice(1));
+    const doneAsk = isDoneAsk(verify);
+    const wordKeys = verifyWordKeys(verify);
     return {
       decide: t(DECIDE_KEYS.verify),
       recommendation: null,
       points: [verify.purpose, verify.why_you, verify.cost],
-      options: (["as_expected", "different", "cannot"] as const).map(
-        (word) => ({
-          label: t(`screens.approvalDetail.words.${word}`),
-          description: t(`local.outline.effects.verify.${word}`),
-        }),
-      ),
+      options: VERIFY_WORDS.filter((word) => word !== "different" || !doneAsk).map((word) => ({
+        label: t(wordKeys[word]),
+        description: t(word === "as_expected" && doneAsk ? "local.verify.doneEffect" : `local.outline.effects.verify.${word}`),
+      })),
       documents: [
         {
-          title: `${verify.target.ref} ${verify.target.title}`,
+          title: `${issueRefText(target, redmine)} ${verify.target.title}`,
           note: verify.target.version,
-          href: refHref("issue", verify.target.ref, repo),
+          href: issueUrl(repo, target, redmine),
           to: null,
         },
       ],
     };
   }
   return {
-    decide: t(DECIDE_KEYS[approval.gate]),
+    decide: t(approval.gate === "release" && material?.designs !== undefined ? "local.outline.decideBy.designRelease" : DECIDE_KEYS[approval.gate]),
     recommendation:
       material?.recommendation === undefined
         ? null
         : { option: null, reason: material.recommendation },
-    points: runPoints(material, t),
+    points: [...(approval.gate === "design" && material !== null ? designPoints(material, t) : []), ...runPoints(material, t)],
     options: runOptions(approval, t),
     documents: runDocuments(approval, t),
   };
@@ -335,14 +391,14 @@ function originalOutline(
 
 /**
  * 依頼 1 件の 5 つの並び。取り次ぎの資料があればそれから組み、前の版の資料（決めることと要点が無い）はタイトルと要約で埋める。
- * titled は、画面の枠が依頼のタイトルをもう出しているか（「承認待ち・問い合わせ」の詳細）。出していれば、見出しに依頼のタイトルを繰り返さない @internal
+ * titled は、フロントの枠が依頼のタイトルをもう出しているか（「承認待ち・問い合わせ」の詳細）。出していれば、見出しに依頼のタイトルを繰り返さない @internal
  */
 export function outlineOf(
   approval: Approval,
   t: Translator,
   titled = false,
 ): Outline {
-  const repo = repositoryOf(approval) ?? approval.place?.repository ?? null;
+  const repo = refRepoOf(approval);
   const { relay } = approval;
   const body: Omit<Outline, "heading"> =
     relay === null
@@ -356,7 +412,7 @@ export function outlineOf(
           options: relay.options,
           documents: relayDocuments(relay, t, repo),
         };
-  // 見出しは、決めることや枠が出したタイトルと同じ文なら出さない（同じ文を 1 つの画面に 2 回出さない）
+  // 見出しは、決めることや枠が出したタイトルと同じ文なら出さない（同じ文を 1 つのページに 2 回出さない）
   const shown = [body.decide ?? "", ...(titled ? [approval.title] : [])].map(
     plainText,
   );
@@ -397,7 +453,9 @@ function DocumentLine({ document }: { document: OutlineDocument }) {
     <li data-document="">
       {link}
       {document.note === null ? null : (
-        <span className="nd-note">（{plainText(document.note)}）</span>
+        <span className="nd-note">
+          （<UrlText text={plainText(document.note)} />）
+        </span>
       )}
       {document.excerptAt === undefined ? null : (
         <p>
@@ -413,13 +471,25 @@ function DocumentLine({ document }: { document: OutlineDocument }) {
   );
 }
 
-/** 文。記号を除き、PR と Issue の参照をリンクにする。元の質問の文は、根拠の場所も根拠を開くリンクにする（#1153） */
+/** 文。記号を除き、https: の URL（#2601）と、PR と Issue の参照をリンクにする。元の質問の文は、根拠の場所も根拠を開くリンクにする（#1153） */
 function Text({ text, ask }: { text: string; ask: Ask | null }) {
   const plain = plainText(text);
   return ask === null ? (
-    <RefText text={plain} />
+    <UrlText text={plain} />
   ) : (
     <AskText text={plain} ask={ask} />
+  );
+}
+
+/** 取り次ぎの資料をだれが作ったか。作った役の値が無い前の資料では、文だけを残してアイコンを出さない（#3179） */
+function RelayFrom({ by }: { by: Approval["relay_by"] }) {
+  const { t } = useI18n();
+  const role = roleOf(by);
+  return (
+    <p className={role === null ? "nd-note" : "nd-speaker nd-note"} data-part="relay-from">
+      {role === null ? null : <RoleIcon role={role} named />}
+      <span>{t(`local.relay.from.${by === "butler" ? "butler" : "organizer"}`)}</span>
+    </p>
   );
 }
 
@@ -434,18 +504,18 @@ export function DecisionOutline({
   const { t } = useI18n();
   const outline = outlineOf(approval, t, titled);
   const { relay } = approval;
+  const designs = useRef<HTMLHeadingElement>(null);
+  const look = lookPointOf(approval, t);
   const recommended = outline.recommendation?.option ?? null;
   const ask = relay === null ? (approval.material?.ask ?? null) : null;
   return (
-    <GithubRepoContext
-      value={repositoryOf(approval) ?? approval.place?.repository ?? null}
-    >
+    <RefRepoContext value={refRepoOf(approval)}>
       <section
         data-part="outline"
         {...(relay === null ? {} : { "data-relay": "", lang: relay.language })}
       >
         {relay === null ? null : (
-          <p className="nd-note">{t("local.relay.from")}</p>
+          <RelayFrom by={approval.relay_by} />
         )}
         {outline.heading === null ? null : (
           <h2>{plainText(outline.heading)}</h2>
@@ -471,10 +541,24 @@ export function DecisionOutline({
             </p>
           </section>
         )}
-        {outline.points.length === 0 ? null : (
+        {outline.points.length === 0 && look === null ? null : (
           <section data-outline="points">
             <h3>{t("local.outline.points.title")}</h3>
             <ul>
+              {look === null ? null : (
+                <li>
+                  <button
+                    type="button"
+                    className="nd-design-jump"
+                    onClick={() => {
+                      designs.current?.scrollIntoView?.();
+                      designs.current?.focus({ preventScroll: true });
+                    }}
+                  >
+                    {look}
+                  </button>
+                </li>
+              )}
               {outline.points.map((point, index) => (
                 <li key={index}>
                   <Text text={point} ask={ask} />
@@ -496,11 +580,14 @@ export function DecisionOutline({
                   </>
                 ) : null}
                 <br />
-                <Text text={option.description} ask={ask} />
+                {/* 決まった文の「#41」は書き方の例で、参照ではない。取り次ぎと質問の文だけをリンクにする */}
+                {relay === null && ask === null ? option.description : <Text text={option.description} ask={ask} />}
               </li>
             ))}
           </ul>
         </section>
+        <DesignMaterial approval={approval} />
+        <IssueDesigns key={approval.material_digest} approval={approval} heading={designs} />
         {outline.documents.length === 0 ? null : (
           <section data-outline="documents">
             <h3>{t("local.outline.documents.title")}</h3>
@@ -512,6 +599,6 @@ export function DecisionOutline({
           </section>
         )}
       </section>
-    </GithubRepoContext>
+    </RefRepoContext>
   );
 }

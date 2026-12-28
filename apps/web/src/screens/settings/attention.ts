@@ -3,11 +3,12 @@ import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { machineNotices } from "../local/machine-notices.ts";
 
-// 設定の「要対応」。区分のタブ・アカウント欄・上に出す次の対応が、同じ値から数える（web-screens.md の「設定」）。
+// 設定の「要対応」。区分のタブ・アカウントのメニュー・上に出す次の対応が、同じ値から数える（web-settings.md の「設定」）。
 // 数えるのは、枠が読んだチームとマシンから分かるものだけにする。区分の中でだけ読む値で数えると、開いた区分で件数が変わる。
 // 無くても動く項目（通知・上限額など）は「未設定」にして数えない
 
-export type SettingsTab = "me" | "machines" | "team" | "ndf";
+// saas は SaaS オーナーにだけ出す区分（R26）で、要対応を数えない。projects（R27・R28）も数えない
+export type SettingsTab = "me" | "machines" | "projects" | "team" | "ndf" | "saas";
 
 type MachineRow = ListRow<"machines.list">;
 
@@ -58,7 +59,7 @@ export function attentionOf({ teams, machines }: AttentionFacts): readonly Atten
 
 /** 区分ごとの要対応の件数 */
 export function attentionCounts(list: readonly Attention[]): Readonly<Record<SettingsTab, number>> {
-  const counts = { me: 0, machines: 0, team: 0, ndf: 0 };
+  const counts = { me: 0, machines: 0, projects: 0, team: 0, ndf: 0, saas: 0 };
   for (const a of list) counts[a.tab] += 1;
   return counts;
 }
@@ -72,6 +73,6 @@ export type HeaderTeam = {
   select: (teamId: string | null) => void;
 };
 
-/** 枠が数えた要対応と、チームの区分で開くチーム（ヘッダーで選んだチームか、席のある最初のチーム。無ければ null）。設定の区分の画面が読む */
-export type SettingsPlace = { attention: readonly Attention[]; teamId: string | null; header?: HeaderTeam };
+/** 枠が数えた要対応と、チームの区分で開くチーム（ヘッダーで選んだチームか、席のある最初のチーム。無ければ null）と、プロジェクトの区分で開く path（無ければ一覧）。設定の区分のページが読む */
+export type SettingsPlace = { attention: readonly Attention[]; teamId: string | null; projects?: string; header?: HeaderTeam };
 export const SettingsPlaceContext = createContext<SettingsPlace>({ attention: [], teamId: null });

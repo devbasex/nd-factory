@@ -1,6 +1,7 @@
-import { lchown, lstat, mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
+import { lchown, lstat, mkdir, readdir, readFile, rename, rm, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { sessionMessage, type InputResult, type MachineInput, type MessageState, type SessionMessage } from "@nd-factory/contracts/machine-endpoint";
+import { WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import { z } from "zod";
@@ -8,7 +9,7 @@ import type { LogPosition } from "./message-landing.ts";
 import { exists, readJsonFile, waitPoll } from "./questions.ts";
 import { orMissing, writeFileAtomic } from "./state.ts";
 
-// 手元の会話へ、画面の文を渡す部分。作業の終わりに裏で待つ hook・ツールの実行の切れ目の hook と、nd ランタイムが、共有ディレクトリの `messages/` のファイルでやり取りする。
+// 手元の会話へ、フロントの文を渡す部分。作業の終わりに裏で待つ hook・ツールの実行の切れ目の hook と、nd ランタイムが、共有ディレクトリの `messages/` のファイルでやり取りする。
 // 名前は `<会話の ID>.<種類>` で、idle は文を待っている hook の印、busy は最後に作業を始めた時刻、message は渡す文、handed は渡した文。
 // message は作業中にも置く。ツールの実行の切れ目の hook が先に受け取り、切れ目が来なければ、作業の終わりに待つ hook が受け取る。
 // hook は、渡す直前に message の名前を handed に変える。名前の変更は 1 回だけ通るので、message も handed も無い文は、渡っていないと言い切れる。
@@ -41,10 +42,10 @@ async function messageStateOf(relayDir: string, sessionId: string): Promise<Mess
   return { session_id: sessionId, phase, message: message?.input_id ?? null, handed: handed?.input_id ?? null };
 }
 
-/** 共有ディレクトリにある、会話ごとの文の受け渡しの状態。`messages/` が無いか、リンクなら空 */
+/** 共有ディレクトリにある、会話ごとの文の受け渡しの状態。`messages/` が無いか、リンクなら空。会話の ID の形でない名前のファイルは見ない */
 export async function listMessages(relayDir: string): Promise<MessageState[]> {
   if (!(await isDirectory(messagesDir(relayDir)))) return [];
-  const sessions = new Set((await readdir(messagesDir(relayDir))).flatMap((name) => FILE_NAME.exec(name)?.[1] ?? []));
+  const sessions = new Set((await readdir(messagesDir(relayDir))).flatMap((name) => FILE_NAME.exec(name)?.[1] ?? []).filter((id) => WRAPPER_ID_PATTERN.test(id)));
   return await Promise.all([...sessions].sort().map((sessionId) => messageStateOf(relayDir, sessionId)));
 }
 
@@ -78,6 +79,16 @@ export async function putMessage(relayDir: string, sessionId: string, message: S
   return await messageStateOf(relayDir, sessionId);
 }
 
+/**
+ * 置いてある文 `inputId` を、hook が受け取る前なら外し、外した後の状態を返す。外す（unlink）のと hook が受け取る（名前の変更）のは同じファイルを取り合い、片方だけが通る。
+ * 返した状態の `handed` がこの文なら会話に渡っていて、違えば渡っておらず、もう渡らない
+ */
+export async function cancelMessage(relayDir: string, sessionId: string, inputId: string): Promise<MessageState> {
+  const path = fileOf(relayDir, sessionId, "message");
+  if ((await readJsonFile(path, sessionMessage))?.input_id === inputId) await orMissing(unlink(path), undefined);
+  return await messageStateOf(relayDir, sessionId);
+}
+
 type Place = { readonly container_id: string };
 type Conversation = Pick<MachineInput, "container_id" | "session_id">;
 
@@ -94,7 +105,7 @@ export type ConversationView = {
 /**
  * 受けた入力のうち会話の文と、今の会話の状態から、サービスへ返す結果と、手元に置く文（`session_id` は渡す先の会話）を決める。会話の状態を読めた回だけ呼ぶ。
  * hook が受け取った文は、会話ログに載ったのを見てから渡したと返す。載らないまま時間が過ぎたら、届いたか確かめられないと返す。
- * 切り替えの途中と、セッションが止まっている間の文は渡す前のまま待たせる（その間は画面から取り下げられる）。置いた文が渡らないまま会話が終わったら、渡す前に戻す
+ * 切り替えの途中と、セッションが止まっている間の文は渡す前のまま待たせる（その間はフロントから取り下げられる）。置いた文が渡らないまま会話が終わったら、渡す前に戻す
  */
 export function planMessages(inputs: readonly MachineInput[], states: readonly (MessageState & Place)[], view: ConversationView): { results: InputResult[]; place: MachineInput[] } {
   const results: InputResult[] = [];
@@ -160,7 +171,7 @@ export async function waitForInterrupt(relayDir: string, sessionId: string, star
 }
 
 /**
- * 会話が止まっている間、画面の文を待つ。来たら、渡した印を残してから文を返す。`startedMs` は、この hook が始まった時刻か、控えていた hook では Esc で止めた時刻。
+ * 会話が止まっている間、フロントの文を待つ。来たら、渡した印を残してから文を返す。`startedMs` は、この hook が始まった時刻か、控えていた hook では Esc で止めた時刻。
  * 端末で作業が始まったか、次の hook が待ち始めたか、止められたか、渡す相手の Claude Code が終わった（`listening`）ときは null。
  * 待つ hook は、会話ごとに最後の 1 つだけが残る
  */

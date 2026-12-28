@@ -1,0 +1,6 @@
+{
+  "term": "設計・リリース承認",
+  "context": "judgment",
+  "meaning": "承認の区分の 1 つ。リリースの前に 1 回だけ答える。リリースに入る Issue ごとに、設計書の変わった章と画面モックを並べ、設計の承認を済ませた Issue は承認の後に変わった所だけを示す。API の値は `release` のまま変えない",
+  "source": "docs/nd-factory/detail/decisions.md"
+}

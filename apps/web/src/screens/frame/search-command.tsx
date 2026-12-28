@@ -1,5 +1,6 @@
-import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Button, Icon } from "../../ui/button.tsx";
@@ -9,10 +10,17 @@ import { openModal } from "../../ui/open-modal.ts";
 import type { SessionFeed } from "../local/session-feed.ts";
 import { NewSessionDialog } from "../local/new-session-dialog.tsx";
 import { withoutPanel } from "../local/side-panel.tsx";
+import type { SideKindId } from "../../ui/panels.ts";
+import { OpenTerminalContext } from "./open-terminal.ts";
+import { useOpenMessages } from "./open-messages.ts";
+import { FileSearchContext } from "./file-search.ts";
+import { PanelDockContext, showSideKind } from "./panel-dock.ts";
 import { type Candidate, candidatesOf, findCandidates, MAX_PER_KIND } from "./search-candidates.ts";
 import { useShortcut } from "./shortcut.ts";
+import type { SidePane } from "./side-pane.ts";
+import { DocumentListContext } from "../documents/document-url.ts";
 
-// ヘッダーの検索・コマンド（docs/nd-factory/detail/web-foundation.md の「検索・コマンド」）。
+// ヘッダーの検索・コマンド（docs/nd-factory/detail/web-ui.md の「検索・コマンド」）。
 // ボタンか Ctrl K（macOS は ⌘K）で開き、1 つの入力で探して移る
 
 export type SearchCommandProps = {
@@ -23,26 +31,57 @@ export type SearchCommandProps = {
   owned: readonly { team_id: string; name: string }[];
   // そのチームのセッションの一覧にする
   onTeamList: (teamId: string) => void;
-  // 左ペインの開閉。横に並べない幅では null
-  side: { open: boolean; toggle: () => void } | null;
+  // サイドバーの開閉と中身。横に並べない幅では null
+  side: Pick<SidePane, "open" | "kind" | "toggle" | "show"> | null;
 };
 
 export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchCommandProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const [shown, setShown] = useState<"search" | "newSession" | null>(null);
+  // パネルの配置を描いている間だけ「初めの配置に戻す」を出す
+  const dock = useContext(PanelDockContext);
+  const fileSearch = useContext(FileSearchContext);
+  const openList = useContext(DocumentListContext);
+  const openMessages = useOpenMessages();
+  const openTerminal = useContext(OpenTerminalContext);
   const close = () => setShown(null);
 
   const shortcut = useShortcut("k", () => setShown("search"));
 
+  // 畳むか中身を替えて、開く前にいた所が見えなくなったら、フォーカスをアクティビティバーのアイコンへ移す
+  const keepFocus = (kind: SideKindId) =>
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-activity-item="${kind}"]`)?.focus();
+    });
+  const showSide = (kind: SideKindId) => {
+    if (side !== null) showSideKind(dock, side, kind);
+    keepFocus(kind);
+  };
+
   const pick = ({ go }: Candidate) => {
     if ("to" in go) {
       close();
-      void navigate(go.to);
+      // 文書の一覧は、URL を変えずにサイドバーで開く
+      if (openList?.(go.to) === true) keepFocus("documents");
+      else void navigate(go.to);
     } else if ("toggle" in go) {
       close();
       side?.toggle();
-    } else if ("open" in go) setShown("newSession");
+      if (side !== null) keepFocus(side.kind);
+    } else if ("side" in go) {
+      close();
+      showSide(go.side);
+    } else if ("layout" in go) {
+      close();
+      dock?.reset();
+    } else if ("open" in go) {
+      if (go.open === "newSession") return setShown("newSession");
+      close();
+      if (go.open === "messages") openMessages?.();
+      else if (go.open === "terminal") openTerminal?.();
+      else fileSearch?.open();
+    }
     else {
       close();
       onTeamList(go.teamList);
@@ -67,16 +106,16 @@ export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchC
         </Icon>
         <span>{t("frame.search.title")}</span> <kbd>{shortcut}</kbd>
       </button>
-      {shown === "search" ? <SearchDialog feed={feed} teamId={teamId} owned={owned} sideOpen={side?.open ?? null} onPick={pick} onClose={close} /> : null}
+      {shown === "search" ? <SearchDialog feed={feed} teamId={teamId} owned={owned} sideOpen={side?.open ?? null} layout={dock !== null} terminal={openTerminal !== null} onPick={pick} onClose={close} /> : null}
       <NewSessionDialog open={shown === "newSession"} onClose={close} feed={feed} teamId={teamId} owned={owned} />
     </>
   );
 }
 
-type DialogProps = Pick<SearchCommandProps, "feed" | "teamId" | "owned"> & { sideOpen: boolean | null; onPick: (candidate: Candidate) => void; onClose: () => void };
+type DialogProps = Pick<SearchCommandProps, "feed" | "teamId" | "owned"> & { sideOpen: boolean | null; layout: boolean; terminal: boolean; onPick: (candidate: Candidate) => void; onClose: () => void };
 
 // フォーカスは入力欄に置いたまま、選んでいる行を aria-activedescendant で読み上げに伝える（ARIA の combobox の形）
-function SearchDialog({ feed, teamId, owned, sideOpen, onPick, onClose }: DialogProps) {
+function SearchDialog({ feed, teamId, owned, sideOpen, layout, terminal, onPick, onClose }: DialogProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const search = withoutPanel(useLocation().search);
@@ -91,7 +130,8 @@ function SearchDialog({ feed, teamId, owned, sideOpen, onPick, onClose }: Dialog
   // 選んでいる候補の ID。開いている間に一覧が読み直されても、選んだ行を動かさない
   const [picked, setPicked] = useState<string | null>(null);
 
-  const candidates = useMemo(() => candidatesOf({ feed, teamId, owned, sideOpen, search }, i18n), [feed, teamId, owned, sideOpen, search, i18n]);
+  const flags = useContext(FeatureFlagsContext);
+  const candidates = useMemo(() => candidatesOf({ feed, teamId, owned, flags, sideOpen, search, layout, terminal }, i18n), [feed, teamId, owned, flags, sideOpen, search, layout, terminal, i18n]);
   const { groups, total, truncated } = useMemo(() => findCandidates(candidates, query), [candidates, query]);
   const items = groups.flatMap((group) => group.items);
   const at = Math.max(0, items.findIndex((item) => item.id === picked));

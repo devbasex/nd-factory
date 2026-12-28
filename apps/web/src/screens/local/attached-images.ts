@@ -2,7 +2,7 @@ import { type InputImage, INPUT_IMAGE_BYTES_MAX, INPUT_IMAGE_EDGE_MAX, INPUT_IMA
 import type { OneItem, ScreenIo } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 
-// 会話の文に添える画像の、送る前の検査と、一時置き場への送信（docs/nd-factory/detail/machine-inputs.md の「会話の文に画像を添える」）。上限の値は契約だけに置く
+// 会話の文に添える画像の、送る前の検査と、一時置き場への送信（docs/nd-factory/detail/machine-messages.md の「会話の文に画像を添える」）。上限の値は契約だけに置く
 
 /** 送れない画像と、その理由 */
 export type ImageProblem = { name: string; key: MessageKey };

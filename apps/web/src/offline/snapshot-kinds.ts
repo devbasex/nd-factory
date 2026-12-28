@@ -29,17 +29,25 @@ const SNAPSHOT_KINDS = {
   // teams.list と projects.list から段 1 が作る
   places: { operations: [] },
   self: { operations: ["users.get"] },
-  // ここから下は画面の状態
+  // アカウントに入れたプラグインと Skill の一覧（R14 の「プラグイン」）
+  plugins: { operations: ["plugins.list"] },
+  // ここから下はフロントの状態
   "last-project": { operations: [] },
   "last-conversation": { operations: [] },
   // ヘッダーで選んだチームと、会話をチームに結び付けるのに使うチーム・プロジェクト・リポジトリ
   "selected-team": { operations: [] },
   "team-places": { operations: [] },
-  // 左ペインに固定したセッションと、外したセッション
+  // サイドバーに固定したセッションと、外したセッション
   "session-marks": { operations: [] },
+  // システムメッセージの履歴（#2225）。期限と件数の上限は ui/system-message-history.ts が持つ
+  "system-messages": { operations: [] },
   // 止まった置き場の会話（過去のセッション）の最後に読んだ値。枠の一覧（local-sessions）は動いている置き場の会話だけを持つ（#1267）
   "past-sessions": { operations: [] },
+  // 進捗のカードに出す受け入れテストの、最後に受け取った一覧（#2522）。セッションごとに 1 つ
+  "acceptance-tests": { operations: [] },
   section: { operations: [] },
+  // 最後に読んだ、自分に効くフィーチャートグル（#1750）。つながらないときに使う
+  "feature-flags": { operations: [] },
   // セットアップを一度終えたこと（自分のセッションを一度でも読めた）。ステップが済んだかには使わない
   "setup-done": { operations: [] },
 } satisfies Record<string, KindDef>;

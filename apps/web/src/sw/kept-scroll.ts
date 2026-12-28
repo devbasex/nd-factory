@@ -1,11 +1,12 @@
 import { useEffect } from "react";
+import { PANEL_BODY } from "../ui/panel-body.ts";
 import { keepOnSwitch, keptView } from "./kept-view.ts";
 
 // 中で送れる所と頁の位置を、新しい版への切り替えの後に戻す。会話の流れは、読み直すと上に足す量が変わるので、
 // 位置の数でなく読んでいた発言で戻す（screens/conversation.tsx）
 
 const PAGE = "page";
-const BOXES = [".nd-sessions", ".nd-panel", ".nd-docs-side", ".nd-docs-contents"] as const;
+const BOXES = [".nd-sessions", ".nd-panel", ".nd-docs-contents"] as const;
 const CHAT = ".nd-local-main .nd-chat-flow";
 
 const TICK_MS = 100;
@@ -13,7 +14,7 @@ const TICK_MS = 100;
 const WAIT_TICKS = 100;
 const STEADY_TICKS = 5;
 
-/** 利用者が画面に触れたら stop を呼ぶ。返す関数でやめる */
+/** 利用者がフロントに触れたら stop を呼ぶ。返す関数でやめる */
 export function onTouched(stop: () => void): () => void {
   const events = ["wheel", "touchstart", "pointerdown", "keydown"];
   for (const name of events) window.addEventListener(name, stop, { passive: true });
@@ -22,7 +23,8 @@ export function onTouched(stop: () => void): () => void {
   };
 }
 
-const boxOf = (name: string): Element | null => (name === PAGE ? (document.querySelector(CHAT) === null ? document.scrollingElement : null) : document.querySelector(name));
+// 頁の位置。パネルの配置（640 px 以上）では、本文のパネルの中の欄がスクロールする
+const boxOf = (name: string): Element | null => (name === PAGE ? (document.querySelector(CHAT) === null ? (document.querySelector(PANEL_BODY) ?? document.scrollingElement) : null) : document.querySelector(name));
 
 const positions = (): Record<string, number> =>
   Object.fromEntries([PAGE, ...BOXES].flatMap((name) => {

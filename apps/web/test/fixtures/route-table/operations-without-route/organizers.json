@@ -1,0 +1,13 @@
+{
+  "reason": "サービスが立てる AI の操作。ページは、AI を動かす課題（#10）がセッションの形で作り直す",
+  "operations": [
+    "organizers.list",
+    "organizers.get",
+    "organizers.create",
+    "organizers.close",
+    "organizers.resume",
+    "organizer_messages.list",
+    "organizer_messages.create",
+    "organizer_messages.withdraw"
+  ]
+}

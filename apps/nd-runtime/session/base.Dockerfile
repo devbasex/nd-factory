@@ -10,7 +10,7 @@ RUN apt-get update \
   && echo "deb [signed-by=/usr/share/keyrings/githubcli.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
   && apt-get update && apt-get install -y --no-install-recommends gh \
   && rm -rf /var/lib/apt/lists/*
-# 画面の e2e のための、Chromium の起動に要るライブラリと日本語のフォント。セッションの利用者は管理者の権限を持たず、後から入れられない。
+# ブラウザーの e2e のための、Chromium の起動に要るライブラリと日本語のフォント。セッションの利用者は管理者の権限を持たず、後から入れられない。
 # ブラウザーは、プロジェクトごとに版が違うので入れない。ライブラリは、Playwright の install-deps が Debian 12 の Chromium に入れるものと同じ
 RUN apt-get update \
   && apt-get install -y --no-install-recommends fontconfig fonts-ipafont-gothic \

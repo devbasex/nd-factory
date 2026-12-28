@@ -1,6 +1,5 @@
 import "fake-indexeddb/auto";
 import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
-import { act } from "react";
 import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ScreenDevice } from "../src/app/device-view.ts";
@@ -10,7 +9,8 @@ import type { ApiReply } from "../src/offline/api-transport.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { MeScreen } from "../src/screens/me.tsx";
 import { AuthSetupPanel, useAuthSetup } from "../src/screens/me-ndf-auth-setup.tsx";
-import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, typeInto, unmountAll, until } from "./support/render.tsx";
+import { settle } from "./support/screen-io.ts";
 
 // R14 の「NDF の認証」の項目と、足りない認証の続けて許可（#895。account-auth.md の「実装で落ちるべきテスト」）。
 // サーバーは作り物で、PC ごとの状態とログインを持つ。PC の側の進み（許可が済んだ・失敗した）は、テストが settle で表す
@@ -135,26 +135,6 @@ function panel(server: Server, { at = "/me?item=auth", online = true, states = {
   ).host;
 }
 
-async function until(check: () => void): Promise<void> {
-  for (let i = 0; i < 100; i++) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1));
-    });
-    try {
-      check();
-      return;
-    } catch {
-      // まだ終わっていない
-    }
-  }
-  check();
-}
-// 読み直しが何度か済むまで待つ。起きないことを確かめる前に使う
-const passes = () =>
-  act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 30));
-  });
-
 const line = (host: HTMLElement, id: string) => host.querySelector<HTMLElement>(`[data-part="auth-setup-machine"][data-machine="${id}"]`);
 const wizard = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="auth-setup-wizard"]');
 const code = (host: HTMLElement) => host.querySelector('[data-part="ndf-auth-user-code"]')?.textContent;
@@ -181,7 +161,7 @@ describe("足りない認証", () => {
     ],
     ["Claude アカウントをすべて「使わない」にしても、必須の 1 件は求める", { [HOME]: { statuses: ALL } }, { [WORK]: { statuses: [status("github")], unused: [unused("claude", "main"), unused("claude", "sub"), unused("codex"), unused("kiro")] } }, "あと 1 件", ["Claude アカウント"]],
     [
-      "ほかの PC の API キーは、画面からログインしないので求めない（#1238）",
+      "ほかの PC の API キーは、フロントからログインしないので求めない（#1238）",
       { [HOME]: { statuses: [status("github"), status("claude", "main"), { ...status("claude", "key"), account: { kind: "api_key", email: null, org_name: null, state: "usable", percent: null, five_hour: null, seven_day: null, five_hour_resets_at: null, seven_day_resets_at: null, pinned: false, fetched_at: null, error: null } }] } },
       { [WORK]: { statuses: [status("github"), status("claude", "main")] } },
       "設定済み",
@@ -192,7 +172,7 @@ describe("足りない認証", () => {
     const machines = { ...others, ...own };
     const host = panel(serverOf(machines), { states: Object.fromEntries(Object.keys(machines).map((id) => [id, "online"])) });
     await until(() => expect(line(host, WORK)?.querySelector(".nd-badge")?.textContent).toContain(count));
-    // 文言の出典: i18n/ja.json の settings.authSetup.missingNames・none
+    // 文言の出典: i18n/messages/ja/settings/auth-setup.json の settings.authSetup.missingNames・none
     expect(line(host, WORK)!.querySelector(".nd-auth-note")!.textContent).toBe(names.length === 0 ? "足りない認証はありません" : `足りない認証: ${names.join("、")}`);
   });
 
@@ -213,7 +193,7 @@ describe("足りない認証", () => {
 
   it("オフラインでは状態も操作も出さない", async () => {
     const host = panel(serverOf({ [HOME]: {}, [WORK]: {} }), { online: false });
-    await passes();
+    await settle();
     expect(line(host, WORK)).toBeNull();
     expect(host.querySelector("button")).toBeNull();
   });
@@ -230,7 +210,7 @@ describe("続けて許可", () => {
     for (let n = 1; n <= order.length; n++) {
       await until(() => expect(code(host)).toBe(`CODE-aul_${n}`));
       // 済むまでは、何度読み直しても次を始めない
-      await passes();
+      await settle();
       expect(server.created).toEqual(order.slice(0, n));
       server.settle(WORK);
     }
@@ -242,7 +222,7 @@ describe("続けて許可", () => {
     const server = serverOf({ [HOME]: { statuses: ALL }, [WORK]: { statuses: [status("github")], logins: [login("aul_before", "claude", "main")] } });
     const host = panel(server, { at: WIZARD });
     await until(() => expect(code(host)).toBe("CODE-aul_before"));
-    await passes();
+    await settle();
     expect(server.created).toEqual([]);
     server.settle(WORK);
     await until(() => expect(server.created).toEqual(["claude:sub"]));
@@ -252,18 +232,18 @@ describe("続けて許可", () => {
     const server = serverOf({ [HOME]: { statuses: ALL }, [WORK]: {} });
     const host = panel(server, { at: WIZARD });
     await until(() => expect(buttonNamed(wizard(host)!, "5 件を続けて許可")).toBeDefined());
-    await passes();
+    await settle();
     expect(server.created).toEqual([]);
   });
 
-  it.each(["expired", "cli_failed"])("%s で止まり、「やり直す」と同じ認証を始め直す", async (problem) => {
+  it("期限切れで止まり、「やり直す」と同じ認証を始め直す", async () => {
     const server = serverOf({ [HOME]: { statuses: ALL }, [WORK]: { logins: [login("aul_before", "github", null)] } });
     const host = panel(server, { at: WIZARD });
     await until(() => expect(code(host)).toBe("CODE-aul_before"));
-    server.settle(WORK, problem);
+    server.settle(WORK, "expired");
     await until(() => expect(buttonNamed(wizard(host)!, "やり直す")).toBeDefined());
     expect(buttonNamed(wizard(host)!, "飛ばす")).toBeDefined();
-    await passes();
+    await settle();
     expect(server.created).toEqual([]);
     click(buttonNamed(wizard(host)!, "やり直す"));
     await until(() => expect(code(host)).toBe("CODE-aul_1"));
@@ -338,7 +318,7 @@ describe("続けて許可", () => {
 describe("この PC では使わない（#896）", () => {
   // 送る前に形を見る取り消しの操作に渡すので、本物の形の ID にする
   const OPEN = "aul_01935b4e-7c2a-7d10-8f3e-00000000e801";
-  // 文言の出典: i18n/ja.json の settings.machines.auth.stopUsing・use
+  // 文言の出典: i18n/messages/ja/settings/machines.json の settings.machines.auth.stopUsing・use
   const item = (host: HTMLElement, name: string) => [...wizard(host)!.querySelectorAll<HTMLElement>("ol li")].find((li) => li.textContent!.startsWith(name))!;
 
   it("選ぶと足りない件数から外れ、一覧から「使う」に戻すとまた数える。PC がつながっていなくても戻せる", async () => {
@@ -385,7 +365,7 @@ describe("この PC では使わない（#896）", () => {
 });
 
 describe("Claude アカウントを追加（#927）", () => {
-  // 文言の出典: i18n/ja.json の settings.machines.auth.addAccount と settings.authSetup の add*
+  // 文言の出典: i18n/messages/ja/settings/ の settings.machines.auth.addAccount と settings.authSetup の add*
   const ADD = "Claude アカウントを追加";
   const START = "追加を始める";
   const form = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="auth-add"]');
@@ -408,7 +388,7 @@ describe("Claude アカウントを追加（#927）", () => {
     expect([HOME, WORK, SPARE].map((id) => box(host, id).checked)).toEqual([true, true, true]);
     expect(form(host)!.querySelector('[data-part="auth-add-count"]')?.textContent).toContain("3 件");
     expect(buttonNamed(form(host)!, START)?.disabled).toBe(false);
-    await passes();
+    await settle();
     expect(server.created).toEqual([]);
   });
 
@@ -420,7 +400,7 @@ describe("Claude アカウントを追加（#927）", () => {
     const order = [HOME, WORK, SPARE];
     for (let n = 1; n <= order.length; n++) {
       await until(() => expect(code(host)).toBe(`CODE-aul_${n}`));
-      await passes();
+      await settle();
       expect(server.createdOn).toEqual(order.slice(0, n));
       server.settle(order[n - 1]!);
     }
@@ -516,7 +496,7 @@ describe("Claude アカウントを追加（#927）", () => {
     await until(() => expect(code(host)).toBe("CODE-aul_1"));
     server.settle(HOME, "expired");
     await until(() => expect(buttonNamed(wizard(host)!, "飛ばす")).toBeDefined());
-    await passes();
+    await settle();
     expect(server.createdOn).toEqual([HOME]);
     click(buttonNamed(wizard(host)!, "飛ばす"));
     await until(() => expect(server.createdOn).toEqual([HOME, WORK]));

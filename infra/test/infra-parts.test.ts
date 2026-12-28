@@ -1,25 +1,16 @@
 import { App, Stack } from "aws-cdk-lib";
-import { Match, Template } from "aws-cdk-lib/assertions";
+import { Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { CostWatch, type CostWatchProps } from "../lib/cost-watch.ts";
 import { appResourceNames } from "../lib/naming.ts";
-import { Network, subnetMask } from "../lib/network.ts";
-import { ProgressDb } from "../lib/progress-db.ts";
 import { BASE_SETTINGS, TEST_ENV, resources } from "./support.ts";
 
-// インフラの 3 つの部品を、それだけを置いた小さなスタックで照らす。組み合わせは app-stack.test.ts が照らす
+// 予算の部品を、それだけを置いた小さなスタックで照らす。組み合わせは app-stack/ のテストが照らす
 
 const NAMES = appResourceNames(BASE_SETTINGS);
 
-// AZ の lookup を走らせない小さなスタック
-class PartsStack extends Stack {
-  override get availabilityZones(): string[] {
-    return ["us-west-2a", "us-west-2b"];
-  }
-}
-
 function partsStack(): Stack {
-  return new PartsStack(new App(), "acme-test-parts", { env: TEST_ENV });
+  return new Stack(new App(), "acme-test-parts", { env: TEST_ENV });
 }
 
 function ofType(template: Template, type: string): [string, Record<string, unknown>][] {
@@ -27,95 +18,6 @@ function ofType(template: Template, type: string): [string, Record<string, unkno
     .filter(([, r]) => r.Type === type)
     .map(([id, r]) => [id, r.Properties ?? {}]);
 }
-
-describe("subnetMask", () => {
-  it("接頭辞の長さに 2 を足す", () => {
-    expect(subnetMask("10.80.0.0/16")).toBe(18);
-    expect(subnetMask("10.80.0.0/20")).toBe(22);
-  });
-});
-
-describe("Network", () => {
-  let template: Template;
-  let network: Network;
-  beforeAll(() => {
-    const stack = partsStack();
-    network = new Network(stack, "Network", { cidr: "10.80.0.0/16", names: NAMES });
-    template = Template.fromStack(stack);
-  });
-
-  it("2 つの AZ に出口の無いサブネットを 1 つずつ置き、公開のサブネット・NAT・インターネットゲートウェイ・エンドポイントを置かない", () => {
-    for (const type of ["AWS::EC2::NatGateway", "AWS::EC2::InternetGateway", "AWS::EC2::VPCEndpoint"]) template.resourceCountIs(type, 0);
-    const subnets = ofType(template, "AWS::EC2::Subnet").map(([, p]) => p);
-    // 公開のサブネットの範囲（前半の 2 つ）は取っておき、出口の無いサブネットは前の設置と同じ範囲に置く
-    expect(subnets.map((p) => p.CidrBlock).sort()).toEqual(["10.80.128.0/18", "10.80.192.0/18"]);
-    expect([network.vpc.publicSubnets.length, network.vpc.isolatedSubnets.length]).toEqual([0, 2]);
-  });
-
-  it("DB の SG は受け入れも行きの規則も持たない", () => {
-    const [, db] = ofType(template, "AWS::EC2::SecurityGroup").find(([, p]) => p.GroupName === "acme-test-db-sg")!;
-    expect(db.SecurityGroupIngress).toBeUndefined();
-    expect(ofType(template, "AWS::EC2::SecurityGroupIngress")).toEqual([]);
-    expect(ofType(template, "AWS::EC2::SecurityGroupEgress")).toEqual([]);
-  });
-});
-
-describe("ProgressDb", () => {
-  function buildDb(maxAcu: number): Template {
-    const stack = partsStack();
-    const network = new Network(stack, "Network", { cidr: "10.80.0.0/16", names: NAMES });
-    new ProgressDb(stack, "ProgressDb", { network, maxAcu, names: NAMES });
-    return Template.fromStack(stack);
-  }
-
-  let template: Template;
-  beforeAll(() => {
-    template = buildDb(2);
-  });
-
-  it("Serverless v2 の書き手 1 台で、最小 0・最大 2・一時停止 300 秒・Data API が有効", () => {
-    const [, cluster] = ofType(template, "AWS::RDS::DBCluster")[0]!;
-    expect(cluster.ServerlessV2ScalingConfiguration).toEqual({ MinCapacity: 0, MaxCapacity: 2, SecondsUntilAutoPause: 300 });
-    const fixed = { Engine: "aurora-postgresql", EngineVersion: "16.13", MasterUsername: "nd_admin" };
-    expect(cluster).toMatchObject({ ...fixed, EnableHttpEndpoint: true, StorageEncrypted: true, DeletionProtection: true });
-    expect(cluster.EnableCloudwatchLogsExports).toBeUndefined();
-    expect(ofType(template, "AWS::RDS::DBInstance").map(([, p]) => p.DBInstanceClass)).toEqual(["db.serverless"]);
-  });
-
-  it("クラスタのパラメータの群は rds.force_ssl を 1 にし、文のログに引数の値を書かず、パスワードの変更を限る", () => {
-    const [groupId, group] = ofType(template, "AWS::RDS::DBClusterParameterGroup")[0]!;
-    expect(group.Family).toBe("aurora-postgresql16");
-    expect(group.Parameters).toEqual({
-      "rds.force_ssl": "1",
-      log_parameter_max_length: "0",
-      log_parameter_max_length_on_error: "0",
-      "rds.restrict_password_commands": "1",
-    });
-    template.hasResourceProperties("AWS::RDS::DBCluster", { DBClusterParameterGroupName: { Ref: groupId } });
-  });
-
-  it("クラスタと管理の役割の秘密の器はスタックを消しても残る", () => {
-    template.hasResource("AWS::RDS::DBCluster", { DeletionPolicy: "Retain", UpdateReplacePolicy: "Retain" });
-    template.hasResource("AWS::SecretsManager::Secret", {
-      DeletionPolicy: "Retain",
-      Properties: Match.objectLike({ Name: "acme/test/progress-db-admin" }),
-    });
-  });
-
-  it("サブネットのグループはクラスタの子の論理 ID のまま残り、変えると既設のクラスタが置き換えになる", () => {
-    const groups = ofType(template, "AWS::RDS::DBSubnetGroup");
-    expect(groups.map(([id]) => id)).toEqual([expect.stringMatching(/^ProgressDbClusterSubnets[0-9A-F]{8}$/)]);
-    const [groupId] = groups[0]!;
-    template.hasResource("AWS::RDS::DBSubnetGroup", { DeletionPolicy: "Retain", UpdateReplacePolicy: "Retain" });
-    template.hasResourceProperties("AWS::RDS::DBCluster", { DBSubnetGroupName: { Ref: groupId } });
-  });
-
-  it("最大 ACU は設定の上限の 16 まで受ける", () => {
-    buildDb(16).hasResourceProperties("AWS::RDS::DBCluster", {
-      ServerlessV2ScalingConfiguration: { MinCapacity: 0, MaxCapacity: 16, SecondsUntilAutoPause: 300 },
-    });
-  });
-});
 
 describe("CostWatch", () => {
   function buildWatch(over: Partial<CostWatchProps> = {}): Template {

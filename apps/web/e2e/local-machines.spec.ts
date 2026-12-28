@@ -4,9 +4,9 @@ import { humanLine, listOf, type LocalWorld, machineRow, newWorld, pushBytes, pu
 import { snapshotKinds } from "./support/device-db.ts";
 import { smallTargets } from "./support/measure.ts";
 
-// R17 手元の会話（#399 の受け入れ条件 3・4）。画面を本番の mode で開き、手元の会話の 3 つの操作を作り物のサーバーで返す。
+// R17 手元の会話（#399 の受け入れ条件 3・4）。フロントを本番の mode で開き、手元の会話の 3 つの操作を作り物のサーバーで返す。
 // 開いている間に足したチャンクが再読み込みなしで末尾に出る・50 チャンクを超える分が続けて出る・複数のチャンクに分かれた 1 行が 1 行で出る・
-// 欠落範囲のマーカー・ハートビートが途絶えたマシンの添え書き・登録を解除した後の「見つかりません」
+// 欠落範囲のマーカー・PC がオフラインのことの出し分け・登録を解除した後の「見つかりません」
 
 test.beforeEach(async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
@@ -62,13 +62,21 @@ test("欠落範囲のマーカーが、理由ごとの文で出る", async ({ pa
   await expect(flow(page)).toContainText("この間は送るのを止めていました");
 });
 
-test("ハートビートが途絶えたマシンで、「つながっていません」の添え書きが出る", async ({ page }) => {
-  const world = newWorld({ machine: machineRow({ state: "offline", last_heartbeat_at: "2026-01-01T12:00:00.000Z" }) });
+test("PC がオフラインのことは、入力欄の上の 1 行が言えばトーストにせず、言わない会話ではトーストで出す（#2224）", async ({ page }) => {
+  const world = newWorld({ machine: machineRow({ state: "offline", last_heartbeat_at: "2026-01-01T12:00:00.000Z", collector_state: "docker_unavailable" }) });
   pushLines(world, [humanLine(1)]);
   await serveLocal(page, world);
   await signIn(page, urlOf());
-  await expect(page.getByText("PC に接続できません")).toBeVisible();
-  await expect(page.getByText("止まったとは限りません")).toBeVisible();
+  const toasts = page.getByRole("region", { name: "システムメッセージ" });
+  await expect(toasts).toContainText("Docker が止まっています");
+  await expect(page.getByText("接続が切れています。最後に届いたのは")).toBeVisible();
+  await expect(toasts).not.toContainText("PC に接続できません");
+  await expect(toasts.getByRole("button", { name: "ほか" })).toHaveCount(0);
+  // 状態を送らない版の会話には、上の 1 行が出ない
+  world.machine["collector_state"] = "not_used";
+  world.session = sessionRow({ state: null });
+  await expect(toasts).toContainText("PC に接続できません", { timeout: 15_000 });
+  await expect(toasts).toContainText("止まったとは限りません");
   await expect(flow(page)).toContainText("発言 1");
 });
 
@@ -88,7 +96,7 @@ test("どの幅でも横にはみ出さず、押せる要素は下限の大き�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-// 枠のセッションの一覧と R19（#399 の受け入れ条件 1・5・10・11・13、#616）。プロジェクトの無い利用者の画面に出す
+// 枠のセッションの一覧と R19（#399 の受け入れ条件 1・5・10・11・13、#616）。プロジェクトの無い利用者のページに出す
 
 const USER = {
   user_id: "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
@@ -123,7 +131,7 @@ function threePlaces(machine: Record<string, unknown> = {}): LocalWorld {
   });
 }
 
-const NOTICES = [/一時停止中です/, /送る量の上限に達しています/, /nd ランタイムを更新してください（0\.2\.0 以上が必要です）/];
+const NOTICES = [/送信を一時停止中です/, /送る量の上限に達しています/, /nd ランタイムを更新してください（0\.2\.0 以上が必要です）/];
 const byMachine = (page: Page) => page.getByRole("button", { name: "PC 別" }).click();
 const listed = (page: Page, id: string) => page.locator(`[data-local-session="${id}"]`);
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
@@ -134,12 +142,13 @@ test("マシン別の一覧は、動いているコンテナの行とマシン�
   await byMachine(page);
   const machine = page.locator(".nd-sessions [data-machine]");
   await expect(machine.locator("h2")).toContainText("起動中 4 / 全体 4");
+  await expect(machine.getByRole("img", { name: "送信を一時停止中", exact: true })).toBeVisible();
   await expect(machine.locator("[data-local-session]:visible")).toHaveCount(4);
   // 同じ名前のセッションは、置き場で見分けられる
   await expect(listed(page, "organizer-1")).toContainText("acme-pc › dev-0");
   await expect(listed(page, "organizer-3")).toContainText("acme-pc › dev-1");
   await expect(listed(page, "organizer-4")).toHaveCount(0);
-  // 画面から削除できないコンテナの会話は、手を打てないので過去のセッションにも数えない（#1104）
+  // フロントから削除できないコンテナの会話は、手を打てないので過去のセッションにも数えない（#1104）
   await expect(page.locator('[data-part="past-sessions"]')).toHaveCount(0);
   for (const notice of NOTICES) await expect(machine.getByText(notice)).toBeVisible();
   expect(await fits(page)).toBe(true);
@@ -148,12 +157,82 @@ test("マシン別の一覧は、動いているコンテナの行とマシン�
   await expect(page).toHaveURL(/\/c\/dev-1-a1b2c3\/sessions\/run-7$/);
 });
 
-test("収集コンテナが動いていなければ、マシン別の一覧に、コンテナの会話を集められないと出す", async ({ page }) => {
+test("表示を英語にすると、PC の状態と案内に「Sending paused」と出し、横にはみ出さない（#3005）", async ({ page }) => {
+  const world = threePlaces();
+  world.replies["users.get"] = { ok: true, item: { ...USER, locale: "en" } };
+  await serveLocal(page, world);
+  await signIn(page, "/me/machines?item=environment");
+  const machines = page.locator('[data-part="local-machines"]');
+  await expect(machines.locator('[data-notice="paused"]').first()).toContainText("Sending paused");
+  await expect(page.getByRole("img", { name: "Sending paused", exact: true }).first()).toBeVisible();
+  expect(await fits(page)).toBe(true);
+});
+
+test("会話を集められていなければ、マシン別の一覧に、待つ・更新する・Docker を確かめることを出し、横にはみ出さない（#3172）", async ({ page }) => {
   await serveLocal(page, threePlaces({ collector_state: "not_running" }));
   await signIn(page, "/");
   await byMachine(page);
-  await expect(page.getByText("収集コンテナが動いていません")).toBeVisible();
+  const notice = page.locator(".nd-sessions [data-machine]").getByText(/会話を PC から集められていません/);
+  await expect(notice).toBeVisible();
+  for (const step of ["しばらく待って", "nd ランタイムを更新", "Docker が動いているか"]) await expect(notice).toContainText(step);
+  await expect(page.getByText("収集コンテナ")).toHaveCount(0);
+  expect(await fits(page)).toBe(true);
 });
+
+test("ディスクの空きを測れていなければ、マシン別の一覧と動作環境に出し、横にはみ出さない（#1902）", async ({ page }) => {
+  await serveLocal(page, threePlaces({ storage_unmeasured: true }));
+  await signIn(page, "/");
+  await byMachine(page);
+  await expect(page.locator(".nd-sessions [data-machine]").getByText(/PC のディスクの空きを測れていません/)).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  await page.goto("/me/machines?item=environment");
+  await expect(page.locator('[data-part="local-machines"]').getByText(/PC のディスクの空きを測れていません/)).toBeVisible();
+  expect(await fits(page)).toBe(true);
+});
+
+test("同梱の Node.js へ移れていない PC には、動作環境に理由と次にすることを出し、移れたら消え、横にはみ出さない（#2114）", async ({ page }) => {
+  const world = threePlaces({ node_switch_problem: "rolled_back" });
+  await serveLocal(page, world);
+  await signIn(page, "/");
+  await byMachine(page);
+  await expect(page.locator('.nd-sessions [data-machine] [data-notice="node"]')).toBeVisible();
+  await page.goto("/me/machines?item=environment");
+  const notice = page.locator('[data-part="local-machines"] [data-notice="node"]');
+  await expect(notice).toContainText("起動か接続ができなかったため、元に戻しました");
+  await expect(notice.getByRole("button", { name: "更新の手順" })).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  world.machine["node_switch_problem"] = "fetch_failed";
+  await page.reload();
+  await expect(notice).toContainText("PC のネットワークを確認してください");
+  await expect(notice.getByRole("button")).toHaveCount(0);
+  world.machine["node_switch_problem"] = null;
+  await page.reload();
+  await expect(page.locator('[data-part="local-machines"]').getByText(/送信を一時停止中です/).first()).toBeVisible();
+  await expect(notice).toHaveCount(0);
+});
+
+for (const [locale, text] of [
+  ["ja", "このPC では、起動の設定を自分で管理しています。設定の Node.js のパスを、同梱の Node.js に替えてください"],
+  ["en", "Change the Node.js path in that configuration to the bundled Node.js"],
+] as const) {
+  test(`起動の設定を自分で管理している PC には、設定の Node.js を替える先のパスを出し、更新の手順を出さず、横にはみ出さない（${locale}、#2202）`, async ({ page }) => {
+    const path = "/Users/acme/Library/Application Support/nd-runtime/node/current/bin/node";
+    const world = threePlaces({ node_switch_problem: "service_missing", own_service: { node_path: path } });
+    world.replies["users.get"] = { ok: true, item: { ...USER, locale } };
+    await serveLocal(page, world);
+    await signIn(page, "/me/machines?item=environment");
+    const notice = page.locator('[data-part="local-machines"] [data-notice="node"]');
+    await expect(notice).toContainText(text);
+    await expect(notice).toContainText(path);
+    await expect(notice.getByRole("button")).toHaveCount(0);
+    expect(await fits(page)).toBe(true);
+    world.machine["node_switch_problem"] = null;
+    world.machine["own_service"] = { node_path: null };
+    await page.reload();
+    await expect(page.locator('[data-part="local-machines"] [data-notice="paused"]').first()).toBeVisible();
+    await expect(notice).toHaveCount(0);
+  });
+}
 
 test("R19 はマシンと集めている置き場を出し、版の食い違いから更新の手順を開き、横にはみ出さない", async ({ page }) => {
   const world = threePlaces({ key_storage: "file" });
@@ -225,7 +304,24 @@ test("2 つのセッションが、それぞれの名前で並び、会話の状
   expect(await fits(page)).toBe(true);
 });
 
-test("終わった会話は左ペインにも過去のセッションにも出さず、ヘッダーの検索で探して開くと今までどおり読める（#991・#1104）", async ({ page }) => {
+for (const [locale, texts] of [
+  ["ja", { reasons: "nd ランタイムが古いか、セッションの状態を確認できなかったため", limit: "それでも分からないことがあります" }],
+  ["en", { reasons: "the nd runtime is outdated or could not check the session", limit: "The state may still stay unknown" }],
+] as const) {
+  test(`状態の届いていないセッションの説明は、古い nd ランタイムと確かめられなかったことの両方を挙げ、更新すれば必ず分かるとは書かない（${locale}、#2722）`, async ({ page }) => {
+    const world = threePlaces();
+    world.replies["users.get"] = { ok: true, item: { ...USER, locale } };
+    world.session = sessionRow({ state: null });
+    await serveLocal(page, world);
+    await signIn(page, "/");
+    const note = page.locator('[data-group="unknown"] > p.nd-note');
+    await expect(note).toContainText(texts.reasons);
+    await expect(note).toContainText(texts.limit);
+    expect(await fits(page)).toBe(true);
+  });
+}
+
+test("終わった会話はサイドバーにも過去のセッションにも出さず、ヘッダーの検索で探して開くと今までどおり読める（#991・#1104）", async ({ page }) => {
   const at = new Date().toISOString();
   const world = threePlaces();
   world.session = sessionRow({ state: { kind: "ended", at } });
@@ -253,7 +349,7 @@ test("終わった会話は左ペインにも過去のセッションにも出�
   await expect(flow(page)).toContainText("発言 1");
 });
 
-test("開いたセッションを端末に残し、次にアプリを開くとその会話を出す。「一覧」を押すと一覧へ戻る", async ({ page }) => {
+test("開いたセッションを端末に残し、次にアプリを開くとその会話を出す。下端の「セッション」を押すと一覧へ戻る", async ({ page }) => {
   const world = threePlaces();
   pushLines(world, [humanLine(1)]);
   await serveLocal(page, world);

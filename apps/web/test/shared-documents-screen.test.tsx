@@ -1,10 +1,16 @@
-import { act, useState } from "react";
+import { act, } from "react";
 import { useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { DocumentsScreen } from "../src/screens/documents/documents.tsx";
-import { DocumentSideContext } from "../src/screens/documents/side-slot.ts";
+import { CurrentTalkContext } from "../src/screens/documents/attach-target.ts";
+import { DocumentListPage } from "../src/screens/documents/side-documents.tsx";
+import { documentUrlOf } from "../src/screens/documents/document-url.ts";
+import { useDocumentChoice } from "../src/screens/frame/document-choice.ts";
+import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
+import { settle } from "./support/screen-io.ts";
 
 // R22 の共有文書（docs/nd-factory/detail/documents.md の「共有文書」）
 
@@ -29,9 +35,6 @@ const BODIES: Record<string, Row> = {
 
 const list = (items: unknown[]) => ({ ok: true, items, next_cursor: null });
 const refused = (status: number, reason: string) => ({ ok: false, status, reason });
-const settle = async () => {
-  for (let i = 0; i < 10; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-};
 const io: ScreenIo = {
   online: () => true,
   readTime: async () => null,
@@ -40,25 +43,42 @@ const io: ScreenIo = {
   clock: { epochMs: () => NOW } as ScreenIo["clock"],
 };
 
+// スマートフォンの幅の枠の代わり。文書を指さない URL では一覧のページを、指す URL では文書を描く
 function Frame({ client }: { client: RouteClient<"R22"> }) {
-  const [side, setSide] = useState<HTMLElement | null>(null);
+  const choice = useDocumentChoice();
   const location = useLocation();
+  const url = documentUrlOf(location.pathname + location.search)!;
   return (
     <>
-      <aside ref={setSide} />
-      <DocumentSideContext value={side}>
+      {url.names ? (
         <DocumentsScreen client={client} io={io} role="unknown" frame={{ projectNames: new Map(), projectTeams: new Map([[PROJECT_ID, TEAM_ID]]), teams: [], role: () => "unknown" }} self={null} params={{ projectId: PROJECT_ID }} />
-      </DocumentSideContext>
+      ) : (
+        <DocumentListPage client={client} io={io} projects={[{ project_id: PROJECT_ID, name: "acme-web" }]} retry={null} followed={null} choice={choice} url={url} />
+      )}
       <output>{location.pathname + location.search}</output>
     </>
   );
 }
 
-async function open(query: string, over: Record<string, (item: Row) => unknown> = {}) {
+// 今見ている会話と、そのセッション
+const TALK = { machine_id: "mch_1", container_id: `ses_${uuid(21)}`, session_id: "organizer-1" };
+type Talk = { project_id?: string; state?: string; role?: string; kind?: string };
+const feedOf = ({ project_id = PROJECT_ID, state = "running", role = "organizer", kind = "ready" }: Talk): SessionFeed =>
+  ({
+    ...NO_FEED,
+    kind,
+    machines: [{ machine_id: TALK.machine_id, places: [] }],
+    rows: [{ row: { ...TALK, role, name: "S4 acme/web", agent_id: null, state: null, status: null, place: { name: "dev-0" } }, earlier: [], isCurrent: true }],
+    containers: [{ machine_id: TALK.machine_id, session_id: TALK.container_id, project_id, state, name: "S4 acme/web", short_id: 4, repository: "acme/web" }],
+  }) as unknown as SessionFeed;
+
+async function open(query: string, over: Record<string, (item: Row) => unknown> = {}, flags: ReadonlyMap<string, boolean> = new Map(), talk: Talk | null = {}) {
   vi.stubGlobal("scrollTo", () => {});
   const calls: { name: string; item: Row }[] = [];
   const handlers: Record<string, (item: Row) => unknown> = {
     "documents.list": () => list([SET]),
+    // 一覧の「リポジトリの文書」の節の読み出し
+    "repositories.list": () => list([]),
     "documents.get": (item) => ({ ok: true, item: { project_id: PROJECT_ID, repository: REPO, ...BODIES[[item["document_id"], item["commit"]].filter(Boolean).join(" ")] } }),
     "documents.history": (item) => ({ ok: true, item: { project_id: PROJECT_ID, document_id: item["document_id"], repository: REPO, versions: [{ commit: LATEST, committed_at: ago(1), deleted: false }, { commit: PAST, committed_at: ago(2), deleted: false }] } }),
     ...over,
@@ -69,10 +89,15 @@ async function open(query: string, over: Record<string, (item: Row) => unknown> 
       return { kind: "response", status: 200, result: { ok: true, results: [handlers[name]!(items[0]!)] }, retryAfter: null, date: null, owner: SESSION };
     },
   } as unknown as RouteClient<"R22">;
-  const { host } = render(<Frame client={client} />, {}, docs(query));
+  const { host } = render(
+    <FeatureFlagsContext value={flags}>
+      <SessionFeedContext value={talk === null ? NO_FEED : feedOf(talk)}>
+        <CurrentTalkContext value={talk === null ? null : TALK}><Frame client={client} /></CurrentTalkContext>
+      </SessionFeedContext>
+    </FeatureFlagsContext>, {}, docs(query));
   await settle();
   const version = () => [...host.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === PAST));
-  return { host, calls, side: host.querySelector("aside")!, url: () => host.querySelector("output")?.textContent, frame: () => host.querySelector("iframe")?.getAttribute("srcdoc"), version };
+  return { host, calls, side: host.querySelector(".nd-docs-list")!, url: () => host.querySelector("output")?.textContent, frame: () => host.querySelector("iframe")?.getAttribute("srcdoc"), version };
 }
 const choose = (select: HTMLSelectElement, value: string) =>
   act(() => {
@@ -87,14 +112,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("共有文書の画面", () => {
-  it("文書の ID の URL で、最新の版を、スクリプトの止まった枠に描く。登録したリポジトリは読まない", async () => {
+describe("共有文書のページ", () => {
+  it("文書の ID の URL で、最新の版を、スクリプトの止まった枠に描く", async () => {
     const { host, calls, frame } = await open(`doc=${REPORT}`);
     expect(calls.find((c) => c.name === "documents.get")?.item).toEqual({ project_id: PROJECT_ID, document_id: REPORT });
     expect(frame()).toContain("直した報告");
     expect(host.querySelector("iframe")?.getAttribute("sandbox")).not.toMatch(/allow-(scripts|same-origin|forms)/);
     expect(host.querySelector(".nd-docs-title")?.textContent).toBe("遅い原因の報告");
-    expect(calls.map((c) => c.name)).not.toContain("repositories.list");
     expect(host.querySelector('.nd-docs [role="note"]')).toBeNull();
     // 文書の中の、ほかの共有文書へのリンクも ID の URL にする
     expect(frame()).toContain(`docs?doc=${NOTE}`);
@@ -124,6 +148,49 @@ describe("共有文書の画面", () => {
     expect(button(host, "動かす")).toBeUndefined();
   });
 
+  it.each([
+    ["オフ", new Map([["element_pick", false]])],
+    ["まだ読めていない", new Map()],
+  ])("トグル element_pick が%sの間は「要素を選ぶ」を出さず、動かす枠に選ぶ部品も入れない", async (_name, flags) => {
+    const script = () => ({ ok: true, item: { project_id: PROJECT_ID, repository: REPO, ...BODIES[REPORT], text: "<p onclick='go()'>切り替え</p>" } });
+    const { host, frame } = await open(`doc=${REPORT}`, { "documents.get": script }, flags);
+    expect(button(host, "要素を選ぶ")).toBeUndefined();
+    click(button(host, "動かす"));
+    expect(frame()).not.toContain("element-pick");
+  });
+
+  it("「要素を選ぶ」を押した間だけ選ぶ枠に替え、やめると読む枠へ戻す", async () => {
+    // jsdom に無い
+    Element.prototype.scrollIntoView ??= () => {};
+    const { host } = await open(`doc=${REPORT}`, {}, new Map([["element_pick", true]]));
+    const sandbox = () => host.querySelector("iframe")?.getAttribute("sandbox");
+    const reading = sandbox();
+    click(button(host, "要素を選ぶ"));
+    expect(sandbox()).toBe("allow-scripts");
+    expect(host.querySelector(".nd-docs-pick")?.textContent).toContain("直してほしい所を押してください");
+    click(button(host, "キャンセル"));
+    expect(sandbox()).toBe(reading);
+    expect(host.querySelector(".nd-docs-pick")).toBeNull();
+    expect(document.activeElement).toBe(button(host, "要素を選ぶ"));
+  });
+
+  it.each<[string, Talk | null, string]>([
+    ["会話を開いていない", null, "添える会話がありません"],
+    ["停止中のセッション", { state: "stopped" }, "停止中です"],
+  ])("%sなら、選び始めずに理由を出す", async (_name, talk, reason) => {
+    const { host } = await open(`doc=${REPORT}`, {}, new Map([["element_pick", true]]), talk);
+    expect(host.textContent).not.toContain(reason);
+    click(button(host, "要素を選ぶ"));
+    expect(host.querySelector('.nd-docs [role="alert"]')?.textContent).toContain(reason);
+    expect(host.querySelector(".nd-docs-pick")).toBeNull();
+  });
+
+  it("前の版では「要素を選ぶ」を出さない", async () => {
+    const { host } = await open(`doc=${REPORT}&ref=commit:${PAST}`, {}, new Map([["element_pick", true]]));
+    expect(host.querySelector("iframe")).not.toBeNull();
+    expect(button(host, "要素を選ぶ")).toBeUndefined();
+  });
+
   it("版を選ぶと ref の URL で前の版を開き、最新の版へ戻れる", async () => {
     const { host, calls, frame, url, version } = await open(`doc=${REPORT}`);
     choose(version()!, PAST);
@@ -140,8 +207,8 @@ describe("共有文書の画面", () => {
 
   it("一覧は更新の時刻を添え、90 日直していない文書だけを「古い文書」に畳む", async () => {
     const { side, calls, url } = await open("repo=shared_documents");
-    expect(calls.map((c) => c.name)).toEqual(["documents.list"]);
-    expect(calls[0]?.item).toEqual({ project_id: PROJECT_ID, repository: "shared_documents" });
+    expect(calls.map((c) => c.name).sort()).toEqual(["documents.list", "repositories.list"]);
+    expect(calls.find((c) => c.name === "documents.list")?.item).toEqual({ project_id: PROJECT_ID, repository: "shared_documents" });
     const old = side.querySelector("details")!;
     expect(old.open).toBe(false);
     expect(old.querySelector("summary")?.textContent).toContain("1 件");
@@ -207,11 +274,11 @@ describe("共有文書の画面", () => {
     expect(frame()).toContain("直した報告");
   });
 
-  it("置き場を決めていなければ、決める画面へのリンクを出す", async () => {
+  it("置き場を決めていなければ、決めるページへのリンクを出す", async () => {
     const unset = () => refused(409, "shared_document_place_unset");
     for (const query of ["repo=shared_documents", `doc=${REPORT}`]) {
       const { host } = await open(query, { "documents.list": unset, "documents.get": unset, "documents.history": unset });
-      expect(host.querySelector('[data-state="unset"] a')?.getAttribute("href")).toBe(`/t/${TEAM_ID}?item=projects&project=${PROJECT_ID}`);
+      expect(host.querySelector('[data-state="unset"] a')?.getAttribute("href")).toBe(`/p/${PROJECT_ID}/settings`);
       unmountAll();
     }
   });
@@ -228,11 +295,17 @@ describe("共有文書の画面", () => {
     expect(host.querySelector('[data-state="empty"]')).not.toBeNull();
   });
 
-  it("リポジトリの文書へ切り替えられる", async () => {
-    const { side, url } = await open("repo=shared_documents", { "repositories.list": () => list([]) });
-    expect(button(side, "共有文書")?.getAttribute("aria-pressed")).toBe("true");
-    click(button(side, "リポジトリの文書"));
+  it("一覧は「共有文書」と「リポジトリの文書」の節を並べ、どちらの文書へも移れる", async () => {
+    const repository = { repo_id: "repo_1", project_id: PROJECT_ID, github_repo: "acme/web", primary: true, doc_branch: null, doc_paths: ["docs"] };
+    const { side, url, host } = await open("repo=shared_documents", {
+      "repositories.list": () => list([repository]),
+      "documents.list": (item) => list([item["repository"] === "shared_documents" ? SET : { ...SET, repository: "acme/web", documents: [{ ...row(NOTE, "設計", 1, "md"), path: "docs/design.md" }] }]),
+      "documents.get": () => ({ ok: true, item: { project_id: PROJECT_ID, repository: "acme/web", commit: HEAD, path: "docs/design.md", format: "markdown", text: "# 設計の題" } }),
+    });
+    expect([...side.querySelectorAll('[data-section="shared"] li a')].map((a) => a.getAttribute("href"))).toContain(docs(`doc=${REPORT}`));
+    click([...side.querySelectorAll('[data-section="repository"] li a')].find((a) => a.textContent === "設計"));
     await settle();
-    expect(url()).toBe(`/p/${PROJECT_ID}/docs`);
+    expect(url()).toBe(docs("repo=acme%2Fweb&path=docs%2Fdesign.md"));
+    expect(host.querySelector(".nd-docs-body h2")?.textContent).toBe("設計の題");
   });
 });

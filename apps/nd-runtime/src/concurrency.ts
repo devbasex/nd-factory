@@ -1,6 +1,9 @@
 import type { NdfSupervisorName } from "@nd-factory/contracts/ndf-run";
 import { CONTAINER_CONCURRENCY_DEFAULT, MACHINE_CONCURRENCY_DEFAULT, type SessionQueue } from "@nd-factory/contracts/rows/local";
+import type { SessionJobParams, SessionJobResult } from "@nd-factory/contracts/runtime-channel";
 import type { CommandRunner } from "./command.ts";
+import { SESSION_ENV } from "./session-shell.ts";
+import { storageCap } from "./storage-cleanup.ts";
 
 // 同時実行の上限（docs/nd-factory/detail/runner.md の「同時実行の上限」。#628）。
 // 上限は、コンテナごと（ふだん調整する値）とマシン全体（使いすぎを防ぐ安全弁）の 2 段。数えるのは実行中の `ndf run` だけで、
@@ -14,13 +17,14 @@ const MEMORY_RESERVE_GB = 4;
 const APPLY_TIMEOUT_MS = 30_000;
 /**
  * セッションのリポジトリで、スーパーバイザーが居るときだけ上限を渡す。居なければ渡さない（打つと `ndf supervisor` が起動して、Issue を流し始めてしまう）。
+ * 確かめた直後にスーパーバイザーが止まると新しく起動するので、会話の Bash と同じ環境で打つ。
  * 動いているスーパーバイザーへは、止めずに次の読み直しから効く（NDF の `concurrency.json`。ai-plugins#5997）
  */
-const APPLY = 'cd "/work/$ND_RELAY_CONTAINER_NAME" && { ndf --output-format=json "$2" --status | jq -e ".metrics.runner != null" > /dev/null || exit 3; } && exec ndf --output-format=json "$2" --concurrency "$1" --detach';
+const APPLY = `cd "/work/$ND_RELAY_CONTAINER_NAME" || exit 1; ${SESSION_ENV}{ ndf --output-format=json "$2" --status | jq -e ".metrics.runner != null" > /dev/null || exit 3; } && exec ndf --output-format=json "$2" --concurrency "$1" --detach`;
 /** スーパーバイザーが居ないときの終了コード */
 const NO_RUNNER = 3;
 
-/** 持ち主が画面で決めた値。決めていない段は null（既定を使う） */
+/** 持ち主がフロントで決めた値。決めていない段は null（既定を使う） */
 export type ConcurrencySettings = { readonly container: number | null; readonly machine: number | null };
 
 /** 1 つのコンテナの、今回読めた数 */
@@ -45,7 +49,7 @@ export function machineDefault(memoryBytes: number | null): number {
   return Math.max(1, Math.min(MACHINE_CONCURRENCY_DEFAULT, Math.round(memoryBytes / GIB) - MEMORY_RESERVE_GB));
 }
 
-/** 使う 2 段の上限。画面で決めた値は、メモリから決める既定より優先する */
+/** 使う 2 段の上限。フロントで決めた値は、メモリから決める既定より優先する */
 export function limitsOf(settings: ConcurrencySettings, memoryBytes: number | null): { container: number; machine: number } {
   return { container: settings.container ?? CONTAINER_CONCURRENCY_DEFAULT, machine: settings.machine ?? machineDefault(memoryBytes) };
 }
@@ -64,7 +68,7 @@ export function loadOf(id: string, queue: SessionQueue | null): ContainerLoad {
 
 export type Allotment = {
   /** コンテナごとに渡す上限。NDF は 1 より小さい上限を受けないので、1 以上にする */
-  readonly limits: ReadonlyMap<string, number>;
+  readonly limits: Map<string, number>;
   /** 最後にスロットを渡したコンテナ。次の回は、その次のコンテナから渡す */
   readonly last: string | null;
 };
@@ -118,13 +122,19 @@ export async function readDockerMemory(docker: CommandRunner, signal?: AbortSign
   }
 }
 
+/** 上限の割り振り 1 回分を決める。ストレージの段階が抑制なら半分、停止なら今動いている数に固定する（disk-space.md の「段階と動き」） */
+export function allotSlots({ settings, memory_bytes, storage_stage, loads, previous, last }: SessionJobParams<"allot_slots">): SessionJobResult<"allot_slots"> {
+  const chosen = limitsOf(settings, memory_bytes);
+  return allot(loads, { ...chosen, machine: storageCap(storage_stage, chosen.machine) }, previous, last);
+}
+
 /**
- * コンテナのスーパーバイザーに上限を伝える。`command` は、キューを読めたときの `ndf supervisor` の名前。スーパーバイザーが居なければ伝えない（no_runner）。次の読み取りで、もう一度試す。
+ * コンテナのスーパーバイザーに上限を伝える。`sh` は、コンテナの中で sh を打つ実行器。`command` は、キューを読めたときの `ndf supervisor` の名前。スーパーバイザーが居なければ伝えない（no_runner）。次の読み取りで、もう一度試す。
  * 止める合図のほかでは投げない
  */
-export async function applyLimit(docker: CommandRunner, container: string, limit: number, command: NdfSupervisorName, signal?: AbortSignal): Promise<"applied" | "no_runner" | "failed"> {
+export async function applyLimit(sh: CommandRunner, limit: number, command: NdfSupervisorName, signal?: AbortSignal): Promise<"applied" | "no_runner" | "failed"> {
   try {
-    const result = await docker(["exec", container, "sh", "-c", APPLY, "sh", String(limit), command], { timeoutMs: APPLY_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+    const result = await sh(["-c", APPLY, "sh", String(limit), command], { timeoutMs: APPLY_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
     return result.code === 0 ? "applied" : result.code === NO_RUNNER ? "no_runner" : "failed";
   } catch {
     signal?.throwIfAborted();

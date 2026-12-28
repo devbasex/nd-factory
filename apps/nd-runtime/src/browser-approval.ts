@@ -1,6 +1,6 @@
 import { type BrowserApproval, browserApproval } from "@nd-factory/contracts/rows/local";
 import type { CommandRunner } from "./command.ts";
-import { codeIn, urlIn } from "./ndf-auths.ts";
+import { codeIn, urlIn } from "./ndf-auth-outputs.ts";
 
 // セッションのコンテナの中のコマンドが、人のブラウザーでの承認を待っているかを見る部分（docs/nd-factory/detail/machine-conversations.md の「ブラウザーでの承認」）。
 // 会話ログにも hook にも出ないので、承認を待つと分かっているコマンドのプロセスを探し、その出力の行き先のファイルから URL とコードを拾う。
@@ -10,7 +10,7 @@ type DeviceLogin = {
   /** `/proc/<番号>/comm` の値 */
   program: string;
   args: RegExp;
-  /** 画面に出す名前。引数の値を載せない */
+  /** フロントに出す名前。引数の値を載せない */
   command: (subcommand: string) => string;
   /** 開いてよい URL の頭。ほかの URL は、騙して開かせるものかもしれないので載せない */
   url: string;

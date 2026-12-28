@@ -76,7 +76,7 @@
 
 ### 03 フロントの作り直し
 
-チャットモードのフロントを、Claude セッション中心に作り直す波である。2 つのモードの分担は [設計書の決定 4](design.md#人の判断と仕事の続きを主にし会話は従にする決定-4)、ページと Issue の対応は [モックの画面と操作](detail/web-routes.md#モックの画面と操作) にある。波の番号は 1 から数え直す。
+フロントを、Claude セッション中心に作り直す波である。会話と仕事の続きの分担は [設計書の決定 4](design.md#人の判断と仕事の続きを主にし会話は従にする決定-4)、ページと Issue の対応は [モックのページと操作](detail/web-routes.md#モックのページと操作) にある。波の番号は 1 から数え直す。
 
 | 波 | Issue | 待つもの |
 | --- | --- | --- |
@@ -106,11 +106,17 @@
 
 ### ミッションモード
 
-長期の課題で、どのマイルストーンも待たせない。最初の Issue は設計の [#803](https://github.com/devbasex/nd-factory/issues/803) で、承認が済んだ。[#806](https://github.com/devbasex/nd-factory/issues/806) の設計（[ndf-home で構想を進める場](mission-work.md)）も承認が済んだ。[#813](https://github.com/devbasex/nd-factory/issues/813)（[ndf-home のリポジトリとテーマ](detail/work-repository.md)）と、[相談のコンテナ](detail/work-repository.md#相談のコンテナ) と [テーマの画面での相談](detail/work-repository.md#テーマの画面での相談) ができ、[#804](https://github.com/devbasex/nd-factory/issues/804) の切り替えと最初のページ（[ミッションモードの最初の画面と切り替え](detail/mission-mode.md)）もでき、[#805](https://github.com/devbasex/nd-factory/issues/805) の [異常の種類と対策](mission-mode.md#異常の種類と対策) もできた。次は [#806](https://github.com/devbasex/nd-factory/issues/806) の残りへ進む。全体の順は [実装の順](mission-mode.md#実装の順) と [実装の分け方](mission-work.md#実装の分け方) にある。チャットモードの Issue を優先し、空いた枠で流す。
+長期の課題で、どのマイルストーンも待たせない。最初の Issue は設計の [#803](https://github.com/devbasex/nd-factory/issues/803) で、承認が済んだ。[#806](https://github.com/devbasex/nd-factory/issues/806) の設計（[ndf-home で構想を進める場](mission-work.md)）も承認が済んだ。[#813](https://github.com/devbasex/nd-factory/issues/813)（[ndf-home のリポジトリとテーマ](detail/work-repository.md)）と、[相談のコンテナ](detail/work-repository.md#相談のコンテナ) とテーマのページでの相談ができ、[#804](https://github.com/devbasex/nd-factory/issues/804) の切り替えと最初のページ（前の [ミッションモード](mission-mode.md)）もでき、[#805](https://github.com/devbasex/nd-factory/issues/805) の [異常の種類と対策](mission-mode.md#異常の種類と対策) もできた。[#1573](https://github.com/devbasex/nd-factory/issues/1573) の子の [#1596](https://github.com/devbasex/nd-factory/issues/1596) で、切り替えと最初のページと異常の行・テーマのページの相談の欄をやめ、ミッションのセッションへ移した（[ミッションのセッションの開始のページと考える材料](detail/mission-mode.md)）。次は [#806](https://github.com/devbasex/nd-factory/issues/806) の残りへ進む。全体の順は [実装の順](mission-mode.md#実装の順) と [実装の分け方](mission-work.md#実装の分け方) にある。チャットモードの Issue を優先し、空いた枠で流す。
+
+設定の作業を会話で進める [ミッションシナリオ](mission-scenarios.md)（[#2116](https://github.com/devbasex/nd-factory/issues/2116)）の順と待つものは、その [作る順](mission-scenarios.md#作る順) にある。
+
+### 手元の Chrome
+
+セッションの AI が利用者の PC の Chrome を操作する [手元の Chrome](local-browser.md)（[#2125](https://github.com/devbasex/nd-factory/issues/2125)）の順と待つものは、その [作る順](local-browser.md#作る順) にある。どのマイルストーンも待たせない。
 
 ### 共有文書
 
-[#842](https://github.com/devbasex/nd-factory/issues/842) の設計（[共有文書](shared-documents.md)）は、承認が済み、[実装の Issue](shared-documents.md#実装の-issue-の案) を [#860](https://github.com/devbasex/nd-factory/issues/860)・[#861](https://github.com/devbasex/nd-factory/issues/861)・[#862](https://github.com/devbasex/nd-factory/issues/862)・[#863](https://github.com/devbasex/nd-factory/issues/863)・[#864](https://github.com/devbasex/nd-factory/issues/864) に分けた。[置き場を決める所](detail/users-and-teams.md#共有文書の置き場)（#860）と [URL で読む所](detail/documents.md#共有文書)（#861）と [セッションのコンテナから出す所](detail/session-containers.md#共有文書を出す)（#862）と [開発コンテナから出す所](detail/session-containers.md#開発コンテナから出す)（#863）と [HTML を動かす所](detail/documents.md#共有文書の-html-を動かす)（#864）ができ、artifact の代わりに使い始められる。チャットモードの不具合の修正を優先し、空いたスロットで流す。
+[#842](https://github.com/devbasex/nd-factory/issues/842) の設計（[共有文書](shared-documents.md)）は、承認が済み、[実装の Issue](shared-documents.md#実装の-issue-の案) を [#860](https://github.com/devbasex/nd-factory/issues/860)・[#861](https://github.com/devbasex/nd-factory/issues/861)・[#862](https://github.com/devbasex/nd-factory/issues/862)・[#863](https://github.com/devbasex/nd-factory/issues/863)・[#864](https://github.com/devbasex/nd-factory/issues/864) に分けた。[置き場を決める所](detail/projects.md#共有文書の置き場)（#860）と [URL で読む所](detail/documents.md#共有文書)（#861）と [セッションのコンテナから出す所](detail/session-claude.md#共有文書を出す)（#862）と [開発コンテナから出す所](detail/dev-containers.md#開発コンテナから共有文書を出す)（#863）と [HTML を動かす所](detail/documents.md#共有文書の-html-を動かす)（#864）ができ、artifact の代わりに使い始められる。チャットモードの不具合の修正を優先し、空いたスロットで流す。
 
 ## 波の決まり
 

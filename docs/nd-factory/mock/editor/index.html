@@ -58,13 +58,17 @@ button.plain { border-color: transparent; background: transparent }
 .cell { display: flex; min-height: 0; min-width: 0; overflow: hidden }
 .sash { flex: 0 0 6px; background: var(--border) }
 .group { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--ground) }
-.group.focus > .tabs { box-shadow: inset 0 2px 0 var(--pri) }
-.tabs { display: flex; align-items: stretch; min-height: 36px; background: var(--side); border-bottom: 1px solid var(--border); flex: none }
+/* 選ばれているタブは上の角を丸め、上と左右に細い枠を付け、下は中身とつなげる。フォーカスのある組は、選ばれているタブの上端の線で示す（apps/web/src/ui/styles/panels.css の「タブの形」と同じ） */
+.group.focus .tab.on { box-shadow: inset 0 2px 0 var(--focus), inset 1px 0 0 var(--border), inset -1px 0 0 var(--border) }
+.tabs { display: flex; align-items: stretch; box-sizing: border-box; min-height: 36px; padding-top: 4px; background: var(--selected); flex: none }
 .tablist { display: flex; flex: 1; overflow-x: auto; scrollbar-width: thin }
-.tab { display: flex; align-items: center; max-width: 220px; padding-right: 4px; border-right: 1px solid var(--border); color: var(--muted); white-space: nowrap }
-.tab [role=tab] { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 4px 0 10px; border: 0; border-radius: 0; background: transparent; color: inherit; white-space: nowrap; overflow: hidden }
+.tab { display: flex; align-items: center; max-width: 220px; padding-right: 4px; border-radius: 8px 8px 0 0; color: var(--muted); white-space: nowrap }
+.tab [role=tab] { display: flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 4px 0 10px; border: 0; border-radius: 0; background: transparent; color: inherit; white-space: nowrap; overflow: hidden }
 .tab [role=tab] > span { overflow: hidden; text-overflow: ellipsis }
-.tab.on { background: var(--ground); color: var(--text) }
+.tab.on { background: var(--ground); color: var(--text); box-shadow: inset 0 1px 0 var(--border), inset 1px 0 0 var(--border), inset -1px 0 0 var(--border) }
+.tab:not(.on):hover { background: var(--hover) }
+/* 隣り合う選ばれていないタブの間は細い区切りで分ける */
+.tab:not(.on) + .tab:not(.on) { box-shadow: inset 1px 0 0 var(--border) }
 .tab .x { display: inline-flex; align-items: center; justify-content: center; width: 24px; min-height: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted) }
 .tab .x:hover { background: var(--hover) }
 .gmenu { flex: none; width: 36px; border: 0; border-radius: 0; background: transparent }
@@ -101,14 +105,13 @@ button.plain { border-color: transparent; background: transparent }
 .bottom button { flex: 1; min-height: 48px; padding: 0 4px; border: 0; border-radius: 0; background: transparent; white-space: nowrap; font-size: 13px }
 .bottom button + button { border-left: 1px solid var(--border) }
 
-/* アクティビティバーとサイドバー（#1679）。作業場所のツリーと検索は、エディターのパネルの外のサイドバーに置く */
+/* アクティビティバーとサイドバー（#1679）。リポジトリのツリーと検索は、エディターのパネルの外のサイドバーに置く */
 .abar { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 48px; padding: 4px 0; background: var(--side); border-right: 1px solid var(--border) }
 .abar button { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-left: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted) }
 .abar button[aria-pressed=true] { border-left-color: var(--pri); color: var(--text) }
 .abar .sep { width: 28px; margin: 4px 0; border-top: 1px solid var(--border) }
 .abar .grow { flex: 1 }
-.shead { display: flex; align-items: center; min-height: 36px; padding-left: 12px; background: var(--side); border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 700; color: var(--muted); flex: none }
-.shead span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.place { position: sticky; top: 0; z-index: 1; overflow: hidden; margin: 0; padding: 8px 12px 4px; background: var(--side); font-weight: 600; text-overflow: ellipsis; white-space: nowrap }
 .side { flex: 1; overflow: auto; background: var(--side); font-size: 13px }
 .side .field { width: calc(100% - 16px); min-height: var(--target); margin: 6px 8px 0; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface) }
 [data-side=off] .sb-cell, [data-side=off] .sb-sash { display: none }
@@ -155,7 +158,7 @@ button.plain { border-color: transparent; background: transparent }
 .empty { margin: auto; text-align: center; display: grid; gap: 10px; justify-items: center; padding: 24px; max-width: 360px }
 .empty p { color: var(--muted) }
 
-/* スマートフォン: アイコンの列を出さず、下端の帯の「作業場所」でツリーを、ファイルを押すと本文を 1 つで出す。保存は下の帯に留める */
+/* スマートフォン: アイコンの列を出さず、下端の帯の「リポジトリ」でツリーを、ファイルを押すと本文を 1 つで出す。保存は下の帯に留める */
 [data-view=phone] .edstatus { height: auto; padding: 6px 8px; gap: 8px }
 .phone-only { display: none }
 .single > .title.phone-only { display: none }
@@ -181,7 +184,7 @@ button.plain { border-color: transparent; background: transparent }
   </select></label>
   <label><input type="checkbox" id="wide"> 最大化する（PC だけ）</label>
 </div>
-<p class="lead">設計は <code>docs/nd-factory/detail/session-editor.md</code> の「軽いエディターに替える（承認を受けた設計）」。作業場所のツリーと検索をサイドバーへ移すのも承認を受けた（#1679）。いちばん上の帯（モックの操作）と、この説明は、実際のフロントには出さない。作業場所のツリーと検索は、エディターのパネルから外し、左端のアクティビティバーで切り替えるサイドバーに置いた（<code>docs/nd-factory/panel-layout.md</code> の「アクティビティバーとサイドバー」、#1679）。中身は作り物で、押すと動くのはアイコン・ツリー・検索の結果・タブ・保存・差分の選択・エディターの中の Ctrl+P（サイドバーの検索へ移る）・Ctrl+B（サイドバーの開閉）だけである。</p>
+<p class="lead">設計は <code>docs/nd-factory/detail/session-editor.md</code> の「軽いエディターに替える（承認を受けた設計）」。リポジトリのツリーと検索をサイドバーへ移すのも承認を受けた（#1679）。いちばん上の帯（モックの操作）と、この説明は、実際のフロントには出さない。リポジトリのツリーと検索は、エディターのパネルから外し、左端のアクティビティバーで切り替えるサイドバーに置いた（<code>docs/nd-factory/panel-layout.md</code> の「アクティビティバーとサイドバー」、#1679）。中身は作り物で、押すと動くのはアイコン・ツリー・検索の結果・タブ・保存・差分の選択・エディターの中の Ctrl+P（サイドバーの検索へ移る）・Ctrl+B（サイドバーの開閉）だけである。</p>
 
 <div class="stage">
 <div class="screen" id="screen">
@@ -196,14 +199,13 @@ button.plain { border-color: transparent; background: transparent }
   <div class="dock">
     <nav class="abar" id="abar" role="toolbar" aria-orientation="vertical" aria-label="アクティビティバー">
       <button type="button" data-ab="sessions" aria-label="セッション" title="セッション（Ctrl B で開閉）" aria-pressed="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10"/></svg></button>
-      <button type="button" data-ab="ws" aria-label="作業場所" title="作業場所" aria-pressed="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"/></svg></button>
+      <button type="button" data-ab="ws" aria-label="リポジトリ" title="リポジトリ" aria-pressed="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"/></svg></button>
       <button type="button" data-ab="search" aria-label="検索" title="検索" aria-pressed="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg></button>
       <span class="sep" aria-hidden="true"></span><button type="button" aria-label="新しいセッション" title="新しいセッション">＋</button><span class="grow"></span>
       <button type="button" aria-label="設定" title="設定"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg></button>
     </nav>
     <div class="cell sb-cell" style="flex:20 1 0"><section class="group" aria-label="サイドバー">
-      <div class="shead"><span id="sidetitle">作業場所: sample-app</span><button type="button" class="gmenu" aria-label="サイドバーの操作">⋯</button></div>
-      <nav class="side" id="side" aria-label="作業場所と検索"></nav>
+      <nav class="side" id="side" aria-label="リポジトリと検索"></nav>
     </section></div>
     <div class="sash sb-sash" role="separator" aria-label="パネルの境目"></div>
     <div class="cell chat-cell" style="flex:33 1 0"><section class="group" aria-label="会話">
@@ -231,7 +233,7 @@ button.plain { border-color: transparent; background: transparent }
       </div></div>
     </section></div>
   </div>
-  <div class="bottom phone-only"><button type="button">セッション</button><button type="button" data-act="ws">作業場所</button><button type="button">＋ 新しいセッション</button></div>
+  <div class="bottom phone-only"><button type="button">セッション</button><button type="button" data-act="ws">リポジトリ</button><button type="button">＋ 新しいセッション</button></div>
   <footer class="appstatus"><span>つながっています</span><span>my-pc 起動中 1</span><span>使用率 42%</span></footer>
 </div>
 </div>
@@ -278,15 +280,14 @@ function side() {
   if (st.side === 'search') return `<input class="field" id="qname" aria-label="ファイルの名前" placeholder="ファイルの名前"><input class="field" aria-label="中身" placeholder="中身" value="login.google"><ul class="results" aria-label="検索の結果" style="margin-top:6px">
     <li data-open="apps/web/src/login.tsx" data-line="11"><b>apps/web/src/login.tsx</b><code>11:  {t("<mark>login.google</mark>")}</code></li>
     <li data-open="apps/web/test/login.test.ts" data-line="4"><b>apps/web/test/login.test.ts</b><code>4:  it("disables … <mark>login.google</mark>")</code></li></ul>
-    <p style="padding:6px 10px;color:var(--muted);font-size:12px">2 件・2 ファイル（作業場所の中だけ。.git と node_modules は探さない）</p>`;
+    <p style="padding:6px 10px;color:var(--muted);font-size:12px">2 件・2 ファイル（リポジトリの中だけ。.git と node_modules は探さない）</p>`;
   const scene = document.getElementById('scene').value;
-  return `<div class="tree" role="tree" aria-label="作業場所のファイル">` + tree.map((t) =>
+  return `<p class="place" id="place">リポジトリ: sample-app</p><div class="tree" role="tree" aria-label="リポジトリのファイル">` + tree.map((t) =>
     `<div role="treeitem" ${t.f ? `data-open="${t.p}" data-line="1"` : 'aria-expanded="true"'} aria-selected="${t.p === st.file}" style="padding-left:${t.d * 12}px">${t.f ? '' : '▾ '}${base(t.p)}${t.ai && (scene === 'conflict' || scene === 'diff') && t.p === st.file ? '<span class="ai">AI が変更</span>' : ''}</div>`).join('') + `</div>`;
 }
-// サイドバー: アイコンで作業場所と検索を切り替え、今の中身をもう一度押すと畳む
+// サイドバー: アイコンでリポジトリと検索を切り替え、今の中身をもう一度押すと畳む
 function renderSide() {
   document.getElementById('side').innerHTML = side();
-  document.getElementById('sidetitle').textContent = st.side === 'search' ? '検索' : '作業場所: sample-app';
   root.dataset.side = st.sideOpen ? 'on' : 'off';
   document.querySelectorAll('[data-ab]').forEach((b) => b.setAttribute('aria-pressed', String(st.sideOpen && b.dataset.ab === st.side)));
 }

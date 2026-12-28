@@ -2,6 +2,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { contextUsage, type LocalSessionStatus, parseLocalSessionStatus, usageLevel } from "@nd-factory/contracts/local-session-status";
 import { WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
+import type { IssueTracker } from "@nd-factory/contracts/values";
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
@@ -9,6 +10,7 @@ import { createCommandRunner } from "./command.ts";
 import { containerPlace, NO_RELAY_ENV } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { exists } from "./questions.ts";
+import { trackerOfProject } from "./session-queues.ts";
 import { statusPath, thresholdsPath } from "./sessions.ts";
 import { readTextOrNull, writeFileAtomic } from "./state.ts";
 
@@ -16,7 +18,7 @@ import { readTextOrNull, writeFileAtomic } from "./state.ts";
 // 会話の中身・フルパス・メールアドレスは書かない。取れない値は、書きも出しもしない
 
 /** リポジトリの値。どれも、分からなければ無い */
-type Workspace = { repository?: string; branch?: string; commit?: string };
+type Workspace = { repository?: string; branch?: string; commit?: string; tracker?: IssueTracker };
 
 /** NDF が会話を切り替える量。`decide_from` は判断開始の値、`limit` は運用上限 */
 const thresholdsSchema = z.object({ decide_from: z.int().min(1), limit: z.int().min(1) });
@@ -78,7 +80,7 @@ function statusOf(input: unknown, more: { updatedAt: string; workspace: Workspac
 
 const LEVEL_TEXT = { plain: "", note: "（注意）", warn: "（警告）", reached: "（上限）" } as const;
 
-/** 端末に出す 1 行。画面の入力欄の下と同じ値を、同じ並びで出す */
+/** 端末に出す 1 行。フロントの入力欄の下と同じ値を、同じ並びで出す */
 export function statusLineText(status: LocalSessionStatus): string {
   const usage = (label: string, value: number | undefined): string | null => {
     const used = usageLevel(value);
@@ -97,8 +99,8 @@ export function statusLineText(status: LocalSessionStatus): string {
     .join(" · ");
 }
 
-// 画面は GitHub へのリンクに使うので、ほかのホストは名乗らない。手元のパスを指す取得元も、ここで外れる
-const GITHUB_REMOTE = /^(?:https:\/\/(?:[^@/]+@)?|(?:ssh:\/\/)?git@)github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/;
+// フロントは GitHub へのリンクに使うので、ほかのホストは名乗らない。手元のパスを指す取得元も、ここで外れる
+export const GITHUB_REMOTE = /^(?:https:\/\/(?:[^@/]+@)?|(?:ssh:\/\/)?git@)github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/;
 
 async function readWorkspace(io: Io, cwd: unknown): Promise<Workspace> {
   if (typeof cwd !== "string") return {};
@@ -106,13 +108,16 @@ async function readWorkspace(io: Io, cwd: unknown): Promise<Workspace> {
     const result = await io.exec("git", ["-C", cwd, ...args]).catch(() => null);
     return result?.code === 0 ? result.output.trim().split("\n") : [];
   };
-  const [[commit, branch], [remote]] = await Promise.all([git("rev-parse", "HEAD", "--abbrev-ref", "HEAD"), git("remote", "get-url", "origin")]);
+  const [[commit, branch, root], [remote]] = await Promise.all([git("rev-parse", "HEAD", "--abbrev-ref", "HEAD", "--show-toplevel"), git("remote", "get-url", "origin")]);
   const repository = GITHUB_REMOTE.exec(remote ?? "")?.[1];
+  // 設定を読めなければ、NDF と同じく管理先を GitHub とみなす
+  const tracker = root === undefined ? null : trackerOfProject((await readTextOrNull(join(root, ".ndf", "project.json")).catch(() => null)) ?? "");
   return {
     ...(repository === undefined ? {} : { repository }),
     // ブランチの上にいなければ HEAD と返る
     ...(branch === undefined || branch === "HEAD" ? {} : { branch }),
     ...(commit === undefined ? {} : { commit }),
+    ...(tracker === null ? {} : { tracker }),
   };
 }
 
@@ -217,7 +222,7 @@ async function statusSession(io: Io, relayRoot: string, id: unknown, cwd: unknow
       if (known !== null && now - known.tried_at < THRESHOLDS_REREAD_MS) return;
       // 次の更新が来ると打ち切られる。打ち切りが続いて表示まで止まらないよう、聞く前に時刻を残す
       await write(thresholdsPath(dir, id), { ...known, tried_at: now });
-      const value = await resolveThresholds(io, cwd);
+      const value = await resolveThresholds(io, id, cwd);
       if (value === null || (value.decide_from === known?.value?.decide_from && value.limit === known.value.limit)) return;
       await write(thresholdsPath(dir, id), { tried_at: now, value });
       // 聞いている間に次の更新が書いていることがあるので、今のファイルに足す
@@ -227,10 +232,10 @@ async function statusSession(io: Io, relayRoot: string, id: unknown, cwd: unknow
   };
 }
 
-/** この会話の作業場所と環境変数で効く値を NDF に聞く。`ndf` が無い・前の版で読めなければ null */
-async function resolveThresholds(io: Io, cwd: string): Promise<Thresholds | null> {
+/** この会話の作業場所と環境変数で効く値を NDF に聞く。上限を延ばした会話かを NDF が見分けられるよう、会話の ID も渡す。`ndf` が無い・前の版で読めなければ null */
+async function resolveThresholds(io: Io, id: string, cwd: string): Promise<Thresholds | null> {
   try {
-    const { stdout } = await createCommandRunner("ndf", io.env)(["relay", "context", "resolve"], { cwd, timeoutMs: THRESHOLDS_TIMEOUT_MS });
+    const { stdout } = await createCommandRunner("ndf", { ...io.env, CLAUDE_CODE_SESSION_ID: id })(["relay", "context", "resolve"], { cwd, timeoutMs: THRESHOLDS_TIMEOUT_MS });
     return thresholdsSchema.safeParse(at(JSON.parse(stdout), "metrics")).data ?? null;
   } catch {
     return null;

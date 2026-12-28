@@ -11,10 +11,15 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machines.list",
   "machines.create",
   "machines.delete",
+  "machine_detaches.create",
   "machine_teams.update",
   "machine_concurrency.update",
   "machine_runtime.update",
   "machine_auto_update.update",
+  "machine_session_carry.update",
+  "machine_stops.create",
+  "machine_starts.create",
+  "machine_storage_alerts.acknowledge",
   "machine_downloads.list",
   "machine_registrations.create",
   "machine_registrations.get",
@@ -33,11 +38,16 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_containers.stop",
   "session_containers.resume",
   "session_containers.restart",
+  "session_containers.pause",
+  "session_containers.unpause",
   "session_containers.delete",
   "session_runs.continue",
   "session_runs.dismiss",
   "session_queue_items.dismiss",
   "session_queue_order.update",
+  "session_own_issues.get",
+  "session_queue_issues.add",
+  "session_context_extensions.answer",
   "run_talk_messages.list",
   "session_containers.rename",
   "consultations.create",
@@ -47,6 +57,26 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_editors.open",
   "session_editors.close",
   "session_editors.extend",
+  "session_terminals.open",
+  "session_terminals.close",
+  "local_envs.list",
+  "local_envs.open",
+  "local_envs.start",
+  "local_envs.stop",
+  "local_envs.remove",
+  "acceptance_tests.list",
+  "acceptance_tests.start",
+  "browser_connections.list",
+  "browser_connections.get_session",
+  "browser_connections.open",
+  "browser_connections.choose",
+  "browser_connections.extend",
+  "browser_connections.close",
+  "github_requests.list",
+  "github_requests.answer",
+  "github_requests.dismiss",
+  "session_messages.list",
+  "session_messages.dismiss",
   "ndf_auths.get",
   "ndf_auths.delete",
   "ndf_auths.update",
@@ -60,10 +90,17 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "ndf_setting_changes.create",
   "ndf_setting_changes.withdraw",
   "ndf_setting_pulls.create",
+  "sub_patrols.get",
+  "sub_patrols.update",
   "secret_scans.list",
   "secret_scans.create",
   "secret_transfers.list",
   "secret_transfers.create",
+  "secret_checks.list",
+  "secret_checks.create",
+  "setting_plans.list",
+  "setting_plans.apply",
+  "setting_plans.import",
 ];
 
 // 同じく api-fn へ経路をつなぐ、プロジェクト・GitHub App の導入・リポジトリの操作（#5）と、割り当てを移す・プロジェクトを永久にアーカイブする操作（#285）と、Issue の候補の一覧と、文書ビューアの読み出し（#721）と、仕事のリポジトリの登録とテーマの読み出し（#813）と、共有文書の置き場（#860）と版の一覧（#861）と、クラウドの連携（#1019）
@@ -91,12 +128,18 @@ export const PROJECT_OPERATIONS: readonly string[] = [
   "issue_candidates.list",
   "documents.list",
   "documents.get",
+  "documents.image",
   "documents.search",
   "documents.history",
   "ndf_homes.list",
   "work_repositories.create",
+  "work_repositories.update",
+  "work_repositories.delete",
   "themes.list",
   "themes.get",
+  "settings_backups.get",
+  "settings_backups.complete_import",
+  "settings_backups.overwrite",
 ];
 // 同じく api-fn へ経路をつなぐ、人を待つものの数と承認の依頼の操作（#8）
 export const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals.list", "approvals.get", "approvals.answer"];
@@ -114,4 +157,10 @@ export const NOTICE_OPERATIONS: readonly string[] = [
 export const SECRET_OPERATIONS: readonly string[] = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list"];
 // 同じく api-fn へ経路をつなぐ、許可されたドメインの操作（#770）
 export const ALLOWED_DOMAIN_OPERATIONS: readonly string[] = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
-export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...SECRET_OPERATIONS];
+// 同じく api-fn へ経路をつなぐ、手元の Chrome の登録の操作（#2206）
+export const LOCAL_BROWSER_OPERATIONS: readonly string[] = ["local_browsers.list", "local_browsers.create", "local_browsers.update", "local_browsers.report", "local_browsers.delete"];
+// 同じく api-fn へ経路をつなぐ、入れたプラグインの選択の操作（#2968）と、追加の前に中身を見る操作（#2962）
+export const PLUGIN_OPERATIONS: readonly string[] = ["plugin_catalog.get", "plugins.list", "plugins.create", "plugins.update", "plugins.delete"];
+// 同じく api-fn へ経路をつなぐ、フィーチャートグルの操作（#1750）と SaaS 管理の操作（#1751）
+export const FEATURE_FLAG_OPERATIONS: readonly string[] = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_developer_modes.list", "saas_developer_modes.update", "saas_audit_records.list", "saas_feature_usage.get"];
+export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...PLUGIN_OPERATIONS, ...SECRET_OPERATIONS, ...FEATURE_FLAG_OPERATIONS];

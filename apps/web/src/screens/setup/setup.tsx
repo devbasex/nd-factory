@@ -1,10 +1,11 @@
 import { NDF_HOME_NAME } from "@nd-factory/contracts/ndf-home";
 import { useContext, useState } from "react";
 import { generatePath, Link, useNavigate } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
-import { authSetupPath, routePath } from "../../routes/route-table.ts";
+import { authSetupPath, myWorkPath, routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
@@ -23,10 +24,11 @@ import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { CreateTeam } from "../team-create.tsx";
 import { NdfHomeCreate } from "../work/ndf-home-create.tsx";
+import { SetupContinue } from "./setup-continue.tsx";
 import { SetupContext, type SetupState } from "./setup-feed.ts";
 import { authsReady, type FirstSessionFacts, firstSession, readyMachines, type SetupProgress, type SetupStep, type SetupStepId } from "./setup-steps.ts";
 
-// R18 サインイン直後のセットアップ（web-screens.md の「サインイン直後のセットアップ」・fewer-actions.md の「セットアップ」）。済んだかは今の状態から決め、進めるステップだけを開く。
+// R18 サインイン直後のセットアップ（web-settings.md の「サインイン直後のセットアップ」・fewer-actions.md の「セットアップ」）。済んだかは今の状態から決め、進めるステップだけを開く。
 // チームの作成・GitHub App の導入（戻ると R18 へ戻り、接続まで済ませる）・PC の登録・最初のセッションは、R18 の中で済ませる。
 // 部品は設定と同じものを使い、同じ項目を 2 通りに作らない。NDF の認証だけは設定の続けて許可（R14）へ移り、そろうと R18 へ戻る
 
@@ -81,6 +83,7 @@ type StepsProps = {
 
 function Steps({ progress, setup, feed, frame, action, online, clients, io }: StepsProps) {
   const { t } = useI18n();
+  const flags = useContext(FeatureFlagsContext);
   const { steps, remaining, path } = progress;
   const owned = (frame.teams ?? []).filter((team) => team.my_role === "owner");
   const heading =
@@ -91,6 +94,7 @@ function Steps({ progress, setup, feed, frame, action, online, clients, io }: St
     <section className="nd-setup" data-state={state} data-setup-path={path}>
       <h2>{heading}</h2>
       <p className="nd-note">{remaining === 0 ? t("screens.setup.doneLead") : t("screens.setup.lead", { count: remaining })}</p>
+      {remaining === 0 && flags.get("mission_scenarios") === true ? <SetupContinue client={clients.session} io={io} online={online} /> : null}
       <ol className="nd-setup-steps" aria-label={t("screens.setup.progress", { total: steps.length, done: steps.length - remaining })}>
         {steps.map((step, index) => (
           <li key={step.id} data-setup-step={step.id} data-step-state={step.state}>
@@ -176,6 +180,10 @@ function StepBody({ id, setup, feed, frame, action, online, owned, clients, io }
             <Button onClick={setup.passHome}>{t("screens.setup.steps.home.later")}</Button>
           </p>
           <p className="nd-note">{t("screens.setup.steps.home.laterNote")}</p>
+          {/* 前のサーバーで使っていた ndf-home は、設定の「ndf-home」でつなぎ、控えから取り込む */}
+          <Link className="nd-link-block" to={myWorkPath} onClick={setup.passHome}>
+            {t("screens.setup.steps.home.connect")}
+          </Link>
         </div>
       );
     case "github": {

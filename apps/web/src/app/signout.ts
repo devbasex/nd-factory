@@ -14,14 +14,14 @@ import { clientOf } from "./session-client.ts";
 
 // サインアウトと、今のログインの連携の解除の手順（signin.md の「サインアウト」）。
 // どちらもサインインの錠を持って進め、段を localStorage のフラグに残す。タブを閉じても、フラグの段から続ける。
-// 解除とサインアウトのリクエストは、画面の送信の口（401 の共通の扱い）を通さず、ここで応答を分ける。
+// 解除とサインアウトのリクエストは、フロントの送信の口（401 の共通の扱い）を通さず、ここで応答を分ける。
 // ブラウザーと Cognito の部品は deps から受ける
 
 /** 今のログインの logins.delete のアイテム。result_only は送り直すときに足す */
 export type UnlinkItem = { idp: "google" | "github"; subject: string; bound_auth_time: string; idempotency_key: string };
 
 export type UnlinkResult =
-  // サインインのまま。画面は一覧を読み直して messages を出す
+  // サインインのまま。フロントは一覧を読み直して messages を出す
   | { kind: "kept"; messages: readonly MessageKey[] }
   // サインアウトの手順へ移った
   | { kind: "signed_out" }
@@ -30,7 +30,7 @@ export type UnlinkResult =
   // 送る前に止まった（保存できない・token が無い）か、途中で続けられなくなった
   | { kind: "unavailable" };
 
-/** 完了の後のサインインの画面に出す告知。reason は文の {{reason}} へ差し込む文のキー @internal */
+/** 完了の後のサインインのページに出す告知。reason は文の {{reason}} へ差し込む文のキー @internal */
 export type SignoutNotice = { key: MessageKey; reason?: MessageKey };
 
 export type SignoutDeps = {
@@ -68,17 +68,17 @@ export type SignoutDeps = {
   show: (message: MessageKey) => void;
   // /logout を 3 回続けても終わらない。retry は利用者が「もう一度試す」を押したときだけ呼ぶ
   stuck: (retry: () => Promise<void>) => void;
-  // 完了。サインインの画面へ移り、告知を出す
+  // 完了。サインインのページへ移り、告知を出す
   completed: (notices: readonly SignoutNotice[]) => void;
   // ほかのタブが先に進めた。端末の今の状態（フラグ・キャッシュ）に従う
   superseded: () => void;
   log: Pick<Logger, "info" | "warn">;
 };
 
-/** 画面が受け持つ、進みと完了の出し方 */
+/** フロントが受け持つ、進みと完了の出し方 */
 export type SignoutUi = Pick<SignoutDeps, "show" | "stuck" | "completed" | "superseded">;
 
-/** 起動の組み立てが作る、画面の外の部品。discardable は確認のダイアログに出す、捨てる操作の印の一覧を読む */
+/** 起動の組み立てが作る、フロントの外の部品。discardable は確認のダイアログに出す、捨てる操作の印の一覧を読む */
 export type SignoutPort = Omit<SignoutDeps, keyof SignoutUi | "confirmedDiscards"> & { discardable: () => Promise<string[]> };
 
 type Signout = Extract<SignoutFlag, { kind: "signout" }>;
@@ -429,7 +429,7 @@ async function goToConfirm(deps: SignoutDeps, id: string): Promise<void> {
   );
 }
 
-// 完了の後のサインインの画面に出す告知。確認していない取り消しを、確認したとは告げない
+// 完了の後のサインインのページに出す告知。確認していない取り消しを、確認したとは告げない
 function signoutNoticesOf(flag: Signout): SignoutNotice[] {
   const notices: SignoutNotice[] = [];
   if (flag.api_revoke !== "confirmed") {

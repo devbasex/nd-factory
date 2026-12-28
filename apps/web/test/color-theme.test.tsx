@@ -9,6 +9,7 @@ import { ThemePicker, ThemeProvider } from "../src/screens/frame/theme-choice.ts
 import { schemeOf, showTheme, shownTheme, THEME_KEY } from "../src/ui/color-theme.ts";
 import { themeBootCode } from "../scripts/theme-boot-plugin.ts";
 import { NOW, render, unmountAll } from "./support/render.tsx";
+import { settle } from "./support/screen-io.ts";
 import { installLocks } from "./support/signout-env.ts";
 
 // 配色テーマ（#1586）。出すテーマは <html data-theme> が持ち、端末に控え、アカウントの設定へ保存する
@@ -105,14 +106,6 @@ function clientOf(update: (item: Row) => unknown = () => ({ ok: true, item: { ve
     },
   } as unknown as RouteClient<"R14">;
   return { client, calls };
-}
-
-async function settle(): Promise<void> {
-  for (let i = 0; i < 20; i++) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
 }
 
 function choose(host: HTMLElement, value: string): void {

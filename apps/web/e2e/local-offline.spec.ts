@@ -3,7 +3,7 @@ import { snapshotKinds } from "./support/device-db.ts";
 import { humanLine, newWorld, pushLines, serveLocal, urlOf } from "./support/local-server.ts";
 import { goOffline, signInSaved, stubNetwork } from "./support/network.ts";
 
-// つながっていない端末で手元の会話（R17）を開き直す（docs/nd-factory/detail/local-conversation.md の「画面の置き方」）
+// つながっていない端末で手元の会話（R17）を開き直す（docs/nd-factory/detail/local-conversation.md の「ページの置き方」）
 
 test.use({ serviceWorkers: "allow" });
 

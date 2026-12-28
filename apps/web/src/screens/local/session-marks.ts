@@ -1,10 +1,11 @@
 import { createContext, useEffect, useMemo, useState } from "react";
-import { type ScreenDevice, STATE_TARGET } from "../../app/device-view.ts";
+import { STATE_TARGET } from "../../app/device-copies.ts";
+import type { ScreenDevice } from "../../app/device-view.ts";
 import { sessionKey, timeOf } from "./group-sessions.ts";
 import { containerKey, type ListedSession } from "./session-list.ts";
 
-// 左ペインに残す停止中のセッションの決め方と、固定したもの・外したものの記憶
-// （docs/nd-factory/detail/local-conversation.md の「左ペインに残す停止中のセッション」）
+// サイドバーに残す停止中のセッションの決め方と、固定したもの・外したものの記憶
+// （docs/nd-factory/detail/local-conversation.md の「サイドバーに残す停止中のセッション」）
 
 /** 最近使ったとみなす長さ */
 const RECENT_MS = 7 * 24 * 60 * 60 * 1000;
@@ -26,7 +27,7 @@ export const unsavedOf = ({ isCurrent, container }: ListedSession) => (isCurrent
 
 export type SessionMarks = {
   isPinned: (session: ListedSession) => boolean;
-  /** 左ペインに出すか。停止中のほかは、いつも出す */
+  /** サイドバーに出すか。停止中のほかは、いつも出す */
   isListed: (session: ListedSession, now: number) => boolean;
   pin: (session: ListedSession) => void;
   unpin: (session: ListedSession) => void;

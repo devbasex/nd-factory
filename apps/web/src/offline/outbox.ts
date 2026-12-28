@@ -1,5 +1,5 @@
 import type { Clock } from "@nd-factory/core/clock";
-import type { IDBPTransaction } from "idb";
+import type { IDBPObjectStore } from "idb";
 import { seal, tagOf, unseal } from "./crypto.ts";
 import { type DeviceDb, type DeviceSchema, type HeldRow, type HoldReason, nextSeq, type OutboxRow, readOwner } from "./db.ts";
 import { commitGuarded, type GuardedTx, type Owner, prepareGuard, sameBytes, sameRow } from "./guarded-commit.ts";
@@ -25,6 +25,17 @@ export type Draft = {
   idempotencyKey: string | null;
 };
 
+/**
+ * 結果の分からない直の送信を確かめ直して、対象から読めたこと（web-data.md の「結果の分からない送信の確かめ直し」）。
+ * answered は別の回答で確定した、withdrawn は依頼が取り下げられた、waiting はまだ待っている（回答が届いていない）、
+ * unreadable は対象を読めなかった。title は読めた対象の題で、読めなければ null
+ */
+export type HeldCheck = {
+  state: "answered" | "withdrawn" | "waiting" | "unreadable";
+  title: string | null;
+  answer: { word: string; option: string | null; reason: string | null; step: number | null; answered_by_name: string; answered_at: string } | null;
+};
+
 /** 暗号文の中の項目（#12 の設計書の「送る列の 1 件の中身」）。#28 より前に置いた旧形式の件は item と localId を持たない */
 export type OutboxBody = Omit<Draft, "pressedFloor" | "item" | "localId" | "idempotencyKey"> & {
   idempotencyKey: string | null;
@@ -41,6 +52,8 @@ export type OutboxBody = Omit<Draft, "pressedFloor" | "item" | "localId" | "idem
   sentItemId?: string;
   // 送信中に利用者が理由を添えて取り下げた件の、その理由。投稿の成功の後に組む取り下げのアイテムへ渡す
   withdrawReason?: string;
+  // フロントから直に送った記録を確かめ直した結果。直の送信の記録だけが持つ
+  checked?: HeldCheck;
 };
 
 export type OutboxItem = OutboxBody & Pick<OutboxRow, "answerTag" | "targetTag" | "kind" | "projectTag" | "iv">;
@@ -59,7 +72,9 @@ export class SessionChangedError extends Error {
 }
 
 // 送る列と保留の両方を書けるトランザクション（照合した書き込みと、送る列だけを書く書き込みのどちらでもよい）
-type QueueTx = Pick<IDBPTransaction<DeviceSchema, ("outbox" | "held")[], "readwrite">, "objectStore">;
+// 使う操作だけに絞る。ストアの transaction まで含めると、触れるストアの一覧の型も比べ、検査するファイルの構成しだいで代入を断られる
+type QueueStore<Name extends "outbox" | "held"> = Pick<IDBPObjectStore<DeviceSchema, Name[], Name, "readwrite">, "get" | "put" | "delete">;
+type QueueTx = { objectStore<Name extends "outbox" | "held">(name: Name): QueueStore<Name> };
 
 // 同じ答えの件を送る列から、無ければ保留から消す。どちらかから消したら真
 async function removeRow(tx: QueueTx, answerTag: string): Promise<boolean> {
@@ -135,271 +150,279 @@ export async function outboxRowOf<K extends HeldRow["kind"] = OutboxRow["kind"]>
 // 直の送信の記録（direct-records.ts）も、保留の件を書く錠としてこれを使う
 export const locked = async <T>(fn: () => Promise<T>): Promise<T> => await navigator.locks.request("nd-outbox", fn);
 
-export function createOutbox({ db, clock }: { db: DeviceDb; clock: Clock }): Outbox {
-  async function ownerKeys() {
-    const owner = await readOwner(db);
-    if (owner === null) throw new Error("端末のデータベースに持ち主がいない");
-    return owner;
-  }
+async function ownerKeys(db: DeviceDb) {
+  const owner = await readOwner(db);
+  if (owner === null) throw new Error("端末のデータベースに持ち主がいない");
+  return owner;
+}
 
-  // 送る列と保留の件を書くトランザクション。隔離している間は書かない
-  async function writing() {
-    const tx = db.transaction(["keys", "outbox", "held"], "readwrite");
-    const keys = await tx.objectStore("keys").get("main");
-    if (keys === undefined || keys.switching === true) {
-      tx.abort();
-      await tx.done.catch(() => {});
-      throw new Error("送る列を書けない（持ち主がいないか、隔離している）");
-    }
-    return tx;
+// 送る列と保留の件を書くトランザクション。隔離している間は書かない
+async function writing(db: DeviceDb) {
+  const tx = db.transaction(["keys", "outbox", "held"], "readwrite");
+  const keys = await tx.objectStore("keys").get("main");
+  if (keys === undefined || keys.switching === true) {
+    tx.abort();
+    await tx.done.catch(() => {});
+    throw new Error("送る列を書けない（持ち主がいないか、隔離している）");
   }
+  return tx;
+}
 
-  async function itemOf(key: CryptoKey, row: OutboxRow): Promise<OutboxItem> {
-    const { data: _data, ...columns } = row;
-    return { ...(await unseal<OutboxBody>(key, row)), ...columns };
+async function itemOf(key: CryptoKey, row: OutboxRow): Promise<OutboxItem> {
+  const { data: _data, ...columns } = row;
+  return { ...(await unseal<OutboxBody>(key, row)), ...columns };
+}
+
+// 行を復号して本文の一部を差し替え、暗号化し直した行
+async function resealedRow<R extends OutboxRow | HeldRow>(key: CryptoKey, row: R, change: Partial<OutboxBody>): Promise<R> {
+  const body: OutboxBody = { ...(await unseal<OutboxBody>(key, row)), ...change };
+  return { ...row, ...(await seal(key, body)) };
+}
+
+// 件の中身を書き直す。読んだ後に行が変わっていれば null
+async function rewrite(db: DeviceDb, item: OutboxItem, change: Partial<OutboxBody>): Promise<OutboxItem | null> {
+  const { key } = await ownerKeys(db);
+  const row = await db.get("outbox", item.answerTag);
+  if (row === undefined || !sameBytes(row.iv, item.iv)) return null;
+  const next: OutboxRow = await resealedRow(key, row, change);
+  const tx = await writing(db);
+  const current = await tx.objectStore("outbox").get(item.answerTag);
+  const unchanged = sameRow(current, item.iv);
+  if (unchanged) await tx.objectStore("outbox").put(next);
+  await tx.done;
+  return unchanged ? itemOf(key, next) : null;
+}
+
+async function moveToHeld(db: DeviceDb, answerTags: string[], reason: HoldReason): Promise<number> {
+  const tx = await writing(db);
+  let moved = 0;
+  for (const answerTag of answerTags) {
+    const row = await tx.objectStore("outbox").get(answerTag);
+    if (row === undefined) continue;
+    await toHeld(tx, row, reason);
+    moved += 1;
   }
+  await tx.done;
+  return moved;
+}
 
-  // 行を復号して本文の一部を差し替え、暗号化し直した行
-  async function resealedRow<R extends OutboxRow | HeldRow>(key: CryptoKey, row: R, change: Partial<OutboxBody>): Promise<R> {
-    const body: OutboxBody = { ...(await unseal<OutboxBody>(key, row)), ...change };
-    return { ...row, ...(await seal(key, body)) };
-  }
-
-  // 件の中身を書き直す。読んだ後に行が変わっていれば null
-  async function rewrite(item: OutboxItem, change: Partial<OutboxBody>): Promise<OutboxItem | null> {
-    const { key } = await ownerKeys();
-    const row = await db.get("outbox", item.answerTag);
-    if (row === undefined || !sameBytes(row.iv, item.iv)) return null;
-    const next: OutboxRow = await resealedRow(key, row, change);
-    const tx = await writing();
-    const current = await tx.objectStore("outbox").get(item.answerTag);
-    const unchanged = sameRow(current, item.iv);
-    if (unchanged) await tx.objectStore("outbox").put(next);
-    await tx.done;
-    return unchanged ? itemOf(key, next) : null;
-  }
-
-  async function moveToHeld(answerTags: string[], reason: HoldReason): Promise<number> {
-    const tx = await writing();
-    let moved = 0;
-    for (const answerTag of answerTags) {
-      const row = await tx.objectStore("outbox").get(answerTag);
-      if (row === undefined) continue;
-      await toHeld(tx, row, reason);
-      moved += 1;
-    }
-    await tx.done;
-    return moved;
-  }
-
-  // 同じ対象の、まだ送り始めていない確定待ち（後から押した件で置き換える。IW3）
-  async function unsentConfirms(key: CryptoKey, targetTag: string): Promise<OutboxRow[]> {
-    const found: OutboxRow[] = [];
-    for (const row of await db.getAllFromIndex("outbox", "targetTag", targetTag)) {
-      const body = await unseal<OutboxBody>(key, row).catch(() => null);
-      if (row.kind === "confirm" && body?.sendStarted === false) found.push(row);
-    }
-    return found;
-  }
-
-  // 取り下げで保留へ移った、送ったときの件の保留の行の iv。取り下げは行をそのまま移すので、印を付けた後の暗号文と
-  // 同じなら同じ件である。理由を添えた取り下げは理由を足して暗号化し直すので、理由と送る列の番号で同じ件と確かめる
-  async function withdrawnOf(item: OutboxItem): Promise<{ iv: Uint8Array; reason?: string } | null> {
-    const row = await db.get("held", item.answerTag);
-    if (row === undefined) return null;
-    const { key } = await ownerKeys();
+// 同じ対象の、まだ送り始めていない確定待ち（後から押した件で置き換える。IW3）
+async function unsentConfirms(db: DeviceDb, key: CryptoKey, targetTag: string): Promise<OutboxRow[]> {
+  const found: OutboxRow[] = [];
+  for (const row of await db.getAllFromIndex("outbox", "targetTag", targetTag)) {
     const body = await unseal<OutboxBody>(key, row).catch(() => null);
-    const reason = body?.withdrawReason === undefined ? {} : { reason: body.withdrawReason };
-    if (sameBytes(row.iv, item.iv)) return { iv: row.iv, ...reason };
-    const resealed = body !== null && body.withdrawReason !== undefined && body.seq === item.seq && body.sendStarted;
-    return resealed ? { iv: row.iv, ...reason } : null;
+    if (row.kind === "confirm" && body?.sendStarted === false) found.push(row);
   }
+  return found;
+}
 
-  return {
-    withdrawnOf,
+// 取り下げで保留へ移った、送ったときの件の保留の行の iv。取り下げは行をそのまま移すので、印を付けた後の暗号文と
+// 同じなら同じ件である。理由を添えた取り下げは理由を足して暗号化し直すので、理由と送る列の番号で同じ件と確かめる
+async function withdrawnOf(db: DeviceDb, item: OutboxItem): Promise<{ iv: Uint8Array; reason?: string } | null> {
+  const row = await db.get("held", item.answerTag);
+  if (row === undefined) return null;
+  const { key } = await ownerKeys(db);
+  const body = await unseal<OutboxBody>(key, row).catch(() => null);
+  const reason = body?.withdrawReason === undefined ? {} : { reason: body.withdrawReason };
+  if (sameBytes(row.iv, item.iv)) return { iv: row.iv, ...reason };
+  const resealed = body !== null && body.withdrawReason !== undefined && body.seq === item.seq && body.sendStarted;
+  return resealed ? { iv: row.iv, ...reason } : null;
+}
 
-    async find(answerTag) {
-      const { key } = await ownerKeys();
-      const queued = await db.get("outbox", answerTag);
-      if (queued !== undefined) return { item: await itemOf(key, queued), held: false };
-      const row = await db.get("held", answerTag);
-      // 直に送った書き込みの記録（kind が direct）は送る列の件ではない
-      if (row === undefined || row.kind === "direct") return null;
-      const { holdReason: _reason, kind, ...rest } = row;
-      return { item: await itemOf(key, { ...rest, kind }), held: true };
-    },
+const find = (db: DeviceDb): Outbox["find"] => async (answerTag) => {
+  const { key } = await ownerKeys(db);
+  const queued = await db.get("outbox", answerTag);
+  if (queued !== undefined) return { item: await itemOf(key, queued), held: false };
+  const row = await db.get("held", answerTag);
+  // 直に送った書き込みの記録（kind が direct）は送る列の件ではない
+  if (row === undefined || row.kind === "direct") return null;
+  const { holdReason: _reason, kind, ...rest } = row;
+  return { item: await itemOf(key, { ...rest, kind }), held: true };
+};
 
-    async takeBack(item, outcome, change) {
-      // 本文に足すものがあれば、読んだときの行から暗号化し直しておく（書き込みの中では暗号化を待てない）
-      const resealed =
-        change === undefined || outcome.kind !== "hold"
-          ? null
-          : await (async () => {
-              const { key } = await ownerKeys();
-              const seen = await db.get("outbox", item.answerTag);
-              return seen === undefined || !sameBytes(seen.iv, item.iv) ? null : resealedRow(key, seen, change);
-            })();
-      const tx = await writing();
-      const row = await tx.objectStore("outbox").get(item.answerTag);
-      const unchanged = row !== undefined && sameBytes(row.iv, item.iv) && (change === undefined || outcome.kind !== "hold" || resealed !== null);
-      if (unchanged) {
-        if (outcome.kind === "hold") await toHeld(tx, resealed ?? row, outcome.reason);
-        else await tx.objectStore("outbox").delete(item.answerTag);
-      }
-      await tx.done;
-      return unchanged;
-    },
+const takeBack = (db: DeviceDb): Outbox["takeBack"] => async (item, outcome, change) => {
+  // 本文に足すものがあれば、読んだときの行から暗号化し直しておく（書き込みの中では暗号化を待てない）
+  const resealed =
+    change === undefined || outcome.kind !== "hold"
+      ? null
+      : await (async () => {
+          const { key } = await ownerKeys(db);
+          const seen = await db.get("outbox", item.answerTag);
+          return seen === undefined || !sameBytes(seen.iv, item.iv) ? null : resealedRow(key, seen, change);
+        })();
+  const tx = await writing(db);
+  const row = await tx.objectStore("outbox").get(item.answerTag);
+  const unchanged = row !== undefined && sameBytes(row.iv, item.iv) && (change === undefined || outcome.kind !== "hold" || resealed !== null);
+  if (unchanged) {
+    if (outcome.kind === "hold") await toHeld(tx, resealed ?? row, outcome.reason);
+    else await tx.objectStore("outbox").delete(item.answerTag);
+  }
+  await tx.done;
+  return unchanged;
+};
 
-    async enqueue(owner, draft, also) {
-      const found = operationClassOf(draft.operation);
-      if (found.class === "online") throw new Error(`つながってから押す操作は送る列に入れない: ${draft.operation}`);
-      const missing = missingChecks(draft.operation, draft.check);
-      if (missing.length > 0) throw new MissingCheckError(draft.operation, missing);
-      return locked(async () => {
-        const seq = await nextSeq(db);
-        // キーと識別子は共通の組み立てが作ったものをそのまま持つ。ここでは作らない
-        const body: OutboxBody = {
-          ...draft,
-          pressedAt: clock.epochMs(),
-          pressedFloor: draft.pressedFloor ?? null,
-          seq,
-          sendStarted: false,
-          sentAt: null,
-        };
-        // ログインの行は token の取り直しでも書き換わるので、照合からやり直す
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-          const guard = await prepareGuard(db, owner);
-          if (guard === null) throw new SessionChangedError();
-          const { key, tagKey } = guard.keys;
-          const row = await outboxRowOf({ key, tagKey }, body, found.class);
-          const replaced = found.class === "confirm" ? await unsentConfirms(key, row.targetTag) : [];
-          const result = await commitGuarded(guard, async (tx) => {
-            for (const old of replaced) {
-              const current = await tx.objectStore("outbox").get(old.answerTag);
-              if (!sameRow(current, old.iv)) return false;
-              await tx.objectStore("outbox").delete(old.answerTag);
-            }
-            // 同じ localId の件は 1 つだけにする（同じ押下の件を別のタブが先に足していれば足さない）
-            if ((await tx.objectStore("outbox").get(row.answerTag)) !== undefined) return false;
-            if ((await tx.objectStore("held").get(row.answerTag)) !== undefined) return false;
-            await tx.objectStore("outbox").add(row);
-            return also === undefined ? true : also(tx);
-          });
-          if (result === "committed") return itemOf(key, row);
-        }
-        throw new Error("操作を保存できない");
-      });
-    },
-
-    removeIn: removeRow,
-
-    readBatch: () =>
-      locked(async () => {
-        const owner = await readOwner(db);
-        const items: OutboxItem[] = [];
-        const unreadable: string[] = [];
-        if (owner === null) return { items, unreadable };
-        for (const row of await db.getAll("outbox")) {
-          try {
-            items.push(await itemOf(owner.key, row));
-          } catch {
-            unreadable.push(row.answerTag);
-          }
-        }
-        if (unreadable.length > 0) await moveToHeld(unreadable, "unreadable");
-        return { items: items.sort((a, b) => a.seq - b.seq), unreadable };
-      }),
-
-    // 送り始めた時刻は 1 回目だけ書く。書き直すと冪等キーの保持期間が延びる
-    markSendStarted: (item, sentAt) => rewrite(item, item.sendStarted ? {} : { sendStarted: true, sentAt }),
-
-    // 再試行はしない。changed のときに読み直して分け直すのは呼び出し元（send.ts）の役目
-    async noteSentItem(owner, answerTag, seenIv, itemId, also) {
+const enqueue = ({ db, clock }: OutboxDeps): Outbox["enqueue"] => async (owner, draft, also) => {
+  const found = operationClassOf(draft.operation);
+  if (found.class === "online") throw new Error(`つながってから押す操作は送る列に入れない: ${draft.operation}`);
+  const missing = missingChecks(draft.operation, draft.check);
+  if (missing.length > 0) throw new MissingCheckError(draft.operation, missing);
+  return locked(async () => {
+    const seq = await nextSeq(db);
+    // キーと識別子は共通の組み立てが作ったものをそのまま持つ。ここでは作らない
+    const body: OutboxBody = {
+      ...draft,
+      pressedAt: clock.epochMs(),
+      pressedFloor: draft.pressedFloor ?? null,
+      seq,
+      sendStarted: false,
+      sentAt: null,
+    };
+    // ログインの行は token の取り直しでも書き換わるので、照合からやり直す
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       const guard = await prepareGuard(db, owner);
-      if (guard === null) return "stale";
-      const row = await db.get("outbox", answerTag);
-      if (row === undefined) return "missing";
-      if (!sameBytes(row.iv, seenIv)) return "changed";
-      const { key } = guard.keys;
-      const next: OutboxRow = await resealedRow(key, row, { sentItemId: itemId });
-      // 書き込みの中で件の行が無いか変わっていたと分かったら、ここに残す
-      const gone: { why: "missing" | "changed" | null } = { why: null };
+      if (guard === null) throw new SessionChangedError();
+      const { key, tagKey } = guard.keys;
+      const row = await outboxRowOf({ key, tagKey }, body, found.class);
+      const replaced = found.class === "confirm" ? await unsentConfirms(db, key, row.targetTag) : [];
       const result = await commitGuarded(guard, async (tx) => {
-        const current = await tx.objectStore("outbox").get(answerTag);
-        gone.why = current === undefined ? "missing" : sameBytes(current.iv, seenIv) ? null : "changed";
-        if (gone.why !== null) return false;
-        await tx.objectStore("outbox").put(next);
+        for (const old of replaced) {
+          const current = await tx.objectStore("outbox").get(old.answerTag);
+          if (!sameRow(current, old.iv)) return false;
+          await tx.objectStore("outbox").delete(old.answerTag);
+        }
+        // 同じ localId の件は 1 つだけにする（同じ押下の件を別のタブが先に足していれば足さない）
+        if ((await tx.objectStore("outbox").get(row.answerTag)) !== undefined) return false;
+        if ((await tx.objectStore("held").get(row.answerTag)) !== undefined) return false;
+        await tx.objectStore("outbox").add(row);
         return also === undefined ? true : also(tx);
       });
-      if (result === "committed") return "noted";
-      // 件の行が無いか変わっていたのでなければ、セッションの照合が外れた
-      return gone.why ?? "stale";
-    },
+      if (result === "committed") return itemOf(key, row);
+    }
+    throw new Error("操作を保存できない");
+  });
+};
 
-    async unmarkSendStarted(item) {
-      const same = await db.getAllFromIndex("outbox", "targetTag", item.targetTag);
-      const { key } = await ownerKeys();
-      let replaced = false;
-      for (const row of same) {
-        if (item.kind !== "confirm" || row.answerTag === item.answerTag) continue;
-        if ((await unseal<OutboxBody>(key, row)).seq > item.seq) replaced = true;
+const readBatch = (db: DeviceDb): Outbox["readBatch"] => () =>
+  locked(async () => {
+    const owner = await readOwner(db);
+    const items: OutboxItem[] = [];
+    const unreadable: string[] = [];
+    if (owner === null) return { items, unreadable };
+    for (const row of await db.getAll("outbox")) {
+      try {
+        items.push(await itemOf(owner.key, row));
+      } catch {
+        unreadable.push(row.answerTag);
       }
-      if (!replaced) return rewrite(item, { sendStarted: false, sentAt: null });
-      const tx = await writing();
-      await tx.objectStore("outbox").delete(item.answerTag);
-      await tx.done;
-      return null;
-    },
+    }
+    if (unreadable.length > 0) await moveToHeld(db, unreadable, "unreadable");
+    return { items: items.sort((a, b) => a.seq - b.seq), unreadable };
+  });
 
-    // 結果は同じ答えの 1 件にだけ当てる（IW8）
-    async settle(item, outcome) {
-      const { key } = await ownerKeys();
-      // 拒まれた件は、結果を足して暗号化し直してから移す
-      let sealed: Awaited<ReturnType<typeof seal>> | null = null;
-      if (outcome.kind === "hold" && outcome.result !== undefined) {
-        const row = (await db.get("outbox", item.answerTag)) ?? (await db.get("held", item.answerTag));
-        if (row !== undefined) {
-          const { iv, data } = await resealedRow(key, row, { result: outcome.result });
-          sealed = { iv, data };
-        }
-      }
-      const tx = await writing();
-      const queued = await tx.objectStore("outbox").get(item.answerTag);
-      const row = queued ?? (await tx.objectStore("held").get(item.answerTag));
-      let done: "removed" | "held" | "kept" | "missing" = row === undefined ? "missing" : "kept";
-      if (row !== undefined && outcome.kind === "remove") {
-        await removeRow(tx, item.answerTag);
-        done = "removed";
-      } else if (row !== undefined && outcome.kind === "hold") {
-        await toHeld(tx, { ...row, ...sealed }, outcome.reason);
-        done = "held";
-      }
-      await tx.done;
-      return done;
-    },
+// 再試行はしない。changed のときに読み直して分け直すのは呼び出し元（send.ts）の役目
+const noteSentItem = (db: DeviceDb): Outbox["noteSentItem"] => async (owner, answerTag, seenIv, itemId, also) => {
+  const guard = await prepareGuard(db, owner);
+  if (guard === null) return "stale";
+  const row = await db.get("outbox", answerTag);
+  if (row === undefined) return "missing";
+  if (!sameBytes(row.iv, seenIv)) return "changed";
+  const { key } = guard.keys;
+  const next: OutboxRow = await resealedRow(key, row, { sentItemId: itemId });
+  // 書き込みの中で件の行が無いか変わっていたと分かったら、ここに残す
+  const gone: { why: "missing" | "changed" | null } = { why: null };
+  const result = await commitGuarded(guard, async (tx) => {
+    const current = await tx.objectStore("outbox").get(answerTag);
+    gone.why = current === undefined ? "missing" : sameBytes(current.iv, seenIv) ? null : "changed";
+    if (gone.why !== null) return false;
+    await tx.objectStore("outbox").put(next);
+    return also === undefined ? true : also(tx);
+  });
+  if (result === "committed") return "noted";
+  // 件の行が無いか変わっていたのでなければ、セッションの照合が外れた
+  return gone.why ?? "stale";
+};
 
-    moveToHeld,
+const unmarkSendStarted = (db: DeviceDb): Outbox["unmarkSendStarted"] => async (item) => {
+  const same = await db.getAllFromIndex("outbox", "targetTag", item.targetTag);
+  const { key } = await ownerKeys(db);
+  let replaced = false;
+  for (const row of same) {
+    if (item.kind !== "confirm" || row.answerTag === item.answerTag) continue;
+    if ((await unseal<OutboxBody>(key, row)).seq > item.seq) replaced = true;
+  }
+  if (!replaced) return rewrite(db, item, { sendStarted: false, sentAt: null });
+  const tx = await writing(db);
+  await tx.objectStore("outbox").delete(item.answerTag);
+  await tx.done;
+  return null;
+};
 
-    async dropWithdrawnUnsent(item) {
-      const expected = (await withdrawnOf(item))?.iv ?? null;
-      const tx = await writing();
-      const row = await tx.objectStore("held").get(item.answerTag);
-      const same = expected !== null && row !== undefined && row.holdReason === "unknown-result" && sameBytes(row.iv, expected);
-      if (same) await tx.objectStore("held").delete(item.answerTag);
-      await tx.done;
-      return same;
-    },
+// 結果は同じ答えの 1 件にだけ当てる（IW8）
+const settle = (db: DeviceDb): Outbox["settle"] => async (item, outcome) => {
+  const { key } = await ownerKeys(db);
+  // 拒まれた件は、結果を足して暗号化し直してから移す
+  let sealed: Awaited<ReturnType<typeof seal>> | null = null;
+  if (outcome.kind === "hold" && outcome.result !== undefined) {
+    const row = (await db.get("outbox", item.answerTag)) ?? (await db.get("held", item.answerTag));
+    if (row !== undefined) {
+      const { iv, data } = await resealedRow(key, row, { result: outcome.result });
+      sealed = { iv, data };
+    }
+  }
+  const tx = await writing(db);
+  const queued = await tx.objectStore("outbox").get(item.answerTag);
+  const row = queued ?? (await tx.objectStore("held").get(item.answerTag));
+  let done: "removed" | "held" | "kept" | "missing" = row === undefined ? "missing" : "kept";
+  if (row !== undefined && outcome.kind === "remove") {
+    await removeRow(tx, item.answerTag);
+    done = "removed";
+  } else if (row !== undefined && outcome.kind === "hold") {
+    await toHeld(tx, { ...row, ...sealed }, outcome.reason);
+    done = "held";
+  }
+  await tx.done;
+  return done;
+};
 
-    async countPending(owner) {
-      const none = { confirm: 0, queued: 0, held: 0 };
-      const keys = await readOwner(db);
-      if (keys === null || (await tagOf(keys.tagKey, owner.userId)) !== keys.ownerTag) return none;
-      const rows = await db.getAll("outbox");
-      return {
-        confirm: rows.filter((r) => r.kind === "confirm").length,
-        queued: rows.filter((r) => r.kind === "queued").length,
-        held: await db.count("held"),
-      };
-    },
+const dropWithdrawnUnsent = (db: DeviceDb): Outbox["dropWithdrawnUnsent"] => async (item) => {
+  const expected = (await withdrawnOf(db, item))?.iv ?? null;
+  const tx = await writing(db);
+  const row = await tx.objectStore("held").get(item.answerTag);
+  const same = expected !== null && row !== undefined && row.holdReason === "unknown-result" && sameBytes(row.iv, expected);
+  if (same) await tx.objectStore("held").delete(item.answerTag);
+  await tx.done;
+  return same;
+};
+
+const countPending = (db: DeviceDb): Outbox["countPending"] => async (owner) => {
+  const none = { confirm: 0, queued: 0, held: 0 };
+  const keys = await readOwner(db);
+  if (keys === null || (await tagOf(keys.tagKey, owner.userId)) !== keys.ownerTag) return none;
+  const rows = await db.getAll("outbox");
+  return {
+    confirm: rows.filter((r) => r.kind === "confirm").length,
+    queued: rows.filter((r) => r.kind === "queued").length,
+    held: await db.count("held"),
+  };
+};
+
+type OutboxDeps = { db: DeviceDb; clock: Clock };
+
+export function createOutbox({ db, clock }: OutboxDeps): Outbox {
+  return {
+    enqueue: enqueue({ db, clock }),
+    removeIn: removeRow,
+    find: find(db),
+    takeBack: takeBack(db),
+    readBatch: readBatch(db),
+    // 送り始めた時刻は 1 回目だけ書く。書き直すと冪等キーの保持期間が延びる
+    markSendStarted: (item, sentAt) => rewrite(db, item, item.sendStarted ? {} : { sendStarted: true, sentAt }),
+    noteSentItem: noteSentItem(db),
+    unmarkSendStarted: unmarkSendStarted(db),
+    settle: settle(db),
+    moveToHeld: (answerTags, reason) => moveToHeld(db, answerTags, reason),
+    dropWithdrawnUnsent: dropWithdrawnUnsent(db),
+    withdrawnOf: (item) => withdrawnOf(db, item),
+    countPending: countPending(db),
   };
 }

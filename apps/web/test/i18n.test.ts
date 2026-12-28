@@ -3,10 +3,9 @@ import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { REQUEST_REASONS } from "@nd-factory/contracts/reasons";
 import { retiredWordsIn } from "@nd-factory/contracts/wording";
 import { describe, expect, it } from "vitest";
-import en from "../src/i18n/en.json";
-import { formatDate, formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed, formatAgo, formatShortDateTime } from "../src/i18n/format.ts";
-import ja from "../src/i18n/ja.json";
+import { formatDate, formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed, formatAgo, formatBytes, formatShortDateTime } from "../src/i18n/format.ts";
 import { LOCALE_KEY, pickLocale, saveLocale, savedLocale } from "../src/i18n/locales.ts";
+import { en, ja } from "../src/i18n/messages.generated.ts";
 import { createTranslator, reasonKey } from "../src/i18n/translate.ts";
 
 function keys(value: unknown, prefix = ""): string[] {
@@ -68,7 +67,7 @@ describe("ja の文言の言葉（#690）", () => {
     const texts = (value: unknown): string[] => (typeof value === "string" ? [value] : Object.values(value as object).flatMap(texts));
     expect(texts(ja).filter((text) => text.includes("ndfコンテナ") && text.includes("表示のみ"))).toEqual([]);
     expect(texts(en).filter((text) => /ndf container/i.test(text) && /view only/i.test(text))).toEqual([]);
-    expect(t("local.session.devContainerReadOnly", { machine: "acme-pc" })).toMatch(/^このコンテナの会話は表示のみです/);
+    expect(t("local.session.devContainerReadOnly")).toMatch(/^このコンテナの会話は表示のみです/);
     expect(t("errors.reason.local_machine_read_only")).toMatch(/^このコンテナの会話は表示のみです/);
     expect(t("settings.machines.devContainers.steps.read")).not.toContain("ndfコンテナ");
   });
@@ -80,6 +79,13 @@ describe("ja の文言の言葉（#690）", () => {
     expect(t("screens.audit.items.delegation", { name: "acme", client: "acme-ci" })).toBe("acme の Personal Access Token（acme-ci）");
     const texts = (value: unknown): string[] => (typeof value === "string" ? [value] : Object.values(value as object).flatMap(texts));
     expect(texts(en).filter((text) => /delegat/i.test(text))).toEqual([]);
+  });
+
+  it("サイドバーのパネルは「リポジトリ」の名前で出し、前の名前の「作業場所」と workspace をどの文にも残さない。Slack のワークスペースは除く（#2821）", () => {
+    expect([t("frame.panels.workspace"), en.frame.panels.workspace]).toEqual(["リポジトリ", "Repositories"]);
+    const texts = (value: unknown): string[] => (typeof value === "string" ? [value] : Object.values(value as object).flatMap(texts));
+    expect(texts(ja).filter((text) => text.includes("作業場所"))).toEqual([]);
+    expect(texts(en).filter((text) => /workspace/i.test(text) && !/slack/i.test(text))).toEqual([]);
   });
 
   it("「捨てる」を使わず「破棄」で出す（#1066）", () => {
@@ -95,14 +101,14 @@ describe("ja の文言の言葉（#690）", () => {
     expect([t("routes.machines.title"), t("settings.tabs.machines"), t("frame.account.machines"), t("screens.me.machines.title"), t("local.machines.title")]).toEqual(Array(5).fill("所有PC"));
   });
 
-  it("同じものは、どの画面でも同じ名前で出す", () => {
+  it("同じものは、どのページでも同じ名前で出す", () => {
     expect([t("routes.audit.title"), t("settings.team.audit")]).toEqual(["監査ログ", "監査ログ"]);
     expect([t("screens.me.logins.title"), t("settings.me.logins")]).toEqual(["サインイン方法", "サインイン方法"]);
     expect(t("screens.approvalDetail.items.issues")).toBe("Issue");
   });
 });
 
-// 画面 R1・R9・R14 のエラーの案内は、理由のコードごとの文を引く。#4 の 21 操作が返しうるコード（要求全体の失敗を含む）の
+// ページ R1・R9・R14 のエラーの案内は、理由のコードごとの文を引く。#4 の 21 操作が返しうるコード（要求全体の失敗を含む）の
 // 文が片方の翻訳ファイルに無いと、その言語では汎用の文になる（#4 の受け入れ条件 81）
 describe("#4 の 21 操作の理由のコードの文", () => {
   const operations = OPERATIONS.filter((op) => op.owner === "#4");
@@ -165,6 +171,7 @@ describe("日時・数・金額", () => {
   });
   it("言語ごとに数と金額を出し、通貨の無い金額は null", () => {
     expect(formatNumber(1234567.5, "en")).toBe("1,234,567.5");
+    expect([0, 1023, 1536, 180 * 1024 ** 2, 3000 * 1024 ** 3].map((n) => formatBytes(n, "en"))).toEqual(["0 bytes", "1,023 bytes", "1.5 kB", "180 MB", "3,000 GB"]);
     expect(formatMoney(1200, "JPY", "ja")).toMatch(/1,200/);
     expect(formatMoney(1200, "JPY", "ja")).not.toMatch(/\./);
     expect(formatMoney(12.5, "USD", "en")).toBe("$12.50");
@@ -187,6 +194,31 @@ describe("待っている時間", () => {
   it("1 分に満たないときと、始まりが先の時刻のときは 0 分にする", () => {
     expect(formatElapsed("2026-01-02T23:59:30.000Z", now, ja)).toBe("0 分");
     expect(formatElapsed("2026-01-03T00:05:00.000Z", now, ja)).toBe("0 分");
+  });
+});
+
+// 文言の出典は docs/nd-factory/session-pause.md の「言葉」。セッションの一時停止と見分ける
+describe("PC の送信の一時停止の文言（#3005）", () => {
+  const KEYS = ["local.notices.paused", "local.machines.state.paused", "local.machines.hiddenNote", "settings.machines.devContainers.notReportedHelp"] as const;
+
+  it("PC の状態は「送信を一時停止中」「Sending paused」と出す", () => {
+    expect(createTranslator("ja")("local.machines.state.paused")).toBe("送信を一時停止中");
+    expect(createTranslator("en")("local.machines.state.paused")).toBe("Sending paused");
+  });
+
+  it("PC の一時停止に触れる案内は、どちらの言語でも、止まっているのが送信だと書く", () => {
+    for (const key of KEYS) {
+      expect(createTranslator("ja")(key)).toContain("送信を一時停止中");
+      expect(createTranslator("en")(key)).toMatch(/sending (is |was )?paused/i);
+    }
+    expect(JSON.stringify(ja.settings.machines)).not.toMatch(/(?<!送信を)一時停止中/);
+    expect(JSON.stringify(en.settings.machines)).toContain("check that sending is not paused");
+  });
+
+  it("工程の一時停止を指す英語の文言は、送信と書かない", () => {
+    const text = JSON.stringify(en.local.rest);
+    for (const words of ["Pause the running steps", "Steps not paused yet: {{names}}", "Steps not paused, handoffs not updated"]) expect(text).toContain(words);
+    expect(text).not.toMatch(/sending/i);
   });
 });
 

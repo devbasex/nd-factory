@@ -1,5 +1,5 @@
 import { gunzipSync, gzipSync } from "node:zlib";
-import { type ApprovalMaterial, approvalMaterial, type AskMaterial, clipAskExcerpt, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow, PULL_TITLE_MAX, RELAY_DECIDE_MAX, RELAY_DOCUMENT_NOTE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_PART_FIRST, RELAY_PATH_MAX, RELAY_POINT_MAX, RELAY_SUMMARY_MAX, RELAY_TITLE_MAX, type RelayContent, type RelayEvidence, type RelayMaterial, relayMaterial, type VerifyMaterial } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalMaterial, approvalMaterial, type AskMaterial, clipAskExcerpt, DESIGN_DIFF_MAX, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow, PULL_TITLE_MAX, RELAY_DECIDE_MAX, RELAY_DOCUMENT_NOTE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_PART_FIRST, RELAY_PATH_MAX, RELAY_POINT_MAX, RELAY_SUMMARY_MAX, RELAY_TITLE_MAX, type RelayContent, type RelayEvidence, type RelayMaterial, relayMaterial, type VerifyMaterial } from "@nd-factory/contracts/rows/decisions";
 import type { Db } from "@nd-factory/core/db";
 import { redact } from "@nd-factory/core/redact";
 import { loadAll } from "../projects/rows.ts";
@@ -108,6 +108,30 @@ function cleanVerify(raw: VerifyMaterial): VerifyMaterial {
   };
 }
 
+type DesignRow = NonNullable<ApprovalMaterial["designs"]>[number];
+
+/** 設計書の章とモックの行の掃除。どの欄も平文として扱う */
+function cleanDesign(row: DesignRow): DesignRow {
+  const line = (text: string): string => fitted(text, 2_000, cleanText).text;
+  const path = (text: string): string => fitted(text, 500, cleanText).text;
+  const about = {
+    issue: row.issue,
+    pr: row.pr,
+    title: row.title === null ? null : line(row.title),
+    ...(row.approved === undefined ? {} : { approved: { pull: line(row.approved.pull), commit: fitted(row.approved.commit, 64, cleanText).text } }),
+  };
+  if (row.state === "none") return { state: row.state, ...about, detail: line(row.detail) };
+  if (row.state === "unavailable") return { state: row.state, ...about, reason: line(row.reason) };
+  return {
+    state: row.state,
+    ...about,
+    chapters: row.chapters.map((c) => ({ path: path(c.path), chapter: line(c.chapter), change: line(c.change), url: line(c.url) })),
+    mocks: row.mocks.map((m) => ({ path: path(m.path), screen: line(m.screen), url: line(m.url) })),
+    changes: row.changes.map((c) => ({ path: path(c.path), removed: c.removed, diff: fitted(c.diff, DESIGN_DIFF_MAX, cleanText).text, url: line(c.url) })),
+    ...(row.detail === undefined ? {} : { detail: line(row.detail) }),
+  };
+}
+
 /** 伏せ字をもう一度通し、条件を外れた URL を替える。要約と指摘は Markdown、ほかは平文として扱う */
 export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
   const material = redact(raw) as ApprovalMaterial;
@@ -152,6 +176,12 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
     ...(material.on_github === undefined ? {} : { on_github: line(material.on_github) }),
     ...(material.recommendation === undefined ? {} : { recommendation: line(material.recommendation) }),
     ...(material.confirmations === undefined ? {} : { confirmations: line(material.confirmations) }),
+    ...(material.unreleased === undefined ? {} : { unreleased: line(material.unreleased) }),
+    ...(material.purpose === undefined ? {} : { purpose: line(material.purpose) }),
+    ...(material.acceptance_criteria === undefined ? {} : { acceptance_criteria: material.acceptance_criteria.map(line) }),
+    ...(material.unchanged === undefined ? {} : { unchanged: material.unchanged.map(line) }),
+    ...(material.decisions === undefined ? {} : { decisions: material.decisions.map((d) => ({ decide: line(d.decide), recommendation: line(d.recommendation), reason: line(d.reason) })) }),
+    ...(material.approved_criteria === undefined ? {} : { approved_criteria: material.approved_criteria.map(line) }),
     ...told("behavior_change", behavior_change, (v) => ({ ...v, before: line(v.before), after: line(v.after) })),
     ...told("impact", impact, (v) => ({ ...v, changed: v.changed.map(line), api: area(v.api), data: area(v.data), config: area(v.config) })),
     ...told("criteria", criteria, (v) => ({ ...v, items: v.items.map((i) => ({ ...i, criterion: line(i.criterion), test: line(i.test) })) })),
@@ -164,6 +194,7 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
     ...told("user_impact", user_impact, (v) => ({ ...v, features: v.features.map(line), fixes: v.fixes.map(line), compatibility: line(v.compatibility) })),
     ...told("included_pulls", included_pulls, (v) => ({ ...v, items: v.items.map((i) => ({ ...i, title: line(i.title) })) })),
     ...told("level_reason", level_reason, (v) => ({ ...v, text: line(v.text) })),
+    ...(material.designs === undefined ? {} : { designs: material.designs.map(cleanDesign) }),
     ...(raw.ask === undefined ? {} : { ask: cleanAsk(raw.ask) }),
     ...(raw.verify === undefined ? {} : { verify: cleanVerify(raw.verify) }),
     unknown_fields: material.unknown_fields.map((name) => plain(name, 100)),

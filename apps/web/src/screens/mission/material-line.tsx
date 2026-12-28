@@ -11,7 +11,7 @@ import { withPanel } from "../local/side-panel.tsx";
 import { dayOf, dismissMaterial, type Material, MATERIAL_OFF_KEY, materialCandidates, type MaterialSource, pickMaterial, readMemory, writeMemory } from "./material.ts";
 import { visibleQueues } from "./summary.ts";
 
-// 最初の画面の「考える材料」の 1 行（docs/nd-factory/mission-work.md の「考える材料」）。選び方は material.ts にある。
+// 最初のページの「考える材料」の 1 行（docs/nd-factory/mission-work.md の「考える材料」）。選び方は material.ts にある。
 // API を呼ばず、書き込みもしない。押せるのは、対象を開くリンクと「今は出さない」だけである
 
 const browserStorage = () => window.localStorage;
@@ -62,7 +62,7 @@ export function MaterialLine({ feed, themes, workProjectId, now }: MaterialLineP
   );
 }
 
-// 次にすることの入口。プロジェクトは、そのキューのセッションの進捗のパネル。テーマは、テーマの画面
+// 次にすることの入口。プロジェクトは、そのキューのセッションの進捗のパネル。テーマは、テーマのページ
 function targetOf(material: Material, feed: MaterialLineProps["feed"], workProjectId: string | null): string | null {
   if (material.reason === "theme_idle") return workProjectId === null ? null : themePath(workProjectId, material.targetId);
   const container = feed.containers.find((c) => containerKey(c) === material.place);

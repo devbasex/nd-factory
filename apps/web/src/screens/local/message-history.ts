@@ -30,7 +30,7 @@ const sentOf = (content: string): { text: string; images: number } => {
   return { text: matchKey(text), images: paths.length };
 };
 
-// PC が受け取った文（claimed）は、渡したことを確かめる前に会話ログに載り、画面に届くことがある（#1198）。渡したとした文（delivered）と同じく照らす
+// PC が受け取った文（claimed）は、渡したことを確かめる前に会話ログに載り、フロントに届くことがある（#1198）。渡したとした文（delivered）と同じく照らす
 const HANDED: ReadonlySet<SentInput["state"]> = new Set(["claimed", "delivered"]);
 
 /**
@@ -39,7 +39,7 @@ const HANDED: ReadonlySet<SentInput["state"]> = new Set(["claimed", "delivered"]
  */
 export const typedTextOf = (unitText: string, input: SentInput): string => textOf(input) + unitText.slice(splitImageLines(unitText).text.length);
 
-/** 画面から送った文か（問いへの答えと、応答の停止を除く） */
+/** フロントから送った文か（問いへの答えと、応答の停止を除く） */
 export const isMessage = (input: SentInput): boolean => input.question_id === null && input.interrupt !== true;
 
 /**
@@ -48,7 +48,10 @@ export const isMessage = (input: SentInput): boolean => input.question_id === nu
  */
 export function matchDelivered<T extends SentInput>(units: readonly DisplayUnit[], inputs: readonly T[], hasOlder: boolean): { shown: ReadonlySet<T>; landed: ReadonlySet<T>; byUnit: ReadonlyMap<string, T> } {
   // 人の文は人の印の発言に、エージェントの文はエージェントの印の発言にだけ当てる
-  const lines = units.flatMap((unit) => (unit.kind === "human" && (unit.fromScreen || unit.agent !== undefined) ? [{ key: unit.key, ...sentOf(unit.text), at: unit.at, agent: unit.agent !== undefined }] : []));
+  const lines = units.flatMap((unit) => {
+    if (unit.kind === "secrets_notice") return [{ key: unit.key, ...sentOf(unit.text), at: unit.at, agent: true }];
+    return unit.kind === "human" && (unit.fromScreen || unit.agent !== undefined) ? [{ key: unit.key, ...sentOf(unit.text), at: unit.at, agent: unit.agent !== undefined }] : [];
+  });
   const first = hasOlder ? units.map((unit) => ("at" in unit ? unit.at : null)).find((at) => at !== null) : undefined;
   // 載ったとみなすのは、渡したとした文だけ。受け取っただけの文は、まだ載っていないことがある
   const isBefore = (input: T): boolean => input.state === "delivered" && first !== undefined && Date.parse(input.created_at) < Date.parse(first);

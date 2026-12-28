@@ -1,10 +1,11 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { TAIL_BYTES, type ChunkItem, type HeartbeatSession, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
+import type { SessionCommands } from "@nd-factory/contracts/session-commands";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import type { RowKey } from "@nd-factory/contracts/rows/common";
-import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localSessionCodec, readMarkCodec, statusCodec, tailCodec, type LocalSessionRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
-import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
-import type { Db, StoredRow } from "@nd-factory/core/db";
+import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localInputCodec, type LocalInputRow, localSessionCodec, localSessionRow, readMarkCodec, sessionCommandsCodec, sessionCommandsKey, statusCodec, statusRow, tailCodec, type LocalSessionRow, type SessionContainerRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
+import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import type { Db, Page, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import type { Retention } from "./consultations.ts";
 
@@ -20,15 +21,14 @@ export const patchedRow = (key: RowKey, version: number, patch: Readonly<Record<
   onConflict,
 });
 
+/** 別の PC へ移したセッションの、元の PC に残る行か（取りやめた移す先の行も当たる）。残る分を削除している途中も含む。今のセッションとして扱わない */
+export const isMovedAway = (row: Pick<SessionContainerRow, "state" | "moved_to">): boolean => row.state === "moved" || row.moved_to !== undefined;
+
 // 会話の読み出しを見ている人がいるとみなす長さ（最終閲覧時刻からのミリ秒）
 export const WATCHING_WINDOW = 30_000;
 
 // 1 つの本体の下に返すサブエージェントの会話の数
 const SUBAGENT_LIST_MAX = 200;
-
-// ラッパーの ID・コンテナの ID・エージェントの ID に使える文字（英数字と _ . -）はどれも # より後に並ぶ。
-// 「~」は、それらのどの文字より後に並ぶ（0x7e）
-const AFTER_DESCENDANTS = "#~";
 
 const partitionOf = (machineId: Id<"mch">): string => `MACHINE#${machineId}`;
 
@@ -52,54 +52,99 @@ export async function readSession(db: Db, machineId: Id<"mch">, containerId: str
   return read.ok ? read.row : null;
 }
 
-// 先頭の 1 行、その行の子孫（チャンクとサブエージェントの会話）を飛ばした次の 1 行、を繰り返して、条件に合う行だけを読む。
-// 1 つの手元の会話につき問い合わせ 1 回で、30 日分のチャンクを読まない。sort の範囲 [from, to] は両端を含む。
-// nowMs があれば、TTL を過ぎてまだ消えていない行を数えずに飛ばし、期限内の行を max 件まで読み進める
-async function readSkipping(db: Db, machineId: Id<"mch">, first: string, to: string, depth: number, max: number, nowMs: number | null): Promise<LocalSessionRow[]> {
-  const rows: LocalSessionRow[] = [];
-  let from = first;
-  while (rows.length < max) {
-    const page = await db.query("local", { partition: { column: "pk", value: partitionOf(machineId) }, sort: { column: "sk", op: "between", low: from, high: to } }, { limit: 1, consistent: true });
-    const raw: StoredRow | undefined = page.items[0];
-    if (raw === undefined) break;
-    const sk = String(raw["sk"]);
-    const parts = sk.split("#");
-    // 区切りの数が深い行（本体の行が無いまま残ったチャンクの行など）も、先頭の depth 区切りの行の子孫として飛ばす
-    from = `${parts.slice(0, depth).join("#")}${AFTER_DESCENDANTS}`;
-    if (parts.length !== depth) continue;
-    const read = readRow(localSessionCodec, raw);
-    if (read.ok && (nowMs === null || !isExpired(read.row.expire_at, nowMs))) rows.push(read.row);
-  }
-  return rows;
+// 会話で使える命令。別の行に無ければ（まだ移していない会話）、会話の行に残る前の値。どちらも無ければ null
+export async function readCommands(db: Db, session: LocalSessionRow, nowMs: number): Promise<SessionCommands | null> {
+  const raw = await db.get("local", sessionCommandsKey(session), true);
+  const read = raw === null ? null : readRow(sessionCommandsCodec, raw);
+  return read?.ok === true && !isExpired(read.row.expire_at, nowMs) ? read.row.commands : (session.commands ?? null);
 }
 
-// コンテナの中の本体の手元の会話の行だけを返す（チャンクの行とサブエージェントの会話の行を除く）。1 台 50 本までなので、問い合わせは会話の数 + 1 回
-export async function readSessions(db: Db, machineId: Id<"mch">): Promise<readonly LocalSessionRow[]> {
+// 手元の会話の行だけが載る索引（tables.ts）。マシンの区切りの起動の時刻を持つ行は、会話の行だけである
+const SESSIONS_INDEX = "local-sessions";
+
+// 並べて読む会話の行。会話ログの位置（files）と、前の形の行に残る使える命令（commands）は受け取らない（列を絞っても、読み取りの費用は行の大きさのまま減らない）
+export type ListedSessionRow = Omit<LocalSessionRow, "files" | "commands">;
+const LISTED_COLUMNS = Object.keys(localSessionRow.shape).filter((column) => column !== "files" && column !== "commands");
+
+// 同じ会話の行を、コンテナごとに引く索引（tables.ts）。マシンの 30 日分の会話の代わりに、求めるコンテナの会話だけを読む
+const CONTAINER_SESSIONS_INDEX = "container-sessions";
+
+// 索引の 1 つの区切りを、最後の頁まで引く。索引をまだ読めなければ（read が null）、null を返す
+async function allPages<Unreadable extends null = never>(read: (startKey: StoredRow | null) => Promise<Page | Unreadable>): Promise<StoredRow[] | Unreadable> {
+  const found: StoredRow[] = [];
+  let startKey: StoredRow | null = null;
+  do {
+    const page: Page | Unreadable = await read(startKey);
+    if (page === null) return page;
+    found.push(...page.items);
+    startKey = page.lastKey;
+  } while (startKey !== null);
+  return found;
+}
+
+// マシンの会話の候補のうち、isWanted に合う置き場のもの
+const ofMachine = async (db: Db, machineId: Id<"mch">, isWanted: (containerId: string) => boolean): Promise<StoredRow[]> =>
+  (await allPages<never>((startKey) => db.queryIndex("local", SESSIONS_INDEX, { partition: { column: "pk", value: partitionOf(machineId) } }, { startKey }))).filter((raw) => isWanted(String(raw["container_id"])));
+
+// 渡したコンテナの会話の候補。コンテナの ID はマシンの間で重なりうるので、ほかのマシンの行を落とす。
+// 索引 container-sessions を埋め終わるまでは、マシンの会話の全部から同じ候補を選ぶ
+async function ofContainers(db: Db, machineId: Id<"mch">, containerIds: Iterable<string>): Promise<StoredRow[]> {
+  const wanted = new Set(containerIds);
+  const found = await Promise.all([...wanted].map((id) => allPages((startKey) => db.queryNewIndex("local", CONTAINER_SESSIONS_INDEX, { partition: { column: "container_id", value: id } }, { startKey }))));
+  const readable = found.filter((rows) => rows !== null);
+  if (readable.length < found.length) return ofMachine(db, machineId, (id) => wanted.has(id));
+  return readable.flat().filter((raw) => raw["machine_id"] === machineId);
+}
+
+// 索引で引いた候補のうち、ソートキーが prefix で始まり、区切りの数が depth の会話の行を、ソートキーの順に返す。行は本体をまとめて強整合で読む。
+// 往復の回数は会話の数によらず、30 日分のチャンクも読まない。PC のシェルの会話は、行を読む前に候補から落とす
+async function readListed(db: Db, machineId: Id<"mch">, candidates: readonly StoredRow[], prefix: string, depth: number): Promise<ListedSessionRow[]> {
+  // 頁の間に起動の時刻が替わった会話は、索引に 2 回出うる
+  const sorts = new Set(candidates.filter((raw) => raw["container_id"] !== HOST_CONTAINER_ID).map((raw) => String(raw["sk"])).filter((sk) => sk.startsWith(prefix) && sk.split("#").length === depth));
+  const found = await db.getMany("local", [...sorts].map((sk) => ({ pk: partitionOf(machineId), sk })), true, LISTED_COLUMNS);
+  const sortOf = (row: ListedSessionRow): string => sessionSortOf(row.container_id, row.session_id, row.agent_id ?? null);
+  return found
+    .flatMap((raw) => {
+      // 読まなかった files は、行の形を通すためだけに空で補う
+      const read = readRow(localSessionCodec, { ...raw, files: {} });
+      return read.ok ? [read.row] : [];
+    })
+    .sort((a, b) => (sortOf(a) < sortOf(b) ? -1 : 1));
+}
+
+// コンテナの中の本体の手元の会話の行だけを返す（チャンクの行とサブエージェントの会話の行を除く）。isWanted を渡せば、その置き場の会話だけを読む
+export async function readSessions(db: Db, machineId: Id<"mch">, isWanted: (containerId: string) => boolean = () => true): Promise<readonly ListedSessionRow[]> {
   // 本体の行のソートキーは SESSION#<コンテナの ID>#<ラッパーの ID> の 3 区切り
-  return (await readSkipping(db, machineId, "SESSION#", "SESSION$", 3, Number.POSITIVE_INFINITY, null)).filter((row) => !isPcConversation(row));
+  return readListed(db, machineId, await ofMachine(db, machineId, isWanted), "SESSION#", 3);
+}
+
+// 渡したコンテナの中の、本体の手元の会話の行だけを返す。読む量は、ほかのコンテナの会話の数によらない。求めるコンテナが分かっているときに readSessions の代わりに使う
+export async function readContainerSessions(db: Db, machineId: Id<"mch">, containerIds: Iterable<string>): Promise<readonly ListedSessionRow[]> {
+  return readListed(db, machineId, await ofContainers(db, machineId, containerIds), "SESSION#", 3);
 }
 
 // その本体の下のサブエージェントの会話の行だけを返す。TTL を過ぎてまだ消えていない行を除いてから SUBAGENT_LIST_MAX 件で切り、
 // 最後にチャンクを受けた時刻の新しい順に返す（期限切れの行が枠を埋めて、期限内の会話が欠けないようにする）
-export async function readSubagentSessions(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string, nowMs: number): Promise<readonly LocalSessionRow[]> {
-  const prefix = `${sessionSortOf(containerId, sessionId, null)}#SUB#`;
+export async function readSubagentSessions(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string, nowMs: number): Promise<readonly ListedSessionRow[]> {
   // サブエージェントの会話の行のソートキーは SESSION#<コンテナの ID>#<ラッパーの ID>#SUB#<エージェントの ID> の 5 区切り
-  const rows = await readSkipping(db, machineId, prefix, `${prefix}~`, 5, SUBAGENT_LIST_MAX, nowMs);
-  return [...rows].sort((a, b) => (b.last_chunk_at ?? "").localeCompare(a.last_chunk_at ?? ""));
+  const rows = await readListed(db, machineId, await ofContainers(db, machineId, [containerId]), `${sessionSortOf(containerId, sessionId, null)}#SUB#`, 5);
+  return rows
+    .filter((row) => !isExpired(row.expire_at, nowMs))
+    .slice(0, SUBAGENT_LIST_MAX)
+    .sort((a, b) => (b.last_chunk_at ?? "").localeCompare(a.last_chunk_at ?? ""));
 }
 
-// セッションの状態の行を <コンテナの ID>#<ラッパーの ID> から行への写像にして返す。TTL を過ぎてまだ消えていない行は除く
-export async function readStatuses(db: Db, machineId: Id<"mch">, nowMs: number): Promise<ReadonlyMap<string, StatusRow>> {
+const STATUS_COLUMNS = Object.keys(statusRow.shape);
+
+// 状態は 5 秒ごとに読み直す表示の値なので、結果整合で読む（読み取りの費用が半分になる）。
+// 渡した会話のセッションの状態の行を <コンテナの ID>#<ラッパーの ID> から行への写像にして返す。TTL を過ぎてまだ消えていない行は除く
+export async function readStatuses(db: Db, machineId: Id<"mch">, sessions: readonly Pick<ListedSessionRow, "container_id" | "session_id">[], nowMs: number): Promise<ReadonlyMap<string, StatusRow>> {
+  const keys = sessions.map((row) => ({ pk: partitionOf(machineId), sk: `STATUS#${row.container_id}#${row.session_id}` }));
   const map = new Map<string, StatusRow>();
-  let startKey: StoredRow | null = null;
-  do {
-    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: partitionOf(machineId) }, sort: { column: "sk", op: "begins_with", value: "STATUS#" } }, { consistent: true, startKey });
-    for (const raw of page.items) {
-      const read = readRow(statusCodec, raw);
-      if (read.ok && !isExpired(read.row.expire_at, nowMs)) map.set(`${read.row.container_id}#${read.row.session_id}`, read.row);
-    }
-    startKey = page.lastKey;
-  } while (startKey !== null);
+  for (const raw of await db.getMany("local", keys, false, STATUS_COLUMNS)) {
+    const read = readRow(statusCodec, raw);
+    if (read.ok && !isExpired(read.row.expire_at, nowMs)) map.set(`${read.row.container_id}#${read.row.session_id}`, read.row);
+  }
   return map;
 }
 
@@ -130,13 +175,42 @@ export async function requestIntervalOf(db: Db, ownerId: Id<"usr">, nowMs: numbe
 // 値の有無によらず通る条件（状態の行の上書きと消す書き込みに使う）
 export const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
-// ハートビートのセッションファイル（コンテナの ID とラッパーの ID の組）ごとに、手元の会話の行をまとめて強整合で読み、行ごとの書き込みを返す。自分では書かない。
+// 消すときの 1 回の書き込みの行の数
+const PURGE_BATCH = 25;
+
+/** マシンの区切りの、ソートキーが頭 prefix にそろう行を全部消す */
+export async function purgePrefix(db: Db, machineId: string, prefix: string): Promise<void> {
+  const pk = `MACHINE#${machineId}`;
+  let startKey: StoredRow | null = null;
+  do {
+    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: pk }, sort: { column: "sk", op: "begins_with", value: prefix } }, { limit: PURGE_BATCH, consistent: true, startKey });
+    const writes = page.items.map((row): TransactItem => ({ table: "local", op: "delete", key: { pk, sk: String(row["sk"]) }, condition: ANY, onConflict: "fail" }));
+    if (writes.length > 0 && !(await writeAtomically(db, writes)).ok) throw new Error("セッションの行の削除が外れた");
+    startKey = page.lastKey;
+  } while (startKey !== null);
+}
+
+// 届いた使える命令と、会話の行に残る前の形の使える命令を、別の行に書く。会話の行から前の値を外す書き込み（buildSessionWrites）より先に確定させる。
+// 大きい行が会話の数だけ並ぶと 1 つのトランザクションの上限を超えるので、1 行ずつ書く。同じ値の上書きなので、後の確定が外れても次の要求が書き直せる
+async function moveCommands(db: Db, machineId: Id<"mch">, sessions: readonly HeartbeatSession[], existing: readonly (LocalSessionRow | null)[], nowMs: number, retention: Retention): Promise<void> {
+  await Promise.all(
+    sessions.map(async ({ container_id, session_id, commands: sent }, index) => {
+      const commands = sent ?? existing[index]?.commands;
+      if (commands === undefined) return;
+      const row = rowToCreate(sessionCommandsCodec, { version: 1, machine_id: machineId, container_id, session_id, commands, expire_at: Math.floor(nowMs / 1000) + retention(container_id) });
+      await writeAtomically(db, [{ ...putIfAbsent({ table: "local", item: row, onConflict: "fail" }), condition: ANY }]);
+    }),
+  );
+}
+
+// ハートビートのセッションファイル（コンテナの ID とラッパーの ID の組）ごとに、手元の会話の行をまとめて強整合で読み、行ごとの書き込みを返す。自分で書くのは使える命令の行だけ（moveCommands）。
 // 行があり TTL を過ぎていなければ、読んだ版を条件に名前・役割・起動の時刻・開いている問い・会話の状態・NDF のバージョン・コンテナの名前だけを書き（会話の状態と NDF のバージョンは、載せなければ消す）、会話ログの ID ごとの位置（files）・連番・TTL は変えない。
 // 行が無いか TTL を過ぎていれば、files を空にして作り直し、TTL を今から残す長さ（retention）にする。連番は、TTL を過ぎてまだ消えていない行では次の値を残し、行が無いときは今のミリ秒から始める
 export async function buildSessionWrites(db: Db, machineId: Id<"mch">, sessions: readonly HeartbeatSession[], nowMs: number, retention: Retention): Promise<readonly TransactItem[]> {
   // 同じ組が 2 つ並ぶと 1 つのトランザクションで同じ行を 2 回書くので、後の値を取る
   const unique = [...new Map(sessions.map((session) => [`${session.container_id}\u0000${session.session_id}`, session])).values()];
   const existing = await Promise.all(unique.map((session) => readSession(db, machineId, session.container_id, session.session_id, null)));
+  await moveCommands(db, machineId, unique, existing, nowMs, retention);
   return unique.map((session, index): TransactItem => {
     const expireAt = Math.floor(nowMs / 1000) + retention(session.container_id);
     const row = existing[index] ?? null;
@@ -149,8 +223,6 @@ export async function buildSessionWrites(db: Db, machineId: Id<"mch">, sessions:
       ...(session.ndf_version === undefined ? {} : { ndf_version: session.ndf_version }),
       ...(session.container_name === undefined ? {} : { container_name: session.container_name }),
       ...(session.continues === undefined ? {} : { continues: session.continues }),
-      // 使える命令は、変わったときだけ届く。載せなければ前の値を残す
-      ...(session.commands === undefined ? {} : { commands: session.commands }),
     };
     if (row === null) {
       return putIfAbsent({
@@ -171,6 +243,8 @@ export async function buildSessionWrites(db: Db, machineId: Id<"mch">, sessions:
         ...(session.state === undefined ? [{ kind: "remove" as const, path: "state" }] : []),
         // NDF のバージョンも、最後のハートビートの値にそろえる。載せなくなった会話に、前のバージョンを残さない
         ...(session.ndf_version === undefined ? [{ kind: "remove" as const, path: "ndf_version" }] : []),
+        // 使える命令は別の行へ移した（moveCommands）
+        ...(row.commands === undefined ? [] : [{ kind: "remove" as const, path: "commands" }]),
         ...(expired
           ? [
               { kind: "set" as const, path: "files", value: {} },
@@ -381,4 +455,11 @@ export function buildAccept(machineId: Id<"mch">, session: LocalSessionRow | nul
     writes.push({ table: "local", op: "delete", key: { pk: partitionOf(machineId), sk: tailSortOf(item.container_id, item.session_id, id) }, condition: ANY, onConflict: "fail" });
   }
   return writes;
+}
+
+/** 会話へ送った文 1 つ。無いか、期限を過ぎていれば null */
+export async function readInput(db: Db, machineId: string, inputId: string, nowMs: number): Promise<LocalInputRow | null> {
+  const raw = await db.get("local", { pk: `MACHINE#${machineId}`, sk: `INPUT#${inputId}` }, true);
+  const read = raw === null ? null : readRow(localInputCodec, raw);
+  return read?.ok === true && !isExpired(read.row.expire_at, nowMs) ? read.row : null;
 }

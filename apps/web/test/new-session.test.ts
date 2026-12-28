@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import { knownRepository, machineChoices, type MachineAuth, repoSituation, suggestionFor, unregisteredRepos } from "../src/screens/local/new-session.ts";
 import { containerKey } from "../src/screens/local/session-list.ts";
+import { stopOf } from "./support/machine-stop.ts";
 
 // 新しいセッションの判定（#627）。選べないマシンの理由・勧める作業・プロジェクトの候補
 
@@ -24,14 +25,24 @@ const machine = (n: number, over: Partial<MachineRow> = {}): MachineRow => ({
   clock_skew_seconds: 0,
   response_unverified_at: null,
   container_concurrency: null,
+  storage: null,
+  reserve_missing: false,
+  offline_reason: null,
+  storage_alert: null,
+  storage_silence: null,
   machine_concurrency: null,
   dev_container_input: false,
   input_images: false,
+  input_cancel: false,
+  editor_rename: false,
   runtime_update: { available_version: null, supported: true, auto: true, state: null },
   paused: false,
   runtime_outdated: false,
   cloud_tokens: true,
   handoff: true,
+  session_move: true,
+  secret_check: false,
+  session_carry: true,
   min_runtime_version: "0.1.0",
   quota_state: "none",
   stored_bytes_30d: 0,
@@ -39,6 +50,12 @@ const machine = (n: number, over: Partial<MachineRow> = {}): MachineRow => ({
   enabled_team_ids: null,
   containers: "ready",
   free_memory_bytes: 4 * GB,
+  storage_unmeasured: false,
+  node_switch_problem: null,
+  own_service: null,
+  terminals: null,
+  stop: { supported: true, quit_supported: true, reported: null, wanted: null },
+  detach: { supported: false, progress: null },
   places: [],
   ...over,
 });
@@ -67,6 +84,13 @@ const container = (n: number, over: Partial<ContainerRow> = {}): ContainerRow =>
 
 const ready = (): MachineAuth => "ready";
 
+describe("休ませた PC", () => {
+  it("オフラインでも、休止中を理由に選べない PC として後に並べる（#1924）", () => {
+    const rested = machine(1, { state: "offline", free_memory_bytes: 64 * GB, stop: stopOf() });
+    expect(machineChoices([rested, machine(2)], TEAM, () => "ready").map((c) => [c.machine.name, c.block])).toEqual([["acme-pc-2", null], ["acme-pc-1", "resting"]]);
+  });
+});
+
 describe("選べるマシン", () => {
   it("選べないマシンは理由を添え、選べるマシンの後に並べる", () => {
     const machines = [
@@ -79,6 +103,9 @@ describe("選べるマシン", () => {
       machine(7, { containers: "docker_unavailable" }),
       machine(8, { containers: "docker_too_old" }),
       machine(9, { enabled_team_ids: [OTHER_TEAM] }),
+      // PC の予備タンクを確かめる前・満杯で止まった Docker を起こせなかった（disk-space.md の「予備タンク」）
+      machine(10, { containers: "storage_reserving" }),
+      machine(11, { containers: "docker_not_restarted" }),
     ];
     const blocks = Object.fromEntries(machineChoices(machines, TEAM, ready).map((c) => [c.machine.name, c.block]));
     expect(blocks).toEqual({
@@ -91,6 +118,8 @@ describe("選べるマシン", () => {
       "acme-pc-7": "dockerUnavailable",
       "acme-pc-8": "dockerTooOld",
       "acme-pc-9": "teamOff",
+      "acme-pc-10": "storageReserving",
+      "acme-pc-11": "dockerNotRestarted",
     });
   });
 
@@ -134,12 +163,12 @@ describe("前のセッションで分かったリポジトリの値", () => {
 
 describe("リポジトリの状態と勧める作業", () => {
   const self = container(0, { state: "running" });
-  const facts = { self, containers: [self], interrupted: new Set<string>(), ndf: true, openIssues: 3 };
+  const facts = { self, containers: [self], interrupted: new Set<string>(), ndf: true, openIssues: { mine: 3, unassigned: 0 } };
 
   it("6 つの状態のそれぞれで、勧める作業が変わる", () => {
     const cases = [
       repoSituation({ ...facts, ndf: false }),
-      repoSituation({ ...facts, openIssues: 0 }),
+      repoSituation({ ...facts, openIssues: { mine: 0, unassigned: 0 } }),
       repoSituation(facts),
       repoSituation({ ...facts, containers: [self, container(1, { state: "stopped" })] }),
       repoSituation({ ...facts, containers: [self, container(1, { state: "stopped" })], interrupted: new Set([containerKey(container(1))]) }),
@@ -157,6 +186,13 @@ describe("リポジトリの状態と勧める作業", () => {
     ]);
     // 文を入れるのは 3 つ。残りはほかのセッションへ移る
     expect(found.map((f) => Object.keys(f?.suggestion.action ?? {})[0])).toEqual(["prompt", "prompt", "prompt", "resume", "resume", "open"]);
+  });
+
+  it("本人の担当があればその開発を、無くて担当者のいない Issue があれば棚卸しを勧める（#2235）", () => {
+    expect(repoSituation({ ...facts, openIssues: { mine: 2, unassigned: 5 } })).toEqual({ kind: "openIssues", count: 2, unassigned: 5 });
+    const none = repoSituation({ ...facts, openIssues: { mine: 0, unassigned: 5 } });
+    expect(none).toEqual({ kind: "unassigned", count: 5 });
+    expect(suggestionFor(none)).toMatchObject({ suggestion: { action: { prompt: "local.start.suggest.unassigned.prompt" } }, params: { n: "5" } });
   });
 
   it("前のセッションから続けたセッションは、ほかのセッションの様子より先に続きを勧める。前のセッションの短いセッション ID が無ければ文書の名前で呼ぶ（#1162）", () => {
@@ -183,7 +219,7 @@ describe("リポジトリの状態と勧める作業", () => {
     expect(repoSituation({ ...facts, openIssues: null }).kind).toBe("unknown");
     expect(suggestionFor({ kind: "unknown" })).toBeNull();
     // NDF の設定の有無が分からなくても、Issue からは決める
-    expect(repoSituation({ ...facts, ndf: null, openIssues: 0 }).kind).toBe("noIssues");
+    expect(repoSituation({ ...facts, ndf: null, openIssues: { mine: 0, unassigned: 0 } }).kind).toBe("noIssues");
   });
 });
 

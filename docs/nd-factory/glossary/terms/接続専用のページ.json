@@ -1,0 +1,6 @@
+{
+  "term": "接続専用のページ",
+  "context": "local",
+  "meaning": "手元の Chrome への接続だけを持つ、枠の外の 1 枚のページ（R29）。アプリの窓で会話しながら、ふだんの Chrome のタブで開いておく。セッションの名前・状態・「接続」「再接続」「切断」だけを出し、会話と一覧は読まない。フロントでの名前は「PC の Chrome の接続」",
+  "source": "docs/nd-factory/detail/browser-card.md"
+}

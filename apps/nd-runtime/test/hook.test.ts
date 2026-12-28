@@ -3,11 +3,12 @@ import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CommandRunner } from "../src/command.ts";
 import { hookCommand } from "../src/hook.ts";
 import { sessionLanguageText } from "../src/session-language.ts";
-import { listMessages, putMessage } from "../src/messages.ts";
+import * as messages from "../src/messages.ts";
 import { main } from "../src/main.ts";
-import { listQuestions, putAnswer } from "../src/questions.ts";
+import * as questions from "../src/questions.ts";
 import { listSessions } from "../src/sessions.ts";
 import { processStart } from "../src/processes.ts";
 import type * as SessionLanguageModule from "../src/session-language.ts";
@@ -21,6 +22,35 @@ vi.mock("../src/session-numbers.ts", async (importOriginal) => ({ ...(await impo
 vi.mock("../src/session-project.ts", async (importOriginal) => ({ ...(await importOriginal<typeof SessionProjectModule>()), SESSION_PROJECT_FILE: "/nonexistent/project.json" }));
 
 const SESSION = "0190a0b0-0000-7000-8000-00000000000c";
+
+const { listMessages } = messages;
+const { listQuestions } = questions;
+const realTimeout = globalThis.setTimeout;
+/** hook が次に見に行くまでの長さ（questions.ts の POLL_MS） */
+const POLL_MS = 500;
+let placing = false;
+// hook の見回りを、待たずに進める。文か答えを置いている間は進めず、置いた直後の状態を hook が先に変えないようにする
+beforeEach(() => {
+  vi.stubGlobal("setTimeout", (run: () => void, ms?: number) => {
+    const step = (): void => (placing ? void realTimeout(step, 5) : run());
+    return ms === POLL_MS ? realTimeout(step, 5) : realTimeout(run, ms);
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+async function whilePaused<T>(place: () => Promise<T>): Promise<T> {
+  placing = true;
+  try {
+    // 見に行っている途中の hook が、待ちに戻るまで
+    await new Promise((resolve) => realTimeout(resolve, 20));
+    return await place();
+  } finally {
+    placing = false;
+  }
+}
+const putMessage = (...args: Parameters<typeof messages.putMessage>) => whilePaused(() => messages.putMessage(...args));
+const putAnswer = (...args: Parameters<typeof questions.putAnswer>) => whilePaused(() => questions.putAnswer(...args));
 
 let home: string;
 let state: string;
@@ -112,7 +142,7 @@ describe("hook", () => {
   });
 });
 
-describe("hook: 画面から表示を始めた開発コンテナ（#793）", () => {
+describe("hook: フロントから表示を始めた開発コンテナ（#793）", () => {
   const ID = "web-dev-1-a1b2c3";
   let base: string;
   const script = () => join(base, "nd-runtime.mjs");
@@ -139,7 +169,7 @@ describe("hook: 画面から表示を始めた開発コンテナ（#793）", () 
     expect(await listSessions(place(), ID)).toMatchObject([{ sessionId: SESSION, noRelay: true }]);
   });
 
-  it("対話の会話では、止まっている間に画面の文を、質問が出ている間に画面の答えを受け取る（#794）", async () => {
+  it("対話の会話では、止まっている間にフロントの文を、質問が出ている間にフロントの答えを受け取る（#794）", async () => {
     const env = { CLAUDE_CODE_ENTRYPOINT: "cli" };
     await run("hook", { script: script(), stdin: input(), env });
     const waiting = run("hook", { script: script(), args: ["wait"], stdin: input({ hook_event_name: "Stop", source: undefined }), env });
@@ -268,7 +298,7 @@ describe("hook: Claude Code の問い", () => {
     return question.question_id;
   }, { timeout: 4_000 });
 
-  it("問いが開いている間は印を置いて待ち、画面の答えを置くと、問いの文ごとの答えを標準出力に返して終わる。答えが通ると結果が残り、片付けると何も残らない", async () => {
+  it("問いが開いている間は印を置いて待ち、フロントの答えを置くと、問いの文ごとの答えを標準出力に返して終わる。答えが通ると結果が残り、片付けると何も残らない", async () => {
     const waiting = run("hook", { stdin: ask() });
     const questionId = await opened();
     await putAnswer(relayDir, SESSION, questionId, ANSWER);
@@ -282,7 +312,7 @@ describe("hook: Claude Code の問い", () => {
     expect(await readdir(join(relayDir, "questions"))).toEqual([]);
   });
 
-  it("端末で先に答えると、待っている hook が何も出さずに終わり、その後の画面の答えは置けない", async () => {
+  it("端末で先に答えると、待っている hook が何も出さずに終わり、その後のフロントの答えは置けない", async () => {
     const waiting = run("hook", { stdin: ask() });
     const questionId = await opened();
     await run("hook", { stdin: answered(["いいえ", "A"]) });
@@ -292,7 +322,7 @@ describe("hook: Claude Code の問い", () => {
     expect(await listQuestions(relayDir)).toEqual([]);
   });
 
-  it("画面の答えと同時に端末で違う答えが通ったときは、通らなかった結果が残る", async () => {
+  it("フロントの答えと同時に端末で違う答えが通ったときは、通らなかった結果が残る", async () => {
     const waiting = run("hook", { stdin: ask() });
     await putAnswer(relayDir, SESSION, await opened(), ANSWER);
     await waiting;
@@ -335,7 +365,7 @@ describe("hook: Claude Code の問い", () => {
   });
 });
 
-describe("hook: 画面から会話へ送る文", () => {
+describe("hook: フロントから会話へ送る文", () => {
   const CLI = { CLAUDE_CODE_ENTRYPOINT: "cli" };
   const MESSAGE = { input_id: "inp_0190a0b0-0000-7000-8000-0000000000b1", text: "（nd-factory のフロントから ops が送った）\nテストも足して" };
   const event = (name: string, over: Record<string, unknown> = {}): string => JSON.stringify({ session_id: SESSION, transcript_path: transcript(), hook_event_name: name, ...over });
@@ -492,6 +522,16 @@ describe("hook: 画面から会話へ送る文", () => {
     expect((await boundary()).out).toHaveLength(1);
   });
 
+  it("再開した会話が続きを始める文の作業をしている間に、止まっている間に送った文が 1 回だけ渡り、作業の終わりにもう一度は渡らない（#2450）", async () => {
+    await run("hook", { stdin: event("SessionStart", { source: "resume" }), env: CLI });
+    await run("hook", { stdin: event("UserPromptSubmit", { prompt: "nd-factory からの自動の連絡" }), env: CLI });
+    await put();
+    const boundary = async () => (await run("hook", { stdin: event("PostToolBatch", { tool_calls: [] }), env: CLI })).out.map((line) => JSON.parse(line) as unknown);
+    expect(await boundary()).toEqual([{ hookSpecificOutput: { hookEventName: "PostToolBatch", additionalContext: MESSAGE.text } }]);
+    expect(await boundary()).toEqual([]);
+    expect(await put()).toMatchObject({ message: null, handed: MESSAGE.input_id });
+  });
+
   it("次の hook が待ち始めると前の hook は終わり、文は 1 回だけ渡る", async () => {
     const first = waitHook();
     const token = await idle();
@@ -596,6 +636,8 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
     secrets: [
       { name: "ACME_TOKEN", kind: "env", description: "社内のレジストリへの push" },
       { name: "ACME_CONFIG", kind: "file", description: null },
+      { name: "SLACK_BOT_TOKEN", kind: "env", description: "Slack への投稿", label: "Slack の Bot User OAuth Token" },
+      { name: "KUBECONFIG", kind: "file", description: null, label: "Kubernetes の kubeconfig" },
     ],
     clouds: ["aws"],
   };
@@ -603,12 +645,29 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
   beforeEach(async () => {
     projectFile = join(home, "project.json");
     await writeFile(projectFile, JSON.stringify(PROJECT));
+    patrols = { "acme/plugins": {} };
+    schemaKeys = ["queue.sub_patrols"];
+    asked = [];
   });
+  /** 主リポジトリの設定 queue.sub_patrols の値（null なら書いていない）。"refused" なら読むのを断り、"timeout" なら時間切れで投げる */
+  let patrols: Readonly<Record<string, unknown>> | "refused" | "timeout" | null;
+  /** NDF が知っている設定のキー */
+  let schemaKeys: readonly string[];
+  /** 打った場所と引数 */
+  let asked: string[];
+  const ndf: CommandRunner = async (args, opts) => {
+    asked.push(`${opts?.cwd} ${args.join(" ")}`);
+    if (args[1] === "schema") return { code: 0, stdout: JSON.stringify({ items: schemaKeys.map((key) => ({ key })) }), stderr: "" };
+    if (patrols === "timeout") throw Object.assign(new Error("時間切れ"), { code: "ETIMEDOUT" });
+    if (patrols === "refused") return { code: 2, stdout: JSON.stringify({ items: [] }), stderr: "" };
+    return { code: 0, stdout: JSON.stringify({ items: [{ value: patrols }] }), stderr: "" };
+  };
+
   /** hook を 1 回打ち、標準出力の JSON の文脈を返す。何も出さなければ null。短いセッション ID の一覧は置かない */
   const contextOf = async (stdin: string): Promise<{ event: string; text: string } | null> => {
     const fake = fakeIo({ home, env: {}, stdin });
     fake.io.scriptPath = join(state, "nd-runtime.mjs");
-    expect(await hookCommand(fake.io, relayRoot, undefined, { numbersFile: join(home, "none.json"), projectFile })).toBe(0);
+    expect(await hookCommand(fake.io, relayRoot, undefined, { numbersFile: join(home, "none.json"), projectFile, workDir: home, ndf })).toBe(0);
     expect(fake.err).toEqual([]);
     if (fake.out.length === 0) return null;
     const { hookSpecificOutput } = JSON.parse(fake.out.join("\n")) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } };
@@ -624,13 +683,120 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
         "プロジェクト「acme-web」の設定",
         "- acme/web（主リポジトリ。clone の場所は /work/web）",
         "- acme/plugins（サブリポジトリ。clone の場所は /work/plugins）",
-        "利用者に問わずに ndf supervisor の計画へ加え",
+        "利用者に問わずに ndf supervisor の計画へ加えてよい",
+        "人が計画から外したサブリポジトリ（その clone で ndf supervisor --leave を打ったもの）は加え直さない",
         "- ACME_TOKEN（環境変数に値）: 社内のレジストリへの push",
         "- ACME_CONFIG（環境変数にファイルのパス）: 用途の説明は無い",
+        "- SLACK_BOT_TOKEN（Slack の Bot User OAuth Token。環境変数に値）: Slack への投稿",
+        "- KUBECONFIG（Kubernetes の kubeconfig。環境変数にファイルのパス）\n",
         "クラウドの連携: AWS",
       ])
         expect(given?.text).toContain(part);
     }
+  });
+
+  it.each([
+    ["メインと同じ", { "acme/plugins": "same_as_main" }, "- acme/plugins: メインと同じ"],
+    ["巡回しない", { "acme/plugins": {} }, "- acme/plugins: 巡回しない"],
+    ["選んだ種類と頻度", { "Acme/Plugins": { discover: { interval_seconds: 86400 }, docs: {} } }, "- acme/plugins: 選んだ種類だけ: 課題発見（interval_seconds=86400）、文書の巡回"],
+    ["ほかのサブリポジトリだけを選んである", { "acme/docs": {} }, "- acme/plugins: まだ選んでいない（「巡回しない」を書く Pull Request のマージを待つ間は、計画に加えていない）"],
+    ["主リポジトリに設定が無い", null, "- acme/plugins: まだ選んでいない（「巡回しない」を書く Pull Request のマージを待つ間は、計画に加えていない）"],
+  ])("サブリポジトリの巡回を、主リポジトリの設定から伝える: %s（#2684）", async (_name, values, line) => {
+    patrols = values;
+    const text = (await contextOf(input()))?.text ?? "";
+    expect(text).toContain(line);
+    expect(text).toContain("「メインと同じ」のサブリポジトリは、主リポジトリと同じに扱い");
+    expect(text).not.toContain("queue.sub_repository");
+    expect(asked).toContain("/work/web settings get queue.sub_patrols");
+  });
+
+  it("値の無いサブリポジトリは計画へ加えないと伝え、値のあるものだけを、問わずに加えてよいと伝える（#2842）", async () => {
+    await writeFile(projectFile, JSON.stringify({ ...PROJECT, repositories: [...PROJECT.repositories, { github_repo: "acme/docs", primary: false }] }));
+    patrols = { "acme/docs": {} };
+    const text = (await contextOf(input()))?.text ?? "";
+    expect(text).toContain("サブリポジトリ acme/docs は、利用者の許可が出ているものとみなし、利用者に問わずに");
+    expect(text).toContain("サブリポジトリ acme/plugins は、巡回をまだ選んでいないので、ndf supervisor の計画へ加えない");
+    expect(text).toContain("名前を公開してよければ人が値を書く");
+    patrols = null;
+    expect((await contextOf(input()))?.text).not.toContain("問わずに");
+    patrols = "refused";
+    expect((await contextOf(input()))?.text).not.toContain("問わずに");
+  });
+
+  it("マージされて巡回の値が変わったら、動いている会話の次の発言で 1 回だけ知らせ、再開の後も同じ値を伝える（#2684）", async () => {
+    patrols = { "acme/plugins": {} };
+    await contextOf(input());
+    patrols = { "acme/plugins": "same_as_main" };
+    const changed = (await contextOf(prompt("続けて")))?.text ?? "";
+    expect(changed).toMatch(/^nd-factory: プロジェクトの設定が変わった。/);
+    expect(changed).toContain("- acme/plugins: メインと同じ");
+    expect(await contextOf(prompt("続けて"))).toBeNull();
+    expect((await contextOf(input({ source: "resume" })))?.text).toContain("- acme/plugins: メインと同じ");
+  });
+
+  describe.each([["時間切れ", "timeout" as const], ["失敗", "refused" as const]])("巡回の設定の読み取りが%sになったとき（#2896）", (_name, failure) => {
+    it("前に読めた値があれば何も知らせず、その後に同じ値を読めても知らせない", async () => {
+      await contextOf(input());
+      patrols = failure;
+      expect(await contextOf(prompt("続けて"))).toBeNull();
+      patrols = { "acme/plugins": {} };
+      expect(await contextOf(prompt("続けて"))).toBeNull();
+    });
+
+    it("その後に読めた値が変わっていれば、変わったと知らせる", async () => {
+      await contextOf(input());
+      patrols = failure;
+      await contextOf(prompt("続けて"));
+      patrols = { "acme/plugins": "same_as_main" };
+      const changed = (await contextOf(prompt("続けて")))?.text ?? "";
+      expect(changed).toMatch(/^nd-factory: プロジェクトの設定が変わった。/);
+      expect(changed).toContain("- acme/plugins: メインと同じ");
+    });
+
+    it("読めない間にフロントの設定が変われば、巡回は前に読めた値のまま知らせる", async () => {
+      await contextOf(input());
+      patrols = failure;
+      await writeFile(projectFile, JSON.stringify({ ...PROJECT, clouds: ["gcp"] }));
+      const changed = (await contextOf(prompt("続けて")))?.text ?? "";
+      expect(changed).toMatch(/^nd-factory: プロジェクトの設定が変わった。/);
+      expect(changed).toContain("クラウドの連携: Google Cloud");
+      expect(changed).toContain("- acme/plugins: 巡回しない");
+    });
+
+    it.each(["startup", "compact"])("会話の始まりと圧縮の後（%s）は、前に読めていても読めなかったことと確かめ方を伝え、次に読めたら、変わったとは言わずに 1 回だけ値を渡す", async (source) => {
+      await contextOf(input());
+      patrols = failure;
+      const start = (await contextOf(input({ source })))?.text ?? "";
+      expect(start).toContain("サブリポジトリの巡回の設定を読めなかった。主リポジトリの clone で ndf settings get queue.sub_patrols を打って確かめる");
+      expect(await contextOf(prompt("続けて"))).toBeNull();
+      patrols = { "acme/plugins": {} };
+      const read = (await contextOf(prompt("続けて")))?.text ?? "";
+      expect(read).toMatch(/^nd-factory: このセッションのプロジェクト「acme-web」の設定/);
+      expect(read).toContain("- acme/plugins: 巡回しない");
+      expect(await contextOf(prompt("続けて"))).toBeNull();
+    });
+  });
+
+  it.each([
+    ["設定を知らない", ["queue.sub_repository"], "refused" as const],
+    ["設定も前の印も知っている", ["queue.sub_patrols", "queue.sub_repository"], { "acme/plugins": "same_as_main" }],
+  ])("巡回の設定を受けない版の NDF では、前の印で見分ける説明を渡す: %s（#2684）", async (_name, keys, values) => {
+    schemaKeys = keys;
+    patrols = values;
+    const text = (await contextOf(input()))?.text ?? "";
+    expect(text).toContain("ndf settings get queue.sub_repository を打って見分ける");
+    expect(text).toContain("巡回を戻したものなので、主リポジトリと同じに扱い");
+    expect(text).not.toContain("queue.sub_patrols");
+  });
+
+  it.each([
+    ["設定のファイルが壊れている", "refused" as const],
+    ["知らない形の値", { "acme/plugins": "weekly" }],
+  ])("巡回の設定を受ける版で値を読めなければ、読めなかったことを伝え、前の印は案内しない: %s（#2684）", async (_name, values) => {
+    patrols = values;
+    const text = (await contextOf(input()))?.text ?? "";
+    expect(text).toContain("サブリポジトリの巡回の設定を読めなかった");
+    expect(text).not.toContain("queue.sub_repository");
   });
 
   it("相談では、同じ設定を渡し、計画へは加えないことを伝える", async () => {
@@ -638,15 +804,26 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
     const text = (await contextOf(input()))?.text ?? "";
     for (const part of ["- acme/plugins（サブリポジトリ", "相談なので、ndf supervisor の計画へは加えない", "渡したシークレットは無い", "クラウドの連携: 無い"]) expect(text).toContain(part);
     expect(text).not.toContain("問わずに");
+    expect(asked).toEqual([]);
   });
 
-  it("画面で設定が変わったら、動いている会話の次の発言で 1 回だけ知らせる。変わらなければ何も出さない", async () => {
+  it.each([["ミッションのセッション", true], ["開発のセッション", false]])("%s では、シークレットの名前を渡し、値を書かない案内を添えるか: ミッションなら添えない（#2823）", async (_name, mission) => {
+    if (mission) {
+      await mkdir(join(home, ".nd"), { recursive: true });
+      await writeFile(join(home, ".nd", "mission"), "mission/ses_1 thm_1 \n");
+    }
+    const text = (await contextOf(input()))?.text ?? "";
+    expect(text).toContain("- ACME_TOKEN（環境変数に値）");
+    expect(text.includes("値を会話・ファイル・コミットに書かない")).toBe(!mission);
+  });
+
+  it("フロントで設定が変わったら、動いている会話の次の発言で 1 回だけ知らせる。変わらなければ何も出さない", async () => {
     await contextOf(input());
     expect(await contextOf(prompt("続けて"))).toBeNull();
     await writeFile(projectFile, JSON.stringify({ ...PROJECT, repositories: [...PROJECT.repositories, { github_repo: "acme/docs", primary: false }] }));
     const changed = await contextOf(prompt("続けて"));
     expect(changed?.event).toBe("UserPromptSubmit");
-    expect(changed?.text).toMatch(/^nd-factory: フロントでプロジェクトの設定が変わった。/);
+    expect(changed?.text).toMatch(/^nd-factory: プロジェクトの設定が変わった。/);
     expect(changed?.text).toContain("- acme/docs（サブリポジトリ");
     expect(await contextOf(prompt("続けて"))).toBeNull();
   });
@@ -908,7 +1085,7 @@ describe("hook-install・hook-uninstall", () => {
     });
   });
 
-  it("利用者の statusLine があれば、入れても外しても変えず、画面に出ないことを知らせる", async () => {
+  it("利用者の statusLine があれば、入れても外しても変えず、フロントに出ないことを知らせる", async () => {
     const statusLine = { type: "command", command: "bash ~/.claude/my-statusline.sh", padding: 0 };
     await writeFile(settings, JSON.stringify({ statusLine }));
     const installed = await run("hook-install", { script });

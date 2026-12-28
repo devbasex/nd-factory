@@ -1,24 +1,30 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
+import { Link } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { type FormatOpts, formatDateTime } from "../../i18n/format.ts";
-import type { MessageKey } from "../../i18n/translate.ts";
+import { projectSettingsPath } from "../../routes/route-table.ts";
 import { FormDialog } from "../../ui/form-dialog.tsx";
-import { CopyButton } from "../../ui/copy-button.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
+import { OpenTerminalContext } from "../frame/open-terminal.ts";
+import { CommandBlock, RunOnMachine } from "../shared/run-on-machine.tsx";
+import { untilCleanup } from "../shared/until-cleanup.ts";
+import { GithubDialog, GithubMenuItem } from "./github-requests.tsx";
 import { dataOf, type NamedSessionRow, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
 import { ControlButtons, ControlGroup, ControlItems, ControlNotices, ForceMode, type SessionControl } from "./session-control.tsx";
-import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
+import { isContainerStopped, isStarting, type ListState, SESSION_CONTAINER } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
 import { canRename, HeadName, ShortIdCopy } from "./session-rename.tsx";
 import { statusCells } from "./session-status.ts";
 import { useStatusNow } from "./session-status-view.tsx";
+import { TerminalEntry } from "./terminal-entry.tsx";
 
 // 会話（R17）の見出し（docs/nd-factory/detail/local-conversation.md の「見出し」）。名前（押すとその場で直せる）・短いセッション ID・状態・置き場・ブランチと、
-// 「再開」・「⋯」（表示・ツール・セッション・削除）・エディター・補助パネルの開閉を置く
+// 「再開」・「⋯」（表示・ツール・セッション・削除）・エディター・進捗を開くボタンを置く
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -32,9 +38,6 @@ const dataOfRow = (row: NamedSessionRow): SessionData => dataOf(row, NONE, NONE)
 /** 会話が終わったか、コンテナが止まっているか準備の途中である。文を渡す先が動いていない */
 export const isSessionStopped = (machine: MachineRow | null, row: SessionRow, container: ContainerRow | null): boolean =>
   isContainerStopped({ places: machine?.places ?? [] }, row, container) || isStarting(container) || row.state?.kind === "ended";
-
-// 画面が作ったセッションのコンテナの ID。コンテナの名前と、NDF が中で起こす tmux のサーバー（`ndf-lanes`）の名前が決まっている（session-containers.md の「セッションのコンテナ」）
-const SESSION_CONTAINER = /^ses_/;
 
 // セッションのコンテナの中で、会話の端末へ入るコマンド。F8 でシェルに出た後に、会話へ戻るときにも打つ
 const ATTACH = "tmux -L ndf-lanes attach -t session";
@@ -52,7 +55,7 @@ export function shellCommand(containerId: string, container: Pick<ContainerRow, 
   return `docker exec -it -e TERM=xterm-256color -w ${folder} nd-${containerId} bash`;
 }
 
-/** 会話につなぐコマンド。画面が作ったコンテナでは動いている端末へ入り（`docker exec` の既定の `TERM` では 24 bit 色が出ないので渡す）、ほかでは作業フォルダーで会話を続ける。テストが使う @internal */
+/** 会話につなぐコマンド。フロントが作ったコンテナでは動いている端末へ入り（`docker exec` の既定の `TERM` では 24 bit 色が出ないので渡す）、ほかでは作業フォルダーで会話を続ける。テストが使う @internal */
 export function connectCommand(row: Pick<SessionRow, "container_id" | "session_id">): { command: string; attach: boolean } {
   return SESSION_CONTAINER.test(row.container_id)
     ? { command: `docker exec -it -e TERM=xterm-256color nd-${row.container_id} ${ATTACH}`, attach: true }
@@ -64,25 +67,22 @@ function nameLabel(data: SessionData, format: FormatOpts): string {
   return data.nameIsStartedAt ? formatDateTime(data.name, format) : data.name;
 }
 
-// コマンド 1 つと、そのコピーのボタン。コマンドは長いので、枠の幅を越えず中で送る
-function CommandBlock({ command, copyKey }: { command: string; copyKey: MessageKey }) {
-  return (
-    <>
-      <div className="nd-scroll nd-code" tabIndex={0}>
-        <pre>{command}</pre>
-      </div>
-      <CopyButton text={command} labelKey={copyKey} />
-    </>
-  );
-}
-
-// 「ターミナルに接続」のダイアログ。フロントが作ったコンテナでは、シェルを開くコマンドを、会話に入るコマンドの前に並べる
-function TerminalDialog({ session, container, onClose }: { session: SessionRow; container: ContainerRow | null; onClose: () => void }) {
+// 「ターミナルに接続」のダイアログ。先頭にターミナルパネルで開くボタンを置き、その下に PC のターミナルで打つコマンドを残す。フロントが作ったコンテナでは、シェルを開くコマンドを、会話に入るコマンドの前に並べる
+function TerminalDialog({ machine, session, container, online, onClose }: { machine: MachineRow | null; session: SessionRow; container: ContainerRow | null; online: boolean; onClose: () => void }) {
   const { t } = useI18n();
   const { command, attach } = connectCommand(session);
   const shell = shellCommand(session.container_id, container);
+  const hasPanel = useContext(OpenTerminalContext) !== null;
+  const lead = t(shell !== null ? "local.session.terminalChoose" : attach ? "local.session.terminalAttach" : "local.session.terminalResume");
   return (
-    <FormDialog open title={t("local.session.terminal")} body={t(shell !== null ? "local.session.terminalChoose" : attach ? "local.session.terminalAttach" : "local.session.terminalResume")} closeLabel={t("common.close")} onClose={onClose}>
+    <FormDialog open title={t("local.session.terminal")} {...(hasPanel ? {} : { body: lead })} closeLabel={t("common.close")} onClose={onClose}>
+      {hasPanel ? (
+        <>
+          <TerminalEntry session={session} online={online} onOpen={onClose} />
+          <p>{lead}</p>
+        </>
+      ) : null}
+      {machine === null ? null : <RunOnMachine machine={machine} />}
       {shell === null ? null : (
         <section data-part="terminal-shell">
           <h3>{t("local.session.terminalOpenShell")}</h3>
@@ -110,6 +110,8 @@ function TerminalDialog({ session, container, onClose }: { session: SessionRow; 
 }
 
 type HeadProps = {
+  // セッションのプロジェクト。分からなければ null で、名前を出さない
+  project?: { project_id: string; name?: string } | null;
   client: LocalClient;
   io: ScreenIo;
   machine: MachineRow | null;
@@ -119,18 +121,22 @@ type HeadProps = {
   state: ListState;
   // 会話だけが終わり、同じセッションで別の会話が動いている。「停止中」と出さない
   ended: boolean;
-  // セッションのコンテナ。画面から始めたセッションでなければ null
+  // セッションのコンテナ。フロントから始めたセッションでなければ null
   container: ContainerRow | null;
-  // 停止・再開・削除の口。入力欄の場所の「再開」と同じものを使う。画面から始めたセッションでなければ null
+  // 停止・再開・削除の口。入力欄の場所の「再開」と同じものを使う。フロントから始めたセッションでなければ null
   control: SessionControl | null;
+  // 操作の進みと理由を、入力欄の上に出しているか（見出しには出さない）
+  noticesDocked: boolean;
   // コンテナの一覧を読み直す
   reload: () => void;
-  // 補助パネルを開閉するボタン
+  // 進捗を開くボタン
   panelToggle: ReactNode;
   // セッションのエディターのパネルを開くボタン。開けない会話と、スマートフォンの幅では null
   editorButton?: ReactNode;
   // 内部の行と思考を出すかの切り替え。「⋯」の中に置く
   detailToggle: ReactNode;
+  // サブパネルの「シナリオ」を開く。出さない会話では null
+  onScenarios: (() => void) | null;
 };
 
 // ワークスペースの表示。ブランチの届いていない会話では、会話ログから取ったものを添える
@@ -139,14 +145,22 @@ function workspaceOf(session: SessionRow, branch: string | null, now: number): s
   return session.status?.workspace?.branch ? workspace?.text : [workspace?.text, branch].filter(Boolean).join("・");
 }
 
-// 見出しの置き場の行。マシンと置き場・フォルダ・ワークスペース・最終受信・状態を確認した時刻
-function PlaceLine({ machine, session, branch, folder, now }: Pick<HeadProps, "machine" | "session" | "branch"> & { folder: string | null; now: number }) {
+// 見出しの置き場の行。プロジェクトの名前（押すとその設定を開く）・マシンと置き場・フォルダ・ワークスペース・最終受信・状態を確認した時刻
+function PlaceLine({ project = null, machine, session, branch, folder, now }: Pick<HeadProps, "project" | "machine" | "session" | "branch"> & { folder: string | null; now: number }) {
   const { t } = useI18n();
   const where = workspaceOf(session, branch, now);
   const place = placementLabel(session.container_id, session.place.name);
   const asOf = machine === null ? null : stateAsOf(machine, session, now);
   return (
     <p className="nd-note">
+      {project?.name === undefined ? null : (
+        <>
+          <Link className="nd-inline" to={projectSettingsPath(project.project_id)} title={t("local.session.projectSettings")} data-part="project">
+            {project.name}
+          </Link>
+          {" ・ "}
+        </>
+      )}
       {machine === null ? place : t("local.session.place", { machine: machine.name, place })}
       {folder === null || where?.includes(folder) ? null : ` ・ ${folder}`}
       {where ? ` ・ ${where}` : null}
@@ -166,7 +180,34 @@ function PlaceLine({ machine, session, branch, folder, now }: Pick<HeadProps, "m
   );
 }
 
-export function LocalSessionHead({ client, io, machine, session, branch, state, ended, container, control, reload, panelToggle, editorButton = null, detailToggle }: HeadProps) {
+// ndf-home のリポジトリが GitHub で公開に変わったことの知らせ（docs/nd-factory/detail/work-repository.md の「private でなくなったときの知らせ」）。
+// 知らせるだけで、何も止めない。読めなかったときは、公開とは言えないので何も出さない
+function ExposedLine({ client, projectId, online }: { client: LocalClient; projectId: string; online: boolean }) {
+  const { t } = useI18n();
+  const [repository, setRepository] = useState<string | null>(null);
+  useEffect(() => {
+    if (!online) return;
+    return untilCleanup(
+      client.call("themes.list", [{ project_id: projectId }]),
+      (reply) => {
+        const first = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
+        const set = first?.ok === true ? first.items[0] : undefined;
+        setRepository(set?.private === false ? set.repository : null);
+      },
+      () => setRepository(null),
+    );
+  }, [client, projectId, online]);
+  return repository === null ? null : (
+    <p className="nd-note" role="status" data-part="exposed">
+      {t("screens.work.exposed", { repository })}{" "}
+      <a className="nd-inline" href={`https://github.com/${repository}/settings`} target="_blank" rel="noopener noreferrer">
+        {t("screens.work.exposedOpen")}
+      </a>
+    </p>
+  );
+}
+
+export function LocalSessionHead({ project = null, client, io, machine, session, branch, state, ended, container, control, noticesDocked, reload, panelToggle, editorButton = null, detailToggle, onScenarios }: HeadProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const now = useStatusNow(io.clock);
@@ -174,6 +215,12 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
   const label = nameLabel(data, i18n);
   const narrow = useMedia(NARROW_MEDIA);
   const [terminal, setTerminal] = useState(false);
+  const [github, setGithub] = useState(false);
+  const mission = container?.consultation?.mission === true;
+  // 「設定を進める」の一覧を出さない間も、「新しく作成」の一覧を開けるよう、パネルの名前で出す
+  const setsUp = useContext(FeatureFlagsContext).get("mission_scenarios") === true;
+  // GitHub への書き込みの依頼は、ミッションのセッションだけにある
+  const githubProps = mission ? { client, io, machineId: session.machine_id, sessionId: container.session_id, returnTo: sessionPath(session) } : null;
   return (
     <header className="nd-local-head">
       <div className="nd-chat-head">
@@ -208,6 +255,26 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
                   >
                     {t("local.session.terminal")}
                   </MenuItem>
+                  {onScenarios === null ? null : (
+                    <MenuItem
+                      icon="move"
+                      onSelect={() => {
+                        close();
+                        onScenarios();
+                      }}
+                    >
+                      {t(setsUp ? "screens.mission.setupTitle" : "local.panel.scenarios")}
+                    </MenuItem>
+                  )}
+                  {githubProps === null ? null : (
+                    <GithubMenuItem
+                      {...githubProps}
+                      onSelect={() => {
+                        close();
+                        setGithub(true);
+                      }}
+                    />
+                  )}
                 </MenuGroup>
                 {control === null ? null : (
                   <ForceMode control={control}>
@@ -226,9 +293,11 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
           {panelToggle}
         </div>
       </div>
-      {control === null ? null : <ControlNotices control={control} />}
-      {terminal ? <TerminalDialog session={session} container={container} onClose={() => setTerminal(false)} /> : null}
-      <PlaceLine machine={machine} session={session} branch={branch} folder={data.folder} now={now} />
+      {control === null ? null : <ControlNotices control={control} docked={noticesDocked} />}
+      {terminal ? <TerminalDialog machine={machine} session={session} container={container} online={io.online()} onClose={() => setTerminal(false)} /> : null}
+      {github && githubProps !== null ? <GithubDialog {...githubProps} onClose={() => setGithub(false)} /> : null}
+      <PlaceLine project={project} machine={machine} session={session} branch={branch} folder={data.folder} now={now} />
+      {container?.consultation == null ? null : <ExposedLine key={container.project_id} client={client} projectId={container.project_id} online={io.online()} />}
     </header>
   );
 }

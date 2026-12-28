@@ -3,7 +3,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App, type AppDeps } from "../src/app/App.tsx";
 import { DEVICE_PARTS } from "../src/app/device.ts";
-import { type DeviceSnapshot, type DeviceView, EMPTY_DEVICE } from "../src/app/device-view.ts";
+import { type DeviceSnapshot, EMPTY_DEVICE } from "../src/app/device-state.ts";
+import type { DeviceView } from "../src/app/device-view.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { CATALOG } from "../src/ui/catalog.ts";
 import { buttonNamed, click, unmountAll } from "./support/render.tsx";
@@ -30,6 +31,7 @@ function fakeView(initial: Partial<DeviceSnapshot> = {}) {
     dismiss: vi.fn(),
     heldStore: { list: async () => [], discard: async () => "kept" },
     readHeld: async () => [],
+    heldItems: async () => [],
     stale: vi.fn(),
     screen: {
       begin: async () => null,
@@ -92,7 +94,7 @@ describe("枠と端末のデータ", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  it("画面を描けない中身の写しが残っていても、枠を残して「もう一度」を出し、押すと写しを使わずに読み直す（#584）", async () => {
+  it("ページを描けない中身の写しが残っていても、枠を残して「もう一度」を出し、押すと写しを使わずに読み直す（#584）", async () => {
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
     window.history.replaceState(null, "", "/p/prj_1/approvals/apr_1");
     const fake = fakeView();

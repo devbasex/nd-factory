@@ -1,5 +1,5 @@
 import { cognitoSubjectCodec, loginCodec, loginDeleteCodec, userCodec } from "@nd-factory/contracts/rows/users";
-import type { CognitoAdmin } from "@nd-factory/core/auth";
+import { type CognitoAdmin, selfIdOf } from "@nd-factory/core/auth";
 import type { Handler, HandlerOutput, RequesterVerdict } from "@nd-factory/core/dispatch";
 import type { UserModuleDeps } from "./index.ts";
 import { load } from "./load.ts";
@@ -85,10 +85,8 @@ function reservationFailure(verdict: Exclude<RequesterVerdict, { kind: "committe
 export const loginsDeleteHandler =
   (deps: UserModuleDeps): Handler =>
   async (item, ctx) => {
-    const { principal } = ctx;
-    if (principal.kind !== "human") throw new Error("人の主体だけが呼べる操作");
     const input = item as UnlinkItem;
-    const userId = principal.userId;
+    const userId = selfIdOf(ctx.principal);
     const nowMs = ctx.clock.epochMs();
 
     // (1) ログインの組の行の有無は冪等キーの照合の後に照合する（無ければ解除は確定済み）

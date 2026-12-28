@@ -1,4 +1,5 @@
 import { HIDDEN_FROM_DELEGATION, LOCAL_READ_OPERATIONS, OPERATIONS, operationByName } from "@nd-factory/contracts/operations";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Principal } from "../src/auth/authenticate.ts";
 import { authorize, confirmationStageOf, visibleProjectIds, type AuthzDecision, type ItemAuthz } from "../src/authorize.ts";
@@ -300,6 +301,79 @@ describe("authorize: 範囲の並びが 1 件以上ある委任の判定（リ�
 });
 
 // 受け入れ条件 5（決定 6）: 範囲が空の委任（自分の手元のマシンだけを選んだ委任）は、手元の会話を読む 3 操作の外を呼べない
+describe("authorize: ミッションの証明", () => {
+  const mission = (userId: `usr_${string}`): Principal => ({ kind: "mission", userId, sessionId: id("ses", 60) });
+  const REJECTED = { reject: "human_only" };
+  const DENIED = { decision: "deny", status: 403, reason: "human_only" };
+  // 期待は、人が読む操作の表から引く（操作の定義の印からは引かない）
+  const table = readFileSync(new URL("../../contracts/test/fixtures/operations-table.md", import.meta.url), "utf8");
+  const CLOSED = new Map([...table.matchAll(/^\| `([a-z_.]+)` \| (閉じる|要素ごと) \|/gm)].map((m) => [m[1]!, m[2]!]));
+  const HUMAN_ONLY = OPERATIONS.filter((op) => op.humanOnly !== "never");
+
+  it("期待の表は、設計のいつも閉じる 22 個と後から足した 11 個と、要素ごとに決める 5 個を持つ", () => {
+    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(33);
+    // 後から足した閉じる操作。AI が開発者モードを入れると、つないだタブの守りを自分で緩められるため（docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）
+    expect(CLOSED.get("saas_developer_modes.update")).toBe("閉じる");
+    // 後から足した閉じる操作。本人が「切断」を押したセッションでもつながるため（docs/nd-factory/detail/browser-choice.md の「守り」）
+    expect(CLOSED.get("browser_connections.choose")).toBe("閉じる");
+    // 後から足した閉じる操作。受け入れテストは人が始めるものだから（docs/nd-factory/human-checks.md の「テスト開始」）
+    expect(CLOSED.get("acceptance_tests.start")).toBe("閉じる");
+    // 後から足した閉じる操作。AI が、渡せなかったことを本人に見せずに片付けられるため（docs/nd-factory/detail/session-messages.md の「両方の会話での見え方」）
+    expect(CLOSED.get("session_messages.dismiss")).toBe("閉じる");
+    // 後から足した閉じる操作。登録の解除と同じく、消すと戻せないため（docs/nd-factory/mission-freedom.md の K7）
+    expect(CLOSED.get("machine_detaches.create")).toBe("閉じる");
+    // 後から足した閉じる操作。一時停止は持ち主本人のログインだけが行うから（docs/nd-factory/session-pause.md の「サービスの側」）
+    expect(CLOSED.get("session_containers.pause")).toBe("閉じる");
+    expect(CLOSED.get("session_containers.unpause")).toBe("閉じる");
+    // 後から足した閉じる操作。ターミナルは持ち主本人のログインだけが開くから（docs/nd-factory/terminal-panel.md の「API の操作」）
+    expect([CLOSED.get("session_terminals.open"), CLOSED.get("session_terminals.close")]).toEqual(["閉じる", "閉じる"]);
+    // 後から足した閉じる操作。合言葉は本人だけが受け取り、消したデータは戻せないから（docs/nd-factory/local-environment.md の「見せる相手の範囲」「持ち主と寿命」）
+    expect([CLOSED.get("local_envs.open"), CLOSED.get("local_envs.remove")]).toEqual(["閉じる", "閉じる"]);
+    expect([...CLOSED].flatMap(([name, how]) => (how === "要素ごと" ? [name] : [])).toSorted()).toEqual(["local_inputs.create", "session_containers.delete", "session_editors.close", "session_editors.extend", "session_editors.open"]);
+    expect(HUMAN_ONLY.map((op) => op.name)).toEqual(expect.arrayContaining([...CLOSED.keys()]));
+  });
+
+  it.each(HUMAN_ONLY.map((op) => [op.name, CLOSED.get(op.name) ?? "開く", op] as const))("人に限る操作 %s は %s", async (_name, how, op) => {
+    const scope = fakeScope(world());
+    const decision = await authorize(mission(OWNER), op, [{}], scope);
+    if (how === "閉じる") {
+      expect(decision).toEqual(REJECTED);
+      expect(scope.calls).toEqual([]);
+    } else if (how === "要素ごと") expect(decision).toEqual({ items: [DENIED] });
+    else expect(decision).toEqual(await authorize(human(OWNER), op, [{}], scope));
+  });
+
+  it.each([...CLOSED.keys()])("%s は、印を外すと本人と同じに通る（断っているのは印だけ）", async (name) => {
+    const op = { ...operationByName(name)!, missionClosed: null };
+    const item = { project_id: P_A };
+    const decision = await authorize(mission(OWNER), op, [item], fakeScope(world()));
+    expect(items(decision)).toEqual([{ decision: "allow", projectId: P_A, role: "owner" }]);
+  });
+
+  it("人に限らない利用者向けの操作は、委任に見せない操作も含めて本人と同じ判定になる", async () => {
+    const scope = fakeScope(world());
+    for (const op of OPERATIONS.filter((o) => o.endpoint === "user" && o.humanOnly === "never")) {
+      expect(await authorize(mission(OWNER), op, [{}, { project_id: P_B }], scope), op.name).toEqual(await authorize(human(OWNER), op, [{}, { project_id: P_B }], scope));
+    }
+  });
+
+  it("要素ごとに決める操作は、閉じる要素だけを断り、見えない要素は 404 のまま", async () => {
+    const scope = fakeScope(world(), { missionClosedItem: (item) => (item as { closed?: true }).closed === true });
+    const op = operationByName("session_containers.delete")!;
+    const targets = [{ project_id: P_A, closed: true }, { project_id: P_A }, { project_id: P_B, closed: true }];
+    expect(items(await authorize(mission(OWNER), op, targets, scope))).toEqual([DENIED, { decision: "allow", projectId: P_A, role: "owner" }, NOT_FOUND]);
+    expect(items(await authorize(human(OWNER), op, targets.slice(0, 1), scope))).toEqual([{ decision: "allow", projectId: P_A, role: "owner" }]);
+  });
+
+  it("見えるプロジェクトと役割は本人と同じで、手元のマシン向けの経路は呼べない", async () => {
+    const scope = fakeScope(world());
+    expect(await visibleProjectIds(mission(OWNER), scope)).toEqual([P_A]);
+    expect(items(await authorize(mission(OUTSIDER), projectsGet, [{ project_id: P_A }], scope))).toEqual([NOT_FOUND]);
+    expect(items(await authorize(mission(MEMBER), projectsRename, [{ project_id: P_A }], scope))).toEqual([{ decision: "deny", status: 403, reason: "role_insufficient" }]);
+    expect(await authorize(mission(OWNER), machineRunsPull, [{}], scope)).toEqual({ reject: "scope_insufficient" });
+  });
+});
+
 describe("authorize: 範囲が空の委任は LOCAL_READ_OPERATIONS の外を呼べない", () => {
   const emptyScope = (operations: "read" | "run" | "manage"): Principal => ({
     kind: "delegation",
@@ -457,6 +531,8 @@ describe("authorize: 手元のマシン・DB セットアップ関数・GitHub�
     const newcomer: Principal = { kind: "newcomer", login: { cognitoSub: "cognito-sub-new", username: "google_cognito-sub-new", sessionId: "session-1", idp: "google", subject: "1234567890", authTime: 0, accountLabel: null, emailVerified: false } };
     expect(await visibleProjectIds(newcomer, fakeScope(table))).toEqual([]);
     expect(items(await authorize(newcomer, sessionsCreate, [{}], fakeScope(table)))).toEqual([{ decision: "allow", projectId: null, role: null }]);
+    // 手元の Chrome のつないだタブからは、ログインを本人に結べない
+    expect(await authorize({ ...newcomer, isAgent: true }, sessionsCreate, [{}], fakeScope(table))).toEqual({ reject: "human_only" });
     expect(await authorize(newcomer, projectsGet, [{ project_id: P_A }], fakeScope(table))).toEqual({ reject: "scope_insufficient" });
   });
 

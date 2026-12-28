@@ -1,5 +1,6 @@
+import { NO_ASSIGNEE } from "@nd-factory/contracts/values";
 import { useContext, useEffect, useId, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { reasonKey } from "../../i18n/translate.ts";
@@ -7,11 +8,14 @@ import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { WorkingNote } from "../../ui/working-note.tsx";
+import { MissionStartPanel } from "../mission/mission-start.tsx";
 import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { fillOf } from "../work/mission-start.tsx";
+import { DockerHelp } from "./docker-help.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
-import { OTHER_WORK, repoSituation, type Suggestion, suggestionFor } from "./new-session.ts";
+import { type IssueCounts, OTHER_WORK, repoSituation, type Suggestion, suggestionFor } from "./new-session.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { controlBlock } from "./session-control.tsx";
 import { useResume } from "./session-secrets.tsx";
@@ -27,8 +31,8 @@ type ContainerRow = ListRow<"session_containers.list">;
 type SessionRow = ListRow<"local_sessions.list">;
 
 const POLL_MS = 2000;
-// 始めるときと再開するときに順に進む段階。handoff は「前のセッションから続ける」で始めたときだけ出す
-const START_STEPS = ["image", "access", "project_image", "container", "repository", "handoff", "secrets", "claude"] as const;
+// 始めるときと再開するときに順に進む段階。carry は別の PC から移ってきたときだけ、sidecar は Docker を使うリポジトリだけ、handoff は「前のセッションから続ける」で始めたときだけ出す
+const START_STEPS = ["image", "access", "project_image", "container", "repository", "carry", "sidecar", "handoff", "secrets", "claude"] as const;
 
 const firstItems = <T,>(reply: Awaited<ReturnType<LocalClient["call"]>>): readonly T[] | null => {
   if (reply.kind !== "response" || !reply.result.ok) return null;
@@ -36,12 +40,41 @@ const firstItems = <T,>(reply: Awaited<ReturnType<LocalClient["call"]>>): readon
   return first?.ok === true ? (first.items ?? []) : null;
 };
 
+type IssueFilter = { project_id: string; repository: string; assignee?: string };
+
+/** 条件に合う開いている Issue の数。次のページがある間は読み続ける。読めなければ null */
+async function countIssues(client: LocalClient, filter: IssueFilter): Promise<number | null> {
+  let count = 0;
+  let cursor: string | null = null;
+  do {
+    const reply = await client.call("issue_candidates.list", [{ ...filter, ...(cursor === null ? {} : { cursor }) } as never]);
+    if (reply.kind !== "response" || !reply.result.ok) return null;
+    const page = reply.result.results[0] as { ok: boolean; items?: readonly unknown[]; next_cursor?: string | null } | undefined;
+    if (page?.ok !== true) return null;
+    count += page.items?.length ?? 0;
+    cursor = page.next_cursor ?? null;
+  } while (cursor !== null);
+  return count;
+}
+
+/** 本人の担当と、担当者のいない Issue の数。本人の GitHub の名前を知らせない前の nd ランタイムでは、担当者で分けずに数える（#2235） */
+async function readIssueCounts(client: LocalClient, place: Omit<IssueFilter, "assignee">, login: string | undefined): Promise<IssueCounts | null> {
+  if (login === undefined) {
+    const all = await countIssues(client, place);
+    return all === null ? null : { mine: all, unassigned: 0 };
+  }
+  const [mine, unassigned] = await Promise.all([login, NO_ASSIGNEE].map((assignee) => countIssues(client, { ...place, assignee })));
+  return mine == null || unassigned == null ? null : { mine, unassigned };
+}
+
 type PrepareProps = { client: LocalClient; io: ScreenIo; machineId: string; sessionId: string };
 
 /** 準備の段階。動き始めたら、そのコンテナの会話へ移る */
 export function SessionPreparing({ client, io, machineId, sessionId }: PrepareProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
+  // テーマから始めたときに会話の入力欄へ入れる文（screens/work/mission-start.tsx）。会話へ移るときも持っていく
+  const { state } = useLocation();
   const [row, setRow] = useState<ContainerRow | null | "loading">("loading");
   const action = useSettingsAction(client, io, { returnTo: preparingPath(machineId, sessionId), failed: "local.answer.actionFailed" });
   const online = io.online();
@@ -55,7 +88,7 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
     // 会話の置き場の ID は、セッションのコンテナの ID にそろえてある
     const sessions = firstItems<SessionRow>(await client.call("local_sessions.list", [{ machine_id: machineId as never }]));
     const session = currentConversation(sessions ?? [], { machine_id: machineId, container_id: sessionId });
-    if (session !== null) void navigate(sessionPath(session), { replace: true });
+    if (session !== null) void navigate(sessionPath(session), { replace: true, state });
   }, POLL_MS);
 
   const resume = useResume(client, (values) => action.run("session_containers.resume", values, { ids: { machine_id: machineId, session_id: sessionId } }, "local.start.started"));
@@ -72,17 +105,20 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
     );
   }
   const failed = row.state === "failed";
+  const stopped = row.state === "stopped" || row.state === "moved";
   const named = <TopBar title={row.name ?? t("local.start.title")} />;
   const at = row.step === null ? -1 : START_STEPS.indexOf(row.step as (typeof START_STEPS)[number]);
   return (
     <div className="nd-local-session" data-state="preparing" data-container-state={row.state}>
       {named}
       <section className="nd-wl" aria-live="polite">
-        <h2>{t(failed ? "local.start.prep.failed" : row.state === "stopped" ? "local.start.prep.stopped" : row.state === "running" ? "local.start.prep.opening" : "local.start.prep.heading")}</h2>
-        {failed || row.state === "stopped" ? null : <WorkingNote label={t("local.start.prep.lead")} />}
+        <h2>{t(failed ? "local.start.prep.failed" : stopped ? "local.start.prep.stopped" : row.state === "running" ? "local.start.prep.opening" : "local.start.prep.heading")}</h2>
+        {failed || stopped ? null : <WorkingNote label={t("local.start.prep.lead")} />}
         <ol className="nd-prep-steps">
           {START_STEPS.map((step, i) => {
             if (step === "handoff" && row.continue_from === undefined) return null;
+            // 移ってきたのでないときと、Docker を使わないリポジトリでは通らないので、その段階にいるときだけ出す
+            if ((step === "carry" || step === "sidecar") && i !== at) return null;
             const done = row.state === "running" || i < at;
             const current = i === at && !done;
             const tone = done ? "done" : current ? (failed ? "failed" : "running") : "pending";
@@ -103,6 +139,7 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
                 <pre className="nd-plain">{row.problem.text}</pre>
               </details>
             )}
+            {row.step === "sidecar" && row.problem.code === "container_failed" ? <DockerHelp /> : null}
           </div>
         ) : null}
         {failed || row.state === "stopped" ? (
@@ -122,39 +159,48 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
 
 type StartProps = { client: LocalClient; io: ScreenIo; machineId: string; containerId: string; onFill: (text: string) => void };
 
-/** 開始のページ。会話にまだ人の発言が無い、画面から始めたセッションで出す。勧める作業を押すと文を入力欄に入れるだけで、送らない。停止中のセッションの再開だけは、押すとその場で始める */
+/** 開始のページ。会話にまだ人の発言が無い、フロントから始めたセッションで出す。勧める作業を押すと文を入力欄に入れるだけで、送らない。停止中のセッションの再開だけは、押すとその場で始める。
+ * ミッションのセッションには、前回の続きとテーマへの入口を出す（screens/mission/mission-start.tsx） */
 export function SessionStartPanel({ client, io, machineId, containerId, onFill }: StartProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const location = useLocation();
+  const fill = fillOf(location.state);
+  // テーマから始めたときの文を、1 回だけ入力欄へ入れる。入れたら履歴の値を消し、読み直しで入れ直さない
+  useEffect(() => {
+    if (fill === null) return;
+    onFill(fill);
+    void navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [fill, onFill, navigate, location.pathname, location.search]);
   const feed = useContext(SessionFeedContext);
   const self = feed.containers.find((c) => c.machine_id === machineId && c.session_id === containerId);
-  const [openIssues, setOpenIssues] = useState<number | null>(null);
+  const [openIssues, setOpenIssues] = useState<IssueCounts | null>(null);
   const { discard, cancel } = useContext(SessionCleanupContext);
   // 元のセッションが動く前にここへ戻ってきたら、使い続けるものとして片付けない
   useEffect(() => cancel({ machine_id: machineId, session_id: containerId } as Parameters<typeof cancel>[0]), [cancel, machineId, containerId]);
   const projectId = self?.project_id;
   const repository = self?.repository;
+  const login = self?.repository_facts?.github_login;
   const consulting = self?.consultation != null;
   useEffect(() => {
     if (projectId === undefined || repository === undefined || consulting) return;
     let alive = true;
-    void client.call("issue_candidates.list", [{ project_id: projectId as never, repository }]).then(
-      (reply) => {
-        const items = firstItems<unknown>(reply);
-        if (alive && items !== null) setOpenIssues(items.length);
+    void readIssueCounts(client, { project_id: projectId, repository }, login).then(
+      (counts) => {
+        if (alive && counts !== null) setOpenIssues(counts);
       },
       () => {},
     );
     return () => {
       alive = false;
     };
-  }, [client, projectId, repository, consulting]);
+  }, [client, projectId, repository, login, consulting]);
 
   const action = useSettingsAction(client, io, { returnTo: preparingPath(machineId, containerId), failed: "local.answer.actionFailed", reload: feed.reload });
   // 押したときの元のセッション。確かめている間に一覧が変わっても、押したものを再開する
   const resuming = useRef<ContainerRow | null>(null);
   const blockNote = useId();
-  // 再開を受け付けたら、準備の画面へ移る。やめたか断られたときは、今のセッションを使い続けられるよう片付けない
+  // 再開を受け付けたら、準備のページへ移る。やめたか断られたときは、今のセッションを使い続けられるよう片付けない
   const onResumed = () => {
     const target = resuming.current;
     if (self === undefined || target === null) return;
@@ -166,7 +212,8 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill }
     if (target !== null) action.run("session_containers.resume", values, { ids: { machine_id: target.machine_id, session_id: target.session_id } }, "local.start.started", onResumed);
   });
 
-  // 画面から始めたセッションでなければ出さない。テーマの相談はキューを持たず開発の作業もしないので、開発の作業の案内を出さない
+  if (self?.consultation?.mission === true) return <MissionStartPanel client={client} io={io} projectId={self.project_id} onFill={onFill} />;
+  // フロントから始めたセッションでなければ出さない。テーマの相談はキューを持たず開発の作業もしないので、開発の作業の案内を出さない
   if (self === undefined || self.consultation != null) return null;
   // 前の版の nd ランタイムは、NDF の設定の有無を知らせない（null は分からない）
   const situation = repoSituation({ self, containers: feed.kind === "ready" ? feed.containers : null, interrupted: feed.interrupted, ndf: self.repository_facts?.ndf ?? null, openIssues });
@@ -228,6 +275,14 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill }
           {t(block)}
         </p>
       )}
+      {situation.kind === "openIssues" && situation.unassigned > 0 ? (
+        <p className="nd-note" data-part="unassigned">
+          {t("local.start.unassigned.note", { n: String(situation.unassigned) })}{" "}
+          <Button data-suggestion="unassigned" onClick={() => onFill(t("local.start.suggest.unassigned.prompt"))}>
+            {t("local.start.suggest.unassigned.title")}
+          </Button>
+        </p>
+      ) : null}
       {resumeParts}
       <h3>{t("local.start.others")}</h3>
       <div className="nd-other-work">

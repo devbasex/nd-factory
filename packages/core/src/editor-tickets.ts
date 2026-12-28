@@ -36,8 +36,8 @@ export type EditorStore = {
   /** 接続の ID から、そのエディターと側を引く */
   connection(connectionId: string): Promise<{ readonly editorId: Id<"edt">; readonly side: EditorSide } | null>;
   editor(editorId: Id<"edt">): Promise<EditorLink | null>;
-  /** フロントが開いている間、結んだ接続の期限を延ばす。もう無いか、期限を過ぎていれば false */
-  extend(editorId: Id<"edt">, nowMs: number): Promise<boolean>;
+  /** フロントが開いている間、結んだ接続の期限を untilMs（省くと今から 15 分）へ延ばす。もう無いか、期限を過ぎていれば false */
+  extend(editorId: Id<"edt">, nowMs: number, untilMs?: number): Promise<boolean>;
   /** エディターを閉じ、結んでいた接続の ID を返す（切るため）。もう無ければ null */
   close(editorId: Id<"edt">): Promise<EditorLink | null>;
 };
@@ -154,8 +154,7 @@ export function createEditorStore(client: DynamoDBDocumentClient, tableName: str
     async editor(editorId) {
       return linkOf(await get(`EDITOR#${editorId}`));
     },
-    async extend(editorId, nowMs) {
-      const until = nowMs + EDITOR_LINK_TTL_MS;
+    async extend(editorId, nowMs, until = nowMs + EDITOR_LINK_TTL_MS) {
       return written(
         client.send(
           new UpdateCommand({

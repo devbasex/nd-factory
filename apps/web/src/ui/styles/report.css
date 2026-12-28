@@ -1,0 +1,71 @@
+/* 「問題を伝える」のダイアログ。640 px 未満では、左右の余白だけを残して幅いっぱいに出す */
+.nd-dialog:has(> .nd-report) {
+  /* 押す所を、細かいポインターの幅でも 44 px 以上にする */
+  --size-target-min: 44px;
+  inline-size: min(560px, calc(100vw - var(--space-4)));
+}
+.nd-report {
+  display: grid;
+  gap: var(--space-4);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.nd-report > * {
+  min-inline-size: 0;
+  max-inline-size: none;
+  margin: 0;
+}
+.nd-report p {
+  margin: 0;
+}
+.nd-report textarea,
+.nd-report select {
+  inline-size: 100%;
+}
+.nd-report-items {
+  padding: 0;
+  border: 0;
+}
+.nd-report-items > legend {
+  padding: 0;
+}
+.nd-report-items ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+  padding: 0;
+  list-style: none;
+}
+.nd-report-items li {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+.nd-report-items li[data-item] {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-1);
+}
+.nd-report-items li > div {
+  min-inline-size: 0;
+}
+.nd-report-items label {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+}
+.nd-report-items [data-picked="false"] label {
+  text-decoration: line-through;
+}
+.nd-report-items summary {
+  line-height: var(--size-target-min);
+  cursor: pointer;
+}
+.nd-report-items pre {
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  font-size: var(--font-size-note);
+  white-space: pre-wrap;
+}

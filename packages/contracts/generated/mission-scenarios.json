@@ -1,0 +1,35 @@
+[
+{
+"id": "setup",
+"name": {
+"ja": "初期設定",
+"en": "Initial setup"
+},
+"summary": {
+"ja": "残っている設定を 1 つずつ案内します",
+"en": "Walks you through the settings that are still missing, one at a time"
+}
+},
+{
+"id": "add-project",
+"name": {
+"ja": "プロジェクトの追加",
+"en": "Add a project"
+},
+"summary": {
+"ja": "チームとリポジトリを選び、最初のセッションまで進めます",
+"en": "Choose a team and repositories, and go all the way to the first session"
+}
+},
+{
+"id": "register-secret",
+"name": {
+"ja": "シークレットの登録とテスト",
+"en": "Register and test a secret"
+},
+"summary": {
+"ja": "シークレットを登録し、接続できるかを確認します",
+"en": "Register a secret and check that it connects"
+}
+}
+]

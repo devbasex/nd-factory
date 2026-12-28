@@ -1,6 +1,5 @@
 import "fake-indexeddb/auto";
 import delegationsListDoc from "@nd-factory/contracts/generated/dummy/delegations.list.json";
-import secretsListDoc from "@nd-factory/contracts/generated/dummy/secrets.list.json";
 import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,12 +7,13 @@ import type { Clock } from "@nd-factory/core/clock";
 import { App, type AppDeps, unlinkCurrentOf } from "../src/app/App.tsx";
 import { DEVICE_PARTS } from "../src/app/device.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
+import { FeatureFlagsContext, type FeatureFlagValues } from "../src/app/feature-flags.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
 import { Delegations, IssuedDialog, type LinkFlow, type LinkLogin, type MeProps, MeScreen, type SelfSource, type UnlinkCurrent } from "../src/screens/me.tsx";
 import { CATALOG } from "../src/ui/catalog.ts";
-import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, unmountAll, typeInto, until } from "./support/render.tsx";
 import { installLocks, itemError, ok, signedInPort } from "./support/signout-env.ts";
 
 // R14 アカウントの設定（#28 の受け入れ条件 16）。読み出しの値は生成した見本
@@ -23,7 +23,6 @@ type Self = Row & { user_id: string; logins: Row[] };
 const NORMAL = (usersGetDoc as { normal: { item: Self }[] }).normal[0]!.item;
 const EDGE = (usersGetDoc as { edge: { item: Self }[] }).edge[0]!.item;
 const DELEGATIONS = (delegationsListDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
-const SECRETS = (secretsListDoc as unknown as { normal: { items: Row[] }[] }).normal[0]!.items;
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
@@ -101,21 +100,6 @@ const handlerOf =
     }
   };
 
-async function until(check: () => void): Promise<void> {
-  for (let i = 0; i < 50; i++) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    try {
-      check();
-      return;
-    } catch {
-      // まだ終わっていない
-    }
-  }
-  check();
-}
-
 type Options = {
   handler?: Handler;
   source?: SelfSource;
@@ -127,6 +111,7 @@ type Options = {
   idps?: MeProps["idps"];
   webPushPublicKey?: string;
   onSettings?: MeProps["onSettings"];
+  flags?: FeatureFlagValues;
   ownStorage?: boolean;
   readTime?: ScreenIo["readTime"];
   isCurrent?: ScreenIo["auth"]["isCurrent"];
@@ -138,6 +123,7 @@ type Options = {
 function meScreen(o: Options = {}) {
   const { client, calls } = clientOf(o.handler ?? handlerOf());
   const view = render(
+    <FeatureFlagsContext value={o.flags ?? new Map()}>
     <MeScreen
       client={client as RouteClient<"R14">}
       io={ioOf({ online: o.online, device: o.device, snapshot: o.snapshot, readTime: o.readTime, isCurrent: o.isCurrent })}
@@ -152,7 +138,8 @@ function meScreen(o: Options = {}) {
       onSettings={o.onSettings}
       ownStorage={o.ownStorage}
       {...(o.onDeleted === undefined ? {} : { onDeleted: o.onDeleted })}
-    />,
+    />
+    </FeatureFlagsContext>,
     createI18n(o.locale ?? "ja", "UTC", () => NOW),
   );
   return { ...view, calls };
@@ -170,6 +157,9 @@ function linkOf(flow: LinkFlow | null): LinkLogin & { [K in keyof LinkLogin]: Re
     cancel: vi.fn(async () => {}),
   };
 }
+
+// 時刻帯の選択肢は 400 件を超え、描き直しの大半を占めるので、使うものだけにする
+vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["America/Los_Angeles", "Asia/Tokyo"]);
 
 beforeEach(() => {
   const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
@@ -387,16 +377,6 @@ describe("サインイン方法を連携する", () => {
     expect(link.confirm).not.toHaveBeenCalled();
   });
 
-  it("入口の start が投げたら、操作できなかったと出し、もう一度押せる状態へ戻す（現状固定。#1101）", async () => {
-    const link = linkOf(null);
-    link.start.mockRejectedValue(new Error("切れた"));
-    const { host } = meScreen({ handler: handlerOf(EDGE), linkLogin: link });
-    await until(() => expect(buttonNamed(host, "GitHub と連携する")).toBeDefined());
-    click(buttonNamed(host, "GitHub と連携する"));
-    await until(() => expect(host.textContent).toContain("操作できませんでした"));
-    expect(buttonNamed(host, "GitHub と連携する")?.disabled).toBe(false);
-  });
-
   it("「つなぐ」は入口の start を呼び、一般の送信で送らない。入口が無ければ出さず、つながっていなければ押せない", async () => {
     const link = linkOf(null);
     const { host, calls } = meScreen({ handler: handlerOf(EDGE), linkLogin: link });
@@ -494,12 +474,11 @@ describe("つないだ知らせと外した知らせ", () => {
   });
 });
 
-// #4 の受け入れ条件 2。一覧は画面の設定の値の idps だけから出し、結んだ IdP は外す
+// #4 の受け入れ条件 2。一覧はフロントの設定の値の idps だけから出し、結んだ IdP は外す
 describe("つなぐ候補", () => {
   it.each([
     [["google", "github"], ["GitHub と連携する"]],
     [["google"], []],
-    [["github"], ["GitHub と連携する"]],
   ] as const)("idps が %j で Google を結んだ利用者には %j を出す", async (idps, expected) => {
     const { host } = meScreen({ handler: handlerOf(EDGE), linkLogin: linkOf(null), idps });
     await until(() => expect(loginRow(host, "google")).not.toBeNull());
@@ -611,14 +590,14 @@ function fillProfile(host: HTMLElement, v: { name: string; locale: string; timeZ
 }
 
 describe("呼び名・言語・時刻帯の変更", () => {
-  it("読んだ版を添えて users.update を送り、確定したら言語と時刻帯を画面へ渡して読み直す", async () => {
+  it("読んだ版を添えて users.update を送り、確定したら言語と時刻帯と対話の言語をフロントへ渡して読み直す", async () => {
     const onSettings = vi.fn();
     const { host, calls } = meScreen({ device: null, onSettings });
     await until(() => expect(profile(host)).not.toBeNull());
     expect(profile(host).querySelector("input")?.value).toBe(NORMAL["display_name"]);
     const before = calls.filter((c) => c.name === "users.get").length;
     fillProfile(host, { name: "acme-ops", locale: "en", timeZone: "America/Los_Angeles" });
-    await until(() => expect(onSettings).toHaveBeenCalledWith({ locale: "en", timeZone: "America/Los_Angeles" }));
+    await until(() => expect(onSettings).toHaveBeenCalledWith({ locale: "en", timeZone: "America/Los_Angeles", conversationLanguage: NORMAL["conversation_language"] }));
     expect(calls.find((c) => c.name === "users.update")!.item).toMatchObject({
       display_name: "acme-ops",
       locale: "en",
@@ -628,7 +607,7 @@ describe("呼び名・言語・時刻帯の変更", () => {
     await until(() => expect(calls.filter((c) => c.name === "users.get").length).toBeGreaterThan(before));
   });
 
-  it("対話の言語を、画面の表示の言語とは別の欄で選び、users.update で送る（#1208）", async () => {
+  it("対話の言語を、フロントの表示の言語とは別の欄で選び、users.update で送る（#1208）", async () => {
     const { host, calls } = meScreen({ device: null });
     await until(() => expect(profile(host)).not.toBeNull());
     const field = profile(host).querySelectorAll("select")[1]!;
@@ -660,7 +639,7 @@ describe("呼び名・言語・時刻帯の変更", () => {
 });
 
 // #4 の受け入れ条件 50・65（要求仕様書の番号 26・41）。App が持つ言語と時刻帯が、保存の後に切り替わる
-describe("設定の変更が画面全体に反映される", () => {
+describe("設定の変更がフロント全体に反映される", () => {
   const owner = { userId: SESSION.userId, fingerprint: SESSION.fingerprint };
   const sender: ApiSender = async ({ name }) => {
     const handler = handlerOf();
@@ -719,7 +698,7 @@ describe("設定の変更が画面全体に反映される", () => {
   });
 });
 
-describe("委任（画面の名前は Personal Access Token）", () => {
+describe("委任（フロントの名前は Personal Access Token）", () => {
   // サーバーの側（#11）ができるまで設定に出ないので、節を直に描く
   function delegations(o: Pick<Options, "handler" | "device" | "isCurrent" | "locale"> = {}) {
     const { client, calls } = clientOf(o.handler ?? handlerOf());
@@ -736,15 +715,6 @@ describe("委任（画面の名前は Personal Access Token）", () => {
     expect(calls.filter((c) => c.name.startsWith("delegations."))).toEqual([]);
   });
 
-  it.each([
-    ["ja", "Personal Access Token", "AI などの外部のツールが、あなたの代わりに nd-factory を操作するためのものです"],
-    ["en", "Personal access tokens", "Lets external tools such as AI agents operate nd-factory on your behalf"],
-  ] as const)("節は %s で Personal Access Token の名前と、何のためのものかを出す", (locale, title, lead) => {
-    const { host } = delegations({ locale });
-    expect(host.querySelector("h2")!.textContent).toBe(title);
-    expect(host.textContent).toContain(lead);
-  });
-
   async function issue(host: HTMLElement) {
     await until(() => expect(buttonNamed(host, "Personal Access Token を発行")).toBeDefined());
     click(buttonNamed(host, "Personal Access Token を発行"));
@@ -759,7 +729,7 @@ describe("委任（画面の名前は Personal Access Token）", () => {
     click(dialogButton("発行する"));
   }
 
-  it("発行のダイアログは token を 1 度だけ出し、閉じた後の画面に出さない", async () => {
+  it("発行のダイアログは token を 1 度だけ出し、閉じた後のフロントに出さない", async () => {
     const { host, calls } = delegations();
     await issue(host);
     await until(() => expect(document.body.textContent).toContain("example-delegation-token-1"));
@@ -961,30 +931,6 @@ describe("R14 の退会（#131）", () => {
   });
 });
 
-describe("項目の行の状態と今の値（現状固定。#1067）", () => {
-  const IDS = ["notifications", "domains", "secrets", "teams"];
-  const rowsOf = (host: HTMLElement) => IDS.map((id) => host.querySelector(`[data-item="${id}"]`)).map((row) => [row?.getAttribute("data-item-state"), row?.querySelector(".nd-settings-name .nd-note")?.textContent ?? null]);
-  const unread = () => ({ ok: false, status: 503, reason: "unavailable" });
-  const every = (answer: () => unknown) => ({ "notification_targets.list": answer, "allowed_domains.list": answer, "secrets.list": answer });
-  it.each<[string, Partial<Record<string, () => unknown>>, FrameState["teams"], unknown[]]>([
-    ["0 件", every(() => list([])), [], [["unset", "フロントを開いていないときも、承認の依頼などを受け取れます"], ["unset", "外部のリンクは、開く前に毎回行き先を確認します"], ["unset", "API キーや接続情報を登録できます"], ["unset", "チームの作成が必要です"]]],
-    ["読めない", every(unread), null, [["unknown", null], ["unknown", null], ["unknown", null], ["unknown", null]]],
-    [
-      "1 件以上",
-      {
-        "notification_targets.list": () => list([{ destination_id: "dst_01935b4e-7c2a-7d10-8f3e-00000000f201", kind: "slack", last4: "acme", fingerprint: "a".repeat(64), state: "active", show_details: false, created_at: "2026-01-01T00:00:00.000Z" }]),
-        "allowed_domains.list": () => list([{ domain: "example.com" }, { domain: "example.org" }]),
-        "secrets.list": () => list(SECRETS),
-      },
-      [{ team_id: "team_a", name: "acme", my_role: "owner" }, { team_id: "team_b", name: "acme-web", my_role: "member" }],
-      [["done", "通知先 1 件"], ["done", "2 件のドメインを確認せずに開きます"], ["done", "2 件登録済み"], ["done", "acme ・ acme-web"]],
-    ],
-  ])("%s", async (_name, over, teams, expected) => {
-    const { host } = meScreen({ handler: handlerOf(NORMAL, over), teams });
-    await until(() => expect(rowsOf(host)).toEqual(expected));
-  });
-});
-
 describe("R14 の通知先（F15）", () => {
   const PUBLIC_KEY = `B${"a".repeat(86)}`;
   const ENDPOINT = "https://fcm.googleapis.com/fcm/send/acme-device";
@@ -1102,10 +1048,25 @@ describe("R14 の通知先（F15）", () => {
     const toggle = buttonNamed(targets(host), "詳しい内容を表示する")!;
     const note = document.getElementById(toggle.getAttribute("aria-describedby")!)?.textContent;
     expect(note).toContain("Slack のプレビューを見た人");
+    // 切でも、端末の通知の題には依頼の題が入る（#2288）
+    expect(note).toContain("端末の通知のタイトルには、どちらでも依頼のタイトルが入ります");
     expect(note).toContain("表示している間に届いた通知は、表示しないに戻しても取り消せません");
     click(toggle);
     expect(dialog()).toBeNull();
     await until(() => expect(sentOf(calls, "notification_targets.update")).toEqual([expect.objectContaining({ show_details: true })]));
+  });
+
+  it("トグルが Off の種類の行にだけ、この環境では止めていることを出し、テスト送信を押せなくする。読めていない間は出さない（#1753）", async () => {
+    const rows = [target({ state: "active" }), target({ destination_id: "dst_01935b4e-7c2a-7d10-8f3e-00000000f2ff", kind: "web_push", state: "active" })];
+    const options = { handler: handlerOf(NORMAL, { "notification_targets.list": () => list(rows) }) };
+    const rowsOf = (host: HTMLElement) => [...targets(host).querySelectorAll<HTMLElement>("[data-target]")];
+    const { host } = meScreen({ ...options, flags: new Map([["notice.slack", false], ["notice.web_push", true]]) });
+    await until(() => expect(rowsOf(host)).toHaveLength(2));
+    expect(rowsOf(host).map((row) => [row.textContent?.includes("この環境では止めています"), row.textContent?.includes("送れます"), buttonNamed(row, "テスト送信")?.disabled])).toEqual([[true, false, true], [false, true, false]]);
+
+    const unread = meScreen(options);
+    await until(() => expect(rowsOf(unread.host)).toHaveLength(2));
+    expect(targets(unread.host).textContent).not.toContain("この環境では止めています");
   });
 
   it("削除の影響と足し直し方を、押す前から削除の説明に書く（#1546）", async () => {

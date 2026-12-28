@@ -1,0 +1,12 @@
+{
+  "operations": {
+    "waiting_counts.get": {},
+    "approvals.list": {},
+    "approvals.get": {},
+    "approvals.answer": { "sameTarget": ["approval_id"] },
+    "machine.approvals.create": { "pending": true },
+    "machine.approval_answers.list": { "pending": true },
+    "machine.approval_answer_results.create": { "pending": true },
+    "machine.approval_triages.create": { "pending": true }
+  }
+}

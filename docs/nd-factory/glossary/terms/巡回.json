@@ -1,0 +1,6 @@
+{
+  "term": "巡回",
+  "context": "platform",
+  "meaning": "NDF が、頼まれなくても自動で始める課題発見・負債の測定とリファクタリング・健全さの見張り・棚卸し・文書の巡回のこと。サブリポジトリで何をどの頻度で行うかは、主リポジトリの設定 `queue.sub_patrols` が決める",
+  "source": "docs/nd-factory/detail/session-claude.md"
+}

@@ -1,0 +1,33 @@
+{
+  "errors": {
+    "reason": {
+      "documents_unreadable": "GitHub App がこのリポジトリの中身を読めません。チームのオーナーが、GitHub で App の Contents の読み取り権限を承認し、対象のリポジトリにインストールしてください",
+      "version_not_found": "文書を読むバージョンが見つかりません。ブランチ・タグ・Pull Request・コミットの指定か、プロジェクトの設定の「文書の場所」を確認してください",
+      "document_not_found": "この文書は見つかりません。移動したか、削除された可能性があります",
+      "document_too_large": "この文書は大きすぎるため、ここでは開けません",
+      "document_not_text": "この文書は文字として読めないため、ここでは開けません",
+      "repository_is_document_place": "このリポジトリは、共有文書の置き場です。ほかの用途には登録できません",
+      "shared_document_place_unset": "このプロジェクトには、共有文書の置き場がまだ設定されていません",
+      "shared_document_deleted": "この文書は削除されました",
+      "diff_changed": "差分が変わりました。新しい差分を読んでから、もう一度押してください",
+      "diff_behind": "GitHub の文書が差分の元より先へ進んでいます。相談で変更を取り込み、再作成した差分を読んでから、もう一度押してください",
+      "diff_incomplete": "差分の全部を出せていないため、書けません。相談で変更を分けてもらってください",
+      "read_changed": "読んだ後に、文・送信先・公開の範囲のどれかが変わりました。読み直して、もう一度印を付けてください",
+      "publication_blocked": "ndf-home のリポジトリの名前か URL か、秘密の形をした文字があるため、出せません。消してから、もう一度印を付けてください",
+      "visibility_changed": "送信先の公開の範囲が、読んだときと変わったため、Issue を作成しませんでした。読める人を確認し直してから、やり直してください",
+      "handover_blocked": "ndf-home のリポジトリの名前・URL・テーマの ID・パスか、秘密の形をした文字があるため、渡せません。消してから、やり直してください",
+      "mvv_prerequisite_missing": "方針の見直しを頼むときは、ほかの Issue に前提の行が必要です。ページを開き直してから、やり直してください",
+      "hand_failed": "Issue を作成できませんでした。出力を読み、GitHub のログインと送信先の権限を確認してから、やり直してください",
+      "hand_unknown": "Issue を作成したかを確認できませんでした。二重に作成しないよう、自動ではやり直しません。送信先の GitHub で確認してください"
+    }
+  },
+  "fields": {
+    "shared_document_places_update": {
+      "github_repo": {
+        "label": "共有文書の置き場のリポジトリ",
+        "required": "リポジトリを選んでください",
+        "invalid": "リポジトリを選び直してください"
+      }
+    }
+  }
+}

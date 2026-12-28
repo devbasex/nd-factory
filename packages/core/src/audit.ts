@@ -1,10 +1,11 @@
+import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import { ID_KINDS, UUID_V7_PATTERN } from "@nd-factory/contracts/ids";
 import { REASON_CODE } from "@nd-factory/contracts/reasons";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { auditCodec, type AuditRow, type AuditSetting } from "@nd-factory/contracts/rows/audit";
-import type { Principal } from "./auth/authenticate.ts";
+import { auditCodec, type AuditBrowser, type AuditConnector, type AuditContextExtension, type AuditGithub, type AuditPlacedPlugins, type AuditPlugin, type AuditRow, type AuditSaasChange, type AuditSetting } from "@nd-factory/contracts/rows/audit";
+import { developerAgentOf, developerMarkOf, type Principal } from "./auth/authenticate.ts";
 import type { Clock } from "./clock.ts";
 import { putIfAbsent, WriteSpecError, writeAtomically, WriteUnavailableError, type TransactItem } from "./conditional-write.ts";
 import type { Db, Row } from "./db.ts";
@@ -16,7 +17,7 @@ import { classifyFailure } from "./retry.ts";
 // 状態を書く要素の行は auditItem をそのトランザクションへ入れ、状態を書かない要求の行は appendAudit で 1 行追記する
 
 // 入口
-export type AuditChannel = "screen" | "api" | "mcp" | "machine" | "github" | "patrol" | "db_prep";
+export type AuditChannel = "screen" | "api" | "mcp" | "machine" | "github" | "patrol" | "db_prep" | "migration";
 
 export type AuditResult = {
   // ok（すべての要素が成功）・partial（一部の要素が失敗）・rejected（要求全体を断った）
@@ -29,9 +30,12 @@ export type AuditResult = {
 // 要求の主体でなく、サーバーが自分で決めて行ったこと（同じ問いへの前の答えを送り直すなど）の主体
 export type SystemActor = { readonly kind: "system" };
 
+// 導入の時の移行（表の移しの関数が流す。最初の SaaS オーナーを付けるなど）の主体
+export type MigrationActor = { readonly kind: "migration" };
+
 export type AuditActor = {
   // 決まらなかった 401 は null
-  readonly principal: Principal | SystemActor | null;
+  readonly principal: Principal | SystemActor | MigrationActor | null;
   // MCP の要求が名乗るクライアントの名前（確かめられないため委任のクライアントの名前と分けて持つ）。行へは MCP_CLIENT_NAME の形の値だけを写す
   readonly mcpClientName: string | null;
   // 手元のマシンの要求を、コンテナの中のどの会話が出したか。バトラーかオーガナイザーが依頼を捌いた返しだけが持つ
@@ -57,6 +61,21 @@ export type AuditEntry = {
   // ndf設定の変更の要素だけが持つ
   readonly setting?: AuditSetting;
   readonly settings?: readonly AuditSetting[];
+  // GitHub の仲立ちの記録の要素だけが持つ
+  readonly github?: AuditGithub;
+  // 手元の Chrome への接続を頼んだ・つないだ・切った記録だけが持つ
+  readonly browser?: AuditBrowser;
+  readonly contextExtension?: AuditContextExtension;
+  // コネクタの道具を呼んだ記録だけが持つ
+  readonly connector?: AuditConnector;
+  // セッションに置いたプラグインの報告を受けた記録だけが持つ
+  readonly placedPlugins?: AuditPlacedPlugins;
+  // プラグインを足したか更新した要素だけが持つ
+  readonly plugin?: AuditPlugin;
+  // 専用の操作を持たない機能を使った記録だけが持つ
+  readonly feature?: FeatureFlagName;
+  // SaaS 管理の変更。持つ行は区切り SAAS に置く
+  readonly saas?: readonly AuditSaasChange[];
 };
 
 // まだ利用者へ結んでいない人（newcomer）が利用者を作った要素（sessions.create の初回）の記録の主体。作った利用者の人の主体に替え、
@@ -94,8 +113,13 @@ function actorColumns(actor: AuditActor): Record<string, unknown> {
   const mcp = actor.mcpClientName === null || !MCP_CLIENT_NAME.test(actor.mcpClientName) ? {} : { mcp_client_name: actor.mcpClientName };
   if (p === null) return { kind: null, ...mcp };
   switch (p.kind) {
-    case "human":
-      return { kind: p.kind, user_id: p.userId, ...mcp };
+    case "human": {
+      // 開発者モードの接続の AI の操作は、本人でなく、つないだセッションの AI として残す
+      const agent = developerAgentOf(p);
+      return agent === null ? { kind: p.kind, user_id: p.userId, ...mcp } : { kind: "mission", user_id: p.userId, session_id: agent.sessionId, ...mcp };
+    }
+    case "mission":
+      return { kind: p.kind, user_id: p.userId, ...(p.sessionId === null ? {} : { session_id: p.sessionId }), ...mcp };
     case "delegation":
       return { kind: p.kind, user_id: p.userId, delegation_id: p.delegationId, ...mcp };
     case "machine":
@@ -107,8 +131,15 @@ function actorColumns(actor: AuditActor): Record<string, unknown> {
     case "github":
     case "patrol":
     case "system":
+    case "migration":
       return { kind: p.kind, ...mcp };
   }
+}
+
+// 開発者モードの接続の印の列
+function developerColumn({ principal }: AuditActor): Pick<AuditRow, "developer_mode"> {
+  const mark = principal === null || principal.kind === "system" || principal.kind === "migration" ? undefined : developerMarkOf(principal);
+  return mark === undefined ? {} : { developer_mode: mark };
 }
 
 // ID の形（<種類の頭>_<UUIDv7>）。許した鍵に個人情報（メールアドレスなど）や本文が入っても写さないよう、鍵に加えて値の形も照らす
@@ -145,6 +176,15 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     ...(entry.itemIndex === null ? {} : { item_index: entry.itemIndex }),
     ...(entry.setting === undefined ? {} : { setting: entry.setting }),
     ...(entry.settings === undefined ? {} : { settings: entry.settings }),
+    ...(entry.github === undefined ? {} : { github: entry.github }),
+    ...(entry.browser === undefined ? {} : { browser: entry.browser }),
+    ...developerColumn(entry.actor),
+    ...(entry.contextExtension === undefined ? {} : { context_extension: entry.contextExtension }),
+    ...(entry.connector === undefined ? {} : { connector: entry.connector }),
+    ...(entry.placedPlugins === undefined ? {} : { placed_plugins: entry.placedPlugins }),
+    ...(entry.plugin === undefined ? {} : { plugin: entry.plugin }),
+    ...(entry.feature === undefined ? {} : { feature: entry.feature }),
+    ...(entry.saas === undefined || entry.saas.length === 0 ? {} : { saas: entry.saas }),
     result: {
       outcome: entry.result.outcome,
       status: entry.result.status,

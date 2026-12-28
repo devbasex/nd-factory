@@ -1,5 +1,5 @@
 import { useContext, useRef } from "react";
-import { Navigate, useLocation } from "react-router";
+import { Navigate } from "react-router";
 import type { RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { Loading } from "../ui/loading.tsx";
@@ -9,13 +9,14 @@ import { SessionFeedContext } from "./local/session-feed.ts";
 import { panelOfGate } from "./local/side-panel.tsx";
 import { ApprovalBody, useApproval } from "./shared/approval-answer.tsx";
 import { useNoticeRead } from "./shared/notice-read.ts";
+import { usePlace } from "./shared/place.tsx";
 
 // R6 承認の詳細。承認資料を読み、承認するか却下するかを確定する。起票の依頼は送信先と中身を出し、起票するかを決める
 // （web-screens.md の「承認の流れ」）。マシンの持ち主が開き、会話が残っていれば、会話の横のパネル（R17）へ移す
 
 export function ApprovalDetailScreen({ client, io, frame, params }: RouteScreenProps<"R6">) {
   const { t } = useI18n();
-  const location = useLocation();
+  const location = usePlace();
   const returnTo = `${location.pathname}${location.search}`;
   useNoticeRead(client, io);
   const feed = useContext(SessionFeedContext);

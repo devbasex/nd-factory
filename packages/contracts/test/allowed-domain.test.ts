@@ -63,7 +63,7 @@ describe("allowedDomainOf", () => {
   });
   it.each([["*"], ["*."], ["*.com"], ["*.*.example.com"], ["ex*mple.com"], ["https://example.com"], ["example.com/a"], ["example.com:8443"], ["user@example.com"], ["192.0.2.1"], ["*.0.2.1"], ["localhost"], [""]])("%s は断る", (input) => {
     expect(allowedDomainOf(input)).toBeNull();
-    // 画面を通さない要求も、形で断る
+    // フロントを通さない要求も、形で断る
     expect(allowedDomain.safeParse(input).success).toBe(false);
   });
 });

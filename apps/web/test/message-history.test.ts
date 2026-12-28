@@ -17,7 +17,7 @@ const human = (text: string, second: number | null, fromScreen = false): Display
 const input = (text: string, second: number, state: "pending" | "delivered" | "failed" = "pending", question_id: string | null = null) => ({ question_id: question_id as never, answers: [text], state, created_at: at(second) });
 
 describe("sentTexts", () => {
-  it("会話の発言と画面から送った文を、時刻の順に並べる。時刻の無い発言は並びを保つ", () => {
+  it("会話の発言とフロントから送った文を、時刻の順に並べる。時刻の無い発言は並びを保つ", () => {
     expect(sentTexts([human("a", 1), human("b", null), human("d", 5)], [input("c", 3), input("e", 6, "failed")], false)).toEqual(["a", "b", "c", "d", "e"]);
   });
 
@@ -26,7 +26,7 @@ describe("sentTexts", () => {
   });
 
   it("渡した文を、会話の発言と二重に並べない。読み込んだ会話に無ければ並べる", () => {
-    expect(sentTexts([human("端末の文", 2), human("画面の文", 3, true)], [input("画面の文", 1, "delivered"), input("前の文", 0, "delivered")], false)).toEqual(["前の文", "端末の文", "画面の文"]);
+    expect(sentTexts([human("端末の文", 2), human("フロントの文", 3, true)], [input("フロントの文", 1, "delivered"), input("前の文", 0, "delivered")], false)).toEqual(["前の文", "端末の文", "フロントの文"]);
   });
 
   it("問いへの答え・文の無い発言・応答を止めた印は入れない", () => {
@@ -55,7 +55,7 @@ describe("matchDelivered", () => {
     return inputs.map((one) => found.has(one));
   };
 
-  it("渡した文は、画面から送った発言として会話に出たときだけ載ったとする。端末で打った同じ文では載ったとしない", () => {
+  it("渡した文は、フロントから送った発言として会話に出たときだけ載ったとする。端末で打った同じ文では載ったとしない", () => {
     const sent = [input("続けて", 1, "delivered")];
     expect(landed([], sent)).toEqual([false]);
     expect(landed([human("続けて", 2)], sent)).toEqual([false]);

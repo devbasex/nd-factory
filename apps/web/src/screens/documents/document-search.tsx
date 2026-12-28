@@ -1,7 +1,6 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import { SHARED_DOCUMENTS } from "@nd-factory/contracts/operations";
 import { type FormEvent, useId, useMemo, useState } from "react";
-import { Link } from "react-router";
 import type { OpNamed, RouteScreenProps } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
@@ -10,6 +9,7 @@ import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import type { DocumentSet } from "./document-list.tsx";
+import { DocumentRowLink } from "./document-row-link.tsx";
 
 // 開いている版の文書の検索。語は URL に置かない（配信の記録に残さないため）
 
@@ -47,7 +47,7 @@ function Results({ client, io, set, source, documentTo, query }: SearchProps & {
       <ul>
         {found.matches.map(({ path, title, excerpt }) => (
           <li key={path}>
-            <Link to={documentTo(path)} className="nd-docs-match">
+            <DocumentRowLink to={documentTo(path)} className="nd-docs-match">
               <strong>{title}</strong>
               {source === SHARED_DOCUMENTS ? null : <span className="nd-note">{path}</span>}
               {excerpt === null ? null : (
@@ -57,7 +57,7 @@ function Results({ client, io, set, source, documentTo, query }: SearchProps & {
                   {excerpt.after}
                 </span>
               )}
-            </Link>
+            </DocumentRowLink>
           </li>
         ))}
       </ul>

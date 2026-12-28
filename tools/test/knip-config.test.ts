@@ -29,6 +29,8 @@ function readConfig(): KnipConfig {
 const WORKSPACES: { dir: string; manifest: Record<string, unknown> }[] = [
   { dir: "packages/contracts", manifest: { exports: { "./schema": "./src/schema.ts" } } },
   { dir: "apps/api", manifest: { dependencies: { "@nd-factory/contracts": "*" } } },
+  { dir: "apps/nd-runtime", manifest: {} },
+  { dir: "apps/browser-extension", manifest: {} },
   { dir: "apps/web", manifest: { exports: { "./main": "./src/main.ts" } } },
   { dir: "infra", manifest: {} },
   { dir: "tools", manifest: {} },
@@ -64,9 +66,9 @@ afterEach(() => {
   for (const t of trees.splice(0)) rmSync(t, { recursive: true, force: true });
 });
 
-/** 設定の入口から木に置くファイルのパスを求める。末尾の ! は knip の production の印で、パスの一部ではない */
+/** 設定の入口から木に置くファイルのパスを求める。末尾の ! は knip の production の印で、パスの一部ではない。`*` は、当たる名前の 1 つに替える */
 function entryPath(entry: string): string {
-  return entry.replace(/!$/, "");
+  return entry.replace(/!$/, "").replaceAll("*", "acme");
 }
 
 /** ワークスペース 1 件の設定を差し替えた設定を返す（元の設定は変えない） */
@@ -98,7 +100,7 @@ function buildTree({ config, manifest = (_d, m) => m, files = {} }: Tree): strin
     const usesContracts = "@nd-factory/contracts" in ((ws.manifest.dependencies as Record<string, string> | undefined) ?? {});
     for (const entry of wsConfig.entry ?? []) {
       const path = entryPath(entry);
-      if (/[*?{}[\]!]/.test(path)) throw new Error(`入口の glob はこのテストの木に置けない: ${ws.dir} の ${entry}`);
+      if (/[?{}[\]!]/.test(path)) throw new Error(`アスタリスクの外の入口の glob はこのテストの木に置けない: ${ws.dir} の ${entry}`);
       // 入口は起点で、書き出しを持たない（includeEntryExports で入口の書き出しも照らすため、書き出すと当たる）。
       // 宣言した依存だけを読む（宣言の無い依存を読むと knip が未宣言の依存として当て、宣言して読まないと使われない依存として当てる）
       write(root, join(ws.dir, path), usesContracts ? 'import { schema } from "@nd-factory/contracts/schema";\nconsole.log(schema);\n' : 'console.log("entry");\n');
@@ -151,55 +153,6 @@ function runKnipScript(root: string, runs = knipScriptRuns()): KnipRun {
 const exportsOf = (run: KnipRun) => run.issues.flatMap((i) => (i.exports ?? []).map((e) => `${i.file}:${e.name}`));
 const depsOf = (run: KnipRun) => run.issues.flatMap((i) => [...(i.dependencies ?? []), ...(i.devDependencies ?? [])].map((d) => `${i.file}:${d.name}`));
 
-describe("buildTree が置くワークスペースの package.json", () => {
-  const config: KnipConfig = {
-    workspaces: {
-      "apps/api": { ignoreDependencies: ["nd-ignored-a", "nd-ignored-b"], ignoreBinaries: ["nd-bin-a", "nd-bin-b"] },
-      infra: { ignoreDependencies: [], ignoreBinaries: [] },
-    },
-  };
-  const readManifest = (root: string, dir: string) => JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8")) as unknown;
-  const apiManifest = {
-    name: "@nd-factory/api",
-    private: true,
-    type: "module",
-    dependencies: { "@nd-factory/contracts": "*" },
-    devDependencies: { "nd-ignored-a": "0.0.0", "nd-ignored-b": "0.0.0" },
-    scripts: { "uses-nd-bin-a": "nd-bin-a --version", "uses-nd-bin-b": "nd-bin-b --version" },
-  };
-
-  it("除外する依存を devDependencies に、除外する実行ファイルを打つスクリプトを scripts に載せる", () => {
-    const root = buildTree({ config });
-    expect(readManifest(root, "apps/api")).toStrictEqual(apiManifest);
-  });
-
-  it("除外が無いか空のワークスペースは、空の devDependencies を持ち、scripts を持たない", () => {
-    const root = buildTree({ config });
-    expect(readManifest(root, "packages/contracts")).toStrictEqual({
-      name: "@nd-factory/contracts",
-      private: true,
-      type: "module",
-      exports: { "./schema": "./src/schema.ts" },
-      devDependencies: {},
-    });
-    expect(readManifest(root, "infra")).toStrictEqual({ name: "@nd-factory/infra", private: true, type: "module", devDependencies: {} });
-  });
-
-  it("差し替えは除外を載せた後の package.json を置き場ごとに受け、戻り値をそのまま書く", () => {
-    const seen: Record<string, unknown> = {};
-    const root = buildTree({
-      config,
-      manifest: (dir, m) => {
-        seen[dir] = m;
-        return { replaced: dir };
-      },
-    });
-    expect(Object.keys(seen)).toEqual(WORKSPACES.map((ws) => ws.dir));
-    expect(seen["apps/api"]).toStrictEqual(apiManifest);
-    for (const { dir } of WORKSPACES) expect(readManifest(root, dir), dir).toStrictEqual({ replaced: dir });
-  });
-});
-
 describe("受け入れ条件 1・5・12: knip.jsonc の使っていないものの検出（決定 4・8）", () => {
   const config = readConfig();
 
@@ -209,48 +162,31 @@ describe("受け入れ条件 1・5・12: knip.jsonc の使っていないもの�
     expect(config.workspaces["apps/web"]?.includeEntryExports).toBe(true);
   });
 
+  const INTERNAL = "packages/contracts/src/internal.ts";
   const unusedCall = { [GENERATED]: `${GENERATED_BASE}export const unusedCall = 3;\n` };
-  const exposeGenerated = (dir: string, m: Record<string, unknown>) =>
-    dir === "apps/web" ? { ...m, exports: { ...(m.exports as object), "./operations": "./src/app/operations.ts" } } : m;
 
+  // knip の起動は 1 回に 0.5 秒ほどかかるので、使われないものを種類ごとに 1 つずつ足した木を 1 回だけ照らす
   it(
-    "ルートごとのクライアントの使われない書き出しは当たる",
+    "使われない書き出し（exports で公開したクライアントと `@screenPending` を付けたものを含む）・依存・ファイルを 1 つずつ足すと、足した分だけが当たる",
     () => {
-      const run = runKnip(buildTree({ config, files: unusedCall }));
+      const run = runKnip(
+        buildTree({
+          config,
+          manifest: (dir, m) => {
+            if (dir === "apps/web") return { ...m, exports: { ...(m.exports as object), "./operations": "./src/app/operations.ts" } };
+            return dir === "apps/api" ? { ...m, dependencies: { ...(m.dependencies as object), "left-pad": "1.3.0" } } : m;
+          },
+          files: {
+            [GENERATED]: `${unusedCall[GENERATED]}/** @screenPending #4 */\nexport const pendingCall = 2;\n`,
+            [INTERNAL]: `${BASE_FILES[INTERNAL]}export const unusedInternal = 3;\n`,
+            "apps/api/src/orphan.ts": "export const orphan = 1;\n",
+          },
+        }),
+      );
       expect(run.status).toBe(1);
-      expect(exportsOf(run)).toEqual([`${GENERATED}:unusedCall`]);
-    },
-    KNIP_TIMEOUT,
-  );
-
-  it(
-    "ルートごとのクライアントを package.json の exports で公開しても、使われない書き出しは当たる",
-    () => {
-      const run = runKnip(buildTree({ config, manifest: exposeGenerated, files: unusedCall }));
-      expect(run.status).toBe(1);
-      expect(exportsOf(run)).toEqual([`${GENERATED}:unusedCall`]);
-    },
-    KNIP_TIMEOUT,
-  );
-
-  it(
-    "`@screenPending` を付けた使われない書き出しも当たる",
-    () => {
-      const files = { [GENERATED]: `${GENERATED_BASE}/** @screenPending #4 */\nexport const pendingCall = 2;\n` };
-      const run = runKnip(buildTree({ config, files }));
-      expect(run.status).toBe(1);
-      expect(exportsOf(run)).toEqual([`${GENERATED}:pendingCall`]);
-    },
-    KNIP_TIMEOUT,
-  );
-
-  it(
-    "入口の書き出しを照らさない設定では、exports で公開した使われない呼び出しが当たらない（includeEntryExports が要る）",
-    () => {
-      const { includeEntryExports: _ie, ...web } = config.workspaces["apps/web"] ?? {};
-      const without = withWorkspace(config, "apps/web", web);
-      const run = runKnip(buildTree({ config: without, manifest: exposeGenerated, files: unusedCall }));
-      expect(exportsOf(run)).toEqual([]);
+      expect(exportsOf(run).sort()).toEqual([`${GENERATED}:pendingCall`, `${GENERATED}:unusedCall`, `${INTERNAL}:unusedInternal`]);
+      expect(depsOf(run)).toEqual(["apps/api/package.json:left-pad"]);
+      expect(run.files).toEqual(["apps/api/src/orphan.ts"]);
     },
     KNIP_TIMEOUT,
   );
@@ -275,69 +211,12 @@ describe("受け入れ条件 1・5・12: knip.jsonc の使っていないもの�
   );
 
   it(
-    "通常のモードだけでは、テストだけが呼ぶ書き出しが当たらない（production の実行が要る）",
-    () => {
-      const tree = buildTree({ config, manifest: withVitest, files: testOnlyCall });
-      const run = runKnip(tree);
-      expect({ status: run.status, exports: exportsOf(run) }).toEqual({ status: 0, exports: [] });
-      const production = knipScriptRuns().filter((args) => args.includes("--production"));
-      expect(production).toEqual([["--no-progress", "--production", "--workspace", "apps/web"]]);
-    },
-    KNIP_TIMEOUT,
-  );
-
-  it(
     "スクリプト knip は、揃った木とテストを足した木で当たりが 0 件",
     () => {
       const tree = buildTree({ config, manifest: withVitest, files: { "apps/web/test/calls.test.ts": testOf("usedCall") } });
       const run = runKnipScript(tree);
       expect(run.output).not.toMatch(/Configuration hints/);
       expect({ status: run.status, files: run.files, exports: exportsOf(run), deps: depsOf(run) }).toEqual({ status: 0, files: [], exports: [], deps: [] });
-    },
-    KNIP_TIMEOUT,
-  );
-
-  it(
-    "揃った木では当たりが 0 件で、入口から使う書き出しは当たらない",
-    () => {
-      const run = runKnip(buildTree({ config }));
-      expect(run.output).not.toMatch(/Configuration hints/);
-      expect({ status: run.status, files: run.files, exports: exportsOf(run), deps: depsOf(run) }).toEqual({ status: 0, files: [], exports: [], deps: [] });
-    },
-    KNIP_TIMEOUT,
-  );
-
-  it(
-    "使われない書き出しを 1 つ足すと当たる",
-    () => {
-      const run = runKnip(buildTree({ config, files: { "packages/contracts/src/internal.ts": `${BASE_FILES["packages/contracts/src/internal.ts"]}export const unusedCall = 3;\n` } }));
-      expect(run.status).toBe(1);
-      expect(exportsOf(run)).toEqual(["packages/contracts/src/internal.ts:unusedCall"]);
-    },
-    KNIP_TIMEOUT,
-  );
-
-  it(
-    "使われない依存を 1 つ足すと当たる",
-    () => {
-      const run = runKnip(
-        buildTree({
-          config,
-          manifest: (dir, m) => (dir === "apps/api" ? { ...m, dependencies: { ...(m.dependencies as object), "left-pad": "1.3.0" } } : m),
-        }),
-      );
-      expect(run.status).toBe(1);
-      expect(depsOf(run)).toEqual(["apps/api/package.json:left-pad"]);
-    },
-    KNIP_TIMEOUT,
-  );
-
-  it(
-    "どこからも読まれないファイルを 1 つ足すと当たる",
-    () => {
-      const run = runKnip(buildTree({ config, files: { "apps/api/src/orphan.ts": "export const orphan = 1;\n" } }));
-      expect(run.status).toBe(1);
-      expect(run.files).toEqual(["apps/api/src/orphan.ts"]);
     },
     KNIP_TIMEOUT,
   );
@@ -360,15 +239,14 @@ describe("受け入れ条件 1・5・12: knip.jsonc の使っていないもの�
     "設定の入口を外すと、その入口のファイルがどこからも読まれないファイルとして当たる",
     () => {
       const withEntry = Object.entries(config.workspaces).filter(([, ws]) => (ws.entry ?? []).length > 0);
-      expect(withEntry.length).toBeGreaterThan(0);
-      for (const [dir, ws] of withEntry) {
-        const { entry: _entry, ...rest } = ws;
-        const tree = buildTree({ config, files: Object.fromEntries((ws.entry ?? []).map((e) => [join(dir, entryPath(e)), "export const entry = 1;\n"])) });
-        write(tree, "knip.jsonc", JSON.stringify(withWorkspace(config, dir, rest)));
-        const run = runKnip(tree);
-        expect(run.status, dir).toBe(1);
-        expect([...run.files].sort(), dir).toEqual((ws.entry ?? []).map((e) => join(dir, entryPath(e))).sort());
-      }
+      const entries = withEntry.flatMap(([dir, ws]) => (ws.entry ?? []).map((e) => join(dir, entryPath(e))));
+      expect(entries.length).toBeGreaterThan(0);
+      const tree = buildTree({ config, files: Object.fromEntries(entries.map((path) => [path, "export const entry = 1;\n"])) });
+      const without = withEntry.reduce((c, [dir, { entry: _entry, ...rest }]) => withWorkspace(c, dir, rest), config);
+      write(tree, "knip.jsonc", JSON.stringify(without));
+      const run = runKnip(tree);
+      expect(run.status).toBe(1);
+      expect([...run.files].sort()).toEqual(entries.sort());
     },
     KNIP_TIMEOUT,
   );

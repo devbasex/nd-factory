@@ -1,22 +1,26 @@
 // @vitest-environment node
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createDeviceView, type DeviceViewDeps, STATE_TARGET } from "../../src/app/device-view.ts";
+import { STATE_TARGET } from "../../src/app/device-copies.ts";
+import { createDeviceView, type DeviceViewDeps } from "../../src/app/device-view.ts";
+import { createSystemMessageHistory } from "../../src/ui/system-message-history.ts";
+import { createSystemMessages } from "../../src/ui/system-messages.ts";
 import { AUTHZ_GENERATION_KEY, generationStoreOf } from "../../src/offline/authz-generation.ts";
+import { deleteDeviceData, settleForSignout } from "../../src/offline/erase.ts";
 import { lockNameOf } from "../../src/offline/direct-records.ts";
 import type { ListResult, ScreenRead } from "../../src/offline/sync.ts";
 import { NOW, OPS, sendSetup } from "./send-support.ts";
-import { freshIndexedDb } from "./support.ts";
+import { freshIndexedDb, openDb } from "./support.ts";
 import { drafted } from "./drafts.ts";
 
-// 画面と端末のデータをつなぐ部品。押す・送る・確定と食い違い・取り下げ・保留の件数を、画面が読む形で確かめる
+// フロントと端末のデータをつなぐ部品。押す・送る・確定と食い違い・取り下げ・保留の件数を、フロントが読む形で確かめる
 
 beforeEach(freshIndexedDb);
 
 const found = <T>(items: T[]): ListResult<T> => ({ kind: "ok", items });
 const empty: ScreenRead = { kind: "ok", snapshots: [], missing: [] };
 
-async function setup({ apiTime = NOW as number | null, onStale = () => {} } = {}) {
+async function setup({ apiTime = NOW as number | null, onStale = () => {}, warn = (_msg: string, _fields?: Record<string, unknown>) => {} } = {}) {
   const t = await sendSetup();
   // 前に受けた API の Date。押したときの期限の下限になる
   if (apiTime !== null) await t.wait.writeApiTime(t.owner, apiTime);
@@ -52,7 +56,7 @@ async function setup({ apiTime = NOW as number | null, onStale = () => {} } = {}
       post: () => void posted.push(1),
       subscribe: (fn) => (channel.add(fn), () => void channel.delete(fn)),
     },
-    log: { info: () => {}, warn: () => {} },
+    log: { info: () => {}, warn },
     onAuth: () => {},
     onStale,
     generation: generationStoreOf(() => ({
@@ -84,7 +88,35 @@ const approval: Extract<ScreenRead, { kind: "ok" }> = {
   missing: [],
 };
 
-describe("画面と端末のデータ", () => {
+describe("システムメッセージの履歴の置き場", () => {
+  it("暗号化した写しに置いて読み直せ、サインアウトですべて消える", async () => {
+    const t = await setup();
+    const open = async () => {
+      const history = createSystemMessageHistory({ epochMs: () => NOW });
+      history.attach(t.view.screen);
+      await history.idle();
+      return history;
+    };
+    const history = await open();
+    createSystemMessages(() => ({ getItem: () => null, setItem: () => {} }), history.record).sync(
+      ["pc-1"],
+      [{ scope: "pc-1", kind: "collector", mark: "docker", style: "action", title: "acme-pc", record: { lines: [{ key: "local.notices.dockerUnavailable" }], targets: [{ machine_id: "pc-1" }] } }],
+    );
+    await history.idle();
+    expect((await open()).snapshot()).toEqual(history.snapshot());
+    expect(history.snapshot()).toHaveLength(1);
+    const [row] = await t.db.getAll("snapshots");
+    expect(new TextDecoder().decode(row!.data)).not.toContain("dockerUnavailable");
+
+    await settleForSignout(t.db, "signout-example");
+    await expect(deleteDeviceData(t.db, "signout-example", { onBlocked: () => {} })).resolves.toBe("deleted");
+    const next = await openDb();
+    expect(await next.count("snapshots")).toBe(0);
+    next.close();
+  });
+});
+
+describe("フロントと端末のデータ", () => {
   it("つながっていないときに押すと確定待ちになり、送らず、確定と出さない。期限は押してから 24 時間", async () => {
     const t = await setup();
     const stop = t.view.start();
@@ -124,7 +156,7 @@ describe("画面と端末のデータ", () => {
     expect(t.view.snapshot().held).toBe(1);
     expect((await t.view.heldStore.list())[0]?.body?.input).toEqual({ text: "q-1" });
     expect(await t.view.readHeld()).toMatchObject([{ content: { input: { text: "q-1" } } }]);
-    // 画面は拒否の理由を 1 度だけ受け取り、知らせはそこで外れる
+    // フロントは拒否の理由を 1 度だけ受け取り、知らせはそこで外れる
     expect(t.view.screen.takeRejection("q-2")).toBeNull();
     expect(t.view.screen.takeRejection("q-1")).toBe("state_mismatch");
     expect(t.view.screen.takeRejection("q-1")).toBeNull();
@@ -146,7 +178,7 @@ describe("画面と端末のデータ", () => {
     t.db.close();
   });
 
-  it("画面の口の pending は、確定待ちの件の対象の ID だけを返す", async () => {
+  it("フロントの口の pending は、確定待ちの件の対象の ID だけを返す", async () => {
     const t = await setup();
     const stop = t.view.start();
     await t.connect(false);
@@ -157,7 +189,7 @@ describe("画面と端末のデータ", () => {
     t.db.close();
   });
 
-  it("画面の口の pendingOf は、対象の確定待ちの件の答えの ID と期限を返し、watch は件が変わると呼ぶ", async () => {
+  it("フロントの口の pendingOf は、対象の確定待ちの件の答えの ID と期限を返し、watch は件が変わると呼ぶ", async () => {
     const t = await setup();
     const stop = t.view.start();
     await t.connect(false);
@@ -270,7 +302,7 @@ describe("画面と端末のデータ", () => {
   });
 });
 
-describe("画面の読み書きの入口", () => {
+describe("フロントの読み書きの入口", () => {
   it("番号を取って読み出しを写しに置き、判定を通った写しを世代と一緒に返す", async () => {
     const t = await setup();
     await t.connect(true);
@@ -315,7 +347,7 @@ describe("画面の読み書きの入口", () => {
     t.db.close();
   });
 
-  it("画面の入口の records は、直の送信の記録を保留の件として置き、件数・一覧・ほかのタブへの知らせに出す", async () => {
+  it("フロントの入口の records は、直の送信の記録を保留の件として置き、件数・一覧・ほかのタブへの知らせに出す", async () => {
     const t = await setup();
     const stop = t.view.start();
     await t.connect(true);
@@ -344,7 +376,7 @@ describe("画面の読み書きの入口", () => {
     t.db.close();
   });
 
-  // 直に送る書き込みの送信中の記録（画面の書き込みの部品が記録のロックを取ってから置く）
+  // 直に送る書き込みの送信中の記録（フロントの書き込みの部品が記録のロックを取ってから置く）
   const sendingWrite = (userId: string) => ({
     id: "local-1",
     operation: "teams.create",
@@ -376,7 +408,7 @@ describe("画面の読み書きの入口", () => {
     t.db.close();
   });
 
-  it("送っている途中で画面を閉じて残った記録は、開き直すと保留の件数と一覧に出る", async () => {
+  it("送っている途中でページを閉じて残った記録は、開き直すと保留の件数と一覧に出る", async () => {
     const t = await setup();
     const stop = t.view.start();
     await t.connect(true);
@@ -386,7 +418,7 @@ describe("画面の読み書きの入口", () => {
     await t.view.idle();
     expect(t.view.snapshot().held).toBe(0);
     stop();
-    // 画面を閉じるとロックが放される。記録は送信中のまま残る
+    // ページを閉じるとロックが放される。記録は送信中のまま残る
     t.heldLocks.clear();
     const reopened = createDeviceView(t.deps);
     const stopAgain = reopened.start();
@@ -397,7 +429,7 @@ describe("画面の読み書きの入口", () => {
     t.db.close();
   });
 
-  it("画面の入口の press は送る列へ置き、件の答えの ID を返す", async () => {
+  it("フロントの入口の press は送る列へ置き、件の答えの ID を返す", async () => {
     const t = await setup();
     await t.connect(false);
     const tag = await t.view.screen.press(t.draft("q-1"));
@@ -449,7 +481,7 @@ describe("画面の読み書きの入口", () => {
     t.db.close();
   });
 
-  it("最後に開いた会話を画面の状態として端末のキャッシュに置き、読み出せる", async () => {
+  it("最後に開いた会話をフロントの状態として端末のキャッシュに置き、読み出せる", async () => {
     const t = await setup();
     await t.connect(true);
     const { screen } = t.view;
@@ -526,6 +558,125 @@ describe("画面の読み書きの入口", () => {
     expect(tag).not.toBeNull();
     expect(await t.db.count("outbox")).toBe(1);
     expect(await t.view.screen.readSnapshot("organizer-messages", "org-1")).toEqual({ kind: "none" });
+    t.db.close();
+  });
+});
+
+// 構造を変える前の動きの固定（#3108）。根拠は直す前のコードの出力である
+describe("フロントと端末のデータの今の動き", () => {
+  // 別のタブが別のセッションでログインの行を書き直した
+  const replaceLogin = async (t: Awaited<ReturnType<typeof setup>>) => {
+    const login = (await t.db.get("login", "login"))!;
+    await t.db.put("login", { ...login, fingerprintTag: "other-session" });
+  };
+
+  it("操作の結果は新しい順に 5 件まで持ち、dismiss はその鍵の結果だけを外す", async () => {
+    const t = await setup();
+    for (const id of ["x-1", "x-2", "x-3", "x-4", "x-5", "x-6"]) await t.view.press(t.draft(id, "teams.create"));
+    const { results } = t.view.snapshot();
+    expect(results.map(({ key, targetId }) => [key, targetId])).toEqual([[6, "x-6"], [5, "x-5"], [4, "x-4"], [3, "x-3"], [2, "x-2"]]);
+    t.view.dismiss(4);
+    expect(t.view.snapshot().results.map(({ key }) => key)).toEqual([6, 5, 3, 2]);
+    t.db.close();
+  });
+
+  it("takeRejection は、最後の結果が拒否でなければ null を返して知らせを残す", async () => {
+    const t = await setup();
+    await t.view.press(t.draft("x", "teams.create"));
+    expect(t.view.screen.takeRejection("x")).toBeNull();
+    expect(t.view.snapshot().results).toMatchObject([{ kind: "save-failed", targetId: "x" }]);
+    t.db.close();
+  });
+
+  it("フロントの口の subscribe は、確定待ちが増えただけでは呼ばず、保留の件数が変わると呼ぶ", async () => {
+    const t = await setup();
+    await t.connect(false);
+    await t.view.refresh();
+    const heard = vi.fn();
+    const stop = t.view.screen.subscribe(heard);
+    await t.view.press(t.draft("q-1"));
+    expect(heard).not.toHaveBeenCalled();
+    const write = { id: "local-1", operation: "teams.create", userId: t.owner.userId, target: "[]", projectId: null, input: {}, sentAt: null };
+    await t.view.screen.records.claim(write, false);
+    await t.view.idle();
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(await t.view.heldItems()).toHaveLength(1);
+    stop();
+    await t.view.screen.records.remove(write);
+    await t.view.idle();
+    expect(heard).toHaveBeenCalledTimes(1);
+    t.db.close();
+  });
+
+  it("見られる対象の記録が書き換わると authzMark が増え、変わらない読み直しでは増えない", async () => {
+    const t = await setup();
+    await t.view.refresh();
+    const before = t.view.snapshot().authzMark;
+    const stop = t.view.start();
+    await t.connect(true);
+    await t.view.refresh();
+    const after = t.view.snapshot().authzMark;
+    expect(after).toBeGreaterThan(before);
+    await t.view.refresh();
+    expect(t.view.snapshot().authzMark).toBe(after);
+    stop();
+    t.db.close();
+  });
+
+  it("このタブで受けた API の Date も、押した時刻の下限になる", async () => {
+    const t = await setup({ apiTime: null });
+    await t.connect(true);
+    await t.view.press(t.draft("n-1", "notices.mark_read"));
+    await t.view.idle();
+    // 端末に残した時刻を消し、タブの中の時刻だけにする
+    await t.connect(false);
+    await t.db.delete("wait", "api-time");
+    t.state.perf += 1_500;
+    await t.view.press(t.draft("q-1"));
+    const [item] = (await t.outbox.readBatch()).items;
+    expect(item).toMatchObject({ targetId: "q-1", pressedFloor: NOW + 1_500 });
+    t.db.close();
+  });
+
+  it("ログインが替わった後は、保留の中身と確定待ちを返さず、フロントの状態を置かず、送り終わりも知らせない", async () => {
+    const t = await setup();
+    await t.connect(false);
+    await t.view.press(t.draft("q-1"));
+    await replaceLogin(t);
+    const done = vi.fn();
+    void t.view.screen.sent("org-1").then(done);
+    await t.view.refresh();
+    await expect(t.view.heldItems()).resolves.toEqual([]);
+    await expect(t.view.screen.pendingOf("q-1")).resolves.toBeNull();
+    await t.view.screen.remember("last-conversation", { organizer_id: "org-1", project_id: "p-example" });
+    await expect(t.db.count("snapshots")).resolves.toBe(0);
+    await expect(t.view.screen.press(t.draft("q-2"))).resolves.toBeNull();
+    expect(done).not.toHaveBeenCalled();
+    t.db.close();
+  });
+
+  it("端末のデータを読み書きできないときは、例外にせず、例外の名前だけを記録に残す", async () => {
+    const warn = vi.fn();
+    const t = await setup({ warn });
+    t.db.close();
+    await t.view.refresh();
+    await t.view.screen.remember("selected-team", { team_id: "t-a" });
+    await expect(t.view.press(t.draft("q-1"))).resolves.toBeNull();
+    const failed = { error: "InvalidStateError" };
+    expect(warn.mock.calls).toEqual([
+      ["端末のデータを読めない", failed],
+      ["フロントの状態を保存できない", { kind: "selected-team", ...failed }],
+      ["操作を保存できない", { operation: "project_transfers.create", ...failed }],
+    ]);
+  });
+
+  it("stale は起動の照合へ戻す合図だけを出す", async () => {
+    const onStale = vi.fn();
+    const t = await setup({ onStale });
+    const before = t.view.snapshot();
+    t.view.stale();
+    expect(onStale).toHaveBeenCalledTimes(1);
+    expect(t.view.snapshot()).toBe(before);
     t.db.close();
   });
 });

@@ -55,7 +55,7 @@ const APP_PATHS = [
   "apps/web/src/sample.tsx",
   "apps/runner/src/sample.ts",
   "apps/nd-runtime/src/sample.ts",
-  "apps/db-prep/src/sample.ts",
+  "apps/browser-extension/src/sample.ts",
 ];
 // 横断の部品の規則を掛けない置き場
 const NON_APP_PATHS = [
@@ -587,7 +587,6 @@ describe("置き場と拡張子（*.ts・*.tsx）ごとに掛かる no-restricte
     { dir: "apps/api/src", ts: ["boundary", "route"], tsx: ["boundary", "route", "tsx"] },
     { dir: "apps/runner/src", ts: ["boundary"], tsx: ["boundary", "tsx"] },
     { dir: "apps/nd-runtime/src", ts: ["boundary"], tsx: ["boundary", "tsx"] },
-    { dir: "apps/db-prep/src", ts: ["boundary"], tsx: ["boundary", "tsx"] },
     { dir: "infra/lib", ts: ["route"], tsx: ["route", "tsx"] },
   ];
 

@@ -1,0 +1,46 @@
+{
+  "local": {
+    "verify": {
+      "read": "Read the steps",
+      "target": "Target",
+      "targetValue": "{{ref}} {{title}} ({{version}})",
+      "purpose": "Purpose",
+      "whyYou": "Why you",
+      "cost": "Time and impact",
+      "preparation": "Preparation",
+      "steps": "Steps",
+      "progress": "{{done}} of {{total}} steps checked",
+      "mark": "Mark step {{n}} as done",
+      "open": "Where",
+      "do": "What to do",
+      "expect": "Expected result",
+      "rollback": "How to undo",
+      "done": "Done",
+      "doneEffect": "The AI continues with the next steps. The check in the issue is not marked as done",
+      "cannot": "Can't do",
+      "differentStep": "Step that differed",
+      "stepChoice": "{{n}} {{open}}",
+      "memo": "Note",
+      "happened": "What happened",
+      "reason": "Why you can't",
+      "noSecrets": "Do not write secret values such as passwords, tokens, or keys. What you write is kept in the issue",
+      "later": "Write “later”",
+      "laterText": "Later",
+      "sendDifferent": "Answer not as expected",
+      "sendCannot": "Answer can't do",
+      "stepRequired": "Choose the step that differed",
+      "happenedRequired": "Enter what happened",
+      "reasonRequired": "Enter why you can't. If later, write “later”",
+      "answeredStep": "Step that differed",
+      "acceptance": {
+        "ok": "OK",
+        "bad": "Not OK",
+        "later": "Later",
+        "sendBad": "Answer not OK",
+        "sendLater": "Answer later",
+        "reason": "Reason (optional)",
+        "environment": "If the different environment is the cause, choose “Later”. The test goes back to not started, and you can redo it on the real device"
+      }
+    }
+  }
+}

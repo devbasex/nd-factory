@@ -15,7 +15,8 @@ const OWNERS_MAX = 10;
 const teamOf = async (db: Db, projectId: string): Promise<Id<"team"> | undefined> => (await loadProject(db, projectId))?.row.current_team_id as Id<"team"> | undefined;
 
 // 利用者が今そのプロジェクトを見られるか。割り当てたチームに席がある人だけ（I2）
-export async function canSee(db: Db, userId: string, projectId: string): Promise<boolean> {
+export async function canSee(db: Db, userId: string, projectId: string | undefined): Promise<boolean> {
+  if (projectId === undefined) return false;
   const teamId = await teamOf(db, projectId);
   return teamId !== undefined && (await seatOf(db, teamId, userId as Id<"usr">)) !== null;
 }
@@ -29,7 +30,7 @@ async function recipientsOf(db: Db, projectId: string, startedBy: string): Promi
   return owners.slice(0, OWNERS_MAX).map((s) => s.row.user_id);
 }
 
-type About = Pick<NoticeRow, "project_id" | "kind" | "target_id" | "approval"> & { readonly started_by: string; readonly issues: readonly { readonly issue: string }[] };
+type About = { readonly project_id: string } & Pick<NoticeRow, "kind" | "target_id" | "approval"> & { readonly started_by: string; readonly issues: readonly { readonly issue: string }[] };
 
 // owner/name#番号 の番号
 export const numberOf = (issue: string): number => Number(issue.slice(issue.lastIndexOf("#") + 1));

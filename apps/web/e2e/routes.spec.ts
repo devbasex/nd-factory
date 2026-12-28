@@ -1,14 +1,15 @@
 import themesGetDoc from "@nd-factory/contracts/generated/dummy/themes.get.json" with { type: "json" };
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { ROUTES } from "../src/routes/route-table.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
-import { signIn, stubNetwork } from "./support/network.ts";
+import { SELF, signIn, stubNetwork } from "./support/network.ts";
+import { paneled } from "./support/panel.ts";
 
-// 画面マップの 14 本のルートと戻り先
+// ルートマップの 19 本のルートと戻り先
 
 const DUMMY = "http://localhost:4174";
 const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
-const concrete = (path: string) => path.replace(/:\w+/g, "x_1");
+const concrete = (path: string) => path.replace(/:\w+\??/g, "x_1");
 
 const TITLES: Record<string, string> = {
   R1: "サインイン",
@@ -26,13 +27,20 @@ const TITLES: Record<string, string> = {
   // 読めないときの題。読めたときは、テーマの名前になる
   R24: "テーマ",
   R25: "過去のセッション",
+  R26: "設定",
+  R27: "設定",
+  R28: "設定",
+  R29: "PC の Chrome の接続",
+  R30: "ヘルプ",
 };
 const SAMPLE_TITLES: Record<string, string> = { ...TITLES, R24: themesGetDoc.normal[0]!.item.name };
+/** 開いた後のルート。640 px 以上では、R6 は R16 の ?item= の URL にそろい、承認待ちの詳細のタブで開く（docs/nd-factory/panel-layout-waiting.md の「詳細の URL と戻る」） */
+const shownAs = (id: string, page: Page): string => (id === "R6" && page.viewportSize()!.width >= 640 ? "R16" : id);
 
 for (const route of ROUTES) {
-  test(`${route.id} ${route.path} を直に開くと画面が出て、押せる要素は下限の大きさ以上で、ボタンと見出しの文言も画面も横にはみ出さない`, async ({ page }) => {
+  test(`${route.id} ${route.path} を直に開くとページが出て、押せる要素は下限の大きさ以上で、ボタンと見出しの文言も画面も横にはみ出さない`, async ({ page }) => {
     await page.goto(`${DUMMY}${concrete(route.path)}`);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(SAMPLE_TITLES[route.id]!);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(SAMPLE_TITLES[shownAs(route.id, page)]!);
     await expect(page.locator('[data-state="loading"]')).toHaveCount(0);
     expect(await smallTargets(page)).toEqual([]);
     expect(await overflowingLabels(page)).toEqual([]);
@@ -40,20 +48,27 @@ for (const route of ROUTES) {
   });
 }
 
-// サインインの後に戻す先から R1 を除く（web-routes.md の「画面マップ」のサインインの戻り）。R1 から入ると最初の画面（R2）の / が開く
-test("本番の mode でも、サインインを挟んで 14 本の path がそれぞれの画面を出す", async ({ page }) => {
-  await stubNetwork(page, { loginReady: true, finishLogin: true });
+// サインインの後に戻す先から R1 を除く（web-routes.md の「ルートマップ」のサインインの戻り）。R1 から入ると最初のページ（R2）の / が開く
+test("本番の mode でも、サインインを挟んで 19 本の path がそれぞれのページを出す", async ({ page }) => {
+  // 設定の「SaaS 管理」（R26）は SaaS オーナーにだけ出るので、SaaS オーナーとしてサインインする
+  const owner = { ...SELF, saas_admin: { environment_kind: "development" } };
+  await stubNetwork(page, { loginReady: true, finishLogin: true, answer: (op) => (op === "users.get" ? { status: 200, json: [{ ok: true, item: owner }] } : undefined) });
   await signIn(page, "/signin");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES["R2"]!);
   expect(new URL(page.url()).pathname).toBe("/");
   for (const route of ROUTES.filter((r) => r.id !== "R1")) {
+    const shown = ROUTES.find((r) => r.id === shownAs(route.id, page))!;
     await page.goto(concrete(route.path));
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(TITLES[route.id]!);
-    expect(new URL(page.url()).pathname).toBe(concrete(route.path));
+    // 640 px 以上では、文書を指さない R22 はサイドバーに一覧を出し、前の R17 で開いた会話をページに残す（docs/nd-factory/detail/side-documents.md）
+    const listed = route.id === "R22" && paneled(page.viewportSize()!);
+    // パネルの配置では、開いたままの承認待ちの詳細の見出しも並ぶ
+    await expect(page.getByRole("heading", { level: 1, name: TITLES[listed ? "R17" : shown.id]!, exact: true })).toBeVisible();
+    if (listed) await expect(page.getByRole("navigation", { name: "文書の一覧", exact: true })).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe(concrete(shown.path));
   }
 });
 
-test("画面マップに無い path は、履歴を置き換えて / へ移る", async ({ page }) => {
+test("ルートマップに無い path は、履歴を置き換えて / へ移る", async ({ page }) => {
   await page.goto(`${DUMMY}/me`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("設定");
   await page.goto(`${DUMMY}/nowhere`);
@@ -63,7 +78,7 @@ test("画面マップに無い path は、履歴を置き換えて / へ移る",
   expect(new URL(page.url()).pathname).toBe("/me");
 });
 
-// やめた画面の古い URL（web-routes.md の「やめるルート」）。ヘッダーのチームを、そのプロジェクトのチームに切り替える（#632）
+// やめたページの古い URL（web-routes.md の「やめるルート」）。ヘッダーのチームを、そのプロジェクトのチームに切り替える（#632）
 for (const path of ["", "/start", "/sprints/spr_01935b4e-7c2a-7d10-8f3e-00000000d001"]) {
   test(`プロジェクトのページの古い URL（/p/:projectId${path}）は、そのチームのセッションの一覧へ移る`, async ({ page }) => {
     await page.goto(`${DUMMY}/p/${PROJECT_A}${path}`);
@@ -75,7 +90,7 @@ for (const path of ["", "/start", "/sprints/spr_01935b4e-7c2a-7d10-8f3e-00000000
 }
 
 // ログインをつなぐ戻り先（#4）。サインインしていなければ、認可コードを交換せずに履歴から消してサインインを出す
-test("サインインしていない端末で /me/logins/return を開くと、認可コードを交換せずにサインインの画面を出す", async ({ page, baseURL }) => {
+test("サインインしていない端末で /me/logins/return を開くと、認可コードを交換せずにサインインのページを出す", async ({ page, baseURL }) => {
   const rec = await stubNetwork(page, { loginReady: true, finishLogin: false });
   await page.goto("/me/logins/return?code=a&state=b");
   await expect(page.getByRole("button", { name: "Google でサインイン" })).toBeVisible();
@@ -95,7 +110,7 @@ test("サインインした端末で、保存した流れの無い /me/logins/re
 });
 
 // サインアウトの専用の戻り先（#4）。途中のフラグが無ければ、認可コードを交換せずに捨て、検索の値を履歴から消してサインインを出す
-test("サインアウトの途中のフラグが無い端末で /signed-out を開くと、認可コードを交換せずにサインインの画面を出す", async ({ page, baseURL }) => {
+test("サインアウトの途中のフラグが無い端末で /signed-out を開くと、認可コードを交換せずにサインインのページを出す", async ({ page, baseURL }) => {
   const rec = await stubNetwork(page, { loginReady: true, finishLogin: false });
   await page.goto("/signed-out?code=a&state=b");
   await expect(page.getByRole("button", { name: "Google でサインイン" })).toBeVisible();

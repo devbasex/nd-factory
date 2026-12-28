@@ -3,7 +3,7 @@ import { type StateStore, UserManager } from "oidc-client-ts";
 
 const domainOf = (config: WebConfig) => config.authority.replace(/\/+$/, "");
 
-/** 前の版の画面が token を置いた sessionStorage の鍵（oidc-client-ts の WebStorageStateStore の既定の形） */
+/** 前の版のフロントが token を置いた sessionStorage の鍵（oidc-client-ts の WebStorageStateStore の既定の形） */
 export function legacyUserKey(config: WebConfig): string {
   return `oidc.user:${domainOf(config)}:${config.client_id}`;
 }

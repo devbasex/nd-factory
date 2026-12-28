@@ -1,0 +1,7 @@
+{
+  "term": "抽出条件",
+  "identifier": "filter",
+  "context": "execution",
+  "meaning": "チケットの管理先が Redmine のとき、どのチケットをプロジェクトの対象にするかを決める条件。主リポジトリの `.ndf/project.json` の `issues.redmine.filter` に置き、AI が Redmine を走査して決める",
+  "source": "docs/nd-factory/redmine-target.md"
+}

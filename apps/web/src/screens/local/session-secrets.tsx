@@ -7,7 +7,7 @@ import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { FormDialog } from "../../ui/form-dialog.tsx";
 
-// 始める・再開するセッションに渡すシークレットとクラウドの 1 時間の証明の一覧と選択（docs/nd-factory/detail/secrets.md の「始める画面」「渡し方」）。
+// 始める・再開するセッションに渡すシークレットとクラウドの 1 時間の証明の一覧と選択（docs/nd-factory/detail/secrets.md の「始めるとき」「渡し方」）。
 // 値は読めないので、名前と置き場だけを出す。選んだものは、シークレットの ID とクラウドの名前を 1 つの集合に持つ（ID は sec_ で始まり、名前と重ならない）
 
 type SecretRow = ListRow<"session_secrets.list">;
@@ -44,10 +44,10 @@ const readOffer = async (client: SecretsClient, place: Place): Promise<Offer> =>
 const hasChoices = ({ secrets, clouds }: Offer): boolean =>
   (secrets !== "unread" && secrets.some((s) => s.has_value && s.delivery === "ask")) || (clouds !== "unread" && clouds.some((c) => c.delivery === "ask"));
 
-/** 渡すシークレット。画面で「渡す」と出したものと、選んだもの */
+/** 渡すシークレット。フロントで「渡す」と出したものと、選んだもの */
 const givenSecrets = (secrets: ReadSecrets, asked: ReadonlySet<string>): SecretRow[] => (secrets === "unread" ? [] : secrets.filter((s) => s.has_value && (s.delivery === "always" || asked.has(s.secret_id))));
 
-/** 送る secret_ids と clouds。画面で「渡す」と出したものと、選んだもの。一覧を読めないか、当たるものが無ければ省き、サービスの既定（非公開のリポジトリの「いつも渡す」）に任せる */
+/** 送る secret_ids と clouds。フロントで「渡す」と出したものと、選んだもの。一覧を読めないか、当たるものが無ければ省き、サービスの既定（非公開のリポジトリの「いつも渡す」）に任せる */
 function offerValues({ secrets, clouds }: Offer, asked: ReadonlySet<string>): Values {
   return {
     ...(secrets === "unread" || secrets.length === 0 ? {} : { secret_ids: givenSecrets(secrets, asked).map((s) => s.secret_id) }),
@@ -58,33 +58,38 @@ function offerValues({ secrets, clouds }: Offer, asked: ReadonlySet<string>): Va
 /** 渡すシークレットに、そのクラウドの連携と同じ名前があるか。あれば、シークレットを優先して証明を渡さない */
 const preferredSecret = (cloud: CloudName, given: readonly Pick<SecretRow, "name">[]): boolean => given.some((s) => CLOUD_ENV_NAMES[cloud].includes(s.name));
 
+/** 選んだシークレットとクラウド。key は、選んだときのプロジェクトとリポジトリ */
+export type AskedSecrets = { readonly key: string; readonly ids: ReadonlySet<string> };
+
 type Choice = {
   /** まだ読んでいる */
   readonly reading: boolean;
   readonly values: Values;
+  readonly asked: AskedSecrets;
   readonly part: ReactNode;
 };
 
-/** 選んだプロジェクトとリポジトリに渡るシークレットとクラウドを読み、選ぶ欄を作る。cloudTokens は、選んだマシンの nd ランタイムが証明を受け取れるか */
-export function useSecretChoice(client: SecretsClient, projectId: string | undefined, repository: string, online: boolean, cloudTokens = true): Choice {
+/** 選んだプロジェクトとリポジトリに渡るシークレットとクラウドを読み、選ぶ欄を作る。cloudTokens は、選んだマシンの nd ランタイムが証明を受け取れるか。initial は、同じプロジェクトとリポジトリで初めに選んでおくもの */
+export function useSecretChoice(client: SecretsClient, projectId: string | undefined, repository: string, online: boolean, cloudTokens = true, initial?: AskedSecrets): Choice {
   const key = projectId === undefined || repository === "" || !online ? "" : `${projectId} ${repository}`;
   const [read, setRead] = useState<{ key: string; offer: Offer }>({ key: "", offer: NOTHING });
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     if (key === "") return;
     let alive = true;
-    setAsked(new Set());
+    setAsked(initial?.key === key ? initial.ids : new Set());
     const [project_id = "", repo = ""] = key.split(" ");
     void readOffer(client, { project_id, repository: repo }).then((offer) => alive && setRead({ key, offer }));
     return () => {
       alive = false;
     };
-  }, [client, key]);
+  }, [client, key, initial]);
   const reading = key !== "" && read.key !== key;
   const offer = read.key === key ? read.offer : NOTHING;
   return {
     reading,
     values: offerValues(offer, asked),
+    asked: { key, ids: asked },
     part: (
       <>
         <SecretChoices secrets={offer.secrets} asked={asked} onAsk={setAsked} />
@@ -211,28 +216,31 @@ function useAlive(): { readonly current: boolean } {
   return alive;
 }
 
+/** 再開するセッション。secret_ids と clouds は、前に渡したもの */
+type ResumePlace = Place & { readonly consultation: object | null; readonly secret_ids?: readonly string[] | undefined; readonly clouds?: readonly CloudName[] | undefined };
 type Resume = {
   /** 渡るシークレットを読んでいる */
   readonly reading: boolean;
-  readonly press: (container: Place & { readonly consultation: object | null }) => void;
+  readonly press: (container: ResumePlace) => void;
   readonly dialog: ReactNode;
 };
 
-/** 再開の口。選ぶもの（「開始時に選んだ回だけ渡す」もの）があるときだけ、渡るものを出して選ばせる。無いか、どちらも渡さない相談なら、そのまま再開する */
+/** 再開の口。選ぶもの（「開始時に選んだ回だけ渡す」もの）があるときだけ、渡るものを出し、前に渡したものを選んだ状態で選ばせる。無いか、アカウントのシークレットがすべて渡り選ぶものの無いミッションのセッションなら、そのまま再開する */
 export function useResume(client: SecretsClient, send: (values: Values) => void): Resume {
   const { t } = useI18n();
   const [reading, setReading] = useState(false);
   const [asking, setAsking] = useState<Offer | null>(null);
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   const alive = useAlive();
-  const press = ({ consultation, ...place }: Place & { readonly consultation: object | null }) => {
+  const press = ({ consultation, secret_ids = [], clouds = [], ...place }: ResumePlace) => {
     if (consultation !== null) return send({});
     setReading(true);
     void readOffer(client, place).then((offer) => {
       if (!alive.current) return;
       setReading(false);
       if (!hasChoices(offer)) return send(offerValues(offer, new Set()));
-      setAsked(new Set());
+      // 一覧に無いか値の無いものは、残っていても offerValues が送らない
+      setAsked(new Set([...secret_ids, ...clouds]));
       setAsking(offer);
     });
   };
@@ -262,8 +270,8 @@ type Give = {
 /** 読めた一覧のうち、値があってまだ渡していないもの。読めなければ unread */
 const notGiven = (secrets: ReadSecrets, given: readonly string[]): ReadSecrets => (secrets === "unread" ? secrets : secrets.filter((s) => s.has_value && !given.includes(s.secret_id)));
 
-/** 動いているセッションへシークレットを後から渡す口（docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」の「画面」）。
- *  始める画面と同じ一覧を読み、まだ渡していないものを選ばせる。候補が 1 件なら選んでおく。「いつも渡す」も、ここでは選んだものだけを渡す */
+/** 動いているセッションへシークレットを後から渡す口（docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」の「フロント」）。
+ *  始めるページと同じ一覧を読み、まだ渡していないものを選ばせる。候補が 1 件なら選んでおく。「いつも渡す」も、ここでは選んだものだけを渡す */
 // restart は、後から渡したものが再開まで届かないセッションで、ダイアログから再起動を始める口（session-containers.md の「再起動」）
 export function useGive(client: SecretsClient, send: (secretIds: string[]) => void, restart?: () => void): Give {
   const { t } = useI18n();

@@ -1,0 +1,1 @@
+{ "table": "acme-test-db-saas", "logicalId": "DbSaasTable", "apiFnEnv": "SAAS_TABLE" }

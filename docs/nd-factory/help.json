@@ -1,0 +1,851 @@
+{
+  "version": 1,
+  "include": [
+    {
+      "paths": [
+        "docs/operations/*.md",
+        "docs/nd-factory/manual/*.md"
+      ],
+      "exclude": [
+        "docs/operations/browser-extension-store.md",
+        "docs/operations/ci-checks.md",
+        "docs/operations/editor-measurement.md",
+        "docs/operations/retire-accounts-table.md",
+        "docs/nd-factory/manual/local-environment.md",
+        "docs/nd-factory/manual/problem-report.md",
+        "docs/nd-factory/manual/terminal.md",
+        "docs/nd-factory/manual/verification-repositories.md"
+      ]
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "paths": [
+        "docs/ndf/manual/*.md"
+      ]
+    }
+  ],
+  "documents": [
+    {
+      "title": "セットアップマニュアル",
+      "summary": "サインインから、最初のセッションを始めるまで",
+      "section": "セットアップ",
+      "path": "docs/operations/setup-manual.md",
+      "covers": [
+        "apps/web/src/screens/setup/**",
+        "apps/web/src/screens/signin.tsx",
+        "apps/web/src/screens/team-create.tsx",
+        "apps/web/src/screens/me-machine-setup.tsx",
+        "apps/web/src/screens/me-ndf-auth-*",
+        "apps/web/src/screens/project-new*.tsx",
+        "apps/web/src/screens/local/new-session-dialog.tsx"
+      ]
+    },
+    {
+      "title": "手元の Chrome をつなぐ",
+      "summary": "拡張機能を入れ、AI に自分の Chrome を操作させる",
+      "section": "セットアップ",
+      "path": "docs/operations/browser-extension.md",
+      "covers": [
+        "apps/browser-extension/src/**",
+        "apps/web/src/screens/local/browser-*",
+        "apps/web/src/screens/me-local-browsers.tsx",
+        "apps/web/src/screens/shared/browser-install-guide.tsx"
+      ]
+    },
+    {
+      "title": "NDF を入れる・新しくする・前に戻す",
+      "summary": "自分のパソコンに NDF を入れ、バージョンを上げ、困ったら前に戻す",
+      "section": "セットアップ",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/install-and-update.md",
+      "covers": [
+        ".claude-plugin/marketplace.json",
+        "plugins/ndf/bin/**",
+        "plugins/ndf/skills/install-wrapper/**"
+      ]
+    },
+    {
+      "title": "開発の流れ",
+      "summary": "頼んでから届くまでに何が起き、自分は何をするか",
+      "section": "使い方",
+      "path": "docs/operations/development-flow.md",
+      "covers": [
+        "apps/web/src/screens/approvals.tsx",
+        "apps/web/src/screens/approval-detail.tsx",
+        "apps/web/src/screens/waiting-*.tsx",
+        "apps/web/src/screens/local/approval-panel.tsx",
+        "apps/web/src/screens/local/queue-*",
+        "apps/web/src/screens/local/run-detail.tsx",
+        "apps/web/src/screens/shared/*material.tsx"
+      ]
+    },
+    {
+      "title": "作り始める前の承認に答える",
+      "summary": "「この内容で作ってよいか」の質問を読み、承認する・直してもらう・やめるを選ぶ",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/requirement-approval.md",
+      "covers": [
+        "plugins/ndf/contracts/workflow/run/requirement_*",
+        "plugins/ndf/src/ndf/core/requirements_*.py",
+        "plugins/ndf/src/ndf/domains/run/requirement_*.py"
+      ]
+    },
+    {
+      "title": "設計の承認に答える",
+      "summary": "先に作った設計の資料や見本を見て答え、承認した後に何が起きるかを確かめる",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/design-approval.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/design_gate.py",
+        "plugins/ndf/src/ndf/domains/run/design_only.py",
+        "plugins/ndf/src/ndf/domains/run/design_rows.py"
+      ]
+    },
+    {
+      "title": "設計の資料や見本を、先に作って見せてもらうかを決める",
+      "summary": "作り始める前に設計や見本を見たいか、待たずに作ってほしいかを、Issue に 1 行で書く",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/design-first-choice.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/design_first.py",
+        "plugins/ndf/src/ndf/domains/run/design_judge.py",
+        "plugins/ndf/src/ndf/domains/run/design_ahead.py"
+      ]
+    },
+    {
+      "title": "設計を先に見て決める設定を変える",
+      "summary": "作り始める前に設計や見本を見て決める形を、プロジェクト全体でやめる・元に戻す",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/design-first-setting.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/design_gate.py",
+        "plugins/ndf/src/ndf/domains/run/design_move.py",
+        "plugins/ndf/src/ndf/domains/queue/design_moves.py"
+      ]
+    },
+    {
+      "title": "承認した Issue を分けて作る",
+      "summary": "分けた Issue の番号を元の Issue に書き、同じ質問に答え直さずに作り始めてもらう",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/split-issue.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/inherited_approval.py",
+        "plugins/ndf/src/ndf/domains/run/split.py"
+      ]
+    },
+    {
+      "title": "できたゲームを遊んで、思ったとおりかを答える",
+      "summary": "キッズモードで作ったゲームを開いて遊び、完成させるか、作り直してもらうかを答える",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/play-check.md",
+      "covers": [
+        "plugins/ndf/contracts/workflow/run/game.json",
+        "plugins/ndf/src/ndf/domains/ask/play.py",
+        "plugins/ndf/src/ndf/domains/run/play.py"
+      ]
+    },
+    {
+      "title": "学ぶ問いに答える",
+      "summary": "ビギナーモードで AI が残す、答えても答えなくてもよい質問を探し、読んで答える",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/learning-question.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/ask/learn.py"
+      ]
+    },
+    {
+      "title": "Slack の内容を AI に読んでもらう",
+      "summary": "Slack を読むことを AI に許可し、会話を探して読んでもらう",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/slack-reading.md",
+      "covers": [
+        "plugins/ndf/skills/url-login/**"
+      ]
+    },
+    {
+      "title": "質問が出たら Slack に知らせる",
+      "summary": "AI が答えを待っているときに Slack へ知らせを届け、届かない原因を確かめ、止める",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/slack-notice.md",
+      "covers": [
+        "plugins/ndf/src/ndf/adapters/notify.py"
+      ]
+    },
+    {
+      "title": "会話で AI に頼む・止める・長く続けるマニュアル",
+      "summary": "文・画像・直してほしい所を送り、声で入力し、応答を止め、会話の上限を延ばす",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/conversation.md",
+      "covers": [
+        "apps/web/src/screens/local/message-composer.tsx",
+        "apps/web/src/screens/local/image-attachments.tsx",
+        "apps/web/src/screens/local/attached-*",
+        "apps/web/src/screens/local/voice-input*",
+        "apps/web/src/screens/local/response-stop.ts",
+        "apps/web/src/screens/local/context-extension.tsx",
+        "apps/web/src/screens/local/safety-card.tsx",
+        "apps/web/src/screens/local/talk-speaker.tsx",
+        "apps/web/src/ui/role-icon.tsx"
+      ]
+    },
+    {
+      "title": "セッションを始める・止める・続けるマニュアル",
+      "summary": "セッションを始め、止め、続きから再開し、別の PC で続け、前のものを探す",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/sessions.md",
+      "covers": [
+        "apps/web/src/screens/local/new-session-dialog.tsx",
+        "apps/web/src/screens/local/session-start.tsx",
+        "apps/web/src/screens/local/session-control.tsx",
+        "apps/web/src/screens/local/session-move*",
+        "apps/web/src/screens/local/past-*"
+      ]
+    },
+    {
+      "title": "「承認待ち・問い合わせ」に答えるマニュアル",
+      "summary": "AI が答えを待っているものを選んで答え、直してほしいことを返し、通知を受け取る",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/approvals.md",
+      "covers": [
+        "apps/web/src/screens/approvals.tsx",
+        "apps/web/src/screens/waiting-list.tsx",
+        "apps/web/src/screens/waiting-detail.tsx",
+        "apps/web/src/screens/me-notifications.tsx"
+      ]
+    },
+    {
+      "title": "仕事の進捗を見る・頼む・順番を変えるマニュアル",
+      "summary": "仕事がどこまで進んだかと待つ理由を読み、Issue を頼み、進める順番を変える",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/progress.md",
+      "covers": [
+        "apps/web/src/screens/local/queue-panel.tsx",
+        "apps/web/src/screens/local/queue-card.tsx",
+        "apps/web/src/screens/local/queue-notes.tsx",
+        "apps/web/src/screens/local/queue-view.ts",
+        "apps/web/src/screens/local/queue-order.tsx",
+        "apps/web/src/screens/local/session-queue-panel.tsx"
+      ]
+    },
+    {
+      "title": "リポジトリのファイルを見る・探す・直す",
+      "summary": "仕事のファイルを、ブラウザーの中で開いて読み、直して保存し、会話と並べて見る",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/workspace.md",
+      "covers": [
+        "apps/web/src/screens/local/editor-*",
+        "apps/web/src/screens/local/side-files.tsx",
+        "apps/nd-runtime/src/editor*.ts",
+        "apps/web/src/screens/frame/panel-layout.tsx"
+      ]
+    },
+    {
+      "title": "プロジェクトの文書を読む",
+      "summary": "計画や設計などの文書を一覧から選んで読み、前の版や、反映する前の版も読む",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/documents.md",
+      "covers": [
+        "apps/web/src/screens/documents/document-ref.tsx",
+        "apps/web/src/screens/documents/document-list.tsx",
+        "apps/web/src/screens/documents/documents.tsx",
+        "apps/web/src/screens/documents/shared-documents.tsx",
+        "apps/web/src/screens/documents/side-documents.tsx",
+        "apps/web/src/ui/frame/frame-documents.tsx"
+      ]
+    },
+    {
+      "title": "ミッションモードで相談し、設定の案を確定するマニュアル",
+      "summary": "作るものの相談や設定の変更を AI に頼み、考えたことを残して続きから考える",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/mission.md",
+      "covers": [
+        "apps/web/src/screens/mission/mission-start.tsx",
+        "apps/web/src/screens/mission/material*",
+        "apps/web/src/screens/work/**",
+        "apps/web/src/screens/local/setting-plans.tsx"
+      ]
+    },
+    {
+      "title": "「シナリオ」の一覧から作業を始めるマニュアル",
+      "summary": "ミッションモードのセッションで、作るものの相談や設定の案内を一覧から選んで始める",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/scenarios.md",
+      "covers": [
+        "apps/web/src/screens/mission/mission-scenarios.tsx"
+      ]
+    },
+    {
+      "title": "会話から、新しく作るもののリポジトリとプロジェクトを用意するマニュアル",
+      "summary": "作るものの種類と名前を選び、非公開のリポジトリとプロジェクトを作って、開発を頼む",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/onboarding.md",
+      "covers": [
+        "apps/web/src/screens/local/setting-plans.tsx",
+        "apps/web/src/screens/local/plan-github.tsx",
+        "apps/web/src/screens/local/requirements-card.tsx",
+        "apps/nd-runtime/src/onboarding-*.ts",
+        "packages/contracts/src/onboarding.ts"
+      ]
+    },
+    {
+      "title": "会話からプロジェクトを追加し、最初のセッションを始めるマニュアル",
+      "summary": "質問に答えてチームとリポジトリを決め、カードでプロジェクトを作り、最初のセッションを始める",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/add-project.md",
+      "covers": [
+        "apps/web/src/screens/local/setting-plans.tsx",
+        "apps/web/src/screens/local/plan-github.tsx",
+        "packages/contracts/data/mission-scenarios/skills/add-project/SKILL.md"
+      ]
+    },
+    {
+      "title": "チームに人を招き、プロジェクトを整えるマニュアル",
+      "summary": "人を招き、GitHub とつなぎ、プロジェクトを作って、別のチームへ渡す",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/teams-and-projects.md",
+      "covers": [
+        "apps/web/src/screens/team.tsx",
+        "apps/web/src/screens/team-create.tsx",
+        "apps/web/src/screens/projects.tsx",
+        "apps/web/src/screens/project-new*.tsx",
+        "apps/web/src/screens/project-repositories.tsx",
+        "apps/web/src/screens/project-settings-state.ts",
+        "apps/web/src/screens/project-settings.tsx",
+        "apps/web/src/screens/project-transfer-row.tsx"
+      ]
+    },
+    {
+      "title": "サブのリポジトリの巡回を選ぶマニュアル",
+      "summary": "AI が自動で行う点検を、サブのリポジトリごとに止めるか、種類と頻度を決めて行わせる",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/sub-patrols.md",
+      "covers": [
+        "apps/web/src/screens/project-sub-patrols.tsx",
+        "apps/web/src/screens/project-sub-patrols-view.ts"
+      ]
+    },
+    {
+      "title": "「受け入れテスト」のカードのマニュアル",
+      "summary": "人にしかできない確認を「進捗」から選んで始め、結果を答える",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/acceptance-tests.md",
+      "covers": [
+        "apps/web/src/screens/local/acceptance-*"
+      ]
+    },
+    {
+      "title": "「進捗」の「開発の流れ」のカードのマニュアル",
+      "summary": "PR を出してからマージまでの時間と取り消した PR の数を、前の週と比べて読む",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/delivery-flow.md",
+      "covers": [
+        "apps/web/src/screens/local/delivery-flow.tsx",
+        "apps/nd-runtime/src/delivery-flow.ts"
+      ]
+    },
+    {
+      "title": "「自分のIssue / Ticket」のマニュアル",
+      "summary": "計画に入っていない自分の Issue とチケットを見つけ、計画に入れる",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/own-issues.md",
+      "covers": [
+        "apps/web/src/screens/local/own-issues.tsx",
+        "apps/web/src/screens/local/queue-adds.tsx",
+        "apps/nd-runtime/src/own-issues.ts",
+        "apps/nd-runtime/src/queue-adds.ts",
+        "apps/api/src/modules/local/own-issues.ts"
+      ]
+    },
+    {
+      "title": "Redmine のどのチケットを扱うかを決めるマニュアル",
+      "summary": "AI が Redmine を調べて決めた条件と件数を確かめ、合わなくなったら会話で決め直す",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/redmine-target.md",
+      "covers": [
+        "apps/nd-runtime/session/session.sh",
+        "packages/contracts/data/mission-scenarios/skills/setup/SKILL.md"
+      ]
+    },
+    {
+      "title": "シークレットとログインを管理するマニュアル",
+      "summary": "パスワードのような値を設定から登録し、GitHub・Claude・クラウドにログインする",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/secrets-and-logins.md",
+      "covers": [
+        "apps/web/src/screens/secret*.tsx",
+        "apps/web/src/screens/me-ndf-auth*",
+        "apps/web/src/screens/cloud-federation.tsx"
+      ]
+    },
+    {
+      "title": "プラグインを追加して、止める・削除するマニュアル",
+      "summary": "AI ができることを増やすプラグインを GitHub から追加し、使わないものを止める・削除する",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/plugins.md",
+      "covers": [
+        "apps/web/src/screens/me-plugin*.tsx"
+      ]
+    },
+    {
+      "title": "シークレットを登録して、接続を確認するマニュアル",
+      "summary": "会話の中のカードで外部のサービスの鍵を登録し、つながるかを確認する",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/secret-entry.md",
+      "covers": [
+        "apps/web/src/screens/local/secret-entry.tsx",
+        "apps/web/src/screens/local/secret-check.tsx",
+        "apps/nd-runtime/src/secret-check.ts"
+      ]
+    },
+    {
+      "title": "ndf-home が公開に変わったときのマニュアル",
+      "summary": "会話の上に出る知らせを読み、ndf-home を非公開に戻す",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/ndf-home-visibility.md",
+      "covers": [
+        "apps/web/src/screens/local/session-head.tsx"
+      ]
+    },
+    {
+      "title": "別のセッションへ送った指示を確かめる・取り下げる・閉じる",
+      "summary": "送った指示が渡ったかを確かめ、渡る前に取り下げ、渡せなかった表示を閉じる",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/session-messages.md",
+      "covers": [
+        "apps/web/src/screens/local/session-messages.tsx",
+        "apps/api/src/modules/local/session-messages.ts"
+      ]
+    },
+    {
+      "title": "消えた知らせを「システムメッセージの履歴」で見返すマニュアル",
+      "summary": "数秒で消えた知らせや閉じた知らせを読み返し、直っていない問題の対処へ進む",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/system-message-history.md",
+      "covers": [
+        "apps/web/src/screens/frame/message-history.tsx",
+        "apps/web/src/screens/frame/messages-button.tsx",
+        "apps/web/src/screens/frame/open-messages.ts"
+      ]
+    },
+    {
+      "title": "PC の登録・更新と、休ませる・終了する・切り離すの違い",
+      "summary": "PC にする操作を選んで手順へ進む。PC で命令を打って nd-factory を終了する",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/machines.md",
+      "covers": [
+        "apps/nd-runtime/src/pc-stops.ts",
+        "apps/web/src/screens/shared/machine-stop.tsx",
+        "apps/web/src/screens/shared/machine-detach.tsx",
+        "apps/web/src/screens/shared/connected-detach.tsx"
+      ]
+    },
+    {
+      "title": "PC を休ませる・終了する・戻す",
+      "summary": "自分の PC の仕事をまとめて止めるか、nd-factory を終了し、後で続きから再開する",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/pc-stop.md",
+      "covers": [
+        "apps/web/src/screens/shared/machine-stop.tsx",
+        "apps/web/src/screens/local/machine-rest.ts"
+      ]
+    },
+    {
+      "title": "ヘルプの使い方",
+      "summary": "使い方の文書をヘルプで開いて読み、元の会話へ戻る",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/help.md",
+      "covers": [
+        "apps/web/src/screens/help/**",
+        "apps/web/src/screens/frame/help-link.tsx"
+      ]
+    },
+    {
+      "title": "プロジェクトの始め方と、開発計画の進め方",
+      "summary": "リポジトリの用意から、多くの Issue を順に進めるまで",
+      "section": "開発の手順",
+      "path": "docs/operations/start-and-plan.md",
+      "covers": [
+        "apps/web/src/screens/project-*.tsx",
+        "apps/web/src/screens/ndf-settings*",
+        "apps/web/src/screens/local/queue-*",
+        "apps/web/src/screens/local/progress-pane.ts"
+      ]
+    },
+    {
+      "title": "仕事を頼んで、出来上がるまで見守る",
+      "summary": "仕事の進む順番、承認の答え方、止まったときにすること",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/plan-and-run.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/status.py",
+        "plugins/ndf/src/ndf/domains/queue/start_waits.py",
+        "plugins/ndf/src/ndf/domains/run/flow.py",
+        "plugins/ndf/src/ndf/domains/run/gate.py",
+        "plugins/ndf/src/ndf/domains/run/stops.py",
+        "plugins/ndf/skills/development-workflow/**"
+      ]
+    },
+    {
+      "title": "新しいバージョンを出す・一部だけ直してから出す",
+      "summary": "取り込みが済んだ変更を利用者に届けるように頼み、出す前に一部だけ直してもらう",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/new-version.md",
+      "covers": [
+        "plugins/ndf/skills/release/**",
+        "plugins/ndf/src/ndf/domains/queue/release_*.py",
+        "plugins/ndf/src/ndf/domains/run/release*.py"
+      ]
+    },
+    {
+      "title": "安定版を出す・急ぎの直しだけを先に出す",
+      "summary": "安定版と最新版を分けているプロジェクトで、安定版を出し、重い不具合の直しだけを待たずに届ける",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/stable-version.md",
+      "covers": [
+        "plugins/ndf/skills/release/references/release-workflow.md",
+        "plugins/ndf/src/ndf/domains/run/release_channel.py",
+        "plugins/ndf/src/ndf/domains/run/release_pinned.py"
+      ]
+    },
+    {
+      "title": "進み具合を見る",
+      "summary": "頼んだ仕事が進んでいるか、待っているか、自分の作業が要るかを見分ける",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/progress.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/status.py",
+        "plugins/ndf/src/ndf/domains/queue/patrol_times.py"
+      ]
+    },
+    {
+      "title": "進む順番を変える・ほかの Issue を待たせる",
+      "summary": "まとめて任せた Issue の順番を変え、1 件を待たせる",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/change-order.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/holds.py",
+        "plugins/ndf/src/ndf/domains/queue/instructions.py",
+        "plugins/ndf/src/ndf/domains/queue/queue_order.py"
+      ]
+    },
+    {
+      "title": "人にしかできない確認を、AI に途中まで進めてもらう",
+      "summary": "残っている確認を AI に始めてもらい、結果を自分で答える",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/acceptance-check.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/ask/**",
+        "plugins/ndf/src/ndf/domains/queue/acceptance*.py",
+        "plugins/ndf/src/ndf/domains/queue/verif*.py"
+      ]
+    },
+    {
+      "title": "自分のパソコンの中でアプリを動かして確かめる",
+      "summary": "作っている途中のアプリを AI に動かしてもらい、ブラウザーで確かめて止める",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/local-env.md",
+      "covers": [
+        "plugins/ndf/skills/local-env/**",
+        "plugins/ndf/src/ndf/domains/local_env/**"
+      ]
+    },
+    {
+      "title": "目的に合う Skill を選んで使う",
+      "summary": "したいことに合う Skill を選び、AI に頼む",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/skills.md",
+      "covers": [
+        "plugins/ndf/manifests/skills.json",
+        "plugins/ndf/skills/*/SKILL.md"
+      ]
+    },
+    {
+      "title": "NDF の設定を変える",
+      "summary": "段階・承認・通知を、プロジェクトに合わせて変える",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/settings.md",
+      "covers": [
+        "plugins/ndf/src/ndf/core/settings.py",
+        "plugins/ndf/src/ndf/domains/settings/**",
+        "plugins/ndf/src/ndf/adapters/notify.py"
+      ]
+    },
+    {
+      "title": "サブリポジトリの自動の点検を選ぶ",
+      "summary": "中心のプロジェクトを支える別のリポジトリで、自動の点検の種類と間隔を決める",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/sub-repository.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/sub_patrols.py",
+        "plugins/ndf/src/ndf/domains/queue/patrol_rules.py"
+      ]
+    },
+    {
+      "title": "うまくいかないときに、症状から直し方を探すマニュアル",
+      "summary": "会話が出ない、PC につながらない、ログインの期限が切れたときの直し方",
+      "section": "うまくいかないとき",
+      "path": "docs/nd-factory/manual/troubleshooting.md",
+      "covers": [
+        "apps/web/src/screens/local/machine-status.tsx",
+        "apps/web/src/screens/local/machine-notices.ts",
+        "apps/web/src/screens/waiting-detail.tsx",
+        "apps/web/src/screens/signin.tsx"
+      ]
+    },
+    {
+      "title": "開発コンテナの会話を出す・nd ランタイムを調べる",
+      "summary": "自分で作ったコンテナの会話と、常駐サービスの状態",
+      "section": "うまくいかないとき",
+      "path": "docs/operations/nd-runtime-setup.md",
+      "covers": [
+        "apps/nd-runtime/setup/**",
+        "apps/nd-runtime/src/setup.ts",
+        "apps/nd-runtime/src/install.ts",
+        "apps/nd-runtime/src/command.ts",
+        "apps/nd-runtime/src/status.ts",
+        "apps/nd-runtime/src/dev-container*.ts",
+        "apps/nd-runtime/src/runtime-update.ts",
+        "apps/web/src/screens/me-dev-containers.tsx",
+        "apps/web/src/screens/me-machine-removal.ts",
+        "apps/web/src/screens/me-machines.tsx"
+      ]
+    },
+    {
+      "title": "自分で作った起動の設定を直すマニュアル",
+      "summary": "「起動の設定を自分で管理しています」と出た PC で、設定を直して案内を消す",
+      "section": "うまくいかないとき",
+      "path": "docs/nd-factory/manual/own-startup-setting.md",
+      "covers": [
+        "apps/nd-runtime/src/own-service.ts",
+        "apps/web/src/screens/local/machine-notices.ts"
+      ]
+    },
+    {
+      "title": "セッションで Docker を使えないとき",
+      "summary": "出力の言葉から理由を見分け、PC の設定を直して、セッションの中で Docker を使えるようにする",
+      "section": "うまくいかないとき",
+      "path": "docs/nd-factory/manual/docker-sidecar.md",
+      "covers": [
+        "apps/nd-runtime/src/sidecar-ids.ts",
+        "apps/web/src/screens/local/docker-help.tsx"
+      ]
+    },
+    {
+      "title": "PC から nd-factory を取り除くマニュアル",
+      "summary": "残っている変更の残し方を選び、PC から nd-factory のものをすべて削除する",
+      "section": "うまくいかないとき",
+      "path": "docs/nd-factory/manual/detach-pc.md",
+      "covers": [
+        "apps/nd-runtime/src/detach*.ts"
+      ]
+    },
+    {
+      "title": "止まった仕事を続ける・自分で止める",
+      "summary": "止まった理由を調べて続きを進め、進んでいる仕事を自分で止めて後で再開する",
+      "section": "うまくいかないとき",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/stopped-work.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/stops.py",
+        "plugins/ndf/src/ndf/domains/run/stop.py",
+        "plugins/ndf/src/ndf/domains/queue/pause.py"
+      ]
+    },
+    {
+      "title": "切れたログイン・切れそうなログインをやり直す",
+      "summary": "AI の案内に沿って、NDF に登録した Claude のアカウントのログインをやり直す",
+      "section": "うまくいかないとき",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/account-relogin.md",
+      "covers": [
+        "plugins/ndf/skills/account-relogin/**",
+        "plugins/ndf/src/ndf/domains/hooks/guards/login.py",
+        "plugins/ndf/src/ndf/domains/relay/account_relogin.py",
+        "plugins/ndf/src/ndf/domains/relay/login_notice.py"
+      ]
+    },
+    {
+      "title": "設置の手順",
+      "summary": "自分の AWS に nd-factory を設置する",
+      "section": "設置と運用",
+      "path": "docs/operations/setup.md",
+      "covers": [
+        "infra/setup/**",
+        "infra/bin/app*.ts",
+        "infra/lib/app-stack.ts",
+        "infra/lib/app-bootstrap-template.ts",
+        "packages/contracts/data/exit-codes.json"
+      ]
+    },
+    {
+      "title": "設定のファイル",
+      "summary": "環境ごとに違う値の置き場と意味",
+      "section": "設置と運用",
+      "path": "docs/operations/settings.md",
+      "covers": [
+        "packages/contracts/src/settings.ts",
+        "infra/lib/settings-file.ts",
+        "infra/settings.example.json"
+      ]
+    },
+    {
+      "title": "IdP のクライアントと App の作り方",
+      "summary": "サインインと GitHub 連携に使うクライアントを作る",
+      "section": "設置と運用",
+      "path": "docs/operations/idp-and-apps.md",
+      "covers": [
+        "apps/api/src/modules/github-idp/**",
+        "apps/api/src/modules/connectors/**",
+        "infra/lib/connector-store.ts",
+        "packages/contracts/src/connectors.ts"
+      ]
+    },
+    {
+      "title": "反映のパイプライン",
+      "summary": "反映の段、失敗したとき、リリースの前の確認",
+      "section": "設置と運用",
+      "path": "docs/operations/pipeline-approval.md",
+      "covers": [
+        "infra/lib/pipeline-stack.ts",
+        "infra/lib/confirmation-stage.ts",
+        "infra/lib/deploy-*.ts",
+        "infra/lib/check-role.ts",
+        "infra/bin/data-loss-check.ts"
+      ]
+    },
+    {
+      "title": "SaaS オーナーの手順",
+      "summary": "運営する人の決まり方と、足し方・外し方",
+      "section": "設置と運用",
+      "path": "docs/operations/saas-owner.md",
+      "covers": [
+        "apps/api/src/modules/saas/**",
+        "apps/web/src/screens/admin/**"
+      ]
+    },
+    {
+      "title": "「機能の使われ方」のマニュアル",
+      "summary": "あまり使われていない機能を見つけ、直すか消すかを決める",
+      "section": "設置と運用",
+      "path": "docs/nd-factory/manual/feature-usage.md",
+      "covers": [
+        "apps/web/src/screens/admin/usage-item.tsx",
+        "apps/api/src/modules/saas/feature-usage.ts"
+      ]
+    },
+    {
+      "title": "秘密を回す手順",
+      "summary": "サービスが使う秘密を新しい値へ替える",
+      "section": "設置と運用",
+      "path": "docs/operations/rotate-secrets.md",
+      "covers": [
+        "infra/lib/secret-store.ts",
+        "infra/lib/response-key*.ts",
+        "apps/api/src/modules/oidc-signing/**",
+        "packages/contracts/src/secret-sources.ts"
+      ]
+    },
+    {
+      "title": "データを戻す手順",
+      "summary": "壊れたか、誤って消したデータを控えから戻す",
+      "section": "設置と運用",
+      "path": "docs/operations/restore-data.md",
+      "covers": [
+        "infra/lib/service-table.ts",
+        "packages/contracts/src/tables.ts"
+      ]
+    },
+    {
+      "title": "シークレットを控えから戻す手順",
+      "summary": "利用者のシークレットを誤って大量に消したときに戻す",
+      "section": "設置と運用",
+      "path": "docs/operations/restore-secrets.md",
+      "covers": [
+        "infra/bin/secret-store-restore.ts",
+        "infra/lib/secret-store-restore.ts"
+      ]
+    },
+    {
+      "title": "nd-factory を nd-factory で開発する",
+      "summary": "このリポジトリの Issue を流すときの役割と始め方",
+      "section": "nd-factory と NDF を直す",
+      "path": "docs/operations/develop-with-nd-factory.md",
+      "covers": [
+        ".ndf/*.json",
+        ".github/workflows/**",
+        "package.json"
+      ]
+    },
+    {
+      "title": "「開発者モード」を切り替えるマニュアル",
+      "summary": "プロジェクトごとに入れる・切る操作と、切り替えた記録・AI が行った操作の確かめ方",
+      "section": "nd-factory と NDF を直す",
+      "path": "docs/nd-factory/manual/saas-admin.md",
+      "covers": [
+        "apps/web/src/screens/admin/admin.tsx",
+        "apps/api/src/modules/saas/developer-mode*.ts"
+      ]
+    },
+    {
+      "title": "プラグイン開発ガイド",
+      "summary": "Skill とプラグインを足す・直す・検証する",
+      "section": "nd-factory と NDF を直す",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/plugin-development-guide.md",
+      "covers": [
+        ".claude-plugin/marketplace.json",
+        "plugins/ndf/manifests/**",
+        "plugins/ndf/.claude-plugin/plugin.json",
+        "plugins/ndf/.codex-plugin/plugin.json",
+        "scripts/*.sh",
+        "scripts/check-*.py"
+      ]
+    },
+    {
+      "title": "版とリリース",
+      "summary": "NDF のバージョンの付け方と、正式版の出し方",
+      "section": "nd-factory と NDF を直す",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/versioning-and-distribution.md",
+      "covers": [
+        ".claude-plugin/marketplace.json",
+        ".github/workflows/release-cd.yml",
+        ".github/workflows/ndf-release-reusable.yml",
+        "plugins/ndf/src/ndf/domains/release/**"
+      ]
+    },
+    {
+      "title": "Claude Code の公式の文書",
+      "summary": "Claude Code の使い方と設定",
+      "section": "外部の資料",
+      "external": true,
+      "url": "https://code.claude.com/docs"
+    },
+    {
+      "title": "GitHub の公式の文書",
+      "summary": "リポジトリ・Issue・Pull Request の使い方",
+      "section": "外部の資料",
+      "external": true,
+      "url": "https://docs.github.com/"
+    }
+  ]
+}

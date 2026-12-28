@@ -1,6 +1,7 @@
+import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import type { BodyFaultReason } from "@nd-factory/contracts/request-body";
-import type { AuditSetting } from "@nd-factory/contracts/rows/audit";
+import type { AuditBrowser, AuditContextExtension, AuditGithub, AuditPlugin, AuditSaasChange, AuditSetting } from "@nd-factory/contracts/rows/audit";
 import type { AuditChannel } from "../audit.ts";
 import type { AuthEndpoint, AuthSetup, Principal } from "../auth/authenticate.ts";
 import type { ConfirmationStage, ItemAuthz, ScopeReader } from "../authorize.ts";
@@ -28,10 +29,12 @@ export type RequestFault = { readonly status: 400; readonly reason: BodyFaultRea
 
 export type OperationCall = {
   readonly endpoint: CallEndpoint;
-  // 入口。人の token はフロント、委任の token は受け口 user で API・受け口 mcp で MCP
+  // 入口。人の token はフロント、委任の token とミッションの証明は受け口 user で API・受け口 mcp で MCP
   readonly channel: AuditChannel;
   readonly operation: string;
   readonly token: string | null;
+  // 手元の Chrome の拡張機能が付けた印の値（AGENT_CONNECTION_HEADER）。無ければ null
+  readonly agentConnection?: string | null;
   // MCP の tools/call で serveMcp が決めた主体だけが入れる。あれば dispatch は認証を繰り返さない
   readonly principal?: Principal;
   readonly items: readonly unknown[];
@@ -42,8 +45,9 @@ export type OperationCall = {
   readonly fault?: RequestFault;
 };
 
-// 要求全体の誤り（application/problem+json）。reason は REQUEST_REASONS のコードで、404・405 は持たない
-export type Problem = { readonly kind: "problem"; readonly status: number; readonly reason: string | null };
+// 要求全体の誤り（application/problem+json）。reason は REQUEST_REASONS のコードで、404・405 は持たない。
+// url は、ミッションの証明に閉じる操作を断ったときの、本人が押すページ
+export type Problem = { readonly kind: "problem"; readonly status: number; readonly reason: string | null; readonly url?: string };
 
 export type DispatchResult = { readonly kind: "items"; readonly items: readonly ItemResult[] } | Problem;
 
@@ -73,6 +77,8 @@ export type CheckRequester = {
 
 export type HandlerContext = {
   readonly principal: Principal;
+  // 要求の入口
+  readonly channel: AuditChannel;
   readonly authz: AllowedAuthz;
   readonly clock: Clock;
   readonly db: Db;
@@ -101,12 +107,24 @@ export type WriteConflict = { readonly result: ItemResult } | { readonly existin
 // result・writes・conflicts を読まず、状態の書き込み・要素の記録の行・冪等キーの済みの行を書かず、冪等キーのリースも解放しない
 // afterCommit は、書き込みが確定した後に 1 回だけ呼ぶ続きの仕事。失敗しても要素の結果を変えず、呼ばれないこともあるので、
 // ほかの契機（定期の処理など）が同じ所から続けられる仕事だけを置く。全部か無かの操作では呼ばない
-// auditSetting は、ndf設定のどのスコープのどのキーを変えたか（auditSettings は、1 つの要素で変えたすべて）。成功した要素の記録の行に残す
+// auditSetting は、ndf設定のどのスコープのどのキーを変えたか（auditSettings は、1 つの要素で変えたすべて）。成功した要素の記録の行に残す。
+// auditSaas は、SaaS 管理の変更（SaaS オーナーを足す・外す、フラグの値、開発者モード）。成功した要素の記録の行に残し、その行は区切り SAAS に置く
+// auditGithub は、本人が答えた GitHub への書き込みの宛先と答え（#1597）
+// auditBrowser は、手元の Chrome へつないだ・切ったときのオリジンと理由（#2261）
+// auditContextExtension は、会話の量の上限の延長の、どの待ちに何と答えたか（#2333）
+// auditPlugin は、足したか更新したプラグインのリポジトリ・パスと、前と後の SHA（#2968）
+// auditFeature は、専用の操作を持たない機能を使ったときの、フィーチャートグルの名前（docs/nd-factory/feature-usage.md）
 export type HandlerOutput = {
   readonly result: ItemResult;
   readonly writes: readonly TransactItem[];
   readonly auditSetting?: AuditSetting;
   readonly auditSettings?: readonly AuditSetting[];
+  readonly auditGithub?: AuditGithub;
+  readonly auditBrowser?: AuditBrowser;
+  readonly auditContextExtension?: AuditContextExtension;
+  readonly auditPlugin?: AuditPlugin;
+  readonly auditFeature?: FeatureFlagName;
+  readonly auditSaas?: readonly AuditSaasChange[];
   readonly conflicts?: readonly (WriteConflict | undefined)[];
   readonly createdUserId?: Id<"usr">;
   readonly unsettled?: true;
@@ -128,6 +146,8 @@ export type DispatchDeps = {
   readonly log: Logger;
   // 人の確定の段階。無ければ human とみなす（API の起点が環境変数 ND_CONFIRMATION_STAGE から決める）
   readonly confirmationStage?: ConfirmationStage;
+  // フロントのオリジン。ミッションの証明を断った答えに、本人が押すページの URL を付けるのに使う。無ければ URL を付けない
+  readonly webOrigin?: string | null;
 };
 
 // HTTP API（ペイロードの形式 2.0）の要求のうち、振り分けが読む所

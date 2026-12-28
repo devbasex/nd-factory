@@ -1,0 +1,6 @@
+{
+  "term": "カード",
+  "context": "platform",
+  "meaning": "パネルの中の、枠か線で囲んだ区切り。進捗のカード・会話の承認カードなど。ペインにもタブにもならず、別のペインへ動かせない（#2205）",
+  "source": "docs/nd-factory/panel-layout.md"
+}

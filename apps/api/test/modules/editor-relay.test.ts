@@ -11,7 +11,7 @@ import { fakeEditorStore as fakeStore } from "./editor-store-fake.ts";
 
 // 中継の Lambda（session-editor.md の「中継の運び方」「接続チケット」）。チケットの表は、同じ条件を持つ手元の偽で置き換える
 
-const EDITOR_ORIGIN = "https://EXAMPLE1.cloudfront.net";
+const APP_ORIGIN = "https://app.example.com";
 
 type World = {
   now: number;
@@ -41,7 +41,7 @@ async function world(): Promise<World> {
   };
   w.handler = createEditorRelayHandler({
     store: w.store,
-    editorOrigin: EDITOR_ORIGIN,
+    appOrigin: APP_ORIGIN,
     clock,
     log: createLogger({ request_id: "test", fn: "editor-relay-fn", endpoint: "editor-relay" }, (line) => w.logs.push(line)),
     connectionsFor: () => connections,
@@ -53,7 +53,7 @@ async function world(): Promise<World> {
 }
 
 const context = (routeKey: string, connectionId: string) => ({ routeKey, connectionId, domainName: "<api-id>.execute-api.<region>.amazonaws.com", stage: "acme-dev-ws" });
-const browserConnect = (ticket: string, connectionId = "browser-conn-1=", origin: string | null = EDITOR_ORIGIN): EditorRelayEvent => ({
+const browserConnect = (ticket: string, connectionId = "browser-conn-1=", origin: string | null = APP_ORIGIN): EditorRelayEvent => ({
   headers: { "Sec-WebSocket-Protocol": `${EDITOR_PROTOCOL}, ${EDITOR_TICKET_PROTOCOL_PREFIX}${ticket}`, ...(origin === null ? {} : { Origin: origin }) },
   requestContext: context("$connect", connectionId),
 });
@@ -117,8 +117,9 @@ describe("中継の $connect", () => {
     expect((await w.handler(browserConnect(w.tickets.tickets.browser))).statusCode).toBe(401);
   });
 
-  it("エディターのオリジンでない Origin・Origin の無いブラウザーではつながらず、チケットも使い終えない", async () => {
+  it("フロントのオリジンでない Origin（エディターのオリジンを含む）・Origin の無いブラウザーではつながらず、チケットも使い終えない", async () => {
     expect((await w.handler(browserConnect(w.tickets.tickets.browser, "x=", "https://evil.example.com"))).statusCode).toBe(403);
+    expect((await w.handler(browserConnect(w.tickets.tickets.browser, "x=", "https://editor.example.com"))).statusCode).toBe(403);
     expect((await w.handler(browserConnect(w.tickets.tickets.browser, "x=", null))).statusCode).toBe(403);
     expect((await w.handler(browserConnect(w.tickets.tickets.browser))).statusCode).toBe(200);
   });
@@ -128,7 +129,7 @@ describe("中継の $connect", () => {
     expect((await w.handler(runtimeConnect(w.tickets.tickets.browser))).statusCode).toBe(401);
     expect((await w.handler(runtimeConnect("unknown-ticket"))).statusCode).toBe(401);
     // nd ランタイムのヘッダーに Origin が付いていれば（ブラウザーから出せない形なので）断る
-    expect((await w.handler({ ...runtimeConnect(w.tickets.tickets.runtime), headers: { [EDITOR_TICKET_HEADER]: w.tickets.tickets.runtime, Origin: EDITOR_ORIGIN } })).statusCode).toBe(403);
+    expect((await w.handler({ ...runtimeConnect(w.tickets.tickets.runtime), headers: { [EDITOR_TICKET_HEADER]: w.tickets.tickets.runtime, Origin: APP_ORIGIN } })).statusCode).toBe(403);
   });
 });
 

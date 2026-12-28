@@ -9,7 +9,8 @@ import { openModal } from "./open-modal.ts";
 export type FormDialogProps = {
   open: boolean;
   title: string;
-  body: string;
+  // 題だけで足りるなら渡さない
+  body?: string;
   // 確定のボタンには操作の名前を書く（「OK」にしない）。確定するものの無い、読むだけのダイアログでは、onConfirm と一緒に渡さない
   confirmLabel?: string;
   // 元に戻せない操作なら真。確定のボタンを赤くする。確認の部品だけが渡す
@@ -24,19 +25,25 @@ export type FormDialogProps = {
   children?: ReactNode;
   // やめると確定のほかに並べる選択肢（見つけたものを開く、など）。やめるの前に置く
   actions?: ReactNode;
+  // 選ぶと元に戻せない選択肢。開いたときのフォーカスが当たらないよう、やめると確定の間に置く
+  riskyAction?: ReactNode;
 };
 
 // 開いたときにフォーカスする入力欄。チェックボックスとラジオは書く欄でないので含めない
 const FIELDS = 'input:not([type="checkbox"], [type="radio"]), select, textarea';
 
+const firstTarget = (dialog: HTMLElement) => dialog.querySelector<HTMLElement>(FIELDS) ?? dialog.querySelector<HTMLElement>("button");
+
 export function FormDialog(props: FormDialogProps) {
   return props.open ? <OpenDialog {...props} /> : null;
 }
 
-function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, confirmDisabled = false, onConfirm, onClose, children, actions }: FormDialogProps) {
+function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, confirmDisabled = false, onConfirm, onClose, children, actions, riskyAction }: FormDialogProps) {
   const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
+  // 開いたときに部品がフォーカスした要素。利用者が操作を始めたら null にし、その後はフォーカスを動かさない
+  const placed = useRef<HTMLElement | null>(null);
   useUnsaved(true);
 
   useEffect(() => {
@@ -44,11 +51,30 @@ function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, con
     if (!dialog) return;
     const previous = document.activeElement;
     openModal(dialog);
-    (dialog.querySelector<HTMLElement>(FIELDS) ?? dialog.querySelector<HTMLElement>("button"))?.focus();
+    placed.current = firstTarget(dialog);
+    placed.current?.focus();
     return () => {
       if (previous instanceof HTMLElement) previous.focus();
     };
   }, []);
+
+  // 開いた後に読み終えた欄が前に増えても（新しいセッションのプロジェクトの欄など）、操作を始める前なら最初の欄へフォーカスを合わせ直す
+  useEffect(() => {
+    const dialog = ref.current;
+    const from = placed.current;
+    if (!dialog || from === null) return;
+    // フォーカスしていた欄が消えると、フォーカスは body へ戻る
+    const active = document.activeElement;
+    if (active !== from && active !== document.body) return;
+    const first = firstTarget(dialog);
+    if (first === from) return;
+    placed.current = first;
+    first?.focus();
+  });
+
+  const onTouch = () => {
+    placed.current = null;
+  };
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
@@ -68,13 +94,14 @@ function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, con
   };
 
   return (
-    <dialog ref={ref} className="nd-dialog" role="dialog" aria-modal="true" aria-labelledby={heading} onKeyDown={onKeyDown}>
+    <dialog ref={ref} className="nd-dialog" role="dialog" aria-modal="true" aria-labelledby={heading} onKeyDownCapture={onTouch} onPointerDownCapture={onTouch} onInputCapture={onTouch} onKeyDown={onKeyDown}>
       <h2 id={heading}>{title}</h2>
-      <p>{body}</p>
+      {body === undefined ? null : <p>{body}</p>}
       {children}
       <div className="nd-dialog-actions">
         {actions}
         <Button onClick={onClose}>{closeLabel ?? t("common.cancel")}</Button>
+        {riskyAction}
         {onConfirm === undefined ? null : (
           <Button variant={danger ? "danger" : "primary"} disabled={confirmDisabled} onClick={onConfirm}>
             {confirmLabel}

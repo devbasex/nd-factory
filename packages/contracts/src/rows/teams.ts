@@ -9,6 +9,8 @@ import { emailLabel } from "./users.ts";
 // 利用者の ID を user_id の列に持つのは席の行だけにする（user-seats の索引に席の行だけが載る）
 
 export const seatRole = z.enum(["owner", "member"]);
+// 招待のメールアドレスの入力の形。正規形に加えて、メールアドレスの形（空白を含まず @ の両側と . がある）を照らす
+export const invitedEmail = emailLabel.regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
 
 // 料金プランの行の名前（data/plans.json の name と同じ形）
 export const planName = z.string().regex(/^[a-z][a-z0-9_]*$/);

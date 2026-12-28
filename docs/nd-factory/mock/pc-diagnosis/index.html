@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>つながらない PC の診断を渡すのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は ../ndf-home/index.html と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --onpri: light-dark(#fff, #262624); --ok: light-dark(#15803d, #4ade80); --warnbg: light-dark(#fff6da, #2f2812);
+  --danger: light-dark(#b91c1c, #f87171);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.7 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0 }
+h1 { font-size: 20px } h2 { font-size: 16px } h3 { font-size: 14px }
+small, .mute { color: var(--mute); font-size: 13px }
+button, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 6px 14px; cursor: pointer }
+button:disabled { opacity: .5; cursor: not-allowed }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+.danger { border-color: var(--danger); color: var(--danger); font-weight: 600 }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 14px; background: #2b2a27; color: #f9fafb; font-size: 12px }
+.tools label { display: flex; gap: 6px; align-items: center }
+.tools select { min-height: 30px; padding: 0 6px; color: var(--ink) }
+.mockop { border-style: dashed; font-size: 12px }
+main { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 14px }
+main[data-view=phone] { max-width: 390px }
+.card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
+.guide { background: var(--bg) }
+.acts { display: flex; flex-wrap: wrap; gap: 8px }
+.state { font-weight: 700 }
+.warnline { color: var(--danger) }
+.steps { list-style: none; padding: 0; display: grid; gap: 18px }
+.steps > li { display: grid; gap: 8px }
+.rows { list-style: none; padding: 0; display: grid; gap: 6px }
+.rows li { padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg) }
+.linkblock { display: inline-flex; align-items: center; min-height: 44px; color: var(--pri) }
+textarea { font: 12px/1.5 monospace; width: 100%; min-height: 96px; padding: 10px; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px }
+select { max-width: 100% }
+pre { margin: 0; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--side); border: 1px solid var(--line); border-radius: 8px; font-size: 12px }
+.term { background: #1f1e1d; color: #f2f0e8 }
+</style>
+</head>
+<body>
+<div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scene"><option value="list">1 「PC 別」の一覧</option><option value="guide">2 案内（受信が途絶えた PC）</option><option value="terminal">3 PC のターミナル</option><option value="pasted">4 貼り付けた</option><option value="code">5 番号だけを入れた</option><option value="broken">6 読めない貼り付け</option><option value="sent">7 渡した後の会話</option><option value="nosession">8 渡せるセッションが無い</option><option value="offline">9 フロントもオフライン</option><option value="old">10 診断の無い版の PC</option><option value="online">11 受信が続いている PC</option><option value="rested">12 休止中の PC</option></select></label>
+<label>PC の OS <select id="os"><option value="macos">macOS</option><option value="linux">Linux・WSL2</option><option value="unknown">分からない</option></select></label>
+<label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
+<label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<main id="main"></main>
+<script>
+const $ = (id) => document.getElementById(id);
+const query = new URLSearchParams(location.search);
+const main = $("main");
+const esc = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+
+// 打つコマンド。状態ディレクトリの場所が OS で違うので、OS ごとに 1 行ずつ持つ
+const COMMANDS = {
+  macos: '"$HOME/Library/Application Support/nd-runtime/bin/nd-runtime" diagnose',
+  linux: '"${XDG_STATE_HOME:-$HOME/.local/state}/nd-runtime/bin/nd-runtime" diagnose',
+};
+const BEGIN = "--- nd-factory PC の診断 ここから ---";
+const END = "--- nd-factory PC の診断 ここまで ---";
+const OUTPUT = `${BEGIN}
+原因: PC-11 端末キーで署名できません（この PC のキーは、本人が OS にログインしている間だけ使えます）
+直し方: この PC に、nd-factory をインストールした OS ユーザーでログインし（SSH は不可）、打ったコマンドの末尾の diagnose を restart に替えて実行します
+ほかに見つかったこと: なし
+調べた時刻: 2026-12-27T03:10:00Z
+常駐: 動いている（バージョン 0.60.0、起動 2026-12-26T21:02:11Z）
+最後に送ろうとした時刻: 2026-12-27T03:09:48Z
+最後に届いた時刻: 2026-12-26T20:58:03Z
+署名: 失敗（Secure Enclave、2026-12-27T03:09:48Z）
+登録: 使える
+サービスへの接続: 名前を引ける・つながる・応答がある
+時計のずれ: 1 秒
+直近のログ:
+  2026-12-26T21:02:11Z run_started version=0.60.0
+  2026-12-27T03:09:48Z run_error reason=signing_failed
+${END}`;
+// ターミナルからまとめて選んだときに混ざる、名前の入った行。フロントが落とす
+const PASTED = `taro@taro-macbook ~ % ${COMMANDS.macos}\n${OUTPUT}\ntaro@taro-macbook ~ %`;
+const CAUSES = { "PC-11": "端末キーで署名できません", "PC-21": "サービスの名前を引けません（ネットワークか DNS）" };
+const LEAD = "登録した PC からの受信が途絶えています。下は、その PC で本人が取った診断です。この PC には、ここから入れません。原因と、本人が PC で行う直し方を教えてください。";
+const SESSIONS = ["S5 acme/api ログインの不具合を直す（5 分前）", "S3 acme/web 一覧を速くする（昨日）"];
+const S = { text: "", to: 0 };
+
+// 貼り付けた文から渡す分だけを取り出す。範囲の印が無く、番号だけなら番号から作る
+function readPaste(text) {
+  const from = text.indexOf(BEGIN);
+  const to = text.indexOf(END);
+  if (from >= 0 && to > from) return text.slice(from, to + END.length);
+  const code = text.trim().toUpperCase();
+  return CAUSES[code] === undefined ? null : `原因の番号: ${code} ${CAUSES[code]}`;
+}
+
+const head = (state) => `<h1>所有PC: 仕事用の MacBook</h1><section class="card" aria-label="動作環境"><h2>動作環境</h2><p class="state" role="status">${state}</p>`;
+const OFFLINE = "○ オフライン ・ 最終受信 6 時間前";
+
+function commandStep() {
+  const os = $("os").value;
+  const picked = os === "unknown" ? S.os : os;
+  const pick = os === "unknown" ? `<div class="acts" role="group" aria-label="PC の OS">${[["macos", "macOS"], ["linux", "Linux・WSL2"]].map(([v, label]) => `<button data-os="${v}" aria-pressed="${picked === v}">${label}</button>`).join("")}</div>` : "";
+  return `<li><h3>1. この PC のターミナルで実行します</h3>
+    <p class="mute">電源とスリープを先に確認してください。コマンドは状態を読むだけで、PC の設定も動いている作業も変えません。</p>${pick}
+    ${picked === undefined ? "" : `<pre data-command>${esc(COMMANDS[picked])}</pre><div class="acts"><button data-copy>コマンドをコピー</button></div>`}</li>`;
+}
+function resultStep(scene) {
+  const read = readPaste(S.text);
+  const field = `<label for="paste">出力を貼り付けるか、「PC-11」のような原因の番号を入力します</label><textarea id="paste" spellcheck="false">${esc(S.text)}</textarea>`;
+  if (scene === "nosession") return `<li><h3>2. 出力の「直し方」のとおりに直します</h3><p>渡せるセッションがありません。原因と直し方は、出力の先頭の 2 行に出ます。</p></li>`;
+  const problem = S.text.trim() !== "" && read === null ? `<p role="alert" class="warnline">出力を読み取れません。「ここから」の行から「ここまで」の行までを貼り付けるか、原因の番号だけを入力してください</p>` : "";
+  const preview = read === null ? "" : `<p class="mute">渡すのは次の内容だけです。ほかに貼り付けた行は渡しません。</p><pre data-preview>${esc(read)}</pre>`;
+  const stop = scene === "offline" ? `<p class="mute">オンラインになると渡せます。急ぐときは、出力の「直し方」のとおりに直してください。</p>` : "";
+  return `<li><h3>2. 出力をセッションに渡します</h3><p class="mute">原因と直し方は、出力の先頭の 2 行にも出ます。それで直れば、渡す必要はありません。</p>${field}${problem}${preview}
+    <label for="to">渡すセッション</label><select id="to">${SESSIONS.map((s, i) => `<option value="${i}" ${i === S.to ? "selected" : ""}>${s}</option>`).join("")}</select>
+    ${stop}<div class="acts"><button class="pri" data-send ${read === null || scene === "offline" ? "disabled" : ""}>渡して原因を聞く</button></div></li>`;
+}
+const guide = (scene) => `${head(OFFLINE)}<p>この PC から 10 分以上、何も届いていません。</p>
+  <section class="card guide" data-part="pc-diagnosis" aria-label="つながらない理由を調べる"><h2>つながらない理由を調べる</h2><ol class="steps">${commandStep()}${resultStep(scene)}</ol></section></section>`;
+
+const VIEWS = {
+  list: () => `<h1>セッション</h1><p class="mute">PC 別</p>
+    <section class="card" data-row="offline"><h2>○ 仕事用の MacBook</h2><p>PC に接続できません（最終受信 6 時間前）。PC の Claude Code が止まったとは限りません</p><a class="linkblock" href="#" data-open>つながらない理由を調べる</a><ul class="rows"><li>S8 acme/docs 手順書を直す</li></ul></section>
+    <section class="card" data-row="online"><h2>● 自宅の Linux</h2><ul class="rows"><li>${SESSIONS[0]}</li><li>${SESSIONS[1]}</li></ul></section>`,
+  terminal: () => `<h1>PC のターミナル</h1><p class="mute">フロントではなく、PC で見えるもの。</p><pre class="term">% ${esc(COMMANDS.macos)}\n${esc(OUTPUT)}</pre><div class="acts"><button class="mockop" data-paste>（モック）全体をコピーして、フロントに貼り付ける</button></div>`,
+  sent: () => `<h1>${SESSIONS[S.to]}</h1><section class="card" aria-label="送ったメッセージ"><small>あなた</small><p>${LEAD}</p><pre>${esc(readPaste(S.text) ?? OUTPUT)}</pre></section>
+    <section class="card guide" aria-label="回答"><small>Claude（回答の例）</small><p>原因は、端末キーで署名できないことです。この PC のキーは、本人が OS にログインしている間だけ使えます。最後に届いたのは昨日の 20:58（UTC）で、その後の起動からすべて失敗しています。</p><p>PC に OS ユーザーでログインし、同じコマンドの末尾を <code>restart</code> に替えて実行してください。SSH だけで使う PC なら、キーをファイルに置く形で登録し直す必要があります。</p></section>`,
+  old: () => `${head(OFFLINE)}<p data-part="old-version">この PC の nd ランタイムのバージョン（0.41.0）では、診断のコマンドを使えません。PC で <code>nd-runtime status</code> を実行すると、理由と直し方が出ます。</p><p class="mute">この出力には PC のフォルダとコンテナの名前が入ります。セッションに渡すときは、消してから貼り付けてください。</p></section>`,
+  online: () => `${head("● オンライン ・ 最終受信 1 分前")}<p class="mute">nd ランタイム 0.60.0</p></section>`,
+  rested: () => `${head("■ 休止中（12:30 から）")}<div class="acts"><button class="pri">戻す</button></div></section>`,
+};
+const PRESET = { pasted: PASTED, code: "PC-21", broken: "原因: 端末キーで署名できま", sent: PASTED };
+
+function draw(keep = false) {
+  const scene = $("scene").value;
+  if (!keep) S.text = PRESET[scene] ?? "";
+  document.documentElement.dataset.color = $("color").value;
+  main.dataset.view = $("view").value;
+  main.innerHTML = (VIEWS[scene] ?? (() => guide(scene)))();
+}
+const go = (scene, keep = false) => { $("scene").value = scene; draw(keep); };
+for (const id of ["scene", "os", "view", "color"]) {
+  if (query.has(id)) $(id).value = query.get(id);
+  $(id).onchange = () => draw();
+}
+main.addEventListener("click", (event) => {
+  const on = (selector) => event.target.closest(selector);
+  if (on("a")) event.preventDefault();
+  if (on("[data-open]")) go("guide");
+  if (on("[data-os]")) { S.os = on("[data-os]").dataset.os; draw(true); }
+  if (on("[data-copy]")) { navigator.clipboard?.writeText(main.querySelector("[data-command]").textContent).catch(() => {}); on("[data-copy]").textContent = "コピーしました"; }
+  if (on("[data-paste]")) go("pasted");
+  if (on("[data-send]")) go("sent", true);
+});
+main.addEventListener("change", (event) => {
+  if (event.target.id === "to") S.to = Number(event.target.value);
+});
+main.addEventListener("input", (event) => {
+  if (event.target.id !== "paste") return;
+  S.text = event.target.value;
+  const at = event.target.selectionStart;
+  draw(true);
+  $("paste").focus();
+  $("paste").setSelectionRange(at, at);
+});
+draw();
+</script>
+</body>
+</html>

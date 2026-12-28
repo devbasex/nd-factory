@@ -1,7 +1,7 @@
-// オンボーディングのモックとシナリオの定義を確かめる。使い方: node check.mjs http://127.0.0.1:8000/onboarding/index.html [写しを書くディレクトリ]
+// オンボーディングのモックを確かめる。使い方: node check.mjs http://127.0.0.1:8000/docs/nd-factory/mock/onboarding/index.html [写しを書くディレクトリ]
 // 1 つでも外れれば終了コード 1 で終わる
 /* global URL, console, document, process */
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const { chromium } = createRequire(new URL("../../../../apps/web/package.json", import.meta.url))("@playwright/test");
@@ -39,25 +39,12 @@ const overflow = async (on, label) => {
   if (shots) await on.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.png`, fullPage: true });
 };
 
-// 1. シナリオの定義の形（設計書の「定義の決まり」）
-const VIEWPOINTS = ["gap", "conflict", "size", "failure", "quality", "operation", "security"];
-const dir = new URL("./scenarios/", import.meta.url);
-const scenarios = readdirSync(dir).map((file) => ({ file, ...JSON.parse(readFileSync(new URL(file, dir), "utf8")) }));
-for (const s of scenarios) {
-  const parts = s.requirements.map((r) => r.id);
-  const easy = s.questions.filter((q) => q.text.beginner);
-  const all = [...s.questions, ...s.probes];
-  check(`定義 ${s.id}: ファイルの名前が ID と同じ`, s.file === `${s.id}.json`);
-  check(`定義 ${s.id}: 要件の 4 つの見出しがある`, parts.join() === "what,usage,first,later");
-  check(`定義 ${s.id}: 問いは通常 6 問・ビギナー 4 問まで`, s.questions.length <= 6 && easy.length <= 4 && easy.length > 0);
-  check(`定義 ${s.id}: どの問いも、あるはずの要件の見出しを埋める`, s.questions.every((q) => parts.includes(q.fills)));
-  check(`定義 ${s.id}: どの問いにも選択肢が 2〜4 個ある`, all.every((q) => { const n = (q.options ?? q.example.options).length; return n >= 2 && n <= 4; }));
-  check(`定義 ${s.id}: どの問いにも短い項目名がある`, all.every((q) => q.topic.ja));
-  check(`定義 ${s.id}: ID が重ならない`, new Set(all.map((q) => q.id + ("fills" in q ? "" : "?"))).size === all.length);
-  check(`定義 ${s.id}: 観点が決まった種類で、作れる大きさかを必ず見る`, s.probes.every((p) => VIEWPOINTS.includes(p.viewpoint)) && s.probes.some((p) => p.viewpoint === "size"));
-}
+// 定義の形と決まりは packages/contracts/test/onboarding.test.ts が確かめる。ここでは、モックが同じ定義と上限で動くかを見る
+const data = new URL("../../../../packages/contracts/data/", import.meta.url);
+const scenarios = ["browser-game", "phone-game", "free"].map((id) => JSON.parse(readFileSync(new URL(`scenarios/${id}.json`, data), "utf8")));
+const limits = JSON.parse(readFileSync(new URL("onboarding-limits.json", data), "utf8"));
 
-// 2. どの幅・配色・モード・場面でも、横にはみ出さない。幅ごとに別のページで並べて見る
+// 1. どの幅・配色・モード・場面でも、横にはみ出さない。幅ごとに別のページで並べて見る
 await Promise.all([[360, 740], [768, 1024], [1280, 800]].map(async ([width, height]) => {
   const own = await newPage({ width, height });
   for (const color of ["light", "dark"]) {
@@ -71,8 +58,9 @@ await Promise.all([[360, 740], [768, 1024], [1280, 800]].map(async ([width, heig
   await own.close();
 }));
 
-// 3. どちらのモードでも、どのシナリオでも、選ぶだけで最後まで進める。問いは 1 回に 1 つで、数の上限を超えない
-for (const [mode, asks, probes] of [["standard", 6, 5], ["beginner", 4, 3]]) {
+// 2. どちらのモードでも、どのシナリオでも、選ぶだけで最後まで進める。問いは 1 回に 1 つで、数の上限を超えない
+for (const mode of ["standard", "beginner"]) {
+  const [asks, probes] = [limits.questions[mode], limits.probes[mode]];
   for (const s of scenarios) {
     await open(`mode=${mode}`);
     await page.locator(`[data-id=${s.id}]`).click();
@@ -93,7 +81,7 @@ for (const [mode, asks, probes] of [["standard", 6, 5], ["beginner", 4, 3]]) {
   }
 }
 
-// 4. 自分の言葉で答える・おまかせ・1 つ戻る・途中でまとめる
+// 3. 自分の言葉で答える・おまかせ・1 つ戻る・途中でまとめる
 await open("scene=ask");
 await page.locator("#other").fill("ねこが屋根を走る");
 await press("この答えで進む");
@@ -107,7 +95,7 @@ await press("ここまででまとめる");
 check("自分の言葉の答えが要件に入る", (await page.locator("[data-text=what]").inputValue()).includes("遊び: ねこが屋根を走る"));
 check("おまかせにしたことが「AI が決めたこと」に出る", (await card("要件の案").locator("details").innerText()).includes("主役と世界: 動物"));
 
-// 5. 要件を直して決める。直した文がそのまま Issue になる
+// 4. 要件を直して決める。直した文がそのまま Issue になる
 await open("scene=review");
 await page.locator("[data-part=first]").first().fill("直した範囲");
 await page.locator("[data-move=later]").nth(1).click();
@@ -122,7 +110,7 @@ await open("scene=review");
 while ((await page.locator("[data-del=first]").count()) > 0) await page.locator("[data-del=first]").first().click();
 check("最初に作る範囲が空なら始められない", await page.getByRole("button", { name: "作り始める" }).isDisabled());
 
-// 6. リポジトリは後回しにでき、作り始めるときに作る。モードは途中で替えても答えが残る
+// 5. リポジトリは後回しにでき、作り始めるときに作る。モードは途中で替えても答えが残る
 await open("");
 await page.locator("#wish").fill("作りたいもの <b>");
 await page.locator("[data-id=free]").click();

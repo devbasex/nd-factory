@@ -1,4 +1,5 @@
 import { IDEMPOTENCY_TTL_SECONDS } from "@nd-factory/contracts/operation";
+import { DIAGNOSIS_LOG_FIELDS as F } from "@nd-factory/contracts/server-diagnosis";
 import { createHash, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { AuthSetup, DelegationRecord, Principal } from "../src/auth/authenticate.ts";
@@ -9,6 +10,7 @@ import type { StoredRow } from "../src/db.ts";
 import { DISPATCH_REBUILD_LIMIT, DISPATCH_RESERVE_MS, DISPATCH_SUMMARY_MS, dispatch, readHttpCall, type DispatchDeps, type DispatchResult, type Handler, type HttpEvent, type OperationCall, type RequesterVerdict } from "../src/dispatch/dispatch.ts";
 import { IDEMPOTENCY_LEASE_MS, type ItemResult } from "../src/idempotency.ts";
 import { createLogger } from "../src/log.ts";
+import { addReadUnits, HEAVY_READ_UNITS } from "../src/read-meter.ts";
 import { DISPATCH_OPERATIONS, NOTE_INCARNATION, NOTE_KEY, noteHandlers, realOperation } from "./fixtures/dispatch.ts";
 import { projectsGet } from "./fixtures/operations.ts";
 import { leakedSecrets, SECRET_SAMPLES } from "./fixtures/secrets.ts";
@@ -105,7 +107,13 @@ function setup(opts: { handlers?: Record<string, Handler>; delegation?: Delegati
         if (opts.readerFail !== undefined) throw opts.readerFail;
         return record;
       },
+      async mission() {
+        return null;
+      },
       async machine() {
+        return null;
+      },
+      async connectedSession() {
         return null;
       },
     },
@@ -1614,13 +1622,38 @@ describe("dispatch: 要約の行", () => {
 });
 
 describe("dispatch: ログ", () => {
+  it("すべて済んだ要求は、終わりの 1 行だけを出す（#2710）", async () => {
+    const { deps, lines } = setup();
+    await dispatch(call("notes.get", [{ project_id: P_A }], viaToken(HUMAN_TOKEN)), deps);
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toMatchObject([{ msg: "要求を終えた", outcome: "ok" }]);
+  });
+
+  it("断った要素があれば、終わりの行の前に、断った数と理由を出す（#2710）", async () => {
+    const { deps, lines } = setup();
+    await dispatch(call("notes.get", [{ project_id: "prj_01890000-0000-7000-8000-0000000000ff" }]), deps);
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toMatchObject([{ msg: "認可を判定した", denied: 1, reasons: ["not_found"] }, { msg: "要求を終えた", outcome: "partial" }]);
+  });
+
   it("要求の終わりに 1 行を出し、要素の中身と token を出さない", async () => {
     const { deps, lines } = setup();
     await dispatch(call("notes.get", [{ project_id: P_A }], viaToken(DELEGATION_TOKEN, "api")), deps);
     const last = JSON.parse(lines.at(-1) ?? "{}");
-    expect(last).toMatchObject({ level: "info", msg: "要求を終えた", endpoint: "user", channel: "api", operation: "notes.get", items: 1, principal: "delegation", outcome: "ok", status: 200 });
+    expect(last).toMatchObject({ level: "info", msg: "要求を終えた", endpoint: "user", channel: "api", [F.operation]: "notes.get", [F.access]: "read", items: 1, principal: "delegation", [F.outcome]: "ok", [F.status]: 200, [F.readUnits]: expect.any(Number) });
     expect(lines.join("\n")).not.toContain(SECRET);
     expect(lines.join("\n")).not.toContain(P_A);
+  });
+
+  it.each([
+    ["ふつうの量なら info で", HEAVY_READ_UNITS - 1, { level: "info" }],
+    ["多すぎれば warn と印で", HEAVY_READ_UNITS, { level: "warn", heavy_read: true }],
+  ])("要求の終わりの行に、読んだ量を%s出す（#2123）", async (_name, units, expected) => {
+    const reading: Handler = async () => {
+      addReadUnits(units);
+      return { result: { ok: false, status: 404, reason: "not_found" }, writes: [] };
+    };
+    const { deps, lines } = setup({ handlers: withHandler("notes.get", reading) });
+    await dispatch(call("notes.get", [{ project_id: P_A }]), deps);
+    expect(JSON.parse(lines.at(-1) ?? "{}")).toMatchObject({ msg: "要求を終えた", operation: "notes.get", read_units: units, ...expected });
   });
 
   it("想定しない失敗の要求の終わりは error で、例外の名前と要求の ID を出す", async () => {

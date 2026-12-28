@@ -1,14 +1,14 @@
 import { READERS_MAX } from "@nd-factory/contracts/operations";
 import { type ReactNode, useMemo, useState } from "react";
-import { generatePath, Link } from "react-router";
+import { Link } from "react-router";
+import { githubSettingsPath } from "../../app/github-flow.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { routePath } from "../../routes/route-table.ts";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { type ReadSpec, type ScreenReadView, useScreenRead, valueOf } from "./read.ts";
 
-// チームが結んだ GitHub App の導入から、非公開リポジトリを 1 つ選ぶ欄。ndf-home のリポジトリ（R14）と共有文書の置き場（R9）が使う。
+// チームが結んだ GitHub App の導入から、非公開リポジトリを 1 つ選ぶ欄。ndf-home のリポジトリ（R14）と共有文書の置き場（R28）が使う。
 // private でないものは理由を添えて選べなくし、選んだら、決める前に GitHub で読める人の数を出す
 
 type Installation = ListRow<"github_installations.list">;
@@ -21,7 +21,7 @@ const External = ({ href, children }: { href: string; children: ReactNode }) => 
   </a>
 );
 
-type Reading = { client: RouteClient<"R9"> | RouteClient<"R14">; io: ScreenIo; teamId: string; returnTo: string };
+type Reading = { client: RouteClient<"R28"> | RouteClient<"R14">; io: ScreenIo; teamId: string; returnTo: string };
 // 用途ごとの文言の組
 type Words = { words: "screens.work" | "screens.sharedDocuments" };
 
@@ -69,23 +69,26 @@ type Props = Reading &
   Words & {
     // 名前の重ならない、選ぶ欄の名前
     name: string;
-    // もうプロジェクトに登録していて選べないリポジトリ
+    // もう登録していて選べないリポジトリ（共有文書ではプロジェクトのリポジトリ、ndf-home では今の ndf-home）
     registered?: readonly string[];
+    // 初めに選んでおくリポジトリ。一覧に無いか、選べなければ何も選ばない
+    initial?: string | null;
     // 選んだリポジトリを決めるボタン。読める人の数の後に出す
     children: (picked: string) => ReactNode;
   };
 
-export function PrivateRepositoryChoice({ words, name, registered = [], children, ...reading }: Props) {
+export function PrivateRepositoryChoice({ words, name, registered = [], initial = null, children, ...reading }: Props) {
   const { t } = useI18n();
   const read = useInstallations(reading);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
   if (read.kind === "loading") return <Loading />;
   if (read.kind === "error") return <ErrorNotice code={read.reason ?? "unavailable"} onRetry={read.reload} />;
   const usable = (valueOf(read) ?? []).filter((i) => i.state === "active");
   const isPrivate = new Set(usable.flatMap((i) => i.private_repositories));
   const taken = new Set(registered.map((repository) => repository.toLowerCase()));
   const repositories = [...new Set(usable.flatMap((i) => i.repositories))];
-  const blockOf = (repository: string) => (!isPrivate.has(repository) ? t(`${words}.notPrivate`) : taken.has(repository.toLowerCase()) ? t("screens.sharedDocuments.registered") : null);
+  const blockOf = (repository: string) => (!isPrivate.has(repository) ? t(`${words}.notPrivate`) : taken.has(repository.toLowerCase()) ? t(`${words}.taken`) : null);
+  const picked = chosen ?? (initial !== null && repositories.includes(initial) && blockOf(initial) === null ? initial : null);
   return (
     <>
       {repositories.length === 0 ? (
@@ -97,7 +100,7 @@ export function PrivateRepositoryChoice({ words, name, registered = [], children
             const block = blockOf(repository);
             return (
               <label key={repository}>
-                <input type="radio" name={name} value={repository} checked={picked === repository} disabled={block !== null} onChange={() => setPicked(repository)} />
+                <input type="radio" name={name} value={repository} checked={picked === repository} disabled={block !== null} onChange={() => setChosen(repository)} />
                 <span>
                   {repository}
                   {block === null ? null : <small className="nd-note"> {block}</small>}
@@ -112,12 +115,17 @@ export function PrivateRepositoryChoice({ words, name, registered = [], children
           {children(picked)}
         </Readers>
       )}
-      <p>
-        <Link to={`${generatePath(routePath("R9"), { teamId: reading.teamId })}?item=github`}>{t(repositories.length === 0 ? `${words}.connect` : `${words}.connectMore`)}</Link>
-      </p>
-      <p>
-        <External href={NEW_REPOSITORY}>{t(`${words}.new`)}</External>
-      </p>
+      {/* ndf-home の設定は、作成と接続の入口を自分で出す */}
+      {words === "screens.work" ? null : (
+        <>
+          <p>
+            <Link to={githubSettingsPath(reading.teamId, reading.returnTo)}>{t(repositories.length === 0 ? `${words}.connect` : `${words}.connectMore`)}</Link>
+          </p>
+          <p>
+            <External href={NEW_REPOSITORY}>{t(`${words}.new`)}</External>
+          </p>
+        </>
+      )}
     </>
   );
 }

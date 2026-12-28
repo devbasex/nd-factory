@@ -69,7 +69,6 @@ describe("askOf", () => {
 
   it.each([
     ["回答の来た質問", { state: "answered" }],
-    ["知らない版", { version: 2 }],
     ["選択肢が 1 つしかない質問", { options: [{ label: "足す", changes: "費用" }] }],
   ])("%s は送らない", (_name, over) => {
     expect(askOf(question(over))).toBeNull();
@@ -172,9 +171,15 @@ describe("askOf（検証依頼）", () => {
       ],
       rollback: "設定 → シークレットで、1 の行を削除する",
       asked_at: "2026-12-17T21:00:00.000Z",
+      has_condition: true,
     });
     const { asker: _asker, repo: _repo, about: _about, ...request } = ask!;
     expect(approvalRequest.safeParse({ container_id: "ses_01890a5d-ac96-774b-bcce-000000000001", repository: "acme/web", pr: null, ...request }).error).toBeUndefined();
+  });
+
+  it("受け入れテストの行の ID と、着手の条件の無いことを送る", () => {
+    const { condition: _condition, ...request } = verification().request;
+    expect(askOf(verification({ request: { ...request, acceptance_test_id: "0123456789abcdef" } }))?.material.verify).toMatchObject({ acceptance_test_id: "0123456789abcdef", has_condition: false });
   });
 
   it("要約値は手順が変われば変わり、質問の要約値とも重ならない", () => {

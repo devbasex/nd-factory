@@ -193,6 +193,17 @@ describe("GitHub App の導入を結ぶ（#259）", () => {
     expect(await w.one(human(OWNER), "github_installations.link", { team_id: TEAM, state, installation_id: 1001, repository_ids: [2001], idempotency_key: w.key() })).toEqual(failure(409, "github_flow_invalid"));
   });
 
+  it("ミッションの証明でも結べる。流れは始めたミッションのセッションのもので、ほかのミッションのセッションと本人のログインからは続けられない", async () => {
+    const w = world();
+    const mission = (n: number): Principal => ({ kind: "mission", userId: OWNER, sessionId: `ses_${uuid(n)}` });
+    const { state } = (await w.one(mission(1), "github_installations.start", { team_id: TEAM, idempotency_key: w.key() })).item;
+    for (const other of [mission(2), human(OWNER)]) {
+      expect(await w.one(other, "github_installations.verify", { team_id: TEAM, state, code: "code-owner", idempotency_key: w.key() })).toEqual(failure(409, "github_flow_invalid"));
+    }
+    expect(await w.link(mission(1), "owner", [2001])).toMatchObject({ ok: true });
+    expect(await w.one(human(OWNER), "github_installations.list", { team_id: TEAM })).toMatchObject({ items: [{ repositories: ["acme/Web"] }] });
+  });
+
   it("戻りの URL の installation_id を書き換えても、本人から見えない導入と読めないリポジトリを結べない", async () => {
     const w = world();
     const { state } = (await w.one(human(SECOND_OWNER), "github_installations.start", { team_id: TEAM, idempotency_key: w.key() })).item;
@@ -315,6 +326,14 @@ describe("プロジェクトとリポジトリ（I1・I3）", () => {
     expect(await w.one(human(OWNER), "projects.list", {})).toEqual({ ok: true, items: [{ project_id: projectId, team_id: TEAM, name: "acme-web", shared_document_repository: null }], next_cursor: null });
   });
 
+  it("新しいプロジェクトの行に、廃した進行テーブルの DB の列を書かない（#3081）", async () => {
+    const w = world();
+    const projectId = await w.created();
+    const row = w.table.row("projects", { pk: `PROJECT#${projectId}`, sk: "PROJECT" })!;
+    expect(row).toMatchObject({ project_id: projectId, name: "acme-web" });
+    expect(Object.keys(row).filter((column) => column.startsWith("progress_db_"))).toEqual([]);
+  });
+
   it("リポジトリが非公開かは、確かめられたときだけ真で返す。見えない人と、登録していないリポジトリには 404 を返す", async () => {
     const w = world();
     const projectId = await w.created(["acme/repo-1"]);
@@ -381,6 +400,33 @@ describe("プロジェクトとリポジトリ（I1・I3）", () => {
     expect(await add(human(OWNER), ["acme/repo-1", "ACME/repo-1"])).toMatchObject({ items: [failure(409, "not_applied"), failure(409, "repository_already_added")] });
     expect(await add(delegation(OWNER, [projectId]), ["acme/repo-1", "acme/repo-2"])).toMatchObject({ items: [{ ok: true }, { ok: true }] });
     expect((await w.one(human(OWNER), "repositories.list", { project_id: projectId })).items).toHaveLength(3);
+  });
+
+  it("repositories.add: 文書の場所を添えると 1 回で入り、添えなければ既定になる。正しくない場所は断る（#2318）", async () => {
+    const w = world();
+    const projectId = await w.created();
+    const add = (extra: object) => w.one(human(OWNER), "repositories.add", { project_id: projectId, idempotency_key: w.key(), ...extra });
+    expect(await add({ github_repo: "acme/repo-1", doc_branch: "main", doc_paths: ["design", "docs/guide"] })).toMatchObject({ ok: true });
+    expect(await add({ github_repo: "acme/repo-2", doc_branch: null })).toMatchObject({ ok: true });
+    const rows = (await w.one(human(OWNER), "repositories.list", { project_id: projectId })).items;
+    expect(rows.find((r) => r["github_repo"] === "acme/repo-1")).toMatchObject({ doc_branch: "main", doc_paths: ["design", "docs/guide"] });
+    expect(rows.find((r) => r["github_repo"] === "acme/repo-2")).toMatchObject({ doc_branch: null, doc_paths: ["docs"] });
+    const item = OPERATIONS.find((o) => o.name === "repositories.add")!.item;
+    for (const doc_paths of [[], ["../secret"], ["/etc"]]) expect(item.safeParse({ project_id: projectId, github_repo: "acme/repo-3", idempotency_key: w.key(), doc_paths }).success).toBe(false);
+  });
+
+  it("足したリポジトリごとに、.ndf/ の用意を利用者の下に残す。断った要求では残さない", async () => {
+    const w = world();
+    const prepares = () => w.table.rows("local").map(({ pk, repository, project_id, prepare, state, machine_id }) => ({ pk, repository, project_id, prepare, state, machine_id }));
+    const projectId = await w.created(["acme/repo-1"]);
+    const row = (repository: string) => ({ pk: `USER#${OWNER}`, repository, project_id: projectId, prepare: true, state: "pending", machine_id: null });
+    expect(prepares()).toEqual(expect.arrayContaining([row("acme/Web"), row("acme/repo-1")]));
+    expect(prepares()).toHaveLength(2);
+    const add = (github_repo: string) => w.one(human(OWNER), "repositories.add", { project_id: projectId, github_repo, idempotency_key: w.key() });
+    expect(await add("acme/repo-2")).toMatchObject({ ok: true });
+    expect(prepares()).toContainEqual(row("acme/repo-2"));
+    expect(await add("acme/repo-2")).toMatchObject({ ok: false });
+    expect(prepares()).toHaveLength(3);
   });
 
   it("操作の上限いっぱいの要素でも 1 つのトランザクションに収まる", async () => {
@@ -516,6 +562,14 @@ describe("課題の読み取り（GraphQL）", () => {
     await a.github.openIssues(1001, "acme/Web", "next");
     expect(a.asked).toEqual([{ owner: "acme", name: "Web", after: null }, { owner: "acme", name: "Web", after: "next" }]);
     expect(a.gh.requests.filter((r) => r.endsWith("/access_tokens"))).toHaveLength(1);
+  });
+
+  it("担当者で絞るときだけ、GitHub へ絞りを渡す。null は担当者のいない課題（#2235）", async () => {
+    const a = app(() => Response.json({ data: { repository: { issues: { nodes: [], pageInfo: {} } } } }));
+    await a.github.openIssues(1001, "acme/Web", null, "acme-dev");
+    await a.github.openIssues(1001, "acme/Web", null, null);
+    await a.github.openIssues(1001, "acme/Web", null);
+    expect(a.asked.map((one) => one["filter"])).toEqual([{ assignee: "acme-dev" }, { assignee: null }, undefined]);
   });
 
   it("Pull Request の変更の量と、先頭のコミットの検査の結果を返す", async () => {

@@ -1,0 +1,33 @@
+{
+  "errors": {
+    "reason": {
+      "documents_unreadable": "The GitHub App cannot read this repository. A team owner needs to approve the app's Contents read permission on GitHub and install it on the repository",
+      "version_not_found": "The version to read was not found. Check the branch, tag, pull request, or commit, or \"Document location\" in the project settings",
+      "document_not_found": "This document was not found. It may have been moved or deleted",
+      "document_too_large": "This document is too large to open here",
+      "document_not_text": "This document cannot be read as text",
+      "repository_is_document_place": "This repository holds shared documents. It cannot be registered for another use",
+      "shared_document_place_unset": "No shared document repository has been set for this project yet",
+      "shared_document_deleted": "This document was deleted",
+      "diff_changed": "The diff has changed. Read the new diff before writing",
+      "diff_behind": "The documents on GitHub have moved past the base of the diff. Bring the changes in through the talk and read the new diff before writing",
+      "diff_incomplete": "Cannot write because the diff is not shown in full. Ask in the talk to split the changes",
+      "read_changed": "The text, destination, or visibility changed after you read it. Read it again and mark it again",
+      "publication_blocked": "It cannot be posted because it contains the name or URL of the ndf-home repository, or characters that look like a secret. Remove them and mark it again",
+      "visibility_changed": "The destination's visibility changed since you read it, so no issue was created. Check who can read it and try again",
+      "handover_blocked": "The text contains the ndf-home repository name, URL, a theme ID, a path, or text shaped like a secret, so it cannot be handed over. Remove it and try again",
+      "mvv_prerequisite_missing": "When asking for a policy revision, the other issues need the prerequisite line. Reopen the screen and try again",
+      "hand_failed": "Could not create the issues. Read the output, check your GitHub login and the destination permissions, and try again",
+      "hand_unknown": "Could not confirm whether the issues were created. To avoid duplicates, this is not retried automatically. Check the destination on GitHub"
+    }
+  },
+  "fields": {
+    "shared_document_places_update": {
+      "github_repo": {
+        "label": "Repository to use",
+        "required": "Choose a repository",
+        "invalid": "Choose the repository again"
+      }
+    }
+  }
+}

@@ -4,8 +4,10 @@ import { displayVersion } from "@nd-factory/contracts/version";
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { readOutdated, readSendTimes } from "./client.ts";
+import { DELETED_HINT } from "./deleted-machine.ts";
 import type { Io } from "./io.ts";
 import type { KeyStoreKind } from "./keystore.ts";
+import { readStopMark } from "./pc-stops.ts";
 import { acquireLock, readTextOrNull, lockOwnerAlive, readState, type RuntimeState, sleep, writeFileAtomic } from "./state.ts";
 
 // 手元の状態の確認（`status`）と、マシンの全体で送るのを止める操作（`pause`・`resume`）。
@@ -32,7 +34,7 @@ const pauseRecord = z.object({
   converted: z.array(z.string()),
 });
 export type PauseRecord = z.infer<typeof pauseRecord>;
-const pauseLog = z.array(pauseRecord);
+export const pauseLog = z.array(pauseRecord);
 
 export type PauseDeps = {
   nowMs?: () => number;
@@ -96,11 +98,11 @@ export async function pauseCommand(dir: string, io: Io, deps: PauseDeps = {}): P
   const now = deps.nowMs ?? systemClock.epochMs;
   try {
     if ((await readPausedAt(dir)) !== null) {
-      io.out("すでに一時停止しています");
+      io.out("すでに送信の一時停止をしています");
       return 0;
     }
   } catch (error) {
-    io.err(`一時停止中を示すファイルを読めません: ${reasonOf(error)}`);
+    io.err(`送信の一時停止を示すファイルを読めません: ${reasonOf(error)}`);
     return 1;
   }
   const at = now();
@@ -108,16 +110,16 @@ export async function pauseCommand(dir: string, io: Io, deps: PauseDeps = {}): P
     // 前の pause が印を置く前に落ちて、再開の時刻の無い記録が残っていれば、それを使う（記録を 2 つにしない）
     await updatePauseLog(dir, (records) => (records.some((r) => r.resumed_at === undefined) ? records : [...records, { paused_at: at, converted: [] }]), deps);
   } catch (error) {
-    io.err(`一時停止の記録を書けません: ${reasonOf(error)}`);
+    io.err(`送信の一時停止の記録を書けません: ${reasonOf(error)}`);
     return 1;
   }
   try {
     await writeFileAtomic(join(dir, PAUSED_FILE), `${new Date(at).toISOString()}\n`, 0o600);
   } catch (error) {
-    io.err(`一時停止中を示すファイルを書けません: ${reasonOf(error)}`);
+    io.err(`送信の一時停止を示すファイルを書けません: ${reasonOf(error)}`);
     return 1;
   }
-  io.out("一時停止しました。再開するまで会話を送りません（PC が動いていることだけを送ります）");
+  io.out("送信の一時停止をしました。再開するまで会話を送りません（PC が動いていることだけを送ります）");
   return 0;
 }
 
@@ -141,11 +143,11 @@ export async function resumeCommand(dir: string, io: Io, deps: PauseDeps = {}): 
       },
     );
   } catch (error) {
-    io.err(`一時停止の記録を読めません: ${reasonOf(error)}`);
+    io.err(`送信の一時停止の記録を読めません: ${reasonOf(error)}`);
     return 1;
   }
   if (pausedAt === null && !open) {
-    io.out("一時停止していません");
+    io.out("送信の一時停止をしていません");
     return 0;
   }
   const at = now();
@@ -161,16 +163,16 @@ export async function resumeCommand(dir: string, io: Io, deps: PauseDeps = {}): 
       { ...deps, malformed: [{ paused_at: 0, converted: [] }] },
     );
   } catch (error) {
-    io.err(`一時停止の記録を書けません: ${reasonOf(error)}`);
+    io.err(`送信の一時停止の記録を書けません: ${reasonOf(error)}`);
     return 1;
   }
   try {
     await rm(join(dir, PAUSED_FILE), { force: true });
   } catch (error) {
-    io.err(`一時停止中を示すファイルを消せません: ${reasonOf(error)}`);
+    io.err(`送信の一時停止を示すファイルを消せません: ${reasonOf(error)}`);
     return 1;
   }
-  io.out(malformed ? "再開しました。一時停止の記録が壊れていたので、これまでに書かれてまだ送っていない会話は送りません" : "再開しました。止めていた間に書かれた会話は送りません");
+  io.out(malformed ? "再開しました。送信の一時停止の記録が壊れていたので、これまでに書かれてまだ送っていない会話は送りません" : "再開しました。止めていた間に書かれた会話は送りません");
   return 0;
 }
 
@@ -218,6 +220,8 @@ export type RuntimeSnapshot = {
   version: string;
   pid: number;
   started_at: string;
+  /** 動いていた最後の時刻（1 分ごとと、止まるとき）。この項目ができる前の版が書いた写しには無い */
+  alive_at?: string;
   paused: boolean;
   /** 量の上限の待ち（429）。待っていなければ null */
   limited: { kind: "request_limit" | "storage_limit"; until: string } | null;
@@ -226,7 +230,7 @@ export type RuntimeSnapshot = {
   /** 端末キーで署名できなかった最後の失敗。要求が通ったら null。この項目ができる前の版が書いた写しには無い */
   signing_failed?: SigningFailure | null;
   sessions: SnapshotSession[];
-  /** 収集コンテナの状態（`running`・`not_running`・`docker_unavailable`・`not_used`） */
+  /** 収集コンテナの状態（`running`・`not_running`・`docker_unavailable`・`not_used`・`opening`） */
   collector: string;
   containers: SnapshotContainer[];
   log_dir: string;
@@ -245,7 +249,7 @@ export async function writeRuntimeStatus(dir: string, snapshot: RuntimeSnapshot)
   await writeFileAtomic(path, text, 0o600);
 }
 
-async function readRuntimeStatus(dir: string): Promise<RuntimeSnapshot | null> {
+export async function readRuntimeStatus(dir: string): Promise<RuntimeSnapshot | null> {
   try {
     const parsed: unknown = JSON.parse(await readFile(join(dir, RUNTIME_STATUS_FILE), "utf8"));
     return typeof parsed === "object" && parsed !== null ? (parsed as RuntimeSnapshot) : null;
@@ -348,6 +352,11 @@ async function statusReport(dir: string, state: RuntimeState & { machine_id: str
     runtime: { running, version: fromLive.version, started_at: fromLive.started_at, stopped: running ? null : (snapshot?.stopped ?? null) },
     send_declined: state.send_declined === true,
     paused: pause.paused,
+    // 休ませた印。読めなければ、休ませている側に倒して印の場所を出す
+    rest: await readStopMark(dir).then(
+      (mark) => (mark === null ? null : { kind: mark.kind, stopped_at: mark.stopped_at, phase: mark.phase, sessions: mark.sessions.length, left: mark.left }),
+      () => ({ unreadable: true as const }),
+    ),
     pause_log_unreadable: pause.unreadable,
     outdated: outdated === null ? null : { min_version: outdated },
     limited: fromLive.limited,
@@ -375,6 +384,14 @@ async function pauseState(dir: string): Promise<{ paused: { paused_at: string } 
  * 動いている run の写しから出す値。run が動いていなければ（null）、どれも無い値にする。量の上限は再開の時刻の前だけ出す。
  * 写しは形を照らさずに読むので、欠けた欄も無い値にする
  */
+/** status の「休ませる」の行 */
+function restLine(rest: { unreadable: true } | { kind: string; stopped_at: string; phase: string; sessions: number; left: string[] }): string {
+  if ("unreadable" in rest) return "休ませる: 止めた印を読めないので、休ませているとみなしています。戻すには start";
+  if (rest.phase === "starting") return `休ませる: 戻している途中（止めたセッション ${rest.sessions} 個を、サーバーに接続すると再開します）`;
+  const left = rest.left.length > 0 ? `・止まらなかったコンテナ ${rest.left.join(", ")}` : "";
+  return `${rest.kind === "quit" ? "終了する" : "休ませる"}: ${rest.phase === "stopped" ? (rest.kind === "quit" ? "終了しました" : "休止中") : "止めている途中"}（${rest.stopped_at} から。止めたセッション ${rest.sessions} 個${left}）。戻すには start`;
+}
+
 function liveFields(live: RuntimeSnapshot | null, nowMs: number) {
   const l: Partial<RuntimeSnapshot> = live ?? {};
   return {
@@ -394,8 +411,9 @@ function liveFields(live: RuntimeSnapshot | null, nowMs: number) {
 /** status の中身を人が読む行にして出す */
 function printStatus(report: StatusReport, io: Io): void {
   printRuntime(report, io);
-  io.out(report.paused === null ? "一時停止: していません" : `一時停止: 一時停止中（止めた時刻 ${report.paused.paused_at || "（不明）"}）。再開は resume`);
-  if (report.pause_log_unreadable !== null) io.out(`一時停止の記録を読めないので、送るのを止めています: ${report.pause_log_unreadable}（記録が壊れているときは resume で再開できます）`);
+  io.out(report.paused === null ? "送信の一時停止: していません" : `送信の一時停止: しています（止めた時刻 ${report.paused.paused_at || "（不明）"}）。再開は resume`);
+  if (report.rest !== null) io.out(restLine(report.rest));
+  if (report.pause_log_unreadable !== null) io.out(`送信の一時停止の記録を読めないので、送るのを止めています: ${report.pause_log_unreadable}（記録が壊れているときは resume で再開できます）`);
   if (report.send_declined) io.out("会話の送信: しない（register で「続けない」を選んでいます。送るには --yes を付けて register をもう一度実行してください）");
   if (report.outdated !== null) io.out(`更新: nd ランタイムを更新してください（必要なバージョン ${displayVersion(report.outdated.min_version)}）`);
   if (report.limited !== null) io.out(`量の上限: 送る量の上限で待っています（${report.limited.kind}、再開 ${report.limited.until}）`);
@@ -410,6 +428,7 @@ function printRuntime(report: StatusReport, io: Io): void {
   const r = report.registration;
   const { runtime } = report;
   io.out(`登録: PC ${r.machine_id}・接続先 ${r.api ?? "（なし）"}・PC の状態 ${r.machine_state ?? "（不明）"}・キーの保存先 ${r.key_storage ?? "（なし）"}`);
+  if (r.machine_state === "deleted") io.out(DELETED_HINT);
   if (runtime.running) {
     io.out(`常駐: 動いています（バージョン ${displayVersion(runtime.version ?? "（不明）")}${runtime.started_at === null ? "" : `、起動 ${runtime.started_at}`}）`);
     return;

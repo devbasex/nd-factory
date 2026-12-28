@@ -52,11 +52,21 @@ export type MarkdownViewProps = {
   // 同じ版の文書を開く URL
   documentTo: (path: string, hash: string) => string;
   origin?: string;
+  // リンクの行き先。無ければ、文書ビューアの決まり（links.ts）で決める
+  resolve?: (href: string) => DocumentLink | null;
+  // 画像の URL。無ければ画像を出さず、代わりの文とリンクを出す
+  imageUrl?: (src: string) => string | undefined;
   // 図を描く口。テストで差し替える
   renderer?: DiagramRenderer;
 };
 
-export function MarkdownView({ tree, open, documentTo, origin = window.location.origin, renderer }: MarkdownViewProps) {
+// 読み込めなければ（つながらない間など）代わりの文を出す
+function DocumentImage({ src, alt, fallback }: { src: string; alt: string; fallback: ReactNode }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? <>{fallback}</> : <img src={src} alt={alt} onError={() => setFailed(true)} />;
+}
+
+export function MarkdownView({ tree, open, documentTo, origin = window.location.origin, resolve, imageUrl, renderer }: MarkdownViewProps) {
   const { t } = useI18n();
   const { follow, dialog } = useExternalLink();
   const [own] = useState(createDiagramRenderer);
@@ -65,6 +75,7 @@ export function MarkdownView({ tree, open, documentTo, origin = window.location.
 
   // 見出しの目次の開け閉めや確認のダイアログで、文書の全体を作り直さない
   const content = useMemo(() => {
+    const linkOf = resolve ?? ((href: string) => resolveDocumentLink(href, open, origin));
     const anchor = (target: DocumentLink | null, children: ReactNode, rest: object = {}) => {
       switch (target?.kind) {
         case "anchor":
@@ -88,14 +99,16 @@ export function MarkdownView({ tree, open, documentTo, origin = window.location.
       passNode: true,
       components: {
         // 脚注の行き来は、戻り先の id と読み上げの名前を残す
-        a: ({ node: _node, href, children, target: _target, rel: _rel, ...rest }: Props<"a">) => (href === undefined ? <a {...rest}>{children}</a> : anchor(resolveDocumentLink(href, open, origin), children, rest)),
+        a: ({ node: _node, href, children, target: _target, rel: _rel, ...rest }: Props<"a">) => (href === undefined ? <a {...rest}>{children}</a> : anchor(linkOf(href), children, rest)),
         img: ({ alt, src }: Props<"img">) => {
-          const target = typeof src === "string" ? resolveDocumentLink(src, open, origin) : null;
-          return (
+          const target = typeof src === "string" ? linkOf(src) : null;
+          const instead = (
             <span className="nd-docs-image">
               {alt || t("screens.documents.image.none")} {anchor(target, t("screens.documents.image.open"))}
             </span>
           );
+          const url = typeof src === "string" ? imageUrl?.(src) : undefined;
+          return url === undefined ? instead : <DocumentImage src={url} alt={alt ?? ""} fallback={instead} />;
         },
         pre: ({ node, children }: Props<"pre">) => {
           const code = node?.children.find((child): child is Element => child.type === "element" && child.tagName === "code");
@@ -111,7 +124,7 @@ export function MarkdownView({ tree, open, documentTo, origin = window.location.
         ),
       },
     });
-  }, [tree, open, documentTo, origin, diagrams, t, follow]);
+  }, [tree, open, documentTo, origin, resolve, imageUrl, diagrams, t, follow]);
 
   return (
     <>

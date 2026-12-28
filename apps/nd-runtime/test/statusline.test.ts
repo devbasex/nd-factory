@@ -84,6 +84,22 @@ describe("statusline", () => {
     expect(parseLocalSessionStatus(status)).toEqual(status);
   });
 
+  it.each([
+    ["Redmine", { primary: "redmine", redmine: { url: "https://redmine.example.com/r/" } }, { kind: "redmine", url: "https://redmine.example.com/r" }],
+    ["URL の無い Redmine", { primary: "redmine" }, { kind: "redmine", url: null }],
+    ["形の外れた URL の Redmine", { primary: "redmine", redmine: { url: "javascript:alert(1)" } }, { kind: "redmine", url: null }],
+    ["GitHub", { primary: "github" }, undefined],
+    ["設定なし", null, undefined],
+  ])("リポジトリの根の設定から、チケットの管理先を書く（%s）。GitHub なら項目を付けない（#2359）", async (_name, issues, tracker) => {
+    const root = join(home, "app");
+    await mkdir(join(root, ".ndf"), { recursive: true });
+    if (issues !== null) await writeFile(join(root, ".ndf", "project.json"), JSON.stringify({ issues }));
+    await run(JSON.stringify(sample()), { git: { head: `${COMMIT}\nmain\n${root}\n`, remote: "https://github.com/acme/web.git\n" } });
+    const status = await written();
+    expect((status as { workspace: object }).workspace).toEqual({ repository: "acme/web", branch: "main", commit: COMMIT, ...(tracker === undefined ? {} : { tracker }) });
+    expect(parseLocalSessionStatus(status)).toEqual(status);
+  });
+
   it.each<[string, NodeJS.ProcessEnv]>([
     ["Bedrock", { CLAUDE_CODE_USE_BEDROCK: "1" }],
     ["Vertex AI", { CLAUDE_CODE_USE_VERTEX: "true" }],
@@ -176,6 +192,12 @@ describe("statusline", () => {
       expect(await calls()).toEqual([`relay context resolve ${home} 260000`]);
     });
 
+    it("上限を延ばした会話かを NDF が見分けられるよう、この会話の ID を渡す", async () => {
+      const env = await fakeNdf(`echo "$CLAUDE_CODE_SESSION_ID" > '${home}/asked-for'`);
+      await run(input(), { env });
+      expect((await readFile(join(home, "asked-for"), "utf8")).trim()).toBe(SESSION);
+    });
+
     it("控えが古くなると聞き直し、読めなければ前の値を残す", async () => {
       const env = await fakeNdf(answer(300_000, 400_000));
       const old = JSON.stringify({ tried_at: 0, value: { decide_from: 200_000, limit: 250_000 } });
@@ -233,7 +255,7 @@ describe("statusline", () => {
     expect(await readdir(sessions)).toEqual([]);
   });
 
-  it("80% からの注意と 95% からの警告も、画面と同じ言葉で出す", () => {
+  it("80% からの注意と 95% からの警告も、フロントと同じ言葉で出す", () => {
     expect(statusLineText({ schema: 1, context: { used_tokens: 320000, used_percentage: 80 }, rate_limits: { five_hour_used_percentage: 95.5, seven_day_used_percentage: 101 } })).toBe("コンテキスト 320k（注意） · 5 時間 95%（警告）");
   });
 });

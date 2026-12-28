@@ -1,7 +1,7 @@
-import { Template } from "aws-cdk-lib/assertions";
+import type { Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
-import { AppStack } from "../lib/app-stack.ts";
-import { BASE_SETTINGS, TEST_ENV, newApp, resources, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
+import { build } from "./app-stack/support.ts";
+import { BASE_SETTINGS, TEST_ENV, resources } from "./support.ts";
 
 // 行の版を上げるときの表の移しと版の数えの関数（docs/nd-factory/detail/database.md の「行の版を上げる」、#88）。
 // どちらも時間切れの前に自分を起こし直すので、実行のロールは自分の関数の ARN にだけ lambda:InvokeFunction を持つ
@@ -22,8 +22,7 @@ function arnText(resource: unknown): string {
 describe("AppStack の表の移しと版の数えの関数（#88）", () => {
   let template: Template;
   beforeAll(() => {
-    const stack = new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
-    template = Template.fromStack(stack);
+    template = build(BASE_SETTINGS).template;
   });
 
   // 関数の名前から、その実行のロールに付いた方針の文を引く
@@ -51,10 +50,20 @@ describe("AppStack の表の移しと版の数えの関数（#88）", () => {
     expect(own.map((r) => r.Properties?.["MaximumRetryAttempts"])).toEqual([0]);
   });
 
-  it("移しの関数は、記録の表（audit）の行を書けない", () => {
-    const puts = statementsOf("acme-test-row-migrate").filter((s) => list(s.Action).includes("dynamodb:PutItem"));
-    expect(puts).not.toEqual([]);
-    expect(JSON.stringify(puts.map((s) => s.Resource))).not.toContain("DbAudit");
+  // 導入の時の移行（最初の SaaS オーナー）の記録を足すため（#1751）。書き直しは migrate.ts が append_only で拒み、足す行は無いことを条件に書く
+  it("移しの関数は、記録の表（audit）へは PutItem だけを持ち、消す・更新することはできない", () => {
+    const onAudit = statementsOf("acme-test-row-migrate").filter((s) => JSON.stringify(s.Resource).includes("DbAudit"));
+    expect(onAudit.flatMap((s) => list(s.Action)).filter((a) => a !== "dynamodb:Scan" && a !== "dynamodb:GetItem")).toEqual(["dynamodb:PutItem"]);
+  });
+
+  it("導入の時の移行のスケジュールが、1 時間ごとに移しの関数だけを起こす（#2127）", () => {
+    const all = resources(template);
+    const schedule = Object.values(all).find((r) => r.Type === "AWS::Scheduler::Schedule" && r.Properties?.["Name"] === "acme-test-saas-migrate")?.Properties ?? {};
+    expect(schedule["ScheduleExpression"]).toBe("rate(1 hour)");
+    expect(schedule["State"]).toBe("ENABLED");
+    const target = schedule["Target"] as { Arn: { "Fn::GetAtt": [string, string] }; Input: string };
+    expect(all[target.Arn["Fn::GetAtt"][0]]?.Properties?.["FunctionName"]).toBe("acme-test-row-migrate");
+    expect(JSON.parse(target.Input)).toEqual({ scheduled: "saas" });
   });
 
   it("数えの関数は、表を読むだけで書けない", () => {

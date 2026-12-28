@@ -94,6 +94,12 @@ describe("auditItem", () => {
     expect(item.item?.["actor"]).toEqual({ kind: "delegation", user_id: USER, delegation_id: "dlg_01890a5d-ac96-774b-bcce-b302099a805c", mcp_client_name: "acme-mcp" });
   });
 
+  it("ミッションの証明の行は、利用者とミッションのセッションの ID を持ち、見られたプロジェクトが無ければ利用者の区切りへ置く", () => {
+    const sessionId = "ses_01890a5d-ac96-774b-bcce-b302099a805d";
+    const item = auditItem(entry({ channel: "api", projectId: null, actor: { principal: { kind: "mission", userId: USER, sessionId }, mcpClientName: null } }), projectsRename, clock);
+    expect(item.item).toMatchObject({ pk: `USER#${USER}`, actor: { kind: "mission", user_id: USER, session_id: sessionId } });
+  });
+
   // #150: 自由入力の名前に紛れた個人情報を記録に残さない
   it("委任のクライアントの名前がメールアドレスの形でも、記録の行に残らない", () => {
     const delegation: Principal = { kind: "delegation", userId: USER, delegationId: "dlg_01890a5d-ac96-774b-bcce-b302099a805c", scope: { projectIds: [PROJECT], operations: "run" }, clientName: "ops@example.com" };

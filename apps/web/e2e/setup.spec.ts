@@ -1,13 +1,13 @@
+import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json" with { type: "json" };
 import { expect, type Page, test } from "@playwright/test";
-import { signIn, stubNetwork } from "./support/network.ts";
+import { signIn, stubNetwork, USER_ID } from "./support/network.ts";
 import { CREATED_SESSION, firstSetupWorld, PROJECT, TEAM } from "./support/first-setup.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 
 // サインイン直後のセットアップ（#630・#1542）。最初の 1 人と招待された人の 2 つの道順を通し、途中で閉じて開き直すと続きから始まる。
 // 各ステップは R18 の中で済ませ、最初のセッションは 1 手で始める。サインインから最初のセッションまでのアクションの数は budget.spec.ts の F1 が数える。
-// 済んだかは今の状態から決めるので、作り物のサーバーの答えを変えて、設定の画面で済ませた分を表す
+// 済んだかは今の状態から決めるので、作り物のサーバーの答えを変えて、設定のページで済ませた分を表す
 
-const OWNER = { team_id: TEAM, name: "acme", my_role: "owner" };
 const MEMBER = { team_id: TEAM, name: "globex", my_role: "member" };
 const AUTHS = (machineId: unknown) => ({
   ok: true,
@@ -53,7 +53,7 @@ test("最初の 1 人は、6 つのステップを R18 の中で進め、終え�
   await serveLocal(page, world);
   await signIn(page, "/");
 
-  // 最初の画面からセットアップへ移る
+  // 最初のページからセットアップへ移る
   await expect(page).toHaveURL(/\/setup$/);
   await expect(page.getByRole("heading", { name: "nd-factory へようこそ" })).toBeVisible();
   await expect(page.locator("[data-setup-step]")).toHaveCount(6);
@@ -152,25 +152,63 @@ test("招待された人は、チームの作成と GitHub との接続を出さ
   await expect(page).not.toHaveURL(/\/setup$/);
 });
 
-test("途中で閉じて開き直すと、最初の画面から続きのステップが開く", async ({ page }) => {
-  const world = freshWorld([OWNER]);
-  world.replies["machines.list"] = listOf([world.machine]);
-  await serveLocal(page, world);
-  await signIn(page, "/");
-  await expect(page).toHaveURL(/\/setup$/);
-  await expect(step(page, "team")).toHaveAttribute("data-step-state", "done");
-  await expect(step(page, "machine")).toHaveAttribute("data-step-state", "done");
-  await expect(step(page, "auth")).toHaveAttribute("data-step-state", "open");
-  // 足りない認証の続けて許可を開き、開いてすぐ 1 件目を始める（#895・#1543）
-  await expect(step(page, "auth").getByRole("link", { name: "認証を設定する" })).toHaveAttribute("href", `/me?item=auth&machine=${String(world.machine["machine_id"])}&start=1`);
+// 「残りの設定を続ける」（#2189。docs/nd-factory/mission-scenarios.md の「セットアップからのつなぎ」）。トグル mission_scenarios が On のときだけ、終わりのページに出す
+const SOLO = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
+const WORK = "prj_01935b4e-7c2a-7d10-8f3e-00000000a102";
+const MISSION = "ses_01935b4e-7c2a-7d10-8f3e-00000000e431";
+const AT = "2026-01-02T23:59:00.000Z";
 
-  // 閉じて開き直す。保存した印でなく今の状態から、同じ続きが出る
-  await page.goto("about:blank");
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/setup$/);
-  await expect(step(page, "team")).toHaveAttribute("data-step-state", "done");
-  await expect(step(page, "machine")).toHaveAttribute("data-step-state", "done");
-  await expect(step(page, "auth")).toHaveAttribute("data-step-state", "open");
-  // GitHub App 連携・ndf-home の作成・NDF の認証・最初のセッション
-  await expect(entry(page)).toContainText("あと 4 ステップ");
+// セットアップを終えた、招待された人。home は ndf-home をつないであるか
+function finishedWorld({ on, home }: { on: boolean; home: boolean }): LocalWorld {
+  const world = freshWorld([MEMBER, ...(home ? [{ team_id: SOLO, name: "acme-dev", my_role: "member", solo: true }] : [])]);
+  Object.assign(world.replies, {
+    "users.get": { ok: true, item: { ...usersGetDoc.normal[0]!.item, user_id: USER_ID, work_project_id: home ? WORK : undefined } },
+    "machines.list": listOf([world.machine]),
+    "ndf_auths.get": AUTHS(world.machine["machine_id"]),
+    "projects.list": listOf(home ? [{ project_id: WORK, team_id: SOLO, name: "ndf-home", shared_document_repository: null }] : []),
+    "local_sessions.list": listOf([sessionRow()]),
+    "themes.list": listOf([]),
+    "local_inputs.list": listOf([]),
+    "feature_flags.get": { ok: true, item: { flags: [{ name: "mission_scenarios", on }] } },
+  });
+  return world;
+}
+const continuing = (page: Page) => page.locator('[data-part="setup-continue"]');
+const written = (world: LocalWorld) => world.calls.map((c) => c.name).filter((name) => /\.(create|update|delete|apply|revert)$/.test(name) && !name.startsWith("sessions."));
+
+test("終わりのページの「残りの設定を続ける」を 1 回押すと、ミッションのセッションの「シナリオ」に「設定を進める」の一覧が出る", async ({ page }) => {
+  const world = finishedWorld({ on: true, home: true });
+  const machine = String(world.machine["machine_id"]);
+  world.replies["consultations.create"] = () => {
+    // 準備が済み、会話ができたところまで進める
+    const container = { machine_id: machine, session_id: MISSION, project_id: WORK, repository: "acme/ndf-home", branch: `mission/${MISSION}`, name: "設定を進める", short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: { theme_id: "thm_01935b4e-7c2a-7d10-8f3e-00000000c431", web: false, mission: true, push: null }, state: "running", step: null, problem: null, unsaved: null, created_at: AT, updated_at: AT };
+    world.replies["session_containers.list"] = listOf([container]);
+    world.replies["local_sessions.list"] = listOf([sessionRow({ container_id: MISSION, place: { name: "ndf-home" }, place_state: "running", session_id: "claude-1" })]);
+    return { ok: true, item: { session_id: MISSION, state: "preparing" } };
+  };
+  await serveLocal(page, world);
+  await signIn(page, "/setup");
+
+  await expect(page.getByRole("heading", { name: "セットアップが完了しました" })).toBeVisible({ timeout: 10_000 });
+  const button = continuing(page).getByRole("button", { name: "残りの設定を続ける" });
+  await expect(button).toBeEnabled();
+  expect(await continuing(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  // 押すまで何も始めない
+  expect(written(world)).toEqual([]);
+  await button.click();
+
+  const list = page.locator('.nd-panel[data-panel="scenarios"]').getByRole("region", { name: "設定を進める" });
+  await expect(list.getByRole("button", { name: /初期設定/ })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".nd-composer textarea")).toHaveValue("");
+  // 始めるのはミッションのセッション 1 つだけで、会話への文も設定も送らない
+  expect(written(world)).toEqual(["consultations.create"]);
+  expect(world.calls.find((c) => c.name === "consultations.create")?.item).toMatchObject({ project_id: WORK, machine_id: machine });
+});
+
+test("ndf-home がまだ無ければ、終わりのページに ndf-home を作成して接続する案内を出す", async ({ page }) => {
+  const world = finishedWorld({ on: true, home: false });
+  await serveLocal(page, world);
+  await signIn(page, "/setup");
+  await expect(continuing(page).getByRole("link", { name: "ndf-home を接続" })).toBeVisible({ timeout: 10_000 });
+  await expect(continuing(page).getByRole("button", { name: "残りの設定を続ける" })).toHaveCount(0);
 });

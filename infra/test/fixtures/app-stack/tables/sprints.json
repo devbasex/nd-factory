@@ -1,0 +1,1 @@
+{ "table": "acme-test-db-sprints", "logicalId": "DbSprintsTable", "apiFnEnv": "SPRINTS_TABLE" }

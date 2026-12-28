@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>画面のモック（手元の閲覧）</title>
+<title>フロントのモック（手元の閲覧）</title>
 <style>
   :root { color-scheme: light dark; --bg:#eceae6; --fg:#1d1d1b; --muted:#6b6a66; --card:#fff; --line:#d4d1cb; --accent:#2d5bd7; }
   @media (prefers-color-scheme: dark) { :root { --bg:#1b1b1a; --fg:#ecebe8; --muted:#9b9a95; --card:#262624; --line:#3a3936; --accent:#7ea2ff; } }
@@ -34,10 +34,10 @@
 </head>
 <body>
 <header>
-  <h1 id="title">画面のモック</h1>
+  <h1 id="title">フロントのモック</h1>
   <nav id="pages" aria-label="ページ"></nav>
   <div class="tools">
-    <label title="印を付けると、並んだ画面の中でクリックやスクロールができる。外すと、ドラッグでキャンバス全体を動かせる"><input type="checkbox" id="interact"> 画面の中を操作する</label>
+    <label title="印を付けると、並んだページの中でクリックやスクロールができる。外すと、ドラッグでキャンバス全体を動かせる"><input type="checkbox" id="interact"> ページの中を操作する</label>
     <button type="button" id="fit">全体を見る</button>
     <button type="button" id="zoomout" aria-label="縮小">−</button>
     <span id="zoom">100%</span>
@@ -155,8 +155,8 @@ fetch(BASE + 'canvas.json').then(r => {
   return r.json();
 }).then(c => {
   canvas = c;
-  document.getElementById('title').textContent = c.title || '画面のモック';
-  document.title = (c.title || '画面のモック') + '（手元の閲覧）';
+  document.getElementById('title').textContent = c.title || 'フロントのモック';
+  document.title = (c.title || 'フロントのモック') + '（手元の閲覧）';
   const nav = document.getElementById('pages');
   for (const p of c.pages || []) {
     const b = document.createElement('button');

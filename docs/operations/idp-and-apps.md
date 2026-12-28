@@ -80,7 +80,7 @@ GitHub でのサインインは任意である。設定のファイルに `login
 署名の鍵を作る許可と、鍵で署名する許可は、アプリ専用の bootstrap の実行の方針と権限の境界にある。この許可を持たない版の bootstrap のまま `login.github.client_id` を書いて反映すると、反映は署名の鍵を作れずに失敗する。反映のパイプラインを併設した設置では、`client_id` を書く前に次を行う。自分で設置するだけで、パイプラインを併設しない人には要らない。
 
 1. [反映のパイプラインの手順書の「bootstrap を作る・版を上げる」](pipeline-approval.md#bootstrap-を作る版を上げる) の順で、アプリ専用の bootstrap を更新する。`cdk bootstrap` は人の承認を受けてから打つ
-2. 同じコミットから、設置のコマンドでパイプラインのスタックを反映する（`--stack pipeline`）。実行の方針か権限の境界を変える版では両方を更新しないと、反映の直前の検査が止める（同じ手順書の同じ節）
+2. [反映の前にすること](setup.md#反映の前にすること) を行ってから、同じコミットから、設置のコマンドでパイプラインのスタックを反映する（`--stack pipeline`）。実行の方針か権限の境界を変える版では両方を更新しないと、反映の直前の検査が止める（同じ手順書の同じ節）
 
 ### 順序
 
@@ -89,7 +89,7 @@ GitHub でのサインインは任意である。設定のファイルに `login
 | 使い方 | アプリのスタックの反映 |
 | --- | --- |
 | 反映のパイプラインを使う運用する環境 | [settings.md の「運用する環境で設定を変える」](settings.md#運用する環境で設定を変える) に従い、反映のパイプラインで反映する。設置のコマンドでアプリのスタックを直に反映しない。1 と 6 のそれぞれで、反映の実行は起点のブランチへの push で始める（手で始めた実行は反映の直前の検査が止める） |
-| 自分で設置する人 | 設置のコマンドの `diff` と `deploy` で反映する |
+| 自分で設置する人 | [反映の前にすること](setup.md#反映の前にすること) を行ってから、設置のコマンドの `diff` と `deploy` で反映する |
 
 1. 設定のファイルの `login` に、`client_id` を書かずに `github` を置き、アプリのスタックを反映する。器 `<prefix>/<environment>/github-oauth` が自動で作った値で作られる。`signing_keys` と `active_signing_key` は `login.github` を書くときに必須で、枠の名前は小文字の英数字で 1〜16 文字にする
 
@@ -170,7 +170,7 @@ aws cloudformation describe-stack-events --profile <profile> \
    | Callback URL | `<フロントの URL>/github/return`。独自のドメインを付けたら変える（[setup.md の「フロントの独自のドメイン」](setup.md#フロントの独自のドメイン)） |
    | Request user authorization (OAuth) during installation | 有効。入れた後の戻りに、本人を確かめる `code` が付く |
    | Webhook の Active | 無効 |
-   | 権限 | Repository permissions の Metadata・Contents・Issues・Pull requests・Checks の読み取りと、Commit statuses の読み書き。Commit statuses の書き込みは [承認のチェック](../nd-factory/detail/decisions.md#承認のないマージを-github-で止める) を付けるためで、足すときは持ち主の承認を受ける。前の版で作った App には足りないものを足し、App を入れた組織の持ち主が、GitHub の画面で新しい権限を承認する。承認するまで、Issues が無ければ会話の開始のページに Issue の候補が出ず、Contents が無ければ[文書ビューア](../nd-factory/detail/documents.md)が文書を読めず、ほかの 3 つが無ければ承認の詳細に変更の量と CI の結果が出ない。一覧と理由は [GitHub App の権限](../nd-factory/detail/users-and-teams.md#github-app-の権限) にある |
+   | 権限 | Repository permissions の Metadata・Contents・Issues・Pull requests・Checks の読み取りと、Commit statuses の読み書き。Commit statuses の書き込みは [承認のチェック](../nd-factory/detail/decisions.md#承認のないマージを-github-で止める) を付けるためで、足すときは持ち主の承認を受ける。前の版で作った App には足りないものを足し、App を入れた組織の持ち主が、GitHub の画面で新しい権限を承認する。承認するまで、Issues が無ければ会話の開始のページに Issue の候補が出ず、Contents が無ければ[文書ビューア](../nd-factory/detail/documents.md)が文書を読めず、ほかの 3 つが無ければ承認の詳細に変更の量と CI の結果が出ない。一覧と理由は [GitHub App の権限](../nd-factory/detail/projects.md#github-app-の権限) にある |
    | Where can this GitHub App be installed? | 自分の組織だけで使うなら「Only on this account」。ほかの組織のリポジトリも使うなら「Any account」 |
 
 3. client secret と秘密鍵を作り、器へ入れる。手元に落とした 2 つのファイルは、入れた後に消す
@@ -199,7 +199,7 @@ aws cloudformation describe-stack-events --profile <profile> \
 
 ## リリース用の GitHub App
 
-このリポジトリ（nd-factory）の Pull Request を、持ち主と違う名義で作るための App である。製品の機能が使う上の GitHub App とは別に作り、使い回さない。自分で設置する人には要らない。今の[リリースの手順](pipeline-approval.md#main-へのマージの承認とマージ)は、持ち主が会話で承認するので、この App を使わない。GitHub のレビューで承認する形（`approval.via: review`）へ戻すときは、持ち主が自分の Pull Request を Approve できないので、この App の名義で `main` 宛ての Pull Request を作る。
+このリポジトリ（nd-factory）の Pull Request を、持ち主と違う名義で作るための App である。製品の機能が使う上の GitHub App とは別に作り、使い回さない。自分で設置する人には要らない。今の[リリースの手順](pipeline-approval.md#リリースの承認と作り方)は、GitHub Release を作る前に持ち主が承認するので、この App を使わない。GitHub のレビューで承認する形（`approval.via: review`）へ戻すときは、持ち主が自分の Pull Request を Approve できないので、この App の名義で `main` 宛ての Pull Request を作る。
 
 | 項目 | 値 |
 | --- | --- |

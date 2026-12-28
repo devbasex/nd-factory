@@ -1,16 +1,17 @@
 import { shortSessionId } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
+import { refusesStart } from "./machine-rest.ts";
 import { containerKey } from "./session-list.ts";
 
-// 新しいセッション（docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）の、画面を持たない判定。
+// 新しいセッション（docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）の、フロントを持たない判定。
 // 選べるマシンと選べない理由・リポジトリの状態・勧める作業を決める
 
 type MachineRow = ListRow<"machines.list">;
 type ContainerRow = ListRow<"session_containers.list">;
 
 /** マシンを選べない理由。null は選べる */
-export type MachineBlock = "offline" | "pending" | "suspended" | "paused" | "outdated" | "dockerUnknown" | "dockerUnavailable" | "dockerTooOld" | "authReading" | "authMissing" | "teamOff";
+export type MachineBlock = "resting" | "offline" | "pending" | "suspended" | "paused" | "outdated" | "dockerUnknown" | "dockerUnavailable" | "dockerTooOld" | "storageReserving" | "dockerNotRestarted" | "authReading" | "authMissing" | "teamOff";
 
 /** 必須の NDF の認証がそろっているか。reading は読んでいる途中、unknown は読めなかった */
 export type MachineAuth = "ready" | "missing" | "reading" | "unknown";
@@ -18,7 +19,7 @@ export type MachineAuth = "ready" | "missing" | "reading" | "unknown";
 export type MachineChoice = { machine: MachineRow; block: MachineBlock | null };
 
 /**
- * マシンを使えない理由。直す順（つながる → 動作環境 → NDF の認証 → 使用するチーム）の最初の 1 つだけを返す。
+ * マシンに指示が届かない理由と、使えない理由。始める・再開するときは、休ませた PC も断る startBlock を使う。直す順（つながる → 動作環境 → NDF の認証 → 使用するチーム）の最初の 1 つだけを返す。
  * teamId が null なら使用するチームを、auth が unknown なら NDF の認証を見ない
  */
 export function machineBlock(machine: MachineRow, teamId: string | null, auth: MachineAuth): MachineBlock | null {
@@ -31,6 +32,8 @@ export function machineBlock(machine: MachineRow, teamId: string | null, auth: M
   if (containers === null) return "dockerUnknown";
   if (containers === "docker_unavailable") return "dockerUnavailable";
   if (containers === "docker_too_old") return "dockerTooOld";
+  if (containers === "storage_reserving") return "storageReserving";
+  if (containers === "docker_not_restarted") return "dockerNotRestarted";
   // 読めなかったときは止めない。足りなければ、準備の段階が失敗として出す
   if (auth === "reading") return "authReading";
   if (auth === "missing") return "authMissing";
@@ -39,16 +42,20 @@ export function machineBlock(machine: MachineRow, teamId: string | null, auth: M
   return null;
 }
 
+/** セッションを始める・再開する・再起動するときに、マシンを使えない理由。API は、休ませた PC をほかの理由より先に断る */
+export const startBlock = (machine: MachineRow, teamId: string | null, auth: MachineAuth): MachineBlock | null => (refusesStart(machine) ? "resting" : machineBlock(machine, teamId, auth));
+
 /** 選べるマシンを、空いているメモリの多い順に先に並べ、選べないマシンを理由と後に並べる。teamId はプロジェクトのチーム */
 export function machineChoices(machines: readonly MachineRow[], teamId: string | null, authOf: (machineId: string) => MachineAuth): MachineChoice[] {
   const free = (m: MachineRow) => m.free_memory_bytes ?? -1;
   return machines
-    .map((machine) => ({ machine, block: machineBlock(machine, teamId, authOf(machine.machine_id)) }))
+    .map((machine) => ({ machine, block: startBlock(machine, teamId, authOf(machine.machine_id)) }))
     .sort((a, b) => Number(a.block !== null) - Number(b.block !== null) || free(b.machine) - free(a.machine) || a.machine.name.localeCompare(b.machine.name));
 }
 
 /** 理由の文言のキー */
 export const BLOCK_KEYS: Record<MachineBlock, MessageKey> = {
+  resting: "local.start.block.resting",
   offline: "local.start.block.offline",
   pending: "local.start.block.pending",
   suspended: "local.start.block.suspended",
@@ -57,6 +64,8 @@ export const BLOCK_KEYS: Record<MachineBlock, MessageKey> = {
   dockerUnknown: "local.start.block.dockerUnknown",
   dockerUnavailable: "local.start.block.dockerUnavailable",
   dockerTooOld: "local.start.block.dockerTooOld",
+  storageReserving: "local.start.block.storageReserving",
+  dockerNotRestarted: "local.start.block.dockerNotRestarted",
   authReading: "local.start.block.authReading",
   authMissing: "local.start.block.authMissing",
   teamOff: "local.start.block.teamOff",
@@ -74,18 +83,23 @@ export function unregisteredRepos(candidates: readonly string[], registered: rea
 // ---- 開始のページ ----
 
 /**
- * リポジトリの状態。continued は前のセッションの引継ぎ文書を選んで始めたこと（label は前のセッションの呼び名、name は文書の名前）、
+ * リポジトリの状態。openIssues は本人が担当者の Issue があること（unassigned は、ほかに担当者のいない Issue の数）、unassigned は本人の担当が無く、
+ * 担当者のいない Issue だけがあること（#2235）、continued は前のセッションの引継ぎ文書を選んで始めたこと（label は前のセッションの呼び名、name は文書の名前）、
  * stopped は停止中のセッションがあること、interrupted はそこに中断したキューか実行もあること、unknown は判定できないこと
  */
 export type RepoSituation =
   | { kind: "continued"; label: string; name: string }
   | { kind: "ndfMissing" }
   | { kind: "noIssues" }
-  | { kind: "openIssues"; count: number }
+  | { kind: "openIssues"; count: number; unassigned: number }
+  | { kind: "unassigned"; count: number }
   | { kind: "stopped"; container: ContainerRow }
   | { kind: "interrupted"; container: ContainerRow }
   | { kind: "runningElsewhere"; container: ContainerRow }
   | { kind: "unknown" };
+
+/** 開いている Issue の数。mine は本人が担当者のもの（本人の GitHub の名前が分からなければ、担当者によらない全部）、unassigned は担当者のいないもの（分からなければ 0） */
+export type IssueCounts = { mine: number; unassigned: number };
 
 export type SituationFacts = {
   // 開いているセッションのコンテナ
@@ -97,7 +111,7 @@ export type SituationFacts = {
   // NDF の設定がリポジトリにあるか。読めなければ null
   ndf: boolean | null;
   // 開いている Issue の数。読めなければ null
-  openIssues: number | null;
+  openIssues: IssueCounts | null;
 };
 
 const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -139,7 +153,9 @@ export function repoSituation({ self, containers, interrupted, ndf, openIssues }
   if (existing !== null) return existing;
   if (ndf === false) return { kind: "ndfMissing" };
   if (openIssues === null) return { kind: "unknown" };
-  return openIssues === 0 ? { kind: "noIssues" } : { kind: "openIssues", count: openIssues };
+  const { mine, unassigned } = openIssues;
+  if (mine > 0) return { kind: "openIssues", count: mine, unassigned };
+  return unassigned > 0 ? { kind: "unassigned", count: unassigned } : { kind: "noIssues" };
 }
 
 /** 勧める作業。prompt は入力欄に入れる文、open はほかのセッションへ移ること、resume は止めたセッションを再開すること */
@@ -156,8 +172,8 @@ export function suggestionFor(situation: RepoSituation): { heading: MessageKey; 
   if (situation.kind === "stopped" || situation.kind === "interrupted") action = { resume: situation.container };
   else if (situation.kind === "runningElsewhere") action = { open: situation.container };
   else action = { prompt: `local.start.suggest.${situation.kind}.prompt` };
-  // 続ける文は画面で組み、引継ぎ文書の中の文は入れない（文書に混ざった指示が本人の文として届かないように）
-  const params: Record<string, string> = situation.kind === "openIssues" ? { n: String(situation.count) } : situation.kind === "continued" ? { label: situation.label, name: situation.name } : {};
+  // 続ける文はフロントで組み、引継ぎ文書の中の文は入れない（文書に混ざった指示が本人の文として届かないように）
+  const params: Record<string, string> = situation.kind === "openIssues" || situation.kind === "unassigned" ? { n: String(situation.count) } : situation.kind === "continued" ? { label: situation.label, name: situation.name } : {};
   return { heading, suggestion: { title, note, action }, params };
 }
 

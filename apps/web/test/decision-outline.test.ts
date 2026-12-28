@@ -16,6 +16,10 @@ describe("文の中の Markdown の記号", () => {
     expect(plainText("`src/env.ts` の **環境の一覧** を [読む](https://example.com)")).toBe("src/env.ts の 環境の一覧 を 読む");
     expect(plainText("## 目的\n__大事__")).toBe("目的\n大事");
   });
+
+  it("URL の中の記号は、行き先が変わるので残し、URL を囲む強調の印は除く（#2601）", () => {
+    expect(plainText("**https://example.com/a__b__c.zip** を __保存__ する")).toBe("https://example.com/a__b__c.zip を 保存 する");
+  });
 });
 
 describe("根拠の ref のリンク", () => {
@@ -40,6 +44,18 @@ describe("5 つの並び", () => {
       ["Issue #34", "https://github.com/acme/api/issues/34"],
       ["環境の一覧", expect.stringMatching(/^https:\/\/github\.com\/acme\/api\/blob\/[0-9a-f]{40}\/src\/env\.ts#L10-L12$/) as string],
     ]);
+  });
+
+  it("中身を持つのにリンクの無い読む資料（Redmine のチケット）は、GitHub の同じ番号の Issue へリンクしない。中身を持たない前の版の資料は ref からリンクにする（#2358）", () => {
+    const approval = of("ask", true);
+    const issue = { kind: "issue" as const, ref: "acme/api#34", title: "チケット", command: null, note: "条件", url: null, excerpt: "", clipped: false, redacted: false };
+    const { documents } = outlineOf({ ...approval, relay: { ...approval.relay!, evidence: [{ ...issue, content: { kind: "unavailable" } }, issue] } }, t);
+    expect(documents.map((d) => d.href)).toEqual([null, "https://github.com/acme/api/issues/34"]);
+    // 管理先が Redmine と分かっていても、中身を持つ資料は補わない。持たない資料の `#R番号` は Redmine を開く（#2359）
+    const tracker = { kind: "redmine" as const, url: "https://redmine.example.com" };
+    const ticket = { ...issue, ref: "#R34" };
+    const known = outlineOf({ ...approval, tracker, relay: { ...approval.relay!, evidence: [{ ...issue, content: { kind: "unavailable" } }, ticket] } }, t);
+    expect(known.documents.map((d) => d.href)).toEqual([null, "https://redmine.example.com/issues/34"]);
   });
 
   it("前の版の取り次ぎの資料（決めることと要点が無い）は、決めることにタイトルを、要点に要約を出し、タイトルを 2 回出さない", () => {
@@ -74,13 +90,37 @@ describe("5 つの並び", () => {
     expect(outline.documents[0]?.href).toBe("https://github.com/acme/api/issues/123");
   });
 
+  it("要求の承認は、受け入れ条件で作ってよいかを問い、選ぶと作り始めるか条件を直すかを示す（#1960）", () => {
+    const outline = outlineOf(of("requirement"), t);
+    expect(outline.decide).toBe("この受け入れ条件で作ってよいか");
+    expect(outline.options).toEqual([
+      { label: "承認", description: "この受け入れ条件で作り始めます" },
+      { label: "却下", description: "理由を入力して却下します。受け入れ条件が直されたら、もう一度承認を求められます" },
+    ]);
+  });
+
   it("設計の承認とリリースの確認は、区分ごとの決めることと、回答のボタンと同じ名前の選択肢を出す", () => {
-    expect(outlineOf(of("design"), t).decide).toBe("この設計で実装を始めてよいか");
+    const design = outlineOf(of("design"), t);
+    expect(design.decide).toBe("この設計で実装を始めてよいか");
+    expect(design.options).toEqual([
+      { label: "承認", description: "実装が始まります" },
+      { label: "変更要求", description: "直す所を入力します。設計が直されたら、もう一度承認を求められます" },
+    ]);
     const release = outlineOf(of("release"), t);
-    expect(release.decide).toBe("このバージョンをリリースしてよいか");
+    expect(release.decide).toBe("この設計と中身で、このバージョンをリリースしてよいか");
+    // 設計の項目を知らせない前の版の NDF では、設計を見たことにしない
+    const old = of("release");
+    expect(outlineOf({ ...old, material: { ...old.material!, designs: undefined } }, t).decide).toBe("このバージョンをリリースしてよいか");
     expect(release.options.map((o) => o.label)).toEqual(["承認", "却下"]);
     expect(release.points).toContain("新しい機能が 1 件あります");
   });
+});
+
+it("設計の承認の要点は、目的・変えないこと・決めることを、数で切らずに先頭へ出す（#2697）", () => {
+  const design = of("design");
+  const decisions = Array.from({ length: 6 }, (_, i) => ({ decide: `問い ${i}`, recommendation: "案", reason: "訳" }));
+  const { points } = outlineOf({ ...design, material: { ...design.material!, purpose: "早く探す", unchanged: ["並び順"], decisions } }, t);
+  expect(points.slice(0, 8)).toEqual(["何のために: 早く探す", "変更しないこと: 並び順", ...decisions.map((d) => `あわせて決めること: ${d.decide} → 推す案: 案（理由: 訳）`)]);
 });
 
 describe("設計の承認のモック（#1698）", () => {
@@ -95,13 +135,19 @@ describe("設計の承認のモック（#1698）", () => {
     expect(documents).toHaveLength(3);
   });
 
+  it("要求の承認のモックは、資料の並びで後ろにあっても、読む資料の先頭に出す（#2559）", () => {
+    const mock = { kind: "mock" as const, ref: `${PROJECT}/${DOC}`, title: "絞り込みのモック", command: null, note: null, url: null, excerpt: "", clipped: false, redacted: false };
+    const approval = { ...relayOf({ evidence: [...of("ask", true).relay!.evidence, mock] }), gate: "requirement" as const };
+    expect(outlineOf(approval, t).documents.map((d) => d.title)).toEqual(["絞り込みのモック", "Issue #34", "環境の一覧"]);
+  });
+
   it("モックの無い設計は、無いことと理由を先頭に出す", () => {
     expect(outlineOf(relayOf({ no_mock: "見た目を変えない設計" }), t).documents[0]).toEqual({ title: "モックはありません", note: "見た目を変えない設計", href: null, to: null });
   });
 
   it("取り次ぎの資料が無ければ、差分が変えたモックを、その Pull Request の版の文書ビューアで開くリンクを先頭に出す", () => {
     const design = of("design");
-    const approval: Approval = { ...design, pull_request: { ...design.pull_request, url: "https://github.com/acme/web/pull/36" } as Approval["pull_request"], material: { ...design.material!, diff: "+++ b/docs/mock/panels/index.html\n+++ b/docs/design.md" } };
+    const approval: Approval = { ...design, pull_request: { ...design.pull_request, url: "https://github.com/acme/web/pull/36" } as Approval["pull_request"], material: { ...design.material!, designs: undefined, diff: "+++ b/docs/mock/panels/index.html\n+++ b/docs/design.md" } };
     const { documents } = outlineOf(approval, t);
     expect(documents[0]).toMatchObject({ title: "モック docs/mock/panels/index.html", href: null });
     const to = new URL(documents[0]!.to!, "https://nd.example.com");

@@ -1,4 +1,5 @@
 import type { InputOrigin } from "@nd-factory/contracts/rows/local";
+import { hasNews, readSecretsNotice, type SecretsNotice } from "@nd-factory/contracts/secrets-notice";
 import type { MessageKey } from "../../i18n/translate.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 import type { StatusBadgeProps } from "../../ui/status-badge.tsx";
@@ -6,7 +7,7 @@ import { isDelayed } from "./message-delay.ts";
 import { isMessage, matchDelivered, typedTextOf } from "./message-history.ts";
 import type { LocalInput } from "./question-answer.tsx";
 
-// 会話の流れに出す、画面から送った文の行（docs/nd-factory/detail/local-conversation.md の「送った文の行」）。
+// 会話の流れに出す、フロントから送った文の行（docs/nd-factory/detail/local-conversation.md の「送った文の行」）。
 // 押した時点から会話に載った後まで、同じ鍵の 1 行のまま状態だけを移す。欄と時計に触れず、決まりだけを持つ
 
 /** 押してから、送ったことが確定して一覧に出るまでの文。images は添えた画像の枚数、key は押した時点で決める行の鍵、inputId は確定するまで null */
@@ -17,9 +18,11 @@ export type SentMark = { badge: StatusBadgeProps; note: MessageKey | null };
 
 /**
  * まだ会話に載っていない文の行。会話の末尾に並べる。images は添えた画像の枚数。origin は、nd-factory の仕組み（エージェント）が組んだ文の出所。
+ * fromSession は、別のセッションから届いた文の送り元の番号。
+ * notice は、シークレットを渡した知らせのうち人に見せるもの。発言として出さず、1 行にたたむ。
  * inputId は一覧に出た文の ID（押した直後で一覧に出ていなければ null）。read は、Claude が読んだ（会話ログに載った）のに、読み込んだ会話の発言に当てられない文
  */
-export type SentRow = { key: string; text: string; images: number; at: string; origin?: InputOrigin; inputId: string | null; read: boolean; mark: SentMark };
+export type SentRow = { key: string; text: string; images: number; at: string; origin?: InputOrigin; fromSession?: number; notice?: SecretsNotice; inputId: string | null; read: boolean; mark: SentMark };
 
 export type SentPlacement = {
   /** 会話に載った発言の単位の鍵から、その発言に添える鍵と状態を引く表。text は、会話ログの文が打った文と違うときだけ持つ、打ったとおりの文（#1418） */
@@ -27,7 +30,7 @@ export type SentPlacement = {
   tail: readonly SentRow[];
 };
 
-/** keys は、この画面で送った文の ID から、押した時点で決めた行の鍵を引く表。確定した後も同じ鍵で描き、行を作り直さない */
+/** keys は、このページで送った文の ID から、押した時点で決めた行の鍵を引く表。確定した後も同じ鍵で描き、行を作り直さない */
 export type SentContext = { now: number; working: boolean; stopped: boolean; delayReason: MessageKey; keys: ReadonlyMap<string, string> };
 
 const SENDING: StatusBadgeProps = { tone: "pending", labelKey: "local.message.pending" };
@@ -43,9 +46,18 @@ type Listed = LocalInput & { state: keyof typeof BADGES | "failed" };
 const badgeOf = (input: Listed): StatusBadgeProps =>
   input.state === "failed" ? { tone: "failed", labelKey: input.failure === "not_delivered" ? "local.message.failedShort" : "local.message.unconfirmedShort" } : BADGES[input.state];
 
+const isUndeliveredNotice = (input: LocalInput): boolean => input.origin === "secrets_given" && input.state === "failed";
+
+/** シークレットを渡した知らせのうち、人に見せるもの。AI に渡せなかった知らせは、人の対処が要る CLI の名前だけを残す（#2043） */
+const noticeOf = (input: LocalInput): SecretsNotice | null => {
+  const notice = input.origin === "secrets_given" ? readSecretsNotice(input.answers.join("\n")) : null;
+  return notice !== null && isUndeliveredNotice(input) ? { ...notice, names: [] } : notice;
+};
+
 /**
  * 送った文を、会話に載った発言と、会話の末尾に並べる行に分ける。末尾には、終わっていない文・渡せなかった文と、最後に送った文で読んだが会話にまだ見えないものを並べる。
- * Claude がいつ読むかの注記は、末尾の最後の行に 1 回だけ添える
+ * Claude がいつ読むかの注記は、末尾の最後の行に 1 回だけ添える。シークレットを渡した知らせの行には添えず、渡し直しただけの知らせは並べない。
+ * AI に渡せなかった知らせは、人にできることが無いので、入れられなかった CLI があるときだけ並べる（#2043）
  */
 export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalInput[], hasOlder: boolean, sending: Sending | null, context: SentContext): SentPlacement {
   const { byUnit, landed } = matchDelivered(units, inputs, hasOlder);
@@ -55,10 +67,16 @@ export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalI
   const listed = messages.filter(
     (input, i): input is Listed => input.state !== "withdrawn" && !landed.has(input) && !(input.state === "delivered" && i < messages.length - 1),
   );
-  const rows = listed.map((input) => ({ key: keyOf(input.input_id), text: input.answers.join("\n"), images: input.images?.length ?? 0, at: input.created_at, input }));
+  const rows = listed.flatMap((input) => {
+    const notice = noticeOf(input);
+    if (isUndeliveredNotice(input) && notice === null) return [];
+    if (notice !== null && !hasNews(notice)) return [];
+    return [{ key: keyOf(input.input_id), text: input.answers.join("\n"), images: input.images?.length ?? 0, at: input.created_at, input, notice }];
+  });
   // 確定するまでと、確定してから一覧に出るまでは、押した文をそのまま出す
-  const waiting = sending !== null && !inputs.some((input) => input.input_id === sending.inputId) ? [{ key: sending.key, text: sending.text, images: sending.images, at: sending.at, input: null }] : [];
+  const waiting = sending !== null && !inputs.some((input) => input.input_id === sending.inputId) ? [{ key: sending.key, text: sending.text, images: sending.images, at: sending.at, input: null, notice: null }] : [];
   const all = [...rows, ...waiting];
+  const noted = all.findLastIndex((row) => row.notice === null);
   // 注記は、最後の行がまだ読まれていないときだけ出す。前の行が目安の時間を過ぎていれば、その理由を先にする
   const noteOf = (input: Listed | null): MessageKey | null => {
     if (context.stopped || input?.state === "failed" || input?.state === "delivered") return null;
@@ -73,15 +91,17 @@ export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalI
         return [unitKey, { key: keyOf(input.input_id), mark: { badge: BADGES.delivered, note: null }, ...(typed === logged ? {} : { text: typed }) }];
       }),
     ),
-    tail: all.map(({ key, text, images, at, input }, i) => ({
+    tail: all.map(({ key, text, images, at, input, notice }, i) => ({
       key,
       text,
       images,
       at,
       ...(input?.origin === undefined ? {} : { origin: input.origin }),
+      ...(input?.from_short_id === undefined ? {} : { fromSession: input.from_short_id }),
+      ...(notice === null ? {} : { notice }),
       inputId: input?.input_id ?? null,
       read: input?.state === "delivered",
-      mark: { badge: input === null ? SENDING : badgeOf(input), note: i === all.length - 1 ? noteOf(input) : null },
+      mark: { badge: input === null ? SENDING : badgeOf(input), note: i === noted ? noteOf(input) : null },
     })),
   };
 }
@@ -94,17 +114,18 @@ export type FlowItem = { unit: DisplayUnit } | { row: SentRow };
 /**
  * 会話の単位と送った文の行を、会話の流れの順に並べる。送った文の行は末尾に並べる。
  * ただし、Claude が読んだのに発言に当てられない文（read）は、送った時刻より後の最初の単位の前に置き、その後の答えより下に出さない（#1272）。
- * misplaced は、そうして末尾より前に置いた行。会話ログとの照合が外れたことを、呼ぶ側がログに残すために返す
+ * AI に渡せなかったシークレットの知らせも、会話の末尾に残り続けないよう、同じ位置に置く（#2043）。
+ * misplaced は、読んだのに末尾より前に置いた行。会話ログとの照合が外れたことを、呼ぶ側がログに残すために返す
  */
 export function arrangeFlow(units: readonly DisplayUnit[], rows: readonly SentRow[]): { items: readonly FlowItem[]; misplaced: readonly SentRow[] } {
   const before = new Map<number, SentRow[]>();
   const tail: SentRow[] = [];
   for (const row of rows) {
     const sentAt = Date.parse(row.at);
-    const at = row.read ? units.findIndex((unit) => (atOf(unit) ?? -Infinity) > sentAt) : -1;
+    const at = row.read || (row.notice !== undefined && row.mark.badge.tone === "failed") ? units.findIndex((unit) => (atOf(unit) ?? -Infinity) > sentAt) : -1;
     if (at === -1) tail.push(row);
     else before.set(at, [...(before.get(at) ?? []), row]);
   }
   const items = units.flatMap((unit, i): FlowItem[] => [...(before.get(i) ?? []).map((row) => ({ row })), { unit }]);
-  return { items: [...items, ...tail.map((row) => ({ row }))], misplaced: [...before.values()].flat() };
+  return { items: [...items, ...tail.map((row) => ({ row }))], misplaced: [...before.values()].flat().filter((row) => row.read) };
 }

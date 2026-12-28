@@ -1,13 +1,13 @@
 import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY } from "@nd-factory/contracts/api-env";
 import type { Settings } from "@nd-factory/contracts/settings";
-import { CfnOutput, CfnParameter, Fn, RemovalPolicy, type Stack } from "aws-cdk-lib";
+import { CfnCondition, CfnOutput, CfnParameter, Fn, RemovalPolicy, type Stack } from "aws-cdk-lib";
 import { AnyPrincipal, Effect, PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { Key, KeySpec, KeyUsage } from "aws-cdk-lib/aws-kms";
 import type { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
 import type { IBucket } from "aws-cdk-lib/aws-s3";
 import { BucketDeployment, CacheControl, Source } from "aws-cdk-lib/aws-s3-deployment";
 import { deployRoleName } from "./naming.ts";
-import { CHAIN_PARAMETER, DISTRIBUTION_KEY_OUTPUT, PREVIOUS_DISTRIBUTION_KEY_OUTPUT, RELEASE_PARAMETER, RESPONSE_KEY_OUTPUT } from "./response-key-chain.ts";
+import { CHAIN_PARAMETER, CHANNEL_PARAMETER, DISTRIBUTION_KEY_OUTPUT, PREVIOUS_DISTRIBUTION_KEY_OUTPUT, RELEASE_PARAMETER, RESPONSE_KEY_OUTPUT, WEB_BUCKET_OUTPUT } from "./response-key-chain.ts";
 
 // 応答の署名の KMS の鍵と、関数へ渡す値（docs/nd-factory/detail/machine-security.md の「応答の署名を始める」と「配布キーを替える」）。
 // 応答キーの証明と切り替えの宣言は、反映のステージ（response-key-chain.ts）が作ってパラメーターで渡す。既定は空で、空の間は API が署名しない。
@@ -77,6 +77,12 @@ export function addResponseKeys(stack: Stack, s: Settings, fns: { machine: reado
     fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:GetObject"], resources: [chainBucket.arnForObjects(RESPONSE_CHAIN_OBJECT_KEY)] }));
     fn.node.addDependency(declarations);
   }
+  // dev のチャンネルの指し先と、Release Manifest の置き場（release-manifest.ts）。指し先はまだどの関数にも渡さず、
+  // 値があるときだけ出力に載せる
+  const channel = new CfnParameter(stack, CHANNEL_PARAMETER, { type: "String", default: "", allowedPattern: "[0-9]*", description: "dev のチャンネルが指す Release Manifest の通し番号。反映のステージが渡す" });
+  const pointed = new CfnCondition(stack, "HasReleaseChannelDev", { expression: Fn.conditionNot(Fn.conditionEquals(channel.valueAsString, "")) });
+  new CfnOutput(stack, "ReleaseChannelDevSequence", { value: channel.valueAsString, condition: pointed });
+  new CfnOutput(stack, WEB_BUCKET_OUTPUT, { value: chainBucket.bucketName });
   new CfnOutput(stack, DISTRIBUTION_KEY_OUTPUT, { value: distributionKey.keyArn });
   if (previousKey !== undefined) new CfnOutput(stack, PREVIOUS_DISTRIBUTION_KEY_OUTPUT, { value: previousKey.keyArn });
   new CfnOutput(stack, RESPONSE_KEY_OUTPUT, { value: responseKey.keyArn });

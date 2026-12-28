@@ -1,10 +1,16 @@
-import { type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, secretScanResultsRequest, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder } from "@nd-factory/contracts/machine-endpoint";
+import { type AcceptanceTestsCreateRequest, acceptanceTestsCreateRequest, type DetachChangesUpdateRequest, detachChangesUpdateRequest, type ReceivingKeysListResponse, receivingKeysCreateRequest, sessionCarryPartRequest, type SessionCarryPartRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarrySettleRequest, type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, type MissionToken, missionTokensRequest, type ConnectorProof, connectorProofsRequest, secretScanResultsRequest, type SecretCheckOrder, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder, type SettingPlanOutcome, type SettingsBackupHanded, settingsBackupUpdateRequest, type SettingsBackupUpdateRequest, type SettingPlanRequest, settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
+import { isAcceptanceOrigin } from "@nd-factory/contracts/rows/local";
 import { sealCode } from "@nd-factory/core/sealed-code";
+import type { CarryPart } from "@nd-factory/contracts/session-carry";
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
 import { reply as send, startServer, type FakeServer, type Recorded } from "../support.ts";
 
 // 偽のエンドポイント machine。ハートビートとチャンクの要求を形の検査にかけて記録し、チャンクはオフセットで照合して応答する。
 // DPoP の proof の照合は client.test.ts が受け持つので、ここでは見ない
+
+/** 再開用のコピーの送り先。テストは、この URL への送信を `fetch` で受ける */
+export const CARRY_URL = "https://carry-store.example/upload";
+const CARRY_KEY = "carry-object-key";
 
 type ChunkOutcomeWire = ChunkResponse["results"][number];
 
@@ -30,7 +36,7 @@ export type MachineServer = {
   streams: Map<string, Buffer>;
   /** 手元の会話（`container/session/agent`）と会話ログの ID の組ごとの次のオフセット（本物のサーバーと同じく、ラッパーの ID ごとに分ける） */
   offsets: Map<string, number>;
-  /** 画面からの入力（本物のサーバーと同じく、確定したものは消える）と、受けた結果 */
+  /** フロントからの入力（本物のサーバーと同じく、確定したものは消える）と、受けた結果 */
   inputs: MachineInput[];
   inputResults: InputResult[];
   /** 承認への答え（渡せなかった結果を受けるまで返す）と、受けた結果 */
@@ -41,9 +47,17 @@ export type MachineServer = {
   /** 始めるセッションに渡すシークレット（渡さないなら null）と、受け取りの要求の数 */
   sessionSecrets: SessionSecrets | null;
   secretRequests: number;
+  /** 動いているセッションへ後から渡す組の版（ハートビートの応答） */
+  secretsWanted: { session_id: string; generation: number; revision: number }[];
   /** セッションに渡すクラウドの証明（渡さないなら null）と、受けた受け取りの要求 */
   cloudTokens: CloudTokens | null;
   cloudTokenRequests: { session_id: string; generation: number }[];
+  /** ミッションの証明の答え。null なら発行しない */
+  missionToken: MissionToken | null;
+  missionTokenRequests: { session_id: string; generation: number }[];
+  /** コネクタの証明の発行で返す分。null なら発行しない */
+  connectorProof: ConnectorProof | null;
+  connectorProofRequests: { session_id: string; generation: number }[];
   /** 受けた、セッションのコンテナの指示を求める要求 */
   instructionRequests: unknown[];
   sessionReports: SessionReport[];
@@ -53,31 +67,73 @@ export type MachineServer = {
   approvals: ApprovalRequest[];
   /** 応答の `approvals_wanted`（資料を求める承認）。資料を受けると外れる */
   wantedApprovals: WantedApproval[];
-  /** 画面で選んだ、開発コンテナの会話の表示（応答の `dev_containers_wanted`） */
+  /** フロントで選んだ、開発コンテナの会話の表示（応答の `dev_containers_wanted`） */
   devContainersWanted: NonNullable<HeartbeatResponse["dev_containers_wanted"]>;
-  /** 画面で見ている ndf設定の場所（応答の `ndf_settings_viewed`）と、受けた読み取り。定義の本体は、まだ受けていない要約値のときに求める */
+  /** フロントで見ている ndf設定の場所（応答の `ndf_settings_viewed`）と、受けた読み取り。定義の本体は、まだ受けていない要約値のときに求める */
   settingsViewed: string | null;
-  /** 画面で詳細を開いている実行（応答の `queue_run_viewed`）。null なら載せない */
+  /** フロントで詳細を開いている実行（応答の `queue_run_viewed`）。null なら載せない */
   queueRunViewed: HeartbeatResponse["queue_run_viewed"] | null;
+  /** 頼まれた再開（要求の `resume_sessions`）を済んだと返すか（応答の `resumes_settled`） */
+  settlesResumes: boolean;
   /** 共有文書の置き場（応答の `shared_document_places`） */
   documentPlaces: NonNullable<HeartbeatResponse["shared_document_places"]>;
+  /** ハートビートの応答に載せる、持ち主に効くフィーチャートグル。空なら載せない */
+  featureFlags: NonNullable<HeartbeatResponse["feature_flags"]>;
+  /** 会話の量の上限の延長への答え（応答の `context_extension_answers`）。その答えの結果を受けると消す。空なら載せない */
+  extensionAnswers: NonNullable<HeartbeatResponse["context_extension_answers"]>;
   /** 短いセッション ID の一覧（応答の `session_numbers`）。null なら載せない */
   sessionNumbers: NonNullable<HeartbeatResponse["session_numbers"]> | null;
   sessionProjects: NonNullable<HeartbeatResponse["session_projects"]> | null;
+  /** 使うプラグインの一覧（応答の `session_plugins`）。null なら載せない */
+  sessionPlugins: NonNullable<HeartbeatResponse["session_plugins"]> | null;
   /** 開発コンテナに渡す置き場（応答の `dev_container_document_places`）。null なら載せない */
   devDocumentPlaces: NonNullable<HeartbeatResponse["dev_container_document_places"]> | null;
+  /** ユーザーのスコープに書く NDF のフラグ（応答の `ndf_features`）。null なら載せない */
+  ndfFeatures: NonNullable<HeartbeatResponse["ndf_features"]> | null;
   settingReports: NdfSettingReportRequest[];
-  /** 画面で変えた ndf設定（結果を受けるまで渡す）と、受けた結果 */
+  /** フロントで変えた ndf設定（結果を受けるまで渡す）と、受けた結果 */
   settingChanges: Pick<NdfSettingsResponse, "user" | "changes" | "repositories">;
   settingResults: NdfSettingResultsRequest[];
   /** nd ランタイムの更新。release が null でない間は入れる版を返し、wanted があればハートビートで知らせる。終わりの知らせを受けると wanted を消す */
-  runtimeUpdate: Pick<RuntimeUpdateResponse, "release" | "wanted">;
+  runtimeUpdate: Pick<RuntimeUpdateResponse, "release" | "wanted" | "auto_update" | "release_manifest">;
+  /** 受けた受け入れテストの一覧の要求。本物のサーバーと同じく、見出しを受けていない要約値の一覧を応答の `acceptance_tests_wanted` で求める */
+  acceptanceRequests: AcceptanceTestsCreateRequest[];
+  /** 応答の `own_issues_wanted`。続きの無い結果を受けると外れる */
+  ownIssuesWanted: NonNullable<HeartbeatResponse["own_issues_wanted"]>;
+  /** フロントで押した休ませる・戻す操作（応答の `stop_wanted`）。受けたと返す（`stop_taken`）と消える */
+  stopWanted: NonNullable<HeartbeatResponse["stop_wanted"]> | null;
+  /** つながっている PC の切り離しの指示（応答の `detach_wanted`）と、受けた進み */
+  detachWanted: NonNullable<HeartbeatResponse["detach_wanted"]> | null;
+  detachReports: DetachChangesUpdateRequest[];
   /** 受けた更新の段階と、要求に付いた版 */
   updateReports: (NonNullable<RuntimeUpdateRequest["report"]> & { from: string })[];
   /** まだ候補を返していない、PC の認証情報を探す依頼の ID */
   secretScans: string[];
+  /** 渡していない接続の確認の依頼と、受けた要求の本文。依頼は 1 回だけ渡す */
+  secretChecks: SecretCheckOrder[];
+  secretCheckResults: unknown[];
   /** 受けた候補の要求 */
   secretScanResults: SecretScanResultsRequest[];
+  /** 受けた設定の案と、返す結果 */
+  settingPlans: SettingPlanRequest[];
+  settingPlanResult: (request: SettingPlanRequest) => SettingPlanOutcome;
+  /** 書かせる設定の控え（結果を受けるまで指示と中身を返す）と、受けた結果 */
+  settingsBackup: SettingsBackupHanded | null;
+  settingsBackupResults: SettingsBackupUpdateRequest[];
+  /** 受けた、署名した受け取りキーの公開鍵 */
+  receivingKeys: string[];
+  /** ほかの所有PC の、署名した受け取りキーの公開鍵 */
+  receivingPeers: ReceivingKeysListResponse["keys"];
+  /** 受けた、再開用のコピーの分（送り先を求めたものと、置き終えたもの） */
+  carries: { readonly step: "create" | "complete"; readonly part: SessionCarryPartRequest }[];
+  /** 起こしてよいかの確かめ（受けた順）と、その答え */
+  claims: { readonly session_id: string; readonly generation: number }[];
+  claimResult: "granted" | "closed";
+  /** 受け取り先を尋ねられた分（受けた順）と、その答え */
+  carryAsked: CarryPart[];
+  carryAnswer: (part: CarryPart) => object;
+  /** 受け取り終えた知らせ（受けた順） */
+  settles: { readonly session_id: string; readonly generation: number }[];
   /** まだ値を受けていない、転送の確定 */
   secretTransfers: SecretTransferOrder[];
   /** 受けた値の要求 */
@@ -99,6 +155,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     origin: "",
     heartbeats: [],
     devContainersWanted: [],
+    extensionAnswers: [],
     chunkRequests: [],
     paths: [],
     streams: new Map(),
@@ -110,8 +167,13 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     sessionInstructions: [],
     sessionSecrets: null,
     secretRequests: 0,
+    secretsWanted: [],
     cloudTokens: null,
     cloudTokenRequests: [],
+    missionToken: null,
+    missionTokenRequests: [],
+    connectorProof: null,
+    connectorProofRequests: [],
     instructionRequests: [],
     sessionReports: [],
     enabledTeams: [],
@@ -119,18 +181,41 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     wantedApprovals: [],
     settingsViewed: null,
     queueRunViewed: null,
+    settlesResumes: false,
     documentPlaces: [],
+    featureFlags: [],
     sessionNumbers: null,
     sessionProjects: null,
+    sessionPlugins: null,
     devDocumentPlaces: null,
+    ndfFeatures: null,
     settingReports: [],
     secretScans: [],
+    secretChecks: [],
+    secretCheckResults: [],
     secretScanResults: [],
+    settingPlans: [],
+    settingPlanResult: () => ({ result: "refused", reason: "not_mission", index: null }),
+    settingsBackup: null,
+    settingsBackupResults: [],
+    receivingKeys: [],
+    receivingPeers: [],
+    carries: [],
+    claims: [],
+    claimResult: "granted",
+    carryAsked: [],
+    carryAnswer: () => ({ result: "closed" }),
+    settles: [],
     secretTransfers: [],
     secretDeliveries: [],
     settingChanges: { user: null, changes: [] },
     settingResults: [],
     runtimeUpdate: { release: null, wanted: null },
+    acceptanceRequests: [],
+    ownIssuesWanted: [],
+    stopWanted: null,
+    detachWanted: null,
+    detachReports: [],
     updateReports: [],
     unavailable: new Set(),
     fixed: new Map(),
@@ -163,7 +248,29 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
         return reply(res, 400, { reason: "invalid" });
       }
       server.heartbeats.push(parsed.data);
-      return reply(res, 200, { request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }), ...(server.devContainersWanted.length === 0 ? {} : { dev_containers_wanted: server.devContainersWanted }), ...(server.runtimeUpdate.wanted === null ? {} : { has_runtime_update: true }), ...(server.settingsViewed === null ? {} : { ndf_settings_viewed: server.settingsViewed }), ...(server.queueRunViewed === null ? {} : { queue_run_viewed: server.queueRunViewed }), shared_document_places: server.documentPlaces, ...(server.sessionNumbers === null ? {} : { session_numbers: server.sessionNumbers }), ...(server.sessionProjects === null ? {} : { session_projects: server.sessionProjects }), ...(server.devDocumentPlaces === null ? {} : { dev_container_document_places: server.devDocumentPlaces }), ...(server.settingChanges.user === null && server.settingChanges.changes.length === 0 && server.settingChanges.repositories === undefined ? {} : { has_ndf_setting_changes: true }), ...(server.secretScans.length === 0 ? {} : { has_secret_scans: true }), ...(server.secretTransfers.length === 0 ? {} : { has_secret_transfers: true }) }, { "DPoP-Nonce": `nonce-${index}` });
+      const answered = (parsed.data.own_issues_results ?? []).flatMap(({ read_id, more }) => (more === true ? [] : [read_id]));
+      server.ownIssuesWanted = server.ownIssuesWanted.filter(({ read_id }) => !answered.includes(read_id));
+      server.extensionAnswers = server.extensionAnswers.filter(({ answer_id }) => parsed.data.context_extension_results?.some((r) => r.answer_id === answer_id) !== true);
+      // 本物のサーバーと同じく、戻している途中の印を受けたら、その世代を返す
+      const stop = parsed.data.stop;
+      if (server.stopWanted !== null && server.stopWanted.order_id === parsed.data.stop_taken) server.stopWanted = null;
+      const held = new Set(server.acceptanceRequests.flatMap(({ session_id, github, heading }) => (heading === undefined ? [] : [`${session_id} ${github} ${heading.digest}`])));
+      const testsWanted = (parsed.data.acceptance_tests ?? []).flatMap(({ session_id, lists }) => lists.filter(({ github, digest }) => !held.has(`${session_id} ${github} ${digest}`)).map(({ github }) => ({ session_id, github })));
+      return reply(res, 200, { ...(server.detachWanted === null ? {} : { detach_wanted: server.detachWanted }), ...(testsWanted.length === 0 ? {} : { acceptance_tests_wanted: testsWanted }), ...(stop?.phase === "starting" ? { stop_seen: stop.generation } : {}), ...(server.ownIssuesWanted.length === 0 ? {} : { own_issues_wanted: server.ownIssuesWanted }), ...(server.stopWanted === null ? {} : { stop_wanted: server.stopWanted }), ...(server.secretChecks.length === 0 ? {} : { has_secret_checks: true }), ...(server.secretsWanted.length === 0 ? {} : { session_secrets_wanted: server.secretsWanted }), request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }), ...(server.devContainersWanted.length === 0 ? {} : { dev_containers_wanted: server.devContainersWanted }), ...(server.runtimeUpdate.wanted === null ? {} : { has_runtime_update: true }), ...(server.settingsViewed === null ? {} : { ndf_settings_viewed: server.settingsViewed }), ...(server.queueRunViewed === null ? {} : { queue_run_viewed: server.queueRunViewed }), ...(server.settlesResumes && parsed.data.resume_sessions !== undefined ? { resumes_settled: parsed.data.resume_sessions } : {}), shared_document_places: server.documentPlaces, ...(server.sessionNumbers === null ? {} : { session_numbers: server.sessionNumbers }), ...(server.sessionProjects === null ? {} : { session_projects: server.sessionProjects }), ...(server.sessionPlugins === null ? {} : { session_plugins: server.sessionPlugins }), ...(server.devDocumentPlaces === null ? {} : { dev_container_document_places: server.devDocumentPlaces }), ...(server.settingChanges.user === null && server.settingChanges.changes.length === 0 && server.settingChanges.repositories === undefined ? {} : { has_ndf_setting_changes: true }), ...(server.ndfFeatures === null ? {} : { ndf_features: server.ndfFeatures }), ...(server.secretScans.length === 0 ? {} : { has_secret_scans: true }), ...(server.secretTransfers.length === 0 ? {} : { has_secret_transfers: true }), ...(server.settingsBackup === null ? {} : { has_settings_backup: true }), ...(server.extensionAnswers.length === 0 ? {} : { context_extension_answers: server.extensionAnswers }), ...(server.featureFlags.length === 0 ? {} : { feature_flags: server.featureFlags }) }, { "DPoP-Nonce": `nonce-${index}` });
+    }
+    if (req.path.endsWith("/acceptance_tests/create")) {
+      server.acceptanceRequests.push(acceptanceTestsCreateRequest.parse(json));
+      return reply(res, 200, { result: "recorded", request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/setting_plans/create")) {
+      const request = settingPlanRequest.parse(json);
+      server.settingPlans.push(request);
+      return reply(res, 200, { result: server.settingPlanResult(request), request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/secret_checks/list")) return reply(res, 200, { checks: server.secretChecks.splice(0), request_interval_seconds: opts.interval ?? 2 });
+    if (req.path.endsWith("/secret_checks/update")) {
+      server.secretCheckResults.push(json);
+      return reply(res, 200, { result: "recorded", request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/secret_scans/list")) return reply(res, 200, { scans: server.secretScans.map((scan_id) => ({ scan_id })), request_interval_seconds: opts.interval ?? 2 });
     if (req.path.endsWith("/secret_scans/update")) {
@@ -171,6 +278,44 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       server.secretScanResults.push(request);
       server.secretScans = server.secretScans.filter((id) => !request.scans.some((scan) => scan.scan_id === id));
       return reply(res, 200, { results: request.scans.map(() => "recorded"), request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/detach_changes/update")) {
+      server.detachReports.push(detachChangesUpdateRequest.parse(json));
+      return reply(res, 200, { result: "recorded", request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/settings_backups/get")) return reply(res, 200, { backup: server.settingsBackup, request_interval_seconds: opts.interval ?? 2 });
+    if (req.path.endsWith("/settings_backups/update")) {
+      server.settingsBackupResults.push(settingsBackupUpdateRequest.parse(json));
+      server.settingsBackup = null;
+      return reply(res, 200, { result: "recorded", request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/receiving_keys/create")) {
+      server.receivingKeys.push(receivingKeysCreateRequest.parse(json).signed_key);
+      return reply(res, 200, { result: "recorded", request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/receiving_keys/list")) return reply(res, 200, { keys: server.receivingPeers, request_interval_seconds: opts.interval ?? 2 });
+    if (req.path.endsWith("/session_carries/create")) {
+      const part = sessionCarryPartRequest.parse(json);
+      server.carries.push({ step: "create", part });
+      const fields = [{ name: "key", value: CARRY_KEY }, { name: "Policy", value: String(part.bytes) }];
+      return reply(res, 200, { result: "ready", url: CARRY_URL, fields, expires_at: "2026-12-24T00:10:00.000Z", request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/session_carries/complete")) {
+      server.carries.push({ step: "complete", part: sessionCarryPartRequest.parse(json) });
+      return reply(res, 200, { result: "recorded", request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/session_carries/claim")) {
+      server.claims.push(sessionCarryClaimRequest.parse(json));
+      return reply(res, 200, { result: server.claimResult, request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/session_carries/get")) {
+      const { part } = sessionCarryGetRequest.parse(json);
+      server.carryAsked.push(part);
+      return reply(res, 200, { ...server.carryAnswer(part), request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/session_carries/settle")) {
+      server.settles.push(sessionCarrySettleRequest.parse(json));
+      return reply(res, 200, { result: "settled", request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/secret_transfers/list")) return reply(res, 200, { transfers: server.secretTransfers, request_interval_seconds: opts.interval ?? 2 });
     if (req.path.endsWith("/secret_transfers/deliver")) {
@@ -227,6 +372,18 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       const sealing = server.cloudTokens === null ? Promise.resolve(null) : sealCode(public_key, JSON.stringify(server.cloudTokens), "cloud-tokens");
       return void sealing.then((sealed) => reply(res, 200, { sealed, request_interval_seconds: opts.interval ?? 2 }));
     }
+    if (req.path.endsWith("/mission_tokens/create")) {
+      const { public_key, session_id, generation } = missionTokensRequest.parse(json);
+      server.missionTokenRequests.push({ session_id, generation });
+      const sealing = server.missionToken === null ? Promise.resolve(null) : sealCode(public_key, JSON.stringify(server.missionToken), "mission-token");
+      return void sealing.then((sealed) => reply(res, 200, { sealed, request_interval_seconds: opts.interval ?? 2 }));
+    }
+    if (req.path.endsWith("/connector_proofs/create")) {
+      const { public_key, session_id, generation } = connectorProofsRequest.parse(json);
+      server.connectorProofRequests.push({ session_id, generation });
+      const sealing = server.connectorProof === null ? Promise.resolve(null) : sealCode(public_key, JSON.stringify(server.connectorProof), "connector-proof");
+      return void sealing.then((sealed) => reply(res, 200, { sealed, request_interval_seconds: opts.interval ?? 2 }));
+    }
     if (req.path.endsWith("/session_instructions/list")) {
       server.instructionRequests.push(json);
       return reply(res, 200, { instructions: server.sessionInstructions, enabled_team_ids: server.enabledTeams, request_interval_seconds: opts.interval ?? 2 });
@@ -247,7 +404,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       const request = inputsRequest.safeParse(json);
       if (!request.success) server.invalid += 1;
       // API と同じく、出所を読めると知らせない版には、出所の付いた文を返さない
-      const inputs = server.inputs.filter((i) => i.origin === undefined || request.data?.origins === true);
+      const inputs = server.inputs.filter((i) => i.origin === undefined || (request.data?.origins === true && (i.origin !== "session_message" || request.data.session_messages === true) && (!isAcceptanceOrigin(i.origin) || request.data.acceptance_tests === true)));
       const owner = inputs.some((i) => i.question_id === null) ? { owner_name: "ops" } : {};
       return reply(res, 200, { inputs, ...owner, request_interval_seconds: opts.interval ?? 2 });
     }

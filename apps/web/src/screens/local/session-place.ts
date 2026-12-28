@@ -15,16 +15,19 @@ export function sameRepository(a: string | undefined, b: string | undefined): bo
   return one.includes("/") && other.includes("/") ? one === other : one.split("/").at(-1) === other.split("/").at(-1);
 }
 
-/** その Issue の承認か。repo はキューの実行のリポジトリで、分からなければ（null か `-`）番号だけで決める */
+/** その Issue の承認か。repo はその Issue のリポジトリで、分からなければ（null）結ばない。番号だけで決めると、別のリポジトリの同じ番号に当たる（#2095） */
 export const isAboutIssue = (row: Pick<ListRow<"approvals.list">, "issues">, repo: string | null, issue: number): boolean =>
-  row.issues.some((ref) => ref.endsWith(`#${issue}`) && (repo === null || repo === "-" || sameRepository(ref.split("#")[0], repo)));
+  row.issues.some((ref) => ref.endsWith(`#${issue}`) && repo !== null && sameRepository(ref.split("#")[0], repo));
 
 /** その会話で待っている承認か */
 export const isAtSession = (place: Place | null, session: Session): boolean =>
   place !== null && place.machine_id === session.machine_id && place.container_id === session.container_id;
 
+/** 承認の置き場に当たる、一覧の会話 */
+export const listedAtPlace = (place: Place, rows: readonly ListedSession[]): ListedSession | undefined => rows.find(({ row }) => isAtSession(place, row));
+
 /** 承認の置き場に当たる会話の URL。残っていなければ null */
 export function sessionOfPlace(place: Place, rows: readonly ListedSession[]): string | null {
-  const found = rows.find(({ row }) => isAtSession(place, row));
+  const found = listedAtPlace(place, rows);
   return found === undefined ? null : generatePath(routePath("R17"), { machineId: found.row.machine_id, containerId: found.row.container_id, sessionId: found.row.session_id });
 }

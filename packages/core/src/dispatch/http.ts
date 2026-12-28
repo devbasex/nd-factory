@@ -1,5 +1,7 @@
+import { AGENT_CONNECTION_HEADER } from "@nd-factory/contracts/app-mark";
 import { operationByRoute } from "@nd-factory/contracts/operations";
 import { bodyFaultOf, replayFingerprintOf } from "@nd-factory/contracts/request-body";
+import { DELEGATION_TOKEN_PREFIX, MISSION_TOKEN_PREFIX } from "@nd-factory/contracts/tokens";
 import type { AuditChannel } from "../audit.ts";
 import type { CallEndpoint, DispatchResult, HttpEvent, HttpResponse, OperationCall, Problem, RequestFault } from "./types.ts";
 
@@ -34,7 +36,7 @@ function bearerOf(event: HttpEvent): string | null {
 
 // 入口は token の種類と受けた HTTP の経路だけで決める（頭書きで変えられない）。主体は dispatch の認証で決まる
 function channelOf(endpoint: CallEndpoint, token: string | null): AuditChannel {
-  if (endpoint === "user") return token?.startsWith("ndfd_") === true ? "api" : "screen";
+  if (endpoint === "user") return token !== null && [DELEGATION_TOKEN_PREFIX, MISSION_TOKEN_PREFIX].some((prefix) => token.startsWith(prefix)) ? "api" : "screen";
   return endpoint;
 }
 
@@ -64,7 +66,7 @@ export function readHttpCall(event: HttpEvent, remainingMs: () => number): Opera
   const op = operationByRoute(event.rawPath);
   const endpoint = endpointOfPath(event.rawPath);
   const token = bearerOf(event);
-  const base = { endpoint, channel: channelOf(endpoint, token), operation: op?.name ?? "", token, requestId: event.requestContext.requestId, remainingMs };
+  const base = { endpoint, channel: channelOf(endpoint, token), operation: op?.name ?? "", token, agentConnection: header(event, AGENT_CONNECTION_HEADER), requestId: event.requestContext.requestId, remainingMs };
   const withFault = (fault: RequestFault): OperationCall => ({ ...base, items: [], fault });
 
   if (op === undefined) return withFault({ status: 404, reason: null });
@@ -79,8 +81,8 @@ export function readHttpCall(event: HttpEvent, remainingMs: () => number): Opera
 
 const BASE_HEADERS = { "cache-control": "no-store" } as const;
 
-function problemResponse(status: number, reason: string | null): HttpResponse {
-  const body = reason === null ? { type: "about:blank", status } : { type: "about:blank", status, reason };
+function problemResponse(status: number, reason: string | null, url?: string): HttpResponse {
+  const body = { type: "about:blank", status, ...(reason === null ? {} : { reason }), ...(url === undefined ? {} : { url }) };
   return { statusCode: status, headers: { ...BASE_HEADERS, "content-type": "application/problem+json" }, body: JSON.stringify(body) };
 }
 
@@ -95,7 +97,7 @@ export function writeHttpResponse(result: DispatchResult): HttpResponse {
     if (result?.kind === "items" && Array.isArray(result.items)) {
       return { statusCode: 200, headers: { ...BASE_HEADERS, "content-type": "application/json" }, body: JSON.stringify(result.items) };
     }
-    if (result?.kind === "problem" && isProblemStatus(result.status)) return problemResponse(result.status, typeof result.reason === "string" ? result.reason : null);
+    if (result?.kind === "problem" && isProblemStatus(result.status)) return problemResponse(result.status, typeof result.reason === "string" ? result.reason : null, result.url);
   } catch {
     // JSON にできない結果。下の 503 にする
   }

@@ -1,0 +1,4 @@
+{
+  "announced": false,
+  "description": "結果の届かない公開の文を GitHub で探す依頼 checks の受け取り（#1985。知らせない版は checks を知らず、応答の全体を読めない）。GitHub の仲立ちを外した今の版は知らせず、前の版だけが知らせる"
+}

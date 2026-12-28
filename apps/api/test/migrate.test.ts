@@ -97,6 +97,45 @@ describe("migrateTable（受け入れ条件 9 の移し）", () => {
     expect(table.rows("users")).toEqual(after);
   });
 
+  it("本物の表の仕様で、プロジェクトの行から廃した進行テーブルの DB の 9 つの列だけを消し、もう一度流しても書かない（#3081）", async () => {
+    const [PRJ, TEAM] = ["prj_01890a5d-ac96-774b-bcce-000000000001", "team_01890a5d-ac96-774b-bcce-000000000002"];
+    const AT = "2026-12-01T00:00:00.000Z";
+    const kept = {
+      pk: `PROJECT#${PRJ}`,
+      sk: "PROJECT",
+      schema_version: 1,
+      version: 3,
+      incarnation: INC,
+      project_id: PRJ,
+      name: "acme-web",
+      current_team_id: TEAM,
+      current_assign_id: "asg-1",
+      running_sprints: 0,
+      gh_token_max_expiry: AT,
+      gh_token_generation: 2,
+      shared_documents: { github_repo: "acme/docs", installation_id: 1 },
+      created_at: AT,
+    };
+    const retired = {
+      progress_db_state: "ready",
+      progress_db_name: "acme",
+      progress_db_role: "acme",
+      progress_db_prep_id: "prep-1",
+      progress_db_rotation_seq: 1,
+      progress_db_rotation_pending: true,
+      progress_db_rotation_attempts: 2,
+      progress_db_secret: "acme",
+      progress_db_secret_version: "v1",
+    };
+    const table = fakeTable();
+    table.seed("projects", { ...kept, ...retired });
+    const deps = depsOf(table, TABLES);
+    expect(await migrateTable({ purpose: "projects", cursor: null }, deps)).toMatchObject({ done: true, rewritten: 1, refused: 0 });
+    expect(table.rows("projects")).toEqual([kept]);
+    expect(await migrateTable({ purpose: "projects", cursor: null }, deps)).toMatchObject({ done: true, rewritten: 0, refused: 0 });
+    expect(table.rows("projects")).toEqual([kept]);
+  });
+
   it("保存の形が読み手の見る形と同じ行は書かない", async () => {
     const table = fakeTable();
     table.seed("users", v2Row("a"));
@@ -290,6 +329,38 @@ describe("createMigrateHandler", () => {
     expect(records.find((r) => r["msg"] === "migrate_page")).toMatchObject({ purpose: "users", migrate_id: MIGRATE_ID, rewritten: 1, skipped: 0, refused: 1 });
     expect(records.find((r) => r["msg"] === "migrate_refused")).toMatchObject({ migrate_id: MIGRATE_ID });
     expect(records.some((r) => r["msg"] === "migrate_done")).toBe(false);
+    // 続きを起こした印。鍵の値を含む続きの位置は載せない
+    const continued = records.filter((r) => r["msg"] === "migrate_continued");
+    expect(continued).toHaveLength(1);
+    expect(continued[0]).toMatchObject({ level: "info", purpose: "users", migrate_id: MIGRATE_ID, refused: 3 });
+    expect(continued[0]).not.toHaveProperty("cursor");
+  });
+
+  it("続きを起こせなければ投げ、migrate_continued も migrate_done も出さない", async () => {
+    const table = fakeTable();
+    table.seed("users", v1Row("a"));
+    const deps = depsOf(table, tablesWith("users", itemCodec()));
+    const handler = createMigrateHandler({ ...deps, reinvoke: () => Promise.reject(new Error("断られた")) });
+    await expect(handler(event(), contextWith(() => MIGRATE_RESERVE_MS))).rejects.toThrow("断られた");
+    expect(deps.logs.records().map((r) => r["msg"])).toEqual(["migrate_page"]);
+  });
+
+  it.each([
+    ["行の無い表", []],
+    ["書き手の版の行だけの表", ["a", "b"]],
+  ])("書き換える行が無くても（%s）、最後まで見たら migrate_done を 1 行だけ出す", async (_why, ids) => {
+    const table = fakeTable();
+    for (const id of ids) table.seed("users", v1Row(id));
+    const deps = depsOf(table, tablesWith("users", itemCodec()));
+    const handler = createMigrateHandler({ ...deps, reinvoke: () => Promise.reject(new Error("起こし直さない")) });
+    // 先に 1 回流して、書き換える行を無くす
+    await handler(event(), contextWith(() => 60_000));
+    const before = deps.logs.records().length;
+    await handler(event(), contextWith(() => 60_000));
+    const records = deps.logs.records().slice(before);
+    expect(records.map((r) => r["msg"])).toEqual(["migrate_page", "migrate_done"]);
+    expect(records[0]).toMatchObject({ rewritten: 0, migrate_id: MIGRATE_ID });
+    expect(records[1]).toMatchObject({ level: "info", refused: 0, migrate_id: MIGRATE_ID });
   });
 
   it("終わったら migrate_done に合計を出し、合計が 1 以上なら error、0 なら info の水準で出し、起こし直さない", async () => {

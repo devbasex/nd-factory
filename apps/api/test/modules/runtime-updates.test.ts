@@ -26,8 +26,8 @@ async function setup(version = "0.4.0") {
   const deps: DispatchDeps = {
     operations: OPERATIONS,
     handlers: createMachineHandlers(e.deps),
-    scope: { seatsOf: async () => [], projectsOfTeams: async () => [], projectOfTarget: async (op) => machineTargetOf(op), laneOf: async () => [], transferTargetOf: async () => null, isHumanOnlyItem: async () => false },
-    auth: { cognito: null, webhookSecret: null, clock: e.deps.clock, readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null } },
+    scope: { seatsOf: async () => [], projectsOfTeams: async () => [], projectOfTarget: async (op) => machineTargetOf(op), laneOf: async () => [], transferTargetOf: async () => null, isHumanOnlyItem: async () => false, isMissionClosedItem: async () => true },
+    auth: { cognito: null, webhookSecret: null, clock: e.deps.clock, readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null, mission: async () => null, connectedSession: async () => null } },
     db: e.userDb,
     clock: e.deps.clock,
     log: createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => {}),
@@ -93,6 +93,17 @@ describe("日付のバージョン", () => {
     expect(machineRowNow(at.e)).toMatchObject({ runtime_version: DATED.version, runtime_features: ["runtime_update", "later_feature"] });
     await at.heartbeat({ version: "0.8.0" });
     expect(machineRowNow(at.e)).toMatchObject({ runtime_version: "0.8.0", runtime_features: ["runtime_update", "consultation"] });
+  });
+});
+
+describe("コンテナの部分の更新（#1765）", () => {
+  it("機能 runtime_container を知らせた版にだけ、自動の更新がオンかを返す", async () => {
+    Object.assign(at.e.deps, { release: { version: "2026.1216.2230", manifest: "example.manifest.jws" } });
+    const dated = { version: "2026.1216.2230", features: "runtime_update,runtime_container" };
+    expect((await at.ask(undefined, dated)).body).toMatchObject({ wanted: null, auto_update: true });
+    expect((await at.ask(undefined, { ...dated, features: "runtime_update" })).body).not.toHaveProperty("auto_update");
+    await at.auto(false);
+    expect((await at.ask(undefined, dated)).body).toMatchObject({ wanted: null, auto_update: false });
   });
 });
 

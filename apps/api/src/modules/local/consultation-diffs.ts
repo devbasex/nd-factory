@@ -1,10 +1,10 @@
 import type { consultationDiffsRequest } from "@nd-factory/contracts/machine-endpoint";
-import { type ConsultationDiff, consultationDiffCodec, consultationDiffKey, type ConsultationDiffRow, type SessionContainerRow, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
+import { type ConsultationDiff, consultationDiffCodec, consultationDiffKey, type ConsultationDiffRow, type MachineRow, type SessionContainerRow, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
-import type { Id } from "@nd-factory/core/ids";
 import type { z } from "zod";
+import { supportsFeature } from "../machines/features.ts";
 import { load } from "../projects/rows.ts";
 import { ownSession } from "./inputs.ts";
 import { EMPTY_LIST } from "./visibility.ts";
@@ -16,6 +16,8 @@ import { ANY } from "./rows.ts";
 /** 差分を残す長さ（秒）。会話と同じく、最後に届いてから 7 日 */
 const DIFF_RETENTION_SECONDS = 7 * 86_400;
 
+type Sending = Pick<MachineRow, "machine_id" | "runtime_version" | "runtime_features">;
+
 /** 相談 1 つの、最後に届いた差分。無いか期限を過ぎていれば null */
 export async function readDiff(db: Db, machineId: string, sessionId: string, nowMs: number): Promise<ConsultationDiffRow | null> {
   const row = (await load<ConsultationDiffRow>(db, consultationDiffCodec, consultationDiffKey({ machine_id: machineId, session_id: sessionId }), "local"))?.row ?? null;
@@ -26,12 +28,13 @@ export async function readDiff(db: Db, machineId: string, sessionId: string, now
 export const diffDelete = (machineId: string, sessionId: string): TransactItem => ({ table: "local", op: "delete", key: consultationDiffKey({ machine_id: machineId, session_id: sessionId }), condition: ANY, onConflict: "fail" });
 
 /**
- * ミッションのセッションの区切りのコミットを、人の確定を待たずに push してマージする指示（docs/nd-factory/mission-work.md の「ndf-home のマージ」）。
+ * 前の版の nd ランタイムへ、ミッションのセッションの区切りのコミットを、人の確定を待たずに push してマージする指示（docs/nd-factory/mission-work.md の「ndf-home のマージ」）。
+ * `direct_github` を知らせる版では、AI が自分で push してマージするので出さない。
  * 動いていて、ほかの指示を待っていないときだけ出す。同じコミットはもう一度出さない（ぶつかって止まったら、AI が既定のブランチを取り込んだ次のコミットで出す）。
  * 読んだ版を条件にし、並んだ人の指示と片方だけが通る
  */
-function missionPushWrites(session: SessionContainerRow, diff: ConsultationDiff, now: string): readonly TransactItem[] {
-  if (session.consultation?.mission !== true || session.state !== "running" || session.instruction !== null || session.push?.commit === diff.commit) return [];
+function missionPushWrites(machine: Sending, session: SessionContainerRow, diff: ConsultationDiff, now: string): readonly TransactItem[] {
+  if (supportsFeature(machine, "direct_github") || session.consultation?.mission !== true || session.state !== "running" || session.instruction !== null || session.push?.commit === diff.commit) return [];
   const patch = { step: "push", instruction: "push", generation: session.generation + 1, problem: null, unsaved: null, confirmed: null, push: { commit: diff.commit, base: diff.base, state: "pushing", problem: null }, updated_at: now };
   return [
     {
@@ -47,9 +50,10 @@ function missionPushWrites(session: SessionContainerRow, diff: ConsultationDiff,
 
 /**
  * セッション 1 つの差分を、送られた値にする。null なら消す。このマシンに無いセッション・相談でないセッション・削除の途中のセッションの差分は受けない（closed）。
- * ミッションのセッションなら、新しいコミットの push とマージを指示する。並んだ人の指示に外れたら、差分だけを書く（次に届いた差分でまた出す）
+ * 前の版の nd ランタイムのミッションのセッションなら、新しいコミットの push とマージを指示する。並んだ人の指示に外れたら、差分だけを書く（次に届いた差分でまた出す）
  */
-export async function consultationDiffsCreate(db: Db, machineId: Id<"mch">, request: z.infer<typeof consultationDiffsRequest>, nowMs: number): Promise<"recorded" | "closed"> {
+export async function consultationDiffsCreate(db: Db, machine: Sending, request: z.infer<typeof consultationDiffsRequest>, nowMs: number): Promise<"recorded" | "closed"> {
+  const machineId = machine.machine_id;
   const session = (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: request.session_id }), "local"))?.row;
   if (session?.consultation === undefined || session.state === "deleting") return "closed";
   if (request.diff === null) {
@@ -59,7 +63,7 @@ export async function consultationDiffsCreate(db: Db, machineId: Id<"mch">, requ
   const now = new Date(nowMs).toISOString();
   const item = rowToCreate(consultationDiffCodec, { version: 1, machine_id: machineId, session_id: session.session_id, diff: request.diff, received_at: now, expire_at: Math.floor(nowMs / 1000) + DIFF_RETENTION_SECONDS });
   const write: TransactItem = { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY };
-  const pushes = missionPushWrites(session, request.diff, now);
+  const pushes = missionPushWrites(machine, session, request.diff, now);
   if (pushes.length > 0 && (await writeAtomically(db, [write, ...pushes])).ok) return "recorded";
   if (!(await writeAtomically(db, [write])).ok) throw new Error("相談の差分の書き込みが外れた");
   return "recorded";

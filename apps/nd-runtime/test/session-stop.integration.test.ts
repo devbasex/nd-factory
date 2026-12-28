@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createCommandRunner } from "../src/command.ts";
-import { createSessionManager, sessionNames } from "../src/session-containers.ts";
+import { sessionNames } from "../src/session-containers.ts";
+import { createOperatingManager } from "./fixtures/session-manager.ts";
 
 // 停止が済んだ後、セッションのコンテナの中で計画・ndf run・バトラーのどれも動いていないこと（#1602。session-containers.md の「指示と知らせ」）。
 // 本物のセッションのイメージのコンテナに、計画（スーパーバイザー）・キューの外の ndf run・バトラーに見立てた常駐のプロセスを起こし、
@@ -65,7 +66,7 @@ describe("停止の後に、コンテナの中で何も動いていない（#160
     for (const name of RESIDENTS) expect(before).toContain(name);
 
     const problems: string[] = [];
-    const manager = createSessionManager({
+    const manager = createOperatingManager({
       dir,
       machineId: MACHINE,
       docker: createCommandRunner("docker"),

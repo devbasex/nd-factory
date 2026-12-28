@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatElapsed } from "../../i18n/format.ts";
@@ -10,6 +10,7 @@ import { useDraft } from "../../ui/draft.ts";
 import { PendingBadge } from "../../ui/pending-badge.tsx";
 import { FieldError } from "../../ui/text-field.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
+import { type KeptDrafts, NO_KEPT_DRAFTS } from "../local/kept-draft.ts";
 import { useWriter } from "./use-writer.ts";
 import type { RereadRow, UnconfirmedWrite, Writer, WriteOutcome } from "./write.ts";
 
@@ -86,7 +87,7 @@ const unconfirmedNote = (row: RereadRow): MessageKey =>
         ? "screens.decision.states.inProgress"
         : "screens.decision.states.unconfirmed";
 
-// 確定を押した時点の答えを、画面の項目の名前と値で表したもの
+// 確定を押した時点の答えを、フロントの項目の名前と値で表したもの
 type Sends = DetailListProps["items"];
 
 export type Decision = {
@@ -257,7 +258,7 @@ export function DecisionStatus({ decision, state, delivery, online }: StatusProp
   );
 }
 
-// プロジェクトの名前。枠の projects.list にあれば出し、無ければ ID を出す（この画面の操作の表に projects.list は無い）
+// プロジェクトの名前。枠の projects.list にあれば出し、無ければ ID を出す（このページの操作の表に projects.list は無い）
 export const projectNameOf = (frame: FrameState, projectId: string): string => frame.projectNames.get(projectId) ?? projectId;
 
 export function Waiting({ since, now }: { since: string | null; now: number }) {
@@ -269,6 +270,27 @@ export function Waiting({ since, now }: { since: string | null; now: number }) {
       <span className="nd-note">{t("screens.approvals.items.waitingFor", { time: formatElapsed(since, now, { locale, timeZone }) })}</span>
     </>
   );
+}
+
+/** 依頼の答えの書きかけの置き場。答えの欄を出す所（approval-answer.tsx）が、依頼ごとに渡す */
+export const KeptAnswerContext = createContext<KeptDrafts>(NO_KEPT_DRAFTS);
+
+const ANSWER_DRAFTS = ["rejecting", "reason", "option", "word", "step"] as const;
+
+/** 答えが決まった依頼の、書きかけを消す */
+export function forgetAnswerDraft(kept: KeptDrafts): void {
+  for (const name of ANSWER_DRAFTS) kept.write(name, null);
+}
+
+/** 答えの欄の値。ほかの依頼へ移って欄が外れても、戻ったときに同じ値を出す。empty は何も書いていないときの値 */
+export function useAnswerDraft<T extends string | number | boolean | null>(name: (typeof ANSWER_DRAFTS)[number], empty: T): [T, (value: T) => void] {
+  const kept = useContext(KeptAnswerContext);
+  const [value, setValue] = useState<T>(() => (kept.read(name) as T | null) ?? empty);
+  const change = (next: T) => {
+    setValue(next);
+    kept.write(name, next === empty ? null : next);
+  };
+  return [value, change];
 }
 
 /** hint は欄の上に添える案内（書いてはいけないものなど）。読み上げでも欄の説明として読む */

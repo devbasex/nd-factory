@@ -1,0 +1,20 @@
+{
+  "local": {
+    "safety": {
+      "title": "Safety check result",
+      "stopped": "This way of building was stopped. Choose another path to continue from the same point",
+      "cared": "There are things to be careful about. Work continues as is",
+      "stop": "Stopped",
+      "care": "Be careful",
+      "reason": "Why",
+      "where": "Target: {{where}}",
+      "alternatives": "Other paths",
+      "nextStep": "Next step",
+      "choose": "Go this way",
+      "chooseLabel": "Go this way: {{alternative}}",
+      "chooseText": "Instead of the approach the safety check stopped, please continue with this other path: \"{{alternative}}\". It was stopped because: \"{{reason}}\". Update the design table and continue from the same point.",
+      "chosen": "You chose this path",
+      "sent": "Sent the chosen path"
+    }
+  }
+}

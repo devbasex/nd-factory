@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { UUID_V7_PATTERN } from "./ids.ts";
 import { ND_RUNTIME_MIN_VERSION } from "./operations/machine-endpoint.ts";
+import { environmentKind } from "./values.ts";
 import { vapidPublicKey } from "./web-config.ts";
 
 // 設定のファイルの形の正本。JSON Schema と見本はここから作る（scripts/generate.ts）。
@@ -15,19 +16,6 @@ const ENVIRONMENT_SHAPE = /^[a-z0-9]{2,10}$/;
 const REPOSITORY_SHAPE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 // 起点のブランチは push のトリガーの glob へそのまま渡すため、glob の特殊文字を持てない形に限る
 const BRANCH_SHAPE = /^[A-Za-z0-9._/-]+$/;
-// VPC の CIDR。IPv4 の 4 つの数（先頭の 0 を許さない）と接頭辞の長さ 16〜20。
-// 20 より長いと 2 つの AZ の公開と隔離のサブネットが VPC に収まらず、16 より短い VPC は AWS が作らない。
-// ホストの部分が 0 でない CIDR（10.80.1.0/16 など）は、書いた人の意図した範囲と作られる範囲がずれるため止める。
-// この制約も正規表現に入れ、生成する JSON Schema の pattern（エディタの補完や外の検証）と parseSettings の
-// 判定をそろえる。接頭辞の長さ L ごとに、3 つ目の数は 2^(24-L) の倍数、4 つ目の数は 0 に限る
-const OCTET = "(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])";
-const VPC_PREFIX_LENGTHS = [16, 17, 18, 19, 20] as const;
-function networkTail(length: number): string {
-  const step = 2 ** (24 - length);
-  const thirds = Array.from({ length: 256 / step }, (_, i) => String(i * step));
-  return `(?:${thirds.join("|")})\\.0/${length}`;
-}
-const VPC_CIDR_SHAPE = new RegExp(`^${OCTET}\\.${OCTET}\\.(?:${VPC_PREFIX_LENGTHS.map(networkTail).join("|")})$`);
 const MAX_OPS_EMAILS = 10;
 // 署名の鍵の枠の名前（GitHub のサインインの仲介とクラウドの 1 時間の証明）。枠ごとに KMS の鍵を 1 本作り、構成の ID に入る
 const SIGNING_KEY_SHAPE = /^[a-z0-9]{1,16}$/;
@@ -115,18 +103,18 @@ const githubApp = z.strictObject({
 });
 
 // 端末への Web Push（docs/operations/settings.md の「Web Push」）。空の {} で秘密鍵の器だけを作り、人が器へ VAPID の秘密鍵を入れた後に
-// 対の公開鍵を書く。公開鍵が無い間は、画面が端末を通知先に足せない。Slack の通知先は設定が要らない
+// 対の公開鍵を書く。公開鍵が無い間は、フロントが端末を通知先に足せない。Slack の通知先は設定が要らない
 const webPush = z.strictObject({
   public_key: vapidPublicKey.optional(),
 });
 
-// 画面の独自のドメイン（#693）。ACM の証明書の名前は 64 文字までなので、名前も 64 文字までにする。
+// フロントの独自のドメイン（#693）。ACM の証明書の名前は 64 文字までなので、名前も 64 文字までにする。
 // ホストゾーンの ID は Route 53 が付ける Z で始まる英大文字と数字
 const DOMAIN_NAME_SHAPE = /^(?=.{1,64}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const HOSTED_ZONE_ID_SHAPE = /^Z[A-Z0-9]{1,31}$/;
 
 const webDomain = z.strictObject({
-  // 画面を開くドメイン名（例 nd.example.com）。ホストゾーンの名前か、その下の名前にする
+  // フロントを開くドメイン名（例 nd.example.com）。ホストゾーンの名前か、その下の名前にする
   name: z.string().regex(DOMAIN_NAME_SHAPE, "小文字のドメイン名（例 nd.example.com）で 64 文字までにする"),
   // name の A と AAAA と、証明書の検証のレコードを作るホストゾーン
   hosted_zone_id: z.string().regex(HOSTED_ZONE_ID_SHAPE, "Route 53 のホストゾーンの ID（Z で始まる英大文字と数字）にする"),
@@ -145,6 +133,17 @@ const sessionImage = z.strictObject({
   repository: z.string().regex(ECR_PUBLIC_REPOSITORY_SHAPE, "public.ecr.aws/<登録の別名>/<名前> の形にする"),
 });
 
+// Docker Hub の認証情報を入れた Secrets Manager の秘密の名前。CodeBuild の環境変数が : で区切るので、ARN は受けない
+const SECRET_NAME_SHAPE = /^[A-Za-z0-9/_+=.@-]{1,512}$/;
+
+// 持ち主が消すか置き換えることを承認した、データを持つ資源（docs/operations/pipeline-approval.md の「データを持つ資源を置き換えるか消す反映」）。
+// 反映の直前の検査が、期限の内にある、論理 ID と種類が同じ資源だけを通す
+const approvedDataLoss = z.strictObject({
+  id: z.string().regex(/^[A-Za-z0-9]{1,255}$/, "CloudFormation の論理 ID（英数字）にする"),
+  type: z.string().regex(/^AWS::[A-Za-z0-9]+::[A-Za-z0-9]+$/, "AWS::<サービス>::<種類> の形にする"),
+  until: z.iso.datetime("UTC の日時（例 2026-01-31T00:00:00Z）にする"),
+});
+
 const checkRole = z.strictObject({
   issuer_url: z.string().regex(ISSUER_URL_SHAPE, "https:// で始まり、末尾の / とクエリの無い URL にする"),
   subject: z.string().regex(FEDERATION_SUBJECT_SHAPE, "<チームの ID>:<プロジェクトの ID> にする"),
@@ -159,9 +158,9 @@ export const settingsSchema = z.strictObject({
   // 人の確定の段階を決める 2 つのキー（docs/nd-factory/detail/api.md の「人の確定の段階」、決定 156）。
   // どちらかが無ければ段階は human。変えられるのは設置を運用する人が設置のコマンドを打つときだけ
   launch_declared: z.boolean("true か false にする").optional(),
-  environment_kind: z.enum(["development", "production"], "development か production にする").optional(),
+  environment_kind: environmentKind.optional(),
   login: z.strictObject({
-    // client_id は、人が秘密の器へ本物の値を入れた後にだけ書く。無い間は画面が設定の待ちを示す
+    // client_id は、人が秘密の器へ本物の値を入れた後にだけ書く。無い間はフロントが設定の待ちを示す
     google: z.strictObject({
       client_id: z.string().min(1, "空にできない").optional(),
     }),
@@ -172,7 +171,7 @@ export const settingsSchema = z.strictObject({
   github_app: githubApp.optional(),
   // 無ければ Web Push を使わない
   web_push: webPush.optional(),
-  // 無ければ画面を CloudFront の既定の名前で配る
+  // 無ければフロントを CloudFront の既定の名前で配る
   domain: webDomain.optional(),
   // 無ければクラウドの 1 時間の証明（OIDC の連携）を使わない
   cloud_federation: cloudFederation.optional(),
@@ -185,29 +184,15 @@ export const settingsSchema = z.strictObject({
       check_role: checkRole.optional(),
       // 無ければセッションのイメージを置かず、PC が組み立てる
       session_image: sessionImage.optional(),
+      // 無ければ Docker Hub を認証なしで読む。秘密は username と token の 2 つの値を JSON で持つ
+      dockerhub_secret: z.string().regex(SECRET_NAME_SHAPE, "Secrets Manager の秘密の名前（英数字と / _ + = . @ - で 512 文字まで。ARN でない）にする").optional(),
       // 配布キーの世代。無ければ 1。上げると次の反映で新しい配布キーを作り、その次の反映で切り替えの宣言を作って替える（docs/operations/pipeline-approval.md の「配布キーを替える手順と戻し方」）
       distribution_key_generation: z.number().int("整数にする").min(1, "1 以上にする").optional(),
+      // 無ければ、データを持つ資源を置き換えるか消す反映をすべて止める
+      approved_data_loss: z.array(approvedDataLoss).optional(),
     })
     .optional(),
   // ここから下はインフラの資源が読むキー。どれも任意で、無ければ INFRA_DEFAULTS を使う（infraValues）
-  network: z
-    .strictObject({
-      vpc_cidr: z
-        .string()
-        .regex(VPC_CIDR_SHAPE, "IPv4 の CIDR で、接頭辞の長さを 16〜20 にし、ホストの部分を 0 にする（例 10.80.0.0/16）")
-        .optional(),
-    })
-    .optional(),
-  progress_db: z
-    .strictObject({
-      max_acu: z
-        .number()
-        .min(1, "1 以上にする")
-        .max(16, "16 以下にする")
-        .multipleOf(0.5, "0.5 刻みにする")
-        .optional(),
-    })
-    .optional(),
   budget: z
     .strictObject({
       monthly_usd: z.number().int("整数にする").min(1, "1 以上にする").max(100_000, "100000 以下にする").optional(),
@@ -228,16 +213,12 @@ export type BudgetScope = NonNullable<NonNullable<Settings["budget"]>["scope"]>;
 
 // 設定のファイルにキーが無いときにインフラの資源が使う値
 export type InfraValues = {
-  vpcCidr: string;
-  maxAcu: number;
   budgetUsd: number;
   budgetScope: BudgetScope;
   opsEmails: readonly string[];
 };
 
 export const INFRA_DEFAULTS: Readonly<InfraValues> = Object.freeze({
-  vpcCidr: "10.80.0.0/16",
-  maxAcu: 2,
   budgetUsd: 30,
   budgetScope: "tags",
   opsEmails: Object.freeze([]),
@@ -246,8 +227,6 @@ export const INFRA_DEFAULTS: Readonly<InfraValues> = Object.freeze({
 // 既定を入れた値を返す。宛先の配列は写しにし、呼び手が変えても既定を変えない
 export function infraValues(s: Settings): InfraValues {
   return {
-    vpcCidr: s.network?.vpc_cidr ?? INFRA_DEFAULTS.vpcCidr,
-    maxAcu: s.progress_db?.max_acu ?? INFRA_DEFAULTS.maxAcu,
     budgetUsd: s.budget?.monthly_usd ?? INFRA_DEFAULTS.budgetUsd,
     budgetScope: s.budget?.scope ?? INFRA_DEFAULTS.budgetScope,
     opsEmails: [...(s.ops?.notify_emails ?? INFRA_DEFAULTS.opsEmails)],
@@ -271,7 +250,11 @@ export function localValues(s: Settings): LocalValues {
   };
 }
 
-export type ParseSettingsResult = { ok: true; value: Settings } | { ok: false; issues: string[] };
+// 読む構成要素が無くなった最上位のキー（進行テーブルの DB とネットワーク。#2730）。前の設定のファイルに残っていても失敗させず、読み飛ばす
+const RETIRED_KEYS: readonly string[] = ["network", "progress_db"];
+
+// ignored は、読み飛ばした RETIRED_KEYS のキー
+export type ParseSettingsResult = { ok: true; value: Settings; ignored: string[] } | { ok: false; issues: string[] };
 
 function formatPath(path: readonly PropertyKey[]): string {
   return path.length === 0 ? "(最上位)" : path.map(String).join(".");
@@ -300,7 +283,9 @@ function describeIssue(raw: unknown, issue: z.core.$ZodIssue): string[] {
 }
 
 export function parseSettings(raw: unknown): ParseSettingsResult {
-  const result = settingsSchema.safeParse(raw);
-  if (result.success) return { ok: true, value: result.data };
+  const ignored = RETIRED_KEYS.filter((key) => hasKeyAt(raw, [key]));
+  const current = ignored.length === 0 ? raw : Object.fromEntries(Object.entries(raw as object).filter(([key]) => !ignored.includes(key)));
+  const result = settingsSchema.safeParse(current);
+  if (result.success) return { ok: true, value: result.data, ignored };
   return { ok: false, issues: result.error.issues.flatMap((issue) => describeIssue(raw, issue)) };
 }

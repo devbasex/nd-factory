@@ -1,5 +1,7 @@
+import { RUNTIME_LOG_PC_REQUESTS } from "@nd-factory/contracts/runtime-log";
 import { describe, expect, it } from "vitest";
 import { nextSend, pickBatch, type SendView } from "../src/run.ts";
+import type { RequestKind } from "../src/schedule.ts";
 
 // 何を送るかの選び方。時計と状態だけを受ける関数なので、規則を 1 行ずつ確かめる
 
@@ -45,6 +47,7 @@ function view(over: Partial<SendView> = {}): SendView {
     runtimeUpdateDue: false,
     settingsDue: false,
     settingsAsked: false,
+    resumesDue: false,
     runTalkDue: false,
     settingChangesDue: false,
     settingResultsDue: false,
@@ -55,7 +58,13 @@ function view(over: Partial<SendView> = {}): SendView {
 }
 
 describe("nextSend", () => {
-  it("画面からの入力は、会話のチャンクと量の上限の待ちより先に、結果から送る。70 秒を過ぎたハートビートと一時停止の間は先に送らない", () => {
+  it("上限の延長の待ちと結果は、会話を送らない設定でも、ほかのどれよりも先にハートビートで送る", () => {
+    const over = { contextExtensionsDue: true, answerResultsDue: true, answersDue: true, inputsDue: true, hasPending: true };
+    for (const paused of [false, true]) expect(nextSend(view({ ...over, paused }), T0 + sec(2)).kind).toBe("heartbeat");
+    expect(nextSend(view({ ...over, contextExtensionsDue: false }), T0 + sec(2)).kind).toBe("answer_results");
+  });
+
+  it("フロントからの入力は、会話のチャンクと量の上限の待ちより先に、結果から送る。70 秒を過ぎたハートビートと一時停止の間は先に送らない", () => {
     const busy = { inputsDue: true, hasPending: true, lastRoundAtMs: T0 - sec(100), chunksBlockedUntilMs: T0 + sec(30) };
     expect(nextSend(view({ ...busy, resultsDue: true }), T0 + sec(2)).kind).toBe("results");
     expect(nextSend(view({ ...busy, inputsDue: false, approvalDue: true }), T0 + sec(2)).kind).toBe("approval");
@@ -65,11 +74,11 @@ describe("nextSend", () => {
     expect(nextSend(view({ ...busy, paused: true }), T0 + sec(2)).kind).toBe("wait");
   });
 
-  it("ndf設定は、会話を送らない間も会話より先に送る。画面が場所を開いたら、どこかを受けるためにハートビートを先に送る", () => {
+  it("ndf設定は、会話を送らない間も会話より先に送る。フロントが場所を開いたら、どこかを受けるためにハートビートを先に送る", () => {
     for (const over of [{ paused: true }, { hasPending: true, wakePending: true }]) {
       expect(nextSend(view({ ...over, settingsDue: true }), T0 + sec(2)).kind).toBe("settings");
       expect(nextSend(view({ ...over, settingsDue: true, settingsAsked: true }), T0 + sec(2)).kind).toBe("heartbeat");
-      // 画面で変えた値は、読み取りより先に、終わった結果から送る
+      // フロントで変えた値は、読み取りより先に、終わった結果から送る
       const changes = { ...over, settingsDue: true, settingsAsked: true, settingChangesDue: true };
       expect(nextSend(view(changes), T0 + sec(2)).kind).toBe("setting_changes");
       expect(nextSend(view({ ...changes, settingResultsDue: true }), T0 + sec(2)).kind).toBe("setting_results");
@@ -77,33 +86,52 @@ describe("nextSend", () => {
     }
   });
 
-  it("承認への答えの結果・答え、セッションのコンテナの知らせ・指示、承認資料の順に、会話より先に送る。会話を送らない間も送り、70 秒を過ぎたハートビートには譲る", () => {
+  it("エディターを開く指示とセッションのコンテナの指示は、ほかの送るものが溜まっていても、2 秒を空けずに次の 1 本で受け取る", () => {
+    const busy = { answerResultsDue: true, triagesDue: true, sessionReportsDue: true, sessionSecretsDue: true, cloudTokensDue: true, sessionHandoffDue: true, approvalDue: true, hasPending: true, inputsDue: true, wsConnected: false, wsRetryAtMs: T0 };
+    for (const at of [T0, T0 + 1, T0 + sec(2), T0 + sec(70)]) {
+      expect(nextSend(view({ ...busy, sessionInstructionsDue: true }), at)).toEqual({ kind: "session_instructions", atMs: at });
+      expect(nextSend(view({ sessionInstructionsDue: true, paused: true }), at).kind).toBe("session_instructions");
+    }
+    // 受け取った後の 1 本は、2 秒を空ける
+    expect(nextSend(view({ ...busy, lastRequestKind: "session_instructions" }), T0 + 1_999)).toEqual({ kind: "wait", atMs: T0 + 2_000 });
+  });
+
+  it("エディターを開く指示の受け取りは、上限の延長のハートビートの次にし、つながらない・429・その種類の失敗で待たせている間は待つ", () => {
+    const due = { sessionInstructionsDue: true, answersDue: true };
+    expect(nextSend(view({ ...due, contextExtensionsDue: true }), T0 + 1)).toEqual({ kind: "wait", atMs: T0 + 2_000 });
+    expect(nextSend(view({ ...due, contextExtensionsDue: true }), T0 + sec(2)).kind).toBe("heartbeat");
+    expect(nextSend(view({ ...due, blockedUntilMs: T0 + sec(30) }), T0 + sec(5))).toEqual({ kind: "wait", atMs: T0 + sec(30) });
+    const backoffs = new Map([["session_instructions" as const, { untilMs: T0 + sec(8), delayMs: sec(4) }]]);
+    expect(nextSend(view({ ...due, backoffs }), T0 + sec(5)).kind).toBe("answers");
+    expect(nextSend(view({ ...due, backoffs }), T0 + sec(8)).kind).toBe("session_instructions");
+  });
+
+  it("承認への答えの結果・答え、セッションのコンテナの知らせ、承認資料の順に、会話より先に送る。会話を送らない間も送り、70 秒を過ぎたハートビートには譲る", () => {
     for (const over of [{ paused: true }, { hasPending: true, inputsDue: true }]) {
-      const all = { ...over, answerResultsDue: true, answersDue: true, sessionReportsDue: true, sessionInstructionsDue: true, approvalDue: true };
+      const all = { ...over, answerResultsDue: true, answersDue: true, sessionReportsDue: true, approvalDue: true };
       const answersDone = { ...all, answerResultsDue: false, answersDue: false };
       expect(nextSend(view(all), T0 + sec(2)).kind).toBe("answer_results");
       expect(nextSend(view({ ...all, answerResultsDue: false }), T0 + sec(2)).kind).toBe("answers");
       expect(nextSend(view(answersDone), T0 + sec(2)).kind).toBe("session_reports");
-      expect(nextSend(view({ ...answersDone, sessionReportsDue: false }), T0 + sec(2)).kind).toBe("session_instructions");
-      expect(nextSend(view({ ...answersDone, sessionReportsDue: false, sessionInstructionsDue: false }), T0 + sec(2)).kind).toBe("approval");
+      expect(nextSend(view({ ...answersDone, sessionReportsDue: false }), T0 + sec(2)).kind).toBe("approval");
       expect(nextSend(view(all), T0 + sec(70)).kind).toBe("heartbeat");
     }
   });
 
-  it("始める途中のセッションのシークレットは、知らせの後、次の指示より先に受け取る", () => {
-    const all = { paused: true, sessionReportsDue: true, sessionSecretsDue: true, sessionInstructionsDue: true };
+  it("始める途中のセッションのシークレットは、知らせの後に受け取る", () => {
+    const all = { paused: true, sessionReportsDue: true, sessionSecretsDue: true };
     expect(nextSend(view(all), T0 + sec(2)).kind).toBe("session_reports");
     expect(nextSend(view({ ...all, sessionReportsDue: false }), T0 + sec(2)).kind).toBe("session_secrets");
   });
 
-  it("クラウドの証明は、シークレットの後、次の指示より先に受け取る", () => {
-    const all = { paused: true, sessionSecretsDue: true, cloudTokensDue: true, sessionInstructionsDue: true };
+  it("クラウドの証明は、シークレットの後、引継ぎ文書より先に受け取る", () => {
+    const all = { paused: true, sessionSecretsDue: true, cloudTokensDue: true, sessionHandoffDue: true };
     expect(nextSend(view(all), T0 + sec(2)).kind).toBe("session_secrets");
     expect(nextSend(view({ ...all, sessionSecretsDue: false }), T0 + sec(2)).kind).toBe("cloud_tokens");
   });
 
-  it("引継ぎ文書の受け取りは、クラウドの証明の後、次の指示より先にする", () => {
-    const all = { paused: true, cloudTokensDue: true, sessionHandoffDue: true, sessionInstructionsDue: true };
+  it("引継ぎ文書の受け取りは、クラウドの証明の後、ミッションの証明より先にする", () => {
+    const all = { paused: true, cloudTokensDue: true, sessionHandoffDue: true, missionTokensDue: true };
     expect(nextSend(view(all), T0 + sec(2)).kind).toBe("cloud_tokens");
     expect(nextSend(view({ ...all, cloudTokensDue: false }), T0 + sec(2)).kind).toBe("session_handoff");
   });
@@ -112,6 +140,12 @@ describe("nextSend", () => {
     const all = { hasPending: true, settingsDue: true, sessionHandoffsDue: true };
     expect(nextSend(view(all), T0 + sec(2)).kind).toBe("settings");
     expect(nextSend(view({ ...all, settingsDue: false }), T0 + sec(2)).kind).toBe("session_handoffs");
+  });
+
+  it("受け入れテストの一覧は、引継ぎ文書の写しの後に送り、会話を送らない設定でも送る", () => {
+    const all = { paused: true, sessionHandoffsDue: true, acceptanceTestsDue: true };
+    expect(nextSend(view(all), T0 + sec(2)).kind).toBe("session_handoffs");
+    expect(nextSend(view({ ...all, sessionHandoffsDue: false }), T0 + sec(2)).kind).toBe("acceptance_tests");
   });
 
   it("相談の差分は、ndf設定の読み取りの後、引継ぎ文書の写しと会話のチャンクより先に送る", () => {
@@ -331,5 +365,13 @@ describe("pickBatch", () => {
 
   it("送っていないバイト列も変わった status も無ければ空", () => {
     expect(pickBatch([], [], limits)).toEqual({ chunks: [], statuses: [] });
+  });
+});
+
+describe("ログの対応表の、PC 全体で 1 本の要求", () => {
+  const kinds: readonly RequestKind[] = RUNTIME_LOG_PC_REQUESTS;
+
+  it.each(["chunk", "session_secrets", "cloud_tokens", "session_messages", "browser_connections", "session_reports", "approval"] satisfies RequestKind[])("セッションの分を運ぶ %s は入れない", (kind) => {
+    expect(kinds).not.toContain(kind);
   });
 });

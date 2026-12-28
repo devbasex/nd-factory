@@ -64,10 +64,6 @@ function seedProject(table: FakeTable): void {
       name: "acme-web",
       current_team_id: TEAM,
       current_assign_id: "6f1d2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a51",
-      progress_db_state: "absent",
-      progress_db_rotation_seq: 0,
-      progress_db_rotation_pending: false,
-      progress_db_rotation_attempts: 0,
       running_sprints: 0,
       gh_token_generation: 0,
       created_at: AT,
@@ -95,10 +91,14 @@ function scheduledDeps(table: FakeTable, remainingMs = () => 60_000): ScheduledD
     remainingMs,
     buildRetire: () => [],
     closeApprovals: async () => {},
+    noticeSilentMachines: async () => {},
     settleTransfers: async () => {},
     purgeMovedSecrets: async () => {},
     closeConnection: async () => {},
     closeEditors: async () => {},
+    removeCarries: async () => {},
+    purgeLeftConsultations: async () => {},
+    purgeExpiredCarries: async () => {},
   };
 }
 

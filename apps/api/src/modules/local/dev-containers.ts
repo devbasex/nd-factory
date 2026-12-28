@@ -1,5 +1,6 @@
 import type { ProjectDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import { type DevContainer, type DevContainerRequest, devContainersCodec, devContainersKey, type DevContainersRow, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { isSelf } from "@nd-factory/core/auth";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
@@ -61,7 +62,7 @@ export function devContainersListHandler(deps: LocalDeps): Handler {
     const requests = new Map((machine.dev_container_requests ?? []).map((r) => [r.docker_container_id, r]));
     const items = row.items.map((container) => ({ ...container, requested: pendingOf(container, requests.get(container.docker_container_id)) }));
     const fresh = items.some((c) => c.requested !== null && ctx.clock.epochMs() - Date.parse(requests.get(c.docker_container_id)?.requested_at ?? "") < WAKE_WINDOW_MS);
-    if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "wake", machineId: machine.machine_id });
+    if (isSelf(principal) && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "wake", machineId: machine.machine_id });
     return { result: { ok: true, items: [{ machine_id: row.machine_id, items, reported_at: row.reported_at }], next_cursor: null }, writes: [] };
   };
 }

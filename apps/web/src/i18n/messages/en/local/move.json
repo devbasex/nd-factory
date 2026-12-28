@@ -1,0 +1,82 @@
+{
+  "local": {
+    "move": {
+      "pick": "Resume on",
+      "source": "{{name}} (original PC)",
+      "ready": "Available",
+      "copied": "You can also resume on another PC ({{names}}). The copy is kept until {{until}}",
+      "carries": "The conversation, uncommitted changes, and unfinished runs carry over. Dependencies are reinstalled.",
+      "omitted": "Items that will not carry over: {{count}}",
+      "sent": "Resuming on another PC was requested",
+      "cancelled": "Resuming on another PC was cancelled. You can resume on the original PC",
+      "moving": "Resuming on {{name}}",
+      "stage": {
+        "receive": "Receiving the copy",
+        "restore": "Restoring the session's files",
+        "wake": "Waking the conversation"
+      },
+      "cancel": "Cancel",
+      "failed": "Could not resume on {{name}}",
+      "kept": "Your work on the original PC is untouched",
+      "retry": "Try again",
+      "resumeSource": "Resume on the original PC",
+      "moved": "This session has moved to {{name}}",
+      "open": "Open it there",
+      "block": {
+        "moveUnsupported": "The nd runtime is too old to receive sessions from another PC",
+        "sessionsFull": "The limit of 64 sessions has been reached",
+        "carryMissing": "There is no copy for resuming yet, or it has expired",
+        "carryNotForMachine": "Cannot open the copy (for example, a PC added after the session stopped)"
+      },
+      "fix": {
+        "auth": "Sign in on {{name}}",
+        "update": "Update the nd runtime on {{name}}",
+        "team": "Set the teams {{name}} is used for"
+      },
+      "arrived": {
+        "title": "Resumed on {{name}}",
+        "left": "Items not carried over: {{count}}",
+        "receiving": "Receiving earlier conversation logs",
+        "close": "Close",
+        "reading": "Receiving the list of items not carried over from {{name}}",
+        "unreachable": "Names and reasons cannot be shown because {{name}} is offline or not responding",
+        "reason": {
+          "file_limit": "Over the limit for one file (50 MB)",
+          "part_limit": "Over the total size limit for the copy",
+          "count_limit": "Over the limit on the number of files (30,000)",
+          "ignored": "Matched by .gitignore",
+          "unsupported": "The name or link cannot be carried over"
+        }
+      },
+      "handoff": {
+        "lead": "{{name}} is offline and there is no copy for resuming. This session cannot be resumed until {{name}} is back online",
+        "keeps": "Carries over",
+        "kept": "The handoff document \"{{document}}\" (last received: {{at}}) and pushed branches",
+        "loses": "Does not carry over",
+        "lost": "The rest of the conversation, unpushed changes, and unfinished ndf run executions",
+        "note": "This starts a new session. This session stays stopped on {{name}}",
+        "start": "Start from the previous session's handoff document"
+      },
+      "left": {
+        "title": "Data left on {{name}}",
+        "delete": "Delete the original PC's data",
+        "measuring": "Checking the size",
+        "unmeasured": "The size has not been measured yet",
+        "waiting": "You can delete this after {{name}} has received everything",
+        "deleting": "Deleting the data left on {{name}}",
+        "sent": "Requested deletion of the original PC's data",
+        "kept": "The data left on the original PC ({{name}}) was not deleted",
+        "open": "Delete it on the local machines page",
+        "confirm": {
+          "title": "Delete the data left on {{name}}?",
+          "body": "The session on the PC where you resumed keeps running. This cannot be undone.",
+          "action": "Delete the original PC's data",
+          "only": "These exist only on the original PC",
+          "unsaved": "The changes present when the session stopped on the original PC carried over to the PC where you resumed.",
+          "unreachable": "The names of items not carried over cannot be shown because {{name}} is offline or not responding. You cannot delete until they are shown"
+        },
+        "changed": "Nothing was deleted. The number of remaining changes differs from what you confirmed. Press again to review it"
+      }
+    }
+  }
+}

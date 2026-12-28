@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
+import { createTranslator, reasonKey } from "../src/i18n/translate.ts";
 import { collectedPlaces, placementLabel, stateAsOf, stateKindOf } from "../src/screens/local/group-sessions.ts";
 import { machineNotices } from "../src/screens/local/machine-notices.ts";
+import { STOPPED_AT, stopOf } from "./support/machine-stop.ts";
 
 // 集めている置き場のまとめ方と、会話の状態の時刻と、マシンの状態の文言（#399 の受け入れ条件 1・10・13）
 
@@ -22,14 +24,24 @@ const machine = (over: Partial<MachineRow> = {}): MachineRow => ({
   clock_skew_seconds: 0,
   response_unverified_at: null,
   container_concurrency: null,
+  storage: null,
+  reserve_missing: false,
+  offline_reason: null,
+  storage_alert: null,
+  storage_silence: null,
   machine_concurrency: null,
   dev_container_input: false,
   input_images: false,
+  input_cancel: false,
+  editor_rename: false,
   runtime_update: { available_version: null, supported: true, auto: true, state: null },
   paused: false,
   runtime_outdated: false,
   cloud_tokens: true,
   handoff: true,
+  session_move: true,
+  secret_check: false,
+  session_carry: true,
   min_runtime_version: "0.1.0",
   quota_state: "none",
   stored_bytes_30d: 0,
@@ -37,6 +49,12 @@ const machine = (over: Partial<MachineRow> = {}): MachineRow => ({
   enabled_team_ids: null,
   containers: "ready",
   free_memory_bytes: null,
+  storage_unmeasured: false,
+  node_switch_problem: null,
+  own_service: null,
+  terminals: null,
+  stop: { supported: true, quit_supported: true, reported: null, wanted: null },
+  detach: { supported: false, progress: null },
   places: [],
   ...over,
 });
@@ -149,6 +167,28 @@ describe("machineNotices", () => {
     expect(keys({ response_unverified_at: undefined as never })).toEqual([]);
     expect(keys({ collector_state: "not_running" })).toEqual([["collector", "local.notices.collectorNotRunning", "warn"]]);
     expect(keys({ collector_state: "docker_unavailable" })).toEqual([["collector", "local.notices.dockerUnavailable", "warn"]]);
+    expect(keys({ storage_unmeasured: true })).toEqual([["storage", "local.notices.storageUnmeasured", "warn"]]);
+    expect(keys({ storage_unmeasured: undefined as never })).toEqual([]);
+    expect(keys({ node_switch_problem: "rolled_back" })).toEqual([["node", "local.notices.nodeSwitch.rolled_back", "warn"]]);
+    expect(keys({ node_switch_problem: undefined as never })).toEqual([]);
+  });
+
+  it("起動の設定を自分で管理している PC には、替える先のパスか、置けない理由を出し、インストールし直す手順を添えない（#2202）", () => {
+    const path = "/Users/acme/Library/Application Support/nd-runtime/node/current/bin/node";
+    const node = (over: Partial<MachineRow>) => machineNotices(machine(over));
+    expect(node({ node_switch_problem: "service_missing", own_service: { node_path: path } })).toEqual([{ kind: "node", key: "local.notices.ownService.switchPath", tone: "warn", values: { path } }]);
+    for (const problem of ["fetch_failed", "digest_mismatch", "start_failed", "replace_failed", "rolled_back"] as const) {
+      const notices = node({ node_switch_problem: problem, own_service: { node_path: null } });
+      expect(notices.map((n) => [n.kind, n.steps, n.values])).toEqual([["node", undefined, undefined]]);
+      expect(createTranslator("ja")(notices[0]!.key)).not.toContain("インストールし直し");
+      expect(createTranslator("en")(notices[0]!.key)).not.toMatch(/reinstall/i);
+    }
+    // 同梱の Node.js で動いていれば何も出さない
+    expect(node({ own_service: { node_path: null } })).toEqual([]);
+    // 見分けない前の版と、前の写しでは、今の案内のまま
+    for (const own_service of [null, undefined as never]) {
+      expect(node({ node_switch_problem: "service_missing", own_service })).toEqual([{ kind: "node", key: "local.notices.nodeSwitch.service_missing", tone: "warn", steps: true }]);
+    }
   });
 
   it("重なれば、版を先に、つながっていないを次に、続けて一時停止・量の上限・収集コンテナの順に返す", () => {
@@ -159,6 +199,28 @@ describe("machineNotices", () => {
       "quota",
       "collector",
     ]);
+  });
+
+  it("休ませた・終了した PC では、オフラインと Docker・収集コンテナの停止を出さず、止めた時刻と戻し方を出す。ストレージの知らせは残す（#1924）", () => {
+    for (const collector_state of ["not_running", "docker_unavailable"] as const) {
+      const away = { state: "offline", collector_state, storage_unmeasured: true } as const;
+      expect(keys(away).map(([kind]) => kind)).toEqual(["offline", "collector", "storage"]);
+      for (const kind of ["rest", "quit"] as const) {
+        const notices = machineNotices(machine({ ...away, stop: stopOf({ mark: { kind } }) }));
+        expect(notices.map((n) => n.kind)).toEqual(["rest", "storage"]);
+        expect(notices[0]).toMatchObject({ key: `local.notices.rest.${kind === "rest" ? "rested" : "quit"}`, tone: "note", values: { at: STOPPED_AT } });
+      }
+      // 戻している途中に止まったものは、異常として出す
+      expect(keys({ ...away, stop: stopOf({ mark: { phase: "starting" } }) }).map(([kind]) => kind)).toEqual(["rest", "offline", "collector", "storage"]);
+    }
+  });
+
+  it("休ませた PC で始める操作が断られた案内に、「戻す」と PC で打つコマンドの両方を、日本語と英語で出す（#1924）", () => {
+    for (const [locale, button] of [["ja", "所有PC」で「戻す」"], ["en", '"Bring back" under "Your machines"']] as const) {
+      const text = createTranslator(locale)(reasonKey("machine_stopped"));
+      expect(text).toContain(button);
+      expect(text).toContain("node nd-runtime.mjs start");
+    }
   });
 
   it("知らない値では何も足さない", () => {

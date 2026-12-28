@@ -21,11 +21,9 @@ export const PIPELINE_SETTINGS: Settings = {
   pipeline: { repository: "example-org/example-app", branch: "main", notify_emails: ["ops@example.com"] },
 };
 
-// インフラの 5 つのキーをすべて既定と違う値にした設定
+// インフラの 2 つのキーをすべて既定と違う値にした設定
 export const INFRA_SETTINGS: Settings = {
   ...BASE_SETTINGS,
-  network: { vpc_cidr: "10.20.0.0/20" },
-  progress_db: { max_acu: 16 },
   budget: { monthly_usd: 100, scope: "account" },
   ops: { notify_emails: ["ops@example.com", "ops-2@example.com"] },
 };
@@ -40,9 +38,9 @@ export function withClientId(s: Settings): Settings {
 export function tempWebDist(): string {
   const dir = mkdtempSync(join(tmpdir(), "nd-web-dist-"));
   writeFileSync(join(dir, "index.html"), "<!doctype html><title>test</title>\n");
-  // エディターのページ（エディターの置き場へ載せる）
-  mkdirSync(join(dir, "editor"));
-  writeFileSync(join(dir, "editor", "index.html"), "<!doctype html><title>editor</title>\n");
+  // 配っている Chrome の拡張機能のバージョン。フロントのビルドが書く
+  mkdirSync(join(dir, "downloads"));
+  writeFileSync(join(dir, "downloads", "nd-browser-extension.json"), JSON.stringify({ version: "2026.1216.952.41234" }));
   return dir;
 }
 
@@ -56,10 +54,18 @@ export function newApp(): App {
 export const ND_RUNTIME_BUNDLE_VERSION = "2026.1216.2230";
 const ND_RUNTIME_BUNDLE_CONTENT = `// nd-runtime ${ND_RUNTIME_BUNDLE_VERSION}\nexport const main = () => 0;\n`;
 
+export const ND_RUNTIME_CONTAINER_CONTENT = "// nd-runtime-container 2026.1216.2231 protocol 1\nexport const main = () => 0;\n";
+
 export function tempNdRuntimeBundle(content: string = ND_RUNTIME_BUNDLE_CONTENT): string {
   const dir = mkdtempSync(join(tmpdir(), "nd-runtime-bundle-"));
   const file = join(dir, "nd-runtime.mjs");
   writeFileSync(file, content);
+  // 束ねるときに隣へ書く、コンテナの部分（#1765）
+  writeFileSync(join(dir, "nd-runtime-container.mjs"), ND_RUNTIME_CONTAINER_CONTENT);
+  // 束ねるときに隣へ書く、登録のスクリプト（#1718）
+  writeFileSync(join(dir, "nd-setup.sh"), "#!/bin/sh\n# 作り物の nd-setup.sh\n");
+  // 組み立てのときに隣へ置く、NDF の記録の形の番号（#3070）
+  writeFileSync(join(dir, "ndf-record-format.json"), JSON.stringify({ summary: "作り物", writes: 1, reads: { from: 1, to: 1 } }));
   return file;
 }
 
@@ -97,10 +103,6 @@ const HOURLY_COST_TYPES = [
   "AWS::RDS::DBInstance",
 ] as const;
 
-// Aurora の許し: 最小 0 ACU・自動の一時停止 300 秒・Serverless v2 の書き手 1 台・読み手なしのクラスタだけは、
-// 使わない間の計算の費用が 0 のため時間で費用が掛かる資源に数えない（設計の決定 4）
-const AURORA_AUTO_PAUSE_SECONDS = 300;
-
 // 参照（Ref か Fn::GetAtt）が指す論理 ID
 function refTarget(value: unknown): string | undefined {
   if (value === null || typeof value !== "object") return undefined;
@@ -110,39 +112,20 @@ function refTarget(value: unknown): string | undefined {
   return undefined;
 }
 
-function allowedAuroraClusters(all: Resources): Set<string> {
-  const allowed = new Set<string>();
-  for (const [id, r] of Object.entries(all)) {
-    if (r.Type !== "AWS::RDS::DBCluster") continue;
-    const scaling = r.Properties?.ServerlessV2ScalingConfiguration as Record<string, unknown> | undefined;
-    if (scaling?.MinCapacity !== 0 || scaling.SecondsUntilAutoPause !== AURORA_AUTO_PAUSE_SECONDS) continue;
-    const members = Object.values(all).filter(
-      (m) => m.Type === "AWS::RDS::DBInstance" && refTarget(m.Properties?.DBClusterIdentifier) === id,
-    );
-    if (members.length === 1 && members[0]!.Properties?.DBInstanceClass === "db.serverless") allowed.add(id);
-  }
-  return allowed;
-}
-
 export function hourlyCostResources(template: Template): string[] {
-  const all = resources(template);
-  const aurora = allowedAuroraClusters(all);
   const found: string[] = [];
-  for (const [id, r] of Object.entries(all)) {
-    if (r.Type === "AWS::RDS::DBCluster" && aurora.has(id)) continue;
-    if (r.Type === "AWS::RDS::DBInstance" && aurora.has(refTarget(r.Properties?.DBClusterIdentifier) ?? "")) continue;
+  for (const [id, r] of Object.entries(resources(template))) {
     if ((HOURLY_COST_TYPES as readonly string[]).includes(r.Type)) found.push(id);
     if (r.Type === "AWS::EC2::VPCEndpoint" && r.Properties?.VpcEndpointType === "Interface") found.push(id);
   }
   return found;
 }
 
-// 全体の設計の「スタックのテストに足す行」の 9 の決まり
+// 全体の設計の「スタックのテストに足す行」の 8 の決まり
 export type StackRule =
   | "nat"
   | "lambda_in_vpc"
   | "ecs_service"
-  | "aurora_min"
   | "deletable"
   | "pitr"
   | "web_rewrite_missing"
@@ -151,10 +134,10 @@ export type StackRule =
 export type StackRuleViolation = { rule: StackRule; id: string };
 
 const TABLE_TYPES = ["AWS::DynamoDB::Table", "AWS::DynamoDB::GlobalTable"];
-// スタックを消しても、置き換えが起きても残す資源の種類。決まりはこれらと、これらが参照する資源（DB のグループ・
-// サブネット・SG・VPC・管理の役割の秘密の器など）のすべてに当てる。参照先を消そうとすると使用中として拒まれるか、
+// スタックを消しても、置き換えが起きても残す資源の種類。決まりはこれらと、これらが参照する資源のすべてに当てる。
+// 参照先を消そうとすると使用中として拒まれるか、
 // 残した資源が読めなくなるため
-const RETAINED_ROOT_TYPES = [...TABLE_TYPES, "AWS::S3::Bucket", "AWS::RDS::DBCluster", "AWS::RDS::DBInstance"];
+const RETAINED_ROOT_TYPES = [...TABLE_TYPES, "AWS::S3::Bucket"];
 
 // 値の中の参照（Ref か Fn::GetAtt）が指す論理 ID をすべて集める
 function refsIn(value: unknown, out: Set<string>): void {
@@ -220,13 +203,7 @@ function distributionViolations(id: string, p: Record<string, unknown>): StackRu
   return out;
 }
 
-// フロントの配信か（説明が <prefix>-<environment>-web）。エディターのオリジンの配信（#681）はフロントのルートを持たないので、配信の決まりを当てない
-function isWebDistribution(p: Record<string, unknown>): boolean {
-  const comment = (p.DistributionConfig as { Comment?: unknown } | undefined)?.Comment;
-  return typeof comment === "string" && comment.endsWith("-web");
-}
-
-// 合成の出力を 9 の決まりに照らし、破れた資源を返す
+// 合成の出力を 8 の決まりに照らし、破れた資源を返す
 export function stackRuleViolations(template: Template): StackRuleViolation[] {
   const all = resources(template);
   const retained = retainedIds(all);
@@ -236,15 +213,11 @@ export function stackRuleViolations(template: Template): StackRuleViolation[] {
     if (r.Type === "AWS::EC2::NatGateway") out.push({ rule: "nat", id });
     if (r.Type === "AWS::Lambda::Function" && p.VpcConfig !== undefined) out.push({ rule: "lambda_in_vpc", id });
     if (r.Type === "AWS::ECS::Service" || r.Type === "AWS::ECS::TaskSet") out.push({ rule: "ecs_service", id });
-    if (r.Type === "AWS::RDS::DBCluster") {
-      const scaling = p.ServerlessV2ScalingConfiguration as { MinCapacity?: unknown } | undefined;
-      if (scaling?.MinCapacity !== 0) out.push({ rule: "aurora_min", id });
-    }
     if (retained.has(id) && (r.DeletionPolicy !== "Retain" || r.UpdateReplacePolicy !== "Retain")) {
       out.push({ rule: "deletable", id });
     }
     if (TABLE_TYPES.includes(r.Type) && !pitrEnabled(r)) out.push({ rule: "pitr", id });
-    if (r.Type === "AWS::CloudFront::Distribution" && isWebDistribution(p)) out.push(...distributionViolations(id, p));
+    if (r.Type === "AWS::CloudFront::Distribution") out.push(...distributionViolations(id, p));
   }
   return out;
 }
@@ -270,8 +243,6 @@ const NAME_KEYS: Record<string, string> = {
   "AWS::CodeStarConnections::Connection": "ConnectionName",
   "AWS::Events::Rule": "Name",
   "AWS::Logs::LogGroup": "LogGroupName",
-  "AWS::EC2::SecurityGroup": "GroupName",
-  "AWS::RDS::DBCluster": "DBClusterIdentifier",
   "AWS::Budgets::Budget": "Budget.BudgetName",
 };
 
@@ -319,4 +290,20 @@ export function untaggedResources(stack: Stack, s: Settings): string[] {
     if (tags[prefixKey] !== s.prefix || tags[envKey] !== s.environment) bad.push(`${c.node.path} ${c.cfnResourceType}`);
   }
   return bad;
+}
+
+// 保持の期限の無いロググループと、ログの行き先が期限のあるロググループでない関数・CodeBuild。
+// 行き先を書かないと、動いたときに AWS が期限の無いロググループを作る（#2710）
+export function logRetentionViolations(template: Template): string[] {
+  const all = resources(template);
+  const limited = (id: unknown) => typeof id === "string" && all[id]?.Type === "AWS::Logs::LogGroup" && typeof all[id].Properties?.RetentionInDays === "number";
+  const destination = (r: Resource): unknown => {
+    const name = r.Type === "AWS::Lambda::Function" ? dig(r.Properties, "LoggingConfig.LogGroup") : dig(r.Properties, "LogsConfig.CloudWatchLogs.GroupName");
+    return (name as { Ref?: unknown } | undefined)?.Ref;
+  };
+  return Object.entries(all).flatMap(([id, r]) => {
+    if (r.Type === "AWS::Logs::LogGroup") return limited(id) ? [] : [id];
+    if (r.Type === "AWS::Lambda::Function" || r.Type === "AWS::CodeBuild::Project") return limited(destination(r)) ? [] : [id];
+    return [];
+  });
 }

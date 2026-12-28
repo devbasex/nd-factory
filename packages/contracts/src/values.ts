@@ -39,12 +39,16 @@ export const awsAccountId = z.string().regex(AWS_ACCOUNT_ID);
 export const languageTag = z.string().regex(/^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|\d{3}))?$/);
 
 // 対話の言語（セッションの AI が応答する言語）として選べる BCP 47 の言語の名前。表示の名前は Intl.DisplayNames で引き、言語を足すときはここだけを足す。
-// 画面の表示の言語（ja・en）はどれもこの中にあり、対話の言語を選んでいない利用者は画面の表示の言語に従う（docs/nd-factory/detail/users-and-teams.md の「対話の言語」）
+// フロントの表示の言語（ja・en）はどれもこの中にあり、対話の言語を選んでいない利用者はフロントの表示の言語に従う（docs/nd-factory/detail/users-and-teams.md の「対話の言語」）
 export const CONVERSATION_LANGUAGES = ["ja", "en", "zh-Hans", "zh-Hant", "ko", "es", "fr", "de"] as const;
 export const conversationLanguage = z.enum(CONVERSATION_LANGUAGES);
 export type ConversationLanguage = z.infer<typeof conversationLanguage>;
 
-// フロントの配色テーマ。standard は今の配色で OS の明暗に従い、ほかは VS Code に初めから入っているテーマに揃えた配色（docs/nd-factory/detail/web-foundation.md の「配色テーマ」）。
+// 設置した環境の種類（設定のファイルの environment_kind）
+export const environmentKind = z.enum(["development", "production"], "development か production にする");
+export type EnvironmentKind = z.infer<typeof environmentKind>;
+
+// フロントの配色テーマ。standard は今の配色で OS の明暗に従い、ほかは VS Code に初めから入っているテーマに揃えた配色（docs/nd-factory/detail/color-themes.md）。
 // テーマを足すときはここと、フロントの apps/web/src/ui/themes/ の色の組を足す
 export const COLOR_THEMES = ["standard", "light-modern", "quiet-light", "solarized-light", "dark-modern", "monokai", "solarized-dark"] as const;
 export const colorTheme = z.enum(COLOR_THEMES);
@@ -55,6 +59,13 @@ const GITHUB_REPO = "[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}";
 // GitHub のリポジトリ owner/name と、課題と PR の owner/name#N
 export const githubRepo = z.string().regex(new RegExp(`^${GITHUB_REPO}$`));
 export const githubIssueRef = z.string().regex(new RegExp(`^${GITHUB_REPO}#[1-9]\\d*$`));
+
+// Redmine の URL。後ろに `/issues/<番号>` を足してリンクにするので、資格情報・問い合わせ・断片を持つものは受けない
+export const redmineUrl = z.url({ protocol: /^https?$/ }).max(256).regex(/^[^\s?#@\\]+$/);
+// リポジトリのチケットの管理先。GitHub でないときだけ付き、無ければ GitHub とみなす（前の nd ランタイムも送らない）。url は設定に無いか形が外れていれば null で、
+// フロントは番号をリンクにしない（#2357）
+export const issueTracker = z.strictObject({ kind: z.literal("redmine"), url: redmineUrl.nullable() });
+export type IssueTracker = z.infer<typeof issueTracker>;
 
 // Git のブランチの名前。Git が許さない文字（空白・~ ^ : ? * [ \）を含まない
 export const gitBranch = z.string().max(255).regex(/^[^\s~^:?*[\\]+$/);
@@ -79,3 +90,10 @@ export const repoDirectory = z.string().regex(new RegExp(String.raw`^(?:\.|${REP
 export function itemsArray<T extends z.ZodType>(item: T, max: number = MAX_ITEMS): z.ZodArray<T> {
   return z.array(item).min(1).max(max);
 }
+
+// GitHub のアカウントの名前。会社が管理するアカウントの名前は _ を含む
+export const githubLogin = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
+/** Issue を担当者で絞るとき、担当者のいないものを指す語。GitHub の名前には使えない文字を含む */
+export const NO_ASSIGNEE = "(none)";
+/** Issue を担当者で絞る値。GitHub のアカウントの名前か、NO_ASSIGNEE */
+export const issueAssignee = z.string().regex(/^(?:[A-Za-z0-9_-]{1,100}|\(none\))$/);

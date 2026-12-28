@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "tag": {
+          "type": "string",
+          "pattern": "^ndf--v\\d+\\.\\d+\\.\\d+$"
+        }
+      },
+      "required": [
+        "repository",
+        "commit",
+        "tag"
+      ],
+      "additionalProperties": false,
+      "description": "取り込む NDF の文書の版。Renovate が commit と tag を正式版のタグごとに上げる"
+    },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "section": {
+            "type": "string",
+            "minLength": 1,
+            "description": "目次の中の分類"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "en": {
+            "type": "string",
+            "pattern": "^[ -~]+$",
+            "description": "英語の名前"
+          }
+        },
+        "required": [
+          "section",
+          "id",
+          "en"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "documents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "description": "文書のあるリポジトリ（owner/repo）。書かなければ nd-factory",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+          },
+          "path": {
+            "type": "string",
+            "pattern": "^[^/]",
+            "description": "文書の場所（リポジトリの根からの相対パス）"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "description": "URL に出る名前。ファイルを動かしても変えない"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "user",
+              "operator",
+              "contributor"
+            ],
+            "description": "読む人（使う人・設置と運用をする人・直す人）"
+          },
+          "first": {
+            "description": "最初に読む 1 本",
+            "type": "boolean",
+            "const": true
+          },
+          "en": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "pattern": "^[ -~]+$"
+              },
+              "summary": {
+                "type": "string",
+                "pattern": "^[ -~]+$"
+              }
+            },
+            "required": [
+              "title",
+              "summary"
+            ],
+            "additionalProperties": false,
+            "description": "英語の題と説明"
+          }
+        },
+        "required": [
+          "path",
+          "id",
+          "audience",
+          "en"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "external": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "pattern": "^https?:\\/\\/"
+          },
+          "en": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "pattern": "^[ -~]+$"
+              },
+              "summary": {
+                "type": "string",
+                "pattern": "^[ -~]+$"
+              }
+            },
+            "required": [
+              "title",
+              "summary"
+            ],
+            "additionalProperties": false,
+            "description": "英語の題と説明"
+          }
+        },
+        "required": [
+          "url",
+          "en"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "excluded": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "description": "文書のあるリポジトリ（owner/repo）。書かなければ nd-factory",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+          },
+          "path": {
+            "type": "string",
+            "pattern": "^[^/]",
+            "description": "文書の場所（リポジトリの根からの相対パス）"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "載せない理由"
+          }
+        },
+        "required": [
+          "path",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "version",
+    "source",
+    "sections",
+    "documents",
+    "external",
+    "excluded"
+  ],
+  "additionalProperties": false
+}

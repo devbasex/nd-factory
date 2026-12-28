@@ -1,0 +1,6 @@
+{
+  "term": "診断の関数",
+  "context": "project",
+  "meaning": "検証環境の関数の失敗・状態を変える操作・読み取りの量・ログとフロントの置き場の量を、決まった集計だけで返す読み取り専用の関数。確認のロールからだけ呼べ、ログの本文と ID を返さない。`pipeline.check_role` があり `environment_kind` が `development` の設置にだけ作る",
+  "source": "docs/nd-factory/server-diagnosis.md"
+}

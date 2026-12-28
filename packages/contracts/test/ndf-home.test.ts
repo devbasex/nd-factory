@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { freeNdfHomeName, isNdfHomeName, NDF_HOME_NAME, type NdfHomeFound, ndfHomeMarkOf, ndfHomePlan, newNdfHomeUrl } from "../src/ndf-home.ts";
+import { freeNdfHomeName, isNdfHomeName, NDF_HOME_NAME, type NdfHomeFound, ndfHomeMarkOf, ndfHomePlan, newPrivateRepositoryUrl } from "../src/ndf-home.ts";
 
 // ndf-home の印と名前の決まり（docs/nd-factory/mission-work.md の「専用のリポジトリ」、#1595）
 
@@ -10,7 +10,7 @@ describe("名前", () => {
   it("初めの名前は ndf-home で、作成のページを名前・private・本人のアカウントを埋めて開く", () => {
     expect(NDF_HOME_NAME).toBe("ndf-home");
     expect(freeNdfHomeName([])).toBe("ndf-home");
-    const url = new URL(newNdfHomeUrl(NDF_HOME_NAME));
+    const url = new URL(newPrivateRepositoryUrl(NDF_HOME_NAME));
     expect(`${url.origin}${url.pathname}`).toBe("https://github.com/new");
     expect(Object.fromEntries(url.searchParams)).toEqual({ name: "ndf-home", visibility: "private", owner: "@me" });
   });
@@ -61,6 +61,12 @@ describe("作るか、つなぐか", () => {
     expect(ndfHomePlan([found("example-user/ndf-home")])).toEqual({ kind: "create", name: "ndf-home-2" });
     // 形の違う印は印とみなさない
     expect(ndfHomePlan([found("example-user/ndf-home", { mark: "invalid" })])).toEqual({ kind: "create", name: "ndf-home-2" });
+  });
+
+  it("今の ndf-home には、名前の大文字と小文字が違ってもつながず、名前は使われているものとして数える", () => {
+    const current = found("Example-User/ndf-home", { mark: "current" });
+    expect(ndfHomePlan([current], "example-user/ndf-home")).toEqual({ kind: "create", name: "ndf-home-2" });
+    expect(ndfHomePlan([current, found("example-user/ndf-home-2", { mark: "current" })], "example-user/ndf-home")).toEqual({ kind: "connect", github_repo: "example-user/ndf-home-2" });
   });
 
   it("private でないものは、印があってもつながず、空でも使わない（I38）", () => {

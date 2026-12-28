@@ -6,7 +6,7 @@ import type { Id } from "@nd-factory/core/ids";
 import { claims, createProjectsOfTeams, load, loadProject, repositoriesOf } from "./rows.ts";
 
 // 1 つのリポジトリをメイン（主）にできるプロジェクトは、チームの中で 1 つだけ
-// （docs/nd-factory/detail/users-and-teams.md の「メインの重なり」）
+// （docs/nd-factory/detail/projects.md の「メインの重なり」）
 
 type Primary = { readonly teamId: Id<"team">; readonly githubRepo: string; readonly projectId: string };
 

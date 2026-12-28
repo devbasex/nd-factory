@@ -1,0 +1,743 @@
+{
+  "version": 1,
+  "source": {
+    "repository": "devbasex/ai-plugins",
+    "commit": "fca82bd7fec15ef7e6ed80a44c331675e18abc02",
+    "tag": "ndf--v12.20.10"
+  },
+  "sections": [
+    {
+      "section": "セットアップ",
+      "id": "setup",
+      "en": "Setup"
+    },
+    {
+      "section": "使い方",
+      "id": "use",
+      "en": "Using nd-factory"
+    },
+    {
+      "section": "開発の手順",
+      "id": "develop",
+      "en": "Developing with NDF"
+    },
+    {
+      "section": "うまくいかないとき",
+      "id": "trouble",
+      "en": "Troubleshooting"
+    },
+    {
+      "section": "設置と運用",
+      "id": "operate",
+      "en": "Installing and operating"
+    },
+    {
+      "section": "nd-factory と NDF を直す",
+      "id": "contribute",
+      "en": "Contributing"
+    },
+    {
+      "section": "外部の資料",
+      "id": "external",
+      "en": "External resources"
+    }
+  ],
+  "documents": [
+    {
+      "path": "docs/operations/setup-manual.md",
+      "id": "setup-manual",
+      "audience": "user",
+      "first": true,
+      "en": {
+        "title": "Setup manual",
+        "summary": "From signing in to starting your first session"
+      }
+    },
+    {
+      "path": "docs/operations/browser-extension.md",
+      "id": "browser-extension",
+      "audience": "user",
+      "en": {
+        "title": "Connect your Chrome",
+        "summary": "Install the extension and let the AI use your Chrome"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/install-and-update.md",
+      "id": "ndf-install-and-update",
+      "audience": "user",
+      "en": {
+        "title": "Install, update, or roll back NDF",
+        "summary": "Install NDF on your computer, update it, and go back if needed"
+      }
+    },
+    {
+      "path": "docs/operations/development-flow.md",
+      "id": "development-flow",
+      "audience": "user",
+      "en": {
+        "title": "How development flows",
+        "summary": "What happens from request to release, and what you do"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/requirement-approval.md",
+      "id": "ndf-requirement-approval",
+      "audience": "user",
+      "en": {
+        "title": "Answer the approval before work starts",
+        "summary": "Read the request, then approve it, ask for changes, or cancel it"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/design-approval.md",
+      "id": "ndf-design-approval",
+      "audience": "user",
+      "en": {
+        "title": "Answer the design approval",
+        "summary": "Look at the design or mockup, answer, and see what happens after you approve"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/design-first-choice.md",
+      "id": "ndf-design-first-choice",
+      "audience": "user",
+      "en": {
+        "title": "Choose whether to see a design or mockup first",
+        "summary": "Write one line in the issue to see a design before work starts, or to skip it"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/design-first-setting.md",
+      "id": "ndf-design-first-setting",
+      "audience": "user",
+      "en": {
+        "title": "Change the design-first setting",
+        "summary": "Turn design approval before work starts off or back on for the whole project"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/split-issue.md",
+      "id": "ndf-split-issue",
+      "audience": "user",
+      "en": {
+        "title": "Split an approved issue",
+        "summary": "List the new issues in the approved one so you are not asked the same question again"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/play-check.md",
+      "id": "ndf-play-check",
+      "audience": "user",
+      "en": {
+        "title": "Play your new game and say if it is right",
+        "summary": "Open a game made in kids mode, play it, then finish it or ask for changes"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/learning-question.md",
+      "id": "ndf-learning-question",
+      "audience": "user",
+      "en": {
+        "title": "Answer a learning question",
+        "summary": "Find, read, and answer the optional questions the AI leaves in beginner mode"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/slack-reading.md",
+      "id": "ndf-slack-reading",
+      "audience": "user",
+      "en": {
+        "title": "Let the AI read Slack",
+        "summary": "Give the AI read access to Slack, then ask it to find conversations"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/slack-notice.md",
+      "id": "ndf-slack-notice",
+      "audience": "user",
+      "en": {
+        "title": "Get Slack notices when the AI has a question",
+        "summary": "Turn on notices, find out why one did not arrive, and turn them off"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/conversation.md",
+      "id": "conversation",
+      "audience": "user",
+      "en": {
+        "title": "Ask, stop, and keep a conversation going",
+        "summary": "Send text, images, and selected parts, use your voice, stop a response, and extend the limit"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/sessions.md",
+      "id": "sessions",
+      "audience": "user",
+      "en": {
+        "title": "Start, stop, and resume sessions",
+        "summary": "Start a session, stop it, resume it, continue on another PC, and find past ones"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/approvals.md",
+      "id": "approvals",
+      "audience": "user",
+      "en": {
+        "title": "Answer approvals and questions",
+        "summary": "Choose an item waiting for you, answer it or ask for changes, and get notified"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/progress.md",
+      "id": "progress",
+      "audience": "user",
+      "en": {
+        "title": "Follow progress, ask for work, and change the order",
+        "summary": "See how far work has come and why it waits, ask for issues, and change the order"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/workspace.md",
+      "id": "workspace",
+      "audience": "user",
+      "en": {
+        "title": "View, find, and edit repository files",
+        "summary": "Open, read, edit, and save files in your browser"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/documents.md",
+      "id": "documents",
+      "audience": "user",
+      "en": {
+        "title": "Read project documents",
+        "summary": "Choose a plan, design, or other document from the list, read it, and return for the next one"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/mission.md",
+      "id": "mission",
+      "audience": "user",
+      "en": {
+        "title": "Think and change settings in mission mode",
+        "summary": "Talk through ideas, keep your decisions, and confirm the setting changes the AI proposes"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/scenarios.md",
+      "id": "scenarios",
+      "audience": "user",
+      "en": {
+        "title": "Start a task from the Scenarios list",
+        "summary": "In a mission mode session, pick something to make or a setting to go through, and start it from the list"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/onboarding.md",
+      "id": "onboarding",
+      "audience": "user",
+      "en": {
+        "title": "Set up a repository and project for something new",
+        "summary": "Choose what to build and a name, create a private repository and a project, then ask for development"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/add-project.md",
+      "id": "add-project",
+      "audience": "user",
+      "en": {
+        "title": "Add a project and start its first session",
+        "summary": "Answer questions to choose a team and repositories, create the project from a card, then start its first session"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/teams-and-projects.md",
+      "id": "teams-and-projects",
+      "audience": "user",
+      "en": {
+        "title": "Teams and projects",
+        "summary": "Invite people, connect GitHub, create projects, and hand them to another team"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/sub-patrols.md",
+      "id": "sub-patrols",
+      "audience": "user",
+      "en": {
+        "title": "Choose patrols for a sub repository",
+        "summary": "Turn automatic checks off for each sub repository, or choose what to check and how often"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/acceptance-tests.md",
+      "id": "acceptance-tests",
+      "audience": "user",
+      "en": {
+        "title": "Run acceptance tests",
+        "summary": "Pick a check only a person can do from the progress panel, start it, and answer"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/delivery-flow.md",
+      "id": "delivery-flow",
+      "audience": "user",
+      "en": {
+        "title": "Read the delivery flow card",
+        "summary": "Compare the time from pull request to merge, and reverted pull requests, with the week before"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/own-issues.md",
+      "id": "own-issues",
+      "audience": "user",
+      "en": {
+        "title": "Your issues and tickets",
+        "summary": "Find your issues and tickets outside the plan, and add them"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/redmine-target.md",
+      "id": "redmine-target",
+      "audience": "user",
+      "en": {
+        "title": "Choose which Redmine tickets to work on",
+        "summary": "Check the filter and ticket count that AI chose from Redmine, and ask in the conversation to choose again when it no longer fits"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/secrets-and-logins.md",
+      "id": "secrets-and-logins",
+      "audience": "user",
+      "en": {
+        "title": "Secrets and logins",
+        "summary": "Register secrets in the settings, and log in to GitHub, Claude, and your cloud"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/plugins.md",
+      "id": "plugins",
+      "audience": "user",
+      "en": {
+        "title": "Add, turn off, or delete plugins",
+        "summary": "Add plugins from GitHub to extend what the AI can do, and turn off or delete the ones you do not use"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/secret-entry.md",
+      "id": "secret-entry",
+      "audience": "user",
+      "en": {
+        "title": "Register a secret and check the connection",
+        "summary": "Register a key for an external service from a card in the conversation, and check that it connects"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/ndf-home-visibility.md",
+      "id": "ndf-home-visibility",
+      "audience": "user",
+      "en": {
+        "title": "When your ndf-home becomes public",
+        "summary": "Read the notice above the conversation, and make ndf-home private again"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/session-messages.md",
+      "id": "session-messages",
+      "audience": "user",
+      "en": {
+        "title": "Instructions sent to other sessions",
+        "summary": "Check delivery, withdraw before delivery, and close failed ones"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/system-message-history.md",
+      "id": "system-message-history",
+      "audience": "user",
+      "en": {
+        "title": "Look back at system messages",
+        "summary": "Read messages that disappeared or that you closed, and go on to fix open problems"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/machines.md",
+      "id": "machines",
+      "audience": "user",
+      "en": {
+        "title": "Register, update, rest, quit, or detach a PC",
+        "summary": "Choose what to do with your PC, and quit nd-factory with a command on the PC"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/pc-stop.md",
+      "id": "pc-stop",
+      "audience": "user",
+      "en": {
+        "title": "Rest your PC, quit nd-factory, and bring it back",
+        "summary": "Stop all work on your PC or quit nd-factory, then continue from where you left off"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/help.md",
+      "id": "help",
+      "audience": "user",
+      "en": {
+        "title": "How to use Help",
+        "summary": "Open and read the guides in Help, then return to your conversation"
+      }
+    },
+    {
+      "path": "docs/operations/start-and-plan.md",
+      "id": "start-and-plan",
+      "audience": "user",
+      "en": {
+        "title": "Start a project and run a plan",
+        "summary": "From preparing a repository to working through many issues"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/plan-and-run.md",
+      "id": "ndf-plan-and-run",
+      "audience": "user",
+      "en": {
+        "title": "Request work and follow it to completion",
+        "summary": "How work moves forward, how to answer approvals, and what to do when it stops"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/new-version.md",
+      "id": "ndf-new-version",
+      "audience": "user",
+      "en": {
+        "title": "Release a new version",
+        "summary": "Ask for a release of merged changes, or have some of them fixed first"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/stable-version.md",
+      "id": "ndf-stable-version",
+      "audience": "user",
+      "en": {
+        "title": "Release a stable version or an urgent fix",
+        "summary": "Ship changes that have proven safe, or send out one serious fix without the wait"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/progress.md",
+      "id": "ndf-progress",
+      "audience": "user",
+      "en": {
+        "title": "Check progress",
+        "summary": "See whether your work is moving, waiting, or needs something from you"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/change-order.md",
+      "id": "ndf-change-order",
+      "audience": "user",
+      "en": {
+        "title": "Change the order or put an issue on hold",
+        "summary": "Move an issue ahead, or make it wait for another one"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/acceptance-check.md",
+      "id": "ndf-acceptance-check",
+      "audience": "user",
+      "en": {
+        "title": "Get help with checks only a person can do",
+        "summary": "Let the AI start the remaining checks, then answer with the result"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/local-env.md",
+      "id": "ndf-local-env",
+      "audience": "user",
+      "en": {
+        "title": "Run and check your app on your own computer",
+        "summary": "Ask the AI to start the app you are building, check it in your browser, and stop it"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/skills.md",
+      "id": "ndf-skills",
+      "audience": "user",
+      "en": {
+        "title": "Choose the right skill",
+        "summary": "Find the skill that fits your goal and ask the AI to use it"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/settings.md",
+      "id": "ndf-settings",
+      "audience": "user",
+      "en": {
+        "title": "Change NDF settings",
+        "summary": "Adjust the stage, approvals, and notifications for your project"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/sub-repository.md",
+      "id": "ndf-sub-repository",
+      "audience": "user",
+      "en": {
+        "title": "Choose automatic checks for a sub repository",
+        "summary": "Pick which checks run in a supporting repository, and how often"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/troubleshooting.md",
+      "id": "troubleshooting",
+      "audience": "user",
+      "en": {
+        "title": "Troubleshooting by symptom",
+        "summary": "When a conversation is missing, your PC is offline, or a login has expired"
+      }
+    },
+    {
+      "path": "docs/operations/nd-runtime-setup.md",
+      "id": "nd-runtime-setup",
+      "audience": "user",
+      "en": {
+        "title": "Dev containers and the nd runtime",
+        "summary": "Show your own containers, and inspect the runtime"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/own-startup-setting.md",
+      "id": "own-startup-setting",
+      "audience": "user",
+      "en": {
+        "title": "Fix a startup configuration you made yourself",
+        "summary": "Change the Node.js path in your configuration to clear the notice"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/docker-sidecar.md",
+      "id": "docker-sidecar",
+      "audience": "user",
+      "en": {
+        "title": "When Docker is unavailable in a session",
+        "summary": "Find the cause from the output and fix the PC settings so that Docker works in the session"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/detach-pc.md",
+      "id": "detach-pc",
+      "audience": "user",
+      "en": {
+        "title": "Remove nd-factory from a PC",
+        "summary": "Choose how to keep unsaved changes, then delete everything nd-factory put on the PC"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/stopped-work.md",
+      "id": "ndf-stopped-work",
+      "audience": "user",
+      "en": {
+        "title": "Resume stopped work, or stop it yourself",
+        "summary": "Find out why work stopped and continue it, or pause work and resume later"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/account-relogin.md",
+      "id": "ndf-account-relogin",
+      "audience": "user",
+      "en": {
+        "title": "Sign in again to a Claude account",
+        "summary": "Renew an expired or expiring sign-in for an account registered with NDF"
+      }
+    },
+    {
+      "path": "docs/operations/setup.md",
+      "id": "setup",
+      "audience": "operator",
+      "en": {
+        "title": "Installation",
+        "summary": "Install nd-factory in your own AWS account"
+      }
+    },
+    {
+      "path": "docs/operations/settings.md",
+      "id": "settings",
+      "audience": "operator",
+      "en": {
+        "title": "Settings file",
+        "summary": "Where per-environment values live and what they mean"
+      }
+    },
+    {
+      "path": "docs/operations/idp-and-apps.md",
+      "id": "idp-and-apps",
+      "audience": "operator",
+      "en": {
+        "title": "Create IdP clients and apps",
+        "summary": "Clients for sign-in and GitHub integration"
+      }
+    },
+    {
+      "path": "docs/operations/pipeline-approval.md",
+      "id": "pipeline-approval",
+      "audience": "operator",
+      "en": {
+        "title": "Deployment pipeline",
+        "summary": "Stages, failures, and checks before a release"
+      }
+    },
+    {
+      "path": "docs/operations/saas-owner.md",
+      "id": "saas-owner",
+      "audience": "operator",
+      "en": {
+        "title": "SaaS owner guide",
+        "summary": "Who runs the service, and how to add or remove them"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/feature-usage.md",
+      "id": "feature-usage",
+      "audience": "operator",
+      "en": {
+        "title": "Feature usage",
+        "summary": "Find rarely used features, and decide to fix or remove them"
+      }
+    },
+    {
+      "path": "docs/operations/rotate-secrets.md",
+      "id": "rotate-secrets",
+      "audience": "operator",
+      "en": {
+        "title": "Rotate secrets",
+        "summary": "Replace the secrets the service uses"
+      }
+    },
+    {
+      "path": "docs/operations/restore-data.md",
+      "id": "restore-data",
+      "audience": "operator",
+      "en": {
+        "title": "Restore data",
+        "summary": "Recover broken or deleted data from backups"
+      }
+    },
+    {
+      "path": "docs/operations/restore-secrets.md",
+      "id": "restore-secrets",
+      "audience": "operator",
+      "en": {
+        "title": "Restore secrets",
+        "summary": "Recover user secrets deleted by mistake"
+      }
+    },
+    {
+      "path": "docs/operations/develop-with-nd-factory.md",
+      "id": "develop-with-nd-factory",
+      "audience": "contributor",
+      "en": {
+        "title": "Develop nd-factory with nd-factory",
+        "summary": "Roles and first steps for this repository"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/saas-admin.md",
+      "id": "developer-mode",
+      "audience": "contributor",
+      "en": {
+        "title": "Switch developer mode",
+        "summary": "Turn it on or off for each project, and check the change log"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/plugin-development-guide.md",
+      "id": "ndf-plugin-guide",
+      "audience": "contributor",
+      "en": {
+        "title": "Plugin development guide",
+        "summary": "Add, change, and validate skills and plugins"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/versioning-and-distribution.md",
+      "id": "ndf-versioning",
+      "audience": "contributor",
+      "en": {
+        "title": "Versions and releases",
+        "summary": "How NDF is versioned and released"
+      }
+    }
+  ],
+  "external": [
+    {
+      "url": "https://code.claude.com/docs",
+      "en": {
+        "title": "Claude Code documentation",
+        "summary": "Using and configuring Claude Code"
+      }
+    },
+    {
+      "url": "https://docs.github.com/",
+      "en": {
+        "title": "GitHub Docs",
+        "summary": "Using repositories, issues, and pull requests"
+      }
+    }
+  ],
+  "excluded": [
+    {
+      "path": "docs/operations/browser-extension-store.md",
+      "reason": "ストアに出す 1 人だけが行う作業"
+    },
+    {
+      "path": "docs/operations/ci-checks.md",
+      "reason": "このリポジトリの持ち主だけが行う、検査の設定"
+    },
+    {
+      "path": "docs/operations/editor-measurement.md",
+      "reason": "エディターの候補を測り直すときだけ使う"
+    },
+    {
+      "path": "docs/operations/retire-accounts-table.md",
+      "reason": "1 回だけの移行の手順"
+    },
+    {
+      "path": "docs/nd-factory/manual/local-environment.md",
+      "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
+    },
+    {
+      "path": "docs/nd-factory/manual/problem-report.md",
+      "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
+    },
+    {
+      "path": "docs/nd-factory/manual/terminal.md",
+      "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
+    },
+    {
+      "path": "docs/nd-factory/manual/verification-repositories.md",
+      "reason": "nd-factory を開発するプロジェクトのチームのオーナーだけが行う、確かめの準備"
+    }
+  ]
+}

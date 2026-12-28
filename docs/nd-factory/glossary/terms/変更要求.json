@@ -1,0 +1,6 @@
+{
+  "term": "変更要求",
+  "context": "judgment",
+  "meaning": "設計の承認に、直す所を添えて承認しないと答えること。直した設計がもう一度届く。API の値は却下と同じ `request_changes` にする",
+  "source": "docs/nd-factory/detail/decisions.md"
+}

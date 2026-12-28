@@ -4,7 +4,7 @@ import { chunkCodec, connectionCodec, localInputCodec, localSessionCodec, machin
 import type { Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
-import type { Db, KeyCondition } from "@nd-factory/core/db";
+import type { Db, KeyCondition, StoredRow } from "@nd-factory/core/db";
 import { dispatch, type DispatchDeps, type DispatchResult, type HandlerContext, type OperationCall } from "@nd-factory/core/dispatch";
 import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
@@ -12,7 +12,7 @@ import { createLocalHandlers, localTargetOf } from "../../src/modules/local/inde
 import { addStoredBytes, judgeStorage, storedBytesIn30Days } from "../../src/modules/local/quota.ts";
 import { judgeOffset } from "../../src/modules/local/accept.ts";
 import { readSession, readSessions, readStatuses, readSubagentSessions, requestIntervalOf } from "../../src/modules/local/rows.ts";
-import { inputResultsCreate } from "../../src/modules/local/inputs.ts";
+import { inputResultsCreate, inputsList } from "../../src/modules/local/inputs.ts";
 import { touchReadMark } from "../../src/modules/local/reads.ts";
 import { localReadAllowed } from "../../src/modules/local/visibility.ts";
 import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/table.ts";
@@ -194,6 +194,10 @@ function env(): Env {
       if (failQueries.error !== null && keyCond.partition.value.toString().startsWith("MACHINE#")) throw failQueries.error;
       return table.db.query(t, keyCond, opts);
     },
+    async getMany(...args) {
+      if (failQueries.error !== null) throw failQueries.error;
+      return table.db.getMany(...args);
+    },
   };
   const deps: DispatchDeps = {
     operations: OPERATIONS,
@@ -204,9 +208,9 @@ function env(): Env {
       projectOfTarget: async (op) => localTargetOf(op),
       laneOf: async () => [],
       transferTargetOf: async () => null,
-      isHumanOnlyItem: async () => false,
+      isHumanOnlyItem: async () => false, isMissionClosedItem: async () => true,
     },
-    auth: { cognito: null, webhookSecret: null, clock: createClock(() => NOW), readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null } },
+    auth: { cognito: null, webhookSecret: null, clock: createClock(() => NOW), readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null, mission: async () => null, connectedSession: async () => null } },
     db,
     clock: createClock(() => NOW),
     log: createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => {}),
@@ -547,23 +551,98 @@ describe("readSessions・readSubagentSessions・readStatuses", () => {
     }
   }
 
-  it("チャンクとサブエージェントの会話があっても本体の 4 件だけが返り、問い合わせが 5 回", async () => {
+  it("チャンクとサブエージェントの会話があっても本体の 4 件だけが返る", async () => {
     const e = env();
     seedFour(e);
-    e.queries.length = 0;
     const rows = await readSessions(e.deps.db, MCH);
     expect(rows.map((r) => `${r.container_id}/${r.session_id}`)).toEqual(["dev-0/organizer-1", "dev-1/run-1", "dev-1/run-2", "dev-2/run-3"]);
     expect(rows.every((r) => r.agent_id === undefined)).toBe(true);
-    expect(e.queries).toHaveLength(5);
   });
 
-  it("チャンクが 0 件の会話も返り、会話が 0 件なら問い合わせ 1 回で空", async () => {
+  it("チャンクが 0 件の会話も返り、会話が 0 件なら空", async () => {
     const e = env();
     expect(await readSessions(e.deps.db, MCH)).toEqual([]);
     seedSession(e);
-    e.queries.length = 0;
     expect(await readSessions(e.deps.db, MCH)).toHaveLength(1);
-    expect(e.queries).toHaveLength(2);
+  });
+
+  it("索引に残っていて本体から消えた会話は返さず、索引が古くても本体の今の値を返す", async () => {
+    const e = env();
+    seedSession(e, { name: "new" });
+    const key = (session: string) => ({ pk: `MACHINE#${MCH}`, sk: `SESSION#dev-0#${session}`, started_at: "2026-01-01T00:00:00.000Z", container_id: "dev-0" });
+    e.table.setIndex("local", "local-sessions", [key("gone"), key("organizer-1")]);
+    expect((await readSessions(e.deps.db, MCH)).map((r) => [r.session_id, r.name])).toEqual([["organizer-1", "new"]]);
+  });
+
+  // 1 つの読み出しを 1 の時間とみなし、並べて出した読み出しは同じ時刻に終わるとして、応答までの往復の数を数える（本物の時間を待たない）
+  const roundTripsOf = async (sessions: number, item: Record<string, unknown>): Promise<{ trips: number; count: number }> => {
+    const e = env();
+    for (let i = 0; i < sessions; i += 1) {
+      seedSession(e, { session_id: `run-${i}` });
+      seedChunks(e, [base, base + 1], { session_id: `run-${i}` });
+      seedSession(e, { session_id: "run-0", agent_id: `agent${i}` });
+    }
+    let now = 0;
+    const timed = <A extends unknown[], R>(call: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
+      const end = now + 1;
+      const result = await call(...args);
+      now = Math.max(now, end);
+      return result;
+    };
+    const { db } = e.deps;
+    const deps = { ...e.deps, db: { ...db, get: timed(db.get), query: timed(db.query), getMany: timed(db.getMany), queryIndex: timed(db.queryIndex), queryNewIndex: timed(db.queryNewIndex) } };
+    const result = firstOf(await dispatch(callOf("local_sessions.list", item, human(OWNER)), deps));
+    return { trips: now, count: (result["items"] as unknown[]).length };
+  };
+
+  it.each([
+    ["一覧", {}, 100],
+    ["1 つの会話とサブエージェントの会話", { machine_id: MCH, container_id: "dev-0", session_id: "run-0" }, 101],
+  ])("local_sessions.list の往復の数は、会話が 1 件でも 100 件でも同じ（%s）", async (_, item, count) => {
+    const many = await roundTripsOf(100, item);
+    expect(many.count).toBe(count);
+    expect(many.trips).toBe((await roundTripsOf(1, item)).trips);
+  });
+
+  it("state が active の一覧が受け取る行は、止まった置き場の会話の数によらず、一覧で使わない列（files・commands）も受け取らない（#1901）", async () => {
+    const receivedOf = async (ended: number): Promise<{ items: string[]; rows: StoredRow[] }> => {
+      const e = env();
+      const place = (container_id: string, state: "running" | "stopped") => ({ container_id, container_name: container_id, state, last_seen_at: "2026-12-11T03:00:00.000Z" });
+      e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, MCH, { places: [place("dev-1", "running"), place("dev-2", "stopped")] })));
+      const commands = { skills: [{ name: "ndf:release", description: "Release a merged change." }], builtins: [] };
+      const seed = (container_id: string, session_id: string) => {
+        seedSession(e, { container_id, session_id, commands });
+        e.table.seed("local", writeRow(statusCodec, statusOf(container_id, session_id)));
+      };
+      seed("dev-1", "live");
+      for (let i = 0; i < ended; i += 1) seed("dev-2", `old-${i}`);
+      const rows: StoredRow[] = [];
+      const { db } = e.deps;
+      const spy: Db = {
+        ...db,
+        get: async (...args) => {
+          const row = await db.get(...args);
+          if (row !== null) rows.push(row);
+          return row;
+        },
+        getMany: async (...args) => {
+          const found = await db.getMany(...args);
+          rows.push(...found);
+          return found;
+        },
+        query: async (...args) => {
+          const page = await db.query(...args);
+          rows.push(...page.items);
+          return page;
+        },
+      };
+      const result = firstOf(await dispatch(callOf("local_sessions.list", { state: "active" }, human(OWNER)), { ...e.deps, db: spy }));
+      return { items: (result["items"] as { session_id: string }[]).map((i) => i.session_id), rows };
+    };
+    const [none, many] = [await receivedOf(0), await receivedOf(100)];
+    expect(many.items).toEqual(["live"]);
+    expect(many.rows.length).toBe(none.rows.length);
+    expect(many.rows.filter((row) => row["files"] !== undefined || row["commands"] !== undefined)).toEqual([]);
   });
 
   it("ラッパーの ID が a・a-b・a.b の会話が混ざらず、a のサブエージェントの会話が a-b に入らない", async () => {
@@ -617,12 +696,14 @@ describe("readSessions・readSubagentSessions・readStatuses", () => {
     expect(await readSession(e.deps.db, MCH, "dev-1", "organizer-1", null)).toBeNull();
   });
 
-  it("readStatuses は TTL を過ぎた行を除き、<コンテナの ID>#<ラッパーの ID> から行への写像を返す", async () => {
+  it("readStatuses は渡した会話の行だけを読み、TTL を過ぎた行を除き、<コンテナの ID>#<ラッパーの ID> から行への写像を返す", async () => {
     const e = env();
     e.table.seed("local", writeRow(statusCodec, statusOf("dev-0", "organizer-1")));
     e.table.seed("local", writeRow(statusCodec, statusOf("dev-1", "run-1")));
     e.table.seed("local", writeRow(statusCodec, statusOf("dev-1", "run-2", { expire_at: SEC(NOW) })));
-    const map = await readStatuses(e.deps.db, MCH, NOW);
+    e.table.seed("local", writeRow(statusCodec, statusOf("dev-1", "run-3")));
+    const sessions = [["dev-0", "organizer-1"], ["dev-1", "run-1"], ["dev-1", "run-2"], ["dev-1", "none"]].map(([container_id = "", session_id = ""]) => ({ container_id, session_id }));
+    const map = await readStatuses(e.deps.db, MCH, sessions, NOW);
     expect([...map.keys()].sort()).toEqual(["dev-0#organizer-1", "dev-1#run-1"]);
   });
 });
@@ -655,16 +736,11 @@ describe("localSessionsListHandler", () => {
     expect((await listSessions(e, { machine_id: MCH, container_id: "dev-0", session_id: "butler-1" })).items).toEqual([]);
   });
 
-  // NOTE: 現状固定（#1350 のリファクタリングの前に、行の項目の並びと、無い項目の既定の値を固定する）
-  it("無い項目は null（open_questions は空の配列）で返り、項目は決まった順に並ぶ", async () => {
+  it("無い項目は null（open_questions は空の配列）で返る", async () => {
     const e = env();
     e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, MCH)));
     seedSession(e);
     const [item] = (await listSessions(e)).items;
-    expect(Object.keys(item ?? {})).toEqual([
-      "machine_id", "container_id", "place", "place_state", "session_id", "agent_id", "parent_file_id", "tool_use_id", "name", "role", "started_at",
-      "last_chunk_at", "status", "status_received_at", "open_questions", "state", "continues", "ndf_version", "commands",
-    ]);
     expect(item).toMatchObject({ place: { name: null }, agent_id: null, parent_file_id: null, tool_use_id: null, status: null, status_received_at: null, open_questions: [], state: null, continues: null, ndf_version: null });
   });
 
@@ -723,7 +799,7 @@ describe("localSessionsListHandler", () => {
         { container_id: "dev-1", container_name: "dev-1", state: "running", last_seen_at: "2026-12-11T03:00:00.000Z" },
         { container_id: "dev-2", container_name: null, state: "removed", last_seen_at: "2026-12-01T03:00:00.000Z", removed_at: "2026-12-02T00:00:00.000Z" },
         { container_id: "dev-3", container_name: null, state: "stopped", last_seen_at: "2026-12-10T03:00:00.000Z" },
-      ] })),
+      ], status_keys: { "dev-9#run-9": NOW } })),
     );
     const sesOf = (n: number) => id("ses", n);
     // セッションのコンテナは、マシンが届けた置き場の状態でなくコンテナの状態で分ける
@@ -735,11 +811,13 @@ describe("localSessionsListHandler", () => {
     seedSession(e, { container_id: "dev-2", session_id: "run-2" });
     seedSession(e, { container_id: "dev-3", session_id: "run-3" });
     seedSession(e, { container_id: "dev-9", session_id: "run-9" });
-    for (const n of [1, 2, 3, 4]) seedSession(e, { container_id: sesOf(n), session_id: `org-${n}` });
+    // dev-8 は置き場も会話の状態も届いていない。5 番のセッションは、削除してコンテナの行が無い（#2940）
+    seedSession(e, { container_id: "dev-8", session_id: "run-8" });
+    for (const n of [1, 2, 3, 4, 5]) seedSession(e, { container_id: sesOf(n), session_id: `org-${n}` });
     const keys = async (item: Record<string, unknown>) => (await listSessions(e, item)).items.map(keyOf).sort();
     expect(await keys({ state: "active" })).toEqual(["dev-1/run-0", "dev-1/run-1", "dev-9/run-9", `${sesOf(1)}/org-1`].sort());
-    expect(await keys({ state: "ended" })).toEqual(["dev-2/run-2", "dev-3/run-3", `${sesOf(2)}/org-2`, `${sesOf(3)}/org-3`, `${sesOf(4)}/org-4`].sort());
-    expect(await keys({})).toHaveLength(9);
+    expect(await keys({ state: "ended" })).toEqual(["dev-2/run-2", "dev-3/run-3", "dev-8/run-8", `${sesOf(2)}/org-2`, `${sesOf(3)}/org-3`, `${sesOf(4)}/org-4`, `${sesOf(5)}/org-5`].sort());
+    expect(await keys({})).toHaveLength(11);
     expect(await keys({ state: "active", machine_id: MCH, container_id: "dev-3", session_id: "run-3" })).toEqual([]);
     expect(firstOf(await dispatch(callOf("local_sessions.list", { state: "stopped" }, human(OWNER)), e.deps))).toMatchObject({ ok: false, status: 400 });
   });
@@ -820,7 +898,7 @@ describe("localSessionsListHandler", () => {
     expect((await listSessions(e, {}, delegation(OWNER, { projectIds: [], localMachines: true }))).items).toHaveLength(1);
   });
 
-  it("状態の行の読み取りの障害で応答が 503 になる（空の一覧にしない）", async () => {
+  it("会話と状態の行の読み取りの障害で応答が 503 になる（空の一覧にしない）", async () => {
     const e = env();
     seedSession(e);
     e.failQueries.error = new Error("DynamoDB の障害");
@@ -829,12 +907,12 @@ describe("localSessionsListHandler", () => {
 });
 
 describe("localTargetOf", () => {
-  it("手元の会話・手元の入力・セッションのコンテナとキューと実行の会話とエディター・使用するチーム・同時実行の上限の操作の対象を none にし、ほかの操作は null", () => {
+  it("手元の会話・手元の入力・セッションのコンテナとキューと実行の会話とエディター・使用するチーム・同時実行の上限・再開用のコピーの切り替えの操作の対象を none にし、ほかの操作は null", () => {
     const targets = OPERATIONS.flatMap((op) => {
       const target = localTargetOf(op);
       return target === null ? [] : [[op.name, target] as const];
     });
-    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "run_talk_messages.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.restart", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_queue_order.update", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_editors.open", "session_editors.close", "session_editors.extend", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw", "session_secrets.give", "secret_scans.list", "secret_scans.create", "secret_transfers.list", "secret_transfers.create"].map((name) => [name, { kind: "none" }]));
+    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "machine_session_carry.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_own_issues.get", "run_talk_messages.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.restart", "session_containers.pause", "session_containers.unpause", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_queue_order.update", "session_queue_issues.add", "session_context_extensions.answer", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_editors.open", "session_editors.close", "session_editors.extend", "session_terminals.open", "session_terminals.close", "acceptance_tests.list", "acceptance_tests.start", "local_envs.list", "local_envs.open", "local_envs.start", "local_envs.stop", "local_envs.remove", "browser_connections.list", "browser_connections.get_session", "browser_connections.open", "browser_connections.choose", "browser_connections.extend", "browser_connections.close", "github_requests.list", "github_requests.answer", "github_requests.dismiss", "session_messages.list", "session_messages.dismiss", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw", "session_secrets.give", "secret_scans.list", "secret_scans.create", "secret_transfers.list", "secret_transfers.create", "secret_checks.list", "secret_checks.create", "setting_plans.list", "setting_plans.apply", "setting_plans.import"].map((name) => [name, { kind: "none" }]));
   });
 });
 
@@ -1450,6 +1528,17 @@ describe("手元の入力（local_inputs.*）", () => {
     expect(JSON.stringify(e.table.rows("audit"))).not.toContain("はい");
   });
 
+  it("使った機能の名前は、操作の記録の 1 行だけに残し、入力の行と一覧には出さない（#2580）", async () => {
+    const e = opened();
+    const sent = (await create(e, { question_id: null, answers: ["色を薄くして"], feature: "element_pick" })) as { item: { input_id: string } };
+    expect(e.table.rows("audit").flatMap((row) => row["feature"] ?? [])).toEqual(["element_pick"]);
+    expect(inputRow(e, sent.item.input_id)).not.toHaveProperty("feature");
+    expect(JSON.stringify(await call(e, "local_inputs.list", sessionItem()))).not.toContain("element_pick");
+    // 受けなかった文は、使ったことにならない
+    expect(await create(e, { answers: [], feature: "onboarding" })).toMatchObject({ ok: false });
+    expect(e.table.rows("audit").filter((row) => row["feature"] !== undefined)).toHaveLength(1);
+  });
+
   it("ほかの人には、答える・読む・取り下げるのどれも 404 で、行が増えない", async () => {
     const e = opened();
     const inputId = await created(e);
@@ -1542,6 +1631,55 @@ describe("手元の入力（local_inputs.*）", () => {
     });
   });
 
+  describe("渡し始めた後の文の取り消し（#2375）", () => {
+    const SES = id("ses", 1);
+    const item = { ...sessionItem({ container_id: SES }), idempotency_key: "0190a0b0-0000-7000-8000-00000000fffc" };
+    /** 文を 1 つ送り、状態を移した会話 */
+    const sentIn = async (state: string, features: string[] = ["message_cancel"]) => {
+      const e = opened({ container_id: SES });
+      e.table.seed("local", { ...machineAt(e), dev_container_input: true, runtime_version: "2026.1225.1", runtime_features: features } as never);
+      const { item: made } = (await create(e, { ...sessionItem({ container_id: SES }), question_id: null, answers: ["間違えた文"] })) as { item: { input_id: string } };
+      setState(e, made.input_id, state);
+      return { e, inputId: made.input_id, cancel: () => call(e, "local_inputs.interrupt", { ...item, message_id: made.input_id }) };
+    };
+
+    it.each(["claimed", "delivered"])("%s の文には、その文を指す応答の停止を作り、一覧に出す", async (state) => {
+      const { e, inputId, cancel } = await sentIn(state);
+      const { item: stop } = (await cancel()) as { item: { input_id: string } };
+      expect(stop.input_id).not.toBe(inputId);
+      expect(await call(e, "local_inputs.list", sessionItem({ container_id: SES }))).toMatchObject({ items: [{ input_id: inputId, state }, { input_id: stop.input_id, interrupt: true, message_id: inputId, state: "pending" }] });
+    });
+
+    it("渡す前の文は、その場で取り下げる", async () => {
+      const { e, inputId, cancel } = await sentIn("pending");
+      expect(await cancel()).toEqual({ ok: true, item: { input_id: inputId } });
+      expect(inputRows(e)).toMatchObject([{ state: "withdrawn" }]);
+    });
+
+    it("終わった文は 409、無い文は 404、受け取れない版の nd ランタイムのマシンは 409 already_delivered で断り、何も作らない", async () => {
+      for (const state of ["failed", "withdrawn"]) expect(await (await sentIn(state)).cancel()).toMatchObject({ status: 409, reason: "input_closed" });
+      const old = await sentIn("claimed", []);
+      expect(await old.cancel()).toMatchObject({ status: 409, reason: "already_delivered" });
+      expect(await call(old.e, "local_inputs.interrupt", { ...item, idempotency_key: "0190a0b0-0000-7000-8000-00000000fffb", message_id: "inp_0190a0b0-0000-7000-8000-00000000fff0" })).toMatchObject({ status: 404 });
+      expect(inputRows(old.e)).toHaveLength(1);
+    });
+
+    it("停止は読める版の nd ランタイムにだけ渡し、外したと返された文は取り消したものになる。問いへの答えと停止は、外したことにできない", async () => {
+      const { e, inputId, cancel } = await sentIn("claimed");
+      const { item: stop } = (await cancel()) as { item: { input_id: string } };
+      const given = async (cancels: boolean) => (await inputsList(e.table.db, MCH, { messages: true, interrupts: true }, NOW, null, cancels))!.inputs.map((i) => [i.input_id, i.message_id]);
+      expect(await given(false)).toEqual([[inputId, undefined]]);
+      expect(await given(true)).toEqual([[inputId, undefined], [stop.input_id, inputId]]);
+      const { item: { input_id: answer } } = (await create(e, { ...sessionItem({ container_id: SES }) })) as { item: { input_id: string } };
+      setState(e, answer, "claimed");
+      const recorded = await inputResultsCreate(e.table.db, MCH, { results: [{ input_id: inputId, state: "withdrawn" }, { input_id: answer, state: "withdrawn" }, { input_id: stop.input_id, state: "withdrawn" }] }, NOW);
+      expect(recorded!.results).toEqual(["recorded", "closed", "closed"]);
+      expect(recorded!.ended.map((row) => row.input_id)).toEqual([inputId]);
+      expect(await writeAtomically(e.table.db, recorded!.writes)).toMatchObject({ ok: true });
+      expect(inputRow(e, inputId)).toMatchObject({ state: "withdrawn" });
+    });
+  });
+
   describe("許す命令の印（#1492）", () => {
     const SES = id("ses", 1);
     const commands = { skills: [{ name: "ndf:release", description: "Release." }], builtins: ["compact", "clear"] as ("compact" | "clear")[] };
@@ -1576,6 +1714,16 @@ describe("手元の入力（local_inputs.*）", () => {
       const out = (await create(dev, { question_id: null, answers: ["/compact"] })) as { item: { input_id: string } };
       expect(inputRow(dev, out.item.input_id)).not.toHaveProperty("command");
       expect(await sent(opened({ container_id: SES, commands }), "/compact", { origin: "ask_conversation" })).not.toHaveProperty("command");
+    });
+
+    // NOTE: 現状固定（#1728 のリファクタリングの前に、問いへの答えに出所と命令の印を付けないことを今の出力で固定する）。根拠は仕様でなく今の出力
+    it("問いへの答えには、出所も命令の印も付けない（現状固定）", async () => {
+      const e = opened({ container_id: SES, commands });
+      const out = (await create(e, { ...sessionItem({ container_id: SES }), answers: ["/compact"], origin: "ask_conversation" })) as { item: { input_id: string } };
+      const row = inputRow(e, out.item.input_id);
+      expect(row).toMatchObject({ question_id: QUESTION, answers: ["/compact"] });
+      expect(row).not.toHaveProperty("origin");
+      expect(row).not.toHaveProperty("command");
     });
   });
 
@@ -1841,7 +1989,7 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     const digest = createHash("sha256").update(JSON.stringify(["web", "#7", GAVE_UP])).digest("hex");
     const inputs = (await s.step(INPUTS_PATH, { messages: true, origins: true })).body["inputs"] as Record<string, unknown>[];
     expect(inputs.map(({ container_id, session_id, answers, origin }) => ({ container_id, session_id, answers, origin }))).toEqual([
-      { container_id: container, session_id: "organizer-1", answers: [`「web#7」が止まっています。\n理由: ${GAVE_UP}\n記録: web の ndf run --status\n原因を調べて、人に問わずにオーガナイザーの権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。\n画面にはまだ出していません。人の判断か作業が必要なときだけ、次のコマンドで人へ回してください。20 分のうちに直らなければ、そのまま人へ出ます。\n- nd-approvals escalate-failure ${digest} --reason <人へ回す理由> --todo <人がすること>`], origin: "ask_conversation" },
+      { container_id: container, session_id: "organizer-1", answers: [`「web#7」が止まっています。\n理由: ${GAVE_UP}\n記録: web の ndf run --status\n原因を調べて、人に問わずにオーガナイザーの権限で解決してください。取り返しのつかない操作（本番の資源の削除・本番へのマージなど）だけは、先に確認してください。\nフロントにはまだ出していません。人の判断か作業が必要なときだけ、次のコマンドで人へ回してください。20 分のうちに直らなければ、そのまま人へ出ます。\n- nd-approvals escalate-failure ${digest} --reason <人へ回す理由> --todo <人がすること>`], origin: "ask_conversation" },
     ]);
     expect(s.e.table.rows("audit").filter((row) => row["operation"] === "local_inputs.create")).toMatchObject([{ channel: "machine" }]);
   });
@@ -1866,7 +2014,7 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     seedInput(s.e, 1);
     expect((await s.step(INPUTS_PATH, { machine_id: mh.MCH })).status).toBe(400);
     const twice = { input_id: inputId(1), state: "claimed" };
-    for (const body of [{ results: [] }, { results: [{ ...twice, state: "withdrawn" }] }, { results: [twice, twice] }]) expect((await s.step(RESULTS_PATH, body)).status).toBe(400);
+    for (const body of [{ results: [] }, { results: [{ ...twice, state: "unknown" }] }, { results: [twice, twice] }]) expect((await s.step(RESULTS_PATH, body)).status).toBe(400);
     expect(stateOf(s.e, 1)).toBe("pending");
   });
 

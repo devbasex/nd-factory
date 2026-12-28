@@ -23,7 +23,7 @@ import { runSignout, runUnlinkCurrent } from "./signout.ts";
 
 // 端末のデータの部品。本番の組み立て（compose.ts）とダミーの組み立て（dummy/device.ts）が使う
 
-/** 端末のデータの画面が使う、ブラウザーの部品。タブをまたぐ知らせは 1 本の通り道で送る */
+/** 端末のデータのフロントが使う、ブラウザーの部品。タブをまたぐ知らせは 1 本の通り道で送る */
 export function deviceBrowser(): Pick<DeviceViewDeps, "perfNow" | "document" | "timers" | "channel" | "log" | "locks"> {
   const channel = new BroadcastChannel("nd-device");
   return {
@@ -48,7 +48,7 @@ const temporary = async () => ({ kind: "temporary" as const });
 // そろえ方の読み手。段 1 の見られるプロジェクトとチームは、枠のクライアントで projects.list と teams.list の全ページを読む。
 // 送るセッションの照合は送信の口が持つので、ここでは端末のデータの持ち主を読まない。
 // 件の対象は、会話の投稿と取り下げの件だけを読み直す（拒まれた件の先映しを戻す）。
-// 割り当ての移し・見ている画面・一覧・ほかの件の対象の読み出しは、それを読む画面の操作の形が決まるまで一時の失敗にする
+// 割り当ての移し・見ているページ・一覧・ほかの件の対象の読み出しは、それを読むページの操作の形が決まるまで一時の失敗にする
 export function createReaders(send: ApiSender): SyncReaders {
   const client = frameClientOf(send);
   return {

@@ -11,6 +11,7 @@ import sys
 import tempfile
 import traceback
 from collections.abc import Callable, Iterable
+from contextlib import closing
 from pathlib import Path
 from typing import TypeVar
 
@@ -105,12 +106,12 @@ def run_dir(ctx: Context) -> Outcome:
     _first_pass(outcome, run, Mark.WARNING)
     # gitleaks は、全体の許可を持たない設定では .git の中も読む
     outcome.findings = [finding for finding in _findings(run) if not tree.in_git_dir(finding.file)]
-    repo = CopyRepo(ctx)
-    try:
-        outcome.marks |= tree.collect_tree_targets(ctx, run, repo, archive.new_budget())
-    except (OSError, CopyError):
-        outcome.marks.add(Mark.SKIPPED)
-    found, _ = _second_pass(ctx, repo, Mark.SKIPPED, outcome)
+    with closing(CopyRepo(ctx)) as repo:
+        try:
+            outcome.marks |= tree.collect_tree_targets(ctx, run, repo, archive.new_budget())
+        except (OSError, CopyError):
+            outcome.marks.add(Mark.SKIPPED)
+        found, _ = _second_pass(ctx, repo, Mark.SKIPPED, outcome)
     outcome.findings += [finding for _, finding in found]
     return outcome
 
@@ -138,6 +139,10 @@ def _add_history_targets(ctx: Context, entries: list[Entry], allowlisted: list[E
     contents: dict[Key, tuple[bytes, bytes | None]] = {}
     budget = archive.new_budget()
     expanded: set[tuple[str, str, str]] = set()
+    # 同じ中身の変更は、取り込みのマージの数だけ現れる。足した行は blob の組とパスで決まるので、1 回だけ求める
+    added_of: dict[tuple[str, str, str], tuple[range, ...]] = {}
+    # 読んで、NUL も中のファイルも無いと確かめた（パス、blob）。次に現れたときは読み直さない
+    plain: set[tuple[str, str]] = set()
 
     def fail() -> None:
         outcome.marks.add(Mark.HISTORY)
@@ -166,15 +171,21 @@ def _add_history_targets(ctx: Context, entries: list[Entry], allowlisted: list[E
             fail()
         wanted = {entry.key for entry in allowlisted}
         for entry in entries:
+            whole = entry.key in wanted or history.is_marked_binary(entry, numstat, unset)
+            if not whole and (entry.path, entry.blob) in plain:
+                continue
             blob = read(entry.blob)
             if blob is None:
                 continue
-            if entry.needs_marker and blob and (entry.key in wanted or history.is_binary(entry, blob, numstat, unset)):
+            has_nul = b"\0" in blob
+            if entry.needs_marker and blob and (whole or has_nul):
+                change = (entry.old_blob, entry.blob, entry.path)
                 try:
-                    added = tuple(history.added_lines(ctx.root, entry))
+                    if change not in added_of:
+                        added_of[change] = tuple(history.added_lines(ctx.root, entry))
                 except GitError:
                     fail()
-                    added = None
+                added = added_of.get(change)
                 if add(Target(entry.commit, entry.parent, entry.path, entry.path, entry.path, added=added), blob):
                     old: bytes | None = b""
                     if entry.old_blob:
@@ -188,7 +199,9 @@ def _add_history_targets(ctx: Context, entries: list[Entry], allowlisted: list[E
             if once in expanded:
                 continue
             expanded.add(once)
-            add_leaves(repo, archive.expand(entry.path, blob, budget), entry.commit, entry.parent, entry.path, fail)
+            leaves = add_leaves(repo, archive.expand(entry.path, blob, budget), entry.commit, entry.parent, entry.path, fail)
+            if not has_nul and leaves == 0:
+                plain.add((entry.path, entry.blob))
     finally:
         blobs.close()
     return contents
@@ -244,9 +257,9 @@ def run_git(ctx: Context) -> Outcome:
     outcome.findings = first
     allowlisted, marks = history.check_markers(entries, _relayed(listed), run, ctx.config, ctx.root)
     outcome.marks |= marks
-    repo = CopyRepo(ctx)
-    contents = _add_history_targets(ctx, entries, allowlisted, repo, outcome)
-    found, scanned_ok = _second_pass(ctx, repo, Mark.HISTORY, outcome)
+    with closing(CopyRepo(ctx)) as repo:
+        contents = _add_history_targets(ctx, entries, allowlisted, repo, outcome)
+        found, scanned_ok = _second_pass(ctx, repo, Mark.HISTORY, outcome)
     whole, others = _attribute_all(found, contents, scanned_ok)
     outcome.findings = history.merge_findings(first, whole) + others
     return outcome

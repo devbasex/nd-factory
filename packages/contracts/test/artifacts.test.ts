@@ -6,9 +6,6 @@ import {
   buildMcpTools,
   buildOpenApi,
   buildOperationSchemas,
-  buildPending,
-  buildReasons,
-  buildInputFields,
   buildRoutes,
   checkAfter,
   checkExamples,
@@ -700,36 +697,17 @@ describe("buildDummy", () => {
     expect(buildDummy(OPERATIONS.find((op) => isPending(op.item) || isPending(op.result))!)).toBeNull();
   });
 
-  it("要素だけが未定でも null（buildPending と同じく形の未定に数える）", () => {
+  it("要素だけが未定でも null", () => {
     const itemOnly = defineOperation({ ...FIXTURE_LIST, item: pendingShape("#9"), owner: "#9" });
-    expect(buildPending([itemOnly])).toEqual([{ operation: FIXTURE_LIST.name, owner: "#9" }]);
     expect(buildDummy(itemOnly)).toBeNull();
   });
 });
 
-describe("buildReasons・buildRoutes・buildPending", () => {
-  it("書く操作は version_mismatch を含み、操作ごとのコードが後ろに続く。冪等の鍵の無い操作は in_progress を含まない", () => {
-    const doc = buildReasons(ALL);
-    const create = doc.operations["fixture_notes.create"]?.map((r) => r.code) ?? [];
-    expect(create).toContain("version_mismatch");
-    expect(create.at(-1)).toBe("fixture_limit");
-    expect(doc.operations["projects.update"]?.map((r) => r.code)).not.toContain("in_progress");
-    expect(doc.request.map((r) => r.code)).toContain("body_not_array");
-  });
-
+describe("buildRoutes", () => {
   it("経路は操作の表の順の POST", () => {
     const routes = buildRoutes(OPERATIONS);
     expect(routes).toHaveLength(OPERATIONS.length);
     expect(routes[0]).toEqual({ method: "POST", path: OPERATIONS[0].route, operation: OPERATIONS[0].name, endpoint: "user" });
-  });
-
-  it("形の未定の操作と受け持つ子", () => {
-    const pending = buildPending(ALL);
-    expect(pending).toHaveLength(OPERATIONS.filter((op) => isPending(op.item) || isPending(op.result)).length);
-    expect(pending.find((p) => p.operation === "waiting_counts.get")).toBeUndefined();
-    expect(pending.find((p) => p.operation === "issue_requests.create")).toEqual({ operation: "issue_requests.create", owner: "#10" });
-    const half = defineOperation({ ...FIXTURE_LIST, name: "fixture_notes.find", order: null, result: pendingShape("#9"), owner: "#9" });
-    expect(buildPending([half])).toEqual([{ operation: "fixture_notes.find", owner: "#9" }]);
   });
 });
 
@@ -793,7 +771,7 @@ function rebasedItem(schemas: ReturnType<typeof buildOperationSchemas>, name: st
 }
 
 describe("checkExamples の役割別・プロジェクト別・書いた後の見本", () => {
-  it("画面のテスト用の操作は問題 0", () => {
+  it("フロントのテスト用の操作は問題 0", () => {
     expect(checkExamples(SCREEN_FIXTURE_OPERATIONS)).toEqual([]);
   });
 
@@ -896,7 +874,7 @@ describe("checkAfter", () => {
   const withAfter = (after: Record<string, unknown>) =>
     defineOperation({ ...FIXTURE_REVIEW_GET, examples: { ...FIXTURE_REVIEW_GET.examples, after: after as never } });
 
-  it("画面のテスト用の操作は、判別の枝のすべての答えに見本がそろい問題 0", () => {
+  it("フロントのテスト用の操作は、判別の枝のすべての答えに見本がそろい問題 0", () => {
     expect(answers.length).toBeGreaterThan(1);
     expect(checkAfter(SCREEN_FIXTURE_OPERATIONS)).toEqual([]);
   });
@@ -1330,59 +1308,5 @@ describe("checkAfter", () => {
     const problems = checkAfter([create]);
     expect(problems).toEqual([expect.objectContaining({ operation: "fixture_comments.create", problem: expect.stringContaining("操作の表に無い") })]);
     expect(JSON.stringify(problems)).not.toContain(pasted);
-  });
-});
-
-describe("buildInputFields", () => {
-  const text = buildInputFields(SCREEN_FIXTURE_OPERATIONS);
-
-  it("入力欄を持つ操作ごとに表を作り、差し戻しの理由の上限が出る", () => {
-    expect(text).toContain("## `fixture_reviews.answer`");
-    expect(text).toContain("## `fixture_comments.create`");
-    expect(text).not.toContain("## `fixture_reviews.get`");
-    expect(text).toMatch(/\| `answer` = `"request_changes"` \| `reason` \| 文字列 \| 必須 \| 1〜2000 字 \|/);
-  });
-
-  it("union の枝ごとに必須を出す", () => {
-    expect(text).toMatch(/\| `answer` = `"rejected"` \| `reason` \| 文字列 \| 任意 \| 1〜2000 字 \|/);
-    expect(text).toMatch(/\| `answer` = `"approved"` \| `answer` \| 定数 `"approved"` \| 必須 \| — \|/);
-  });
-
-  it("端を含まない数の境界を「より大きい」「未満」で出す", () => {
-    const fields = z.strictObject({ below: z.number().lt(10), between: z.number().gt(0).lt(10), mixed: z.int().min(1).lt(10), both: z.int().min(1).max(9) });
-    const op = defineOperation({ ...FIXTURE_COMMENT_CREATE, name: "fixture_bounds.create", fields, item: itemWith(fields, {}), after: [] });
-    const table = buildInputFields([op]);
-    expect(table).toMatch(/\| `below` \| 数 \| 必須 \| 10 未満 \|/);
-    expect(table).toMatch(/\| `between` \| 数 \| 必須 \| 0 より大きい・10 未満 \|/);
-    expect(table).toMatch(/\| `mixed` \| 整数 \| 必須 \| 1 以上・10 未満 \|/);
-    expect(table).toMatch(/\| `both` \| 整数 \| 必須 \| 1〜9 \|/);
-  });
-
-  it("z.enum の判別値の枝は、その枝の値をすべて出す", () => {
-    const fields = z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal("approved") }), z.strictObject({ answer: z.enum(["request_changes", "rejected"]) })]);
-    const op = defineOperation({ ...FIXTURE_REVIEW_ANSWER, name: "fixture_enums.answer", fields, item: itemWith(fields, { review_id: idOf("apr"), version: z.int().min(1), idempotency_key: z.uuid() }), after: [] });
-    expect(buildInputFields([op])).toContain('| `answer` = `"request_changes"`・`"rejected"` | `answer` | 列挙（`"request_changes"`・`"rejected"`） |');
-  });
-
-  it("数の 1 と文字列の \"1\" の判別値を、枝の欄と型の欄で見分けられる形で出す", () => {
-    const fields = z.discriminatedUnion("answer", [z.strictObject({ answer: z.literal(1) }), z.strictObject({ answer: z.literal("1"), reason: z.string().min(1).max(2000) })]);
-    const op = defineOperation({ ...FIXTURE_REVIEW_ANSWER, name: "fixture_mixed.answer", fields, item: itemWith(fields, { review_id: idOf("apr"), version: z.int().min(1), idempotency_key: z.uuid() }), after: [] });
-    const table = buildInputFields([op]);
-    expect(table).toContain("| `answer` = `1` | `answer` | 定数 `1` | 必須 | — |");
-    expect(table).toContain('| `answer` = `"1"` | `answer` | 定数 `"1"` | 必須 | — |');
-    expect(table).toContain('| `answer` = `"1"` | `reason` | 文字列 | 必須 | 1〜2000 字 |');
-  });
-
-  it("JSON Schema に変換できない型（z.date）で投げる", () => {
-    const fields = z.strictObject({ blob: z.date() });
-    const op = defineOperation({ ...FIXTURE_COMMENT_CREATE, name: "fixture_blobs.create", fields, item: z.strictObject({ blob: z.string() }), after: [] });
-    expect(() => buildInputFields([op])).toThrow(/表に出せない/);
-  });
-
-  it("JSON Schema に変換でき表に出せない型の診断に、入力欄の名前を含めず位置を載せる", () => {
-    const fields = z.strictObject({ project_id: z.string(), secret_named_field: z.union([z.string(), z.int()]) });
-    const op = defineOperation({ ...FIXTURE_COMMENT_CREATE, name: "fixture_blobs.create", fields, item: z.strictObject({ blob: z.string() }), after: [] });
-    expect(() => buildInputFields([op])).toThrow("fixture_blobs.create の 1 番目の枝の 2 番目の入力欄: 入力欄の型を表に出せない");
-    expect(() => buildInputFields([op])).not.toThrow(/secret_named_field/);
   });
 });

@@ -5,22 +5,27 @@ import { useEffect, useState } from "react";
 // タブを閉じるとブラウザーが放すので、残った印が切り替えを止め続けることは無い
 
 export const DRAFT_LOCK = "nd-draft";
+// 使っている途中のもの（読んでいる人・Chrome の操作）がある間の共有のロック。切り替えが待つのは上限まで
+export const READING_LOCK = "nd-reading";
 
-// このタブの書きかけの欄の数。画面の中で場所を移す操作（設定のチームの切り替えなど）が、捨ててよいかを確かめるのに読む
+// このタブの書きかけの欄の数。フロントの中で場所を移す操作（設定のチームの切り替えなど）が、捨ててよいかを確かめるのに読む
 let draftsHere = 0;
 
 /** このタブに書きかけの欄があるか */
 export const writingHere = (): boolean => draftsHere > 0;
 
-/** 新しい版への切り替えを止める。返す関数で放す */
-export function holdSwitch(): () => void {
+/** ロックを取り、返す関数で放すまで持つ。空いていなければ、空くのを待って取る */
+export function holdLock(name: string, mode: LockMode): () => void {
   const locks = (navigator as Partial<Navigator>).locks;
   if (locks === undefined) return () => {};
   let release = () => {};
   const done = new Promise<void>((resolve) => (release = resolve));
-  locks.request(DRAFT_LOCK, { mode: "shared" }, () => done).catch(() => {});
+  locks.request(name, { mode }, () => done).catch(() => {});
   return release;
 }
+
+/** 新しい版への切り替えを止める。返す関数で放す。READING_LOCK を渡すと、自動の切り替えだけを上限まで待たせる */
+export const holdSwitch = (lock: typeof DRAFT_LOCK | typeof READING_LOCK = DRAFT_LOCK): (() => void) => holdLock(lock, "shared");
 
 /** 送っている間、新しい版への切り替えを止める */
 export async function holdingSwitch<T>(send: () => Promise<T>): Promise<T> {

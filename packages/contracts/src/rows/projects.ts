@@ -4,7 +4,7 @@ import { docPaths } from "../document-outline.ts";
 import { idOf } from "../ids.ts";
 import { awsRoleArn, gcpProvider, gcpServiceAccount } from "../cloud-federation.ts";
 import { gitBranch, githubRepo, utcDateTime } from "../values.ts";
-import { expireAt, identifier, overwriteRow, type RowKey, uuid, versionlessRow } from "./common.ts";
+import { expireAt, overwriteRow, type RowKey, uuid, versionlessRow } from "./common.ts";
 import { secretDelivery } from "./secrets.ts";
 
 // db-projects の行（プロジェクト・割り当て・リポジトリ・メインの控え・渡した GitHub の token の記録・GitHub App の導入と、結ぶ流れの取引）。
@@ -28,18 +28,6 @@ export const projectRow = overwriteRow(1, {
   transfer_pending: z.literal(TRANSFER_PENDING).optional(),
   transfer_to_team_id: idOf("team").optional(),
   transfer: z.looseObject({ confirmed_by: idOf("usr"), created_at: utcDateTime, withdrawn_at: utcDateTime.optional() }).optional(),
-  // 進行表の DB の状態（全体の設計の 無い・作成中・有る）。識別子の対応は進行表の DB を書く子が決める
-  progress_db_state: identifier,
-  progress_db_name: z.string().min(1).optional(),
-  progress_db_role: z.string().min(1).optional(),
-  progress_db_prep_id: z.string().min(1).optional(),
-  progress_db_rotation_seq: z.int().min(0),
-  progress_db_rotation_pending: z.boolean(),
-  progress_db_rotation_attempts: z.int().min(0),
-  progress_db_secret: z.string().min(1).optional(),
-  // 今の用意が DB の役割へ書くパスワードのシークレットのバージョンの ID（docs/nd-factory/detail/database.md の「パスワードのバージョン」）。DB セットアップ関数は非同期で呼ぶため、
-  // 呼び出しの印（旧い progress_db_prep_task）を持たない（#13 に合わせて外した）
-  progress_db_secret_version: z.string().min(1).optional(),
   // 廃止したスプリントの、終わっていない数（#632）。今の処理は読まず、新しい行には 0 を書く。この列を必ず読む前の版へ戻せるように残す
   running_sprints: z.int().min(0),
   // 廃した GitHub の token の記録の列（#1204）。今の処理は読まず、新しい行には 0 を書く。この列を必ず読む前の版へ戻せるように残す
@@ -92,7 +80,7 @@ export const repositoryKey = (row: RepositoryRow): RowKey => ({ pk: `PROJECT#${r
 
 // チームの中で、リポジトリをメイン（主）にしているプロジェクトの控え（TEAM#<チーム> / PRIMARY#<リポジトリ>）。上書き。
 // 並んだ作成と移しの受け入れを同じ行の条件で 1 つずつ通すための行で、主の正本はリポジトリの行。割り当てを外しても消さないので、
-// 読む側は、指すプロジェクトが今もこのチームのものかを確かめる（docs/nd-factory/detail/users-and-teams.md の「メインの重なり」）
+// 読む側は、指すプロジェクトが今もこのチームのものかを確かめる（docs/nd-factory/detail/projects.md の「メインの重なり」）
 export const primaryRepositoryRow = overwriteRow(1, {
   team_id: idOf("team"),
   github_repo: githubRepo,
@@ -104,7 +92,8 @@ export const primaryRepositoryKey = (row: Pick<PrimaryRepositoryRow, "team_id" |
 const githubId = z.int().min(1);
 
 // GitHub App の導入を結ぶ流れの取引（TEAM#<チーム> / GHFLOW#<取引>）。上書き。結ぶと消え、残りは TTL で消える。
-// candidates は、結ぶ人の GitHub の token で読めると確かめた導入とリポジトリで、戻りを確かめた後だけ持つ
+// candidates は、結ぶ人の GitHub の token で読めると確かめた導入とリポジトリで、戻りを確かめた後だけ持つ。
+// ミッションの証明で始めた流れは、session_sub が "mission"、session_id がミッションのセッションの ID
 export const githubFlowRow = overwriteRow(1, {
   flow_id: uuid,
   team_id: idOf("team"),

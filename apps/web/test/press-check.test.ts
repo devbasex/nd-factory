@@ -3,24 +3,24 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
-import ja from "../src/i18n/ja.json";
+import { ja } from "../src/i18n/messages.generated.ts";
 import { OPERATION_CLASSES } from "../src/offline/operation-classes.ts";
 import { PRESS_CHECKS } from "../src/screens/shared/press-check.ts";
 
-// 照合できない間の押下の 3 つの扱い（press-check.ts。#688）。画面が送る冪等キーつきの操作は、どれも 3 つのどれかに入る
+// 照合できない間の押下の 3 つの扱い（press-check.ts。#688）。フロントが送る冪等キーつきの操作は、どれも 3 つのどれかに入る
 
 const keyed = new Set(OPERATIONS.filter((op) => op.idempotencyKey).map((op) => op.name as string));
-// 画面が送る書き込みの操作（操作の 3 つの区分の表に載る操作）
+// フロントが送る書き込みの操作（操作の 3 つの区分の表に載る操作）
 const screenOps = Object.keys(OPERATION_CLASSES);
 
 describe("照合できない間の押下の扱いの表", () => {
-  it("画面が送る冪等キーつきの操作は、どれも 3 つの扱いのどれかに入る", () => {
+  it("フロントが送る冪等キーつきの操作は、どれも 3 つの扱いのどれかに入る", () => {
     const missing = screenOps.filter((name) => keyed.has(name) && PRESS_CHECKS[name] === undefined);
     expect(missing).toEqual([]);
     for (const check of Object.values(PRESS_CHECKS)) expect(["repeatable", "list", "ask"]).toContain(check.kind);
   });
 
-  it("冪等キーを持たない操作と、画面が送らない操作を表に置かない", () => {
+  it("冪等キーを持たない操作と、フロントが送らない操作を表に置かない", () => {
     const extra = Object.keys(PRESS_CHECKS).filter((name) => !keyed.has(name) || !screenOps.includes(name));
     expect(extra).toEqual([]);
   });
@@ -35,7 +35,7 @@ describe("照合できない間の押下の扱いの表", () => {
   });
 });
 
-// 前のダイアログ（「端末のデータを使えず、二重に届かないかを確かめられません」）は、どの画面からも出ない
+// 前のダイアログ（「端末のデータを使えず、二重に届かないかを確かめられません」）は、どのページからも出ない
 describe("前のダイアログの文言", () => {
   const SRC = resolve(import.meta.dirname, "../src");
   const sources = (dir: string): string[] =>

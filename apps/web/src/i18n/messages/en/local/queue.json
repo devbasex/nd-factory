@@ -1,0 +1,464 @@
+{
+  "local": {
+    "queue": {
+      "band": {
+        "open": "Open progress",
+        "answer": "Needs answer {{count}}",
+        "failed": "Failed {{count}}",
+        "running": "Running {{count}}",
+        "paused": "Paused {{count}}",
+        "waiting": "Queued {{count}}",
+        "waitingUnknown": "Queued unknown",
+        "blocked": "Blocked {{count}}",
+        "none": "No runs",
+        "approvalsUnreadable": "Cannot read approvals (update needed)",
+        "standby": "Standby (since {{time}})",
+        "standbyNote": "Send a message to resume monitoring and the butler",
+        "others": "{{count}} more"
+      },
+      "groupNote": {
+        "ci_merge": "Runs that gave back their slot while waiting for CI and merge, and Issues awaiting design or merge approval. They do not count toward the concurrency limit"
+      },
+      "slots": "Running {{running}} / {{limit}}",
+      "slotsNoLimit": "Running {{running}}",
+      "others": "{{count}} more (waiting for CI or merge, or releasing; not counted toward the limit)",
+      "idle": "Nothing is running ({{reasons}})",
+      "idleNoPlan": "No Issues are in the plan",
+      "over": "Over the limit for now because resumed Issues are running",
+      "noWaiting": "Some Issues that have not started may be missing for the NDF in this session. Update NDF to 12.4.0 or later to see them under Before start",
+      "flow": {
+        "card": "Delivery flow",
+        "worse": "Worse than the week before",
+        "waiting": "No figures received yet. The nd runtime reads them about once an hour, and they appear when they arrive",
+        "week": "Week from {{from}} (UTC), {{merged}} merged",
+        "weekOnly": "Week from {{from}} (UTC)",
+        "prToMerge": "PR opened to merged (median)",
+        "reverted": "Reverted PRs",
+        "count": "{{count}}",
+        "more": "Up {{value}} from the week from {{from}}",
+        "less": "Down {{value}} from the week from {{from}}",
+        "same": "Same as the week from {{from}}",
+        "grown": {
+          "ci": "Wait that grew most: CI (up {{value}} per issue on average)",
+          "queue": "Wait that grew most: merge order (up {{value}} per issue on average)",
+          "human": "Wait that grew most: human answers (up {{value}} per issue on average)"
+        },
+        "notShown": {
+          "no_record": "Not shown because no merges are recorded yet",
+          "first_week": "Not shown because there is no earlier week to compare with",
+          "few": "Not shown because this week or the week before has too few merges to compare",
+          "no_value": "Not shown because the NDF report does not have both figures"
+        }
+      },
+      "outsideAssignee": "Issues left out of the plan because of the assignee: {{none}} with no assignee, {{others}} assigned to someone else",
+      "approvalsUnreadable": "Approvals and questions cannot be shown because this nd runtime cannot read the plan format version returned by the NDF in this session. Something may be waiting for your approval. Update NDF or the nd runtime",
+      "unread": "Could not read the queue or the runs of this session. Some Issues may be missing here. The next read will try again",
+      "pausedStopped": "The queue is paused because the session is stopped. Resume the session to continue from where it paused",
+      "beforeResume": "The session was resumed. Showing the state from when it stopped until the next read",
+      "pausedRunning": "The queue is paused. Ask in the conversation to resume it, or run ndf {{command}} --resume in the terminal, to continue from where it paused",
+      "empty": "No Issues are running in this session. Ask in the conversation to develop Issues, or run ndf {{command}} --detach in the terminal, to start. Running and queued Issues appear here",
+      "position": "No. {{n}}",
+      "releaseName": "Release ({{name}})",
+      "release": {
+        "name": "{{repo}} release ({{name}})",
+        "elapsed": "{{time}} since start",
+        "step": {
+          "open_pr": "Creating the PR",
+          "wait_ci": "Waiting for CI",
+          "wait_approval": "Waiting for approval",
+          "merge": "Merging",
+          "publish": "Publishing",
+          "wait_deploy": "Waiting for deployment",
+          "sync_back": "Syncing back to the development branch"
+        }
+      },
+      "titleUnread": "Could not read the title",
+      "titleMissing": {
+        "no_cli": "The title could not be read from Redmine because redmine-cli was not found. Ask in the conversation to install redmine-cli",
+        "auth": "The title could not be read because Redmine authentication failed. Check the secrets for the server and the API key",
+        "forbidden": "The title could not be read from Redmine because you do not have permission to view the ticket. Check the permissions of the API key's user",
+        "connect": "The title could not be read because Redmine could not be reached. Check the server and the network",
+        "not_found": "The title could not be read because Redmine has no ticket with this number",
+        "other": "The title could not be read from Redmine. It will be read again within 5 minutes"
+      },
+      "verifyOf": "Check of {{issues}}",
+      "designApproval": "Awaiting design approval",
+      "received": "Last read",
+      "reason": "Reason: {{reason}}",
+      "result": {
+        "running": "Running",
+        "queued": "Queued",
+        "blocked": "Blocked",
+        "locked": "Running on another machine",
+        "answered": "Answer waiting to be sent",
+        "asking": "Awaiting a decision",
+        "continuing": "Waiting to continue",
+        "approval_held": "Before approval (waiting for conflicts or other problems to be fixed)",
+        "human_work": "Awaiting post-merge checks",
+        "waiting_on": "Waiting for start conditions",
+        "handed": "Operation in progress",
+        "operation_answered": "Answer received",
+        "release": "Awaiting a release decision",
+        "stuck": "Failed",
+        "repeated": "Stopped after the same failure repeated",
+        "auth_stopped": "Stopped because sign-in expired",
+        "escalated": "Stopped after the referee could not fix it",
+        "verifying": "Awaiting verification",
+        "done": "Done",
+        "lost": "Interrupted",
+        "paused": "Paused",
+        "skipped_closed": "Skipped because it was closed",
+        "closed_after_stop": "Closed after it stopped",
+        "closed": "The issue is closed"
+      },
+      "wait": {
+        "slot": "Waiting for a free slot",
+        "blocked_by": "Blocked by {{issues}}",
+        "account_limit": "Waiting for account limits",
+        "auth": "Waiting for sign-in to be fixed",
+        "paused": "Paused",
+        "other_machine": "Running on another machine",
+        "operations_full": "Starts after an earlier operation finishes",
+        "postponed": "Starts later",
+        "outside_scope": "Outside the allowed scope",
+        "open_pulls": "Open pull requests are at the limit",
+        "merge_full": "Merges in progress are at the limit",
+        "environment": "Starts after checks in the same environment finish",
+        "foreign": "Deferred: filed from another repository",
+        "leaving": "Being removed from the plan",
+        "disk": "Low disk space",
+        "filter_fault": "Ticket filter error"
+      },
+      "operation": {
+        "row": "Next step {{n}} ({{who}}): {{text}}",
+        "next": "Next step {{n}}",
+        "by": "Done by",
+        "why": "Why AI cannot do it",
+        "together": "Steps done together",
+        "who": {
+          "ai": "AI",
+          "human": "Person"
+        }
+      },
+      "holder": {
+        "plan": "Waiting to join the plan",
+        "referee": "The referee is handling it",
+        "butler": "The butler is handling it",
+        "organizer": "The organizer is handling it"
+      },
+      "holderName": {
+        "plan": "the plan",
+        "referee": "the referee",
+        "butler": "the butler",
+        "organizer": "the organizer"
+      },
+      "escalated": {
+        "todo": "What you need to do",
+        "why": "Why it was passed to you",
+        "unhandled": "Not handled",
+        "unhandledNote": "Asked the butler and organizer, but the failure was not handled",
+        "history": "History",
+        "asked": "Asked {{who}}"
+      },
+      "ask": {
+        "approval": "Waiting for your approval",
+        "question": "Waiting for your answer to a question",
+        "verification": "Waiting for your answer to a verification request",
+        "openApproval": "Open the approval",
+        "openQuestion": "Open the question",
+        "openVerification": "Open the verification request",
+        "triaging": "Being checked by {{who}}",
+        "answered": "Your answer was received. Waiting for the run to continue",
+        "unknown": "Waiting for the run to continue"
+      },
+      "summary": {
+        "stoppedAt": "Stopped at {{step}}",
+        "blockedBy": "Waiting for {{issues}} to finish",
+        "verifies_one": "Check · {{count}} issue",
+        "verifies_other": "Check · {{count}} issues",
+        "answer": "Answer",
+        "handle": "Handle"
+      },
+      "label": {
+        "ciWait": "CI wait",
+        "phase": {
+          "resolving_conflict": "Resolving conflict",
+          "fixing": "Fixing CI failure",
+          "waiting_slot": "Waiting to retake a slot",
+          "waiting_others": "Waiting for earlier merges",
+          "waiting_ci": "CI wait"
+        },
+        "step": "{{step}} {{at}}/{{total}}",
+        "open": "Show the status of {{name}} ({{label}})"
+      },
+      "run": {
+        "holder": "Handled by {{who}}. If it is not resolved by this time, it appears in Approvals and questions:",
+        "back": "Back to progress",
+        "backShort": "← Progress",
+        "tokens": "{{used}} tokens (plus {{cached}} read from cache)",
+        "cost": "Cost",
+        "started": "Started",
+        "updated": "Last change",
+        "step": "Current step: {{step}}",
+        "stoppedStep": "Stopped at step: {{step}}",
+        "steps": "Steps",
+        "noSteps": "This NDF version does not report progress per step. Only the current step and state are shown",
+        "stepsLoading": "Loading progress per step. It appears at the next read while this is open",
+        "output": "End of the failed step's output",
+        "truncated": "Earlier output was cut",
+        "retries": "Retried {{count}} times",
+        "duration": "{{m}} min {{s}} s",
+        "pr": "PR #{{pr}}",
+        "notFound": "This run is not in this session",
+        "place": "{{at}} / {{total}}",
+        "conditions": "To check",
+        "conditionsDone": "After checking, mark the line \"- [x]\" in the issue body, or write the result under \"進行\" (progress) in the body, to finish it",
+        "open": "Open details"
+      },
+      "step": {
+        "done": "Done",
+        "running": "Running",
+        "failed": "Failed",
+        "waiting": "Awaiting approval",
+        "pending": "Not started",
+        "skipped": "Skipped"
+      },
+      "card": {
+        "release": "Release",
+        "verify": "Post-merge checks",
+        "ci_merge": "CI and merge",
+        "develop": "Development",
+        "operation": "Operations",
+        "before": "Before start",
+        "failed": "Failed",
+        "elsewhere": "Running on another machine",
+        "paused": "Paused",
+        "other": "Other states",
+        "done": "Done"
+      },
+      "cardEmpty": {
+        "develop": "Nothing is in development",
+        "before": "No Issues are waiting their turn"
+      },
+      "order": {
+        "handle": "Reorder {{name}}",
+        "top": "Move to top",
+        "up": "Move up",
+        "down": "Move down",
+        "menu": "Move {{name}}",
+        "scope": "The order is kept per repository. Issues cannot be swapped with another repository's Issues",
+        "sending": "Passing the order to NDF",
+        "failed": "The order could not be changed, so it was put back. Reason: {{reason}}",
+        "unknown": "No result came back from NDF"
+      },
+      "talk": {
+        "list": "AI conversations",
+        "judgeCard": "Planning conversations",
+        "judgeNote": "Conversations in which ndf supervisor judged the plan. There is one per repository, and it includes judgments for other issues",
+        "form": {
+          "resume": "Resumed conversation",
+          "secretary": "Resident conversation",
+          "other": "Conversation ({{form}})"
+        },
+        "steps": "Steps: {{steps}}",
+        "live": "Ongoing",
+        "ended": "Ended",
+        "open": "Read the conversation",
+        "fallback": "Why it switched to this form: {{reason}}",
+        "readOnly": "This conversation is read-only. Ask for changes in the session conversation",
+        "loading": "Loading the conversation",
+        "offline": "It loads when the machine connects",
+        "unsupported": "This version of NDF does not return conversation history. Update NDF to read it",
+        "fresh": "This step ran without keeping its conversation, so there is no history",
+        "freshSteps": "These steps ran without keeping their conversations, so there is no history: {{steps}}",
+        "gone": "The conversation record was removed at {{at}} (it is kept for 14 days after it ends)",
+        "goneNoTime": "The conversation record was removed (it is kept for 14 days after it ends)",
+        "outside": "The conversation record was not read because it is outside the allowed location",
+        "notFound": "This conversation is not in the current progress",
+        "back": "Back",
+        "flow": "Run conversation history"
+      },
+      "held": "Issues waiting for conditions {{count}}",
+      "more_one": "{{count}} more",
+      "more_other": "{{count}} more",
+      "own": {
+        "card": {
+          "own": "My Issues / Tickets",
+          "authored": "Issues / Tickets I Created"
+        },
+        "note": {
+          "own": "Open issues and tickets assigned to you that are not in the plan",
+          "authored": "Open issues and tickets you created that are not assigned to you and are not in the plan"
+        },
+        "refresh": "Refresh",
+        "reading": "Loading",
+        "empty": {
+          "own": "You have no issues or tickets outside the plan",
+          "authored": "No issues or tickets you created are outside the plan"
+        },
+        "unassigned": "Unassigned",
+        "assignees": "Assignees: {{names}}",
+        "failed": "Could not load. Check your network, then select Refresh",
+        "problem": {
+          "not_linked": "Could not load because no GitHub account is linked. Link GitHub on the account page",
+          "runtime_outdated": "Could not load because nd runtime on the machine is outdated. Update nd runtime",
+          "not_running": "Could not load because the session is not running. Resume the session",
+          "machine_offline": "Could not load because the machine is disconnected or paused",
+          "signed_out": "Could not load because gh is not signed in inside the session. Ask for a GitHub sign-in in the conversation",
+          "account_mismatch": "Could not load because the gh account inside the session differs from your linked GitHub account. Sign in again with the same account",
+          "unreachable": "Could not load because GitHub cannot be reached. Wait a while, then select Refresh",
+          "other": "Could not load. Wait a while, then select Refresh"
+        },
+        "unread": {
+          "no_cli": "Tickets in this repository could not be read because redmine-cli was not found. Ask for redmine-cli to be installed in the conversation",
+          "auth": "Tickets in this repository could not be read because Redmine authentication failed. Check the URL and the API key secret",
+          "forbidden": "Issues and tickets in this repository could not be read because you do not have permission",
+          "connect": "Issues and tickets in this repository could not be read because the connection failed. Check the URL and the network",
+          "not_found": "The place that holds this repository's issues and tickets was not found",
+          "other": "Issues and tickets in this repository could not be read"
+        },
+        "reason": {
+          "out_of_scope": "Outside the allowed scope",
+          "repo_not_in_plan": "Not in the plan",
+          "repo_left": "Removed from the plan"
+        },
+        "state": {
+          "running": "Requested",
+          "failed": "Failed",
+          "absent": "Pending"
+        },
+        "rest_one": "{{count}} more",
+        "rest_other": "{{count}} more",
+        "restAtLeast_one": "At least {{count}} more",
+        "restAtLeast_other": "At least {{count}} more",
+        "menu": "Actions for {{name}}",
+        "plan": "Add to the plan",
+        "runOnce": "Run only this issue",
+        "adding": "Adding to the plan",
+        "running": "Requesting the run",
+        "addFailed": "Could not add it to the plan. Reason: {{reason}}",
+        "runFailed": "Could not run it. Reason: {{reason}}",
+        "absent": "NDF accepted it, but it has not appeared in the progress yet",
+        "unknown": "The result could not be confirmed",
+        "held": "{{issues}} moved to \"Issues waiting for conditions\" because start conditions remain",
+        "block": {
+          "offline": "Cannot add to the plan while offline",
+          "machine": "Cannot add to the plan because the machine is disconnected or paused",
+          "halted": "Cannot add to the plan because the session is not running"
+        }
+      },
+      "acceptance": {
+        "card": "Acceptance tests",
+        "place": "Where to test",
+        "allPlaces": "All ({{count}})",
+        "placeCount": "{{place}} ({{count}})",
+        "emptyPlace": "No tests can be done here",
+        "more": "Show {{count}} more",
+        "rest": "{{repo}} has {{count}} more. They appear as you finish the ones here",
+        "readAll": "Read all in the issues of {{repo}}",
+        "cut": " (Cut short. Read the rest in the issue)",
+        "next": "Acceptance test comes next",
+        "places": {
+          "phone": "Phone",
+          "pc_browser": "PC browser",
+          "os_device": "Specific OS device",
+          "permission": "Settings that need permission",
+          "occasion": "When the occasion comes",
+          "unspecified": "Place not specified"
+        },
+        "state": {
+          "turn": "Your turn",
+          "failed": "Not delivered",
+          "running": "Testing",
+          "sending": "Sending",
+          "elsewhere": "Testing in another session",
+          "dropping": "Being dropped"
+        },
+        "wait": {
+          "release": "Waiting for the release",
+          "delivery": "Waiting for it to arrive",
+          "ai_check": "AI is checking"
+        },
+        "detail": {
+          "state": "Status",
+          "ready": "Not started",
+          "held": "Cannot start yet",
+          "asked": "The organizer has asked for this check. Answer it in “Waiting for you”",
+          "waiting": "Waiting for",
+          "colon": ": ",
+          "os": {
+            "macos": "macOS",
+            "windows": "Windows",
+            "linux": "Linux",
+            "chromeos": "ChromeOS",
+            "ios": "iOS",
+            "android": "Android"
+          },
+          "issue": "Original issue",
+          "guide": "Test guide",
+          "heading": "“{{heading}}” in {{path}}",
+          "openDocument": "Open document",
+          "openGithub": "Open on GitHub",
+          "noGuide": "No test guide",
+          "noGuideNext": "This test has no guide. Read the original issue to see what to check.",
+          "steps": {
+            "open": "Where to open",
+            "do": "What to do",
+            "expect": "Expected result"
+          },
+          "notFound": "This test is not in the list. It may be finished, or the URL is wrong. Choose it again from “Acceptance tests” in “Progress”",
+          "noGuideStart": "When you start, the organizer writes the steps first.",
+          "reflecting": "Updating the issue"
+        },
+        "action": {
+          "start": "Start test",
+          "resumeStart": "Resume session and start",
+          "drop": "This test is not needed",
+          "withdraw": "Withdraw",
+          "resend": "Send again",
+          "openTalk": "Open conversation",
+          "to": "This is sent to the organizer of “{{name}}”",
+          "stopped": "The session is stopped",
+          "sent": "Sent to the organizer",
+          "withdrawn": "Withdrawn",
+          "need": "This test is meant for “{{place}}”. ",
+          "needUnknown": "This test does not say where to do it. ",
+          "current": "You are on {{environment}}. ",
+          "currentUnknown": "The current environment could not be identified. ",
+          "browserOn": "{{browser}} on {{os}}",
+          "anyBrowser": "a browser",
+          "tablet": "{{environment}} (tablet)",
+          "canSubstitute": "If you don't have the real device, you can use this environment instead.",
+          "substitute": "Start in this environment instead",
+          "copy": "Open on the device (copy link)",
+          "copyNext": "To start on the real device, open the copied link there and press “Start test”.",
+          "sending": "Sending to the organizer. If it is responding, this arrives at the next break.",
+          "sendingDrop": "Telling the organizer that this test is not needed.",
+          "sendingResume": "Resuming the session. This arrives when the conversation is back.",
+          "sendingOffline": "This arrives when the PC is online.",
+          "sendingOutdated": "This arrives after you update nd runtime.",
+          "running": "AI is working on it. Your turn will appear here.",
+          "dropping": "The organizer is removing this test from the issue.",
+          "notDelivered": "This did not reach the organizer.",
+          "unconfirmed": "Could not confirm that this reached the organizer. Before sending again, check whether it is in the conversation.",
+          "elsewhere": "Being tested in “{{name}}”.",
+          "elsewhereUnknown": "Being tested in another session.",
+          "openElsewhere": "Open the conversation of “{{name}}”",
+          "turn": "It's your turn",
+          "turnMiddle": "It's your turn (AI continues afterwards)",
+          "instead": "You are checking on {{environment}} instead of “{{place}}”. Answering OK completes the test.",
+          "slow": "Your answer is not in the issue yet. Open #{{issue}} to check.",
+          "reflectAfterResume": "#{{issue}} is updated with your answer when you resume the session.",
+          "openIssue": "Open #{{issue}}",
+          "doneOk": "#{{issue}} is updated with OK.",
+          "doneBad": "A bug was filed and linked to #{{issue}}. This test appears again when it is fixed.",
+          "doneDrop": "The organizer removed this test from #{{issue}}.",
+          "left": "Tests left in #{{issue}}: {{count}}",
+          "leftNone": "No acceptance tests are left in #{{issue}}. If the other conditions are also met, the issue is completed.",
+          "next": "Next test",
+          "reflecting": "Updating #{{issue}} with your answer."
+        }
+      }
+    }
+  }
+}

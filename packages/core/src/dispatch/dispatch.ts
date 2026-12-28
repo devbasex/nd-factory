@@ -1,16 +1,18 @@
 import { keepReplayed, unappliedOnFailure } from "@nd-factory/contracts/all-or-nothing";
-import { isPending, resultSchemaOf, type OperationDef } from "@nd-factory/contracts/operation";
+import { isPending, missionClosedPath, resultSchemaOf, type OperationDef } from "@nd-factory/contracts/operation";
 import type { IdempotencyRow } from "@nd-factory/contracts/rows/idempotency";
 import { cognitoSubjectKey, sessionRevocationKey, type CognitoSubjectRow, type SessionRevocationRow } from "@nd-factory/contracts/rows/users";
 import { actorOfCreatedUser, appendAudit, auditItem, type AuditActor, type AuditEntry, type AuditResult } from "../audit.ts";
-import { authenticate, idempotencyPrincipalKey, SESSIONS_CREATE, SESSIONS_DELETE, type Principal } from "../auth/authenticate.ts";
+import { authenticate, idempotencyPrincipalKey, isFromTab, isSelf, SESSIONS_CREATE, SESSIONS_DELETE, type Principal } from "../auth/authenticate.ts";
 import { authorize, type ItemAuthz, type ProjectId } from "../authorize.ts";
 import { AuditAppendOnlyError, cond, TRANSACT_MAX_ITEMS, WriteSpecError, WriteUnavailableError, writeAtomically, type ConflictRule, type TransactItem, type WriteOutcome } from "../conditional-write.ts";
 import type { RowKey, StoredRow } from "../db.ts";
 import { checkLeaseHeld, claimIdempotency, readIdempotency, releaseIdempotency, settleIdempotency, type IdempotencyClaimInput, type ItemResult } from "../idempotency.ts";
 import { v4 } from "uuid";
 import { newId, type Id } from "../ids.ts";
-import type { Logger } from "../log.ts";
+import { errorNameOf, type Logger } from "../log.ts";
+import { meterReads, readWarningOf } from "../read-meter.ts";
+import { withStateChangeLog } from "../state-changes.ts";
 import { bodyFaultOf, problem, replayFingerprintOf } from "./http.ts";
 import type { AllowedAuthz, CheckRequester, DispatchDeps, DispatchResult, Handler, HandlerOutput, OperationCall, Problem, RequesterVerdict, WriteConflict } from "./types.ts";
 
@@ -73,8 +75,6 @@ function operationOf(operations: readonly OperationDef[], name: string): Operati
 
 const failure = (status: number, reason: string, fields?: readonly string[]): ItemResult => (fields === undefined ? { ok: false, status, reason } : { ok: false, status, reason, fields });
 
-const errorName = (error: unknown): string => (error instanceof Error ? error.name : "unknown");
-
 function record(value: unknown): Readonly<Record<string, unknown>> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
@@ -86,7 +86,7 @@ function actorOf(req: Request, principal: Principal | null, createdUserId: Id<"u
   return createdUserId === null ? actor : actorOfCreatedUser(actor, createdUserId);
 }
 
-function entryOf(req: Request, actor: AuditActor, fields: Pick<AuditEntry, "targetIds" | "projectId" | "result" | "itemIndex" | "setting" | "settings">): AuditEntry {
+function entryOf(req: Request, actor: AuditActor, fields: Pick<AuditEntry, "targetIds" | "projectId" | "result" | "itemIndex" | "setting" | "settings" | "saas">): AuditEntry {
   return { auditId: req.auditId, requestId: req.call.requestId, at: req.at, actor, channel: req.call.channel, operation: req.op?.name ?? null, ...fields };
 }
 
@@ -142,7 +142,7 @@ async function finish(req: Request, result: DispatchResult): Promise<DispatchRes
     await appendAudit(req.deps.db, entryOf(req, actorOf(req, seen.principal, seen.createdUserId), summaryFields(req, result)), req.op, req.deps.clock);
     return result;
   } catch (error) {
-    req.log.error("要約の記録の行を書けない", { error: errorName(error) });
+    req.log.error("要約の記録の行を書けない", { error: errorNameOf(error) });
     return result.kind === "problem" && result.status === 503 ? result : problem(503, "audit_unavailable");
   }
 }
@@ -188,6 +188,12 @@ type Handled = {
   readonly createdUserId: Id<"usr"> | null;
   readonly auditSetting: HandlerOutput["auditSetting"];
   readonly auditSettings: HandlerOutput["auditSettings"];
+  readonly auditGithub: HandlerOutput["auditGithub"];
+  readonly auditBrowser: HandlerOutput["auditBrowser"];
+  readonly auditContextExtension: HandlerOutput["auditContextExtension"];
+  readonly auditPlugin: HandlerOutput["auditPlugin"];
+  readonly auditFeature: HandlerOutput["auditFeature"];
+  readonly auditSaas: HandlerOutput["auditSaas"];
   // 実行の ID。組み直しの呼び直しでも同じ値を渡す
   readonly attemptId: string;
   readonly afterCommit: HandlerOutput["afterCommit"];
@@ -206,7 +212,7 @@ const sameRow = (a: TransactItem, b: TransactItem): boolean => a.table === b.tab
 const elementTargets = (item: unknown, result: ItemResult): Record<string, unknown> => ({ ...(result.ok ? record(result["item"]) : {}), ...record(item) });
 
 function partOf(req: Request, principal: Principal, op: OperationDef, element: number, h: Handled, result: ItemResult, writes: readonly TransactItem[]): Part {
-  const entry = entryOf(req, actorOf(req, principal, h.createdUserId), { targetIds: elementTargets(h.item, result), projectId: h.authz.projectId, result: itemAuditResult(result), itemIndex: element, ...(result.ok && h.auditSetting !== undefined ? { setting: h.auditSetting } : {}), ...(result.ok && h.auditSettings !== undefined ? { settings: h.auditSettings } : {}) });
+  const entry = entryOf(req, actorOf(req, principal, h.createdUserId), { targetIds: elementTargets(h.item, result), projectId: h.authz.projectId, result: itemAuditResult(result), itemIndex: element, ...(result.ok && h.auditSetting !== undefined ? { setting: h.auditSetting } : {}), ...(result.ok && h.auditSettings !== undefined ? { settings: h.auditSettings } : {}), ...(result.ok && h.auditSaas !== undefined ? { saas: h.auditSaas } : {}), ...(result.ok && h.auditGithub !== undefined ? { github: h.auditGithub } : {}), ...(result.ok && h.auditBrowser !== undefined ? { browser: h.auditBrowser } : {}), ...(result.ok && h.auditContextExtension !== undefined ? { contextExtension: h.auditContextExtension } : {}), ...(result.ok && h.auditPlugin !== undefined ? { plugin: h.auditPlugin } : {}), ...(result.ok && h.auditFeature !== undefined ? { feature: h.auditFeature } : {}) });
   return { element, writes, audit: auditItem(entry, op, req.deps.clock), settle: h.leased === null ? null : settleIdempotency(h.leased, result, op, req.deps.clock) };
 }
 
@@ -418,7 +424,7 @@ async function reachIdempotency<T>(c: Ctx, access: () => Promise<T>): Promise<T>
   try {
     return await access();
   } catch (error) {
-    c.req.log.error("冪等の鍵の表に届かない", { error: errorName(error) });
+    c.req.log.error("冪等の鍵の表に届かない", { error: errorNameOf(error) });
     throw halt(503, "unavailable");
   }
 }
@@ -457,7 +463,7 @@ async function signedOut(c: Ctx): Promise<boolean> {
   try {
     return (await c.req.deps.db.get("users", key, true)) !== null;
   } catch (error) {
-    c.req.log.error("取り消しの行を読めない", { error: errorName(error) });
+    c.req.log.error("取り消しの行を読めない", { error: errorNameOf(error) });
     throw halt(503, "unavailable");
   }
 }
@@ -489,10 +495,19 @@ async function claimItem(c: Ctx, index: number, value: unknown): Promise<ItemCla
   }
 }
 
+// ミッションの証明に閉じる操作を断った答えに付ける、本人が押すページの URL。ほかの主体と操作には付けない
+function confirmUrlOf({ op, deps }: Request, principal: Principal, item: unknown): { readonly url?: string } {
+  if ((principal.kind !== "mission" && !isFromTab(principal)) || op === null || op.missionClosed === null || !deps.webOrigin) return {};
+  return { url: `${deps.webOrigin}${missionClosedPath(op.missionClosed, item)}` };
+}
+
 // 1 つの要素の、形 → 見えない・人だけの要素・役割（authorize が決めた）→ 冪等の鍵（結果の照会はここで終わる）→ ハンドラー
 async function prepare(c: Ctx, index: number, parsed: ParsedItem, authz: ItemAuthz | undefined): Promise<ItemResult | Handled> {
   if (!parsed.ok) return failure(400, "item_invalid", parsed.fields);
-  if (authz === undefined || authz.decision === "deny") return failure(authz?.status ?? 404, authz?.reason ?? "not_found");
+  if (authz === undefined || authz.decision === "deny") {
+    const denied = failure(authz?.status ?? 404, authz?.reason ?? "not_found");
+    return authz?.reason === "human_only" ? { ...denied, ...confirmUrlOf(c.req, c.principal, parsed.value) } : denied;
+  }
   const claimed = await claimItem(c, index, parsed.value);
   if (claimed.kind === "done") return claimed.result;
   // 実行の ID はアイテムごとにここで 1 つ作り、組み直しの呼び直しは Handled に持たせた同じ値で呼ぶ
@@ -507,6 +522,7 @@ async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: Idemp
   try {
     output = await c.handler(value, {
       principal,
+      channel: req.call.channel,
       authz,
       clock: req.deps.clock,
       db: req.deps.db,
@@ -517,7 +533,7 @@ async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: Idemp
     });
   } catch (error) {
     if (error instanceof Halt) throw error;
-    req.log.error("ハンドラーが想定しない例外を投げた", { error: errorName(error) });
+    req.log.error("ハンドラーが想定しない例外を投げた", { error: errorNameOf(error) });
     throw halt(503, "unavailable");
   }
   if (requester.halted !== null) throw requester.halted;
@@ -527,7 +543,7 @@ async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: Idemp
   if (output !== null && typeof output === "object" && output.unsettled === true) return failure(409, "in_progress");
   const checked = checkOutput(c, output);
   const createdUserId = principal.kind === "newcomer" ? (checked.createdUserId ?? null) : null;
-  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId, auditSetting: checked.auditSetting, auditSettings: checked.auditSettings, attemptId, afterCommit: checked.afterCommit };
+  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId, auditSetting: checked.auditSetting, auditSettings: checked.auditSettings, auditGithub: checked.auditGithub, auditBrowser: checked.auditBrowser, auditContextExtension: checked.auditContextExtension, auditPlugin: checked.auditPlugin, auditFeature: checked.auditFeature, auditSaas: checked.auditSaas, attemptId, afterCommit: checked.afterCommit };
 }
 
 const isHandled = (p: ItemResult | Handled): p is Handled => "writes" in p && "leased" in p;
@@ -541,7 +557,7 @@ async function existingResult(c: Ctx, h: Handled, writeIndex: number): Promise<I
   try {
     value = conflict.existing(await c.req.deps.db.get(write.table, write.key, true));
   } catch (error) {
-    c.req.log.error("既にある行から結果を組めない", { error: errorName(error) });
+    c.req.log.error("既にある行から結果を組めない", { error: errorNameOf(error) });
     throw halt(503, "unavailable");
   }
   return resultOf(c, value);
@@ -566,7 +582,7 @@ async function settleElement(c: Ctx, index: number, handled: Handled): Promise<I
       try {
         await h.afterCommit?.();
       } catch (error) {
-        req.log.warn("確定の後の仕事が終わらなかった", { operation: op.name, error: errorName(error) });
+        req.log.warn("確定の後の仕事が終わらなかった", { operation: op.name, error: errorNameOf(error) });
       }
       return h.result;
     }
@@ -618,7 +634,7 @@ async function releaseTaken(c: Ctx): Promise<void> {
     try {
       await writeAtomically(c.req.deps.db, [releaseIdempotency(leased)], c.req.log);
     } catch (error) {
-      c.req.log.warn("確定しなかった要素の冪等の鍵の借りを手放せない", { error: errorName(error) });
+      c.req.log.warn("確定しなかった要素の冪等の鍵の借りを手放せない", { error: errorNameOf(error) });
     }
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -705,7 +721,7 @@ async function allOrNothingOnce(c: Ctx, parsed: readonly ParsedItem[], authz: re
 
 // logins.delete の認可の対象は、要素が指すログインの組の行でなく認証した主体の利用者自身（読み手に外すログインの行を引かせない）
 function authzItemOf(op: OperationDef, principal: Principal, item: unknown): unknown {
-  return op.name === LOGINS_DELETE && principal.kind === "human" ? { user_id: principal.userId } : item;
+  return op.name === LOGINS_DELETE && isSelf(principal) ? { user_id: principal.userId } : item;
 }
 
 async function run(req: Request): Promise<DispatchResult> {
@@ -721,7 +737,7 @@ async function run(req: Request): Promise<DispatchResult> {
   let sessionRevokedAt: string | null = null;
   if (call.principal !== undefined) principal = call.principal;
   else {
-    const auth = await authenticate({ endpoint: call.endpoint, operation: call.operation, token: call.token }, { ...deps.auth, db: deps.db, seatsOf: (userId) => deps.scope.seatsOf(userId), log: req.log });
+    const auth = await authenticate({ endpoint: call.endpoint, operation: call.operation, token: call.token, agentConnection: call.agentConnection ?? null }, { ...deps.auth, db: deps.db, seatsOf: (userId) => deps.scope.seatsOf(userId), log: req.log });
     if (!auth.ok) return finish(req, auth.reason === "unavailable" ? problem(503, "unavailable") : problem(401, auth.reason));
     principal = auth.principal;
     sessionRevokedAt = auth.sessionRevokedAt;
@@ -747,10 +763,11 @@ async function run(req: Request): Promise<DispatchResult> {
   try {
     decision = await authorize(principal, op, valid.map((v) => authzItemOf(op, principal, v.value)), deps.scope, req.log, deps.confirmationStage);
   } catch (error) {
-    req.log.error("認可の読み手が失敗した", { error: errorName(error) });
+    req.log.error("認可の読み手が失敗した", { error: errorNameOf(error) });
     return finish(req, problem(503, "unavailable"));
   }
-  if ("reject" in decision) return finish(req, problem(403, decision.reject));
+  // 要求全体を断るときの URL は、最初の要素の場所にする
+  if ("reject" in decision) return finish(req, { ...problem(403, decision.reject), ...(decision.reject === "human_only" ? confirmUrlOf(req, principal, valid[0]?.value) : {}) });
   const authz: (ItemAuthz | undefined)[] = parsed.map(() => undefined);
   valid.forEach((v, i) => (authz[v.index] = decision.items[i]));
   req.seen.authz = authz;
@@ -765,7 +782,9 @@ async function run(req: Request): Promise<DispatchResult> {
   }
 }
 
-export async function dispatch(call: OperationCall, deps: DispatchDeps): Promise<DispatchResult> {
+export const dispatch = (call: OperationCall, deps: DispatchDeps): Promise<DispatchResult> => meterReads((readUnits) => dispatched(call, deps, readUnits));
+
+async function dispatched(call: OperationCall, deps: DispatchDeps, readUnits: () => number): Promise<DispatchResult> {
   const started = deps.clock.epochMs();
   // 受け口はログの文脈の必須の endpoint が持つ（起点が受け口ごとに渡す）
   const log = deps.log.child({ channel: call.channel, operation: call.operation });
@@ -780,21 +799,25 @@ export async function dispatch(call: OperationCall, deps: DispatchDeps): Promise
   };
   let result: DispatchResult;
   try {
-    result = await run(req);
+    result = await withStateChangeLog(log, () => run(req));
   } catch (error) {
     // 想定しない失敗は 503 にし、500 を返さない
-    log.error("振り分けで想定しない失敗", { error: errorName(error) });
+    log.error("振り分けで想定しない失敗", { error: errorNameOf(error) });
     result = await finish(req, problem(503, "unavailable"));
   }
   // 要求の終わりに 1 行。要素の中身・token・応答の値は出さない
   const fields = {
+    access: req.op?.access ?? null,
     items: Array.isArray(call.items) ? call.items.length : 0,
     principal: req.seen.principal?.kind ?? null,
     outcome: summaryResult(result).outcome,
     status: result.kind === "problem" ? result.status : 200,
     duration_ms: deps.clock.epochMs() - started,
+    read_units: readUnits(),
   };
+  const warning = readWarningOf(fields.read_units);
   if (result.kind === "problem" && result.status === 503) log.error("要求を終えた", fields);
+  else if (warning !== null) log.warn("要求を終えた", { ...fields, ...warning });
   else log.info("要求を終えた", fields);
   return result;
 }

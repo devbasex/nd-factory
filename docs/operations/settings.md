@@ -11,7 +11,7 @@
 | `prefix` | 必須 | 資源の接頭辞。小文字の英数字とハイフンで 3〜20 文字。`aws` で始めない | すべてのスタック（名前と利用者プールのドメイン） |
 | `environment` | 必須 | 環境の名前。小文字の英数字で 2〜10 文字 | すべてのスタック（名前とタグ） |
 | `launch_declared` | 任意 | 商用利用を宣言したか（`true` か `false`）。`environment_kind` とともに人の確定の段階を決める。2 つのどちらかが無ければ段階は `human`（[api.md の「人の確定の段階」](../nd-factory/detail/api.md#人の確定の段階)）。運用する環境では、この 2 つのキーを含む版の準備と反映が動いてから書く | アプリのスタック（API の関数の環境変数 `ND_CONFIRMATION_STAGE`）・反映のパイプライン（反映の直前の検査） |
-| `environment_kind` | 任意 | 環境の種類（`development` か `production`）。`launch_declared` が `true` で `production` なら段階は `human`、ほかは `ai` | 同上 |
+| `environment_kind` | 任意 | 環境の種類（`development` か `production`）。`launch_declared` が `true` で `production` なら段階は `human`、ほかは `ai` | 同上。ほかに、設定の「SaaS 管理」が一覧の上に出す環境の種類（API の関数の環境変数 `ND_ENVIRONMENT_KIND`。書いていなければ「種類が設定されていません」）と、`pipeline.check_role` のある設置で[診断の関数](../nd-factory/server-diagnosis.md)を作るか（`development` のときだけ。パイプラインのスタック） |
 | `login.google` | 必須 | Google でログインを受ける。`client_id` が無い間は IdP を作らず、フロントは「設定の待ち」を示す | アプリのスタック |
 | `login.google.client_id` | 任意 | Google の Web アプリのクライアントの ID。secret は秘密の器 `<prefix>/<environment>/google-oauth` に入れる。値を入れて確かめた後にだけ書く（[idp-and-apps.md](idp-and-apps.md)） | アプリのスタック |
 | `login.github` | 任意 | GitHub でのサインインを受ける。無ければサインインの手段は Google だけで、GitHub の資源を作らない。あっても `client_id` が無い間は、client secret を入れる秘密の器 `<prefix>/<environment>/github-oauth` だけを作る（[idp-and-apps.md の「GitHub の OAuth App」](idp-and-apps.md#github-の-oauth-app)） | アプリのスタック・設置のコマンド（足りない設定の一覧） |
@@ -33,18 +33,22 @@
 | `pipeline.branch` | `pipeline` があれば必須 | 起点のブランチ。英数字と `.` `_` `-` `/` だけを使う | 同上 |
 | `pipeline.notify_emails` | 任意 | 実行の失敗の通知の宛先 | 同上 |
 | `pipeline.distribution_key_generation` | 任意 | 配布キーの世代（1 以上の整数）。無ければ 1。1 つ上げると、次の反映で新しい配布キーを作り、その次の反映で手元のマシンを登録し直さずに替える。2 つ以上一度に上げず、替えた後は下げない（[pipeline-approval.md の「配布キーを替える手順と戻し方」](pipeline-approval.md#配布キーを替える手順と戻し方)） | アプリのスタック（配布キー・応答の署名） |
+| `pipeline.approved_data_loss` | 任意 | 持ち主が置き換えか削除を承認した、データを持つ資源の配列。反映の直前の検査が、書いた資源だけを通す。反映が済んだら消す（[pipeline-approval.md の「データを持つ資源を置き換えるか消す反映」](pipeline-approval.md#データを持つ資源を置き換えるか消す反映)）。無ければ、データを持つ資源を置き換えるか消す反映をすべて止める | 反映のパイプライン（反映の直前の検査） |
+| `pipeline.approved_data_loss[].id`・`type` | `pipeline.approved_data_loss` に書くなら必須 | 反映済みのテンプレートの論理 ID と種類（例 `AWS::S3::Bucket`）。両方が同じ資源だけを通す | 同上 |
+| `pipeline.approved_data_loss[].until` | `pipeline.approved_data_loss` に書くなら必須 | 承認の期限。UTC の日時（例 `2026-01-31T00:00:00Z`）で、反映の時点から 7 日以内にする。過ぎたものと 7 日より先のものは通さない | 同上 |
 | `pipeline.check_role` | 任意 | オーガナイザーのセッションが反映の結果を読む[確認のロール](../nd-factory/detail/pipeline.md#確認のロール)を作る。無ければ作らない。本番の環境には書かない。1 時間の証明の発行者が公開されてから書く | 同上 |
 | `pipeline.check_role.issuer_url` | `pipeline.check_role` があれば必須 | 1 時間の証明の発行者の URL。`https://` で始まり、末尾に `/` を付けない。同じ URL の ID プロバイダは、アカウントに 1 つしか作れない | 同上 |
 | `pipeline.check_role.subject` | `pipeline.check_role` があれば必須 | 使えるチームとプロジェクト（`<チームの ID>:<プロジェクトの ID>`） | 同上 |
 | `pipeline.session_image` | 任意 | 版ごとのセッションのイメージ（arm64 と x86_64）を反映のパイプラインで組み立てて置き、PC はそれを取るだけにする（[pipeline.md の「セッションのイメージ」](../nd-factory/detail/pipeline.md#セッションのイメージ)）。無ければ置かず、PC が最初のセッションの前に組み立てる | 反映のパイプラインのスタック（イメージの段）・PC へ配る nd ランタイム |
-| `pipeline.session_image.repository` | `pipeline.session_image` があれば必須 | ECR Public の置き場（`public.ecr.aws/<登録の別名>/<名前>`）。置き場は同じアカウントの us-east-1 に、人が先に作る | 同上 |
-| `network.vpc_cidr` | 任意 | VPC の IPv4 の CIDR。接頭辞の長さは 16〜20 で、ホストの部分を 0 にする。無ければ `10.80.0.0/16` | アプリのスタック（ネットワーク） |
-| `progress_db.max_acu` | 任意 | 進行表の DB（Aurora Serverless v2）の最大 ACU。1〜16 の 0.5 刻み。無ければ `2` | アプリのスタック（進行表の DB） |
+| `pipeline.session_image.repository` | `pipeline.session_image` があれば必須 | ECR Public の置き場（`public.ecr.aws/<登録の別名>/<名前>`）。置き場は同じアカウントの us-east-1 に、人が先に作る。設置ごとに 1 つにし、ほかの設置と共有しない（共有すると、片方の片付けが、もう片方の配っているイメージを消し得る） | 同上 |
+| `pipeline.dockerhub_secret` | 任意 | Docker Hub の認証情報（`username` と `token`）を入れた Secrets Manager の秘密の名前。ARN でなく名前を書き、`<prefix>/<environment>/` の外の名前にする。秘密は同じアカウントとリージョンに、人が先に作る（[pipeline-approval.md の「Docker Hub の認証情報を使う」](pipeline-approval.md#docker-hub-の認証情報を使う)）。無ければ Docker Hub を認証なしで読む | 反映のパイプラインのスタック（準備の段と、セッションのイメージの段の組み立て） |
 | `budget.monthly_usd` | 任意 | 月の予算の額（ドル）。1〜100,000 の整数。無ければ `30` | アプリのスタック（費用の見張り） |
 | `budget.scope` | 任意 | 予算が数える範囲。`tags` は資源のタグ `app-prefix` と `app-env` で絞り、`account` はアカウント全体を数える。無ければ `tags`。`tags` は 2 つのタグがアカウントのコスト配分タグとして有効なことが前提で、有効でない間は予算が費用を 0 と数え、知らせが来ない。有効にするのは組織に入っていないアカウントか組織の管理のアカウントで、請求の画面の「コスト配分タグ」で `app-prefix`・`app-env` を有効にする（タグの付いた資源ができた後でないと一覧に出ない） | アプリのスタック（費用の見張り）・設置のコマンド（足りない設定の一覧） |
 | `ops.notify_emails` | 任意 | 運用の知らせ（予算の超えなど）の宛先。0〜10 件。無ければ空で、メールの購読を作らない | アプリのスタック（費用の見張り） |
 
 未知のキーは誤りになる。読み手の無いキーを先に足さない。キーを足すときは、それを読む構成要素と同じ変更で足す。
+
+使わなくなった最上位のキー `network` と `progress_db` だけは、残っていても誤りにしない。値を読まずに飛ばし、合成のときに「使わなくなったので読み飛ばす」と知らせる。知らせが出たら、設定のファイルから消す。
 
 資源の名前は `<prefix>-<environment>-<用途>`、秘密の器の名前は `<prefix>/<environment>/<用途>` になる。すべての資源にタグ `app-prefix`（値は接頭辞）と `app-env`（値は環境の名前）が付き、費用をこのタグで分けて読める。
 
@@ -58,10 +62,9 @@
   "pipeline": {
     "repository": "example-org/example-app",
     "branch": "main",
-    "notify_emails": ["ops@example.com"]
+    "notify_emails": ["ops@example.com"],
+    "dockerhub_secret": "example/dockerhub"
   },
-  "network": { "vpc_cidr": "10.80.0.0/16" },
-  "progress_db": { "max_acu": 2 },
   "budget": { "monthly_usd": 30, "scope": "tags" },
   "ops": { "notify_emails": ["ops@example.com"] }
 }
@@ -99,16 +102,17 @@
 ## 運用する環境で設定を変える
 
 1. 手元のコピーを直す
-2. 設置のコマンドでパイプラインのスタックの差分を見る: `npm run nd-setup -- diff --profile <profile> --settings ~/.config/nd-factory/<environment>.json --out <置き場> --stack pipeline`。差分に SSM のパラメーターの値の変化が出る
-3. 差分をリリース承認ゲートで承認する（自動の承認では通さない。[setup.md](setup.md#運用する環境) の「運用する環境」）
-4. 承認の後、反映の段への遷移を止め、実行中の反映が終わるまで待つ。止めないまま書き換えると、古い設定で準備した実行が反映の段へ進みうる
-5. `deploy` を打つ
-6. [pipeline-approval.md の「設定を書き換える手順」](pipeline-approval.md#設定を書き換える手順) の 4 で、古い設定の実行を止める。その後は、参照先の 4 の判定と 5、6 に従う。レビュー済みの Pull Request のマージと遷移の再開は、参照先の 4 で先へ進めると判定した場合だけ行う
+2. [反映の前にすること](setup.md#反映の前にすること) を行う。手順 6 の `deploy` は、期限の無い古いロググループに期限を付け、30 日より前のログを消す。消えたログは戻せない
+3. 設置のコマンドでパイプラインのスタックの差分を見る: `npm run nd-setup -- diff --profile <profile> --settings ~/.config/nd-factory/<environment>.json --out <置き場> --stack pipeline`。差分に SSM のパラメーターの値の変化が出る
+4. 差分をリリース承認ゲートで承認する（自動の承認では通さない。[setup.md](setup.md#運用する環境) の「運用する環境」）
+5. 承認の後、反映の段への遷移を止め、実行中の反映が終わるまで待つ。止めないまま書き換えると、古い設定で準備した実行が反映の段へ進みうる
+6. `deploy` を打つ
+7. [pipeline-approval.md の「設定を書き換える手順」](pipeline-approval.md#設定を書き換える手順) の 4 で、古い設定の実行を止める。その後は、参照先の 4 の判定と 5、6 に従う。レビュー済みの Pull Request のマージと遷移の再開は、参照先の 4 で先へ進めると判定した場合だけ行う
 
-パラメーターを書き換えただけでは、アプリのスタックは変わらない。遷移を戻せる環境では、手順 6 のマージで始まる実行が、新しい設定をアプリに反映する。遷移を止めたままにする環境では、アプリに以前の設定が残る。
+パラメーターを書き換えただけでは、アプリのスタックは変わらない。遷移を戻せる環境では、手順 7 のマージで始まる実行が、新しい設定をアプリに反映する。遷移を止めたままにする環境では、アプリに以前の設定が残る。
 
-新しい設定をアプリへ反映する実行は、起点のブランチへの push で始める。パイプラインを手で始めた実行（`aws codepipeline start-pipeline-execution` や CodePipeline のコンソールの画面の「変更をリリースする」）は、反映の段の直前の検査が「起点のブランチへの push で始まった実行でない」として止める。手順 6 でマージする Pull Request が無いときは、設定を変えた記録の Pull Request などを起点のブランチへマージして実行を始める。
+新しい設定をアプリへ反映する実行は、起点のブランチへの push で始める。パイプラインを手で始めた実行（`aws codepipeline start-pipeline-execution` や CodePipeline のコンソールの画面の「変更をリリースする」）は、反映の段の直前の検査が「起点のブランチへの push で始まった実行でない」として止める。手順 7 でマージする Pull Request が無いときは、設定を変えた記録の Pull Request などを起点のブランチへマージして実行を始める。
 
-この版の設定のファイルには、本番の区分（`environment_kind`）と商用利用の開始の宣言（`launch_declared`）を書けない。書くと、`nd-setup diff` が設定の検査で止まる。2 つのキーは、[人の確定の段階を実装する課題](https://github.com/devbasex/nd-factory/issues/181)で足す。2 つのキーを扱える版で商用利用の開始を準備するときは、設計の[「人の確定の段階」の「商用利用の開始」](../nd-factory/detail/api.md#人の確定の段階)に従う。人の承認を待たない今の反映のパイプラインは、商用利用を宣言した本番の設定を反映しない。
+設定のファイルには、環境の種類（`environment_kind`）と商用利用の開始の宣言（`launch_declared`）も書ける。`environment_kind` を `development` にすると、`pipeline.check_role` のある設置では、パイプラインのスタックが[診断の関数](../nd-factory/server-diagnosis.md)とそれを呼ぶ権限も作る。2 つのキーの意味と、書いてよくなる時期は[キー](#キー)の表にある。商用利用の開始を準備するときは、設計の[「人の確定の段階」の「商用利用の開始」](../nd-factory/detail/api.md#人の確定の段階)に従う。人の承認を待たない今の反映のパイプラインは、商用利用を宣言した本番の設定を反映しない。
 
 手元のコピーを失ったら、パラメーターから読み直す（`aws ssm get-parameter --name /<prefix>/<environment>/settings`）。

@@ -1,0 +1,157 @@
+/* 端末の表示と、貼り付けの帯・スマートフォンのキーの列 */
+.nd-terminal {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-block-size: 0;
+  min-inline-size: 0;
+  background: var(--color-surface);
+}
+.nd-terminal-screen {
+  flex: 1;
+  min-block-size: 0;
+  overflow: hidden;
+}
+.nd-terminal-screen > .xterm {
+  block-size: 100%;
+  padding: var(--space-2);
+}
+/* xterm.js の CSS が黒にする余白を、端末の地の色に合わせる */
+.nd-terminal .nd-terminal-screen .xterm-viewport {
+  background-color: var(--color-surface);
+}
+/* xterm.js が入力を受ける隠した欄。押せる要素の最小の大きさを当てない */
+.nd-terminal-screen .xterm-helper-textarea {
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+.nd-terminal-paste {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+  background: var(--color-tone-stopped-bg);
+  color: var(--color-tone-stopped-text);
+}
+.nd-terminal-paste .nd-button:not([data-variant="primary"]) {
+  color: var(--color-text);
+}
+.nd-terminal-keys {
+  display: none;
+}
+@media (max-width: 639px) {
+  .nd-terminal-keys {
+    display: flex;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    overflow-x: auto;
+    border-block-start: 1px solid var(--color-border);
+    background: var(--color-side);
+  }
+  /* 入りきらなければ横に送る。縮めて「Ctrl」を 2 行に折らない */
+  .nd-terminal-keys > button {
+    flex: none;
+    padding-inline: var(--space-2);
+    font-family: var(--font-family-mono);
+    white-space: nowrap;
+  }
+  .nd-terminal-keys > button[aria-pressed="true"] {
+    background: var(--color-primary-bg);
+    color: var(--color-primary-text);
+  }
+}
+/* ターミナルのタブの中身。端末の下に、開けない理由・つなぎ直し・シェルの終わりを出す */
+.nd-panel[data-panel="terminal"] {
+  overflow: hidden;
+  background: var(--color-surface);
+}
+.nd-terminal-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+}
+.nd-terminal-panel > .nd-terminal {
+  flex: 1;
+  block-size: auto;
+}
+.nd-terminal-notice {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-terminal-notice > p {
+  margin: 0;
+}
+/* 端末を描く前は、理由だけを真ん中に出す */
+.nd-terminal-notice:only-child {
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  border: 0;
+  text-align: center;
+}
+/* 開いている間だけの知らせは端末に重ね、出入りで端末の行の数を変えない */
+.nd-terminal-notice[data-terminal-notice="opening"] {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: 0;
+  background: var(--color-surface);
+}
+/* 1 つずつ出す幅。会話を覆うパネルの中に、上の題と端末を縦に並べる */
+@media (max-width: 639px) {
+  .nd-panel[data-panel="terminal"] {
+    display: flex;
+    flex-direction: column;
+    /* スマートフォンのキーボードが出ている間は、その上までにする */
+    inset-block-end: max(var(--nd-bar-height), var(--nd-keyboard-height, 0px));
+  }
+  .nd-panel[data-panel="terminal"] > .nd-panel-head {
+    flex: none;
+    justify-content: start;
+    padding-inline: var(--space-2);
+  }
+  .nd-panel[data-panel="terminal"] > .nd-panel-body {
+    flex: 1;
+    min-block-size: 0;
+    padding: 0;
+  }
+  /* 中身の枠は、覆うパネルの中に収める */
+  .nd-panel-body .nd-panel[data-panel="terminal"] {
+    position: static;
+    block-size: 100%;
+  }
+}
+/* 入りきらなければ横に送る。縮めて題を「×」に重ねない */
+.nd-terminal-switch {
+  display: flex;
+  flex: 1;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+}
+.nd-terminal-switch > li {
+  display: flex;
+  flex: none;
+  align-items: center;
+  border-block-end: 2px solid transparent;
+  white-space: nowrap;
+}
+.nd-terminal-switch > li[data-selected="true"] {
+  border-block-end-color: var(--color-primary-bg);
+}
+.nd-terminal-switch button {
+  min-inline-size: var(--size-target-min);
+  padding-inline: var(--space-2);
+  border: 0;
+  background: none;
+}

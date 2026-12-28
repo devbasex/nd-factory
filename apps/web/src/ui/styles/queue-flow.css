@@ -1,0 +1,34 @@
+/* 「開発の流れ」のカード（#1834）。2 つの指標は、どの幅でも同じ大きさで並べる */
+.nd-flow {
+  padding: var(--space-2) var(--space-3);
+  overflow-wrap: anywhere;
+}
+.nd-flow > p {
+  margin: 0;
+}
+.nd-flow-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: var(--space-2) 0;
+}
+.nd-flow-pair dd {
+  margin: 0;
+}
+/* 行の名前に幅を渡すため、行の並びの左右の余白を詰める（#1674） */
+.nd-queue-card > details > ul {
+  padding-inline: var(--space-1);
+}
+/* 進捗のパネルは、カードの外の左右の余白も詰める */
+.nd-panel[data-panel="queue"] > .nd-panel-body {
+  padding-inline: var(--space-1);
+}
+/* 長い題で行が広がらないよう、列の幅をカードの幅に留める */
+.nd-queue-card .nd-local-rows {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.nd-queue-card[data-card="develop"] .nd-run-line strong,
+.nd-queue-card[data-card="develop"] [data-part="row-ref"] {
+  font-weight: 400;
+}

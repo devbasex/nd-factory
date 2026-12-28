@@ -16,7 +16,7 @@ import { loadProject } from "./rows.ts";
 type Place = NonNullable<ProjectRow["shared_documents"]>;
 type HistoryOp = Extract<(typeof OPERATIONS)[number], { name: "documents.history" }>;
 type History = Extract<ResultOf<HistoryOp>, { ok: true }>["item"];
-type Names = "documents.list" | "documents.get" | "documents.search";
+type Names = "documents.list" | "documents.get" | "documents.image" | "documents.search";
 
 const HISTORY_VERSIONS = 20;
 
@@ -145,6 +145,8 @@ export function withSharedDocuments(deps: ProjectModuleDeps, cache: ByteCache, h
       const item = raw as { readonly project_id: string; readonly document_id: string; readonly commit?: string };
       return reads(ctx, item.project_id, (github, place) => documentAt(github, item, place.github_repo));
     },
+
+    "documents.image": handlers["documents.image"],
 
     "documents.history": (raw, ctx) => {
       const item = raw as { readonly project_id: string; readonly document_id: string };

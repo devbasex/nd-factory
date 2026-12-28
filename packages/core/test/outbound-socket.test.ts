@@ -50,12 +50,12 @@ function stallBody(_req: IncomingMessage, res: ServerResponse): void {
 }
 
 describe("awsClient の要求の期限", () => {
-  it("応答しない相手は、方針の期限で警告だけで待ち続けず TimeoutError で切る", async () => {
+  it("応答しない相手は、期限で警告だけで待ち続けず TimeoutError で切る", async () => {
     const port = await listen(() => undefined);
-    const config = awsClientConfigOf("dynamodb");
-    const { error, elapsed } = await timed(dynamoAt(port, config, 1));
+    // 方針の期限（2 秒）を渡すことは outbound.test.ts が確かめるので、ここでは短い期限で切れることだけを見る
+    const { error, elapsed } = await timed(dynamoAt(port, { ...awsClientConfigOf("dynamodb"), requestHandler: new DeadlineHttpHandler(150) }, 1));
     expect(error).toMatchObject({ name: "TimeoutError" });
-    expect(elapsed).toBeLessThan(config.requestHandler.requestTimeout + 1_500);
+    expect(elapsed).toBeLessThan(150 + 1_000);
   }, 10_000);
 
   it("頭書きの後に本文が止まる相手も、期限で TimeoutError で切る", async () => {

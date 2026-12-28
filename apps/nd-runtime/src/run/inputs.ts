@@ -1,0 +1,153 @@
+import { INPUT_BATCH_MAX, type InputResult, inputResultsResponse, inputsResponse, type MachineInput } from "@nd-factory/contracts/machine-endpoint";
+import { isSessionContainer } from "@nd-factory/contracts/rows/local";
+import type { SessionJobs } from "@nd-factory/contracts/runtime-channel";
+import type { CollectorContext } from "../collect.ts";
+import { type AnswerInput, planAnswers } from "../questions.ts";
+import { createRelayedSessions } from "../relay-switch.ts";
+import type { SessionNotice } from "../sessions.ts";
+import type { RunArea } from "./area.ts";
+import type { RunBase } from "./base.ts";
+import type { DevWatch } from "./dev-watch.ts";
+import { createInputAnswers } from "./input-answers.ts";
+import { createInputCommands } from "./input-commands.ts";
+import { createInputInterrupts } from "./input-interrupts.ts";
+import { createInputMessages } from "./input-messages.ts";
+import { type Link, type Step, UNREADABLE } from "./link.ts";
+import type { Notices } from "./notices.ts";
+import type { Readings } from "./readings.ts";
+import type { ReceivedInputs } from "./received-inputs.ts";
+
+// フロントからの入力（文・問いの答え・応答の停止・許す命令）を受け取り、種類ごとの扱いへ渡して、結果を返す
+
+export type InputsDeps = {
+  readonly link: Link;
+  readonly collector: CollectorContext;
+  readonly readings: Readings;
+  readonly dev: DevWatch;
+  readonly notices: Notices;
+  readonly jobs: Pick<SessionJobs, "terminal_awaits_choice" | "command_terminal" | "type_command" | "interrupt_response">;
+  /** 人が触ったコンテナ */
+  readonly onTouched: (containerIds: string[]) => void;
+};
+
+/** 受け取った入力の置き場と、種類ごとの扱い */
+function createInputKinds(base: RunBase, { collector, readings, dev, notices, jobs }: InputsDeps) {
+  const received: ReceivedInputs = { list: [], ownerName: null, due: false };
+  const relayed = createRelayedSessions();
+  /** 持ち主が PC で許していない、開発コンテナの会話への入力か */
+  const isRefused = (input: MachineInput): boolean => !dev.input && !isSessionContainer(input.container_id);
+  const answers = createInputAnswers(base, { collector, dev });
+  const commands = createInputCommands(base, { received, relayed, readings, notices, jobs });
+  const messages = createInputMessages(base, { received, relayed, collector, readings, dev, notices, jobs, isRefused });
+  const interrupts = createInputInterrupts(base, { received, readings, commands, messages, jobs });
+  return { received, relayed, isRefused, answers, commands, messages, interrupts };
+}
+
+type InputPlan = { results: InputResult[]; answers: AnswerInput[]; messages: MachineInput[] };
+
+/** 受け取った入力のうち、今渡すものと、今返す結果 */
+function planInputs({ received, isRefused, commands, messages, interrupts }: ReturnType<typeof createInputKinds>, { dev, readings }: Pick<InputsDeps, "dev" | "readings">): InputPlan {
+  // 読めていない間は、問いと会話の今の状態が分からないので、渡さずに待つ
+  const readNow = ({ container_id }: MachineInput): boolean => (dev.relay.knows(container_id) ? !readings.devUnread.has(container_id) : readings.collectorOk);
+  const known = received.list.filter(readNow);
+  const answers = planAnswers(known, readings.questions);
+  const planned = messages.plan(known);
+  const results = [...messages.withdrawn(), ...answers.results, ...planned.results];
+  // 許していない開発コンテナの会話へは、何も置かずに断る。許しを取り消す前に渡ったものは、渡したと返す
+  const refused = received.list.flatMap((input): InputResult[] => {
+    if (!isRefused(input) || input.interrupt === true || (input.state !== "pending" && !readNow(input))) return [];
+    if (results.some((r) => r.input_id === input.input_id && r.state === "delivered")) return [{ input_id: input.input_id, state: "delivered" }];
+    // 渡し始めた文は、hook が受け取ったかもしれない
+    return [{ input_id: input.input_id, state: "failed", ...(input.question_id === null ? { failure: input.state === "pending" ? "not_delivered" : "unconfirmed" } : {}) }];
+  });
+  const refusedIds = new Set(received.list.filter(isRefused).map((input) => input.input_id));
+  const allowed = (input: { input_id: string }): boolean => !refusedIds.has(input.input_id);
+  return { results: [...interrupts.results(), ...commands.results().filter(allowed), ...results.filter(allowed), ...refused], answers: answers.place.filter(allowed), messages: planned.place.filter(allowed) };
+}
+
+export function createInputs(base: RunBase, deps: InputsDeps) {
+  const { muted, now, status } = base;
+  const { readings, onTouched } = deps;
+  const { exchange, finish, handleFailure, afterOk } = deps.link;
+  const kinds = createInputKinds(base, deps);
+  const { received, relayed, answers, commands, messages, interrupts } = kinds;
+  const inputPlan = (): InputPlan => planInputs(kinds, deps);
+
+  /** フロントからの入力を受け取る。前に受け取った分は、サーバーの今の値で置き換える（取り下げた入力は消える） */
+  const doInputs = async (): Promise<Step> => {
+    received.due = false;
+    const { data, failed } = await exchange("inputs", "local_inputs/list", { messages: true, interrupts: true, origins: true, commands: true, session_messages: true, acceptance_tests: true }, inputsResponse);
+    if (failed !== null) {
+      // 拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
+      received.due = failed.kind !== "rejected";
+      return handleFailure(failed);
+    }
+    received.list = data.inputs;
+    received.ownerName = data.owner_name ?? null;
+    onTouched(received.list.map((i) => i.container_id));
+    return await finish(null);
+  };
+
+  /** 確定した入力と、もう渡せない入力を片付ける */
+  const closeInput = async (input: MachineInput, failed: boolean): Promise<void> => {
+    if (interrupts.forget(input.input_id)) return;
+    const { question_id } = input;
+    if (input.command === true) commands.forget(input.input_id);
+    else if (question_id === null) await messages.close(input, failed);
+    else return await answers.close({ ...input, question_id }, received.list);
+    // サーバーは会話の文と命令を 1 つずつ返すので、待っている次の文を受け取りに行く
+    received.due = true;
+  };
+
+  /** 入力の結果を返す。claimed を記せた入力は手元へ渡し、終わった入力は片付ける */
+  const doResults = async (): Promise<Step> => {
+    const results: InputResult[] = inputPlan().results.slice(0, INPUT_BATCH_MAX);
+    const sent = new Set<string>(results.map(({ input_id }) => input_id));
+    const sessions = received.list.filter((i) => sent.has(i.input_id)).map((i) => i.container_id);
+    const { data, failed } = await exchange("results", "local_input_results/create", { results }, inputResultsResponse, sessions);
+    if (data?.results.length !== results.length) {
+      if (failed?.kind === "rejected") received.list = [];
+      return handleFailure(failed ?? UNREADABLE);
+    }
+    const ended = new Set<string>();
+    const failedIds = new Set(results.flatMap(({ input_id, state }) => (state === "failed" ? [input_id] : [])));
+    for (const [index, { input_id, state }] of results.entries()) {
+      if ((state === "claimed" || state === "pending") && data.results[index] === "recorded") received.list = received.list.map((i) => (i.input_id === input_id ? { ...i, state } : i));
+      else ended.add(input_id);
+    }
+    const closed = received.list.filter((i) => ended.has(i.input_id));
+    received.list = received.list.filter((i) => !ended.has(i.input_id));
+    for (const input of closed) await closeInput(input, failedIds.has(input.input_id));
+    await afterOk();
+    return {};
+  };
+
+  return {
+    /** 会話の一覧を読み直した */
+    scanned: (reported: readonly SessionNotice[]): void => relayed.update(reported, readings.messageStates, now()),
+    noteHanded: messages.noteHanded,
+    /** 次の間隔を待たずに、入力を受け取りに行く */
+    ask: (): void => {
+      received.due = true;
+    },
+    /** 受け取ってある入力を、会話へ渡す */
+    deliver: async (): Promise<void> => {
+      await interrupts.run();
+      if (muted || status.paused) return;
+      await commands.type();
+      const plan = inputPlan();
+      await messages.place(plan.messages);
+      await answers.place(plan.answers);
+    },
+    area: {
+      steps: { inputs: doInputs, results: doResults },
+      due: () => ({ inputsDue: received.due, resultsDue: inputPlan().results.length > 0 }),
+      heard: (response) => {
+        if (response.has_inputs === true) received.due = true;
+      },
+      woken: (type) => {
+        if (type === "input") received.due = true;
+      },
+    } satisfies RunArea as RunArea,
+  };
+}

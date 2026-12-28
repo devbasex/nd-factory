@@ -16,7 +16,7 @@ export function keepOnSwitch(name: string, save: () => unknown): () => void {
   };
 }
 
-/** 切り替えの前に覚えた値。1 度だけ返す。無いか、切り替えの前と違う画面なら null */
+/** 切り替えの前に覚えた値。1 度だけ返す。無いか、切り替えの前と違うページなら null */
 export function keptView<T>(name: string): T | null {
   if (restoring === null || restoring.path !== window.location.pathname) return null;
   const value = restoring.views[name];

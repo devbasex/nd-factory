@@ -58,7 +58,7 @@ describe("settingsParameterName と stackName", () => {
 describe("反映に使う資源の名前", () => {
   it("パイプラインの資源の名前に、承認の方針の名前が無い", () => {
     expect(Object.keys(pipelineResourceNames(BASE_SETTINGS)).sort()).toEqual(
-      ["checkRole", "connection", "deployProject", "failedRule", "imageProjects", "notifyTopic", "pipeline", "prepareProject", "settingsParameter", "stalledFunction"].sort(),
+      ["checkRole", "connection", "deployProject", "diagnosis", "failedRule", "imageProjects", "notifyTopic", "pipeline", "prepareProject", "settingsParameter", "stalledFunction"].sort(),
     );
   });
 
@@ -94,14 +94,8 @@ describe("反映に使う資源の名前", () => {
 });
 
 describe("appResourceNames", () => {
-  it("インフラの資源の名前は <prefix>-<environment>-<用途>、秘密の器は <prefix>/<environment>/<用途>", () => {
+  it("インフラの資源の名前は <prefix>-<environment>-<用途>", () => {
     expect(appResourceNames(BASE_SETTINGS)).toMatchObject({
-      vpc: "acme-test-vpc",
-      dbSecurityGroup: "acme-test-db-sg",
-      progressDb: "acme-test-progress-db",
-      progressDbAdminSecret: "acme/test/progress-db-admin",
-      dbPrepFunction: "acme-test-db-prep",
-      dbPrepLogGroup: "acme-test-db-prep",
       opsTopic: "acme-test-ops",
       budget: "acme-test-budget",
     });
@@ -110,7 +104,7 @@ describe("appResourceNames", () => {
   it("書き換えの関数の名前は <prefix>-<environment>- で始まり、最長でも 64 文字に収まる（#177 の受け入れ条件 13）", () => {
     expect(appResourceNames(BASE_SETTINGS).webRewriteFunction).toBe("acme-test-web-rewrite");
     const longest = { prefix: "a".repeat(20), environment: "b".repeat(10) };
-    for (const name of [appResourceNames(longest).webRewriteFunction, appResourceNames(longest).editorHeadersFunction]) {
+    for (const name of [appResourceNames(longest).webRewriteFunction, appResourceNames(longest).webMarkFunction]) {
       expect(name.startsWith(`${longest.prefix}-${longest.environment}-`)).toBe(true);
       expect(name.length).toBeLessThanOrEqual(64);
     }

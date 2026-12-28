@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +9,6 @@ import { CATALOG } from "../src/ui/catalog.ts";
 import { Collapsible } from "../src/ui/collapsible.tsx";
 import { ConfirmDialog } from "../src/ui/confirm-dialog.tsx";
 import { DataList } from "../src/ui/data-list.tsx";
-import { DetailList } from "../src/ui/detail-list.tsx";
 import { DocumentBody, resolveLink } from "../src/ui/document-body.tsx";
 import { EmptyState } from "../src/ui/empty-state.tsx";
 import { ErrorNotice } from "../src/ui/error-notice.tsx";
@@ -18,12 +17,12 @@ import { Menu, MenuCopy, MenuGroup, MenuItem, MenuToggle } from "../src/ui/menu.
 import { MoneyText } from "../src/ui/money-text.tsx";
 import { OfflineBanner } from "../src/ui/offline-banner.tsx";
 import { PendingBadge } from "../src/ui/pending-badge.tsx";
+import { type AiRole, RoleIcon, ROLES } from "../src/ui/role-icon.tsx";
 import { SelectField } from "../src/ui/select-field.tsx";
 import { StatusBadge, TONES } from "../src/ui/status-badge.tsx";
 import { TextField } from "../src/ui/text-field.tsx";
 import { TimeText } from "../src/ui/time-text.tsx";
-import { TopBar } from "../src/ui/top-bar.tsx";
-import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
 afterEach(() => {
   unmountAll();
@@ -37,15 +36,38 @@ describe("部品のカタログ", () => {
   it("ディレクトリの部品のファイルと両方向で一致する", () => {
     const files = readdirSync(dir).filter((f) => f.endsWith(".tsx"));
     expect(CATALOG.map((c) => c.file).sort()).toEqual(files.sort());
-    expect(CATALOG).toHaveLength(28);
-    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(28);
+    expect(CATALOG).toHaveLength(30);
+    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(30);
     expect(CATALOG.filter((c) => c.component.name !== c.name)).toEqual([]);
+  });
+});
+
+describe("役のアイコン", () => {
+  it.each<[AiRole, string]>([
+    ["organizer", "オーガナイザー"],
+    ["butler", "バトラー"],
+    ["referee", "レフェリー"],
+    ["worker", "ワーカー"],
+  ])("%s は、アイコンが役の名前を持ち、マウスを載せると名前が出る", (role, name) => {
+    const icon = render(<RoleIcon role={role} />).host.querySelector(".nd-role-icon")!;
+    expect([icon.getAttribute("role"), icon.getAttribute("aria-label"), icon.getAttribute("title")]).toEqual(["img", name, name]);
+  });
+
+  it("隣に役の名前の文があるときは読み上げず、マウスを載せたときの説明は残す", () => {
+    const icon = render(<RoleIcon role="worker" named />).host.querySelector(".nd-role-icon")!;
+    expect([icon.getAttribute("aria-hidden"), icon.hasAttribute("aria-label"), icon.getAttribute("title")]).toEqual(["true", false, "ワーカー"]);
+  });
+
+  it("4 つの絵は互いに違い、外の画像やフォントを読み込まない", () => {
+    const arts = (Object.keys(ROLES) as AiRole[]).map((role) => render(<RoleIcon role={role} />).host.querySelector("svg")!.innerHTML);
+    expect(new Set(arts).size).toBe(4);
+    expect(arts.filter((art) => /<(?:image|use|text|style)|href|url\(/.test(art))).toEqual([]);
   });
 });
 
 describe("枠", () => {
   const frame = (over: Partial<Parameters<typeof AppFrame>[0]> = {}) => (
-    <AppFrame view="main" mode="chat" modeSwitch={null} teams={<p>切り替え</p>} search={<p>検索</p>} waiting={<p>入口</p>} side={<p>一覧</p>} bar={<p>帯</p>} sidePane={{ open: true, width: 270, setWidth: () => {} }} sideControls={null} newSession={null} {...over}>
+    <AppFrame view="main" teams={<p>切り替え</p>} search={<p>検索</p>} help={null} waiting={<p>入口</p>} side={<p>一覧</p>} bar={<p>帯</p>} sidePane={{ open: true, width: 270, kind: "session", setWidth: () => {}, toggle: () => {}, show: () => {} }} activity={null} newSession={null} {...over}>
       <p>本文</p>
     </AppFrame>
   );
@@ -57,10 +79,22 @@ describe("枠", () => {
     expect([...host.querySelectorAll(".nd-frame :is(.nd-skip, .nd-header, .nd-side, .nd-body, .nd-bar)")].map((e) => e.className)).toEqual(["nd-skip", "nd-header", "nd-side", "nd-body", "nd-bar"]);
     expect([...host.querySelectorAll(".nd-header [data-nav]")].map((e) => [e.getAttribute("data-nav"), e.getAttribute("href")])).toEqual([
       ["home", "/"],
+      ["list", "/"],
+      ["workspace", "/"],
     ]);
     expect(host.querySelector("main#main")?.textContent).toContain("本文");
     expect(render(frame({ bar: null })).host.querySelector("footer")).toBeNull();
   });
+
+  it("ヘッダーの人のマークの後に、下端の帯の「セッション」「リポジトリ」「新しいセッション」を並べ、開いている中身だけに今いる所の印を付ける", () => {
+    const { host } = render(frame({ account: <p data-part="account">アカウント</p>, newSession: <button type="button">新しいセッション</button> }), {}, "/settings");
+    const header = host.querySelector(".nd-header")!;
+    const nameOf = (e: Element) => e.getAttribute("data-nav") ?? e.getAttribute("data-part") ?? e.textContent;
+    expect([...header.children].map((e) => (e.className === "nd-band" ? [...e.children].map(nameOf) : nameOf(e)))).toEqual(["home", "切り替え", "検索", "入口", "account", ["list", "workspace", "新しいセッション"]]);
+    const current = (path: string) => [...render(frame(), {}, path).host.querySelectorAll(".nd-band [aria-current]")].map(nameOf);
+    expect([current("/settings"), current("/")]).toEqual([[], ["list"]]);
+  });
+
 });
 
 describe("押すと開く面", () => {
@@ -178,12 +212,6 @@ describe("押すと開く面", () => {
 });
 
 describe("状態を出す部品", () => {
-  it("上の帯は h1 と説明を出す", () => {
-    const { host } = render(<TopBar title="タイトル" description="説明" />);
-    expect(host.querySelector("h1")?.textContent).toBe("タイトル");
-    expect(host.textContent).toContain("説明");
-  });
-
   it("ボタンは、つながりが要るのにオフラインだと押せず、理由を出す", () => {
     const onClick = vi.fn();
     const { host } = render(<Button needsConnection onClick={onClick}>送る</Button>);
@@ -273,12 +301,6 @@ describe("中身を出す部品", () => {
     expect(render(<DataList columns={columns} rows={[]} />).host.querySelector('[data-state="empty"]')).not.toBeNull();
   });
 
-  it("詳細は名前と値の組", () => {
-    const { host } = render(<DetailList items={[{ name: "ID", value: "sub-1" }]} />);
-    expect(host.querySelector("dt")?.textContent).toBe("ID");
-    expect(host.querySelector("dd")?.textContent).toBe("sub-1");
-  });
-
   it("畳む節は見出しで開閉する", () => {
     const { host } = render(<Collapsible heading="終わったもの"><p>中身</p></Collapsible>);
     const toggle = buttonNamed(host, "終わったもの")!;
@@ -317,6 +339,53 @@ describe("中身を出す部品", () => {
     expect(host.querySelector("label")?.htmlFor).toBe(input.id);
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(document.getElementById(input.getAttribute("aria-describedby")!)?.textContent).toBe("処理できませんでした");
+  });
+
+  describe("秘密の値の欄", () => {
+    const eye = (host: HTMLElement) => host.querySelector<HTMLButtonElement>(".nd-field button")!;
+    const secret = (value: string, sending = false) => <TextField label="値" value={value} onChange={() => {}} secret={{ sending }} />;
+
+    it("目のボタンで見せて隠し、どちらの間も、ブラウザーに覚えさせず綴りの検査を切る", () => {
+      const { host } = render(secret("example-value"));
+      const input = host.querySelector("input")!;
+      const state = () => [input.type, eye(host).getAttribute("aria-label"), input.getAttribute("autocomplete"), input.getAttribute("spellcheck"), input.value];
+      const hidden = ["password", "入力した値を表示", "off", "false", "example-value"];
+      expect(state()).toEqual(hidden);
+      click(eye(host));
+      expect(state()).toEqual(["text", "入力した値を隠す", "off", "false", "example-value"]);
+      click(eye(host));
+      expect(state()).toEqual(hidden);
+    });
+
+    it("押してもフォームを送らず、欄のフォーカスとカーソルの位置を保つ", () => {
+      const submit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+      const { host } = render(<form onSubmit={submit}>{secret("example-value")}</form>);
+      const input = host.querySelector("input")!;
+      input.focus();
+      input.setSelectionRange(3, 5);
+      // 押し始めの既定の動き（フォーカスを移す）を止めている
+      expect(eye(host).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))).toBe(false);
+      click(eye(host));
+      expect(input.type).toBe("text");
+      expect(document.activeElement).toBe(input);
+      expect([input.selectionStart, input.selectionEnd]).toEqual([3, 5]);
+      expect(submit).not.toHaveBeenCalled();
+    });
+
+    it("送り始めたら伏せ、送り終えて値が残っても伏せたままにする", () => {
+      const { host, rerender } = render(secret("example-value"));
+      click(eye(host));
+      rerender(secret("example-value", true));
+      expect(host.querySelector("input")!.type).toBe("password");
+      rerender(secret("example-value"));
+      expect(host.querySelector("input")!.type).toBe("password");
+    });
+
+    it("伏せる欄を TextField の外に直に書いていない", () => {
+      const src = join(import.meta.dirname, "../src");
+      const direct = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((file) => /\.tsx?$/.test(file) && /["'`]password["'`]/.test(readFileSync(join(src, file), "utf8")));
+      expect(direct).toEqual([join("ui", "text-field.tsx")]);
+    });
   });
 
   it("選択の欄はラベルと選択肢を持ち、押せなくできる", () => {
@@ -387,6 +456,34 @@ describe("確認のダイアログ", () => {
     expect(document.activeElement).toBe(host.querySelector("[data-first]"));
   });
 
+  describe("開いた後に、読み終えた欄が前に増えたとき", () => {
+    const dialog = (loaded: boolean) => (
+      <ConfirmDialog {...props} open onConfirm={() => {}} onClose={() => {}}>
+        {loaded ? <select /> : null}
+        <input key="name" />
+      </ConfirmDialog>
+    );
+
+    it("操作を始める前なら、増えた最初の欄へフォーカスを移す", () => {
+      const { host, rerender } = render(dialog(false));
+      expect(document.activeElement).toBe(host.querySelector("input"));
+      rerender(dialog(true));
+      expect(document.activeElement).toBe(host.querySelector("select"));
+    });
+
+    it.each([
+      ["キーを押した", (field: HTMLElement) => key(field, "a")],
+      ["欄を押した", (field: HTMLElement) => act(() => void field.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })))],
+      ["値を書いた", (field: HTMLElement) => typeInto(field, "来期")],
+    ])("%s後なら、フォーカスを動かさない", (_name, touch) => {
+      const { host, rerender } = render(dialog(false));
+      const field = host.querySelector("input")!;
+      touch(field);
+      rerender(dialog(true));
+      expect(document.activeElement).toBe(field);
+    });
+  });
+
   it("入力欄が無ければ、開くと「やめる」にフォーカスする", () => {
     const { host } = render(
       <ConfirmDialog {...props} open onConfirm={() => {}} onClose={() => {}}>
@@ -428,8 +525,40 @@ describe("資料の本文", () => {
     expect(host.querySelector(".nd-scroll pre")).not.toBeNull();
   });
 
-  it("空の文字列は空", () => {
-    expect(body("").textContent).toBe("");
+  // 番号は li に出ないので、ol の開始番号（省けば 1）を最初の項目の番号として読む
+  const starts = (host: HTMLElement) => [...host.querySelectorAll("ol")].map((ol) => ol.start);
+
+  it.each([
+    ["3. 三つ目\n4. 四つ目", 3],
+    ["1. 一つ目\n2. 二つ目", 1],
+    ["0. 準備\n1. 一つ目", 0],
+  ])("番号付きリスト %j は、書いた番号から始まる", (markdown, first) => {
+    expect(starts(body(markdown))).toEqual([first]);
+  });
+
+  it("コードブロックと段落で分かれた番号付きリストは、番号が続く", () => {
+    const host = body("1. 一つ目\n\n```\ncode\n```\n\n2. 二つ目\n\n間の段落\n\n3. 三つ目");
+    expect(starts(host)).toEqual([1, 2, 3]);
+  });
+
+  describe("チェックリスト", () => {
+    const marks = (host: HTMLElement) => [...host.querySelectorAll("li")].map((li) => [...li.querySelectorAll("input")].map((mark) => [mark.checked, mark.getAttribute("aria-label")]));
+
+    it("済みと未済の項目に、読み上げでも分かる印を付け、ただの箇条には付けない", () => {
+      const host = body("- [x] 済み\n- [ ] 残り\n- ただの箇条");
+      expect(marks(host)).toEqual([[[true, "完了"]], [[false, "未完了"]], []]);
+      expect([...host.querySelectorAll("li")].map((li) => li.textContent?.trim())).toEqual(["済み", "残り", "ただの箇条"]);
+    });
+
+    it("印を押しても、済み・未済が変わらない", () => {
+      const host = body("- [x] 済み\n- [ ] 残り");
+      for (const mark of host.querySelectorAll("input")) click(mark);
+      expect(marks(host)).toEqual([[[true, "完了"]], [[false, "未完了"]]]);
+    });
+
+    it("項目の中の入れ子のリストも残す", () => {
+      expect(marks(body("- [ ] 親\n  - [x] 子"))).toEqual([[[false, "未完了"], [true, "完了"]], [[true, "完了"]]]);
+    });
   });
 
   it("HTML と画像と許さない行き先を要素にしない", () => {
@@ -441,14 +570,14 @@ describe("資料の本文", () => {
     expect(host.textContent).toContain("代わりの文");
   });
 
-  it("既定の決まりでは GitHub と画面マップの path は押せる", () => {
+  it("既定の決まりでは GitHub とルートマップの path は押せる", () => {
     const host = body("[外](https://github.com/acme/repo) [内](/approvals)");
     const hrefs = [...host.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(hrefs).toEqual(["https://github.com/acme/repo", "/approvals"]);
     expect(host.querySelector("a")?.getAttribute("rel")).toContain("noreferrer");
   });
 
-  it("画面と同じパスでも別のオリジンの URL は、既定の決まりでは文字だけにし、app-or-https では外のリンクにする", () => {
+  it("フロントと同じパスでも別のオリジンの URL は、既定の決まりでは文字だけにし、app-or-https では外のリンクにする", () => {
     const markdown = "[別](https://example.com/approvals)";
     expect(body(markdown).querySelector("a")).toBeNull();
     expect(body(markdown).textContent).toContain("別");

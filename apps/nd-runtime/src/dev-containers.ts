@@ -227,7 +227,7 @@ export async function scanDevContainers(deps: DevContainerDeps, hints: DevContai
 
 // ---- 持ち主が PC で選ぶこと（`nd-runtime dev-containers`） ----
 
-const choicesSchema = z.object({
+export const choicesSchema = z.object({
   /** `add` で選んだコンテナの ID。名前でなく ID で覚え、同じ名前で作られたほかの人のコンテナを含めない */
   added: z.array(z.string()),
   /** 最後に `dev-containers` を打った時刻（ミリ秒）。`run` は、これが進んだら中を見直す */

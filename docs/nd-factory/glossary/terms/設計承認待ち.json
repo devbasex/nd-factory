@@ -1,0 +1,6 @@
+{
+  "term": "設計承認待ち",
+  "context": "execution",
+  "meaning": "実行が設計の承認（工程 `approve_design`）を待ち、人が今答えられる状態。進捗では「CI・マージ」のカードに置き、題の前にこの語を、ラベルの欄に「回答する」を出す。スロットを使わないので、実行中の数と同時実行の上限に数えない",
+  "source": "docs/nd-factory/detail/local-conversation.md"
+}

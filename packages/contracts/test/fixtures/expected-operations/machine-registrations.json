@@ -1,0 +1,12 @@
+{
+  "features": {
+    "F33": "コマンド 1 つの登録の操作（#619）"
+  },
+  "operations": {
+    "machine_registrations.get": {},
+    "machine_registrations.create": { "sameTarget": "item" },
+    "machine_registrations.confirm_code": { "sameTarget": ["machine_id"] },
+    "machine.registrations.create": { "pending": true },
+    "machine.registration_confirmations.create": { "pending": true }
+  }
+}

@@ -7,9 +7,9 @@ import { type SessionOwner, sameSession } from "../offline/api-transport.ts";
 import type { LinkFlow, LinkLogin } from "../screens/me.tsx";
 import type { OpNamed, RouteClient, RouteReply } from "./operations.ts";
 
-// ログインをつなぐ 3 つの画面の動き（流れの開始・戻りの受け取り・確定。docs/nd-factory/detail/signin.md の「ログインをつなぐ」）。
+// ログインをつなぐ 3 つのページの動き（流れの開始・戻りの受け取り・確定。docs/nd-factory/detail/signin.md の「ログインをつなぐ」）。
 // 流れの ID・2 つの冪等キー・認可コード・段は、このタブの sessionStorage にだけ置き、流れの終わりの結果を受けるまで消さない。
-// 認可コードは、code_verifier をサーバーだけが持つので、画面に残っても交換に使えない
+// 認可コードは、code_verifier をサーバーだけが持つので、フロントに残っても交換に使えない
 
 type Idp = "google" | "github";
 type FailedReason = Extract<LinkFlow, { stage: "failed" }>["reason"];
@@ -33,7 +33,7 @@ type LinkCache = {
   stage?: "exchanging" | "confirming";
 };
 
-// 流れを終える 409 の理由と、画面に出す案内。ほかの拒否はキャッシュを残す
+// 流れを終える 409 の理由と、フロントに出す案内。ほかの拒否はキャッシュを残す
 const TERMINAL: Readonly<Record<string, FailedReason>> = {
   link_invalid: "link_invalid",
   already_linked: "already_linked",
@@ -196,7 +196,7 @@ async function resumeLink(deps: LinkDeps): Promise<LinkFlow | null> {
 
 /**
  * 連携の戻り先の検索の値の認可コードを、交換を送る段としてキャッシュへ保存する。起動が URL を置き換える前に呼び、
- * 読み込みの途中で再読み込みしても再開で交換を送れるようにする。流れの合わない戻りは何も書かず、画面の受け取りで案内する
+ * 読み込みの途中で再読み込みしても再開で交換を送れるようにする。流れの合わない戻りは何も書かず、ページの受け取りで案内する
  */
 export function keepLinkReturn(storage: LinkDeps["storage"], search: string): void {
   const params = new URLSearchParams(search);
@@ -217,7 +217,7 @@ export async function handleLinkReturn(deps: LinkDeps, search: string): Promise<
     forgetLinkCache(deps.storage);
     return { id: cache?.link_id ?? "", stage: "failed", reason };
   };
-  // 利用者の拒否か IdP のエラー。error_description は画面にもログにも出さない
+  // 利用者の拒否か IdP のエラー。error_description はフロントにもログにも出さない
   if (error !== null || code === null || code === "") return failed(error === "access_denied" ? "cancelled" : "refused");
   if (cache === null || params.get("state") !== cache.link_id) return failed("link_invalid");
   // 起動が保存済みなら、その段のまま送る

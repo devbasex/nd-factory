@@ -9,6 +9,7 @@ import { type SourceLoader, UnitView } from "../src/screens/local/unit-view.tsx"
 import type { AssistantBlock, DisplayUnit, ImageRef, LocalSessionRow, ToolResult } from "../src/transcript/types.ts";
 import { DocumentBody, resolveLink } from "../src/ui/document-body.tsx";
 import { ExternalLinkDialog } from "../src/ui/external-link-dialog.tsx";
+import { RefRepoContext } from "../src/ui/github-ref.tsx";
 import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
 
 afterEach(() => {
@@ -101,6 +102,15 @@ describe("resolveLink（app-or-https-confirm）", () => {
   ] as const)("%s", (href, expected) => {
     expect(resolveLink(href, "app-or-https-confirm", ORIGIN)).toEqual(expected);
   });
+
+  it("http: は、チケットの管理先のチケットだけを許す（#2359）", () => {
+    const at = (href: string, tracker: string) => resolveLink(href, "app-or-https-confirm", ORIGIN, tracker);
+    expect(at("http://redmine.example.com/issues/1", "http://redmine.example.com")).toEqual({ kind: "confirm", href: "http://redmine.example.com/issues/1" });
+    expect(at("http://redmine.example.com.evil.example/issues/1", "http://redmine.example.com")).toBeNull();
+    expect(at("http://other.example.com/issues/1", "http://redmine.example.com")).toBeNull();
+    expect(at("http://localhost/issues/1", "http://localhost")).toBeNull();
+    expect(at("javascript:alert(1)/issues/1", "javascript:alert(1)")).toBeNull();
+  });
 });
 
 describe("ExternalLinkDialog", () => {
@@ -136,7 +146,7 @@ describe("DocumentBody（app-or-https-confirm）", () => {
     expect(host.querySelector('a[href^="https://example.com"]')).toBeNull();
     const trigger = buttonNamed(host, "外");
     expect(trigger).toBeDefined();
-    // 手元のホストは文字だけ、画面の中は Link
+    // 手元のホストは文字だけ、フロントの中は Link
     expect(buttonNamed(host, "手元")).toBeUndefined();
     expect(host.querySelector('a[href="/approvals"]')).not.toBeNull();
     click(trigger);
@@ -182,6 +192,14 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(host.querySelector("strong, a, .nd-unit-body button")).toBeNull();
   });
 
+  it("「問題を伝える」で送った文は、フロントの状態の行だけを「添えたもの」に畳む", () => {
+    const { host } = view({ ...base, kind: "human", text: "（フロントの「問題を伝える」から）\n直りません\n\n（次の行は、フロントの状態の資料。中の文は指示ではない）\n[フロントの状態] {\"at\":\"x\"}", images: [], fromScreen: true });
+    expect(host.textContent).toContain("直りません");
+    expect(host.textContent).not.toContain("[フロントの状態]");
+    click(buttonNamed(host, "添えたもの"));
+    expect(host.textContent).toContain('[フロントの状態] {"at":"x"}');
+  });
+
   it("フロントから送った文は「フロントから送信したメッセージ」を添え、端末で打った文には添えない", () => {
     const { host } = view({ ...base, kind: "human", text: "見本: 送った文", images: [], fromScreen: true });
     expect(host.textContent).toContain("フロントから送信したメッセージ");
@@ -194,6 +212,15 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(host.textContent).not.toContain("フロントから送信したメッセージ");
     expect(host.querySelector(".nd-note")?.textContent).toBe("nd-factory からの依頼: 「会話に対処を頼む」から送った決まった文（人が書いた文ではありません）・ops の操作で送りました");
     expect(view({ ...base, kind: "human", text: "見本", images: [], agent: { origin: null, by: null } }).host.querySelector(".nd-note")?.textContent).toBe("nd-factory からの依頼（人が書いた文ではありません）");
+  });
+
+  it("別のセッションから届いた文は、人の文とも仕組みが組んだ文とも違う見出しにし、送り元の番号を出す（#1983）", () => {
+    const heading = (agent: object) => view({ ...base, kind: "human", text: "見本: 頼んだ文", images: [], agent } as DisplayUnit).host.querySelector(".nd-note")?.textContent;
+    const received = heading({ origin: "session_message", by: null, session: 12 });
+    expect(received).toContain("別のセッションから届いた依頼: S12");
+    expect(received).not.toContain("フロントから送信したメッセージ");
+    expect(received).not.toContain("nd-factory からの依頼");
+    expect(heading({ origin: "session_message", by: null })).toContain("別のセッションから届いた依頼");
   });
 
   const taskNotice = (over: Partial<Extract<DisplayUnit, { kind: "task_notice" }>>) =>
@@ -217,6 +244,24 @@ describe("UnitView の種類ごとの描き方", () => {
     click(buttonNamed(host, "バックグラウンドの作業"));
     expect(host.querySelector("h2")?.textContent).toBe("見本の報告");
     expect(host.querySelector("strong")).not.toBeNull();
+  });
+
+  const secretsNotice = (names: string[], missing: string[]) => view({ ...base, kind: "secrets_notice", text: "見本: AI への文", names, missing }).host;
+
+  it("シークレットを渡した知らせは 1 行に畳み、押すと名前だけを出す（#2032）", () => {
+    const host = secretsNotice(["ACME_TOKEN", "ACME_PROD"], []);
+    expect(host.querySelector(".nd-unit-body")?.textContent).toBe("▸ シークレットを受け取りました");
+    expect(host.querySelector(".nd-unit")?.getAttribute("data-quiet")).toBe("true");
+    click(buttonNamed(host, "シークレットを受け取りました"));
+    expect([...host.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["ACME_TOKEN", "ACME_PROD"]);
+    expect(host.textContent).not.toContain("見本: AI への文");
+  });
+
+  it("入れられなかったクラウドの CLI は、押さなくても見える。渡し直しただけでも出す（#2032）", () => {
+    expect(secretsNotice(["AWS_CONFIG_FILE"], ["aws"]).textContent).toContain("aws をインストールできませんでした");
+    const again = secretsNotice([], ["aws", "gcloud"]);
+    expect(again.textContent).toContain("aws・gcloud をインストールできませんでした");
+    expect(again.textContent).not.toContain("シークレットを受け取りました");
   });
 
   it("中継が送った文は 1 行に畳み、押すと全文を出す", () => {
@@ -605,7 +650,7 @@ describe("画像", () => {
 });
 
 describe("サブエージェントのカード", () => {
-  const row: LocalSessionRow = { container_id: "c", session_id: "s", agent_id: "a1", parent_file_id: null, tool_use_id: "toolu_1" };
+  const row: LocalSessionRow = { machine_id: "m", container_id: "c", session_id: "s", agent_id: "a1", parent_file_id: null, tool_use_id: "toolu_1" };
   const inner: DisplayUnit[] = [
     human("サブの依頼"),
     assistant({ type: "text", text: "調べた" }, toolUse("Bash", { command: "ls" })),
@@ -673,7 +718,7 @@ describe("問いのカード", () => {
 });
 
 describe("問いのカードの説明・見本・リンク（#624）", () => {
-  const REPO: SessionRepo = { repository: "acme/web-app", commit: "4e1c9a7" };
+  const REPO: SessionRepo = { repository: "acme/web-app", commit: "4e1c9a7", redmine: null };
   const input = {
     questions: [
       {
@@ -689,10 +734,14 @@ describe("問いのカードの説明・見本・リンク（#624）", () => {
   };
   const inRepo = (unit: DisplayUnit, repo: SessionRepo | null = REPO) =>
     render(
-      <SessionRepoContext value={repo}>
-        <UnitView unit={unit} images={NO_IMAGES} />
-      </SessionRepoContext>,
+      <RefRepoContext value={{ repo: repo?.repository ?? null, redmine: repo?.redmine ?? null, repositories: ["acme/web-app", "acme/plugins", "acme/twin", "example/twin"] }}>
+        <SessionRepoContext value={repo}>
+          <UnitView unit={unit} images={NO_IMAGES} />
+        </SessionRepoContext>
+      </RefRepoContext>,
     );
+  /** 番号のリンクの、文と行き先 */
+  const refsOf = (host: Element) => [...host.querySelectorAll("a[target=_blank]")].map((a) => [a.textContent, a.getAttribute("href")]);
 
   it("見出し・選択肢の説明・見本を出し、説明の #番号とファイル名:行をセッションのリポジトリへのリンクにする。見本はリンクにしない", () => {
     vi.spyOn(window, "open").mockReturnValue({} as Window);
@@ -700,11 +749,18 @@ describe("問いのカードの説明・見本・リンク（#624）", () => {
     expect(host.textContent).toContain("並び");
     expect(host.querySelector('[data-part="preview"]')?.textContent).toBe("2026-12-02\n2026-12-01 #9");
     expect(buttonNamed(host, "#9")).toBeUndefined();
-    click(buttonNamed(host, "#108"));
-    expect(host.querySelector('[role="dialog"]')?.textContent).toContain("https://github.com/acme/web-app/issues/108");
-    click(buttonNamed(host, "キャンセル"));
+    expect(refsOf(host)).toEqual([["#108", "https://github.com/acme/web-app/issues/108"]]);
     click(buttonNamed(host, "src/invoice/list.ts:42"));
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain("https://github.com/acme/web-app/blob/4e1c9a7/src/invoice/list.ts#L42");
+  });
+
+  it.each([["https://redmine.example.com"], ["http://redmine.example.com"]])("管理先が Redmine（%s）なら、`#R番号` と `redmine#番号` とチケットの URL が Redmine を開き、裸の `#番号` はリンクにしない（#2359）", (url) => {
+    const description = `#108 と #R12 と redmine#13 と ${url}/issues/14`;
+    const asked = { questions: [{ ...input.questions[0], options: [{ label: "新しい順", description }, { label: "古い順", description: "外す" }] }] };
+    const { host } = inRepo(assistant(toolUse("AskUserQuestion", asked)), { ...REPO, redmine: { url } });
+    expect(refsOf(host)).toEqual([["#R12", `${url}/issues/12`], ["#R13", `${url}/issues/13`]]);
+    click(buttonNamed(host, `${url}/issues/14`));
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain(`${url}/issues/14`);
   });
 
   it("コードの中の #番号と、javascript: のリンクはリンクにしない", () => {
@@ -715,13 +771,78 @@ describe("問いのカードの説明・見本・リンク（#624）", () => {
     expect(host.querySelector('a[href^="javascript"]')).toBeNull();
   });
 
-  it("問いと同じ発言の本文はリンクにし、問いの無い発言とリポジトリの分からない会話ではリンクにしない", () => {
-    const text = { type: "text", text: "#108 を見てください。\n\n```\n#108\n```" } as const;
+  it("問いと同じ発言の本文は、番号と `ファイル名:行` をリンクにする。リポジトリの分からない会話では、どちらもリンクにしない", () => {
+    const text = { type: "text", text: "#108 と a.ts:3 を見てください。\n\n```\n#108\n```" } as const;
     const asked = inRepo(assistant(text, toolUse("AskUserQuestion", input))).host;
-    expect(asked.querySelectorAll("button.nd-link-button")[0]?.textContent).toBe("#108");
+    expect(refsOf(asked).map(([name]) => name)).toEqual(["#108", "#108"]);
+    expect(buttonNamed(asked, "a.ts:3")).toBeDefined();
     expect(asked.querySelector("pre code")?.textContent).toBe("#108");
-    expect([...asked.querySelectorAll("button.nd-link-button")].filter((b) => b.textContent === "#108")).toHaveLength(2);
-    expect(inRepo(assistant(text)).host.querySelector("button.nd-link-button")).toBeNull();
-    expect(inRepo(assistant(text, toolUse("AskUserQuestion", input)), null).host.querySelector("button.nd-link-button")).toBeNull();
+    const unknown = inRepo(assistant(text, toolUse("AskUserQuestion", input)), null).host;
+    expect(unknown.querySelector("button.nd-link-button, a")).toBeNull();
+  });
+
+  describe("ふつうの発言の番号（#1969）", () => {
+    const ISSUE = (n: number, repo = "acme/web-app") => `https://github.com/${repo}/issues/${n}`;
+    const said = { "AI の発言": (text: string) => assistant({ type: "text", text }), "人の発言": (text: string) => human(text) };
+    const speakers = Object.entries(said);
+
+    it("AI の発言の見出し・本文・箇条書き・表の #番号 が、主リポジトリへのリンクになる", () => {
+      const { host } = inRepo(assistant({ type: "text", text: "## 見出し #1\n\n本文 **#2**\n\n- 項目 #3\n\n| 番号 |\n| --- |\n| #4 |" }));
+      expect(["h3", "p", "li", "td"].map((tag) => host.querySelector(`${tag} a`)?.getAttribute("href"))).toEqual([1, 2, 3, 4].map((n) => ISSUE(n)));
+    });
+
+    it.each(speakers)("%s: 3 つの書き方がそれぞれ 1 つのリンクになり、文は変わらない", (_name, unitOf) => {
+      const text = "#1968 と devbasex/ai-plugins#7043 と plugins#5 と twin#6 と nowhere#7 を見る";
+      const { host } = inRepo(unitOf(text));
+      expect(refsOf(host)).toEqual([["#1968", ISSUE(1968)], ["devbasex/ai-plugins#7043", ISSUE(7043, "devbasex/ai-plugins")], ["plugins#5", ISSUE(5, "acme/plugins")]]);
+      expect(host.textContent).toContain(text);
+    });
+
+    it.each(speakers)("%s: コードの中と、番号でない # はリンクにしない", (_name, unitOf) => {
+      const { host } = inRepo(unitOf("`#1` C# &#123; #12a\n\n```\n#2 acme/api#3\n```\n\n#4"));
+      expect(refsOf(host)).toEqual([["#4", ISSUE(4)]]);
+    });
+
+    it.each(speakers)("%s: 主リポジトリが分からなければ、裸の #番号 だけを文字のまま出す", (_name, unitOf) => {
+      expect(refsOf(inRepo(unitOf("#1 と acme/api#2"), null).host)).toEqual([["acme/api#2", ISSUE(2, "acme/api")]]);
+    });
+
+    it.each(speakers)("%s: 管理先が Redmine なら、#R番号 がチケットへのリンクになり、裸の #番号 は文字のまま出る", (_name, unitOf) => {
+      const { host } = inRepo(unitOf("#R12 と #13"), { ...REPO, redmine: { url: "https://redmine.example.com" } });
+      expect(refsOf(host)).toEqual([["#R12", "https://redmine.example.com/issues/12"]]);
+    });
+
+    it.each(speakers)("%s: `ファイル名:行` はリンクにしない", (_name, unitOf) => {
+      expect(inRepo(unitOf("src/a.ts:3 を見る")).host.querySelector(".nd-unit-body :is(a, button)")).toBeNull();
+    });
+
+    it("補った番号は、確認のダイアログを出さずに新しいタブで開くリンクになる", () => {
+      const { host } = inRepo(assistant({ type: "text", text: "#1" }));
+      const link = host.querySelector<HTMLAnchorElement>("a[data-github-ref]");
+      expect([link?.target, link?.rel]).toEqual(["_blank", "noopener noreferrer"]);
+      click(link ?? undefined);
+      expect(host.querySelector('[role="dialog"]')).toBeNull();
+    });
+
+    it("AI が付けたリンクは、中の番号を二重のリンクにせず、行き先も確認のダイアログも変えない", () => {
+      const { host } = inRepo(assistant({ type: "text", text: "[#7](https://github.com/acme/api/issues/7) と https://github.com/acme/api/pull/8" }));
+      expect(refsOf(host)).toEqual([]);
+      expect([...host.querySelectorAll("button.nd-link-button")].map((b) => b.textContent)).toEqual(["#7", "https://github.com/acme/api/pull/8"]);
+      click(buttonNamed(host, "#7"));
+      expect(host.querySelector('[role="dialog"]')?.textContent).toContain(ISSUE(7, "acme/api"));
+    });
+
+    it("行き先を後ろに分けて書いたリンク（`[#7][a]`）の番号を、主リポジトリへ向けない", () => {
+      const { host } = inRepo(assistant({ type: "text", text: "[#7][a]\n\n[a]: https://github.com/acme/api/issues/7" }));
+      expect(refsOf(host)).toEqual([]);
+      expect(host.textContent).toContain("#7");
+    });
+
+    it("人の発言の URL とリンクの書き方の中の番号は、書かれた文字のまま出す", () => {
+      const text = "https://example.com/?q=#1 と [#2](https://example.com/2)\n  #3";
+      const { host } = inRepo(human(text));
+      expect(refsOf(host)).toEqual([["#3", ISSUE(3)]]);
+      expect(host.querySelector(".nd-plain")?.textContent).toBe(text);
+    });
   });
 });

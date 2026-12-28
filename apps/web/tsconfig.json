@@ -10,7 +10,8 @@
     ],
     "types": [
       "node",
-      "vite/client"
+      "vite/client",
+      "dom-speech-recognition"
     ],
     "jsx": "react-jsx"
   },

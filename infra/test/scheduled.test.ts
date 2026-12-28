@@ -1,21 +1,11 @@
-import { Template } from "aws-cdk-lib/assertions";
+import type { Template } from "aws-cdk-lib/assertions";
 import { describe, expect, it } from "vitest";
-import { AppStack } from "../lib/app-stack.ts";
-import { BASE_SETTINGS, TEST_ENV, newApp, resources, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
+import { build } from "./app-stack/support.ts";
+import { BASE_SETTINGS, resources } from "./support.ts";
 
 // 手元のマシンと手元の会話の定期ジョブ（#399 の Task 15）。10 分ごとのスケジュールが定期ジョブの関数を呼ぶ
 
 const FUNCTION_NAME = "acme-test-local-purge";
-
-function build(): Template {
-  const stack = new AppStack(newApp(), "acme-test-app", {
-    env: TEST_ENV,
-    settings: BASE_SETTINGS,
-    webDistPath: tempWebDist(),
-    ndRuntimeBundlePath: tempNdRuntimeBundle(),
-  });
-  return Template.fromStack(stack);
-}
 
 function purgeFunction(template: Template): { id: string; props: Record<string, unknown> } {
   const found = Object.entries(resources(template)).filter(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.["FunctionName"] === FUNCTION_NAME);
@@ -24,11 +14,11 @@ function purgeFunction(template: Template): { id: string; props: Record<string, 
 }
 
 describe("addLocalPurgeSchedule", () => {
-  const template = build();
+  const { template } = build(BASE_SETTINGS);
 
   it("rate 10 分のスケジュールが、定期ジョブの関数を指す", () => {
-    // もう 1 つは、まとめて受け取る通知先へ送る関数のスケジュール（app-stack.test.ts が確かめる）
-    const schedules = Object.values(resources(template)).filter((r) => r.Type === "AWS::Scheduler::Schedule" && r.Properties?.["Name"] !== "acme-test-notify-digest");
+    // ほかの 5 つは、まとめて受け取る通知先へ送る関数（app-stack/ のテスト）と、導入の時の移行（app-stack-row-version.test.ts）と、機能の使われ方（app-stack/feature-usage.test.ts）と、フロントの古い版のファイルを消す関数（app-stack/web-purge.test.ts）と、残せないコネクタの接続を消す関数（connector-store.test.ts）のスケジュール
+    const schedules = Object.values(resources(template)).filter((r) => r.Type === "AWS::Scheduler::Schedule" && !["acme-test-notify-digest", "acme-test-saas-migrate", "acme-test-feature-usage", "acme-test-web-purge", "acme-test-connector-purge"].includes(String(r.Properties?.["Name"])));
     expect(schedules).toHaveLength(1);
     const schedule = schedules[0]!.Properties ?? {};
     expect(schedule["Name"]).toBe("acme-test-local-purge");

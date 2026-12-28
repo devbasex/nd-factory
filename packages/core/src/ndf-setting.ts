@@ -10,9 +10,14 @@ export type NdfSettingRefusal = "ndf_setting_not_allowed" | "ndf_setting_invalid
 /** 変えてよい区分。知らない区分を足されても、黙って書けるようにしない */
 const WRITABLE_CLASS = "normal";
 
-/** そのスコープで、このキーをフロントから変えられるか。定義に無いキーは変えられない */
+/** 値の形のほかの守りを通るキーか。値がオブジェクトのキーも通すので、一般の入力では isNdfSettingWritable を使う */
+export function isNdfSettingOpen(definition: NdfSettingDefinition | undefined, scope: NdfWritableScope): definition is NdfSettingDefinition {
+  return definition !== undefined && definition.class === WRITABLE_CLASS && definition.settable === true && definition.managed === undefined && !definition.pending && definition.scopes.includes(scope);
+}
+
+/** そのスコープで、このキーをフロントから変えられるか。定義に無いキーと、1 つの欄で表せない形のキーは変えられない */
 export function isNdfSettingWritable(definition: NdfSettingDefinition | undefined, scope: NdfWritableScope): definition is NdfSettingDefinition & { rule: NdfSettingRule } {
-  return definition !== undefined && definition.class === WRITABLE_CLASS && definition.settable === true && definition.rule !== undefined && definition.managed === undefined && !definition.pending && definition.scopes.includes(scope);
+  return isNdfSettingOpen(definition, scope) && definition.rule !== undefined;
 }
 
 /** 断る理由。書いてよければ null。`value` は値の JSON の文字列で、null は削除 */

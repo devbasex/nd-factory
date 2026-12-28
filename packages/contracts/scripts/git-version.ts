@@ -26,14 +26,24 @@ function ensureHistory(root: string): void {
 
 export type CommitVersion = { readonly commit: string; readonly version: string };
 
+/** 配布物のもとの履歴。`commits` のうち最も新しいバージョンが、その配布物のバージョンになる */
+export type SourceHistory = {
+  readonly commits: readonly CommitVersion[];
+  /** 束ねた元のファイルとフォルダー（リポジトリの根からのパス） */
+  readonly paths: readonly string[];
+  /** 束ねた依存と束ねる道具の、package-lock.json の行に当たる正規表現（POSIX） */
+  readonly lockPattern: string;
+};
+
 /**
  * ref から最初の親だけを辿った、paths を変えたコミット（新しい順）と、その比べる値のバージョン。
- * 時刻はコミットの時刻の分で、前のものと同じ分か戻っていれば、前の次の分にする。どのコミットも、前のものより必ず新しくなる
+ * 時刻はコミットの時刻の分で、前のものと同じ分か戻っていれば、前の次の分にする。どのコミットも、前のものより必ず新しくなる。
+ * changed を渡すと、その正規表現（POSIX）に当たる行を変えたコミットだけにする
  */
-export function commitVersions(root: string, paths: readonly string[] = [], ref = "HEAD"): CommitVersion[] {
+export function commitVersions(root: string, paths: readonly string[] = [], ref = "HEAD", changed?: string): CommitVersion[] {
   ensureHistory(root);
   let last = 0;
-  return git(root, ["log", "--first-parent", "--reverse", "--format=%H %ct", ref, "--", ...paths])
+  return git(root, ["log", "--first-parent", "--reverse", "--format=%H %ct", ...(changed === undefined ? [] : [`-G${changed}`]), ref, "--", ...paths])
     .split("\n")
     .filter((line) => line !== "")
     .map((line) => {
@@ -44,7 +54,7 @@ export function commitVersions(root: string, paths: readonly string[] = [], ref 
     .reverse();
 }
 
-/** サービス（画面と API）のバージョンとコミットの番号。`2026.12.16-2230+0123456789ab` の形 */
+/** サービス（フロントと API）のバージョンとコミットの番号。`2026.12.16-2230+0123456789ab` の形 */
 export function serviceVersion(root: string, ref = "HEAD"): string {
   const [newest] = commitVersions(root, [], ref);
   if (newest === undefined) throw new Error(`コミットが無いので、バージョンを決められない（${ref}）`);

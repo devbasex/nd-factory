@@ -11,14 +11,14 @@ for (const [width, narrow] of [
   [640, false],
   [1024, false],
 ] as const) {
-  test(`幅 ${width} px では、${narrow ? "一覧と画面を 1 つずつ出し、帯を出さない" : "左の列と画面を並べ、下端に帯を出す"}`, async ({ page }) => {
+  test(`幅 ${width} px では、${narrow ? "一覧とページを 1 つずつ出し、帯を出さない" : "左の列とページを並べ、下端に帯を出す"}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${DUMMY}/approvals`);
     const items = page.locator("header [data-nav]:visible");
     await expect(page.locator("main h1")).toBeVisible();
-    // ロゴの右にモードの切り替えを置く。スマートフォンのチャットモードでは、移る先の「ミッション」だけを出す（mission-mode.md の「切り替え」）
-    // スマートフォンの下端の帯には、一覧へ戻るボタンの右に「新しいセッション」を並べる（fewer-actions.md の「スマートフォンの下端の帯」）
-    expect(await items.evaluateAll((all) => all.map((e) => e.getAttribute("data-nav")))).toEqual(narrow ? ["home", "mode-mission", "search", "waiting", "account", "list", "new-session"] : ["home", "mode-mission", "mode-chat", "search"]);
+    // ヘッダーにモードの切り替えは無い（#1596）
+    // スマートフォンの下端の帯には「セッション」「リポジトリ」「新しいセッション」を並べる（panel-layout.md の「幅ごとの形」）
+    expect(await items.evaluateAll((all) => all.map((e) => e.getAttribute("data-nav")))).toEqual(narrow ? ["home", "search", "help", "waiting", "account", "list", "workspace", "new-session"] : ["home", "search", "help", "waiting"]);
     // 「承認待ち・問い合わせ」の入口は、どの幅でも 1 か所だけにする（#994）
     await expect(page.locator('[data-nav="waiting"]:visible')).toHaveCount(1);
     const header = (await page.locator("header").first().boundingBox())!;
@@ -33,17 +33,18 @@ for (const [width, narrow] of [
       return;
     }
     const [left, main, foot] = [(await side.boundingBox())!, (await page.locator("main").boundingBox())!, (await bar.boundingBox())!];
-    expect(left.x).toBe(0);
+    // 左端はアクティビティバー（48 px）
+    expect(left.x).toBe(48);
     expect(main.x).toBeGreaterThanOrEqual(left.x + left.width);
     expect([foot.width, Math.round(foot.y + foot.height)]).toEqual([width, 800]);
     expect(Math.round(left.y + left.height)).toBeLessThanOrEqual(Math.round(foot.y));
   });
 }
 
-test("チームの切り替えとアカウント欄を開いても、押せる要素は下限の大きさ以上で、画面からはみ出さない", async ({ page }) => {
+test("チームの切り替えとアカウントのメニューを開いても、押せる要素は下限の大きさ以上で、画面からはみ出さない", async ({ page }) => {
   await page.goto(`${DUMMY}/`);
   await expect(page.locator(".nd-sessions [data-local-session]").first()).toBeVisible();
-  // 読み終えた印は、チームの切り替えではチームの名前、アカウント欄では「チーム」の行（#1558）
+  // 読み終えた印は、チームの切り替えではチームの名前、アカウントのメニューでは「チーム」の行（#1558）
   for (const [menu, loaded] of [
     [".nd-teams", "acme-lab"],
     [".nd-account", "チーム"],

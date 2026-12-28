@@ -124,7 +124,7 @@ describe("contextUsage", () => {
   });
 
   it("運用上限に届かなくても、使用率の警告は残す", () => {
-    expect(contextUsage({ used_tokens: 190_000, used_percentage: 95, decide_from: 300_000, limit: 350_000 })?.level).toBe("warn");
+    expect(contextUsage({ used_tokens: 190_000, used_percentage: 95, decide_from: 400_000, limit: 450_000 })?.level).toBe("warn");
   });
 
   it.each([undefined, {}, { used_percentage: 63 }, { window_size: 400_000 }, { used_percentage: 101, window_size: 400_000 }])("量が分からない %j は null", (context) => {

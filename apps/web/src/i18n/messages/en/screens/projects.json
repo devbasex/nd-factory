@@ -1,0 +1,13 @@
+{
+  "screens": {
+    "projects": {
+      "transfers": "Assignments waiting for acceptance ({{team}})",
+      "subs_one": "{{count}} sub repository",
+      "subs_other": "{{count}} sub repositories",
+      "find": "Filter by project or repository name",
+      "notFound": "No matching projects",
+      "none": "There are no projects",
+      "ownerCreates": "Only team owners can create projects"
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "order": 20,
+  "description": "Slack の通知",
+  "descriptionKey": "feature_flag.notice_slack",
+  "defaultValue": true,
+  "kind": "ops",
+  "removeBy": null,
+  "issue": "#1686"
+}

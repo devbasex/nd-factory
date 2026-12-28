@@ -1,0 +1,10 @@
+{
+  "order": 100,
+  "description": "コネクタ（docs/nd-factory/connectors.md）の全体",
+  "descriptionKey": "feature_flag.connectors",
+  "defaultValue": false,
+  "offReason": "証明・中継・フロントがそろうまで通して使えない",
+  "kind": "release",
+  "removeBy": "2027-03-25",
+  "issue": "#2412"
+}
