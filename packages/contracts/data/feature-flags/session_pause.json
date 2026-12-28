@@ -2,7 +2,8 @@
   "order": 180,
   "description": "セッションの一時停止（docs/nd-factory/session-pause.md）。一時停止と再開の操作と指示、一覧の一時停止できるかの印",
   "descriptionKey": "feature_flag.session_pause",
-  "defaultValue": true,
+  "defaultValue": false,
+  "offReason": "応答の途中で一時停止して再開すると、会話が長く答えなくなる（#3308）",
   "kind": "release",
   "removeBy": "2027-03-27",
   "issue": "#1847"
