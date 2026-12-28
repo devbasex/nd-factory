@@ -29,6 +29,9 @@
 | `plugins.create` | `/v1/plugins/create` | F2 | ツール | — | 書く（manage） |
 | `plugins.update` | `/v1/plugins/update` | F2 | ツール | — | 書く（manage） |
 | `plugins.delete` | `/v1/plugins/delete` | F2 | ツール | — | 書く（manage） |
+| `understandings.list` | `/v1/understandings/list` | F2 | ツール | — | 読む（read） |
+| `understandings.advance` | `/v1/understandings/advance` | F2 | ツール | — | 書く（manage） |
+| `understandings.revert` | `/v1/understandings/revert` | F2 | ツール | — | 書く（manage） |
 | `teams.list` | `/v1/teams/list` | F3 | ツール | — | 読む（read） |
 | `teams.get` | `/v1/teams/get` | F3 | ツール | — | 読む（read） |
 | `teams.create` | `/v1/teams/create` | F3 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く |
@@ -336,6 +339,7 @@
 | F2 の許可されたドメイン（`allowed_domains.*`） | #770 |
 | F2 の手元の Chrome の登録（`local_browsers.*`） | #2206 |
 | F2 の入れたプラグインの選択（`plugins.*`）と、追加の前に見せる中身（`plugin_catalog.*`） | #2968 |
+| F2 の理解の記録（`understandings.*`） | #1710 |
 | F4〜F6・F8（`projects.*`・`shared_document_places.*`・`github_installations.*`・`repositories.*`・`project_transfers.*`・`issue_candidates.list`） | #5 |
 | F38（`documents.*`） | #721 |
 | F43（`ndf_homes.*`・`work_repositories.*`・`themes.*`） | #813 |
