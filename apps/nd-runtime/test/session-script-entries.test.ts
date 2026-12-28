@@ -214,6 +214,15 @@ describe("session.sh", SCRIPT_TIMEOUT, () => {
       await writeFile(join(plugins, "installed_plugins.json"), JSON.stringify({ plugins: { "ndf@ai-plugins": [{ scope: "user", installPath }] } }));
       expect(await sh(["-c", '"$ND_NDF_ENTRY" relay ls'])).toBe(`${version} relay ls\n`);
     }
+    // 管理の設定が ndf を有効にすると、Claude Code は導入の記録の範囲を managed に変える。イメージの古い版へ落ちない
+    const record = async (rows: readonly object[]): Promise<void> => await writeFile(join(plugins, "installed_plugins.json"), JSON.stringify({ plugins: { "ndf@ai-plugins": rows } }));
+    const older = { installPath: join(root, "12.2.9"), lastUpdated: "2026-12-27T00:00:00.000Z" };
+    const newer = { installPath: join(root, "12.3.17"), lastUpdated: "2026-12-28T00:00:00.000Z" };
+    await record([{ scope: "managed", ...newer }]);
+    expect(await sh(["-c", '"$ND_NDF_ENTRY" relay ls'])).toBe("12.3.17 relay ls\n");
+    // 両方あれば後に更新した方で、プロジェクトだけの導入は見ない
+    await record([{ scope: "managed", ...newer }, { scope: "user", ...older }, { scope: "project", ...older, lastUpdated: "2026-12-29T00:00:00.000Z" }]);
+    expect(await sh(["-c", '"$ND_NDF_ENTRY" relay ls'])).toBe("12.3.17 relay ls\n");
   });
 
   it("approvals-entry: nd-approvals は、作業場所によらず、hook と同じ nd ランタイムの写しの nd-approvals を呼ぶ（#1372）", async () => {
