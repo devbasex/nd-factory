@@ -1435,6 +1435,15 @@ describe("工程のカード（#2035）", () => {
     expect(moves).toEqual([["acme-app", ["#2", "#14", "#1"]]]);
   });
 
+  it("並び順を動かせるときだけ、順番待ちのリポジトリが 2 つ以上なら、並び順がリポジトリごとであることを出す", () => {
+    const ordering = { orders: new Map(), problem: null, move: () => {}, action: { asked: null } as never };
+    const scope = (repos: readonly string[], order: typeof ordering | null = ordering) => {
+      const queue = queueOf({ order: true, items: repos.map((repo, i) => item(`#${i + 1}`, "queued", { repo, position: i + 1 })) });
+      return render(<QueuePanelBody queue={queue} ordering={order} receivedAt={null} halted={false} search="" now={NOW} />).host.querySelector('[data-part="order-scope"]') !== null;
+    };
+    expect([scope(["acme-app", "acme-api"]), scope(["acme-app", "acme-app"]), scope(["acme-app", "acme-api"], null)]).toEqual([true, false, false]);
+  });
+
   it.each(["ja", "en"] as const)("帯の件数の言葉は、パネルの行の状態か「実行中 n / 上限」と同じ語で、前の見出しの言葉を残さない（%s）", (locale) => {
     const i18n = createI18n(locale, "UTC", () => NOW);
     const band = render(<QueueBand answers={null} halted={false} queue={{ ...full, items: [...full.items, item("#13", "blocked")] }} search="" session={true} onOpen={() => {}} />, i18n).host;
