@@ -1,5 +1,5 @@
 {
-  "order": 200,
+  "order": 220,
   "description": "nd ランタイムのログと状態を読む（docs/nd-factory/runtime-log-reading.md）。セッションの中のコマンド nd-diagnose",
   "descriptionKey": "feature_flag.self_diagnosis",
   "defaultValue": false,

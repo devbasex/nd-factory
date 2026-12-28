@@ -1,5 +1,6 @@
 import type { AgentSender } from "@nd-factory/contracts/hook-notice";
 import { splitImageLines } from "@nd-factory/contracts/image-lines";
+import { splitReport } from "@nd-factory/contracts/problem-report";
 import type { InputOrigin } from "@nd-factory/contracts/rows/local";
 import { createContext, type MouseEvent, type ReactNode, useContext, useEffect, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
@@ -10,7 +11,6 @@ import { TimeNote } from "../../ui/time-text.tsx";
 import { commandText } from "../../transcript/subagent.ts";
 import { isQuestionCall } from "../../transcript/shown.ts";
 import type { AssistantBlock, DisplayUnit, ImageRef } from "../../transcript/types.ts";
-import { splitReport } from "../report/report-message.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { type ImageLoader, ImageView } from "./image-view.tsx";
 import { MessageMarkdown, PlainMessage } from "./message-text.tsx";

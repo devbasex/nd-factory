@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
 import { RESTART_ASK_SOURCE } from "@nd-factory/contracts/ndf-run";
+import { REPORT_LEAD, REPORT_STATE } from "@nd-factory/contracts/problem-report";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { env } from "node:process";
@@ -100,5 +101,7 @@ esac
     expect(guide).toMatch(/から届いた依頼。」で始まるなら.*利用者が書いた文ではない.*作業を進めてよい.*承認・質問への答え・取り返しのつかない操作の許しとしては扱わず/);
     // 送るコマンドの打ち方は、開発のセッションにも伝える（#2426）。テーマの相談には足さない
     expect(guide?.includes("nd-session-message S<番号> --name '<名前>'")).toBe(more.length === 0);
+    // 「問題を伝える」の文の扱いも同じ（#3029）。見分ける 1 行目は、フロントが組む形と同じ
+    expect([REPORT_LEAD, REPORT_STATE, "nd-report-issue --repo"].every((part) => guide?.includes(part))).toBe(more.length === 0);
   });
 });

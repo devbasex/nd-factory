@@ -589,6 +589,54 @@ function fillProfile(host: HTMLElement, v: { name: string; locale: string; timeZ
   click(buttonNamed(profile(host), "設定を保存する") ?? buttonNamed(profile(host), "Save settings"));
 }
 
+describe("進め方（ビギナーモードと通常モード。#1706、beginner-mode.md の「選び方と切り替え」）", () => {
+  const BEGINNER_ON: FeatureFlagValues = new Map([["guide.beginner_mode", true]]);
+  const box = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="guide-mode"]');
+  const radio = (host: HTMLElement, mode: string) => box(host)?.querySelector<HTMLInputElement>(`input[value="${mode}"]`) ?? null;
+  // 版を照らして進め方を持つ、作り物のサーバー
+  const serverOf = (guide_mode: string) => {
+    const now = { ...NORMAL, guide_mode } as Self & Row;
+    return handlerOf(now, {
+      "users.get": () => ({ ok: true, item: { ...now } }),
+      "users.update": (item) => {
+        if (item["version"] !== now["version"]) return { ok: false, status: 409, reason: "version_mismatch" };
+        Object.assign(now, item, { version: (now["version"] as number) + 1 });
+        return { ok: true, item: { version: now["version"] } };
+      },
+    });
+  };
+
+  it("トグル guide.beginner_mode が Off なら、一般に進め方の欄を出さない", async () => {
+    const { host } = meScreen({ device: null, flags: new Map([["guide.beginner_mode", false]]) });
+    await until(() => expect(profile(host)).not.toBeNull());
+    expect(box(host)).toBeNull();
+  });
+
+  it("選ぶとすぐ、ほかの欄の読んだ値と版を添えて guide_mode を送り、確認を出さない。「元に戻す」で前の進め方へ戻る", async () => {
+    const { host, calls } = meScreen({ device: null, flags: BEGINNER_ON, handler: serverOf("standard") });
+    await until(() => expect(radio(host, "standard")?.checked).toBe(true));
+    click(radio(host, "beginner"));
+    await until(() => expect(buttonNamed(box(host)!, "元に戻す")).toBeDefined());
+    const updates = () => calls.filter((c) => c.name === "users.update").map((c) => c.item);
+    const { display_name, locale, conversation_language, time_zone } = NORMAL;
+    expect(updates()).toEqual([{ display_name, locale, conversation_language, time_zone, guide_mode: "beginner", version: NORMAL["version"] }]);
+    expect(radio(host, "beginner")?.checked).toBe(true);
+    expect(dialog()).toBeNull();
+    click(buttonNamed(box(host)!, "元に戻す"));
+    await until(() => expect(updates()[1]).toMatchObject({ guide_mode: "standard", version: (NORMAL["version"] as number) + 1 }));
+    await until(() => expect(radio(host, "standard")?.checked).toBe(true));
+  });
+
+  it("保存できている値で出し、トグルが Off になって断られたら、理由を出して前の進め方へ戻す", async () => {
+    const handler = handlerOf({ ...NORMAL, guide_mode: "beginner" } as Self, { "users.update": () => ({ ok: false, status: 404, reason: "feature_disabled" }) });
+    const { host } = meScreen({ device: null, flags: BEGINNER_ON, handler });
+    await until(() => expect(radio(host, "beginner")?.checked).toBe(true));
+    click(radio(host, "standard"));
+    await until(() => expect(box(host)?.querySelector('[role="alert"]')?.textContent).toContain("今は進め方を選べません"));
+    expect(radio(host, "beginner")?.checked).toBe(true);
+  });
+});
+
 describe("呼び名・言語・時刻帯の変更", () => {
   it("読んだ版を添えて users.update を送り、確定したら言語と時刻帯と対話の言語をフロントへ渡して読み直す", async () => {
     const onSettings = vi.fn();

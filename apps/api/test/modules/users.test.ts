@@ -678,6 +678,53 @@ describe("usersUpdateHandler", () => {
     expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ color_theme: "monokai", version: 3 });
   });
 
+  describe("進め方（guide_mode。#1706、beginner-mode.md の「選び方と切り替え」「フィーチャートグル」）", () => {
+    const flagged = (on: boolean): UserModuleDeps => ({ ...deps, beginnerModeOn: async () => on });
+
+    it("選んでいない利用者には standard を返し、行へは書かない", async () => {
+      const { table, userId } = await signedIn();
+      expect(outcomeResult(await usersGetHandler(flagged(true))({}, humanCtx(table, userId)))).toMatchObject({ guide_mode: "standard" });
+      expect(rowOf(table, `USER#${userId}`, "USER")).not.toHaveProperty("guide_mode");
+    });
+
+    it("トグルが On なら beginner を保存して返し、渡さない更新では変えない。standard へ選び直せる", async () => {
+      const { table, userId } = await signedIn();
+      const on = flagged(true);
+      const chosen = await usersUpdateHandler(on)(update({ guide_mode: "beginner" }), humanCtx(table, userId));
+      // 選んだことを、機能の使われ方に数える
+      expect(chosen).toMatchObject({ auditFeature: "guide.beginner_mode" });
+      expect((await commit(table, chosen.writes)).ok).toBe(true);
+      expect(outcomeResult(await usersGetHandler(on)({}, humanCtx(table, userId)))).toMatchObject({ guide_mode: "beginner", version: 2 });
+      const kept = await usersUpdateHandler(on)(update({ version: 2 }), humanCtx(table, userId));
+      expect(kept).not.toHaveProperty("auditFeature");
+      expect((await commit(table, kept.writes)).ok).toBe(true);
+      expect(outcomeResult(await usersGetHandler(on)({}, humanCtx(table, userId)))).toMatchObject({ guide_mode: "beginner", version: 3 });
+      const back = await usersUpdateHandler(on)(update({ guide_mode: "standard", version: 3 }), humanCtx(table, userId));
+      expect((await commit(table, back.writes)).ok).toBe(true);
+      expect(outcomeResult(await usersGetHandler(on)({}, humanCtx(table, userId)))).toMatchObject({ guide_mode: "standard", version: 4 });
+    });
+
+    it("トグルが Off なら、残っている beginner を standard として返し、値は消さない。On に戻すと続きから beginner", async () => {
+      const { table, userId } = await signedIn();
+      const chosen = await usersUpdateHandler(flagged(true))(update({ guide_mode: "beginner" }), humanCtx(table, userId));
+      expect((await commit(table, chosen.writes)).ok).toBe(true);
+      expect(outcomeResult(await usersGetHandler(flagged(false))({}, humanCtx(table, userId)))).toMatchObject({ guide_mode: "standard" });
+      // トグルを評価する口が無い配線も Off として扱う
+      expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ guide_mode: "standard" });
+      expect(rowOf(table, `USER#${userId}`, "USER")).toMatchObject({ guide_mode: "beginner" });
+      expect(outcomeResult(await usersGetHandler(flagged(true))({}, humanCtx(table, userId)))).toMatchObject({ guide_mode: "beginner" });
+    });
+
+    it("トグルが Off の人が guide_mode を渡すと 404 feature_disabled で何も書かない。渡さなければほかの欄を保存できる", async () => {
+      const { table, userId } = await signedIn();
+      const refused = await usersUpdateHandler(flagged(false))(update({ guide_mode: "beginner" }), humanCtx(table, userId));
+      expect(refused).toEqual({ result: { ok: false, status: 404, reason: "feature_disabled" }, writes: [] });
+      const saved = await usersUpdateHandler(flagged(false))(update(), humanCtx(table, userId));
+      expect((await commit(table, saved.writes)).ok).toBe(true);
+      expect(rowOf(table, `USER#${userId}`, "USER")).not.toHaveProperty("guide_mode");
+    });
+  });
+
   it("0 字の呼び名は未設定として保存できる（条件 23）", async () => {
     const { table, userId } = await signedIn();
     const out = await usersUpdateHandler(deps)(update({ display_name: "" }), humanCtx(table, userId));

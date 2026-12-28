@@ -21,5 +21,6 @@ export const FLAG_DEFINITIONS = {
   "session_pause": { descriptionKey: "feature_flag.session_pause", defaultValue: false, kind: "release", removeBy: "2027-03-27", issue: "#1847" },
   "problem_report": { descriptionKey: "feature_flag.problem_report", defaultValue: false, kind: "release", removeBy: "2027-03-27", issue: "#2817" },
   "guide.safety_check": { descriptionKey: "feature_flag.guide_safety_check", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#1711" },
+  "guide.beginner_mode": { descriptionKey: "feature_flag.guide_beginner_mode", defaultValue: false, kind: "release", removeBy: "2027-03-28", issue: "#1706" },
   "self_diagnosis": { descriptionKey: "feature_flag.self_diagnosis", defaultValue: false, kind: "release", removeBy: "2027-03-28", issue: "#2875" },
 } as const;

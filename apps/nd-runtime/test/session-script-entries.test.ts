@@ -245,6 +245,8 @@ describe("session.sh", SCRIPT_TIMEOUT, () => {
     expect(await sh([join(root, "nd-storage"), "kept", "st-0123456789"], join(root, "elsewhere"))).toBe("copy nd-storage kept st-0123456789\n");
     // 別のセッションへ指示を送る nd-session-message も、同じ場所に置く（#2080）
     expect(await sh([join(root, "nd-session-message"), "S12", "--no-name"], join(root, "elsewhere"))).toBe("copy nd-session-message S12 --no-name\n");
+    // 伝えられた問題を起票する nd-report-issue も、同じ場所に置く（#3029）
+    expect(await sh([join(root, "nd-report-issue"), "--check"], join(root, "elsewhere"))).toBe("copy nd-report-issue --check\n");
     // PC の Chrome へつなぐ nd-browser も、同じ場所に置く（#2263）
     expect(await sh([join(root, "nd-browser"), "status"], join(root, "elsewhere"))).toBe("copy nd-browser status\n");
     // 機能の使われ方を読む nd-feature-usage も、同じ場所に置く（#2635）

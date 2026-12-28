@@ -6,12 +6,13 @@ covers:
   - "apps/nd-runtime/src/sub-patrols.ts"
   - "apps/nd-runtime/src/shared-documents.ts"
   - "apps/nd-runtime/src/approvals-preview.ts"
+  - "apps/nd-runtime/src/report-issue.ts"
   - "apps/api/src/modules/local/session-numbers.ts"
 ---
 
 # セッションの中の Claude に渡すもの
 
-[セッションのコンテナ](session-containers.md) の中で動く Claude Code に、nd ランタイムが渡すもの（短いセッション ID・プロジェクトの設定の写し・対話の言語・案内・許可のモード）と、コンテナの中に置くコマンド（`nd-doc`・`nd-approvals`）を持つ。AWS のプロファイルを足す `nd-aws-profile` は [シークレットの設計](secrets.md#アカウントとロールを選ぶ)、Redmine を走査する `nd-ticket-scan` は [Redmine の対象のチケット](../redmine-target.md) にある。
+[セッションのコンテナ](session-containers.md) の中で動く Claude Code に、nd ランタイムが渡すもの（短いセッション ID・プロジェクトの設定の写し・対話の言語・案内・許可のモード）と、コンテナの中に置くコマンド（`nd-doc`・`nd-approvals`・`nd-report-issue`）を持つ。AWS のプロファイルを足す `nd-aws-profile` は [シークレットの設計](secrets.md#アカウントとロールを選ぶ)、Redmine を走査する `nd-ticket-scan` は [Redmine の対象のチケット](../redmine-target.md) にある。
 
 ## 短いセッション ID
 
@@ -112,6 +113,8 @@ covers:
 案内は会話の始まりに作るので、動いている会話へ後から渡した設定ファイルは、次に新しい会話へ切り替わったときの案内から効く。
 
 ミッションのセッションと開発のセッションには、別のセッションへ文を送る打ち方（`message_guide`）も足す。送ってよいときの条件を書かない理由は [別のセッションへ指示を送る](session-messages.md#決めたこと) にある。
+
+同じ 2 つのセッションに、フロントの「問題を伝える」から届いた文の扱い（`tell_problem_report`）も足す。中身と、起票の前に検査するコマンド `nd-report-issue` は [問題を伝える](../problem-report.md#伝わった後) にある。見分ける 1 行目と状態の行の頭は `packages/contracts/src/problem-report.ts` が持ち、案内の文と同じことをテストで見る。
 
 相談では [相談の進め方](work-repository.md#渡すものと渡さないもの)（`consult_guide`）を、ミッションのセッションでは [ミッションのセッションの案内](work-repository.md#ミッションのセッション)（同じ `consult_guide` の別の文）と [オンボーディングの進め方](../onboarding.md#ndf-との分担)（`onboarding_guide`）を足す。
 

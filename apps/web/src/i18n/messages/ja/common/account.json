@@ -76,6 +76,10 @@
       "color_theme": {
         "label": "配色テーマ",
         "invalid": "配色テーマを選び直してください"
+      },
+      "guide_mode": {
+        "label": "進め方",
+        "invalid": "進め方を選び直してください"
       }
     },
     "notification_targets_create": {

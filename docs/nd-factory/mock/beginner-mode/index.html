@@ -124,7 +124,7 @@ const GUARD = {
 };
 
 const VIEWS = {
-  choose: () => `<h1>進め方を選んでください</h1><p>できることは、どちらも同じです。後からいつでも変えられます。</p>
+  choose: () => `<h1>進め方を選んでください</h1><p>できることは、どちらも同じです。後からいつでも変更できます。</p>
     <div class="choices"><button data-mode="beginner"><b>ビギナーモード</b>次にすることを 1 つずつ案内し、言葉の意味も説明します。開発しながら学べます。</button>
     <button data-mode="standard"><b>通常モード</b>案内は短くします。開発に慣れている方に向きます。</button></div>
     ${S.picked ? `<section class="card"><h2>用意するもの</h2><ul><li>パソコン（Mac か Windows か Linux）</li><li>メールアドレス</li><li>GitHub のアカウント（13 歳以上・無料。途中で作れます）</li><li>Claude のアカウント（18 歳以上・料金がかかります）</li></ul><p class="mute">18 歳未満の方は、Claude の決まりのため、今は最後まで進めません。使える方法が決まったら、ここでお伝えします。</p><div class="acts"><button class="pri" data-go="setup">セットアップへ進む</button></div></section>` : ""}`,
