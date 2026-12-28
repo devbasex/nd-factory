@@ -289,8 +289,7 @@ describe("generateArtifacts", () => {
 
   it("write の後の check は空", async () => {
     expect(await generateBuilt(root, "write")).toEqual([]);
-    // 組み立て直しても同じ結果になることも見るので、check は組み立てから通す
-    expect(await generateArtifacts(root, "check")).toEqual([]);
+    expect(await generateBuilt(root, "check")).toEqual([]);
   });
 
   it("何も無い所の check はすべての生成物のパスを返し、書かない", async () => {

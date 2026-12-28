@@ -1,6 +1,6 @@
 import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
 import { checkAuditAppendOnly, type Condition, type TransactItem, type Update } from "../../src/conditional-write.ts";
-import type { Db, KeyCondition, RowKey, StoredRow, TableName } from "../../src/db.ts";
+import { type Db, type KeyCondition, nullWhileFilling, type Page, type QueryOptions, type RowKey, type StoredRow, type TableName } from "../../src/db.ts";
 
 // 偽の表。DynamoDB を呼ばずに、条件と更新を構造の値のまま当てる。
 // トランザクションは全件の条件を先に照らし、1 件でも外れれば何も書かずに SDK と同じ TransactionCanceledException を投げる。
@@ -129,6 +129,8 @@ function bySortKey(column: string) {
 export function fakeTable() {
   const tables = new Map<TableName, Map<string, Mutable>>();
   const indexes = new Map<string, Mutable[]>();
+  // 埋めている途中の索引
+  const filling = new Set<string>();
   const failures: InjectedFailure[] = [];
   // 送られたトランザクション（件の一覧）
   const transactions: (readonly TransactItem[])[] = [];
@@ -151,6 +153,13 @@ export function fakeTable() {
   };
   const localSessions = (): Mutable[] => [...tableOf("local").values()].filter((row) => row["started_at"] !== undefined);
 
+  const indexPage = (table: TableName, index: string, keyCond: KeyCondition, opts: QueryOptions): Page => {
+    if (filling.has(index)) throw validationError(`Cannot read from backfilling global secondary index: ${index}`);
+    const held = indexes.get(`${table}/${index}`) ?? localSessionIndexes[index]?.() ?? [];
+    const items = held.filter((row) => matchesKey(row, keyCond));
+    return { items: structuredClone(items.slice(0, opts.limit ?? items.length)), lastKey: null };
+  };
+
   const db: Db = {
     async get(table, key, consistent) {
       reads.push({ table, key, consistent });
@@ -171,11 +180,8 @@ export function fakeTable() {
       const last = page.at(-1);
       return { items: structuredClone(page), lastKey: last !== undefined && start + page.length < items.length ? { pk: last["pk"], sk: last["sk"] } : null };
     },
-    async queryIndex(table, index, keyCond, opts) {
-      const held = indexes.get(`${table}/${index}`) ?? localSessionIndexes[index]?.() ?? [];
-      const items = held.filter((row) => matchesKey(row, keyCond));
-      return { items: structuredClone(items.slice(0, opts.limit ?? items.length)), lastKey: null };
-    },
+    queryIndex: async (table, index, keyCond, opts) => indexPage(table, index, keyCond, opts),
+    queryNewIndex: (table, index, keyCond, opts) => nullWhileFilling(index, async () => indexPage(table, index, keyCond, opts)),
     async scan(table, opts) {
       const keyOfRow = (row: Mutable): string => rowKey({ pk: String(row["pk"]), sk: typeof row["sk"] === "string" ? row["sk"] : null });
       const all = [...tableOf(table).values()].sort((a, b) => compareText(keyOfRow(a), keyOfRow(b)));
@@ -244,6 +250,10 @@ export function fakeTable() {
     // 索引の中身を置く（本体と食い違ってよい。結果整合の遅れを真似る）
     setIndex(table: TableName, index: string, rows: Mutable[]): void {
       indexes.set(`${table}/${index}`, structuredClone(rows));
+    },
+    // 索引を、反映で足した直後の埋めている途中にする。読むと DynamoDB と同じく ValidationException で断る
+    fillIndex(index: string): void {
+      filling.add(index);
     },
     // 次のトランザクションから順に、衝突・届かない失敗・表が断る失敗（ValidationException）を起こす
     failNext(...next: InjectedFailure[]): void {

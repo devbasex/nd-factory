@@ -70,16 +70,17 @@ const ITEM_SAMPLE = {
 /** 契約のファイルの `$id`。相対の参照（`$ref`）を、NDF のリポジトリの中の置き場から引くためだけに使う */
 const schemaId = (path: string): string => `https://ndf.invalid/${CONTRACT_DIR}/${path}`;
 
-/** スキーマに通らない所を返す。通れば null。`refs` は、スキーマが参照する契約のファイル */
-function schemaError(schema: Record<string, unknown>, value: unknown, refs: readonly Record<string, unknown>[] = []): string | null {
+/** スキーマに通らない所を返す関数を作る（通れば null）。`refs` は、スキーマが参照する契約のファイル。スキーマの読み込みは重いので、見本ごとに繰り返さない */
+function schemaChecker(schema: Record<string, unknown>, refs: readonly Record<string, unknown>[] = []): (value: unknown) => string | null {
   try {
     // 上流だけの語（`x-ndf-positional`）で止めない。形式（`date-time` など）は見本を読む側（zod）が確かめる
     const ajv = new Ajv2020({ strict: false, validateFormats: false });
     for (const ref of refs) ajv.addSchema(ref);
     const validate = ajv.compile(schema);
-    return validate(value) ? null : ajv.errorsText(validate.errors);
+    return (value) => (validate(value) ? null : ajv.errorsText(validate.errors));
   } catch (error) {
-    return `スキーマを読めない: ${(error as Error).message}`;
+    const unreadable = `スキーマを読めない: ${(error as Error).message}`;
+    return () => unreadable;
   }
 }
 
@@ -108,8 +109,9 @@ function checkArgs(files: ContractFiles): ContractFinding[] {
   const parsed = argsSchema.safeParse(files.json[ARGS_PATH]);
   if (!parsed.success) return [{ check: 1, path, detail: "契約のファイルの形が読めない" }];
   const form = parsed.data.oneOf[0];
+  const errorOf = schemaChecker(form);
   return [...COMMANDS.map((command) => ({ id: command.kind, args: ndfRunArgs(command) })), { id: "run_once", args: ndfRunOnceArgs(12) }, { id: "status", args: [...NDF_STATUS_ARGS] }].flatMap(({ id, args }) => {
-    const error = schemaError(form, argsObject(args, form.properties));
+    const error = errorOf(argsObject(args, form.properties));
     return error === null ? [] : [{ check: 1 as const, path, id, detail: `打つ引数がスキーマに通らない: ${error}` }];
   });
 }
@@ -138,9 +140,10 @@ function checkResult(files: ContractFiles): ContractFinding[] {
   for (const value of values.filter((name) => !translated.includes(name))) findings.push({ check: 3, path, id: value, detail: "訳し方を決めていない result の値がある" });
   for (const value of translated.filter((name) => !values.includes(name))) findings.push({ check: 3, path, id: value, detail: "訳す result の値がスキーマに無い" });
 
+  const errorOf = schemaChecker({ $id: schemaId(RESULT_PATH), type: "object", properties: { metrics, items } }, refs);
   for (const result of NDF_STATUS_RESULTS) {
     const sample = { metrics: { status_version: 1 }, items: [{ ...ITEM_SAMPLE, result }] };
-    const error = schemaError({ $id: schemaId(RESULT_PATH), type: "object", properties: { metrics, items } }, sample, refs);
+    const error = errorOf(sample);
     if (error !== null) findings.push({ check: 4, path, id: result, detail: `読める見本がスキーマに通らない: ${error}` });
     const output = ndfStatusOutput.safeParse(sample);
     if (!output.success || !output.data.items.every((item) => ndfStatusItem.safeParse(item).success)) {

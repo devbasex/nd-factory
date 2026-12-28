@@ -14,7 +14,13 @@ import { delegation, human, id, INC, MEMBER, OTHER_PRJ, OUTSIDER, OWNER, PRJ, re
 
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs1", format: "pem" } });
 const COMMIT = "a".repeat(40);
-const oidOf = (text: string) => createHash("sha1").update(text).digest("hex");
+const oids = new Map<string, string>();
+// 偽の GitHub は要求ごとに全部の文書を引き直すので、同じ文のハッシュを使い回す
+const oidOf = (text: string): string => {
+  const oid = oids.get(text) ?? createHash("sha1").update(text).digest("hex");
+  oids.set(text, oid);
+  return oid;
+};
 
 type Repo = { branches: Record<string, Record<string, string>>; defaultBranch: string };
 // 偽の Pull Request。ref は branches のキー。files は変えたファイルと種類

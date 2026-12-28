@@ -4,9 +4,8 @@ import { WEB_FILES_KEY, webFilesSchema } from "@nd-factory/contracts/web-files";
 import { App } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { expect, it } from "vitest";
-import { AppStack } from "../../lib/app-stack.ts";
-import { BASE_SETTINGS, PIPELINE_SETTINGS, resources, TEST_ENV, tempNdRuntimeBundle, tempWebDist } from "../support.ts";
-import { build, functionNamed, type PolicyStatementJson, soleResource } from "./support.ts";
+import { BASE_SETTINGS, PIPELINE_SETTINGS, resources, tempNdRuntimeBundle, tempWebDist } from "../support.ts";
+import { build, functionNamed, newAppStack, type PolicyStatementJson, soleResource } from "./support.ts";
 
 // フロントの置き場の古い版のファイルを消す関数と、今の版の一覧（docs/nd-factory/detail/app-stack.md の「フロントの古い版のファイルを消す」）
 
@@ -17,7 +16,7 @@ it("今の版の一覧は、フロントの置き場へ反映するすべての�
   writeFileSync(join(dist, "icon.svg"), "<svg/>");
   // アセットの写しを見るので、写しを飛ばす newApp は使わない
   const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
-  const stack = new AppStack(app, "acme-test-app", { env: TEST_ENV, settings: PIPELINE_SETTINGS, webDistPath: dist, ndRuntimeBundlePath: tempNdRuntimeBundle() });
+  const stack = newAppStack(PIPELINE_SETTINGS, app, tempNdRuntimeBundle(), dist);
   const out = app.synth().directory;
   const deployed = Object.values(resources(Template.fromStack(stack)))
     .filter((r) => r.Type === "Custom::CDKBucketDeployment" && JSON.stringify(r.Properties?.["DestinationBucketName"]).includes("WebBucket"))

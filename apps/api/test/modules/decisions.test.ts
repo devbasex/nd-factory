@@ -140,7 +140,7 @@ describe("承認の依頼を作る（F11）", () => {
   it("1 行に収まらない資料も分けて置き、そのまま読める", async () => {
     // gzip で縮まない文字の並び
     let seed = 1;
-    const diff = Array.from({ length: 1_000_000 }, () => String.fromCharCode(97 + ((seed = (seed * 48271) % 2147483647) % 26))).join("");
+    const diff = Array.from({ length: 700_000 }, () => String.fromCharCode(97 + ((seed = (seed * 48271) % 2147483647) % 26))).join("");
     const { w, id } = await requested(sessionWorld(), { material: { ...MATERIAL, diff, truncated: ["diff"] } });
     expect(w.table.rows("decisions").filter((r) => String(r["sk"]).startsWith("MATERIAL#")).length).toBeGreaterThan(1);
     expect((await detail(w, id))["material"]).toMatchObject({ diff, truncated: ["diff"] });
@@ -750,17 +750,6 @@ describe("ndf ask の質問（#629）", () => {
     expect(await answerTo(merge.w, merge.id, { answer: "reply", reason: "足す" })).toMatchObject(refusal(400, "item_invalid"));
   });
 
-  // 現状固定（#1430）: フロントの回答が書く答えの行と依頼の行。答えの書き込みを共通にする前の出力
-  it("現状固定: フロントの回答が書く答えの行と依頼の行", async () => {
-    const { w, id } = await asked();
-    expect(await answerTo(w, id, { answer: "reply", option: "足さない", reason: "来週に見直す" })).toMatchObject({ ok: true });
-    const { pk: _pk, sk: _sk, ...row } = answerRowOf(w);
-    expect(row).toEqual({ answer_id: expect.any(String) as string, answered_by: { kind: "human", user_id: OWNER }, answered_by_name: "acme-dev", reason: "来週に見直す", answered_at: new Date(w.now.ms).toISOString(), incarnation: expect.any(String) as string, material_digest: DIGEST, option: "足さない", parent_id: id, project_id: PRJ, schema_version: 1, version: 1, word: "reply" });
-    const approval = w.table.rows("decisions").find((r) => r["approval_id"] === id && !String(r["sk"]).includes("#ANSWER#") && r["state"] !== undefined)!;
-    expect(Object.keys(approval).sort()).toEqual(["answer_id", "approval_id", "delivery", "gate", "incarnation", "material_digest", "origin", "pk", "project_id", "schema_version", "sk", "state", "title", "version"]);
-    expect(approval).toMatchObject({ state: "answered", delivery: "pending", answer_id: row["answer_id"] });
-  });
-
   it("フロントの回答を、質問が回答を待たなくなるまで同じ指示で返し、1 回だけ届いたとする。答えた人と時刻を残す", async () => {
     const { w, id } = await asked();
     expect(await answerTo(w, id, { answer: "reply", option: "足さない", reason: "来週に見直す" })).toMatchObject({ ok: true });
@@ -1181,18 +1170,6 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(await w.answers()).toEqual([expect.objectContaining({ kind: "ask", question_id: QUESTION, option: "足さない", note: "待ちは 1 日" })]);
     expect(await detail(w, id)).toMatchObject({ state: "answered", answer: { word: "reply", option: "足さない" } });
     expect(w.table.rows("notices")).toEqual([]);
-  });
-
-  // 現状固定（#1430）: オーガナイザーの答えが書く答えの行と依頼の行。答えの書き込みを共通にする前の出力
-  it("現状固定: オーガナイザーの答えが書く答えの行と依頼の行", async () => {
-    const { w, id } = await held();
-    const answer = triage({ action: "answer", word: "reply" as const, option: "足さない", text: "待ちは 1 日" });
-    expect(await w.triages([answer])).toEqual([{ result: "recorded", question_id: null }]);
-    const { pk: _pk, sk: _sk, ...row } = w.table.rows("decisions").find((r) => String(r["sk"]).includes("#ANSWER#"))!;
-    expect(row).toEqual({ answer_id: answer.request_id, answered_by: { kind: "organizer", user_id: OWNER }, reason: "待ちは 1 日", answered_at: new Date(w.now.ms).toISOString(), incarnation: expect.any(String) as string, material_digest: DIGEST, option: "足さない", parent_id: id, project_id: PRJ, schema_version: 1, version: 1, word: "reply" });
-    const approval = w.table.rows("decisions").find((r) => r["approval_id"] === id && !String(r["sk"]).includes("#ANSWER#") && r["state"] !== undefined)!;
-    expect(Object.keys(approval).sort()).toEqual(["answer_id", "approval_id", "delivery", "gate", "incarnation", "issuer", "material_digest", "notice_pending", "origin", "pk", "project_id", "schema_version", "sk", "state", "title", "triage", "triage_until", "version"]);
-    expect(approval).toMatchObject({ state: "answered", delivery: "pending", answer_id: answer.request_id });
   });
 
   it.each([

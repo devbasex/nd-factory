@@ -4,7 +4,7 @@ import { freeText, hoursOf, storageNoticeOf } from "./local/storage-notice.ts";
 import { displayVersion } from "@nd-factory/contracts/version";
 import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { STATE_TARGET } from "../app/device-view.ts";
+import { STATE_TARGET } from "../app/device-copies.ts";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { formatDateTime } from "../i18n/format.ts";

@@ -21,7 +21,9 @@ export default defineConfig({
     projects: [
       { test: { name: "contracts", include: ["packages/contracts/test/**/*.test.ts"], environment: "node" } },
       { test: { name: "core", include: ["packages/core/test/**/*.test.ts"], environment: "node" } },
-      { test: { name: "api", include: ["apps/api/test/**/*.test.ts"], environment: "node" } },
+      // 読み込んだモジュールをワーカーの中で使い回す。差し替えたグローバルは、次のテストの前に戻す。
+      // モジュールを差し替えるテスト（vi.mock など）は今は無い。足すなら、フロントと同じく分けて打つ
+      { test: { name: "api", include: ["apps/api/test/**/*.test.ts"], environment: "node", isolate: false, unstubGlobals: true, unstubEnvs: true, restoreMocks: true } },
       { test: { name: "nd-runtime", include: ["apps/nd-runtime/test/**/*.test.ts"], exclude: ["apps/nd-runtime/test/**/*.integration.test.ts"], environment: "node" } },
       { plugins: webPlugins(), test: { name: "web", include: ["apps/web/test/**/*.test.tsx"], environment: "jsdom" } },
       // 描画をしないテストは、ファイルごとの DOM の準備を省き、読み込んだモジュールをワーカーの中で使い回す。
@@ -38,6 +40,7 @@ export default defineConfig({
           include: ["infra/test/**/*.test.ts"],
           // 合成の出力は大きいので、実行の終わりを待たず、テストのファイルの終わりに消す
           setupFiles: ["infra/test/temp-dir.setup.ts"],
+          isolate: false,
           environment: "node",
           testTimeout: 120_000,
           hookTimeout: 120_000,

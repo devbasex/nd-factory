@@ -121,25 +121,31 @@ describe("statusCommand", () => {
     expect(report["collector"]).toEqual({ state: "running", containers: snapshot.containers });
     expect(report["last_ok_at"]).toBe("2026-12-10T01:05:00.000Z");
     expect(report["paused"]).toBeNull();
+    await pauseCommand(dir, fakeIo({ home: root }).io, { nowMs: () => Date.parse("2026-12-10T02:00:00Z") });
+    const stopped = fakeIo({ home: root });
+    expect(await statusCommand(dir, { json: true }, stopped.io)).toBe(0);
+    const pausedReport = JSON.parse(stopped.out.join("\n")) as Record<string, unknown>;
+    expect(Object.keys(pausedReport)).toEqual(Object.keys(report));
+    expect(pausedReport["paused"]).toEqual({ paused_at: "2026-12-10T02:00:00.000Z" });
     expect(JSON.stringify(report)).not.toContain(TOKEN.split(".")[2]!);
   });
 
-  it("一時停止の間は「一時停止中」と止めた時刻を出す", async () => {
+  it("送信の一時停止の間は「送信の一時停止: しています」と止めた時刻を出す", async () => {
     await registered();
     await runAlive();
     await writeRuntimeStatus(dir, sampleSnapshot({ paused: true }));
     await pauseCommand(dir, fakeIo({ home: root }).io, { nowMs: () => Date.parse("2026-12-10T02:00:00Z") });
     const fake = fakeIo({ home: root });
     await statusCommand(dir, { json: false }, fake.io);
-    expect(fake.out.join("\n")).toContain("一時停止: 一時停止中（止めた時刻 2026-12-10T02:00:00.000Z）");
+    expect(fake.out.join("\n")).toContain("送信の一時停止: しています（止めた時刻 2026-12-10T02:00:00.000Z）");
   });
 
-  it("印が無くても再開の時刻の無い記録が残れば「一時停止中」と記録の止めた時刻を出す（run と同じ判定）", async () => {
+  it("印が無くても再開の時刻の無い記録が残れば「送信の一時停止: しています」と記録の止めた時刻を出す（run と同じ判定）", async () => {
     await registered();
     await updatePauseLog(dir, () => [{ paused_at: Date.parse("2026-12-10T02:00:00Z"), converted: [] }]);
     const fake = fakeIo({ home: root });
     await statusCommand(dir, { json: false }, fake.io);
-    expect(fake.out.join("\n")).toContain("一時停止: 一時停止中（止めた時刻 2026-12-10T02:00:00.000Z）");
+    expect(fake.out.join("\n")).toContain("送信の一時停止: しています（止めた時刻 2026-12-10T02:00:00.000Z）");
   });
 
   it("一時停止の記録を読めなければ、送るのを止めていることと記録のパスを出す", async () => {
@@ -147,7 +153,7 @@ describe("statusCommand", () => {
     await writeFile(join(dir, PAUSE_LOG_FILE), "{壊れた");
     const fake = fakeIo({ home: root });
     expect(await statusCommand(dir, { json: false }, fake.io)).toBe(0);
-    expect(fake.out.join("\n")).toContain(`一時停止の記録を読めないので、送るのを止めています: ${join(dir, PAUSE_LOG_FILE)}`);
+    expect(fake.out.join("\n")).toContain(`送信の一時停止の記録を読めないので、送るのを止めています: ${join(dir, PAUSE_LOG_FILE)}`);
   });
 
   it("register で「続けない」を選んだ状態では、会話を送らないことと直し方を出す", async () => {
@@ -299,13 +305,17 @@ describe("pauseCommand・resumeCommand", () => {
 
   it("2 回続けて打っても記録は 1 つ", async () => {
     const io = fakeIo({ home: root }).io;
-    await pauseCommand(dir, io, { nowMs: () => 1_000 });
-    await pauseCommand(dir, io, { nowMs: () => 2_000 });
+    const first = fakeIo({ home: root });
+    expect(await pauseCommand(dir, first.io, { nowMs: () => 1_000 })).toBe(0);
+    expect(first.out.join("\n")).toContain("送信の一時停止をしました");
+    const again = fakeIo({ home: root });
+    expect(await pauseCommand(dir, again.io, { nowMs: () => 2_000 })).toBe(0);
+    expect(again.out.join("\n")).toContain("すでに送信の一時停止をしています");
     expect(await readPauseLog(dir)).toEqual([{ paused_at: 1_000, converted: [] }]);
     await resumeCommand(dir, io, { nowMs: () => 3_000 });
     const second = fakeIo({ home: root });
     expect(await resumeCommand(dir, second.io, { nowMs: () => 4_000 })).toBe(0);
-    expect(second.out.join("\n")).toContain("一時停止していません");
+    expect(second.out.join("\n")).toContain("送信の一時停止をしていません");
     expect(await readPauseLog(dir)).toEqual([{ paused_at: 1_000, resumed_at: 3_000, converted: [] }]);
   });
 
@@ -314,9 +324,10 @@ describe("pauseCommand・resumeCommand", () => {
     await writeFile(join(dir, PAUSE_LOG_FILE), "{壊れた");
     const fake = fakeIo({ home: root });
     expect(await pauseCommand(dir, fake.io, { nowMs: () => 2_000 })).toBe(1);
+    expect(fake.err.join("\n")).toContain("送信の一時停止の記録を書けません");
     expect(await readFile(join(dir, PAUSE_LOG_FILE), "utf8")).toBe("{壊れた");
     expect(await resumeCommand(dir, fake.io, { nowMs: () => 3_000 })).toBe(0);
-    expect(fake.out.join("\n")).toContain("これまでに書かれてまだ送っていない会話は送りません");
+    expect(fake.out.join("\n")).toContain("送信の一時停止の記録が壊れていたので、これまでに書かれてまだ送っていない会話は送りません");
     expect(await readPauseLog(dir)).toEqual([{ paused_at: 0, resumed_at: 3_000, converted: [] }]);
   });
 
@@ -334,7 +345,7 @@ describe("pauseCommand・resumeCommand", () => {
     await writeFile(join(dir, PAUSE_LOG_LOCK), String(process.pid));
     const fake = fakeIo({ home: root });
     expect(await resumeCommand(dir, fake.io, { nowMs: () => 2_000, lockWaitMs: 60 })).toBe(1);
-    expect(fake.err.join("\n")).toContain("一時停止の記録を書けません");
+    expect(fake.err.join("\n")).toContain("送信の一時停止の記録を書けません");
     // 記録に書けなかったので、paused を消さない
     await expect(stat(join(dir, PAUSED_FILE))).resolves.toBeDefined();
     expect(await readPauseLog(dir)).toEqual([{ paused_at: 1_000, converted: [] }]);

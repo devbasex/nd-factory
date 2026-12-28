@@ -49,7 +49,7 @@ async function branchRules(config: GuardConfig, io: ReleaseIo): Promise<Rule[]> 
 }
 
 // 起点のブランチへ直に push でき、CI を通らない変更が入り得るなら投げる（#240 の決定。machine-security.md の「配布物の署名」）
-async function checkProtectedBranch(config: GuardConfig, io: ReleaseIo): Promise<void> {
+export async function checkProtectedBranch(config: GuardConfig, io: ReleaseIo): Promise<void> {
   const rules = await branchRules(config, io);
   const missing = REQUIRED_RULES.filter(
     (type) => !rules.some((rule) => rule.type === type && (type !== "required_status_checks" || (rule.parameters?.required_status_checks?.length ?? 0) > 0)),

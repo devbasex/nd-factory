@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import type { Settings } from "@nd-factory/contracts/settings";
+import type { App } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { expect } from "vitest";
 import { AppStack } from "../../lib/app-stack.ts";
-import { BASE_SETTINGS, TEST_ENV, resources, newApp, tempNdRuntimeBundle, tempWebDist } from "../support.ts";
+import { TEST_ENV, resources, newApp, tempNdRuntimeBundle, tempWebDist } from "../support.ts";
 
 // アプリのスタックのテスト（infra/test/app-stack/ の領域ごとのファイル）が共有する、合成とテンプレートを読む道具
 
@@ -21,18 +22,26 @@ export const LOGIN_DOMAIN = "acme-test-login";
 
 export type Built = { stack: AppStack; template: Template; missing: unknown[] };
 
+const builds = new Map<string, Built>();
+
+// 同じ設定の合成は、ワーカーの中で 1 回だけ行って使い回す（1 回に 1 秒ほどかかる）。返すスタックとテンプレートを書き換えない。
+// 資源を足して試すテストは、newAppStack で自分のスタックを作る
 export function build(s: Settings): Built {
+  const key = JSON.stringify(s);
+  const known = builds.get(key);
+  if (known) return known;
   const app = newApp();
-  const stack = new AppStack(app, "acme-test-app", { env: TEST_ENV, settings: s, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
+  const stack = newAppStack(s, app);
   const template = Template.fromStack(stack);
   // 合成が求めた context の値（lookup）。1 つでもあれば CLI が cdk.context.json を作る
   const missing = app.synth().manifest.missing ?? [];
-  return { stack, template, missing };
+  const built = { stack, template, missing };
+  builds.set(key, built);
+  return built;
 }
 
-export function buildLocal(s: Settings = BASE_SETTINGS, bundle: string = tempNdRuntimeBundle()): Built {
-  const stack = new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: s, webDistPath: tempWebDist(), ndRuntimeBundlePath: bundle });
-  return { stack, template: Template.fromStack(stack), missing: [] };
+export function newAppStack(settings: Settings, app: App = newApp(), ndRuntimeBundlePath: string = tempNdRuntimeBundle(), webDistPath: string = tempWebDist()): AppStack {
+  return new AppStack(app, "acme-test-app", { env: TEST_ENV, settings, webDistPath, ndRuntimeBundlePath });
 }
 
 export type FoundResource = { id: string; props: Record<string, unknown> };

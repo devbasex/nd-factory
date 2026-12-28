@@ -1,9 +1,10 @@
 import type { Settings } from "@nd-factory/contracts/settings";
 import { Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
-import { AppStack } from "../lib/app-stack.ts";
+import type { AppStack } from "../lib/app-stack.ts";
 import { WEB_MARK_CODE, WEB_REWRITE_CODE } from "../lib/web-rewrite.ts";
-import { BASE_SETTINGS, TEST_ENV, newApp, stackRuleViolations, tempNdRuntimeBundle, tempWebDist, withClientId } from "./support.ts";
+import { build as buildShared } from "./app-stack/support.ts";
+import { BASE_SETTINGS, stackRuleViolations, withClientId } from "./support.ts";
 
 // フロントの配信の資源（置き場・その方針・OAC・書き換えの関数・ディストリビューション）の今の形を固定する。
 // 構築の置き場を変えても、論理 ID・プロパティ・資源の間の参照が変わらないことを確かめる
@@ -19,9 +20,9 @@ type CfnResource = {
 type Built = { stack: AppStack; template: Record<string, unknown>; resources: Record<string, CfnResource> };
 
 function build(s: Settings): Built {
-  const stack = new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: s, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
-  const template = Template.fromStack(stack).toJSON() as Record<string, unknown>;
-  return { stack, template, resources: template.Resources as Record<string, CfnResource> };
+  const { stack, template } = buildShared(s);
+  const json = template.toJSON() as Record<string, unknown>;
+  return { stack, template: json, resources: json.Resources as Record<string, CfnResource> };
 }
 
 const WEB_TYPES = [
@@ -325,7 +326,7 @@ describe("AppStack のフロントの配信の資源（domain あり）", () => 
   });
 
   it("スタックの決まりの検査に当たらない", () => {
-    expect(stackRuleViolations(Template.fromStack(b.stack))).toEqual([]);
+    expect(stackRuleViolations(Template.fromJSON(b.template))).toEqual([]);
   });
 
   it("domain の無い設置には証明書・レコード・別名が無い", () => {

@@ -3,21 +3,13 @@ import { generateKeyPairSync, sign as signData } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { gunzipSync } from "node:zlib";
-import type { Settings } from "@nd-factory/contracts/settings";
-import type { App } from "aws-cdk-lib";
-import { Template } from "aws-cdk-lib/assertions";
+import { brotliDecompressSync } from "node:zlib";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { AppStack } from "../lib/app-stack.ts";
 import { bundleDeployGuard } from "../lib/pipeline-stack.ts";
 import { MAX_CHAIN_BYTES, mainChain, withinLimit } from "../lib/response-key-chain.ts";
 import { GUARD } from "./guard-support.ts";
-import { BASE_SETTINGS, newApp, PIPELINE_SETTINGS, resources, TEST_ENV, tempNdRuntimeBundle, tempWebDist, untaggedResources } from "./support.ts";
-
-function build(settings: Settings, app: App = newApp()) {
-  const stack = new AppStack(app, "acme-test-app", { env: TEST_ENV, settings, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
-  return { stack, template: Template.fromStack(stack) };
-}
+import { build, type Built } from "./app-stack/support.ts";
+import { BASE_SETTINGS, PIPELINE_SETTINGS, resources, untaggedResources } from "./support.ts";
 
 const DEPLOY_ROLE = { "Fn::Join": ["", ["arn:", { Ref: "AWS::Partition" }, ":iam::123456789012:role/acme-test-deploy-us-west-2"]] };
 const CALLER = { StringEquals: { "kms:CallerAccount": "123456789012" }, ArnEquals: { "aws:PrincipalArn": DEPLOY_ROLE } };
@@ -25,7 +17,7 @@ const CALLER = { StringEquals: { "kms:CallerAccount": "123456789012" }, ArnEqual
 type Statement = { Effect: string; Action: string | string[]; Principal?: unknown; Resource: unknown; Condition?: unknown };
 
 describe("応答の署名の鍵（反映のパイプラインがある設置）", () => {
-  let built: ReturnType<typeof build>;
+  let built: Built;
   beforeAll(() => {
     built = build(PIPELINE_SETTINGS);
   });
@@ -163,7 +155,7 @@ describe("反映のステージの、応答キーの証明", () => {
   let guard: string;
   beforeAll(() => {
     guard = join(mkdtempSync(join(tmpdir(), "nd-chain-bundle-")), "guard.mjs");
-    writeFileSync(guard, gunzipSync(Buffer.from(bundleDeployGuard(), "base64")));
+    writeFileSync(guard, brotliDecompressSync(Buffer.from(bundleDeployGuard(), "base64")));
   });
 
   type Over = { chain?: string; outputs?: boolean; previous?: boolean; parameter?: boolean; stack?: "missing" | "denied"; fail?: string; signWith?: keyof typeof keys; distribution?: keyof typeof keys };

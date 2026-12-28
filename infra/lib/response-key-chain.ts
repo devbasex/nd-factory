@@ -13,6 +13,10 @@ import { type AwsCli, assume, awsCli, awsJson, errorCode, guardConfigFrom, requi
 
 export const CHAIN_PARAMETER = "ResponseKeyChain";
 export const RELEASE_PARAMETER = "RuntimeRelease";
+// dev のチャンネルが指す Release Manifest の通し番号（release-manifest.ts）
+export const CHANNEL_PARAMETER = "ReleaseChannelDev";
+// Release Manifest の置き場（フロントの配信のバケット）の名前
+export const WEB_BUCKET_OUTPUT = "WebBucketName";
 export const DISTRIBUTION_KEY_OUTPUT = "DistributionKeyArn";
 // 前の世代の配布キー。世代を上げた設置だけが持つ
 export const PREVIOUS_DISTRIBUTION_KEY_OUTPUT = "PreviousDistributionKeyArn";
@@ -33,17 +37,21 @@ type SignatureParts = {
   derToRaw: (der: Uint8Array) => Uint8Array;
 };
 
-type StackState = { chain: string; release: string; distributionKey: string | undefined; previousDistributionKey: string | undefined; responseKey: string | undefined };
+type StackState = { chain: string; release: string; channel: string; webBucket: string | undefined; distributionKey: string | undefined; previousDistributionKey: string | undefined; responseKey: string | undefined };
 
-// 反映済みのアプリのスタックの、今の証明・配っている nd ランタイムのマニフェスト・2 つの鍵の ARN。読めなければ投げて反映を止める。今の証明が分からないまま
+// 反映済みのアプリのスタックの、今の証明・配っている nd ランタイムのマニフェスト・チャンネルの指し先・置き場・鍵の ARN。読めなければ投げて反映を止める。今の証明が分からないまま
 // 空で反映すると、署名を始めた設置のマシンが、すべて応答を受けなくなる
-export async function deployedState(config: GuardConfig, aws: AwsCli): Promise<StackState> {
-  const env = await assume(config, config.appArns.deployRole, "反映のロール", aws);
+export function deployedState(config: GuardConfig, aws: AwsCli): Promise<StackState> {
+  return stackState(config, config.appArns.deployRole, "反映のロール", aws);
+}
+
+export async function stackState(config: Pick<GuardConfig, "region" | "appStack">, roleArn: string, what: string, aws: AwsCli): Promise<StackState> {
+  const env = await assume(config, roleArn, what, aws);
   const args = ["cloudformation", "describe-stacks", "--stack-name", config.appStack, "--region", config.region];
   const result = await aws([...args, "--output", "json"], env);
   if (result.status !== 0) {
     if (errorCode(result.stderr) === "ValidationError" && /does not exist/.test(result.stderr)) {
-      return { chain: "", release: "", distributionKey: undefined, previousDistributionKey: undefined, responseKey: undefined };
+      return { chain: "", release: "", channel: "", webBucket: undefined, distributionKey: undefined, previousDistributionKey: undefined, responseKey: undefined };
     }
     throw new Error(`aws cloudformation describe-stacks に失敗した（${errorCode(result.stderr)}）`);
   }
@@ -60,6 +68,8 @@ export async function deployedState(config: GuardConfig, aws: AwsCli): Promise<S
   return {
     chain: parameter(CHAIN_PARAMETER),
     release: parameter(RELEASE_PARAMETER),
+    channel: parameter(CHANNEL_PARAMETER),
+    webBucket: output(WEB_BUCKET_OUTPUT),
     distributionKey: output(DISTRIBUTION_KEY_OUTPUT),
     previousDistributionKey: output(PREVIOUS_DISTRIBUTION_KEY_OUTPUT),
     responseKey: output(RESPONSE_KEY_OUTPUT),

@@ -16,6 +16,9 @@ covers:
   - "packages/contracts/src/server-diagnosis.ts"
   - "tools/checks/src/deploy-notice.ts"
   - "infra/**/pipeline-stack*.ts"
+  - "infra/lib/release-*.ts"
+  - "packages/contracts/src/release-*.ts"
+  - "packages/core/src/auth/release-manifest.ts"
 ---
 # 反映のパイプライン
 
@@ -34,6 +37,7 @@ covers:
 | 設置の段階 | `lib/confirmation-stage.ts` | 人の確定に限るか、商用の本番かを決める |
 | 確認のロール | `lib/check-role.ts` | オーガナイザーのセッションが、反映の結果とシークレットの鍵を確かめるためのロール |
 | 診断の関数 | `lib/diagnosis-function.ts`・`lib/diagnosis/` | 検証環境のサーバーの失敗と量を、決まった集計だけで返す（[設計](../server-diagnosis.md)） |
+| Release Manifest | `lib/release-claim.ts`・`release-draft.ts`・`release-manifest.ts`・`release-store.ts` | 準備が通し番号を取り、反映のステージが署名して置き場に置く（[Release Manifest を作る](#release-manifest-を作る)） |
 | 専用の bootstrap | `bin/app-bootstrap.ts`・`lib/app-bootstrap-template.ts`・`lib/bootstrap-collision.ts` | アプリの反映に使うロールを、この設置の資源だけに絞る |
 
 ## 流れ
@@ -41,9 +45,9 @@ covers:
 ```mermaid
 flowchart LR
   P["main への push"] --> S["取る"]
-  S --> R["準備<br/>NDF の契約の照合・フロントのビルド・合成・差分・要約値"]
+  S --> R["準備<br/>NDF の契約の照合・フロントのビルド・合成・差分・要約値・通し番号"]
   R --> G["直前の検査"]
-  G -->|通った| C["応答キーの証明<br/>nd ランタイムの配布物の署名"] --> D["反映"]
+  G -->|通った| C["応答キーの証明<br/>nd ランタイムの配布物の署名<br/>Release Manifest"] --> D["反映"]
   S -.->|置き場の設定があるとき| I["セッションのイメージ<br/>arm64 と x86_64 を組み立てて置く"] -.-> R
   D -.->|置き場の設定があるとき| O["置き場の<br/>古いイメージを消す"]
   G -->|外れた| X["止めて知らせる"]
@@ -101,6 +105,26 @@ flowchart LR
 | 利用者のテーブルを置き換えるか消す反映なら、置き換える前のテーブルに利用者の行が無いか | テーブルが置き換わると、反映は成功したまま利用者が全員いなくなる。どのテーブルを数えるかは [利用者とチーム](users-and-teams.md#反映の前の検査) にある |
 
 検査の後、反映の直前に、反映のステージが KMS の配布キーで応答キーを証明し、配布キーの世代が上がっていれば切り替えの宣言を積んで、アプリのスタックのパラメーターで渡す（[応答の署名を始める](machine-security.md#応答の署名を始める)・[配布キーを替える](machine-security.md#配布キーを替える)）。続けて、起点のブランチの保護を確かめてから nd ランタイムの配布物に署名する（[配布物の署名](machine-security.md#配布物の署名)）。検査と同じくパイプラインのスタックに埋め込むので、ブランチからは変えられない。
+
+### Release Manifest を作る
+
+部品の版をまとめた [Release Manifest](../release-channels.md#release-manifest) を、反映のたびに 1 つ作る。**まだどの PC にも渡さない**（[登録済みの PC を切り替える手順](../release-channels.md#登録済みの-pc-を切り替える手順) の段 2）。
+
+1. 準備が、合成の後に通し番号を取る。フロントの配信の置き場の `releases/claims/<通し番号>.json` を、同じ名前が無いときだけ書く。先に取られていたら、次の番号でやり直す
+2. 反映のステージが、起点のブランチの保護を確かめ、合成のテンプレートに書いた部品の版に、番号とコミットを足して配布キーで署名し、`releases/<通し番号>.jws` に置く。中身の要約値が前と同じ nd ランタイムは、前の版と SHA-256 を引き継ぐ
+3. dev のチャンネルの指し先（通し番号）を、アプリのスタックのパラメーター `ReleaseChannelDev` で渡す
+
+| 起きたこと | 扱い |
+| --- | --- |
+| 番号を取れない・署名できない・置けない | 警告を記録に残し、指し先を変えずに反映を続ける |
+| 今の指し先を読めない | 反映を止める。分からないまま反映すると、指し先が消える |
+| 反映が失敗した | CloudFormation がパラメーターを前の値へ戻す。取った番号は欠番になる |
+| 反映のステージだけをやり直した | 前の回が置いたものと中身が同じなら、それを使う |
+| 前の Release Manifest の署名が配布キーと合わない | 部品の版を引き継がずに作る。置き場を書き換えられても、別の SHA-256 に署名しない |
+
+見せる番号は、今の [バージョン](repository.md#バージョン) の年月日の形のままである。`accepts`（空）・`data`（1）・`floors`（`stable` は 0、`runtime` は 1）は、値を決める仕組みがまだ無いので、固定の初めの値を載せる。
+
+準備と反映の役割に許す置き場への書き込みは、「同じ名前が無いときだけの書き込み」だけにする。条件の無い書き込みは IAM が拒むので、作った Release Manifest と番号の印は書き換えられない。`releases/` のファイルは、[古い版のファイルを消す](app-stack.md#フロントの古い版のファイルを消す) 決まりから外す。消すと、最後の通し番号が分からなくなる。
 
 ### 専用の bootstrap の限り方
 

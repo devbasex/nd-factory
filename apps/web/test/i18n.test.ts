@@ -197,6 +197,31 @@ describe("待っている時間", () => {
   });
 });
 
+// 文言の出典は docs/nd-factory/session-pause.md の「言葉」。セッションの一時停止と見分ける
+describe("PC の送信の一時停止の文言（#3005）", () => {
+  const KEYS = ["local.notices.paused", "local.machines.state.paused", "local.machines.hiddenNote", "settings.machines.devContainers.notReportedHelp"] as const;
+
+  it("PC の状態は「送信を一時停止中」「Sending paused」と出す", () => {
+    expect(createTranslator("ja")("local.machines.state.paused")).toBe("送信を一時停止中");
+    expect(createTranslator("en")("local.machines.state.paused")).toBe("Sending paused");
+  });
+
+  it("PC の一時停止に触れる案内は、どちらの言語でも、止まっているのが送信だと書く", () => {
+    for (const key of KEYS) {
+      expect(createTranslator("ja")(key)).toContain("送信を一時停止中");
+      expect(createTranslator("en")(key)).toMatch(/sending (is |was )?paused/i);
+    }
+    expect(JSON.stringify(ja.settings.machines)).not.toMatch(/(?<!送信を)一時停止中/);
+    expect(JSON.stringify(en.settings.machines)).toContain("check that sending is not paused");
+  });
+
+  it("工程の一時停止を指す英語の文言は、送信と書かない", () => {
+    const text = JSON.stringify(en.local.rest);
+    for (const words of ["Pause the running steps", "Steps not paused yet: {{names}}", "Steps not paused, handoffs not updated"]) expect(text).toContain(words);
+    expect(text).not.toMatch(/sending/i);
+  });
+});
+
 describe("端末に残す言語（条件 81）", () => {
   const memory = () => {
     const values = new Map<string, string>();

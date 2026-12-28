@@ -1,7 +1,8 @@
 import { evaluatedFlag, type EvaluatedFlag } from "@nd-factory/contracts/feature-flags";
 import { createContext, useEffect, useState } from "react";
 import { z } from "zod";
-import { type ScreenDevice, STATE_TARGET } from "./device-view.ts";
+import { STATE_TARGET } from "./device-copies.ts";
+import type { ScreenDevice } from "./device-view.ts";
 import type { RouteClient } from "./operations.ts";
 
 // 自分に効くフィーチャートグル（#1750。docs/nd-factory/detail/saas-admin.md の「評価する所」）。API が評価した名前と真偽だけを受け取る。

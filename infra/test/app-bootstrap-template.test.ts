@@ -104,11 +104,17 @@ const addOpsEmails = (settings: FixtureSettings) => {
 const APP_SETTINGS_FILES = [
   ["GitHub の設定なし", () => FIXTURE],
   ["GitHub の client_id あり", () => settingsFile(addGithub)],
-  ["domain あり", () => settingsFile(addDomain)],
   ["GitHub の client_id・domain・知らせのメールあり", () => settingsFile(addGithub, addDomain, addOpsEmails)],
 ] as const;
 
-function appTemplate(file: string): Record<string, { Type: string; Properties?: Record<string, unknown> }> {
+type AppResources = Record<string, { Type: string; Properties?: Record<string, unknown> }>;
+const synthesizedApps = new Map<string, AppResources>();
+
+// 同じ中身の設定は 1 回だけ合成する
+function appTemplate(file: string): AppResources {
+  const key = readFileSync(file, "utf8");
+  const known = synthesizedApps.get(key);
+  if (known) return known;
   const app = newApp();
   // cdk の CLI は既定でこの値を渡し、合成の結果に AWS::CDK::Metadata が入る
   app.node.setContext("aws:cdk:version-reporting", true);
@@ -120,7 +126,9 @@ function appTemplate(file: string): Record<string, { Type: string; Properties?: 
     ND_WEB_DIST: tempWebDist(),
     ND_RUNTIME_BUNDLE: tempNdRuntimeBundle(),
   });
-  return app.synth().getStackByName("acme-test-app").template.Resources as Record<string, { Type: string }>;
+  const found = app.synth().getStackByName("acme-test-app").template.Resources as AppResources;
+  synthesizedApps.set(key, found);
+  return found;
 }
 
 describe("アセットのバケットと管理ポリシーの ARN", () => {

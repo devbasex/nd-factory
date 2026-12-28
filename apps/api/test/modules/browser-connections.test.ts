@@ -804,14 +804,18 @@ describe("切る", () => {
     expect(at.events()).toEqual([]);
   });
 
-  it.each(CUTS)("%s で両方の接続を切り、本人の操作の記録に理由を残す", async (_name, reason, cut) => {
+  it.each(CUTS)("%s で両方の接続を切り、本人の操作の記録に理由を残し、つなぎ直さない", async (_name, reason, cut) => {
     const at = await setup();
     const connection_id = await at.linked();
+    // フロントは、切られる前に読んだ値でもつなぎ直しを試せる
+    const item = await at.openItem(connection_id, { resume: true });
     await cut(at);
     expect([...at.relay.deleted].sort()).toEqual(BOTH);
     const last = at.records().find((row) => (row["browser"] as { event: string }).event === "disconnected");
     expect(last).toMatchObject({ pk: `USER#${OWNER}`, operation: "browser_connections.close", browser: { origins: [ORIGIN], reason } });
     expect(last?.["target_ids"]).toEqual(expect.arrayContaining([SES, connection_id]));
+    expect(await at.send(item)).toMatchObject({ ok: false });
+    expect(await at.deliver()).toEqual([]);
   });
 
   it("操作の記録を書けない定期ジョブからも、マシンのすべての接続を切る", async () => {
@@ -850,8 +854,8 @@ describe("期限", () => {
   it("フロントが延ばし続ける間は、15 分や 8 時間が過ぎても切れない", async () => {
     const at = await setup();
     const connection_id = await at.linked();
-    for (let minutes = 0; minutes < 24 * 60; minutes += 5) {
-      at.now.ms += 5 * 60_000;
+    for (let minutes = 0; minutes < 9 * 60; minutes += 14) {
+      at.now.ms += 14 * 60_000;
       await at.keepAlive();
       expect(await at.extend(connection_id)).toEqual({ ok: true, item: { connection_id, link_expires_at: new Date(at.now.ms + EDITOR_LINK_TTL_MS).toISOString(), developer_mode: false } });
     }
@@ -968,16 +972,6 @@ describe("自動のつなぎ直し（resume）", () => {
     expect(await at.shown(connection_id)).toMatchObject({ state: "closed", end_reason });
     expect(await at.status()).toMatchObject({ ended: { reason: end_reason } });
     expect(await at.open(connection_id, RESUME)).toEqual(closed);
-  });
-
-  it.each(CUTS)("%s の後は、つなぎ直さない", async (_name, _reason, cut) => {
-    const at = await setup();
-    const connection_id = await at.linked();
-    // フロントは、切られる前に読んだ値でも試せる
-    const item = await at.openItem(connection_id, RESUME);
-    await cut(at);
-    expect(await at.send(item)).toMatchObject({ ok: false });
-    expect(await at.deliver()).toEqual([]);
   });
 });
 
