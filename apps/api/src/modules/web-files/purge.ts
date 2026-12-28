@@ -1,5 +1,5 @@
-import { RELEASES_PREFIX } from "@nd-factory/contracts/release-files";
-import { SUPERSEDED_WEB_FILES_KEY, type SupersededWebFiles, supersededWebFilesSchema, WEB_FILE_RETENTION_DAYS, WEB_FILES_KEY, webFilesSchema } from "@nd-factory/contracts/web-files";
+import { RELEASES_PREFIX, STEPPING_STONE_KEY } from "@nd-factory/contracts/release-files";
+import { steppingStoneSchema, SUPERSEDED_WEB_FILES_KEY, type SupersededWebFiles, supersededWebFilesSchema, WEB_FILE_RETENTION_DAYS, WEB_FILES_KEY, webFilesSchema } from "@nd-factory/contracts/web-files";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Logger } from "@nd-factory/core/log";
 
@@ -23,7 +23,9 @@ export type WebFileStore = {
 export async function purgeWebFiles({ store, clock, log }: { store: WebFileStore; clock: Clock; log: Logger }): Promise<void> {
   const stored = await store.list();
   const known = supersededWebFilesSchema.parse((await store.readJson(SUPERSEDED_WEB_FILES_KEY)) ?? {});
-  const current = new Set([...webFilesSchema.parse(await store.readJson(WEB_FILES_KEY)).files, SUPERSEDED_WEB_FILES_KEY]);
+  // 踏み台の版は、置き換わっても残す。長く止まっていた PC が、これを通って今の版へ上がるためである
+  const steppingStone = steppingStoneSchema.nullable().parse(await store.readJson(STEPPING_STONE_KEY));
+  const current = new Set([...webFilesSchema.parse(await store.readJson(WEB_FILES_KEY)).files, SUPERSEDED_WEB_FILES_KEY, STEPPING_STONE_KEY, ...(steppingStone?.files ?? [])]);
   const nowMs = clock.epochMs();
   const superseded: SupersededWebFiles = {};
   const expired: string[] = [];
