@@ -151,4 +151,5 @@ export const RUNTIME_FEATURES = [
 export type RuntimeFeature =
   | (typeof RUNTIME_FEATURES)[number]
   | "github_check"
-  | "local_environment";
+  | "local_environment"
+  | "stopped_session_reading";

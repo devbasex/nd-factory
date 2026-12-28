@@ -1,4 +1,4 @@
-import { SESSION_NUMBER_ENTRIES_MAX, SESSION_PROJECT_REPOSITORIES_MAX, SESSION_PROJECT_SECRETS_MAX, type SessionDocumentPlace, type SessionNumbersOf, type SessionPluginsOf, type SessionProjectOf, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
+import { SESSION_NUMBER_ENTRIES_MAX, SESSION_PROJECT_REPOSITORIES_MAX, SESSION_PROJECT_SECRETS_MAX, type ReadableSessionsOf, type SessionDocumentPlace, type SessionNumbersOf, type SessionPluginsOf, type SessionProjectOf, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import { PLUGINS_MAX, RESERVED_PLUGIN_NAMES } from "@nd-factory/contracts/plugins";
 import type { SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import type { ProjectRow } from "@nd-factory/contracts/rows/projects";
@@ -30,9 +30,9 @@ export async function sessionDocumentPlaces(db: Db, { machineId, userId }: { rea
   return (await withSeatedProject(db, userId, rows)).map(({ row, project }) => ({ session_id: row.session_id, place: documentPlaceOf(webOrigin, row.team_id, project) }));
 }
 
-// 始めるか動いているセッションのうち、持ち主の席があり、プロジェクトがセッションを始めたときのチームのままのもの
+// 渡したセッションのうち、持ち主の席があり、プロジェクトがセッションを始めたときのチームのままのもの
 async function withSeatedProject(db: Db, userId: Id<"usr">, rows: readonly SessionContainerRow[]): Promise<{ readonly row: SessionContainerRow; readonly project: ProjectRow }[]> {
-  const seatless = await seatlessSessions(db, userId, rows);
+  const seatless = await seatlessOf(db, userId, rows);
   const projects = new Map(await Promise.all([...new Set(rows.map((row) => row.project_id))].map(async (id) => [id, (await loadProject(db, id))?.row] as const)));
   return rows.flatMap((row) => {
     const project = projects.get(row.project_id);
@@ -93,6 +93,22 @@ export async function sessionProjects(db: Db, { machineId, userId }: { readonly 
   );
 }
 
+// 削除の途中・移動済み・移す準備中でないもの
+const isKept = (row: SessionContainerRow): boolean => row.state !== "deleting" && row.state !== "moved" && row.moving_to === undefined;
+
+// 始めるか動いているセッションごとの、状態と端末の表示を読んでよい相手（stopped-session-reading.md の「読んでよい相手」）。同じマシン・同じプロジェクトで、
+// 同じ人が始めた、残っているセッションだけを載せる。始められなかったもの（failed）も載せる。番号の無いセッションは、指せないので載せない
+export async function readableSessions(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }): Promise<ReadableSessionsOf[]> {
+  const kept = (await withSeatedProject(db, userId, (await readContainers(db, machineId)).filter(isKept))).map(({ row }) => row);
+  const startedBy = (row: SessionContainerRow): string => row.started_by ?? userId;
+  return kept.filter(isActive).map((reader) => ({
+    session_id: reader.session_id,
+    sessions: kept.flatMap((row) =>
+      row.short_id === undefined || row.session_id === reader.session_id || row.project_id !== reader.project_id || startedBy(row) !== startedBy(reader) ? [] : [{ session_id: row.session_id, short_id: row.short_id }],
+    ),
+  }));
+}
+
 // 一覧の組。相談のセッションは持ち主だけのリポジトリなので、チームのセッションとは混ぜない
 const numberGroupOf = (row: SessionContainerRow): string => (row.consultation === undefined ? `team:${row.team_id}` : "consultation");
 
@@ -103,7 +119,7 @@ export async function sessionNumberLists(db: Db, { machineId, userId }: { readon
   const machines = (await readOwnerMachines(db, userId)).filter((m) => m.state !== "deleted");
   const all = (await Promise.all(machines.map((m) => readContainers(db, m.machine_id))))
     .flat()
-    .flatMap((row) => (row.short_id === undefined || row.state === "deleting" || row.state === "moved" || row.moving_to !== undefined ? [] : [{ row, shortId: row.short_id }]))
+    .flatMap((row) => (row.short_id === undefined || !isKept(row) ? [] : [{ row, shortId: row.short_id }]))
     .sort((a, b) => b.shortId - a.shortId);
   const own = all.filter(({ row }) => row.machine_id === machineId && isActive(row));
   const readsPause = machines.some((machine) => machine.machine_id === machineId && supportsFeature(machine, "pause"));

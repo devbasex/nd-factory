@@ -2,7 +2,7 @@ import { z } from "zod";
 import { cloudName } from "../../cloud-federation.ts";
 import { idOf } from "../../ids.ts";
 import { PLUGINS_MAX, pluginName, pluginPath } from "../../plugins.ts";
-import { branchName, sessionContainerState, sessionName, sessionNumber } from "../../rows/local.ts";
+import { branchName, SESSION_CONTAINERS_MAX, sessionContainerState, sessionName, sessionNumber } from "../../rows/local.ts";
 import { secretDescription, secretKind, secretName } from "../../rows/secrets.ts";
 import { commitSha, githubRepo } from "../../values.ts";
 
@@ -25,6 +25,12 @@ export const sessionNumbers = z.object({ short_id: sessionNumber, sessions: z.ar
 export type SessionNumbers = z.infer<typeof sessionNumbers>;
 export const sessionNumbersOf = z.object({ session_id: idOf("ses"), numbers: sessionNumbers });
 export type SessionNumbersOf = z.infer<typeof sessionNumbersOf>;
+
+// セッションごとの、会話が始まる前に止まったときに状態と端末の表示を読んでよい相手（docs/nd-factory/stopped-session-reading.md の「読んでよい相手」）。
+// 載っていない相手は、理由を分けずに「無い」と扱う
+export const readableSession = z.object({ session_id: idOf("ses"), short_id: sessionNumber });
+export const readableSessionsOf = z.object({ session_id: idOf("ses"), sessions: z.array(readableSession).max(SESSION_CONTAINERS_MAX) });
+export type ReadableSessionsOf = z.infer<typeof readableSessionsOf>;
 
 // セッションのコンテナの中の AI とスクリプトに伝える、プロジェクトの設定の写し（session-claude.md の「プロジェクトの設定の写し」）。秘密の値は入れない。
 // repositories は登録したリポジトリの全部で、主（primary）を先に置く。secrets と clouds は、このセッションに渡すと決めたものだけ。

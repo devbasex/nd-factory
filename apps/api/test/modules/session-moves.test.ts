@@ -23,7 +23,7 @@ const setup = ({ isOn = true, row = {}, logSink = () => {} }: { isOn?: boolean; 
   w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "session_move", on: isOn, updated_at: AT }));
   for (const machine of [MCH, MCH2, MCH3]) w.machine(machine, OWNER, { containers: "ready", runtime_features: ["session_move"] });
   w.machine(MEMBER_MCH, MEMBER, { containers: "ready", runtime_features: ["session_move"] });
-  w.session({ state: "stopped", generation: 4, short_id: 7, name: "ログインの改善", ...row });
+  w.session({ state: "stopped", generation: 4, short_id: 7, name: "ログインの改善", started_by: OWNER, ...row });
   const now = () => new Date(w.now.ms).toISOString();
   // machine の PC が、ほかの 2 台を宛先にして作ったコピー
   const copy = (machine: Id<"mch">, generation: number) =>
@@ -68,7 +68,7 @@ describe("移す先を選んだ再開", () => {
     const at = setup();
     expect(await at.move()).toEqual({ ok: true, item: { session_id: SES, state: "resuming" } });
     expect(at.rowOf(MCH)).toMatchObject({ state: "stopped", instruction: null, moving_to: MCH2 });
-    expect(at.rowOf(MCH2)).toMatchObject({ state: "resuming", moved_from: MCH, generation: 5, short_id: 7, name: "ログインの改善", project_id: PRJ, team_id: TEAM });
+    expect(at.rowOf(MCH2)).toMatchObject({ state: "resuming", moved_from: MCH, generation: 5, short_id: 7, name: "ログインの改善", started_by: OWNER, project_id: PRJ, team_id: TEAM });
     expect(await at.instructions(MCH2)).toMatchObject([{ session_id: SES, generation: 5, kind: "start", carry: true }]);
     expect(await at.instructions(MCH)).toEqual([]);
     const before = at.rowOf(MCH2);
