@@ -38,7 +38,7 @@ case "$*" in
   how=$(head -n 1 "${root}/launches"); sed -i 1d "${root}/launches"
   echo "$how" >> "${root}/log"
   echo '{"items":[{"name":"session","running":true,"session_id":"${TALK}"}]}' > "${root}/relay.json"
-  [ "$how" != exit ] || echo '{"items":[{"name":"session","running":false}]}' > "${root}/relay.json"
+  [ "$how" != exit ] || cat "${root}/ended.json" > "${root}/relay.json"
   [ "$how" != begin ] || echo '{"role":"organizer"}' > "${sessionFile(TALK)}" ;;
 esac
 `,
@@ -52,6 +52,7 @@ esac
   await writeFile(at("home/.claude.json"), "{}");
   await writeFile(at("screen"), "");
   await writeFile(at("relay.json"), '{"items":[]}');
+  await writeFile(at("ended.json"), '{"items":[{"name":"session","running":false,"reason":null}]}');
 });
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
@@ -85,10 +86,25 @@ describe("始まらない会話の起こし直し（#2802）", { timeout: RUN_TI
     expect(await start("exit", "begin")).toMatchObject({ code: 0, log: ["exit", "stop", "begin"] });
   });
 
+  it("登録済みのアカウントがすべて利用上限で中継が終わったら、中継が残した理由とリセットの時刻を失敗の理由に書く（#3223）", async () => {
+    // NDF 12.20.10 の ndf relay ls が返した文。中継が終わると端末も消えるので、端末の写しは空になる
+    const reason = "起動できる登録済みのアカウントがすべて利用上限に達している（main）。いちばん早いリセットは 12-30 14:30 UTC（main）。認証の無い会話を始めずに止めた。ログインし直す必要は無い。リセットの後に同じコマンドをもう一度実行する";
+    await writeFile(at("ended.json"), JSON.stringify({ items: [{ name: "session", running: false, reason }] }));
+    const { code, stdout, stderr } = await start("exit", "exit");
+    expect(code).toBe(14);
+    expect(stdout).toContain(`relaunched: Claude Code が会話の始まる前に終わりました: ${reason}\n`);
+    expect(stderr).toBe(`Claude Code が会話の始まる前に終わりました: ${reason}\n`);
+  });
+
+  it("中継が理由を残さずに終わったら、終わったことだけを書く", async () => {
+    expect((await start("exit", "exit")).stderr).toBe("Claude Code が会話の始まる前に終わりました\n");
+  });
+
   it("始まらなかった理由に、端末の表示の中身を書かない", async () => {
     await writeFile(at("screen"), "ops@example.com\n❯ 1. Yes\n  2. No\n");
     const { stdout, stderr } = await start("stuck", "stuck");
     expect(stderr).toContain("選ぶ答えを待っています");
+    expect(stderr).toContain("/work/.nd/screen.log にあります");
     expect(stdout + stderr).not.toContain("ops@example.com");
   });
 

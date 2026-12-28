@@ -108,6 +108,14 @@ function* splitInput(text: string): Generator<string> {
   }
 }
 
+type TerminalPlaceState = { readonly online: boolean; readonly container: Pick<ContainerRow, "state"> | null; readonly machine: Pick<MachineRow, "state" | "paused"> | null };
+
+/** 今のセッションとマシンの状態で、ターミナルを開けない理由。開けるなら null。container は、自分の PC のセッションでなければ null */
+export function terminalBlockOf({ online, container, machine }: TerminalPlaceState): Exclude<EditorBlock, "outside"> | "offline" | null {
+  if (!online) return "offline";
+  return container === null ? "others" : (editorBlockOf(container, machine) as Exclude<EditorBlock, "outside"> | null);
+}
+
 export type SessionTerminals = ReturnType<typeof createSessionTerminals>;
 
 export function createSessionTerminals(place: TerminalPlace, relay: TerminalRelay) {
@@ -213,15 +221,15 @@ export function createSessionTerminals(place: TerminalPlace, relay: TerminalRela
       watchers.add(notify);
       return () => void watchers.delete(notify);
     },
-    /** 今のセッションとマシンの状態を受け、開けるかを決める。container は、自分の PC のセッションでなければ null。開けるようになったら、開けなかったタブを開き直す */
-    check({ online, container, machine }: { readonly online: boolean; readonly container: Pick<ContainerRow, "state"> | null; readonly machine: Pick<MachineRow, "state" | "paused"> | null }) {
-      const unlinkable = container === null ? "others" : editorBlockOf(container, machine);
-      const next = online ? (unlinkable as TerminalBlock | null) : "offline";
+    /** 今のセッションとマシンの状態を受け、開けるかを決める。開けるようになったら、開けなかったタブを開き直す */
+    check(at: TerminalPlaceState) {
+      const next = terminalBlockOf(at);
       const isFreed = before !== null && next === null;
       const isChanged = before !== next;
       before = next;
       if (isChanged) publish();
-      relay.allow(unlinkable === null);
+      // つながらない間も、開ける状態のセッションの中継は使ってよいままにする
+      relay.allow(terminalBlockOf({ ...at, online: true }) === null);
       if (isFreed) for (const tab of tabs) if (tab.status.kind === "blocked") resume(tab);
     },
     /** タブを足し、その番号を返す。シェルは、端末の表示ができて start を呼んだときに開く。8 つあれば足さずに null を返す */

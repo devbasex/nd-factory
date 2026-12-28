@@ -11,7 +11,7 @@ import type { TerminalBlock, TerminalStatus } from "./terminal-tabs.ts";
 // ターミナルパネルに出す、開けない理由・つなぎ直し・シェルの終わりと、次にすること（docs/nd-factory/terminal-panel.md の「開けない理由」「切れたとき・閉じたとき」）
 
 /** 理由ごとの、出す文と次の操作。offline は、つながったら自動で開き直す */
-const BLOCKS: Readonly<Record<TerminalBlock, { readonly message: MessageKey; readonly next: EditorNext }>> = {
+export const TERMINAL_BLOCKS: Readonly<Record<TerminalBlock, { readonly message: MessageKey; readonly next: EditorNext }>> = {
   others: { message: "local.terminal.blocks.others", next: null },
   stopped: { message: "local.terminal.blocks.stopped", next: "resume" },
   offline: { message: "local.terminal.blocks.offline", next: null },
@@ -59,7 +59,7 @@ export function TerminalNotice({ status, block, isLimited, machine, resume, onRe
     );
   }
   if (block !== null) {
-    const { message, next } = BLOCKS[block];
+    const { message, next } = TERMINAL_BLOCKS[block];
     return (
       <div className="nd-terminal-notice" role="status" data-terminal-notice={block}>
         <p>{t(message)}</p>
@@ -67,7 +67,7 @@ export function TerminalNotice({ status, block, isLimited, machine, resume, onRe
       </div>
     );
   }
-  const note: MessageKey | null = status.kind === "reconnecting" ? "local.terminal.reconnecting" : status.kind === "opening" ? "local.terminal.opening" : isLimited ? BLOCKS.limit.message : null;
+  const note: MessageKey | null = status.kind === "reconnecting" ? "local.terminal.reconnecting" : status.kind === "opening" ? "local.terminal.opening" : isLimited ? TERMINAL_BLOCKS.limit.message : null;
   if (note === null) return null;
   return (
     <div className="nd-terminal-notice" role="status" data-terminal-notice={status.kind === "open" ? "limit" : status.kind}>

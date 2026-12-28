@@ -337,6 +337,45 @@ for (const colorScheme of ["light", "dark"] as const) {
   });
 }
 
+/** 会話の見出しの「⋯」から、「ターミナルに接続」のダイアログを開く */
+async function openConnect(page: Page): Promise<Locator> {
+  await page.locator(".nd-head-menu > button").click();
+  await page.getByRole("button", { name: "ターミナルに接続" }).click();
+  return page.getByRole("dialog", { name: "ターミナルに接続" });
+}
+
+for (const [name, viewport] of [["PC", { width: 1280, height: 800 }], ["スマートフォン", PHONE]] as const) {
+  test(`「⋯」の「ターミナルに接続」の先頭からターミナルパネルを開け、PC で打つコマンドも残る（${name}の幅）`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await openTalk(page);
+    const dialog = await openConnect(page);
+    await expect(dialog.getByRole("button").first()).toHaveText("ターミナルパネルで開く");
+    const [entry, shell] = [(await dialog.locator('[data-part="terminal-panel"]').boundingBox())!, (await dialog.locator('[data-part="terminal-shell"]').boundingBox())!];
+    expect(entry.y + entry.height).toBeLessThanOrEqual(shell.y);
+    await expect(dialog.locator("pre")).toHaveText([/^docker exec .* bash$/, /^docker exec .* tmux -L ndf-lanes attach -t session$/]);
+    expect(await dialog.evaluate((box) => box.scrollWidth <= box.clientWidth)).toBe(true);
+    if (process.env["TERMINAL_SHOTS"] !== undefined) await page.screenshot({ path: `${process.env["TERMINAL_SHOTS"]}/menu-${viewport.width}.png` });
+    await dialog.getByRole("button", { name: "ターミナルパネルで開く" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(rows(page)).toContainText("/work/web$");
+    await expect(input(page)).toBeFocused();
+  });
+}
+
+test("止まったセッションの「ターミナルに接続」は、ボタンの代わりに開けない理由を出す", async ({ page }) => {
+  await openTalk(page, { containerState: "stopped" });
+  const dialog = await openConnect(page);
+  await expect(dialog.locator('[data-part="terminal-panel"]')).toHaveText("セッションが止まっています。再開すると開けます");
+  await expect(dialog.locator("pre")).toHaveCount(2);
+});
+
+test("トグルが Off の間は、「ターミナルに接続」に PC で打つコマンドだけを出す", async ({ page }) => {
+  await openTalk(page, { on: false });
+  const dialog = await openConnect(page);
+  await expect(dialog.locator("pre")).toHaveCount(2);
+  await expect(dialog.getByRole("button", { name: "ターミナルパネルで開く" })).toHaveCount(0);
+});
+
 test("シェルが終わったら、同じタブで新しいシェルを開ける", async ({ page }) => {
   await openTalk(page);
   await openShell(page);

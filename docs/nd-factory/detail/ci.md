@@ -153,6 +153,7 @@ Renovate が上げない固定（例外）は、モックのビューアーの `
 | `synth` が Docker Hub に断られる | [配布物を束ねるときの扱い](machines.md#異常系) のとおり読み直す。秘密の渡らない実行（フォークと Dependabot の Pull Request）は、認証なしで読む |
 | 照合の語の秘密が空 | 失敗にする。何も探さずに通ったことに気づけない |
 | 新しい版で検査が落ちる | Renovate の Pull Request が開いたまま残る。ほかの Pull Request は前の版で検査する |
+| `checkout` で GitHub からの取得が途中で止まる | 転送が 30 秒止まったら git が切り、`actions/checkout` がやり直す（ワークフローの `env` の `GIT_HTTP_LOW_SPEED_LIMIT` と `GIT_HTTP_LOW_SPEED_TIME`）。切らないと 1 回の取得が 12 分続くことがあり、ジョブが時間の上限で打ち切られる |
 | 文書を HTML にできない・図を 1 枚でも描けない | 公開しない。Pages には前に公開した HTML が残る |
 
 ## 決めたことと理由

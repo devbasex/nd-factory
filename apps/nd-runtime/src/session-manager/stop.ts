@@ -4,6 +4,7 @@ import { exitCodeOf, interruptScript, isUp, sessionNames, stepsOut, stopScript }
 import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { InstructionQueue, Step } from "./queue.ts";
 import type { ContainerFiles } from "./container-files.ts";
+import type { Pauses } from "./pause.ts";
 
 // セッションを止める（docs/nd-factory/detail/session-restarts.md の「止める前の支度と強制」）
 
@@ -24,16 +25,18 @@ const leftOf = (stdout: string): StopLeft | null => {
 };
 
 /** 止める手順 */
-export function createStops(deps: ManagerDeps, { run, operate, mustOperate, inspectContainer }: SessionHost, { superseded }: InstructionQueue, { replaceScript }: ContainerFiles) {
+export function createStops(deps: ManagerDeps, { run, operate, mustOperate, inspectContainer }: SessionHost, { superseded }: InstructionQueue, { replaceScript }: ContainerFiles, { thaw }: Pauses) {
   const { machineId } = deps;
   // 支度をしている止める手順の、指示の世代とコンテナ。新しい世代の指示（取りやめか強制への切り替え）が来たら、打ち切りの印を置く
   const preparing = new Map<string, { readonly generation: number; readonly container: string }>();
 
   /**
    * 止める。動いていたコンテナを止める前の支度で済まなかったものを返す（強制と、動いていなかったときは null）。`step` を渡すと、支度の段階を知らせる。
-   * 支度の間に新しい世代の指示（取りやめか強制への切り替え）が来たら、手順に打ち切りの印を置き、コンテナを止めずに新しい指示に任せる
+   * 支度の間に新しい世代の指示（取りやめか強制への切り替え）が来たら、手順に打ち切りの印を置き、コンテナを止めずに新しい指示に任せる。
+   * 一時停止中なら先に戻す。戻せなければ、強制でも止めず、証明の入れ替えもやめずに投げる
    */
   const halt = async (i: SessionInstruction, step?: Step): Promise<StopLeft | null> => {
+    await thaw(i.session_id);
     deps.forgetCloudTokens(i.session_id);
     await deps.holdMissionToken?.(i.session_id);
     await deps.holdConnectorProof?.(i.session_id);

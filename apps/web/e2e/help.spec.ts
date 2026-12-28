@@ -254,3 +254,32 @@ test("360 px の幅で、長いチームの名前でもヘッダーの操作が�
   await entry(page).click();
   await expect(title(page)).toHaveText("ヘルプ");
 });
+
+test.describe("つながらないとき", () => {
+  test.use({ serviceWorkers: "allow" });
+
+  test("フロントのファイルを端末に保存した後は、一度も開いていない文書を含む目次のすべての文書を読め、本文の語での検索にも当たる", async ({ page, context }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize(PHONE);
+    await stubNetwork(page, { loginReady: true, finishLogin: false });
+    await page.goto("/");
+    // 設定の値は、フロントのファイルを保存し終えた Service Worker が書く。ヘルプはまだ開かない
+    await expect.poll(() => page.evaluate(async () => (await caches.match("/config.json")) !== undefined)).toBe(true);
+
+    await context.setOffline(true);
+    await page.goto("/help");
+    await expect(title(page)).toHaveText("ヘルプ");
+    const field = help(page).getByRole("searchbox", { name: "ヘルプを検索" });
+    for (const { id } of documents) {
+      await row(page, id).click();
+      const article = help(page).locator("article");
+      expect((await article.innerText()).length, id).toBeGreaterThan(200);
+      // 文書を直しても落ちないよう、語は今の本文から取る
+      const words = (await article.locator(":scope p").first().innerText()).replace(/\s+/g, " ").trim().slice(0, 40);
+      await help(page).getByRole("link", { name: "← 目次" }).click();
+      await field.fill(words);
+      await expect(row(page, id).locator("mark").first(), `${id}: ${words}`).toBeVisible();
+      await field.fill("");
+    }
+  });
+});

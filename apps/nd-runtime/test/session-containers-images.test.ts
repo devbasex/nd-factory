@@ -42,22 +42,21 @@ describe("イメージの用意の進み具合と、裏での用意（#691）", 
     const { runner, release, layer } = slowBuild(docker);
     const m = manager(docker, { docker: runner });
     const first: ImageProgress[] = [];
-    const started = m.authArgs(["login", "github"], true, "nd-auth-x", (p) => first.push(p));
+    const started = m.prepareLogin((p) => first.push(p));
     await layer;
     m.prepareImage();
     // ダイアログを開き直したように、別のログインが途中から待つ
     const later: ImageProgress[] = [];
-    let joined: Promise<string[] | null> = Promise.resolve(null);
+    let joined: Promise<void> = Promise.resolve();
     // 組み立てが終わる前に、今の段が渡るのを待つ
     await new Promise<void>((resolve) => {
-      joined = m.authArgs(["login", "codex"], true, "nd-auth-y", (p) => {
+      joined = m.prepareLogin((p) => {
         later.push(p);
         resolve();
       });
     });
     release();
-    expect(await started).toContain("github");
-    expect(await joined).toContain("codex");
+    await Promise.all([started, joined]);
     // 土台の 6 段と層の 8 段。土台の 2 段目に入ったら 1 段、層の 3 段目に入ったら土台の 6 段と層の 2 段が済んでいる
     expect(first).toEqual([
       { step: 0, total: 14 },
@@ -72,7 +71,7 @@ describe("イメージの用意の進み具合と、裏での用意（#691）", 
   it("組み立てに失敗したら、初回の準備の失敗と分かる形で投げる", async () => {
     const docker = fakeDocker();
     const runner: CommandRunner = async (args, opts) => (args[0] === "build" ? bad(1, "failed to solve") : await docker.runner(args, opts));
-    const error = await manager(docker, { docker: runner }).authArgs(["login", "github"], true).catch((e: unknown) => e);
+    const error = await manager(docker, { docker: runner }).prepareLogin(() => undefined).catch((e: unknown) => e);
     expect(isImageFailure(error)).toBe(true);
   });
 
@@ -154,7 +153,7 @@ describe("反映のパイプラインが置いたイメージを取る（#1263�
     const problems: string[] = [];
     const m = manager(docker, { docker: withRegistry(docker, bad(1, "toomanyrequests")), published, onProblem: (reason: string) => problems.push(reason) });
     const seen: ImageProgress[] = [];
-    expect(await m.authArgs(["status"], true, undefined, (p) => seen.push(p))).not.toBeNull();
+    await m.prepareLogin((p) => seen.push(p));
     // 取る間は段の数が分からない。組み立てに戻ってからは、取らないときと同じく土台の 6 段と層の 8 段を数える
     expect(seen).toEqual([
       { step: null, total: null },

@@ -123,6 +123,11 @@ export function fakeDocker() {
         if (fake.containers.has(name)) return bad(1, `Conflict. The container name "/${name}" is already in use`);
         fake.containers.set(name, { running: first === "run", labels, args: [...args], memory: Number(option("--memory")[0] ?? 0) });
       }
+      if (first === "pause" || first === "unpause") {
+        const found = fake.containers.get(second);
+        if (found?.running !== true || (found.paused === true) !== (first === "unpause")) return bad(1, `Error response from daemon: cannot ${first} ${second}`);
+        found.paused = first === "pause";
+      }
       if (first === "start" || first === "stop") (fake.containers.get(second) as Made).running = first === "start";
       if (first === "rm") fake.containers.delete(String(args.at(-1)));
       if (first === "ps") {

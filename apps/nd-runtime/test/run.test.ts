@@ -2691,6 +2691,8 @@ describe("runCommand: 会話の状態", () => {
     const sessionDocker: CommandRunner = async (args) => {
       if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
       if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+      // 認証の状態は読めなかったことにする（偽のサーバーは、その知らせを受けない）
+      if (args.at(-1) === "status") return { code: 1, stdout: "", stderr: "" };
       return { code: args[0] === "image" || args[0] === "run" || args[1] === "create" ? 0 : 1, stdout: "", stderr: "No such volume" };
     };
     h.server.ndfFeatures = [{ name: "features.digest", on: true }];

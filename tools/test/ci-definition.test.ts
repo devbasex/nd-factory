@@ -44,6 +44,7 @@ export type Workflow = {
   on?: unknown;
   permissions?: unknown;
   concurrency?: unknown;
+  env?: Record<string, unknown> | null;
   jobs?: Record<string, Job | null>;
 };
 
@@ -1262,6 +1263,19 @@ function shardSeconds(job: Job | null | undefined, globalTimeouts: { front: numb
   return seconds.reduce((sum, value) => sum + value, SHARD_START_SECONDS + PLAYWRIGHT_END_SECONDS);
 }
 
+describe("止まった git の取得を切る設定", () => {
+  const usesCheckout = (workflow: LoadedWorkflow) =>
+    Object.values(workflow.doc.jobs ?? {}).some((job) => (job?.steps ?? []).some((step) => String(step.uses).startsWith("actions/checkout@")));
+
+  it("checkout を使うどのワークフローも、転送が 30 秒止まったら切る", () => {
+    const targets = loadWorkflows(ROOT).filter(usesCheckout);
+    expect(targets.map((workflow) => workflow.path)).toContain(CI_PATH);
+    for (const workflow of targets) {
+      expect(workflow.doc.env, workflow.path).toMatchObject({ GIT_HTTP_LOW_SPEED_LIMIT: "1000", GIT_HTTP_LOW_SPEED_TIME: "30" });
+    }
+  });
+});
+
 describe("e2e のシャードの時間の上限（#1954）", () => {
   const shard = (workflow: LoadedWorkflow) => workflow.doc.jobs?.["e2e-shard"];
   const limitSeconds = Number(shard(loadWorkflowFile(ROOT, CI_PATH))?.["timeout-minutes"]) * 60;
@@ -1663,7 +1677,7 @@ describe("CI の定義", () => {
   });
 
   it.each<[string, [string | RegExp, string], string]>([
-    ["ワークフローの全体", ["permissions:\n", "env:\n  T: ${{ secrets.DOCKERHUB_TOKEN }}\npermissions:\n"], `${CI_PATH}#`],
+    ["ワークフローの全体", ["\nenv:\n", "\nenv:\n  T: ${{ secrets.DOCKERHUB_TOKEN }}\n"], `${CI_PATH}#`],
     ["synth のジョブの全体", ['      AWS_EC2_METADATA_DISABLED: "true"\n', "      T: ${{ secrets.DOCKERHUB_TOKEN }}\n"], `${CI_PATH}#jobs.synth`],
     ["npm ci の手順", ["      - run: npm ci\n", "      - run: npm ci\n        env:\n          T: ${{ secrets['DOCKERHUB_TOKEN'] }}\n"], `${CI_PATH}#jobs.check-static.npm ci`],
   ])("Docker Hub の秘密を%sに渡すと当たる", (_label, replacement, expected) => {
