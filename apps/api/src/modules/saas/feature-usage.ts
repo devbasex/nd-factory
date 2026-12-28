@@ -47,6 +47,8 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   "guide.beginner_mode": "recorded",
   // PC の中だけで済み、API に何も届かない
   self_diagnosis: "unmeasured",
+  // 使うのは、ほかの会話の文と同じ local_inputs.create。専用の操作が無い
+  pc_diagnosis_guide: "unmeasured",
 };
 
 // 使われ方が少なくて当たり前なので判定しない操作。読む操作（ページを開くと呼ばれ、使ったかを表さない）のほか、

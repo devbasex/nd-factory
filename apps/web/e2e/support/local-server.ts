@@ -98,6 +98,7 @@ export function machineRow(over: Row = {}): Row {
     input_images: true,
     input_cancel: false,
     editor_rename: false,
+    pc_diagnosis: true,
     runtime_update: { available_version: null, supported: true, auto: true, state: null },
     ...over,
   };

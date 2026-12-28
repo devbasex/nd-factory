@@ -45186,6 +45186,10 @@
 "type": "boolean"
 },
 
+"pc_diagnosis": {
+"type": "boolean"
+},
+
 "response_unverified_at": {
 "anyOf": [
 {
@@ -45824,6 +45828,7 @@
 "input_images",
 "input_cancel",
 "editor_rename",
+"pc_diagnosis",
 "response_unverified_at",
 "runtime_update",
 "node_switch_problem",

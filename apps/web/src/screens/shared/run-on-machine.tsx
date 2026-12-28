@@ -3,7 +3,7 @@ import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
-import { isResting } from "../local/machine-rest.ts";
+import { isCutOff } from "../local/machine-notices.ts";
 
 // 所有PC のターミナルで打つコマンドと、それをどの PC で打つか（#2504）。所有PC が 2 台以上あっても、打つ所を間違えないようにする
 
@@ -23,7 +23,7 @@ const OS_OF_STORAGE: Record<NonNullable<MachineRow["storage"]>["kind"], MachineO
 
 // マシンの行は OS を持たないので、PC が知らせたストレージの種類から決める。無ければ、macOS にしかないキーの置き場から決め、どちらでも分からなければ null。
 // storage は、前の版が端末に残した写しには無い
-function osOf({ storage, key_storage }: MachineRow): MachineOs | null {
+export function osOf({ storage, key_storage }: MachineRow): MachineOs | null {
   return (storage == null ? null : OS_OF_STORAGE[storage.kind]) ?? (key_storage === "secure_enclave" ? "macos" : null);
 }
 
@@ -36,7 +36,7 @@ export function RunOnMachine({ machine }: { machine: MachineRow }) {
       <p>
         {t("local.runOn.label")} <strong>{os === null ? machine.name : t("local.runOn.withOs", { machine: machine.name, os: t(OS_LABEL[os]) })}</strong>
       </p>
-      {machine.state === "offline" && !isResting(machine) ? <p role="note">{t("local.runOn.offline")}</p> : null}
+      {isCutOff(machine) ? <p role="note">{t("local.runOn.offline")}</p> : null}
     </div>
   );
 }
