@@ -28,6 +28,7 @@ import { AllowFailedContext } from "./frame-banner.tsx";
 import { FrameChoiceContext, ProjectsEntryContext } from "./frame-choice.ts";
 import { FrameSourceContext, useFrameData } from "./frame-data.ts";
 import { FrameFailed } from "./guarded-screen.tsx";
+import { GuideWording } from "./guide-wording.tsx";
 import { MovedRoute } from "./moved-route.tsx";
 import { useNoticePage } from "./notice-page.tsx";
 import { ProblemReport } from "./problem-report.tsx";
@@ -118,6 +119,7 @@ export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
     location,
   });
   return (
+    <GuideWording on={flags.get("guide.beginner_mode") === true}>
     <DeviceContext value={device}>
       <DeviceOpeningContext value={deviceOpening}>
         <DeviceProblemContext value={deviceProblem}>
@@ -166,5 +168,6 @@ export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
         </DeviceProblemContext>
       </DeviceOpeningContext>
     </DeviceContext>
+    </GuideWording>
   );
 }

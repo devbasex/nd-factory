@@ -1,7 +1,8 @@
 import { GUIDE_MODES, type GuideMode } from "@nd-factory/contracts/values";
-import { useContext, useMemo } from "react";
+import { useContext, useEffect, useMemo } from "react";
 import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { RouteClient, ScreenIo } from "../app/operations.ts";
+import { GuideModeContext } from "../app/settings-context.ts";
 import { useI18n } from "../i18n/context.ts";
 import { reasonKey } from "../i18n/translate.ts";
 import { SaveResult, useInstantSave } from "./shared/instant-save.tsx";
@@ -47,6 +48,9 @@ function Choice({ client, io, returnTo, read, row }: Props) {
     rejectedKey: (_status, reason) => (reason === "feature_disabled" ? "screens.me.guide.disabled" : reasonKey(reason)),
   });
   const shown = modeOf(save.shown(TARGET) ?? row);
+  // 選んだらフロントの文をすぐ替える。断られるか「元に戻す」を押せば、出す値と一緒に戻る
+  const { show } = useContext(GuideModeContext);
+  useEffect(() => show(shown), [show, shown]);
   const nameOf = (mode: GuideMode) => t(`screens.me.guide.names.${mode}`);
 
   const choose = (mode: GuideMode, origin: HTMLElement) =>

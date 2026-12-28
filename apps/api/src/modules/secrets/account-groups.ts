@@ -7,6 +7,7 @@ import { load } from "../projects/rows.ts";
 
 /** 本人のアカウントグループの行。2 つ目を足したことの無い人には無い */
 export const loadAccountGroups = (db: Db, userId: string) => load(db, accountGroupsCodec, accountGroupsKey({ user_id: userId }), "users");
+/** 本人が追加したアカウントグループ。初めのものは含まない */
 export const addedGroupsOf = async (db: Db, userId: string): Promise<readonly { readonly group_id: string }[]> => (await loadAccountGroups(db, userId))?.row.groups ?? [];
 
 type Usable = <T extends { readonly account_group?: string | undefined }>(held: readonly T[]) => { readonly own: T[]; readonly shared: T[] };

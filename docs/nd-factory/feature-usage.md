@@ -40,7 +40,7 @@
 | `terminal_panel` | `session_terminals.open` |
 | `local_environment` | `local_envs.open`。トグルは既定で Off なので、On にするまで `recent` になる |
 | `machine_detach` | `machine_detaches.create` |
-| `session_pause` | `session_containers.pause`。トグルは既定で Off なので、On にするまで `recent` になる |
+| `session_pause` | `session_containers.pause`（一時停止）。再開は、一時停止したものへの操作なので数えない |
 | `plugins` | `plugins.create`（足した）。切り替えと更新は、足したものへの操作なので数えない |
 | `problem_report` | `recorded`: 「問題を伝える」のダイアログから送った（`local_inputs.create`）。トグルは既定で Off なので、On にするまで `recent` になる |
 | `guide.safety_check` | `unmeasured`: カードは会話ログを読んで出すだけで、出しても API に何も送らない。別の道を選ぶのは検査が止めたときだけなので、その数は使われ方を表さない |
