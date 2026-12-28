@@ -281,3 +281,36 @@ test("退会の案は、ほかの変更の後に確定し、確定するとサ�
   await expect(page).toHaveURL(`${baseURL}/signed-out`, { timeout: 15_000 });
   expect(callsOf(w, "setting_plans.apply").map((item) => item["change"])).toEqual([INVITE, leave]);
 });
+
+for (const [name, viewport] of [["PC", { width: 1280, height: 800 }], ["phone", { width: 360, height: 780 }]] as const) {
+  test(`AI が出したシークレットを移す案は、本人が移す先を選ぶまで確定できず、選ぶと選んだ先へ移る（${name} の幅）`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const [B, C] = [id("acg", "fa01"), id("acg", "fa02")];
+    // サーバーの代わりに持つ、2 つの鍵の今のアカウントグループ
+    const held: Row = { [id("sec", "f411")]: B, [id("sec", "f412")]: B };
+    const [first, second] = Object.keys(held) as [string, string];
+    const state: State = { plans: [planOf(PLAN, [first, second].map((secret_id, n) => entry({ kind: "secret_move", secret_id }, { before: { name: `ACME_KEY_${n + 1}`, account_group: B } })))] };
+    const w = await open(page, state);
+    w.replies["account_groups.list"] = listOf([{ account_group: "default", name: "取引先 A" }, { account_group: B, name: "取引先 B" }, { account_group: C, name: "取引先 C" }]);
+    const applied = w.replies["setting_plans.apply"] as (item: Row) => unknown;
+    w.replies["setting_plans.apply"] = (item: Row) => {
+      const { secret_id, account_group } = item["change"] as { secret_id: string; account_group: string };
+      held[secret_id] = account_group;
+      return applied({ ...item, change: { kind: "secret_move", secret_id } });
+    };
+    await page.reload();
+    const row = (n: number) => card(page).getByRole("group", { name: `シークレット「ACME_KEY_${n}」のアカウントグループを変更` });
+    await expect(row(1)).toContainText("今のアカウントグループ: 取引先 B", { timeout: 15_000 });
+    await expect(row(1).getByLabel("変更後のアカウントグループ").locator("option")).toHaveText(["アカウントグループを選択", "取引先 A", "取引先 C", "どのグループでも使う"]);
+    await expect(card(page).getByRole("button", { name: "確定する（0 件）" })).toBeDisabled();
+    await sound(page);
+
+    await row(1).getByLabel("変更後のアカウントグループ").selectOption({ label: "取引先 C" });
+    await expect(card(page).getByRole("button", { name: "確定する（1 件）" })).toBeEnabled();
+    await row(2).getByLabel("変更後のアカウントグループ").selectOption({ label: "どのグループでも使う" });
+    expect(callsOf(w, "setting_plans.apply")).toEqual([]);
+    await card(page).getByRole("button", { name: "確定する（2 件）" }).click();
+    await expect(card(page)).toContainText("設定を変更しました");
+    expect(held).toEqual({ [first]: C, [second]: "any" });
+  });
+}

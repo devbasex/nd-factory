@@ -1,5 +1,6 @@
 // 設定の案（docs/nd-factory/detail/api.md の「設定の案」）の操作の形。ファイルの名前に plan を使わない。packages/contracts で名前に plan を含むファイルは、料金プランの値とみなされる（.dependency-cruiser.cjs の PLAN_VALUE_FILES）
 import { z } from "zod";
+import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
@@ -85,7 +86,9 @@ export const SETTING_PLAN_OPERATIONS = [
     sameTarget: ["plan_id", "index"],
     // 変更の種類ごとに呼ぶ操作（projects.create・secret_transfers.create・ndf_setting_changes.create・repositories.add・shared_document_places.update など）の理由。もう確定した・案の後に値が変わった・種類か対象が案と違うときは state_mismatch
     reasons: [
-      ...(["primary_repository_missing", "primary_repository_taken", "repository_not_allowed", "repository_already_added", "repository_is_work", "repository_is_document_place", "runtime_outdated", "repo_not_in_project", "team_not_enabled", "project_transfer_in_progress", "ndf_setting_not_allowed", "ndf_setting_invalid", "ndf_setting_changed", "ndf_setting_not_read", "repository_not_private", "repository_in_project", "team_solo", "team_not_solo", "work_repository_exists", "sessions_not_stopped", "organizers_not_ended", "team_has_projects", "last_owner", "last_saas_owner", "too_many_teams", "login_delete_in_progress"] as const).map((code) => ({ code, status: 409, when: "always" }) as const),
+      ...(["primary_repository_missing", "primary_repository_taken", "repository_not_allowed", "repository_already_added", "repository_is_work", "repository_is_document_place", "runtime_outdated", "repo_not_in_project", "team_not_enabled", "project_transfer_in_progress", "ndf_setting_not_allowed", "ndf_setting_invalid", "ndf_setting_changed", "ndf_setting_not_read", "repository_not_private", "repository_in_project", "team_solo", "team_not_solo", "work_repository_exists", "sessions_not_stopped", "organizers_not_ended", "team_has_projects", "last_owner", "last_saas_owner", "too_many_teams", "login_delete_in_progress", "name_taken"] as const).map((code) => ({ code, status: 409, when: "always" }) as const),
+      // シークレットを移すときに、トグル account_groups が Off
+      FEATURE_DISABLED,
       { code: "not_copyable", status: 400, when: "always" },
       { code: "description_required", status: 400, when: "always" },
       { code: "description_looks_secret", status: 400, when: "always" },

@@ -175,7 +175,8 @@ export const SECRET_OPERATIONS = [
     item: itemWith(UPDATE_FIELDS, { secret_id: idOf("sec"), version }),
     sameTarget: ["secret_id"],
     result: okItem(secretItem),
-    reasons: [{ code: "value_required", status: 400, when: "always" }, { code: "name_taken", status: 409, when: "always" }, ...WRITE_REASONS],
+    // account_group_plan_required は、ミッションのセッションの AI が、自分のセッションのものでないアカウントグループへ直に移そうとしたとき。設定の案（secret_move）にする
+    reasons: [{ code: "value_required", status: 400, when: "always" }, { code: "name_taken", status: 409, when: "always" }, { code: "account_group_plan_required", status: 403, when: "always" }, ...WRITE_REASONS],
     examples: { normal: [one({ ...SECRETS[0]!, delivery: "ask", version: 2 })], edge: [] },
   }),
   human("secrets.delete", ["F44"], "secrets.list", AUDITED, {

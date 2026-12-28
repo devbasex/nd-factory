@@ -272,6 +272,7 @@
         "apps/web/src/screens/mission/mission-start.tsx",
         "apps/web/src/screens/mission/material*",
         "apps/web/src/screens/work/**",
+        "apps/web/src/screens/local/secret-move-field.tsx",
         "apps/web/src/screens/local/setting-plans.tsx"
       ]
     },

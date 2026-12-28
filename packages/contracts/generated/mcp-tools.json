@@ -33275,6 +33275,25 @@
 "properties": {
 "kind": {
 "type": "string",
+"const": "secret_move"
+},
+"secret_id": {
+"type": "string",
+"pattern": "^sec_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+}
+},
+"required": [
+"kind",
+"secret_id"
+],
+"additionalProperties": false
+},
+
+{
+"type": "object",
+"properties": {
+"kind": {
+"type": "string",
 "const": "secret_transfer"
 },
 "machine_id": {
@@ -33780,6 +33799,22 @@
 "minimum": 0,
 "maximum": 23
 }
+},
+"account_group": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^acg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "string",
+"const": "default"
+},
+{
+"type": "string",
+"const": "any"
+}
+]
 },
 "unsaved": {
 "anyOf": [
