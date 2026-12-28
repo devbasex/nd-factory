@@ -1,14 +1,16 @@
 import { readFile } from "node:fs/promises";
 import missionScenarioFiles from "@nd-factory/contracts/generated/mission-scenario-files.json" with { type: "json" };
 import { APPROVAL_EVIDENCE_MODE, type ApprovalEvidence, approvalEvidenceFile } from "@nd-factory/contracts/approval-evidence";
-import type { SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
+import type { SessionPlugin, SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
+import { PLUGIN_BYTES_MAX } from "@nd-factory/contracts/plugins";
 import type { BundledFile, PlacedFile } from "@nd-factory/contracts/runtime-channel/session-containers";
 import type { CommandResult } from "../command.ts";
 import { onboardingDefinitions } from "../onboarding-command.ts";
-import { IMAGE_RUNTIME, SCRIPT, SHORT_MS } from "../session-containers.ts";
+import { IMAGE_RUNTIME, LONG_MS, SCRIPT, SHORT_MS } from "../session-containers.ts";
 import { SESSION_LANGUAGE_FILE } from "../session-language.ts";
 import { approvalFileCommand, fileCommand, scriptCommand, TMUX_CONF } from "../session-manager/container-files.ts";
 import { CLI_UPDATE_MS, CLIS_SCRIPT } from "../session-manager/container-tools.ts";
+import { pluginMark } from "../session-manager/placed-plugins.ts";
 import { DOCKER_PROBLEM_FILE, ONBOARDING_FILE } from "../session-manager/missions.ts";
 import { OLD_MANAGED_SETTINGS_FILE, PROJECT_IMAGE_FILE } from "../session-manager/start.ts";
 import { SESSION_NUMBERS_FILE } from "../session-numbers.ts";
@@ -80,9 +82,18 @@ export async function placeBundle(deps: DockerOperationDeps, sessionId: string, 
 }
 export const updateClis = async (deps: DockerOperationDeps, sessionId: string, clis: readonly string[]): Promise<CommandResult> => await execIn(deps, sessionId, ROOT, ["bash", CLIS_SCRIPT, ...clis], "", CLI_UPDATE_MS);
 
+/** プラグインの置き場を `plugins` にそろえる。取得はせず、消すだけ（session.sh の `plugins-keep`） */
+const keepPlugins = async (deps: ExecDeps, sessionId: string, plugins: readonly SessionPlugin[] | "all" | "none"): Promise<CommandResult> =>
+  await execIn(deps, sessionId, ROOT, [...SCRIPT, "plugins-keep"], JSON.stringify(typeof plugins === "string" ? plugins : Object.fromEntries(plugins.map((plugin) => [plugin.name, pluginMark(plugin)]))));
+/** 取得したプラグイン 1 つを置く（session.sh の `plugin-place`）。中身が選んだ SHA のものかは、手順が確かめる */
+const placePlugin = async (deps: ExecDeps, sessionId: string, plugin: SessionPlugin, pack: string): Promise<CommandResult> =>
+  await execIn(deps, sessionId, ROOT, [...SCRIPT, "plugin-place", plugin.name, plugin.path, plugin.commit_sha, pluginMark(plugin), String(PLUGIN_BYTES_MAX)], pack, LONG_MS);
+
 export const FILE_OPERATIONS = {
   session_file_place: async (deps, { session_id, file, text }) => await settled(async () => await placeFile(deps, session_id, PLACED_FILES[file], text)),
   session_bundle_place: async (deps, { session_id, bundle }) => await settled(async () => await placeBundle(deps, session_id, bundle)),
+  session_plugins_keep: async (deps, { session_id, plugins }) => await settled(async () => await keepPlugins(deps, session_id, plugins)),
+  session_plugin_place: async (deps, { session_id, plugin, pack }) => await settled(async () => await placePlugin(deps, session_id, plugin, pack)),
   session_documents_place: async (deps, { session_id, place }) => await settled(async () => await placeSharedDocuments(deps, session_id, place)),
   session_clis_update: async (deps, { session_id, clis }) => await settled(async () => await updateClis(deps, session_id, clis)),
 } satisfies Partial<AreaOperations<"session_containers">>;

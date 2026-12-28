@@ -46,5 +46,7 @@ export const sessionProjectOf = z.object({ session_id: idOf("ses"), project: ses
 export type SessionProjectOf = z.infer<typeof sessionProjectOf>;
 
 // セッションの Claude Code に渡すプラグインと Skill の一覧（docs/nd-factory/plugins.md の「1 つを置くまで」）。中身は入れず、nd ランタイムが repository の commit_sha から取る
-export const sessionPluginsOf = z.object({ session_id: idOf("ses"), plugins: z.array(z.object({ name: pluginName, repository: githubRepo, path: pluginPath, commit_sha: commitSha })).max(PLUGINS_MAX) });
+export const sessionPlugin = z.object({ name: pluginName, repository: githubRepo, path: pluginPath, commit_sha: commitSha });
+export type SessionPlugin = z.infer<typeof sessionPlugin>;
+export const sessionPluginsOf = z.object({ session_id: idOf("ses"), plugins: z.array(sessionPlugin).max(PLUGINS_MAX) });
 export type SessionPluginsOf = z.infer<typeof sessionPluginsOf>;

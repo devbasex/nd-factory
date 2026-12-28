@@ -1,5 +1,6 @@
 import type { ApprovalEvidence } from "@nd-factory/contracts/approval-evidence";
-import type { CloudTokens, HeartbeatContainers, SessionDocumentPlace, SessionInstruction, SessionNumbersOf, SessionProjectOf, SessionReport, SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
+import type { AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
+import type { CloudTokens, HeartbeatContainers, SessionDocumentPlace, SessionInstruction, SessionNumbersOf, SessionPluginsOf, SessionProjectOf, SessionReport, SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import { issueUrl, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep } from "@nd-factory/contracts/rows/local";
 import type { DockerOperation, SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import { redact } from "@nd-factory/core/redact";
@@ -124,6 +125,8 @@ export type SessionManagerDeps = {
   containersAllowed?: () => boolean;
   /** ミッションのセッションにミッションシナリオを置くか（フィーチャートグル mission_scenarios）。始めるたびに引く。省くと置かない */
   usesMissionScenarios?: () => boolean;
+  /** 本人が入れたプラグインを置くか（フィーチャートグル plugins）。始めるたびと、一覧を受けるたびに引く。省くと置かない */
+  usesPlugins?: () => boolean;
   /** ミッションの証明で呼ぶ API の origin。フィーチャートグル mission_token が Off なら null で、証明の置き場を作らない。省くと null */
   missionApi?: () => string | null;
   /** ミッションの証明を頼むのをやめ、置いた証明を消す。始めるか止める前に呼ぶ */
@@ -252,6 +255,16 @@ export type SessionManager = {
    * 始めるセッションには、覚えた写しを、リポジトリを取得する前に置く。失敗したら次に呼ばれたときに試し直す
    */
   placeSessionProjects(projects: readonly SessionProjectOf[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
+  /**
+   * 本人が入れたプラグインと Skill の一覧を受け取って覚え、動いているセッションのコンテナに置く（docs/nd-factory/plugins.md の「1 つを置くまで」）。
+   * `lists` に無いセッションからは消す。`lists` が undefined（読めなかった回）なら、前に置いたものを残す。フィーチャートグルが Off なら、置き場ごと消す。
+   * 前に置いたものから変わったときだけ裏で打ち、取得できなかったものは時間を空けて試し直す
+   */
+  placeSessionPlugins(lists: readonly SessionPluginsOf[] | undefined, sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
+  /** セッションに置いてあるプラグインのうち、まだ報告していないもの（ハートビートの placed_plugins） */
+  placedPlugins(): AuditPlacedPlugins;
+  /** サーバーが受けた報告を、済んだと覚える */
+  placedPluginsSent(sent: AuditPlacedPlugins): void;
   /**
    * 後から渡したシークレットを、動いているセッションのコンテナの置き場へ入れ替えて置く（docs/nd-factory/detail/secrets.md の「届ける道」）。
    * 今の組のすべてを受け取り、伏せる値に足してから置き、置けたら知らせ secrets_placed を送る。そのセッションの指示の処理の後に順に打つ。

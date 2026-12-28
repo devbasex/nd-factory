@@ -159,17 +159,17 @@ describe("始める・停止・再開・削除", () => {
     const inputs: string[] = [];
     const m = manager(docker, {
       docker: (async (args, opts) => {
-        if (args.includes("--user") && args[0] === "exec" && !args.includes("/opt/nd-session/language.json") && !args.includes("/opt/nd-session/project-image.json")) inputs.push(opts?.input ?? "");
+        if (args.includes("--user") && args[0] === "exec" && !args.includes("/opt/nd-session/language.json") && !args.includes("/opt/nd-session/project-image.json") && !args.includes("plugins-keep")) inputs.push(opts?.input ?? "");
         return await docker.runner(args, opts);
       }) satisfies CommandRunner,
     });
-    const order = () => docker.calls.flatMap((c) => (c[0] !== "exec" ? [] : c.includes("/etc/tmux.conf") ? ["tmux.conf"] : c.includes("/opt/nd-session/nd-runtime.mjs") ? ["nd-runtime"] : c.includes("/opt/nd-session/language.json") ? ["language"] : c.includes("/opt/nd-session/project-image.json") ? ["project-image"] : c.includes("/opt/nd-session/clis.sh") ? ["clis"] : c.includes("--user") ? ["replace"] : c.includes("update-ndf") ? ["update-ndf"] : c.includes("start") ? ["start"] : []));
+    const order = () => docker.calls.flatMap((c) => (c[0] !== "exec" ? [] : c.includes("/etc/tmux.conf") ? ["tmux.conf"] : c.includes("plugins-keep") ? ["plugins"] : c.includes("/opt/nd-session/nd-runtime.mjs") ? ["nd-runtime"] : c.includes("/opt/nd-session/language.json") ? ["language"] : c.includes("/opt/nd-session/project-image.json") ? ["project-image"] : c.includes("/opt/nd-session/clis.sh") ? ["clis"] : c.includes("--user") ? ["replace"] : c.includes("update-ndf") ? ["update-ndf"] : c.includes("start") ? ["start"] : []));
     await process(m, instruction());
-    expect(order()).toEqual(["tmux.conf", "nd-runtime", "clis", "clis", "replace", "update-ndf", "language", "project-image", "start"]);
+    expect(order()).toEqual(["tmux.conf", "nd-runtime", "clis", "clis", "replace", "update-ndf", "language", "project-image", "plugins", "start"]);
     await process(m, instruction({ kind: "stop", generation: 2 }));
     docker.calls.length = 0;
     await process(m, instruction({ generation: 3 }));
-    expect(order()).toEqual(["tmux.conf", "nd-runtime", "clis", "clis", "replace", "update-ndf", "language", "project-image", "start"]);
+    expect(order()).toEqual(["tmux.conf", "nd-runtime", "clis", "clis", "replace", "update-ndf", "language", "project-image", "plugins", "start"]);
     const [tmuxConf, script, clis] = await Promise.all(["tmux.conf", "session.sh", "clis.sh"].map(async (name) => await readFile(new URL(`../session/${name}`, import.meta.url), "utf8")));
     // 途中の 1 つは停止の前の分。前の版の手順で始めたコンテナも、今の版の手順で区切る（#865）。AI の CLI は、今の版の手順を置いてから root で打つ
     expect(inputs).toEqual([tmuxConf, "// runtime", clis, "", script, script, tmuxConf, "// runtime", clis, "", script]);

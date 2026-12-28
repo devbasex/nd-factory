@@ -10,6 +10,7 @@ import type { ContainerFiles } from "./container-files.ts";
 import type { Hooks } from "./hooks.ts";
 import type { PlacedLists } from "./placed-lists.ts";
 import type { PlacedProjects } from "./placed-projects.ts";
+import type { PlacedPlugins } from "./placed-plugins.ts";
 import type { Sidecars } from "./sidecar.ts";
 import type { SecretPlacer } from "./secrets.ts";
 import type { TokenPlacer } from "./tokens.ts";
@@ -44,6 +45,7 @@ export type StartParts = {
   readonly containers: Containers;
   readonly placedLists: PlacedLists;
   readonly placedProjects: PlacedProjects;
+  readonly placedPlugins: PlacedPlugins;
   readonly materials: Materials;
   readonly sidecars: Sidecars;
   readonly secrets: SecretPlacer;
@@ -98,6 +100,8 @@ function createStartStages(deps: ManagerDeps, parts: StartParts) {
     if (missionBranchOf(i) !== null) await parts.missions.placeMission(i, dockerProblem);
     // 会話の案内が、共通のイメージで始めた理由を読む。用意できれば前に置いたものを消す。置けなくても始める
     if (!(await placeFile(i.session_id, "project_image", chosen.problem === undefined ? "" : JSON.stringify(chosen.problem))) && signal?.aborted !== true) deps.onProblem("project_image_not_noted");
+    // Claude Code の起動の引数は、置き場があるときだけ付く。取得できないものがあっても、待ちすぎずに始める
+    await parts.placedPlugins.placeForStart(i.session_id);
   };
 
   /** 始まった知らせ */

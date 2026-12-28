@@ -5,7 +5,7 @@
 claude)
   entry=$2
   shift 2
-  args=("$@") head=$guide_head theme='' folder='' talk='' mode_at='' tools=''
+  args=("$@") head=$guide_head theme='' folder='' talk='' with_butler='' mode_at='' tools=''
   for ((i = 0; i + 1 < $#; i++)); do
     case "${args[i]}" in
     --permission-mode) mode_at=$((i + 1)) ;;
@@ -31,6 +31,7 @@ claude)
       break
     fi
     if [[ "${args[i + 1]}" = *"$butler_head"* ]]; then
+      with_butler=yes
       args[i + 1]=$(session_guide '' '' "$butler")$'\n'$butler_guide
     else
       args[i + 1]=$(session_guide "$theme" "$folder")
@@ -39,6 +40,8 @@ claude)
   if [ -n "$talk" ] && settings=$(jq -ce '{language: .claude}' "$language" 2> /dev/null); then args=(--settings "$settings" "${args[@]}"); fi
   # ミッションのセッションの会話にだけ、設定の手順書を渡す。起動の引数（start）に書くと、中継が古い引数を使い回すので、ここで付ける
   if [ -n "$talk" ] && [ -s "$mission" ] && [ -d "$scenarios" ]; then args=(--plugin-dir "$scenarios" "${args[@]}"); fi
+  # 本人が入れたプラグインは、人が会話する Claude Code にだけ渡す。バトラーと、会話の案内を持たない ndf run のワーカーには渡さない（plugins.md の「承認で決めること」の 3）
+  if [ -n "$talk" ] && [ -z "$with_butler" ] && [ -d "$plugins" ]; then args=(--plugin-dir "$plugins" "${args[@]}"); fi
   # Bash の道具が起こす bash に、後から渡したシークレットも読ませる。利用者の処理が自分の BASH_ENV を渡したら、それを使う
   if [ -z "${BASH_ENV-}" ] && [ -r "$secrets_loader" ]; then export BASH_ENV=$secrets_loader; fi
   exec -a "$entry" "$claude_real" "${args[@]}"
