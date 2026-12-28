@@ -18,7 +18,10 @@
         "reviewSkipped": "設計のレビューはスキップされました",
         "unverified": "未確認のことが {{count}} 件あります",
         "risks": "未検証のリスクが {{count}} 件あります",
-        "rollback": "元に戻すには約 {{minutes}} 分かかります"
+        "rollback": "元に戻すには約 {{minutes}} 分かかります",
+        "purpose": "何のために: {{purpose}}",
+        "unchanged": "変更しないこと: {{text}}",
+        "decision": "あわせて決めること: {{decide}} → 推す案: {{recommendation}}（理由: {{reason}}）"
       },
       "documents": {
         "title": "読む資料",
@@ -56,7 +59,7 @@
         "requirementApprove": "この受け入れ条件で作り始めます",
         "requirementReject": "理由を入力して却下します。受け入れ条件が直されたら、もう一度承認を求められます",
         "designApprove": "実装が始まります",
-        "designReject": "理由を入力して却下します。設計が直されたら、もう一度承認を求められます",
+        "designReject": "直す所を入力します。設計が直されたら、もう一度承認を求められます",
         "mergeApprove": "main へマージされ、本番へ反映され得ます",
         "mergeReject": "理由を入力して却下します。マージはされません",
         "releaseApprove": "このバージョンが公開されます",

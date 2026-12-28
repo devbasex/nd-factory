@@ -43,11 +43,11 @@ async function cacheApprovals(page: Page, ids: readonly string[]) {
   }
 }
 
-// 開いた承認の詳細で、理由を書いて却下
+// 開いた設計の承認の詳細で、直す所を書いて変更要求（#2697）
 async function requestChanges(page: Page) {
-  await button(page, "却下").click();
+  await button(page, "変更要求").click();
   await main(page).getByRole("textbox").first().fill("作り物の理由");
-  await button(page, "却下を確定する").click();
+  await button(page, "変更要求を確定する").click();
 }
 
 test("確定待ちは、つながっていない間は確定せず、つながった後に今の状態と合うものだけ確定する", async ({ page, context }) => {

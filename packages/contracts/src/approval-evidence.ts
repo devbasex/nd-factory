@@ -14,7 +14,7 @@ export const APPROVAL_EVIDENCE_MODE = { file: "mode", text: "all\n" } as const;
 export const approvalEvidence = z.strictObject({
   version: z.literal(1),
   request_id: z.union([askMaterial.shape.question_id, sha256Hex]).describe("依頼の ID。ndf ask の質問は質問の ID、ほかの承認は人が読んだ資料の要約値"),
-  kind: z.enum(["requirement", "release", "irreversible", "other"]).describe("承認の種類（要求・リリース・取り返しのつかない操作・そのほかの人だけが答える承認）"),
+  kind: z.enum(["requirement", "design", "release", "irreversible", "other"]).describe("承認の種類（要求・設計・リリース・取り返しのつかない操作・そのほかの人だけが答える承認）"),
   repository: githubRepo.describe("依頼のリポジトリ（owner/name）"),
   issue: z.int().min(1).nullable().describe("依頼の Issue の番号。Issue を持たないリリースと質問は null"),
   pull_request: z.url().nullable().describe("承認する Pull Request の URL。人が読んだ資料が 1 つに決めていなければ null"),

@@ -32,10 +32,10 @@ const ISSUES: Record<Language, (first: number, others: number) => string> = {
 };
 
 // 何を承認するか。版はリリースの区分だけが使う。ask と verify は質問と検証依頼の通知になるので、ここに来ない。
-// 廃止した設計の承認（design）は文を持たず、残っている前の通知は、何を承認するかの無い前の版の通知と同じ文にする（#1961）
-const GATE: Record<Language, Record<Exclude<Approval["gate"], "design">, (version: string) => string>> = {
+const GATE: Record<Language, Record<Approval["gate"], (version: string) => string>> = {
   ja: {
     requirement: () => "要求の承認",
+    design: () => "設計の承認",
     merge: () => "本番へのマージの承認",
     release: (v) => `${v === "" ? "" : `${v} の`}リリースの確認`,
     release_pull: (v) => `${v === "" ? "" : `${v} の`}リリースの PR のマージの承認`,
@@ -46,6 +46,7 @@ const GATE: Record<Language, Record<Exclude<Approval["gate"], "design">, (versio
   },
   en: {
     requirement: () => "Requirement approval",
+    design: () => "Design approval",
     merge: () => "Approval to merge to production",
     release: (v) => `Approval to release${v === "" ? "" : ` ${v}`}`,
     release_pull: (v) => `Approval to merge the release pull request${v === "" ? "" : ` for ${v}`}`,
@@ -61,16 +62,16 @@ const CI: Record<Language, Record<Approval["ci"], string>> = {
   ja: { passed: "CI は通過し、今承認できます", none: "CI の対象が無く、今承認できます" },
   en: { passed: "CI passed; you can approve now", none: "No CI to wait for; you can approve now" },
 };
-// 承認の区分（要求の承認・リリースの承認）に当たらない依頼は、承認と呼ばない（docs/nd-factory/detail/decisions.md の「承認の区分」）
+// 承認の区分（要求の承認・設計の承認・リリースの承認）に当たらない依頼は、承認と呼ばない（docs/nd-factory/detail/decisions.md の「承認の区分」）
 const CI_ANSWER: Record<Language, Record<Approval["ci"], string>> = {
   ja: { passed: "CI は通過し、今回答できます", none: "CI の対象が無く、今回答できます" },
   en: { passed: "CI passed; you can answer now", none: "No CI to wait for; you can answer now" },
 };
 const ciText = (language: Language, a: Approval): string => (APPROVAL_CATEGORIES[a.gate] === null ? CI_ANSWER : CI)[language][a.ci];
 
-/** 何を承認するか。前の版の書き手が作った通知と、廃止した設計の承認の通知は null */
+/** 何を承認するか。前の版の書き手が作った通知は null */
 const gateText = (language: Language, { gate, version = "" }: Partial<Approval>, plain: (text: string) => string): string | null =>
-  gate === undefined || gate === "design" ? null : GATE[language][gate](plain(oneLine(version, VERSION_MAX)));
+  gate === undefined ? null : GATE[language][gate](plain(oneLine(version, VERSION_MAX)));
 
 const approvalLine: Record<Language, (issues: string, approval: Approval | undefined, plain: (text: string) => string) => string> = {
   ja: (issues, a, plain) => {

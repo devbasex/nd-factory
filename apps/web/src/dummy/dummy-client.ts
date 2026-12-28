@@ -29,6 +29,7 @@ import invitationsAccept from "@nd-factory/contracts/generated/dummy/invitations
 import invitationsCreate from "@nd-factory/contracts/generated/dummy/invitations.create.json";
 import invitationsDelete from "@nd-factory/contracts/generated/dummy/invitations.delete.json";
 import invitationsList from "@nd-factory/contracts/generated/dummy/invitations.list.json";
+import documentsImage from "@nd-factory/contracts/generated/dummy/documents.image.json";
 import documentsGet from "@nd-factory/contracts/generated/dummy/documents.get.json";
 import documentsHistory from "@nd-factory/contracts/generated/dummy/documents.history.json";
 import documentsList from "@nd-factory/contracts/generated/dummy/documents.list.json";
@@ -290,6 +291,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "issue_candidates.list": issueCandidatesList as DummyDoc,
   "documents.list": documentsList as DummyDoc,
   "documents.get": documentsGet as DummyDoc,
+  "documents.image": documentsImage as DummyDoc,
   "documents.search": documentsSearch as DummyDoc,
   "documents.history": documentsHistory as DummyDoc,
   "ndf_homes.list": ndfHomesList as DummyDoc,
