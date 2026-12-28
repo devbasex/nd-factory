@@ -2,12 +2,12 @@ import type { Settings } from "@nd-factory/contracts/settings";
 import { Template } from "aws-cdk-lib/assertions";
 import { describe, expect, it } from "vitest";
 import { appExecutionPolicy, appLocalExecutionPolicy, appPermissionsBoundary } from "../lib/app-bootstrap-template.ts";
-import { AppStack } from "../lib/app-stack.ts";
 import { WEB_BUCKET_ID } from "../lib/diagnosis-function.ts";
 import { DIAGNOSIS_CONFIG_ENV, type DiagnosisConfig } from "../lib/diagnosis/config.ts";
 import { appFunctionNames, pipelineResourceNames } from "../lib/naming.ts";
 import { PipelineStack } from "../lib/pipeline-stack.ts";
-import { BASE_SETTINGS, PIPELINE_SETTINGS, TEST_ENV, logRetentionViolations, matches, newApp, resources, tempNdRuntimeBundle, tempWebDist, untaggedResources, withClientId } from "./support.ts";
+import { build as buildApp } from "./app-stack/support.ts";
+import { BASE_SETTINGS, PIPELINE_SETTINGS, TEST_ENV, logRetentionViolations, matches, newApp, resources, untaggedResources, withClientId } from "./support.ts";
 
 // 診断の関数の資源と権限（docs/nd-factory/server-diagnosis.md の「守り」）
 
@@ -100,7 +100,7 @@ describe("診断の関数", () => {
       login: { ...withClientId(BASE_SETTINGS).login, github: { client_id: "acme-github-client", signing_keys: ["a"], active_signing_key: "a" } },
       cloud_federation: { signing_keys: ["k1"], active_signing_key: "k1" },
     };
-    const app = Object.entries(resources(Template.fromStack(new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() }))));
+    const app = Object.entries(resources(buildApp(settings).template));
     const named = app.flatMap(([, r]) => (r.Type === "AWS::Lambda::Function" && typeof r.Properties?.FunctionName === "string" ? [r.Properties.FunctionName] : []));
     expect([...config.functionGroups].sort()).toEqual(named.sort());
     expect(app.filter(([id, r]) => r.Type === "AWS::S3::Bucket" && id.startsWith(WEB_BUCKET_ID))).toHaveLength(1);

@@ -2,14 +2,14 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { App } from "aws-cdk-lib";
+import { Template } from "aws-cdk-lib/assertions";
 import { ND_RUNTIME_MIN_VERSION } from "@nd-factory/contracts/machine-endpoint";
 import { type Settings, localValues } from "@nd-factory/contracts/settings";
 import { describe, expect, it } from "vitest";
-import { AppStack } from "../../lib/app-stack.ts";
-import { BASE_SETTINGS, TEST_ENV, hourlyCostResources, nameViolations, resources, stackRuleViolations, tempNdRuntimeBundle, tempWebDist, untaggedResources } from "../support.ts";
-import { type FoundResource, type TemplateResource, apiFunction, buildLocal, functionNamed, soleResource, statementsFor, tableNamed, variablesOf, webDistribution } from "./support.ts";
+import { BASE_SETTINGS, hourlyCostResources, nameViolations, resources, stackRuleViolations, tempNdRuntimeBundle, untaggedResources } from "../support.ts";
+import { type FoundResource, type TemplateResource, apiFunction, build, functionNamed, newAppStack, soleResource, statementsFor, tableNamed, variablesOf, webDistribution } from "./support.ts";
 
-const built = buildLocal();
+const built = build(BASE_SETTINGS);
 
 // 手元のマシンと手元の会話（#399 の Task 15）
 describe("AppStack の手元のマシンと手元の会話の資源", () => {
@@ -218,15 +218,14 @@ describe("AppStack の nd ランタイムの配布物", () => {
   it("配布物は /downloads/ に、名前へ SHA-256 の先頭 12 字を入れて置き、URL と値を API の関数へ渡す", () => {
     const content = "// nd-runtime 2026.1216.2230\nexport const main = () => 7;\n";
     const sha = createHash("sha256").update(content).digest("hex");
-    const withBundle = buildLocal(BASE_SETTINGS, tempNdRuntimeBundle(content));
-    const variables = variablesOf(functionNamed(withBundle.template, "acme-test-machine-api"));
-    expect(variables["ND_RUNTIME_SHA256"]).toBe(sha);
-    expect(JSON.stringify(variables["ND_RUNTIME_DOWNLOAD_URL"])).toContain(`/downloads/nd-runtime-${sha.slice(0, 12)}.mjs`);
     // 置く名前は、アセットのディレクトリの中の相対パスに現れる（テンプレートにはアセットの ID だけが入る）。
     // アセットの写しを見るので、写しを飛ばす newApp は使わない
     const app = new App({ context: { "aws:cdk:bundling-stacks": [] } });
-    new AppStack(app, "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle(content) });
+    const template = Template.fromStack(newAppStack(BASE_SETTINGS, app, tempNdRuntimeBundle(content)));
     const out = app.synth().directory;
+    const variables = variablesOf(functionNamed(template, "acme-test-machine-api"));
+    expect(variables["ND_RUNTIME_SHA256"]).toBe(sha);
+    expect(JSON.stringify(variables["ND_RUNTIME_DOWNLOAD_URL"])).toContain(`/downloads/nd-runtime-${sha.slice(0, 12)}.mjs`);
     const file = join(out, readdirSync(out).find((d) => d.startsWith("asset.") && existsSync(join(out, d, "downloads", `nd-runtime-${sha.slice(0, 12)}.mjs`)))!, "downloads", `nd-runtime-${sha.slice(0, 12)}.mjs`);
     expect(readFileSync(file, "utf8")).toBe(content);
     // 登録のスクリプト nd-setup.sh も同じ決まりで置き、URL と値を渡す（#1718）
@@ -240,14 +239,14 @@ describe("AppStack の nd ランタイムの配布物", () => {
     const containerSha = createHash("sha256").update(readFileSync(join(dirname(tempNdRuntimeBundle(content)), "nd-runtime-container.mjs"))).digest("hex");
     expect(readdirSync(out).some((d) => existsSync(join(out, d, "downloads", `nd-runtime-container-${containerSha.slice(0, 12)}.mjs`)))).toBe(true);
     // フロント・nd ランタイムの配布物の 2 つ
-    const deployments = Object.values(resources(withBundle.template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
+    const deployments = Object.values(resources(template)).filter((r) => r.Type === "Custom::CDKBucketDeployment");
     expect(deployments).toHaveLength(2);
     // 古い版のファイルを消さない
     expect(deployments.every((d) => d.Properties?.["Prune"] === false)).toBe(true);
   });
 
   it("束ねた nd ランタイムが無いと合成で投げる", () => {
-    expect(() => buildLocal(BASE_SETTINGS, "/nonexistent-dir/nd-runtime.mjs")).toThrow(/npm run build:web/);
+    expect(() => newAppStack(BASE_SETTINGS, undefined, "/nonexistent-dir/nd-runtime.mjs")).toThrow(/npm run build:web/);
   });
 });
 
@@ -255,7 +254,7 @@ describe("AppStack の量の上限と最小の版", () => {
   const FIELDS = ["LOCAL_MAX_STORED_BYTES", "LOCAL_MAX_REQUESTS_PER_MINUTE", "LOCAL_MAX_MACHINES_PER_USER", "ND_RUNTIME_MIN_VERSION"] as const;
 
   it("設置の設定に local が無ければ、API の関数と WebSocket の関数の環境変数が既定の値になる", () => {
-    const built = buildLocal();
+    const built = build(BASE_SETTINGS);
     for (const name of ["acme-test-machine-api", "acme-test-machine-socket"]) {
       const variables = variablesOf(functionNamed(built.template, name));
       expect(variables["LOCAL_MAX_STORED_BYTES"], name).toBe(String(localValues(BASE_SETTINGS).maxStoredBytes));
@@ -271,7 +270,7 @@ describe("AppStack の量の上限と最小の版", () => {
   ])("local の値（%j）を 2 つの関数の環境変数へ入れる", (local) => {
     const settings: Settings = { ...BASE_SETTINGS, local };
     const expected = localValues(settings);
-    const built = buildLocal(settings);
+    const built = build(settings);
     for (const name of ["acme-test-machine-api", "acme-test-machine-socket"]) {
       const variables = variablesOf(functionNamed(built.template, name));
       expect(FIELDS.map((f) => variables[f]), name).toEqual([

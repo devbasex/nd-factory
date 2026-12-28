@@ -7,15 +7,11 @@ import { CfnFunction } from "aws-cdk-lib/aws-lambda";
 import { Bucket } from "aws-cdk-lib/aws-s3";
 import { describe, expect, it } from "vitest";
 import type { Construct } from "constructs";
-import { AppStack } from "../lib/app-stack.ts";
-import { BASE_SETTINGS, TEST_ENV, type StackRule, newApp, stackRuleViolations, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
+import type { AppStack } from "../lib/app-stack.ts";
+import { build, newAppStack } from "./app-stack/support.ts";
+import { BASE_SETTINGS, type StackRule, type StackRuleViolation, stackRuleViolations } from "./support.ts";
 
 // スタックの決まりの検査。今の AppStack に違反を 1 つだけ足した合成の出力で、その 1 件だけが当たることを照らす
-
-// Lambda の束ねは app-stack/ のテストが確かめる。ここでは資源の形だけを見るため束ねを飛ばす
-function newStack(): AppStack {
-  return new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
-}
 
 function idOf(stack: AppStack, el: CfnElement): string {
   return stack.getLogicalId(el);
@@ -79,22 +75,20 @@ const BREAKS: Record<StackRule, (stack: AppStack) => string> = {
 
 describe("stackRuleViolations", () => {
   it("今の AppStack では 0 件", () => {
-    expect(stackRuleViolations(Template.fromStack(newStack()))).toEqual([]);
+    expect(stackRuleViolations(build(BASE_SETTINGS).template)).toEqual([]);
   });
 
-  it.each(Object.keys(BREAKS) as StackRule[])("%s の違反を 1 つ足すと、その 1 件だけを返す", (rule) => {
-    const stack = newStack();
-    const id = BREAKS[rule](stack);
-    expect(stackRuleViolations(Template.fromStack(stack))).toEqual([{ rule, id }]);
-  });
-
-  it("タスクセットを 1 つ足しても ecs_service に当たる", () => {
-    const stack = newStack();
+  // 合成は 1 回に 1 秒ほどかかるので、違反をまとめて足して 1 回だけ合成する。どの違反も、自分の決まりと論理 ID の 1 件だけに当たる
+  it("決まりごとの違反とタスクセットを 1 つずつ足すと、足した分だけを 1 件ずつ返す", () => {
+    const stack = newAppStack(BASE_SETTINGS);
+    const added = (Object.keys(BREAKS) as StackRule[]).map((rule) => ({ rule, id: BREAKS[rule](stack) }));
     const taskSet = new CfnTaskSet(stack, "BadTaskSet", {
       cluster: "example-cluster",
       service: "example-service",
       taskDefinition: "arn:aws:ecs:ap-northeast-1:123456789012:task-definition/example:1",
     });
-    expect(stackRuleViolations(Template.fromStack(stack))).toEqual([{ rule: "ecs_service", id: idOf(stack, taskSet) }]);
+    added.push({ rule: "ecs_service", id: idOf(stack, taskSet) });
+    const sorted = (list: StackRuleViolation[]) => list.map((v) => `${v.rule} ${v.id}`).sort();
+    expect(sorted(stackRuleViolations(Template.fromStack(stack)))).toEqual(sorted(added));
   });
 });
