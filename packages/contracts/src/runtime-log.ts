@@ -87,6 +87,10 @@ export const RUNTIME_LOG_LINES = {
   pause_log_locked: { kind: "service", scope: "all" },
   pause_log_unreadable: { kind: "service", scope: "all" },
   pc_stop_failed: { kind: "service", scope: "all", shown: ["kind"] },
+  // フロントからの切り離しで、一覧を作れないか、途中で失敗した
+  detach_failed: { kind: "service", scope: "all", shown: ["reason"] },
+  // 選んだとおりに残せなかった。choice は残し方
+  detach_save_failed: { kind: "service", scope: "session", shown: ["session_id", "choice"] },
   power_watch_unavailable: { kind: "service", scope: "all", shown: ["command"] },
   status_write_failed: { kind: "service", scope: "all", shown: ["reason"] },
   collector_unavailable: { kind: "service", scope: "all", shown: ["reason"] },

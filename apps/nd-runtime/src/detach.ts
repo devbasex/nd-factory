@@ -1,12 +1,17 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import { type ClientContext, sendSigned } from "./client.ts";
+import { spawnApart } from "./command.ts";
 import { type ChangesDeps, choicesOf, exportLeftover, type Leftover, type LeftoverChoice, pushLeftover, readLeftovers, type Saved } from "./detach-changes.ts";
 import { type Inventory, measureResources, namesOf, readInventory, removeResources } from "./detach-removal.ts";
+import { answeredChoice, DETACH_LOCK, type DetachRecord, readDetachRecord, settledChoice, writeDetachRecord } from "./detach-record.ts";
 import { detachArgs } from "./dev-container-relay.ts";
 import { isStateDir } from "./install.ts";
-import { type PcStopDeps, stopMachine } from "./pc-stops.ts";
+import type { Io } from "./io.ts";
+import type { OsNotifier } from "./os-notice.ts";
+import { type PcStopDeps, readStopMark, stopMachine } from "./pc-stops.ts";
 import type { Reserve } from "./storage-reserve.ts";
-import { type DevContainerChoice, lockOwner, readState, readTextOrNull } from "./state.ts";
+import { acquireLock, type DevContainerChoice, lockOwner, readState, readTextOrNull } from "./state.ts";
 
 // `detach`: PC を nd-factory から切り離す（docs/nd-factory/pc-stop.md の「切り離す」）。
 // 休ませるのと同じ順で止め、残っている変更の残し方をすべて選んで済ませ、1 回だけ確認してから消し、残っていないことを確かめる。
@@ -18,21 +23,47 @@ const SERVICE_END_MS = 30_000;
 const SERVICE_POLL_MS = 500;
 /** 土台のイメージは、上に重ねたものを消した後でないと消えないことがあるので、もう 1 回試す */
 const REMOVE_TRIES = 2;
+/** 登録の解除を頼む回数と間隔。常駐の要求と重なって断られることがあるので、試し直す */
+const DELETE_TRIES = 3;
+const DELETE_RETRY_MS = 3_000;
+/** 残りを消すプロセスが、Docker を呼べるまで待つ回数と間隔。PC の起動の直後は、まだ動いていないことがある */
+const DOCKER_TRIES = 60;
+const DOCKER_RETRY_MS = 10_000;
 
-export type DetachDeps = Omit<PcStopDeps, "disableService" | "enableService" | "reserveReady"> & {
-  /** 端末で人が答えられるか */
-  interactive: boolean;
-  ask: (question: string) => Promise<string>;
+/** 残りを消すプロセスを起こすコマンドの名前（使い方には出さない） */
+export const REMOVAL_COMMAND = "detach-removal";
+/** 常駐サービスを消すと常駐は終わるので、残りは別のプロセスで消す */
+export const spawnRemoval = ({ execPath, scriptPath }: Pick<Io, "execPath" | "scriptPath">): void => spawnApart(execPath, [scriptPath, REMOVAL_COMMAND]);
+
+/** 書き出すフォルダの置き場 */
+export const exportRootOf = (home: string): string => join(home, "nd-factory-export");
+
+/** 残し方を行うのに使う部品 */
+export type CarryDeps = ChangesDeps & {
   /** 書き出すフォルダの置き場（`~/nd-factory-export`） */
-  exportRoot: string;
+  readonly exportRoot: string;
   /** push するブランチの名前に入れる、PC の名前 */
-  pcName: string;
+  readonly pcName: string;
+  readonly now: () => number;
+};
+
+/** PC から消すのに使う部品 */
+export type RemovalStepsDeps = Omit<PcStopDeps, "disableService" | "enableService" | "reserveReady"> & {
   reserve: Pick<Reserve, "release" | "verified">;
   /** 常駐サービスの設定のファイル */
   serviceFile: string;
   /** PC の hook と常駐サービスを消す。失敗したら理由を出して偽 */
   removeService: () => Promise<boolean>;
+  /** サーバーに登録の解除を頼む。解除できたと確かめられなければ偽 */
+  deleteRegistration: () => Promise<boolean>;
 };
+
+export type DetachDeps = RemovalStepsDeps &
+  CarryDeps & {
+    /** 端末で人が答えられるか */
+    interactive: boolean;
+    ask: (question: string) => Promise<string>;
+  };
 
 const CHOICES: Readonly<Record<LeftoverChoice, { readonly letter: string; readonly label: string; readonly done: string }>> = {
   push: { letter: "p", label: "push する", done: "push しました" },
@@ -70,9 +101,16 @@ function showLeftovers(deps: DetachDeps, items: readonly Leftover[], settled: Se
 }
 
 /** 済んでいないものの残し方を 1 つずつ聞く。選ぶまで次へ進まない。やめたら null */
-async function choose(deps: DetachDeps, items: readonly Leftover[], settled: Settled): Promise<ReadonlyMap<Leftover, LeftoverChoice> | null> {
+async function choose(deps: DetachDeps, items: readonly Leftover[], settled: Settled, answered: (item: Leftover) => LeftoverChoice | undefined): Promise<ReadonlyMap<Leftover, LeftoverChoice> | null> {
   const chosen = new Map<Leftover, LeftoverChoice>();
-  const pending = items.filter((item) => !isSettled(settled, item));
+  const unsettled = items.filter((item) => !isSettled(settled, item));
+  for (const item of unsettled) {
+    const choice = answered(item);
+    if (choice === undefined) continue;
+    chosen.set(item, choice);
+    deps.out(`${items.indexOf(item) + 1}. は、フロントで選んだ「${CHOICES[choice].label}」を使います`);
+  }
+  const pending = unsettled.filter((item) => !chosen.has(item));
   if (pending.length > 0) {
     deps.out("コミット済みのものは push、未コミットのものは PC への書き出しがおすすめです。");
     deps.out("push すると、書きかけのファイルも新しいブランチに入ります。公開リポジトリでは誰でも読めます。");
@@ -94,7 +132,7 @@ async function choose(deps: DetachDeps, items: readonly Leftover[], settled: Set
 const two = (n: number): string => String(n).padStart(2, "0");
 
 /** 残し方を行う。`count` は、この回に付けたブランチの名前の通し番号 */
-async function carryOut(deps: DetachDeps, item: Leftover, choice: LeftoverChoice, count: number): Promise<Saved> {
+export async function carryOut(deps: CarryDeps, item: Leftover, choice: LeftoverChoice, count: number): Promise<Saved> {
   const at = new Date(deps.now());
   const date = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
   const pc = deps.pcName.replace(/[^A-Za-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "pc";
@@ -110,16 +148,22 @@ async function carryOut(deps: DetachDeps, item: Leftover, choice: LeftoverChoice
 }
 
 /** すべての変更の残し方を選んで済ませ、数え直しても変わっていなくなるまで繰り返す。やめるか、Docker を呼べなければ stopped */
-async function settleLeftovers(deps: DetachDeps, settled: Map<string, { digest: string; choice: LeftoverChoice }>): Promise<"settled" | "stopped"> {
+async function settleLeftovers(deps: DetachDeps, settled: Map<string, { digest: string; choice: LeftoverChoice }>, record: DetachRecord | null): Promise<"settled" | "stopped"> {
   let count = 0;
+  /** フロントで選んだ答えのとおりに残せなかったもの。選び直してもらう */
+  const refused = new Set<string>();
   for (;;) {
     const items = await readLeftovers(deps);
     if (items === null) {
       deps.out("Docker を呼べないため、残っている変更を数えられません");
       return "stopped";
     }
+    for (const item of items) {
+      const choice = settledChoice(record, item);
+      if (choice !== undefined && !settled.has(item.key)) settled.set(item.key, { digest: item.digest, choice });
+    }
     showLeftovers(deps, items, settled);
-    const chosen = await choose(deps, items, settled);
+    const chosen = await choose(deps, items, settled, (item) => (record === null || refused.has(item.key) ? undefined : answeredChoice(record.answers, item)));
     if (chosen === null) return "stopped";
     let failed = false;
     for (const [item, choice] of chosen) {
@@ -130,6 +174,7 @@ async function settleLeftovers(deps: DetachDeps, settled: Map<string, { digest: 
         for (const where of saved.where) deps.out(`${CHOICES[choice].done}: ${where}`);
       } else {
         failed = true;
+        refused.add(item.key);
         deps.out(`${describe(item)}\n  ${CHOICES[choice].label}のに失敗しました。もう一度選んでください:\n${saved.reason.split("\n").map((line) => `    ${plain(line)}`).join("\n")}`);
       }
     }
@@ -150,7 +195,7 @@ const gigabytes = (bytes: number): string => `${(bytes / 1_000_000_000).toFixed(
 type Hooked = { readonly dockerId: string; readonly containerId: string; readonly name: string; readonly running: boolean };
 
 /** hook を置いたままのコンテナ。もう無いコンテナと、表示をやめて hook を消した止まっているコンテナは入れない */
-async function hookedContainers(deps: DetachDeps, choices: readonly DevContainerChoice[]): Promise<Hooked[]> {
+async function hookedContainers(deps: RemovalStepsDeps, choices: readonly DevContainerChoice[]): Promise<Hooked[]> {
   const found = await Promise.all(
     choices.map(async ({ installed, container_id, shown }): Promise<Hooked[]> => {
       if (installed === null) return [];
@@ -172,6 +217,7 @@ async function showPlan(deps: DetachDeps, found: Inventory, hooked: readonly Hoo
   deps.out(`  - セッションのイメージ ${found.images.length} 個${size(sizes?.images)}`);
   deps.out(`  - 端末キー・登録トークン・ログ・ディスクの予備（${deps.dir}）`);
   deps.out("  - 常駐サービスと Claude Code の hook");
+  deps.out("  - サーバーにあるこのPC の登録。フロントでも、このPC の会話を読めなくなります");
   deps.out("次のものは残します:");
   deps.out(`  - ほかのコンテナ ${found.kept} 個と、そのイメージとボリューム`);
   deps.out(`  - 書き出したフォルダ（${deps.exportRoot}）`);
@@ -183,7 +229,7 @@ async function showPlan(deps: DetachDeps, found: Inventory, hooked: readonly Hoo
 }
 
 /** 常駐が終わるのを待つ。終わらなければ、そのプロセスの ID */
-async function waitServiceEnd(deps: DetachDeps): Promise<number | null> {
+async function waitServiceEnd(deps: RemovalStepsDeps): Promise<number | null> {
   const limit = deps.now() + SERVICE_END_MS;
   for (;;) {
     const pid = await lockOwner(deps.dir);
@@ -193,7 +239,7 @@ async function waitServiceEnd(deps: DetachDeps): Promise<number | null> {
 }
 
 /** 消して、残ったものの名前を返す */
-async function removeAll(deps: DetachDeps, hooked: readonly Hooked[]): Promise<string[]> {
+async function removeAll(deps: RemovalStepsDeps, hooked: readonly Hooked[]): Promise<string[]> {
   const left: string[] = [];
   for (const { dockerId, containerId, name, running } of hooked) {
     const removed = running ? await deps.docker(detachArgs(dockerId, containerId), { timeoutMs: SHORT_MS }).catch(() => null) : null;
@@ -210,6 +256,46 @@ async function removeAll(deps: DetachDeps, hooked: readonly Hooked[]): Promise<s
   return left;
 }
 
+/** 登録の解除をサーバーに頼む。解除した後の要求は 401 machine_deleted なので、送り直してこれが返っても解除できている */
+export async function deleteRegistration(ctx: ClientContext, wait: (ms: number) => Promise<void>): Promise<boolean> {
+  for (let i = 0; i < DELETE_TRIES; i += 1) {
+    if (i > 0) await wait(DELETE_RETRY_MS);
+    // 端末キーで署名できない PC も、削除は進める
+    const result = await sendSigned("registrations/delete", {}, ctx).catch(() => null);
+    if (result === null) return false;
+    if (result.kind === "ok" || (result.kind === "stopped" && result.reason === "machine_deleted")) return true;
+  }
+  return false;
+}
+
+type Removed = { readonly isRemoved: boolean; readonly isDeregistered: boolean };
+
+/** 登録を解除してから、nd-factory のものを PC から消し、残っていないことを確かめる。解除できなくても削除は進める */
+async function removeMachine(deps: RemovalStepsDeps, hooked: readonly Hooked[]): Promise<Removed> {
+  const again = "直してから、もう一度 detach を実行してください（残りだけを削除します）";
+  const isDeregistered = await deps.deleteRegistration();
+  const unfinished: Removed = { isRemoved: false, isDeregistered };
+  // 消している間に作り直さないよう、常駐から消す
+  if (!(await deps.removeService())) return unfinished;
+  const pid = await waitServiceEnd(deps);
+  if (pid !== null) {
+    deps.out(`nd ランタイムがまだ動いています（プロセス ${pid}）。run を直接実行しているときは、止めてください。${again}`);
+    return unfinished;
+  }
+  const left = await removeAll(deps, hooked);
+  if ((await readTextOrNull(deps.serviceFile)) !== null) left.push(deps.serviceFile);
+  if (left.length > 0) {
+    deps.out(`削除できずに残ったものがあります:\n${left.map((name) => `  - ${plain(name)}`).join("\n")}`);
+    deps.out(`端末キーと登録の記録（${deps.dir}）は、続きを行えるように残しました。${again}`);
+    return unfinished;
+  }
+  await rm(deps.dir, { recursive: true, force: true });
+  return { isRemoved: true, isDeregistered };
+}
+
+const DETACHED = "切り離しました。このPC に nd-factory のものは残っていません";
+const STILL_REGISTERED = "サーバーで登録を解除できませんでした。フロントの所有PC で、このPC がオフラインになってから「このPC を切り離す」を押してください";
+
 export async function detachMachine(deps: DetachDeps): Promise<number> {
   if (!deps.interactive) {
     deps.out("detach は、残っている変更の扱いを 1 つずつ選ぶので、端末で実行してください。何も変更していません");
@@ -219,6 +305,19 @@ export async function detachMachine(deps: DetachDeps): Promise<number> {
     deps.out(`状態ディレクトリの場所が想定と違うため、中止しました: ${deps.dir}`);
     return 1;
   }
+  const release = await acquireLock(deps.dir, { name: DETACH_LOCK }).catch(() => null);
+  if (release === null) {
+    deps.out("フロントからの切り離しを行っている途中です。終わるのを待ってから、もう一度 detach を実行してください");
+    return 1;
+  }
+  try {
+    return await detachByHand(deps);
+  } finally {
+    await release();
+  }
+}
+
+async function detachByHand(deps: DetachDeps): Promise<number> {
   const canceled = (): number => {
     deps.out("切り離しを中止しました。何も削除していません。このPC は休ませたままです。戻すには start を実行してください");
     return 1;
@@ -226,10 +325,11 @@ export async function detachMachine(deps: DetachDeps): Promise<number> {
   if ((await stopMachine({ ...deps, reserveReady: deps.reserve.verified }, { force: false })) !== 0) return canceled();
 
   const settled = new Map<string, { digest: string; choice: LeftoverChoice }>();
+  const record = await readDetachRecord(deps.dir);
   const choices = (await readState(deps.dir))?.dev_container_choices ?? [];
   let hooked: Hooked[] = [];
   for (let ready = false; !ready; ) {
-    if ((await settleLeftovers(deps, settled)) === "stopped") return canceled();
+    if ((await settleLeftovers(deps, settled, record)) === "stopped") return canceled();
     const found = await readInventory(deps);
     if (found === null) {
       deps.out("Docker を呼べないため、削除するものを確認できません");
@@ -244,23 +344,66 @@ export async function detachMachine(deps: DetachDeps): Promise<number> {
     if (!ready) deps.out("確認している間に、残っている変更が変わりました。何も削除していません");
   }
 
-  // 消している間に作り直さないよう、常駐から消す
-  const again = "直してから、もう一度 detach を実行してください（残りだけを削除します）";
-  if (!(await deps.removeService())) return 1;
-  const pid = await waitServiceEnd(deps);
-  if (pid !== null) {
-    deps.out(`nd ランタイムがまだ動いています（プロセス ${pid}）。run を直接実行しているときは、止めてください。${again}`);
-    return 1;
+  const { isRemoved, isDeregistered } = await removeMachine(deps, hooked);
+  if (isRemoved) deps.out(DETACHED);
+  if (!isDeregistered) deps.out(STILL_REGISTERED);
+  return isRemoved ? 0 : 1;
+}
+
+export type RemovalDeps = RemovalStepsDeps & {
+  exportRoot: string;
+  /** 端末が無いので、終わりを PC の OS の通知で知らせる */
+  notify: OsNotifier;
+  /** 消すのをやめて、常駐サービスを起こし直す */
+  restartService: () => Promise<unknown>;
+};
+
+/**
+ * フロントからの切り離しの残り。常駐が残し終えて書いた控えがあるときだけ消す。常駐とは別のプロセスで動き、常駐サービスを消した後も最後まで進む。
+ * 途中で PC が落ちても、次に起きた常駐がこれを起こし直す。落ちていた間に変わっているかもしれないので、消す前にもう一度数える
+ */
+export async function finishDetach(deps: RemovalDeps): Promise<number> {
+  if (!isStateDir(deps.dir)) return 1;
+  const release = await acquireLock(deps.dir, { name: DETACH_LOCK }).catch(() => null);
+  if (release === null) return 1;
+  try {
+    const lines: string[] = [];
+    // 消すと読めなくなるので、先に見る
+    const isExported = (await readDetachRecord(deps.dir))?.settled.some(({ choice }) => choice === "export") === true;
+    const removed = await removeSettled({ ...deps, out: (line) => void lines.push(line) });
+    if (removed === null) return 1;
+    const { isRemoved, isDeregistered } = removed;
+    const result = isRemoved ? `${DETACHED}${isExported ? `。書き出したフォルダは ${deps.exportRoot} です` : ""}` : `切り離しを終えられませんでした。ターミナルで nd-runtime detach を実行すると、残りを削除できます。${lines[0] ?? ""}`;
+    await deps.notify("nd-factory", isDeregistered ? result : `${result}。${STILL_REGISTERED}`);
+    return isRemoved ? 0 : 1;
+  } finally {
+    await release();
   }
-  const left = await removeAll(deps, hooked);
-  if ((await readTextOrNull(deps.serviceFile)) !== null) left.push(deps.serviceFile);
-  if (left.length > 0) {
-    deps.out(`削除できずに残ったものがあります:\n${left.map((name) => `  - ${plain(name)}`).join("\n")}`);
-    deps.out(`端末キーと登録の記録（${deps.dir}）は、続きを行えるように残しました。${again}`);
-    return 1;
+}
+
+/** 控えのとおりに残し終えたままなら消す。戻したか中身が変わっていれば、消さずに常駐へ返して null */
+async function removeSettled(deps: RemovalDeps): Promise<Removed | null> {
+  const record = await readDetachRecord(deps.dir);
+  const mark = await readStopMark(deps.dir).catch(() => null);
+  if (record?.stage !== "removing" || mark?.phase !== "stopped") {
+    await deps.restartService();
+    return null;
   }
-  await rm(deps.dir, { recursive: true, force: true });
-  deps.out("切り離しました。このPC に nd-factory のものは残っていません");
-  deps.out("フロントの所有PC で、このPC の登録を解除してください");
-  return 0;
+  let items = await readLeftovers(deps);
+  for (let i = 1; items === null && i < DOCKER_TRIES; i += 1) {
+    await deps.wait(DOCKER_RETRY_MS);
+    items = await readLeftovers(deps);
+  }
+  if (items === null) {
+    deps.out("Docker を呼べません");
+    // 登録の解除はまだ頼んでいない。もう一度打つ detach が頼む
+    return { isRemoved: false, isDeregistered: true };
+  }
+  if (items.some((item) => settledChoice(record, item) === undefined)) {
+    // 常駐が、答えと照らし直して一覧を送り直す
+    await writeDetachRecord(deps.dir, { ...record, stage: "saving" });
+    await deps.restartService();
+    return null;
+  }
+  return await removeMachine(deps, await hookedContainers(deps, (await readState(deps.dir))?.dev_container_choices ?? []));
 }

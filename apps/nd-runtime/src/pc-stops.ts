@@ -4,9 +4,10 @@ import { idOf } from "@nd-factory/contracts/ids";
 import { type MachineStopMark, machineStopMark, type MachineStopOrder, type MachineStopProgress, machineStopStep, unsavedWork } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
 import type { CommandRunner } from "./command.ts";
+import { DETACH_LOCK, readDetachRecord, removeDetachRecord } from "./detach-record.ts";
 import { interruptScript, LABEL, REPOSITORY_LABEL, sessionNames, stepsOut, stopScript, unsavedScript } from "./session-containers.ts";
 import { waitForCarries } from "./session-carry-wait.ts";
-import { readTextOrNull, writeFileAtomic } from "./state.ts";
+import { lockOwnerAlive, readTextOrNull, writeFileAtomic } from "./state.ts";
 
 // PC を休ませる（`stop`）・nd-factory を終了する（`quit`）・戻す（`start`）。docs/nd-factory/pc-stop.md の「安全に止める順」「止めた印」「戻す」。
 // 止める順は PC の側だけで行い、サーバーに届かなくても止められる。止めた印（stop.json）が正本で、印がある間は始める指示を行わない。
@@ -98,7 +99,7 @@ export type PcStopDeps = {
 };
 
 /** 休ませるのに使う部品。常駐サービスには触れない */
-type RestDeps = Omit<PcStopDeps, "disableService" | "enableService">;
+export type RestDeps = Omit<PcStopDeps, "disableService" | "enableService">;
 
 /** 常駐が止まる合図を受けたか */
 const isAborted = (deps: Pick<PcStopDeps, "signal">): boolean => deps.signal?.aborted === true;
@@ -358,6 +359,12 @@ export async function startMachine(deps: Omit<PcStopDeps, "disableService">): Pr
     deps.out("このPC は休ませていません");
     return 0;
   }
+  if ((await readDetachRecord(deps.dir))?.stage === "removing" && (await lockOwnerAlive(deps.dir, DETACH_LOCK))) {
+    deps.out("フロントからの切り離しで、もう削除を始めています。戻せません");
+    return 1;
+  }
+  // 切り離しを取りやめる。前に選んだ答えを、次の切り離しに使わない
+  await removeDetachRecord(deps.dir);
   if (mark.kind === "quit" && !(await deps.enableService())) return 1;
   const collector = await deps.docker(["container", "inspect", "--format", "{{.State.Running}}", deps.collectorName], { timeoutMs: DOCKER_SHORT_MS }).catch(() => null);
   if (collector?.code === 0 && collector.stdout.trim() !== "true" && !(await deps.reserveReady())) {
@@ -390,6 +397,8 @@ export type StopOrders = {
   /** 印の写しに添える進み。止めている途中でなく、失敗もしていなければ null */
   progress: (mark: StopMark | null) => MachineStopProgress | null;
   busy: () => boolean;
+  /** 休ませるのと同じ順で止め終えるまで待つ。止めている途中なら、その終わりを待つ。止まったと確かめられたら真 */
+  restAll: () => Promise<boolean>;
   /** 常駐が起きたとき、フロントから止めている途中で落ちていれば続ける */
   recover: () => Promise<void>;
 };
@@ -476,6 +485,12 @@ export function createStopOrders(deps: RestDeps, onChange: () => void, onFailed:
       return mark !== null && (hurry !== null || failed) ? { sessions: [...sessions], failed } : null;
     },
     busy: () => waiting > 0,
+    restAll: async () => {
+      if (hurry === null) rest(false);
+      await tail;
+      const mark = await currentMark();
+      return mark?.phase === "stopped" && mark.left.length === 0 && mark.generation !== failedAt;
+    },
     recover: async () => {
       const mark = await currentMark();
       if (mark?.kind === "rest" && mark.phase === "stopping" && mark.from === "front") rest(false);

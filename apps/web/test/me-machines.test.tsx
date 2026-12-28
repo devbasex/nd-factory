@@ -326,6 +326,7 @@ describe("R19 の自分のマシン", () => {
 
   it.each([
     ["つながっている PC", { state: "online" }, true],
+    ["切り離しの指示を受けられる版の、つながっている PC", { state: "online", detach: { supported: true, progress: null } }, true],
     ["トグルが Off の間", { state: "offline" }, false],
   ])("%s には「このPC を切り離す」を出さず、登録の解除は残す（#2814）", async (_label, over, machineDetach) => {
     const { host } = machinesScreen({ machineDetach, handler: machinesHandler([machineRow(over)]) });
