@@ -186,11 +186,11 @@ test("複数行の貼り付けは、すぐ走りうるときだけパネルの�
   await expect(band).toHaveCount(0);
   await page.keyboard.press("Enter");
   await run(page, "cat");
-  // 1 行に折れた端末でも、cat が受ける形に替わるのを待つ
-  await expect.poll(async () => {
-    await paste(page, "あ\nい\nう");
-    return await band.count();
-  }).toBe(1);
+  // 括弧つきの貼り付けを切る符号は改行と同じ出力で届くので、カーソルが空の行へ移れば、端末は cat が受ける形に替わっている。
+  // 替わる前に貼ると cat の行に残るので、貼り直して待たない
+  await expect(rows(page).locator("> div").filter({ has: page.locator(".xterm-cursor") })).toHaveText(/^\s*$/);
+  await paste(page, "あ\nい\nう");
+  await expect(band).toHaveCount(1);
   await expect(band).toContainText("3 行を貼り付けます。改行ごとに実行されます");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await band.getByRole("button", { name: "1 行にする" }).click();
