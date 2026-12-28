@@ -216,6 +216,8 @@ export function createMigrateHandler(deps: MigrateHandlerDeps): (event: MigrateE
     const refusedByReason = addReasons(event.refusedByReason ?? {}, out.refusedByReason);
     if (!out.done) {
       await deps.reinvoke({ purpose: event.purpose, migrate_id: migrateId, cursor: out.cursor, refused, refusedByReason });
+      // 起こせたときだけ出す。migrate_page の後に migrate_continued も migrate_done も無ければ、途中で止まっている。続きの位置（鍵の値）は載せない
+      log.info("migrate_continued", { purpose: event.purpose, refused, refusedByReason });
       return;
     }
     // 拒んだ行が残れば error（読み手の見る形で保存できずに残った行があると運用者が気づく）
