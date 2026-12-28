@@ -16,8 +16,10 @@ import {
   type CollectorContext,
   type CollectResult,
   type Cursor,
+  parseCollected,
 } from "../src/collect.ts";
 import { main } from "../src/main.ts";
+import { RpcRefusal, RpcUnanswered } from "../src/rpc-peer.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer, setTreeTimes, type FakeDocker } from "./fixtures/collector.ts";
 import { jsonlLine, sampleStatus, writeStatusFile } from "./fixtures/sessions.ts";
 import { fakeIo } from "./support.ts";
@@ -108,12 +110,12 @@ describe("collectOnce・ensureCollectorBundle", () => {
 
   it("収集コンテナが無ければ not_used、止まっていれば not_running、docker が無ければ docker_unavailable を返し、collect を打たない", async () => {
     for (const [collector, expected] of [
-      ["missing", "not_used"],
-      ["stopped", "not_running"],
-      ["no-docker", "docker_unavailable"],
+      ["missing", { unavailable: "not_used" }],
+      ["stopped", { unavailable: "not_running", failure: "stopped" }],
+      ["no-docker", { unavailable: "docker_unavailable" }],
     ] as const) {
       const fake = fakeDocker(root, { collector });
-      expect(await collectOnce(ctxOf(fake), [])).toEqual({ unavailable: expected });
+      expect(await collectOnce(ctxOf(fake), [])).toEqual(expected);
       expect(collectExecs(fake)).toHaveLength(0);
     }
   });
@@ -123,13 +125,13 @@ describe("collectOnce・ensureCollectorBundle", () => {
     expect(await collectOnce(ctx, [])).toEqual({ unavailable: "docker_unavailable" });
   });
 
-  it("collect の exec が失敗した・打ち切った・出力の形が違うときは not_running を返す", async () => {
+  it("collect の exec が失敗した・打ち切った・出力の形が違うときは、失敗の種類を添えて not_running を返す", async () => {
     const fake = fakeDocker(root);
     fake.failExec = true;
-    expect(await collectOnce(ctxOf(fake), [])).toEqual({ unavailable: "not_running" });
+    expect(await collectOnce(ctxOf(fake), [])).toEqual({ unavailable: "not_running", failure: "exec" });
     fake.failExec = false;
     fake.badOutput = true;
-    expect(await collectOnce(ctxOf(fake), [])).toEqual({ unavailable: "not_running" });
+    expect(await collectOnce(ctxOf(fake), [])).toEqual({ unavailable: "not_running", failure: "output" });
     const timedOut = createCollectorContext(
       async (args) => {
         if (args[0] === "inspect") return { code: 0, stdout: "true\n", stderr: "" };
@@ -139,7 +141,55 @@ describe("collectOnce・ensureCollectorBundle", () => {
       {},
       bundle,
     );
-    expect(await collectOnce(timedOut, [])).toEqual({ unavailable: "not_running" });
+    expect(await collectOnce(timedOut, [])).toEqual({ unavailable: "not_running", failure: "timed_out" });
+  });
+
+  /** 開いている通り道が、`collect` に決まった答えを返すか、失敗を投げる */
+  const throughPart = async (collect: () => Promise<unknown>) =>
+    await collectOnce({ ...ctxOf(fakeDocker(root)), part: { open: () => true, replaced: () => true, opening: () => false, collect: async (request) => parseCollected(request, await collect()) } }, []);
+
+  it.each([
+    ["時間切れ", new RpcUnanswered("timed_out"), "timed_out"],
+    ["断られた", new RpcRefusal(-32602, "引数の形が違います"), "refused"],
+    ["ほかの失敗", new Error("/home/example/secret"), "error"],
+  ])("通り道が開いていて収集が%sとき、種類だけを返し、誤りの文を返さない（#3172）", async (_, error, failure) => {
+    expect(await throughPart(() => Promise.reject(error))).toEqual({ unavailable: "not_running", failure });
+  });
+
+  it("応答の全体の形が違えば output を返す（#3172）", async () => {
+    expect(await throughPart(async () => ({ op: "sweep", removed: [] }))).toEqual({ unavailable: "not_running", failure: "output" });
+    expect(await throughPart(async () => ({ op: "collect" }))).toEqual({ unavailable: "not_running", failure: "output" });
+  });
+
+  it("1 つのセッションの置き場の応答の形が合わなくても、合わない件だけを外し、ほかのセッションを返す。外した置き場は、消えたとせず読めないとする（#3172）", async () => {
+    const place = (container_id: string) => ({ container_id, container_json: true, container_name: null, changed_at: 1, docker_container_id: `d-${container_id}` });
+    const session = (container_id: string) => ({ container_id, file: { session_id: `w-${container_id}` }, subagents: [] });
+    const message = (container_id: string, session_id: string) => ({ container_id, session_id, phase: "busy", message: null, handed: null });
+    const answer = {
+      op: "collect",
+      containers: [place("c1"), { ...place("c2"), changed_at: "昨日" }, place("c3")],
+      sessions: [session("c1"), { ...session("c2"), subagents: null }, session("c3")],
+      statuses: [],
+      reads: [],
+      questions: [],
+      messages: [message("c1", "w-c1"), message("c3", "形の違う ID"), message("c3", "w-c3")],
+    };
+    expect(await throughPart(async () => answer)).toEqual({
+      ...answer,
+      containers: [place("c1"), { container_id: "c2", container_json: false, container_name: null, changed_at: null }, place("c3")],
+      sessions: [session("c1"), session("c3"), { container_id: "c2", skipped: "unreadable" }, { container_id: "c3", skipped: "unreadable" }],
+      messages: [message("c1", "w-c1"), message("c3", "w-c3")],
+    });
+  });
+
+  it("文の置き場に会話の ID の形でない名前のファイルがあっても、すべてのセッションを集める（#3172）", async () => {
+    for (const id of ["c1", "c2"]) await addContainerSession(await makeContainer(root, id, { dockerId: `d-${id}` }), `w-${id}`, { content: jsonlLine(1) });
+    await mkdir(join(root, "c1", "messages"), { recursive: true });
+    for (const name of ["w-c1.busy", "形の違う ID.busy"]) await writeFile(join(root, "c1", "messages", name), "1");
+    const result = (await collectOnce(ctxOf(fakeDocker(root)), [])) as CollectResult;
+    expect(result.sessions.map((s) => s.container_id)).toEqual(["c1", "c2"]);
+    expect(result.sessions.some((s) => "skipped" in s)).toBe(false);
+    expect(result.messages?.map((m) => m.session_id)).toEqual(["w-c1"]);
   });
 
   it("収集コンテナの名前を環境変数 ND_RUNTIME_COLLECTOR で変えられる", async () => {

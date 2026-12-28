@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type * as coreLog from "@nd-factory/core/log";
+import { inputMark } from "@nd-factory/contracts/hook-notice";
 import approvalsGetDoc from "@nd-factory/contracts/generated/dummy/approvals.get.json";
 import { act, type ContextType, type ReactNode, useEffect, useState } from "react";
 import { useLocation } from "react-router";
@@ -466,6 +467,26 @@ describe("LocalSession", () => {
   it("conductor の会話では「Issue の実行の会話は閲覧のみできます」が出る", async () => {
     const { host } = await open(worldOf({ main: chunks([human(1)], 1), session: sessionRow({ role: "conductor" }) }));
     expect(text(host)).toContain("Issue の実行の会話は閲覧のみできます");
+  });
+
+  it.each([
+    ["organizer", ["オーガナイザー", "オーガナイザー"]],
+    ["conductor", ["ワーカー", "ワーカー"]],
+    ["見本の新しい役", []],
+  ])("role が %s の会話は、AI の発言のまとまりの頭にだけ役のアイコンと名前を出し、分からない役では文だけを出す（#1963）", async (role, names) => {
+    const requested = JSON.stringify({
+      type: "attachment",
+      uuid: "u-9",
+      attachment: { type: "hook_additional_context", hookEvent: "PostToolBatch", content: [`${inputMark(null, "ask_conversation")}\n見本の知らせ`] },
+    });
+    const said = (n: number) => JSON.stringify({ type: "assistant", uuid: `a-${n}`, message: { id: `m-${n}`, role: "assistant", content: [{ type: "text", text: `応答 ${n}` }] } });
+    const { host } = await open(worldOf({ main: chunks([human(1), said(1), said(2), requested, said(3)], 1), session: sessionRow({ role }) }));
+    const rows = [...host.querySelectorAll(".nd-chat-flow > li")];
+    expect(rows.map((row) => row.querySelector(".nd-unit")!.getAttribute("data-kind"))).toEqual(["human", "assistant", "assistant", "human", "assistant"]);
+    expect(rows[3]!.textContent).toContain("nd-factory からの依頼");
+    expect(rows.flatMap((row, i) => [...row.querySelectorAll(".nd-speaker")].map((line) => [i, line.textContent]))).toEqual(names.map((name, i) => [[1, 4][i], name]));
+    expect(rows.map((row) => row.querySelectorAll(".nd-role-icon").length)).toEqual(names.length === 0 ? [0, 0, 0, 0, 0] : [0, 1, 0, 0, 1]);
+    expect([1, 2, 4].map((i, at) => rows[i]!.textContent!.includes(`応答 ${at + 1}`))).toEqual([true, true, true]);
   });
 
   it("organizer の会話では「読むだけです」を出さない", async () => {

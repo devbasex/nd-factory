@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { acceptsProtocol, CHANNEL_PROTOCOL } from "@nd-factory/contracts/runtime-channel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { collectOnce, createCollectorContext } from "../src/collect.ts";
+import { containerMain } from "../src/container-main.ts";
 import { createRuntimeContainer, RUNTIME_CONTAINER, type RuntimeContainer, type RuntimeContainerDeps } from "../src/runtime-container.ts";
 import { sha256Hex } from "../src/tail.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer } from "./fixtures/collector.ts";
@@ -142,13 +143,67 @@ describe("前の実装へ戻す", () => {
     expect(docker.containers.has(RUNTIME_CONTAINER)).toBe(false);
     // 収集コンテナは消していないので、作り直さない
     expect(collectors).toEqual([]);
-    // 1 時間は試さず、その後にもう一度試す
-    await container.keep();
-    expect(argsOf("cp")).toHaveLength(3);
-    now += HOUR;
+  });
+
+  it("続けて開けない間は、1 分・5 分・15 分と間隔を延ばして開き直し、15 分より延ばさない。開ければ収集を任せ直す", async () => {
+    docker.agent = broken;
+    const container = await create();
+    await place(container);
+    for (let i = 0; i < 4; i += 1) await container.keep();
+    for (const [index, minutes] of [1, 5, 15, 15].entries()) {
+      now += minutes * 60_000 - 1;
+      await container.keep();
+      expect(argsOf("cp")).toHaveLength(3 + index);
+      now += 1;
+      await container.keep();
+      expect(argsOf("cp")).toHaveLength(4 + index);
+      // 失敗を数えて、次の間隔を待ち始める
+      await container.keep();
+    }
     docker.agent = null;
+    now += 15 * 60_000;
     await container.keep();
     expect(container.open()).toBe(true);
+    expect(collectors.at(-1)).toBe("remove");
+  });
+
+  const cutOnce = async (container: RuntimeContainer): Promise<void> => {
+    await container.keep();
+    expect(container.open()).toBe(true);
+    docker.cut();
+    await vi.waitFor(() => expect(container.open()).toBe(false));
+  };
+
+  it.each([
+    ["Docker が応えない", async (container: RuntimeContainer) => {
+      docker.down = true;
+      await container.keep();
+      docker.down = false;
+    }],
+    ["Docker が起き直してコンテナが止まっている", async () => void (docker.containers.get(RUNTIME_CONTAINER)!.running = false)],
+  ])("%sときに切れた分は、失敗に数えない", async (_, restart) => {
+    const container = await create();
+    await place(container);
+    for (let i = 0; i < 5; i += 1) {
+      await cutOnce(container);
+      await restart(container);
+    }
+    await container.keep();
+    expect(container.open()).toBe(true);
+    expect(logs).not.toContain("runtime_container_stopped");
+  });
+
+  it("10 分より長く開いていたら、続けて失敗した数を 0 に戻す", async () => {
+    const container = await create();
+    await place(container);
+    for (let i = 0; i < 2; i += 1) await cutOnce(container);
+    await container.keep();
+    now += 10 * 60_000;
+    await cutOnce(container);
+    await cutOnce(container);
+    await container.keep();
+    expect(container.open()).toBe(true);
+    expect(logs).not.toContain("runtime_container_stopped");
   });
 
   it("置き換えた後に切れ続けたら収集コンテナを作り直し、間の収集は「使っていない」でなく「動いていない」にする", async () => {
@@ -160,11 +215,67 @@ describe("前の実装へ戻す", () => {
       expect(container.open()).toBe(true);
       docker.cut();
       await vi.waitFor(() => expect(container.open()).toBe(false));
-      expect(await collectOnce(missing, [])).toEqual({ unavailable: "not_running" });
+      expect(await collectOnce(missing, [])).toEqual({ unavailable: "not_running", failure: "not_open" });
     }
     await container.keep();
     expect(collectors.at(-1)).toBe("restore");
     expect(await collectOnce(missing, [])).toEqual({ unavailable: "not_used" });
+  });
+
+  describe("置き換えた後に、通り道が開くのを待つ間（#3172）", () => {
+    const missing = (container: RuntimeContainer) => ({ ...createCollectorContext(fakeDocker(volume, { collector: "missing" }).run, {}, join(root, "nd-runtime.mjs")), part: container });
+    /** 置き換え終えた後に、本体が起き直した所 */
+    const restarted = async (over: Partial<RuntimeContainerDeps> = {}): Promise<RuntimeContainer> => {
+      const before = await create();
+      await place(before);
+      await before.keep();
+      before.close();
+      return await create(over);
+    };
+
+    it("起動の直後は「待っている」とし、開けば集める", async () => {
+      const container = await restarted();
+      expect(await collectOnce(missing(container), [])).toEqual({ unavailable: "opening" });
+      await container.keep();
+      expect(await collectOnce(missing(container), [])).toMatchObject({ op: "collect" });
+    });
+
+    it("コンテナの部分を新しいものに入れ替える間も「待っている」とする", async () => {
+      const container = await create();
+      await place(container);
+      await container.keep();
+      await place(container, NEXT);
+      let start = (): void => undefined;
+      const gate = new Promise<void>((resolve) => {
+        start = resolve;
+      });
+      docker.agent = async (io) => {
+        await gate;
+        return await containerMain(["agent"], { ...io, relayRoot: volume });
+      };
+      const keeping = container.keep();
+      await vi.waitFor(() => expect(container.open()).toBe(false));
+      expect(await collectOnce(missing(container), [])).toEqual({ unavailable: "opening" });
+      start();
+      await keeping;
+      expect(await collectOnce(missing(container), [])).toMatchObject({ op: "collect" });
+    });
+
+    it("開けなければ、「動いていない」とする", async () => {
+      const container = await restarted();
+      docker.agent = broken;
+      await container.keep();
+      expect(await collectOnce(missing(container), [])).toEqual({ unavailable: "not_running", failure: "not_open" });
+    });
+
+    it("試し始めてから 20 分たっても開かなければ、「動いていない」とする", async () => {
+      const container = await restarted({ startable: async () => false });
+      await container.keep();
+      now += 20 * 60_000 - 1;
+      expect(await collectOnce(missing(container), [])).toEqual({ unavailable: "opening" });
+      now += 1;
+      expect(await collectOnce(missing(container), [])).toEqual({ unavailable: "not_running", failure: "not_open" });
+    });
   });
 
   it("新しいコンテナの部分が動かなければ、1 つ前へ戻して起こし直し、同じものは置き直さない", async () => {

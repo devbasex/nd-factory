@@ -14,6 +14,7 @@ export const ME_ITEMS = servedOnly([
   { id: "notifications", title: "settings.me.notifications" },
   { id: "domains", title: "settings.me.domains" },
   { id: "browsers", title: "settings.me.browsers" },
+  { id: "plugins", title: "settings.me.plugins" },
   { id: "secrets", title: "settings.secrets.title" },
   { id: "delegations", title: "settings.me.delegations" },
   { id: "teams", title: "settings.me.teams" },

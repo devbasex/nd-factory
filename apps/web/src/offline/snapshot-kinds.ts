@@ -29,6 +29,8 @@ const SNAPSHOT_KINDS = {
   // teams.list と projects.list から段 1 が作る
   places: { operations: [] },
   self: { operations: ["users.get"] },
+  // アカウントに入れたプラグインと Skill の一覧（R14 の「プラグイン」）
+  plugins: { operations: ["plugins.list"] },
   // ここから下はフロントの状態
   "last-project": { operations: [] },
   "last-conversation": { operations: [] },

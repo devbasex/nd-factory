@@ -1,10 +1,4 @@
 {
-  "reason": "選択を足す・変える・消す API（#2968）と、追加の前に中身を見る API（#2962）だけを先に作った。呼ぶ「プラグイン」のページは #3169 が、追加のページは #3170 が作るので、作るまでの間だけ、ここに挙げる",
-  "operations": [
-    "plugin_catalog.get",
-    "plugins.list",
-    "plugins.create",
-    "plugins.update",
-    "plugins.delete"
-  ]
+  "reason": "追加の前に中身を見る API だけを先に作った（#2962）。呼ぶ追加のページは #3170 が作るので、作るまでの間だけ、ここに挙げる",
+  "operations": ["plugin_catalog.get"]
 }

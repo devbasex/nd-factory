@@ -1,0 +1,47 @@
+/* 設定の「プラグイン」。1 行に、名前・種類・提供元と、有効の切り替えと「⋯」 */
+.nd-plugins {
+  display: grid;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.nd-plugins :is(p, h2) {
+  margin: 0;
+}
+.nd-plugins h2 {
+  font-size: var(--font-size-note);
+}
+.nd-plugins summary {
+  min-block-size: var(--size-target-min);
+  align-content: center;
+  cursor: pointer;
+}
+.nd-plugin-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.nd-plugin-kinds [aria-pressed="true"] {
+  background: var(--color-selected);
+  font-weight: 700;
+}
+.nd-plugin-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nd-plugin-rows > li {
+  padding-block: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-plugin-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-plugin-more {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}

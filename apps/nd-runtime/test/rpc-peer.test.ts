@@ -31,12 +31,12 @@ it("断った理由だけを返し、中の失敗の中身は返さない", asyn
 
 it("時間内に答えなければ投げ、読めない行が来るか相手が終われば閉じて、待っている頼みも投げる", async () => {
   const { left, toLeft } = pair(none, () => new Promise(() => undefined));
-  await expect(left.request("never", null, 10)).rejects.toThrow("時間内に");
+  await expect(left.request("never", null, 10)).rejects.toMatchObject({ reason: "timed_out" });
   const waiting = left.request("never", null, 60_000);
   toLeft.write("not json\n");
-  await expect(waiting).rejects.toThrow("閉じました");
+  await expect(waiting).rejects.toMatchObject({ reason: "closed" });
   await left.closed;
-  await expect(left.request("late", null, 10)).rejects.toThrow("閉じています");
+  await expect(left.request("late", null, 10)).rejects.toMatchObject({ reason: "closed" });
   const other = pair(none, none);
   other.right.close();
   await other.left.closed;

@@ -199,6 +199,31 @@ it("更新で起き直した直後でも、応答が前面のコマンドを実�
   expect(h.server.invalid).toBe(0);
 });
 
+it("置き換えた後の起動の直後は、通り道が開くまで、集められないとハートビートで知らせない（#3172）", async () => {
+  h = await createHarness();
+  const volume = join(h.root, "nd-relay");
+  await mkdir(volume, { recursive: true });
+  const version = "2026.1228.900";
+  await writeFile(join(h.dir, "nd-runtime-container.mjs"), PART);
+  await writeFile(join(h.dir, "runtime-container.json"), JSON.stringify({ current: { version, sha256: sha256Hex(PART), protocol: CHANNEL_PROTOCOL }, previous: null, body: version, failed: null, replaced: true }));
+  const part = fakePartDocker(volume);
+  h.start({
+    version,
+    node: { dist: FAKE_NODE_DIST, arch: "s390x", version: FAKE_NODE_DIST.version },
+    collector: createCollectorContext(fakeDocker(volume, { collector: "missing" }).run, {}, join(h.dir, "nd-runtime.mjs")),
+    sessionDocker: async (args, opts) => (args[0] === "version" ? { code: 0, stdout: "29.0.0", stderr: "" } : await part.run(args, opts)),
+    editorExec: part.exec,
+  });
+  await h.runUntil(() => h!.io.err.join("\n").includes("runtime_container_opened"));
+  const beats = h.server.heartbeats.length;
+  await h.runUntil(() => h!.server.heartbeats.length >= beats + 2);
+  // 1 回目は、まだ一度も集めていない
+  expect(h.server.heartbeats.slice(1).map((beat) => beat.collector)).toEqual(h.server.heartbeats.slice(1).map(() => "running"));
+  expect(h.server.heartbeats.map((beat) => beat.collector)).not.toContain("not_running");
+  expect(h.io.err.join("\n")).not.toContain("collector_unavailable");
+  expect(h.server.invalid).toBe(0);
+});
+
 it("承認の読み取りと端末の見分けを、更新で開いた通り道のコンテナの部分へ移し、切れている間は本体で読む。動いているセッションは止めない（#1766）", async () => {
   h = await createHarness();
   const volume = join(h.root, "nd-relay");

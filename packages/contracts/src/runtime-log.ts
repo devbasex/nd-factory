@@ -101,7 +101,8 @@ export const RUNTIME_LOG_LINES = {
   runtime_container_not_ready: { kind: "service", scope: "all", shown: ["reason"] },
   // どのセッションのための仕事か分からない
   runtime_container_refused: { kind: "service", scope: "none", hidden: ["operation"] },
-  runtime_container_job_failed: { kind: "service", scope: "none", hidden: ["job"] },
+  // reason は refused（断られた）・wrong_shape（結果の形が違う）・timed_out・closed（通り道が切れた）。fields は形の合わなかった項目の名前で、値は書かない
+  runtime_container_job_failed: { kind: "service", scope: "none", hidden: ["job", "reason", "fields"] },
   // プロジェクトのリポジトリや、会話を動かす PC の持ち主のログインに結び付く
   ndf_auth_problem: { kind: "service", scope: "none", hidden: ["reason"] },
   ndf_settings_not_read: { kind: "service", scope: "none", hidden: ["reason"] },

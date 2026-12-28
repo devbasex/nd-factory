@@ -92,10 +92,10 @@ function registerScreen(o: ScreenOptions & { frame?: FrameState }) {
   return { ...view, calls, update: (over: Parameters<typeof screen>[0]) => view.rerender(screen(over)) };
 }
 
-function machinesScreen(o: ScreenOptions & { frame?: FrameState; containers?: readonly Row[]; sessionMove?: boolean; machineDetach?: boolean }) {
+function machinesScreen(o: ScreenOptions & { frame?: FrameState; containers?: readonly Row[]; sessionMove?: boolean; machineDetach?: boolean; localEnvironment?: boolean }) {
   const { client, calls } = clientOf(o.handler);
   const view = render(
-    <FeatureFlagsContext value={new Map([["session_move", o.sessionMove === true], ["machine_detach", o.machineDetach !== false]])}>
+    <FeatureFlagsContext value={new Map([["session_move", o.sessionMove === true], ["machine_detach", o.machineDetach !== false], ["local_environment", o.localEnvironment === true]])}>
       <SessionFeedContext value={{ ...NO_FEED, containers: (o.containers ?? []) as unknown as SessionFeed["containers"] }}>
         <MachinesScreen client={client as unknown as RouteClient<"R19">} io={ioOf(o)} role="unknown" frame={o.frame ?? FRAME} self={null} params={{}} />
         <Url />
@@ -260,7 +260,8 @@ describe("R19 の自分のマシン", () => {
     const text = machineItem(host)!.textContent!;
     expect(text).toContain("このPCのキーはファイルに置いています（キーの保管庫を使えませんでした）");
     expect(text).toContain("Intel の Mac・WSL2・TPM が無い");
-    expect(text).toContain("収集コンテナが動いていません");
+    expect(text).toContain("セッションの会話を PC から集められていません");
+    expect(text).not.toContain("収集コンテナ");
     expect(text).toContain("nd ランタイムを更新してください（0.2.0 以上が必要です）");
     expect(text).toContain("盗まれた兆候");
     // 鍵の作り直しは同梱の Node.js で動く入口で打ち、PC の Node.js を前提にしない（#1718）
@@ -407,6 +408,90 @@ describe("R19 の自分のマシン", () => {
     expect(item["idempotency_key"]).not.toBe(LEFT_KEY);
   });
 
+});
+
+// MachinesScreen を分ける前に、直接のテストが無かった枝の今の振る舞いを固定する（現状固定。#3168）
+describe("R19 のページの現状固定（#3168）", () => {
+  const OTHER = "mch_01935b4e-7c2a-7d10-8f3e-00000000e202";
+  const itemIds = (host: HTMLElement) => [...host.querySelectorAll("[data-item]")].map((item) => item.getAttribute("data-item"));
+  // 項目の並びと、それぞれの状態
+  const ITEM_STATES = [["environment", "done"], ["local-env", "unknown"], ["auth", "action"], ["teams", "done"], ["containers", "done"], ["dev-containers", "unknown"], ["limits", "done"], ["session-carry", "unset"], ["removal", "unknown"]];
+  const itemOf = (host: HTMLElement, id: string) => host.querySelector<HTMLElement>(`[data-item="${id}"]`)!;
+
+  it("項目の並び・状態・行の値を出す", async () => {
+    const frame = { ...FRAME, teams: [{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme-alpha" }] } as unknown as FrameState;
+    const { host } = machinesScreen({ frame, sessionMove: true, localEnvironment: true, handler: machinesHandler([machineRow({ session_carry: false })], { "local_envs.list": () => list([]) }) });
+    await until(() => expect(itemIds(host).map((id) => [id, itemOf(host, id!).getAttribute("data-item-state")])).toEqual(ITEM_STATES));
+    expect(itemOf(host, "teams").textContent).toContain("acme-alpha");
+    expect(machines(host).getAttribute("data-state")).toBe("rows");
+  });
+
+  it("マシンが無ければ、登録の項目だけを要対応で出し、選ぶ欄を出さない", async () => {
+    const { host } = machinesScreen({ handler: machinesHandler([]) });
+    await until(() => expect(itemIds(host)).toEqual(["register"]));
+    expect(itemOf(host, "register").getAttribute("data-item-state")).toBe("action");
+    expect(buttonNamed(host, "PC を登録")!.disabled).toBe(false);
+    expect(host.querySelector('[data-part="machine-select"]')).toBeNull();
+    expect(machines(host).getAttribute("data-state")).toBe("empty");
+    expect(machines(host).hasAttribute("data-machine")).toBe(false);
+  });
+
+  it("設定するマシンは ?machine= で指し、無い ID なら先頭にする。選び直すとほかの検索の値を残して URL を替える", async () => {
+    const rows = [machineRow(), machineRow({ machine_id: OTHER, name: "acme-pc-2" })];
+    const first = machinesScreen({ handler: machinesHandler(rows), at: "/me/machines?machine=none&item=removal" });
+    await until(() => expect(machines(first.host).getAttribute("data-machine")).toBe(MACHINE));
+    const select = first.host.querySelector<HTMLSelectElement>('[data-part="machine-select"] select')!;
+    expect([...select.options].map((o) => [o.value, o.textContent])).toEqual([[MACHINE, "acme-pc"], [OTHER, "acme-pc-2"]]);
+    typeSelect(select, OTHER);
+    await until(() => expect(machines(first.host).getAttribute("data-machine")).toBe(OTHER));
+    expect(url).toBe(`/me/machines?machine=${OTHER}&item=removal`);
+  });
+
+  it("読めなければ理由とやり直しを出し、やり直すと読み直す", async () => {
+    let broken = true;
+    const over = { "machines.list": () => (broken ? { ok: false, error: { code: "internal", reason: "internal" } } : list([machineRow()])) };
+    const { host } = machinesScreen({ handler: machinesHandler([], over) });
+    await until(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+    expect(itemIds(host)).toEqual([]);
+    expect(machines(host).hasAttribute("data-state")).toBe(false);
+    broken = false;
+    click(host.querySelector('[role="alert"] button'));
+    await until(() => expect(machineItem(host)).not.toBeNull());
+  });
+
+  it("登録解除の理由が長すぎれば送らずに欄へ理由を出し、閉じて開き直すと初めの値に戻す", async () => {
+    const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow()]) });
+    const reason = () => dialog()!.querySelector("textarea")!;
+    await until(() => expect(machineItem(host)).not.toBeNull());
+    click(buttonNamed(machineItem(host)!, "登録を解除"));
+    expect(dialog()!.textContent).toContain("acme-pc");
+    typeSelect(dialog()!.querySelector("select")!, "compromised");
+    typeInto(reason(), "あ".repeat(100_000));
+    click(dialogButton("登録を解除"));
+    expect(reason().getAttribute("aria-invalid")).toBe("true");
+    expect(calls.some((c) => c.name === "machines.delete")).toBe(false);
+    click(dialogButton("キャンセル"));
+    expect(dialog()).toBeNull();
+    click(buttonNamed(machineItem(host)!, "登録を解除"));
+    expect([dialog()!.querySelector("select")!.value, reason().value, reason().getAttribute("aria-invalid")]).toEqual(["no_longer_used", "", "false"]);
+    typeInto(reason(), "example-reason");
+    click(dialogButton("登録を解除"));
+    await until(() => expect(calls.find((c) => c.name === "machines.delete")?.item).toMatchObject({ machine_id: MACHINE, reason: "example-reason" }));
+  });
+
+  it("結果の分からない切り離しを確かめ直して確定したら、残りの手順を出す", async () => {
+    const device = leftDevice("machine_detaches.create", { machine_id: MACHINE, removal_kind: "compromised" });
+    const readTime = async () => ({ reply: reply([]), apiNow: NOW, since: { perf: 0, wall: NOW } });
+    const over = { "machine_detaches.create": () => ({ ok: true, item: { machine_id: MACHINE, secret_names: ["ACME_API_TOKEN"] } }) };
+    const { host, calls } = machinesScreen({ device, readTime, handler: machinesHandler([machineRow({ state: "offline" })], over) });
+    await until(() => expect(buttonNamed(host, "このPC を切り離す")).toBeDefined());
+    click(buttonNamed(host, "このPC を切り離す"));
+    click(dialogButton("このPC を切り離す"));
+    await until(() => expect(buttonNamed(machines(host), "確認し直す")).toBeDefined());
+    click(buttonNamed(machines(host), "確認し直す"));
+    await until(() => expect(host.querySelector('[data-part="machine-detached"]')?.textContent).toContain("ACME_API_TOKEN"));
+    expect(calls.find((c) => c.name === "machine_detaches.create")!.item["idempotency_key"]).toBe(LEFT_KEY);
+  });
 });
 
 describe("R19 の使用するチーム（#620）", () => {

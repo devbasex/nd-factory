@@ -42,7 +42,7 @@ export function delegateJobs(part: JobPart, local: SessionJobs): SessionJobs {
       try {
         return await part.work(name, params);
       } catch {
-        // 失敗は通り道の側が記録し、数える
+        // 失敗は通り道の側が記録する。次の仕事は、通り道が開いていればまたコンテナの部分に頼む
         const unknown = UNKNOWN_RESULTS[name];
         if (unknown !== undefined) return unknown as SessionJobResult<N>;
       }

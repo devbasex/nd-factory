@@ -124,5 +124,11 @@
     "session_pause": "セッションを一時停止して、すぐに続きから再開する",
     "plugins": "アカウントに追加したプラグインと Skill を、どのセッションの Claude Code でも使う",
     "problem_report": "フロントで見つけた問題を、フロントの状態を添えて自分のセッションへ伝える"
+  },
+  "role": {
+    "organizer": "オーガナイザー",
+    "butler": "バトラー",
+    "referee": "レフェリー",
+    "worker": "ワーカー"
   }
 }
