@@ -599,6 +599,7 @@
         "apps/nd-runtime/src/dev-container*.ts",
         "apps/nd-runtime/src/runtime-update.ts",
         "apps/web/src/screens/me-dev-containers.tsx",
+        "apps/web/src/screens/me-machine-removal.ts",
         "apps/web/src/screens/me-machines.tsx"
       ]
     },
