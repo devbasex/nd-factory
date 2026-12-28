@@ -60,6 +60,7 @@ import {
   withBuilt,
   withOrders,
 } from "./queue-view.ts";
+import { useStatus } from "./queue-status.ts";
 import { HeldNote, isEntry, OwnIssuesCards, ownDragType, PlaceZone, PlacingLine, rowCollision, type WaitingRow, withPlacing } from "./own-issues.tsx";
 import { AcceptanceCard, AcceptanceWaitText } from "./acceptance-card.tsx";
 import { type AcceptanceList, acceptanceOf, type AcceptanceWait } from "./acceptance-view.ts";
@@ -260,52 +261,6 @@ export function useRunTitle(): (queue: SessionQueue | null, repo: string | null,
   return (queue, repo, name) => {
     const entry = findEntry(queue, repo, name);
     return entry === null ? null : [nameOf(entry), titleOf(entry)].filter((part) => part !== null).join(" ");
-  };
-}
-
-/** 行の今の状態。組ごとに決めた 1 つの短い語だけにし、理由の全文は実行の詳細で出す */
-function useStatus(): (entry: QueueEntry) => string {
-  const { t } = useI18n();
-  return (entry) => {
-    const { run, waits, state } = entry;
-    const holder = entry.holder === null ? null : t(`local.queue.holder.${entry.holder.by}`);
-    const label = "key" in state ? t(state.key) : state.text;
-    const step = run === null ? null : stepNow(run);
-    const place = step === null || step.place === null ? null : t("local.queue.run.place", step.place);
-    const stopped = step === null ? null : t("local.queue.summary.stoppedAt", { step: step.label });
-    const join = (...parts: (string | null)[]) => parts.filter((part) => part !== null).join(" ・ ");
-    // 役が対応中の行は、狭いラベルで文が切れても役が読めるよう、対応中の文を先に置く（#3179）
-    const held = (...parts: (string | null)[]) => (roleOf(entry.holder?.by) === null ? join(...parts, holder) : join(holder, ...parts));
-    switch (entry.group) {
-      case "failed":
-        return held(stopped ?? label, stopped === null ? null : place);
-      case "paused":
-        return held(stopped ?? label);
-      case "running":
-      case "ci_merge":
-        return step === null ? label : join(step.label, place);
-      case "elsewhere":
-        return join(label, entry.elsewhereStep);
-      case "waiting":
-      case "answered":
-      case "blocked":
-      case "waiting_on":
-      case "human_work": {
-        if (entry.verifies !== null) return t("local.queue.summary.verifies", { count: entry.verifies.length });
-        const wait = waits.find((w) => "issues" in w && w.issues !== "") ?? waits[0];
-        if (entry.start !== null && entry.group === "waiting") return t("local.queue.position", { n: entry.start });
-        if (wait === undefined) return label;
-        if ("text" in wait) return wait.text;
-        return wait.issues === "" ? t(wait.key, { issues: "" }) : t("local.queue.summary.blockedBy", { issues: wait.issues });
-      }
-      case "approval_held":
-      case "asking":
-      case "handed":
-      case "verifying":
-      case "other":
-      case "done":
-        return label;
-    }
   };
 }
 
