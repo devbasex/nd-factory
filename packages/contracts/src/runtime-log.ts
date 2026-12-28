@@ -168,6 +168,7 @@ export const RUNTIME_LOG_LINES = {
   feature_usage_read: { kind: "session", scope: "session", shown: ["session_id", "result"] },
   context_extension_not_given: { kind: "session", scope: "session", shown: ["session_id"] },
   mission_token_not_removed: { kind: "session", scope: "session", shown: ["session_id"] },
+  connector_proof_not_removed: { kind: "session", scope: "session", shown: ["session_id"] },
   // ほかのセッションの数が入る
   containers_swept: { kind: "session", scope: "none", hidden: ["count"] },
   sessions_stopped_for_os: { kind: "session", scope: "none", hidden: ["count", "left"] },

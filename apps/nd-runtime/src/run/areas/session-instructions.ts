@@ -66,7 +66,11 @@ export function createArea({ base: { deps, log, now, persist, waker }, link: { e
     // サーバーは、動いていると知ったセッションにだけ、ミッションの証明を発行する
     const started = reports.filter((report, at) => report.kind === "running" && data?.results[at] === "recorded");
     for (const { session_id } of started) sessions.missionTokenKeeper.release(session_id);
-    if (started.length > 0) void sessions.followMissions();
+    for (const { session_id } of started) sessions.connectorProofKeeper.release(session_id);
+    if (started.length > 0) {
+      void sessions.followMissions();
+      void sessions.followConnectors();
+    }
     return await finish(failed);
   };
   return {

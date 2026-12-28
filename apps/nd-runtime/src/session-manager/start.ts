@@ -131,6 +131,7 @@ export function createStart(deps: ManagerDeps, parts: StartParts) {
     // 前の世代の証明は入れ替えない。渡すなら、下で受け取り直す
     deps.forgetCloudTokens(i.session_id);
     await deps.holdMissionToken?.(i.session_id);
+    await deps.holdConnectorProof?.(i.session_id);
     const names = sessionNames(i.session_id, machineId);
     step("image");
     await stages.prepareImage(i);
@@ -153,6 +154,8 @@ export function createStart(deps: ManagerDeps, parts: StartParts) {
 
     await placeHandoff(i, names.container, step);
     await placeValues(i, running, keepsValues, step);
+    // 会話は起動のときにだけ登録を読むので、先に受け取る。置けなくても、登録の無いまま始める
+    if (deps.usesConnectors?.() === true) await deps.takeConnectorProof?.(i.session_id);
 
     step("claude");
     await stages.furnish(i, names, chosen, unread, dockerProblem);
@@ -166,6 +169,10 @@ export function createStart(deps: ManagerDeps, parts: StartParts) {
   const start = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     try {
       return await startSession(i, step);
+    } catch (error) {
+      // 始められなかったセッションに、証明を残さず、頼み続けない
+      await deps.holdConnectorProof?.(i.session_id);
+      throw error;
     } finally {
       // 途中でコンテナを作り直していれば、置いたファイルも消えている。次のハートビートで置き直す
       parts.placedLists.forget(i.session_id);

@@ -1,4 +1,4 @@
-import { type AcceptanceTestsCreateRequest, acceptanceTestsCreateRequest, type ReceivingKeysListResponse, receivingKeysCreateRequest, sessionCarryPartRequest, type SessionCarryPartRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarrySettleRequest, type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, type MissionToken, missionTokensRequest, secretScanResultsRequest, type SecretCheckOrder, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder, type SettingPlanOutcome, type SettingsBackupHanded, settingsBackupUpdateRequest, type SettingsBackupUpdateRequest, type SettingPlanRequest, settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
+import { type AcceptanceTestsCreateRequest, acceptanceTestsCreateRequest, type ReceivingKeysListResponse, receivingKeysCreateRequest, sessionCarryPartRequest, type SessionCarryPartRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarrySettleRequest, type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, type MissionToken, missionTokensRequest, type ConnectorProof, connectorProofsRequest, secretScanResultsRequest, type SecretCheckOrder, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder, type SettingPlanOutcome, type SettingsBackupHanded, settingsBackupUpdateRequest, type SettingsBackupUpdateRequest, type SettingPlanRequest, settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import { isAcceptanceOrigin } from "@nd-factory/contracts/rows/local";
 import { sealCode } from "@nd-factory/core/sealed-code";
 import type { CarryPart } from "@nd-factory/contracts/session-carry";
@@ -55,6 +55,9 @@ export type MachineServer = {
   /** ミッションの証明の答え。null なら発行しない */
   missionToken: MissionToken | null;
   missionTokenRequests: { session_id: string; generation: number }[];
+  /** コネクタの証明の発行で返す分。null なら発行しない */
+  connectorProof: ConnectorProof | null;
+  connectorProofRequests: { session_id: string; generation: number }[];
   /** 受けた、セッションのコンテナの指示を求める要求 */
   instructionRequests: unknown[];
   sessionReports: SessionReport[];
@@ -164,6 +167,8 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     cloudTokenRequests: [],
     missionToken: null,
     missionTokenRequests: [],
+    connectorProof: null,
+    connectorProofRequests: [],
     instructionRequests: [],
     sessionReports: [],
     enabledTeams: [],
@@ -359,6 +364,12 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       const { public_key, session_id, generation } = missionTokensRequest.parse(json);
       server.missionTokenRequests.push({ session_id, generation });
       const sealing = server.missionToken === null ? Promise.resolve(null) : sealCode(public_key, JSON.stringify(server.missionToken), "mission-token");
+      return void sealing.then((sealed) => reply(res, 200, { sealed, request_interval_seconds: opts.interval ?? 2 }));
+    }
+    if (req.path.endsWith("/connector_proofs/create")) {
+      const { public_key, session_id, generation } = connectorProofsRequest.parse(json);
+      server.connectorProofRequests.push({ session_id, generation });
+      const sealing = server.connectorProof === null ? Promise.resolve(null) : sealCode(public_key, JSON.stringify(server.connectorProof), "connector-proof");
       return void sealing.then((sealed) => reply(res, 200, { sealed, request_interval_seconds: opts.interval ?? 2 }));
     }
     if (req.path.endsWith("/session_instructions/list")) {

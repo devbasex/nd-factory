@@ -1,5 +1,5 @@
 import type { ApprovalEvidence } from "@nd-factory/contracts/approval-evidence";
-import type { CloudTokens, HeartbeatContainers, SessionDocumentPlace, SessionInstruction, SessionNumbersOf, SessionProjectOf, SessionReport, SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
+import type { CloudTokens, ConnectorProof, HeartbeatContainers, SessionDocumentPlace, SessionInstruction, SessionNumbersOf, SessionProjectOf, SessionReport, SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import { issueUrl, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep } from "@nd-factory/contracts/rows/local";
 import type { DockerOperation, SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import { redact } from "@nd-factory/core/redact";
@@ -128,6 +128,12 @@ export type SessionManagerDeps = {
   missionApi?: () => string | null;
   /** ミッションの証明を頼むのをやめ、置いた証明を消す。始めるか止める前に呼ぶ */
   holdMissionToken?: (sessionId: string) => Promise<void>;
+  /** フィーチャートグル connectors が On か。真なら、どのセッションのコンテナにも証明の置き場を付け、会話の前にコネクタの証明を受け取る。省くと偽 */
+  usesConnectors?: () => boolean;
+  /** 始めるか止める前に、コネクタの証明を頼むのをやめ、置いた分を消す */
+  holdConnectorProof?: (sessionId: string) => Promise<void>;
+  /** 始める途中のセッションの最初のコネクタの証明を受け取って置く。置けなくても投げず、会話は登録の無いまま始める */
+  takeConnectorProof?: (sessionId: string) => Promise<void>;
   /** サイドカーで、メモリ不足の強制終了が増えた。`killed` は前に数えてから増えた数、`total` はサイドカーを起動してからの数 */
   onOutOfMemory: (sessionId: string, killed: number, total: number) => void;
   /** 止まっていたセッションを始め直すときに、`/tmp` に消せないものが残った（disk-space.md の「始め直すときに /tmp を空にする」） */
@@ -163,6 +169,8 @@ export type SessionManager = {
   placeCloudTokens(sessionId: string, tokens: CloudTokens | null): Promise<boolean>;
   /** 動いているミッションのセッションのコンテナの置き場へ、証明と MCP の登録の形を書く（session.sh の `mission-token`）。null なら置き場ごと消す。できたら真 */
   placeMissionToken(sessionId: string, token: string | null): Promise<boolean>;
+  /** 動いているセッションのコンテナの置き場へ、コネクタの証明と MCP の登録の形を書く（session.sh の `connector`）。null なら置き場ごと消す。できたら真 */
+  placeConnectorProof(sessionId: string, issued: ConnectorProof | null): Promise<boolean>;
   /**
    * 受け取った指示を裏で処理する。セッションごとに 1 つずつ順に進め、処理の途中の指示と、結果を送っていない指示は二重に受けない。
    * `enabledTeams` は使用するチームの写しで、受け取るたびに置き換える。ここに無いチームのセッションは始めない

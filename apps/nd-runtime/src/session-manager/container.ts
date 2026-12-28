@@ -24,7 +24,7 @@ export function createContainers(deps: ManagerDeps, host: SessionHost, { halt }:
   const usableContainer = async (i: SessionInstruction, names: Names, chosen: ProjectChoice): Promise<Inspected | null> => {
     const found = await inspectContainer(names.container, i.session_id);
     if (found === null) return null;
-    const lacksSecrets = (i.secrets === true || i.cloud_tokens === true) && !found.secrets;
+    const lacksSecrets = (i.secrets === true || i.cloud_tokens === true || deps.usesConnectors?.() === true) && !found.secrets;
     // 相談のラベルの無い前のコンテナでは差分を読めず、ログインの無い前のコンテナでは GitHub・Codex・Kiro を使えない
     const lacksConsult = i.consultation !== undefined && !(found.consult && found.github);
     // 印の無い前のミッションのコンテナでは、承認と質問がフロントに出ない
@@ -40,7 +40,7 @@ export function createContainers(deps: ManagerDeps, host: SessionHost, { halt }:
 
   const createContainer = async (i: SessionInstruction, { project }: ProjectChoice): Promise<void> => {
     const kind = missionBranchOf(i) !== null ? "mission" : isThemeTalk(i) ? "theme_talk" : "development";
-    await mustOperate("container_failed", { name: "session_container_create", session_id: i.session_id, repository: i.repository, branch: i.branch, kind, secrets: i.secrets === true, project_image: project });
+    await mustOperate("container_failed", { name: "session_container_create", session_id: i.session_id, repository: i.repository, branch: i.branch, kind, secrets: i.secrets === true || deps.usesConnectors?.() === true, project_image: project });
   };
 
   /**
