@@ -1,8 +1,9 @@
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { BatchGetCommand, DynamoDBDocumentClient, GetCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
+import type { SettledIndex } from "@nd-factory/contracts/tables";
 import { AuditAppendOnlyError, checkAuditAppendOnly, expressionsOf, WriteConversionError, type Condition, type TransactItem, type Update } from "./conditional-write.ts";
 import { awsClient } from "./outbound.ts";
-import { addReadUnits } from "./read-meter.ts";
+import { addReadUnits, noteUnreadableIndex } from "./read-meter.ts";
 
 // Db のポートと、DynamoDB の文書のクライアントで満たす実装。条件式は conditional-write の expressionsOf だけが書き出す
 
@@ -64,7 +65,9 @@ export type Db = {
   getMany(table: TableName, keys: readonly RowKey[], consistent: boolean, columns: readonly string[]): Promise<StoredRow[]>;
   query(table: TableName, keyCond: KeyCondition, opts: QueryOptions & { readonly consistent: boolean }): Promise<Page>;
   // 索引は結果整合で、候補を出すだけに使う（決定 14）。強い整合の読みを持たない
-  queryIndex(table: TableName, index: string, keyCond: KeyCondition, opts: QueryOptions): Promise<Page>;
+  queryIndex(table: TableName, index: SettledIndex, keyCond: KeyCondition, opts: QueryOptions): Promise<Page>;
+  // 後から足した索引を読む。埋め終わるまで（反映の後の数分）は null を返すので、呼び手は索引を使わない読み方に替える
+  queryNewIndex(table: TableName, index: string, keyCond: KeyCondition, opts: QueryOptions): Promise<Page | null>;
   // 表の移しと片付けが使う（API の要求の処理は使わない。api-fn の権限に Scan は無い）
   scan(table: TableName, opts: ScanOptions): Promise<{ readonly items: StoredRow[]; readonly lastKey: RowKey | null }>;
   // 1 つのトランザクションで書く。条件の外れと衝突は SDK の TransactionCanceledException のまま投げる（訳しは writeAtomically）。
@@ -173,6 +176,20 @@ const METERED = { ReturnConsumedCapacity: "TOTAL" } as const;
 // 1 回のまとめての読みで渡せる鍵の数（DynamoDB の上限）
 const BATCH_GET_MAX = 100;
 
+/**
+ * 後から足した索引の読みで、DynamoDB が要求を断ったら（ValidationException）null にする。埋めている途中の索引の読みは、この名前で断られる。
+ * 例外の文は、起きたときに記録に残らず確かめられていないので、見分けに使わない。索引の誤りで断られ続けても気づけるよう、要求の終わりのログに索引の名前を残す
+ */
+export async function nullWhileFilling(index: string, read: () => Promise<Page>): Promise<Page | null> {
+  try {
+    return await read();
+  } catch (error) {
+    if (!(error instanceof Error) || error.name !== "ValidationException") throw error;
+    noteUnreadableIndex(index);
+    return null;
+  }
+}
+
 export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db {
   // 表か索引の 1 頁を読み、読んだ量を数える。only は、読む先ごとに違う指定
   const queryPage = async (table: TableName, keyCond: KeyCondition, opts: QueryOptions, only: { ConsistentRead: boolean } | { IndexName: string }): Promise<Page> => {
@@ -211,6 +228,7 @@ export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db 
     query: (table, keyCond, opts) => queryPage(table, keyCond, opts, { ConsistentRead: opts.consistent }),
     // 索引は整合の読みを持たないので、ConsistentRead を送らない
     queryIndex: (table, index, keyCond, opts) => queryPage(table, keyCond, opts, { IndexName: index }),
+    queryNewIndex: (table, index, keyCond, opts) => nullWhileFilling(index, () => queryPage(table, keyCond, opts, { IndexName: index })),
     async scan(table, opts) {
       const out = await client.send(
         new ScanCommand({

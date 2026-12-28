@@ -5,7 +5,7 @@ import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-sta
 import type { RowKey } from "@nd-factory/contracts/rows/common";
 import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localInputCodec, type LocalInputRow, localSessionCodec, localSessionRow, readMarkCodec, sessionCommandsCodec, sessionCommandsKey, statusCodec, statusRow, tailCodec, type LocalSessionRow, type SessionContainerRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
-import type { Db, StoredRow } from "@nd-factory/core/db";
+import type { Db, Page, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import type { Retention } from "./consultations.ts";
 
@@ -69,12 +69,13 @@ const LISTED_COLUMNS = Object.keys(localSessionRow.shape).filter((column) => col
 // 同じ会話の行を、コンテナごとに引く索引（tables.ts）。マシンの 30 日分の会話の代わりに、求めるコンテナの会話だけを読む
 const CONTAINER_SESSIONS_INDEX = "container-sessions";
 
-// 索引の 1 つの区切りを、最後の頁まで引く
-async function indexed(db: Db, index: string, column: string, value: string): Promise<StoredRow[]> {
+// 索引の 1 つの区切りを、最後の頁まで引く。索引をまだ読めなければ（read が null）、null を返す
+async function allPages<Unreadable extends null = never>(read: (startKey: StoredRow | null) => Promise<Page | Unreadable>): Promise<StoredRow[] | Unreadable> {
   const found: StoredRow[] = [];
   let startKey: StoredRow | null = null;
   do {
-    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.queryIndex("local", index, { partition: { column, value } }, { startKey });
+    const page: Page | Unreadable = await read(startKey);
+    if (page === null) return page;
     found.push(...page.items);
     startKey = page.lastKey;
   } while (startKey !== null);
@@ -83,11 +84,17 @@ async function indexed(db: Db, index: string, column: string, value: string): Pr
 
 // マシンの会話の候補のうち、isWanted に合う置き場のもの
 const ofMachine = async (db: Db, machineId: Id<"mch">, isWanted: (containerId: string) => boolean): Promise<StoredRow[]> =>
-  (await indexed(db, SESSIONS_INDEX, "pk", partitionOf(machineId))).filter((raw) => isWanted(String(raw["container_id"])));
+  (await allPages<never>((startKey) => db.queryIndex("local", SESSIONS_INDEX, { partition: { column: "pk", value: partitionOf(machineId) } }, { startKey }))).filter((raw) => isWanted(String(raw["container_id"])));
 
-// 渡したコンテナの会話の候補。コンテナの ID はマシンの間で重なりうるので、ほかのマシンの行を落とす
-const ofContainers = async (db: Db, machineId: Id<"mch">, containerIds: Iterable<string>): Promise<StoredRow[]> =>
-  (await Promise.all([...new Set(containerIds)].map((id) => indexed(db, CONTAINER_SESSIONS_INDEX, "container_id", id)))).flat().filter((raw) => raw["machine_id"] === machineId);
+// 渡したコンテナの会話の候補。コンテナの ID はマシンの間で重なりうるので、ほかのマシンの行を落とす。
+// 索引 container-sessions を埋め終わるまでは、マシンの会話の全部から同じ候補を選ぶ
+async function ofContainers(db: Db, machineId: Id<"mch">, containerIds: Iterable<string>): Promise<StoredRow[]> {
+  const wanted = new Set(containerIds);
+  const found = await Promise.all([...wanted].map((id) => allPages((startKey) => db.queryNewIndex("local", CONTAINER_SESSIONS_INDEX, { partition: { column: "container_id", value: id } }, { startKey }))));
+  const readable = found.filter((rows) => rows !== null);
+  if (readable.length < found.length) return ofMachine(db, machineId, (id) => wanted.has(id));
+  return readable.flat().filter((raw) => raw["machine_id"] === machineId);
+}
 
 // 索引で引いた候補のうち、ソートキーが prefix で始まり、区切りの数が depth の会話の行を、ソートキーの順に返す。行は本体をまとめて強整合で読む。
 // 往復の回数は会話の数によらず、30 日分のチャンクも読まない。PC のシェルの会話は、行を読む前に候補から落とす

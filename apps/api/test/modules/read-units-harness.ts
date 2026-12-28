@@ -27,7 +27,7 @@ type Db = World["db"];
 /** 渡した Db の読みに数えを挟む。要求ごとに db を読む呼び手のために、同じ物の中身を差し替える */
 export function meterOf(db: Db): Meter {
   const meter: Meter = { units: 0, kinds: {} };
-  const { get, query, queryIndex, getMany } = db;
+  const { get, query, queryIndex, queryNewIndex, getMany } = db;
   const add = (kind: string, rows: readonly unknown[], consistent: boolean): void => {
     const bytes = rows.reduce<number>((sum, row) => sum + sizeOf(row), 0);
     const units = unitsOf(bytes, consistent);
@@ -59,6 +59,11 @@ export function meterOf(db: Db): Meter {
     queryIndex: async (table, index, keyCond, opts) => {
       const page = await queryIndex(table, index, keyCond, opts);
       add(`${table} 索引 ${index}`, page.items, false);
+      return page;
+    },
+    queryNewIndex: async (table, index, keyCond, opts) => {
+      const page = await queryNewIndex(table, index, keyCond, opts);
+      add(`${table} 索引 ${index}`, page?.items ?? [], false);
       return page;
     },
   } satisfies Partial<Db>);
