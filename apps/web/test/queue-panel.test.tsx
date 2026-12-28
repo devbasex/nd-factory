@@ -541,6 +541,14 @@ describe("計画の形の版を読めないとき（#1608）", () => {
     expect(shown("3", [])[0]).toContain("承認を待っているものがあるかもしれません");
     for (const version of ["1", "2", "none"]) expect(shown(version)).toEqual([null, null]);
   });
+
+  it("計画が無くても版を読めなければ、始め方の案内でなく、更新が要ることを出す", () => {
+    const partsOf = (status_version: string) => {
+      const { host } = render(<QueuePanelBody queue={queueOf({ status_version, state: null, items: [] })} receivedAt={null} halted={false} search="" now={NOW} />);
+      return ["approvals-unreadable", "queue-empty"].map((part) => host.querySelector(`[data-part="${part}"]`) !== null);
+    };
+    expect([partsOf("3"), partsOf("1")]).toEqual([[true, false], [false, true]]);
+  });
 });
 
 describe("実行の詳細", () => {
@@ -1433,6 +1441,15 @@ describe("工程のカード（#2035）", () => {
     click(host.querySelector('[data-entry="acme-app/#2"] .nd-menu-button'));
     click(host.querySelector('[data-entry="acme-app/#2"] [data-control="order-top"]'));
     expect(moves).toEqual([["acme-app", ["#2", "#14", "#1"]]]);
+  });
+
+  it("並び順を動かせるときだけ、順番待ちのリポジトリが 2 つ以上なら、並び順がリポジトリごとであることを出す", () => {
+    const ordering = { orders: new Map(), problem: null, move: () => {}, action: { asked: null } as never };
+    const scope = (repos: readonly string[], order: typeof ordering | null = ordering) => {
+      const queue = queueOf({ order: true, items: repos.map((repo, i) => item(`#${i + 1}`, "queued", { repo, position: i + 1 })) });
+      return render(<QueuePanelBody queue={queue} ordering={order} receivedAt={null} halted={false} search="" now={NOW} />).host.querySelector('[data-part="order-scope"]') !== null;
+    };
+    expect([scope(["acme-app", "acme-api"]), scope(["acme-app", "acme-app"]), scope(["acme-app", "acme-api"], null)]).toEqual([true, false, false]);
   });
 
   it.each(["ja", "en"] as const)("帯の件数の言葉は、パネルの行の状態か「実行中 n / 上限」と同じ語で、前の見出しの言葉を残さない（%s）", (locale) => {

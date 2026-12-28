@@ -491,7 +491,7 @@
         "physical"
       ]
     },
-    "apps/web/src/screens/local/local-session.tsx": {
+    "apps/web/src/screens/local/local-session-read.ts": {
       "lines": 1,
       "reasons": [
         "physical"
