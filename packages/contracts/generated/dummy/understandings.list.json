@@ -1,0 +1,110 @@
+{
+"operation": "understandings.list",
+"normal": [
+{
+"ok": true,
+"items": [
+{
+"viewpoint": "completeness",
+"stage": "discussed",
+"changed_at": "2026-01-01T00:00:00.000Z",
+"issue": "acme/web#12"
+},
+{
+"viewpoint": "exceptions",
+"stage": "not_discussed",
+"changed_at": null,
+"issue": null
+},
+{
+"viewpoint": "non_functional",
+"stage": "not_discussed",
+"changed_at": null,
+"issue": null
+},
+{
+"viewpoint": "resources",
+"stage": "not_discussed",
+"changed_at": null,
+"issue": null
+},
+{
+"viewpoint": "security",
+"stage": "not_discussed",
+"changed_at": null,
+"issue": null
+}
+],
+"next_cursor": null
+}
+],
+"empty": {
+"ok": true,
+"items": [],
+"next_cursor": null
+},
+"edge": [
+{
+"ok": true,
+"items": [
+{
+"viewpoint": "completeness",
+"stage": "not_discussed",
+"changed_at": null,
+"issue": null
+},
+{
+"viewpoint": "exceptions",
+"stage": "not_discussed",
+"changed_at": null,
+"issue": null
+},
+{
+"viewpoint": "non_functional",
+"stage": "not_discussed",
+"changed_at": null,
+"issue": null
+},
+{
+"viewpoint": "resources",
+"stage": "not_discussed",
+"changed_at": null,
+"issue": null
+},
+{
+"viewpoint": "security",
+"stage": "not_discussed",
+"changed_at": null,
+"issue": null
+}
+],
+"next_cursor": null
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
+}
