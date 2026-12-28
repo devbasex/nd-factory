@@ -30,10 +30,12 @@
       // 開いた直後に配色テーマを付けるスクリプトは scripts/theme-boot-plugin.ts がファイルとして読む。
       // 共有文書の枠の中で動く、要素を選ぶ部品は scripts/element-picker-plugin.ts が文字列に束ねる。
       // front-state.ts は、「問題を伝える」のダイアログ（docs/nd-factory/problem-report.md の作りの 2 番目）が使うまでの間だけ書く。
-      "entry": ["src/sw/service-worker.ts!", "src/ui/theme-boot.ts!", "src/screens/documents/element-picker.ts!", "src/app/front-state.ts!"],
+      // terminal-display.tsx は、ターミナルパネル（docs/nd-factory/terminal-panel.md の「子の Issue の分け方」の 3。#2978）が使うまでの間だけ書く。
+      "entry": ["src/sw/service-worker.ts!", "src/ui/theme-boot.ts!", "src/screens/documents/element-picker.ts!", "src/app/front-state.ts!", "src/screens/local/terminal-display.tsx!"],
       "includeEntryExports": true,
-      // e2e が中継の代わりのサーバーの証明書を作る、OS の実行ファイル（e2e/support/browser-relay.ts）
-      "ignoreBinaries": ["openssl"],
+      // e2e が中継の代わりのサーバーの証明書を作る、OS の実行ファイル（e2e/support/browser-relay.ts）と、
+      // ストアへの提出の token を受け取る、セッションのコンテナの実行ファイル（scripts/chrome-web-store.ts）
+      "ignoreBinaries": ["openssl", "gcloud"],
       // production の検査は配る src を対象にし、生成のスクリプト・e2e・テストの部品を数えない（#12）
       "project": [
         "**/*.{ts,tsx}!",

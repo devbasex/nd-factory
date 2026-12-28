@@ -41,6 +41,7 @@ import enLocalSession from "./messages/en/local/session.json";
 import enLocalSettingPlans from "./messages/en/local/setting-plans.json";
 import enLocalStart from "./messages/en/local/start.json";
 import enLocalStatus from "./messages/en/local/status.json";
+import enLocalTerminal from "./messages/en/local/terminal.json";
 import enLocalVerify from "./messages/en/local/verify.json";
 import enScreensApprovalDetail from "./messages/en/screens/approval-detail.json";
 import enScreensApprovals from "./messages/en/screens/approvals.json";
@@ -113,6 +114,7 @@ import jaLocalSession from "./messages/ja/local/session.json";
 import jaLocalSettingPlans from "./messages/ja/local/setting-plans.json";
 import jaLocalStart from "./messages/ja/local/start.json";
 import jaLocalStatus from "./messages/ja/local/status.json";
+import jaLocalTerminal from "./messages/ja/local/terminal.json";
 import jaLocalVerify from "./messages/ja/local/verify.json";
 import jaScreensApprovalDetail from "./messages/ja/screens/approval-detail.json";
 import jaScreensApprovals from "./messages/ja/screens/approvals.json";
@@ -187,6 +189,7 @@ export const en = {
   ...enLocalSettingPlans,
   ...enLocalStart,
   ...enLocalStatus,
+  ...enLocalTerminal,
   ...enLocalVerify,
   ...enScreensApprovalDetail,
   ...enScreensApprovals,
@@ -286,6 +289,7 @@ export const en = {
     ...enLocalSettingPlans["local"],
     ...enLocalStart["local"],
     ...enLocalStatus["local"],
+    ...enLocalTerminal["local"],
     ...enLocalVerify["local"],
   },
   "screens": {
@@ -365,6 +369,7 @@ export const ja = {
   ...jaLocalSettingPlans,
   ...jaLocalStart,
   ...jaLocalStatus,
+  ...jaLocalTerminal,
   ...jaLocalVerify,
   ...jaScreensApprovalDetail,
   ...jaScreensApprovals,
@@ -464,6 +469,7 @@ export const ja = {
     ...jaLocalSettingPlans["local"],
     ...jaLocalStart["local"],
     ...jaLocalStatus["local"],
+    ...jaLocalTerminal["local"],
     ...jaLocalVerify["local"],
   },
   "screens": {

@@ -293,4 +293,4 @@ sequenceDiagram
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | セッションのつなぎ | `apps/nd-runtime/src/session-links.ts`・`session-jobs/editor.ts`・`session-jobs/line-links.ts`・`session-jobs/terminal-link.ts`・`session-jobs/link-streams.ts`・`docker-operations/editor.ts`・`docker-operations/streams.ts` | コンテナの部分か本体のどちらで開くかの振り分けと、ファイルの操作・手元の Chrome の口・シェルの中身の読み書き、その下で使う Docker の決めた操作（[本体とコンテナの分け方](#本体とコンテナの分け方)） |
-| ターミナルの入出力 | `packages/core/src/terminal-relay.ts`・`apps/nd-runtime/src/session-terminals.ts`・`terminal-shell.ts`・`docker-engine.ts` | 同じ中継の 1 本に載せる要求と知らせの形、API が渡した ID だけを開くこと・切れたシェルを残すこと、コンテナの中のシェルを起こして子ごと終えること、Docker の Engine API の端末の口。決まりは [ターミナルパネル](../terminal-panel.md) にある。フロントは [接続と状態](../terminal-panel.md#フロントの接続と状態) だけがあり、パネルはまだ無い |
+| ターミナルの入出力 | `packages/core/src/terminal-relay.ts`・`apps/nd-runtime/src/session-terminals.ts`・`terminal-shell.ts`・`docker-engine.ts` | 同じ中継の 1 本に載せる要求と知らせの形、API が渡した ID だけを開くこと・切れたシェルを残すこと、コンテナの中のシェルを起こして子ごと終えること、Docker の Engine API の端末の口。決まりは [ターミナルパネル](../terminal-panel.md) にある。フロントには [接続と状態](../terminal-panel.md#フロントの接続と状態) と [端末の表示の部品](../terminal-panel.md#端末の表示の部品) があり、2 つをつなぐパネルはまだ無い |
