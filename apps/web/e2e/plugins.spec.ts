@@ -27,6 +27,7 @@ const pluginRow = (n: number, over: Row): Row => ({
   future_projects: true,
   owner_only: false,
   added_by_agent: false,
+  unplaced_reasons: [],
   created_at: "2026-01-01T00:00:00.000Z",
   version: 1,
   ...over,
@@ -472,6 +473,27 @@ test("チームとプロジェクトの設定の項目の名前と並びは、�
     await expect(itemTitles(page)).toHaveText([...titles]);
     await expect(page.locator("main")).not.toContainText("アカウントグループ");
   }
+});
+
+test("PC が取得できなかったものの行に、そのことと理由を出し、後で取得できたら消える", async ({ page }) => {
+  const failed = (n: number, reason: string, over: Row = {}) => pluginRow(n, { name: reason.replace("_", "-"), unplaced_reasons: [reason], ...over });
+  const rows = [failed(1, "not_fetched"), failed(2, "refused"), failed(3, "not_placed"), failed(4, "refused", { name: "stopped", enabled: false }), pluginRow(5, {})];
+  const server = await open(page, { rows });
+  const unplaced = (name: string) => row(page, name).locator('[data-part="unplaced"]');
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const [name, reason] of [["not-fetched", "GitHub からダウンロードできません"], ["refused", "プラグインの決まりに合わない"], ["not-placed", "セッションに置けません"]] as const) {
+      await expect(unplaced(name)).toContainText("このPCでは取得できませんでした");
+      await expect(unplaced(name)).toContainText(reason);
+    }
+    for (const name of ["stopped", "release-notes"]) await expect(unplaced(name)).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).include('[data-part="plugins"]').analyze()).violations.map((v) => v.id)).toEqual([]);
+  }
+  server.rows = server.rows.map((one) => ({ ...one, unplaced_reasons: [] }));
+  await page.reload();
+  await expect(row(page, "not-fetched")).toBeVisible();
+  await expect(area(page).locator('[data-part="unplaced"]')).toHaveCount(0);
 });
 
 test("検索・コマンドと、設定の探す欄から開ける", async ({ page }) => {

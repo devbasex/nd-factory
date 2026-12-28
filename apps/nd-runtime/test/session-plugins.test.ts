@@ -155,6 +155,33 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     expect(reported()).toEqual(["demo"]);
   });
 
+  it("置けなかったものの名前・SHA・理由の種類を、置けるまで報告し、置けたら消す", async () => {
+    const sha = commit({ ...DEMO, "bad/README.md": "x" });
+    let isDown = true;
+    const { m, place, reported } = setup({ meddle: (step, result) => (isDown && step === "plugin-fetch" ? { code: 1, stdout: "", stderr: "" } : result) });
+    const both = [plugin(sha), plugin(sha, { name: "bad", path: "bad" })];
+    const failed = (name: string, reason: string) => ({ name, commit_sha: sha, reason, session_ids: [SES] });
+    await place(both);
+    expect(m.unplacedPlugins()).toEqual([failed("demo", "not_fetched"), failed("bad", "not_fetched")]);
+    isDown = false;
+    now += 10 * 60_000;
+    await place(both);
+    expect(reported()).toEqual(["demo"]);
+    expect(m.unplacedPlugins()).toEqual([failed("bad", "refused")]);
+    // 使うのをやめたものは、置けなかったものにも数えない
+    await place([plugin(sha)]);
+    expect(m.unplacedPlugins()).toEqual([]);
+  });
+
+  it("コンテナの中に置けないときと、置き場を用意できないときは、置けない（not_placed）と報告する", async () => {
+    const sha = commit(DEMO);
+    for (const broken of ["plugin-place", "plugins-keep"]) {
+      const { m, place } = setup({ meddle: (step, result) => (step === broken ? { code: 1, stdout: "", stderr: "" } : result) });
+      await place([plugin(sha)]);
+      expect(m.unplacedPlugins(), broken).toEqual([{ name: "demo", commit_sha: sha, reason: "not_placed", session_ids: [SES] }]);
+    }
+  });
+
   it("一覧から消えたものと、載らなくなったセッションのものは消す。項目の無い回は、前のものを残す", async () => {
     const sha = commit({ ...DEMO, "good/SKILL.md": "good" });
     const { m, place, reported, steps } = setup();
@@ -240,5 +267,30 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     await h.runFor(180_000);
     expect(reports()).toEqual([[{ session_id: SES, plugins: [{ name: "demo", commit_sha: sha }] }]]);
     expect(server.invalid).toBe(0);
+  });
+
+  it("取得できなかったものを、ハートビートの unplaced_plugins で毎回報告し、取得できたら載せない", async () => {
+    const sha = commit(DEMO);
+    let isDown = true;
+    h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const { server } = h;
+    const { docker } = dockerWithPlugins((step, result) => (isDown && step === "plugin-fetch" ? { code: 1, stdout: "", stderr: "" } : result));
+    docker.containers.set("nd-relay-collector", { running: true, labels: {}, args: [] });
+    server.sessionInstructions = [instruction()];
+    server.enabledTeams = [TEAM];
+    server.featureFlags = [{ name: "plugins", on: true }];
+    server.sessionPlugins = [{ session_id: SES, plugins: [plugin(sha)] }];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    const last = () => server.heartbeats.at(-1)?.unplaced_plugins;
+    await h.runUntil(() => last() !== undefined);
+    const count = server.heartbeats.length;
+    await h.runFor(180_000);
+    expect(server.heartbeats.length).toBeGreaterThan(count);
+    expect(last()).toEqual([{ name: "demo", commit_sha: sha, reason: "not_fetched", session_ids: [SES] }]);
+    expect(server.invalid).toBe(0);
+    isDown = false;
+    await h.runUntil(() => last() === undefined);
+    expect(server.heartbeats.flatMap(({ placed_plugins }) => placed_plugins ?? []).at(-1)).toEqual({ session_id: SES, plugins: [{ name: "demo", commit_sha: sha }] });
   });
 });

@@ -5187,6 +5187,17 @@
 "added_by_agent": {
 "type": "boolean"
 },
+"unplaced_reasons": {
+"type": "array",
+"items": {
+"type": "string",
+"enum": [
+"not_fetched",
+"refused",
+"not_placed"
+]
+}
+},
 "created_at": {
 "type": "string",
 "format": "date-time",
@@ -5213,6 +5224,7 @@
 "future_projects",
 "owner_only",
 "added_by_agent",
+"unplaced_reasons",
 "created_at",
 "version"
 ],

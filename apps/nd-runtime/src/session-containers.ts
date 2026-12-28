@@ -1,7 +1,7 @@
 import type { ApprovalEvidence } from "@nd-factory/contracts/approval-evidence";
 import type { AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import type { CloudTokens, ConnectorProof, HeartbeatContainers, SessionDocumentPlace, SessionInstruction, SessionNumbersOf, SessionPluginsOf, SessionProjectOf, SessionReport, SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
-import { issueUrl, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep } from "@nd-factory/contracts/rows/local";
+import { issueUrl, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep, type UnplacedPlugins } from "@nd-factory/contracts/rows/local";
 import type { DockerOperation, SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import { redact } from "@nd-factory/core/redact";
 import type { z } from "zod";
@@ -282,6 +282,8 @@ export type SessionManager = {
   placedPlugins(): AuditPlacedPlugins;
   /** サーバーが受けた報告を、済んだと覚える */
   placedPluginsSent(sent: AuditPlacedPlugins): void;
+  /** セッションに置けなかったプラグインと理由の今の全部（ハートビートの unplaced_plugins） */
+  unplacedPlugins(): UnplacedPlugins;
   /**
    * 後から渡したシークレットを、動いているセッションのコンテナの置き場へ入れ替えて置く（docs/nd-factory/detail/secrets.md の「届ける道」）。
    * 今の組のすべてを受け取り、伏せる値に足してから置き、置けたら知らせ secrets_placed を送る。そのセッションの指示の処理の後に順に打つ。
