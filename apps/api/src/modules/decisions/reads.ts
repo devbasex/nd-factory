@@ -45,6 +45,7 @@ const listView = (ctx: HandlerContext, row: ApprovalRow, answerable: boolean) =>
   version: row.version,
   place: placeOf(ctx, row),
   answerable,
+  issuer: row.issuer ?? null,
 });
 
 // 一覧の行。どの行も、人が今答えられるかを同じ判定で添える。waiting は行のプロジェクトの待っている依頼で、同じ承認を後から出し直した依頼を探す
@@ -158,6 +159,7 @@ export const approvalsGetHandler =
           answer,
           // オーガナイザーが人へ出すときに付け直した取り次ぎの資料と、人へ出た理由（#1385）。フロントは取り次ぎの資料を元の資料より先に出す
           relay,
+          relay_by: row.relay_by ?? null,
           triage_reason: triageReasonOf(row, nowMs),
         },
       },
