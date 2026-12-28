@@ -76,15 +76,18 @@
         "reply": "回答",
         "as_expected": "期待どおり",
         "different": "期待と違う",
-        "cannot": "できない・後で"
+        "cannot": "できない・後で",
+        "design_changes": "変更要求"
       },
       "actions": {
         "confirmRequestChanges": "却下を確定する",
         "createIssue": "起票する",
-        "skipIssue": "起票しない"
+        "skipIssue": "起票しない",
+        "confirmDesignChanges": "変更要求を確定する"
       },
       "effects": {
-        "mergeRequestChanges": "本番へのマージの承認を却下すると、この Issue はそこで止まります。"
+        "mergeRequestChanges": "本番へのマージの承認を却下すると、この Issue はそこで止まります。",
+        "designRequestChanges": "入力した所を直した設計を、もう一度出します。"
       },
       "ci": {
         "success": "CI は成功しました。",
@@ -134,6 +137,19 @@
         "added": "追加した条件",
         "removed": "削除した条件",
         "changed": "変更した条件"
+      },
+      "designs": {
+        "title": "先に作成した設計書と画面モック",
+        "onlyChapters": "先に作成した設計書",
+        "onlyMocks": "先に作成した画面モック",
+        "chapters": "設計書",
+        "chapter": "{{path}}「{{chapter}}」",
+        "mocks": "画面モック",
+        "reason": "直す所",
+        "imageLoading": "画像を読み込んでいます",
+        "imageFailed": "画像を取得できませんでした",
+        "openGithub": "GitHub で開く",
+        "reasonRequired": "直す所を入力してください"
       }
     }
   }

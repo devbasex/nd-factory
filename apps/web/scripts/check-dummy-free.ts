@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readHelp } from "@nd-factory/contracts/help-docs";
+import { IMAGE_MEDIA_TYPES } from "@nd-factory/contracts/image-type";
 
 // 本番の成果物にダミーが入っていないことを、モジュールの一覧・残った書き出し・目印・操作の見本の値の 4 つで検査する
 
@@ -16,13 +17,16 @@ export const MODULE_LIST = resolve(fileURLToPath(new URL("../../../node_modules/
 export const SW_MODULE_LIST = resolve(fileURLToPath(new URL("../../../node_modules/.cache/nd-web/sw-modules.json", import.meta.url)));
 const DIST = resolve(fileURLToPath(new URL("../dist", import.meta.url)));
 
+// 列挙の値のうち「/」を含むもの。画像の種類は、本番のコードも画像を開くか決めるのに使う
+const ENUM_VALUES: ReadonlySet<string> = new Set(IMAGE_MEDIA_TYPES);
+
 // 操作の見本（examples）の文字列のうち、形に特徴のあるもの（空白・/・#・: を含む。日時・リポジトリ・課題・URL・文など）。
 // 列挙の値や短い語は本番のコードと翻訳の文にも現れるので、照らさない
 export function sampleValues(examples: readonly unknown[]): string[] {
   const values = new Set<string>();
   const walk = (value: unknown): void => {
     if (typeof value === "string") {
-      if (/[\s/#:]/.test(value)) values.add(value);
+      if (/[\s/#:]/.test(value) && !ENUM_VALUES.has(value)) values.add(value);
     } else if (typeof value === "object" && value !== null) {
       Object.values(value).forEach(walk);
     }

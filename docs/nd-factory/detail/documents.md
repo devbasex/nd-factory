@@ -6,6 +6,7 @@ covers:
   - "apps/api/src/modules/projects/shared-documents.ts"
   - "apps/web/scripts/element-picker-plugin.ts"
   - "apps/web/src/screens/documents/**"
+  - "packages/contracts/src/image-type.ts"
   - "packages/contracts/src/operations/documents.ts"
   - "packages/core/src/document-title.ts"
 ---
@@ -123,7 +124,7 @@ App には Contents の読み取りが要る（[GitHub App の権限](projects.m
 | 外の `https:` | [確認のダイアログ](web-ui.md#共通の部品)を挟んで新しいタブで開く。[許可されたドメイン](users-and-teams.md#許可されたドメイン)なら確認を挟まない |
 | それ以外 | 文字だけにする |
 
-画像は、代わりの文と GitHub で開くリンクにする。private のリポジトリの画像は、バイナリーを渡す道を別に作らないと読めない。
+文書の中の画像は、代わりの文と GitHub で開くリンクにする。private のリポジトリの画像は、ブラウザーが直に読めない。
 
 描く部品は[ヘルプ](../help.md#描き方)も使う。リンクの行き先と画像の URL の決め方だけを、ヘルプが差し替える。無害化の決まりを 1 つに保つためである。
 
@@ -149,6 +150,15 @@ HTML は見た目を変えずに、`sandbox` の iframe の `srcdoc` で描く�
 - URL の見出し（`#<見出し>`）は、HTML では文書の先頭を開く。枠の外から中の見出しへ送れないためである
 
 CSS・図・画像をファイルの中に埋め込んだ HTML だけが、元の見た目で出る。CI が HTML を Pages の成果物としてだけ出すリポジトリは、HTML をブランチにも置けば読める。
+
+## 画像
+
+承認の資料のモックは PNG などの画像なので、`documents.image` が 1 枚を base64 で返し、フロントが資料の上に重ねて開く。文書の一覧には出さない。
+
+- 読めるのは、文書の本文と同じ人と、文書の置き場の中か、開く版の Pull Request が変えた画像だけにする。ほかは `document_not_found` にし、ファイルの有無を伝えない
+- 形式は PNG・JPEG・GIF・WebP。SVG は外の資源を読める形を持つので開かない（`image-type.ts`）
+- 1 枚 4 MB まで。base64 にした応答が Lambda の応答の上限（6 MB）に収まる大きさで、超えたら `document_too_large` を返し、フロントは GitHub で開くリンクを出す
+- 画像は端末に保存しない。オフラインで承認の資料を開くと、文字だけを読め、画像の所には取得できなかったことを出す
 
 ## 検索
 
@@ -220,5 +230,5 @@ CSS・図・画像をファイルの中に埋め込んだ HTML だけが、元�
 ## 入れないもの
 
 - 文書の編集・コメント。直すのは Pull Request で行う
-- 画像・PDF のファイルの表示と、リポジトリをまたぐ検索
+- 文書の一覧と文書の本文での画像の表示、PDF のファイルの表示と、リポジトリをまたぐ検索
 - フロントの全体の CSP。サインインや Web Push にも効くので、別に決める。フロントから [画像の一時置き場](machine-messages.md#会話の文に画像を添える) へ直に送るので、`connect-src` にバケットの端点が要る

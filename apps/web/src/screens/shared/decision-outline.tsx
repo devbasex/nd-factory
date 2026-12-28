@@ -27,6 +27,7 @@ import {
   refRepoOf,
 } from "./approval-material.tsx";
 import { type Ask, AskText, EvidenceLink } from "./ask-material.tsx";
+import { DesignMaterial } from "./design-material.tsx";
 import { DocumentContent, type DocumentEvidence } from "./document-content.tsx";
 import { isDoneAsk, verifyWordKeys } from "./verify-material.tsx";
 
@@ -172,6 +173,15 @@ function runPoints(material: Material | null, t: Translator): string[] {
   ].slice(0, 5);
 }
 
+/** 設計の承認の要点。何のために・変えないこと・あわせて決めること。決めることを見落とさないよう、数で切らない */
+function designPoints({ purpose, unchanged = [], decisions = [] }: Material, t: Translator): string[] {
+  return [
+    ...(purpose === undefined ? [] : [t("local.outline.points.purpose", { purpose })]),
+    ...unchanged.map((text) => t("local.outline.points.unchanged", { text })),
+    ...decisions.map(({ decide, recommendation, reason }) => t("local.outline.points.decision", { decide, recommendation, reason })),
+  ];
+}
+
 /** 設計の Pull Request が変えたモックを並べる数。残りは「この Pull Request の文書を読む」から開く */
 const PULL_MOCKS_MAX = 5;
 
@@ -241,7 +251,8 @@ function runDocuments(approval: Approval, t: Translator): OutlineDocument[] {
   )?.title;
   const documents = pullDocumentsPath(approval);
   return [
-    ...pullMocks(approval, t),
+    // モックの項目があれば、そちらが並べる
+    ...(approval.material?.designs === undefined ? pullMocks(approval, t) : []),
     ...(pr === null || number === undefined
       ? []
       : [
@@ -305,7 +316,7 @@ function runOptions(approval: Approval, t: Translator): Outline["options"] {
       description: t(`local.outline.effects.${kind}Approve`),
     },
     {
-      label: t("screens.approvalDetail.words.request_changes"),
+      label: t(kind === "design" ? "screens.approvalDetail.words.design_changes" : "screens.approvalDetail.words.request_changes"),
       description: t(`local.outline.effects.${kind}Reject`),
     },
   ];
@@ -367,7 +378,7 @@ function originalOutline(
       material?.recommendation === undefined
         ? null
         : { option: null, reason: material.recommendation },
-    points: runPoints(material, t),
+    points: [...(approval.gate === "design" && material !== null ? designPoints(material, t) : []), ...runPoints(material, t)],
     options: runOptions(approval, t),
     documents: runDocuments(approval, t),
   };
@@ -541,6 +552,7 @@ export function DecisionOutline({
             ))}
           </ul>
         </section>
+        <DesignMaterial approval={approval} />
         {outline.documents.length === 0 ? null : (
           <section data-outline="documents">
             <h3>{t("local.outline.documents.title")}</h3>

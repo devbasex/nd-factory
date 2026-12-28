@@ -17,6 +17,7 @@ import { keptDrafts } from "../local/kept-draft.ts";
 import { SessionFeedContext } from "../local/session-feed.ts";
 import { type Approval, CATEGORY_KEYS, GATE_KEYS, issueOf, Material } from "./approval-material.tsx";
 import { type Decision, DecisionStatus, forgetAnswerDraft, KeptAnswerContext, projectNameOf, ReasonField, useAnswerDraft, useDecision, Waiting } from "./decision.tsx";
+import { DesignImageContext, type DesignImageLoader, designImageLoader } from "./design-material.tsx";
 import { DeveloperMark } from "./developer-mark.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 import { type ScreenReadView, useScreenRead } from "./read.ts";
@@ -41,6 +42,9 @@ const WORD_KEYS: Record<Word, MessageKey> = {
   reply: "screens.approvalDetail.words.reply",
   ...VERIFY_WORD_KEYS,
 };
+
+/** 承認の答えの語の文言。設計の承認で承認しない答えは、直した設計がもう一度届くので「変更要求」と呼ぶ（#2697） */
+const wordKeyOf = (gate: Approval["gate"], word: Word): MessageKey => (gate === "design" && word === "request_changes" ? "screens.approvalDetail.words.design_changes" : WORD_KEYS[word]);
 
 /** 答えに添えた文の名前。回答は回答の文、検証依頼は答えごとの名前、ほかは理由 */
 const noteKeyOf = (word: Word): MessageKey => (word === "reply" ? "local.ask.note" : word === "as_expected" || word === "different" || word === "cannot" ? VERIFY_NOTE_KEYS[word] : "fields.approvals_answer.reason.label");
@@ -87,7 +91,7 @@ const DELIVERY_KEYS: Record<NonNullable<Approval["delivery_reason"]>, MessageKey
 /** R6 と R17 のクライアントは、どちらもこのページの操作を持つ */
 export type ApprovalClient = RouteClient<"R6">;
 
-export type OpenApproval = { read: ScreenReadView<Approval | null>; approval: Approval | null; decision: Decision };
+export type OpenApproval = { read: ScreenReadView<Approval | null>; approval: Approval | null; decision: Decision; loadImage: DesignImageLoader };
 
 /** 承認の依頼を読み、答えの口を作る。projectId が分からない所（会話の横のパネル）では、読めた依頼のものを使う。onSettled は、開いている間に答えが確定したときに呼ぶ */
 export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalId: string; projectId?: string; returnTo: string; onSettled?: () => void }): OpenApproval {
@@ -130,7 +134,8 @@ export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalI
       settled.current.run();
     }
   }, [state]);
-  return { read, approval, decision };
+  const loadImage = useMemo(() => designImageLoader(client), [client]);
+  return { read, approval, decision, loadImage };
 }
 
 function Heading({ approval, frame, now }: { approval: Approval; frame: FrameState; now: number }) {
@@ -169,7 +174,7 @@ function DeliveryFailed({ approval }: { approval: Approval }) {
             {t("screens.approvalDetail.words.approved")} <code>{`ndf run ${issueOf(issue).number} --approve`}</code>
           </li>
           <li>
-            {t("screens.approvalDetail.words.request_changes")} <code>{`ndf run ${issueOf(issue).number} --reject "${t("fields.approvals_answer.reason.label")}"`}</code>
+            {t(wordKeyOf(approval.gate, "request_changes"))} <code>{`ndf run ${issueOf(issue).number} --reject "${t("fields.approvals_answer.reason.label")}"`}</code>
           </li>
         </ul>
       ) : null}
@@ -182,7 +187,7 @@ function Answered({ approval, acceptance }: { approval: Approval; acceptance: Ac
   const { t } = useI18n();
   const { answer, issue_request: request } = approval;
   if (answer === null) return null;
-  const wordKey = (request === null ? undefined : ISSUE_WORD_KEYS[answer.word]) ?? { ...WORD_KEYS, ...verifyWordKeys(approval.material?.verify, acceptance) }[answer.word];
+  const wordKey = (request === null ? undefined : ISSUE_WORD_KEYS[answer.word]) ?? { ...WORD_KEYS, request_changes: wordKeyOf(approval.gate, "request_changes"), ...verifyWordKeys(approval.material?.verify, acceptance) }[answer.word];
   const outcome = request?.outcome;
   const [word, ...rest] = answerItems(t, answer, wordKey);
   return (
@@ -223,6 +228,8 @@ function Answers({ approval, decision, extra, restart, io, acceptance }: { appro
     if (rejecting) document.getElementById(reasonId)?.focus();
   }, [rejecting, reasonId]);
   const isRequest = approval.gate === "issue_request";
+  const isDesign = approval.gate === "design";
+  const reasonKey: MessageKey = isDesign ? "screens.approvalDetail.designs.reason" : "fields.approvals_answer.reason.label";
   const check = { version: approval.version, material_digest: approval.material_digest };
 
   // 入力欄の形で検査してから確定する。sends は「新しく送る」の確認に出す内容で、理由を添えられる答えなら、空のときも「なし」と出す
@@ -233,13 +240,14 @@ function Answers({ approval, decision, extra, restart, io, acceptance }: { appro
     setErrors(invalid ?? {});
     if (invalid !== null) return;
     decision.submit(values, check, [
-      { name: t("screens.decision.items.answer"), value: t((isRequest ? ISSUE_WORD_KEYS[answer] : undefined) ?? WORD_KEYS[answer]) },
-      ...(takesReason ? [{ name: t("fields.approvals_answer.reason.label"), value: reason || t("screens.decision.items.none") }] : []),
+      { name: t("screens.decision.items.answer"), value: t((isRequest ? ISSUE_WORD_KEYS[answer] : undefined) ?? wordKeyOf(approval.gate, answer)) },
+      ...(takesReason ? [{ name: t(reasonKey), value: reason || t("screens.decision.items.none") }] : []),
     ]);
   };
 
+  const reasonError = isDesign && errors["reason"] === "fields.approvals_answer.reason.required" ? "screens.approvalDetail.designs.reasonRequired" : errors["reason"];
   const reasonField = (
-    <ReasonField id={reasonId} label={t("fields.approvals_answer.reason.label")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
+    <ReasonField id={reasonId} label={t(reasonKey)} value={reason} onChange={setReason} errorKey={reasonError} />
   );
   // 会話から頼まれた再起動は、「再起動」と「再起動しない」だけで答える。押すまで止めない
   if (restart !== undefined && isRestartAsk(approval)) return <RestartAnswers approval={approval} decision={decision} restart={restart} io={io} extra={extra} />;
@@ -305,10 +313,11 @@ function Answers({ approval, decision, extra, restart, io, acceptance }: { appro
       {rejecting ? (
         <>
           {approval.gate === "merge" ? <p className="nd-note">{t("screens.approvalDetail.effects.mergeRequestChanges")}</p> : null}
+          {isDesign ? <p className="nd-note">{t("screens.approvalDetail.effects.designRequestChanges")}</p> : null}
           {reasonField}
           <p>
             <Button variant="primary" disabled={decision.locked} onClick={() => send("request_changes")}>
-              {t("screens.approvalDetail.actions.confirmRequestChanges")}
+              {t(isDesign ? "screens.approvalDetail.actions.confirmDesignChanges" : "screens.approvalDetail.actions.confirmRequestChanges")}
             </Button>
           </p>
         </>
@@ -319,7 +328,7 @@ function Answers({ approval, decision, extra, restart, io, acceptance }: { appro
           {t("screens.approvalDetail.words.approved")}
         </Button>
         <Button disabled={decision.locked} onClick={() => setRejecting(true)}>
-          {t("screens.approvalDetail.words.request_changes")}
+          {t(wordKeyOf(approval.gate, "request_changes"))}
         </Button>
       </div>
     </div>
@@ -378,9 +387,11 @@ export function ApprovalBody({ open, io, frame, extra, titled = false, restart }
       {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
       <div data-state="rows">
         <Heading approval={approval} frame={frame} now={io.clock.epochMs()} />
-        <RelayMaterial approval={approval} titled={titled}>
-          <Material approval={approval} />
-        </RelayMaterial>
+        <DesignImageContext value={open.loadImage}>
+          <RelayMaterial approval={approval} titled={titled}>
+            <Material approval={approval} />
+          </RelayMaterial>
+        </DesignImageContext>
         <div className="nd-approval-foot">
           <AnswerPart open={open} io={io} extra={extra} restart={restart} />
         </div>
