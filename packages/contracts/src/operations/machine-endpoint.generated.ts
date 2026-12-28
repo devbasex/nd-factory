@@ -107,6 +107,7 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
 export const RUNTIME_FEATURES = [
   "account_secrets",
   "approval_evidence",
+  "authored_issues",
   "browser_finished",
   "carry_list",
   "cloud_tokens",

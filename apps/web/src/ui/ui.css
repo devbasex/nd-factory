@@ -3568,11 +3568,11 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   flex-wrap: nowrap;
 }
 /* 「更新」はカードの見出しの行の、開閉の印の左に重ねる。開いている間は、見出しの文字がその下に入らないよう空ける */
-.nd-queue-card[data-card="own"] {
+.nd-queue-card:is([data-card="own"], [data-card="authored"]) {
   --own-refresh-size: 5.5rem;
   position: relative;
 }
-.nd-queue-card[data-card="own"] > details[open] [data-part="card-name"] {
+.nd-queue-card:is([data-card="own"], [data-card="authored"]) > details[open] [data-part="card-name"] {
   max-inline-size: calc(100% - var(--own-refresh-size));
 }
 .nd-own-refresh {
@@ -3626,6 +3626,16 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-own-title {
   flex: 1 1 0;
   align-self: center;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 自分が起票したものの担当者（#3063）。長い名前は「…」で省略し、全部は「⋯」のメニューで読む */
+.nd-own-assignees {
+  flex: 0 1 auto;
+  align-self: center;
+  max-inline-size: 35%;
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;

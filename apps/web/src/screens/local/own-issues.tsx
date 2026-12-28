@@ -8,10 +8,10 @@ import { IssueRef, issueRefText } from "../../ui/github-ref.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { usePollWhile } from "../shared/poll.ts";
-import { AddAskDialog, isPlanned, type OwnAdd, type OwnIssue, type OwnIssues, ownKey, type QueueAdds } from "./queue-adds.tsx";
+import { AddAskDialog, isPlanned, type OwnAdd, type OwnIssue, type OwnIssues, type OwnKind, ownKey, type QueueAdds } from "./queue-adds.tsx";
 import type { QueueEntry, SessionQueue } from "./queue-view.ts";
 
-// 進捗のパネルの「自分のIssue / Ticket」のカードと、着手前の順番待ちに出す「計画に入れています」の行（#2616。
+// 進捗のパネルの「自分のIssue / Ticket」と「自分が起票したIssue / Ticket」（#3063）のカードと、着手前の順番待ちに出す「計画に入れています」の行（#2616。
 // docs/nd-factory/detail/local-conversation.md の「自分のIssue / Ticket」）。読むのは、カードを開いている間だけ
 
 /** nd ランタイムが読み終えるのを待つ間に、読み直す間隔（ミリ秒） */
@@ -41,7 +41,7 @@ function OwnRef({ issue, name }: { issue: OwnIssue; name: string }) {
 }
 
 /** 開いている間だけ読む。閉じても、最後に読めた値は残す。読み直しは API が 5 分覚えた結果で返る */
-function useOwnRead({ load, io }: Pick<QueueAdds, "load" | "io">, open: boolean) {
+function useOwnRead({ load, io }: Pick<QueueAdds, "load" | "io">, kind: OwnKind, open: boolean) {
   const [value, setValue] = useState<OwnIssues | null>(null);
   // 読めなかった理由。reason は API が断った理由で、届かなければ null
   const [failed, setFailed] = useState<{ reason: string | null } | null>(null);
@@ -51,7 +51,7 @@ function useOwnRead({ load, io }: Pick<QueueAdds, "load" | "io">, open: boolean)
     latest.current += 1;
     const turn = latest.current;
     setLoading(true);
-    const next = await load(refresh);
+    const next = await load(kind, refresh);
     // 後から始めた読み出しの結果を、前のもので上書きしない
     if (turn !== latest.current) return;
     setLoading(false);
@@ -66,13 +66,24 @@ function useOwnRead({ load, io }: Pick<QueueAdds, "load" | "io">, open: boolean)
   return { value, failed, reading: loading || value?.reading === true, refresh: () => void read(true) };
 }
 
-type CardProps = { own: QueueAdds; queue: SessionQueue | null };
+type CardsProps = { own: QueueAdds; queue: SessionQueue | null };
 
-/** カード。閉じて始め、開いたときに初めて読む。読む前は件数を出さない */
-export function OwnIssuesCard({ own, queue }: CardProps) {
+/** 自分が担当のもののカードと、自分が起票して担当でないもののカード。頼みの様子は 1 つなので、聞くダイアログも 1 つだけ出す */
+export function OwnIssuesCards(props: CardsProps) {
+  return (
+    <>
+      <OwnIssuesCard kind="own" {...props} />
+      <OwnIssuesCard kind="authored" {...props} />
+      <AddAskDialog own={props.own} />
+    </>
+  );
+}
+
+/** カード 1 枚。閉じて始め、開いたときに初めて読む。読む前は件数を出さない */
+function OwnIssuesCard({ kind, own, queue }: CardsProps & { kind: OwnKind }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const { value, failed, reading, refresh } = useOwnRead(own, open);
+  const { value, failed, reading, refresh } = useOwnRead(own, kind, open);
   const summary = useRef<HTMLElement>(null);
   const adds = new Map(own.adds.map((add) => [add.key, add]));
   // 計画に入ったものと、着手前に「計画に入れています」と出しているものは、このカードに出さない
@@ -84,9 +95,9 @@ export function OwnIssuesCard({ own, queue }: CardProps) {
   const issues = (found?.issues ?? []).filter(isHere);
   const rests = (found?.repositories ?? []).flatMap(({ rest }) => rest ?? []);
   const total = rests.reduce((sum, { count }) => sum + count, issues.length);
-  const label = t("local.queue.own.card");
+  const label = t(`local.queue.own.card.${kind}`);
   return (
-    <section className="nd-queue-card" data-card="own" data-later="" aria-label={label}>
+    <section className="nd-queue-card" data-card={kind} data-later="" aria-label={label}>
       <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
         <summary ref={summary}>
           <span data-part="card-name">
@@ -108,7 +119,7 @@ export function OwnIssuesCard({ own, queue }: CardProps) {
               </Button>
             </div>
             <p className="nd-note" data-part="group-note">
-              {t("local.queue.own.note")}
+              {t(`local.queue.own.note.${kind}`)}
             </p>
             {reading ? (
               // 一覧が出ている間の読み直しは、行を動かさないよう読み上げだけで知らせる。目には「更新」の薄い表示で分かる
@@ -126,11 +137,10 @@ export function OwnIssuesCard({ own, queue }: CardProps) {
                 {t(`local.queue.own.problem.${value.problem}`)}
               </p>
             )}
-            {found === null ? null : <Repositories found={found} issues={issues} own={own} adds={adds} onPlaced={() => summary.current?.focus()} />}
+            {found === null ? null : <Repositories kind={kind} found={found} issues={issues} own={own} adds={adds} onPlaced={() => summary.current?.focus()} />}
           </>
         ) : null}
       </details>
-      <AddAskDialog own={own} />
     </section>
   );
 }
@@ -138,7 +148,7 @@ export function OwnIssuesCard({ own, queue }: CardProps) {
 type RowsProps = { own: QueueAdds; adds: ReadonlyMap<string, OwnAdd>; onPlaced: () => void };
 
 /** リポジトリごとの行。並びは、最も新しく更新された Issue を持つリポジトリから */
-function Repositories({ found, issues, ...rest }: { found: OwnIssues; issues: readonly OwnIssue[] } & RowsProps) {
+function Repositories({ kind, found, issues, ...rest }: { kind: OwnKind; found: OwnIssues; issues: readonly OwnIssue[] } & RowsProps) {
   const { t } = useI18n();
   const order = [...new Set(issues.map(({ github }) => github.toLowerCase()))];
   const rank = (github: string): number => (order.includes(github.toLowerCase()) ? order.indexOf(github.toLowerCase()) : order.length);
@@ -149,7 +159,7 @@ function Repositories({ found, issues, ...rest }: { found: OwnIssues; issues: re
   if (shown.length === 0) {
     return (
       <p className="nd-note" data-part="card-empty">
-        {t("local.queue.own.empty")}
+        {t(`local.queue.own.empty.${kind}`)}
       </p>
     );
   }
@@ -237,7 +247,9 @@ function OwnRow({ issue, tracker, own, adds, onPlaced }: OwnDrag & RowsProps) {
   const canDrag = !narrow && !isOnce && own.block === null;
   const { ref, handleRef, isDragging } = useDraggable({ id: `own:${ownKey(issue)}`, type: ownDragType(issue.github), disabled: !canDrag || own.sending, data: { own: { issue, tracker } satisfies OwnDrag } });
   const notice = useNotice()(add);
-  const notes = [notice?.full, issue.reason === "out_of_scope" ? t("local.queue.own.reason.out_of_scope") : undefined].filter((note) => note !== undefined);
+  // 担当者は、自分が起票したものだけに付く。ほかの人の担当を、気づかずに計画へ入れないため
+  const assignees = issue.assignees?.join("・");
+  const notes = [notice?.full, assignees ? t("local.queue.own.assignees", { names: assignees }) : undefined, issue.reason === "out_of_scope" ? t("local.queue.own.reason.out_of_scope") : undefined].filter((note) => note !== undefined);
   return (
     // 持ち手の無い行を登録すると、部品が行の全体を押せないボタンとして読み上げさせ、中の「⋯」も押せなくなる
     <li ref={canDrag ? ref : undefined} className="nd-local-row nd-run-row" data-own={ownKey(issue)} data-dragging={isDragging ? "true" : undefined}>
@@ -255,6 +267,11 @@ function OwnRow({ issue, tracker, own, adds, onPlaced }: OwnDrag & RowsProps) {
       <span className="nd-own-title" title={issue.title}>
         {issue.title}
       </span>
+      {assignees === undefined ? null : (
+        <span className="nd-note nd-own-assignees" title={assignees} data-part="own-assignees">
+          {assignees || t("local.queue.own.unassigned")}
+        </span>
+      )}
       {notice === null ? null : <NoticeLabel notice={notice} />}
       <Menu label="⋯" name={t("local.queue.own.menu", { name: `${name} ${issue.title}` })} className="nd-own-menu" closeOutside>
         {(close) => (

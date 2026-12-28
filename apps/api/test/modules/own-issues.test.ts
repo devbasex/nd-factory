@@ -17,7 +17,7 @@ const issueOf = (github: string, number: number): OwnIssuesFound["issues"][numbe
 const foundOf = (...issues: OwnIssuesFound["issues"]): OwnIssuesFound => ({ problem: null, repositories: [...new Set(issues.map((i) => i.github))].map((github) => ({ github })), issues });
 const queued = (name: string, github = "acme/web") => ({ kind: "issue", repo: "web", github, name, result: "queued", reason: null, title: null, position: 1, waits: [] });
 
-const setup = ({ linked = true, features = ["own_issues"], over = {} as Parameters<ReturnType<typeof world>["session"]>[0] } = {}) => {
+const setup = ({ linked = true, features = ["own_issues", "authored_issues"], over = {} as Parameters<ReturnType<typeof world>["session"]>[0] } = {}) => {
   const w = world();
   w.machine(MCH, OWNER, { containers: "ready", runtime_features: features });
   w.session(over);
@@ -142,8 +142,31 @@ describe("計画に無い自分の Issue / チケットを読む", () => {
     expect(await at.add()).toEqual(refusal(409, "containers_unavailable"));
   });
 
+  it("自分が起票したものを読む頼みと結果は、自分が担当のものと別に持つ（#3063）", async () => {
+    const at = setup();
+    await at.get();
+    await at.get({ authored: true });
+    const { reads } = await at.asks();
+    expect(reads.map(({ authored }) => authored).toSorted()).toEqual([true, undefined]);
+    const issue = { ...issueOf("acme/web", 31), assignees: ["hanako"] };
+    await at.answer(foundOf(issue), reads.find(({ authored }) => authored === true)?.read_id);
+    expect((await at.get({ authored: true })).item).toMatchObject({ reading: false, issues: [issue] });
+    expect((await at.get()).item).toMatchObject({ reading: true, issues: [] });
+    await at.answer(foundOf(issueOf("acme/web", 21)));
+    expect((await at.get()).item).toMatchObject({ reading: false, issues: [{ number: 21 }] });
+    expect((await at.get({ authored: true })).item).toMatchObject({ reading: false, issues: [{ number: 31 }] });
+  });
+
+  it("起票したものを読めない前の版の nd ランタイムには、起票したものだけを頼まずに理由を返す（#3063）", async () => {
+    const at = setup({ features: ["own_issues"] });
+    expect((await at.get({ authored: true })).item).toMatchObject({ reading: false, problem: "runtime_outdated", issues: [] });
+    expect((await at.asks()).reads).toEqual([]);
+    expect((await at.get()).item).toMatchObject({ reading: true, problem: null });
+  });
+
   it("セッションを削除すると、読んだ結果も消える", async () => {
     const at = setup();
+    await at.get({ authored: true });
     await at.get();
     await at.answer(foundOf(issueOf("acme/web", 21)));
     await at.read(human(OWNER), "session_containers.delete", { machine_id: MCH, session_id: SES });

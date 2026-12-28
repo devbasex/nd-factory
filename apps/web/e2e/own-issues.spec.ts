@@ -4,18 +4,18 @@ import { humanLine, listOf, type LocalWorld, newWorld, pushLines, receive, serve
 import { menuOutside } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 進捗のパネルの「自分のIssue / Ticket」のカードから、計画に入れる（#2616）。作り物のサーバーが、受けた頼みをコンテナの行とキューに返す。
+// 進捗のパネルの「自分のIssue / Ticket」と「自分が起票したIssue / Ticket」（#3063）のカードから、計画に入れる（#2616）。作り物のサーバーが、受けた頼みをコンテナの行とキューに返す。
 // 読めない理由・件数・Redmine のチケット・計画から外したリポジトリは単体テスト（test/own-issues.test.tsx）が確かめる
 
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
 const ADD = "01935b4e-7c2a-7d10-8f3e-000000000d02";
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
-const TITLES: Record<string, string> = { "#11": "一覧を直す", "#12": "手順を足す", "#13": "検索を速くする", "#21": "通知を直す", "#22": "色を直す", "#23": "とても長い題でも、折り返さずに 1 行のまま末尾を省略して表示する", "#24": "表を直す", "#25": "図を直す" };
+const TITLES: Record<string, string> = { "#11": "一覧を直す", "#12": "手順を足す", "#13": "検索を速くする", "#21": "通知を直す", "#22": "色を直す", "#23": "とても長い題でも、折り返さずに 1 行のまま末尾を省略して表示する", "#24": "表を直す", "#25": "図を直す", "#31": "印刷を直す", "#32": "とても長い題でも、担当者を隠さずに、折り返さず 1 行のまま末尾を省略して表示する" };
 
 type Add = { number: number; how: { kind: string; before?: string | null }; state: string; problem: string | null; [key: string]: unknown };
-/** 作り物のサーバーの様子。order は NDF の計画の順番待ちの並び、adds はコンテナの行に並ぶ頼み */
-type Fake = { order: string[]; adds: Add[] };
+/** 作り物のサーバーの様子。order は NDF の計画の順番待ちの並び、adds はコンテナの行に並ぶ頼み、own と authored は自分が担当のものと自分が起票したもの */
+type Fake = { order: string[]; adds: Add[]; own: object[]; authored: object[] };
 
 const queued = (name: string, position: number) => ({ kind: "issue", repo: "web", github: "acme/web", name, result: "queued", reason: null, title: TITLES[name] ?? null, position, waits: [{ kind: "slot", issues: [] }] });
 const queueOf = (fake: Fake) => ({ command: "supervisor", status_version: "1", state: "running", concurrency: 1, running: 0, order: true, items: fake.order.map((name, i) => queued(name, i + 1)), runs: [] });
@@ -43,11 +43,11 @@ const containerOf = (fake: Fake) => ({
 const issueOf = (number: number, reason: string | null = "out_of_scope") => ({ github: "acme/web", number, title: TITLES[`#${number}`], url: `https://github.com/acme/web/issues/${number}`, updated_at: ago(number), reason });
 
 async function open(page: Page): Promise<{ world: LocalWorld; fake: Fake }> {
-  const fake: Fake = { order: ["#11", "#12", "#13"], adds: [] };
+  const fake: Fake = { order: ["#11", "#12", "#13"], adds: [], own: [issueOf(21), issueOf(22)], authored: [{ ...issueOf(31), assignees: [] }, { ...issueOf(32), assignees: ["hanako-with-a-very-long-login-name-0001", "taro"] }] };
   const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, session_id: "claude-1", state: { kind: "waiting", at: ago(0) } }) });
   Object.defineProperty(world.replies, "session_containers.list", { enumerable: true, get: () => listOf([containerOf(fake)]) });
   Object.defineProperty(world.replies, "session_queues.list", { enumerable: true, get: () => listOf([{ machine_id: MACHINE, session_id: SES, received_at: ago(1), queue: queueOf(fake) }]) });
-  world.replies["session_own_issues.get"] = { ok: true, item: { machine_id: MACHINE, session_id: SES, reading: false, read_at: ago(1), problem: null, repositories: [{ github: "acme/web" }], issues: [issueOf(21), issueOf(22)] } };
+  world.replies["session_own_issues.get"] = ({ authored }: Record<string, unknown>) => ({ ok: true, item: { machine_id: MACHINE, session_id: SES, reading: false, read_at: ago(1), problem: null, repositories: [{ github: "acme/web" }], issues: authored === true ? fake.authored : fake.own } });
   world.replies["session_queue_issues.add"] = ({ github, tracker, number, how }: Record<string, unknown>) => {
     fake.adds.push({ add_id: ADD, github, tracker, number: number as number, how: how as Add["how"], state: "pending", problem: null, at: ago(0) });
     return { ok: true, item: { session_id: SES, add_id: ADD } };
@@ -66,7 +66,9 @@ async function open(page: Page): Promise<{ world: LocalWorld; fake: Fake }> {
 const isWide = (page: Page) => page.viewportSize()!.width >= 1024;
 const panel = (page: Page) => page.getByRole("complementary", { name: "進捗" });
 const beforeCard = (page: Page) => panel(page).locator('section[data-card="before"]');
-const ownCard = (page: Page) => panel(page).getByRole("region", { name: "自分のIssue / Ticket" });
+const ownCard = (page: Page) => panel(page).getByRole("region", { name: "自分のIssue / Ticket", exact: true });
+const authoredCard = (page: Page) => panel(page).getByRole("region", { name: "自分が起票したIssue / Ticket" });
+const authoredRow = (page: Page, number: number) => authoredCard(page).locator(`[data-own="acme/web#${number}"]`);
 const ownRow = (page: Page, number: number) => ownCard(page).locator(`[data-own="acme/web#${number}"]`);
 const placing = (page: Page) => beforeCard(page).locator("[data-placing]");
 const rowOf = (page: Page, name: string) => beforeCard(page).locator(`li[data-entry="web/${name}"]`);
@@ -141,8 +143,7 @@ test("理由・失敗・途中の知らせがあってもどの行も 1 行で�
     added(24, { kind: "run_once" }, "pending", null, 0),
     added(25, { kind: "plan", before: null }, "applied", null, 600),
   );
-  const reply = world.replies["session_own_issues.get"] as { item: Record<string, unknown> };
-  reply.item["issues"] = [issueOf(21), issueOf(22, null), issueOf(23), issueOf(24), issueOf(25)];
+  fake.own = [issueOf(21), issueOf(22, null), issueOf(23), issueOf(24), issueOf(25)];
   await receive(page);
   if (isWide(page)) {
     await page.locator('.nd-panels .dv-sash[role="separator"]').last().focus();
@@ -167,7 +168,7 @@ test("理由・失敗・途中の知らせがあってもどの行も 1 行で�
   expect(button.y + button.height).toBeLessThanOrEqual(head.y + head.height + 1);
   expect(name.x + name.width).toBeLessThanOrEqual(button.x);
   const before = callsOf(world, "session_own_issues.get").length;
-  reply.item["issues"] = [issueOf(21)];
+  fake.own = [issueOf(21)];
   await refresh.click();
   await expect(rows).toHaveCount(1);
   expect(callsOf(world, "session_own_issues.get").slice(before).map(({ item }) => item)).toEqual([expect.objectContaining({ refresh: true })]);
@@ -179,6 +180,51 @@ test("理由・失敗・途中の知らせがあってもどの行も 1 行で�
   await expect(ownRow(page, 21).getByText("実行してよい範囲の外")).toBeVisible();
   expect(await menuOutside(ownRow(page, 21).locator(".nd-menu-panel"))).toEqual([]);
   expect((await new AxeBuilder({ page }).include('section[data-card="own"]').analyze()).violations).toEqual([]);
+});
+
+test("自分が起票したもののカードは閉じて始まり、開くと担当者を出す。どの行も 1 行に収まり、「⋯」から計画に入れられる", async ({ page }) => {
+  if (!isWide(page)) await page.setViewportSize({ width: 390, height: 780 });
+  const { world, fake } = await open(page);
+  const card = authoredCard(page);
+  await expect(card).toBeVisible();
+  expect(callsOf(world, "session_own_issues.get")).toEqual([]);
+  await card.locator("summary").click();
+  const rows = card.locator("[data-own]");
+  // API が返す、更新の新しい順のまま並べる
+  await expect.poll(() => rows.evaluateAll((all) => all.map((row) => row.getAttribute("data-own")))).toEqual(["acme/web#31", "acme/web#32"]);
+  expect(callsOf(world, "session_own_issues.get").map(({ item }) => item)).toEqual([expect.objectContaining({ authored: true })]);
+  await expect(authoredRow(page, 31).getByText("担当者なし")).toBeVisible();
+  await expect(authoredRow(page, 32).getByText("hanako-with")).toBeVisible();
+
+  const [one] = await heightsOf(beforeCard(page).locator("li[data-entry]"));
+  expect(await heightsOf(rows)).toEqual([one, one]);
+  expect(await rows.evaluateAll((all) => all.filter((row) => row.scrollWidth > row.clientWidth).length)).toBe(0);
+  expect(await card.evaluate((section) => section.scrollWidth - section.clientWidth)).toBeLessThanOrEqual(0);
+  expect((await new AxeBuilder({ page }).include('section[data-card="authored"]').analyze()).violations).toEqual([]);
+
+  await authoredRow(page, 32).locator(".nd-menu-button").click();
+  await expect(authoredRow(page, 32).getByText("担当者: hanako-with-a-very-long-login-name-0001・taro")).toBeVisible();
+  expect(await menuOutside(authoredRow(page, 32).locator(".nd-menu-panel"))).toEqual([]);
+  await authoredRow(page, 32).getByRole("button", { name: "計画に入れる" }).click();
+  await expect(placing(page)).toContainText("計画に入れています");
+  await expect(authoredRow(page, 32)).toHaveCount(0);
+  await answer(page, fake, null);
+  await expect.poll(() => shown(page)).toEqual(["#11", "#12", "#13", "#32"]);
+});
+
+test("自分が起票したものも、着手前へドラッグすると落とした位置で計画に入る", async ({ page }) => {
+  test.skip(!isWide(page), "ドラッグは PC の幅で確かめる");
+  const { world, fake } = await open(page);
+  await authoredCard(page).locator("summary").click();
+  await drag(page, authoredRow(page, 31).locator('[data-part="own-grip"]'), rowOf(page, "#12"));
+  await expect(rowOf(page, "#12")).toHaveAttribute("data-dropping", "true");
+  await page.mouse.up();
+  await expect.poll(() => shown(page)).toEqual(["#11", "#31", "#12", "#13"]);
+  // 行は、頼みが API に届く前に出る
+  await expect.poll(() => callsOf(world, "session_queue_issues.add").map(({ item }) => item)).toEqual([expect.objectContaining({ github: "acme/web", tracker: "github", number: 31, how: { kind: "plan", before: "#12" } })]);
+  await answer(page, fake, null);
+  await expect(rowOf(page, "#31")).toBeVisible();
+  await expect(authoredRow(page, 31)).toHaveCount(0);
 });
 
 test("キーボードだけで「計画に入れる」を選んで、計画に入れられる", async ({ page }) => {

@@ -1,5 +1,5 @@
 import type { OwnIssuesResult, OwnIssuesWanted } from "@nd-factory/contracts/machine-endpoint";
-import { OWN_ISSUES_MAX, type OwnIssuesFound, ownIssuesFound, QUEUE_TITLE_MAX, type TitleMissing } from "@nd-factory/contracts/rows/local";
+import { OWN_ISSUES_ASSIGNEE_MAX, OWN_ISSUES_ASSIGNEES_MAX, OWN_ISSUES_MAX, type OwnIssuesFound, ownIssuesFound, QUEUE_TITLE_MAX, type TitleMissing } from "@nd-factory/contracts/rows/local";
 import type { SessionJobParams, SessionJobResult, SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import type { PlanFacts, RawOwnIssues } from "@nd-factory/contracts/runtime-channel/queues";
 import type { IssueTracker } from "@nd-factory/contracts/values";
@@ -14,7 +14,7 @@ import { SESSION_ENV } from "./session-shell.ts";
 import { isErrno } from "./state.ts";
 
 // 計画に無い自分の Issue / チケットを、セッションのコンテナの中で読む（#2615。docs/nd-factory/detail/own-issues.md）。
-// `gh` と redmine-cli は本人の資格情報で読むので、本人が見られないものは返らない。送るのは番号・題・リンク・更新の時刻だけで、題は、渡したシークレットの値を本体が伏せてから切る
+// `gh` と redmine-cli は本人の資格情報で読むので、本人が見られないものは返らない。送るのは番号・題・リンク・更新の時刻と、自分が起票したものの担当者だけで、題は、渡したシークレットの値を本体が伏せてから切る
 
 /** 1 回のコマンドを待つ上限（ミリ秒） */
 const READ_TIMEOUT_MS = 30_000;
@@ -120,21 +120,37 @@ export async function readAccount(place: SessionPlace, users: readonly string[],
   return accountOf(output, users);
 }
 
-/** 読んだ Issue / チケット 1 つ */
-type Found = { readonly number: number; readonly title: string; readonly updated_at: string };
-/** リポジトリ 1 つから読んだもの。total は開いた自分の数、next は続きの位置（読み終えたら null） */
-type Stream = { readonly github: string; readonly issues: Found[]; total: number; next: string | null; unread?: TitleMissing };
+/** 自分が担当のものと、自分が起票し自分が担当でないもの（#3063）のどちらを読むか */
+type Relation = "assigned" | "authored";
+/** 読んだ Issue / チケット 1 つ。assignees は自分が起票したものを読んだときだけ持つ */
+type Found = { readonly number: number; readonly title: string; readonly updated_at: string; readonly assignees?: readonly string[] };
+/** リポジトリ 1 つから読んだもの。total は読む対象の開いた数、next は続きの位置（読み終えたら null）、oldest は読んだうち最も古い更新の時刻（まだ読めていなければ null） */
+type Stream = { readonly github: string; readonly issues: Found[]; total: number; next: string | null; oldest: string | null; unread?: TitleMissing };
 
 const issuesNode = z.looseObject({
   issues: z.looseObject({
     totalCount: z.int().min(0),
     pageInfo: z.looseObject({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
-    nodes: z.array(z.looseObject({ number: z.int().min(1), title: z.string(), updatedAt: z.iso.datetime({ offset: true }) })),
+    nodes: z.array(
+      z.looseObject({ number: z.int().min(1), title: z.string(), updatedAt: z.iso.datetime({ offset: true }), assignees: z.looseObject({ nodes: z.array(z.looseObject({ login: z.string() })) }).optional() }),
+    ),
   }),
+  // 自分が起票したもののうち、自分が担当の数
+  mine: z.looseObject({ totalCount: z.int().min(0) }).optional(),
 });
-const issuesField = (login: string, { github, next }: Stream, index: number): string => {
+/** GraphQL の絞り込みは「担当でない」を書けないので、自分が起票したものは担当者も読み、受けてから除く。除く数は別に数える */
+const FIELDS: Readonly<Record<Relation, (login: string) => { readonly filter: string; readonly node: string; readonly more: string }>> = {
+  assigned: (login) => ({ filter: `assignee:${login}`, node: "", more: "" }),
+  authored: (login) => ({
+    filter: `createdBy:${login}`,
+    node: ` assignees(first:${OWN_ISSUES_ASSIGNEES_MAX}){nodes{login}}`,
+    more: ` mine:issues(states:OPEN,filterBy:{createdBy:${login},assignee:${login}}){totalCount}`,
+  }),
+};
+const issuesField = (login: string, relation: Relation, { github, next }: Stream, index: number): string => {
   const [owner, name] = github.split("/");
-  return `r${index}:repository(owner:${JSON.stringify(owner)},name:${JSON.stringify(name)}){issues(first:${PAGE},${next === null ? "" : `after:${JSON.stringify(next)},`}states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC},filterBy:{assignee:${JSON.stringify(login)}}){totalCount pageInfo{hasNextPage endCursor} nodes{number title updatedAt}}}`;
+  const { filter, node, more } = FIELDS[relation](JSON.stringify(login));
+  return `r${index}:repository(owner:${JSON.stringify(owner)},name:${JSON.stringify(name)}){issues(first:${PAGE},${next === null ? "" : `after:${JSON.stringify(next)},`}states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC},filterBy:{${filter}}){totalCount pageInfo{hasNextPage endCursor} nodes{number title updatedAt${node}}}${more}}`;
 };
 /** GraphQL の失敗の種類と、そのリポジトリだけを読めなかった理由 */
 const REPOSITORY_ERRORS: ReadonlyMap<string | undefined, TitleMissing> = new Map([
@@ -143,25 +159,28 @@ const REPOSITORY_ERRORS: ReadonlyMap<string | undefined, TitleMissing> = new Map
 ]);
 
 /**
- * login が担当の Issue を、streams の続きから 1 回で読み足す。打てないか、アカウントがつないだもの（users）と違えば、理由を返して何も足さない。
+ * login が担当の（relation が authored なら、起票して担当でない）Issue を、streams の続きから 1 回で読み足す。打てないか、アカウントがつないだもの（users）と違えば、理由を返して何も足さない。
  * login が今のアカウントの名前と違えば（`gh` の設定が古い）、今の名前で読み直す。読んだときの名前を返す
  */
-async function readRound(place: SessionPlace, login: string, users: readonly string[], streams: readonly Stream[], signal?: AbortSignal): Promise<{ readonly login: string } | Problem> {
-  const output = await askGithub(place, `query{${VIEWER} ${streams.map((stream, index) => issuesField(login, stream, index)).join(" ")}}`, signal);
+async function readRound(place: SessionPlace, login: string, { github_user_ids: users, relation }: { readonly github_user_ids: readonly string[]; readonly relation: Relation }, streams: readonly Stream[], signal?: AbortSignal): Promise<{ readonly login: string } | Problem> {
+  const output = await askGithub(place, `query{${VIEWER} ${streams.map((stream, index) => issuesField(login, relation, stream, index)).join(" ")}}`, signal);
   if (typeof output === "string") return output;
   const account = accountOf(output, users);
   if (typeof account === "string") return account;
-  if (account.login.toLowerCase() !== login.toLowerCase()) return await readRound(place, account.login, users, streams, signal);
+  if (account.login.toLowerCase() !== login.toLowerCase()) return await readRound(place, account.login, { github_user_ids: users, relation }, streams, signal);
   streams.forEach((stream, index) => {
-    const read = issuesNode.safeParse(output.data?.[`r${index}`]).data?.issues;
+    const read = issuesNode.safeParse(output.data?.[`r${index}`]).data;
     if (read === undefined) {
       stream.next = null;
-      if (stream.issues.length === 0) stream.unread = REPOSITORY_ERRORS.get(output.errors?.find(({ path }) => path?.[0] === `r${index}`)?.type) ?? "other";
+      if (stream.oldest === null) stream.unread = REPOSITORY_ERRORS.get(output.errors?.find(({ path }) => path?.[0] === `r${index}`)?.type) ?? "other";
       return;
     }
-    stream.issues.push(...read.nodes.map(({ number, title, updatedAt }) => ({ number, title, updated_at: new Date(updatedAt).toISOString() })));
-    stream.total = read.totalCount;
-    stream.next = read.pageInfo.hasNextPage ? read.pageInfo.endCursor : null;
+    const { totalCount, pageInfo, nodes } = read.issues;
+    const found = nodes.map(({ number, title, updatedAt, assignees }) => ({ number, title, updated_at: new Date(updatedAt).toISOString(), ...(relation === "assigned" ? {} : { assignees: (assignees?.nodes ?? []).map((one) => one.login) }) }));
+    stream.issues.push(...found.filter((one) => one.assignees?.some((name) => name.toLowerCase() === login.toLowerCase()) !== true));
+    stream.total = totalCount - (read.mine?.totalCount ?? 0);
+    stream.oldest = found.at(-1)?.updated_at ?? "";
+    stream.next = pageInfo.hasNextPage ? pageInfo.endCursor : null;
   });
   return account;
 }
@@ -178,7 +197,14 @@ const ticketsOutput = z.looseObject({
 });
 const redmineReply = z.looseObject({ status_code: z.int(), body: z.unknown() });
 const userBody = z.looseObject({ user: z.looseObject({ id: z.int() }) });
-const mineBody = z.looseObject({ issues: z.array(z.looseObject({ id: z.int(), assigned_to: z.looseObject({ id: z.int() }).nullish() })), total_count: z.int() });
+const redmineUser = z.looseObject({ id: z.int(), name: z.string().optional() });
+const mineBody = z.looseObject({ issues: z.array(z.looseObject({ id: z.int(), author: redmineUser.nullish(), assigned_to: redmineUser.nullish() })), total_count: z.int() });
+type RedmineIssue = z.infer<typeof mineBody>["issues"][number];
+/** Redmine の抽出の条件と、受けた 1 件を残すか。`me` は本人の入るグループの担当も返すので、本人の ID と照らす */
+const REDMINE_MINE: Readonly<Record<Relation, { readonly param: string; readonly isMine: (issue: RedmineIssue, me: number) => boolean }>> = {
+  assigned: { param: "assigned_to_id=me", isMine: ({ assigned_to }, me) => assigned_to?.id === me },
+  authored: { param: "author_id=me", isMine: ({ author, assigned_to }, me) => author?.id === me && assigned_to?.id !== me },
+};
 
 /** Redmine の状態と、フロントに出す理由 */
 const REDMINE_ERRORS: ReadonlyMap<number, TitleMissing> = new Map([
@@ -203,19 +229,20 @@ async function askRedmine(place: SessionPlace, path: string, url: string, params
   }
 }
 
-/** 本人が担当の開いたチケットの番号。`me` は本人の入るグループの担当も返すので、本人の ID と照らす。isAll は、上限までに読み切ったか */
-async function readMine(place: SessionPlace, path: string, signal?: AbortSignal): Promise<{ readonly mine: ReadonlySet<number>; readonly isAll: boolean } | TitleMissing> {
+/** 本人の（relation で選ぶ）開いたチケットの番号と担当者の名前。担当者がいなければ空。isAll は、上限までに読み切ったか */
+async function readMine(place: SessionPlace, path: string, relation: Relation, signal?: AbortSignal): Promise<{ readonly mine: ReadonlyMap<number, readonly string[]>; readonly isAll: boolean } | TitleMissing> {
   const user = await askRedmine(place, path, "/users/current.json", [], signal);
   if (typeof user === "string") return user;
   const me = userBody.safeParse(user.body).data?.user.id;
   if (me === undefined) return "other";
-  const mine = new Set<number>();
+  const { param, isMine } = REDMINE_MINE[relation];
+  const mine = new Map<number, readonly string[]>();
   for (let round = 0; round < ROUNDS_MAX; round += 1) {
-    const page = await askRedmine(place, path, "/issues.json", ["assigned_to_id=me", "status_id=open", "sort=updated_on:desc", `limit=${PAGE}`, `offset=${round * PAGE}`], signal);
+    const page = await askRedmine(place, path, "/issues.json", [param, "status_id=open", "sort=updated_on:desc", `limit=${PAGE}`, `offset=${round * PAGE}`], signal);
     if (typeof page === "string") return page;
     const body = mineBody.safeParse(page.body).data;
     if (body === undefined) return "other";
-    for (const { id, assigned_to } of body.issues) if (assigned_to?.id === me) mine.add(id);
+    for (const issue of body.issues) if (isMine(issue, me)) mine.set(issue.id, issue.assigned_to == null ? [] : [issue.assigned_to.name ?? `#${issue.assigned_to.id}`]);
     if (body.issues.length === 0 || (round + 1) * PAGE >= body.total_count) return { mine, isAll: true };
   }
   return { mine, isAll: false };
@@ -233,21 +260,25 @@ async function readTickets(place: SessionPlace, path: string, signal?: AbortSign
   }
 }
 
-/** 管理先が Redmine のリポジトリの、本人が担当の開いたチケット。リンクを作れる URL が設定に無ければ読まない */
-async function readRedmine(place: SessionPlace, github: string, { path, tracker }: Clone, signal?: AbortSignal): Promise<Stream> {
-  const stream = (issues: Found[], isAll: boolean): Stream => ({ github, issues, total: issues.length + (isAll ? 0 : 1), next: null });
+/** 管理先が Redmine のリポジトリの、本人の（relation で選ぶ）開いたチケット。リンクを作れる URL が設定に無ければ読まない */
+async function readRedmine(place: SessionPlace, github: string, { path, tracker }: Clone, relation: Relation, signal?: AbortSignal): Promise<Stream> {
+  const stream = (issues: Found[], isAll: boolean): Stream => ({ github, issues, total: issues.length + (isAll ? 0 : 1), next: null, oldest: null });
   if (tracker?.url == null) return { ...stream([], true), unread: "other" };
-  const [mine, tickets] = await Promise.all([readMine(place, path, signal), readTickets(place, path, signal)]);
+  const [mine, tickets] = await Promise.all([readMine(place, path, relation, signal), readTickets(place, path, signal)]);
   if (typeof tickets === "string") return { ...stream([], true), unread: tickets };
   if (typeof mine === "string") return { ...stream([], true), unread: mine };
-  return stream(tickets.filter(({ number }) => mine.mine.has(number)), mine.isAll);
+  const found = tickets.flatMap((ticket) => {
+    const assignees = mine.mine.get(ticket.number);
+    return assignees === undefined ? [] : [{ ...ticket, ...(relation === "assigned" ? {} : { assignees }) }];
+  });
+  return stream(found, mine.isAll);
 }
 
 // ---- まとめる ----
 
 /** 計画のどの状態にも無いものだけを、リポジトリと合わせて新しい順に並べたもの */
 type Outside = Found & { readonly github: string };
-type Reading = { readonly clones: ReadonlyMap<string, Clone>; readonly plan: PlanFacts };
+type Reading = { readonly clones: ReadonlyMap<string, Clone>; readonly plan: PlanFacts; readonly relation: Relation };
 
 const plannedIn = ({ clones, plan }: Reading, github: string) => {
   const clone = clones.get(github.toLowerCase());
@@ -271,9 +302,16 @@ function reasonOf({ clones, plan }: Reading, github: string, number: number): Ow
   return planned.outside.has(number) ? "out_of_scope" : null;
 }
 
+/** 一覧の絞り込み（GitHub の検索の文と、Redmine の条件） */
+const LIST_FILTERS: Readonly<Record<Relation, { readonly github: string; readonly redmine: string }>> = {
+  assigned: { github: "assignee:@me", redmine: "assigned_to_id=me" },
+  authored: { github: "author:@me -assignee:@me", redmine: "author_id=me" },
+};
 /** 管理先の、自分の開いた Issue / チケットの一覧 */
-const listUrl = (github: string, tracker: IssueTracker | null): string =>
-  tracker?.url == null ? `https://github.com/${github}/issues?q=${encodeURIComponent("is:issue is:open assignee:@me sort:updated-desc")}` : `${tracker.url}/issues?set_filter=1&assigned_to_id=me`;
+const listUrl = (relation: Relation, github: string, tracker: IssueTracker | null): string =>
+  tracker?.url == null
+    ? `https://github.com/${github}/issues?q=${encodeURIComponent(`is:issue is:open ${LIST_FILTERS[relation].github} sort:updated-desc`)}`
+    : `${tracker.url}/issues?set_filter=1&${LIST_FILTERS[relation].redmine}`;
 const issueUrl = (github: string, tracker: IssueTracker | null, number: number): string => `${tracker?.url ?? `https://github.com/${github}`}/issues/${number}`;
 
 /** 載せなかった分の件数。まだ読んでいない分は、計画にあるかもしれない数を引いた、少なくともある数だけを数える */
@@ -282,7 +320,7 @@ function restOf(reading: Reading, { github, issues, total }: Stream, tracker: Is
   const unread = Math.max(0, total - read.size);
   const maybePlanned = [...(plannedIn(reading, github)?.numbers ?? [])].filter((number) => !read.has(number)).length;
   const count = hidden + Math.max(0, unread - maybePlanned);
-  return count === 0 ? {} : { rest: { count, url: listUrl(github, tracker), ...(unread > 0 && maybePlanned > 0 ? { at_least: true as const } : {}) } };
+  return count === 0 ? {} : { rest: { count, url: listUrl(reading.relation, github, tracker), ...(unread > 0 && maybePlanned > 0 ? { at_least: true as const } : {}) } };
 }
 
 function foundOf(reading: Reading, streams: readonly Stream[]): RawOwnIssues {
@@ -297,14 +335,22 @@ function foundOf(reading: Reading, streams: readonly Stream[]): RawOwnIssues {
       const rest = restOf(reading, stream, tracker, hidden.filter((one) => one.github === github).length);
       return { github, ...(tracker === null ? {} : { tracker }), ...(unread === undefined ? {} : { unread }), ...rest };
     }),
-    issues: outside.slice(0, OWN_ISSUES_MAX).map(({ github, number, title, updated_at }) => ({ github, number, title, url: issueUrl(github, trackerOf(github), number), updated_at, reason: reasonOf(reading, github, number) })),
+    issues: outside.slice(0, OWN_ISSUES_MAX).map(({ github, number, title, updated_at, assignees }) => ({
+      github,
+      number,
+      title,
+      url: issueUrl(github, trackerOf(github), number),
+      updated_at,
+      reason: reasonOf(reading, github, number),
+      ...(assignees === undefined ? {} : { assignees: [...assignees] }),
+    })),
   };
 }
 
 /** 上限までの並びを確かめるのに、続きを読むリポジトリ。上限に届いていれば、その最後より新しいものが残り得るものだけにする */
 function unsettled(reading: Reading, streams: readonly Stream[]): Stream[] {
   const last = outsideOf(reading, streams)[OWN_ISSUES_MAX - 1]?.updated_at;
-  return streams.filter(({ next, issues }) => next !== null && (last === undefined || (issues.at(-1)?.updated_at ?? "") > last));
+  return streams.filter(({ next, oldest }) => next !== null && (last === undefined || (oldest ?? "") > last));
 }
 
 const unreadable = (problem: Problem): RawOwnIssues & OwnIssuesFound => ({ problem, repositories: [], issues: [] });
@@ -316,23 +362,24 @@ async function* findOwnIssues(place: SessionPlace, { wanted, now, plan: known }:
   const plan = known !== null && now - known.at < PLAN_KEEP_MS ? known : await readPlanFacts(place.run("ndf"), [...clones.values()][0]?.path ?? "/work", now, signal);
   // 計画を読めなければ、計画に無いとは言えない
   if (plan === null) return unreadable("other");
-  const reading: Reading = { clones, plan };
+  const relation = wanted.authored === true ? "authored" : "assigned";
+  const reading: Reading = { clones, plan, relation };
   const isRedmine = (github: string): boolean => clones.get(github.toLowerCase())?.tracker != null;
-  const streams = wanted.repositories.filter((github) => !isRedmine(github)).map((github): Stream => ({ github, issues: [], total: 0, next: null }));
+  const streams = wanted.repositories.filter((github) => !isRedmine(github)).map((github): Stream => ({ github, issues: [], total: 0, next: null, oldest: null }));
   // GitHub から読むなら、初めの 1 回でアカウントも確かめる。初めの行までの往復を 1 回減らすため
   let account = configured !== null && streams.length > 0 ? { login: configured } : await readAccount(place, wanted.github_user_ids, signal);
   if (typeof account === "string") return unreadable(account);
   const tickets: Stream[] = [];
   const reads = wanted.repositories.filter(isRedmine).map(async (github) => {
     const clone = clones.get(github.toLowerCase());
-    if (clone !== undefined) tickets.push(await readRedmine(place, github, clone, signal));
+    if (clone !== undefined) tickets.push(await readRedmine(place, github, clone, relation, signal));
   });
   const redmine = Promise.all(reads);
   // 先に GitHub の側が投げても、捨てられた失敗にしない
   redmine.catch(() => undefined);
   let due = streams;
   for (let round = 0; round < ROUNDS_MAX && due.length > 0; round += 1) {
-    const read = await readRound(place, account.login, wanted.github_user_ids, due, signal);
+    const read = await readRound(place, account.login, { github_user_ids: wanted.github_user_ids, relation }, due, signal);
     // 初めの 1 回が打てなければ、本人かを確かめられていないので、Redmine の分も返さない。続きだけを読めなければ、読めた分を返す
     if (typeof read === "string" && round === 0) return unreadable(read);
     if (typeof read === "string") break;
@@ -371,13 +418,20 @@ export type OwnIssuesDeps = {
   readonly signal?: AbortSignal | undefined;
 };
 
-/** 頼み 1 つを読み、題を伏せてから切る。続きを読む間は、読めた分を onPart に渡す */
+/** 頼み 1 つを読み、題と担当者の名前を伏せてから切る。続きを読む間は、読めた分を onPart に渡す */
 export async function readOwnIssues(wanted: OwnIssuesWanted, { jobs, isRunning, maskOf, planOf, nowMs }: Omit<OwnIssuesDeps, "signal">, onPart: (found: OwnIssuesFound) => void): Promise<OwnIssuesFound> {
   const mask = (await isRunning(wanted.session_id)) ? await maskOf(wanted.session_id) : null;
   if (mask === null) return unreadable("other");
   for (;;) {
     const { found, more } = await jobs.read_own_issues({ wanted, now: nowMs(), plan: planOf(wanted.session_id) });
-    const safe = ownIssuesFound.parse({ ...found, issues: found.issues.map((issue) => ({ ...issue, title: safeText(mask(issue.title), QUEUE_TITLE_MAX) })) });
+    const safe = ownIssuesFound.parse({
+      ...found,
+      issues: found.issues.map(({ assignees, ...issue }) => ({
+        ...issue,
+        title: safeText(mask(issue.title), QUEUE_TITLE_MAX),
+        ...(assignees === undefined ? {} : { assignees: assignees.map((name) => safeText(mask(name), OWN_ISSUES_ASSIGNEE_MAX)) }),
+      })),
+    });
     if (!more) return safe;
     onPart(safe);
   }
