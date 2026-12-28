@@ -228,54 +228,84 @@ function waitOf(wait: NonNullable<QueueItem["waits"]>[number], { repo, github, t
   return { key, issues: wait.issues.map((i) => (isOwn(i.repo) ? issueRefText(i.number, tracker ?? null) : `${i.repo}#${i.number}`)).join("・") };
 }
 
-function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): QueueEntry {
-  // 止まった Issue の続きを流すと、キューの行より先に実行の方が、順番待ちか実行中になる
-  const resumed = ITEM_RESULTS[item.result]?.group === "failed" && (run?.result === "running" || run?.result === "queued");
-  const known = resumed ? ITEM_RESULTS[run.result] : isGaveUpStop(item) ? GAVE_UP : item.result === "locked" && item.kind !== "issue" ? LOCK_WAIT : ITEM_RESULTS[item.result];
+/** 語から決めた組と状態の文言。知らない語は undefined */
+type KnownState = { group: QueueGroup; key: MessageKey } | undefined;
+
+/** 止まった Issue の続きを流している実行。キューの行より先に実行の方が、順番待ちか実行中になる。続きを流していなければ null */
+const resumedRun = (item: QueueItem, run: QueueRun | null): QueueRun | null =>
+  ITEM_RESULTS[item.result]?.group === "failed" && (run?.result === "running" || run?.result === "queued") ? run : null;
+
+function knownItemState(item: QueueItem): KnownState {
+  if (isGaveUpStop(item)) return GAVE_UP;
+  return item.result === "locked" && item.kind !== "issue" ? LOCK_WAIT : ITEM_RESULTS[item.result];
+}
+
+function itemLabel(item: QueueItem, known: KnownState): StateLabel {
+  if (known === undefined) return { text: item.result };
   // リリースの判断を問う行は、計画の asking と同じ組で、文言を分ける
-  const state: StateLabel = known === undefined ? { text: item.result } : item.kind === "release" && item.result === "asking" ? { key: "local.queue.result.release" } : { key: known.key };
-  const running = known?.group === "running";
-  const issue = item.kind === "issue" ? issueOf(item.name) : null;
+  return { key: item.kind === "release" && item.result === "asking" ? "local.queue.result.release" : known.key };
+}
+
+/** 行の組と状態の文言。実行中でなければ、語から決めた組のまま */
+function itemState(item: QueueItem, run: QueueRun | null, known: KnownState, paused: boolean): Pick<QueueEntry, "group" | "state"> {
+  const state = itemLabel(item, known);
+  if (known?.group !== "running") return { group: known?.group ?? "other", state };
+  // 計画が中断していても、動いているリリースは止まらない（手で始めたものは計画の外で動く。#1968）。中断している計画の実行中は、中断として出す（同時実行に数えない）
+  if (paused && item.release_progress === undefined) return { group: "paused", state: { key: "local.queue.result.paused" } };
   // リリースの版上げは NDF のスロットを使わない（devbasex/ai-plugins の slots_used に入らない）ので、CI とマージを待つ実行と同じく上限の外に置く
-  const facts = slotFactsOf(item, run);
-  // 計画が中断していても、動いているリリースは止まらない（手で始めたものは計画の外で動く。#1968）
-  const isPaused = running && paused && item.release_progress === undefined;
-  const moving = running && (item.kind === "release" || slotGroup(facts, run) === "ci_merge") ? "ci_merge" : known?.group;
+  return { group: item.kind === "release" ? "ci_merge" : slotGroup(slotFactsOf(item, run), run), state };
+}
+
+/** 項目と実行のどちらも持つ値。項目の方を先に使う */
+function sharedFacts(item: QueueItem, run: QueueRun | null): Pick<QueueEntry, "github" | "title" | "titleMissing" | "position"> {
+  const title = item.title ?? run?.title ?? null;
+  return {
+    github: item.github ?? run?.github ?? null,
+    title,
+    titleMissing: title === null ? (item.title_missing ?? run?.title_missing ?? null) : null,
+    position: item.position ?? run?.position ?? null,
+  };
+}
+
+/** 項目だけが持つ値。返さない前の NDF では null */
+const itemFacts = (item: QueueItem): Pick<QueueEntry, "redmine" | "start" | "since" | "verifies" | "elsewhereStep" | "operation" | "releaseProgress"> => ({
+  redmine: item.tracker ?? null,
+  start: item.start_position ?? null,
+  since: item.since ?? null,
+  verifies: item.verifies ?? null,
+  elsewhereStep: item.holder?.step ?? null,
+  operation: item.operation ?? null,
+  releaseProgress: item.release_progress ?? null,
+});
+
+function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): QueueEntry {
+  const resumed = resumedRun(item, run);
+  const known = resumed === null ? knownItemState(item) : ITEM_RESULTS[resumed.result];
+  const waits = item.waits ?? [];
   return {
     key: `${item.repo}/${item.name}`,
     repo: item.repo,
-    github: item.github ?? run?.github ?? null,
-    redmine: item.tracker ?? null,
-    issue,
+    issue: item.kind === "issue" ? issueOf(item.name) : null,
     name: item.name,
     release: item.kind === "release",
-    title: item.title ?? run?.title ?? null,
-    titleMissing: (item.title ?? run?.title) == null ? (item.title_missing ?? run?.title_missing ?? null) : null,
-    // 中断している計画の実行中は、中断として出す（同時実行に数えない）
-    group: moving === undefined ? "other" : isPaused ? "paused" : moving,
-    state: isPaused ? { key: "local.queue.result.paused" } : state,
-    reason: resumed ? run.reason : item.reason,
-    position: item.position ?? run?.position ?? null,
-    start: item.start_position ?? null,
-    waits: (item.waits ?? []).map((wait) => waitOf(wait, item)),
+    ...sharedFacts(item, run),
+    ...itemState(item, run, known, paused),
+    ...itemFacts(item),
+    reason: (resumed ?? item).reason,
+    waits: waits.map((wait) => waitOf(wait, item)),
     run,
     interrupted: null,
-    since: item.since ?? null,
     planned: true,
-    waitKinds: (item.waits ?? []).map((wait) => wait.kind),
+    waitKinds: waits.map((wait) => wait.kind),
     actionable: false,
     owner: itemOwner(item),
     holder: null,
     escalated: null,
     orphan: false,
     login: isLoginStop(item),
-    verifies: item.verifies ?? null,
     built: run !== null,
-    orderable: !resumed && isOrderable(item),
-    elsewhereStep: item.holder?.step ?? null,
-    mergePhase: running ? (facts.merge_phase ?? null) : null,
-    operation: item.operation ?? null,
-    releaseProgress: item.release_progress ?? null,
+    orderable: resumed === null && isOrderable(item),
+    mergePhase: known?.group === "running" ? (slotFactsOf(item, run).merge_phase ?? null) : null,
   };
 }
 
