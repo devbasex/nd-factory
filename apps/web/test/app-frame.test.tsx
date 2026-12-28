@@ -87,6 +87,7 @@ function open({ start, side = { open: true, kind: "session" }, props = {}, route
       return <Probe name={`files ${given.kind}`} />;
     },
     file: (id, name) => <Probe name={`file ${id.split(":")[0]} ${name}`} />,
+    terminal: ({ id }) => <Probe name={`terminal ${id}`} />,
     nameOf: () => "決済の改修",
     currentOf: (ids) => ids,
     linksKnown: true,

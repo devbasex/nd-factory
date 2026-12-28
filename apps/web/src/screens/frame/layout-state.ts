@@ -2,10 +2,11 @@ import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import { createRef, type ReactNode, type RefObject, useState } from "react";
 import { type Location, type NavigateFunction, useLocation, useNavigate } from "react-router";
 import { type I18n, useI18n } from "../../i18n/context.ts";
-import { type DetailTabId, type EditorPanelId, homeOf, type InitialWidths, type LayoutForm, type PanelHomes, type PanelKindId, type PaneId, ROUTED_KINDS, type RoutedKind, type SessionIds, type SideKindId, type TalkTarget } from "../../ui/panels.ts";
+import { type DetailTabId, type EditorPanelId, homeOf, type InitialWidths, type LayoutForm, type PanelHomes, type PanelKindId, type PaneId, ROUTED_KINDS, type RoutedKind, type SessionIds, type SideKindId, type TalkTarget, type TerminalPanelId } from "../../ui/panels.ts";
 import type { OpenDocumentUrl } from "../documents/document-url.ts";
 import type { FileLabel } from "../local/editor-file-label.tsx";
 import { useOpenFiles } from "../local/editor-open-files.ts";
+import { useTerminalPanels } from "../local/terminal-panels.ts";
 import type { CarriedPanels } from "./carried-panels.ts";
 import type { DockPanels } from "./dock-places.ts";
 import type { DockState } from "./dock-state.ts";
@@ -70,8 +71,8 @@ export type PanelLayoutProps = {
   onCloseRouted: (kind: RoutedKind, next: TalkTarget) => void;
   // 設定かヘルプのパネルが見えているか（ペインで選んでいるタブか）が変わった
   onRoutedShown: (kind: RoutedKind, shown: boolean) => void;
-  // 詳細のタブかファイルのタブが見えているか（ペインで選んでいるタブか）が変わった
-  onDetailShown: (id: DetailTabId | EditorPanelId, shown: boolean) => void;
+  // 詳細かファイルかターミナルのタブが見えているか（ペインで選んでいるタブか）が変わった
+  onDetailShown: (id: DetailTabId | EditorPanelId | TerminalPanelId, shown: boolean) => void;
   // 開いているファイルごとの、タブに出す値
   fileLabels: ReadonlyMap<EditorPanelId, FileLabel>;
   // 中身の描き先をパネルへ付けた後に、付けるたびに 1 度呼ぶ。中身は文書に付いた描き先へ描き始め、描いた直後に大きさを測る部品が文書の外で測らないようにする
@@ -81,7 +82,7 @@ export type PanelLayoutProps = {
 /** 描いている間に 1 つだけ持つ値。now だけは描くたびに替わる */
 export type LayoutState = {
   // 最後に描いたときに受け取った値
-  now: PanelLayoutProps & { openFiles: ReturnType<typeof useOpenFiles>; t: I18n["t"]; location: Location; navigate: NavigateFunction };
+  now: PanelLayoutProps & { openFiles: ReturnType<typeof useOpenFiles>; openTerminals: ReturnType<typeof useTerminalPanels>; t: I18n["t"]; location: Location; navigate: NavigateFunction };
   readonly root: RefObject<HTMLDivElement | null>;
   // 設定とヘルプのパネルが見えているかの、最後に知らせた値
   readonly shownBefore: Partial<Record<RoutedKind, boolean>>;
@@ -106,6 +107,8 @@ export type LayoutState = {
   syncedKey: string | null;
   // 前に出し終えたファイルの回数。形が替わって作り直したときは、前に出し直さない
   raisedCount: number;
+  // 前に出し終えたターミナルの回数
+  raisedTerminals: number;
   // URL の中身を開いたときに、フォーカスのあった中身が隠れて、フォーカスが外れたか
   readonly focusLost: { current: boolean };
   // 人が境目を動かした後か。ドラッグとキー（dragSash がポインターの事象に置き換える）のどちらも境目の pointerdown で立て、窓の大きさが変わったら戻す
@@ -126,6 +129,7 @@ const newState = (now: LayoutState["now"]): LayoutState => ({
   carried: null,
   syncedKey: null,
   raisedCount: now.openFiles.raised?.count ?? 0,
+  raisedTerminals: now.openTerminals.raised?.count ?? 0,
   focusLost: { current: false },
   sashMoved: false,
 });
@@ -136,7 +140,8 @@ export function useLayoutState(props: PanelLayoutProps): LayoutState {
   const location = useLocation();
   const navigate = useNavigate();
   const openFiles = useOpenFiles();
-  const now = { ...props, openFiles, t, location, navigate };
+  const openTerminals = useTerminalPanels();
+  const now = { ...props, openFiles, openTerminals, t, location, navigate };
   const [layout] = useState(() => newState(now));
   layout.now = now;
   return layout;

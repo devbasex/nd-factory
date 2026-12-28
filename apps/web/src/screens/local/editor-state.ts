@@ -15,7 +15,7 @@ type ContainerRow = ListRow<"session_containers.list">;
  */
 export type EditorBlock = "others" | "outside" | "stopped" | "disconnected" | "outdated" | "dropped" | "unavailable" | "failed";
 /** 理由に添える次の操作。resume は「再開」、machine はマシンの設定、steps は nd ランタイムの更新の手順、reconnect は「つなぎ直す」、retry は開き直す */
-type EditorNext = "resume" | "machine" | "steps" | "reconnect" | "retry" | null;
+export type EditorNext = "resume" | "machine" | "steps" | "reconnect" | "retry" | null;
 
 /** 理由ごとの、出す文と次の操作 */
 export const EDITOR_BLOCKS: Readonly<Record<EditorBlock, { readonly message: MessageKey; readonly next: EditorNext }>> = {

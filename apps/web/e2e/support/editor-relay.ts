@@ -3,6 +3,7 @@ import { type CarryListReply, carryListRequest } from "@nd-factory/contracts/ses
 import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileEntry, type EditorFileReply, type EditorRepository, editorFileRequest, type EditorFileRequest, renamedEditorPath } from "@nd-factory/core/editor-files";
 import { createRelayEndpoint, RELAY_KINDS, type RelayEndpoint } from "@nd-factory/core/editor-relay";
 import type { Page, WebSocketRoute } from "@playwright/test";
+import type { FakeShells } from "./terminal-shell.ts";
 
 // エディターの中継と、その先の nd ランタイムとコンテナの偽（e2e のエディターのパネル）。
 // ブラウザーが中継へ開く WebSocket を受け、nd ランタイムの側として鍵を交わし、ファイルの操作に、手元の作り物の作業場所で答える。
@@ -19,6 +20,8 @@ export type FakeWorkspace = {
   connections(): number;
   /** 次の書き込みを、ファイルには書くが答えを返さずに接続を切ることにする */
   dropNextWriteReply(): void;
+  /** 今つながっている接続を切る */
+  drop(): Promise<void>;
   /** AI がファイルを変えたことを真似る。見張っていれば、変わった知らせを送る */
   change(path: string, content: string): Promise<void>;
 };
@@ -70,17 +73,19 @@ function answer(files: Map<string, string>, outside: Set<string>, request: Edito
   }
 }
 
-/** relayUrl へ開く WebSocket を偽の中継で受ける。carry は、引き継がなかったものの一覧の答え、others はサブリポジトリ（渡さなければ、リポジトリが 1 つか、前の版の nd ランタイムと同じ答えになる） */
-export async function serveEditorRelay(page: Page, relayUrl: string, files: Record<string, string>, carry: () => CarryListReply = () => ({ ok: false, error: "not_found" }), others: readonly EditorRepository[] = []): Promise<FakeWorkspace> {
+/** relayUrl へ開く WebSocket を偽の中継で受ける。carry は、引き継がなかったものの一覧の答え、others はサブリポジトリ（渡さなければ、リポジトリが 1 つか、前の版の nd ランタイムと同じ答えになる）、shells はターミナルの要求に答えるシェル */
+export async function serveEditorRelay(page: Page, relayUrl: string, files: Record<string, string>, carry: () => CarryListReply = () => ({ ok: false, error: "not_found" }), others: readonly EditorRepository[] = [], shells: FakeShells | null = null): Promise<FakeWorkspace> {
   const workspace = new Map(Object.entries(files));
   const outside = new Set<string>();
   const requests: EditorFileRequest[] = [];
   const watched = new Set<string>();
   const endpoints: RelayEndpoint[] = [];
+  let last: WebSocketRoute | null = null;
   let connections = 0;
   let dropWriteReply = false;
   await page.routeWebSocket(relayUrl, (socket: WebSocketRoute) => {
     connections += 1;
+    last = socket;
     // 鍵を作る間に届いた通は、作り終えてから受ける
     const early: string[] = [];
     let endpoint: RelayEndpoint | null = null;
@@ -93,6 +98,7 @@ export async function serveEditorRelay(page: Page, relayUrl: string, files: Reco
         if (item.kind === RELAY_KINDS.carry && carryListRequest.safeParse(JSON.parse(new TextDecoder().decode(item.data))).success) {
           endpoint?.send({ channel: item.channel, kind: RELAY_KINDS.carry, data: new TextEncoder().encode(JSON.stringify(carry())) });
         }
+        if (item.kind === RELAY_KINDS.terminal) shells?.receive(item.channel, item.data, (data) => endpoint?.send({ channel: item.channel, kind: RELAY_KINDS.terminal, data }));
         if (item.kind !== RELAY_KINDS.files) continue;
         const request = editorFileRequest(JSON.parse(new TextDecoder().decode(item.data)));
         if (request === null) continue;
@@ -124,6 +130,9 @@ export async function serveEditorRelay(page: Page, relayUrl: string, files: Reco
     connections: () => connections,
     dropNextWriteReply() {
       dropWriteReply = true;
+    },
+    async drop() {
+      await last?.close();
     },
     async change(path, content) {
       workspace.set(path, content);
