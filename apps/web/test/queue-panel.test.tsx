@@ -1118,7 +1118,7 @@ describe("確認の Issue と、人の確認だけが残る元の Issue（#1659�
   it("行の名前の題の前に確かめる元の Issue の番号を出し、実行の詳細から GitHub へのリンクでたどれる", () => {
     const links = (host: Element | null) => [...(host?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href"));
     const expected = ["https://github.com/acme/acme-app/issues/8", "https://github.com/acme/acme-app/issues/9"];
-    const tag = panel().querySelector('[data-entry="acme-app/#20"] [data-line="title"] [data-part="verify-tag"]');
+    const tag = panel().querySelector('[data-entry="acme-app/#20"] [data-line="title"] [data-part="row-tag"]');
     expect(tag?.textContent).toBe("#8・#9 の確認");
     // 名前の欄は実行の詳細を開くリンクなので、その中にリンクを置かない
     expect(links(tag)).toEqual([]);
@@ -1239,6 +1239,28 @@ describe("判断待ちを、承認の行と照らして分ける（#2095）", ()
     }
   });
 
+  it.each([
+    ["ja", "設計承認待ち", "回答する", "設計の承認"],
+    ["en", "Awaiting design approval", "Answer", "design"],
+  ] as const)("設計の承認を待つ実行は「CI・マージ」に「設計承認待ち」と出し、実行中の数に入れず、カードの説明にも書く（%s。#3097）", (locale, tag, answer, note) => {
+    const designRun = { ...waitingRun, step: "approve_design", steps: null };
+    for (const items of [[], [item("#6", "asking", { github, reason: QUESTION })]]) {
+      const queue = queueOf({ items, runs: [designRun, run(7, "running")] });
+      const tagsWith = (waiting: readonly Ask[]) => {
+        const { host } = render(<QueuePanelBody queue={queue} waiting={waiting} receivedAt={null} halted={false} search="" now={NOW} />, createI18n(locale, "UTC", () => NOW));
+        return { host, tags: [...host.querySelectorAll('section[data-card="ci_merge"] [data-entry="acme-app/#6"] [data-part="row-tag"]')].map((e) => e.textContent) };
+      };
+      const { host, tags } = tagsWith([ask({ gate: "design" })]);
+      expect([tags, stateOf(host, "acme-app/#6")]).toEqual([[tag], answer]);
+      expect(host.querySelector('section[data-card="ci_merge"] [data-part="group-note"]')?.textContent).toContain(note);
+      expect(queueView(queue).slots).toEqual({ running: 1, limit: 2, over: false });
+      expect(host.querySelector('[data-part="queue-count"]')?.textContent).toMatch(/1 \/ 2$/);
+      // 答えた後など、今答えられる設計の承認が無ければ出さない。ほかの承認にも出さない
+      expect(tagsWith([]).tags).toEqual([]);
+      expect(tagsWith([ask()]).tags).toEqual([]);
+    }
+  });
+
   it.each(["release", "release_pull"] as const)("リリースの行（%s）は、同じリポジトリの承認だけを開く", (gate) => {
     const queue = queueOf({ items: [{ ...item("minor", "asking", { github, reason: "minor で出すか" }), kind: "release" }] });
     const got = shown(queue, [ask({ gate, issues: [] })], "ja", "minor");
@@ -1342,6 +1364,8 @@ describe("工程のカード（#2035）", () => {
     ["確認待ち（実行）", { runs: at("close", "partial") }, "verify"],
     ["承認の前", { items: [item("#1", "approval_held")] }, "ci_merge"],
     ["マージの承認の判断待ち", { items: [item("#1", "asking")], runs: at("approve_merge") }, "ci_merge"],
+    ["設計の承認の判断待ち", { items: [item("#1", "asking")], runs: at("approve_design") }, "ci_merge"],
+    ["キューに無い実行の、設計の承認の判断待ち", { runs: at("approve_design") }, "ci_merge"],
     ["作りの途中の判断待ち", { items: [item("#1", "asking")], runs: at("build") }, "develop"],
     ["まだ始めていないものの判断待ち", { items: [item("#1", "asking")] }, "before"],
     ["キューに無い実行の、作りの途中の判断待ち", { runs: at("review") }, "develop"],

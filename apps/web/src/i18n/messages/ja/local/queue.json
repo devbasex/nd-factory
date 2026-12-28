@@ -17,7 +17,7 @@
         "others": "ほかに {{count}} 件"
       },
       "groupNote": {
-        "ci_merge": "スロットを返して CI とマージを待つ実行と、マージの承認を待つものです。同時実行の上限に数えません"
+        "ci_merge": "スロットを返して CI とマージを待つ実行と、設計の承認かマージの承認を待つものです。同時実行の上限に数えません"
       },
       "slots": "実行中 {{running}} / {{limit}}",
       "slotsNoLimit": "実行中 {{running}}",
@@ -82,6 +82,7 @@
         "other": "Redmine からタイトルを読めませんでした。5 分以内にもう一度読みます"
       },
       "verifyOf": "{{issues}} の確認",
+      "designApproval": "設計承認待ち",
       "received": "最終読み込み",
       "reason": "理由: {{reason}}",
       "result": {

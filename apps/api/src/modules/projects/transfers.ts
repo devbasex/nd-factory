@@ -191,7 +191,7 @@ export const transfersDeleteHandler =
 export const archiveBlock = async (db: Db, row: ProjectRow): Promise<string | null> => blockedBy(row) ?? ((await runningOf(db, row)) > 0 ? "sessions_not_stopped" : null);
 
 /**
- * 今の割り当てを外す書き込み。archiveBlock で確かめた行を渡す。確かめた後に始まったセッションがあれば、プロジェクトの行の版が変わって外れる（local/containers.ts の startable）。
+ * 今の割り当てを外す書き込み。archiveBlock で確かめた行を渡す。確かめた後に始まったセッションがあれば、プロジェクトの行の版が変わって外れる（local/session-containers/starts.ts の startable）。
  * 割り当ての無いプロジェクトは、どのチームからも見えない
  */
 export function archiveWrites(clock: Clock, { project, person, seatCheck }: Pick<Extract<Awaited<ReturnType<typeof ownedProject>>, { ok: true }>, "project" | "person" | "seatCheck">, onConflict: TransactItem["onConflict"]): TransactItem[] {
