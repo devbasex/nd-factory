@@ -8,11 +8,11 @@ covers:
 
 ## main の定期の全体の実行
 
-`main` の全体の `ci` は、`schedule` で 1 日 3 回（UTC の 0・5・10 時台。GitHub の定期の起動が混む毎時 0 分は避ける）と、`workflow_dispatch`（手動）で流す。既定のブランチが `main` なので、定期の回は `main` の先頭のコミットで動く。`main` への push の `ci` の結果を読むものは無い。反映のパイプラインは push を直に受けて起動し、GitHub Actions の結果を読まない。リリースの前には、出すコミットの全体の `ci` の成功を見る（[リリースの承認と作り方](../../operations/pipeline-approval.md#リリースの承認と作り方)）。
+`main` の全体の `ci` は、`schedule` で 1 日 3 回（GitHub の定期の起動が混む毎時 0 分は避ける）と、`workflow_dispatch`（手動）で流す。反映のパイプラインは push を直に受けて起動し、GitHub Actions の結果を読まない。リリースの前には、出すコミットの全体の `ci` の成功を見る（[リリースの承認と作り方](../../operations/pipeline-approval.md#リリースの承認と作り方)）。
 
-- 最初のジョブ `schedule-scope` は定期の回だけで動き、先頭のコミットで定期か手動の全体の回が既に成功していれば `full=false` を出す（`tools/checks/src/ci-schedule.ts scope`）。ほかのジョブは `schedule-scope` を待ち、`full=false` のときだけ飛ぶので、マージの無かった間の定期の回は最初のジョブだけで終わる。Pull Request・push・手動では `schedule-scope` が飛ばされて出力が空になり、ほかのジョブは動く。`schedule-scope` が落ちたときも出力が空になり、流す側に倒れる
-- `schedule-scope` を先祖に持つジョブ（`e2e-shard` のように間に別のジョブを挟むものも）の `if` には `!cancelled()` か `always()` を付ける。状態の関数が無いと GitHub が暗黙の `success()` を掛けて先祖まで見るので、`schedule-scope` が飛ばされた回でいつも飛ぶ。外れると CI の定義のテストが落ちる
-- 定期の回でジョブが 1 つでも落ちたら、`schedule-notify` が Issue で知らせる（`tools/checks/src/ci-schedule.ts notify`）。落ちたジョブの名前と結論・実行の URL・前に成功した全体の回からのコミットの範囲を書く。時間切れで打ち切られたジョブ（結論は `cancelled` か `timed_out`）と取り消されたジョブも、落ちたジョブに数える。同じ題の開いた Issue があれば、コメントを足す。`issues: write` はこのジョブにだけ与える
+- 先頭のコミットで全体の回が既に成功していれば、定期の回は最初のジョブだけで終わる。成功したかを読めないときは、流す側に倒す
+- `schedule-scope` を先祖に持つジョブの `if` には `!cancelled()` か `always()` を付ける。状態の関数が無いと GitHub が暗黙の `success()` を掛けて先祖まで見るので、`schedule-scope` が飛ばされた回でいつも飛ぶ
+- 定期の回でジョブが 1 つでも落ちたら、`schedule-notify` が Issue で知らせる。時間切れで打ち切られたジョブと取り消されたジョブも、落ちたジョブに数える
 - 人が定期の回を実行ごと取り消したときも、`schedule-notify` が知らせる。時間切れも取り消しも、待つジョブの結果は同じ `cancelled` になる。どちらでも `main` の全体は確かめ終えていないので、見分けて黙るより知らせる方に倒す。わざと取り消した回の知らせは、届いた先で扱いを分ける
   - その取り消しで新しく起きた Issue で、本文にもコメントにもほかの失敗が書かれていなければ、閉じる
   - 前からある Issue へのコメントとして届いたか、ほかの失敗も書かれていれば、閉じずに残す。同じ題の Issue を使い回すので、まだ直っていない失敗を追っていることがある
@@ -21,7 +21,7 @@ covers:
 
 ## main の定期の実行の並び
 
-`main` の定期・手動の `ci` は、枝ごとに 1 つの `concurrency` のグループ（`ci-<ref>`）に入れ、`cancel-in-progress` は Pull Request でだけ真にする。動いている実行は取り消さず、まだ始まっていない古い実行だけを、同じグループの新しい実行が取り消す（GitHub の `concurrency` の決まり）。並びに残るのは、動いている 1 本と最も新しい 1 本である。始まる前に取り消された実行は、結論が `cancelled` でジョブを 1 つも動かさない。`schedule-notify` も動かず、知らせは出ない。push ごとの `leak-check-push` は、`leak-check-push.yml` の枝ごとのグループで同じく並ぶ。`ci` のグループとは別なので、`main` へ続けて push しても、全体の `ci` の中の `leak-check-push` は取り消されない。
+`main` の定期・手動の `ci` は、動いている実行を取り消さず、まだ始まっていない古い実行だけを、新しい実行が取り消す（GitHub の `concurrency` の決まり）。始まる前に取り消された実行は、結論が `cancelled` でジョブを 1 つも動かさず、知らせも出ない。push ごとの `leak-check-push` は別のグループなので、`main` へ続けて push しても、全体の `ci` の中の `leak-check-push` は取り消されない。
 
 ## main の失敗を起こしたマージを探す
 
