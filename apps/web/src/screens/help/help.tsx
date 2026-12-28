@@ -1,12 +1,14 @@
 import { helpKey } from "@nd-factory/contracts/help";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, NavigationType, useLocation, useNavigationType } from "react-router";
-import { bodies, catalog, images, page } from "virtual:nd-help";
+import { catalog, images, page } from "virtual:nd-help";
 import { serviceVersion } from "../../app/service-version.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { helpPath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
+import { ErrorNotice } from "../../ui/error-notice.tsx";
+import { Loading } from "../../ui/loading.tsx";
 import { PANEL_BODY, placeIn, type ReadingPlace, returnTo } from "../../ui/panel-body.ts";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { Contents, useWideBody } from "../documents/document-view.tsx";
@@ -15,6 +17,7 @@ import { MarkdownView } from "../documents/markdown-view.tsx";
 import { markdownTree } from "../documents/markdown.ts";
 import { decoded, relativeTarget } from "../documents/repo-path.ts";
 import { wordsOf } from "../frame/search-candidates.ts";
+import { type BodiesState, bodyOf, loadBody, useBodies } from "./bodies.ts";
 import { type HelpEntry, helpLinks, helpSections, type HelpSection } from "./catalog.ts";
 import { excerptOf, findHelp, type HelpPart, helpParts, markWords } from "./search.ts";
 
@@ -28,12 +31,13 @@ const places = new Map<string, ReadingPlace>();
 const BACK = { helpBack: true } as const;
 const isBack = (state: unknown): boolean => (state as Partial<typeof BACK> | null)?.helpBack === true;
 
-/** 文書を替えたら、見出しか先頭へ送る。前に読んだ所へ戻ったら、読んでいた位置へ送る */
-function useReadingPlace(content: RefObject<HTMLElement | null>): void {
+/** 文書を替えたら、見出しか先頭へ送る。前に読んだ所へ戻ったら、読んでいた位置へ送る。本文を読み終える（ready）までは、送らず、位置も覚えない */
+function useReadingPlace(content: RefObject<HTMLElement | null>, ready: boolean): void {
   const { pathname, hash, key, state } = useLocation();
   const type = useNavigationType();
   const first = useRef(true);
   useLayoutEffect(() => {
+    if (!ready) return;
     const at = `${pathname}${hash}`;
     // パネルではその中の欄が、1 つずつ出す幅とサインインの前ではページがスクロールする
     const box = (): Element | null => (content.current?.isConnected === true ? (content.current.closest(PANEL_BODY) ?? document.scrollingElement) : null);
@@ -54,7 +58,7 @@ function useReadingPlace(content: RefObject<HTMLElement | null>): void {
     first.current = false;
     document.addEventListener("scroll", onScroll, { capture: true, passive: true });
     return () => document.removeEventListener("scroll", onScroll, { capture: true });
-  }, [pathname, hash, key]);
+  }, [pathname, hash, key, ready]);
 }
 
 function Tags({ entry }: { entry: HelpEntry }) {
@@ -116,27 +120,36 @@ function HelpContentsList({ sections, missing }: { sections: readonly HelpSectio
   );
 }
 
-// 検索で見る本文。文書は組み立てのときに決まるので、1 回だけ作る
+/** 本文を読み終えるまでと、読めなかったときの表示 */
+function BodiesWaiting({ failed, retry }: BodiesState) {
+  return failed ? <ErrorNotice code="unavailable" onRetry={retry} /> : <Loading />;
+}
+
+// 検索で見る本文。文書は組み立てのときに決まるので、読み終えた後に 1 回だけ作る
 const searchedParts = new Map<string, readonly HelpPart[]>();
 function partsOf(id: string): readonly HelpPart[] {
-  const parts = searchedParts.get(id) ?? helpParts(bodies[id] ?? "");
+  const parts = searchedParts.get(id) ?? helpParts(bodyOf(id));
   searchedParts.set(id, parts);
   return parts;
 }
 
-/** 検索で見る本文を、ヘルプを開いている間に 1 本ずつ作っておく。最初の 1 文字で全部を作ると、入力が止まって見える */
+/** 検索で見る本文を、ヘルプを開いている間に 1 本ずつ読んで作っておく。最初の 1 文字で全部を作ると、入力が止まって見える */
 function usePreparedParts(entries: readonly HelpEntry[]): void {
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const prepare = ([entry, ...rest]: readonly HelpEntry[]) => {
-      if (entry === undefined) return;
-      timer = setTimeout(() => {
-        partsOf(entry.id);
-        prepare(rest);
-      });
+    let live = true;
+    const prepare = async () => {
+      for (const { id } of entries.filter((entry) => !searchedParts.has(entry.id))) {
+        await loadBody(id);
+        await new Promise((resolve) => setTimeout(resolve));
+        if (!live) return;
+        partsOf(id);
+      }
     };
-    prepare(entries.filter(({ id }) => !searchedParts.has(id)));
-    return () => clearTimeout(timer);
+    // 読めなければ、先に作るのをやめる。検索と文書は、要るときに読み直し、読めないことを出す
+    prepare().catch(() => undefined);
+    return () => {
+      live = false;
+    };
   }, [entries]);
 }
 
@@ -165,13 +178,27 @@ function Marked({ text, words }: { text: string; words: readonly string[] }) {
   return markWords(text, words).map((piece, at) => (piece.hit ? <mark key={at}>{piece.text}</mark> : piece.text));
 }
 
-function HelpResults({ entries, query, onClear }: { entries: readonly HelpEntry[]; query: string; onClear: () => void }) {
+type ResultsProps = { entries: readonly HelpEntry[]; query: string; onClear: () => void };
+
+/** 絞った結果。まだ読んでいない本文を当たりから落とさないよう、全部の本文がそろってから探す */
+function HelpResults(props: ResultsProps) {
+  const { t } = useI18n();
+  const { entries } = props;
+  const all = useBodies(useMemo(() => entries.map(({ id }) => id), [entries]));
+  return (
+    <>
+      <TopBar title={t("routes.help.title")} />
+      {all.ready ? <HelpHits {...props} /> : <BodiesWaiting {...all} />}
+    </>
+  );
+}
+
+function HelpHits({ entries, query, onClear }: ResultsProps) {
   const { t } = useI18n();
   const words = wordsOf(query);
   const hits = useMemo(() => findHelp(entries, partsOf, query), [entries, query]);
   return (
     <>
-      <TopBar title={t("routes.help.title")} />
       <p role="status" className="nd-note">
         {hits.length === 0 ? t("help.search.none", { query: query.trim() }) : t("help.search.count", { count: hits.length })}
       </p>
@@ -208,15 +235,14 @@ function HelpResults({ entries, query, onClear }: { entries: readonly HelpEntry[
   );
 }
 
-function HelpDocument({ entry, entries }: { entry: HelpEntry; entries: readonly HelpEntry[] }) {
-  const { t, locale } = useI18n();
+const commitOf = (entry: HelpEntry): string => (entry.repository === undefined ? serviceVersion()?.commit || "main" : page.source.commit);
+
+function HelpBody({ entry, entries }: { entry: HelpEntry; entries: readonly HelpEntry[] }) {
+  const { t } = useI18n();
   const columns = useRef<HTMLDivElement>(null);
   const wide = useWideBody(columns);
-  const service = serviceVersion();
-  const { source } = page;
-  const version = entry.repository === undefined ? `${t("app.name")} ${service?.version ?? ""}`.trim() : `NDF ${source.tag.replace(/^ndf--v/, "")}`;
-  const commit = entry.repository === undefined ? (service?.commit || "main") : source.commit;
-  const text = bodies[entry.id] ?? "";
+  const commit = commitOf(entry);
+  const text = bodyOf(entry.id);
   const tree = useMemo(() => markdownTree(text, t("screens.documents.footnotes"), true), [text, t]);
   const resolve = useMemo(() => helpLinks(entry, entries, commit, window.location.origin), [entry, entries, commit]);
   const imageUrl = useMemo(
@@ -228,6 +254,19 @@ function HelpDocument({ entry, entries }: { entry: HelpEntry; entries: readonly 
   );
   const open = useMemo(() => ({ repository: "", commit, path: entry.path, paths: new Set<string>() }), [entry, commit]);
   const documentTo = useMemo(() => (_path: string, hash = "") => helpPath(entry.id, hash), [entry]);
+  return (
+    <div className="nd-docs-columns" ref={columns} data-wide={wide}>
+      {tree === null ? null : <Contents wide={wide} headings={tree.headings} to={(slug) => helpPath(entry.id, slug)} />}
+      <article className="nd-document nd-docs-body" lang="ja">
+        {tree === null ? <p className="nd-plain">{text}</p> : <MarkdownView tree={tree} open={open} documentTo={documentTo} resolve={resolve} imageUrl={imageUrl} />}
+      </article>
+    </div>
+  );
+}
+
+function HelpDocument({ entry, entries, body }: { entry: HelpEntry; entries: readonly HelpEntry[]; body: BodiesState }) {
+  const { t, locale } = useI18n();
+  const version = entry.repository === undefined ? `${t("app.name")} ${serviceVersion()?.version ?? ""}`.trim() : `NDF ${page.source.tag.replace(/^ndf--v/, "")}`;
   const at = entries.indexOf(entry);
   const steps = [
     { other: entries[at - 1], label: t("help.previous") },
@@ -242,12 +281,7 @@ function HelpDocument({ entry, entries }: { entry: HelpEntry; entries: readonly 
         </p>
       )}
       {locale === "ja" ? null : <p className="nd-docs-note">{t("help.japaneseOnly")}</p>}
-      <div className="nd-docs-columns" ref={columns} data-wide={wide}>
-        {tree === null ? null : <Contents wide={wide} headings={tree.headings} to={(slug) => helpPath(entry.id, slug)} />}
-        <article className="nd-document nd-docs-body" lang="ja">
-          {tree === null ? <p className="nd-plain">{text}</p> : <MarkdownView tree={tree} open={open} documentTo={documentTo} resolve={resolve} imageUrl={imageUrl} />}
-        </article>
-      </div>
+      {body.ready ? <HelpBody entry={entry} entries={entries} /> : <BodiesWaiting {...body} />}
       <nav className="nd-help-steps" aria-label={t("help.steps")}>
         {steps.map(({ other, label }) =>
           other === undefined ? null : (
@@ -271,7 +305,8 @@ export function HelpScreen({ documentId, exit }: { documentId: string | undefine
   // 文書から目次へ戻っても語が残るよう、目次の外で持つ
   const [search, setSearch] = useState(NO_SEARCH);
   const input = useRef<HTMLInputElement>(null);
-  useReadingPlace(content);
+  const body = useBodies(useMemo(() => (entry === undefined ? [] : [entry.id]), [entry]));
+  useReadingPlace(content, body.ready);
   usePreparedParts(entries);
   const clear = () => {
     setSearch(NO_SEARCH);
@@ -290,7 +325,7 @@ export function HelpScreen({ documentId, exit }: { documentId: string | undefine
         )}
         {exit}
       </div>
-      {entry === undefined ? contents : <HelpDocument key={entry.id} entry={entry} entries={entries} />}
+      {entry === undefined ? contents : <HelpDocument key={entry.id} entry={entry} entries={entries} body={body} />}
     </div>
   );
 }
