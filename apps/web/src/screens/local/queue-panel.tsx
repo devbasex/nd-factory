@@ -1,7 +1,6 @@
 import { PointerActivationConstraints } from "@dnd-kit/dom";
 import { DragDropProvider, PointerSensor, useDragDropMonitor } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { tokensText } from "@nd-factory/contracts/local-session-status";
 import { supervisorStatusUnreadable } from "@nd-factory/contracts/ndf-run";
 import { sameOrder } from "@nd-factory/contracts/queue-order";
 import { createContext, Fragment, type ReactNode, useContext, useId, useRef, useState } from "react";
@@ -14,7 +13,6 @@ import { DetailList } from "../../ui/detail-list.tsx";
 import { Icon } from "../../ui/button.tsx";
 import { GithubRef, IssueRef, issueRefText, type Redmine, RefText } from "../../ui/github-ref.tsx";
 import { Menu, MenuItem } from "../../ui/menu.tsx";
-import { MoneyText } from "../../ui/money-text.tsx";
 import { type AiRole, RoleIcon, roleOf } from "../../ui/role-icon.tsx";
 import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
@@ -32,7 +30,6 @@ import {
   GROUPS,
   hasQueue,
   isQueuedGroup,
-  minutesOf,
   movedIndex,
   movedName,
   omittedIn,
@@ -43,6 +40,7 @@ import {
   type QueueCard,
   type QueueEntry,
   type QueueGroup,
+  type QueueRun,
   type QueueView,
   queueCounts,
   queueView,
@@ -53,13 +51,13 @@ import {
   SLOT_FREEING_STEP,
   STAGE_CARDS,
   STATE_CARDS,
-  type StateLabel,
   stepLabel,
   stepNow,
   type WaitLabel,
   withBuilt,
   withOrders,
 } from "./queue-view.ts";
+import { Label, RunFigures, RunStepList } from "./queue-run-parts.tsx";
 import { useStatus } from "./queue-status.ts";
 import { HeldNote, isEntry, OwnIssuesCards, ownDragType, PlaceZone, PlacingLine, rowCollision, type WaitingRow, withPlacing } from "./own-issues.tsx";
 import { AcceptanceCard, AcceptanceWaitText } from "./acceptance-card.tsx";
@@ -100,11 +98,6 @@ function useGithubOf(): (entry: QueueEntry) => string | null {
 function useBranchOf(): (entry: Pick<QueueEntry, "repo">) => string {
   const known = useContext(KnownReposContext);
   return (entry) => repoLabel(entry) ?? known.session?.split("/").pop() ?? "-";
-}
-
-function Label({ label }: { label: StateLabel }) {
-  const { t } = useI18n();
-  return <>{"key" in label ? t(label.key) : label.text}</>;
 }
 
 /**
@@ -1068,23 +1061,90 @@ export function EscalatedNoteText({ note }: { note: EscalatedNote }) {
   );
 }
 
-/** 実行の詳細の中身。back は進捗へ戻るリンクを出すか。waiting は QueuePanelBody と同じ。工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量。費用は、従量で払った分だけを出す */
-export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, search, now, frozenAt = null, triage = {}, back: goesBack = true }: { queue: SessionQueue | null; waiting?: readonly ApprovalRow[]; halted: boolean; repo: string | null; name: string | null; search: string; now?: number; frozenAt?: string | null; triage?: FailureTriageRow; back?: boolean }) {
-  const { t, now: i18nNow } = useI18n();
-  const nameOf = useEntryName();
-  const titleOf = useEntryTitle();
-  const missingOf = useTitleMissing();
-  const githubOf = useGithubOf();
+type RunDetailProps = { queue: SessionQueue | null; waiting?: readonly ApprovalRow[]; halted: boolean; repo: string | null; name: string | null; search: string; now?: number; frozenAt?: string | null; triage?: FailureTriageRow; back?: boolean };
+
+/** 実行の詳細の行と、承認と質問の今。キューに無ければ null */
+function useRunEntry({ queue, waiting = NONE, halted, repo, name, now, triage }: Omit<RunDetailProps, "search" | "frozenAt" | "back">): { entry: QueueEntry; ask: AskNow | null } | null {
   const known = useContext(KnownReposContext);
   const found = findEntry(queue, repo, name, halted, now === undefined ? null : { ...triage, nowMs: now });
+  if (found === null) return null;
   // 確認の Issue の詳細では、元の Issue が進捗の行に出ていれば、検証依頼はその Issue の詳細から開く（進捗の行と同じ）
-  const ask = found === null ? null : askNow(found, waiting, known, (of, issue) => findEntry(queue, of, `#${issue}`, halted) !== null);
-  const entry = found === null ? null : askedEntry(found, ask);
+  const ask = askNow(found, waiting, known, (of, issue) => findEntry(queue, of, `#${issue}`, halted) !== null);
+  return { entry: askedEntry(found, ask), ask };
+}
+
+/** 実行の詳細の見出し。Issue の番号と題 */
+function RunTitle({ entry, github }: { entry: QueueEntry; github: string | null }) {
+  const name = useEntryName()(entry);
+  const title = useEntryTitle()(entry);
+  return (
+    <h3>
+      {entry.issue === null ? name : <IssueRef repo={github} redmine={entry.redmine} number={entry.issue}>{name}</IssueRef>} {title ?? ""}
+    </h3>
+  );
+}
+
+/** 題を読めなかった理由 */
+function TitleMissing({ entry }: { entry: QueueEntry }) {
+  const missing = useTitleMissing()(entry);
+  if (missing === null) return null;
+  return (
+    <p className="nd-note" data-part="title-missing">
+      {missing}
+    </p>
+  );
+}
+
+/** リポジトリ・状態・順番・待つ理由と、実行の値 */
+function RunMeta({ entry, github, frozenAt }: { entry: QueueEntry; github: string | null; frozenAt: string | null }) {
+  const { t } = useI18n();
+  const repoName = repoLabel(entry);
+  return (
+    <p className="nd-local-meta">
+      {repoName === null ? null : <span className="nd-note">{repoName}</span>}
+      <StateBadge entry={entry} />
+      {entry.start === null ? null : <span>{t("local.queue.position", { n: entry.start })}</span>}
+      {entry.waits.map((wait, i) => (
+        <span key={i} data-wait="">
+          <Wait wait={wait} github={github} redmine={entry.redmine} />
+        </span>
+      ))}
+      {entry.run === null ? null : <RunFigures run={entry.run} github={github} frozenAt={frozenAt} />}
+    </p>
+  );
+}
+
+/** 失敗を今受け持っている者と期限 */
+function HolderLine({ holder }: { holder: NonNullable<QueueEntry["holder"]> }) {
+  const { t } = useI18n();
+  return (
+    <p data-part="run-holder">
+      {t("local.queue.run.holder", { who: t(`local.queue.holderName.${holder.by}`) })} <TimeText iso={holder.until} mode="absolute" />
+    </p>
+  );
+}
+
+/** 実行の工程と、工程ごとの会話 */
+function RunProgress({ run, entry, ask, repo, search }: { run: QueueRun; entry: QueueEntry; ask: AskNow | null; repo: string | null; search: string }) {
+  const started = (run.steps ?? []).filter((step) => step.state !== "pending").map((step) => step.id);
+  return (
+    <>
+      <RunStepList run={run} entry={entry} answerable={ask === null || ask.kind === "open"} />
+      {entry.issue === null ? null : <RunTalkRows talks={run.talks} steps={started} repo={repo ?? run.repo} issue={entry.issue} search={search} />}
+    </>
+  );
+}
+
+/** 実行の詳細の中身。back は進捗へ戻るリンクを出すか。waiting は QueuePanelBody と同じ。工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量。費用は、従量で払った分だけを出す */
+export function RunDetailBody({ search, frozenAt = null, back: goesBack = true, ...target }: RunDetailProps) {
+  const { t, now: i18nNow } = useI18n();
+  const githubOf = useGithubOf();
+  const shown = useRunEntry(target);
   const { pathname } = usePlace();
   const back = !goesBack ? null : (
     <BackLink to={{ pathname, search: withPanel(search, { panel: "queue" }) }} text={t("local.queue.run.backShort")} label={t("local.queue.run.back")} />
   );
-  if (entry === null) {
+  if (shown === null) {
     return (
       <div data-part="run-detail">
         {back}
@@ -1092,62 +1152,17 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
       </div>
     );
   }
-  const { run } = entry;
-  const missing = missingOf(entry);
-  const repoName = repoLabel(entry);
+  const { entry, ask } = shown;
   const github = githubOf(entry);
   return (
     <div data-part="run-detail">
       <div className="nd-back-head">
         {back}
-        <h3>
-          {entry.issue === null ? nameOf(entry) : <IssueRef repo={github} redmine={entry.redmine} number={entry.issue}>{nameOf(entry)}</IssueRef>} {titleOf(entry) ?? ""}
-        </h3>
+        <RunTitle entry={entry} github={github} />
       </div>
       {frozenAt === null ? null : <FrozenLine />}
-      {missing === null ? null : (
-        <p className="nd-note" data-part="title-missing">
-          {missing}
-        </p>
-      )}
-      <p className="nd-local-meta">
-        {repoName === null ? null : <span className="nd-note">{repoName}</span>}
-        <StateBadge entry={entry} />
-        {entry.start === null ? null : <span>{t("local.queue.position", { n: entry.start })}</span>}
-        {entry.waits.map((wait, i) => (
-          <span key={i} data-wait="">
-            <Wait wait={wait} github={github} redmine={entry.redmine} />
-          </span>
-        ))}
-        {run === null ? null : (
-          <>
-            {run.pr === null ? null : (
-              <span data-part="run-pr">
-                <GithubRef repo={github} number={run.pr}>
-                  {t("local.queue.run.pr", { pr: run.pr })}
-                </GithubRef>
-              </span>
-            )}
-            {run.tokens === undefined ? null : (
-              <span data-part="run-tokens">{t("local.queue.run.tokens", { used: tokensText(run.tokens.used), cached: tokensText(run.tokens.cache_read) })}</span>
-            )}
-            {run.usd_metered === undefined ? null : (
-              <span>
-                {t("local.queue.run.cost")} <MoneyText amount={run.usd_metered} currency="USD" />
-              </span>
-            )}
-            {run.started_at === null ? null : (
-              <span className="nd-note">
-                {/* 「12 分前」は時間とともに進むので、一時停止中は時刻で出す */}
-                {t("local.queue.run.started")} <TimeText iso={run.started_at} mode={frozenAt === null ? "relative" : "absolute"} />
-              </span>
-            )}
-            <span className="nd-note">
-              {t("local.queue.run.updated")} <TimeText iso={run.updated_at} mode="relative" />
-            </span>
-          </>
-        )}
-      </p>
+      <TitleMissing entry={entry} />
+      <RunMeta entry={entry} github={github} frozenAt={frozenAt} />
       {entry.verifies === null ? null : (
         <p data-part="run-verifies">
           <VerifiesText verifies={entry.verifies} github={github} redmine={entry.redmine} />
@@ -1155,56 +1170,11 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
       )}
       {ask === null ? null : <AskLine ask={ask} />}
       <OperationDetail entry={entry} github={github} />
-      <ReleaseProgress entry={entry} github={github} now={elapsedUntil(frozenAt, now ?? i18nNow())} />
+      <ReleaseProgress entry={entry} github={github} now={elapsedUntil(frozenAt, target.now ?? i18nNow())} />
       <Reason entry={entry} github={github} />
-      {entry.holder === null ? null : (
-        <p data-part="run-holder">
-          {t("local.queue.run.holder", { who: t(`local.queue.holderName.${entry.holder.by}`) })} <TimeText iso={entry.holder.until} mode="absolute" />
-        </p>
-      )}
+      {entry.holder === null ? null : <HolderLine holder={entry.holder} />}
       {entry.escalated === null ? null : <EscalatedNoteText note={entry.escalated} />}
-      {run?.steps == null ? (
-        <>
-          {run?.step == null ? null : <p>{t("local.queue.run.step", { step: run.step })}</p>}
-          {/* 版のせいにする文は、NDF が本当に返さなかったときだけ。読まなかったもの（前の nd ランタイムを含む）は、開いている間に読み込む（#1371） */}
-          {run?.steps_missing === "unsupported" ? (
-            <p className="nd-note" data-part="run-no-steps">{t("local.queue.run.noSteps")}</p>
-          ) : run === null ? null : (
-            <p className="nd-note" data-part="run-steps-loading">{t("local.queue.run.stepsLoading")}</p>
-          )}
-        </>
-      ) : (
-        <section aria-label={t("local.queue.run.steps")}>
-          <h4>{t("local.queue.run.steps")}</h4>
-          <ol className="nd-local-rows" data-part="run-steps">
-            {run.steps.map((step) => (
-              <li key={step.id} className="nd-local-row" data-step={step.id} data-step-state={step.state}>
-                <p className="nd-local-meta">
-                  <code>{step.id}</code>
-                  <span>{step.label}</span>
-                  <span>
-                    {/* 中断した実行の工程を、動いているように見せない */}
-                    {/* 承認の工程も、答えられる行が無ければ「承認待ち」と出さない（#2095） */}
-                    <Label label={step.state === "running" && entry.group === "paused" ? { key: "local.queue.result.paused" } : step.state === "waiting" && ask !== null && ask.kind !== "open" ? entry.state : stepLabel(step.state)} />
-                  </span>
-                  {step.seconds === null ? null : <span className="nd-note">{t("local.queue.run.duration", minutesOf(step.seconds))}</span>}
-                  {step.retries === 0 ? null : <span className="nd-note">{t("local.queue.run.retries", { count: step.retries })}</span>}
-                </p>
-                {step.output === null ? null : (
-                  <>
-                    <p className="nd-note">
-                      {t("local.queue.run.output")}
-                      {step.output.truncated ? ` ${t("local.queue.run.truncated")}` : ""}
-                    </p>
-                    <pre className="nd-run-output">{step.output.text}</pre>
-                  </>
-                )}
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
-      {run === null || entry.issue === null ? null : <RunTalkRows talks={run.talks} steps={(run.steps ?? []).filter((step) => step.state !== "pending").map((step) => step.id)} repo={repo ?? run.repo} issue={entry.issue} search={search} />}
+      {entry.run === null ? null : <RunProgress run={entry.run} entry={entry} ask={ask} repo={target.repo} search={search} />}
     </div>
   );
 }
