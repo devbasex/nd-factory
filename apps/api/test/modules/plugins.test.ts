@@ -25,7 +25,9 @@ const BASE = { schema_version: 1, version: 1, incarnation: INC } as const;
 
 type Files = Readonly<Record<string, string>>;
 type Repo = { readonly isPublic: boolean; readonly commits: Readonly<Record<string, Files>>; readonly links?: readonly string[] };
-const manifest = (name: string, over: object = {}) => ({ ".claude-plugin/plugin.json": JSON.stringify({ name, ...over }) });
+// 版の比べを見る ref-check が、アロー関数の矢印を比べと取り違えないよう、パスは別の行に置く
+const MANIFEST_PATH = ".claude-plugin/plugin.json";
+const manifest = (name: string, over: object = {}) => ({ [MANIFEST_PATH]: JSON.stringify({ name, ...over }) });
 const under = (dir: string, files: Files): Files => Object.fromEntries(Object.entries(files).map(([path, text]) => [`${dir}/${path}`, text]));
 const TOOLS: Files = {
   ...manifest("deploy-tools", { mcpServers: { inline: { command: "node", env: { TOKEN: "acme-secret-value" } } } }),
@@ -255,7 +257,7 @@ describe("名前と中身の判定", () => {
     expect(at.rows()).toEqual([]);
   });
 
-  it("更新した先の plugin.json の名前が ndf でも、409 reserved_name で断り、行を変えない", async () => {
+  it("更新した先のプラグインの名前が ndf でも、409 reserved_name で断り、行を変えない", async () => {
     const at = setup();
     const { plugin_id } = await at.added(ME, "acme-open/skills", "skills/release-notes");
     expect(await at.update(ME, { plugin_id, version: 1, commit_sha: NEXT })).toEqual(refusal(409, "reserved_name"));
