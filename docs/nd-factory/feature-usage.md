@@ -47,6 +47,7 @@
 | `guide.beginner_mode` | `recorded`: 進め方でビギナーモードを選んだ（`users.update`）。通常モードへ戻した分は数えない。トグルは既定で Off なので、On にするまで `recent` になる |
 | `pc_diagnosis_guide` | `unmeasured`: 案内は端末で出すだけで、渡すのはほかの会話の文と同じ `local_inputs.create` である。専用の操作が無い |
 | `self_diagnosis` | `unmeasured`: `nd-diagnose` は PC の中だけで答え、API に何も送らない |
+| `account_groups` | `account_groups.create`。トグルは既定で Off なので、On にするまで `recent` になる |
 
 - ひとりでに呼ばれる操作は、書かない。例えば `browser_connections.open` は途切れた接続をつなぎ直すときにも呼ばれ、`machine.session_carries.create` はセッションを止めるたびに呼ばれる
 - `feature` に残すのは、トグルの名前だけである。もともと書く行に列を 1 つ足すだけなので、書き込みの回数は増えない

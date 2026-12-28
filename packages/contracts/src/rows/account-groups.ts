@@ -13,9 +13,17 @@ export const heldAccountGroup = z.union([accountGroupId, z.literal("any")]);
 export const sessionAccountGroup = z.union([accountGroupId, z.literal("none")]);
 export type SessionAccountGroup = z.infer<typeof sessionAccountGroup>;
 
+// 操作の入出力で、初めのアカウントグループを指す値。行には書かない（列が無いことが、初めのものを表す）
+export const FIRST_ACCOUNT_GROUP = "default";
+const firstAccountGroup = z.literal(FIRST_ACCOUNT_GROUP);
+export const accountGroupRef = z.union([accountGroupId, firstAccountGroup]);
+export type AccountGroupRef = z.infer<typeof accountGroupRef>;
+export const heldAccountGroupRef = z.union([accountGroupId, firstAccountGroup, z.literal("any")]);
+export type HeldAccountGroupRef = z.infer<typeof heldAccountGroupRef>;
+
 // 初めのもののほかに、足せる数。1 行に収める
 export const ACCOUNT_GROUPS_MAX = 20;
-const accountGroupName = z.string().min(1).max(64);
+export const accountGroupName = z.string().min(1).max(64);
 
 // アカウントグループ（USER#<利用者> / ACCOUNT_GROUPS）。1 人に 1 行で、2 つ目を足すまで無い
 export const accountGroupsRow = overwriteRow(1, {

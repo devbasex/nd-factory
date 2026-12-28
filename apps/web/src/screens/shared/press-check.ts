@@ -158,6 +158,7 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "logins.create": ask("write.check.twice.logins_create"),
   "notification_targets.create": ask("write.check.twice.notification_targets_create"),
   "notification_targets.test": ask("write.check.twice.notification_targets_test"),
+  "account_groups.create": ask("write.check.twice.account_groups_create"),
   "delegations.create": ask("write.check.twice.delegations_create"),
   "machines.create": ask("write.check.twice.machines_create"),
   "machine_registrations.create": ask("write.check.twice.machine_registrations_create"),
