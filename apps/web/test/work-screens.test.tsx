@@ -321,6 +321,14 @@ describe("控えからの取り込み", () => {
     expect([...host.querySelectorAll('[data-part="import-refused"] li')].map((li) => li.textContent)).toEqual(["チーム: ファイルの形式が正しくありません", "ndf設定 の 2 番目: 秘密の値のような文字が含まれています"]);
   });
 
+  it("アカウントグループが当たらないシークレットには、登録するときに選ぶことを添える", async () => {
+    const secret = (ITEM["secrets"] as Row[])[0]!;
+    const { host } = await open({ backup: { ...stopped, backup: { state: "pending", written_at: null }, secrets: [secret, { ...secret, index: 1, account_group: "choose" }] } });
+    const [plain, choose] = [...host.querySelectorAll('[data-part="import-secrets"] li')].map((li) => li.textContent);
+    expect(plain).toBe("NPM_TOKEN");
+    expect(choose).toMatch(/^NPM_TOKEN.*アカウントグループを選/);
+  });
+
   it("案は選んだ変更だけを確定し、プロジェクトは本人がチームを選ぶまで送らない", async () => {
     const { host, sent } = await open({ plans: [PLAN] });
     expect(confirm(host)?.textContent).toContain("1 件");

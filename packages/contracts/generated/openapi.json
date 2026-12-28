@@ -37729,6 +37729,26 @@
 "null"
 ]
 },
+"account_group": {
+"anyOf": [
+{
+"anyOf": [
+{
+"type": "string",
+"pattern": "^acg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "string",
+"const": "any"
+}
+]
+},
+{
+"type": "string",
+"const": "choose"
+}
+]
+},
 "projects": {
 "type": "array",
 "items": {
@@ -82129,6 +82149,26 @@
 "type": [
 "string",
 "null"
+]
+},
+"account_group": {
+"anyOf": [
+{
+"anyOf": [
+{
+"type": "string",
+"pattern": "^acg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "string",
+"const": "any"
+}
+]
+},
+{
+"type": "string",
+"const": "choose"
+}
 ]
 },
 "projects": {
