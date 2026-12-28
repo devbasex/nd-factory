@@ -6,7 +6,7 @@ import { type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { createOpeningKey } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
 import { readConnectorCaller } from "../../src/modules/local/connector-proofs.ts";
-import { AT, base, CAP, CNN, HOUR, setup } from "./connector-harness.ts";
+import { AT, base, CAP, CNN, HOUR, RELAY_FUNCTION_URL, setup } from "./connector-harness.ts";
 import { bodyOf, NOW } from "./machine-harness.ts";
 import { MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_TEAM, OWNER, PRJ, SES, TEAM, uuid } from "./world.ts";
 
@@ -14,10 +14,11 @@ import { MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_TEAM, OWNER, PRJ, SES, TEAM, uuid 
 // マシンの経路と確かめの部品を、同じ偽の表の上で動かす
 
 describe("コネクタの証明の発行", () => {
-  it("動いているセッションに、1 時間の証明を包んで返し、ハッシュの行だけを置く", async () => {
+  it("動いているセッションに、1 時間の証明を中継の宛先と一緒に包んで返し、ハッシュの行だけを置く", async () => {
     const t = await setup();
-    const { proof, expires_at } = await t.issue();
+    const { proof, expires_at, relay_url } = await t.issue();
     expect(Date.parse(expires_at)).toBe(NOW + HOUR);
+    expect(relay_url).toBe(RELAY_FUNCTION_URL);
     expect(t.proofs()).toMatchObject([{ proof_sha256: createHash("sha256").update(proof).digest("hex"), user_id: OWNER, session_id: SES, machine_id: MCH, session_started_at: AT, expires_at }]);
     expect(t.audits()).toMatchObject([{ target_ids: expect.arrayContaining([SES]), result: { outcome: "ok", reasons: [] } }]);
     expect(await t.caller(proof)).toEqual({ userId: OWNER, sessionId: SES, projectId: PRJ, teamId: TEAM });
@@ -40,6 +41,14 @@ describe("コネクタの証明の発行", () => {
     const result = await t.call((await t.issue()).proof);
     expect(result).toMatchObject({ ok: true });
     expect(JSON.stringify([response, result, t.e.table.rows("audit"), t.lines])).not.toContain("example-peer-token");
+  });
+
+  it("中継の宛先が無ければ、証明を作らずに null を返し、理由をログにだけ出す", async () => {
+    const t = await setup({ relayUrl: null });
+    expect(await t.sealedOf()).toBeNull();
+    expect(t.proofs()).toEqual([]);
+    expect(t.audits()).toMatchObject([{ result: { reasons: ["connector_proof_unavailable"] } }]);
+    expect(t.lines.join()).toContain("relay_url_missing");
   });
 
   it("別の用途の鍵では、包んだ証明を開けない", async () => {

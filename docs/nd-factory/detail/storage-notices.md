@@ -17,16 +17,7 @@ covers:
 
 PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts.ts`）で、いつ知らせるか・どの文で知らせるか・利用者にできることのどれを勧めるかを決める。どちらかだけが違う回数や違う文で出すことはない。
 
-| 知らせの段階 | 入る条件 | 繰り返し |
-| --- | --- | --- |
-| `attention`（注意） | 段階が注意 | しない（1 回） |
-| `throttle`（抑制） | 段階が抑制 | 確認されるまで 3 時間ごと |
-| `stop`（停止） | 段階が停止 | 確認されるまで 30 分ごと |
-| `reserve_missing`（予備タンクが無い） | 予備タンクを作れない・満杯で止まった Docker を起こせなかった。段階より優先する | 確認されるまで 30 分ごと |
-
-- 段階が上がれば、確認を消して、すぐ知らせ直す。下がっても知らせない
 - 平常に戻っても、知らせは 1 時間残す（帯に「空きが戻りました」を出す）。平常のまま 1 時間たてば終わり、次に注意以上へ入れば新しく知らせる。これで、段階の境目で行き来しても同じ知らせを続けて出さない
-- 確認は、その段階の繰り返しだけを止める
 
 ## サービスの側
 
@@ -53,10 +44,9 @@ PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts
 | `storage-notices.ts` | 5 分ごとの計測のたびに、サービスと同じ決まりで知らせるかを決め、PC の OS の通知に出す。サーバーに届かなくても、通知先が無くても出す。利用者が PC を休ませている間に Docker が止まっているのは、異常として知らせない。状態は `storage/alert.json` に残す。通知の文は、最後に受けた利用者の言語と PC の名前で、サービスと同じ文（`storageNoticeText`）にする。まだ受けていなければ PC の名前（`hostname`）と日本語 |
 | `os-notice.ts` | OS の通知を出す（下の表）。出せたか（`shown`・`terminal`・`unavailable`・`failed`）を推移の記録の出来事 `os_notice` に残す |
 | `storage-log.ts` | 推移の記録のうち、サーバーに届かない間に測った空き（`offline` の印の付いた行）と出来事（段階の変わり目・片付け・OS の通知・スリープ）を読み、ハートビートの `storage_log` に載せる。送り終えた所（日付とバイトの位置）を `storage/log-sent.json` に覚え、`storage_log_seen` を受けてから進める |
-| `power-watch.ts` | スリープとシャットダウンを先に知り、`offline_reason` を載せたハートビートを送り終えるまで待つ（下の表） |
+| `power-watch.ts` | スリープとシャットダウンを先に知り、`offline_reason` を載せたハートビートを送り終えるまで待つ |
 
 - 計測・片付け・抑制・停止はサーバーなしで続く（[段階と動き](../disk-space.md#段階と動き)）。ハートビートが 3 分届かない間に測った行には `offline` の印を付ける
-- 利用者が PC を休ませた・終了した（[止めた印](../pc-stop.md#止めた印)）ときは、常駐が `SIGTERM` で止まる前に `offline_reason: user_stopped` を送る。スリープ・シャットダウンの知らせを受けた後も同じく、5 秒まで送り終えるのを待つ
 
 ### PC の OS の通知
 
@@ -70,11 +60,7 @@ PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts
 
 ### スリープとシャットダウンを先に知る
 
-| OS | 子のプロセス |
-| --- | --- |
-| macOS | `osascript -l JavaScript` で `NSWorkspaceWillSleepNotification`・`NSWorkspaceWillPowerOffNotification` を受ける |
-| Linux | `systemd-inhibit --what=sleep:shutdown --mode=delay` の下で `gdbus monitor --system` が logind の `PrepareForSleep`・`PrepareForShutdown` を受ける。送り終えたら子を止めて錠を外し、30 秒後に起こし直す |
-| WSL2 | `powershell.exe` で `Win32_PowerManagementEvent`（`EventType` 4）を受ける。シャットダウンは `SIGTERM` で知る |
+知らせは、OS ごとに決まった子のプロセスを起こして受ける（呼び出し方は `power-watch.ts`）。WSL2 ではシャットダウンの知らせを受けられないので、`SIGTERM` で知る。
 
 - 起こしてから 10 秒より早く終わった子は、その PC では使えないとみて起こし直さない
 - 受けられなくても、30 秒ごとの見回りの間が 5 分を超えたら、その間はスリープしていたとみて、出来事 `asleep` を推移の記録に残す。つながり直した後に、サービスが途絶えの理由を `sleep` に直す
@@ -86,7 +72,6 @@ PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts
 | どのページでも本文の上の帯（`data-part="storage-banner"`） | 知らせのある自分の PC ごとに 1 行。PC の名前・空き・理由・見込み・利用者にできること 1 つ・「確認した」・「内訳を見る」（所有PC の動作環境）。注意と抑制は確認すると外れ、閉じられる。停止と予備タンクが無いは閉じられず、確認しても「確認済み」を付けて出し続ける。閉じた印は端末に残し、段階が上がれば出し直す。通知先が 1 つも無ければ、通知先の追加を勧める |
 | 所有PC の動作環境（`data-part="machine-storage"`） | 段階・空きと全体・見込み・内訳の上位（種類の名前で。セッションの ID は出さない）・測った時刻・予備タンクが無いこと・利用者にできること |
 
-- 利用者にできることは、段階と内訳の上位から 1 つ選ぶ（`storageActionOf`）。Docker が止まった → Docker を起こす、途絶え → PC の電源と通信と空きを確かめる、nd-factory の外がいちばん多い → 外を片付ける、セッションか nd-factory のものがある → 使い終わったセッションを消す、ほか → 使わない Docker のイメージとコンテナを片付ける
 - e2e（`apps/web/e2e/storage-notices.spec.ts`）が、PC の幅で、帯の文・確認・閉じられないこと・所有PC の欄と、横にはみ出さないことを確かめる
 
 ## 記録

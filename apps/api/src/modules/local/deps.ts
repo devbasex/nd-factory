@@ -42,6 +42,8 @@ export type LocalDeps = {
   readonly editors?: EditorAccess;
   // フロントのオリジン。手元の Chrome の署名を確かめる文に入る。無ければ、手元の Chrome へつなげない
   readonly webOrigin?: string | null;
+  // コネクタの中継の関数の URL。証明に添えて渡す。無ければ、証明を出さない
+  readonly connectorRelayUrl?: string | null;
 };
 
 // この入口が渡す依存を除いた、部品の形

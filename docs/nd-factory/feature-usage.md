@@ -41,7 +41,7 @@
 | `local_environment` | `local_envs.open`。トグルは既定で Off なので、On にするまで `recent` になる |
 | `machine_detach` | `machine_detaches.create` |
 | `session_pause` | `session_containers.pause`。トグルは既定で Off なので、On にするまで `recent` になる |
-| `plugins` | `unmeasured`: 選ぶ操作（`plugins.*`）がまだ無い。操作を足す Pull Request で、その操作に替える |
+| `plugins` | `plugins.create`（足した）。切り替えと更新は、足したものへの操作なので数えない |
 | `problem_report` | `unmeasured`: 伝える入口がまだ無い。入口を足す Pull Request で、数える操作に替える |
 
 - ひとりでに呼ばれる操作は、書かない。例えば `browser_connections.open` は途切れた接続をつなぎ直すときにも呼ばれ、`machine.session_carries.create` はセッションを止めるたびに呼ばれる

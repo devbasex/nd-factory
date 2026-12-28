@@ -45,6 +45,7 @@ import { createNoticeHandlers, type NoticeModuleDeps } from "../modules/notices/
 import { createSecretStore } from "../modules/notices/secrets.ts";
 import { createSender, vapidOf } from "../modules/notices/send.ts";
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "aws-lambda";
+import { createPluginHandlers } from "../modules/plugins/index.ts";
 import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
 import { createProjectHandlers, type ProjectModuleDeps } from "../modules/projects/index.ts";
 import { createProjectsOfTeams, projectTargetOf } from "../modules/projects/rows.ts";
@@ -502,7 +503,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   const confirmationStage = confirmationStageOf(env[API_ENV.confirmationStage]);
   // 設定の案は、下で組む同じハンドラーの表を引いて、フロントと同じ操作を呼ぶ
   const operate = createOperate({ scope, stage: confirmationStage, handlers: () => handlers });
-  const localDeps = { flags, webOrigin: endpoint.webOrigin, ...images, ...carryAccessOf(env, log), ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred, checkTransfer, checkSecretEntry, operate };
+  const localDeps = { flags, webOrigin: endpoint.webOrigin, connectorRelayUrl: httpsUrl(env[API_ENV.connectorRelayUrl]), ...images, ...carryAccessOf(env, log), ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred, checkTransfer, checkSecretEntry, operate };
   const notices = {
     flags,
     send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),
@@ -544,6 +545,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ...createMachineHandlers({ ...endpoint, flags }),
     ...createLocalHandlers(localDeps),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks(linkClosing(db), userId, localBrowserId)),
+    ...createPluginHandlers({ flags, github }),
     ...createSaasHandlers(flags, visibleProjects),
   }, linkClosing);
   return {

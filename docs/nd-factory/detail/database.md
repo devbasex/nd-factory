@@ -13,13 +13,6 @@ covers:
 
 サービスの状態を置く DynamoDB のテーブルの定義を受け持つ。行の形は [contracts](contracts.md) が持つ。
 
-## モジュールの構成
-
-| まとまり | 場所 | 責務 |
-| --- | --- | --- |
-| サービスのテーブル | `infra/lib/service-table.ts` | contracts のテーブルの仕様から、DynamoDB のテーブルを作る |
-| 行の版 | `entries/migrate.ts`・`entries/census.ts`・起点の `entries/migrate-fn.ts`・`entries/census-fn.ts`・`entries/row-version-deps.ts` | 保存済みの行を新しい版へ移す・残りを数える。関数はアプリのスタック（`infra/lib/app-stack.ts`）が作る |
-
 ## なぜ DynamoDB に置くか
 
 サービスの状態は DynamoDB に置く。使った分だけの課金で、Lambda が VPC の外から届く。リレーショナルデータベースに置くと、フロントを開くたびに DB が起き、使わない間も止まらない。

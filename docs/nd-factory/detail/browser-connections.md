@@ -8,15 +8,6 @@ covers:
 
 セッションの AI が頼んだ [手元の Chrome](../local-browser.md) への接続を、本人がつなぎ、延ばし、切る API である。中継・Lambda・チケットの表は、[セッションのエディター](session-editor.md) のものを変えずに使う。コンテナの中で頼みを出し、チケットを受けて中継へつなぐ側は [`nd-browser` と口](nd-browser.md) にある。呼ぶのは、フロントの [カードと帯と、接続専用のページ](browser-card.md) である。
 
-## モジュールの構成
-
-| まとまり | 場所 | 責務 |
-| --- | --- | --- |
-| 接続の操作 | `modules/local/browser-connections.ts`・contracts の `operations/browser-connections.ts` | 下の操作と、nd ランタイムへのチケットの受け渡しと、期限を過ぎた接続の片付け |
-| 切る条件 | `modules/local/relay-links.ts` | エディターとこの接続を、[同じ条件](session-editor.md#切るとき) で切る。開発者モードの条件を外し得る操作の一覧も持つ |
-| 開発者モードの判定 | `modules/saas/developer-mode-check.ts` | [判定](#開発者モードの判定と切断) と、確定のときの照らし |
-| 要求の主体 | `modules/local/browser-connections.ts` の `createDeveloperConnectionReader`・core の `auth/authenticate.ts` | [開発者モードの接続からの要求](#開発者モードの接続からの要求) の確かめと、主体に付ける印 |
-
 ## 操作
 
 | 操作 | すること |
@@ -103,8 +94,6 @@ covers:
 ## 切る順
 
 中継の接続を先に切り、切れた理由を行と操作の記録へ書くのは後にする。書き込みが失敗しても、接続を残さないためである。まとめて切るときは、対象の接続をすべて切ってから書く。1 件の書き込みの失敗で、残りを開いたままにしない。
-
-切る条件ごとのテストは `apps/api/test/modules/browser-connections.test.ts` にある。API と定期ジョブの起点が切る処理を渡していることは、`apps/api/test/relay-links-wiring.test.ts` が確かめる。
 
 ## 期限と切れた理由
 

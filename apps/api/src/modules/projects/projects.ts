@@ -76,11 +76,6 @@ export async function projectToCreate(deps: ProjectModuleDeps, ctx: HandlerConte
     name,
     current_team_id: teamId,
     current_assign_id: assignId,
-    // 廃した進行テーブルの DB の列。読む処理は無く、前の版へ戻したときに行を読めるように書く（#2732）
-    progress_db_state: "absent",
-    progress_db_rotation_seq: 0,
-    progress_db_rotation_pending: false,
-    progress_db_rotation_attempts: 0,
     // 廃止したスプリントの数。読む処理は無く、前の版へ戻したときに行を読めるように書く（#632）
     running_sprints: 0,
     gh_token_generation: 0,

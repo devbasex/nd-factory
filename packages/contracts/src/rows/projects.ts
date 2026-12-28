@@ -4,7 +4,7 @@ import { docPaths } from "../document-outline.ts";
 import { idOf } from "../ids.ts";
 import { awsRoleArn, gcpProvider, gcpServiceAccount } from "../cloud-federation.ts";
 import { gitBranch, githubRepo, utcDateTime } from "../values.ts";
-import { expireAt, identifier, overwriteRow, type RowKey, uuid, versionlessRow } from "./common.ts";
+import { expireAt, overwriteRow, type RowKey, uuid, versionlessRow } from "./common.ts";
 import { secretDelivery } from "./secrets.ts";
 
 // db-projects の行（プロジェクト・割り当て・リポジトリ・メインの控え・渡した GitHub の token の記録・GitHub App の導入と、結ぶ流れの取引）。
@@ -28,16 +28,6 @@ export const projectRow = overwriteRow(1, {
   transfer_pending: z.literal(TRANSFER_PENDING).optional(),
   transfer_to_team_id: idOf("team").optional(),
   transfer: z.looseObject({ confirmed_by: idOf("usr"), created_at: utcDateTime, withdrawn_at: utcDateTime.optional() }).optional(),
-  // 廃した進行テーブルの DB の列（#2704）。今の処理は読まず、列が無い行も読む。必ず読む前の版へ戻せるように、新しい行には 4 つの列をまだ書く（#2732）
-  progress_db_state: identifier.optional(),
-  progress_db_name: z.string().min(1).optional(),
-  progress_db_role: z.string().min(1).optional(),
-  progress_db_prep_id: z.string().min(1).optional(),
-  progress_db_rotation_seq: z.int().min(0).optional(),
-  progress_db_rotation_pending: z.boolean().optional(),
-  progress_db_rotation_attempts: z.int().min(0).optional(),
-  progress_db_secret: z.string().min(1).optional(),
-  progress_db_secret_version: z.string().min(1).optional(),
   // 廃止したスプリントの、終わっていない数（#632）。今の処理は読まず、新しい行には 0 を書く。この列を必ず読む前の版へ戻せるように残す
   running_sprints: z.int().min(0),
   // 廃した GitHub の token の記録の列（#1204）。今の処理は読まず、新しい行には 0 を書く。この列を必ず読む前の版へ戻せるように残す
