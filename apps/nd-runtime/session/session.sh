@@ -2156,9 +2156,13 @@ start)
     [ -z "${ND_CONTEXT_EXTENSION-}" ] || more+=(NDF_RELAY_EXTENSION=1)
     with_secrets env "${more[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode bypassPermissions --append-system-prompt "$guide_head" "$how" "$last" "${first[@]}" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
   }
-  # 始まらなかった理由。端末の表示の中身は書かない
+  # 始まらなかった理由。端末の表示の中身は書かない。中継が終わると端末も消えて写しに何も残らないので、中継が残した理由
+  # （アカウントがすべて利用上限のときの、リセットの時刻など）を書く
   unstarted() {
-    if ! relaying; then echo "Claude Code が会話の始まる前に終わりました"
+    local why
+    if ! relaying; then
+      why=$(row '.reason // empty')
+      echo "Claude Code が会話の始まる前に終わりました${why:+: $why}"
     elif blocked; then echo "Claude Code の会話が始まりません（端末が、選ぶ答えを待っています）"
     else echo "Claude Code の会話が始まりません"; fi
   }
@@ -2178,7 +2182,9 @@ start)
       launch "$@"
       if ! await_conversation "$start_tries"; then
         save_screen
-        fail 14 "$(unstarted)。止まったときの端末の画面は、コンテナの中の $work/.nd/screen.log にあります"
+        why=$(unstarted)
+        [ ! -s "$work/.nd/screen.log" ] || why+="。止まったときの端末の画面は、コンテナの中の $work/.nd/screen.log にあります"
+        fail 14 "$why"
       fi
     fi
   fi
