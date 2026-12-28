@@ -10,6 +10,8 @@ import { ImageView, type ImageLoader } from "./image-view.tsx";
 import { MessageMarkdown } from "./message-text.tsx";
 import { QuestionCard } from "./question-card.tsx";
 import { RequirementsCard } from "./requirements-card.tsx";
+import { LearnCard } from "./learn-card.tsx";
+import { LearnContext } from "./learn-talk.ts";
 import { SafetyCard, useSafetyCards } from "./safety-card.tsx";
 import { DiffText } from "../shared/diff-text.tsx";
 import { foldText, looksLikeDiff } from "./text-fold.ts";
@@ -168,13 +170,15 @@ function ToolInput({ block }: { block: ToolUse }) {
   );
 }
 
-/** ツールの呼び出し。要約と結果の状態を 1 行で出し、開くと入力と結果を出す。サブエージェントと問いと守りの検査の結果と要件の案は別のカードにする */
+/** ツールの呼び出し。要約と結果の状態を 1 行で出し、開くと入力と結果を出す。サブエージェントと問いと守りの検査の結果と要件の案と学ぶ問いは別のカードにする */
 export function ToolCallCard({ block, images, subagents }: { block: ToolUse; images: ImageLoader; subagents: SubagentSource }) {
   const { t } = useI18n();
   const safetyCards = useSafetyCards();
+  const learn = useContext(LearnContext);
   if (block.name === "Agent" || block.name === "Task") return <SubagentCard block={block} images={images} subagents={subagents} />;
   if (block.name === "AskUserQuestion") return <QuestionCard block={block} />;
   if (safetyCards && isSafetyCall(block)) return <SafetyCard block={block} />;
+  if (learn?.cards.has(block.id) === true) return <LearnCard block={block} />;
   if (isRequirementsCall(block)) return <RequirementsCard block={block} />;
   return (
     <div className="nd-tool-card" data-tool={block.name} data-error={block.result?.isError === true}>

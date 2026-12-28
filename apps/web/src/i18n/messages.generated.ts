@@ -27,6 +27,7 @@ import enLocalEditor from "./messages/en/local/editor.json";
 import enLocalEnv from "./messages/en/local/env.json";
 import enLocalFiles from "./messages/en/local/files.json";
 import enLocalGithub from "./messages/en/local/github.json";
+import enLocalLearn from "./messages/en/local/learn.json";
 import enLocalList from "./messages/en/local/list.json";
 import enLocalMachines from "./messages/en/local/machines.json";
 import enLocalMessage from "./messages/en/local/message.json";
@@ -104,6 +105,7 @@ import jaLocalEditor from "./messages/ja/local/editor.json";
 import jaLocalEnv from "./messages/ja/local/env.json";
 import jaLocalFiles from "./messages/ja/local/files.json";
 import jaLocalGithub from "./messages/ja/local/github.json";
+import jaLocalLearn from "./messages/ja/local/learn.json";
 import jaLocalList from "./messages/ja/local/list.json";
 import jaLocalMachines from "./messages/ja/local/machines.json";
 import jaLocalMessage from "./messages/ja/local/message.json";
@@ -183,6 +185,7 @@ export const en = {
   ...enLocalEnv,
   ...enLocalFiles,
   ...enLocalGithub,
+  ...enLocalLearn,
   ...enLocalList,
   ...enLocalMachines,
   ...enLocalMessage,
@@ -293,6 +296,7 @@ export const en = {
     ...enLocalEnv["local"],
     ...enLocalFiles["local"],
     ...enLocalGithub["local"],
+    ...enLocalLearn["local"],
     ...enLocalList["local"],
     ...enLocalMachines["local"],
     ...enLocalMessage["local"],
@@ -377,6 +381,7 @@ export const ja = {
   ...jaLocalEnv,
   ...jaLocalFiles,
   ...jaLocalGithub,
+  ...jaLocalLearn,
   ...jaLocalList,
   ...jaLocalMachines,
   ...jaLocalMessage,
@@ -487,6 +492,7 @@ export const ja = {
     ...jaLocalEnv["local"],
     ...jaLocalFiles["local"],
     ...jaLocalGithub["local"],
+    ...jaLocalLearn["local"],
     ...jaLocalList["local"],
     ...jaLocalMachines["local"],
     ...jaLocalMessage["local"],

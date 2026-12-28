@@ -1062,3 +1062,48 @@ describe("R14 の通知先（F15）", () => {
     expect(document.getElementById(remove.getAttribute("aria-describedby")!)?.textContent).toContain("Slack は URL を入力し直すと、また追加できます");
   });
 });
+
+describe("学ぶ支援で話したことの欄（#3279、beginner-mode.md の「自分の段を見て戻す欄」）", () => {
+  const box = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="understandings"]');
+  const rowOf = (host: HTMLElement, viewpoint: string) => box(host)?.querySelector<HTMLElement>(`[data-viewpoint="${viewpoint}"]`) ?? null;
+  const serverOf = () => {
+    const stages: Record<string, unknown> = { completeness: "explained", exceptions: "discussed", non_functional: "not_discussed", resources: "not_discussed", security: "not_discussed" };
+    const write = (item: Row) => {
+      stages[String(item["viewpoint"])] = item["stage"];
+      return { ok: true, item: { viewpoint: item["viewpoint"], stage: item["stage"], changed_at: null, issue: null } };
+    };
+    return handlerOf(NORMAL, {
+      "understandings.list": () => list(Object.entries(stages).map(([viewpoint, stage]) => ({ viewpoint, stage, changed_at: null, issue: null }))),
+      "understandings.revert": write,
+      "understandings.advance": write,
+    });
+  };
+
+  it("通常モードの人（トグルが Off の人を含む）には出さず、理解の記録も読まない", async () => {
+    const { host, calls } = meScreen({ device: null, handler: serverOf() });
+    await until(() => expect(profile(host)).not.toBeNull());
+    expect(box(host)).toBeNull();
+    expect(calls.filter(({ name }) => name.startsWith("understandings."))).toEqual([]);
+  });
+
+  it("5 つの観点の段を本人だけの欄として出し、今より前の段へ確認なしで戻せ、「元に戻す」で前の段に戻る", async () => {
+    const { host, calls } = meScreen({ device: null, handler: serverOf(), guideMode: "beginner" });
+    await until(() => expect(rowOf(host, "completeness")?.dataset["stage"]).toBe("explained"));
+    expect(box(host)!.textContent).toContain("あなたにだけ見えます");
+    expect([...box(host)!.querySelectorAll("li")].map((li) => li.querySelectorAll("button").length)).toEqual([2, 1, 0, 0, 0]);
+
+    click(buttonNamed(rowOf(host, "completeness")!, "「まだ話していない」に戻す"));
+    await until(() => expect(buttonNamed(rowOf(host, "completeness")!, "元に戻す")).toBeDefined());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(rowOf(host, "completeness")!.dataset["stage"]).toBe("not_discussed");
+
+    click(buttonNamed(rowOf(host, "completeness")!, "元に戻す"));
+    await until(() => expect(rowOf(host, "completeness")!.textContent).toContain("前の段に戻しました"));
+    expect(rowOf(host, "completeness")!.dataset["stage"]).toBe("explained");
+    const writes = calls.filter(({ name }) => /^understandings\.(revert|advance)$/.test(name));
+    expect(writes).toEqual([
+      { name: "understandings.revert", item: { viewpoint: "completeness", stage: "not_discussed" } },
+      { name: "understandings.advance", item: { viewpoint: "completeness", stage: "explained" } },
+    ]);
+  });
+});

@@ -21,6 +21,7 @@ import { useProgressPane } from "./progress-pane.ts";
 import { useQueueAdds } from "./queue-adds.tsx";
 import { orderBlock, useQueueOrder } from "./queue-order.tsx";
 import { isQueueActive, type QueueRow } from "./queue-view.ts";
+import { useLearnTalk } from "./learn-talk.ts";
 import { useSafetyCards } from "./safety-card.tsx";
 import { withEarlier } from "./session-chain.ts";
 import { isProgressDocked, useSessionControl } from "./session-control.tsx";
@@ -97,9 +98,11 @@ function useTalkWriting({ client, io, self, place, read }: TalkSource, talk: Ope
   // 流れに描く単位。内部の行と思考は、切り替えを入れたときだけ出す。ほかの判定は元の並び（transcript.units）を読む
   const { detail, setDetail } = useTranscriptDetail();
   const safetyCards = useSafetyCards();
-  const shown = useMemo(() => shownUnits(units, detail, safetyCards), [units, detail, safetyCards]);
+  const { learn, setExplained } = useLearnTalk({ client, io, returnTo: location.pathname, online, units, self, opened });
+  const learnCards = learn?.cards;
+  const shown = useMemo(() => shownUnits(units, detail, safetyCards, learnCards), [units, detail, safetyCards, learnCards]);
   const requirementsAnswers = useRequirementsAnswers({ units, inputs, online, sending, kept, answerable: cards.answers !== null && !stopped });
-  return { ...written, ...landing, ...cards, preset, onFill, appendDraft, cancelsHanded, attached, kept, hasOlder, loadsOlder, sending, readImages, detail, setDetail, shown, requirementsAnswers };
+  return { ...written, ...landing, ...cards, preset, onFill, appendDraft, cancelsHanded, attached, kept, hasOlder, loadsOlder, sending, readImages, detail, setDetail, shown, requirementsAnswers, learn, setExplained };
 }
 
 /** キューの並び順と、計画に無い自分の Issue / チケット。どちらも動かせるのは持ち主だけ */

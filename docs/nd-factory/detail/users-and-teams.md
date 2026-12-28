@@ -20,6 +20,7 @@ covers:
   - "apps/web/src/screens/me-plugin-add.tsx"
   - "apps/web/src/screens/me-plugins.tsx"
   - "apps/web/src/screens/me-profile.tsx"
+  - "apps/web/src/screens/me-understandings.tsx"
   - "apps/web/src/screens/plugin-removal.ts"
   - "apps/web/src/screens/shared/browser-install-guide.tsx"
   - "packages/contracts/src/browser-extension.ts"
@@ -38,7 +39,7 @@ covers:
 | --- | --- | --- |
 | 手元の Chrome | `modules/local-browsers/`・`app/browser-extension.ts`・`screens/me-local-browsers.tsx`・`screens/shared/browser-install-guide.tsx`・contracts の `browser-extension.ts`・`app-mark.ts` | [登録](../local-browser.md#登録の-api) の一覧・追加・変更・削除と、[ほかの端末から選べることの知らせ](browser-choice.md) の受け取り、[設定の項目](../local-browser.md#設定の一覧と登録)、[入れる案内](browser-extension.md#入れてから登録するまで) と [更新の案内](browser-extension.md#フォルダーに書いて更新する)、[拡張機能の骨組み](browser-extension.md#拡張機能の骨組み) と [操作と守り](browser-extension.md#拡張機能の中の接続)、ページと拡張機能の [公開鍵のやり取り](browser-extension.md#公開鍵のやり取り) と、[つなぐための形](../local-browser.md#つなぐための形)・[通す命令](../local-browser.md#通す命令) |
 | 入れたプラグイン | `modules/plugins/`・`screens/me-plugins.tsx`・`screens/me-plugin-add.tsx`・`screens/plugin-removal.ts` | [ページ](../plugins.md#プラグインのページ)（「シークレット」の表示との切り替えを含む）と、[選択](../plugins.md#api-と記録) を足す・変える・消す・一覧し、追加の前に見せる中身をリポジトリから読む。使う範囲の判定（`scope.ts`）は、ハートビートの `session_plugins` も使う |
-| 理解の記録 | `modules/understandings/` | 学ぶ支援の観点ごとの段を読む・進める・戻す [操作](../beginner-mode.md#理解の記録の操作) |
+| 理解の記録 | `modules/understandings/` | 学ぶ支援の観点ごとの段を読む・進める・戻す [操作](../beginner-mode.md#理解の記録の操作)。設定の [自分の段を見て戻す欄](../beginner-mode.md#自分の段を見て戻す欄) も受け持つ |
 
 ログインとセッションは [サインインとログイン](signin.md) が受け持つ。
 

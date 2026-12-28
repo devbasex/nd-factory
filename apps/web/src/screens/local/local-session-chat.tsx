@@ -19,6 +19,7 @@ import type { TalkState } from "./local-session-state.ts";
 import type { Talk } from "./local-session-talk.ts";
 import { QuestionAnswersContext } from "./question-answer.tsx";
 import { RequirementsAnswersContext } from "./requirements-card.tsx";
+import { LearnContext, LearnStages } from "./learn-talk.ts";
 import { SafetyChoicesContext } from "./safety-card.tsx";
 import type { FlowItem, SentMark, SentPlacement, SentRow } from "./sent-rows.ts";
 import { SentState } from "./sent-state.tsx";
@@ -212,7 +213,9 @@ function TalkContexts({ talk: { writing, repos }, children }: { talk: Talk; chil
           <RequirementsAnswersContext value={writing.requirementsAnswers}>
             <RefRepoContext value={repos.refs}>
               <SessionRepoContext value={repos.repo}>
-                <ReadImagesContext value={writing.readImages}>{children}</ReadImagesContext>
+                <ReadImagesContext value={writing.readImages}>
+                  <LearnContext value={writing.learn}>{children}</LearnContext>
+                </ReadImagesContext>
               </SessionRepoContext>
             </RefRepoContext>
           </RequirementsAnswersContext>
@@ -236,6 +239,8 @@ export function TalkChat({ talk, state, onDeleted }: ChatProps & { onDeleted: ((
       {units.length === 0 && !failed ? <p className="nd-note">{t("local.session.empty")}</p> : null}
       {/* 人がまだ何も頼んでいない会話には、開始のページを出す */}
       {state.fresh ? <SessionStartPanel client={client} io={io} machineId={opened.machine_id} containerId={opened.container_id} onFill={writing.onFill} /> : null}
+      {/* 理解の記録は、学ぶ問いのカードがあるときだけ読む */}
+      {writing.learn !== null && writing.learn.cards.size > 0 ? <LearnStages learn={writing.learn} onRead={writing.setExplained} /> : null}
       <TalkContexts talk={talk}>
         <ConversationFlow
           label={t("local.session.flow")}
