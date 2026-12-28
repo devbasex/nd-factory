@@ -60,6 +60,12 @@ async function run(page: Page, command: string): Promise<void> {
   await page.keyboard.type(command);
   await page.keyboard.press("Enter");
 }
+/** 括弧つきの貼り付けを受けない cat を始める。cat の答えが見えれば、その前に届いた「括弧つきの貼り付けをやめる」符号も端末に効いている。効く前に貼ると、文が確かめの帯を通らずに cat の行に残る */
+async function startCat(page: Page): Promise<void> {
+  await run(page, "cat");
+  await run(page, "ready");
+  await expect(rows(page)).toContainText("受けた: ready");
+}
 /** 「⋯」から、選んでいるタブを別のペインへ動かす */
 async function moveTo(page: Page, pane: "main" | "sub" | "terminal"): Promise<void> {
   await paneOf(page, "terminal").locator(".nd-layout-menu > button").click();
@@ -185,12 +191,8 @@ test("複数行の貼り付けは、すぐ走りうるときだけパネルの�
   await expect(rows(page)).toContainText("echo 2");
   await expect(band).toHaveCount(0);
   await page.keyboard.press("Enter");
-  await run(page, "cat");
-  // 1 行に折れた端末でも、cat が受ける形に替わるのを待つ
-  await expect.poll(async () => {
-    await paste(page, "あ\nい\nう");
-    return await band.count();
-  }).toBe(1);
+  await startCat(page);
+  await paste(page, "あ\nい\nう");
   await expect(band).toContainText("3 行を貼り付けます。改行ごとに実行されます");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await band.getByRole("button", { name: "1 行にする" }).click();
@@ -271,11 +273,8 @@ const SCENES: Readonly<Record<string, { state?: string; replies?: Record<string,
   paste: {
     go: async (page) => {
       await openShell(page);
-      await run(page, "cat");
-      await expect.poll(async () => {
-        await paste(page, "a\nb\nc");
-        return await panel(page).locator(".nd-terminal-paste").count();
-      }).toBe(1);
+      await startCat(page);
+      await paste(page, "a\nb\nc");
     },
     says: "3 行を貼り付けます",
   },
