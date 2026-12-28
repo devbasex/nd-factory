@@ -19,7 +19,7 @@ export const OPERATIONS: AreaOperations<"sessions"> = {
   },
   session_exec: async (deps, { session_id, command, args, cwd, input, masked, started_for, timeout_ms }) => {
     const id = await ownSessionId(deps, session_id);
-    const target = [...(input === undefined ? [] : ["--interactive"]), "--user", SESSION_USER, id];
+    const target = ["--user", SESSION_USER, id];
     const maskOf = async () => await deps.maskOf(session_id);
     const plain = sessionRunner(deps.docker, target, command, maskOf);
     const run =

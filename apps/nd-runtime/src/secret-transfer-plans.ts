@@ -9,12 +9,11 @@ import { idOf } from "@nd-factory/contracts/ids";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
-import { createRelayQueue, NOT_DELIVERED, type RelayReading, relayRequestsOf, relayAndWait, type RelayWait, writeRelayResult } from "./approval-triages.ts";
+import { createRelayQueue, NOT_DELIVERED, type RelayReading, type RelayResultJobs, relayRequestsOf, relayAndWait, type RelayWait } from "./approval-triages.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { readJsonFile } from "./questions.ts";
-import type { SessionPlace } from "./session-approvals.ts";
 import { writeFileAtomic } from "./state.ts";
 
 // 相談しながら送る（docs/nd-factory/secret-transfer.md の「相談しながら送る」）。「ndf-home」のセッションの中の `nd-secret-transfer` は、
@@ -222,8 +221,8 @@ export function secretPlanRequestsOf(reading: RelayReading): PlacedSecretPlan[] 
 }
 
 /** 結果をコンテナの中へ書き戻す。書けなければ偽 */
-export async function writeSecretPlanOutcome(place: SessionPlace, requestId: string, outcome: SecretPlanOutcome, signal?: AbortSignal): Promise<boolean> {
-  return await writeRelayResult(place, PLANS_DIR, requestId, outcome, signal);
+export async function writeSecretPlanOutcome(jobs: RelayResultJobs, sessionId: string, requestId: string, outcome: SecretPlanOutcome): Promise<boolean> {
+  return await jobs.write_relay_result({ session_id: sessionId, dir: PLANS_DIR, request_id: requestId, outcome });
 }
 
 /** API へ送る 1 回。session_id はコンテナ（セッション）の ID */

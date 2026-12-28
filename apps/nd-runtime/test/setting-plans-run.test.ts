@@ -35,11 +35,11 @@ afterEach(async () => {
 const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
 const shell = createCommandRunner("sh");
 /** セッションが 1 つ動いている */
-const docker: CommandRunner = async (args) => {
+const docker: CommandRunner = async (args, opts) => {
   if (args[0] === "version") return ok("29.0.0");
   if (args[0] === "ps") return ok(args.some((arg) => arg.includes("consult-branch")) ? "" : `${SES} running`);
   const at = args.indexOf("sh");
-  if (args[0] === "exec" && at > 0 && args.some((arg) => arg.startsWith("/nd-relay/"))) return await shell(args.slice(at + 1).map((arg) => arg.replace(/^\/nd-relay(?=\/)/, relayRoot)));
+  if (args[0] === "exec" && at > 0 && args.some((arg) => arg.startsWith("/nd-relay/"))) return await shell(args.slice(at + 1).map((arg) => arg.replace(/^\/nd-relay(?=\/)/, relayRoot)), opts);
   return { code: 1, stdout: "", stderr: "" };
 };
 

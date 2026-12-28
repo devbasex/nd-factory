@@ -21,12 +21,15 @@ const RUNNER = `import { main } from ${JSON.stringify(ENTRY)};\nprocess.exitCode
 const fakeDocker = (relayRoot: string, sessions: readonly string[]): string => {
   const collect = `import { main } from ${JSON.stringify(ENTRY)};\nprocess.exitCode = await main(["collect"], process.env, { relayRoot: ${JSON.stringify(relayRoot)} });\n`;
   return `#!${process.execPath}
-const [command, flag, ...rest] = process.argv.slice(2);
+const args = process.argv.slice(2);
+// 本物の docker と同じく、exec は --interactive があるときだけ標準入力をコンテナの中へ渡す
+const interactive = args[0] === "exec" && args[1] === "--interactive";
+const [command, flag, ...rest] = interactive ? [args[0], ...args.slice(2)] : args;
 const sessions = ${JSON.stringify(sessions)};
 if (command === "version" && sessions.length > 0) console.log("29.0.0");
 else if (command === "ps" && rest.some((arg) => arg.endsWith(".role=session")) && !rest.some((arg) => arg.includes("consult"))) for (const id of sessions) console.log(id + " running");
 else if (command === "exec" && rest[0] === "sh" && sessions.length > 0 && !rest.some((arg) => arg.startsWith("/nd-relay/"))) process.exitCode = 1;
-else if (command === "exec" && rest[0] === "sh" && sessions.length > 0) process.exitCode = require("node:child_process").spawnSync("/bin/sh", rest.slice(1).map((arg) => arg.replace(/^\\/nd-relay(?=\\/)/, ${JSON.stringify(relayRoot)})), { stdio: "inherit", env: { PATH: "/usr/bin:/bin" } }).status ?? 1;
+else if (command === "exec" && rest[0] === "sh" && sessions.length > 0) process.exitCode = require("node:child_process").spawnSync("/bin/sh", rest.slice(1).map((arg) => arg.replace(/^\\/nd-relay(?=\\/)/, ${JSON.stringify(relayRoot)})), { stdio: [interactive ? "inherit" : "ignore", "inherit", "inherit"], env: { PATH: "/usr/bin:/bin" } }).status ?? 1;
 else if (command === "inspect") console.log("true");
 else if (command === "ps" && rest.includes("{{.ID}} {{.State}}")) console.log("d1 running");
 else if (command === "exec" && flag === "-i") process.exitCode = require("node:child_process").spawnSync(process.execPath, ["--input-type=module", "-e", ${JSON.stringify(collect)}], { stdio: "inherit" }).status ?? 1;

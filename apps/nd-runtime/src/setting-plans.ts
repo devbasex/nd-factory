@@ -8,11 +8,10 @@ import { registeredToolId } from "@nd-factory/contracts/secret-tools";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
-import { NOT_DELIVERED, type RelayReading, relayRequestsOf, relayAndWait, type RelayWait, writeRelayResult } from "./approval-triages.ts";
+import { NOT_DELIVERED, type RelayReading, type RelayResultJobs, relayRequestsOf, relayAndWait, type RelayWait } from "./approval-triages.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
-import type { SessionPlace } from "./session-approvals.ts";
 
 // 本人が確定する変更の「設定の案」（#2078。docs/nd-factory/detail/api.md の「設定の案」）。ほかの設定は、AI がミッションの証明で API を直に呼ぶ。ミッションのセッションの中の `nd-settings` は、
 // 今の設定を読むことと、案を書くことと、PC を追加する手順を読むことだけができ、確定する下位のコマンドを持たない。コンテナはマシンの鍵を持たないので、共有の場所（`/nd-relay/<コンテナ>/setting-plans/`）へ依頼を書き、
@@ -236,6 +235,6 @@ export function settingPlanRequestsOf(reading: RelayReading): PlacedSettingPlan[
 }
 
 /** 結果をコンテナの中へ書き戻す。書けなければ偽 */
-export async function writeSettingPlanResult(place: SessionPlace, requestId: string, result: SettingPlanResult, signal?: AbortSignal): Promise<boolean> {
-  return await writeRelayResult(place, PLANS_DIR, requestId, result, signal);
+export async function writeSettingPlanResult(jobs: RelayResultJobs, sessionId: string, requestId: string, result: SettingPlanResult): Promise<boolean> {
+  return await jobs.write_relay_result({ session_id: sessionId, dir: PLANS_DIR, request_id: requestId, outcome: result });
 }
