@@ -6,10 +6,10 @@ import { BuildSpec, PipelineProject } from "aws-cdk-lib/aws-codebuild";
 import { Code, Function as LambdaFunction, Runtime } from "aws-cdk-lib/aws-lambda";
 import { CfnLogGroup } from "aws-cdk-lib/aws-logs";
 import { describe, expect, it } from "vitest";
-import { AppStack } from "../lib/app-stack.ts";
 import { addLogGroups } from "../lib/log-groups.ts";
 import { PipelineStack } from "../lib/pipeline-stack.ts";
-import { BASE_SETTINGS, logRetentionViolations, newApp, PIPELINE_SETTINGS, resources, TEST_ENV, tempNdRuntimeBundle, tempWebDist, withClientId } from "./support.ts";
+import { build } from "./app-stack/support.ts";
+import { BASE_SETTINGS, logRetentionViolations, newApp, PIPELINE_SETTINGS, resources, TEST_ENV, withClientId } from "./support.ts";
 
 // すべてのロググループに保持の期限があること（#2710）。CDK が足す関数（フロントの配置・証明書・既定の SG）も数える
 
@@ -26,7 +26,7 @@ const groupNames = (template: Template) => Object.values(resources(template)).fl
 
 describe("ロググループの保持の期限", () => {
   it("アプリのスタックの関数は、どれも期限のあるロググループへ書く", () => {
-    const template = Template.fromStack(new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: FULL, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() }));
+    const template = build(FULL).template;
     expect(logRetentionViolations(template)).toEqual([]);
     expect(groupNames(template)).toEqual(expect.arrayContaining(["acme-test-api-fn", "acme-test-row-migrate"]));
   });

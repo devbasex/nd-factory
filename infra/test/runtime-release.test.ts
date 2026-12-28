@@ -4,14 +4,14 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { Template } from "aws-cdk-lib/assertions";
+import type { Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
-import { AppStack } from "../lib/app-stack.ts";
 import type { AwsCli } from "../lib/deploy-guard.ts";
 import { bundleDeployGuard } from "../lib/pipeline-stack.ts";
 import { type ManifestParts, runtimeRelease } from "../lib/runtime-release.ts";
 import { GUARD } from "./guard-support.ts";
-import { BASE_SETTINGS, ND_RUNTIME_BUNDLE_VERSION, ND_RUNTIME_CONTAINER_CONTENT, newApp, PIPELINE_SETTINGS, resources, TEST_ENV, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
+import { build, newAppStack } from "./app-stack/support.ts";
+import { BASE_SETTINGS, ND_RUNTIME_BUNDLE_VERSION, ND_RUNTIME_CONTAINER_CONTENT, PIPELINE_SETTINGS, resources, tempNdRuntimeBundle } from "./support.ts";
 
 const FAKE_ACCOUNT = "123456789012";
 
@@ -147,13 +147,11 @@ it("束ねた検査に、配布物の署名の命令がある", () => {
 });
 
 describe("アプリのスタック", () => {
-  const build = (settings: typeof BASE_SETTINGS) =>
-    Template.fromStack(new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() }));
   const envOf = (template: Template, name: string) =>
     (Object.values(resources(template)).find((r) => r.Properties?.["FunctionName"] === name)!.Properties!["Environment"] as { Variables: Record<string, unknown> }).Variables;
 
   it("配る版と SHA-256 をテンプレートに書き、マシンの API へマニフェストを、api-fn へ版だけを渡す", () => {
-    const template = build(PIPELINE_SETTINGS);
+    const { template } = build(PIPELINE_SETTINGS);
     const machine = envOf(template, "acme-test-machine-api");
     const { Metadata: metadata, Parameters: parameters } = template.toJSON();
     // コンテナの部分の版と SHA-256 と取り決めの版も、束ねたファイルの 1 行目から読んで載せる（#1765）
@@ -165,10 +163,10 @@ describe("アプリのスタック", () => {
 
   it("バージョンの入っていない配布物は、合成で投げる", () => {
     const ndRuntimeBundlePath = tempNdRuntimeBundle("export const main = () => 0;\n");
-    expect(() => new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath })).toThrow(/バージョンが無い/);
+    expect(() => newAppStack(BASE_SETTINGS, undefined, ndRuntimeBundlePath)).toThrow(/バージョンが無い/);
   });
 
   it("反映のパイプラインが無い設置は、マニフェストを受けない", () => {
-    expect(JSON.stringify(build(BASE_SETTINGS).toJSON())).not.toContain("RuntimeRelease");
+    expect(JSON.stringify(build(BASE_SETTINGS).template.toJSON())).not.toContain("RuntimeRelease");
   });
 });

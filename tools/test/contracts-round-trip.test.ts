@@ -292,13 +292,48 @@ const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
 // ---- 照らしの関数（作り物の入力を渡せる純粋な関数） ----
 
 /** JSON Schema の検証の関数（ajv の draft 2020-12）。日時やメールの形は ajv-formats で照らす */
-const AJV = new Ajv2020({ strict: true, strictTypes: false });
-// ajv-formats は CommonJS の書き出しで、NodeNext の型では既定の書き出しの .default が関数になる
-addFormats.default(AJV);
+type Validator = (value: unknown) => boolean;
 
-function jsonValidator(schema: JsonSchema): (value: unknown) => boolean {
+function newAjv(): Ajv2020 {
+  const ajv = new Ajv2020({ strict: true, strictTypes: false });
+  // ajv-formats は CommonJS の書き出しで、NodeNext の型では既定の書き出しの .default が関数になる
+  addFormats.default(ajv);
+  return ajv;
+}
+
+const AJV = newAjv();
+
+function jsonValidator(schema: JsonSchema): Validator {
   const validate = AJV.compile(schema);
   return (value) => validate(value) === true;
+}
+
+/**
+ * 共通の形（`defs`）を指す形の検証の関数を作る。`refPrefix` は、共通の形を指す参照の頭。
+ * 共通の形の全体を読むのは重いので 1 回だけ読み、同じ形の検証の関数も使い回す（形ごとに読み直すと、操作の数の 2 乗の時間が掛かる）
+ */
+function validatorsWith(defs: Record<string, JsonSchema>, refPrefix = "#/$defs/"): (schema: JsonSchema) => Validator {
+  const ajv = newAjv();
+  const rebase = (text: string, to: string): JsonSchema => JSON.parse(text.replaceAll(`"${refPrefix}`, `"${to}`)) as JsonSchema;
+  ajv.addSchema({ $defs: rebase(JSON.stringify(defs), "#/$defs/") }, "shared");
+  const known = new Map<string, Validator>();
+  return (schema) => {
+    const text = JSON.stringify(schema);
+    let validator = known.get(text);
+    if (validator === undefined) {
+      const validate = ajv.compile(rebase(text, "shared#/$defs/"));
+      validator = (value) => validate(value) === true;
+      known.set(text, validator);
+    }
+    return validator;
+  };
+}
+
+/** 生成物の JSON Schema と OpenAPI の形から検証の関数を作るもの */
+type GeneratedValidators = Record<"jsonSchema" | "openapi", (schema: JsonSchema) => Validator>;
+
+function validatorsOf(generated: GeneratedView): GeneratedValidators {
+  return { jsonSchema: validatorsWith(generated.jsonSchema.$defs), openapi: validatorsWith(generated.openapi.components.schemas, "#/components/schemas/") };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -342,12 +377,6 @@ function mutate(value: unknown): Mutation[] {
   return out;
 }
 
-/** OpenAPI の `#/components/schemas/` の参照を、同じ形を `$defs` に置いた JSON Schema の参照へ書き換える */
-function openApiSchema(schema: JsonSchema, components: Record<string, JsonSchema>): JsonSchema {
-  const rewrite = (v: unknown): JsonSchema => JSON.parse(JSON.stringify(v).replaceAll('"#/components/schemas/', '"#/$defs/')) as JsonSchema;
-  return { ...rewrite(schema), $defs: rewrite(components) };
-}
-
 function defKey(name: string, part: Part): string {
   return `${name}.${part}`;
 }
@@ -376,22 +405,21 @@ function bodySchema(body: JsonBody): JsonSchema {
  * 包みが受けた要素を dispatch と同じ要素の zod で検証する。MCP の入力の形は配列の包みと件数だけを持ち、要素の検査は dispatch が担う）。
  * 結果の関数は OpenAPI と MCP の出力で配列に包む。OpenAPI の形は受け口 user の操作だけ、MCP の形は人だけでない受け口 user の操作だけが持つ
  */
-function representationsOf(op: OperationView, shapes: OperationShapes, generated: GeneratedView): Representation[] {
+function representationsOf(op: OperationView, shapes: OperationShapes, generated: GeneratedView, validators: GeneratedValidators): Representation[] {
   const reps: Representation[] = [];
   const openapi = hasOpenApi(op) ? openApiOf(op, generated) : undefined;
   if (hasOpenApi(op) && openapi === undefined) throw new Error(`OpenAPI に ${op.method} ${op.route} が無い`);
   const tool = hasMcp(op) ? generated.mcpTools.find((t) => t.name === op.name) : undefined;
   if (hasMcp(op) && tool === undefined) throw new Error("MCP の道具が無い");
-  const { schemas } = generated.openapi.components;
   for (const part of PARTS) {
     const key = defKey(op.name, part);
     if (generated.jsonSchema.$defs[key] === undefined) throw new Error(`JSON Schema に ${key} が無い`);
     const zodSchema = shapes[part];
     const byZod = (v: unknown) => zodSchema.safeParse(v).success;
     reps.push({ form: "zod", part, accepts: byZod });
-    reps.push({ form: "json-schema", part, accepts: jsonValidator({ $ref: `#/$defs/${key}`, $defs: generated.jsonSchema.$defs }) });
+    reps.push({ form: "json-schema", part, accepts: validators.jsonSchema({ $ref: `#/$defs/${key}` }) });
     if (openapi !== undefined) {
-      const api = jsonValidator(openApiSchema(bodySchema(part === "item" ? openapi.requestBody : openapi.responses["200"]), schemas));
+      const api = validators.openapi(bodySchema(part === "item" ? openapi.requestBody : openapi.responses["200"]));
       reps.push({ form: "openapi", part, accepts: (v) => api([v]) });
     }
     if (tool === undefined) continue;
@@ -424,11 +452,11 @@ function agreementIssues(label: string, reps: readonly Representation[], example
  * 基準を生成物に置かないので、どちらかの形から上限が欠けても上限ちょうどと上限超過を並べて食い違いを見つける（人だけの操作の OpenAPI も照らす）。
  * 要素は通る見本だけを並べ、件数と包みの形だけを違える。MCP の包みは `items` の無い入力と、`items` が配列でない入力を拒む
  */
-function requestCountIssues(op: OperationView, generated: GeneratedView, element: unknown): string[] {
+function requestCountIssues(op: OperationView, generated: GeneratedView, validators: GeneratedValidators, element: unknown): string[] {
   const openapi = openApiOf(op, generated);
   if (openapi === undefined) return [];
   const tool = hasMcp(op) ? generated.mcpTools.find((t) => t.name === op.name) : undefined;
-  const api = jsonValidator(openApiSchema(bodySchema(openapi.requestBody), generated.openapi.components.schemas));
+  const api = validators.openapi(bodySchema(openapi.requestBody));
   const wrapper = tool === undefined ? undefined : jsonValidator(tool.inputSchema);
   const forms: { form: Form; accepts: (items: unknown[]) => boolean }[] = [
     { form: "openapi", accepts: api },
@@ -454,13 +482,14 @@ function requestCountIssues(op: OperationView, generated: GeneratedView, element
  * 要素の検査を通る見本で MCP の道具の入力の包みも照らす。形が未定の操作は飛ばす
  */
 function roundTripIssues(ops: readonly OperationView[], generated: GeneratedView): string[] {
+  const validators = validatorsOf(generated);
   const issues: string[] = [];
   for (const op of ops) {
     const { shapes } = op;
     if (shapes === null) continue;
     let reps: Representation[];
     try {
-      reps = representationsOf(op, shapes, generated);
+      reps = representationsOf(op, shapes, generated, validators);
     } catch (e) {
       issues.push(`${op.name}: ${e instanceof Error ? e.message : String(e)}`);
       continue;
@@ -475,7 +504,7 @@ function roundTripIssues(ops: readonly OperationView[], generated: GeneratedView
     }
     // 要求の件数の境目は、要素の検査を通る見本だけを並べて照らす（見本を拒む形は上で当たりにしている）
     const valid = shapes.examples.item.find((e) => shapes.item.safeParse(e).success);
-    if (hasOpenApi(op) && valid !== undefined) issues.push(...requestCountIssues(op, generated, valid));
+    if (hasOpenApi(op) && valid !== undefined) issues.push(...requestCountIssues(op, generated, validators, valid));
   }
   return issues;
 }
@@ -569,8 +598,7 @@ function arrayShapeIssues(ops: readonly OperationView[], generated: GeneratedVie
 /** UTC の日時だけを通す形か。時刻帯の無い日時と UTC でない時刻帯の日時を拒み、UTC の日時を通す */
 const UTC_SAMPLES = { accept: "2026-01-02T03:04:05Z", reject: ["2026-01-02T03:04:05", "2026-01-02T03:04:05+09:00"] } as const;
 
-function isUtcDateTime(schema: JsonSchema, defs: Record<string, JsonSchema>): boolean {
-  const validate = jsonValidator({ ...schema, $defs: defs });
+function isUtcDateTime(validate: Validator): boolean {
   return validate(UTC_SAMPLES.accept) && UTC_SAMPLES.reject.every((v) => !validate(v));
 }
 
@@ -604,12 +632,13 @@ function walkObjects(schema: JsonSchema, path: string, visit: (schema: JsonSchem
 function timeAndMoneyIssues(generated: GeneratedView): string[] {
   const issues: string[] = [];
   const defs = generated.jsonSchema.$defs;
+  const validatorOf = validatorsWith(defs);
   for (const [name, schema] of Object.entries(defs)) {
     walkObjects(schema, name, (obj, path) => {
       const properties = asSchema(obj.properties) ?? {};
       for (const [key, sub] of Object.entries(properties)) {
         const child = asSchema(sub);
-        if (key.endsWith("_at") && child !== undefined && !isUtcDateTime(child, defs)) issues.push(`${path}.${key}: UTC の日時の形でない`);
+        if (key.endsWith("_at") && child !== undefined && !isUtcDateTime(validatorOf(child))) issues.push(`${path}.${key}: UTC の日時の形でない`);
       }
       const required = Array.isArray(obj.required) ? (obj.required as unknown[]) : [];
       if (Object.hasOwn(properties, "amount_minor") && !required.includes("currency")) {
@@ -1194,7 +1223,7 @@ describe("照らすこと 1: 見本と変形を 4 つの形で検証し、通る
     const generated = fakeGenerated(ops);
     const forms = (name: string) => {
       const op = find(ops, name);
-      return [...new Set(representationsOf(op, shapesOf(op), generated).map((r) => r.form))];
+      return [...new Set(representationsOf(op, shapesOf(op), generated, validatorsOf(generated)).map((r) => r.form))];
     };
     expect(forms("teams.list")).toEqual(["zod", "json-schema", "openapi", "mcp"]);
     expect(forms("teams.delete")).toEqual(["zod", "json-schema", "openapi"]);

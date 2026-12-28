@@ -1,7 +1,7 @@
-import { Template } from "aws-cdk-lib/assertions";
+import type { Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
-import { AppStack } from "../lib/app-stack.ts";
-import { BASE_SETTINGS, TEST_ENV, newApp, resources, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
+import { build } from "./app-stack/support.ts";
+import { BASE_SETTINGS, TEST_ENV, resources } from "./support.ts";
 
 // 行の版を上げるときの表の移しと版の数えの関数（docs/nd-factory/detail/database.md の「行の版を上げる」、#88）。
 // どちらも時間切れの前に自分を起こし直すので、実行のロールは自分の関数の ARN にだけ lambda:InvokeFunction を持つ
@@ -22,8 +22,7 @@ function arnText(resource: unknown): string {
 describe("AppStack の表の移しと版の数えの関数（#88）", () => {
   let template: Template;
   beforeAll(() => {
-    const stack = new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
-    template = Template.fromStack(stack);
+    template = build(BASE_SETTINGS).template;
   });
 
   // 関数の名前から、その実行のロールに付いた方針の文を引く

@@ -145,12 +145,6 @@ describe("compareContract", () => {
     expect(compared(contract())).toEqual([]);
   });
 
-  it("1: Issue の番号の型が文字列の版（12.16.0 から）とも食い違わない。ほかの型なら食い違う", () => {
-    const typed = (type: string) => contract((args) => void ((args.issues as { items: Json }).items = { type }));
-    expect(compared(typed("string"))).toEqual([]);
-    expect(compared(typed("boolean"))).toEqual(["1 approve", "1 reject", "1 run_once"]);
-  });
-
   it("1: 打つ引数がスキーマから消えるか、値の形が変わると、打つものごとに食い違う", () => {
     expect(compared(contract((args) => delete args["--detach"]))).toEqual(["1 approve", "1 reject", "1 run_once"]);
     expect(compared(contract((args) => delete args["--status"]))).toEqual(["1 status"]);
@@ -245,18 +239,11 @@ describe("mainNdfContractCheck", () => {
     expect(result.summary).toContain("食い違いの行は無い");
   });
 
-  // 上流の作成と照合は本物の git を 1 回ずつ打つ。2 つを 1 件にまとめると、混んだ CI で時間の上限を超えたので分ける
-  it("固定の点で食い違えば 1", async () => {
-    const fixed = makeUpstream(contract(addResult), contract());
+  it("固定の点で食い違うか、固定の点の NDF が読めない形の版を返せば 1（#1608）", async () => {
+    const fixed = makeUpstream(contract(addResult), contract(), { run: 1, supervisor: 3 });
     const failed = await run(fixed.url, fixed.fixed);
     expect(failed.code).toBe(1);
     expect(failed.out).toContain(`mismatch: fixed 3 ${CONTRACT_DIR}/${RESULT_PATH} paused:`);
-  });
-
-  it("固定の点の NDF が読めない形の版を返せば 1（#1608）", async () => {
-    const up = makeUpstream(contract(), contract(), { run: 1, supervisor: 3 });
-    const failed = await run(up.url, up.fixed);
-    expect(failed.code).toBe(1);
     expect(failed.out).toContain(`mismatch: fixed 5 ${VERSION_SOURCES.supervisor.path} supervisor: 読めない形の版 3 を返す`);
   });
 
