@@ -1710,11 +1710,11 @@ describe("PC を休ませる・戻す（#1924）", () => {
   const LABEL = "acme-talk（acme/web）";
   const held = [{ machine_id: MACHINE, session_id: RESTED_SESSION, project_id: "prj_a", repository: "acme/web", name: "acme-talk", state: "running" }];
   const opened = async (machine: Row) => {
-    const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow({ containers: "ready", stop: { supported: true, reported: null, wanted: null }, ...machine })]), containers: held, at: "/me/machines?item=environment" });
+    const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow({ containers: "ready", stop: { supported: true, quit_supported: true, reported: null, wanted: null }, ...machine })]), containers: held, at: "/me/machines?item=environment" });
     await until(() => expect(host.querySelector('[data-part="machine-stop"]')).not.toBeNull());
     const part = host.querySelector<HTMLElement>('[data-part="machine-stop"]')!;
     const sent = () => calls.filter(({ name }) => name === "machine_stops.create" || name === "machine_starts.create").map(({ name, item }) => [name, item["force"] ?? item["generation"]]);
-    return { host, part, sent };
+    return { host, part, sent, calls };
   };
   const stopping = (progress: Parameters<typeof stopOf>[0] = {}) => ({ stop: stopOf({ mark: { phase: "stopping" }, ...progress }) });
 
@@ -1776,8 +1776,31 @@ describe("PC を休ませる・戻す（#1924）", () => {
     expect(host.querySelector('[data-notice="offline"]')).toBeNull();
   });
 
+  it("終了するボタンのそばに戻し方を出し、確認を出さずに終了する指示を送る", async () => {
+    const { part, calls } = await opened({});
+    expect(part.querySelector('[data-part="machine-quit"]')!.textContent).toContain("node nd-runtime.mjs start");
+    click(buttonNamed(part, "nd-factory を終了する"));
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    await until(() => expect(calls.find(({ name }) => name === "machine_stops.create")?.item).toMatchObject({ kind: "quit", force: false }));
+  });
+
+  it("終了する指示を受けられない版の PC には、休ませるだけを出して更新を案内する", async () => {
+    const { part } = await opened({ stop: { supported: true, quit_supported: false, reported: null, wanted: null } });
+    expect(buttonNamed(part, "このPC を休ませる")).toBeDefined();
+    expect(buttonNamed(part, "nd-factory を終了する")).toBeUndefined();
+    expect(part.textContent).toContain("更新すると");
+  });
+
+  it("終了を終えられなかった PC には、終了したと出さずに、もう一度終了するを出す", async () => {
+    const { part, calls } = await opened({ stop: stopOf({ mark: { kind: "quit", left: ["nd-session-1"] } }) });
+    expect(part.textContent).toContain("止まらなかったコンテナがあります: nd-session-1");
+    expect(part.textContent).not.toContain("終了しました");
+    click(buttonNamed(part, "もう一度終了する"));
+    await until(() => expect(calls.find(({ name }) => name === "machine_stops.create")?.item).toMatchObject({ kind: "quit" }));
+  });
+
   it("指示を受けられない版の PC には、ボタンを出さずに更新を案内する", async () => {
-    const { part } = await opened({ stop: { supported: false, reported: null, wanted: null } });
+    const { part } = await opened({ stop: { supported: false, quit_supported: false, reported: null, wanted: null } });
     expect(part.querySelectorAll("button")).toHaveLength(0);
     expect(part.textContent).toContain("更新すると");
   });

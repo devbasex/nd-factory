@@ -3,8 +3,9 @@ import { join } from "node:path";
 import { idOf } from "@nd-factory/contracts/ids";
 import { type MachineStopMark, machineStopMark, type MachineStopOrder, type MachineStopProgress, machineStopStep, unsavedWork } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
-import type { CommandRunner } from "./command.ts";
+import { type CommandRunner, spawnApart } from "./command.ts";
 import { DETACH_LOCK, readDetachRecord, removeDetachRecord } from "./detach-record.ts";
+import type { Io } from "./io.ts";
 import { interruptScript, LABEL, REPOSITORY_LABEL, sessionNames, stepsOut, stopScript, unsavedScript } from "./session-containers.ts";
 import { waitForCarries } from "./session-carry-wait.ts";
 import { lockOwnerAlive, readTextOrNull, writeFileAtomic } from "./state.ts";
@@ -347,6 +348,23 @@ export async function quitMachine(deps: PcStopDeps, opts: { force: boolean }): P
   return 0;
 }
 
+/** 常駐が、フロントからの終了の残りを任せるコマンドの名前 */
+export const QUIT_COMMAND = "quit-service";
+/** 終了の残りを行うプロセスを、常駐の終了に巻き込まれないように起こす */
+export const spawnQuit = ({ execPath, scriptPath }: Pick<Io, "execPath" | "scriptPath">): void => spawnApart(execPath, [scriptPath, QUIT_COMMAND]);
+
+/**
+ * フロントからの終了の残り。常駐が止め終えて終わる前に起こす別のプロセスで、PC で打つ `quit` と同じ `quitMachine` を通す。
+ * 起きるまでに PC で戻していれば、何もしない。常駐がいないので、失敗は PC の OS の通知で知らせる
+ */
+export async function finishQuit(deps: PcStopDeps, notify: (title: string, body: string) => Promise<unknown>): Promise<number> {
+  const mark = await readStopMark(deps.dir).catch(() => null);
+  if (mark?.kind !== "quit" || mark.phase !== "stopped") return 0;
+  const code = await quitMachine(deps, { force: false });
+  if (code !== 0) await notify("nd-factory", "nd-factory の終了を終えられませんでした。常駐サービスが残っています。ターミナルで nd-runtime quit を実行してください");
+  return code;
+}
+
 /**
  * `start`: 休ませた PC を戻す。終了した PC では、先に常駐サービスを戻して起こす。収集コンテナを起こし、印を「戻している途中」（starting）に書き換えて始める指示を受けるようにする。
  * 止めたセッションの再開は、常駐が次のハートビートで印の写しを送り、サーバーが再開の照らし（席・プロジェクト・使用するチーム）を通して指示する。
@@ -387,13 +405,16 @@ export async function startMachine(deps: Omit<PcStopDeps, "disableService">): Pr
   return 0;
 }
 
+/** フロントから受けた、止める指示の 1 回分。isTakable は、受けたとサーバーへ返してよいか */
+type StopRun = { readonly kind: "rest" | "quit"; orderId: string | undefined; readonly hurry: AbortController; isTakable: boolean };
+
 export type StopOrders = {
   /** ハートビートの応答で受けた指示を行い始める。同じ指示は 2 回行わない */
   accept: (order: MachineStopOrder) => void;
   /** 次のハートビートに載せる、受けた指示の ID */
   taken: () => string | undefined;
-  /** 受けた指示の ID を、サーバーが受けた */
-  sent: (orderId: string) => void;
+  /** サーバーがハートビートを受けた。載せた印の写しと、受けた指示の ID を渡す */
+  delivered: (body: { readonly stop?: StopMark | undefined; readonly stop_taken?: string | undefined }) => void;
   /** 印の写しに添える進み。止めている途中でなく、失敗もしていなければ null */
   progress: (mark: StopMark | null) => MachineStopProgress | null;
   busy: () => boolean;
@@ -404,17 +425,19 @@ export type StopOrders = {
 };
 
 /**
- * フロントから受けた休ませる・戻す操作（pc-stop.md の「受け持ち」）。ハートビートを止めずに裏で 1 つずつ行い、進みが変わるたびに `onChange` を呼ぶ。
- * 休ませる指示は受けた時点の PC に当て、戻す指示は、押したときに見えていた印の世代が今の印と同じときだけ行う
+ * フロントから受けた休ませる・終了する・戻す操作（pc-stop.md の「受け持ち」）。ハートビートを止めずに裏で 1 つずつ行い、進みが変わるたびに `onChange` を呼ぶ。
+ * 休ませる・終了する指示は受けた時点の PC に当て、戻す指示は、押したときに見えていた印の世代が今の印と同じときだけ行う。
+ * 終了する指示では、止め終えた印をサーバーが受けてから `onQuit` を呼ぶ。常駐サービスを止めるのは、常駐の外のプロセス（finishQuit）である
  */
-export function createStopOrders(deps: RestDeps, onChange: () => void, onFailed: (kind: MachineStopOrder["kind"]) => void): StopOrders {
+export function createStopOrders(deps: RestDeps, onChange: () => void, onFailed: (kind: MachineStopOrder["kind"]) => void, onQuit: () => void): StopOrders {
   /** 今の印。読めなければ null（フロントからの指示を当てる先が分からないので、何もしない） */
   const currentMark = async (): Promise<StopMark | null> => await readStopMark(deps.dir).catch(() => null);
   let handled: string | null = null;
   let unsent: string | undefined;
-  // 行っている休ませる指示のうち、最後に受けたものの ID。止めている途中に受けた指示（今すぐ止める）も、同じ止める順で済ませる
-  let resting: string | undefined;
-  let hurry: AbortController | null = null;
+  // 行っているか、行うのを待っている止める指示。止めている途中に受けた指示（今すぐ止める）は、最後のものと同じ止める順で済ませる
+  const runs: StopRun[] = [];
+  /** 終了し終えた印がサーバーに届くのを待っている間の、届いたハートビートの受け手 */
+  let onDelivered: ((stop: StopMark | undefined) => void) | null = null;
   let sessions: readonly SessionProgress[] = [];
   let failedAt: number | null = null;
   let waiting = 0;
@@ -433,24 +456,46 @@ export function createStopOrders(deps: RestDeps, onChange: () => void, onFailed:
       onChange();
     });
   };
-  const rest = (force: boolean, orderId?: string): void => {
-    const switching = new AbortController();
-    hurry = switching;
-    resting = orderId;
+  /** 終了し終えた印がサーバーに届くまで待つ。届けば真、その前に PC で戻したか、常駐が止まるなら偽 */
+  const quitDelivered = async (): Promise<boolean> =>
+    await new Promise<boolean>((resolve) => {
+      onDelivered = (stop) => {
+        void currentMark().then((mark) => {
+          if (mark?.kind !== "quit" || mark.phase !== "stopped") resolve(false);
+          else if (stop?.generation === mark.generation && unsent === undefined) resolve(true);
+        });
+      };
+      deps.signal?.addEventListener("abort", () => resolve(false), { once: true });
+      if (isAborted(deps)) resolve(false);
+    });
+  const stop = (kind: StopRun["kind"], force: boolean, orderId?: string): void => {
+    const run: StopRun = { kind, orderId, hurry: new AbortController(), isTakable: kind === "rest" };
+    runs.push(run);
+    const take = (): void => {
+      unsent = run.orderId ?? unsent;
+    };
     const onProgress = (next: readonly SessionProgress[]): void => {
       sessions = next;
-      // 印を書いた後に知らせる。先に知らせると、休ませていない写しと一緒に指示が消え、フロントが一瞬元に戻る
-      unsent = resting ?? unsent;
+      // 印を書いた後に知らせる。先に知らせると、休ませていない写しと一緒に指示が消え、フロントが一瞬元に戻る。
+      // 終了する指示は、止め終えるまで受けたと返さない。途中で常駐が落ちても、サーバーがもう一度渡す
+      if (run.isTakable) take();
       onChange();
     };
     enqueue(
-      "rest",
-      async () => await stopMachine(deps, { force, from: "front", hurry: switching.signal, onProgress }),
+      kind,
+      async () => {
+        const code = await stopMachine(deps, { force, kind, from: "front", hurry: run.hurry.signal, onProgress });
+        if (kind === "rest" || code !== 0) return code;
+        run.isTakable = true;
+        take();
+        onChange();
+        if (await quitDelivered()) onQuit();
+        return 0;
+      },
       () => {
-        if (hurry === switching) hurry = null;
+        runs.splice(runs.indexOf(run), 1);
         sessions = [];
-        unsent = resting ?? unsent;
-        resting = undefined;
+        take();
       },
     );
   };
@@ -468,32 +513,38 @@ export function createStopOrders(deps: RestDeps, onChange: () => void, onFailed:
         enqueue("start", async () => await start(order.generation), () => {
           unsent = order.order_id;
         });
-      } else if (hurry === null) rest(order.force, order.order_id);
-      else {
-        if (order.force) hurry.abort();
-        resting = order.order_id;
-        unsent = order.order_id;
-        onChange();
+        return;
       }
+      if (order.force) for (const { hurry } of runs) hurry.abort();
+      const last = runs.at(-1);
+      // 休ませている途中の終了するは、休ませ終えてから続けて行う。終了している途中の休ませるは、弱めずに終了するへまとめる
+      if (last === undefined || (last.kind === "rest" && order.kind === "quit")) {
+        stop(order.kind, order.force, order.order_id);
+        return;
+      }
+      last.orderId = order.order_id;
+      if (last.isTakable) unsent = order.order_id;
+      onChange();
     },
     taken: () => unsent,
-    sent: (orderId) => {
-      if (unsent === orderId) unsent = undefined;
+    delivered: (body) => {
+      if (unsent === body.stop_taken) unsent = undefined;
+      onDelivered?.(body.stop);
     },
     progress: (mark) => {
       const failed = mark !== null && mark.generation === failedAt;
-      return mark !== null && (hurry !== null || failed) ? { sessions: [...sessions], failed } : null;
+      return mark !== null && (runs.length > 0 || failed) ? { sessions: [...sessions], failed } : null;
     },
     busy: () => waiting > 0,
     restAll: async () => {
-      if (hurry === null) rest(false);
+      if (runs.length === 0) stop("rest", false);
       await tail;
       const mark = await currentMark();
       return mark?.phase === "stopped" && mark.left.length === 0 && mark.generation !== failedAt;
     },
     recover: async () => {
       const mark = await currentMark();
-      if (mark?.kind === "rest" && mark.phase === "stopping" && mark.from === "front") rest(false);
+      if (mark !== null && mark.kind !== "detach" && mark.phase === "stopping" && mark.from === "front") stop(mark.kind, false);
     },
   };
 }

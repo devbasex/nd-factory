@@ -30,7 +30,8 @@
         "stopping": "Stopping to rest or quit",
         "rested": "Resting (since {{at}})",
         "quit": "nd-factory was quit ({{at}}). Run `node nd-runtime.mjs start` on the PC to bring it back",
-        "returning": "Bringing back"
+        "returning": "Bringing back",
+        "askedQuit": "Asked the PC to quit nd-factory. It starts stopping when it receives the request"
       }
     },
     "runtimeUpdate": {
@@ -94,7 +95,9 @@
         "quitting": "Stopping to quit",
         "rested": "Resting (since {{at}})",
         "quit": "nd-factory was quit ({{at}})",
-        "returning": "Bringing back"
+        "returning": "Bringing back",
+        "askedQuit": "Asked the PC to quit nd-factory",
+        "quitUnfinished": "nd-factory has not quit yet"
       },
       "waitsConnection": "This starts when the PC connects",
       "rest": "Rest this PC",
@@ -133,7 +136,11 @@
       "backNone": "No sessions were running. \"Bring back\" lets you start new sessions",
       "backCommand": "You can also run `node nd-runtime.mjs start` on the PC",
       "quitHelp": "The background service is also stopped, so you cannot bring it back from here. Run this command in a terminal on the PC",
-      "quitNote": "Restarting the PC does not start it automatically"
+      "quitNote": "Restarting the PC does not start it automatically",
+      "quit": "Quit nd-factory",
+      "quitAgain": "Quit again",
+      "quitBefore": "Stops every session and the background service. Restarting the PC does not start it. After quitting, you cannot bring it back from here. To bring it back, run `{{command}}` in a terminal on the PC",
+      "quitUnsupported": "Update the nd runtime on the PC to quit nd-factory from here"
     },
     "detach": {
       "button": "Detach this PC",

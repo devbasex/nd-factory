@@ -73,6 +73,23 @@ describe("フロントからの切り離しの指示", () => {
   });
 });
 
+describe("フロントからの終了の指示（#3195）", () => {
+  it("止め終えた印を届けてから、常駐サービスを止めるプロセスを起こして終了コード 0 で終わる", async () => {
+    h = await createHarness();
+    const { server, dir } = h;
+    const docker = fakeDocker({ [A]: [WEB] });
+    const spawned: string[] = [];
+    server.stopWanted = { kind: "quit", order_id: ID, force: false };
+    h.start({ sessionDocker: docker.runner, startQuit: () => void spawned.push(`quit: ${server.stopWanted === null ? "受けた" : "まだ"}`) });
+
+    expect(await finish(h)).toBe(0);
+    expect(spawned).toEqual(["quit: 受けた"]);
+    expect(await readStopMark(dir)).toMatchObject({ kind: "quit", from: "front", phase: "stopped", sessions: [A] });
+    expect(running(docker)).toEqual(["my-postgres", "my-dev"]);
+    expect(server.invalid).toBe(0);
+  });
+});
+
 describe("登録を解除された PC（401 machine_deleted）", () => {
   it("動いているセッションをすべて強制で止めて detach を案内し、データを消さない。起き直しても何も起こさない", async () => {
     h = await createHarness({ server: { respondWith: () => DELETED } });

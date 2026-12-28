@@ -425,8 +425,8 @@
       ]
     },
     {
-      "title": "PC を休ませる・戻す",
-      "summary": "自分の PC の仕事をまとめて止め、後で続きから再開する",
+      "title": "PC を休ませる・終了する・戻す",
+      "summary": "自分の PC の仕事をまとめて止めるか、nd-factory を終了し、後で続きから再開する",
       "section": "使い方",
       "path": "docs/nd-factory/manual/pc-stop.md",
       "covers": [
