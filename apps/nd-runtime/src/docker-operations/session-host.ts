@@ -1,7 +1,7 @@
 import type { SessionOutcome } from "@nd-factory/contracts/runtime-channel/session-containers";
 import type { CommandResult } from "../command.ts";
 import { RpcRefusal } from "../rpc-peer.ts";
-import { SessionFailure, sessionNames, Stalled } from "../session-containers.ts";
+import { exitCodeOf, SessionFailure, sessionNames, Stalled } from "../session-containers.ts";
 import { sessionImageTags } from "../session-image.ts";
 import { createSessionHost } from "../session-manager/host.ts";
 import type { DockerOperationDeps } from "./area.ts";
@@ -19,7 +19,7 @@ export async function settled<T>(work: () => Promise<T>): Promise<T | Exclude<Se
     return await work();
   } catch (error) {
     if (error instanceof RpcRefusal) throw error;
-    if (error instanceof SessionFailure) return { error: error.code, text: error.text };
+    if (error instanceof SessionFailure) return { error: error.code, text: error.text, ...exitCodeOf(error) };
     if (error instanceof Stalled) return { error: "stalled", text: "" };
     return { error: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "failed", text: "" };
   }

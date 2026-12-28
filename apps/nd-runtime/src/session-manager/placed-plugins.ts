@@ -5,7 +5,7 @@ import type { SessionPlugin } from "@nd-factory/contracts/machine-endpoint";
 import { PLUGIN_PACK_BYTES_MAX, RESERVED_PLUGIN_NAMES } from "@nd-factory/contracts/plugins";
 import { type AuditPlacedPlugins, PLACED_SESSIONS_MAX } from "@nd-factory/contracts/rows/audit";
 import { pluginsKept } from "@nd-factory/contracts/runtime-channel/session-containers";
-import { LONG_MS, SCRIPT, type SessionManager, sessionNames } from "../session-containers.ts";
+import { exitCodeOf, LONG_MS, type ProblemFacts, SCRIPT, type SessionManager, sessionNames } from "../session-containers.ts";
 import { orMissing, writeFileAtomic } from "../state.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 
@@ -47,34 +47,34 @@ export function createPlacedPlugins(deps: ManagerDeps, { run, operate }: Session
   /** 置いてあるものと、サーバーが受けた報告（JSON） */
   const placed = new Map<string, Placed>();
   const reported = new Map<string, string>();
-  const fetching = new Map<string, Promise<string | null>>();
+  const fetching = new Map<string, Promise<string>>();
   /** 決まりに合わなかった中身。SHA が同じなら変わらないので、もう取得しない */
   const refused = new Set<string>();
   let sweptAt = -Infinity;
 
-  const problem = (reason: string): void => {
-    if (signal?.aborted !== true) deps.onProblem(reason);
+  const problem = (reason: string, facts?: ProblemFacts): void => {
+    if (signal?.aborted !== true) deps.onProblem(reason, facts);
   };
   const isUsed = (): boolean => deps.usesPlugins?.() === true;
   /** 置く一覧。渡さない名前は、一覧にあっても置かない（plugins.md の「名前の重なり」） */
   const wantedOf = (sessionId: string): readonly SessionPlugin[] => (received?.get(sessionId) ?? []).filter(({ name }) => !RESERVED_PLUGIN_NAMES.includes(name));
 
-  /** 取得した pack（base64）。PC の置き場に無ければ、セッションのコンテナの中で取得して残す。取得できなければ null */
-  const packOf = async (sessionId: string, plugin: SessionPlugin): Promise<string | null> => {
+  /** 取得した pack（base64）。PC の置き場に無ければ、セッションのコンテナの中で取得して残す。取得できなければ投げる */
+  const packOf = async (sessionId: string, plugin: SessionPlugin): Promise<string> => {
     const copy = join(dir, copyOf(plugin));
     const kept = await orMissing(readFile(copy), null);
     if (kept !== null) return kept.toString("base64");
     const { repository, path, commit_sha } = plugin;
     const fetched = await run(["exec", sessionNames(sessionId, machineId).container, ...SCRIPT, "plugin-fetch", repository, path, commit_sha, String(PLUGIN_PACK_BYTES_MAX)], LONG_MS);
-    if (fetched.code !== 0 || fetched.stdout === "") return null;
+    if (fetched.code !== 0 || fetched.stdout === "") throw Object.assign(new Error("プラグインを取得できない"), { code: fetched.code });
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await writeFileAtomic(copy, Buffer.from(fetched.stdout, "base64"), 0o600);
     return fetched.stdout;
   };
   /** 同じものを並べて取得しない */
-  const sharedPackOf = async (sessionId: string, plugin: SessionPlugin): Promise<string | null> => {
+  const sharedPackOf = async (sessionId: string, plugin: SessionPlugin): Promise<string> => {
     const key = copyOf(plugin);
-    const going = fetching.get(key) ?? packOf(sessionId, plugin).catch(() => null).finally(() => fetching.delete(key));
+    const going = fetching.get(key) ?? packOf(sessionId, plugin).finally(() => fetching.delete(key));
     fetching.set(key, going);
     return await going;
   };
@@ -82,17 +82,20 @@ export function createPlacedPlugins(deps: ManagerDeps, { run, operate }: Session
   /** 1 つを取得して置く。置けたら真 */
   const placeOne = async (sessionId: string, plugin: SessionPlugin): Promise<boolean> => {
     if (refused.has(copyOf(plugin))) return false;
-    const pack = await sharedPackOf(sessionId, plugin);
-    if (pack === null) {
-      problem("session_plugin_not_fetched");
+    let pack: string;
+    try {
+      pack = await sharedPackOf(sessionId, plugin);
+    } catch (error) {
+      problem("session_plugin_not_fetched", { session_id: sessionId, ...exitCodeOf(error) });
       return false;
     }
-    const { code } = await operate({ name: "session_plugin_place", session_id: sessionId, plugin, pack });
+    const result = await operate({ name: "session_plugin_place", session_id: sessionId, plugin, pack });
+    const { code } = result;
     if (code === 0) return true;
     if (code === REFUSED) refused.add(copyOf(plugin));
     // 壊れた写しなら、次に取り直す
     await rm(join(dir, copyOf(plugin)), { force: true });
-    problem(code === REFUSED ? "session_plugin_refused" : "session_plugin_not_placed");
+    problem(code === REFUSED ? "session_plugin_refused" : "session_plugin_not_placed", { session_id: sessionId, ...exitCodeOf(result) });
     return false;
   };
 
@@ -104,7 +107,7 @@ export function createPlacedPlugins(deps: ManagerDeps, { run, operate }: Session
       if (aims.get(sessionId) === aim) aims.delete(sessionId);
       return;
     }
-    if (code !== 0) throw new Error("プラグインの置き場を用意できない");
+    if (code !== 0) throw Object.assign(new Error("プラグインの置き場を用意できない"), { code });
     // 残したものの SHA は、次に一覧を受けたときに確かめて報告する
     if (plugins === "all") return;
     const kept = pluginsKept.parse(JSON.parse(stdout));
@@ -126,10 +129,10 @@ export function createPlacedPlugins(deps: ManagerDeps, { run, operate }: Session
     if (before?.key === key && (before.retryAt === null || before.retryAt > now())) return tail;
     const aim: Aim = { key, retryAt: null };
     aims.set(sessionId, aim);
-    const next = tail.then(() => settle(sessionId, aim, plugins)).catch(() => {
+    const next = tail.then(() => settle(sessionId, aim, plugins)).catch((error: unknown) => {
       // 置き場を用意できなかった。次に一覧を受けたときに試し直す
       if (aims.get(sessionId) === aim) aims.delete(sessionId);
-      problem("session_plugins_not_placed");
+      problem("session_plugins_not_placed", { session_id: sessionId, ...exitCodeOf(error) });
     });
     tails.set(sessionId, next);
     return next;
