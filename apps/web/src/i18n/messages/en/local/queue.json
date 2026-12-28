@@ -17,7 +17,7 @@
         "others": "{{count}} more"
       },
       "groupNote": {
-        "ci_merge": "Runs that gave back their slot while waiting for CI and merge, and Issues awaiting merge approval. They do not count toward the concurrency limit"
+        "ci_merge": "Runs that gave back their slot while waiting for CI and merge, and Issues awaiting design or merge approval. They do not count toward the concurrency limit"
       },
       "slots": "Running {{running}} / {{limit}}",
       "slotsNoLimit": "Running {{running}}",
@@ -82,6 +82,7 @@
         "other": "The title could not be read from Redmine. It will be read again within 5 minutes"
       },
       "verifyOf": "Check of {{issues}}",
+      "designApproval": "Awaiting design approval",
       "received": "Last read",
       "reason": "Reason: {{reason}}",
       "result": {

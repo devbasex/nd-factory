@@ -95,7 +95,7 @@ Linux では、ログアウトすると利用者のプロセスがすべて止�
 | `result` | 一覧の状態 | 添えるもの |
 | --- | --- | --- |
 | `running` | 動いている | `step`・`pr`・`usd` |
-| `waiting` | 人を待つので止まっている。承認は `approval` から [承認の依頼](decisions.md#依頼ができて答えるまで) を作る | `step`・`pr`・`usd` |
+| `waiting` | 人を待つので止まっている。承認は `approval` から [承認の依頼](decisions.md#キューの承認待ちを依頼にする) を作る | `step`・`pr`・`usd` |
 | `stopped`・`lost` | 止まった | `step`・`reason` |
 | `queued` | 順番待ち。渡したが、スロットが空かずにまだ始めていない | `reason` |
 | `done`・`partial` | 終わった | `pr`・`usd` |

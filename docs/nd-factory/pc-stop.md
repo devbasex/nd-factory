@@ -254,7 +254,7 @@ flowchart LR
 
 ## 作った所
 
-[実装の分け方](#実装の分け方) の 1・3・4 と、2・5 の一部を作った。作りは [PC を休ませる・終了する・切り離す・操作せずに止まるときの作り](detail/pc-stops.md) にある（PC は `apps/nd-runtime/src/pc-stops.ts`・`src/interruptions.ts`・`src/detach.ts`、サーバーは `apps/api/src/modules/local/containers.ts` の `restedResumes`）。
+[実装の分け方](#実装の分け方) の 1・3・4 と、2・5 の一部を作った。作りは [PC を休ませる・終了する・切り離す・操作せずに止まるときの作り](detail/pc-stops.md) にある（PC は `apps/nd-runtime/src/pc-stops.ts`・`src/interruptions.ts`・`src/detach.ts`、サーバーは `apps/api/src/modules/local/session-containers/auto-resumes.ts` の `restedResumes`）。
 
 | 作ったもの | 中身 |
 | --- | --- |

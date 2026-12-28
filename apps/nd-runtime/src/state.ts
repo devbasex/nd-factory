@@ -78,6 +78,8 @@ const runtimeStateSchema = z.looseObject({
   cloud_tokens: z.array(z.object({ session_id: z.string(), generation: z.number().int().min(1), expires_at_ms: z.number().nullable() })).optional().catch(undefined),
   /** ミッションの証明を頼んでいるセッションの ID。証明は残さない（`run` が書く。session-mission-tokens.ts） */
   mission_token_sessions: z.array(z.string()).optional().catch(undefined),
+  /** コネクタの証明を頼んでいるセッションの ID。証明は残さない（`run` が書く。session-connector-proofs.ts） */
+  connector_proof_sessions: z.array(z.string()).optional().catch(undefined),
   /** セッションごとの、最後に受けた指示の世代（`run` が書く。session-generations.ts） */
   session_generations: z.array(z.object({ session_id: z.string(), generation: z.number().int().min(1) })).optional().catch(undefined),
   /** 0.2 台までの `install --config-dir` が足した設定のディレクトリ。前に足した hook を探すのにだけ使い、`run` が消す */

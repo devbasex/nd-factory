@@ -36,6 +36,7 @@ export function createStops(deps: ManagerDeps, { run, operate, mustOperate, insp
   const halt = async (i: SessionInstruction, step?: Step): Promise<StopLeft | null> => {
     deps.forgetCloudTokens(i.session_id);
     await deps.holdMissionToken?.(i.session_id);
+    await deps.holdConnectorProof?.(i.session_id);
     const names = sessionNames(i.session_id, machineId);
     const found = await inspectContainer(names.container, i.session_id);
     let left: StopLeft | null = null;

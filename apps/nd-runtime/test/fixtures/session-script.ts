@@ -11,6 +11,12 @@ import { root } from "./session-root.ts";
 /** 偽物の ndf で手順を続けて打つテストは、負荷の高い所で既定の 5 秒に収まらない */
 export const SCRIPT_TIMEOUT = { timeout: 30_000 };
 
+/** 人と話す会話の案内の 1 行目。`claude` の入口が、会話を見分けるのに使う */
+export const talkGuide = async (): Promise<string> => {
+  const text = await readFile(fileURLToPath(new URL("../../session/parts/guides/0100-base.sh", import.meta.url)), "utf8");
+  return /^guide='(.+)$/m.exec(text)?.[1] ?? "";
+};
+
 /** 版を答え、打った引数を `name` に続けて出す、偽の nd ランタイムの配布物 */
 export const RUNTIME_TEXT = (name: string): string => `const args = process.argv.slice(2);\nconsole.log(args[0] === "--version" ? "1" : ["${name}", ...args].join(" "));\n`;
 

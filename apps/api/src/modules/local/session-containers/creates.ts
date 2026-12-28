@@ -1,0 +1,49 @@
+import type { CloudName } from "@nd-factory/contracts/cloud-federation";
+import type { ContinueFrom, MachineRow } from "@nd-factory/contracts/rows/local";
+import type { TransactItem } from "@nd-factory/core/conditional-write";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import { supportsFeature } from "../../machines/features.ts";
+import type { LocalDeps } from "../deps.ts";
+import { ownMachine } from "../inputs.ts";
+import { chooseClouds } from "../session-clouds.ts";
+import { chooseSecrets } from "../session-secrets.ts";
+import { continuedFrom } from "../session-handoffs.ts";
+import { missionSender } from "../missions.ts";
+import { NOT_FOUND, isActive, refuse } from "./rows.ts";
+import { type Startable, addContainer, privateCheck, startable } from "./starts.ts";
+import { stopWrites } from "./stops.ts";
+
+// 新しいセッションを始める操作
+
+type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly repository: string; readonly branch?: string; readonly name?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly continue_from?: ContinueFrom; readonly first_message?: string };
+
+const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
+  const item = raw as CreateItem;
+  const machine = await ownMachine(ctx, item.machine_id);
+  if (machine === null) return NOT_FOUND;
+  const can = await startable(ctx, machine, item.project_id, item.repository);
+  if ("result" in can) return can;
+  const secrets = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: item.project_id, teamId: can.teamId }, can.repository, item.secret_ids, deps.isPrivateRepository);
+  if (!secrets.ok) return refuse(409, secrets.reason);
+  const clouds = await chooseClouds(can.project, item.clouds, privateCheck(deps, can.repository));
+  if (!clouds.ok) return refuse(409, clouds.reason);
+  const continued = item.continue_from === undefined ? null : await continueWrites(ctx, machine, can, item.project_id, item.continue_from);
+  if (continued !== null && "result" in continued) return continued;
+  const sender = await missionSender(ctx);
+  if (sender === null) return NOT_FOUND;
+  const added = await addContainer(ctx, machine, can, { project_id: item.project_id, branch: item.branch ?? null, ...(item.name === undefined ? {} : { name: item.name }), ...(secrets.ids.length === 0 ? {} : { secret_ids: secrets.ids }), ...(clouds.clouds.length === 0 ? {} : { clouds: clouds.clouds }), ...(item.continue_from === undefined ? {} : { continue_from: item.continue_from }), ...(item.first_message === undefined ? {} : { first_message: item.first_message, ...(sender.from_session === undefined ? {} : { first_message_from: sender.from_session }) }) });
+  return added.result.ok && continued !== null ? { ...added, writes: [...added.writes, ...continued] } : added;
+};
+
+// 前のセッションから続ける（#1162）。選んだ文書の写しが確定まで残っていることの条件と、前のセッションが準備の途中か動いていれば、
+// 新しいセッションの行と同じトランザクションで残す停止の指示。止め方は今の停止と同じで、前のセッションは消さない
+async function continueWrites(ctx: HandlerContext, machine: MachineRow, can: Startable, projectId: string, from: ContinueFrom): Promise<readonly TransactItem[] | HandlerOutput> {
+  if (!supportsFeature(machine, "handoff")) return refuse(409, "runtime_outdated");
+  const found = await continuedFrom(ctx.db, machine.user_id, { projectId, teamId: can.teamId, repository: can.repository.github_repo }, from, ctx.clock.epochMs());
+  if (found === null) return refuse(409, "handoff_not_found");
+  return [found.check, ...(isActive(found.session) ? stopWrites(found.session, ctx.clock.iso()) : [])];
+}
+
+export const createHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
+  "session_containers.create": createHandler(deps),
+});

@@ -198,31 +198,16 @@ describe("tableNamesOf", () => {
 
 const ROUTES = routesData as readonly { path: string; operation: string }[];
 
-// #4 が処理を持つ 21 の操作（利用者とログインの 8 つと、チーム・席・招待の 13）
+// #4 が処理を持つ操作（利用者とログイン・チーム・席・招待）
 const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
 
-// #399・#400・#402・#617・#619・#620・#625・#626・#700・#792・#793・#752・#818・#819・#821・#865・#1597・#1598・#1763・#1923・#1983・#2251・#2275 が処理を持つ、人が呼ぶ操作（手元のマシンと登録の 8 つと、nd ランタイムの更新の 2 つと、停止したときの再開用のコピーの切り替えと、ストレージの通知の確認と、PC を休ませる・戻す指示の 2 つと、GitHub の仲立ちの依頼の 2 つと、別のセッションへ送った指示の読み出しと、使用するチームと、手元の会話の読み出しの 2 つと、手元の入力の 4 つと、文に添える画像の送り先と、セッションのコンテナの 5 つと、セッションのキューと、止まった実行の 2 つと、NDF の認証の 6 つと、開発コンテナの一覧と表示の 2 つと、相談の 2 つと、既存のプロジェクトへ伝える操作と、相談の差分の読み出しと、ndf設定の 5 つと、設定の案の 3 つ）
-const LOCAL_USER_OPERATIONS = ["acceptance_tests.list", "acceptance_tests.start", "local_envs.list", "local_envs.open", "local_envs.start", "local_envs.stop", "local_envs.remove", "browser_connections.list", "browser_connections.get_session", "browser_connections.open", "browser_connections.choose", "browser_connections.extend", "browser_connections.close", "setting_plans.list", "setting_plans.apply", "setting_plans.import", "dev_containers.list", "dev_containers.update", "github_requests.answer", "github_requests.dismiss", "github_requests.list", "session_messages.dismiss", "session_messages.list", "local_input_images.create", "local_inputs.create", "local_inputs.interrupt", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_sessions.list", "machine_auto_update.update", "machine_concurrency.update", "machine_detaches.create", "machine_downloads.list", "machine_registrations.confirm_code", "machine_registrations.create", "machine_registrations.get", "machine_runtime.update", "machine_session_carry.update", "machine_stops.create", "machine_starts.create", "machine_storage_alerts.acknowledge", "machine_teams.update", "machines.create", "machines.delete", "machines.list", "ndf_auth_logins.cancel", "ndf_auth_logins.code", "ndf_auth_logins.create", "ndf_auths.delete", "ndf_auths.get", "ndf_auths.update", "ndf_setting_changes.create", "ndf_setting_changes.get", "ndf_setting_changes.withdraw", "ndf_setting_pulls.create", "sub_patrols.get", "sub_patrols.update", "ndf_settings.list", "secret_scans.create", "secret_scans.list", "secret_transfers.create", "secret_checks.list", "secret_checks.create", "secret_transfers.list", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_containers.create", "session_containers.delete", "session_containers.list", "session_context_extensions.answer", "session_containers.rename", "session_containers.restart", "session_containers.pause", "session_containers.unpause", "session_containers.resume", "session_containers.stop", "session_queues.list", "session_handoffs.list", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_queue_order.update", "session_own_issues.get", "session_queue_issues.add", "run_talk_messages.list", "session_editors.open", "session_editors.close", "session_editors.extend", "session_terminals.open", "session_terminals.close"];
-// #5 が処理を持つ 11 の操作（プロジェクト・GitHub App の導入・リポジトリ）と、#285 が処理を持つ 5 の操作（割り当てを移す・プロジェクトを永久にアーカイブする）、Issue の候補、#721 が処理を持つ 4 の操作（読むブランチの設定と、文書ビューアの読み出しと検索）
+// プロジェクト・GitHub App の導入・リポジトリ・割り当てを移す・Issue の候補・文書ビューア・テーマの操作
 const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6" || f === "F8" || f === "F38" || f === "F43") && op.owner !== "#1598" && op.owner !== "#818" && op.owner !== "#819" && op.owner !== "#821" && op.owner !== "#1597" && op.owner !== "#1983" && op.owner !== "#2120" && op.owner !== "#2165" && op.owner !== "#2140").map((op) => op.name);
-// #8 が処理を持つ 4 の操作（人を待つものの数と、承認の依頼）
-const DECISION_OPERATIONS = ["approvals.answer", "approvals.get", "approvals.list", "waiting_counts.get"];
-// #286 と #606 が処理を持つ 7 の操作（通知と通知先）
-const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
-// #2120 と #2140 が処理を持つ、設定の控えとの差分の読み出しと、止めた控えの選び方
-const SETTINGS_BACKUP_OPERATIONS = ["settings_backups.get", "settings_backups.complete_import", "settings_backups.overwrite"];
-// #770 が処理を持つ 3 の操作（許可されたドメイン）
-const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
-// #2206 が処理を持つ 4 の操作（手元の Chrome の登録）
-const LOCAL_BROWSER_OPERATIONS = ["local_browsers.list", "local_browsers.create", "local_browsers.update", "local_browsers.report", "local_browsers.delete"];
-/** 入れたプラグインの選択の 4 つの操作（#2968） */
-const PLUGIN_OPERATIONS = ["plugins.list", "plugins.create", "plugins.update", "plugins.delete"];
-// audit_records.list は #287 が処理を持つ、操作の記録の読み出し
-// シークレットの操作（#754）
-const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list", "cloud_federations.update"];
-// #1750 が処理を持つ、フィーチャートグルの読み出しと、#1751 が処理を持つ SaaS 管理の操作
-const FEATURE_FLAG_OPERATIONS = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_developer_modes.list", "saas_developer_modes.update", "saas_audit_records.list", "saas_feature_usage.get"];
-const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...PLUGIN_OPERATIONS, ...SECRET_OPERATIONS, ...SETTINGS_BACKUP_OPERATIONS, ...FEATURE_FLAG_OPERATIONS, "audit_records.list"];
+// 人を待つものの数と、承認の依頼の操作
+const DECISION_OPERATIONS = OPERATIONS.filter((op) => op.endpoint === "user" && (op.entity === "approvals" || op.entity === "waiting_counts")).map((op) => op.name);
+// API が処理を持つ操作。利用者が呼ぶ操作から、まだ処理の無いもの（UNSERVED_OPERATIONS）を除いて引く。操作を足しても、ここに名前も件数も足さない（#3087）
+const UNSERVED: ReadonlySet<string> = new Set(UNSERVED_OPERATIONS);
+const HANDLED_OPERATIONS = OPERATIONS.filter((op) => op.endpoint === "user" && !UNSERVED.has(op.name)).map((op) => op.name);
 
 describe("defaultApiDeps", () => {
   const tables = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
@@ -247,7 +232,7 @@ describe("defaultApiDeps", () => {
     expect(missing).toEqual(["audit_records.list"]);
   });
 
-  it("ハンドラーの表の鍵が、操作の表の #4 の 19 と #5・#285・#721・#813 の 25 の操作と、手元のマシンと手元の会話の 10 と、#8 の 4 の操作と、#286・#606 の 7 の操作と、#770 の 3 の操作と、操作の記録の読み出しに一致する（条件 37・#287・#399・#400・#402・#721）", () => {
+  it("ハンドラーの表の鍵が、利用者が呼ぶ操作から UNSERVED_OPERATIONS を除いたものに一致する（条件 37・#287・#399・#400・#402・#721）", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     expect(Object.keys(deps.handlers).sort()).toEqual([...HANDLED_OPERATIONS].sort());
     expect(deps.operations).toBe(OPERATIONS);
@@ -290,11 +275,11 @@ describe("defaultApiDeps", () => {
     expect(res.headers?.["cache-control"]).toBe("no-store");
   });
 
-  it("手元のマシンの操作と手元の会話の読み出しは対象を持たない（持ち主の照合はハンドラーが行う）。ほかの操作の対象は引かない", async () => {
+  it("要素が対象を指さなければ、手元のマシンと手元の会話の操作を含むどの操作も対象を持たない（持ち主の照合はハンドラーが行う）。無いプロジェクトを指す要素の対象は引けない", async () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     const op = (name: string) => OPERATIONS.find((o) => o.name === name);
-    for (const name of LOCAL_USER_OPERATIONS) {
-      expect(await deps.scope.projectOfTarget(op(name) as OperationDef, {})).toEqual({ kind: "none" });
+    for (const name of HANDLED_OPERATIONS) {
+      expect(await deps.scope.projectOfTarget(op(name) as OperationDef, {}), name).toEqual({ kind: "none" });
     }
     expect(await deps.scope.projectOfTarget(op("projects.get") as OperationDef, { project_id: "prj_01890a5d-ac96-774b-bcce-000000000004" })).toBeNull();
   });

@@ -1074,6 +1074,9 @@ claude)
   if [ -n "$talk" ] && [ -s "$mission" ] && [ -d "$scenarios" ]; then args=(--plugin-dir "$scenarios" "${args[@]}"); fi
   # 本人が入れたプラグインは、人が会話する Claude Code にだけ渡す。バトラーと、会話の案内を持たない ndf run のワーカーには渡さない（plugins.md の「承認で決めること」の 3）
   if [ -n "$talk" ] && [ -z "$with_butler" ] && [ -d "$plugins" ]; then args=(--plugin-dir "$plugins" "${args[@]}"); fi
+  # 人と話す会話にだけ、コネクタの中継を登録する（connectors.md の「コネクタの中継」）。アカウントの置き場にも .claude.json にも書かない。
+  # 値を続けて取る引数なので、後ろの引数を巻き込まないよう = でつなぐ
+  if [ -n "$talk" ] && [ -r "$secrets/connector/mcp.json" ]; then args=("--mcp-config=$secrets/connector/mcp.json" "${args[@]}"); fi
   # Bash の道具が起こす bash に、後から渡したシークレットも読ませる。利用者の処理が自分の BASH_ENV を渡したら、それを使う
   if [ -z "${BASH_ENV-}" ] && [ -r "$secrets_loader" ]; then export BASH_ENV=$secrets_loader; fi
   exec -a "$entry" "$claude_real" "${args[@]}"
@@ -1129,6 +1132,28 @@ if "gcp" in given:
     put("gcp-credentials.json", given["gcp"]["credentials"])
     env.update(GOOGLE_APPLICATION_CREDENTIALS=root + "/gcp-credentials.json", CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=root + "/gcp-credentials.json")
 put("env.json", json.dumps(env))' "$secrets" "$2" || fail 1 "クラウドの証明の置き場に書けません"
+  ;;
+
+# コネクタの証明（docs/nd-factory/connectors.md の「コネクタの証明」）を、メモリの上の置き場の connector/ に置く。$2 が write なら、標準入力の
+# {proof, relay_url} から、証明 proof と、Claude Code に中継を登録する形 mcp.json を書く。証明は headersHelper がつなぐたびに読むので、
+# 差し替えても登録は変わらない。remove は置き場ごと消す
+connector)
+  python3 -c '
+import json, os, shlex, shutil, sys
+root, how = sys.argv[1] + "/connector", sys.argv[2]
+os.umask(0o077)
+if how == "remove":
+    shutil.rmtree(root, ignore_errors=True)
+    sys.exit(0)
+given = json.load(sys.stdin)
+os.makedirs(root, exist_ok=True)
+def put(name, text):
+    with open(root + "/" + name + ".new", "w") as out:
+        out.write(text)
+    os.replace(root + "/" + name + ".new", root + "/" + name)
+put("proof", given["proof"])
+helper = "printf \"{\\\"Authorization\\\":\\\"Bearer %s\\\"}\" \"$(cat " + shlex.quote(root + "/proof") + ")\""
+put("mcp.json", json.dumps({"mcpServers": {"connectors": {"type": "http", "url": given["relay_url"], "headersHelper": helper}}}))' "$secrets" "$2" || fail 1 "コネクタの証明の置き場に書けません"
   ;;
 
 # 相談の作業場所の、push していない差分を JSON で出す（docs/nd-factory/detail/work-repository.md の「書く前の差分」）。$3 は相談するブランチ（空なら

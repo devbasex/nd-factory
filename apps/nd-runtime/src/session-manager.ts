@@ -74,6 +74,7 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
     missions: consultations.missions,
     placeCloudTokens: tokens.renewCloudTokens,
     placeMissionToken: tokens.placeMissionToken,
+    placeConnectorProof: tokens.placeConnectorProof,
     maskOf: secrets.maskOf,
     values: {
       takeSecrets: secrets.takeSecrets,
