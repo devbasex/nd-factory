@@ -22,6 +22,12 @@
       },
       "look": "View contents",
       "closeLook": "Hide contents",
+      "unplaced": {
+        "title": "Couldn't be fetched on this PC.",
+        "not_fetched": "The download from GitHub failed. Check that the session's GitHub login can read the repository",
+        "refused": "Its contents don't follow the plugin rules, so it can't be used. Fix the repository, then delete it and add it again",
+        "not_placed": "It couldn't be placed in the session. It will be tried again automatically in a while"
+      },
       "noContents": "Couldn't check the contents. Make sure the repository can be read",
       "contents": {
         "skill": "Skills",

@@ -68,6 +68,7 @@
 | 「シークレット」の表示 | [画像](issue-3251-pc-secrets.png) | [画像](issue-3251-phone-secrets.png) |
 | 入っているもの（すべて） | [画像](issue-3170-pc-list.png) | [画像](issue-3170-phone-list.png) |
 | 「コネクタ」に切り替えた（当てはまるものが無い） | [画像](issue-3170-pc-connectors.png) | [画像](issue-3170-phone-connectors.png) |
+| PC が取得できなかったものがある（理由の 3 種類） | [画像](issue-3171-pc-unplaced.png) | [画像](issue-3171-phone-unplaced.png) |
 | 「⋯」の「中身を見る」を押した | [画像](issue-3170-pc-more.png) | [画像](issue-3170-phone-more.png) |
 | 無効にした直後 | [画像](issue-3170-pc-disabled.png) | [画像](issue-3170-phone-disabled.png) |
 | 削除した直後 | [画像](issue-3170-pc-removed.png) | [画像](issue-3170-phone-removed.png) |
