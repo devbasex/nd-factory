@@ -1,14 +1,14 @@
 import { CONTAINER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type Dispatch, type RefObject, type SetStateAction, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { FrameState, ListRow, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { OPEN_SUBAGENTS_MAX } from "../../transcript/engine.ts";
 import { findSubagent } from "../../transcript/subagent.ts";
-import { type TranscriptStream, useTranscript } from "../../transcript/use-transcript.ts";
+import { type TranscriptStream, type UseTranscript, useTranscript } from "../../transcript/use-transcript.ts";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
-import { createChainReader, pageOf, type Place as TalkPlace } from "./session-chain.ts";
+import { type ChainReader, createChainReader, pageOf, type Place as TalkPlace } from "./session-chain.ts";
 import { lastBranchOf, toChunk } from "./chunks.ts";
-import { createSessionCache, type SessionRows } from "./session-cache.ts";
+import { createSessionCache, type SessionCache, type SessionRows } from "./session-cache.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { currentPlaceIn } from "./session-move-chain.ts";
 import { DockLoading } from "./side-panel.tsx";
@@ -52,82 +52,100 @@ const itemsOf = <T,>(items: readonly T[]): readonly [T, ...T[]] => items as read
 const bySession = (agents: readonly SessionRow[]): ReadonlyMap<string, readonly SessionRow[]> =>
   new Map(agents.map((agent) => [conversationKey(agent), agents.filter((row) => conversationKey(row) === conversationKey(agent))]));
 
-// rows は、枠の一覧で 1 本につながっている会話の行（古い順。無ければ空）。一覧をまだ読めていなければ null
-// docked は、会話の横のパネルにこの会話の中身を出しているか。会話を 1 度も読めていないとパネルに何も出せないので、会話のタブが見えていなくても 1 回は読む（端末のキャッシュが後から開いたら、置くためにもう 1 回）。
-function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, containerId: string, sessionId: string, rows: readonly SessionRow[] | null, docked: boolean): TalkRead {
-  const transcript = useTranscript(`${machineId}/${containerId}/${sessionId}`);
-  const [machine, setMachine] = useState<MachineRow | null>(null);
-  const [session, setSession] = useState<SessionRow | null>(null);
-  // 会話ごとの、サブエージェントの会話の行。切り替わる前の会話の分は、その会話を読んだときに 1 度だけ読む
-  const [agentsOf, setAgentsOf] = useState<ReadonlyMap<string, readonly SessionRow[]>>(new Map());
-  const knownAgents = useRef(agentsOf);
-  const addAgents = useCallback((found: ReadonlyMap<string, readonly SessionRow[]>) => setAgentsOf((knownAgents.current = new Map([...knownAgents.current, ...found]))), []);
-  // コンテナの ID の形でない URL（PC のシェルの会話を扱っていたころの host など）は、読まずに「見つかりません」にする
-  const exists = CONTAINER_ID_PATTERN.test(containerId);
-  const [status, setStatus] = useState<TalkRead["status"]>(exists ? "loading" : "notFound");
-  const [branch, setBranch] = useState<string | null>(null);
-  const [inputs, setInputs] = useState<readonly LocalInput[]>([]);
-  // 渡している途中の答えか文があるか（問いが閉じた後も、結果が出るまで読み直す）。開いた直後は、前に送った分があるかもしれないので読む
-  const delivering = useRef(true);
-  const [olderMore, setOlderMore] = useState(false);
-  const [olderFailed, setOlderFailed] = useState(false);
-  // 端末のキャッシュを調べ終えたか（それまでは「つながると読めます」を出さない）と、キャッシュを受け取った時刻
-  const [cacheChecked, setCacheChecked] = useState(false);
-  const [cachedAt, setCachedAt] = useState<number | null>(null);
-  const [cache] = useState(() => createSessionCache(`${machineId}/${containerId}/${sessionId}`));
-  const latest = useRef(transcript);
-  latest.current = transcript;
-  const device = useRef(io.device);
-  device.current = io.device;
+/** 読んだ位置。epoch が変わったら（Worker を作り直したら）最新のページから読み直す */
+type Position = {
+  epoch: number;
+  loaded: boolean;
+  // サーバーの最新のページより先に、端末にある分を出してよいこと
+  restorable: boolean;
+  newest: number | null;
+  // 読んだ分の最後の会話の鍵
+  tip: string;
+  gone: boolean;
+  // 枠の一覧から会話のつながりを受けたこと
+  linked: boolean;
+};
 
-  // 読んだ位置。epoch が変わったら（Worker を作り直したら）最新のページから読み直す
-  // tip は、読んだ分の最後の会話の鍵。linked は、枠の一覧から会話のつながりを受けたこと。restorable は、サーバーの最新のページより先に、端末にある分を出してよいこと
-  const position = useRef<{ epoch: number; loaded: boolean; restorable: boolean; newest: number | null; tip: string; gone: boolean; linked: boolean }>({
-    epoch: -1,
-    loaded: false,
-    restorable: true,
-    newest: null,
-    tip: conversationKey({ machine_id: machineId, container_id: containerId, session_id: sessionId }),
-    gone: !exists,
-    linked: false,
-  });
-  // 読み出しと「古い分を読む」の入れ違いで連番の順を崩さない
-  const chain = useRef<Promise<unknown>>(Promise.resolve());
-  const serial = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
-    const next = chain.current.then(task, task);
-    chain.current = next.catch(() => {});
-    return next;
-  }, []);
+/** 会話 1 つの読み出しの部品が分け合うもの。status の外は、会話を開いている間は作り直さない */
+type TalkBase = {
+  reader: ChainReader;
+  cache: SessionCache;
+  latest: RefObject<UseTranscript>;
+  device: RefObject<ScreenIo["device"]>;
+  position: RefObject<Position>;
+  status: TalkRead["status"];
+  setStatus: Dispatch<SetStateAction<TalkRead["status"]>>;
+  /** 読み出しと「古い分を読む」の入れ違いで連番の順を崩さないよう、1 つずつ行う */
+  serial<T>(task: () => Promise<T>): Promise<T>;
+  /** 見つからない会話にして、読み出しを止める */
+  markGone: () => void;
+  /** Worker を作り直していたら、持っている分が消えているので、読んだ位置を初めに戻す */
+  syncEpoch: () => void;
+};
 
-  // 中継が切り替えた会話を 1 本にして読む。会話ごとの写しは、開いた URL の会話に 1 本の分を置く
-  const reader = useMemo(
+/** 中継が切り替えた会話を 1 本にして読む。会話ごとの写しは、開いた URL の会話に 1 本の分を置く */
+function useChainReader(client: LocalClient, { machine_id, container_id, session_id }: TalkPlace): ChainReader {
+  return useMemo(
     () =>
       createChainReader(
         async (place, item) =>
           pageOf<MessageRow>(
             await client.call("local_messages.list", [{ ...requestOf(place), ...item, ...(item.direction === "older" ? { limit: OLDER_PAGE_CHUNKS } : {}) }]),
           ),
-        { machine_id: machineId, container_id: containerId, session_id: sessionId },
+        { machine_id, container_id, session_id },
       ),
-    [client, machineId, containerId, sessionId],
+    [client, machine_id, container_id, session_id],
   );
-  const linkedRows = useRef(rows);
-  linkedRows.current = rows;
+}
 
+function useTalkBase(client: LocalClient, io: ScreenIo, place: TalkPlace, transcript: UseTranscript, exists: boolean): TalkBase {
+  const [status, setStatus] = useState<TalkRead["status"]>(exists ? "loading" : "notFound");
+  const [cache] = useState(() => createSessionCache(`${place.machine_id}/${place.container_id}/${place.session_id}`));
+  const latest = useRef(transcript);
+  latest.current = transcript;
+  const device = useRef(io.device);
+  device.current = io.device;
+  const position = useRef<Position>({ epoch: -1, loaded: false, restorable: true, newest: null, tip: conversationKey(place), gone: !exists, linked: false });
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
+  const serial = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
+    const next = chain.current.then(task, task);
+    chain.current = next.catch(() => {});
+    return next;
+  }, []);
+  const reader = useChainReader(client, place);
   const markGone = useCallback(() => {
     position.current.gone = true;
     setStatus("notFound");
     cache.clear(device.current);
   }, [cache]);
-
-  // Worker を作り直していたら、持っている分が消えているので、読んだ位置を初めに戻す
   const syncEpoch = useCallback(() => {
     const pos = position.current;
     if (pos.epoch === latest.current.epoch) return;
     Object.assign(pos, { epoch: latest.current.epoch, loaded: false, newest: null, restorable: true });
   }, []);
+  return { reader, cache, latest, device, position, status, setStatus, serial, markGone, syncEpoch };
+}
 
-  // 端末にある分（落ちた Worker に渡していた分か、端末のキャッシュ）を先に出す。続きは、その最後の連番から読む
+/** 会話・マシン・サブエージェントの行 */
+function useTalkRows() {
+  const [machine, setMachine] = useState<MachineRow | null>(null);
+  const [session, setSession] = useState<SessionRow | null>(null);
+  // 会話ごとの、サブエージェントの会話の行。切り替わる前の会話の分は、その会話を読んだときに 1 度だけ読む
+  const [agentsOf, setAgentsOf] = useState<ReadonlyMap<string, readonly SessionRow[]>>(new Map());
+  const knownAgents = useRef(agentsOf);
+  const addAgents = useCallback((found: ReadonlyMap<string, readonly SessionRow[]>) => setAgentsOf((knownAgents.current = new Map([...knownAgents.current, ...found]))), []);
+  const agents = useMemo(() => [...agentsOf.values()].flat(), [agentsOf]);
+  return { machine, setMachine, session, setSession, agents, knownAgents, addAgents };
+}
+type TalkRows = ReturnType<typeof useTalkRows>;
+
+type SetOlderMore = (more: boolean) => void;
+
+/** 端末にある分（落ちた Worker に渡していた分か、端末のキャッシュ）を先に出す。続きは、その最後の連番から読む */
+function useTalkRestore({ cache, latest, device, position, serial, setStatus, syncEpoch }: TalkBase, { setMachine, setSession, knownAgents, addAgents }: TalkRows, setOlderMore: SetOlderMore) {
+  // 端末のキャッシュを調べ終えたか（それまでは「つながると読めます」を出さない）と、キャッシュを受け取った時刻
+  const [cacheChecked, setCacheChecked] = useState(false);
+  const [cachedAt, setCachedAt] = useState<number | null>(null);
   const restore = useCallback(
     () =>
       serial(async () => {
@@ -155,9 +173,13 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
         }
         setStatus((prev) => (prev === "loading" ? "ready" : prev));
       }),
-    [addAgents, cache, serial, syncEpoch],
+    [addAgents, cache, device, knownAgents, latest, position, serial, setMachine, setOlderMore, setSession, setStatus, syncEpoch],
   );
+  return { restore, cacheChecked, cachedAt };
+}
 
+/** 最新のページと、その続きの読み出し。どちらも serial の中で呼ぶ */
+function useLatestPages({ reader, cache, latest, position, markGone }: TalkBase, setOlderMore: SetOlderMore) {
   const loadLatest = useCallback(async () => {
     const page = await reader.older(null);
     if (page.kind === "notFound") {
@@ -173,7 +195,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     position.current.newest = newestOf(page.items);
     setOlderMore(page.next !== null);
     if (reload.length > 0) position.current.loaded = false;
-  }, [cache, markGone, reader]);
+  }, [cache, latest, markGone, position, reader, setOlderMore]);
 
   const readNewer = useCallback(async () => {
     // 新しい方の行を落としている間は、新しい方へ読まない
@@ -200,92 +222,13 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
       }
       if (page.next === null) return;
     }
-  }, [cache, loadLatest, markGone, reader]);
+  }, [cache, latest, loadLatest, markGone, position, reader]);
+  return { loadLatest, readNewer };
+}
 
-  // フロントから送った答えと文を読む。サーバーは、作ったばかりの渡す前のものがあれば、この読み出しで手元のマシンへ知らせる
-  const readInputs = useCallback(async () => {
-    // 読めなかったら、次の読み直しでもう一度読む
-    delivering.current = true;
-    const recent = reader.recentPlaces(INPUT_CONVERSATIONS);
-    const reply = await client.call("local_inputs.list", itemsOf(recent.map(requestOf)));
-    const pages = recent.map((_, i) => pageOf<LocalInput>(reply, i));
-    // 前の会話の行は、保存の期限を過ぎて無いことがある
-    if (pages.at(-1)?.kind !== "ok" || pages.some((page) => page.kind === "error")) return;
-    const items = pages.flatMap((page) => (page.kind === "ok" ? page.items : []));
-    delivering.current = items.some((input) => input.state === "pending" || input.state === "claimed");
-    setInputs(items);
-  }, [client, reader]);
-
-  // 最後に読めたときの、端末のキャッシュ。まだ読めていなければ undefined
-  const [readFor, setReadFor] = useState<ScreenIo["device"] | undefined>(undefined);
-  const read = useCallback(async () => {
-    const pos = position.current;
-    if (pos.gone) return;
-    await restore();
-    const kept = device.current;
-    await cache.prepare(kept);
-    // 読む間に一覧が届いても、この回は同じつながりで読む
-    const known = linkedRows.current;
-    // 空は、まだつながりが分からないこと（止まった置き場の会話は、一覧に後から足される）
-    if (known !== null && known.length > 0) {
-      const moved = reader.update(known);
-      // 巻き戻って並びが入れ替わったか、初めてつながりを受けたときに読んだ分が今の会話のものでなければ、今の会話の最新のページから読む
-      if (moved || (!pos.linked && pos.tip !== conversationKey(reader.current()))) pos.loaded = false;
-      pos.linked = true;
-    }
-    const [current, ...others] = reader.readPlaces();
-    const places = [current!, ...others.filter((place) => !knownAgents.current.has(conversationKey(place)))].slice(0, MAX_ITEMS);
-    const reply = await client.call("local_sessions.list", itemsOf(places.map(requestOf)));
-    const pages = places.map((_, i) => pageOf<SessionRow>(reply, i));
-    if (pages.some((page) => page.kind === "error")) throw new Error("read");
-    const itemsAt = (i: number): readonly SessionRow[] => (pages[i]?.kind === "ok" ? pages[i].items : []);
-    const body = itemsAt(0).find((row) => row.agent_id === null);
-    if (body === undefined) {
-      markGone();
-      return;
-    }
-    // 枠の一覧より先に読んだ会話も、続きの会話なら区切りから出す
-    if ((known ?? []).length === 0) reader.update([body]);
-    setSession(body);
-    if (delivering.current || (body.open_questions ?? []).length > 0) await readInputs();
-    // マシンの状態（つながっていない）は添え書きのために読む。読めなくても会話は読む
-    const machines = pageOf<MachineRow>(await client.call("machines.list", [{}]));
-    const found = machines.kind === "ok" ? (machines.items.find((m) => m.machine_id === body.machine_id) ?? null) : null;
-    setMachine(found);
-    addAgents(new Map(places.map((place, i) => [conversationKey(place), itemsAt(i).filter((row) => row.agent_id !== null)])));
-    await serial(async () => {
-      syncEpoch();
-      if (!pos.loaded) await loadLatest();
-      else await readNewer();
-    });
-    if (pos.gone) return;
-    setStatus("ready");
-    if (!body.status?.workspace?.branch) setBranch((prev) => lastBranchOf(cache.tail().items.slice(-BRANCH_CHUNKS)) ?? prev);
-    cache.commit({ machine: found, session: body, agents: [...knownAgents.current.values()].flat() } satisfies SessionRows);
-    setReadFor(kept);
-  }, [addAgents, cache, client, reader, serial, restore, markGone, syncEpoch, loadLatest, readNewer, readInputs]);
-
-  const polling = useForegroundPolling(read, POLL_MS, docked && readFor !== io.device);
-
-  // 端末のデータはフロントより後に開くことがある。開いたら、次の読み出しを待たずにキャッシュの分を出す
-  useEffect(() => {
-    if (io.device === null) return;
-    if (exists) void restore().catch(() => {});
-    else cache.clear(io.device);
-  }, [io.device, restore, exists, cache]);
-
-  // ページを離れるか隠すときに、まだ書いていない分を書く
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.visibilityState === "hidden") cache.flush();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      cache.flush();
-    };
-  }, [cache]);
-
+/** 流れの上端と下端から、利用者が頼んで読み足す分 */
+function useMorePages({ reader, cache, latest, position, serial }: TalkBase, loadLatest: () => Promise<void>, setOlderMore: SetOlderMore) {
+  const [olderFailed, setOlderFailed] = useState(false);
   const loadOlder = useCallback(async () => {
     setOlderFailed(false);
     await serial(async () => {
@@ -303,7 +246,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
         setOlderFailed(true);
       }
     });
-  }, [cache, reader, serial]);
+  }, [cache, latest, reader, serial, setOlderMore]);
 
   const loadNewer = useCallback(async () => {
     await serial(async () => {
@@ -316,18 +259,166 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
       await latest.current.append(page.items.map(toChunk), page.next === null);
       position.current.newest = newestOf(page.items) ?? position.current.newest;
     });
-  }, [cache, reader, serial]);
+  }, [cache, latest, position, reader, serial]);
 
   // 最新の 1 ページから読み直す
   const backToLatest = useCallback(async () => {
     await serial(loadLatest);
   }, [serial, loadLatest]);
+  return { olderFailed, loadOlder, loadNewer, backToLatest };
+}
 
-  const agents = useMemo(() => [...agentsOf.values()].flat(), [agentsOf]);
+/** フロントから送った答えと文 */
+function useSentInputs(client: LocalClient, reader: ChainReader) {
+  const [inputs, setInputs] = useState<readonly LocalInput[]>([]);
+  // 渡している途中の答えか文があるか（問いが閉じた後も、結果が出るまで読み直す）。開いた直後は、前に送った分があるかもしれないので読む
+  const delivering = useRef(true);
+  // サーバーは、作ったばかりの渡す前のものがあれば、この読み出しで手元のマシンへ知らせる
+  const readInputs = useCallback(async () => {
+    // 読めなかったら、次の読み直しでもう一度読む
+    delivering.current = true;
+    const recent = reader.recentPlaces(INPUT_CONVERSATIONS);
+    const reply = await client.call("local_inputs.list", itemsOf(recent.map(requestOf)));
+    const pages = recent.map((_, i) => pageOf<LocalInput>(reply, i));
+    // 前の会話の行は、保存の期限を過ぎて無いことがある
+    if (pages.at(-1)?.kind !== "ok" || pages.some((page) => page.kind === "error")) return;
+    const items = pages.flatMap((page) => (page.kind === "ok" ? page.items : []));
+    delivering.current = items.some((input) => input.state === "pending" || input.state === "claimed");
+    setInputs(items);
+  }, [client, reader]);
+  return { inputs, readInputs, delivering };
+}
+
+/** 枠の一覧から受けたつながりを読み出しへ渡し、読んだ分の並びが合わなくなったら、今の会話の最新のページから読ませる */
+function linkRows(reader: ChainReader, pos: Position, known: readonly SessionRow[] | null): void {
+  // 空は、まだつながりが分からないこと（止まった置き場の会話は、一覧に後から足される）
+  if (known === null || known.length === 0) return;
+  const moved = reader.update(known);
+  // 巻き戻って並びが入れ替わったか、初めてつながりを受けたときに読んだ分が今の会話のものでなければ、今の会話の最新のページから読む
+  if (moved || (!pos.linked && pos.tip !== conversationKey(reader.current()))) pos.loaded = false;
+  pos.linked = true;
+}
+
+/** 今の会話の行と、まだ読んでいない会話のサブエージェントの行を読む。body は今の会話の行で、無ければ undefined */
+async function readSessionRows(client: LocalClient, reader: ChainReader, knownAgents: ReadonlyMap<string, readonly SessionRow[]>) {
+  const [current, ...others] = reader.readPlaces();
+  const places = [current!, ...others.filter((place) => !knownAgents.has(conversationKey(place)))].slice(0, MAX_ITEMS);
+  const reply = await client.call("local_sessions.list", itemsOf(places.map(requestOf)));
+  const pages = places.map((_, i) => pageOf<SessionRow>(reply, i));
+  if (pages.some((page) => page.kind === "error")) throw new Error("read");
+  const itemsAt = (i: number): readonly SessionRow[] => (pages[i]?.kind === "ok" ? pages[i].items : []);
+  return {
+    body: itemsAt(0).find((row) => row.agent_id === null),
+    agents: new Map(places.map((place, i) => [conversationKey(place), itemsAt(i).filter((row) => row.agent_id !== null)])),
+  };
+}
+
+/** 会話のマシンの行。読めないか無ければ null */
+async function readMachineOf(client: LocalClient, { machine_id }: SessionRow): Promise<MachineRow | null> {
+  const machines = pageOf<MachineRow>(await client.call("machines.list", [{}]));
+  return machines.kind === "ok" ? (machines.items.find((m) => m.machine_id === machine_id) ?? null) : null;
+}
+
+type ReadParts = {
+  base: TalkBase;
+  talkRows: TalkRows;
+  sent: ReturnType<typeof useSentInputs>;
+  restore: () => Promise<void>;
+  pages: ReturnType<typeof useLatestPages>;
+};
+
+/** 1 回の読み直し。会話の行・送った文・マシンの状態を読んでから、会話を末尾まで読む。readFor は、最後に読めたときの端末のキャッシュで、まだ読めていなければ undefined */
+function useTalkReading(client: LocalClient, rows: readonly SessionRow[] | null, { base, talkRows, sent, restore, pages }: ReadParts) {
+  const { reader, cache, device, position, serial, markGone, setStatus, syncEpoch } = base;
+  const { setMachine, setSession, knownAgents, addAgents } = talkRows;
+  const { readInputs, delivering } = sent;
+  const { loadLatest, readNewer } = pages;
+  const [branch, setBranch] = useState<string | null>(null);
+  const [readFor, setReadFor] = useState<ScreenIo["device"] | undefined>(undefined);
+  const linkedRows = useRef(rows);
+  linkedRows.current = rows;
+  const read = useCallback(async () => {
+    const pos = position.current;
+    if (pos.gone) return;
+    await restore();
+    const kept = device.current;
+    await cache.prepare(kept);
+    // 読む間に一覧が届いても、この回は同じつながりで読む
+    const known = linkedRows.current;
+    linkRows(reader, pos, known);
+    const { body, agents } = await readSessionRows(client, reader, knownAgents.current);
+    if (body === undefined) {
+      markGone();
+      return;
+    }
+    // 枠の一覧より先に読んだ会話も、続きの会話なら区切りから出す
+    if ((known ?? []).length === 0) reader.update([body]);
+    setSession(body);
+    if (delivering.current || (body.open_questions ?? []).length > 0) await readInputs();
+    // マシンの状態（つながっていない）は添え書きのために読む。読めなくても会話は読む
+    const found = await readMachineOf(client, body);
+    setMachine(found);
+    addAgents(agents);
+    await serial(async () => {
+      syncEpoch();
+      if (!pos.loaded) await loadLatest();
+      else await readNewer();
+    });
+    if (pos.gone) return;
+    setStatus("ready");
+    if (!body.status?.workspace?.branch) setBranch((prev) => lastBranchOf(cache.tail().items.slice(-BRANCH_CHUNKS)) ?? prev);
+    cache.commit({ machine: found, session: body, agents: [...knownAgents.current.values()].flat() } satisfies SessionRows);
+    setReadFor(kept);
+  }, [addAgents, cache, client, delivering, device, knownAgents, loadLatest, markGone, position, readInputs, readNewer, reader, restore, serial, setMachine, setSession, setStatus, syncEpoch]);
+  return { read, branch, readFor };
+}
+
+/** 端末のキャッシュの、読み出しの外で起きる読み書き */
+function useKeptCache(cache: SessionCache, device: ScreenIo["device"], exists: boolean, restore: () => Promise<void>): void {
+  // 端末のデータはフロントより後に開くことがある。開いたら、次の読み出しを待たずにキャッシュの分を出す
+  useEffect(() => {
+    if (device === null) return;
+    if (exists) void restore().catch(() => {});
+    else cache.clear(device);
+  }, [device, restore, exists, cache]);
+
+  // ページを離れるか隠すときに、まだ書いていない分を書く
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") cache.flush();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      cache.flush();
+    };
+  }, [cache]);
+}
+
+// rows は、枠の一覧で 1 本につながっている会話の行（古い順。無ければ空）。一覧をまだ読めていなければ null
+// docked は、会話の横のパネルにこの会話の中身を出しているか。会話を 1 度も読めていないとパネルに何も出せないので、会話のタブが見えていなくても 1 回は読む（端末のキャッシュが後から開いたら、置くためにもう 1 回）。
+function useLocalSession(client: LocalClient, io: ScreenIo, place: TalkPlace, rows: readonly SessionRow[] | null, docked: boolean): TalkRead {
+  const transcript = useTranscript(`${place.machine_id}/${place.container_id}/${place.session_id}`);
+  // コンテナの ID の形でない URL（PC のシェルの会話を扱っていたころの host など）は、読まずに「見つかりません」にする
+  const exists = CONTAINER_ID_PATTERN.test(place.container_id);
+  const base = useTalkBase(client, io, place, transcript, exists);
+  const { reader, status } = base;
+  const [olderMore, setOlderMore] = useState(false);
+  const talkRows = useTalkRows();
+  const { restore, cacheChecked, cachedAt } = useTalkRestore(base, talkRows, setOlderMore);
+  const pages = useLatestPages(base, setOlderMore);
+  const more = useMorePages(base, pages.loadLatest, setOlderMore);
+  const sent = useSentInputs(client, reader);
+  const { read, branch, readFor } = useTalkReading(client, rows, { base, talkRows, sent, restore, pages });
+  const polling = useForegroundPolling(read, POLL_MS, docked && readFor !== io.device);
+  useKeptCache(base.cache, io.device, exists, restore);
+
+  const { machine, session, agents } = talkRows;
+  const { inputs, readInputs } = sent;
   // 読んだ分より前に、切り替わる前の会話がある
   const olderConversation = reader.hasBefore(transcript.oldestSeq);
   // 端末の写しを先に出した間は、つながりを受けるまで古い分があると言わない。頼んでも空が返り、流れは同じ並びでもう一度は頼まない
-  return { transcript, machine, session, branch, inputs, readInputs, agents, status, olderMore: reader.isLinked(transcript.oldestSeq) && (olderMore || olderConversation), olderFailed, cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, loadOlder, loadNewer, backToLatest, retry: read };
+  return { transcript, machine, session, branch, inputs, readInputs, agents, status, olderMore: reader.isLinked(transcript.oldestSeq) && (olderMore || olderConversation), cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, ...more, retry: read };
 }
 
 type OpenThread = { agentId: string; evict: () => void };
@@ -443,7 +534,7 @@ type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState;
 /** R17。会話を読み、読み終えたら見出し・流れ・入力欄・横のパネル（local-session-page.tsx）を描く @internal */
 export function LocalSession({ client, io, frame, machineId, containerId, sessionId, self = null, onDeleted }: LocalSessionProps) {
   const place = useTalkPlace(machineId, containerId, sessionId);
-  const read = useLocalSession(client, io, machineId, containerId, sessionId, place.feed.kind === "loading" ? null : place.rows, place.ownDocks.length > 0);
+  const read = useLocalSession(client, io, { machine_id: machineId, container_id: containerId, session_id: sessionId }, place.feed.kind === "loading" ? null : place.rows, place.ownDocks.length > 0);
   const subagents = useSubagents(client, containerId, read);
   const talk = useTalk({ client, io, frame, self, place, read, subagents });
   if (read.status !== "ready" || talk.session === null) return <UnreadTalk io={io} read={read} />;
