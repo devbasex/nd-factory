@@ -8,6 +8,7 @@ import { newTokenSecret } from "@nd-factory/core/ids";
 import type { LocalMachineRoutes } from "../local/index.ts";
 import type { AskAudit } from "../local/queue-asks.ts";
 import { languageOf } from "../notices/deliver.ts";
+import { guideModeOfUser } from "../users/profile.ts";
 import type { ApprovalMachineRoutes, ApprovalsHeartbeat } from "../decisions/session.ts";
 import type { MachineAuthOk, MachineEndpointDeps } from "./machine-auth.ts";
 import type { RatePatch } from "./limits.ts";
@@ -336,6 +337,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const activeReply = request.paused ? {} : await activeReads(beat);
   // 持ち主に効くフィーチャートグル（#1750）。一時停止の間も載せる。値を読めないときは、評価が Off を返す
   const featureFlags = deps.featureFlags === undefined ? null : await deps.featureFlags.valuesFor(auth.userId);
+  const isBeginnerModeOn = featureFlags?.some(({ name, on }) => name === "guide.beginner_mode" && on) === true;
+  const guideMode = featureFlags === null ? null : await settle("進め方を読めない", null, () => guideModeOfUser(deps.db, auth.userId, isBeginnerModeOn));
   const wanted = await wantedReads(beat, planned.isUndone);
   const marks = await markReads(beat);
   return {
@@ -374,6 +377,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...given("owner", wanted.language === null ? null : { language: wanted.language, machine_name: row.name }),
       ...given("feature_flags", featureFlags),
       ...given("ndf_features", wanted.ndfFeatures),
+      ...given("guide_mode", guideMode),
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
       ...listed("dev_containers_wanted", planned.devRequests),
       ...flagged("has_runtime_update", runtimeUpdateWanted(row, context.runtime, deps.release, nowMs) !== null),

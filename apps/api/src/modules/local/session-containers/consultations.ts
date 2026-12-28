@@ -13,6 +13,7 @@ import { type HandItem, handoverOf } from "../handovers.ts";
 import { materialsVisible } from "../consultation-materials.ts";
 import { type Change, changeHandler } from "./changes.ts";
 import { NOT_FOUND, STATE_MISMATCH, accepted, instruct, refuse } from "./rows.ts";
+import { groupOfNewSession } from "../../secrets/account-groups.ts";
 import { accountSeen } from "./secrets.ts";
 import { addContainer, consultationRefused, startable } from "./starts.ts";
 import { resume } from "./resumes.ts";
@@ -53,7 +54,9 @@ const consultHandler =
     if ("result" in can) return can;
     const materials = item.materials ?? [];
     const theme = themeId === undefined ? { theme_id: newId("thm", ctx.clock), mission: true as const } : { theme_id: themeId };
-    return consultationRefused(machine, materials) ?? addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, ...(item.name === undefined ? {} : { name: item.name }), ...(await accountSeen(ctx.db, machine.user_id, theme)), consultation: { ...theme, ...(item.folder === undefined ? {} : { folder: item.folder }), ...(materials.length === 0 ? {} : { materials: [...materials] }) } });
+    const accountGroup = await groupOfNewSession(ctx.db, machine.user_id);
+    const grouped = accountGroup === undefined ? {} : { account_group: accountGroup };
+    return consultationRefused(machine, materials) ?? addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, ...(item.name === undefined ? {} : { name: item.name }), ...grouped, ...(await accountSeen(ctx.db, machine.user_id, { consultation: theme, ...grouped })), consultation: { ...theme, ...(item.folder === undefined ? {} : { folder: item.folder }), ...(materials.length === 0 ? {} : { materials: [...materials] }) } });
   };
 
 // 人が確かめたコミットを push する指示を残す。動いている相談だけが受ける。人が読んだのは最後に届いた差分なので、そのコミットと違えば読み直しを求め、

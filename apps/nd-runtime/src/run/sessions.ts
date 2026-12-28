@@ -1,6 +1,7 @@
 import type { CommandRunner } from "../command.ts";
 import type { CollectorContext } from "../collect.ts";
 import type { FeatureFlagHolder } from "../feature-flags.ts";
+import { createGuideModeHolder } from "../guide-mode.ts";
 import { RUNTIME_CONTAINER, type RuntimeContainer } from "../runtime-container.ts";
 import { DEVICE_JOBS, type DeviceJobs } from "../ndf-auths.ts";
 import { createNdfSettingsDelivery } from "../ndf-setting-changes.ts";
@@ -68,6 +69,8 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   );
   /** PC の設定を、コンテナの NDF へ渡す（ndf-setting-changes.ts） */
   const settingsDelivery = createNdfSettingsDelivery();
+  /** 持ち主の進め方。セッションのコンテナへ渡す設定に重ねる（guide-mode.ts） */
+  const guideMode = createGuideModeHolder();
   const missionTokenKeeper = createMissionTokenKeeper(
     {
       now,
@@ -154,7 +157,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     receiveCloudTokens: cloudTokenKeeper.receive,
     receiveHandoff: handoffReceiver.receive,
     forgetCloudTokens: cloudTokenKeeper.forget,
-    deliverSettings: async (sessionId, container) => await settingsDelivery.sync(sessionId, sessionSettingsReceiver(collector.docker, container, signal), await readPcSettings(io.env, io.home)),
+    deliverSettings: async (sessionId, container) => await settingsDelivery.sync(sessionId, sessionSettingsReceiver(collector.docker, container, signal), guideMode.settingsFor(await readPcSettings(io.env, io.home))),
     machineStopped: async () => await isMachineStopped(dir),
     onReport: () => waker.wake(),
     onProblem: (reason, facts) => log("session_container_problem", { reason, ...facts }),
@@ -237,5 +240,6 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     followConnectors,
     cloudTokensChanged: (): boolean => cloudTokensChanged,
     settingsDelivery,
+    guideMode,
   };
 }

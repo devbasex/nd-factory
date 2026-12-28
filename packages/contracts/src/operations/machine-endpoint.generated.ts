@@ -133,6 +133,7 @@ export const RUNTIME_FEATURES = [
   "mission_token",
   "own_issues",
   "pause",
+  "pc_diagnosis",
   "release_manifest",
   "repository_prepare",
   "repository_settings",

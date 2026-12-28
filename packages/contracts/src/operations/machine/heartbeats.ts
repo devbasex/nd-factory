@@ -8,7 +8,7 @@ import { ACCEPTANCE_REPOSITORIES_MAX } from "../../rows/local/acceptance-tests.t
 import { unplacedPlugins } from "../../rows/local/machines.ts";
 import { MACHINE_TERMINALS_MAX, machineTerminals } from "../../rows/local/session-terminals.ts";
 import { sessionCommands } from "../../session-commands.ts";
-import { utcDateTime } from "../../values.ts";
+import { guideMode, utcDateTime } from "../../values.ts";
 import { ownedBy } from "../marks.ts";
 import { acceptanceSummaries, acceptanceWanted } from "./acceptance-tests.ts";
 import { WAITING_APPROVALS_MAX, waitingPlace, wantedApproval } from "./approvals.ts";
@@ -257,5 +257,8 @@ export const heartbeatResponse = z.object({
   // マシンの持ち主のユーザーのスコープに書く NDF のフラグの全部（#1701）。決めていないフラグは載せない。nd ランタイムは、前に受けて今は無いフラグを消す。
   // 一時停止の間と、値を読めなかった回は、項目ごと載せない（nd ランタイムは前の値を保つ）
   ndf_features: z.array(ndfFlag).max(FEATURE_FLAGS_MAX).optional(),
+  // マシンの持ち主に今効く進め方（#1709）。トグル guide.beginner_mode と合わせた結果で、Off なら standard。nd ランタイムは、セッションのコンテナの NDF へ渡す。
+  // 値を読めなかった回は載せない（nd ランタイムは前の値を保つ）
+  guide_mode: guideMode.optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;

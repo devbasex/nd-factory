@@ -55,6 +55,9 @@ function restNotice(machine: MachineRow): MachineNotice | null {
   return rest.kind === "rested" || rest.kind === "quit" ? { ...base, values: { at: rest.mark.stopped_at } } : base;
 }
 
+/** 受信が途絶えた PC か。利用者が休ませた・終了した PC は数えない */
+export const isCutOff = (machine: Pick<MachineRow, "state" | "stop">): boolean => machine.state === "offline" && !isResting(machine);
+
 /** 出す順（休止中・版の食い違い・検証できない応答・つながっていない・一時停止・量の上限・収集コンテナ・ストレージの空き・同梱の Node.js）に返す。利用者が休ませた・終了した PC では、つながっていないことと収集コンテナ（Docker の停止を含む）を異常として出さない */
 export function machineNotices(machine: MachineRow): readonly MachineNotice[] {
   const rest = restNotice(machine);
@@ -67,7 +70,7 @@ export function machineNotices(machine: MachineRow): readonly MachineNotice[] {
   if (machine.response_unverified_at != null) {
     notices.push({ kind: "unverified", key: "local.notices.responseUnverified", tone: "warn", values: { at: machine.response_unverified_at } });
   }
-  if (machine.state === "offline" && !resting) {
+  if (isCutOff(machine)) {
     notices.push(
       machine.last_heartbeat_at === null
         ? { kind: "offline", key: "local.notices.offlineNever", tone: "note" }

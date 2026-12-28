@@ -92,6 +92,7 @@ function TalkTop({ talk, state }: PageProps) {
       <QueueBand
         queue={talk.queue.queue}
         halted={state.queueHalted}
+        frozenAt={talk.queue.frozenAt}
         search={place.location.search}
         session={talk.isSession}
         onOpen={talk.panels.forgetClosed}

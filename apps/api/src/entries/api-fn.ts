@@ -31,7 +31,7 @@ import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "..
 import { createConnectedSessionReader, createDeveloperConnectionReader } from "../modules/local/browser-connections.ts";
 import { createMissionReader } from "../modules/local/mission-tokens.ts";
 import { isMissionClosedItem } from "../modules/local/missions.ts";
-import { createConnectionApi } from "../modules/local/wake.ts";
+import { createConnectionApi, wakeMachines } from "../modules/local/wake.ts";
 import type { EditorAccess } from "../modules/local/editors.ts";
 import { closeChromeLinks, closeLoginLinks, type LinkClosing, withDeveloperLinksClosed } from "../modules/local/relay-links.ts";
 import { createEditorStore } from "@nd-factory/core/editor-tickets";
@@ -56,6 +56,7 @@ import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaas
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
 import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
+import { createUnderstandingHandlers } from "../modules/understandings/index.ts";
 import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
 import { createUserHandlers, type UserModuleConfig, type UserModuleDeps } from "../modules/users/index.ts";
 import { createAuthReaders } from "../modules/users/readers.ts";
@@ -373,7 +374,7 @@ export function createApiHandlers(
     ...createProjectHandlers({ ...projects, isPrivateRepository: secrets.isPrivateRepository, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
     ...createDecisionHandlers({ github: projects.github, visibleProjects: projects.visibleProjects, flags: notices.flags, ...(projects.connections === undefined ? {} : { connections: projects.connections }), ...log }),
     ...createNoticeHandlers({ ...notices, visibleProjects: projects.visibleProjects, webOrigin: deps.config.webOrigin }),
-    ...createSecretHandlers({ visibleProjects: projects.visibleProjects, ...secrets }),
+    ...createSecretHandlers({ visibleProjects: projects.visibleProjects, ...secrets, flags: notices.flags }),
     ...createAllowedDomainHandlers(),
     ...createTeamHandlers({
       clock: deps.clock,
@@ -531,6 +532,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       {
         cognito: cognitoAdmin,
         beginnerModeOn: (userId) => flags.isOn("guide.beginner_mode", userId),
+        wakeOwner: async (on, userId) => void (await wakeMachines(localDeps, on, userId)),
         clock,
         config: settings?.config ?? CLOSED_CONFIG,
         link,
@@ -547,6 +549,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ...createLocalHandlers(localDeps),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks(linkClosing(db), userId, localBrowserId)),
     ...createPluginHandlers({ flags, github }),
+    ...createUnderstandingHandlers(flags),
     ...createSaasHandlers(flags, visibleProjects),
   }, linkClosing);
   return {

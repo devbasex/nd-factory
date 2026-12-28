@@ -41,6 +41,7 @@ import { ConnectedDetach, DetachedNotice, hidesRest, useDetachedMachine, useDeta
 import { DetachButton, DetachedSteps } from "./shared/machine-detach.tsx";
 import { LocalEnvs, LocalEnvsSummary } from "./shared/local-envs.tsx";
 import { MachineStateText, MachineStop } from "./shared/machine-stop.tsx";
+import { PcDiagnosis } from "./shared/pc-diagnosis.tsx";
 import { MachineAlerts } from "./shared/runtime-update.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
@@ -392,6 +393,7 @@ function Environment({ machine, client, io, reload, onUpdate, detach }: Environm
       <p className="nd-note">
         <MachineSeen machine={machine} />
       </p>
+      <PcDiagnosis key={`diagnosis ${machine.machine_id}`} machine={machine} client={client} io={io} />
       {hidesRest(machine) ? null : <MachineStop key={machine.machine_id} machine={machine} client={client} io={io} reload={reload} />}
       <ConnectedDetach key={`detach ${machine.machine_id}`} machine={machine} client={client} io={io} reload={reload} />
       {detach}

@@ -123,11 +123,11 @@ function resultStep(scene) {
     ${stop}<div class="acts"><button class="pri" data-send ${read === null || scene === "offline" ? "disabled" : ""}>渡して原因を聞く</button></div></li>`;
 }
 const guide = (scene) => `${head(OFFLINE)}<p>この PC から 10 分以上、何も届いていません。</p>
-  <section class="card guide" data-part="pc-diagnosis" aria-label="つながらない理由を調べる"><h2>つながらない理由を調べる</h2><ol class="steps">${commandStep()}${resultStep(scene)}</ol></section></section>`;
+  <section class="card guide" data-part="pc-diagnosis" aria-label="接続できない理由を調べる"><h2>接続できない理由を調べる</h2><ol class="steps">${commandStep()}${resultStep(scene)}</ol></section></section>`;
 
 const VIEWS = {
   list: () => `<h1>セッション</h1><p class="mute">PC 別</p>
-    <section class="card" data-row="offline"><h2>○ 仕事用の MacBook</h2><p>PC に接続できません（最終受信 6 時間前）。PC の Claude Code が止まったとは限りません</p><a class="linkblock" href="#" data-open>つながらない理由を調べる</a><ul class="rows"><li>S8 acme/docs 手順書を直す</li></ul></section>
+    <section class="card" data-row="offline"><h2>○ 仕事用の MacBook</h2><p>PC に接続できません（最終受信 6 時間前）。PC の Claude Code が止まったとは限りません</p><a class="linkblock" href="#" data-open>接続できない理由を調べる</a><ul class="rows"><li>S8 acme/docs 手順書を直す</li></ul></section>
     <section class="card" data-row="online"><h2>● 自宅の Linux</h2><ul class="rows"><li>${SESSIONS[0]}</li><li>${SESSIONS[1]}</li></ul></section>`,
   terminal: () => `<h1>PC のターミナル</h1><p class="mute">フロントではなく、PC で見えるもの。</p><pre class="term">% ${esc(COMMANDS.macos)}\n${esc(OUTPUT)}</pre><div class="acts"><button class="mockop" data-paste>（モック）全体をコピーして、フロントに貼り付ける</button></div>`,
   sent: () => `<h1>${SESSIONS[S.to]}</h1><section class="card" aria-label="送ったメッセージ"><small>あなた</small><p>${LEAD}</p><pre>${esc(readPaste(S.text) ?? OUTPUT)}</pre></section>

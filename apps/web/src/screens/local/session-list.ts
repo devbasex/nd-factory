@@ -48,6 +48,10 @@ export const isStarting = (container: ContainerRow | null): boolean => container
 /** 一時停止で凍っているか。凍らせている途中（pausing）は、まだ動いている */
 export const isFrozen = (container: Pick<ContainerRow, "state">): boolean => container.state === "paused" || container.state === "unpausing";
 
+/** 一時停止中のセッションの、キューの値が止まった時刻。止めた時刻が無ければ、最後に値を受けた時刻。一時停止中でなければ null */
+export const frozenAtOf = (container: Pick<ContainerRow, "state" | "paused_at"> | null, receivedAt: string | null): string | null =>
+  container !== null && isFrozen(container) ? (container.paused_at ?? receivedAt) : null;
+
 /** セッションのコンテナの中で、何も進んでいないか。キューの最後の値が実行中でも、動いているとみなさない。停止の途中は、区切りまで進むので含めない */
 export const isHalted = (container: Pick<ContainerRow, "state">): boolean => STOPPED_STATES.includes(container.state) || STARTING_STATES.includes(container.state);
 

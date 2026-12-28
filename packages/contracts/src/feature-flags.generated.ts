@@ -18,9 +18,11 @@ export const FLAG_DEFINITIONS = {
   "local_environment": { descriptionKey: "feature_flag.local_environment", defaultValue: false, kind: "release", removeBy: "2027-03-27", issue: "#2792" },
   "machine_detach": { descriptionKey: "feature_flag.machine_detach", defaultValue: true, kind: "release", removeBy: "2027-03-27", issue: "#2814" },
   "plugins": { descriptionKey: "feature_flag.plugins", defaultValue: true, kind: "release", removeBy: "2027-03-27", issue: "#2961" },
-  "session_pause": { descriptionKey: "feature_flag.session_pause", defaultValue: false, kind: "release", removeBy: "2027-03-27", issue: "#1847" },
+  "session_pause": { descriptionKey: "feature_flag.session_pause", defaultValue: true, kind: "release", removeBy: "2027-03-27", issue: "#1847" },
   "problem_report": { descriptionKey: "feature_flag.problem_report", defaultValue: false, kind: "release", removeBy: "2027-03-27", issue: "#2817" },
   "guide.safety_check": { descriptionKey: "feature_flag.guide_safety_check", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#1711" },
   "guide.beginner_mode": { descriptionKey: "feature_flag.guide_beginner_mode", defaultValue: false, kind: "release", removeBy: "2027-03-28", issue: "#1706" },
   "self_diagnosis": { descriptionKey: "feature_flag.self_diagnosis", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#2875" },
+  "pc_diagnosis_guide": { descriptionKey: "feature_flag.pc_diagnosis_guide", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#3028" },
+  "account_groups": { descriptionKey: "feature_flag.account_groups", defaultValue: false, kind: "release", removeBy: "2027-03-28", issue: "#3253" },
 } as const;

@@ -3,6 +3,7 @@ import { ssoRegion } from "../aws-sso.ts";
 import { idOf } from "../ids.ts";
 import { rowCodec } from "../row-codec.ts";
 import { utcDateTime } from "../values.ts";
+import { groupedRowCodecs, heldAccountGroup } from "./account-groups.ts";
 import { expireAt, overwriteRow, type RowKey, versionlessRow } from "./common.ts";
 
 // db-secrets の行（シークレット・その暗号文・名前の重なりを防ぐ行・消した記録）。docs/nd-factory/detail/secrets.md の「保管」
@@ -54,7 +55,7 @@ export const secretDescription = z.string().min(1).max(SECRET_DESCRIPTION_MAX);
 export const secretToolId = z.string().regex(/^[a-z][a-z0-9_]*$/);
 
 // シークレット（HOLDER#<置き場> / SECRET#<シークレット>）。上書き。値を持たず、暗号文は別の行に置く
-export const secretRow = overwriteRow(1, {
+const secretColumns = {
   secret_id: idOf("sec"),
   holder_id: secretHolderId,
   name: secretName,
@@ -76,7 +77,10 @@ export const secretRow = overwriteRow(1, {
   sso_region: ssoRegion.optional(),
   updated_by: idOf("usr"),
   updated_at: utcDateTime,
-});
+};
+// 版 2 は、本人のシークレットが入るアカウントグループを持てる
+const secretRowV1 = overwriteRow(1, secretColumns);
+export const secretRow = overwriteRow(2, { ...secretColumns, account_group: heldAccountGroup.optional() });
 export type SecretRow = z.infer<typeof secretRow>;
 export const secretKey = (row: SecretRef): RowKey => ({ pk: holderPk(row), sk: `SECRET#${row.secret_id}` });
 
@@ -90,12 +94,14 @@ export type SecretValueRow = z.infer<typeof secretValueRow>;
 export const secretValueKey = (row: SecretRef): RowKey => ({ pk: holderPk(row), sk: `VALUE#${row.secret_id}` });
 
 // 置き場の中の名前の重なりを防ぐ行（HOLDER#<置き場> / NAME#<名前>）。作ると消すだけ。
+// 本人のシークレットが、追加したアカウントグループか「どのグループでも使う」に入っていれば、その値も並びの鍵に入れる（NAME#<名前>#<ID か any>）。同じ名前を、アカウントグループごとに 1 つずつ登録できる。
 // 置き場がプロジェクトなら、登録したときのチームも並びの鍵に入れる。移した後のチームが、前のチームの名前とぶつからず、その存在も分からない
-export const secretNameRow = versionlessRow(1, { secret_id: idOf("sec"), holder_id: secretHolderId, name: secretName, team_id: idOf("team").optional() });
+export const secretNameRow = versionlessRow(1, { secret_id: idOf("sec"), holder_id: secretHolderId, name: secretName, team_id: idOf("team").optional(), account_group: heldAccountGroup.optional() });
 export type SecretNameRow = z.infer<typeof secretNameRow>;
-export const secretNameKey = (row: Pick<SecretNameRow, "holder_id" | "name" | "team_id">): RowKey => ({
+export const secretNameKey = (row: Pick<SecretNameRow, "holder_id" | "name" | "team_id" | "account_group">): RowKey => ({
   pk: holderPk(row),
-  sk: row.team_id === undefined ? `NAME#${row.name}` : `NAME#${row.name}#${row.team_id}`,
+  // チームはプロジェクトの置き場だけ、アカウントグループは利用者の置き場だけが持つ
+  sk: ["NAME", row.name, row.team_id ?? row.account_group].filter((part) => part !== undefined).join("#"),
 });
 
 // 消したシークレットの名前（HOLDER#<置き場> / DELETED#<シークレット>）。操作の記録は ID だけを持つので、記録と同じ期間だけ名前を引けるように残す
@@ -112,7 +118,7 @@ export type SecretDeletedRow = z.infer<typeof secretDeletedRow>;
 export const secretDeletedKey = (row: SecretRef): RowKey => ({ pk: holderPk(row), sk: `DELETED#${row.secret_id}` });
 
 // #754 で足した行で、前の版の行が無いため旧形式の補いを持たない
-export const secretCodec = rowCodec({ latest: { version: 1, schema: secretRow }, writeVersion: 1, keyOf: secretKey });
+export const { codec: secretCodec, writerOf: secretWriterOf } = groupedRowCodecs({ v1: secretRowV1, v2: secretRow, keyOf: secretKey });
 export const secretValueCodec = rowCodec({
   latest: { version: 2, schema: secretValueRow },
   previous: {

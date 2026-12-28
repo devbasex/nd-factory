@@ -148,6 +148,27 @@
 
 {
 "method": "POST",
+"path": "/v1/understandings/list",
+"operation": "understandings.list",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/understandings/advance",
+"operation": "understandings.advance",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/understandings/revert",
+"operation": "understandings.revert",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/teams/list",
 "operation": "teams.list",
 "endpoint": "user"
@@ -1221,6 +1242,34 @@
 "method": "POST",
 "path": "/v1/given_secrets/list",
 "operation": "given_secrets.list",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/account_groups/list",
+"operation": "account_groups.list",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/account_groups/create",
+"operation": "account_groups.create",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/account_groups/update",
+"operation": "account_groups.update",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/account_groups/delete",
+"operation": "account_groups.delete",
 "endpoint": "user"
 },
 

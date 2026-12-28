@@ -1,0 +1,124 @@
+{
+"operation": "account_groups.list",
+"normal": [
+{
+"ok": true,
+"items": [
+{
+"account_group": "default",
+"name": "default"
+},
+{
+"account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa01",
+"name": "取引先 B"
+}
+],
+"next_cursor": null
+}
+],
+"empty": {
+"ok": true,
+"items": [],
+"next_cursor": null
+},
+"edge": [
+{
+"ok": true,
+"items": [
+{
+"account_group": "default",
+"name": "default"
+}
+],
+"next_cursor": null
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+}
+],
+"byRole": null,
+"after": {
+"account_groups.create": [
+{
+"account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa02",
+"name": "取引先 3"
+},
+{
+"account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa03",
+"name": "取引先 4"
+},
+{
+"account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa04",
+"name": "取引先 5"
+},
+{
+"account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa05",
+"name": "取引先 6"
+},
+{
+"account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa06",
+"name": "取引先 7"
+}
+],
+"account_groups.update": {
+"default": {
+"row": {
+"account_group": "default",
+"name": "取引先 A"
+}
+},
+"acg_01935b4e-7c2a-7d10-8f3e-00000000fa01": {
+"row": {
+"account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa01",
+"name": "取引先 A"
+}
+},
+"acg_01935b4e-7c2a-7d10-8f3e-00000000fa02": {
+"row": {
+"account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa02",
+"name": "取引先 A"
+}
+},
+"acg_01935b4e-7c2a-7d10-8f3e-00000000fa03": {
+"row": {
+"account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa03",
+"name": "取引先 A"
+}
+},
+"acg_01935b4e-7c2a-7d10-8f3e-00000000fa04": {
+"row": {
+"account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa04",
+"name": "取引先 A"
+}
+},
+"acg_01935b4e-7c2a-7d10-8f3e-00000000fa05": {
+"row": {
+"account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa05",
+"name": "取引先 A"
+}
+},
+"acg_01935b4e-7c2a-7d10-8f3e-00000000fa06": {
+"row": {
+"account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa06",
+"name": "取引先 A"
+}
+}
+}
+},
+"byProject": null,
+"refusals": null
+}

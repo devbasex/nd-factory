@@ -1,9 +1,10 @@
 import type { AnyRowCodec } from "./row-codec.ts";
 import { answerCodec, answeredDigestCodec, approvalCodec, approvalRefCodec, materialPartCodec, openApprovalCodec } from "./rows/decisions.ts";
 import { assignmentCodec, githubFlowCodec, githubInstallationCodec, primaryRepositoryCodec, projectCodec, repositoryCodec } from "./rows/projects.ts";
+import { accountGroupsCodec } from "./rows/account-groups.ts";
 import { auditCodec } from "./rows/audit.ts";
 import { costRecordCodec } from "./rows/usage.ts";
-import { allowedDomainCodec, browserPresenceCodec, cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, localBrowserCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, pluginCodec, sessionRevocationCodec, userCodec } from "./rows/users.ts";
+import { allowedDomainCodec, browserPresenceCodec, cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, localBrowserCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, pluginCodec, sessionRevocationCodec, understandingCodec, userCodec } from "./rows/users.ts";
 import { CONNECTOR_ROWS } from "./rows/connectors.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
@@ -138,6 +139,8 @@ export const TABLES = defineTables([
       { name: "local_browser", skPattern: new RegExp(`^LOCAL_BROWSER#${ID}$`), codec: localBrowserCodec, writes: "overwrite" },
       { name: "browser_presence", skPattern: new RegExp(`^BROWSER_PRESENCE#${ID}$`), codec: browserPresenceCodec, writes: "overwrite" },
       { name: "plugin", skPattern: new RegExp(`^PLUGIN#${ID}$`), codec: pluginCodec, writes: "overwrite" },
+      { name: "understanding", skPattern: /^UNDERSTANDING#[a-z_]+#.+$/, codec: understandingCodec, writes: "append" },
+      { name: "account_groups", skPattern: /^ACCOUNT_GROUPS$/, codec: accountGroupsCodec, writes: "overwrite" },
     ],
   }),
   table("teams", {

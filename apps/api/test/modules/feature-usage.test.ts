@@ -140,6 +140,13 @@ describe("日ごとの集計", () => {
     for (const secret of [A, PROJECT, "acme-name"]) expect(text).not.toContain(secret);
   });
 
+  it("理解の記録の操作は、答えた回数を件数でも見せないよう、行に置かない", async () => {
+    const w = world();
+    w.used(A, "understandings.advance");
+    await w.count();
+    expect(w.dayRow(DAY)?.operations.filter(({ name }) => name.startsWith("understandings."))).toEqual([]);
+  });
+
   it("操作の記録は走査せず、日で絞って引く。数え終えた日は読み直さず、抜けた日だけを数える", async () => {
     const w = world();
     w.seedDay({ day: BEFORE!, operations: [], flags: [] });

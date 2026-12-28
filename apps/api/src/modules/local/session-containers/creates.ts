@@ -8,6 +8,7 @@ import { ownMachine } from "../inputs.ts";
 import { chooseClouds } from "../session-clouds.ts";
 import { chooseSecrets } from "../session-secrets.ts";
 import { continuedFrom } from "../session-handoffs.ts";
+import { groupOfNewSession } from "../../secrets/account-groups.ts";
 import { missionSender } from "../missions.ts";
 import { NOT_FOUND, isActive, refuse } from "./rows.ts";
 import { type Startable, addContainer, privateCheck, startable } from "./starts.ts";
@@ -23,7 +24,8 @@ const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   if (machine === null) return NOT_FOUND;
   const can = await startable(ctx, machine, item.project_id, item.repository);
   if ("result" in can) return can;
-  const secrets = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: item.project_id, teamId: can.teamId }, can.repository, item.secret_ids, deps.isPrivateRepository);
+  const accountGroup = await groupOfNewSession(ctx.db, machine.user_id);
+  const secrets = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: item.project_id, teamId: can.teamId, accountGroup }, can.repository, item.secret_ids, deps.isPrivateRepository);
   if (!secrets.ok) return refuse(409, secrets.reason);
   const clouds = await chooseClouds(can.project, item.clouds, privateCheck(deps, can.repository));
   if (!clouds.ok) return refuse(409, clouds.reason);
@@ -31,7 +33,7 @@ const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   if (continued !== null && "result" in continued) return continued;
   const sender = await missionSender(ctx);
   if (sender === null) return NOT_FOUND;
-  const added = await addContainer(ctx, machine, can, { project_id: item.project_id, branch: item.branch ?? null, ...(item.name === undefined ? {} : { name: item.name }), ...(secrets.ids.length === 0 ? {} : { secret_ids: secrets.ids }), ...(clouds.clouds.length === 0 ? {} : { clouds: clouds.clouds }), ...(item.continue_from === undefined ? {} : { continue_from: item.continue_from }), ...(item.first_message === undefined ? {} : { first_message: item.first_message, ...(sender.from_session === undefined ? {} : { first_message_from: sender.from_session }) }) });
+  const added = await addContainer(ctx, machine, can, { project_id: item.project_id, branch: item.branch ?? null, ...(accountGroup === undefined ? {} : { account_group: accountGroup }), ...(item.name === undefined ? {} : { name: item.name }), ...(secrets.ids.length === 0 ? {} : { secret_ids: secrets.ids }), ...(clouds.clouds.length === 0 ? {} : { clouds: clouds.clouds }), ...(item.continue_from === undefined ? {} : { continue_from: item.continue_from }), ...(item.first_message === undefined ? {} : { first_message: item.first_message, ...(sender.from_session === undefined ? {} : { first_message_from: sender.from_session }) }) });
   return added.result.ok && continued !== null ? { ...added, writes: [...added.writes, ...continued] } : added;
 };
 

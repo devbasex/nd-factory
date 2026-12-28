@@ -1,0 +1,52 @@
+{
+"operation": "understandings.revert",
+"normal": [
+{
+"ok": true,
+"item": {
+"viewpoint": "completeness",
+"stage": "not_discussed",
+"changed_at": "2026-01-01T00:00:00.000Z",
+"issue": null
+}
+}
+],
+"empty": null,
+"edge": [],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "version_mismatch"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "state_mismatch"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
+}

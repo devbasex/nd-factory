@@ -56,6 +56,7 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
       "session_plugins",
       "feature_flags",
       "ndf_features",
+      "guide_mode",
       "concurrency",
     ]);
     expect(body).toMatchObject({
@@ -76,7 +77,7 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
   it("どの印も立たないときは、印の欄を載せない", async () => {
     const e = await newEnv({ machine: { owner_name: "acme-owner" } });
     const body = bodyOf(await send(withFlags(e, false), { body: heartbeatBody({}, e.key) }));
-    expect(Object.keys(body)).toEqual(["request_interval_seconds", "token", "socket_url", "owner_name", "shared_document_places", "session_numbers", "session_projects", "session_plugins", "feature_flags", "ndf_features", "concurrency"]);
+    expect(Object.keys(body)).toEqual(["request_interval_seconds", "token", "socket_url", "owner_name", "shared_document_places", "session_numbers", "session_projects", "session_plugins", "feature_flags", "ndf_features", "guide_mode", "concurrency"]);
   });
 
   it("計画に無い自分の Issue の頼みは、扱えると知らせた nd ランタイムにだけ載せる（#2275）", async () => {
@@ -124,7 +125,7 @@ describe("ハートビートの読み書きが失敗したときの応答（現�
   it("確定の後の読み書きがすべて失敗しても、token を返し、失敗ごとにログを残す", async () => {
     const { status, keys, errors } = await failingBeat();
     expect(status).toBe(200);
-    expect(keys).toEqual(["request_interval_seconds", "token", "socket_url", "owner", "feature_flags", "concurrency"]);
+    expect(keys).toEqual(["request_interval_seconds", "token", "socket_url", "owner", "feature_flags", "guide_mode", "concurrency"]);
     expect(errors).toEqual(["承認の依頼を書けない", "セッションのコンテナの状態を書けない", "手元の Chrome への接続を片付けられない", "セッションの再開を指示できない", "休ませた PC のセッションを再開できない", "セッションのキューを書けない", "セッションの最初の文を送れない", "順番待ちの並び順の結果を書けない", "計画に無い自分の Issue の結果を書けない", "計画に入れる頼みの結果を書けない", "延長の待ちを書けない", "延長の答えを読めない", "ローカル検証環境の状態を書けない", "ローカル検証環境への頼みを読めない", "共有文書の置き場を読めない", "短いセッション ID の一覧を読めない", "プロジェクトの設定の写しを読めない", "セッションに渡すプラグインの一覧を読めない", "後から渡すシークレットを読めない", "設定の控えの状態を読めない", "接続の確認の依頼を読めない", "NDF のフラグを読めない", "順番待ちの並び順の指示を読めない", "計画に無い自分の Issue の頼みを読めない", "受け入れテストの見出しを読めない"]);
   });
 });

@@ -23,7 +23,7 @@ const refused = (refusal: string): IssuedCloudTokens => ({ ok: false, refusal })
 async function overriddenClouds(db: Db, userId: string, session: SessionContainerRow): Promise<(cloud: CloudName) => boolean> {
   const ids = session.secret_ids ?? [];
   if (ids.length === 0) return () => false;
-  const secrets = await readSessionSecrets(db, { userId, projectId: session.project_id, teamId: session.team_id });
+  const secrets = await readSessionSecrets(db, { userId, projectId: session.project_id, teamId: session.team_id, accountGroup: session.account_group });
   const names = new Set(secrets.flatMap(({ row }) => (ids.includes(row.secret_id) ? [row.name] : [])));
   return (cloud) => CLOUD_ENV_NAMES[cloud].some((name) => names.has(name));
 }

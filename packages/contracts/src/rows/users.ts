@@ -3,11 +3,11 @@ import { allowedDomain } from "../allowed-domain.ts";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { PLUGIN_CONTENTS_MAX, pluginName, pluginPath } from "../plugins.ts";
-import { colorTheme, commitSha, conversationLanguage, githubRepo, guideMode, languageTag, timeZone, utcDateTime } from "../values.ts";
+import { colorTheme, commitSha, conversationLanguage, githubIssueRef, githubRepo, guideMode, languageTag, timeZone, understandingStage, type UnderstandingViewpoint, understandingViewpoint, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
 import { authPublicKey } from "./local/ndf-auths.ts";
 
-// db-users の行（利用者・ログインの組・解除の予約・IdP の主体の一意の行・Cognito の主体の対応の行・セッションの取り消しの行・使った認可コードの印の行・ログインをつなぐ流れの行・委任・委任の使った時刻・許可されたドメイン・手元の Chrome・入れたプラグインの選択）
+// db-users の行（利用者・ログインの組・解除の予約・IdP の主体の一意の行・Cognito の主体の対応の行・セッションの取り消しの行・使った認可コードの印の行・ログインをつなぐ流れの行・委任・委任の使った時刻・許可されたドメイン・手元の Chrome・入れたプラグインの選択・理解の記録）
 
 export const idp = z.enum(["google", "github"]);
 
@@ -293,6 +293,20 @@ export type PluginRow = z.infer<typeof pluginRow>;
 export const PLUGIN_PREFIX = "PLUGIN#";
 export const pluginKey = (row: Pick<PluginRow, "user_id" | "plugin_id">): RowKey => ({ pk: `USER#${row.user_id}`, sk: `${PLUGIN_PREFIX}${row.plugin_id}` });
 
+// 理解の記録（docs/nd-factory/beginner-mode.md の「理解をどう見るか」）。段が変わるたびに 1 行を追記し、今の段は観点ごとの最新の行から引く。
+// 会話の文・点数・回数・時間（答えるのにかかった時間）は、列に持たない
+export const understandingRow = versionlessRow(1, {
+  user_id: idOf("usr"),
+  viewpoint: understandingViewpoint,
+  stage: understandingStage,
+  at: utcDateTime,
+  // きっかけの Issue。Issue を作る前の会話と、段を戻したときは持たない
+  issue: githubIssueRef.optional(),
+});
+export type UnderstandingRow = z.infer<typeof understandingRow>;
+export const understandingPrefix = (viewpoint: UnderstandingViewpoint): string => `UNDERSTANDING#${viewpoint}#`;
+export const understandingKey = (row: Pick<UnderstandingRow, "user_id" | "viewpoint" | "at">): RowKey => ({ pk: `USER#${row.user_id}`, sk: `${understandingPrefix(row.viewpoint)}${row.at}` });
+
 // 行の版の読み手と書き手。今の行はどれも版 1 で、前の版を持たない。
 // U3b より前の書き手が保存した行（incarnation と、U3b で足した version の無い行）を、旧形式の補い（repairIdentity）で読む
 export const userCodec = rowCodec({ latest: { version: 1, schema: userRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: userKey });
@@ -314,3 +328,5 @@ export const localBrowserCodec = rowCodec({ latest: { version: 1, schema: localB
 export const browserPresenceCodec = rowCodec({ latest: { version: 1, schema: browserPresenceRow }, writeVersion: 1, keyOf: browserPresenceKey });
 // 選択は #2961 で足した行で、前の版の行が無いため旧形式の補いを持たない
 export const pluginCodec = rowCodec({ latest: { version: 1, schema: pluginRow }, writeVersion: 1, keyOf: pluginKey });
+// 理解の記録は #1710 で足した行で、前の版の行が無いため旧形式の補いを持たない
+export const understandingCodec = rowCodec({ latest: { version: 1, schema: understandingRow }, writeVersion: 1, keyOf: understandingKey });

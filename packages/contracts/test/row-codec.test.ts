@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { type RowCodec, RowCodecError, readRow, repairIdentity, rowCodec, rowReplaceOf, sameValue, type Stored, writeRow } from "../src/row-codec.ts";
 import { uuid } from "../src/rows/common.ts";
+import { connectorConnectionWriterOf } from "../src/rows/connectors.ts";
+import { sessionContainerWriterOf } from "../src/rows/local.ts";
+import { secretWriterOf } from "../src/rows/secrets.ts";
 import { ROW_CODECS, TABLES } from "../src/tables.ts";
 import { id, ROW_CASES } from "./fixtures/rows.ts";
 
@@ -655,7 +658,7 @@ describe("repairIdentity（旧形式の補い）", () => {
 
 describe("表の行の種類の RowCodec", () => {
   // 版を上げる途中の行の種類（読み手だけが次の版を読み、書き手は前の版で書く 1 回目の反映）
-  const RAISING = ["local_input", "secret_value"];
+  const RAISING = ["local_input", "secret_value", "secret", "connector_connection", "session_container"];
 
   it("版を上げる途中の行のほかは、どの行の種類も版 1 だけを読み書きする", () => {
     for (const spec of Object.values(TABLES)) {
@@ -672,6 +675,29 @@ describe("表の行の種類の RowCodec", () => {
   it("secret_value: 読み手は版 1 と版 2 を読み、書き手は版 1 で書く。包んだ暗号文だけを版 2 の書き手が書く（#1505）", () => {
     const codec = ROW_CODECS["secret_value"]!;
     expect([codec.latest.version, codec.previous?.version, codec.writeVersion, codec.downgradable]).toEqual([2, 1, 1, true]);
+  });
+
+  it.each([
+    ["secret", secretWriterOf, id("acg", 1)],
+    ["secret", secretWriterOf, "any"],
+    ["connector_connection", connectorConnectionWriterOf, id("acg", 1)],
+    ["connector_connection", connectorConnectionWriterOf, "any"],
+    ["session_container", sessionContainerWriterOf, id("acg", 1)],
+    ["session_container", sessionContainerWriterOf, "none"],
+  ])("%s: 列の無い行は版 1 のまま書き、account_group のある行（%3$s）だけを版 2 で書いて読める（#3252）", (name, writerOf, account_group) => {
+    const codec = ROW_CODECS[name]!;
+    const writer = writerOf as unknown as (row: { account_group?: string }) => typeof codec;
+    const sample = codec.latest.schema.parse(ROW_CASES[name]!.sample);
+    const plain = writeRow(writer({}), sample);
+    expect(plain).toMatchObject({ schema_version: 1 });
+    const back = readRow(codec, plain);
+    expect(back.ok && back.row).toEqual(sample);
+    const grouped = { ...sample, account_group };
+    // 列を落として書くと、初めのアカウントグループのものになる。前の書き手には書かせない
+    expect(() => writeRow(codec, grouped)).toThrow(expect.objectContaining({ code: "value_lost" }));
+    const stored = writeRow(writer({ account_group }), grouped);
+    expect(stored).toMatchObject({ schema_version: 2, account_group });
+    expect(readRow(codec, stored)).toMatchObject({ ok: true, from: 2, row: { account_group } });
   });
 
   it("local_input: 読み手は版 1 と版 2 を読み、書き手は版 1 で書く（画像を添える #1045 の 1 回目の反映）", () => {

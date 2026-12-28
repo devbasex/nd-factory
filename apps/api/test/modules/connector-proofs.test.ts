@@ -6,7 +6,7 @@ import { type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { createOpeningKey } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
 import { readConnectorCaller } from "../../src/modules/local/connector-proofs.ts";
-import { AT, base, CAP, CNN, HOUR, RELAY_FUNCTION_URL, setup } from "./connector-harness.ts";
+import { AT, base, CAP, CNN, GROUP_A, GROUP_B, HOUR, RELAY_FUNCTION_URL, setup } from "./connector-harness.ts";
 import { bodyOf, NOW } from "./machine-harness.ts";
 import { MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_TEAM, OWNER, PRJ, SES, TEAM, uuid } from "./world.ts";
 
@@ -193,5 +193,50 @@ describe("呼び出しごとの確かめ", () => {
     const second = await t.issue();
     expect(second.proof).not.toBe(first.proof);
     expect([await t.caller("x".repeat(43)), await t.caller(first.proof), await t.caller(second.proof)]).toEqual([null, expect.anything(), expect.anything()]);
+  });
+});
+
+describe("アカウントグループを取り違えない守り（docs/nd-factory/work-teams.md の「取り違えない守り」）", () => {
+  const [IN_B, SHARED] = [`cnn_${uuid(0x63)}`, `cnn_${uuid(0x64)}`] as const;
+  // A・B・「どのグループでも使う」に 1 つずつつないだ人
+  const grouped = async (group: SessionContainerRow["account_group"], options: Parameters<typeof setup>[0] = {}) => {
+    const t = await setup(options);
+    t.groups(GROUP_A, GROUP_B);
+    t.session(group === undefined ? {} : { account_group: group });
+    t.connection({ account_group: GROUP_A });
+    t.connection({ connection_id: IN_B, account_group: GROUP_B });
+    t.connection({ connection_id: SHARED, account_group: "any" });
+    return { ...t, used: async () => t.call((await t.issue()).proof) };
+  };
+
+  it.each([
+    ["A", GROUP_A, CNN],
+    ["B", GROUP_B, IN_B],
+    ["none", "none", SHARED],
+    ["初めの", undefined, SHARED],
+  ] as const)("%s アカウントグループのセッションは、同じグループの接続を使い、無ければ「どのグループでも使う」接続を使う", async (_name, group, expected) => {
+    const t = await grouped(group);
+    expect(await t.used()).toMatchObject({ ok: true, connection: { connection_id: expected } });
+  });
+
+  it("消したアカウントグループのセッションには、「どのグループでも使う」接続だけが使える", async () => {
+    const t = await grouped(GROUP_A);
+    t.groups(GROUP_B);
+    expect(await t.used()).toMatchObject({ ok: true, connection: { connection_id: SHARED } });
+  });
+
+  it("同じグループの接続が再認証を待つとき、「どのグループでも使う」接続へは落とさない", async () => {
+    const t = await grouped(GROUP_A);
+    t.connection({ account_group: GROUP_A, state: "reauth_required" });
+    expect(await t.used()).toMatchObject({ ok: false, refusal: "reauth_required", connection: { connection_id: CNN } });
+  });
+
+  it("列の無い接続は、列の無いセッションからだけ使え、ほかのグループのセッションにはつないでいないのと同じ答えになる", async () => {
+    const t = await setup();
+    t.groups(GROUP_A);
+    const { proof } = await t.issue();
+    expect(await t.call(proof)).toMatchObject({ ok: true, connection: { connection_id: CNN } });
+    t.session({ account_group: GROUP_A });
+    expect(await t.call(proof)).toEqual({ ok: false, refusal: "not_connected" });
   });
 });

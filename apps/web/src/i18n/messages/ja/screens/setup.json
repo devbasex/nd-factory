@@ -49,7 +49,7 @@
         },
         "auth": {
           "title": "NDF の認証を設定",
-          "lead": "PC の中で NDF が動くための認証です。必須は GitHub と Claude アカウントで、ブラウザーで許可するだけで設定できます。",
+          "lead": "PC の中で NDF が動くための認証です。必須は GitHub と Claude アカウントで、ブラウザーで許可すると設定できます。",
           "action": "認証を設定する"
         },
         "session": {
@@ -82,6 +82,23 @@
         "title": "セットアップ",
         "left_one": "あと {{count}} ステップ",
         "left_other": "あと {{count}} ステップ"
+      }
+    }
+  },
+  "beginner": {
+    "screens": {
+      "setup": {
+        "steps": {
+          "home": {
+            "lead": "構想と記録と、設定の控えを保管する、あなた専用の{{term_repository}}です。ほかの人には見えません。GitHub の新しいリポジトリのページを、名前を埋めて開きます。作成して戻ると、次の GitHub App のインストールで選べます。"
+          },
+          "github": {
+            "lead": "GitHub App をインストールして、開発に使う{{term_repository}}を選びます。GitHub での操作が終わると、セットアップに戻り、接続まで済みます。"
+          },
+          "machine": {
+            "terminal": "{{term_terminal}}を使うのは、ここでコマンドを 1 つ実行するときだけです。"
+          }
+        }
       }
     }
   }

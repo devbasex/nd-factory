@@ -9,6 +9,7 @@ import { authSetupPath, myWorkPath, routePath } from "../../routes/route-table.t
 import { Button } from "../../ui/button.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
+import { GuideText } from "../../ui/guide-text.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
@@ -174,7 +175,9 @@ function StepBody({ id, setup, feed, frame, action, online, owned, clients, io }
       // 作ったかはサーバーが知らない（App を入れる前）ので、押したら済んだものにする。作った後のつなぎは、設定の「ndf-home」で行う
       return (
         <div className="nd-setup-body">
-          <p>{t("screens.setup.steps.home.lead")}</p>
+          <p>
+            <GuideText text={t("screens.setup.steps.home.lead")} />
+          </p>
           <NdfHomeCreate name={NDF_HOME_NAME} onOpened={setup.passHome} />
           <p>
             <Button onClick={setup.passHome}>{t("screens.setup.steps.home.later")}</Button>
@@ -191,7 +194,9 @@ function StepBody({ id, setup, feed, frame, action, online, owned, clients, io }
       const teamId = owned[0]?.team_id;
       return (
         <div className="nd-setup-body">
-          <p>{t("screens.setup.steps.github.lead")}</p>
+          <p>
+            <GuideText text={t("screens.setup.steps.github.lead")} />
+          </p>
           <p className="nd-note">{t("screens.setup.steps.github.approval")}</p>
           {teamId === undefined ? null : (
             <GithubConnect client={clients.team} io={io} teamId={teamId} returnTo={routePath("R18")} back={routePath("R18")} ready={frame.deviceOpening !== true} onLinked={setup.reload} linkSingle />
@@ -205,7 +210,9 @@ function StepBody({ id, setup, feed, frame, action, online, owned, clients, io }
       return (
         <div className="nd-setup-body">
           <p>{t("screens.setup.steps.machine.lead")}</p>
-          <p className="nd-note">{t("screens.setup.steps.machine.terminal")}</p>
+          <p className="nd-note">
+            <GuideText text={t("screens.setup.steps.machine.terminal")} />
+          </p>
           <p className="nd-note">{t("screens.me.setup.monitoring")}</p>
           {broken === undefined ? (
             <MachineRegisterInline client={clients.machine} io={io} ready={frame.deviceOpening !== true} />

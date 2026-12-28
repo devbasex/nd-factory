@@ -1,3 +1,4 @@
+import { accountGroupsKey, accountGroupsRow } from "../../src/rows/account-groups.ts";
 import { subPatrolPointerKey, subPatrolPointerRow } from "../../src/rows/local/sub-patrols.ts";
 import { acceptanceStartKey, acceptanceStartRow, acceptanceTestKey, acceptanceTestRow, acceptanceTestsKey, acceptanceTestsRow } from "../../src/rows/local/acceptance-tests.ts";
 import type { z } from "zod";
@@ -112,6 +113,8 @@ import {
   localBrowserRow,
   pluginKey,
   pluginRow,
+  understandingKey,
+  understandingRow,
   cognitoSubjectKey,
   cognitoSubjectRow,
   delegationKey,
@@ -263,6 +266,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, local_browser_id: id("lbr", 1), state: "ready", seen_at: AT, choice: { machine_id: id("mch", 1), session_id: id("ses", 1), connection_id: id("bcn", 1), chosen_at: AT }, expire_at: 1_800_000_000 },
   },
+  account_groups: { schema: accountGroupsRow, keyOf: accountGroupsKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, default_name: "default", groups: [{ group_id: id("acg", 1), name: "acme" }] } },
   plugin: {
     schema: pluginRow,
     keyOf: pluginKey,
@@ -272,6 +276,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       commit_sha: "a".repeat(40), previous_commit_sha: "b".repeat(40), contents: [{ kind: "skill", name: "release-notes" }], enabled: true, scope: { kind: "selected", project_ids: [id("prj", 1)] },
       latest: { commit_sha: null, checked_at: AT }, added_via: { channel: "mcp", agent: true }, created_at: AT,
     },
+  },
+  understanding: {
+    schema: understandingRow,
+    keyOf: understandingKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, user_id: USR, viewpoint: "security", stage: "discussed", at: AT, issue: "acme/web#12" },
   },
   global_flag: {
     schema: globalFlagRow,
@@ -508,7 +518,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: sessionContainerKey,
     overwrite: true,
     sample: {
-      schema_version: 1,
+      schema_version: 2,
       version: 1,
       incarnation: INC,
       machine_id: id("mch", 9),
@@ -1246,7 +1256,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     schema: secretRow,
     keyOf: secretKey,
     overwrite: true,
-    sample: { schema_version: 1, version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN", kind: "env", delivery: "always", project_ids: [PRJ], has_value: true, updated_by: USR, updated_at: AT },
+    sample: { schema_version: 2, version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN", kind: "env", delivery: "always", project_ids: [PRJ], has_value: true, updated_by: USR, updated_at: AT },
   },
   secret_value: { schema: secretValueRow, keyOf: secretValueKey, overwrite: true, sample: { schema_version: 2, version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, ciphertext: new Uint8Array([1]) } },
   secret_name: { schema: secretNameRow, keyOf: secretNameKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN" } },
@@ -1255,7 +1265,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     schema: connectorConnectionRow,
     keyOf: connectorConnectionKey,
     overwrite: true,
-    sample: { schema_version: 1, version: 1, incarnation: INC, connection_id: id("cnn", 1), holder_id: USR, connector: "notion", app: { kind: "auto", client_id: "client-1" }, access: "read", state: "connected", tools: [{ name: "notion-search", description: "Search", input_schema: { type: "object" }, changed: { description: "New", input_schema: {} } }], tools_read_at: AT, connected_at: AT, updated_at: AT },
+    sample: { schema_version: 2, version: 1, incarnation: INC, connection_id: id("cnn", 1), holder_id: USR, connector: "notion", app: { kind: "auto", client_id: "client-1" }, access: "read", state: "connected", tools: [{ name: "notion-search", description: "Search", input_schema: { type: "object" }, changed: { description: "New", input_schema: {} } }], tools_read_at: AT, connected_at: AT, updated_at: AT },
   },
   connector_value: {
     schema: connectorValueRow,

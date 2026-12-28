@@ -15,7 +15,7 @@ import { StatusBadge } from "../../ui/status-badge.tsx";
 import { FieldError } from "../../ui/text-field.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { keptDrafts } from "../local/kept-draft.ts";
-import { SessionFeedContext } from "../local/session-feed.ts";
+import { SessionFeedContext, useIsHeld } from "../local/session-feed.ts";
 import { type Approval, CATEGORY_KEYS, GATE_KEYS, issueOf, Material } from "./approval-material.tsx";
 import { type Decision, DecisionStatus, forgetAnswerDraft, KeptAnswerContext, projectNameOf, ReasonField, useAnswerDraft, useDecision, Waiting } from "./decision.tsx";
 import { DesignImageContext, type DesignImageLoader, designImageLoader } from "./design-material.tsx";
@@ -355,6 +355,7 @@ const CANNOT_ANSWER_KEYS = {
 export function AnswerPart({ open, io, extra, restart, acceptance }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode; restart?: RestartAsk | undefined; acceptance?: AcceptanceAsk }) {
   const { t } = useI18n();
   const { approval, decision } = open;
+  const held = useIsHeld(approval?.place ?? null);
   // 資料が変わったら書きかけを引き継がないよう、資料ごとに分けて置く
   const owner = io.auth.current()?.userId ?? null;
   const place = approval === null ? null : `${approval.approval_id}/${approval.material_digest}`;
@@ -368,7 +369,7 @@ export function AnswerPart({ open, io, extra, restart, acceptance }: { open: Ope
     <KeptAnswerContext value={kept}>
       <Answered approval={approval} acceptance={acceptance} />
       <DeliveryFailed approval={approval} />
-      <DecisionStatus decision={decision} state={approval.state} delivery={approval.delivery} online={io.online()} />
+      <DecisionStatus decision={decision} state={approval.state} delivery={approval.delivery} held={held} online={io.online()} />
       {/* 資料が変わったら、開いていた理由の欄を持ち越さない */}
       {approval.state !== "waiting" || decision.pending !== null ? null : approval.can_answer ? (
         <Answers key={approval.material_digest} approval={approval} decision={decision} extra={extra} restart={restart} io={io} acceptance={acceptance} />

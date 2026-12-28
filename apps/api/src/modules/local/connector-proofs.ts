@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { connectorsOn } from "@nd-factory/contracts/connectors";
 import type { ConnectorProof, connectorProofsRequest } from "@nd-factory/contracts/machine-endpoint";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
+import type { SessionAccountGroup } from "@nd-factory/contracts/rows/account-groups";
 import { connectorAppCodec, connectorAppKey, connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorLimitCodec, connectorLimitKey, connectorProofCodec, connectorProofKey } from "@nd-factory/contracts/rows/connectors";
 import { type MachineRow, type SealedSecrets, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import { CONNECTOR_PROOF_LIFETIME_MS } from "@nd-factory/contracts/tokens";
@@ -13,6 +14,7 @@ import type { z } from "zod";
 import { readMachine } from "../machines/rows.ts";
 import { load, loadAll } from "../projects/rows.ts";
 import type { FeatureFlags } from "../saas/flags.ts";
+import { usableInGroup } from "../secrets/account-groups.ts";
 import { isLive, isSameRun, sessionOfRequest, startedAt, stillSeated } from "./session-givable.ts";
 
 // コネクタの証明の発行と、呼び出しごとの確かめ（docs/nd-factory/connectors.md の「コネクタの証明」）。
@@ -46,8 +48,8 @@ export async function issueConnectorProof(db: Db, machine: MachineRow, request: 
   return { ok: true, sealed: await sealCode(request.public_key, JSON.stringify(issued), "connector-proof"), writes: [putIfAbsent({ table: TABLE, item, onConflict: "fail" })] };
 }
 
-/** 証明を示した相手。teamId は、セッションのプロジェクトの今の割り当てのチーム */
-export type ConnectorCaller = { readonly userId: Id<"usr">; readonly sessionId: string; readonly projectId: string; readonly teamId: string };
+/** 証明を示した相手。teamId は、セッションのプロジェクトの今の割り当てのチーム、accountGroup はセッションの行のアカウントグループ */
+export type ConnectorCaller = { readonly userId: Id<"usr">; readonly sessionId: string; readonly projectId: string; readonly teamId: string; readonly accountGroup: SessionAccountGroup | undefined };
 
 /** 証明を示した相手を、今の状態で確かめる。通せなければ null で、理由は分けない（示した相手に、証明やセッションの有無を教えない） */
 export async function readConnectorCaller(db: Db, flags: Pick<FeatureFlags, "isOn">, proof: string, nowMs: number): Promise<ConnectorCaller | null> {
@@ -60,7 +62,7 @@ export async function readConnectorCaller(db: Db, flags: Pick<FeatureFlags, "isO
   const [machine, session] = await Promise.all([readMachine(db, userId, row.machine_id as Id<"mch">), load(db, sessionContainerCodec, sessionContainerKey(row), "local")]);
   if (machine?.state !== "online" || session === null || !isLive(session.row) || !isSameRun(row, session.row)) return null;
   const seated = await stillSeated(db, machine, session.row);
-  return seated.ok ? { userId, sessionId: row.session_id, projectId: session.row.project_id, teamId: seated.teamId } : null;
+  return seated.ok ? { userId, sessionId: row.session_id, projectId: session.row.project_id, teamId: seated.teamId, accountGroup: session.row.account_group } : null;
 }
 
 // 使えない理由。中継が、何をどこで直すかの文にして AI へ返す
@@ -81,13 +83,16 @@ async function hasApp(db: Db, { app, connector }: ConnectorConnectionRow): Promi
 export async function readUsableConnector(db: Db, flags: Pick<FeatureFlags, "valuesFor">, caller: ConnectorCaller, connector: string): Promise<UsableConnector> {
   const on = connectorsOn(new Map((await flags.valuesFor(caller.userId)).map((flag) => [flag.name, flag.on])));
   if (!on.some(({ id }) => id === connector)) return { ok: false, refusal: "disabled" };
-  const [limit, connections] = await Promise.all([
+  const [usable, limit, connections] = await Promise.all([
+    usableInGroup(db, caller.userId, caller.accountGroup),
     load(db, connectorLimitCodec, connectorLimitKey({ holder_id: caller.teamId, connector }), TABLE),
     loadAll(db, connectorConnectionCodec, connectorConnectionKey({ holder_id: caller.userId, connection_id: "" }).pk, "CONNECTION#", TABLE),
   ]);
   if (limit?.row.limit === "stopped") return { ok: false, refusal: "stopped_by_team" };
-  const own = connections.map(({ row }) => row).filter((row) => row.connector === connector);
-  const connection = own.find((row) => row.state === "connected") ?? own[0];
+  const { own, shared } = usable(connections.map(({ row }) => row).filter((row) => row.connector === connector));
+  // 同じグループの接続が使えなくても、「どのグループでも使う」接続へは落とさない。別のアカウントで黙って続けると、取り違えになる
+  const chosen = own.length > 0 ? own : shared;
+  const connection = chosen.find((row) => row.state === "connected") ?? chosen[0];
   if (connection === undefined || !(await hasApp(db, connection))) return { ok: false, refusal: "not_connected" };
   if (connection.state === "reauth_required") return { ok: false, refusal: "reauth_required", connection };
   return { ok: true, connection, access: limit?.row.limit === "read_only" ? "read" : connection.access };

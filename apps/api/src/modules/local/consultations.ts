@@ -8,6 +8,7 @@ import type { GithubApp } from "../projects/github-app.ts";
 import { load, loadAll, repositoriesOf, workProjectOf } from "../projects/rows.ts";
 import { currentRepository } from "../projects/work-repository.ts";
 import { isSolo } from "../teams/teams.ts";
+import { isMovedAway } from "./rows.ts";
 
 // 仕事のリポジトリの相談のセッション（docs/nd-factory/mission-work.md の「相談のコンテナ」）が、ふつうのセッションと違う所。
 // 会話を残す長さ・本人のほかに見せないこと（I36）。設定の控えを渡す前に GitHub で private と確かめること（I38）も持つ
@@ -15,6 +16,13 @@ import { isSolo } from "../teams/teams.ts";
 /** マシンのセッションのコンテナの行。consistent を偽にするのは、短い間隔で読み直す表示だけ */
 export const readContainers = async (db: Db, machineId: string, consistent = true): Promise<SessionContainerRow[]> =>
   (await loadAll<SessionContainerRow>(db, sessionContainerCodec, `MACHINE#${machineId}`, "CONTAINER#", "local", consistent)).map((l) => l.row);
+
+/** 本人のセッション 1 つを、本人のどの PC にあるかによらずに引く。別の PC へ移した後の古い行は見ない */
+export async function ownSessionOf(db: Db, userId: Id<"usr">, sessionId: string): Promise<SessionContainerRow | undefined> {
+  const machines = await readOwnerMachines(db, userId);
+  const rows = (await Promise.all(machines.map(({ machine_id }) => readContainers(db, machine_id)))).flat();
+  return rows.find((row) => row.session_id === sessionId && !isMovedAway(row));
+}
 
 /** 会話を残す長さ（秒） */
 const RETENTION_SECONDS = 30 * 86_400;

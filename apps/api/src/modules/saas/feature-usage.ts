@@ -47,6 +47,9 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   "guide.beginner_mode": "recorded",
   // PC の中だけで済み、API に何も届かない
   self_diagnosis: "unmeasured",
+  // 使うのは、ほかの会話の文と同じ local_inputs.create。専用の操作が無い
+  pc_diagnosis_guide: "unmeasured",
+  account_groups: ["account_groups.create"],
 };
 
 // 使われ方が少なくて当たり前なので判定しない操作。読む操作（ページを開くと呼ばれ、使ったかを表さない）のほか、
@@ -63,8 +66,10 @@ const SELDOM_ENTITIES: ReadonlySet<string> = new Set([
 const ALL: readonly OperationDef[] = OPERATIONS;
 const UNSERVED: ReadonlySet<string> = new Set(UNSERVED_OPERATIONS);
 const BY_FLAG: ReadonlySet<string> = new Set(Object.values(FLAG_OPERATIONS).flatMap((counted) => (typeof counted === "string" ? [] : counted)));
+// 数えない操作の対象。理解の記録は、答えた回数を本人のほかの人に件数でも見せない（docs/nd-factory/beginner-mode.md の「理解をどう見るか」）
+const UNCOUNTED_ENTITIES: ReadonlySet<string> = new Set(["understandings"]);
 // 日ごとに数える操作。利用者が呼び、受けるコードがあるもの
-const COUNTED: readonly OperationDef[] = ALL.filter((op) => op.endpoint === "user" && !UNSERVED.has(op.name));
+const COUNTED: readonly OperationDef[] = ALL.filter((op) => op.endpoint === "user" && !UNSERVED.has(op.name) && !UNCOUNTED_ENTITIES.has(op.entity));
 // 判定する操作。トグルの機能の操作は、トグルで判定する
 const JUDGED: ReadonlySet<string> = new Set(COUNTED.filter((op) => op.access === "write" && !SELDOM_VERBS.has(op.verb) && !SELDOM_ENTITIES.has(op.entity) && !BY_FLAG.has(op.name)).map((op) => op.name));
 
