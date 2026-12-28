@@ -62,3 +62,45 @@
     color: var(--color-primary-text);
   }
 }
+/* ターミナルのタブの中身。端末の下に、開けない理由・つなぎ直し・シェルの終わりを出す */
+.nd-panel[data-panel="terminal"] {
+  overflow: hidden;
+  background: var(--color-surface);
+}
+.nd-terminal-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+}
+.nd-terminal-panel > .nd-terminal {
+  flex: 1;
+  block-size: auto;
+}
+.nd-terminal-notice {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-terminal-notice > p {
+  margin: 0;
+}
+/* 端末を描く前は、理由だけを真ん中に出す */
+.nd-terminal-notice:only-child {
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  border: 0;
+  text-align: center;
+}
+/* 開いている間だけの知らせは端末に重ね、出入りで端末の行の数を変えない */
+.nd-terminal-notice[data-terminal-notice="opening"] {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: 0;
+  background: var(--color-surface);
+}

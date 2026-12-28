@@ -8,6 +8,13 @@
   flex-direction: column;
   gap: var(--space-2);
 }
+/* 役のアイコンと名前。AI の発言のまとまりの頭に 1 行で置く */
+.nd-speaker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: 0 var(--space-1);
+}
 /* 自分の発言は吹き出しにし、応答は枠の無い本文にする */
 .nd-unit-body {
   min-inline-size: 0;

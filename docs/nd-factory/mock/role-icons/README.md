@@ -1,6 +1,6 @@
 # 役のアイコンのモック
 
-会話・「承認待ち・問い合わせ」・進捗で、どの役の AI の発言や依頼か、だれが対応中かを絵で示す（#1963）。対象はオーガナイザー・バトラー・レフェリー・ワーカーの 4 つで、レフェリーとスーパーバイザーは 1 つを共用する。まだ作っていない。
+会話・「承認待ち・問い合わせ」・進捗で、どの役の AI の発言や依頼か、だれが対応中かを絵で示す（#1963）。対象はオーガナイザー・バトラー・レフェリー・ワーカーの 4 つで、レフェリーとスーパーバイザーは 1 つを共用する。会話には作り、「承認待ち・問い合わせ」と進捗はまだ作っていない。
 
 ## 見方と、直した後の確認
 
@@ -33,12 +33,12 @@
 
 | 所 | 値 | 役 |
 | --- | --- | --- |
-| 手元の会話 | 会話の行の `role` | `organizer` はオーガナイザー、`conductor` はワーカー |
+| 手元の会話 | 会話の行の `role` | `organizer` はオーガナイザー、`conductor` はワーカー、`butler` はバトラー |
 | 実行の会話 | 会話の対応（`talks`）を持つ所 | 実行の `talks` はワーカー、計画の `talks` はレフェリー |
-| 依頼を出した役 | 承認の依頼の行の `issuer` | 値と同じ役。今は API が一覧にも詳細にも返していないので、返す欄を足す |
+| 依頼を出した役 | 承認の依頼の行の `issuer` | 値と同じ役。API が一覧と詳細の両方で返し、値の無い前の依頼では null になる |
 | 対応中の役 | 進捗の行の受け持つ者 | レフェリー・バトラー・オーガナイザー |
 
-オーガナイザーがまとめた資料（取り次ぎの資料）は、作った役の値を持たない。バトラーが作った資料にも、今のフロントは「オーガナイザーが調べて」と出す。実装では、作った役を資料と一緒に保存し、その値でアイコンと文を出す。値の無い前の資料では、文だけを残してアイコンを出さない。
+取り次ぎの資料を作った役は、API が資料と一緒に保存し、詳細の `relay_by` で返す。バトラーが作った資料にも、今のフロントは「オーガナイザーが調べて」と出す。実装では、`relay_by` の値でアイコンと文を出す。値の無い前の資料では、文だけを残してアイコンを出さない。
 
 ## 画像
 
@@ -51,3 +51,13 @@
 | 承認待ち・問い合わせの一覧 | `waiting` | [画像](issue-1963-pc-light-waiting.png) | [画像](issue-1963-pc-dark-waiting.png) | [画像](issue-1963-phone-light-waiting.png) | [画像](issue-1963-phone-dark-waiting.png) |
 | 承認待ち・問い合わせの詳細 | `detail` | [画像](issue-1963-pc-light-detail.png) | [画像](issue-1963-pc-dark-detail.png) | [画像](issue-1963-phone-light-detail.png) | [画像](issue-1963-phone-dark-detail.png) |
 | 進捗 | `progress` | [画像](issue-1963-pc-light-progress.png) | [画像](issue-1963-pc-dark-progress.png) | [画像](issue-1963-phone-light-progress.png) | [画像](issue-1963-phone-dark-progress.png) |
+
+## 実装したフロント
+
+会話に作ったものを、実際のフロントで撮った画像である。会話・Issue は作り物である。
+
+| 場面 | 1280 px・ライト | 1280 px・ダーク | 390 px・ライト | 390 px・ダーク |
+| --- | --- | --- | --- | --- |
+| オーガナイザーの会話 | [画像](issue-1963-screen-pc-light-talk.png) | [画像](issue-1963-screen-pc-dark-talk.png) | [画像](issue-1963-screen-phone-light-talk.png) | [画像](issue-1963-screen-phone-dark-talk.png) |
+| Issue の実行の会話 | [画像](issue-1963-screen-pc-light-run.png) | [画像](issue-1963-screen-pc-dark-run.png) | [画像](issue-1963-screen-phone-light-run.png) | [画像](issue-1963-screen-phone-dark-run.png) |
+| 計画の判断の会話 | [画像](issue-1963-screen-pc-light-plan.png) | [画像](issue-1963-screen-pc-dark-plan.png) | [画像](issue-1963-screen-phone-light-plan.png) | [画像](issue-1963-screen-phone-dark-plan.png) |

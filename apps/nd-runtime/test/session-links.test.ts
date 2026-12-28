@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { Duplex, PassThrough } from "node:stream";
-import { CHANNEL_PROTOCOL } from "@nd-factory/contracts/runtime-channel";
+import { CHANNEL_PROTOCOL, RPC_ERROR } from "@nd-factory/contracts/runtime-channel";
 import { decodeTerminalReply, type TerminalEvent } from "@nd-factory/core/terminal-relay";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LinkEnd, LinkItem, SessionLink } from "../src/session-links.ts";
 import { createSessionTerminals } from "../src/session-terminals.ts";
 import { sessionNames } from "../src/session-containers.ts";
 import { sha256Hex } from "../src/tail.ts";
-import { speaking } from "./fixtures/runtime-container.ts";
+import { replying, speaking } from "./fixtures/runtime-container.ts";
 import { createLinkWorld, LINK_SIDES, type LinkWorld, type LinkWorldOptions } from "./fixtures/session-links.ts";
 import { MACHINE_ID } from "./support.ts";
 
@@ -149,6 +149,42 @@ describe("コンテナの部分が切れたとき", () => {
     await until(() => expect(terminals.report().open).toBe(0));
     await world.container.keep();
     expect([opened(), world.container.open(), events.at(-1)]).toEqual([2, true, { event: "exit", reason: "closed", code: null }]);
+  });
+});
+
+describe("コンテナの部分が、つなぎの仕事だけに失敗したとき", () => {
+  const OPEN = { error: null };
+  const REFUSED = { error: { code: RPC_ERROR.internal, message: "行えませんでした" } };
+  /** 名乗ったつなぎの仕事のうち `failing` だけを断る。開いた後の続きには答えない */
+  const failingAt = async (failing: string): Promise<string[]> => {
+    const asked: string[] = [];
+    await setup("本体");
+    world.part.agent = replying(["session_link_open", "session_link_send", "session_link_receive", "session_link_close"], (method) => {
+      asked.push(method);
+      if (method === failing) return REFUSED;
+      if (method === "session_link_open") return { result: OPEN };
+      return method === "session_link_close" ? { result: { clean: true } } : undefined;
+    });
+    await world.renew();
+    return asked;
+  };
+
+  it("開くのを断られたら、開きかけを閉じさせて本体で開く。通り道は閉じない", async () => {
+    const asked = await failingAt("session_link_open");
+    const { items } = await openFiles();
+    programs[0]!.output.write('{"event":"changed","path":"a.md","sha256":null}\n');
+    await until(() => expect(items).toHaveLength(1));
+    await until(() => expect(asked).toContain("session_link_close"));
+    expect(world.container.open()).toBe(true);
+  });
+
+  it.each(["session_link_send", "session_link_receive"])("%s を断られたら、開いた側を閉じさせ、失われたと 1 回だけ知らせる", async (failing) => {
+    const asked = await failingAt(failing);
+    const { link, ends } = await openFiles();
+    link.send(1, Buffer.from("{}"));
+    await until(() => expect(ends).toEqual([{ lost: true, code: null }]));
+    await until(() => expect(asked.filter((method) => method === "session_link_close")).toHaveLength(1));
+    expect(world.container.open()).toBe(true);
   });
 });
 

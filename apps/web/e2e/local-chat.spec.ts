@@ -39,6 +39,28 @@ async function openChat(page: Page, turns: number): Promise<LocalWorld> {
 
 const sent = (world: LocalWorld) => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item["answers"]);
 
+test("役のアイコンは AI の発言の本文の上に重ならずに出て、本文の幅は出さないときと同じ（#1963）", async ({ page }) => {
+  await openChat(page, 2);
+  const speaker = flow(page).locator(".nd-speaker").last();
+  await expect(speaker).toHaveText("オーガナイザー");
+  const bodies = () =>
+    flow(page)
+      .locator('.nd-unit[data-kind="assistant"] > .nd-unit-body')
+      .evaluateAll((all) => all.map((body) => [body.getBoundingClientRect().left, body.getBoundingClientRect().width]));
+  const boxes = await speaker.evaluate((line) => {
+    const [icon, name, body] = [line.querySelector(".nd-role-icon")!, line.lastElementChild!, line.parentElement!.querySelector(".nd-unit-body")!].map((el) => el.getBoundingClientRect());
+    return { iconToName: name!.left - icon!.right, lineToBody: body!.top - icon!.bottom };
+  });
+  expect(boxes.iconToName).toBeGreaterThan(0);
+  expect(boxes.lineToBody).toBeGreaterThanOrEqual(0);
+  const shown = await bodies();
+  expect(shown.length).toBeGreaterThan(0);
+  await flow(page).evaluate((list) => {
+    for (const line of list.querySelectorAll<HTMLElement>(".nd-speaker")) line.style.display = "none";
+  });
+  expect(await bodies()).toEqual(shown);
+});
+
 test("Enter で 1 回だけ送り、Shift+Enter と Alt+Enter は改行にし、日本語の変換中の Enter では送らない", async ({ page }) => {
   const world = await openChat(page, 1);
   // スマートフォンの幅では、送るボタンの下に潜らない短い文にする（#1270）

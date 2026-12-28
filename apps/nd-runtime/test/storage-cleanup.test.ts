@@ -24,7 +24,7 @@ const bad = (stderr = ""): CommandResult => ({ code: 1, stdout: "", stderr });
 
 /** サイドカーの中の Docker。ビルドキャッシュの量と、中のコンテナ（ラベルと状態）を持つ */
 type Inner = { cache: number; containers: { id: string; labels: Record<string, string>; status: "running" | "exited" }[] };
-type PcContainer = { running: boolean; session: string; role: "session" | "docker" | "cleanup"; volume?: string };
+type PcContainer = { running: boolean; paused?: boolean; session: string; role: "session" | "docker" | "cleanup"; volume?: string };
 
 const size = (text: string): number => Number(/^(\d+)GB$/.exec(text)?.[1]) * GB;
 
@@ -47,7 +47,7 @@ function fakeDocker() {
       if (first === "container" && second === "inspect") {
         const found = fake.pc.get(name);
         if (found === undefined) return bad("No such container");
-        return ok(args.includes("{{.Image}}") ? "sha256:session\n" : `${found.running}\n`);
+        return ok(args.includes("{{.Image}}") ? "sha256:session\n" : `${found.running} ${found.paused === true}\n`);
       }
       if (first === "rm" && args.includes("--force")) {
         fake.pc.delete(name);
@@ -74,7 +74,7 @@ function fakeDocker() {
       }
       if (first === "exec" && args[2] === "docker") {
         const target = fake.pc.get(String(second));
-        if (target?.running !== true) return bad("not running");
+        if (target?.running !== true || target.paused === true) return bad("not running");
         if (target.role === "cleanup" && fake.cleanupDown) return bad("Cannot connect");
         const inner = fake.inner.get(target.volume ?? "") ?? { cache: 0, containers: [] };
         const rest = args.slice(5);
@@ -313,6 +313,95 @@ describe("止まっているセッションの片付け", () => {
     await cleaner.tick("normal");
     expect(starts(fake)).toEqual([]);
     // 起こし終わるはずの時間を過ぎても止まっていれば、また片付ける
+    clock.now = T0 + HOUR;
+    await cleaner.tick("normal");
+    expect(inner.cache).toBe(10 * GB);
+  });
+});
+
+describe("一時停止のセッションには触らない（#3004）", () => {
+  const names = sessionNames(SES, MACHINE_ID);
+  const pause = (fake: ReturnType<typeof fakeDocker>, ...targets: string[]): void => {
+    for (const name of targets) Object.assign(fake.pc.get(name)!, { running: true, paused: true });
+  };
+  /** 状態を読むほかに Docker へ打ったもの */
+  const touched = (fake: ReturnType<typeof fakeDocker>) => fake.calls.filter((c) => c[0] !== "container");
+  /** 当てはまる最初の操作の直後に、セッションを凍らせる Docker */
+  const pausedAfter = (fake: ReturnType<typeof fakeDocker>, match: (args: readonly string[]) => boolean): CommandRunner => {
+    let done = false;
+    return async (args, opts) => {
+      const result = await fake.runner(args, opts);
+      if (!done && match(args)) {
+        done = true;
+        pause(fake, names.container, names.sidecar);
+      }
+      return result;
+    };
+  };
+
+  it.each([
+    { at: "一覧で一時停止", state: "paused" as const, frozen: [names.container, names.sidecar] },
+    { at: "一覧では動いている", state: "running" as const, frozen: [names.container, names.sidecar] },
+    { at: "一覧では止まっている", state: "stopped" as const, frozen: [names.container, names.sidecar] },
+    { at: "サイドカーだけが凍った", state: "running" as const, frozen: [names.sidecar] },
+    { at: "セッションのコンテナだけが凍った", state: "running" as const, frozen: [names.container] },
+  ])("$at セッションには docker exec を打たず、一時のサイドカーも起こさない", async ({ state, frozen }) => {
+    const fake = fakeDocker();
+    const inner: Inner = { cache: 15 * GB, containers: [] };
+    addSession(fake, SES, true, inner);
+    pause(fake, ...frozen);
+    const { cleaner, warns } = cleanerOf(fake, { now: T0 }, { sessions: async () => [{ session_id: SES, state }] });
+    await cleaner.tick("stop");
+    expect(touched(fake)).toEqual([]);
+    expect(inner.cache).toBe(15 * GB);
+    expect(warns).toEqual([]);
+  });
+
+  it("セッションのコンテナが凍っていれば、サイドカーが止まっていても一時のサイドカーを起こさない", async () => {
+    const fake = fakeDocker();
+    addSession(fake, SES, false, { cache: 15 * GB, containers: [] });
+    pause(fake, names.container);
+    await cleanerOf(fake, { now: T0 }, { sessions: async () => [{ session_id: SES, state: "stopped" }] }).cleaner.tick("stop");
+    expect(touched(fake)).toEqual([]);
+  });
+
+  it.each([
+    { at: "前の回の残りを消した後", uidMap: "", match: (a: readonly string[]) => a[0] === "rm" },
+    { at: "番号の範囲を置いた後", uidMap: "         0       1000          1\n         1     100000      65536\n", match: (a: readonly string[]) => a[0] === "cp" && String(a.at(-1)).endsWith("/etc/subgid") },
+  ])("止まったサイドカーを片付けの対象に選び、$at に凍ったら、一時のサイドカーを起こさない", async ({ uidMap, match }) => {
+    const fake = fakeDocker();
+    fake.uidMap = uidMap;
+    const inner: Inner = { cache: 15 * GB, containers: [] };
+    addSession(fake, SES, false, inner);
+    const { cleaner, warns } = cleanerOf(fake, { now: T0 }, { docker: pausedAfter(fake, match) });
+    await cleaner.tick("normal");
+    expect(fake.calls.filter((c) => c[0] === "start" || c[0] === "exec" || (c[0] === "run" && c.includes("--detach")))).toEqual([]);
+    expect(fake.pc.has(cleanupSidecarName(SES, MACHINE_ID))).toBe(false);
+    expect(inner.cache).toBe(15 * GB);
+    expect(warns).toEqual([]);
+  });
+
+  it("動いているサイドカーの片付けの途中で凍ったら、続きの docker exec を打たず、失敗として残さない", async () => {
+    const fake = fakeDocker();
+    const inner: Inner = { cache: 15 * GB, containers: [test("closed", "7", "exited")] };
+    addSession(fake, SES, true, inner);
+    fake.closed.add(`${RECORDS}#7`);
+    const { cleaner, warns } = cleanerOf(fake, { now: T0 }, { docker: pausedAfter(fake, (a) => a.includes("prune")) });
+    await cleaner.tick("normal");
+    expect(fake.calls.filter((c) => c[0] === "exec")).toHaveLength(1);
+    expect(inner.containers.map((c) => c.id)).toEqual(["closed"]);
+    expect(warns).toEqual([]);
+  });
+
+  it("再開したら、次の回にまた片付ける", async () => {
+    const fake = fakeDocker();
+    const inner: Inner = { cache: 15 * GB, containers: [] };
+    addSession(fake, SES, true, inner);
+    pause(fake, names.container, names.sidecar);
+    const clock = { now: T0 };
+    const { cleaner } = cleanerOf(fake, clock);
+    await cleaner.tick("normal");
+    for (const name of [names.container, names.sidecar]) fake.pc.get(name)!.paused = false;
     clock.now = T0 + HOUR;
     await cleaner.tick("normal");
     expect(inner.cache).toBe(10 * GB);

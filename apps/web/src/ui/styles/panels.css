@@ -151,8 +151,8 @@
   .nd-panels .dv-default-tab[data-preview="true"] .dv-default-tab-content {
     font-style: italic;
   }
-  /* 承認待ちの詳細の題は問いの 1 文、実行の詳細と受け入れテストの詳細の題は Issue の題で長いので、省いてタブの列に収める。全文はツールチップと読み上げで分かる */
-  .nd-panels :is([data-layout-tab="waiting"], [data-layout-tab="run"], [data-layout-tab="test"]) .dv-default-tab-content {
+  /* 承認待ちの詳細の題は問いの 1 文、実行の詳細と受け入れテストの詳細の題は Issue の題、ターミナルの題はセッションの名前を含んで長いので、省いてタブの列に収める。全文はツールチップと読み上げで分かる */
+  .nd-panels :is([data-layout-tab="waiting"], [data-layout-tab="run"], [data-layout-tab="test"], [data-layout-tab="terminal"]) .dv-default-tab-content {
     overflow: hidden;
     max-inline-size: 9rem;
     text-overflow: ellipsis;

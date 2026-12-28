@@ -38,7 +38,7 @@ describe("パネルの配置を覚える", () => {
     const chat = LAYOUT.panels[CHAT];
     expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION + 1, desktop: LAYOUT }))).toBeNull();
     expect(of("{")).toBeNull();
-    expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { [CHAT]: chat, terminal: { id: "terminal", contentComponent: "terminal" } } } }))).toBeNull();
+    expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { [CHAT]: chat, later: { id: "later", contentComponent: "later" } } } }))).toBeNull();
     expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { progress: LAYOUT.panels.progress } } }))).toBeNull();
     // サイドバーの中身は、パネルとして配置に置かない
     expect(of(JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { [CHAT]: chat, search: { id: "search", contentComponent: "search" } } } }))).toBeNull();
@@ -92,12 +92,12 @@ describe("パネルの配置を覚える", () => {
   });
 
   // editor:ses_1 はセッションごとに 1 つだった版の id
-  it.each(["editor:3", "editor:ses_1"])("ファイルのタブは覚えず、前の版が書いた配置からもエディターだけを外す（%s）", (EDITOR) => {
+  it.each(["editor:3", "editor:ses_1", "terminal:2"])("ファイルとターミナルのタブは覚えず、前の版が書いた配置からもそのタブだけを外す（%s）", (EDITOR) => {
     const leaf = (id: string, size: number, views: string[]) => ({ type: "leaf", size, data: { id, views, activeView: views.at(-1) } });
     const layoutOf = (data: object[], active: string) => ({
       ...LAYOUT,
       grid: { ...LAYOUT.grid, root: { type: "branch", size: 700, data }, maximizedNode: { location: [1] } },
-      panels: { side: { id: "side", contentComponent: "side" }, [CHAT]: { id: CHAT, contentComponent: "chat" }, [EDITOR]: { id: EDITOR, contentComponent: "editor" } },
+      panels: { side: { id: "side", contentComponent: "side" }, [CHAT]: { id: CHAT, contentComponent: "chat" }, [EDITOR]: { id: EDITOR, contentComponent: EDITOR.split(":")[0] } },
       activeGroup: active,
     });
     const beside = layoutOf([leaf("side", 270, ["side"]), leaf("main", 1010, [CHAT, EDITOR])], "main");
@@ -106,7 +106,7 @@ describe("パネルの配置を覚える", () => {
     const written = (desktop: object) => {
       const { storage, values } = memoryStorage();
       keepLayout(storage, "desktop", desktop as never);
-      expect(values.get(PANEL_LAYOUT_KEY)).not.toContain("editor");
+      expect(values.get(PANEL_LAYOUT_KEY)).not.toContain(EDITOR);
       return storage;
     };
     for (const storageOf of [before, written]) {

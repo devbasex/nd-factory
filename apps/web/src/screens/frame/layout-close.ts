@@ -1,7 +1,8 @@
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import { useEffect } from "react";
-import { type EditorPanelId, isDockPanelId, isEditorPanelId, isPanelKind, isRoutedKind, isSessionFilesId, isTalkDetailId, PANEL_KINDS, sessionOfPanel, type TalkTarget } from "../../ui/panels.ts";
+import { type EditorPanelId, isDockPanelId, isEditorPanelId, isPanelKind, isRoutedKind, isSessionFilesId, isTalkDetailId, isTerminalPanelId, PANEL_KINDS, sessionOfPanel, type TalkTarget } from "../../ui/panels.ts";
 import { closeOpenFile, isRead, openFileAt } from "../local/editor-open-files.ts";
+import { closeTerminalPanel } from "../local/terminal-panels.ts";
 import { BY_FOCUS, idsOfPath, lastDetailTab } from "./dock-places.ts";
 import { documentTabs, documentUrlOfPanel } from "./document-tabs.ts";
 import { FOCUS_MOVED, focusTab, goToList, isDocumentOwner, nextTalk, panelOfUrl, pathOf } from "./layout-moves.ts";
@@ -67,7 +68,8 @@ function closeFile(panel: IDockviewPanel, id: EditorPanelId): void {
   closeOpenFile(id);
 }
 
-function closeMessages(api: DockviewApi, panel: IDockviewPanel): void {
+/** どの URL も指さないパネル（システムメッセージの履歴とターミナル）を外す */
+function closeUnaddressed(api: DockviewApi, panel: IDockviewPanel): void {
   hidePanel(api, panel);
   // 閉じたタブと一緒に消えたフォーカスを、残ったタブへ置く
   if (document.activeElement === document.body) focusTab(api.activePanel);
@@ -84,7 +86,11 @@ export function closePanel(layout: LayoutState, panel: IDockviewPanel): void {
   if (kind === "chat") closeChat(layout, api, panel);
   else if (kind === "document") closeDocument(layout, api, panel);
   else if (isRoutedKind(kind)) onCloseRouted(kind, afterRouted(layout, api));
-  else if (kind === "messages") closeMessages(api, panel);
+  else if (kind === "messages") closeUnaddressed(api, panel);
+  else if (isTerminalPanelId(panel.id)) {
+    closeUnaddressed(api, panel);
+    closeTerminalPanel(panel.id);
+  }
 }
 
 /**

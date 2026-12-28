@@ -1250,6 +1250,20 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     }
   });
 
+  it.each(["worker", "referee", "organizer", "butler"] as const)("一覧と詳細は、依頼を出した者（%s）を返す（#3178）", async (issuer) => {
+    const { w, id, row } = await held(asking({ issuer }));
+    expect(row).toMatchObject({ issuer });
+    expect(await detail(w, id)).toMatchObject({ issuer, relay: null, relay_by: null });
+  });
+
+  it("出した者の値を持たない依頼は、一覧でも詳細でも issuer を null で返し、ほかの項目は今と同じに読める（#3178）", async () => {
+    const { w, id, row } = await held(asking({ issuer: undefined }));
+    expect(row).toMatchObject({ issuer: null, gate: "ask", title: ASK.question, answerable: true });
+    const item = await detail(w, id);
+    expect(item).toMatchObject({ issuer: null, relay_by: null, answerable: true, can_answer: true, material: { ask: ASK } });
+    expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
+  });
+
   // バトラーに替える（#1445。docs/nd-factory/detail/decisions.md の「バトラーに替える」）
   const approvalRow = (w: World, id: unknown) => w.table.rows("decisions").find((r) => r["approval_id"] === id && String(r["sk"]).startsWith("APPROVAL#") && !String(r["sk"]).includes("#ANSWER#"))!;
   const toldTo = async (w: World, session: string) => (await readInputs(w.db, MCH, w.now.ms)).filter((r) => r.session_id === session).map((r) => r.answers[0] ?? "");
@@ -1272,6 +1286,24 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     const none = await held(asking(), { conversation: false });
     expect(approvalRow(none.w, none.id)).toMatchObject({ triage: "human", triage_reason: "no_organizer" });
     expect(none.row).toMatchObject({ answerable: true });
+  });
+
+  it.each([["butler", true], ["organizer", false]] as const)("取り次ぎの資料を作った者（%s）を資料と一緒に保存し、詳細で返す（#3178）", async (by, butler) => {
+    const { w, id } = await held(asking(), { butler });
+    expect(await w.triages([triage({ action: "escalate", relay: RELAY })])).toEqual([{ result: "recorded", question_id: null }]);
+    expect(approvalRow(w, id)).toMatchObject({ relay: true, relay_by: by });
+    const item = await detail(w, id);
+    expect(item).toMatchObject({ issuer: "worker", relay_by: by, relay: { title: RELAY.title } });
+    expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
+  });
+
+  it("作った者の値を持たない前の取り次ぎの資料は、relay_by だけが null になり、ほかの項目は今と同じに読める（#3178）", async () => {
+    const { w, id } = await held();
+    await w.triages([triage({ action: "escalate", relay: RELAY })]);
+    const now = await detail(w, id);
+    const { relay_by: _by, ...before } = approvalRow(w, id);
+    w.table.seed("decisions", before);
+    expect(await detail(w, id)).toEqual({ ...now, relay_by: null });
   });
 
   it("バトラーの端末が閉じられない選択画面で止まっている間の依頼は、バトラーへ頼まず、オーガナイザーへ頼むか、いなければすぐ人へ出す（#1473）", async () => {

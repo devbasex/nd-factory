@@ -208,8 +208,8 @@ async function applyAnswer({ db, log, found, by, recorded, applied }: Held, item
   return applied(written.ok ? RECORDED : refused(409, "state_mismatch"), "answered");
 }
 
-/** 取り次ぎの資料を添えて人へ出す */
-async function applyEscalate({ db, log, found, recorded, applied }: Held, item: TriageOf<"escalate">, userId: MachineRow["user_id"]): Promise<Applied> {
+/** 取り次ぎの資料と、それを作った者を添えて人へ出す */
+async function applyEscalate({ db, log, found, by, recorded, applied }: Held, item: TriageOf<"escalate">, userId: MachineRow["user_id"]): Promise<Applied> {
   const { approval } = found;
   const { row } = approval;
   // 質問の取り次ぎの選択肢は、元の質問の選択肢のどれかに当たる（選んだものを元の選択肢の名前で NDF へ渡すため。#1489）
@@ -221,7 +221,7 @@ async function applyEscalate({ db, log, found, recorded, applied }: Held, item: 
   const language = await conversationLanguageOfUser(db, userId);
   if (language !== null && language !== item.relay.language) return plain(refused(400, "language_mismatch"));
   const { triage_until: _until, ...rest } = row;
-  const next: ApprovalRow = { ...rest, triage: "human", triage_reason: "escalated", relay: true };
+  const next: ApprovalRow = { ...rest, triage: "human", triage_reason: "escalated", relay: true, relay_by: by };
   const parts = materialParts(row.approval_id, cleanRelay(item.relay), RELAY_PART_FIRST).map((part) => putIfAbsent({ table: "decisions", item: rowToCreate(materialPartCodec, part), onConflict: "fail" }));
   const written = await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" }), ...parts, recorded], log);
   return applied(written.ok ? RECORDED : refused(409, "state_mismatch"), "escalated");

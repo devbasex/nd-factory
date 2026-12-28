@@ -12,6 +12,7 @@
         "docs/operations/editor-measurement.md",
         "docs/operations/retire-accounts-table.md",
         "docs/nd-factory/manual/local-environment.md",
+        "docs/nd-factory/manual/terminal.md",
         "docs/nd-factory/manual/verification-repositories.md"
       ]
     },
@@ -189,7 +190,9 @@
         "apps/web/src/screens/local/attached-*",
         "apps/web/src/screens/local/voice-input*",
         "apps/web/src/screens/local/response-stop.ts",
-        "apps/web/src/screens/local/context-extension.tsx"
+        "apps/web/src/screens/local/context-extension.tsx",
+        "apps/web/src/screens/local/talk-speaker.tsx",
+        "apps/web/src/ui/role-icon.tsx"
       ]
     },
     {
@@ -607,6 +610,7 @@
         "apps/nd-runtime/src/dev-container*.ts",
         "apps/nd-runtime/src/runtime-update.ts",
         "apps/web/src/screens/me-dev-containers.tsx",
+        "apps/web/src/screens/me-machine-removal.ts",
         "apps/web/src/screens/me-machines.tsx"
       ]
     },

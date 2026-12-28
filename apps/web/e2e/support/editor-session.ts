@@ -3,6 +3,7 @@ import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/loc
 import { expect, type Page } from "@playwright/test";
 import { type FakeWorkspace, serveEditorRelay } from "./editor-relay.ts";
 import { type LocalWorld, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./local-server.ts";
+import type { FakeShells } from "./terminal-shell.ts";
 import { signIn, stubNetwork } from "./network.ts";
 import { layoutTab } from "./panel.ts";
 
@@ -13,7 +14,7 @@ const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../..
 export const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 export const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e682";
 export const SESSION = `/m/${MACHINE}/c/${SES}/sessions/claude-1`;
-const RELAY_URL = "wss://relay.example.com/acme-test-ws";
+export const RELAY_URL = "wss://relay.example.com/acme-test-ws";
 // もう 1 つのセッション。エディターの中継も作業場所も別にする
 export const OTHER_SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e683";
 export const OTHER = { container_id: OTHER_SES, session_id: "claude-2" };
@@ -53,12 +54,12 @@ const FILES = { "src/invoice/list.ts": LIST, "src/env.ts": Array.from({ length: 
 export const OTHER_LIST = Array.from({ length: 20 }, (_, i) => `  // other line ${i + 1}`).join("\n");
 export const LINE_42 = '  return rows.sort(byNewest); // "newest"';
 
-type Opening = { readonly sessionState?: string; readonly containerState?: string; readonly path?: string; readonly design?: Row; readonly subFiles?: Record<string, string>; readonly talkRepository?: string };
+type Opening = { readonly sessionState?: string; readonly containerState?: string; readonly path?: string; readonly design?: Row; readonly subFiles?: Record<string, string>; readonly talkRepository?: string; readonly shells?: FakeShells; readonly replies?: Record<string, unknown> };
 
 // もう 1 つの会話には、同じファイルの別の行を指す質問を置く
 const otherAsked = asked.replaceAll("list.ts:42", "list.ts:7").replace("a-1", "b-1");
 
-export async function open(page: Page, { sessionState = "waiting", containerState = "running", path = SESSION, design = DESIGN, subFiles, talkRepository = "acme/web-app" }: Opening = {}): Promise<{ world: LocalWorld; files: FakeWorkspace; otherFiles: FakeWorkspace }> {
+export async function open(page: Page, { sessionState = "waiting", containerState = "running", path = SESSION, design = DESIGN, subFiles, talkRepository = "acme/web-app", shells, replies = {} }: Opening = {}): Promise<{ world: LocalWorld; files: FakeWorkspace; otherFiles: FakeWorkspace }> {
   const world = newWorld({
     session: sessionRow({ container_id: SES, place: { name: "web" }, session_id: "claude-1", open_questions: [QUESTION], state: { kind: sessionState, at: ago(0), since: ago(5) }, status: { schema: 1, workspace: { repository: talkRepository, commit: "4e1c9a7" } } }),
     others: [sessionRow({ ...OTHER, name: "beta-organizer", place: { name: "dev" }, open_questions: [QUESTION], state: { kind: "waiting", at: ago(0), since: ago(5) }, status: { schema: 1, workspace: { repository: "acme/web-app", commit: "4e1c9a7" } } })],
@@ -73,6 +74,7 @@ export async function open(page: Page, { sessionState = "waiting", containerStat
       "session_editors.open": (item: Row) => ({ ok: true, item: { editor_id: EDITOR_ID, session_id: item["session_id"], relay_url: item["session_id"] === OTHER_SES ? OTHER_RELAY_URL : RELAY_URL, ticket: TICKET, ticket_expires_at: ago(-60) } }),
       "session_editors.close": { ok: true, item: { editor_id: EDITOR_ID } },
       "session_editors.extend": { ok: true, item: { editor_id: EDITOR_ID, link_expires_at: ago(-900) } },
+      ...replies,
     },
   });
   pushLines(world, [asked]);
@@ -82,7 +84,7 @@ export async function open(page: Page, { sessionState = "waiting", containerStat
   // 枠の一覧が読むほかの操作（チーム・リポジトリなど）は、契約の見本を返す
   await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
   await serveLocal(page, world);
-  const files = await serveEditorRelay(page, RELAY_URL, { ...FILES, ...subFiles }, undefined, subFiles === undefined ? [] : [{ repo: "acme/ui", cloned: true }]);
+  const files = await serveEditorRelay(page, RELAY_URL, { ...FILES, ...subFiles }, undefined, subFiles === undefined ? [] : [{ repo: "acme/ui", cloned: true }], shells);
   const otherFiles = await serveEditorRelay(page, OTHER_RELAY_URL, { "src/invoice/list.ts": OTHER_LIST });
   await signIn(page, path);
   // 資料の URL では、会話は同じペインの資料のタブの後ろに隠れている
