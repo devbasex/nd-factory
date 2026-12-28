@@ -149,6 +149,70 @@ describe("登録", () => {
   });
 });
 
+// 現状固定（#3206）。カードを部品に分ける前に、ほかのテストが通らない分岐を固定する
+describe("登録先・渡すとき・欄の検査", () => {
+  const choose = (host: HTMLElement, label: string, value: string) => {
+    const select = [...host.querySelectorAll("label")].find((one) => one.textContent === label)!;
+    const field = host.querySelector<HTMLSelectElement>(`#${CSS.escape(select.htmlFor)}`)!;
+    act(() => {
+      field.value = value;
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
+
+  it("登録先をプロジェクトに、渡すときを「いつも」に替えると、その値で登録して案を確定する", async () => {
+    const { host, writes } = await open();
+    const card = host.querySelector('[data-part="secret-entry"]')!;
+    expect(card.textContent).toContain("acme-web");
+    choose(host, "登録先", "project");
+    choose(host, "渡すとき", "always");
+    expect(card.querySelector('a[href="/me?item=secrets"]')).not.toBeNull();
+    typeInto(fieldOf(host, "アクセストークン"), VALUE);
+    click(registerButton(host));
+    await settle();
+    const place = { holder: "project", project_id: PROJECT };
+    expect(writes()).toEqual([
+      { name: "secrets.create", item: { ...place, name: "NPM_TOKEN", kind: "env", delivery: "always", tool: "npm", description: PURPOSE, value: VALUE } },
+      { name: "setting_plans.apply", item: { plan_id: PLAN, index: 0, change: { ...NPM, place, delivery: "always", description: PURPOSE, secret_id: SECRET } } },
+    ]);
+  });
+
+  it("登録先がチームなら、チームの名前とチームの設定へのリンクを出し、ツールの分からない案は題を名前にする", async () => {
+    const { tool: _, ...plain } = NPM;
+    const { host } = await open({ changes: [entry({ ...plain, place: { holder: "team", team_id: "tm_example", project_ids: [] }, name: "ACME_TOKEN" })] });
+    const card = host.querySelector('[data-part="secret-entry"]')!;
+    expect(card.querySelector("h2")?.textContent).toBe("ACME_TOKEN");
+    expect(card.querySelector("details")).toBeNull();
+    expect([...card.querySelectorAll("select")].map((one) => [...one.options].map(({ value, text }) => [value, text]))[0]).toEqual([["team", expect.stringContaining("tm_example")], ["user", expect.any(String)]]);
+    expect([...card.querySelectorAll("a")].map((one) => one.getAttribute("href"))).toContain("/t/tm_example?item=secrets");
+  });
+
+  it("名前が形に合わなければ、理由を出して何も送らず、値を残す", async () => {
+    const { host, writes } = await open();
+    typeInto(fieldOf(host, "名前"), "1 bad");
+    typeInto(fieldOf(host, "アクセストークン"), VALUE);
+    click(registerButton(host));
+    await settle();
+    expect(writes()).toEqual([]);
+    expect(fieldOf(host, "名前")!.getAttribute("aria-invalid")).toBe("true");
+    expect(fieldOf(host, "アクセストークン")!.value).toBe(VALUE);
+  });
+
+  it("AWS の SSO の設定は 2 つの欄で受け、片方が空なら送らず、そろえば前後の空白を除いて送る", async () => {
+    const { host, writes } = await open({ changes: [entry({ ...NPM, tool: "aws_sso", name: "AWS_CONFIG_FILE", secret_kind: "file" })] });
+    expect(host.querySelector('input[type="file"]')).toBeNull();
+    const [url, region] = [...host.querySelectorAll<HTMLInputElement>("input")].slice(-2);
+    typeInto(url!, " https://example.awsapps.com/start ");
+    click(registerButton(host));
+    await settle();
+    expect(writes()).toEqual([]);
+    typeInto(region!, "ap-northeast-1");
+    click(registerButton(host));
+    await settle();
+    expect(writes()[0]!.item["value"]).toEqual({ start_url: "https://example.awsapps.com/start", region: "ap-northeast-1" });
+  });
+});
+
 describe("端末に残さない", () => {
   it("書いて、移って戻り、送った後の、端末の保存と URL と HTML に値が無い。直した名前は残る", async () => {
     const { host, show } = await open();

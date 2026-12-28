@@ -866,11 +866,7 @@ async function showOverlaid<R extends RouteId, T>(
   if (io.device === null || spec.snapshot === undefined) return;
   const found = await readStored(io.device, spec.snapshot, ops);
   if (found.kind !== "value") return;
-  set({
-    state: { kind: "rows", value: partsOf(ops, found.value), stale: false, failedAt: null, generation: found.generation },
-    projects: projectIdsOf(spec.snapshot.kind, found.value),
-    cursors,
-  });
+  set({ ...storedRowsOf(spec.snapshot.kind, ops, found), cursors });
 }
 
 type FoundSnapshot = Extract<Awaited<ReturnType<Device["readSnapshot"]>>, { kind: "value" }>;
@@ -1028,6 +1024,88 @@ async function storedPerProject<R extends RouteId>(spec: ReadSpec<R, unknown>, d
   };
 }
 
+// 操作ごと・プロジェクトごとの読み出しの結果
+type ProjectOutcomes = ReadonlyMap<string, ReadonlyMap<string, ProjectOutcome>>;
+
+// すべての操作をプロジェクトごとに読む。前のセッションで送った応答か、描いていない間の応答は使わず null にする
+async function sendReads<R extends RouteId>(
+  client: RouteClient<R>,
+  reads: readonly ReadOp<R>[],
+  projects: readonly string[],
+  io: ScreenIo,
+  owner: SessionOwner,
+  alive: () => boolean,
+): Promise<ProjectOutcomes | null> {
+  const outcomes = new Map<string, Map<string, ProjectOutcome>>();
+  for (const read of reads) {
+    const byProject = await sendPerProject(client, read, projects, io, owner);
+    if (byProject === null || !alive()) return null;
+    outcomes.set(read.op, byProject);
+  }
+  return outcomes;
+}
+
+// 読めなかったプロジェクト。counted は、一時的に失敗し、今も見られるので数えるもの。uncounted は、今も見られるかが分からず数えないもの
+type Unread = { notFound: ReadonlySet<string>; counted: ReadonlySet<string>; uncounted: ReadonlySet<string> };
+
+// 一時的に失敗したプロジェクトは、今も見られるかを読み直してから数える
+async function unreadOf(outcomes: ProjectOutcomes, projects: () => Promise<ProjectsCheck>): Promise<Unread> {
+  const all = [...outcomes.values()].flatMap((byProject) => [...byProject]);
+  const idsOf = (kind: ProjectOutcome["kind"]) => new Set(all.filter(([, o]) => o.kind === kind).map(([p]) => p));
+  const temporary = idsOf("temporary");
+  const notFound = idsOf("notFound");
+  if (temporary.size === 0) return { notFound, counted: temporary, uncounted: temporary };
+  const listed = await projects();
+  if (listed.kind !== "ok") return { notFound, counted: new Set(), uncounted: temporary };
+  const ids = new Set(listed.projectIds);
+  const gone = [...temporary].filter((p) => !ids.has(p));
+  return { notFound: new Set([...notFound, ...gone]), counted: new Set([...temporary].filter((p) => ids.has(p))), uncounted: new Set() };
+}
+
+type ProjectGroup = ReadGroup & { snapshot: { kind: SnapshotKind; targetId: string }; projectId: string };
+
+function projectPartOf(outcome: ProjectOutcome | undefined, isGone: boolean): ReadPart {
+  if (outcome?.kind === "ok") return { kind: "ok", value: outcome.value, complete: true };
+  return { kind: isGone ? "notFound" : "error" };
+}
+
+// 読み出しの結果を、写しの対象ごとにまとめる。数えるプロジェクトには、前の写しを添える
+async function groupsOf<R extends RouteId>(
+  spec: ReadSpec<R, unknown>,
+  projects: readonly string[],
+  outcomes: ProjectOutcomes,
+  { notFound, counted }: Unread,
+  device: ScreenIo["device"],
+): Promise<ProjectGroup[]> {
+  const targets = targetsOf(spec);
+  const groups: ProjectGroup[] = [];
+  for (const projectId of projects) {
+    for (const { kind, prefix, ops } of targets) {
+      const snapshot = { kind, targetId: `${prefix}:${projectId}` };
+      const parts = new Map(ops.map((op) => [op, projectPartOf(outcomes.get(op)?.get(projectId), notFound.has(projectId))]));
+      const stored = device !== null && counted.has(projectId) ? await readStored(device, snapshot, ops) : null;
+      groups.push({ snapshot, projectId, parts, previous: stored?.kind === "value" ? stored.value : null });
+    }
+  }
+  return groups;
+}
+
+// 成功したプロジェクトの行と、数えるプロジェクトの前の写しの行をつなぐ
+function joinedRows(groups: readonly ProjectGroup[], counted: ReadonlySet<string>): Record<string, unknown[]> {
+  const value: Record<string, unknown[]> = {};
+  for (const { parts, projectId, previous } of groups) {
+    const before = counted.has(projectId) ? partsOf([...parts.keys()], previous) : {};
+    for (const [op, part] of parts) value[op] = [...(value[op] ?? []), ...rowsOf(part.kind === "ok" ? part.value : before[op])];
+  }
+  return value;
+}
+
+// プロジェクトごとに読んだ結果の状態。読めた行が 0 件でも、読めないプロジェクトがあれば数を出すので、空にしない
+function perProjectState(value: Record<string, unknown[]>, unreadProjects: number, generation: number): ReadState<ReadParts> {
+  if (unreadProjects === 0 && Object.values(value).every((rows) => rows.length === 0)) return { kind: "empty", value, generation };
+  return { kind: "rows", value, stale: false, failedAt: null, unreadProjects, generation };
+}
+
 async function runPerProject<R extends RouteId, T>(
   spec: ReadSpec<R, T>,
   client: RouteClient<R>,
@@ -1053,90 +1131,18 @@ async function runPerProject<R extends RouteId, T>(
     else set({ ...LOADING, state: { kind: "error" } });
     return;
   }
-  const projects = listed.projectIds;
   const reads = spec.reads.filter((r) => r.perProject !== undefined);
-  const outcomes = new Map<string, Map<string, ProjectOutcome>>();
-  for (const read of reads) {
-    const byProject = await sendPerProject(client, read, projects, io, ticket.owner);
-    // 前のセッションで送った応答は使わない
-    if (byProject === null || !alive()) return;
-    outcomes.set(read.op, byProject);
-  }
+  const outcomes = await sendReads(client, reads, listed.projectIds, io, ticket.owner, alive);
+  if (outcomes === null) return;
 
-  const temporary = new Set<string>();
-  const notFound = new Set<string>();
-  for (const byProject of outcomes.values()) {
-    for (const [p, o] of byProject) {
-      if (o.kind === "temporary") temporary.add(p);
-      if (o.kind === "notFound") notFound.add(p);
-    }
-  }
-  // 一時的に失敗したプロジェクトは、今も見られるかを読み直してから数える
-  let counted = new Set<string>();
-  if (temporary.size > 0) {
-    const again = await check.projects();
-    if (again.kind === "ok") {
-      const ids = new Set(again.projectIds);
-      for (const p of temporary) {
-        if (ids.has(p)) counted.add(p);
-        else notFound.add(p);
-      }
-    } else counted = new Set();
-  }
+  const unread = await unreadOf(outcomes, check.projects);
+  const { notFound, counted, uncounted } = unread;
+  const groups = await groupsOf(spec, listed.projectIds, outcomes, unread, io.device);
+  const value = joinedRows(groups, counted);
+  const projects = [...new Set(groups.map((g) => g.projectId))].filter((p) => !notFound.has(p) && !uncounted.has(p));
+  const next = (gen: number): Inner => ({ state: perProjectState(value, counted.size, gen), projects, cursors: {} });
 
-  // 写しの対象ごとにまとめる
-  const groups: (ReadGroup & { projectId: string })[] = [];
-  const keyOf = (r: ReadOp<R>, p: string) => `${r.perProject!.kind}\u0000${r.perProject!.prefix}:${p}`;
-  const byTarget = new Map<string, { snapshot: { kind: SnapshotKind; targetId: string }; projectId: string; parts: Map<string, ReadPart> }>();
-  for (const p of projects) {
-    for (const read of reads) {
-      const k = keyOf(read, p);
-      let g = byTarget.get(k);
-      if (g === undefined) {
-        g = { snapshot: { kind: read.perProject!.kind, targetId: `${read.perProject!.prefix}:${p}` }, projectId: p, parts: new Map() };
-        byTarget.set(k, g);
-      }
-      const o = outcomes.get(read.op)?.get(p);
-      g.parts.set(read.op, o?.kind === "ok" ? { kind: "ok", value: o.value, complete: true } : notFound.has(p) ? { kind: "notFound" } : { kind: "error" });
-    }
-  }
-  // 数えるプロジェクトの行は、前の写しから出す
-  const stored = new Map<string, unknown>();
-  if (io.device !== null) {
-    for (const g of byTarget.values()) {
-      if (!counted.has(g.projectId)) continue;
-      const found = await readStored(io.device, g.snapshot, [...g.parts.keys()]);
-      if (found.kind === "value") stored.set(`${g.snapshot.kind}\u0000${g.snapshot.targetId}`, found.value);
-    }
-  }
-  for (const g of byTarget.values()) {
-    groups.push({ ...g, previous: stored.get(`${g.snapshot.kind}\u0000${g.snapshot.targetId}`) ?? null });
-  }
-  const read = toScreenRead(spec as ReadSpec<R, unknown>, { groups });
-
-  // 成功したプロジェクトの行と、数えるプロジェクトの前の写しの行をつなぐ
-  const value: Record<string, unknown[]> = {};
-  for (const g of groups) {
-    for (const [op, part] of g.parts) {
-      const rows = part.kind === "ok" ? part.value : counted.has(g.projectId) ? partsOf([...g.parts.keys()], g.previous)[op] : undefined;
-      if (Array.isArray(rows)) value[op] = [...(value[op] ?? []), ...rows];
-      else value[op] ??= [];
-    }
-  }
-  const shownProjects = groups
-    .filter((g) => !notFound.has(g.projectId) && (!temporary.has(g.projectId) || counted.has(g.projectId)))
-    .map((g) => g.projectId);
-  const empty = Object.values(value).every((rows) => rows.length === 0);
-  const next = (gen: number): Inner => ({
-    // 読めた行が 0 件でも、読めないプロジェクトがあれば数を出すので、空にしない
-    state: empty && counted.size === 0
-      ? { kind: "empty", value, generation: gen }
-      : { kind: "rows", value, stale: false, failedAt: null, unreadProjects: counted.size, generation: gen },
-    projects: [...new Set(shownProjects)],
-    cursors: {},
-  });
-
-  const result = await present(io, ticket, read, [...new Set(shownProjects)], generation, hold, sent, order, next, set, alive, again);
+  const result = await present(io, ticket, toScreenRead(spec, { groups }), projects, generation, hold, sent, order, next, set, alive, again);
   // 後に読んだ写し（そろえ方の回など）がこの応答を退けた。reread の showStored と同じく、置かれた写しを出す。
   // 写しをつなげなければ読み直す（新しい番号で送るので、同じ理由では退けられない）（#449）
   if (result === "dropped") {
