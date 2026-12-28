@@ -1,0 +1,13 @@
+{
+  "local": {
+    "terminal": {
+      "input": "Terminal input",
+      "keys": "Terminal keys",
+      "pasteLines_one": "Pasting {{count}} line. It runs at the line break",
+      "pasteLines_other": "Pasting {{count}} lines. Each line break runs a command",
+      "paste": "Paste",
+      "pasteOneLine": "Make it one line",
+      "pasteCancel": "Cancel"
+    }
+  }
+}

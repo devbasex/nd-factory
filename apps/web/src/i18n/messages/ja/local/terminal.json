@@ -1,0 +1,13 @@
+{
+  "local": {
+    "terminal": {
+      "input": "ターミナルの入力",
+      "keys": "ターミナルのキー",
+      "pasteLines_one": "{{count}} 行を貼り付けます。改行ごとに実行されます",
+      "pasteLines_other": "{{count}} 行を貼り付けます。改行ごとに実行されます",
+      "paste": "貼り付ける",
+      "pasteOneLine": "1 行にする",
+      "pasteCancel": "やめる"
+    }
+  }
+}

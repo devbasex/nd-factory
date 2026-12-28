@@ -1,0 +1,64 @@
+/* 端末の表示と、貼り付けの帯・スマートフォンのキーの列 */
+.nd-terminal {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-block-size: 0;
+  min-inline-size: 0;
+  background: var(--color-surface);
+}
+.nd-terminal-screen {
+  flex: 1;
+  min-block-size: 0;
+  overflow: hidden;
+}
+.nd-terminal-screen > .xterm {
+  block-size: 100%;
+  padding: var(--space-2);
+}
+/* xterm.js の CSS が黒にする余白を、端末の地の色に合わせる */
+.nd-terminal .nd-terminal-screen .xterm-viewport {
+  background-color: var(--color-surface);
+}
+/* xterm.js が入力を受ける隠した欄。押せる要素の最小の大きさを当てない */
+.nd-terminal-screen .xterm-helper-textarea {
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+.nd-terminal-paste {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+  background: var(--color-tone-stopped-bg);
+  color: var(--color-tone-stopped-text);
+}
+.nd-terminal-paste .nd-button:not([data-variant="primary"]) {
+  color: var(--color-text);
+}
+.nd-terminal-keys {
+  display: none;
+}
+@media (max-width: 639px) {
+  .nd-terminal-keys {
+    display: flex;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    overflow-x: auto;
+    border-block-start: 1px solid var(--color-border);
+    background: var(--color-side);
+  }
+  /* 入りきらなければ横に送る。縮めて「Ctrl」を 2 行に折らない */
+  .nd-terminal-keys > button {
+    flex: none;
+    padding-inline: var(--space-2);
+    font-family: var(--font-family-mono);
+    white-space: nowrap;
+  }
+  .nd-terminal-keys > button[aria-pressed="true"] {
+    background: var(--color-primary-bg);
+    color: var(--color-primary-text);
+  }
+}
