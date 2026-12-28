@@ -6,7 +6,7 @@ import type { RunContext } from "../context.ts";
 import type { Step } from "../link.ts";
 
 /** セッションの中の `nd-secret-transfer scan|plan`（secret-transfer.md の「相談しながら送る」） */
-export function createArea({ base: { io, log, signal }, link: { exchange, finish }, sessions }: RunContext): RunArea {
+export function createArea({ base: { io, log }, link: { exchange, finish }, sessions }: RunContext): RunArea {
   /** 「ndf-home」のセッションの中の `nd-secret-transfer scan|plan` の依頼（secret-transfer.md の「相談しながら送る」）。返しと同じ間隔で見に行く */
   const secretPlans = createSecretPlanQueue(() => scanSecretCandidates(io.home));
 
@@ -20,14 +20,14 @@ export function createArea({ base: { io, log, signal }, link: { exchange, finish
     const place = (await sessions.places()).find((p) => p.container_id === item.container_id);
     const prepared = await secretPlans.prepare(item);
     if ("outcome" in prepared) {
-      if (place !== undefined) await writeSecretPlanOutcome(place, item.request_id, prepared.outcome, signal);
+      if (place !== undefined) await writeSecretPlanOutcome(sessions.jobs, place.container_id, item.request_id, prepared.outcome);
       secretPlans.settle(item);
       return {};
     }
     const { data, failed } = await exchange("secret_plans", "secret_transfer_plans/create", prepared.send, secretTransferPlanResponse, [item.container_id]);
     const outcome = data !== null ? secretPlans.outcomeOf(item, prepared.candidates, data.result) : failed.kind === "rejected" ? { result: "failed" as const, text: `サーバーが受けませんでした（${failed.status}）` } : null;
     if (outcome !== null) {
-      if (place !== undefined) await writeSecretPlanOutcome(place, item.request_id, outcome, signal);
+      if (place !== undefined) await writeSecretPlanOutcome(sessions.jobs, place.container_id, item.request_id, outcome);
       secretPlans.settle(item);
       log("secret_planned", { action: item.action, candidates: prepared.candidates.length, entries: prepared.send.entries.length, result: outcome.result });
     }

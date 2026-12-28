@@ -45,6 +45,9 @@ const supervisorHeld = heldApproval.extend({ pr: approvalRequest.shape.pr, reply
 const answerHeld = z.union([supervisorHeld, heldApproval]).nullable();
 export type AnswerHeld = z.infer<typeof answerHeld>;
 
+// 共有の場所の、コンテナの中のコマンドが依頼を書く置き場。オーガナイザーの返しの置き場は、結果を書き戻す仕事が別なので入れない
+const relayDir = z.enum(["setting-plans", "secret-transfers", "session-messages", "feature-usage", "browser-connections", "storage"]);
+
 export const JOBS = {
   // 動いているセッションの、待っている承認と問い合わせ
   read_approvals: { params: z.strictObject({ session_ids: z.array(sessionId), now: nowMs }), result: z.array(placeApprovals) },
@@ -52,6 +55,8 @@ export const JOBS = {
   read_relay: { params: z.strictObject({ session_id: sessionId }), result: z.strictObject({ requests: z.array(z.tuple([z.string(), z.array(z.tuple([z.string(), z.string()]))])), mark: z.string().nullable() }) },
   // オーガナイザーの返しの結果を、共有の場所へ書き戻す。書けなければ偽
   write_triage_outcome: { params: z.strictObject({ session_id: sessionId, request_id: z.uuid(), outcome: z.unknown() }), result: z.boolean() },
+  // 返しでない依頼の結果を、依頼と同じ置き場へ書き戻す。書けなければ偽。くり返しても同じ結果になる
+  write_relay_result: { params: z.strictObject({ session_id: sessionId, dir: relayDir, request_id: z.uuid(), outcome: z.unknown() }), result: z.boolean() },
   // 質問を NDF で取り下げる。取り下げたら null、できなければ理由の文
   retract_ask: { params: z.strictObject({ session_id: sessionId, repository: approvalRequest.shape.repository, question_id: z.string().min(1), reason: z.string() }), result: z.string().nullable() },
   // 答えを渡すクローンと、答えの承認か質問を今も待っているか。`check` が偽なら、質問を読み直さない（held は null）

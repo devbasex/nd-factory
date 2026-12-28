@@ -63,6 +63,7 @@ const NARROW_SPECS = {
       "panel-layout",
       "problem-report",
       "queue-order",
+      "safety-card",
       "side-files",
       "side-pane",
     ),

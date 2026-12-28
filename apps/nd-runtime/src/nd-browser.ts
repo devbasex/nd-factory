@@ -7,12 +7,11 @@ import { idOf } from "@nd-factory/contracts/ids";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
-import { NOT_DELIVERED, type RelayReading, relayRequestsOf, relayAndWait, type RelayWait, writeRelayResult } from "./approval-triages.ts";
+import { NOT_DELIVERED, type RelayReading, type RelayResultJobs, relayRequestsOf, relayAndWait, type RelayWait } from "./approval-triages.ts";
 import { BROWSER_STATE_FILE, type BrowserState, readBrowserState } from "./browser-port.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
-import type { SessionPlace } from "./session-approvals.ts";
 import { sleep as sleepFor } from "./state.ts";
 
 // 手元の Chrome へつなぐコマンド `nd-browser`（docs/nd-factory/detail/nd-browser.md）。connect は、nd-approvals の返しと同じく
@@ -190,6 +189,6 @@ export function browserConnectionAsksOf(reading: RelayReading): BrowserConnectio
 }
 
 /** 結果をコンテナの中へ書き戻す。書けなければ偽 */
-export async function writeBrowserConnectionOutcome(place: SessionPlace, requestId: string, outcome: BrowserConnectionOutcome, signal?: AbortSignal): Promise<boolean> {
-  return await writeRelayResult(place, REQUESTS_DIR, requestId, outcome, signal);
+export async function writeBrowserConnectionOutcome(jobs: RelayResultJobs, sessionId: string, requestId: string, outcome: BrowserConnectionOutcome): Promise<boolean> {
+  return await jobs.write_relay_result({ session_id: sessionId, dir: REQUESTS_DIR, request_id: requestId, outcome });
 }

@@ -1,4 +1,5 @@
 import { createContext, useContext, useMemo } from "react";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { safetyResultOf, type SafetyFinding } from "../../transcript/safety.ts";
 import type { AssistantBlock } from "../../transcript/types.ts";
@@ -22,6 +23,11 @@ export type SafetyChoices = {
 };
 
 export const SafetyChoicesContext = createContext<SafetyChoices | null>(null);
+
+/** 守りの検査の結果をカードで出すか（フィーチャートグル guide.safety_check）。値を読めていない間は出さない */
+export function useSafetyCards(): boolean {
+  return useContext(FeatureFlagsContext).get("guide.safety_check") === true;
+}
 
 function Alternatives({ finding }: { finding: SafetyFinding }) {
   const { t } = useI18n();

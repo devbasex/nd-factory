@@ -22,7 +22,7 @@ export const sessionRunner =
   (docker: CommandRunner, target: readonly string[], command: string, maskOf: () => Promise<Mask | null>): CommandRunner =>
   async (args, { cwd, ...rest } = {}) => {
     const inside = command === "ndf" ? ndfInSession(args) : [command, ...args];
-    const result = await docker(["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), ...target, ...inside], rest);
+    const result = await docker(["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), ...(rest.input === undefined ? [] : ["--interactive"]), ...target, ...inside], rest);
     return command === "ndf" && result.code !== 0 ? maskedResult(result, (await maskOf()) ?? (() => "")) : result;
   };
 

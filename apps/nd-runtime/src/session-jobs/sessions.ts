@@ -1,5 +1,5 @@
 import type { AreaJobs, SessionJobParams } from "@nd-factory/contracts/runtime-channel";
-import { readRelay, retractAsk, writeTriageOutcome, type TriageOutcome } from "../approval-triages.ts";
+import { readRelay, retractAsk, writeRelayResult, writeTriageOutcome, type TriageOutcome } from "../approval-triages.ts";
 import { readBrowserApproval } from "../browser-approval.ts";
 import type { CommandRunner } from "../command.ts";
 import { answerSupervisor, ndfTakesAnswers, readRunApprovals, readSupervisorApprovals, runNdfCommand } from "../ndf-runs.ts";
@@ -56,6 +56,7 @@ export function createJobs({ runnerOf, sharedRunnerOf, signal }: SessionJobsDeps
       return { requests: [...requests].map(([dirName, items]) => [dirName, [...items]]), mark };
     },
     write_triage_outcome: async ({ session_id, request_id, outcome }) => await writeTriageOutcome(placeOf(session_id), request_id, outcome as TriageOutcome, signal),
+    write_relay_result: async ({ session_id, dir, request_id, outcome }) => await writeRelayResult(placeOf(session_id), dir, request_id, outcome, signal),
     retract_ask: async ({ session_id, repository, question_id, reason }) => {
       const place = placeOf(session_id);
       const clone = await cloneFor(place, repository, signal);

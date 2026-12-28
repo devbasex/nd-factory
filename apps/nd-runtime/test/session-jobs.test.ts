@@ -1,15 +1,16 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHANNEL_PROTOCOL, RPC_ERROR, SESSION_JOBS, type SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import { queueFacts } from "@nd-factory/contracts/runtime-channel/queues";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import type { CommandRunner } from "../src/command.ts";
+import { type CommandRunner, createCommandRunner } from "../src/command.ts";
 import { createRuntimeContainer, type RuntimeContainer } from "../src/runtime-container.ts";
 import { sessionNames } from "../src/session-containers.ts";
 import { delegateJobs } from "../src/session-jobs.ts";
 import { newIssueFacts } from "../src/session-queues.ts";
+import { sessionRunner } from "../src/session-shell.ts";
 import { sha256Hex } from "../src/tail.ts";
 import { type FakePartDocker, fakePartDocker, noOperationTargets, replying, speaking } from "./fixtures/runtime-container.ts";
 import { localJobs } from "./fixtures/session-jobs.ts";
@@ -48,6 +49,8 @@ let direct: string[][];
 let operated: string[][];
 /** 決めた操作から打つコマンドの前に行うこと */
 let beforeExec: () => void;
+/** セッションのコンテナの中で、コマンドが行うこと */
+let execInside: CommandRunner;
 let jobs: SessionJobs;
 let local: SessionJobs;
 
@@ -57,11 +60,12 @@ beforeEach(async () => {
   part = fakePartDocker(join(root, "nd-relay"));
   part.containers.set(CONTAINER, { running: true, labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.role": "session" }, image: "x" });
   [logs, written, direct, operated, beforeExec] = [[], [], [], [], () => undefined];
-  const docker: CommandRunner = async (args) => {
+  execInside = async (args) => inside(args);
+  const docker: CommandRunner = async (args, opts) => {
     if (args[0] !== "exec" || !args.includes(`id-${CONTAINER}`)) return await part.run(args);
     operated.push([...args]);
     beforeExec();
-    return inside(args);
+    return await execInside(args, opts);
   };
   container = await createRuntimeContainer({
     dir: root,
@@ -131,6 +135,75 @@ describe("コンテナの部分へ任せる", () => {
     expect(await jobs.give_answer({ answer, path: found.path, held: found.held })).toEqual({ state: "ok", text: null });
     expect(operated.map((args) => args.slice(-5))).toEqual([["--output-format=json", "run", "12", "--approve", "--detach"]]);
     expect(direct).toEqual([]);
+  });
+});
+
+describe("返しでない依頼の結果を書き戻す", () => {
+  const DIRS = SESSION_JOBS.write_relay_result.params.shape.dir.options;
+  const REQUEST_ID = "01890a5d-ac96-474b-8cce-0000000000b1";
+  // 引数 1 つの上限（65,536 文字）に収まらない結果
+  const outcome = { result: "read", text: "改行\n'%s'$HOME".repeat(8_000) };
+  const place = (dir: string): string => join(root, "nd-relay", SESSION, dir);
+  const writeAll = async (to: SessionJobs): Promise<boolean[]> => await Promise.all(DIRS.map(async (dir) => await to.write_relay_result({ session_id: SESSION, dir, request_id: REQUEST_ID, outcome })));
+  const placed = async () => await Promise.all(DIRS.map(async (dir) => [await readdir(place(dir)), JSON.parse(await readFile(join(place(dir), `${REQUEST_ID}.result`), "utf8"))]));
+
+  beforeEach(async () => {
+    for (const dir of DIRS) await mkdir(place(dir), { recursive: true });
+    // セッションのコンテナの中の本物の sh。共有の場所を一時のディレクトリに読み替え、`docker exec` と同じく `--interactive` が無ければ標準入力を渡さない
+    const sh = createCommandRunner("sh");
+    execInside = async (args, opts) => await sh(args.slice(args.indexOf("sh") + 1).map((arg) => arg.replace(/^\/nd-relay(?=\/)/, join(root, "nd-relay"))), args.includes("--interactive") ? opts : { ...opts, input: "" });
+    jobs = delegateJobs(
+      container,
+      localJobs((_id, command) =>
+        sessionRunner(
+          async (args, opts) => {
+            direct.push([...args]);
+            return await execInside(args, opts);
+          },
+          [CONTAINER],
+          command,
+          async () => null,
+        ),
+      ),
+    );
+  });
+
+  it("コンテナの部分が、どの置き場へも、長い結果を欠かさずにセッションの利用者で書く", async () => {
+    await open();
+    expect(await writeAll(jobs)).toEqual(DIRS.map(() => true));
+    expect(await placed()).toEqual(DIRS.map(() => [[`${REQUEST_ID}.result`], outcome]));
+    expect(direct).toEqual([]);
+    expect(operated).toHaveLength(DIRS.length);
+    for (const args of operated) expect(args.slice(args.indexOf("--user"), args.indexOf("--user") + 3)).toEqual(["--user", "node", `id-${CONTAINER}`]);
+  });
+
+  it("コンテナの部分が動かないか、この仕事を名乗らなければ、本体が同じ中身を書く", async () => {
+    expect(await writeAll(jobs)).toEqual(DIRS.map(() => true));
+    expect(await placed()).toEqual(DIRS.map(() => [[`${REQUEST_ID}.result`], outcome]));
+
+    for (const dir of DIRS) await rm(join(place(dir), `${REQUEST_ID}.result`));
+    part.agent = replying(["write_triage_outcome"], (method) => (method === "collect" ? undefined : { result: false }));
+    await open();
+    expect(await writeAll(jobs)).toEqual(DIRS.map(() => true));
+    expect(await placed()).toEqual(DIRS.map(() => [[`${REQUEST_ID}.result`], outcome]));
+    expect(direct).toHaveLength(DIRS.length * 2);
+    expect(operated).toEqual([]);
+  });
+
+  it("動いているセッションを止めずに、本体からコンテナの部分へ移り、切れたら本体へ戻る", async () => {
+    await writeAll(jobs);
+    await open();
+    await writeAll(jobs);
+    expect([direct.length, operated.length]).toEqual([DIRS.length, DIRS.length]);
+    beforeExec = () => part.cut();
+    expect(await jobs.write_relay_result({ session_id: SESSION, dir: "storage", request_id: REQUEST_ID, outcome: { result: "accepted" } })).toBe(true);
+    expect(JSON.parse(await readFile(join(place("storage"), `${REQUEST_ID}.result`), "utf8"))).toEqual({ result: "accepted" });
+    expect(direct).toHaveLength(DIRS.length + 1);
+    for (const args of part.calls.filter(([command]) => ["stop", "kill", "rm", "restart"].includes(command!))) expect(args).not.toContain(CONTAINER);
+  });
+
+  it("決まった置き場のほかへの頼みは、形で断る", () => {
+    for (const dir of ["triages", "../other"]) expect(SESSION_JOBS.write_relay_result.params.safeParse({ session_id: SESSION, dir, request_id: REQUEST_ID, outcome }).success).toBe(false);
   });
 });
 
