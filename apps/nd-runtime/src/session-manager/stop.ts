@@ -1,6 +1,6 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { hasUnsavedWork, type StopLeft, stopLeft, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
-import { interruptScript, sessionNames, stepsOut, stopScript } from "../session-containers.ts";
+import { exitCodeOf, interruptScript, sessionNames, stepsOut, stopScript } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { InstructionQueue, Step } from "./queue.ts";
 import type { ContainerFiles } from "./container-files.ts";
@@ -52,7 +52,7 @@ export function createStops(deps: ManagerDeps, { run, operate, mustOperate, insp
       });
       superseded(i);
       // 区切れなくても止める。続きは NDF と Claude Code の記録から始まる
-      if (ended.code !== 0) deps.onProblem("session_stop_not_clean");
+      if (ended.code !== 0) deps.onProblem("session_stop_not_clean", { session_id: i.session_id, ...exitCodeOf(ended) });
       left = leftOf(ended.stdout);
     }
     if ((await inspectContainer(names.sidecar, i.session_id))?.running === true) await mustOperate("stop_failed", { name: "session_part_stop", session_id: i.session_id, part: "sidecar" });

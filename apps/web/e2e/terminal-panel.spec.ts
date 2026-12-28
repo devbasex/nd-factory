@@ -1,10 +1,10 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { EDITOR_ID, containerOf, open, OTHER_SES, RELAY_URL, SES, TICKET, ago } from "./support/editor-session.ts";
 import { type LocalWorld, listOf, receive } from "./support/local-server.ts";
 import { layoutTab } from "./support/panel.ts";
-import { type FakeShells, fakeShells } from "./support/terminal-shell.ts";
+import { CAT_READY, type FakeShells, fakeShells } from "./support/terminal-shell.ts";
 
-// ターミナルパネル（docs/nd-factory/terminal-panel.md。#2978）。640 px 以上の幅で、パネルの配置の中のターミナルを見る。
+// ターミナルパネル（docs/nd-factory/terminal-panel.md。#2978・#3192）。640 px 以上の幅のパネルの配置と、640 px 未満の会話を覆うパネルを見る。
 // シェルは偽（support/terminal-shell.ts）で、端末の表示・中継の運び方・配置は本物を通す
 
 test.setTimeout(60_000);
@@ -37,7 +37,7 @@ async function openTalk(page: Page, { on = true, containerState = "running", rep
 }
 
 const tabs = (page: Page) => layoutTab(page, "terminal");
-const panel = (page: Page) => page.locator('.nd-panels .nd-panel[data-panel="terminal"]:visible');
+const panel = (page: Page) => page.locator('.nd-panel[data-terminal]:visible');
 const rows = (page: Page) => panel(page).locator(".xterm-rows");
 const notice = (page: Page) => panel(page).locator(".nd-terminal-notice");
 const input = (page: Page) => panel(page).getByRole("textbox", { name: "ターミナルの入力" });
@@ -61,14 +61,14 @@ async function run(page: Page, command: string): Promise<void> {
   await page.keyboard.press("Enter");
 }
 /**
- * cat を動かし、括弧つきの貼り付けを受けない形に替わるまで待つ。シェルはその切り替えを改行と同じ出力で送るので、
- * カーソルが何も無い次の行へ移れば替わっている。替わる前に貼ると、貼った文が cat の行に残って後の表示に混ざる
+ * シェルの入力待ちに戻ってから cat を動かし、括弧つきの貼り付けを受けない形に端末が替わるまで待つ。
+ * 替わる前に貼ると、貼った文が cat の行に残って後の表示に混ざる
  */
 async function runCat(page: Page): Promise<void> {
   const cursorRow = rows(page).locator("> div", { has: page.locator(".xterm-cursor") });
   await expect(cursorRow).toHaveText(/\$\s*$/);
   await run(page, "cat");
-  await expect(cursorRow).toHaveText(/^\s*$/);
+  await expect(rows(page)).toContainText(CAT_READY);
 }
 /** 「⋯」から、選んでいるタブを別のペインへ動かす */
 async function moveTo(page: Page, pane: "main" | "sub" | "terminal"): Promise<void> {
@@ -254,20 +254,21 @@ test("オフラインの間に開くと、開けない理由を出し、つな�
   await expect(rows(page)).toContainText("/work/web$", { timeout: 30_000 });
 });
 
-/** ページにもパネルにも、横のはみ出しが無い。端末の中は、端末が自分の枠で切る */
-async function expectInside(page: Page): Promise<void> {
-  const faults = await page.evaluate(() => {
-    const root = document.querySelector<HTMLElement>('.nd-panels .nd-panel[data-panel="terminal"]');
+/** ページにもパネルにも、横のはみ出しが無い。端末の中は端末が自分の枠で切り、キーの列は入りきらなければ横に送る。scrolls は、ほかに横に送る所 */
+async function expectInside(page: Page, scrolls: readonly string[] = []): Promise<void> {
+  const faults = await page.evaluate((given) => {
+    // 640 px 未満では、上の題と「戻る」も含む外側の枠
+    const root = document.querySelector<HTMLElement>('.nd-panel[data-panel="terminal"]');
     if (root === null) return ["パネルが無い"];
     const box = root.getBoundingClientRect();
     const out = document.documentElement.scrollWidth > innerWidth ? [`ページの横幅 ${document.documentElement.scrollWidth}`] : [];
     for (const one of root.querySelectorAll<HTMLElement>("*")) {
-      if (one.closest(".xterm") !== null || !one.checkVisibility()) continue;
+      if (one.closest(given) !== null || !one.checkVisibility()) continue;
       const { left, right, bottom, width } = one.getBoundingClientRect();
       if (width > 1 && (right > box.right + 1 || left < box.left - 1 || bottom > box.bottom + 1)) out.push(`${one.tagName}.${one.className}`);
     }
     return out;
-  });
+  }, [".xterm", ".nd-terminal-keys > *", ...scrolls.map((scroll) => `${scroll} > *`)].join());
   expect(faults).toEqual([]);
 }
 
@@ -317,17 +318,20 @@ const SCENES: Readonly<Record<string, { state?: string; replies?: Record<string,
   denied: { replies: { "session_terminals.open": { ok: false, status: 403, reason: "terminal_not_owner" } }, go: openTerminal, says: "ターミナルは PC のオーナーだけが開けます" },
 };
 
+const PHONE = { width: 390, height: 780 };
+
 for (const colorScheme of ["light", "dark"] as const) {
   test.describe(`モックの場面（${colorScheme}）`, () => {
     test.use({ colorScheme });
-    for (const [scene, { state, replies, go, says }] of Object.entries(SCENES)) {
-      test(`${scene} は、PC の幅ではみ出さない`, async ({ page }) => {
+    for (const [scene, { state, replies, go, says }] of Object.entries(SCENES)) for (const [name, viewport] of [["PC", { width: 1280, height: 800 }], ["スマートフォン", PHONE]] as const) {
+      test(`${scene} は、${name}の幅ではみ出さない`, async ({ page }) => {
+        await page.setViewportSize(viewport);
         const at = await openTalk(page, { ...(state === undefined ? {} : { containerState: state }), ...(replies === undefined ? {} : { replies }) });
         await go(page, at);
         await expect(panel(page).or(tabs(page)).first()).toBeVisible();
         if (scene !== "panel") await expect(panel(page)).toContainText(says, { timeout: 20_000 });
         await expectInside(page);
-        if (process.env["TERMINAL_SHOTS"] !== undefined) await page.screenshot({ path: `${process.env["TERMINAL_SHOTS"]}/${scene}-${colorScheme}.png` });
+        if (process.env["TERMINAL_SHOTS"] !== undefined) await page.screenshot({ path: `${process.env["TERMINAL_SHOTS"]}/${scene}-${viewport.width}-${colorScheme}.png` });
       });
     }
   });
@@ -358,23 +362,20 @@ test("9 つ目は開かず、開いているタブで 8 つまでであること
   await expect(tabs(page)).toHaveCount(8);
 });
 
-test("トグルが Off の間と 640 px 未満では、入口が出ない", async ({ page }) => {
+test("トグルが Off の間は、どの幅でも入口が出ない", async ({ page }) => {
   const { world } = await openTalk(page, { on: false });
   const search = async () => {
     await page.locator('[data-nav="search"]').click();
     await page.getByRole("combobox").fill("ターミナル");
     await expect(page.getByRole("dialog").getByRole("status")).toBeVisible();
   };
-  await search();
-  await expect(option(page)).toHaveCount(0);
-  Object.assign(world.replies, flags(true));
-  await page.reload();
-  await search();
-  await expect(option(page)).toHaveCount(1);
-  await page.keyboard.press("Escape");
-  await page.setViewportSize({ width: 639, height: 800 });
-  await search();
-  await expect(option(page)).toHaveCount(0);
+  for (const [on, width, count] of [[false, 1280, 0], [false, 390, 0], [true, 390, 1], [true, 1280, 1]] as const) {
+    Object.assign(world.replies, flags(on));
+    await page.setViewportSize({ width, height: 800 });
+    await page.reload();
+    await search();
+    await expect(option(page)).toHaveCount(count);
+  }
 });
 
 test("640〜1023 px では 1 つのペインのタブに足し、幅を替えても同じシェルを使い続ける", async ({ page }) => {
@@ -389,4 +390,125 @@ test("640〜1023 px では 1 つのペインのタブに足し、幅を替えて
   await tabs(page).click();
   await expect(rows(page)).toContainText("kept-output");
   expect(shells.requests.filter(({ op }) => op === "open")).toHaveLength(1);
+});
+
+test.describe("640 px 未満", () => {
+  test.use({ viewport: { width: 390, height: 780 } });
+  const cover = (page: Page) => page.locator('aside.nd-panel[data-panel="terminal"]');
+  const key = (page: Page, name: string) => panel(page).getByRole("group", { name: "ターミナルのキー" }).getByRole("button", { name, exact: true });
+  const title = (page: Page, number: number) => cover(page).getByRole("button", { name: `ターミナル ${number}`, exact: true });
+  const boxOf = async (at: Locator) => (await at.boundingBox())!;
+
+  test("1 つずつ全体に出し、「戻る」で会話へ戻る", async ({ page }) => {
+    const { shells } = await openTalk(page);
+    const talk = page.url();
+    await openShell(page);
+    expect(page.url()).toBe(`${talk}?panel=terminal`);
+    const box = await boxOf(cover(page));
+    expect([box.x, box.width]).toEqual([0, 390]);
+    expect(box.y + box.height).toBeCloseTo(780, 0);
+    await expect(page.locator(".nd-local-main")).toBeHidden();
+    // 1 つだけなら、題は切り替えのボタンにしない
+    await expect(cover(page)).toContainText("ターミナル 1");
+    await expect(title(page, 1)).toHaveCount(0);
+    await cover(page).getByRole("button", { name: "戻る", exact: true }).click();
+    await expect(cover(page)).toHaveCount(0);
+    await expect(page.locator(".nd-local-main")).toBeVisible();
+    expect(page.url()).toBe(talk);
+    // 戻っても、シェルは終わらない
+    expect(shells.open()).toBe(1);
+  });
+
+  test("キーの列は本文の下に並び、「Ctrl」が 2 行に折れず、less と vim を抜けられる", async ({ page }) => {
+    await openTalk(page);
+    await openShell(page);
+    const names = ["Esc", "Tab", "Ctrl", "↑", "↓", "←", "→", "|", "~", "/"];
+    await expect(panel(page).getByRole("group", { name: "ターミナルのキー" }).getByRole("button")).toHaveText(names);
+    const screen = await boxOf(panel(page).locator(".nd-terminal-screen"));
+    expect((await boxOf(key(page, "Ctrl"))).y).toBeGreaterThanOrEqual(screen.y + screen.height - 1);
+    const lines = await key(page, "Ctrl").evaluate((button) => {
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      return range.getClientRects().length;
+    });
+    expect(lines).toBe(1);
+
+    await run(page, "less x");
+    await expect(rows(page).locator("> div").first()).toHaveText(/^1 行目の記録/);
+    await key(page, "↓").click();
+    await expect(rows(page).locator("> div").first()).toHaveText(/^2 行目の記録/);
+    await page.keyboard.press("q");
+    await run(page, "vim x");
+    await page.keyboard.type("ihello");
+    await expect(rows(page)).toContainText("-- INSERT --");
+    await key(page, "Esc").click();
+    await expect(rows(page)).not.toContainText("-- INSERT --");
+    // 押しても、端末のフォーカスは外れない
+    await expect(input(page)).toBeFocused();
+  });
+
+  test("スマートフォンのキーボードが出ている間、キーの列をその上に置く", async ({ page }) => {
+    await openTalk(page);
+    await openShell(page);
+    // Playwright はスマートフォンのキーボードを出せないので、見えている高さだけを縮める
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, "height", { value: 460, configurable: true });
+      visualViewport!.dispatchEvent(new Event("resize"));
+    });
+    await expect.poll(async () => {
+      const { y, height } = await boxOf(key(page, "Ctrl"));
+      return y + height;
+    }).toBeLessThanOrEqual(460);
+  });
+
+  test("2 つ以上あれば上の題で切り替え、題が「×」に重ならず、「×」でシェルを終える", async ({ page }) => {
+    const { shells } = await openTalk(page);
+    const talk = page.url();
+    await openShell(page);
+    await run(page, "echo first-shell");
+    await expect(rows(page)).toContainText("first-shell");
+    for (const count of [2, 3]) {
+      await openTerminal(page);
+      await expect(title(page, count)).toHaveAttribute("aria-current", "true");
+      await expect.poll(() => shells.open()).toBe(count);
+    }
+    await expectInside(page, [".nd-terminal-switch"]);
+    for (const number of [1, 2, 3]) {
+      const close = await boxOf(cover(page).getByRole("button", { name: `ターミナル ${number} を閉じる` }));
+      const textRight = await title(page, number).evaluate((button) => {
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        return range.getBoundingClientRect().right;
+      });
+      expect(textRight).toBeLessThanOrEqual(close.x);
+    }
+    await title(page, 1).click();
+    await expect(rows(page)).toContainText("first-shell");
+    await cover(page).getByRole("button", { name: "ターミナル 1 を閉じる" }).click();
+    await expect(title(page, 3)).toHaveAttribute("aria-current", "true");
+    await expect.poll(() => shells.open()).toBe(2);
+    for (const number of [3, 2]) await cover(page).getByRole("button", { name: `ターミナル ${number} を閉じる` }).click();
+    await expect(cover(page)).toHaveCount(0);
+    await expect.poll(() => page.url()).toBe(talk);
+    await expect.poll(() => shells.open()).toBe(0);
+  });
+
+  test("幅を広げても同じシェルを使い続け、読み込み直すと会話へ戻る", async ({ page }) => {
+    const { shells } = await openTalk(page);
+    const talk = page.url();
+    await openShell(page);
+    await run(page, "echo kept-output");
+    await expect(rows(page)).toContainText("kept-output");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(tabs(page)).toHaveCount(1);
+    await tabs(page).click();
+    await expect(rows(page)).toContainText("kept-output");
+    await page.setViewportSize({ width: 390, height: 780 });
+    await expect(rows(page)).toContainText("kept-output");
+    expect(shells.requests.filter(({ op }) => op === "open")).toHaveLength(1);
+    await page.reload();
+    await expect(page.locator(".nd-local-main")).toBeVisible();
+    await expect(cover(page)).toHaveCount(0);
+    await expect.poll(() => page.url()).toBe(talk);
+  });
 });

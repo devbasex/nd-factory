@@ -17,6 +17,7 @@ import { RunContent } from "./run-detail.tsx";
 import { ControlButtons } from "./session-control.tsx";
 import { SessionQueuePanel } from "./session-queue-panel.tsx";
 import { type PanelKind, panelOf, panelTabs, ProgressPin, SidePanel } from "./side-panel.tsx";
+import { TerminalSingle, TerminalSwitch } from "./terminal-single.tsx";
 
 // 会話の横のパネルと、その中身
 
@@ -111,6 +112,8 @@ function TestBody({ talk: { client, io, place }, search }: BodyProps) {
   return <AcceptanceDetail key={search} client={client} io={io} machineId={place.opened.machine_id} containerId={place.opened.container_id} search={search} back />;
 }
 
+const TerminalBody = ({ talk }: BodyProps) => <TerminalSingle containerId={talk.place.opened.container_id} />;
+
 /** パネルの種類ごとの中身 */
 const BODIES: Readonly<Record<PanelKind, (props: BodyProps) => ReactNode>> = {
   approval: MaterialBody,
@@ -122,6 +125,7 @@ const BODIES: Readonly<Record<PanelKind, (props: BodyProps) => ReactNode>> = {
   talk: (props) => <RunBody {...props} kind="talk" />,
   run: (props) => <RunBody {...props} kind="run" />,
   test: TestBody,
+  terminal: TerminalBody,
 };
 
 function PanelBody({ kind, ...props }: BodyProps & { kind: PanelKind }) {
@@ -141,6 +145,8 @@ function CoveringPanel({ talk, state }: SideProps) {
   const { panel } = panels;
   const { search } = place.location;
   if (panel === null) return null;
+  const { container_id: containerId } = place.opened;
+  const title = panel === "editor" ? <OpenFileTitle containerId={containerId} menuHost={talk.setEditorMenuHost} /> : panel === "terminal" ? <TerminalSwitch containerId={containerId} /> : null;
   return (
     <SidePanel
       key={panel}
@@ -151,7 +157,7 @@ function CoveringPanel({ talk, state }: SideProps) {
       onTab={panels.openTab}
       onClose={panels.closePanel}
       goesBack={panels.isFromFiles}
-      title={panel === "editor" ? <OpenFileTitle containerId={place.opened.container_id} menuHost={talk.setEditorMenuHost} /> : null}
+      title={title}
     >
       <PanelBody kind={panel} talk={talk} state={state} search={search} />
     </SidePanel>

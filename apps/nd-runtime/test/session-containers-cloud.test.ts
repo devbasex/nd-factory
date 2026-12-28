@@ -102,7 +102,7 @@ describe("クラウドの証明（#1020）", () => {
     const tokens: CloudTokens = { expires_at: "2026-12-17T01:00:00.000Z", aws: { token: "acme-cloud-token-1", role_arn: "arn:aws:iam::123456789012:role/acme-deploy", session_name: SES } };
     const m: SessionManager = manager(docker, {
       jobs: {
-        place_documents: async () => true,
+        place_documents: async () => 0,
         renew_cloud_tokens: async (params: object) => {
           asked.push({ ...params, held: m.values.receivedCloudTokens(SES) });
           return done;

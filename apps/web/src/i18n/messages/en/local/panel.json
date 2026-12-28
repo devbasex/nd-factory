@@ -10,6 +10,7 @@
       "verification": "Verification request",
       "editor": "Editor",
       "talk": "Run conversation",
+      "terminal": "Terminal",
       "tabs": "Switch panels"
     }
   }

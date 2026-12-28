@@ -53,6 +53,7 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
       "shared_document_places",
       "session_numbers",
       "session_projects",
+      "session_plugins",
       "feature_flags",
       "ndf_features",
       "concurrency",
@@ -75,7 +76,7 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
   it("どの印も立たないときは、印の欄を載せない", async () => {
     const e = await newEnv({ machine: { owner_name: "acme-owner" } });
     const body = bodyOf(await send(withFlags(e, false), { body: heartbeatBody({}, e.key) }));
-    expect(Object.keys(body)).toEqual(["request_interval_seconds", "token", "socket_url", "owner_name", "shared_document_places", "session_numbers", "session_projects", "feature_flags", "ndf_features", "concurrency"]);
+    expect(Object.keys(body)).toEqual(["request_interval_seconds", "token", "socket_url", "owner_name", "shared_document_places", "session_numbers", "session_projects", "session_plugins", "feature_flags", "ndf_features", "concurrency"]);
   });
 
   it("計画に無い自分の Issue の頼みは、扱えると知らせた nd ランタイムにだけ載せる（#2275）", async () => {

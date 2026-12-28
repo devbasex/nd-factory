@@ -1,5 +1,5 @@
 import { utcDateTime } from "@nd-factory/contracts/values";
-import { SCRIPT, type SessionManager, sessionNames, START_MS } from "../session-containers.ts";
+import { exitCodeOf, SCRIPT, type SessionManager, sessionNames, START_MS } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { InstructionQueue } from "./queue.ts";
 
@@ -51,7 +51,7 @@ export function createStandbys(deps: ManagerDeps, { run }: SessionHost, { settle
     if (signal?.aborted === true) return;
     const failures = (butlerFailures.get(sessionId) ?? 0) + 1;
     butlerFailures.set(sessionId, failures);
-    if (failures === BUTLER_FAILURES_TO_REPORT) deps.onProblem("session_butler_not_started");
+    if (failures === BUTLER_FAILURES_TO_REPORT) deps.onProblem("session_butler_not_started", { session_id: sessionId, ...exitCodeOf(result) });
   };
 
   // ---- 待機モード ----
@@ -66,7 +66,7 @@ export function createStandbys(deps: ManagerDeps, { run }: SessionHost, { settle
       if (at !== null) {
         standbys.set(sessionId, at);
         deps.onReport();
-      } else if (result?.code !== 0 && result?.code !== 3 && signal?.aborted !== true) deps.onProblem("session_standby_not_entered");
+      } else if (result?.code !== 0 && result?.code !== 3 && signal?.aborted !== true) deps.onProblem("session_standby_not_entered", { session_id: sessionId, ...exitCodeOf(result) });
     } finally {
       standingBy.delete(sessionId);
     }
@@ -87,7 +87,7 @@ export function createStandbys(deps: ManagerDeps, { run }: SessionHost, { settle
     if (signal?.aborted === true) return;
     const failures = (wakes.get(sessionId) ?? 0) + 1;
     wakes.set(sessionId, failures);
-    if (failures === WAKE_FAILURES_TO_REPORT) deps.onProblem("session_standby_not_woken");
+    if (failures === WAKE_FAILURES_TO_REPORT) deps.onProblem("session_standby_not_woken", { session_id: sessionId, ...exitCodeOf(result) });
   };
 
   const keepButlers: SessionManager["keepButlers"] = (sessions) => {

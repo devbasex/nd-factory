@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CommandResult } from "./command.ts";
+import { exitCodeOf, type ProblemFacts } from "./session-containers.ts";
 import { SESSION_IMAGE_LABEL } from "./session-image.ts";
 
 // セッションのイメージの組み立てが、PC の Docker に残したビルドキャッシュの片付け（docs/nd-factory/detail/session-images.md の「組み立てのビルドキャッシュを残さない」）。
@@ -42,26 +43,27 @@ function parseRecords(stdout: string): { readonly id: string; readonly at: numbe
 
 /**
  * nd ランタイムの組み立てが作ったビルドキャッシュの記録を消す。消すのは、作った時刻が nd ランタイムの組み立ての間に入り、ほかの組み立ての間に入らないものだけである。
- * 履歴を 1 件でも読めなければ、利用者の分と見分けられないので何も消さない。消せたか、消すものが無ければ真
+ * 履歴を 1 件でも読めなければ、利用者の分と見分けられないので何も消さない。消せたか、消すものが無ければ null。消せなければ、失敗したコマンドの終了コード（コマンドの失敗でなければ空）を返す
  */
-export async function dropOwnBuildCache(docker: (args: readonly string[], timeoutMs?: number) => Promise<CommandResult>): Promise<boolean> {
+export async function dropOwnBuildCache(docker: (args: readonly string[], timeoutMs?: number) => Promise<CommandResult>): Promise<Pick<ProblemFacts, "exit_code"> | null> {
   // 履歴より先に読む。逆にすると、履歴を読んだ後に始まった利用者の組み立ての記録を見分けられない
   const listed = await docker(["buildx", "du", "--verbose"]);
-  if (listed.code !== 0) return false;
+  if (listed.code !== 0) return exitCodeOf(listed);
   const records = parseRecords(listed.stdout);
-  if (records.length === 0) return true;
+  if (records.length === 0) return null;
   const history = await docker(["buildx", "history", "ls", "--no-trunc", "--format", "{{.Ref}}"]);
-  if (history.code !== 0) return false;
+  if (history.code !== 0) return exitCodeOf(history);
   const builds: Build[] = [];
   for (const ref of history.stdout.split("\n").map((line) => line.trim()).filter((line) => line !== "")) {
     const inspected = await docker(["buildx", "history", "inspect", "--format", "json", ref]);
     const build = inspected.code === 0 ? parseBuild(inspected.stdout) : null;
-    if (build === null) return false;
+    if (build === null) return exitCodeOf(inspected);
     builds.push(build);
   }
   const during = (at: number, own: boolean): boolean => builds.some((build) => build.own === own && build.from <= at && at <= build.to);
   const ids = records.filter(({ at }) => during(at, true) && !during(at, false)).map(({ id }) => id);
-  if (ids.length === 0) return true;
+  if (ids.length === 0) return null;
   // id の絞り込みは 1 つしか受けないので、正規表現でまとめる。--all は、組み立てたイメージと中身を共有する記録も消すため（イメージは残る）
-  return (await docker(["buildx", "prune", "--force", "--all", "--filter", `id~=^(${ids.join("|")})$`], PRUNE_MS)).code === 0;
+  const pruned = await docker(["buildx", "prune", "--force", "--all", "--filter", `id~=^(${ids.join("|")})$`], PRUNE_MS);
+  return pruned.code === 0 ? null : exitCodeOf(pruned);
 }

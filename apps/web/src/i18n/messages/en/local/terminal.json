@@ -10,6 +10,8 @@
       "pasteCancel": "Cancel",
       "title": "Terminal {{number}}",
       "titleOf": "Terminal {{number}} ({{name}})",
+      "switch": "Switch terminals",
+      "close": "Close terminal {{number}}",
       "open": "Open a terminal",
       "newShell": "Open a new shell",
       "opening": "Opening the shell…",

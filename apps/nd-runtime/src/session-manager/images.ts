@@ -2,7 +2,7 @@ import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
 import { sessionImagePulled } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { dropOwnBuildCache } from "../build-cache.ts";
 import { IMAGE_MAX_AGE_MS, readSessionFiles, sessionImageTags } from "../session-image.ts";
-import { buildStepIn, buildSteps, BuildTimedOut, type ImageProgress, LONG_MS, SessionFailure, Stalled, textOf } from "../session-containers.ts";
+import { buildStepIn, buildSteps, BuildTimedOut, exitCodeOf, type ImageProgress, LONG_MS, SessionFailure, Stalled, textOf } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 
 // セッションのイメージの用意（docs/nd-factory/detail/session-images.md の「イメージ」）。置き場から取るか、この PC で組み立てる
@@ -46,8 +46,8 @@ export function createImageBuilder(deps: ManagerDeps, host: SessionHost) {
       try {
         const result = await operate(operation, { onOutput });
         // 124 は、決めた操作の `docker` が時間切れに付ける終了コード
-        if (result.code === 124) throw new BuildTimedOut("image_failed", `イメージの組み立てが ${Math.ceil(operation.timeout_ms / 60_000)} 分で終わらなかったので止めました`);
-        if (result.code !== 0) throw new SessionFailure("image_failed", textOf(result));
+        if (result.code === 124) throw new BuildTimedOut("image_failed", `イメージの組み立てが ${Math.ceil(operation.timeout_ms / 60_000)} 分で終わらなかったので止めました`, result.code);
+        if (result.code !== 0) throw new SessionFailure("image_failed", textOf(result), result.code);
         return;
       } catch (error) {
         if (!(error instanceof Stalled)) throw error;
@@ -58,8 +58,8 @@ export function createImageBuilder(deps: ManagerDeps, host: SessionHost) {
   };
   /** 組み立てが PC の Docker に残したビルドキャッシュを消す。消せなくても、組み立てたイメージは使えるので、理由だけを残して進める */
   const dropBuildCache = async (): Promise<void> => {
-    const dropped = await dropOwnBuildCache(run).catch(() => false);
-    if (!dropped && signal?.aborted !== true) deps.onProblem("build_cache_not_dropped");
+    const failed = await dropOwnBuildCache(run).catch(exitCodeOf);
+    if (failed !== null && signal?.aborted !== true) deps.onProblem("build_cache_not_dropped", failed);
   };
 
   /** `work` が済むまで、組み立ての進み具合を `onImage` へ渡す */
@@ -94,8 +94,8 @@ export function createSessionImages(deps: ManagerDeps, host: SessionHost, builde
   const { build, dropBuildCache, progress } = builder;
   /** 置いてあるイメージを取れたか。取れなければ理由を記録に残し、呼ぶ側が組み立てに戻る */
   const pullPublished = async (): Promise<boolean> => {
-    const { problem } = await ask(sessionImagePulled, { name: "session_image_pull" }, { onPull: () => progress({ step: null, total: null }) });
-    if (problem !== null && problem !== "none") deps.onProblem(problem);
+    const { problem, ...failed } = await ask(sessionImagePulled, { name: "session_image_pull" }, { onPull: () => progress({ step: null, total: null }) });
+    if (problem !== null && problem !== "none") deps.onProblem(problem, failed);
     return problem === null;
   };
   let image: Promise<string> | null = null;
