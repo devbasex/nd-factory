@@ -37,6 +37,7 @@ import { runCommand } from "./run.ts";
 import { endForRestart, EXIT_RESTART, WATCH_COMMAND, WATCH_RELOAD, watchUpdate } from "./runtime-update.ts";
 import { setupCommand } from "./setup.ts";
 import { ndDocCommand } from "./shared-documents.ts";
+import { diagnoseCommand } from "./pc-diagnosis.ts";
 import { readState, sleep, stateDir } from "./state.ts";
 import { statuslineCommand } from "./statusline.ts";
 import { createReserve } from "./storage-reserve.ts";
@@ -65,6 +66,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
                                              登録トークンを標準入力で受け、最初のハートビートを送る
   run                                        常駐して、コンテナの中の会話をフロントへ送る（常駐サービスが実行する）
   status [--json]                            登録・常駐・送信の一時停止・セッション・収集コンテナの状態を出す
+  diagnose                                   サービスに接続できない原因と直し方を出す（読むだけで、名前とパスは出さない。出力はセッションへ渡せる）
   pause                                      PC 全体で会話を送るのを止める（ハートビートだけを送る。セッションは動き続ける。止めるには stop）
   resume                                     送るのを再開する（止めていた間の会話は送らない）
   stop [--now]                               このPC を休ませる。全セッションを区切りまで進めてから止め、nd-factory のコンテナをすべて止める
@@ -306,6 +308,7 @@ const COMMANDS = new Map<string, Command>([
       return await statusCommand(stateDirOf(io), { json: args.json === true }, io);
     },
   ],
+  ["diagnose", noArgs(async (io) => await diagnoseCommand(stateDirOf(io), io))],
   ["stop", stopping(stopMachine)],
   ["quit", stopping(quitMachine)],
   // フロントからの終了で、常駐が終わる前に自分で起こす（使い方には出さない）

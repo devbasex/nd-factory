@@ -9,6 +9,7 @@ import { createDpopProof, type DpopSigner } from "@nd-factory/core/dpop";
 import { verifyResponse } from "@nd-factory/core/response-signature";
 import { newIdempotencyKey, newTokenSecret } from "@nd-factory/core/ids";
 import type { JWK } from "jose";
+import { type NetworkFailure, networkFailureOf } from "./network-failure.ts";
 import { readTextOrNull, readState, updateState, writeFileAtomic, writeState, sleep, type RuntimeState } from "./state.ts";
 
 // 手元のマシンの要求を 1 本送る。DPoP の proof とヘッダ `ND-Runtime-Version` を付け、応答の値を状態へ書く。
@@ -66,8 +67,8 @@ export type SendResult =
   | { kind: "limited"; limited: "request_limit" | "storage_limit"; retryAfterSeconds: number }
   /** 止める。終了コード 3（登録し直しが要る）か 1（手元で直せる） */
   | { kind: "stopped"; exitCode: 1 | 3; status: number; reason: string }
-  /** つながらない・5xx・409 など。状態を進めず、同じ token で送り直せる。`response` は、応答を受けたときだけ持つ */
-  | { kind: "retry"; reason: string; response?: ResponseNote }
+  /** つながらない・5xx・409 など。状態を進めず、同じ token で送り直せる。`response` は、応答を受けたときだけ、`network` は、つながらないとき（`reason` が `network`）だけ持つ */
+  | { kind: "retry"; reason: string; response?: ResponseNote; network?: NetworkFailure }
   /** そのほかの拒み（400 など）。送り直さない */
   | { kind: "rejected"; status: number; reason: string; response?: ResponseNote };
 
@@ -84,14 +85,14 @@ type Received = { readonly url: string; readonly requestNonce: string; readonly 
 /** 送る間の、送り直した回数と、サーバーが最後に渡した nonce */
 type Retries = { nonce: number; proof: number; given: { nonce?: string } };
 
-/** 1 回送り、応答を読み切る。つながらないか、途中で切れるか、時間の上限を過ぎれば null */
-async function exchange(doFetch: typeof fetch, url: string, signed: Readonly<Record<string, string>>, body: Uint8Array<ArrayBuffer>): Promise<Received | null> {
+/** 1 回送り、応答を読み切る。つながらないか、途中で切れるか、時間の上限を過ぎれば、その別を返す */
+async function exchange(doFetch: typeof fetch, url: string, signed: Readonly<Record<string, string>>, body: Uint8Array<ArrayBuffer>): Promise<Received | NetworkFailure> {
   try {
     const response = await doFetch(url, { method: "POST", redirect: "manual", headers: { ...signed, "content-type": "application/json" }, body, signal: AbortSignal.timeout(EXCHANGE_TIMEOUT_MS) });
     const bytes = new Uint8Array(await response.arrayBuffer());
     return { url, requestNonce: signed[REQUEST_NONCE_HEADER] ?? "", status: response.status, bytes, json: parseJson(bytes), headers: response.headers };
-  } catch {
-    return null;
+  } catch (error) {
+    return networkFailureOf(error);
   }
 }
 
@@ -204,7 +205,7 @@ export async function sendSigned(route: MachineRoute, body: unknown, ctx: Client
     const signed = await signedHeaders(ctx, state, { method: "POST", url, body: bytes, sentAt, ...retries.given });
 
     const got = await exchange(doFetch, url, signed, bytes);
-    if (got === null) return { kind: "retry", reason: "network" };
+    if (typeof got === "string") return { kind: "retry", reason: "network", network: got };
 
     const { refused, signed: isSigned } = await verified(ctx, state, got, now());
     const result = refused ?? (got.status === 401 ? await unauthorized(ctx, state, got, retries, now()) : await settled(ctx, state, got, now()));

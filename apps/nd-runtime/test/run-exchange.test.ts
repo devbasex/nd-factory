@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
+import { readRuntimeStatus } from "../src/status.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
 
 // 種類ごとの 1 回のやり取りで、応答を読めないときと拒まれたときに、いつ送り直すか。
@@ -126,5 +127,6 @@ describe("runCommand: 応答の返らない送信", () => {
     expect(sentAt.slice(1, 6).map((at, i) => at - sentAt[i]!)).toEqual([4_000, 8_000, 16_000, 32_000, 60_000]);
     const failures = io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "send_failed");
     expect(new Set(failures.map((line) => line["reason"]))).toEqual(new Set(["network"]));
+    expect((await readRuntimeStatus(h.dir))?.last_failure).toMatchObject({ reason: "network", network: "timeout" });
   });
 });

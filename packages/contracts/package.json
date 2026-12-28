@@ -20,6 +20,7 @@
     "./tokens": "./src/tokens.ts",
     "./reasons": "./src/reasons.ts",
     "./runtime-log": "./src/runtime-log.ts",
+    "./pc-diagnosis": "./src/pc-diagnosis.ts",
     "./request-body": "./src/request-body.ts",
     "./all-or-nothing": "./src/all-or-nothing.ts",
     "./operation": "./src/operation.ts",

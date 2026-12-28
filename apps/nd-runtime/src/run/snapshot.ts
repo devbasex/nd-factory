@@ -74,6 +74,7 @@ export function createSnapshot({ deps, dir, log, logger, now, status }: RunBase,
       last_request_at: iso(link.lastRequestAtMs),
       last_ok_at: iso(link.lastOkAtMs),
       signing_failed: link.signingFailed,
+      last_failure: link.lastFailure,
       sessions: snapshotSessions(),
       collector: readings.collectorState,
       containers: readings.lastPlaces.map((p): SnapshotContainer => ({

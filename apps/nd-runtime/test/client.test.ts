@@ -124,11 +124,27 @@ describe("sendSigned", () => {
     server = undefined;
     await seed(origin, { server_nonce: "server-nonce-0001" });
     const result = await sendSigned("heartbeats/create", BODY, context());
-    expect(result).toEqual({ kind: "retry", reason: "network" });
+    expect(result).toEqual({ kind: "retry", reason: "network", network: "connect" });
     const state = (await readState(dir))!;
     expect(state.machine_state).toBe("pending");
     expect(state.server_nonce).toBe("server-nonce-0001");
     expect(state.token).toBe(TOKEN);
+  });
+
+  it.each([
+    ["ENOTFOUND", "dns"],
+    ["EAI_AGAIN", "dns"],
+    ["ECONNREFUSED", "connect"],
+    ["ETIMEDOUT", "timeout"],
+    ["UND_ERR_CONNECT_TIMEOUT", "timeout"],
+    ["DEPTH_ZERO_SELF_SIGNED_CERT", "tls"],
+    ["UNABLE_TO_VERIFY_LEAF_SIGNATURE", "tls"],
+    ["CERT_HAS_EXPIRED", "tls"],
+    ["ERR_TLS_CERT_ALTNAME_INVALID", "tls"],
+  ])("つながらない理由 %s を %s と見分ける", async (code, network) => {
+    await seed("https://api.example.com");
+    const failing: typeof fetch = async () => await Promise.reject(new TypeError("fetch failed", { cause: Object.assign(new Error(code), { code }) }));
+    expect(await sendSigned("heartbeats/create", BODY, context({ fetch: failing }))).toEqual({ kind: "retry", reason: "network", network });
   });
 
   describe("応答が返り切らないとき", () => {
@@ -155,14 +171,14 @@ describe("sendSigned", () => {
       // 要求は受けるが、応答しない
       server = await startServer(() => limit.abort());
       await seed(server.origin);
-      expect(await sendSigned("heartbeats/create", BODY, context())).toEqual({ kind: "retry", reason: "network" });
+      expect(await sendSigned("heartbeats/create", BODY, context())).toEqual({ kind: "retry", reason: "network", network: "timeout" });
       expect(server.requests).toHaveLength(1);
     });
 
     it.each([
-      ["止まった", () => limit.abort()],
-      ["切れた", (res: ServerResponse) => res.destroy()],
-    ])("本文の途中で%sら、つながらないときと同じに扱い、状態を進めない", async (_name, interrupt) => {
+      ["止まった", "timeout", () => limit.abort()],
+      ["切れた", "connect", (res: ServerResponse) => res.destroy()],
+    ])("本文の途中で%sら、つながらないときと同じに扱い、状態を進めない", async (_name, network, interrupt) => {
       let sent: ServerResponse | undefined;
       server = await startServer((_req, res) => {
         sent = res;
@@ -176,7 +192,7 @@ describe("sendSigned", () => {
         interrupt(sent!);
         return response;
       };
-      expect(await sendSigned("heartbeats/create", BODY, context({ fetch: headersThenInterrupt }))).toEqual({ kind: "retry", reason: "network" });
+      expect(await sendSigned("heartbeats/create", BODY, context({ fetch: headersThenInterrupt }))).toEqual({ kind: "retry", reason: "network", network });
       expect(await readState(dir)).toMatchObject({ machine_state: "pending", server_nonce: "server-nonce-0001" });
     });
   });

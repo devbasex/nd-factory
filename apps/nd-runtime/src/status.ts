@@ -7,6 +7,7 @@ import { readOutdated, readSendTimes } from "./client.ts";
 import { DELETED_HINT } from "./deleted-machine.ts";
 import type { Io } from "./io.ts";
 import type { KeyStoreKind } from "./keystore.ts";
+import type { NetworkFailure } from "./network-failure.ts";
 import { readStopMark } from "./pc-stops.ts";
 import { acquireLock, readTextOrNull, lockOwnerAlive, readState, type RuntimeState, sleep, writeFileAtomic } from "./state.ts";
 
@@ -229,6 +230,8 @@ export type RuntimeSnapshot = {
   last_ok_at: string | null;
   /** 端末キーで署名できなかった最後の失敗。要求が通ったら null。この項目ができる前の版が書いた写しには無い */
   signing_failed?: SigningFailure | null;
+  /** 要求の最後の失敗。`reason` はログの `send_failed` と同じ値、`network` はつながらなかったときの別。要求が通ったら null。`nd-runtime diagnose` だけが読む */
+  last_failure?: { at: string; reason: string; network?: NetworkFailure } | null;
   sessions: SnapshotSession[];
   /** 収集コンテナの状態（`running`・`not_running`・`docker_unavailable`・`not_used`・`opening`） */
   collector: string;

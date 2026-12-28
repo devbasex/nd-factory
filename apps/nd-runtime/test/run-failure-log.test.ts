@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createClock } from "@nd-factory/core/clock";
 import { makeInstallation } from "../../../packages/core/test/fakes/response-keys.ts";
 import type { CommandRunner } from "../src/command.ts";
+import { readRuntimeStatus } from "../src/status.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
 import { startSocketServer, type FakeSocketServer } from "./fixtures/websocket.ts";
 import { waitUntil } from "./fixtures/wait.ts";
@@ -50,9 +51,13 @@ describe("要求の失敗の行", { timeout: 30_000 }, () => {
     expect(failed.length).toBeLessThanOrEqual(4);
     expect(failed.at(-1)!["failures"]).toBeGreaterThan(failed.length);
 
+    expect((await readRuntimeStatus(h.dir))?.last_failure).toMatchObject({ reason: "503" });
+
     const failures = sent(HEARTBEAT);
     h.server.fixed.delete(HEARTBEAT);
     await h.runUntil(() => lines("send_recovered").length > 0);
+    await h.settle();
+    expect((await readRuntimeStatus(h.dir))?.last_failure).toBeNull();
     const [recovered] = lines("send_recovered", "heartbeat");
     expect(recovered).toMatchObject({ since, failures });
     expect(recovered!["lasted_ms"]).toBeGreaterThanOrEqual(200_000);
