@@ -248,13 +248,13 @@ flowchart LR
 3. `quit`（常駐を止めて起動で起きないようにする）と `start` でのサービスの戻し
 4. スリープ・OS の終了・Docker の終了・突然の停止の見分けと、次の起動の確かめ
 5. 切り離す（変更の一覧と選び方・書き出し・消す範囲・登録の解除）と、無くした PC の切り離し
-6. 利用者向けの手順（[nd ランタイムの手順](../operations/nd-runtime-setup.md) に「止める・終了する・切り離す」の節を足す）
+6. 利用者向けの手順（3 つの操作の違いと、PC のコマンドで終了する手順は [`manual/machines.md`](manual/machines.md) に書き、ほかの手順は今あるマニュアルへリンクする）
 
 1 は [止める前の支度](detail/session-restarts.md#止める前の支度と強制) の `session.sh` と `src/session-manager/stop.ts` を使うので、待機モード（#1568）の 2 と同じ所を変える。先にできた方に合わせる。#1715 の予備タンクと PC 本体の空きの計測は、4 の Docker の終了の見分けと、戻すときの決まりが使う。
 
 ## 作った所
 
-[実装の分け方](#実装の分け方) の 1・3・4 と、2・5 の一部を作った。作りは [PC を休ませる・終了する・切り離す・操作せずに止まるときの作り](detail/pc-stops.md) にある（PC は `apps/nd-runtime/src/pc-stops.ts`・`src/interruptions.ts`・`src/detach.ts`、サーバーは `apps/api/src/modules/local/session-containers/auto-resumes.ts` の `restedResumes`）。
+[実装の分け方](#実装の分け方) の 1・3・4・6 と、2・5 の一部を作った。作りは [PC を休ませる・終了する・切り離す・操作せずに止まるときの作り](detail/pc-stops.md) にある（PC は `apps/nd-runtime/src/pc-stops.ts`・`src/interruptions.ts`・`src/detach.ts`、サーバーは `apps/api/src/modules/local/session-containers/auto-resumes.ts` の `restedResumes`）。
 
 | 作ったもの | 中身 |
 | --- | --- |
@@ -320,6 +320,8 @@ flowchart LR
 | 常駐が受ける切り離しの指示 | 休ませるのと同じ順で止め、一覧を送り、答えのとおりに残して数え直す。同じなら、別のプロセスが登録の解除を頼み、残りを消して確かめる |
 | 登録を解除された PC | 401 `machine_deleted` を受けたら全セッションを強制で止め、`nd-runtime detach` を案内する。起き直しても何も起こさず、データは消さない（[登録を解除された PC](detail/pc-stops.md#登録を解除された-pc)） |
 | フロントの「この PC を切り離す」 | 機能 `machine_detach` を知らせている、つながっている PC の「動作環境」に出す。変更ごとの残し方をすべて選ぶまで進めず、消す直前に 1 回だけ確認する。切り離しの進みと結果も出す |
+
+[実装の分け方](#実装の分け方) の 6 は、[PC の登録・更新と、休ませる・終了する・切り離すの違い](manual/machines.md) を作った。3 つの操作の使うとき・PC に残るもの・戻し方の違いと、`nd-runtime quit` で終了する手順を持つ。休ませる・戻す・フロントから終了する手順は [PC を休ませる・終了する・戻す](manual/pc-stop.md)、切り離す手順は [PC から nd-factory を取り除くマニュアル](manual/detach-pc.md) が持つ。ヘルプの目次に載る（[ヘルプ](help.md)）。
 
 まだ作っていないのは、[実装の分け方](#実装の分け方) の 2 の残りである。
 

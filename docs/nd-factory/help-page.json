@@ -370,6 +370,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/machines.md",
+      "id": "machines",
+      "audience": "user",
+      "en": {
+        "title": "Register, update, rest, quit, or detach a PC",
+        "summary": "Choose what to do with your PC, and quit nd-factory with a command on the PC"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/pc-stop.md",
       "id": "pc-stop",
       "audience": "user",

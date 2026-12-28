@@ -435,6 +435,18 @@
       ]
     },
     {
+      "title": "PC の登録・更新と、休ませる・終了する・切り離すの違い",
+      "summary": "PC にする操作を選んで手順へ進む。PC で命令を打って nd-factory を終了する",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/machines.md",
+      "covers": [
+        "apps/nd-runtime/src/pc-stops.ts",
+        "apps/web/src/screens/shared/machine-stop.tsx",
+        "apps/web/src/screens/shared/machine-detach.tsx",
+        "apps/web/src/screens/shared/connected-detach.tsx"
+      ]
+    },
+    {
       "title": "PC を休ませる・終了する・戻す",
       "summary": "自分の PC の仕事をまとめて止めるか、nd-factory を終了し、後で続きから再開する",
       "section": "使い方",
