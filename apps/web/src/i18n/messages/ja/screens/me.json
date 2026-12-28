@@ -110,6 +110,16 @@
         "restored": "進め方を「{{mode}}」に戻しました",
         "disabled": "今は進め方を選べません"
       },
+      "understanding": {
+        "title": "話したこと",
+        "help": "学ぶ支援で話した観点です。あなたにだけ見えます。いつでも前の段に戻せます",
+        "empty": "話した観点はまだありません",
+        "row": "{{viewpoint}}: {{stage}}",
+        "revert": "「{{stage}}」に戻す",
+        "revertOf": "{{viewpoint}}を「{{stage}}」に戻す",
+        "reverted": "「{{stage}}」に戻しました",
+        "restored": "前の段に戻しました"
+      },
       "locales": {
         "ja": "日本語",
         "en": "English"

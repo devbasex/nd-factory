@@ -3,7 +3,7 @@
   "description": "ビギナーモード（docs/nd-factory/beginner-mode.md）。進め方（guide_mode）を選ぶ欄と、選んだ値を効かせるか",
   "descriptionKey": "feature_flag.guide_beginner_mode",
   "defaultValue": false,
-  "offReason": "言葉・案内・セットアップがそろうまで、選んで変わるのは AI の文と、一部の言葉と失敗の説明だけである",
+  "offReason": "言葉・案内・セットアップがそろうまで、選んで変わるのは AI の文・一部の言葉・失敗の説明・学ぶ支援だけである",
   "kind": "release",
   "removeBy": "2027-03-28",
   "issue": "#1706"

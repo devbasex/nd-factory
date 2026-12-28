@@ -1,0 +1,37 @@
+{
+  "local": {
+    "learn": {
+      "title": "Think together: {{viewpoint}}",
+      "notices": {
+        "completeness": "As your idea takes shape, the parts you have not decided yet become visible too.",
+        "exceptions": "What happens when things do not go as expected is also part of what you are making.",
+        "non_functional": "How you build it depends on how many people use it and how long they can wait.",
+        "resources": "Some of the things you make keep running or take up space.",
+        "security": "Who can see it and what information it holds are also part of what you are making."
+      },
+      "whys": {
+        "completeness": "Separating the first version from what you add later lets you start using it sooner.",
+        "exceptions": "Lost connections and empty input happen in everyday use. Deciding what happens in advance keeps people from getting stuck.",
+        "non_functional": "The cost changes with the number of people and the speed you need. Changing this later can mean rebuilding more.",
+        "resources": "Things you no longer use can keep costing money while they stay in place.",
+        "security": "Showing it to the wrong people lets information out. Information that has been seen cannot always be taken back."
+      },
+      "changes": "Then: {{changes}}",
+      "askReason": "Why do you think that happens?",
+      "outcomes": "Here is what actually happens in each case, and why",
+      "picked": "(your answer)",
+      "because": "Why: {{reason}}",
+      "explain": "Explain it to me",
+      "later": "Later",
+      "optional": "Development continues even if you do not answer",
+      "recorded": "Recorded as \"{{stage}}\". Only you can see this",
+      "failed": "Could not record this. Development continues as it is",
+      "folded": {
+        "later": "{{viewpoint}}: for later",
+        "explained": "{{viewpoint}}: explained in your own words"
+      },
+      "open": "Open",
+      "openLabel": "Open {{label}}"
+    }
+  }
+}
