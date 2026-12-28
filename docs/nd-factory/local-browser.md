@@ -203,13 +203,14 @@ sequenceDiagram
 
 拡張機能の API `chrome.debugger` が受ける命令は、すべて通す（オーナーの決定）。Cookie・`Storage`・ファイルの選択・履歴・`Fetch` の命令も使え、Playwright の `context.cookies()` で Cookie を読める。命令の一覧は持たない。受けない命令（`Browser` の全部など）には、Chrome の誤りをそのまま返す。
 
-拡張機能が扱いを変えるのは、[nd-factory のページの守り](#nd-factory-のページを守る) に要る次のものだけである。
+拡張機能が扱いを変えるのは、[nd-factory のページの守り](#nd-factory-のページを守る) と [裏のタブの撮影](detail/browser-extension.md#裏のタブの撮影) に要る次のものだけである。
 
 | 命令 | 扱い | 理由 |
 | --- | --- | --- |
 | `Page.navigate`・`Target.createTarget`・`Fetch.continueRequest`・`Network.loadNetworkResource` | `url` が開かないページなら、`origin` で断る。後の 3 つは、足した nd-factory へも断る | 後の 3 つの通信は、通信を止める規則に当たらず、印も付かない（本物の Chromium で確かめた） |
 | `Network.disable`・`Network.setBypassServiceWorker`・`Page.disable`・`Target.detachFromTarget` | Chrome へ送らず、済んだと答える。`disable` では知らせも止める | 送ると、守りが外れる |
 | `Target.setAutoAttach` | Chrome へ送らず、拡張機能が答える | 埋め込みへは、守りを掛けるために拡張機能がいつもつなぎ、相手には、求められたときにだけ知らせる |
+| `Page.captureScreenshot` | 撮る間だけ `Page.startScreencast` を挟む | 裏のタブを描かせる |
 
 ## nd-factory のページを守る
 
@@ -477,7 +478,7 @@ Cookie を直に読み書きする命令（`Storage.getCookies` など）も通�
 | 別の PC の、macOS と Windows のふだんの Chrome での動き | 遅れの見込みと、案内の文を直す | 順の 2 の終わり |
 | 本物の API Gateway と Lambda を通した遅れ | クリックが 2 秒を超えるなら、中継の案を比べ直す | 順の 2 の終わり |
 | オリジンを後から足す許可の窓で「許可」を押した後の動き（窓が開くことは見た） | 押す回数が増える | 順の 2 の終わり |
-| ウィンドウの出るふだんの Chrome で、後ろのタブのまま、スクリーンショットと入力が動くか。ウィンドウの出ない Chromium では動いた | 開いたタブを前に出す | 順の 2 の終わり |
+| ふだんの Chrome で、裏のタブの撮影が続けて返るか。Linux の Chromium では返った | 撮り方を直す | ストアに出た後 |
 | 操作するタブが無いまま 30 秒より長く待っても、拡張機能の Service Worker が止まらないか | 切れるので、つなぎ直す | 順の 2 の終わり |
 | `connectOverCDP` のほかのツール（Chrome DevTools の MCP など）が、口につながるか | 口が答える命令を足す | 順の 2 |
 | Chrome の省エネ機能が、裏のフロントを止めるか | 「このサイトを常にアクティブにする」の案内を足す | 順の 2 の終わり |
