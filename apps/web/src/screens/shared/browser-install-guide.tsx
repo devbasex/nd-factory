@@ -7,9 +7,10 @@ import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { holdingSwitch } from "../../ui/draft.ts";
+import { STORE_ITEM_ID } from "./store-item.ts";
 
 /** Chrome ウェブストアの、この拡張機能のページ */
-const STORE_URL = "https://chromewebstore.google.com/detail/nmgienknkjmfpngkbglgkjfkpjggdpfa";
+const STORE_URL = `https://chromewebstore.google.com/detail/${STORE_ITEM_ID}`;
 
 /** 展開したときのフォルダーの名前にもなる */
 const FILE_NAME = "nd-factory-chrome.zip";

@@ -4,10 +4,15 @@ covers:
   - "apps/browser-extension/public/**"
   - "apps/browser-extension/scripts/**"
   - "apps/browser-extension/src/**"
+  - "apps/web/scripts/browser-extension-changes.ts"
   - "apps/web/scripts/browser-extension-plugin.ts"
+  - "apps/web/scripts/browser-extension-status.ts"
+  - "apps/web/scripts/chrome-web-store.ts"
   - "apps/web/scripts/pack-browser-extension.ts"
+  - "apps/web/scripts/submit-browser-extension.ts"
   - "apps/web/src/app/browser-extension-package.d.ts"
   - "apps/web/src/app/extension-folder.ts"
+  - "apps/web/src/screens/shared/store-item.ts"
   - "packages/contracts/src/app-mark.ts"
 ---
 # 手元の Chrome の拡張機能
@@ -50,11 +55,14 @@ covers:
 | zip の根にマニフェストを置く。ソースマップと環境の URL は入れない（単体テストが確認する） | 展開したフォルダーを、そのまま Chrome で選べる。同じ zip を、どの環境の nd-factory でも使える |
 | zip は `fflate` で作り、フロントもフォルダーに書くときに `fflate` で展開する | Node.js にもブラウザーにも、zip の形を読み書きする組み込みが無い。`fflate` は依存を持たず、両方で動く。フォルダーに書く分も zip の手順も、同じ配布物で足りる |
 
-[ストアに出す zip](../../operations/browser-extension-store.md) は、`npm run extension:pack` が `dist/store/` に作る。束ね方を分けず、中身もバージョンもフロントが配るものと同じにする。
+[ストアに出す zip](../../operations/browser-extension-store.md) は、`npm run extension:pack` が `dist/store/` に作る。束ね方を分けず、中身もバージョンもフロントが配るものと同じにする。同じ zip を `npm run extension:submit` が審査へ出し、`npm run extension:status` が状態を出す（[Chrome ウェブストアへの提出](../browser-extension-submission.md)）。
 
 | 決まり | 理由 |
 | --- | --- |
 | ストアに出すときも、バージョンを手で上げない。`main` の最新から作る | ストアは、前より大きいバージョンだけを受ける。初めの 3 つの数は、`main` で拡張機能が変わるたびに大きくなる |
+| バージョンを決めるプラグイン（`version-plugin.ts`）が、数えるときに見たコミット・束ねた元・依存の一覧を、提出のコマンドにも渡す | 提出のコマンドは、公開中の版のもとのコミットをバージョンから引く。数え方を別に持つと、違うコミットと比べてしまう |
+| ストアのアイテムの ID は `store-item.ts` の 1 か所に置き、フロントの案内と提出のコマンドが同じものを使う | 案内が示すページと、提出する先がずれない |
+| ストアとのやり取りは `chrome-web-store.ts` だけが行い、token・提出用のアカウントのアドレス・発行者の ID を、出力の直前で伏せる | コマンドの出力は公開の Issue に写される。出す所ごとに伏せると、失敗の文などで漏れる |
 | 載せる図は、`npm run extension:store-images` が、束ねた本物の窓を作り物のオリジンで開いて写す | 窓の文言が変わっても、同じ形で作り直せる。実際の環境の値が写らない |
 | `icon-128.png` は、絵を中央の 96x96 に収め、各辺 16 ピクセルを透明にする。載せる図では、余白を切り落として使う | [ストアの画像の決まり](https://developer.chrome.com/docs/webstore/images) に沿う。ストアのアイコンと zip の中のアイコンに、同じファイルを使える。切り落とさないと、図の中のアイコンが余白の分だけ小さく見える |
 
