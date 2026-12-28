@@ -1,12 +1,12 @@
 import { itemReasonsOf } from "@nd-factory/contracts/operation";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { REQUEST_REASONS } from "@nd-factory/contracts/reasons";
-import { retiredWordsIn } from "@nd-factory/contracts/wording";
+import { avoidedPhrasesIn, retiredWordsIn } from "@nd-factory/contracts/wording";
 import { describe, expect, it } from "vitest";
 import { formatDate, formatDateTime, formatMoney, formatNumber, formatRelative, formatElapsed, formatAgo, formatBytes, formatShortDateTime } from "../src/i18n/format.ts";
 import { LOCALE_KEY, pickLocale, saveLocale, savedLocale } from "../src/i18n/locales.ts";
 import { en, ja } from "../src/i18n/messages.generated.ts";
-import { createTranslator, reasonKey } from "../src/i18n/translate.ts";
+import { createTranslator, type MessageKey, reasonKey, TERM_IDS } from "../src/i18n/translate.ts";
 
 function keys(value: unknown, prefix = ""): string[] {
   if (typeof value === "string") return [prefix];
@@ -49,12 +49,65 @@ describe("createTranslator", () => {
   });
 });
 
+const textAt = (messages: unknown, key: string) => key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], messages) as string;
+const LOCALES = [
+  ["ja", ja],
+  ["en", en],
+] as const;
+
+describe("ビギナーモードの文（#1707）", () => {
+  it.each(LOCALES)("%s: beginner に同じキーがあればその文を、無ければ今の文を引く。通常モードは今の文のまま", (locale, messages) => {
+    const beginner = createTranslator(locale, "beginner");
+    expect(beginner("errors.reason.unavailable")).toBe(messages.beginner.errors.reason.unavailable);
+    expect(beginner("common.retry")).toBe(messages.common.retry);
+    expect(createTranslator(locale)("errors.reason.unavailable")).toBe(messages.errors.reason.unavailable);
+  });
+
+  it.each(LOCALES)("%s: 語は、並べて書く言い方で差し込む", (locale, messages) => {
+    const text = createTranslator(locale, "beginner")("screens.setup.steps.github.lead");
+    expect(text).toContain(messages.terms.repository.paired);
+    expect(text).not.toContain("{{");
+  });
+
+  it.each(LOCALES)("%s: beginner が持つのは今の文にあるキーだけで、文が違い、差し込みは今の文にあるものか語の表の語だけ", (_locale, messages) => {
+    const base = new Set(keys({ ...messages, beginner: {} }));
+    const names = (text: string) => [...text.matchAll(/\{\{(\w+)\}\}/g)].map((hit) => hit[1]!);
+    const known = TERM_IDS.map((id) => `term_${id}`);
+    const own = keys(messages.beginner);
+    expect(own.filter((key) => !base.has(key) || textAt(messages, key) === textAt(messages.beginner, key))).toEqual([]);
+    expect(own.flatMap((key) => names(textAt(messages.beginner, key)).filter((name) => !known.includes(name) && !names(textAt(messages, key)).includes(name)))).toEqual([]);
+  });
+
+  it.each(LOCALES)("%s: 並べて書く言い方は、専門の語を消さない", (locale) => {
+    const t = createTranslator(locale);
+    const part = (id: string, name: string) => t(`terms.${id}.${name}` as MessageKey).toLowerCase();
+    expect(TERM_IDS.filter((id) => !part(id, "paired").includes(part(id, "name")))).toEqual([]);
+  });
+});
+
+describe("書かない言い方（#1707）", () => {
+  it.each(LOCALES)("%s のどの文言にも、書かない言い方が無い", (locale, messages) => {
+    expect(keys(messages).flatMap((key) => avoidedPhrasesIn(locale, textAt(messages, key)).map((hit) => `${key}: ${hit}`))).toEqual([]);
+  });
+
+  it.each(["それはできません。", "規約違反です。", "初心者の方には難しいですが", "簡単です", "ボタンを押すだけです", "許可するだけで使えます", "正しくは private です"])("「%s」を落とす", (text) => {
+    expect(avoidedPhrasesIn("ja", text)).not.toEqual([]);
+  });
+
+  it.each(["コマンドを 1 つ実行するときだけです", "投稿するだけなら chat:write を選びます", "この会話は読むだけです"])("範囲を絞る「%s」は落とさない", (text) => {
+    expect(avoidedPhrasesIn("ja", text)).toEqual([]);
+  });
+
+  it.each(["That can't be done", "This violates the terms.", "It is easy", "Just click Save"])("英語の「%s」を落とす", (text) => {
+    expect(avoidedPhrasesIn("en", text)).not.toEqual([]);
+  });
+});
+
 describe("ja の文言の言葉（#690）", () => {
   const t = createTranslator("ja");
 
   it("どの文言にも、言い換えた前の語が残っていない", () => {
-    const text = (key: string) => key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], ja) as string;
-    expect(keys(ja).flatMap((key) => retiredWordsIn(text(key)).map((hit) => `${key}: ${hit}`))).toEqual([]);
+    expect(keys(ja).flatMap((key) => retiredWordsIn(textAt(ja, key)).map((hit) => `${key}: ${hit}`))).toEqual([]);
   });
 
   it("所有PC のコンテナは「ndfコンテナ」と「その他のコンテナ」で出し、英語にも古い名前が残らない（#931）", () => {

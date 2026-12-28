@@ -84,5 +84,22 @@
         "left_other": "{{count}} steps left"
       }
     }
+  },
+  "beginner": {
+    "screens": {
+      "setup": {
+        "steps": {
+          "home": {
+            "lead": "Your own {{term_repository}} for ideas, records, and a copy of your settings. No one else can see it. This opens the new repository page on GitHub with the name filled in. After you create it, you can select it in the next GitHub App installation."
+          },
+          "github": {
+            "lead": "Install the GitHub App and choose each {{term_repository}} to develop in. When you finish on GitHub, you come back here and the connection is done."
+          },
+          "machine": {
+            "terminal": "This is the only time you use a {{term_terminal}}: you run one command."
+          }
+        }
+      }
+    }
   }
 }
