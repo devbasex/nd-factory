@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { acceptsProtocol, CHANNEL_PROTOCOL } from "@nd-factory/contracts/runtime-channel";
@@ -353,4 +353,102 @@ it("断った頼みが続いて 10 回を超えたら、通り道を閉じる。
   const again = await create();
   await again.keep();
   await vi.waitFor(() => expect(again.open()).toBe(false));
+});
+
+describe("開く途中の分かれ道と記録（現状固定。#3194）", () => {
+  const PLACED = { kind: "runtime_container_updated", version: "2026.1221.901" };
+  const OPENED = { kind: "runtime_container_opened", version: "2026.1221.901" };
+  /** 記録を、種類と項目のまま集める */
+  const recorded = async (over: Partial<RuntimeContainerDeps> = {}) => {
+    const written: Record<string, unknown>[] = [];
+    const container = await create({ log: (kind, fields) => void written.push({ kind, ...fields }), ...over });
+    return { container, written };
+  };
+
+  it("通り道を開いている間に止めたら、開いた通り道を閉じ、置き換えたことにしない", async () => {
+    let start = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    docker.agent = async (io) => {
+      await gate;
+      return await containerMain(["agent"], { ...io, relayRoot: volume });
+    };
+    const { container, written } = await recorded();
+    await place(container);
+    const keeping = container.keep();
+    await vi.waitFor(() => expect(argsOf("cp")).toHaveLength(1));
+    container.close();
+    start();
+    await keeping;
+    expect([container.open(), container.replaced(), collectors]).toEqual([false, false, []]);
+    expect(written).toEqual([PLACED]);
+    // 止めた後は開かない
+    await container.keep();
+    expect(argsOf("cp")).toHaveLength(1);
+  });
+
+  it("置いたコンテナの部分が書き換えられていたら、動かさずに置き直しを待つ", async () => {
+    const { container } = await recorded();
+    await place(container);
+    await writeFile(join(root, "nd-runtime-container.mjs"), "壊れた中身");
+    expect(container.stale()).toBe(false);
+    await container.keep();
+    expect(docker.calls).toEqual([]);
+    expect(container.stale()).toBe(true);
+    await place(container);
+    await container.keep();
+    expect(container.open()).toBe(true);
+  });
+
+  it("利用者が使っている間は新しいコンテナの部分に替えず、使い終わったら替える", async () => {
+    let inUse = true;
+    const { container, written } = await recorded({ inUse: () => inUse });
+    await place(container);
+    await container.keep();
+    await place(container, NEXT);
+    await container.keep();
+    expect(argsOf("cp")).toHaveLength(1);
+    expect(await readFile(join(root, "nd-runtime-container.previous.mjs"), "utf8")).toBe(PART);
+    inUse = false;
+    await container.keep();
+    expect(argsOf("cp")).toHaveLength(2);
+    expect(written).toEqual([PLACED, OPENED, PLACED, OPENED]);
+    // 新しいものが動くと確かめたので、1 つ前のものは残さない
+    await expect(readFile(join(root, "nd-runtime-container.previous.mjs"))).rejects.toThrow();
+  });
+
+  it("起こせない理由を、Docker と名前の取り合いに分けて記録する", async () => {
+    const { container, written } = await recorded();
+    await place(container);
+    docker.down = true;
+    await container.keep();
+    docker.down = false;
+    docker.containers.set(RUNTIME_CONTAINER, { running: true, labels: {}, image: IMAGE });
+    await container.keep();
+    expect(written).toEqual([PLACED, { kind: "runtime_container_not_ready", reason: "docker" }, { kind: "runtime_container_not_ready", reason: "name_taken" }]);
+  });
+
+  it("取れないか SHA-256 の違うコンテナの部分と、動かずに 1 つ前へ戻したことを記録する", async () => {
+    const { container, written } = await recorded();
+    await container.update(offer(PART), true, async () => Promise.reject(new Error("取れない")));
+    await container.update(offer(PART), true, async () => Buffer.from(NEXT));
+    await place(container);
+    await container.keep();
+    await place(container, NEXT);
+    docker.agent = broken;
+    for (let i = 0; i < 4; i += 1) await container.keep();
+    const failed = { kind: "runtime_container_failed", reason: "not_opened" };
+    expect(written).toEqual([
+      { kind: "runtime_container_not_updated", version: "2026.1221.901", reason: "fetch_failed" },
+      { kind: "runtime_container_not_updated", version: "2026.1221.901", reason: "digest_mismatch" },
+      PLACED,
+      OPENED,
+      PLACED,
+      failed,
+      failed,
+      failed,
+      { kind: "runtime_container_rolled_back", version: "2026.1221.901" },
+    ]);
+  });
 });

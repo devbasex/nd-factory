@@ -14,7 +14,7 @@ import { readDetachRecord } from "./detach-record.ts";
 import { failureNameOf, openLog } from "./logs.ts";
 import { SigningError } from "./keystore.ts";
 import { RUNNING_NODE } from "./node-switch.ts";
-import { isMachineStopped } from "./pc-stops.ts";
+import { isMachineStopped, spawnQuit } from "./pc-stops.ts";
 import { type RunArea, stepsOf } from "./run/area.ts";
 import { createAreas } from "./run/area-files.ts";
 import { createApprovals } from "./run/approvals.ts";
@@ -427,7 +427,7 @@ async function repeat(run: Run, startup: "too_old" | "current", updatable: boole
       exitCode = await updater.awaitUpdate(0);
       return exitCode;
     }
-    while (signal?.aborted !== true) {
+    while (signal?.aborted !== true && !stops.hasQuit()) {
       try {
         const exit = await turn(run);
         if (exit !== undefined) {
@@ -438,6 +438,8 @@ async function repeat(run: Run, startup: "too_old" | "current", updatable: boole
         await noteError(run, error);
       }
     }
+    // 繰り返しを終えてから起こす。先に起こすと、書き直した途中の印を最後のハートビートで送りうる
+    if (stops.hasQuit()) (base.deps.startQuit ?? spawnQuit)(base.io);
     // 最小の版より古い。終わらずに、新しい版を入れるのを待つ
     if (exitCode === EXIT_OUTDATED && updatable) {
       socket.close();

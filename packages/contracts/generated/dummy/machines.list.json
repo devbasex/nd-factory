@@ -76,6 +76,7 @@
 "terminals": null,
 "stop": {
 "supported": true,
+"quit_supported": true,
 "reported": null,
 "wanted": null
 },
@@ -133,6 +134,7 @@
 "terminals": null,
 "stop": {
 "supported": true,
+"quit_supported": true,
 "reported": null,
 "wanted": null
 },
@@ -212,6 +214,7 @@
 "terminals": null,
 "stop": {
 "supported": true,
+"quit_supported": true,
 "reported": null,
 "wanted": null
 },
@@ -284,6 +287,7 @@
 "terminals": null,
 "stop": {
 "supported": true,
+"quit_supported": true,
 "reported": null,
 "wanted": null
 },
@@ -369,6 +373,7 @@
 "terminals": null,
 "stop": {
 "supported": true,
+"quit_supported": true,
 "reported": {
 "mark": {
 "kind": "rest",
@@ -466,6 +471,7 @@
 "terminals": null,
 "stop": {
 "supported": true,
+"quit_supported": true,
 "reported": {
 "mark": {
 "kind": "rest",
@@ -573,6 +579,7 @@
 "terminals": null,
 "stop": {
 "supported": true,
+"quit_supported": true,
 "reported": {
 "mark": {
 "kind": "rest",
@@ -695,6 +702,7 @@
 "terminals": null,
 "stop": {
 "supported": true,
+"quit_supported": true,
 "reported": null,
 "wanted": null
 },
@@ -752,6 +760,7 @@
 "terminals": null,
 "stop": {
 "supported": true,
+"quit_supported": true,
 "reported": null,
 "wanted": null
 },
@@ -809,6 +818,7 @@
 "terminals": null,
 "stop": {
 "supported": true,
+"quit_supported": true,
 "reported": null,
 "wanted": null
 },
@@ -866,6 +876,7 @@
 "terminals": null,
 "stop": {
 "supported": true,
+"quit_supported": true,
 "reported": null,
 "wanted": null
 },
@@ -923,6 +934,7 @@
 "terminals": null,
 "stop": {
 "supported": true,
+"quit_supported": true,
 "reported": null,
 "wanted": null
 },

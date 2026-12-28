@@ -42,6 +42,8 @@ export type RunDeps = KeyDeps & {
   updateWatch?: RuntimeUpdaterDeps["watch"];
   /** 切り離しの残りを消すプロセスを起こす（既定は、常駐の終了に巻き込まれない別のプロセス。テストは差し替える） */
   startRemoval?: (io: Pick<Io, "execPath" | "scriptPath">) => void;
+  /** フロントからの終了で、常駐サービスを止めるプロセスを起こす（既定は、常駐の終了に巻き込まれない別のプロセス。テストは差し替える） */
+  startQuit?: (io: Pick<Io, "execPath" | "scriptPath">) => void;
   /** 今動いている Node.js と束ねた同梱の版（テストが差し替える。#1718） */
   node?: RuntimeUpdaterDeps["node"];
   /** セッションのエディターと、nd ランタイムのコンテナの docker exec -i を打つ（既定は、セッションのコンテナと同じ専用の設定で打つ。テストは差し替える） */

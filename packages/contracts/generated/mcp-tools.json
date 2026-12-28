@@ -17689,6 +17689,9 @@
 "supported": {
 "type": "boolean"
 },
+"quit_supported": {
+"type": "boolean"
+},
 "reported": {
 "anyOf": [
 {
@@ -17886,6 +17889,7 @@
 "type": "string",
 "enum": [
 "rest",
+"quit",
 "start"
 ]
 },
@@ -17913,6 +17917,7 @@
 },
 "required": [
 "supported",
+"quit_supported",
 "reported",
 "wanted"
 ],

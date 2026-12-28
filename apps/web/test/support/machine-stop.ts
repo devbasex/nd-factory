@@ -12,6 +12,7 @@ type Over = { mark?: Partial<Reported["mark"]>; progress?: Reported["progress"];
 
 export const stopOf = ({ mark = {}, progress = null, wanted = null }: Over = {}): Stop => ({
   supported: true,
+  quit_supported: true,
   reported: { mark: { kind: "rest", generation: 7, stopped_at: STOPPED_AT, from: "front", sessions: [RESTED_SESSION], phase: "stopped", left: [], ...mark }, progress, received_at: STOPPED_AT },
   wanted,
 });
