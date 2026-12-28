@@ -59,15 +59,23 @@
 
 ## 実装したページ
 
-上のモックは設計の全体で、次は今のフロントを作り物の値で動かして撮ったものである。「プラグイン」と「シークレット」を 1 つの項目にまとめることと、追加への道・更新・使うプロジェクト・コネクタの行は、まだ無い。
+上のモックは設計の全体で、次は今のフロントを作り物の値で動かして撮ったものである。「プラグイン」と「シークレット」を 1 つの項目にまとめることと、公式の一覧と検索・更新・使うプロジェクト・コネクタの行は、まだ無い。
 
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
 | アカウントのメニューの「プラグイン」 | [画像](issue-3169-pc-menu.png) | [画像](issue-3169-phone-menu.png) |
-| 入っているもの（すべて） | [画像](issue-3169-pc-list.png) | [画像](issue-3169-phone-list.png) |
-| 「コネクタ」に切り替えた（当てはまるものが無い） | [画像](issue-3169-pc-connectors.png) | [画像](issue-3169-phone-connectors.png) |
-| 「⋯」の「中身を見る」を押した | [画像](issue-3169-pc-more.png) | [画像](issue-3169-phone-more.png) |
-| 無効にした直後 | [画像](issue-3169-pc-disabled.png) | [画像](issue-3169-phone-disabled.png) |
-| 削除した直後 | [画像](issue-3169-pc-removed.png) | [画像](issue-3169-phone-removed.png) |
-| まだ何も無い | [画像](issue-3169-pc-empty.png) | [画像](issue-3169-phone-empty.png) |
+| 入っているもの（すべて） | [画像](issue-3170-pc-list.png) | [画像](issue-3170-phone-list.png) |
+| 「コネクタ」に切り替えた（当てはまるものが無い） | [画像](issue-3170-pc-connectors.png) | [画像](issue-3170-phone-connectors.png) |
+| 「⋯」の「中身を見る」を押した | [画像](issue-3170-pc-more.png) | [画像](issue-3170-phone-more.png) |
+| 無効にした直後 | [画像](issue-3170-pc-disabled.png) | [画像](issue-3170-phone-disabled.png) |
+| 削除した直後 | [画像](issue-3170-pc-removed.png) | [画像](issue-3170-phone-removed.png) |
+| まだ何も無い | [画像](issue-3170-pc-empty.png) | [画像](issue-3170-phone-empty.png) |
+| 追加のページを開いた | [画像](issue-3170-pc-add.png) | [画像](issue-3170-phone-add.png) |
+| リポジトリの中身を読んだ | [画像](issue-3170-pc-add-found.png) | [画像](issue-3170-phone-add-found.png) |
+| フックと MCP サーバーのあるものの「中身を見る」を押した | [画像](issue-3170-pc-add-look.png) | [画像](issue-3170-phone-add-look.png) |
+| 追加した直後 | [画像](issue-3170-pc-add-done.png) | [画像](issue-3170-phone-add-done.png) |
+| 同じ名前のものがあり、追加を断られた | [画像](issue-3170-pc-add-refused.png) | [画像](issue-3170-phone-add-refused.png) |
+| 読めないリポジトリを指した | [画像](issue-3170-pc-add-unread.png) | [画像](issue-3170-phone-add-unread.png) |
 | 読めない・オフライン | — | [読めない](issue-3169-phone-error.png)・[オフライン](issue-3169-phone-offline.png) |
+
+オフラインの画像には、一覧のいちばん下の「プラグインを追加 →」が写っていない。

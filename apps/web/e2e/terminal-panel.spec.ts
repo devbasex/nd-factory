@@ -60,8 +60,13 @@ async function run(page: Page, command: string): Promise<void> {
   await page.keyboard.type(command);
   await page.keyboard.press("Enter");
 }
-/** `cat` を始め、貼り付けを確かめる形に端末が替わるまで待つ。替わる前に貼ると、その文字が cat の行に残る */
+/**
+ * シェルの入力待ちに戻ってから cat を動かし、括弧つきの貼り付けを受けない形に端末が替わるまで待つ。
+ * 替わる前に貼ると、貼った文が cat の行に残って後の表示に混ざる
+ */
 async function runCat(page: Page): Promise<void> {
+  const cursorRow = rows(page).locator("> div", { has: page.locator(".xterm-cursor") });
+  await expect(cursorRow).toHaveText(/\$\s*$/);
   await run(page, "cat");
   await expect(rows(page)).toContainText(CAT_READY);
 }

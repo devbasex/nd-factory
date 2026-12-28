@@ -239,6 +239,11 @@ function deviceOf() {
 }
 
 describe("classifyDirect", () => {
+  it("GitHub の上限の 503 は、API が書く前に断ったものなので、送り直さずに理由を出せるよう拒否にする", () => {
+    expect(classifyDirect(itemFail(503, "github_rate_limited"), false)).toMatchObject({ kind: "rejected", status: 503, reason: "github_rate_limited", scope: "item" });
+    expect(classifyDirect(itemFail(503, "github_rate_limited"), true)).toMatchObject({ kind: "unknown", next: "stop" });
+  });
+
   it("初回のアイテムの成功で確定した", () => {
     expect(classifyDirect(itemOk({ id: "x" }), false)).toMatchObject({ kind: "confirmed", item: { ok: true, item: { id: "x" } } });
   });
@@ -251,7 +256,7 @@ describe("classifyDirect", () => {
   });
 
   it("in_progress・5xx・通信の失敗・HTTP 200 の response_invalid は確定したか分からず、送り直す", () => {
-    for (const reply of [itemFail(409, "in_progress"), whole(503, "unavailable"), NETWORK, INVALID]) {
+    for (const reply of [itemFail(409, "in_progress"), itemFail(503, "unavailable"), whole(503, "unavailable"), NETWORK, INVALID]) {
       expect(classifyDirect(reply, false)).toMatchObject({ kind: "unknown", next: "again" });
       expect(classifyDirect(reply, true)).toMatchObject({ kind: "unknown", next: "again" });
     }
