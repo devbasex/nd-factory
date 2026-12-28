@@ -74,6 +74,12 @@ describe("始める・停止・再開・削除", () => {
     expect(await at.create()).toMatchObject({ ok: true });
   });
 
+  it("始めた人を行に書く", async () => {
+    const at = setup();
+    const session = await at.created();
+    expect(at.table.row("local", { pk: `MACHINE#${MCH}`, sk: `CONTAINER#${session}` })).toMatchObject({ started_by: OWNER });
+  });
+
   it("始めると指示が残り、段階が一覧に出て、終わると動いている状態になる", async () => {
     const at = setup();
     const session = await at.created();

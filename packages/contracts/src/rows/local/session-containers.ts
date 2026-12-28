@@ -97,6 +97,8 @@ const sessionContainerColumns = {
   // セッションの名前。人が決めなければ、始めたときにリポジトリの名前と始めた時刻を一度だけ付け、その後は自動で変えない。
   // 名前を付ける前に作った行には、持ち主のマシンの次のハートビートまで無い（containers.ts の名前の補い）
   name: sessionName.optional(),
+  // 始めた人。始める操作を受けたときに書く。この欄より前に作った行には無く、そのマシンの持ち主が始めたものとみなす（docs/nd-factory/stopped-session-reading.md の「読んでよい相手」）
+  started_by: idOf("usr").optional(),
   // 短いセッション ID の番号。付ける前に作った行には、持ち主のマシンの次のハートビートまで無い
   short_id: sessionNumber.optional(),
   // このセッションに渡すと決めたシークレット（docs/nd-factory/detail/secrets.md の「渡し方の決まり」）。渡すものが無ければ無いか空

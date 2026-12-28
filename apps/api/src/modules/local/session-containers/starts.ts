@@ -15,6 +15,7 @@ import type { LocalDeps } from "../deps.ts";
 import { readContainers } from "../consultations.ts";
 import { startedName } from "../session-names.ts";
 import { nextSessionNumber, readSessionNumber, sessionNumberWrite } from "../session-numbers.ts";
+import { readsOwnLocal } from "../visibility.ts";
 import { NOT_FOUND, accepted, refuse } from "./rows.ts";
 
 // セッションを始めてよいかの確かめと、始める行を足す書き込み
@@ -75,6 +76,8 @@ export const privateCheck = (deps: LocalDeps, repository: RepositoryRow) => asyn
 // 行を作り、マシンへ始める指示を残す。短いセッション ID を 1 つ付ける（並んだ採番に外れたら、読み直して組み直す）。
 // 名前を決めずに始めたら、リポジトリの名前と始めた時刻（持ち主の時刻帯）を名前にする
 export async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Startable, over: Pick<SessionContainerRow, "project_id" | "branch" | "name" | "consultation" | "secret_ids" | "account_secrets_seen" | "account_group" | "clouds" | "continue_from" | "first_message" | "first_message_from">): Promise<HandlerOutput> {
+  // マシンを引けた主体（ownMachine）と同じ確かめ。始めた人の ID を持つ主体だけに絞る
+  if (!readsOwnLocal(ctx.principal)) return NOT_FOUND;
   if ((await readContainers(ctx.db, machine.machine_id)).length >= SESSION_CONTAINERS_MAX) return refuse(409, "session_containers_full");
   const numbered = await readSessionNumber(ctx.db, machine.user_id);
   const shortId = nextSessionNumber(numbered);
@@ -85,6 +88,7 @@ export async function addContainer(ctx: HandlerContext, machine: MachineRow, can
     version: 1,
     machine_id: machine.machine_id,
     session_id: sessionId,
+    started_by: ctx.principal.userId,
     team_id: can.teamId,
     // GitHub の綴りにそろえる
     repository: can.repository.github_repo,

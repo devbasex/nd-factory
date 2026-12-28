@@ -83,6 +83,8 @@ describe("ミッションの証明で送る文", () => {
     const at = await setup();
     const made = await at.call(AI, "session_containers.create", { project_id: PRJ, machine_id: MCH, repository: "acme/web", first_message: "README を直してください" });
     const session_id = String(made.item["session_id"]) as Id<"ses">;
+    // 始めた人は、証明の持ち主である（#3288）
+    expect(at.table.row("local", { pk: `MACHINE#${MCH}`, sk: `CONTAINER#${session_id}` })).toMatchObject({ started_by: OWNER });
     await sessionReportsCreate(at.db, MCH, [{ session_id, generation: 1, kind: "running" }], at.now.ms);
     at.converse(session_id);
     const beat = () => firstMessagesHeartbeat(at.db, { machineId: MCH, userId: OWNER }, { clock: at.clock, audit: (targetIds) => machineAuditItem({ clock: at.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds }) });
