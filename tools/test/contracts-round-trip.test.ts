@@ -273,7 +273,7 @@ const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.crea
 /** 手元の Chrome の登録の 4 つの操作（#2206） */
 const LOCAL_BROWSER_OPERATIONS = ["local_browsers.list", "local_browsers.create", "local_browsers.update", "local_browsers.report", "local_browsers.delete"];
 /** 入れたプラグインの選択の 4 つの操作（#2968） */
-const PLUGIN_OPERATIONS = ["plugins.list", "plugins.create", "plugins.update", "plugins.delete"];
+const PLUGIN_OPERATIONS = ["plugin_catalog.get", "plugins.list", "plugins.create", "plugins.update", "plugins.delete"];
 /** フィーチャートグルの読み出し（#1750）と SaaS 管理の操作（#1751） */
 const FEATURE_FLAG_OPERATIONS = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_developer_modes.list", "saas_developer_modes.update", "saas_audit_records.list", "saas_feature_usage.get"];
 /** Issue の候補・文書ビューア・ndf-home のリポジトリ・共有文書の置き場・クラウドの連携・設定の控えとの差分・止めた控えの選び方の 17 の操作。スタックの PROJECT_OPERATIONS の残りと同じ集まり */

@@ -113,6 +113,13 @@
 
 {
 "method": "POST",
+"path": "/v1/plugin_catalog/get",
+"operation": "plugin_catalog.get",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/plugins/list",
 "operation": "plugins.list",
 "endpoint": "user"

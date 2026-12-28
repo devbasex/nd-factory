@@ -1,4 +1,4 @@
-import { PLUGINS_MAX, RESERVED_PLUGIN_NAMES } from "@nd-factory/contracts/plugins";
+import { PLUGINS_MAX } from "@nd-factory/contracts/plugins";
 import { PLUGIN_PREFIX, pluginCodec, pluginKey, type PluginRow, userCodec } from "@nd-factory/contracts/rows/users";
 import { developerAgentOf, isSelf } from "@nd-factory/core/auth";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
@@ -10,8 +10,8 @@ import { createProjectsOfTeams, load, loadAll, type Loaded, personOf } from "../
 import { type FeatureFlags, whenFlagOn } from "../saas/index.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
-import { type FoundPlugin, readPlugin } from "./contents.ts";
-import { repositoryOpener } from "./repository.ts";
+import { type FoundPlugin, readFolders, readPlugin } from "./contents.ts";
+import { repositoryOpener, type RepositoryReader } from "./repository.ts";
 import { isInScope, staysWithin, withFuture, withoutUnseen, withProjects } from "./scope.ts";
 
 // アカウントに入れたプラグインと Skill の選択の操作（docs/nd-factory/plugins.md の「API と記録」）。どれも本人の行だけを読み書きする。
@@ -74,21 +74,34 @@ const listHandler = ({ github }: PluginModuleDeps): Handler => async (raw, ctx) 
 
 type Place = Pick<PluginRow, "repository" | "path" | "commit_sha">;
 
-// 今読めるリポジトリの、その SHA のプラグインを読む。others は、名前が重なってはならない本人のほかの選択
-async function find({ github }: PluginModuleDeps, ctx: HandlerContext, caller: Caller, { repository, path, commit_sha }: Place, others: readonly Loaded<PluginRow>[]): Promise<FoundPlugin | HandlerOutput> {
+// 今読めるリポジトリを開いて読む。読めないリポジトリは、無いリポジトリと同じ答えで断る
+async function reading<T>({ github }: PluginModuleDeps, ctx: HandlerContext, caller: Caller, repository: string, read: (reader: RepositoryReader) => Promise<T>): Promise<T | HandlerOutput> {
   if (github === null) return refused(409, "github_app_unconfigured");
   try {
     const reader = await repositoryOpener(github, ctx, [...caller.shown])(repository);
-    if (reader === null) return NOT_FOUND;
-    const found = await readPlugin(reader, repository, path, commit_sha);
-    if (typeof found === "string") return refused(409, found);
-    if (RESERVED_PLUGIN_NAMES.includes(found.name)) return refused(409, "reserved_name");
-    return others.some(({ row }) => row.name === found.name) ? refused(409, "name_taken") : found;
+    return reader === null ? NOT_FOUND : await read(reader);
   } catch (error) {
     if (error instanceof GithubContentsError) return refused(503, "github_rate_limited");
     throw error;
   }
 }
+
+// その SHA のプラグインを読む。others は、名前が重なってはならない本人のほかの選択
+const find = (deps: PluginModuleDeps, ctx: HandlerContext, caller: Caller, { repository, path, commit_sha }: Place, others: readonly Loaded<PluginRow>[]): Promise<FoundPlugin | HandlerOutput> =>
+  reading(deps, ctx, caller, repository, async (reader) => {
+    const found = await readPlugin(reader, repository, path, commit_sha);
+    if (typeof found === "string") return refused(409, found);
+    return others.some(({ row }) => row.name === found.name) ? refused(409, "name_taken") : found;
+  });
+
+// 追加の前に見せる中身（plugin_catalog.get）。名前の重なりは、足すときに見る
+const catalogHandler = (deps: PluginModuleDeps): Handler => async (raw, ctx) => {
+  const { repository, path, commit_sha } = raw as Omit<Place, "commit_sha"> & Partial<Place>;
+  return await reading(deps, ctx, await callerOf(ctx), repository, async (reader): Promise<HandlerOutput> => {
+    const found = await readFolders(reader, repository, path, commit_sha ?? null);
+    return typeof found === "string" ? refused(409, found) : { result: { ok: true, item: { repository, ...found } }, writes: [] };
+  });
+};
 
 // 足すか更新する要素の書き込みに入れる件。利用者の行の版を上げ、並んだ追加と更新を片方ずつ通す（同じ名前を 2 つ入れない・上限を超えない）
 async function oneByOne(db: Db, userId: string): Promise<TransactItem> {
@@ -184,6 +197,7 @@ const deleteHandler: Handler = async (raw, ctx) => {
 export function createPluginHandlers(deps: PluginModuleDeps): Readonly<Record<string, Handler>> {
   const guarded = (handler: Handler): Handler => whenFlagOn(deps.flags, "plugins", handler);
   return {
+    "plugin_catalog.get": guarded(catalogHandler(deps)),
     "plugins.list": guarded(listHandler(deps)),
     "plugins.create": guarded(createHandler(deps)),
     "plugins.update": guarded(updateHandler(deps)),
