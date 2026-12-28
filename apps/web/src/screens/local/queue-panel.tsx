@@ -498,7 +498,7 @@ function AnswerLink({ to, head, title }: { to: string; head: string; title: stri
 type FailureTriageRow = Omit<FailureTriage, "nowMs">;
 
 /** 進捗を出す会話のコンテナ。「対処する」が「承認待ち・問い合わせ」の行を指すのに使う */
-export type QueuePlace = { machine_id: string; session_id: string };
+type QueuePlace = { machine_id: string; session_id: string };
 
 /** 待っているものの種類（開く資料のパネル）ごとの、待っていることの文と、詳細を開くリンクの文言 */
 const OPEN_KEYS = {
