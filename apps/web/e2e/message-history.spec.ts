@@ -5,7 +5,7 @@ import { smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, stubNetwork } from "./support/network.ts";
 import { layoutTab } from "./support/panel.ts";
 
-// システムメッセージの履歴のパネルとページ（#2783。docs/nd-factory/detail/web-ui.md の「システムメッセージの履歴」）。
+// システムメッセージの履歴のパネルとページ（#2783。docs/nd-factory/detail/system-messages.md の「システムメッセージの履歴」）。
 // 幅ごとの開く場所・入口・件数・トーストとの重なりを見る。並び・絞り込み・まとめて消す・「解消」は単体テスト（message-history-panel）が見る
 
 test.setTimeout(60_000);

@@ -6,7 +6,7 @@ import { Button, Icon } from "./button.tsx";
 import { messageId, type MessageStyle, type SystemMessage, SystemMessagesContext, useSystemMessages } from "./system-messages.ts";
 import { useFocusKept, useToastShift, useToastsSpace } from "./toast-place.ts";
 
-// システムメッセージをトーストで出す（docs/nd-factory/detail/web-ui.md の「システムメッセージとトースト」）。どのページでも同じ場所に置き、本文を動かさない
+// システムメッセージをトーストで出す（docs/nd-factory/detail/system-messages.md の「システムメッセージとトースト」）。どのページでも同じ場所に置き、本文を動かさない
 
 /** 対処が要らないものを出しておく長さ @internal */
 export const NOTICE_MS = 8_000;

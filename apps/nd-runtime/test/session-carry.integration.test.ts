@@ -75,7 +75,7 @@ const seal = async (recipients: readonly string[], out: string) =>
     {
       docker: createCommandRunner("docker", process.env),
       exec,
-      // 引数そのものは session-containers.test.ts が確かめる（session.sh の hold は sleep）
+      // 引数そのものは session-containers-one-off.test.ts が確かめる（session.sh の hold は sleep）
       containerArgs: async (_sessionId, seconds) => ["run", "--rm", "--init", "--detach", "--name", NAME, "--user", "node", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--mount", `type=volume,src=${WORK_VOLUME},dst=/work,readonly`, "--entrypoint", "sleep", IMAGE, String(seconds)],
       containerName: () => NAME,
       bundlePath,

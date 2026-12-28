@@ -12,7 +12,7 @@ export const FLAG_DEFINITIONS = {
   "mission_token": { descriptionKey: "feature_flag.mission_token", defaultValue: true, kind: "release", removeBy: "2027-03-25", issue: "#2498" },
   "connectors": { descriptionKey: "feature_flag.connectors", defaultValue: false, kind: "release", removeBy: "2027-03-25", issue: "#2412" },
   "connectors.notion": { descriptionKey: "feature_flag.connectors_notion", defaultValue: false, kind: "ops", removeBy: null, issue: "#2412" },
-  "acceptance_tests": { descriptionKey: "feature_flag.acceptance_tests", defaultValue: false, kind: "release", removeBy: "2027-03-26", issue: "#2520" },
+  "acceptance_tests": { descriptionKey: "feature_flag.acceptance_tests", defaultValue: true, kind: "release", removeBy: "2027-03-26", issue: "#2520" },
   "message_history": { descriptionKey: "feature_flag.message_history", defaultValue: true, kind: "release", removeBy: "2027-03-27", issue: "#2783" },
   "terminal_panel": { descriptionKey: "feature_flag.terminal_panel", defaultValue: false, kind: "release", removeBy: "2027-03-27", issue: "#1592" },
   "local_environment": { descriptionKey: "feature_flag.local_environment", defaultValue: false, kind: "release", removeBy: "2027-03-27", issue: "#2792" },

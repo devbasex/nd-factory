@@ -390,7 +390,7 @@ sequenceDiagram
 | 案に書いた変更は、人が押すまで起きない。AI が頼まれて直に変える設定と、会話で受け取った値の登録には掛からない | 案の確定は、[ミッションの証明](mission-freedom.md#人に限る操作を-1-つずつ見た結果) でもできない（I47）。`secrets.create` などの元の操作と、接続の確認の依頼（`secret_checks.create`）は、委任とマシンの経路からは呼べず、ミッションの証明では AI が直に呼べる。一覧は、選ぶまで何も送らず、選んでも文を送るだけにする | 委任とマシンの経路から呼んで 403 か 404 にならなければ落ちる。案を書いただけで何かが変われば落ちる。接続の確認の依頼は `secret-checks.test.ts` が、カードの確定は `setting-plans-secret-entry.test.ts` が、開いただけでは送らないことは `secret-entry.test.tsx` が見る。一覧は `apps/web/test/mission-scenarios.test.tsx` と `apps/web/e2e/mission-pages.spec.ts`: 選ぶ前に文を送るか、設定を変える操作を呼べば落ちる。「残りの設定を続ける」は `apps/web/e2e/setup.spec.ts`: 押す前に何かを始めるか、押した後にミッションのセッションを始めるほかの書く操作を呼べば落ちる。「プロジェクトの追加」は `apps/web/e2e/add-project.spec.ts`: カードを押す前に確定するか、本人が選ばないチームでプロジェクトを作れば落ちる |
 | 本人の権限を超えない | 案を受けるときも確定も、フロントの操作と同じ認可を通す（I46） | 見えないプロジェクトとシークレットの ID を送り、有るか無いかが分かる応答なら落ちる（カードの案と確定は `setting-plans-secret-entry.test.ts`、接続の確認は `secret-checks.test.ts`） |
 | チームとプロジェクトの値を、ミッションのセッションに渡さない | 頼まれた確認は、プロジェクトのセッションで打つ | 依頼の相手にミッションのセッションを選べば落ちる（`secret-checks.test.ts`） |
-| 手順書を、中の AI が書き換えられない | root が置き、読むだけにする | `apps/nd-runtime/test/mission-scenarios.integration.test.ts`: 本物のコンテナの利用者で書き、成功すれば落ちる。CI で打つ `session-containers.test.ts`: root で置かないか、書く許可が残れば落ちる |
+| 手順書を、中の AI が書き換えられない | root が置き、読むだけにする | `apps/nd-runtime/test/mission-scenarios.integration.test.ts`: 本物のコンテナの利用者で書き、成功すれば落ちる。CI で打つ `session-containers-consultation.test.ts`: root で置かないか、書く許可が残れば落ちる |
 
 残る危険: シークレットを渡したセッションの中のコードは、値を読める。カードの「登録」のそばに、今の登録のフロントと同じ注意を出す。
 

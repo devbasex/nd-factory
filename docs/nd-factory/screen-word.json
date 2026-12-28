@@ -223,12 +223,18 @@
         "other_product"
       ]
     },
-    "apps/nd-runtime/test/session-containers.test.ts": {
-      "lines": 9,
+    "apps/nd-runtime/test/session-script-entries.test.ts": {
+      "lines": 3,
       "reasons": [
         "old_mark",
-        "physical",
         "other_product"
+      ]
+    },
+    "apps/nd-runtime/test/session-script-start.test.ts": {
+      "lines": 5,
+      "reasons": [
+        "old_mark",
+        "physical"
       ]
     },
     "apps/nd-runtime/test/status.test.ts": {

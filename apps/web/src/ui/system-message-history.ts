@@ -3,7 +3,7 @@ import { createContext, useSyncExternalStore } from "react";
 import { type ScreenDevice, STATE_TARGET } from "../app/device-view.ts";
 import { messageId, type MessageRecord, type MessageStyle, type SyncedMessages, type SystemMessage } from "./system-messages.ts";
 
-// システムメッセージの履歴（docs/nd-factory/detail/web-ui.md の「システムメッセージの履歴」）。
+// システムメッセージの履歴（docs/nd-factory/detail/system-messages.md の「システムメッセージの履歴」）。
 // 出たものを、利用者ごとに暗号化した端末のデータに残す。サインアウトは端末のデータを丸ごと消すので、履歴も一緒に消える
 
 /** 残す長さと件数。先に当たる方で消す @internal */

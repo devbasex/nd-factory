@@ -14,7 +14,7 @@ import { type SessionFeed, SessionFeedContext } from "../local/session-feed.ts";
 import { containerPath, useSessionName } from "../local/session-nav.tsx";
 import { approvalKey } from "./bell-items.ts";
 
-// システムメッセージの履歴の一覧（docs/nd-factory/detail/web-ui.md の「システムメッセージの履歴」）。640 px 以上のパネルと、640 px 未満のページが同じ中身を描く
+// システムメッセージの履歴の一覧（docs/nd-factory/detail/system-messages.md の「システムメッセージの履歴」）。640 px 以上のパネルと、640 px 未満のページが同じ中身を描く
 
 /** まとめて消した後に「元に戻す」を出しておく長さ @internal */
 export const UNDO_MS = 8_000;

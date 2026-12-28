@@ -29,6 +29,7 @@ const DOCUMENTS = [
   "detail/web-navigation",
   "detail/web-foundation",
   "detail/web-ui",
+  "detail/system-messages",
   "detail/decisions",
   "detail/contracts",
   "detail/web-data",

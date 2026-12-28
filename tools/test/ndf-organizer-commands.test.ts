@@ -19,10 +19,11 @@ describe("organizer.commands", () => {
     expect(row["window"]).toBe("screen");
   });
 
-  it("承認ゲート・人の作業・新しいバージョンの出来事に、nd-factory の手段を添える", () => {
+  it("承認ゲートと新しいバージョンの出来事に、nd-factory の手段を添える。人の作業は受け入れテストのカードに出るので、共有文書を直す手段を添えない（#2669）", () => {
     const byEvent = (event: string) => Object.values(commands).filter((row) => (row["events"] as string[]).includes(event)).map((row) => row["command"]);
     expect(byEvent("approval")).toEqual(["nd-approvals"]);
-    expect(byEvent("human_work")).toEqual(["nd-doc get <URL> <フォルダ> && nd-doc publish <ファイル> --url <URL>"]);
+    expect(byEvent("human_work")).toEqual([]);
+    expect(commands["nd-doc-update"]?.["command"]).toBe("nd-doc get <URL> <フォルダ> && nd-doc publish <ファイル> --url <URL>");
     expect(byEvent("newer_version")).toEqual(["bash /opt/nd-session/session.sh update-ndf"]);
   });
 

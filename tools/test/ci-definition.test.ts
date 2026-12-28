@@ -177,7 +177,7 @@ function isReadOnly(value: unknown): boolean {
 
 /**
  * Pull Request で起動するワークフローにあっても、必須のチェックに数えないジョブの鍵。
- * leak-check-push は main への push だけで動き（ジョブの `if:`）、Pull Request のマージを決めない（#96 #101 の決定 3）。
+ * leak-check-push は main への push と、main の定期・手動の全体の回だけで動き（ジョブの `if:`）、Pull Request のマージを決めない（#96 #101 の決定 3、#2990）。
  * e2e-scope は e2e を打つかを決めるだけで、落ちればまとめのジョブ `e2e` が失敗にする（#1779）。
  * schedule-scope と schedule-notify は main の定期の回だけで動く（#1824）
  */
@@ -340,6 +340,13 @@ const SCHEDULE_ONLY_IF = "github.event_name == 'schedule'";
 /** 定期の回で全体の回が既に成功していれば飛ばし、それ以外（Pull Request・push・手動・schedule-scope の失敗）では動く if */
 const FULL_IF = "${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}";
 
+/** 全体の回の漏れの検査は、Pull Request でも飛ばす。定期の回で飛ばすと、NDF が飛ばしたジョブを成功と数え、探していないコミットをリリースできてしまう（#2990） */
+const LEAK_PUSH_JOB = "leak-check-push";
+const LEAK_FULL_IF = "${{ !cancelled() && github.event_name != 'pull_request' && needs.schedule-scope.outputs.full != 'false' }}";
+
+/** schedule-scope だけを待つジョブのうち、if が FULL_IF でないもの */
+const ROOT_IFS: Record<string, string> = { [E2E_SCOPE_JOB]: E2E_SCOPE_IF, [LEAK_PUSH_JOB]: LEAK_FULL_IF };
+
 /** 定期の回でジョブが 1 つでも落ちたか、時間切れか取り消しで終わった（どちらも結果は cancelled）ときだけ動く if */
 const NOTIFY_IF = "${{ always() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}";
 
@@ -419,7 +426,7 @@ export function scheduleViolations(ci: LoadedWorkflow): string[] {
     ([id, job]) => id !== SCHEDULE_SCOPE_JOB && job?.if !== "github.event_name == 'pull_request'" && needsOf(job).every((need) => need === SCHEDULE_SCOPE_JOB),
   );
   for (const [id, job] of roots) {
-    const expectedIf = id === E2E_SCOPE_JOB ? E2E_SCOPE_IF : FULL_IF;
+    const expectedIf = ROOT_IFS[id] ?? FULL_IF;
     if (JSON.stringify(needsOf(job)) !== JSON.stringify([SCHEDULE_SCOPE_JOB]) || job?.if !== expectedIf) found.push(`jobs.${id}#full`);
   }
   // schedule-scope は定期の回のほかでは飛ばされる。if に状態の関数が無いと暗黙の success() が先祖まで見て、子孫のジョブがいつも飛ぶ（PR #1837）
@@ -637,6 +644,15 @@ export function leakJobViolations(ci: LoadedWorkflow, pushWorkflow: LoadedWorkfl
   if (`${prRuns}\n${pushRuns}`.includes("--details") || `${prRuns}\n${pushRuns}`.includes("--paths")) found.push("jobs#details");
   if (!envNamesOf(push).includes("LEAK_CHECK_REQUIRE_PATTERN")) found.push("jobs.leak-check-push#require");
   return found;
+}
+
+/** 全体の回の `leak-check-push`（`ci.yml`）が、push ごとの同じ名前のジョブと違う検査をする所を返す。違ってよいのは、起動の条件（`needs` と `if`）だけ（#2990） */
+export function leakCopyViolations(ci: LoadedWorkflow, pushWorkflow: LoadedWorkflow): string[] {
+  const checked = (workflow: LoadedWorkflow) => {
+    const { if: _if, needs: _needs, ...rest } = workflow.doc.jobs?.[LEAK_PUSH_JOB] ?? {};
+    return JSON.stringify(rest);
+  };
+  return checked(ci) === checked(pushWorkflow) ? [] : [`jobs.${LEAK_PUSH_JOB}#copy`];
 }
 
 /** 起動した人で分ける条件の語。漏れの検査のワークフローは持たない（#96 #101 の決定 2） */
@@ -987,6 +1003,14 @@ describe("leakJobViolations・patternSecretReaders・actorConditions", () => {
     expect(leakJobViolations(ci, push)).toEqual(expected);
   });
 
+  it.each<[string, [string | RegExp, string]]>([
+    ["環境を外す", ["    environment: leak-scan\n", ""]],
+    ["履歴を探さない", ["tools/checks/leak-scan-secret.sh git --count-only", "true"]],
+    ["失敗しても通す", ["    environment: leak-scan\n", "    environment: leak-scan\n    continue-on-error: true\n"]],
+  ])("全体の回の leak-check-push だけ%sと当たる", (_label, replacement) => {
+    expect(leakCopyViolations(ciWith(replacement), loadWorkflowFile(ROOT, LEAK_PUSH_PATH))).toEqual(["jobs.leak-check-push#copy"]);
+  });
+
   it("leak-check で秘密を読むと、秘密を読むジョブに leak-check が加わる", () => {
     const ci = ciWith([
       "          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n",
@@ -994,7 +1018,7 @@ describe("leakJobViolations・patternSecretReaders・actorConditions", () => {
     ]);
     const others = loadWorkflows(ROOT).filter((workflow) => workflow.path !== CI_PATH);
     expect(patternSecretReaders([ci, ...others]).sort()).toEqual(
-      [`${CI_PATH}#jobs.leak-check`, ...patternSecretReaders(others)].sort(),
+      [`${CI_PATH}#jobs.leak-check`, `${CI_PATH}#jobs.leak-check-push`, ...patternSecretReaders(others)].sort(),
     );
   });
 
@@ -1310,8 +1334,13 @@ describe("scheduleViolations・cronHours（main の定期の全体の実行。#1
       ["jobs.synth#full", "jobs.synth#status"],
     ],
     [
+      "全体の回の leak-check-push を定期の回で飛ばす",
+      [["github.event_name != 'pull_request' && needs.schedule-scope", "github.event_name == 'workflow_dispatch' && needs.schedule-scope"]],
+      ["jobs.leak-check-push#full"],
+    ],
+    [
       "schedule-notify が e2e-screens を待たない",
-      [["    needs: [schedule-scope, check, synth, e2e, e2e-screens, ref-check, workflow-audit]\n", "    needs: [schedule-scope, check, synth, e2e, ref-check, workflow-audit]\n"]],
+      [["    needs: [schedule-scope, check, synth, e2e, e2e-screens, ref-check, workflow-audit, leak-check-push]\n", "    needs: [schedule-scope, check, synth, e2e, ref-check, workflow-audit, leak-check-push]\n"]],
       ["jobs.schedule-notify#needs"],
     ],
     [
@@ -1392,6 +1421,24 @@ describe("evaluateIf・simulateRun（Pull Request と定期の回と push で、
     const push = loadWorkflowFile(ROOT, LEAK_PUSH_PATH);
     expect((push.doc.on as { push?: { branches?: string[] } }).push?.branches).toContain("main");
     expect(simulateRun(push.doc, { event_name: "push", repository: REPO, ref_name: "main" })["leak-check-push"]).toBe("success");
+  });
+
+  it.each([
+    ["手動の回（リリースのための起動を含む）", { event_name: "workflow_dispatch" }, "", "success"],
+    ["まだ全体の回が成功していないコミットの定期の回", { event_name: "schedule" }, "true", "success"],
+    ["全体の回が既に成功したコミットの定期の回", { event_name: "schedule" }, "false", "skipped"],
+    ["Pull Request", pull("main", "feature"), "", "skipped"],
+  ])("%s で、ci の中の leak-check-push が動くか飛ぶかが決まっている", (_label, github, full, expected) => {
+    const results = simulateRun(ci().doc, { repository: REPO, ...github }, { "schedule-scope": { full } });
+    expect(results["leak-check-push"]).toBe(expected);
+  });
+
+  it("main への続けての push は、全体の回と別の並びなので、全体の回の leak-check-push を取り消さない", () => {
+    const push = loadWorkflowFile(ROOT, LEAK_PUSH_PATH);
+    const groupOf = (workflow: LoadedWorkflow) => (workflow.doc as { concurrency?: { group?: string } }).concurrency?.group;
+    expect(groupOf(ci())).toBe("ci-${{ github.ref }}");
+    expect(groupOf(push)).toBe("leak-check-push-${{ github.ref }}");
+    expect((ci().doc.jobs?.["leak-check-push"] as { concurrency?: unknown } | undefined)?.concurrency).toBeUndefined();
   });
 
   it.each<[string, [string | RegExp, string][], string[]]>([
@@ -1561,8 +1608,8 @@ describe("CI の定義", () => {
     expect([steps[base]?.if, steps[check]?.if]).toEqual(["${{ github.event_name == 'pull_request' }}", "${{ github.event_name == 'pull_request' }}"]);
   });
 
-  it("ジョブの名前がワークフローの間で重ならない", () => {
-    expect(duplicatedJobs(workflows)).toEqual([]);
+  it("ワークフローの間で重なるジョブの名前は、リリースが同じ名前の結果を待つ leak-check-push だけ（#2990）", () => {
+    expect(duplicatedJobs(workflows)).toEqual([LEAK_PUSH_JOB]);
   });
 
   it("どのワークフローにも、Pages の公開のジョブの id-token のほかに、資格情報の語が無い", () => {
@@ -1574,6 +1621,7 @@ describe("CI の定義", () => {
     const push = workflows.find((workflow) => workflow.path === LEAK_PUSH_PATH);
     if (!ci || !push) throw new Error("ci.yml か leak-check-push.yml を読めない");
     expect(leakJobViolations(ci, push)).toEqual([]);
+    expect(leakCopyViolations(ci, push)).toEqual([]);
   });
 
   it("main への push で全体の ci を流さず、1 日 3 回の定期と手動で流し、定期の回の失敗を Issue で知らせる", () => {
@@ -1602,8 +1650,8 @@ describe("CI の定義", () => {
     ]);
   });
 
-  it("秘密 LEAK_CHECK_PATTERN を読むジョブは leak-check-push だけ", () => {
-    expect(patternSecretReaders(workflows)).toEqual([`${LEAK_PUSH_PATH}#jobs.leak-check-push`]);
+  it("秘密 LEAK_CHECK_PATTERN を読むジョブは、push ごとと全体の回の leak-check-push だけ", () => {
+    expect(patternSecretReaders(workflows).sort()).toEqual([`${CI_PATH}#jobs.leak-check-push`, `${LEAK_PUSH_PATH}#jobs.leak-check-push`]);
   });
 
   it("Docker Hub の秘密を読むのは、synth の npm run build:web を打つ 2 つの手順だけ（#2216）", () => {

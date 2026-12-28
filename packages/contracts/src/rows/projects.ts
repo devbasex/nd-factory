@@ -28,17 +28,15 @@ export const projectRow = overwriteRow(1, {
   transfer_pending: z.literal(TRANSFER_PENDING).optional(),
   transfer_to_team_id: idOf("team").optional(),
   transfer: z.looseObject({ confirmed_by: idOf("usr"), created_at: utcDateTime, withdrawn_at: utcDateTime.optional() }).optional(),
-  // 進行表の DB の状態（全体の設計の 無い・作成中・有る）。識別子の対応は進行表の DB を書く子が決める
-  progress_db_state: identifier,
+  // 廃した進行テーブルの DB の列（#2704）。今の処理は読まず、列が無い行も読む。必ず読む前の版へ戻せるように、新しい行には 4 つの列をまだ書く（#2732）
+  progress_db_state: identifier.optional(),
   progress_db_name: z.string().min(1).optional(),
   progress_db_role: z.string().min(1).optional(),
   progress_db_prep_id: z.string().min(1).optional(),
-  progress_db_rotation_seq: z.int().min(0),
-  progress_db_rotation_pending: z.boolean(),
-  progress_db_rotation_attempts: z.int().min(0),
+  progress_db_rotation_seq: z.int().min(0).optional(),
+  progress_db_rotation_pending: z.boolean().optional(),
+  progress_db_rotation_attempts: z.int().min(0).optional(),
   progress_db_secret: z.string().min(1).optional(),
-  // 今の用意が DB の役割へ書くパスワードのシークレットのバージョンの ID（docs/nd-factory/detail/database.md の「パスワードのバージョン」）。DB セットアップ関数は非同期で呼ぶため、
-  // 呼び出しの印（旧い progress_db_prep_task）を持たない（#13 に合わせて外した）
   progress_db_secret_version: z.string().min(1).optional(),
   // 廃止したスプリントの、終わっていない数（#632）。今の処理は読まず、新しい行には 0 を書く。この列を必ず読む前の版へ戻せるように残す
   running_sprints: z.int().min(0),

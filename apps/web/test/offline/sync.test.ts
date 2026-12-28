@@ -18,6 +18,9 @@ async function setup() {
   const t = await sendSetup();
   const order: string[] = [];
   const logs: unknown[] = [];
+  // 認証の回復を頼んだ利用者と、通し終えた回の数
+  const auths: string[] = [];
+  const rounds = { count: 0 };
   let online = true;
   const listeners = new Set<() => void>();
   const timers: { fn: () => void; ms: number }[] = [];
@@ -78,8 +81,9 @@ async function setup() {
     wallNow: () => t.state.wall,
     log,
     notify: () => {},
-    onAuth: () => {},
+    onAuth: (owner) => void auths.push(owner.userId),
     onEvent: () => {},
+    onRound: () => void (rounds.count += 1),
     generation,
     holdInMemory: (projectId) => {
       order.push(`memory:${projectId}`);
@@ -113,6 +117,8 @@ async function setup() {
     readers,
     order,
     logs,
+    auths,
+    rounds,
     timers,
     listeners,
     visibility,
@@ -214,6 +220,46 @@ describe("そろえ方", () => {
     await t.sync.runOnce();
     expect((await t.outbox.readBatch()).items).toMatchObject([{ sendStarted: true, sentAt: Date.parse(date) }]);
     await expect(t.wait.readApiTime()).resolves.toBe(Date.parse(date));
+    t.db.close();
+  });
+
+  // NOTE: 現状固定（#3061 のリファクタリングの前に、回が途中で止まるときの段と報告を固定する）。根拠は仕様でなく今の出力
+  it.each([
+    ["projects", 1, "skipped", []],
+    ["teams", 1, "skipped", ["projects"]],
+    ["screen", 3, "done", ["projects", "teams"]],
+    ["lists", 4, "done", ["projects", "teams", "screen"]],
+  ] as const)("%s の読み出しで認証が切れると、段 %i で回を止めて認証の回復を頼む", async (reader, stage, sent, before) => {
+    const t = await setup();
+    t.readers[reader] = async () => ({ kind: "auth" });
+    expect(await t.sync.runOnce()).toEqual({ kind: "stopped", sent, reloadFailedAt: null });
+    expect(t.auths).toEqual([t.owner.userId]);
+    expect(t.order).toEqual(before);
+    expect(t.logs).toContainEqual(["そろえ方の回を止めた", { stage, reason: "認証の回復を待つ" }]);
+    expect(t.rounds.count).toBe(1);
+    t.db.close();
+  });
+
+  it("写しの読み出しが一時の失敗なら、続きの段を打ち、読み直せなかった時刻を返す（現状固定）", async () => {
+    const t = await setup();
+    t.readers.screen = async () => ({ kind: "temporary" });
+    expect(await t.sync.runOnce()).toEqual({ kind: "done", sent: "done", reloadFailedAt: NOW });
+    expect(t.order).toEqual(["projects", "teams", "lists"]);
+    expect(t.rounds.count).toBe(1);
+    t.db.close();
+  });
+
+  it("前の回で受けた Date は、次の回の初回の送信に持ち越さない（現状固定）", async () => {
+    const t = await setup();
+    t.readers.teams = async () => ({ kind: "ok", items: [{ id: "t-a" }], date: "Wed, 25 Nov 2026 23:00:00 GMT" });
+    await t.sync.runOnce();
+    t.readers.teams = async () => found([{ id: "t-a" }]);
+    await t.enqueue("organizer_messages.create", "hello");
+    t.replies.push(() => new TypeError("network"));
+    await t.sync.runOnce();
+    const [item] = (await t.outbox.readBatch()).items;
+    expect(item).toMatchObject({ sendStarted: true });
+    expect(item!.sentAt).not.toBe(Date.parse("Wed, 25 Nov 2026 23:00:00 GMT"));
     t.db.close();
   });
 
