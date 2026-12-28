@@ -142,13 +142,67 @@ describe("前の実装へ戻す", () => {
     expect(docker.containers.has(RUNTIME_CONTAINER)).toBe(false);
     // 収集コンテナは消していないので、作り直さない
     expect(collectors).toEqual([]);
-    // 1 時間は試さず、その後にもう一度試す
-    await container.keep();
-    expect(argsOf("cp")).toHaveLength(3);
-    now += HOUR;
+  });
+
+  it("続けて開けない間は、1 分・5 分・15 分と間隔を延ばして開き直し、15 分より延ばさない。開ければ収集を任せ直す", async () => {
+    docker.agent = broken;
+    const container = await create();
+    await place(container);
+    for (let i = 0; i < 4; i += 1) await container.keep();
+    for (const [index, minutes] of [1, 5, 15, 15].entries()) {
+      now += minutes * 60_000 - 1;
+      await container.keep();
+      expect(argsOf("cp")).toHaveLength(3 + index);
+      now += 1;
+      await container.keep();
+      expect(argsOf("cp")).toHaveLength(4 + index);
+      // 失敗を数えて、次の間隔を待ち始める
+      await container.keep();
+    }
     docker.agent = null;
+    now += 15 * 60_000;
     await container.keep();
     expect(container.open()).toBe(true);
+    expect(collectors.at(-1)).toBe("remove");
+  });
+
+  const cutOnce = async (container: RuntimeContainer): Promise<void> => {
+    await container.keep();
+    expect(container.open()).toBe(true);
+    docker.cut();
+    await vi.waitFor(() => expect(container.open()).toBe(false));
+  };
+
+  it.each([
+    ["Docker が応えない", async (container: RuntimeContainer) => {
+      docker.down = true;
+      await container.keep();
+      docker.down = false;
+    }],
+    ["Docker が起き直してコンテナが止まっている", async () => void (docker.containers.get(RUNTIME_CONTAINER)!.running = false)],
+  ])("%sときに切れた分は、失敗に数えない", async (_, restart) => {
+    const container = await create();
+    await place(container);
+    for (let i = 0; i < 5; i += 1) {
+      await cutOnce(container);
+      await restart(container);
+    }
+    await container.keep();
+    expect(container.open()).toBe(true);
+    expect(logs).not.toContain("runtime_container_stopped");
+  });
+
+  it("10 分より長く開いていたら、続けて失敗した数を 0 に戻す", async () => {
+    const container = await create();
+    await place(container);
+    for (let i = 0; i < 2; i += 1) await cutOnce(container);
+    await container.keep();
+    now += 10 * 60_000;
+    await cutOnce(container);
+    await cutOnce(container);
+    await container.keep();
+    expect(container.open()).toBe(true);
+    expect(logs).not.toContain("runtime_container_stopped");
   });
 
   it("置き換えた後に切れ続けたら収集コンテナを作り直し、間の収集は「使っていない」でなく「動いていない」にする", async () => {

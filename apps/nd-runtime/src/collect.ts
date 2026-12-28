@@ -70,8 +70,8 @@ export type CollectPart = {
   open(): boolean;
   /** 収集コンテナを置き換え終えたか。通り道が切れている間は、収集コンテナが無いことを「使っていない」とみなさない */
   replaced(): boolean;
-  /** `collectRequest` を 1 つ頼む。形は呼ぶ側が確かめる。失敗は投げる */
-  collect(request: CollectRequest): Promise<unknown>;
+  /** `collectRequest` を 1 つ頼む。結果の形は確かめてある。失敗は投げる */
+  collect(request: CollectRequest): Promise<CollectResponse>;
 };
 
 export type Cursor = Extract<CollectRequest, { op: "collect" }>["cursors"][number];
@@ -132,9 +132,9 @@ async function ensureCollectorBundle(ctx: CollectorContext): Promise<string> {
 
 /** 応答の形を確かめる。中身はセッションから来るので、形の違うものは投げる */
 export function parseCollected(request: CollectRequest, json: unknown): CollectResponse {
-  const parsed = collectResponse.safeParse(json);
-  if (!parsed.success || parsed.data.op !== request.op) throw new CollectorFailure("output");
-  return parsed.data;
+  const response = collectResponse.parse(json);
+  if (response.op !== request.op) throw new CollectorFailure("output");
+  return response;
 }
 
 /**
@@ -142,7 +142,7 @@ export function parseCollected(request: CollectRequest, json: unknown): CollectR
  * 失敗は投げる（`code` が ENOENT なら docker が無い）
  */
 async function execCollector(ctx: CollectorContext, request: CollectRequest): Promise<CollectResponse> {
-  if (ctx.part?.open() === true) return parseCollected(request, await ctx.part.collect(request));
+  if (ctx.part?.open() === true) return await ctx.part.collect(request);
   const target = await ensureCollectorBundle(ctx);
   const result = await ctx.docker(["exec", "-i", ctx.name, "node", target, "collect"], { input: JSON.stringify(request), timeoutMs: COLLECT_TIMEOUT_MS });
   if (result.code !== 0) {
