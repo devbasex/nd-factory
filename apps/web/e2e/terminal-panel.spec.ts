@@ -2,7 +2,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { EDITOR_ID, containerOf, open, OTHER_SES, RELAY_URL, SES, TICKET, ago } from "./support/editor-session.ts";
 import { type LocalWorld, listOf, receive } from "./support/local-server.ts";
 import { layoutTab } from "./support/panel.ts";
-import { type FakeShells, fakeShells } from "./support/terminal-shell.ts";
+import { CAT_READY, type FakeShells, fakeShells } from "./support/terminal-shell.ts";
 
 // ターミナルパネル（docs/nd-factory/terminal-panel.md。#2978・#3192）。640 px 以上の幅のパネルの配置と、640 px 未満の会話を覆うパネルを見る。
 // シェルは偽（support/terminal-shell.ts）で、端末の表示・中継の運び方・配置は本物を通す
@@ -61,14 +61,14 @@ async function run(page: Page, command: string): Promise<void> {
   await page.keyboard.press("Enter");
 }
 /**
- * cat を動かし、括弧つきの貼り付けを受けない形に替わるまで待つ。シェルはその切り替えを改行と同じ出力で送るので、
- * カーソルが何も無い次の行へ移れば替わっている。替わる前に貼ると、貼った文が cat の行に残って後の表示に混ざる
+ * シェルの入力待ちに戻ってから cat を動かし、括弧つきの貼り付けを受けない形に端末が替わるまで待つ。
+ * 替わる前に貼ると、貼った文が cat の行に残って後の表示に混ざる
  */
 async function runCat(page: Page): Promise<void> {
   const cursorRow = rows(page).locator("> div", { has: page.locator(".xterm-cursor") });
   await expect(cursorRow).toHaveText(/\$\s*$/);
   await run(page, "cat");
-  await expect(cursorRow).toHaveText(/^\s*$/);
+  await expect(rows(page)).toContainText(CAT_READY);
 }
 /** 「⋯」から、選んでいるタブを別のペインへ動かす */
 async function moveTo(page: Page, pane: "main" | "sub" | "terminal"): Promise<void> {
