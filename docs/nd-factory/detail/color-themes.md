@@ -11,12 +11,6 @@ covers:
 
 フロントの配色を、標準と、VS Code に初めから入っている 6 つのテーマから選ぶ。設定の「アカウント」の「一般」と、[アカウントのメニュー](web-navigation.md#ナビゲーション)に同じ欄を置き、どちらもアカウントの設定の同じ値を変える。
 
-| 区分 | テーマ（contracts の `COLOR_THEMES` の値） |
-| --- | --- |
-| 標準（選んでいないとき） | `tokens.json` の配色（`standard`）。明暗は OS の設定に合わせる |
-| ライト | Light Modern（`light-modern`）・Quiet Light（`quiet-light`）・Solarized Light（`solarized-light`） |
-| ダーク | Dark Modern（`dark-modern`）・Monokai（`monokai`）・Solarized Dark（`solarized-dark`） |
-
 | 決まり | 理由 |
 | --- | --- |
 | 利用者の行の `color_theme` に置く。選んでいなければ行に持たず、`users.get` は `standard` を返す。`users.update` は読んだ版を条件に置き換え、渡さなければ今の値を変えない | どの端末でも同じ配色になる。選ばない人の見た目を変えない。API と MCP からも同じく変えられ（Value 4）、この欄を知らない呼び手の更新で消さない |

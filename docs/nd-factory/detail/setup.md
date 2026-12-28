@@ -14,13 +14,9 @@ covers:
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| コマンド | `setup/nd-setup.ts` | 引数・順・終了コード |
-| 引数の読み方 | `lib/command-options.ts` | 知らない引数と値の無い引数を断る。アプリ専用の bootstrap の準備と、シークレットを控えから戻すコマンドも使う |
 | 失敗の種類の名前 | `lib/error-name.ts` | 例外の文は環境の値を含みうるので出さず、種類の名前だけを知らせる。「引数の読み方」の行の 2 つのコマンドも使う |
 | AWS を読む | `setup/aws-reader.ts` | アカウント・リージョン・bootstrap の版・今の設定・導入の時の移行が済んだか。書かない |
 | 足りない設定 | `setup/missing-settings.ts` | 設定していないために使えない機能と、済んでいない [導入の時の移行](saas-admin.md#導入の時の移行) の一覧 |
-| ログの期限 | `setup/log-retention.ts` | 反映の後に、期限の無いロググループへ期限を付ける |
-| 設定のファイル | `lib/settings-file.ts`・`settings.example.json` | リポジトリの外のファイルを読み、形を確かめる |
 
 ## 流れ
 

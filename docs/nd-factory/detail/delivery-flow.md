@@ -18,22 +18,10 @@ PR を出してからマージまでの時間の中央値と、取り消した P
 | 集計をまだ受けていない | そのことと、およそ 1 時間ごとに読むこと。指標を送らない前の nd ランタイムでも、同じ表示になる |
 
 - リポジトリごとに 1 組ずつ出す。中央値は、リポジトリをまたいで合わせられない
-- カードはパネルのいちばん下に置き、閉じて始まる。時間か取り消しの割合が悪くなった週だけ、見出しに「前の週より悪化」と添える
 - セッションのキューを 1 度も受けていない間は、カードを出さない。集計を受けていないとも言えないためである
 - 出すのは、NDF の記録があるいちばん新しい週である。今週なら、途中までの値になる。「前の週」は、記録のある 1 つ前の週で、始まりの日を添える
 
 ## 値の取り方
-
-nd ランタイムが、[セッションのキュー](session-queues.md#セッションのキュー) を読むときに、主リポジトリと計画のサブリポジトリの作業場所で `ndf run --report` を打ち、キューの `delivery_flows` に載せて送る。フロントは `session_queues.list` で読む。
-
-| 送る項目 | 元 |
-| --- | --- |
-| `repo` | `metrics.repo`。無ければ作業場所のディレクトリの名前 |
-| `week`・`compared_with`・`merged` | `metrics.by_week` の最後の行 |
-| `pr_to_merge_seconds`・`pr_to_merge_change` | 同じ行の `pr_to_merge_seconds_median` と、その `change` |
-| `reverted`・`reverted_change` | 同じ行の `reverted` と、`compared_with` の行の `reverted` との差 |
-| `worse` | `change` の `pr_to_merge_seconds_median` か `reverted_rate` が正 |
-| `grown` | `items[]` の `breakdown` の `ci`・`queue`・`human` を、マージした Issue で週ごとに平均した差のうち、最も大きく増えたもの |
 
 | `reason` | 意味 |
 | --- | --- |
