@@ -15,7 +15,8 @@ const NOW = Date.parse("2026-12-26T00:00:00Z");
 const ME = { databaseId: 1001, login: "mika" };
 const REDMINE = "https://redmine.example.com";
 
-type Issue = { number: number; assignee?: string | null; minutesAgo?: number; title?: string };
+/** others は、自分のほかの担当者。author が無ければ、ほかの人が起票したもの */
+type Issue = { number: number; assignee?: string | null; others?: string[]; author?: string; minutesAgo?: number; title?: string };
 const ok = (stdout: string): CommandResult => ({ code: 0, stdout, stderr: "" });
 const timeOf = (minutesAgo: number): string => new Date(NOW - minutesAgo * 60_000).toISOString();
 /** 番号の大きいものほど新しい、本人が担当の Issue */
@@ -28,7 +29,7 @@ type World = {
   viewer?: { databaseId: number; login: string };
   configured?: string | null;
   clones?: { path: string; github: string; joined?: boolean; redmine?: string | null }[];
-  tickets?: { mine: { id: number; assigned_to: { id: number } }[]; listed: object };
+  tickets?: { mine: { id: number; author?: { id: number }; assigned_to?: { id: number; name?: string } }[]; listed: object };
   /** GitHub への n 回目（0 から）の答えを差し替える */
   gh?: (index: number) => CommandResult | Error | undefined;
 };
@@ -47,11 +48,14 @@ function container(world: World) {
         continue;
       }
       const login = /assignee:"([^"]+)"/.exec(args)?.[1];
-      const mine = open.filter(({ assignee = ME.login }) => assignee === login).map((one) => ({ number: one.number, title: one.title ?? `作業 ${one.number}`, updatedAt: timeOf(one.minutesAgo ?? 10_000 - one.number) }));
+      const author = /createdBy:"([^"]+)"/.exec(args)?.[1];
+      const isMine = (one: Issue) => (author === undefined ? (one.assignee ?? (one.assignee === null ? null : ME.login)) === login : one.author === author);
+      const loginsOf = ({ assignee = ME.login, others = [] }: Issue) => [...(assignee === null ? [] : [assignee]), ...others];
+      const mine = open.filter(isMine).map((one) => ({ number: one.number, title: one.title ?? `作業 ${one.number}`, updatedAt: timeOf(one.minutesAgo ?? 10_000 - one.number), ...(author === undefined ? {} : { assignees: { nodes: loginsOf(one).map((name) => ({ login: name })) } }) }));
       mine.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       const from = Number(/after:"(\d+)"/.exec(args)?.[1] ?? 0);
       const to = from + 100;
-      data[key] = { issues: { totalCount: mine.length, pageInfo: { hasNextPage: to < mine.length, endCursor: String(to) }, nodes: mine.slice(from, to) } };
+      data[key] = { issues: { totalCount: mine.length, pageInfo: { hasNextPage: to < mine.length, endCursor: String(to) }, nodes: mine.slice(from, to) }, ...(author === undefined ? {} : { mine: { totalCount: open.filter((one) => one.author === author && loginsOf(one).includes(author)).length } }) };
     }
     return { code: errors.length === 0 ? 0 : 1, stdout: JSON.stringify({ data, ...(errors.length === 0 ? {} : { errors }) }), stderr: "" };
   };
@@ -91,10 +95,10 @@ const planOf = (repos: Record<string, { queue?: number[]; outside?: number[]; le
 const WEB = { path: "/work/web", github: "acme/web" };
 const API = { path: "/work/api", github: "acme/api" };
 
-async function read(world: World, plan: PlanFacts | null = planOf({ "/work/web": {} }), repositories = ["acme/web"]) {
+async function read(world: World, plan: PlanFacts | null = planOf({ "/work/web": {} }), repositories = ["acme/web"], authored?: true) {
   const { place, queries } = container(world);
   const parts: OwnIssuesFound[] = [];
-  const wanted: OwnIssuesWanted = { session_id: SESSION, read_id: READ, github_user_ids: ["1001"], repositories };
+  const wanted: OwnIssuesWanted = { session_id: SESSION, read_id: READ, github_user_ids: ["1001"], repositories, ...(authored === undefined ? {} : { authored }) };
   const found = await readOwnIssues(wanted, { jobs: localJobs((_id, command) => place.run(command)), isRunning: async () => true, maskOf: async () => (text) => text.replaceAll("hunter2", "***"), planOf: () => plan, nowMs: () => NOW }, (part) => parts.push(part));
   for (const one of [...parts, found]) expect(ownIssuesResult.safeParse({ session_id: SESSION, read_id: READ, found: one }).error).toBeUndefined();
   return { found, parts, queries, numbers: found.issues.map(({ number }) => number) };
@@ -208,6 +212,56 @@ describe("計画に無い自分のチケットを Redmine から読む", () => {
     const { found } = await read({ github: { "acme/web": issues(1, 1) }, clones: [WEB, { ...API, redmine: url }], tickets: { mine: [mine(11)], listed: tickets } }, planOf({ "/work/web": {} }), ["acme/web", "acme/api"]);
     expect(found.repositories[1]).toMatchObject({ github: "acme/api", unread });
     expect(found.issues.map(({ github }) => github)).toEqual(["acme/web"]);
+  });
+});
+
+describe("計画に無い、自分が起票して担当でないものを読む（#3063）", () => {
+  const authored = (from: number, count: number, over: Partial<Issue> = {}): Issue[] => issues(from, count).map((one) => ({ ...one, author: ME.login, assignee: null, ...over }));
+  const readAuthored = async (world: World, plan = planOf({ "/work/web": {} }), repositories = ["acme/web"]) => await read(world, plan, repositories, true);
+
+  it("自分が起票したもののうち、自分が担当のものと計画にあるものを除き、担当者を添えて新しい順に返す", async () => {
+    const world: World = {
+      github: { "acme/web": [...authored(1, 1), ...authored(2, 1, { assignee: "hanako", others: ["taro"] }), ...authored(3, 1, { assignee: "Mika" }), ...authored(4, 1, { assignee: "hanako", others: [ME.login] }), ...authored(5, 1), { number: 6, assignee: null, author: "hanako" }] },
+      clones: [WEB],
+    };
+    const { found } = await readAuthored(world, planOf({ "/work/web": { queue: [5] } }));
+    expect(found.issues.map(({ number, assignees }) => [number, assignees])).toEqual([[2, ["hanako", "taro"]], [1, []]]);
+  });
+
+  it("51 件目からは、自分が担当のものを数えない件数と、起票者で絞った一覧へのリンクにする", async () => {
+    // 新しい 100 件はどれも自分が担当で、続きを読まないと 1 件も見つからない
+    const { found, numbers, queries } = await readAuthored({ github: { "acme/web": [...authored(1, 60), ...authored(101, 100, { assignee: ME.login })] }, clones: [WEB] });
+    expect(queries).toHaveLength(2);
+    expect(numbers).toEqual(range(11, 50).reverse());
+    const { rest } = found.repositories[0]!;
+    expect(rest).toEqual({ count: 10, url: expect.any(String) });
+    expect(new URL(rest!.url).searchParams.get("q")).toBe("is:issue is:open author:@me -assignee:@me sort:updated-desc");
+  });
+
+  it("ほかのリポジトリだけで 50 件に届いても、自分が担当のものしか読めていないリポジトリの続きを読む", async () => {
+    const world: World = { github: { "acme/web": authored(1, 60, { minutesAgo: 9_000 }), "acme/api": [...authored(1, 1, { minutesAgo: 200 }), ...authored(101, 100, { assignee: ME.login, minutesAgo: 100 })] }, clones: [WEB, API] };
+    const { found } = await readAuthored(world, planOf({ "/work/web": {}, "/work/api": {} }), ["acme/web", "acme/api"]);
+    expect(found.issues[0]).toMatchObject({ github: "acme/api", number: 1 });
+  });
+
+  it("担当者の名前も、渡したシークレットの値を伏せて返す", async () => {
+    expect((await readAuthored({ github: { "acme/web": authored(1, 1, { assignee: "hunter2" }) }, clones: [WEB] })).found.issues[0]?.assignees).toEqual(["***"]);
+  });
+
+  it("つないだアカウントと違えば、読んだものを捨てる", async () => {
+    const { found } = await readAuthored({ github: { "acme/web": authored(1, 1) }, clones: [WEB], viewer: { databaseId: 2002, login: ME.login } });
+    expect(found).toEqual({ problem: "account_mismatch", repositories: [], issues: [] });
+  });
+
+  it("Redmine は、本人が作成者で担当でないチケットを、担当者と Redmine のリンクで返す", async () => {
+    const by = (id: number, assigned_to?: { id: number; name?: string }, author = 7) => ({ id, author: { id: author }, ...(assigned_to === undefined ? {} : { assigned_to }) });
+    const listed = { error: null, items: [11, 12, 13, 14].map((number) => ({ number, subject: `チケット ${number}`, updated_on: timeOf(100 - number) })) };
+    const world: World = { github: {}, clones: [{ ...API, redmine: REDMINE }], tickets: { mine: [by(11), by(12, { id: 8, name: "山田 花子" }), by(13, { id: 7, name: "本人" }), by(14, undefined, 8)], listed } };
+    const { found } = await readAuthored(world, planOf({ "/work/api": {} }), ["acme/api"]);
+    expect(found.issues.map(({ number, title, url, assignees }) => ({ number, title, url, assignees }))).toEqual([
+      { number: 12, title: "チケット 12", url: `${REDMINE}/issues/12`, assignees: ["山田 花子"] },
+      { number: 11, title: "チケット 11", url: `${REDMINE}/issues/11`, assignees: [] },
+    ]);
   });
 });
 

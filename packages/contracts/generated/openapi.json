@@ -13134,6 +13134,10 @@
 "type": "string",
 "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
+"authored": {
+"type": "boolean",
+"const": true
+},
 "refresh": {
 "type": "boolean",
 "const": true
@@ -51819,6 +51823,14 @@
 "type": "null"
 }
 ]
+},
+"assignees": {
+"maxItems": 10,
+"type": "array",
+"items": {
+"type": "string",
+"maxLength": 100
+}
 }
 },
 "required": [

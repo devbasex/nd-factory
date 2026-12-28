@@ -255,7 +255,7 @@ export const TABLES = defineTables([
       { name: "ndf_values", skPattern: new RegExp(`^NDF_VALUES#${ID}$`), codec: ndfValuesCodec, writes: "overwrite" },
       { name: "ndf_schema", skPattern: new RegExp(`^NDF_SCHEMA#${ID}$`), codec: ndfSchemaCodec, writes: "overwrite" },
       { name: "ndf_view", skPattern: /^NDF_VIEW$/, codec: ndfViewCodec, writes: "overwrite" },
-      { name: "own_issues", skPattern: new RegExp(`^OWN_ISSUES#${ID}$`), codec: ownIssuesCodec, writes: "overwrite" },
+      { name: "own_issues", skPattern: new RegExp(`^OWN_ISSUES#${ID}(#AUTHORED)?$`), codec: ownIssuesCodec, writes: "overwrite" },
       { name: "acceptance_test", skPattern: new RegExp(`^ACCEPTANCE#${ID}#${ID}#${ID}$`), codec: acceptanceTestCodec, writes: "overwrite" },
       { name: "acceptance_tests", skPattern: new RegExp(`^ACCEPTANCES#${ID}#${ID}$`), codec: acceptanceTestsCodec, writes: "overwrite" },
       { name: "acceptance_start", skPattern: new RegExp(`^ACCEPTANCE_START#${ID}#${ID}$`), codec: acceptanceStartCodec, writes: "overwrite" },

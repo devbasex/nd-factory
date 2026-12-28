@@ -9,6 +9,8 @@ import { QUEUE_REASON_MAX, QUEUE_TITLE_MAX, queueItem, titleMissing } from "./se
 
 /** 1 回に返す Issue / チケットの数の上限。残りは、リポジトリごとの件数と一覧へのリンクにする */
 export const OWN_ISSUES_MAX = 50;
+/** 1 つのセッションで並ぶ読む頼みの数（自分が担当のものと、自分が起票したもの） */
+export const OWN_ISSUES_READS = 2;
 /** 1 つのセッションの、読むリポジトリの数の上限（セッションに伝えるプロジェクトのリポジトリの数と同じ） */
 export const OWN_ISSUES_REPOSITORIES_MAX = 100;
 
@@ -36,7 +38,10 @@ export const ownIssuesRepository = z.strictObject({
   unread: titleMissing.optional(),
   rest: z.strictObject({ count: z.int().min(1), url: webUrl, at_least: z.literal(true).optional() }).optional(),
 });
-// Issue / チケット 1 つ。reason は分からなければ null
+/** 担当者 1 人の名前の長さと、1 つの Issue に載せる担当者の数の上限 */
+export const OWN_ISSUES_ASSIGNEE_MAX = 100;
+export const OWN_ISSUES_ASSIGNEES_MAX = 10;
+// Issue / チケット 1 つ。reason は分からなければ null。assignees は担当者の名前で、自分が起票したものを読んだときだけ付く。空なら担当者がいない
 export const ownIssue = z.strictObject({
   github: githubRepo,
   number: issueNumber,
@@ -44,6 +49,7 @@ export const ownIssue = z.strictObject({
   url: webUrl,
   updated_at: utcDateTime,
   reason: outsideReason.nullable(),
+  assignees: z.array(z.string().max(OWN_ISSUES_ASSIGNEE_MAX)).max(OWN_ISSUES_ASSIGNEES_MAX).optional(),
 });
 // 読んだ結果。problem があれば何も読んでいない。issues は更新の新しい順
 export const ownIssuesFound = z.strictObject({
@@ -55,11 +61,15 @@ export type OwnIssuesFound = z.infer<typeof ownIssuesFound>;
 /** 読めた分だけの結果の印。同じ頼みの続きの結果が後から届く */
 export const ownIssuesMore = z.literal(true);
 
-// セッション 1 つの、最後の読む頼みと最後の結果の行（MACHINE#<マシン> / OWN_ISSUES#<セッションの ID>）。found の read_id が行の read_id と違うか、found に more があれば、頼みの結果を待っている。
+// 自分が起票し、自分が担当でないものを読む印（#3063）。無ければ、自分が担当のものを読む
+export const ownIssuesAuthored = z.literal(true).optional();
+
+// セッション 1 つの、最後の読む頼みと最後の結果の行（MACHINE#<マシン> / OWN_ISSUES#<セッションの ID>。自分が起票したものは、末尾に #AUTHORED を付けた別の行）。found の read_id が行の read_id と違うか、found に more があれば、頼みの結果を待っている。
 // セッションを削除すると消す
 export const ownIssuesRow = overwriteRow(1, {
   machine_id: idOf("mch"),
   session_id: idOf("ses"),
+  authored: ownIssuesAuthored,
   read_id: uuid,
   asked_at: utcDateTime,
   github_user_ids: githubUserIds,
@@ -67,7 +77,7 @@ export const ownIssuesRow = overwriteRow(1, {
   expire_at: expireAt,
 });
 export type OwnIssuesRow = z.infer<typeof ownIssuesRow>;
-export const ownIssuesKey = (row: Pick<OwnIssuesRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `OWN_ISSUES#${row.session_id}` });
+export const ownIssuesKey = (row: Pick<OwnIssuesRow, "machine_id" | "session_id" | "authored">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `OWN_ISSUES#${row.session_id}${row.authored === true ? "#AUTHORED" : ""}` });
 export const ownIssuesCodec = rowCodec({ latest: { version: 1, schema: ownIssuesRow }, writeVersion: 1, keyOf: ownIssuesKey });
 
 /** セッション 1 つに残す、計画に入れる頼みの数の上限 */

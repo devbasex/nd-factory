@@ -10,7 +10,7 @@ import type { SessionQueue } from "../src/screens/local/queue-view.ts";
 import { click, NOW, render, unmountAll } from "./support/render.tsx";
 import { settle } from "./support/screen-io.ts";
 
-// 進捗のパネルの「自分のIssue / Ticket」のカードと、計画に入れる頼みの表示（#2616）。値はどれも作り物。
+// 進捗のパネルの「自分のIssue / Ticket」と「自分が起票したIssue / Ticket」のカードと、計画に入れる頼みの表示（#2616）。値はどれも作り物。
 // ドラッグと、キーボード・スマートフォンの幅の操作は e2e/own-issues.spec.ts が確かめる
 
 type ContainerRow = ListRow<"session_containers.list">;
@@ -36,15 +36,18 @@ const io = {
   clock: { epochMs: () => NOW },
 } as unknown as ScreenIo;
 
-type Options = { found?: OwnIssues | null; queue?: SessionQueue | null; adds?: Add[]; block?: OrderBlock | null; refused?: string; locale?: "ja" | "en"; consultation?: ContainerRow["consultation"] };
+type Options = { found?: OwnIssues | null; authored?: OwnIssues | null; queue?: SessionQueue | null; adds?: Add[]; block?: OrderBlock | null; refused?: string; locale?: "ja" | "en"; consultation?: ContainerRow["consultation"] };
 
-function setup({ found = foundOf(), queue = queueOf(queued("#11")), adds = [], block = null, refused, locale = "ja", consultation = null }: Options = {}) {
+function setup({ found = foundOf(), authored = foundOf(), queue = queueOf(queued("#11")), adds = [], block = null, refused, locale = "ja", consultation = null }: Options = {}) {
   const sent: { name: string; item: Record<string, unknown> }[] = [];
   const reply = (result: unknown): ApiReply => ({ kind: "response", status: 200, result: { ok: true, results: [result] as never }, retryAfter: null, date: null, owner: SESSION });
   const client = {
     call: async (name: string, items: readonly Record<string, unknown>[]): Promise<ApiReply> => {
       sent.push({ name, item: items[0]! });
-      if (name === "session_own_issues.get") return found === null ? { kind: "network" } as ApiReply : reply({ ok: true, item: found });
+      if (name === "session_own_issues.get") {
+        const read = items[0]!["authored"] === true ? authored : found;
+        return read === null ? { kind: "network" } as ApiReply : reply({ ok: true, item: read });
+      }
       return reply(refused === undefined ? { ok: true, item: { session_id: SES, add_id: ADD } } : { ok: false, status: 409, reason: refused });
     },
   } as unknown as RouteClient<"R17">;
@@ -58,13 +61,14 @@ function setup({ found = foundOf(), queue = queueOf(queued("#11")), adds = [], b
 }
 
 const card = (host: HTMLElement) => host.querySelector<HTMLElement>('section[data-card="own"]');
+const authoredCard = (host: HTMLElement) => host.querySelector<HTMLElement>('section[data-card="authored"]')!;
 const before = (host: HTMLElement) => host.querySelector<HTMLElement>('section[data-card="before"]')!;
 const ownRows = (host: HTMLElement) => [...card(host)!.querySelectorAll("[data-own]")].map((row) => row.getAttribute("data-own"));
 const part = (host: HTMLElement, name: string) => host.querySelector(`[data-part="${name}"]`);
 
 /** カードを開く。jsdom は toggle を遅れて知らせるので、届くまで待つ */
-async function open(host: HTMLElement): Promise<void> {
-  await act(async () => void (card(host)!.querySelector("details")!.open = true));
+async function open(host: HTMLElement, section = card(host)!): Promise<void> {
+  await act(async () => void (section.querySelector("details")!.open = true));
   await settle();
 }
 /** 「⋯」を開いて、項目の名前と、読み上げで項目に結び付く説明を読む */
@@ -171,6 +175,69 @@ describe("カードの読み取り", () => {
     const theme = { theme_id: "thm_a", web: false } as NonNullable<ContainerRow["consultation"]>;
     expect(card(setup({ consultation: { ...theme, mission: true } }).host)).not.toBeNull();
     expect(card(setup({ consultation: theme }).host)).toBeNull();
+  });
+});
+
+describe("自分が起票したもののカード（#3063）", () => {
+  const openAuthored = async (authored: OwnIssues | null, over: Options = {}) => {
+    const at = setup({ authored, ...over });
+    await open(at.host, authoredCard(at.host));
+    return { ...at, section: authoredCard(at.host) };
+  };
+  const rowsOf = (section: HTMLElement) => [...section.querySelectorAll("[data-own]")].map((row) => [row.getAttribute("data-own"), part(row as HTMLElement, "own-assignees")?.textContent]);
+
+  it.each([["ja", "自分が起票したIssue / Ticket", "担当者なし"], ["en", "Issues / Tickets I Created", "Unassigned"]] as const)("自分のカードのすぐ下に閉じて出し、開くと起票したものだけを読み、担当者を出す（%s）", async (locale, name, unassigned) => {
+    const { host, sent } = setup({ locale, authored: foundOf({ issues: [issue(1, { assignees: [] }), issue(2, { assignees: ["hanako", "taro"] })] }) });
+    await settle();
+    const section = authoredCard(host);
+    expect(card(host)!.nextElementSibling).toBe(section);
+    expect([section.querySelector("details")!.open, part(section, "card-name")?.textContent, sent.length]).toEqual([false, name, 0]);
+    await open(host, section);
+    expect(sent).toEqual([{ name: "session_own_issues.get", item: { machine_id: MACHINE, session_id: SES, authored: true } }]);
+    expect(rowsOf(section)).toEqual([["acme/web#1", unassigned], ["acme/web#2", "hanako・taro"]]);
+    expect(card(host)!.querySelector("details")!.open).toBe(false);
+  });
+
+  it("計画にあるものは出さない。担当者の全部は「⋯」のメニューでも読める", async () => {
+    const { section } = await openAuthored(foundOf({ issues: [issue(11, { assignees: [] }), issue(12, { assignees: ["hanako", "taro"] })] }));
+    expect(rowsOf(section).map(([key]) => key)).toEqual(["acme/web#12"]);
+    click(section.querySelector(".nd-menu-button"));
+    expect(section.querySelector(".nd-menu-panel")?.textContent).toContain("担当者: hanako・taro");
+  });
+
+  it("自分が担当のもののカードには、担当者を出さない", async () => {
+    const { host } = setup({ found: foundOf({ issues: [issue(1)] }) });
+    await open(host);
+    expect(rowsOf(card(host)!)).toEqual([["acme/web#1", undefined]]);
+  });
+
+  it("51 件目からは、件数と一覧へのリンクにする", async () => {
+    const url = "https://github.com/acme/web/issues?q=author%3A%40me";
+    const { section } = await openAuthored(foundOf({ repositories: [{ github: "acme/web", rest: { count: 3, url } }], issues: Array.from({ length: 50 }, (_, i) => issue(i + 101, { assignees: [] })) }));
+    const link = part(section, "own-more")!.querySelector("a")!;
+    expect([part(section, "own-count")?.textContent, link.textContent, link.getAttribute("href")]).toEqual(["53", "ほか 3 件", url]);
+  });
+
+  it("Redmine のチケットは #R番号・題・担当者と Redmine のリンクで出す", async () => {
+    const url = "https://redmine.example.com/issues/4321";
+    const { section } = await openAuthored(foundOf({ repositories: [{ github: "acme/api", tracker: { kind: "redmine", url: "https://redmine.example.com" } }], issues: [issue(4321, { github: "acme/api", title: "請求の一覧", url, assignees: ["山田 花子"] })] }));
+    const link = section.querySelector('[data-own="acme/api#4321"] a')!;
+    expect([link.textContent, link.getAttribute("href")]).toEqual(["#R4321", url]);
+    expect(section.textContent).toContain("請求の一覧山田 花子");
+  });
+
+  it.each([
+    ["GitHub に届かない", foundOf({ problem: "unreachable", repositories: [] }), "own-problem", "GitHub に接続できない"],
+    ["つないでいない", foundOf({ problem: "not_linked", repositories: [] }), "own-problem", "GitHub のアカウントを連携していない"],
+    ["アカウントが違う", foundOf({ problem: "account_mismatch", repositories: [] }), "own-problem", "連携した GitHub のアカウントと違う"],
+    ["nd ランタイムが古い", foundOf({ problem: "runtime_outdated", repositories: [] }), "own-problem", "nd ランタイムが古い"],
+    ["API に届かない", null, "own-failed", "読み込めませんでした"],
+  ] as const)("読めないとき（%s）は、このカードの中だけに理由を出す", async (_name, authored, name, text) => {
+    const { host, section } = await openAuthored(authored, { found: foundOf({ issues: [issue(1)] }) });
+    expect(part(section, name)?.textContent).toContain(text);
+    await open(host);
+    expect(ownRows(host)).toEqual(["acme/web#1"]);
+    expect(part(card(host)!, name)).toBeNull();
   });
 });
 
