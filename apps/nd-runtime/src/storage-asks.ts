@@ -7,14 +7,13 @@ import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
-import { NOT_DELIVERED, type RelayReading, relayRequestsOf, type RelayWait, relayAndWait, writeRelayResult } from "./approval-triages.ts";
+import { NOT_DELIVERED, type RelayReading, type RelayResultJobs, relayRequestsOf, type RelayWait, relayAndWait } from "./approval-triages.ts";
 import { cut } from "./approvals.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import type { LogWriter } from "./logs.ts";
-import type { SessionPlace } from "./session-approvals.ts";
 import { containerImage, sessionNames } from "./session-containers.ts";
 import { readFlowingIssues } from "./session-queues.ts";
 import { type SessionState, sessionActivity } from "./storage-cleanup.ts";
@@ -759,6 +758,6 @@ export function storageAnswersOf(reading: RelayReading): AnswerRequest[] {
 }
 
 /** 結果をコンテナの中へ書き戻す。書けなければ偽 */
-export async function writeStorageOutcome(place: SessionPlace, requestId: string, outcome: AnswerOutcome, signal?: AbortSignal): Promise<boolean> {
-  return await writeRelayResult(place, ANSWERS_DIR, requestId, outcome, signal);
+export async function writeStorageOutcome(jobs: RelayResultJobs, sessionId: string, requestId: string, outcome: AnswerOutcome): Promise<boolean> {
+  return await jobs.write_relay_result({ session_id: sessionId, dir: ANSWERS_DIR, request_id: requestId, outcome });
 }

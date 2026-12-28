@@ -2380,12 +2380,12 @@ describe("runCommand: 会話の状態", () => {
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
     const root = await relayRoot(h);
     const written: string[] = [];
-    const sessionDocker: CommandRunner = async (args) => {
+    const sessionDocker: CommandRunner = async (args, opts) => {
       if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
       if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
       // Docker のデータの置き場は、このテストの一時のディレクトリ（本物の statfs で測る）
       if (args[0] === "info") return { code: 0, stdout: JSON.stringify({ OperatingSystem: "Ubuntu 24.04 LTS", DockerRootDir: h!.dir }), stderr: "" };
-      if (args[0] === "exec" && args.includes(`/nd-relay/${id}/host-disk.json`)) written.push(args.at(-1) ?? "");
+      if (args[0] === "exec" && args.includes(`/nd-relay/${id}/host-disk.json`)) written.push(opts?.input ?? "");
       return { code: 1, stdout: "", stderr: "" };
     };
     h.start({ collector: createCollectorContext(fakeDocker(root).run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });

@@ -4,11 +4,13 @@ import { parseArgs } from "node:util";
 import { APPROVAL_TRIAGES_MAX, type ApprovalTriage, type ApprovalTriageResult, triageReturn, type TriageReturn } from "@nd-factory/contracts/machine-endpoint";
 import { ndfAskRetractArgs } from "@nd-factory/contracts/ndf-run";
 import { mockProblem, relayProblems } from "@nd-factory/contracts/relay-rules";
+import type { SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import { type ApprovalGate, askEvidence, RELAY_APPROVAL_WORDS, RELAY_DOCUMENT_KINDS, RELAY_DOCUMENT_NOTE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_VERIFY_WORDS, relayMaterial, type RelayMaterial, relayOption, relayUnmatched } from "@nd-factory/contracts/rows/decisions";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
+import { receiveFile } from "./command.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { failureOf, WAITING_MARK_SCRIPT } from "./ndf-runs.ts";
@@ -253,7 +255,7 @@ const READ_SCRIPT = `if cd "$1" 2>/dev/null; then
 fi
 printf "${MARK_NAME}\\t"
 ${WAITING_MARK_SCRIPT}`;
-const WRITE_SCRIPT = 'umask 077; printf %s "$2" > "$1.tmp" && mv "$1.tmp" "$1"';
+const WRITE_SCRIPT = `umask 077; ${receiveFile("600")}`;
 
 /** そのマシンのコンテナの返し 1 件 */
 export type PlacedTriage = ApprovalTriage;
@@ -303,9 +305,9 @@ export function relayRequestsOf<T extends { readonly request_id: string }>(readi
   });
 }
 
-/** コンテナの中のファイル path を、中身 text で置き換える（一時のファイルに書いてから移す）。書けなければ偽 */
+/** コンテナの中のファイル path を、中身 text で置き換える（一時のファイルに書いてから移す）。中身は、引数の長さの上限に当たらないよう標準入力で渡す。書けなければ偽 */
 export async function writeRelayFile(place: SessionPlace, path: string, text: string, signal?: AbortSignal): Promise<boolean> {
-  const result = await place.run("sh")(["-c", WRITE_SCRIPT, "sh", path, text], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+  const result = await place.run("sh")(["-c", WRITE_SCRIPT, "sh", path, String(Buffer.byteLength(text))], { input: text, timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   return result?.code === 0;
 }
 
@@ -313,6 +315,9 @@ export async function writeRelayFile(place: SessionPlace, path: string, text: st
 export async function writeRelayResult(place: SessionPlace, dirName: string, requestId: string, outcome: unknown, signal?: AbortSignal): Promise<boolean> {
   return await writeRelayFile(place, `${RELAY_ROOT}/${place.container_id}/${dirName}/${requestId}.result`, JSON.stringify(outcome), signal);
 }
+
+/** 返しでない依頼の結果を書き戻す仕事。nd ランタイムのコンテナの部分が行い、動かなければ本体が同じ実装で行う */
+export type RelayResultJobs = Pick<SessionJobs, "write_relay_result">;
 
 /** 読んだもののうち、まだ結果の無い返し */
 export function triagesOf(reading: RelayReading): PlacedTriage[] {

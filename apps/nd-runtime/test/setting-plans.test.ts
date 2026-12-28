@@ -9,6 +9,7 @@ import { createRelayQueue, readRelay } from "../src/approval-triages.ts";
 import type { Io } from "../src/io.ts";
 import type { SessionPlace } from "../src/session-approvals.ts";
 import { ndSettingsCommand, type PlacedSettingPlan, settingPlanRequestsOf, writeSettingPlanResult } from "../src/setting-plans.ts";
+import { localJobs } from "./fixtures/session-jobs.ts";
 
 // 会話から設定を変える `nd-settings`（#2078。docs/nd-factory/detail/api.md の「設定の案」）。共有の場所へ依頼を書き、nd ランタイムの結果を待つまで
 
@@ -203,7 +204,7 @@ describe("nd ランタイムが依頼を受け渡す", () => {
 
     const queue = createRelayQueue<PlacedSettingPlan>();
     expect([queue.add(found), queue.add(found)]).toEqual([true, false]);
-    expect(await writeSettingPlanResult(place, REQUEST_ID, { result: "planned", plan_id: PLAN })).toBe(true);
+    expect(await writeSettingPlanResult(localJobs(() => place.run("sh")), SESSION, REQUEST_ID, { result: "planned", plan_id: PLAN })).toBe(true);
     expect(calls[1]?.at(-2)).toBe(`/nd-relay/${SESSION}/setting-plans/${REQUEST_ID}.result`);
     queue.settle(found[0]!);
     expect([queue.next(), queue.add(found)]).toEqual([null, false]);
