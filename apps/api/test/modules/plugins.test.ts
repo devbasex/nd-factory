@@ -169,7 +169,7 @@ function setup({ on = true }: { on?: boolean } = {}) {
   const log = createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, (line) => lines.push(line));
   const github = createGithubApp({ appId: "77", clientId: "acme-client", slug: "acme-app", clientSecretId: "secret", privateKeyId: "key" }, async () => privateKey, { clock, log, fetch: hub.fetch });
   const w = world({ github, logSink: (line) => lines.push(line) });
-  if (on) w.table.seed("saas", writeRow(globalFlagCodec, { ...BASE, name: "plugins", on, updated_at: AT }));
+  w.table.seed("saas", writeRow(globalFlagCodec, { ...BASE, name: "plugins", on, updated_at: AT }));
   // 本人のもう 1 つのプロジェクト。AGENT の委任の範囲の外にある
   w.project(HIDDEN_PRJ, TEAM, { name: "acme-hidden" });
   w.table.seed("projects", writeRow(repositoryCodec, { ...BASE, repo_id: id("repo", 0x70), project_id: HIDDEN_PRJ, github_repo: "acme/hidden", installation_id: 1001, primary: true, added_at: AT }));

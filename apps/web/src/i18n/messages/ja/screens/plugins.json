@@ -49,6 +49,46 @@
       "builtIn": {
         "title": "初めから入っているもの（1 件）",
         "ndf": "開発の工程に使うので、無効にも削除もできません"
+      },
+      "add": {
+        "open": "プラグインを追加 →",
+        "title": "プラグインを追加",
+        "repository": "GitHub のリポジトリ",
+        "folder": "フォルダ（省略できます）",
+        "hint": "リポジトリは、acme/ai-tools のように「オーナー/名前」か URL で入力します。公開のリポジトリと、GitHub App に許可したか、自分のプロジェクトに登録した非公開のリポジトリから追加できます。",
+        "repositoryInvalid": "「オーナー/名前」か、リポジトリの URL を入力してください",
+        "folderInvalid": "リポジトリの中のフォルダを、skills/release-notes のように入力してください",
+        "read": "中身を読む",
+        "reading": "リポジトリを読んでいます",
+        "found": "{{repository}} にあるもの",
+        "counts": "中身: {{counts}}",
+        "omitted_one": "ほかに {{count}} 件あり、表示していません。フォルダを入力して絞り込んでください",
+        "omitted_other": "ほかに {{count}} 件あり、表示していません。フォルダを入力して絞り込んでください",
+        "cannot": "追加できません。",
+        "lookOf": "{{name}} の中身を見る",
+        "closeLookOf": "{{name}} の中身を閉じる",
+        "add": "追加",
+        "addOf": "{{name}} を追加",
+        "already": "追加済み",
+        "done": "{{name}} を追加しました。動いているセッションでも、次の発言から使えます",
+        "failed": "追加か、元に戻す操作ができませんでした。もう一度押してください",
+        "hosts": "MCP サーバーの接続先: {{hosts}}",
+        "secrets": "使用するシークレット: {{names}}",
+        "scope": "届く範囲: セッションのコンテナの中",
+        "unasked": "フックと MCP サーバーは、AI の許可を通らずに動き、セッションに渡したシークレットも読めます。",
+        "claudeOnly": "使えるのは Claude Code の会話です。Codex と Kiro には届きません。",
+        "pinned": "バージョン {{version}} に固定します"
+      },
+      "refused": {
+        "feature_disabled": "今はプラグインを使えません",
+        "name_taken": "同じ名前のものを追加済みです。入れ替えるには、「プラグイン」で前のものを削除してから追加してください",
+        "not_found": "リポジトリが見つからないか、読めません。名前と、非公開なら GitHub App の許可かプロジェクトへの登録を確認してください",
+        "plugin_invalid": "使えるプラグインか Skill が見つかりません。plugin.json か SKILL.md のあるフォルダか、名前の形（小文字の英数字と -）を確認してください",
+        "plugin_limit": "追加できるのは 50 件までです。使わないものを削除してから追加してください",
+        "plugin_needs_secret_setting": "プラグインの設定に秘密の値の入力が必要なものは、まだ使えません",
+        "plugin_needs_writable_folder": "起動のたびに自分のフォルダへ依存をインストールする MCP サーバーがあり、セッションでは動きません",
+        "plugin_too_large": "大きすぎます。1 つの上限は 20 MB です。ファイルの多いリポジトリは読めないことがあります",
+        "reserved_name": "nd-factory が使う名前なので、追加できません"
       }
     }
   }

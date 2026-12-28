@@ -325,6 +325,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/plugins.md",
+      "id": "plugins",
+      "audience": "user",
+      "en": {
+        "title": "Add, turn off, or delete plugins",
+        "summary": "Add plugins from GitHub to extend what the AI can do, and turn off or delete the ones you do not use"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/secret-entry.md",
       "id": "secret-entry",
       "audience": "user",
@@ -707,10 +716,6 @@
     },
     {
       "path": "docs/nd-factory/manual/local-environment.md",
-      "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
-    },
-    {
-      "path": "docs/nd-factory/manual/plugins.md",
       "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
     },
     {

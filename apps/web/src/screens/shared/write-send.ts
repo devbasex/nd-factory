@@ -32,6 +32,8 @@ export type DirectVerdict =
   | { kind: "auth" };
 
 const REJECTABLE = new Set([400, 403, 404, 409, 422]);
+// 503 でも、API が書く前に断ったと決まっている理由。上限が空くまで長くて 1 時間かかり、すぐ送り直しても通らない
+const REFUSED_BEFORE_WRITE = "github_rate_limited";
 
 export function classifyDirect(reply: Exclude<ApiReply, { kind: "aborted" }>, resent: boolean): DirectVerdict {
   const unknown = (next: "again" | "wait" | "stop", scope: "item" | "request" | "none", status: number | null, reason: string | null) =>
@@ -63,7 +65,7 @@ export function classifyDirect(reply: Exclude<ApiReply, { kind: "aborted" }>, re
   if (item === undefined) return unknown("again", "none", null, null);
   if (item.ok) return { kind: "confirmed", item: item as Record<string, unknown> };
   if (item.reason === "in_progress") return unknown("again", "item", item.status, item.reason);
-  if (!REJECTABLE.has(item.status)) return unknown("again", "item", item.status, item.reason);
+  if (!REJECTABLE.has(item.status) && item.reason !== REFUSED_BEFORE_WRITE) return unknown("again", "item", item.status, item.reason);
   // 送り直しには今の認可が掛かるので、送り直しの拒否は 1 回目の結果を示さない
   if (resent) return unknown("stop", "item", item.status, item.reason);
   return { kind: "rejected", scope: "item", status: item.status, reason: item.reason, retryAfter: null };
