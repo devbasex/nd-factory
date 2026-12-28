@@ -54,8 +54,8 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
     goingOffline?.sent();
     goingOffline = null;
   };
-  /** 片付けの対象のセッション。一時停止で凍ったコンテナは、中を読めず、使っているデータも残っているので、再開するまで触らない */
-  const sessionsToClean = async () => ((await sessionContainers.state()).sessions ?? []).flatMap(({ session_id, state }) => (state === "paused" ? [] : [{ session_id, state }]));
+  /** 片付けの側に渡すセッション。一時停止のものを触らないことは、片付けの側が決める */
+  const sessionsToClean = async () => (await sessionContainers.state()).sessions ?? [];
   /** 判断の要らない片付け（disk-space.md の「消し方」）。止まっているセッションも起こさずに片付け、サーバーに届かなくても続ける */
   const storageCleaner = createStorageCleaner({
     docker,
