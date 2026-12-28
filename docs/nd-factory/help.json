@@ -224,6 +224,8 @@
       "path": "docs/nd-factory/manual/progress.md",
       "covers": [
         "apps/web/src/screens/local/queue-panel.tsx",
+        "apps/web/src/screens/local/queue-card.tsx",
+        "apps/web/src/screens/local/queue-notes.tsx",
         "apps/web/src/screens/local/queue-view.ts",
         "apps/web/src/screens/local/queue-order.tsx",
         "apps/web/src/screens/local/session-queue-panel.tsx"
