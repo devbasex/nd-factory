@@ -21,6 +21,58 @@ const startsWithClouds = (row: SessionContainerRow): boolean => row.instruction 
 
 const startsWithHandoff = (row: SessionContainerRow): boolean => row.instruction === "start" && row.state === "preparing" && row.continue_from !== undefined;
 
+type Machine = Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids" | "runtime_version" | "runtime_features">;
+
+/** 指示に添えるものを決める材料。セッションの ID で引く表は、添えるものがあるセッションだけを持つ */
+type Added = Required<Pick<Supports, "withCloudTokens" | "withHandoffs" | "withExtension" | "withForces" | "withConsultations">> & {
+  readonly machine: Machine;
+  readonly clis: ReadonlyMap<string, SessionInstruction["clis"]>;
+  readonly language: Awaited<ReturnType<typeof conversationLanguageOfUser>> | null;
+  readonly hands: ReadonlyMap<string, NonNullable<ReturnType<typeof handoverToDeliver>>["instruction"]>;
+  readonly moving: readonly SessionContainerRow[];
+  readonly materials: ReadonlyMap<string, Awaited<ReturnType<typeof materialsFor>>>;
+};
+
+// 始める指示に添える、渡すシークレットとクラウドの印と、それに要る CLI
+const givenMarks = (row: SessionContainerRow, { machine, clis, withCloudTokens }: Added) => ({
+  ...(startsWithSecrets(row, machine) ? { secrets: true as const } : {}),
+  ...((clis.get(row.session_id)?.length ?? 0) > 0 ? { clis: clis.get(row.session_id) } : {}),
+  ...(withCloudTokens && startsWithClouds(row) ? { cloud_tokens: true as const } : {}),
+});
+
+// 始める指示に添える、会話の始め方
+const startMarks = (row: SessionContainerRow, { withHandoffs, withExtension, language }: Added) => ({
+  ...(withHandoffs && startsWithHandoff(row) ? { handoff: true as const } : {}),
+  ...(row.instruction === "start" && language !== null ? { language } : {}),
+  ...(withExtension && row.instruction === "start" ? { context_extension: true as const } : {}),
+});
+
+const isForced = (row: SessionContainerRow): boolean => row.force === true && (row.instruction === "stop" || row.instruction === "delete");
+
+const pushedCommit = ({ instruction, push }: SessionContainerRow) => (instruction !== "push" || push === undefined ? {} : { commit: push.commit, ...(push.base === undefined ? {} : { base: push.base }) });
+
+// 相談のセッションの指示に添える、相談の印・選んだ材料・push するコミット
+const consultationFields = (row: SessionContainerRow, { withConsultations, materials }: Added) =>
+  withConsultations && row.consultation !== undefined ? { consultation: { ...withoutMaterials(row.consultation), web: true }, ...(materials.has(row.session_id) ? { materials: materials.get(row.session_id) } : {}), ...pushedCommit(row) } : {};
+
+// nd ランタイムへ渡す指示 1 つ
+const instructionOf = (row: SessionContainerRow, kind: NonNullable<SessionContainerRow["instruction"]>, added: Added) => ({
+  session_id: row.session_id,
+  generation: row.generation,
+  kind,
+  repository: row.repository,
+  branch: row.branch,
+  confirmed: row.confirmed,
+  team_id: row.team_id,
+  ...givenMarks(row, added),
+  ...startMarks(row, added),
+  ...(kind === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}),
+  ...(added.hands.has(row.session_id) ? { handover: added.hands.get(row.session_id) } : {}),
+  ...(added.withForces && isForced(row) ? { force: true as const } : {}),
+  ...(added.moving.includes(row) ? { carry: true as const } : {}),
+  ...consultationFields(row, added),
+});
+
 // まだ終えていない指示を、作った順（セッションの ID の順）に返す。withTeams なら、使用するチームを添えて nd ランタイムに判定させ、
 // 判定できない前の版には、使用するチームの外（席を失ったか、オフにした）の start を渡さない。
 // シークレットを受け取れない前の版には、渡すシークレットのある start を渡さず、失敗にする（値の無いまま始めさせない）。
@@ -38,7 +90,7 @@ const startsWithHandoff = (row: SessionContainerRow): boolean => row.instruction
 // withPauses なら、一時停止とそこからの再開（pause・unpause）を返す。扱えない版と、フィーチャートグル session_pause が Off の間は返さない
 type Supports = { readonly withPauses?: boolean; readonly withExtension?: boolean; readonly withForces?: boolean; readonly withMoves?: boolean; readonly withMaterials?: boolean; readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly withHandoffs?: boolean; readonly withLanguages?: boolean; readonly withHandovers?: boolean; readonly nowMs: number };
 
-export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids" | "runtime_version" | "runtime_features">, { withPauses = false, withExtension = false, withForces = false, withMoves = false, withMaterials = false, withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, withHandovers = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
+export async function sessionInstructions(db: Db, machine: Machine, { withPauses = false, withExtension = false, withForces = false, withMoves = false, withMaterials = false, withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, withHandovers = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
   const all = await readContainers(db, machine.machine_id);
   const unable = withSecrets ? [] : all.filter((row) => startsWithSecrets(row, machine));
   for (const row of unable) await write(db, patched(row, { state: "failed", step: "secrets", problem: { code: "runtime_outdated", text: "" }, instruction: null }, new Date(nowMs).toISOString()));
@@ -64,7 +116,8 @@ export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "mac
         .map(async (row) => [row.session_id, await materialsFor(db, machine.user_id, row.project_id, row.consultation?.materials ?? [], nowMs)] as const),
     ),
   );
-  const open = handed.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id, ...(startsWithSecrets(row, machine) ? { secrets: true as const } : {}), ...((clis.get(row.session_id)?.length ?? 0) > 0 ? { clis: clis.get(row.session_id) } : {}), ...(withCloudTokens && startsWithClouds(row) ? { cloud_tokens: true as const } : {}), ...(withHandoffs && startsWithHandoff(row) ? { handoff: true as const } : {}), ...(row.instruction === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}), ...(row.instruction === "start" && language !== null ? { language } : {}), ...(withExtension && row.instruction === "start" ? { context_extension: true as const } : {}), ...(hands.has(row.session_id) ? { handover: hands.get(row.session_id) } : {}), ...(withForces && row.force === true && (row.instruction === "stop" || row.instruction === "delete") ? { force: true as const } : {}), ...(moving.includes(row) ? { carry: true as const } : {}), ...(withConsultations && row.consultation !== undefined ? { consultation: { ...withoutMaterials(row.consultation), web: true }, ...(materials.has(row.session_id) ? { materials: materials.get(row.session_id) } : {}), ...(row.instruction === "push" && row.push !== undefined ? { commit: row.push.commit, ...(row.push.base === undefined ? {} : { base: row.push.base }) } : {}) } : {}) }]));
+  const added: Added = { machine, withCloudTokens, withHandoffs, withExtension, withForces, withConsultations, clis, language, hands, moving, materials };
+  const open = handed.flatMap((row) => (row.instruction === null ? [] : [instructionOf(row, row.instruction, added)]));
   const teams = [...new Set(open.map((i) => i.team_id as Id<"team">))];
   const usable = await Promise.all(teams.map(async (id) => teamEnabled(machine, id) && (await seatOf(db, id, machine.user_id as Id<"usr">)) !== null));
   const enabled = teams.filter((_, index) => usable[index]);
