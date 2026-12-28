@@ -103,12 +103,6 @@ sequenceDiagram
 - NDF の中継が引継ぎ文書を書き終える時点と、`Stop` の hook の順。書き終える前に hook が動くと、写しが 1 回の応答の分だけ古くなる。中継の切り替えの後の `SessionStart` でも写すので、切り替えた後の写しは新しい
 - 前のセッションが動いている間に選んだとき、写しはその時点の最新である。前の会話が引継ぎ文書を書き直していない分は渡らない。ダイアログに最後に書いた時刻を出して、古さが分かるようにする
 
-## モジュールの構成
-
-| まとまり | 場所 | 責務 |
-| --- | --- | --- |
-| 引継ぎ文書の写し | `src/session-handoffs.ts`・`src/hook.ts`・`src/session-manager/preparation.ts`・`modules/local/session-handoffs.ts`・`modules/local/containers.ts`・`apps/web/src/screens/local/session-handoffs.tsx` | [前のセッションから続ける](session-handoffs.md) の写しの受け取りと一覧と渡し方。hook がコンテナの中の文書を共有ディレクトリへ写し、nd ランタイムが変わったものを送り、始める段階 `handoff` で選ばれた文書を置く。始めるときに前のセッションへ停止の指示を残すのは `containers.ts` |
-
 ## 自動要約より先に中継を切り替える
 
 長い会話では、Claude Code の自動要約で利用者の指示と決定が落ちうる。引継ぎ文書に残してから新しい文脈で続ける NDF の中継を、先に動かす。

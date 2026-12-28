@@ -9,12 +9,6 @@ covers:
 
 セッションの AI が、[手元の Chrome](../local-browser.md) を Playwright から操作するための、コンテナの中のコマンドと CDP の口である。全体の形・中継に載せる形・操作してよい範囲は、手元の Chrome の設計にある。
 
-## モジュールの構成
-
-| まとまり | 場所 | 責務 |
-| --- | --- | --- |
-| 手元の Chrome への接続 | `apps/nd-runtime/src/nd-browser.ts`・`browser-port.ts`・`browser-cdp.ts`・`browser-links.ts`・`run/areas/browser-connections.ts` | コンテナの中の `nd-browser` と CDP の口、nd ランタイムがそれを中継と API へ運ぶ所 |
-
 ## nd-browser
 
 セッションのコンテナの中のコマンドで、`connect`・`status`・`close` だけを持つ（`apps/nd-runtime/src/nd-browser.ts`）。AI は、出た URL を Playwright の `connectOverCDP` に渡して使う。使い方は [AI への案内](#ai-への案内) で伝える。フィーチャートグル `local_browser` が Off の間は、打っても「使えない」と返る。

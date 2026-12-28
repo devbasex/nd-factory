@@ -137,7 +137,6 @@ sequenceDiagram
 
 - フロントは値を確かめる（リポジトリの作業場所からの相対の path で、上の階層・絶対の path・制御文字・`-` で始まる名前を含まない。行は 1 以上）。同じ path の確かめを、nd ランタイムも [ファイルの操作](session-editor-files.md#届く範囲) を受けるときに行う
 - ファイルのリポジトリ（会話のリポジトリ、承認資料と判断資料なら承認のリポジトリ）がサブリポジトリなら、その clone の中だけを探す。無くても、主リポジトリの同じ名前のファイルを代わりに開かない
-- Issue の番号があれば、その実行の作業場所（`.worktrees/run/<番号>/`）のファイルを先に読み、無ければメインの作業場所のファイルを読む。どちらを開いたかで、差分の版と違いうることを出す
 
 ### 接続チケット
 
@@ -208,7 +207,6 @@ sequenceDiagram
 ### AI が編集しているファイル
 
 - **会話が作業中（`working`）の間は、エディターを読むだけにする**。フロントが [会話の状態](machine-conversations.md#会話の状態) を見て、本文を書けないようにする。指示待ち・要対応・終わった会話では、編集できる
-- フロントは、読むだけの間、パネルの上に「Claude が作業中です。終わると編集できます」を出す
 - 作業中でなくても、キューの `ndf run` などがファイルを書き換えうる。保存は、読んだときの中身の要約値が今の中身と合うときだけ行う（[AI との同時の編集](session-editor-files.md#ai-との同時の編集)）
 
 ### 採らなかった形
@@ -294,8 +292,5 @@ sequenceDiagram
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| セッションのエディター | `packages/core/src/editor-relay.ts`・`packages/core/src/editor-tickets.ts`・`modules/editors/`・`modules/local/editors.ts`・`entries/editor-relay-fn.ts`・`apps/nd-runtime/src/editor.ts`・`relay-link.ts`（中継へ 1 本つなぐ。手元の Chrome も使う） | [セッションのエディター](session-editor.md) の中継の運び方（束ねる・縮める・暗号化・分ける・並べ直す）、接続チケットとその表、中継の Lambda、開く・閉じる・期限を延ばす操作と nd ランタイムへのチケットの受け渡しと切ること、nd ランタイムの中継へのつなぎと、引き継がなかったものの一覧の答え。フロントのパネルは [エディターのパネル](web-panels.md#エディターのパネル)、ファイルの操作は [エディターのファイルの操作](session-editor-files.md) |
 | セッションのつなぎ | `apps/nd-runtime/src/session-links.ts`・`session-jobs/editor.ts`・`session-jobs/line-links.ts`・`session-jobs/terminal-link.ts`・`session-jobs/link-streams.ts`・`docker-operations/editor.ts`・`docker-operations/streams.ts` | コンテナの部分か本体のどちらで開くかの振り分けと、ファイルの操作・手元の Chrome の口・シェルの中身の読み書き、その下で使う Docker の決めた操作（[本体とコンテナの分け方](#本体とコンテナの分け方)） |
 | ターミナルの入出力 | `packages/core/src/terminal-relay.ts`・`apps/nd-runtime/src/session-terminals.ts`・`terminal-shell.ts`・`docker-engine.ts` | 同じ中継の 1 本に載せる要求と知らせの形、API が渡した ID だけを開くこと・切れたシェルを残すこと、コンテナの中のシェルを起こして子ごと終えること、Docker の Engine API の端末の口。決まりは [ターミナルパネル](../terminal-panel.md) にある。フロントは [接続と状態](../terminal-panel.md#フロントの接続と状態) だけがあり、パネルはまだ無い |
-| ターミナルを開く・閉じる操作 | `modules/local/terminals.ts`・`modules/local/terminal-rows.ts` | 持ち主本人のログインかを確かめて ID を渡すこと、切る条件でシェルを終えさせる指示、終わったターミナルの行の片付け（[API の操作](../terminal-panel.md#api-の操作)） |
-| 手元の Chrome の操作を載せる形 | `packages/core/src/browser-relay.ts` | 同じ中継の運び方に、Chrome の操作の頼み・答え・知らせを載せて読む（[中継に載せる形](../local-browser.md#中継に載せる形)）。中継が途切れても続きから運ぶ [流れ](nd-browser.md#途切れをまたぐ流れ) と、操作が続いているとみなす条件も持つ。条件は、[nd ランタイムの自動の更新](runtime-update.md) と [フロントの切り替え](web-data.md#版の切り替え) が共に使う |
