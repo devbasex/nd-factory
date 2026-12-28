@@ -1,4 +1,4 @@
-import { commitVersions } from "@nd-factory/contracts/git-version";
+import { commitVersions, type SourceHistory } from "@nd-factory/contracts/git-version";
 import { createHash } from "node:crypto";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
@@ -17,17 +17,19 @@ const BUNDLERS = ["vite", "rolldown"];
 /** `node_modules/zod/v4/core/api.js` などのパッケージの名前。リポジトリのファイルなら undefined */
 const packageOf = (path: string): string | undefined => /.*node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(path)?.[1];
 
-/** `modules`（束ねたモジュールの、リポジトリの根からのパス）か、依存と束ねる道具が、最後に変わったコミットのバージョン */
-export function sourceVersion(repo: string, modules: readonly string[]): string {
-  const files = modules.filter((path) => packageOf(path) === undefined);
+/** `modules`（束ねたモジュールの、リポジトリの根からのパス）・依存・束ねる道具のどれかが変わったコミット */
+function sourceHistory(repo: string, modules: readonly string[]): SourceHistory {
+  const paths = [...ALWAYS, ...modules.filter((path) => packageOf(path) === undefined)];
   const packages = new Set([...BUNDLERS, ...modules.flatMap((path) => packageOf(path) ?? [])]);
-  const found = [
-    commitVersions(repo, [...ALWAYS, ...files])[0],
-    // 依存が変わると、lock の取得元の行（`https://registry.npmjs.org/zod/-/zod-4.6.7.tgz`）が変わる
-    commitVersions(repo, ["package-lock.json"], "HEAD", `/(${[...packages].join("|")})/-/`)[0],
-  ];
-  const newest = found
-    .flatMap((one) => one?.version ?? [])
+  // 依存が変わると、lock の取得元の行（`https://registry.npmjs.org/zod/-/zod-4.6.7.tgz`）が変わる
+  const lockPattern = `/(${[...packages].join("|")})/-/`;
+  return { commits: [...commitVersions(repo, paths), ...commitVersions(repo, ["package-lock.json"], "HEAD", lockPattern)], paths, lockPattern };
+}
+
+/** `modules` か、依存と束ねる道具が、最後に変わったコミットのバージョン */
+export function sourceVersion(repo: string, modules: readonly string[]): string {
+  const newest = sourceHistory(repo, modules)
+    .commits.map(({ version }) => version)
     .sort((a, b) => a.localeCompare(b, "en", { numeric: true }))
     .at(-1);
   if (newest === undefined) throw new Error("拡張機能のコミットが無いので、バージョンを決められない");
@@ -46,11 +48,13 @@ async function contentNumber(dir: string): Promise<number> {
   return hash.digest().readUInt16BE(0);
 }
 
-export function versionPlugin(): Plugin {
+/** `api.history` は、束ね終わった後に、もとの履歴を返す。apps/web/scripts/browser-extension-plugin.ts が名前で引いて使う */
+export function versionPlugin(): Plugin<{ history: () => SourceHistory }> {
   let modules: string[] = [];
   return {
     name: "nd-extension-version",
     apply: "build",
+    api: { history: () => sourceHistory(REPO, modules) },
     buildEnd() {
       // 束ねる道具が作る仮のモジュール（\0 で始まる）と、付いた印（?…）は、ファイルではない
       const files = [...this.getModuleIds()].filter((id) => !id.startsWith("\0")).map((id) => relative(REPO, id.replace(/\?.*$/, "")));

@@ -31,6 +31,12 @@ describe("配布する zip", () => {
     for (const part of packed.version.split(".")) expect(Number(part)).toBeLessThanOrEqual(65_535);
   });
 
+  it("バージョンのもとのコミットを、束ねた元の履歴から引ける", () => {
+    const { commits, paths } = packed.history();
+    expect(commits.map(({ version }) => version)).toContain(packed.version.split(".").slice(0, 3).join("."));
+    expect(paths).toEqual(expect.arrayContaining(["apps/browser-extension/public", "apps/browser-extension/src/background.ts"]));
+  });
+
   it("ソースマップと、環境の URL と、秘密の形の値を入れない", () => {
     expect(Object.keys(files).filter((name) => !/\.(js|json|html|png)$/.test(name))).toEqual([]);
     for (const [name, text] of Object.entries(files)) {

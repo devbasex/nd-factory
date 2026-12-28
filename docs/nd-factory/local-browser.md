@@ -435,7 +435,7 @@ Cookie を直に読み書きする命令（`Storage.getCookies` など）も通�
 - 手順は [ストアに出す手順](../operations/browser-extension-store.md)、権限の扱いは [拡張機能の設計](detail/browser-extension.md#ストアに出すときの権限) にある
 - ストアの版は、審査の分だけフロントの配る版より遅れる。フロントは、[ストアから入れたことの印](detail/browser-extension.md#バージョンと配布物) を見て、その間も更新の案内を出さない
 
-人の作業は、拡張機能を変えてストアに出すたびの、審査への提出だけである。通ると自動で公開されるので、提出が公開の承認を兼ねる。
+新しい版は [AI が審査へ出す](browser-extension-submission.md)。人は、権限か公開する文などが変わる版だけを承認し、要ればストアの欄を直す。
 
 ## 作る順
 
