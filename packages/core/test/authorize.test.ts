@@ -310,8 +310,8 @@ describe("authorize: ミッションの証明", () => {
   const CLOSED = new Map([...table.matchAll(/^\| `([a-z_.]+)` \| (閉じる|要素ごと) \|/gm)].map((m) => [m[1]!, m[2]!]));
   const HUMAN_ONLY = OPERATIONS.filter((op) => op.humanOnly !== "never");
 
-  it("期待の表は、設計のいつも閉じる 22 個と後から足した 11 個と、要素ごとに決める 5 個を持つ", () => {
-    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(33);
+  it("期待の表は、設計のいつも閉じる 22 個と後から足した 14 個と、要素ごとに決める 5 個を持つ", () => {
+    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(36);
     // 後から足した閉じる操作。AI が開発者モードを入れると、つないだタブの守りを自分で緩められるため（docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）
     expect(CLOSED.get("saas_developer_modes.update")).toBe("閉じる");
     // 後から足した閉じる操作。本人が「切断」を押したセッションでもつながるため（docs/nd-factory/detail/browser-choice.md の「守り」）
@@ -320,6 +320,8 @@ describe("authorize: ミッションの証明", () => {
     expect(CLOSED.get("acceptance_tests.start")).toBe("閉じる");
     // 後から足した閉じる操作。AI が、渡せなかったことを本人に見せずに片付けられるため（docs/nd-factory/detail/session-messages.md の「両方の会話での見え方」）
     expect(CLOSED.get("session_messages.dismiss")).toBe("閉じる");
+    // 後から足した閉じる操作。鍵の分け方は本人だけが決めるため（docs/nd-factory/work-teams.md の「保存する形と操作」）
+    for (const name of ["account_groups.create", "account_groups.update", "account_groups.delete"]) expect(CLOSED.get(name)).toBe("閉じる");
     // 後から足した閉じる操作。登録の解除と同じく、消すと戻せないため（docs/nd-factory/mission-freedom.md の K7）
     expect(CLOSED.get("machine_detaches.create")).toBe("閉じる");
     // 後から足した閉じる操作。一時停止は持ち主本人のログインだけが行うから（docs/nd-factory/session-pause.md の「サービスの側」）

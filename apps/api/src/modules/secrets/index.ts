@@ -27,10 +27,12 @@ import { type Id, newId } from "@nd-factory/core/ids";
 import { humanContextOf } from "../operate.ts";
 import type { ProjectModuleDeps } from "../projects/index.ts";
 import { createProjectsOfTeams, load, loadAll, loadProject, type Loaded, ownedProject, ownedTeam, personOf, projectUnchanged, repositoriesOf } from "../projects/rows.ts";
+import { type FeatureFlags, whenFlagOn } from "../saas/index.ts";
 import { cloudDeliveries } from "../local/session-clouds.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
-import { groupOfNewSession } from "./account-groups.ts";
+import { createAccountGroupHandlers } from "./account-group-handlers.ts";
+import { groupToEnter, groupToList, groupToStart, refOf, visibleToCaller } from "./account-group-choices.ts";
 import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, winningSecrets } from "./delivery.ts";
 import type { SealedSecret, SecretEncryptor } from "./encrypt.ts";
 import { descriptionRefusal, nameRefusal, valueRefusal } from "@nd-factory/contracts/secret-rules";
@@ -54,17 +56,20 @@ type HolderRef = Pick<Extract<CreateItem, { holder: "user" }>, "holder"> | Pick<
 type Holder = ListItem | SecretToEnter | UpdateItem | DeleteItem | HolderRef;
 
 // teamId は、置き場がプロジェクトのときだけ持つ、今の割り当てのチーム。guards は、確定のときも書ける人のままであることの照らし
-type Place = { readonly holderId: string; readonly teamId?: Id<"team">; readonly guards: readonly TransactItem[] };
+// isVisible は、利用者の置き場のとき、呼んだ主体に見せてよい行か（AI には、別のアカウントグループの行を無いものとして扱う）
+type Place = { readonly holderId: string; readonly teamId?: Id<"team">; readonly isVisible?: (row: SecretRow) => boolean; readonly guards: readonly TransactItem[] };
 type Found = { readonly ok: true; readonly place: Place } | { readonly ok: false; readonly refused: HandlerOutput };
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 const NOT_FOUND = refuse(404, "not_found");
 
+const ownPlace = async (ctx: HandlerContext): Promise<Place> => ({ holderId: personOf(ctx), isVisible: await visibleToCaller(ctx), guards: [] });
+
 // 読む置き場。認可の後に割り当てが移っても、移った先のチームの名前を見せないよう、席を今の割り当てで照らし直す
 async function readablePlace(ctx: HandlerContext, item: ListItem): Promise<Place | null> {
   if (item.holder === "team") return { holderId: item.team_id, guards: [] };
   // 利用者の置き場は、委任には見せない
-  if (item.holder === "user") return isSelf(ctx.principal) ? { holderId: ctx.principal.userId, guards: [] } : null;
+  if (item.holder === "user") return isSelf(ctx.principal) ? await ownPlace(ctx) : null;
   const teamId = (await loadProject(ctx.db, item.project_id))?.row.current_team_id as Id<"team"> | undefined;
   if (teamId === undefined || (await seatOf(ctx.db, teamId, personOf(ctx))) === null) return null;
   return { holderId: item.project_id, teamId, guards: [] };
@@ -72,7 +77,7 @@ async function readablePlace(ctx: HandlerContext, item: ListItem): Promise<Place
 
 // 書く置き場。チームとプロジェクトは持ち主だけ
 async function writablePlace(ctx: HandlerContext, item: Holder): Promise<Found> {
-  if (item.holder === "user") return { ok: true, place: { holderId: personOf(ctx), guards: [] } };
+  if (item.holder === "user") return { ok: true, place: await ownPlace(ctx) };
   if (item.holder === "team") {
     const owned = await ownedTeam(ctx, item.team_id as Id<"team">);
     return owned.ok ? { ok: true, place: { holderId: item.team_id, guards: [owned.seatCheck] } } : owned;
@@ -88,8 +93,8 @@ async function selectableProjects(deps: SecretModuleDeps, ctx: HandlerContext, i
   return new Set();
 }
 
-// 前のチームが登録した行は、無いものとして扱う
-const belongsTo = (place: Place, row: SecretRow): boolean => row.team_id === place.teamId;
+// 前のチームが登録した行と、呼んだ主体に見せない行は、無いものとして扱う
+const belongsTo = (place: Place, row: SecretRow): boolean => row.team_id === place.teamId && (place.isVisible?.(row) ?? true);
 
 async function loadSecret(ctx: HandlerContext, place: Place, secretId: string): Promise<Loaded<SecretRow> | null> {
   const read = await load(ctx.db, secretCodec, secretKey({ holder_id: place.holderId, secret_id: secretId }), "secrets");
@@ -105,6 +110,8 @@ async function secretToChange(ctx: HandlerContext, item: UpdateItem | DeleteItem
   return read.row.version === item.version ? { ...found, read } : { ok: false, refused: refuse(409, "version_mismatch") };
 }
 
+const isAccountHolder = ({ holder_id }: Pick<SecretRow, "holder_id">): boolean => holder_id.startsWith("usr_");
+
 const viewOf = (row: SecretRow, selectable: ReadonlySet<string>) => ({
   secret_id: row.secret_id,
   holder_id: row.holder_id,
@@ -117,6 +124,7 @@ const viewOf = (row: SecretRow, selectable: ReadonlySet<string>) => ({
   tool: toolIdOf(row),
   value_updated_at: row.value_updated_at ?? null,
   sso_region: row.sso_region ?? null,
+  account_group: isAccountHolder(row) ? refOf(row.account_group) : null,
   updated_by: row.updated_by,
   updated_at: row.updated_at,
   version: row.version,
@@ -128,7 +136,9 @@ const listHandler =
     const item = raw as ListItem;
     const place = await readablePlace(ctx, item);
     if (place === null) return NOT_FOUND;
-    const rows = (await loadAll(ctx.db, secretCodec, secretKey({ holder_id: place.holderId, secret_id: "" }).pk, "SECRET#", "secrets")).map((r) => r.row).filter((row) => belongsTo(place, row));
+    const only = item.holder === "user" && item.account_group !== undefined ? await groupToList(ctx, item.account_group) : undefined;
+    if (only === null) return NOT_FOUND;
+    const rows = (await loadAll(ctx.db, secretCodec, secretKey({ holder_id: place.holderId, secret_id: "" }).pk, "SECRET#", "secrets")).map((r) => r.row).filter((row) => belongsTo(place, row) && (only === undefined || row.account_group === only.column));
     const page = pageOf(rows, (row) => row.name, item);
     const selectable = await selectableProjects(deps, ctx, item);
     return { result: { ok: true, items: page.items.map((row) => viewOf(row, selectable)), next_cursor: page.next_cursor }, writes: [] };
@@ -166,6 +176,40 @@ function readValue(sent: SentValue, target: Pick<SecretRow, "name" | "kind" | "s
   return { ok: true, secret: sent.start_url, region };
 }
 
+const groupColumn = (column: SecretRow["account_group"]): Pick<SecretRow, "account_group"> => (column === undefined ? {} : { account_group: column });
+// プロジェクトとチームの置き場は、アカウントグループを持たない
+const NO_GROUP = { ok: true, column: undefined, sameName: [undefined], guards: [] } as const;
+
+/** 置き場の中で、アカウントグループの列が columns のどれかの、同じ名前のシークレットがあるか */
+async function isNameTaken(ctx: HandlerContext, { account_group: _group, ...name }: Parameters<typeof secretNameKey>[0], columns: readonly SecretRow["account_group"][]): Promise<boolean> {
+  const held = await Promise.all(columns.map((column) => ctx.db.get("secrets", secretNameKey({ ...name, ...groupColumn(column) }), true)));
+  return held.some((row) => row !== null);
+}
+
+type Move = { readonly ok: true; readonly column: SecretRow["account_group"]; readonly writes: readonly TransactItem[] } | { readonly ok: false; readonly refused: HandlerOutput };
+
+/** 本人のシークレットを別のアカウントグループへ移す書き込み。名前の控えを、同じトランザクションで移す先のものに替える。指定が無いか今と同じなら、何も変えない */
+async function moveOf(ctx: HandlerContext, item: UpdateItem, row: SecretRow): Promise<Move> {
+  if (item.holder !== "user" || item.account_group === undefined || item.account_group === refOf(row.account_group)) return { ok: true, column: row.account_group, writes: [] };
+  const group = await groupToEnter(ctx, item.account_group);
+  if (!group.ok) return { ok: false, refused: refuse(group.status, group.reason) };
+  const { holder_id, secret_id, name } = row;
+  const next = { holder_id, secret_id, name, ...groupColumn(group.column) };
+  if (await isNameTaken(ctx, next, [group.column])) return { ok: false, refused: refuse(409, "name_taken") };
+  const key = secretNameKey(row);
+  const held = await load(ctx.db, secretNameCodec, key, "secrets");
+  return {
+    ok: true,
+    column: group.column,
+    writes: [
+      ...(held === null ? [] : [deleteIfVersion({ table: "secrets", key, expect: held.stored, onConflict: "version_mismatch" })]),
+      // 同じ名前の登録と並んだら読み直し、name_taken にする
+      putIfAbsent({ table: "secrets", item: rowToCreate(secretNameCodec, next), onConflict: "rebuild" }),
+      ...group.guards,
+    ],
+  };
+}
+
 // 登録の本体。用途が要るかは見ない（PC から転送は、確定のときに見る）
 const createSecret =
   (deps: SecretModuleDeps) =>
@@ -183,10 +227,13 @@ const createSecret =
     const projectIds = projectIdsOf(item, selectable);
     if (projectIds === null) return NOT_FOUND;
 
+    const group = item.holder === "user" ? await groupToEnter(ctx, item.account_group) : NO_GROUP;
+    if (!group.ok) return refuse(group.status, group.reason);
+
     const ref = { holder_id: place.holderId, secret_id: newId("sec", ctx.clock) };
     const team = place.teamId === undefined ? {} : { team_id: place.teamId };
-    const name = { ...ref, name: item.name, ...team };
-    if ((await ctx.db.get("secrets", secretNameKey(name), true)) !== null) return refuse(409, "name_taken");
+    const name = { ...ref, name: item.name, ...team, ...groupColumn(group.column) };
+    if (await isNameTaken(ctx, name, group.sameName)) return refuse(409, "name_taken");
     const now = ctx.clock.iso();
     const row = {
       ...name,
@@ -207,11 +254,12 @@ const createSecret =
     return {
       result: { ok: true, item: viewOf(row as SecretRow, selectable) },
       writes: [
-        putIfAbsent({ table: "secrets", item: rowToCreate(secretCodec, row), onConflict: "state_mismatch" }),
+        putIfAbsent({ table: "secrets", item: rowToCreate(secretWriterOf(name), row), onConflict: "state_mismatch" }),
         // 同じ名前の登録と並んだら読み直し、name_taken にする
         putIfAbsent({ table: "secrets", item: rowToCreate(secretNameCodec, name), onConflict: "rebuild" }),
         ...value,
         ...place.guards,
+        ...group.guards,
       ],
     };
   };
@@ -240,9 +288,11 @@ const updateSecret =
     const selectable = await selectableProjects(deps, ctx, item);
     const projectIds = projectIdsOf(item, selectable, read.row.project_ids);
     if (projectIds === null) return NOT_FOUND;
+    const move = await moveOf(ctx, item, read.row);
+    if (!move.ok) return move.refused;
 
     const now = ctx.clock.iso();
-    const { description: before, sso_region: regionBefore, ...kept } = read.row;
+    const { description: before, sso_region: regionBefore, account_group: _groupBefore, ...kept } = read.row;
     const description = item.description === undefined ? before : (item.description ?? undefined);
     const region = sent === null ? regionBefore : sent.region;
     const next: SecretRow = {
@@ -253,10 +303,11 @@ const updateSecret =
       ...(projectIds === undefined ? {} : { project_ids: projectIds }),
       ...(sent === null ? {} : { has_value: true, value_updated_at: now }),
       ...(region === undefined ? {} : { sso_region: region }),
+      ...groupColumn(move.column),
       updated_by: personOf(ctx),
       updated_at: now,
     };
-    const writes = [replaceRead({ table: "secrets", codec: secretWriterOf(next), read, next, onConflict: "version_mismatch" }), ...place.guards];
+    const writes = [replaceRead({ table: "secrets", codec: secretWriterOf(next), read, next, onConflict: "version_mismatch" }), ...move.writes, ...place.guards];
     if (sent?.secret !== undefined) {
       const ref = { holder_id: place.holderId, secret_id: item.secret_id };
       const sealed = await deps.encrypt(sent.secret, ref);
@@ -278,15 +329,16 @@ const deleteHandler: Handler = async (raw, ctx) => {
   const { place, read } = found;
   const { holder_id, secret_id, name, team_id } = read.row;
   const named = { holder_id, secret_id, name, ...(team_id === undefined ? {} : { team_id }) };
+  const nameKey = secretNameKey(read.row);
   const value = await load(ctx.db, secretValueCodec, secretValueKey(named), "secrets");
-  const label = await load(ctx.db, secretNameCodec, secretNameKey(named), "secrets");
+  const label = await load(ctx.db, secretNameCodec, nameKey, "secrets");
   const remove = (key: RowKey, stored: StoredVersion | undefined): TransactItem[] => (stored === undefined ? [] : [deleteIfVersion({ table: "secrets", key, expect: stored, onConflict: "version_mismatch" })]);
   return {
     result: { ok: true, item: { secret_id } },
     writes: [
       ...remove(secretKey(named), read.stored),
       ...remove(secretValueKey(named), value?.stored),
-      ...remove(secretNameKey(named), label?.stored),
+      ...remove(nameKey, label?.stored),
       putIfAbsent({
         table: "secrets",
         item: rowToCreate(secretDeletedCodec, { ...named, deleted_by: personOf(ctx), deleted_at: ctx.clock.iso(), expire_at: expireAtSeconds(ctx.clock.epochMs() + AUDIT_RETENTION_DAYS * 86_400_000) }),
@@ -306,7 +358,10 @@ const sessionSecretsHandler =
     if (place?.teamId === undefined) return NOT_FOUND;
     const repository = (await repositoriesOf(ctx.db, item.project_id)).find((r) => r.row.github_repo.toLowerCase() === item.repository.toLowerCase());
     if (repository === undefined) return NOT_FOUND;
-    const owner = { userId: isSelf(ctx.principal) ? ctx.principal.userId : null, projectId: item.project_id, teamId: place.teamId, accountGroup: isSelf(ctx.principal) ? await groupOfNewSession(ctx.db, ctx.principal.userId) : undefined };
+    // 委任には、本人がアカウントグループを分けていることも見せない
+    const start = isSelf(ctx.principal) ? await groupToStart(ctx, item.account_group) : item.account_group === undefined ? { group: undefined } : null;
+    if (start === null) return NOT_FOUND;
+    const owner = { userId: isSelf(ctx.principal) ? ctx.principal.userId : null, projectId: item.project_id, teamId: place.teamId, accountGroup: start.group };
     const secrets = winningSecrets(await readSessionSecrets(ctx.db, owner));
     const delivery = await deliveryOf(secrets, () => deps.isPrivateRepository(repository.row));
     const items = secrets.map((secret) => ({ secret_id: secret.row.secret_id, holder: secret.holder, name: secret.row.name, kind: secret.row.kind, delivery: delivery(secret), has_value: secret.row.has_value }));
@@ -337,11 +392,17 @@ const givenSecretsHandler: Handler = async (raw, ctx) => {
   return { result: { ok: true, items: page.items.map(({ secret_id, name, given_at }) => ({ secret_id, name, given_at })), next_cursor: page.next_cursor }, writes: [] };
 };
 
-export function createSecretHandlers(deps: SecretModuleDeps): Readonly<Record<string, Handler>> {
+export function createSecretHandlers(deps: SecretModuleDeps & { readonly flags: Pick<FeatureFlags, "isOn"> }): Readonly<Record<string, Handler>> {
+  // アカウントグループを指す登録と変更だけを、トグルの下に置く。指さない分は前と同じに通す
+  const whenGroupsOn = (handler: Handler): Handler => {
+    const guarded = whenFlagOn(deps.flags, "account_groups", handler);
+    return (raw, ctx) => ((raw as { readonly account_group?: string }).account_group === undefined ? handler : guarded)(raw, ctx);
+  };
   return {
+    ...createAccountGroupHandlers(deps.flags),
     "secrets.list": listHandler(deps),
-    "secrets.create": createHandler(deps),
-    "secrets.update": (raw, ctx) => updateSecret(deps)(raw as UpdateItem, ctx),
+    "secrets.create": whenGroupsOn(createHandler(deps)),
+    "secrets.update": whenGroupsOn((raw, ctx) => updateSecret(deps)(raw as UpdateItem, ctx)),
     "secrets.delete": deleteHandler,
     "session_secrets.list": sessionSecretsHandler(deps),
     "session_clouds.list": sessionCloudsHandler(deps),
@@ -356,6 +417,10 @@ const isWithoutPurpose = ({ tool, description }: Pick<SecretToEnter, "tool" | "d
 /** 値を入れてもらう案を断る理由。無ければ null */
 export type SecretEntryCheck = (ctx: HandlerContext, entry: SecretEntryChange) => Promise<HandlerOutput | null>;
 
+// 案の検査が見送る断り。登録済みの名前はカードで値を入れ直せ、入れるアカウントグループは、本人がカードで値を送るときに決まる。
+// どちらも、案を出した AI には教えない
+const LEFT_TO_ENTRY: ReadonlySet<unknown> = new Set(["name_taken", "account_group_required"]);
+
 /**
  * 案を、値の無い登録として登録と同じ処理に通し、その書き込みを捨てて、断る理由だけを見る。置き場・名前・用途・渡すプロジェクトの判定を 2 つ持たない。
  * 登録済みの名前は断らない。カードで値を入れ直せる
@@ -367,7 +432,7 @@ export function createSecretEntryCheck(deps: SecretModuleDeps): SecretEntryCheck
     if (isWithoutPurpose(purpose)) return refuse(400, "description_required");
     if (tool !== undefined && !registeredToolId.safeParse(tool).success) return refuse(400, "item_invalid");
     const { result } = await create({ ...place, name, kind, delivery, ...purpose }, ctx);
-    return result.ok || result["reason"] === "name_taken" ? null : { result, writes: [] };
+    return result.ok || LEFT_TO_ENTRY.has(result["reason"]) ? null : { result, writes: [] };
   };
 }
 
@@ -416,6 +481,8 @@ export function createTransferCheck(deps: SecretModuleDeps): TransferCheck {
     const holder = transferHolderOf(entry.target);
     if (holder === null) return "not_found";
     const { result } = await create(transferredSecretOf(holder, entry), ctx);
+    // 転送はまだアカウントグループを選べないので、2 つ以上の人の分は登録できない。断りは AI にも届くので、分けていることは書かない
+    if (result["reason"] === "account_group_required") return "not_found";
     return result.ok || (result["reason"] === "name_taken" && entry.target.replace) ? null : String(result["reason"]);
   };
 }

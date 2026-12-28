@@ -1,0 +1,8 @@
+{
+  "operations": {
+    "account_groups.list": {},
+    "account_groups.create": { "sameTarget": "item" },
+    "account_groups.update": { "sameTarget": ["account_group"] },
+    "account_groups.delete": { "sameTarget": ["account_group"] }
+  }
+}

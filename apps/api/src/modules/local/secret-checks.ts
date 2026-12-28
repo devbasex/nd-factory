@@ -14,6 +14,7 @@ import { type Id, newId } from "@nd-factory/core/ids";
 import { supportsFeature } from "../machines/features.ts";
 import { readMachine, readOwnerMachines } from "../machines/rows.ts";
 import { load, loadAll, loadProject, type Loaded } from "../projects/rows.ts";
+import { hiddenSecretIds } from "../secrets/account-group-choices.ts";
 import { readSessionSecrets, winningSecrets } from "../secrets/delivery.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { readContainers } from "./consultations.ts";
@@ -63,7 +64,8 @@ const canRunCheck = (session: SessionContainerRow, { project_id, secret_id }: Pi
 const listHandler: Handler = async (_raw, ctx) => {
   if (!isSelf(ctx.principal)) return failedWith("not_found");
   const nowMs = ctx.clock.epochMs();
-  const rows = (await readChecks(ctx.db, ctx.principal.userId, nowMs)).map(({ row }) => row).sort((a, b) => (a.check_id < b.check_id ? 1 : -1));
+  const [checks, hidden] = await Promise.all([readChecks(ctx.db, ctx.principal.userId, nowMs), hiddenSecretIds(ctx)]);
+  const rows = checks.flatMap(({ row }) => (hidden.has(row.secret_id) ? [] : [row])).sort((a, b) => (a.check_id < b.check_id ? 1 : -1));
   return { result: { ok: true, items: rows.map((row) => checkView(row, nowMs)), next_cursor: null }, writes: [] };
 };
 
@@ -91,6 +93,7 @@ const createHandler =
     // 見えないプロジェクトとシークレットは、有るか無いかを知らせない（I2）
     const teamId = (await loadProject(ctx.db, project_id))?.row.current_team_id;
     if (teamId === undefined || (await seatOf(ctx.db, teamId as Id<"team">, userId)) === null) return failedWith("not_found");
+    if ((await hiddenSecretIds(ctx)).has(secret_id)) return failedWith("not_found");
     // 始めるセッションは決まっていないので、そのシークレットと同じアカウントグループのセッションに渡るかで見る
     const group = (await load(ctx.db, secretCodec, secretKey({ holder_id: userId, secret_id }), "secrets"))?.row.account_group;
     const secrets = await readSessionSecrets(ctx.db, { userId, projectId: project_id, teamId, accountGroup: group === "any" ? "none" : group });

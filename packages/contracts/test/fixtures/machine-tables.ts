@@ -46,4 +46,6 @@ export const SECRET_INTAKE_GRANTS: TableGrants = {
   teams: ["GetItem", "Query", "QueryIndex", "ConditionCheckItem"],
   projects: ["GetItem", "Query", "QueryIndex", "ConditionCheckItem"],
   secrets: ["GetItem", "Query", "PutItem", "UpdateItem", "ConditionCheckItem"],
+  // 確定した本人が、アカウントグループを分けているか（#3253）
+  users: ["GetItem"],
 };

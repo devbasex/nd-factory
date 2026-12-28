@@ -1,9 +1,10 @@
 import { type CurrentSettings, settingPlanResponse } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { authStatesCodec, type AuthStatesRow, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { accountGroupsCodec } from "@nd-factory/contracts/rows/account-groups";
+import { authStatesCodec, type AuthStatesRow, type SessionContainerRow, sessionContainerWriterOf } from "@nd-factory/contracts/rows/local";
 import { destinationCodec, type DestinationRow } from "@nd-factory/contracts/rows/notices";
 import { projectCodec, type ProjectRow, repositoryCodec } from "@nd-factory/contracts/rows/projects";
-import { secretCodec, type SecretRow, secretValueCodec } from "@nd-factory/contracts/rows/secrets";
+import { type SecretRow, secretValueCodec, secretWriterOf } from "@nd-factory/contracts/rows/secrets";
 import { seatCodec, teamCodec } from "@nd-factory/contracts/rows/teams";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { Id } from "@nd-factory/core/ids";
@@ -43,11 +44,11 @@ async function setup() {
     repositories.forEach((github_repo, k) => e.table.seed("projects", writeRow(repositoryCodec, { ...common, repo_id: id("repo", Number(`0x${project_id.slice(-2)}`) * 16 + k), project_id, github_repo, installation_id: 1001, primary: k === 0, added_at: AT })));
   };
   const session = (n: number, over: Partial<SessionContainerRow>) =>
-    e.table.seed("local", writeRow(sessionContainerCodec, { ...common, machine_id: MCH, session_id: `ses_${uuid(n)}`, project_id: PRJ, team_id: TEAM, repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: AT, updated_at: AT, ...over } as SessionContainerRow));
+    e.table.seed("local", writeRow(sessionContainerWriterOf(over), { ...common, machine_id: MCH, session_id: `ses_${uuid(n)}`, project_id: PRJ, team_id: TEAM, repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: AT, updated_at: AT, ...over } as SessionContainerRow));
   let secrets = 0;
   const secret = (holder_id: string, name: string, over: Partial<SecretRow> = {}) => {
     const ref = { holder_id, secret_id: `sec_${uuid((secrets += 1))}` };
-    e.table.seed("secrets", writeRow(secretCodec, { ...common, ...ref, name, kind: "env", delivery: "ask", description: VALUE, has_value: true, updated_by: OWNER, updated_at: AT, ...over } as SecretRow));
+    e.table.seed("secrets", writeRow(secretWriterOf(over), { ...common, ...ref, name, kind: "env", delivery: "ask", description: VALUE, has_value: true, updated_by: OWNER, updated_at: AT, ...over } as SecretRow));
     e.table.seed("secrets", writeRow(secretValueCodec, { ...common, schema_version: 2, ...ref, ciphertext: new TextEncoder().encode(VALUE) } as never));
   };
   const auths = (machine_id: string, items: AuthStatesRow["items"]) => e.table.seed("local", writeRow(authStatesCodec, { ...common, machine_id, items, reported_at: AT } as AuthStatesRow));
@@ -123,6 +124,19 @@ describe("今の設定に足した値", () => {
     ]);
     const bytes = new TextEncoder().encode(VALUE);
     for (const leaked of [VALUE, Buffer.from(bytes).toString("base64"), JSON.stringify(bytes)]) expect(w.response().body).not.toContain(leaked);
+  });
+
+  it("本人のシークレットは、読むセッションのアカウントグループのものと「どのグループでも使う」ものだけを返す", async () => {
+    const w = await setup();
+    const [a, b] = [`acg_${uuid(0xa)}`, `acg_${uuid(0xb)}`] as const;
+    w.e.table.seed("users", writeRow(accountGroupsCodec, { ...common, user_id: OWNER, default_name: "default", groups: [{ group_id: a, name: "取引先 A" }, { group_id: b, name: "取引先 B" }] }));
+    w.secret(OWNER, "HIDDEN_FIRST_TOKEN");
+    w.secret(OWNER, "ACME_A_TOKEN", { account_group: a });
+    w.secret(OWNER, "HIDDEN_B_TOKEN", { account_group: b });
+    w.secret(OWNER, "ACME_SHARED_TOKEN", { account_group: "any" });
+    w.session(0x51, { name: "ミッション", account_group: a, consultation: { theme_id: `thm_${uuid(0x71)}`, web: false, mission: true } as SessionContainerRow["consultation"] & object });
+    expect((await w.show()).secrets?.map(({ name }) => name)).toEqual(["ACME_A_TOKEN", "ACME_SHARED_TOKEN"]);
+    expect(w.response().body).not.toMatch(/HIDDEN|取引先/);
   });
 
   it("見えないチームとプロジェクトのもの・前のチームが登録したシークレット・ほかの人の PC と通知先は、混ざらない", async () => {
