@@ -1,6 +1,6 @@
 # 役のアイコンのモック
 
-会話・「承認待ち・問い合わせ」・進捗で、どの役の AI の発言や依頼か、だれが対応中かを絵で示す（#1963）。対象はオーガナイザー・バトラー・レフェリー・ワーカーの 4 つで、レフェリーとスーパーバイザーは 1 つを共用する。会話には作り、「承認待ち・問い合わせ」と進捗はまだ作っていない。
+会話・「承認待ち・問い合わせ」・進捗で、どの役の AI の発言や依頼か、だれが対応中かを絵で示す（#1963）。対象はオーガナイザー・バトラー・レフェリー・ワーカーの 4 つで、レフェリーとスーパーバイザーは 1 つを共用する。3 つとも作ってある。
 
 ## 見方と、直した後の確認
 
@@ -38,7 +38,7 @@
 | 依頼を出した役 | 承認の依頼の行の `issuer` | 値と同じ役。API が一覧と詳細の両方で返し、値の無い前の依頼では null になる |
 | 対応中の役 | 進捗の行の受け持つ者 | レフェリー・バトラー・オーガナイザー |
 
-取り次ぎの資料を作った役は、API が資料と一緒に保存し、詳細の `relay_by` で返す。バトラーが作った資料にも、今のフロントは「オーガナイザーが調べて」と出す。実装では、`relay_by` の値でアイコンと文を出す。値の無い前の資料では、文だけを残してアイコンを出さない。
+取り次ぎの資料を作った役は、API が資料と一緒に保存し、詳細の `relay_by` で返す。`relay_by` の値でアイコンと文を出す。値の無い前の資料では、文だけを残してアイコンを出さない。
 
 ## 画像
 
@@ -54,10 +54,13 @@
 
 ## 実装したフロント
 
-会話に作ったものを、実際のフロントで撮った画像である。会話・Issue は作り物である。
+実際のフロントで撮った画像である。会話・依頼・Issue は作り物である。
 
 | 場面 | 1280 px・ライト | 1280 px・ダーク | 390 px・ライト | 390 px・ダーク |
 | --- | --- | --- | --- | --- |
 | オーガナイザーの会話 | [画像](issue-1963-screen-pc-light-talk.png) | [画像](issue-1963-screen-pc-dark-talk.png) | [画像](issue-1963-screen-phone-light-talk.png) | [画像](issue-1963-screen-phone-dark-talk.png) |
 | Issue の実行の会話 | [画像](issue-1963-screen-pc-light-run.png) | [画像](issue-1963-screen-pc-dark-run.png) | [画像](issue-1963-screen-phone-light-run.png) | [画像](issue-1963-screen-phone-dark-run.png) |
 | 計画の判断の会話 | [画像](issue-1963-screen-pc-light-plan.png) | [画像](issue-1963-screen-pc-dark-plan.png) | [画像](issue-1963-screen-phone-light-plan.png) | [画像](issue-1963-screen-phone-dark-plan.png) |
+| 承認待ち・問い合わせの一覧 | [画像](issue-3179-screen-pc-light-waiting.png) | [画像](issue-3179-screen-pc-dark-waiting.png) | [画像](issue-3179-screen-phone-light-waiting.png) | [画像](issue-3179-screen-phone-dark-waiting.png) |
+| 承認待ち・問い合わせの詳細 | [画像](issue-3179-screen-pc-light-detail.png) | [画像](issue-3179-screen-pc-dark-detail.png) | [画像](issue-3179-screen-phone-light-detail.png) | [画像](issue-3179-screen-phone-dark-detail.png) |
+| 進捗 | [画像](issue-3179-screen-pc-light-progress.png) | [画像](issue-3179-screen-pc-dark-progress.png) | [画像](issue-3179-screen-phone-light-progress.png) | [画像](issue-3179-screen-phone-dark-progress.png) |

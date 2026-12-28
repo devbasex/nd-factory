@@ -1,5 +1,4 @@
 import type { CommandRunner } from "../command.ts";
-import { createIsolatedDockerExec } from "../docker-config.ts";
 import type { CollectorContext } from "../collect.ts";
 import type { FeatureFlagHolder } from "../feature-flags.ts";
 import { RUNTIME_CONTAINER, type RuntimeContainer } from "../runtime-container.ts";
@@ -14,10 +13,11 @@ import { createCarryAsks } from "../session-carry-asks.ts";
 import { createCarryOmittedStore } from "../session-carry-omitted.ts";
 import { createCarryReceiver } from "../session-carry-receiver.ts";
 import { createCarryMaker } from "../session-carry-sender.ts";
+import { type CarryWork, createCarryWork } from "../session-carry-work.ts";
 import { createCloudTokenKeeper } from "../session-cloud-tokens.ts";
 import { createConnectorProofKeeper } from "../session-connector-proofs.ts";
 import { createMissionTokenKeeper } from "../session-mission-tokens.ts";
-import { IMAGE_RUNTIME, sessionNames } from "../session-containers.ts";
+import { sessionNames } from "../session-containers.ts";
 import { createSessionManager } from "../session-manager.ts";
 import { createSessionGenerations } from "../session-generations.ts";
 import { createHandoffReceiver, createRelayFileReader } from "../session-handoffs.ts";
@@ -93,7 +93,6 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   const containerOf = (sessionId: string): string => sessionNames(sessionId, machineId).container;
   // 再開用のコピーを、作って送る側と受け取る側が同じものを使う
   const carryAsks = createCarryAsks(() => waker.wake());
-  const carryExec = deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home);
   // eslint-disable-next-line no-restricted-globals -- 期限付きの URL へ暗号文を送り、受け取る。再送の方針は自分で持つ（やり直しは、新しい URL を受け取ってから）
   const carryFetch = deps.fetch ?? fetch;
   /** 引き継がなかったものの一覧（session-carry-omitted.ts） */
@@ -102,11 +101,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   const carries = createCarryMaker({
     dir,
     machineId,
-    docker,
-    exec: carryExec,
-    containerArgs: async (sessionId, seconds) => await sessionContainers.carryArgs(sessionId, seconds),
-    containerName: (sessionId) => sessionNames(sessionId, machineId).carry,
-    bundlePath: collector.bundlePath,
+    work: { seal: async (request) => await carryWork.seal(request), sweep: async (sessionId) => await carryWork.sweep(sessionId) },
     enabled: () => featureFlags.isOn("session_move") && !status.paused && !startsStopped(),
     now,
     sleep: async (ms) => await sleep(ms),
@@ -121,8 +116,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   const arrivals = createCarryReceiver({
     dir,
     docker,
-    exec: carryExec,
-    runtime: IMAGE_RUNTIME,
+    work: { open: async (request) => await carryWork.open(request) },
     containerOf,
     asks: carryAsks,
     generationOf: generations.of,
@@ -214,6 +208,8 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     const part = partJobs(runtimeContainer, DEVICE_JOBS);
     return part === null ? [localJobs] : [part, localJobs];
   };
+  /** 再開用のコピーの中身の扱い。同じくコンテナの部分に任せ、動かない間は本体で行う */
+  const carryWork: CarryWork = createCarryWork({ part: runtimeContainer, local: localJobs, operate: async (operation) => await runtimeContainer.operate(operation) });
   return {
     manager: sessionContainers,
     places: sessionPlaces,

@@ -53,6 +53,8 @@ export function createArea({ base: { waker, status, signal }, link, sessions: { 
     due: () => ({ sessionCarryDue: carryAsks.due() }),
     unreported: () => wanted.size > 0,
     busy: () => carries.busy() || arrivals.busy(),
+    // 途中で入れ替えると、始めからやり直しになる
+    usesPart: () => carries.busy() || arrivals.busy(),
     heard: () => void carries.offerWait(featureFlags.isOn("session_move") && !status.paused),
     reported: (body) => {
       noteStopped(body);

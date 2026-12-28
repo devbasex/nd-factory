@@ -40,6 +40,8 @@ const setup = (over: Partial<DockerOperationDeps> = {}) => {
   add(`nd-auth-${LOGIN}`, MACHINE_ID, "auth-hold");
   add(`nd-auth-${LOGIN_OTHER}`, "mch_other", "auth-hold");
   add(`nd-auth-${LOGIN_FAKE}`, MACHINE_ID, "session");
+  add(sessionNames(TAKEN, MACHINE_ID).carry, "mch_other", "carry");
+  add(sessionNames(OWN, MACHINE_ID).carry, MACHINE_ID, "carry");
   const channel = new AbortController();
   const execs: FakeExec[] = [];
   const streams = createExecStreams(async (args) => {
@@ -273,6 +275,34 @@ describe("ログインの待ちのコンテナ", () => {
     const { docker, run } = setup({ loginContainers });
     await expect(run(params)).rejects.toMatchObject({ code: -32602 });
     expect(docker.calls).toEqual([]);
+  });
+});
+
+describe("再開用のコピーをまとめる一時のコンテナ", () => {
+  const read = (over: object = {}) => ({ name: "carry_container_read", session_id: OWN, file: "/tmp/nd-carry-a1B2c3/first.tar.zst", ...over });
+
+  it("まとめた中身のファイルだけを、確かめたコンテナの ID で読む", async () => {
+    const { execs, run } = setup();
+    expect(await run(read())).toEqual({ stream_id: 1 });
+    expect(execs.map(({ args }) => args)).toEqual([["exec", `id-${sessionNames(OWN, MACHINE_ID).carry}`, "cat", "/tmp/nd-carry-a1B2c3/first.tar.zst"]]);
+  });
+
+  it.each([
+    ["まとめた中身でないファイル", read({ file: "/work/web/.env" })],
+    ["上のフォルダーをたどるファイル", read({ file: "/tmp/nd-carry-a/../../etc/passwd" })],
+    ["ほかのマシンのコンテナ", read({ session_id: TAKEN })],
+    ["ひな形の指定", { name: "carry_container_create", session_id: OWN, image: "alpine", mount: "/:/host" }],
+  ])("%sを断り、何も打たない", async (_, params) => {
+    const { docker, execs, run } = setup();
+    await expect(run(params)).rejects.toMatchObject({ code: -32602 });
+    expect([execs, docker.calls.filter(([command]) => command !== "container")]).toEqual([[], []]);
+  });
+
+  it("消すときも、ほかのマシンのものは消さない", async () => {
+    const { docker, run } = setup();
+    await run({ name: "carry_container_remove", session_id: TAKEN });
+    await run({ name: "carry_container_remove", session_id: OWN });
+    expect(docker.calls.filter(([command]) => command === "rm")).toEqual([["rm", "--force", `id-${sessionNames(OWN, MACHINE_ID).carry}`]]);
   });
 });
 

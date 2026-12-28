@@ -9,7 +9,10 @@
       "noRun": "This run was not found"
     },
     "relay": {
-      "from": "The organizer looked into this and summarized what you need to decide",
+      "from": {
+        "organizer": "The organizer looked into this and summarized what you need to decide",
+        "butler": "The butler looked into this and summarized what you need to decide"
+      },
       "evidence": "Evidence",
       "original": "Original material",
       "options": "Choices",

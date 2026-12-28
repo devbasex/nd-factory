@@ -12,7 +12,7 @@ export function createArea({ base: { status }, sessions: { manager } }: RunConte
     reported: ({ placed_plugins }) => manager.placedPluginsSent(placed_plugins ?? []),
     // フィーチャートグルの値は、先に並ぶ領域（run.ts）がこの応答のものに替えている。値の無い応答は、トグルを知らない前の API のものなので、何も変えない
     heard: (response, heard) => {
-      if (!status.paused && response.feature_flags !== undefined) manager.placeSessionPlugins(response.session_plugins, heard);
+      if (!status.paused && response.feature_flags !== undefined) void manager.placeSessionPlugins(response.session_plugins, heard);
     },
   };
 }

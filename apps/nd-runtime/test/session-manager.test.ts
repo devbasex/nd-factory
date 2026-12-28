@@ -228,13 +228,3 @@ describe("裏の見回り", () => {
     expect(lines.filter((line) => line.startsWith("ps "))).toHaveLength(2);
   });
 });
-
-it("再開用のコピーをまとめる引数は、止まったコンテナにだけ作り、作業場所と会話ログを読むだけでマウントする", async () => {
-  const inspected = (running: boolean) => make((args) => (args[0] === "container" ? ok(JSON.stringify([{ Image: "sha256:abc", Config: { Labels: LABELS }, State: { Running: running } }])) : undefined)).m;
-  expect(await make(() => undefined).m.carryArgs(SES, 60)).toBeNull();
-  expect(await inspected(true).carryArgs(SES, 60)).toBeNull();
-  const args = (await inspected(false).carryArgs(SES, 60)) ?? [];
-  expect(args.slice(-5)).toEqual(["sha256:abc", "bash", "/opt/nd-session/session.sh", "hold", "60"]);
-  expect(args.filter((arg) => arg.startsWith("type=volume"))).toEqual([`type=volume,src=${NAMES.work},dst=/work,readonly`, `type=volume,src=nd-relay,dst=/nd-relay/${SES},volume-subpath=${SES},readonly`]);
-  expect(args.join(" ")).toContain("--network none");
-});

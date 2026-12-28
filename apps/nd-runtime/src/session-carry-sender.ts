@@ -7,10 +7,10 @@ import type { CarryPart } from "@nd-factory/contracts/session-carry";
 import type { z } from "zod";
 import { verifyPeers } from "./receiving-keys.ts";
 import { type CarryAsks, deferred, orAbort } from "./session-carry-asks.ts";
-import { type CarrySealDeps, removeCarryContainer, sealCarry, type SealedCarry } from "./session-carry-seal.ts";
 import { CarryRefused } from "./session-carry-git.ts";
 import type { CarryOmittedStore } from "./session-carry-omitted.ts";
 import { readCarryWaits, removeCarryWaits, writeCarryWaits } from "./session-carry-wait.ts";
+import type { CarryWork } from "./session-carry-work.ts";
 import { orMissing } from "./state.ts";
 
 // 停止の後に、再開用のコピーを裏で作って送る（docs/nd-factory/session-move.md の「コピーの受け渡し」「コピーを作る時」）。
@@ -26,7 +26,9 @@ const UPLOAD_MS = 30 * 60_000;
 /** 1 つのコピーを作り終えるまでの上限。過ぎたらあきらめ、nd ランタイムの更新を待たせ続けない */
 const MAKE_MS = 60 * 60_000;
 
-export type CarryMakerDeps = CarrySealDeps & {
+export type CarryMakerDeps = {
+  /** まとめて暗号化する仕事 */
+  readonly work: Pick<CarryWork, "seal" | "sweep">;
   readonly dir: string;
   readonly machineId: string;
   /** コピーを作ってよいか（フィーチャートグル session_move が On で、一時停止もストレージの停止もしていない） */
@@ -71,7 +73,7 @@ export function createCarryMaker(deps: CarryMakerDeps) {
   /** 前の起動が途中で落ちて残したコンテナと暗号文を消す */
   const recovered = (async (): Promise<void> => {
     const root = join(dir, CARRIES_DIR);
-    for (const name of await orMissing(readdir(root), [])) if (idOf("ses").safeParse(name).success) await removeCarryContainer(deps, name);
+    for (const name of await orMissing(readdir(root), [])) if (idOf("ses").safeParse(name).success) await deps.work.sweep(name);
     await rm(root, { recursive: true, force: true });
   })().catch(() => undefined);
 
@@ -116,7 +118,7 @@ export function createCarryMaker(deps: CarryMakerDeps) {
     if (trusted.length === 0) return;
     const ident = { session_id, generation, created_at: new Date(deps.now()).toISOString() };
     await mkdir(out, { recursive: true, mode: 0o700 });
-    const sealed: SealedCarry = await sealCarry(deps, { facts: { ...ident, machine_id: deps.machineId }, recipients: trusted.map(({ public_key }) => public_key), out, signal });
+    const sealed = await deps.work.seal({ facts: { ...ident, machine_id: deps.machineId }, recipients: trusted.map(({ public_key }) => public_key), out, signal });
     // 送る前に残す。書けなければ送らず、一覧の無いまま移動済みにしない
     await deps.left.write(session_id, [...sealed.first.omitted, ...sealed.rest.omitted]);
     const sizeOf = (part: CarryPart) => ({ bytes: sealed[part].bytes, omitted: sealed[part].omitted.length });

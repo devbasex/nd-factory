@@ -15,6 +15,14 @@ const MB = 1024 * 1024;
 // 圧縮した後（暗号化の前）の大きさの上限（バイト）と、2 つの分を合わせたファイルの数の上限
 export const CARRY_LIMITS = { fileBytes: 50 * MB, partBytes: { first: 100 * MB, rest: 300 * MB }, files: 30_000 } as const;
 
+// 暗号文は、圧縮した中身より宛先と区切りごとの印の分だけ大きい。その分を上限に足す
+const CARRY_SEAL_BYTES = 1_000_000;
+/** 分ごとの、暗号文の大きさの上限（バイト） */
+export const CARRY_SEALED_BYTES_MAX: Readonly<Record<CarryPart, number>> = { first: CARRY_LIMITS.partBytes.first + CARRY_SEAL_BYTES, rest: CARRY_LIMITS.partBytes.rest + CARRY_SEAL_BYTES };
+
+// コピーを作れないか戻せない理由。invalid は、受け取ったコピーが壊れているか、決まりに合わない
+export const CARRY_REFUSALS = ["git", "records", "too_large", "invalid", "failed"] as const;
+
 // tar の中の名前。ファイルの中身は一覧の中の番号（0 から）で置き、パスを tar に書かない。展開する側は、一覧を確かめるまでどこにも置かない
 export const CARRY_MANIFEST_ENTRY = "manifest.json";
 export const carryFileEntry = (index: number): string => `files/${index}`;
@@ -95,14 +103,27 @@ export const carryOmitted = z.strictObject({
 });
 export type CarryOmitted = z.infer<typeof carryOmitted>;
 
+// コピー 1 つの事実。元の PC と、コピーを作ったときの世代。コピーの行と同じ値で、取り違えと、最初の分と後の分の食い違いを見分ける
+export const carryFacts = z.strictObject({ session_id: idOf("ses"), machine_id: idOf("mch"), generation: z.int().min(1), created_at: utcDateTime });
+export type CarryFacts = z.infer<typeof carryFacts>;
+
+// 作業場所へ戻した結果
+export const carryRestored = z.strictObject({
+  // 途中だった `ndf run`。continue は記録を読み戻したので続く、restart は読み戻せず始め直しが要る、none は記録を運んでいない
+  runs: z.enum(["continue", "restart", "none"]),
+  // 衝突の解消や rebase の途中だった worktree（`/work` からのパス）。途中の操作は引き継いでいない
+  interrupted: z.array(z.string()),
+  // 移した先に違う中身が既にあり、置かなかったファイルとリンクの数（後の分だけ）
+  kept: z.int().min(0),
+  // この分で引き継がなかったもの。名前に仕事の中身が出るので、ログにも API への要求にも出さない
+  omitted: z.array(carryOmitted),
+});
+export type CarryRestored = z.infer<typeof carryRestored>;
+
 const common = {
   // 形の版。知らない版のコピーは戻さない
   format: z.literal(1),
-  session_id: idOf("ses"),
-  // 元の PC と、コピーを作ったときの世代。コピーの行と同じ値で、取り違えと、最初の分と後の分の食い違いを見分ける
-  machine_id: idOf("mch"),
-  generation: z.int().min(1),
-  created_at: utcDateTime,
+  ...carryFacts.shape,
   files: z.array(carryFile).max(CARRY_LIMITS.files),
   links: z.array(carryLink).max(CARRY_LIMITS.files),
   // この分で引き継がないもの
