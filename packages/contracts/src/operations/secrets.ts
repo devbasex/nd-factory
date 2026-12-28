@@ -3,6 +3,8 @@ import { awsSso, awsSsoChange, ssoRegion } from "../aws-sso.ts";
 import { cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
+import { FEATURE_DISABLED } from "../feature-flags.ts";
+import { accountGroupRef, heldAccountGroupRef } from "../rows/account-groups.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { SESSION_SECRETS_MAX, sessionContainerState } from "../rows/local.ts";
 import { SECRET_PROJECTS_MAX, SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretHolderId, secretKind, secretName, secretToolId } from "../rows/secrets.ts";
@@ -39,6 +41,8 @@ const secretItem = z.strictObject({
   value_updated_at: at.nullable(),
   // AWS の開始 URL とリージョンの 2 つで登録したものの、SSO のリージョン。ほかは null。開始 URL は返さない
   sso_region: ssoRegion.nullable(),
+  // 入っているアカウントグループ。default は初めのもの、any は「どのグループでも使う」。本人の置き場でなければ null
+  account_group: heldAccountGroupRef.nullable(),
   updated_by: idOf("usr"),
   updated_at: at,
   version,
@@ -57,6 +61,7 @@ const secret = (n: number, over: Partial<SecretItem>): SecretItem => ({
   tool: null,
   value_updated_at: null,
   sso_region: null,
+  account_group: null,
   updated_by: `usr_${uuid(1)}`,
   updated_at: "2026-01-01T00:00:00.000Z",
   version: 1,
@@ -76,9 +81,13 @@ const changedValue = z.union([value, awsSsoChange]);
 const create = { name: secretName, kind: secretKind, delivery: secretDelivery, description: secretDescription.optional(), tool: registeredToolId.optional() };
 const projects = { project_ids: z.array(idOf("prj")).max(SECRET_PROJECTS_MAX) };
 
+// 入れるアカウントグループ（docs/nd-factory/work-teams.md の「保存する形と操作」）。利用者の置き場だけが受ける。登録で省けるのは、アカウントグループが 1 つの人と、
+// ミッションのセッションの AI（そのセッションのものに入る）。変更で省くと、今のまま
+const group = { account_group: heldAccountGroupRef.optional() };
+
 // 値を省けるのは置き場がプロジェクトのときだけ。要る名前を知らせるための、値の無いシークレットになる
 const CREATE_FIELDS = z.discriminatedUnion("holder", [
-  z.strictObject({ ...USER, ...create, ...projects, value: newValue }),
+  z.strictObject({ ...USER, ...create, ...projects, ...group, value: newValue }),
   z.strictObject({ ...PROJECT, ...create, value: newValue.optional() }),
   z.strictObject({ ...TEAM, ...create, ...projects, value: newValue }),
 ]);
@@ -88,16 +97,21 @@ const CREATE_FIELDS = z.discriminatedUnion("holder", [
 const update = { kind: secretKind.optional(), delivery: secretDelivery.optional(), description: secretDescription.nullable().optional(), value: changedValue.optional() };
 const updateProjects = { project_ids: projects.project_ids.optional() };
 const UPDATE_FIELDS = z.discriminatedUnion("holder", [
-  z.strictObject({ ...USER, ...update, ...updateProjects }),
+  z.strictObject({ ...USER, ...update, ...updateProjects, ...group }),
   z.strictObject({ ...PROJECT, ...update }),
   z.strictObject({ ...TEAM, ...update, ...updateProjects }),
 ]);
 
 const TARGET_FIELDS = z.discriminatedUnion("holder", [z.strictObject(USER), z.strictObject(PROJECT), z.strictObject(TEAM)]);
 
-const AUDITED = { auditKeys: ["secret_id", "project_id", "team_id"] };
+// 一覧は、アカウントグループ 1 つに絞れる
+const LIST_FIELDS = z.discriminatedUnion("holder", [z.strictObject({ ...USER, ...group }), z.strictObject(PROJECT), z.strictObject(TEAM)]);
+
+const AUDITED = { auditKeys: ["secret_id", "project_id", "team_id", "account_group"] };
 
 const WRITE_REASONS = [
+  // アカウントグループを指したのに、トグル account_groups が Off
+  FEATURE_DISABLED,
   { code: "value_too_long", status: 400, when: "always" },
   // 長く使えるクラウドのキー
   { code: "cloud_key_not_allowed", status: 400, when: "always" },
@@ -142,7 +156,7 @@ const givenSecretItem = z.strictObject({ secret_id: idOf("sec"), name: secretNam
 
 export const SECRET_OPERATIONS = [
   read("secrets.list", ["F44"], {
-    item: itemWith(TARGET_FIELDS, pageItem),
+    item: itemWith(LIST_FIELDS, pageItem),
     result: okList(secretItem),
     rowId: "secret_id",
     examples: { normal: [list(SECRETS)], edge: [list([secret(3, { holder_id: PROJECT_A, project_ids: null, has_value: false })])] },
@@ -153,7 +167,7 @@ export const SECRET_OPERATIONS = [
     sameTarget: "item",
     secretFields: ["value"],
     result: okItem(secretItem),
-    reasons: [{ code: "name_taken", status: 409, when: "always" }, { code: "name_not_allowed", status: 400, when: "always" }, { code: "description_required", status: 400, when: "always" }, ...WRITE_REASONS],
+    reasons: [{ code: "name_taken", status: 409, when: "always" }, { code: "name_not_allowed", status: 400, when: "always" }, { code: "description_required", status: 400, when: "always" }, { code: "account_group_required", status: 400, when: "always" }, ...WRITE_REASONS],
     examples: { normal: [one(secret(4, { name: "ACME_API_KEY" }))], edge: [] },
   }),
   human("secrets.update", ["F44"], "secrets.list", { ...AUDITED, secretInput: true }, {
@@ -161,7 +175,7 @@ export const SECRET_OPERATIONS = [
     item: itemWith(UPDATE_FIELDS, { secret_id: idOf("sec"), version }),
     sameTarget: ["secret_id"],
     result: okItem(secretItem),
-    reasons: [{ code: "value_required", status: 400, when: "always" }, ...WRITE_REASONS],
+    reasons: [{ code: "value_required", status: 400, when: "always" }, { code: "name_taken", status: 409, when: "always" }, ...WRITE_REASONS],
     examples: { normal: [one({ ...SECRETS[0]!, delivery: "ask", version: 2 })], edge: [] },
   }),
   human("secrets.delete", ["F44"], "secrets.list", AUDITED, {
@@ -170,8 +184,9 @@ export const SECRET_OPERATIONS = [
     result: okItem(z.strictObject({ secret_id: idOf("sec") })),
     examples: { normal: [one({ secret_id: SECRETS[0]!.secret_id })], edge: [] },
   }),
+  // account_group は、始めるときに選ぶアカウントグループ。省くと、2 つ以上の人には「どのグループでも使う」ものだけを返す
   read("session_secrets.list", ["F44"], {
-    item: z.strictObject({ project_id: idOf("prj"), repository: githubRepo }),
+    item: z.strictObject({ project_id: idOf("prj"), repository: githubRepo, account_group: accountGroupRef.optional() }),
     result: okList(sessionSecretItem),
     rowId: "secret_id",
     examples: {

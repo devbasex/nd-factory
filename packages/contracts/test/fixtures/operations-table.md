@@ -183,6 +183,10 @@
 | `session_secrets.give` | `/v1/session_secrets/give` | F44 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_clouds.list` | `/v1/session_clouds/list` | F44 | ツール | — | 読む（read） |
 | `given_secrets.list` | `/v1/given_secrets/list` | F44 | ツール | — | 読む（read） |
+| `account_groups.list` | `/v1/account_groups/list` | F44 | ツール | — | 読む（read） |
+| `account_groups.create` | `/v1/account_groups/create` | F44 | 依頼と材料の読み出しだけ（`account_groups.list`） | `human_only` | 書く |
+| `account_groups.update` | `/v1/account_groups/update` | F44 | 依頼と材料の読み出しだけ（`account_groups.list`） | `human_only` | 書く |
+| `account_groups.delete` | `/v1/account_groups/delete` | F44 | 依頼と材料の読み出しだけ（`account_groups.list`） | `human_only` | 書く |
 | `secret_scans.list` | `/v1/secret_scans/list` | F44 | ツール | — | 読む（read） |
 | `secret_scans.create` | `/v1/secret_scans/create` | F44 | 依頼と材料の読み出しだけ（`secret_scans.list`） | `human_only` | 書く |
 | `secret_transfers.list` | `/v1/secret_transfers/list` | F44 | ツール | — | 読む（read） |
@@ -249,6 +253,9 @@
 | `session_terminals.open` | 閉じる | `/sessions` |
 | `session_terminals.close` | 閉じる | `/sessions` |
 | `local_inputs.create` | 要素ごと | `/m/{machine_id}/c/{container_id}/sessions/{session_id}` |
+| `account_groups.create` | 閉じる | `/me?item=secrets` |
+| `account_groups.update` | 閉じる | `/me?item=secrets` |
+| `account_groups.delete` | 閉じる | `/me?item=secrets` |
 | `saas_developer_modes.update` | 閉じる | `/admin?item=developer` |
 | `browser_connections.choose` | 閉じる | `/m/{machine_id}/c/{session_id}/sessions/{session_id}` |
 | `acceptance_tests.start` | 閉じる | `/m/{machine_id}/c/{session_id}/sessions/{session_id}` |
@@ -372,6 +379,7 @@
 | F40 の開発コンテナの会話の表示（`dev_containers.update`） | #793 |
 | F39 の ndf設定（`ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create`・`sub_patrols.*`）と、読み取りを受け、変更を受け渡す 3 つのルート（`/v1/machine/ndf_setting_reports/create`・`/v1/machine/ndf_settings/list`・`/v1/machine/ndf_setting_results/create`） | #752 |
 | F44 のシークレット（`secrets.*`・`session_secrets.*`・`session_clouds.*`・`given_secrets.*`）と、セッションへ渡すルート `/v1/machine/session_secrets/list` | #754 |
+| F44 のアカウントグループ（`account_groups.*`） | #3253 |
 | F44 の PC の認証情報の候補を探す（`secret_scans.*`）と転送の確定（`secret_transfers.*`）と、探す依頼を受け渡し候補を受ける 2 つのルート（`/v1/machine/secret_scans/list`・`/v1/machine/secret_scans/update`）と、確定を渡し値を受ける 2 つのルート（`/v1/machine/secret_transfers/list`・`/v1/machine/secret_transfers/deliver`）と、相談しながら送る転送の案を受けるルート（`/v1/machine/secret_transfer_plans/create`） | #1505 |
 | F44 のシークレットの接続の確認（`secret_checks.*`）と、依頼を渡し結果を受ける 2 つのルート（`/v1/machine/secret_checks/list`・`/v1/machine/secret_checks/update`） | #2186 |
 | F43 の設定の案（`setting_plans.*`）と、案を受けるルート `/v1/machine/setting_plans/create` | #1598 |

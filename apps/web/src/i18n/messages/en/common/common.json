@@ -126,7 +126,8 @@
     "problem_report": "Report a problem you find in the web app to your own session, with the state of the app attached",
     "guide_safety_check": "When the safety check stops an approach, show the reason and other approaches to choose from in a card",
     "guide_beginner_mode": "Let people choose beginner mode (in progress)",
-    "self_diagnosis": "Read the nd runtime logs and status of your PC from inside your session"
+    "self_diagnosis": "Read the nd runtime logs and status of your PC from inside your session",
+    "account_groups": "Add account groups and choose which group a secret belongs to"
   },
   "role": {
     "organizer": "Organizer",
