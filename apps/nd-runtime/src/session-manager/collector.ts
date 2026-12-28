@@ -1,6 +1,6 @@
 import { RELAY_ROOT } from "../collect.ts";
 import { COLLECTOR_IMAGE } from "../session-image.ts";
-import { FORMER_COLLECTOR_IMAGE, LONG_MS, RELAY_VOLUME, SessionFailure, textOf, volume } from "../session-containers.ts";
+import { exitCodeOf, FORMER_COLLECTOR_IMAGE, LONG_MS, RELAY_VOLUME, SessionFailure, textOf, volume } from "../session-containers.ts";
 import { type ManagerDeps, missing, type SessionHost } from "./host.ts";
 
 // 会話ログの収集コンテナ（docs/operations/nd-runtime-setup.md）
@@ -33,7 +33,8 @@ export function createCollector(deps: ManagerDeps, { run, must, launch, pullLate
     const state = await run(["container", "inspect", "--format", "{{.Config.Image}}", deps.collectorName]);
     const from = state.stdout.trim();
     if (state.code !== 0 || (from !== COLLECTOR_IMAGE && from !== FORMER_COLLECTOR_IMAGE)) return;
-    if ((await run(["rm", "--force", deps.collectorName])).code !== 0) deps.onProblem("collector_not_removed");
+    const removed = await run(["rm", "--force", deps.collectorName]);
+    if (removed.code !== 0) deps.onProblem("collector_not_removed", exitCodeOf(removed));
   };
 
   const keepCollector = async (): Promise<void> => {
@@ -43,10 +44,14 @@ export function createCollector(deps: ManagerDeps, { run, must, launch, pullLate
     // 無い・読めない答えでは何もしない（最初のセッションが作る）
     if (state.code !== 0 || (running !== "true" && running !== "false")) return;
     // 前の版が付けた `unless-stopped` を外す。予備タンクを確かめる前に、Docker と一緒に起きないようにする
-    if (policy !== undefined && policy !== "" && policy !== "no" && (await run(["update", "--restart", "no", name])).code !== 0) deps.onProblem("collector_restart_not_updated");
+    if (policy !== undefined && policy !== "" && policy !== "no") {
+      const updated = await run(["update", "--restart", "no", name]);
+      if (updated.code !== 0) deps.onProblem("collector_restart_not_updated", exitCodeOf(updated));
+    }
     // 利用者が PC を休ませている間は起こさない（pc-stop.md の「自動では動き出さない」）
     if (running === "true" || (await deps.machineStopped?.()) === true) return;
-    if ((await run(["start", name])).code !== 0) deps.onProblem("collector_not_started");
+    const started = await run(["start", name]);
+    if (started.code !== 0) deps.onProblem("collector_not_started", exitCodeOf(started));
   };
 
   return {
@@ -55,7 +60,7 @@ export function createCollector(deps: ManagerDeps, { run, must, launch, pullLate
       await keepCollector().catch(() => undefined);
     },
     restoreCollector: async (): Promise<void> => {
-      await ensureCollector().catch(() => deps.onProblem("collector_not_restored"));
+      await ensureCollector().catch((error: unknown) => deps.onProblem("collector_not_restored", exitCodeOf(error)));
     },
     removeCollector: async (): Promise<void> => {
       await removeCollector().catch(() => undefined);

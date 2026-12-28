@@ -74,7 +74,7 @@ sequenceDiagram
 | --- | --- | --- |
 | ハートビートの実際の状態（`docker ps` の `{{.State}}`） | `paused` として載せる。停止中とは分ける | `running` に戻る |
 | `docker inspect` の `State.Running` で動いているかを見る所（`inspectContainer`） | `State.Paused` も読み、`running && !paused` だけを動いているとみる。Docker の `State.Running` は、凍っている間も真のままである | — |
-| hook と手順の入れ替え（`refreshHooks`）・バトラー（`keepButlers`）・共有文書の置き場（`placeDocuments`）・設定の写し（`placeSessionProjects`）・短いセッション ID の一覧・同時実行の上限 | 打たない。覚えた印（入れ替え済み・待機・置いた値）を消さない | 変わっていれば、次のハートビートで置き直す |
+| hook と手順の入れ替え（`refreshHooks`）・バトラー（`keepButlers`）・共有文書の置き場（`placeDocuments`）・設定の写し（`placeSessionProjects`）・短いセッション ID の一覧・[プラグイン](plugins.md#1-つを置くまで)・同時実行の上限 | 打たない。覚えた印（入れ替え済み・待機・置いた値）を消さない | 変わっていれば、次のハートビートで置き直す |
 | ディスクの片付け（`storage-cleanup.ts`・`storage-asks.ts`） | 対象にしない。セッションのコンテナとサイドカーへ `exec` を打つたびに `State.Paused` を読み、どちらかが凍っていれば打たない。凍ったサイドカーは止まったものとも読まず、そのデータのボリュームをマウントする一時のサイドカーを起こさない（[読み方と時機](detail/storage-cleanup.md#一時停止中のセッションを触らない)） | 次の片付けの回から、また対象にする |
 | キュー・承認待ち・止まった実行の読み取り | 打たない。最後に読めた値をそのまま出し、フロントは「止めた時点の値」と添える | 次の読み取りで今の値になる |
 | クラウドの 1 時間の証明 | 渡さない | 戻した直後に取り直して渡す。期限の切れた証明を使う時間を短くする |

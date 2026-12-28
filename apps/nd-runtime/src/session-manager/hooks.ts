@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { receiveFile } from "../command.ts";
+import type { CommandResult } from "../command.ts";
 import { HOME, IMAGE_RUNTIME, type SessionManager, sessionNames, SHORT_MS } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { ContainerFiles } from "./container-files.ts";
@@ -20,10 +21,11 @@ export function createHooks(deps: ManagerDeps, { run, patrolFailed }: SessionHos
 
   const refreshHook = async (sessionId: string): Promise<void> => {
     refreshed.set(sessionId, null);
+    let result: CommandResult | undefined;
     try {
       const runtime = await readFile(deps.bundlePath);
       const { container } = sessionNames(sessionId, machineId);
-      const result = await docker(["exec", "--interactive", container, "sh", "-c", REPLACE_HOOK, "sh", HOOK_RUNTIME, String(runtime.length)], { input: runtime.toString("utf8"), timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) });
+      result = await docker(["exec", "--interactive", container, "sh", "-c", REPLACE_HOOK, "sh", HOOK_RUNTIME, String(runtime.length)], { input: runtime.toString("utf8"), timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) });
       if (result.code === 0) {
         settleHook(sessionId, createHash("sha256").update(runtime).digest("hex"));
         return;
@@ -32,7 +34,7 @@ export function createHooks(deps: ManagerDeps, { run, patrolFailed }: SessionHos
       // 下で、次の機会に試し直す
     }
     refreshed.delete(sessionId);
-    await patrolFailed(sessionId, "session_hook_not_refreshed");
+    await patrolFailed(sessionId, "session_hook_not_refreshed", result);
   };
 
   /** 置いた写しの SHA-256 を覚える。待つ間にセッションが止まって印が消えていれば、消えたままにする */
@@ -53,7 +55,7 @@ export function createHooks(deps: ManagerDeps, { run, patrolFailed }: SessionHos
       settleHook(sessionId, placed);
       return;
     }
-    deps.onProblem("session_hook_broken");
+    deps.onProblem("session_hook_broken", { session_id: sessionId });
     await refreshHook(sessionId);
   };
 
@@ -61,9 +63,9 @@ export function createHooks(deps: ManagerDeps, { run, patrolFailed }: SessionHos
   const refreshRunning = async (sessionId: string): Promise<void> => {
     await refreshHook(sessionId);
     const done = await replaceScript(sessionId);
-    if (done) return;
+    if (done?.code === 0) return;
     refreshed.delete(sessionId);
-    await patrolFailed(sessionId, "session_guide_not_refreshed");
+    await patrolFailed(sessionId, "session_guide_not_refreshed", done);
   };
 
   const refreshHooks: SessionManager["refreshHooks"] = (sessions) => {

@@ -1,4 +1,4 @@
-import { LONG_MS, SCRIPT, type SessionManager, sessionNames } from "../session-containers.ts";
+import { exitCodeOf, LONG_MS, SCRIPT, type SessionManager, sessionNames } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { InstructionQueue } from "./queue.ts";
 import type { ContainerFiles } from "./container-files.ts";
@@ -16,16 +16,17 @@ export function createPlacedProjects(deps: ManagerDeps, { run, isPaused, patrolF
   /** 写しを置く。`sync` なら、置いた後に session.sh の `project` で、増えたサブリポジトリの取得と計画へ加えることを済ませる。置けたら真 */
   const placeProject = async (sessionId: string, text: string, sync: boolean): Promise<boolean> => {
     placedProjects.set(sessionId, text);
-    if (!(await placeFile(sessionId, "project", text))) {
+    const placed = await placeFile(sessionId, "project", text);
+    if (placed?.code !== 0) {
       // 待つ間に新しい写しを置き始めていれば、その結果に任せる
       if (placedProjects.get(sessionId) === text) placedProjects.delete(sessionId);
-      await patrolFailed(sessionId, "session_project_not_placed");
+      await patrolFailed(sessionId, "session_project_not_placed", placed);
       return false;
     }
     if (!sync || text === "") return true;
     const synced = await run(["exec", sessionNames(sessionId, machineId).container, ...SCRIPT, "project"], LONG_MS).catch(() => null);
     if (synced?.code === 0 || signal?.aborted === true) return true;
-    if (!(await isPaused(sessionId))) deps.onProblem("session_project_not_synced");
+    if (!(await isPaused(sessionId))) deps.onProblem("session_project_not_synced", { session_id: sessionId, ...exitCodeOf(synced) });
     // 途中で一時停止した。戻した後に、置くところから試し直す
     else if (placedProjects.get(sessionId) === text) placedProjects.delete(sessionId);
     return true;

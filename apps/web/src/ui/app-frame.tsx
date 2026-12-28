@@ -5,7 +5,7 @@ import { useMedia } from "../screens/documents/media.ts";
 import { FileSearchContext } from "../screens/frame/file-search.ts";
 import { OpenTerminalContext } from "../screens/frame/open-terminal.ts";
 import { createPanelDock, PanelDockContext } from "../screens/frame/panel-dock.ts";
-import { usePanelHosts } from "../screens/frame/panel-hosts.tsx";
+import { TerminalHostContext, usePanelHosts } from "../screens/frame/panel-hosts.tsx";
 import { chatBodies, type FrameSessions } from "./frame/frame-chat.tsx";
 import { FrameDetailTabs, useTabStates } from "./frame/frame-detail-tabs.tsx";
 import { documentBodies, type FrameDocuments } from "./frame/frame-documents.tsx";
@@ -116,7 +116,7 @@ export function AppFrame(props: AppFrameProps) {
               {/* 知らせの帯は、URL が指すパネルの本文の上に出す。同じペインの選んでいないタブは文書から外れるので、隠れたパネルに出すと見えない */}
               {paneled || !routedFocused ? (
                 <FramePage host={hosts.page} owner={!routedFocused} drawn={pageDrawn} banner={banner}>
-                  {children}
+                  <TerminalHostContext value={{ hostOf: hosts.dock, onShown: (id) => tabs.onShown(id, true) }}>{children}</TerminalHostContext>
                 </FramePage>
               ) : null}
               {tabbed ? (
@@ -125,10 +125,11 @@ export function AppFrame(props: AppFrameProps) {
                   <FrameFileTabs hosts={hosts} places={places} rows={files.rows} labels={files.labels} shown={tabs.shown} sessions={sessions} alone={alone} banner={banner} />
                 </>
               ) : null}
-              <FrameTerminals hosts={hosts} shown={tabs.shown} sessions={sessions} />
               <FrameRoutedTabs hosts={hosts} routed={routed} paneled={paneled} shown={routedShown} banner={banner} />
             </>
           ) : null}
+          {/* 狭い幅で開いた端末を、初めて広げてパネルの配置を読み込む間も作り直さない。見えたことの無いタブは描かないので、drawn を待たない */}
+          <FrameTerminals hosts={hosts} shown={tabs.shown} sessions={sessions} />
         </>
       }
       {bar === null ? null : <footer className="nd-bar">{bar}</footer>}

@@ -35,7 +35,7 @@ describe("組み立てのビルドキャッシュの片付け（#2042）", () =>
       { own: true, from: "10:00:00", to: "10:10:00" },
       { from: "11:00:00", to: "11:02:00" },
     ]);
-    expect(await dropOwnBuildCache(fake.docker)).toBe(true);
+    expect(await dropOwnBuildCache(fake.docker)).toBeNull();
     expect(fake.left()).toEqual(["before", "users"]);
   });
 
@@ -44,19 +44,19 @@ describe("組み立てのビルドキャッシュの片付け（#2042）", () =>
       { own: true, from: "10:00:00", to: "10:10:00" },
       { from: "10:04:00", to: "10:06:00" },
     ]);
-    expect(await dropOwnBuildCache(fake.docker)).toBe(true);
+    expect(await dropOwnBuildCache(fake.docker)).toBeNull();
     expect(fake.left()).toEqual(["either"]);
   });
 
   it("利用者の組み立てがまだ動いていれば、始まってからの記録はすべて残す", async () => {
     const fake = fakeBuildx({ mine: "10:01:00", either: "10:05:00" }, [{ own: true, from: "10:00:00", to: "10:10:00" }, { from: "10:04:00" }]);
-    expect(await dropOwnBuildCache(fake.docker)).toBe(true);
+    expect(await dropOwnBuildCache(fake.docker)).toBeNull();
     expect(fake.left()).toEqual(["either"]);
   });
 
-  it.each(["history ls", "history inspect"])("履歴を読めなければ（%s）、何も消さずに偽を返す", async (command) => {
+  it.each(["history ls", "history inspect"])("履歴を読めなければ（%s）、何も消さずに、失敗したコマンドの終了コードを返す", async (command) => {
     const fake = fakeBuildx({ mine: "10:01:00" }, [{ own: true, from: "10:00:00", to: "10:10:00" }], (args) => args.join(" ").includes(command));
-    expect(await dropOwnBuildCache(fake.docker)).toBe(false);
+    expect(await dropOwnBuildCache(fake.docker)).toEqual({ exit_code: 1 });
     expect(fake.left()).toEqual(["mine"]);
   });
 });

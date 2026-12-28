@@ -1,6 +1,6 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import type { SessionProblemCode, SessionStep } from "@nd-factory/contracts/rows/local";
-import { SCRIPT, SessionFailure, type SessionManager, sessionNames, START_MS, Superseded } from "../session-containers.ts";
+import { type LoggedInstruction, SCRIPT, SessionFailure, type SessionManager, sessionNames, START_MS, Superseded } from "../session-containers.ts";
 import { type ManagerDeps, script, type SessionHost } from "./host.ts";
 import type { InstructionQueue, Step } from "./queue.ts";
 import type { ContainerFiles } from "./container-files.ts";
@@ -29,8 +29,11 @@ const firstStepOf = (kind: SessionInstruction["kind"]): SessionStep => {
   return kind === "pause" || kind === "unpause" ? "container" : kind;
 };
 
+/** 失敗をログに残す指示か。始める指示は onStartTrouble が残し、引き渡しの出力は会話の中身を含みうるので残さない */
+const isLogged = (kind: SessionInstruction["kind"]): kind is LoggedInstruction => kind === "stop" || kind === "delete" || kind === "run";
+
 /** 指示の処理 */
-export function createInstructions(deps: ManagerDeps, { run, inspectContainer }: SessionHost, queue: InstructionQueue, { replaceScript }: ContainerFiles, { masked }: SecretPlacer, actions: InstructionActions) {
+export function createInstructions(deps: ManagerDeps, { run, inspectContainer }: SessionHost, queue: InstructionQueue, { replaceScript }: ContainerFiles, { masked, maskOf }: SecretPlacer, actions: InstructionActions) {
   const { machineId, signal } = deps;
   const { report } = queue;
   const { start } = actions.start;
@@ -65,11 +68,23 @@ export function createInstructions(deps: ManagerDeps, { run, inspectContainer }:
     if ((kind === "start" || kind === "run") && (await deps.machineStopped?.()) === true) throw new SessionFailure("machine_stopped", "");
   };
 
+  /**
+   * 出力から、渡した値を伏せられるか。nd ランタイムを起こし直した後は、渡した値をコンテナの置き場から読み直す。
+   * 読み直せなくても、止まったコンテナには置き場が無いので、止める・削除の出力（Docker の答え）に値は出ない。続きを流す出力は、中の手順のものなので認めない
+   */
+  const isMaskable = async ({ kind, session_id }: SessionInstruction): Promise<boolean> => {
+    if ((await maskOf(session_id)) !== null) return true;
+    return kind !== "run" && (await inspectContainer(sessionNames(session_id, machineId).container, session_id).then((found) => found?.running !== true, () => false));
+  };
+
   /** 段階 `at` での失敗を知らせる。手順が落ちたときの出力には、渡した値が出ることがあるので、伏せてから載せる */
-  const reportFailure = (i: SessionInstruction, at: SessionStep, error: unknown): void => {
-    if (!(error instanceof SessionFailure)) deps.onProblem("session_error");
+  const reportFailure = async (i: SessionInstruction, at: SessionStep, error: unknown): Promise<void> => {
+    if (!(error instanceof SessionFailure)) deps.onProblem("session_error", { session_id: i.session_id });
+    const showable = !isLogged(i.kind) || !(error instanceof SessionFailure) || error.text === "" || (await isMaskable(i));
     const problem = error instanceof SessionFailure ? { code: error.code, text: masked(i.session_id, error.text) } : { code: UNEXPECTED[i.kind], text: "" };
-    if (i.kind === "start") deps.onStartTrouble?.(i.session_id, { step: at, problem: problem.code, text: problem.text, relaunched: false });
+    const trouble = { step: at, problem: problem.code, text: showable ? problem.text : "", relaunched: false };
+    if (i.kind === "start") deps.onStartTrouble?.(i.session_id, trouble);
+    else if (isLogged(i.kind)) deps.onInstructionFailed?.(i.session_id, { instruction: i.kind, ...trouble });
     report({ session_id: i.session_id, generation: i.generation, kind: "failed", step: at, problem });
   };
 
@@ -86,7 +101,7 @@ export function createInstructions(deps: ManagerDeps, { run, inspectContainer }:
     } catch (error) {
       if (i.carry === true) await deps.carryIn?.release(i.session_id);
       if (error instanceof Superseded || signal?.aborted === true) return;
-      reportFailure(i, at, error);
+      await reportFailure(i, at, error);
     }
   };
 

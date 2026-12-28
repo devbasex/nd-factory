@@ -81,7 +81,7 @@ describe("共有文書の置き場（#862）", () => {
   const RUNNING = [{ session_id: SES, state: "running" as const }];
   const PLACE_FILE = "/opt/nd-session/nd-doc.json";
   /** 置く仕事を頼んだ中身を残す。`answer` が置けたかを答える */
-  const placing = (answer: () => boolean = () => true) => {
+  const placing = (answer: () => number | null = () => 0) => {
     const placed: unknown[] = [];
     const jobs = {
       place_documents: async ({ place: given }: { place: unknown }) => {
@@ -106,7 +106,7 @@ describe("共有文書の置き場（#862）", () => {
   it("置けなければ記録に残し、次に試し直す。始め直したコンテナにも置き直す", async () => {
     const problems: string[] = [];
     let fail = true;
-    const { placed, jobs } = placing(() => !fail);
+    const { placed, jobs } = placing(() => (fail ? 23 : 0));
     const m = manager(fakeDocker(), { jobs, onProblem: (reason: string) => problems.push(reason) });
     const given = [{ session_id: SES, place: place("acme/shared") }];
     m.placeDocuments(given, RUNNING);

@@ -1,7 +1,7 @@
 import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { readDockerMemory } from "../concurrency.ts";
 import { SIDECAR_DOCKER_CONFIG_VERSION, SIDECAR_IMAGE } from "../session-image.ts";
-import { LABEL, missionBranchOf, SessionFailure, sessionNames, sidecarMemory, textOf } from "../session-containers.ts";
+import { exitCodeOf, LABEL, missionBranchOf, SessionFailure, sessionNames, sidecarMemory, textOf } from "../session-containers.ts";
 import { lacksDefaultIds } from "../sidecar-ids.ts";
 import { commandResult, type ManagerDeps, type Names, type SessionHost } from "./host.ts";
 import type { SecretPlacer } from "./secrets.ts";
@@ -26,7 +26,7 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }:
   const shareWork = async (sessionId: string, narrow: boolean): Promise<void> => {
     const shared = await operate({ name: "one_off_run", task: { kind: "share_work", session_id: sessionId, narrow_ids: narrow } });
     // ACL の無いファイルシステムなど。中の 0 番の利用者では今までどおり書けるので、続ける
-    if (shared.code !== 0) deps.onProblem("session_work_not_shared");
+    if (shared.code !== 0) deps.onProblem("session_work_not_shared", { session_id: sessionId, ...exitCodeOf(shared) });
   };
 
   /** 今あるサイドカーのメモリの上限を、作り直さずに合わせる。Docker が使えるメモリを読めなければ変えない（上げた上限を、動いている間に 4 GB へ戻さない） */
@@ -35,7 +35,7 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }:
     if (dockerMemory === null) return;
     const fitted = current === sidecarMemory(dockerMemory) || (await ask(commandResult.nullable(), { name: "sidecar_memory_fit", session_id: sessionId }))?.code;
     if (fitted === true || fitted === 0) memoryFitted.add(sessionId);
-    else if (fitted !== undefined) await patrolFailed(sessionId, "session_sidecar_memory_not_updated");
+    else if (fitted !== undefined) await patrolFailed(sessionId, "session_sidecar_memory_not_updated", { code: fitted });
   };
 
   const countMemoryKills = async (sidecar: string, sessionId: string): Promise<void> => {
@@ -59,7 +59,8 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }:
   };
 
   const ensureSidecar = async (names: Names, sessionId: string, narrow: boolean): Promise<void> => {
-    if ((await operate({ name: "sidecar_image_pull" })).code !== 0) deps.onProblem("session_sidecar_image_not_pulled");
+    const pulled = await operate({ name: "sidecar_image_pull" });
+    if (pulled.code !== 0) deps.onProblem("session_sidecar_image_not_pulled", { session_id: sessionId, ...exitCodeOf(pulled) });
     const latest = await imageId(SIDECAR_IMAGE);
     let found = await inspectContainer(names.sidecar, sessionId);
     // 止まっているサイドカーが前のイメージか、ビルドキャッシュの上限の設定の前に作ったものなら、作り直す。中で取ったイメージは別のボリューム（names.images）にあるので残る
@@ -77,9 +78,11 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }:
       // 強制終了の数は、起動のたびに 0 から始まる
       memoryKills.set(sessionId, 0);
     }
-    for (let tries = 0; (await run(["exec", names.container, "docker", "version"])).code !== 0; tries += 1) {
+    for (let tries = 0; ; tries += 1) {
+      const answered = await run(["exec", names.container, "docker", "version"]);
+      if (answered.code === 0) return;
       // 起動に失敗して終わったサイドカーは、待っても応えない
-      if (tries >= SIDECAR_TRIES || (await inspectContainer(names.sidecar, sessionId))?.running !== true) throw new SessionFailure("container_failed", textOf(await run(["logs", "--tail", "20", names.sidecar])));
+      if (tries >= SIDECAR_TRIES || (await inspectContainer(names.sidecar, sessionId))?.running !== true) throw new SessionFailure("container_failed", textOf(await run(["logs", "--tail", "20", names.sidecar])), answered.code);
       await wait(1_000);
     }
   };
@@ -96,7 +99,7 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }:
       return undefined;
     } catch (error) {
       if (missionBranchOf(i) === null || !(error instanceof SessionFailure) || error.code !== "container_failed") throw error;
-      deps.onProblem("session_sidecar_not_started");
+      deps.onProblem("session_sidecar_not_started", { session_id: i.session_id, ...exitCodeOf(error) });
       // 応えないサイドカーを残さない。次に始めるときに作り直す
       await operate({ name: "session_part_remove", session_id: i.session_id, part: "sidecar" });
       return masked(i.session_id, error.text);
@@ -109,7 +112,7 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }:
     const result = await run(["ps", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=docker`, "--filter", "status=running", "--format", `{{.Label "${LABEL}.session"}}`]).catch(() => null);
     const sessions = result?.code === 0 ? result.stdout.split("\n").filter((line) => line !== "") : [];
     for (const sessionId of sessions) {
-      await checkSidecar(sessionId).catch(async () => await patrolFailed(sessionId, "session_sidecar_not_checked"));
+      await checkSidecar(sessionId).catch(async (error: unknown) => await patrolFailed(sessionId, "session_sidecar_not_checked", error));
     }
     checkingSidecars = false;
   };

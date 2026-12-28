@@ -16,10 +16,11 @@ export function createPlacedLists(deps: ManagerDeps, { patrolFailed }: SessionHo
 
   const placeDocument = async (sessionId: string, place: SessionJobParams<"place_documents">["place"], text: string): Promise<void> => {
     documentPlaces.set(sessionId, text);
-    if (await deps.jobs.place_documents({ session_id: sessionId, place })) return;
+    const code = await deps.jobs.place_documents({ session_id: sessionId, place });
+    if (code === 0) return;
     // 待つ間に新しい置き場を置き始めていれば、その結果に任せる
     if (documentPlaces.get(sessionId) === text) documentPlaces.delete(sessionId);
-    await patrolFailed(sessionId, "session_documents_not_placed");
+    await patrolFailed(sessionId, "session_documents_not_placed", { code });
   };
 
   // ---- 短いセッション ID の一覧 ----
@@ -27,10 +28,10 @@ export function createPlacedLists(deps: ManagerDeps, { patrolFailed }: SessionHo
   const placeNumbers = async (sessionId: string, text: string): Promise<void> => {
     numberLists.set(sessionId, text);
     const done = await placeFile(sessionId, "numbers", text);
-    if (done) return;
+    if (done?.code === 0) return;
     // 待つ間に新しい一覧を置き始めていれば、その結果に任せる
     if (numberLists.get(sessionId) === text) numberLists.delete(sessionId);
-    await patrolFailed(sessionId, "session_numbers_not_placed");
+    await patrolFailed(sessionId, "session_numbers_not_placed", done);
   };
 
   const placeDocuments: SessionManager["placeDocuments"] = (places, sessions) => {

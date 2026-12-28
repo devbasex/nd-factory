@@ -2,7 +2,7 @@ import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint"
 import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
 import { sessionSecretsGiven, type SessionValuesPlaced, sessionValuesPlaced } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { type Mask, maskOf, SECRETS_FILE, SECRETS_LOADER, type SessionValues, valuesIn } from "../session-secrets.ts";
-import { SessionFailure, type SessionManager, sessionNames, Superseded } from "../session-containers.ts";
+import { exitCodeOf, SessionFailure, type SessionManager, sessionNames, Superseded } from "../session-containers.ts";
 import { type ManagerDeps, type SessionHost } from "./host.ts";
 import type { InstructionQueue } from "./queue.ts";
 
@@ -44,7 +44,7 @@ export function createSecretPlacer(deps: ManagerDeps, { run, ask, isPaused }: Se
   const placeSecrets = async ({ session_id, generation, secrets }: SessionInstruction): Promise<void> => {
     const placed = await placeValue({ name: "session_secrets_place", session_id, generation, selected: secrets === true });
     if (signal?.aborted === true) throw new Superseded();
-    if (placed?.problem !== null) throw new SessionFailure("secrets_unavailable", placed?.text ?? "");
+    if (placed?.problem !== null) throw new SessionFailure("secrets_unavailable", placed?.text ?? "", placed?.exit_code);
   };
 
   /**
@@ -55,11 +55,11 @@ export function createSecretPlacer(deps: ManagerDeps, { run, ask, isPaused }: Se
   const giveSecretsTo = async (session: { readonly session_id: string; readonly generation: number }, revision: number): Promise<void> => {
     const given = await ask(sessionSecretsGiven, { name: "session_secrets_give", ...session, revision }).catch(() => null);
     const missing = given?.missing_clis ?? [];
-    if (missing.length > 0 && signal?.aborted !== true) deps.onProblem("session_cli_not_updated");
+    if (missing.length > 0 && signal?.aborted !== true) deps.onProblem("session_cli_not_updated", { session_id: session.session_id, ...exitCodeOf({ code: given?.cli_exit_code }) });
     if (given === null || given.problem !== null) {
       // 途中で一時停止した。戻した後に、同じ版を渡し直す
       if (await isPaused(session.session_id)) givingSecrets.delete(session.session_id);
-      else if (signal?.aborted !== true) deps.onProblem("session_secrets_not_given");
+      else if (signal?.aborted !== true) deps.onProblem("session_secrets_not_given", { session_id: session.session_id, ...exitCodeOf({ code: given?.exit_code }) });
       return;
     }
     report({ ...session, kind: "secrets_placed", revision: given.revision, ...(missing.length === 0 ? {} : { missing_clis: missing }) });

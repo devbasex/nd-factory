@@ -21,7 +21,7 @@ export function createJobs({ operate, readRelayFile }: SessionJobsDeps): AreaJob
   };
   return {
     read_handoffs: async ({ session_id }) => await readHandoffNote(readRelayFile, session_id),
-    place_documents: async ({ session_id, place }) => (await ask({ name: "session_documents_place", session_id, place }, commandDone))?.code === 0,
+    place_documents: async ({ session_id, place }) => (await ask({ name: "session_documents_place", session_id, place }, commandDone))?.code ?? null,
     read_consultation_diff: async ({ session_id }) => {
       const made = await ask({ name: "one_off_run", task: { kind: "consult_diff", session_id } }, commandDone);
       const diff = made?.code === 0 ? diffOf(made.stdout) : undefined;

@@ -162,7 +162,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     deliverSettings: async (sessionId, container) => await settingsDelivery.sync(sessionId, sessionSettingsReceiver(collector.docker, container, signal), await readPcSettings(io.env, io.home)),
     machineStopped: async () => await isMachineStopped(dir),
     onReport: () => waker.wake(),
-    onProblem: (reason) => log("session_container_problem", { reason }),
+    onProblem: (reason, facts) => log("session_container_problem", { reason, ...facts }),
     // プロジェクトのイメージに、どのコミットの Dockerfile を使うか（project-images.md の「守り」）
     onProjectDockerfile: (facts) => logger.info("session_project_dockerfile", facts),
     // 増えたときだけ呼ばれるので、間引かずに残す
@@ -170,6 +170,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     onTmpNotCleared: (session_id, left, kilobytes) => logger.warn("session_tmp_not_cleared", { session_id, left, kilobytes }),
     // text は、フロントの準備のページに出すものと同じ。Claude Code の端末の表示の中身は入らない（session.sh の `unstarted`）
     onStartTrouble: (session_id, trouble) => logger.warn("session_start_trouble", { session_id, ...trouble }),
+    onInstructionFailed: (session_id, trouble) => logger.warn("session_instruction_failed", { session_id, ...trouble }),
     startsStopped,
     beforeSidecar,
     releaseCarry: carries.release,

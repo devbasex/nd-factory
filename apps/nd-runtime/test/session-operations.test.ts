@@ -306,7 +306,7 @@ describe("シークレットと証明", () => {
 
   it("後から足した組は、要る CLI を入れてから置き、入れられなかった CLI と置いた版を返す", async () => {
     const { changes, run } = setup({}, (args) => (args.at(-1) === "aws" ? { code: 1, stdout: "", stderr: "" } : undefined));
-    expect(await run({ name: "session_secrets_give", ...received, revision: 2 })).toEqual({ problem: null, text: "", revision: 3, missing_clis: ["aws"] });
+    expect(await run({ name: "session_secrets_give", ...received, revision: 2 })).toEqual({ problem: null, text: "", revision: 3, missing_clis: ["aws"], cli_exit_code: 1 });
     expect(changes().map((args) => args.at(-1))).toEqual([String(Buffer.byteLength("clis")), "aws", "secrets"]);
   });
 });
@@ -358,9 +358,9 @@ describe("イメージ", () => {
   });
 });
 
-it("取り決めの版は 8 で、版 7 のコンテナの部分も受ける", () => {
-  expect(CHANNEL_PROTOCOL).toBe(8);
-  expect([6, 7, 8, 9].map((protocol) => acceptsProtocol(protocol))).toEqual([false, true, true, false]);
+it("取り決めの版は 9 で、版 8 のコンテナの部分も受ける", () => {
+  expect(CHANNEL_PROTOCOL).toBe(9);
+  expect([7, 8, 9, 10].map((protocol) => acceptsProtocol(protocol))).toEqual([false, true, true, false]);
 });
 
 describe("セッションの管理が操作を直に行う入口", () => {

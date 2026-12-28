@@ -1,6 +1,6 @@
 import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { PROJECT_DOCKERFILE_NONE } from "../project-image.ts";
-import { type Inspected, isThemeTalk, isUp, missionBranchOf } from "../session-containers.ts";
+import { exitCodeOf, type Inspected, isThemeTalk, isUp, missionBranchOf } from "../session-containers.ts";
 import type { ManagerDeps, Names, SessionHost } from "./host.ts";
 import type { ProjectChoice } from "./project-images.ts";
 import type { Stops } from "./stop.ts";
@@ -50,7 +50,7 @@ export function createContainers(deps: ManagerDeps, host: SessionHost, { halt }:
   const clearTmp = async (sessionId: string, container: string): Promise<void> => {
     const result = await run(["exec", container, "sh", "-c", CLEAR_TMP]).catch(() => null);
     const [left = Number.NaN, kilobytes = Number.NaN] = (result?.code === 0 ? result.stdout.trim().split(/\s+/) : []).map(Number);
-    if (!Number.isFinite(left) || !Number.isFinite(kilobytes)) deps.onProblem("session_tmp_not_cleared");
+    if (!Number.isFinite(left) || !Number.isFinite(kilobytes)) deps.onProblem("session_tmp_not_cleared", { session_id: sessionId, ...exitCodeOf(result) });
     else if (left > 0) deps.onTmpNotCleared?.(sessionId, left, kilobytes);
   };
 
