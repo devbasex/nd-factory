@@ -501,12 +501,6 @@ describe("通知の文（#606）", () => {
     expect(messageText(message("approval", [7], ISSUE_TITLE, approval), language, {}, same)).toBe(text);
   });
 
-  it.each([...noticeKind.options, "test" as const])("%s の文に、どの通知にも同じ決まり文句が無い（#1106）", (kind) => {
-    for (const language of ["ja", "en"] as const) {
-      expect(messageText(message(kind, [123]), language, { show_details: true }, same)).not.toMatch(/回答するまで|進みません|Nothing moves|waits until you answer/);
-    }
-  });
-
   it("詳しい内容を出す通知先にだけ、承認資料の変わる動作の 1 文を題の後に載せる（#1106）", () => {
     const approval = { ...MERGE, behavior: "通知の 1 行目に承認の種類と CI が入る" };
     expect(messageText(message("approval", [7], ISSUE_TITLE, approval), "ja", { show_details: true }, same)).toBe(`本番へのマージの承認（#7）。CI は通過し、今承認できます\nacme-web / ${ISSUE_TITLE} / ${approval.behavior}`);

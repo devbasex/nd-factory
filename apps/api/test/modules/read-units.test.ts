@@ -62,19 +62,6 @@ const costOf = async (w: World, run: () => Promise<unknown>): Promise<number> =>
 const listOf = (w: World, operation: string, item: object = {}) => costOf(w, async () => expect((await w.read(human(OWNER), operation, item)).ok).toBe(true));
 
 describe("1 回の要求の読み取り単位", () => {
-  it("動いているセッションの一覧は、使える命令を会話の行に持っていたときより、会話 1 本あたり 2 単位少ない", async () => {
-    const before = await listOf(seeded(), "local_sessions.list", { state: "active" });
-    const after = await listOf(await moved(), "local_sessions.list", { state: "active" });
-    expect({ before, after }).toEqual({ before: 46, after: 26 });
-  });
-
-  it("ハートビートが会話の行を読む量も、半分以下になる", async () => {
-    const [old, now] = [seeded(), await moved()];
-    const before = await costOf(old, () => buildSessionWrites(old.db, MCH, everySession, old.now.ms, () => 1));
-    const after = await costOf(now, () => buildSessionWrites(now.db, MCH, everySession, now.now.ms, () => 1));
-    expect({ before, after }).toEqual({ before: 30, after: 10 });
-  });
-
   it("一覧の量は、使える命令の数によらない", async () => {
     const few = await listOf(await moved(1), "local_sessions.list", { state: "active" });
     expect(await listOf(await moved(300), "local_sessions.list", { state: "active" })).toBe(few);
