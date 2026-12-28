@@ -128,8 +128,12 @@ describe("コネクタの中継の起点", () => {
     }
     expect(w.stored().state).toBe("reauth_required");
     expect(w.upstream.refreshes).toHaveLength(1);
-    expect(await listed(client)).toContain("notion__notion-search");
-    expect(w.calls().map((row) => (row["connector"] as { outcome: string }).outcome)).toEqual(["reauth_required", "reauth_required"]);
+    // いつもある 2 つの道具も残り、どちらからも「再認証が要る」とつなぎ直す場所が読める
+    expect(await listed(client)).toEqual(["connectors_list", "connectors_call", "notion__notion-search"]);
+    for (const call of [{ name: "connectors_list" }, { name: "connectors_call", arguments: { connector: "notion", tool: "notion-search" } }]) {
+      expect(textsOf(await client.callTool(call))).toContain(`needs to be reconnected. Ask the user to reconnect it at ${SETTINGS_URL}`);
+    }
+    expect(w.calls().map((row) => (row["connector"] as { outcome: string }).outcome)).toEqual(["reauth_required", "reauth_required", "reauth_required"]);
   });
 
   it("説明の変わった道具は、読み直して保存し、止める", async () => {

@@ -27,6 +27,8 @@ const required: readonly string[] = [
   API_ENV_NAMES.editorTable,
   API_ENV_NAMES.editorRelayUrl,
   API_ENV_NAMES.editorRelayEndpoint,
+  // コネクタの証明に添える中継の宛先（#2414）
+  API_ENV_NAMES.connectorRelayUrl,
   // 人の確定の段階。スタックは設定から決めてアプリの Node の関数の全部へ渡す
   API_ENV_NAMES.confirmationStage,
 ];

@@ -116,13 +116,14 @@ export const textsOf = (result: Awaited<ReturnType<Client["callTool"]>>): string
 
 export const AT = "2026-12-11T00:00:00.000Z";
 export const HOUR = 3_600_000;
+export const RELAY_FUNCTION_URL = "https://relay-fn.example.com/";
 export const CNN = `cnn_${uuid(0x61)}` as const;
 export const CAP = `cap_${uuid(0x62)}` as const;
 export const base = { schema_version: 1, version: 1, incarnation: INC } as const;
 
-export async function setup({ on = ["connectors", "connectors.notion"], canTouchTable = true }: { on?: readonly string[]; canTouchTable?: boolean } = {}) {
+export async function setup({ on = ["connectors", "connectors.notion"], canTouchTable = true, relayUrl = RELAY_FUNCTION_URL }: { on?: readonly string[]; canTouchTable?: boolean; relayUrl?: string | null } = {}) {
   const w = world();
-  const e = await newEnv();
+  const e = await newEnv({ local: { connectorRelayUrl: relayUrl } });
   for (const name of ["teams", "projects"] as const) for (const row of w.table.rows(name)) e.table.seed(name, row);
   for (const name of on) e.table.seed("saas", writeRow(globalFlagCodec, { ...base, name, on: true, updated_at: AT }));
   const session = (over: Partial<SessionContainerRow> = {}) => {
