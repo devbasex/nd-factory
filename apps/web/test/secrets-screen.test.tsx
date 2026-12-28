@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createTranslator, secretToolKey } from "../src/i18n/translate.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
-import { SecretList } from "../src/screens/secrets.tsx";
+import { type SecretAsk, SecretList } from "../src/screens/secrets.tsx";
 import { buttonNamed, click, NOW, render, typeInto, unmountAll, until } from "./support/render.tsx";
 
 // シークレットの一覧・登録・変更・削除（F44。docs/nd-factory/detail/secrets.md の「フロント」）。値は作り物だけを使う
@@ -49,7 +49,7 @@ const FRAME: FrameState = {
 };
 
 // 送られた順に、その操作の応答を 1 つずつ返す。尽きたら最後の応答を返し続ける
-function screen(holder: SecretHolder, rows: Row[][], options: { editable?: boolean; online?: boolean; frame?: FrameState; answer?: unknown | ((item: Row, nth: number) => unknown) } = {}) {
+function screen(holder: SecretHolder, rows: Row[][], options: { editable?: boolean; online?: boolean | (() => boolean); frame?: FrameState; ask?: SecretAsk; onList?: (list: readonly unknown[] | null) => void; answer?: unknown | ((item: Row, nth: number) => unknown) } = {}) {
   const calls: { name: string; item: Row }[] = [];
   let reads = 0;
   const answerOf = (item: Row) => (typeof options.answer === "function" ? options.answer(item, calls.filter((c) => c.name !== "secrets.list").length) : (options.answer ?? { ok: true, item: secretRow() }));
@@ -61,14 +61,17 @@ function screen(holder: SecretHolder, rows: Row[][], options: { editable?: boole
     },
   } as unknown as RouteClient<"R9">;
   const io: ScreenIo = {
-    online: () => options.online ?? true,
+    online: () => (typeof options.online === "function" ? options.online() : (options.online ?? true)),
     readTime: async () => null,
     device: null,
     auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
     clock: { epochMs: () => NOW } as ScreenIo["clock"],
   };
-  const { host } = render(<SecretList client={client} io={io} frame={options.frame ?? FRAME} holder={holder} editable={options.editable ?? true} returnTo="/me" />);
-  return { host, called: () => calls.map((c) => c.name), sent: (name: string) => calls.filter((c) => c.name === name).map((c) => c.item) };
+  const drawn = (ask = options.ask) => (
+    <SecretList client={client} io={io} frame={options.frame ?? FRAME} holder={holder} editable={options.editable ?? true} returnTo="/me" {...(ask === undefined ? {} : { ask })} {...(options.onList === undefined ? {} : { onList: options.onList })} />
+  );
+  const { host, rerender } = render(drawn());
+  return { host, redraw: (ask?: SecretAsk) => rerender(drawn(ask)), called: () => calls.map((c) => c.name), sent: (name: string) => calls.filter((c) => c.name === name).map((c) => c.item) };
 }
 
 // 値の欄の目のボタン
@@ -853,5 +856,85 @@ describe("シークレットの削除と、読むだけの人", () => {
     expect(buttonNamed(host, "シークレットを登録")).toBeUndefined();
     expect(secretOf(host, "ACME_API_KEY")).toBeNull();
     expect(sent("secrets.list")).toEqual([]);
+  });
+});
+
+// 現状固定（#3264）: 一覧の部品を分ける前の振る舞い
+describe("外からの頼みと、読み直し・取りやめ", () => {
+  const SSO = secretRow({ secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f403", name: "AWS_SSO", tool: "aws", sso_region: "us-west-2" });
+
+  it("登録の欄を頼まれたら開き、同じ頼みでは閉じた後に開き直さない", async () => {
+    const ask = { secretId: null };
+    const { host, redraw } = screen(TEAM, [[secretRow()]], { ask });
+    await until(() => expect(host.querySelector('[data-tool="other"]')).not.toBeNull());
+    click(exact(host, "キャンセル"));
+    await until(() => expect(secretOf(host, "ACME_API_KEY")).not.toBeNull());
+    redraw(ask);
+    expect(host.querySelector('[data-tool="other"]')).toBeNull();
+    redraw({ secretId: null });
+    expect(host.querySelector('[data-tool="other"]')).not.toBeNull();
+  });
+
+  it.each([["値", secretRow(), "value"], ["AWS の開始 URL", SSO, "start_url"]])("行を頼まれたら、その行の%sの欄を開いてフォーカスする", async (_, row, opened) => {
+    const { host, redraw } = screen(TEAM, [[row]]);
+    await until(() => expect(secretOf(host, String(row["name"]))).not.toBeNull());
+    redraw({ secretId: String(row["secret_id"]) });
+    const input = part(host, opened).querySelector("[data-save-field] input, [data-save-field] textarea");
+    expect(input).not.toBeNull();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("読めた一覧を親へ返し、中身が同じ間は描き直しても返し直さない", async () => {
+    const lists: (readonly unknown[] | null)[] = [];
+    const onList = (list: readonly unknown[] | null) => void lists.push(list);
+    const { host, redraw } = screen(TEAM, [[secretRow()]], { onList });
+    await until(() => expect(secretOf(host, "ACME_API_KEY")).not.toBeNull());
+    redraw();
+    expect(lists).toEqual([null, [secretRow()]]);
+  });
+
+  it("オフラインで開いた後につながったら読み、また切れても一覧を出したまま知らせる", async () => {
+    let online = false;
+    const { host, redraw } = screen(TEAM, [[secretRow()]], { online: () => online });
+    await until(() => expect(host.textContent).toContain("オンラインになると表示できます"));
+    online = true;
+    redraw();
+    await until(() => expect(secretOf(host, "ACME_API_KEY")).not.toBeNull());
+    expect(host.querySelector('[data-part="lost"]')).toBeNull();
+    online = false;
+    redraw();
+    expect(host.querySelector('[data-part="lost"]')?.textContent).toBe("接続が切れました。オンラインになると変更できます");
+    expect(secretOf(host, "ACME_API_KEY")).not.toBeNull();
+  });
+
+  it("削除の確認を閉じたら、送らずに行を残す", async () => {
+    const { host, sent } = screen(TEAM, [[secretRow()]]);
+    await openRow(host);
+    click(exact(host, "削除"));
+    click(exact(dialog(host)!, "キャンセル"));
+    expect(dialog(host)).toBeNull();
+    expect(sent("secrets.delete")).toEqual([]);
+    expect(secretOf(host, "ACME_API_KEY")).not.toBeNull();
+  });
+
+  it("削除が終わったら、消えた行の代わりに登録のボタンへフォーカスを移す", async () => {
+    const { host } = screen(TEAM, [[secretRow()], []]);
+    await openRow(host);
+    click(exact(host, "削除"));
+    click(exact(dialog(host)!, "削除"));
+    await until(() => expect(document.activeElement).toBe(host.querySelector('[data-opens="new"]')));
+  });
+
+  it("結果の分からない削除は、確認の後に同じ中身をもう一度送る", async () => {
+    const { host, sent } = screen(TEAM, [[secretRow()]], { answer: (_item: Row, nth: number) => (nth === 1 ? { ok: false, status: 409, reason: "in_progress" } : { ok: true, item: secretRow() }) });
+    await openRow(host);
+    click(exact(host, "削除"));
+    click(exact(dialog(host)!, "削除"));
+    await until(() => expect(buttonNamed(host, "新しく送る")?.disabled).toBe(false));
+    click(buttonNamed(host, "新しく送る"));
+    const before = sent("secrets.delete").length;
+    click(exact(dialog(host)!, "新しく送る"));
+    await until(() => expect(sent("secrets.delete")).toHaveLength(before + 1));
+    expect(sent("secrets.delete").at(-1)).toEqual({ ...TEAM, ...HOLDER_ID, version: 3 });
   });
 });
