@@ -16,7 +16,7 @@ import { ToolGuide } from "../secret-tools.tsx";
 import { projectNameOf } from "../shared/decision.tsx";
 import type { FieldErrors } from "../shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
-import { useSettingsAction } from "../shared/settings-action.ts";
+import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog, errorsOf } from "../shared/settings-parts.tsx";
 import type { KeptDrafts } from "./kept-draft.ts";
 import { type CheckTarget, checkTargetOf, SecretCheckResult } from "./secret-check.tsx";
@@ -49,6 +49,9 @@ const NO_VALUE: Value = { text: "", sso: { start_url: "", region: "" } };
 type Edits = { readonly names: Readonly<Record<number, string>>; readonly holder: SecretEntryPlace["holder"] | null; readonly delivery: Secret["delivery"] | null; readonly closed: boolean };
 const NO_EDITS: Edits = { names: {}, holder: null, delivery: null, closed: false };
 
+/** 登録したシークレットを使うプロジェクト */
+const projectIdsOf = (place: SecretEntryPlace): readonly string[] => (place.holder === "project" ? [place.project_id] : place.project_ids);
+
 /** 選べる登録先。案の登録先と、自分と、使うプロジェクトが 1 つならそのプロジェクト */
 function placesFor(planned: SecretEntryPlace): SecretEntryPlace[] {
   const projectIds = planned.holder === "project" ? [planned.project_id] : planned.project_ids;
@@ -76,111 +79,17 @@ type Sending = { readonly index: number; readonly state: PlanChange["state"]; re
 
 type Props = { client: RouteClient<"R17">; io: ScreenIo; frame: FrameState; plan: Plan; kept: KeptDrafts; returnTo: string };
 
-export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Props) {
-  const i18n = useI18n();
-  const { t, locale } = i18n;
-  const online = io.online();
+/** 人の入力。直した所だけを置き場（kept）に残し、値と欄の理由は部品の状態にだけ持つ */
+function useEntryInput(plan: Plan, kept: KeptDrafts) {
   const keptName = `secret-entry:${plan.plan_id}`;
   const [edits, setEdits] = useState<Edits>(() => ({ ...NO_EDITS, ...(kept.read(keptName) as Partial<Edits> | null) }));
-  const edit = (next: Partial<Edits>) => {
-    setEdits({ ...edits, ...next });
-    kept.write(keptName, { ...edits, ...next });
-  };
   const [values, setValues] = useState<Readonly<Record<number, Value>>>({});
   const [errors, setErrors] = useState<Readonly<Record<number, FieldErrors>>>({});
   // 登録した後に、値を入れ直しているか
   const [reentering, setReentering] = useState(false);
-
-  const entries = secretEntriesOf(plan);
-  // 1 つの案のカードは、ツール・登録先・渡すときが同じ（API が案を受けるときに確かめる）
-  const planned = entries[0]!.change;
-  const tool = registeredTool(planned.tool ?? null);
-  const places = placesFor(planned.place);
-  const place = places.find(({ holder }) => holder === edits.holder) ?? planned.place;
-  const delivery = edits.delivery ?? planned.delivery;
-  const holderKey = JSON.stringify(holderOf(place));
-  const spec = useMemo(
-    (): ReadSpec<"R17", Secret[]> => ({ reads: [{ op: "secrets.list", item: JSON.parse(holderKey) as SecretHolder, pages: "all" }], offline: "unreadable", returnTo, select: (parts) => rowsOf<Secret>(parts["secrets.list"]) }),
-    [holderKey, returnTo],
-  );
-  const read = useScreenRead(spec, client, io);
-  const action = useSettingsAction(client, io, { returnTo, failed: "screens.secrets.failed", reload: read.reload, rejectedKey });
-  const { busy } = action;
-
-  // 用途が案に無ければ、登録のページと同じく、ツールの一覧の文を入れる
-  const purpose = planned.description ?? tool?.description[locale];
-  const changeOf = ({ index, change }: Entry): SecretEntryChange => {
-    const description = change.description ?? purpose;
-    return { ...change, place, delivery, name: (edits.names[index] ?? change.name).trim(), ...(description === undefined ? {} : { description }) };
-  };
-  const rows = entries.map((entry) => {
-    const change = changeOf(entry);
-    const existing = valueOf(read)?.find(({ name }) => name === change.name);
-    const kind = existing?.kind ?? change.secret_kind;
-    const { text, sso } = values[entry.index] ?? NO_VALUE;
-    const bySso = takesSso(change.name, kind);
-    const written = bySso ? { start_url: sso.start_url.trim(), region: sso.region.trim() } : text;
-    const isBlank = typeof written === "string" ? written === "" : written.start_url === "" && written.region === "";
-    return { ...entry, change, existing, kind, bySso, text, sso, written, isBlank };
-  });
-  type Row = (typeof rows)[number];
-  const open = rows.filter(({ state }) => state === "open");
-  const entering = reentering ? rows : open;
-  const filled = entering.filter(({ isBlank }) => !isBlank);
-
-  // 確認の相手。ツールの分からないものは、確かめる方法が無い
-  const feed = useContext(SessionFeedContext);
-  const nameOfSession = useSessionName(feed);
-  const projectIds = place.holder === "project" ? [place.project_id] : place.project_ids;
-  const target = toolIdOf(rows[0]!.change) === null ? null : checkTargetOf(feed, projectIds);
-  const checkable = target === "outdated" ? null : target;
-  // 値が 2 つ以上のツールは、すべてそろう登録でだけ確認する。入れ始める前は、そろえて入れるものとして出す
-  const completes = reentering || filled.length === 0 || filled.length === open.length;
-  const checksAfter = completes ? checkable : null;
-
-  /** 相手のセッションに、まだ渡していないもの */
-  const missingIn = (session: CheckTarget["session"], secretIds: readonly string[]) => (session === null ? [] : secretIds.filter((id) => session.secret_ids?.includes(id) !== true));
-  /** 渡していないものを渡してから、確認を頼む。secretIds はカードのすべてのシークレットで、先頭のもので頼む */
-  const startCheck = ({ projectId, session }: CheckTarget, secretIds: readonly string[]): void => {
-    const notify = { machine_id: plan.machine_id, session_id: plan.session_id };
-    const request = () => action.run("secret_checks.create", { project_id: projectId, secret_id: secretIds[0], notify }, { ids: {} }, "local.secretEntry.check.requested");
-    const missing = missingIn(session, secretIds);
-    if (session === null || missing.length === 0) return request();
-    return action.run("session_secrets.give", { secret_ids: missing }, { ids: { machine_id: session.machine_id, session_id: session.session_id } }, "local.give.sent", request);
-  };
-
-  // 1 件ずつ、登録が確定してから案を確定し、次を送る。断られたら止まり、残りはカードに残る
-  const send = ([first, ...rest]: readonly Sending[], sent: ReadonlyMap<number, string> = new Map(), onAll?: (sent: ReadonlyMap<number, string>) => void): void => {
-    if (first === undefined) return onAll?.(sent);
-    const { index, state, change, existing, value } = first;
-    const apply = (secretId: string) => {
-      const next = () => send(rest, new Map(sent).set(index, secretId), onAll);
-      if (state !== "open") return next();
-      return action.run("setting_plans.apply", { index, change: { ...change, secret_id: secretId } }, { ids: { plan_id: plan.plan_id } }, "local.secretEntry.registered", next);
-    };
-    const registered = (item: Record<string, unknown>) => apply(String(item["secret_id"]));
-    if (value === null) return existing === undefined ? undefined : apply(existing.secret_id);
-    const holder = holderOf(place);
-    if (existing !== undefined) return action.run("secrets.update", { value }, { ids: { ...holder, secret_id: existing.secret_id }, check: { version: existing.version } }, "local.secretEntry.registered", registered);
-    return action.run("secrets.create", createValues(change, value), { ids: holder }, "local.secretEntry.registered", registered);
-  };
-  const register = () => {
-    const found = Object.fromEntries(filled.flatMap((row) => {
-      const wrong = errorsIn(row);
-      return Object.keys(wrong).length === 0 ? [] : [[row.index, wrong]];
-    }));
-    setErrors(found);
-    if (Object.keys(found).length > 0) return;
-    setValues({});
-    setReentering(false);
-    send(
-      filled.map(({ index, state, change, existing, written }) => ({ index, state, change, existing, value: written })),
-      new Map(),
-      (sent) => {
-        const secretIds = rows.flatMap(({ index, existing }) => sent.get(index) ?? existing?.secret_id ?? []);
-        if (checksAfter !== null) startCheck(checksAfter, secretIds);
-      },
-    );
+  const edit = (next: Partial<Edits>) => {
+    setEdits({ ...edits, ...next });
+    kept.write(keptName, { ...edits, ...next });
   };
   const write = (index: number, next: Partial<Value>) => setValues((before) => ({ ...before, [index]: { ...(before[index] ?? NO_VALUE), ...next } }));
   // 端末の中で読み、名前もパスも送らない。上限を超えるファイルは読まない
@@ -191,75 +100,123 @@ export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Pro
     setErrors((before) => ({ ...before, [index]: wrong }));
     if (!isTooLarge) write(index, { text: await file.text() });
   };
+  /** 入れた値を消し、入れ直しをやめる */
+  const clear = () => {
+    setValues({});
+    setReentering(false);
+  };
+  return { edits, edit, values, write, readFile, clear, errors, setErrors, reentering, reenter: () => setReentering(true) };
+}
+type EntryInput = ReturnType<typeof useEntryInput>;
 
-  const fieldsOf = (row: Row) => {
-    const { index, state, change, existing, kind, bySso, text, sso } = row;
-    const wrong = errors[index] ?? {};
-    const position = tool?.names.indexOf(plannedName(plan, index)) ?? -1;
-    const label = tool?.labels[position]?.[locale] ?? t("fields.secrets_create.value.label");
-    return (
-      <>
-        {state !== "open" ? null : <TextField label={t("fields.secrets_create.name.label")} value={edits.names[index] ?? change.name} saved={plannedName(plan, index)} onChange={(name) => edit({ names: { ...edits.names, [index]: name } })} {...(wrong["name"] === undefined ? {} : { errorKey: wrong["name"] })} />}
-        {existing === undefined || state !== "open" ? null : (
-          <div data-part="taken">
-            <p className="nd-note">{t("local.secretEntry.taken", { name: change.name })}</p>
-            {existing.has_value ? (
-              <Button needsConnection={!online} disabled={busy} onClick={() => send([{ index, state, change, existing, value: null }])}>
-                {t("local.secretEntry.useRegistered")}
-              </Button>
-            ) : null}
-          </div>
-        )}
-        {bySso ? (
-          (["start_url", "region"] as const).map((of) => <SsoField key={of} of={of} value={sso[of]} onChange={(next) => write(index, { sso: { ...sso, [of]: next } })} errors={wrong} busy={busy} />)
-        ) : (
-          <ValueField label={label} kind={kind} value={text} onChange={(next) => write(index, { text: next })} errorKey={wrong["value"]} busy={busy} />
-        )}
-        {kind === "file" && !bySso ? <FileButton disabled={busy} onPick={(file) => void readFile(index, file)} /> : null}
-      </>
-    );
+/** カードのすべての変更に同じく当てるもの */
+type Common = { readonly place: SecretEntryPlace; readonly delivery: Secret["delivery"]; readonly purpose: string | undefined };
+
+/** カードの題・ツール・選べる登録先と、すべての変更に当てるもの。1 つの案のカードは、ツール・登録先・渡すときが同じ（API が案を受けるときに確かめる） */
+function outlineOf(planned: SecretEntryChange, edits: Edits, locale: I18n["locale"]) {
+  const tool = registeredTool(planned.tool ?? null);
+  const places = placesFor(planned.place);
+  const common: Common = {
+    place: places.find(({ holder }) => holder === edits.holder) ?? planned.place,
+    delivery: edits.delivery ?? planned.delivery,
+    // 用途が案に無ければ、登録のページと同じく、ツールの一覧の文を入れる
+    purpose: planned.description ?? tool?.description[locale],
+  };
+  return { title: tool?.name[locale] ?? planned.name, tool, places, common };
+}
+
+/** カードに並べる 1 件。人が直した所を当てた変更と、同じ名前で登録済みの行と、入れた値 */
+function rowOf(entry: Entry, { place, delivery, purpose }: Common, { edits, values }: Pick<EntryInput, "edits" | "values">, secrets: readonly Secret[] | null) {
+  const { index, change: planned } = entry;
+  const description = planned.description ?? purpose;
+  const change: SecretEntryChange = { ...planned, place, delivery, name: (edits.names[index] ?? planned.name).trim(), ...(description === undefined ? {} : { description }) };
+  const existing = secrets?.find(({ name }) => name === change.name);
+  const kind = existing?.kind ?? change.secret_kind;
+  const { text, sso } = values[index] ?? NO_VALUE;
+  const bySso = takesSso(change.name, kind);
+  const written = bySso ? { start_url: sso.start_url.trim(), region: sso.region.trim() } : text;
+  const isBlank = typeof written === "string" ? written === "" : written.start_url === "" && written.region === "";
+  return { ...entry, change, existing, kind, bySso, text, sso, written, isBlank };
+}
+type Row = ReturnType<typeof rowOf>;
+
+/** 相手のセッションに、まだ渡していないもの */
+const missingIn = (session: CheckTarget["session"], secretIds: readonly string[]) => (session === null ? [] : secretIds.filter((id) => session.secret_ids?.includes(id) !== true));
+
+/** 渡していないものを渡してから、確認を頼む。secretIds はカードのすべてのシークレットで、先頭のもので頼む */
+function startCheck(action: SettingsAction, plan: Plan, { projectId, session }: CheckTarget, secretIds: readonly string[]): void {
+  const notify = { machine_id: plan.machine_id, session_id: plan.session_id };
+  const request = () => action.run("secret_checks.create", { project_id: projectId, secret_id: secretIds[0], notify }, { ids: {} }, "local.secretEntry.check.requested");
+  const missing = missingIn(session, secretIds);
+  if (session === null || missing.length === 0) return request();
+  return action.run("session_secrets.give", { secret_ids: missing }, { ids: { machine_id: session.machine_id, session_id: session.session_id } }, "local.give.sent", request);
+}
+
+/** 1 件ずつ、登録が確定してから案を確定し、次を送る。断られたら止まり、残りはカードに残る。sent は、送り終えた変更の番号ごとのシークレットの ID */
+function sendEntries(action: SettingsAction, plan: Plan, [first, ...rest]: readonly Sending[], onAll?: (sent: ReadonlyMap<number, string>) => void, sent: ReadonlyMap<number, string> = new Map()): void {
+  if (first === undefined) return onAll?.(sent);
+  const { index, state, change, existing, value } = first;
+  const apply = (secretId: string) => {
+    const next = () => sendEntries(action, plan, rest, onAll, new Map(sent).set(index, secretId));
+    if (state !== "open") return next();
+    return action.run("setting_plans.apply", { index, change: { ...change, secret_id: secretId } }, { ids: { plan_id: plan.plan_id } }, "local.secretEntry.registered", next);
+  };
+  const registered = (item: Record<string, unknown>) => apply(String(item["secret_id"]));
+  if (value === null) return existing === undefined ? undefined : apply(existing.secret_id);
+  const holder = holderOf(change.place);
+  if (existing !== undefined) return action.run("secrets.update", { value }, { ids: { ...holder, secret_id: existing.secret_id }, check: { version: existing.version } }, "local.secretEntry.registered", registered);
+  return action.run("secrets.create", createValues(change, value), { ids: holder }, "local.secretEntry.registered", registered);
+}
+
+export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Props) {
+  const { t, locale } = useI18n();
+  const online = io.online();
+  const input = useEntryInput(plan, kept);
+  const { edits, edit, reentering } = input;
+
+  const entries = secretEntriesOf(plan);
+  const { title, tool, places, common } = outlineOf(entries[0]!.change, edits, locale);
+  const { place, delivery } = common;
+  const holderKey = JSON.stringify(holderOf(place));
+  const spec = useMemo(
+    (): ReadSpec<"R17", Secret[]> => ({ reads: [{ op: "secrets.list", item: JSON.parse(holderKey) as SecretHolder, pages: "all" }], offline: "unreadable", returnTo, select: (parts) => rowsOf<Secret>(parts["secrets.list"]) }),
+    [holderKey, returnTo],
+  );
+  const read = useScreenRead(spec, client, io);
+  const action = useSettingsAction(client, io, { returnTo, failed: "screens.secrets.failed", reload: read.reload, rejectedKey });
+
+  const rows = entries.map((entry) => rowOf(entry, common, input, valueOf(read)));
+  const open = rows.filter(({ state }) => state === "open");
+  const entering = reentering ? rows : open;
+  const filled = entering.filter(({ isBlank }) => !isBlank);
+  const feed = useContext(SessionFeedContext);
+  // 確認の相手。ツールの分からないものは、確かめる方法が無い
+  const target = toolIdOf(rows[0]!.change) === null ? null : checkTargetOf(feed, projectIdsOf(place));
+  // 値が 2 つ以上のツールは、すべてそろう登録でだけ確認する。入れ始める前は、そろえて入れるものとして出す
+  const completes = reentering || filled.length === 0 || filled.length === open.length;
+  const checksAfter = completes ? checkableOf(target) : null;
+
+  const register = () => {
+    const found = Object.fromEntries(filled.map((row) => [row.index, errorsIn(row)] as const).filter(([, wrong]) => Object.keys(wrong).length > 0));
+    input.setErrors(found);
+    if (Object.keys(found).length > 0) return;
+    input.clear();
+    const sending = filled.map(({ index, state, change, existing, written }) => ({ index, state, change, existing, value: written }));
+    sendEntries(action, plan, sending, (sent) => {
+      const secretIds = rows.flatMap(({ index, existing }) => sent.get(index) ?? existing?.secret_id ?? []);
+      if (checksAfter !== null) startCheck(action, plan, checksAfter, secretIds);
+    });
   };
 
-  const title = tool?.name[locale] ?? planned.name;
-  if (edits.closed && open.length > 0) {
-    return (
-      <section data-part="secret-entry" aria-label={t("local.secretEntry.title")}>
-        <p>{t("local.secretEntry.closed", { name: title })}</p>
-        <Button onClick={() => edit({ closed: false })}>{t("local.secretEntry.reopen")}</Button>
-      </section>
-    );
-  }
-  const checked = rows[0]!.existing;
-  const registeredIds = rows.flatMap(({ existing }) => existing?.secret_id ?? []);
-  const receiver = checkable?.session ?? null;
-  const checkNote = (() => {
-    if (target === "outdated") return t("local.secretEntry.check.outdated");
-    if (checksAfter === null) return null;
-    if (checksAfter.session !== null) return t("local.secretEntry.check.gives", { session: nameOfSession(checksAfter.session) });
-    return t(delivery === "ask" ? "local.secretEntry.check.waitsAsk" : "local.secretEntry.check.waits", { project: projectNameOf(frame, checksAfter.projectId) });
-  })();
-  const registerActions = (secondary: ReactNode) => (
-    <>
-      {checkNote === null ? null : (
-        <p className="nd-note" data-part="check-note">
-          {checkNote}
-        </p>
-      )}
-      <div className="nd-pane-actions">
-        <Button variant="primary" needsConnection={!online} disabled={busy || read.kind === "loading" || filled.length === 0} onClick={register}>
-          {t(checksAfter === null ? "screens.secrets.create" : "local.secretEntry.check.register")}
-        </Button>
-        {secondary}
-      </div>
-    </>
-  );
+  if (edits.closed && open.length > 0) return <ClosedEntry title={title} onReopen={() => edit({ closed: false })} />;
+  const registration = { frame, target, checksAfter, delivery, online, busy: action.busy, isReady: read.kind !== "loading" && filled.length > 0, onRegister: register };
   return (
     <section data-part="secret-entry" aria-label={t("local.secretEntry.title")}>
       <h2>{title}</h2>
       {rows.map((row) => (
         <div key={row.index} className="nd-secret-entry" data-entry={row.index} data-state={row.state}>
           {entering.includes(row) ? (
-            fieldsOf(row)
+            <EntryFields row={row} savedName={plannedName(plan, row.index)} tool={tool} input={input} online={online} busy={action.busy} onUseRegistered={() => sendEntries(action, plan, [{ ...row, value: null }])} />
           ) : (
             <p>
               <code>{plannedName(plan, row.index)}</code> <StatusBadge tone="done" labelKey="screens.secrets.tools.entryDone" />
@@ -269,69 +226,178 @@ export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Pro
       ))}
       <ActionNotes action={action} online={online} />
       <AskDialog action={action} />
-      {open.length > 0 || reentering || checked === undefined || projectIds.length === 0 || toolIdOf(rows[0]!.change) === null ? null : (
-        <SecretCheckResult
-          client={client}
-          io={io}
-          returnTo={returnTo}
-          tool={tool}
-          secret={checked}
-          target={target}
-          givesTo={receiver !== null && missingIn(receiver, registeredIds).length > 0 ? nameOfSession(receiver) : null}
-          busy={busy}
-          onCheck={() => (checkable === null ? undefined : startCheck(checkable, registeredIds))}
-          onReenter={() => setReentering(true)}
-        />
+      {open.length > 0 || reentering ? null : (
+        <RegisteredCheck client={client} io={io} returnTo={returnTo} tool={tool} rows={rows} target={target} busy={action.busy} onCheck={(to, secretIds) => startCheck(action, plan, to, secretIds)} onReenter={input.reenter} />
       )}
       {reentering ? (
-        <>
-          <p className="nd-note">{t("local.secretEntry.notKept")}</p>
-          {registerActions(
-            <Button
-              disabled={busy}
-              onClick={() => {
-                setValues({});
-                setReentering(false);
-              }}
-            >
-              {t("local.secretEntry.check.keep")}
-            </Button>,
-          )}
-        </>
+        <RegisterActions {...registration}>
+          <Button disabled={action.busy} onClick={input.clear}>
+            {t("local.secretEntry.check.keep")}
+          </Button>
+        </RegisterActions>
       ) : null}
       {open.length === 0 ? null : (
-        <>
-          <p className="nd-note">{t("local.secretEntry.notKept")}</p>
-          <SelectField label={t("local.secretEntry.place")} value={place.holder} disabled={busy} options={places.map((one) => ({ value: one.holder, label: placeLabel(i18n, frame, one) }))} onChange={(holder) => edit({ holder: holder as SecretEntryPlace["holder"] })} />
-          {place.holder === "project" ? null : (
-            <p className="nd-note">{t("local.secretEntry.projects", { names: projectIds.length === 0 ? t("local.settingPlans.none") : projectIds.map((id) => projectNameOf(frame, id)).join("・") })}</p>
-          )}
-          <SelectField label={t("fields.secrets_create.delivery.label")} value={delivery} disabled={busy} options={(["always", "ask"] as const).map((one) => ({ value: one, label: t(DELIVERY_KEYS[one]) }))} onChange={(next) => edit({ delivery: next as Secret["delivery"] })} />
-          {purpose === undefined ? null : <p className="nd-note">{t("local.secretEntry.purpose", { text: purpose })}</p>}
-          {tool === null ? null : (
-            <details>
-              <summary>{t("local.secretEntry.howToGet")}</summary>
-              <ToolGuide tool={tool} />
-            </details>
-          )}
-          <p className="nd-note">{t("screens.secrets.risk")}</p>
-          {registerActions(
-            <Button
-              disabled={busy}
-              onClick={() => {
-                setValues({});
-                edit({ closed: true });
-              }}
-            >
-              {t("local.secretEntry.decline")}
-            </Button>,
-          )}
-          <p className="nd-note">
-            {t("local.secretEntry.onPc")} <Link to={`${place.holder === "team" ? generatePath(routePath("R9"), { teamId: place.team_id }) : routePath("R14")}?item=secrets`}>{t("local.settingPlans.transferOpen")}</Link>
-          </p>
-        </>
+        <RegisterActions {...registration} settings={<EntrySettings frame={frame} places={places} common={common} tool={tool} busy={action.busy} edit={edit} />} footer={<TransferLink place={place} />}>
+          <Button
+            disabled={action.busy}
+            onClick={() => {
+              input.clear();
+              edit({ closed: true });
+            }}
+          >
+            {t("local.secretEntry.decline")}
+          </Button>
+        </RegisterActions>
       )}
     </section>
+  );
+}
+
+/** 「登録しない」でたたんだカード */
+function ClosedEntry({ title, onReopen }: { title: string; onReopen: () => void }) {
+  const { t } = useI18n();
+  return (
+    <section data-part="secret-entry" aria-label={t("local.secretEntry.title")}>
+      <p>{t("local.secretEntry.closed", { name: title })}</p>
+      <Button onClick={onReopen}>{t("local.secretEntry.reopen")}</Button>
+    </section>
+  );
+}
+
+type Tool = ReturnType<typeof registeredTool>;
+type EntryFieldsProps = { row: Row; savedName: string; tool: Tool; input: EntryInput; online: boolean; busy: boolean; onUseRegistered: () => void };
+
+/** 1 件の名前と値の欄。savedName は、案の行にある名前 */
+function EntryFields({ row, savedName, tool, input, online, busy, onUseRegistered }: EntryFieldsProps) {
+  const { t, locale } = useI18n();
+  const { index, state, change, existing, kind, bySso, text, sso } = row;
+  const { edits, edit, write, readFile } = input;
+  const wrong = input.errors[index] ?? {};
+  const label = tool?.labels[tool.names.indexOf(savedName)]?.[locale] ?? t("fields.secrets_create.value.label");
+  return (
+    <>
+      {state !== "open" ? null : <TextField label={t("fields.secrets_create.name.label")} value={edits.names[index] ?? change.name} saved={savedName} onChange={(name) => edit({ names: { ...edits.names, [index]: name } })} {...(wrong["name"] === undefined ? {} : { errorKey: wrong["name"] })} />}
+      {existing === undefined || state !== "open" ? null : (
+        <div data-part="taken">
+          <p className="nd-note">{t("local.secretEntry.taken", { name: change.name })}</p>
+          {existing.has_value ? (
+            <Button needsConnection={!online} disabled={busy} onClick={onUseRegistered}>
+              {t("local.secretEntry.useRegistered")}
+            </Button>
+          ) : null}
+        </div>
+      )}
+      {bySso ? (
+        (["start_url", "region"] as const).map((of) => <SsoField key={of} of={of} value={sso[of]} onChange={(next) => write(index, { sso: { ...sso, [of]: next } })} errors={wrong} busy={busy} />)
+      ) : (
+        <ValueField label={label} kind={kind} value={text} onChange={(next) => write(index, { text: next })} errorKey={wrong["value"]} busy={busy} />
+      )}
+      {kind === "file" && !bySso ? <FileButton disabled={busy} onPick={(file) => void readFile(index, file)} /> : null}
+    </>
+  );
+}
+
+type Target = ReturnType<typeof checkTargetOf>;
+/** 確認を頼める相手。PC の更新が要るか、相手が無ければ null */
+const checkableOf = (target: Target): CheckTarget | null => (target === "outdated" ? null : target);
+
+type RegisteredCheckProps = Pick<Props, "client" | "io" | "returnTo"> & { tool: Tool; rows: readonly Row[]; target: Target; busy: boolean; onCheck: (to: CheckTarget, secretIds: readonly string[]) => void; onReenter: () => void };
+
+/** すべて登録し終えたカードの、接続の確認の結果。確かめる方法か、渡すプロジェクトが無ければ出さない */
+function RegisteredCheck({ rows, target, onCheck, ...shown }: RegisteredCheckProps) {
+  const nameOfSession = useSessionName(useContext(SessionFeedContext));
+  const { change, existing } = rows[0]!;
+  if (existing === undefined || projectIdsOf(change.place).length === 0 || toolIdOf(change) === null) return null;
+  const secretIds = rows.flatMap((row) => row.existing?.secret_id ?? []);
+  const checkable = checkableOf(target);
+  const receiver = checkable?.session ?? null;
+  return (
+    <SecretCheckResult
+      {...shown}
+      secret={existing}
+      target={target}
+      givesTo={receiver !== null && missingIn(receiver, secretIds).length > 0 ? nameOfSession(receiver) : null}
+      onCheck={() => (checkable === null ? undefined : onCheck(checkable, secretIds))}
+    />
+  );
+}
+
+type CheckNoteProps = { frame: FrameState; target: Target; checksAfter: CheckTarget | null; delivery: Secret["delivery"] };
+
+/** 登録に続く確認が、どのセッションで・いつ行われるか */
+function CheckNote({ frame, target, checksAfter, delivery }: CheckNoteProps) {
+  const { t } = useI18n();
+  const nameOfSession = useSessionName(useContext(SessionFeedContext));
+  const noteOf = () => {
+    if (target === "outdated") return t("local.secretEntry.check.outdated");
+    if (checksAfter === null) return null;
+    const { session, projectId } = checksAfter;
+    if (session !== null) return t("local.secretEntry.check.gives", { session: nameOfSession(session) });
+    return t(delivery === "ask" ? "local.secretEntry.check.waitsAsk" : "local.secretEntry.check.waits", { project: projectNameOf(frame, projectId) });
+  };
+  const note = noteOf();
+  if (note === null) return null;
+  return (
+    <p className="nd-note" data-part="check-note">
+      {note}
+    </p>
+  );
+}
+
+type RegisterActionsProps = CheckNoteProps & { online: boolean; busy: boolean; isReady: boolean; onRegister: () => void; settings?: ReactNode; footer?: ReactNode; children: ReactNode };
+
+/** 登録のボタンと、その前後の説明。children は、並べるもう 1 つのボタン */
+function RegisterActions({ online, busy, isReady, onRegister, settings, footer, children, ...note }: RegisterActionsProps) {
+  const { t } = useI18n();
+  return (
+    <>
+      <p className="nd-note">{t("local.secretEntry.notKept")}</p>
+      {settings}
+      <CheckNote {...note} />
+      <div className="nd-pane-actions">
+        <Button variant="primary" needsConnection={!online} disabled={busy || !isReady} onClick={onRegister}>
+          {t(note.checksAfter === null ? "screens.secrets.create" : "local.secretEntry.check.register")}
+        </Button>
+        {children}
+      </div>
+      {footer}
+    </>
+  );
+}
+
+type EntrySettingsProps = { frame: FrameState; places: readonly SecretEntryPlace[]; common: Common; tool: Tool; busy: boolean; edit: EntryInput["edit"] };
+
+/** 登録先と渡すときの欄と、用途と値の取り方 */
+function EntrySettings({ frame, places, common: { place, delivery, purpose }, tool, busy, edit }: EntrySettingsProps) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const projectIds = projectIdsOf(place);
+  return (
+    <>
+      <SelectField label={t("local.secretEntry.place")} value={place.holder} disabled={busy} options={places.map((one) => ({ value: one.holder, label: placeLabel(i18n, frame, one) }))} onChange={(holder) => edit({ holder: holder as SecretEntryPlace["holder"] })} />
+      {place.holder === "project" ? null : (
+        <p className="nd-note">{t("local.secretEntry.projects", { names: projectIds.length === 0 ? t("local.settingPlans.none") : projectIds.map((id) => projectNameOf(frame, id)).join("・") })}</p>
+      )}
+      <SelectField label={t("fields.secrets_create.delivery.label")} value={delivery} disabled={busy} options={(["always", "ask"] as const).map((one) => ({ value: one, label: t(DELIVERY_KEYS[one]) }))} onChange={(next) => edit({ delivery: next as Secret["delivery"] })} />
+      {purpose === undefined ? null : <p className="nd-note">{t("local.secretEntry.purpose", { text: purpose })}</p>}
+      {tool === null ? null : (
+        <details>
+          <summary>{t("local.secretEntry.howToGet")}</summary>
+          <ToolGuide tool={tool} />
+        </details>
+      )}
+      <p className="nd-note">{t("screens.secrets.risk")}</p>
+    </>
+  );
+}
+
+/** PC にある値を移すページへのリンク */
+function TransferLink({ place }: { place: SecretEntryPlace }) {
+  const { t } = useI18n();
+  return (
+    <p className="nd-note">
+      {t("local.secretEntry.onPc")} <Link to={`${place.holder === "team" ? generatePath(routePath("R9"), { teamId: place.team_id }) : routePath("R14")}?item=secrets`}>{t("local.settingPlans.transferOpen")}</Link>
+    </p>
   );
 }
 
