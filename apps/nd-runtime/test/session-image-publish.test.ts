@@ -150,14 +150,33 @@ describe("CPU ごとのイメージを置く", () => {
   });
 });
 
+describe("gwscli と、その案内の Skill（#3118）", () => {
+  it("層の組み立てで、公式の npm のパッケージを版を指定せずに入れる。失敗したら組み立てが止まる", () => {
+    expect(files.Dockerfile).toMatch(/&& npm install -g @googleworkspace\/gwscli &&/);
+    expect(files.Dockerfile).toContain('SHELL ["/bin/bash", "-euo", "pipefail", "-c"]');
+  });
+
+  it("ドライブ・ドキュメント・スプレッドシートのファイルに gwscli を使う案内と、コネクタができたら外す条件を、管理の置き場の Skill に書く", () => {
+    expect(files.Dockerfile).toContain("COPY google-files.md /etc/claude-code/.claude/skills/google-files/SKILL.md");
+    const [, front, body] = files["google-files.md"].split(/^---$/m);
+    expect(front).toMatch(/^name: google-files$/m);
+    expect(front).toMatch(/^description: .*ドライブ.*ドキュメント.*スプレッドシート.*gwscli/m);
+    expect(body).toMatch(/ドライブ・ドキュメント・スプレッドシート.*`gwscli`.*を使う。.*\n\n.*外す条件.*コネクタ（devbasex\/nd-factory#2427）が使えるようになったら、この案内を外す/);
+  });
+
+  it("案内の Skill を変えると、層のタグが変わる", () => {
+    expect(publishedTag({ ...files, "google-files.md": "" })).not.toBe(publishedTag(files));
+  });
+});
+
 describe("置く前の検査（#1442）", () => {
   it.each(["arm64", "amd64"] as const)("%s: 組み立てた層を、ネットワークを外して中身を調べ、利用者として使えることを確かめてから置く", async (arch) => {
     const { docker, calls } = fakeDocker();
     const ref = await buildPublished(files, REPOSITORY, arch, docker, fakeAws().aws, dir, claudeSite, NOW);
     const runs = calls.filter((c) => c[0] === "run");
     expect(runs[0]).toEqual(expect.arrayContaining(["--network", "none", "--user", "0", ref]));
-    // Claude Code・Codex・NDF がすぐ起動し、Kiro は初めて使うときに配布元から入る
-    expect(runs[1]?.at(-1)).toMatch(/claude --version.*codex --version.*ndf --version.*kiro-cli --version/);
+    // Claude Code・Codex・NDF がすぐ起動し、Kiro と gwscli の本体は初めて使うときに配布元から入る
+    expect(runs[1]?.at(-1)).toMatch(/claude --version.*codex --version.*ndf --version.*kiro-cli --version.*gwscli version/);
     expect(runs[1]).not.toContain("none");
     expect(calls.findIndex((c) => c[0] === "push")).toBeGreaterThan(calls.lastIndexOf(runs[1]!));
   });

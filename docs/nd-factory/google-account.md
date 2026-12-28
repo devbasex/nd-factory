@@ -31,7 +31,7 @@ nd-factory が回す開発の機能である。見た目は [モック](mock/goo
 | | 今 | この設計の後 |
 | --- | --- | --- |
 | Google アカウント | nd-factory へのサインインにだけ使う | 設定の「アカウント」で、PC ごとに Google アカウントを足す・ログインし直す・削除する |
-| Gmail・ドキュメントなど | セッションから届かない | 本人が使うと決めたプロジェクトのセッションの AI が、決めたサービスと決めた範囲だけを使える |
+| Gmail・ドキュメントなど | nd-factory の連携は無い。ドライブ・ドキュメント・スプレッドシート・スライドは、セッションの中で `gwscli` にログインすれば、AI が読み書きできる（[案内の Skill](detail/session-images.md#gwscli-は公式の-npm-のパッケージで入れる)） | 本人が使うと決めたプロジェクトのセッションの AI が、決めたサービスと決めた範囲だけを使える |
 | [クラウドの連携](detail/secrets.md#1-時間の証明oidc) | Google Cloud の資源のため | 変えない。利用者本人のメールと文書は扱わない |
 
 ## 公式の文書で分かったこと
@@ -99,7 +99,7 @@ nd-factory が回す開発の機能である。見た目は [モック](mock/goo
 
 `gwscli` で足りない操作が出たときだけ、その操作に `gws` を足すかを決め直す。今回の要望（通知メールを読む・ドキュメント・スライド・スプレッドシートを読み書きする）は、`gwscli` の道具で足りる（`gmail search_threads`・`get_thread`・`get_message`、`docs read_doc`・`update_doc`、`sheets` と `slides` の読み書き）。
 
-`gwscli` はセッションのイメージに入れ、版を固定しない（[版を固定しない](detail/session-images.md#版を固定しない)）。`dl.google.com` の配布物には署名の検証の手順が書かれていないので、入れ方は作りの Issue で、HTTPS のほかの照合ができるかを調べて決める。
+`gwscli` はセッションのイメージに入れ、版を固定しない（[版を固定しない](detail/session-images.md#版を固定しない)）。入れ方と、`dl.google.com` の配布物を照合できるかを調べた結果は、[gwscli は公式の npm のパッケージで入れる](detail/session-images.md#gwscli-は公式の-npm-のパッケージで入れる) にある。
 
 ## OAuth クライアント
 
