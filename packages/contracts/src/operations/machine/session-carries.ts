@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { SESSION_CARRY_RECIPIENTS_MAX } from "../../rows/local.ts";
-import { CARRY_LIMITS, CARRY_PARTS, type CarryPart } from "../../session-carry.ts";
+import { CARRY_PARTS, CARRY_SEALED_BYTES_MAX, type CarryPart } from "../../session-carry.ts";
 import { utcDateTime } from "../../values.ts";
 import { ownedBy } from "../marks.ts";
 import { containerIdent, requestIntervalSeconds } from "./shared.ts";
@@ -27,15 +27,13 @@ export const sessionCarryClaimResponse = z.strictObject({ result: z.enum(["grant
 // ---- 再開用のコピーの受け渡し（#2257。docs/nd-factory/session-move.md の「コピーの受け渡し」） ----
 // 送り先と受け取り先は、期限のある署名した URL で渡す。URL はログと操作の記録に書かない
 
-// 暗号文は、圧縮した中身より宛先と区切りごとの印の分だけ大きい。その分を上限に足す
-const CARRY_SEAL_BYTES = 1_000_000;
 const carryPart = <const P extends CarryPart>(part: P) => ({
   ...containerIdent,
   part: z.literal(part),
   // 一覧の created_at と同じ値。世代と合わせて、コピー 1 つを見分ける
   created_at: utcDateTime,
   // 暗号文の大きさ。送り先は、ちょうどこの大きさだけを受ける
-  bytes: z.int().min(1).max(CARRY_LIMITS.partBytes[part] + CARRY_SEAL_BYTES),
+  bytes: z.int().min(1).max(CARRY_SEALED_BYTES_MAX[part]),
   // この分の一覧の omitted の数
   omitted: z.int().min(0),
 });

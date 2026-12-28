@@ -5,11 +5,11 @@ import { basename, dirname, join } from "node:path";
 import { type Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createZstdDecompress } from "node:zlib";
-import { CARRY_MANIFEST_ENTRY, CARRY_PARTS, type CarryFile, carryFileEntry, type CarryManifest, carryManifest, carryOmitted } from "@nd-factory/contracts/session-carry";
+import { CARRY_MANIFEST_ENTRY, CARRY_PARTS, CARRY_REFUSALS, carryFacts, type CarryFile, carryFileEntry, type CarryManifest, carryManifest, type CarryRestored, carryRestored } from "@nd-factory/contracts/session-carry";
 import { z } from "zod";
 import { createCommandRunner } from "./command.ts";
-import { CARRY_HOME, CARRY_RELAY, carryFacts, inParallel, installedNdf, sha256Of } from "./session-carry.ts";
-import { CARRY_REFUSALS, carryGitEnv, CarryRefused, isWithin } from "./session-carry-git.ts";
+import { CARRY_HOME, CARRY_RELAY, inParallel, installedNdf, sha256Of } from "./session-carry.ts";
+import { carryGitEnv, CarryRefused, isWithin } from "./session-carry-git.ts";
 import { restoreRepository } from "./session-carry-restore-git.ts";
 import { readTextOrNull } from "./state.ts";
 
@@ -21,19 +21,8 @@ import { readTextOrNull } from "./state.ts";
 const restoreRequest = z.strictObject({ part: z.enum(CARRY_PARTS), bytes: z.int().min(1), facts: carryFacts });
 export type CarryRestoreRequest = z.infer<typeof restoreRequest>;
 
-const restored = z.strictObject({
-  /** 途中だった `ndf run`。continue は記録を読み戻したので続く、restart は読み戻せず始め直しが要る、none は記録を運んでいない */
-  runs: z.enum(["continue", "restart", "none"]),
-  /** 衝突の解消や rebase の途中だった worktree（`/work` からのパス）。途中の操作は引き継いでいない */
-  interrupted: z.array(z.string()),
-  /** 移した先に違う中身が既にあり、置かなかったファイルとリンクの数（後の分だけ） */
-  kept: z.int().min(0),
-  /** この分で引き継がなかったもの。名前に仕事の中身が出るので、ログにも API への要求にも出さない */
-  omitted: z.array(carryOmitted),
-});
-export type CarryRestored = z.infer<typeof restored>;
 /** `session-carry-restore` の答え。戻せなければ、理由の種類だけ */
-export const carryRestoreReply = z.union([restored, z.strictObject({ refused: z.enum(CARRY_REFUSALS) })]);
+export const carryRestoreReply = z.union([carryRestored, z.strictObject({ refused: z.enum(CARRY_REFUSALS) })]);
 
 export type CarryRestoreOptions = {
   readonly request: CarryRestoreRequest;

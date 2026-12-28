@@ -64,7 +64,9 @@ const docker: CommandRunner = async (args) => {
   if (args[0] === "version") return ok("29.0.0");
   if (args[0] === "start") running = true;
   if (args[0] === "ps") return ok(running ? `${SES} running` : "");
-  if (args[0] === "container" && args.at(-1) === NAMES.container && running && !args.includes("--format")) return ok(JSON.stringify([{ Config: { Labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.session": SES } }, State: { Running: true }, Image: "sha256:made", HostConfig: {} }]));
+  // 決めた操作が、戻す相手を確かめる
+  if (args[0] === "container" && args.at(-1) === NAMES.container && running && args.includes("--format")) return ok(`${NAMES.container} ${MACHINE_ID} session`);
+  if (args[0] === "container" && args.at(-1) === NAMES.container && running) return ok(JSON.stringify([{ Config: { Labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.session": SES } }, State: { Running: true }, Image: "sha256:made", HostConfig: {} }]));
   return owned.answer(args) ?? ok("sha256:made");
 };
 
@@ -275,8 +277,7 @@ describe("起こす直前の確かめ", () => {
     const receiver = createCarryReceiver({
       dir: h.dir,
       docker,
-      exec: never,
-      runtime: "",
+      work: { open: never },
       containerOf: () => NAMES.container,
       // 列の先頭を送らないので、答えは届かない
       asks: createCarryAsks(() => undefined),

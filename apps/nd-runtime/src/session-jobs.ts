@@ -1,6 +1,7 @@
 import { SESSION_JOBS, type SessionJobName, type SessionJobParams, type SessionJobResult, type SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import type { SessionJobsDeps } from "./session-jobs/area.ts";
 import * as auth from "./session-jobs/auth.ts";
+import * as carries from "./session-jobs/carries.ts";
 import * as devContainers from "./session-jobs/dev-containers.ts";
 import * as editor from "./session-jobs/editor.ts";
 import * as queues from "./session-jobs/queues.ts";
@@ -12,6 +13,7 @@ import * as sessions from "./session-jobs/sessions.ts";
 
 export const createSessionJobs = (deps: SessionJobsDeps): SessionJobs => ({
   ...auth.createJobs(deps),
+  ...carries.createJobs(deps),
   ...devContainers.createJobs(deps),
   ...editor.createJobs(deps),
   ...queues.createJobs(deps),
@@ -29,6 +31,7 @@ export type JobPart = {
 /** 答えを受けられなくても、本体の中の実装でやり直さない仕事（session-jobs/area.ts の `UnknownResults`） */
 const UNKNOWN_RESULTS: { readonly [N in SessionJobName]?: SessionJobResult<N> } = {
   ...auth.UNKNOWN_RESULTS,
+  ...carries.UNKNOWN_RESULTS,
   ...devContainers.UNKNOWN_RESULTS,
   ...editor.UNKNOWN_RESULTS,
   ...queues.UNKNOWN_RESULTS,

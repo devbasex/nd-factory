@@ -6,7 +6,7 @@ import { ownSessionId } from "./sessions.ts";
 // エディターの範囲の、Docker の決めた操作。セッションのコンテナの中で打ったコマンドとシェルの入出力を、番号で読み書きする
 
 const NOT_OPEN = "開いている実行ではありません";
-const TOO_MANY = "開いたままの実行が多すぎます";
+export const TOO_MANY = "開いたままの実行が多すぎます";
 
 export const OPERATIONS: AreaOperations<"editor"> = {
   session_stream_open: async (deps, { session_id, command, args, cwd }): Promise<StreamOpened> => {

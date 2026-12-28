@@ -223,11 +223,6 @@ export type SessionManager = {
   /** このマシンが残した、ログインの待ちのコンテナの名前。Docker を使えなければ null */
   authHolds(): Promise<string[] | null>;
   /**
-   * 止まったセッションの再開用のコピーをまとめる一時のコンテナを、裏で起動する `docker` の引数（session.sh の `hold`）。
-   * 作業場所と、会話ログの置き場の自分の分を読むだけでマウントし、外とつながらない。認証ボリュームは渡さない。止まったコンテナが無ければ null
-   */
-  carryArgs(sessionId: string, seconds: number): Promise<string[] | null>;
-  /**
    * イメージを裏で用意する（session-images.md の「イメージ」）。Docker を使えると分かったら呼ぶ。済んでいるか組み立て中なら何もしない。
    * 失敗したら、しばらくは試し直さない（次のセッションか認証が組み立てを始める）。
    * 用意が済んだら、どのコンテナも使っていない前の版のイメージを消す。返す Promise は、この呼び出しで始めた用意と片付けが済むと解け、失敗しても投げない

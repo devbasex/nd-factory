@@ -7,18 +7,17 @@ import { join } from "node:path";
 import { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createZstdCompress } from "node:zlib";
-import { CARRY_KINDS, CARRY_LIMITS, CARRY_MANIFEST_ENTRY, type CarryFile, carryFileEntry, type CarryKind, type CarryManifest, carryManifest, carryOmitted, type CarryOmitted, type CarryPart, staysInWork } from "@nd-factory/contracts/session-carry";
-import { idOf } from "@nd-factory/contracts/ids";
-import { repoPath, utcDateTime } from "@nd-factory/contracts/values";
+import { CARRY_KINDS, CARRY_LIMITS, CARRY_MANIFEST_ENTRY, CARRY_REFUSALS, type CarryFacts, carryFacts, type CarryFile, carryFileEntry, type CarryKind, type CarryManifest, carryManifest, carryOmitted, type CarryOmitted, type CarryPart, staysInWork } from "@nd-factory/contracts/session-carry";
+import { repoPath } from "@nd-factory/contracts/values";
 import { isSecretFile } from "@nd-factory/core/editor-files";
 import { z } from "zod";
 import { createCommandRunner } from "./command.ts";
-import { CARRY_REFUSALS, carryGitEnv, CarryRefused, findRepositories, type PackedRepository, packRepository, type RepositoryPlace, sizeOf, type UntrackedFile } from "./session-carry-git.ts";
+import { carryGitEnv, CarryRefused, findRepositories, type PackedRepository, packRepository, type RepositoryPlace, sizeOf, type UntrackedFile } from "./session-carry-git.ts";
 import { sha256Hex } from "./tail.ts";
 
 // 停止したセッションの作業場所を、再開用のコピーの中身にまとめる処理（docs/nd-factory/session-move.md の「運ぶもの」「上限」「コピーの中身の形」）。
 // セッションのボリュームと、会話ログの置き場（nd-relay の自分の分）を読むだけでマウントし、外とつながらない一時のコンテナの中で動く。書くのは `out` だけである。
-// コンテナを起動して暗号化するのは session-carry-seal.ts、送るのは session-carry-sender.ts。ファイルの名前と中身を、ログにも投げる誤りの文にも出さない
+// コンテナを起動させて暗号化するのは session-carry-seal.ts、送るのは session-carry-sender.ts。ファイルの名前と中身を、ログにも投げる誤りの文にも出さない
 
 export const CARRY_HOME = ".nd/home";
 /** 束・記録・画像を置く `/work` からのパス。移す先は、ここから取り込んだ後に消す */
@@ -40,9 +39,6 @@ const TALKS = [
 
 /** 上限を超えたら外してよい、追跡していないファイルの大きさ。小さいものは外しても減らないので残す */
 const BIG_UNTRACKED_BYTES = 1024 * 1024;
-
-export const carryFacts = z.strictObject({ session_id: idOf("ses"), machine_id: idOf("mch"), generation: z.int().min(1), created_at: utcDateTime });
-export type CarryFacts = z.infer<typeof carryFacts>;
 
 export type CarryLimits = { readonly fileBytes: number; readonly partBytes: Readonly<Record<CarryPart, number>>; readonly files: number };
 export type CarryPackOptions = {

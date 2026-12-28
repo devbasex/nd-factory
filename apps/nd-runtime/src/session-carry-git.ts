@@ -1,6 +1,6 @@
 import { copyFile, lstat, mkdir, readdir, writeFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
-import { type CarryManifest, type CarryOmitted, carryRef } from "@nd-factory/contracts/session-carry";
+import { type CARRY_REFUSALS, type CarryManifest, type CarryOmitted, carryRef } from "@nd-factory/contracts/session-carry";
 import { createCommandRunner } from "./command.ts";
 import { GITHUB_REMOTE } from "./statusline.ts";
 
@@ -10,8 +10,7 @@ import { GITHUB_REMOTE } from "./statusline.ts";
 export type CarryRepository = Extract<CarryManifest, { part: "first" }>["repositories"][number];
 export type CarryWorktree = CarryRepository["worktrees"][number];
 
-export const CARRY_REFUSALS = ["git", "records", "too_large", "invalid", "failed"] as const;
-/** コピーを作れないか戻せない理由。invalid は、受け取ったコピーが壊れているか、決まりに合わない。文にファイルの名前とコマンドの出力を入れない（ログに仕事の中身を残さない） */
+/** コピーを作れないか戻せない。文にファイルの名前とコマンドの出力を入れない（ログに仕事の中身を残さない） */
 export class CarryRefused extends Error {
   readonly code: (typeof CARRY_REFUSALS)[number];
   constructor(code: CarryRefused["code"], message: string) {
