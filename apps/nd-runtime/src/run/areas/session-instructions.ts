@@ -11,6 +11,8 @@ import { isSettled, isUnanswered, type Step } from "../link.ts";
 export function createArea({ base: { deps, log, now, persist, waker }, link: { exchange, finish, handleFailure }, queues, sessions, stops: { interruptions }, storage, featureFlags }: RunContext): RunArea {
   const sessionContainers = sessions.manager;
   let sessionInstructionsDue = false;
+  /** 一時停止からの再開の指示の世代。動いた知らせが、始めた知らせか再開の知らせかを見分ける */
+  const unpauses = new Map<string, number>();
   const terminals = createSessionTerminals({
     links: sessions.links,
     log,
@@ -51,6 +53,7 @@ export function createArea({ base: { deps, log, now, persist, waker }, link: { e
     terminals.accept(data.terminals ?? []);
     editorLinks.accept(data.editors ?? []);
     browserLinks.accept(data.browsers ?? []);
+    for (const { session_id, generation } of data.instructions.filter((i) => i.kind === "unpause")) unpauses.set(session_id, generation);
     if (sessions.generations.note(data.instructions)) await persist();
     for (const { session_id } of data.instructions.filter((i) => i.kind === "start")) queues.restarted(session_id);
     return await finish(null);
@@ -67,6 +70,12 @@ export function createArea({ base: { deps, log, now, persist, waker }, link: { e
     const started = reports.filter((report, at) => report.kind === "running" && data?.results[at] === "recorded");
     for (const { session_id } of started) sessions.missionTokenKeeper.release(session_id);
     for (const { session_id } of started) sessions.connectorProofKeeper.release(session_id);
+    // サーバーは、動いていると知ったセッションにだけクラウドの証明を渡す。先に求めると断られ、次に求めるまで間が空く
+    for (const { session_id, generation } of started) {
+      if (unpauses.get(session_id) !== generation) continue;
+      unpauses.delete(session_id);
+      sessions.cloudTokenKeeper.resume(session_id);
+    }
     if (started.length > 0) {
       void sessions.followMissions();
       void sessions.followConnectors();

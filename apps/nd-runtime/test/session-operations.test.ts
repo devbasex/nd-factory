@@ -124,7 +124,7 @@ const TASKS = [
   task("project_image_check", { image: DIGEST }),
 ];
 const CREATES = [create(), create({ kind: "mission", branch: `mission/${OWN}`, secrets: true }), create({ kind: "theme_talk", project_image: { image: DIGEST, dockerfile: DIGEST } }), { name: "sidecar_create", ...session }];
-const STARTS = [...CREATES, { name: "session_part_start", ...session, part: "session" }, { name: "session_part_start", ...session, part: "sidecar" }, ...TASKS];
+const STARTS = [...CREATES, { name: "session_part_start", ...session, part: "session" }, { name: "session_part_start", ...session, part: "sidecar" }, { name: "session_part_unpause", ...session, part: "session" }, { name: "session_part_unpause", ...session, part: "sidecar" }, ...TASKS];
 const nameOf = (params: object): string => JSON.stringify(params).slice(0, 90);
 
 describe("コンテナを作る・始める操作", () => {
@@ -160,7 +160,7 @@ describe("コンテナを作る・始める操作", () => {
     expect(await other.run(create({ session_id: TAKEN }))).toMatchObject({ error: "name_taken" });
     expect(await other.run(task("share_work", { session_id: TAKEN, narrow_ids: false }))).toMatchObject({ error: "name_taken" });
     expect(await other.run({ name: "session_volume_remove", session_id: TAKEN, volume: "work" })).toMatchObject({ error: "name_taken" });
-    for (const name of ["session_part_start", "session_part_stop", "session_part_remove"]) await expect(other.run({ name, session_id: TAKEN, part: "sidecar" })).rejects.toMatchObject({ code: -32602 });
+    for (const name of ["session_part_start", "session_part_stop", "session_part_remove", "session_part_pause", "session_part_unpause"]) await expect(other.run({ name, session_id: TAKEN, part: "sidecar" })).rejects.toMatchObject({ code: -32602 });
     expect(other.changes()).toEqual([]);
   });
 
@@ -178,6 +178,13 @@ describe("コンテナを作る・始める操作", () => {
       if (line.includes(`src=${namesOf(OWN).work},`)) expect(line).toContain("--network none");
       if (line.includes(`src=${namesOf(OWN).work},`)) expect(line).not.toContain(namesOf(OWN).auth);
     }
+  });
+
+  it("凍らせる・戻す操作は、確かめたコンテナの ID で打つ", async () => {
+    const { changes, run } = setup();
+    await run({ name: "session_part_pause", ...session, part: "session" });
+    await run({ name: "session_part_unpause", ...session, part: "sidecar" });
+    expect(changes()).toEqual([["pause", `id-${namesOf(OWN).container}`], ["unpause", `id-${namesOf(OWN).sidecar}`]]);
   });
 
   it("止める・消す操作は、確かめたコンテナの ID で打つ", async () => {

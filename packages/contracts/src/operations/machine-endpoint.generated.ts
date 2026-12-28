@@ -132,6 +132,7 @@ export const RUNTIME_FEATURES = [
   "mission_development",
   "mission_token",
   "own_issues",
+  "pause",
   "release_manifest",
   "repository_prepare",
   "repository_settings",
@@ -149,5 +150,4 @@ export const RUNTIME_FEATURES = [
 export type RuntimeFeature =
   | (typeof RUNTIME_FEATURES)[number]
   | "github_check"
-  | "local_environment"
-  | "pause";
+  | "local_environment";

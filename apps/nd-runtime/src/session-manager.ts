@@ -20,6 +20,7 @@ import { createMaterials } from "./session-manager/materials.ts";
 import { createConsultations } from "./session-manager/consultations.ts";
 import { createMissionPlacer } from "./session-manager/missions.ts";
 import { createContainers } from "./session-manager/container.ts";
+import { createPauses } from "./session-manager/pause.ts";
 import { createStops } from "./session-manager/stop.ts";
 import { createRemoval } from "./session-manager/remove.ts";
 import { createPreparation } from "./session-manager/preparation.ts";
@@ -56,7 +57,8 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
   const sidecars = createSidecars(deps, host, secrets);
 
   const consultations = createConsultations(deps, host, images);
-  const stops = createStops(deps, host, queue, files);
+  const pauses = createPauses(deps, host);
+  const stops = createStops(deps, host, queue, files, pauses);
   const start = createStart(deps, {
     host, queue, images, projectImages, files, placedLists, placedProjects, placedPlugins, sidecars, secrets, tokens, hooks,
     preparation: createPreparation(deps, host, files, tools, collector),
@@ -64,8 +66,8 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
     materials: createMaterials(deps, host),
     missions: createMissionPlacer(deps, files, tokens),
   });
-  const removal = createRemoval(deps, host, images, stops);
-  const instructions = createInstructions(deps, host, queue, files, secrets, { start, stops, removal, consultations });
+  const removal = createRemoval(deps, host, images, stops, pauses);
+  const instructions = createInstructions(deps, host, queue, files, secrets, { start, stops, pauses, removal, consultations });
   const running = createRunning(deps, host, standbys, secrets);
 
   return {

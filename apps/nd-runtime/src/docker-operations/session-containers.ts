@@ -95,6 +95,15 @@ const onPart =
   async (deps: DockerOperationDeps, { session_id, part }: { session_id: string; part: SessionPart }): Promise<SessionOutcome> =>
     await settled(async () => await hostOf(deps).run([...command, await partId(deps, session_id, part)]));
 
+/** セッションの部品 1 つを動かす操作。通常のコンテナを動かせない間は断る */
+const onAllowedPart =
+  (command: readonly string[]) =>
+  async (deps: DockerOperationDeps, params: { session_id: string; part: SessionPart }): Promise<SessionOutcome> =>
+    await settled(async () => {
+      mustBeAllowed(deps);
+      return await onPart(command)(deps, params);
+    });
+
 const CONTAINER_OPERATIONS = {
   session_container_create: async (deps, { session_id, project_image, ...spec }) =>
     await settled(async () => {
@@ -130,13 +139,11 @@ const CONTAINER_OPERATIONS = {
       const memory = await readDockerMemory(deps.docker, deps.signal);
       return memory === null ? null : await hostOf(deps).run(["update", ...memoryArgs(sidecarMemory(memory)), sidecar]);
     }),
-  session_part_start: async (deps, params) =>
-    await settled(async () => {
-      mustBeAllowed(deps);
-      return await onPart(["start"])(deps, params);
-    }),
+  session_part_start: onAllowedPart(["start"]),
   session_part_stop: onPart(["stop"]),
   session_part_remove: onPart(["rm", "--force"]),
+  session_part_pause: onPart(["pause"]),
+  session_part_unpause: onAllowedPart(["unpause"]),
   exchange_volume_create: async (deps, { session_id }) =>
     await settled(async () => {
       await hostOf(deps).ensureVolume(sessionNames(session_id, deps.machineId).exchange, session_id);

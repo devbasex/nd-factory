@@ -4,6 +4,7 @@ import { isUp, sessionNames } from "../session-containers.ts";
 import { type ManagerDeps, script, type SessionHost } from "./host.ts";
 import type { Step } from "./queue.ts";
 import type { SessionImages } from "./images.ts";
+import type { Pauses } from "./pause.ts";
 import { type Stops, UNCOUNTED } from "./stop.ts";
 
 // セッションを削除する。保存していない作業が、人の確かめたものと違えば消さない
@@ -11,11 +12,13 @@ import { type Stops, UNCOUNTED } from "./stop.ts";
 const sameUnsaved = (a: UnsavedWork, b: UnsavedWork | null): boolean => b !== null && a.changes === b.changes && a.commits === b.commits && a.stashes === b.stashes && a.unknown === b.unknown;
 
 /** 削除の手順 */
-export function createRemoval(deps: ManagerDeps, { operate, mustOperate, inspect, inspectContainer }: SessionHost, { ensureImage }: SessionImages, { halt, countUnsaved }: Stops) {
+export function createRemoval(deps: ManagerDeps, { operate, mustOperate, inspect, inspectContainer }: SessionHost, { ensureImage }: SessionImages, { halt, countUnsaved }: Stops, { thaw }: Pauses) {
   const { machineId } = deps;
 
   const remove = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("delete");
+    // 一時停止中なら先に戻す。戻せなければ、何も消さず、一時停止のまま残す
+    await thaw(i.session_id);
     const ident = { session_id: i.session_id, generation: i.generation };
     const names = sessionNames(i.session_id, machineId);
     const container = await inspectContainer(names.container, i.session_id);
