@@ -1,0 +1,10 @@
+{
+  "order": 200,
+  "description": "ビギナーモード（docs/nd-factory/beginner-mode.md）。進め方（guide_mode）を選ぶ欄と、選んだ値を効かせるか",
+  "descriptionKey": "feature_flag.guide_beginner_mode",
+  "defaultValue": false,
+  "offReason": "言葉・案内・セットアップ・AI への受け渡しがそろうまで、選んでも何も変わらない",
+  "kind": "release",
+  "removeBy": "2027-03-28",
+  "issue": "#1706"
+}

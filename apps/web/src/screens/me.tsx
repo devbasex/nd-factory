@@ -1,4 +1,4 @@
-import { CONVERSATION_LANGUAGES, type ConversationLanguage } from "@nd-factory/contracts/values";
+import { CONVERSATION_LANGUAGES, type ConversationLanguage, type GuideMode } from "@nd-factory/contracts/values";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { generatePath, Link, useLocation } from "react-router";
 import type { ListRow, RouteScreenProps } from "../app/operations.ts";
@@ -20,6 +20,7 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { FieldError, TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { AllowedDomainList } from "./me-allowed-domains.tsx";
+import { GuideModeChoice } from "./me-guide-mode.tsx";
 import { LocalBrowserList } from "./me-local-browsers.tsx";
 import { AuthSetupPanel, missingCount, useAuthSetup } from "./me-ndf-auth-setup.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
@@ -40,7 +41,7 @@ import { CreateTeam } from "./team-create.tsx";
 import { MyWork } from "./work/my-work.tsx";
 import { ThemePicker } from "./frame/theme-choice.tsx";
 
-// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯・配色テーマ）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・手元の Chrome（フロントの名前は「PC の Chrome」）・プラグイン・シークレット・委任（フロントの名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・ndf-home を項目に並べる
+// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯・配色テーマ・進め方）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・手元の Chrome（フロントの名前は「PC の Chrome」）・プラグイン・シークレット・委任（フロントの名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・ndf-home を項目に並べる
 // （users-and-teams.md の「フロントの決まり」、web-settings.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの連携の解除（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
@@ -106,6 +107,8 @@ type SelfRow = {
   // 対話の言語（セッションの AI が応答する言語）。選んでいなければフロントの表示の言語が返る
   conversation_language: ConversationLanguage;
   time_zone: string;
+  // 進め方。この欄を知らない前の版が端末に残した控えには無い
+  guide_mode?: GuideMode;
   created_at: string;
   logins: Login[];
   // ndf-home のリポジトリのプロジェクト。登録していなければ無い
@@ -271,6 +274,7 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
               <>
                 {identity}
                 <Profile {...{ row, client, io, returnTo, onSettings, reload }} />
+                <GuideModeChoice {...{ client, io, returnTo }} read={user} row={row} />
               </>
             ),
           },

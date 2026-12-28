@@ -54,6 +54,11 @@ export const COLOR_THEMES = ["standard", "light-modern", "quiet-light", "solariz
 export const colorTheme = z.enum(COLOR_THEMES);
 export type ColorTheme = z.infer<typeof colorTheme>;
 
+// 進め方（案内の厚さ）。beginner はビギナーモード、standard は通常モード（docs/nd-factory/beginner-mode.md の「選び方と切り替え」）。フロントは、この順に並べる
+export const GUIDE_MODES = ["beginner", "standard"] as const;
+export const guideMode = z.enum(GUIDE_MODES);
+export type GuideMode = z.infer<typeof guideMode>;
+
 const GITHUB_REPO = "[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}";
 
 // GitHub のリポジトリ owner/name と、課題と PR の owner/name#N

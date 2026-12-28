@@ -76,6 +76,10 @@
       "color_theme": {
         "label": "Color theme",
         "invalid": "Choose the color theme again"
+      },
+      "guide_mode": {
+        "label": "Guidance",
+        "invalid": "Choose the guidance again"
       }
     },
     "notification_targets_create": {

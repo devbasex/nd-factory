@@ -53,8 +53,11 @@ export type SaasOwnerHooks = {
   readonly release: (db: Db, userId: Id<"usr">) => Promise<SaasOwnerWrites | "last_saas_owner">;
   readonly admin: (db: Db, userId: Id<"usr">) => Promise<{ readonly environment_kind: EnvironmentKind | null } | null>;
 };
+// beginnerModeOn は、その利用者にトグル guide.beginner_mode が効くか（SaaS 管理のモジュールの評価）。modules/users は modules/saas を読まないので、api-fn の配線が渡す。
+// 無ければ Off として扱う（docs/nd-factory/beginner-mode.md の「フィーチャートグル」）
 export type UserModuleDeps = {
   readonly cognito: CognitoAdmin;
+  readonly beginnerModeOn?: (userId: Id<"usr">) => Promise<boolean>;
   readonly clock: Clock;
   readonly config: UserModuleConfig;
   readonly link: LinkPorts;
