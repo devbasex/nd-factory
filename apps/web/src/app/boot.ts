@@ -185,139 +185,65 @@ async function confirmSession(deps: BootDeps, apiUrl: string, token: string, sta
   }
 }
 
-export async function boot(deps: BootDeps): Promise<BootState> {
-  let config: WebConfig;
-  try {
-    config = await loadRuntimeConfig(deps.fetch);
-  } catch {
-    return { kind: "config_unavailable" };
-  }
-  const worker = deps.serviceWorker;
-  // 保存の完了を待つと最初のページが遅れるので、待たない
-  if (worker !== undefined) void worker.register(config).catch(worker.failed);
-  // 前の版のフロントのキャッシュは、読まずに消す
-  deps.sessionStorage.removeItem(legacyUserKey(config));
-  if (!config.login_ready) return { kind: "login_waiting" };
+// 起動の 1 周の間、どの段でも使う部品と値
+type Flow = {
+  readonly deps: BootDeps;
+  readonly config: WebConfig;
+  readonly auth: AuthClient;
+  readonly port: SignoutPort | undefined;
+  readonly url: URL;
+  readonly arrivedMoved: boolean;
+  readonly refreshToken: () => Promise<Refreshed>;
+  // サインインの後に開く先。戻り先の処理が決め直す
+  here: string;
+};
 
-  const url = new URL(deps.location.href);
-  // 古い URL から移ってきた印（#718）。知らせは移ってきた 1 度だけ出すので、読んだら URL から消す
-  const arrivedMoved = url.searchParams.has(ORIGIN_MOVED_QUERY);
-  if (arrivedMoved) {
-    url.searchParams.delete(ORIGIN_MOVED_QUERY);
-    deps.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-  }
-  const target = matchReturn(url);
-  const port = deps.signout?.(config);
-  if (target === "return:signout" && port === undefined) return { kind: "returning", target };
+// 古い URL から移ってきた印（#718）。知らせは移ってきた 1 度だけ出すので、読んだら URL から消す
+function takeMovedMark(url: URL, history: BootDeps["history"]): boolean {
+  if (!url.searchParams.has(ORIGIN_MOVED_QUERY)) return false;
+  url.searchParams.delete(ORIGIN_MOVED_QUERY);
+  history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  return true;
+}
 
-  const auth = deps.createAuth(config);
-  let here = returnPath({ returnTo: `${url.pathname}${url.search}` });
-  const redirect = (idp?: Idp, chooseAccount = false) =>
-    auth.signinRedirect({
-      state: { returnTo: here },
-      ...(chooseAccount ? { prompt: "select_account" } : {}),
-      ...(idp === undefined ? {} : { extraQueryParams: { identity_provider: IDP_PROVIDER_NAMES[idp] } }),
-    });
-  // サインインの流れは、錠を取ってフラグが無いことを確かめてから始める
-  const signin = async (idp: Idp) => {
-    if (await withSigninLock(async () => !deps.signoutFlag.present())) await redirect(idp);
-  };
-  // 専用の戻り先（/signed-out）からのサインイン。Google は前に選んだアカウントを覚え、断ったアカウントでも選択の画面を出さずに
-  // 使い続けるので、アカウントを選ばせる（#1157）
-  const signinAfterSignout = async (idp: Idp) => {
-    if (await withSigninLock(async () => !deps.signoutFlag.present())) await redirect(idp, idp === "google");
-  };
-  // サインインの途中で IdP の側に止められた後に、最初からやり直す。Cognito の /logout が IdP の選択の記憶を消し、
-  // 専用の戻り先（/signed-out）がサインインのページを出す。サインアウトの途中のフラグがあれば、そちらの手順に任せる
-  const restart = async () => {
-    if (await withSigninLock(async () => !deps.signoutFlag.present())) {
-      deps.location.assign(cognitoLogoutUrl(config.authority, config.client_id, deps.location.href));
-    }
-  };
-  const toSignin = (notice: { failed?: true; idpError?: IdpError } = {}): BootState => ({
+const redirect = (flow: Flow, idp?: Idp, chooseAccount = false) =>
+  flow.auth.signinRedirect({
+    state: { returnTo: flow.here },
+    ...(chooseAccount ? { prompt: "select_account" } : {}),
+    ...(idp === undefined ? {} : { extraQueryParams: { identity_provider: IDP_PROVIDER_NAMES[idp] } }),
+  });
+
+// サインインの流れは、錠を取ってフラグが無いことを確かめてから始める
+const unlessSigningOut = ({ deps }: Flow) => withSigninLock(async () => !deps.signoutFlag.present());
+
+async function startSignin(flow: Flow, idp: Idp, chooseAccount = false): Promise<void> {
+  if (await unlessSigningOut(flow)) await redirect(flow, idp, chooseAccount);
+}
+
+// サインインの途中で IdP の側に止められた後に、最初からやり直す。Cognito の /logout が IdP の選択の記憶を消し、
+// 専用の戻り先（/signed-out）がサインインのページを出す。サインアウトの途中のフラグがあれば、そちらの手順に任せる
+async function restartSignin(flow: Flow): Promise<void> {
+  const { deps, config } = flow;
+  if (await unlessSigningOut(flow)) deps.location.assign(cognitoLogoutUrl(config.authority, config.client_id, deps.location.href));
+}
+
+function toSignin(flow: Flow, notice: { failed?: true; idpError?: IdpError } = {}): BootState {
+  const { config, port, arrivedMoved } = flow;
+  return {
     kind: "signin",
     idps: config.idps,
-    signin,
-    ...(port === undefined ? {} : { restart }),
+    signin: (idp) => startSignin(flow, idp),
+    ...(port === undefined ? {} : { restart: () => restartSignin(flow) }),
     ...notice,
     ...(config.origin_moved === true && arrivedMoved ? { moved: true as const } : {}),
-  });
-  // 途中のフラグは、どの経路で開いても、サインインと利用者のデータを出す前に読む（signin.md の「サインアウト」）
-  if (port !== undefined && (target === "return:signout" || deps.signoutFlag.present())) {
-    return { kind: "signing_out", port, idps: config.idps, signin: signinAfterSignout };
-  }
+  };
+}
 
-  async function ready(token: string): Promise<BootState> {
-    const self = await readSelf(config.api_url, token, deps.fetch);
-    const fingerprint = await fingerprintOfToken(token);
-    const cached = await deps.loginStore.readSession();
-    const opened: SessionOwner = fingerprint === null || cached === null ? NO_SESSION : { userId: cached.userId, fingerprint };
-    if (self.kind === "unauthorized") {
-      // このセッションでは API を使えない。キャッシュを残すと次の起動も同じになるので消す
-      await withSigninLock(() => dropCache(opened.fingerprint));
-      await auth.removeUser();
-      return toSignin({ failed: true });
-    }
-    return readyWith(self, opened);
-  }
-
-  function readyWith(self: SelfResult, opened: SessionOwner): Extract<BootState, { kind: "ready" }> {
-    let leaving = false;
-    const relogin = async (idp?: Idp) => {
-      // フロントの読み書きが重ねて求めたときは、先に始めた移動に任せる
-      if (leaving && idp === undefined) return;
-      leaving = true;
-      try {
-        const next = await withSigninLock(async () => {
-          if (deps.signoutFlag.present()) return "stay";
-          return (await dropCache(opened.fingerprint)) === "other" ? "reload" : "redirect";
-        });
-        // 別のタブがサインインし直した後は、そのキャッシュに触れず、読み直して従う
-        if (next === "reload") deps.location.reload();
-        if (next !== "redirect") return;
-        await auth.removeUser();
-        await redirect(idp);
-      } finally {
-        // 移れなかったか、認可の頁から戻った
-        leaving = false;
-      }
-    };
-    const api: ApiSource = {
-      baseUrl: config.api_url,
-      session: sessionSource(opened, () => leaving),
-      refresh: async () => (await refreshToken()) === "ok",
-      opened,
-      leaving: () => leaving,
-    };
-    return { kind: "ready", self, idps: config.idps, ...(config.web_push_public_key === undefined ? {} : { webPushPublicKey: config.web_push_public_key }), relogin, api, ...(port === undefined ? {} : { signout: port }) };
-  }
-
-  // フロントが送るたびに呼ぶセッションの出所。access token の期限が切れていれば取り直してから返す
-  function sessionSource(opened: SessionOwner, leaving: () => boolean): ApiSource["session"] {
-    const read = apiSessionOf(auth, opened.userId);
-    return async () => {
-      const now = await read();
-      if (now !== null || deps.signoutFlag.present() || leaving()) return now;
-      const result = await refreshToken();
-      if (result === "ok") return read();
-      if (deps.signoutFlag.present() || leaving()) return null;
-      // 取り直しでは続けられない。読み直すと、キャッシュの無い起動としてサインインのページを出す。貯めた操作は残る
-      if (result === "gone") {
-        deps.location.reload();
-        return null;
-      }
-      throw new SessionUnavailableError(opened);
-    };
-  }
-
-  // refresh token での取り直し。gone はキャッシュが無いか使えず消した、changed は取り直しの間にフラグかキャッシュが替わった。
-  // 並んで頼まれた取り直しは 1 回にまとめる
-  type Refreshed = "ok" | "gone" | "changed" | "temporary";
+// refresh token での取り直し。gone はキャッシュが無いか使えず消した、changed は取り直しの間にフラグかキャッシュが替わった。
+// 並んで頼まれた取り直しは 1 回にまとめる
+type Refreshed = "ok" | "gone" | "changed" | "temporary";
+function tokenRefresher(deps: BootDeps, auth: AuthClient): () => Promise<Refreshed> {
   let refreshing: Promise<Refreshed> | null = null;
-  const refreshToken = (): Promise<Refreshed> =>
-    (refreshing ??= refreshOnce().finally(() => {
-      refreshing = null;
-    }));
 
   async function refreshOnce(): Promise<Refreshed> {
     const tag = await deps.loginStore.readFingerprintTag();
@@ -340,101 +266,210 @@ export async function boot(deps: BootDeps): Promise<BootState> {
     return (await deps.loginStore.writeRefreshed(tag)) === "written" ? "ok" : "changed";
   }
 
-  // このセッションのログインのキャッシュだけを消す。別のセッションのキャッシュは残す
-  async function dropCache(fingerprint: string): Promise<"none" | "same" | "other"> {
-    const relation = await deps.loginStore.compareSession(fingerprint);
-    if (relation === "same") {
-      const tag = await deps.loginStore.readFingerprintTag();
-      if (tag !== null) await deps.loginStore.deleteLoginRow(tag);
-    }
-    return relation;
-  }
+  return () =>
+    (refreshing ??= refreshOnce().finally(() => {
+      refreshing = null;
+    }));
+}
 
-  // 端末のログインのキャッシュから、refresh token で token を取り直して始める。つながらずに取り直せなければ、
-  // 端末の写しを読めるように token の無いまま始める。needToken のときは始めず、読み直しを待つ
-  async function fromCache(needToken = false): Promise<BootState> {
-    if (deps.signoutFlag.present()) return toSignin();
-    await deps.loginStore.purgeExpiredLogin(createClock().epochMs());
-    const cached = await deps.loginStore.readSession();
-    if (cached === null) return toSignin();
-    const result = await refreshToken();
-    if (result === "gone" || deps.signoutFlag.present()) return toSignin();
-    if (result === "temporary" && !needToken && cached.fingerprint !== undefined) {
-      return readyWith({ kind: "error", reason: SELF_OFFLINE }, { userId: cached.userId, fingerprint: cached.fingerprint });
-    }
-    if (result !== "ok") return { kind: "restore_unavailable" };
-    const user = await auth.getUser();
-    return user ? ready(user.access_token) : toSignin();
+// このセッションのログインのキャッシュだけを消す。別のセッションのキャッシュは残す
+async function dropCache({ deps }: Flow, fingerprint: string): Promise<"none" | "same" | "other"> {
+  const relation = await deps.loginStore.compareSession(fingerprint);
+  if (relation === "same") {
+    const tag = await deps.loginStore.readFingerprintTag();
+    if (tag !== null) await deps.loginStore.deleteLoginRow(tag);
   }
+  return relation;
+}
 
-  // ログインをつなぐ戻り。通常のサインインの戻りより先に見て、認可コードと state は signinRedirectCallback へ渡さない
-  // （連携の state はサーバーが作り、通常のサインインの状態のキャッシュに無い）
-  if (target === "return:link") {
-    // 認可コードを先にキャッシュへ保存し、URL を置き換えた後や読み込みの途中の再読み込みでも交換を送れるようにする
-    // （保存→履歴の置き換え→交換の順）
-    keepLinkReturn(deps.sessionStorage, url.search);
-    const state = await fromCache(true);
-    // token を取り直せない間は、読み直して続けられるように URL を保つ
-    if (state.kind === "restore_unavailable") return state;
-    // 認可コードを履歴と再読み込みに残さない。確認のダイアログはサインイン方法の項目の中に出るので、その項目を開いた R14 へ置き換える
-    // （閉じた項目の中で開くと、見えないダイアログがフロントを操作できなくする）
-    deps.history.replaceState(null, "", `${routePath("R14")}?item=logins`);
-    return state.kind === "ready" ? { ...state, linkReturn: url.search } : state;
-  }
-
-  // GitHub App を結ぶ戻り。つなぐ戻りと同じく、保存 → 履歴の置き換えの順にし、code と state を signinRedirectCallback へ渡さない。
-  // 始めたチームの R9 の GitHub との接続の項目が、保存した値を受け取って続ける
-  if (target === "return:github") {
-    here = keepGithubReturn(deps.sessionStorage, url.search);
-    // 別のウィンドウで開いた GitHub からの戻りは、開いた元のタブが続ける
-    if (here === "/" && deps.opened !== undefined && handGithubReturn(deps.opened.opener, url.search)) deps.opened.close();
-    const state = await fromCache(true);
-    if (state.kind === "restore_unavailable") return state;
-    deps.history.replaceState(null, "", here);
-    return state;
-  }
-
-  if (target === "return:signin") {
-    here = "/";
-    let token: string;
-    try {
-      const user = await auth.signinRedirectCallback(url.href);
-      token = user.access_token;
-      here = returnPath(user.state);
-    } catch {
-      // IdP か Cognito が断った戻り。理由と、別のアカウントか別の IdP で入り直す道を、サインインのページに出す
-      const refused = url.searchParams.get("error");
-      if (refused !== null) {
-        const idpError = idpErrorOf(refused);
-        log.info("IdP がサインインを断った", { reason: idpError });
-        return toSignin({ idpError });
-      }
-      return { kind: "returning", target, error: "login_failed", retry: async () => deps.location.reload() };
-    } finally {
-      // 認可コードを履歴と再読み込みに残さない
-      deps.history.replaceState(null, "", here);
-    }
-    return settle(token, await confirmSession(deps, config.api_url, token));
-  }
-  return fromCache();
-
-  async function settle(token: string, confirmed: Confirmed): Promise<BootState> {
-    if (confirmed === "accepted") return ready(token);
-    // 初めて見るログイン。利用者を作らずに案内し、「新しく始める」を選んだときだけ作る（#720）
-    if (confirmed === "first_signin") {
-      return {
-        kind: "first_signin",
-        start: async () => settle(token, await confirmSession(deps, config.api_url, token, true)),
-        back: async () => {
-          await auth.removeUser();
-          return toSignin();
-        },
-      };
-    }
-    // 確定しなかった token はメモリから捨てる
+async function ready(flow: Flow, token: string): Promise<BootState> {
+  const { deps, config, auth } = flow;
+  const self = await readSelf(config.api_url, token, deps.fetch);
+  const fingerprint = await fingerprintOfToken(token);
+  const cached = await deps.loginStore.readSession();
+  const opened: SessionOwner = fingerprint === null || cached === null ? NO_SESSION : { userId: cached.userId, fingerprint };
+  if (self.kind === "unauthorized") {
+    // このセッションでは API を使えない。キャッシュを残すと次の起動も同じになるので消す
+    await withSigninLock(() => dropCache(flow, opened.fingerprint));
     await auth.removeUser();
-    if (confirmed === "failed") return toSignin({ failed: true });
-    // 照合が外れたときは、端末の今の状態（フラグ・キャッシュ）に従う
-    return fromCache();
+    return toSignin(flow, { failed: true });
   }
+  return readyWith(flow, self, opened);
+}
+
+function readyWith(flow: Flow, self: SelfResult, opened: SessionOwner): Extract<BootState, { kind: "ready" }> {
+  const { deps, config, auth, port } = flow;
+  let leaving = false;
+  const relogin = async (idp?: Idp) => {
+    // フロントの読み書きが重ねて求めたときは、先に始めた移動に任せる
+    if (leaving && idp === undefined) return;
+    leaving = true;
+    try {
+      const next = await withSigninLock(async () => {
+        if (deps.signoutFlag.present()) return "stay";
+        return (await dropCache(flow, opened.fingerprint)) === "other" ? "reload" : "redirect";
+      });
+      // 別のタブがサインインし直した後は、そのキャッシュに触れず、読み直して従う
+      if (next === "reload") deps.location.reload();
+      if (next !== "redirect") return;
+      await auth.removeUser();
+      await redirect(flow, idp);
+    } finally {
+      // 移れなかったか、認可の頁から戻った
+      leaving = false;
+    }
+  };
+  const api: ApiSource = {
+    baseUrl: config.api_url,
+    session: sessionSource(flow, opened, () => leaving),
+    refresh: async () => (await flow.refreshToken()) === "ok",
+    opened,
+    leaving: () => leaving,
+  };
+  return { kind: "ready", self, idps: config.idps, ...(config.web_push_public_key === undefined ? {} : { webPushPublicKey: config.web_push_public_key }), relogin, api, ...(port === undefined ? {} : { signout: port }) };
+}
+
+// フロントが送るたびに呼ぶセッションの出所。access token の期限が切れていれば取り直してから返す
+function sessionSource(flow: Flow, opened: SessionOwner, leaving: () => boolean): ApiSource["session"] {
+  const { deps, auth } = flow;
+  const read = apiSessionOf(auth, opened.userId);
+  return async () => {
+    const now = await read();
+    if (now !== null || deps.signoutFlag.present() || leaving()) return now;
+    const result = await flow.refreshToken();
+    if (result === "ok") return read();
+    if (deps.signoutFlag.present() || leaving()) return null;
+    // 取り直しでは続けられない。読み直すと、キャッシュの無い起動としてサインインのページを出す。貯めた操作は残る
+    if (result === "gone") {
+      deps.location.reload();
+      return null;
+    }
+    throw new SessionUnavailableError(opened);
+  };
+}
+
+// 端末のログインのキャッシュから、refresh token で token を取り直して始める。つながらずに取り直せなければ、
+// 端末の写しを読めるように token の無いまま始める。needToken のときは始めず、読み直しを待つ
+async function fromCache(flow: Flow, needToken = false): Promise<BootState> {
+  const { deps, auth } = flow;
+  if (deps.signoutFlag.present()) return toSignin(flow);
+  await deps.loginStore.purgeExpiredLogin(createClock().epochMs());
+  const cached = await deps.loginStore.readSession();
+  if (cached === null) return toSignin(flow);
+  const result = await flow.refreshToken();
+  if (result === "gone" || deps.signoutFlag.present()) return toSignin(flow);
+  if (result === "temporary" && !needToken && cached.fingerprint !== undefined) {
+    return readyWith(flow, { kind: "error", reason: SELF_OFFLINE }, { userId: cached.userId, fingerprint: cached.fingerprint });
+  }
+  if (result !== "ok") return { kind: "restore_unavailable" };
+  const user = await auth.getUser();
+  return user ? ready(flow, user.access_token) : toSignin(flow);
+}
+
+async function settle(flow: Flow, token: string, confirmed: Confirmed): Promise<BootState> {
+  const { deps, config, auth } = flow;
+  if (confirmed === "accepted") return ready(flow, token);
+  // 初めて見るログイン。利用者を作らずに案内し、「新しく始める」を選んだときだけ作る（#720）
+  if (confirmed === "first_signin") {
+    return {
+      kind: "first_signin",
+      start: async () => settle(flow, token, await confirmSession(deps, config.api_url, token, true)),
+      back: async () => {
+        await auth.removeUser();
+        return toSignin(flow);
+      },
+    };
+  }
+  // 確定しなかった token はメモリから捨てる
+  await auth.removeUser();
+  if (confirmed === "failed") return toSignin(flow, { failed: true });
+  // 照合が外れたときは、端末の今の状態（フラグ・キャッシュ）に従う
+  return fromCache(flow);
+}
+
+// ログインをつなぐ戻り。通常のサインインの戻りより先に見て、認可コードと state は signinRedirectCallback へ渡さない
+// （連携の state はサーバーが作り、通常のサインインの状態のキャッシュに無い）
+async function returnFromLink(flow: Flow): Promise<BootState> {
+  const { deps, url } = flow;
+  // 認可コードを先にキャッシュへ保存し、URL を置き換えた後や読み込みの途中の再読み込みでも交換を送れるようにする
+  // （保存→履歴の置き換え→交換の順）
+  keepLinkReturn(deps.sessionStorage, url.search);
+  const state = await fromCache(flow, true);
+  // token を取り直せない間は、読み直して続けられるように URL を保つ
+  if (state.kind === "restore_unavailable") return state;
+  // 認可コードを履歴と再読み込みに残さない。確認のダイアログはサインイン方法の項目の中に出るので、その項目を開いた R14 へ置き換える
+  // （閉じた項目の中で開くと、見えないダイアログがフロントを操作できなくする）
+  deps.history.replaceState(null, "", `${routePath("R14")}?item=logins`);
+  return state.kind === "ready" ? { ...state, linkReturn: url.search } : state;
+}
+
+// GitHub App を結ぶ戻り。つなぐ戻りと同じく、保存 → 履歴の置き換えの順にし、code と state を signinRedirectCallback へ渡さない。
+// 始めたチームの R9 の GitHub との接続の項目が、保存した値を受け取って続ける
+async function returnFromGithub(flow: Flow): Promise<BootState> {
+  const { deps, url } = flow;
+  flow.here = keepGithubReturn(deps.sessionStorage, url.search);
+  // 別のウィンドウで開いた GitHub からの戻りは、開いた元のタブが続ける
+  if (flow.here === "/" && deps.opened !== undefined && handGithubReturn(deps.opened.opener, url.search)) deps.opened.close();
+  const state = await fromCache(flow, true);
+  if (state.kind === "restore_unavailable") return state;
+  deps.history.replaceState(null, "", flow.here);
+  return state;
+}
+
+async function returnFromSignin(flow: Flow): Promise<BootState> {
+  const { deps, config, auth, url } = flow;
+  flow.here = "/";
+  let token: string;
+  try {
+    const user = await auth.signinRedirectCallback(url.href);
+    token = user.access_token;
+    flow.here = returnPath(user.state);
+  } catch {
+    // IdP か Cognito が断った戻り。理由と、別のアカウントか別の IdP で入り直す道を、サインインのページに出す
+    const refused = url.searchParams.get("error");
+    if (refused !== null) {
+      const idpError = idpErrorOf(refused);
+      log.info("IdP がサインインを断った", { reason: idpError });
+      return toSignin(flow, { idpError });
+    }
+    return { kind: "returning", target: "return:signin", error: "login_failed", retry: async () => deps.location.reload() };
+  } finally {
+    // 認可コードを履歴と再読み込みに残さない
+    deps.history.replaceState(null, "", flow.here);
+  }
+  return settle(flow, token, await confirmSession(deps, config.api_url, token));
+}
+
+export async function boot(deps: BootDeps): Promise<BootState> {
+  let config: WebConfig;
+  try {
+    config = await loadRuntimeConfig(deps.fetch);
+  } catch {
+    return { kind: "config_unavailable" };
+  }
+  const worker = deps.serviceWorker;
+  // 保存の完了を待つと最初のページが遅れるので、待たない
+  if (worker !== undefined) void worker.register(config).catch(worker.failed);
+  // 前の版のフロントのキャッシュは、読まずに消す
+  deps.sessionStorage.removeItem(legacyUserKey(config));
+  if (!config.login_ready) return { kind: "login_waiting" };
+
+  const url = new URL(deps.location.href);
+  const arrivedMoved = takeMovedMark(url, deps.history);
+  const target = matchReturn(url);
+  const port = deps.signout?.(config);
+  if (target === "return:signout" && port === undefined) return { kind: "returning", target };
+
+  const auth = deps.createAuth(config);
+  const flow: Flow = { deps, config, auth, port, url, arrivedMoved, refreshToken: tokenRefresher(deps, auth), here: returnPath({ returnTo: `${url.pathname}${url.search}` }) };
+  // 途中のフラグは、どの経路で開いても、サインインと利用者のデータを出す前に読む（signin.md の「サインアウト」）
+  if (port !== undefined && (target === "return:signout" || deps.signoutFlag.present())) {
+    // 専用の戻り先（/signed-out）からのサインイン。Google は前に選んだアカウントを覚え、断ったアカウントでも選択の画面を出さずに
+    // 使い続けるので、アカウントを選ばせる（#1157）
+    return { kind: "signing_out", port, idps: config.idps, signin: (idp) => startSignin(flow, idp, idp === "google") };
+  }
+  if (target === "return:link") return returnFromLink(flow);
+  if (target === "return:github") return returnFromGithub(flow);
+  if (target === "return:signin") return returnFromSignin(flow);
+  return fromCache(flow);
 }
