@@ -241,8 +241,8 @@ describe("defaultApiDeps", () => {
     expect(SIGNIN_TEAM_OPERATIONS).toHaveLength(21);
   });
 
-  it("操作の表の F4〜F6・F8・F38・F43 の操作は 30 ある", () => {
-    expect(PROJECT_OPERATIONS).toHaveLength(30);
+  it("操作の表の F4〜F6・F8・F38・F43 の操作は 31 ある", () => {
+    expect(PROJECT_OPERATIONS).toHaveLength(31);
   });
 
   // 経路だけが抜けると、どちらの単体テストも通ったまま、フロントからの呼び出しが 404 になる（session_clouds.list・session_containers.rename・session_queue_items.dismiss で起きた）。

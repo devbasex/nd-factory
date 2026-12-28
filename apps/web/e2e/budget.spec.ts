@@ -118,13 +118,14 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
     await openQueue(page);
     return approveFromQueue(page, await begin(page, answered(page)));
   },
+  // 見本の承認は設計の承認なので、承認しない答えのボタンは「変更要求」になる。押す手数は「却下」と同じ（#2697）
   "S3 却下": async (page) => {
     await openQueue(page);
     const run = await begin(page, answered(page));
     await run.tap(queueRow(page, APPROVAL));
-    await run.tap(button(page, "却下"));
-    await main(page).getByLabel("理由", { exact: true }).fill("作り物の却下の理由");
-    await run.tap(button(page, "却下を確定する"));
+    await run.tap(button(page, "変更要求"));
+    await main(page).getByLabel("直す所", { exact: true }).fill("作り物の直す所");
+    await run.tap(button(page, "変更要求を確定する"));
     return run;
   },
   // 通知を押す 1 手で承認の詳細を開き、会話を通らない
