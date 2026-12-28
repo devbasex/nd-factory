@@ -19,6 +19,7 @@
 .nd-plugin-kinds {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
 }
 .nd-plugin-kinds [aria-pressed="true"] {
@@ -44,4 +45,22 @@
   display: grid;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
+}
+/* ボタンの形にするリンク */
+.nd-plugins a.nd-button {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  text-decoration: none;
+}
+.nd-plugin-form {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+.nd-plugin-form .nd-field {
+  inline-size: 100%;
 }
