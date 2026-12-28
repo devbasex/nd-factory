@@ -260,7 +260,8 @@ describe("R19 の自分のマシン", () => {
     const text = machineItem(host)!.textContent!;
     expect(text).toContain("このPCのキーはファイルに置いています（キーの保管庫を使えませんでした）");
     expect(text).toContain("Intel の Mac・WSL2・TPM が無い");
-    expect(text).toContain("収集コンテナが動いていません");
+    expect(text).toContain("セッションの会話を PC から集められていません");
+    expect(text).not.toContain("収集コンテナ");
     expect(text).toContain("nd ランタイムを更新してください（0.2.0 以上が必要です）");
     expect(text).toContain("盗まれた兆候");
     // 鍵の作り直しは同梱の Node.js で動く入口で打ち、PC の Node.js を前提にしない（#1718）

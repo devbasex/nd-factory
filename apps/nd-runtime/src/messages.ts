@@ -1,6 +1,7 @@
 import { lchown, lstat, mkdir, readdir, readFile, rename, rm, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { sessionMessage, type InputResult, type MachineInput, type MessageState, type SessionMessage } from "@nd-factory/contracts/machine-endpoint";
+import { WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import { z } from "zod";
@@ -41,10 +42,10 @@ async function messageStateOf(relayDir: string, sessionId: string): Promise<Mess
   return { session_id: sessionId, phase, message: message?.input_id ?? null, handed: handed?.input_id ?? null };
 }
 
-/** 共有ディレクトリにある、会話ごとの文の受け渡しの状態。`messages/` が無いか、リンクなら空 */
+/** 共有ディレクトリにある、会話ごとの文の受け渡しの状態。`messages/` が無いか、リンクなら空。会話の ID の形でない名前のファイルは見ない */
 export async function listMessages(relayDir: string): Promise<MessageState[]> {
   if (!(await isDirectory(messagesDir(relayDir)))) return [];
-  const sessions = new Set((await readdir(messagesDir(relayDir))).flatMap((name) => FILE_NAME.exec(name)?.[1] ?? []));
+  const sessions = new Set((await readdir(messagesDir(relayDir))).flatMap((name) => FILE_NAME.exec(name)?.[1] ?? []).filter((id) => WRAPPER_ID_PATTERN.test(id)));
   return await Promise.all([...sessions].sort().map((sessionId) => messageStateOf(relayDir, sessionId)));
 }
 

@@ -2,7 +2,7 @@ import { chunkRequest, chunkResponse, STATUS_BATCH_MAX } from "@nd-factory/contr
 import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS } from "@nd-factory/contracts/rows/local";
 import type { z } from "zod";
 import { sendSigned } from "../client.ts";
-import { collectOnce, type CollectorContext, type CollectorUnavailable, type CollectResult, type Cursor, sizeCursor, splitProbes, SWEEP_EVERY_MS, sweepOnce } from "../collect.ts";
+import { collectOnce, type CollectorContext, type CollectUnavailable, type CollectResult, type Cursor, sizeCursor, splitProbes, SWEEP_EVERY_MS, sweepOnce } from "../collect.ts";
 import { applyOutcome, carryOverContainers, type Conv, type PendingItem, readPending, scanContainers, slotOf, toChunkItem } from "../conversations.ts";
 import type { DevRead } from "../dev-container-relay.ts";
 import { rangeKeyOf } from "../pause-ranges.ts";
@@ -100,12 +100,12 @@ export function createChunks({ ctx, dir, keep, log, now, persist }: RunBase, { l
   };
 
   /** 収集コンテナの様子と、この回に読めた質問・発言の状態を持つ。収集コンテナを読めなかった回は、その分を前の値のままにする */
-  const noteCollected = (result: CollectResult | { unavailable: CollectorUnavailable }, devIds: ReadonlySet<string>, devReads: readonly DevRead[]): void => {
+  const noteCollected = (result: CollectResult | CollectUnavailable, devIds: ReadonlySet<string>, devReads: readonly DevRead[]): void => {
     readings.collectorOk = !("unavailable" in result);
     readings.collectorState = "unavailable" in result ? result.unavailable : "running";
     if (!("unavailable" in result)) {
       readings.collectorLast = result;
-    } else if (result.unavailable !== "not_used") log("collector_unavailable", { reason: result.unavailable });
+    } else if (result.unavailable !== "not_used" && result.unavailable !== "opening") log("collector_unavailable", { reason: "failure" in result ? result.failure : result.unavailable });
     // ハートビートの間に Docker が終わって戻ることがある。次のハートビートで、止まったセッションと収集コンテナを見直す
     if (readings.collectorState === "docker_unavailable") {
       onDockerLost();

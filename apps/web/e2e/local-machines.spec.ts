@@ -168,11 +168,15 @@ test("表示を英語にすると、PC の状態と案内に「Sending paused」
   expect(await fits(page)).toBe(true);
 });
 
-test("収集コンテナが動いていなければ、マシン別の一覧に、コンテナの会話を集められないと出す", async ({ page }) => {
+test("会話を集められていなければ、マシン別の一覧に、待つ・更新する・Docker を確かめることを出し、横にはみ出さない（#3172）", async ({ page }) => {
   await serveLocal(page, threePlaces({ collector_state: "not_running" }));
   await signIn(page, "/");
   await byMachine(page);
-  await expect(page.getByText("収集コンテナが動いていません")).toBeVisible();
+  const notice = page.locator(".nd-sessions [data-machine]").getByText(/会話を PC から集められていません/);
+  await expect(notice).toBeVisible();
+  for (const step of ["しばらく待って", "nd ランタイムを更新", "Docker が動いているか"]) await expect(notice).toContainText(step);
+  await expect(page.getByText("収集コンテナ")).toHaveCount(0);
+  expect(await fits(page)).toBe(true);
 });
 
 test("ディスクの空きを測れていなければ、マシン別の一覧と動作環境に出し、横にはみ出さない（#1902）", async ({ page }) => {
