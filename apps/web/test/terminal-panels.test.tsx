@@ -5,6 +5,8 @@ import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import { forgetSessionFiles, sessionFilesOf } from "../src/screens/local/editor-connection.ts";
 import { type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { TerminalNotice } from "../src/screens/local/terminal-notice.tsx";
+import { OpenTerminalContext } from "../src/screens/frame/open-terminal.ts";
+import { TerminalEntry } from "../src/screens/local/terminal-entry.tsx";
 import { closeTerminalPanel, openTerminalPanel, useTerminalPanels } from "../src/screens/local/terminal-panels.ts";
 import type { FrameSessions } from "../src/ui/frame/frame-chat.tsx";
 import { useOpenTerminal } from "../src/ui/frame/frame-terminals.tsx";
@@ -109,6 +111,43 @@ describe("ターミナルを開く入口", () => {
   it("トグルが Off の間は、どの幅でも出さない", () => {
     expect(hasEntry({ on: false })).toBe(false);
     expect(hasEntry({ on: false, paneled: false, path: "/m/mch_1/c/ses_a/sessions/claude-1" })).toBe(false);
+  });
+});
+
+describe("「ターミナルに接続」の「ターミナルパネルで開く」", () => {
+  const session = { machine_id: "mch_1", container_id: "ses_a", session_id: "claude-1" } as ComponentProps<typeof TerminalEntry>["session"];
+
+  function entry({ state = "running", online = true, openTerminal = vi.fn() }: { state?: string; online?: boolean; openTerminal?: (() => void) | null }) {
+    const feed = { containers: [{ machine_id: "mch_1", session_id: "ses_a", state }], machines: [{ machine_id: "mch_1", state: "online", paused: false }], rows: [], followsMoves: false } as unknown as SessionFeed;
+    const onOpen = vi.fn();
+    const { host } = render(
+      <SessionFeedContext value={feed}>
+        <OpenTerminalContext value={openTerminal}>
+          <TerminalEntry session={session} online={online} onOpen={onOpen} />
+        </OpenTerminalContext>
+      </SessionFeedContext>,
+    );
+    return { host, onOpen, openTerminal };
+  }
+
+  it("押すと、ダイアログを閉じてターミナルを開く", () => {
+    const { host, onOpen, openTerminal } = entry({});
+    act(() => host.querySelector("button")!.click());
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(openTerminal).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [{ state: "stopped" }, "再開すると開けます"],
+    [{ online: false }, "オンラインになると開けます"],
+  ])("開けない理由があるときは、ボタンの代わりに理由を出す（%o）", (at, says) => {
+    const { host } = entry(at);
+    expect(host.querySelector("button")).toBeNull();
+    expect(host.textContent).toContain(says);
+  });
+
+  it("ターミナルを開けない会話とトグルが Off の間は、何も出さない", () => {
+    expect(entry({ openTerminal: null }).host.textContent).toBe("");
   });
 });
 
