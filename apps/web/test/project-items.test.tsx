@@ -162,3 +162,49 @@ describe("項目の行の動き", () => {
     expect(rows(host)[0]).toEqual(["repositories", "done", "acme/web"]);
   });
 });
+
+describe("ページの知らせと、読めないとき（現状固定。#3194）", () => {
+  it("作った後に開いたときだけ「作りました」を出し、見出しへフォーカスを移す", async () => {
+    const { host } = settingsScreen(world({}), { at: { pathname: "/", state: { created: true } } });
+    await rowsReady(host);
+    expect(host.querySelector("p[data-created]")?.textContent).toBe("プロジェクトを作成しました");
+    expect(document.activeElement).toBe(host.querySelector("[data-pane-title]"));
+    unmountAll();
+    const direct = settingsScreen(world({}));
+    await rowsReady(direct.host);
+    expect(direct.host.querySelector("p[data-created]")).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("プロジェクトを読めなければ、行を出さずに枠の名前と「もう一度」を出し、押すと読み直す", async () => {
+    let down = true;
+    const handler = world({});
+    const { host } = settingsScreen((name, item) => (down && name === "projects.get" ? { ok: false, status: 503, reason: "unavailable" } : handler(name, item)));
+    const retry = () => [...host.querySelectorAll("button")].find((b) => b.textContent === "もう一度");
+    await until(() => expect(retry()).toBeDefined());
+    expect(host.querySelectorAll('[data-item], [data-state="rows"], [data-part="project-team"]')).toHaveLength(0);
+    expect(host.querySelector("[data-pane-title]")?.textContent).toBe("acme-web");
+    down = false;
+    click(retry());
+    await rowsReady(host);
+    expect(host.querySelector('[data-part="project-team"]')?.textContent).toBe("acme ・ オーナー");
+  });
+
+  it("確定待ちの件が後の送信で拒まれたら、その理由を「所属チーム」の行のすぐ下に出す", async () => {
+    const device = { ...deviceOf().device, takeRejection: (id: string) => (id === PROJECT_ID ? "project_transfer_in_progress" : null) } as ReturnType<typeof deviceOf>["device"];
+    const { host } = settingsScreen(world({}), { device });
+    await until(() => expect(row(host, "assignment").querySelector('[data-part="below"] [role="alert"]')?.textContent).toBe("プロジェクトを別のチームへ移管している途中です"));
+    expect(host.querySelectorAll('[data-part="below"]')).toHaveLength(1);
+  });
+
+  it("検証環境の行は、フィーチャートグルが On のときだけ、クラウドの連携の次に出す", async () => {
+    const handler = world({});
+    const flagged = settingsScreen((name, item) => (["local_envs.list", "machines.list"].includes(name) ? list([]) : handler(name, item)), { flags: new Map([["local_environment", true]]) });
+    await rowsReady(flagged.host);
+    expect(rows(flagged.host).map(([id]) => id).slice(-4)).toEqual(["local-env", "name", "assignment", "danger"]);
+    unmountAll();
+    const without = settingsScreen(handler);
+    await rowsReady(without.host);
+    expect(row(without.host, "local-env")).toBeNull();
+  });
+});
