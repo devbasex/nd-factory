@@ -2,7 +2,7 @@ import { z } from "zod";
 import { allowedDomain } from "../allowed-domain.ts";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
-import { pluginName, pluginPath } from "../plugins.ts";
+import { PLUGIN_CONTENTS_MAX, pluginName, pluginPath } from "../plugins.ts";
 import { colorTheme, commitSha, conversationLanguage, githubRepo, languageTag, timeZone, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
 import { authPublicKey } from "./local/ndf-auths.ts";
@@ -278,7 +278,7 @@ export const pluginRow = overwriteRow(1, {
   // 更新の前の SHA（元に戻すときに使う）。更新していなければ持たない
   previous_commit_sha: commitSha.optional(),
   // 中身の一覧の写し。SHA が決まれば変わらないので、一覧を出すたびに GitHub を読まないために持つ
-  contents: z.array(z.strictObject({ kind: z.enum(["skill", "command", "agent", "hook", "mcp_server", "lsp_server", "monitor", "mod", "executable"]), name: z.string().min(1).max(200) })).max(500),
+  contents: z.array(z.strictObject({ kind: z.enum(["skill", "command", "agent", "hook", "mcp_server", "lsp_server", "monitor", "mod", "executable"]), name: z.string().min(1).max(200) })).max(PLUGIN_CONTENTS_MAX),
   enabled: z.boolean(),
   scope: pluginScope,
   // 新しいバージョンを最後に調べた時刻と、見つけた SHA（無ければ null）。まだ調べていなければ持たない

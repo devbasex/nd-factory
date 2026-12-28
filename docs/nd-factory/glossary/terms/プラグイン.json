@@ -1,6 +1,6 @@
 {
   "term": "プラグイン",
   "context": "project",
-  "meaning": "本人が nd-factory のアカウントに入れ、どの PC のどのセッションの Claude Code でも使えるようにするもの。設定の「プラグイン」に並ぶのは、コネクタ・Skill・Skill やフックや MCP サーバーを束ねた Claude Code のプラグインの 3 つ。バージョンはコミットの SHA で固定し、本人が押したときだけ更新する。`ndf run` のワーカーには渡さない（#2941 の設計。まだ作っていない）",
+  "meaning": "本人が nd-factory のアカウントに入れ、どの PC のどのセッションの Claude Code でも使えるようにするもの。設定の「プラグイン」に並ぶのは、コネクタ・Skill・Skill やフックや MCP サーバーを束ねた Claude Code のプラグインの 3 つ。バージョンはコミットの SHA で固定し、本人が押したときだけ更新する。`ndf run` のワーカーには渡さない（#2941 の設計。作ったのは API だけで、まだ使えない）",
   "source": "docs/nd-factory/plugins.md"
 }

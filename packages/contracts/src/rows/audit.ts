@@ -2,8 +2,8 @@ import { z } from "zod";
 import { flagName } from "../feature-flags.ts";
 import { rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
-import { PLUGINS_MAX, pluginName } from "../plugins.ts";
-import { commitSha, utcDateTime } from "../values.ts";
+import { PLUGINS_MAX, pluginName, pluginPath } from "../plugins.ts";
+import { commitSha, githubRepo, utcDateTime } from "../values.ts";
 import { githubRepositoryId, NDF_PULL_CHANGES_MAX } from "./local.ts";
 import { contextExtensionAnswer, contextExtensionWait } from "./local/context-extension.ts";
 import { browserConnectionRow, browserEndReason } from "./local/browser-connections.ts";
@@ -63,6 +63,9 @@ export type AuditConnector = z.infer<typeof auditConnector>;
 export const PLACED_SESSIONS_MAX = 10;
 export const auditPlacedPlugins = z.array(z.strictObject({ session_id: idOf("ses"), plugins: z.array(z.strictObject({ name: pluginName, commit_sha: commitSha })).max(PLUGINS_MAX) })).min(1).max(PLACED_SESSIONS_MAX);
 export type AuditPlacedPlugins = z.infer<typeof auditPlacedPlugins>;
+// 足したか更新したプラグイン（docs/nd-factory/plugins.md の「API と記録」）。前の SHA は、足したときは null
+export const auditPlugin = z.strictObject({ name: pluginName, repository: githubRepo, path: pluginPath, before_commit_sha: commitSha.nullable(), after_commit_sha: commitSha });
+export type AuditPlugin = z.infer<typeof auditPlugin>;
 // SaaS 管理の変更（docs/nd-factory/detail/saas-admin.md の「操作の記録」）。SaaS オーナーを足したか外したか、フラグのどの段を前のどの値から後のどの値へ変えたか、だれのどのプロジェクトの開発者モードを入れたか切ったか。
 // 値の無いこと（段の行が無い）は null。呼び名とメールアドレスは書かず、読むときに利用者の行から引く
 export const auditSaasChange = z.discriminatedUnion("kind", [
@@ -104,6 +107,8 @@ export const auditRow = auditRecordRow(1, {
   connector: auditConnector.optional(),
   // セッションに置いたプラグインの報告を受けた、ハートビートの行だけが持つ
   placed_plugins: auditPlacedPlugins.optional(),
+  // プラグインを足したか更新した要素だけが持つ
+  plugin: auditPlugin.optional(),
   // 専用の操作を持たない機能を使った行だけが持つ、フィーチャートグルの名前。機能の使われ方を数えるのに使う（docs/nd-factory/feature-usage.md）。
   // 表から外したトグルの名前を持つ前の行も読めるよう、名前の形だけを見る
   feature: flagName.optional(),

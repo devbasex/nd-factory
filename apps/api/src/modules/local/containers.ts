@@ -33,7 +33,7 @@ import {
   type UnsavedWork,
 } from "@nd-factory/contracts/rows/local";
 import { type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
-import { PLUGIN_PREFIX, pluginCodec, type PluginScope } from "@nd-factory/contracts/rows/users";
+import { PLUGIN_PREFIX, pluginCodec } from "@nd-factory/contracts/rows/users";
 import { toolLabelOf } from "@nd-factory/contracts/secret-tools";
 import { isSelf } from "@nd-factory/core/auth";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
@@ -48,6 +48,7 @@ import { stateOf } from "../machines/limits.ts";
 import { isResting } from "../machines/machine-stops.ts";
 import { supportsFeature } from "../machines/features.ts";
 import { ownerNameColumn, readMachine, readOwnerMachines, teamEnabled, teamsUnchanged } from "../machines/rows.ts";
+import { isInScope } from "../plugins/scope.ts";
 import { load, loadAll, loadProject, projectPk, repositoriesOf, workProjectOf } from "../projects/rows.ts";
 import { accountSecretRows } from "../secrets/delivery.ts";
 import { seatOf } from "../teams/seats-of.ts";
@@ -977,9 +978,6 @@ async function withSeatedProject(db: Db, userId: Id<"usr">, rows: readonly Sessi
     return seatless.has(row.session_id) || project === undefined || project.current_team_id !== row.team_id ? [] : [{ row, project }];
   });
 }
-
-/** 選択を、そのプロジェクトで使うか（plugins.md の「委任の範囲」）。だれがどの経路で足したかは見ない */
-const isInScope = (scope: PluginScope, projectId: string): boolean => (scope.kind === "all" ? !scope.excluded_project_ids.includes(projectId) : scope.project_ids.includes(projectId));
 
 // 始めるか動いているセッションごとの、使うプラグインと Skill（plugins.md の「1 つを置くまで」）。無効のもの・渡さない名前のもの・プロジェクトが使う範囲に入らないものは載せず、
 // 使うものの無いセッションと、持ち主の席が無いチームと、セッションの後でほかのチームへ移ったプロジェクトの分は返さない
