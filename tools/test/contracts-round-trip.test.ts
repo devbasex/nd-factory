@@ -274,6 +274,8 @@ const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.crea
 const LOCAL_BROWSER_OPERATIONS = ["local_browsers.list", "local_browsers.create", "local_browsers.update", "local_browsers.report", "local_browsers.delete"];
 /** 入れたプラグインの選択の 4 つの操作（#2968） */
 const PLUGIN_OPERATIONS = ["plugin_catalog.get", "plugins.list", "plugins.create", "plugins.update", "plugins.delete"];
+/** 理解の記録の 3 つの操作（#1710） */
+const UNDERSTANDING_OPERATIONS = ["understandings.list", "understandings.advance", "understandings.revert"];
 /** フィーチャートグルの読み出し（#1750）と SaaS 管理の操作（#1751） */
 const FEATURE_FLAG_OPERATIONS = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_developer_modes.list", "saas_developer_modes.update", "saas_audit_records.list", "saas_feature_usage.get"];
 /** Issue の候補・文書ビューア・ndf-home のリポジトリ・共有文書の置き場・クラウドの連携・設定の控えとの差分・止めた控えの選び方の 17 の操作。スタックの PROJECT_OPERATIONS の残りと同じ集まり */
@@ -283,7 +285,7 @@ const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   {
     kind: "endpoint",
     endpoint: "user",
-    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...PROJECT_REST_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...PLUGIN_OPERATIONS, ...SECRET_OPERATIONS, ...FEATURE_FLAG_OPERATIONS],
+    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...PROJECT_REST_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...PLUGIN_OPERATIONS, ...UNDERSTANDING_OPERATIONS, ...SECRET_OPERATIONS, ...FEATURE_FLAG_OPERATIONS],
     until: "残りの操作の課題",
     why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#721 は文書の読み出し・検索・設定の 4 の操作を、#6 は Issue の候補の操作を、#286 と #606 は通知と通知先の 7 の操作を、#770 は許可されたドメインの 3 の操作を、#2206 は手元の Chrome の登録の 4 の操作を、#754 はシークレットの 4 の操作を、#1750 はフィーチャートグルの読み出しを、#1751 は SaaS 管理の 6 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
   },

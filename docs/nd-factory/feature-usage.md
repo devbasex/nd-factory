@@ -47,6 +47,7 @@
 | `guide.beginner_mode` | `recorded`: 進め方でビギナーモードを選んだ（`users.update`）。通常モードへ戻した分は数えない。トグルは既定で Off なので、On にするまで `recent` になる |
 | `self_diagnosis` | `unmeasured`: `nd-diagnose` は PC の中だけで答え、API に何も送らない |
 
+- [理解の記録](beginner-mode.md#理解の記録の操作) の操作（`understandings.*`）は、操作ごとの数にも入れない。答えた回数を、件数でも本人のほかの人に見せないためである
 - ひとりでに呼ばれる操作は、書かない。例えば `browser_connections.open` は途切れた接続をつなぎ直すときにも呼ばれ、`machine.session_carries.create` はセッションを止めるたびに呼ばれる
 - `feature` に残すのは、トグルの名前だけである。もともと書く行に列を 1 つ足すだけなので、書き込みの回数は増えない
 - `feature` を残すのは、1 回の使用につき 1 行だけである。成功した要素の行に残し、その要求の要約の行には残さないので、二重に数えない

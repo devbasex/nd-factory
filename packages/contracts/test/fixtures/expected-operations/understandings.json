@@ -1,0 +1,7 @@
+{
+  "operations": {
+    "understandings.list": {},
+    "understandings.advance": { "sameTarget": ["viewpoint"] },
+    "understandings.revert": { "sameTarget": ["viewpoint"] }
+  }
+}
