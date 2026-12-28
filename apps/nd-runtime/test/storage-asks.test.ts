@@ -64,7 +64,7 @@ const container = (sessionId: string, name: string, more: Partial<StorageCandida
 });
 
 /** 偽の PC。セッションの状態・候補・送った文・判断の出力・行った操作・記録を持つ */
-function fakePc(sessions: { session_id: string; state: "running" | "stopped" }[], candidates: Record<string, StorageCandidate[]>) {
+function fakePc(sessions: { session_id: string; state: "running" | "stopped" | "paused" }[], candidates: Record<string, StorageCandidate[]>) {
   const pc = {
     nowMs: T0,
     sessions,
@@ -347,7 +347,7 @@ describe("AI が起動できなくても、スクリプトの片付け・抑制�
     const calls: string[][] = [];
     const docker: CommandRunner = async (args) => {
       calls.push([...args]);
-      if (args[0] === "container" && args[1] === "inspect") return ok("true\n");
+      if (args[0] === "container" && args[1] === "inspect") return ok("true false\n");
       return ok();
     };
     const cleaner = createStorageCleaner({ docker, machineId: MACHINE_ID, now: () => T0, sessions: async () => [{ session_id: SES, state: "running" }], logger: { info: () => undefined, warn: () => undefined } });
@@ -594,11 +594,22 @@ describe("流している Issue の番号を読む", () => {
 describe("現状固定: 決めた操作を、消す直前に事実を読み直してから行う", () => {
   const names = sessionNames(SES, MACHINE_ID);
   /** 偽の Docker とセッションの中の実行。答えは引数の並びで引き、呼ばれた順を残す */
-  function fakeActions(answers: { sidecar?: boolean; cacheSize?: string; prune?: number; inspect?: CommandResult; rm?: number; listed?: CommandResult; runs?: CommandResult; remove?: number }) {
+  function fakeActions(answers: { sidecar?: boolean; pausedFrom?: (call: string) => boolean; cacheSize?: string; prune?: number; inspect?: CommandResult; rm?: number; listed?: CommandResult; runs?: CommandResult; remove?: number }) {
     const calls: string[] = [];
+    let paused = false;
+    /** 打ったものを残し、`pausedFrom` に当てはまったら、その後はセッションを凍らせる */
+    const called = (call: string): void => {
+      calls.push(call);
+      paused ||= answers.pausedFrom?.(call) === true;
+    };
     const docker: CommandRunner = async (args) => {
-      calls.push(args.join(" "));
-      if (args[0] === "container" && args[1] === "inspect" && args.at(-1) === names.sidecar) return ok(answers.sidecar === true ? "true\n" : "false\n");
+      // PC の Docker で状態を読むだけのものは、呼ばれた順に残さない
+      if (args[0] === "container" && args[1] === "inspect" && args.includes("{{.State.Running}} {{.State.Paused}}")) {
+        if (answers.pausedFrom?.("") === true) paused = true;
+        const running = args.at(-1) === names.sidecar ? answers.sidecar === true : true;
+        return ok(`${running} ${running && paused}\n`);
+      }
+      called(args.join(" "));
       const inner = args[0] === "exec" ? args.slice(5) : [];
       if (inner[0] === "system") return ok(`Images\t1GB\nBuild Cache\t${answers.cacheSize ?? ""}\n`);
       if (inner[0] === "builder") return { code: answers.prune ?? 0, stdout: "", stderr: "" };
@@ -607,7 +618,7 @@ describe("現状固定: 決めた操作を、消す直前に事実を読み直�
       return ok();
     };
     const runnerOf = (sessionId: string, command: string): CommandRunner => async (args) => {
-      calls.push(command === "sh" ? `${sessionId}:sh` : `${sessionId}:${command} ${args.join(" ")}`);
+      called(command === "sh" ? `${sessionId}:sh` : `${sessionId}:${command} ${args.join(" ")}`);
       // 実行の状態は、クローンを最後の引数に渡して読む
       if (command === "sh" && args.at(-1) === "/work/acme") return answers.runs ?? runs();
       if (command === "sh") return answers.listed ?? ok();
@@ -670,6 +681,63 @@ describe("現状固定: 決めた操作を、消す直前に事実を読み直�
       expect(pc.calls.some((c) => c.includes("worktree remove"))).toBe(false);
     }
     expect(await fakeActions({ listed: row("0", "0"), runs: runs({ 40: "stopped", 41: "running" }) }).actions.execute(wt, "remove_worktree")).toBe("done");
+  });
+
+  describe("一時停止のセッションには docker exec を打たない（#3004）", () => {
+    const always = () => true;
+    const operations = [
+      [cache, "prune_build_cache"],
+      [test, "remove_test_container"],
+      [wt, "remove_worktree"],
+    ] as const;
+
+    it("候補を集めるとき: 一覧では動いているか止まっているセッションでも、凍っていれば何も打たず、候補にしない", async () => {
+      for (const state of ["running", "stopped"] as const) {
+        const pc = fakeActions({ sidecar: true, listed: row("0", "0"), pausedFrom: always });
+        expect(await pc.actions.facts({ session_id: SES, state })).toBeNull();
+        expect(pc.calls).toEqual([]);
+      }
+    });
+
+    it("候補を集める途中で凍ったら、続きを打たず、読みかけの事実を候補にしない", async () => {
+      const first = fakeActions({ sidecar: true, listed: row("0", "0"), pausedFrom: (c) => c === `${SES}:sh` });
+      expect(await first.actions.facts({ session_id: SES, state: "running" })).toBeNull();
+      expect(first.calls).toEqual([`${SES}:sh`]);
+      const ps = fakeActions({ sidecar: true, listed: row("0", "0"), pausedFrom: (c) => c.includes(" ps ") });
+      expect(await ps.actions.facts({ session_id: SES, state: "running" })).toBeNull();
+      expect(ps.calls.filter((c) => c.includes("system df"))).toEqual([]);
+    });
+
+    it("決めた片付けを行うとき: 凍っていれば、サイドカーへもセッションのコンテナへも打たず、変わったものとして返す", async () => {
+      for (const [candidate, operation] of operations) {
+        const pc = fakeActions({ sidecar: true, inspect: ok("false\t21\n"), listed: row("0", "0"), pausedFrom: always });
+        expect(await pc.actions.execute(candidate, operation)).toBe("changed");
+        expect(pc.calls).toEqual([]);
+      }
+    });
+
+    it("消す直前の読み直しの後に凍ったら消さず、打っている間に凍って失敗したものも失敗として残さない", async () => {
+      const container = fakeActions({ sidecar: true, inspect: ok("false\t21\n"), pausedFrom: (c) => c.includes("container inspect") });
+      expect(await container.actions.execute(test, "remove_test_container")).toBe("changed");
+      expect(container.calls).toHaveLength(1);
+      const prune = fakeActions({ sidecar: true, prune: 1, pausedFrom: (c) => c.includes("builder prune") });
+      expect(await prune.actions.execute(cache, "prune_build_cache")).toBe("changed");
+      let reads = 0;
+      const tree = fakeActions({ listed: row("0", "0"), pausedFrom: (c) => c === `${SES}:sh` && (reads += 1) === 2 });
+      expect(await tree.actions.execute(wt, "remove_worktree")).toBe("changed");
+      expect(tree.calls).toEqual([`${SES}:sh`, `${SES}:sh`]);
+    });
+
+    it("一覧で一時停止のセッションは、頼まず、判断にも回さない。再開したら頼む", async () => {
+      const pc = fakePc([{ session_id: SES, state: "paused" }], { [SES]: [cache, wt] });
+      const asks = createStorageAsks(pc.deps());
+      await asks.tick("attention");
+      expect([pc.sent.length, pc.prompts.length]).toEqual([0, 0]);
+      pc.sessions = [{ session_id: SES, state: "running" }];
+      pc.nowMs += 6 * MIN;
+      await asks.tick("attention");
+      expect(pc.sent).toHaveLength(1);
+    });
   });
 
   describe("ndf run が流している作業場所を、消す候補に入れない", () => {
