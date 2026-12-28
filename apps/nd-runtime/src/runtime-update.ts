@@ -61,7 +61,7 @@ const PART_POLL_MS = 60 * 60_000;
  * 入れ替えの印。restarting は新しい版が起きるのを待つ、rolled_back は前の版へ戻した。node は Node.js を替えたときの戻し方。
  * pid は入れ替えた古い常駐のプロセス（前の版が書いた印には無い）
  */
-const updateMarker = z.object({ state: z.enum(["restarting", "rolled_back"]), from: z.string(), to: z.string(), pid: z.int().min(1).optional(), node: nodeMarker.optional() });
+export const updateMarker = z.object({ state: z.enum(["restarting", "rolled_back"]), from: z.string(), to: z.string(), pid: z.int().min(1).optional(), node: nodeMarker.optional() });
 type UpdateMarker = z.infer<typeof updateMarker>;
 
 async function readMarker(dir: string): Promise<UpdateMarker | null> {

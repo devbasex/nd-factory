@@ -18,7 +18,7 @@ export function serviceFilePath(io: Pick<Io, "platform" | "home">): string {
 }
 
 /** 自分で管理している起動の設定。`file` は設定のファイルで、分からなければ null */
-const ownService = z.object({ name: z.string(), file: z.string().nullable() });
+export const ownService = z.object({ name: z.string(), file: z.string().nullable() });
 export type OwnService = z.infer<typeof ownService>;
 
 /** 起動したときに見分けた設定の控え。常駐を止めている間に打った `install` が、残っている設定のファイルに気付くのに使う */

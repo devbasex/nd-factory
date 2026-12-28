@@ -35,7 +35,7 @@ export async function readStopMark(dir: string): Promise<StopMark | null> {
   return text === null ? null : machineStopMark.parse(JSON.parse(text));
 }
 
-const runningRecord = z.array(idOf("ses"));
+export const runningRecord = z.array(idOf("ses"));
 
 /** 最後に見た、動いているセッション。無いか読めなければ空（分からないものは起こさない） */
 export async function readRunning(dir: string): Promise<string[]> {

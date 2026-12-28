@@ -33,7 +33,7 @@ const pauseRecord = z.object({
   converted: z.array(z.string()),
 });
 export type PauseRecord = z.infer<typeof pauseRecord>;
-const pauseLog = z.array(pauseRecord);
+export const pauseLog = z.array(pauseRecord);
 
 export type PauseDeps = {
   nowMs?: () => number;

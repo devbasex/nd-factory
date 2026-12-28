@@ -13,7 +13,7 @@ export const CARRY_WAIT_FILE = "session-carry-wait.json";
 const WAIT_MS = 60_000;
 const POLL_MS = 500;
 
-const waiting = z.array(idOf("ses"));
+export const waiting = z.array(idOf("ses"));
 
 /** 待っているセッション。ファイルが無いか読めなければ null */
 export async function readCarryWaits(dir: string): Promise<string[] | null> {

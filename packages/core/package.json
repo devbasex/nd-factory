@@ -13,6 +13,7 @@
     "./outbound": "./src/outbound.ts",
     "./idempotency": "./src/idempotency.ts",
     "./db": "./src/db.ts",
+    "./stable-reads": "./src/stable-reads.ts",
     "./read-meter": "./src/read-meter.ts",
     "./state-changes": "./src/state-changes.ts",
     "./conditional-write": "./src/conditional-write.ts",

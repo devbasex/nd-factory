@@ -9,7 +9,7 @@ import { readTextOrNull, writeSmall } from "../state.ts";
 const RECORDS_FILE = "local-envs.json";
 
 const time = z.int().min(0);
-const localEnvRecord = z.object({
+export const localEnvRecord = z.object({
   name: localEnvName,
   project_id: idOf("prj"),
   /** starting のまま残っていたら、起こす途中で nd ランタイムが終わった */
