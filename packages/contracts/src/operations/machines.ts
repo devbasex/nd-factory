@@ -126,13 +126,14 @@ const machineRow = z.strictObject({
   own_service: machineOwnService.nullable(),
   // 最後のハートビートの値。ターミナルパネルの、今動いているシェルの数と、nd ランタイムが起動してから終えた数・終え損ねた数。知らせない前の版では null
   terminals: machineTerminals.nullable(),
-  // PC を休ませる・戻す（docs/nd-factory/pc-stop.md の「フロントと操作の形」）。supported は、この PC の版が指示を受けられるか。
+  // PC を休ませる・戻す（docs/nd-factory/pc-stop.md の「フロントと操作の形」）。supported は、この PC の版が休ませる・戻す指示を、quit_supported は終了する指示を受けられるか。
   // reported は PC から最後に届いた、止めた印の写し・止める途中の進み・届いた時刻で、休ませていなければ null。委任に見せないセッションの ID は除く。
   // wanted は PC がまだ受けていない指示で、無ければ null。force は今すぐ止める
   stop: z.strictObject({
     supported: z.boolean(),
+    quit_supported: z.boolean(),
     reported: z.strictObject({ mark: machineStopMark, progress: machineStopProgress.nullable(), received_at: at }).nullable(),
-    wanted: z.strictObject({ kind: z.enum(["rest", "start"]), force: z.boolean(), at }).nullable(),
+    wanted: z.strictObject({ kind: z.enum(["rest", "quit", "start"]), force: z.boolean(), at }).nullable(),
   }),
   // つながっている PC の切り離し（docs/nd-factory/detail/pc-stops.md の「つながっている PC の切り離しの受け渡し」）。supported は、この PC の版が受けられるか。
   // progress は進みで、切り離していなければ null。changes は最後に届いた変更の一覧で、まだ届いていなければ null。委任に見せないセッションの分は除く
@@ -195,7 +196,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   node_switch_problem: null,
   own_service: null,
   terminals: null,
-  stop: { supported: true, reported: null, wanted: null },
+  stop: { supported: true, quit_supported: true, reported: null, wanted: null },
   detach: { supported: false, progress: null },
   ...over,
 });
@@ -210,11 +211,12 @@ const MACHINES: MachineRow[] = [
 // 休ませ終えて戻す指示を待つ PC と、止めている途中で今すぐ止める指示を待つ PC
 const STOP_MARK: z.infer<typeof machineStopMark> = { kind: "rest", generation: 1_767_398_280_000, stopped_at: "2026-01-02T23:58:00.000Z", from: "front", sessions: [`ses_${uuid(0xe301)}`], phase: "stopped", left: [] };
 const RESTING = machine(5, {
-  stop: { supported: true, reported: { mark: STOP_MARK, progress: null, received_at: "2026-01-02T23:59:00.000Z" }, wanted: { kind: "start", force: false, at: "2026-01-02T23:59:30.000Z" } },
+  stop: { supported: true, quit_supported: true, reported: { mark: STOP_MARK, progress: null, received_at: "2026-01-02T23:59:00.000Z" }, wanted: { kind: "start", force: false, at: "2026-01-02T23:59:30.000Z" } },
 });
 const STOPPING = machine(6, {
   stop: {
     supported: true,
+    quit_supported: true,
     reported: {
       mark: { ...STOP_MARK, phase: "stopping" },
       progress: { sessions: [{ session_id: `ses_${uuid(0xe301)}`, step: "push", git: "git push", commits: 2 }], failed: false },
@@ -228,7 +230,7 @@ const STOPPING = machine(6, {
 const DETACH_ID = uuid(0xe401);
 const COUNTED = { changes: 2, commits: 1, stashes: 0, digest: "a".repeat(64) };
 const DETACHING = machine(7, {
-  stop: { supported: true, reported: { mark: STOP_MARK, progress: null, received_at: "2026-01-02T23:59:00.000Z" }, wanted: null },
+  stop: { supported: true, quit_supported: true, reported: { mark: STOP_MARK, progress: null, received_at: "2026-01-02T23:59:00.000Z" }, wanted: null },
   detach: {
     supported: true,
     progress: {
@@ -372,10 +374,10 @@ export const MACHINE_OPERATIONS = [
     reasons: [FEATURE_DISABLED],
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, enabled: false } }], edge: [] },
   }),
-  // PC を休ませる（docs/nd-factory/pc-stop.md）。PC のすべてのセッションに当たるので、戻す操作とともに、セッションの停止・再開と同じく人に限る。force は今すぐ止める。指示をマシンの行に残し、PC がつながったときに渡す。PC の様子は machines.list の stop で読む。
+  // PC を休ませるか、nd-factory を終了する（docs/nd-factory/pc-stop.md）。kind を省けば休ませる。PC のすべてのセッションに当たるので、戻す操作とともに、セッションの停止・再開と同じく人に限る。force は今すぐ止める。指示をマシンの行に残し、PC がつながったときに渡す。PC の様子は machines.list の stop で読む。
   // 反映先を持たない。フロントは確定の後に読み直す
   humanStop("machine_stops.create", ["F18"], "machines.list", IDEMPOTENT, {
-    item: z.strictObject({ machine_id: idOf("mch"), force: z.boolean(), idempotency_key: uuidValue }),
+    item: z.strictObject({ machine_id: idOf("mch"), kind: z.enum(["rest", "quit"]).optional(), force: z.boolean(), idempotency_key: uuidValue }),
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch") })),
     reasons: [STOP_UNSUPPORTED],

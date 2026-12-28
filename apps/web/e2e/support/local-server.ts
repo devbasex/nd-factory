@@ -85,7 +85,7 @@ export function machineRow(over: Row = {}): Row {
     node_switch_problem: null,
     own_service: null,
     terminals: null,
-    stop: { supported: true, reported: null, wanted: null },
+    stop: { supported: true, quit_supported: true, reported: null, wanted: null },
     detach: { supported: false, progress: null },
     container_concurrency: null,
     storage: null,
@@ -108,6 +108,7 @@ type StopMark = { kind?: "rest" | "quit"; phase?: "stopping" | "stopped" | "star
 /** 休ませた PC の machines.list の stop。progress は止める途中の進み、wanted は PC がまだ受けていない指示 */
 export const machineStop = (mark: StopMark, progress: Row | null = null, wanted: Row | null = null): Row => ({
   supported: true,
+  quit_supported: true,
   reported: { mark: { kind: "rest", generation: 1, stopped_at: "2026-01-02T12:30:00.000Z", from: "front", sessions: [], phase: "stopped", left: [], ...mark }, progress, received_at: new Date().toISOString() },
   wanted,
 });

@@ -125,6 +125,7 @@ export const RUNTIME_FEATURES = [
   "handover",
   "images",
   "machine_detach",
+  "machine_quit",
   "machine_stop",
   "message_cancel",
   "mission",

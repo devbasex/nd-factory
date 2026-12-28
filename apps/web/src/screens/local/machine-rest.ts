@@ -28,12 +28,13 @@ const REMAINING: Record<StopStep, number> = {
   stop: LAST_LIMIT,
 };
 
-/** 休ませる操作の様子。asked は休ませる指示を PC がまだ受けていない、returning は戻している途中 */
+/** 休ませる・終了する操作の様子。asked は休ませる指示を、askedQuit は終了する指示を PC がまだ受けていない、returning は戻している途中 */
 export type MachineRest =
   | { kind: "asked" }
+  | { kind: "askedQuit" }
   | { kind: "stopping"; mark: Mark; progress: Progress | null; hasFailed: boolean; isHurried: boolean }
   | { kind: "rested"; mark: Mark; hasFailed: boolean }
-  | { kind: "quit"; mark: Mark }
+  | { kind: "quit"; mark: Mark; hasFailed: boolean }
   | { kind: "returning" };
 
 // stop は、この項目ができる前に端末へ置いた写しには無い
@@ -47,12 +48,13 @@ export function restOf(machine: MachineRow): MachineRest | null {
   const progress = stop?.reported?.progress ?? null;
   // 新しい指示を PC がまだ受けていなければ、失敗は前の操作のもの
   const hasFailed = wanted === null && progress?.failed === true;
-  if (mark?.phase === "stopping") return { kind: "stopping", mark, progress, hasFailed, isHurried: wanted?.kind === "rest" && wanted.force };
+  if (mark?.phase === "stopping") return { kind: "stopping", mark, progress, hasFailed, isHurried: wanted !== null && wanted.kind !== "start" && wanted.force };
   if (wanted?.kind === "rest") return { kind: "asked" };
+  if (wanted?.kind === "quit") return { kind: "askedQuit" };
   if (mark === null) return null;
   // 操作せずに止まった後の再開も同じ印で頼むが、利用者が休ませたのではない
   if (mark.phase === "starting") return mark.from === "os" ? null : { kind: "returning" };
-  if (mark.kind !== "rest") return { kind: "quit", mark };
+  if (mark.kind !== "rest") return { kind: "quit", mark, hasFailed };
   return wanted?.kind === "start" ? { kind: "returning" } : { kind: "rested", mark, hasFailed };
 }
 
@@ -72,8 +74,11 @@ export function stoppedKindOf(machine: MachineRow): "rested" | "quit" | null {
 /** 休ませる操作で止めたセッションか（戻すと再開する） */
 export const isRestedSession = (machine: MachineRow, sessionId: string): boolean => isResting(machine) && stopOf(machine)?.reported?.mark.sessions.some((id) => id === sessionId) === true;
 
-/** API が、セッションを始める・再開する・再起動する操作を machine_stopped で断る PC か。休ませる指示を PC がまだ受けていない間も断る */
-export const refusesStart = (machine: MachineRow): boolean => isResting(machine) || restOf(machine)?.kind === "asked";
+/** API が、セッションを始める・再開する・再起動する操作を machine_stopped で断る PC か。休ませる・終了する指示を PC がまだ受けていない間も断る */
+export const refusesStart = (machine: MachineRow): boolean => {
+  const kind = restOf(machine)?.kind;
+  return isResting(machine) || kind === "asked" || kind === "askedQuit";
+};
 
 /** 今の段階。並べて止めるので、いちばん遅いセッションに合わせる。止めるセッションが残っていなければ最後の段階 */
 export const restStepOf = ({ sessions }: Progress): StopStep => PC_STEPS.find((step) => sessions.some((session) => session.step === step)) ?? "stop";

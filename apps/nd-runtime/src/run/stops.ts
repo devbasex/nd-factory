@@ -8,7 +8,7 @@ import { UPDATE_FILE } from "../runtime-update.ts";
 import type { RunArea } from "./area.ts";
 import { exists, type RunBase } from "./base.ts";
 
-// PC を休ませる・戻す指示と、操作せずに止まったセッションの再開（pc-stop.md）
+// PC を休ませる・終了する・戻す指示と、操作せずに止まったセッションの再開（pc-stop.md）
 
 /** OS の終了で SIGTERM を受けてから、セッションを止めるのに使う長さ。SIGKILL まで（launchd は 20 秒、systemd は 90 秒の既定）の 3 秒前 */
 const osEndMs = (platform: NodeJS.Platform): number => (platform === "darwin" ? 17_000 : 87_000);
@@ -31,6 +31,8 @@ export type StopsDeps = {
 export function createStops({ dir, io, log, logger, machineId, now, signal, sleep, waker }: RunBase, { rawDocker, docker, collectorName, reserveReady, onChecked }: StopsDeps) {
   /** 休ませた印か、止める途中の進みが変わって、まだサーバーに知らせていない（pc-stop.md） */
   let stopDue = false;
+  /** フロントからの終了で止め終え、サーバーも受けた */
+  let hasQuit = false;
   const stopChanged = (): void => {
     stopDue = true;
     waker.wake();
@@ -51,6 +53,10 @@ export function createStops({ dir, io, log, logger, machineId, now, signal, slee
     },
     stopChanged,
     (kind) => log("pc_stop_failed", { kind }),
+    () => {
+      hasQuit = true;
+      waker.wake();
+    },
   );
   void stopOrders.recover();
   /** 操作せずに止まったセッションの見分けと再開（pc-stop.md の「操作せずに止まるとき」） */
@@ -89,6 +95,8 @@ export function createStops({ dir, io, log, logger, machineId, now, signal, slee
     facts: stopFacts,
     /** 切り離すために、休ませるのと同じ順で止める。止まったと確かめられたら真 */
     rest: stopOrders.restAll,
+    /** `run` を終えて、常駐サービスを止めるプロセスに任せるところか */
+    hasQuit: (): boolean => hasQuit,
     /** 止めるのに使う `docker`。止める合図で切り上げる */
     docker: signalled,
     /** 今の印を送る。送る間に変わった分は、次の回で送る */
@@ -102,7 +110,7 @@ export function createStops({ dir, io, log, logger, machineId, now, signal, slee
     replied: async (body: HeartbeatRequest, response: HeartbeatResponse | undefined): Promise<void> => {
       // サーバーが止めたセッションの再開を受けたので、戻している途中の印を消す
       if (response?.stop_seen !== undefined && (await interruptions.settled(response.stop_seen))) stopChanged();
-      if (body.stop_taken !== undefined) stopOrders.sent(body.stop_taken);
+      stopOrders.delivered(body);
       interruptions.resumed(response?.resumes_settled ?? []);
     },
     /** SIGTERM を受けた後の片付けを待つ */

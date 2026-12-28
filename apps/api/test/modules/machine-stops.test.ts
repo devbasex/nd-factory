@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec, type MachineRow, type MachineStopMark, type MachineStopOrder, sessionContainerCodec } from "@nd-factory/contracts/rows/local";
@@ -64,6 +65,7 @@ async function connected(machine: Partial<MachineRow> = {}, features = "machine_
     heartbeat,
     row: () => machineRowNow(e),
     stop: (force = false, principal?: Principal) => call("machine_stops.create", { machine_id: MCH, force, ...key() }, principal),
+    quit: (force = false, principal?: Principal) => call("machine_stops.create", { machine_id: MCH, kind: "quit", force, ...key() }, principal),
     start: (generation: number, principal?: Principal) => call("machine_starts.create", { machine_id: MCH, generation, ...key() }, principal),
     view: async (principal?: Principal) => ((await call("machines.list", {}, principal))["items"] as Record<string, unknown>[])[0]?.["stop"],
   };
@@ -153,6 +155,77 @@ describe("machine_stops.create（休ませる）", () => {
   });
 });
 
+describe("machine_stops.create（nd-factory を終了する）", () => {
+  const QUIT = "machine_stop,machine_quit";
+  const order = (at: Awaited<ReturnType<typeof connected>>) => (at.row()?.["stop_wanted"] as { order: MachineStopOrder } | undefined)?.order;
+
+  it.each([false, true])("指示を残し（今すぐ止める: %s）、次のハートビートで PC に渡す", async (force) => {
+    const at = await connected({}, QUIT);
+    await at.heartbeat();
+    expect(await at.quit(force)).toEqual(ACCEPTED);
+    expect(await at.view()).toMatchObject({ quit_supported: true, wanted: { kind: "quit", force } });
+    expect((await at.heartbeat())["stop_wanted"]).toEqual({ kind: "quit", order_id: expect.any(String), force });
+  });
+
+  it("この種類を知らない前の版の PC には runtime_outdated を返して残さない。種類を省いた頼みは休ませる", async () => {
+    const at = await connected();
+    await at.heartbeat();
+    expect(await at.quit()).toEqual(refusal(409, "runtime_outdated"));
+    expect(at.row()).not.toHaveProperty("stop_wanted");
+    expect(await at.stop()).toEqual(ACCEPTED);
+    expect(order(at)).toMatchObject({ kind: "rest" });
+  });
+
+  it("指示を残した後に前の版へ戻った PC には渡さずに取り消す", async () => {
+    const at = await connected({ stop_wanted: { order: { ...REST, kind: "quit" }, at: AT } });
+    expect(await at.heartbeat()).not.toHaveProperty("stop_wanted");
+    expect(at.row()).not.toHaveProperty("stop_wanted");
+  });
+
+  it.each<[string, readonly ("stop" | "quit")[], boolean]>([
+    ["休ませるの後の終了する", ["stop", "quit"], false],
+    ["終了するの後の休ませる", ["quit", "stop"], false],
+    ["今すぐ止めるの後の終了する", ["stop", "quit"], true],
+  ])("まだ受けていない%sは、終了するにそろえ、今すぐ止めるを弱めない", async (_name, [first, second], force) => {
+    const at = await connected({}, QUIT);
+    await at.heartbeat();
+    await at[first!](force);
+    expect(await at[second!]()).toEqual(ACCEPTED);
+    expect(order(at)).toMatchObject({ kind: "quit", force });
+  });
+
+  it("まだ受けていない戻すは終了するに替わり、まだ受けていない終了するは、休止中の PC への戻すに替わる", async () => {
+    const at = await connected({}, QUIT);
+    await at.heartbeat({ stop: mark() });
+    await at.start(7);
+    await at.quit();
+    expect(order(at)).toMatchObject({ kind: "quit" });
+    expect(await at.start(7)).toEqual(ACCEPTED);
+    expect(order(at)).toMatchObject({ kind: "start" });
+  });
+
+  it("終了し終えた PC には残さない（戻した後に届いて、また終了しないように）。止め終えられなかった PC には残す", async () => {
+    const at = await connected({}, QUIT);
+    await at.heartbeat({ stop: mark({ kind: "quit" }) });
+    expect(await at.quit()).toEqual(ACCEPTED);
+    expect(at.row()).not.toHaveProperty("stop_wanted");
+    await at.heartbeat({ stop: mark({ kind: "quit", left: ["nd-relay-collector"] }) });
+    await at.quit();
+    expect(order(at)).toMatchObject({ kind: "quit" });
+  });
+
+  it("委任は human_only で断り、ほかの人の PC は無いものとし、MCP のツールにも出さない", async () => {
+    const at = await connected({}, QUIT);
+    await at.heartbeat();
+    expect(await at.quit(false, delegation())).toMatchObject({ status: 403, reason: "human_only" });
+    expect(await at.quit(false, human(OTHER))).toMatchObject(refusal(404, "not_found"));
+    expect(at.row()).not.toHaveProperty("stop_wanted");
+    const tools = JSON.parse(await readFile(new URL("../../../../packages/contracts/generated/mcp-tools.json", import.meta.url), "utf8")) as { name: string }[];
+    expect(tools.map(({ name }) => name)).toContain("machines.list");
+    expect(tools.map(({ name }) => name)).not.toContain("machine_stops.create");
+  });
+});
+
 describe("machine_starts.create（戻す）", () => {
   it("休ませ終えた PC に、見えていた印の世代を付けて渡す。まだ受けていない同じ指示は残し直さない", async () => {
     const at = await connected();
@@ -213,7 +286,7 @@ describe("machines.list の stop", () => {
   it("休ませていない PC は、受けられる版かだけを返す", async () => {
     const at = await connected();
     await at.heartbeat();
-    expect(await at.view()).toEqual({ supported: true, reported: null, wanted: null });
+    expect(await at.view()).toEqual({ supported: true, quit_supported: false, reported: null, wanted: null });
   });
 
   it("止めた時刻・止める途中の進み・PC がまだ受けていない指示を返す", async () => {
@@ -222,7 +295,7 @@ describe("machines.list の stop", () => {
     await at.heartbeat({ stop: stopping, stop_progress: progress });
     await at.stop(true);
     const now = new Date(at.e.clock.ms).toISOString();
-    expect(await at.view()).toEqual({ supported: true, reported: { mark: stopping, progress, received_at: now }, wanted: { kind: "rest", force: true, at: now } });
+    expect(await at.view()).toEqual({ supported: true, quit_supported: false, reported: { mark: stopping, progress, received_at: now }, wanted: { kind: "rest", force: true, at: now } });
     await at.heartbeat({ stop: mark() });
     await at.start(7);
     expect(await at.view()).toMatchObject({ reported: { mark: { stopped_at: AT, phase: "stopped" }, progress: null }, wanted: { kind: "start", force: false } });

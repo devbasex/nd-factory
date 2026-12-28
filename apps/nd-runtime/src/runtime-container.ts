@@ -137,55 +137,15 @@ const createArgs = (machineId: string, image: string): string[] => [
   ...[image, "sh", "-c", `chmod 1777 ${RELAY_ROOT} && exec sleep infinity`],
 ];
 
-export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promise<RuntimeContainer> {
-  const { dir, docker, log, protocol = CHANNEL_PROTOCOL } = deps;
-  let record: PartRecord = (await readRecord(dir)) ?? { current: null, previous: null, body: "", failed: null, replaced: false };
-  let channel: Channel | null = null;
-  /** 続けて失敗した数 */
-  let failures = 0;
-  /** まだ数えていない失敗。Docker か PC の再起動で切れたのかを、次に開く前に見分けてから数える */
-  let uncounted: "not_opened" | "closed" | null = null;
-  /** 前の実装へ戻した後、この時刻までは開かない */
-  let retryAt = 0;
+const EMPTY_RECORD: PartRecord = { current: null, previous: null, body: "", failed: null, replaced: false };
+
+/** nd ランタイムのコンテナを作る・起こす・消す */
+function createContainerCare({ docker, machineId }: Pick<RuntimeContainerDeps, "docker" | "machineId">) {
   /** 次に開く前に、コンテナを作り直す */
   let rebuild = false;
-  let keeping: Promise<void> | null = null;
-  /** 通り道が開くのを待ち始めた時刻。まだ試していないか、開いていれば null */
-  let openingSince: number | null = null;
-  /** 最後に開いた後か起動の後に、開けなかったか切れた */
-  let broken = false;
-  let stopped = false;
-  const statuses = createStatusReads();
-  const operationDeps = (signal: AbortSignal): DockerOperationDeps => {
-    const { machineId, maskOf, loginContainers, devContainers, sessionParts, openShell } = deps;
-    return { docker, machineId, maskOf, statuses, loginContainers, devContainers, sessionParts, openShell, streams: createExecStreams(deps.exec, signal), signal };
-  };
-  /** 本体の中の仕事の実装が使う決めた操作を、止めるときに終える */
-  const ending = new AbortController();
-  const localDeps = operationDeps(ending.signal);
-
-  const save = async (change: Partial<PartRecord>): Promise<void> => {
-    record = { ...record, ...change };
-    await writeFileAtomic(join(dir, PART_RECORD_FILE), `${JSON.stringify(record)}\n`, 0o600);
-  };
   const run = async (args: readonly string[], timeoutMs = DOCKER_SHORT_MS): Promise<CommandResult> => await docker(args, { timeoutMs });
   const must = async (args: readonly string[], timeoutMs?: number): Promise<void> => {
     if ((await run(args, timeoutMs)).code !== 0) throw new Error(`docker ${args[0]}`);
-  };
-  const fail = (reason: "not_opened" | "closed"): void => {
-    uncounted = reason;
-    rebuild = true;
-    broken = true;
-    log("runtime_container_failed", { reason });
-  };
-  const resetFailures = (): void => {
-    [failures, uncounted, retryAt] = [0, null, 0];
-  };
-  const closeChannel = (): void => {
-    const closing = channel;
-    channel = null;
-    closing?.peer.close();
-    closing?.exec.kill();
   };
 
   /** 今あるコンテナ。無ければ null。Docker を使えなければ投げる */
@@ -195,14 +155,51 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
     if (found.code !== 0 && !/no such (object|container)/i.test(found.stderr)) throw new Error("docker inspect");
     if (found.code !== 0) return null;
     const [running, machine, role, from] = found.stdout.trim().split(" ");
-    return { mine: machine === deps.machineId && role === ROLE, running: running === "true", from };
+    return { mine: machine === machineId && role === ROLE, running: running === "true", from };
   };
+
+  return {
+    must,
+    inspect,
+    rebuildNext: (): void => {
+      rebuild = true;
+    },
+    /** 自分のコンテナを動いている形にそろえる。ほかの登録のコンテナが同じ名前を使っていれば偽。Docker を使えなければ投げる */
+    prepare: async (image: string): Promise<boolean> => {
+      const found = await inspect();
+      if (found !== null) {
+        if (!found.mine) return false;
+        if (!rebuild && found.from === image) {
+          if (!found.running) await must(["start", RUNTIME_CONTAINER]);
+          return true;
+        }
+        await must(["rm", "--force", RUNTIME_CONTAINER]);
+      }
+      await must(createArgs(machineId, image), CREATE_MS);
+      rebuild = false;
+      return true;
+    },
+    remove: async (): Promise<void> => {
+      await run(["rm", "--force", RUNTIME_CONTAINER]).catch(() => null);
+    },
+  };
+}
+type ContainerCare = ReturnType<typeof createContainerCare>;
+
+/** 続けて失敗した数と、前の実装へ戻した後に開き直すまでの待ち */
+function createFailureCount(inspect: ContainerCare["inspect"], now: () => number) {
+  /** 続けて失敗した数 */
+  let failures = 0;
+  /** まだ数えていない失敗。Docker か PC の再起動で切れたのかを、次に開く前に見分けてから数える */
+  let uncounted: "not_opened" | "closed" | null = null;
+  /** 前の実装へ戻した後、この時刻までは開かない */
+  let retryAt = 0;
 
   /**
    * まだ数えていない失敗を数える。数えたら真。通り道が切れたときにコンテナごと止まっているか、Docker が応えなければ、Docker か PC の
    * 再起動とみなして数えない（コンテナは `--restart no` なので、Docker が起き直しても止まったまま残る）
    */
-  const countFailure = async (): Promise<boolean> => {
+  const count = async (): Promise<boolean> => {
     const reason = uncounted;
     if (reason === null) return false;
     uncounted = null;
@@ -213,212 +210,64 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
     return true;
   };
 
-  /** 自分のコンテナを動いている形にそろえる。ほかの登録のコンテナが同じ名前を使っていれば偽。Docker を使えなければ投げる */
-  const prepare = async (image: string): Promise<boolean> => {
-    const found = await inspect();
-    if (found !== null) {
-      if (!found.mine) return false;
-      if (!rebuild && found.from === image) {
-        if (!found.running) await must(["start", RUNTIME_CONTAINER]);
-        return true;
-      }
-      await must(["rm", "--force", RUNTIME_CONTAINER]);
-    }
-    await must(createArgs(deps.machineId, image), CREATE_MS);
-    rebuild = false;
-    return true;
+  return {
+    note: (reason: "not_opened" | "closed"): void => {
+      uncounted = reason;
+    },
+    /** 新しく数えた失敗で、戻す回数に達したか */
+    reachedMax: async (): Promise<boolean> => (await count()) && failures >= FAILURES_MAX,
+    /** 通り道が長く開いていた */
+    steady: (): void => {
+      failures = 0;
+    },
+    reset: (): void => {
+      [failures, uncounted, retryAt] = [0, null, 0];
+    },
+    /** 次に開くまでの間隔を延ばす */
+    postpone: (): void => {
+      retryAt = now() + REOPEN_WAITS_MS[Math.min(failures - FAILURES_MAX, REOPEN_WAITS_MS.length - 1)]!;
+    },
+    waiting: (): boolean => now() < retryAt,
   };
+}
+type FailureCount = ReturnType<typeof createFailureCount>;
 
-  /** コンテナの部分から来る頼みの受け口。名乗りの前は、名乗りだけを受ける */
-  const receiver = (expected: string, greeted: (jobs: ReadonlySet<string>) => void, close: () => void, signal: AbortSignal) => {
-    const operations = operationDeps(signal);
-    let known = false;
-    let refusals = 0;
-    const greet = (params: unknown): unknown => {
-      const hello = channelHello.safeParse(params).data;
-      if (hello === undefined || hello.sha256 !== expected || !acceptsProtocol(hello.protocol, protocol)) {
-        close();
-        throw new RpcRefusal(RPC_ERROR.invalidParams, "名乗りが、本体の入れたものと違います");
-      }
-      known = true;
-      greeted(new Set(hello.jobs));
-      return { protocol };
-    };
-    return async (method: string, params: unknown): Promise<unknown> => {
-      if (!known && method === "hello") return greet(params);
-      try {
-        if (!known || method !== "docker") throw new RpcRefusal(RPC_ERROR.methodNotFound, "知らない頼みです");
-        const result = await runDockerOperation(operations, params);
-        refusals = 0;
-        return result;
-      } catch (error) {
-        if (error instanceof RpcRefusal) {
-          refusals += 1;
-          // 引数は残さない
-          log("runtime_container_refused", { operation: operationName(params) });
-          if (refusals > REFUSALS_MAX) close();
-        }
-        throw error;
-      }
-    };
+/** 置いてあるコンテナの部分と、その記録。`onReplaced` は、置いてあるものを替えた後に呼ぶ */
+async function createPartStore({ dir, version, protocol, log }: Pick<RuntimeContainerDeps, "dir" | "version" | "log"> & { protocol: number }, onReplaced: () => void) {
+  let record: PartRecord = (await readRecord(dir)) ?? EMPTY_RECORD;
+  const save = async (change: Partial<PartRecord>): Promise<void> => {
+    record = { ...record, ...change };
+    await writeFileAtomic(join(dir, PART_RECORD_FILE), `${JSON.stringify(record)}\n`, 0o600);
   };
-
-  /** 確かめた配布物を入れて通り道を開き、名乗りと最初の仕事を確かめる。できなければ投げる */
-  const connect = async (sha256: string): Promise<Channel> => {
-    await must(["exec", RUNTIME_CONTAINER, "mkdir", "-p", PART_DIR]);
-    await must(["cp", join(dir, PART_FILE), `${RUNTIME_CONTAINER}:${PART_TARGET}`]);
-    const exec = await deps.exec(["exec", "-i", RUNTIME_CONTAINER, "node", PART_TARGET, "agent"]);
-    let greeted: (jobs: ReadonlySet<string>) => void = () => undefined;
-    const greeting = new Promise<ReadonlySet<string>>((resolve) => {
-      greeted = resolve;
-    });
-    const closing = new AbortController();
-    const peer: RpcPeer = createRpcPeer(exec.stream, exec.stream, receiver(sha256, (jobs) => greeted(jobs), () => peer.close(), closing.signal));
-    void peer.closed.then(() => closing.abort());
-    const timer = setTimeout(() => peer.close(), HELLO_MS);
-    try {
-      const jobs = await Promise.race([greeting, peer.closed.then(() => Promise.reject(new Error("名乗る前に閉じました")))]);
-      clearTimeout(timer);
-      const first: CollectRequest = { op: "collect", cursors: [], max_bytes: 1 };
-      parseCollected(first, await peer.request("collect", first, FIRST_JOB_MS));
-      return { sha256, jobs, peer, exec };
-    } catch (error) {
-      clearTimeout(timer);
-      peer.close();
-      exec.kill();
-      throw error;
-    }
-  };
-
-  /** 失敗が続いた。1 つ前のコンテナの部分があればそれへ、無ければ本体の中の前の実装へ戻す */
-  const giveUp = async (failed: string): Promise<void> => {
-    const previous = record.previous === null ? null : await readFile(join(dir, PREVIOUS_FILE)).catch(() => null);
-    if (previous !== null) {
-      await writeFileAtomic(join(dir, PART_FILE), previous, 0o600);
-      await save({ current: record.previous, previous: null, failed });
-      resetFailures();
-      log("runtime_container_rolled_back", { version: record.current?.version ?? "" });
-      return;
-    }
-    retryAt = deps.now() + REOPEN_WAITS_MS[Math.min(failures - FAILURES_MAX, REOPEN_WAITS_MS.length - 1)]!;
-    log("runtime_container_stopped", { reason: "failed_repeatedly" });
-    // 失敗を数えるのは自分のコンテナだと確かめた後だけなので、ほかの登録のものは消さない
-    await run(["rm", "--force", RUNTIME_CONTAINER]).catch(() => null);
-    if (!record.replaced) return;
-    await save({ replaced: false });
-    await deps.restoreCollector();
-  };
-
-  const open = async (image: string): Promise<void> => {
-    const { current } = record;
-    if (channel === null) openingSince ??= deps.now();
-    if (current === null || !(await deps.startable())) return;
-    if (channel !== null && (channel.sha256 === current.sha256 || deps.inUse())) return;
-    closeChannel();
-    openingSince ??= deps.now();
-    if ((await countFailure()) && failures >= FAILURES_MAX) {
-      await giveUp(current.sha256);
-      return;
-    }
-    if (deps.now() < retryAt) return;
-    if (sha256Hex(await readFile(join(dir, PART_FILE)).catch(() => "")) !== current.sha256) {
-      // 途中で切れたか書き換えられた。動かさず、次の更新の受け渡しで取り直す
-      await save({ current: null });
-      return;
-    }
-    // Docker を使えない・まだ起こせないのは、コンテナの部分の失敗に数えない
-    const ready = await prepare(image).catch(() => null);
-    if (ready !== true) {
-      log("runtime_container_not_ready", { reason: ready === null ? "docker" : "name_taken" });
-      return;
-    }
-    let opened: Channel;
-    try {
-      opened = await connect(current.sha256);
-    } catch {
-      fail("not_opened");
-      return;
-    }
-    // 開いている間に止められた
-    if (stopped) {
-      opened.peer.close();
-      opened.exec.kill();
-      return;
-    }
-    channel = opened;
-    const openedAt = deps.now();
-    openingSince = null;
-    broken = false;
-    void opened.peer.closed.then(() => {
-      if (channel !== opened) return;
-      channel = null;
-      opened.exec.kill();
-      if (deps.now() - openedAt >= STEADY_MS) failures = 0;
-      fail("closed");
-    });
-    log("runtime_container_opened", { version: current.version });
-    await save({ replaced: true });
-    // 開いている間に次のものが置かれていれば、1 つ前のもの（今動いているもの）を残す
-    if (record.current?.sha256 === current.sha256) {
+  return {
+    record: (): PartRecord => record,
+    save,
+    intact: async (sha256: string): Promise<boolean> => sha256Hex(await readFile(join(dir, PART_FILE)).catch(() => "")) === sha256,
+    /** 今のものが動くと確かめたので、1 つ前のものを消す */
+    dropPrevious: async (): Promise<void> => {
       await save({ previous: null });
       await rm(join(dir, PREVIOUS_FILE), { force: true });
-    }
-    await deps.removeCollector();
-  };
-
-  /** 相手が生きているかを軽い頼みで確かめ、答えなければ通り道を閉じる。どの版のコンテナの部分も、知らない頼みをすぐに断るので、断りも答えとみなす */
-  const closeIfDead = async (peer: RpcPeer): Promise<void> => {
-    try {
-      await peer.request("ping", {}, ALIVE_MS);
-    } catch (error) {
-      if (!(error instanceof RpcRefusal)) peer.close();
-    }
-  };
-
-  /** 仕事を 1 つ頼む。失敗したら、理由の種類を記録して投げる。1 つの仕事の失敗では通り道を閉じず、相手が応えないときだけ閉じる */
-  const ask = async <T>(job: string, request: (peer: RpcPeer) => Promise<T>): Promise<T> => {
-    const peer = channel?.peer;
-    if (peer === undefined) throw new RpcUnanswered("closed");
-    try {
-      return await request(peer);
-    } catch (error) {
-      const reason = failureReasonOf(error);
-      // 収集の応答は、形の合わなかった所を `cause` に持つ
-      const shape = error instanceof Error && error.cause instanceof z.ZodError ? error.cause : error;
-      log("runtime_container_job_failed", { job, reason, ...(shape instanceof z.ZodError ? { fields: wrongFieldsOf(shape) } : {}) });
-      // 頼んだ側はすぐに本体の中の実装へ移れるよう、確かめ終わるのを待たせない
-      if (reason === "timed_out") void closeIfDead(peer);
-      throw error;
-    }
-  };
-
-  return {
-    open: () => channel !== null,
-    replaced: () => record.replaced,
-    opening: () => record.replaced && channel === null && !broken && (openingSince === null || deps.now() - openingSince < OPENING_MAX_MS),
-    collect: async (request) => await ask("collect", async (peer) => parseCollected(request, await peer.request("collect", request, COLLECT_TIMEOUT_MS))),
-    works: (name) => channel?.jobs.has(name) === true,
-    work: async (name, params) =>
-      await ask(name, async (peer) => SESSION_JOBS[name].result.parse(await peer.request(name, z.encode(SESSION_JOBS[name].params as z.ZodType, params), SESSION_JOB_MS)) as SessionJobResult<typeof name>),
-    keep: () => {
-      if (deps.image === undefined || stopped) return Promise.resolve();
-      keeping ??= open(deps.image)
-        .catch(() => log("runtime_container_not_ready", { reason: "error" }))
-        .finally(() => {
-          keeping = null;
-        });
-      return keeping;
     },
-    stale: () => record.current === null || record.body !== deps.version,
-    update: async (offered, auto, download) => {
+    /** 1 つ前のコンテナの部分へ戻す。無ければ偽 */
+    rollBack: async (failed: string): Promise<boolean> => {
+      const previous = record.previous === null ? null : await readFile(join(dir, PREVIOUS_FILE)).catch(() => null);
+      if (previous === null) return false;
+      await writeFileAtomic(join(dir, PART_FILE), previous, 0o600);
+      await save({ current: record.previous, previous: null, failed });
+      onReplaced();
+      log("runtime_container_rolled_back", { version: record.current?.version ?? "" });
+      return true;
+    },
+    stale: (): boolean => record.current === null || record.body !== version,
+    update: (async (offered, auto, download) => {
       if (offered === undefined || offered.sha256 === record.failed || !acceptsProtocol(offered.protocol, protocol)) return;
       const { current } = record;
       if (offered.sha256 === current?.sha256) {
-        if (record.body !== deps.version) await save({ body: deps.version });
+        if (record.body !== version) await save({ body: version });
         return;
       }
       // 自動の更新がオフなら、まだ無いときと、持ち主が本体を更新したときだけ替える
-      if (!auto && current !== null && record.body === deps.version) return;
+      if (!auto && current !== null && record.body === version) return;
       const content = await download(offered.sha256).catch(() => null);
       if (content === null || sha256Hex(content) !== offered.sha256) {
         log("runtime_container_not_updated", { version: offered.version, reason: content === null ? "fetch_failed" : "digest_mismatch" });
@@ -428,15 +277,276 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
       const previous = record.previous ?? current;
       if (current !== null && record.previous === null) await writeFileAtomic(join(dir, PREVIOUS_FILE), await readFile(join(dir, PART_FILE)), 0o600);
       await writeFileAtomic(join(dir, PART_FILE), content, 0o600);
-      await save({ current: { version: offered.version, sha256: offered.sha256, protocol: offered.protocol }, previous, body: deps.version });
-      resetFailures();
+      await save({ current: { version: offered.version, sha256: offered.sha256, protocol: offered.protocol }, previous, body: version });
+      onReplaced();
       log("runtime_container_updated", { version: offered.version });
+    }) satisfies RuntimeContainer["update"],
+  };
+}
+type PartStore = Awaited<ReturnType<typeof createPartStore>>;
+
+type Receiving = {
+  operations: DockerOperationDeps;
+  /** 入れた配布物の SHA-256 */
+  expected: string;
+  /** 本体の取り決めの版 */
+  protocol: number;
+  greeted: (jobs: ReadonlySet<string>) => void;
+  close: () => void;
+  log: RuntimeLog;
+};
+
+/** コンテナの部分から来る頼みの受け口。名乗りの前は、名乗りだけを受ける */
+function receiver({ operations, expected, protocol, greeted, close, log }: Receiving) {
+  let known = false;
+  let refusals = 0;
+  const greet = (params: unknown): unknown => {
+    const hello = channelHello.safeParse(params).data;
+    if (hello === undefined || hello.sha256 !== expected || !acceptsProtocol(hello.protocol, protocol)) {
+      close();
+      throw new RpcRefusal(RPC_ERROR.invalidParams, "名乗りが、本体の入れたものと違います");
+    }
+    known = true;
+    greeted(new Set(hello.jobs));
+    return { protocol };
+  };
+  return async (method: string, params: unknown): Promise<unknown> => {
+    if (!known && method === "hello") return greet(params);
+    try {
+      if (!known || method !== "docker") throw new RpcRefusal(RPC_ERROR.methodNotFound, "知らない頼みです");
+      const result = await runDockerOperation(operations, params);
+      refusals = 0;
+      return result;
+    } catch (error) {
+      if (error instanceof RpcRefusal) {
+        refusals += 1;
+        // 引数は残さない
+        log("runtime_container_refused", { operation: operationName(params) });
+        if (refusals > REFUSALS_MAX) close();
+      }
+      throw error;
+    }
+  };
+}
+
+type Connecting = Pick<RuntimeContainerDeps, "dir" | "exec" | "log"> & { protocol: number; must: ContainerCare["must"]; operationDeps: (signal: AbortSignal) => DockerOperationDeps };
+
+/** 確かめた配布物を入れて通り道を開き、名乗りと最初の仕事を確かめる。できなければ投げる */
+async function connect(deps: Connecting, sha256: string): Promise<Channel> {
+  const { dir, must, protocol, log } = deps;
+  await must(["exec", RUNTIME_CONTAINER, "mkdir", "-p", PART_DIR]);
+  await must(["cp", join(dir, PART_FILE), `${RUNTIME_CONTAINER}:${PART_TARGET}`]);
+  const exec = await deps.exec(["exec", "-i", RUNTIME_CONTAINER, "node", PART_TARGET, "agent"]);
+  let greeted: (jobs: ReadonlySet<string>) => void = () => undefined;
+  const greeting = new Promise<ReadonlySet<string>>((resolve) => {
+    greeted = resolve;
+  });
+  const closing = new AbortController();
+  const receive = receiver({ operations: deps.operationDeps(closing.signal), expected: sha256, protocol, greeted: (jobs) => greeted(jobs), close: () => peer.close(), log });
+  const peer: RpcPeer = createRpcPeer(exec.stream, exec.stream, receive);
+  void peer.closed.then(() => closing.abort());
+  const timer = setTimeout(() => peer.close(), HELLO_MS);
+  try {
+    const jobs = await Promise.race([greeting, peer.closed.then(() => Promise.reject(new Error("名乗る前に閉じました")))]);
+    clearTimeout(timer);
+    const first: CollectRequest = { op: "collect", cursors: [], max_bytes: 1 };
+    parseCollected(first, await peer.request("collect", first, FIRST_JOB_MS));
+    return { sha256, jobs, peer, exec };
+  } catch (error) {
+    clearTimeout(timer);
+    peer.close();
+    exec.kill();
+    throw error;
+  }
+}
+
+type ChannelDeps = Pick<RuntimeContainerDeps, "startable" | "inUse" | "removeCollector" | "restoreCollector" | "now" | "log"> & {
+  care: ContainerCare;
+  failures: FailureCount;
+  parts: PartStore;
+  connect: (sha256: string) => Promise<Channel>;
+};
+
+/** 失敗が続いた。1 つ前のコンテナの部分があればそれへ、無ければ本体の中の前の実装へ戻す */
+async function giveUp({ care, failures, parts, log, restoreCollector }: ChannelDeps, failed: string): Promise<void> {
+  if (await parts.rollBack(failed)) return;
+  failures.postpone();
+  log("runtime_container_stopped", { reason: "failed_repeatedly" });
+  // 失敗を数えるのは自分のコンテナだと確かめた後だけなので、ほかの登録のものは消さない
+  await care.remove();
+  if (!parts.record().replaced) return;
+  await parts.save({ replaced: false });
+  await restoreCollector();
+}
+
+const shut = ({ peer, exec }: Channel): void => {
+  peer.close();
+  exec.kill();
+};
+
+/** 通り道を開く・閉じる・開き直す */
+function createChannelKeeper(deps: ChannelDeps) {
+  const { care, failures, parts, log } = deps;
+  let channel: Channel | null = null;
+  /** 通り道が開くのを待ち始めた時刻。まだ試していないか、開いていれば null */
+  let openingSince: number | null = null;
+  /** 最後に開いた後か起動の後に、開けなかったか切れた */
+  let broken = false;
+  let stopped = false;
+
+  const fail = (reason: "not_opened" | "closed"): void => {
+    failures.note(reason);
+    care.rebuildNext();
+    broken = true;
+    log("runtime_container_failed", { reason });
+  };
+  const closeChannel = (): void => {
+    const closing = channel;
+    channel = null;
+    if (closing !== null) shut(closing);
+  };
+
+  /** 開いた通り道に仕事を任せ、収集コンテナを消す */
+  const adopt = async (opened: Channel, version: string): Promise<void> => {
+    channel = opened;
+    const openedAt = deps.now();
+    openingSince = null;
+    broken = false;
+    void opened.peer.closed.then(() => {
+      if (channel !== opened) return;
+      channel = null;
+      opened.exec.kill();
+      if (deps.now() - openedAt >= STEADY_MS) failures.steady();
+      fail("closed");
+    });
+    log("runtime_container_opened", { version });
+    await parts.save({ replaced: true });
+    // 開いている間に次のものが置かれていれば、1 つ前のもの（今動いているもの）を残す
+    if (parts.record().current?.sha256 === opened.sha256) await parts.dropPrevious();
+    await deps.removeCollector();
+  };
+
+  /** コンテナをそろえて通り道を開く */
+  const start = async (image: string, { sha256, version }: NonNullable<PartRecord["current"]>): Promise<void> => {
+    // Docker を使えない・まだ起こせないのは、コンテナの部分の失敗に数えない
+    const ready = await care.prepare(image).catch(() => null);
+    if (ready !== true) {
+      log("runtime_container_not_ready", { reason: ready === null ? "docker" : "name_taken" });
+      return;
+    }
+    let opened: Channel;
+    try {
+      opened = await deps.connect(sha256);
+    } catch {
+      fail("not_opened");
+      return;
+    }
+    // 開いている間に止められた
+    if (stopped) {
+      shut(opened);
+      return;
+    }
+    await adopt(opened, version);
+  };
+
+  return {
+    channel: (): Channel | null => channel,
+    stopped: (): boolean => stopped,
+    opening: (): boolean => channel === null && !broken && (openingSince === null || deps.now() - openingSince < OPENING_MAX_MS),
+    open: async (image: string): Promise<void> => {
+      const { current } = parts.record();
+      if (channel === null) openingSince ??= deps.now();
+      if (current === null || !(await deps.startable())) return;
+      if (channel !== null && (channel.sha256 === current.sha256 || deps.inUse())) return;
+      closeChannel();
+      openingSince ??= deps.now();
+      if (await failures.reachedMax()) {
+        await giveUp(deps, current.sha256);
+        return;
+      }
+      if (failures.waiting()) return;
+      if (!(await parts.intact(current.sha256))) {
+        // 途中で切れたか書き換えられた。動かさず、次の更新の受け渡しで取り直す
+        await parts.save({ current: null });
+        return;
+      }
+      await start(image, current);
     },
+    close: (): void => {
+      stopped = true;
+      closeChannel();
+    },
+  };
+}
+
+/** 相手が生きているかを軽い頼みで確かめ、答えなければ通り道を閉じる。どの版のコンテナの部分も、知らない頼みをすぐに断るので、断りも答えとみなす */
+async function closeIfDead(peer: RpcPeer): Promise<void> {
+  try {
+    await peer.request("ping", {}, ALIVE_MS);
+  } catch (error) {
+    if (!(error instanceof RpcRefusal)) peer.close();
+  }
+}
+
+/** 仕事を 1 つ頼む。失敗したら、理由の種類を記録して投げる。1 つの仕事の失敗では通り道を閉じず、相手が応えないときだけ閉じる */
+async function ask<T>(peer: RpcPeer | undefined, log: RuntimeLog, job: string, request: (peer: RpcPeer) => Promise<T>): Promise<T> {
+  if (peer === undefined) throw new RpcUnanswered("closed");
+  try {
+    return await request(peer);
+  } catch (error) {
+    const reason = failureReasonOf(error);
+    // 収集の応答は、形の合わなかった所を `cause` に持つ
+    const shape = error instanceof Error && error.cause instanceof z.ZodError ? error.cause : error;
+    log("runtime_container_job_failed", { job, reason, ...(shape instanceof z.ZodError ? { fields: wrongFieldsOf(shape) } : {}) });
+    // 頼んだ側はすぐに本体の中の実装へ移れるよう、確かめ終わるのを待たせない
+    if (reason === "timed_out") void closeIfDead(peer);
+    throw error;
+  }
+}
+
+export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promise<RuntimeContainer> {
+  const { dir, log, protocol = CHANNEL_PROTOCOL } = deps;
+  const statuses = createStatusReads();
+  const operationDeps = (signal: AbortSignal): DockerOperationDeps => {
+    const { docker, machineId, maskOf, loginContainers, devContainers, sessionParts, openShell } = deps;
+    return { docker, machineId, maskOf, statuses, loginContainers, devContainers, sessionParts, openShell, streams: createExecStreams(deps.exec, signal), signal };
+  };
+  /** 本体の中の仕事の実装が使う決めた操作を、止めるときに終える */
+  const ending = new AbortController();
+  const localDeps = operationDeps(ending.signal);
+
+  const care = createContainerCare(deps);
+  const failures = createFailureCount(care.inspect, () => deps.now());
+  const parts = await createPartStore({ dir, version: deps.version, protocol, log }, failures.reset);
+  const connecting: Connecting = { dir, exec: deps.exec, log, protocol, must: care.must, operationDeps };
+  const keeper = createChannelKeeper({ ...deps, care, failures, parts, connect: async (sha256) => await connect(connecting, sha256) });
+  const peer = (): RpcPeer | undefined => keeper.channel()?.peer;
+  let keeping: Promise<void> | null = null;
+
+  return {
+    open: () => keeper.channel() !== null,
+    replaced: () => parts.record().replaced,
+    opening: () => parts.record().replaced && keeper.opening(),
+    collect: async (request) => await ask(peer(), log, "collect", async (to) => parseCollected(request, await to.request("collect", request, COLLECT_TIMEOUT_MS))),
+    works: (name) => keeper.channel()?.jobs.has(name) === true,
+    work: async (name, params) =>
+      await ask(peer(), log, name, async (to) => SESSION_JOBS[name].result.parse(await to.request(name, z.encode(SESSION_JOBS[name].params as z.ZodType, params), SESSION_JOB_MS)) as SessionJobResult<typeof name>),
+    keep: () => {
+      if (deps.image === undefined || keeper.stopped()) return Promise.resolve();
+      keeping ??= keeper
+        .open(deps.image)
+        .catch(() => log("runtime_container_not_ready", { reason: "error" }))
+        .finally(() => {
+          keeping = null;
+        });
+      return keeping;
+    },
+    stale: parts.stale,
+    update: parts.update,
     operate: async (operation, watch) => await runDockerOperation({ ...localDeps, ...watch }, operation),
     close: () => {
-      stopped = true;
       ending.abort();
-      closeChannel();
+      keeper.close();
     },
   };
 }

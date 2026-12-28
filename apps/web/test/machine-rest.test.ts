@@ -14,9 +14,10 @@ const progress = (...sessions: Progress["sessions"]): Progress => ({ sessions, f
 
 describe("restOf", () => {
   it.each([
-    ["休ませていない", { supported: true, reported: null, wanted: null }, null, false, false],
+    ["休ませていない", { supported: true, quit_supported: true, reported: null, wanted: null }, null, false, false],
     ["前の版が端末に残した写し", undefined, null, false, false],
-    ["PC がまだ受けていない休ませる指示", { supported: true, reported: null, wanted: { kind: "rest", force: false, at: AT } }, "asked", false, true],
+    ["PC がまだ受けていない休ませる指示", { supported: true, quit_supported: true, reported: null, wanted: { kind: "rest", force: false, at: AT } }, "asked", false, true],
+    ["PC がまだ受けていない終了する指示", { supported: true, quit_supported: true, reported: null, wanted: { kind: "quit", force: false, at: AT } }, "askedQuit", false, true],
     ["止めている途中", stopOf({ mark: { phase: "stopping" } }), "stopping", true, true],
     ["休ませ終えた", stopOf(), "rested", true, true],
     ["終了した", stopOf({ mark: { kind: "quit" } }), "quit", true, true],
