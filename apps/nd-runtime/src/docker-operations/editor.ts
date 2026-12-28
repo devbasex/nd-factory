@@ -24,7 +24,7 @@ export const OPERATIONS: AreaOperations<"editor"> = {
   session_terminal_open: async (deps, { session_id, folder, cols, rows }): Promise<TerminalOpened> => {
     const id = await ownSessionId(deps, session_id);
     try {
-      return { stream_id: (await deps.streams.openTerminal(() => deps.openShell(deps.docker, id, folder, { cols, rows }))) ?? refuse(TOO_MANY) };
+      return { stream_id: (await deps.streams.openProcess(() => deps.openShell(deps.docker, id, folder, { cols, rows }))) ?? refuse(TOO_MANY) };
     } catch (error) {
       if (error instanceof DockerEndpointError) return { error: "endpoint" };
       throw error;

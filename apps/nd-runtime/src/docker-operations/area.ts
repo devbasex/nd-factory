@@ -1,7 +1,7 @@
 import { type AreaOperation, type ChannelArea, RPC_ERROR } from "@nd-factory/contracts/runtime-channel";
 import type { CommandOutcome } from "@nd-factory/contracts/runtime-channel/command";
 import type { DevContainerCommand } from "@nd-factory/contracts/runtime-channel/dev-containers";
-import type { CommandResult, CommandRunner } from "../command.ts";
+import type { CommandResult, CommandRunner, StreamRunner } from "../command.ts";
 import type { ChosenScan } from "../dev-container-relay.ts";
 import { RpcRefusal } from "../rpc-peer.ts";
 import { LABEL, type SessionManager } from "../session-containers.ts";
@@ -40,10 +40,12 @@ export type DockerOperationDeps = {
   statuses: StatusReads;
   /** 開いたままの実行。通り道ごとに持つ */
   streams: ExecStreams;
+  /** 標準出力と標準エラーを合わせて読み、後から標準入力へ書ける `docker` */
+  stream: StreamRunner;
   /** 端末の口のあるシェルを起こす */
   openShell: typeof openTerminalShell;
-  /** ログインの待ちのコンテナのひな形と、残っているものの名前 */
-  loginContainers: Pick<SessionManager, "authHoldArgs" | "authExecArgs" | "authHolds">;
+  /** NDF の認証の一時のコンテナのひな形と、残っているログインのコンテナの名前 */
+  loginContainers: Pick<SessionManager, "authArgs" | "authHoldArgs" | "authExecArgs" | "authHolds">;
   /** 開発コンテナの調べと、決まったコマンドの実行。null は、調べられないか、相手が許したものでない */
   devContainers: { scan: () => Promise<ChosenScan | null>; run: (dockerId: string, command: DevContainerCommand) => Promise<CommandResult | null> };
   sessionParts: SessionOperationParts;

@@ -66,7 +66,7 @@ export const partRecord = z.strictObject({
 });
 type PartRecord = z.infer<typeof partRecord>;
 
-export type RuntimeContainerDeps = Pick<DockerOperationDeps, "maskOf" | "loginContainers" | "devContainers" | "sessionParts" | "openShell"> & {
+export type RuntimeContainerDeps = Pick<DockerOperationDeps, "maskOf" | "loginContainers" | "devContainers" | "sessionParts" | "openShell" | "stream"> & {
   dir: string;
   machineId: string;
   /** 本体の版 */
@@ -508,8 +508,8 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
   const { dir, log, protocol = CHANNEL_PROTOCOL } = deps;
   const statuses = createStatusReads();
   const operationDeps = (signal: AbortSignal): DockerOperationDeps => {
-    const { docker, machineId, maskOf, loginContainers, devContainers, sessionParts, openShell } = deps;
-    return { docker, machineId, maskOf, statuses, loginContainers, devContainers, sessionParts, openShell, streams: createExecStreams(deps.exec, signal), signal };
+    const { docker, machineId, maskOf, loginContainers, devContainers, sessionParts, openShell, stream } = deps;
+    return { docker, machineId, maskOf, statuses, loginContainers, devContainers, sessionParts, openShell, stream, streams: createExecStreams(deps.exec, signal), signal };
   };
   /** 本体の中の仕事の実装が使う決めた操作を、止めるときに終える */
   const ending = new AbortController();

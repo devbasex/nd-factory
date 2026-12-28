@@ -1,21 +1,17 @@
 import { authLoginsResponse, authReportsResponse } from "@nd-factory/contracts/machine-endpoint";
 import { NDF_AUTHS_MAX } from "@nd-factory/contracts/rows/local";
-import { createStreamRunner } from "../../command.ts";
 import { createNdfAuthManager } from "../../ndf-auths.ts";
-import { guardStream } from "../../storage-recovery.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import { isSettled, isUnanswered, type Step } from "../link.ts";
 
 /** NDF の認証（ログイン・取り消し・認証を外す） */
-export function createArea({ base: { deps, log, now, waker }, link: { exchange, finish, handleFailure }, collector, containersAllowed, sessions: { manager: sessionContainers } }: RunContext): RunArea {
+export function createArea({ base: { log, now, waker }, link: { exchange, finish, handleFailure }, sessions }: RunContext): RunArea {
   const ndfAuths = createNdfAuthManager({
-    docker: collector.docker,
-    stream: guardStream(deps.dockerStream ?? createStreamRunner("docker"), containersAllowed),
-    authArgs: (command, build, name, onImage) => sessionContainers.authArgs(command, build, name, onImage),
-    authHoldArgs: (name, seconds, onImage) => sessionContainers.authHoldArgs(name, seconds, onImage),
-    authExecArgs: (name, command) => sessionContainers.authExecArgs(name, command),
-    authHolds: () => sessionContainers.authHolds(),
+    jobs: sessions.jobs,
+    deviceSides: sessions.loginSides,
+    prepareLogin: async (onImage) => await sessions.manager.prepareLogin(onImage),
+    authHolds: async () => await sessions.manager.authHolds(),
     now,
     onReport: () => waker.wake(),
     // 理由のコードだけを残す。URL・コード・認証コードは書かない
@@ -54,5 +50,6 @@ export function createArea({ base: { deps, log, now, waker }, link: { exchange, 
     },
     dockerReady: () => ndfAuths.refresh(),
     busy: () => ndfAuths.busy(),
+    usesPart: () => ndfAuths.working(),
   };
 }
