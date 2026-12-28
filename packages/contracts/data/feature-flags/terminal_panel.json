@@ -1,9 +1,9 @@
 {
   "order": 140,
-  "description": "ターミナルパネル（docs/nd-factory/terminal-panel.md）。開く操作",
+  "description": "ターミナルパネル（docs/nd-factory/terminal-panel.md）。開く操作と、フロントの入口",
   "descriptionKey": "feature_flag.terminal_panel",
   "defaultValue": false,
-  "offReason": "フロントのパネルができるまで通して使えない",
+  "offReason": "スマートフォンの幅（640 px 未満）で開けるまで通して使えない（#3192）",
   "kind": "release",
   "removeBy": "2027-03-27",
   "issue": "#1592"

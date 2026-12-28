@@ -3,12 +3,12 @@ import { createPortal } from "react-dom";
 import { type DockPanels, lastDetailTab, openDetailTabs } from "../../screens/frame/dock-places.ts";
 import type { PanelDock } from "../../screens/frame/panel-dock.ts";
 import type { PanelHosts } from "../../screens/frame/panel-hosts.tsx";
-import { type DetailTabId, type EditorPanelId, isTalkDetailId, isTestPanelId } from "../panels.ts";
+import { type DetailTabId, type EditorPanelId, isTalkDetailId, isTestPanelId, type TerminalPanelId } from "../panels.ts";
 import type { FrameSessions } from "./frame-chat.tsx";
 import { FrameRun } from "./frame-run.tsx";
 import { FrameWaiting } from "./frame-waiting.tsx";
 
-type TabId = DetailTabId | EditorPanelId;
+type TabId = DetailTabId | EditorPanelId | TerminalPanelId;
 
 /** 詳細のタブの題（中身が読めたもの）と、ファイルのタブも含めて見えているか。見えたことの無いタブは shown に無い */
 export function useTabStates() {

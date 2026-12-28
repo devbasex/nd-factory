@@ -14,9 +14,9 @@ const FONT_SIZE_PX = 14;
 /** WCAG 2.2 の AA。コマンドが選んだ色の組が読めなければ、xterm.js が文字の明るさを直す */
 const MIN_CONTRAST = 4.5;
 
-/** 配色のトークンから作る端末の色。明るい 8 色は、赤からシアンまでをもとの 8 色と同じにする */
-function themeOf(host: HTMLElement, scheme: ColorScheme): ITheme {
-  const style = getComputedStyle(host);
+/** 配色のトークンから作る端末の色。選んでいないタブの端末は文書から外れていて色を引けないので、トークンを持つ文書の根から引く。明るい 8 色は、赤からシアンまでをもとの 8 色と同じにする */
+function themeOf(scheme: ColorScheme): ITheme {
+  const style = getComputedStyle(document.documentElement);
   const color = (name: string): string => style.getPropertyValue(`--color-${name}`).trim();
   const text = color("text");
   const muted = color("muted");
@@ -81,7 +81,7 @@ export function openTerminalIn(host: HTMLElement, scheme: ColorScheme, inputLabe
     fontFamily: FONT_FAMILY,
     fontSize: FONT_SIZE_PX,
     minimumContrastRatio: MIN_CONTRAST,
-    theme: themeOf(host, scheme),
+    theme: themeOf(scheme),
     linkHandler: { activate: (_event, href) => onLink(href) },
   });
   const fit = new FitAddon();
@@ -127,7 +127,7 @@ export function openTerminalIn(host: HTMLElement, scheme: ColorScheme, inputLabe
     },
     /** 今の配色のトークンを読み直す */
     recolor(next: ColorScheme) {
-      term.options.theme = themeOf(host, next);
+      term.options.theme = themeOf(next);
     },
     /** キーの列から打つ。打った文字と同じく onData に届く */
     type: (data: string) => term.input(data),

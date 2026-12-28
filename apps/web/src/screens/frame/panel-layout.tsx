@@ -25,7 +25,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { Icon } from "../../ui/button.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { PANEL_BODY, placeIn, type ReadingPlace, returnTo } from "../../ui/panel-body.ts";
-import { type DetailTabId, type EditorPanelId, homeOf, type HostedKindId, isDetailTabId, isDockPanelId, isPanelKind, kindName, type LayoutForm, MOVE_PANES, PANEL_KINDS, type PanelKindId, type PaneId, PANES, sessionOfPanel, type SideKindId } from "../../ui/panels.ts";
+import { type DetailTabId, type EditorPanelId, homeOf, type HostedKindId, isDetailTabId, isDockPanelId, isPanelKind, kindName, type LayoutForm, MOVE_PANES, PANEL_KINDS, type PanelKindId, type PaneId, PANES, sessionOfPanel, type SideKindId, type TerminalPanelId } from "../../ui/panels.ts";
 import { type DocumentTab, DocumentTabContext, documentUrlOf, keepsFocus, urlTextOf } from "../documents/document-url.ts";
 import { type FileLabel, FileLabelText } from "../local/editor-file-label.tsx";
 import { sessionPath } from "../local/session-nav.tsx";
@@ -54,7 +54,7 @@ import { isPreview, isSameTalk, pinTab } from "./session-tabs.ts";
 const THEME: DockviewTheme = { name: "nd", className: "nd-panels" };
 
 // 描き先と、描き先をパネルへ付けたことを知らせる口
-const HostsContext = createContext<{ hosts: PanelHosts; placed: (kind: PanelKindId) => void; detailShown: (id: DetailTabId | EditorPanelId, shown: boolean) => void } | null>(null);
+const HostsContext = createContext<{ hosts: PanelHosts; placed: (kind: PanelKindId) => void; detailShown: (id: DetailTabId | EditorPanelId | TerminalPanelId, shown: boolean) => void } | null>(null);
 
 function Slot({ api }: IDockviewPanelProps) {
   const { hosts, placed } = useContext(HostsContext)!;
@@ -87,11 +87,11 @@ function HelpSlot({ api }: IDockviewPanelProps) {
 }
 
 /**
- * 会話のタブから離して枠が描くタブ（承認待ちの詳細・実行の詳細・ファイルのタブ）の中身。描き先へ枠が描く。見えているかを枠へ知らせ、見えない間の読み直しを止める
+ * 会話のタブから離して枠が描くタブ（承認待ちの詳細・実行の詳細・ファイルとターミナルのタブ）の中身。描き先へ枠が描く。見えているかを枠へ知らせ、見えない間の読み直しを止める
  */
 function FramedSlot({ api }: IDockviewPanelProps) {
   const { hosts, detailShown } = useContext(HostsContext)!;
-  const id = api.id as DetailTabId | EditorPanelId;
+  const id = api.id as DetailTabId | EditorPanelId | TerminalPanelId;
   return <KeptSlot api={api} host={hosts.dock(id)} onShown={(shown) => detailShown(id, shown)} />;
 }
 
@@ -246,7 +246,7 @@ function MessagesSlot({ api }: IDockviewPanelProps) {
 }
 
 // サイドバーの中身は、サイドバー（side）が描く
-const COMPONENTS: Record<Exclude<PanelKindId, SideKindId>, FunctionComponent<IDockviewPanelProps>> = { side: Slot, chat: ChatSlot, page: Slot, document: DocumentSlot, progress: Slot, scenarios: Slot, run: FramedSlot, test: FramedSlot, waiting: FramedSlot, editor: FramedSlot, settings: Slot, help: HelpSlot, messages: MessagesSlot };
+const COMPONENTS: Record<Exclude<PanelKindId, SideKindId>, FunctionComponent<IDockviewPanelProps>> = { side: Slot, chat: ChatSlot, page: Slot, document: DocumentSlot, progress: Slot, scenarios: Slot, run: FramedSlot, test: FramedSlot, waiting: FramedSlot, editor: FramedSlot, terminal: FramedSlot, settings: Slot, help: HelpSlot, messages: MessagesSlot };
 
 // パネルを閉じる操作。種類ごとの閉じ方（横のパネルを閉じる・チャットと文書のタブを外す）へつなぐ
 const CloseContext = createContext<(panel: IDockviewPanel) => void>(() => {});
@@ -290,7 +290,7 @@ function Tab({ api, containerApi }: IDockviewPanelHeaderProps) {
   };
   return (
     <div className="dv-default-tab" data-layout-tab={kind} data-layout-panel={api.id} data-preview={preview ? "true" : undefined} onAuxClick={(event) => event.button === 1 && onClose(event)} onDoubleClick={onDoubleClick}>
-      <span className="dv-default-tab-content" title={file?.place ?? (isDetailTabId(api.id) ? title : undefined)}>
+      <span className="dv-default-tab-content" title={file?.place ?? (isDetailTabId(api.id) || kind === "terminal" ? title : undefined)}>
         {file === undefined ? (
           title
         ) : (

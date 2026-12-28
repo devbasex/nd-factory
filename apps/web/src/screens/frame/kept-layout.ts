@@ -86,8 +86,8 @@ function withoutView(node: PaneNode, id: string): PaneNode | null {
 
 const paneCount = (node: PaneNode): number => (node.type === "leaf" ? 1 : node.data.reduce((sum, child) => sum + paneCount(child), 0));
 
-/** 覚えないパネルか。やめたパネル（RETIRED_PANEL_IDS）と、開いているファイルをメモリにだけ持つエディター */
-const isUnkept = (id: string): boolean => RETIRED_PANEL_IDS.includes(id) || isPanelOf("editor", id);
+/** 覚えないパネルか。やめたパネル（RETIRED_PANEL_IDS）と、開いているファイルをメモリにだけ持つエディターと、開き直したときにシェルの無いターミナル */
+const isUnkept = (id: string): boolean => RETIRED_PANEL_IDS.includes(id) || isPanelOf("editor", id) || isPanelOf("terminal", id);
 
 /** 配置から、覚えないパネルだけを外し、残りを引き継ぐ（docs/nd-factory/panel-layout.md の「配置を覚える所」）。書くときと、前の版が書いた値を読むときに当てる */
 function withoutUnkept(layout: SerializedDockview): SerializedDockview | null {
@@ -151,7 +151,7 @@ export function keptLayout(storage: () => LayoutStorage, form: LayoutForm): Seri
   return isLayout(layout) ? layout : null;
 }
 
-/** その形の配置を覚え、ほかの形の配置を残す。タブの題とエディターのパネルは覚えない */
+/** その形の配置を覚え、ほかの形の配置を残す。タブの題とエディターとターミナルのパネルは覚えない */
 export function keepLayout(storage: () => LayoutStorage, form: LayoutForm, now: SerializedDockview): void {
   const layout = withoutUnkept(now);
   if (layout === null) return;

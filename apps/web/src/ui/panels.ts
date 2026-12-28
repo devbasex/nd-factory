@@ -19,7 +19,7 @@ type PanelKind = {
   name?: MessageKey;
   // 今どの部品を描くか（docs/nd-factory/panel-layout.md の「パネルの種類」の「今どこにあるか」）。page は URL のルートの中身（会話のほか）。
   // files はリポジトリのツリーと検索
-  draws: "side-pane" | "sessions" | "approvals" | "files" | "conversation" | "page" | "documents" | "progress" | "scenarios" | "run" | "test" | "waiting" | "editor" | "settings" | "help" | "messages";
+  draws: "side-pane" | "sessions" | "approvals" | "files" | "conversation" | "page" | "documents" | "progress" | "scenarios" | "run" | "test" | "waiting" | "editor" | "terminal" | "settings" | "help" | "messages";
   // 開ける幅
   widths: readonly DeviceWidth[];
   // 出現場所の初期値（docs/nd-factory/panel-layout.md の「出現場所の記憶」）。人が別のペインへ動かした種類は、動かした先を覚えて代わりに使う（kept-layout.ts の homes）
@@ -28,8 +28,8 @@ type PanelKind = {
   movable: boolean;
   // タブの「×」と「このパネルを閉じる」で閉じられるか。ページは URL の今の中身なので閉じず、サイドバーとその中身はタブを持たない（畳むのはアクティビティバーと Ctrl B）
   closable: boolean;
-  // 何ごとに 1 つ開くか（docs/nd-factory/panel-layout.md の「開ける数」）。panel は 1 つだけで、パネルの id は種類の id と同じ。session は会話ごと、file は開いているファイルごと、row は承認待ちの一覧の行ごと、run は実行ごと、test は受け入れテストごと
-  one: "panel" | "session" | "file" | "document" | "row" | "run" | "test";
+  // 何ごとに 1 つ開くか（docs/nd-factory/panel-layout.md の「開ける数」）。panel は 1 つだけで、パネルの id は種類の id と同じ。session は会話ごと、file は開いているファイルごと、terminal は開いているターミナルごと、row は承認待ちの一覧の行ごと、run は実行ごと、test は受け入れテストごと
+  one: "panel" | "session" | "file" | "terminal" | "document" | "row" | "run" | "test";
   // 会話のペインか文書のパネルとして、URL が指す中身を描くか。どれかが必ず開いている。設定とヘルプはその横に開くので含めない
   content: boolean;
   // サイドバーの中身か（docs/nd-factory/panel-layout.md の「アクティビティバーとサイドバー」）。表の並びが、サイドバーの中身の並びになる
@@ -71,6 +71,8 @@ export const PANEL_KINDS = {
   test: { title: "local.panel.test", draws: "test", home: "sub", widths: ALL_WIDTHS, movable: true, closable: true, one: "test", content: true },
   waiting: { title: "frame.panels.waiting", draws: "waiting", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "row", content: true },
   editor: { title: "local.panel.editor", draws: "editor", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "file", content: false },
+  // ターミナル（docs/nd-factory/terminal-panel.md）。開いたセッションに固定する。題には番号とセッションの名前を付ける
+  terminal: { title: "frame.panels.terminal", draws: "terminal", home: "terminal", widths: ["tablet", "desktop"], movable: true, closable: true, one: "terminal", content: false },
   // 設定。初めの配置には置かず、設定のルートを開いたときに開く（docs/nd-factory/panel-layout.md の「設定のパネル」）
   settings: { title: "settings.title", draws: "settings", home: "main", widths: ["tablet", "desktop"], movable: true, closable: true, one: "panel", content: false },
   // ヘルプ。設定と同じく、ヘルプのルートを開いたときに開く。文書を替えても同じタブの中で替わる（docs/nd-factory/help.md の「開き方」）
@@ -145,6 +147,8 @@ export type DockKind = (typeof DOCK_KINDS)[number];
 
 /** ファイルのタブ（エディターのパネル）の id。開いているファイルごとに 1 つで、ファイルの名前も場所も含めない通し番号にする */
 export type EditorPanelId = `editor:${number}`;
+/** ターミナルのタブの id。開いているターミナルごとに 1 つの通し番号 */
+export type TerminalPanelId = `terminal:${number}`;
 /** URL の `?panel=editor` が指す、セッションのファイルのタブ。どのファイルかは URL に入れず、そのセッションで最後に見たファイルにする。別の PC へ移したセッションでも同じにするので、PC は含めない（コンテナの ID は移しても変わらない） */
 export type SessionFilesId = `files:${string}`;
 /** 承認待ちの詳細のパネルの id。一覧の行（R16 の ?item= の値）ごとに 1 つ。どの入口から開いても、同じ依頼は同じ id になる */
@@ -166,6 +170,8 @@ export const isSessionFilesId = (id: string): id is SessionFilesId => id.startsW
 
 /** セッションのファイルのタブを指す値の、コンテナの ID */
 export const containerOfFiles = (id: SessionFilesId): string => id.slice("files:".length);
+
+export const isTerminalPanelId = (id: string): id is TerminalPanelId => /^terminal:\d+$/.test(id);
 
 export const isEditorPanelId = (id: string): id is EditorPanelId => /^editor:\d+$/.test(id);
 
@@ -260,6 +266,8 @@ export function isPanelOf(kind: PanelKindId, id: string): boolean {
     case "file":
       // 前の配置に残る、セッションごとのエディター（`editor:<コンテナ>`）と、フロント全体で 1 つだったエディター（種類の id と同じ）も受ける。受けないと、覚えた配置からそのパネルだけを外せない（kept-layout.ts）
       return id.startsWith("editor:") || id === kind;
+    case "terminal":
+      return isTerminalPanelId(id);
     case "document":
       return id.startsWith("document:");
     case "row":

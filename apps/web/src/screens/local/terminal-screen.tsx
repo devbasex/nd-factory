@@ -11,8 +11,8 @@ import type { TerminalView } from "./terminal-tabs.ts";
 // 端末の表示と、複数行の貼り付けの帯・640 px 未満のキーの列（docs/nd-factory/terminal-panel.md）。中継とタブは知らず、入力・出力・大きさは引数で受け渡す
 
 export type TerminalScreenProps = {
-  /** 端末の表示ができた。view に出力を書く */
-  readonly onReady: (view: TerminalView, size: TerminalSize) => void;
+  /** 端末の表示ができた。view に出力を書き、focus で入力を受け始める */
+  readonly onReady: (view: TerminalView, size: TerminalSize, focus: () => void) => void;
   /** 打った文字か貼り付けた文 */
   readonly onInput: (text: string) => void;
   readonly onResize: (size: TerminalSize) => void;
@@ -67,7 +67,7 @@ export function TerminalScreen(props: TerminalScreenProps) {
       onLink: follow,
     });
     terminal.current = opened;
-    latest.current.props.onReady(opened.view, opened.size());
+    latest.current.props.onReady(opened.view, opened.size(), opened.focus);
     return () => {
       terminal.current = null;
       opened.dispose();

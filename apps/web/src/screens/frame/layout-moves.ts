@@ -120,9 +120,12 @@ function followContent(layout: LayoutState, panel: IDockviewPanel): void {
   else if (isDockPanelId(panel.id) && !page) followDock(layout, panel.id);
 }
 
+/** どの URL も指さない種類か */
+const isUnaddressed = (kind: string): boolean => kind === "messages" || kind === "terminal";
+
 /** URL が指していたファイルを閉じた後に、隣のタブへ移る。何も残っていなければ R2 の一覧へ移る */
 export function leaveFile(layout: LayoutState, api: DockviewApi): void {
-  const next = [api.activePanel, layout.lastTalk?.activePanel, ...api.panels].find((panel) => panel != null && panel.api.component !== "side" && panel.api.component !== "messages" && api.getPanel(panel.id) !== undefined);
+  const next = [api.activePanel, layout.lastTalk?.activePanel, ...api.panels].find((panel) => panel != null && panel.api.component !== "side" && !isUnaddressed(panel.api.component) && api.getPanel(panel.id) !== undefined);
   layout.pointedFile = null;
   if (next == null) return goToList(layout);
   quietly(layout, () => next.api.setActive());

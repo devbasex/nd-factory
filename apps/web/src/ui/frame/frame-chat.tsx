@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import type { HasScenarios } from "../../screens/frame/dock-places.ts";
 import { DockPanelsContext } from "../../screens/frame/panel-hosts.tsx";
+import type { TerminalRow } from "../../screens/local/terminal-panels.ts";
 import { type DetailPanelId, type DetailTabId, type EditorPanelId, isDetailPanelId, type SessionIds, type SideKindId } from "../panels.ts";
 import { FrameBody } from "./frame-body.tsx";
 
@@ -27,6 +28,8 @@ export type FrameSessions = {
   files: (props: FrameFiles) => ReactNode;
   // 開いているファイルを 1 つ描く。name は、そのセッションの名前
   file: (id: EditorPanelId, name: string | null) => ReactNode;
+  // 開いているターミナルを 1 つ描く
+  terminal: (row: TerminalRow) => ReactNode;
   // タブの題と入力欄の「（名前）へ送る」に出すセッションの名前を引く
   nameOf: (ids: SessionIds) => string | null;
   // 中継の切り替えでつながる会話の、今の会話を引く

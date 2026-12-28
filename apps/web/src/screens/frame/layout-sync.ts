@@ -7,7 +7,7 @@ import type { Place } from "../shared/place.tsx";
 import { focusCarried, isDockKind, selectCarried } from "./carried-panels.ts";
 import { type DockPlaces, idsOfPath, isByFocus, openDocks, talkDocks } from "./dock-places.ts";
 import { showDocument } from "./document-tabs.ts";
-import { leaveFile, nextTalk, panelOfUrl } from "./layout-moves.ts";
+import { focusTab, leaveFile, nextTalk, panelOfUrl } from "./layout-moves.ts";
 import { homeIn, type LayoutState, quietly, reportShown } from "./layout-state.ts";
 import { hidePanel } from "./panel-dock.ts";
 import { openPane } from "./panes.ts";
@@ -32,6 +32,12 @@ function titleNow({ now }: LayoutState, panel: IDockviewPanel): string {
   if (kind === "document" && panel.title !== undefined && panel.title !== panel.id) return panel.title;
   if (isDetailTabId(panel.id)) return now.bodies.detailTitleOf(panel.id) ?? now.t(PANEL_KINDS[dockKindOfPanel(panel.id)].title);
   if (kind === "side") return now.t(PANEL_KINDS[now.sideKind].title);
+  const terminal = now.openTerminals.rows.find(({ id }) => id === panel.id);
+  if (terminal !== undefined) {
+    const { number, talk } = terminal;
+    const name = now.bodies.nameOf(talk);
+    return name === null ? now.t("local.terminal.title", { number }) : now.t("local.terminal.titleOf", { number, name });
+  }
   const file = now.fileLabels.get(panel.id as EditorPanelId);
   if (file !== undefined) return tabTitle(file, now.t("local.editor.unsaved"));
   return isPanelKind(kind) ? now.t(PANEL_KINDS[kind].title) : panel.id;
@@ -39,7 +45,8 @@ function titleNow({ now }: LayoutState, panel: IDockviewPanel): string {
 
 /**
  * パネルの題を、今の言語と名前で付け直す。チャットのタブはセッションの名前（一覧にまだ無ければ「セッション」）、ページは URL のルートの題、
- * 文書は読めた題（読めるまでは「文書」）、承認待ちの詳細と実行の詳細はその行と実行の題（分かるまでは種類の名前）、ファイルのタブは見分けと場所を添えたファイルの名前
+ * 文書は読めた題（読めるまでは「文書」）、承認待ちの詳細と実行の詳細はその行と実行の題（分かるまでは種類の名前）、ファイルのタブは見分けと場所を添えたファイルの名前、
+ * ターミナルのタブは番号とセッションの名前
  */
 export function retitle(layout: LayoutState, api: DockviewApi): void {
   for (const panel of api.panels) {
@@ -137,6 +144,15 @@ function syncFiles(layout: LayoutState, api: DockviewApi): boolean {
   return gone.some(({ id }) => id === layout.pointedFile);
 }
 
+/** ターミナルのタブを、開いているターミナルに合わせて出し入れする */
+function syncTerminals(layout: LayoutState, api: DockviewApi): void {
+  const { openTerminals: { rows }, t } = layout.now;
+  for (const panel of api.panels.filter(({ id, api: { component } }) => component === "terminal" && !rows.some((row) => row.id === id))) hidePanel(api, panel);
+  for (const { id, number } of rows) {
+    if (api.getPanel(id) === undefined) api.addPanel({ id, component: "terminal", title: t("local.terminal.title", { number }), inactive: true, position: { referenceGroup: homeIn(layout, api)("terminal") } });
+  }
+}
+
 /**
  * サイドバーを、開閉に合わせて出し入れする。中身はアクティビティバーで選ぶので、タブの列を出さない。
  * 覚えた配置は、列を出した形のものや、サイドバーを最大化したものがあるので、開き直したときもここで合わせる
@@ -219,16 +235,36 @@ function sync(layout: LayoutState, api: DockviewApi, opened: boolean): void {
   settle(layout, api);
 }
 
-/** もう URL が指しているファイルを開いたときは URL が替わらないので、ここで前に出す */
-function raiseFile(layout: LayoutState, api: DockviewApi): void {
-  const { raised } = layout.now.openFiles;
-  const front = raised !== null && raised.count !== layout.raisedCount ? api.getPanel(raised.id) : undefined;
+/** 開いたか選んだタブを前に出す。count は前に出し終えた回数。もう出し終えていれば何もせず、undefined を返す */
+function raise(layout: LayoutState, api: DockviewApi, raised: { readonly id: string; readonly count: number } | null, count: number): IDockviewPanel | undefined {
+  const front = raised !== null && raised.count !== count ? api.getPanel(raised.id) : undefined;
   if (front !== undefined)
     quietly(layout, () => {
       front.api.setActive();
       if (!front.group.api.isVisible) api.exitMaximizedGroup();
     });
+  return front;
+}
+
+/** もう URL が指しているファイルを開いたときは URL が替わらないので、ここで前に出す */
+function raiseFile(layout: LayoutState, api: DockviewApi): void {
+  const { raised } = layout.now.openFiles;
+  raise(layout, api, raised, layout.raisedCount);
   layout.raisedCount = raised?.count ?? 0;
+}
+
+/** 開いたターミナルを前に出し、フォーカスを移す。ターミナルは URL を持たない */
+function raiseTerminal(layout: LayoutState, api: DockviewApi): void {
+  const { openTerminals: { raised }, hosts } = layout.now;
+  const front = raise(layout, api, raised, layout.raisedTerminals);
+  layout.raisedTerminals = raised?.count ?? 0;
+  if (raised === null || front === undefined) return;
+  // 押した入口（検索・コマンド）が消えて、元の要素へフォーカスを戻した後に移す。端末がまだ無ければタブに置き、端末ができたら端末が受ける（terminal-panel.tsx）
+  requestAnimationFrame(() => {
+    const input = hosts.dock(raised.id).querySelector("textarea");
+    if (input === null) focusTab(front);
+    else input.focus();
+  });
 }
 
 /** 前の形から引き継いだパネルとフォーカスを、初めて URL に合わせた後に 1 度だけ戻す */
@@ -249,8 +285,10 @@ function syncAll(layout: LayoutState, api: DockviewApi, urlKey: string): void {
   const focusedBody = isFocusInBody();
   let isFileClosed = false;
   quietly(layout, () => void (isFileClosed = syncFiles(layout, api)));
+  quietly(layout, () => syncTerminals(layout, api));
   quietly(layout, () => sync(layout, api, opened));
   raiseFile(layout, api);
+  raiseTerminal(layout, api);
   if (opened) layout.focusLost.current = focusedBody && !isFocusInBody();
   focusKept(layout, api);
   reportShown(layout, api);
@@ -262,7 +300,7 @@ function syncAll(layout: LayoutState, api: DockviewApi, urlKey: string): void {
 
 /** 描き直すたびに、配置を今の値に合わせる。ready は、Dockview を結び終えたか */
 export function useLayoutSync(layout: LayoutState, ready: boolean): void {
-  const { dock, sideOpen, page, focus, routedOpen, panels, openFiles, location, session, bodies: { linksKnown, currentOf, hasDraft } } = layout.now;
+  const { dock, sideOpen, page, focus, routedOpen, panels, openFiles, openTerminals, location, session, bodies: { linksKnown, currentOf, hasDraft } } = layout.now;
   useEffect(() => {
     const { api } = dock.state;
     if (api !== null) quietly(layout, () => syncSide(layout, api));
@@ -273,7 +311,7 @@ export function useLayoutSync(layout: LayoutState, ready: boolean): void {
   useLayoutEffect(() => {
     const { api } = dock.state;
     if (ready && api !== null) syncAll(layout, api, urlKey);
-  }, [ready, urlKey, panels.places, openFiles]);
+  }, [ready, urlKey, panels.places, openFiles, openTerminals]);
   // 会話のつながりは一覧が届いてから分かり、後から変わるので、描くたびに、つながる会話のタブを 1 つにまとめる
   useLayoutEffect(() => {
     const { api } = dock.state;

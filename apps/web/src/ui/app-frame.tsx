@@ -3,6 +3,7 @@ import { useI18n } from "../i18n/context.ts";
 import { DocumentListContext } from "../screens/documents/document-url.ts";
 import { useMedia } from "../screens/documents/media.ts";
 import { FileSearchContext } from "../screens/frame/file-search.ts";
+import { OpenTerminalContext } from "../screens/frame/open-terminal.ts";
 import { createPanelDock, PanelDockContext } from "../screens/frame/panel-dock.ts";
 import { usePanelHosts } from "../screens/frame/panel-hosts.tsx";
 import { chatBodies, type FrameSessions } from "./frame/frame-chat.tsx";
@@ -13,6 +14,7 @@ import { FrameFileTabs, useFileTabs } from "./frame/frame-file-tabs.tsx";
 import { FrameHeader, type FrameHeaderProps } from "./frame/frame-header.tsx";
 import { FrameHosts, usePlacedHosts } from "./frame/frame-hosts.tsx";
 import { FrameRoutedTabs, type RoutedPanels } from "./frame/frame-routed.tsx";
+import { FrameTerminals, useOpenTerminal } from "./frame/frame-terminals.tsx";
 import { FramePage } from "./frame/frame-page.tsx";
 import { useFramePlaces } from "./frame/frame-places.ts";
 import { FrameSideContents, useSideLists } from "./frame/frame-side-contents.tsx";
@@ -61,9 +63,11 @@ export function AppFrame(props: AppFrameProps) {
   const openList = useSideLists({ dock: shownDock, sidePane, ready, here, choice: documents?.choice });
   const files = useFileTabs({ dock: shownDock, sidePane, places, ready: tabbed && ready, nameOf: bodies.nameOf });
   const fileSearch = useFileSearch(shownDock, sidePane);
+  const openTerminal = useOpenTerminal(paneled, talk, sessions);
   return (
     <PanelDockContext value={shownDock}>
     <FileSearchContext value={hasActivity ? fileSearch : null}>
+    <OpenTerminalContext value={openTerminal}>
     <DocumentListContext value={hasActivity ? openList : null}>
     <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"}>
       <a className="nd-skip" href="#main">
@@ -121,6 +125,7 @@ export function AppFrame(props: AppFrameProps) {
                   <FrameFileTabs hosts={hosts} places={places} rows={files.rows} labels={files.labels} shown={tabs.shown} sessions={sessions} alone={alone} banner={banner} />
                 </>
               ) : null}
+              <FrameTerminals hosts={hosts} shown={tabs.shown} sessions={sessions} />
               <FrameRoutedTabs hosts={hosts} routed={routed} paneled={paneled} shown={routedShown} banner={banner} />
             </>
           ) : null}
@@ -130,6 +135,7 @@ export function AppFrame(props: AppFrameProps) {
     </div>
     {toasts}
     </DocumentListContext>
+    </OpenTerminalContext>
     </FileSearchContext>
     </PanelDockContext>
   );
