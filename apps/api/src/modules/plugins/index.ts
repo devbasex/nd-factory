@@ -13,6 +13,7 @@ import { createSeatsOf } from "../teams/seats-of.ts";
 import { type FoundPlugin, readFolders, readPlugin } from "./contents.ts";
 import { repositoryOpener, type RepositoryReader } from "./repository.ts";
 import { isInScope, staysWithin, withFuture, withoutUnseen, withProjects } from "./scope.ts";
+import { unplacedReasonsOf } from "./unplaced.ts";
 
 // アカウントに入れたプラグインと Skill の選択の操作（docs/nd-factory/plugins.md の「API と記録」）。どれも本人の行だけを読み書きする。
 // リポジトリの名前と、見えないプロジェクトがあることは、断る理由にもログにも出さない
@@ -53,6 +54,7 @@ const listHandler = ({ github }: PluginModuleDeps): Handler => async (raw, ctx) 
   const open = github === null ? async () => null : repositoryOpener(github, ctx, [...caller.shown]);
   const names = [...new Set(page.items.map((r) => r.repository))];
   const readable = new Set((await Promise.all(names.map(async (name) => ((await open(name).catch(() => null)) === null ? [] : [name])))).flat());
+  const unplacedReasons = await unplacedReasonsOf(ctx.db, caller.userId, caller.shown);
   const items = page.items.map((row) => {
     const isReadable = readable.has(row.repository);
     const isNamed = isReadable || !caller.isDelegated;
@@ -67,6 +69,7 @@ const listHandler = ({ github }: PluginModuleDeps): Handler => async (raw, ctx) 
       future_projects: caller.isDelegated ? null : row.scope.kind === "all",
       owner_only: isOwnerOnly(row, caller),
       added_by_agent: row.added_via.agent,
+      unplaced_reasons: unplacedReasons(row),
     };
   });
   return { result: { ok: true, items, next_cursor: page.next_cursor }, writes: [] };

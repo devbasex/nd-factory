@@ -6,7 +6,7 @@ import { pluginCodec, type PluginRow, type PluginScope } from "@nd-factory/contr
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
-import { bodyOf, heartbeatBody, MCH, newEnv, OWNER, send } from "./machine-harness.ts";
+import { bodyOf, heartbeatBody, MCH, newEnv, OWNER, send, serverNonceOf } from "./machine-harness.ts";
 import { INC, OTHER_PRJ, OTHER_TEAM, OUTSIDER, PRJ, TEAM, uuid } from "./world.ts";
 
 // ハートビートの session_plugins と、置いたプラグインの報告（docs/nd-factory/plugins.md の「1 つを置くまで」「委任の範囲」「API と記録」）。
@@ -140,5 +140,26 @@ describe("置いたプラグインの報告", () => {
       expect((await send(at.e, { body: heartbeatBody({ placed_plugins: [{ session_id: ses(1), plugins: [plugin] }] }, at.e.key) })).statusCode).toBe(400);
     }
     expect(JSON.stringify(at.e.table.rows("audit"))).not.toContain("acme-secret-value");
+  });
+});
+
+describe("置けなかったプラグインの報告", () => {
+  const saved = (at: Awaited<ReturnType<typeof setup>>) => at.e.table.rows("local").find((row) => row["sk"] === `MACHINE#${MCH}`)?.["unplaced_plugins"];
+  const unplaced_plugins = [{ name: "release-notes", commit_sha: SHA, reason: "not_fetched", session_ids: [ses(1)] }];
+
+  it("最後のハートビートの分だけをマシンの行に残し、一時停止の間も受ける。報告の欄の無いハートビートも受け付け、前の分を消す", async () => {
+    const at = await setup();
+    const first = await send(at.e, { body: heartbeatBody({ paused: true, unplaced_plugins }, at.e.key) });
+    expect([first.statusCode, saved(at)]).toEqual([200, unplaced_plugins]);
+    const next = await send(at.e, { body: heartbeatBody({}), token: bodyOf(first)["token"] as string, nonce: serverNonceOf(first) });
+    expect([next.statusCode, saved(at)]).toEqual([200, null]);
+    expect(bodyOf(next)).toHaveProperty("session_plugins");
+  });
+
+  it("決まった種類でない理由か、余分な項目を持つ報告は 400 で断る", async () => {
+    const at = await setup();
+    for (const over of [{ reason: "acme-secret-value" }, { token: "acme-secret-value" }]) {
+      expect((await send(at.e, { body: heartbeatBody({ unplaced_plugins: [{ ...unplaced_plugins[0], ...over }] }, at.e.key) })).statusCode).toBe(400);
+    }
   });
 });
