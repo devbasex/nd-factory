@@ -1,6 +1,5 @@
 import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
-import { sessionImagePulled } from "@nd-factory/contracts/runtime-channel/session-containers";
-import { dropOwnBuildCache } from "../build-cache.ts";
+import { buildCacheDropped, sessionImagePulled } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { IMAGE_MAX_AGE_MS, readSessionFiles, sessionImageTags } from "../session-image.ts";
 import { buildStepIn, buildSteps, BuildTimedOut, exitCodeOf, type ImageProgress, LONG_MS, SessionFailure, Stalled, textOf } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
@@ -18,7 +17,7 @@ type BuildOperation = Extract<DockerOperation, { name: "session_image_build" | "
 /** イメージの組み立てと、その進み具合 */
 export function createImageBuilder(deps: ManagerDeps, host: SessionHost) {
   const { signal } = deps;
-  const { run, operate } = host;
+  const { ask, operate } = host;
   /** 組み立てを待っている人と、最後の進み具合（後から待ち始めた人にもすぐ渡す） */
   const imageWatchers = new Set<(progress: ImageProgress) => void>();
   let imageProgress: ImageProgress | null = null;
@@ -58,7 +57,7 @@ export function createImageBuilder(deps: ManagerDeps, host: SessionHost) {
   };
   /** 組み立てが PC の Docker に残したビルドキャッシュを消す。消せなくても、組み立てたイメージは使えるので、理由だけを残して進める */
   const dropBuildCache = async (): Promise<void> => {
-    const failed = await dropOwnBuildCache(run).catch(exitCodeOf);
+    const failed = await ask(buildCacheDropped, { name: "build_cache_drop" }).catch(exitCodeOf);
     if (failed !== null && signal?.aborted !== true) deps.onProblem("build_cache_not_dropped", failed);
   };
 
@@ -90,7 +89,7 @@ export type ImageBuilder = ReturnType<typeof createImageBuilder>;
 /** セッションの共通のイメージ */
 export function createSessionImages(deps: ManagerDeps, host: SessionHost, builder: ImageBuilder) {
   const { now } = deps;
-  const { run, ask } = host;
+  const { ask, findImage } = host;
   const { build, dropBuildCache, progress } = builder;
   /** 置いてあるイメージを取れたか。取れなければ理由を記録に残し、呼ぶ側が組み立てに戻る */
   const pullPublished = async (): Promise<boolean> => {
@@ -100,21 +99,14 @@ export function createSessionImages(deps: ManagerDeps, host: SessionHost, builde
   };
   let image: Promise<string> | null = null;
 
-  const present = async (tag: string): Promise<boolean> => (await run(["image", "inspect", tag])).code === 0;
-  /** イメージを組み立てた時刻（ミリ秒）。無いか読めなければ null */
-  const created = async (tag: string): Promise<number | null> => {
-    const result = await run(["image", "inspect", "--format", "{{.Created}}", tag]);
-    const at = result.code === 0 ? Date.parse(result.stdout.trim()) : Number.NaN;
-    return Number.isNaN(at) ? null : at;
-  };
-
+  const present = async (tag: "base" | "session"): Promise<boolean> => (await findImage(tag)) !== null;
   const buildImage = async (): Promise<string> => {
     const files = deps.files ?? (await readSessionFiles());
     const tags = sessionImageTags(files);
-    if (await present(tags.session)) return tags.session;
+    if (await present("session")) return tags.session;
     if (await pullPublished()) return tags.session;
     try {
-      const base = !(await present(tags.base));
+      const base = !(await present("base"));
       const offset = base ? buildSteps(files["base.Dockerfile"]) : 0;
       const total = offset + buildSteps(files.Dockerfile);
       progress({ step: 0, total });
@@ -130,7 +122,7 @@ export function createSessionImages(deps: ManagerDeps, host: SessionHost, builde
    * 組み立てる間も、始めるセッションは今のイメージを使う。前のイメージは、使うコンテナが無くなってから片付ける
    */
   const refreshImage = async (): Promise<void> => {
-    const made = await created(sessionImageTags(deps.files ?? (await readSessionFiles())).session);
+    const made = (await findImage("session"))?.created_at ?? null;
     if (made === null || now() - made < IMAGE_MAX_AGE_MS) return;
     try {
       await build({ name: "session_image_build", layer: "base", timeout_ms: LONG_MS });
@@ -152,9 +144,9 @@ export function createSessionImages(deps: ManagerDeps, host: SessionHost, builde
   /** 用意のできているイメージのタグ。まだ無ければ null（組み立てない） */
   const presentImage = async (): Promise<string | null> => {
     const { session } = sessionImageTags(deps.files ?? (await readSessionFiles()));
-    return (await run(["image", "inspect", session])).code === 0 ? session : null;
+    return (await present("session")) ? session : null;
   };
 
-  return { present, refreshImage, ensureImage, presentImage };
+  return { refreshImage, ensureImage, presentImage };
 }
 export type SessionImages = ReturnType<typeof createSessionImages>;

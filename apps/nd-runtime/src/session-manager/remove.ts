@@ -1,6 +1,6 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { hasUnsavedWork, type UnsavedWork } from "@nd-factory/contracts/rows/local";
-import { isUp, sessionNames } from "../session-containers.ts";
+import { isUp } from "../session-containers.ts";
 import { type ManagerDeps, script, type SessionHost } from "./host.ts";
 import type { Step } from "./queue.ts";
 import type { SessionImages } from "./images.ts";
@@ -12,24 +12,21 @@ import { type Stops, UNCOUNTED } from "./stop.ts";
 const sameUnsaved = (a: UnsavedWork, b: UnsavedWork | null): boolean => b !== null && a.changes === b.changes && a.commits === b.commits && a.stashes === b.stashes && a.unknown === b.unknown;
 
 /** 削除の手順 */
-export function createRemoval(deps: ManagerDeps, { operate, mustOperate, inspect, inspectContainer }: SessionHost, { ensureImage }: SessionImages, { halt, countUnsaved }: Stops, { thaw }: Pauses) {
-  const { machineId } = deps;
-
+export function createRemoval(deps: ManagerDeps, { operate, mustOperate, findPart, hasVolume }: SessionHost, { ensureImage }: SessionImages, { halt, countUnsaved }: Stops, { thaw }: Pauses) {
   const remove = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("delete");
     // 一時停止中なら先に戻す。戻せなければ、何も消さず、一時停止のまま残す
     await thaw(i.session_id);
     const ident = { session_id: i.session_id, generation: i.generation };
-    const names = sessionNames(i.session_id, machineId);
-    const container = await inspectContainer(names.container, i.session_id);
-    const sidecar = await inspectContainer(names.sidecar, i.session_id);
-    const work = await inspect("volume", names.work, i.session_id);
-    const images = await inspect("volume", names.images, i.session_id);
-    const exchange = await inspect("volume", names.exchange, i.session_id);
+    const container = await findPart(i.session_id, "session");
+    const sidecar = await findPart(i.session_id, "sidecar");
+    const work = await hasVolume(i.session_id, "work");
+    const images = await hasVolume(i.session_id, "images");
+    const exchange = await hasVolume(i.session_id, "exchange");
     const running = isUp(container);
     // 動いているセッションは、下で断れば動き続ける。クラウドの証明の入れ替えは、断らないと決めて止めるとき（halt）にやめる
-    if (!running || work === null) deps.forgetCloudTokens(i.session_id);
-    if (work !== null) {
+    if (!running || !work) deps.forgetCloudTokens(i.session_id);
+    if (work) {
       // 数える一時のコンテナは、コンテナが無ければ共通のイメージで動く。用意できなければ数えられない
       const countable = container !== null || (await ensureImage().then(() => true, () => false));
       const check = async (alive: boolean): Promise<SessionReport | null> => {
@@ -54,9 +51,9 @@ export function createRemoval(deps: ManagerDeps, { operate, mustOperate, inspect
       await script(await operate({ name: "one_off_run", task: { kind: "forget_relay", session_id } }), "delete_failed");
     }
     if (container !== null) await mustOperate("delete_failed", { name: "session_part_remove", session_id, part: "session" });
-    if (images !== null) await mustOperate("delete_failed", { name: "session_volume_remove", session_id, volume: "images" });
-    if (exchange !== null) await mustOperate("delete_failed", { name: "session_volume_remove", session_id, volume: "exchange" });
-    if (work !== null) await mustOperate("delete_failed", { name: "session_volume_remove", session_id, volume: "work" });
+    if (images) await mustOperate("delete_failed", { name: "session_volume_remove", session_id, volume: "images" });
+    if (exchange) await mustOperate("delete_failed", { name: "session_volume_remove", session_id, volume: "exchange" });
+    if (work) await mustOperate("delete_failed", { name: "session_volume_remove", session_id, volume: "work" });
     await deps.carryIn?.forget(i.session_id);
     await deps.forgetLeft?.(i.session_id);
     return { ...ident, kind: "deleted" };

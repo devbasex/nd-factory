@@ -1,7 +1,7 @@
 import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
 import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
 import { sessionSecretsGiven, type SessionValuesPlaced, sessionValuesPlaced } from "@nd-factory/contracts/runtime-channel/session-containers";
-import { type Mask, maskOf, SECRETS_FILE, SECRETS_LOADER, type SessionValues, valuesIn } from "../session-secrets.ts";
+import { type Mask, maskOf, SECRETS_FILE, type SessionValues, valuesIn } from "../session-secrets.ts";
 import { exitCodeOf, SessionFailure, type SessionManager, sessionNames, Superseded } from "../session-containers.ts";
 import { type ManagerDeps, type SessionHost } from "./host.ts";
 import type { InstructionQueue } from "./queue.ts";
@@ -12,7 +12,7 @@ import type { InstructionQueue } from "./queue.ts";
 const READ_SECRETS = `test ! -e ${SECRETS_FILE} || cat ${SECRETS_FILE}`;
 
 /** シークレットを置く部品 */
-export function createSecretPlacer(deps: ManagerDeps, { run, ask, isPaused }: SessionHost, { report, follow }: InstructionQueue) {
+export function createSecretPlacer(deps: ManagerDeps, { run, ask, runStep, isPaused }: SessionHost, { report, follow }: InstructionQueue) {
   const { machineId, signal } = deps;
   /** セッションに渡したシークレットを伏せる関数。nd ランタイムを起こし直した後は、コンテナの中の置き場から読み直す */
   const masks = new Map<string, Mask>();
@@ -66,8 +66,9 @@ export function createSecretPlacer(deps: ManagerDeps, { run, ask, isPaused }: Se
   };
 
   /** 読み込みのスクリプトがあり、後から渡した値を次のシェルから読めるか */
-  const readsLiveSecrets = async (container: string): Promise<boolean> => (await run(["exec", container, "test", "-r", SECRETS_LOADER]).catch(() => null))?.code === 0;
+  const readsLiveSecrets = async (sessionId: string): Promise<boolean> => (await runStep(sessionId, { kind: "live_secrets" }).catch(() => null))?.code === 0;
 
+  // 読むのは値そのものなので、決めた操作にせず、本体が直に読む
   const maskOfSession = async (sessionId: string): Promise<Mask | null> => {
     const known = masks.get(sessionId);
     if (known !== undefined) return known;

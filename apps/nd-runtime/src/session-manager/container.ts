@@ -1,28 +1,26 @@
 import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
+import type { SessionPartFound } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { PROJECT_DOCKERFILE_NONE } from "../project-image.ts";
-import { exitCodeOf, type Inspected, isThemeTalk, isUp, missionBranchOf } from "../session-containers.ts";
-import type { ManagerDeps, Names, SessionHost } from "./host.ts";
+import { exitCodeOf, isThemeTalk, isUp, missionBranchOf } from "../session-containers.ts";
+import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { ProjectChoice } from "./project-images.ts";
 import type { Stops } from "./stop.ts";
 
 // セッションのコンテナを作るか見つけて起こす
-
-/** `/tmp` の中身を消し、消せずに残った数と量（KB）を出す */
-const CLEAR_TMP = 'find /tmp -mindepth 1 -delete 2>/dev/null; echo "$(find /tmp -mindepth 1 2>/dev/null | wc -l) $(du -sk /tmp 2>/dev/null | cut -f1)"';
 
 /** running は始める前から動いていたか、keepsValues はそのコンテナが前に渡した値を持つか */
 type BroughtUp = { readonly running: boolean; readonly keepsValues: boolean };
 
 /** セッションのコンテナ */
 export function createContainers(deps: ManagerDeps, host: SessionHost, { halt }: Stops) {
-  const { run, mustOperate, inspectContainer } = host;
+  const { mustOperate, findPart, runStep } = host;
 
   /**
    * 今あるコンテナ。シークレットの置き場か、相談のラベルかログインが足りなければ消して null を返す。クラウドの CLI は作り直さず、動いているコンテナへ入れる。
    * 止まっているコンテナが今のものと違うプロジェクトの Dockerfile から作られていて、今のプロジェクトのイメージを用意できていれば、作り直す（project-images.md の「動いているセッション」）
    */
-  const usableContainer = async (i: SessionInstruction, names: Names, chosen: ProjectChoice): Promise<Inspected | null> => {
-    const found = await inspectContainer(names.container, i.session_id);
+  const usableContainer = async (i: SessionInstruction, chosen: ProjectChoice): Promise<SessionPartFound | null> => {
+    const found = await findPart(i.session_id, "session");
     if (found === null) return null;
     const lacksSecrets = (i.secrets === true || i.cloud_tokens === true || deps.usesConnectors?.() === true) && !found.secrets;
     // 相談のラベルの無い前のコンテナでは差分を読めず、ログインの無い前のコンテナでは GitHub・Codex・Kiro を使えない
@@ -33,7 +31,7 @@ export function createContainers(deps: ManagerDeps, host: SessionHost, { halt }:
     if (!lacksSecrets && !lacksConsult && !lacksAsks && !otherDockerfile) return found;
     // 置き場・ラベル・マウントは作るときにしか決められない。作業も会話もボリュームにあるので、コンテナだけを作り直す
     await halt(i);
-    if ((await inspectContainer(names.sidecar, i.session_id)) !== null) await mustOperate("container_failed", { name: "session_part_remove", session_id: i.session_id, part: "sidecar" });
+    if ((await findPart(i.session_id, "sidecar")) !== null) await mustOperate("container_failed", { name: "session_part_remove", session_id: i.session_id, part: "sidecar" });
     await mustOperate("container_failed", { name: "session_part_remove", session_id: i.session_id, part: "session" });
     return null;
   };
@@ -47,24 +45,24 @@ export function createContainers(deps: ManagerDeps, host: SessionHost, { halt }:
    * 止まっていたコンテナの `/tmp` を、Claude Code とスーパーバイザーを起こす前に空にする（`docker start` では消えない）。
    * セッションの利用者で消す（コンテナは管理者の権限を持たない）。消せなかったものは件数と量を残して、止めずに始める
    */
-  const clearTmp = async (sessionId: string, container: string): Promise<void> => {
-    const result = await run(["exec", container, "sh", "-c", CLEAR_TMP]).catch(() => null);
+  const clearTmp = async (sessionId: string): Promise<void> => {
+    const result = await runStep(sessionId, { kind: "clear_tmp" }).catch(() => null);
     const [left = Number.NaN, kilobytes = Number.NaN] = (result?.code === 0 ? result.stdout.trim().split(/\s+/) : []).map(Number);
     if (!Number.isFinite(left) || !Number.isFinite(kilobytes)) deps.onProblem("session_tmp_not_cleared", { session_id: sessionId, ...exitCodeOf(result) });
     else if (left > 0) deps.onTmpNotCleared?.(sessionId, left, kilobytes);
   };
 
   /** 使えるコンテナを作るか見つけて起こす */
-  const bringUpContainer = async (i: SessionInstruction, names: Names, chosen: ProjectChoice): Promise<BroughtUp> => {
-    const found = await usableContainer(i, names, chosen);
+  const bringUpContainer = async (i: SessionInstruction, chosen: ProjectChoice): Promise<BroughtUp> => {
+    const found = await usableContainer(i, chosen);
     if (found === null) await createContainer(i, chosen);
     const running = found?.running === true;
     if (!running) {
       // サイドカーは、前に起動したときのネットワークを持ったままなので、止めておく
-      if (isUp(await inspectContainer(names.sidecar, i.session_id))) await mustOperate("container_failed", { name: "session_part_stop", session_id: i.session_id, part: "sidecar" });
+      if (isUp(await findPart(i.session_id, "sidecar"))) await mustOperate("container_failed", { name: "session_part_stop", session_id: i.session_id, part: "sidecar" });
       await mustOperate("container_failed", { name: "session_part_start", session_id: i.session_id, part: "session" });
       // 作ったばかりのコンテナの /tmp は空なので、止まっていたコンテナだけを片付ける
-      if (found !== null) await clearTmp(i.session_id, names.container);
+      if (found !== null) await clearTmp(i.session_id);
     }
     return { running, keepsValues: running && found.secrets };
   };
