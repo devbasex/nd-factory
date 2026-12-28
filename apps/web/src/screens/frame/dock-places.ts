@@ -12,8 +12,8 @@ import { approvalKey, waitingPath } from "./bell-items.ts";
 // 「進捗と承認待ちの詳細」）。URL はフォーカスのあるパネルだけを指すので、ほかのパネルの場所をここで覚える。
 // 開いているファイルのタブは、置き場（screens/local/editor-open-files.ts）が持つので、ここでは URL が指しているセッションだけを持つ
 
-/** URL の ?panel= の種類ごとの、パネルの配置で出すパネル。エディターはセッションで最後に見たファイルのタブに、承認待ちの詳細は行ごとの、実行の詳細と実行の会話は実行ごとの、受け入れテストの詳細はテストごとのパネルに出す */
-const DOCK_OF = { queue: "progress", scenarios: "scenarios", run: "run", talk: "run", test: "test", approval: "waiting", question: "waiting", verification: "waiting", editor: "editor" } as const satisfies Record<PanelKind, "progress" | "scenarios" | "run" | "test" | "waiting" | "editor">;
+/** URL の ?panel= の種類ごとの、パネルの配置で出すパネル。エディターはセッションで最後に見たファイルのタブに、承認待ちの詳細は行ごとの、実行の詳細と実行の会話は実行ごとの、受け入れテストの詳細はテストごとのパネルに出す。ターミナルは、640 px 未満だけが URL で開き、パネルの配置では会話を指すのと同じに読む（null） */
+const DOCK_OF = { queue: "progress", scenarios: "scenarios", run: "run", talk: "run", test: "test", approval: "waiting", question: "waiting", verification: "waiting", editor: "editor", terminal: null } as const satisfies Record<PanelKind, "progress" | "scenarios" | "run" | "test" | "waiting" | "editor" | null>;
 
 /** 会話のページ（R17）のパスか */
 export const isSessionPath = (pathname: string): boolean => idsOfPath(pathname) !== null;
@@ -35,6 +35,7 @@ function dockPanelOf(at: Pick<Place, "pathname" | "search">): DockPanelId | Sess
   const kind = ids === null ? null : panelOf(at.search);
   if (ids === null || kind === null) return null;
   const dock = DOCK_OF[kind];
+  if (dock === null) return null;
   if (dock === "editor") return sessionFilesId(ids);
   if (dock === "run") return runIdOf(ids, at.search);
   if (dock === "test") return testIdOf(ids, at.search);

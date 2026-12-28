@@ -39,7 +39,7 @@ function watch(terminals: SessionTerminals): void {
 }
 
 /** タブを前に出す */
-const raiseTerminal = (id: TerminalPanelId, isLimited = false): void => setList({ raised: { id, count: (list.raised?.count ?? 0) + 1, isLimited } });
+export const raiseTerminal = (id: TerminalPanelId, isLimited = false): void => setList({ raised: { id, count: (list.raised?.count ?? 0) + 1, isLimited } });
 
 /** その会話のセッションで、新しいターミナルのタブを開く。8 つあれば、最後に開いたタブを前に出す */
 export function openTerminalPanel(talk: SessionIds): void {
@@ -61,6 +61,12 @@ export function openTerminalPanel(talk: SessionIds): void {
 export function closeTerminalPanel(id: TerminalPanelId): void {
   const row = list.rows.find((one) => one.id === id);
   row?.terminals.close(row.number);
+}
+
+/** 1 つのセッションの、開いているターミナルと、前に出ている 1 つ。1 つずつ出す幅（640 px 未満）で使う。別の PC へ移しても、コンテナの ID は変わらない */
+export function terminalsOfSession({ rows, raised }: TerminalList, containerId: string): { readonly rows: readonly TerminalRow[]; readonly front: TerminalRow | undefined } {
+  const own = rows.filter(({ talk }) => talk.container_id === containerId);
+  return { rows: own, front: own.find(({ id }) => id === raised?.id) ?? own.at(-1) };
 }
 
 const subscribe = (notify: () => void): (() => void) => {

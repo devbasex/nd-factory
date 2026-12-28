@@ -10,6 +10,8 @@
       "pasteCancel": "やめる",
       "title": "ターミナル {{number}}",
       "titleOf": "ターミナル {{number}}（{{name}}）",
+      "switch": "ターミナルの切り替え",
+      "close": "ターミナル {{number}} を閉じる",
       "open": "ターミナルを開く",
       "newShell": "新しいシェルを開く",
       "opening": "シェルを開いています…",

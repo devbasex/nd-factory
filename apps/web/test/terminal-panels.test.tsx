@@ -75,7 +75,7 @@ describe("ターミナルを開く入口", () => {
   const feed = { containers: [{ machine_id: "mch_1", session_id: "ses_a" }], machines: [{ machine_id: "mch_1" }] } as unknown as SessionFeed;
   const sessions = { currentOf: (ids: SessionIds) => ids } as FrameSessions;
 
-  function hasEntry({ on = true, paneled = true, talk = A }: { on?: boolean; paneled?: boolean; talk?: SessionIds | null }): boolean {
+  function hasEntry({ on = true, paneled = true, talk = A, path = "/" }: { on?: boolean; paneled?: boolean; talk?: SessionIds | null; path?: string }): boolean {
     let entry: ReturnType<typeof useOpenTerminal> = null;
     function Probe() {
       entry = useOpenTerminal(paneled, talk, sessions);
@@ -87,6 +87,8 @@ describe("ターミナルを開く入口", () => {
           <Probe />
         </SessionFeedContext>
       </FeatureFlagsContext>,
+      {},
+      path,
     );
     return entry !== null;
   }
@@ -97,9 +99,16 @@ describe("ターミナルを開く入口", () => {
     expect(hasEntry({ talk: B })).toBe(false);
   });
 
-  it("トグルが Off の間と、パネルの配置で描かない幅では出さない", () => {
+  it("パネルの配置で描かない幅では、URL が指す会話で出す", () => {
+    const phone = { paneled: false, talk: null };
+    expect(hasEntry({ ...phone, path: "/m/mch_1/c/ses_a/sessions/claude-1" })).toBe(true);
+    expect(hasEntry({ ...phone, path: "/m/mch_1/c/ses_b/sessions/claude-1" })).toBe(false);
+    expect(hasEntry(phone)).toBe(false);
+  });
+
+  it("トグルが Off の間は、どの幅でも出さない", () => {
     expect(hasEntry({ on: false })).toBe(false);
-    expect(hasEntry({ paneled: false })).toBe(false);
+    expect(hasEntry({ on: false, paneled: false, path: "/m/mch_1/c/ses_a/sessions/claude-1" })).toBe(false);
   });
 });
 
