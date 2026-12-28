@@ -590,7 +590,7 @@ describe("readSessions・readSubagentSessions・readStatuses", () => {
       return result;
     };
     const { db } = e.deps;
-    const deps = { ...e.deps, db: { ...db, get: timed(db.get), query: timed(db.query), getMany: timed(db.getMany), queryIndex: timed(db.queryIndex) } };
+    const deps = { ...e.deps, db: { ...db, get: timed(db.get), query: timed(db.query), getMany: timed(db.getMany), queryIndex: timed(db.queryIndex), queryNewIndex: timed(db.queryNewIndex) } };
     const result = firstOf(await dispatch(callOf("local_sessions.list", item, human(OWNER)), deps));
     return { trips: now, count: (result["items"] as unknown[]).length };
   };

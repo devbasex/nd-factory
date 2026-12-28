@@ -7,7 +7,7 @@ import { destinationKind, noticeKind } from "../src/rows/notices.ts";
 import { invitationRow, seatRole } from "../src/rows/teams.ts";
 import { usageKind } from "../src/rows/usage.ts";
 import { emailLabel, GITHUB_CODE_KEEP_MS, idp, loginLinkState, loginRow } from "../src/rows/users.ts";
-import { defineTables, type RowSpec, TABLE_PURPOSES, TABLES, type TableSpec, TableSpecError } from "../src/tables.ts";
+import { defineTables, type RowSpec, SETTLED_INDEXES, TABLE_PURPOSES, TABLES, type TableSpec, TableSpecError } from "../src/tables.ts";
 import { AT, id, PRJ, ROW_CASES, USR } from "./fixtures/rows.ts";
 
 // 詳細設計の行と、全体の設計が列を決めた 6 つの行（IdP の主体の一意の行・プロジェクト・割り当て・レーン・承認の依頼・操作の記録）
@@ -449,6 +449,12 @@ describe("TABLES", () => {
       { table: "local", name: "local-sessions", partitionKey: "pk", sortKey: "started_at", projection: ["container_id"] },
       { table: "local", name: "container-sessions", partitionKey: "container_id", sortKey: "started_at", projection: ["machine_id"] },
     ]);
+  });
+
+  // 新しい索引をここへ足すと、反映の後の埋めている間に、その索引を読む操作が 503 を返す（#3099）。
+  // 新しい索引は queryNewIndex で読む（docs/nd-factory/detail/database.md の「索引を足す」）
+  it("埋め終わったとみなす索引は、#3099 の前からある 10 件から増えない", () => {
+    expect(SETTLED_INDEXES).toEqual(["account-labels", "user-seats", "team-projects", "transfers", "machine-lanes", "team-lanes", "waiting", "digest-pending", "purge-pending", "local-sessions"]);
   });
 
   it("索引の鍵と写す列は、その表の行の列にある", () => {
