@@ -1,7 +1,7 @@
 import { createClock } from "@nd-factory/core/clock";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ScreenDevice } from "../../app/device-view.ts";
-import { STATE_TARGET } from "../../app/device-view.ts";
+import { STATE_TARGET } from "../../app/device-copies.ts";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
 import { startForegroundPolling } from "../shared/foreground-polling.ts";
 import { onStaleReads } from "../shared/stale-reads.ts";

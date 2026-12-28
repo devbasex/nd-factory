@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { hourlyCostResources, resources, stackRuleViolations } from "../support.ts";
-import { type TemplateResource, buildLocal, functionNamed, soleResource, statementsFor, tableNamed, variablesOf, webDistribution } from "./support.ts";
+import { BASE_SETTINGS, hourlyCostResources, resources, stackRuleViolations } from "../support.ts";
+import { type TemplateResource, build, functionNamed, soleResource, statementsFor, tableNamed, variablesOf, webDistribution } from "./support.ts";
 
 // セッションのエディター（#681。docs/nd-factory/detail/session-editor.md の「要る権限と月額」）
 describe("AppStack のセッションのエディターの中継", () => {
-  const built = buildLocal();
+  const built = build(BASE_SETTINGS);
   const relay = () => functionNamed(built.template, "acme-test-editor-relay");
   const relayApi = () => soleResource(built.template, "中継の API", (r) => r.Type === "AWS::ApiGatewayV2::Api" && r.Properties?.["Name"] === "acme-test-editor-relay");
 

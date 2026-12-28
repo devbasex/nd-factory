@@ -1,8 +1,9 @@
 import type { Settings } from "@nd-factory/contracts/settings";
-import { Template } from "aws-cdk-lib/assertions";
+import type { Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
-import { AppStack } from "../lib/app-stack.ts";
-import { BASE_SETTINGS, TEST_ENV, hourlyCostResources, nameViolations, newApp, stackRuleViolations, tempNdRuntimeBundle, tempWebDist, untaggedResources } from "./support.ts";
+import type { AppStack } from "../lib/app-stack.ts";
+import { build as buildShared } from "./app-stack/support.ts";
+import { BASE_SETTINGS, hourlyCostResources, nameViolations, stackRuleViolations, untaggedResources } from "./support.ts";
 
 // 設定のファイルの cloud_federation と、クラウドの 1 時間の証明の発行者の資源（#1018。docs/nd-factory/detail/secrets.md の「1 時間の証明（OIDC）」）
 
@@ -23,8 +24,7 @@ const THROTTLE = { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 };
 const json = (value: unknown): string => JSON.stringify(value);
 
 function build(s: Settings): Built {
-  const stack = new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: s, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() });
-  const template = Template.fromStack(stack);
+  const { stack, template } = buildShared(s);
   return { stack, template, resources: template.toJSON().Resources as Record<string, CfnResource> };
 }
 

@@ -3,7 +3,7 @@
     "notices": {
       "offline": "PC に接続できません（最終受信 {{at}}）。PC の Claude Code が止まったとは限りません",
       "offlineNever": "PC に接続できません。PC の Claude Code が止まったとは限りません",
-      "paused": "一時停止中です。PC で `nd-runtime resume` を実行すると送り始めます",
+      "paused": "送信を一時停止中です。PC で `nd-runtime resume` を実行すると送り始めます",
       "quota": "送る量の上限に達しています。PC の会話ログは残っているので、上限がリセットされると、続きから届きます",
       "outdated": "nd ランタイムを更新してください（{{version}} 以上が必要です）。更新するまで会話は届きません",
       "collectorNotRunning": "コンテナの中の会話を集められません（収集コンテナが動いていません）",
@@ -71,7 +71,7 @@
       "state": {
         "online": "オンライン",
         "offline": "オフライン",
-        "paused": "一時停止中",
+        "paused": "送信を一時停止中",
         "pending": "登録待ち",
         "suspended": "利用停止中",
         "rested": "休止中",
@@ -79,7 +79,7 @@
       },
       "noHeartbeat": "PC からの接続はまだありません",
       "containerNote": "コンテナの区別は表示のためのものです。このPCの会話を読めるのは、PC を登録した人だけです",
-      "hiddenNote": "送らない設定（`ND_RUNTIME_NO_RELAY`）で起動した会話と、一時停止中に始まった会話はここに出ません"
+      "hiddenNote": "送らない設定（`ND_RUNTIME_NO_RELAY`）で起動した会話と、送信を一時停止中に始まった会話はここに出ません"
     },
     "runOn": {
       "label": "実行する PC:",

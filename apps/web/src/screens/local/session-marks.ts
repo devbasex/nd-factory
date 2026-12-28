@@ -1,5 +1,6 @@
 import { createContext, useEffect, useMemo, useState } from "react";
-import { type ScreenDevice, STATE_TARGET } from "../../app/device-view.ts";
+import { STATE_TARGET } from "../../app/device-copies.ts";
+import type { ScreenDevice } from "../../app/device-view.ts";
 import { sessionKey, timeOf } from "./group-sessions.ts";
 import { containerKey, type ListedSession } from "./session-list.ts";
 

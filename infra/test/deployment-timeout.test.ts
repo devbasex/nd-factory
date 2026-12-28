@@ -3,9 +3,9 @@ import { Template } from "aws-cdk-lib/assertions";
 import { Bucket } from "aws-cdk-lib/aws-s3";
 import { BucketDeployment, Source } from "aws-cdk-lib/aws-s3-deployment";
 import { describe, expect, it } from "vitest";
-import { AppStack } from "../lib/app-stack.ts";
 import { limitDeploymentWait } from "../lib/deployment-timeout.ts";
-import { newApp, PIPELINE_SETTINGS, resources, TEST_ENV, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
+import { build } from "./app-stack/support.ts";
+import { newApp, PIPELINE_SETTINGS, resources, TEST_ENV } from "./support.ts";
 
 // 配布物を置く処理の返事を CloudFormation が待つ上限（docs/nd-factory/detail/app-stack.md の「配布物を置く処理の返事を待つ上限」。#2764）
 
@@ -28,7 +28,7 @@ const deploy = (stack: Stack, id: string) => new BucketDeployment(stack, id, { s
 
 describe("配布物を置く処理の返事を待つ上限", () => {
   it("アプリのスタックのどの処理も、置く関数の期限より長く、20 分を超えない", () => {
-    const template = Template.fromStack(new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: PIPELINE_SETTINGS, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() }));
+    const template = build(PIPELINE_SETTINGS).template;
     const ids = deploymentWaits(template).map((d) => d.id).join();
     for (const name of ["WebDeployment", "NdRuntimeDeployment", "ResponseChainDeployment"]) expect(ids).toContain(name);
     expect(violations(template)).toEqual([]);

@@ -1,16 +1,16 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// 一時ディレクトリの置き場を新しい 1 つのディレクトリへ替え、まとめて消す関数を返す。
-// CDK の既定の合成の出力（cdk.out*）も os.tmpdir() の下にできるので、ここに入る
-export function redirectTmpdir(): () => void {
-  const before = process.env.TMPDIR;
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "nd-infra-test-")));
-  process.env.TMPDIR = root;
+let root: string | undefined;
+
+// 一時ディレクトリの置き場をワーカーごとの 1 つのディレクトリへ替え、中身をまとめて消す関数を返す。
+// CDK の既定の合成の出力（cdk.out*）も os.tmpdir() の下にできるので、ここに入る。
+// infra のテストはモジュールをファイルの間で使い回し、CDK は一時ディレクトリの場所を覚えるので、置き場そのものは替えず、消さない
+export function workerTmpdir(): () => void {
+  const dir = (root ??= realpathSync(mkdtempSync(join(tmpdir(), "nd-infra-test-"))));
+  process.env.TMPDIR = dir;
   return () => {
-    if (before === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = before;
-    rmSync(root, { recursive: true, force: true });
+    for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true, force: true });
   };
 }

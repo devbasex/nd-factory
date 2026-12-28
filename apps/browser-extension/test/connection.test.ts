@@ -176,6 +176,24 @@ describe("接続", () => {
     expect(state.awake).toBe(before);
   });
 
+  it("撮影の間だけスクリーンキャストを頼む。その中身は相手に渡さず、相手が自分で頼んだものには触らない", async () => {
+    const { events, page, state } = await connected();
+    const shoot = async (channel: number, ...methods: string[]) => {
+      state.commands.length = 0;
+      methods.forEach((method, index) => page.send({ type: "nd-extension:command", connection_id, channel: channel + index, request: { op: "command", tab: TAB, session: null, method, params: {} } }));
+      events.cdp.fire({ tabId: TAB }, "Page.screencastFrame", {});
+      await settled(() => expect(page.received.filter(({ type, channel: given }) => type === "nd-extension:reply" && (given as number) >= channel)).toHaveLength(methods.length));
+      return state.commands.map(([, method]) => method);
+    };
+    const frames = () => page.received.filter(({ event }) => (event as { method?: string } | undefined)?.method === "Page.screencastFrame").length;
+    await shoot(2, "Page.enable");
+    // 重なった撮影は、1 つのスクリーンキャストを分け合い、最後の 1 つが終わるまで止めない
+    expect(await shoot(3, "Page.captureScreenshot", "Page.captureScreenshot")).toEqual(["Page.startScreencast", "Page.captureScreenshot", "Page.captureScreenshot", "Page.stopScreencast"]);
+    expect(frames()).toBe(0);
+    expect(await shoot(5, "Page.startScreencast", "Page.captureScreenshot")).toEqual(["Page.startScreencast", "Page.captureScreenshot"]);
+    expect(frames()).toBe(1);
+  });
+
   it("前の版で許したサイトの一覧は、「すべてのサイト」を許したことにせず、窓を出す", async () => {
     const { withDatabase } = await import("../src/database.ts");
     await withDatabase((db) => db.put("ranges", [STAGING], ND));

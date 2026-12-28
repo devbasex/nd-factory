@@ -5,7 +5,7 @@ import type { AuditBrowser, AuditGithub, AuditPlacedPlugins } from "@nd-factory/
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
-import { isHeavyRead, meterReads } from "@nd-factory/core/read-meter";
+import { meterReads, readWarningOf } from "@nd-factory/core/read-meter";
 import { isContentRejected } from "@nd-factory/core/retry";
 import { withStateChangeLog } from "@nd-factory/core/state-changes";
 import type { LocalMachineRoutes } from "../local/index.ts";
@@ -141,7 +141,8 @@ export function createMachineHandler(deps: MachineEndpointDeps, local: LocalMach
     const units = readUnits();
     // 結果の語は、振り分けの終わりの行と同じ（要求全体を断ったか失敗したら rejected）
     const read = { operation, access: called?.access ?? null, outcome: response.statusCode < 400 ? "ok" : "rejected", status: response.statusCode, read_units: units };
-    if (isHeavyRead(units)) log.warn("手元のマシンの要求を終えた", { ...read, heavy_read: true });
+    const warning = readWarningOf(units);
+    if (warning !== null) log.warn("手元のマシンの要求を終えた", { ...read, ...warning });
     else log.info("手元のマシンの要求を終えた", read);
     return await signed(event, response, deps, log);
   });

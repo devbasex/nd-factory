@@ -131,7 +131,7 @@ function threePlaces(machine: Record<string, unknown> = {}): LocalWorld {
   });
 }
 
-const NOTICES = [/一時停止中です/, /送る量の上限に達しています/, /nd ランタイムを更新してください（0\.2\.0 以上が必要です）/];
+const NOTICES = [/送信を一時停止中です/, /送る量の上限に達しています/, /nd ランタイムを更新してください（0\.2\.0 以上が必要です）/];
 const byMachine = (page: Page) => page.getByRole("button", { name: "PC 別" }).click();
 const listed = (page: Page, id: string) => page.locator(`[data-local-session="${id}"]`);
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
@@ -142,6 +142,7 @@ test("マシン別の一覧は、動いているコンテナの行とマシン�
   await byMachine(page);
   const machine = page.locator(".nd-sessions [data-machine]");
   await expect(machine.locator("h2")).toContainText("起動中 4 / 全体 4");
+  await expect(machine.getByRole("img", { name: "送信を一時停止中", exact: true })).toBeVisible();
   await expect(machine.locator("[data-local-session]:visible")).toHaveCount(4);
   // 同じ名前のセッションは、置き場で見分けられる
   await expect(listed(page, "organizer-1")).toContainText("acme-pc › dev-0");
@@ -154,6 +155,17 @@ test("マシン別の一覧は、動いているコンテナの行とマシン�
   expect(await smallTargets(page)).toEqual([]);
   await listed(page, "run-7").getByRole("link").click();
   await expect(page).toHaveURL(/\/c\/dev-1-a1b2c3\/sessions\/run-7$/);
+});
+
+test("表示を英語にすると、PC の状態と案内に「Sending paused」と出し、横にはみ出さない（#3005）", async ({ page }) => {
+  const world = threePlaces();
+  world.replies["users.get"] = { ok: true, item: { ...USER, locale: "en" } };
+  await serveLocal(page, world);
+  await signIn(page, "/me/machines?item=environment");
+  const machines = page.locator('[data-part="local-machines"]');
+  await expect(machines.locator('[data-notice="paused"]').first()).toContainText("Sending paused");
+  await expect(page.getByRole("img", { name: "Sending paused", exact: true }).first()).toBeVisible();
+  expect(await fits(page)).toBe(true);
 });
 
 test("収集コンテナが動いていなければ、マシン別の一覧に、コンテナの会話を集められないと出す", async ({ page }) => {
@@ -191,7 +203,7 @@ test("同梱の Node.js へ移れていない PC には、動作環境に理由�
   await expect(notice.getByRole("button")).toHaveCount(0);
   world.machine["node_switch_problem"] = null;
   await page.reload();
-  await expect(page.locator('[data-part="local-machines"]').getByText(/一時停止中です/).first()).toBeVisible();
+  await expect(page.locator('[data-part="local-machines"]').getByText(/送信を一時停止中です/).first()).toBeVisible();
   await expect(notice).toHaveCount(0);
 });
 

@@ -95,6 +95,12 @@ export function defineTables(specs: readonly TableSpec[]): Readonly<Record<Table
   return Object.fromEntries(specs.map((s) => [s.purpose, s])) as Record<TablePurpose, TableSpec>;
 }
 
+// 埋め終わったとみなして queryIndex で読む索引。どれも、埋めている間の守り（#3099）を入れる前からある。
+// ここには足さない。新しい索引は queryNewIndex で読み、読めない間の読み方を呼び手が持つ（docs/nd-factory/detail/database.md の「索引を足す」）
+export const SETTLED_INDEXES = ["account-labels", "user-seats", "team-projects", "transfers", "machine-lanes", "team-lanes", "waiting", "digest-pending", "purge-pending", "local-sessions"] as const;
+
+export type SettledIndex = (typeof SETTLED_INDEXES)[number];
+
 const ID = "[^#]+";
 
 function table(purpose: TablePurpose, opts: { sortKey?: boolean; ttl?: boolean; indexes?: readonly IndexSpec[]; rows: readonly RowSpec[] }): TableSpec {

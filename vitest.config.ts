@@ -40,6 +40,7 @@ export default defineConfig({
           include: ["infra/test/**/*.test.ts"],
           // 合成の出力は大きいので、実行の終わりを待たず、テストのファイルの終わりに消す
           setupFiles: ["infra/test/temp-dir.setup.ts"],
+          isolate: false,
           environment: "node",
           testTimeout: 120_000,
           hookTimeout: 120_000,

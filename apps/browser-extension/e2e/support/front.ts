@@ -12,11 +12,12 @@ export async function press(window: Page, button: "allow" | "refuse"): Promise<v
   await window.evaluate((id) => void setTimeout(() => document.querySelector<HTMLButtonElement>(`#${id}`)!.click()), button);
 }
 
-export class Front {
-  readonly page: Page;
+/** `page` は、式を評価できればよい */
+export class Front<P extends Pick<Page, "evaluate"> = Page> {
+  readonly page: P;
   private readonly id: string;
   private sent = 0;
-  constructor(page: Page, id = "bcn_01935b4e-7c2a-7d10-8f3e-000000000001") {
+  constructor(page: P, id = "bcn_01935b4e-7c2a-7d10-8f3e-000000000001") {
     this.page = page;
     this.id = id;
   }
