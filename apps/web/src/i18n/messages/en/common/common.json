@@ -124,7 +124,8 @@
     "session_pause": "Pause a session and continue it right where it left off",
     "plugins": "Use the plugins and skills added to your account in Claude Code in every session",
     "problem_report": "Report a problem you find in the web app to your own session, with the state of the app attached",
-    "guide_safety_check": "When the safety check stops an approach, show the reason and other approaches to choose from in a card"
+    "guide_safety_check": "When the safety check stops an approach, show the reason and other approaches to choose from in a card",
+    "guide_beginner_mode": "Let people choose beginner mode (in progress)"
   },
   "role": {
     "organizer": "Organizer",

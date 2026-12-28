@@ -5,18 +5,29 @@ import { replaceIfVersion } from "@nd-factory/core/conditional-write";
 import { isSelf } from "@nd-factory/core/auth";
 import type { Db, Row, StoredRow } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
-import { type ColorTheme, CONVERSATION_LANGUAGES, type ConversationLanguage } from "@nd-factory/contracts/values";
+import type { Id } from "@nd-factory/core/ids";
+import { type ColorTheme, CONVERSATION_LANGUAGES, type ConversationLanguage, type GuideMode } from "@nd-factory/contracts/values";
+import { FEATURE_DISABLED } from "@nd-factory/contracts/feature-flags";
 import { isPlanning } from "../operate.ts";
 import { load, personOf, workProjectOf } from "../projects/rows.ts";
 import type { UserModuleDeps } from "./index.ts";
 
 // users.get・users.update（詳細設計「利用者のモジュール」）。
 // 言語と時刻帯の列を持たない利用者（初回のサインインで作った行）には、読み出しの既定の ja と UTC を返す。行へは書かない。
-// 配色テーマを選んでいない利用者には standard を返す（行へは書かない）
+// 配色テーマを選んでいない利用者には standard を返す（行へは書かない）。
+// 進め方は、選んでいないか、トグル guide.beginner_mode が Off なら standard を返す。値は消さないので、On に戻すと続きから使える
 
 const DEFAULT_LOCALE = "ja";
 export const DEFAULT_TIME_ZONE = "UTC";
 const DEFAULT_COLOR_THEME: ColorTheme = "standard";
+const DEFAULT_GUIDE_MODE: GuideMode = "standard";
+
+const isBeginnerModeOn = async (deps: UserModuleDeps, userId: Id<"usr">): Promise<boolean> => (await deps.beginnerModeOn?.(userId)) === true;
+
+// 今効く進め方（docs/nd-factory/beginner-mode.md の「選び方と切り替え」と「フィーチャートグル」）
+async function guideModeOf(deps: UserModuleDeps, userId: Id<"usr">, chosen: GuideMode = DEFAULT_GUIDE_MODE): Promise<GuideMode> {
+  return chosen !== DEFAULT_GUIDE_MODE && (await isBeginnerModeOn(deps, userId)) ? chosen : DEFAULT_GUIDE_MODE;
+}
 
 // 対話の言語。選んでいなければフロントの表示の言語に従い、それも無ければ読み出しの既定の ja（docs/nd-factory/detail/users-and-teams.md の「対話の言語」）
 function conversationLanguageOf(user: Pick<UserRow, "conversation_language" | "language">): ConversationLanguage {
@@ -93,6 +104,7 @@ export const usersGetHandler =
         item: {
           user_id: user.user_id,
           ...profileOf(user),
+          guide_mode: await guideModeOf(deps, userId, user.guide_mode),
           created_at: user.created_at,
           logins: logins.map((l) => ({
             idp: l.idp,
@@ -128,6 +140,7 @@ type UpdateItem = {
   readonly conversation_language?: ConversationLanguage;
   readonly time_zone: string;
   readonly color_theme?: ColorTheme;
+  readonly guide_mode?: GuideMode;
   readonly version: number;
 };
 
@@ -137,6 +150,8 @@ export const usersUpdateHandler =
     const input = item as UpdateItem;
     const userId = personOf(ctx);
     if (!isKnownTimeZone(input.time_zone)) return { result: failure(400, "item_invalid"), writes: [] };
+    // 進め方は、トグル guide.beginner_mode が Off の人からは受けない（フロントで欄を隠すだけに頼らない）
+    if (input.guide_mode !== undefined && !(await isBeginnerModeOn(deps, userId))) return { result: failure(FEATURE_DISABLED.status, FEATURE_DISABLED.code), writes: [] };
     const raw = await ctx.db.get("users", { pk: `USER#${userId}`, sk: "USER" }, true);
     if (raw === null) return { result: failure(404, "not_found"), writes: [] };
     const read = readRow(userCodec, raw);
@@ -146,7 +161,7 @@ export const usersUpdateHandler =
       deps.log?.info("設定の更新を断った", { result: "rejected", reason: "version_mismatch" });
       return { result: failure(409, "version_mismatch"), writes: [] };
     }
-    // 対話の言語と配色テーマを渡さない呼び手（この欄を知らない前の版のフロントなど）は、選んだ値を変えない
+    // 対話の言語・配色テーマ・進め方を渡さない呼び手（この欄を知らない前の版のフロントなど）は、選んだ値を変えない
     const next: UserRow = {
       ...user,
       display_name: input.display_name,
@@ -154,6 +169,7 @@ export const usersUpdateHandler =
       time_zone: input.time_zone,
       ...(input.conversation_language === undefined ? {} : { conversation_language: input.conversation_language }),
       ...(input.color_theme === undefined ? {} : { color_theme: input.color_theme }),
+      ...(input.guide_mode === undefined ? {} : { guide_mode: input.guide_mode }),
     };
     const write = replaceIfVersion({
       table: "users",
@@ -165,5 +181,7 @@ export const usersUpdateHandler =
     });
     // 設定の案を受けるときの確かめでは、書き込みが捨てられることがある。書いたかは、案を受けた側がログに残す
     if (!isPlanning(ctx)) deps.log?.info("設定を更新した", { result: "updated" });
-    return { result: { ok: true, item: { version: user.version + 1 } }, writes: [write] };
+    // ビギナーモードを選んだことを、機能の使われ方に数える（docs/nd-factory/feature-usage.md）
+    const used = input.guide_mode === "beginner" ? ({ auditFeature: "guide.beginner_mode" } as const) : {};
+    return { result: { ok: true, item: { version: user.version + 1 } }, writes: [write], ...used };
   };
