@@ -17,7 +17,7 @@ import { EditorOpenerContext } from "./local/editor-open.tsx";
 import { NO_KEPT_DRAFTS } from "./local/kept-draft.ts";
 import { type LocalInput, QuestionAnswer, type QuestionAnswers, QuestionAnswersContext } from "./local/question-answer.tsx";
 import { EscalatedNoteText } from "./local/queue-panel.tsx";
-import { SessionFeedContext } from "./local/session-feed.ts";
+import { SessionFeedContext, useIsHeld } from "./local/session-feed.ts";
 import { connectCommand } from "./local/session-head.tsx";
 import { containerOfRow } from "./local/session-list.ts";
 import { sessionPath } from "./local/session-nav.tsx";
@@ -121,11 +121,13 @@ function QuestionWaiting({ client, io, place, openQuestions, asked, onSent }: De
   useForegroundPolling(readInputs, INPUTS_POLL_MS);
   const action = useSettingsAction(client, io, { returnTo: "/approvals", failed: "local.answer.actionFailed", reload: () => void readInputs().catch(() => {}) });
   const online = io.online();
+  const held = useIsHeld(place);
   const answers = useMemo<QuestionAnswers>(
     () => ({
       openQuestions,
       inputs,
       online,
+      held,
       busy: action.busy,
       send: (questionId, values) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids: { machine_id, container_id, session_id } }, "local.answer.sent", onSent),
       withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id, input_id: inputId } }, "local.answer.withdrawn"),
@@ -133,7 +135,7 @@ function QuestionWaiting({ client, io, place, openQuestions, asked, onSent }: De
       // 書きかけを残すのは会話のページだけ（#1040）
       kept: NO_KEPT_DRAFTS,
     }),
-    [openQuestions, inputs, online, action, machine_id, container_id, session_id, onSent],
+    [openQuestions, inputs, online, held, action, machine_id, container_id, session_id, onSent],
   );
   return (
     <>

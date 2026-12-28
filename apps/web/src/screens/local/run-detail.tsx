@@ -13,7 +13,7 @@ import { RunTalkBody } from "./run-talks.tsx";
 import { conversationWith } from "./session-chain.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { sessionRepoOf } from "./session-links.ts";
-import { containerOfRow, isBeforeResume, isContainerStopped, isHalted, SESSION_CONTAINER } from "./session-list.ts";
+import { containerOfRow, frozenAtOf, isBeforeResume, isContainerStopped, isHalted, SESSION_CONTAINER } from "./session-list.ts";
 import { currentPlaceIn } from "./session-move-chain.ts";
 import { sessionNameOf } from "./session-nav.tsx";
 import { useSessionQueue } from "./session-queue.ts";
@@ -30,6 +30,8 @@ type RunContentProps = Pick<RouteScreenProps<"R17">, "client"> & {
   queueRow: QueueRow | null;
   approvals: Pick<SessionApprovals, "waiting" | "asks">;
   halted: boolean;
+  // 一時停止で値が止まった時刻（session-list.ts の frozenAtOf）。一時停止中でなければ null
+  frozenAt: string | null;
   known: KnownRepos;
   now: number;
   // 進捗へ戻るリンクを出すか。進捗が別のパネルにあれば出さない
@@ -37,7 +39,7 @@ type RunContentProps = Pick<RouteScreenProps<"R17">, "client"> & {
 };
 
 /** 実行の詳細か、実行の会話の中身。会話の中のパネル（640 px 未満）と、実行の詳細のパネルが同じものを描く */
-export function RunContent({ client, kind, search, machineId, containerId, queueRow, approvals, halted, known, now, back }: RunContentProps) {
+export function RunContent({ client, kind, search, machineId, containerId, queueRow, approvals, halted, frozenAt, known, now, back }: RunContentProps) {
   const isSession = SESSION_CONTAINER.test(containerId);
   const queue = isSession ? (queueRow?.queue ?? null) : null;
   if (kind === "talk") {
@@ -50,7 +52,7 @@ export function RunContent({ client, kind, search, machineId, containerId, queue
     <RunPanel
       waiting={approvals.waiting}
       repository={repositoryOfRun(queue, target.repo, known)}
-      detail={isSession ? <RunDetailBody waiting={approvals.asks} queue={queue} halted={halted} {...target} search={search} now={now} triage={queueRow ?? {}} back={back} /> : null}
+      detail={isSession ? <RunDetailBody waiting={approvals.asks} queue={queue} halted={halted} frozenAt={frozenAt} {...target} search={search} now={now} triage={queueRow ?? {}} back={back} /> : null}
     />
   );
 }
@@ -109,7 +111,7 @@ export function RunDetailScreen({ client, io, frame, params }: RouteScreenProps<
         <Loading />
       ) : (
         <KnownReposContext value={known}>
-          <RunContent client={client} kind={kind} search={search} machineId={machineId} containerId={containerId} queueRow={queueRow ?? null} approvals={approvals} halted={halted} known={known} now={now} back={false} />
+          <RunContent client={client} kind={kind} search={search} machineId={machineId} containerId={containerId} queueRow={queueRow ?? null} approvals={approvals} halted={halted} frozenAt={frozenAtOf(container, queueRow?.received_at ?? null)} known={known} now={now} back={false} />
         </KnownReposContext>
       )}
     </DetailPanel>

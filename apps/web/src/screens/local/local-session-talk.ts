@@ -1,3 +1,4 @@
+import { isPausedContainer } from "@nd-factory/contracts/rows/local";
 import { type ComponentProps, useContext, useEffect, useMemo, useState } from "react";
 import type { ScreenDevice } from "../../app/device-view.ts";
 import type { FrameState, ScreenIo } from "../../app/operations.ts";
@@ -24,7 +25,7 @@ import { useSafetyCards } from "./safety-card.tsx";
 import { withEarlier } from "./session-chain.ts";
 import { isProgressDocked, useSessionControl } from "./session-control.tsx";
 import { isSessionStopped } from "./session-head.tsx";
-import { containerOfRow, isBeforeResume, isHalted, SESSION_CONTAINER } from "./session-list.ts";
+import { containerOfRow, frozenAtOf, isBeforeResume, isHalted, SESSION_CONTAINER } from "./session-list.ts";
 import { sessionPath } from "./session-nav.tsx";
 import { useSessionQueue } from "./session-queue.ts";
 import type { SubagentSource } from "./tool-view.tsx";
@@ -63,8 +64,10 @@ function useOpenedTalk({ client, io, frame, place, read }: TalkSource) {
   useRememberedTalk(io.device, opened, session !== null && place.owner);
   const container = session === null ? null : containerOfRow(session, feed.containers);
   const stopped = session !== null && isSessionStopped(read.machine, session, container);
+  // 一時停止の間（凍らせる途中と再開の途中を含む）は、API が文と答えを再開まで待たせる
+  const held = container !== null && isPausedContainer(container);
   // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
-  return { session, ids, refused, approvals, queueRow, container, stopped, isSession: SESSION_CONTAINER.test(container_id), online: io.online() };
+  return { session, ids, refused, approvals, queueRow, container, stopped, held, isSession: SESSION_CONTAINER.test(container_id), online: io.online() };
 }
 
 type OpenedTalk = ReturnType<typeof useOpenedTalk>;
@@ -74,7 +77,7 @@ function useTalkWriting({ client, io, self, place, read }: TalkSource, talk: Ope
   const { opened, location, movedFrom } = place;
   const { transcript, machine } = read;
   const { units } = transcript;
-  const { session, ids, stopped, refused, online } = talk;
+  const { session, ids, stopped, held, refused, online } = talk;
   const { preset, onFill, appendDraft } = useDrafts();
   // 渡し始めた後の文も取り消せるか。端末を動かしている会話で、受け取れる版の nd ランタイムだけ
   const cancelsHanded = talk.isSession && machine?.input_cancel === true;
@@ -84,7 +87,7 @@ function useTalkWriting({ client, io, self, place, read }: TalkSource, talk: Ope
   const attached = useAttachedElements(self, opened.container_id);
   // 書きかけは、開いた URL の会話ごとに、このタブに残す（#1040）
   const kept = useMemo(() => keptDrafts(window.sessionStorage, self, conversationKey(opened)), [self, opened]);
-  const cards = useTalkAnswers({ session, ids, refused, stopped, online, inputs, action, withdraw, appendDraft, kept });
+  const cards = useTalkAnswers({ session, ids, refused, stopped, held, online, inputs, action, withdraw, appendDraft, kept });
   const hasOlder = transcript.hasOlder || read.olderMore;
   // 移した先の会話ログはコピーの続きから始まるので、いつも前がある。元の PC の会話とつながる前に頼んでも何も返らず、自動の読み足しが同じ並びではもう頼まないので、読める分があると分かってから頼む
   const loadsOlder = movedFrom === undefined ? hasOlder : read.olderMore || transcript.trimmedBefore !== null;
@@ -111,7 +114,7 @@ function useTalkQueue({ client, io }: Pick<TalkSource, "client" | "io">, machine
   const ordering = useQueueOrder(client, io, { machineId, container, queue, receivedAt, block });
   // 計画に無い自分の Issue / チケット（#2616）
   const own = useQueueAdds(client, io, { container, queue, block });
-  return { queue, receivedAt, beforeResume, ordering, own };
+  return { queue, receivedAt, beforeResume, frozenAt: frozenAtOf(container, receivedAt), ordering, own };
 }
 
 /** 会話の末尾に出しているカードのうち、出したことをページが知るもの。鍵が変わったら、末尾を見ている人には末尾へ送る */
@@ -139,7 +142,7 @@ export function useTalk(source: TalkSource) {
   const { feed, opened, location, flags, ownPaths } = place;
   const { machine, transcript } = read;
   const talk = useOpenedTalk(source);
-  const { session, container, stopped, isSession, queueRow } = talk;
+  const { session, container, stopped, held, isSession, queueRow } = talk;
   const cards = useTailCards();
   const writing = useTalkWriting(source, talk);
   const { appendDraft, inputs, shown, hasOlder } = writing;
@@ -163,6 +166,6 @@ export function useTalk(source: TalkSource) {
   const [editorMenuHost, setEditorMenuHost] = useState<HTMLElement | null>(null);
   useReceivedRequest({ ownPaths, ready: session !== null, editorAllowed, appendDraft, panels });
   const controls = useTalkControl(source, talk, repos.project?.team_id ?? null, phoneWidth);
-  const flow = useSentFlow({ units: transcript.units, shown, inputs, hasOlder, sending, sentKeys, machine, session, stopped, now: io.clock.epochMs() });
+  const flow = useSentFlow({ units: transcript.units, shown, inputs, hasOlder, sending, sentKeys, machine, session, stopped, held, now: io.clock.epochMs() });
   return { ...source, ...talk, returnTo: location.pathname, cards, writing, repos, shownTab, phoneWidth, editorAllowed, browserOn, editorMachine, queue, panels, editorMenuHost, setEditorMenuHost, ...controls, flow };
 }

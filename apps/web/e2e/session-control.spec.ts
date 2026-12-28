@@ -1,11 +1,14 @@
+import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { humanLine, type LocalWorld, listOf, machineRow, newWorld, pushLines, receive, serveLocal, sessionRow } from "./support/local-server.ts";
 import { menuShape, oddChoices, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { materialPanel } from "./support/panel.ts";
 
 // セッションの停止・再開・削除（#667）。フロントは指示を送るだけで、マシンが進めた結果は、一覧の行を差し替えて表す
 
+const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
@@ -185,6 +188,55 @@ test("「⋯」の「一時停止」は確かめずにすぐ送り、一覧と�
   become(world, { pausable: true });
   await receive(page);
   await expect(head.locator(".nd-badge").first()).not.toContainText("一時停止中", { timeout: 10_000 });
+});
+
+// 一時停止の間の文・承認の回答・進捗（#3236。docs/nd-factory/session-pause.md の「文と答え」と「フロント」）
+test("一時停止中に送った文と承認の回答は「再開すると渡します」と添えて残り、進捗は「一時停止中」と止めた時点の値であることを出す（#3236）", async ({ page }) => {
+  const words = "再開したら続きもお願い";
+  const input = { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e303", question_id: null, answers: [words], state: "pending", created_at: new Date().toISOString() };
+  const sample = (sampleOf("approvals.get") as { normal: { item: Record<string, unknown> }[] }).normal[2]!.item;
+  const approval: Record<string, unknown> = { ...sample, place: { ...(sample["place"] as Record<string, unknown>), machine_id: MACHINE, container_id: SES } };
+  const pausedAt = new Date(Date.now() - 60 * 60_000).toISOString();
+  const startedAt = new Date(Date.parse(pausedAt) - 12 * 60_000 - 1_000).toISOString();
+  const run = { repo: "web", issue: 34, result: "running", step: "build", reason: null, pr: null, usd: 0, started_at: startedAt, updated_at: pausedAt, steps: null };
+  const item = { kind: "issue", repo: "web", github: "acme/web", name: "#34", result: "running", reason: null, title: "一覧を直す", position: null, waits: null };
+  const world = await openTalk(page, (at) => {
+    become(at, { state: "paused", paused_at: pausedAt });
+    at.replies["session_queues.list"] = listOf([{ machine_id: MACHINE, session_id: SES, received_at: pausedAt, queue: { status_version: "1", state: "running", concurrency: 1, running: 1, items: [item], runs: [run] } }]);
+    at.replies["local_inputs.create"] = { ok: true, item: { input_id: input.input_id } };
+    Object.defineProperty(at.replies, "local_inputs.list", { enumerable: true, get: () => listOf(at.calls.some((c) => c.name === "local_inputs.create") ? [input] : []) });
+    at.replies["approvals.get"] = { ok: true, item: approval };
+    at.replies["approvals.answer"] = { ok: true, item: { approval_id: approval["approval_id"] } };
+  });
+
+  // スマートフォンの幅では入力の間に帯を隠すので、書く前に見る
+  const band = page.locator(".nd-queue-band");
+  await expect(band.locator('[data-group="frozen"] .nd-badge')).toBeVisible();
+  await expect(band.locator('[data-group="frozen"]')).toContainText("一時停止中");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  // 送った文は、待たずに理由を添えて会話に残る
+  await page.locator(".nd-composer textarea").fill(words);
+  await page.getByRole("button", { name: "送る" }).click();
+  await expect(page.locator(".nd-chat-flow li").filter({ hasText: words }).locator('[data-part="sent-state"]')).toContainText("再開すると渡します");
+
+  await page.goto(`${TALK}?panel=queue`);
+  const progress = page.getByRole("complementary", { name: "進捗" });
+  await expect(progress.locator('[data-part="queue-frozen"] .nd-badge')).toHaveAttribute("data-tone", "paused");
+  await expect(progress.locator('[data-part="queue-frozen"]')).toContainText("一時停止中のため、止めた時点の値です");
+  await expect(progress.locator('[data-entry="web/#34"]')).toContainText("一覧を直す");
+  await expect(progress.locator('[data-entry="web/#34"] [data-part="row-elapsed"]')).toHaveText("12 分");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  // 承認の回答
+  await page.goto(`${TALK}?panel=approval&id=${String(approval["approval_id"])}`);
+  const material = materialPanel(page, "承認資料");
+  const approve = material.getByRole("button", { name: "承認", exact: true });
+  await expect(approve).toBeVisible();
+  world.replies["approvals.get"] = { ok: true, item: { ...approval, state: "answered", delivery: "pending", answer: { word: "approved", reason: null, option: null, step: null, answered_by_name: "acme", developer_mode: null, answered_at: new Date().toISOString() } } };
+  await approve.click();
+  await expect(material.locator("[data-answered]")).toContainText("承認");
+  await expect(material).toContainText("一時停止中です。再開すると渡します");
 });
 
 test("未保存の変更があるセッションは、数を確かめるまで削除されず、数が変わったら聞き直す", async ({ page }) => {

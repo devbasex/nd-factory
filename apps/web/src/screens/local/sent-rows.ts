@@ -30,8 +30,8 @@ export type SentPlacement = {
   tail: readonly SentRow[];
 };
 
-/** keys は、このページで送った文の ID から、押した時点で決めた行の鍵を引く表。確定した後も同じ鍵で描き、行を作り直さない */
-export type SentContext = { now: number; working: boolean; stopped: boolean; delayReason: MessageKey; keys: ReadonlyMap<string, string> };
+/** held は、セッションの一時停止で再開まで待たせているか。keys は、このページで送った文の ID から、押した時点で決めた行の鍵を引く表。確定した後も同じ鍵で描き、行を作り直さない */
+export type SentContext = { now: number; working: boolean; stopped: boolean; held: boolean; delayReason: MessageKey; keys: ReadonlyMap<string, string> };
 
 const SENDING: StatusBadgeProps = { tone: "pending", labelKey: "local.message.pending" };
 // PC が受け取った文は送ったとし、会話ログに載ったら Claude が読んだとする
@@ -80,7 +80,8 @@ export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalI
   // 注記は、最後の行がまだ読まれていないときだけ出す。前の行が目安の時間を過ぎていれば、その理由を先にする
   const noteOf = (input: Listed | null): MessageKey | null => {
     if (context.stopped || input?.state === "failed" || input?.state === "delivered") return null;
-    if (rows.some((row) => isDelayed(row.input, context.now))) return context.delayReason;
+    // 一時停止の間は、待っても渡らないので、目安の時間を待たずに理由を出す
+    if (context.held || rows.some((row) => isDelayed(row.input, context.now))) return context.delayReason;
     return context.working ? "local.message.delay.working" : null;
   };
   return {

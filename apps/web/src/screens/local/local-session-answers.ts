@@ -18,6 +18,7 @@ type AnswersSource = {
   // フロントから答えられない会話か
   refused: boolean;
   stopped: boolean;
+  held: boolean;
   online: boolean;
   inputs: readonly LocalInput[];
   action: SettingsAction;
@@ -27,7 +28,7 @@ type AnswersSource = {
 };
 
 /** 問いに答える入口（answers）と、守りの検査で止まった作り方の、別の道を選ぶ入口（safetyChoices）。答えられない会話では null */
-export function useTalkAnswers({ session, ids, refused, stopped, online, inputs, action, withdraw, appendDraft, kept }: AnswersSource) {
+export function useTalkAnswers({ session, ids, refused, stopped, held, online, inputs, action, withdraw, appendDraft, kept }: AnswersSource) {
   const answers = useMemo<QuestionAnswers | null>(() => {
     if (session?.role !== "organizer" || refused) return null;
     return {
@@ -35,13 +36,14 @@ export function useTalkAnswers({ session, ids, refused, stopped, online, inputs,
       openQuestions: session.open_questions ?? [],
       inputs,
       online,
+      held,
       busy: action.busy,
       send: (questionId, values, onSent) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids }, "local.answer.sent", onSent),
       withdraw: (inputId) => withdraw(inputId, "local.answer.withdrawn"),
       draft: stopped ? null : appendDraft,
       kept,
     };
-  }, [session, inputs, online, action, ids, stopped, refused, kept, appendDraft]);
+  }, [session, inputs, online, held, action, ids, stopped, refused, kept, appendDraft]);
   // 問いに答えられる会話でだけ選べる
   const safetyChoices = useMemo<SafetyChoices | null>(() => {
     if (answers === null || stopped) return null;
