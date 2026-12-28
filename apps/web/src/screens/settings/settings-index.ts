@@ -1,5 +1,5 @@
 import type { MessageKey } from "../../i18n/translate.ts";
-import { itemServed } from "./served-items.ts";
+import { itemOn, itemServed } from "./served-items.ts";
 
 // 設定の項目の一覧。検索・コマンドと、設定のパネルの探す欄が、開いていない区分の項目を見つけるのに使う。
 // フィーチャートグルで隠す項目も並べ、使う側が itemOn で絞る
@@ -20,6 +20,11 @@ export const ME_ITEMS = servedOnly([
   { id: "teams", title: "settings.me.teams" },
   { id: "work", title: "settings.me.work" },
 ]);
+
+/** プラグインを使える人にだけ、アカウントの「プラグイン」と「シークレット」をまとめる項目の名前。どちらの ?item= も、この項目のそれぞれの表示を開く */
+export function mergedTitle(id: string, flags: ReadonlyMap<string, boolean>): MessageKey | null {
+  return (id === "plugins" || id === "secrets") && itemOn("plugins", flags) ? "settings.me.pluginsAndSecrets" : null;
+}
 
 /** 設定の「自分のマシン」（R19）の項目。どのマシンにもある項目だけを並べる */
 export const MACHINE_ITEMS = servedOnly([

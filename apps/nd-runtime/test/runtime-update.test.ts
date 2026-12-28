@@ -12,6 +12,7 @@ import { type Installation, makeInstallation } from "../../../packages/core/test
 import { OUTDATED_FILE, SEND_AT_FILE } from "../src/client.ts";
 import { RUNTIME_FILE } from "../src/install.ts";
 import type { ExecResult } from "../src/io.ts";
+import { loadSigner } from "../src/keystore.ts";
 import type { RunDeps } from "../src/run.ts";
 import { createRuntimeUpdater, endForRestart, EXIT_RESTART, UPDATE_FILE, watchUpdate } from "../src/runtime-update.ts";
 import { updateState } from "../src/state.ts";
@@ -452,5 +453,108 @@ describe("最小の版より古いとき", () => {
       log: () => {},
     });
     expect(await updater.awaitUpdate(4)).toBe(4);
+  });
+});
+
+// 現状固定（#3264）: 更新の処理を分ける前の振る舞い
+describe("更新の処理の待ち方と印", () => {
+  /** `run` を通さずに作った更新の処理。待った長さと記録を残す */
+  function alone(over: Partial<Parameters<typeof createRuntimeUpdater>[0]> = {}) {
+    const waits: number[] = [];
+    const logged: [string, unknown][] = [];
+    const updater = createRuntimeUpdater({
+      dir: h.dir,
+      io: h.io.io,
+      ctx: { dir: h.dir, version: "0.4.0", signer: loadSigner("file", h.dir, {}), nowMs: h.clock.now, sleep: async () => {} },
+      busy: () => false,
+      now: h.clock.now,
+      sleep: async (ms) => void waits.push(ms),
+      log: (name, fields) => void logged.push([name, fields]),
+      ...over,
+    });
+    return { updater, waits, logged };
+  }
+  /** `count` 回待ったら止める合図を出す */
+  const stopAfter = (count: number) => {
+    const waits: number[] = [];
+    const stop = new AbortController();
+    const sleep = async (ms: number): Promise<void> => {
+      if (waits.push(ms) >= count) stop.abort();
+    };
+    return { waits, over: { sleep, signal: stop.signal } };
+  };
+  const answering = (status: number, headers: Record<string, string> = {}, reason = "request_limit") => ({
+    dir: h.dir,
+    version: "0.4.0",
+    signer: loadSigner("file", h.dir, {}),
+    nowMs: h.clock.now,
+    sleep: async () => {},
+    fetch: async () => new Response(JSON.stringify({ type: "about:blank", status, reason }), { status, headers }),
+  });
+
+  it("配っている版が無ければ 10 分待って聞き直し、止める合図で 0 を返す", async () => {
+    await setup();
+    const { waits, over } = stopAfter(2);
+    expect(await alone(over).updater.awaitUpdate(4)).toBe(0);
+    expect(waits).toEqual([600_000, 600_000]);
+  });
+
+  it("配っている版があって入れる指示が無ければ、30 秒待って聞き直す", async () => {
+    await setup();
+    h.server.runtimeUpdate = { release: await release(), wanted: null };
+    const { waits, over } = stopAfter(1);
+    expect(await alone(over).updater.awaitUpdate(4)).toBe(0);
+    expect(waits).toEqual([30_000]);
+  });
+
+  it.each([["120", 120_000], ["5", 30_000]])("要求の上限で断られたら、retry-after（%s 秒）と 30 秒の長い方だけ待つ", async (seconds, expected) => {
+    await setup();
+    await updateState(h.dir, ({ response_trust: _trust, ...state }) => state);
+    const { waits, over } = stopAfter(1);
+    expect(await alone({ ...over, ctx: answering(429, { "retry-after": seconds }) }).updater.awaitUpdate(4)).toBe(0);
+    expect(waits).toEqual([expected]);
+  });
+
+  it("登録の無い PC では、待たずにその終了コードで終わる", async () => {
+    await setup();
+    await updateState(h.dir, ({ token: _token, ...state }) => state);
+    const { updater, waits } = alone();
+    expect(await updater.awaitUpdate(4)).toBe(1);
+    expect(waits).toEqual([]);
+  });
+
+  it("手順で別の版を入れ直した後の起動は、残った印を消す", async () => {
+    await setup();
+    await writeFile(join(h.dir, UPDATE_FILE), JSON.stringify({ state: "restarting", from: "0.3.0", to: "0.5.0" }));
+    await alone().updater.begin();
+    expect(await marker()).toBeNull();
+  });
+
+  it("Release Manifest を取得できなければ、取得の失敗を知らせる", async () => {
+    await setup();
+    h.server.runtimeUpdate = { release: null, wanted: "auto", release_manifest: { version: "0.5.0", url: "https://nd.example.com/releases/1.jws", switched: false } };
+    const ctx = { ...answering(404), fetch: async (input: string | URL | Request, init?: RequestInit) => (String(input).endsWith(".jws") ? new Response(null, { status: 404 }) : await fetch(input, init)) };
+    const { updater, logged } = alone({ ctx });
+    expect(await updater.step()).toEqual({ kind: "idle", released: true });
+    expect(logged).toEqual([
+      ["runtime_update_started", { version: "0.5.0" }],
+      ["runtime_update_failed", { version: "0.5.0", reason: "fetch_failed" }],
+    ]);
+    expect(h.server.updateReports.at(-1)).toMatchObject({ phase: "failed", problem: "fetch_failed" });
+  });
+
+  it("コンテナの部分を聞く時刻は、起動のときに古ければ最初の応答の後、それ以外は前に聞いてから 1 時間後", async () => {
+    await setup();
+    let now = 0;
+    const container = { stale: () => true, keep: async () => undefined as never, update: async () => {} };
+    const { updater } = alone({ container, now: () => now });
+    expect(await updater.begin()).toBe(true);
+    expect(updater.due()).toBe(false);
+    await updater.responded({ kind: "ok", status: 200, body: {} } as never);
+    expect(updater.due()).toBe(true);
+    await updater.step();
+    expect(updater.due()).toBe(false);
+    now = 60 * 60_000;
+    expect(updater.due()).toBe(true);
   });
 });

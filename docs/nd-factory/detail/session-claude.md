@@ -116,6 +116,8 @@ covers:
 
 同じ 2 つのセッションに、フロントの「問題を伝える」から届いた文の扱い（`tell_problem_report`）も足す。中身と、起票の前に検査するコマンド `nd-report-issue` は [問題を伝える](../problem-report.md#伝わった後) にある。見分ける 1 行目と状態の行の頭は `packages/contracts/src/problem-report.ts` が持ち、案内の文と同じことをテストで見る。
 
+nd ランタイムのログと状態を読む `nd-diagnose` の案内（`tell_diagnose`）も、同じ 2 つのセッションに足す。打ち方と、nd ランタイムが原因かもしれない問題では頼まれなくても使うことを伝える。中身は [nd ランタイムのログと状態](../runtime-log-reading.md#コマンド) にある。
+
 相談では [相談の進め方](work-repository.md#渡すものと渡さないもの)（`consult_guide`）を、ミッションのセッションでは [ミッションのセッションの案内](work-repository.md#ミッションのセッション)（同じ `consult_guide` の別の文）と [オンボーディングの進め方](../onboarding.md#ndf-との分担)（`onboarding_guide`）を足す。
 
 利用者が打っても動かず、Claude が起動すれば URL を開いて承認するだけで済むためである。システムプロンプトに置くのは、会話の圧縮と `/clear` の後も残り、NDF がアカウントを替えて起動し直すときも引き継ぐためである。`CLAUDE.md` に置くと、フロントに出ない `ndf run` の会話にも届くので採らない。

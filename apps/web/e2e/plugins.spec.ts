@@ -354,10 +354,125 @@ for (const width of [1280, 390]) {
     await expect(page).toHaveURL(/\/me\?item=plugins&add=1$/);
     await expect(adding(page)).toBeVisible();
 
-    await page.locator('[data-item="secrets"] .nd-settings-head').first().click();
-    await expect(page).toHaveURL(/\/me\?item=secrets$/);
+    // 追加のページの間は表示の切り替えを出さず、上のリンクで一覧へ戻る
+    await expect(views(page)).toHaveCount(0);
+    await page.locator('[data-item="notifications"] .nd-settings-head').first().click();
+    await expect(page).toHaveURL(/\/me\?item=notifications$/);
+    await expect(page.locator('[data-item="notifications"] .nd-settings-body')).toBeVisible();
+    await page.goto("/me?item=plugins&add=1");
+    await adding(page).getByRole("link", { name: "プラグインとシークレット" }).click();
+    await expect(page).toHaveURL(/\/me\?item=plugins$/);
+    await expect(row(page, "release-notes")).toBeVisible();
   });
 }
+
+const views = (page: Page) => page.locator('main [data-part="views"]');
+const view = (page: Page, name: string) => views(page).getByRole("button", { name, exact: true });
+const secretsArea = (page: Page) => page.locator('main [data-item="secrets"] [data-part="secrets"]');
+const menu = (page: Page) => page.locator('.nd-account > button[data-nav="account"]');
+const itemTitles = (page: Page) => page.locator("main [data-item] .nd-settings-name strong");
+
+/** どちらの表示が出ているか */
+async function expectView(page: Page, item: "plugins" | "secrets"): Promise<void> {
+  await expect(page).toHaveURL(new RegExp(`/me\\?item=${item}$`));
+  await expect(view(page, "プラグイン")).toHaveAttribute("aria-pressed", String(item === "plugins"));
+  await expect(view(page, "シークレット")).toHaveAttribute("aria-pressed", String(item === "secrets"));
+  // 選んでいる方は、見た目でも分かる
+  await expect(views(page).locator('[aria-pressed="true"]')).toHaveCSS("font-weight", "700");
+  await expect(views(page).locator('[aria-pressed="false"]')).not.toHaveCSS("font-weight", "700");
+  await expect(area(page)).toBeVisible({ visible: item === "plugins" });
+  await expect(secretsArea(page)).toBeVisible({ visible: item === "secrets" });
+}
+
+for (const width of [1280, 390]) {
+  test(`メニューと設定の項目が「プラグインとシークレット」の 1 つになり、1 回押すごとに表示が替わる。アカウントグループはまだ出ない（${width} px）`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page, { path: urlOf() });
+    await menu(page).click();
+    const panel = page.locator(".nd-account > .nd-menu-panel");
+    await expect(panel.locator(".nd-menu-sub")).toHaveText(["プラグインとシークレット", "通知"]);
+    await panel.getByRole("link", { name: "プラグインとシークレット", exact: true }).click();
+    await expectView(page, "plugins");
+    await expect(row(page, "release-notes")).toBeVisible();
+    await expect(itemTitles(page).filter({ hasText: /プラグイン|シークレット/ })).toHaveText(["プラグインとシークレット"]);
+    await expect(page.locator('main [data-item="secrets"] .nd-settings-name small')).toHaveText(/^プラグイン 1 件が有効 ・ シークレット \d+ 件登録済み$/);
+
+    for (const [name, item] of [["シークレット", "secrets"], ["プラグイン", "plugins"]] as const) {
+      await view(page, name).click();
+      await expectView(page, item);
+      await expect(page.locator("main")).not.toContainText("アカウントグループ");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), name).toBe(true);
+      expect(await smallTargets(page), name).toEqual([]);
+      expect((await new AxeBuilder({ page }).include('[data-item="secrets"]').analyze()).violations.map((v) => v.id), name).toEqual([]);
+      // どちらの表示でも、メニューの同じ行を今いる所にする
+      await menu(page).click();
+      await expect(panel.locator('[aria-current="page"]')).toHaveText(["プラグインとシークレット"]);
+      await page.keyboard.press("Escape");
+    }
+
+    // 行を押すと閉じ、もう一度押すとプラグインの表示で開く
+    const head = page.locator('main [data-item="secrets"] .nd-settings-head').first();
+    await head.click();
+    await expect(page).toHaveURL(/\/me$/);
+    await expect(views(page)).toBeHidden();
+    await head.click();
+    await expectView(page, "plugins");
+  });
+}
+
+test("?item= の URL と、シークレットへの案内のリンクは、それぞれの表示で直に開く", async ({ page }) => {
+  await open(page, { path: "/me?item=secrets" });
+  await expectView(page, "secrets");
+  await page.goto(PAGE);
+  await expectView(page, "plugins");
+  const count = countActions(page, secretsArea(page));
+  await count.tap(area(page).locator('[data-part="guide"]').getByRole("link", { name: "シークレットを開く" }));
+  assertBudget("案内からシークレットを開く", await count.result(), { actions: 1, pages: 1 });
+  await expectView(page, "secrets");
+});
+
+for (const on of [true, false]) {
+  test(`シークレットへ、検索・コマンドと設定の探す欄から、同じ手数で着く（トグルが ${on ? "On" : "Off"}）`, async ({ page }) => {
+    await open(page, { path: urlOf(), on });
+    await expect(menu(page)).toBeVisible();
+    await page.keyboard.press("Control+k");
+    await page.getByRole("combobox", { name: "セッション・プロジェクト・設定・操作を探す" }).fill("シークレット");
+    await expect(page.getByRole("option", { selected: true })).toHaveAccessibleName(/^シークレット/);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/me\?item=secrets$/);
+    await expect(secretsArea(page)).toBeVisible();
+
+    await page.getByRole("searchbox", { name: "設定を探す" }).fill("シークレット");
+    await page.locator('[data-part="settings-found"]').getByRole("link").first().click();
+    await expect(page).toHaveURL(/\/me\?item=secrets$/);
+    await expect(secretsArea(page)).toBeVisible();
+  });
+}
+
+test("見えている名前の「プラグインとシークレット」で探すと、2 つの表示が見つかる", async ({ page }) => {
+  await open(page);
+  await expect(row(page, "release-notes")).toBeVisible();
+  const found = page.locator('[data-part="settings-found"]').getByRole("link");
+  for (const path of ["/me", "/me/machines"]) {
+    await page.goto(path);
+    await page.getByRole("searchbox", { name: "設定を探す" }).fill("プラグインとシークレット");
+    await expect(found).toHaveText([/^プラグイン/, /^シークレット/]);
+  }
+});
+
+test("チームとプロジェクトの設定の項目の名前と並びは、トグルが On でも変わらず、アカウントグループは出ない", async ({ page }) => {
+  await open(page);
+  await expect(row(page, "release-notes")).toBeVisible();
+  for (const [path, titles] of [
+    ["/t/team_01935b4e-7c2a-7d10-8f3e-00000000a001", ["チームの名前", "メンバーと招待", "GitHub App 連携", "プロジェクト", "シークレット", "監査ログ", "チームを消す"]],
+    [`/p/${PROJECTS[0]}/settings`, ["リポジトリ", "シークレット", "共有文書の置き場", "セッションのイメージ", "クラウドの連携", "名前", "所属チーム", "危険な操作"]],
+  ] as const) {
+    await page.goto(path);
+    await expect(itemTitles(page)).toHaveText([...titles]);
+    await expect(page.locator("main")).not.toContainText("アカウントグループ");
+  }
+});
 
 test("検索・コマンドと、設定の探す欄から開ける", async ({ page }) => {
   await open(page, { path: urlOf() });
@@ -375,11 +490,16 @@ test("トグルが Off の人には、項目の行・探す欄・メニュー・
   const server = await open(page, { on: false });
   await expect(page.locator('[data-item="secrets"]')).toBeVisible();
   await expect.poll(() => sent(server, "feature_flags.get").length).toBeGreaterThan(0);
-  await expect(page.locator('[data-item="plugins"]')).toHaveCount(0);
+  await expect(itemTitles(page).filter({ hasText: /プラグイン|シークレット/ })).toHaveText(["シークレット"]);
   await expect(area(page)).toHaveCount(0);
+  await expect(page.locator('[data-item="secrets"] .nd-settings-body')).toBeHidden();
+  await page.locator('[data-item="secrets"] .nd-settings-head').first().click();
+  await expect(page).toHaveURL(/\/me\?item=secrets$/);
+  await expect(secretsArea(page).getByRole("button", { name: "シークレットを登録" })).toBeVisible();
+  await expect(views(page)).toHaveCount(0);
 
   await page.locator('.nd-account > button[data-nav="account"]').click();
-  await expect(page.locator('.nd-account [data-account="secrets"]')).toBeVisible();
+  await expect(page.locator(".nd-account .nd-menu-sub")).toHaveText(["シークレット", "通知"]);
   await expect(page.locator('.nd-account [data-account="plugins"]')).toHaveCount(0);
   await page.keyboard.press("Escape");
 

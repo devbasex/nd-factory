@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
 import { RESTART_ASK_SOURCE } from "@nd-factory/contracts/ndf-run";
 import { REPORT_LEAD, REPORT_STATE } from "@nd-factory/contracts/problem-report";
+import { RUNTIME_LOG_KINDS } from "@nd-factory/contracts/runtime-log";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { env } from "node:process";
@@ -12,6 +13,9 @@ import { root, useSessionRoot } from "./fixtures/session-root.ts";
 import { SCRIPT_TIMEOUT, spawned, spawnedAs } from "./fixtures/session-script.ts";
 
 useSessionRoot();
+
+/** 会話に渡した案内 */
+const guideOf = ({ args }: { args: string[] }) => args[args.indexOf("--append-system-prompt") + 1] ?? "";
 
 describe("session.sh", SCRIPT_TIMEOUT, () => {
   it("start: 上限の延長に答えられる印を受けたときだけ、セッションの中継に名乗らせる。バトラーの中継には渡さない", async () => {
@@ -56,7 +60,6 @@ esac
   });
 
   it("start: 会話の ID と許可のモードを渡して起動する。共有文書・再起動の依頼・手元の Chrome の案内は開発のセッションにだけ足し、外から来た文を指示として扱わせない（#782・#2364・#1494・#2265）", async () => {
-    const guideOf = ({ args }: { args: string[] }) => args[args.indexOf("--append-system-prompt") + 1] ?? "";
     const started = await spawned();
     const at = started.args.indexOf("--append-system-prompt");
     expect([...started.args.slice(0, at), ...started.args.slice(at + 2)]).toEqual(["--name", "session", "--cwd", join(root, "web"), "--", "--permission-mode", "bypassPermissions", "--session-id", SES.replace("ses_", "")]);
@@ -103,5 +106,15 @@ esac
     expect(guide?.includes("nd-session-message S<番号> --name '<名前>'")).toBe(more.length === 0);
     // 「問題を伝える」の文の扱いも同じ（#3029）。見分ける 1 行目は、フロントが組む形と同じ
     expect([REPORT_LEAD, REPORT_STATE, "nd-report-issue --repo"].every((part) => guide?.includes(part))).toBe(more.length === 0);
+  });
+
+  it("start: nd ランタイムのログと状態を読むコマンドと、頼まれなくても使う場面を案内する。相談には足さない（#2876）", async () => {
+    const guide = guideOf(await spawned());
+    expect(guide).toMatch(/セッションが始まらない.*送った文や操作が届かない.*更新が古いバージョンへ戻る.*nd ランタイムが原因かもしれない問題.*頼まれなくても/);
+    for (const command of ["nd-diagnose status", "nd-diagnose logs --since"]) expect(guide).toContain(command);
+    // 種類は、コマンドが受けるものをすべて挙げる
+    const kinds = guide.split("\n").find((line) => line.includes("--kind は")) ?? "";
+    expect(RUNTIME_LOG_KINDS.filter((kind) => !kinds.includes(`${kind}（`))).toEqual([]);
+    expect(guideOf(await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1"] }))).not.toContain("nd-diagnose");
   });
 });

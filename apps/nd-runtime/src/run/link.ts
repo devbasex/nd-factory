@@ -54,6 +54,8 @@ export type Link = {
   limited: { kind: "request_limit" | "storage_limit"; untilMs: number } | null;
   /** 端末キーで署名できなかった最後の失敗（状態の写しに載せる）。要求が通ったら消す */
   signingFailed: RuntimeSnapshot["signing_failed"];
+  /** 要求の最後の失敗（状態の写しに載せる）。要求が通ったら消す */
+  lastFailure: RuntimeSnapshot["last_failure"];
   stopReason: string;
   /** これから送る種類と時刻と、特定のセッションの分を運ぶ要求なら、運ぶセッション（コンテナ）の ID を覚える。ID は失敗の行に残す */
   mark(kind: RequestKind, sessions?: readonly string[]): void;
@@ -93,12 +95,14 @@ export function createLink(base: RunBase, sendTimes: readonly number[] | null, o
   };
   const noteFailed = (result: Extract<SendFailure, { kind: "retry" | "rejected" }>, at: number): void => {
     const { response } = result;
+    const reason = result.kind === "retry" ? result.reason : String(result.status);
+    link.lastFailure = { at: new Date(at).toISOString(), reason, ...(result.kind === "retry" && result.network !== undefined ? { network: result.network } : {}) };
     for (const { key, fields } of takeTargets()) {
       const { sinceMs, failures } = streaks.get(key) ?? { sinceMs: at, failures: 0 };
       streaks.set(key, { sinceMs, failures: failures + 1 });
       log("send_failed", {
         ...fields,
-        reason: result.kind === "retry" ? result.reason : String(result.status),
+        reason,
         ...(response === undefined ? {} : { status: response.status, api_reason: response.reason, signed: response.signed }),
         since: new Date(sinceMs).toISOString(),
         failures: failures + 1,
@@ -170,6 +174,7 @@ export function createLink(base: RunBase, sendTimes: readonly number[] | null, o
     link.lastOkAtMs = now();
     noteRecovered(link.lastOkAtMs);
     link.signingFailed = null;
+    link.lastFailure = null;
     clockSkews = 0;
   };
 
@@ -199,6 +204,7 @@ export function createLink(base: RunBase, sendTimes: readonly number[] | null, o
     lastOkAtMs: null,
     limited: null,
     signingFailed: null,
+    lastFailure: null,
     stopReason: "signal",
     mark,
     request,

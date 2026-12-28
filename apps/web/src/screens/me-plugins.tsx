@@ -7,11 +7,12 @@ import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { PLUGIN_ADD_PATH, PluginAdd, PluginContents } from "./me-plugin-add.tsx";
 import { type Notice, usePluginRemoval } from "./plugin-removal.ts";
+import { type ItemView, useOpenItem } from "./settings/settings-frame.tsx";
 import { type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
 
 // R14 の「プラグイン」（docs/nd-factory/plugins.md の「「プラグイン」のページ」）。アカウントに入れたプラグインと Skill の一覧・有効と無効・削除。?add=1 の間は、追加するページを代わりに出す。
-// フィーチャートグル plugins が Off の間は、設定の枠が項目ごと出さない
+// フィーチャートグル plugins が Off の間は、me.tsx がこの一覧を描かず、項目は「シークレット」のままにする
 
 export type Plugin = ListRow<"plugins.list">;
 export type PluginCounts = { all: number; enabled: number };
@@ -26,6 +27,35 @@ const isSkillOnly = ({ kind, contents }: Plugin) => kind === "skill" || (content
 
 // コネクタの行は、まだこの一覧に無い（#2417）
 const MATCHES: Record<Kind, (plugin: Plugin) => boolean> = { all: () => true, connectors: () => false, skills: isSkillOnly };
+
+/** 「プラグインとシークレット」の項目の中で切り替える表示。id は ?item= の値 */
+export const PLUGIN_SECRET_VIEWS = [
+  { id: "plugins", title: "settings.me.plugins" },
+  { id: "secrets", title: "settings.secrets.title" },
+] as const satisfies readonly ItemView[];
+
+/** 「プラグインとシークレット」の中身。plugins が null（トグルが Off）なら、シークレットだけを切り替え無しで出す。隠した表示も描いておき、件数を行へ返せるようにする */
+export function PluginsAndSecrets({ plugins, secrets }: { plugins: ReactNode; secrets: ReactNode }) {
+  const { t } = useI18n();
+  const { open, show } = useOpenItem();
+  const adding = useSearchParams()[0].get("add") === "1";
+  const shown = plugins !== null && open !== "secrets" ? "plugins" : "secrets";
+  return (
+    <>
+      {plugins === null || (shown === "plugins" && adding) ? null : (
+        <div className="nd-item-views" role="group" aria-label={t("settings.me.views")} data-part="views">
+          {PLUGIN_SECRET_VIEWS.map(({ id, title }) => (
+            <Button key={id} aria-pressed={shown === id} onClick={() => show(id)}>
+              {t(title)}
+            </Button>
+          ))}
+        </div>
+      )}
+      {plugins === null ? null : <div hidden={shown !== "plugins"}>{plugins}</div>}
+      <div hidden={shown !== "secrets"}>{secrets}</div>
+    </>
+  );
+}
 
 export function PluginList({ client, io, onCount }: Props) {
   const { t } = useI18n();

@@ -606,6 +606,7 @@
       "section": "うまくいかないとき",
       "path": "docs/nd-factory/manual/troubleshooting.md",
       "covers": [
+        "apps/nd-runtime/src/pc-diagnosis.ts",
         "apps/web/src/screens/local/machine-status.tsx",
         "apps/web/src/screens/local/machine-notices.ts",
         "apps/web/src/screens/waiting-detail.tsx",

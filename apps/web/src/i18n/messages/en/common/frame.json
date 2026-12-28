@@ -79,7 +79,6 @@
     "account": {
       "title": "Account and settings",
       "settings": "Settings",
-      "plugins": "Plugins",
       "secrets": "Secrets",
       "notifications": "Notifications",
       "machines": "Machines",

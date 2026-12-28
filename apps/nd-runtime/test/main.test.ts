@@ -78,7 +78,7 @@ describe("main", () => {
 
   it("引数を受けないコマンドに余計な引数を付けると終了コード 2", async () => {
     const fake = fakeIo({ home, env: { XDG_STATE_HOME: join(home, "state") } });
-    for (const args of [["pause", "--bogus"], ["resume", "--bogus"], ["uninstall", "--bogus"], ["hook-install", "--bogus"], ["hook-uninstall", "--bogus"], ["session-dockerfile", "a", "b"]]) {
+    for (const args of [["pause", "--bogus"], ["resume", "--bogus"], ["diagnose", "--bogus"], ["diagnose", "sh"], ["uninstall", "--bogus"], ["hook-install", "--bogus"], ["hook-uninstall", "--bogus"], ["session-dockerfile", "a", "b"]]) {
       expect(await main(args, fake.io.env, { io: fake.io, uid: 1000 })).toBe(2);
     }
     expect(fake.err.join("\n")).toContain("session-dockerfile か session-dockerfile <ファイル> の形で実行してください");

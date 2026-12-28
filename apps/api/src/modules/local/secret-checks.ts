@@ -3,6 +3,7 @@ import { SECRET_CHECK_BATCH_MAX, type SecretCheckOrder, type SecretCheckResultRe
 import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type MachineRow, SECRET_CHECK_REPLY_SECONDS, SECRET_CHECK_TTL_SECONDS, secretCheckCodec, secretCheckKey, type SecretCheckResult, type SecretCheckRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { secretCodec, secretKey } from "@nd-factory/contracts/rows/secrets";
 import { toolIdOf } from "@nd-factory/contracts/secret-tools";
 import { isSelf } from "@nd-factory/core/auth";
 import type { Clock } from "@nd-factory/core/clock";
@@ -90,7 +91,9 @@ const createHandler =
     // 見えないプロジェクトとシークレットは、有るか無いかを知らせない（I2）
     const teamId = (await loadProject(ctx.db, project_id))?.row.current_team_id;
     if (teamId === undefined || (await seatOf(ctx.db, teamId as Id<"team">, userId)) === null) return failedWith("not_found");
-    const secrets = await readSessionSecrets(ctx.db, { userId, projectId: project_id, teamId });
+    // 始めるセッションは決まっていないので、そのシークレットと同じアカウントグループのセッションに渡るかで見る
+    const group = (await load(ctx.db, secretCodec, secretKey({ holder_id: userId, secret_id }), "secrets"))?.row.account_group;
+    const secrets = await readSessionSecrets(ctx.db, { userId, projectId: project_id, teamId, accountGroup: group === "any" ? "none" : group });
     const secret = secrets.find(({ row }) => row.secret_id === secret_id)?.row;
     if (secret === undefined || (notify !== undefined && !(await isOwnSession(ctx.db, userId, notify)))) return failedWith("not_found");
     const tool = toolIdOf(secret);

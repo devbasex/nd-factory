@@ -1,6 +1,7 @@
 import { type Consultation, isPausedContainer, type MachineRow, SESSION_SECRETS_MAX, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
+import type { SessionAccountGroup } from "@nd-factory/contracts/rows/account-groups";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { accountSecretRows } from "../../secrets/delivery.ts";
@@ -15,8 +16,8 @@ import { allowedRepository } from "./starts.ts";
 // シークレットを渡す操作と、nd ランタイムへ渡すシークレットの選び
 
 // ミッションのセッションを始める・再開するときに行に残す、アカウントのシークレットの一覧の要約値。動いた後のハートビートが、ここからの変更を見つける
-export const accountSeen = async (db: Db, userId: string, consultation: Consultation | undefined): Promise<Pick<Patch, "account_secrets_seen">> =>
-  consultation?.mission === true ? { account_secrets_seen: accountDigest(await accountSecretRows(db, userId)) } : {};
+export const accountSeen = async (db: Db, userId: string, { consultation, account_group }: { readonly consultation?: Consultation | undefined; readonly account_group?: SessionAccountGroup | undefined }): Promise<Pick<Patch, "account_secrets_seen">> =>
+  consultation?.mission === true ? { account_secrets_seen: accountDigest(await accountSecretRows(db, userId, account_group)) } : {};
 
 // 渡す組（選んだ ID か、アカウントの一覧の要約値）を替えて版を上げる。次のハートビートで、今の組のすべてを届け直す
 const revisedSecrets = (row: SessionContainerRow, given: Pick<Patch, "secret_ids" | "account_secrets_seen">, now: string): TransactItem => patched(row, { ...given, secrets_revision: (row.secrets_revision ?? 0) + 1, secrets_revised_at: now }, now);
@@ -32,7 +33,7 @@ const give = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
   const given = row.secret_ids ?? [];
   const asked = (item.secret_ids ?? []).filter((id) => !given.includes(id));
   if (asked.length === 0) return accepted(row);
-  const chosen = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: row.project_id, teamId: allowed.teamId }, allowed.repository, asked, deps.isPrivateRepository);
+  const chosen = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: row.project_id, teamId: allowed.teamId, accountGroup: row.account_group }, allowed.repository, asked, deps.isPrivateRepository);
   if (!chosen.ok) return refuse(409, chosen.reason);
   const ids = [...given, ...chosen.ids];
   if (ids.length > SESSION_SECRETS_MAX) return refuse(409, "too_many_secrets");
@@ -44,9 +45,14 @@ const give = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
 export async function sessionSecretsWanted(db: Db, { row: machine }: { readonly row: MachineRow }, nowMs: number): Promise<{ session_id: string; generation: number; revision: number }[]> {
   const now = new Date(nowMs).toISOString();
   const rows = (await readContainers(db, machine.machine_id as Id<"mch">)).filter((row) => takesLiveSecrets(row) && (row.consultation === undefined ? wantsSecrets(row) || (row.secret_ids?.length ?? 0) > 0 : takesAccountSecrets(row, machine)));
-  const seen = rows.some((row) => row.consultation !== undefined) ? accountDigest(await accountSecretRows(db, machine.user_id)) : undefined;
+  // アカウントグループごとに 1 回だけ読む
+  const groups = [...new Set(rows.flatMap((row) => (row.consultation === undefined ? [] : [row.account_group])))];
+  const digests = new Map(await Promise.all(groups.map(async (group) => [group, accountDigest(await accountSecretRows(db, machine.user_id, group))] as const)));
   const changeOf = async (row: SessionContainerRow): Promise<Pick<Patch, "secret_ids" | "account_secrets_seen"> | null> => {
-    if (row.consultation !== undefined) return seen === undefined || row.account_secrets_seen === seen ? null : { account_secrets_seen: seen };
+    if (row.consultation !== undefined) {
+      const seen = digests.get(row.account_group);
+      return seen === undefined || row.account_secrets_seen === seen ? null : { account_secrets_seen: seen };
+    }
     const left = await secretsAfterChange(db, machine.user_id, row);
     return left === null ? null : { secret_ids: left };
   };

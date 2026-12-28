@@ -33,10 +33,10 @@ async function resumable(deps: LocalDeps, ctx: CheckContext, machine: MachineRow
   const materials = item.materials ?? row.consultation?.materials ?? [];
   const refused = row.consultation === undefined ? null : consultationRefused(machine, materials);
   if (refused !== null) return refused;
-  // ミッションのセッションには、選ばなくても本人のアカウントのものがすべて渡る。それ以外のシークレットとクラウドの証明は相談に渡さず、選んだ値が黙って落ちないよう断る
-  const account = row.consultation?.mission === true && (item.secret_ids?.length ?? 0) > 0 ? await accountSecretRows(ctx.db, machine.user_id) : [];
+  // ミッションのセッションには、選ばなくても、始めたときのアカウントグループで使える本人のアカウントのものがすべて渡る。それ以外のシークレットとクラウドの証明は相談に渡さず、選んだ値が黙って落ちないよう断る
+  const account = row.consultation?.mission === true && (item.secret_ids?.length ?? 0) > 0 ? await accountSecretRows(ctx.db, machine.user_id, row.account_group) : [];
   if (row.consultation !== undefined && ((item.secret_ids ?? []).some((id) => !account.some((secret) => secret.secret_id === id)) || (item.clouds?.length ?? 0) > 0)) return STATE_MISMATCH;
-  const secrets = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: row.project_id, teamId: can.teamId }, can.repository, row.consultation === undefined ? item.secret_ids : [], deps.isPrivateRepository);
+  const secrets = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: row.project_id, teamId: can.teamId, accountGroup: row.account_group }, can.repository, row.consultation === undefined ? item.secret_ids : [], deps.isPrivateRepository);
   if (!secrets.ok) return refuse(409, secrets.reason);
   const clouds = row.consultation === undefined ? await chooseClouds(can.project, item.clouds, privateCheck(deps, can.repository)) : { ok: true as const, clouds: [] };
   if (!clouds.ok) return refuse(409, clouds.reason);
@@ -82,7 +82,7 @@ export async function startAgain(deps: LocalDeps, row: SessionContainerRow, ctx:
   const now = ctx.clock.iso();
   // 相談を再開するときに選び直した材料
   const consultation = row.consultation === undefined || item.materials === undefined ? {} : { consultation: { ...withoutMaterials(row.consultation), ...(item.materials.length === 0 ? {} : { materials: [...item.materials] }) } };
-  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId, secret_ids: [...checked.secretIds], clouds: [...checked.clouds], resumed_at: now, ...consultation, ...(await accountSeen(ctx.db, machine.user_id, row.consultation)) }, now);
+  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId, secret_ids: [...checked.secretIds], clouds: [...checked.clouds], resumed_at: now, ...consultation, ...(await accountSeen(ctx.db, machine.user_id, row)) }, now);
   return await discardingCarry(deps, ctx.db, { ...out, writes: [...out.writes, ...(await retireTargetOf(ctx.db, row, now)), ...can.checks] }, [row.machine_id], row.session_id);
 }
 

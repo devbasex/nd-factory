@@ -1,4 +1,4 @@
-import { type MachineRow, missionBranch, SESSION_CONTAINERS_MAX, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { type MachineRow, missionBranch, SESSION_CONTAINERS_MAX, type SessionContainerRow, sessionContainerWriterOf } from "@nd-factory/contracts/rows/local";
 import { type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -74,7 +74,7 @@ export const privateCheck = (deps: LocalDeps, repository: RepositoryRow) => asyn
 
 // 行を作り、マシンへ始める指示を残す。短いセッション ID を 1 つ付ける（並んだ採番に外れたら、読み直して組み直す）。
 // 名前を決めずに始めたら、リポジトリの名前と始めた時刻（持ち主の時刻帯）を名前にする
-export async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Startable, over: Pick<SessionContainerRow, "project_id" | "branch" | "name" | "consultation" | "secret_ids" | "account_secrets_seen" | "clouds" | "continue_from" | "first_message" | "first_message_from">): Promise<HandlerOutput> {
+export async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Startable, over: Pick<SessionContainerRow, "project_id" | "branch" | "name" | "consultation" | "secret_ids" | "account_secrets_seen" | "account_group" | "clouds" | "continue_from" | "first_message" | "first_message_from">): Promise<HandlerOutput> {
   if ((await readContainers(ctx.db, machine.machine_id)).length >= SESSION_CONTAINERS_MAX) return refuse(409, "session_containers_full");
   const numbered = await readSessionNumber(ctx.db, machine.user_id);
   const shortId = nextSessionNumber(numbered);
@@ -103,7 +103,7 @@ export async function addContainer(ctx: HandlerContext, machine: MachineRow, can
     created_at: now,
     updated_at: now,
   };
-  return accepted(row, [putIfAbsent({ table: "local", item: rowToCreate(sessionContainerCodec, row), onConflict: "fail" }), sessionNumberWrite(machine.user_id, numbered, shortId, "rebuild"), ...can.checks]);
+  return accepted(row, [putIfAbsent({ table: "local", item: rowToCreate(sessionContainerWriterOf(row), row), onConflict: "fail" }), sessionNumberWrite(machine.user_id, numbered, shortId, "rebuild"), ...can.checks]);
 }
 
 // 相談を始める・再開する・push してよいか。前の版の nd ランタイムは、相談のコンテナに GitHub のログインを渡してしまう。

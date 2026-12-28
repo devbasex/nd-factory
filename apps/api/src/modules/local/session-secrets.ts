@@ -16,7 +16,7 @@ import type { Id } from "@nd-factory/core/ids";
 import type { z } from "zod";
 import { supportsFeature } from "../machines/features.ts";
 import { load } from "../projects/rows.ts";
-import { accountSecretRows, deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, secretRowsOf, type SessionOwner, type SessionSecret, winningSecrets } from "../secrets/delivery.ts";
+import { accountSecretRows, deliveryOf, ownSecretRows, type PrivateRepositoryCheck, readSessionSecrets, secretRowsOf, type SessionOwner, type SessionSecret, winningSecrets } from "../secrets/delivery.ts";
 import type { SecretDecryptor } from "../secrets/encrypt.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { readContainers } from "./consultations.ts";
@@ -52,12 +52,12 @@ const isMission = (row: Pick<SessionContainerRow, "consultation">): boolean => r
  */
 export const takesAccountSecrets = (row: SessionContainerRow, machine: Runtime): boolean => isMission(row) && supportsFeature(machine, "account_secrets") && (row.instruction === "start" || row.live_secrets === true);
 
-/** このセッションに渡すシークレット。ミッションのセッションには本人のアカウントの全部、ほかは行に残した ID のうち今も渡せるものを、ID の並びのまま返す */
+/** このセッションに渡すシークレット。ミッションのセッションには、そのアカウントグループで使える本人のアカウントの全部、ほかは行に残した ID のうち今も渡せるものを、ID の並びのまま返す */
 export async function givenSecrets(db: Db, machine: Runtime & Pick<MachineRow, "user_id">, session: SessionContainerRow): Promise<SessionSecret[]> {
-  if (isMission(session)) return takesAccountSecrets(session, machine) ? (await accountSecretRows(db, machine.user_id)).map((row) => ({ holder: "user", row })) : [];
+  if (isMission(session)) return takesAccountSecrets(session, machine) ? (await accountSecretRows(db, machine.user_id, session.account_group)).map((row) => ({ holder: "user", row })) : [];
   const ids = session.secret_ids ?? [];
   if (ids.length === 0) return [];
-  const candidates = await readSessionSecrets(db, { userId: machine.user_id, projectId: session.project_id, teamId: session.team_id });
+  const candidates = await readSessionSecrets(db, { userId: machine.user_id, projectId: session.project_id, teamId: session.team_id, accountGroup: session.account_group });
   return ids.flatMap((id) => candidates.filter(({ row }) => row.secret_id === id));
 }
 
@@ -75,7 +75,8 @@ export async function machineSecretNames(db: Db, machine: MachineRow): Promise<s
   // プロジェクトの置き場には、前のチームが登録した行が残りうる
   const visible = rows.filter((row) => row.team_id === undefined || seated.has(row.team_id));
   const given = new Set(sessions.flatMap((row) => [...(row.secret_ids ?? []), ...(row.secrets_placed?.secret_ids ?? []), ...(row.secrets_noticed ?? [])]));
-  const account = sessions.some((row) => takesAccountSecrets(row, machine)) ? await accountSecretRows(db, machine.user_id) : [];
+  // ミッションのセッションは渡した ID を持たない。渡した後に別のアカウントグループへ移した値も PC に残っているので、グループで絞らない
+  const account = sessions.some((row) => takesAccountSecrets(row, machine)) ? rows.filter((row) => row.holder_id === machine.user_id && row.has_value) : [];
   return [...new Set([...visible.filter((row) => given.has(row.secret_id)), ...account].map((row) => row.name))].sort();
 }
 
@@ -105,13 +106,13 @@ export const wantsSecrets = (row: SessionContainerRow): boolean => takesLiveSecr
 
 /**
  * 渡した値が変わったか消えていて届け直すなら、今も渡せる ID。届け直さないなら null（secrets.md の「値の変更と削除」）。
- * 渡すプロジェクトから外しただけでは届け直さない（元に戻せる）。ほかの理由で届けるときは、残すと受け渡しの全部が断られるので外す。
+ * 渡すプロジェクトから外しただけでは届け直さない（元に戻せる）。別のアカウントグループへ移したものは、消したものと同じに外して届け直す。ほかの理由で届けるときは、残すと受け渡しの全部が断られるので外す。
  * 比べる元は、置けた時刻でなく、始めたか版を上げた時刻にする。値を読むのはその後なので、読んでから置くまでの変更も見落とさない
  */
 export async function secretsAfterChange(db: Db, userId: string, session: SessionContainerRow): Promise<string[] | null> {
   const given = session.secret_ids ?? [];
   if (given.length === 0) return null;
-  const rows = (await readSessionSecrets(db, { userId, projectId: session.project_id, teamId: session.team_id })).flatMap(({ row }) => (given.includes(row.secret_id) ? [row] : []));
+  const rows = (await readSessionSecrets(db, { userId, projectId: session.project_id, teamId: session.team_id, accountGroup: session.account_group })).flatMap(({ row }) => (given.includes(row.secret_id) ? [row] : []));
   const left = given.filter((id) => rows.some((row) => row.secret_id === id));
   const since = Math.max(...[session.created_at, session.resumed_at, session.secrets_revised_at].flatMap((at) => (at === undefined ? [] : [Date.parse(at)])));
   // 値を入れ替えた日時の無い行は、最後の変更の日時で見る。値のほかの変更でも届け直すが、同じ値を置くだけである
@@ -119,7 +120,7 @@ export async function secretsAfterChange(db: Db, userId: string, session: Sessio
   if (changed) return left;
   if (left.length === given.length) return null;
   if (wantsSecrets(session)) return left;
-  const held = (await Promise.all([userId, session.project_id, session.team_id].map((holder) => secretRowsOf(db, holder)))).flat();
+  const held = (await Promise.all([ownSecretRows(db, userId, session.account_group), secretRowsOf(db, session.project_id), secretRowsOf(db, session.team_id)])).flat();
   return given.every((id) => held.some((row) => row.secret_id === id)) ? null : left;
 }
 
@@ -193,12 +194,12 @@ export async function addedSecrets(db: Db, userId: string, row: SessionContainer
     const since = Math.max(...[row.created_at, row.resumed_at, row.secrets_placed?.at].flatMap((at) => (at === undefined ? [] : [Date.parse(at)])));
     const until = Date.parse(row.secrets_revised_at ?? row.created_at);
     const isAdded = ({ created_at: at }: SecretRow): boolean => at !== undefined && Date.parse(at) > since && Date.parse(at) <= until;
-    return (await accountSecretRows(db, userId)).filter(isAdded).slice(-SESSION_SECRETS_MAX);
+    return (await accountSecretRows(db, userId, row.account_group)).filter(isAdded).slice(-SESSION_SECRETS_MAX);
   }
   const before = row.secrets_placed?.secret_ids ?? [];
   const added = (row.secret_ids ?? []).filter((id) => !before.includes(id));
   if (added.length === 0) return [];
-  return (await readSessionSecrets(db, { userId, projectId: row.project_id, teamId: row.team_id })).flatMap(({ row: secret }) => (added.includes(secret.secret_id) ? [secret] : []));
+  return (await readSessionSecrets(db, { userId, projectId: row.project_id, teamId: row.team_id, accountGroup: row.account_group })).flatMap(({ row: secret }) => (added.includes(secret.secret_id) ? [secret] : []));
 }
 
 /**

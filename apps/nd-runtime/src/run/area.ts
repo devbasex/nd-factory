@@ -41,6 +41,8 @@ export type RunArea = {
   readSessions?(): Promise<boolean>;
   /** コンテナの中のコマンドの依頼を見に行く回で、動いているコンテナ 1 つから読んだもの（reading）の、自分の依頼を受ける。すぐ送るものがあれば真 */
   readRequests?(reading: RelayReading, place: SessionPlace): Promise<boolean>;
+  /** 送信の一時停止の間も readRequests を呼ぶか。サーバーへ何も送らずに答える依頼だけが真にする */
+  readonly answersWhilePaused?: true;
   /** 一時停止した */
   pausing?(): void;
   /** 時計が戻された。先の時刻で覚えた待ちを捨てる */

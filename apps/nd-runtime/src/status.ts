@@ -7,6 +7,7 @@ import { readOutdated, readSendTimes } from "./client.ts";
 import { DELETED_HINT } from "./deleted-machine.ts";
 import type { Io } from "./io.ts";
 import type { KeyStoreKind } from "./keystore.ts";
+import type { NetworkFailure } from "./network-failure.ts";
 import { readStopMark } from "./pc-stops.ts";
 import { acquireLock, readTextOrNull, lockOwnerAlive, readState, type RuntimeState, sleep, writeFileAtomic } from "./state.ts";
 
@@ -229,6 +230,8 @@ export type RuntimeSnapshot = {
   last_ok_at: string | null;
   /** 端末キーで署名できなかった最後の失敗。要求が通ったら null。この項目ができる前の版が書いた写しには無い */
   signing_failed?: SigningFailure | null;
+  /** 要求の最後の失敗。`reason` はログの `send_failed` と同じ値、`network` はつながらなかったときの別。要求が通ったら null。`nd-runtime diagnose` だけが読む */
+  last_failure?: { at: string; reason: string; network?: NetworkFailure } | null;
   sessions: SnapshotSession[];
   /** 収集コンテナの状態（`running`・`not_running`・`docker_unavailable`・`not_used`・`opening`） */
   collector: string;
@@ -332,7 +335,7 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
 type StatusReport = Awaited<ReturnType<typeof statusReport>>;
 
 /** status が出す中身。登録した後の状態と、run が書いた状態の写しと、一時停止・更新・送った時刻の記録から作る */
-async function statusReport(dir: string, state: RuntimeState & { machine_id: string }) {
+export async function statusReport(dir: string, state: RuntimeState & { machine_id: string }) {
   const running = await lockOwnerAlive(dir);
   // run が動いていなければ写しは古いので、止まった理由のほかは使わない
   const snapshot = await readRuntimeStatus(dir);

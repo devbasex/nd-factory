@@ -28,6 +28,7 @@ import { serviceFilePath } from "./own-service.ts";
 import { disableService, enableService, installCommand, removeService, restartCommand, restartServiceCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
 import { ndBrowserCommand } from "./nd-browser.ts";
+import { ndDiagnoseCommand } from "./diagnosis.ts";
 import { ndFeatureUsageCommand } from "./feature-usage.ts";
 import { ndReportIssueCommand } from "./report-issue.ts";
 import { loadSigner } from "./keystore.ts";
@@ -36,6 +37,7 @@ import { runCommand } from "./run.ts";
 import { endForRestart, EXIT_RESTART, WATCH_COMMAND, WATCH_RELOAD, watchUpdate } from "./runtime-update.ts";
 import { setupCommand } from "./setup.ts";
 import { ndDocCommand } from "./shared-documents.ts";
+import { diagnoseCommand } from "./pc-diagnosis.ts";
 import { readState, sleep, stateDir } from "./state.ts";
 import { statuslineCommand } from "./statusline.ts";
 import { createReserve } from "./storage-reserve.ts";
@@ -64,6 +66,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
                                              登録トークンを標準入力で受け、最初のハートビートを送る
   run                                        常駐して、コンテナの中の会話をフロントへ送る（常駐サービスが実行する）
   status [--json]                            登録・常駐・送信の一時停止・セッション・収集コンテナの状態を出す
+  diagnose                                   サービスに接続できない原因と直し方を出す（読むだけで、名前とパスは出さない。出力はセッションへ渡せる）
   pause                                      PC 全体で会話を送るのを止める（ハートビートだけを送る。セッションは動き続ける。止めるには stop）
   resume                                     送るのを再開する（止めていた間の会話は送らない）
   stop [--now]                               このPC を休ませる。全セッションを区切りまで進めてから止め、nd-factory のコンテナをすべて止める
@@ -92,6 +95,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   nd-feature-usage [<ファイル>]               セッションのコンテナの中で、機能の使われ方を出し、使われ方の少ない機能の名前をファイルに書く（SaaS オーナーの PC だけ）
   nd-report-issue [--check] --repo <owner/name> --title <タイトル>
                                              セッションのコンテナの中で、標準入力の本文に会話の中身・名前・シークレットが無いことを検査してから起票する（--check は検査だけを行う）
+  nd-diagnose logs|status                    セッションのコンテナの中で、そのセッションを動かしている PC の nd ランタイムのログと状態を読む
   nd-browser connect|status|close            セッションのコンテナの中で、利用者の PC の Chrome への接続を頼む・接続先の URL を出す・切る（接続の許可は本人がブラウザーで行う）
   nd-storage removed|kept <候補> --reason <理由>
                                              コンテナの中で、オーガナイザーがストレージの片付けの依頼に、消したもの・残したものを返す
@@ -304,6 +308,7 @@ const COMMANDS = new Map<string, Command>([
       return await statusCommand(stateDirOf(io), { json: args.json === true }, io);
     },
   ],
+  ["diagnose", noArgs(async (io) => await diagnoseCommand(stateDirOf(io), io))],
   ["stop", stopping(stopMachine)],
   ["quit", stopping(quitMachine)],
   // フロントからの終了で、常駐が終わる前に自分で起こす（使い方には出さない）
@@ -373,6 +378,7 @@ const COMMANDS = new Map<string, Command>([
   ["nd-session-message", async (rest, io, deps) => await ndSessionMessageCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   ["nd-feature-usage", async (rest, io, deps) => await ndFeatureUsageCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   ["nd-report-issue", async (rest, io, deps) => await ndReportIssueCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
+  ["nd-diagnose", async (rest, io, deps) => await ndDiagnoseCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   ["nd-browser", async (rest, io, deps) => await ndBrowserCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   ["nd-storage", async (rest, io, deps) => await ndStorageCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   [
