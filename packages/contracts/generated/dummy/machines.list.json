@@ -64,6 +64,7 @@
 "input_images": true,
 "input_cancel": true,
 "editor_rename": true,
+"pc_diagnosis": true,
 "response_unverified_at": null,
 "runtime_update": {
 "available_version": null,
@@ -122,6 +123,7 @@
 "input_images": true,
 "input_cancel": true,
 "editor_rename": true,
+"pc_diagnosis": true,
 "response_unverified_at": null,
 "runtime_update": {
 "available_version": null,
@@ -202,6 +204,7 @@
 "input_images": true,
 "input_cancel": true,
 "editor_rename": true,
+"pc_diagnosis": true,
 "response_unverified_at": null,
 "runtime_update": {
 "available_version": null,
@@ -275,6 +278,7 @@
 "input_images": true,
 "input_cancel": true,
 "editor_rename": true,
+"pc_diagnosis": true,
 "response_unverified_at": null,
 "runtime_update": {
 "available_version": null,
@@ -361,6 +365,7 @@
 "input_images": true,
 "input_cancel": true,
 "editor_rename": true,
+"pc_diagnosis": true,
 "response_unverified_at": null,
 "runtime_update": {
 "available_version": null,
@@ -459,6 +464,7 @@
 "input_images": true,
 "input_cancel": true,
 "editor_rename": true,
+"pc_diagnosis": true,
 "response_unverified_at": null,
 "runtime_update": {
 "available_version": null,
@@ -567,6 +573,7 @@
 "input_images": true,
 "input_cancel": true,
 "editor_rename": true,
+"pc_diagnosis": true,
 "response_unverified_at": null,
 "runtime_update": {
 "available_version": null,
@@ -690,6 +697,7 @@
 "input_images": true,
 "input_cancel": true,
 "editor_rename": true,
+"pc_diagnosis": true,
 "response_unverified_at": null,
 "runtime_update": {
 "available_version": null,
@@ -748,6 +756,7 @@
 "input_images": true,
 "input_cancel": true,
 "editor_rename": true,
+"pc_diagnosis": true,
 "response_unverified_at": null,
 "runtime_update": {
 "available_version": null,
@@ -806,6 +815,7 @@
 "input_images": true,
 "input_cancel": true,
 "editor_rename": true,
+"pc_diagnosis": true,
 "response_unverified_at": null,
 "runtime_update": {
 "available_version": null,
@@ -864,6 +874,7 @@
 "input_images": true,
 "input_cancel": true,
 "editor_rename": true,
+"pc_diagnosis": true,
 "response_unverified_at": null,
 "runtime_update": {
 "available_version": null,
@@ -922,6 +933,7 @@
 "input_images": true,
 "input_cancel": true,
 "editor_rename": true,
+"pc_diagnosis": true,
 "response_unverified_at": null,
 "runtime_update": {
 "available_version": null,
