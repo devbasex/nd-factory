@@ -126,6 +126,7 @@ function machineSet({ auth, request, context, nowMs }: Beat, devRequests: Return
     storage_unmeasured: request.storage_unmeasured ?? false,
     node_switch_problem: request.node_switch_problem ?? null,
     own_service: request.own_service ?? null,
+    unplaced_plugins: request.unplaced_plugins ?? null,
     terminals: request.terminals === undefined ? null : machineTerminals.strip().parse(request.terminals),
   };
   const finished = finishedUpdate(auth.row.runtime_update, context.runtime.runtime_version, new Date(nowMs).toISOString());
