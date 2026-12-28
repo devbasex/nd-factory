@@ -142,7 +142,7 @@ sequenceDiagram
 | `apps/nd-runtime/test/nd-browser.test.ts`: 偽の中継と偽の相手で、Playwright の `connectOverCDP` から開く・クリック・スクリーンショットを通す。違う合言葉・ほかの宛先でつなぎ、ログと中継の通を読み、API に 404 を返させる | 命令が往復しない。合言葉が違ってもつながるか、`127.0.0.1` の外で待つ。ログにチケット・命令・URL・ページの中身が出る。使えないときに `connect` が終わらない |
 | 同じファイル: タブが無いときとあるときに `context.cookies()` を呼ぶ。`page.route` を残して切る。`--origin` を省く | Cookie の命令がタブへ届かない。前のクライアントが止めた通信が残る。省くと頼めない |
 | `apps/web/e2e/browser-connection.spec.ts`: 本物の口と拡張機能を通して、`context.addCookies` と `context.cookies()` を呼ぶ | コンテナから Cookie を読めない |
-| `apps/nd-runtime/test/session-containers.test.ts`・`mission-git.test.ts`: 開発とミッションのセッションの案内を読む | 使い方か、前面へ出す打ち方と決まりか、ページの中の文の扱いが無い。いつ頼むか・何をしてよいかの縛りが入る |
+| `apps/nd-runtime/test/session-script-start.test.ts`・`session-script-mission.test.ts`・`mission-git.test.ts`: 開発とミッションのセッションの案内を読む | 使い方か、前面へ出す打ち方と決まりか、ページの中の文の扱いが無い。いつ頼むか・何をしてよいかの縛りが入る |
 | `nd-browser.test.ts`: 途切れをまたげる相手と、命令の実行の前・途中・後で中継を切る。別のページがつなぐ。戻らないまま時計を進める。途切れている間に `close` を打つ | URL が替わる。命令が 2 回届くか、断られる。実行されたか分からない命令が、分からないと返らない。口が残り続けるか、使い終わった後に起き直す |
 | 同じファイルと `packages/core/test/editor-relay.test.ts`・`apps/web/test/browser-relay-worker.test.ts`: 操作しないまま時計を進める。[定期の通](#中継の無通信の上限) を知らない相手とつなぐ | 中継への通が 10 分以上空く。定期の通が、操作の頼みとしてページに届く。その後の操作が通らない |
 | 同じ `nd-browser.test.ts` と `apps/api/test/modules/browser-connections.test.ts`: 切れた後に `status` を打つ。使い終わった後に、前の版の nd ランタイムからも読む | 切れた理由と時刻が出ない。目的・オリジン・接続の ID を返す。使い終わったのを、利用者が切ったと伝える。前の版が答えを読めない |
