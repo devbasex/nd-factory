@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createLogger } from "../src/log.ts";
 import { leakedSecrets, SECRET_SAMPLES } from "./fixtures/secrets.ts";
 
@@ -185,5 +186,26 @@ describe("createLogger", () => {
     const child = createLogger(context, out.sink).child(fields);
     expect(() => child.info("親で続く")).not.toThrow();
     expect(out.records()).toMatchObject([{ msg: "親で続く", request_id: "req-1" }]);
+  });
+});
+
+describe("createLogger の既定の書き先（標準出力）", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Lambda は、呼び出しが終わると関数を止める。非同期の書き込み（fs.write）が終わる前に止まると、後ろの行が書かれずに失われる（#3163）
+  it("続けて書いた行を、ログの呼び出しから戻る前にすべて書き終える", () => {
+    const written: string[] = [];
+    vi.spyOn(fs, "writeSync").mockImplementation((_fd: number, data: unknown) => {
+      written.push(String(data));
+      return Buffer.byteLength(String(data));
+    });
+    // 終わりを知らせない非同期の書き込みで、書き込みの途中で止まった関数を表す
+    vi.spyOn(fs, "write").mockImplementation((() => undefined) as unknown as typeof fs.write);
+    const log = createLogger(context);
+    log.info("migrate_page");
+    log.info("migrate_done");
+    expect(written.map((line) => (JSON.parse(line) as { msg: string }).msg)).toEqual(["migrate_page", "migrate_done"]);
   });
 });
