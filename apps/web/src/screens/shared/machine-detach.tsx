@@ -23,7 +23,7 @@ const SIGN_OUTS: readonly SignOut[] = [
   { id: "google", urls: ["https://myaccount.google.com/connections"] },
 ];
 
-/** オフラインの PC の「この PC を切り離す」。つながっている PC には出さない */
+/** オフラインの PC の「この PC を切り離す」。つながっている PC の分は connected-detach.tsx が出す */
 export function DetachButton({ machine, online, busy, onPress }: { machine: ListRow<"machines.list">; online: boolean; busy: boolean; onPress: () => void }) {
   const { t } = useI18n();
   const isOn = useContext(FeatureFlagsContext).get("machine_detach") === true;

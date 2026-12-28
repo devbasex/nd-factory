@@ -19,13 +19,14 @@ import { ActionNotes, AskDialog } from "./settings-parts.tsx";
 type Machine = ListRow<"machines.list">;
 type RestOfKind<K extends MachineRest["kind"]> = Extract<MachineRest, { kind: K }>;
 
-const POLL_MS = 3_000;
+/** 指示を送った後、PC が進めた結果を読み直す間隔 */
+export const POLL_MS = 3_000;
 const START_COMMAND = "node nd-runtime.mjs start";
 
 type Props<R extends RouteId> = { machine: Machine; client: RouteClient<R>; io: ScreenIo; returnTo: string; reload: () => void };
 
 /** 指示を送るボタン */
-function Order({ action, online, primary = false, labelKey, onPress }: { action: SettingsAction; online: boolean; primary?: boolean; labelKey: MessageKey; onPress: () => void }) {
+export function Order({ action, online, primary = false, labelKey, onPress }: { action: SettingsAction; online: boolean; primary?: boolean; labelKey: MessageKey; onPress: () => void }) {
   const { t } = useI18n();
   return (
     <Button variant={primary ? "primary" : "normal"} needsConnection={!online} busy={action.busy} onClick={onPress}>
@@ -35,7 +36,7 @@ function Order({ action, online, primary = false, labelKey, onPress }: { action:
 }
 
 /** 送った結果の文。断られたときと確かめられないときだけ出す（受けた後は、状態の行が変わる） */
-function OrderNotes({ action, online }: { action: SettingsAction; online: boolean }) {
+export function OrderNotes({ action, online }: { action: SettingsAction; online: boolean }) {
   return (
     <>
       {action.note?.alert === true || action.left !== null ? <ActionNotes action={action} online={online} /> : null}
@@ -44,7 +45,8 @@ function OrderNotes({ action, online }: { action: SettingsAction; online: boolea
   );
 }
 
-const useOrder = <R extends RouteId>({ client, io, returnTo, reload }: Omit<Props<R>, "machine">): SettingsAction => useSettingsAction(client, io, { returnTo, failed: "screens.me.failed", reload });
+/** 指示を送る口 */
+export const useOrder = <R extends RouteId>({ client, io, returnTo, reload }: Omit<Props<R>, "machine">): SettingsAction => useSettingsAction(client, io, { returnTo, failed: "screens.me.failed", reload });
 
 const sendRest = (action: SettingsAction, { machine_id }: Machine, force: boolean): void => action.run("machine_stops.create", { force }, { ids: { machine_id } }, "local.rest.sent");
 // 押したときに見えていた印の世代を基にする。PC で休ませ直していれば、API か PC が断る
@@ -64,7 +66,7 @@ export function RestBack<R extends RouteId>({ machine, ...props }: Props<R>) {
 }
 
 /** セッションの名前とリポジトリ。一覧に無いセッションは ID で出す */
-function useSessionLabel(machine: Machine): (sessionId: string) => string {
+export function useSessionLabel(machine: Machine): (sessionId: string) => string {
   const { t } = useI18n();
   const feed = useContext(SessionFeedContext);
   const nameOf = useSessionName(feed);

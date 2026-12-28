@@ -1,6 +1,6 @@
 {
   "order": 160,
-  "description": "無くした・壊れた PC の切り離し（docs/nd-factory/pc-stop.md の「無くした・壊れた PC」）。オフラインの PC の「この PC を切り離す」と、その操作",
+  "description": "PC の切り離し（docs/nd-factory/pc-stop.md の「切り離す」と「無くした・壊れた PC」）。オフラインの PC と、機能 machine_detach を知らせている、つながっている PC の「この PC を切り離す」と、その操作",
   "descriptionKey": "feature_flag.machine_detach",
   "defaultValue": true,
   "kind": "release",

@@ -154,6 +154,63 @@
         "openSecrets": "シークレットを開く",
         "found": "後で PC が見つかったら、PC で `nd-runtime detach` を実行すると、残った変更を選んで残してから、nd-factory のデータを消せます",
         "close": "手順を閉じる"
+      },
+      "connected": {
+        "lead": "もう使わない PC は、残っている変更を選んで残してから切り離せます。まず全セッションを止めます。消す直前に、1 回だけ確認します",
+        "state": {
+          "stopping": "切り離すために止めています",
+          "choosing": "変更の残し方を選ぶのを待っています",
+          "saving": "選んだとおりに変更を残しています",
+          "failed": "変更の一覧を作成できませんでした"
+        },
+        "stoppingHelp": "止め終えると、このPC に残っている変更の一覧が出ます",
+        "savingHelp": "変更を残し終えると、登録を解除し、PC から nd-factory のデータを消します",
+        "waitsConnection": "PC に接続すると続けます",
+        "cancelHelp": "切り離しをキャンセルするときは、「戻す」を押します",
+        "problem": {
+          "changed": "PC に残っている変更が変わりました。新しい一覧で選び直してください",
+          "save_failed": "変更を残せなかったため、何も消していません。残っている変更を、別の残し方で選び直してください",
+          "docker_unavailable": "PC で Docker を使えません。Docker を起動してから、もう一度始めてください",
+          "too_many_changes": "残っている変更が多すぎます。PC で変更を減らしてからもう一度始めるか、PC で `nd-runtime detach` を実行してください"
+        },
+        "again": "もう一度始める",
+        "listLead": "残っている変更ごとに、残し方を選んでください。すべて選ぶまで消しません。.gitignore で除いているファイルは、この一覧に出ません",
+        "listNone": "残っている変更はありません。.gitignore で除いているファイルは数えていません",
+        "listUnread": "変更の一覧を受け取れていません。もう一度始めてください",
+        "recommend": "迷ったら、コミット済みの変更は push し、書きかけのファイルは PC に書き出してください。push すると、書きかけのファイルもリポジトリを見られる人に読まれます",
+        "kind": {
+          "repo": "リポジトリ",
+          "files": "リポジトリの外に置いたファイル",
+          "earlier": "取っておいた前のファイル",
+          "volume": "ファイルを読めないセッション"
+        },
+        "legend": "{{kind}}: {{path}}",
+        "from": "セッション: {{session}}",
+        "counts": {
+          "repo": "未コミットの変更 {{changes}}・push していないコミット {{commits}}・stash {{stashes}}",
+          "files": "ファイル {{changes}} 個"
+        },
+        "unknown": "数えられないところがあります。ほかにも変更が残っているかもしれません",
+        "choice": {
+          "push": "push する（新しいブランチへ送る）",
+          "export": "PC に書き出す（nd-factory-export フォルダーに残す）",
+          "discard": "破棄する（元に戻せません）"
+        },
+        "left": "残し方を選んでいない変更が {{count}} 件あります",
+        "next": "切り離しに進む",
+        "confirm": {
+          "title": "このPC から nd-factory を消しますか",
+          "body": "{{name}} の変更を選んだとおりに残してから、登録を解除し、PC から nd-factory のデータを消します。元に戻せません。このPCの会話は読めなくなります",
+          "picked": "push する {{push}} 件・PC に書き出す {{export}} 件・破棄する {{discard}} 件",
+          "removed": "消すもの: セッションのコンテナとボリューム・認証情報・端末キー・予備タンク・常駐サービス",
+          "kept": "残すもの: 書き出したフォルダー・あなたが作成したほかのコンテナ・PC の Claude と GitHub のログイン",
+          "submit": "消して切り離す"
+        },
+        "done": {
+          "title": "{{name}} を切り離しました",
+          "body": "登録を解除しました。PC では、nd-factory のデータを消す処理が続きます。PC に残ったものがあれば、PC で `nd-runtime detach` を実行すると消せます",
+          "close": "閉じる"
+        }
       }
     }
   }
