@@ -20,6 +20,7 @@ import { useProgressPane } from "./progress-pane.ts";
 import { useQueueAdds } from "./queue-adds.tsx";
 import { orderBlock, useQueueOrder } from "./queue-order.tsx";
 import { isQueueActive, type QueueRow } from "./queue-view.ts";
+import { useSafetyCards } from "./safety-card.tsx";
 import { withEarlier } from "./session-chain.ts";
 import { isProgressDocked, useSessionControl } from "./session-control.tsx";
 import { isSessionStopped } from "./session-head.tsx";
@@ -92,7 +93,8 @@ function useTalkWriting({ client, io, self, place, read }: TalkSource, talk: Ope
   const readImages = useMemo(() => readImagesOf(units), [units]);
   // 流れに描く単位。内部の行と思考は、切り替えを入れたときだけ出す。ほかの判定は元の並び（transcript.units）を読む
   const { detail, setDetail } = useTranscriptDetail();
-  const shown = useMemo(() => shownUnits(units, detail), [units, detail]);
+  const safetyCards = useSafetyCards();
+  const shown = useMemo(() => shownUnits(units, detail, safetyCards), [units, detail, safetyCards]);
   const requirementsAnswers = useRequirementsAnswers({ units, inputs, online, sending, kept, answerable: cards.answers !== null && !stopped });
   return { ...written, ...landing, ...cards, preset, onFill, appendDraft, cancelsHanded, attached, kept, hasOlder, loadsOlder, sending, readImages, detail, setDetail, shown, requirementsAnswers };
 }

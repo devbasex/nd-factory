@@ -635,9 +635,9 @@ describe("内訳・ハートビート・NDF への受け渡し", () => {
     const files = new Map<string, string>();
     const placeOf = (id: string, broken = false): SessionPlace => ({
       container_id: id as SessionPlace["container_id"],
-      run: (command) => async (args) => {
+      run: (command) => async (args, opts) => {
         if (broken) return { code: 1, stdout: "", stderr: "" };
-        if (command === "sh") files.set(args[3] ?? "", args[4] ?? "");
+        if (command === "sh") files.set(args[3] ?? "", opts?.input ?? "");
         if (command === "rm") files.delete(args[1] ?? "");
         return { code: 0, stdout: "", stderr: "" };
       },

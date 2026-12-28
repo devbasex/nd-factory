@@ -9,13 +9,13 @@ import type { SendFailure, Step } from "../link.ts";
 const NOT_OFFERED = 404;
 
 /** セッションの中の `nd-browser` の頼み（つなぐ・直前に切れた理由を読む。detail/nd-browser.md）。1 件ずつ API へ送り、結果をコンテナへ書き戻す */
-export function createArea({ base: { log, signal }, link: { exchange, finish }, sessions }: RunContext): RunArea {
+export function createArea({ base: { log }, link: { exchange, finish }, sessions }: RunContext): RunArea {
   const asks = createWithdrawableQueue<BrowserConnectionAsk>();
 
   /** 結果をコンテナへ書き戻す。目的とオリジンは記録に書かない */
   const settle = async (item: BrowserConnectionAsk, outcome: BrowserConnectionOutcome): Promise<void> => {
     const place = (await sessions.places()).find((p) => p.container_id === item.session_id);
-    if (place !== undefined) await writeBrowserConnectionOutcome(place, item.request_id, outcome, signal);
+    if (place !== undefined) await writeBrowserConnectionOutcome(sessions.jobs, place.container_id, item.request_id, outcome);
     asks.settle(item);
     log("browser_connection_asked", { session_id: item.session_id, result: outcome.result });
   };

@@ -10,6 +10,7 @@ import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/lo
 import { MeScreen } from "../src/screens/me.tsx";
 import { AuthSetupPanel, useAuthSetup } from "../src/screens/me-ndf-auth-setup.tsx";
 import { buttonNamed, click, NOW, render, typeInto, unmountAll, until } from "./support/render.tsx";
+import { SetupContext } from "../src/screens/setup/setup-feed.ts";
 import { settle } from "./support/screen-io.ts";
 
 // R14 の「NDF の認証」の項目と、足りない認証の続けて許可（#895。account-auth.md の「実装で落ちるべきテスト」）。
@@ -113,22 +114,25 @@ const feedOf = (states: Record<string, string>): SessionFeed => ({
   machines: Object.entries(states).map(([machine_id, state]) => ({ machine_id, name: machine_id === HOME ? "自宅" : machine_id === WORK ? "会社" : "予備", state })) as unknown as SessionFeed["machines"],
 });
 
-type Options = { at?: string; online?: boolean; states?: Record<string, string> };
+type Options = { at?: string; online?: boolean; states?: Record<string, string>; inSetup?: boolean };
 type Server = ReturnType<typeof serverOf>;
 
 function Panel({ client, io }: { client: RouteClient<"R14">; io: ScreenIo }) {
-  const { search } = useLocation();
+  const { pathname, search } = useLocation();
   return (
     <>
       <AuthSetupPanel client={client} io={io} setup={useAuthSetup(client, io, 5)} />
       <output data-part="location">{search}</output>
+      <output data-part="path">{pathname}</output>
     </>
   );
 }
-function panel(server: Server, { at = "/me?item=auth", online = true, states = { [HOME]: "online", [WORK]: "online" } }: Options = {}) {
+function panel(server: Server, { at = "/me?item=auth", online = true, states = { [HOME]: "online", [WORK]: "online" }, inSetup = false }: Options = {}) {
   return render(
     <SessionFeedContext value={feedOf(states)}>
-      <Panel client={server.client as unknown as RouteClient<"R14">} io={ioOf(online)} />
+      <SetupContext value={{ progress: null, active: inSetup, reload: () => {}, installations: [], auths: new Map(), passHome: () => {} }}>
+        <Panel client={server.client as unknown as RouteClient<"R14">} io={ioOf(online)} />
+      </SetupContext>
     </SessionFeedContext>,
     createI18n("ja", "UTC", () => NOW),
     at,
@@ -312,6 +316,57 @@ describe("続けて許可", () => {
     const host = panel(server, { states: { [HOME]: "online", [WORK]: "offline" } });
     await until(() => expect(buttonNamed(line(host, WORK)!, "5 件を続けて許可")?.disabled).toBe(true));
     expect(line(host, WORK)!.textContent).toContain("このPCは接続されていません");
+  });
+
+  it("続けて許可の中でも、PC がつながっていなければ理由を出し、始められない", async () => {
+    const host = panel(serverOf({ [HOME]: { statuses: ALL }, [WORK]: {} }), { at: WIZARD, states: { [HOME]: "online", [WORK]: "offline" } });
+    await until(() => expect(buttonNamed(wizard(host)!, "5 件を続けて許可")?.disabled).toBe(true));
+    expect(wizard(host)!.textContent).toContain("このPCは接続されていません");
+  });
+
+  it("始めている間は接続中と出し、ほかの操作を押せない", async () => {
+    const host = panel(serverOf({ [HOME]: { statuses: ALL }, [WORK]: { statuses: ALL.slice(0, 4) } }), { at: WIZARD });
+    await until(() => expect(buttonNamed(wizard(host)!, "1 件を続けて許可")).toBeDefined());
+    expect(buttonNamed(wizard(host)!, "このPCでは使わない")!.disabled).toBe(false);
+    click(buttonNamed(wizard(host)!, "1 件を続けて許可"));
+    expect(wizard(host)!.textContent).toContain("PC に接続しています");
+    expect(buttonNamed(wizard(host)!, "このPCでは使わない")!.disabled).toBe(true);
+    await until(() => expect(code(host)).toBe("CODE-aul_1"));
+    expect(wizard(host)!.textContent).not.toContain("PC に接続しています");
+  });
+
+  it("足りない認証の一覧に、飛ばした・再ログインの別を添え、今の認証に印を付ける", async () => {
+    const server = serverOf({ [HOME]: { statuses: ALL }, [WORK]: { statuses: [...ALL.slice(0, 3), status("kiro", null, "relogin")], logins: [login("aul_before", "codex", null, { state: "failed", problem: "expired" })] } });
+    const host = panel(server, { at: WIZARD });
+    const rows = () => [...wizard(host)!.querySelectorAll("ol li")].map((li) => [li.firstChild!.textContent, li.getAttribute("aria-current")]);
+    await until(() => expect(buttonNamed(wizard(host)!, "飛ばす")).toBeDefined());
+    expect(rows()).toEqual([["Codex", "step"], ["Kiro（再ログイン）", null]]);
+    click(buttonNamed(wizard(host)!, "飛ばす"));
+    await until(() => expect(code(host)).toBe("CODE-aul_1"));
+    expect(rows()).toEqual([["Codex（飛ばした）", null], ["Kiro（再ログイン）", "step"]]);
+  });
+
+  it.each([
+    ["github", null, ["Issue の読み取り", "workflow の権限"]],
+    ["claude", "main", []],
+    ["kiro", null, ["クロスレビュー"]],
+  ])("%s のログインの間は、その認証の使い道を出す", async (kind, name, leads) => {
+    const host = panel(serverOf({ [HOME]: { statuses: ALL }, [WORK]: { logins: [login("aul_before", kind, name)] } }), { at: WIZARD });
+    await until(() => expect(code(host)).toBe("CODE-aul_before"));
+    expect(["Issue の読み取り", "workflow の権限", "Claude セッションと", "クロスレビュー"].filter((lead) => wizard(host)!.textContent!.includes(lead))).toEqual(leads);
+  });
+
+  it.each([
+    ["途中なら、認証がそろうとセットアップへ戻る", true, ["/setup", undefined]],
+    ["途中でなければ、認証がそろってもそのページに残る", false, ["/me", "finished"]],
+  ])("セットアップの%s", async (_title, inSetup, after) => {
+    const server = serverOf({ [WORK]: { statuses: [status("github")], logins: [login("aul_before", "claude", "main")] } });
+    const host = panel(server, { at: WIZARD, states: { [WORK]: "online" }, inSetup });
+    const shown = () => host.querySelector('[data-part="path"]')!.textContent;
+    await until(() => expect(code(host)).toBe("CODE-aul_before"));
+    expect(shown()).toBe("/me");
+    server.settle(WORK);
+    await until(() => expect([shown(), wizard(host)?.getAttribute("data-step")]).toEqual(after));
   });
 });
 

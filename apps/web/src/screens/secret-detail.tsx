@@ -87,42 +87,75 @@ export type DetailProps = {
   deleting: boolean;
 };
 
-/** 詳細。よく使う順に、値・渡すプロジェクト・何に使うか・渡すとき・渡し方・最後の変更と削除 */
-export function SecretDetail({ secret, holder, frame, editable, online, save, field, onOpen, onField, onCancel, kept, onSaved, onDelete, deleting }: DetailProps) {
-  const { t, locale } = useI18n();
+/** 詳細のまとまりが共に使うもの。欄の理由は、欄を閉じて「入力に戻る」で戻しても残るよう、まとまりでなく詳細が持つ */
+type Detail = DetailProps & {
+  errors: FieldErrors;
+  setErrors: (errors: FieldErrors) => void;
+  /** 変えた項目だけを、版を添えて送る */
+  press: (change: Omit<Change<Secret>, "target" | "call"> & { fields: (after: Secret) => Record<string, unknown> }) => void;
+  /** 欄の値を送る形で検査する。外れていれば、欄に理由を出して送らない */
+  valid: (values: Record<string, unknown>, more?: FieldErrors) => boolean;
+  /** 前の理由と結果を消して、欄を開く */
+  open: (field: OpenField) => void;
+};
+
+function useDetail(props: DetailProps): Detail {
+  const { secret, holder, save, onOpen } = props;
   const [errors, setErrors] = useState<FieldErrors>({});
   const target = secret.secret_id;
+  return {
+    ...props,
+    errors,
+    setErrors,
+    press: ({ fields, ...rest }) =>
+      save.press({ ...rest, target, call: (after, base) => ({ op: "secrets.update", values: fields(after), ids: { ...holder, secret_id: target }, check: { version: base.version } }) }),
+    valid: (values, more = {}) => {
+      const found = { ...errorsOf("secrets.update", { ...holder, ...values }).errors, ...more };
+      setErrors(found);
+      return Object.keys(found).length === 0;
+    },
+    open: (next) => {
+      setErrors({});
+      save.clear();
+      onOpen(next);
+    },
+  };
+}
+
+type PartProps = { detail: Detail };
+
+/** 詳細のまとまり 1 つ。見出しと中身の下に、保存の結果と、やめた入力に戻る案内を出す */
+function Part({ detail, name, title, children }: PartProps & { name: string; title: MessageKey; children: ReactNode }) {
+  const { t } = useI18n();
+  const { secret, holder, save, online, kept, field } = detail;
   const Heading = headingOf(holder);
-  const press = (change: Omit<Change<Secret>, "target" | "call"> & { fields: (after: Secret) => Record<string, unknown> }) => {
-    const { fields, ...rest } = change;
-    save.press({ ...rest, target, call: (after, base) => ({ op: "secrets.update", values: fields(after), ids: { ...holder, secret_id: target }, check: { version: base.version } }) });
-  };
-  const open = (next: OpenField) => {
-    setErrors({});
-    save.clear();
-    onOpen(next);
-  };
-  // 欄の値を送る形で検査する。外れていれば、欄に理由を出して送らない
-  const valid = (values: Record<string, unknown>, more: FieldErrors = {}) => {
-    const found = { ...errorsOf("secrets.update", { ...holder, ...values }).errors, ...more };
-    setErrors(found);
-    return Object.keys(found).length === 0;
-  };
-  const part = (name: string, title: MessageKey, body: ReactNode) => (
+  return (
     <section className="nd-secret-part" data-save-part={name} aria-label={t(title)}>
       <Heading>{t(title)}</Heading>
-      {body}
-      <SaveResult save={save} target={target} part={name} online={online} />
+      {children}
+      <SaveResult save={save} target={secret.secret_id} part={name} online={online} />
       {kept !== null && kept.part === name && field === null ? kept.note : null}
     </section>
   );
-  const editButton = (name: OpenField["part"], label: MessageKey, text = "") => (
-    <Button needsConnection={!online} disabled={save.saving(target, name)} data-edit={name} onClick={() => open({ part: name, text, kind: secret.kind })}>
+}
+
+/** 欄を開くボタン。text は、欄に初めから入れておく文 */
+function EditButton({ detail, part, label, text = "" }: PartProps & { part: OpenField["part"]; label: MessageKey; text?: string }) {
+  const { t } = useI18n();
+  const { secret, save, online, open } = detail;
+  return (
+    <Button needsConnection={!online} disabled={save.saving(secret.secret_id, part)} data-edit={part} onClick={() => open({ part, text, kind: secret.kind })}>
       {t(label)}
     </Button>
   );
+}
 
-  const replaceValue = ({ text, kind }: OpenField) => {
+function ValueEdit({ detail, value }: PartProps & { value: OpenField }) {
+  const { t } = useI18n();
+  const { secret, save, online, errors, press, valid, onField, onCancel, onSaved } = detail;
+  const busy = save.saving(secret.secret_id, "value");
+  const replaceValue = () => {
+    const { text, kind } = value;
     const values = { value: text, ...(kind === secret.kind ? {} : { kind }) };
     if (!valid(values, tooLongValue(text))) return;
     press({
@@ -137,42 +170,51 @@ export function SecretDetail({ secret, holder, frame, editable, online, save, fi
       onSaved: () => onSaved("value"),
     });
   };
-  const valueField = (value: OpenField) => {
-    const busy = save.saving(target, "value");
-    return (
-      <SaveField label={secret.has_value ? "screens.secrets.detail.swap" : "screens.secrets.create"} ready={value.text !== ""} busy={busy} online={online} onSave={() => replaceValue(value)} onCancel={onCancel}>
-        <ValueField label={t("fields.secrets_update.value.label")} kind={value.kind} value={value.text} onChange={(text) => onField({ ...value, text })} errorKey={errors["value"]} busy={busy} />
-        <details>
-          <summary>{t("screens.secrets.detail.changeKind")}</summary>
-          <SelectField
-            label={t("fields.secrets_update.kind.label")}
-            value={value.kind}
-            options={(["env", "file"] as const).map((kind) => ({ value: kind, label: t(KIND_KEYS[kind]) }))}
-            onChange={(kind) => onField({ ...value, kind: kind as Secret["kind"] })}
-          />
-          <p className="nd-note">{t(value.kind === "env" ? "screens.secrets.envNote" : "screens.secrets.fileNote")}</p>
-        </details>
-        <p className="nd-note">{secret.has_value ? `${t("screens.secrets.detail.valueEffect")} ${t("screens.secrets.detail.noBack")}` : t("screens.secrets.detail.putEffect")}</p>
-      </SaveField>
-    );
-  };
-  const valueShown = secret.has_value ? (
+  return (
+    <SaveField label={secret.has_value ? "screens.secrets.detail.swap" : "screens.secrets.create"} ready={value.text !== ""} busy={busy} online={online} onSave={replaceValue} onCancel={onCancel}>
+      <ValueField label={t("fields.secrets_update.value.label")} kind={value.kind} value={value.text} onChange={(text) => onField({ ...value, text })} errorKey={errors["value"]} busy={busy} />
+      <details>
+        <summary>{t("screens.secrets.detail.changeKind")}</summary>
+        <SelectField
+          label={t("fields.secrets_update.kind.label")}
+          value={value.kind}
+          options={(["env", "file"] as const).map((kind) => ({ value: kind, label: t(KIND_KEYS[kind]) }))}
+          onChange={(kind) => onField({ ...value, kind: kind as Secret["kind"] })}
+        />
+        <p className="nd-note">{t(value.kind === "env" ? "screens.secrets.envNote" : "screens.secrets.fileNote")}</p>
+      </details>
+      <p className="nd-note">{secret.has_value ? `${t("screens.secrets.detail.valueEffect")} ${t("screens.secrets.detail.noBack")}` : t("screens.secrets.detail.putEffect")}</p>
+    </SaveField>
+  );
+}
+
+function ValueShown({ detail }: PartProps) {
+  const { t } = useI18n();
+  const { secret, editable } = detail;
+  return secret.has_value ? (
     <>
       <p>{t("screens.secrets.detail.registered")}</p>
       <p className="nd-note">
         {t(secret.value_updated_at === null ? "screens.secrets.detail.valueAtUnknown" : "screens.secrets.detail.valueAt")} <TimeText iso={secret.value_updated_at ?? secret.updated_at} mode="absolute" />
       </p>
-      {editable ? editButton("value", "screens.secrets.detail.replace") : null}
+      {editable ? <EditButton detail={detail} part="value" label="screens.secrets.detail.replace" /> : null}
     </>
   ) : (
     <>
       <p>{t("screens.secrets.detail.noValueNote")}</p>
-      {editable ? editButton("value", "screens.secrets.detail.put") : null}
+      {editable ? <EditButton detail={detail} part="value" label="screens.secrets.detail.put" /> : null}
     </>
   );
+}
 
-  // AWS を 2 つの値で登録したものは、開始 URL とリージョンを 1 つずつ直す。送らない方は変わらない
-  const saveSso = (of: "start_url" | "region", typed: string) => {
+type SsoPartProps = PartProps & { of: "start_url" | "region"; title: MessageKey; shown: string; saved: string };
+
+/** AWS を 2 つの値で登録したものの、開始 URL かリージョン。1 つずつ直し、送らない方は変わらない */
+function SsoPart({ detail, of, title, shown, saved }: SsoPartProps) {
+  const { t } = useI18n();
+  const { secret, field, save, editable, online, errors, setErrors, press, onField, onCancel, onSaved } = detail;
+  const busy = save.saving(secret.secret_id, of);
+  const saveSso = (typed: string) => {
     const text = typed.trim();
     const found = ssoErrors({ [of]: text });
     setErrors(found);
@@ -201,26 +243,45 @@ export function SecretDetail({ secret, holder, frame, editable, online, save, fi
       });
     }
   };
-  const ssoPart = (of: "start_url" | "region", title: MessageKey, shown: string, saved: string) => {
-    const busy = save.saving(target, of);
-    const effect = <p className="nd-note">{`${t("screens.secrets.detail.valueEffect")}${of === "start_url" ? ` ${t("screens.secrets.detail.noBack")}` : ""}`}</p>;
-    return part(
-      of,
-      title,
-      field?.part === of ? (
-        <SaveField label="screens.secrets.save" ready={field.text.trim() !== ""} busy={busy} online={online} onSave={() => saveSso(of, field.text)} onCancel={onCancel}>
+  return (
+    <Part detail={detail} name={of} title={title}>
+      {field?.part === of ? (
+        <SaveField label="screens.secrets.save" ready={field.text.trim() !== ""} busy={busy} online={online} onSave={() => saveSso(field.text)} onCancel={onCancel}>
           <SsoField of={of} value={field.text} saved={saved} onChange={(text) => onField({ ...field, text })} errors={errors} busy={busy} />
-          {effect}
+          <p className="nd-note">{`${t("screens.secrets.detail.valueEffect")}${of === "start_url" ? ` ${t("screens.secrets.detail.noBack")}` : ""}`}</p>
         </SaveField>
       ) : (
         <>
           <p>{shown}</p>
-          {editable ? editButton(of, of === "start_url" ? "screens.secrets.sso.editStartUrl" : "screens.secrets.sso.editRegion", saved) : null}
+          {editable ? <EditButton detail={detail} part={of} label={of === "start_url" ? "screens.secrets.sso.editStartUrl" : "screens.secrets.sso.editRegion"} text={saved} /> : null}
         </>
-      ),
-    );
-  };
+      )}
+    </Part>
+  );
+}
 
+/** 値のまとまり。AWS を 2 つの値で登録したものは、開始 URL とリージョンに分ける */
+function ValueParts({ detail }: PartProps) {
+  const { t } = useI18n();
+  const { secret, field } = detail;
+  if (secret.sso_region === null) {
+    return (
+      <Part detail={detail} name="value" title="fields.secrets_create.value.label">
+        {field?.part === "value" ? <ValueEdit detail={detail} value={field} /> : <ValueShown detail={detail} />}
+      </Part>
+    );
+  }
+  return (
+    <>
+      <SsoPart detail={detail} of="start_url" title="screens.secrets.sso.startUrl" shown={t("screens.secrets.detail.registered")} saved="" />
+      <SsoPart detail={detail} of="region" title="screens.secrets.sso.region" shown={secret.sso_region} saved={secret.sso_region} />
+    </>
+  );
+}
+
+function ProjectChoices({ detail }: PartProps) {
+  const { t } = useI18n();
+  const { secret, holder, frame, editable, online, press } = detail;
   const toggleProject = (id: string, on: boolean, origin: HTMLElement) =>
     press({
       part: "projects",
@@ -232,22 +293,23 @@ export function SecretDetail({ secret, holder, frame, editable, online, save, fi
       origin,
     });
   const candidates = [...new Set([...candidatesOf(frame, holder), ...(secret.project_ids ?? [])])];
-  const projects =
-    holder.holder === "project" ? (
-      <p>{t("screens.secrets.detail.thisProject")}</p>
-    ) : (
-      <>
-        {candidates.length === 0 ? <p className="nd-note">{t("screens.secrets.noCandidates")}</p> : null}
-        {candidates.map((id) => (
-          <label key={id}>
-            <input type="checkbox" checked={has(secret, id)} disabled={!editable || !online} onChange={(event) => toggleProject(id, event.target.checked, event.target)} />
-            <span>{projectNameOf(frame, id)}</span>
-          </label>
-        ))}
-        {editable ? <p className="nd-note">{t("screens.secrets.detail.projectsEffect")}</p> : null}
-      </>
-    );
+  return (
+    <>
+      {candidates.length === 0 ? <p className="nd-note">{t("screens.secrets.noCandidates")}</p> : null}
+      {candidates.map((id) => (
+        <label key={id}>
+          <input type="checkbox" checked={has(secret, id)} disabled={!editable || !online} onChange={(event) => toggleProject(id, event.target.checked, event.target)} />
+          <span>{projectNameOf(frame, id)}</span>
+        </label>
+      ))}
+      {editable ? <p className="nd-note">{t("screens.secrets.detail.projectsEffect")}</p> : null}
+    </>
+  );
+}
 
+function UsePart({ detail }: PartProps) {
+  const { t } = useI18n();
+  const { secret, field, save, online, errors, press, valid, onField, onCancel, onSaved } = detail;
   const saveUse = (text: string, isField: boolean) => {
     const description = text.trim();
     if (!valid({ description })) return;
@@ -262,9 +324,27 @@ export function SecretDetail({ secret, holder, frame, editable, online, save, fi
       ...(isField ? { onSaved: () => onSaved("use") } : {}),
     });
   };
+  return (
+    <Part detail={detail} name="use" title="screens.secrets.detail.use">
+      {field?.part === "use" ? (
+        <SaveField label="screens.secrets.save" ready={field.text.trim() !== ""} busy={save.saving(secret.secret_id, "use")} online={online} onSave={() => saveUse(field.text, true)} onCancel={onCancel}>
+          <TextField label={t("screens.secrets.detail.use")} value={field.text} onChange={(text) => onField({ ...field, text })} errorKey={errors["description"]} saved={secret.description ?? ""} multiline />
+          <p className="nd-note">{t("screens.secrets.detail.useEffect")}</p>
+        </SaveField>
+      ) : (
+        <UseShown detail={detail} onDraft={(draft) => saveUse(draft, false)} />
+      )}
+    </Part>
+  );
+}
+
+function UseShown({ detail, onDraft }: PartProps & { onDraft: (draft: string) => void }) {
+  const { t, locale } = useI18n();
+  const { secret, editable, online } = detail;
   // 名前からツールが分かるものは、用途の文を案として出す
   const draft = secret.description === null ? (registeredTool(secret.tool)?.description[locale] ?? null) : null;
-  const useShown = (
+  const text = secret.description ?? draft;
+  return (
     <>
       {secret.description === null ? <StatusBadge tone="waiting" labelKey="screens.secrets.detail.noUse" /> : <p>{secret.description}</p>}
       {draft === null ? null : <p>{t("screens.secrets.detail.draft", { text: draft })}</p>}
@@ -272,22 +352,20 @@ export function SecretDetail({ secret, holder, frame, editable, online, save, fi
       {editable ? (
         <div className="nd-pane-actions">
           {draft === null ? null : (
-            <Button needsConnection={!online} onClick={() => saveUse(draft, false)}>
+            <Button needsConnection={!online} onClick={() => onDraft(draft)}>
               {t("screens.secrets.detail.saveDraft")}
             </Button>
           )}
-          {editButton("use", secret.description === null && draft === null ? "screens.secrets.detail.writeUse" : "screens.secrets.detail.editUse", secret.description ?? draft ?? "")}
+          <EditButton detail={detail} part="use" label={text === null ? "screens.secrets.detail.writeUse" : "screens.secrets.detail.editUse"} text={text ?? ""} />
         </div>
       ) : null}
     </>
   );
-  const useField = (use: OpenField) => (
-    <SaveField label="screens.secrets.save" ready={use.text.trim() !== ""} busy={save.saving(target, "use")} online={online} onSave={() => saveUse(use.text, true)} onCancel={onCancel}>
-      <TextField label={t("screens.secrets.detail.use")} value={use.text} onChange={(text) => onField({ ...use, text })} errorKey={errors["description"]} saved={secret.description ?? ""} multiline />
-      <p className="nd-note">{t("screens.secrets.detail.useEffect")}</p>
-    </SaveField>
-  );
+}
 
+function WhenPart({ detail }: PartProps) {
+  const { t } = useI18n();
+  const { secret, editable, online, press } = detail;
   const toggleAlways = (on: boolean, origin: HTMLElement) =>
     press({
       part: "when",
@@ -298,39 +376,35 @@ export function SecretDetail({ secret, holder, frame, editable, online, save, fi
       undo: { done: on ? "screens.secrets.detail.undoneWide" : "screens.secrets.detail.undone" },
       origin,
     });
+  return (
+    <Part detail={detail} name="when" title="screens.secrets.detail.when">
+      <label>
+        <input type="checkbox" checked={secret.delivery === "always"} disabled={!editable || !online} onChange={(event) => toggleAlways(event.target.checked, event.target)} />
+        <span>{t(DELIVERY_KEYS.always)}</span>
+      </label>
+      {editable ? <p className="nd-note">{t("screens.secrets.detail.whenEffect")}</p> : null}
+    </Part>
+  );
+}
 
+/** 詳細。よく使う順に、値・渡すプロジェクト・何に使うか・渡すとき・渡し方・最後の変更と削除 */
+export function SecretDetail(props: DetailProps) {
+  const { t } = useI18n();
+  const detail = useDetail(props);
+  const { secret, holder, editable, online, onDelete, deleting } = props;
   return (
     <div className="nd-secret-detail" data-part="secret-detail">
-      {secret.sso_region === null ? (
-        part("value", "fields.secrets_create.value.label", field?.part === "value" ? valueField(field) : valueShown)
-      ) : (
-        <>
-          {ssoPart("start_url", "screens.secrets.sso.startUrl", t("screens.secrets.detail.registered"), "")}
-          {ssoPart("region", "screens.secrets.sso.region", secret.sso_region, secret.sso_region)}
-        </>
-      )}
-      {part("projects", "screens.secrets.detail.passedTo", projects)}
-      {part("use", "screens.secrets.detail.use", field?.part === "use" ? useField(field) : useShown)}
-      {part(
-        "when",
-        "screens.secrets.detail.when",
-        <>
-          <label>
-            <input type="checkbox" checked={secret.delivery === "always"} disabled={!editable || !online} onChange={(event) => toggleAlways(event.target.checked, event.target)} />
-            <span>{t(DELIVERY_KEYS.always)}</span>
-          </label>
-          {editable ? <p className="nd-note">{t("screens.secrets.detail.whenEffect")}</p> : null}
-        </>,
-      )}
-      {part(
-        "how",
-        "screens.secrets.detail.how",
-        <>
-          <p>{t(KIND_KEYS[secret.kind])}</p>
-          {/* 2 つの値で登録したものは、ファイルでだけ渡せる */}
-          {editable && secret.sso_region === null ? <p className="nd-note">{t("screens.secrets.detail.kindNote")}</p> : null}
-        </>,
-      )}
+      <ValueParts detail={detail} />
+      <Part detail={detail} name="projects" title="screens.secrets.detail.passedTo">
+        {holder.holder === "project" ? <p>{t("screens.secrets.detail.thisProject")}</p> : <ProjectChoices detail={detail} />}
+      </Part>
+      <UsePart detail={detail} />
+      <WhenPart detail={detail} />
+      <Part detail={detail} name="how" title="screens.secrets.detail.how">
+        <p>{t(KIND_KEYS[secret.kind])}</p>
+        {/* 2 つの値で登録したものは、ファイルでだけ渡せる */}
+        {editable && secret.sso_region === null ? <p className="nd-note">{t("screens.secrets.detail.kindNote")}</p> : null}
+      </Part>
       <div className="nd-secret-part">
         <p className="nd-note">
           {t("screens.secrets.detail.lastChange")} <TimeText iso={secret.updated_at} mode="absolute" />

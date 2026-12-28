@@ -750,6 +750,63 @@ describe("シークレットの詳細", () => {
     expect(sent("secrets.update")).toEqual([{ ...USER, ...HOLDER_ID, version: 3, project_ids: [PROJECT_A, PROJECT_B] }]);
   });
 
+  it.each([
+    { name: "いつも渡すをオフ", part: "when", row: {}, sent: { delivery: "ask" }, done: "開始時に選んだ回だけ渡すようにしました", back: { delivery: "always" }, wide: false },
+    { name: "いつも渡すをオン", part: "when", row: { delivery: "ask" }, sent: { delivery: "always" }, done: "いつも渡すようにしました", back: { delivery: "ask" }, wide: true },
+    { name: "渡すプロジェクトをオフ", part: "projects", row: {}, sent: { project_ids: [] }, done: "acme-web へ渡さないようにしました", back: { project_ids: [PROJECT_A] }, wide: false },
+  ])("$name にするとすぐ送り、「元に戻す」で前の状態を送る。渡していた間があるときだけ、そのことを書く", async ({ part: name, row, sent: fields, done, back, wide }) => {
+    const { host, sent } = screen(USER, [[secretRow(row)]], { answer: (item: Row) => ({ ok: true, item: secretRow({ ...row, ...("delivery" in item ? { delivery: item["delivery"] } : { project_ids: item["project_ids"] }), version: (item["version"] as number) + 1 }) }) });
+    await openRow(host);
+    click(part(host, name).querySelector("input"));
+    await until(() => expect(part(host, name).textContent).toContain(done));
+    click(exact(host, "元に戻す"));
+    await until(() => expect(part(host, name).textContent).toContain("元に戻しました"));
+    expect(part(host, name).textContent!.includes("この間に開始したセッション")).toBe(wide);
+    expect(sent("secrets.update")).toEqual([{ ...USER, ...HOLDER_ID, version: 3, ...fields }, { ...USER, ...HOLDER_ID, version: 4, ...back }]);
+  });
+
+  it("書いた用途は「直す」から前の文を直し、保存すると欄が消えて「元に戻す」を出す", async () => {
+    const { host, sent } = screen(TEAM, [[secretRow({ description: "前の用途" })]], { answer: (item: Row) => ({ ok: true, item: secretRow({ description: item["description"], version: 4 }) }) });
+    await openRow(host);
+    click(part(host, "use").querySelector('[data-edit="use"]'));
+    const input = () => part(host, "use").querySelector("textarea");
+    expect(input()!.value).toBe("前の用途");
+    typeInto(input(), " ");
+    expect(exact(host, "保存")!.disabled).toBe(true);
+    typeInto(input(), " 次の用途 ");
+    click(exact(host, "保存"));
+    await until(() => expect(part(host, "use").textContent).toContain("用途を保存しました"));
+    expect(input()).toBeNull();
+    expect(exact(host, "元に戻す")).toBeDefined();
+    expect(sent("secrets.update")).toEqual([{ ...TEAM, ...HOLDER_ID, version: 3, description: "次の用途" }]);
+  });
+
+  it("大きすぎる値は送らずに理由を出す。理由は「入力に戻る」では残り、開き直すと消える", async () => {
+    const { host, sent } = screen(TEAM, [[secretRow()]]);
+    await openRow(host);
+    const invalid = () => field(host, "新しい値")!.getAttribute("aria-invalid");
+    click(exact(host, "値を入れ替える"));
+    typeInto(field(host, "新しい値"), "a".repeat(32_769));
+    click(exact(host, "入れ替える"));
+    expect(invalid()).toBe("true");
+    click(exact(host, "キャンセル"));
+    click(exact(host, "入力に戻る"));
+    expect(invalid()).toBe("true");
+    click(exact(host, "キャンセル"));
+    click(exact(host, "値を入れ替える"));
+    expect(invalid()).not.toBe("true");
+    expect(sent("secrets.update")).toEqual([]);
+  });
+
+  it("渡し方の変え方は、値を入れ替えられる人と形のときだけ書く", async () => {
+    const shown = async (over: Row, editable: boolean) => {
+      const { host } = screen(TEAM, [[secretRow(over)]], { editable });
+      await openRow(host);
+      return part(host, "how").textContent!.includes("渡し方は、値と一緒に");
+    };
+    expect([await shown({}, true), await shown({}, false), await shown({ kind: "file", tool: "aws_sso", sso_region: "us-east-1" }, true)]).toEqual([true, false, false]);
+  });
+
   it("用途が無くツールが分かれば案を出し、1 回で保存できる。英語では英語の文を出す", async () => {
     const { host, sent } = screen(TEAM, [[secretRow({ name: "OPENAI_API_KEY", tool: "openai" })]]);
     await openRow(host, "OPENAI_API_KEY");

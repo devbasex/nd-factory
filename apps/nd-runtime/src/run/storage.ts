@@ -208,7 +208,7 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
       heard: (response) => resumes.settled(response.resumes_settled ?? []),
       // ストレージの片付けの依頼への返し（`nd-storage`）は、ここで受けて結果を書き戻す
       readRequests: async (reading, place) => {
-        for (const answer of storageAnswersOf(reading)) await writeStorageOutcome(place, answer.request_id, await storageAsks.receive(place.container_id, answer), signal);
+        for (const answer of storageAnswersOf(reading)) await writeStorageOutcome(sessions.jobs, place.container_id, answer.request_id, await storageAsks.receive(place.container_id, answer));
         return false;
       },
     } satisfies RunArea as RunArea,

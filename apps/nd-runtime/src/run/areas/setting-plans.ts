@@ -6,7 +6,7 @@ import type { RunContext } from "../context.ts";
 import type { Step } from "../link.ts";
 
 /** ミッションのセッションの中の `nd-settings` の依頼（docs/nd-factory/detail/api.md の「設定の案」）。オーガナイザーの返しと同じ間隔で見に行く */
-export function createArea({ base: { log, signal }, link: { exchange, finish }, sessions }: RunContext): RunArea {
+export function createArea({ base: { log }, link: { exchange, finish }, sessions }: RunContext): RunArea {
   const plans = createRelayQueue<PlacedSettingPlan>();
 
   /** 依頼を 1 件送り、結果をコンテナへ書き戻す。拒まれた要求は、送れなかったとしてコマンドへ返す。ログには変更の種類と結果だけを残す */
@@ -17,7 +17,7 @@ export function createArea({ base: { log, signal }, link: { exchange, finish }, 
     const result: SettingPlanResult | null = data !== null ? data.result : failed.kind === "rejected" ? { result: "failed", text: `サーバーが受けませんでした（${failed.status}）` } : null;
     if (result !== null) {
       const place = (await sessions.places()).find((p) => p.container_id === item.container_id);
-      if (place !== undefined) await writeSettingPlanResult(place, item.request_id, result, signal);
+      if (place !== undefined) await writeSettingPlanResult(sessions.jobs, place.container_id, item.request_id, result);
       plans.settle(item);
       log("settings_planned", { kinds: item.changes.map((change) => change.kind), result: result.result });
     }

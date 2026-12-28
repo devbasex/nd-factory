@@ -5,11 +5,10 @@ import { INPUT_ANSWER_MAX, parseShortSessionId, shortSessionId } from "@nd-facto
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
-import { createRelayQueue, type RelayReading, relayRequestsOf, relayAndWait, type RelayWait, writeRelayResult } from "./approval-triages.ts";
+import { createRelayQueue, type RelayReading, type RelayResultJobs, relayRequestsOf, relayAndWait, type RelayWait } from "./approval-triages.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
-import type { SessionPlace } from "./session-approvals.ts";
 
 // 別のセッションへ指示を送る（docs/nd-factory/detail/session-messages.md）。セッションの中の `nd-session-message` が、nd-approvals の返しと同じく
 // 共有の場所（`/nd-relay/<コンテナ>/session-messages/`）へ依頼を書き、nd ランタイムが API へ送って結果を書き戻す。
@@ -96,8 +95,8 @@ export function sessionMessagesOf(reading: RelayReading): SessionMessageRequest[
 }
 
 /** 結果をコンテナの中へ書き戻す。書けなければ偽 */
-export async function writeSessionMessageOutcome(place: SessionPlace, requestId: string, outcome: SessionMessageOutcome, signal?: AbortSignal): Promise<boolean> {
-  return await writeRelayResult(place, MESSAGES_DIR, requestId, outcome, signal);
+export async function writeSessionMessageOutcome(jobs: RelayResultJobs, sessionId: string, requestId: string, outcome: SessionMessageOutcome): Promise<boolean> {
+  return await jobs.write_relay_result({ session_id: sessionId, dir: MESSAGES_DIR, request_id: requestId, outcome });
 }
 
 /** API の結果を、コンテナへ書く結果にする。入力の ID は渡さない */

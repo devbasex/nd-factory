@@ -3,11 +3,10 @@ import { type FeatureUsageReport, featureUsageReport } from "@nd-factory/contrac
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
-import { type RelayReading, relayAndWait, relayRequestsOf, type RelayWait, writeRelayResult } from "./approval-triages.ts";
+import { type RelayReading, type RelayResultJobs, relayAndWait, relayRequestsOf, type RelayWait } from "./approval-triages.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
-import type { SessionPlace } from "./session-approvals.ts";
 import { writeFileAtomic } from "./state.ts";
 
 // 機能の使われ方をセッションの中で読む（docs/nd-factory/feature-usage.md の「セッションの中で読む」）。セッションの中の `nd-feature-usage` が、
@@ -21,7 +20,7 @@ const requestFile = z.strictObject({ request_id: z.uuid() });
 /** コンテナの中の、まだ結果の無い頼み 1 件。session_id は、頼みを読んだコンテナから決める */
 export type FeatureUsageAsk = z.infer<typeof requestFile> & { readonly session_id: string };
 
-// 結果の中の 1 日の数は [日, 回数, 人の数] に詰める。結果はコマンドの引数 1 つでコンテナへ渡すので（writeRelayFile）、Linux の引数 1 つの上限（128 KiB）に収める
+// 結果の中の 1 日の数は [日, 回数, 人の数] に詰める。項目の名前を日ごとにくり返さず、共有の場所に置く結果を小さく保つ
 const dayShape = featureUsageReport.shape.features.element.shape.days.element.shape;
 const packedReport = featureUsageReport.extend({
   features: z.array(featureUsageReport.shape.features.element.extend({ days: z.array(z.tuple([dayShape.day, dayShape.uses, dayShape.people])) })),
@@ -123,6 +122,6 @@ export function readOutcomeOf({ counted_days, judged_days, low_below, features }
 }
 
 /** 結果をコンテナの中へ書き戻す。書けなければ偽 */
-export async function writeFeatureUsageOutcome(place: SessionPlace, requestId: string, outcome: FeatureUsageOutcome, signal?: AbortSignal): Promise<boolean> {
-  return await writeRelayResult(place, USAGE_DIR, requestId, outcome, signal);
+export async function writeFeatureUsageOutcome(jobs: RelayResultJobs, sessionId: string, requestId: string, outcome: FeatureUsageOutcome): Promise<boolean> {
+  return await jobs.write_relay_result({ session_id: sessionId, dir: USAGE_DIR, request_id: requestId, outcome });
 }

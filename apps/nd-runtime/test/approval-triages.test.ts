@@ -246,11 +246,11 @@ describe("捌きの控え（#1447）", () => {
 describe("nd ランタイムが返しを受け渡す", () => {
   /** コンテナの中の偽のコマンド。sh の打ち方を残し、決めた出力を返す */
   function placeWith(stdout: string, ndf: CommandRunner = async () => ({ code: 0, stdout: "{}", stderr: "" })) {
-    const calls: { command: string; args: readonly string[] }[] = [];
+    const calls: { command: string; args: readonly string[]; input: string | undefined }[] = [];
     const place: SessionPlace = {
       container_id: SESSION as SessionPlace["container_id"],
-      run: (command) => async (args) => {
-        calls.push({ command, args });
+      run: (command) => async (args, opts) => {
+        calls.push({ command, args, input: opts?.input });
         return command === "ndf" ? await ndf(args) : { code: 0, stdout, stderr: "" };
       },
     };
@@ -338,7 +338,8 @@ describe("nd ランタイムが返しを受け渡す", () => {
   it("結果は、コンテナの中の同じ場所へ書き戻す", async () => {
     const { place, calls } = placeWith("");
     expect(await writeTriageOutcome(place, REQUEST_ID, { result: "recorded" })).toBe(true);
-    expect(calls[0]?.args.slice(-2)).toEqual([`/nd-relay/${SESSION}/triages/${REQUEST_ID}.result`, '{"result":"recorded"}']);
+    expect(calls[0]?.args).toContain(`/nd-relay/${SESSION}/triages/${REQUEST_ID}.result`);
+    expect(calls[0]?.input).toBe('{"result":"recorded"}');
   });
 });
 
