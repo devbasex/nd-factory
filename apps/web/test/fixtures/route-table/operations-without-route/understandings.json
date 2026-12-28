@@ -1,0 +1,8 @@
+{
+  "reason": "理解の記録の操作だけを先に作った（#1710）。呼ぶ学ぶ支援のカードは #3279 が作るので、作るまでの間だけ、ここに挙げる",
+  "operations": [
+    "understandings.list",
+    "understandings.advance",
+    "understandings.revert"
+  ]
+}

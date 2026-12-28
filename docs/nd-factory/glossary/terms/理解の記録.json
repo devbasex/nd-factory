@@ -1,0 +1,7 @@
+{
+  "term": "理解の記録",
+  "identifier": "understanding",
+  "context": "platform",
+  "meaning": "学ぶ支援の 5 つの観点ごとに、本人の段（まだ話していない・一緒に考えた・自分で説明できた）が変わるたびに追記する記録。観点・段・時刻・きっかけの Issue だけを持ち、今の段は最新の行から引く。本人だけに見せ、会話の文・点数・回数・時間は残さず、退会で消える",
+  "source": "docs/nd-factory/beginner-mode.md"
+}
