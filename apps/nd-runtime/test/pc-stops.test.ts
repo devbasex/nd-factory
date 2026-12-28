@@ -16,7 +16,8 @@ const STOPPED_C = "ses_00000000-0000-7000-8000-00000000000c";
 /** 利用者が自分で作ったコンテナ。nd-factory のラベルが無い */
 const USER_CONTAINER = "my-postgres";
 
-type Container = { labels: Record<string, string>; running: boolean };
+/** paused は、一時停止で凍っているか。本物と同じく、`running` は真のままにする */
+type Container = { labels: Record<string, string>; running: boolean; paused?: boolean };
 
 /** 偽の Docker。`gitBusy` は、コンテナの中で `pgrep -x git` が「ある」を返す残りの回数 */
 function fakeDocker(gitBusy: Record<string, number> = {}) {
@@ -33,6 +34,8 @@ function fakeDocker(gitBusy: Record<string, number> = {}) {
   ]);
   const calls: string[][] = [];
   let available = true;
+  /** `docker unpause` が失敗するコンテナ */
+  const unpausable = new Set<string>();
   const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
   const runner: CommandRunner = async (args) => {
     calls.push([...args]);
@@ -45,11 +48,17 @@ function fakeDocker(gitBusy: Record<string, number> = {}) {
       });
       const found = [...containers.entries()].filter(([, c]) => c.running && wanted.every(({ key, value }) => c.labels[key] === value));
       if (args.includes("{{.Names}}")) return ok(found.map(([name]) => name).join("\n"));
-      return ok(found.map(([, c]) => `${c.labels["dev.nd-factory.session"]} ${c.labels["dev.nd-factory.repository"]}`).join("\n"));
+      return ok(found.map(([, c]) => `${c.labels["dev.nd-factory.session"]} ${c.labels["dev.nd-factory.repository"]} ${c.paused === true ? "paused" : "running"}`).join("\n"));
     }
     if (first === "container" && second === "inspect") {
       const c = containers.get(args.at(-1) ?? "");
-      return c === undefined ? { code: 1, stdout: "", stderr: "Error: No such container" } : ok(String(c.running));
+      return c === undefined ? { code: 1, stdout: "", stderr: "Error: No such container" } : ok(args.includes("{{.State.Running}} {{.State.Paused}}") ? `${c.running} ${c.paused === true}` : String(c.running));
+    }
+    if (first === "exec" && containers.get(second)?.paused === true) return { code: 1, stdout: "", stderr: "Container is paused" };
+    if (first === "pause" || first === "unpause") {
+      const c = containers.get(second);
+      if (c === undefined || unpausable.has(second)) return { code: 1, stdout: "", stderr: "Error" };
+      c.paused = first === "pause";
     }
     if (first === "exec" && args.includes("pgrep")) {
       const left = gitBusy[second] ?? 0;
@@ -67,6 +76,7 @@ function fakeDocker(gitBusy: Record<string, number> = {}) {
     runner,
     calls,
     containers,
+    unpausable,
     unplug: () => {
       available = false;
     },
@@ -226,6 +236,70 @@ describe("この PC を休ませる（stop）", () => {
     await stopMachine(depsOf(docker), { force: false });
 
     expect((await readStopMark(dir))?.sessions.sort()).toEqual([RUNNING_A, RUNNING_B]);
+  });
+});
+
+describe("一時停止中のセッションがあるときに休ませる（#3006）", () => {
+  const CONTAINER = `nd-${RUNNING_A}`;
+  const SIDECAR = `${CONTAINER}-docker`;
+  /** A を、サイドカーとともに凍らせる */
+  const pausedDocker = ({ sidecar = true } = {}): FakeDocker => {
+    const docker = fakeDocker();
+    docker.containers.get(CONTAINER)!.paused = true;
+    if (sidecar) docker.containers.set(SIDECAR, { labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.session": RUNNING_A, "dev.nd-factory.role": "docker" }, running: true, paused: true });
+    return docker;
+  };
+  /** A のコンテナを変えるか、中で打った呼び出し */
+  const steps = (docker: FakeDocker): string[] =>
+    docker.calls.flatMap(([name = "", target = "", ...rest]) => (["pause", "unpause", "stop"].includes(name) && target.startsWith(CONTAINER) ? [`${name} ${target}`] : name === "exec" && target === CONTAINER && rest.includes("stop") ? ["prepare"] : []));
+
+  it("サイドカー、コンテナの順に戻してから支度をして止め、戻すときに起こす対象に入れない", async () => {
+    const docker = pausedDocker();
+    await writeRunning(dir, [RUNNING_A]);
+    expect(await stopMachine(depsOf(docker), { force: false })).toBe(0);
+    expect(steps(docker)).toEqual([`unpause ${SIDECAR}`, `unpause ${CONTAINER}`, "prepare", `stop ${SIDECAR}`, `stop ${CONTAINER}`]);
+    expect(runningNames(docker)).toEqual([USER_CONTAINER]);
+    expect(await readStopMark(dir)).toMatchObject({ phase: "stopped", sessions: [RUNNING_B], left: [] });
+  });
+
+  it("サイドカーの無いセッションでは、コンテナだけを戻して止める", async () => {
+    const docker = pausedDocker({ sidecar: false });
+    expect(await stopMachine(depsOf(docker), { force: true })).toBe(0);
+    expect(steps(docker).filter((step) => step.startsWith("unpause"))).toEqual([`unpause ${CONTAINER}`]);
+    expect(runningNames(docker)).toEqual([USER_CONTAINER]);
+  });
+
+  it("予備タンクを確かめる前なら、今すぐ止めるでも戻さず、一時停止のまま残して、止まらなかったと知らせる。ほかのセッションは止める", async () => {
+    const docker = pausedDocker();
+    const deps = depsOf(docker, { reserveReady: async () => false });
+    expect(await stopMachine(deps, { force: true })).toBe(1);
+    expect(steps(docker)).toEqual([]);
+    expect(docker.containers.get(CONTAINER)).toMatchObject({ running: true, paused: true });
+    expect(docker.containers.get(`nd-${RUNNING_B}`)?.running).toBe(false);
+    expect(await readStopMark(dir)).toMatchObject({ sessions: [RUNNING_B], left: [CONTAINER, SIDECAR] });
+    expect(deps.lines).toContain(`${CONTAINER}: 一時停止から戻せなかったため、一時停止のまま残しました`);
+    expect(deps.lines.at(-1)).toContain("止まらなかったコンテナがあります");
+  });
+
+  it("コンテナだけを戻せなければ、先に戻したサイドカーを凍らせ直して残す", async () => {
+    const docker = pausedDocker();
+    docker.unpausable.add(CONTAINER);
+    expect(await stopMachine(depsOf(docker), { force: false })).toBe(1);
+    expect(steps(docker)).toEqual([`unpause ${SIDECAR}`, `unpause ${CONTAINER}`, `pause ${SIDECAR}`]);
+    expect(docker.containers.get(SIDECAR)?.paused).toBe(true);
+  });
+
+  it("戻した後に止める途中で終わり、打ち直しても、起こす対象に入れない", async () => {
+    const docker = pausedDocker();
+    const aborting = new AbortController();
+    const cut: CommandRunner = async (args, opts) => {
+      if (args[0] === "exec" && args[1] === CONTAINER) aborting.abort();
+      return await docker.runner(args, opts);
+    };
+    expect(await stopMachine(depsOf(docker, { docker: cut, signal: aborting.signal }), { force: false })).toBe(1);
+    expect(docker.containers.get(CONTAINER)).toMatchObject({ running: true, paused: false });
+    expect(await stopMachine(depsOf(docker), { force: true })).toBe(0);
+    expect((await readStopMark(dir))?.sessions).toEqual([RUNNING_B]);
   });
 });
 

@@ -77,7 +77,8 @@ export function createArea({ base: { dir, io, log, now, signal, status, waker },
     const argsOf = await sessionContainers.settingsArgs();
     const files = await readPcSettings(io.env, io.home);
     const containers = await settingsContainers();
-    settingsDelivery.retain(containers.map(({ place }) => place));
+    // 一時停止中のセッションには渡さず、渡したものの印を残す
+    settingsDelivery.retain([...containers.map(({ place }) => place), ...(await sessions.pausedIds())]);
     for (const { place, receive } of containers) await settingsDelivery.sync(place, receive, files);
     return [
       ...containers.map(({ place, run }) => ({ place, run, stamp: settingsDelivery.stampOf(place), undelivered: settingsDelivery.undeliveredOf(place) })),

@@ -268,7 +268,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
     onSecretsPlaced: (sessionId) => queues.secretsPlaced(sessionId),
   });
   const polls = createPolls(base, { sessions, approvals: () => approvals, queues: () => queues, areas: () => areas });
-  const notices = createNotices(base, { collector, readings, dev, jobs: sessions.jobs, placeApprovals: () => approvals.waiting() });
+  const notices = createNotices(base, { collector, readings, dev, jobs: sessions.jobs, isPaused: sessions.manager.isPaused, placeApprovals: () => approvals.waiting() });
   const ids = createClock();
   const storage = createStorage(base, {
     rawDocker: rawSessionDocker,

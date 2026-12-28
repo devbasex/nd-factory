@@ -6,7 +6,7 @@ import type { ContainerFiles } from "./container-files.ts";
 // プロジェクトの設定の写し（docs/nd-factory/detail/session-claude.md の「プロジェクトの設定の写し」）
 
 /** プロジェクトの設定の写し */
-export function createPlacedProjects(deps: ManagerDeps, { run }: SessionHost, { follow }: InstructionQueue, { placeFile }: ContainerFiles) {
+export function createPlacedProjects(deps: ManagerDeps, { run, isPaused, patrolFailed }: SessionHost, { follow }: InstructionQueue, { placeFile }: ContainerFiles) {
   const { machineId, signal } = deps;
   /** 最後に受け取った、セッションごとのプロジェクトの設定の写し（JSON） */
   const receivedProjects = new Map<string, string>();
@@ -20,12 +20,15 @@ export function createPlacedProjects(deps: ManagerDeps, { run }: SessionHost, { 
     if (placed?.code !== 0) {
       // 待つ間に新しい写しを置き始めていれば、その結果に任せる
       if (placedProjects.get(sessionId) === text) placedProjects.delete(sessionId);
-      if (signal?.aborted !== true) deps.onProblem("session_project_not_placed", { session_id: sessionId, ...exitCodeOf(placed) });
+      await patrolFailed(sessionId, "session_project_not_placed", placed);
       return false;
     }
     if (!sync || text === "") return true;
     const synced = await run(["exec", sessionNames(sessionId, machineId).container, ...SCRIPT, "project"], LONG_MS).catch(() => null);
-    if (synced?.code !== 0 && signal?.aborted !== true) deps.onProblem("session_project_not_synced", { session_id: sessionId, ...exitCodeOf(synced) });
+    if (synced?.code === 0 || signal?.aborted === true) return true;
+    if (!(await isPaused(sessionId))) deps.onProblem("session_project_not_synced", { session_id: sessionId, ...exitCodeOf(synced) });
+    // 途中で一時停止した。戻した後に、置くところから試し直す
+    else if (placedProjects.get(sessionId) === text) placedProjects.delete(sessionId);
     return true;
   };
 
@@ -43,6 +46,7 @@ export function createPlacedProjects(deps: ManagerDeps, { run }: SessionHost, { 
     receivedProjects.clear();
     for (const { session_id, project } of projects) receivedProjects.set(session_id, JSON.stringify(project));
     for (const { session_id, state } of sessions) {
+      if (state === "paused") continue;
       const text = receivedProjects.get(session_id) ?? "";
       if (state !== "running") placedProjects.delete(session_id);
       else if (placedProjects.get(session_id) !== text) {

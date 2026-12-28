@@ -32,6 +32,9 @@ const statusOf = (args: readonly string[]): StatusName | null => {
 
 let dir: string;
 let mark: string;
+/** セッションの一時停止の様子。`listed` は一覧での状態、`frozen` は打つ直前の確かめで凍っているか */
+let session: { listed: "running" | "paused"; frozen: boolean };
+let logged: string[];
 let runs: object[];
 let version: number;
 /** 打った主リポジトリの `--status` */
@@ -75,15 +78,17 @@ const inside = async (args: readonly string[]): Promise<CommandResult> => {
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "nd-runtime-statuses-"));
   [mark, runs, version, statuses, broken, holdQueue, holdStatus] = ["1 1", [waitingRun(12)], NDF_SUPERVISOR_STATUS_VERSIONS[0]!, [], new Set(), null, null];
+  [session, logged] = [{ listed: "running", frozen: false }, []];
   [paused, wakes, ended] = [{ paused: false }, 0, { approvals: 0, queues: 0 }];
   const mask = maskOf([SECRET]);
   jobs = localJobs((_id, command) => async (args) => await inside([command, ...args]), mask);
-  const base = { dir, log: () => undefined, now: () => START, signal: undefined, status: paused, waker: { wake: () => (wakes += 1) } } as unknown as RunBase;
+  const base = { dir, log: (event: string) => void logged.push(event), now: () => START, signal: undefined, status: paused, waker: { wake: () => (wakes += 1) } } as unknown as RunBase;
   const sessions = {
     jobs,
-    places: async () => [{ container_id: SES, run: () => async () => FAILED }],
+    places: async () => (session.listed === "running" ? [{ container_id: SES, run: () => async () => FAILED }] : []),
+    pausedIds: async () => new Set(session.listed === "paused" || session.frozen ? [SES] : []),
     isRunning: async () => true,
-    manager: { state: async () => ({ sessions: [{ session_id: SES, state: "running" }] }), maskOf: async () => mask, checkSidecars: async () => undefined },
+    manager: { state: async () => ({ sessions: [{ session_id: SES, state: session.listed }] }), isPaused: async () => session.frozen, maskOf: async () => mask, checkSidecars: async () => undefined },
   };
   approvals = createApprovals(base, { link: {}, sessions, askersOf: () => [], readSoon: () => undefined, onTouched: () => undefined } as unknown as ApprovalsDeps);
   queues = createQueues(base, { docker: async () => FAILED, sessions, notices: { reported: () => [] }, storage: { stage: () => null }, readSoon: () => undefined } as unknown as QueuesDeps);
@@ -247,5 +252,38 @@ describe("承認とキューのそれぞれの扱い", () => {
     expect(waitingIssues()).toEqual([[12]]);
     expect(statuses.toSorted()).toEqual(["run", "supervisor"]);
     expect(ended.queues).toBe(0);
+  });
+});
+
+describe("セッションの一時停止（#3006）", () => {
+  it("一時停止の間は打たず、承認もキューも最後に読めた値を残す。戻すと今の値を読む", async () => {
+    await round(0);
+    const queue = sentQueue();
+    [session, runs] = [{ listed: "paused", frozen: true }, [waitingRun(13)]];
+    statuses.length = 0;
+    await round(60_000);
+    expect(statuses).toEqual([]);
+    expect(waitingIssues()).toEqual([[12]]);
+    expect(sentQueue()).toEqual(queue);
+    expect(queues.issueFacts.has(SES)).toBe(true);
+
+    session = { listed: "running", frozen: false };
+    await round(120_000);
+    expect(waitingIssues()).toEqual([[13]]);
+    expect(sentQueue()?.runs.map(({ issue }) => issue)).toEqual([13]);
+  });
+
+  it("読み取りの途中で凍っても、最後に読めた値を残し、不具合として知らせない。凍っていない失敗は知らせる", async () => {
+    await round(0);
+    const queue = sentQueue();
+    broken = new Set(["run", "supervisor"]);
+    const { read_queue } = jobs;
+    Object.assign(jobs, { read_queue: async (...args: Parameters<typeof read_queue>) => ({ ...(await read_queue(...args)), problems: ["command"] }) });
+    session.frozen = true;
+    await round(60_000);
+    expect([waitingIssues(), sentQueue(), logged]).toEqual([[[12]], queue, []]);
+    session.frozen = false;
+    await round(120_000);
+    expect(logged).toContain("session_queue_not_read");
   });
 });

@@ -200,14 +200,14 @@ describe("collectOnce・ensureCollectorBundle", () => {
 });
 
 describe("dockerContainerStates", () => {
-  it("ID ごとに running と、それ以外をまとめた stopped を返す", async () => {
+  it("ID ごとに running と paused と、それ以外をまとめた stopped を返す", async () => {
     const fake = fakeDocker(root, { ps: ["a1 running", "b2 exited", "c3 created", "d4 paused"] });
     const states = await dockerContainerStates(ctxOf(fake));
     expect([...(states ?? new Map())]).toEqual([
       ["a1", "running"],
       ["b2", "stopped"],
       ["c3", "stopped"],
-      ["d4", "stopped"],
+      ["d4", "paused"],
     ]);
     expect(fake.calls[0]!.args).toEqual(["ps", "-a", "--no-trunc", "--format", "{{.ID}} {{.State}}"]);
   });

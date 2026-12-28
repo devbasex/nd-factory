@@ -198,3 +198,52 @@ it("起こし直した後は、残した相手の入れ替えを続け、期限�
   w.advance(HOUR - REFRESH_BEFORE_MS);
   expect(w.keeper.due()).toBe(true);
 });
+
+describe("一時停止（#3006）", () => {
+  const started = async () => {
+    const w = setup();
+    const receiving = w.keeper.receive(SESSION);
+    await w.issue(tokensUntil(T0 + HOUR));
+    await receiving;
+    return w;
+  };
+
+  it("一時停止の間は、期限が来ても受け取らず、置き場にも触れず、相手を忘れない。外れたらすぐ取り直す", async () => {
+    const w = await started();
+    w.keeper.follow([SES]);
+    w.advance(2 * HOUR);
+    expect(w.keeper.due()).toBe(false);
+    await w.issue(tokensUntil(w.now() + HOUR, "acme-cloud-token-2"));
+    expect(w.placed).toEqual(["acme-cloud-token-1"]);
+    expect(w.keeper.records()).toEqual([{ ...SESSION, expires_at_ms: T0 + HOUR }]);
+
+    w.keeper.follow([]);
+    expect(w.keeper.due()).toBe(true);
+    await w.issue(tokensUntil(w.now() + HOUR, "acme-cloud-token-2"));
+    // 期限の過ぎた証明を空にしてから、新しいものを置く
+    expect(w.placed).toEqual(["acme-cloud-token-1", null, "acme-cloud-token-2"]);
+  });
+
+  it("resume は、期限まで間があってもすぐ取り直す。証明を渡していないセッションでは何もしない", async () => {
+    const w = await started();
+    w.keeper.follow([SES]);
+    w.keeper.resume("ses_01890a5d-ac96-774b-bcce-0000000000b1");
+    expect(w.keeper.due()).toBe(false);
+    w.keeper.resume(SES);
+    expect(w.keeper.due()).toBe(true);
+    await w.issue(tokensUntil(w.now() + HOUR, "acme-cloud-token-2"));
+    expect(w.placed.at(-1)).toBe("acme-cloud-token-2");
+  });
+
+  it("受け取っている間に一時停止したら、置かずに、戻ってから取り直す", async () => {
+    const w = await started();
+    w.advance(HOUR - REFRESH_BEFORE_MS);
+    await w.keeper.exchange(async (r) => {
+      w.keeper.follow([SES]);
+      return { sealed: await sealCode(r.public_key, JSON.stringify(tokensUntil(w.now() + HOUR, "acme-cloud-token-2")), "cloud-tokens") };
+    });
+    expect(w.placed).toEqual(["acme-cloud-token-1"]);
+    w.keeper.follow([]);
+    expect(w.keeper.due()).toBe(true);
+  });
+});

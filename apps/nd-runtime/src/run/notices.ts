@@ -31,11 +31,13 @@ export type NoticesDeps = {
   readonly readings: Readings;
   readonly dev: DevWatch;
   readonly jobs: Pick<SessionJobs, "settle_terminal" | "browser_approval">;
+  /** セッションが今、一時停止で凍っているか */
+  readonly isPaused: (sessionId: string) => Promise<boolean>;
   /** セッションのコンテナの実行が待っている承認（読み終えるまでは null） */
   readonly placeApprovals: () => readonly PlaceApprovals[] | null;
 };
 
-export function createNotices({ initial, keep, now, log }: RunBase, { collector, readings, dev, jobs, placeApprovals }: NoticesDeps) {
+export function createNotices({ initial, keep, now, log }: RunBase, { collector, readings, dev, jobs, isPaused, placeApprovals }: NoticesDeps) {
   const { reportedAll, sessionSkills } = readings;
   /** 2xx のハートビートで最後に知らせた手元の会話。起き直した後も、止まっていた間に終わった会話を見つけるため、`state.json` に残す */
   const reported = new Map<string, ReportedSession>((initial.reported_sessions ?? []).map((r) => [keyOf(r.session.container_id, r.session.session_id), r]));
@@ -105,9 +107,11 @@ export function createNotices({ initial, keep, now, log }: RunBase, { collector,
     await Promise.all(
       [...new Set(notices.map((notice) => notice.containerId))].map(async (containerId) => {
         const here = notices.flatMap((notice) => (notice.containerId === containerId && notice.process !== undefined ? [{ notice, key: processKeyOf(notice), process: notice.process }] : []));
-        if (here.length === 0) return;
+        // 一時停止で凍った会話のプロセスは残っている。確かめずに、最後に知らせた様子を残す
+        if (here.length === 0 || readings.pausedPlaces.has(containerId)) return;
         const starts = await readStarts(containerId, here.map((item) => item.process.pid));
         if (typeof starts === "string") {
+          if (isSessionContainer(containerId) && (await isPaused(containerId))) return;
           for (const { notice } of here) failed.set(noticeKey(notice), starts);
           return;
         }
@@ -128,10 +132,16 @@ export function createNotices({ initial, keep, now, log }: RunBase, { collector,
     const running = sessions.filter(({ state }) => state === "running").map(({ session_id }) => session_id);
     // 問いの選択肢も選択画面に見えるので、問いが開いている間の時刻は、次に出る選択画面へ引き継がない
     const sinceOf = (id: string, role: TerminalRole): string => (readings.questions.some((q) => q.open && q.container_id === id) ? undefined : waitingTerminals[role].get(id)?.since) ?? new Date(now()).toISOString();
+    /** 一時停止の間と、読む間に凍ったときは、最後に見た待ちを残す */
+    const lastOf = async <T>(last: ReadonlyMap<string, T>, id: string): Promise<(readonly [string, T])[]> => {
+      const value = last.get(id);
+      return value !== undefined && (await isPaused(id)) ? [[id, value]] : [];
+    };
+    const keptOf = <T>(last: ReadonlyMap<string, T>): (readonly [string, T])[] => [...last].filter(([id]) => sessions.some((s) => s.session_id === id && s.state === "paused"));
     const settle = (role: TerminalRole) => Promise.all(
         running.map(async (id) => {
           const kind = await jobs.settle_terminal({ session_id: id, role });
-          return kind === null ? [] : [[id, { since: sinceOf(id, role), kind }] as const];
+          return kind === null ? await lastOf(waitingTerminals[role], id) : [[id, { since: sinceOf(id, role), kind }] as const];
         }),
       );
     const [organizer, butler, approvals] = await Promise.all([
@@ -140,12 +150,12 @@ export function createNotices({ initial, keep, now, log }: RunBase, { collector,
       Promise.all(
         running.map(async (id) => {
           const found = await jobs.browser_approval({ session_id: id, now: now() });
-          return found === null ? [] : [[id, found] as const];
+          return found === null ? await lastOf(browserApprovals, id) : [[id, found] as const];
         }),
       ),
     ]);
-    waitingTerminals = { organizer: new Map(organizer.flat()), butler: new Map(butler.flat()) };
-    browserApprovals = new Map(approvals.flat());
+    waitingTerminals = { organizer: new Map([...keptOf(waitingTerminals.organizer), ...organizer.flat()]), butler: new Map([...keptOf(waitingTerminals.butler), ...butler.flat()]) };
+    browserApprovals = new Map([...keptOf(browserApprovals), ...approvals.flat()]);
   };
   /** 知らせる会話の状態。確かめられない間は、最後に知らせた状態と時刻のままにする。一度も確かめられていなければ、分からない */
   const sessionStateOf = (notice: SessionNotice, at: string): HeartbeatSession["state"] => {

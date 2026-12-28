@@ -33,10 +33,12 @@ const copyOf = (plugin: SessionPlugin): string => `${createHash("sha256").update
 type Placed = AuditPlacedPlugins[number]["plugins"];
 /** 置く一覧。all は今あるものを残し、none は置き場ごと消す */
 type Wanted = readonly SessionPlugin[] | "all" | "none";
+/** 配置の途中でセッションが一時停止した。失敗として数えず、戻した後に一覧を受けたときに置き直す */
+class SessionPaused extends Error {}
 /** セッションごとの、置こうとしている一覧（JSON）と、置けなかったものを試し直す時刻 */
 type Aim = { readonly key: string; retryAt: number | null };
 
-export function createPlacedPlugins(deps: ManagerDeps, { run, operate }: SessionHost) {
+export function createPlacedPlugins(deps: ManagerDeps, { run, operate, isPaused }: SessionHost) {
   const { machineId, signal, now } = deps;
   const dir = join(deps.dir, PLUGINS_DIR);
   /** 最後に受け取った、セッションごとの一覧。まだ受け取っていなければ null */
@@ -86,6 +88,7 @@ export function createPlacedPlugins(deps: ManagerDeps, { run, operate }: Session
     try {
       pack = await sharedPackOf(sessionId, plugin);
     } catch (error) {
+      if (await isPaused(sessionId)) throw new SessionPaused();
       problem("session_plugin_not_fetched", { session_id: sessionId, ...exitCodeOf(error) });
       return false;
     }
@@ -93,6 +96,7 @@ export function createPlacedPlugins(deps: ManagerDeps, { run, operate }: Session
     const { code } = result;
     if (code === 0) return true;
     if (code === REFUSED) refused.add(copyOf(plugin));
+    else if (await isPaused(sessionId)) throw new SessionPaused();
     // 壊れた写しなら、次に取り直す
     await rm(join(dir, copyOf(plugin)), { force: true });
     problem(code === REFUSED ? "session_plugin_refused" : "session_plugin_not_placed", { session_id: sessionId, ...exitCodeOf(result) });
@@ -129,10 +133,10 @@ export function createPlacedPlugins(deps: ManagerDeps, { run, operate }: Session
     if (before?.key === key && (before.retryAt === null || before.retryAt > now())) return tail;
     const aim: Aim = { key, retryAt: null };
     aims.set(sessionId, aim);
-    const next = tail.then(() => settle(sessionId, aim, plugins)).catch((error: unknown) => {
+    const next = tail.then(() => settle(sessionId, aim, plugins)).catch(async (error: unknown) => {
       // 置き場を用意できなかった。次に一覧を受けたときに試し直す
       if (aims.get(sessionId) === aim) aims.delete(sessionId);
-      problem("session_plugins_not_placed", { session_id: sessionId, ...exitCodeOf(error) });
+      if (!(error instanceof SessionPaused) && !(await isPaused(sessionId))) problem("session_plugins_not_placed", { session_id: sessionId, ...exitCodeOf(error) });
     });
     tails.set(sessionId, next);
     return next;
@@ -155,6 +159,7 @@ export function createPlacedPlugins(deps: ManagerDeps, { run, operate }: Session
     if (!isUsed()) received = null;
     else if (lists !== undefined) received = new Map(lists.map(({ session_id, plugins }) => [session_id, plugins]));
     for (const { session_id, state } of sessions) {
+      if (state === "paused") continue;
       if (state !== "running") aims.delete(session_id);
       else if (!isUsed()) going.push(follow(session_id, "none"));
       // 受け取る前と、読めなかった回は、前に置いたものを残す

@@ -73,6 +73,8 @@ export function createQueues({ dir, log, now, signal, status }: RunBase, { docke
   const readQueues = async (at: number): Promise<boolean> => {
     const { sessions: listed } = await sessionContainers.state();
     const running = (listed ?? []).filter((s) => s.state === "running");
+    /** 一時停止で凍っていて、最後に読めた値を残すセッション。読む間に凍ったものも足す */
+    const paused = new Set<string>((listed ?? []).flatMap((s) => (s.state === "paused" ? [s.session_id] : [])));
     const saved = (savedTitles ??= await readSavedTitles(dir));
     let changed = false;
     const read = new Map<string, SessionQueue | null>();
@@ -82,6 +84,10 @@ export function createQueues({ dir, log, now, signal, status }: RunBase, { docke
       const mask = await sessionContainers.maskOf(session_id);
       const viewed = queueViewed?.session_id === session_id ? queueViewed : null;
       const found = mask === null ? null : await jobs.read_queue({ session_id, now: at, facts: known, viewed });
+      if ((found === null || found.queue === null || found.problems.length > 0) && (await sessionContainers.isPaused(session_id))) {
+        paused.add(session_id);
+        continue;
+      }
       for (const reason of found?.problems ?? []) log("session_queue_not_read", { session_id, reason });
       // 読む間に本体が変えた値（シークレットを渡し直した時刻と、置き場の外と分かった会話）は、本体のものを残す
       const facts = { ...(found?.facts ?? known), secretsAt: known.secretsAt, talksOutside: known.talksOutside };
@@ -93,9 +99,9 @@ export function createQueues({ dir, log, now, signal, status }: RunBase, { docke
       sessionQueues.set(session_id, queue);
       changed = true;
     }
-    for (const session_id of sessionQueues.keys()) if (!running.some((s) => s.session_id === session_id)) sessionQueues.delete(session_id);
-    for (const session_id of issueFacts.keys()) if (!read.has(session_id)) issueFacts.delete(session_id);
-    for (const session_id of appliedLimits.keys()) if (!read.has(session_id)) appliedLimits.delete(session_id);
+    for (const session_id of sessionQueues.keys()) if (!paused.has(session_id) && !running.some((s) => s.session_id === session_id)) sessionQueues.delete(session_id);
+    for (const session_id of issueFacts.keys()) if (!read.has(session_id) && !paused.has(session_id)) issueFacts.delete(session_id);
+    for (const session_id of appliedLimits.keys()) if (!read.has(session_id) && !paused.has(session_id)) appliedLimits.delete(session_id);
     // 一覧を読めなかった回は、消えたセッションとみなさない
     if (listed !== undefined) for (const session_id of saved.keys()) if (!listed.some((s) => s.session_id === session_id)) saved.delete(session_id);
     const titles = JSON.stringify(Object.fromEntries(saved));
@@ -116,7 +122,7 @@ export function createQueues({ dir, log, now, signal, status }: RunBase, { docke
       if (load.running === null || !load.planned || limit === undefined || limit === load.limit) continue;
       const applied = await jobs.limit_queue({ session_id: load.id, limit, command: read.get(load.id)?.command ?? "supervisor" });
       if (applied === "applied") appliedLimits.set(load.id, limit);
-      else if (applied === "failed") log("queue_concurrency_not_set", { reason: "failed" });
+      else if (applied === "failed" && !(await sessionContainers.isPaused(load.id))) log("queue_concurrency_not_set", { reason: "failed" });
     }
   };
 

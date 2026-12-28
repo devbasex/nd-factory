@@ -21,5 +21,11 @@ export function createArea({ base: { persist }, link, sessions: { cloudTokenKeep
     if (sent) await link.afterOk();
     return {};
   };
-  return { steps: { cloud_tokens: doCloudTokens }, due: () => ({ cloudTokensDue: cloudTokenKeeper.due() }) };
+  return {
+    steps: { cloud_tokens: doCloudTokens },
+    due: () => ({ cloudTokensDue: cloudTokenKeeper.due() }),
+    reported: ({ containers }) => {
+      if (containers?.sessions !== undefined) cloudTokenKeeper.follow(containers.sessions.flatMap((s) => (s.state === "paused" ? [s.session_id] : [])));
+    },
+  };
 }

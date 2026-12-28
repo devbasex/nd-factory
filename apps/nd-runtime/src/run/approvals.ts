@@ -37,7 +37,10 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
   const waitingNow = (): string | null => (placeApprovals === null ? null : JSON.stringify(waitingPlaces(placeApprovals)));
   /** 待っている承認を読み直す。変わっていれば真 */
   const read = async (at: number): Promise<boolean> => {
-      const waiting = await jobs.read_approvals({ session_ids: await runningIds(), now: at });
+      const found = await jobs.read_approvals({ session_ids: await runningIds(), now: at });
+      // 一時停止中のセッションの分は、読む間に凍ったものも、最後に読めた値を残す
+      const paused = await sessions.pausedIds();
+      const waiting = [...found, ...(placeApprovals ?? []).filter(({ container_id: id }) => paused.has(id) && !found.some((one) => one.container_id === id))];
       if (signal?.aborted === true) return false;
       const changed = JSON.stringify(waiting) !== JSON.stringify(placeApprovals);
       placeApprovals = waiting;

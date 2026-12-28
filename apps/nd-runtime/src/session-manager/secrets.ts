@@ -12,7 +12,7 @@ import type { InstructionQueue } from "./queue.ts";
 const READ_SECRETS = `test ! -e ${SECRETS_FILE} || cat ${SECRETS_FILE}`;
 
 /** シークレットを置く部品 */
-export function createSecretPlacer(deps: ManagerDeps, { run, ask }: SessionHost, { report, follow }: InstructionQueue) {
+export function createSecretPlacer(deps: ManagerDeps, { run, ask, isPaused }: SessionHost, { report, follow }: InstructionQueue) {
   const { machineId, signal } = deps;
   /** セッションに渡したシークレットを伏せる関数。nd ランタイムを起こし直した後は、コンテナの中の置き場から読み直す */
   const masks = new Map<string, Mask>();
@@ -57,7 +57,9 @@ export function createSecretPlacer(deps: ManagerDeps, { run, ask }: SessionHost,
     const missing = given?.missing_clis ?? [];
     if (missing.length > 0 && signal?.aborted !== true) deps.onProblem("session_cli_not_updated", { session_id: session.session_id, ...exitCodeOf({ code: given?.cli_exit_code }) });
     if (given === null || given.problem !== null) {
-      if (signal?.aborted !== true) deps.onProblem("session_secrets_not_given", { session_id: session.session_id, ...exitCodeOf({ code: given?.exit_code }) });
+      // 途中で一時停止した。戻した後に、同じ版を渡し直す
+      if (await isPaused(session.session_id)) givingSecrets.delete(session.session_id);
+      else if (signal?.aborted !== true) deps.onProblem("session_secrets_not_given", { session_id: session.session_id, ...exitCodeOf({ code: given?.exit_code }) });
       return;
     }
     report({ ...session, kind: "secrets_placed", revision: given.revision, ...(missing.length === 0 ? {} : { missing_clis: missing }) });

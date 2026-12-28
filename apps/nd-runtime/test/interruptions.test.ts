@@ -72,7 +72,7 @@ function world(over: { checks?: Record<string, string> } = {}) {
   return { interruptions, calls, running, logs, copyAfterChecks };
 }
 
-const ready = (sessions: Record<string, "running" | "stopped">): HeartbeatContainers => ({ state: "ready", sessions: Object.entries(sessions).map(([session_id, state]) => ({ session_id, state })), free_memory_bytes: 0 });
+const ready = (sessions: Record<string, "running" | "stopped" | "paused">): HeartbeatContainers => ({ state: "ready", sessions: Object.entries(sessions).map(([session_id, state]) => ({ session_id, state })), free_memory_bytes: 0 });
 const DOCKER_DOWN: HeartbeatContainers = { state: "docker_unavailable", free_memory_bytes: 0 };
 
 describe("利用者が Docker を終了したとき", () => {
@@ -143,6 +143,17 @@ describe("利用者が Docker を終了したとき", () => {
 });
 
 describe("突然の停止と、次の起動の確かめ", () => {
+  it("一時停止中のセッションは、止まったものとも動いていたものともせず、後で止まっても再開しない（#3006）", async () => {
+    await writeRunning(dir, [A]);
+    const w = world();
+
+    expect(await w.interruptions.copy(ready({ [A]: "paused" }))).toBeNull();
+    expect(await readRunning(dir)).toEqual([]);
+    await w.interruptions.copy(DOCKER_DOWN);
+    expect(await w.interruptions.copy(ready({ [A]: "stopped" }))).toBeNull();
+    expect(w.calls.filter((c) => c[0] === "run")).toEqual([]);
+  });
+
   it("前の起動の動いていた記録が残っていれば、起動の後の最初の回に、止まっていたものだけを確かめてから再開を頼む", async () => {
     await writeRunning(dir, [A, B]);
     const w = world();

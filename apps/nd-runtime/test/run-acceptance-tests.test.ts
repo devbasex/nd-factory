@@ -28,11 +28,11 @@ const ask = (n: number) => ({
 });
 
 /** セッションのコンテナの中の NDF。rows が undefined なら、行を持たない前の NDF */
-type Ndf = { rows: unknown[] | undefined; asks: unknown[] };
+type Ndf = { rows: unknown[] | undefined; asks: unknown[]; paused?: boolean };
 const dockerOf = (ndf: Ndf): CommandRunner => async (args) => {
   const all = args.join(" ");
   if (args[0] === "version") return ok("29.0.0");
-  if (args[0] === "ps") return ok(`${SES} running`);
+  if (args[0] === "ps") return ok(`${SES} ${ndf.paused === true ? "paused" : "running"}`);
   if (args[0] !== "exec") return { code: 1, stdout: "", stderr: "No such volume" };
   if (all.includes("ask list")) return ok(JSON.stringify({ items: ndf.asks }));
   if (all.includes("remote get-url")) return ok("https://github.com/acme/web.git\n");
@@ -82,6 +82,17 @@ describe("runCommand: 受け入れテストの一覧", () => {
     expect(new Set(totals())).toEqual(new Set([2]));
     ndf.asks = [];
     await runUntil(() => totals().at(-1) === 1);
+  }, 60_000);
+
+  it("一時停止の間は、最後に読めた要約値を知らせ続ける（#3006）", async () => {
+    const ndf: Ndf = { rows: rowsOf(2), asks: [] };
+    const { server, runUntil, clock } = await start(ndf);
+    await runUntil(() => server.acceptanceRequests.length === 1);
+    const known = server.heartbeats.findLast(({ acceptance_tests }) => acceptance_tests !== undefined)?.acceptance_tests;
+    Object.assign(ndf, { paused: true, rows: rowsOf(1) });
+    const until = clock.now() + 180_000;
+    await runUntil(() => clock.now() > until && server.heartbeats.at(-1)?.containers?.sessions?.[0]?.state === "paused");
+    expect(server.heartbeats.at(-1)?.acceptance_tests).toEqual(known);
   }, 60_000);
 
   it("行を持たない前の NDF では何も送らず、キューは今までどおり送る", async () => {

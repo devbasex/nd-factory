@@ -276,7 +276,7 @@ export function splitProbes(all: CollectResult["reads"]): { probes: Map<string, 
 }
 
 /** `docker ps -a` を 1 回打ち、Docker のコンテナの ID ごとの状態を返す。`docker` を呼べなければ null */
-export async function dockerContainerStates(ctx: CollectorContext): Promise<ReadonlyMap<string, "running" | "stopped"> | null> {
+export async function dockerContainerStates(ctx: CollectorContext): Promise<ReadonlyMap<string, "running" | "stopped" | "paused"> | null> {
   let result: DockerResult;
   try {
     result = await ctx.docker(["ps", "-a", "--no-trunc", "--format", "{{.ID}} {{.State}}"], { timeoutMs: COLLECT_TIMEOUT_MS });
@@ -284,11 +284,11 @@ export async function dockerContainerStates(ctx: CollectorContext): Promise<Read
     return null;
   }
   if (result.code !== 0) return null;
-  const states = new Map<string, "running" | "stopped">();
+  const states = new Map<string, "running" | "stopped" | "paused">();
   for (const line of result.stdout.split("\n")) {
     const [id, state] = line.trim().split(/\s+/);
     if (id === undefined || id === "") continue;
-    states.set(id, state === "running" ? "running" : "stopped");
+    states.set(id, state === "running" || state === "paused" ? state : "stopped");
   }
   return states;
 }

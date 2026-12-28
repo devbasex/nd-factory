@@ -11,7 +11,7 @@ import type { SecretPlacer } from "./secrets.ts";
 // 動いているセッションの様子と、その中で打つ手順の入口
 
 /** 動いているセッション */
-export function createRunning(deps: ManagerDeps, { run, version, inspectContainer }: SessionHost, { standbyAt }: Standbys, { maskOf }: SecretPlacer) {
+export function createRunning(deps: ManagerDeps, { run, version, inspectContainer, isPaused }: SessionHost, { standbyAt }: Standbys, { maskOf }: SecretPlacer) {
   const { docker, machineId } = deps;
 
   const runnerOf: SessionManager["runnerOf"] = (sessionId, command) => sessionRunner(docker, [sessionNames(sessionId, machineId).container], command, async () => await maskOf(sessionId));
@@ -29,13 +29,13 @@ export function createRunning(deps: ManagerDeps, { run, version, inspectContaine
     const sessions = result.stdout.split("\n").flatMap((line): NonNullable<HeartbeatContainers["sessions"]> => {
       const [session_id, status] = line.trim().split(" ");
       if (session_id === undefined || session_id === "") return [];
-      if (status !== "running") return [{ session_id, state: "stopped" as const }];
+      if (status !== "running" && status !== "paused") return [{ session_id, state: "stopped" as const }];
       // 待機モードは、手順の出力で確かめたセッションだけを載せる（確かめる前は、サーバーが前の値を残す）
       const standby = standbyAt(session_id);
-      return [{ session_id, state: "running" as const, ...(standby === undefined ? {} : { standby_at: standby }) }];
+      return [{ session_id, state: status, ...(standby === undefined ? {} : { standby_at: standby }) }];
     });
     return { state, sessions: sessions.slice(0, SESSION_CONTAINERS_MAX), free_memory_bytes: free };
   };
 
-  return { runnerOf, takesApprovalEvidence, placeApprovalEvidence, state };
+  return { runnerOf, isPaused, takesApprovalEvidence, placeApprovalEvidence, state };
 }

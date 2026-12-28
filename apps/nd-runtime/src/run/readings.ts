@@ -34,6 +34,8 @@ export type Readings = {
   lastSweptAtMs: number | null;
   /** 置き場ごとの、最後に動いているのを見た時刻（ハートビートの `places` の `last_seen_at`）、最後に送った状態、その状態に変わった時刻 */
   readonly placeSeen: Map<string, { at: number; state: HeartbeatPlace["state"]; changedAt: number }>;
+  /** 一時停止で凍っているセッションのコンテナ。会話のプロセスを確かめず、最後に知らせた様子を残す */
+  pausedPlaces: ReadonlySet<string>;
   /** 最後のハートビートに載せた置き場（状態の写しの「集めているコンテナ」） */
   lastPlaces: HeartbeatPlace[];
   /** 会話（keyOf）ごとの、会話ログの最後の `skill_listing` の行の Skill（メモリ） */
@@ -83,6 +85,7 @@ export function createReadings({ initial, keep, now }: RunBase): Readings {
     containerChanged: new Map(),
     lastSweptAtMs: initial.last_sweep_at ?? null,
     placeSeen: new Map(),
+    pausedPlaces: new Set(),
     lastPlaces: [],
     sessionSkills: new Map(),
     compactedAt: new Map(),

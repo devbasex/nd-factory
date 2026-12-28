@@ -21,7 +21,7 @@ function standbyAtOf(stdout: string): string | null {
 }
 
 /** バトラーと待機モード */
-export function createStandbys(deps: ManagerDeps, { run }: SessionHost, { settled }: InstructionQueue) {
+export function createStandbys(deps: ManagerDeps, { run, isPaused, patrolFailed }: SessionHost, { settled }: InstructionQueue) {
   const { machineId, signal } = deps;
   /** バトラーの立て直しを打っている途中のセッション */
   const keepingButlers = new Set<string>();
@@ -33,6 +33,8 @@ export function createStandbys(deps: ManagerDeps, { run }: SessionHost, { settle
   const standingBy = new Set<string>();
   /** 戻すことを頼まれ、まだ戻せていないセッションと、続けて失敗した数 */
   const wakes = new Map<string, number>();
+  /** 最後に見たときに一時停止で凍っていたセッション。手順を打たず、覚えた印を残す */
+  let paused: ReadonlySet<string> = new Set();
 
   // ---- バトラー ----
 
@@ -48,7 +50,7 @@ export function createStandbys(deps: ManagerDeps, { run }: SessionHost, { settle
       if (!standingBy.has(sessionId)) standbys.set(sessionId, standbyAtOf(result.stdout));
       return;
     }
-    if (signal?.aborted === true) return;
+    if (signal?.aborted === true || (await isPaused(sessionId))) return;
     const failures = (butlerFailures.get(sessionId) ?? 0) + 1;
     butlerFailures.set(sessionId, failures);
     if (failures === BUTLER_FAILURES_TO_REPORT) deps.onProblem("session_butler_not_started", { session_id: sessionId, ...exitCodeOf(result) });
@@ -66,7 +68,7 @@ export function createStandbys(deps: ManagerDeps, { run }: SessionHost, { settle
       if (at !== null) {
         standbys.set(sessionId, at);
         deps.onReport();
-      } else if (result?.code !== 0 && result?.code !== 3 && signal?.aborted !== true) deps.onProblem("session_standby_not_entered", { session_id: sessionId, ...exitCodeOf(result) });
+      } else if (result?.code !== 0 && result?.code !== 3) await patrolFailed(sessionId, "session_standby_not_entered", result);
     } finally {
       standingBy.delete(sessionId);
     }
@@ -84,14 +86,16 @@ export function createStandbys(deps: ManagerDeps, { run }: SessionHost, { settle
       deps.onReport();
       return;
     }
-    if (signal?.aborted === true) return;
+    if (signal?.aborted === true || (await isPaused(sessionId))) return;
     const failures = (wakes.get(sessionId) ?? 0) + 1;
     wakes.set(sessionId, failures);
     if (failures === WAKE_FAILURES_TO_REPORT) deps.onProblem("session_standby_not_woken", { session_id: sessionId, ...exitCodeOf(result) });
   };
 
   const keepButlers: SessionManager["keepButlers"] = (sessions) => {
+    paused = new Set(sessions.flatMap((s) => (s.state === "paused" ? [s.session_id] : [])));
     for (const { session_id, state } of sessions) {
+      if (state === "paused") continue;
       if (state !== "running") {
         butlerFailures.delete(session_id);
         // 止まったセッションの印は、再開の手順が消す
@@ -110,7 +114,8 @@ export function createStandbys(deps: ManagerDeps, { run }: SessionHost, { settle
   const wake = (sessionId: string): void => {
     if (standbys.get(sessionId) === null && !standingBy.has(sessionId)) return;
     wakes.set(sessionId, wakes.get(sessionId) ?? 0);
-    if (!standingBy.has(sessionId)) void wakeUp(sessionId);
+    // 一時停止の間は打たず、戻した後の `keepButlers` で戻す
+    if (!standingBy.has(sessionId) && !paused.has(sessionId)) void wakeUp(sessionId);
   };
 
   return {
