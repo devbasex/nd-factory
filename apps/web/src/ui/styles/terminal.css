@@ -104,3 +104,54 @@
   inset-inline: 0;
   background: var(--color-surface);
 }
+/* 1 つずつ出す幅。会話を覆うパネルの中に、上の題と端末を縦に並べる */
+@media (max-width: 639px) {
+  .nd-panel[data-panel="terminal"] {
+    display: flex;
+    flex-direction: column;
+    /* スマートフォンのキーボードが出ている間は、その上までにする */
+    inset-block-end: max(var(--nd-bar-height), var(--nd-keyboard-height, 0px));
+  }
+  .nd-panel[data-panel="terminal"] > .nd-panel-head {
+    flex: none;
+    justify-content: start;
+    padding-inline: var(--space-2);
+  }
+  .nd-panel[data-panel="terminal"] > .nd-panel-body {
+    flex: 1;
+    min-block-size: 0;
+    padding: 0;
+  }
+  /* 中身の枠は、覆うパネルの中に収める */
+  .nd-panel-body .nd-panel[data-panel="terminal"] {
+    position: static;
+    block-size: 100%;
+  }
+}
+/* 入りきらなければ横に送る。縮めて題を「×」に重ねない */
+.nd-terminal-switch {
+  display: flex;
+  flex: 1;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+}
+.nd-terminal-switch > li {
+  display: flex;
+  flex: none;
+  align-items: center;
+  border-block-end: 2px solid transparent;
+  white-space: nowrap;
+}
+.nd-terminal-switch > li[data-selected="true"] {
+  border-block-end-color: var(--color-primary-bg);
+}
+.nd-terminal-switch button {
+  min-inline-size: var(--size-target-min);
+  padding-inline: var(--space-2);
+  border: 0;
+  background: none;
+}
