@@ -6,6 +6,7 @@ import type { DisplayUnit } from "../../transcript/types.ts";
 import { Button } from "../../ui/button.tsx";
 import { RefRepoContext } from "../../ui/github-ref.tsx";
 import { Loading } from "../../ui/loading.tsx";
+import type { AiRole } from "../../ui/role-icon.tsx";
 import { ConversationFlow, type ConversationFlowProps } from "../conversation.tsx";
 import { openDocks } from "../frame/dock-places.ts";
 import { DevContainerInputNote } from "../shared/dev-container-input.tsx";
@@ -25,6 +26,7 @@ import { SessionRepoContext } from "./session-links.ts";
 import { SessionMessages } from "./session-messages.tsx";
 import { SessionStartPanel } from "./session-start.tsx";
 import { SettingPlans } from "./setting-plans.tsx";
+import { Speaker, speakerOf, turnHeads } from "./talk-speaker.tsx";
 import type { SubagentSource } from "./tool-view.tsx";
 import { TranscriptDetailContext } from "./transcript-detail.ts";
 import { ReadImagesContext, type SourceLoader, UnitView } from "./unit-view.tsx";
@@ -85,7 +87,8 @@ function followKeyOf(units: readonly DisplayUnit[]): string | null {
   return `${units.length}:${last.key}:${size}`;
 }
 
-type UnitRowProps = { unit: DisplayUnit; images: ImageLoader; sources: SourceLoader | null; subagents: SubagentSource; sent: SentMark | null };
+// speaker は、AI の発言のまとまりの頭に出す役。頭でない行と、役が分からない会話では null
+type UnitRowProps = { unit: DisplayUnit; speaker: AiRole | null; images: ImageLoader; sources: SourceLoader | null; subagents: SubagentSource; sent: SentMark | null };
 
 const sameMark = (a: SentMark | null, b: SentMark | null): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
 
@@ -93,7 +96,7 @@ const sameMark = (a: SentMark | null, b: SentMark | null): boolean => a === b ||
 // 数百の単位を毎回描き直すと、スクロールの間にフレームが落ちる（#1144）。
 // 読み上げの名前（日時の書式）もここで作る。ページを描くたびに全部の単位で作ると、読み出しのたびに数百の書式を作り直し、遅い機械でフレームを落とす
 const UnitRow = memo(
-  function UnitRow({ unit, images, sources, subagents, sent }: UnitRowProps) {
+  function UnitRow({ unit, speaker, images, sources, subagents, sent }: UnitRowProps) {
     const { t, locale, timeZone } = useI18n();
     const label = t("local.session.unitAria", {
       kind: t(`local.session.unit.${unitLabelKey(unit)}`),
@@ -102,13 +105,14 @@ const UnitRow = memo(
     return (
       <li>
         <article aria-label={label}>
+          {speaker === null ? null : <Speaker role={speaker} />}
           <UnitView unit={unit} images={images} {...(sources === null ? {} : { sources })} subagents={subagents} />
           {sent === null ? null : <SentState mark={sent} />}
         </article>
       </li>
     );
   },
-  (a, b) => a.unit === b.unit && a.images === b.images && a.sources === b.sources && a.subagents === b.subagents && sameMark(a.sent, b.sent),
+  (a, b) => a.unit === b.unit && a.speaker === b.speaker && a.images === b.images && a.sources === b.sources && a.subagents === b.subagents && sameMark(a.sent, b.sent),
 );
 
 /** 送った文の行を、会話の単位と同じ形にする。シークレットを渡した知らせは 1 行だけにする */
@@ -131,10 +135,12 @@ function entryOf(item: FlowItem, byUnit: SentPlacement["byUnit"]): Pick<Item, "k
   return { key: sent?.key ?? unit.key, mark: () => markOf(unit), unit: typed, sent: unit.kind === "secrets_notice" ? null : (sent?.mark ?? null), isLogged: true };
 }
 
-function flowItemsOf({ flow, read: { transcript }, subagents }: Talk): Item[] {
-  return flow.items.map((item) => {
-    const { key, mark, unit, sent, isLogged } = entryOf(item, flow.placed.byUnit);
-    return { key, mark, node: <UnitRow unit={unit} images={transcript.images} sources={isLogged ? transcript.sources : null} subagents={subagents} sent={sent} /> };
+function flowItemsOf({ flow, read: { transcript }, subagents }: Talk, role: string): Item[] {
+  const entries = flow.items.map((item) => entryOf(item, flow.placed.byUnit));
+  const heads = turnHeads(entries.map(({ unit }) => unit));
+  const speaker = speakerOf(role);
+  return entries.map(({ key, mark, unit, sent, isLogged }, i) => {
+    return { key, mark, node: <UnitRow unit={unit} speaker={heads[i] ? speaker : null} images={transcript.images} sources={isLogged ? transcript.sources : null} subagents={subagents} sent={sent} /> };
   });
 }
 
@@ -222,7 +228,7 @@ export function TalkChat({ talk, state, onDeleted }: ChatProps & { onDeleted: ((
   const { client, io, place, read, writing, panels } = talk;
   const { failed, units } = read.transcript;
   const { opened, dock } = place;
-  const items = flowItemsOf(talk);
+  const items = flowItemsOf(talk, state.session.role);
   const expiredNote: Item = { key: "older-expired", mark: () => "older-expired", node: <li className="nd-note">{t("local.session.olderExpired")}</li> };
   return (
     <section className="nd-chat" aria-label={t("local.session.flow")} onMouseDown={keepFieldFocus} onClickCapture={passFieldFocus}>
