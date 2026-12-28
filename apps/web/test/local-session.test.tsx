@@ -814,6 +814,168 @@ function Harness({ probe, sessionKey, createWorker }: { probe: Probe; sessionKey
 
 const body = (line: string, seq: number, offset = 0) => ({ seq, fileId: "f-0", generation: 0, startOffset: offset, length: encoder.encode(`${line}\n`).length, body: encoder.encode(`${line}\n`), gapReason: null });
 
+// 現状固定。会話の読み出し（useLocalSession）を分ける前の動きを、分かれ道ごとに固定する（#3149）
+describe("会話の読み出しの分かれ道", () => {
+  const reads = (world: World) => world.calls.filter((c) => c.name === "local_messages.list").map((c) => c.item);
+  const failing = (status: number) => ({ "local_messages.list": () => ({ ok: false, status }) });
+  const push = (world: World, ...lines: string[]) => {
+    const tail = world.main.at(-1)!;
+    world.main.push(...chunks(lines, tail.seq + 1, tail.offset + tail.length));
+  };
+
+  /** つながる会話の ID の並び（古い順）を枠の一覧から受ける、会話のページ */
+  const linkedTo = (world: World) => {
+    const client = clientOf(world);
+    const held = io();
+    return (ids: readonly string[]) => {
+      const rows = ids.map((session_id, i) => sessionRow({ session_id, continues: ids[i - 1] ?? null }));
+      return (
+        <SessionFeedContext value={{ ...NO_FEED, kind: "ready", rows: [{ row: rows.at(-1), earlier: rows.slice(0, -1), expired: false }] } as never}>
+          <LocalSession client={client} io={held} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" />
+        </SessionFeedContext>
+      );
+    };
+  };
+
+  it.each([
+    [404, true],
+    [500, false],
+  ])("最新のページが %d なら、見つからない表示にするのは 404 だけで、500 は読み直して出す", async (status, gone) => {
+    const world = worldOf({ main: chunks([human(1)], 1), replies: failing(status) });
+    const { host } = await open(world);
+    expect(host.querySelector('[data-state="notFound"]') !== null).toBe(gone);
+    world.replies = {};
+    await advance(2000);
+    expect(text(host).includes("発言 1")).toBe(!gone);
+  });
+
+  it.each([
+    [404, true],
+    [500, false],
+  ])("続きの読み出しが %d なら、見つからない表示にするのは 404 だけで、500 は出した分を残して読み直す", async (status, gone) => {
+    const world = worldOf({ main: chunks([human(1)], 1) });
+    const { host } = await open(world);
+    push(world, human(2));
+    world.replies = failing(status);
+    await advance(2000);
+    expect([host.querySelector('[data-state="notFound"]') !== null, text(host).includes("発言 1")]).toEqual([gone, !gone]);
+    world.replies = {};
+    await advance(2000);
+    expect(text(host).includes("発言 2")).toBe(!gone);
+  });
+
+  it("バイト列が続かないチャンクが届いたら、次の読み出しで最新のページから読み直す", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1) });
+    await open(world);
+    const tail = world.main.at(-1)!;
+    world.main.push(...chunks([human(3)], 3, tail.offset + tail.length + 10));
+    world.calls.length = 0;
+    await advance(4000);
+    expect(reads(world)).toMatchObject([{ direction: "newer", cursor: "1" }, { direction: "older", limit: 20 }]);
+  });
+
+  it("上限で新しい方を落としている間は続きを読まず、押すと落とした所から読むか、最新のページへ戻る", async () => {
+    const pad = "x".repeat(1024 * 1024);
+    const big = (n: number) => JSON.stringify({ type: "user", uuid: `u-${n}`, message: { role: "user", content: [{ type: "text", text: `発言 ${n}。` }, { type: "image", source: { type: "base64", media_type: "image/png", data: pad } }] } });
+    const world = worldOf({ main: chunks(Array.from({ length: 30 }, (_, i) => big(i)), 100) });
+    const { host } = await open(world);
+    const older = async () => {
+      click(buttonNamed(host, "以前のメッセージを読み込む"));
+      await advance(0);
+      await advance(0);
+    };
+    await older();
+    expect(text(host)).not.toContain("発言 29。");
+    world.calls.length = 0;
+    await advance(2000);
+    expect(reads(world)).toEqual([]);
+
+    click(buttonNamed(host, "新しいメッセージを読み込む"));
+    await advance(0);
+    await advance(0);
+    expect(reads(world)).toMatchObject([{ direction: "newer" }]);
+    expect(text(host)).toContain("発言 29。");
+    expect(buttonNamed(host, "新しいメッセージを読み込む")).toBeUndefined();
+
+    await older();
+    world.calls.length = 0;
+    click(buttonNamed(host, "最新へ戻る"));
+    await advance(0);
+    await advance(0);
+    expect(reads(world)).toMatchObject([{ direction: "older", limit: 20 }]);
+    expect(text(host)).toContain("発言 29。");
+    expect(text(host)).not.toContain("発言 5。");
+  });
+
+  it("つながる会話の並びが入れ替わったら、今の会話の最新のページから読み直す", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1) });
+    const show = linkedTo(world);
+    const { rerender } = render(show(["organizer-0", "organizer-1"]));
+    await advance(0);
+    await advance(0);
+    world.calls.length = 0;
+    rerender(show(["organizer-1", "organizer-0"]));
+    await advance(2000);
+    expect(reads(world)[0]).toMatchObject({ session_id: "organizer-0", direction: "older", limit: 20 });
+  });
+
+  it("続きの会話へ進んだ後に前の会話へ遅れて届いたら、最新のページから読み直す", async () => {
+    const talks: Record<string, Chunk[]> = { "organizer-1": chunks([human(1)], 1), "next-1": chunks([human(2)], 1, 0, "fedcba9876543210-0") };
+    const world = worldOf({ replies: { "local_messages.list": (item) => page(talks[String(item["session_id"])]!, item) } });
+    const show = linkedTo(world);
+    const { host, rerender } = render(show(["organizer-1"]));
+    await advance(0);
+    await advance(0);
+    rerender(show(["organizer-1", "next-1"]));
+    await advance(2000);
+    // 続きの会話の初めの文は、引継ぎとして畳んで出る
+    expect(text(host)).toContain("引継ぎの内容");
+    talks["organizer-1"]!.push(...chunks([human(9)], 2, talks["organizer-1"]![0]!.length));
+    world.calls.length = 0;
+    await advance(2000);
+    expect(reads(world)).toMatchObject([{ session_id: "organizer-1", direction: "newer" }, { session_id: "next-1", direction: "older", limit: 20 }]);
+  });
+
+  it("空の会話に初めての発言が届いたら出す", async () => {
+    const world = worldOf();
+    const { host } = await open(world);
+    world.main.push(...chunks([human(1)], 1));
+    await advance(2000);
+    expect(text(host)).toContain("発言 1");
+  });
+
+  it("送った文とマシンの状態を読めなくても、会話は出し、次の読み直しで送った文を出す", async () => {
+    const input = { input_id: "inp_01935b4e-7c2a-7d10-8f3e-000000000001", question_id: null, answers: ["送った文"], state: "pending", created_at: "2026-01-02T00:00:00.000Z" };
+    const world = worldOf({ main: chunks([human(1)], 1), inputs: [input], replies: { "local_inputs.list": () => ({ ok: false, status: 500 }), "machines.list": () => ({ ok: false, status: 500 }) } });
+    const { host } = await open(world);
+    expect([text(host).includes("発言 1"), text(host).includes("送った文")]).toEqual([true, false]);
+    world.replies = {};
+    await advance(2000);
+    expect(text(host)).toContain("送った文");
+  });
+
+  it("端末のキャッシュを読めなくても、サーバーから読んで出す", async () => {
+    const { device } = deviceOf();
+    const broken = { ...device, readSnapshot: async () => Promise.reject(new Error("broken")) } as unknown as ScreenDevice;
+    const { host } = await open(worldOf({ main: chunks([human(1)], 1) }), true, broken);
+    expect(text(host)).toContain("発言 1");
+  });
+
+  it("ページを隠すと、間隔を待たずに、読んだ分を端末へ書く", async () => {
+    const { device, stored } = deviceOf();
+    const world = worldOf({ main: chunks([human(1)], 1) });
+    await open(world, true, device);
+    push(world, human(2));
+    await advance(2000);
+    const kept = () => [...stored].filter(([key]) => key.startsWith("local-messages")).map(([, value]) => (value as { items: unknown[] }).items.length);
+    expect(kept()).toEqual([1]);
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    await advance(0);
+    expect(kept()).toEqual([2]);
+  });
+});
+
 describe("手元の問いにフロントから答える（#400）", () => {
   const INPUT = {
     questions: [

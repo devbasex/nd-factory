@@ -147,6 +147,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     now,
     containersAllowed,
     usesMissionScenarios: () => featureFlags.isOn("mission_scenarios"),
+    usesPlugins: () => featureFlags.isOn("plugins"),
     missionApi: () => (featureFlags.isOn("mission_token") ? initial.api : null),
     holdMissionToken: missionTokenKeeper.hold,
     usesConnectors: () => featureFlags.isOn("connectors"),

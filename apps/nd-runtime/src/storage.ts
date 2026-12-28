@@ -226,24 +226,31 @@ export const dateOf = (ms: number): string => new Date(ms).toISOString().slice(0
 const historyDir = (dir: string): string => join(dir, HISTORY_DIR);
 export const historyFile = (dir: string, date: string): string => join(historyDir(dir), `storage-${date}.jsonl`);
 
-/** 推移の記録から、指定の時刻より後の空きの値を読む（起こし直した後も見込みを続けるため） */
-async function readSamples(dir: string, sinceMs: number, nowMs: number): Promise<Sample[]> {
+type HistoryRow = { readonly type?: unknown; readonly at?: unknown; readonly free_bytes?: unknown };
+
+/** 推移の記録から、指定の時刻より後の行を読む。読むのは初めと終わりの日のファイルなので、遡れるのは 24 時間までである */
+async function readHistory(dir: string, sinceMs: number, nowMs: number): Promise<{ atMs: number; row: HistoryRow }[]> {
   const dates = [...new Set([dateOf(sinceMs), dateOf(nowMs)])];
-  const samples: Sample[] = [];
+  const rows: { atMs: number; row: HistoryRow }[] = [];
   for (const date of dates) {
     const text = await readFile(historyFile(dir, date), "utf8").catch(() => "");
     for (const line of text.split("\n")) {
       if (line === "") continue;
       try {
-        const row = JSON.parse(line) as { type?: unknown; at?: unknown; free_bytes?: unknown };
+        const row = JSON.parse(line) as HistoryRow;
         const atMs = typeof row.at === "string" ? Date.parse(row.at) : Number.NaN;
-        if (row.type === "sample" && typeof row.free_bytes === "number" && atMs >= sinceMs) samples.push({ atMs, freeBytes: row.free_bytes });
+        if (atMs >= sinceMs) rows.push({ atMs, row });
       } catch {
         // 満杯で途中まで書けた行は読まない
       }
     }
   }
-  return samples.sort((a, b) => a.atMs - b.atMs);
+  return rows.sort((a, b) => a.atMs - b.atMs);
+}
+
+/** 推移の記録から、指定の時刻より後の空きの値を読む（起こし直した後も見込みを続けるため） */
+async function readSamples(dir: string, sinceMs: number, nowMs: number): Promise<Sample[]> {
+  return (await readHistory(dir, sinceMs, nowMs)).flatMap(({ atMs, row }) => (row.type === "sample" && typeof row.free_bytes === "number" ? [{ atMs, freeBytes: row.free_bytes }] : []));
 }
 
 /** 30 日を過ぎた日のファイルを消す */
@@ -282,6 +289,8 @@ export type StorageMonitor = {
   stage(): StorageStage | null;
   /** 片付けの判断（消したもの・残したものと理由）を推移の記録に足す（storage-asks.ts） */
   record(line: StorageDecisionLine): Promise<void>;
+  /** 推移の記録のうち、指定の時刻（24 時間前まで）より後の片付けの判断の行。形は読む側が確かめる */
+  decisions(sinceMs: number): Promise<readonly unknown[]>;
   /** 増えた原因。内訳のうち 1 時間に増えた量の多いもの 3 つ。1 時間前の内訳が無ければ、今の量の多いもの 3 つ */
   causes(): readonly Cause[];
   /** 最後の内訳（1 時間ごと）での、セッションを削除すると空く大きさ（作業場所・サイドカーのデータ・コンテナの書き込みの層）。まだ測っていなければ null */
@@ -654,6 +663,7 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
     },
     stage: () => (latest() === null ? null : memory().stage),
     record: async (line) => await write([line], deps.now()),
+    decisions: async (sinceMs) => (await readHistory(deps.dir, sinceMs, deps.now())).flatMap(({ row }) => (row.type === "decision" ? [row] : [])),
     causes: breakdowns.causes,
     sessionBytes: breakdowns.sessionBytes,
     report: () => {

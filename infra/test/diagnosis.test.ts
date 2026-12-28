@@ -131,6 +131,11 @@ describe("失敗（failures）", () => {
     ]);
   });
 
+  it.each(["MergeCheckUnregisteredError", "MergeCheckPullUnreadableError", "MergeCheckRefusedError"])("承認のチェックを付けられなかった警告は、理由の名前を other にまとめずに返す（%s）", async (error) => {
+    const w = world({ rows: [row({ [F.level]: "warn", [F.error]: error })] });
+    expect((await w.ask({ kind: "failures", ...HOURS_2 }))["rows"]).toMatchObject([{ level: "warn", error }]);
+  });
+
   it("形に当たらず同じ値になった行は、同じ時間のまとまりの中だけで 1 つにまとめる", async () => {
     const bad = { [F.operation]: "teams.get", [F.level]: "error" };
     const w = world({

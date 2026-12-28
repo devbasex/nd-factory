@@ -1,0 +1,183 @@
+import { createHash } from "node:crypto";
+import { mkdir, readdir, readFile, rm, stat, utimes } from "node:fs/promises";
+import { join } from "node:path";
+import type { SessionPlugin } from "@nd-factory/contracts/machine-endpoint";
+import { PLUGIN_PACK_BYTES_MAX, RESERVED_PLUGIN_NAMES } from "@nd-factory/contracts/plugins";
+import { type AuditPlacedPlugins, PLACED_SESSIONS_MAX } from "@nd-factory/contracts/rows/audit";
+import { pluginsKept } from "@nd-factory/contracts/runtime-channel/session-containers";
+import { LONG_MS, SCRIPT, type SessionManager, sessionNames } from "../session-containers.ts";
+import { orMissing, writeFileAtomic } from "../state.ts";
+import type { ManagerDeps, SessionHost } from "./host.ts";
+
+// 本人が入れたプラグインと Skill（docs/nd-factory/plugins.md の「1 つを置くまで」）。中身は、コンテナの中の本人の GitHub のログインで取得し、
+// PC の置き場に残して、ほかのセッションでも使う。コンテナの中で root が、選んだ SHA の中身かを確かめてから置く
+
+/** 取得したもの（Git の pack）を残す、状態ディレクトリの中の置き場 */
+const PLUGINS_DIR = "plugins";
+/** 取得か配置に失敗したものを試し直すまでの長さ */
+const RETRY_MS = 10 * 60_000;
+/** セッションを始めるときに、配置を待つ長さ。過ぎたら会話を始め、残りは裏で置く */
+const START_WAIT_MS = 60_000;
+/** どのセッションも使わなくなった写しを残す長さと、見回る間隔 */
+const UNUSED_MS = 30 * 24 * 60 * 60_000;
+const SWEEP_MS = 24 * 60 * 60_000;
+/** 中身が決まりに合わず、取り直しても置けない（session.sh の plugin-place の終了コード） */
+const REFUSED = 3;
+/** コンテナの中の手順が、まだ plugins-keep を知らない前の版（session.sh の「知らない手順」）。手順は、同じ回に hooks.ts が裏で入れ替える */
+const UNKNOWN_STEP = 2;
+
+/** 置いたものの印。違えば、選んだものと違う中身である */
+export const pluginMark = ({ repository, path, commit_sha }: SessionPlugin): string => JSON.stringify([repository, path, commit_sha]);
+const copyOf = (plugin: SessionPlugin): string => `${createHash("sha256").update(pluginMark(plugin)).digest("hex")}.pack`;
+
+type Placed = AuditPlacedPlugins[number]["plugins"];
+/** 置く一覧。all は今あるものを残し、none は置き場ごと消す */
+type Wanted = readonly SessionPlugin[] | "all" | "none";
+/** セッションごとの、置こうとしている一覧（JSON）と、置けなかったものを試し直す時刻 */
+type Aim = { readonly key: string; retryAt: number | null };
+
+export function createPlacedPlugins(deps: ManagerDeps, { run, operate }: SessionHost) {
+  const { machineId, signal, now } = deps;
+  const dir = join(deps.dir, PLUGINS_DIR);
+  /** 最後に受け取った、セッションごとの一覧。まだ受け取っていなければ null */
+  let received: ReadonlyMap<string, readonly SessionPlugin[]> | null = null;
+  const aims = new Map<string, Aim>();
+  /** 同じセッションの配置は、1 つずつ順に行う */
+  const tails = new Map<string, Promise<void>>();
+  /** 置いてあるものと、サーバーが受けた報告（JSON） */
+  const placed = new Map<string, Placed>();
+  const reported = new Map<string, string>();
+  const fetching = new Map<string, Promise<string | null>>();
+  /** 決まりに合わなかった中身。SHA が同じなら変わらないので、もう取得しない */
+  const refused = new Set<string>();
+  let sweptAt = -Infinity;
+
+  const problem = (reason: string): void => {
+    if (signal?.aborted !== true) deps.onProblem(reason);
+  };
+  const isUsed = (): boolean => deps.usesPlugins?.() === true;
+  /** 置く一覧。渡さない名前は、一覧にあっても置かない（plugins.md の「名前の重なり」） */
+  const wantedOf = (sessionId: string): readonly SessionPlugin[] => (received?.get(sessionId) ?? []).filter(({ name }) => !RESERVED_PLUGIN_NAMES.includes(name));
+
+  /** 取得した pack（base64）。PC の置き場に無ければ、セッションのコンテナの中で取得して残す。取得できなければ null */
+  const packOf = async (sessionId: string, plugin: SessionPlugin): Promise<string | null> => {
+    const copy = join(dir, copyOf(plugin));
+    const kept = await orMissing(readFile(copy), null);
+    if (kept !== null) return kept.toString("base64");
+    const { repository, path, commit_sha } = plugin;
+    const fetched = await run(["exec", sessionNames(sessionId, machineId).container, ...SCRIPT, "plugin-fetch", repository, path, commit_sha, String(PLUGIN_PACK_BYTES_MAX)], LONG_MS);
+    if (fetched.code !== 0 || fetched.stdout === "") return null;
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await writeFileAtomic(copy, Buffer.from(fetched.stdout, "base64"), 0o600);
+    return fetched.stdout;
+  };
+  /** 同じものを並べて取得しない */
+  const sharedPackOf = async (sessionId: string, plugin: SessionPlugin): Promise<string | null> => {
+    const key = copyOf(plugin);
+    const going = fetching.get(key) ?? packOf(sessionId, plugin).catch(() => null).finally(() => fetching.delete(key));
+    fetching.set(key, going);
+    return await going;
+  };
+
+  /** 1 つを取得して置く。置けたら真 */
+  const placeOne = async (sessionId: string, plugin: SessionPlugin): Promise<boolean> => {
+    if (refused.has(copyOf(plugin))) return false;
+    const pack = await sharedPackOf(sessionId, plugin);
+    if (pack === null) {
+      problem("session_plugin_not_fetched");
+      return false;
+    }
+    const { code } = await operate({ name: "session_plugin_place", session_id: sessionId, plugin, pack });
+    if (code === 0) return true;
+    if (code === REFUSED) refused.add(copyOf(plugin));
+    // 壊れた写しなら、次に取り直す
+    await rm(join(dir, copyOf(plugin)), { force: true });
+    problem(code === REFUSED ? "session_plugin_refused" : "session_plugin_not_placed");
+    return false;
+  };
+
+  /** 置いてあるものを `aim` にそろえる。待つ間に新しい一覧に替わったら、残りは次の回に任せる */
+  const settle = async (sessionId: string, aim: Aim, plugins: Wanted): Promise<void> => {
+    if (aims.get(sessionId) !== aim) return;
+    const { stdout, code } = await operate({ name: "session_plugins_keep", session_id: sessionId, plugins: typeof plugins === "string" ? plugins : [...plugins] });
+    if (code === UNKNOWN_STEP) {
+      if (aims.get(sessionId) === aim) aims.delete(sessionId);
+      return;
+    }
+    if (code !== 0) throw new Error("プラグインの置き場を用意できない");
+    // 残したものの SHA は、次に一覧を受けたときに確かめて報告する
+    if (plugins === "all") return;
+    const kept = pluginsKept.parse(JSON.parse(stdout));
+    const wanted = plugins === "none" ? [] : plugins;
+    const done = wanted.filter(({ name }) => kept.placed.includes(name));
+    for (const plugin of wanted.filter(({ name }) => !kept.placed.includes(name))) {
+      if (aims.get(sessionId) !== aim || signal?.aborted === true) break;
+      if (await placeOne(sessionId, plugin)) done.push(plugin);
+      else if (!refused.has(copyOf(plugin))) aim.retryAt = now() + RETRY_MS;
+    }
+    if (done.length > 0 || kept.removed || placed.has(sessionId)) placed.set(sessionId, done.map(({ name, commit_sha }) => ({ name, commit_sha })));
+  };
+
+  /** 一覧が前と違うか、試し直す時刻が来ていれば、裏でそろえる */
+  const follow = (sessionId: string, plugins: Wanted): Promise<void> => {
+    const key = JSON.stringify(plugins);
+    const before = aims.get(sessionId);
+    const tail = tails.get(sessionId) ?? Promise.resolve();
+    if (before?.key === key && (before.retryAt === null || before.retryAt > now())) return tail;
+    const aim: Aim = { key, retryAt: null };
+    aims.set(sessionId, aim);
+    const next = tail.then(() => settle(sessionId, aim, plugins)).catch(() => {
+      // 置き場を用意できなかった。次に一覧を受けたときに試し直す
+      if (aims.get(sessionId) === aim) aims.delete(sessionId);
+      problem("session_plugins_not_placed");
+    });
+    tails.set(sessionId, next);
+    return next;
+  };
+
+  /** 使っている写しの時刻を今にし、長く使っていない写しを消す */
+  const sweep = async (): Promise<void> => {
+    if (now() - sweptAt < SWEEP_MS) return;
+    sweptAt = now();
+    const used = new Set([...(received?.values() ?? [])].flat().map(copyOf));
+    for (const file of await orMissing(readdir(dir), [])) {
+      const path = join(dir, file);
+      if (used.has(file)) await utimes(path, now() / 1000, now() / 1000);
+      else if (now() - (await stat(path)).mtimeMs > UNUSED_MS) await rm(path, { force: true });
+    }
+  };
+
+  const placeSessionPlugins: SessionManager["placeSessionPlugins"] = (lists, sessions) => {
+    if (!isUsed()) received = null;
+    else if (lists !== undefined) received = new Map(lists.map(({ session_id, plugins }) => [session_id, plugins]));
+    for (const { session_id, state } of sessions) {
+      if (state !== "running") aims.delete(session_id);
+      else if (!isUsed()) void follow(session_id, "none");
+      // 受け取る前と、読めなかった回は、前に置いたものを残す
+      else if (received !== null) void follow(session_id, wantedOf(session_id));
+    }
+    if (received !== null) void sweep().catch(() => problem("session_plugins_not_swept"));
+  };
+
+  /** 会話を起こす前に置く。まだ一覧を受け取っていなければ、今あるものを残して置き場だけを用意する。投げず、待ちすぎない */
+  const placeForStart = async (sessionId: string): Promise<void> => {
+    // コンテナを作り直していれば、置いたものも消えている
+    aims.delete(sessionId);
+    const plugins: Wanted = !isUsed() ? "none" : received === null ? "all" : wantedOf(sessionId);
+    const placing = follow(sessionId, plugins);
+    const mayFetch = typeof plugins !== "string" && plugins.length > 0;
+    await (mayFetch ? Promise.race([placing, deps.wait(START_WAIT_MS)]) : placing);
+  };
+
+  const unreported = (): AuditPlacedPlugins =>
+    [...placed]
+      .filter(([sessionId, plugins]) => reported.get(sessionId) !== JSON.stringify(plugins))
+      .slice(0, PLACED_SESSIONS_MAX)
+      .map(([session_id, plugins]) => ({ session_id: session_id as AuditPlacedPlugins[number]["session_id"], plugins }));
+  const sent = (reports: AuditPlacedPlugins): void => {
+    for (const { session_id, plugins } of reports) reported.set(session_id, JSON.stringify(plugins));
+  };
+
+  return { placeSessionPlugins, placeForStart, unreported, sent };
+}
+export type PlacedPlugins = ReturnType<typeof createPlacedPlugins>;

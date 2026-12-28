@@ -21,7 +21,9 @@
         "rollback": "元に戻すには約 {{minutes}} 分かかります",
         "purpose": "何のために: {{purpose}}",
         "unchanged": "変更しないこと: {{text}}",
-        "decision": "あわせて決めること: {{decide}} → 推す案: {{recommendation}}（理由: {{reason}}）"
+        "decision": "あわせて決めること: {{decide}} → 推す案: {{recommendation}}（理由: {{reason}}）",
+        "designs": "入る Issue {{total}} 件のうち {{count}} 件に、確認する設計があります",
+        "noDesigns": "入る Issue {{total}} 件に、確認する設計はありません"
       },
       "documents": {
         "title": "読む資料",
@@ -53,7 +55,8 @@
         "releasePull": "リリースの Pull Request を本番へマージしてよいか",
         "other": "この工程を進めてよいか",
         "issueRequest": "この Issue を起票してよいか",
-        "verify": "手順どおりに操作して、期待どおりに動くかを回答してください"
+        "verify": "手順どおりに操作して、期待どおりに動くかを回答してください",
+        "designRelease": "この設計と中身で、このバージョンをリリースしてよいか"
       },
       "effects": {
         "requirementApprove": "この受け入れ条件で作り始めます",
@@ -72,7 +75,9 @@
           "as_expected": "確認が完了し、対象の Issue を閉じられるようになります",
           "different": "違った手順と起きたことを入力します。AI が原因を調べて直します",
           "cannot": "できない理由を入力します。後で確認するときも選べます"
-        }
+        },
+        "releaseRejectFix": "理由を入力して却下します。公開はされません。理由に「#41: 直す所」と書くと、AI がその Issue を直してから、もう一度承認を求めます",
+        "mergeRejectFix": "理由を入力して却下します。マージはされません。理由に「#41: 直す所」と書くと、AI がその Issue を直してから、もう一度承認を求めます"
       }
     }
   }

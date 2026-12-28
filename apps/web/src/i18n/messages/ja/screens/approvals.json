@@ -7,7 +7,7 @@
         "merge": "本番へのマージの承認",
         "other": "その他の質問",
         "issueRequest": "起票の依頼",
-        "release": "リリースの確認",
+        "release": "設計・リリース承認",
         "releasePull": "リリースの Pull Request のマージの承認",
         "ask": "質問",
         "verify": "検証依頼"
@@ -15,7 +15,7 @@
       "categories": {
         "requirement": "要求の承認",
         "design": "設計の承認",
-        "release": "リリースの承認"
+        "release": "設計・リリース承認"
       },
       "actions": {
         "filter": "プロジェクトで絞る",

@@ -11,6 +11,7 @@ import { createHooks } from "./session-manager/hooks.ts";
 import { createStandbys } from "./session-manager/standby.ts";
 import { createPlacedLists } from "./session-manager/placed-lists.ts";
 import { createPlacedProjects } from "./session-manager/placed-projects.ts";
+import { createPlacedPlugins } from "./session-manager/placed-plugins.ts";
 import { createCollector } from "./session-manager/collector.ts";
 import { createSidecars } from "./session-manager/sidecar.ts";
 import { createSecretPlacer } from "./session-manager/secrets.ts";
@@ -48,6 +49,7 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
   const standbys = createStandbys(deps, host, queue);
   const placedLists = createPlacedLists(deps, files);
   const placedProjects = createPlacedProjects(deps, host, queue, files);
+  const placedPlugins = createPlacedPlugins(deps, host);
   const secrets = createSecretPlacer(deps, host, queue);
   const tokens = createTokenPlacer(deps, files, secrets);
   const collector = createCollector(deps, host);
@@ -56,7 +58,7 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
   const consultations = createConsultations(deps, host, images);
   const stops = createStops(deps, host, queue, files);
   const start = createStart(deps, {
-    host, queue, images, projectImages, files, placedLists, placedProjects, sidecars, secrets, tokens, hooks,
+    host, queue, images, projectImages, files, placedLists, placedProjects, placedPlugins, sidecars, secrets, tokens, hooks,
     preparation: createPreparation(deps, host, files, tools, collector),
     containers: createContainers(deps, host, stops),
     materials: createMaterials(deps, host),
@@ -97,6 +99,9 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
     placeDocuments: placedLists.placeDocuments,
     placeSessionNumbers: placedLists.placeSessionNumbers,
     placeSessionProjects: placedProjects.placeSessionProjects,
+    placeSessionPlugins: placedPlugins.placeSessionPlugins,
+    placedPlugins: placedPlugins.unreported,
+    placedPluginsSent: placedPlugins.sent,
     keepCollector: collector.keepCollector,
     restoreCollector: collector.restoreCollector,
     removeCollector: collector.removeCollector,

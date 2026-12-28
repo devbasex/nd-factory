@@ -131,6 +131,7 @@ export const RUNTIME_FEATURES = [
   "mission_development",
   "mission_token",
   "own_issues",
+  "release_manifest",
   "repository_prepare",
   "repository_settings",
   "runtime_container",

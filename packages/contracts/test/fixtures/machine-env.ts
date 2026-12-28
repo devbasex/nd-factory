@@ -35,7 +35,14 @@ const required: readonly string[] = [
 
 /** 設定か反映の経路によって渡す。無いことが正しい設置がある */
 const optional: readonly string[] = [
-  "ND_RUNTIME_RELEASE", "RESPONSE_KEY_ARN", "RESPONSE_KEY_CHAIN", API_ENV_NAMES.responseChainBucket, "CLOUD_ACTIVE_SIGNING_KEY", "CLOUD_OIDC_ISSUER", "CLOUD_SIGNING_KEYS", API_ENV_NAMES.serviceVersion];
+  "ND_RUNTIME_RELEASE", "RESPONSE_KEY_ARN", "RESPONSE_KEY_CHAIN", API_ENV_NAMES.responseChainBucket, "CLOUD_ACTIVE_SIGNING_KEY", "CLOUD_OIDC_ISSUER", "CLOUD_SIGNING_KEYS", API_ENV_NAMES.serviceVersion,
+  // GitHub App（#3158）。設定した設置でだけ渡す
+  API_ENV_NAMES.githubAppId,
+  API_ENV_NAMES.githubAppClientId,
+  API_ENV_NAMES.githubAppSlug,
+  API_ENV_NAMES.githubAppClientSecretId,
+  API_ENV_NAMES.githubAppPrivateKeyId,
+];
 
 /** スタックは渡すが、起点がまだ読まない。読むコードを足すときに required へ移す（移さないと apps/api のテストが落ちる） */
 const unread: readonly string[] = [];
@@ -50,11 +57,6 @@ const userOnly: readonly string[] = [
   API_ENV_NAMES.tokenUrl,
   API_ENV_NAMES.idpNames,
   API_ENV_NAMES.enabledIdps,
-  API_ENV_NAMES.githubAppId,
-  API_ENV_NAMES.githubAppClientId,
-  API_ENV_NAMES.githubAppSlug,
-  API_ENV_NAMES.githubAppClientSecretId,
-  API_ENV_NAMES.githubAppPrivateKeyId,
   API_ENV_NAMES.notifySecretPrefix,
   API_ENV_NAMES.vapidPublicKey,
   API_ENV_NAMES.vapidPrivateKeyId,

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { runtimeContainerFileName } from "@nd-factory/contracts/runtime-channel";
+import { runtimeContainerFileName, runtimeFileName } from "@nd-factory/contracts/runtime-channel";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { App, CfnResource, Stack, Tags } from "aws-cdk-lib";
 import { Construct, type IConstruct } from "constructs";
@@ -217,7 +217,7 @@ function downloadName(stem: string, extension: string, sha256Hex: string): strin
 }
 
 // nd ランタイムの配布物
-export const ndRuntimeDownloadName = (sha256Hex: string): string => downloadName("nd-runtime", "mjs", sha256Hex);
+export const ndRuntimeDownloadName = (sha256Hex: string): string => `downloads/${runtimeFileName(sha256Hex)}`;
 
 // nd ランタイムのコンテナの部分の配布物（#1765）。nd ランタイムの本体が、署名したマニフェストの SHA-256 から同じ名前を作る
 export const ndRuntimeContainerDownloadName = (sha256Hex: string): string => `downloads/${runtimeContainerFileName(sha256Hex)}`;

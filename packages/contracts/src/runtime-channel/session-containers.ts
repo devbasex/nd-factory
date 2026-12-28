@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
-import { consultationMaterial, handoverInstruction, sessionCli, sharedDocumentPlace } from "../operations/machine-endpoint.ts";
+import { consultationMaterial, handoverInstruction, sessionCli, sessionPlugin, sharedDocumentPlace } from "../operations/machine-endpoint.ts";
+import { PLUGIN_PACK_BYTES_MAX, PLUGINS_MAX } from "../plugins.ts";
 import { branchName, SESSION_DOCKERFILE_MAX_BYTES } from "../rows/local.ts";
 import { githubRepo } from "../values.ts";
 import { commandOutcome } from "./command.ts";
@@ -103,6 +104,10 @@ export const OPERATIONS = [
   // 動いているセッションのコンテナの、決まった場所にファイルを置く
   z.strictObject({ name: z.literal("session_file_place"), ...session, file: placedFile, text: placedText }),
   z.strictObject({ name: z.literal("session_bundle_place"), ...session, bundle: bundledFile }),
+  // プラグインの置き場を用意し、plugins に無いものを消す。all は消さずに用意するだけ、none は置き場ごと消す。結果の標準出力は pluginsKept の JSON
+  z.strictObject({ name: z.literal("session_plugins_keep"), ...session, plugins: z.union([z.array(sessionPlugin).max(PLUGINS_MAX), z.enum(["all", "none"])]) }),
+  // 取得したプラグイン 1 つ（Git の pack を base64 にしたもの）の中身を確かめ、置き場に加える
+  z.strictObject({ name: z.literal("session_plugin_place"), ...session, plugin: sessionPlugin, pack: z.string().max(Math.ceil(PLUGIN_PACK_BYTES_MAX / 3) * 4) }),
   z.strictObject({ name: z.literal("session_documents_place"), ...session, place: sharedDocumentPlace.nullable() }),
   // 置いてある clis_script で CLI を今の版にする。空なら手順の既定のもの
   z.strictObject({ name: z.literal("session_clis_update"), ...session, clis: z.array(z.enum(["claude", "codex", ...sessionCli.options])).max(8) }),
@@ -124,6 +129,8 @@ export const OPERATIONS = [
 // コマンドの結果。終わらなかったか打たなかったときは、種類（ETIMEDOUT・STORAGE_RESERVING・name_taken など）と人が読む理由
 export const sessionOutcome = z.union([commandOutcome.options[0], z.strictObject({ error: z.string().max(64), text: z.string() })]);
 export type SessionOutcome = z.infer<typeof sessionOutcome>;
+// placed は、選んだとおりのものが置いてある名前。removed は、置いてあったものを消したか
+export const pluginsKept = z.object({ placed: z.array(z.string()), removed: z.boolean() });
 // problem は、取れずに組み立てへ戻る理由。取れたら null。none は置き場を持たない設置
 export const sessionImagePulled = z.strictObject({ problem: z.enum(["none", "session_image_not_published", "session_image_pull_failed", "session_image_digest_mismatch"]).nullable() });
 export type SessionImagePulled = z.infer<typeof sessionImagePulled>;

@@ -67,7 +67,8 @@ export const RUNTIME_LOG_LINES = {
   runtime_outdated: { kind: "update", scope: "all", shown: ["min_version"] },
   runtime_update_started: { kind: "update", scope: "all", shown: ["version"] },
   runtime_updated: { kind: "update", scope: "all", shown: ["version", "node"] },
-  runtime_update_failed: { kind: "update", scope: "all", shown: ["version", "reason"] },
+  // refused は、署名の合う Release Manifest を受けなかった理由（release-receipts.ts の ReleaseRefusal）
+  runtime_update_failed: { kind: "update", scope: "all", shown: ["version", "reason", "refused"] },
   runtime_rolled_back: { kind: "update", scope: "all", shown: ["from", "to", "reason", "node"] },
   // 新しい版が起動の途中で落ちた。step は落ちた段階、error は誤りの名前
   run_start_failed: { kind: "update", scope: "all", shown: ["version", "step", "error"] },

@@ -46,7 +46,7 @@ export function fakeDocker() {
     workDenied: new Set(["0"]),
     /** 止まっていたコンテナを始め直すときの `/tmp` の片付け（sh -c の手順を受け、残った数と量を返す） */
     clearTmp: (_script: string): CommandResult => ok("0 4\n"),
-    scripts: { clone: ok("docker: no\n"), "project-dockerfile": ok(`${JSON.stringify({ commit: COMMIT, dockerfile: null })}\n`), unsaved: ok(JSON.stringify({ changes: 0, commits: 0, stashes: 0, unknown: false })) } as Record<string, CommandResult | (() => CommandResult)>,
+    scripts: { clone: ok("docker: no\n"), "plugins-keep": ok('{"placed":[],"removed":false}\n'), "project-dockerfile": ok(`${JSON.stringify({ commit: COMMIT, dockerfile: null })}\n`), unsaved: ok(JSON.stringify({ changes: 0, commits: 0, stashes: 0, unknown: false })) } as Record<string, CommandResult | (() => CommandResult)>,
     runner: (async (args, opts): Promise<CommandResult> => {
       fake.calls.push([...args]);
       if (opts?.input !== undefined) fake.inputs.push({ args: [...args], input: opts.input });

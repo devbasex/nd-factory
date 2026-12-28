@@ -321,6 +321,13 @@ join_plan() {
     fi
   done < <(project_repos)
 }
+# 本人が入れたプラグインと Skill（docs/nd-factory/plugins.md の「届け方」）。下の plugins-keep と plugin-place の手順が root で置き、`claude` の手順が、
+# 人が会話する Claude Code にだけ --plugin-dir で渡す。中の利用者は読むだけ。フィーチャートグル plugins が Off の間は、フォルダごと無い
+plugins=${ND_PLUGINS:-/opt/nd-session/plugins}
+# 置いたものの、リポジトリ・パス・SHA。プラグインのフォルダの中には書かず、隣に置く
+plugin_marks=${ND_PLUGIN_MARKS:-/opt/nd-session/plugin-marks}
+# ndf と同じ名前のフォルダを Claude Code の側でも読ませない、管理の設定（plugins.md の「名前の重なり」）
+plugin_settings=${ND_PLUGIN_SETTINGS:-/etc/claude-code/managed-settings.d/50-nd-plugins.json}
 # プロジェクトの設定の写し（docs/nd-factory/detail/session-claude.md の「プロジェクトの設定の写し」）。nd ランタイムが root で置き、値は入っていない
 project=${ND_PROJECT:-/opt/nd-session/project.json}
 # 写しにあるリポジトリ（主が先）。写しが無いか、テーマの相談なら何も出さない。$1 が sub ならサブリポジトリだけ、main なら主リポジトリだけ
@@ -1030,7 +1037,7 @@ EOF
 claude)
   entry=$2
   shift 2
-  args=("$@") head=$guide_head theme='' folder='' talk='' mode_at='' tools=''
+  args=("$@") head=$guide_head theme='' folder='' talk='' with_butler='' mode_at='' tools=''
   for ((i = 0; i + 1 < $#; i++)); do
     case "${args[i]}" in
     --permission-mode) mode_at=$((i + 1)) ;;
@@ -1056,6 +1063,7 @@ claude)
       break
     fi
     if [[ "${args[i + 1]}" = *"$butler_head"* ]]; then
+      with_butler=yes
       args[i + 1]=$(session_guide '' '' "$butler")$'\n'$butler_guide
     else
       args[i + 1]=$(session_guide "$theme" "$folder")
@@ -1064,6 +1072,8 @@ claude)
   if [ -n "$talk" ] && settings=$(jq -ce '{language: .claude}' "$language" 2> /dev/null); then args=(--settings "$settings" "${args[@]}"); fi
   # ミッションのセッションの会話にだけ、設定の手順書を渡す。起動の引数（start）に書くと、中継が古い引数を使い回すので、ここで付ける
   if [ -n "$talk" ] && [ -s "$mission" ] && [ -d "$scenarios" ]; then args=(--plugin-dir "$scenarios" "${args[@]}"); fi
+  # 本人が入れたプラグインは、人が会話する Claude Code にだけ渡す。バトラーと、会話の案内を持たない ndf run のワーカーには渡さない（plugins.md の「承認で決めること」の 3）
+  if [ -n "$talk" ] && [ -z "$with_butler" ] && [ -d "$plugins" ]; then args=(--plugin-dir "$plugins" "${args[@]}"); fi
   # 人と話す会話にだけ、コネクタの中継を登録する（connectors.md の「コネクタの中継」）。アカウントの置き場にも .claude.json にも書かない。
   # 値を続けて取る引数なので、後ろの引数を巻き込まないよう = でつなぐ
   if [ -n "$talk" ] && [ -r "$secrets/connector/mcp.json" ]; then args=("--mcp-config=$secrets/connector/mcp.json" "${args[@]}"); fi
@@ -1515,15 +1525,179 @@ else:
 
 # root で打つ。`ndf` の入口を、入っている NDF のプラグインを呼ぶものに置き換える。イメージに入れた版を直に指すと、プラグインを新しくしても
 # 古い版が動き、中継も「動いている導入先と一致する導入が無い」と自分の更新を飛ばす（#810）。プラグインが読めなければ、イメージの版を呼ぶ
+# 導入の記録の範囲は、ふだんは user で、管理の設定（shared/plugins.sh の plugin_settings）が ndf を有効にすると Claude Code が managed に変える。
+# 両方あれば、後に更新した方を呼ぶ
 ndf-entry)
   entry=${ND_NDF_ENTRY:-/usr/local/bin/ndf}
   cat > "$entry.new" << 'EOF'
 #!/bin/sh
-root=$(jq -r '.plugins["ndf@ai-plugins"][]? | select(.scope == "user") | .installPath' "$HOME/.claude/plugins/installed_plugins.json" 2> /dev/null)
+root=$(jq -r '[.plugins["ndf@ai-plugins"][]? | select(.scope == "user" or .scope == "managed")] | max_by(.lastUpdated // "") | .installPath // empty' "$HOME/.claude/plugins/installed_plugins.json" 2> /dev/null)
 [ -x "$root/bin/ndf" ] || root=/opt/ai-plugins/plugins/ndf
 exec "$root/bin/ndf" "$@"
 EOF
   chmod 755 "$entry.new" && mv -f "$entry.new" "$entry"
+  ;;
+
+# リポジトリ $2 のコミット $4 から、フォルダ $3（根は空）の中身と、そこまでのフォルダの一覧だけを、本人の GitHub のログインで取得し、Git の pack を base64 で出す。
+# pack は $5 バイトまで。中の利用者が打つので、中身が選んだ SHA のものかは、root で置く plugin-place が確かめる
+plugin-fetch)
+  store=$(mktemp -d)
+  trap 'rm -rf "$store"' EXIT
+  export GIT_TERMINAL_PROMPT=0
+  git init -q --bare "$store/git"
+  cd "$store/git"
+  git remote add origin "https://github.com/$2.git"
+  timeout 120 git fetch -q --depth 1 --no-tags --filter=blob:none origin "$4" >&2 || fail 1 "プラグインのコミットを取得できません"
+  {
+    echo "$4"
+    git rev-parse --verify "$4^{tree}"
+    folder=''
+    IFS=/ read -ra names <<< "$3"
+    for name in "${names[@]}"; do
+      folder=${folder:+$folder/}$name
+      git rev-parse --verify "$4:$folder"
+    done
+    git ls-tree -r -t "$4:$3" | awk '$2 != "commit" { print $3 }'
+  } > "$store/objects" || fail 1 "プラグインのフォルダがありません"
+  timeout 120 git pack-objects -q --stdout < "$store/objects" > "$store/pack" || fail 1 "プラグインの中身を取得できません"
+  [ "$(stat -c %s "$store/pack")" -le "$5" ] || fail 1 "プラグインが大きすぎます"
+  base64 -w 0 "$store/pack"
+  ;;
+
+# root で打つ。標準入力の pack（base64）から、コミット $4 のフォルダ $3 をプラグイン $2 として置く。$5 は置いたものの印、$6 は中身の大きさの上限（バイト）。
+# pack は中の利用者が取得したものなので信じない。Git の ID は中身から計算し直されるので、コミットからたどれたものは、選んだ SHA の中身である。
+# 決まりに合わない中身なら終了コード 3（取り直しても変わらない）。利用者の Git の設定は読まない。書きかけは . で始まるフォルダに置き、最後に名前を変える
+plugin-place)
+  umask 022
+  export HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  store=$(mktemp -d)
+  trap 'rm -rf "$store"' EXIT
+  git init -q --bare "$store"
+  base64 -d | git -C "$store" index-pack --stdin > /dev/null || fail 1 "プラグインの pack を読めません"
+  code=0
+  python3 -I -c '
+import json, os, shutil, subprocess, sys, tempfile
+store, root, marks, name, path, sha, mark, limit = sys.argv[1:]
+
+def refuse(why):
+    print(why, file=sys.stderr)
+    sys.exit(3)
+
+def git(*args, data=None):
+    return subprocess.run(["git", "-C", store, *args], input=data, stdout=subprocess.PIPE, check=True).stdout
+
+def write(target, data, mode):
+    with open(target, "xb") as out:
+        out.write(data)
+    os.chmod(target, mode)
+
+if git("cat-file", "-t", sha).strip() != b"commit":
+    refuse("選んだ SHA がコミットでない")
+entries = []
+for line in filter(None, git("ls-tree", "-r", "-l", "-z", f"{sha}:{path}").split(b"\0")):
+    meta, file = line.split(b"\t", 1)
+    mode, kind, oid, size = meta.split()
+    if any(part in (b"", b".", b"..") for part in file.split(b"/")):
+        refuse("フォルダの外を指す名前がある")
+    entries.append((mode, kind, oid, 0 if kind == b"commit" else int(size), file))
+if sum(entry[3] for entry in entries) > int(limit):
+    refuse("中身が大きすぎる")
+
+stage = tempfile.mkdtemp(prefix=".", dir=root)
+try:
+    blobs = git("cat-file", "--batch", data=b"".join(oid + b"\n" for _, kind, oid, _, _ in entries if kind == b"blob"))
+    at, links = 0, []
+    for mode, kind, oid, size, file in entries:
+        target = os.path.join(os.fsencode(stage), file)
+        if kind == b"commit":
+            os.makedirs(target)
+            continue
+        at = blobs.index(b"\n", at) + 1
+        data = blobs[at:at + size]
+        at += size + 1
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        if mode == b"120000":
+            links.append((target, data))
+        else:
+            write(target, data, 0o555 if mode == b"100755" else 0o444)
+    # リンクは、ほかをすべて書いた後に作る。先に作ると、リンクの先へ書きうる
+    for target, to in links:
+        os.symlink(to, target)
+    inside = os.fsencode(os.path.realpath(stage))
+    for target, _ in links:
+        if os.path.commonpath([inside, os.path.realpath(target)]) != inside:
+            refuse("フォルダの外を指すリンクがある")
+
+    manifest = os.path.join(stage, ".claude-plugin", "plugin.json")
+    if os.path.lexists(manifest):
+        try:
+            with open(manifest, encoding="utf-8") as text:
+                found = json.load(text)
+        except (OSError, ValueError):
+            refuse("plugin.json を読めない")
+        if not isinstance(found, dict) or found.get("name") != name:
+            refuse("plugin.json の名前が、選んだ名前と違う")
+    elif os.path.isfile(os.path.join(stage, "SKILL.md")):
+        # 単独の Skill は、同じ名前のプラグインに包む
+        skill, stage = stage, tempfile.mkdtemp(prefix=".", dir=root)
+        os.makedirs(os.path.join(stage, "skills"))
+        os.rename(skill, os.path.join(stage, "skills", name))
+        os.makedirs(os.path.join(stage, ".claude-plugin"))
+        write(os.path.join(stage, ".claude-plugin", "plugin.json"), json.dumps({"name": name}).encode(), 0o444)
+    else:
+        refuse("plugin.json も SKILL.md も無い")
+
+    with open(os.path.join(marks, name), "w") as out:
+        out.write(mark)
+    for folder, _, _ in os.walk(stage, topdown=False):
+        os.chmod(folder, 0o555)
+    os.rename(stage, os.path.join(root, name))
+except BaseException:
+    shutil.rmtree(stage, ignore_errors=True)
+    raise' "$store" "$plugins" "$plugin_marks" "$2" "$3" "$4" "$5" "$6" || code=$?
+  [ "$code" = 0 ] || fail "$([ "$code" = 3 ] && echo 3 || echo 1)" "プラグイン $2 を置けません"
+  ;;
+
+# root で打つ。標準入力の {名前: 印} に無いか、印の違うプラグインを消し、残したものを JSON で出す。"all" なら消さず、"none" なら置き場も管理の設定も消す。
+# 置いたフォルダは書けなくしてあるので、消す前に書けるように戻す（root も --cap-drop ALL を受ける）。Claude Code に消しかけを読ませないよう、先に . で始まる名前へ変える
+plugins-keep)
+  umask 022
+  python3 -I -c '
+import json, os, shutil, sys, tempfile
+root, marks, settings = sys.argv[1:]
+wanted = json.load(sys.stdin)
+placed, removed = [], False
+
+def drop(path):
+    for folder, _, _ in os.walk(path):
+        os.chmod(folder, 0o755)
+    shutil.rmtree(path)
+
+for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+    path, mark = os.path.join(root, name), os.path.join(marks, name)
+    if name.startswith("."):
+        drop(path)
+        continue
+    text = open(mark).read() if os.path.exists(mark) else None
+    if wanted == "all" or (wanted != "none" and text is not None and wanted.get(name) == text):
+        placed.append(name)
+        continue
+    gone = tempfile.mkdtemp(prefix=".", dir=root)
+    os.rename(path, gone)
+    drop(gone)
+    removed = True
+if wanted == "none":
+    for path in (root, marks):
+        if os.path.isdir(path):
+            drop(path)
+    if os.path.exists(settings):
+        os.remove(settings)
+else:
+    for path in (root, marks, os.path.dirname(settings)):
+        os.makedirs(path, exist_ok=True)
+    with open(settings, "w") as out:
+        json.dump({"enabledPlugins": {"ndf@ai-plugins": True}}, out)
+print(json.dumps({"placed": placed, "removed": removed}))' "$plugins" "$plugin_marks" "$plugin_settings" || fail 1 "プラグインの置き場を用意できません"
   ;;
 
 # ---- プロジェクトの Dockerfile（docs/nd-factory/detail/project-images.md の「プロジェクトのイメージ」）。GitHub のログインだけをマウントした一時のコンテナで打つ ----
@@ -2241,7 +2415,9 @@ update-ndf)
   else
     timeout 150 claude plugin marketplace update ai-plugins >&2
   fi
-  timeout 120 claude plugin update ndf@ai-plugins -y --scope user >&2
+  # 導入の記録が managed だけなら（ndf-entry の説明）、user を指すと「入っていない」と断られる
+  scope=$(jq -r 'if ([.plugins["ndf@ai-plugins"][]?.scope] | (index("managed") and (index("user") | not))) then "managed" else "user" end' "$plugins/installed_plugins.json" 2> /dev/null) || true
+  timeout 120 claude plugin update ndf@ai-plugins -y --scope "${scope:-user}" >&2
   timeout 240 ndf --version
   ;;
 

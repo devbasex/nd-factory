@@ -1,0 +1,4 @@
+{
+  "announced": true,
+  "description": "Release Manifest の受け取り（#3069。知らせない版は、年月日の番号の配布のマニフェストだけを読める）"
+}

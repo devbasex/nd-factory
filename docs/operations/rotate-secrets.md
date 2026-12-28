@@ -91,13 +91,13 @@ Google の OAuth クライアントも GitHub の OAuth App も、secret を 2 �
 
 ## GitHub App の client secret と秘密鍵
 
-API の関数（秘密鍵は通知を送る関数も）が実行のときに器を読み、読んだ値を 5 分まで使い続ける。GitHub App は client secret も秘密鍵も複数を同時に持てるので、止まる時間は無い。client secret と秘密鍵は別々に回してよい。漏れたのが片方なら、その片方だけを回す。
+API の関数（秘密鍵は通知を送る関数とマシンの API の関数も）が実行のときに器を読み、読んだ値を 5 分まで使い続ける。GitHub App は client secret も秘密鍵も複数を同時に持てるので、止まる時間は無い。client secret と秘密鍵は別々に回してよい。漏れたのが片方なら、その片方だけを回す。
 
 | 順 | すること | 古い値 |
 | --- | --- | --- |
 | 1 | 組織の「Developer settings > GitHub Apps」の App で、新しい client secret（「Generate a new client secret」）か秘密鍵（「Generate a private key」。`.pem` が落ちる）を作る | 使える |
 | 2 | 器へ入れる。client secret は [器の値を入れる](#器の値を入れる) で `<prefix>/<environment>/github-app-client-secret` へ。秘密鍵は落ちた `.pem` を `--secret-string file://<.pem>` で `<prefix>/<environment>/github-app-private-key` へ入れ、入れた後に `.pem` を消す | 使える |
-| 3 | 5 分より長く待つ。API の関数が前の値を使い終える | 使える |
+| 3 | 5 分より長く待つ。器を読むどの関数も、前の値を使い終える | 使える |
 | 4 | フロントで、接続したリポジトリの一覧が読めることを確かめる（秘密鍵）。client secret は、「GitHub App 連携」の「GitHub App インストール」から GitHub へ行き、フロントへ戻れることを確かめる | 使える |
 | 5 | 1 の画面で、古い client secret か古い秘密鍵を消す | 使えない |
 

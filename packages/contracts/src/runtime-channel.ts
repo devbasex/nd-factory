@@ -11,11 +11,12 @@ import * as sessions from "./runtime-channel/sessions.ts";
 // 仕事（JOBS）と Docker の決めた操作（OPERATIONS）の形は、機能のまとまりごとに runtime-channel/ のファイルが持つ。足すときは、そのまとまりのファイルだけを変える
 
 // 取り決めの版。Docker の決めた操作を足すか、形を変えたら 1 つ上げる。仕事を足すだけなら、名乗りの jobs で分かるので上げない
-export const CHANNEL_PROTOCOL = 7;
+export const CHANNEL_PROTOCOL = 8;
 // 本体が受ける取り決めか。今の版と、1 つ前の版を受ける
 export const acceptsProtocol = (protocol: number, own: number = CHANNEL_PROTOCOL): boolean => protocol === own || protocol === own - 1;
 
-// コンテナの部分の配布物の名前。中身の SHA-256 で決まるので、本体は、配布キーで確かめたマニフェストの値だけから取得の URL を作れる
+// 配布物の名前。中身の SHA-256 で決まるので、本体は、配布キーで確かめたマニフェストの値だけから取得の URL を作れる
+export const runtimeFileName = (sha256Hex: string): string => `nd-runtime-${sha256Hex.slice(0, 12)}.mjs`;
 export const runtimeContainerFileName = (sha256Hex: string): string => `nd-runtime-container-${sha256Hex.slice(0, 12)}.mjs`;
 
 export const rpcMessage = z.union([

@@ -1,0 +1,86 @@
+import { ndfListsQueuedRuns, supervisorStatusUnreadable } from "@nd-factory/contracts/ndf-run";
+import { useI18n } from "../../i18n/context.ts";
+import { OrderAskDialog, type QueueOrdering } from "./queue-order.tsx";
+import { idleReasons, movingEntries, type QueueEntry, type QueueView, type SessionQueue, type StateLabel } from "./queue-view.ts";
+
+// 進捗のパネル（queue-panel.tsx）の、カードの外と着手前のカードに出す知らせ
+
+/** 案内するコマンドの名前。そのコンテナの NDF が受ける名前にする */
+export const commandOf = (queue: SessionQueue | null): string => queue?.command ?? "supervisor";
+
+/** 計画の形の版を読めないときの知らせ。承認と問い合わせが無いとは言わず、更新が要ると出す（#1608） */
+export function ApprovalsUnreadable() {
+  const { t } = useI18n();
+  return (
+    <p className="nd-note" role="alert" data-part="approvals-unreadable">
+      {t("local.queue.approvalsUnreadable")}
+    </p>
+  );
+}
+
+/** 動いている実行が無いことと、その理由の 1 行（#1968）。理由を言い切れなければ出さない */
+function IdleNote({ reasons }: { reasons: readonly StateLabel[] }) {
+  const { t } = useI18n();
+  if (reasons.length === 0) return null;
+  return (
+    <p className="nd-note" data-part="queue-idle">
+      {t("local.queue.idle", { reasons: reasons.map((reason) => ("key" in reason ? t(reason.key) : reason.text)).join("・") })}
+    </p>
+  );
+}
+
+/** 知らせを決める、キューとコンテナの様子。beforeResume は、再開した後の値がまだ届いていないか */
+type QueueState = { queue: SessionQueue; halted: boolean; beforeResume: boolean };
+
+/** 中断と停止の知らせの文。どちらでもなければ null */
+function usePausedNote({ queue, halted, beforeResume }: QueueState, paused: boolean): string | null {
+  const { t } = useI18n();
+  if (halted && (paused || queue.state !== null)) return t("local.queue.pausedStopped");
+  if (!halted && beforeResume) return t("local.queue.beforeResume");
+  return paused ? t("local.queue.pausedRunning", { command: commandOf(queue) }) : null;
+}
+
+/** 計画の全体についての知らせ。asked は、パネルに出す行に、承認と質問の今を合わせたもの */
+export function QueueNotes({ view, asked, ...state }: QueueState & { view: QueueView; asked: () => readonly QueueEntry[] }) {
+  const { t } = useI18n();
+  const { queue } = state;
+  const note = usePausedNote(state, view.paused);
+  // 担当者のために計画から外れた Issue の数（#2235）。知らせない前の NDF では出さない
+  const outside = queue.outside_assignee;
+  // 中断と停止は上の知らせが理由を言い、読めなかった回は動いていないと言い切れない
+  const idle = note !== null || queue.unread === true || movingEntries(view.groups).length > 0 ? [] : idleReasons(queue, asked());
+  return (
+    <>
+      {supervisorStatusUnreadable(queue.status_version) ? <ApprovalsUnreadable /> : null}
+      <IdleNote reasons={idle} />
+      {view.slots.over ? <p className="nd-note" data-part="queue-over">{t("local.queue.over")}</p> : null}
+      {outside === undefined ? null : (
+        <p className="nd-note" data-part="queue-outside-assignee">
+          {t("local.queue.outsideAssignee", { none: outside.none, others: outside.others })}
+        </p>
+      )}
+      {note === null ? null : <p className="nd-note" data-part="queue-paused">{note}</p>}
+      {queue.unread === true ? <p className="nd-note" data-part="queue-unread">{t("local.queue.unread")}</p> : ndfListsQueuedRuns(queue.command) ? null : <p className="nd-note" data-part="queue-no-waiting">{t("local.queue.noWaiting")}</p>}
+    </>
+  );
+}
+
+/** 着手前のカードの、並び順についての知らせと、照合できない間の押下で人に聞くダイアログ */
+export function OrderNotes({ ordering, queued }: { ordering: QueueOrdering; queued: readonly QueueEntry[] }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {ordering.problem === null ? null : (
+        <p className="nd-note" role="alert" data-part="order-problem">
+          {ordering.problem}
+        </p>
+      )}
+      {new Set(queued.map((entry) => entry.repo)).size < 2 ? null : (
+        <p className="nd-note" data-part="order-scope">
+          {t("local.queue.order.scope")}
+        </p>
+      )}
+      <OrderAskDialog ordering={ordering} />
+    </>
+  );
+}

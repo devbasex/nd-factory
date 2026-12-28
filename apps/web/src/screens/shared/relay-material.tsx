@@ -9,6 +9,7 @@ import type { Approval } from "./approval-material.tsx";
 import { DecisionOutline } from "./decision-outline.tsx";
 import { type Decision, ReasonField, useAnswerDraft } from "./decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
+import { asksIssueFix } from "./release-designs.tsx";
 
 // オーガナイザーが人へ出すときに付け直した取り次ぎの資料（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「取り次ぎの資料の並び」、#1385・#1488）。
 // どの依頼も、決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料の 5 つを先に出す。取り次ぎの資料があれば、元の資料は（要求の承認を除いて）閉じた折り畳みに置き、
@@ -92,7 +93,7 @@ export function RelayAnswers({ approval, relay, decision, extra }: { approval: A
         ))}
         <FieldError id={`${id}-option-error`} errorKey={errors["option"]} />
       </fieldset>
-      {relay.free_text ? <ReasonField id={id} label={t("local.relay.note")} value={note} onChange={setNote} errorKey={errors["reason"]} /> : null}
+      {relay.free_text ? <ReasonField id={id} label={t("local.relay.note")} value={note} onChange={setNote} errorKey={errors["reason"]} {...(asksIssueFix(approval) ? { hint: t("screens.approvalDetail.designs.rejectHint") } : {})} /> : null}
       <div className="nd-answer-bar">
         {extra}
         <Button variant="primary" disabled={decision.locked} onClick={send}>
