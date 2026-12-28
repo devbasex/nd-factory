@@ -9,6 +9,7 @@ covers:
   - "apps/nd-runtime/src/detach-front.ts"
   - "apps/nd-runtime/src/deleted-machine.ts"
   - "apps/web/src/screens/shared/machine-detach.tsx"
+  - "apps/web/src/screens/shared/connected-detach.tsx"
 ---
 
 # PC を休ませる・終了する・切り離す・操作せずに止まるときの作り
@@ -31,6 +32,7 @@ covers:
 | `src/deleted-machine.ts` | [登録を解除された PC](#登録を解除された-pc) のセッションを止める |
 | `apps/api/src/modules/machines/machine-detaches.ts`・`apps/web/src/screens/shared/machine-detach.tsx` | [無くした・壊れた PC の切り離し](#無くした壊れた-pc-の切り離し) の操作と、ボタン・残りの手順 |
 | `apps/api/src/modules/machines/machine-detaches.ts`・`detach-rows.ts` | [つながっている PC の切り離しの受け渡し](#つながっている-pc-の切り離しの受け渡し)。前者は操作と PC からの知らせ、後者は進みと一覧の読み方 |
+| `apps/web/src/screens/shared/connected-detach.tsx` | [つながっている PC の切り離しのフロント](#つながっている-pc-の切り離しのフロント)。始めるボタン・変更の一覧・消す直前の確認・進みと結果 |
 | `src/install.ts` の `restartServiceCommand` | `restart` が、動いているセッションを止めずに常駐サービスだけを[起こし直す](#起こし直すrestart) |
 | `src/run/stops.ts`・`src/run/heartbeat.ts`・`src/run.ts` | 写しをハートビートに載せ、応答の `stop_seen` を渡す。スリープの見分けと、SIGTERM を受けたときの片付け |
 
@@ -84,7 +86,7 @@ covers:
 
 ## つながっている PC の切り離しの受け渡し
 
-止める・数える・残す・消すは PC が行い、サーバーは指示・変更の一覧・選んだ答えを受け渡す。形は `packages/contracts/src/rows/local/machine-detaches.ts` と `packages/contracts/src/operations/machine/machine-detaches.ts` にある。PC の側の作りは [フロントからの切り離し](#フロントからの切り離し) にある。つながっている PC で始めるフロントの操作はまだ無く、「この PC を切り離す」はオフラインの PC にだけ出る。始められるのは API からである。
+止める・数える・残す・消すは PC が行い、サーバーは指示・変更の一覧・選んだ答えを受け渡す。形は `packages/contracts/src/rows/local/machine-detaches.ts` と `packages/contracts/src/operations/machine/machine-detaches.ts` にある。PC の側の作りは [フロントからの切り離し](#フロントからの切り離し)、フロントの作りは [つながっている PC の切り離しのフロント](#つながっている-pc-の切り離しのフロント) にある。
 
 ```mermaid
 stateDiagram-v2
@@ -128,6 +130,24 @@ stateDiagram-v2
 | 進みはマシンの行の `detach` に、一覧と答えは別の行（`MACHINE#<マシン>` / `DETACH_CHANGES`）に置く。一覧は 200 件まで | マシンの行は要求のたびに書き直すので、大きくしない。200 件なら 1 行の上限（400 KB）に収まる |
 | 登録の解除は、`machines.delete` と同じ列と行を書く。理由の種類は、切り離しで選んだもの、無ければ「使わなくなった」にする。解除した後の要求は 401 `machine_deleted` なので、PC は送り直してこれが返れば解除できたとみなす | 解除の決まりを 2 か所に持たない |
 | つながっている PC の `secret_names` は空で返す | 渡したシークレットは PC から消えるので、替えるよう求めない |
+
+### つながっている PC の切り離しのフロント
+
+所有PC の「動作環境」の、休ませる・戻すの行の下に出す。フロントは指示と答えを送るだけで、進みは `machines.list` の `detach` から描く。見本は [変更の一覧](../mock/issue-3002-list.png) と [消す直前の確認](../mock/issue-3002-confirm.png) にある。
+
+| 決まり | 理由と採らなかった案 |
+| --- | --- |
+| フィーチャートグル `machine_detach` が On で、`detach.supported` が真の、つながっている PC にだけボタンを出す。オフラインの PC には、[無くした・壊れた PC](#無くした壊れた-pc-の切り離し) のボタンを出す | 受けられない版の PC で押しても断られる |
+| 切り離しの途中で PC がオフラインになったら、進みと「PC に接続すると続けます」を出し、変更の一覧と始め直すボタンは出さない。無くした・壊れた PC のボタンは、ほかのオフラインの PC と同じに出す | 始める操作と答えは、オンラインの PC だけが受ける。つながると続きから選べ、途中で壊れた PC も切り離せる |
+| 始めるときは確認を出さない | 止めるだけなら「戻す」で戻せる。確認は消す直前の 1 回にする |
+| 変更の 1 件ごとに、`choices` にある残し方だけを出し、どれも選んでおかない。すべて選ぶまで「切り離しに進む」を押せない。まとめて「捨てる」を選ぶボタンは置かない。フロントでは「捨てる」を、文言の決まりに合わせて「破棄する」と出す | 消えた変更は戻せない |
+| 確認には、残し方ごとの件数と、消すもの・残すものの種類を出す。コンテナやボリュームの数と大きさは出さない | PC が送る一覧に、消す資源の数と大きさは入っていない |
+| 確認の後に、答えと、選んだときに見えていた一覧の数を送る | 見ていない数を、確かめたものとして送らない |
+| 新しい一覧が届いたら（`detach_id` か `at` が変わったら）、選んだものをすべて空に戻し、確認も閉じる。`detach_changes_mismatch` で断られたときも、一覧を読み直してここに戻る | 前の一覧で選んだ答えを、変わった中身に当てない |
+| 理由の種類は選ばせず、「使わなくなった」を送る | PC を持っている人が、変更を残して手放す操作である。盗難・紛失の PC は、オフラインの切り離しか登録の解除で外す |
+| `stopping`・`answered`・`saving` の間は、3 秒ごとに読み直す | 結果が出るまで、人に読み込み直させない |
+| `answered` か `saving` だった PC が一覧から消えたら、切り離したと、ページの上に閉じるまで出す。フロントで登録を解除したときは出さない | PC は残し終えると自分で登録を解除し、行ごと消える。消す処理はその後も PC で続くので、消し終えたとは書かない。ページを開いていない間に終えた分は出ない |
+| PC が止め始める前と、PC が変更を残している間（`saving`）は、休ませる・戻すの行を出さない。答えを受けただけの `answered` では、文言は `saving` と同じだが「戻す」を残す | 止め始める前に「休ませる」を出すと、切り離しが始まっていないように見える。`answered` の間は戻せるが、`saving` の「戻す」は API が断る |
 
 ### フロントからの切り離し
 

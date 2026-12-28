@@ -36,6 +36,7 @@ import { readNdfAuths } from "./setup/setup-feed.ts";
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
+import { ConnectedDetach, DetachedNotice, hidesRest, useDetachedMachine, useDetachStateKey } from "./shared/connected-detach.tsx";
 import { DetachButton, type DetachedMachine, DetachedSteps } from "./shared/machine-detach.tsx";
 import { LocalEnvs, LocalEnvsSummary } from "./shared/local-envs.tsx";
 import { MachineStateText, MachineStop } from "./shared/machine-stop.tsx";
@@ -139,6 +140,8 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   // 写しは前に読んだ一覧なので、マシンが消えたかの判定には使わない
   const fresh = read.kind === "empty" || (read.kind === "rows" && !read.stale);
   useForgetRemovedMachines(io.device, fresh ? value : null);
+  const leaving = useDetachedMachine(fresh ? (value?.machines ?? null) : null, read.reload, io);
+  const detachStateOf = useDetachStateKey();
   // 設定するマシンは ?machine= で指す。無いか一覧に無ければ先頭のマシン
   const chosen = search.get("machine");
   const machine = value?.machines.find((m) => m.machine_id === chosen) ?? value?.machines[0] ?? null;
@@ -159,6 +162,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   // 確定したら、切り離しだけ残りの手順を出す。PC は一覧から消えるので、名前は今の一覧から取る
   const showSteps = (item: Record<string, unknown>) => {
     const { machine_id, secret_names } = item;
+    leaving.forget(String(machine_id));
     if (Array.isArray(secret_names)) setDetached({ name: value?.machines.find((m) => m.machine_id === machine_id)?.name ?? String(machine_id), secretNames: secret_names.map(String) });
   };
   const remove = () => {
@@ -220,13 +224,14 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   } else if (value !== null && machine !== null) {
     // このマシンの会話の数を、会話のコンテナの ID で数える
     const conversations = (containerId: string) => value.sessions.filter((s) => s.machine_id === machine.machine_id && s.container_id === containerId).length;
+    const detachState = detachStateOf(machine);
     const { ndf, others, viewOnly } = splitContainers(machine, collectedPlaces(machine, value.sessions), devContainers.value?.items ?? []);
     items = [
       {
         id: "environment",
         title: "settings.machines.environment",
         state: environmentState(machine),
-        value: machine.state === "suspended" ? t("settings.machines.suspended") : restOf(machine) === null ? <MachineSeen machine={machine} /> : <MachineStateText machine={machine} />,
+        value: machine.state === "suspended" ? t("settings.machines.suspended") : detachState !== null ? t(detachState) : restOf(machine) === null ? <MachineSeen machine={machine} /> : <MachineStateText machine={machine} />,
         body: <Environment machine={machine} client={client} io={io} reload={read.reload} onUpdate={() => setUpdating(true)} detach={<DetachButton machine={machine} online={online} busy={action.busy} onPress={() => startRemoval("machine_detaches.create", machine)} />} />,
       },
       {
@@ -335,6 +340,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
           <>
             {state}
             {detached === null ? null : <DetachedSteps detached={detached} onClose={() => setDetached(null)} />}
+            {leaving.name === null ? null : <DetachedNotice name={leaving.name} onClose={leaving.close} />}
             <WriteNotes action={{ ...action, recheck: () => action.recheckAs(REMOVALS[removalOpOf(action.left?.operation)].done, showSteps) }} online={online} onAnew={() => setAnew(true)} />
           </>
         }
@@ -388,7 +394,8 @@ function Environment({ machine, client, io, reload, onUpdate, detach }: Environm
       <p className="nd-note">
         <MachineSeen machine={machine} />
       </p>
-      <MachineStop key={machine.machine_id} machine={machine} client={client} io={io} reload={reload} />
+      {hidesRest(machine) ? null : <MachineStop key={machine.machine_id} machine={machine} client={client} io={io} reload={reload} />}
+      <ConnectedDetach key={`detach ${machine.machine_id}`} machine={machine} client={client} io={io} reload={reload} />
       {detach}
       {machine.key_storage === null ? null : <p className="nd-note">{t(KEY_STORAGE_KEYS[machine.key_storage])}</p>}
       {machine.key_storage === "file" ? <p className="nd-note">{t("screens.me.machines.keyInFile")}</p> : null}

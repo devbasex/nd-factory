@@ -28,6 +28,7 @@ const KEPT = [
   "screens/project-settings.tsx screens.projectSettings.archive.title",
   "screens/project-settings.tsx screens.projectSettings.transfer.title",
   "screens/secrets.tsx screens.secrets.deleteTitle",
+  "screens/shared/connected-detach.tsx local.detach.connected.confirm.title",
   "screens/shared/decision.tsx write.resume.title",
   "screens/shared/local-envs.tsx local.env.remove.title",
   "screens/shared/settings-parts.tsx title",
