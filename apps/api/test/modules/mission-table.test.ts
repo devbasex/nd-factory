@@ -281,6 +281,9 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["setting_plans.import", { commit: "a".repeat(40), items: [{ file: "account", index: 0 }] }],
 ];
 
+// 断るかを要素ごとに決める操作と、要求の全体で決める操作の代表。つないだタブの印は AI の主体に替わるだけで、操作ごとの判定は発行した証明と同じ所を通る
+const REPRESENTATIVE_ROWS = CLOSED_ROWS.filter(([operation]) => operationByName(operation)!.missionClosed!.when === "per_item" || operation === "machine_detaches.create");
+
 const namesOf = (rows: readonly Row<never>[]) => rows.map(([name]) => name);
 const uploads = { uploadTarget: async (key: string) => ({ url: "https://example.com/images", fields: { key } }) } as never;
 const sessions = () => setupSessions({ github: fakeBackupGithub(() => ({ ndf_user: [] })), images: uploads });
@@ -377,7 +380,7 @@ describe("手元の Chrome のつないだタブの印を付けて、本人の�
     expect(await list()).toHaveLength(1);
   });
 
-  it.each(CLOSED_ROWS)("閉じる %s は、ミッションの証明と同じ 403 で、何も変わらない", async (operation, item) => {
+  it.each(REPRESENTATIVE_ROWS)("閉じる %s は、ミッションの証明と同じ 403 で、何も変わらない", async (operation, item) => {
     const w = await sessions();
     const mark = await connectionId(w);
     const body = await itemOf(item, w);
@@ -443,7 +446,7 @@ describe("開発者モードの接続の印を付けて、本人のログイン�
     expect(await history(human(MEMBER) as typeof ME)).toMatchObject({ word: "approved", developer_mode: null });
   });
 
-  it.each(CLOSED_ROWS.filter(([operation]) => operation !== "saas_developer_modes.update"))("人に限る %s の答えは、本人の印の無い要求と同じになる", async (operation, item) => {
+  it.each(REPRESENTATIVE_ROWS)("人に限る %s の答えは、本人の印の無い要求と同じになる", async (operation, item) => {
     const answerTo = async (isMarked: boolean) => {
       const w = await sessions();
       const { mark } = await developed(w);

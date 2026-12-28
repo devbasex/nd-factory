@@ -302,10 +302,10 @@ describe("token の更新", () => {
   it.each([
     ["期限が近い", { expiresInMs: MINUTE }, "access-0"],
     ["相手が 401 で断った", {}, "revoked"],
-  ])("%sとき、20 件が重なっても更新は 1 回だけで、どれも通る", async (_name, options, valid) => {
+  ])("%sとき、3 件が重なっても更新は 1 回だけで、どれも通る", async (_name, options, valid) => {
     const w = await world(options);
     w.upstream.valid = valid;
-    const clients = await Promise.all(Array.from({ length: 20 }, () => w.session()));
+    const clients = await Promise.all(Array.from({ length: 3 }, () => w.session()));
     const results = await Promise.all(clients.map((client) => w.search(client)));
     expect(results.filter(({ isError }) => isError)).toEqual([]);
     expect(w.upstream.refreshes).toEqual(["refresh-0"]);

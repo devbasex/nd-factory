@@ -251,7 +251,7 @@ covers:
 | `apps/browser-extension/e2e/mark.spec.ts`: AI のために開いた nd-factory のタブと、そこから開いたタブで、承認のボタンを押す。`Fetch` の命令で印を外そうとする。切断してからもう一度押す | 印が付かず、答えが残る。切っても本人が承認できない。印が事前確認に載る |
 | 同じファイル: 本人が開いた nd-factory のタブ・AI の nd-factory のタブの Worker・ほかのサイトから要求を送る | 本人の要求に印が付く。AI の要求に付かない。ほかのサイトへ渡る |
 | `apps/browser-extension/e2e/update.spec.ts`: 権限の無い前の版から更新する | 更新した拡張機能が止まるか、権限が付かない |
-| `apps/api/test/modules/mission-table.test.ts`: 印のある本人の要求で、閉じる操作と承認を送る。承認は、ミッションと開発のセッションの両方の接続で送る | 1 つでも通る |
+| `apps/api/test/modules/mission-table.test.ts`: 印のある本人の要求で、閉じる操作の代表（[選び方](browser-connections.md#どのテストで確かめるか)）と承認を送る。承認は、ミッションと開発のセッションの両方の接続で送る | 1 つでも通る |
 | `apps/web/e2e/browser-connection.spec.ts`: つないでいる間と切った後に、別のタブとほかのブラウザーで承認する | 1 回押すだけで済まない |
 
 ## 受け入れた危険

@@ -168,20 +168,24 @@ describe("一覧と答え", () => {
     expect((await at.heartbeat({ stop: MARK }))["detach_wanted"]).toEqual({ detach_id: at.detachId(), answers: [] });
   });
 
-  it.each<[string, readonly object[]]>([
-    ["答えが 1 つも無い", []],
-    ["1 つ欠けている", ANSWERS.slice(0, 1)],
-    ["同じものに 2 つ答え、1 つ欠けている", [ANSWERS[0]!, ANSWERS[0]!]],
-    ["一覧に無いものへの答えがある", [...ANSWERS, { ...ANSWERS[0]!, change_id: "3".repeat(64) }]],
-    ["未コミットの数が違う", [{ ...ANSWERS[0]!, changes: 3 }, ANSWERS[1]!]],
-    ["未 push の数が違う", [{ ...ANSWERS[0]!, commits: 0 }, ANSWERS[1]!]],
-    ["stash の数が違う", [{ ...ANSWERS[0]!, stashes: 1 }, ANSWERS[1]!]],
-    ["数は同じで中身が違う", [{ ...ANSWERS[0]!, digest: "c".repeat(64) }, ANSWERS[1]!]],
-    ["選べない残し方を選んでいる", [ANSWERS[0]!, answerTo(FILES, "push")]],
-  ])("%s ときは断り、PC へ渡さない", async (_label, answers) => {
+  it("答えが一覧とそろわなければ断り、PC へ渡さない", async () => {
     const at = await choosing();
-    expect(await at.answer(answers)).toEqual(refused("detach_changes_mismatch"));
-    expect(at.row().detach).toMatchObject({ phase: "choosing" });
+    const cases: readonly (readonly [string, readonly object[]])[] = [
+      ["答えが 1 つも無い", []],
+      ["1 つ欠けている", ANSWERS.slice(0, 1)],
+      ["同じものに 2 つ答え、1 つ欠けている", [ANSWERS[0]!, ANSWERS[0]!]],
+      ["一覧に無いものへの答えがある", [...ANSWERS, { ...ANSWERS[0]!, change_id: "3".repeat(64) }]],
+      ["未コミットの数が違う", [{ ...ANSWERS[0]!, changes: 3 }, ANSWERS[1]!]],
+      ["未 push の数が違う", [{ ...ANSWERS[0]!, commits: 0 }, ANSWERS[1]!]],
+      ["stash の数が違う", [{ ...ANSWERS[0]!, stashes: 1 }, ANSWERS[1]!]],
+      ["数は同じで中身が違う", [{ ...ANSWERS[0]!, digest: "c".repeat(64) }, ANSWERS[1]!]],
+      ["選べない残し方を選んでいる", [ANSWERS[0]!, answerTo(FILES, "push")]],
+    ];
+    // 断った答えは何も変えないので、同じ PC へ続けて送る
+    for (const [label, answers] of cases) {
+      expect(await at.answer(answers), label).toEqual(refused("detach_changes_mismatch"));
+      expect(at.row().detach, label).toMatchObject({ phase: "choosing" });
+    }
     expect((await at.heartbeat({ stop: MARK }))["detach_wanted"]).toEqual({ detach_id: at.detachId(), answers: null });
   });
 
