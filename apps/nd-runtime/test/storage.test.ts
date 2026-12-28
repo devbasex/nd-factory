@@ -7,7 +7,8 @@ import { createLogger } from "@nd-factory/core/log";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
 import type { SessionPlace } from "../src/session-approvals.ts";
-import { createStorageMonitor, deliverHostDisk, floorsOf, forecastMs, nextStage, parseDockerSize, type StageMemory, type StorageMonitorDeps, targetOf } from "../src/storage.ts";
+import { createStorageMonitor, deliverHostDisk, floorsOf, forecastMs, nextStage, parseDockerSize, type StageMemory, type StorageMonitorDeps } from "../src/storage.ts";
+import { targetOf } from "../src/storage-target.ts";
 
 /** nd ランタイムが打ったコマンドと、開いたファイル。どのコマンドも起こさずに失敗させる */
 const touched = vi.hoisted(() => ({ commands: [] as string[][], files: [] as string[] }));

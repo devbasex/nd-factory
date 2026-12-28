@@ -1,8 +1,9 @@
 import type { HeartbeatContainers } from "@nd-factory/contracts/machine-endpoint";
 import { type CommandRunner, createCommandRunner, type StreamRunner } from "./command.ts";
 import type { LogWriter } from "./logs.ts";
-import type { StorageReading, StorageTarget } from "./storage.ts";
+import type { StorageReading } from "./storage.ts";
 import { type Reserve, reserveShortBytes } from "./storage-reserve.ts";
+import type { StorageTarget } from "./storage-target.ts";
 
 // 予備タンクの見張りと、満杯で Docker が止まったときの復旧（#1715。設計は docs/nd-factory/disk-space.md の「予備タンク」「Docker が止まったときの復旧」）。
 // 予備タンクを確かめるまでは、通常のコンテナ（nd-factory のコンテナのうち、片付けの役のほかのすべて）を起こさない。

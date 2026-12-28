@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandRunner, StreamRunner } from "../src/command.ts";
-import type { StorageTarget } from "../src/storage.ts";
+import type { StorageTarget } from "../src/storage-target.ts";
 import { createDockerHost, createReserveKeeper, createSessionResumes, guardDocker, guardStream, type ReserveKeeper, startsContainer } from "../src/storage-recovery.ts";
 import type { Reserve } from "../src/storage-reserve.ts";
 

@@ -1,6 +1,7 @@
 ---
 covers:
   - "apps/nd-runtime/src/storage.ts"
+  - "apps/nd-runtime/src/storage-target.ts"
 ---
 
 # PC 本体のストレージを測る
