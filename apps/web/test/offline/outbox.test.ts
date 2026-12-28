@@ -239,7 +239,9 @@ describe("送る列の操作の現状固定（#3168）", () => {
     await expect(outbox.find(item.answerTag)).resolves.toMatchObject({ item: { sentItemId: "msg-1" } });
     db.close();
   });
+});
 
+describe("送る列に足す・結果を当てる・消す操作の現状固定（#3168）", () => {
   it("件を足すのと同じトランザクションで書けなければ、件も足さない", async () => {
     const { db, owner, outbox } = await setup();
     let asked = 0;
