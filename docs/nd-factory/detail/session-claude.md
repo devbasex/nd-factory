@@ -12,7 +12,7 @@ covers:
 
 # セッションの中の Claude に渡すもの
 
-[セッションのコンテナ](session-containers.md) の中で動く Claude Code に、nd ランタイムが渡すもの（短いセッション ID・プロジェクトの設定の写し・対話の言語・案内・許可のモード）と、コンテナの中に置くコマンド（`nd-doc`・`nd-approvals`・`nd-report-issue`）を持つ。AWS のプロファイルを足す `nd-aws-profile` は [シークレットの設計](secrets.md#アカウントとロールを選ぶ)、Redmine を走査する `nd-ticket-scan` は [Redmine の対象のチケット](../redmine-target.md) にある。
+[セッションのコンテナ](session-containers.md) の中で動く Claude Code に、nd ランタイムが渡すもの（短いセッション ID・プロジェクトの設定の写し・対話の言語・案内・許可のモード）と、コンテナの中に置くコマンド（`nd-doc`・`nd-approvals`・`nd-report-issue`）を持つ。AWS のプロファイルを足す `nd-aws-profile` は [シークレットの設計](secrets.md#アカウントとロールを選ぶ)、Redmine を走査する `nd-ticket-scan` は [Redmine の対象のチケット](../redmine-target.md)、進め方（ビギナーモードか通常モード）の渡し方は [nd ランタイムからの受け渡し](../beginner-mode.md#nd-ランタイムからの受け渡し) にある。
 
 ## 短いセッション ID
 

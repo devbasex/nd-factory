@@ -11,7 +11,7 @@ import { isSettled, isUnanswered, type Step } from "../link.ts";
 
 /** ndf設定の読み取りと変更（ndf-settings.ts） */
 export function createArea({ base: { dir, io, log, now, signal, status, waker }, link: { exchange, finish, handleFailure }, collector, readings, sessions }: RunContext): RunArea {
-  const { manager: sessionContainers, settingsDelivery } = sessions;
+  const { manager: sessionContainers, settingsDelivery, guideMode } = sessions;
   /** ndf設定（ndf-settings.ts）。読み終わりは待たず、会話の送信を止めない */
   const ndfSettings = createNdfSettingsReader({ signal, onReading: () => waker.wake(), onProblem: () => log("ndf_settings_not_read", { reason: "error" }) });
   /** 持ち主がフロントで見ている場所（最後のハートビートの応答）と、フロントが場所を開いたと知らされたか */
@@ -79,7 +79,9 @@ export function createArea({ base: { dir, io, log, now, signal, status, waker },
     const containers = await settingsContainers();
     // 一時停止中のセッションには渡さず、渡したものの印を残す
     settingsDelivery.retain([...containers.map(({ place }) => place), ...(await sessions.pausedIds())]);
-    for (const { place, receive } of containers) await settingsDelivery.sync(place, receive, files);
+    // 進め方は、NDF を今の版にしているセッションのコンテナにだけ重ねる。開発コンテナの古い NDF は、段階 starter で外へ出る操作を止める
+    const sessionFiles = guideMode.settingsFor(files);
+    for (const { place, receive } of containers) await settingsDelivery.sync(place, receive, isSessionContainer(place) ? sessionFiles : files);
     return [
       ...containers.map(({ place, run }) => ({ place, run, stamp: settingsDelivery.stampOf(place), undelivered: settingsDelivery.undeliveredOf(place) })),
       ...(argsOf === null ? [] : [{ place: NDF_PC_PLACE, stamp: JSON.stringify(files), run: pcSettingsRunner(collector.docker, argsOf, files, signal) }]),
@@ -142,6 +144,11 @@ export function createArea({ base: { dir, io, log, now, signal, status, waker },
       if (response.has_ndf_setting_changes === true) settingChangesDue = true;
       settingsViewed = response.ndf_settings_viewed ?? null;
       if (settingsViewed !== null) {
+        settingsPollAtMs = 0;
+        waker.wake();
+      }
+      // 進め方が変わったら、間隔を待たずにコンテナへ渡す
+      if (guideMode.accept(response.guide_mode)) {
         settingsPollAtMs = 0;
         waker.wake();
       }

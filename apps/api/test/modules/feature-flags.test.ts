@@ -1,6 +1,7 @@
 import { FEATURE_FLAG_NAMES, FEATURE_FLAGS } from "@nd-factory/contracts/feature-flags";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { globalFlagCodec, userFlagCodec } from "@nd-factory/contracts/rows/saas";
+import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
 import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
@@ -106,10 +107,22 @@ describe("ハートビートの応答の feature_flags", () => {
     expect(bodyOf(response)["feature_flags"]).toEqual(FEATURE_FLAG_NAMES.map((name) => ({ name, on: name !== "notice.web_push" && FEATURE_FLAGS[name].defaultValue })));
   });
 
+  it("進め方は、トグル guide.beginner_mode と合わせた結果を guide_mode に載せる（#1709）", async () => {
+    const guideModeWhen = async (on: boolean): Promise<unknown> => {
+      const e = await newEnv();
+      e.table.seed("saas", writeRow(userFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "guide.beginner_mode", user_id: MACHINE_OWNER, on, updated_at: AT }));
+      e.table.seed("users", writeRow(userCodec, { schema_version: 1, version: 2, incarnation: INC, user_id: MACHINE_OWNER, login_count: 1, display_name: "acme-owner", guide_mode: "beginner", created_at: AT }));
+      return bodyOf((await register(e)).response)["guide_mode"];
+    };
+    expect(await guideModeWhen(true)).toBe("beginner");
+    expect(await guideModeWhen(false)).toBe("standard");
+  });
+
   it("評価の部品を持たない API は載せない", async () => {
     const e = await newEnv();
     const { featureFlags: _omitted, ...withoutFlags } = e.deps;
     const { response } = await register({ ...e, handler: createMachineHandler(withoutFlags, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) });
     expect(bodyOf(response)).not.toHaveProperty("feature_flags");
+    expect(bodyOf(response)).not.toHaveProperty("guide_mode");
   });
 });
