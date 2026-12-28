@@ -29357,6 +29357,9 @@
 "supported": {
 "type": "boolean"
 },
+"quit_supported": {
+"type": "boolean"
+},
 "reported": {
 "anyOf": [
 {
@@ -29554,6 +29557,7 @@
 "type": "string",
 "enum": [
 "rest",
+"quit",
 "start"
 ]
 },
@@ -29581,6 +29585,7 @@
 },
 "required": [
 "supported",
+"quit_supported",
 "reported",
 "wanted"
 ],
@@ -32098,6 +32103,13 @@
 "machine_id": {
 "type": "string",
 "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"kind": {
+"type": "string",
+"enum": [
+"rest",
+"quit"
+]
 },
 "force": {
 "type": "boolean"

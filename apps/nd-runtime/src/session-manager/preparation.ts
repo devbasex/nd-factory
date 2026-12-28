@@ -2,7 +2,7 @@ import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint"
 import type { CommandResult } from "../command.ts";
 import { sessionLanguageText } from "../session-language.ts";
 import { CarryRefused } from "../session-carry-git.ts";
-import { missionBranchOf, SCRIPT, SessionFailure, SHORT_MS, Superseded } from "../session-containers.ts";
+import { exitCodeOf, missionBranchOf, SCRIPT, SessionFailure, SHORT_MS, Superseded } from "../session-containers.ts";
 import { type ManagerDeps, type Names, script, type SessionHost } from "./host.ts";
 import type { Step } from "./queue.ts";
 import type { ContainerFiles } from "./container-files.ts";
@@ -73,7 +73,7 @@ export function createPreparation(deps: ManagerDeps, { run, operate, mustOperate
   };
 
   /** Claude Code を起動する前に渡し、最初の工程から効かせる */
-  const deliverSettings = (i: SessionInstruction, container: string): Promise<void> => deps.deliverSettings(i.session_id, container).catch(() => deps.onProblem("ndf_settings_not_delivered"));
+  const deliverSettings = (i: SessionInstruction, container: string): Promise<void> => deps.deliverSettings(i.session_id, container).catch((error: unknown) => deps.onProblem("ndf_settings_not_delivered", { session_id: i.session_id, ...exitCodeOf(error) }));
 
   /**
    * Claude Code を起動する前に、手順と AI の CLI と NDF を今の版にし、設定と対話の言語を渡す。対話の言語は、指示に無ければ前に置いたものを消す。
@@ -85,7 +85,8 @@ export function createPreparation(deps: ManagerDeps, { run, operate, mustOperate
     // 移ってきたときは、コピーを戻す前に新しくしてある
     if (i.carry !== true) await updateNdf(i.session_id);
     await deliverSettings(i, container);
-    if (!(await placeFile(i.session_id, "language", sessionLanguageText(i.language))) && signal?.aborted !== true) deps.onProblem("session_language_not_placed");
+    const language = await placeFile(i.session_id, "language", sessionLanguageText(i.language));
+    if (language?.code !== 0 && signal?.aborted !== true) deps.onProblem("session_language_not_placed", { session_id: i.session_id, ...exitCodeOf(language) });
   };
 
   /**
@@ -98,7 +99,7 @@ export function createPreparation(deps: ManagerDeps, { run, operate, mustOperate
     const handed = await deps.receiveHandoff({ session_id: i.session_id, generation: i.generation }).catch(() => null);
     if (signal?.aborted === true) throw new Superseded();
     const placed = handed === null ? null : await docker(["exec", "--interactive", container, ...SCRIPT, "handoff", handed.repository, handed.name], { input: handed.body, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
-    if (placed?.code !== 0) deps.onProblem("session_handoff_not_placed");
+    if (placed?.code !== 0) deps.onProblem("session_handoff_not_placed", { session_id: i.session_id, ...exitCodeOf(placed) });
   };
 
   const execIn = async (names: Names, command: readonly string[], timeoutMs: number, options: readonly string[] = []): Promise<CommandResult> => await run(["exec", ...options, names.container, ...SCRIPT, ...command], timeoutMs);

@@ -187,7 +187,7 @@ async function plannedWrites(beat: Beat, first: boolean) {
   const { row } = auth;
   const devRequests = keptDevRequests(row, request);
   const set = machineSet(beat, devRequests);
-  const stopped = stopColumns(row, request, new Date(nowMs).toISOString());
+  const stopped = stopColumns(row, request, new Date(nowMs).toISOString(), supportsFeature(context.runtime, "machine_quit"));
   Object.assign(set, stopped.set);
   const isUndone = row.detach !== undefined && isDetachOver(row, request.stop, supportsFeature(context.runtime, "machine_detach"));
   const also: TransactItem[] = request.paused ? [] : await activeWrites(beat, set);
@@ -348,7 +348,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...approvalsReply,
       ...flagged("has_session_instructions", sessions.hasSessionInstructions),
       ...given("stop_seen", sessions.stopSeen),
-      ...given("stop_wanted", stopOrderFor(row, request.stop_taken)),
+      ...given("stop_wanted", stopOrderFor(row, request.stop_taken, supportsFeature(context.runtime, "machine_quit"))),
       ...given("detach_wanted", wanted.detachWanted),
       ...flagged("has_auth_logins", marks.hasAuthLogins),
       ...given("ndf_settings_viewed", marks.settingsViewed),

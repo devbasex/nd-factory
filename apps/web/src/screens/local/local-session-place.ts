@@ -15,14 +15,14 @@ import { type PanelKind, panelOf } from "./side-panel.tsx";
 /** フィーチャートグルが Off で出さないパネル */
 type HiddenKinds = ReadonlySet<PanelKind>;
 
-/** 後ろの値が指すパネル。受け入れテストの詳細とシナリオは、フィーチャートグルが Off の間は出さない */
+/** 後ろの値が指すパネル。受け入れテストの詳細とシナリオとターミナルは、フィーチャートグルが Off の間は出さない */
 function shownKind(search: string, hidden: HiddenKinds): PanelKind | null {
   const kind = panelOf(search);
   return kind === null || hidden.has(kind) ? null : kind;
 }
 
 const hiddenKinds = (flags: FeatureFlagValues, scenariosOn: boolean): HiddenKinds =>
-  new Set<PanelKind>([...(flags.get("acceptance_tests") === true ? [] : (["test"] as const)), ...(scenariosOn ? [] : (["scenarios"] as const))]);
+  new Set<PanelKind>([...(flags.get("acceptance_tests") === true ? [] : (["test"] as const)), ...(flags.get("terminal_panel") === true ? [] : (["terminal"] as const)), ...(scenariosOn ? [] : (["scenarios"] as const))]);
 
 /** この会話の中身を出す、横のパネル。横のパネルは、切り替わる前の会話の URL で開いたままのことがあるので、つながるどの会話を指していても、この会話のものとして描く */
 const docksOf = (dock: DockPanels | null, ownPaths: ReadonlySet<string>) => (dock === null ? [] : talkDocks(dock.places).filter(({ place }) => ownPaths.has(place.pathname)));

@@ -13,8 +13,8 @@ import { type TerminalRow, useTerminalPanels } from "./terminal-panels.ts";
 
 type TerminalPanelProps = { client: RouteClient<"R17">; io: ScreenIo; online: boolean; row: TerminalRow };
 
-/** 端末が出たときに、フォーカスを移してよいか。開いた直後はタブにフォーカスがある。ほかの所で打っている間は奪わない */
-const mayFocus = (id: string): boolean => document.activeElement === null || document.activeElement.querySelector(`[data-layout-panel="${id}"]`) !== null;
+/** 端末が出たときに、フォーカスを移してよいか。開いた直後は、タブか、1 つずつ出すパネルにフォーカスがある。ほかの所で打っている間は奪わない */
+const mayFocus = (id: string): boolean => document.activeElement === null || document.activeElement.querySelector(`[data-layout-panel="${id}"], [data-terminal="${id}"]`) !== null;
 
 export function TerminalPanel({ client, io, online, row: { id, number, talk, terminals } }: TerminalPanelProps) {
   const feed = useContext(SessionFeedContext);

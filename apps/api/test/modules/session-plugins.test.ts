@@ -23,7 +23,7 @@ const given = (name: string) => ({ name, repository: "acme/skills", path: `skill
 
 async function setup({ on = true }: { on?: boolean } = {}) {
   const e = await newEnv();
-  if (on) e.table.seed("saas", writeRow(globalFlagCodec, { ...BASE, name: "plugins", on, updated_at: AT }));
+  e.table.seed("saas", writeRow(globalFlagCodec, { ...BASE, name: "plugins", on, updated_at: AT }));
   const project = (project_id: Id<"prj">, team_id: Id<"team"> = TEAM) =>
     e.table.seed("projects", writeRow(projectCodec, { ...BASE, project_id, name: "acme-web", current_team_id: team_id, running_sprints: 0, gh_token_generation: 0, created_at: AT }));
   const seat = (team_id: Id<"team">) => e.table.seed("teams", writeRow(seatCodec, { ...BASE, team_id, user_id: OWNER, role: "owner", added_at: AT }));

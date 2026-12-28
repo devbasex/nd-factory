@@ -45,7 +45,7 @@ describe("本物の Docker のビルドキャッシュ（#2042）", () => {
     for (let round = 0; round < 3; round += 1) {
       await build("own", ["--label", `${SESSION_IMAGE_LABEL}=1`]);
       expect((await layers()).length).toBeGreaterThan(users.length);
-      expect(await dropOwnBuildCache(docker)).toBe(true);
+      expect(await dropOwnBuildCache(docker)).toBeNull();
       expect((await layers()).sort()).toEqual([...users].sort());
     }
     await must(["image", "inspect", `${TAG}:own`]);
