@@ -59,6 +59,10 @@ export const GUIDE_MODES = ["beginner", "standard"] as const;
 export const guideMode = z.enum(GUIDE_MODES);
 export type GuideMode = z.infer<typeof guideMode>;
 
+// キッズモードの段。g2〜g6 は小学 2〜6 年、junior_first は中学生・初めて、junior_familiar は中学生・慣れた（docs/nd-factory/kids-mode.md の「段階」）
+export const kidsStage = z.enum(["g2", "g3", "g4", "g5", "g6", "junior_first", "junior_familiar"]);
+export type KidsStage = z.infer<typeof kidsStage>;
+
 const GITHUB_REPO = "[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}";
 
 // GitHub のリポジトリ owner/name と、課題と PR の owner/name#N
