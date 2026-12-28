@@ -143,7 +143,7 @@ NDF 12.5.0 のコードで、戻った実行がロックを確かめ直すかを
 
 ### できているもの
 
-契約と API は、決まりを `modules/local/session-pauses.ts`、行の読み書きを `modules/local/containers.ts` に置く。上の表に無い決まりは次のとおり。
+契約と API は、決まりを `modules/local/session-pauses.ts`、行の読み書きを `modules/local/session-containers/` に置く。上の表に無い決まりは次のとおり。
 
 | 決まり | 理由 |
 | --- | --- |

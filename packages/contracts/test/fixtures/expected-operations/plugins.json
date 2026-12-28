@@ -1,0 +1,8 @@
+{
+  "operations": {
+    "plugins.list": {},
+    "plugins.create": { "sameTarget": ["repository", "path"] },
+    "plugins.update": { "sameTarget": ["plugin_id"] },
+    "plugins.delete": { "sameTarget": ["plugin_id"] }
+  }
+}

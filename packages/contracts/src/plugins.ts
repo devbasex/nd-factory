@@ -5,6 +5,10 @@ import { z } from "zod";
 // 1 人が入れられる数の上限（「1 つを置くまで」）
 export const PLUGINS_MAX = 50;
 
+// 1 つの大きさの上限（20 MB）と、中身の一覧に載せる数の上限
+export const PLUGIN_BYTES_MAX = 20 * 1024 * 1024;
+export const PLUGIN_CONTENTS_MAX = 500;
+
 // 名前の形。小文字の英数字を 1 つの - でつなぐ。セッションのコンテナのフォルダの名前になるので、. で始まる名前・区切りの / ・大文字と小文字だけの違いを通さない
 export const pluginName = z.string().max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 

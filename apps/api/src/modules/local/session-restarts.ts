@@ -1,6 +1,6 @@
 // 再起動（#1494。docs/nd-factory/detail/session-restarts.md）の決まり。停止から再開までを 1 回の操作で進める。
 // 続ける所はサーバーの行の印（restart_at）で、nd ランタイムの止まった知らせを受けたときに、API が再開の指示に替える。
-// 行の読み書きと照らしは containers.ts が持ち、ここは何を書くかだけを決める
+// 行の読み書きと照らしは session-containers/ が持ち、ここは何を書くかだけを決める
 import type { SessionContainerRow } from "@nd-factory/contracts/rows/local";
 
 /** 再起動を受けるか。restarting は同じ指示の 2 回目（何も書かない）、refused は動いても一時停止してもいないセッション（409 state_mismatch） */

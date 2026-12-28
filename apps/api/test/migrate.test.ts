@@ -97,6 +97,45 @@ describe("migrateTable（受け入れ条件 9 の移し）", () => {
     expect(table.rows("users")).toEqual(after);
   });
 
+  it("本物の表の仕様で、プロジェクトの行から廃した進行テーブルの DB の 9 つの列だけを消し、もう一度流しても書かない（#3081）", async () => {
+    const [PRJ, TEAM] = ["prj_01890a5d-ac96-774b-bcce-000000000001", "team_01890a5d-ac96-774b-bcce-000000000002"];
+    const AT = "2026-12-01T00:00:00.000Z";
+    const kept = {
+      pk: `PROJECT#${PRJ}`,
+      sk: "PROJECT",
+      schema_version: 1,
+      version: 3,
+      incarnation: INC,
+      project_id: PRJ,
+      name: "acme-web",
+      current_team_id: TEAM,
+      current_assign_id: "asg-1",
+      running_sprints: 0,
+      gh_token_max_expiry: AT,
+      gh_token_generation: 2,
+      shared_documents: { github_repo: "acme/docs", installation_id: 1 },
+      created_at: AT,
+    };
+    const retired = {
+      progress_db_state: "ready",
+      progress_db_name: "acme",
+      progress_db_role: "acme",
+      progress_db_prep_id: "prep-1",
+      progress_db_rotation_seq: 1,
+      progress_db_rotation_pending: true,
+      progress_db_rotation_attempts: 2,
+      progress_db_secret: "acme",
+      progress_db_secret_version: "v1",
+    };
+    const table = fakeTable();
+    table.seed("projects", { ...kept, ...retired });
+    const deps = depsOf(table, TABLES);
+    expect(await migrateTable({ purpose: "projects", cursor: null }, deps)).toMatchObject({ done: true, rewritten: 1, refused: 0 });
+    expect(table.rows("projects")).toEqual([kept]);
+    expect(await migrateTable({ purpose: "projects", cursor: null }, deps)).toMatchObject({ done: true, rewritten: 0, refused: 0 });
+    expect(table.rows("projects")).toEqual([kept]);
+  });
+
   it("保存の形が読み手の見る形と同じ行は書かない", async () => {
     const table = fakeTable();
     table.seed("users", v2Row("a"));

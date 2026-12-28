@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Google につなぐページのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は apps/web/src/ui/tokens.generated.css と同じ値にそろえる。新しい色は足さない */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#fff, #262624);
+  --soft: light-dark(#f6e6dd, #45312a); --ok: light-dark(#166534, #4ade80); --danger: light-dark(#b42318, #ff9b94);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--side); color: var(--ink); font: 14px/1.7 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, p, ul { margin: 0 } h1 { font-size: 18px } ul { padding-inline-start: 1.4em }
+.mute { color: var(--mute); font-size: 13px } .ok { color: var(--ok) } .danger { color: var(--danger) }
+a.button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 4px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: inherit; text-decoration: none }
+a.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 14px; background: #2b2a27; color: #f9fafb; font-size: 12px }
+.tools select { font: inherit; min-height: 30px }
+.bar { padding: 12px 16px; background: #2b2a27; color: #f9fafb; font-weight: 600; border-top: 1px solid #55534d }
+.page { min-height: 560px; padding: 24px 16px; background: var(--bg) }
+.card { max-width: 36rem; margin: 0 auto; padding: 20px; display: grid; gap: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface) }
+.acts { display: flex; flex-wrap: wrap; gap: 8px }
+.talk { max-width: 44rem; margin: 0 auto; display: grid; gap: 14px }
+.me { justify-self: end; max-width: 80%; padding: 8px 14px; border-radius: 12px; background: var(--soft) }
+.ai { display: grid; gap: 8px } .ai a { color: var(--pri); min-height: 44px; display: inline-flex; align-items: center }
+</style>
+</head>
+<body>
+<div class="tools"><span>モックの操作（実際のフロントには出さない）</span><label>様子 <select id="scene"></select></label></div>
+<div class="bar">nd-factory</div>
+<main class="page" id="app"></main>
+<script>
+const back = '<a class="button pri" href="?scene=chat">会話へ戻る</a>';
+const again = '<a class="button pri" href="?scene=loading">もう一度つなぐ</a>';
+const card = (title, tone, body, acts) => `<section class="card"><h1 class="${tone}">${title}</h1>${body}<div class="acts">${acts}</div></section>`;
+const SCENES = {
+  chat: ["会話に出た URL", `<div class="talk">
+    <p class="me">共有フォルダの仕様書を読んで、要点をまとめて</p>
+    <div class="ai"><p>Google への接続がまだ無いので、つなぐための URL を出しました。開いて許可すると、自動で続きを進めます。</p>
+      <a href="?scene=loading">https://nd-factory.example.com/connect/google-workspace?team=sample</a>
+      <ul class="mute"><li>渡る権限: ドライブと文書の読み取り、この接続で作ったファイルの書き込み</li><li>会話に貼り返すものはありません</li></ul></div>
+    </div>`],
+  loading: ["Google へ移る途中", card("Google へ移ります", "", "<p>許可のページが開きます。会社の Google アカウントを選んでください。</p>", '<a class="button" href="?scene=done">Google で許可した（モックの操作）</a>')],
+  done: ["つながった", card("Google につながりました", "ok", "<p>会話の AI が、自動で続きを進めます。このページは閉じてかまいません。</p><p class=\"mute\">切断は、設定の「プラグイン」からいつでもできます。</p>", back)],
+  denied: ["許可しなかった", card("つないでいません", "", "<p>Google のページで許可されなかったため、何も保存していません。</p>", `${again}<a class="button" href="?scene=chat">会話へ戻る</a>`)],
+  missing: ["権限が足りない", card("権限が足りません", "danger", "<p>次の権限のチェックが外れていたため、つないでいません。もう一度開き、すべてにチェックを入れてください。</p><ul><li>ドライブのファイルの読み取り</li></ul>", again)],
+  expired: ["期限切れ", card("時間が切れました", "", "<p>始めてから 10 分を過ぎたか、すでに使った許可です。もう一度つないでください。</p>", again)],
+  unregistered: ["アプリの登録が無い（メンバー）", card("チームの登録がまだありません", "", "<p>チーム「サンプル」が、Google につなぐアプリをまだ登録していません。登録できるのは、チームのオーナーです。最初の 1 回だけ要ります。</p>", back)],
+  "unregistered-owner": ["アプリの登録が無い（オーナー）", card("チームの登録がまだありません", "", "<p>最初の 1 回だけ、会社の Google Cloud にアプリを作り、チーム「サンプル」に登録してください。終わると、メンバーは許可だけでつなげます。</p>", '<a class="button pri" href="?scene=unregistered-owner">アプリを登録する</a>')],
+  offline: ["オフライン", card("オフラインです", "", "<p>つながってから、もう一度押してください。</p>", again)],
+};
+const query = new URLSearchParams(location.search);
+const scene = SCENES[query.get("scene")] ? query.get("scene") : "chat";
+if (query.get("color")) document.documentElement.dataset.color = query.get("color");
+const select = document.querySelector("#scene");
+select.innerHTML = Object.entries(SCENES).map(([id, [name]]) => `<option value="${id}">${name}</option>`).join("");
+select.value = scene;
+select.onchange = () => { query.set("scene", select.value); location.search = query; };
+document.querySelector("#app").innerHTML = SCENES[scene][1];
+</script>
+</body>
+</html>

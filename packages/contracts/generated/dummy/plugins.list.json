@@ -1,0 +1,459 @@
+{
+"operation": "plugins.list",
+"normal": [
+{
+"ok": true,
+"items": [
+{
+"plugin_id": "plg_01935b4e-7c2a-7d10-8f3e-00000000f901",
+"name": "release-notes",
+"kind": "skill",
+"source": "github",
+"repository": "acme/skills",
+"path": "skills/release-notes",
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"previous_commit_sha": null,
+"contents": [
+{
+"kind": "skill",
+"name": "release-notes"
+}
+],
+"enabled": true,
+"project_ids": [
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a012"
+],
+"future_projects": true,
+"owner_only": false,
+"added_by_agent": false,
+"created_at": "2026-01-01T00:00:00.000Z",
+"version": 1
+},
+{
+"plugin_id": "plg_01935b4e-7c2a-7d10-8f3e-00000000f902",
+"name": "deploy-tools",
+"kind": "plugin",
+"source": "github",
+"repository": "acme/skills",
+"path": "",
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"previous_commit_sha": null,
+"contents": [
+{
+"kind": "hook",
+"name": "PreToolUse"
+},
+{
+"kind": "mcp_server",
+"name": "deploy-api"
+}
+],
+"enabled": false,
+"project_ids": [
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+],
+"future_projects": false,
+"owner_only": false,
+"added_by_agent": true,
+"created_at": "2026-01-01T00:00:00.000Z",
+"version": 1
+}
+],
+"next_cursor": null
+}
+],
+"empty": {
+"ok": true,
+"items": [],
+"next_cursor": null
+},
+"edge": [
+{
+"ok": true,
+"items": [
+{
+"plugin_id": "plg_01935b4e-7c2a-7d10-8f3e-00000000f901",
+"name": "release-notes",
+"kind": "skill",
+"source": "github",
+"repository": null,
+"path": null,
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"previous_commit_sha": null,
+"contents": null,
+"enabled": true,
+"project_ids": [
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+],
+"future_projects": null,
+"owner_only": true,
+"added_by_agent": false,
+"created_at": "2026-01-01T00:00:00.000Z",
+"version": 1
+}
+],
+"next_cursor": null
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+}
+],
+"byRole": null,
+"after": {
+"plugins.create": [
+{
+"plugin_id": "plg_01935b4e-7c2a-7d10-8f3e-00000000f910",
+"name": "acme-skill-1",
+"kind": "skill",
+"source": "github",
+"repository": "acme/skills",
+"path": "skills/acme-skill-1",
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"previous_commit_sha": null,
+"contents": [
+{
+"kind": "skill",
+"name": "acme-skill-1"
+}
+],
+"enabled": true,
+"project_ids": [
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a012"
+],
+"future_projects": true,
+"owner_only": false,
+"added_by_agent": false,
+"created_at": "2026-01-01T00:00:00.000Z",
+"version": 1
+},
+{
+"plugin_id": "plg_01935b4e-7c2a-7d10-8f3e-00000000f911",
+"name": "acme-skill-2",
+"kind": "skill",
+"source": "github",
+"repository": "acme/skills",
+"path": "skills/acme-skill-2",
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"previous_commit_sha": null,
+"contents": [
+{
+"kind": "skill",
+"name": "acme-skill-2"
+}
+],
+"enabled": true,
+"project_ids": [
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a012"
+],
+"future_projects": true,
+"owner_only": false,
+"added_by_agent": false,
+"created_at": "2026-01-01T00:00:00.000Z",
+"version": 1
+},
+{
+"plugin_id": "plg_01935b4e-7c2a-7d10-8f3e-00000000f912",
+"name": "acme-skill-3",
+"kind": "skill",
+"source": "github",
+"repository": "acme/skills",
+"path": "skills/acme-skill-3",
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"previous_commit_sha": null,
+"contents": [
+{
+"kind": "skill",
+"name": "acme-skill-3"
+}
+],
+"enabled": true,
+"project_ids": [
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a012"
+],
+"future_projects": true,
+"owner_only": false,
+"added_by_agent": false,
+"created_at": "2026-01-01T00:00:00.000Z",
+"version": 1
+},
+{
+"plugin_id": "plg_01935b4e-7c2a-7d10-8f3e-00000000f913",
+"name": "acme-skill-4",
+"kind": "skill",
+"source": "github",
+"repository": "acme/skills",
+"path": "skills/acme-skill-4",
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"previous_commit_sha": null,
+"contents": [
+{
+"kind": "skill",
+"name": "acme-skill-4"
+}
+],
+"enabled": true,
+"project_ids": [
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a012"
+],
+"future_projects": true,
+"owner_only": false,
+"added_by_agent": false,
+"created_at": "2026-01-01T00:00:00.000Z",
+"version": 1
+},
+{
+"plugin_id": "plg_01935b4e-7c2a-7d10-8f3e-00000000f914",
+"name": "acme-skill-5",
+"kind": "skill",
+"source": "github",
+"repository": "acme/skills",
+"path": "skills/acme-skill-5",
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"previous_commit_sha": null,
+"contents": [
+{
+"kind": "skill",
+"name": "acme-skill-5"
+}
+],
+"enabled": true,
+"project_ids": [
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a012"
+],
+"future_projects": true,
+"owner_only": false,
+"added_by_agent": false,
+"created_at": "2026-01-01T00:00:00.000Z",
+"version": 1
+}
+],
+"plugins.update": {
+"plg_01935b4e-7c2a-7d10-8f3e-00000000f901": {
+"row": {
+"plugin_id": "plg_01935b4e-7c2a-7d10-8f3e-00000000f901",
+"name": "release-notes",
+"kind": "skill",
+"source": "github",
+"repository": "acme/skills",
+"path": "skills/release-notes",
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"previous_commit_sha": null,
+"contents": [
+{
+"kind": "skill",
+"name": "release-notes"
+}
+],
+"enabled": false,
+"project_ids": [
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a012"
+],
+"future_projects": true,
+"owner_only": false,
+"added_by_agent": false,
+"created_at": "2026-01-01T00:00:00.000Z",
+"version": 2
+}
+},
+"plg_01935b4e-7c2a-7d10-8f3e-00000000f902": {
+"row": {
+"plugin_id": "plg_01935b4e-7c2a-7d10-8f3e-00000000f902",
+"name": "deploy-tools",
+"kind": "plugin",
+"source": "github",
+"repository": "acme/skills",
+"path": "",
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"previous_commit_sha": null,
+"contents": [
+{
+"kind": "hook",
+"name": "PreToolUse"
+},
+{
+"kind": "mcp_server",
+"name": "deploy-api"
+}
+],
+"enabled": false,
+"project_ids": [
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
+],
+"future_projects": false,
+"owner_only": false,
+"added_by_agent": true,
+"created_at": "2026-01-01T00:00:00.000Z",
+"version": 2
+}
+},
+"plg_01935b4e-7c2a-7d10-8f3e-00000000f910": {
+"row": {
+"plugin_id": "plg_01935b4e-7c2a-7d10-8f3e-00000000f910",
+"name": "acme-skill-1",
+"kind": "skill",
+"source": "github",
+"repository": "acme/skills",
+"path": "skills/acme-skill-1",
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"previous_commit_sha": null,
+"contents": [
+{
+"kind": "skill",
+"name": "acme-skill-1"
+}
+],
+"enabled": false,
+"project_ids": [
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a012"
+],
+"future_projects": true,
+"owner_only": false,
+"added_by_agent": false,
+"created_at": "2026-01-01T00:00:00.000Z",
+"version": 2
+}
+},
+"plg_01935b4e-7c2a-7d10-8f3e-00000000f911": {
+"row": {
+"plugin_id": "plg_01935b4e-7c2a-7d10-8f3e-00000000f911",
+"name": "acme-skill-2",
+"kind": "skill",
+"source": "github",
+"repository": "acme/skills",
+"path": "skills/acme-skill-2",
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"previous_commit_sha": null,
+"contents": [
+{
+"kind": "skill",
+"name": "acme-skill-2"
+}
+],
+"enabled": false,
+"project_ids": [
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a012"
+],
+"future_projects": true,
+"owner_only": false,
+"added_by_agent": false,
+"created_at": "2026-01-01T00:00:00.000Z",
+"version": 2
+}
+},
+"plg_01935b4e-7c2a-7d10-8f3e-00000000f912": {
+"row": {
+"plugin_id": "plg_01935b4e-7c2a-7d10-8f3e-00000000f912",
+"name": "acme-skill-3",
+"kind": "skill",
+"source": "github",
+"repository": "acme/skills",
+"path": "skills/acme-skill-3",
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"previous_commit_sha": null,
+"contents": [
+{
+"kind": "skill",
+"name": "acme-skill-3"
+}
+],
+"enabled": false,
+"project_ids": [
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a012"
+],
+"future_projects": true,
+"owner_only": false,
+"added_by_agent": false,
+"created_at": "2026-01-01T00:00:00.000Z",
+"version": 2
+}
+},
+"plg_01935b4e-7c2a-7d10-8f3e-00000000f913": {
+"row": {
+"plugin_id": "plg_01935b4e-7c2a-7d10-8f3e-00000000f913",
+"name": "acme-skill-4",
+"kind": "skill",
+"source": "github",
+"repository": "acme/skills",
+"path": "skills/acme-skill-4",
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"previous_commit_sha": null,
+"contents": [
+{
+"kind": "skill",
+"name": "acme-skill-4"
+}
+],
+"enabled": false,
+"project_ids": [
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a012"
+],
+"future_projects": true,
+"owner_only": false,
+"added_by_agent": false,
+"created_at": "2026-01-01T00:00:00.000Z",
+"version": 2
+}
+},
+"plg_01935b4e-7c2a-7d10-8f3e-00000000f914": {
+"row": {
+"plugin_id": "plg_01935b4e-7c2a-7d10-8f3e-00000000f914",
+"name": "acme-skill-5",
+"kind": "skill",
+"source": "github",
+"repository": "acme/skills",
+"path": "skills/acme-skill-5",
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"previous_commit_sha": null,
+"contents": [
+{
+"kind": "skill",
+"name": "acme-skill-5"
+}
+],
+"enabled": false,
+"project_ids": [
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a012"
+],
+"future_projects": true,
+"owner_only": false,
+"added_by_agent": false,
+"created_at": "2026-01-01T00:00:00.000Z",
+"version": 2
+}
+}
+}
+},
+"byProject": null,
+"refusals": null
+}

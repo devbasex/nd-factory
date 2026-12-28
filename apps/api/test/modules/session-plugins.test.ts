@@ -25,7 +25,7 @@ async function setup({ on = true }: { on?: boolean } = {}) {
   const e = await newEnv();
   if (on) e.table.seed("saas", writeRow(globalFlagCodec, { ...BASE, name: "plugins", on, updated_at: AT }));
   const project = (project_id: Id<"prj">, team_id: Id<"team"> = TEAM) =>
-    e.table.seed("projects", writeRow(projectCodec, { ...BASE, project_id, name: "acme-web", current_team_id: team_id, progress_db_state: "none", progress_db_rotation_seq: 0, progress_db_rotation_pending: false, progress_db_rotation_attempts: 0, running_sprints: 0, gh_token_generation: 0, created_at: AT }));
+    e.table.seed("projects", writeRow(projectCodec, { ...BASE, project_id, name: "acme-web", current_team_id: team_id, running_sprints: 0, gh_token_generation: 0, created_at: AT }));
   const seat = (team_id: Id<"team">) => e.table.seed("teams", writeRow(seatCodec, { ...BASE, team_id, user_id: OWNER, role: "owner", added_at: AT }));
   const session = (n: number, project_id: Id<"prj">, over: Partial<SessionContainerRow> = {}) =>
     e.table.seed("local", writeRow(sessionContainerCodec, { ...BASE, machine_id: MCH, session_id: ses(n), project_id, team_id: TEAM, repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: AT, updated_at: AT, ...over }));

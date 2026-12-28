@@ -45,6 +45,7 @@ import { createNoticeHandlers, type NoticeModuleDeps } from "../modules/notices/
 import { createSecretStore } from "../modules/notices/secrets.ts";
 import { createSender, vapidOf } from "../modules/notices/send.ts";
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "aws-lambda";
+import { createPluginHandlers } from "../modules/plugins/index.ts";
 import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
 import { createProjectHandlers, type ProjectModuleDeps } from "../modules/projects/index.ts";
 import { createProjectsOfTeams, projectTargetOf } from "../modules/projects/rows.ts";
@@ -544,6 +545,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ...createMachineHandlers({ ...endpoint, flags }),
     ...createLocalHandlers(localDeps),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks(linkClosing(db), userId, localBrowserId)),
+    ...createPluginHandlers({ flags, github }),
     ...createSaasHandlers(flags, visibleProjects),
   }, linkClosing);
   return {
