@@ -10,7 +10,7 @@ import { type Attention, attentionCounts, type SettingsTab, SettingsPlaceContext
 import { SaasAdminContext } from "../admin/saas-admin.ts";
 import { includesWords } from "../frame/search-candidates.ts";
 import { itemOn, itemServed } from "./served-items.ts";
-import { MACHINE_ITEMS, ME_ITEMS, TEAM_ITEMS } from "./settings-index.ts";
+import { MACHINE_ITEMS, ME_ITEMS, mergedTitle, TEAM_ITEMS } from "./settings-index.ts";
 
 // 設定の区分（アカウント・自分のマシン・プロジェクト・チーム・ndf設定と、SaaS オーナーにだけ出す SaaS 管理）の共通の枠。探す欄・次にする対応・区分・項目の行を出す（web-settings.md の「設定」）。
 // 項目の行は、状態（設定済み・未設定・要対応）と今の値を出し、押すとその場で開く。開いた項目は ?item= に載せ、
@@ -30,11 +30,17 @@ export type SettingsItem = {
   quick?: ReactNode;
   // 開かずに、行のすぐ下に出す中身（候補の一覧・変えた結果）。無ければ null
   below?: ReactNode;
+  // 1 つの項目の中で切り替える表示。id は ?item= の値で、どれでもこの項目が開く。行を押すと先頭を開く。切り替えるボタンは body が持つ
+  views?: readonly [ItemView, ...ItemView[]];
 } & (
   | { body: ReactNode }
   // 開かずに、行の右のリンクからほかのページへ移る項目
   | { link: { to: string; label: MessageKey } }
 );
+
+export type ItemView = { id: string; title: MessageKey };
+
+const viewsOf = (item: SettingsItem): readonly [ItemView, ...ItemView[]] => item.views ?? [item];
 
 /** 件数で決まる項目の、状態と今の値。0 件なら未設定で none を、分からなければどちらも出さない */
 export function countItem(count: number | null, none: string, some: (count: number) => string): Pick<SettingsItem, "state" | "value"> {
@@ -121,26 +127,37 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all
   const elsewhere = here === undefined ? attention.find((a) => a.tab !== tab) : undefined;
   // 足りないものの欄のあるページで、ほかの区分にも対応が無ければ、「対応が必要な設定はありません」とは言わない
   const quiet = detail && items.length > 0 && elsewhere === undefined;
-  const toggle = (id: string) => {
+  const isOpen = (item: SettingsItem) => viewsOf(item).some(({ id }) => id === open);
+  const toggle = (item: SettingsItem) => {
     setQuery("");
-    show(open === id ? null : id);
+    show(isOpen(item) ? null : viewsOf(item)[0].id);
   };
   // チームの区分は、開くチームが無ければ null
   const paths: Readonly<Record<SettingsTab, string | null>> = { me: routePath("R14"), machines: routePath("R19"), projects: place.projects ?? routePath("R27"), team: teamId === null ? null : generatePath(routePath("R9"), { teamId }), ndf: routePath("R23"), saas: routePath("R26") };
 
   const tabs = TABS.filter(({ tab: target }) => target !== "saas" || saasOwner);
-  // 探した文に当たる区分と項目。開いている区分は、出している項目の名前と、行に出す文から探す
+  // 開いている区分は、出している項目の名前と、行に出す文から探す。中で切り替える項目は、表示ごとに、まとめた名前からも探す
+  const listedHere = items.flatMap((item) => viewsOf(item).map(({ id, title }) => ({ id, title, text: item.views === undefined ? (typeof item.value === "string" ? item.value : "") : t(item.title) })));
+  const listedIn = (target: SettingsTab) =>
+    ITEMS_OF[target]
+      .filter(({ id }) => itemOn(id, flags))
+      .map(({ id, title }) => {
+        const merged = target === "me" ? mergedTitle(id, flags) : null;
+        return { id, title, text: merged === null ? "" : t(merged) };
+      });
+  // 探した文に当たる区分と項目。名前に当たるものを、添えた文だけに当たるものより先に出す
   const found = !searching
     ? []
     : tabs.flatMap(({ tab: target, key }) => {
         const to = paths[target];
         if (to === null) return [];
-        const listed = target === tab ? items.map(({ id, title, value }) => ({ id, title, text: typeof value === "string" ? value : "" })) : ITEMS_OF[target].filter(({ id }) => itemOn(id, flags)).map((item) => ({ ...item, text: "" }));
+        const hits = (target === tab ? listedHere : listedIn(target)).filter(({ title, text }) => includesWords(`${t(title)}\n${text}`, query));
+        const named = hits.filter(({ title }) => includesWords(t(title), query));
         // 開いている区分では、選んでいるマシンを替えない
         const kept: Record<string, string> = target === tab && machine !== null ? { machine } : {};
         return [
           ...(includesWords(t(key), query) ? [{ to, name: t(key), place: "" }] : []),
-          ...listed.filter(({ title, text }) => includesWords(`${t(title)}\n${text}`, query)).map(({ id, title }) => ({ to: `${to}?${new URLSearchParams({ ...kept, item: id })}`, name: t(title), place: t(key) })),
+          ...[...named, ...hits.filter((hit) => !named.includes(hit))].map(({ id, title }) => ({ to: `${to}?${new URLSearchParams({ ...kept, item: id })}`, name: t(title), place: t(key) })),
         ];
       });
 
@@ -155,7 +172,7 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all
               <p>
                 <strong>{t(here.title)}</strong>
               </p>
-              <Button variant="primary" onClick={() => toggle(here.id)}>
+              <Button variant="primary" onClick={() => toggle(here)}>
                 {t("settings.next.act")}
               </Button>
             </>
@@ -226,7 +243,7 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all
             {items.length === 0 ? null : (
               <ul className="nd-settings-items">
                 {items.map((item) => (
-                  <ItemRow key={item.id} item={item} open={open === item.id} onToggle={() => toggle(item.id)} />
+                  <ItemRow key={item.id} item={item} open={isOpen(item)} onToggle={() => toggle(item)} />
                 ))}
               </ul>
             )}
