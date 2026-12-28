@@ -96,8 +96,16 @@ check("学年が上がるとふりがなが減る", (await kanjiIn()).ruby.lengt
 for (const grade of ["2", "jx"]) {
   await open(`scene=chat&grade=${grade}`);
   check(`AI の印 ${grade}`, (await page.locator(".ai").count()) === (await page.locator(".ai .ai-mark").count()) && (await page.locator(".ai-mark").first().innerText()) === "AI");
-  check(`始めに伝える ${grade}`, /AI と[\s\S]*おうちの/.test(await text()), await text());
+  check(`始めに伝える ${grade}`, /AI が[\s\S]*おうちの/.test(await text()), await text());
 }
+// 子どもの頼みは、見守る人に渡るだけで、その場で AI の返事は出ない
+await open("scene=chat&grade=2");
+const replies = await page.locator(".ai").count();
+await press(/わたす/);
+check("空の頼みは渡さない", (await page.locator("[data-handed]").count()) === 0);
+await page.locator("#say").fill("ほしの かずを ふやしたい");
+await press(/わたす/);
+check("頼みは見守る人に渡る", (await page.locator("[data-handed]").count()) === 1 && (await page.locator(".ai").count()) === replies);
 await open("scene=chat&grade=3");
 check("小学 3 年までは学ぶ支援を言わない", !(await text()).includes("電波"));
 await open("scene=chat&grade=4");
@@ -127,12 +135,12 @@ await page.locator("#code").fill("418207");
 await press("つなぐ");
 check("正しい数でホームへ", (await text()).includes("こんにちは"));
 
-// 9. 許しを待つ間も作って遊べ、時間帯の外では AI と話せず遊べる
+// 9. 許しを待つ間も作って遊べ、時間帯の外では AI に頼めず遊べる
 await open("scene=wait&grade=2");
 await press(/おうちの/);
 check("見守る人に頼む", (await text()).includes("あそべる"));
 await open("scene=time&grade=2");
-check("時間帯の外は AI と話せない", await page.locator("#say").isDisabled());
+check("時間帯の外は AI に頼めない", await page.locator("#say").isDisabled());
 check("時間帯の外も遊べる", (await page.locator("main").getByRole("button", { name: /あそぶ/ }).count()) === 1);
 await press("とじる");
 check("休憩の案内は押せば消える", (await page.locator("[aria-label=休憩]").count()) === 0);
@@ -148,6 +156,7 @@ let dialogs = 0;
 page.on("dialog", (dialog) => { dialogs += 1; void dialog.dismiss(); });
 await open("scene=team");
 check("子どもがいる間は Off にできない", await page.locator("#child-mode").isDisabled());
+check("音声入力は初めは Off で、声の送り先を出す", !(await page.locator("[data-voice]").first().isChecked()) && (await text()).includes("ブラウザーの会社"));
 for (const [year, month, expected] of [["2018", "5", "小学 2 年"], ["2019", "3", "小学 2 年"], ["2015", "6", "小学 5 年"], ["2013", "2", "中学 2 年"], ["2020", "1", "小学 2 年から"], ["2010", "6", "卒業した後"]]) {
   await page.locator("#year").selectOption(year);
   await page.locator("#month").selectOption(month);
@@ -173,6 +182,11 @@ await open("scene=watch");
 const watch = await text();
 check("使った時間を出さない", watch.includes("使った時間は出しません") && !/\d+ 分/.test(watch), watch);
 check("答えを待つものと止めたもの", watch.includes("答えを待つもの") && watch.includes("文は残していません"));
+check("金額を出さない", !/ドル|円|API/.test(watch), watch);
+await press("AI に送る");
+check("見守る人が頼みを AI に送る", (await text()).includes("AI に送りました"));
+await open("scene=team");
+check("AI の量は段で選ぶ", (await page.locator("#amount option").allInnerTexts()).join() === "少なめ,ふつう,多め" && !/ドル|API/.test(await text()));
 
 await browser.close();
 if (errors.length > 0) failed += 1;
