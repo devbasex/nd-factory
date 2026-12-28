@@ -18,6 +18,12 @@ concurrency:
   group: ndf-contract-${{ github.ref }}
   cancel-in-progress: true
 
+# GitHub からの取得の転送が 30 秒止まったら git が切り、actions/checkout がやり直す。
+# 切らないと 1 回の取得が 12 分続き、ジョブが時間の上限で打ち切られる
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
+
 jobs:
   ndf-contract:
     runs-on: ubuntu-26.04
