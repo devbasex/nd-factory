@@ -3,6 +3,7 @@ import { cloudName } from "../cloud-federation.ts";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
+import { accountGroupRef } from "../rows/account-groups.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, dockerProblem, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, ownIssuesAuthored, ownIssuesFound, QUEUE_ADDS_MAX, queueAdd, queueOrder, repositoryFacts, SESSION_CARRY_RECIPIENTS_MAX, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
 import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
@@ -292,6 +293,9 @@ const secretIds = z.array(idOf("sec")).max(SESSION_SECRETS_MAX);
 // 省くと、非公開のリポジトリの「いつも渡す」だけを渡す。相談には渡さない
 const clouds = z.array(cloudName).max(cloudName.options.length);
 
+// 始めるセッションが使うアカウントグループ（docs/nd-factory/work-teams.md の「保存する形と操作」）。始めた後は変えられない。省くと、2 つ以上の人には「どのグループでも使う」ものだけを渡し、
+// ミッションのセッションの AI には、そのセッションのものを引き継ぐ。フィーチャートグル account_groups が Off の間は、指定すると 404 feature_disabled で断る
+const accountGroup = accountGroupRef.optional();
 const CREATE_FIELDS = z.strictObject({
   machine_id: idOf("mch"),
   repository: githubRepo,
@@ -304,6 +308,7 @@ const CREATE_FIELDS = z.strictObject({
   continue_from: continueFrom.optional(),
   // 最初の文。始めたセッションの会話ができたら、会話の文として 1 回だけ送る
   first_message: firstMessage.optional(),
+  account_group: accountGroup,
 });
 // 名前は外せない（空の名前と、自動で変わる名前を持たない）
 const RENAME_FIELDS = z.strictObject({ name: sessionName });
@@ -451,7 +456,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     sameTarget: "item",
     result,
     // handoff_not_found: 選んだ引継ぎ文書の写しが無いか、持ち主・プロジェクト・リポジトリが違う。runtime_outdated: 続きから始めるマシンの nd ランタイムが引継ぎ文書を扱えない
-    reasons: [...START_REASONS, CONTAINERS_FULL, { code: "handoff_not_found", status: 409, when: "always" }, RUNTIME_TOO_OLD],
+    reasons: [...START_REASONS, CONTAINERS_FULL, { code: "handoff_not_found", status: 409, when: "always" }, RUNTIME_TOO_OLD, FEATURE_DISABLED],
     after: [{ read: "session_containers.list", target: "result.item.session_id" }],
     examples: { normal: CREATED.map((c) => one({ session_id: c.session_id, state: c.state })), edge: [] },
   }),
@@ -572,10 +577,10 @@ export const SESSION_CONTAINER_OPERATIONS = [
   // theme_id を省くと、「新しいセッション」のミッションのセッションを、いつも新しく始める（1 人がいくつでも持てる。テーマの ID は新しく付ける）。
   // name はセッションの名前で、新しく作るときだけ使う（決めなければ、リポジトリの名前と始めた時刻）
   humanConsult("consultations.create", ["F43"], "session_containers.list", IDEMPOTENT, {
-    item: z.strictObject({ project_id: idOf("prj"), theme_id: idOf("thm").optional(), name: sessionName.optional(), machine_id: idOf("mch"), web: z.boolean().optional(), folder: repoDirectory.optional(), materials: z.array(idOf("prj")).max(CONSULTATION_MATERIALS_MAX).optional(), idempotency_key: uuidValue }),
+    item: z.strictObject({ project_id: idOf("prj"), theme_id: idOf("thm").optional(), name: sessionName.optional(), machine_id: idOf("mch"), web: z.boolean().optional(), folder: repoDirectory.optional(), materials: z.array(idOf("prj")).max(CONSULTATION_MATERIALS_MAX).optional(), account_group: accountGroup, idempotency_key: uuidValue }),
     sameTarget: "item",
     result,
-    reasons: [...START_REASONS, { code: "session_containers_full", status: 409, when: "always" }, RUNTIME_TOO_OLD, { code: "version_not_found", status: 409, when: "always" }],
+    reasons: [...START_REASONS, { code: "session_containers_full", status: 409, when: "always" }, RUNTIME_TOO_OLD, { code: "version_not_found", status: 409, when: "always" }, FEATURE_DISABLED],
     examples: { normal: [target(5, "preparing")], edge: [] },
   }),
   // 人が差分を見て確かめたコミットだけを push する。結果は list の consultation.push で知らせる。
