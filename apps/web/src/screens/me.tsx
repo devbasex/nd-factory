@@ -1,10 +1,10 @@
-import { CONVERSATION_LANGUAGES, type ConversationLanguage, type GuideMode } from "@nd-factory/contracts/values";
-import { type ReactNode, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { ConversationLanguage, GuideMode } from "@nd-factory/contracts/values";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { generatePath, Link, useLocation } from "react-router";
 import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { ListRow, RouteScreenProps } from "../app/operations.ts";
 import type { SelfResult } from "../app/session-client.ts";
-import { useI18n } from "../i18n/context.ts";
+import { type I18n, useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
@@ -23,9 +23,10 @@ import { TimeText } from "../ui/time-text.tsx";
 import { AllowedDomainList } from "./me-allowed-domains.tsx";
 import { GuideModeChoice } from "./me-guide-mode.tsx";
 import { LocalBrowserList } from "./me-local-browsers.tsx";
-import { AuthSetupPanel, missingCount, useAuthSetup } from "./me-ndf-auth-setup.tsx";
+import { type AuthSetup, AuthSetupPanel, missingCount, useAuthSetup } from "./me-ndf-auth-setup.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
 import { PLUGIN_SECRET_VIEWS, type PluginCounts, PluginList, PluginsAndSecrets } from "./me-plugins.tsx";
+import { LOCALES, Profile } from "./me-profile.tsx";
 import { SecretTransfer } from "./secret-transfer.tsx";
 import type { Secret } from "./secret-parts.tsx";
 import { SecretList } from "./secrets.tsx";
@@ -33,7 +34,7 @@ import { countItem, type SettingsItem, SettingsFrame } from "./settings/settings
 import { mergedTitle } from "./settings/settings-index.ts";
 import { projectNameOf } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
-import { type ReadSpec, useScreenRead } from "./shared/read.ts";
+import { type ReadSpec, type ScreenReadView, useScreenRead, valueOf } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskConfirm, AskDialog, ReadList } from "./shared/settings-parts.tsx";
 import { untilCleanup } from "./shared/until-cleanup.ts";
@@ -41,7 +42,6 @@ import { useWriter } from "./shared/use-writer.ts";
 import type { PressAsk, SubmitContext, WriteOutcome } from "./shared/write.ts";
 import { CreateTeam } from "./team-create.tsx";
 import { MyWork } from "./work/my-work.tsx";
-import { ThemePicker } from "./frame/theme-choice.tsx";
 
 // R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯・配色テーマ・進め方）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・手元の Chrome（フロントの名前は「PC の Chrome」）・プラグインとシークレット（フィーチャートグル plugins が Off の間は「シークレット」だけ）・委任（フロントの名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・ndf-home を項目に並べる
 // （users-and-teams.md の「フロントの決まり」、web-settings.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
@@ -102,7 +102,7 @@ export type MeProps = Omit<RouteScreenProps<"R14">, "self"> & {
   onDeleted?: () => void;
 };
 
-type SelfRow = {
+export type SelfRow = {
   user_id: string;
   display_name: string;
   locale: Locale;
@@ -121,11 +121,6 @@ type Login = { idp: Idp; subject: string; account_label: string; is_current: boo
 type Delegation = ListRow<"delegations.list">;
 
 const IDP_KEYS: Record<Idp, MessageKey> = { google: "screens.me.idps.google", github: "screens.me.idps.github" };
-
-const LOCALES: readonly { value: Locale; key: MessageKey }[] = [
-  { value: "ja", key: "screens.me.locales.ja" },
-  { value: "en", key: "screens.me.locales.en" },
-];
 
 const DELEGATION_STATES: Record<Delegation["state"], { tone: StatusBadgeProps["tone"]; key: MessageKey }> = {
   active: { tone: "running", key: "screens.me.delegations.states.active" },
@@ -203,7 +198,8 @@ function noteOf(outcome: WriteOutcome): MessageKey | null {
   }
 }
 
-export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unlinkCurrent, linkLogin, onSettings, ownStorage = false, onDeleted }: MeProps) {
+export function MeScreen(props: MeProps) {
+  const { client, io, self } = props;
   const { t } = useI18n();
   // 項目を開くと検索の値（?item=）が変わるので、読み直さないよう戻り先は path だけにする
   const returnTo = useLocation().pathname;
@@ -219,188 +215,244 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
     [returnTo],
   );
   const user = useScreenRead(userSpec, client, io);
-  const row = user.kind === "rows" || user.kind === "empty" || user.kind === "offline" ? user.value : null;
-  const [notices, setNotices] = useState<number | null>(null);
-  const [domains, setDomains] = useState<number | null>(null);
-  const [browsers, setBrowsers] = useState<number | null>(null);
+  const row = valueOf(user);
+  const notices = useState<number | null>(null);
+  const domains = useState<number | null>(null);
+  const browsers = useState<number | null>(null);
   // 有効なプラグインの数と、入れた数。読めていなければ null
-  const [plugins, setPlugins] = useState<PluginCounts | null>(null);
-  const [secrets, setSecrets] = useState<readonly Secret[] | null>(null);
-  const [delegations, setDelegations] = useState<number | null>(null);
-
+  const plugins = useState<PluginCounts | null>(null);
+  const secrets = useState<readonly Secret[] | null>(null);
+  const delegations = useState<number | null>(null);
   const authSetup = useAuthSetup(client, io);
-  const missing = io.online() ? missingCount(authSetup) : null;
-
-  // 読めないときの表示。起動が読んだ利用者（本番）は、識別の表示を出したまま読み直しを出す
-  let status: ReactNode = null;
-  if (row !== null) {
-    // 読めたら項目の中に出す
-  } else if (self.kind === "boot") {
-    status =
-      user.kind === "loading" ? (
-        <p className="nd-note">{t("common.loading")}</p>
-      ) : (
-        <section data-part="settings-error" role="alert">
-          <p>{t(reasonKey("unavailable"))}</p>
-          <Button onClick={user.reload}>{t("common.retry")}</Button>
-        </section>
-      );
-  } else if (user.kind === "loading") status = <Loading />;
-  else if (user.kind === "error") status = <ErrorNotice code="unavailable" onRetry={user.reload} />;
-  else if (user.kind === "notFound" || user.kind === "held") status = <EmptyState kind="notFound" nextTo="/" />;
-  else status = <EmptyState kind="offlineNotCached" nextTo="/" />;
-
-  const identity =
-    self.kind === "boot" ? (
-      <BootIdentity self={self.self} />
-    ) : row === null ? null : (
-      <DetailList
-        items={[
-          { name: t("me.userId"), value: <code data-part="identity">{row.user_id}</code> },
-          { name: t("me.since"), value: <TimeText iso={row.created_at} mode="absolute" /> },
-        ]}
-      />
-    );
-  const { reload } = user;
-  const { teams } = frame;
   const merged = mergedTitle("secrets", useContext(FeatureFlagsContext));
-  const secretsCount = (count: number) => t("settings.secrets.count", { count });
-  // まとめた行には、読めた方の件数だけを出す
-  const mergedCounts: Pick<SettingsItem, "state" | "value"> = {
-    state: (plugins?.all ?? 0) + (secrets?.length ?? 0) > 0 ? "done" : plugins === null || secrets === null ? null : "unset",
-    value:
-      [
-        ...(plugins === null ? [] : [`${t("settings.me.plugins")} ${t("settings.me.pluginsCount", { count: plugins.enabled })}`]),
-        ...(secrets === null ? [] : [`${t("settings.secrets.title")} ${secretsCount(secrets.length)}`]),
-      ].join(" ・ ") || null,
-  };
-  const items: SettingsItem[] =
-    row === null
-      ? []
-      : [
-          {
-            id: "profile",
-            title: "settings.me.profile",
-            state: row.display_name === "" ? "unset" : "done",
-            value: [row.display_name || t("settings.me.noName"), t(LOCALES.find((l) => l.value === row.locale)?.key ?? "screens.me.locales.ja"), row.time_zone].join(" ・ "),
-            body: (
-              <>
-                {identity}
-                <Profile {...{ row, client, io, returnTo, onSettings, reload }} />
-                <GuideModeChoice {...{ client, io, returnTo }} read={user} row={row} />
-              </>
-            ),
-          },
-          {
-            id: "logins",
-            title: "settings.me.logins",
-            state: "done",
-            value: row.logins.map((l) => `${t(IDP_KEYS[l.idp])}（${l.account_label}）`).join(" ・ "),
-            body: <Logins logins={row.logins} {...{ client, io, returnTo, idps, unlinkCurrent, linkLogin, ownStorage, reload }} />,
-          },
-          {
-            id: "auth",
-            title: "settings.machines.auth.title",
-            // 足りなくても要対応にはしない（account-auth.md の「足りない認証の求め方」）
-            state: missing === null ? null : missing === 0 ? "done" : "unset",
-            value: missing === null ? null : missing === 0 ? t("settings.authSetup.none") : t("settings.authSetup.missing", { count: missing }),
-            body: <AuthSetupPanel {...{ client, io }} setup={authSetup} />,
-          },
-          {
-            id: "notifications",
-            title: "settings.me.notifications",
-            ...countItem(notices, t("settings.me.notificationsNone"), (count) => t("settings.me.notificationsCount", { count })),
-            body: <NotificationTargets {...{ client, io }} publicKey={webPushPublicKey} onCount={setNotices} />,
-          },
-          {
-            id: "domains",
-            title: "settings.me.domains",
-            ...countItem(domains, t("settings.me.domainsNone"), (count) => t("settings.me.domainsCount", { count })),
-            body: <AllowedDomainList {...{ client, io }} onCount={setDomains} />,
-          },
-          {
-            id: "browsers",
-            title: "settings.me.browsers",
-            ...countItem(browsers, t("settings.me.browsersNone"), (count) => t("settings.me.browsersCount", { count })),
-            body: <LocalBrowserList {...{ client, io }} onCount={setBrowsers} />,
-          },
-          {
-            // トグルの値が後から届いてもシークレットの中身を作り直さないよう、まとめた後も同じ id にする
-            id: "secrets",
-            ...(merged === null
-              ? { title: "settings.secrets.title", ...countItem(secrets?.length ?? null, t("settings.secrets.none"), secretsCount) }
-              : { title: merged, views: PLUGIN_SECRET_VIEWS, ...mergedCounts }),
-            body: (
-              <PluginsAndSecrets
-                plugins={merged === null ? null : <PluginList {...{ client, io }} onCount={setPlugins} />}
-                secrets={
-                  <>
-                    <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} editable onList={setSecrets} />
-                    <SecretTransfer {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} />
-                  </>
-                }
-              />
-            ),
-          },
-          {
-            id: "delegations",
-            title: "settings.me.delegations",
-            ...countItem(delegations, t("settings.me.delegationsCount", { count: 0 }), (count) => t("settings.me.delegationsCount", { count })),
-            body: <Delegations {...{ client, io, frame, returnTo }} onCount={setDelegations} />,
-          },
-          {
-            id: "teams",
-            title: "settings.me.teams",
-            ...countItem(teams?.length ?? null, t("settings.attention.noTeam"), () => (teams ?? []).map((team) => team.name).join(" ・ ")),
-            body: <MyTeams client={client} io={io} frame={frame} />,
-          },
-          {
-            id: "work",
-            title: "settings.me.work",
-            state: row.work_project_id === undefined ? "unset" : "done",
-            value: t(row.work_project_id === undefined ? "settings.me.workNone" : "settings.me.workRegistered"),
-            body: <MyWork {...{ client, io, frame, reload, onSettings }} projectId={row.work_project_id ?? null} />,
-          },
-          {
-            id: "delete",
-            title: "settings.me.deleteAccount",
-            state: null,
-            value: t("settings.me.deleteAccountValue"),
-            body: <DeleteAccount {...{ client, io, frame, row }} {...(onDeleted === undefined ? {} : { onDeleted })} />,
-          },
-        ];
 
+  if (row === null) {
+    const notice = (
+      <>
+        {self.kind === "boot" ? <BootIdentity self={self.self} /> : null}
+        <UnreadSelf booted={self.kind === "boot"} user={user} />
+      </>
+    );
+    return (
+      <div>
+        <SettingsFrame tab="me" notice={notice} items={[]} />
+      </div>
+    );
+  }
+  const place: ItemPlace = { ...props, t, returnTo, user, row };
   return (
     // 呼び名を決めていなければ未設定の状態（#28 の設計の「いつもある設定を読む」）
-    <div data-state={row === null ? undefined : row.display_name === "" ? "unset" : "rows"}>
+    <div data-state={row.display_name === "" ? "unset" : "rows"}>
       <SettingsFrame
         tab="me"
-        notice={
-          row === null ? (
-            <>
-              {identity}
-              {status}
-            </>
-          ) : null
-        }
-        items={items}
+        notice={null}
+        items={[
+          profileItem(place),
+          loginsItem(place),
+          authItem(place, authSetup),
+          notificationsItem(place, notices),
+          domainsItem(place, domains),
+          browsersItem(place, browsers),
+          secretsItem(place, merged, plugins, secrets),
+          delegationsItem(place, delegations),
+          teamsItem(place),
+          workItem(place),
+          deleteItem(place),
+        ]}
       />
     </div>
   );
 }
 
+/** 利用者を読めないときの表示。起動が読んだ利用者（本番）は、識別の表示を出したまま読み直しを出す */
+function UnreadSelf({ booted, user }: { booted: boolean; user: ScreenReadView<SelfRow | null> }) {
+  const { t } = useI18n();
+  if (booted) {
+    if (user.kind === "loading") return <p className="nd-note">{t("common.loading")}</p>;
+    return (
+      <section data-part="settings-error" role="alert">
+        <p>{t(reasonKey("unavailable"))}</p>
+        <Button onClick={user.reload}>{t("common.retry")}</Button>
+      </section>
+    );
+  }
+  switch (user.kind) {
+    case "loading":
+      return <Loading />;
+    case "error":
+      return <ErrorNotice code="unavailable" onRetry={user.reload} />;
+    case "notFound":
+    case "held":
+      return <EmptyState kind="notFound" nextTo="/" />;
+    default:
+      return <EmptyState kind="offlineNotCached" nextTo="/" />;
+  }
+}
+
+// ---- 項目の行と中身 ----
+
+/** 項目が分け合う、部品の引数と、読めた利用者 */
+type ItemPlace = MeProps & { t: I18n["t"]; returnTo: string; user: ScreenReadView<SelfRow | null>; row: SelfRow };
+/** 中身が読んだ値を行に出すための、MeScreen が持つ状態 */
+type ItemRead<T> = readonly [T | null, (value: T | null) => void];
+
+function profileItem({ client, io, self, onSettings, t, returnTo, user, row }: ItemPlace): SettingsItem {
+  const locale = LOCALES.find((l) => l.value === row.locale)?.key ?? "screens.me.locales.ja";
+  return {
+    id: "profile",
+    title: "settings.me.profile",
+    state: row.display_name === "" ? "unset" : "done",
+    value: [row.display_name || t("settings.me.noName"), t(locale), row.time_zone].join(" ・ "),
+    body: (
+      <>
+        {self.kind === "boot" ? <BootIdentity self={self.self} /> : <Identity userId={row.user_id} since={row.created_at} />}
+        <Profile {...{ row, client, io, returnTo, onSettings }} reload={user.reload} />
+        <GuideModeChoice {...{ client, io, returnTo }} read={user} row={row} />
+      </>
+    ),
+  };
+}
+
+function loginsItem({ client, io, idps, unlinkCurrent, linkLogin, ownStorage = false, t, returnTo, user, row }: ItemPlace): SettingsItem {
+  return {
+    id: "logins",
+    title: "settings.me.logins",
+    state: "done",
+    value: row.logins.map((l) => `${t(IDP_KEYS[l.idp])}（${l.account_label}）`).join(" ・ "),
+    body: <Logins logins={row.logins} {...{ client, io, returnTo, idps, unlinkCurrent, linkLogin, ownStorage }} reload={user.reload} />,
+  };
+}
+
+function authItem({ client, io, t }: ItemPlace, setup: AuthSetup): SettingsItem {
+  const missing = io.online() ? missingCount(setup) : null;
+  return {
+    id: "auth",
+    title: "settings.machines.auth.title",
+    // 足りなくても要対応にはしない（account-auth.md の「足りない認証の求め方」）
+    state: missing === null ? null : missing === 0 ? "done" : "unset",
+    value: missing === null ? null : missing === 0 ? t("settings.authSetup.none") : t("settings.authSetup.missing", { count: missing }),
+    body: <AuthSetupPanel {...{ client, io, setup }} />,
+  };
+}
+
+function notificationsItem({ client, io, webPushPublicKey, t }: ItemPlace, [notices, setNotices]: ItemRead<number>): SettingsItem {
+  return {
+    id: "notifications",
+    title: "settings.me.notifications",
+    ...countItem(notices, t("settings.me.notificationsNone"), (count) => t("settings.me.notificationsCount", { count })),
+    body: <NotificationTargets {...{ client, io }} publicKey={webPushPublicKey} onCount={setNotices} />,
+  };
+}
+
+function domainsItem({ client, io, t }: ItemPlace, [domains, setDomains]: ItemRead<number>): SettingsItem {
+  return {
+    id: "domains",
+    title: "settings.me.domains",
+    ...countItem(domains, t("settings.me.domainsNone"), (count) => t("settings.me.domainsCount", { count })),
+    body: <AllowedDomainList {...{ client, io }} onCount={setDomains} />,
+  };
+}
+
+function browsersItem({ client, io, t }: ItemPlace, [browsers, setBrowsers]: ItemRead<number>): SettingsItem {
+  return {
+    id: "browsers",
+    title: "settings.me.browsers",
+    ...countItem(browsers, t("settings.me.browsersNone"), (count) => t("settings.me.browsersCount", { count })),
+    body: <LocalBrowserList {...{ client, io }} onCount={setBrowsers} />,
+  };
+}
+
+/** シークレットの項目。merged は、プラグインとまとめるときの名前 */
+function secretsItem({ client, io, frame, t, returnTo }: ItemPlace, merged: MessageKey | null, [plugins, setPlugins]: ItemRead<PluginCounts>, [secrets, setSecrets]: ItemRead<readonly Secret[]>): SettingsItem {
+  return {
+    // トグルの値が後から届いてもシークレットの中身を作り直さないよう、まとめた後も同じ id にする
+    id: "secrets",
+    ...(merged === null
+      ? { title: "settings.secrets.title", ...countItem(secrets?.length ?? null, t("settings.secrets.none"), (count) => t("settings.secrets.count", { count })) }
+      : { title: merged, views: PLUGIN_SECRET_VIEWS, ...mergedCounts(t, plugins, secrets) }),
+    body: (
+      <PluginsAndSecrets
+        plugins={merged === null ? null : <PluginList {...{ client, io }} onCount={setPlugins} />}
+        secrets={
+          <>
+            <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} editable onList={setSecrets} />
+            <SecretTransfer {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} />
+          </>
+        }
+      />
+    ),
+  };
+}
+
+/** プラグインとシークレットをまとめた行の、状態と今の値。読めた方の件数だけを出す */
+function mergedCounts(t: I18n["t"], plugins: PluginCounts | null, secrets: readonly Secret[] | null): Pick<SettingsItem, "state" | "value"> {
+  const counts = [
+    ...(plugins === null ? [] : [`${t("settings.me.plugins")} ${t("settings.me.pluginsCount", { count: plugins.enabled })}`]),
+    ...(secrets === null ? [] : [`${t("settings.secrets.title")} ${t("settings.secrets.count", { count: secrets.length })}`]),
+  ];
+  const isAny = (plugins?.all ?? 0) + (secrets?.length ?? 0) > 0;
+  return { state: isAny ? "done" : plugins === null || secrets === null ? null : "unset", value: counts.join(" ・ ") || null };
+}
+
+function delegationsItem({ client, io, frame, t, returnTo }: ItemPlace, [delegations, setDelegations]: ItemRead<number>): SettingsItem {
+  return {
+    id: "delegations",
+    title: "settings.me.delegations",
+    ...countItem(delegations, t("settings.me.delegationsCount", { count: 0 }), (count) => t("settings.me.delegationsCount", { count })),
+    body: <Delegations {...{ client, io, frame, returnTo }} onCount={setDelegations} />,
+  };
+}
+
+function teamsItem({ client, io, frame, t }: ItemPlace): SettingsItem {
+  const { teams } = frame;
+  return {
+    id: "teams",
+    title: "settings.me.teams",
+    ...countItem(teams?.length ?? null, t("settings.attention.noTeam"), () => (teams ?? []).map((team) => team.name).join(" ・ ")),
+    body: <MyTeams {...{ client, io, frame }} />,
+  };
+}
+
+function workItem({ client, io, frame, onSettings, t, user, row }: ItemPlace): SettingsItem {
+  const isRegistered = row.work_project_id !== undefined;
+  return {
+    id: "work",
+    title: "settings.me.work",
+    state: isRegistered ? "done" : "unset",
+    value: t(isRegistered ? "settings.me.workRegistered" : "settings.me.workNone"),
+    body: <MyWork {...{ client, io, frame, onSettings }} reload={user.reload} projectId={row.work_project_id ?? null} />,
+  };
+}
+
+function deleteItem({ client, io, frame, onDeleted, t, row }: ItemPlace): SettingsItem {
+  return {
+    id: "delete",
+    title: "settings.me.deleteAccount",
+    state: null,
+    value: t("settings.me.deleteAccountValue"),
+    body: <DeleteAccount {...{ client, io, frame, row }} {...(onDeleted === undefined ? {} : { onDeleted })} />,
+  };
+}
+
+/** 利用者の ID と、利用を始めた日時 */
+function Identity({ userId, since }: { userId: string; since: string }) {
+  const { t } = useI18n();
+  return (
+    <DetailList
+      items={[
+        { name: t("me.userId"), value: <code data-part="identity">{userId}</code> },
+        { name: t("me.since"), value: <TimeText iso={since} mode="absolute" /> },
+      ]}
+    />
+  );
+}
+
 /** 起動が読んだ利用者の表示（本番の mode） @internal */
 export function BootIdentity({ self }: { self: SelfResult }) {
-  const { t } = useI18n();
   if (self.kind !== "ok") return <ErrorNotice code={self.kind === "error" ? self.reason : "unauthorized"} />;
   return (
     <section data-part="boot-identity">
-      <DetailList
-        items={[
-          { name: t("me.userId"), value: <code data-part="identity">{self.user.id}</code> },
-          { name: t("me.since"), value: <TimeText iso={self.user.created_at} mode="absolute" /> },
-        ]}
-      />
+      <Identity userId={self.user.id} since={self.user.created_at} />
     </section>
   );
 }
@@ -513,85 +565,12 @@ function DeleteAccount({ client, io, frame, row, onDeleted }: Pick<MeProps, "cli
 }
 
 // 項目の中身が受ける値
-type SettingsProps = Pick<MeProps, "client" | "io" | "frame" | "idps" | "webPushPublicKey" | "unlinkCurrent" | "linkLogin" | "onSettings"> & {
+type SettingsProps = Pick<MeProps, "client" | "io" | "frame" | "idps" | "webPushPublicKey" | "unlinkCurrent" | "linkLogin"> & {
   ownStorage: boolean;
   row: SelfRow;
   returnTo: string;
   reload: () => void;
 };
-
-// ---- 呼び名・言語・対話の言語・時刻帯 ----
-
-// 対話の言語の表示の名前は、フロントの表示の言語で Intl から引く（言語を足すときに翻訳のファイルを書き換えない）
-const conversationLanguageLabel = (locale: Locale, language: ConversationLanguage): string => new Intl.DisplayNames([locale], { type: "language", fallback: "code" }).of(language) ?? language;
-
-// 時刻帯の一覧はブラウザーの IANA の名前。UTC と保存済みの名前は、一覧に無くても選べるようにする
-const timeZonesWith = (current: string): string[] => [...new Set(["UTC", current, ...Intl.supportedValuesOf("timeZone")])];
-
-type ProfileProps = Pick<SettingsProps, "row" | "client" | "io" | "returnTo" | "onSettings" | "reload">;
-
-function Profile({ row, client, io, returnTo, onSettings, reload }: ProfileProps) {
-  const { t, locale: shown } = useI18n();
-  const action = useSettingsAction(client, io, { returnTo, failed: "screens.me.failed", reload });
-  const online = io.online();
-  const [name, setName] = useState(row.display_name);
-  const [locale, setLocale] = useState(row.locale);
-  const [conversationLanguage, setConversationLanguage] = useState(row.conversation_language);
-  const [timeZone, setTimeZone] = useState(row.time_zone);
-  const [errors, setErrors] = useState<FieldErrors>({});
-  // 読み直して版が変わったら、欄をサーバーの値へ戻す
-  useEffect(() => {
-    setName(row.display_name);
-    setLocale(row.locale);
-    setConversationLanguage(row.conversation_language);
-    setTimeZone(row.time_zone);
-  }, [row.version, row.display_name, row.locale, row.conversation_language, row.time_zone]);
-  useUnsaved(locale !== row.locale || conversationLanguage !== row.conversation_language || timeZone !== row.time_zone);
-  const zones = useMemo(() => timeZonesWith(row.time_zone), [row.time_zone]);
-
-  const save = () => {
-    const values = { display_name: name, locale, conversation_language: conversationLanguage, time_zone: timeZone };
-    const invalid = fieldErrorsOf(checkFields("users.update", values));
-    setErrors(invalid ?? {});
-    if (invalid !== null) return;
-    action.run("users.update", values, { ids: {}, check: { version: row.version } }, "screens.me.profile.saved", () =>
-      onSettings?.({ locale, timeZone, conversationLanguage }),
-    );
-  };
-
-  return (
-    <section data-part="profile">
-      <ActionNotes action={action} online={online} />
-      <TextField label={t("fields.users_update.display_name.label")} value={name} onChange={setName} errorKey={errors["display_name"]} saved={row.display_name} />
-      <SelectField
-        label={t("fields.users_update.locale.label")}
-        value={locale}
-        options={LOCALES.map((l) => ({ value: l.value, label: t(l.key) }))}
-        onChange={(v) => setLocale(v as Locale)}
-      />
-      <SelectField
-        label={t("fields.users_update.conversation_language.label")}
-        value={conversationLanguage}
-        options={CONVERSATION_LANGUAGES.map((language) => ({ value: language, label: conversationLanguageLabel(shown, language) }))}
-        onChange={(v) => setConversationLanguage(v as ConversationLanguage)}
-      />
-      <SelectField
-        label={t("fields.users_update.time_zone.label")}
-        value={timeZone}
-        options={zones.map((zone) => ({ value: zone, label: zone }))}
-        onChange={setTimeZone}
-      />
-      <p>
-        <Button needsConnection={!online && io.device === null} disabled={action.busy} onClick={save}>
-          {t("screens.me.profile.save")}
-        </Button>
-      </p>
-      <AskDialog action={action} />
-      {/* 配色テーマは選んだらすぐ出して保存するので、上の「設定を保存する」に含めない */}
-      <ThemePicker />
-    </section>
-  );
-}
 
 // ---- サインインの手段 ----
 

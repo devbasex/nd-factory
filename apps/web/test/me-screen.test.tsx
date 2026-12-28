@@ -1,162 +1,21 @@
 import "fake-indexeddb/auto";
-import delegationsListDoc from "@nd-factory/contracts/generated/dummy/delegations.list.json";
-import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
+import secretsListDoc from "@nd-factory/contracts/generated/dummy/secrets.list.json";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Clock } from "@nd-factory/core/clock";
 import { App, type AppDeps, unlinkCurrentOf } from "../src/app/App.tsx";
 import { DEVICE_PARTS } from "../src/app/device.ts";
-import type { ScreenDevice } from "../src/app/device-view.ts";
-import { FeatureFlagsContext, type FeatureFlagValues } from "../src/app/feature-flags.ts";
-import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
+import type { FeatureFlagValues } from "../src/app/feature-flags.ts";
+import type { RouteClient } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
-import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
-import { Delegations, IssuedDialog, type LinkFlow, type LinkLogin, type MeProps, MeScreen, type SelfSource, type UnlinkCurrent } from "../src/screens/me.tsx";
+import type { ApiSender } from "../src/offline/api-transport.ts";
+import { Delegations, IssuedDialog, type LinkFlow, type SelfSource, type UnlinkCurrent } from "../src/screens/me.tsx";
 import { CATALOG } from "../src/ui/catalog.ts";
+import { clientOf, DELEGATIONS, deviceOf, dialog, dialogButton, EDGE, FRAME, handlerOf, ioOf, linkOf, list, loginRow, meScreen, NORMAL, type Options, PROJECT, reply, type Row, type Self, SESSION } from "./support/me-screen.tsx";
 import { buttonNamed, click, NOW, render, unmountAll, typeInto, until } from "./support/render.tsx";
 import { installLocks, itemError, ok, signedInPort } from "./support/signout-env.ts";
 
 // R14 アカウントの設定（#28 の受け入れ条件 16）。読み出しの値は生成した見本
-
-type Row = Record<string, unknown>;
-type Self = Row & { user_id: string; logins: Row[] };
-const NORMAL = (usersGetDoc as { normal: { item: Self }[] }).normal[0]!.item;
-const EDGE = (usersGetDoc as { edge: { item: Self }[] }).edge[0]!.item;
-const DELEGATIONS = (delegationsListDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
-const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
-
-const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
-const reply = (results: unknown): ApiReply => ({
-  kind: "response",
-  status: 200,
-  result: { ok: true, results: results as never },
-  retryAfter: null,
-  date: null,
-  owner: SESSION,
-});
-
-// 端末のデータの口の作り物。読んだ値をそのまま出し、写しは利用者の行（self）だけを持つ
-const deviceOf = (snapshot: Self | null = null) => ({
-  takeRejection: () => null,
-  begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
-  apply: async (_t: unknown, _r: unknown, _p: unknown, show: () => void) => (show(), "shown"),
-  deny: async () => "held",
-  readSnapshot: async (kind: string) =>
-    kind === "self" && snapshot !== null ? { kind: "value", value: snapshot, receivedAt: NOW, generation: 0 } : { kind: "none" },
-  pendingOf: async () => null,
-  watch: () => () => {},
-  records: { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} },
-  subscribe: () => () => {},
-}) as unknown as ScreenDevice;
-const ioOf = (o: { online?: boolean; device?: ScreenDevice | null; snapshot?: Self; readTime?: ScreenIo["readTime"]; isCurrent?: ScreenIo["auth"]["isCurrent"] } = {}): ScreenIo => ({
-  online: () => o.online ?? true,
-  readTime: o.readTime ?? (async () => null),
-  // つながっていないときは、組の準備で置いた利用者の写しを読む
-  device: o.device === undefined ? deviceOf(o.online === false ? (o.snapshot ?? NORMAL) : null) : o.device,
-  auth: { current: () => SESSION, isCurrent: o.isCurrent ?? (async () => true), refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
-  clock: { epochMs: () => NOW } as ScreenIo["clock"],
-});
-
-const FRAME: FrameState = {
-  projectNames: new Map([[PROJECT, "acme-web"]]),
-  projectTeams: new Map([[PROJECT, "team_01935b4e-7c2a-7d10-8f3e-00000000a001"]]),
-  teams: null,
-  role: () => "unknown",
-};
-
-type Handler = (name: string, item: Row) => unknown;
-
-function clientOf(handler: Handler) {
-  const calls: { name: string; item: Row }[] = [];
-  const client = {
-    call: async (name: string, items: readonly Row[]) => {
-      calls.push({ name, item: items[0]! });
-      return reply([handler(name, items[0]!)]);
-    },
-  };
-  return { client, calls };
-}
-
-const list = (items: Row[]) => ({ ok: true, items, next_cursor: null });
-const handlerOf =
-  (self: Self = NORMAL, over: Partial<Record<string, (item: Row) => unknown>> = {}): Handler =>
-  (name, item) => {
-    const own = over[name];
-    if (own !== undefined) return own(item);
-    switch (name) {
-      case "users.get":
-        return { ok: true, item: self };
-      case "delegations.list":
-        return list(DELEGATIONS);
-      case "notification_targets.list":
-      case "machines.list":
-      case "local_sessions.list":
-      case "machine_downloads.list":
-        return list([]);
-      case "delegations.create":
-        return { ok: true, item: { delegation_id: "dlg_01935b4e-7c2a-7d10-8f3e-00000000f010", token: "example-delegation-token-1" } };
-      default:
-        return { ok: true, item: {} };
-    }
-  };
-
-type Options = {
-  handler?: Handler;
-  source?: SelfSource;
-  linkLogin?: LinkLogin;
-  unlinkCurrent?: UnlinkCurrent;
-  online?: boolean;
-  device?: ScreenDevice | null;
-  snapshot?: Self;
-  idps?: MeProps["idps"];
-  webPushPublicKey?: string;
-  onSettings?: MeProps["onSettings"];
-  flags?: FeatureFlagValues;
-  ownStorage?: boolean;
-  readTime?: ScreenIo["readTime"];
-  isCurrent?: ScreenIo["auth"]["isCurrent"];
-  locale?: "ja" | "en";
-  teams?: FrameState["teams"];
-  onDeleted?: () => void;
-};
-
-function meScreen(o: Options = {}) {
-  const { client, calls } = clientOf(o.handler ?? handlerOf());
-  const view = render(
-    <FeatureFlagsContext value={o.flags ?? new Map()}>
-    <MeScreen
-      client={client as RouteClient<"R14">}
-      io={ioOf({ online: o.online, device: o.device, snapshot: o.snapshot, readTime: o.readTime, isCurrent: o.isCurrent })}
-      role="unknown"
-      frame={o.teams === undefined ? FRAME : { ...FRAME, teams: o.teams }}
-      self={o.source ?? { kind: "read" }}
-      params={{}}
-      linkLogin={o.linkLogin}
-      unlinkCurrent={o.unlinkCurrent}
-      idps={o.idps ?? ["google", "github"]}
-      webPushPublicKey={o.webPushPublicKey}
-      onSettings={o.onSettings}
-      ownStorage={o.ownStorage}
-      {...(o.onDeleted === undefined ? {} : { onDeleted: o.onDeleted })}
-    />
-    </FeatureFlagsContext>,
-    createI18n(o.locale ?? "ja", "UTC", () => NOW),
-  );
-  return { ...view, calls };
-}
-
-const loginRow = (host: HTMLElement, idp: string) => host.querySelector<HTMLElement>(`[data-login="${idp}"]`);
-const dialog = () => document.querySelector<HTMLElement>("dialog");
-const dialogButton = (name: string) => [...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === name);
-
-function linkOf(flow: LinkFlow | null): LinkLogin & { [K in keyof LinkLogin]: ReturnType<typeof vi.fn> } {
-  return {
-    start: vi.fn(async () => "redirected" as const),
-    resume: vi.fn(async () => flow),
-    confirm: vi.fn(async (id: string): Promise<LinkFlow> => ({ id, stage: "linked" })),
-    cancel: vi.fn(async () => {}),
-  };
-}
 
 // 時刻帯の選択肢は 400 件を超え、描き直しの大半を占めるので、使うものだけにする
 vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["America/Los_Angeles", "Asia/Tokyo"]);
@@ -180,6 +39,85 @@ describe("R14 の利用者の表示の出所", () => {
     const { host, calls } = meScreen();
     await until(() => expect(host.querySelector('[data-part="identity"]')?.textContent).toContain(NORMAL.user_id));
     expect(calls.some((c) => c.name === "users.get")).toBe(true);
+  });
+});
+
+describe("アカウントの項目の行と、読めないときの表示（現状固定）", () => {
+  const rows = (host: HTMLElement) =>
+    Object.fromEntries([...host.querySelectorAll<HTMLElement>("[data-item]")].map((item) => [item.dataset["item"], [item.dataset["itemState"], item.querySelector(".nd-settings-name small")?.textContent ?? null]]));
+  const stateOf = (host: HTMLElement) => host.querySelector(".nd-settings")!.parentElement!.getAttribute("data-state");
+  const failed = () => ({ ok: false, status: 503, reason: "unavailable" });
+  const SECRETS = (secretsListDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
+  const TEAMS = [
+    { team_id: "team_1", name: "acme", my_role: "owner" },
+    { team_id: "team_2", name: "acme-lab", my_role: "member" },
+  ];
+  const lists = (one: Row[]) => ({
+    "notification_targets.list": () => list(one),
+    "allowed_domains.list": () => list(one),
+    "secrets.list": () => list(one),
+    "plugins.list": () => list(one),
+  });
+  const PLUGINS = new Map([["plugins", true]]) as FeatureFlagValues;
+  const BOOT: SelfSource = { kind: "boot", self: { kind: "ok", user: { id: "sub-boot", created_at: "2026-01-02T23:30:00.000Z" } } };
+
+  it("何も設定していないユーザーでは、行は未設定になる", async () => {
+    const { host } = meScreen({ handler: handlerOf({ ...NORMAL, display_name: "" }, lists([])), teams: [] });
+    await until(() => expect(rows(host)["secrets"]?.[0]).toBe("unset"));
+    expect(rows(host)).toEqual({
+      profile: ["unset", "表示名なし ・ 日本語 ・ Asia/Tokyo"],
+      logins: ["done", "Google（ops@example.com） ・ GitHub（ops@example.com）"],
+      auth: ["unknown", null],
+      notifications: ["unset", "フロントを開いていないときも、承認の依頼などを受け取れます"],
+      domains: ["unset", "外部のリンクは、開く前に毎回行き先を確認します"],
+      secrets: ["unset", "API キーや接続情報を登録できます"],
+      teams: ["unset", "チームの作成が必要です"],
+      work: ["unset", "未登録"],
+      delete: ["unknown", "アカウントと個人のデータを消します"],
+    });
+    expect(stateOf(host)).toBe("unset");
+  });
+
+  it("設定したユーザーでは、行に今の値を出す", async () => {
+    const { host } = meScreen({ handler: handlerOf({ ...NORMAL, work_project_id: PROJECT }, { ...lists([]), "secrets.list": () => list(SECRETS) }), teams: TEAMS });
+    await until(() => expect(rows(host)["secrets"]?.[0]).toBe("done"));
+    expect(rows(host)).toEqual({
+      profile: ["done", "acme ・ 日本語 ・ Asia/Tokyo"],
+      logins: ["done", "Google（ops@example.com） ・ GitHub（ops@example.com）"],
+      auth: ["unknown", null],
+      notifications: ["unset", "フロントを開いていないときも、承認の依頼などを受け取れます"],
+      domains: ["unset", "外部のリンクは、開く前に毎回行き先を確認します"],
+      secrets: ["done", "2 件登録済み"],
+      teams: ["done", "acme ・ acme-lab"],
+      work: ["done", "登録済み"],
+      delete: ["unknown", "アカウントと個人のデータを消します"],
+    });
+    expect(stateOf(host)).toBe("rows");
+  });
+
+  it.each([
+    ["どちらも 0 件の", {}, ["unset", "プラグイン 0 件が有効 ・ シークレット 0 件登録済み"]],
+    ["プラグインを読めない", { "plugins.list": failed }, ["unknown", "シークレット 0 件登録済み"]],
+    ["シークレットを読めない", { "secrets.list": failed }, ["unknown", "プラグイン 0 件が有効"]],
+    ["どちらも読めない", { "plugins.list": failed, "secrets.list": failed }, ["unknown", null]],
+  ])("プラグインとシークレットをまとめた行は、%sとき、読めた方の件数だけを出す", async (_name, over, shown) => {
+    const { host, calls } = meScreen({ handler: handlerOf(NORMAL, { ...lists([]), ...over }), flags: PLUGINS });
+    await until(() => expect(calls.some((c) => c.name === "plugins.list")).toBe(true));
+    await until(() => expect(rows(host)["secrets"]).toEqual(shown));
+  });
+
+  it.each([
+    ["起動が読んだ利用者を読み直せないときは", { source: BOOT, handler: handlerOf(NORMAL, { "users.get": failed }) }, ["ユーザー IDsub-boot利用を始めた日時2026/01/02 23:30 UTC", "今は利用できませんもう一度"]],
+    ["起動が読んだ利用者を読み直している間は", { source: BOOT, device: Object.assign(deviceOf(), { begin: () => new Promise(() => {}) }) }, ["ユーザー IDsub-boot利用を始めた日時2026/01/02 23:30 UTC", "読み込んでいます"]],
+    ["読めないときは", { handler: handlerOf(NORMAL, { "users.get": failed }) }, ["今は利用できませんもう一度"]],
+    ["見つからないときは", { handler: handlerOf(NORMAL, { "users.get": () => ({ ok: false, status: 404, reason: "not_found" }) }) }, ["見つからないか、見る権限がありませんセッションの一覧へ移る"]],
+    ["つながらず、控えも無いときは", { online: false, device: deviceOf() }, ["オンラインになると表示できますセッションの一覧へ移る"]],
+    ["読んでいる間は", { device: Object.assign(deviceOf(), { begin: () => new Promise(() => {}) }) }, ["読み込んでいます"]],
+  ])("%s、項目を出さずに知らせだけを出す", async (_name, options: Options, shown) => {
+    const { host } = meScreen(options);
+    const notice = () => [...host.querySelector(".nd-settings-columns > div > div")!.children].map((one) => one.textContent);
+    await until(() => expect(notice()).toEqual(shown));
+    expect([rows(host), stateOf(host)]).toEqual([{}, null]);
   });
 });
 
