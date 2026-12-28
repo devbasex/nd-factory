@@ -9,7 +9,7 @@ import { claimSequence } from "../lib/release-claim.ts";
 import { contentDigest } from "../lib/release-draft.ts";
 import { releaseManifest, type ReleaseManifestParts } from "../lib/release-manifest.ts";
 import { releaseStore } from "../lib/release-store.ts";
-import { GUARD } from "./guard-support.ts";
+import { GUARD, limitedUntil } from "./guard-support.ts";
 import { BASE_SETTINGS, newApp, PIPELINE_SETTINGS, TEST_ENV, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
 
 // Release Manifest と通し番号（docs/nd-factory/release-channels.md）。aws と GitHub は偽で、署名の部品は core の本物を通す
@@ -41,7 +41,7 @@ beforeAll(async () => {
 function world() {
   const objects = new Map<string, string>();
   const key = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  const state = { channel: "", signing: key, failing: "" };
+  const state = { channel: "", signing: key, failing: "", now: Date.parse("2026-12-28T04:46:00Z"), refused: (_now: number): Response | null => null };
   const logs: string[] = [];
   const ok = (value: unknown) => ({ status: 0, stdout: JSON.stringify(value), stderr: "" });
   const refused = (code: string) => ({ status: 254, stdout: "", stderr: `An error occurred (${code}) when calling the operation` });
@@ -79,7 +79,7 @@ function world() {
   const store = releaseStore({ bucket: BUCKET, account: "123456789012", region: "us-west-2" }, aws);
   const claim = (n = 1) => claimSequence(store, claimOf(n));
   const make = (sequence: number | string, given = draft) =>
-    releaseManifest(GUARD, template(given), String(sequence), core, { aws, fetch: async () => Response.json(PROTECTED), sleep: async () => {}, log: (line) => logs.push(line) });
+    releaseManifest(GUARD, template(given), String(sequence), core, { aws, fetch: async () => state.refused(state.now) ?? Response.json(PROTECTED), sleep: async (ms) => { state.now += ms; }, log: (line) => logs.push(line) });
   return {
     objects, state, logs, claim, make,
     /** 反映 1 回。cdk deploy が失敗すれば、CloudFormation はパラメーターを前の値へ戻す */
@@ -142,6 +142,24 @@ describe("Release Manifest", () => {
     expect(await w.make(sequence)).toBe("1");
     expect(w.objects.has(`releases/${sequence}.jws`)).toBe(false);
     expect(w.logs.at(-1)).toContain("警告");
+  });
+
+  it("認証なしの読み取りの上限で断られたら、上限が戻るまで待って署名する", async () => {
+    const reset = Date.parse("2026-12-28T05:30:00Z");
+    w.state.refused = limitedUntil(reset);
+    const sequence = await w.deploy();
+    expect(w.state.channel).toBe(String(sequence));
+    expect(w.state.now).toBeGreaterThanOrEqual(reset);
+    expect((await w.manifest(sequence)).sequence).toBe(sequence);
+  });
+
+  it("上限が戻らず保護を確かめられなければ、署名せず、指し先を変えずに理由を残す", async () => {
+    w.state.channel = "1";
+    w.state.refused = limitedUntil(Infinity);
+    await w.claim();
+    expect(await w.make(2)).toBe("1");
+    expect([...w.objects.keys()].filter((name) => name.endsWith(".jws"))).toEqual([]);
+    expect(w.logs.join("\n")).toContain("警告: Release Manifest を作らない（起点のブランチの保護を読めない（GitHub が 403 を返した。認証なしの読み取りの上限に当たった");
   });
 
   it("番号を取れなかった反映と、今の指し先より古い番号の反映は、指し先を変えない", async () => {

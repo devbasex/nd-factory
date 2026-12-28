@@ -364,6 +364,14 @@ describe("deployBuildSpec", () => {
     expect(spec).not.toContain("on-failure");
   });
 
+  it("署名の前の待ちで直前の検査から時間がたったら、反映の前に検査をやり直し、通らなければ反映しない", () => {
+    const run = (elapsed: number, node: string) =>
+      spawnSync("bash", ["-c", `set -e; date() { echo 10000; }; node() { ${node}; }; GUARD_PASSED_AT=${10_000 - elapsed}; ${commands.at(-2)}; echo 反映`], { encoding: "utf8" }).stdout;
+    expect(run(300, "echo 検査")).toBe("反映\n");
+    expect(run(301, "echo 検査")).toBe("検査\n反映\n");
+    expect(run(301, "return 1")).toBe("");
+  });
+
   it("要約値を数え直して準備の変数と比べ、違えば exit 1、同じなら保存した合成の結果を反映する", () => {
     expect(spec).toContain(JSON.stringify(ASSEMBLY_DIGEST_SHELL).slice(1, -1));
     expect(spec).toContain("EXPECTED_DIGEST");
@@ -379,10 +387,11 @@ describe("deployBuildSpec", () => {
   });
 
   it("検査と要約値の照合の後に応答キーの証明と配布物の署名を作り、空でないときだけアプリのスタックのパラメーターへ渡す", () => {
-    expect(commands.at(-2)).toBe('RELEASE_CHANNEL_DEV="$(node /tmp/nd-deploy-guard.mjs cdk.out release-manifest)"');
-    expect(commands.at(-3)).toBe('RUNTIME_RELEASE="$(node /tmp/nd-deploy-guard.mjs cdk.out runtime-release)"');
-    expect(commands.at(-4)).toBe('RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"');
+    expect(commands.at(-3)).toBe('RELEASE_CHANNEL_DEV="$(node /tmp/nd-deploy-guard.mjs cdk.out release-manifest)"');
+    expect(commands.at(-4)).toBe('RUNTIME_RELEASE="$(node /tmp/nd-deploy-guard.mjs cdk.out runtime-release)"');
+    expect(commands.at(-5)).toBe('RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"');
     expect(indexOf("RESPONSE_KEY_CHAIN=")).toBeGreaterThan(indexOf("exit 1"));
+    expect(indexOf("GUARD_PASSED_AT=")).toBe(2);
     const args = (chain: string, release = "", channel = "") =>
       execFileSync("bash", ["-c", `cdk() { printf '%s\\n' "$@"; }; ${commands.at(-1)}`], { encoding: "utf8", env: { ...process.env, RESPONSE_KEY_CHAIN: chain, RUNTIME_RELEASE: release, RELEASE_CHANNEL_DEV: channel } })
         .trim()
@@ -497,7 +506,7 @@ describe("PipelineStack の準備と反映のプロジェクトとその権限",
     const guard = guardConfig(stack, PIPELINE_SETTINGS, "acme-test-app");
     expect(project).toMatchObject({
       Name: "acme-test-deploy",
-      TimeoutInMinutes: 60,
+      TimeoutInMinutes: 190,
       Environment: environment,
       ServiceRole: { "Fn::GetAtt": ["DeployProjectRole0C7F6EB1", "Arn"] },
     });
