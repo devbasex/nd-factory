@@ -19,10 +19,10 @@ covers:
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| セッションのキュー | `src/session-queues.ts`・`modules/local/containers.ts` | コンテナの中の `ndf` から [キュー](#セッションのキュー) を読んで写し、セッションごとの行に残す |
+| セッションのキュー | `src/session-queues.ts`・`modules/local/session-containers/queues.ts` | コンテナの中の `ndf` から [キュー](#セッションのキュー) を読んで写し、セッションごとの行に残す |
 | `--status` の出力の共有 | `src/session-status.ts` | 承認とキューの読み取りが同じきっかけで打つ `--status` を 1 回にする（[承認の読み取りと出力を共にする](#承認の読み取りと出力を共にする)） |
 | キューの範囲の仕事 | `src/session-jobs/queues.ts`・`packages/contracts/src/runtime-channel/queues.ts` | キューの読み取り・並び順・計画への追加・自分の Issue・受け入れテストの読み取りと、同時実行の割り振りを、[セッションの仕事](machine-inputs.md#モジュールの構成) にそろえる（[どこで読み、どこで決めるか](#どこで読みどこで決めるか)） |
-| 失敗の自動の頼み | `modules/local/queue-asks.ts`・`modules/local/containers.ts` | キューの失敗の段を決め、今頼む段の文を会話への文の行にする。その行を組む処理は、セッションの [最初の文](api.md#最初の文) を送るときにも使う。段を尽くした失敗の印と、次に期限を見る時刻（`failure_due`）をコンテナの行に書く（[キューの失敗を会話へ自動で頼む](decisions.md#キューの失敗を会話へ自動で頼む)） |
+| 失敗の自動の頼み | `modules/local/queue-asks.ts`・`modules/local/session-containers/queues.ts` | キューの失敗の段を決め、今頼む段の文を会話への文の行にする。その行を組む処理は、セッションの [最初の文](api.md#最初の文) を送るときにも使う。段を尽くした失敗の印と、次に期限を見る時刻（`failure_due`）をコンテナの行に書く（[キューの失敗を会話へ自動で頼む](decisions.md#キューの失敗を会話へ自動で頼む)） |
 | 計画に無い自分の Issue / チケット | `modules/local/own-issues.ts`・nd ランタイムの `src/own-issues.ts`・`src/queue-adds.ts` | [読み、計画に入れる](own-issues.md) |
 | 開いた実行 | `modules/local/queue-views.ts` | フロントが詳細を開いている実行を残し、ハートビートの応答で nd ランタイムへ渡す（[開いた実行の工程ごとの経過](#開いた実行の工程ごとの経過)） |
 | 実行の会話 | `modules/local/run-talks.ts`・nd ランタイムの `src/run-talks.ts`・フロントの `screens/local/run-talks.tsx` | 開いた実行の会話を残し、その会話ログを nd ランタイムから受けて別の行に置き、[実行の詳細のタブ](run-detail.md)で読むだけの形で出す（[実行の会話の履歴](#実行の会話の履歴)） |

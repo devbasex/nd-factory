@@ -7,7 +7,7 @@ import type { LocalDeps } from "../deps.ts";
 import { queueRunViewed } from "../queue-views.ts";
 
 type MachineRoutes = {
-  // セッションのコンテナとキュー（containers.ts）。この 5 つは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
+  // セッションのコンテナとキュー（session-containers/）。この 5 つは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
   readonly containersHeartbeat: typeof containersHeartbeat;
   // 満杯で Docker が止まる前に動いていたセッションの再開（#1762）。containersHeartbeat の後に呼び、行ごとに自分で書く
   readonly sessionsResume: (ctx: Parameters<typeof sessionsResume>[1], ident: Parameters<typeof sessionsResume>[2], sessionIds: readonly string[]) => ReturnType<typeof sessionsResume>;

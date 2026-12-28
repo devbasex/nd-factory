@@ -107,7 +107,7 @@ sequenceDiagram
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| 引継ぎ文書の写し | `src/session-handoffs.ts`・`src/hook.ts`・`src/session-manager/preparation.ts`・`modules/local/session-handoffs.ts`・`modules/local/containers.ts`・`apps/web/src/screens/local/session-handoffs.tsx` | [前のセッションから続ける](session-handoffs.md) の写しの受け取りと一覧と渡し方。hook がコンテナの中の文書を共有ディレクトリへ写し、nd ランタイムが変わったものを送り、始める段階 `handoff` で選ばれた文書を置く。始めるときに前のセッションへ停止の指示を残すのは `containers.ts` |
+| 引継ぎ文書の写し | `src/session-handoffs.ts`・`src/hook.ts`・`src/session-manager/preparation.ts`・`modules/local/session-handoffs.ts`・`modules/local/session-containers/creates.ts`・`apps/web/src/screens/local/session-handoffs.tsx` | [前のセッションから続ける](session-handoffs.md) の写しの受け取りと一覧と渡し方。hook がコンテナの中の文書を共有ディレクトリへ写し、nd ランタイムが変わったものを送り、始める段階 `handoff` で選ばれた文書を置く。始めるときに前のセッションへ停止の指示を残すのは `creates.ts` |
 
 ## 自動要約より先に中継を切り替える
 

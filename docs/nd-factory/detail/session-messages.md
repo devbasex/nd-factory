@@ -13,7 +13,7 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 送るコマンド | `apps/nd-runtime/src/session-messages.ts`・`src/run/areas/session-messages.ts` | コンテナの中の `nd-session-message` と、nd ランタイムがその依頼を API へ渡して結果を書き戻すこと |
-| 送り先の一覧 | `modules/local/containers.ts` の `sessionNumberLists` | セッションに渡す一覧 |
+| 送り先の一覧 | `modules/local/session-containers/deliveries.ts` の `sessionNumberLists` | セッションに渡す一覧 |
 | Claude への案内 | `apps/nd-runtime/session/session.sh` | 送る打ち方と、届いた文の扱い |
 | 送る操作・読む操作・閉じる操作 | `modules/local/session-messages.ts` | 送り元と送り先の照合と、送り先の入力の行。送り元から送った文の読み出し。渡せなかった文の閉じた印 |
 | 見せ方 | `apps/web/src/screens/local/session-messages.tsx`・`from-session.tsx` | 送り元の会話の送った指示と、送り先の会話の見出し |

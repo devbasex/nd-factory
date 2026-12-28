@@ -17,11 +17,11 @@ covers:
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts`・`modules/local/dev-containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) |
+| 共有文書を出す | `src/shared-documents.ts`・`modules/local/session-containers/deliveries.ts`・`modules/local/dev-containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) |
 | 承認の行を確かめる | `src/approvals-preview.ts`・`session/session.sh` | コンテナの中の [`nd-approvals`](#承認の行を確かめる) |
-| 短いセッション ID | `src/session-numbers.ts`・`src/hook.ts`・`modules/local/session-numbers.ts`・`modules/local/containers.ts` | [短いセッション ID](#短いセッション-id) の採番と、コンテナの中の AI へ自分の番号と一覧を渡すこと |
-| プロジェクトの設定の写し | `src/session-project.ts`・`src/sub-patrols.ts`・`src/hook.ts`・`session/session.sh`・`modules/local/containers.ts` | [プロジェクトの設定の写し](#プロジェクトの設定の写し) を受け取ってコンテナへ置き、要約を会話へ渡すこと |
-| 対話の言語 | `src/session-language.ts`・`src/hook.ts`・`session/session.sh`・`modules/local/containers.ts` | 利用者が選んだ [対話の言語](#対話の言語) を、始める指示で受け取って Claude Code の language 設定にし、会話の始まりに伝えること |
+| 短いセッション ID | `src/session-numbers.ts`・`src/hook.ts`・`modules/local/session-numbers.ts`・`modules/local/session-containers/deliveries.ts` | [短いセッション ID](#短いセッション-id) の採番と、コンテナの中の AI へ自分の番号と一覧を渡すこと |
+| プロジェクトの設定の写し | `src/session-project.ts`・`src/sub-patrols.ts`・`src/hook.ts`・`session/session.sh`・`modules/local/session-containers/deliveries.ts` | [プロジェクトの設定の写し](#プロジェクトの設定の写し) を受け取ってコンテナへ置き、要約を会話へ渡すこと |
+| 対話の言語 | `src/session-language.ts`・`src/hook.ts`・`session/session.sh`・`modules/local/session-containers/instructions.ts` | 利用者が選んだ [対話の言語](#対話の言語) を、始める指示で受け取って Claude Code の language 設定にし、会話の始まりに伝えること |
 
 ## 短いセッション ID
 

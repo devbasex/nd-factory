@@ -1,5 +1,5 @@
 // 一時停止（#1847。docs/nd-factory/session-pause.md）の決まり。動いているコンテナを凍らせ、凍った所から続ける。
-// 行の読み書きと照らしは containers.ts が持ち、ここは何を書くかと、一時停止の間に待たせるものを決める
+// 行の読み書きと照らしは session-containers/ が持ち、ここは何を書くかと、一時停止の間に待たせるものを決める
 import { isPausedContainer, type LocalInputRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import type { Db } from "@nd-factory/core/db";
 import { readContainers } from "./consultations.ts";
