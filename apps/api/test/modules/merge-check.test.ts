@@ -1,10 +1,11 @@
 import { generateKeyPairSync } from "node:crypto";
+import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import type { ApprovalRequest } from "@nd-factory/contracts/machine-endpoint";
 import type { ApprovalMaterial } from "@nd-factory/contracts/rows/decisions";
 import { createClock } from "@nd-factory/core/clock";
 import { createLogger } from "@nd-factory/core/log";
-import { describe, expect, it } from "vitest";
-import { syncMergeCheck } from "../../src/modules/decisions/merge-check.ts";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { MERGE_CHECK_WAIT_MS, syncMergeCheck } from "../../src/modules/decisions/merge-check.ts";
 import { type CommitStatus, createGithubApp, type GithubApp, MERGE_CHECK_CONTEXT } from "../../src/modules/projects/github-app.ts";
 import { delegation, human, OWNER, PRJ, SES, T0, world } from "./world.ts";
 
@@ -129,6 +130,62 @@ describe("チェックを付けられないときは、理由の名前を警告�
     expect(await w.answers()).toEqual([expect.objectContaining({ kind: "approval", word: "approved" })]);
     expect(warnings()).toEqual([warned]);
     expect(posted).toEqual([]);
+  });
+});
+
+describe("GitHub か秘密の器が使えなくても、依頼は作られ、人の答えはマシンへ渡る（#3158）", () => {
+  const outage = (github: GithubApp) => {
+    const lines: string[] = [];
+    const w = world({ github, logSink: (line) => lines.push(line) });
+    w.session();
+    const errors = () => lines.splice(0).map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "承認のチェックを付けられない").map((line) => line["error"]);
+    const approve = async () => {
+      for (const row of (await w.read(human(OWNER), "approvals.list", { state: "waiting" })).items) {
+        const detail = (await w.read(human(OWNER), "approvals.get", { approval_id: row["approval_id"] })).item;
+        expect(await w.call(human(OWNER), "approvals.answer", { approval_id: row["approval_id"], version: row["version"], material_digest: detail?.["material_digest"], answer: "approved" })).toMatchObject({ ok: true });
+      }
+    };
+    return { w, errors, approve };
+  };
+  const failing = (name: string) => async () => {
+    throw Object.assign(new Error("boom"), { name });
+  };
+  // 秘密の器を読めない、本物の部品
+  const unreadableKey = createGithubApp({ appId: "77", clientId: "acme-client", slug: "acme-app", clientSecretId: "secret", privateKeyId: "key" }, failing("AccessDeniedException"), { clock: createClock(() => T0), log: createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => {}) });
+
+  it.each([
+    { name: "GitHub に届かない", github: { ...fakeGithub().github, pullRequest: failing("NetworkError") } as GithubApp, error: "NetworkError" },
+    { name: "秘密鍵を読めない", github: unreadableKey, error: "AccessDeniedException" },
+  ])("$name", async ({ github, error }) => {
+    const { w, errors, approve } = outage(github);
+    expect(await w.requestApproval(requestOf())).toBe("recorded");
+    expect(errors()).toEqual([error]);
+    await approve();
+    expect(await w.answers()).toEqual([expect.objectContaining({ kind: "approval", word: "approved" })]);
+    expect(errors()).toEqual([error]);
+  });
+
+  it("応答が返らないときは、答えが 2 件あっても 1 件分の上限で切り上げ、関数の時間切れの前に渡す", async () => {
+    const { github } = fakeGithub();
+    // 人の操作（一覧と答え）の間だけは応答し、マシンの要求の間は応答しない
+    const hanging = { machine: true };
+    const { w, errors, approve } = outage({ ...github, pullRequest: (...args: Parameters<GithubApp["pullRequest"]>) => (hanging.machine ? new Promise(() => {}) : github.pullRequest(...args)) });
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const afterWait = async <T>(run: Promise<T>): Promise<T | "hung"> => {
+      const settled = Promise.race([run, new Promise<"hung">((resolve) => setTimeout(() => resolve("hung"), MERGE_CHECK_WAIT_MS + 1))]);
+      await vi.advanceTimersByTimeAsync(MERGE_CHECK_WAIT_MS + 1);
+      return settled;
+    };
+    expect(await afterWait(w.requestApproval(requestOf()))).toBe("recorded");
+    expect(await afterWait(w.requestApproval(requestOf({ pr: 81, digest: "b".repeat(64) })))).toBe("recorded");
+    expect(errors()).toEqual(["MergeCheckTimeoutError", "MergeCheckTimeoutError"]);
+    hanging.machine = false;
+    await approve();
+    hanging.machine = true;
+    expect(await afterWait(w.answers())).toEqual([expect.objectContaining({ word: "approved" }), expect.objectContaining({ word: "approved" })]);
+    expect(errors()).toEqual(["MergeCheckTimeoutError", "MergeCheckTimeoutError"]);
+    expect(MERGE_CHECK_WAIT_MS).toBeLessThan(API_FUNCTION_TIMING.functionTimeoutSeconds * 1_000);
   });
 });
 
