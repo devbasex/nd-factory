@@ -40,7 +40,10 @@
     "./dispatch": "./src/dispatch/dispatch.ts",
     "./requirements-body": "./src/requirements-body.ts",
     "./requirements-file": "./src/requirements-file.ts",
-    "./onboarding-answers": "./src/onboarding-answers.ts"
+    "./onboarding-answers": "./src/onboarding-answers.ts",
+    "./kanji/tables": "./src/kanji/tables.ts",
+    "./kanji/school-grade": "./src/kanji/school-grade.ts",
+    "./kanji/readings": "./src/kanji/readings.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."
