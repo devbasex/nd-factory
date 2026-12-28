@@ -107,3 +107,21 @@ export function mutated<T>(file: string, mutate: (value: T, dir: string) => void
 }
 
 export const stackProps = (m: Manifest) => m.artifacts["acme-test-app"]!.properties;
+
+// 記録に出てはいけない値の代わり
+export const HIDDEN = "hidden-value";
+export const LIMIT_BODY = `{"message":"API rate limit exceeded for 192.0.2.1. ${HIDDEN}"}`;
+
+/** 認証なしの読み取りを、until（ミリ秒の時刻）まで上限で断る GitHub の応答。過ぎれば null。Infinity なら、いつも 1 時間先に戻ると答える */
+export const limitedUntil = (until: number) => (now: number): Response | null =>
+  now >= until
+    ? null
+    : new Response(LIMIT_BODY, {
+        status: 403,
+        headers: {
+          date: new Date(now).toUTCString(),
+          "x-ratelimit-limit": "60",
+          "x-ratelimit-remaining": "0",
+          "x-ratelimit-reset": String(Math.min(until, now + 3_600_000) / 1000),
+        },
+      });

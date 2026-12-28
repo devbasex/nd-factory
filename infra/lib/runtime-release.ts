@@ -23,29 +23,77 @@ export type ManifestParts = {
 export type ReleaseIo = { aws: AwsCli; fetch: typeof fetch; sleep: (ms: number) => Promise<unknown>; log: (line: string) => void };
 
 const REQUEST_TIMEOUT_MS = 10_000;
-// GitHub の認証の無い要求は、送り元の IP アドレスごとに数が限られる。間を空けて数回だけ試す
+// 上限のほかの理由で読めないときは、間を空けて数回だけ試す
 const RETRY_WAITS_MS = [2_000, 10_000, 30_000];
+// 認証の無い要求は、送り元の IP アドレスごとに 1 時間の数が限られ、その IP はほかの利用者と共有している。
+// token を持たずに済むよう、上限が戻るまで待つ（docs/nd-factory/detail/pipeline.md の「決めたことと理由」）。
+// 戻る時刻は長くても 1 時間先なので、1 回の読み取りで待つ合計をその少し上で切る
+const LIMIT_WAIT_TOTAL_MS = 61 * 60_000;
+// 戻る時刻が分からないときに待つ長さで、待つ長さの下限でもある（GitHub は 1 分以上空けるよう求めている）
+const LIMIT_WAIT_MIN_S = 60;
+// GitHub の時刻は秒の単位なので、戻る時刻を確かに過ぎるまでの余り
+const LIMIT_WAIT_MARGIN_S = 2;
 // 1 つでも欠ければ、Pull Request と CI を通らない変更が起点へ入り得る
 const REQUIRED_RULES = ["pull_request", "required_status_checks", "non_fast_forward", "deletion"] as const;
 
 type Rule = { type?: string; parameters?: { required_status_checks?: unknown[] } };
 
+// 上限に当たって断られた応答なら、次に読むまで待つ秒数。ほかの応答なら null。
+// 残りの時間は応答の中の時刻どうしの差で数え、この機械の時計のずれを受けない
+function limitWaitSeconds({ status, headers }: Response, body: string): number | null {
+  if (status !== 403 && status !== 429) return null;
+  const retryAfter = Number(headers.get("retry-after"));
+  const spent = headers.get("x-ratelimit-remaining") === "0";
+  if (!(retryAfter > 0) && !spent && status !== 429 && !/rate limit/i.test(body)) return null;
+  const left = retryAfter > 0 ? retryAfter : spent ? Number(headers.get("x-ratelimit-reset")) - Date.parse(headers.get("date") ?? "") / 1000 : 0;
+  return Math.max(LIMIT_WAIT_MIN_S, Number.isFinite(left) ? Math.ceil(left) + LIMIT_WAIT_MARGIN_S : 0);
+}
+
+// 断られた理由。応答の本文は出さず、ヘッダーは数だけを出す
+function refusal({ status, headers }: Response, limitWait: number | null): string {
+  const count = (name: string) => /^\d+$/.exec(headers.get(name) ?? "")?.[0] ?? "不明";
+  const counts = `1 時間の上限 ${count("x-ratelimit-limit")} 回・残り ${count("x-ratelimit-remaining")} 回`;
+  if (limitWait !== null) return `GitHub が ${status} を返した。認証なしの読み取りの上限に当たった。${counts}`;
+  if ([401, 403, 404].includes(status)) return `GitHub が ${status} を返した。上限ではなく、読む権限が無いか、リポジトリが公開でない。${counts}`;
+  return `GitHub が ${status} を返した`;
+}
+
+type RulesAnswer = { rules: Rule[] } | { reason: string; limitWait: number | null };
+
+async function readRules(url: string, io: ReleaseIo): Promise<RulesAnswer> {
+  try {
+    const response = await io.fetch(url, { headers: { accept: "application/vnd.github+json", "user-agent": "nd-factory-deploy" }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    if (response.ok) {
+      const body: unknown = await response.json();
+      if (Array.isArray(body)) return { rules: body as Rule[] };
+    }
+    const limitWait = response.ok ? null : limitWaitSeconds(response, await response.text().catch(() => ""));
+    return { reason: refusal(response, limitWait), limitWait };
+  } catch (e) {
+    return { reason: e instanceof Error ? e.name : String(e), limitWait: null };
+  }
+}
+
 // 起点のブランチに今効いているルールを読む。公開リポジトリでは認証なしで読める（非公開なら 404 になり、署名しない）
 async function branchRules(config: GuardConfig, io: ReleaseIo): Promise<Rule[]> {
   const url = `https://api.github.com/repos/${config.repository}/rules/branches/${encodeURIComponent(config.branch)}?per_page=100`;
-  let reason = "";
-  for (const wait of [0, ...RETRY_WAITS_MS]) {
-    if (wait > 0) await io.sleep(wait);
-    try {
-      const response = await io.fetch(url, { headers: { accept: "application/vnd.github+json", "user-agent": "nd-factory-deploy" }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-      const body: unknown = response.ok ? await response.json() : null;
-      if (Array.isArray(body)) return body as Rule[];
-      reason = `GitHub が ${response.status} を返した`;
-    } catch (e) {
-      reason = e instanceof Error ? e.name : String(e);
+  const retries = [...RETRY_WAITS_MS];
+  let limitLeft = LIMIT_WAIT_TOTAL_MS;
+  for (;;) {
+    const answer = await readRules(url, io);
+    if ("rules" in answer) return answer.rules;
+    const { reason, limitWait } = answer;
+    if (limitWait !== null && limitWait * 1000 <= limitLeft) {
+      io.log(`起点のブランチの保護をまだ読めない（${reason}）。上限が戻るまで ${limitWait} 秒待つ`);
+      limitLeft -= limitWait * 1000;
+      await io.sleep(limitWait * 1000);
+      continue;
     }
+    // 待ち切っても上限のままなら、間を空けても戻らない
+    const wait = limitWait === null ? retries.shift() : undefined;
+    if (wait === undefined) throw new Error(`起点のブランチの保護を読めない（${reason}）`);
+    await io.sleep(wait);
   }
-  throw new Error(`起点のブランチの保護を読めない（${reason}）`);
 }
 
 // 起点のブランチへ直に push でき、CI を通らない変更が入り得るなら投げる（#240 の決定。machine-security.md の「配布物の署名」）

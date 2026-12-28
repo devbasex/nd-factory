@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { AwsCli } from "../lib/deploy-guard.ts";
 import { bundleDeployGuard } from "../lib/pipeline-stack.ts";
 import { type ManifestParts, runtimeRelease } from "../lib/runtime-release.ts";
-import { GUARD } from "./guard-support.ts";
+import { GUARD, HIDDEN, LIMIT_BODY, limitedUntil } from "./guard-support.ts";
 import { build, newAppStack } from "./app-stack/support.ts";
 import { BASE_SETTINGS, ND_RUNTIME_BUNDLE_VERSION, ND_RUNTIME_CONTAINER_CONTENT, PIPELINE_SETTINGS, resources, tempNdRuntimeBundle } from "./support.ts";
 
@@ -38,7 +38,8 @@ describe("反映のステージの、nd ランタイムの配布物の署名", (
     core = { ...(await load("response-signature.ts")), ...(await load("runtime-manifest.ts")), ...(await load("dpop.ts")) } as Core;
   });
 
-  type Over = { template?: unknown; current?: string; outputs?: boolean; fail?: string; rules?: unknown; status?: number[]; signWith?: typeof key };
+  type Refused = (now: number) => Response | null;
+  type Over = { template?: unknown; current?: string; outputs?: boolean; fail?: string; rules?: unknown; status?: number[]; refused?: Refused; signWith?: typeof key };
   async function run(over: Over = {}) {
     const calls: string[] = [];
     const logs: string[] = [];
@@ -60,14 +61,21 @@ describe("反映のステージの、nd ランタイムの配布物の署名", (
       return ok({ Signature: signData("sha256", message, signing.privateKey).toString("base64") });
     };
     const statuses = [...(over.status ?? [200])];
+    // 上限に当たった GitHub。待った時間だけ時計が進み、戻る時刻を過ぎると読める
+    let now = Date.parse("2026-12-28T04:46:00Z");
     const value = await runtimeRelease(GUARD, over.template ?? TEMPLATE, core, {
       aws,
       fetch: async (url) => {
         requests.push(String(url));
+        const refused = over.refused?.(now);
+        if (refused) return refused;
         const status = statuses.length > 1 ? statuses.shift()! : statuses[0]!;
         return new Response(JSON.stringify(over.rules ?? PROTECTED), { status });
       },
-      sleep: async (ms) => waits.push(ms),
+      sleep: async (ms) => {
+        waits.push(ms);
+        now += ms;
+      },
       log: (line) => logs.push(line),
     });
     return { value, calls, log: logs.join("\n"), requests, waits };
@@ -101,6 +109,52 @@ describe("反映のステージの、nd ランタイムの配布物の署名", (
     expect(never.value).toBe("");
     expect(never.requests).toHaveLength(4);
     expect(never.calls).not.toContain("sign");
+  });
+
+  it("認証なしの読み取りの上限で断られたら、上限が戻るまで待ち、保護を確かめて署名する", async () => {
+    const { value, waits, log } = await run({ refused: limitedUntil(Date.parse("2026-12-28T05:30:00Z")) });
+    expect(waits).toEqual([(44 * 60 + 2) * 1000]);
+    expect(await core.verifyRuntimeManifest(value.split(",")[1]!, await core.fingerprintOf(key.publicKey.export({ format: "jwk" })))).toEqual(MANIFEST);
+    expect(log).toContain("認証なしの読み取りの上限に当たった。1 時間の上限 60 回・残り 0 回");
+  });
+
+  it.each<[string, Response, number]>([
+    ["待つ秒数を示されたら、その分", new Response(LIMIT_BODY, { status: 429, headers: { "retry-after": "120" } }), 122],
+    ["戻る時刻が分からなければ、1 分", new Response(LIMIT_BODY, { status: 403 }), 60],
+  ])("上限の応答に%s待って読み直す", async (_, limited, seconds) => {
+    const answers = [limited];
+    const { value, waits } = await run({ refused: () => answers.shift() ?? null });
+    expect(waits).toEqual([seconds * 1000]);
+    expect(value).toMatch(/^0\.5\.0,/);
+  });
+
+  it("上限が戻った後に保護が欠けていれば、署名しない", async () => {
+    const { value, calls } = await run({ refused: limitedUntil(Date.parse("2026-12-28T05:30:00Z")), rules: [] });
+    expect(value).toBe("");
+    expect(calls).not.toContain("sign");
+  });
+
+  it("上限が戻らないままなら、待つ合計を 61 分までにして、署名せずに反映を続ける", async () => {
+    const { value, calls, waits, log } = await run({ refused: limitedUntil(Infinity) });
+    expect(value).toBe("");
+    expect(calls).not.toContain("sign");
+    expect(waits.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(61 * 60_000);
+    expect(log).toMatch(/警告: nd ランタイムの配布物に署名しない（起点のブランチの保護を読めない（GitHub が 403 を返した。認証なしの読み取りの上限に当たった/);
+  });
+
+  it("権限が無くて断られたら、上限と見分けられる理由を残し、上限のようには待たない", async () => {
+    const { value, waits, log } = await run({ refused: () => new Response(`{"message":"Resource not accessible ${HIDDEN}"}`, { status: 403, headers: { "x-ratelimit-limit": "60", "x-ratelimit-remaining": "37" } }) });
+    expect(value).toBe("");
+    expect(waits).toEqual([2_000, 10_000, 30_000]);
+    expect(log).toContain("上限ではなく、読む権限が無いか、リポジトリが公開でない。1 時間の上限 60 回・残り 37 回");
+    expect(log).not.toContain(HIDDEN);
+  });
+
+  it("応答の本文と、数でないヘッダーの値を、記録に出さない", async () => {
+    const answers = [new Response(LIMIT_BODY, { status: 403, headers: { "x-ratelimit-limit": HIDDEN } })];
+    const { log } = await run({ refused: () => answers.shift() ?? null });
+    expect(log).toContain("上限に当たった");
+    expect(log).not.toContain(HIDDEN);
   });
 
   it("同じ中身に署名済みなら、その値を保つ。中身が変われば署名し直す", async () => {

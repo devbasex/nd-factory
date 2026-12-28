@@ -247,6 +247,10 @@ await (commands[process.argv[3]] ?? main)();
   return brotliCompressSync(result.outputFiles[0]!.contents).toString("base64");
 }
 
+// 直前の検査からこの秒数を過ぎたら、反映の前に検査をやり直す。署名の前に GitHub の上限が戻るのを待つと（runtime-release.ts）、
+// 検査した設定・権限・利用者の行が、反映のときには変わっていることがある
+const GUARD_VALID_SECONDS = 300;
+
 // 反映のアクションの手順。合成し直さず、直前の検査を打ち、受けた合成の結果の要約値を数え直して、
 // 準備が作った値と同じときだけ反映する
 export function deployBuildSpec(appStack: string, cdkVersion: string, guard: string): BuildSpec {
@@ -262,6 +266,7 @@ export function deployBuildSpec(appStack: string, cdkVersion: string, guard: str
         commands: [
           `printf %s '${guard}' | base64 -d | node -e 'process.stdin.pipe(require("node:zlib").createBrotliDecompress()).pipe(process.stdout)' > /tmp/nd-deploy-guard.mjs`,
           "node /tmp/nd-deploy-guard.mjs cdk.out",
+          'GUARD_PASSED_AT="$(date +%s)"',
           `ACTUAL_DIGEST="$(cd cdk.out && ${ASSEMBLY_DIGEST_SHELL})"`,
           'echo "準備が作った要約値 $EXPECTED_DIGEST / 数え直した要約値 $ACTUAL_DIGEST"',
           'if [ -z "$EXPECTED_DIGEST" ] || [ "$ACTUAL_DIGEST" != "$EXPECTED_DIGEST" ]; then echo "合成の結果が準備したものと違うため反映しない"; exit 1; fi',
@@ -269,6 +274,7 @@ export function deployBuildSpec(appStack: string, cdkVersion: string, guard: str
           'RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"',
           'RUNTIME_RELEASE="$(node /tmp/nd-deploy-guard.mjs cdk.out runtime-release)"',
           'RELEASE_CHANNEL_DEV="$(node /tmp/nd-deploy-guard.mjs cdk.out release-manifest)"',
+          `if [ "$(($(date +%s) - GUARD_PASSED_AT))" -gt ${GUARD_VALID_SECONDS} ]; then node /tmp/nd-deploy-guard.mjs cdk.out; fi`,
           // 前の値を引き継がせない。専用の bootstrap へ切り替える前からあるスタックは、旧い版のパラメーターの名前を持つ。
           // 空の値は、テンプレートに無いパラメーターとして渡さないよう、引数ごと省く
           `cdk deploy --app cdk.out --require-approval never --no-previous-parameters ${appStack} \${RESPONSE_KEY_CHAIN:+--parameters "${appStack}:${CHAIN_PARAMETER}=$RESPONSE_KEY_CHAIN"} \${RUNTIME_RELEASE:+--parameters "${appStack}:${RELEASE_PARAMETER}=$RUNTIME_RELEASE"} \${RELEASE_CHANNEL_DEV:+--parameters "${appStack}:${CHANNEL_PARAMETER}=$RELEASE_CHANNEL_DEV"}`,
@@ -560,7 +566,8 @@ export class PipelineStack extends Stack {
       environment: BUILD_ENVIRONMENT,
       environmentVariables: { ND_GUARD_CONFIG: { value: this.toJsonString(guard) } },
       role: deployRole,
-      timeout: Duration.minutes(60),
+      // 反映に 60 分と、署名の 2 回の読み取りがそれぞれ GitHub の上限が戻るのを待つ分（1 回 65 分まで。runtime-release.ts）
+      timeout: Duration.minutes(60 + 2 * 65),
     });
     deployProject.addToRolePolicy(
       new PolicyStatement({
