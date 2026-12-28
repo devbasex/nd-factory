@@ -52,8 +52,8 @@ const setup = (over: { mission?: boolean; state?: "running" | "stopped"; linked?
   const talk = (state: LocalSessionRow["state"] = { kind: "working", at: at(T0) }) =>
     w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "organizer-1", name: "", role: "organizer", started_at: at(T0), files: {}, next_seq: 1, expire_at: T0 / 1000 + 86_400, ...(state === undefined ? {} : { state }) } as LocalSessionRow));
   const machineDb = grantedDb(w.db);
-  // マシンの API の関数に許した表だけに触れる、マシンの経路。GitHub App の値はこの関数に渡らない（packages/contracts/test/fixtures/machine-env.ts の userOnly）
-  const machineHandlers = { ...createTeamHandlers({ clock: w.clock }), ...createProjectHandlers({ github: null, visibleProjects: async () => [], isPrivateRepository: async () => true, clock: w.clock, webOrigin: "https://app.example.com" }), "users.update": usersUpdateHandler({} as never), "machine_teams.update": machineTeamsUpdateHandler({}), "machine_concurrency.update": machineConcurrencyUpdateHandler, ...sessionContainersHandlers({}) };
+  // マシンの API の関数に許した表だけに触れる、マシンの経路。GitHub App を持つが、案を受けるときは使わない（#3158）
+  const machineHandlers = { ...createTeamHandlers({ clock: w.clock }), ...createProjectHandlers({ github: app, visibleProjects: async () => [], isPrivateRepository: async () => true, clock: w.clock, webOrigin: "https://app.example.com" }), "users.update": usersUpdateHandler({} as never), "machine_teams.update": machineTeamsUpdateHandler({}), "machine_concurrency.update": machineConcurrencyUpdateHandler, ...sessionContainersHandlers({}) };
   const operate = createOperate({ scope: createApiScope(machineDb), handlers: () => machineHandlers });
   const audit = (more: object) => machineAuditItem({ clock: w.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.setting_plans.create", status: 200, reasons: [], outcome: "ok", targetIds: {}, ...more });
   const plan = (...changes: SettingChange[]) => settingPlansCreate({ operate }, machineDb, w.clock, { machine_id: MCH, user_id: OWNER }, { session_id: SES, changes }, audit, false);

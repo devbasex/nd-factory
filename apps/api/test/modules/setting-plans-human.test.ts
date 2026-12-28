@@ -62,11 +62,16 @@ const setup = () => {
   };
   const oldSession = (over: Partial<SessionContainerRow> = {}) => w.session({ session_id: OLD_SES, name: "古い作業", state: "stopped", unsaved: UNSAVED, ...over });
 
-  // マシンの API の関数。許した表だけに触れ、GitHub App の値と Cognito を持たない
+  // マシンの API の関数。許した表だけに触れ、Cognito を持たない。GitHub App は持つが、案を受けるときに使えば落ちる（#3158）
+  const untouchedGithub = new Proxy({} as GithubApp, {
+    get: () => {
+      throw new Error("案を受けるときに GitHub へ問い合わせた");
+    },
+  });
   const machineDb = grantedDb(w.db);
   const handlers = {
     ...createTeamHandlers({ clock: w.clock, projectsOf: async (db, teamId) => (await createProjectsOfTeams(db)([teamId])).length }),
-    ...createProjectHandlers({ github: null, visibleProjects: async () => [PRJ, HOME], isPrivateRepository: async () => true, clock: w.clock, webOrigin: "https://app.example.com" }),
+    ...createProjectHandlers({ github: untouchedGithub, visibleProjects: async () => [PRJ, HOME], isPrivateRepository: async () => true, clock: w.clock, webOrigin: "https://app.example.com" }),
     ...sessionContainersHandlers({}),
     "users.update": usersUpdateHandler({} as never),
     "machines.delete": machinesDeleteHandler({ connections }),
