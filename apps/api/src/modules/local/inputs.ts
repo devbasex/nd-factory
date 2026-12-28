@@ -13,7 +13,7 @@ import { record } from "../machines/registry.ts";
 import { ownerNameColumn, readMachine } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
-import { type ImageStore, imagesForInput, imagesForMachine, removeImages } from "./input-images.ts";
+import { holdImages, type ImageStore, imagesForInput, imagesForMachine, removeImages } from "./input-images.ts";
 import { missionSender } from "./missions.ts";
 import { activeAge, pausedSessions } from "./session-pauses.ts";
 import { isExpired, isPcConversation, readCommands, readInput, readSession } from "./rows.ts";
@@ -101,10 +101,25 @@ const isMissedInterrupt = (row: LocalInputRow, session: SessionContainerRow | un
 
 const expiryAfter = (nowMs: number, seconds: number): number => Math.floor(nowMs / 1000) + seconds;
 
-/** 一時停止するセッションの、まだ終わっていない入力の期限を延ばす書き込み。並んで終わった入力は、書かずに指示ごとやり直す */
-export async function keepInputs(db: Db, { machine_id, session_id }: Pick<SessionContainerRow, "machine_id" | "session_id">, nowMs: number): Promise<TransactItem[]> {
-  const held = (await readInputs(db, machine_id, nowMs)).filter((row) => row.container_id === session_id && (row.state === "pending" || row.state === "claimed"));
-  return held.slice(-KEPT_INPUTS_MAX).map((row) => ({
+/** 一時停止のために、ふだんより長く待たせる入力か */
+export const isHeldLong = ({ created_at, expire_at }: Pick<LocalInputRow, "created_at" | "expire_at">): boolean => expire_at * 1000 - Date.parse(created_at) > INPUT_TTL_SECONDS * 1000;
+
+const isOpenInput = (row: LocalInputRow): boolean => row.state === "pending" || row.state === "claimed";
+
+// 残っている入力の画像を、延ばした期限まで残す。写す間に終わった入力の写しは、終わりの片付けの後に置いたかもしれないので消す
+async function keepImages(db: Db, store: ImageStore, row: LocalInputRow, nowMs: number): Promise<void> {
+  if (row.images === undefined) return;
+  const [held] = await Promise.allSettled([holdImages(store, row)]);
+  const now = await readInput(db, row.machine_id, row.input_id, nowMs);
+  if (now === null || !isOpenInput(now)) await removeImages(store, [row]);
+  else if (held.status === "rejected") throw held.reason;
+}
+
+/** 一時停止するセッションの、まだ終わっていない入力の画像を残し、期限を延ばす書き込みを返す。並んで終わった入力は、書かずに指示ごとやり直す */
+export async function keepInputs(db: Db, store: ImageStore | undefined, { machine_id, session_id }: Pick<SessionContainerRow, "machine_id" | "session_id">, nowMs: number): Promise<TransactItem[]> {
+  const held = (await readInputs(db, machine_id, nowMs)).filter((row) => row.container_id === session_id && isOpenInput(row)).slice(-KEPT_INPUTS_MAX);
+  if (store !== undefined) await Promise.all(held.map((row) => keepImages(db, store, row, nowMs)));
+  return held.map((row) => ({
     table: "local",
     op: "update",
     key: keyOf(row.machine_id, row.input_id),
@@ -182,7 +197,7 @@ export async function checkImageSession(deps: LocalDeps, item: unknown, ctx: Han
 }
 
 /** 会話 1 つへの入力の行の書き込み */
-export async function inputWrite(ctx: HandlerContext, { machine, session }: OpenSession, input: SessionInput): Promise<{ readonly inputId: Id<"inp">; readonly write: TransactItem }> {
+export async function inputWrite(ctx: HandlerContext, { machine, session }: OpenSession, input: SessionInput): Promise<{ readonly inputId: Id<"inp">; readonly write: TransactItem; readonly isHeld: boolean }> {
   const inputId = newId("inp", ctx.clock);
   const isHeld = (await pausedSessions(ctx.db, machine.machine_id)).has(session.container_id);
   const row = rowToCreate(input.images === undefined ? localInputCodec : localInputWithImagesCodec, {
@@ -197,12 +212,13 @@ export async function inputWrite(ctx: HandlerContext, { machine, session }: Open
     created_at: ctx.clock.iso(),
     expire_at: expiryAfter(ctx.clock.epochMs(), isHeld ? PAUSED_INPUT_TTL_SECONDS : INPUT_TTL_SECONDS),
   });
-  return { inputId, write: putIfAbsent({ table: "local", item: row, onConflict: "fail" }) };
+  return { inputId, write: putIfAbsent({ table: "local", item: row, onConflict: "fail" }), isHeld };
 }
 
-// 会話 1 つへの入力の行を作り、その ID を返す
-async function createInput(ctx: HandlerContext, open: OpenSession, input: SessionInput): Promise<HandlerOutput> {
-  const { inputId, write } = await inputWrite(ctx, open, input);
+// 会話 1 つへの入力の行を作り、その ID を返す。一時停止の間の文の画像は、確定の前に残す（後にすると、残せなかったときに画像だけを黙って失う）
+async function createInput(ctx: HandlerContext, open: OpenSession, input: SessionInput, store?: ImageStore): Promise<HandlerOutput> {
+  const { inputId, write, isHeld } = await inputWrite(ctx, open, input);
+  if (isHeld && store !== undefined) await holdImages(store, { machine_id: open.machine.machine_id, images: input.images });
   return { result: { ok: true, item: { input_id: inputId } }, writes: [write] };
 }
 
@@ -259,7 +275,7 @@ export function localInputsCreateHandler(deps: LocalDeps): Handler {
     const used = feature === undefined ? {} : { auditFeature: feature };
     if (fields.imageIds.length === 0) return { ...(await createInput(ctx, open, await textInputOf(ctx, fields, open.session))), ...used };
     const checked = await inputImagesOf(deps, ctx, open.machine, fields.imageIds);
-    return checked.ok ? { ...(await createInput(ctx, open, { question_id: null, answers: fields.answers, images: checked.images, ...fields.withOrigin })), ...used } : { result: checked.result, writes: [] };
+    return checked.ok ? { ...(await createInput(ctx, open, { question_id: null, answers: fields.answers, images: checked.images, ...fields.withOrigin }, deps.images)), ...used } : { result: checked.result, writes: [] };
   };
 }
 

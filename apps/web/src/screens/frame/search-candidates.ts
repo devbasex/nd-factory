@@ -9,7 +9,7 @@ import type { SessionFeed } from "../local/session-feed.ts";
 import { inTeam } from "../local/session-list.ts";
 import { sessionPath, STATE_BADGES } from "../local/session-nav.tsx";
 import { itemOn } from "../settings/served-items.ts";
-import { ME_ITEMS, TEAM_ITEMS } from "../settings/settings-index.ts";
+import { ME_ITEMS, mergedTitle, TEAM_ITEMS } from "../settings/settings-index.ts";
 import { PANEL_KINDS, SIDE_KINDS, type SideKindId } from "../../ui/panels.ts";
 
 // 検索・コマンドの候補と絞り込みの決め方（docs/nd-factory/detail/web-ui.md の「検索・コマンド」）。
@@ -97,7 +97,10 @@ export function candidatesOf({ feed, teamId, owned, flags, sideOpen, search, lay
       { id: `shared-documents:${project_id}`, kind: "project", label: t("frame.search.sharedDocuments", { project: name }), detail: teamNames.get(team_id) ?? "", go: { to: documentsPath(project_id, { repo: SHARED_DOCUMENTS }) } },
     ]),
     setting(me, meTitle, ""),
-    ...ME_ITEMS.filter(({ id }) => itemOn(id, flags)).map(({ id, title }) => setting(withQuery(me, { item: id }), t(title), meTitle)),
+    ...ME_ITEMS.filter(({ id }) => itemOn(id, flags)).map(({ id, title }) => {
+      const merged = mergedTitle(id, flags);
+      return setting(withQuery(me, { item: id }), t(title), join([meTitle, merged === null ? null : t(merged)]));
+    }),
     setting(routePath("R19"), t(titleKeyOf("R19")), ""),
     setting(routePath("R23"), t(titleKeyOf("R23")), ""),
     ...teams.flatMap((team) => [

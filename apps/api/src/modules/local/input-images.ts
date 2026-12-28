@@ -1,5 +1,5 @@
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- 画像の一時置き場への署名と、大きさを見る・消す呼び出し（#1045。横断の部品に S3 の呼び出しは無い）
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, type S3Client, S3ServiceException } from "@aws-sdk/client-s3";
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- 画像の一時置き場への署名と、大きさを見る・写す・消す呼び出し（#1045。横断の部品に S3 の呼び出しは無い）
+import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, type S3Client, S3ServiceException } from "@aws-sdk/client-s3";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- 同上
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- 同上
@@ -9,7 +9,7 @@ import { type InputImage, isWithinImagesTotal, type LocalInputRow } from "@nd-fa
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { newId } from "@nd-factory/core/ids";
 import { record } from "../machines/registry.ts";
-import { checkImageSession } from "./inputs.ts";
+import { checkImageSession, isHeldLong } from "./inputs.ts";
 import type { LocalDeps } from "./index.ts";
 
 // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machine-messages.md の「会話の文に画像を添える」）。
@@ -29,6 +29,8 @@ export type ImageStore = {
   downloadUrl(key: string): Promise<string>;
   /** 置いてある画像。無ければ null */
   find(key: string): Promise<{ readonly type: string; readonly bytes: number; readonly sha256: string } | null>;
+  /** 置いてある画像を写す。同じキーへ写すと、置いた日時が今になる（ライフサイクルが消すまでの日数を数え直す） */
+  copy(from: string, to: string, facts: Pick<ImageFacts, "type" | "sha256">): Promise<void>;
   remove(key: string): Promise<void>;
 };
 
@@ -54,11 +56,16 @@ export function createImageStore(client: S3Client, bucket: string): ImageStore {
         throw error;
       }
     },
+    // メタデータを置き換えないと、同じキーへ写せない
+    copy: async (from, Key, { type, sha256 }) =>
+      void (await client.send(new CopyObjectCommand({ Bucket: bucket, Key, CopySource: `${bucket}/${from}`, MetadataDirective: "REPLACE", ContentType: type, Metadata: { [SHA256_META]: sha256 } }))),
     remove: async (Key) => void (await client.send(new DeleteObjectCommand({ Bucket: bucket, Key }))),
   };
 }
 
 const keyOf = (machineId: string, imageId: string): string => `${machineId}/${imageId}`;
+// 一時停止の間に待たせる文の画像の写しのキー。ライフサイクルは頭の `held/` で見分けて、文の期限（30 日）まで残す（infra/lib/app-stack.ts の addInputImages）
+const heldKeyOf = (machineId: string, imageId: string): string => `held/${keyOf(machineId, imageId)}`;
 
 /** 画像の送り先を作る。会話へ文を送れるときだけ受ける */
 export function localInputImagesCreateHandler(deps: LocalDeps): Handler {
@@ -90,13 +97,38 @@ export async function imagesForInput(store: ImageStore, machineId: string, image
   return images.length === imageIds.length && isWithinImagesTotal(images) ? images : null;
 }
 
-/** nd ランタイムへ渡す画像。期限付きの取り出し先を付ける */
-export const imagesForMachine = async (store: ImageStore, row: LocalInputRow): Promise<NonNullable<MachineInput["images"]>> =>
-  await Promise.all((row.images ?? []).map(async (image) => ({ ...image, url: await store.downloadUrl(keyOf(row.machine_id, image.image_id)) })));
+type ImagesOfInput = Pick<LocalInputRow, "machine_id" | "images">;
 
-/** 終わった入力の画像を置き場から消す。消しそこねたものは、バケットのライフサイクルが 1 日の後に消す */
-export async function removeImages(store: ImageStore | undefined, rows: readonly LocalInputRow[]): Promise<void> {
-  const keys = rows.flatMap((row) => (row.images ?? []).map(({ image_id }) => keyOf(row.machine_id, image_id)));
+/** 一時停止の間に待たせる文の画像を、文の期限まで残る写しにする。写しがもうあれば、残す日数を数え直す。元の画像は、渡した取り出し先が使えるように残す */
+export async function holdImages(store: ImageStore, { machine_id, images = [] }: ImagesOfInput): Promise<void> {
+  await Promise.all(
+    images.map(async (image) => {
+      const held = heldKeyOf(machine_id, image.image_id);
+      const from = await firstPlaced(store, [held, keyOf(machine_id, image.image_id)]);
+      // もう無い画像は残せない。文を待たせることと一時停止は止めない
+      if (from !== null) await store.copy(from, held, image);
+    }),
+  );
+}
+
+const firstPlaced = async (store: ImageStore, keys: readonly string[]): Promise<string | null> => {
+  for (const key of keys) if ((await store.find(key)) !== null) return key;
+  return null;
+};
+
+/** nd ランタイムへ渡す画像。期限付きの取り出し先を付ける。一時停止で期限を延ばした文は、写しがあればそこから渡す */
+export const imagesForMachine = async (store: ImageStore, row: LocalInputRow): Promise<NonNullable<MachineInput["images"]>> =>
+  await Promise.all(
+    (row.images ?? []).map(async (image) => {
+      const key = keyOf(row.machine_id, image.image_id);
+      const held = isHeldLong(row) ? await firstPlaced(store, [heldKeyOf(row.machine_id, image.image_id)]) : null;
+      return { ...image, url: await store.downloadUrl(held ?? key) };
+    }),
+  );
+
+/** 終わった入力の画像を置き場から消す。一時停止の間の写しも消す。消しそこねたものは、バケットのライフサイクルが消す */
+export async function removeImages(store: ImageStore | undefined, rows: readonly ImagesOfInput[]): Promise<void> {
+  const keys = rows.flatMap((row) => (row.images ?? []).flatMap(({ image_id }) => [keyOf(row.machine_id, image_id), heldKeyOf(row.machine_id, image_id)]));
   if (keys.length === 0) return;
   if (store === undefined) throw new Error("画像の一時置き場の設定が無い");
   await Promise.all(keys.map((key) => store.remove(key)));

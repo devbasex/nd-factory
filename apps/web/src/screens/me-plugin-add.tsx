@@ -98,7 +98,7 @@ export function PluginAdd({ client, io, plugins }: Props) {
   return (
     <section className="nd-plugins" data-part="plugin-add">
       <p>
-        <Link to={PLUGINS_PATH}>‹ {t("settings.me.plugins")}</Link>
+        <Link to={PLUGINS_PATH}>‹ {t("settings.me.pluginsAndSecrets")}</Link>
       </p>
       <h2>{t("screens.plugins.add.title")}</h2>
       <form className="nd-plugin-form" aria-describedby={hint} onSubmit={(event) => void read(event)}>
