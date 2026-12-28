@@ -3,7 +3,7 @@
   "description": "問題を伝える（docs/nd-factory/problem-report.md）。フロントの状態を添えて、選んだセッションの会話へ送る入口",
   "descriptionKey": "feature_flag.problem_report",
   "defaultValue": false,
-  "offReason": "セッションの AI の側（案内と起票の検査）がそろうまで通して使えない",
+  "offReason": "検証環境で、伝えてから検査を通した起票と結果の返事までの通しを確かめ終えていない",
   "kind": "release",
   "removeBy": "2027-03-27",
   "issue": "#2817"
