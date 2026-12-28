@@ -14,6 +14,7 @@ covers:
   - "apps/web/src/screens/team-create.tsx"
   - "apps/web/src/screens/me.tsx"
   - "apps/web/src/screens/me-allowed-domains.tsx"
+  - "apps/web/src/screens/me-guide-mode.tsx"
   - "apps/web/src/screens/me-local-browsers.tsx"
   - "apps/web/src/screens/me-plugin-add.tsx"
   - "apps/web/src/screens/me-plugins.tsx"
@@ -26,7 +27,7 @@ covers:
 ---
 # 利用者とチーム
 
-利用者の設定（呼び名・言語・[対話の言語](#対話の言語)・時刻帯・配色テーマ・許可されたドメイン・[手元の Chrome](../local-browser.md) の登録）と、チームと席を受け持つ。プロジェクトとリポジトリの登録と割り当ては [プロジェクトの登録と割り当て](projects.md) にある。何を見られるかはチームの席で決まるので、ここの行がほかの機能の認可の元になる。
+利用者の設定（呼び名・言語・[対話の言語](#対話の言語)・時刻帯・配色テーマ・[進め方](../beginner-mode.md#選び方と切り替え)・許可されたドメイン・[手元の Chrome](../local-browser.md) の登録）と、チームと席を受け持つ。プロジェクトとリポジトリの登録と割り当ては [プロジェクトの登録と割り当て](projects.md) にある。何を見られるかはチームの席で決まるので、ここの行がほかの機能の認可の元になる。
 
 ## モジュールの構成
 

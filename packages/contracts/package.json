@@ -29,6 +29,7 @@
     "./runtime-channel": "./src/runtime-channel.ts",
     "./runtime-channel/*": "./src/runtime-channel/*.ts",
     "./hook-notice": "./src/hook-notice.ts",
+    "./problem-report": "./src/problem-report.ts",
     "./secrets-notice": "./src/secrets-notice.ts",
     "./image-lines": "./src/image-lines.ts",
     "./relay-prompt": "./src/relay-prompt.ts",

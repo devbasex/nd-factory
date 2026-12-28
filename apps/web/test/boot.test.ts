@@ -22,6 +22,8 @@ const STORE_KEY = `user:${CONFIG.authority}:${CONFIG.client_id}`;
 // 前の版のフロントが sessionStorage に token を置いた鍵
 const OLD_KEY = `oidc.${STORE_KEY}`;
 const SELF: Record<string, unknown> = { ...(usersGetDoc as unknown as { normal: { item: Record<string, unknown> }[] }).normal[0]!.item, user_id: SAMPLE_SELF_ID };
+// 作り物の VAPID の公開鍵（形だけを満たす）
+const PUSH_KEY = `B${"A".repeat(86)}`;
 const RETURN = "https://app.example.com/?code=abc&state=xyz";
 
 beforeEach(freshIndexedDb);
@@ -315,6 +317,13 @@ describe("GitHub App を結ぶ戻り（#259）", () => {
     expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/t/team_acme?item=github");
     expect(saved).toMatchObject({ returned: { code: "a" } });
     expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
+  });
+
+  it("token を取り直せない間は、読み直して続けられるように URL を保つ", async () => {
+    await cachedSignin();
+    const s = setup({ href: GITHUB_RETURN, refresh: "network" });
+    as(await boot(s.deps), "restore_unavailable");
+    expect(s.deps.history.replaceState).not.toHaveBeenCalled();
   });
 
   it("始めた記録が無ければ / を開く", async () => {
@@ -622,6 +631,59 @@ describe("キャッシュからの起動", () => {
     expect(await api.session()).toBeNull();
     expect(await loginRows()).toBe(0);
     expect(s.deps.location.reload).toHaveBeenCalledOnce();
+  });
+
+  // 現状固定（#3234）: ここから 5 件の期待値の根拠は今の出力である
+  it("期限によらない取り直しは、取り直せたかを返し、並んで頼まれたら 1 回にまとめる", async () => {
+    const s = setup();
+    const { api } = as(await boot(s.deps), "ready");
+    s.auth.signinSilent.mockClear();
+    expect(await Promise.all([api.refresh(), api.refresh()])).toEqual([true, true]);
+    expect(s.auth.signinSilent).toHaveBeenCalledOnce();
+    await s.loginStore.deleteLoginRow((await s.loginStore.readFingerprintTag())!);
+    expect(await api.refresh()).toBe(false);
+    expect(s.auth.signinSilent).toHaveBeenCalledOnce();
+  });
+
+  it("送る前の取り直しの失敗の間にフラグが置かれたら、投げずに null を返す", async () => {
+    const s = setup();
+    const { api } = as(await boot(s.deps), "ready");
+    s.auth.getUser.mockResolvedValueOnce(null);
+    s.auth.signinSilent.mockImplementationOnce(async () => {
+      s.flag.on = true;
+      throw new TypeError("offline");
+    });
+    expect(await api.session()).toBeNull();
+    expect(s.deps.location.reload).not.toHaveBeenCalled();
+  });
+
+  it("refresh token を読めないキャッシュは、消して IdP を選ぶページを返す", async () => {
+    const s = setup();
+    s.auth.getUser.mockResolvedValueOnce(null);
+    as(await boot(s.deps), "signin");
+    expect(await loginRows()).toBe(0);
+    expect(s.auth.signinSilent).not.toHaveBeenCalled();
+  });
+
+  it("取り直した token を読めなければ、IdP を選ぶページを返す", async () => {
+    const s = setup();
+    const readUser = s.auth.getUser.getMockImplementation()!;
+    s.auth.getUser.mockImplementationOnce(readUser).mockResolvedValueOnce(null);
+    as(await boot(s.deps), "signin");
+    expect(s.apiCalls).toHaveLength(0);
+  });
+
+  it("利用者を読む間にキャッシュが消えたら、どのセッションとも一致しない持ち主で始め、設定の通知の公開鍵を渡す", async () => {
+    const s = setup({ config: { ...CONFIG, web_push_public_key: PUSH_KEY } });
+    const send = s.deps.fetch;
+    s.deps.fetch = async (input, init) => {
+      const reply = await send(input, init);
+      if (String(input).includes("users")) await s.loginStore.deleteLoginRow((await s.loginStore.readFingerprintTag())!);
+      return reply;
+    };
+    const state = as(await boot(s.deps), "ready");
+    expect(state.api.opened).toEqual({ userId: "", fingerprint: "" });
+    expect(state.webPushPublicKey).toBe(PUSH_KEY);
   });
 
   it("取り直しの間にフラグが置かれたら、結果を捨てて IdP を選ぶページを返す", async () => {

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { splitReport } from "@nd-factory/contracts/problem-report";
 import { parseBuiltinCommand } from "@nd-factory/contracts/session-commands";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -16,7 +17,6 @@ import { apiFailureRecorder, forgetFrontFailures } from "../src/offline/front-fa
 import { AccountMenu } from "../src/screens/frame/account-menu.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { listSessions } from "../src/screens/local/session-list.ts";
-import { splitReport } from "../src/screens/report/report-message.ts";
 import { ErrorNotice } from "../src/ui/error-notice.tsx";
 import { createSystemMessages, SystemMessagesContext } from "../src/ui/system-messages.ts";
 import { buttonNamed, click, NOW, typeInto, until } from "./support/render.tsx";

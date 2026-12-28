@@ -12,7 +12,7 @@ import { handedStopOf } from "./response-stop.ts";
 import { hasMoving, queueCounts } from "./queue-view.ts";
 import { type Activity, activityOf, type ActivitySource } from "./session-activity.ts";
 import { isSessionStopped } from "./session-head.tsx";
-import { currentConversation, isContainerStopped, isHalted, listStateOf } from "./session-list.ts";
+import { currentConversation, isContainerStopped, isFrozen, isHalted, listStateOf } from "./session-list.ts";
 
 // 読み終えた会話の、見出し・入力欄の上の 1 行・答える所に出す状態
 
@@ -100,7 +100,8 @@ export function talkStateOf(talk: Talk, session: SessionRow) {
     online,
     machine,
     session,
-    stopped: halted,
+    // 凍った会話は、動いているとも、つながっていないとも言わない
+    stopped: halted || (talk.container !== null && isFrozen(talk.container)),
     queue: isCurrent && !queue.beforeResume ? queue.queue : null,
     approvalsWaiting: approvals.waiting.length > 0,
     units: behind ? [] : transcript.units,
@@ -113,7 +114,7 @@ export function talkStateOf(talk: Talk, session: SessionRow) {
     // キューを、止まったときのまま（中断）出すか
     queueHalted: halted || queue.beforeResume,
     halted,
-    state: waitingItems.length > 0 ? ("attention" as const) : listed,
+    state: waitingItems.length > 0 && listed !== "paused" ? ("attention" as const) : listed,
     behind,
     activitySource,
     answerables: answerPlaces(talk, session, waitingItems, activity),

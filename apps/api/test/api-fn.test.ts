@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import { documentOf } from "@nd-factory/contracts/docs-fragments";
 import { defineOperation, isPending, okItem, type OperationDef } from "@nd-factory/contracts/operation";
 import { OPERATIONS, UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { DIAGNOSIS_LOG_FIELDS as F } from "@nd-factory/contracts/server-diagnosis";
 import mcpToolsData from "../../../packages/contracts/generated/mcp-tools.json" with { type: "json" };
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
@@ -11,7 +13,7 @@ import type { ScopeReader } from "@nd-factory/core/authorize";
 import { createClock } from "@nd-factory/core/clock";
 import { putIfAbsent } from "@nd-factory/core/conditional-write";
 import { TABLE_PURPOSES } from "@nd-factory/core/db";
-import { dispatch, type DispatchDeps, type Handler } from "@nd-factory/core/dispatch";
+import { dispatch, type DispatchDeps, type Handler, type HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context } from "aws-lambda";
@@ -282,6 +284,21 @@ describe("defaultApiDeps", () => {
       expect(await deps.scope.projectOfTarget(op(name) as OperationDef, {}), name).toEqual({ kind: "none" });
     }
     expect(await deps.scope.projectOfTarget(op("projects.get") as OperationDef, { project_id: "prj_01890a5d-ac96-774b-bcce-000000000004" })).toBeNull();
+  });
+
+  it.each([
+    { on: false, result: { ok: false, status: 404, reason: "feature_disabled" } },
+    // トグルを通り、利用者の行を読みに行く（この表に行は無い）
+    { on: true, result: { ok: false, status: 404, reason: "not_found" } },
+  ])("users.update は、db-saas のトグル guide.beginner_mode（$on）で進め方を受けるかを決める（#1706）", async ({ on, result }) => {
+    const flag = writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: "01935b4e-7c2a-7d10-8f3e-000000000001", name: "guide.beginner_mode", on, updated_at: "2026-11-21T03:00:00.000Z" }) as Record<string, unknown>;
+    const client = {
+      send: async ({ input }: { input: { ExpressionAttributeValues?: Record<string, unknown> } }) => ({ Items: Object.values(input.ExpressionAttributeValues ?? {}).includes("GLOBAL#") ? [flag] : [] }),
+    } as unknown as Parameters<typeof defaultApiDeps>[1];
+    const deps = defaultApiDeps(env, client);
+    const principal = { kind: "human", userId: USER, cognitoSub: "acme-sub-1" } as unknown as Principal;
+    const item = { display_name: "acme", locale: "ja", time_zone: "UTC", guide_mode: "beginner", version: 1 };
+    expect((await deps.handlers["users.update"]!(item, { db: deps.db, principal } as unknown as HandlerContext)).result).toEqual(result);
   });
 
   it("起点が読む環境変数は、infra のテストがスタックと照らす表にすべてある（#943）", () => {

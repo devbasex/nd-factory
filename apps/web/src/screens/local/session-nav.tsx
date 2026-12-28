@@ -41,12 +41,13 @@ export const STATE_BADGES: Record<ListState, StatusBadgeProps> = {
   startFailed: { tone: "failed", labelKey: "local.list.state.startFailed" },
   running: { tone: "running", labelKey: "local.list.state.running" },
   idle: { tone: "pending", labelKey: "local.list.state.idle" },
+  paused: { tone: "paused", labelKey: "local.list.state.paused" },
   unknown: { tone: "neutral", labelKey: "local.list.state.unknown" },
   stopped: { tone: "stopped", labelKey: "local.list.state.stopped" },
 };
 
 // 行の状態のバッジが取る幅の候補。状態が変わっても後ろの項目を動かさない。unknown は前の版の nd ランタイムだけなので、長い文言に合わせない
-const STEADY_STATES: readonly ListState[] = ["attention", "stopFailed", "startFailed", "running", "idle", "stopped"];
+const STEADY_STATES: readonly ListState[] = ["attention", "stopFailed", "startFailed", "running", "idle", "paused", "stopped"];
 
 export type SessionNavProps = {
   feed: SessionFeed;
@@ -228,6 +229,8 @@ const CONTAINER_NOTES: Partial<Record<ContainerRow["state"], MessageKey>> = {
   resuming: "local.control.state.preparing",
   stopping: "local.control.state.stopping",
   deleting: "local.control.state.deleting",
+  pausing: "local.control.progress.pausing",
+  unpausing: "local.control.progress.unpausing",
 };
 
 /** 行に添える、休止中か、コンテナの途中の状態か待機モードか、失敗したこと（バッジを出さない過去のセッションの行でも分かるように。#1602） */
@@ -415,7 +418,7 @@ function RowControl({ client, io, container, machine, feed, shown, returnTo }: {
             {canRename(container) ? (
               <MenuGroup labelKey="local.control.group.session">
                 <RenameItem client={client} io={io} container={container} shown={shown} returnTo={returnTo} reload={feed.reload} />
-                <ControlItems control={control} only={["restart", "stop", "resume"]} force={force} />
+                <ControlItems control={control} only={["restart", "pause", "unpause", "stop", "resume"]} force={force} />
                 {toggle}
               </MenuGroup>
             ) : null}

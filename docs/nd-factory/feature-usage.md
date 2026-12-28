@@ -44,6 +44,7 @@
 | `plugins` | `plugins.create`（足した）。切り替えと更新は、足したものへの操作なので数えない |
 | `problem_report` | `recorded`: 「問題を伝える」のダイアログから送った（`local_inputs.create`）。トグルは既定で Off なので、On にするまで `recent` になる |
 | `guide.safety_check` | `unmeasured`: カードは会話ログを読んで出すだけで、出しても API に何も送らない。別の道を選ぶのは検査が止めたときだけなので、その数は使われ方を表さない |
+| `guide.beginner_mode` | `recorded`: 進め方でビギナーモードを選んだ（`users.update`）。通常モードへ戻した分は数えない。トグルは既定で Off なので、On にするまで `recent` になる |
 
 - ひとりでに呼ばれる操作は、書かない。例えば `browser_connections.open` は途切れた接続をつなぎ直すときにも呼ばれ、`machine.session_carries.create` はセッションを止めるたびに呼ばれる
 - `feature` に残すのは、トグルの名前だけである。もともと書く行に列を 1 つ足すだけなので、書き込みの回数は増えない

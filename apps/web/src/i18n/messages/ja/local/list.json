@@ -8,6 +8,7 @@
         "startFailed": "起動に失敗",
         "running": "実行中",
         "idle": "指示待ち",
+        "paused": "一時停止中",
         "unknown": "状態が分からない",
         "stopped": "停止中"
       },

@@ -3,7 +3,7 @@ import { allowedDomain } from "../allowed-domain.ts";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { PLUGIN_CONTENTS_MAX, pluginName, pluginPath } from "../plugins.ts";
-import { colorTheme, commitSha, conversationLanguage, githubRepo, languageTag, timeZone, utcDateTime } from "../values.ts";
+import { colorTheme, commitSha, conversationLanguage, githubRepo, guideMode, languageTag, timeZone, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
 import { authPublicKey } from "./local/ndf-auths.ts";
 
@@ -28,6 +28,8 @@ export const userRow = overwriteRow(1, {
   time_zone: timeZone.optional(),
   // フロントの配色テーマ。選んでいなければ持たず、標準（standard）として返す
   color_theme: colorTheme.optional(),
+  // 進め方。選んでいなければ持たず、通常モード（standard）として返す
+  guide_mode: guideMode.optional(),
   // 仕事のリポジトリのプロジェクト。1 人に 1 つで、プロジェクトの行には印を付けない。アーカイブした後も残る
   work_project_id: idOf("prj").optional(),
   created_at: utcDateTime,
