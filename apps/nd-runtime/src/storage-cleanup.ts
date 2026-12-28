@@ -54,7 +54,40 @@ export const startsStopped = (stage: StorageStage | null): boolean => stage === 
 
 const STAGE_RANK: Readonly<Record<StorageStage, number>> = { normal: 0, attention: 1, throttle: 2, stop: 3 };
 
-type SessionState = { readonly session_id: string; readonly state: "running" | "stopped" };
+/** 片付けの側が受け取るセッションの状態。一覧を取った時点のものなので、触る直前に sessionActivity で読み直す */
+export type SessionState = { readonly session_id: string; readonly state: "running" | "stopped" | "paused" };
+
+type ContainerActivity = "running" | "stopped" | "paused";
+
+/** コンテナの状態。凍ったコンテナは Docker の `State.Running` が真のままなので、`State.Paused` も読む。無いか読めなければ null */
+async function containerActivity(docker: CommandRunner, name: string): Promise<ContainerActivity | null> {
+  const result = await docker(["container", "inspect", "--format", "{{.State.Running}} {{.State.Paused}}", name], { timeoutMs: SHORT_MS }).catch(() => null);
+  if (result?.code !== 0) return null;
+  const [running, paused] = result.stdout.trim().split(" ");
+  if (paused === "true") return "paused";
+  if (running === "true") return "running";
+  return running === "false" ? "stopped" : null;
+}
+
+type SessionActivity = {
+  /** セッションのコンテナとサイドカーのどちらかが凍っているか。セッションのコンテナを読めず、凍っていないと言えなければ null */
+  readonly paused: boolean | null;
+  readonly container: ContainerActivity | null;
+  /** サイドカーが無いセッションでは null */
+  readonly sidecar: ContainerActivity | null;
+};
+
+/** セッションの今の状態。凍らせる順（セッションのコンテナが先。session-pause.md の「止める順と戻す順」）に読むので、読む間に凍り始めても、サイドカーが凍っていれば分かる */
+export async function sessionActivity(docker: CommandRunner, sessionId: string, machineId: string): Promise<SessionActivity> {
+  const names = sessionNames(sessionId, machineId);
+  const container = await containerActivity(docker, names.container);
+  const sidecar = await containerActivity(docker, names.sidecar);
+  const paused = container === "paused" || sidecar === "paused" || (container === null ? null : false);
+  return { paused, container, sidecar };
+}
+
+/** 片付けの途中でセッションが一時停止した。失敗として数えず、そのセッションの片付けをやめる */
+class SessionPaused extends Error {}
 
 export type StorageCleanerDeps = {
   docker: CommandRunner;
@@ -95,10 +128,7 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
 
   const run = async (args: readonly string[], timeoutMs = SHORT_MS): Promise<CommandResult | null> => await docker(args, { timeoutMs }).catch(() => null);
 
-  const runningOf = async (name: string): Promise<boolean | null> => {
-    const result = await run(["container", "inspect", "--format", "{{.State.Running}}", name]);
-    return result === null || result.code !== 0 ? null : result.stdout.trim() === "true";
-  };
+  const activityOf = async (sessionId: string): Promise<SessionActivity> => await sessionActivity(docker, sessionId, machineId);
 
   /** Issue が閉じているか。セッションの作業場所を読むだけでマウントし、そのセッションの gh のログインで読む。読めなければ閉じていないとみなす */
   const issueClosed = async (sessionId: string, records: string, issue: string): Promise<boolean> => {
@@ -174,20 +204,33 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
     round.test_containers += removed;
   };
 
-  const innerOf =
-    (container: string, host: string): Inner =>
-    async (args, timeoutMs = SHORT_MS) =>
-      (await run(["exec", container, "docker", "--host", host, ...args], timeoutMs)) ?? { code: 1, stdout: "", stderr: "" };
+  /** サイドカーの中の Docker。打つたびに、セッションが一時停止していないかを読む。打っている間に凍って失敗したものも、一時停止として扱う */
+  const innerOf = (sessionId: string, container: string, host: string): Inner => {
+    const stopIfPaused = async (): Promise<void> => {
+      if ((await activityOf(sessionId)).paused === true) throw new SessionPaused();
+    };
+    return async (args, timeoutMs = SHORT_MS) => {
+      await stopIfPaused();
+      const result = await run(["exec", container, "docker", "--host", host, ...args], timeoutMs);
+      if (result?.code !== 0) await stopIfPaused();
+      return result ?? { code: 1, stdout: "", stderr: "" };
+    };
+  };
 
   /** 止まっているサイドカーのデータのボリュームだけを持つ、ネットワークの無い一時のサイドカーで片付ける。セッションは起こさない */
   const cleanStopped = async (sessionId: string, mark: Borrow, tight: boolean): Promise<void> => {
     const names = sessionNames(sessionId, machineId);
     const name = cleanupSidecarName(sessionId, machineId);
-    const start = async (): Promise<CommandResult | null> => {
+    /** 片付けの対象に選んだ後も、本物のサイドカーが止まったままで、セッションが一時停止していないか */
+    const stillStopped = async (): Promise<boolean> => {
+      const { paused, sidecar } = await activityOf(sessionId);
+      return paused === false && sidecar === "stopped";
+    };
+    const start = async (): Promise<CommandResult | "skipped" | null> => {
       // 前の回に消し損ねたものがあれば消してから作る
       await run(["rm", "--force", name]);
       const narrow = await needsNarrowIds(run, SIDECAR_IMAGE);
-      if (mark.released) return null;
+      if (!(await stillStopped()) || mark.released) return "skipped";
       const started = await run(
         [
           // 番号の範囲は、起こす前に置く
@@ -216,19 +259,20 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
       );
       if (!narrow || started?.code !== 0) return started;
       const placed = await placeNarrowIds(run, name);
-      return placed?.code === 0 ? await run(["start", name]) : placed;
+      if (placed?.code !== 0) return placed;
+      return (await stillStopped()) ? await run(["start", name]) : "skipped";
     };
     try {
       const starting = start();
       mark.settled = starting;
       const started = await starting;
-      if (mark.released) return;
+      if (mark.released || started === "skipped") return;
       if (started === null || started.code !== 0) {
         failed();
         deps.logger.warn("storage_cleanup_failed", { session_id: sessionId, target: "cleanup_sidecar" });
         return;
       }
-      const inner = innerOf(name, CLEANUP_SOCKET);
+      const inner = innerOf(sessionId, name, CLEANUP_SOCKET);
       for (let tries = 0; (await inner(["version"])).code !== 0; tries += 1) {
         if (mark.released) return;
         if (tries >= CLEANUP_TRIES) {
@@ -255,18 +299,20 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
   };
 
   const cleanSession = async (session: SessionState, tight: boolean): Promise<void> => {
+    if (session.state === "paused") return;
     const sessionId = session.session_id;
-    const { sidecar } = sessionNames(sessionId, machineId);
     // サイドカーの状態を読む間に release が来ても分かるよう、読む前に印を置く
     const mark: Borrow = { released: false, settled: Promise.resolve() };
     borrowed.set(sessionId, mark);
     try {
-      const sidecarRunning = await runningOf(sidecar);
-      // Docker を使わないセッション（サイドカーが無い）は、片付けるものが無い
-      if (sidecarRunning === null) return;
-      if (sidecarRunning) await cleanInside(sessionId, innerOf(sidecar, SIDECAR_SOCKET), tight);
+      const { paused, sidecar } = await activityOf(sessionId);
+      // 一時停止のセッションは、中を読めず、凍ったサイドカーがデータのボリュームを使っているので触らない。Docker を使わないセッション（サイドカーが無い）は、片付けるものが無い
+      if (paused !== false || sidecar === null) return;
+      if (sidecar === "running") await cleanInside(sessionId, innerOf(sessionId, sessionNames(sessionId, machineId).sidecar, SIDECAR_SOCKET), tight);
       // サイドカーが止まっていて、起こす途中でもなければ、そのデータは使われていない。セッションが動いていても止まっていても、一時のサイドカーで片付ける
       else if (!mark.released && !resuming(sessionId)) await cleanStopped(sessionId, mark, tight);
+    } catch (error) {
+      if (!(error instanceof SessionPaused)) throw error;
     } finally {
       // release が一時のサイドカーを消し終えるまで、次の片付けに進まない
       await mark.settled;

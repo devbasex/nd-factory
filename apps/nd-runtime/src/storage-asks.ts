@@ -17,6 +17,7 @@ import type { LogWriter } from "./logs.ts";
 import type { SessionPlace } from "./session-approvals.ts";
 import { containerImage, sessionNames } from "./session-containers.ts";
 import { readFlowingIssues } from "./session-queues.ts";
+import { type SessionState, sessionActivity } from "./storage-cleanup.ts";
 import { parseDockerSize } from "./storage.ts";
 
 // 判断の要る片付け（#1764。設計は docs/nd-factory/disk-space.md の「判断する AI」「片付けの判断のコンテナ」）。
@@ -83,8 +84,6 @@ export type StorageCandidate = {
   readonly run_unread?: true;
   readonly issue: string | null;
 };
-
-type SessionState = { readonly session_id: string; readonly state: "running" | "stopped" };
 
 /** 候補の ID。セッション・種類・名前の要約値の頭 */
 export const candidateId = (sessionId: string, kind: CandidateKind, name: string): string => `st-${createHash("sha256").update(`${sessionId}\n${kind}\n${name}`).digest("hex").slice(0, 10)}`;
@@ -226,7 +225,7 @@ type ActionOutcome = "done" | "changed" | "failed";
 export type StorageAsksDeps = {
   now: () => number;
   logger: Pick<LogWriter, "info" | "warn">;
-  /** このマシンのセッション。止まっているものも含む */
+  /** このマシンのセッション。止まっているものと一時停止のものも含む */
   sessions: () => Promise<readonly SessionState[]>;
   /** セッションの候補を集める。読めなければ null */
   facts: (session: SessionState) => Promise<StorageCandidate[] | null>;
@@ -337,6 +336,8 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
   const collect = async (stage: StorageStage, sessions: readonly SessionState[], nowMs: number): Promise<StorageCandidate[]> => {
     const toJudge: StorageCandidate[] = [];
     for (const session of sessions) {
+      // 一時停止のセッションは、再開するまで候補を集めず、頼まず、判断にも回さない
+      if (session.state === "paused") continue;
       const found = ((await deps.facts(session).catch(() => null)) ?? []).filter((c) => !isSettled(c.id, nowMs)).slice(0, CANDIDATES_MAX);
       if (session.state === "running") {
         await askSession(
@@ -466,10 +467,20 @@ export type StorageActionsDeps = {
 /** 候補を集める・決めた操作を行う、PC の Docker の側 */
 export function createStorageActions(deps: StorageActionsDeps): { facts: StorageAsksDeps["facts"]; execute: StorageAsksDeps["execute"] } {
   const run = async (runner: CommandRunner, args: readonly string[], timeoutMs = SHORT_MS): Promise<CommandResult | null> => await runner(args, { timeoutMs }).catch(() => null);
-  const inner = (sessionId: string) => async (args: readonly string[], timeoutMs = SHORT_MS) =>
-    await run(deps.docker, ["exec", sessionNames(sessionId, deps.machineId).sidecar, "docker", "--host", SIDECAR_SOCKET, ...args], timeoutMs);
-  const sidecarRunning = async (sessionId: string): Promise<boolean> =>
-    (await run(deps.docker, ["container", "inspect", "--format", "{{.State.Running}}", sessionNames(sessionId, deps.machineId).sidecar]))?.stdout.trim() === "true";
+  const activityOf = async (sessionId: string) => await sessionActivity(deps.docker, sessionId, deps.machineId);
+  /** サイドカーの中の Docker。打つたびに状態を読み、サイドカーが動いていないか、セッションが一時停止していれば、打たずに `asleep` を返す */
+  const inner = (sessionId: string) => async (args: readonly string[], timeoutMs = SHORT_MS): Promise<CommandResult | "asleep" | null> => {
+    const { paused, sidecar } = await activityOf(sessionId);
+    if (paused !== false || sidecar !== "running") return "asleep";
+    return await run(deps.docker, ["exec", sessionNames(sessionId, deps.machineId).sidecar, "docker", "--host", SIDECAR_SOCKET, ...args], timeoutMs);
+  };
+  /** セッションのコンテナの中の実行。打つたびに状態を読み、動いていないか一時停止していれば、打たずに失敗を返す */
+  const inSession =
+    (sessionId: string, command: string): CommandRunner =>
+    async (args, opts) => {
+      const { paused, container } = await activityOf(sessionId);
+      return paused === false && container === "running" ? await deps.runnerOf(sessionId, command)(args, opts) : { code: 1, stdout: "", stderr: "" };
+    };
 
   /** 止まっているセッションの作業場所は、作業場所のボリュームを読むだけでマウントした、ネットワークの無い一時のコンテナで読む。セッションは起こさない */
   const stoppedWorktrees = async (sessionId: string): Promise<string | null> => {
@@ -507,7 +518,7 @@ export function createStorageActions(deps: StorageActionsDeps): { facts: Storage
 
   const buildCache = async (sessionId: string): Promise<StorageCandidate | null> => {
     const df = await inner(sessionId)(["system", "df", "--format", "{{.Type}}\t{{.Size}}"]);
-    const size = df?.code === 0 ? df.stdout.split("\n").find((line) => line.startsWith("Build Cache\t"))?.split("\t")[1] : undefined;
+    const size = df !== "asleep" && df?.code === 0 ? df.stdout.split("\n").find((line) => line.startsWith("Build Cache\t"))?.split("\t")[1] : undefined;
     if (size === undefined) return null;
     const bytes = parseDockerSize(size);
     // 空のキャッシュは、消しても空きが増えない
@@ -520,7 +531,7 @@ export function createStorageActions(deps: StorageActionsDeps): { facts: Storage
    * 実行の状態は、時間のかかる作業場所の読み取りの後に読み、その間に流し始めたものも除く
    */
   const idleWorktrees = async (sessionId: string): Promise<StorageCandidate[] | null> => {
-    const sh = deps.runnerOf(sessionId, "sh");
+    const sh = inSession(sessionId, "sh");
     const listed = await run(sh, ["-c", WORKTREE_SCRIPT], 10 * MINUTE_MS);
     if (listed?.code !== 0) return null;
     const found = parseWorktrees(sessionId, listed.stdout);
@@ -534,35 +545,39 @@ export function createStorageActions(deps: StorageActionsDeps): { facts: Storage
   };
 
   const facts: StorageAsksDeps["facts"] = async (session) => {
+    // 一覧では止まっているか動いているセッションでも、今は一時停止していることがある
+    if ((await activityOf(session.session_id)).paused === true) return null;
     const found: StorageCandidate[] = [];
     if (session.state === "running") {
       found.push(...((await idleWorktrees(session.session_id)) ?? []));
-      if (await sidecarRunning(session.session_id)) {
-        const ps = await inner(session.session_id)(["ps", "--all", "--format", `{{.ID}}\t{{.State}}\t{{.Label "${ISSUE_LABEL}"}}`]);
-        if (ps?.code === 0) found.push(...parseContainers(session.session_id, ps.stdout));
-        const cache = await buildCache(session.session_id);
-        if (cache !== null) found.push(cache);
-      }
+      const ps = await inner(session.session_id)(["ps", "--all", "--format", `{{.ID}}\t{{.State}}\t{{.Label "${ISSUE_LABEL}"}}`]);
+      if (ps !== "asleep" && ps?.code === 0) found.push(...parseContainers(session.session_id, ps.stdout));
+      const cache = await buildCache(session.session_id);
+      if (cache !== null) found.push(cache);
     } else {
       // 止まっているセッションでは `ndf run` のプロセスも止まっているので、実行の状態を読まない。作業場所を消す操作も選べない
       const listed = await stoppedWorktrees(session.session_id);
       if (listed !== null) found.push(...parseWorktrees(session.session_id, listed));
     }
-    return found;
+    // 集める間に一時停止したセッションは、読みかけの事実で頼まず、判断にも回さない
+    return (await activityOf(session.session_id)).paused === true ? null : found;
   };
 
   const pruneBuildCache = async (c: StorageCandidate): Promise<ActionOutcome> => {
-    if (!(await sidecarRunning(c.session_id))) return "changed";
-    return (await inner(c.session_id)(["builder", "prune", "--force"], 10 * MINUTE_MS))?.code === 0 ? "done" : "failed";
+    const pruned = await inner(c.session_id)(["builder", "prune", "--force"], 10 * MINUTE_MS);
+    if (pruned === "asleep") return "changed";
+    return pruned?.code === 0 ? "done" : "failed";
   };
 
   const removeTestContainer = async (c: StorageCandidate): Promise<ActionOutcome> => {
-    if (!(await sidecarRunning(c.session_id))) return "changed";
     const now = await inner(c.session_id)(["container", "inspect", "--format", `{{.State.Running}}\t{{index .Config.Labels "${ISSUE_LABEL}"}}`, c.name]);
+    if (now === "asleep") return "changed";
     const [isRunning, issue = ""] = (now?.stdout.trim() ?? "").split("\t");
     if (now?.code !== 0 || isRunning !== "false" || issue === "") return "changed";
     // --force を付けないので、消す直前に動き出したものは Docker が断る
-    return (await inner(c.session_id)(["rm", c.name]))?.code === 0 ? "done" : "failed";
+    const removed = await inner(c.session_id)(["rm", c.name]);
+    if (removed === "asleep") return "changed";
+    return removed?.code === 0 ? "done" : "failed";
   };
 
   // 作業場所: 読み直して、まだ変更も使うプロセスも無く、`ndf run` が流していないと分かるときだけ、セッションの git で消す。--force を付けないので、変更があれば git が断る
@@ -570,7 +585,7 @@ export function createStorageActions(deps: StorageActionsDeps): { facts: Storage
     if (c.clone === undefined) return "changed";
     const now = (await idleWorktrees(c.session_id))?.find((w) => w.name === c.name);
     if (now === undefined || now.unsaved || now.in_use || now.run_unread === true) return "changed";
-    return (await run(deps.runnerOf(c.session_id, "git"), ["-C", c.clone, "worktree", "remove", c.name], 10 * MINUTE_MS))?.code === 0 ? "done" : "failed";
+    return (await run(inSession(c.session_id, "git"), ["-C", c.clone, "worktree", "remove", c.name], 10 * MINUTE_MS))?.code === 0 ? "done" : "failed";
   };
 
   const actions: Readonly<Record<Parameters<StorageAsksDeps["execute"]>[1], (c: StorageCandidate) => Promise<ActionOutcome>>> = {
@@ -578,7 +593,11 @@ export function createStorageActions(deps: StorageActionsDeps): { facts: Storage
     remove_test_container: removeTestContainer,
     remove_worktree: removeWorktree,
   };
-  const execute: StorageAsksDeps["execute"] = async (c, operation) => await actions[operation](c);
+  const execute: StorageAsksDeps["execute"] = async (c, operation) => {
+    const outcome = await actions[operation](c);
+    // 打つ直前か打っている間に一時停止したものは、失敗として残さない
+    return outcome === "failed" && (await activityOf(c.session_id)).paused === true ? "changed" : outcome;
+  };
 
   return { facts, execute };
 }

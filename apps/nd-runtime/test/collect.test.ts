@@ -16,9 +16,10 @@ import {
   type CollectorContext,
   type CollectResult,
   type Cursor,
+  parseCollected,
 } from "../src/collect.ts";
 import { main } from "../src/main.ts";
-import { RpcRefusal, RpcTimeout } from "../src/rpc-peer.ts";
+import { RpcRefusal, RpcUnanswered } from "../src/rpc-peer.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer, setTreeTimes, type FakeDocker } from "./fixtures/collector.ts";
 import { jsonlLine, sampleStatus, writeStatusFile } from "./fixtures/sessions.ts";
 import { fakeIo } from "./support.ts";
@@ -145,10 +146,10 @@ describe("collectOnce・ensureCollectorBundle", () => {
 
   /** 開いている通り道が、`collect` に決まった答えを返すか、失敗を投げる */
   const throughPart = async (collect: () => Promise<unknown>) =>
-    await collectOnce({ ...ctxOf(fakeDocker(root)), part: { open: () => true, replaced: () => true, opening: () => false, collect } }, []);
+    await collectOnce({ ...ctxOf(fakeDocker(root)), part: { open: () => true, replaced: () => true, opening: () => false, collect: async (request) => parseCollected(request, await collect()) } }, []);
 
   it.each([
-    ["時間切れ", new RpcTimeout("相手が時間内に答えませんでした"), "timed_out"],
+    ["時間切れ", new RpcUnanswered("timed_out"), "timed_out"],
     ["断られた", new RpcRefusal(-32602, "引数の形が違います"), "refused"],
     ["ほかの失敗", new Error("/home/example/secret"), "error"],
   ])("通り道が開いていて収集が%sとき、種類だけを返し、誤りの文を返さない（#3172）", async (_, error, failure) => {

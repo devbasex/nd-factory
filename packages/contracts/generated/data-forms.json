@@ -1,5 +1,5 @@
 {
-  "digest": "fd63472787e9e0e3",
+  "digest": "3927fd671f7fb269",
   "forms": {
     "db-audit/audit": {"written":"a16468b928935ec0","readable":["a16468b928935ec0"]},
     "db-connectors/connector_app": {"written":"00abdff5ace2fe52","readable":["00abdff5ace2fe52"]},
@@ -9,7 +9,7 @@
     "db-connectors/connector_proof": {"written":"e517c461dc87071b","readable":["e517c461dc87071b"]},
     "db-connectors/connector_value": {"written":"5b81b3df5cf2ac19","readable":["5b81b3df5cf2ac19"]},
     "db-decisions/answer": {"written":"0f0eab5ecf1103ba","readable":["0f0eab5ecf1103ba"]},
-    "db-decisions/approval": {"written":"9ac46476c15b3a81","readable":["9ac46476c15b3a81"]},
+    "db-decisions/approval": {"written":"a1e011110ad9ac9b","readable":["a1e011110ad9ac9b"]},
     "db-decisions/approval_material": {"written":"952fb83396fa5ec7","readable":["952fb83396fa5ec7"]},
     "db-decisions/approval_ref": {"written":"6bfd6c78a385ba0e","readable":["6bfd6c78a385ba0e"]},
     "db-decisions/open_approval": {"written":"5da7a52f9bea3687","readable":["5da7a52f9bea3687"]},

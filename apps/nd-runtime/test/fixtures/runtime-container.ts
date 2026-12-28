@@ -1,10 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { Duplex, PassThrough } from "node:stream";
+import { CHANNEL_PROTOCOL } from "@nd-factory/contracts/runtime-channel";
 import { containerMain } from "../../src/container-main.ts";
 import type { CommandRunner } from "../../src/command.ts";
 import type { DockerOperationDeps } from "../../src/docker-operations/area.ts";
 import type { EditorExec } from "../../src/editor.ts";
+import { sha256Hex as digestOf } from "../../src/tail.ts";
 
 // 偽の Docker の中の nd ランタイムのコンテナ。`docker cp` で入れたファイルを持ち、`docker exec -i` で、本物のコンテナの部分
 // （containerMain）を同じプロセスで動かす。`containers` は名前ごとのコンテナで、ほかのコンテナも置ける
@@ -100,5 +102,24 @@ export const speaking =
     for await (const line of createInterface({ input: stdin })) {
       const message = JSON.parse(line) as { id: number; method?: string };
       if (message.method !== undefined && reply !== undefined) stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: message.id, result: reply })}\n`);
+    }
+  };
+
+/** 空の収集の結果 */
+const EMPTY_COLLECTED = { op: "collect", containers: [], sessions: [], statuses: [], reads: [], questions: [], messages: [] };
+
+/**
+ * コンテナの部分の代わりに、`jobs` の仕事を名乗り、頼みごとに `reply` の答えを返す相手。`reply` が undefined を返した頼みには答えない。
+ * 収集には空の結果を返す
+ */
+export const replying =
+  (jobs: readonly string[], reply: (method: string) => { result: unknown } | { error: { code: number; message: string } } | undefined): NonNullable<FakePartDocker["agent"]> =>
+  async ({ stdin, stdout, scriptPath }) => {
+    const params = { sha256: digestOf(await readFile(scriptPath, "utf8")), protocol: CHANNEL_PROTOCOL, jobs };
+    stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "hello", params })}\n`);
+    for await (const line of createInterface({ input: stdin })) {
+      const { id, method } = JSON.parse(line) as { id: number; method?: string };
+      const answer = method === undefined ? undefined : (reply(method) ?? (method === "collect" ? { result: EMPTY_COLLECTED } : undefined));
+      if (answer !== undefined) stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, ...answer })}\n`);
     }
   };

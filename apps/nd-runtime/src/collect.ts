@@ -15,7 +15,7 @@ import { parseProcStat } from "./processes.ts";
 import { listChangedLogs, type LogProbe } from "./pause-ranges.ts";
 import { checkTranscriptPath, isSkipped, listSessions, listSubagents, readStatusFile, statusPath, type SessionNotice } from "./sessions.ts";
 import { isErrno } from "./state.ts";
-import { RpcRefusal, RpcTimeout } from "./rpc-peer.ts";
+import { RpcRefusal, RpcUnanswered } from "./rpc-peer.ts";
 import { readChunk, sha256Hex, tailDigest } from "./tail.ts";
 
 // 開発コンテナの会話ログを集める部分（設計書の決定 13・23・24）。
@@ -74,8 +74,8 @@ export type CollectPart = {
   replaced(): boolean;
   /** 置き換えた後で、起動の直後か、コンテナの部分の入れ替えのために、通り道が開くのを待っているか。開けなかった・切れた後と、待ちすぎた後は偽 */
   opening(): boolean;
-  /** `collectRequest` を 1 つ頼む。形は呼ぶ側が確かめる。失敗は投げる */
-  collect(request: CollectRequest): Promise<unknown>;
+  /** `collectRequest` を 1 つ頼む。結果の形は確かめてある。失敗は投げる */
+  collect(request: CollectRequest): Promise<CollectResponse>;
 };
 
 export type Cursor = Extract<CollectRequest, { op: "collect" }>["cursors"][number];
@@ -124,8 +124,9 @@ async function bundleTarget(ctx: CollectorContext): Promise<string> {
 
 class CollectorFailure extends Error {
   readonly kind: CollectFailure;
-  constructor(kind: CollectFailure) {
-    super(kind);
+  /** `cause` は、応答の形が違うときの、合わなかった所 */
+  constructor(kind: CollectFailure, cause?: z.ZodError) {
+    super(kind, { cause });
     this.kind = kind;
   }
 }
@@ -134,7 +135,7 @@ class CollectorFailure extends Error {
 function failureOf(error: unknown): CollectFailure {
   if (error instanceof CollectorFailure) return error.kind;
   if (error instanceof RpcRefusal) return "refused";
-  return error instanceof RpcTimeout || isErrno(error, "ETIMEDOUT") ? "timed_out" : "error";
+  return (error instanceof RpcUnanswered && error.reason === "timed_out") || isErrno(error, "ETIMEDOUT") ? "timed_out" : "error";
 }
 
 /**
@@ -195,7 +196,8 @@ function dropUnfit(json: unknown): unknown {
 export function parseCollected(request: CollectRequest, json: unknown): CollectResponse {
   const whole = collectResponse.safeParse(json);
   const parsed = !whole.success && request.op === "collect" ? collectResponse.safeParse(dropUnfit(json)) : whole;
-  if (!parsed.success || parsed.data.op !== request.op) throw new CollectorFailure("output");
+  if (!parsed.success) throw new CollectorFailure("output", parsed.error);
+  if (parsed.data.op !== request.op) throw new CollectorFailure("output");
   return parsed.data;
 }
 
@@ -204,7 +206,7 @@ export function parseCollected(request: CollectRequest, json: unknown): CollectR
  * 失敗は投げる（`code` が ENOENT なら docker が無い）
  */
 async function execCollector(ctx: CollectorContext, request: CollectRequest): Promise<CollectResponse> {
-  if (ctx.part?.open() === true) return parseCollected(request, await ctx.part.collect(request));
+  if (ctx.part?.open() === true) return await ctx.part.collect(request);
   const target = await ensureCollectorBundle(ctx);
   const result = await ctx.docker(["exec", "-i", ctx.name, "node", target, "collect"], { input: JSON.stringify(request), timeoutMs: COLLECT_TIMEOUT_MS });
   if (result.code !== 0) {

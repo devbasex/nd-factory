@@ -1,5 +1,6 @@
 import type { SessionJobName, SessionJobParams, SessionJobResult, SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import { LINK_ITEM_MAX_BYTES, type SessionLinkItem, type SessionLinkTarget } from "@nd-factory/contracts/runtime-channel/editor";
+import { RpcUnanswered } from "./rpc-peer.ts";
 import type { JobPart } from "./session-jobs.ts";
 
 // セッションのつなぎの、本体の側（docs/nd-factory/detail/session-editor.md の「本体とコンテナの分け方」）。エディターのファイルの操作・手元の Chrome の口・ターミナルの
@@ -11,7 +12,7 @@ type LinkJobs = Pick<SessionJobs, (typeof LINK_JOBS)[number]>;
 
 /** 届いた項目。data は base64 を開いたもの */
 export type LinkItem = { readonly channel: number; readonly data: Uint8Array; readonly note: SessionLinkItem["note"] };
-/** `lost` は、開いた側の通り道が切れて、つなぎごと失われた。`code` はシェルの終了コード */
+/** `lost` は、開いた側の通り道が切れたか、項目を運べず、つなぎごと失われた。`code` はシェルの終了コード */
 export type LinkEnd = { readonly lost: boolean; readonly code: number | null };
 
 type SessionLinkUse = {
@@ -45,13 +46,15 @@ export function createSessionLinks(part: JobPart, local: LinkJobs): SessionLinks
   const remote: LinkJobs = { session_link_open: work("session_link_open"), session_link_send: work("session_link_send"), session_link_receive: work("session_link_receive"), session_link_close: work("session_link_close") };
 
   let lastId = 0;
-  /** 開いた側。答えを受けられなければ、通り道ごと閉じて開きかけも止まるので、本体で開き直す */
+  /** 開いた側。答えを受けられなければ、開きかけを止めさせて、本体で開き直す */
   const openOn = async (link_id: number, target: SessionLinkTarget): Promise<LinkJobs> => {
     let side = local;
     let opened: SessionJobResult<"session_link_open"> | null = null;
     if (LINK_JOBS.every((name) => part.works(name))) {
       opened = await remote.session_link_open({ link_id, target }).catch(() => null);
       if (opened !== null) side = remote;
+      // 通り道は開いたままのことがあるので、コンテナの部分に開いたものを残さない
+      else void remote.session_link_close({ link_id }).catch(() => undefined);
     }
     opened ??= await local.session_link_open({ link_id, target });
     if (opened.error !== null) throw new SessionLinkError(opened.error);
@@ -67,11 +70,17 @@ export function createSessionLinks(part: JobPart, local: LinkJobs): SessionLinks
       let isOver = false;
       const close = async (): Promise<boolean> => {
         isOver = true;
-        // 通り道が切れていれば、本体が、開いていた実行をすべて止めている（docker-operations/streams.ts）
         return await side.session_link_close({ link_id }).then(
           ({ clean }) => clean,
-          () => true,
+          // 通り道が切れていれば、本体が、開いていた実行をすべて止めている（docker-operations/streams.ts）。ほかの失敗では、止まったか分からない
+          (error: unknown) => error instanceof RpcUnanswered && error.reason === "closed",
         );
+      };
+      /** 運べなかった。欠けたまま続けず、開いた側の中身を止めて、失われたと知らせる */
+      const lose = (): void => {
+        if (isOver) return;
+        void close();
+        onEnd({ lost: true, code: null });
       };
       const pump = async (): Promise<LinkEnd> => {
         for (;;) {
@@ -83,18 +92,15 @@ export function createSessionLinks(part: JobPart, local: LinkJobs): SessionLinks
           if (end !== null) return { lost: false, code: end.code };
         }
       };
-      void pump()
-        .catch((): LinkEnd => ({ lost: true, code: null }))
-        .then((end) => {
-          if (isOver) return;
-          isOver = true;
-          onEnd(end);
-        });
+      void pump().then((end) => {
+        if (isOver) return;
+        isOver = true;
+        onEnd(end);
+      }, lose);
       return {
         send: (channel, data) => {
           if (data.length > LINK_ITEM_MAX_BYTES) return false;
-          // 送れなければ、受ける側も続きを受けられずに終わる
-          if (!isOver) side.session_link_send({ link_id, item: { channel, data: Buffer.from(data).toString("base64") } }).catch(() => undefined);
+          if (!isOver) side.session_link_send({ link_id, item: { channel, data: Buffer.from(data).toString("base64") } }).catch(lose);
           return true;
         },
         close,

@@ -3,7 +3,7 @@ import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { developerMarkKind } from "../rows/audit.ts";
 import { sha256Hex, STOP_TEXT_MAX, uuid as uuidValue } from "../rows/common.ts";
-import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, PULL_TITLE_MAX, PULL_TITLES_MAX, relayMaterial, triageReason, triageState, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
+import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, approvalIssuer, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, PULL_TITLE_MAX, PULL_TITLES_MAX, relayMaterial, triageReason, triageState, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { containerId } from "../rows/local.ts";
 import { githubIssueRef, githubRepo, issueTracker } from "../values.ts";
 import { at, version } from "./fields.ts";
@@ -36,6 +36,8 @@ const waitingRow = {
   // 人が今答えればそのまま進むか（docs/nd-factory/detail/decisions.md の「人が今答えられるものだけを出す」）。待っていない依頼は偽。
   // 「承認待ち・問い合わせ」の一覧・ベル・通知は、真の行だけを出す
   answerable: z.boolean(),
+  // 依頼を出した者。API はいつも返し、行に値の無い前の依頼は null（推測で埋めない）。欄の無い前の応答も読めるよう、無いことも許す（#3178）
+  issuer: approvalIssuer.nullish(),
 };
 const approvalListRow = z.strictObject({
   approval_id: idOf("apr"),
@@ -123,6 +125,8 @@ const approvalDetail = z.strictObject({
     .nullable(),
   // オーガナイザーが人へ出すときに付け直した取り次ぎの資料（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」）。付けていなければ null
   relay: relayMaterial.nullable(),
+  // 取り次ぎの資料を作った者。API はいつも返し、資料の無い依頼と、値の無い前の資料は null（推測で埋めない）。無いことも許すわけは issuer と同じ（#3178）
+  relay_by: triageState.exclude(["human"]).nullish(),
   // 人へ出た理由。escalated はオーガナイザーが人へ出した、timed_out はオーガナイザーが期限までに捌かなかった、no_organizer はオーガナイザーがいなかった。
   // オーガナイザー待ちの依頼と、欄の無い前の依頼は null
   triage_reason: triageReason.nullable(),
@@ -188,7 +192,7 @@ const APPROVALS: ApprovalListRow[] = [
   approval(REQUIREMENT_ID, "requirement", { title: "請求の一覧の絞り込みを作ってよいか", issues: ["acme/web#18"], waiting_since: "2026-01-02T02:10:00.000Z" }),
   approval(REQUIREMENT_AGAIN_ID, "requirement", { title: "請求の CSV の書き出しを作ってよいか", issues: ["acme/web#19"], waiting_since: "2026-01-02T02:20:00.000Z" }),
   // ワーカーが出し、オーガナイザーが先に捌いている質問（#1385）。人が今答えられないので、フロントは並べない
-  approval(HELD_ID, "ask", { project_id: PROJECT_B, issues: ["acme/api#40"], title: "オーガナイザーが捌いている質問", waiting_since: "2026-01-02T02:58:00.000Z", place: HELD_PLACE, answerable: false, triaged_by: "organizer" }),
+  approval(HELD_ID, "ask", { project_id: PROJECT_B, issues: ["acme/api#40"], title: "オーガナイザーが捌いている質問", waiting_since: "2026-01-02T02:58:00.000Z", place: HELD_PLACE, answerable: false, issuer: "worker", triaged_by: "organizer" }),
 ];
 
 const longest = { title: "t".repeat(200), issues: Array.from({ length: 20 }, (_, i) => `acme/web#${i + 1}`) };
@@ -537,6 +541,8 @@ const RELAYED: ApprovalDetail = {
   title: "検証環境の e2e の場所",
   waiting_since: "2026-01-02T02:58:00.000Z",
   triage_reason: "escalated",
+  issuer: "worker",
+  relay_by: "organizer",
   relay: {
     language: "ja",
     title: "e2e を流す検証環境を、今月だけ足してよいか",

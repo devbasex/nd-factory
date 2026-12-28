@@ -1,1 +1,1 @@
-| 仕事のチーム | [work-teams.md](work-teams.md) |
+| アカウントグループ | [work-teams.md](work-teams.md) |
