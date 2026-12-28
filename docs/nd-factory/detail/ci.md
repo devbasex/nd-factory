@@ -132,6 +132,7 @@ flowchart LR
 | `docs/operations/` と `docs/nd-factory/manual/` の直下の文書を足したら、[ヘルプの目次](../help.md#目次のデータ) の行か、載せない文書のどちらかに書く。目次の文書のリンクを切らない | [ヘルプの目次の検査](../help.md#ci-の検査) |
 | [まとめの文書](repository.md#まとめの文書と断片)（断片から組み立てる文書と用語集の文書）を、ふだんの Pull Request が直に変えない。新しい語を `glossary.json` へ足さない | `check` の `tools/checks/src/assembled-docs.ts` |
 | nd-factory の UI を「画面」と書かず、[フロント](../glossary.md) と書く | `tools/test/screen-word.test.ts`。残してよい所は `docs/nd-factory/screen-word.json` |
+| Mac で動くシェルのスクリプト（`nd-setup.sh`・`tools/checks/` の直下・`.githooks/`）では、直後に ASCII でない文字が続く変数を `${名前}` と書く。言語の設定が UTF-8 の macOS の `/bin/sh` は、波括弧が無いと全角の括弧などまで変数名と読み、未定義の変数で止まる | `tools/test/shell-variable-form.test.ts`。Linux のシェルでは再現せず、動かすテストでは見つからないので、書き方を調べる |
 
 自前のやり直しや、入口ごとの独自の認可は構文で見分けられない。外への呼び出しと認可を 1 つの部品に通すことと、その部品のテストで守る。
 

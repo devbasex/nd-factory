@@ -35,7 +35,7 @@ const exec = (command: string, args: readonly string[]): Promise<ExecResult> =>
 
 /**
  * 公式の配布物と同じ形（`node-v<版>-<名前>/bin/node`）の作り物。中の `node` は、`--version` に `v<版>` を返し、
- * ほかの引数では、受けた引数と環境変数 ND_RUNTIME_NODE_ARCHIVE を `$ND_TEST_OUT` に書くシェルのスクリプト
+ * ほかの引数では、受けた引数と環境変数 ND_RUNTIME_NODE_ARCHIVE を `$ND_TEST_OUT` に書き、`$ND_TEST_EXIT`（無ければ 0）で終わるシェルのスクリプト
  */
 async function fakeNodeArchive(version: string, platform: string): Promise<{ path: string; sha256: string }> {
   const name = `node-v${version}-${platform}`;
@@ -43,7 +43,7 @@ async function fakeNodeArchive(version: string, platform: string): Promise<{ pat
   await mkdir(bin, { recursive: true });
   await writeFile(
     join(bin, "node"),
-    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo v${version}; exit 0; fi\nprintf '%s\\n' "$@" > "$ND_TEST_OUT/args"\n[ -f "$ND_RUNTIME_NODE_ARCHIVE" ] && echo present > "$ND_TEST_OUT/archive"\nexit 0\n`,
+    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo v${version}; exit 0; fi\nprintf '%s\\n' "$@" > "$ND_TEST_OUT/args"\n[ -f "$ND_RUNTIME_NODE_ARCHIVE" ] && echo present > "$ND_TEST_OUT/archive"\nexit "\${ND_TEST_EXIT:-0}"\n`,
   );
   await chmod(join(bin, "node"), 0o755);
   const path = join(root, `${name}.tar.gz`);
@@ -205,6 +205,37 @@ describe.skipIf(process.platform !== "linux")("登録のコマンド nd-setup.sh
       const ran = await run([script, "--runtime", `${server.origin}/nd-runtime.mjs`, "--api", "https://api.example.com", "--code", "ndfr_x"], env);
       expect(ran.status).toBe(1);
       expect(ran.stderr).toContain("SHA-256 が合いません");
+      expect(await readdir(out)).toEqual([]);
+      expect(await readdir(tmp)).toEqual([]);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("setup が失敗したら、その終了コードで終わり、一時のものを消す", async () => {
+    const { script, server, tmp, env } = await prepare();
+    try {
+      const ran = await run([script, "--runtime", `${server.origin}/nd-runtime.mjs`], { ...env, ND_TEST_EXIT: "7" });
+      expect(ran.status).toBe(7);
+      expect(await readdir(tmp)).toEqual([]);
+    } finally {
+      server.close();
+    }
+  });
+
+  // macOS の sh は、未定義の変数で止まると、`$?` が 0 のまま EXIT の trap に入る。Linux の sh では `exit 0` で同じ状態を作る（#3120）
+  it.each([
+    ["未定義の変数", ': "$nd_test_undefined"'],
+    ["`$?` が 0 のままの中断", "exit 0"],
+  ])("途中で止まったら（%s）、0 でない終了コードで終わり、setup を起こさず、一時のものを消す（#3120）", async (_name, stop) => {
+    const { script, server, out, tmp, env } = await prepare();
+    try {
+      const text = await readFile(script, "utf8");
+      const stopped = text.replace('mkdir "$work/node"\n', (line) => `${line}${stop}\n`);
+      expect(stopped).not.toBe(text);
+      await writeFile(script, stopped);
+      const ran = await run([script, "--runtime", `${server.origin}/nd-runtime.mjs`], env);
+      expect(ran.status).toBeGreaterThan(0);
       expect(await readdir(out)).toEqual([]);
       expect(await readdir(tmp)).toEqual([]);
     } finally {
