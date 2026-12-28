@@ -25,8 +25,7 @@ function setup({ isOn = true, features = ["pause", "editor", "continue_run", "te
   const images = fakeImageStore(() => w.now.ms);
   const w = world({ images: images.store, encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }), editors: { store: fakeEditorStore(), relay: fakeConnections(), relayUrl: "wss://relay.example.com/acme-test-ws" } });
   const setFlag = (on: boolean) => w.table.seed("saas", flagRow(on));
-  // On は定義の既定値で確かめる（値を決めていない環境）
-  if (!isOn) setFlag(false);
+  if (isOn) setFlag(true);
   w.machine(MCH, OWNER, { containers: "ready", runtime_features: features });
   w.session(session);
   w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, ...TALK, name: "acme-organizer", role: "organizer", started_at: AT, files: {}, next_seq: 0, state: { kind: "working", at: AT }, open_questions: [QUESTION], expire_at: Math.floor(w.now.ms / 1000) + 60 * 86_400 }));
@@ -53,7 +52,7 @@ function setup({ isOn = true, features = ["pause", "editor", "continue_run", "te
 }
 
 describe("一時停止と再開の操作", () => {
-  it("トグルの値を決めていない環境で、動いているセッションに pause を、一時停止中のセッションに unpause を指示し、知らせで paused・running になる", async () => {
+  it("動いているセッションに pause を、一時停止中のセッションに unpause を指示し、知らせで paused・running になる", async () => {
     const at = setup();
     expect(await at.operate("pause")).toEqual(expect.objectContaining({ ok: true, item: { session_id: SES, state: "pausing" } }));
     expect(await at.instructions()).toMatchObject([{ session_id: SES, generation: 2, kind: "pause" }]);
@@ -97,7 +96,7 @@ describe("一時停止と再開の操作", () => {
     expect(at.row().state).toBe("running");
   });
 
-  it("トグルを Off にした環境では feature_disabled、pause を知らせない nd ランタイムには runtime_outdated で断り、どちらにも指示を渡さない", async () => {
+  it("トグルの既定は Off で、Off の間は feature_disabled、pause を知らせない nd ランタイムには runtime_outdated で断り、どちらにも指示を渡さない", async () => {
     const off = setup({ isOn: false });
     expect(await off.operate("pause")).toEqual(refusal(404, "feature_disabled"));
     expect(await off.operate("unpause")).toEqual(refusal(404, "feature_disabled"));
@@ -430,7 +429,7 @@ describe("nd ランタイムとの受け渡し", () => {
   it("指示の受け取りの経路は、pause を知らせた nd ランタイムに、トグルが On のときだけ渡す", async () => {
     const asked = async (features: string, isOn: boolean) => {
       const e = await newEnv();
-      if (!isOn) e.table.seed("saas", flagRow(false));
+      if (isOn) e.table.seed("saas", flagRow(true));
       const listing = await send(e, { body: heartbeatBody({}, e.key), features });
       e.table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id: ENDPOINT_MCH, session_id: SES, project_id: PRJ, team_id: TEAM, repository: "acme/web", branch: null, state: "pausing", step: null, problem: null, unsaved: null, generation: 2, instruction: "pause", confirmed: null, created_at: AT, updated_at: AT }));
       const response = await send(e, { path: "/v1/machine/session_instructions/list", body: { teams: true }, token: String(bodyOf(listing)["token"]), nonce: serverNonceOf(listing), features });
