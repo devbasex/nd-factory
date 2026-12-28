@@ -40,6 +40,77 @@ async function settledMarks(deps: LocalDeps, db: Db, machine: MachineRow, rows: 
   return new Map(await Promise.all(left.map(async (row) => [row.session_id, !(await isAwaited(db, row))] as const)));
 }
 
+// 行の値があるときだけ、そのまま出す欄
+const SHOWN_AS_IS = ["continue_from", "queue_order", "resumed_at", "project_image", "docker_problem", "stop_left", "moving_to", "moved_to", "moved_from"] as const satisfies readonly (keyof SessionContainerRow)[];
+
+const definedOf = <T extends object>(values: T): Partial<T> => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as Partial<T>;
+
+const isFilled = (list: readonly unknown[] | undefined): boolean => list !== undefined && list.length > 0;
+
+// 相談の印に、push と引継ぎの今を添える。引継ぎの文は返さない
+const shownConsultation = ({ consultation, push, handover }: SessionContainerRow) => (consultation === undefined ? null : { ...consultation, push: push ?? null, handover: handover === undefined ? null : withoutTexts(handover) });
+
+// その状態の間だけ意味を持つ欄
+const stateFields = ({ state, restart_at, standby_at, paused_at, force }: SessionContainerRow) => ({
+  ...(restart_at === undefined ? {} : { restarting: true as const }),
+  ...(state === "running" && typeof standby_at === "string" ? { standby_at } : {}),
+  ...(paused_at !== undefined && isPausedContainer({ state }) ? { paused_at } : {}),
+  ...(force === true && (state === "stopping" || state === "deleting") ? { force } : {}),
+});
+
+// セッションに渡したものの欄。空の組は出さない
+const givenFields = ({ secret_ids, clouds, live_secrets }: SessionContainerRow) => ({
+  ...(isFilled(secret_ids) ? { secret_ids } : {}),
+  ...(isFilled(clouds) ? { clouds } : {}),
+  ...(live_secrets === true ? { live_secrets } : {}),
+});
+
+// セッションの ID で引く表の値の型
+type ValueOf<F extends (...args: never[]) => Promise<ReadonlyMap<string, unknown>>> = Awaited<ReturnType<F>> extends ReadonlyMap<string, infer V> ? V : never;
+
+// 行の外から引いた値。undefined の欄は出さない
+type Looked = {
+  readonly isPausable: boolean;
+  readonly isLocalEnvOn: boolean;
+  readonly approvals_mark: string | undefined;
+  readonly context_extension: ReturnType<typeof shownExtension>;
+  readonly carry: ValueOf<typeof usableCarries> | undefined;
+  readonly carried: ValueOf<typeof carriedCopies> | undefined;
+  readonly carry_settled: boolean | undefined;
+};
+
+// 一覧に出す 1 行
+function listedRow(row: SessionContainerRow, { isPausable, isLocalEnvOn, ...looked }: Looked) {
+  const { machine_id, session_id, project_id, repository, branch, state, step, problem, unsaved, created_at, updated_at } = row;
+  return {
+    machine_id,
+    session_id,
+    project_id,
+    repository,
+    branch,
+    name: row.name ?? null,
+    short_id: row.short_id ?? null,
+    repository_facts: row.repository_facts ?? null,
+    consultation: shownConsultation(row),
+    continued_run: row.continued_run ?? null,
+    dismissed_runs: row.dismissed_runs ?? [],
+    dismissed_items: row.dismissed_items ?? [],
+    ...(row.queue_adds === undefined ? {} : { queue_adds: row.queue_adds.map(({ github_user_ids: _users, ...add }) => add) }),
+    ...definedOf(Object.fromEntries(SHOWN_AS_IS.map((key) => [key, row[key]]))),
+    ...stateFields(row),
+    ...(isPausable ? { pausable: true as const } : {}),
+    ...givenFields(row),
+    state,
+    step,
+    problem,
+    unsaved,
+    ...(isLocalEnvOn ? definedOf({ stopped_local_env: row.stopped_local_env }) : {}),
+    ...definedOf(looked),
+    created_at,
+    updated_at,
+  };
+}
+
 // 自分のマシンのコンテナを返す。本人が読み、残したばかりの指示があれば、そのマシンを起こす。
 // 作る操作の中では確定の前にしか起こせず、nd ランタイムが先に読んで取りこぼすため、フロントが作った直後に読むここで起こす
 function listHandler(deps: LocalDeps): Handler {
@@ -68,50 +139,19 @@ function listHandler(deps: LocalDeps): Handler {
     const isPauseOn = isSelf(principal) && pausers.size > 0 && (await deps.flags?.isOn("session_pause", principal.userId)) === true;
     // 連れて止めた検証環境の名前は、トグルが On の間だけ返す
     const isLocalEnvOn = rows.some((of) => of.some((row) => row.stopped_local_env !== undefined)) && (await deps.flags?.isOn("local_environment", principal.userId)) === true;
-    const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined, carry: carries[index]?.get(row.session_id), carried: carried[index]?.get(row.session_id), carry_settled: settled[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, queue_adds, resumed_at, restart_at, standby_at, paused_at, instruction, force, secret_ids, clouds, live_secrets, project_image, docker_problem, state, step, problem, unsaved, stop_left, stopped_local_env, moving_to, moved_to, moved_from, extension, carry, carried, carry_settled, created_at, updated_at }) => ({
-      machine_id,
-      session_id,
-      project_id,
-      repository,
-      branch,
-      name: name ?? null,
-      short_id: short_id ?? null,
-      repository_facts: repository_facts ?? null,
-      consultation: consultation === undefined ? null : { ...consultation, push: push ?? null, handover: handover === undefined ? null : withoutTexts(handover) },
-      continued_run: continued_run ?? null,
-      ...(continue_from === undefined ? {} : { continue_from }),
-      dismissed_runs: dismissed_runs ?? [],
-      dismissed_items: dismissed_items ?? [],
-      ...(queue_order === undefined ? {} : { queue_order }),
-      ...(queue_adds === undefined ? {} : { queue_adds: queue_adds.map(({ github_user_ids: _users, ...add }) => add) }),
-      ...(resumed_at === undefined ? {} : { resumed_at }),
-      ...(restart_at === undefined ? {} : { restarting: true as const }),
-      ...(state === "running" && typeof standby_at === "string" ? { standby_at } : {}),
-      ...(paused_at !== undefined && isPausedContainer({ state }) ? { paused_at } : {}),
-      ...(isPauseOn && pausers.has(machine_id) && canPause({ state, instruction }) ? { pausable: true as const } : {}),
-      ...(force === true && (state === "stopping" || state === "deleting") ? { force } : {}),
-      ...(secret_ids === undefined || secret_ids.length === 0 ? {} : { secret_ids }),
-      ...(clouds === undefined || clouds.length === 0 ? {} : { clouds }),
-      ...(live_secrets === true ? { live_secrets } : {}),
-      ...(project_image === undefined ? {} : { project_image }),
-      ...(docker_problem === undefined ? {} : { docker_problem }),
-      state,
-      step,
-      problem,
-      unsaved,
-      ...(stop_left === undefined ? {} : { stop_left }),
-      ...(stopped_local_env === undefined || !isLocalEnvOn ? {} : { stopped_local_env }),
-      ...(marks.has(machine_id) ? { approvals_mark: marks.get(machine_id)?.(session_id) } : {}),
-      ...(moving_to === undefined ? {} : { moving_to }),
-      ...(moved_to === undefined ? {} : { moved_to }),
-      ...(moved_from === undefined ? {} : { moved_from }),
-      ...(extension === undefined ? {} : { context_extension: extension }),
-      ...(carry === undefined ? {} : { carry }),
-      ...(carried === undefined ? {} : { carried }),
-      ...(carry_settled === undefined ? {} : { carry_settled }),
-      created_at,
-      updated_at,
-    }));
+    const items = rows.flatMap((of, index) =>
+      of.map((row) =>
+        listedRow(row, {
+          isPausable: isPauseOn && pausers.has(row.machine_id) && canPause(row),
+          isLocalEnvOn,
+          approvals_mark: marks.get(row.machine_id)?.(row.session_id),
+          context_extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined,
+          carry: carries[index]?.get(row.session_id),
+          carried: carried[index]?.get(row.session_id),
+          carry_settled: settled[index]?.get(row.session_id),
+        }),
+      ),
+    );
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };
 }
