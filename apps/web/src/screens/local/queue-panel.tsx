@@ -343,7 +343,7 @@ type RowProps = {
   fold: ReactNode;
   /** 行の Issue と、その行き先（GitHub のリポジトリか Redmine）。Issue でない行は null。行き先が決まらなければ、番号を文字だけで出す */
   issue?: { github: string | null; redmine: Redmine | null; number: number } | null;
-  /** 題の前に添える、確認の Issue が確かめる元の Issue の番号（「#100・#102 の確認」）。無ければ null */
+  /** 題の前に添える短い語。確認の Issue が確かめる元の Issue の番号（「#100・#102 の確認」）か「設計承認待ち」。無ければ null */
   tag?: string | null;
   /** 行の左端の、並び順を動かす持ち手（#1580）。動かせない行は null */
   handle?: ReactNode;
@@ -390,7 +390,7 @@ function Row({ id, group, idText, name, label, to, action, fold, issue = null, t
     );
   const line = (
     <span data-line="title" title={head}>
-      {tag === null ? null : <span className="nd-queue-tag" data-part="verify-tag">{tag}</span>} {name}
+      {tag === null ? null : <span className="nd-queue-tag" data-part="row-tag">{tag}</span>} {name}
     </span>
   );
   return (
@@ -667,9 +667,14 @@ function EntryRow({
   const label = labelOf(entry, ask === null ? null : textOf(ask));
   // 人が次にすること（回答する・対処する）がある行は、それをラベルの欄に置く。状況の文はツールチップと実行の詳細で読む（#1674）
   let action: ReactNode = null;
+  let tag = entry.verifies === null ? null : t("local.queue.verifyOf", { issues: verifiesRefs(entry.verifies, redmine) });
   // 止まりの対処が先なので、「対処する」を添える行には「回答する」を出さない（#1659）
   if (entry.actionable) action = <HandleLink entry={entry} place={place} head={head} title={label.full} />;
-  else if (ask?.kind === "open") action = <AnswerLink to={waitingPath(approvalKey(ask.row.approval_id))} head={head} title={label.full} />;
+  else if (ask?.kind === "open") {
+    action = <AnswerLink to={waitingPath(approvalKey(ask.row.approval_id))} head={head} title={label.full} />;
+    // ラベルの欄は「回答する」が使うので、何を待つかは題の前に添える（#3097）
+    if (ask.row.gate === "design") tag = t("local.queue.designApproval");
+  }
   return (
     <Row
       id={entry.key}
@@ -681,7 +686,7 @@ function EntryRow({
       action={action}
       fold={(group === "running" || group === "ci_merge") && entry.run !== null ? <RunSteps entry={entry} now={now} /> : null}
       issue={issue === null ? null : { github, redmine, number: issue }}
-      tag={entry.verifies === null ? null : t("local.queue.verifyOf", { issues: verifiesRefs(entry.verifies, redmine) })}
+      tag={tag}
       handle={handle}
       below={
         <>

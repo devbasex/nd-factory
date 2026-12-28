@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { SessionQueue } from "@nd-factory/contracts/rows/local";
 import { expect, type Page, test } from "@playwright/test";
 import { handedToHuman } from "./support/handed.ts";
@@ -54,11 +55,14 @@ function queueOf(repos: readonly string[]): { machine_id: string; session_id: st
 const panel = (page: Page) => page.getByRole("complementary", { name: "進捗" });
 const card = (page: Page, name: string) => panel(page).locator(`section[data-card="${name}"]`);
 
-/** 進捗のパネルを、最も狭い幅で開く */
-async function open(page: Page, shown: ReturnType<typeof queueOf>): Promise<void> {
+const sampleOf = (op: string): unknown => (JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8")) as { normal: unknown[] }).normal[0];
+
+/** 進捗のパネルを、最も狭い幅で開く。approvals は、待っている承認の行 */
+async function open(page: Page, shown: ReturnType<typeof queueOf>, approvals: readonly Record<string, unknown>[] = []): Promise<void> {
   await page.addInitScript(() => window.localStorage.setItem("nd-panel-width", JSON.stringify({ progress: 1 })));
   const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1", state: { kind: "working", at: new Date().toISOString() } }) });
   world.replies["session_queues.list"] = listOf([handedToHuman(shown)]);
+  if (approvals.length > 0) Object.assign(world.replies, { "projects.list": sampleOf("projects.list"), "approvals.list": listOf([...approvals]) });
   // 動いているコンテナ。順番待ちの行に、並び順を動かす持ち手が出る（#1580）
   const at = new Date(Date.now() - 9000_000).toISOString();
   world.replies["session_containers.list"] = listOf([
@@ -128,4 +132,22 @@ test("パネルを最も狭くしても、行は id・名前・ラベルの 1 �
   expect(await page.evaluate(() => [document.documentElement, document.querySelector(".nd-panel")!].every((el) => el.scrollWidth <= el.clientWidth))).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
   await info.attach("progress-rows", { body: await page.screenshot(), contentType: "image/png" });
+});
+
+test("設計の承認を待つ行は、パネルを最も狭くしても「設計承認待ち」が切れずに読める（#3097）", async ({ page }, info) => {
+  const shown = queueOf(["web"]);
+  const github = "acme/web";
+  const design = { ...runAt("web", 1405, "build"), github, result: "waiting", step: "approve_design", steps: null };
+  const { items } = sampleOf("approvals.list") as { items: Record<string, unknown>[] };
+  const sample = items.find((row) => row["gate"] === "design" && row["state"] === "waiting")!;
+  const place = { ...(items.find((row) => row["place"] != null)!["place"] as Record<string, unknown>), machine_id: MACHINE, container_id: SES, repository: github };
+  await open(page, { ...shown, queue: { ...shown.queue, runs: [...shown.queue.runs, design] } }, [{ ...sample, issues: [`${github}#1405`], answerable: true, triaged_by: null, place }]);
+  const row = card(page, "ci_merge").locator('[data-entry="web/#1405"]');
+  const tag = row.locator('[data-part="row-tag"]');
+  await expect(tag).toHaveText("設計承認待ち");
+  await expect(row.locator('[data-part="answer"]')).toBeVisible();
+  const [inner, outer] = [(await tag.boundingBox())!, (await row.locator('[data-line="title"]').boundingBox())!];
+  expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+  await expect(panel(page).locator('[data-part="queue-count"]')).toHaveText("実行中 2 / 2");
+  await info.attach("progress-design-approval", { body: await page.screenshot(), contentType: "image/png" });
 });
