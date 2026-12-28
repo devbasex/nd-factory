@@ -658,7 +658,7 @@ it("フィーチャートグル plugins が Off の間は、どの操作も 404 
   const off = setup({ on: false });
   for (const row of at.rows()) off.w.table.seed("users", row as never);
   const before = structuredClone(off.rows());
-  const answers = [await off.look(ME, "acme-open/tools"), await off.w.read(ME, "plugins.list", {}), await off.add(ME, "acme-open/skills", "copy"), await off.update(ME, { plugin_id, version: 1, enabled: false }), await off.remove(ME, plugin_id)];
+  const answers = [await off.look(ME, "acme-open/tools"), await off.w.read(ME, "plugins.list", {}), await off.w.read(ME, "plugin_catalog.list", { source: "official" }), await off.add(ME, "acme-open/skills", "copy"), await off.update(ME, { plugin_id, version: 1, enabled: false }), await off.remove(ME, plugin_id)];
   expect(answers).toEqual(answers.map(() => refusal(404, "feature_disabled")));
   expect(off.rows()).toEqual(before);
 });

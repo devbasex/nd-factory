@@ -5,11 +5,15 @@ import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactIt
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
+import type { Logger } from "@nd-factory/core/log";
 import { type GithubApp, GithubContentsError } from "../projects/github-app.ts";
 import { createProjectsOfTeams, load, loadAll, type Loaded, personOf } from "../projects/rows.ts";
 import { type FeatureFlags, whenFlagOn } from "../saas/index.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
+import { type CatalogCopies, type CatalogEntry, matches, readThroughCopy } from "./catalog.ts";
+import { connectorEntries } from "./catalog-connectors.ts";
+import { OFFICIAL_REPOSITORY, officialEntries } from "./catalog-official.ts";
 import { type FoundPlugin, readFolders, readPlugin } from "./contents.ts";
 import { repositoryOpener, type RepositoryReader } from "./repository.ts";
 import { isInScope, staysWithin, withFuture, withoutUnseen, withProjects } from "./scope.ts";
@@ -18,7 +22,8 @@ import { unplacedReasonsOf } from "./unplaced.ts";
 // アカウントに入れたプラグインと Skill の選択の操作（docs/nd-factory/plugins.md の「API と記録」）。どれも本人の行だけを読み書きする。
 // リポジトリの名前と、見えないプロジェクトがあることは、断る理由にもログにも出さない
 
-type PluginModuleDeps = { readonly flags: Pick<FeatureFlags, "isOn">; readonly github: GithubApp | null };
+// copies は検索の元の写しの置き場。環境変数の無い設置では持たず、公式の一覧は読めない
+type PluginModuleDeps = { readonly flags: Pick<FeatureFlags, "isOn" | "valuesFor">; readonly github: GithubApp | null; readonly copies?: CatalogCopies; readonly log: Logger };
 type ProjectIds = readonly Id<"prj">[];
 
 const refused = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
@@ -104,6 +109,30 @@ const catalogHandler = (deps: PluginModuleDeps): Handler => async (raw, ctx) => 
     const found = await readFolders(reader, repository, path, commit_sha ?? null);
     return typeof found === "string" ? refused(409, found) : { result: { ok: true, item: { repository, ...found } }, writes: [] };
   });
+};
+
+// 検索の元ごとに、読んで同じ形の一覧にする部品。読めず、前の写しも無ければ null
+const CATALOG_SOURCES: Readonly<Record<CatalogEntry["source"], (deps: PluginModuleDeps, ctx: HandlerContext) => Promise<readonly CatalogEntry[] | null>>> = {
+  connectors: async ({ flags }, ctx) => connectorEntries(await flags.valuesFor(personOf(ctx))),
+  official: async ({ github, copies, log }, ctx) => {
+    if (github === null || copies === undefined) return null;
+    return readThroughCopy({ copies, log, nowMs: ctx.clock.epochMs() }, "official", async () => {
+      const { shown } = await callerOf(ctx);
+      const reader = await repositoryOpener(github, ctx, [...shown])(OFFICIAL_REPOSITORY);
+      if (reader === null) throw new Error("公式の一覧のリポジトリを読めない");
+      return officialEntries(reader);
+    });
+  },
+};
+
+type Search = { readonly source: CatalogEntry["source"]; readonly query?: string; readonly kind?: CatalogEntry["kind"]; readonly limit?: number; readonly cursor?: string };
+
+const searchHandler = (deps: PluginModuleDeps): Handler => async (raw, ctx) => {
+  const { source, query = "", kind, ...paging } = raw as Search;
+  const entries = await CATALOG_SOURCES[source](deps, ctx);
+  if (entries === null) return refused(503, "catalog_unavailable");
+  const found = entries.filter((entry) => (kind === undefined || entry.kind === kind) && matches(entry, query));
+  return { result: { ok: true, ...pageOf(found, (entry) => entry.name, paging) }, writes: [] };
 };
 
 // 足すか更新する要素の書き込みに入れる件。利用者の行の版を上げ、並んだ追加と更新を片方ずつ通す（同じ名前を 2 つ入れない・上限を超えない）
@@ -201,6 +230,7 @@ export function createPluginHandlers(deps: PluginModuleDeps): Readonly<Record<st
   const guarded = (handler: Handler): Handler => whenFlagOn(deps.flags, "plugins", handler);
   return {
     "plugin_catalog.get": guarded(catalogHandler(deps)),
+    "plugin_catalog.list": guarded(searchHandler(deps)),
     "plugins.list": guarded(listHandler(deps)),
     "plugins.create": guarded(createHandler(deps)),
     "plugins.update": guarded(updateHandler(deps)),

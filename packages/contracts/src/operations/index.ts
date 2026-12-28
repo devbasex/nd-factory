@@ -26,6 +26,7 @@ export { IMAGE_MAX_BYTES, SHARED_DOCUMENTS } from "./documents.ts";
 export { READERS_MAX } from "./projects.ts";
 export { SAMPLE_SELF_ID } from "./organizers.ts";
 export { LOCAL_MESSAGES_PAGE_MAX, LOCAL_READ_OPERATIONS } from "./local.ts";
+export { catalogEntry } from "./plugins.ts";
 export { RUN_TALK_MESSAGES_PAGE_MAX } from "./session-containers.ts";
 import { HIDDEN_FROM_DELEGATION as NDF_AUTHS_HIDDEN } from "./ndf-auths.ts";
 import { SECRET_SCAN_OPERATIONS, SECRET_SCANS_HIDDEN_FROM_DELEGATION } from "./secret-scans.ts";
