@@ -2,8 +2,9 @@ import { z } from "zod";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, okItem, okList } from "../operation.ts";
-import { pluginName, pluginPath } from "../plugins.ts";
+import { PLUGIN_CONTENTS_MAX, PLUGIN_FOLDERS_MAX, PLUGIN_PROBLEMS, pluginName, pluginPath } from "../plugins.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
+import { secretName } from "../rows/secrets.ts";
 import { pluginRow } from "../rows/users.ts";
 import { commitSha, githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
@@ -42,6 +43,30 @@ const listedRow = z.strictObject({
 });
 type ListedRow = z.infer<typeof listedRow>;
 
+// 追加の前に見せる、フォルダ 1 つ（「追加の前に見せるもの」）
+const catalogFolder = z.strictObject({
+  // plugins.create に渡すパス
+  path: pluginPath,
+  // 中身を読めなければ、名前と種類は null
+  name: pluginName.nullable(),
+  kind: pluginRow.shape.kind.nullable(),
+  contents: pluginRow.shape.contents,
+  // MCP サーバーの設定が ${名前} で読むシークレットの名前
+  secret_names: z.array(secretName).max(PLUGIN_CONTENTS_MAX),
+  // URL でつなぐ MCP サーバーのホスト。環境変数で決まるなら ${名前} のまま
+  mcp_hosts: z.array(z.string().min(1).max(200)).max(PLUGIN_CONTENTS_MAX),
+  // 足せない理由。足せるなら null
+  problem: z.enum(PLUGIN_PROBLEMS).nullable(),
+});
+const catalogItem = z.strictObject({
+  repository: githubRepo,
+  // 読んだコミット。追加のときに、この SHA に固定する
+  commit_sha: commitSha,
+  plugins: z.array(catalogFolder).max(PLUGIN_FOLDERS_MAX),
+  // 見つけたが、上限を超えたか、パスの形が決まりに合わず、出していないフォルダの数
+  omitted: z.number().int().nonnegative(),
+});
+
 const changedRow = z.strictObject({ plugin_id: idOf("plg"), name: pluginName, commit_sha: commitSha, version });
 
 const plugin = (n: number, over: Partial<ListedRow> = {}): ListedRow => ({
@@ -74,16 +99,13 @@ const changed = ({ plugin_id, name, commit_sha, version: v }: ListedRow) => one(
 
 // 委任の範囲の外にも効くものを、委任から変えられない
 const SCOPE = { code: "scope_insufficient", status: 403, when: "always", keepsAccess: true } as const;
-// リポジトリを読んで、足すか更新するときの理由。読めないリポジトリは、無いリポジトリと同じ not_found で断る
-const READING = [
+// リポジトリを読むときの理由。読めないリポジトリは、無いリポジトリと同じ not_found で断る
+const OPENING = [
   { code: "github_app_unconfigured", status: 409, when: "always" },
   { code: "github_rate_limited", status: 503, when: "always" },
-  // その SHA の場所に、読める plugin.json か SKILL.md が無い
-  { code: "plugin_invalid", status: 409, when: "always" },
-  { code: "plugin_too_large", status: 409, when: "always" },
-  { code: "reserved_name", status: 409, when: "always" },
-  { code: "name_taken", status: 409, when: "always" },
 ] as const;
+// 足すか更新するときの理由
+const READING = [...OPENING, ...PLUGIN_PROBLEMS.map((code) => ({ code, status: 409, when: "always" }) as const), { code: "name_taken", status: 409, when: "always" }] as const;
 
 const target = { plugin_id: idOf("plg") };
 const AUDITED = { auditKeys: ["plugin_id"] } as const;
@@ -92,6 +114,33 @@ const PROJECTS_MAX = 100;
 const projectIds = z.array(idOf("prj")).min(1).max(PROJECTS_MAX);
 
 export const PLUGIN_OPERATIONS = [
+  // リポジトリの path の下で、plugin.json か SKILL.md のあるフォルダを、追加の前に見せる。commit_sha を省くと、今の先頭のコミットに決める
+  read("plugin_catalog.get", ["F2"], {
+    item: z.strictObject({ repository: githubRepo, path: pluginPath, commit_sha: commitSha.optional() }),
+    result: okItem(catalogItem),
+    reasons: [
+      FEATURE_DISABLED,
+      ...OPENING,
+      // その SHA が無いか、path の下に plugin.json も SKILL.md も無い
+      { code: "plugin_invalid", status: 409, when: "always" },
+      // ファイルが多すぎて、GitHub が一覧を途中で切った
+      { code: "plugin_too_large", status: 409, when: "always" },
+    ],
+    examples: {
+      normal: [
+        one({
+          repository: "acme/skills",
+          commit_sha: "a".repeat(40),
+          plugins: [
+            { path: "deploy", name: "deploy-tools", kind: "plugin", contents: [{ kind: "hook", name: "PreToolUse" }, { kind: "mcp_server", name: "deploy-api" }], secret_names: ["DEPLOY_TOKEN"], mcp_hosts: ["mcp.example.com"], problem: null },
+            { path: "skills/release-notes", name: "release-notes", kind: "skill", contents: [{ kind: "skill", name: "release-notes" }], secret_names: [], mcp_hosts: [], problem: null },
+          ],
+          omitted: 0,
+        }),
+      ],
+      edge: [one({ repository: "acme/skills", commit_sha: "a".repeat(40), plugins: [{ path: "", name: null, kind: null, contents: [], secret_names: [], mcp_hosts: [], problem: "plugin_invalid" }], omitted: 1 })],
+    },
+  }),
   read("plugins.list", ["F2"], {
     item: z.strictObject(pageItem),
     result: okList(listedRow),
