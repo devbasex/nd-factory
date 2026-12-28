@@ -2,7 +2,7 @@
 
 セッションが立ち上がらない・送った文が届かない・更新が前の版へ戻るといった問題の理由は、PC の nd ランタイムのログと `nd-runtime status` にだけあり、これまでセッションの中の AI からは読めなかった。この設計では、セッションのコンテナに読むだけのコマンド `nd-diagnose` を足し、自分のセッションと nd ランタイム全体の記録だけを、期間と種類で絞って読めるようにする。今のログに足りない行もあわせて足す。採らなかった案は [決めたことと理由](#決めたことと理由) にある。
 
-**できているのは、[ログの行の対応表](#ログの種類とだれに出すか) と、行の持つ ID の意味をそろえるところ（[#2874](https://github.com/devbasex/nd-factory/issues/2874)）、[足りない行](#今のログに足りない行) の、サーバーへの要求の失敗と起こす合図の切断（[#2893](https://github.com/devbasex/nd-factory/issues/2893)）、更新が前の版へ戻った理由と見張りが途切れた長さ（[#2894](https://github.com/devbasex/nd-factory/issues/2894)）、セッションへの指示の失敗とコンテナの失敗の理由（[#2895](https://github.com/devbasex/nd-factory/issues/2895)）、`nd-diagnose` と nd ランタイムの側の処理・使ったことの記録・トグル（[#2875](https://github.com/devbasex/nd-factory/issues/2875)）である。** トグルの既定は Off で、セッションの AI への案内と検証環境での通しの確かめは、[作る順](#作る順) の 3 で作る。依頼は [#2816](https://github.com/devbasex/nd-factory/issues/2816)、位置づけは [開発中の問題を nd-factory の中だけで調べて直す](self-diagnosis.md) の手段 1 にある。変えるのは nd-factory のコード（A）で、使うのは nd-factory が回す開発（B）のすべてのセッションである。フロントは変えないので、モックは無い。
+**できているのは、[ログの行の対応表](#ログの種類とだれに出すか) と、行の持つ ID の意味をそろえるところ（[#2874](https://github.com/devbasex/nd-factory/issues/2874)）、[足りない行](#今のログに足りない行) の、サーバーへの要求の失敗と起こす合図の切断（[#2893](https://github.com/devbasex/nd-factory/issues/2893)）、更新が前の版へ戻った理由と見張りが途切れた長さ（[#2894](https://github.com/devbasex/nd-factory/issues/2894)）、セッションへの指示の失敗とコンテナの失敗の理由（[#2895](https://github.com/devbasex/nd-factory/issues/2895)）、`nd-diagnose` と nd ランタイムの側の処理・使ったことの記録・トグル（[#2875](https://github.com/devbasex/nd-factory/issues/2875)）、[セッションの AI への案内](detail/session-claude.md) と、トグルの既定を On にすること（[#2876](https://github.com/devbasex/nd-factory/issues/2876)）である。** 残りは、[作る順](#作る順) の 3 のうち、検証環境での通しの確かめである。依頼は [#2816](https://github.com/devbasex/nd-factory/issues/2816)、位置づけは [開発中の問題を nd-factory の中だけで調べて直す](self-diagnosis.md) の手段 1 にある。変えるのは nd-factory のコード（A）で、使うのは nd-factory が回す開発（B）のすべてのセッションである。フロントは変えないので、モックは無い。
 
 ## 承認で見てほしいこと
 
@@ -160,7 +160,7 @@ sequenceDiagram
 ## 費用とトグル
 
 - AWS の費用は増えない。サーバーを通らず、依頼は今ある 5 秒ごとの読み取りに相乗りする
-- リリースのトグル `self_diagnosis` の下に置く。作りが分かれるので、使えるようになる [作る順](#作る順) の 3 までは既定を Off、3 で On にする
+- リリースのトグル `self_diagnosis` の下に置く。既定は On で、設定を変えなくても、どのセッションでも使える。Off にすると、`nd-diagnose` は「この環境では使えません」と答える。AI への案内は、トグルによらず渡す
 - **最後に受けたトグルの値を、状態ディレクトリに覚える。** ほかのトグルは、起きてから最初のハートビートが通るまで Off とみなす。同じにすると、起きた直後から 503 が続く場面でこのコマンドが使えない。覚えた値は、このトグルにだけ使う。一度も受けていなければ Off にする
 - API に何も届かないので、[機能の使われ方](feature-usage.md#トグルと操作の対応) では `unmeasured` にする
 - 一時停止の間も答える。サーバーへ何も送らないからである。ほかの依頼は、一時停止の間は受けない
