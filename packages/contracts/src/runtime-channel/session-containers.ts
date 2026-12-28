@@ -84,6 +84,9 @@ export const OPERATIONS = [
   z.strictObject({ name: z.literal("session_part_start"), ...session, part }),
   z.strictObject({ name: z.literal("session_part_stop"), ...session, part }),
   z.strictObject({ name: z.literal("session_part_remove"), ...session, part }),
+  // 一時停止で部品を凍らせる・凍った所から続ける（docs/nd-factory/session-pause.md の「止める順と戻す順」）
+  z.strictObject({ name: z.literal("session_part_pause"), ...session, part }),
+  z.strictObject({ name: z.literal("session_part_unpause"), ...session, part }),
   // 相談の受け渡しのボリュームを作る・セッションのボリュームを消す（もう無ければ何もしない）
   z.strictObject({ name: z.literal("exchange_volume_create"), ...session }),
   z.strictObject({ name: z.literal("session_volume_remove"), ...session, volume: z.enum(["work", "images", "exchange"]) }),

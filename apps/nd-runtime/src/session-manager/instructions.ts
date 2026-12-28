@@ -6,6 +6,7 @@ import type { InstructionQueue, Step } from "./queue.ts";
 import type { ContainerFiles } from "./container-files.ts";
 import type { SecretPlacer } from "./secrets.ts";
 import type { Consultations } from "./consultations.ts";
+import type { Pauses } from "./pause.ts";
 import type { Stops } from "./stop.ts";
 import type { Removal } from "./remove.ts";
 import type { Start } from "./start.ts";
@@ -16,6 +17,7 @@ import type { Start } from "./start.ts";
 export type InstructionActions = {
   readonly start: Start;
   readonly stops: Stops;
+  readonly pauses: Pauses;
   readonly removal: Removal;
   readonly consultations: Consultations;
 };
@@ -38,6 +40,7 @@ export function createInstructions(deps: ManagerDeps, { run, inspectContainer }:
   const { report } = queue;
   const { start } = actions.start;
   const { stop, interrupt } = actions.stops;
+  const { pause, unpause } = actions.pauses;
   const { remove } = actions.removal;
   const { refusePush, hand } = actions.consultations;
 
@@ -52,12 +55,7 @@ export function createInstructions(deps: ManagerDeps, { run, inspectContainer }:
     return { session_id: i.session_id, generation: i.generation, kind: "run_started" };
   };
 
-  // 一時停止はまだ行えない。機能 pause を知らせていないので、サーバーはこの指示を返さない（#1847）
-  const pauseUnsupported = async (i: SessionInstruction): Promise<SessionReport> => {
-    throw new SessionFailure(UNEXPECTED[i.kind], "");
-  };
-
-  const procedures: Readonly<Record<SessionInstruction["kind"], (i: SessionInstruction, step: Step) => Promise<SessionReport>>> = { start, stop, push: refusePush, hand, run: continueRun, delete: remove, pause: pauseUnsupported, unpause: pauseUnsupported };
+  const procedures: Readonly<Record<SessionInstruction["kind"], (i: SessionInstruction, step: Step) => Promise<SessionReport>>> = { start, stop, push: refusePush, hand, run: continueRun, delete: remove, pause, unpause };
 
   /** 指示の種類ごとの手順の前に、作業場所を空け、休ませている PC では始める指示を断る */
   const clearTheWay = async ({ kind, session_id }: SessionInstruction): Promise<void> => {
@@ -65,7 +63,7 @@ export function createInstructions(deps: ManagerDeps, { run, inspectContainer }:
     // コンテナを止めるか作り直す指示の間は、後の分を戻さない
     if (kind === "start" || kind === "stop" || kind === "delete") await deps.carryIn?.release(session_id);
     // 利用者が PC を休ませている間は、始める指示を行わない（pc-stop.md の「自動では動き出さない」）。止める・消す指示は行う
-    if ((kind === "start" || kind === "run") && (await deps.machineStopped?.()) === true) throw new SessionFailure("machine_stopped", "");
+    if ((kind === "start" || kind === "run" || kind === "unpause") && (await deps.machineStopped?.()) === true) throw new SessionFailure("machine_stopped", "");
   };
 
   /**
