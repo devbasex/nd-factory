@@ -25,6 +25,10 @@ export const PLUGIN_PROBLEMS = [
 ] as const;
 export type PluginProblem = (typeof PLUGIN_PROBLEMS)[number];
 
+// セッションに置けなかった理由の種類（「1 つを置くまで」）: 取得できない・中身が決まりに合わない・置けない
+export const PLUGIN_UNPLACED_REASONS = ["not_fetched", "refused", "not_placed"] as const;
+export type PluginUnplacedReason = (typeof PLUGIN_UNPLACED_REASONS)[number];
+
 // 1 つを取得して PC の置き場に残すもの（Git の pack）の大きさの上限。中身の上限に、フォルダの一覧と圧縮の手間の分（1 MB）を足す
 export const PLUGIN_PACK_BYTES_MAX = PLUGIN_BYTES_MAX + 1024 * 1024;
 

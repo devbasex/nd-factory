@@ -5,8 +5,10 @@ import { load } from "../projects/rows.ts";
 // アカウントグループを取り違えない判定（docs/nd-factory/work-teams.md の「取り違えない守り」）。本人のシークレットとコネクタの接続の両方が使う。
 // フィーチャートグル account_groups は見ない。Off にしても守りを消さない
 
+/** 本人のアカウントグループの行。2 つ目を足したことの無い人には無い */
+export const loadAccountGroups = (db: Db, userId: string) => load(db, accountGroupsCodec, accountGroupsKey({ user_id: userId }), "users");
 /** 本人が追加したアカウントグループ。初めのものは含まない */
-export const addedGroupsOf = async (db: Db, userId: string): Promise<readonly { readonly group_id: string }[]> => (await load(db, accountGroupsCodec, accountGroupsKey({ user_id: userId }), "users"))?.row.groups ?? [];
+export const addedGroupsOf = async (db: Db, userId: string): Promise<readonly { readonly group_id: string }[]> => (await loadAccountGroups(db, userId))?.row.groups ?? [];
 
 type Usable = <T extends { readonly account_group?: string | undefined }>(held: readonly T[]) => { readonly own: T[]; readonly shared: T[] };
 

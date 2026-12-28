@@ -5,6 +5,7 @@ import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { secretKey, type SecretRow, secretWriterOf } from "@nd-factory/contracts/rows/secrets";
 import { userCodec } from "@nd-factory/contracts/rows/users";
+import type { Principal } from "@nd-factory/core/auth";
 import { createOpeningKey } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
 import { sessionReportsCreate, sessionSecretsWanted } from "../../src/modules/local/containers.ts";
@@ -12,10 +13,10 @@ import { chooseSecrets, deliverSecrets, machineSecretNames } from "../../src/mod
 import { moveWrites } from "../../src/modules/local/session-moves.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { repositoriesOf } from "../../src/modules/projects/rows.ts";
-import { human, id, INC, MCH, MCH2, OTHER_TEAM, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
+import { human, id, INC, MCH, MCH2, MEMBER, mission, OTHER_TEAM, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // アカウントグループを取り違えない守りのうち、シークレットの分（docs/nd-factory/work-teams.md の「取り違えない守り」）。
-// 書く操作はまだ無いので、行を置いて確かめる。コネクタの分は connector-proofs.test.ts と connector-fn.test.ts にある
+// 消したアカウントグループのものも並べるので、行を置いて確かめる。足す・入れる・移す操作は account-group-operations.test.ts、コネクタの分は connector-proofs.test.ts と connector-fn.test.ts にある
 
 const ME = human(OWNER);
 const AT = "2026-12-01T00:00:00.000Z";
@@ -24,9 +25,11 @@ const NEXT_PRJ = id("prj", 0x21);
 const [A, B] = [`acg_${uuid(0xa)}`, `acg_${uuid(0xb)}`] as const;
 type Group = SecretRow["account_group"];
 
-function setup({ groups = [A, B] }: { groups?: readonly string[] } = {}) {
+function setup({ groups = [A, B], on = true }: { groups?: readonly string[]; on?: boolean } = {}) {
   const github = { contents: async () => ({ query: async () => ({ visibility: "PRIVATE" }) }) } as unknown as GithubApp;
   const w = world({ github, encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }) });
+  const turn = (value: boolean) => w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "account_groups", on: value, updated_at: AT }));
+  turn(on);
   w.project(WORK, TEAM);
   for (const [n, project_id, github_repo] of [[0x20, WORK, "acme/ndf-home"], [0x21, NEXT_PRJ, "acme/next"]] as const) {
     w.table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", n), project_id, github_repo, installation_id: 1001, primary: true, added_at: AT }));
@@ -46,10 +49,10 @@ function setup({ groups = [A, B] }: { groups?: readonly string[] } = {}) {
   };
   const move = (secret_id: string, account_group: Group) => change(secret_id, account_group === undefined ? {} : { account_group });
   let made = 0;
-  // 同じ名前を並べる操作はまだ無いので、別の名前で登録してから行を直す。値は「名前@グループ」
+  // 消したアカウントグループのものも置けるよう、初めのものに別の名前で登録してから行を直す。値は「名前@グループ」
   const secret = async (name: string, account_group: Group, over: object = {}): Promise<string> => {
     const label = { [A]: "a", [B]: "b", any: "any" }[account_group ?? ""] ?? "first";
-    const created = await w.call(ME, "secrets.create", { holder: "user", project_ids: [PRJ], name: `ACME_TMP_${(made += 1)}`, kind: "env", delivery: "always", description: "見本の用途", value: `${name}@${label}`, ...over });
+    const created = await w.call(ME, "secrets.create", { holder: "user", account_group: "default", project_ids: [PRJ], name: `ACME_TMP_${(made += 1)}`, kind: "env", delivery: "always", description: "見本の用途", value: `${name}@${label}`, ...over });
     expect(created).toMatchObject({ ok: true });
     const secret_id = created.item["secret_id"] as string;
     change(secret_id, { name, ...(account_group === undefined ? {} : { account_group }) });
@@ -71,11 +74,17 @@ function setup({ groups = [A, B] }: { groups?: readonly string[] } = {}) {
   // 置いた組のまま動いているプロジェクトのセッション
   const running = (account_group: SessionContainerRow["account_group"], ids: readonly string[], over: Partial<SessionContainerRow> = {}) =>
     w.session({ ...(account_group === undefined ? {} : { account_group }), secret_ids: ids as never, live_secrets: true, resumed_at: new Date(w.now.ms).toISOString(), ...over });
-  const mission = { theme_id: `thm_${uuid(1)}`, web: false, mission: true } as never;
+  const consultation = { theme_id: `thm_${uuid(1)}`, web: false, mission: true } as never;
   const missionIn = (account_group: SessionContainerRow["account_group"], over: Partial<SessionContainerRow> = {}) =>
-    w.session({ project_id: WORK, repository: "acme/ndf-home", consultation: mission, ...(account_group === undefined ? {} : { account_group }), live_secrets: true, instruction: "start", state: "preparing", ...over });
+    w.session({ project_id: WORK, repository: "acme/ndf-home", consultation, ...(account_group === undefined ? {} : { account_group }), live_secrets: true, instruction: "start", state: "preparing", ...over });
   const resume = (item: object = {}) => w.read(ME, "session_containers.resume", { machine_id: MCH, session_id: SES, ...item });
-  return { ...w, own, move, change, secret, four, machineRow, rowOf, receive, wanted, choose, running, missionIn, resume };
+  // 2 つの始める操作。どちらも同じ決まりで、行のアカウントグループを決める
+  const starts = {
+    "session_containers.create": (item: object = {}, principal: Principal = ME) => w.call(principal, "session_containers.create", { project_id: PRJ, machine_id: MCH, repository: "acme/web", ...item }),
+    "consultations.create": (item: object = {}, principal: Principal = ME) => w.call(principal, "consultations.create", { project_id: WORK, machine_id: MCH, ...item }),
+  };
+  const sessions = () => w.table.rows("local").filter((row) => String(row["sk"]).startsWith("CONTAINER#")).map((row) => row["session_id"]);
+  return { ...w, turn, starts, sessions, own, move, change, secret, four, machineRow, rowOf, receive, wanted, choose, running, missionIn, resume };
 }
 
 describe("セッションの開始", () => {
@@ -115,6 +124,104 @@ describe("セッションの開始", () => {
     await w.four();
     w.missionIn(group);
     expect(await w.receive()).toEqual(expected);
+  });
+});
+
+describe.each(["session_containers.create", "consultations.create"] as const)("%s で指すアカウントグループ", (name) => {
+  const AI = mission(OWNER);
+  /** 始めたセッションの行の、アカウントグループの 2 つの列 */
+  const started = async (w: ReturnType<typeof setup>, item: object = {}, principal: Principal = ME) => {
+    const made = await w.starts[name](item, principal);
+    expect(made).toMatchObject({ ok: true });
+    const { account_group, account_group_inherited } = w.rowOf(made.item["session_id"] as string);
+    return { account_group, account_group_inherited };
+  };
+
+  it("本人が指すと、行にその ID が残る。初めのものは default で指し、行に列を付けない", async () => {
+    const w = setup();
+    expect(await started(w, { account_group: B })).toEqual({ account_group: B });
+    expect(await started(w, { account_group: "default" })).toEqual({});
+  });
+
+  it("省くと、2 つ以上の人では none になり、1 つの人では列が付かない", async () => {
+    expect(await started(setup())).toEqual({ account_group: "none" });
+    expect(await started(setup({ groups: [] }))).toEqual({});
+  });
+
+  it("ほかの人のものと無いものを指すと、同じ 404 になり、行ができない", async () => {
+    const w = setup({ groups: [A] });
+    w.table.seed("users", writeRow(accountGroupsCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: MEMBER, default_name: "default", groups: [{ group_id: B, name: "acme" }] }));
+    for (const account_group of [B, `acg_${uuid(0xc)}`]) expect(await w.starts[name]({ account_group })).toEqual(refusal(404, "not_found"));
+    expect(w.sessions()).toEqual([]);
+  });
+
+  it.each([["A", A, { account_group: A }], ["none", "none", { account_group: "none" }], ["初めの", undefined, {}]] as const)("AI が %s アカウントグループのセッションから省いて始めると、引き継いで印を付ける", async (_name, group, expected) => {
+    const w = setup();
+    w.missionIn(group);
+    expect(await started(w, {}, AI)).toEqual({ ...expected, account_group_inherited: true });
+  });
+
+  it("AI は自分のセッションのものだけを指せる。ほかのものは、無いものと同じ 404 になり、行ができない", async () => {
+    const w = setup();
+    w.missionIn(A);
+    for (const account_group of [B, "default", `acg_${uuid(0xc)}`]) expect(await w.starts[name]({ account_group }, AI)).toEqual(refusal(404, "not_found"));
+    expect(w.sessions()).toEqual([SES]);
+    expect(await started(w, { account_group: A }, AI)).toEqual({ account_group: A, account_group_inherited: true });
+  });
+
+  it("呼んだセッションの分からない AI が始めると、2 つ以上の人では none になり、引き継いだ印は付かない", async () => {
+    const w = setup();
+    expect(await started(w, {}, { kind: "mission", userId: OWNER, sessionId: null })).toEqual({ account_group: "none" });
+    expect(await started(w, {}, AI)).toEqual({ account_group: "none" });
+    expect(await w.starts[name]({ account_group: A }, AI)).toEqual(refusal(404, "not_found"));
+  });
+
+  it("トグルが Off の間は、指すと 404 feature_disabled になる。省けば始められ、2 つ以上の人では none のまま", async () => {
+    const w = setup({ on: false });
+    expect(await w.starts[name]({ account_group: A })).toEqual(refusal(404, "feature_disabled"));
+    expect(w.sessions()).toEqual([]);
+    expect(await started(w)).toEqual({ account_group: "none" });
+  });
+
+  it("始めた後に変える口は無く、再開でほかのものを指しても 400 で、行は始めたときのまま", async () => {
+    const w = setup();
+    const session_id = (await w.starts[name]({ account_group: A })).item["session_id"] as string;
+    w.table.seed("local", { ...w.rowOf(session_id), state: "stopped", instruction: null });
+    expect(await w.resume({ session_id, account_group: B })).toMatchObject({ ok: false, status: 400 });
+    expect(await w.resume({ session_id })).toMatchObject({ ok: true });
+    expect(w.rowOf(session_id)).toMatchObject({ state: "resuming", account_group: A });
+  });
+});
+
+describe("アカウントグループを指した開始", () => {
+  it("使えないシークレットの ID が 1 つでもあれば 409 で行ができず、省くと、そのグループの「いつも渡す」だけが渡る", async () => {
+    const w = setup();
+    const { first, a, b, any } = await w.four();
+    const start = w.starts["session_containers.create"];
+    for (const other of [b, first]) expect(await start({ account_group: A, secret_ids: [a, other] })).toEqual(refusal(409, "state_mismatch"));
+    expect(w.sessions()).toEqual([]);
+    const chosen = (await start({ account_group: A, secret_ids: [a, any] })).item["session_id"] as string;
+    expect(await w.receive(chosen)).toEqual(["ONLY_A@a", "SHARED@any"]);
+    const always = (await start({ account_group: B })).item["session_id"] as string;
+    expect(await w.receive(always)).toEqual(["ONLY_B@b", "SHARED@any"]);
+  });
+
+  it("ミッションのセッションには、指したアカウントグループのものと「どのグループでも使う」ものだけが渡る", async () => {
+    const w = setup();
+    await w.four();
+    const session = (await w.starts["consultations.create"]({ account_group: A })).item["session_id"] as string;
+    expect(await w.receive(session)).toEqual(["ONLY_A@a", "SHARED@any"]);
+  });
+
+  it("テーマの相談の続きは、始めたときのアカウントグループのまま再開し、別のものを指すと 409 で動かさない", async () => {
+    const w = setup();
+    const theme_id = `thm_${uuid(2)}`;
+    w.missionIn(A, { state: "stopped", instruction: null, consultation: { theme_id, web: false } as never });
+    const go = w.starts["consultations.create"];
+    expect(await go({ theme_id, account_group: B })).toEqual(refusal(409, "state_mismatch"));
+    expect(w.rowOf()).toMatchObject({ state: "stopped", account_group: A });
+    expect(await go({ theme_id })).toMatchObject({ ok: true, item: { session_id: SES } });
+    expect(w.rowOf()).toMatchObject({ state: "resuming", account_group: A });
   });
 });
 
@@ -173,9 +280,9 @@ describe("セッションの再開", () => {
 
   it("別の PC へ移した行も、始めたときのアカウントグループのままにする", async () => {
     const w = setup();
-    w.running(A, [], { state: "stopped" });
+    w.running(A, [], { state: "stopped", account_group_inherited: true });
     await w.db.transactWrite(moveWrites(w.rowOf(), { machine_id: MCH2 }, undefined, { team_id: TEAM }, new Date(w.now.ms).toISOString()).writes as never);
-    expect(w.rowOf(SES, MCH2)).toMatchObject({ schema_version: 2, account_group: A, moved_from: MCH });
+    expect(w.rowOf(SES, MCH2)).toMatchObject({ schema_version: 2, account_group: A, account_group_inherited: true, moved_from: MCH });
   });
 
   it("ミッションのセッションは止めずに、使える分だけで再開する", async () => {
@@ -264,7 +371,7 @@ describe("選ばずに始めたセッションと、消したアカウントグ�
 it("フィーチャートグル account_groups が Off でも、判定が効く", async () => {
   const w = setup();
   const { b, any } = await w.four();
-  w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "account_groups", on: false, updated_at: AT }));
+  w.turn(false);
   expect(await w.choose(A, [b])).toEqual({ ok: false, reason: "state_mismatch" });
   expect((await w.read(ME, "session_secrets.list", { project_id: PRJ, repository: "acme/web" })).items.map((s) => s["secret_id"])).toEqual([any]);
   w.missionIn(A);

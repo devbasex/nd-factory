@@ -49,7 +49,7 @@ describe("シークレットの登録", () => {
   it.each(HOLDERS)("%s の置き場に作成・一覧・変更・削除ができ、値は返らない", async (_label, holder, create, holderId) => {
     const w = secretWorld();
     const { item } = await w.call(ME, "secrets.create", create);
-    const created = { secret_id: expect.stringMatching(/^sec_/), holder_id: holderId, name: "NPM_TOKEN", ...settings, ...purpose, project_ids: holder === inProject ? null : [PRJ], has_value: true, tool: "npm", value_updated_at: new Date(T0).toISOString(), sso_region: null, updated_by: OWNER, updated_at: new Date(T0).toISOString(), version: 1 };
+    const created = { secret_id: expect.stringMatching(/^sec_/), holder_id: holderId, name: "NPM_TOKEN", ...settings, ...purpose, project_ids: holder === inProject ? null : [PRJ], has_value: true, tool: "npm", value_updated_at: new Date(T0).toISOString(), sso_region: null, account_group: holder === mine ? "default" : null, updated_by: OWNER, updated_at: new Date(T0).toISOString(), version: 1 };
     expect(item).toEqual(created);
     expect(w.encrypted).toEqual([{ value: VALUE, holder_id: holderId, secret_id: item["secret_id"] }]);
     expect((await w.read(ME, "secrets.list", holder)).items).toEqual([created]);

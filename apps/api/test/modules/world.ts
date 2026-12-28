@@ -20,6 +20,7 @@ import { createAllowedDomainHandlers } from "../../src/modules/allowed-domains/i
 import { createLocalBrowserHandlers } from "../../src/modules/local-browsers/index.ts";
 import { createPluginHandlers } from "../../src/modules/plugins/index.ts";
 import { createSaasHandlers } from "../../src/modules/saas/index.ts";
+import { createUnderstandingHandlers } from "../../src/modules/understandings/index.ts";
 import { createAuditHandlers } from "../../src/modules/audit/index.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { createApprovalMachineRoutes, createDecisionHandlers } from "../../src/modules/decisions/index.ts";
@@ -154,10 +155,11 @@ export function world(options: { images?: ImageStore; plan?: string; issues?: Fa
     ...createAllowedDomainHandlers(),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks({ access: options.editors, db, nowMs: now.ms }, userId, localBrowserId)),
     ...createPluginHandlers({ flags, github }),
+    ...createUnderstandingHandlers(flags),
     ...createAuditHandlers(),
     ...createSaasHandlers(flags, modules.visibleProjects),
     ...createLocalHandlers({ ...(options.images === undefined ? {} : { images: options.images }), flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), isPrivateRepository }),
-    ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository })),
+    ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository, flags })),
     ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, flags, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
   }, (on) => ({ access: options.editors, db: on, nowMs: now.ms }));
   const deps: DispatchDeps = {

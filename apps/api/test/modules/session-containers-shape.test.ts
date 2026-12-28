@@ -63,7 +63,7 @@ describe("セッションの一覧の行（現状固定）", () => {
   it("必ず持つ欄だけの行は、無い欄を null か空にするか、欄ごと出さない", async () => {
     const at = setup();
     at.session();
-    expect(shapeOf(await at.listed())).toMatchInlineSnapshot(`"{"machine_id":"mch_01890a5d-ac96-774b-bcce-000000000001","session_id":"ses_01890a5d-ac96-774b-bcce-000000000051","project_id":"prj_01890a5d-ac96-774b-bcce-000000000001","repository":"acme/Web","branch":null,"name":null,"short_id":null,"repository_facts":null,"consultation":null,"state":"running","continued_run":null,"dismissed_runs":[],"dismissed_items":[],"step":null,"problem":null,"unsaved":null,"approvals_mark":"4f53cda18c2baa0c","created_at":"2026-12-01T00:00:00.000Z","updated_at":"2026-12-01T00:00:00.000Z"}"`);
+    expect(shapeOf(await at.listed())).toMatchInlineSnapshot(`"{"machine_id":"mch_01890a5d-ac96-774b-bcce-000000000001","session_id":"ses_01890a5d-ac96-774b-bcce-000000000051","project_id":"prj_01890a5d-ac96-774b-bcce-000000000001","repository":"acme/Web","branch":null,"name":null,"short_id":null,"repository_facts":null,"consultation":null,"state":"running","continued_run":null,"dismissed_runs":[],"dismissed_items":[],"pausable":true,"step":null,"problem":null,"unsaved":null,"approvals_mark":"4f53cda18c2baa0c","created_at":"2026-12-01T00:00:00.000Z","updated_at":"2026-12-01T00:00:00.000Z"}"`);
   });
 
   it("どの欄も持つ行は、状態に合う欄だけを決まった並びで出す", async () => {

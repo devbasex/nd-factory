@@ -79,6 +79,12 @@ export function addConnectorFunction(stack: Stack, { names, webOrigin, connector
   });
 }
 
+/** アカウントグループを消す操作（apps/api/src/modules/secrets/account-group-handlers.ts）に、接続の行が残っていないかを引くことだけを許す。暗号文は復号できない */
+export function grantConnectionReads(fn: LambdaFunction, connectors: ServiceTable): void {
+  fn.addEnvironment(connectors.envName, connectors.table.tableName);
+  fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [connectors.table.tableArn] }));
+}
+
 /** コネクタの証明を発行する関数（apps/api/src/modules/local/connector-proofs.ts）に、行を足すことだけを許す。接続と暗号文の行は読ませない */
 export function grantConnectorProofs(fn: IFunction, connectors: ServiceTable): void {
   fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [connectors.table.tableArn] }));

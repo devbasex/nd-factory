@@ -1,5 +1,5 @@
 {
-  "writes": 8,
-  "reads": { "from": 1, "to": 8 },
+  "writes": 12,
+  "reads": { "from": 1, "to": 12 },
   "ndf": { "writes": 1, "reads": { "from": 1, "to": 1 } }
 }

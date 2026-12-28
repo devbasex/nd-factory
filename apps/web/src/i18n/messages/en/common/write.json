@@ -83,6 +83,7 @@
         "logins_create": "If you pressed this before, the same login will be linked twice. Send?",
         "notification_targets_create": "If you pressed this before, the same notification target will be added twice. Send?",
         "notification_targets_test": "If you pressed this before, the test notification will arrive twice. Send?",
+        "account_groups_create": "If you pressed this before, two account groups with the same name will be created. Send?",
         "delegations_create": "If you pressed this before, the same personal access token will be created twice. Send?",
         "machines_create": "If you pressed this before, the same machine will be registered twice. Send?",
         "machine_registrations_create": "If you pressed this before, two registration codes will be issued. Use the new one. Send?",

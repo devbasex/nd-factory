@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
+import { pluginName, PLUGINS_MAX, PLUGIN_UNPLACED_REASONS } from "../../plugins.ts";
 import { rowCodec } from "../../row-codec.ts";
-import { utcDateTime } from "../../values.ts";
+import { commitSha, utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex } from "../common.ts";
 import { containerId } from "./conversation-ids.ts";
 import { DEV_CONTAINERS_MAX, devContainerRequest } from "./dev-containers.ts";
@@ -9,6 +10,7 @@ import { machineDetach } from "./machine-detaches.ts";
 import { machineStopMark, machineStopOrder, machineStopProgress } from "./machine-stops.ts";
 import { NDF_AUTHS_MAX, unusedAuth } from "./ndf-auths.ts";
 import { machineOwnService, nodeSwitchProblem, runtimeUpdate } from "./runtime-updates.ts";
+import { SESSION_CONTAINERS_MAX } from "./session-containers.ts";
 import { machineTerminals } from "./session-terminals.ts";
 import { ownerName } from "./shared.ts";
 import { machineStorage, storageAlert, storageSilence } from "./storage.ts";
@@ -57,6 +59,10 @@ export const MACHINE_CONCURRENCY_MAX = 64;
 // PC からの連絡が途絶える前に、nd ランタイムが送る理由
 export const offlineReason = z.enum(["user_stopped", "sleep", "shutdown"]);
 export type OfflineReason = z.infer<typeof offlineReason>;
+
+// セッションに置けなかったプラグインと、置けなかったセッション（docs/nd-factory/plugins.md の「1 つを置くまで」）。名前・SHA・理由の組ごとに 1 件
+export const unplacedPlugins = z.array(z.strictObject({ name: pluginName, commit_sha: commitSha, reason: z.enum(PLUGIN_UNPLACED_REASONS), session_ids: z.array(idOf("ses")).min(1).max(SESSION_CONTAINERS_MAX) })).max(PLUGINS_MAX);
+export type UnplacedPlugins = z.infer<typeof unplacedPlugins>;
 
 // マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
 export const machineRow = overwriteRow(1, {
@@ -124,6 +130,8 @@ export const machineRow = overwriteRow(1, {
   node_switch_problem: nodeSwitchProblem.nullable().optional(),
   // 最後のハートビートの値。起動の設定を利用者が自分で管理している（#2202）。そうでないか、見分けない前の版では null
   own_service: machineOwnService.nullable().optional(),
+  // 最後のハートビートの値。セッションに置けなかったプラグイン。無いか、知らせない前の版では null
+  unplaced_plugins: unplacedPlugins.nullable().optional(),
   // 最後のハートビートの値。ターミナルパネルのシェルの数。知らせない前の版では null
   terminals: machineTerminals.nullable().optional(),
   // PC から最後に届いた、休ませた印の写しと止める途中の進み・届いた時刻（pc-stop.md の「止めた印」）。正本は PC で、印の無いハートビートが届いたら消す

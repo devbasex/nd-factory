@@ -104,6 +104,7 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
     placeSessionPlugins: placedPlugins.placeSessionPlugins,
     placedPlugins: placedPlugins.unreported,
     placedPluginsSent: placedPlugins.sent,
+    unplacedPlugins: placedPlugins.unplacedNow,
     keepCollector: collector.keepCollector,
     restoreCollector: collector.restoreCollector,
     removeCollector: collector.removeCollector,

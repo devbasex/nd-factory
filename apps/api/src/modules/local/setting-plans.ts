@@ -20,7 +20,7 @@ import { destinationsOf, receivingOf } from "../notices/deliver.ts";
 import { type Operate, planningContextOf, sessionPlanningContextOf } from "../operate.ts";
 import { createProjectsOfTeams, distinctNamesOf, load, loadAll, loadProject, type Loaded, repositoriesOf, reservedReasonOf } from "../projects/rows.ts";
 import { incomingTransferOf } from "../projects/transfers.ts";
-import { secretRowsOf } from "../secrets/delivery.ts";
+import { ownSecretRows, secretRowsOf } from "../secrets/delivery.ts";
 import { enteredSecret } from "../secrets/index.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
 import { readTeam } from "../teams/teams.ts";
@@ -411,11 +411,11 @@ export const settingPlanHandlers = (deps: LocalDeps): Readonly<Record<string, Ha
 
 type HeldSecret = NonNullable<CurrentSettings["secrets"]>[number];
 
-/** 本人が見られる置き場のシークレットの、名前・種類・渡し方・値の有無。値の行は読まない */
-async function heldSecretsOf(db: Db, userId: Id<"usr">, teamIds: readonly string[], projects: CurrentSettings["projects"]): Promise<HeldSecret[]> {
+/** 本人が見られる置き場のシークレットの、名前・種類・渡し方・値の有無。読むのはセッションの AI なので、本人の置き場は、そのセッションのアカウントグループで使えるものだけにする。値の行は読まない */
+async function heldSecretsOf(db: Db, userId: Id<"usr">, accountGroup: SessionContainerRow["account_group"], teamIds: readonly string[], projects: CurrentSettings["projects"]): Promise<HeldSecret[]> {
   const held = ({ name, kind, delivery, has_value }: SecretRow) => ({ name, kind, delivery, has_value });
   const groups = await Promise.all([
-    secretRowsOf(db, userId).then((rows) => rows.map((row): HeldSecret => ({ holder: "user", ...held(row) }))),
+    ownSecretRows(db, userId, accountGroup).then((rows) => rows.map((row): HeldSecret => ({ holder: "user", ...held(row) }))),
     ...teamIds.map(async (team_id) => (await secretRowsOf(db, team_id)).map((row): HeldSecret => ({ holder: "team", team_id, ...held(row) }))),
     // 前のチームが登録した行は、フロントの一覧（secrets.list）と同じく、無いものとして扱う
     ...projects.map(async ({ project_id, team_id }) => (await secretRowsOf(db, project_id)).filter((row) => row.team_id === team_id).map((row): HeldSecret => ({ holder: "project", project_id, ...held(row) }))),
@@ -424,11 +424,11 @@ async function heldSecretsOf(db: Db, userId: Id<"usr">, teamIds: readonly string
 }
 
 /** 今の設定に、手順書が使う値を足す（docs/nd-factory/mission-scenarios.md の「3 つの手順」）。settings に載った、本人が見られるチーム・プロジェクト・PC の分だけを読む */
-async function withDetails(db: Db, userId: Id<"usr">, workProjectId: string | undefined, settings: CurrentSettings): Promise<CurrentSettings> {
+async function withDetails(db: Db, userId: Id<"usr">, accountGroup: SessionContainerRow["account_group"], workProjectId: string | undefined, settings: CurrentSettings): Promise<CurrentSettings> {
   const { teams, projects, machines } = settings;
   const [targets, secrets, containers, details, auths] = await Promise.all([
     destinationsOf(db, userId),
-    heldSecretsOf(db, userId, teams.map((team) => team.team_id), projects),
+    heldSecretsOf(db, userId, accountGroup, teams.map((team) => team.team_id), projects),
     Promise.all(machines.map((machine) => readContainers(db, machine.machine_id))),
     Promise.all(projects.map(async (listed) => ({ listed, repositories: await repositoriesOf(db, listed.project_id), project: await loadProject(db, listed.project_id) }))),
     Promise.all(machines.map((machine) => readStates(db, machine.machine_id))),
@@ -474,7 +474,7 @@ async function currentSettingsOf(db: Db, container: SessionContainerRow, userId:
     machines: (await readOwnerMachines(db, userId)).map((machine) => ({ machine_id: machine.machine_id, name: machine.name, enabled_team_ids: teamIds.filter((id) => teamEnabled(machine, id)), container: machine.container_concurrency ?? null, machine: machine.machine_concurrency ?? null })),
     plans: plans.map((row) => ({ plan_id: row.plan_id, direct: row.direct, changes: row.changes.map(({ change, state }) => ({ kind: change.kind, state })) })),
   };
-  return detailed ? await withDetails(db, userId, profile.row.work_project_id, settings) : settings;
+  return detailed ? await withDetails(db, userId, container.account_group, profile.row.work_project_id, settings) : settings;
 }
 
 /** 作るプロジェクトのチームがまだ決まらないときに、チームによらず断る理由。無ければ null */

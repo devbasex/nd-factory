@@ -182,16 +182,17 @@ describe("ラベルで表示する（#794）", () => {
   });
 });
 
-describe("読む", () => {
-  const shown = async () => {
-    const at = setup([WEB]);
-    at.want(WEB.id, true);
-    const containerId = (await at.pass())[0]!.container_id!;
-    at.world.ran.length = 0;
-    const session = (container_id: string, id: string) => ({ container_id, file: { session_id: id, transcript_path: `/root/.claude/projects/-work-app/${id}.jsonl` }, subagents: [] });
-    return { ...at, containerId, session };
-  };
+/** 会話を表示しているコンテナと、その中の会話の見本 */
+const shown = async () => {
+  const at = setup([WEB]);
+  at.want(WEB.id, true);
+  const containerId = (await at.pass())[0]!.container_id!;
+  at.world.ran.length = 0;
+  const session = (container_id: string, id: string) => ({ container_id, file: { session_id: id, transcript_path: `/root/.claude/projects/-work-app/${id}.jsonl` }, subagents: [] });
+  return { ...at, containerId, session };
+};
 
+describe("読む", () => {
   it("会話ログのパスにコンテナの ID を付けて返し、渡すときは外す。ほかのコンテナの ID を名乗る会話は捨てる", async () => {
     const at = await shown();
     const path = "/root/.claude/projects/-work-app/a.jsonl";
@@ -237,6 +238,84 @@ describe("読む", () => {
   });
 });
 
+// 現状固定: 構造を変える前の実装の出力をそのまま期待値にした（#3294）
+describe("読んだ結果の形と、画像を渡すこと", () => {
+  it("一度も読めていなければ、会話が終わったと取り違えないよう、読めないと知らせる", async () => {
+    const at = await shown();
+    at.world.code = 1;
+    expect(await at.relay.collect(new Set(), [], undefined)).toEqual([
+      {
+        containerId: at.containerId,
+        fresh: false,
+        result: {
+          op: "collect",
+          containers: [{ container_id: at.containerId, container_json: true, container_name: "web-dev-1", changed_at: null, docker_container_id: WEB.id }],
+          sessions: [{ container_id: at.containerId, skipped: "unreadable" }],
+          statuses: [],
+          reads: [],
+          questions: [],
+          messages: [],
+          changed_logs: [],
+        },
+      },
+    ]);
+  });
+
+  it("読んだ中身と変わった会話ログにもコンテナの ID を付け、読めなかった回の結果には残さない", async () => {
+    const at = await shown();
+    const read = { path: "/a.jsonl", device: 1, inode: 2, offset: 0, size: 1, body: "", prev_tail_sha256: "" } as const;
+    const log = { path: "/a.jsonl", size: 1, modified_at: 5, created_at: 0 };
+    at.world.answer = { ...EMPTY, reads: [read], changed_logs: [{ container_id: at.containerId, logs: [log] }, { container_id: "other-a1b2c3", logs: [log] }] };
+    const path = `${at.containerId}:/a.jsonl`;
+    const [first] = await at.relay.collect(new Set(), [], 5);
+    expect(JSON.parse(at.world.ran[0]!.input)).toMatchObject({ op: "collect", cursors: [], changed_since: 5 });
+    expect(first!.result).toMatchObject({ reads: [{ ...read, path }], changed_logs: [{ container_id: at.containerId, logs: [{ ...log, path }] }] });
+    at.world.code = 1;
+    const [second] = await at.relay.collect(new Set(), [], undefined);
+    expect(second).toMatchObject({ fresh: false, result: { reads: [], changed_logs: [] } });
+  });
+
+  it("画像は、表示しているコンテナへだけ渡し、書いたパスを返す", async () => {
+    const at = await shown();
+    const to = { container_id: at.containerId, session_id: "a", input_id: "inp_0190a0b0-0000-7000-8000-000000000001" };
+    const image = { number: 1, extension: "png", body: "cG5n" } as const;
+    at.world.answer = { op: "image", path: "/images/1.png" };
+    expect(await at.relay.image(new Set(), to, image)).toBe("/images/1.png");
+    expect(JSON.parse(at.world.ran[0]!.input)).toEqual({ op: "image", ...to, ...image });
+    // 頼んだものと違う種類の答えは、渡せなかったとみなす
+    at.world.answer = { op: "answer" };
+    expect(await at.relay.image(new Set(), to, image)).toBeNull();
+    expect(await at.relay.image(new Set(), { ...to, container_id: "other-a1b2c3" }, image)).toBeNull();
+  });
+});
+
+describe("持ち主の選びの記録", () => {
+  // 現状固定: 構造を変える前の実装の出力をそのまま期待値にした（#3294）
+  it("同じ単位のコンテナが 2 つ動いていれば、一覧の先のものだけに置く", async () => {
+    const at = setup([WEB, { ...WEB, id: idOf(5) }]);
+    at.want(WEB.id, true);
+    expect((await at.pass()).map((c) => [c.docker_container_id, c.state])).toEqual([[WEB.id, "shown"], [idOf(5), "not_installed"]]);
+    expect(at.ran()).toEqual([[WEB.id, "install"]]);
+  });
+
+  it("選びが変わったときだけ真を返し、やめたコンテナの ID も覚えている", async () => {
+    const at = setup([WEB]);
+    expect([at.want(WEB.id, true), at.want(WEB.id, true)]).toEqual([true, false]);
+    const containerId = (await at.pass())[0]!.container_id!;
+    expect(at.want(WEB.id, false)).toBe(true);
+    await at.pass();
+    expect([at.relay.knows(containerId), at.relay.knows("other-a1b2c3")]).toEqual([true, false]);
+    expect(at.relay.choices()).toMatchObject([{ container_id: containerId, shown: false, installed: { docker_container_id: WEB.id, name: "web-dev-1" } }]);
+  });
+
+  it("調べた一覧に無いコンテナと、会話のコンテナの ID が選びと違うものは受けない", async () => {
+    const at = setup([WEB]);
+    at.want(WEB.id, true);
+    const [item] = await at.pass();
+    expect(at.relay.accept([{ ...item!, docker_container_id: idOf(9) }, { ...item!, container_id: "other-a1b2c3" }, item!])).toEqual([item]);
+  });
+});
+
 describe("共有文書の置き場（#863）", () => {
   const places = (github_repo: string | null): ProjectDocumentPlace[] => [{ web_origin: "https://nd.example.com", team_id: "team_01890a5d-ac96-774b-bcce-000000000001", project_id: "prj_01890a5d-ac96-774b-bcce-0000000000b1", github_repo, repositories: ["acme/web"] }];
   const documents = (at: ReturnType<typeof setup>) => at.world.ran.filter((r) => r.kind === "documents").map((r) => [r.id, JSON.parse(r.input) as unknown]);
@@ -276,6 +355,18 @@ describe("共有文書の置き場（#863）", () => {
     await at.pass();
     await at.relay.placeDocuments(new Set(), places(null));
     expect(documents(at).map(([id]) => id)).toEqual([WEB.id, WEB.id, idOf(5)]);
+  });
+
+  // 現状固定: 構造を変える前の実装の出力をそのまま期待値にした（#3294）
+  it("置けなくても、待つ間に新しい置き場を置き始めていれば、その結果に任せて置き直さない", async () => {
+    const at = await shown();
+    at.world.code = 1;
+    const first = at.relay.placeDocuments(new Set(), places(null));
+    const second = at.relay.placeDocuments(new Set(), places("acme/shared"));
+    await first;
+    await second;
+    expect(documents(at)).toEqual([[WEB.id, places(null)], [WEB.id, places("acme/shared")]]);
+    expect(at.world.problems).toEqual(["documents_not_placed", "documents_not_placed"]);
   });
 
   it("置いた nd-doc は、開発コンテナの印を付けて nd ランタイムを呼ぶ。使える Node.js が無ければ、hook と違って失敗にする", async () => {

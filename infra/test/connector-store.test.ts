@@ -50,17 +50,19 @@ describe("コネクタの保管", () => {
     expect(broad).toEqual([]);
   });
 
-  it("テーブルに触れるのは、証明の行を足すだけのマシンの API の関数と、中継の関数と、行の版の移行・数え上げだけである", () => {
+  it("テーブルに触れるのは、証明の行を足すだけのマシンの API の関数と、接続の行を引くだけの api-fn と、中継の関数と、行の版の移行・数え上げだけである", () => {
     const { id } = tableNamed(built.template, "acme-test-db-connectors");
     const actionsOf = (name: string) =>
       ["Scan", "GetItem", "BatchGetItem", "Query", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].filter((action) =>
         statementsFor(built.template, functionNamed(built.template, name), `dynamodb:${action}`).some((s) => JSON.stringify(s["Resource"]).includes(`"${id}"`)),
       );
     expect(actionsOf("acme-test-machine-api")).toEqual(["PutItem"]);
+    // アカウントグループを消す前に、接続が残っていないかを引く（#3253）
+    expect(actionsOf("acme-test-api-fn")).toEqual(["Query"]);
     expect(actionsOf("acme-test-row-migrate")).toEqual(["Scan", "GetItem", "PutItem"]);
     expect(actionsOf("acme-test-row-census")).toEqual(["Scan"]);
     expect(actionsOf("acme-test-connector-fn")).toEqual(["Scan", "GetItem", "Query", "PutItem", "DeleteItem"]);
-    expect(policiesUsing(id)).toHaveLength(4);
+    expect(policiesUsing(id)).toHaveLength(5);
   });
 
   it("マシンの API の関数に、テーブルの名前を渡す", () => {

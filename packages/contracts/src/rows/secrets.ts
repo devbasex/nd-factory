@@ -94,12 +94,14 @@ export type SecretValueRow = z.infer<typeof secretValueRow>;
 export const secretValueKey = (row: SecretRef): RowKey => ({ pk: holderPk(row), sk: `VALUE#${row.secret_id}` });
 
 // 置き場の中の名前の重なりを防ぐ行（HOLDER#<置き場> / NAME#<名前>）。作ると消すだけ。
+// 本人のシークレットが、追加したアカウントグループか「どのグループでも使う」に入っていれば、その値も並びの鍵に入れる（NAME#<名前>#<ID か any>）。同じ名前を、アカウントグループごとに 1 つずつ登録できる。
 // 置き場がプロジェクトなら、登録したときのチームも並びの鍵に入れる。移した後のチームが、前のチームの名前とぶつからず、その存在も分からない
-export const secretNameRow = versionlessRow(1, { secret_id: idOf("sec"), holder_id: secretHolderId, name: secretName, team_id: idOf("team").optional() });
+export const secretNameRow = versionlessRow(1, { secret_id: idOf("sec"), holder_id: secretHolderId, name: secretName, team_id: idOf("team").optional(), account_group: heldAccountGroup.optional() });
 export type SecretNameRow = z.infer<typeof secretNameRow>;
-export const secretNameKey = (row: Pick<SecretNameRow, "holder_id" | "name" | "team_id">): RowKey => ({
+export const secretNameKey = (row: Pick<SecretNameRow, "holder_id" | "name" | "team_id" | "account_group">): RowKey => ({
   pk: holderPk(row),
-  sk: row.team_id === undefined ? `NAME#${row.name}` : `NAME#${row.name}#${row.team_id}`,
+  // チームはプロジェクトの置き場だけ、アカウントグループは利用者の置き場だけが持つ
+  sk: ["NAME", row.name, row.team_id ?? row.account_group].filter((part) => part !== undefined).join("#"),
 });
 
 // 消したシークレットの名前（HOLDER#<置き場> / DELETED#<シークレット>）。操作の記録は ID だけを持つので、記録と同じ期間だけ名前を引けるように残す

@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import type { SessionPlugin } from "@nd-factory/contracts/machine-endpoint";
-import { RESERVED_PLUGIN_NAMES } from "@nd-factory/contracts/plugins";
+import { type PluginUnplacedReason, PLUGINS_MAX, RESERVED_PLUGIN_NAMES } from "@nd-factory/contracts/plugins";
 import { type AuditPlacedPlugins, PLACED_SESSIONS_MAX } from "@nd-factory/contracts/rows/audit";
+import { SESSION_CONTAINERS_MAX, type UnplacedPlugins } from "@nd-factory/contracts/rows/local";
 import { pluginsKept } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { exitCodeOf, type ProblemFacts, type SessionManager } from "../session-containers.ts";
 import { orMissing, writeFileAtomic } from "../state.ts";
@@ -49,6 +50,8 @@ export function createPlacedPlugins(deps: ManagerDeps, { operate, runStep, isPau
   /** 置いてあるものと、サーバーが受けた報告（JSON） */
   const placed = new Map<string, Placed>();
   const reported = new Map<string, string>();
+  /** セッションごとの、最後にそろえたときに置けなかったものの理由。鍵は写しの名前 */
+  const unplaced = new Map<string, ReadonlyMap<string, PluginUnplacedReason>>();
   const fetching = new Map<string, Promise<string>>();
   /** 決まりに合わなかった中身。SHA が同じなら変わらないので、もう取得しない */
   const refused = new Set<string>();
@@ -80,26 +83,27 @@ export function createPlacedPlugins(deps: ManagerDeps, { operate, runStep, isPau
     return await going;
   };
 
-  /** 1 つを取得して置く。置けたら真 */
-  const placeOne = async (sessionId: string, plugin: SessionPlugin): Promise<boolean> => {
-    if (refused.has(copyOf(plugin))) return false;
+  /** 1 つを取得して置く。置けたら null、置けなければその理由 */
+  const placeOne = async (sessionId: string, plugin: SessionPlugin): Promise<PluginUnplacedReason | null> => {
+    if (refused.has(copyOf(plugin))) return "refused";
     let pack: string;
     try {
       pack = await sharedPackOf(sessionId, plugin);
     } catch (error) {
       if (await isPaused(sessionId)) throw new SessionPaused();
       problem("session_plugin_not_fetched", { session_id: sessionId, ...exitCodeOf(error) });
-      return false;
+      return "not_fetched";
     }
     const result = await operate({ name: "session_plugin_place", session_id: sessionId, plugin, pack });
     const { code } = result;
-    if (code === 0) return true;
+    if (code === 0) return null;
     if (code === REFUSED) refused.add(copyOf(plugin));
     else if (await isPaused(sessionId)) throw new SessionPaused();
     // 壊れた写しなら、次に取り直す
     await rm(join(dir, copyOf(plugin)), { force: true });
-    problem(code === REFUSED ? "session_plugin_refused" : "session_plugin_not_placed", { session_id: sessionId, ...exitCodeOf(result) });
-    return false;
+    const reason = code === REFUSED ? "refused" : "not_placed";
+    problem(`session_plugin_${reason}`, { session_id: sessionId, ...exitCodeOf(result) });
+    return reason;
   };
 
   /** 置いてあるものを `aim` にそろえる。待つ間に新しい一覧に替わったら、残りは次の回に任せる */
@@ -116,11 +120,15 @@ export function createPlacedPlugins(deps: ManagerDeps, { operate, runStep, isPau
     const kept = pluginsKept.parse(JSON.parse(stdout));
     const wanted = plugins === "none" ? [] : plugins;
     const done = wanted.filter(({ name }) => kept.placed.includes(name));
+    const failures = new Map<string, PluginUnplacedReason>();
     for (const plugin of wanted.filter(({ name }) => !kept.placed.includes(name))) {
       if (aims.get(sessionId) !== aim || signal?.aborted === true) break;
-      if (await placeOne(sessionId, plugin)) done.push(plugin);
-      else if (!refused.has(copyOf(plugin))) aim.retryAt = now() + RETRY_MS;
+      const reason = await placeOne(sessionId, plugin);
+      if (reason === null) done.push(plugin);
+      else failures.set(copyOf(plugin), reason);
+      if (reason !== null && reason !== "refused") aim.retryAt = now() + RETRY_MS;
     }
+    unplaced.set(sessionId, failures);
     if (done.length > 0 || kept.removed || placed.has(sessionId)) placed.set(sessionId, done.map(({ name, commit_sha }) => ({ name, commit_sha })));
   };
 
@@ -135,7 +143,11 @@ export function createPlacedPlugins(deps: ManagerDeps, { operate, runStep, isPau
     const next = tail.then(() => settle(sessionId, aim, plugins)).catch(async (error: unknown) => {
       // 置き場を用意できなかった。次に一覧を受けたときに試し直す
       if (aims.get(sessionId) === aim) aims.delete(sessionId);
-      if (!(error instanceof SessionPaused) && !(await isPaused(sessionId))) problem("session_plugins_not_placed", { session_id: sessionId, ...exitCodeOf(error) });
+      if (error instanceof SessionPaused || (await isPaused(sessionId))) return;
+      const wanted = typeof plugins === "string" ? [] : plugins;
+      const isPlaced = (plugin: SessionPlugin): boolean => placed.get(sessionId)?.some(({ name, commit_sha }) => name === plugin.name && commit_sha === plugin.commit_sha) === true;
+      unplaced.set(sessionId, new Map(wanted.filter((plugin) => !isPlaced(plugin)).map((plugin) => [copyOf(plugin), "not_placed"])));
+      problem("session_plugins_not_placed", { session_id: sessionId, ...exitCodeOf(error) });
     });
     tails.set(sessionId, next);
     return next;
@@ -187,6 +199,22 @@ export function createPlacedPlugins(deps: ManagerDeps, { operate, runStep, isPau
     for (const { session_id, plugins } of reports) reported.set(session_id, JSON.stringify(plugins));
   };
 
-  return { placeSessionPlugins, placeForStart, unreported, sent };
+  /** 今使う一覧のうち、置けなかったもの。名前・SHA・理由の組ごとに、置けなかったセッションをまとめる */
+  const unplacedNow = (): UnplacedPlugins => {
+    const found = new Map<string, UnplacedPlugins[number]>();
+    for (const [sessionId, reasons] of unplaced) {
+      for (const plugin of wantedOf(sessionId)) {
+        const reason = reasons.get(copyOf(plugin));
+        if (reason === undefined) continue;
+        const { name, commit_sha } = plugin;
+        const key = JSON.stringify([name, commit_sha, reason]);
+        const session_ids = [...(found.get(key)?.session_ids ?? []), sessionId as UnplacedPlugins[number]["session_ids"][number]].slice(0, SESSION_CONTAINERS_MAX);
+        found.set(key, { name, commit_sha, reason, session_ids });
+      }
+    }
+    return [...found.values()].slice(0, PLUGINS_MAX);
+  };
+
+  return { placeSessionPlugins, placeForStart, unreported, sent, unplacedNow };
 }
 export type PlacedPlugins = ReturnType<typeof createPlacedPlugins>;

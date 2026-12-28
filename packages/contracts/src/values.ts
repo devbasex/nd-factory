@@ -59,6 +59,20 @@ export const GUIDE_MODES = ["beginner", "standard"] as const;
 export const guideMode = z.enum(GUIDE_MODES);
 export type GuideMode = z.infer<typeof guideMode>;
 
+// キッズモードの段。g2〜g6 は小学 2〜6 年、junior_first は中学生・初めて、junior_familiar は中学生・慣れた（docs/nd-factory/kids-mode.md の「段階」）
+export const kidsStage = z.enum(["g2", "g3", "g4", "g5", "g6", "junior_first", "junior_familiar"]);
+export type KidsStage = z.infer<typeof kidsStage>;
+
+// 学ぶ支援の観点と、観点ごとの段（docs/nd-factory/beginner-mode.md の「学ぶ支援」）。
+// 観点は順に、機能の抜け漏れ・例外の扱い・非機能の要件・資源の管理・セキュリティ
+export const UNDERSTANDING_VIEWPOINTS = ["completeness", "exceptions", "non_functional", "resources", "security"] as const;
+export const understandingViewpoint = z.enum(UNDERSTANDING_VIEWPOINTS);
+export type UnderstandingViewpoint = z.infer<typeof understandingViewpoint>;
+// 段は低い順に、まだ話していない（初めの値）・一緒に考えた・自分で説明できた
+export const UNDERSTANDING_STAGES = ["not_discussed", "discussed", "explained"] as const;
+export const understandingStage = z.enum(UNDERSTANDING_STAGES);
+export type UnderstandingStage = z.infer<typeof understandingStage>;
+
 const GITHUB_REPO = "[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}";
 
 // GitHub のリポジトリ owner/name と、課題と PR の owner/name#N

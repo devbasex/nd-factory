@@ -56,6 +56,7 @@ import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaas
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
 import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
+import { createUnderstandingHandlers } from "../modules/understandings/index.ts";
 import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
 import { createUserHandlers, type UserModuleConfig, type UserModuleDeps } from "../modules/users/index.ts";
 import { createAuthReaders } from "../modules/users/readers.ts";
@@ -373,7 +374,7 @@ export function createApiHandlers(
     ...createProjectHandlers({ ...projects, isPrivateRepository: secrets.isPrivateRepository, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
     ...createDecisionHandlers({ github: projects.github, visibleProjects: projects.visibleProjects, flags: notices.flags, ...(projects.connections === undefined ? {} : { connections: projects.connections }), ...log }),
     ...createNoticeHandlers({ ...notices, visibleProjects: projects.visibleProjects, webOrigin: deps.config.webOrigin }),
-    ...createSecretHandlers({ visibleProjects: projects.visibleProjects, ...secrets }),
+    ...createSecretHandlers({ visibleProjects: projects.visibleProjects, ...secrets, flags: notices.flags }),
     ...createAllowedDomainHandlers(),
     ...createTeamHandlers({
       clock: deps.clock,
@@ -548,6 +549,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ...createLocalHandlers(localDeps),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks(linkClosing(db), userId, localBrowserId)),
     ...createPluginHandlers({ flags, github }),
+    ...createUnderstandingHandlers(flags),
     ...createSaasHandlers(flags, visibleProjects),
   }, linkClosing);
   return {
