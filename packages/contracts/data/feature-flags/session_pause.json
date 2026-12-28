@@ -2,8 +2,7 @@
   "order": 180,
   "description": "セッションの一時停止（docs/nd-factory/session-pause.md）。一時停止と再開の操作と指示、一覧の一時停止できるかの印",
   "descriptionKey": "feature_flag.session_pause",
-  "defaultValue": false,
-  "offReason": "nd ランタイムとフロントができるまで通して使えない",
+  "defaultValue": true,
   "kind": "release",
   "removeBy": "2027-03-27",
   "issue": "#1847"
