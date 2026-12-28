@@ -7,7 +7,7 @@
 export const RUNTIME_LOG_KINDS = ["connection", "wake", "update", "service", "storage", "session"] as const;
 type RuntimeLogKind = (typeof RUNTIME_LOG_KINDS)[number];
 
-type RuntimeLogLine = {
+export type RuntimeLogLine = {
   readonly kind: RuntimeLogKind;
   // 出す範囲。
   // - all: 全体。セッションにもプロジェクトにも結び付かない行で、だれにでも出す
@@ -172,6 +172,8 @@ export const RUNTIME_LOG_LINES = {
   acceptance_tests_dropped: { kind: "session", scope: "session", shown: ["session_id", "count"] },
   browser_connection_asked: { kind: "session", scope: "session", shown: ["session_id", "result"] },
   feature_usage_read: { kind: "session", scope: "session", shown: ["session_id", "result"] },
+  // nd-diagnose でログか状態を読んだ。command は logs か status。読んだ中身は書かない
+  diagnosis_read: { kind: "session", scope: "session", shown: ["session_id", "command", "kinds", "since", "until"] },
   context_extension_not_given: { kind: "session", scope: "session", shown: ["session_id"] },
   mission_token_not_removed: { kind: "session", scope: "session", shown: ["session_id"] },
   connector_proof_not_removed: { kind: "session", scope: "session", shown: ["session_id"] },

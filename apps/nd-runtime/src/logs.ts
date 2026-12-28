@@ -3,6 +3,7 @@ import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { RuntimeLogFields, RuntimeLogName } from "@nd-factory/contracts/runtime-log";
 import { createLogger, errorNameOf } from "@nd-factory/core/log";
+import { orMissing } from "./state.ts";
 import { LOG_DIR } from "./status.ts";
 
 // nd ランタイムのログ。状態ディレクトリの `logs/` に、日付ごとのファイル（`nd-runtime-<YYYY-MM-DD>.log`）へ 1 行の JSON で足し、
@@ -13,7 +14,7 @@ const KEEP_MS = 7 * 86_400_000;
 const TOTAL_MAX_BYTES = 10 * 1024 * 1024;
 /** 1 つのファイルの上限。超えたら番号の付いた次のファイルへ移る */
 const FILE_MAX_BYTES = 5 * 1024 * 1024;
-const LOG_NAME = /^nd-runtime-\d{4}-\d{2}-\d{2}(?:\.\d+)?\.log$/;
+const LOG_NAME = /^nd-runtime-(\d{4}-\d{2}-\d{2})(?:\.(\d+))?\.log$/;
 
 /** 1 行を書く関数。書ける名前と項目は、行の対応表（packages/contracts/src/runtime-log.ts）が決める。行を足すときは、先に表へ種類・出す範囲・出す項目を書く */
 export type RuntimeLog = <N extends RuntimeLogName>(name: N, fields?: RuntimeLogFields<N>) => void;
@@ -55,6 +56,18 @@ export async function rotateLogs(dir: string, nowMs: number): Promise<void> {
     await rm(file.path, { force: true });
     total -= file.size;
   }
+}
+
+/** 残っているログのファイルを、書いた順（日付と番号の順）に返す */
+export async function logFiles(dir: string): Promise<{ readonly path: string; readonly date: string }[]> {
+  const logs = join(dir, LOG_DIR);
+  const names = await orMissing(readdir(logs), []);
+  return names
+    .flatMap((name) => {
+      const [, date, index] = LOG_NAME.exec(name) ?? [];
+      return date === undefined ? [] : [{ path: join(logs, name), date, index: Number(index ?? 0) }];
+    })
+    .sort((a, b) => (a.date === b.date ? a.index - b.index : a.date < b.date ? -1 : 1));
 }
 
 const dateOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);

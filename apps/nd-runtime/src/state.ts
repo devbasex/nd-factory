@@ -106,6 +106,8 @@ export const runtimeStateSchema = z.looseObject({
   last_sweep_at: z.number().optional(),
   /** `register` で「続けない」を選んだ。`run` は会話ログを送らない */
   send_declined: z.boolean().optional(),
+  /** 最後に受けた、トグル `self_diagnosis` の値。起きてから最初のハートビートが通るまで使う */
+  self_diagnosis: z.boolean().optional().catch(undefined),
 });
 
 export type RuntimeState = z.infer<typeof runtimeStateSchema>;

@@ -332,7 +332,7 @@ export async function statusCommand(dir: string, opts: { json: boolean }, io: Io
 type StatusReport = Awaited<ReturnType<typeof statusReport>>;
 
 /** status が出す中身。登録した後の状態と、run が書いた状態の写しと、一時停止・更新・送った時刻の記録から作る */
-async function statusReport(dir: string, state: RuntimeState & { machine_id: string }) {
+export async function statusReport(dir: string, state: RuntimeState & { machine_id: string }) {
   const running = await lockOwnerAlive(dir);
   // run が動いていなければ写しは古いので、止まった理由のほかは使わない
   const snapshot = await readRuntimeStatus(dir);

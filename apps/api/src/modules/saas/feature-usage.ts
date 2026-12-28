@@ -45,6 +45,8 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   "guide.safety_check": "unmeasured",
   // 選ぶ操作は、ほかの設定の保存と同じ users.update
   "guide.beginner_mode": "recorded",
+  // PC の中だけで済み、API に何も届かない
+  self_diagnosis: "unmeasured",
 };
 
 // 使われ方が少なくて当たり前なので判定しない操作。読む操作（ページを開くと呼ばれ、使ったかを表さない）のほか、

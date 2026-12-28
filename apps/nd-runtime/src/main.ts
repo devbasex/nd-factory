@@ -28,6 +28,7 @@ import { serviceFilePath } from "./own-service.ts";
 import { disableService, enableService, installCommand, removeService, restartCommand, restartServiceCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
 import { ndBrowserCommand } from "./nd-browser.ts";
+import { ndDiagnoseCommand } from "./diagnosis.ts";
 import { ndFeatureUsageCommand } from "./feature-usage.ts";
 import { ndReportIssueCommand } from "./report-issue.ts";
 import { loadSigner } from "./keystore.ts";
@@ -92,6 +93,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   nd-feature-usage [<ファイル>]               セッションのコンテナの中で、機能の使われ方を出し、使われ方の少ない機能の名前をファイルに書く（SaaS オーナーの PC だけ）
   nd-report-issue [--check] --repo <owner/name> --title <タイトル>
                                              セッションのコンテナの中で、標準入力の本文に会話の中身・名前・シークレットが無いことを検査してから起票する（--check は検査だけを行う）
+  nd-diagnose logs|status                    セッションのコンテナの中で、そのセッションを動かしている PC の nd ランタイムのログと状態を読む
   nd-browser connect|status|close            セッションのコンテナの中で、利用者の PC の Chrome への接続を頼む・接続先の URL を出す・切る（接続の許可は本人がブラウザーで行う）
   nd-storage removed|kept <候補> --reason <理由>
                                              コンテナの中で、オーガナイザーがストレージの片付けの依頼に、消したもの・残したものを返す
@@ -373,6 +375,7 @@ const COMMANDS = new Map<string, Command>([
   ["nd-session-message", async (rest, io, deps) => await ndSessionMessageCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   ["nd-feature-usage", async (rest, io, deps) => await ndFeatureUsageCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   ["nd-report-issue", async (rest, io, deps) => await ndReportIssueCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
+  ["nd-diagnose", async (rest, io, deps) => await ndDiagnoseCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   ["nd-browser", async (rest, io, deps) => await ndBrowserCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   ["nd-storage", async (rest, io, deps) => await ndStorageCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   [
