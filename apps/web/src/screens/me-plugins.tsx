@@ -1,15 +1,16 @@
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
+import { PLUGIN_ADD_PATH, PluginAdd, PluginContents } from "./me-plugin-add.tsx";
 import { type Notice, usePluginRemoval } from "./plugin-removal.ts";
 import { type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
 
-// R14 の「プラグイン」（docs/nd-factory/plugins.md の「「プラグイン」のページ」）。アカウントに入れたプラグインと Skill の一覧・有効と無効・削除。
+// R14 の「プラグイン」（docs/nd-factory/plugins.md の「「プラグイン」のページ」）。アカウントに入れたプラグインと Skill の一覧・有効と無効・削除。?add=1 の間は、追加するページを代わりに出す。
 // フィーチャートグル plugins が Off の間は、設定の枠が項目ごと出さない
 
 export type Plugin = ListRow<"plugins.list">;
@@ -61,6 +62,7 @@ export function PluginList({ client, io, onCount }: Props) {
   const enabled = shown?.filter((plugin) => plugin.enabled).length ?? 0;
   useEffect(() => onCount(all === null ? null : { all, enabled }), [all, enabled, onCount]);
 
+  const adding = useSearchParams()[0].get("add") === "1";
   const [find, setFind] = useState("");
   const [kind, setKind] = useState<Kind>("all");
   // 最後に押した行。まとまりを移ると行が作り直されるので、フォーカスを返すのに使う
@@ -86,6 +88,7 @@ export function PluginList({ client, io, onCount }: Props) {
 
   const unread = read.kind === "error" || read.kind === "notFound" || read.kind === "held" || (online && read.kind === "rows" && read.failedAt !== null);
   const found = shown?.filter((plugin) => MATCHES[kind](plugin) && plugin.name.includes(find.trim().toLowerCase())) ?? [];
+  const isEmpty = shown?.length === 0 && kind === "all";
   const group = (on: boolean): ReactNode => {
     const rows = found.filter((plugin) => plugin.enabled === on);
     if (rows.length === 0) return null;
@@ -102,6 +105,7 @@ export function PluginList({ client, io, onCount }: Props) {
     );
   };
 
+  if (adding) return <PluginAdd {...{ client, io, plugins }} />;
   return (
     <section className="nd-plugins" data-part="plugins">
       <p data-part="guide">
@@ -128,7 +132,14 @@ export function PluginList({ client, io, onCount }: Props) {
               </Button>
             ))}
           </div>
-          {found.length > 0 ? null : <p data-part="nothing">{t(shown.length === 0 && kind === "all" ? "screens.plugins.empty" : "screens.plugins.none")}</p>}
+          {found.length > 0 ? null : <p data-part="nothing">{t(isEmpty ? "screens.plugins.empty" : "screens.plugins.none")}</p>}
+          {isEmpty ? (
+            <p>
+              <Link className="nd-button" data-variant="primary" data-part="add-first" to={PLUGIN_ADD_PATH}>
+                {t("screens.plugins.add.title")}
+              </Link>
+            </p>
+          ) : null}
           {group(true)}
           {group(false)}
           {kind === "connectors" ? null : (
@@ -140,6 +151,11 @@ export function PluginList({ client, io, onCount }: Props) {
               <p className="nd-note">{t("screens.plugins.builtIn.ndf")}</p>
             </details>
           )}
+          <p>
+            <Link data-part="add-more" to={PLUGIN_ADD_PATH}>
+              {t("screens.plugins.add.open")}
+            </Link>
+          </p>
         </>
       )}
     </section>
@@ -190,24 +206,10 @@ function PluginItem({ plugin, online, busy, save, touched, onToggle, onRemove }:
               {t("screens.plugins.remove")}
             </Button>
           </div>
-          {looking ? <Contents contents={plugin.contents} /> : null}
+          {!looking ? null : plugin.contents === null ? <p className="nd-note">{t("screens.plugins.noContents")}</p> : <PluginContents contents={plugin.contents} />}
         </div>
       ) : null}
     </li>
-  );
-}
-
-function Contents({ contents }: Pick<Plugin, "contents">) {
-  const { t } = useI18n();
-  if (contents === null) return <p className="nd-note">{t("screens.plugins.noContents")}</p>;
-  return (
-    <ul data-part="contents">
-      {[...new Set(contents.map((c) => c.kind))].map((kind) => (
-        <li key={kind}>
-          <strong>{t(`screens.plugins.contents.${kind}`)}</strong>: {contents.filter((c) => c.kind === kind).map((c) => c.name).join(", ")}
-        </li>
-      ))}
-    </ul>
   );
 }
 

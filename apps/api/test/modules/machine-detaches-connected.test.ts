@@ -78,6 +78,7 @@ async function connected(o: { machine?: Partial<MachineRow>; features?: string }
     detachOffline: () => detach({}),
     report: async (body: object) => (await machine("detach_changes/update", { detach_id: row().detach?.detach_id, ...body })).body["result"],
     list: (changes: readonly object[] = [REPO, FILES], problem: string | null = null) => at.report({ phase: "choosing", changes, problem }),
+    quit: () => call("machine_stops.create", { machine_id: MCH, kind: "quit", force: false, ...key() }),
     back: () => call("machine_starts.create", { machine_id: MCH, generation: MARK.generation, ...key() }),
     view: async (principal = ME) => ((await call("machines.list", {}, principal))["items"] as Record<string, unknown>[])[0]?.["detach"] as { supported: boolean; progress: Record<string, unknown> | null },
     changesRow: () => e.table.row("local", { pk: `MACHINE#${MCH}`, sk: "DETACH_CHANGES" }),
@@ -239,6 +240,16 @@ describe("取りやめる", () => {
     expect(at.row().detach).toBeUndefined();
     expect(at.changesRow()).toBeUndefined();
     expect(await at.report({ detach_id, phase: "saving" })).toBe("refused");
+  });
+
+  it("切り離しを始めると、まだ受けていない「終了する」を取り消し、途中の「終了する」を断る（#3195）", async () => {
+    const at = await connected({ features: `${FEATURES},machine_quit` });
+    expect(await at.quit()).toMatchObject({ ok: true });
+    expect(at.row().stop_wanted).toBeDefined();
+    expect(await at.begin()).toEqual(OK);
+    expect(at.row().stop_wanted).toBeUndefined();
+    expect(await at.quit()).toEqual(refused("state_mismatch"));
+    expect(at.row().stop_wanted).toBeUndefined();
   });
 
   it("PC が残し始めた後は、戻す・始め直す・答え直すを断る", async () => {

@@ -131,7 +131,7 @@ describe("失敗（failures）", () => {
     ]);
   });
 
-  it.each(["MergeCheckUnregisteredError", "MergeCheckPullUnreadableError", "MergeCheckRefusedError"])("承認のチェックを付けられなかった警告は、理由の名前を other にまとめずに返す（%s）", async (error) => {
+  it.each(["MergeCheckUnregisteredError", "MergeCheckPullUnreadableError", "MergeCheckStatus403Error", "MergeCheckToken422Error", "MergeCheckToken422OutsideInstallationError", "MergeCheckToken422PermissionError"])("承認のチェックを付けられなかった警告は、理由の名前を other にまとめずに返す（%s）", async (error) => {
     const w = world({ rows: [row({ [F.level]: "warn", [F.error]: error })] });
     expect((await w.ask({ kind: "failures", ...HOURS_2 }))["rows"]).toMatchObject([{ level: "warn", error }]);
   });

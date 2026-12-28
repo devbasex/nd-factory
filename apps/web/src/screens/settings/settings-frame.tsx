@@ -76,6 +76,8 @@ export function useOpenItem(keepState = false): { open: string | null; show: (id
         const next = new URLSearchParams(before);
         if (id === null) next.delete("item");
         else next.set("item", id);
+        // 項目の中で開いていたページ（プラグインの追加）は、次に開く項目へ持ち越さない
+        next.delete("add");
         return next;
       },
       { replace: true, ...(keepState ? { state } : {}) },

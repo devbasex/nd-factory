@@ -2,8 +2,7 @@
   "order": 170,
   "description": "プラグイン（docs/nd-factory/plugins.md）。アカウントで選んだプラグインと Skill を、セッションの Claude Code に渡すこと",
   "descriptionKey": "feature_flag.plugins",
-  "defaultValue": false,
-  "offReason": "選ぶ操作・nd ランタイムが置く所・「プラグイン」のページがそろうまで通して使えない",
+  "defaultValue": true,
   "kind": "release",
   "removeBy": "2027-03-27",
   "issue": "#2961"

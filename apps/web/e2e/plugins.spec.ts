@@ -46,6 +46,13 @@ const TOOLS = pluginRow(2, {
   added_by_agent: true,
 });
 
+// GitHub のリポジトリ acme/kit にあるもの。Skill 1 つと、フックと MCP サーバーを持つプラグイン 1 つ
+const KIT_SHA = "c".repeat(40);
+const KIT = [
+  { path: "skills/weekly-report", name: "weekly-report", kind: "skill", contents: [{ kind: "skill", name: "weekly-report" }], secret_names: [], mcp_hosts: [], problem: null },
+  { path: "tracker", name: "tracker", kind: "plugin", contents: [{ kind: "skill", name: "triage" }, { kind: "hook", name: "PreToolUse" }, { kind: "mcp_server", name: "tracker-api" }], secret_names: ["TRACKER_TOKEN"], mcp_hosts: ["mcp.example.com"], problem: null },
+];
+
 type Server = { world: LocalWorld; rows: Row[]; failUpdate: boolean };
 
 /** 選択を持つ作り物の API。足すと、本物と同じく有効で、すべてのプロジェクトで使う形になる */
@@ -56,9 +63,10 @@ function serverOf({ rows = [NOTES, TOOLS], on = true, locale = "ja" }: { rows?: 
   server.world.replies = {
     "users.get": { ok: true, item: { ...SELF, locale } },
     "feature_flags.get": { ok: true, item: { flags: [{ name: "plugins", on }] } },
+    "plugin_catalog.get": ({ repository }: Row) => (repository === "acme/kit" ? { ok: true, item: { repository, commit_sha: KIT_SHA, plugins: KIT, omitted: 0 } } : { ok: false, status: 404, reason: "not_found" }),
     "plugins.list": () => listOf(server.rows),
     "plugins.create": ({ idempotency_key: _key, ...place }: Row) => {
-      const known = [NOTES, TOOLS].find((row) => row["repository"] === place["repository"] && row["path"] === place["path"])!;
+      const known = [NOTES, TOOLS, ...KIT.map((row): Row => ({ repository: "acme/kit", ...row }))].find((row) => row["repository"] === place["repository"] && row["path"] === place["path"])!;
       if (server.rows.some((row) => row["name"] === known["name"])) return { ok: false, status: 409, reason: "name_taken" };
       const row = pluginRow(50 + server.world.calls.length, { name: known["name"], kind: known["kind"], contents: known["contents"], ...place });
       server.rows = [...server.rows, row];
@@ -240,18 +248,116 @@ test("行に名前・種類・提供元と「AI が追加」、上に違いと�
   await noWayAhead(page);
 });
 
-/** 追加のページへの道・更新・「使うプロジェクト」が無い */
+/** まだ無い機能（検索・更新・「使うプロジェクト」）への道が無い */
 async function noWayAhead(page: Page): Promise<void> {
-  await expect(area(page).locator('a:not([href="/me?item=secrets"])')).toHaveCount(0);
+  await expect(area(page).locator('a:not([href="/me?item=secrets"], [href="/me?item=plugins&add=1"])')).toHaveCount(0);
   await expect(area(page).getByRole("button", { name: /追加|更新|検索/ })).toHaveCount(0);
   await expect(area(page)).not.toContainText(/使うプロジェクト|新しいバージョン|検索して追加/);
 }
 
-test("何も入れていなければ、何ができるかの 1 文を出し、追加への道は出さない", async ({ page }) => {
+test("何も入れていなければ、何ができるかの 1 文を出す", async ({ page }) => {
   await open(page, { rows: [] });
   await expect(area(page).locator('[data-part="nothing"]')).toHaveText("まだ何も追加していません。プラグインや Skill を 1 回追加すれば、どの PC のどのセッションでも使えます。");
   await noWayAhead(page);
 });
+
+const adding = (page: Page) => page.locator('main [data-part="plugin-add"]');
+const offer = (page: Page, path: string) => adding(page).locator(`[data-folder="${path}"]`);
+
+const ADD_WORDS = {
+  ja: { repository: "GitHub のリポジトリ", read: "中身を読む", look: (name: string) => `${name} の中身を見る`, add: (name: string) => `${name} を追加`, already: "追加済み", undo: "元に戻す", unasked: ["AI の許可を通らずに動き", "シークレットも読めます"], claudeOnly: "Codex と Kiro には届きません", missing: "リポジトリが見つからないか、読めません", taken: "同じ名前のものを追加済みです" },
+  en: { repository: "GitHub repository", read: "Read contents", look: (name: string) => `View contents of ${name}`, add: (name: string) => `Add ${name}`, already: "Added", undo: "Undo", unasked: ["without the AI asking for permission", "read the secrets"], claudeOnly: "does not reach Codex or Kiro", missing: "The repository was not found", taken: "already added one with this name" },
+} as const;
+
+for (const locale of ["ja", "en"] as const) {
+  for (const width of [1280, 390]) {
+    for (const colorScheme of ["light", "dark"] as const) {
+      test(`GitHub のリポジトリを指すと、中身と届く範囲を見てから追加できる（${locale}・${width} px・${colorScheme}）`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 });
+        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+        const words = ADD_WORDS[locale];
+        const server = await open(page, { locale, rows: [] });
+        const sound = async (scene: string) => {
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), scene).toBe(true);
+          expect(await smallTargets(page), scene).toEqual([]);
+          expect((await new AxeBuilder({ page }).include('main [data-part="plugins"], main [data-part="plugin-add"]').analyze()).violations.map((v) => v.id), scene).toEqual([]);
+        };
+        await expect(area(page).locator('[data-part="add-first"]')).toBeVisible();
+        await sound("まだ何も無い");
+        await area(page).locator('[data-part="add-first"]').click();
+        await expect(page).toHaveURL(/\/me\?item=plugins&add=1$/);
+
+        // 公式の一覧と検索の欄は、まだ出さない
+        await expect(adding(page).getByRole("searchbox")).toHaveCount(0);
+        await expect(adding(page)).not.toContainText(/公式|Anthropic|official|検索|search/i);
+        await sound("追加のページ");
+
+        const repository = adding(page).getByRole("textbox", { name: words.repository });
+        const read = adding(page).getByRole("button", { name: words.read, exact: true });
+        await repository.fill("acme/none");
+        await read.click();
+        await expect(adding(page).getByRole("alert")).toContainText(words.missing);
+        await sound("読めないリポジトリ");
+        await repository.fill("https://github.com/acme/kit");
+        await read.click();
+        await expect(adding(page).getByRole("alert")).toHaveCount(0);
+
+        const skill = offer(page, "skills/weekly-report");
+        const plugin = offer(page, "tracker");
+        await skill.getByRole("button", { name: words.look("weekly-report") }).click();
+        await expect(skill.locator('[data-part="claude-only"]')).toContainText(words.claudeOnly);
+        await expect(skill.locator('[data-part="unasked"]')).toHaveCount(0);
+        await plugin.getByRole("button", { name: words.look("tracker") }).click();
+        for (const text of words.unasked) await expect(plugin.locator('[data-part="unasked"]')).toContainText(text);
+        await expect(plugin.locator('[data-part="claude-only"]')).toContainText(words.claudeOnly);
+        for (const text of ["triage", "PreToolUse", "tracker-api", "mcp.example.com", "TRACKER_TOKEN", KIT_SHA.slice(0, 7)]) await expect(plugin.locator('[data-part="look"]')).toContainText(text);
+        await sound("中身を見た");
+        expect(sent(server, "plugins.create")).toEqual([]);
+
+        // 見せたのと同じ SHA で足す。確認は挟まない
+        await skill.getByRole("button", { name: words.add("weekly-report") }).click();
+        await expect(skill).toContainText(words.already);
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        await expect(skill.getByRole("button", { name: words.undo })).toBeFocused();
+        expect(sent(server, "plugins.create")).toEqual([{ repository: "acme/kit", path: "skills/weekly-report", commit_sha: KIT_SHA, idempotency_key: expect.any(String) }]);
+        await sound("追加した直後");
+        await skill.getByRole("button", { name: words.undo }).click();
+        await expect(skill.getByRole("button", { name: words.add("weekly-report") })).toBeFocused();
+        expect(server.rows).toEqual([]);
+
+        // 別の所から同じ名前のものが入っていれば、断られた理由を行に出す
+        server.rows = [pluginRow(9, { name: "tracker", repository: "acme/other" })];
+        await plugin.getByRole("button", { name: words.add("tracker") }).click();
+        await expect(plugin.getByRole("alert")).toContainText(words.taken);
+        await sound("断られた");
+        server.rows = [];
+        await plugin.getByRole("button", { name: words.add("tracker") }).click();
+        await expect(plugin).toContainText(words.already);
+
+        await adding(page).getByRole("link").first().click();
+        await expect(page).toHaveURL(/\/me\?item=plugins$/);
+        await expect(group(page, true).locator('[data-plugin="tracker"]')).toBeVisible();
+      });
+    }
+  }
+}
+
+for (const width of [1280, 390]) {
+  test(`入っているものがあれば、いちばん下から追加のページを開け、ほかの項目へ持ち越さない（${width} px）`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await open(page);
+    await expect(row(page, "release-notes")).toBeVisible();
+    await expect(area(page).locator('[data-part="add-first"]')).toHaveCount(0);
+    const more = area(page).locator('[data-part="add-more"]');
+    expect(await more.evaluate((link) => link.closest('[data-part="plugins"]')!.lastElementChild!.contains(link))).toBe(true);
+    await more.click();
+    await expect(page).toHaveURL(/\/me\?item=plugins&add=1$/);
+    await expect(adding(page)).toBeVisible();
+
+    await page.locator('[data-item="secrets"] .nd-settings-head').first().click();
+    await expect(page).toHaveURL(/\/me\?item=secrets$/);
+  });
+}
 
 test("検索・コマンドと、設定の探す欄から開ける", async ({ page }) => {
   await open(page, { path: urlOf() });

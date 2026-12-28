@@ -30,7 +30,8 @@
         "stopping": "休ませるか終了するために止めています",
         "rested": "休止中（{{at}} から）",
         "quit": "終了しました（{{at}}）。PC で `node nd-runtime.mjs start` を実行すると戻ります",
-        "returning": "戻しています"
+        "returning": "戻しています",
+        "askedQuit": "終了する指示を送りました。PC が受け取ると止め始めます"
       }
     },
     "runtimeUpdate": {
@@ -94,7 +95,9 @@
         "quitting": "終了するために止めています",
         "rested": "休止中（{{at}} から）",
         "quit": "終了しました（{{at}}）",
-        "returning": "戻しています"
+        "returning": "戻しています",
+        "askedQuit": "終了する指示を送りました",
+        "quitUnfinished": "終了できていません"
       },
       "waitsConnection": "PC に接続すると始めます",
       "rest": "このPC を休ませる",
@@ -133,7 +136,11 @@
       "backNone": "止める前に動いていたセッションはありません。「戻す」を押すと、新しいセッションを始められます",
       "backCommand": "PC で `node nd-runtime.mjs start` を実行しても戻せます",
       "quitHelp": "常駐サービスも止まっているので、ここからは戻せません。PC のターミナルで次のコマンドを実行してください",
-      "quitNote": "PC を再起動しても、自動では始まりません"
+      "quitNote": "PC を再起動しても、自動では始まりません",
+      "quit": "nd-factory を終了する",
+      "quitAgain": "もう一度終了する",
+      "quitBefore": "全セッションを止め、常駐サービスも止めます。PC を再起動しても始まりません。終了した後は、ここから戻せません。戻すには、PC のターミナルで `{{command}}` を実行します",
+      "quitUnsupported": "PC の nd ランタイムを更新すると、ここから nd-factory を終了できます"
     },
     "detach": {
       "button": "このPC を切り離す",

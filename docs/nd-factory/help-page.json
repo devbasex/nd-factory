@@ -2,8 +2,8 @@
   "version": 1,
   "source": {
     "repository": "devbasex/ai-plugins",
-    "commit": "3053a50e5748fabcebfd0104378f24bd2f518b11",
-    "tag": "ndf--v12.20.9"
+    "commit": "fca82bd7fec15ef7e6ed80a44c331675e18abc02",
+    "tag": "ndf--v12.20.10"
   },
   "sections": [
     {
@@ -325,6 +325,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/plugins.md",
+      "id": "plugins",
+      "audience": "user",
+      "en": {
+        "title": "Add, turn off, or delete plugins",
+        "summary": "Add plugins from GitHub to extend what the AI can do, and turn off or delete the ones you do not use"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/secret-entry.md",
       "id": "secret-entry",
       "audience": "user",
@@ -365,8 +374,8 @@
       "id": "pc-stop",
       "audience": "user",
       "en": {
-        "title": "Rest your PC and bring it back",
-        "summary": "Stop all work on your PC, then continue from where you left off"
+        "title": "Rest your PC, quit nd-factory, and bring it back",
+        "summary": "Stop all work on your PC or quit nd-factory, then continue from where you left off"
       }
     },
     {
@@ -707,10 +716,6 @@
     },
     {
       "path": "docs/nd-factory/manual/local-environment.md",
-      "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
-    },
-    {
-      "path": "docs/nd-factory/manual/plugins.md",
       "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
     },
     {

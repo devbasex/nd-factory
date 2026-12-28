@@ -36,9 +36,12 @@ type Unreadable = "unreadable";
 export class GithubContentsError extends Error {
   override name = "GithubContentsError";
   readonly cause: "rate" | "access";
-  constructor(cause: "rate" | "access") {
+  // GitHub が断った応答の状態コード。応答の状態でなく中身から決めたときは無い
+  readonly status: number | undefined;
+  constructor(cause: "rate" | "access", status?: number) {
     super(`GitHub のリポジトリの中身を読めない（${cause}）`);
     this.cause = cause;
+    this.status = status;
   }
 }
 
@@ -58,6 +61,11 @@ const CONTENTS_PERMISSIONS: Readonly<Record<ContentsScope, object>> = { contents
 export const MERGE_CHECK_CONTEXT = "nd-factory/approval";
 // コミットに付けるチェックの状態と、GitHub に出す 1 行の説明（GitHub の上限は 140 字）
 export type CommitStatus = { readonly state: "success" | "pending"; readonly description: string };
+
+// GitHub がチェックを断った呼び出し（token はリポジトリ 1 つに絞った導入の token の発行、status はチェックの書き込み）と、その状態コード
+export type CommitStatusRefusal = { readonly call: "token" | "status"; readonly status: number };
+// リポジトリを含む、この App の導入。can_write_statuses は、その導入に Commit statuses の書き込みが承認されているか
+export type RepositoryInstallation = { readonly installation_id: number; readonly can_write_statuses: boolean };
 
 export type GithubApp = {
   readonly clientId: string;
@@ -79,8 +87,10 @@ export type GithubApp = {
   // Pull Request のタイトル。1 回の問い合わせで読み、無い番号は入らない
   pullTitles(installationId: number, repository: string, numbers: readonly number[]): Promise<ReadonlyMap<number, string> | Unreadable>;
   // コミットに承認のチェック（MERGE_CHECK_CONTEXT）を付ける。token は、そのリポジトリの Commit statuses の書き込みだけに絞る。
-  // App に権限が無い・導入の範囲に無いリポジトリは "refused"
-  commitStatus(installationId: number, repository: string, sha: string, status: CommitStatus): Promise<"set" | "refused">;
+  // App に権限が無い・導入の範囲に無いリポジトリなどで GitHub が断れば、断られた呼び出しと状態コード
+  commitStatus(installationId: number, repository: string, sha: string, status: CommitStatus): Promise<"set" | CommitStatusRefusal>;
+  // リポジトリを含む導入。App がどの導入でもこのリポジトリを含まなければ null
+  installationOfRepository(repository: string): Promise<RepositoryInstallation | null>;
   // リポジトリの中身の読み手。呼ぶたびに、App が今そのリポジトリを読めるかを token の発行で確かめる（発行した token は控える）
   contents(installationId: number, repository: string, scope: ContentsScope): Promise<GithubContents>;
   // 公開のリポジトリの読み手。公開と確かめられなければ、無いリポジトリと同じ GithubContentsError（access）を投げる。
@@ -242,7 +252,7 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
     if (status === 429 || (status === 403 && (headers["x-ratelimit-remaining"] === "0" || headers["retry-after"] !== undefined))) throw new GithubContentsError("rate");
     if (status === 401 || status === 403 || status === 404 || status === 422) {
       refused();
-      throw new GithubContentsError("access");
+      throw new GithubContentsError("access", status);
     }
     return okBody(result);
   }
@@ -309,15 +319,26 @@ export function createGithubApp(config: GithubAppConfig, secretOf: (secretId: st
     async commitStatus(installationId, repository, sha, { state, description }) {
       const key = `${installationId}/${repository}/statuses`;
       const forget = () => void contentsTokens.delete(key);
+      let calling: CommitStatusRefusal["call"] = "token";
       try {
         const token = await contentsToken(key, installationId, repository, { statuses: "write" });
+        calling = "status";
         // 同じ先頭に同じ名前で付け直すと、GitHub は最後の状態を使うので、繰り返しても困らない
         contentsBody(await call("post", `/repos/${repository}/statuses/${sha}`, token, { state, context: MERGE_CHECK_CONTEXT, description }), forget);
         return "set";
       } catch (error) {
-        if (error instanceof GithubContentsError && error.cause === "access") return "refused";
+        if (error instanceof GithubContentsError && error.cause === "access" && error.status !== undefined) return { call: calling, status: error.status };
         throw error;
       }
+    },
+
+    async installationOfRepository(repository) {
+      const jwt = appJwt(config.appId, await secretOf(config.privateKeyId), deps.clock.epochMs());
+      const found = await call("get", `/repos/${repository}/installation`, jwt, undefined, "http-github-read");
+      if (found.status === 404) return null;
+      const { id, permissions } = okBody(found);
+      if (!isGithubId(id)) throw new Error("GitHub の導入の形が違う");
+      return { installation_id: id, can_write_statuses: fieldsOf(permissions)["statuses"] === "write" };
     },
 
     async exchangeCode(code) {
