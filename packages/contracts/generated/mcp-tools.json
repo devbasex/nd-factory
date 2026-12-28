@@ -12284,6 +12284,22 @@
 "answerable": {
 "type": "boolean"
 },
+"issuer": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"worker",
+"referee",
+"organizer",
+"butler"
+]
+},
+{
+"type": "null"
+}
+]
+},
 "triaged_by": {
 "anyOf": [
 {
@@ -12622,6 +12638,23 @@
 
 "answerable": {
 "type": "boolean"
+},
+
+"issuer": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"worker",
+"referee",
+"organizer",
+"butler"
+]
+},
+{
+"type": "null"
+}
+]
 },
 
 "tracker": {
@@ -15435,6 +15468,21 @@
 "additionalProperties": false
 },
 
+{
+"type": "null"
+}
+]
+},
+
+"relay_by": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"butler",
+"organizer"
+]
+},
 {
 "type": "null"
 }
