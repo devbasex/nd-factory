@@ -10,7 +10,7 @@ import { Button } from "../ui/button.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { handleAuthReply } from "./shared/reply-verdict.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
 // プラグインを追加するページ（/me?item=plugins&add=1。docs/nd-factory/plugins.md の「検索して追加するページ」と「追加の前に見せるもの」）。
 // GitHub のリポジトリを読んで中身と届く範囲を見せ、見せたのと同じ SHA で足す
@@ -161,6 +161,7 @@ function Found({ client, io, plugins, catalog }: Props & { catalog: Catalog }) {
         })}
       </ul>
       {catalog.omitted === 0 ? null : <p data-part="omitted">{t("screens.plugins.add.omitted", { count: catalog.omitted })}</p>}
+      <AskDialog action={action} />
     </section>
   );
 }

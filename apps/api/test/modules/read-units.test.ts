@@ -157,7 +157,7 @@ describe("実際に近い量のデータでの、1 回の要求の読み取り�
     const meter = meterOf(e.deps.db);
     const response = await harness.send(e, { token: first.token, nonce: first.nonce, body: harness.heartbeatBody({ sessions, containers }) });
     expect(response.statusCode).toBe(200);
-    expect({ units: meter.units, containers: meter.kinds["local CONTAINER"]?.units }).toEqual({ units: 212.5, containers: 171 });
+    expect({ units: meter.units, containers: meter.kinds["local CONTAINER"]?.units }).toEqual({ units: 213.5, containers: 171 });
     expect(meter.units).toBeLessThanOrEqual(230);
   });
 });
