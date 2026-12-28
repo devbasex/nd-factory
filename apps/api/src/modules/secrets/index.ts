@@ -6,6 +6,7 @@ import { givenSecretCodec, givenSecretKey, type SecretTransferProblem, type Secr
 import type { SecretEntryChange } from "@nd-factory/contracts/rows/local/setting-proposals";
 import {
   secretCodec,
+  secretWriterOf,
   secretDeletedCodec,
   secretEnvelopeValueCodec,
   secretKey,
@@ -29,6 +30,7 @@ import { createProjectsOfTeams, load, loadAll, loadProject, type Loaded, ownedPr
 import { cloudDeliveries } from "../local/session-clouds.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
+import { groupOfNewSession } from "./account-groups.ts";
 import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, winningSecrets } from "./delivery.ts";
 import type { SealedSecret, SecretEncryptor } from "./encrypt.ts";
 import { descriptionRefusal, nameRefusal, valueRefusal } from "@nd-factory/contracts/secret-rules";
@@ -254,7 +256,7 @@ const updateSecret =
       updated_by: personOf(ctx),
       updated_at: now,
     };
-    const writes = [replaceRead({ table: "secrets", codec: secretCodec, read, next, onConflict: "version_mismatch" }), ...place.guards];
+    const writes = [replaceRead({ table: "secrets", codec: secretWriterOf(next), read, next, onConflict: "version_mismatch" }), ...place.guards];
     if (sent?.secret !== undefined) {
       const ref = { holder_id: place.holderId, secret_id: item.secret_id };
       const sealed = await deps.encrypt(sent.secret, ref);
@@ -304,7 +306,7 @@ const sessionSecretsHandler =
     if (place?.teamId === undefined) return NOT_FOUND;
     const repository = (await repositoriesOf(ctx.db, item.project_id)).find((r) => r.row.github_repo.toLowerCase() === item.repository.toLowerCase());
     if (repository === undefined) return NOT_FOUND;
-    const owner = { userId: isSelf(ctx.principal) ? ctx.principal.userId : null, projectId: item.project_id, teamId: place.teamId };
+    const owner = { userId: isSelf(ctx.principal) ? ctx.principal.userId : null, projectId: item.project_id, teamId: place.teamId, accountGroup: isSelf(ctx.principal) ? await groupOfNewSession(ctx.db, ctx.principal.userId) : undefined };
     const secrets = winningSecrets(await readSessionSecrets(ctx.db, owner));
     const delivery = await deliveryOf(secrets, () => deps.isPrivateRepository(repository.row));
     const items = secrets.map((secret) => ({ secret_id: secret.row.secret_id, holder: secret.holder, name: secret.row.name, kind: secret.row.kind, delivery: delivery(secret), has_value: secret.row.has_value }));

@@ -17,7 +17,8 @@ import { z } from "zod";
 // cnn はコネクタの接続、cap はチームが登録したコネクタのアプリ、cnf はコネクタの書き込みの確認の ID（docs/nd-factory/connectors.md の「保管と更新」）
 // trm は、ターミナルパネルのターミナル 1 つの ID（docs/nd-factory/terminal-panel.md の「API の操作」）
 // plg は、アカウントに入れたプラグインか Skill 1 つの選択の ID（docs/nd-factory/plugins.md の「保存するもの」）
-export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn", "stf", "spl", "lbr", "bcn", "sck", "cnn", "cap", "cnf", "trm", "plg"] as const;
+// acg は、2 つ目から後のアカウントグループの ID（docs/nd-factory/work-teams.md の「保存する形と操作」）
+export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn", "stf", "spl", "lbr", "bcn", "sck", "cnn", "cap", "cnf", "trm", "plg", "acg"] as const;
 
 export type IdKind = (typeof ID_KINDS)[number];
 

@@ -3,6 +3,7 @@ import { cloudName } from "../../cloud-federation.ts";
 import { idOf } from "../../ids.ts";
 import { rowCodec } from "../../row-codec.ts";
 import { githubLogin, utcDateTime } from "../../values.ts";
+import { groupedRowCodecs, sessionAccountGroup } from "../account-groups.ts";
 import { expireAt, overwriteRow, type RowKey } from "../common.ts";
 import { secretName } from "../secrets.ts";
 import { consultation, consultationHandover, consultationPush } from "./consultations.ts";
@@ -85,7 +86,7 @@ export type RepositoryFacts = z.infer<typeof repositoryFacts>;
 // 1 つのセッションに選んで渡せるシークレットの数。アカウントの全部を渡すミッションのセッションでは、1 回に届ける数
 export const SESSION_SECRETS_MAX = 64;
 
-export const sessionContainerRow = overwriteRow(1, {
+const sessionContainerColumns = {
   machine_id: idOf("mch"),
   session_id: idOf("ses"),
   project_id: idOf("prj"),
@@ -192,7 +193,10 @@ export const sessionContainerRow = overwriteRow(1, {
   confirmed: unsavedWork.nullable(),
   created_at: utcDateTime,
   updated_at: utcDateTime,
-});
+};
+// 版 2 は、始めるときに決めたアカウントグループを持てる。始めた後に変える操作は無い
+const sessionContainerRowV1 = overwriteRow(1, sessionContainerColumns);
+export const sessionContainerRow = overwriteRow(2, { ...sessionContainerColumns, account_group: sessionAccountGroup.optional() });
 export type SessionContainerRow = z.infer<typeof sessionContainerRow>;
 export const sessionContainerKey = (row: Pick<SessionContainerRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `CONTAINER#${row.session_id}` });
 
@@ -208,5 +212,5 @@ export const givenSecretRow = overwriteRow(1, {
 });
 export type GivenSecretRow = z.infer<typeof givenSecretRow>;
 export const givenSecretKey = (row: Pick<GivenSecretRow, "team_id" | "user_id" | "secret_id">): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: `GIVEN#${row.user_id}#${row.secret_id}` });
-export const sessionContainerCodec = rowCodec({ latest: { version: 1, schema: sessionContainerRow }, writeVersion: 1, keyOf: sessionContainerKey });
+export const { codec: sessionContainerCodec, writerOf: sessionContainerWriterOf } = groupedRowCodecs({ v1: sessionContainerRowV1, v2: sessionContainerRow, keyOf: sessionContainerKey });
 export const givenSecretCodec = rowCodec({ latest: { version: 1, schema: givenSecretRow }, writeVersion: 1, keyOf: givenSecretKey });

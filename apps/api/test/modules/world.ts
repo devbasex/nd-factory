@@ -1,7 +1,7 @@
 import type { ApprovalAnswerResult, ApprovalRequest, ApprovalTriage, WaitingPlace } from "@nd-factory/contracts/machine-endpoint";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { machineCodec, type MachineRow, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { machineCodec, type MachineRow, type SessionContainerRow, sessionContainerWriterOf } from "@nd-factory/contracts/rows/local";
 import { localEnvCodec, type LocalEnvRow } from "@nd-factory/contracts/rows/local/local-envs";
 import { projectCodec, type ProjectRow, repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { seatCodec, teamCodec } from "@nd-factory/contracts/rows/teams";
@@ -180,7 +180,7 @@ export function world(options: { images?: ImageStore; plan?: string; issues?: Fa
 
   // 動いているセッションのコンテナ
   const session = (over: Partial<SessionContainerRow> = {}) =>
-    table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, session_id: SES, project_id: PRJ, team_id: TEAM, repository: "acme/Web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: AT, updated_at: AT, ...over }));
+    table.seed("local", writeRow(sessionContainerWriterOf(over), { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, session_id: SES, project_id: PRJ, team_id: TEAM, repository: "acme/Web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: AT, updated_at: AT, ...over }));
 
   // マシン側の部品は、マシンの API の関数に許した表だけに触れる
   const machineDb = grantedDb(db);

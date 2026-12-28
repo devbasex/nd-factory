@@ -11,7 +11,7 @@ import { CONNECTOR_FN_GRANTS } from "../../../packages/contracts/test/fixtures/m
 import { grantedDb } from "../../../packages/core/test/fakes/granted-db.ts";
 import { createConnectorCipher } from "../src/modules/connectors/cipher.ts";
 import { FLAG_CACHE_MS, featureFlagsOf } from "../src/modules/saas/flags.ts";
-import { AT, base, CNN, fakeKms, fakeNotion, MCP_URL, nextTurn, setup, STORED, textsOf } from "./modules/connector-harness.ts";
+import { AT, base, CNN, GROUP_A, GROUP_B, fakeKms, fakeNotion, MCP_URL, nextTurn, setup, STORED, textsOf } from "./modules/connector-harness.ts";
 import { OWNER, PRJ, SES } from "./modules/world.ts";
 
 // コネクタの中継の起点を通した結合テスト（docs/nd-factory/connectors.md の「コネクタの中継」「コネクタの証明」）。証明の発行・表・トグル・
@@ -214,6 +214,44 @@ describe("次の呼び出しから効く取り消し", () => {
     const result = await w.search(client);
     expect([result.isError, textsOf(result).includes(expected)]).toEqual([true, true]);
     expect(w.upstream.requests).toHaveLength(sent);
+  });
+});
+
+describe("アカウントグループ（#3252）", () => {
+  const OTHER = "cnn_01890a5d-ac96-774b-bcce-000000000063";
+
+  it("B だけにつないだ人が A のセッションから呼ぶと、つなぐ場所だけを返し、相手へ要求が届かない", async () => {
+    const w = await world({ connection: { account_group: GROUP_B } });
+    w.groups(GROUP_A, GROUP_B);
+    w.setSession({ account_group: GROUP_A });
+    const result = await w.search(await w.session((await w.issue()).proof));
+    expect([result.isError, textsOf(result).includes(SETTINGS_URL)]).toEqual([true, true]);
+    expect(w.upstream.requests).toEqual([]);
+    expect(w.seen.join()).not.toContain(GROUP_B);
+  });
+
+  it("両方につなぐと、A のセッションでは A の token だけが付く。B へ移した後の呼び出しは送らない", async () => {
+    const w = await world({ connection: { account_group: GROUP_A } });
+    w.groups(GROUP_A, GROUP_B);
+    // B の接続には、読める token の行を置かない。選ばれれば呼び出しが失敗する
+    w.connect({ connection_id: OTHER, account_group: GROUP_B });
+    w.setSession({ account_group: GROUP_A });
+    const client = await w.session((await w.issue()).proof);
+    expect((await w.search(client)).isError).toBe(false);
+    expect(new Set(w.upstream.requests.map(({ authorization }) => authorization))).toEqual(new Set([`Bearer ${TOKENS.access_token}`]));
+    const sent = w.upstream.requests.length;
+    w.connect({ account_group: GROUP_B });
+    expect((await w.search(client)).isError).toBe(true);
+    expect(w.upstream.requests).toHaveLength(sent);
+  });
+
+  it("token の更新を断られて接続の行を書き直しても、アカウントグループは変わらない", async () => {
+    const w = await world({ connection: { account_group: GROUP_A }, expiresInMs: 60_000 });
+    w.groups(GROUP_A);
+    w.setSession({ account_group: GROUP_A });
+    w.upstream.refresh = "other";
+    await w.search(await w.session((await w.issue()).proof));
+    expect(w.stored()).toMatchObject({ schema_version: 2, state: "reauth_required", account_group: GROUP_A });
   });
 });
 

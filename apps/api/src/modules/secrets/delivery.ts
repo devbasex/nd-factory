@@ -1,16 +1,18 @@
 import { secretCodec, secretKey, type SecretRow } from "@nd-factory/contracts/rows/secrets";
+import type { SessionAccountGroup } from "@nd-factory/contracts/rows/account-groups";
 import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import type { Db } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
 import type { GithubApp } from "../projects/github-app.ts";
 import { loadAll } from "../projects/rows.ts";
+import { usableInGroup } from "./account-groups.ts";
 
 // 1 つのセッションに渡せるシークレットの決め方（docs/nd-factory/detail/secrets.md の「渡し方の決まり」）。値は読まない
 
 type Holder = "user" | "project" | "team";
 export type SessionSecret = { readonly holder: Holder; readonly row: SecretRow };
-// 渡す相手。userId は席を照らし終えた人（利用者の置き場を含めないなら null）、teamId は今の割り当てのチーム
-export type SessionOwner = { readonly userId: string | null; readonly projectId: string; readonly teamId: string };
+// 渡す相手。userId は席を照らし終えた人（利用者の置き場を含めないなら null）、teamId は今の割り当てのチーム、accountGroup はセッションの行のアカウントグループ
+export type SessionOwner = { readonly userId: string | null; readonly projectId: string; readonly teamId: string; readonly accountGroup: SessionAccountGroup | undefined };
 
 // リポジトリが非公開と確かめられたときだけ真。分からなければ公開とみなす
 export type PrivateRepositoryCheck = (repository: RepositoryRow) => Promise<boolean>;
@@ -31,12 +33,22 @@ export function createPrivateRepositoryCheck(github: GithubApp | null, log: Logg
 /** 置き場 1 つのシークレットの行。値は読まない */
 export const secretRowsOf = async (db: Db, holderId: string): Promise<SecretRow[]> => (await loadAll(db, secretCodec, secretKey({ holder_id: holderId, secret_id: "" }).pk, "SECRET#", "secrets")).map((r) => r.row);
 
-/** ミッションのセッションに渡す、本人のアカウントの値のある行のすべて（ID の順）。渡し方と渡すプロジェクトは見ない（docs/nd-factory/mission-freedom.md の「アカウントのシークレットをすべて渡す」） */
-export const accountSecretRows = async (db: Db, userId: string): Promise<SecretRow[]> => (await secretRowsOf(db, userId)).filter((row) => row.has_value).sort((a, b) => (a.secret_id < b.secret_id ? -1 : 1));
+/** 本人の置き場のうち、セッションのアカウントグループで使える行。同じグループのものを「どのグループでも使う」ものより先に並べる */
+export async function ownSecretRows(db: Db, userId: string, accountGroup: SessionAccountGroup | undefined): Promise<SecretRow[]> {
+  const [usable, rows] = await Promise.all([usableInGroup(db, userId, accountGroup), secretRowsOf(db, userId)]);
+  const { own, shared } = usable(rows);
+  return [...own, ...shared];
+}
 
-/** このセッションに渡してよい行を、優先する置き場（利用者・プロジェクト・チーム）の順に返す。選んでいないプロジェクトの行と、前のチームが登録した行は含めない */
-export async function readSessionSecrets(db: Db, { userId, projectId, teamId }: SessionOwner): Promise<SessionSecret[]> {
-  const [user, project, team] = await Promise.all([userId === null ? [] : secretRowsOf(db, userId), secretRowsOf(db, projectId), secretRowsOf(db, teamId)]);
+/** ミッションのセッションに渡す、本人のアカウントの値のある行のうち、そのアカウントグループで使えるもののすべて（ID の順）。同じ名前は 1 つだけにする。渡し方と渡すプロジェクトは見ない（docs/nd-factory/mission-freedom.md の「アカウントのシークレットをすべて渡す」） */
+export const accountSecretRows = async (db: Db, userId: string, accountGroup: SessionAccountGroup | undefined): Promise<SecretRow[]> =>
+  winningSecrets((await ownSecretRows(db, userId, accountGroup)).map((row) => ({ holder: "user", row })))
+    .flatMap(({ row }) => (row.has_value ? [row] : []))
+    .sort((a, b) => (a.secret_id < b.secret_id ? -1 : 1));
+
+/** このセッションに渡してよい行を、優先する置き場（利用者・プロジェクト・チーム）の順に返す。選んでいないプロジェクトの行・別のアカウントグループの行・前のチームが登録した行は含めない */
+export async function readSessionSecrets(db: Db, { userId, projectId, teamId, accountGroup }: SessionOwner): Promise<SessionSecret[]> {
+  const [user, project, team] = await Promise.all([userId === null ? [] : ownSecretRows(db, userId, accountGroup), secretRowsOf(db, projectId), secretRowsOf(db, teamId)]);
   const selected = (row: SecretRow) => row.project_ids?.includes(projectId) === true;
   return [
     ...user.filter(selected).map((row) => ({ holder: "user" as const, row })),
