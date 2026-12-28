@@ -70,6 +70,17 @@ it("目次と、両方のリポジトリの本文と画像を組み立てたフ�
   expect(built()).toContain("# NDF の本文");
 });
 
+it("本文は文書ごとの塊に分け、目次の塊には入れない", async () => {
+  await buildFront();
+  const texts = ["# nd-factory の本文", "# NDF の本文", "ndf--v1.2.3"];
+  const held = readdirSync(join(root, OUT, "assets"))
+    .filter((name) => name.endsWith(".js"))
+    .map((name) => readFileSync(join(root, OUT, "assets", name), "utf8"))
+    .map((code) => texts.filter((text) => code.includes(text)))
+    .filter((found) => found.length > 0);
+  expect(held.sort()).toEqual(texts.map((text) => [text]).sort());
+});
+
 // plain.js は virtual:nd-help を読まない。ヘルプのパネルを作る前のフロントと、読み忘れた組み立ても失敗させる
 it("ai-plugins を取れなければ失敗し、何も出さない", async () => {
   await expect(buildFront("plain.js", join(dir, "none"))).rejects.toThrow("文書を取れない");

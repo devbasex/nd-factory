@@ -7,9 +7,11 @@ import { dirname, join } from "node:path";
 import type { Plugin } from "vite";
 import { isAbsolute, relativeTarget } from "../src/screens/documents/repo-path.ts";
 
-// ヘルプの目次と本文と画像を virtual:nd-help としてフロントに渡す（docs/nd-factory/help.md の「文書の出し方」）
+// ヘルプの目次と本文と画像を virtual:nd-help としてフロントに渡す。本文は、文書ごとの塊に分けて渡す（docs/nd-factory/help.md の「文書の出し方」）
 
 const ID = "virtual:nd-help";
+/** 1 本の本文のモジュール。後ろに文書の id が付く */
+const BODY = `${ID}/`;
 const IMAGE = /\.(?:png|jpe?g|gif|webp|svg)$/i;
 
 /** 文書が出す画像の行き先（Markdown の画像と、HTML の img） */
@@ -58,14 +60,17 @@ export function helpPlugin(root = join(import.meta.dirname, "../../.."), url?: s
     buildStart() {
       if (building) read();
     },
-    resolveId: (id) => (id === ID ? `\0${ID}` : null),
+    resolveId: (id) => (id === ID || id.startsWith(BODY) ? `\0${id}` : null),
     load(id) {
+      if (id.startsWith(`\0${BODY}`)) return `export default ${JSON.stringify(read().contents.bodies[id.slice(BODY.length + 1)])};`;
       if (id !== `\0${ID}`) return null;
       const { contents, images } = read();
+      const { bodies, ...data } = contents;
       const files = [...images];
       return [
         ...files.map(([, file], at) => `import image${at} from ${JSON.stringify(`${file}?url&no-inline`)};`),
-        ...Object.entries(contents).map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};`),
+        ...Object.entries(data).map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};`),
+        `export const bodies = {${Object.keys(bodies).map((body) => `${JSON.stringify(body)}: () => import(${JSON.stringify(`${BODY}${body}`)})`).join(", ")}};`,
         `export const images = {${files.map(([key], at) => `${JSON.stringify(key)}: image${at}`).join(", ")}};`,
       ].join("\n");
     },
