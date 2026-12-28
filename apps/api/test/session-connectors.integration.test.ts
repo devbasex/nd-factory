@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { env } from "node:process";
 import { text } from "node:stream/consumers";
@@ -11,17 +12,21 @@ import { CONNECTORS } from "@nd-factory/contracts/connectors";
 import { createClock } from "@nd-factory/core/clock";
 import { createLogger } from "@nd-factory/core/log";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createConnectorRelay } from "../../api/src/modules/connectors/relay.ts";
-import { root, useSessionRoot } from "./fixtures/session-root.ts";
-import { talkGuide } from "./fixtures/session-script.ts";
+import { createConnectorRelay } from "../src/modules/connectors/relay.ts";
 
 // コネクタの中継を、セッションの会話から使う通し（docs/nd-factory/connectors.md の「コネクタの証明」。#3117）。
 // 本物の Claude Code を、本物の session.sh の手順（証明を置く `connector` と、会話の入口 `claude`）で起こし、本物の中継の本体につなぐ。モデルの API だけを偽にする。
-// 打つには Claude Code が要る（ND_TEST_CLAUDE で場所を渡せる）。アカウントは、鍵と設定の置き場の組で代える
+// 打つには Claude Code が要る（ND_TEST_CLAUDE で場所を渡せる）。アカウントは、鍵と設定の置き場の組で代える。
+// apps/* どうしは import しないので、中継の側に置き、nd ランタイムの session.sh はパスで渡して別のプロセスで動かす
 
-useSessionRoot();
-
-const SCRIPT = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+const SESSION = fileURLToPath(new URL("../../nd-runtime/session/", import.meta.url));
+const SCRIPT = join(SESSION, "session.sh");
+/** 人と話す会話の案内の 1 行目。`claude` の入口が、会話を見分けるのに使う */
+const talkGuide = async (): Promise<string> => {
+  const line = /^guide='(.+)$/m.exec(await readFile(join(SESSION, "parts/guides/0100-base.sh"), "utf8"))?.[1];
+  if (line === undefined) throw new Error("人と話す会話の案内の 1 行目が読めない");
+  return line;
+};
 // セッションのコンテナの中では、PATH の claude は会話の入口なので、その先の本体を使う
 const CLAUDE = env["ND_TEST_CLAUDE"] ?? ["/opt/nd-session/claude", ...(env["PATH"] ?? "").split(":").map((dir) => join(dir, "claude"))].find((path) => existsSync(path)) ?? "claude";
 const TOOL = "mcp__connectors__connectors_list";
@@ -49,6 +54,8 @@ function streamed(res: ServerResponse, tool: boolean, n: number): void {
 }
 
 describe("会話に登録したコネクタの中継", () => {
+  /** このテストの作業の置き場 */
+  let root: string;
   const servers: Server[] = [];
   /** 中継が今通す証明と、断った証明 */
   let accepted: Set<string>;
@@ -68,6 +75,8 @@ describe("会話に登録したコネクタの中継", () => {
   };
 
   beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "nd-connector-sessions-"));
+    await mkdir(join(root, "web"));
     [accepted, refused, calls, onToolResult, seen] = [new Set(), [], 0, async () => undefined, []];
     const unused = async (): Promise<never> => Promise.reject(new Error("つないだコネクタが無いので呼ばれない"));
     const relay = createConnectorRelay({
@@ -103,6 +112,7 @@ describe("会話に登録したコネクタの中継", () => {
   });
   afterEach(async () => {
     await Promise.all(servers.splice(0).map(async (server) => await new Promise((resolve) => (server.closeAllConnections(), server.close(resolve)))));
+    await rm(root, { recursive: true, force: true });
   });
 
   const script = async (args: readonly string[], input: string, more: Record<string, string> = {}): Promise<string> =>
@@ -128,8 +138,6 @@ describe("会話に登録したコネクタの中継", () => {
     return await script(args, "", { ND_CLAUDE_REAL: CLAUDE, CLAUDE_CONFIG_DIR: dir, ANTHROPIC_BASE_URL: apiUrl, ANTHROPIC_API_KEY: key, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1", ENABLE_TOOL_SEARCH: "false", MCP_CONNECTION_NONBLOCKING: "0" });
   };
   const results = (): string[] => seen.flatMap((request) => request.results);
-
-  beforeEach(async () => void (await mkdir(join(root, "web"), { recursive: true })));
 
   it("Claude のアカウントを切り替えた後も、同じ会話で同じ道具を呼べる。アカウントの置き場と共有する claude.json に、登録も証明も書かない", async () => {
     accepted.add(proofOf(1));
