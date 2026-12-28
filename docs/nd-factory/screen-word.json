@@ -262,6 +262,12 @@
         "physical"
       ]
     },
+    "apps/web/e2e/approvals.spec.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
     "apps/web/e2e/budget.spec.ts": {
       "lines": 3,
       "reasons": [
@@ -426,7 +432,7 @@
       ]
     },
     "apps/web/src/i18n/messages/ja/screens/approval-detail.json": {
-      "lines": 3,
+      "lines": 7,
       "reasons": [
         "other_product"
       ]
@@ -949,7 +955,7 @@
       ]
     },
     "docs/nd-factory/manual/approvals.md": {
-      "lines": 13,
+      "lines": 16,
       "reasons": [
         "physical",
         "other_product"
@@ -1042,7 +1048,7 @@
       ]
     },
     "docs/nd-factory/test-procedure/approvals.md": {
-      "lines": 13,
+      "lines": 19,
       "reasons": [
         "other_product"
       ]

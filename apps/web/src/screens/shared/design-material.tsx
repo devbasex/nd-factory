@@ -6,19 +6,21 @@ import { createContext, useContext, useEffect, useId, useRef, useState } from "r
 import { Link } from "react-router";
 import type { OpNamed, RouteClient } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
 import { documentsPath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { RefText } from "../../ui/github-ref.tsx";
 import { openModal } from "../../ui/open-modal.ts";
 import type { Approval } from "./approval-material.tsx";
+import { useReturnPlace } from "./return-place.ts";
 
-// 設計の承認の、先に作った設計書とモック（docs/nd-factory/detail/decisions.md の「設計書とモックの項目」、#2697）。
+// 設計の承認の、先に作った設計書とモック（docs/nd-factory/detail/decisions.md の「設計書とモックの項目」、#2697）。設計・リリース承認の Issue ごとの並び（release-designs.tsx）も、ここの部品を使う。
 // 設計書と HTML のモックは文書ビューアで、画像はこのページの上に重ねて開く。画像を閉じると、読んでいた位置に戻る
 
-type DesignRow = NonNullable<NonNullable<Approval["material"]>["designs"]>[number];
-type Known = Extract<DesignRow, { state: "known" }>;
+export type DesignRow = NonNullable<NonNullable<Approval["material"]>["designs"]>[number];
+export type KnownDesign = Extract<DesignRow, { state: "known" }>;
 type ImageItem = ItemOf<OpNamed<"documents.image">>;
-type Mock = Known["mocks"][number];
+type Mock = KnownDesign["mocks"][number];
 
 /** 画像 1 つの中身を読む口 */
 export type DesignImageLoader = (item: ImageItem) => Promise<Blob>;
@@ -47,7 +49,7 @@ function placeOf(url: string): { repository: string; commit: string } | null {
 type FileProps = { projectId: string; pr: number; path: string; url: string };
 
 /** 文書ビューアで、その Pull Request の版の文書を開くリンク。どのリポジトリか分からなければ、名前だけを出す */
-function DocumentLink({ projectId, pr, path, url, chapter, children }: FileProps & { chapter?: string; children: string }) {
+export function DocumentLink({ projectId, pr, path, url, chapter, children }: FileProps & { chapter?: string; children: string }) {
   const place = placeOf(url);
   if (place === null) return <span>{children}</span>;
   const hash = chapter === undefined ? "" : new GithubSlugger().slug(chapter.replace(/^#+\s+/, ""));
@@ -73,7 +75,7 @@ function FullImage({ src, name, onClose }: { src: string; name: string; onClose:
   );
 }
 
-function MockImage({ projectId, pr, mock }: { projectId: string; pr: number; mock: Mock }) {
+export function MockImage({ projectId, pr, mock }: { projectId: string; pr: number; mock: Mock }) {
   const { t } = useI18n();
   const load = useContext(DesignImageContext);
   const [url, setUrl] = useState<string | null>(null);
@@ -127,15 +129,15 @@ function MockImage({ projectId, pr, mock }: { projectId: string; pr: number; moc
   );
 }
 
-/** Issue 1 件の設計書の章とモック */
-function Files({ row, projectId }: { row: Known; projectId: string }) {
+/** Issue 1 件の設計書の章とモック。chaptersKey は章の見出し */
+export function Files({ row, projectId, chaptersKey = "screens.approvalDetail.designs.chapters" }: { row: KnownDesign; projectId: string; chaptersKey?: MessageKey }) {
   const { t } = useI18n();
   const { pr, chapters, mocks } = row;
   return (
     <>
       {chapters.length === 0 ? null : (
         <section data-designs="chapters">
-          <h4>{t("screens.approvalDetail.designs.chapters")}</h4>
+          <h4>{t(chaptersKey)}</h4>
           <ul className="nd-chapters">
             {chapters.map(({ path, chapter, change, url }, index) => (
               <li key={index}>
@@ -174,13 +176,14 @@ function Files({ row, projectId }: { row: Known; projectId: string }) {
 /** 先に作った設計書とモックの節。設計の承認だけが出し、項目を知らせない前の版の資料では何も出さない */
 export function DesignMaterial({ approval }: { approval: Approval }) {
   const { t } = useI18n();
+  const place = useReturnPlace<HTMLElement>(approval.approval_id);
   const rows = approval.material?.designs;
   if (approval.gate !== "design" || rows === undefined || rows.length === 0) return null;
   const known = rows.filter((row) => row.state === "known");
   const has = (part: "chapters" | "mocks"): boolean => known.some((row) => row[part].length > 0);
   const title = has("chapters") && !has("mocks") ? "onlyChapters" : has("mocks") && !has("chapters") ? "onlyMocks" : "title";
   return (
-    <section data-part="designs">
+    <section data-part="designs" {...place}>
       <h3>{t(`screens.approvalDetail.designs.${title}`)}</h3>
       {rows.map((row) => (
         <div key={row.pr} data-told={row.state}>

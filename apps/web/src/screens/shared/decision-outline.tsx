@@ -5,6 +5,7 @@ import {
   mockTargetOf,
 } from "@nd-factory/contracts/relay-rules";
 import { VERIFY_WORDS } from "@nd-factory/contracts/rows/decisions";
+import { useRef } from "react";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey, Translator } from "../../i18n/translate.ts";
@@ -29,6 +30,7 @@ import {
 import { type Ask, AskText, EvidenceLink } from "./ask-material.tsx";
 import { DesignMaterial } from "./design-material.tsx";
 import { DocumentContent, type DocumentEvidence } from "./document-content.tsx";
+import { asksIssueFix, IssueDesigns, lookPointOf } from "./release-designs.tsx";
 import { isDoneAsk, verifyWordKeys } from "./verify-material.tsx";
 
 // 承認と問い合わせを、人が上から読むだけで判断できる同じ並びで出す（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）。
@@ -302,6 +304,8 @@ function runOptions(approval: Approval, t: Translator): Outline["options"] {
       },
     ];
   }
+  // Issue ごとの直しを頼める承認では、却下の説明に書き方を添える
+  const fix = asksIssueFix(approval) ? "Fix" : "";
   const kind =
     approval.gate === "requirement" || approval.gate === "design"
       ? approval.gate
@@ -317,7 +321,7 @@ function runOptions(approval: Approval, t: Translator): Outline["options"] {
     },
     {
       label: t(kind === "design" ? "screens.approvalDetail.words.design_changes" : "screens.approvalDetail.words.request_changes"),
-      description: t(`local.outline.effects.${kind}Reject`),
+      description: t(kind === "release" || kind === "merge" ? `local.outline.effects.${kind}Reject${fix}` : `local.outline.effects.${kind}Reject`),
     },
   ];
 }
@@ -373,7 +377,7 @@ function originalOutline(
     };
   }
   return {
-    decide: t(DECIDE_KEYS[approval.gate]),
+    decide: t(approval.gate === "release" && material?.designs !== undefined ? "local.outline.decideBy.designRelease" : DECIDE_KEYS[approval.gate]),
     recommendation:
       material?.recommendation === undefined
         ? null
@@ -487,6 +491,8 @@ export function DecisionOutline({
   const { t } = useI18n();
   const outline = outlineOf(approval, t, titled);
   const { relay } = approval;
+  const designs = useRef<HTMLHeadingElement>(null);
+  const look = lookPointOf(approval, t);
   const recommended = outline.recommendation?.option ?? null;
   const ask = relay === null ? (approval.material?.ask ?? null) : null;
   return (
@@ -522,10 +528,24 @@ export function DecisionOutline({
             </p>
           </section>
         )}
-        {outline.points.length === 0 ? null : (
+        {outline.points.length === 0 && look === null ? null : (
           <section data-outline="points">
             <h3>{t("local.outline.points.title")}</h3>
             <ul>
+              {look === null ? null : (
+                <li>
+                  <button
+                    type="button"
+                    className="nd-design-jump"
+                    onClick={() => {
+                      designs.current?.scrollIntoView?.();
+                      designs.current?.focus({ preventScroll: true });
+                    }}
+                  >
+                    {look}
+                  </button>
+                </li>
+              )}
               {outline.points.map((point, index) => (
                 <li key={index}>
                   <Text text={point} ask={ask} />
@@ -547,12 +567,14 @@ export function DecisionOutline({
                   </>
                 ) : null}
                 <br />
-                <Text text={option.description} ask={ask} />
+                {/* 決まった文の「#41」は書き方の例で、参照ではない。取り次ぎと質問の文だけをリンクにする */}
+                {relay === null && ask === null ? option.description : <Text text={option.description} ask={ask} />}
               </li>
             ))}
           </ul>
         </section>
         <DesignMaterial approval={approval} />
+        <IssueDesigns key={approval.material_digest} approval={approval} heading={designs} />
         {outline.documents.length === 0 ? null : (
           <section data-outline="documents">
             <h3>{t("local.outline.documents.title")}</h3>
