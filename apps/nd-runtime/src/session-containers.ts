@@ -184,7 +184,7 @@ export type SessionManager = {
   /** まだ送っていない知らせ */
   reports(): readonly SessionReport[];
   sent(reports: readonly SessionReport[]): void;
-  /** 受け取った指示をすべて処理し終えるまで待つ */
+  /** 受け取った指示をすべて処理し、裏で進めるプラグインの配置も済むまで待つ */
   idle(): Promise<void>;
   /** 指示の処理か、イメージの用意を進めている */
   busy(): boolean;

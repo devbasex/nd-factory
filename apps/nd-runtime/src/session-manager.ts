@@ -88,7 +88,11 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
     accept: instructions.accept,
     reports: queue.reports,
     sent: queue.sent,
-    idle: queue.idle,
+    idle: async () => {
+      await queue.idle();
+      // 指示の処理が、配置を裏に残して終わることがある
+      await placedPlugins.idle();
+    },
     busy: () => queue.working() || upkeep.preparing(),
     prepareImage: upkeep.prepareImage,
     cleanup: upkeep.cleanup,

@@ -51,6 +51,8 @@ export function createPlacedPlugins(deps: ManagerDeps, { run, operate }: Session
   /** 決まりに合わなかった中身。SHA が同じなら変わらないので、もう取得しない */
   const refused = new Set<string>();
   let sweptAt = -Infinity;
+  /** 最後に始めた、写しの見回り */
+  let sweeping: Promise<void> = Promise.resolve();
 
   const problem = (reason: string): void => {
     if (signal?.aborted !== true) deps.onProblem(reason);
@@ -156,7 +158,7 @@ export function createPlacedPlugins(deps: ManagerDeps, { run, operate }: Session
       // 受け取る前と、読めなかった回は、前に置いたものを残す
       else if (received !== null) void follow(session_id, wantedOf(session_id));
     }
-    if (received !== null) void sweep().catch(() => problem("session_plugins_not_swept"));
+    if (received !== null) sweeping = Promise.all([sweeping, sweep()]).then(() => undefined).catch(() => problem("session_plugins_not_swept"));
   };
 
   /** 会話を起こす前に置く。まだ一覧を受け取っていなければ、今あるものを残して置き場だけを用意する。投げず、待ちすぎない */
@@ -178,6 +180,11 @@ export function createPlacedPlugins(deps: ManagerDeps, { run, operate }: Session
     for (const { session_id, plugins } of reports) reported.set(session_id, JSON.stringify(plugins));
   };
 
-  return { placeSessionPlugins, placeForStart, unreported, sent };
+  /** 裏で進めている配置と見回りが済むまで待つ */
+  const idle = async (): Promise<void> => {
+    await Promise.all([...tails.values(), sweeping]);
+  };
+
+  return { placeSessionPlugins, placeForStart, unreported, sent, idle };
 }
 export type PlacedPlugins = ReturnType<typeof createPlacedPlugins>;

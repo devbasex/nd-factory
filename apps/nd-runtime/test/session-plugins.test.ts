@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 import type { SessionPlugin } from "@nd-factory/contracts/machine-endpoint";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCollectorContext } from "../src/collect.ts";
 import { type CommandResult, type CommandRunner, createCommandRunner } from "../src/command.ts";
 import { fakeDocker, SES } from "./fixtures/fake-docker.ts";
@@ -63,8 +63,11 @@ function setup({ on = true, meddle }: { on?: boolean; meddle?: Parameters<typeof
   const problems: string[] = [];
   const flags = { on };
   const m = manager(docker, { usesPlugins: () => flags.on, onProblem: (reason: string) => problems.push(reason), now: () => now });
-  /** 一覧を渡し、報告が `expected`（名前の並び）になるまで待つ */
-  const place = (plugins: SessionPlugin[] | undefined) => m.placeSessionPlugins(plugins === undefined ? undefined : [{ session_id: SES, plugins }], RUNNING);
+  /** 一覧を渡し、裏の配置が済むまで待つ。本物の Git を動かす長さは機械の負荷で変わるので、時間を決めたポーリングでは待たない */
+  const place = async (plugins: SessionPlugin[] | undefined): Promise<void> => {
+    m.placeSessionPlugins(plugins === undefined ? undefined : [{ session_id: SES, plugins }], RUNNING);
+    await m.idle();
+  };
   const reported = () => m.placedPlugins().flatMap(({ plugins }) => plugins.map(({ name }) => name));
   return { m, docker, steps, problems, flags, place, reported };
 }
@@ -75,8 +78,8 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     const sha = commit(DEMO);
     commit({ "demo/.claude-plugin/plugin.json": manifest("demo"), "demo/skills/hello/SKILL.md": "後のコミット" });
     const { m, place, reported } = setup();
-    place([plugin(sha)]);
-    await vi.waitFor(() => expect(reported()).toEqual(["demo"]));
+    await place([plugin(sha)]);
+    expect(reported()).toEqual(["demo"]);
     expect(await readFile(join(root, "opt/plugins/demo/skills/hello/SKILL.md"), "utf8")).toBe("hello");
     for (const path of ["demo", "demo/skills/hello", "demo/skills/hello/SKILL.md"]) expect((await lstat(join(root, "opt/plugins", path))).mode & 0o222, path).toBe(0);
     const report = m.placedPlugins();
@@ -88,8 +91,8 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
   it("単独の Skill は、同じ名前のプラグインに包む", async () => {
     const sha = commit({ "notes/SKILL.md": "書き方", "notes/more/a.md": "材料", "notes/link.md": linkTo("more/a.md") });
     const { place, reported } = setup();
-    place([plugin(sha, { name: "notes", path: "notes" })]);
-    await vi.waitFor(() => expect(reported()).toEqual(["notes"]));
+    await place([plugin(sha, { name: "notes", path: "notes" })]);
+    expect(reported()).toEqual(["notes"]);
     expect(JSON.parse(await readFile(join(root, "opt/plugins/notes/.claude-plugin/plugin.json"), "utf8"))).toEqual({ name: "notes" });
     expect(await readFile(join(root, "opt/plugins/notes/skills/notes/link.md"), "utf8")).toBe("材料");
   });
@@ -105,21 +108,21 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
   ] satisfies [string, Files][])("決まりに合わない中身は置かず、ほかのものは置く: %s", async (_name, files) => {
     const sha = commit({ ...files, "good/SKILL.md": "good" });
     const { place, reported, problems, steps } = setup();
-    place([plugin(sha), plugin(sha, { name: "good", path: "good" })]);
-    await vi.waitFor(() => expect(reported()).toEqual(["good"]));
+    await place([plugin(sha), plugin(sha, { name: "good", path: "good" })]);
+    expect(reported()).toEqual(["good"]);
     expect(await placed()).toEqual(["good"]);
     expect(problems).toEqual(["session_plugin_refused"]);
     // SHA が同じなら中身は変わらないので、時間がたっても取り直さない
     now += DAY;
-    place([plugin(sha), plugin(sha, { name: "good", path: "good" })]);
+    await place([plugin(sha), plugin(sha, { name: "good", path: "good" })]);
     expect(steps.filter((step) => step === "plugin-fetch")).toHaveLength(2);
   });
 
   it.each(["ndf", "nd-factory"])("渡さない名前 %s は、一覧にあっても取得も配置もしない", async (name) => {
     const sha = commit({ "demo/.claude-plugin/plugin.json": manifest(name), "good/SKILL.md": "good" });
     const { place, reported, steps } = setup();
-    place([plugin(sha, { name }), plugin(sha, { name: "good", path: "good" })]);
-    await vi.waitFor(() => expect(reported()).toEqual(["good"]));
+    await place([plugin(sha, { name }), plugin(sha, { name: "good", path: "good" })]);
+    expect(reported()).toEqual(["good"]);
     expect(await placed()).toEqual(["good"]);
     expect(steps.filter((step) => step === "plugin-fetch")).toHaveLength(1);
   });
@@ -129,11 +132,11 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     const sha = commit(DEMO);
     const packs = new Map<string, string>();
     const { place, problems, m } = setup({ meddle: (step, result) => (step === "plugin-fetch" ? { ...result, stdout: packs.get("other") ?? (packs.set("other", result.stdout), result.stdout) } : result) });
-    place([plugin(other)]);
-    await vi.waitFor(async () => expect(await placed()).toEqual(["demo"]));
-    place([plugin(sha)]);
-    await vi.waitFor(() => expect(problems).toEqual(["session_plugin_not_placed"]));
-    await vi.waitFor(() => expect(m.placedPlugins()).toEqual([{ session_id: SES, plugins: [] }]));
+    await place([plugin(other)]);
+    expect(await placed()).toEqual(["demo"]);
+    await place([plugin(sha)]);
+    expect(problems).toEqual(["session_plugin_not_placed"]);
+    expect(m.placedPlugins()).toEqual([{ session_id: SES, plugins: [] }]);
     expect(await placed()).toEqual([]);
   });
 
@@ -143,44 +146,45 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     const { m, place, reported, problems, steps } = setup({ meddle: (step, result) => (isDown && step === "plugin-fetch" ? { code: 1, stdout: "", stderr: "" } : result) });
     m.placeSessionPlugins([{ session_id: SES, plugins: [plugin(sha)] }], []);
     expect((await settle(m, instruction())).at(-1)).toMatchObject({ kind: "running" });
-    await vi.waitFor(() => expect(problems).toEqual(["session_plugin_not_fetched"]));
+    expect(problems).toEqual(["session_plugin_not_fetched"]);
     expect(m.placedPlugins()).toEqual([]);
     isDown = false;
-    place([plugin(sha)]);
+    await place([plugin(sha)]);
     expect(steps.filter((step) => step === "plugin-fetch")).toHaveLength(1);
     now += 10 * 60_000;
-    place([plugin(sha)]);
-    await vi.waitFor(() => expect(reported()).toEqual(["demo"]));
+    await place([plugin(sha)]);
+    expect(reported()).toEqual(["demo"]);
   });
 
   it("一覧から消えたものと、載らなくなったセッションのものは消す。項目の無い回は、前のものを残す", async () => {
     const sha = commit({ ...DEMO, "good/SKILL.md": "good" });
     const { m, place, reported, steps } = setup();
-    place([plugin(sha), plugin(sha, { name: "good", path: "good" })]);
-    await vi.waitFor(() => expect(reported()).toEqual(["demo", "good"]));
+    await place([plugin(sha), plugin(sha, { name: "good", path: "good" })]);
+    expect(reported()).toEqual(["demo", "good"]);
     const before = steps.length;
-    place(undefined);
-    place([plugin(sha), plugin(sha, { name: "good", path: "good" })]);
+    await place(undefined);
+    await place([plugin(sha), plugin(sha, { name: "good", path: "good" })]);
     expect(steps).toHaveLength(before);
     expect((await placed()).toSorted()).toEqual(["demo", "good"]);
-    place([plugin(sha, { name: "good", path: "good" })]);
-    await vi.waitFor(() => expect(reported()).toEqual(["good"]));
+    await place([plugin(sha, { name: "good", path: "good" })]);
+    expect(reported()).toEqual(["good"]);
     expect(await placed()).toEqual(["good"]);
     m.placeSessionPlugins([], RUNNING);
-    await vi.waitFor(() => expect(m.placedPlugins()).toEqual([{ session_id: SES, plugins: [] }]));
+    await m.idle();
+    expect(m.placedPlugins()).toEqual([{ session_id: SES, plugins: [] }]);
     expect(await placed()).toEqual([]);
   });
 
   it("nd ランタイムを起動し直した後も、一覧を受けるまでは残し、同じものは取得し直さずに報告する", async () => {
     const sha = commit(DEMO);
     const first = setup();
-    first.place([plugin(sha)]);
-    await vi.waitFor(() => expect(first.reported()).toEqual(["demo"]));
+    await first.place([plugin(sha)]);
+    expect(first.reported()).toEqual(["demo"]);
     const { m, place, reported, steps } = setup();
     await settle(m, instruction());
     expect(await placed()).toEqual(["demo"]);
-    place([plugin(sha)]);
-    await vi.waitFor(() => expect(reported()).toEqual(["demo"]));
+    await place([plugin(sha)]);
+    expect(reported()).toEqual(["demo"]);
     expect(new Set(steps)).toEqual(new Set(["plugins-keep"]));
   });
 
@@ -189,36 +193,36 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     const { m, flags, place, steps } = setup({ on: false });
     m.placeSessionPlugins([{ session_id: SES, plugins: [plugin(sha)] }], []);
     await settle(m, instruction());
-    place([plugin(sha)]);
+    await place([plugin(sha)]);
     expect(existsSync(join(root, "opt/plugins"))).toBe(false);
     expect(new Set(steps)).toEqual(new Set(["plugins-keep"]));
     flags.on = true;
-    place([]);
-    await vi.waitFor(() => expect(existsSync(join(root, "opt/plugins"))).toBe(true));
+    await place([]);
+    expect(existsSync(join(root, "opt/plugins"))).toBe(true);
     expect(JSON.parse(await readFile(join(root, "claude/50-nd-plugins.json"), "utf8"))).toEqual({ enabledPlugins: { "ndf@ai-plugins": true } });
     flags.on = false;
-    place(undefined);
-    await vi.waitFor(() => expect(existsSync(join(root, "opt/plugins"))).toBe(false));
+    await place(undefined);
+    expect(existsSync(join(root, "opt/plugins"))).toBe(false);
     expect(existsSync(join(root, "claude/50-nd-plugins.json"))).toBe(false);
     expect(m.placedPlugins()).toEqual([]);
   });
 
   it("同じ SHA の写しが PC にあれば取得せずに使い、30 日使わなかった写しは消す", async () => {
     const sha = commit(DEMO);
-    const { m, place, reported, steps } = setup();
-    place([plugin(sha)]);
-    await vi.waitFor(() => expect(reported()).toEqual(["demo"]));
-    place([]);
-    await vi.waitFor(() => expect(reported()).toEqual([]));
-    place([plugin(sha)]);
-    await vi.waitFor(() => expect(reported()).toEqual(["demo"]));
+    const { place, reported, steps } = setup();
+    await place([plugin(sha)]);
+    expect(reported()).toEqual(["demo"]);
+    await place([]);
+    expect(reported()).toEqual([]);
+    await place([plugin(sha)]);
+    expect(reported()).toEqual(["demo"]);
     expect(steps.filter((step) => step === "plugin-fetch")).toHaveLength(1);
     const old = join(root, "plugins", "old.pack");
     await writeFile(old, "");
     await utimes(old, (now - 31 * DAY) / 1000, (now - 31 * DAY) / 1000);
     now += DAY;
-    m.placeSessionPlugins([{ session_id: SES, plugins: [plugin(sha)] }], RUNNING);
-    await vi.waitFor(() => expect(existsSync(old)).toBe(false));
+    await place([plugin(sha)]);
+    expect(existsSync(old)).toBe(false);
   });
 
   it("ハートビートの応答の一覧を置き、置いたものを次の要求の placed_plugins で 1 回だけ報告する", async () => {
