@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createDeviceView, type DeviceViewDeps, STATE_TARGET } from "../../src/app/device-view.ts";
+import { STATE_TARGET } from "../../src/app/device-copies.ts";
+import { createDeviceView, type DeviceViewDeps } from "../../src/app/device-view.ts";
 import { createSystemMessageHistory } from "../../src/ui/system-message-history.ts";
 import { createSystemMessages } from "../../src/ui/system-messages.ts";
 import { AUTHZ_GENERATION_KEY, generationStoreOf } from "../../src/offline/authz-generation.ts";

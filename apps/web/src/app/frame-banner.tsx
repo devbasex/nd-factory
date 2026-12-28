@@ -15,7 +15,7 @@ import { UpdateNotice } from "../ui/update-notice.tsx";
 import type { AppUpdate } from "../sw/update.ts";
 import type { AllowedDomainsState } from "./allowed-domains.ts";
 import { DeviceProblemBanner } from "./device-problem.tsx";
-import { EMPTY_DEVICE } from "./device-view.ts";
+import { EMPTY_DEVICE } from "./device-state.ts";
 import type { RouteClient, ScreenIo } from "./operations.ts";
 import { DeviceContext, DeviceProblemContext } from "./device-context.ts";
 import { SignoutContext } from "./signout-screens.tsx";

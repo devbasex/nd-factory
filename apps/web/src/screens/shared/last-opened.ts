@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { type ScreenDevice, STATE_TARGET } from "../../app/device-view.ts";
+import { STATE_TARGET } from "../../app/device-copies.ts";
+import type { ScreenDevice } from "../../app/device-view.ts";
 import { untilCleanup } from "./until-cleanup.ts";
 
 export type Opened = { machine_id: string; container_id: string; session_id: string };

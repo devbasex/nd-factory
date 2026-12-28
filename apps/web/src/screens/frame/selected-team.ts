@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { type ScreenDevice, STATE_TARGET } from "../../app/device-view.ts";
+import { STATE_TARGET } from "../../app/device-copies.ts";
+import type { ScreenDevice } from "../../app/device-view.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 
 /** 設定の「チーム」でチームを替えたときに、ヘッダーで選ぶチーム。「すべてのチーム」のままなら替えない（セッションの一覧が急に絞られるため） */
