@@ -71,7 +71,7 @@ describe("別の PC から移ってきたセッション（#2349）", () => {
     const m: SessionManager = manager(docker, { carryIn: arrival(docker), onReport: () => steps.push(...m.reports().flatMap((r) => (r.kind === "step" ? [r.step] : []))) });
     expect(await process(m, instruction({ carry: true }))).toEqual([{ ...DONE, kind: "running" }]);
     expect(steps).toEqual(["image", "access", "project_image", "container", "repository", "carry", "claude"]);
-    expect(stepsOf(docker).filter((one) => !/^\d+$/.test(one))).toEqual(["carry forget", "carry receive", "init", "access", "project-dockerfile", "fresh-work", "clone", "update-ndf", "carry restore", "carry claim", "start"]);
+    expect(stepsOf(docker).filter((one) => !/^\d+$/.test(one))).toEqual(["carry forget", "carry receive", "init", "access", "project-dockerfile", "fresh-work", "clone", "update-ndf", "carry restore", "plugins-keep", "carry claim", "start"]);
   });
 
   it("この PC に前のコンテナが残っていれば、消して作り直し、作業場所のボリュームは消さない", async () => {

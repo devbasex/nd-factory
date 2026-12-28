@@ -13,7 +13,8 @@
     "packages/*": {},
     "apps/nd-runtime": {
       // `run` の領域のファイル。src/run/area-files.ts が置き場にあるものを名前で読むので、import では辿れない
-      "entry": ["src/run/areas/*.ts"]
+      // claude-peers.ts は、結合のテストがコンテナへ写して node で起こす
+      "entry": ["src/run/areas/*.ts", "test/fixtures/claude-peers.ts"]
     },
     "apps/api": {
       // Lambda の起点。infra がパスの文字列で渡すので import では辿れない。

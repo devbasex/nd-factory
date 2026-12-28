@@ -19,6 +19,7 @@ import { MACHINE_ID } from "./support.ts";
 
 const OWN = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
 const TAKEN = "ses_01890a5d-ac96-774b-bcce-0000000000a2";
+const PLUGIN = { name: "demo", repository: "acme/skills", path: "demo", commit_sha: "0123456789abcdef0123456789abcdef01234567" };
 const NEW = "ses_01890a5d-ac96-774b-bcce-0000000000a3";
 const PROJECT = "prj_01890a5d-ac96-774b-bcce-0000000000c1";
 const DIGEST = "0123456789ab";
@@ -210,6 +211,8 @@ it.each([
   ["管理者で打つコマンド", { name: "session_clis_update", ...session, clis: ["; id"] }],
   ["管理者での実行", { name: "session_exec", ...session, command: "id", args: [], timeout_ms: 1_000, user: "0" }],
   ["シークレットの値", { name: "session_secrets_place", ...received, selected: true, secrets: [{ name: "A", value: "b" }] }],
+  ["渡す名前の形でないプラグイン", { name: "session_plugin_place", ...session, plugin: { ...PLUGIN, name: "../demo" }, pack: "UEFDSw==" }],
+  ["ほかのマシンのコンテナへのプラグイン", { name: "session_plugin_place", session_id: TAKEN, plugin: PLUGIN, pack: "UEFDSw==" }],
   ["ほかのマシンのコンテナへのファイル", { name: "session_file_place", session_id: TAKEN, file: "numbers", text: "x" }],
   ["ほかのマシンのコンテナへのシークレット", { name: "session_secrets_place", session_id: TAKEN, generation: 1, selected: true }],
 ])("%sを選ぶ頼みを断り、何も変えない", async (_, params) => {
@@ -239,6 +242,15 @@ describe("ファイルの配置", () => {
     expect(args.slice(0, 7)).toEqual(["exec", "--interactive", "--user", "0", target, "sh", "-c"]);
     expect(args.slice(8)).toEqual(["sh", path, String(Buffer.byteLength(text))]);
     expect(input).toBe(text);
+  });
+
+  it("プラグインの置き場の手順は、コマンドを選べず、管理者で打つ", async () => {
+    const { calls, run } = setup();
+    const mark = JSON.stringify(["acme/skills", "demo", PLUGIN.commit_sha]);
+    await run({ name: "session_plugins_keep", ...session, plugins: [PLUGIN] });
+    expect(calls.at(-1)).toMatchObject({ args: ["exec", "--interactive", "--user", "0", target, "bash", "/opt/nd-session/session.sh", "plugins-keep"], input: JSON.stringify({ demo: mark }) });
+    await run({ name: "session_plugin_place", ...session, plugin: PLUGIN, pack: "UEFDSw==" });
+    expect(calls.at(-1)).toMatchObject({ args: ["exec", "--interactive", "--user", "0", target, "bash", "/opt/nd-session/session.sh", "plugin-place", "demo", "demo", PLUGIN.commit_sha, mark, String(20 * 1024 * 1024)], input: "UEFDSw==" });
   });
 
   it("空の文字列か、置かない頼みなら、前に置いたものを消す", async () => {
@@ -346,9 +358,9 @@ describe("イメージ", () => {
   });
 });
 
-it("取り決めの版は 7 で、版 6 のコンテナの部分も受ける", () => {
-  expect(CHANNEL_PROTOCOL).toBe(7);
-  expect([5, 6, 7, 8].map((protocol) => acceptsProtocol(protocol))).toEqual([false, true, true, false]);
+it("取り決めの版は 8 で、版 7 のコンテナの部分も受ける", () => {
+  expect(CHANNEL_PROTOCOL).toBe(8);
+  expect([6, 7, 8, 9].map((protocol) => acceptsProtocol(protocol))).toEqual([false, true, true, false]);
 });
 
 describe("セッションの管理が操作を直に行う入口", () => {

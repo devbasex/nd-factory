@@ -1,0 +1,242 @@
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { lstat, readdir, readFile, utimes, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { env } from "node:process";
+import { fileURLToPath } from "node:url";
+import type { SessionPlugin } from "@nd-factory/contracts/machine-endpoint";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createCollectorContext } from "../src/collect.ts";
+import { type CommandResult, type CommandRunner, createCommandRunner } from "../src/command.ts";
+import { fakeDocker, SES } from "./fixtures/fake-docker.ts";
+import { createPluginRepository, type Files, linkTo } from "./fixtures/plugin-repository.ts";
+import type { Harness } from "./fixtures/run-harness.ts";
+import { instruction, manager, process as settle, TEAM } from "./fixtures/session-containers.ts";
+import { root, useSessionRoot } from "./fixtures/session-root.ts";
+import { SCRIPT_TIMEOUT } from "./fixtures/session-script.ts";
+import { createStridedHarness } from "./fixtures/strided-harness.ts";
+import { MACHINE_ID } from "./support.ts";
+
+// 本人が入れたプラグインと Skill の配置（docs/nd-factory/plugins.md の「1 つを置くまで」）。コンテナの中の手順は、手元の session.sh を本物の Git で動かす
+
+const SCRIPT = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+const RUNNING = [{ session_id: SES, state: "running" as const }];
+const DAY = 24 * 60 * 60_000;
+const manifest = (name: string) => JSON.stringify({ name, version: "1.0.0" });
+const DEMO: Files = { "demo/.claude-plugin/plugin.json": manifest("demo"), "demo/skills/hello/SKILL.md": "hello" };
+
+let h: Harness | undefined;
+useSessionRoot();
+let commit: (files: Files) => string;
+let now: number;
+beforeEach(() => {
+  commit = createPluginRepository(join(root, "git"), "acme/skills");
+  now = Date.now();
+});
+afterEach(async () => {
+  await h?.cleanup();
+  h = undefined;
+  // 置いたフォルダは書けなくしてあるので、片付けられるように戻す
+  execFileSync("chmod", ["-R", "u+w", root]);
+});
+
+/** プラグインの手順だけを手元の session.sh で動かす偽の Docker。`meddle` は、手順の結果を替える */
+function dockerWithPlugins(meddle: (step: string, result: CommandResult) => CommandResult = (_, result) => result) {
+  const docker = fakeDocker();
+  const steps: string[] = [];
+  const bash = createCommandRunner("bash", {
+    PATH: env["PATH"], HOME: root, ND_PLUGINS: join(root, "opt/plugins"), ND_PLUGIN_MARKS: join(root, "marks"), ND_PLUGIN_SETTINGS: join(root, "claude", "50-nd-plugins.json"),
+    GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.file://${root}/git/.insteadOf`, GIT_CONFIG_VALUE_0: "https://github.com/",
+  });
+  const runner: CommandRunner = async (args, opts) => {
+    const [step = "", ...rest] = args.slice(args.indexOf("/opt/nd-session/session.sh") + 1);
+    if (!step.startsWith("plugin")) return await docker.runner(args, opts);
+    steps.push(step);
+    return meddle(step, await bash([SCRIPT, step, ...rest], opts));
+  };
+  return { docker: { ...docker, runner }, steps };
+}
+const plugin = (commit_sha: string, over: Partial<SessionPlugin> = {}): SessionPlugin => ({ name: "demo", repository: "acme/skills", path: "demo", commit_sha, ...over });
+
+function setup({ on = true, meddle }: { on?: boolean; meddle?: Parameters<typeof dockerWithPlugins>[0] } = {}) {
+  const { docker, steps } = dockerWithPlugins(meddle);
+  const problems: string[] = [];
+  const flags = { on };
+  const m = manager(docker, { usesPlugins: () => flags.on, onProblem: (reason: string) => problems.push(reason), now: () => now });
+  /** 一覧を渡し、報告が `expected`（名前の並び）になるまで待つ */
+  const place = (plugins: SessionPlugin[] | undefined) => m.placeSessionPlugins(plugins === undefined ? undefined : [{ session_id: SES, plugins }], RUNNING);
+  const reported = () => m.placedPlugins().flatMap(({ plugins }) => plugins.map(({ name }) => name));
+  return { m, docker, steps, problems, flags, place, reported };
+}
+const placed = async (): Promise<string[]> => (existsSync(join(root, "opt/plugins")) ? await readdir(join(root, "opt/plugins")) : []);
+
+describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
+  it("選んだ SHA の中身だけを、書けないフォルダに置き、名前と SHA を報告する。サーバーが受けるまで、同じ報告を出す", async () => {
+    const sha = commit(DEMO);
+    commit({ "demo/.claude-plugin/plugin.json": manifest("demo"), "demo/skills/hello/SKILL.md": "後のコミット" });
+    const { m, place, reported } = setup();
+    place([plugin(sha)]);
+    await vi.waitFor(() => expect(reported()).toEqual(["demo"]));
+    expect(await readFile(join(root, "opt/plugins/demo/skills/hello/SKILL.md"), "utf8")).toBe("hello");
+    for (const path of ["demo", "demo/skills/hello", "demo/skills/hello/SKILL.md"]) expect((await lstat(join(root, "opt/plugins", path))).mode & 0o222, path).toBe(0);
+    const report = m.placedPlugins();
+    expect(report).toEqual([{ session_id: SES, plugins: [{ name: "demo", commit_sha: sha }] }]);
+    m.placedPluginsSent(report);
+    expect(m.placedPlugins()).toEqual([]);
+  });
+
+  it("単独の Skill は、同じ名前のプラグインに包む", async () => {
+    const sha = commit({ "notes/SKILL.md": "書き方", "notes/more/a.md": "材料", "notes/link.md": linkTo("more/a.md") });
+    const { place, reported } = setup();
+    place([plugin(sha, { name: "notes", path: "notes" })]);
+    await vi.waitFor(() => expect(reported()).toEqual(["notes"]));
+    expect(JSON.parse(await readFile(join(root, "opt/plugins/notes/.claude-plugin/plugin.json"), "utf8"))).toEqual({ name: "notes" });
+    expect(await readFile(join(root, "opt/plugins/notes/skills/notes/link.md"), "utf8")).toBe("材料");
+  });
+
+  it.each([
+    ["plugin.json の名前が ndf", { "demo/.claude-plugin/plugin.json": manifest("ndf") }],
+    ["plugin.json の名前が決まった形でない", { "demo/.claude-plugin/plugin.json": manifest("../Demo") }],
+    ["plugin.json が JSON でない", { "demo/.claude-plugin/plugin.json": "{" }],
+    ["絶対パスのリンク", { ...DEMO, "demo/link": linkTo("/etc/passwd") }],
+    ["親をたどって外へ出るリンク", { ...DEMO, "demo/skills/link": linkTo("../../other") }],
+    ["外へ出るフォルダへのリンク", { ...DEMO, "demo/up": linkTo("..") }],
+    ["plugin.json も SKILL.md も無い", { "demo/README.md": "x" }],
+  ] satisfies [string, Files][])("決まりに合わない中身は置かず、ほかのものは置く: %s", async (_name, files) => {
+    const sha = commit({ ...files, "good/SKILL.md": "good" });
+    const { place, reported, problems, steps } = setup();
+    place([plugin(sha), plugin(sha, { name: "good", path: "good" })]);
+    await vi.waitFor(() => expect(reported()).toEqual(["good"]));
+    expect(await placed()).toEqual(["good"]);
+    expect(problems).toEqual(["session_plugin_refused"]);
+    // SHA が同じなら中身は変わらないので、時間がたっても取り直さない
+    now += DAY;
+    place([plugin(sha), plugin(sha, { name: "good", path: "good" })]);
+    expect(steps.filter((step) => step === "plugin-fetch")).toHaveLength(2);
+  });
+
+  it.each(["ndf", "nd-factory"])("渡さない名前 %s は、一覧にあっても取得も配置もしない", async (name) => {
+    const sha = commit({ "demo/.claude-plugin/plugin.json": manifest(name), "good/SKILL.md": "good" });
+    const { place, reported, steps } = setup();
+    place([plugin(sha, { name }), plugin(sha, { name: "good", path: "good" })]);
+    await vi.waitFor(() => expect(reported()).toEqual(["good"]));
+    expect(await placed()).toEqual(["good"]);
+    expect(steps.filter((step) => step === "plugin-fetch")).toHaveLength(1);
+  });
+
+  it("取得したものが、選んだ SHA のコミットを持たなければ置かない", async () => {
+    const other = commit({ "demo/.claude-plugin/plugin.json": manifest("demo"), "demo/skills/hello/SKILL.md": "すり替え" });
+    const sha = commit(DEMO);
+    const packs = new Map<string, string>();
+    const { place, problems, m } = setup({ meddle: (step, result) => (step === "plugin-fetch" ? { ...result, stdout: packs.get("other") ?? (packs.set("other", result.stdout), result.stdout) } : result) });
+    place([plugin(other)]);
+    await vi.waitFor(async () => expect(await placed()).toEqual(["demo"]));
+    place([plugin(sha)]);
+    await vi.waitFor(() => expect(problems).toEqual(["session_plugin_not_placed"]));
+    await vi.waitFor(() => expect(m.placedPlugins()).toEqual([{ session_id: SES, plugins: [] }]));
+    expect(await placed()).toEqual([]);
+  });
+
+  it("取得できなくても、セッションは始まる。置けなかったものは報告せず、時間を空けて試し直す", async () => {
+    const sha = commit(DEMO);
+    let isDown = true;
+    const { m, place, reported, problems, steps } = setup({ meddle: (step, result) => (isDown && step === "plugin-fetch" ? { code: 1, stdout: "", stderr: "" } : result) });
+    m.placeSessionPlugins([{ session_id: SES, plugins: [plugin(sha)] }], []);
+    expect((await settle(m, instruction())).at(-1)).toMatchObject({ kind: "running" });
+    await vi.waitFor(() => expect(problems).toEqual(["session_plugin_not_fetched"]));
+    expect(m.placedPlugins()).toEqual([]);
+    isDown = false;
+    place([plugin(sha)]);
+    expect(steps.filter((step) => step === "plugin-fetch")).toHaveLength(1);
+    now += 10 * 60_000;
+    place([plugin(sha)]);
+    await vi.waitFor(() => expect(reported()).toEqual(["demo"]));
+  });
+
+  it("一覧から消えたものと、載らなくなったセッションのものは消す。項目の無い回は、前のものを残す", async () => {
+    const sha = commit({ ...DEMO, "good/SKILL.md": "good" });
+    const { m, place, reported, steps } = setup();
+    place([plugin(sha), plugin(sha, { name: "good", path: "good" })]);
+    await vi.waitFor(() => expect(reported()).toEqual(["demo", "good"]));
+    const before = steps.length;
+    place(undefined);
+    place([plugin(sha), plugin(sha, { name: "good", path: "good" })]);
+    expect(steps).toHaveLength(before);
+    expect((await placed()).toSorted()).toEqual(["demo", "good"]);
+    place([plugin(sha, { name: "good", path: "good" })]);
+    await vi.waitFor(() => expect(reported()).toEqual(["good"]));
+    expect(await placed()).toEqual(["good"]);
+    m.placeSessionPlugins([], RUNNING);
+    await vi.waitFor(() => expect(m.placedPlugins()).toEqual([{ session_id: SES, plugins: [] }]));
+    expect(await placed()).toEqual([]);
+  });
+
+  it("nd ランタイムを起動し直した後も、一覧を受けるまでは残し、同じものは取得し直さずに報告する", async () => {
+    const sha = commit(DEMO);
+    const first = setup();
+    first.place([plugin(sha)]);
+    await vi.waitFor(() => expect(first.reported()).toEqual(["demo"]));
+    const { m, place, reported, steps } = setup();
+    await settle(m, instruction());
+    expect(await placed()).toEqual(["demo"]);
+    place([plugin(sha)]);
+    await vi.waitFor(() => expect(reported()).toEqual(["demo"]));
+    expect(new Set(steps)).toEqual(new Set(["plugins-keep"]));
+  });
+
+  it("フィーチャートグルが Off の間は、一覧を受けても置かず、置き場も管理の設定も残さない。On なら、何も入れていなくても用意する", async () => {
+    const sha = commit(DEMO);
+    const { m, flags, place, steps } = setup({ on: false });
+    m.placeSessionPlugins([{ session_id: SES, plugins: [plugin(sha)] }], []);
+    await settle(m, instruction());
+    place([plugin(sha)]);
+    expect(existsSync(join(root, "opt/plugins"))).toBe(false);
+    expect(new Set(steps)).toEqual(new Set(["plugins-keep"]));
+    flags.on = true;
+    place([]);
+    await vi.waitFor(() => expect(existsSync(join(root, "opt/plugins"))).toBe(true));
+    expect(JSON.parse(await readFile(join(root, "claude/50-nd-plugins.json"), "utf8"))).toEqual({ enabledPlugins: { "ndf@ai-plugins": true } });
+    flags.on = false;
+    place(undefined);
+    await vi.waitFor(() => expect(existsSync(join(root, "opt/plugins"))).toBe(false));
+    expect(existsSync(join(root, "claude/50-nd-plugins.json"))).toBe(false);
+    expect(m.placedPlugins()).toEqual([]);
+  });
+
+  it("同じ SHA の写しが PC にあれば取得せずに使い、30 日使わなかった写しは消す", async () => {
+    const sha = commit(DEMO);
+    const { m, place, reported, steps } = setup();
+    place([plugin(sha)]);
+    await vi.waitFor(() => expect(reported()).toEqual(["demo"]));
+    place([]);
+    await vi.waitFor(() => expect(reported()).toEqual([]));
+    place([plugin(sha)]);
+    await vi.waitFor(() => expect(reported()).toEqual(["demo"]));
+    expect(steps.filter((step) => step === "plugin-fetch")).toHaveLength(1);
+    const old = join(root, "plugins", "old.pack");
+    await writeFile(old, "");
+    await utimes(old, (now - 31 * DAY) / 1000, (now - 31 * DAY) / 1000);
+    now += DAY;
+    m.placeSessionPlugins([{ session_id: SES, plugins: [plugin(sha)] }], RUNNING);
+    await vi.waitFor(() => expect(existsSync(old)).toBe(false));
+  });
+
+  it("ハートビートの応答の一覧を置き、置いたものを次の要求の placed_plugins で 1 回だけ報告する", async () => {
+    const sha = commit(DEMO);
+    h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const { server } = h;
+    const { docker } = dockerWithPlugins();
+    docker.containers.set("nd-relay-collector", { running: true, labels: {}, args: [] });
+    server.sessionInstructions = [instruction()];
+    server.enabledTeams = [TEAM];
+    server.featureFlags = [{ name: "plugins", on: true }];
+    server.sessionPlugins = [{ session_id: SES, plugins: [plugin(sha)] }];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    const reports = () => server.heartbeats.flatMap(({ placed_plugins }) => (placed_plugins === undefined ? [] : [placed_plugins]));
+    await h.runUntil(() => reports().length > 0);
+    await h.runFor(180_000);
+    expect(reports()).toEqual([[{ session_id: SES, plugins: [{ name: "demo", commit_sha: sha }] }]]);
+    expect(server.invalid).toBe(0);
+  });
+});
