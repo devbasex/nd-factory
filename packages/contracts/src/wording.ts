@@ -61,7 +61,8 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /打[っつちた]/u, use: "実行・入力" },
   // 「入れ替える」は、前の値を新しい値に替えること（docs/nd-factory/secrets-page.md）で、入力ともインストールとも違う
   // 「計画に入れる」は、Issue を計画の順番に加える操作の名前なので、そのまま出す（#2616）
-  { pattern: /(?<!受け|計画に)入れ(?!替)/u, use: "インストール・入力" },
+  // 「前に入れたもの」は、プラグインを読めないときに、今も使えるものを伝える文（docs/nd-factory/plugins.md の「様子」）
+  { pattern: /(?<!受け|計画に|前に)入れ(?!替)/u, use: "インストール・入力" },
   { pattern: /要[りるら]/u, use: "必要" },
   // 「課題発見」は用語集にある巡回の種類の名前なので、そのまま出す
   { pattern: /課題(?!発見)/u, use: "Issue" },

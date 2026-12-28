@@ -15,6 +15,8 @@ covers:
   - "apps/web/src/screens/me.tsx"
   - "apps/web/src/screens/me-allowed-domains.tsx"
   - "apps/web/src/screens/me-local-browsers.tsx"
+  - "apps/web/src/screens/me-plugins.tsx"
+  - "apps/web/src/screens/plugin-removal.ts"
   - "apps/web/src/screens/shared/browser-install-guide.tsx"
   - "packages/contracts/src/browser-extension.ts"
   - "packages/contracts/src/operations/allowed-domains.ts"
@@ -30,7 +32,7 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 手元の Chrome | `modules/local-browsers/`・`app/browser-extension.ts`・`screens/me-local-browsers.tsx`・`screens/shared/browser-install-guide.tsx`・contracts の `browser-extension.ts`・`app-mark.ts` | [登録](../local-browser.md#登録の-api) の一覧・追加・変更・削除と、[ほかの端末から選べることの知らせ](browser-choice.md) の受け取り、[設定の項目](../local-browser.md#設定の一覧と登録)、[入れる案内](browser-extension.md#入れてから登録するまで) と [更新の案内](browser-extension.md#フォルダーに書いて更新する)、[拡張機能の骨組み](browser-extension.md#拡張機能の骨組み) と [操作と守り](browser-extension.md#拡張機能の中の接続)、ページと拡張機能の [公開鍵のやり取り](browser-extension.md#公開鍵のやり取り) と、[つなぐための形](../local-browser.md#つなぐための形)・[通す命令](../local-browser.md#通す命令) |
-| 入れたプラグイン | `modules/plugins/` | [選択](../plugins.md#api-と記録) を足す・変える・消す・一覧し、追加の前に見せる中身をリポジトリから読む。使う範囲の判定（`scope.ts`）は、ハートビートの `session_plugins` も使う |
+| 入れたプラグイン | `modules/plugins/`・`screens/me-plugins.tsx`・`screens/plugin-removal.ts` | [ページ](../plugins.md#プラグインのページ) と、[選択](../plugins.md#api-と記録) を足す・変える・消す・一覧し、追加の前に見せる中身をリポジトリから読む。使う範囲の判定（`scope.ts`）は、ハートビートの `session_plugins` も使う |
 
 ログインとセッションは [サインインとログイン](signin.md) が受け持つ。
 
@@ -171,7 +173,7 @@ Public Suffix List は、ライブラリの `tldts`（MIT）で引く。一覧�
 | 利用者 | `modules/users/` | 利用者・ログインの組・一意の行・対応の行・外す予約・取り消しの行 |
 | 許可されたドメイン | `modules/allowed-domains/` | 許可されたドメイン |
 | 手元の Chrome | `modules/local-browsers/` | 手元の Chrome の登録・フロントを開いていること |
-| 入れたプラグイン | `modules/plugins/` | プラグインの選択。足すときと更新のときは、利用者の行の版も上げて、並んだ書き込みを片方ずつ通す |
+| 入れたプラグイン | `modules/plugins/`・`screens/me-plugins.tsx`・`screens/plugin-removal.ts` | [ページ](../plugins.md#プラグインのページ) と、プラグインの選択。足すときと更新のときは、利用者の行の版も上げて、並んだ書き込みを片方ずつ通す |
 | チーム | `modules/teams/` | チーム・席・招待 |
 | プロジェクト | `modules/projects/` | プロジェクト・リポジトリ・メインの控え・割り当て・GitHub App の導入・結ぶ取引 |
 | マシン・手元の会話 | `modules/machines/`・`modules/local/` | [手元のマシン](machines.md) |

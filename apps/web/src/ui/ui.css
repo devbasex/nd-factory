@@ -20,6 +20,7 @@
 @import "./styles/composer.css"; /* 会話の流れと入力欄 */
 @import "./styles/fixed-bars.css"; /* 下端に固定する答えの欄と、狭い幅の入力欄 */
 @import "./styles/secrets.css"; /* シークレットの登録と一覧 */
+@import "./styles/plugins.css"; /* プラグインの一覧 */
 @import "./styles/setting-results.css"; /* 保存の結果と設定の案のカード */
 @import "./styles/browser-connection.css"; /* 手元の Chrome の接続 */
 @import "./styles/choice-fields.css"; /* チェックボックス・ラジオボタン・切り替え */

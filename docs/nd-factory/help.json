@@ -12,6 +12,7 @@
         "docs/operations/editor-measurement.md",
         "docs/operations/retire-accounts-table.md",
         "docs/nd-factory/manual/local-environment.md",
+        "docs/nd-factory/manual/plugins.md",
         "docs/nd-factory/manual/verification-repositories.md"
       ]
     },

@@ -124,6 +124,10 @@ import repositoriesGet from "@nd-factory/contracts/generated/dummy/repositories.
 import repositoriesList from "@nd-factory/contracts/generated/dummy/repositories.list.json";
 import repositoriesRemove from "@nd-factory/contracts/generated/dummy/repositories.remove.json";
 import repositoriesUpdate from "@nd-factory/contracts/generated/dummy/repositories.update.json";
+import pluginsCreate from "@nd-factory/contracts/generated/dummy/plugins.create.json";
+import pluginsDelete from "@nd-factory/contracts/generated/dummy/plugins.delete.json";
+import pluginsList from "@nd-factory/contracts/generated/dummy/plugins.list.json";
+import pluginsUpdate from "@nd-factory/contracts/generated/dummy/plugins.update.json";
 import secretsCreate from "@nd-factory/contracts/generated/dummy/secrets.create.json";
 import secretsDelete from "@nd-factory/contracts/generated/dummy/secrets.delete.json";
 import secretsList from "@nd-factory/contracts/generated/dummy/secrets.list.json";
@@ -323,6 +327,10 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "local_browsers.list": localBrowsersList as DummyDoc,
   "local_browsers.report": localBrowsersReport as DummyDoc,
   "local_browsers.update": localBrowsersUpdate as DummyDoc,
+  "plugins.create": pluginsCreate as DummyDoc,
+  "plugins.delete": pluginsDelete as DummyDoc,
+  "plugins.list": pluginsList as DummyDoc,
+  "plugins.update": pluginsUpdate as DummyDoc,
   "secrets.list": secretsList as DummyDoc,
   "secrets.create": secretsCreate as DummyDoc,
   "secrets.update": secretsUpdate as DummyDoc,

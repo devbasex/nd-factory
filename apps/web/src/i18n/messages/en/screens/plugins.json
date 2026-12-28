@@ -1,0 +1,55 @@
+{
+  "screens": {
+    "plugins": {
+      "guide": "Plugins add tools and steps for the AI, while values for commands and scripts are registered as secrets.",
+      "secrets": "Open secrets",
+      "find": "Filter what you added",
+      "kinds": "Type",
+      "all": "All",
+      "connectors": "Connectors",
+      "skills": "Skills",
+      "empty": "Nothing added yet. Add a plugin or skill once to use it in every session on every PC.",
+      "none": "Nothing you added matches",
+      "on": "On",
+      "off": "Off",
+      "use": "Use {{name}}",
+      "more": "More actions for {{name}}",
+      "byAgent": "Added by AI",
+      "source": "GitHub: {{repository}}",
+      "kind": {
+        "skill": "Skill",
+        "plugin": "Plugin"
+      },
+      "look": "View contents",
+      "closeLook": "Hide contents",
+      "noContents": "Couldn't check the contents. Make sure the repository can be read",
+      "contents": {
+        "skill": "Skills",
+        "command": "Commands",
+        "agent": "Agents",
+        "hook": "Hooks",
+        "mcp_server": "MCP servers",
+        "lsp_server": "LSP servers",
+        "monitor": "Monitors",
+        "mod": "Mods",
+        "executable": "Executables"
+      },
+      "remove": "Delete",
+      "turnedOn": "Turned on {{name}}. Running sessions can use it from your next message",
+      "turnedOff": "Turned off {{name}}. Running sessions stop using it from your next message",
+      "undone": "Restored {{name}}",
+      "removed": "Deleted {{name}}",
+      "removeFailed": "Couldn't delete {{name}}. Try again",
+      "restoreFailed": "Couldn't restore {{name}}. Select Undo again",
+      "restorePartly": "Added {{name}} again, but couldn't restore whether it was on and where it is used. Select Undo again",
+      "working": "Applying",
+      "unread": "Couldn't load your plugins. Running sessions can still use what you added before",
+      "readAgain": "Load again",
+      "offline": "You're offline. Showing the last list loaded. You can make changes once you're online",
+      "builtIn": {
+        "title": "Included from the start (1)",
+        "ndf": "Used to run development, so it can't be turned off or deleted"
+      }
+    }
+  }
+}
