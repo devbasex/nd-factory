@@ -233,7 +233,7 @@ export function LocalSessionHead({ project = null, client, io, machine, session,
         <ShortIdCopy container={container} />
         {session.role === "conductor" ? <StatusBadge tone="neutral" labelKey="local.session.roleConductor" /> : null}
         <div className="nd-local-actions">
-          {control === null ? null : <ControlButtons control={control} only={["resume"]} />}
+          {control === null ? null : <ControlButtons control={control} only={["resume", "unpause"]} />}
           <Menu className="nd-head-menu" label="⋯" name={t("local.control.menuOf", { name: label })}>
             {(close) => (
               <>
@@ -280,7 +280,7 @@ export function LocalSessionHead({ project = null, client, io, machine, session,
                   <ForceMode control={control}>
                     {(force, toggle) => (
                       <>
-                        <ControlGroup labelKey="local.control.group.session" control={control} only={["restart", "stop"]} after={close} force={force} tail={toggle} />
+                        <ControlGroup labelKey="local.control.group.session" control={control} only={["restart", "pause", "unpause", "stop"]} after={close} force={force} tail={toggle} />
                         <ControlGroup control={control} only={["delete"]} after={close} force={force} />
                       </>
                     )}
