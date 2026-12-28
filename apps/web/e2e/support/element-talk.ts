@@ -11,15 +11,17 @@ export const TALK_NAME = "注文のページ";
 const session = sessionRow({ container_id: CONTAINER, place: { name: "acme-web" } });
 export const talkPath = `/m/${String(session["machine_id"])}/c/${CONTAINER}/sessions/${String(session["session_id"])}`;
 
+/** session_containers.list の、動いているセッションの行 */
+export const containerRow = (sessionId: string, over: Record<string, unknown>): Record<string, unknown> => ({
+  machine_id: session["machine_id"], session_id: sessionId, repository: "acme/web", branch: null, repository_facts: null, consultation: null,
+  continued_run: null, dismissed_runs: [], dismissed_items: [], state: "running", step: null, problem: null, unsaved: null, created_at: AT, updated_at: AT, approvals_mark: "0123456789abcdef",
+  ...over,
+});
+
 /** world の会話を、プロジェクト projectId のセッションの会話にする */
 export function talkIn(world: LocalWorld, projectId: string, state = "running"): void {
   world.session = session;
-  world.replies["session_containers.list"] = listOf([
-    {
-      machine_id: session["machine_id"], session_id: CONTAINER, project_id: projectId, repository: "acme/web", branch: null, name: TALK_NAME, short_id: 4, repository_facts: null, consultation: null,
-      continued_run: null, dismissed_runs: [], dismissed_items: [], state, step: null, problem: null, unsaved: null, created_at: AT, updated_at: AT, approvals_mark: "0123456789abcdef",
-    },
-  ]);
+  world.replies["session_containers.list"] = listOf([containerRow(CONTAINER, { project_id: projectId, name: TALK_NAME, short_id: 4, state })]);
 }
 
 /** フロントを読み直さずに、フロントの中の URL へ移る。key は移るたびに替える。同じだと、パネルの配置が新しい移動と見なさない */

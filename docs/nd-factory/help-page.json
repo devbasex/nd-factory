@@ -728,6 +728,10 @@
       "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
     },
     {
+      "path": "docs/nd-factory/manual/problem-report.md",
+      "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
+    },
+    {
       "path": "docs/nd-factory/manual/terminal.md",
       "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
     },

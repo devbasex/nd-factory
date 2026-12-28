@@ -43,7 +43,7 @@ export const FEATURE_FLAG_NAMES = Object.keys(FEATURE_FLAGS) as readonly Feature
 export const NOTICE_FLAGS = { web_push: "notice.web_push", slack: "notice.slack" } as const satisfies Readonly<Record<"web_push" | "slack", FeatureFlagName>>;
 
 // 会話の文を送ると使ったことになるトグル。専用の操作が無いので、送る要求に名前を添える（docs/nd-factory/feature-usage.md の「トグルと操作の対応」）
-export const MESSAGE_FEATURES = ["element_pick", "onboarding", "mission_scenarios"] as const satisfies readonly FeatureFlagName[];
+export const MESSAGE_FEATURES = ["element_pick", "onboarding", "mission_scenarios", "problem_report"] as const satisfies readonly FeatureFlagName[];
 export type MessageFeature = (typeof MESSAGE_FEATURES)[number];
 
 export function isFeatureFlagName(name: string): name is FeatureFlagName {

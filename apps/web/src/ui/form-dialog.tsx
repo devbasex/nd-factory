@@ -9,7 +9,8 @@ import { openModal } from "./open-modal.ts";
 export type FormDialogProps = {
   open: boolean;
   title: string;
-  body: string;
+  // 題だけで足りるなら渡さない
+  body?: string;
   // 確定のボタンには操作の名前を書く（「OK」にしない）。確定するものの無い、読むだけのダイアログでは、onConfirm と一緒に渡さない
   confirmLabel?: string;
   // 元に戻せない操作なら真。確定のボタンを赤くする。確認の部品だけが渡す
@@ -95,7 +96,7 @@ function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, con
   return (
     <dialog ref={ref} className="nd-dialog" role="dialog" aria-modal="true" aria-labelledby={heading} onKeyDownCapture={onTouch} onPointerDownCapture={onTouch} onInputCapture={onTouch} onKeyDown={onKeyDown}>
       <h2 id={heading}>{title}</h2>
-      <p>{body}</p>
+      {body === undefined ? null : <p>{body}</p>}
       {children}
       <div className="nd-dialog-actions">
         {actions}

@@ -10,8 +10,14 @@ import { serviceVersion } from "./service-version.ts";
 
 const MAX_ERRORS = 5;
 
+/** ページの URL から読む、ルートと ID。ID は集める所だけで使い、状態には入れない */
+export function pageOf(pathname: string) {
+  const route = ROUTES.find(({ path }) => matchPath(path, pathname) !== null);
+  return { route, params: (route === undefined ? undefined : matchPath(route.path, pathname)?.params) ?? {} };
+}
+
 /** 会話の文に JSON で載せるので、項目の名前は設計書の「AI に渡す文」に合わせる */
-type FrontState = {
+export type FrontState = {
   at: string;
   page: { route: string; name: string } | null;
   errors: readonly { code: string; text?: string }[];
@@ -39,11 +45,10 @@ const messageErrors = (messages: readonly SystemMessage[]): ShownError[] =>
     .filter(({ style, first }) => style === "action" && first !== true)
     .map(({ kind, record }) => ({ code: kind.split(":")[0]!, key: (record.lines[0] ?? record.title)?.key ?? null }));
 
-/** 呼んだ時点のフロントの状態 @internal */
+/** 呼んだ時点のフロントの状態 */
 export function frontStateOf({ pathname, machines, messages, t, now }: Source): FrontState {
   const { failures, shown } = frontFailures();
-  const route = ROUTES.find(({ path }) => matchPath(path, pathname) !== null);
-  const machineId = route === undefined ? undefined : matchPath(route.path, pathname)?.params["machineId"];
+  const { route, params } = pageOf(pathname);
   const web = serviceVersion();
   // 値を渡さずに引くので、文の {{name}} は埋まらない
   const errors = [...shown, ...messageErrors(messages)].map(({ code, key }) => (key === null ? { code } : { code, text: t(key) }));
@@ -55,7 +60,7 @@ export function frontStateOf({ pathname, machines, messages, t, now }: Source): 
     api_failures: failures.map((failure) => ({ ...failure, first: utc(failure.first), last: utc(failure.last) })),
     versions: {
       web: web === null ? null : `${web.version}+${web.commit}`,
-      runtime: machines.find(({ machine_id }) => machine_id === machineId)?.runtime_version ?? null,
+      runtime: machines.find(({ machine_id }) => machine_id === params["machineId"])?.runtime_version ?? null,
     },
   };
 }
