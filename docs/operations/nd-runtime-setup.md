@@ -100,7 +100,7 @@ PC で `hook-install` を打っても、何も変えずに断る。セッショ�
 | Linux で `systemctl --user` が「Failed to connect to bus」で失敗する | ログインのセッションの中で打っているか確かめる。`ssh` で入ったときは `XDG_RUNTIME_DIR=/run/user/$(id -u)` を付けて打つ |
 | Linux で、ログアウトするとサービスが止まる | `loginctl enable-linger $USER` を打つ（自分の OS ユーザーの分は、通常は管理者の権限なしで打てる。打てない環境では管理者に頼む） |
 | WSL2 で `systemctl --user` が使えない | `/etc/wsl.conf` に `[boot]` と `systemd=true` を足し、`wsl --shutdown` で WSL を再起動してから打ち直す |
-| サービスが「登録し直しが要る」「更新が要る」で止まった | `nd-runtime status` で理由を見る。登録し直しは `register`、更新は 5. の手順の後に `install` をもう一度打つ |
+| サービスが「登録し直しが要る」「更新が要る」で止まった | `nd-runtime status` で理由を見る。「このPC の登録は解除されています」と出たら、セッションはすべて止まり、データは残っている。もう使わない PC でも、また使う PC でも、先に [`detach`](../nd-factory/manual/detach-pc.md) を打ち、残っている変更を残してから前のデータを消す。また使うなら、その後でフロントの登録のコマンドを打つ。先に登録し直すと、マシンの ID が新しくなり、前のデータは `detach` の対象から外れる。未コミット・未 push の変更は一覧に出ず、Claude と GitHub のログインの入ったボリュームも PC に残る。ほかの理由での登録し直しは `register`、更新は 5. の手順の後に `install` をもう一度打つ |
 | `register` が「応答の署名を検証できませんでした」で止まる、またはフロントのマシンの欄に「署名を検証できない応答を受け」と出る | フロントに出た `register` のコマンドを、`--distribution-key` まで含めて写したか確かめる。それでも続くときは、サービスの運用者に知らせる。配布キーを作り直したと知らされたら、登録をやり直す |
 | macOS で `launchctl bootstrap` が「Input/output error」で失敗する | すでに読み込み済みのことが多い。`launchctl bootout gui/$(id -u)/nd-factory.nd-runtime` を打ってから、`install` をもう一度打つ |
 | まだ PC の Node.js で動いているマシンで、Node.js を更新したらサービスが動かなくなった | フロントの登録のコマンドを打ち直す。同じアカウントなら端末キーとマシンをそのまま使う更新になり、同梱の Node.js へ移る |

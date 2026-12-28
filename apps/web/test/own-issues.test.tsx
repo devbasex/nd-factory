@@ -255,6 +255,14 @@ describe("計画に入れる", () => {
     expect(ownRows(host)).toEqual([]);
   });
 
+  it("計画が空でも、頼んでいる途中の Issue を着手前のカードに出し、計画に入る Issue が無いことも残す", () => {
+    const { host } = setup({ queue: { ...queueOf(), state: null }, adds: [addOf({})] });
+    expect([...before(host).querySelectorAll("[data-placing]")].map((row) => row.getAttribute("data-placing"))).toEqual(["acme/web#5"]);
+    expect(before(host).querySelector('[data-part="card-name"]')?.textContent).toBe("着手前 1");
+    expect(part(host, "queue-empty")).not.toBeNull();
+    expect(card(host)).not.toBeNull();
+  });
+
   it("計画に現れたら普通の行に替わり、条件を待つ側に入ったら、移ったことを知らせる", async () => {
     const { host, next } = setup({ adds: [addOf({})] });
     expect(before(host).querySelector("[data-placing]")).not.toBeNull();

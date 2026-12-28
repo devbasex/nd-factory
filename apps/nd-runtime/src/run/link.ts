@@ -3,6 +3,7 @@ import { type MachineRoute, SEND_WINDOW_MS, type SendResult, sendSigned } from "
 import { REQUEST_SPACING_MS, type RequestKind, type SendBackoff } from "../schedule.ts";
 import { readState, type RuntimeState } from "../state.ts";
 import type { RuntimeSnapshot } from "../status.ts";
+import { DELETED_HINT } from "../deleted-machine.ts";
 import type { RunBase } from "./base.ts";
 
 // サーバーへの要求の列。1 本ずつ送り、送れなかったときの待ちと、止めるかを決める
@@ -16,6 +17,12 @@ const STARTUP_WAIT_MS = SEND_WINDOW_MS;
 /** 時計のずれ（clock_skew）で断られたら、OS が時計を合わせるのを、この間隔でこの回数（合わせて 60 秒）まで待って送り直す */
 const CLOCK_SKEW_RETRY_MS = 10_000;
 const CLOCK_SKEW_TRIES = 6;
+
+/** 止まる理由ごとの、利用者がすること。無い理由は、登録し直す */
+const STOPPED_HINTS: ReadonlyMap<string, string> = new Map([
+  ["clock_skew", "PC の時計を合わせてください"],
+  ["machine_deleted", DELETED_HINT],
+]);
 
 export type SendFailure = Exclude<SendResult, { kind: "ok" }>;
 
@@ -126,7 +133,7 @@ export function createLink(base: RunBase, sendTimes: readonly number[] | null, o
           return {};
         }
         log("stopped", { reason: result.reason, status: result.status });
-        io.err(result.reason === "clock_skew" ? "PC の時計を合わせてください" : "フロントで登録し直してください");
+        io.err(STOPPED_HINTS.get(result.reason) ?? "フロントで登録し直してください");
         return { exit: result.exitCode };
       case "limited": {
         const until = at + result.retryAfterSeconds * 1000;

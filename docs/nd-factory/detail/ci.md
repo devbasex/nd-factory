@@ -18,6 +18,10 @@ covers:
   - "tools/docs-pages/**"
   - "tools/checks/src/staged-covers.ts"
   - "tools/checks/src/assembled-docs.ts"
+  - "tools/checks/src/data-form-check.ts"
+  - "packages/contracts/src/data-form.ts"
+  - "apps/nd-runtime/scripts/build-data-forms.ts"
+  - "apps/nd-runtime/scripts/state-forms.ts"
 ---
 # CI と手元の検査
 
@@ -27,7 +31,7 @@ covers:
 
 | 検査 | 場所 | 見つけるもの |
 | --- | --- | --- |
-| `check` | `eslint.config.js`・`tsconfig.base.json`・`vitest.config.ts` ほか | 書き方・型・古い生成物・テスト・依存の向き・使っていないコード・拡張機能を束ねられること・この文書の一式とファイルのずれ。静的な検査と、3 つに分けた単体テストを並列に動かし、まとめのジョブが判定する |
+| `check` | `eslint.config.js`・`tsconfig.base.json`・`vitest.config.ts` ほか | 書き方・型・古い生成物・テスト・依存の向き・使っていないコード・拡張機能を束ねられること・[データの形の番号の上げ忘れ](#データの形の番号を上げる)・この文書の一式とファイルのずれ。静的な検査と、3 つに分けた単体テストを並列に動かし、まとめのジョブが判定する |
 | `synth` | `.github/workflows/ci.yml` | AWS の資格情報なしで合成できること。Pull Request では、マージ先の合成と比べ、[データを持つ資源が消えるか置き換わること](pipeline.md#データを持つ資源の置き換えと削除) |
 | `e2e` | 同上 | フロントの操作と、大きな会話を開く速さと、スマートフォンの画面の崩れと、本物の Chromium に入れた [拡張機能](browser-extension.md#拡張機能の骨組み) の動き。14 に分けて動かし、まとめのジョブが判定する |
 | `e2e-screens` | 同上・`apps/web/playwright.screens.config.ts` | 主なページのスマートフォンでの見た目の、前のスクリーンショットからの変化 |
@@ -123,6 +127,23 @@ Renovate が上げない固定（例外）は、モックのビューアーの `
 | 本番の API は、1 つ前の Release の nd ランタイムとも動く | 要求と応答の項目を足すのはいつでもよい。消す・必須にする・意味を変えるのは、前の Release の nd ランタイムがもう使っていないときだけにする。`ND_RUNTIME_MIN_VERSION` を、前の Release の nd ランタイムより新しい値にしない | PC の更新は反映より後になる。更新の途中や、電源の入っていない PC がある |
 
 行の版の細かい手順は [行の版を上げる](database.md#行の版を上げる) にある。
+
+### データの形の番号を上げる
+
+保存する形を変える Pull Request は、[データの形の番号](../release-channels.md#替えられるかの決め方)（`packages/contracts/data/data-form.json`）も同じ Pull Request で上げる。CI の `check` が、保存する形の要約値の一覧（`npm run generate` が作る `generated/data-forms.json`）をマージ先との分岐点と比べ、上げ忘れを落とす（`tools/checks/src/data-form-check.ts`）。
+
+| 変えたこと | 1 つ上げる番号 |
+| --- | --- |
+| 次の版の行を読めるようにした（まだ書かない） | `reads.to` |
+| 書く形を次の版にした | `writes` |
+| 同じ版のまま形を直した・新しい種類の行かファイルを足した | `writes` と `reads.to` |
+| 古い形を読めなくした | `reads.from`。残った形のうち最も古いものを書いていた番号にする |
+| NDF の固定の点を上げて、NDF の記録の番号が変わった | `ndf` を NDF の番号に合わせ、変わったものと同じ番号も上げる |
+
+- 対象は、サービスのすべての行と、状態ディレクトリに残す JSON のファイル（`apps/nd-runtime/scripts/state-forms.ts`）である。ファイルを足して対象にするかを決めていなければ、テストが落ちる
+- 項目を足すだけの変更でも上げる。形を元に戻すときも、番号は下げずに上げる
+- 一覧の初めの要約値は、形を変えた 2 つの Pull Request を必ず衝突させる。後の方は、マージ先を取り込んでから、もう 1 つ上の番号にする。[生成物の作り直し](repository.md#マージで作り直すファイル) だけで衝突を解くと、番号がマージ先と同じままなので、同じ検査が落とす
+- zod の `refine`・`transform`・`catch` の中身と、JSON でないファイル・記録の行の形は一覧に表れない。これらを変えたときは、書く人が番号を上げる
 
 ## 異常系
 

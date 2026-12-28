@@ -67,7 +67,8 @@ export const RUNTIME_LOG_LINES = {
   runtime_outdated: { kind: "update", scope: "all", shown: ["min_version"] },
   runtime_update_started: { kind: "update", scope: "all", shown: ["version"] },
   runtime_updated: { kind: "update", scope: "all", shown: ["version", "node"] },
-  runtime_update_failed: { kind: "update", scope: "all", shown: ["version", "reason"] },
+  // refused は、署名の合う Release Manifest を受けなかった理由（release-receipts.ts の ReleaseRefusal）
+  runtime_update_failed: { kind: "update", scope: "all", shown: ["version", "reason", "refused"] },
   runtime_rolled_back: { kind: "update", scope: "all", shown: ["from", "to", "reason", "node"] },
   // 新しい版が起動の途中で落ちた。step は落ちた段階、error は誤りの名前
   run_start_failed: { kind: "update", scope: "all", shown: ["version", "step", "error"] },
@@ -87,6 +88,10 @@ export const RUNTIME_LOG_LINES = {
   pause_log_locked: { kind: "service", scope: "all" },
   pause_log_unreadable: { kind: "service", scope: "all" },
   pc_stop_failed: { kind: "service", scope: "all", shown: ["kind"] },
+  // フロントからの切り離しで、一覧を作れないか、途中で失敗した
+  detach_failed: { kind: "service", scope: "all", shown: ["reason"] },
+  // 選んだとおりに残せなかった。choice は残し方
+  detach_save_failed: { kind: "service", scope: "session", shown: ["session_id", "choice"] },
   power_watch_unavailable: { kind: "service", scope: "all", shown: ["command"] },
   status_write_failed: { kind: "service", scope: "all", shown: ["reason"] },
   collector_unavailable: { kind: "service", scope: "all", shown: ["reason"] },

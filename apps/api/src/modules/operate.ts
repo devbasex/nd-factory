@@ -47,3 +47,15 @@ const PLANNING = Symbol("operate.planning");
 /** 設定の案を受けるときの文脈。確定ではないので、呼ばれた操作は、この関数で確かめられないことを確定のときに任せてよい */
 export const planningContextOf = (db: Db, clock: Clock, userId: Id<"usr">): HandlerContext => ({ ...humanContextOf(db, clock, userId), requestScope: new Map([[PLANNING, true]]) });
 export const isPlanning = (ctx: HandlerContext): boolean => ctx.requestScope.get(PLANNING) === true;
+
+const REPOSITORIES_DEFERRED = Symbol("operate.repositories-deferred");
+
+/**
+ * セッションの AI が出した設定の案を、マシンの API の関数が受けるときの文脈。GitHub へは問い合わせず、リポジトリを登録できるかは確定に任せる
+ * （docs/nd-factory/mission-setting-plans.md の「案を受けるときは、外へ働きかけない」）
+ */
+export const sessionPlanningContextOf = (db: Db, clock: Clock, userId: Id<"usr">): HandlerContext => ({
+  ...humanContextOf(db, clock, userId),
+  requestScope: new Map([[PLANNING, true], [REPOSITORIES_DEFERRED, true]]),
+});
+export const areRepositoriesDeferred = (ctx: HandlerContext): boolean => ctx.requestScope.get(REPOSITORIES_DEFERRED) === true;

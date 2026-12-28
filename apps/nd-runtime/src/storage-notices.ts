@@ -12,7 +12,7 @@ import { readTextOrNull, writeSmall } from "./state.ts";
 
 const ALERT_FILE = join("storage", "alert.json");
 
-const savedSchema = z.object({
+export const savedSchema = z.object({
   alert: storageAlert.nullable(),
   docker_stopped: z.boolean(),
   // 最後にサーバーから受けた、持ち主の言語とマシンの名前

@@ -124,12 +124,14 @@ export const RUNTIME_FEATURES = [
   "handoff",
   "handover",
   "images",
+  "machine_detach",
   "machine_stop",
   "message_cancel",
   "mission",
   "mission_development",
   "mission_token",
   "own_issues",
+  "release_manifest",
   "repository_prepare",
   "repository_settings",
   "runtime_container",
@@ -147,5 +149,4 @@ export type RuntimeFeature =
   | (typeof RUNTIME_FEATURES)[number]
   | "github_check"
   | "local_environment"
-  | "machine_detach"
   | "pause";

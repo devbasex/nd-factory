@@ -358,20 +358,23 @@ async function deliverAnswer(github: Github, db: Db, open: OpenApprovalRow, with
 
 /** 確定した答え。待ちが解けるまで、同じ答えを何度でも返す。作れない答えは飛ばし、ほかの答えを止めない（次のハートビートがまた知らせる） */
 async function approvalAnswers(github: Github, db: Db, machineId: string, withAnsweredAt: boolean, log: Logger): Promise<ApprovalAnswer[]> {
-  const out: ApprovalAnswer[] = [];
   const failures: { approval_id: string; error: string }[] = [];
   // 一時停止中のセッションの答えは、行に残したまま、再開してから渡す
   const paused = await pausedSessions(db, machineId);
-  for (const { row } of (await openRows(db, machineId)).filter((open) => !paused.has(open.row.container_id))) {
-    try {
-      const answer = await deliverAnswer(github, db, row, withAnsweredAt, log);
-      if (answer !== null) out.push(answer);
-    } catch (error) {
-      failures.push({ approval_id: row.approval_id, error: error instanceof Error ? error.name : "unknown" });
-    }
-  }
+  const open = (await openRows(db, machineId)).filter(({ row }) => !paused.has(row.container_id));
+  // 並べて作る。GitHub が応答しないとき、チェックを待つ時間（MERGE_CHECK_WAIT_MS）が答えの件数だけ積み上がって関数が時間切れになるのを防ぐ
+  const answers = await Promise.all(
+    open.map(async ({ row }) => {
+      try {
+        return await deliverAnswer(github, db, row, withAnsweredAt, log);
+      } catch (error) {
+        failures.push({ approval_id: row.approval_id, error: error instanceof Error ? error.name : "unknown" });
+        return null;
+      }
+    }),
+  );
   if (failures.length > 0) log.error("マシンへ渡す答えを作れない", { machine_id: machineId, failed_count: failures.length, samples: failures.slice(0, 10) });
-  return out.slice(0, APPROVAL_ANSWERS_MAX);
+  return answers.filter((answer) => answer !== null).slice(0, APPROVAL_ANSWERS_MAX);
 }
 
 /**

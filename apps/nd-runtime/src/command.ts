@@ -165,3 +165,8 @@ export function createPipeRunner(command: string): PipeRunner {
     return { from: first, to: second };
   };
 }
+
+/** 今のプロセスと常駐サービスの終了に巻き込まれないよう、別のプロセスグループで Node.js のスクリプトを起こす。終わりは待たない */
+export function spawnApart(nodePath: string, args: readonly string[]): void {
+  spawn(nodePath, [...args], { detached: true, stdio: "ignore" }).unref();
+}

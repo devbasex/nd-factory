@@ -329,6 +329,38 @@ describe("createMigrateHandler", () => {
     expect(records.find((r) => r["msg"] === "migrate_page")).toMatchObject({ purpose: "users", migrate_id: MIGRATE_ID, rewritten: 1, skipped: 0, refused: 1 });
     expect(records.find((r) => r["msg"] === "migrate_refused")).toMatchObject({ migrate_id: MIGRATE_ID });
     expect(records.some((r) => r["msg"] === "migrate_done")).toBe(false);
+    // 続きを起こした印。鍵の値を含む続きの位置は載せない
+    const continued = records.filter((r) => r["msg"] === "migrate_continued");
+    expect(continued).toHaveLength(1);
+    expect(continued[0]).toMatchObject({ level: "info", purpose: "users", migrate_id: MIGRATE_ID, refused: 3 });
+    expect(continued[0]).not.toHaveProperty("cursor");
+  });
+
+  it("続きを起こせなければ投げ、migrate_continued も migrate_done も出さない", async () => {
+    const table = fakeTable();
+    table.seed("users", v1Row("a"));
+    const deps = depsOf(table, tablesWith("users", itemCodec()));
+    const handler = createMigrateHandler({ ...deps, reinvoke: () => Promise.reject(new Error("断られた")) });
+    await expect(handler(event(), contextWith(() => MIGRATE_RESERVE_MS))).rejects.toThrow("断られた");
+    expect(deps.logs.records().map((r) => r["msg"])).toEqual(["migrate_page"]);
+  });
+
+  it.each([
+    ["行の無い表", []],
+    ["書き手の版の行だけの表", ["a", "b"]],
+  ])("書き換える行が無くても（%s）、最後まで見たら migrate_done を 1 行だけ出す", async (_why, ids) => {
+    const table = fakeTable();
+    for (const id of ids) table.seed("users", v1Row(id));
+    const deps = depsOf(table, tablesWith("users", itemCodec()));
+    const handler = createMigrateHandler({ ...deps, reinvoke: () => Promise.reject(new Error("起こし直さない")) });
+    // 先に 1 回流して、書き換える行を無くす
+    await handler(event(), contextWith(() => 60_000));
+    const before = deps.logs.records().length;
+    await handler(event(), contextWith(() => 60_000));
+    const records = deps.logs.records().slice(before);
+    expect(records.map((r) => r["msg"])).toEqual(["migrate_page", "migrate_done"]);
+    expect(records[0]).toMatchObject({ rewritten: 0, migrate_id: MIGRATE_ID });
+    expect(records[1]).toMatchObject({ level: "info", refused: 0, migrate_id: MIGRATE_ID });
   });
 
   it("終わったら migrate_done に合計を出し、合計が 1 以上なら error、0 なら info の水準で出し、起こし直さない", async () => {

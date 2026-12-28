@@ -13,7 +13,7 @@ const DAY_MS = 86_400_000;
 /** 0 時を過ぎてから、前の日のファイルに書き足されなくなったとみるまで（日をまたいだ測りの書き込みを待つ） */
 const DAY_SETTLE_MS = 10 * 60_000;
 
-const cursorSchema = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), offset: z.int().min(0) });
+export const cursorSchema = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), offset: z.int().min(0) });
 type LogCursor = z.infer<typeof cursorSchema>;
 type LogBatch = { readonly lines: StorageLogLine[]; readonly cursor: LogCursor };
 

@@ -26,7 +26,7 @@ const SUPERVISOR_RETRY: Retry = { waitMs: 15 * 60_000, tries: 1 };
 /** `at` は最後に打つ前の時刻。`text` は答えを打ったときの NDF の理由 */
 const recordSchema = z.object({ answer_id: z.string(), at: z.int(), tries: z.int(), text: z.string().nullable().optional() });
 type Record = z.infer<typeof recordSchema>;
-const fileSchema = z.object({ records: z.array(recordSchema) });
+export const fileSchema = z.object({ records: z.array(recordSchema) });
 
 type RunAnswer = Extract<ApprovalAnswer, { kind: "approval" }>;
 type AskAnswer = Extract<ApprovalAnswer, { kind: "ask" }>;

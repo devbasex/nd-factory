@@ -43,7 +43,7 @@ function termsAt(git: GitRun, at: string, source: string): string[] {
 }
 
 /** 基点と先端の分岐点。語を足したかを比べる元にする */
-function forkPoint(git: GitRun, base: string, head: string): string {
+export function forkPoint(git: GitRun, base: string, head: string): string {
   const got = git(["merge-base", base, head]);
   if (got.status !== 0) throw new Error(`git merge-base が終了コード ${String(got.status)} で失敗した（${base} ${head}）`);
   return got.stdout.trim();

@@ -9,6 +9,7 @@
     "./cloud-federation": "./src/cloud-federation.ts",
     "./web-config": "./src/web-config.ts",
     "./web-files": "./src/web-files.ts",
+    "./data-form": "./src/data-form.ts",
     "./release-files": "./src/release-files.ts",
     "./release-manifest": "./src/release-manifest.ts",
     "./server-diagnosis": "./src/server-diagnosis.ts",

@@ -10,7 +10,8 @@ import { TTL_ATTRIBUTE } from "@nd-factory/contracts/rows/common";
 import { TABLE_PURPOSES, TABLES } from "@nd-factory/contracts/tables";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
-import { SUPERSEDED_WEB_FILES_KEY, WEB_FILES_KEY, type WebFiles } from "@nd-factory/contracts/web-files";
+import { STEPPING_STONE_KEY } from "@nd-factory/contracts/release-files";
+import { type SteppingStone, SUPERSEDED_WEB_FILES_KEY, WEB_FILES_KEY, type WebFiles } from "@nd-factory/contracts/web-files";
 import { ArnFormat, CfnOutput, Duration, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
 import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute, WebSocketApi, WebSocketStage } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration, WebSocketLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
@@ -75,6 +76,7 @@ import { addResponseKeys } from "./response-keys.ts";
 import { contentDigest, releaseDraft, type RuntimeParts } from "./release-draft.ts";
 import { RELEASE_DRAFT_METADATA } from "./release-manifest.ts";
 import { RELEASE_METADATA } from "./runtime-release.ts";
+import { passStableReadsTo } from "./stable-reads.ts";
 import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, grantSecretPurge, type SecretStore } from "./secret-store.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { WEB_MARK_CODE, WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
@@ -109,6 +111,8 @@ const NOTIFY_DIGEST_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/no
 const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/dist/nd-runtime.mjs", import.meta.url));
 // 束ねた nd ランタイムの 1 行目のバージョン（apps/nd-runtime/scripts/bundle.ts が入れる）。署名する値が中身と食い違わないよう、ファイルそのものから読む
 const ND_RUNTIME_VERSION_LINE = /^\/\/ nd-runtime (\d+\.\d+\.\d+)\n/;
+// 年月日の番号（`2026.1228.524`）
+const DATED_VERSION = /^\d{4}\./;
 // 束ねた nd ランタイムの隣に、束ねるとき（apps/nd-runtime/scripts/bundle.ts）が書く登録のスクリプト
 const ND_SETUP_FILE = "nd-setup.sh";
 // 同じ隣に書く、nd ランタイムのコンテナの部分（#1765）と、その 1 行目のバージョンと取り決めの版
@@ -252,7 +256,6 @@ export class AppStack extends Stack {
     // フラグの値と SaaS オーナーを読み書きする（apps/api/src/modules/saas。#1751）
     grantTables(fn, [saas]);
     const senders = this.addNotifyFunction({ names, webOrigin, tables: { notices, projects, teams, users, decisions } });
-    this.addGithubApp(names, s.github_app, fn, senders);
     // 受け取る人に通知のトグルが On かを読む（#1753）
     for (const sender of senders) {
       sender.addEnvironment(saas.envName, saas.table.tableName);
@@ -287,7 +290,9 @@ export class AppStack extends Stack {
         redirectUri: idpResponseUrl(s, this.region),
       });
     }
-    const { machineApi, local, localKey, downloads, runtimeParts } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
+    const ndRuntimeBundlePath = props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE;
+    const { machineApi, local, localKey, downloads, runtimeParts } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
+    this.addGithubApp(names, s.github_app, fn, [...senders, machineApi]);
     // ハートビートの応答に、マシンの持ち主に効くフラグを載せる
     grantFlagReads(machineApi, saas);
     grantConnectorProofs(machineApi, connectors.table);
@@ -312,7 +317,10 @@ export class AppStack extends Stack {
     };
 
     // 反映のステージがこの値に番号を足し、Release Manifest に署名する（release-manifest.ts）
-    if (s.pipeline) this.addMetadata(RELEASE_DRAFT_METADATA, releaseDraft(runtimeParts, props.webDistPath, props.sessionImage));
+    if (s.pipeline) {
+      this.addMetadata(RELEASE_DRAFT_METADATA, releaseDraft(runtimeParts, { webDistPath: props.webDistPath, ndRuntimeBundlePath }, props.sessionImage));
+      passStableReadsTo(this);
+    }
 
     new BucketDeployment(this, "WebDeployment", {
       sources: [Source.asset(props.webDistPath), Source.jsonData("config.json", this.webConfig), Source.jsonData(WEB_FILES_KEY, webFilesOf(props.webDistPath, downloads))],
@@ -393,9 +401,10 @@ export class AppStack extends Stack {
   }
 
   // リポジトリの GitHub App の秘密の器を 2 つ作る。app（App の ID など）は、人が器へ本物の値を入れた後に書く。
-  // 書いた設置でだけ、api-fn と通知を送る関数に App の値と器の名前を渡し、api-fn に 2 つの器の読み取りを許す。
-  // 通知を送る関数は、送る直前に依頼の PR の今の先頭と CI を読むだけなので、秘密鍵の器だけを読める
-  private addGithubApp(names: AppResourceNames, settings: Settings["github_app"], fn: NodejsFunction, senders: readonly NodejsFunction[]): void {
+  // 書いた設置でだけ、api-fn と keyReaders に App の値と器の名前を渡し、api-fn に 2 つの器の読み取りを許す。
+  // keyReaders は、導入の token だけを使うので、秘密鍵の器だけを読める。通知を送る関数（送る直前に依頼の PR の今の先頭と CI を読む）と、
+  // マシンの API の関数（承認のチェックを付け、設定の控えを渡す前に公開の範囲を確かめる。#3158）である
+  private addGithubApp(names: AppResourceNames, settings: Settings["github_app"], fn: NodejsFunction, keyReaders: readonly NodejsFunction[]): void {
     if (!settings) return;
     const secret = (id: string, name: string, description: string) =>
       new Secret(this, id, { secretName: name, description, generateSecretString: { passwordLength: 32, excludePunctuation: true } });
@@ -410,9 +419,9 @@ export class AppStack extends Stack {
       [API_ENV_NAMES.githubAppClientSecretId]: clientSecret.secretArn,
       [API_ENV_NAMES.githubAppPrivateKeyId]: privateKey.secretArn,
     };
-    for (const target of [fn, ...senders]) for (const [name, value] of Object.entries(environment)) target.addEnvironment(name, value);
+    for (const target of [fn, ...keyReaders]) for (const [name, value] of Object.entries(environment)) target.addEnvironment(name, value);
     grantSecrets(fn, [clientSecret, privateKey]);
-    for (const sender of senders) grantSecrets(sender, [privateKey]);
+    for (const reader of keyReaders) grantSecrets(reader, [privateKey]);
   }
 
   // 通知を送る関数（#286）。通知の行ができるたびに、通知の表のストリームが呼ぶ。読み手は通知・プロジェクト・席・利用者・承認の依頼の表と、送る直前の判定に要る GitHub App（addGithubApp が許す）と、急ぎかを決めるセッションのキュー（表 local。addLocalMachines が許す）だけ。
@@ -697,7 +706,7 @@ export class AppStack extends Stack {
       retryAttempts: 0,
     });
     fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:ListBucket"], resources: [bucket.bucketArn] }));
-    fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:GetObject"], resources: [WEB_FILES_KEY, SUPERSEDED_WEB_FILES_KEY].map((key) => bucket.arnForObjects(key)) }));
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:GetObject"], resources: [WEB_FILES_KEY, SUPERSEDED_WEB_FILES_KEY, STEPPING_STONE_KEY].map((key) => bucket.arnForObjects(key)) }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:PutObject"], resources: [bucket.arnForObjects(SUPERSEDED_WEB_FILES_KEY)] }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:DeleteObject"], resources: [bucket.arnForObjects("*")] }));
     new Schedule(this, "WebPurgeSchedule", {
@@ -904,24 +913,26 @@ export class AppStack extends Stack {
     const setupSha256 = createHash("sha256").update(setupContent).digest("hex");
     const setupName = ndSetupDownloadName(setupSha256);
     const containerName = ndRuntimeContainerDownloadName(containerSha256);
+    const version = ND_RUNTIME_VERSION_LINE.exec(content.toString("utf8"))?.[1];
+    if (version === undefined) throw new Error(`束ねた nd ランタイムにバージョンが無い: ${props.bundlePath}（npm run build:web を打ってからやり直す）`);
+    // 番号を SemVer に替えると書かなくなり、置き場の一覧は最後の年月日の版（踏み台の版）を指し続ける。読むのは古い版のファイルを消す関数だけ
+    const steppingStone: SteppingStone | null = DATED_VERSION.test(version) ? { files: [name, containerName] } : null;
     new BucketDeployment(this, "NdRuntimeDeployment", {
-      sources: [Source.data(name, content.toString("utf8")), Source.data(containerName, containerContent.toString("utf8")), Source.data(setupName, setupContent.toString("utf8"))],
+      sources: [...(steppingStone === null ? [] : [Source.jsonData(STEPPING_STONE_KEY, steppingStone)]), Source.data(name, content.toString("utf8")), Source.data(containerName, containerContent.toString("utf8")), Source.data(setupName, setupContent.toString("utf8"))],
       destinationBucket: props.bucket,
       prune: false,
       contentType: "text/javascript; charset=utf-8",
       cacheControl: [CacheControl.fromString("public, max-age=31536000, immutable")],
     });
-    // 反映のステージがこの値に署名し、マシンへ配る（runtime-release.ts）
-    const version = ND_RUNTIME_VERSION_LINE.exec(content.toString("utf8"))?.[1];
-    if (version === undefined) throw new Error(`束ねた nd ランタイムにバージョンが無い: ${props.bundlePath}（npm run build:web を打ってからやり直す）`);
     const [, containerVersion, protocol] = ND_RUNTIME_CONTAINER_VERSION_LINE.exec(containerContent.toString("utf8")) ?? [];
     if (containerVersion === undefined) throw new Error(`nd ランタイムのコンテナの部分にバージョンが無い: ${ND_RUNTIME_CONTAINER_FILE}（npm run build:web を打ってからやり直す）`);
+    // 反映のステージがこの値に署名し、マシンへ配る（runtime-release.ts）
     this.addMetadata(RELEASE_METADATA, { version, sha256, container: { version: containerVersion, sha256: containerSha256, protocol: Number(protocol) } });
     const parts: RuntimeParts = {
       runtime: { version, content: contentDigest(content.toString("utf8"), version), sha256 },
       runtime_container: { version: containerVersion, content: contentDigest(containerContent.toString("utf8"), containerVersion), sha256: containerSha256, protocol: Number(protocol) },
     };
-    return { url: `${props.webOrigin}/${name}`, sha256, setup: { url: `${props.webOrigin}/${setupName}`, sha256: setupSha256 }, files: [name, containerName, setupName], parts };
+    return { url: `${props.webOrigin}/${name}`, sha256, setup: { url: `${props.webOrigin}/${setupName}`, sha256: setupSha256 }, files: [name, containerName, setupName, ...(steppingStone === null ? [] : [STEPPING_STONE_KEY])], parts };
   }
 
   // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machine-messages.md の「会話の文に画像を添える」）。フロントは期限付きの送り先へ直に送り、
