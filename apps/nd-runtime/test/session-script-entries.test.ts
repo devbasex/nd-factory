@@ -249,6 +249,8 @@ describe("session.sh", SCRIPT_TIMEOUT, () => {
     expect(await sh([join(root, "nd-browser"), "status"], join(root, "elsewhere"))).toBe("copy nd-browser status\n");
     // 機能の使われ方を読む nd-feature-usage も、同じ場所に置く（#2635）
     expect(await sh([join(root, "nd-feature-usage"), "usage.json"], join(root, "elsewhere"))).toBe("copy nd-feature-usage usage.json\n");
+    // nd ランタイムのログと状態を読む nd-diagnose も、同じ場所に置く（#2875）
+    expect(await sh([join(root, "nd-diagnose"), "logs", "--since", "2h"], join(root, "elsewhere"))).toBe("copy nd-diagnose logs --since 2h\n");
     // AWS のプロファイルを足す nd-aws-profile は、nd ランタイムでなく session.sh の手順を打つ（#2452）
     expect(await sh([join(root, "nd-aws-profile"), "--help"], join(root, "elsewhere"))).toContain("usage: nd-aws-profile");
     // Redmine を走査する nd-ticket-scan も、session.sh の手順を打つ。管理先が Redmine でなければ何も出さない（#2494）

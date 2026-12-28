@@ -87,12 +87,13 @@ export function createPolls({ log, signal, status, waker }: RunBase, { sessions,
   };
   /**
    * 依頼を出したコンテナの中のコマンドが結果を待つので、承認の読み取りより短い間隔で見に行く（`nd-approvals answer|escalate|withdraw`。#1385）。
+   * 送信の一時停止の間は、サーバーへ何も送らずに答える依頼だけを受ける（`answersWhilePaused`）。
    * 同じ 1 回で待っている質問と承認の印も見て、変わっていれば、間隔を待たずに `ndf` の様子を読む（#2289）
    */
   let relayPollAtMs = 0;
   let relayPolling = false;
   const pollRelay = (at: number): void => {
-    if (at < relayPollAtMs || status.paused) return;
+    if (at < relayPollAtMs) return;
     relayPollAtMs = at + RELAY_POLL_MS;
     if (relayPolling) return;
     relayPolling = true;
@@ -101,8 +102,9 @@ export function createPolls({ log, signal, status, waker }: RunBase, { sessions,
       for (const place of await sessions.places()) {
         const { requests, mark } = await sessions.jobs.read_relay({ session_id: place.container_id });
         const reading: RelayReading = { container_id: place.container_id, requests: new Map(requests.map(([dirName, items]) => [dirName, new Map(items)])), mark };
-        if (await readAreas((area) => area.readRequests?.(reading, place))) found = true;
-        if (markChanged(reading)) ndfSoon();
+        const { paused } = status;
+        if (await readAreas((area) => (paused && area.answersWhilePaused !== true ? undefined : area.readRequests?.(reading, place)))) found = true;
+        if (!paused && markChanged(reading)) ndfSoon();
       }
       if (found) waker.wake();
     })()
@@ -115,8 +117,8 @@ export function createPolls({ log, signal, status, waker }: RunBase, { sessions,
   };
   return {
     ndfSoon,
-    /** 次に見に行く時刻のうち早い方。一時停止の間は、依頼を見に行かない */
-    nextAtMs: (): number => Math.min(ndfPollAtMs, status.paused ? Number.POSITIVE_INFINITY : relayPollAtMs),
+    /** 次に見に行く時刻のうち早い方 */
+    nextAtMs: (): number => Math.min(ndfPollAtMs, relayPollAtMs),
     area: {
       poll: (at) => {
         pollNdf(at);

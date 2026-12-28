@@ -41,6 +41,8 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   session_pause: ["session_containers.pause"],
   plugins: ["plugins.create"],
   problem_report: "recorded",
+  // PC の中だけで済み、API に何も届かない
+  self_diagnosis: "unmeasured",
 };
 
 // 使われ方が少なくて当たり前なので判定しない操作。読む操作（ページを開くと呼ばれ、使ったかを表さない）のほか、

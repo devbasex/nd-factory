@@ -1,0 +1,10 @@
+{
+  "order": 200,
+  "description": "nd ランタイムのログと状態を読む（docs/nd-factory/runtime-log-reading.md）。セッションの中のコマンド nd-diagnose",
+  "descriptionKey": "feature_flag.self_diagnosis",
+  "defaultValue": false,
+  "offReason": "セッションの AI への案内と、検証環境での通しの確かめが済むまで、通して使えない",
+  "kind": "release",
+  "removeBy": "2027-03-28",
+  "issue": "#2875"
+}
