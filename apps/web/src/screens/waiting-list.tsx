@@ -8,6 +8,7 @@ import { useKeptState } from "../sw/kept-state.ts";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
+import { type AiRole, RoleIcon, roleOf } from "../ui/role-icon.tsx";
 import { SelectField } from "../ui/select-field.tsx";
 import { detailPanelId } from "../ui/panels.ts";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
@@ -64,6 +65,8 @@ export type Entry = {
   key: string;
   kind: BellKind;
   badge: StatusBadgeProps;
+  // 依頼を出した役。承認の依頼でないものと、値の無い依頼は null
+  role: AiRole | null;
   // 問いの 1 文。無ければ、読めた質問の文か、種類ごとの文を出す
   title: string | null;
   blocks: MessageKey;
@@ -96,6 +99,7 @@ const entryOfApproval = (row: ApprovalRow, item: BellItem | null): Entry => ({
   key: approvalKey(row.approval_id),
   kind: kindOfGate(row.gate),
   badge: { tone: "waiting", labelKey: GATE_KEYS[row.gate] },
+  role: roleOf(row.issuer),
   title: row.title,
   blocks: BLOCK_KEYS[row.gate],
   issues: row.issues,
@@ -115,14 +119,15 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
   const { about } = item;
   const base = { key: item.key, kind: item.kind, title: item.title, since: item.since, organizer: null, item };
   if (about.type === "approval") {
-    const { gate, issues, projectId, approvalId, version, estimate } = about;
-    return { ...base, badge: { tone: "waiting", labelKey: GATE_KEYS[gate] }, blocks: BLOCK_KEYS[gate], issues, projectId, estimate, mark: String(version), approval: { id: approvalId, projectId } };
+    const { gate, issues, projectId, approvalId, version, estimate, issuer } = about;
+    return { ...base, badge: { tone: "waiting", labelKey: GATE_KEYS[gate] }, role: roleOf(issuer), blocks: BLOCK_KEYS[gate], issues, projectId, estimate, mark: String(version), approval: { id: approvalId, projectId } };
   }
   return {
     ...base,
     // 端末での選択のうち、ツールの許可と見分けたものだけは、その名前で出す
     badge: { tone: KIND_TONES[item.kind], labelKey: about.type === "permission" && about.choice === "permission" ? "frame.bell.kinds.toolPermission" : KIND_KEYS[item.kind] },
     blocks: about.type === "login" && about.reason !== undefined ? "screens.approvals.blocks.loginExpired" : `screens.approvals.blocks.${about.type}`,
+    role: null,
     issues: [],
     estimate: null,
     projectId: containerProject(item.place?.container_id),
@@ -490,6 +495,7 @@ function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, to, 
   return (
     <li data-row={entry.approval?.id ?? entry.key}>
       <SearchLink className="nd-queue-row" search={to} onClick={onOpen} onDoubleClick={() => dock?.pinPanel(detailPanelId(entry.key))} aria-current={current ? "true" : undefined}>
+        {entry.role === null ? null : <RoleIcon role={entry.role} />}
         {unread ? (
           <span className="nd-unread" data-unread="">
             <span aria-hidden="true">●</span>

@@ -247,6 +247,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 対応中の役のアイコン。行の高さと題の幅を保つよう、ほかの所より小さくする */
+.nd-run-label > .nd-role-icon {
+  inline-size: 20px;
+  block-size: 20px;
+  margin-inline-end: var(--space-1);
+}
+.nd-run-label > .nd-role-icon > svg {
+  inline-size: 15px;
+  block-size: 15px;
+}
 .nd-run-label[aria-expanded="true"] {
   color: var(--color-text);
   text-decoration: underline;
