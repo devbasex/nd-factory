@@ -24,15 +24,16 @@ const sha256Of = (proof: string): string => createHash("sha256").update(proof, "
 // refusal はログにだけ出す理由
 export type IssuedConnectorProof = { readonly ok: true; readonly sealed: SealedSecrets; readonly writes: readonly TransactItem[] } | { readonly ok: false; readonly refusal: string };
 
-/** このマシンで始める途中か動いているセッション 1 つの証明を作り、要求の公開鍵で包む。書き込みは、要求の照合と 1 回のトランザクションで確定させる。トグルは呼ぶ側が先に見る */
-export async function issueConnectorProof(db: Db, machine: MachineRow, request: z.infer<typeof connectorProofsRequest>, nowMs: number): Promise<IssuedConnectorProof> {
+/** このマシンで始める途中か動いているセッション 1 つの証明を作り、中継の宛先と一緒に要求の公開鍵で包む。書き込みは、要求の照合と 1 回のトランザクションで確定させる。トグルは呼ぶ側が先に見る */
+export async function issueConnectorProof(db: Db, machine: MachineRow, request: z.infer<typeof connectorProofsRequest>, nowMs: number, relayUrl: string | null = null): Promise<IssuedConnectorProof> {
+  if (relayUrl === null) return { ok: false, refusal: "relay_url_missing" };
   const session = await sessionOfRequest(db, machine, request);
   if (session === null || !isLive(session)) return { ok: false, refusal: "not_live" };
   const seated = await stillSeated(db, machine, session);
   if (!seated.ok) return seated;
 
   const expiresAtMs = nowMs + CONNECTOR_PROOF_LIFETIME_MS;
-  const issued: ConnectorProof = { proof: newTokenSecret(), expires_at: new Date(expiresAtMs).toISOString() };
+  const issued: ConnectorProof = { proof: newTokenSecret(), expires_at: new Date(expiresAtMs).toISOString(), relay_url: relayUrl };
   const item = rowToCreate(connectorProofCodec, {
     proof_sha256: sha256Of(issued.proof),
     user_id: machine.user_id,

@@ -5,8 +5,7 @@ import type { Settings } from "@nd-factory/contracts/settings";
 import { Duration, type Stack } from "aws-cdk-lib";
 import { PolicyStatement } from "aws-cdk-lib/aws-iam";
 import type { IKey, Key } from "aws-cdk-lib/aws-kms";
-import { FunctionUrlAuthType, type IFunction, InvokeMode } from "aws-cdk-lib/aws-lambda";
-import type { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
+import { type Function as LambdaFunction, FunctionUrlAuthType, type IFunction, InvokeMode } from "aws-cdk-lib/aws-lambda";
 import { Schedule, ScheduleExpression, ScheduleTargetInput } from "aws-cdk-lib/aws-scheduler";
 import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import type { AppResourceNames } from "./naming.ts";
@@ -29,6 +28,8 @@ const CONNECTOR_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/connec
 const CONNECTOR_PURGE_INTERVAL = Duration.minutes(10);
 
 type ConnectorFunctionProps = {
+  // コネクタの証明を発行する、マシンの API の関数。中継の宛先を証明に添えて返す
+  readonly machineApi: LambdaFunction;
   readonly names: Pick<AppResourceNames, "connectorFunction" | "connectorPurgeSchedule">;
   readonly webOrigin: string;
   readonly connectors: ConnectorStore;
@@ -36,8 +37,8 @@ type ConnectorFunctionProps = {
   readonly tables: Readonly<Record<"users" | "teams" | "projects" | "local" | "saas" | "audit", ServiceTable>>;
 };
 
-/** コネクタの中継の関数（apps/api/src/entries/connector-fn.ts）と、関数の URL と、残せない接続を消すスケジュール */
-export function addConnectorFunction(stack: Stack, { names, webOrigin, connectors, localKey, tables }: ConnectorFunctionProps): NodejsFunction {
+/** コネクタの中継の関数（apps/api/src/entries/connector-fn.ts）と、関数の URL と、残せない接続を消すスケジュール。関数の URL は、マシンの API の関数の環境変数にも渡す */
+export function addConnectorFunction(stack: Stack, { names, webOrigin, connectors, localKey, tables, machineApi }: ConnectorFunctionProps): void {
   const fn = nodeFunction(stack, "ConnectorFunction", {
     functionName: names.connectorFunction,
     entry: CONNECTOR_ENTRY,
@@ -69,13 +70,13 @@ export function addConnectorFunction(stack: Stack, { names, webOrigin, connector
     }),
   );
   // 呼ぶ人は、中継がコネクタの証明で確かめる。Claude Code は AWS の署名を付けられないので、URL の側では認証しない
-  fn.addFunctionUrl({ authType: FunctionUrlAuthType.NONE, invokeMode: InvokeMode.RESPONSE_STREAM });
+  const { url } = fn.addFunctionUrl({ authType: FunctionUrlAuthType.NONE, invokeMode: InvokeMode.RESPONSE_STREAM });
+  machineApi.addEnvironment(API_ENV_NAMES.connectorRelayUrl, url);
   new Schedule(stack, "ConnectorPurgeSchedule", {
     scheduleName: names.connectorPurgeSchedule,
     schedule: ScheduleExpression.rate(CONNECTOR_PURGE_INTERVAL),
     target: new LambdaInvoke(fn, { input: ScheduleTargetInput.fromObject({ scheduled: "purge" }) }),
   });
-  return fn;
 }
 
 /** コネクタの証明を発行する関数（apps/api/src/modules/local/connector-proofs.ts）に、行を足すことだけを許す。接続と暗号文の行は読ませない */

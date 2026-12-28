@@ -291,7 +291,7 @@ export class AppStack extends Stack {
     // ハートビートの応答に、マシンの持ち主に効くフラグを載せる
     grantFlagReads(machineApi, saas);
     grantConnectorProofs(machineApi, connectors.table);
-    addConnectorFunction(this, { names, webOrigin, connectors, localKey, tables: { users, teams, projects, local, saas, audit } });
+    addConnectorFunction(this, { names, webOrigin, connectors, localKey, machineApi, tables: { users, teams, projects, local, saas, audit } });
 
     this.addRowVersionFunctions({ names, settings: s, tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, local, secrets.table, saas, connectors.table], localKey });
     this.addFeatureUsage(names, { users, projects, audit, saas });

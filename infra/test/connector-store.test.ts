@@ -1,7 +1,7 @@
 import { TABLE_PURPOSES } from "@nd-factory/contracts/tables";
 import { beforeAll, describe, expect, it } from "vitest";
 import { CONNECTOR_FN_GRANTS } from "../../packages/contracts/test/fixtures/machine-tables.ts";
-import { build, type Built, functionNamed, soleResource, statementsFor, tableNamed } from "./app-stack/support.ts";
+import { build, type Built, functionNamed, soleResource, statementsFor, tableNamed, variablesOf } from "./app-stack/support.ts";
 import { BASE_SETTINGS, resources } from "./support.ts";
 
 // コネクタの保管（docs/nd-factory/connectors.md の「保管と更新」）の鍵とテーブル
@@ -82,6 +82,11 @@ describe("コネクタの中継の関数", () => {
     expect(relay().props["Timeout"]).toBe(300);
     expect(ofRelay("AWS::Lambda::Url", "TargetFunctionArn")).toMatchObject([{ AuthType: "NONE", InvokeMode: "RESPONSE_STREAM" }]);
     built.template.resourceCountIs("AWS::Lambda::Url", 1);
+  });
+
+  it("マシンの API の関数に、この関数の URL を渡す", () => {
+    const [[urlId] = []] = Object.entries(resources(built.template)).filter(([, r]) => r.Type === "AWS::Lambda::Url");
+    expect(variablesOf(functionNamed(built.template, "acme-test-machine-api"))["CONNECTOR_RELAY_URL"]).toEqual({ "Fn::GetAtt": [urlId, "FunctionUrl"] });
   });
 
   it("関数の URL からの呼び出しだけを、だれにでも許す", () => {
