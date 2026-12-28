@@ -1,5 +1,6 @@
 import delegationsListDoc from "@nd-factory/contracts/generated/dummy/delegations.list.json";
 import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
+import type { GuideMode } from "@nd-factory/contracts/values";
 import { vi } from "vitest";
 import type { ScreenDevice } from "../../src/app/device-view.ts";
 import { FeatureFlagsContext, type FeatureFlagValues } from "../../src/app/feature-flags.ts";
@@ -109,6 +110,8 @@ export type Options = {
   readTime?: ScreenIo["readTime"];
   isCurrent?: ScreenIo["auth"]["isCurrent"];
   locale?: "ja" | "en";
+  /** トグルと合わせた進め方。省けば通常モード */
+  guideMode?: GuideMode;
   teams?: FrameState["teams"];
   onDeleted?: () => void;
 };
@@ -133,7 +136,7 @@ export function meScreen(o: Options = {}) {
       {...(o.onDeleted === undefined ? {} : { onDeleted: o.onDeleted })}
     />
     </FeatureFlagsContext>,
-    createI18n(o.locale ?? "ja", "UTC", () => NOW),
+    createI18n(o.locale ?? "ja", "UTC", () => NOW, o.guideMode),
   );
   return { ...view, calls };
 }

@@ -1,0 +1,7 @@
+{
+  "term": "学ぶ問い",
+  "identifier": "learn",
+  "context": "platform",
+  "meaning": "学ぶ支援で、作っているものを例に、起きることを予想してもらう問い。NDF が区分 `ndf-ask:learn` で出し、ビギナーモードの人にだけ会話の中のカードで見せる。工程は答えを待たず、「承認待ち・問い合わせ」にも通知にも出さない",
+  "source": "docs/nd-factory/beginner-mode.md"
+}

@@ -10,11 +10,13 @@ import type { AssistantBlock, AssistantUnit, DisplayUnit, ImageRef } from "./typ
 
 /**
  * detail は、内部の行と本文のある思考も出す切り替え。入れたときは何も隠さないので、ツールの実行もまとめない。
- * safetyCards は、守りの検査の結果をカードで出すか（トグル guide.safety_check）。出さなければ、ほかのツールの実行と同じくまとめる
+ * safetyCards は、守りの検査の結果をカードで出すか（トグル guide.safety_check）。出さなければ、ほかのツールの実行と同じくまとめる。
+ * learnCards は、学ぶ問いのカードで出す呼び出しの ID（ビギナーモードでだけ渡る）
  */
-export function shownUnits(units: readonly DisplayUnit[], detail: boolean, safetyCards = false): readonly DisplayUnit[] {
+export function shownUnits(units: readonly DisplayUnit[], detail: boolean, safetyCards = false, learnCards?: ReadonlySet<string>): readonly DisplayUnit[] {
   const visible = visibleUnits(units, detail);
-  return detail ? visible : groupTools(visible, (block) => isGrouped(block) && !(safetyCards && isSafetyCall(block)));
+  const isLearnCard = (block: AssistantBlock) => block.type === "tool_use" && learnCards?.has(block.id) === true;
+  return detail ? visible : groupTools(visible, (block) => isGrouped(block) && !(safetyCards && isSafetyCall(block)) && !isLearnCard(block));
 }
 
 function visibleUnits(units: readonly DisplayUnit[], detail: boolean): readonly DisplayUnit[] {

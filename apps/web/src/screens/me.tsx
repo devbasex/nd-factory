@@ -25,6 +25,7 @@ import { GuideModeChoice } from "./me-guide-mode.tsx";
 import { LocalBrowserList } from "./me-local-browsers.tsx";
 import { type AuthSetup, AuthSetupPanel, missingCount, useAuthSetup } from "./me-ndf-auth-setup.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
+import { UnderstandingList } from "./me-understandings.tsx";
 import { PLUGIN_SECRET_VIEWS, type PluginCounts, PluginList, PluginsAndSecrets } from "./me-plugins.tsx";
 import { LOCALES, Profile } from "./me-profile.tsx";
 import { SecretTransfer } from "./secret-transfer.tsx";
@@ -308,6 +309,7 @@ function profileItem({ client, io, self, onSettings, t, returnTo, user, row }: I
         {self.kind === "boot" ? <BootIdentity self={self.self} /> : <Identity userId={row.user_id} since={row.created_at} />}
         <Profile {...{ row, client, io, returnTo, onSettings }} reload={user.reload} />
         <GuideModeChoice {...{ client, io, returnTo }} read={user} row={row} />
+        <UnderstandingList {...{ client, io, returnTo }} />
       </>
     ),
   };
