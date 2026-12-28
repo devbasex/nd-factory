@@ -201,6 +201,18 @@ describe("statusCommand", () => {
     expect(JSON.parse(json.out.join("\n"))).toMatchObject({ signing_failed: failure });
   });
 
+  it.each([false, true])("状態の写しに最後の失敗の記録があっても、出力は変わらない（--json: %s）", async (json) => {
+    await registered();
+    await runAlive();
+    const outputOf = async (over: Partial<RuntimeSnapshot>): Promise<string[]> => {
+      await writeRuntimeStatus(dir, sampleSnapshot(over));
+      const fake = fakeIo({ home: root });
+      await statusCommand(dir, { json }, fake.io);
+      return fake.out;
+    };
+    expect(await outputOf({ last_failure: { at: "2026-12-10T01:06:00.000Z", reason: "network", network: "dns" } })).toEqual(await outputOf({}));
+  });
+
   describe("confirmServiceReached（登録の最後の確かめ。#1129）", () => {
     const SINCE = Date.parse("2026-12-10T01:00:00.000Z");
     const confirm = async (snapshot: RuntimeSnapshot | null, opts: { alive?: boolean } = {}) => {

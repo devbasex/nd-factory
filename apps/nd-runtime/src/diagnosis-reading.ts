@@ -35,8 +35,8 @@ type LogPage = z.infer<typeof logPage>;
 /** 読む範囲。since を含み、until を含まない */
 export type LogRange = { readonly since: string; readonly until: string; readonly kinds: readonly string[] };
 
-/** だれに出すかと、値の中にあれば伏せる、PC を特定できる文字列 */
-export type Viewer = { readonly containerId: string; readonly hidden: readonly string[] };
+/** だれに出すか（セッションでないときは null で、セッションに結び付く行を出さない）と、値の中にあれば伏せる、PC を特定できる文字列 */
+export type Viewer = { readonly containerId: string | null; readonly hidden: readonly string[] };
 
 const withoutHidden = (text: string, hidden: readonly string[]): string => hidden.reduce((rest, value) => (value === "" ? rest : rest.replaceAll(value, MASK)), text);
 
@@ -51,10 +51,10 @@ function parsedLine(text: string): Readonly<Record<string, unknown>> | null {
 }
 
 /** 対応表の出す範囲で決める。範囲が「全体」でも、ほかのセッションの ID を持つ行は出さない */
-function isVisible({ scope }: RuntimeLogLine, raw: Readonly<Record<string, unknown>>, containerId: string): boolean {
+function isVisible({ scope }: RuntimeLogLine, raw: Readonly<Record<string, unknown>>, containerId: string | null): boolean {
   if (scope === "none") return false;
   const sessionId = raw["session_id"];
-  if (sessionId === containerId) return true;
+  if (containerId !== null && sessionId === containerId) return true;
   const isPcWide = scope === "all" || (scope === "request" && RUNTIME_LOG_PC_REQUESTS.some((kind) => kind === raw["kind"]));
   return isPcWide && (sessionId === undefined || sessionId === null);
 }
