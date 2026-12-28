@@ -18,6 +18,8 @@ export function deferred<T>(): Deferred<T> {
 
 /** `work` を待つ。先に止める合図が来たら、待たずに投げる */
 export async function orAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  // 待たずに投げた後の失敗は、だれも受けない
+  work.catch(() => undefined);
   signal.throwIfAborted();
   let onAbort = (): void => undefined;
   const aborted = new Promise<never>((_resolve, reject) => {

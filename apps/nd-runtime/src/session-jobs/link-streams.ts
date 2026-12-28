@@ -4,7 +4,7 @@ import { type SessionLinkItem, streamOpened, streamRead, terminalOpened } from "
 import type { TerminalSize } from "@nd-factory/core/terminal-relay";
 import type { SessionJobsDeps } from "./area.ts";
 
-// セッションのつなぎの下で使う、出し入れを続ける実行。Docker の決めた操作（session_stream_*・session_terminal_*）を、Node の流れとして読み書きする
+// セッションのつなぎと再開用のコピーの下で使う、出し入れを続ける実行。Docker の決めた操作（session_stream_*・session_terminal_*）を、Node の流れとして読み書きする
 
 type Operate = SessionJobsDeps["operate"];
 
@@ -39,7 +39,8 @@ export type OperatedStream = {
   close(): Promise<void>;
 };
 
-function operatedStream(operate: Operate, stream_id: number): OperatedStream {
+/** `stream_id` の実行を、流れとして読み書きする */
+export function operatedStream(operate: Operate, stream_id: number): OperatedStream {
   let exitCode: number | null = null;
   const read = async (): Promise<Buffer | null> => {
     const { data, code } = streamRead.parse(await operate({ name: "session_stream_read", stream_id }, WAIT_MS));
@@ -55,6 +56,7 @@ function operatedStream(operate: Operate, stream_id: number): OperatedStream {
     read: () => void read().then((chunk) => stream.push(chunk), () => stream.push(null)),
     // 書けなくなったのは、読む側が終わりとして受ける
     write: (chunk: Buffer, _encoding, done) => void write(chunk).then(() => done(), () => done()),
+    final: (done) => void operate({ name: "session_stream_write", stream_id, data: "", end: true }, WAIT_MS).then(() => done(), () => done()),
   });
   return {
     stream,

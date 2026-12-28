@@ -44,12 +44,13 @@ let dockerCalls: string[][];
 /** 送り先が受けたもの（分の順）。`refusals` の数だけ先に断る */
 let uploads: { readonly fields: string[]; readonly sealed: Uint8Array; readonly after: number }[];
 let refusals: number;
-/** 真の間、まとめる処理は、止める合図が来るまで終わらない */
+/** 真の間、まとめる処理は、一時のコンテナが消えるまで終わらない */
 let stuck: boolean;
+let removed: () => void;
 
 beforeEach(async () => {
   h = await createStridedHarness({ server: { interval: 2 } });
-  [carrying, dockerCalls, uploads, refusals, stuck] = [new Set(), [], [], 0, false];
+  [carrying, dockerCalls, uploads, refusals, stuck, removed] = [new Set(), [], [], 0, false, () => undefined];
   turn(true);
 });
 afterEach(async () => {
@@ -75,13 +76,15 @@ const open = async (identity: string, sealed: Uint8Array): Promise<string> => {
 };
 
 /** 止まったセッションのコンテナが 2 つある docker */
-const docker: CommandRunner = async (args, opts) => {
+const docker: CommandRunner = async (args) => {
   dockerCalls.push([...args]);
   const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
   const name = String(args.at(-1));
   if (args[0] === "version") return ok("29.0.0");
   if (args[0] === "ps") return ok([SES, SES_2].map((id) => `${id} exited`).join("\n"));
   if (args[0] === "container" && args[1] === "inspect") {
+    // 決めた操作が、一時のコンテナを確かめる
+    if (name.endsWith("-carry")) return carrying.has(name) ? ok(`${name} ${MACHINE_ID} carry`) : { code: 1, stdout: "", stderr: "Error: No such container" };
     const id = [SES, SES_2].find((one) => name === sessionNames(one, MACHINE_ID).container);
     if (id === undefined) return { code: 1, stdout: "", stderr: "Error: No such container" };
     // 決めた操作が、消す相手を確かめる
@@ -90,10 +93,17 @@ const docker: CommandRunner = async (args, opts) => {
   }
   if (args[0] === "volume" && args[1] === "inspect") return { code: 1, stdout: "", stderr: "Error: no such volume" };
   if (args[0] === "run" && args.includes("--detach")) carrying.add(String(args[args.indexOf("--name") + 1]));
-  if (args[0] === "rm") carrying.delete(name);
+  if (args[0] === "rm") {
+    carrying.delete(name);
+    removed();
+  }
   if (args.includes("session-carry")) {
-    if (stuck) await new Promise((_resolve, reject) => opts?.signal?.addEventListener("abort", () => reject(new Error("止めた")), { once: true }));
-    const part = (kind: "first" | "rest") => ({ file: `/tmp/${kind}.tar.zst`, bytes: Buffer.byteLength(PLAIN[kind]), omitted: OMITTED[kind] });
+    // コンテナが消えると、中のコマンドも終わる
+    if (stuck) {
+      await new Promise<void>((resolve) => (removed = resolve));
+      return { code: 137, stdout: "", stderr: "" };
+    }
+    const part = (kind: "first" | "rest") => ({ file: `/tmp/nd-carry-a1B2c3/${kind}.tar.zst`, bytes: Buffer.byteLength(PLAIN[kind]), omitted: OMITTED[kind] });
     return { code: 0, stdout: JSON.stringify({ first: part("first"), rest: part("rest") }), stderr: SECRET_NAME };
   }
   return ok();
@@ -102,7 +112,7 @@ const start = (): void =>
   h.start({
     sessionDocker: docker,
     editorExec: async (args) => {
-      const stream = args[2] === "cat" ? Duplex.from(Readable.from([Buffer.from(PLAIN[String(args[3]).includes("first") ? "first" : "rest"])])) : new PassThrough();
+      const stream = args[2] === "cat" ? Duplex.from({ readable: Readable.from([Buffer.from(PLAIN[String(args[3]).includes("first") ? "first" : "rest"])]), writable: new PassThrough().resume() }) : new PassThrough();
       return { stream, kill: () => undefined };
     },
     fetch: async (url, init) => {

@@ -6,12 +6,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Duplex, PassThrough, Readable } from "node:stream";
 import { zstdCompressSync } from "node:zlib";
-import type { CarryPart } from "@nd-factory/contracts/session-carry";
+import type { CarryPart, CarryRestored } from "@nd-factory/contracts/session-carry";
 import { Encrypter, generateHybridIdentity, identityToRecipient } from "age-encryption";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { packSessionCarry } from "../src/session-carry.ts";
-import { openCarry } from "../src/session-carry-open.ts";
-import { type CarryRestored, restoreSessionCarry, sessionCarryRestoreCommand } from "../src/session-carry-restore.ts";
+import { restoreSessionCarry, sessionCarryRestoreCommand } from "../src/session-carry-restore.ts";
+import { createLinkWorld, LINK_SIDES, type LinkWorld, type LinkWorldOptions } from "./fixtures/session-links.ts";
 import { gitConfigEnv } from "./support.ts";
 
 // 再開用のコピーを、別の PC に見立てた置き場へ戻す処理（docs/nd-factory/session-move.md の「移した先での戻し方」）。
@@ -308,25 +308,26 @@ describe("置かないもの", () => {
   });
 });
 
-describe("暗号文を開く", () => {
+describe.each(LINK_SIDES)("暗号文を開く（%s）", (side) => {
   let identity: string;
   let sealed: string;
   /** コンテナの代わりに、同じプロセスで `session-carry-restore` を打つ。打った引数を残す */
   let ran: string[][];
-  const open = async (over: { identity?: string } = {}): Promise<CarryRestored> =>
-    await openCarry(
-      {
-        exec: async (args) => {
-          ran.push([...args]);
-          const [stdin, stdout] = [new PassThrough(), new PassThrough()];
-          void sessionCarryRestoreCommand(args.at(-1)!, { work: to.work, relayRoot: to.relay }, stdin, (line) => void stdout.write(`${line}\n`)).finally(() => stdout.end());
-          return { stream: Duplex.from({ readable: stdout, writable: stdin }), kill: () => undefined };
-        },
-        container: "nd-session-acme",
-        runtime: "/opt/nd-runtime.mjs",
-      },
-      { part: "first", file: sealed, identity, facts: FACTS, signal: AbortSignal.timeout(30_000), ...over },
-    );
+  let world: LinkWorld | undefined;
+  const restoring: LinkWorldOptions["exec"] = async (args) => {
+    ran.push([...args]);
+    const [stdin, stdout] = [new PassThrough(), new PassThrough()];
+    void sessionCarryRestoreCommand(args.at(-1)!, { work: to.work, relayRoot: to.relay }, stdin, (line) => void stdout.write(`${line}\n`)).finally(() => stdout.end());
+    return { stream: Duplex.from({ readable: stdout, writable: stdin }), kill: () => undefined };
+  };
+  const open = async (over: { identity?: string } = {}, exec = restoring): Promise<CarryRestored> => {
+    world = await createLinkWorld(side, [FACTS.session_id], { exec });
+    return await world.carries.open({ part: "first", file: sealed, identity, facts: FACTS, signal: AbortSignal.timeout(30_000), ...over });
+  };
+  afterEach(async () => {
+    await world?.close();
+    world = undefined;
+  });
 
   /** 復号の区切り（64 KB）を 2 つ以上またぐ大きさの中身 */
   const LARGE = Buffer.from(Array.from({ length: 200_000 }, (_, i) => (i * i * 31 + (i >> 7) * 17) % 251));
@@ -375,7 +376,8 @@ describe("暗号文を開く", () => {
   it("コンテナの中の断りを、理由の種類で伝える。答えずに終わったら失敗にする", async () => {
     git(to.work, "init", "-q", "web");
     await expect(open()).rejects.toMatchObject({ code: "git" });
+    await world?.close();
     const silent = async () => ({ stream: Duplex.from({ readable: Readable.from([]), writable: new PassThrough().resume() }), kill: () => undefined });
-    await expect(openCarry({ exec: silent, container: "nd-session-acme", runtime: "/opt/nd-runtime.mjs" }, { part: "first", file: sealed, identity, facts: FACTS, signal: AbortSignal.timeout(30_000) })).rejects.toMatchObject({ code: "failed" });
+    await expect(open({}, silent)).rejects.toMatchObject({ code: "failed" });
   });
 });

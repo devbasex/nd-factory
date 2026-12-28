@@ -1,35 +1,34 @@
-import { createReadStream } from "node:fs";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { text } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
-import type { CarryPart } from "@nd-factory/contracts/session-carry";
+import type { CarryRestorePass } from "@nd-factory/contracts/runtime-channel/carries";
+import type { CarryFacts, CarryPart, CarryRestored } from "@nd-factory/contracts/session-carry";
 import { Decrypter } from "age-encryption";
-import type { EditorExec } from "./editor.ts";
-import type { CarryFacts } from "./session-carry.ts";
+import { IMAGE_RUNTIME } from "./session-containers.ts";
 import { CarryRefused } from "./session-carry-git.ts";
-import { type CarryRestored, carryRestoreReply, type CarryRestoreRequest } from "./session-carry-restore.ts";
+import { carryRestoreReply, type CarryRestoreRequest } from "./session-carry-restore.ts";
+import type { SessionJobsDeps } from "./session-jobs/area.ts";
+import { openCommand } from "./session-jobs/link-streams.ts";
 
-// 受け取った再開用のコピーを、この PC の受け取りキーで開き、コンテナの中の `session-carry-restore` へ流す（docs/nd-factory/session-move.md の「暗号化」「移した先での戻し方」）。
-// 秘密鍵はコンテナへ渡さず、復号した中身を PC のディスクに書かない。呼ぶのは session-carry-receiver.ts
+// 受け取った再開用のコピーを開き、セッションのコンテナの中の `session-carry-restore` へ流す（docs/nd-factory/session-move.md の「暗号化」「移した先での戻し方」「本体とコンテナの分け方」）。
+// nd ランタイムのコンテナの部分と、コンテナの部分が動かない間の本体が、同じこの実装を使う。受け取りキーの秘密鍵は受けず、このコピー 1 つの鍵だけで開く。
+// 復号した中身をどこにも書かない
 
-export type CarryOpenDeps = {
-  /** `docker exec` の標準入出力を、文字に直さずに流れで受け渡す */
-  readonly exec: (args: readonly string[]) => Promise<EditorExec>;
-  /** 作業場所と会話ログの置き場をマウントした、動いているコンテナの名前 */
-  readonly container: string;
-  /** コンテナの中の、nd ランタイムの配布物のパス */
-  readonly runtime: string;
-};
-export type CarryOpenOptions = {
+export type CarryOpenRequest = {
   readonly part: CarryPart;
-  /** 受け取った暗号文のファイル */
-  readonly file: string;
-  /** この PC の受け取りキーの秘密鍵 */
-  readonly identity: string;
   /** API から受けた、コピーの事実。一覧と照らす */
   readonly facts: CarryFacts;
-  readonly signal: AbortSignal;
+  /** このコピーの鍵（age の file key） */
+  readonly fileKey: Uint8Array;
+};
+export type CarryOpening = {
+  /** 暗号文の続き。受け取れるまで待つ。もう受けないなら真 */
+  write(pass: CarryRestorePass, data: Buffer, end: boolean): Promise<boolean>;
+  /** 戻した結果。戻せなければ CarryRefused */
+  readonly restored: Promise<CarryRestored>;
+  /** 途中ならやめ、コマンドを止めるまで待つ */
+  close(): Promise<void>;
 };
 
 const refuseBroken = (): never => {
@@ -37,38 +36,80 @@ const refuseBroken = (): never => {
 };
 
 /** 復号した中身の流れ。改ざんされた所まで来ると、流れが誤りで終わる */
-async function decrypting(file: string, identity: string): Promise<Readable> {
+async function decrypting(sealed: Readable, fileKey: Uint8Array): Promise<Readable> {
   const opening = new Decrypter();
-  opening.addIdentity(identity);
-  const source = createReadStream(file);
-  const opened = await opening.decrypt(Readable.toWeb(source) as globalThis.ReadableStream<Uint8Array>).catch(() => {
-    source.destroy();
-    return refuseBroken();
-  });
-  return Readable.fromWeb(opened as ReadableStream);
+  opening.addIdentity({ unwrapFileKey: () => fileKey });
+  return Readable.fromWeb((await opening.decrypt(Readable.toWeb(sealed) as globalThis.ReadableStream<Uint8Array>)) as ReadableStream);
 }
 
-export async function openCarry({ exec, container, runtime }: CarryOpenDeps, { part, file, identity, facts, signal }: CarryOpenOptions): Promise<CarryRestored> {
-  // 改ざんは、その所を復号するまで分からない。コンテナへ流し始める前に、終わりまで一度開いて確かめる
-  let bytes = 0;
-  const count = async (chunks: AsyncIterable<Uint8Array>): Promise<void> => {
-    for await (const chunk of chunks) bytes += chunk.length;
-  };
-  await pipeline(await decrypting(file, identity), count, { signal }).catch((error: unknown) => (signal.aborted ? Promise.reject(error) : refuseBroken()));
+export function openCarry(operate: SessionJobsDeps["operate"], { part, facts, fileKey }: CarryOpenRequest): CarryOpening {
+  const closing = new AbortController();
+  const { signal } = closing;
+  const inputs: Readonly<Record<CarryRestorePass, PassThrough>> = { check: new PassThrough(), restore: new PassThrough() };
+  // やめたときの流れの誤りは、下の処理が受ける
+  for (const input of Object.values(inputs)) input.on("error", () => undefined);
 
-  const request: CarryRestoreRequest = { part, bytes, facts };
-  const { stream, kill } = await exec(["exec", "--interactive", container, "node", runtime, "session-carry-restore", JSON.stringify(request)]);
-  signal.addEventListener("abort", kill, { once: true });
-  try {
-    // コンテナの側が途中で終われば、送りも受けも誤りで終わる。成否は答えだけで決める
-    const [reply] = await Promise.all([text(stream).catch(() => ""), pipeline(await decrypting(file, identity), stream, { signal }).catch(() => undefined)]);
+  // 改ざんは、その所を復号するまで分からない。コンテナへ流し始める前に、終わりまで一度開いて確かめる
+  const check = async (): Promise<number> => {
+    let bytes = 0;
+    const count = async (chunks: AsyncIterable<Uint8Array>): Promise<void> => {
+      for await (const chunk of chunks) bytes += chunk.length;
+    };
+    await decrypting(inputs.check, fileKey)
+      .then(async (opened) => await pipeline(opened, count))
+      .catch(refuseBroken);
+    return bytes;
+  };
+  const restore = async (bytes: number): Promise<CarryRestored> => {
     signal.throwIfAborted();
-    if (reply === "") throw new CarryRefused("failed", "コピーを戻す処理が、答えずに終わった");
-    const answer = carryRestoreReply.parse(JSON.parse(reply));
-    if ("refused" in answer) throw new CarryRefused(answer.refused, "コピーを戻せない");
-    return answer;
-  } finally {
-    signal.removeEventListener("abort", kill);
-    kill();
-  }
+    const request: CarryRestoreRequest = { part, bytes, facts };
+    const { stream, close } = await openCommand(operate, { session_id: facts.session_id, command: "node", args: [IMAGE_RUNTIME, "session-carry-restore", JSON.stringify(request)] });
+    // コンテナの側が途中で終わったら、残りを流さない。成否は答えだけで決める
+    const answered = new AbortController();
+    const stop = (): void => void close().catch(() => undefined);
+    signal.addEventListener("abort", stop, { once: true });
+    try {
+      signal.throwIfAborted();
+      const feed = async (): Promise<void> => await pipeline(await decrypting(inputs.restore, fileKey), stream, { signal: AbortSignal.any([signal, answered.signal]) });
+      const answer = text(stream)
+        .catch(() => "")
+        .finally(() => answered.abort());
+      const [reply] = await Promise.all([answer, feed().catch(() => undefined)]);
+      signal.throwIfAborted();
+      if (reply === "") throw new CarryRefused("failed", "コピーを戻す処理が、答えずに終わった");
+      const read = carryRestoreReply.parse(JSON.parse(reply));
+      if ("refused" in read) throw new CarryRefused(read.refused, "コピーを戻せない");
+      return read;
+    } finally {
+      await close().catch(() => undefined);
+    }
+  };
+
+  const checked = check();
+  const restored = checked.then(restore);
+  let isOver = false;
+  const over = restored.then(() => undefined, () => undefined).then(() => {
+    isOver = true;
+  });
+  /** 確かめ終えて、次の回を受けられる。壊れていれば終わらないので、over と競わせる */
+  const passed = new Promise<void>((resolve) => void checked.then(() => resolve(), () => undefined));
+
+  return {
+    write: async (pass, data, end) => {
+      const input = inputs[pass];
+      // 渡した中身を読み取るまで待ち、溜め込まない。途中で終わると、書き込みの答えは来ない
+      if (!isOver) await Promise.race([over, new Promise<void>((resolve) => input.write(data, () => resolve()))]);
+      if (end) {
+        input.end();
+        if (pass === "check") await Promise.race([over, passed]);
+      }
+      return isOver;
+    },
+    restored,
+    close: async () => {
+      closing.abort();
+      for (const input of Object.values(inputs)) input.destroy();
+      await over;
+    },
+  };
 }

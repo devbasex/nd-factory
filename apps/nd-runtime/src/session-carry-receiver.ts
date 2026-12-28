@@ -6,17 +6,16 @@ import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
 import { idOf } from "@nd-factory/contracts/ids";
 import { type SessionInstruction, sessionCarryClaimResponse, sessionCarryGetResponse, sessionCarrySettleResponse } from "@nd-factory/contracts/machine-endpoint";
-import { type CarryPart, carryOmitted } from "@nd-factory/contracts/session-carry";
+import { type CarryFacts, type CarryPart, carryOmitted, type CarryRestored } from "@nd-factory/contracts/session-carry";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import { z } from "zod";
 import type { CommandRunner } from "./command.ts";
 import { RECEIVING_KEY_FILE } from "./receiving-keys.ts";
-import type { CarryFacts } from "./session-carry.ts";
 import { type CarryAsks, orAbort } from "./session-carry-asks.ts";
 import { CarryRefused } from "./session-carry-git.ts";
 import type { CarryOmittedStore } from "./session-carry-omitted.ts";
-import { type CarryOpenDeps, openCarry } from "./session-carry-open.ts";
-import { CARRY_REST_MARK, type CarryRestored } from "./session-carry-restore.ts";
+import { CARRY_REST_MARK } from "./session-carry-restore.ts";
+import type { CarryWork } from "./session-carry-work.ts";
 import { orMissing, readTextOrNull, writeFileAtomic } from "./state.ts";
 
 // 別の PC から移ってきたセッションの、再開用のコピーを受け取って戻す（docs/nd-factory/session-move.md の「移した先での戻し方」）。最初の分は始める段階 carry で戻し、
@@ -45,7 +44,9 @@ type Ident = Pick<SessionInstruction, "session_id" | "generation">;
 const pendingRest = z.strictObject({ created_at: utcDateTime, omitted: z.array(carryOmitted), claimed: z.boolean() });
 type PendingRest = z.infer<typeof pendingRest>;
 
-export type CarryReceiverDeps = Omit<CarryOpenDeps, "container"> & {
+export type CarryReceiverDeps = {
+  /** 開いて作業場所へ戻す仕事 */
+  readonly work: Pick<CarryWork, "open">;
   readonly dir: string;
   readonly docker: CommandRunner;
   readonly containerOf: (sessionId: string) => string;
@@ -146,7 +147,7 @@ export function createCarryReceiver(deps: CarryReceiverDeps) {
     try {
       const identity = await readTextOrNull(join(deps.dir, RECEIVING_KEY_FILE));
       if (identity === null) throw new CarryRefused("failed", "受け取りキーが無い");
-      const restored = await openCarry({ exec: deps.exec, container: deps.containerOf(facts.session_id), runtime: deps.runtime }, { part, file, identity: identity.trim(), facts, signal });
+      const restored = await deps.work.open({ part, file, identity: identity.trim(), facts, signal });
       deps.onReceived({ session_id: facts.session_id, part, bytes, omitted: restored.omitted.length, kept: restored.kept, runs: restored.runs });
       return restored;
     } finally {
