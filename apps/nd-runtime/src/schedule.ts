@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "setting_plans" | "session_messages" | "browser_connections" | "feature_usage" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "mission_tokens" | "connector_proofs" | "session_handoff" | "session_handoffs" | "acceptance_tests" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_checks" | "secret_check_results" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "settings_backup" | "settings_backup_result" | "receiving_key" | "session_carry" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "setting_plans" | "session_messages" | "browser_connections" | "feature_usage" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "mission_tokens" | "connector_proofs" | "session_handoff" | "session_handoffs" | "acceptance_tests" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_checks" | "secret_check_results" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "settings_backup" | "settings_backup_result" | "receiving_key" | "session_carry" | "detach_changes" | "wait";
 
 /** 失敗が続いている種類の、次に送ってよい時刻と、今の間隔 */
 export type SendBackoff = { untilMs: number; delayMs: number };
@@ -121,6 +121,8 @@ export type SendView = {
   receivingKeyDue?: boolean;
   /** 再開用のコピーを送るための、まだ送っていない要求がある。会話を送らない設定でも送る。一時停止の間は偽にして渡す */
   sessionCarryDue?: boolean;
+  /** まだ送っていない、フロントからの切り離しの進みがあるか、残し終えて消し始める。一時停止の間も送る */
+  detachChangesDue?: boolean;
   /** リクエストの間隔（ミリ秒。サーバーの値。WebSocket が切れていれば 15 秒との小さい方にして渡す） */
   intervalMs: number;
   /** 前の回の始まりの時刻。まだ回を始めていなければ null */
@@ -171,6 +173,8 @@ const BEFORE_CONVERSATIONS: SendOrder = [
   // カードを開いている人が、結果を待っている。渡されてから 2 分で受けなくなる
   ["secretCheckResultsDue", "secret_check_results"],
   ["secretChecksDue", "secret_checks"],
+  // フロントの人が、変更の一覧か切り離しの続きを待っている
+  ["detachChangesDue", "detach_changes"],
   ["approvalDue", "approval"],
   ["runtimeUpdateDue", "runtime_update"],
   // フロントの人が待っている

@@ -714,7 +714,8 @@ describe("runCommand: 版と上限", () => {
 
   it("401 の machine_deleted で終了コード 3 で止まる", async () => {
     h = await createHarness({ server: { respondWith: () => ({ status: 401, body: { type: "about:blank", status: 401, reason: "machine_deleted" } }) } });
-    h.start();
+    // 止めるものの無い Docker
+    h.start({ sessionDocker: async () => ({ code: 0, stdout: "", stderr: "" }) });
     expect(await h.finished()).toBe(3);
   });
 

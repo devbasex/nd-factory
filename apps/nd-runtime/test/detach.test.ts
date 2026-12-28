@@ -1,142 +1,18 @@
 import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { CommandResult, CommandRunner } from "../src/command.ts";
+import type { CommandRunner } from "../src/command.ts";
 import { type DetachDeps, detachMachine } from "../src/detach.ts";
+import { DETACH_LOCK, changeOf, writeDetachRecord } from "../src/detach-record.ts";
+import { readLeftovers } from "../src/detach-changes.ts";
 import { readStopMark } from "../src/pc-stops.ts";
 import { createReserve } from "../src/storage-reserve.ts";
+import { A, B, COLLECTOR, type Container, EARLIER, type FakeDocker, fakeDocker, FILES, kept, OTHER_MACHINE, RELAY, removals, USERS_OWN, WEB } from "./fixtures/detach-docker.ts";
 import { MACHINE_ID } from "./support.ts";
 
 // PC を切り離す（docs/nd-factory/pc-stop.md の「テストで確かめること」）。偽の Docker に利用者のコンテナ・イメージ・ボリュームを混ぜ、
 // 選ぶまで消すコマンドを打たないことと、nd-factory のものだけが消えることを確かめる
-
-const COLLECTOR = "nd-relay-collector";
-const A = "ses_00000000-0000-7000-8000-00000000000a";
-const B = "ses_00000000-0000-7000-8000-00000000000b";
-const OTHER_MACHINE = "mch_0190a0b0-0000-7000-8000-0000000000ff";
-const RELAY = "nd-relay";
-
-type Container = { machine?: string; session?: string; role?: string; image: string; running: boolean; volumes: string[] };
-type Volume = { machine?: string; session?: string };
-type Image = { repository: string; tag: string; labeled: boolean };
-/** 数える手順が返す 1 行 */
-type Row = [kind: "repo" | "files" | "earlier", path: string, url: string, changes: number, commits: number, stashes: number, unknown: number, digest: string];
-
-const WEB: Row = ["repo", "web", "https://github.com/acme/web.git", 2, 1, 0, 0, "d1"];
-const FILES: Row = ["files", "", "", 1, 0, 0, 0, "d2"];
-const EARLIER: Row = ["earlier", ".nd/earlier/20261201T000000Z", "", 7, 0, 0, 0, "d3"];
-
-const session = (id: string, running: boolean): [string, Container][] => [
-  [`nd-${id}`, { machine: MACHINE_ID, session: id, role: "session", image: "nd-session:1", running, volumes: [`nd-${id}-work`, `nd-auth-${MACHINE_ID}`, RELAY] }],
-  [`nd-${id}-docker`, { machine: MACHINE_ID, session: id, role: "docker", image: "docker:dind-rootless", running, volumes: [`nd-${id}-docker`] }],
-];
-
-function fakeDocker(rows: Record<string, Row[]> = {}) {
-  const containers = new Map<string, Container>([
-    ...session(A, true),
-    ...session(B, false),
-    [COLLECTOR, { image: "node:alpine", running: true, volumes: [RELAY] }],
-    ["nd-runtime", { machine: MACHINE_ID, role: "runtime", image: "node:24", running: true, volumes: [RELAY] }],
-    ["my-postgres", { image: "postgres", running: true, volumes: ["pgdata"] }],
-    ["my-dev", { image: "my-dev", running: true, volumes: [] }],
-  ]);
-  const volumes = new Map<string, Volume>([
-    ...[A, B].flatMap((id): [string, Volume][] => ["work", "docker", "exchange"].map((kind) => [`nd-${id}-${kind}`, { machine: MACHINE_ID, session: id }])),
-    [`nd-auth-${MACHINE_ID}`, { machine: MACHINE_ID, session: "shared" }],
-    [RELAY, {}],
-    ["pgdata", {}],
-    ["nd-notes", {}],
-  ]);
-  const images = new Map<string, Image>([
-    ["i1", { repository: "nd-session-base", tag: "1", labeled: true }],
-    ["i2", { repository: "nd-session", tag: "1", labeled: true }],
-    ["i3", { repository: "nd-project", tag: "1", labeled: true }],
-    ["i4", { repository: "<none>", tag: "<none>", labeled: true }],
-    ["i5", { repository: "postgres", tag: "17", labeled: false }],
-    ["i6", { repository: "my-dev", tag: "latest", labeled: true }],
-  ]);
-  const calls: string[][] = [];
-  const scripts: string[][] = [];
-  const hooks: string[] = [];
-  let failSave = false;
-  const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
-  const no = (stderr: string): CommandResult => ({ code: 1, stdout: "", stderr });
-  const idOf = (name: string): string => `id-${name}`;
-  const byRef = (ref: string): [string, Container] | undefined => [...containers.entries()].find(([name]) => name === ref || idOf(name) === ref);
-  const valueOf = (args: readonly string[], flag: string): string[] => args.flatMap((a, i) => (args[i - 1] === flag ? [a] : []));
-
-  const runner: CommandRunner = async (args) => {
-    calls.push([...args]);
-    const [first = "", second = ""] = args;
-    const format = valueOf(args, "--format")[0] ?? "";
-    const filters = valueOf(args, "--filter");
-    if (first === "ps") {
-      const found = [...containers.entries()].filter(
-        ([, c]) =>
-          (args.includes("--all") || c.running) &&
-          filters.every((f) => (f === `label=dev.nd-factory.machine=${MACHINE_ID}` ? c.machine === MACHINE_ID : f === "label=dev.nd-factory.role=session" ? c.role === "session" : f.startsWith("volume=") ? c.volumes.includes(f.slice("volume=".length)) : true)),
-      );
-      return ok(
-        found
-          .map(([name, c]) =>
-            format
-              .replace("{{.ID}}", idOf(name))
-              .replace("{{.Names}}", name)
-              .replace("{{.Image}}", c.image)
-              .replace('{{.Label "dev.nd-factory.machine"}}', c.machine ?? "")
-              .replace('{{.Label "dev.nd-factory.session"}}', c.session ?? "")
-              .replace('{{.Label "dev.nd-factory.repository"}}', c.role === "session" ? "acme/web" : ""),
-          )
-          .join("\n"),
-      );
-    }
-    if (first === "volume" && second === "ls") {
-      return ok(
-        [...volumes.entries()]
-          .filter(([, v]) => filters.length === 0 || v.machine === MACHINE_ID)
-          .map(([name, v]) => format.replace("{{.Name}}", name).replace('{{.Label "dev.nd-factory.machine"}}', v.machine ?? "").replace('{{.Label "dev.nd-factory.session"}}', v.session ?? ""))
-          .join("\n"),
-      );
-    }
-    if (first === "image" && second === "ls") return ok([...images.entries()].filter(([, i]) => i.labeled).map(([id, i]) => `${id}\t${i.repository}\t${i.tag}`).join("\n"));
-    if (first === "container" && second === "inspect") {
-      const found = byRef(args.at(-1) ?? "");
-      return found === undefined ? no("No such container") : ok(format.includes("Image") ? found[1].image : String(found[1].running));
-    }
-    if (first === "exec" && args.includes("pgrep")) return no("");
-    if (first === "exec" && args.some((a) => a.includes("managed-settings.d"))) hooks.push(args[3] ?? "");
-    if (first === "stop") {
-      const found = byRef(second);
-      if (found !== undefined) found[1].running = false;
-    }
-    if (first === "run") {
-      const work = /src=nd-(ses_[^,]+)-work/.exec(args.join(" "))?.[1] ?? "";
-      const own = args.slice(args.indexOf("bash", args.indexOf("-c")) + 1);
-      if (own.length === 1) return ok([...(rows[work] ?? []).flat().map(String), "end", ""].join("\0"));
-      scripts.push(own);
-      if (failSave) return { code: 1, stdout: "", stderr: "remote: push を断りました" };
-      return own[0] === "push" ? ok(`${own[3]}-1\n`) : ok(`${createHash("sha256").update("saved").digest("hex")}  repository.bundle\n`);
-    }
-    if (first === "cp") await writeFile(join(args[2] ?? "", "repository.bundle"), "saved");
-    if (first === "rm" && args.includes("--volumes")) {
-      for (const ref of args.slice(2)) {
-        const found = byRef(ref);
-        if (found !== undefined && !found[1].running) containers.delete(found[0]);
-      }
-    }
-    if (first === "volume" && second === "rm") for (const name of args.slice(2)) if (![...containers.values()].some((c) => c.volumes.includes(name))) volumes.delete(name);
-    if (first === "image" && second === "rm") for (const ref of args.slice(2)) for (const [id, i] of images) if (id === ref || `${i.repository}:${i.tag}` === ref) images.delete(id);
-    return ok();
-  };
-  return { runner, calls, scripts, hooks, containers, volumes, images, rows, failSaves: (fail: boolean) => void (failSave = fail) };
-}
-type FakeDocker = ReturnType<typeof fakeDocker>;
-
-const removals = (docker: FakeDocker): string[][] => docker.calls.filter(([first = "", second = "", ...rest]) => (first === "rm" && !rest.concat(second).some((a) => a.startsWith("nd-detach-"))) || first === "rmi" || second === "rm" || second === "prune");
-const kept = (docker: FakeDocker) => ({ containers: [...docker.containers.keys()], volumes: [...docker.volumes.keys()], images: [...docker.images.keys()] });
-const USERS_OWN = { containers: ["my-postgres", "my-dev"], volumes: ["pgdata", "nd-notes"], images: ["i5", "i6"] };
 
 let root: string;
 let dir: string;
@@ -178,6 +54,7 @@ function depsOf(docker: FakeDocker, answers: string[], over: Partial<DetachDeps>
       await rm(join(root, "nd-runtime.service"));
       return true;
     },
+    deleteRegistration: async () => true,
     ...over,
   };
   return { deps, lines, asked, text: () => lines.join("\n") };
@@ -326,7 +203,24 @@ describe("切り離した後", () => {
     expect(kept(docker)).toEqual(USERS_OWN);
     expect(await readdir(root)).toEqual(["users-file.txt"]);
     expect(text()).toContain("切り離しました");
-    expect(text()).toContain("フロントの所有PC で、このPC の登録を解除してください");
+    expect(text()).not.toContain("フロントの所有PC で");
+  });
+
+  it("消す前に登録の解除を頼む。届かなくても最後まで消し、フロントの所有PC で切り離すよう案内する", async () => {
+    const docker = fakeDocker();
+    const seen: number[] = [];
+    const { deps, text } = depsOf(docker, ["y"], {
+      deleteRegistration: async () => {
+        seen.push(removals(docker).length, Number(await exists(join(root, "nd-runtime.service"))));
+        return false;
+      },
+    });
+    expect(await detachMachine(deps)).toBe(0);
+    // 頼んだとき、まだ何も消していない
+    expect(seen).toEqual([0, 1]);
+    expect(kept(docker)).toEqual(USERS_OWN);
+    expect(await exists(dir)).toBe(false);
+    expect(text()).toContain("フロントの所有PC で、このPC がオフラインになってから「このPC を切り離す」を押してください");
   });
 
   it("動いているものを強制で消すことも、全体の掃除もしない", async () => {
@@ -387,5 +281,46 @@ describe("切り離した後", () => {
     expect(await detachMachine(running.deps)).toBe(1);
     expect(running.text()).toContain(`プロセス ${process.pid}`);
     expect(removals(docker)).toEqual([]);
+  });
+});
+
+describe("フロントで選んだ答えがあるとき", () => {
+  /** 今の変更に、フロントで選んだ残し方を付けた控えを置く */
+  const answered = async (docker: FakeDocker, choices: readonly ("push" | "export" | "discard")[]): Promise<void> => {
+    const items = (await readLeftovers({ machineId: MACHINE_ID, docker: docker.runner })) ?? [];
+    const answers = items.map((item, i) => {
+      const { change_id, changes, commits, stashes, digest } = changeOf(item);
+      return { change_id, changes, commits, stashes, digest, choice: choices[i] ?? "discard" };
+    });
+    await writeDetachRecord(dir, { detach_id: "d", stage: "saving", answers, settled: [] });
+  };
+
+  it("その変更の残し方を聞き直さず、選んだとおりに残す", async () => {
+    const docker = fakeDocker({ [A]: [WEB], [B]: [FILES] });
+    await answered(docker, ["push", "discard"]);
+    const { deps, asked, text } = depsOf(docker, ["y"]);
+    expect(await detachMachine(deps)).toBe(0);
+    expect(asked).toEqual(["削除しますか? [y/N] "]);
+    expect(docker.scripts.map(([mode]) => mode)).toEqual(["push"]);
+    expect(text()).toContain("フロントで選んだ「push する」");
+  });
+
+  it("選んだ後に中身が変わったものと、選んだとおりに残せなかったものは聞く", async () => {
+    const docker = fakeDocker({ [A]: [WEB], [B]: [WEB] });
+    await answered(docker, ["push", "push"]);
+    docker.rows[B] = [["repo", "web", "https://github.com/acme/web.git", 2, 1, 0, 0, "d9"]];
+    docker.failSaves(true);
+    const { deps, asked } = depsOf(docker, ["d", "d", "y"]);
+    expect(await detachMachine(deps)).toBe(0);
+    expect(asked.map((q) => q.slice(0, 2))).toEqual(["2.", "1.", "削除"]);
+  });
+
+  it("フロントからの切り離しを別のプロセスが行っている間は、止めもせずに終わる", async () => {
+    const docker = fakeDocker();
+    await writeFile(join(dir, DETACH_LOCK), String(process.ppid));
+    const { deps, text } = depsOf(docker, ["y"]);
+    expect(await detachMachine(deps)).toBe(1);
+    expect(text()).toContain("フロントからの切り離し");
+    expect(docker.calls).toEqual([]);
   });
 });

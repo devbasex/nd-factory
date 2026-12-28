@@ -1,3 +1,4 @@
+import { RUNTIME_FEATURES } from "@nd-factory/contracts/machine-endpoint";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec, machineCountCodec, type MachineRow, type MachineStopMark, sessionContainerCodec } from "@nd-factory/contracts/rows/local";
@@ -113,6 +114,12 @@ describe("始める", () => {
     const first = at.detachId();
     expect(await at.begin()).toEqual(OK);
     expect(at.detachId()).toBe(first);
+  });
+
+  it("今の nd ランタイムが知らせる機能で、つながっている PC の切り離しを始められる（#3001）", async () => {
+    const at = await connected({ features: RUNTIME_FEATURES.join(",") });
+    expect(await at.begin()).toMatchObject({ ok: true });
+    expect(at.row().detach?.phase).toBe("stopping");
   });
 
   it("切り離しを知らせない PC は 409 runtime_outdated で断り、何も変えない", async () => {

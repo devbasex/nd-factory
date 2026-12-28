@@ -23,12 +23,13 @@ import { sessionCarryCommand } from "./session-carry.ts";
 import { sessionCarryRestoreCommand } from "./session-carry-restore.ts";
 import { editorFilesCommand } from "./editor-files.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
-import { detachMachine } from "./detach.ts";
+import { deleteRegistration, type RemovalStepsDeps, detachMachine, exportRootOf, finishDetach, REMOVAL_COMMAND } from "./detach.ts";
 import { serviceFilePath } from "./own-service.ts";
-import { disableService, enableService, installCommand, removeService, restartServiceCommand, uninstallCommand } from "./install.ts";
+import { disableService, enableService, installCommand, removeService, restartCommand, restartServiceCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
 import { ndBrowserCommand } from "./nd-browser.ts";
 import { ndFeatureUsageCommand } from "./feature-usage.ts";
+import { loadSigner } from "./keystore.ts";
 import { registerCommand } from "./register.ts";
 import { runCommand } from "./run.ts";
 import { endForRestart, EXIT_RESTART, WATCH_COMMAND, WATCH_RELOAD, watchUpdate } from "./runtime-update.ts";
@@ -68,7 +69,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
                                              （--now は区切りと Git の書き込みを待たずに今すぐ止める）
   quit [--now]                               nd-factory を終了する。stop と同じに止めた後、常駐サービスも止め、PC の起動で起きないようにする
   detach                                     このPC を切り離す。stop と同じに止め、残っている変更を push するか書き出すか捨てるかを選んでから、
-                                             nd-factory のコンテナ・ボリューム・ログイン・常駐サービス・端末キーを PC から削除する
+                                             PC の登録を解除し、nd-factory のコンテナ・ボリューム・ログイン・常駐サービス・端末キーを PC から削除する
   start                                      休ませた PC と、終了した nd-factory を戻す
   restart                                    動いているセッションを止めずに、常駐サービスだけを再起動する
   install [--yes]                            常駐サービスとしてインストールする。前のバージョンが PC に追加した hook はアンインストールする
@@ -307,7 +308,17 @@ const COMMANDS = new Map<string, Command>([
     noArgs(async (io) => {
       const deps = await pcStopDepsOrNull(io);
       if (deps === null) return EXIT_FAILURE;
-      return await detachMachine({ ...deps, interactive: io.interactive, ask: io.ask, exportRoot: join(io.home, "nd-factory-export"), pcName: hostname(), reserve: createReserve({ dir: deps.dir }), serviceFile: serviceFilePath(io), removeService: async () => await removeService(io, deps.dir) });
+      return await detachMachine({ ...deps, ...removalDeps(io, deps.dir), interactive: io.interactive, ask: io.ask, exportRoot: exportRootOf(io.home), pcName: hostname() });
+    }),
+  ],
+  // フロントからの切り離しで、常駐が終わる前に自分で起こす（使い方には出さない）
+  [
+    REMOVAL_COMMAND,
+    noArgs(async (io) => {
+      const deps = await pcStopDepsOrNull(io);
+      if (deps === null) return EXIT_FAILURE;
+      const notify = createOsNotifier(await pcOsOf(io.platform), (command) => createCommandRunner(command));
+      return await finishDetach({ ...deps, ...removalDeps(io, deps.dir), exportRoot: exportRootOf(io.home), notify, restartService: async () => await io.exec(...restartCommand(io.platform, io.uid)) });
     }),
   ],
   [
@@ -422,6 +433,19 @@ async function pcStopDepsOrNull(io: Io): Promise<PcStopDeps | null> {
   const clock = createClock();
   const collectorName = createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs")).name;
   return { dir, machineId, collectorName, docker: createIsolatedDockerRunner(dir, io.env, io.home), reserveReady: createReserve({ dir }).verified, disableService: async () => await disableService(io), enableService: async () => await enableService(io), out: io.out, now: clock.epochMs, wait: sleep };
+}
+
+/** `detach` と、残りを消すプロセスが、PC から消すのに使う部品 */
+function removalDeps(io: Io, dir: string): Pick<RemovalStepsDeps, "reserve" | "serviceFile" | "removeService" | "deleteRegistration"> {
+  return {
+    reserve: createReserve({ dir }),
+    serviceFile: serviceFilePath(io),
+    removeService: async () => await removeService(io, dir),
+    deleteRegistration: async () => {
+      const keyStorage = (await readState(dir))?.key_storage;
+      return keyStorage !== undefined && (await deleteRegistration({ dir, version: ND_RUNTIME_VERSION, signer: loadSigner(keyStorage, dir, {}) }, sleep));
+    },
+  };
 }
 
 /** SIGINT・SIGTERM で、後始末をしてから終わらせる（`run` はロックを解いて WebSocket を閉じ、hook は問いを閉じる）。`run` は、合図の種類（signal.reason）で OS の終了を見分ける */

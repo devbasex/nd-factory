@@ -4,9 +4,13 @@ import { newId } from "@nd-factory/core/ids";
 import { createClock } from "@nd-factory/core/clock";
 import { OUTDATED_FILE, readOutdated, readSendTimes, REREGISTER_FLAG_FILE, SEND_WINDOW_MS } from "./client.ts";
 import { type CollectorContext, createCollectorContext, createDockerRunner, messageOnce } from "./collect.ts";
+import type { CommandRunner } from "./command.ts";
 import { createIsolatedDockerExec, createIsolatedDockerRunner } from "./docker-config.ts";
 import { createFeatureFlagHolder } from "./feature-flags.ts";
 import type { Io } from "./io.ts";
+import { stopDeletedMachine } from "./deleted-machine.ts";
+import { spawnRemoval } from "./detach.ts";
+import { readDetachRecord } from "./detach-record.ts";
 import { failureNameOf, openLog } from "./logs.ts";
 import { SigningError } from "./keystore.ts";
 import { RUNNING_NODE } from "./node-switch.ts";
@@ -37,7 +41,7 @@ import { createWaker } from "./run/waker.ts";
 import { createRuntimeContainer } from "./runtime-container.ts";
 import { compareVersions, createRuntimeUpdater, isStartingAfterUpdate } from "./runtime-update.ts";
 import { DISCONNECTED_INTERVAL_MS, type DueFlags, nextSend, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
-import { acquireLock, updateState, withoutHostRecords } from "./state.ts";
+import { acquireLock, readState, sleep as sleepReal, updateState, withoutHostRecords } from "./state.ts";
 import { PAUSE_LOG_FILE, PAUSED_FILE } from "./status.ts";
 import { type ReserveKeeper, guardDocker } from "./storage-recovery.ts";
 import { startsStopped } from "./storage-cleanup.ts";
@@ -59,6 +63,8 @@ export type { RunDeps } from "./run/deps.ts";
 /** 1 回の待ちの上限（ミリ秒。通知を取りこぼしても、これだけたてば状態を見直す） */
 const WAIT_CAP_MS = 60_000;
 const SEND_WINDOW_MAX = 301;
+/** 登録し直しが要る */
+const EXIT_REREGISTER = 3;
 /** 1 周の間に壁時計がこれより動いたら、PC がスリープしていたか、時計が直されたとみる（ハートビートの間隔の 3 倍） */
 const CLOCK_JUMP_MS = 180_000;
 
@@ -117,7 +123,35 @@ function createClockWatch(): (at: number) => number | null {
   };
 }
 
+/** 登録を解除された PC を止める。領域を作る前（起き直したとき）にも、終わった後にも使う */
+async function stopIfDeleted(dir: string, io: Io, deps: RunDeps, isNew: boolean): Promise<void> {
+  const state = await readState(dir);
+  if (state?.machine_state !== "deleted" || state.machine_id === undefined) return;
+  const collector = deps.collector ?? createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs"));
+  await stopDeletedMachine(
+    {
+      dir,
+      machineId: state.machine_id,
+      collectorName: collector.name,
+      docker: sessionDockerOf(dir, io, deps, collector),
+      reserveReady: async () => false,
+      out: () => undefined,
+      now: deps.nowMs ?? createClock().epochMs,
+      wait: deps.sleep ?? sleepReal,
+      ...(deps.signal === undefined ? {} : { signal: deps.signal }),
+    },
+    isNew ? deps.osNotice : undefined,
+  );
+}
+
+const sessionDockerOf = (dir: string, io: Io, deps: RunDeps, collector: CollectorContext): CommandRunner => deps.sessionDocker ?? (deps.collector === undefined ? createIsolatedDockerRunner(dir, io.env, io.home) : collector.docker);
+
 async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
+  // 切り離しの残りを消している途中で PC が落ちた。続きを起こして終わる
+  if ((await readDetachRecord(dir))?.stage === "removing") {
+    (deps.startRemoval ?? spawnRemoval)(io);
+    return 0;
+  }
   let step: StartStep = "state";
   const started = await start(dir, io, deps, (next) => {
     step = next;
@@ -125,7 +159,13 @@ async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
     await noteStartFailure(dir, deps, step, failureNameOf(error));
     throw error;
   });
-  return typeof started === "number" ? started : await repeat(started.run, started.startup, started.updatable);
+  if (typeof started === "number") {
+    await stopIfDeleted(dir, io, deps, false);
+    return started;
+  }
+  const code = await repeat(started.run, started.startup, started.updatable);
+  if (code === EXIT_REREGISTER) await stopIfDeleted(dir, io, deps, true);
+  return code;
 }
 
 /** 起動する。動かさずに終わるときは終了コードを返す */
@@ -159,7 +199,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
   const reserve: { keeper: ReserveKeeper | null } = { keeper: typeof deps.reserveKeeper === "object" ? deps.reserveKeeper : null };
   const containersAllowed = (): boolean => reserve.keeper?.allowed() === true;
   const baseCollector = deps.collector ?? createCollectorContext(createDockerRunner(), io.env, join(dir, "nd-runtime.mjs"));
-  const rawSessionDocker = deps.sessionDocker ?? (deps.collector === undefined ? createIsolatedDockerRunner(dir, io.env, io.home) : baseCollector.docker);
+  const rawSessionDocker = sessionDockerOf(dir, io, deps, baseCollector);
   const sessionDocker = guardDocker(rawSessionDocker, containersAllowed);
   const startedAtIso = new Date(now()).toISOString();
   logger.info("run_started", { version: deps.version, ...(await takePreviousRun(base)) });
@@ -308,7 +348,7 @@ function buildView({ areas, base, chunks, link, notices, socket, updates }: Run)
     unreported: notices.unreported() || areas.some((area) => area.unreported?.() === true),
     intervalMs: connected ? link.intervalMs : Math.min(link.intervalMs, DISCONNECTED_INTERVAL_MS),
     lastRoundAtMs: link.lastRoundAtMs,
-    ...Object.assign({}, ...(status.paused ? [] : areas.map((area) => area.due?.()))) as DueFlags,
+    ...Object.assign({}, ...areas.map((area) => area.dueWhilePaused?.()), ...(status.paused ? [] : areas.map((area) => area.due?.()))) as DueFlags,
     runtimeUpdateDue: updates.due(),
   };
 }

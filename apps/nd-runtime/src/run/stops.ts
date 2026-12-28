@@ -35,12 +35,13 @@ export function createStops({ dir, io, log, logger, machineId, now, signal, slee
     stopDue = true;
     waker.wake();
   };
+  const signalled: CommandRunner = async (args, opts) => await rawDocker(args, { ...opts, ...(signal === undefined ? {} : { signal }) });
   const stopOrders = createStopOrders(
     {
       dir,
       machineId,
       collectorName,
-      docker: async (args, opts) => await rawDocker(args, { ...opts, ...(signal === undefined ? {} : { signal }) }),
+      docker: signalled,
       reserveReady: async () => reserveReady(),
       // 端末へ出す文は、常駐では出さない。フロントは印と進みから文を作る
       out: () => undefined,
@@ -86,6 +87,10 @@ export function createStops({ dir, io, log, logger, machineId, now, signal, slee
   return {
     interruptions,
     facts: stopFacts,
+    /** 切り離すために、休ませるのと同じ順で止める。止まったと確かめられたら真 */
+    rest: stopOrders.restAll,
+    /** 止めるのに使う `docker`。止める合図で切り上げる */
+    docker: signalled,
     /** 今の印を送る。送る間に変わった分は、次の回で送る */
     sending: (): void => {
       stopDue = false;

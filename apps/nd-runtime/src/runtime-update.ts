@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -12,6 +11,7 @@ import { type RuntimeContainerManifest, type RuntimeManifest, verifyRuntimeManif
 import { z } from "zod";
 import { bundledNodePath } from "./bundled-node.ts";
 import { type ClientContext, sendSigned, type SendResult } from "./client.ts";
+import { spawnApart } from "./command.ts";
 import { download, type DownloadLimits } from "./download.ts";
 import { reloadService, restartCommand, RUNTIME_FILE } from "./install.ts";
 import type { Io } from "./io.ts";
@@ -128,9 +128,8 @@ export type RuntimeUpdaterDeps = {
   log: RuntimeLog;
 };
 
-/** 見張りは、このプロセスと常駐サービスの終了に巻き込まれないよう、別のプロセスグループで起こす */
 function spawnWatch(nodePath: string, script: string, args: readonly string[]): void {
-  spawn(nodePath, [script, WATCH_COMMAND, ...args], { detached: true, stdio: "ignore" }).unref();
+  spawnApart(nodePath, [script, WATCH_COMMAND, ...args]);
 }
 
 type Failed = Exclude<SendResult, { kind: "ok" }>;

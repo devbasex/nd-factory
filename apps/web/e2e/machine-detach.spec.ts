@@ -35,7 +35,7 @@ test("オフラインの PC をフロントだけで切り離し、ログイン�
 });
 
 test("つながっている PC には「このPC を切り離す」を出さない", async ({ page }) => {
-  const world = newWorld({ machine: machineRow({ state: "online" }), replies: { "feature_flags.get": FLAGS } });
+  const world = newWorld({ machine: machineRow({ state: "online", detach: { supported: true, progress: null } }), replies: { "feature_flags.get": FLAGS } });
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
   await signIn(page, "/me/machines?item=environment");

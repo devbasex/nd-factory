@@ -15,6 +15,8 @@ export type RunArea = {
   readonly steps?: Steps;
   /** 送るものがある印。一時停止の間は呼ばない */
   due?(): DueFlags;
+  /** 一時停止の間も送るものがある印 */
+  dueWhilePaused?(): DueFlags;
   /** ハートビートで、次の間隔を待たずに知らせるものがあるか */
   unreported?(): boolean;
   /** ハートビートに足す欄 */

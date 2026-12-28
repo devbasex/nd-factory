@@ -4,6 +4,7 @@ import { displayVersion } from "@nd-factory/contracts/version";
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { readOutdated, readSendTimes } from "./client.ts";
+import { DELETED_HINT } from "./deleted-machine.ts";
 import type { Io } from "./io.ts";
 import type { KeyStoreKind } from "./keystore.ts";
 import { readStopMark } from "./pc-stops.ts";
@@ -427,6 +428,7 @@ function printRuntime(report: StatusReport, io: Io): void {
   const r = report.registration;
   const { runtime } = report;
   io.out(`登録: PC ${r.machine_id}・接続先 ${r.api ?? "（なし）"}・PC の状態 ${r.machine_state ?? "（不明）"}・キーの保存先 ${r.key_storage ?? "（なし）"}`);
+  if (r.machine_state === "deleted") io.out(DELETED_HINT);
   if (runtime.running) {
     io.out(`常駐: 動いています（バージョン ${displayVersion(runtime.version ?? "（不明）")}${runtime.started_at === null ? "" : `、起動 ${runtime.started_at}`}）`);
     return;
