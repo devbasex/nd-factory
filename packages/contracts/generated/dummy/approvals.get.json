@@ -986,7 +986,9 @@
 }
 ]
 },
-"triage_reason": "escalated"
+"triage_reason": "escalated",
+"issuer": "worker",
+"relay_by": "organizer"
 }
 }
 ],

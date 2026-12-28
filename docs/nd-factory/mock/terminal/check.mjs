@@ -69,12 +69,12 @@ await page.getByRole("button", { name: "1 行にする" }).click();
 check("1 行にして貼る", (await text()).includes("echo 1 && echo 2 && echo 3"));
 
 // 7. 開けない理由と、次にすることを 1 つ出す
-for (const [scene, reason] of [["stopped", "再開すると開けます"], ["offline", "つながると開けます"], ["pcoffline", "PC がつながっていません"], ["denied", "PC の持ち主だけ"], ["ended", "シェルが終わりました"]]) {
+for (const [scene, reason] of [["stopped", "再開すると開けます"], ["offline", "オンラインになると開けます"], ["pcoffline", "PC と接続していません"], ["denied", "PC のオーナーだけ"], ["ended", "シェルが終わりました"]]) {
   await open(`scene=${scene}&view=pc`);
   check(`理由を出す ${scene}`, (await text()).includes(reason), await text());
 }
 await open("scene=reconnect&view=pc");
-check("つなぎ直している間も出力を残す", (await text()).includes("つなぎ直しています") && (await text()).includes("npm test"));
+check("つなぎ直している間も出力を残す", (await text()).includes("接続し直しています") && (await text()).includes("npm test"));
 
 // 8. 390 px では 1 つずつ出し、足りないキーの列を置く
 const phone = await newPage(390, 800);

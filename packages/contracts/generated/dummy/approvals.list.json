@@ -217,7 +217,8 @@
 "container_id": "dev-3-a7b8c9",
 "repository": "acme/api"
 },
-"answerable": false
+"answerable": false,
+"issuer": "worker"
 }
 ],
 "next_cursor": null
@@ -523,7 +524,8 @@
 "container_id": "dev-3-a7b8c9",
 "repository": "acme/api"
 },
-"answerable": false
+"answerable": false,
+"issuer": "worker"
 }
 ],
 "next_cursor": null

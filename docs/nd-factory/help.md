@@ -149,7 +149,7 @@ nd-factory が回す開発（B）のための製品の機能である。文書�
 | `external` | 外部の資料の英語の題と説明。`url` で対にする |
 | `excluded` | `include` の `exclude` に書いた文書を載せない理由 |
 
-`docs/operations/` から載せないのは、`browser-extension-store.md`（ストアに出す 1 人だけの作業）・`ci-checks.md`（このリポジトリの持ち主の設定）・`editor-measurement.md`・`retire-accounts-table.md`（1 回だけの移行）の 4 本である。`docs/nd-factory/manual/` から載せないのは、`local-environment.md`（フィーチャートグルで隠している検証環境の使い方。On にするときに目次へ移す）・`plugins.md`（フィーチャートグルで隠している「プラグイン」のページの使い方。On にするときに目次へ移す）・`verification-repositories.md`（nd-factory を開発するチームのオーナーだけの準備）の 3 本である。
+`docs/operations/` から載せないのは、`browser-extension-store.md`（ストアに出す 1 人だけの作業）・`ci-checks.md`（このリポジトリの持ち主の設定）・`editor-measurement.md`・`retire-accounts-table.md`（1 回だけの移行）の 4 本である。`docs/nd-factory/manual/` から載せないのは、`local-environment.md`（フィーチャートグルで隠している検証環境の使い方。On にするときに目次へ移す）・`plugins.md`（フィーチャートグルで隠している「プラグイン」のページの使い方。On にするときに目次へ移す）・`terminal.md`（同じく隠しているターミナルの使い方。On にするときに目次へ移す）・`verification-repositories.md`（nd-factory を開発するチームのオーナーだけの準備）の 4 本である。
 
 形は zod で `packages/contracts/src/help.ts` に置き、JSON Schema（[`help.schema.json`](../../packages/contracts/schema/help.schema.json)・[`help-page.schema.json`](../../packages/contracts/schema/help-page.schema.json)）を作る。`help.json` の形は NDF の形より狭く、`section` と `covers` を必ず書かせる。NDF の形が変わって合わなくなると、CI の検査が落ちる。
 

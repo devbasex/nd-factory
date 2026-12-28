@@ -451,6 +451,8 @@ export const approvalRow = overwriteRow(1, {
   triage_until: utcDateTime.optional(),
   triage_reason: triageReason.optional(),
   relay: z.literal(true).optional(),
+  // 取り次ぎの資料を作った者。資料を受けたとき、依頼が待っていた捌く者を資料と一緒に書く。資料の無い行と、前に書いた行には無い（#3178）
+  relay_by: triageState.exclude(["human"]).optional(),
   // 同じ出所と要約値の問いへ前の答えを送り直した後に、また来た依頼（docs/nd-factory/detail/decisions.md の「同じ問いへ前の答えを送り直す」）。捌く者へ頼む文に経緯を添える
   repeated: z.literal(true).optional(),
 });

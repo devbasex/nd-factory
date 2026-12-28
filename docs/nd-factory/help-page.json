@@ -718,6 +718,10 @@
       "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
     },
     {
+      "path": "docs/nd-factory/manual/terminal.md",
+      "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
+    },
+    {
       "path": "docs/nd-factory/manual/verification-repositories.md",
       "reason": "nd-factory を開発するプロジェクトのチームのオーナーだけが行う、確かめの準備"
     }

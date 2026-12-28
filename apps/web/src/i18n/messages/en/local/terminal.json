@@ -7,7 +7,32 @@
       "pasteLines_other": "Pasting {{count}} lines. Each line break runs a command",
       "paste": "Paste",
       "pasteOneLine": "Make it one line",
-      "pasteCancel": "Cancel"
+      "pasteCancel": "Cancel",
+      "title": "Terminal {{number}}",
+      "titleOf": "Terminal {{number}} ({{name}})",
+      "open": "Open a terminal",
+      "newShell": "Open a new shell",
+      "opening": "Opening the shell…",
+      "reconnecting": "Reconnecting… (the shell stays available for 15 minutes)",
+      "ended": {
+        "exited": "The shell ended (exit code {{code}})",
+        "unknown": "The shell ended",
+        "expired": "The shell was ended after 15 minutes without a connection",
+        "stopped": "The shell ended because the nd runtime stopped",
+        "taken": "Another connection opened this terminal, so it can't be used here"
+      },
+      "blocks": {
+        "others": "Only the owner of the PC can open a terminal",
+        "stopped": "The session is stopped. Resume it to open the terminal",
+        "offline": "You're offline. The terminal opens when you're back online",
+        "disconnected": "The PC isn't connected",
+        "outdated": "Update the nd runtime on the PC to open a terminal",
+        "dropped": "The terminal connection was lost and didn't recover within 30 seconds",
+        "limit": "A session can have up to 8 terminals",
+        "endpoint": "A terminal can't be opened with this PC's Docker endpoint",
+        "unavailable": "Terminals aren't available in this installation",
+        "failed": "The terminal couldn't be opened"
+      }
     }
   }
 }

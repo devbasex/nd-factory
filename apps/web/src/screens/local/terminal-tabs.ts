@@ -5,7 +5,7 @@ import { classifyDirect } from "../shared/write-send.ts";
 import type { Opened } from "./editor-files-link.ts";
 import { type EditorBlock, editorBlockOf } from "./editor-state.ts";
 
-// ターミナルパネル（docs/nd-factory/terminal-panel.md）の、セッションごとのタブの一覧とシェルの状態。端末の表示とパネルの配置は持たず、まだどこからも開かない。
+// ターミナルパネル（docs/nd-factory/terminal-panel.md）の、セッションごとのタブの一覧とシェルの状態。端末の表示とパネルの配置は持たない。
 // 中継は editor-connection.ts の 1 本を使う。中継がつながるたびに、同じ ID で開く操作を呼び直してから、表示を送り直してもらう。
 // 打った文字と出力は、このファイルに残さない
 
@@ -107,6 +107,8 @@ function* splitInput(text: string): Generator<string> {
     at += whole.length;
   }
 }
+
+export type SessionTerminals = ReturnType<typeof createSessionTerminals>;
 
 export function createSessionTerminals(place: TerminalPlace, relay: TerminalRelay) {
   // 読むまでは開かせない
