@@ -470,6 +470,81 @@ describe("段階と片付け", () => {
   });
 });
 
+// 現状固定: 構造を変える前の実装の出力をそのまま期待値にした（#3294）
+describe("片付けの結果の知らせ", () => {
+  const reported = (fake: ReturnType<typeof fakeDocker>, over: Partial<StorageCleanerDeps> = {}) => {
+    const logs: unknown[] = [];
+    const cleaned: unknown[] = [];
+    const logger: StorageCleanerDeps["logger"] = { info: (...line) => void logs.push(["info", ...line]), warn: (...line) => void logs.push(["warn", ...line]) };
+    return { ...cleanerOf(fake, { now: T0 }, { logger, onCleaned: (summary) => cleaned.push(summary), ...over }), logs, cleaned };
+  };
+  /** 当てはまる操作だけが失敗する Docker */
+  const failing = (fake: ReturnType<typeof fakeDocker>, match: (args: readonly string[]) => boolean): CommandRunner => async (args, opts) => (match(args) ? bad() : await fake.runner(args, opts));
+
+  it("片付けたセッションと消したテスト用コンテナを数えて知らせ、セッションが無ければ知らせない", async () => {
+    const fake = fakeDocker();
+    const { cleaner, logs, cleaned } = reported(fake);
+    await cleaner.tick("normal");
+    expect([logs, cleaned]).toEqual([[], []]);
+    addSession(fake, SES, true, { cache: 0, containers: [test("a", "7", "exited"), test("b", "7", "exited"), test("open", "8", "exited")] });
+    addSession(fake, SES2, false, { cache: 0, containers: [] });
+    fake.closed.add(`${RECORDS}#7`);
+    await cleaner.tick("attention");
+    expect(logs).toEqual([
+      ["info", "storage_cleaned", { session_id: SES, test_containers: 2 }],
+      ["info", "storage_cleaned", { session_id: SES2, test_containers: 0 }],
+    ]);
+    expect(cleaned).toEqual([{ sessions: 2, test_containers: 2, failed: 0 }]);
+  });
+
+  it("ビルドキャッシュを減らせなければ失敗に数え、テスト用コンテナの片付けは続ける", async () => {
+    const fake = fakeDocker();
+    addSession(fake, SES, true, { cache: 0, containers: [test("a", "7", "exited")] });
+    fake.closed.add(`${RECORDS}#7`);
+    const { cleaner, logs, cleaned } = reported(fake, { docker: failing(fake, (a) => a.includes("prune")) });
+    await cleaner.tick("normal");
+    expect(logs).toEqual([
+      ["warn", "storage_cleanup_failed", { session_id: SES, target: "build_cache" }],
+      ["info", "storage_cleaned", { session_id: SES, test_containers: 1 }],
+    ]);
+    expect(cleaned).toEqual([{ sessions: 1, test_containers: 1, failed: 1 }]);
+  });
+
+  it.each([
+    { at: "一時のサイドカーを起こせない", match: (a: readonly string[]) => a.includes("--detach"), waits: 0 },
+    { at: "一時のサイドカーの Docker が応えない", match: (a: readonly string[]) => a.includes("version"), waits: 60 },
+  ])("$at なら失敗に数え、一時のサイドカーを残さない", async ({ match, waits }) => {
+    const fake = fakeDocker();
+    addSession(fake, SES, false, { cache: 0, containers: [] });
+    const waited: number[] = [];
+    const { cleaner, logs, cleaned } = reported(fake, { docker: failing(fake, match), wait: async (ms) => void waited.push(ms) });
+    await cleaner.tick("normal");
+    expect(waited).toEqual(Array.from({ length: waits }, () => 1_000));
+    expect(logs).toEqual([["warn", "storage_cleanup_failed", { session_id: SES, target: "cleanup_sidecar" }]]);
+    expect(cleaned).toEqual([{ sessions: 0, test_containers: 0, failed: 1 }]);
+    expect(fake.pc.has(cleanupSidecarName(SES, MACHINE_ID))).toBe(false);
+  });
+
+  it("セッションの一覧を読めなければ失敗に数え、次の回はまた片付ける", async () => {
+    const fake = fakeDocker();
+    let broken = true;
+    const sessions = async () => {
+      if (broken) throw new Error("一覧を読めない");
+      return [{ session_id: SES, state: "running" as const }];
+    };
+    addSession(fake, SES, true, { cache: 0, containers: [] });
+    const { cleaner, logs, cleaned } = reported(fake, { sessions });
+    await cleaner.tick("normal");
+    expect(logs).toEqual([["warn", "storage_cleanup_failed", { target: "sessions" }]]);
+    broken = false;
+    await cleaner.tick("attention");
+    expect(cleaned).toEqual([
+      { sessions: 0, test_containers: 0, failed: 1 },
+      { sessions: 1, test_containers: 0, failed: 0 },
+    ]);
+  });
+});
+
 describe("抑制と停止", () => {
   const load = (id: string, running: number, waiting: number) => ({ id, running, waiting, limit: null, planned: true });
 
