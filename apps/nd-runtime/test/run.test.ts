@@ -2806,6 +2806,29 @@ describe("runCommand: 会話の状態", () => {
       // 応答の始まりを待つ回数を渡す
       expect(stops[0]!.at(-1)).toBe("25");
     });
+
+    // 現状固定（#3116）。入力の受け渡しを分ける前の動きを記す
+    it("まだ打っていない許す命令を取り消すと、その命令だけを外して打たず、応答も、置いてある文も変えない", async () => {
+      const { h, stops, file } = await placedIn();
+      const command = inputOf(2, { answers: ["/compact"], command: true });
+      h.server.inputs = [...h.server.inputs, command, stopOf(3, command)];
+      await h.runUntil(() => h.server.inputResults.length >= 2);
+      await h.runFor(10_000);
+      expect(h.server.inputResults).toEqual([{ input_id: inputOf(3).input_id, state: "delivered" }, { input_id: command.input_id, state: "withdrawn" }]);
+      expect(stops).toEqual([]);
+      expect(JSON.parse(await readFile(file("message"), "utf8"))).toMatchObject({ input_id: inputOf(1).input_id });
+      expect(h.server.invalid).toBe(0);
+    });
+
+    it("止める会話が見つからない応答の停止は、結果を返さず、診断のログに残す", async () => {
+      const { h, stops } = await placedIn();
+      const logged = () => h.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "response_not_interrupted");
+      h.server.inputs = [...h.server.inputs, { ...stopOf(2), session_id: "w-none" }];
+      await h.runUntil(() => logged().length > 0);
+      expect(logged()[0]).toMatchObject({ session_id: id, conversation_id: "w-none" });
+      expect(h.server.inputResults).toEqual([]);
+      expect(stops).toEqual([]);
+    });
   });
 
   it("許す命令は claimed を記してから端末へ 1 度だけ打ち、要約の区切りが載ったら delivered を返す。印があっても許す命令の形でない文は打たない（#1492）", async () => {
