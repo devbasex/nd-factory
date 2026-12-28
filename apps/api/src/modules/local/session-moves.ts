@@ -1,5 +1,5 @@
 import type { sessionCarryClaimRequest } from "@nd-factory/contracts/machine-endpoint";
-import { type MachineRow, sessionContainerCodec, sessionContainerKey, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { type MachineRow, sessionContainerKey, type SessionContainerRow, sessionContainerWriterOf } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { z } from "zod";
@@ -10,7 +10,7 @@ import { patched, readContainer } from "./containers.ts";
 // 元の行が動くか指示を受けたら moving_to を消すので、移す先は、まとめた後に中身の変わったセッションを起こせない
 
 /** 移す先の行に写す欄。ほかは、元の PC のコンテナと、その指示だけの値である */
-const carriedColumns = ({ session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, secrets_noticed, dismissed_runs, dismissed_items, escalated_failures, continue_from, first_message, first_message_from, created_at }: SessionContainerRow) => ({ session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, secrets_noticed, dismissed_runs, dismissed_items, escalated_failures, continue_from, first_message, first_message_from, created_at });
+const carriedColumns = ({ session_id, project_id, repository, branch, name, short_id, repository_facts, account_group, consultation, push, handover, secrets_noticed, dismissed_runs, dismissed_items, escalated_failures, continue_from, first_message, first_message_from, created_at }: SessionContainerRow) => ({ session_id, project_id, repository, branch, name, short_id, repository_facts, account_group, consultation, push, handover, secrets_noticed, dismissed_runs, dismissed_items, escalated_failures, continue_from, first_message, first_message_from, created_at });
 
 type Given = Pick<SessionContainerRow, "team_id" | "secret_ids" | "clouds" | "carried">;
 
@@ -36,7 +36,7 @@ export function moveWrites(source: SessionContainerRow, target: Pick<MachineRow,
     resumed_at: now,
     updated_at: now,
   };
-  const put = putIfAbsent({ table: "local", item: rowToCreate(sessionContainerCodec, row), onConflict: "state_mismatch" });
+  const put = putIfAbsent({ table: "local", item: rowToCreate(sessionContainerWriterOf(row), row), onConflict: "state_mismatch" });
   return { row, writes: [patched(source, { moving_to: target.machine_id, problem: null }, now, ["fell_at"]), before === undefined ? put : { ...put, condition: cond.eq("version", before.version), stateChange: { from: before.state, to: row.state } }] };
 }
 

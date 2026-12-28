@@ -53,6 +53,7 @@
       "outsideAssignee": "Issues left out of the plan because of the assignee: {{none}} with no assignee, {{others}} assigned to someone else",
       "approvalsUnreadable": "Approvals and questions cannot be shown because this nd runtime cannot read the plan format version returned by the NDF in this session. Something may be waiting for your approval. Update NDF or the nd runtime",
       "unread": "Could not read the queue or the runs of this session. Some Issues may be missing here. The next read will try again",
+      "frozen": "Showing the values from when the session was paused",
       "pausedStopped": "The queue is paused because the session is stopped. Resume the session to continue from where it paused",
       "beforeResume": "The session was resumed. Showing the state from when it stopped until the next read",
       "pausedRunning": "The queue is paused. Ask in the conversation to resume it, or run ndf {{command}} --resume in the terminal, to continue from where it paused",
@@ -303,7 +304,7 @@
           "not_linked": "Could not load because no GitHub account is linked. Link GitHub on the account page",
           "runtime_outdated": "Could not load because nd runtime on the machine is outdated. Update nd runtime",
           "not_running": "Could not load because the session is not running. Resume the session",
-          "machine_offline": "Could not load because the machine is disconnected or paused",
+          "machine_offline": "Could not load. The machine is disconnected, or its status is “Sending paused”",
           "signed_out": "Could not load because gh is not signed in inside the session. Ask for a GitHub sign-in in the conversation",
           "account_mismatch": "Could not load because the gh account inside the session differs from your linked GitHub account. Sign in again with the same account",
           "unreachable": "Could not load because GitHub cannot be reached. Wait a while, then select Refresh",
@@ -343,7 +344,7 @@
         "held": "{{issues}} moved to \"Issues waiting for conditions\" because start conditions remain",
         "block": {
           "offline": "Cannot add to the plan while offline",
-          "machine": "Cannot add to the plan because the machine is disconnected or paused",
+          "machine": "Cannot add to the plan. The machine is disconnected, or its status is “Sending paused”",
           "halted": "Cannot add to the plan because the session is not running"
         }
       },

@@ -63,6 +63,7 @@
       "paused": {
         "since": "Paused since {{time}}. Resume to continue from where it stopped",
         "body": "Paused. Resume to continue from where it stopped",
+        "held": "Paused. Delivered when you resume",
         "runLimit": "After 30 minutes, another PC may take over the same issue. Use Stop for a longer break"
       },
       "prep": {

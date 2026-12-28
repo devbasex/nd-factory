@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { type ReleaseManifestOffer, type RuntimeRelease, type RuntimeUpdateRequest, runtimeUpdateResponse } from "@nd-factory/contracts/machine-endpoint";
+import { type ReleaseManifestOffer, type RuntimeRelease, type RuntimeUpdateRequest, type RuntimeUpdateResponse, runtimeUpdateResponse } from "@nd-factory/contracts/machine-endpoint";
 import { type ReleaseManifest, releaseManifestSchema } from "@nd-factory/contracts/release-manifest";
 import { runtimeContainerFileName, runtimeFileName } from "@nd-factory/contracts/runtime-channel";
 import type { MachineOwnService, NodeSwitchProblem, RuntimeUpdateProblem } from "@nd-factory/contracts/rows/local";
@@ -153,32 +153,134 @@ export type RuntimeUpdater = {
   awaitUpdate(fallback: number): Promise<number>;
 };
 
-export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
-  const { dir, io, ctx } = deps;
-  const node = deps.node ?? RUNNING_NODE;
+type Place = Pick<RuntimeUpdaterDeps, "dir" | "ctx">;
+type Report = (fields: NonNullable<RuntimeUpdateRequest["report"]>) => Promise<void>;
+
+/** 状態ディレクトリに入れた配布物で動いているか。直に打った写しは、コンテナの部分を入れない */
+const isInstalled = ({ dir, io }: Pick<RuntimeUpdaterDeps, "dir" | "io">): boolean => io.scriptPath === join(dir, RUNTIME_FILE);
+
+/** 署名を確かめたマニフェスト。合わなければ null */
+async function manifestOf({ dir }: Place, release: RuntimeRelease): Promise<RuntimeManifest | null> {
+  const trusted = (await readState(dir))?.response_trust?.key;
+  const manifest = trusted === undefined ? null : await verifyRuntimeManifest(release.manifest, trusted);
+  return manifest?.version === release.version ? manifest : null;
+}
+
+/**
+ * 配っているコンテナの部分を置く。本体が配っている版で動いているときだけ行い、古ければ本体の更新を先にする
+ * （本体の更新に失敗して前の版へ戻ったときは、コンテナの部分も前のままにする）
+ */
+async function updatePart({ dir, io, ctx, container }: RuntimeUpdaterDeps, offered: RuntimeContainerManifest | undefined, runtimeUrl: string, auto: boolean): Promise<void> {
+  if (container === undefined || !isInstalled({ dir, io })) return;
+  // eslint-disable-next-line no-restricted-globals -- 配布物の取得。下の download と同じ理由
+  await container.update(offered, auto, async (sha256) => await download(new URL(runtimeContainerFileName(sha256), runtimeUrl).href, ctx.fetch ?? fetch, DOWNLOAD_LIMITS));
+  // 次のハートビートを待たずに開く。前の版の部分は、この本体が足した頼み（文の取り消しなど）を断る
+  void container.keep();
+}
+
+/** 年月日の番号の配布のマニフェストが指す版 */
+async function verifyRelease(place: Place, release: RuntimeRelease): Promise<Verified> {
+  const manifest = await manifestOf(place, release);
+  // 古い版の正しいマニフェストを送り返されても、版は下げない。Release Manifest を受けた後は、番号の形が違って比べられないので受けない
+  if (manifest === null || compareVersions(manifest.version, place.ctx.version) <= 0 || hasReceived(await readReceipts(place.dir))) throw new UpdateFailure("signature_invalid");
+  return { version: manifest.version, url: release.url, sha256: manifest.sha256 };
+}
+
+/** 配布キーの署名と形を確かめた Release Manifest */
+async function openOffer({ dir, ctx }: Place, offer: ReleaseManifestOffer): Promise<ReleaseManifest> {
+  // eslint-disable-next-line no-restricted-globals -- 署名で確かめるファイルの取得。下の download と同じ理由
+  const jws = await download(offer.url, ctx.fetch ?? fetch, MANIFEST_LIMITS).catch(() => {
+    throw new UpdateFailure("fetch_failed");
+  });
+  const trusted = (await readState(dir))?.response_trust?.key;
+  const manifest = releaseManifestSchema.safeParse(await openReleaseManifest(jws.toString("utf8"), trusted === undefined ? [] : [trusted])).data;
+  if (manifest?.components.runtime.version !== offer.version) throw new UpdateFailure("signature_invalid");
+  return manifest;
+}
+
+const runtimeUrlOf = (offer: ReleaseManifestOffer, manifest: ReleaseManifest): string => new URL(`/downloads/${runtimeFileName(manifest.components.runtime.sha256)}`, offer.url).href;
+
+/** 受けてよい Release Manifest なら、受けた後の記録。よくなければ投げる */
+function acceptOffer(receipts: ReleaseReceipts, version: string, manifest: ReleaseManifest, offer: ReleaseManifestOffer): ReleaseReceipts {
+  const refused = refusalOf(receipts, version, manifest, offer.switched);
+  if (refused !== null) throw new UpdateFailure("signature_invalid", refused);
+  return receivedAfter(receipts, version, manifest);
+}
+
+async function verifyOffer(place: Place, offer: ReleaseManifestOffer): Promise<Verified> {
+  const manifest = await openOffer(place, offer);
+  const receipts = acceptOffer(await readReceipts(place.dir), place.ctx.version, manifest, offer);
+  return { version: offer.version, url: runtimeUrlOf(offer, manifest), sha256: manifest.components.runtime.sha256, receipts };
+}
+
+/** 本体の中身が変わらない Release Manifest を受ける。入れ替えずに、記録とコンテナの部分だけを進める */
+async function followOffer(deps: RuntimeUpdaterDeps, offer: ReleaseManifestOffer, auto: boolean): Promise<void> {
+  const { dir, ctx } = deps;
+  try {
+    const manifest = await openOffer(deps, offer);
+    const receipts = await readReceipts(dir);
+    if (!isRunning(receipts, ctx.version, manifest)) await writeReceipts(dir, acceptOffer(receipts, ctx.version, manifest, offer));
+    await updatePart(deps, manifest.components.runtime_container, runtimeUrlOf(offer, manifest), auto);
+  } catch (error) {
+    logFailure(deps.log, offer.version, error);
+  }
+}
+
+function logFailure(log: RuntimeLog, version: string, error: unknown): RuntimeUpdateProblem {
+  const { problem, refused } = error instanceof UpdateFailure ? error : { problem: "replace_failed" as const, refused: undefined };
+  log("runtime_update_failed", { version, reason: problem, ...(refused === undefined ? {} : { refused }) });
+  return problem;
+}
+
+/** 確かめた版を取得し、動くかを見てから入れ替えて、見張りを起こす */
+async function install({ dir, io, ctx, watch }: RuntimeUpdaterDeps, { version, url, sha256, receipts }: Verified, report: Report): Promise<void> {
+  const current = join(dir, RUNTIME_FILE);
+  if (io.scriptPath !== current) throw new UpdateFailure("not_installed");
+
+  await report({ phase: "fetching", version });
+  // 配布物は大きく、署名したマニフェストの SHA-256 で確かめるので、横断の部品の callHttp（JSON の要求）を通さない
+  // eslint-disable-next-line no-restricted-globals -- 上の理由
+  const content = await download(url, ctx.fetch ?? fetch, DOWNLOAD_LIMITS).catch(() => {
+    throw new UpdateFailure("fetch_failed");
+  });
+  await report({ phase: "verifying", version });
+  if (createHash("sha256").update(content).digest("hex") !== sha256) throw new UpdateFailure("digest_mismatch");
+  const next = join(dir, NEXT_FILE);
+  await writeFileAtomic(next, content, 0o600);
+  // 常駐サービスが使う node で動くかを、入れ替える前に確かめる
+  const started = await io.exec(io.nodePath, [next, "--version"]).catch((error: unknown) => {
+    throw new UpdateFailure(isErrno(error, "ENOENT") ? "node_missing" : "start_failed");
+  });
+  if (started.code !== 0 || !started.output.split("\n").some((line) => line.trim() === version)) throw new UpdateFailure("start_failed");
+
+  await report({ phase: "replacing", version });
+  const previous = join(dir, PREVIOUS_FILE);
+  await writeFileAtomic(previous, await readFile(current), 0o600);
+  // 入れ替える前に残す。後にすると、間で落ちたときに、入れた版の通し番号を忘れる
+  if (receipts !== undefined) await writeReceipts(dir, receipts);
+  await writeMarker(dir, { state: "restarting", from: ctx.version, to: version, pid: process.pid });
+  await writeFileAtomic(current, content, 0o600);
+  (watch ?? spawnWatch)(io.nodePath, previous, []);
+  await report({ phase: "restarting", version });
+}
+
+/** 確かめて入れ替える。できなければ理由を知らせて偽 */
+async function apply(deps: RuntimeUpdaterDeps, version: string, verify: () => Promise<Verified>, report: Report): Promise<boolean> {
+  deps.log("runtime_update_started", { version });
+  try {
+    await install(deps, await verify(), report);
+    return true;
+  } catch (error) {
+    await report({ phase: "failed", version, problem: logFailure(deps.log, version, error) });
+    return false;
+  } finally {
+    await rm(join(deps.dir, NEXT_FILE), { force: true });
+  }
+}
+
+/** サーバーとの受け渡し。最初の応答を受けたら、入れ替えの印を消して見張りを終わらせる */
+function createExchange({ dir, io, ctx, sleep, log }: RuntimeUpdaterDeps, node: NodeEnv) {
   let settled = false;
-  let rolledBack: string | null = null;
-  /** 起動のとき、本体の版に合うコンテナの部分をまだ置いていなかった。聞くまで真。前の版の部分は、この本体が足した頼みを断る（#2438） */
-  let partDue = false;
-  let busySinceMs: number | null = null;
-  let askedAtMs = deps.now();
-  let nodeProblem: NodeSwitchProblem | null = null;
-  let own = false;
-  /** 状態ディレクトリに入れた配布物で動いているか。直に打った写しは、コンテナの部分を入れない */
-  const installed = io.scriptPath === join(dir, RUNTIME_FILE);
-  const stopped = (): boolean => deps.signal?.aborted === true;
-
-  const exchange = async (body: RuntimeUpdateRequest): Promise<SendResult> => {
-    const result = await sendSigned("runtime_updates/create", body, ctx);
-    await responded(result);
-    return result;
-  };
-  // 段階の知らせは、届かなくても入れ替えを止めない。要求の間隔を空けてから送る
-  const report = async (fields: NonNullable<RuntimeUpdateRequest["report"]>): Promise<void> => {
-    await deps.sleep(REQUEST_SPACING_MS);
-    await exchange({ report: fields });
-  };
-
   const responded = async (result: SendResult): Promise<void> => {
     // 応答を受けていないか、新しい版の側が壊れている疑いがある結果では、起きたとみなさない
     if (settled || result.kind === "rejected" || (result.kind === "retry" && (result.reason === "network" || result.reason === "response_unverified"))) return;
@@ -189,123 +291,26 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     if (marker.node !== undefined && !runningOn(marker.node, io, node)) return;
     await removeMarker(dir);
     if (marker.node !== undefined) await settleNode(dir);
-    deps.log("runtime_updated", { version: ctx.version, ...(marker.node === undefined ? {} : { node: marker.node.version }) });
+    log("runtime_updated", { version: ctx.version, ...(marker.node === undefined ? {} : { node: marker.node.version }) });
   };
-
-  /** 署名を確かめたマニフェスト。合わなければ null */
-  const manifestOf = async (release: RuntimeRelease): Promise<RuntimeManifest | null> => {
-    const trusted = (await readState(dir))?.response_trust?.key;
-    const manifest = trusted === undefined ? null : await verifyRuntimeManifest(release.manifest, trusted);
-    return manifest?.version === release.version ? manifest : null;
+  const exchange = async (body: RuntimeUpdateRequest): Promise<SendResult> => {
+    const result = await sendSigned("runtime_updates/create", body, ctx);
+    await responded(result);
+    return result;
   };
-
-  /**
-   * 配っているコンテナの部分を置く。本体が配っている版で動いているときだけ行い、古ければ本体の更新を先にする
-   * （本体の更新に失敗して前の版へ戻ったときは、コンテナの部分も前のままにする）
-   */
-  const updatePart = async (offered: RuntimeContainerManifest | undefined, runtimeUrl: string, auto: boolean): Promise<void> => {
-    if (deps.container === undefined || !installed) return;
-    // eslint-disable-next-line no-restricted-globals -- 配布物の取得。下の download と同じ理由
-    await deps.container.update(offered, auto, async (sha256) => await download(new URL(runtimeContainerFileName(sha256), runtimeUrl).href, ctx.fetch ?? fetch, DOWNLOAD_LIMITS));
-    // 次のハートビートを待たずに開く。前の版の部分は、この本体が足した頼み（文の取り消しなど）を断る
-    void deps.container.keep();
+  // 段階の知らせは、届かなくても入れ替えを止めない。要求の間隔を空けてから送る
+  const report: Report = async (fields) => {
+    await sleep(REQUEST_SPACING_MS);
+    await exchange({ report: fields });
   };
+  return { settled: () => settled, responded, exchange, report };
+}
 
-  /** 年月日の番号の配布のマニフェストが指す版 */
-  const verifyRelease = async (release: RuntimeRelease): Promise<Verified> => {
-    const manifest = await manifestOf(release);
-    // 古い版の正しいマニフェストを送り返されても、版は下げない。Release Manifest を受けた後は、番号の形が違って比べられないので受けない
-    if (manifest === null || compareVersions(manifest.version, ctx.version) <= 0 || hasReceived(await readReceipts(dir))) throw new UpdateFailure("signature_invalid");
-    return { version: manifest.version, url: release.url, sha256: manifest.sha256 };
-  };
-
-  /** 配布キーの署名と形を確かめた Release Manifest */
-  const openOffer = async (offer: ReleaseManifestOffer): Promise<ReleaseManifest> => {
-    // eslint-disable-next-line no-restricted-globals -- 署名で確かめるファイルの取得。下の download と同じ理由
-    const jws = await download(offer.url, ctx.fetch ?? fetch, MANIFEST_LIMITS).catch(() => {
-      throw new UpdateFailure("fetch_failed");
-    });
-    const trusted = (await readState(dir))?.response_trust?.key;
-    const manifest = releaseManifestSchema.safeParse(await openReleaseManifest(jws.toString("utf8"), trusted === undefined ? [] : [trusted])).data;
-    if (manifest?.components.runtime.version !== offer.version) throw new UpdateFailure("signature_invalid");
-    return manifest;
-  };
-
-  const runtimeUrlOf = (offer: ReleaseManifestOffer, manifest: ReleaseManifest): string => new URL(`/downloads/${runtimeFileName(manifest.components.runtime.sha256)}`, offer.url).href;
-
-  const verifyOffer = async (offer: ReleaseManifestOffer): Promise<Verified> => {
-    const manifest = await openOffer(offer);
-    const receipts = await readReceipts(dir);
-    const refused = refusalOf(receipts, ctx.version, manifest, offer.switched);
-    if (refused !== null) throw new UpdateFailure("signature_invalid", refused);
-    return { version: offer.version, url: runtimeUrlOf(offer, manifest), sha256: manifest.components.runtime.sha256, receipts: receivedAfter(receipts, ctx.version, manifest) };
-  };
-
-  /** 本体の中身が変わらない Release Manifest を受ける。入れ替えずに、記録とコンテナの部分だけを進める */
-  const followOffer = async (offer: ReleaseManifestOffer, auto: boolean): Promise<void> => {
-    try {
-      const manifest = await openOffer(offer);
-      const receipts = await readReceipts(dir);
-      if (!isRunning(receipts, ctx.version, manifest)) {
-        const refused = refusalOf(receipts, ctx.version, manifest, offer.switched);
-        if (refused !== null) throw new UpdateFailure("signature_invalid", refused);
-        await writeReceipts(dir, receivedAfter(receipts, ctx.version, manifest));
-      }
-      await updatePart(manifest.components.runtime_container, runtimeUrlOf(offer, manifest), auto);
-    } catch (error) {
-      logFailure(offer.version, error);
-    }
-  };
-
-  const logFailure = (version: string, error: unknown): RuntimeUpdateProblem => {
-    const { problem, refused } = error instanceof UpdateFailure ? error : { problem: "replace_failed" as const, refused: undefined };
-    deps.log("runtime_update_failed", { version, reason: problem, ...(refused === undefined ? {} : { refused }) });
-    return problem;
-  };
-
-  const install = async ({ version, url, sha256, receipts }: Verified): Promise<void> => {
-    const current = join(dir, RUNTIME_FILE);
-    if (io.scriptPath !== current) throw new UpdateFailure("not_installed");
-
-    await report({ phase: "fetching", version });
-    // 配布物は大きく、署名したマニフェストの SHA-256 で確かめるので、横断の部品の callHttp（JSON の要求）を通さない
-    // eslint-disable-next-line no-restricted-globals -- 上の理由
-    const content = await download(url, ctx.fetch ?? fetch, DOWNLOAD_LIMITS).catch(() => {
-      throw new UpdateFailure("fetch_failed");
-    });
-    await report({ phase: "verifying", version });
-    if (createHash("sha256").update(content).digest("hex") !== sha256) throw new UpdateFailure("digest_mismatch");
-    const next = join(dir, NEXT_FILE);
-    await writeFileAtomic(next, content, 0o600);
-    // 常駐サービスが使う node で動くかを、入れ替える前に確かめる
-    const started = await io.exec(io.nodePath, [next, "--version"]).catch((error: unknown) => {
-      throw new UpdateFailure(isErrno(error, "ENOENT") ? "node_missing" : "start_failed");
-    });
-    if (started.code !== 0 || !started.output.split("\n").some((line) => line.trim() === version)) throw new UpdateFailure("start_failed");
-
-    await report({ phase: "replacing", version });
-    const previous = join(dir, PREVIOUS_FILE);
-    await writeFileAtomic(previous, await readFile(current), 0o600);
-    // 入れ替える前に残す。後にすると、間で落ちたときに、入れた版の通し番号を忘れる
-    if (receipts !== undefined) await writeReceipts(dir, receipts);
-    await writeMarker(dir, { state: "restarting", from: ctx.version, to: version, pid: process.pid });
-    await writeFileAtomic(current, content, 0o600);
-    (deps.watch ?? spawnWatch)(io.nodePath, previous, []);
-    await report({ phase: "restarting", version });
-  };
-
-  const apply = async (version: string, verify: () => Promise<Verified>): Promise<boolean> => {
-    deps.log("runtime_update_started", { version });
-    try {
-      await install(await verify());
-      return true;
-    } catch (error) {
-      await report({ phase: "failed", version, problem: logFailure(version, error) });
-      return false;
-    } finally {
-      await rm(join(dir, NEXT_FILE), { force: true });
-    }
-  };
+/** 同梱の Node.js への移り替え */
+function createNodeMove(deps: RuntimeUpdaterDeps, node: NodeEnv, settled: () => boolean) {
+  const { dir, io, ctx } = deps;
+  let nodeProblem: NodeSwitchProblem | null = null;
+  let own = false;
 
   /** 同梱の Node.js へ移る先。移る要が無いか、その版で移れなかったなら null で、理由を覚える */
   const nodeSwitchTarget = async () => {
@@ -319,7 +324,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
    * 前の入れ替えを確かめ終えるまでは替えない。失敗しても今の形のまま動き続ける
    */
   const moveNode = async (): Promise<boolean> => {
-    if (!settled || (await readMarker(dir))?.state === "restarting") return false;
+    if (!settled() || (await readMarker(dir))?.state === "restarting") return false;
     const due = await nodeSwitchTarget();
     if (due === null) return false;
     // eslint-disable-next-line no-restricted-globals -- 配布物の取得。上の download と同じ理由
@@ -336,7 +341,52 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     return true;
   };
 
-  const step = async (): Promise<UpdateStep> => {
+  return {
+    /** 起動のとき。移る要があれば真 */
+    begin: async (): Promise<boolean> => {
+      own = (await detectOwnService(io, dir)) !== null;
+      return (await nodeSwitchTarget()) !== null;
+    },
+    moveNode,
+    problem: () => nodeProblem,
+    // 自分で管理している PC の service_missing は、同梱の Node.js を置いて確かめ終え、設定を替えるのを待っている
+    ownService: () => (own ? { node_path: nodeProblem === "service_missing" ? bundledNodePath(dir) : null } : null),
+  };
+}
+
+/** 次に聞くまでの長さか、終わるときの終了コード */
+function afterStep(done: UpdateStep, fallback: number): { waitMs: number } | { exitCode: number } {
+  if (done.kind === "restart") return { exitCode: EXIT_RESTART };
+  if (done.kind === "idle") return { waitMs: done.released ? OUTDATED_POLL_MS : NO_RELEASE_POLL_MS };
+  const { failure } = done;
+  switch (failure.kind) {
+    case "stopped":
+      return { exitCode: failure.exitCode };
+    // この経路を知らない前の API
+    case "outdated":
+    case "rejected":
+      return { exitCode: fallback };
+    case "limited":
+      return { waitMs: Math.max(failure.retryAfterSeconds * 1000, OUTDATED_POLL_MS) };
+    default:
+      return { waitMs: OUTDATED_POLL_MS };
+  }
+}
+
+export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
+  const { dir, ctx } = deps;
+  const node = deps.node ?? RUNNING_NODE;
+  const { settled, responded, exchange, report } = createExchange(deps, node);
+  const nodeMove = createNodeMove(deps, node, settled);
+  let rolledBack: string | null = null;
+  /** 起動のとき、本体の版に合うコンテナの部分をまだ置いていなかった。聞くまで真。前の版の部分は、この本体が足した頼みを断る（#2438） */
+  let partDue = false;
+  let busySinceMs: number | null = null;
+  let askedAtMs = deps.now();
+  const stopped = (): boolean => deps.signal?.aborted === true;
+
+  /** 入れる版を聞く。前の版へ戻されていたら、その報告を添える */
+  const ask = async (): Promise<{ kind: "failed"; failure: Failed } | { kind: "ok"; response: RuntimeUpdateResponse }> => {
     askedAtMs = deps.now();
     partDue = false;
     const result = await exchange(rolledBack === null ? {} : { report: { phase: "failed", version: rolledBack, problem: "rolled_back" } });
@@ -346,28 +396,43 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
       await removeMarker(dir);
     }
     const response = runtimeUpdateResponse.safeParse(result.body).data;
-    if (response === undefined) return { kind: "failed", failure: { kind: "retry", reason: "response_invalid" } };
-    const { release, release_manifest: offer, wanted } = response;
-    const auto = response.auto_update === true;
-    const offered = offer ?? release;
-    if (offer?.version === ctx.version) await followOffer(offer, auto);
-    else if (offer === undefined && wanted === null && release?.version === ctx.version) await updatePart((await manifestOf(release))?.container, release.url, auto);
-    if (offered === null || wanted === null || offer?.version === ctx.version) return (await moveNode()) ? { kind: "restart" } : { kind: "idle", released: offered !== null };
+    return response === undefined ? { kind: "failed", failure: { kind: "retry", reason: "response_invalid" } } : { kind: "ok", response };
+  };
+
+  /** 配っている版で動いているとき、入れ替えずに進める分 */
+  const follow = async ({ release, release_manifest: offer, wanted, auto_update }: RuntimeUpdateResponse): Promise<void> => {
+    const auto = auto_update === true;
+    if (offer?.version === ctx.version) await followOffer(deps, offer, auto);
+    else if (offer === undefined && wanted === null && release?.version === ctx.version) await updatePart(deps, (await manifestOf(deps, release))?.container, release.url, auto);
+  };
+
+  /** 自動の更新を、進めている作業の終わりまで待つか */
+  const waitsForWork = (wanted: RuntimeUpdateResponse["wanted"]): boolean => {
     if (wanted === "auto" && deps.busy()) {
       busySinceMs ??= deps.now();
-      if (deps.now() - busySinceMs < BUSY_WAIT_MS) return { kind: "idle", released: true };
+      if (deps.now() - busySinceMs < BUSY_WAIT_MS) return true;
     }
     busySinceMs = null;
-    const verify = offer === undefined ? async () => await verifyRelease(offered as RuntimeRelease) : async () => await verifyOffer(offer);
-    return (await apply(offered.version, verify)) ? { kind: "restart" } : { kind: "idle", released: true };
+    return false;
+  };
+
+  const step = async (): Promise<UpdateStep> => {
+    const asked = await ask();
+    if (asked.kind === "failed") return asked;
+    const { release, release_manifest: offer, wanted } = asked.response;
+    await follow(asked.response);
+    const offered = offer ?? release;
+    if (offered === null || wanted === null || offer?.version === ctx.version) return (await nodeMove.moveNode()) ? { kind: "restart" } : { kind: "idle", released: offered !== null };
+    if (waitsForWork(wanted)) return { kind: "idle", released: true };
+    const verify = offer === undefined ? async () => await verifyRelease(deps, offered as RuntimeRelease) : async () => await verifyOffer(deps, offer);
+    return (await apply(deps, offered.version, verify, report)) ? { kind: "restart" } : { kind: "idle", released: true };
   };
 
   return {
     begin: async () => {
-      own = (await detectOwnService(io, dir)) !== null;
       const marker = await readMarker(dir);
-      const nodeDue = (await nodeSwitchTarget()) !== null;
-      partDue = installed && deps.container?.stale() === true;
+      const nodeDue = await nodeMove.begin();
+      partDue = isInstalled(deps) && deps.container?.stale() === true;
       // 同梱の Node.js へ移る要があれば、最初の受け渡しを急ぐ（応答を受けた後に移る）
       // コンテナの部分をまだ置いていないときも同じ
       if (marker === null) return partDue || nodeDue;
@@ -380,25 +445,19 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
       // 更新で起き直した回も急ぐ。間隔（PART_POLL_MS）を待つと、それより短い間隔で更新が続く間、待ち直しになって移れない（#2114）
       return nodeDue;
     },
-    nodeSwitchProblem: () => nodeProblem,
-    // 自分で管理している PC の service_missing は、同梱の Node.js を置いて確かめ終え、設定を替えるのを待っている
-    ownService: () => (own ? { node_path: nodeProblem === "service_missing" ? bundledNodePath(dir) : null } : null),
+    nodeSwitchProblem: nodeMove.problem,
+    ownService: nodeMove.ownService,
     // 更新で起き直した回は、ハートビートが受け取られてから急ぐ。先に聞くと、ハートビートを断られる新しい版も起きたとみなしてしまう
-    due: () => installed && deps.container !== undefined && ((partDue && settled) || deps.now() - askedAtMs >= PART_POLL_MS),
+    due: () => isInstalled(deps) && deps.container !== undefined && ((partDue && settled()) || deps.now() - askedAtMs >= PART_POLL_MS),
     responded,
     step,
     awaitUpdate: async (fallback) => {
       for (;;) {
         const done = await step();
         if (stopped()) return 0;
-        if (done.kind === "restart") return EXIT_RESTART;
-        let waitMs = OUTDATED_POLL_MS;
-        if (done.kind === "idle") waitMs = done.released ? OUTDATED_POLL_MS : NO_RELEASE_POLL_MS;
-        else if (done.failure.kind === "stopped") return done.failure.exitCode;
-        // この経路を知らない前の API
-        else if (done.failure.kind === "outdated" || done.failure.kind === "rejected") return fallback;
-        else if (done.failure.kind === "limited") waitMs = Math.max(done.failure.retryAfterSeconds * 1000, OUTDATED_POLL_MS);
-        await deps.sleep(waitMs);
+        const after = afterStep(done, fallback);
+        if ("exitCode" in after) return after.exitCode;
+        await deps.sleep(after.waitMs);
         if (stopped()) return 0;
       }
     },

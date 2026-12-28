@@ -43,7 +43,7 @@ function MaterialBody({ talk, state: { session } }: BodyProps) {
 function RunBody({ talk, state, search, kind }: BodyProps & { kind: "run" | "talk" }) {
   const { client, place, queueRow, approvals, repos, panels } = talk;
   return (
-    <RunContent client={client} kind={kind} search={search} machineId={place.opened.machine_id} containerId={place.opened.container_id} queueRow={queueRow} approvals={approvals} halted={state.queueHalted} known={repos.knownRepos} now={panels.now} back />
+    <RunContent client={client} kind={kind} search={search} machineId={place.opened.machine_id} containerId={place.opened.container_id} queueRow={queueRow} approvals={approvals} halted={state.queueHalted} frozenAt={talk.queue.frozenAt} known={repos.knownRepos} now={panels.now} back />
   );
 }
 
@@ -81,7 +81,7 @@ function QueueBody({ talk, state, search }: BodyProps) {
       <TalkLocalEnv talk={talk} />
       <QueuePanel
         waiting={approvals.waiting}
-        queue={talk.isSession ? <SessionQueuePanel client={client} device={io.device} machineId={machineId} containerId={containerId} waiting={approvals.asks} queue={queue.queue} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} triage={queueRow ?? {}} receivedAt={queue.receivedAt} halted={state.halted} beforeResume={queue.beforeResume} search={search} opened={panels.content} now={panels.now} ordering={queue.ordering} own={queue.own} /> : null}
+        queue={talk.isSession ? <SessionQueuePanel client={client} device={io.device} machineId={machineId} containerId={containerId} waiting={approvals.asks} queue={queue.queue} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} triage={queueRow ?? {}} receivedAt={queue.receivedAt} halted={state.halted} beforeResume={queue.beforeResume} frozenAt={queue.frozenAt} search={search} opened={panels.content} now={panels.now} ordering={queue.ordering} own={queue.own} /> : null}
       />
     </>
   );

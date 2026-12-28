@@ -160,12 +160,13 @@ type SentFlowSource = {
   machine: MachineRow | null;
   session: SessionRow | null;
   stopped: boolean;
+  held: boolean;
   now: number;
 };
 
 /** 送った文は、押した時点で末尾に出し、会話に載った後もその発言に同じ鍵で添えて、行を出し直さない */
-export function useSentFlow({ units, shown, inputs, hasOlder, sending, sentKeys, machine, session, stopped, now }: SentFlowSource) {
-  const placed = placeSent(units, inputs, hasOlder, sending, { now, working: isMidTurn(session), stopped, delayReason: delayReasonOf(machine, session), keys: sentKeys });
+export function useSentFlow({ units, shown, inputs, hasOlder, sending, sentKeys, machine, session, stopped, held, now }: SentFlowSource) {
+  const placed = placeSent(units, inputs, hasOlder, sending, { now, working: isMidTurn(session), stopped, held, delayReason: delayReasonOf({ machine, session, held }), keys: sentKeys });
   const flow = arrangeFlow(shown, placed.tail);
   useMisplacedLog(flow.misplaced);
   return { placed, items: flow.items };

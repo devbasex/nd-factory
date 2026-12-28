@@ -323,7 +323,7 @@ describe("計画に入れる", () => {
     const { host, sent } = setup({ block: "machine", found: foundOf({ issues: [issue(5)] }) });
     await open(host);
     await choose(host, "acme/web#5");
-    expect(part(card(host)!, "menu-reason")?.textContent).toContain("PC がオフラインか一時停止中");
+    expect(part(card(host)!, "menu-reason")?.textContent).toContain("PC がオフラインか、送信を一時停止中");
     expect(sent.map(({ name }) => name)).toEqual(["session_own_issues.get"]);
   });
 });

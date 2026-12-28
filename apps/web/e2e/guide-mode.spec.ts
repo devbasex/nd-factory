@@ -1,5 +1,6 @@
 import { expect, type Page, type Request, test } from "@playwright/test";
 import { resetDevice } from "./support/combos.ts";
+import { receive } from "./support/local-server.ts";
 import { SELF, signIn, stubNetwork } from "./support/network.ts";
 
 // 進め方（ビギナーモードと通常モード。#1706、docs/nd-factory/beginner-mode.md の「選び方と切り替え」「フィーチャートグル」）。
@@ -74,7 +75,13 @@ test("トグルが Off なら、進め方の欄を出さず、ほかの欄の保
   await openGeneral(page, account);
   await expect(guide(page)).toHaveCount(0);
   await profile(page).getByRole("button", { name: "設定を保存する" }).click();
-  await expect.poll(() => account.updates.length).toBe(1);
+  // 保存は端末の送る列に入る。開いた直後のそろえ方の回が動いている間に足した件は次の回に回るので、定期の回を待たずに次の回を起こす
+  await expect
+    .poll(async () => {
+      await receive(page);
+      return account.updates.length;
+    })
+    .toBe(1);
   expect(account.updates[0]).not.toHaveProperty("guide_mode");
   expect(account.mode).toBe("beginner");
 });

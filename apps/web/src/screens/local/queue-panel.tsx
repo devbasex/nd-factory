@@ -21,7 +21,7 @@ import { TimeText } from "../../ui/time-text.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { approvalKey, failureKey, waitingPath } from "../frame/bell-items.ts";
 import { Card, EMPTY_NOTES, HeldRows } from "./queue-card.tsx";
-import { ApprovalsUnreadable, commandOf, OrderNotes, QueueNotes } from "./queue-notes.tsx";
+import { ApprovalsUnreadable, commandOf, FrozenLine, FrozenNote, OrderNotes, QueueNotes } from "./queue-notes.tsx";
 import type { QueueOrdering } from "./queue-order.tsx";
 import {
   type EscalatedNote,
@@ -150,13 +150,15 @@ type QueueBandProps = {
   answers: { count: number; path: string } | null;
   // セッションが待機モードに入った時刻（#1568）。待機モードでなければ null
   standbyAt?: string | null;
+  // 一時停止で値が止まった時刻（session-list.ts の frozenAtOf）。一時停止中でなければ null
+  frozenAt?: string | null;
 };
 
 /**
  * 実行中・回答待ち・失敗・中断・前工程待ち・順番待ちの件数と、最初の実行中の今の工程の帯。回答待ちを押すと答える所へ進み、ほかの所を押すと進捗のパネルを開く。
  * 実行の無いセッションでは件数の代わりに無いことを出し、パネルで始め方を案内する。実行を読めない会話では、回答待ちだけを出す
  */
-export function QueueBand({ queue, halted, search, session, onOpen, answers, standbyAt = null }: QueueBandProps) {
+export function QueueBand({ queue, halted, search, session, onOpen, answers, standbyAt = null, frozenAt = null }: QueueBandProps) {
   const { t, now, locale, timeZone } = useI18n();
   const counts = session ? queueCounts(queue, halted) : null;
   if (!session && answers === null) return null;
@@ -181,6 +183,11 @@ export function QueueBand({ queue, halted, search, session, onOpen, answers, sta
         </>
       ) : null}
       {unreadable}
+      {session && frozenAt !== null ? (
+        <span role="status" data-group="frozen">
+          <FrozenNote />
+        </span>
+      ) : null}
       {/* 待機モード（#1568）。押すものは置かず、文を送れば戻ることだけを添える */}
       {session && standbyAt !== null ? (
         <span role="status" data-group="standby" title={t("local.queue.band.standbyNote")}>
@@ -836,6 +843,8 @@ type QueuePanelProps = {
   receivedAt: string | null;
   halted: boolean;
   beforeResume?: boolean;
+  // 一時停止で値が止まった時刻（session-list.ts の frozenAtOf）。一時停止中でなければ null。経過時間はこの時刻で数え終える
+  frozenAt?: string | null;
   search: string;
   now: number;
   place?: QueuePlace | null;
@@ -892,9 +901,12 @@ function beforeRows(view: QueueView, { ordering, own }: Pick<FilledPanelProps, "
   return { count: before.length + placing.length, held: before.filter((entry) => !isQueued(entry)), queued, waitingRows: withPlacing(queued, placing, githubOf), orders };
 }
 
+/** 経過時間を数え終える時刻。一時停止中は、止めた時刻から進めない */
+const elapsedUntil = (frozenAt: string | null, now: number): number => (frozenAt === null ? now : Date.parse(frozenAt));
+
 /** パネルに出す行と、その描き方。カードと知らせが分け合う */
 function usePanelRows(props: FilledPanelProps) {
-  const { queue, waiting, halted, beforeResume, search, now, place, triage, acceptance } = props;
+  const { queue, waiting, halted, beforeResume, frozenAt, search, now, place, triage, acceptance } = props;
   const githubOf = useGithubOf();
   const branchOf = useBranchOf();
   const known = useContext(KnownReposContext);
@@ -907,7 +919,7 @@ function usePanelRows(props: FilledPanelProps) {
   const render: RowRender = (entry, extra) => {
     const ask = askOf(entry);
     const tested = acceptanceFor(entry);
-    return <EntryRow key={entry.key} entry={askedEntry(entry, ask)} ask={ask} search={search} now={now} place={place} wait={tested?.kind === "waiting" ? tested.wait : null} {...extra} />;
+    return <EntryRow key={entry.key} entry={askedEntry(entry, ask)} ask={ask} search={search} now={elapsedUntil(frozenAt, now)} place={place} wait={tested?.kind === "waiting" ? tested.wait : null} {...extra} />;
   };
   const before = beforeRows(view, props, githubOf);
   // 待っているものの無い Issue は受け入れテストのカードだけに出し、「マージ後の確認」と両方に並べない
@@ -1030,12 +1042,13 @@ function QueueCards(panel: FilledPanelProps) {
  * now は経過時間を数える今の時刻、place は会話のコンテナ（「対処する」が「承認待ち・問い合わせ」の行を指す。無ければ一覧を開く）、
  * triage は API が行に添えた失敗の捌きの様子（受け持つ者（計画・レフェリー・会話）がいる失敗には「対処する」を添えず、受け持つ者を出す。#1084・#1507）
  */
-export function QueuePanelBody({ queue, waiting = NONE, beforeResume = false, place = null, triage = {}, opened = "", ordering = null, own = null, acceptance = NO_TESTS, ...rest }: QueuePanelProps) {
+export function QueuePanelBody({ queue, waiting = NONE, beforeResume = false, frozenAt = null, place = null, triage = {}, opened = "", ordering = null, own = null, acceptance = NO_TESTS, ...rest }: QueuePanelProps) {
   const narrow = useMedia(NARROW_MEDIA);
   // ドラッグは、着手前のカードと「自分のIssue / Ticket」のカードをまたぐので、パネルの全体で受ける
   const dragged = (children: ReactNode) => <DragDropProvider sensors={narrow ? NO_SENSORS : DRAG_SENSORS}>{children}</DragDropProvider>;
-  if (hasQueue(queue)) return dragged(<QueueCards {...rest} queue={queue} waiting={waiting} beforeResume={beforeResume} place={place} triage={triage} opened={opened} ordering={ordering} own={own} acceptance={acceptance} />);
-  const empty = <EmptyQueue queue={queue} own={own} acceptance={acceptance} search={rest.search} opened={opened} />;
+  const frozen = frozenAt === null ? null : <FrozenLine />;
+  if (hasQueue(queue)) return dragged(<>{frozen}<QueueCards {...rest} queue={queue} waiting={waiting} beforeResume={beforeResume} frozenAt={frozenAt} place={place} triage={triage} opened={opened} ordering={ordering} own={own} acceptance={acceptance} /></>);
+  const empty = <>{frozen}<EmptyQueue queue={queue} own={own} acceptance={acceptance} search={rest.search} opened={opened} /></>;
   return own === null ? empty : dragged(empty);
 }
 
@@ -1101,7 +1114,7 @@ export function EscalatedNoteText({ note }: { note: EscalatedNote }) {
 }
 
 /** 実行の詳細の中身。back は進捗へ戻るリンクを出すか。waiting は QueuePanelBody と同じ。工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量。費用は、従量で払った分だけを出す */
-export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, search, now, triage = {}, back: goesBack = true }: { queue: SessionQueue | null; waiting?: readonly ApprovalRow[]; halted: boolean; repo: string | null; name: string | null; search: string; now?: number; triage?: FailureTriageRow; back?: boolean }) {
+export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, search, now, frozenAt = null, triage = {}, back: goesBack = true }: { queue: SessionQueue | null; waiting?: readonly ApprovalRow[]; halted: boolean; repo: string | null; name: string | null; search: string; now?: number; frozenAt?: string | null; triage?: FailureTriageRow; back?: boolean }) {
   const { t, now: i18nNow } = useI18n();
   const nameOf = useEntryName();
   const titleOf = useEntryTitle();
@@ -1136,6 +1149,7 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
           {entry.issue === null ? nameOf(entry) : <IssueRef repo={github} redmine={entry.redmine} number={entry.issue}>{nameOf(entry)}</IssueRef>} {titleOf(entry) ?? ""}
         </h3>
       </div>
+      {frozenAt === null ? null : <FrozenLine />}
       {missing === null ? null : (
         <p className="nd-note" data-part="title-missing">
           {missing}
@@ -1169,7 +1183,8 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
             )}
             {run.started_at === null ? null : (
               <span className="nd-note">
-                {t("local.queue.run.started")} <TimeText iso={run.started_at} mode="relative" />
+                {/* 「12 分前」は時間とともに進むので、一時停止中は時刻で出す */}
+                {t("local.queue.run.started")} <TimeText iso={run.started_at} mode={frozenAt === null ? "relative" : "absolute"} />
               </span>
             )}
             <span className="nd-note">
@@ -1185,7 +1200,7 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
       )}
       {ask === null ? null : <AskLine ask={ask} />}
       <OperationDetail entry={entry} github={github} />
-      <ReleaseProgress entry={entry} github={github} now={now ?? i18nNow()} />
+      <ReleaseProgress entry={entry} github={github} now={elapsedUntil(frozenAt, now ?? i18nNow())} />
       <Reason entry={entry} github={github} />
       {entry.holder === null ? null : (
         <p data-part="run-holder">
