@@ -96,6 +96,20 @@
         "saved": "Color theme saved",
         "reverted": "The color theme could not be saved, so the previous color theme is back. {{reason}}"
       },
+      "guide": {
+        "names": {
+          "beginner": "Beginner mode",
+          "standard": "Standard mode"
+        },
+        "notes": {
+          "beginner": "Guides you one step at a time and explains the terms",
+          "standard": "Keeps the guidance short"
+        },
+        "help": "You can do the same things in either mode, and change this at any time",
+        "saved": "Guidance set to \"{{mode}}\"",
+        "restored": "Guidance set back to \"{{mode}}\"",
+        "disabled": "Guidance cannot be chosen right now"
+      },
       "locales": {
         "ja": "Japanese",
         "en": "English"

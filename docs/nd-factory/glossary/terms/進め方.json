@@ -1,0 +1,7 @@
+{
+  "term": "進め方",
+  "identifier": "guide_mode",
+  "context": "platform",
+  "meaning": "nd-factory の案内の厚さを決める、利用者ごとの設定。ビギナーモードか通常モードを選ぶ。設定の「アカウント」の「一般」で切り替え、選ばなければ通常モードになる。指針の見出しの「進め方」とは別のもの",
+  "source": "docs/nd-factory/beginner-mode.md"
+}

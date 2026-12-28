@@ -350,14 +350,14 @@ export function bellItems({ rows, machines, containers, failures, approvals, tea
 
 /**
  * 一覧の行の状態に、「承認待ち・問い合わせ」に並ぶものを重ねる。人を待つものがあれば、実行中でも要対応にする。答えられない問い（席の無いチームと、回答を許していない開発コンテナのもの）は要対応にしない。
- * 止まったコンテナの会話は、中断した実行があっても停止中のままにする（起動中の数に入れない）
+ * 止まったコンテナの会話は、中断した実行があっても停止中のままにする（起動中の数に入れない）。一時停止中の会話も、再開するまで進まないので一時停止中のままにする
  */
 export function withAttention(rows: readonly ListedSession[], items: readonly BellItem[] | null): readonly ListedSession[] {
   if (items === null) return rows;
   const waiting = new Set(items.flatMap((item) => (item.sessionKey === null ? [] : [item.sessionKey])));
   return sortSessions(
     rows.map((row) => {
-      if (row.containerStopped) return row;
+      if (row.containerStopped || row.state === "paused") return row;
       if (waiting.has(row.key)) return row.state === "attention" ? row : { ...row, state: "attention" as const };
       return row.state === "attention" ? { ...row, state: row.queueRunning ? ("running" as const) : ("idle" as const) } : row;
     }),

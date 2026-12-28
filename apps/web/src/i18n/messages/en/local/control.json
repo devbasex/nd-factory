@@ -25,6 +25,8 @@
       "stop": "Stop",
       "resume": "Resume",
       "restart": "Restart",
+      "pause": "Pause",
+      "pauseNote": "Pauses right away. Use Stop for a longer break",
       "delete": "Delete",
       "forceMode": "Force mode",
       "forceRestart": "Force restart",
@@ -34,6 +36,8 @@
       "stopSent": "Stop requested",
       "restartCancelSent": "Restart canceled and stop requested. The session will not start again after it stops. To start it, select Resume once it has stopped",
       "restartSent": "Restart requested. The session will stop and then resume",
+      "pauseSent": "Pause requested",
+      "unpauseSent": "Resume requested",
       "deleteSent": "Delete requested",
       "forceStopSent": "Force stop requested. The session stops without waiting for the work to reach a good point",
       "forceRestartSent": "Force restart requested. The session stops without waiting for the work to reach a good point, then resumes",
@@ -52,7 +56,14 @@
         "stopping": "Stopping. It can take up to 120 seconds to pause the work at a good point",
         "restartCancelled": "Restart canceled. Stopping. The session will not start again after it stops. To start it, select Resume once it has stopped",
         "restarting": "Restarting. The session resumes right after it stops",
-        "deleting": "Checking for unsaved changes and deleting"
+        "deleting": "Checking for unsaved changes and deleting",
+        "pausing": "Pausing",
+        "unpausing": "Resuming"
+      },
+      "paused": {
+        "since": "Paused since {{time}}. Resume to continue from where it stopped",
+        "body": "Paused. Resume to continue from where it stopped",
+        "runLimit": "After 30 minutes, another PC may take over the same issue. Use Stop for a longer break"
       },
       "prep": {
         "settle": "Preparing to stop: pausing plans and runs at a checkpoint (up to 150 seconds)",

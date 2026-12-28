@@ -530,6 +530,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ...createApiHandlers(
       {
         cognito: cognitoAdmin,
+        beginnerModeOn: (userId) => flags.isOn("guide.beginner_mode", userId),
         clock,
         config: settings?.config ?? CLOSED_CONFIG,
         link,

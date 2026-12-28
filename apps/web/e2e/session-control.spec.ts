@@ -35,7 +35,7 @@ const container = (over: Record<string, unknown>) => ({
 const become = (world: LocalWorld, over: Record<string, unknown>) => {
   world.replies["session_containers.list"] = listOf([container(over)]);
 };
-const accept = (world: LocalWorld, name: "stop" | "resume" | "restart" | "delete", state: string) => {
+const accept = (world: LocalWorld, name: "stop" | "resume" | "restart" | "delete" | "pause" | "unpause", state: string) => {
   world.replies[`session_containers.${name}`] = { ok: true, item: { session_id: SES, state } };
 };
 const sent = (world: LocalWorld, name: string) => world.calls.filter((c) => c.name === `session_containers.${name}`).map((c) => c.item);
@@ -124,6 +124,67 @@ test("「⋯」の「再起動」は確かめずにすぐ送り、再起動の�
   await receive(page);
   await expect(page.locator(".nd-composer textarea")).toBeVisible({ timeout: 10_000 });
   await expect(page).toHaveURL(new RegExp(`${TALK}$`));
+});
+
+// 一時停止と再開（#3007。docs/nd-factory/session-pause.md の「フロント」）
+test("「⋯」の「一時停止」は確かめずにすぐ送り、一覧と見出しが「一時停止中」になり、「再開」で会話へ戻る。390 px の幅でも「⋯」の項目がはみ出さない（#3007）", async ({ page }) => {
+  test.skip(test.info().project.name !== "phone", "一番狭い幅で打つ。幅を変えても同じ道を通る");
+  await page.setViewportSize({ width: 390, height: 844 });
+  // 応答の途中で一時停止する
+  const world = await openTalk(page, (at) => {
+    become(at, { pausable: true });
+    at.session = sessionRow({ ...at.session, state: { kind: "working", at: new Date().toISOString() } });
+  });
+  await expect(page.locator(".nd-activity")).toBeVisible({ timeout: 10_000 });
+  const head = page.locator(".nd-local-head");
+  const opener = head.getByRole("button", { name: "操作" });
+  const panel = head.locator(".nd-menu-panel");
+  const outside = () =>
+    panel.locator(".nd-menu-item, .nd-note").evaluateAll((all) =>
+      all.flatMap((el) => {
+        el.scrollIntoView({ block: "nearest" });
+        const { left, right } = el.getBoundingClientRect();
+        return left >= 0 && right <= innerWidth && el.scrollWidth <= el.clientWidth ? [] : [`${el.textContent} ${left}-${right}`];
+      }),
+    );
+  const pageOverflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+  await opener.click();
+  const pause = panel.getByRole("button", { name: "一時停止", exact: true });
+  await expect(pause).toBeVisible();
+  expect([await outside(), await pageOverflow()]).toEqual([[], 0]);
+  expect(await smallTargets(page)).toEqual([]);
+  accept(world, "pause", "pausing");
+  become(world, { state: "pausing", paused_at: new Date().toISOString() });
+  await pause.click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(head.locator('[data-part="control-progress"]')).toContainText("一時停止しています", { timeout: 10_000 });
+  expect(sent(world, "pause")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
+
+  become(world, { state: "paused", paused_at: new Date().toISOString() });
+  await receive(page);
+  await expect(head.locator(".nd-badge").first()).toContainText("一時停止中", { timeout: 10_000 });
+  await expect(head.locator(".nd-badge").first()).toHaveAttribute("data-tone", "paused");
+  await expect(head.locator('[data-part="control-paused"]')).toContainText("再開すると、止めた所から続きます");
+  await expect(page.locator('[data-local-session="claude-1"]').first()).toHaveAttribute("data-state", "paused");
+  // 凍った会話を、動いているとも切断とも出さない
+  await expect(page.locator(".nd-activity")).toHaveCount(0);
+  await opener.click();
+  await expect(panel.getByRole("button", { name: "再開", exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "一時停止", exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "再起動", exact: true })).toHaveCount(0);
+  expect([await outside(), await pageOverflow()]).toEqual([[], 0]);
+  await page.keyboard.press("Escape");
+
+  accept(world, "unpause", "unpausing");
+  become(world, { state: "unpausing" });
+  await head.locator('.nd-local-actions > .nd-control-buttons [data-control="unpause"]').click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(head.locator('[data-part="control-progress"]')).toContainText("再開しています", { timeout: 10_000 });
+  expect([sent(world, "unpause"), sent(world, "resume")]).toEqual([[{ machine_id: MACHINE, session_id: SES }], []]);
+  become(world, { pausable: true });
+  await receive(page);
+  await expect(head.locator(".nd-badge").first()).not.toContainText("一時停止中", { timeout: 10_000 });
 });
 
 test("未保存の変更があるセッションは、数を確かめるまで削除されず、数が変わったら聞き直す", async ({ page }) => {

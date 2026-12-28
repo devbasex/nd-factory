@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { colorTheme, conversationLanguage, environmentKind, timeZone } from "../values.ts";
+import { colorTheme, conversationLanguage, environmentKind, guideMode, timeZone } from "../values.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, missionClosed, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { LAST_SAAS_OWNER } from "./saas.ts";
@@ -37,6 +38,9 @@ const selfRow = z.strictObject({
   time_zone: z.string().min(1).max(64),
   // フロントの配色テーマ。選んでいなければ standard を返す
   color_theme: colorTheme,
+  // 今効く進め方。選んでいないか、トグル guide.beginner_mode が Off なら standard を返す。
+  // 今の API はいつも返す。前の版の API は返さないので、フロントが読めなくならないよう、無くても受ける
+  guide_mode: guideMode.optional(),
   created_at: at,
   logins: z.array(loginRow).min(1).max(2),
   // 仕事のリポジトリのプロジェクト。登録していなければ（アーカイブした後も）持たない。本人の読み出しだけが返す
@@ -52,13 +56,14 @@ type SelfRow = z.infer<typeof selfRow>;
 const LINK_ID = "01935b4e-7c2a-7d10-8f3e-00000000f0b1";
 
 // アカウントの設定の入力欄。呼び名は 0〜32 字（空は未設定）、言語は ja か en、時刻帯は IANA の名前の形（名前の実在はハンドラーが照らす）。
-// 対話の言語と配色テーマは、渡さなければ今の値のまま変えない（この欄を知らない呼び手の更新で、選んだ値を消さない）
+// 対話の言語・配色テーマ・進め方は、渡さなければ今の値のまま変えない（この欄を知らない呼び手の更新で、選んだ値を消さない）
 const UPDATE_FIELDS = z.strictObject({
   display_name: z.string().max(32),
   locale: z.enum(["ja", "en"]),
   conversation_language: conversationLanguage.optional(),
   time_zone: timeZone,
   color_theme: colorTheme.optional(),
+  guide_mode: guideMode.optional(),
 });
 
 // 外すログインを持たない流れの理由。流れの行が無い・期限切れ・別のセッションの流れ・IdP の主体を引けないなど、始め直すしかない外れ
@@ -95,6 +100,7 @@ const self = (over: Partial<SelfRow>): { ok: true; item: SelfRow } => ({
     conversation_language: "ja",
     time_zone: "Asia/Tokyo",
     color_theme: "standard",
+    guide_mode: "standard",
     created_at: "2026-01-02T03:04:05.000Z",
     logins: [GOOGLE, GITHUB],
     version: 1,
@@ -140,13 +146,15 @@ export const USER_OPERATIONS = [
       empty: self({ display_name: "", logins: [GOOGLE] }),
     },
   }),
-  // 呼び名・言語・対話の言語・時刻帯・配色テーマを、読んだ版を条件に置き換える。古い版は 409 version_mismatch
+  // 呼び名・言語・対話の言語・時刻帯・配色テーマ・進め方を、読んだ版を条件に置き換える。古い版は 409 version_mismatch。
+  // トグル guide.beginner_mode が Off の人が進め方を渡すと 404 feature_disabled
   write("users.update", ["F2"], "manage", {}, {
     fields: UPDATE_FIELDS,
     item: itemWith(UPDATE_FIELDS, { version }),
     // 対象は自分の行だけで ID を持たないため、同じ版の行を 2 回指す要求を断つ
     sameTarget: ["version"],
     result: okItem(z.strictObject({ version })),
+    reasons: [FEATURE_DISABLED],
     examples: { normal: [{ ok: true, item: { version: 2 } }], edge: [] },
   }),
   // つなぐ IdP を選び、Cognito の認可の URL と流れの ID を返す。設定で連携を有効にするまでは 409 link_invalid

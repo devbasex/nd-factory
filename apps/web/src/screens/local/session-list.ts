@@ -15,13 +15,13 @@ type ContainerRow = ListRow<"session_containers.list">;
 
 /**
  * 一覧の状態。unknown は、状態の届いていない会話（前の版の nd ランタイム）。stopFailed は止める指示が失敗したセッション（コンテナが動いたままのことがある）、
- * startFailed は始めるか再開する指示が失敗したセッションで、どちらも停止中と分けて出す（#1602）
+ * startFailed は始めるか再開する指示が失敗したセッションで、どちらも停止中と分けて出す（#1602）。paused は一時停止中（docs/nd-factory/session-pause.md）
  */
-export type ListState = "attention" | "stopFailed" | "startFailed" | "running" | "idle" | "unknown" | "stopped";
+export type ListState = "attention" | "stopFailed" | "startFailed" | "running" | "idle" | "paused" | "unknown" | "stopped";
 
 const STATE_OF = { asking: "attention", working: "running", waiting: "idle", ended: "stopped", unknown: "unknown" } as const;
 /** 上から並べる順。失敗は次にすることがあるので、要対応の次に並べる */
-const ORDER: readonly ListState[] = ["attention", "stopFailed", "startFailed", "running", "idle", "unknown", "stopped"];
+const ORDER: readonly ListState[] = ["attention", "stopFailed", "startFailed", "running", "idle", "paused", "unknown", "stopped"];
 
 // セッションのコンテナの状態の分け方。止まったものは、local_sessions.list の state の絞り込みと同じ値で分ける
 const STOPPED_STATES = STOPPED_CONTAINER_STATES;
@@ -45,6 +45,9 @@ export const failedStateOf = (container: Pick<ContainerRow, "state" | "problem">
 /** 準備の途中か（始めるときと、再開するとき） */
 export const isStarting = (container: ContainerRow | null): boolean => container !== null && STARTING_STATES.includes(container.state);
 
+/** 一時停止で凍っているか。凍らせている途中（pausing）は、まだ動いている */
+export const isFrozen = (container: Pick<ContainerRow, "state">): boolean => container.state === "paused" || container.state === "unpausing";
+
 /** セッションのコンテナの中で、何も進んでいないか。キューの最後の値が実行中でも、動いているとみなさない。停止の途中は、区切りまで進むので含めない */
 export const isHalted = (container: Pick<ContainerRow, "state">): boolean => STOPPED_STATES.includes(container.state) || STARTING_STATES.includes(container.state);
 
@@ -66,9 +69,10 @@ export type StateFacts = {
   refused: boolean;
 };
 
-/** 一覧と会話の見出しの状態。止まったコンテナの会話には答えられないので、最後の状態によらず停止中にする。失敗したコンテナは停止中と分ける。フロントから答えられない問いは要対応にしない */
+/** 一覧と会話の見出しの状態。止まったコンテナの会話には答えられないので、最後の状態によらず停止中にする。一時停止中も、会話もキューも進まないので、最後の状態によらない。失敗したコンテナは停止中と分ける。フロントから答えられない問いは要対応にしない */
 export function listStateOf(row: SessionRow, { containerStopped, container, queueRunning, refused }: StateFacts): ListState {
   if (containerStopped) return failedStateOf(container) ?? "stopped";
+  if (container !== null && isFrozen(container)) return "paused";
   const known = STATE_OF[stateKindOf(row)];
   // 次の指示を待っていても、裏の作業が残っていれば動いている
   const state = known === "idle" && row.state?.background !== undefined ? "running" : known;
@@ -169,7 +173,8 @@ export function listSessions({ machines, sessions, names = new Map(), branches =
         isCurrent,
         queueRunning: queueIsRunning,
         state: listStateOf(row, { containerStopped, container: isCurrent ? container : null, queueRunning: queueIsRunning, refused: isInputRefused(machine, row.container_id) }),
-        asOf: containerStopped ? null : stateAsOf(machine, row, now),
+        // 一時停止中の会話の状態は届かないが、一時停止中であることは PC から届いている
+        asOf: containerStopped || (container !== null && isFrozen(container) && machine.state === "online") ? null : stateAsOf(machine, row, now),
         teamId: teamOf(row.status?.workspace?.repository),
         earlier,
         expired,
@@ -216,6 +221,10 @@ export function containersWithoutSession({ machines, sessions, containers = [], 
   });
 }
 
+/** セッションのコンテナのキューに実行中の Issue があるか */
+export const hasQueueRunning = ({ rows, withoutSession }: { rows: readonly ListedSession[]; withoutSession: readonly ListedSession[] }, place: Pick<ContainerRow, "machine_id" | "session_id">): boolean =>
+  [...rows, ...withoutSession].some(({ container, queueRunning }) => queueRunning && container !== null && containerKey(container) === containerKey(place));
+
 /** 状態の順に、同じ状態の中は最後に受けた時刻の新しい順に並べ直す */
 export const sortSessions = (rows: readonly ListedSession[]): ListedSession[] =>
   [...rows].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || timeOf(b.row.last_chunk_at) - timeOf(a.row.last_chunk_at));
@@ -228,7 +237,7 @@ export const inTeam = (rows: readonly ListedSession[], teamId: string | null): r
 export const byState = (rows: readonly ListedSession[]): readonly { state: ListState; sessions: readonly ListedSession[] }[] =>
   ORDER.map((state) => ({ state, sessions: rows.filter((row) => row.state === state) })).filter((group) => group.sessions.length > 0);
 
-/** 起動中（要対応・実行中・指示待ち）の会話の状態。状態の届いていない会話と、失敗したセッションは数えない */
+/** 起動中（要対応・実行中・指示待ち）の会話の状態。状態の届いていない会話と、失敗したセッションと、一時停止中のセッションは数えない */
 const ACTIVE_STATES: readonly ListState[] = ["attention", "running", "idle"];
 const activeCount = (rows: readonly ListedSession[]): number => rows.filter((row) => ACTIVE_STATES.includes(row.state)).length;
 
