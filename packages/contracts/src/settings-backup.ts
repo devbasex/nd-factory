@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idOf, UUID_V7_PATTERN } from "./ids.ts";
+import { heldAccountGroup } from "./rows/account-groups.ts";
 import { ndfWrittenSetting } from "./rows/local.ts";
 import type { ImportSettingChange } from "./rows/local/setting-proposals.ts";
 import { destinationKind, digestHours } from "./rows/notices.ts";
@@ -59,7 +60,8 @@ export const SETTINGS_BACKUP_ITEMS = {
     shared_documents: githubRepo.optional(),
   }),
   secrets: z.discriminatedUnion("holder", [
-    z.strictObject({ holder: z.literal("user"), ...secret, ...secretProjects }),
+    // account_group は ID か any。名前は書かない（控えはミッションのセッションの AI も読む）。初めのアカウントグループのものと前からの控えには無い
+    z.strictObject({ holder: z.literal("user"), ...secret, ...secretProjects, account_group: heldAccountGroup.optional() }),
     z.strictObject({ holder: z.literal("team"), team_id: teamId, ...secret, ...secretProjects }),
     z.strictObject({ holder: z.literal("project"), project_id: projectId, ...secret }),
   ]),

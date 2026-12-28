@@ -206,7 +206,21 @@
 "backup": "\"dev\""
 }
 ],
-"secrets": [],
+"secrets": [
+{
+"index": 0,
+"name": "NPM_TOKEN",
+"kind": "env",
+"delivery": "ask",
+"holder": "user",
+"holder_name": null,
+"account_group": "choose",
+"projects": [
+"acme-web"
+],
+"registered": false
+}
+],
 "refused": [
 {
 "file": "ndf_user",

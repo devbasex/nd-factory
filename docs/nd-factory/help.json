@@ -609,6 +609,7 @@
         "apps/nd-runtime/src/pc-diagnosis.ts",
         "apps/web/src/screens/local/machine-status.tsx",
         "apps/web/src/screens/local/machine-notices.ts",
+        "apps/web/src/screens/shared/pc-diagnosis.tsx",
         "apps/web/src/screens/waiting-detail.tsx",
         "apps/web/src/screens/signin.tsx"
       ]

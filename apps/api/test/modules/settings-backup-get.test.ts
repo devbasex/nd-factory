@@ -1,7 +1,8 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
+import { accountGroupsCodec } from "@nd-factory/contracts/rows/account-groups";
 import { type NdfSettingDefinition, type NdfUserSettingsRow, ndfUserSettingsCodec } from "@nd-factory/contracts/rows/local";
 import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
-import { secretCodec, type SecretRow } from "@nd-factory/contracts/rows/secrets";
+import { type SecretRow, secretWriterOf } from "@nd-factory/contracts/rows/secrets";
 import { teamCodec } from "@nd-factory/contracts/rows/teams";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import { SETTINGS_BACKUP_OPERATIONS } from "../../../../packages/contracts/src/operations/settings-backups.ts";
@@ -35,8 +36,11 @@ async function setup(files: BackupFiles | null, { visibility = "PRIVATE", isRead
   if (isRead) await ndfSettingReportsCreate(w.db, { machine_id: MCH, places: [] }, { reading: { place: "pc", ndf_version: "12.7.0", definitions_digest: "a".repeat(64), problem: null, values: [], unknown: [], read_at: AT }, definitions: DEFINITIONS }, w.now.ms);
   const settings = (values: NdfUserSettingsRow["values"]) => w.table.seed("local", writeRow(ndfUserSettingsCodec, { ...base, user_id: OWNER, values, updated_at: AT }));
   let n = 0x700;
-  const secret = (holder_id: string, name: string, over: Partial<SecretRow> = {}) =>
-    w.table.seed("secrets", writeRow(secretCodec, { ...base, secret_id: `sec_${uuid((n += 1))}`, holder_id, name, kind: "env", delivery: "ask", has_value: true, updated_by: OWNER, updated_at: AT, ...over }));
+  const secret = (holder_id: string, name: string, over: Partial<SecretRow> = {}) => {
+    const row = { ...base, secret_id: `sec_${uuid((n += 1))}`, holder_id, name, kind: "env", delivery: "ask", has_value: true, updated_by: OWNER, updated_at: AT, ...over } as unknown as SecretRow;
+    w.table.seed("secrets", writeRow(secretWriterOf(row), row));
+  };
+  const groups = (...ids: string[]) => w.table.seed("users", writeRow(accountGroupsCodec, { ...base, user_id: OWNER, default_name: "acme-first", groups: ids.map((group_id) => ({ group_id, name: "acme-client" })) }));
   const get = (me = human(OWNER), project_id: string = HOME): Promise<Result> => w.read(me, "settings_backups.get", { project_id });
   const got = async () => {
     const result = await get();
@@ -52,7 +56,7 @@ async function setup(files: BackupFiles | null, { visibility = "PRIVATE", isRead
     expect(await settingsBackupUpdate(w.db, machine, { digest: backup!.digest, outcome }, w.now.ms)).toBe("recorded");
     return new Date(w.now.ms).toISOString();
   };
-  return { ...w, asked, lines, settings, secret, get, got, report };
+  return { ...w, asked, lines, settings, secret, groups, get, got, report };
 }
 
 const project = (over: object = {}) => ({ project_id: THERE_PRJ, team_id: THERE_TEAM, name: "acme-web", repositories: [{ github_repo: "acme/web", primary: true }, { github_repo: "acme/api", primary: false }, { github_repo: "acme/docs", primary: false }], ...over });
@@ -151,6 +155,46 @@ describe("控えとの差分", () => {
     const before = JSON.stringify(tables.map((name) => s.table.rows(name)));
     await s.got();
     expect(JSON.stringify(tables.map((name) => s.table.rows(name)))).toBe(before);
+  });
+});
+
+describe("アカウントグループの違う、同じ名前のシークレット", () => {
+  const [GROUP, OTHER_GROUP] = [`acg_${uuid(1)}`, `acg_${uuid(0x901)}`] as const;
+  const common = { name: "NPM_TOKEN", kind: "env", delivery: "ask" };
+  const item = (account_group?: string) => ({ holder: "user", ...common, project_ids: [], ...(account_group === undefined ? {} : { account_group }) });
+  const toRegister = (index: number, account_group?: string) => ({ index, ...common, holder: "user", holder_name: null, projects: [], registered: false, ...(account_group === undefined ? {} : { account_group }) });
+
+  it("値を登録してあるものは返さず、もう片方だけを登録し直すものとして返す。どちらも duplicated にせず、グループの名前を返さない", async () => {
+    const s = await setup({ secrets: [item(), item(GROUP), item("any")] });
+    s.groups(GROUP);
+    s.secret(OWNER, "NPM_TOKEN", { project_ids: [] });
+    s.secret(OWNER, "NPM_TOKEN", { project_ids: [], account_group: GROUP, has_value: false });
+    s.secret(OWNER, "NPM_TOKEN", { project_ids: [], account_group: "any" });
+    const got = await s.got();
+    expect(got).toMatchObject({ secrets: [toRegister(1, GROUP)], refused: [] });
+    expect(JSON.stringify(got)).not.toMatch(/acme-first|acme-client/);
+  });
+
+  it("グループの欄の無い前からの控えは、初めのアカウントグループのものとして比べる", async () => {
+    const s = await setup({ secrets: [item()] });
+    s.groups(GROUP);
+    s.secret(OWNER, "NPM_TOKEN", { project_ids: [], account_group: GROUP });
+    expect((await s.got()).secrets).toEqual([toRegister(0)]);
+    s.secret(OWNER, "NPM_TOKEN", { project_ids: [] });
+    expect((await s.got()).secrets).toEqual([]);
+  });
+
+  it("このサーバーに無いグループの ID は、同じ名前の値があっても、グループを選んで登録し直すものとして返す", async () => {
+    const s = await setup({ secrets: [item(), item(OTHER_GROUP)] });
+    s.groups(GROUP);
+    s.secret(OWNER, "NPM_TOKEN", { project_ids: [] });
+    s.secret(OWNER, "NPM_TOKEN", { project_ids: [], account_group: GROUP });
+    expect(await s.got()).toMatchObject({ secrets: [toRegister(1, "choose")], refused: [] });
+  });
+
+  it("同じグループの同じ名前の 2 つ目は、今までどおり duplicated にする", async () => {
+    const s = await setup({ secrets: [item(GROUP), item(GROUP)] });
+    expect((await s.got()).refused).toEqual([{ file: "secrets", index: 1, reason: "duplicated", key: null }]);
   });
 });
 

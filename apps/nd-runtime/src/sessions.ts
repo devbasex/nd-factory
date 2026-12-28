@@ -89,6 +89,9 @@ export const numbersOwedPath = (relayDir: string, sessionId: string): string => 
 /** 会話へ最後に伝えた、プロジェクトの設定の写しの要約の SHA-256 と、要約に入れた巡回の設定（session-project.ts の toldProject）。次の発言の hook が、写しが変わったかを見分けるのに使う */
 export const projectToldPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.project`);
 
+/** 会話へ最後に伝えた進め方（guide-mode.ts）。次の発言の hook が、変わったかを見分けるのに使う */
+export const guideToldPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.guide`);
+
 const backgroundSchema = z.record(z.string(), epochMs);
 
 /** 裏の作業の印の中身。無い・読めない・形が違えば空 */

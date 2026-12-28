@@ -1,0 +1,25 @@
+{
+  "pcDiagnosis": {
+    "title": "Find out why it is offline",
+    "run": "1. Run this in a terminal on this PC",
+    "runNote": "First check that the PC is on and not asleep. The command only reads status. It does not change the PC settings or the work in progress.",
+    "os": "OS of the PC",
+    "linux": "Linux or WSL2",
+    "notFound": "If the command is not found, run the command issued from \"Register a machine\" on this PC again.",
+    "pass": "2. Pass the output to a session",
+    "passNote": "The first 2 lines of the output also show the cause and the fix. If that solves it, you do not need to pass it.",
+    "paste": "Paste the output, or enter a cause number such as \"PC-11\"",
+    "unreadable": "The output cannot be read. Paste everything from the \"ここから\" line to the \"ここまで\" line, or enter only the cause number",
+    "preview": "Only the following is passed. Other lines you pasted are not.",
+    "session": "Session to pass it to",
+    "sessionOption": "{{name}} ({{when}})",
+    "offline": "You can pass it once you are online. If it is urgent, follow the fix (\"直し方\") in the output.",
+    "send": "Pass it and ask for the cause",
+    "lead": "Nothing is being received from a PC I registered. Below is the diagnosis I took on that PC. You cannot access that PC from here. Tell me the cause and the steps I should take on the PC to fix it.",
+    "fix": "2. Follow the fix (\"直し方\") in the output",
+    "fixNote": "There is no session to pass it to. The first 2 lines of the output show the cause and the fix.",
+    "old": "The nd runtime version on this PC ({{version}}) does not have the diagnosis command. Run `nd-runtime status` on the PC to see the reason and the fix.",
+    "oldUnknown": "The nd runtime on this PC does not have the diagnosis command. Run `nd-runtime status` on the PC to see the reason and the fix.",
+    "oldNames": "This output includes the names of folders and containers on the PC. Remove the names before you paste it into a session."
+  }
+}

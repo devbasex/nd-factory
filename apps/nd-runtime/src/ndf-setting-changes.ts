@@ -13,16 +13,16 @@ import { readTextOrNull, writeFileAtomic } from "./state.ts";
 // API が乗っ取られても書ける範囲が広がらないよう、自分で読んだ定義で照らす。PC のファイルは、書く前に、一時のコンテナの NDF に全体を受け取らせて確かめる
 
 /** 値の無い設定のファイル */
-const EMPTY = '{"version":1}\n';
+export const EMPTY = '{"version":1}\n';
 /** 書く直前にファイルが変わっていたとき、読み直してやり直す回数 */
 const WRITE_TRIES = 3;
 
 type Data = Readonly<Record<string, unknown>>;
 const isData = (value: unknown): value is Data => typeof value === "object" && value !== null && !Array.isArray(value);
-const textOf = (data: Data): string => `${JSON.stringify(data, null, 2)}\n`;
+export const textOf = (data: Data): string => `${JSON.stringify(data, null, 2)}\n`;
 
 /** 設定のファイルの中身。JSON のオブジェクトでなければ null */
-function parse(text: string): Data | null {
+export function parse(text: string): Data | null {
   try {
     const data: unknown = JSON.parse(text);
     return isData(data) ? data : null;
@@ -31,14 +31,14 @@ function parse(text: string): Data | null {
   }
 }
 
-function valueAt(data: unknown, at: readonly string[]): unknown {
+export function valueAt(data: unknown, at: readonly string[]): unknown {
   const [head, ...rest] = at;
   if (head === undefined) return data;
   return isData(data) && Object.hasOwn(data, head) ? valueAt(data[head], rest) : undefined;
 }
 
 /** `at` に `value` を置いた写し。undefined なら消し、空になった途中のオブジェクトも消す */
-function withValue(data: Data, at: readonly string[], value: unknown): Data {
+export function withValue(data: Data, at: readonly string[], value: unknown): Data {
   const [head = "", ...rest] = at;
   const { [head]: below, ...others } = data;
   const next = rest.length === 0 ? value : withValue(isData(below) ? below : {}, rest, value);

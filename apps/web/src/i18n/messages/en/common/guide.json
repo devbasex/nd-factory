@@ -1,0 +1,42 @@
+{
+  "terms": {
+    "repository": {
+      "name": "Repository",
+      "paired": "project storage (repository)",
+      "meaning": "The place that keeps your project's files and the history of changes. It is on GitHub."
+    },
+    "pull_request": {
+      "name": "Pull request",
+      "paired": "change proposal (pull request)",
+      "meaning": "A proposal that lets someone check your changes before they go into the project."
+    },
+    "terminal": {
+      "name": "Terminal",
+      "paired": "text-based app (terminal)",
+      "meaning": "An app where you type commands to operate your computer."
+    }
+  },
+  "failure": {
+    "happened": "What happened",
+    "next": "What to do next",
+    "record": "Detailed record",
+    "code": "Reason code: {{code}}",
+    "nextRetry": "Select \"Try again\". If you keep seeing this, wait a little and try again.",
+    "nextReport": "If you still see this after reopening the page, select \"Report a problem\".",
+    "nextCheck": "Check what is shown, and try again if you need to."
+  },
+  "beginner": {
+    "errors": {
+      "reason": {
+        "network_error": "Could not reach the nd-factory server. Your internet connection may be down.",
+        "store_unavailable": "The place where data is stored is not available right now.",
+        "unavailable": "Could not get a result from the nd-factory server.",
+        "unknown": "The action could not be finished. The reason is not known yet."
+      }
+    },
+    "instantSave": {
+      "conflict": "Another device or person changed this first. The current state is shown.",
+      "unknown": "Could not confirm whether it was saved."
+    }
+  }
+}

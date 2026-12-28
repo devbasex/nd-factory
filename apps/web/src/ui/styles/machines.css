@@ -28,3 +28,40 @@
 .nd-machine-item code {
   margin-inline: var(--space-1);
 }
+/* つながらない PC の診断の案内 */
+.nd-pc-diagnosis {
+  /* 押す所を、細かいポインターの幅でも 44 px 以上にする */
+  --size-target-min: 44px;
+  margin-block: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+.nd-pc-diagnosis :is(h3, h4, p) {
+  margin: 0;
+}
+.nd-pc-diagnosis > ol {
+  display: grid;
+  gap: var(--space-4);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.nd-pc-diagnosis li {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+.nd-pc-diagnosis li > :is(.nd-field, .nd-code) {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+.nd-pc-diagnosis :is(textarea, select) {
+  inline-size: 100%;
+}
+.nd-pc-diagnosis-os {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

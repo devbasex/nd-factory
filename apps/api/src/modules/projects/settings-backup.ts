@@ -77,23 +77,27 @@ async function projectsOf(db: Db, teams: readonly SettingsBackupItem<"teams">[])
   return byKey(projects.flat(), (project) => project.project_id);
 }
 
-/** シークレットの置き場（本人なら user、ほかはチームかプロジェクトの ID）と名前 */
-export const secretPlace = (secret: SettingsBackupItem<"secrets">): string => `${secret.holder === "user" ? "user" : secret.holder === "team" ? secret.team_id : secret.project_id}/${secret.name}`;
+/** シークレット 1 つを見分ける値。置き場（本人なら user、ほかはチームかプロジェクトの ID）と名前に、初めのもののほかのアカウントグループを足す */
+export function secretPlace(secret: SettingsBackupItem<"secrets">): string {
+  if (secret.holder !== "user") return `${secret.holder === "team" ? secret.team_id : secret.project_id}/${secret.name}`;
+  return `user/${secret.name}${secret.account_group === undefined ? "" : `/${secret.account_group}`}`;
+}
 
 // 本人・持ち主のチーム・そのプロジェクトを置き場にするシークレットと、値を登録してあるもの。渡すプロジェクトは、控えに書くものだけにする
 async function secretsOf(db: Db, userId: string, teams: readonly SettingsBackupItem<"teams">[], projects: readonly SettingsBackupItem<"projects">[]): Promise<{ readonly items: SettingsBackupItem<"secrets">[]; readonly registered: ReadonlySet<string> }> {
   const written = new Set(projects.map((project) => project.project_id));
   const common = ({ name, kind, delivery }: SecretRow) => ({ name, kind, delivery });
   const given = (row: SecretRow) => ({ project_ids: (row.project_ids ?? []).filter((id) => written.has(id)).sort() });
+  const grouped = ({ account_group }: SecretRow) => (account_group === undefined ? {} : { account_group });
   const held = (row: SecretRow, item: SettingsBackupItem<"secrets">) => ({ item, hasValue: row.has_value });
   const groups = await Promise.all([
-    secretRowsOf(db, userId).then((rows) => rows.map((row) => held(row, { holder: "user", ...common(row), ...given(row) }))),
+    secretRowsOf(db, userId).then((rows) => rows.map((row) => held(row, { holder: "user", ...common(row), ...given(row), ...grouped(row) }))),
     ...teams.map(async ({ team_id }) => (await secretRowsOf(db, team_id)).map((row) => held(row, { holder: "team", team_id, ...common(row), ...given(row) }))),
     // 前のチームが登録した行は、今の持ち主に見せない
     ...projects.map(async ({ project_id, team_id }) => (await secretRowsOf(db, project_id)).filter((row) => row.team_id === team_id).map((row) => held(row, { holder: "project", project_id, ...common(row) }))),
   ]);
   return {
-    items: groups.flatMap((group) => byKey(group.map(({ item }) => item), (secret) => secret.name)),
+    items: groups.flatMap((group) => byKey(group.map(({ item }) => item), secretPlace)),
     registered: new Set(groups.flat().filter(({ hasValue }) => hasValue).map(({ item }) => secretPlace(item))),
   };
 }

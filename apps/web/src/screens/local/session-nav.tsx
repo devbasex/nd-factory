@@ -11,6 +11,7 @@ import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../../ui/status-badge.tsx";
 import { PanelDockContext } from "../frame/panel-dock.ts";
 import { ReloadFailedNotice } from "../shared/reload-failed.tsx";
+import { DiagnosisLink } from "../shared/pc-diagnosis-link.tsx";
 import { MachineAlerts } from "../shared/runtime-update.tsx";
 import { placementLabel } from "./group-sessions.ts";
 import { pastCount, pastListOf } from "./past-list.ts";
@@ -195,15 +196,16 @@ function MachineGroup({ group, feed }: { group: MachineSessions; feed: SessionFe
       {t("local.notices.updateSteps")}
     </Link>
   );
+  const diagnosis = <DiagnosisLink machine={machine} />;
   return (
     <section data-machine={machine.machine_id}>
       <h2>
         <MachineDot machine={machine} /> {machine.name} <span className="nd-note nd-steady" data-longest={t("local.list.activeOf", { active: "99", total: "99" })}>{t("local.list.activeOf", { active: String(active), total: String(live.length + stopped.length) })}</span>
       </h2>
       {writer === null ? (
-        <MachineNotices notices={machineNotices(machine)} action={(notice) => (notice.steps === true ? steps : null)} />
+        <MachineNotices notices={machineNotices(machine)} action={(notice) => (notice.kind === "offline" ? diagnosis : notice.steps === true ? steps : null)} />
       ) : (
-        <MachineAlerts {...writer} machine={machine} returnTo="/" reload={feed.reload} steps={steps} band />
+        <MachineAlerts {...writer} machine={machine} returnTo="/" reload={feed.reload} steps={steps} offlineHelp={diagnosis} band />
       )}
       <Rows sessions={live} feed={feed} badge />
       <StoppedSessions sessions={stopped} feed={feed} />

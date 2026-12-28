@@ -37729,6 +37729,26 @@
 "null"
 ]
 },
+"account_group": {
+"anyOf": [
+{
+"anyOf": [
+{
+"type": "string",
+"pattern": "^acg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "string",
+"const": "any"
+}
+]
+},
+{
+"type": "string",
+"const": "choose"
+}
+]
+},
 "projects": {
 "type": "array",
 "items": {
@@ -45186,6 +45206,10 @@
 "type": "boolean"
 },
 
+"pc_diagnosis": {
+"type": "boolean"
+},
+
 "response_unverified_at": {
 "anyOf": [
 {
@@ -45824,6 +45848,7 @@
 "input_images",
 "input_cancel",
 "editor_rename",
+"pc_diagnosis",
 "response_unverified_at",
 "runtime_update",
 "node_switch_problem",
@@ -82124,6 +82149,26 @@
 "type": [
 "string",
 "null"
+]
+},
+"account_group": {
+"anyOf": [
+{
+"anyOf": [
+{
+"type": "string",
+"pattern": "^acg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "string",
+"const": "any"
+}
+]
+},
+{
+"type": "string",
+"const": "choose"
+}
 ]
 },
 "projects": {
