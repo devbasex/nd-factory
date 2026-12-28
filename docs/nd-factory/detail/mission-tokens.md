@@ -1,6 +1,7 @@
 ---
 covers:
   - "apps/nd-runtime/src/session-mission-tokens.ts"
+  - "apps/nd-runtime/src/session-proofs.ts"
 ---
 # ミッションの証明の受け取りと差し替え
 
@@ -8,7 +9,7 @@ covers:
 
 ## 受け取りと差し替え
 
-nd ランタイムが、フィーチャートグル `mission_token` が On の間だけ行う（`session-mission-tokens.ts`）。Off の間は頼まず、コンテナにも何も置かない。
+nd ランタイムが、フィーチャートグル `mission_token` が On の間だけ行う（`session-mission-tokens.ts`。受け取りと差し替えの部品 `session-proofs.ts` は、[コネクタの証明](../connectors.md#セッションでの受け取りと登録) と共用する）。Off の間は頼まず、コンテナにも何も置かない。
 
 | 決まり | 理由 |
 | --- | --- |

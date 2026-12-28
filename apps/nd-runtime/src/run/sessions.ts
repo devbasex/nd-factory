@@ -14,6 +14,7 @@ import { createCarryOmittedStore } from "../session-carry-omitted.ts";
 import { createCarryReceiver } from "../session-carry-receiver.ts";
 import { createCarryMaker } from "../session-carry-sender.ts";
 import { createCloudTokenKeeper } from "../session-cloud-tokens.ts";
+import { createConnectorProofKeeper } from "../session-connector-proofs.ts";
 import { createMissionTokenKeeper } from "../session-mission-tokens.ts";
 import { IMAGE_RUNTIME, sessionNames } from "../session-containers.ts";
 import { createSessionManager } from "../session-manager.ts";
@@ -75,9 +76,18 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     },
     initial.mission_token_sessions ?? [],
   );
+  const connectorProofKeeper = createConnectorProofKeeper(
+    {
+      now,
+      onDue: () => waker.wake(),
+      generationOf: generations.of,
+      place: async (sessionId, issued) => await sessionContainers.placeConnectorProof(sessionId, issued),
+    },
+    initial.connector_proof_sessions ?? [],
+  );
   keep(() => {
     cloudTokensChanged = false;
-    return { cloud_tokens: cloudTokenKeeper.records(), mission_token_sessions: missionTokenKeeper.sessions(), session_generations: generations.records() };
+    return { cloud_tokens: cloudTokenKeeper.records(), mission_token_sessions: missionTokenKeeper.sessions(), connector_proof_sessions: connectorProofKeeper.sessions(), session_generations: generations.records() };
   });
   const containerOf = (sessionId: string): string => sessionNames(sessionId, machineId).container;
   // 再開用のコピーを、作って送る側と受け取る側が同じものを使う
@@ -139,6 +149,9 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     usesMissionScenarios: () => featureFlags.isOn("mission_scenarios"),
     missionApi: () => (featureFlags.isOn("mission_token") ? initial.api : null),
     holdMissionToken: missionTokenKeeper.hold,
+    usesConnectors: () => featureFlags.isOn("connectors"),
+    holdConnectorProof: connectorProofKeeper.hold,
+    takeConnectorProof: connectorProofKeeper.take,
     receiveSecrets: async (session) => (await secretReceiver.receive(session)).secrets,
     receiveGivenSecrets: secretReceiver.receive,
     onSecretsPlaced,
@@ -172,6 +185,16 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     // 読んでいる間に切られたら、頼まない
     if (featureFlags.isOn("mission_token")) missionTokenKeeper.follow(missions);
   };
+  /** コネクタの証明を頼む相手を、今動いているセッションにそろえる。フィーチャートグルが Off なら、頼むのをやめて消す */
+  const followConnectors = async (): Promise<void> => {
+    if (!featureFlags.isOn("connectors")) {
+      for (const session_id of await connectorProofKeeper.clear()) log("connector_proof_not_removed", { session_id });
+      return;
+    }
+    const { sessions } = await sessionContainers.state();
+    // Docker を読めなければ、今の相手のまま続ける。読んでいる間に切られたら、頼まない
+    if (sessions !== undefined && featureFlags.isOn("connectors")) connectorProofKeeper.follow(sessions.flatMap((s) => (s.state === "running" ? [s.session_id] : [])));
+  };
   /** 動いているセッションのコンテナ。会話のコンテナの ID は、セッションの ID と同じ */
   const sessionPlaces = async (): Promise<SessionPlace[]> =>
     ((await sessionContainers.state()).sessions ?? []).flatMap((s) => (s.state === "running" ? [{ container_id: s.session_id, run: (command: string) => sessionContainers.runnerOf(s.session_id, command) }] : []));
@@ -202,6 +225,8 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     cloudTokenKeeper,
     missionTokenKeeper,
     followMissions,
+    connectorProofKeeper,
+    followConnectors,
     cloudTokensChanged: (): boolean => cloudTokensChanged,
     settingsDelivery,
   };

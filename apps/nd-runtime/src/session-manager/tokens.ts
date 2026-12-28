@@ -1,4 +1,4 @@
-import type { CloudTokens, SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
+import type { CloudTokens, ConnectorProof, SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { SCRIPT, SessionFailure, sessionNames, SHORT_MS, Superseded } from "../session-containers.ts";
 import type { SessionValues } from "../session-secrets.ts";
 import type { ManagerDeps } from "./host.ts";
@@ -6,7 +6,7 @@ import type { Step } from "./queue.ts";
 import type { ContainerFiles } from "./container-files.ts";
 import type { SecretPlacer } from "./secrets.ts";
 
-// クラウドとミッションの証明を、標準入力でコンテナの置き場へ書く（docs/nd-factory/detail/secrets.md の「渡し方」）
+// クラウド・ミッション・コネクタの証明を、標準入力でコンテナの置き場へ書く（docs/nd-factory/detail/secrets.md の「渡し方」）
 
 /** 証明を置く部品 */
 export function createTokenPlacer(deps: ManagerDeps, { replaceScript }: ContainerFiles, { placeSecrets, placeValue }: SecretPlacer) {
@@ -44,6 +44,14 @@ export function createTokenPlacer(deps: ManagerDeps, { replaceScript }: Containe
     return await writeToken(session_id, ["mission-token", "write"], JSON.stringify({ api, token }));
   };
 
+  /** コネクタの証明と、中継を登録する形を置く。null なら消す */
+  const placeConnectorProof = async (session_id: string, issued: ConnectorProof | null): Promise<boolean> => {
+    if (issued === null) return await writeToken(session_id, ["connector", "remove"], "");
+    // nd ランタイムだけが新しくなったコンテナの手順は、まだ `connector` を知らない
+    await replaceScript(session_id);
+    return await writeToken(session_id, ["connector", "write"], JSON.stringify({ proof: issued.proof, relay_url: issued.relay_url }));
+  };
+
   /** クラウドの証明を受け取って置く。受け取れなければ偽 */
   const takeCloudTokens: SessionValues["takeCloudTokens"] = async ({ session_id, generation }) =>
     await deps.receiveCloudTokens({ session_id, generation }).then(
@@ -71,6 +79,6 @@ export function createTokenPlacer(deps: ManagerDeps, { replaceScript }: Containe
     if (i.cloud_tokens === true || keepsValues) await placeCloudTokens(i, running);
   };
 
-  return { renewCloudTokens, receivedCloudTokens, takeCloudTokens, placeMissionToken, placeValues };
+  return { renewCloudTokens, receivedCloudTokens, takeCloudTokens, placeMissionToken, placeConnectorProof, placeValues };
 }
 export type TokenPlacer = ReturnType<typeof createTokenPlacer>;
