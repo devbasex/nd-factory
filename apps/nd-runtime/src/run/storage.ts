@@ -88,6 +88,7 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
       },
     }),
     record: async (line) => await storage.record(line),
+    decisions: storage.decisions,
     causes: () => storage.causes(),
   });
   const dockerHost = createDockerHost(io.platform);
