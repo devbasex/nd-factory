@@ -276,9 +276,9 @@ export type SessionManager = {
   /**
    * 本人が入れたプラグインと Skill の一覧を受け取って覚え、動いているセッションのコンテナに置く（docs/nd-factory/plugins.md の「1 つを置くまで」）。
    * `lists` に無いセッションからは消す。`lists` が undefined（読めなかった回）なら、前に置いたものを残す。フィーチャートグルが Off なら、置き場ごと消す。
-   * 前に置いたものから変わったときだけ裏で打ち、取得できなかったものは時間を空けて試し直す
+   * 前に置いたものから変わったときだけ裏で打ち、取得できなかったものは時間を空けて試し直す。返す約束は、裏の配置と写しの片付けが終わると解け、失敗しても投げない
    */
-  placeSessionPlugins(lists: readonly SessionPluginsOf[] | undefined, sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
+  placeSessionPlugins(lists: readonly SessionPluginsOf[] | undefined, sessions: NonNullable<HeartbeatContainers["sessions"]>): Promise<void>;
   /** セッションに置いてあるプラグインのうち、まだ報告していないもの（ハートビートの placed_plugins） */
   placedPlugins(): AuditPlacedPlugins;
   /** サーバーが受けた報告を、済んだと覚える */

@@ -150,16 +150,18 @@ export function createPlacedPlugins(deps: ManagerDeps, { run, operate }: Session
     }
   };
 
-  const placeSessionPlugins: SessionManager["placeSessionPlugins"] = (lists, sessions) => {
+  const placeSessionPlugins: SessionManager["placeSessionPlugins"] = async (lists, sessions) => {
+    const going: Promise<void>[] = [];
     if (!isUsed()) received = null;
     else if (lists !== undefined) received = new Map(lists.map(({ session_id, plugins }) => [session_id, plugins]));
     for (const { session_id, state } of sessions) {
       if (state !== "running") aims.delete(session_id);
-      else if (!isUsed()) void follow(session_id, "none");
+      else if (!isUsed()) going.push(follow(session_id, "none"));
       // 受け取る前と、読めなかった回は、前に置いたものを残す
-      else if (received !== null) void follow(session_id, wantedOf(session_id));
+      else if (received !== null) going.push(follow(session_id, wantedOf(session_id)));
     }
-    if (received !== null) void sweep().catch(() => problem("session_plugins_not_swept"));
+    if (received !== null) going.push(sweep().catch(() => problem("session_plugins_not_swept")));
+    await Promise.all(going);
   };
 
   /** 会話を起こす前に置く。まだ一覧を受け取っていなければ、今あるものを残して置き場だけを用意する。投げず、待ちすぎない */
