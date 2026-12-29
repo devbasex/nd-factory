@@ -187,8 +187,8 @@ export type DpopSubject = {
   };
   // 今のサーバーの nonce。登録待ちは null
   readonly serverNonce: string | null;
-  // 最近受けた proof の jti と受けた時刻
-  readonly jtis: readonly { readonly jti: string; readonly atMs: number }[];
+  // 600 秒以内に受けた proof の数
+  readonly recentCount: number;
 };
 
 export type DpopRejectReason =
@@ -211,6 +211,8 @@ export type DpopNotice = {
 export type DpopPort = {
   // token の頭が示すマシンの行を強整合で読む。行が無いか token の形が読めなければ null
   load(token: string): Promise<DpopSubject | null>;
+  // 600 秒以内に同じ jti の proof を受けたか。load が返した subject を読んだ後に受けた分は、呼び手の条件付きの書き込みが断る
+  isReplayed(subject: DpopSubject, jti: string): Promise<boolean>;
   // マシンを止める（読んだときの行のままを条件にした書き込み）。条件に外れたら conflict
   suspend(
     subject: DpopSubject,
@@ -500,6 +502,7 @@ async function judge(
   subject: DpopSubject | null,
   secret: string,
   view: ProofView,
+  port: Pick<DpopPort, "isReplayed">,
   options: DpopOptions,
 ): Promise<Judged> {
   const nowMs = options.clock.epochMs();
@@ -524,16 +527,13 @@ async function judge(
   // 5: 形が壊れているか署名を検証できない
   const claims = await verifiedClaims(req.proof);
   if (claims === null) return reject(5, "dpop_invalid", subject);
-  const recent = subject.jtis.filter(
-    (entry) => entry.atMs > nowMs - DPOP_JTI_WINDOW_MS,
-  );
   const rejected = await claimsReject(req, subject, claims, {
     pending,
     nowMs,
-    recent,
+    isReplayed: () => port.isReplayed(subject, claims.jti),
   });
   if (rejected !== null) return rejected;
-  return settle(subject, claims, tokenClass, recent.length, options);
+  return settle(subject, claims, tokenClass, options);
 }
 
 // 6〜10 の行: 署名を検証した主張を要求と照らす。どれにも当たらなければ null
@@ -544,7 +544,7 @@ async function claimsReject(
   at: {
     readonly pending: boolean;
     readonly nowMs: number;
-    readonly recent: DpopSubject["jtis"];
+    readonly isReplayed: () => Promise<boolean>;
   },
 ): Promise<Judged | null> {
   // 6: ath が送った token と合わない
@@ -558,7 +558,7 @@ async function claimsReject(
   if (Math.abs(claims.iat - at.nowMs / 1000) > DPOP_IAT_SKEW_SECONDS)
     return reject(8, "dpop_invalid", subject, { detail: "clock_skew" });
   // 9: 600 秒以内に受けた jti と同じ
-  if (at.recent.some((entry) => entry.jti === claims.jti))
+  if (await at.isReplayed())
     return reject(9, "dpop_replayed", subject);
   // 10: サーバーの nonce（登録待ちは当てない）
   if (!at.pending && !serverNonceMatches(claims, subject)) {
@@ -577,13 +577,12 @@ function settle(
   subject: DpopSubject,
   claims: Claims,
   tokenClass: TokenClass,
-  recentCount: number,
   options: DpopOptions,
 ): Judged {
   // 11: 受ける値で、jti の枠が埋まっている
   if (
     (tokenClass === "current" || tokenClass === "unused") &&
-    recentCount >= (options.jtiLimit ?? DPOP_JTI_LIMIT)
+    subject.recentCount >= (options.jtiLimit ?? DPOP_JTI_LIMIT)
   )
     return { kind: "suspend", row: 11, subject };
   // 12: 退いた値か組に無い値を、登録したキーの正しい proof で出した
@@ -642,7 +641,7 @@ export async function verifyDpopRequest(
   const view = await viewProof(req.proof);
   for (let attempt = 0; attempt < SUSPEND_ATTEMPTS; attempt += 1) {
     const subject = await port.load(req.token);
-    const judged = await judge(req, subject, secret, view, options);
+    const judged = await judge(req, subject, secret, view, port, options);
     if (judged.kind === "accept") return judged.verdict;
     if (judged.kind === "reject") {
       await notifyOwner(port, judged.subject, judged.verdict, options);

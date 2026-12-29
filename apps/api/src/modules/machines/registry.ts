@@ -12,6 +12,7 @@ import { isPlanning } from "../operate.ts";
 import { detachView, readDetachChanges } from "./detach-rows.ts";
 import type { MachineDeps } from "./index.ts";
 import { machineView } from "./limits.ts";
+import type { Machine } from "./machine-form.ts";
 import { buildRegister, buildRetire, ownerNameColumn, readMachine, readMachineCount, readOwnerMachines, sha256Hex, type RemovalKind } from "./rows.ts";
 import { wakeStops, withoutHidden } from "./machine-stops.ts";
 import { wakeRequested } from "./runtime-updates.ts";
@@ -120,7 +121,7 @@ export function machinesDeleteHandler(deps: Pick<MachineDeps, "connections" | "e
 }
 
 /** 自分のマシンの登録を解除する書き込み。設定の案を受けるときのほかは、接続を切る要求も出す（登録の解除と、無くした PC の切り離しが使う） */
-export async function retireMachine(deps: Pick<MachineDeps, "connections" | "editors" | "log">, ctx: HandlerContext, row: MachineRow, kind: RemovalKind): Promise<readonly TransactItem[]> {
+export async function retireMachine(deps: Pick<MachineDeps, "connections" | "editors" | "log">, ctx: HandlerContext, row: Machine, kind: RemovalKind): Promise<readonly TransactItem[]> {
   const writes = buildRetire(row, kind, ctx.clock.epochMs());
   // 設定の案を受けるときは、まだ解除しないので切らない
   if (isPlanning(ctx)) return writes;

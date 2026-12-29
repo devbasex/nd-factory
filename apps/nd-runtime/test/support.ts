@@ -42,11 +42,11 @@ export async function verifyProof(check: ProofCheck): Promise<DpopVerdict> {
     jkt: await calculateJwkThumbprint(check.jwk, "sha256"),
     tokens: { current: await sha256Hex(check.secret ?? SECRET), unused: null, retired: [] },
     serverNonce: check.serverNonce ?? "server-nonce-0001",
-    jtis: [],
+    recentCount: 0,
   };
   return await verifyDpopRequest(
     { token: check.token, proof: check.proof, method: check.method ?? "POST", url: check.url, body: check.body, requestNonce: check.requestNonce },
-    { load: async () => subject, suspend: async () => "done", notify: async () => undefined },
+    { load: async () => subject, isReplayed: async () => false, suspend: async () => "done", notify: async () => undefined },
     { clock: createClock(() => Date.now()) },
   );
 }

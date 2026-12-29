@@ -24,6 +24,7 @@ import { type Id, newId } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import type { z } from "zod";
 import { ownMachine } from "../local/inputs.ts";
+import { noRequestSince } from "./machine-form.ts";
 import { machineWrite, readMachine } from "./rows.ts";
 
 // 所有PC のストレージの通知（docs/nd-factory/disk-space.md の「知らせ方」）。いつ知らせるかの決まりは contracts の storage-alerts.ts にあり、
@@ -182,7 +183,7 @@ export async function noticeSilentMachines(deps: WatchDeps, watched: readonly St
     if (row === null || since === null) continue;
     const silence: StorageSilence = { since, notified_at: new Date(nowMs).toISOString(), ended_at: null, cause: "unknown", acknowledged_at: null };
     // 並んだハートビートに外れたら、つながっているので知らせない
-    const outcome = await writeAtomically(deps.db, [...machineWrite(row, [{ kind: "set", path: "storage_silence", value: silence }]), noticeWrite(row, "silent", row.storage, nowMs)], deps.log);
+    const outcome = await writeAtomically(deps.db, [...machineWrite(row, [{ kind: "set", path: "storage_silence", value: silence }]), ...noRequestSince(row), noticeWrite(row, "silent", row.storage, nowMs)], deps.log);
     if (outcome.ok) noticed += 1;
     else conflicted += 1;
   }

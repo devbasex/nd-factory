@@ -10,6 +10,7 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import { newId, parseId, type Id } from "@nd-factory/core/ids";
 import { supportsFeature } from "../machines/features.ts";
 import { record } from "../machines/registry.ts";
+import type { Machine } from "../machines/machine-form.ts";
 import { ownerNameColumn, readMachine } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
@@ -46,27 +47,27 @@ const INPUT_CLOSED = { ok: false, status: 409, reason: "input_closed" } as const
 const keyOf = (machineId: string, inputId: string): { pk: string; sk: string } => ({ pk: `MACHINE#${machineId}`, sk: `INPUT#${inputId}` });
 
 // 利用者のマシン。ほかの人のマシン・無いマシン・登録を解除したマシンは null
-async function machineOf(db: Db, userId: Id<"usr">, value: unknown, consistent = true): Promise<MachineRow | null> {
+async function machineOf(db: Db, userId: Id<"usr">, value: unknown, consistent = true): Promise<Machine | null> {
   const machineId = parseId("mch", String(value));
   const machine = machineId === null ? null : await readMachine(db, userId, machineId, consistent);
   return machine === null || machine.state === "deleted" ? null : machine;
 }
 
 // 呼んだ人のマシン。会話とセッションの読み出しが使い、範囲に手元のマシンを選んだ委任も通す
-export async function ownMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
+export async function ownMachine(ctx: HandlerContext, value: unknown): Promise<Machine | null> {
   return readsOwnLocal(ctx.principal) ? await machineOf(ctx.db, ctx.principal.userId, value) : null;
 }
 
 // ownMachine と同じ。マシンの行（大きい）を結果整合で読む（単位が半分になる）。短い間隔で読み直す一覧だけが使う
-export async function ownMachineLoosely(ctx: HandlerContext, value: string): Promise<MachineRow | null> {
+export async function ownMachineLoosely(ctx: HandlerContext, value: string): Promise<Machine | null> {
   return readsOwnLocal(ctx.principal) ? await machineOf(ctx.db, ctx.principal.userId, value, false) : null;
 }
 
 const SHARED_MACHINES = Symbol("local.shared_machines");
 
 // ownMachine と同じ。1 回の要求の要素どうしで、同じマシンの行（大きい）を 1 回だけ読む。読むだけの操作が使う（書く操作は、確定をやり直すたびに読み直す）
-export async function sharedOwnMachine(ctx: HandlerContext, value: string): Promise<MachineRow | null> {
-  const shared = (ctx.requestScope.get(SHARED_MACHINES) ?? new Map()) as Map<string, Promise<MachineRow | null>>;
+export async function sharedOwnMachine(ctx: HandlerContext, value: string): Promise<Machine | null> {
+  const shared = (ctx.requestScope.get(SHARED_MACHINES) ?? new Map()) as Map<string, Promise<Machine | null>>;
   ctx.requestScope.set(SHARED_MACHINES, shared);
   const machine = shared.get(value) ?? ownMachine(ctx, value);
   shared.set(value, machine);
@@ -74,7 +75,7 @@ export async function sharedOwnMachine(ctx: HandlerContext, value: string): Prom
 }
 
 // 持ち主本人（ログインとミッションの証明）のマシン。委任からは、読むことも含めて断つ。ほかの人には在ることも 404 で隠す
-export async function ownerMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
+export async function ownerMachine(ctx: HandlerContext, value: unknown): Promise<Machine | null> {
   return isSelf(ctx.principal) ? await machineOf(ctx.db, ctx.principal.userId, value) : null;
 }
 
