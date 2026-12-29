@@ -168,7 +168,7 @@ describe("コンテナの部分へ任せる", () => {
     const [created] = part.calls.filter(([command]) => command === "run");
     const line = created!.join(" ");
     expect(line).toContain("--network none");
-    expect(created!.filter((_, i) => created![i - 1] === "--mount")).toEqual(["type=volume,src=nd-relay,dst=/nd-relay"]);
+    expect(created!.filter((_, i) => created![i - 1] === "--mount")).toEqual(["type=volume,src=nd-relay,dst=/nd-relay", "type=volume,src=nd-runtime-state,dst=/nd-runtime-state"]);
     for (const word of ["docker.sock", "DOCKER_HOST", root, dirname(root)]) expect(line).not.toContain(word);
     for (const args of [...part.calls, ...calls.map((call) => call.args)]) {
       if (["stop", "kill", "rm", "restart"].includes(args[0]!)) expect(args.join(" ")).not.toContain(containerOf(CONSULTATION));

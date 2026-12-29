@@ -183,7 +183,7 @@ describe("コンテナの部分が動いている", () => {
     await doAll();
     const created = part.calls.find((args) => args[0] === "run" && args.includes("nd-runtime"))!;
     expect(created.join(" ")).toContain("--network none");
-    expect(created.filter((_, i) => created[i - 1] === "--mount")).toEqual(["type=volume,src=nd-relay,dst=/nd-relay"]);
+    expect(created.filter((_, i) => created[i - 1] === "--mount")).toEqual(["type=volume,src=nd-relay,dst=/nd-relay", "type=volume,src=nd-runtime-state,dst=/nd-runtime-state"]);
     for (const word of ["docker.sock", "DOCKER_HOST", root]) expect(created.join(" ")).not.toContain(word);
     expect(part.calls.filter((args) => args.join(" ").includes(SESSION))).toEqual([]);
     expect(part.containers.get(SESSION)?.running).toBe(true);
