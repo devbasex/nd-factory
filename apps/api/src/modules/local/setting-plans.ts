@@ -338,7 +338,7 @@ const listHandler: Handler = async (raw, ctx) => {
   if (principal.kind !== "human" && principal.kind !== "mission") return failedWith("not_found");
   const { userId } = principal;
   // セッションを指さなければ、どのセッションにも結ばない案
-  const machine = machine_id === undefined ? undefined : await readMachine(ctx.db, userId, machine_id);
+  const machine = machine_id === undefined ? undefined : await readMachine(ctx.db, userId, machine_id, false);
   if (machine === null || machine?.state === "deleted") return failedWith("not_found");
   const plans = (await openPlansOf(ctx.db, userId, ctx.clock.epochMs())).filter((row) => row.machine_id === machine_id && row.session_id === session_id);
   const items = principal.kind === "mission" ? plans.map((row) => ({ ...row, changes: row.changes.map(shownToMission) })) : plans;

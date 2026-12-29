@@ -80,26 +80,29 @@ describe("1 回の要求の読み取り単位", () => {
 });
 
 // 1 回の要求を、認証（人のログイン）から数える。検証環境のログの read_units と同じ範囲にする
-const requestCost = async (w: World, operation: string, items: readonly object[]): Promise<Meter> => {
+// isEmpty は、返す行が無いのがふつうの読み出し
+const requestCost = async (w: World, operation: string, items: readonly object[], isEmpty = false): Promise<Meter> => {
   // 数え終わったら外す。外さないと、同じ世界で次に数えるときに二重に読む
   const plain = { ...w.db };
   const meter = meterOf(w.db);
   const result = await dispatch({ endpoint: "user", channel: "screen", operation, token: "header.claims.signature", items: [...items], requestId: "req-1", remainingMs: () => 10_000 }, { ...w.deps, auth: loginOf(w) });
   Object.assign(w.db, plain);
-  expect(result.kind === "items" && result.items.every((item) => item.ok) && result.items.some((item) => "items" in item && Array.isArray(item.items) && item.items.length > 0)).toBe(true);
+  expect(result.kind === "items" && result.items.every((item) => item.ok) && (isEmpty || result.items.some((item) => "items" in item && Array.isArray(item.items) && item.items.length > 0))).toBe(true);
   return meter;
 };
 
-type Asked = { readonly w: World; readonly operation: string; readonly items: readonly object[]; readonly requests?: number };
+type Asked = { readonly w: World; readonly operation: string; readonly items: readonly object[]; readonly requests?: number; readonly isEmpty?: boolean };
 // 要求の数で重みを付けた、1 回あたりの読み取り単位
 const averageOf = async (asked: readonly Asked[]): Promise<number> => {
   let [units, requests] = [0, 0];
-  for (const { w, operation, items, requests: count = 1 } of asked) {
-    units += (await requestCost(w, operation, items)).units * count;
+  for (const { w, operation, items, requests: count = 1, isEmpty } of asked) {
+    units += (await requestCost(w, operation, items, isEmpty)).units * count;
     requests += count;
   }
   return units / requests;
 };
+
+const placeOf = (n: number) => ({ machine_id: MCH, session_id: realSes(n) });
 
 // 2026-12-28 の 1 日の、local_sessions.list の読み方ごとの要求の数。この日のログに読み方は無いので、一緒に読む操作の数から分けた。
 // 動いている会話は session_containers.list と同じ数、止まった会話は machines.list より多い分、残りが 1 つの会話
@@ -121,17 +124,17 @@ const sessionReads = (ended: number) => {
 // 行に大きい列を足すか、読む行を増やすと落ちる。今の値を変えたら、cost.md の見込みの表も置き直す
 type Real = { readonly operation: string; readonly measured: number; readonly before: number; readonly after: number; readonly goal: number; readonly seed: () => Promise<readonly Asked[]> };
 const REAL: readonly Real[] = [
-  { operation: "local_sessions.list", measured: 249, before: 226.3, after: 56, goal: 82.5, seed: async () => sessionReads(ENDED_REQUESTS_NOW) },
+  { operation: "local_sessions.list", measured: 249, before: 226.3, after: 48.1, goal: 82.5, seed: async () => sessionReads(ENDED_REQUESTS_NOW) },
   {
     operation: "session_messages.list",
     measured: 63,
     before: 53.5,
-    after: 41.5,
+    after: 39.5,
     goal: 47,
     seed: async () => {
       const w = realWorld();
       seedInputs(w, 100);
-      return [{ w, operation: "session_messages.list", items: [{ machine_id: MCH, session_id: realSes(0) }] }];
+      return [{ w, operation: "session_messages.list", items: [placeOf(0)] }];
     },
   },
   {
@@ -161,8 +164,33 @@ const REAL: readonly Real[] = [
   },
 ];
 
+// 動いているセッション 1 本ごとの、終わった会話の数。直す前のコードで数えた値が、実測の 1 回 513 単位の前後 2 割に入るように置いた
+const ENDED_TALKS = 27;
+
+// 検証環境で 2026-12-29T17:30Z から 1 時間に測った 1 回あたりの値・直す前のコード（0a2c99c5a8）をこのデータで数えた値・今の値・上限（#2950）。
+// 今の値を変えたら、cost.md の見込みの表も置き直す
+const REST: readonly Real[] = [
+  { operation: "local_sessions.list", measured: 512.9, before: 501.5, after: 51.5, goal: 60, seed: async () => [{ w: realWorld({ endedTalks: ENDED_TALKS }), operation: "local_sessions.list", items: [{ state: "active" }] }] },
+  {
+    operation: "session_messages.list",
+    measured: 65.3,
+    before: 62,
+    after: 40,
+    goal: 45,
+    seed: async () => {
+      const w = realWorld();
+      seedInputs(w, 100, 22);
+      return [{ w, operation: "session_messages.list", items: [placeOf(0)] }];
+    },
+  },
+  { operation: "session_containers.list", measured: 37.1, before: 44, after: 35.5, goal: 40, seed: async () => [{ w: realWorld(), operation: "session_containers.list", items: [{}] }] },
+  { operation: "machines.list", measured: 16.5, before: 19, after: 19, goal: 20, seed: async () => [{ w: realWorld(), operation: "machines.list", items: [{}] }] },
+  { operation: "local_messages.list", measured: 13.3, before: 14, after: 14, goal: 15, seed: async () => [{ w: realWorld(), operation: "local_messages.list", items: [{ machine_id: MCH, container_id: realSes(0), session_id: "talk-0" }], isEmpty: true }] },
+  { operation: "browser_connections.list", measured: 13.5, before: 14, after: 9.5, goal: 11, seed: async () => [{ w: realWorld(), operation: "browser_connections.list", items: [placeOf(0)], isEmpty: true }] },
+];
+
 describe("実際に近い量のデータでの、1 回の要求の読み取り単位（#2940・#3324）", () => {
-  it.each(REAL)("$operation は、検証環境の実測に近いデータで目標に収まる", async ({ measured, before, after, goal, seed }) => {
+  it.each([...REAL, ...REST])("$operation（実測 $measured）は、検証環境の実測に近いデータで目標に収まる", async ({ measured, before, after, goal, seed }) => {
     const units = await averageOf(await seed());
     expect(units).toBeCloseTo(after, 1);
     expect(before).toBeGreaterThanOrEqual(measured * 0.8);
@@ -189,10 +217,12 @@ describe("実際に近い量のデータでの、1 回の要求の読み取り�
     expect((await requestCost(realWorld(more), "local_sessions.list", [{ state: "active" }])).units).toBe(few.units);
   });
 
-  // ハートビートの全体。セッションのコンテナの行（30 本）を、要求の中で 9 回読み直すのがほとんどを占める
-  it("machine.heartbeats.create が読む量は、セッションのコンテナの行がほとんどを占める", async () => {
-    const e = await harness.newEnv({ machine: busyMachine(harness.NOW) });
-    seedSessions(e.table, { machine_id: MCH, now: harness.NOW, incarnation: harness.INCARNATION });
+  // ハートビートの全体。実測は 2026-12-29T17:30Z から 1 時間の 328 単位、直す前のコードをこのデータで数えると 270.5 単位（#2950）。
+  // 応答に載せる値を読む段では、セッションのコンテナの行（30 本）を 1 度だけ読む
+  const beatMeter = async (endedTalks: number) => {
+    const e = await harness.newEnv({ machine: { ...busyMachine(harness.NOW), sessions_listed: true } });
+    seedSessions(e.table, { machine_id: MCH, now: harness.NOW, incarnation: harness.INCARNATION }, 22, endedTalks);
+    seedInputs(e, 110);
     const first = await harness.register(e);
     const live = Array.from({ length: RUNNING }, (_, n) => realSes(n));
     const sessions = live.map((container_id) => ({ container_id, session_id: "talk-0", name: "acme", role: "organizer", started_at: isoOf(harness.NOW - DAY) }));
@@ -200,8 +230,49 @@ describe("実際に近い量のデータでの、1 回の要求の読み取り�
     const meter = meterOf(e.deps.db);
     const response = await harness.send(e, { token: first.token, nonce: first.nonce, body: harness.heartbeatBody({ sessions, containers }) });
     expect(response.statusCode).toBe(200);
-    expect({ units: meter.units, containers: meter.kinds["local CONTAINER"]?.units }).toEqual({ units: 213.5, containers: 171 });
-    expect(meter.units).toBeLessThanOrEqual(230);
+    return meter;
+  };
+
+  it("machine.heartbeats.create は、検証環境の実測に近いデータで上限に収まり、終わった会話の数によらない", async () => {
+    const [measured, before] = [328, 270.5];
+    expect(before).toBeGreaterThanOrEqual(measured * 0.8);
+    const meter = await beatMeter(0);
+    expect({ units: meter.units, containers: meter.kinds["local CONTAINER"]?.units }).toEqual({ units: 194.5, containers: 95 });
+    expect(meter.units).toBeLessThanOrEqual(210);
+    expect((await beatMeter(ENDED_TALKS)).units).toBe(meter.units);
+  });
+
+  it("一覧の索引に載せる前のマシンでも、動いているセッションの一覧は同じ答えを返す", async () => {
+    const answer = (listed: boolean) => realWorld({ endedTalks: 3, listed }).read(human(OWNER), "local_sessions.list", { state: "active" });
+    const listed = await answer(true);
+    expect(listed.items.length).toBe(RUNNING * 5);
+    expect(await answer(false)).toEqual(listed);
+    // 置き場ごとに新しく始まった 2 本より前の、終わった会話には、状態を付けない
+    expect(listed.items.filter((row) => row["status"] === null).map((row) => row["session_id"]).sort()).toEqual(Array.from({ length: RUNNING }, () => ["ended-0", "ended-1", "ended-2"]).flat().sort());
+  });
+
+  it("前からある会話の行は、ハートビートのたびに 100 本ずつ一覧の索引に載り、載せ終えた回にマシンの行へ印が付く", async () => {
+    const e = await harness.newEnv({ machine: busyMachine(harness.NOW) });
+    seedSessions(e.table, { machine_id: MCH, now: harness.NOW, incarnation: harness.INCARNATION }, 22, 15);
+    for (const { listed_container_id: _listed, ...row } of e.table.rows("local").filter((row) => row["listed_container_id"] !== undefined)) e.table.seed("local", row as never);
+    const progress = () => {
+      const rows = e.table.rows("local");
+      const bodies = rows.filter((row) => String(row["sk"]).startsWith("SESSION#") && row["agent_id"] === undefined);
+      return { left: bodies.filter((row) => row["listed_container_id"] !== row["container_id"]).length, isListed: rows.some((row) => row["sessions_listed"] === true) };
+    };
+    const subagents = () => e.table.rows("local").filter((row) => row["agent_id"] !== undefined && row["listed_container_id"] !== undefined).length;
+    expect(progress()).toEqual({ left: 254, isListed: false });
+    let { token, nonce } = await harness.register(e);
+    const seen = [progress()];
+    for (let n = 0; n < 2; n += 1) {
+      const response = await harness.send(e, { token, nonce, body: harness.heartbeatBody({}) });
+      expect(response.statusCode).toBe(200);
+      [token, nonce] = [String(harness.bodyOf(response)["token"] ?? token), harness.serverNonceOf(response) || nonce];
+      seen.push(progress());
+    }
+    expect(seen).toEqual([{ left: 154, isListed: false }, { left: 54, isListed: false }, { left: 0, isListed: true }]);
+    // サブエージェントの会話は載せない
+    expect(subagents()).toBe(0);
   });
 });
 

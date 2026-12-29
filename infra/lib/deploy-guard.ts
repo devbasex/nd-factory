@@ -464,6 +464,28 @@ export function replacedDataResources(
     .map(({ id, type }) => `${id}（${type}）`);
 }
 
+// DynamoDB は、1 回のスタックの更新で、1 つの表に索引を 1 つしか足すか消せない。2 つ以上を足すか消す表（論理 ID と索引の名前）を返す。
+// 版を飛ばして上げると、1 つずつ足した索引が 1 回の反映に重なる（#2950）。作り直す表と新しく作る表は、索引を一度に作れるので数えない
+export function crowdedIndexChanges(deployed: unknown, next: unknown): string[] {
+  const after = dataResourcesOf(next, "次の反映");
+  return tablesOf(dataResourcesOf(deployed, "反映済み")).flatMap(([id, table]) => {
+    const nextTable = after.get(id);
+    if (nextTable === undefined || replaced(table, nextTable)) return [];
+    const [old, now] = [indexNamesOf(table), indexNamesOf(nextTable)];
+    const changed = [...now.filter((name) => !old.includes(name)), ...old.filter((name) => !now.includes(name))];
+    return changed.length > 1 ? [`${id}（${changed.join("・")}）`] : [];
+  });
+}
+
+function indexNamesOf(table: Resource): string[] {
+  const indexes = table.props.GlobalSecondaryIndexes ?? [];
+  if (!Array.isArray(indexes)) throw new Error("テンプレートの表の索引の形が違う");
+  return indexes.map((index: unknown) => {
+    if (!isJson(index) || typeof index.IndexName !== "string") throw new Error("テンプレートの表の索引の形が違う");
+    return index.IndexName;
+  });
+}
+
 // IdP の主体の一意の行（1 つの IdP のアカウントを 1 人の利用者にだけ結ぶ行）。利用者が初めてサインインしたときに書かれる
 const LOGIN_SUBJECT_FILTER = "sk = :sk AND begins_with(pk, :pk)";
 const LOGIN_SUBJECT_VALUES = JSON.stringify({ ":sk": { S: "LOGIN" }, ":pk": { S: "LOGIN#" } });
@@ -598,6 +620,13 @@ export async function runDeployGuard(dir: string, env: Record<string, string | u
       ? `承認の無い、データを持つ資源の置き換えと削除は無い（承認で通すもの: ${used.map(({ id, type }) => `${id}（${type}）`).join("、")}）`
       : "データを持つ資源を置き換えず、消さない（db-users は次で見る）",
   );
+  const crowded = deployed === null ? [] : crowdedIndexChanges(deployed, template);
+  if (crowded.length > 0) {
+    throw new Error(
+      `1 回の反映で 1 つの表の索引を 2 つ以上変えられない（${crowded.join("、")}）。版を飛ばさず、間の版を古い順に 1 つずつ反映する。手順は docs/operations/pipeline-approval.md の「索引を 2 つ以上変える反映」`,
+    );
+  }
+  passed("1 つの表の索引を 2 つ以上変えない");
   const recreated = deployed === null ? [] : recreatedUsersTables(deployed, template, config.usersTable, approved);
   for (const tableName of recreated) await checkUsersTableEmpty(config, tableName, aws);
   if (recreated.length === 0) passed("db-users を承認なしに作り直さない");

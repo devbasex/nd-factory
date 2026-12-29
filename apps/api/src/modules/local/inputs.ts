@@ -46,15 +46,20 @@ const INPUT_CLOSED = { ok: false, status: 409, reason: "input_closed" } as const
 const keyOf = (machineId: string, inputId: string): { pk: string; sk: string } => ({ pk: `MACHINE#${machineId}`, sk: `INPUT#${inputId}` });
 
 // 利用者のマシン。ほかの人のマシン・無いマシン・登録を解除したマシンは null
-async function machineOf(db: Db, userId: Id<"usr">, value: unknown): Promise<MachineRow | null> {
+async function machineOf(db: Db, userId: Id<"usr">, value: unknown, consistent = true): Promise<MachineRow | null> {
   const machineId = parseId("mch", String(value));
-  const machine = machineId === null ? null : await readMachine(db, userId, machineId);
+  const machine = machineId === null ? null : await readMachine(db, userId, machineId, consistent);
   return machine === null || machine.state === "deleted" ? null : machine;
 }
 
 // 呼んだ人のマシン。会話とセッションの読み出しが使い、範囲に手元のマシンを選んだ委任も通す
 export async function ownMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
   return readsOwnLocal(ctx.principal) ? await machineOf(ctx.db, ctx.principal.userId, value) : null;
+}
+
+// ownMachine と同じ。マシンの行（大きい）を結果整合で読む（単位が半分になる）。短い間隔で読み直す一覧だけが使う
+export async function ownMachineLoosely(ctx: HandlerContext, value: string): Promise<MachineRow | null> {
+  return readsOwnLocal(ctx.principal) ? await machineOf(ctx.db, ctx.principal.userId, value, false) : null;
 }
 
 const SHARED_MACHINES = Symbol("local.shared_machines");

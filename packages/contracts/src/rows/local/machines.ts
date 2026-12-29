@@ -147,6 +147,8 @@ export const machineRow = overwriteRow(1, {
   stored_bytes_by_day: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.int().min(0)).optional(),
   // セッションの状態の行のキー <コンテナの ID>#<ラッパーの ID> から、最後に書いた時刻のミリ秒への写像（256 個まで）
   status_keys: z.record(z.string().min(3).max(200), z.int().min(0)).optional(),
+  // 本体の会話の行がどれも listed_container_id を持つ印。無い間は、会話の一覧を索引 listed-sessions で読まない（#2950）
+  sessions_listed: z.literal(true).optional(),
   created_at: utcDateTime,
 });
 export type MachineRow = z.infer<typeof machineRow>;

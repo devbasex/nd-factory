@@ -124,7 +124,7 @@ function listHandler(deps: LocalDeps): Handler {
     const { principal } = ctx;
     const wanted = (raw as { readonly machine_id?: string }).machine_id;
     if (!readsOwnLocal(principal)) return EMPTY_LIST;
-    const machines = (await readOwnerMachines(ctx.db, principal.userId)).filter((m) => m.state !== "deleted" && (wanted === undefined || m.machine_id === wanted));
+    const machines = (await readOwnerMachines(ctx.db, principal.userId, false)).filter((m) => m.state !== "deleted" && (wanted === undefined || m.machine_id === wanted));
     const [read, hidden, marks] = await Promise.all([
       Promise.all(machines.map((m) => readContainers(ctx.db, m.machine_id))),
       hiddenContainers(ctx),

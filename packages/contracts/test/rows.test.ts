@@ -452,6 +452,7 @@ describe("TABLES", () => {
       { table: "local", name: "purge-pending", partitionKey: "purge_pending", sortKey: "sk", projection: ["machine_id", "user_id"] },
       { table: "local", name: "local-sessions", partitionKey: "pk", sortKey: "started_at", projection: ["container_id"] },
       { table: "local", name: "container-sessions", partitionKey: "container_id", sortKey: "started_at", projection: ["machine_id"] },
+      { table: "local", name: "listed-sessions", partitionKey: "listed_container_id", sortKey: "started_at", projection: ["container_name", "name", "role", "last_chunk_at", "ndf_version", "open_questions", "state", "continues", "expire_at"] },
     ]);
   });
 

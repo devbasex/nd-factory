@@ -8,7 +8,7 @@ import { ownerNameColumn } from "../../machines/rows.ts";
 import { timeZoneOfUser } from "../../users/profile.ts";
 import { readContainers } from "../consultations.ts";
 import { type AskAudit, conversationOf, messageWrites } from "../queue-asks.ts";
-import { type ListedSessionRow, readSessions } from "../rows.ts";
+import { type ListedSessionRow, readContainerSessions, readSessions } from "../rows.ts";
 import { legacyName, nameWrite } from "../session-names.ts";
 import { backfillWrites, readSessionNumber } from "../session-numbers.ts";
 import { type CarryAccess, discardCarry } from "../session-carries.ts";
@@ -60,6 +60,7 @@ async function stopSeatless(db: Db, machineId: Id<"mch">, rows: readonly Session
 /** 行をマシンの実際のコンテナに合わせる。返す値は、移動済みのセッションのどれかに停止を指示したか */
 async function matchActual(db: Db, machineId: Id<"mch">, rows: readonly SessionContainerRow[], sessions: NonNullable<HeartbeatContainers["sessions"]>, nowMs: number, carries: CarryAccess | undefined): Promise<boolean> {
   let conversations: readonly ListedSessionRow[] | undefined;
+  const failed = rows.filter((row) => row.state === "failed").map((row) => row.session_id);
   let stopsMoved = false;
   for (const row of rows) {
     const reported = sessions.find((s) => s.session_id === row.session_id);
@@ -68,7 +69,7 @@ async function matchActual(db: Db, machineId: Id<"mch">, rows: readonly SessionC
       if (actual === "running") stopsMoved = (await stopMoved(db, row, nowMs)) || stopsMoved;
       continue;
     }
-    if (row.state === "failed" && actual === "running") conversations ??= await readSessions(db, machineId);
+    if (row.state === "failed" && actual === "running") conversations ??= await readContainerSessions(db, machineId, failed);
     const patch = { ...actualPatch(row, actual, conversations ?? [], nowMs), ...standbyPatch(row, reported?.standby_at) };
     if (Object.keys(patch).length > 0) await applyPatch(db, row, patch, nowMs, carries);
   }
@@ -130,7 +131,7 @@ function isConversationLive(row: SessionContainerRow, conversations: readonly Li
 export async function firstMessagesHeartbeat(db: Db, { machineId, userId }: Owned, { clock, audit }: { readonly clock: Clock; readonly audit: AskAudit }): Promise<void> {
   const waiting = (await readContainers(db, machineId)).filter((row) => row.state === "running" && row.first_message !== undefined);
   if (waiting.length === 0) return;
-  const [sessions, owner] = await Promise.all([readSessions(db, machineId), ownerNameColumn(db, userId)]);
+  const [sessions, owner] = await Promise.all([readContainerSessions(db, machineId, waiting.map((row) => row.session_id)), ownerNameColumn(db, userId)]);
   for (const row of waiting) {
     const conversation = conversationOf(row, sessions, clock.epochMs());
     if (conversation === null || conversation.state?.kind === "ended" || row.first_message === undefined) continue;
