@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
-import { act, useState } from "react";
+import { act, type ReactNode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
+import { type PanelDock, PanelDockContext } from "../src/screens/frame/panel-dock.ts";
 import { TeamSwitch } from "../src/screens/frame/team-switch.tsx";
 import { NewSessionWriterContext } from "../src/screens/local/new-session-dialog.tsx";
 import { useForgetRemovedMachines } from "../src/screens/local/session-cache.ts";
-import { useSessionFeed } from "../src/screens/local/session-feed.ts";
-import { teamChoices } from "../src/screens/local/session-list.ts";
-import { type ListMode, SessionNav } from "../src/screens/local/session-nav.tsx";
+import { NO_FEED, useSessionFeed } from "../src/screens/local/session-feed.ts";
+import { listSessions, teamChoices } from "../src/screens/local/session-list.ts";
+import { type SessionMarks, SessionMarksContext } from "../src/screens/local/session-marks.ts";
+import { type ListMode, SessionNav, SessionRow } from "../src/screens/local/session-nav.tsx";
 import { stopOf } from "./support/machine-stop.ts";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 
@@ -129,9 +131,9 @@ type Team = { team_id: string; name: string };
 type Project = { project_id: string; team_id: string };
 type Given = { machines?: Row[]; sessions?: Row[]; device?: ScreenDevice | null; teams?: Team[]; projects?: Project[]; repositories?: Row[]; containers?: Row[]; queues?: Row[]; writer?: boolean };
 
-function show({ machines = [machineRow()], sessions = [], device = null, teams = [], projects = [], repositories = [], containers = [], queues = [], writer = false }: Given) {
+function show({ machines = [machineRow()], sessions = [], device = null, teams = [], projects = [], repositories = [], containers = [], queues = [], writer = false }: Given, wrap: (page: ReactNode) => ReactNode = (page) => page, at?: string) {
   const { client } = clientOf(machines, sessions, repositories, containers, queues);
-  return render(<Probe client={client} device={device} teams={teams} projects={projects} writer={writer} />);
+  return render(wrap(<Probe client={client} device={device} teams={teams} projects={projects} writer={writer} />), {}, at);
 }
 
 const rowLinks = (host: HTMLElement) => [...host.querySelectorAll<HTMLAnchorElement>("[data-local-session] a")];
@@ -548,5 +550,74 @@ describe("一覧の一部だけを読めないとき", () => {
     watcher.disconnect();
     expect(moved).toEqual([]);
     expect([host.textContent!.includes("読み直せませんでした"), host.querySelectorAll("[data-local-session]").length]).toEqual([true, 1]);
+  });
+});
+
+describe("行のリンク", () => {
+  const at = `/m/${MACHINE}/c/dev-0/sessions/organizer-1`;
+  // 押した既定の動き（移る）を止めたか
+  const press = (link: HTMLElement, init: MouseEventInit = {}) => {
+    let prevented = false;
+    const look = (event: Event) => {
+      prevented = event.defaultPrevented;
+      // jsdom は別のページへ移れない
+      event.preventDefault();
+    };
+    document.addEventListener("click", look, { once: true });
+    act(() => void link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init })));
+    return prevented;
+  };
+
+  it("今の会話の行だけに、今のページの印を付ける", async () => {
+    const { host } = show({ sessions: [sessionRow(), sessionRow({ session_id: "organizer-2", container_id: "dev-1" })] }, undefined, at);
+    await until(() => expect(rowLinks(host)).toHaveLength(2));
+    expect(rowLinks(host).map((a) => [a.getAttribute("href"), a.getAttribute("aria-current")])).toEqual(
+      expect.arrayContaining([
+        [at, "page"],
+        [`/m/${MACHINE}/c/dev-1/sessions/organizer-2`, null],
+      ]),
+    );
+  });
+
+  it("左のボタンだけで押したときに限り、開いているタブへ移るかを尋ねる", async () => {
+    const asked: string[] = [];
+    const dock = { focusSession: ({ session_id }) => (asked.push(session_id), true) } as Partial<PanelDock> as PanelDock;
+    const { host } = show({ sessions: [sessionRow()] }, (page) => <PanelDockContext value={dock}>{page}</PanelDockContext>);
+    await until(() => expect(rowLinks(host)).toHaveLength(1));
+    const link = rowLinks(host)[0]!;
+    for (const init of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) press(link, init);
+    expect(asked).toEqual([]);
+    expect(press(link)).toBe(true);
+    expect(asked).toEqual(["organizer-1"]);
+    expect(link.getAttribute("aria-current")).toBeNull();
+  });
+
+  it("開いているタブが無ければ、その会話へ移る", async () => {
+    const dock = { focusSession: () => false } as Partial<PanelDock> as PanelDock;
+    const { host } = show({ sessions: [sessionRow()] }, (page) => <PanelDockContext value={dock}>{page}</PanelDockContext>);
+    await until(() => expect(rowLinks(host)).toHaveLength(1));
+    press(rowLinks(host)[0]!);
+    expect(rowLinks(host)[0]!.getAttribute("aria-current")).toBe("page");
+  });
+
+  it("固定・未保存の変更・最後の人の発言を、補足に出す", async () => {
+    const marks: SessionMarks = { isPinned: () => true, isListed: () => true, pin: () => {}, unpin: () => {}, remove: () => {} };
+    const unsaved = { files: 1, unpushed: 0 };
+    const { host } = show({ sessions: [inContainer(SES, "web", { last_chunk_at: null })], containers: [heldContainer({ state: "running", unsaved })] }, (page) => <SessionMarksContext value={marks}>{page}</SessionMarksContext>);
+    await until(() => expect(rowLinks(host)[0]?.querySelector('[data-part="unsaved"]')).toBeTruthy());
+    const link = rowLinks(host)[0]!;
+    expect([...link.querySelectorAll(".nd-session-meta > [data-part]")].map((part) => part.getAttribute("data-part"))).toEqual(["pinned", "unsaved"]);
+    expect(link.querySelector(".nd-session-time")).toBeNull();
+  });
+
+  it("終わった会話の行には、最後の人の発言と、終わったことを出す。まだ受けていなければ、読める期限は添えない", () => {
+    const row = sessionRow({ state: { kind: "ended", at: AT }, last_chunk_at: null });
+    const names = new Map([[`${MACHINE}/dev-0/organizer-1`, "後の発言"]]);
+    const [session] = listSessions({ machines: [machineRow()] as never, sessions: [row] as never, names, now: NOW });
+    const { host } = render(<SessionRow session={session!} feed={NO_FEED} team={null} badge={false} />);
+    expect(host.querySelector(".nd-session-name")?.textContent).toBe("acme-organizer");
+    expect(host.querySelector(".nd-session-last")?.textContent).toBe("後の発言");
+    expect(host.querySelector('[data-part="stopped-by"]')?.textContent).toBe("会話は終了");
+    expect(host.querySelector(".nd-session .nd-badge")).toBeNull();
   });
 });

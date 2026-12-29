@@ -1,10 +1,12 @@
 import type { ApprovalRequest } from "@nd-factory/contracts/machine-endpoint";
+import type { HandlerContext } from "@nd-factory/core/dispatch";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { answerCodec, approvalCodec, type ApprovalMaterial, approvalRefCodec, type ApprovalRow, materialPartCodec, openApprovalCodec } from "@nd-factory/contracts/rows/decisions";
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import { closeMachineApprovals } from "../../src/modules/decisions/index.ts";
+import { approvalsAnswerHandler } from "../../src/modules/decisions/answer.ts";
 import { materialParts } from "../../src/modules/decisions/material.ts";
 import { readinessOf } from "../../src/modules/notices/deliver.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
@@ -1653,5 +1655,38 @@ describe("承認待ちが変わったと分かる値（#2290。session_container
     const open = w.table.rows("decisions").find((r) => String(r["sk"]).startsWith("OPEN#"))!;
     w.table.seed("decisions", { ...open, digest: "broken" });
     expect((await w.read(human(OWNER), "session_containers.list", {})).items).toEqual([expect.not.objectContaining({ approvals_mark: expect.anything() })]);
+  });
+});
+
+describe("答えを受けるかの確かめと、答えに残す欄", () => {
+  it("開発者モードの接続の答えには、その印を残す", async () => {
+    const { w, id, answer } = await requested();
+    expect(await answer({ answer: "approved" }, { ...human(OWNER), developer: { kind: "connected" } } as ReturnType<typeof human>)).toMatchObject({ ok: true });
+    expect(w.table.rows("decisions").find((row) => row["parent_id"] === id && row["word"] === "approved")).toMatchObject({ developer_mode: { kind: "connected" } });
+  });
+
+  it("認可が通した後に依頼を読めなければ、404 で断る", async () => {
+    const ctx = { authz: { projectId: null } } as unknown as HandlerContext;
+    expect(await approvalsAnswerHandler()({ approval_id: "apr_none", answer: "approved" }, ctx)).toEqual({ result: refusal(404, "not_found"), writes: [] });
+  });
+
+  it("前の依頼の取り消しが届く前でも、出し直された承認への答えは受けない", async () => {
+    const { w, id, answer } = await requested();
+    const moved = `ses_${uuid(0x53)}`;
+    const before = w.table.rows("decisions").filter((row) => row["approval_id"] === id && (row["sk"] === `APPROVAL#${String(id)}` || row["sk"] === `OPEN#${SES}#${DIGEST}`));
+    w.session({ machine_id: MCH2, session_id: moved as never });
+    w.now.ms += 60_000;
+    expect(await w.requestApproval(requestOf({ container_id: moved }), MCH2)).toBe("recorded");
+    for (const row of before) w.table.seed("decisions", row);
+    expect(await detail(w, id)).toMatchObject({ state: "waiting" });
+    expect(await answer({ answer: "approved" })).toMatchObject(refusal(409, "state_mismatch"));
+  });
+
+  it("呼び名の無い人の回答には、呼び名を添えない", async () => {
+    const { w, id } = await requested(sessionWorld(), { issue: null, pr: null, step: "ask", what: ASK.question, material: { ...MATERIAL, summary: null, design_review: null, diff: null, ask: ASK } });
+    const user = w.table.rows("users").find((row) => row["user_id"] === OWNER)!;
+    w.table.seed("users", { ...user, display_name: "" });
+    expect(await answerTo(w, id, { answer: "reply", option: "足さない" })).toMatchObject({ ok: true });
+    expect(w.table.rows("decisions").find((row) => row["answer_id"] !== undefined && row["word"] === "reply")).not.toHaveProperty("answered_by_name");
   });
 });

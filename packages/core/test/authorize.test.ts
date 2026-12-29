@@ -627,3 +627,35 @@ describe("人の確定の段階", () => {
     expect(items(await authorize(human(MEMBER), questionsAnswer, [item], fakeScope(table), undefined, stage))[0]).toMatchObject({ decision: "allow" });
   });
 });
+
+describe("authorize: つないだタブ", () => {
+  const closed = { ...projectsGet, closedInTab: true } as typeof projectsGet;
+  const mission: Principal = { kind: "mission", userId: OWNER, sessionId: id("ses", 60) };
+
+  it("つないだタブから呼べない操作は、タブの印のある主体だけを要求全体の 403 human_only で断る", async () => {
+    const agent = { ...human(OWNER), developer: { kind: "agent", connectionId: id("bcn", 1), sessionId: id("ses", 61) } } as Principal;
+    for (const principal of [{ ...mission, isTab: true } as Principal, agent]) {
+      expect(await authorize(principal, closed, [{ project_id: P_A }], fakeScope(world()))).toEqual({ reject: "human_only" });
+    }
+    for (const principal of [mission, human(OWNER)]) {
+      expect(await authorize(principal, closed, [{ project_id: P_A }], fakeScope(world()))).not.toHaveProperty("reject");
+    }
+  });
+
+  it("利用者向けでない経路は、人もミッションも要求全体の 403 scope_insufficient", async () => {
+    for (const principal of [mission, human(OWNER)]) {
+      expect(await authorize(principal, machineRunsPull, [{ project_id: P_A }], fakeScope(world()))).toEqual({ reject: "scope_insufficient" });
+    }
+  });
+
+  it("範囲もフラグも無い委任は、手元の会話を読む操作でも要求全体の 403 scope_insufficient", async () => {
+    for (const name of LOCAL_READ_OPERATIONS) {
+      expect(await authorize(delegation(OWNER, []), operationByName(name)!, [{}], fakeScope(world())), name).toEqual({ reject: "scope_insufficient" });
+    }
+  });
+
+  it("委任の種類の無い操作は、人だけの印が無くても要求全体の 403 human_only", async () => {
+    const op = { ...projectsGet, delegationKind: null } as unknown as typeof projectsGet;
+    expect(await authorize(delegation(OWNER, [P_A]), op, [{ project_id: P_A }], fakeScope(world()))).toEqual({ reject: "human_only" });
+  });
+});
