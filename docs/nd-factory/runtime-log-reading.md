@@ -56,6 +56,7 @@ sequenceDiagram
 | --- | --- |
 | `nd-diagnose logs [--since <長さか時刻>] [--until <時刻>] [--kind <種類>]... [--json]` | ログの行。古い順に、時刻（UTC）・重さ・種類・行の名前・項目を 1 行ずつ |
 | `nd-diagnose status [--json]` | nd ランタイムの今の状態 |
+| `nd-diagnose session <短いセッション ID> [--json]` | [会話が始まる前に止まったセッション](stopped-session-reading.md) の状態と端末の表示。トグルも決まりも別に持つ |
 
 - `--since` の既定は 1 時間前で、`30m`・`2h`・`3d` か ISO 8601 の時刻を受ける。ログは 7 日で消えるので、それより前は出ない
 - `--until` の時刻ちょうどの行は含まない。続きを読むときに、同じ行を 2 度出さないためである。省くと依頼を受けた時刻までになり、その依頼の `diagnosis_read` は出ない
@@ -92,7 +93,7 @@ sequenceDiagram
 | --- | --- |
 | 全体 | セッションにもプロジェクトにも結び付かない行。だれにでも出す |
 | セッション | 行の持つセッションの ID が、依頼を読んだコンテナのものと同じときだけ出す |
-| 出さない | どのセッションの行か分からない行、ほかのセッションの数が入る行（`storage_sessions_resume_asked`・`containers_swept` など） |
+| 出さない | どのセッションの行か分からない行、ほかのセッションの数か ID が入る行（`storage_sessions_resume_asked`・`containers_swept`・`session_screen_read` など） |
 
 - **迷う行は「出さない」にする。** 自分のセッションの行だと分かるように ID を足してから、「セッション」に移す
 - **ID の意味をそろえる。** 行の `session_id` は、いつもコンテナ（セッション）の ID にし、照らすのもこれにする。中の Claude Code の会話の ID は `conversation_id` に書く。開発コンテナの会話の行にはそのコンテナの ID が入るので、どのセッションにも出ない

@@ -320,6 +320,7 @@ describe("始める・停止・再開・削除", () => {
     docker.scripts["start"] = bad(14, "会話が始まりません");
     await process(m, instruction({ generation: 2 }));
     expect(troubles.splice(0)).toEqual([[SES, { step: "claude", problem: "claude_failed", text: "会話が始まりません", relaunched: false }]]);
+    expect(m.startOf(SES)).toEqual({ step: "claude", running: false });
   });
 
   it("使用するチームの外と、チームの分からない指示では始めない。停止は受ける", async () => {

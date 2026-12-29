@@ -143,6 +143,7 @@ export const RUNTIME_FEATURES = [
   "secret_transfer",
   "session_dockerfile",
   "session_move",
+  "stopped_session_reading",
   "sub_patrols",
   "terminal",
 ] as const;
@@ -151,5 +152,4 @@ export const RUNTIME_FEATURES = [
 export type RuntimeFeature =
   | (typeof RUNTIME_FEATURES)[number]
   | "github_check"
-  | "local_environment"
-  | "stopped_session_reading";
+  | "local_environment";
