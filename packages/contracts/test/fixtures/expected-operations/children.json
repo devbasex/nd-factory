@@ -1,9 +1,0 @@
-{
-  "operations": {
-    "children.list": {},
-    "children.create": { "ownerOnly": true, "sameTarget": "item" },
-    "children.update": { "ownerOnly": true, "sameTarget": ["team_id", "user_id"] },
-    "children.delete": { "ownerOnly": true, "sameTarget": ["team_id", "user_id"] },
-    "children.restore": { "ownerOnly": true, "sameTarget": ["team_id", "user_id"] }
-  }
-}

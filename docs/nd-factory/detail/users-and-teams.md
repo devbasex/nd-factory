@@ -30,7 +30,6 @@ covers:
   - "apps/web/src/screens/shared/browser-install-guide.tsx"
   - "packages/contracts/src/browser-extension.ts"
   - "packages/contracts/src/operations/allowed-domains.ts"
-  - "packages/contracts/src/operations/children.ts"
   - "packages/contracts/src/operations/local-browsers.ts"
   - "packages/contracts/src/operations/plugins.ts"
   - "packages/contracts/src/operations/understandings.ts"
@@ -120,7 +119,7 @@ Public Suffix List は、ライブラリの `tldts`（MIT）で引く。一覧�
 
 ## 呼び出し元が持ち主のままであること
 
-席を変える・外す操作、招待を作る・取り下げる操作、[チャイルドモードを許す・やめる操作](../kids-mode.md#チャイルドモードを許すチーム) と、[子どもを足す・直す・外す・戻す操作](../kids-mode.md#子どもを足す) は、確定の時にも呼び出し元が持ち主であることを確かめる。確かめないと、認可の後にメンバーへ下げられた人が、ほかの人の席を外したり、人を招いたりできてしまう。書き込みの条件が外れてやり直すとき、共通の処理（`dispatch`）は認可を判定し直さないので、ハンドラーが受け持つ。
+席を変える・外す操作と、招待を作る・取り下げる操作は、確定の時にも呼び出し元が持ち主であることを確かめる。確かめないと、認可の後にメンバーへ下げられた人が、ほかの人の席を外したり、人を招いたりできてしまう。書き込みの条件が外れてやり直すとき、共通の処理（`dispatch`）は認可を判定し直さないので、ハンドラーが受け持つ。
 
 - ハンドラーは、呼ばれるたびに呼び出し元の席を強い整合で読み直す。席が無ければ 404 `not_found`、持ち主でなければ 403 `role_insufficient` で拒み、何も書かない。断り方を認可と同じにし、いつ席を失っても同じ結果に見せる
 - 呼び出し元の席が、読んだ版のまま持ち主であることを、書き込みと同じトランザクションの条件に入れる。外れたら読み直して判定からやり直す。自分の席を変えるときは、対象の席の版の条件がこれを兼ねる
