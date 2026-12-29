@@ -118,6 +118,17 @@ test("やめた設定の URL は、設定の「チーム」の項目へ移して
   await page.goto(`${DUMMY}/t/${TEAM_A}/audit`);
   await expect(page).toHaveURL(`${DUMMY}${TEAM_PATH}?item=audit`);
   await expect(opened("audit")).toHaveAttribute("aria-expanded", "true");
+  // 件数にまとめた記録の件数も、PC とスマートフォンの幅に収まる（#3342）
+  const count = page.locator('[data-item="audit"] [data-part="record-count"]');
+  const size = page.viewportSize()!;
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(count).toHaveText("同じ操作 1,234 件");
+    const box = (await count.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    expect(await fits(page)).toBe(true);
+  }
+  await page.setViewportSize(size);
   // 利用量と上限は、サーバーの側ができるまで項目を出さない（#958）。移す先の URL は変えない
   await page.goto(`${DUMMY}/t/${TEAM_A}/usage`);
   await expect(page).toHaveURL(`${DUMMY}${TEAM_PATH}?item=usage`);

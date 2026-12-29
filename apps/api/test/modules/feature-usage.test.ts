@@ -28,7 +28,7 @@ const [A, B] = [id("usr", 1), id("usr", 2)] as [Id<"usr">, Id<"usr">];
 const PROJECT = id("prj", 1) as Id<"prj">;
 const human = (userId: Id<"usr">): Principal => ({ kind: "human", userId, cognitoSub: `sub-${userId}`, sessionId: "jti", boundAuthTime: NOW, authTime: 1 });
 
-type Used = Partial<Pick<AuditRow, "project_id" | "item_index" | "result" | "feature">> & { readonly at?: string; readonly actor?: AuditRow["actor"] };
+type Used = Partial<Pick<AuditRow, "project_id" | "item_index" | "result" | "feature" | "count">> & { readonly at?: string; readonly actor?: AuditRow["actor"] };
 
 function world() {
   const table = fakeTable();
@@ -107,6 +107,16 @@ describe("日ごとの集計", () => {
     await w.count();
     expect(of(w.dayRow(DAY!)?.operations, "local_inputs.create")).toMatchObject({ uses: 0, people: 0 });
     expect(w.dayRow(TODAY!)).toBeUndefined();
+  });
+
+  it("件数にまとめた行があっても、ほかの記録の集計は変わらない（#3342）", async () => {
+    const w = world();
+    w.used(A, "local_inputs.create");
+    w.used(A, "approvals.list", { count: 60 });
+    w.used(A, "local_browsers.report", { count: 60 });
+    w.used(A, "local_inputs.create", { count: 60, result: { outcome: "rejected", status: 403, reasons: ["role_insufficient"] } });
+    await w.count();
+    expect(w.dayRow(DAY!)?.operations.filter((c) => c.uses > 0)).toEqual([{ name: "local_inputs.create", uses: 1, people: 1 }]);
   });
 
   it("トグルは対応する操作の合計で数え、同じ人が 2 つの操作を使っても 1 人にする。断った理由のある行は数えない。Off のトグルは行に置かない", async () => {

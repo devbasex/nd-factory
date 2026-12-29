@@ -38053,6 +38053,11 @@
 }
 ]
 },
+"count": {
+"type": "integer",
+"minimum": 1,
+"maximum": 9007199254740991
+},
 "result": {
 "type": "object",
 "properties": {
@@ -39767,6 +39772,11 @@
 "type": "null"
 }
 ]
+},
+"count": {
+"type": "integer",
+"minimum": 1,
+"maximum": 9007199254740991
 }
 },
 "required": [
@@ -39794,6 +39804,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "oneOf": [
 {

@@ -303,6 +303,55 @@ test("設定の開いた項目は、見出しの帯に色が付き、中身は�
   }
 });
 
+// 上の一律の検査は見本のページを開き、フィーチャートグル guide.kids_mode が Off なので、この 2 つの項目を通らない（#3303）
+test("「チャイルドモード」の約束のカードと「子ども」の一覧と欄は、PC と 390 px の幅、明るい配色と暗い配色ではみ出さずに使える（#3303）", async ({ page }) => {
+  let allowed = false;
+  const child = (n: number, over = {}) => ({ user_id: `usr_01935b4e-7c2a-7d10-8f3e-00000000b30${n}`, nickname: "あ".repeat(12), birth_year: 2015, birth_month: 12, stage: "junior_familiar", stage_fixed: true, added_at: CREATED_AT, version: 1, ...over });
+  await stubNetwork(page, {
+    loginReady: true,
+    finishLogin: true,
+    samples: true,
+    answer: (op, request) => {
+      if (op === "feature_flags.get") return { status: 200, json: [{ ok: true, item: { flags: [{ name: "guide.kids_mode", on: true }] } }] };
+      if (op === "teams.list") return { status: 200, json: [listOf([ONE_TEAM])] };
+      if (op === "teams.get") return { status: 200, json: [{ ok: true, item: { team_id: TEAM_A, name: "acme", version: 1, created_at: CREATED_AT, ...(allowed ? { child_mode: true } : {}) } }] };
+      if (op === "children.list") return { status: 200, json: [listOf(request.postData()?.includes('"removed"') === true ? [child(3, { restore_until: "2026-02-01T00:00:00.000Z" })] : [child(1), child(2)])] };
+      return undefined;
+    },
+  });
+  const measure = async (id: string, opened: string) => {
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+        await expect(async () => {
+          const at = `${id} ${width} ${colorScheme}`;
+          expect(await main(page).locator(`[data-part="${opened}"]`).count(), at).toBe(1);
+          expect((await page.evaluate(measureOpenItem, id)).outside, at).toEqual([]);
+          expect(await overflowingLabels(page), at).toEqual([]);
+          expect(await smallTargets(page), at).toEqual([]);
+          expect((await page.evaluate(measureAccordion, id)).lowText, at).toEqual([]);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), at).toBe(true);
+        }).toPass({ timeout: 5_000 });
+      }
+    }
+  };
+  await signIn(page, `/t/${TEAM_A}?item=child-mode`);
+  await teamSection(page, "child-mode").getByLabel("チャイルドモードを許す").click();
+  await expect(main(page).locator('[data-part="promise"]')).toBeVisible();
+  await measure("child-mode", "promise");
+
+  allowed = true;
+  // 狭い幅から広げると、枠がパネルを並べ直して中身を作り直すので、広い幅で開き直す
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`/t/${TEAM_A}?item=children`);
+  const children = teamSection(page, "children");
+  await expect(children.locator("[data-removed-child]")).toHaveCount(1);
+  await children.locator("[data-child]").first().getByRole("button", { name: "変更", exact: true }).click();
+  await expect(children.locator('[data-part="edit-child"]')).toBeVisible();
+  await measure("children", "edit-child");
+});
+
 // メールアドレスの長いサインイン方法を 2 つ持つ利用者で、本番の配信の R14 を開く（#757）
 async function openMeWithLongEmails(page: Page): Promise<void> {
   const login = (idp: string, is_current: boolean) => ({ idp, subject: `acme-${idp}`, account_label: `operations.${"long".repeat(6)}.${idp}@example.com`, is_current, bound_auth_time: CREATED_AT, delete_pending: false });

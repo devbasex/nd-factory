@@ -202,6 +202,16 @@ describe("操作の記録を読む（S11-1）", () => {
     expect(items).toHaveLength(3);
   });
 
+  it("件数にまとめた行は件数を返し、件数の無い行は件数の項目を持たない（#3342）", async () => {
+    const w = world();
+    w.seed(1);
+    const counted = w.seed(2, { operation: "approvals.list", count: 60, result: { outcome: "rejected", status: 403, reasons: ["role_insufficient"] } });
+    const { items } = await w.list(human(OWNER));
+    expect(items[0]).toMatchObject({ record_id: counted, count: 60, result: { outcome: "rejected", status: 403, reasons: ["role_insufficient"] } });
+    expect(items).toHaveLength(2);
+    expect(items[1]).not.toHaveProperty("count");
+  });
+
   it("廃止したスプリントの操作の前の記録も、操作の名前と結果のまま読める（#632）", async () => {
     const w = world();
     const auditId = w.seed(1, { operation: "sprints.create", target_ids: [`spr_${uuid(0x77)}`] });

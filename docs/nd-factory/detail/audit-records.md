@@ -1,6 +1,7 @@
 ---
 covers:
   - "packages/core/src/audit.ts"
+  - "apps/web/src/screens/shared/record-count.tsx"
 ---
 
 # 操作の記録を残すか
@@ -21,6 +22,16 @@ covers:
 | 上のほかの、成功した [定期の通信](contracts.md#定期の通信の印)（WebSocket の接続を含む） | 書かない |
 | 残りのすべて（人がデータを変えた操作など） | 残す |
 
+## 件数にまとめた行
+
+同じ要求の続きを 1 行にまとめ、件数を持たせた行である。今あるのは読み手だけで、書き手はこれから作る。読み手を先に反映するのは、書き始めた行を、反映の途中でも必ず読めるようにするためである。
+
+- 「同じ要求」は、主体・操作・対象・結果（断った理由と、開発者モードの印を含む）が同じ要求である
+- 行は、まとめた要求の件数を列 `count`（1 以上の整数）に持つ。列の無い行は 1 件の要求である
+- `audit_records.list` と `saas_audit_records.list` は、件数を `count` で返す。件数の無い行では項目ごと省く
+- チームと SaaS 管理の「監査ログ」は、件数のある行にだけ「同じ操作 1,234 件」と出す
+- [機能の使われ方の集計](../feature-usage.md) は、件数を足さない。まとめるのは読むだけの要求・手元の Chrome の状態の報告・断った要求で、どれも元から数えない
+
 ## 決めたことと理由
 
 - **人が読むだけの要求と、成功した定期の通信は残さない。** [Value 4](../../../.ndf/mvv.md#value) の残す対象でなく、行の 9 割を超えるのに、動作に使っていなかった。引き換えに、人がいつ何を見たかは後から辿れない。変えた・断った・AI に任せた操作は辿れる
@@ -39,4 +50,6 @@ covers:
 | `packages/core/test/dispatch.test.ts` | 人が読むだけの要求が、記録のテーブルに届かないと失敗する。残すと決めた要求が、記録の無いまま成功する |
 | `apps/api/test/modules/machine-exchanges.test.ts`・`machine-endpoint.test.ts`・`machine-socket.test.ts` | 手元のマシンの定期の通信と WebSocket の接続が行を増やす。断った要求か、置いたプラグインを知らせたハートビートの行が無い |
 | `apps/api/test/modules/mission-table.test.ts` | つないだ Chrome の読み取りか状態の報告の行が無い |
-| `apps/api/test/modules/feature-usage.test.ts` | トグルの判定に使う操作に、定期の通信の印が付く |
+| `apps/api/test/modules/feature-usage.test.ts` | トグルの判定に使う操作に、定期の通信の印が付く。件数にまとめた行で集計が失敗するか、使った数が増える |
+| `apps/api/test/modules/audit.test.ts`・`saas-owners.test.ts` | 件数にまとめた行の件数が応答に無い。件数の無い行に件数が付く |
+| `apps/web/test/team-settings-screens.test.tsx`・`apps/web/e2e/saas-admin.spec.ts`・`frame.spec.ts` | 「監査ログ」に件数が出ないか、狭い幅ではみ出す |
