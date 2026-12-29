@@ -74,11 +74,13 @@ button { font: inherit; color: inherit }
 .gmenu { flex: none; width: 36px; border: 0; background: transparent }
 .body { position: relative; flex: 1; overflow: auto; min-height: 0 }
 .drop { position: absolute; z-index: 5; background: color-mix(in srgb, var(--focus) 25%, transparent); border: 2px solid var(--focus); pointer-events: none; display: grid; place-content: center; font-weight: 700 }
+.drop span { padding: 2px 8px; border-radius: 4px; background: var(--surface) }
 .menu { position: absolute; z-index: 10; right: 4px; top: 36px; display: grid; min-width: 15rem; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 16px #0003 }
 .menu button { min-height: 36px; padding: 0 10px; border: 0; border-radius: 4px; background: transparent; text-align: left }
 .menu button:hover, .menu button:focus-visible { background: var(--hover) }
 .menu button:disabled { color: var(--muted) }
 .menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--border) }
+.shell { margin: 0; padding: 8px 12px; font: 13px/1.6 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
 .empty { display: grid; place-content: center; gap: 8px; height: 100%; padding: 16px; color: var(--muted); text-align: center }
 
 /* アクティビティバーとサイドバー（#1679）。アクティビティバーは配置の外に置き、動かせない */
@@ -189,6 +191,9 @@ button { font: inherit; color: inherit }
     <option value="doclink">会話のリンクから文書を直に開く（#2111）</option>
     <option value="docsub">文書を会話と並べる（サブペインへ動かす）</option>
     <option value="terminal">ターミナルを開く（#1591）</option>
+    <option value="termwide">ターミナルを右端まで広げる（#3409）</option>
+    <option value="termwide-nosub">広げた形で、サブペインが空（#3409）</option>
+    <option value="termwide-nomain">広げた形で、メインペインが空（#3409）</option>
     <option value="workspace">リポジトリからファイルを開く（#1679）</option>
     <option value="search">リポジトリを検索する（#1679）</option>
     <option value="folded">サイドバーを畳む（#1679）</option>
@@ -254,6 +259,15 @@ const docOf = (id) => DOCS.find((d) => d.id === id);
 const projectOf = (id) => PROJECTS.find((x) => x.id === id);
 const sessionOf = (id) => SESSIONS.find((s) => s.id === id);
 
+// ターミナルの出力の見本。狭い形では折り返し、右端まで広げると 1 行で読める長さの行を入れる
+const SHELL = `dev@session:~/nd-factory$ npm test
+ ✓ apps/web/test/panels.test.ts (24 tests) 312ms
+ ✓ apps/web/test/layout.test.ts (18 tests) 204ms
+   → apps/web/test/layout.test.ts > タブを下の端へ落とすとターミナルペインに開く > 閉じて開き直しても同じ大きさで出る
+ Test Files  2 passed (2)
+      Tests  42 passed (42)
+dev@session:~/nd-factory$ ▍`;
+
 const FILES = ["apps/web/src/panels.ts", "apps/web/src/layout.ts", "apps/web/test/panels.test.ts", "README.md"];
 
 // ---- ペイン（パネルを置く場所）。4 つだけで、増やせない（#2205） ----
@@ -301,7 +315,7 @@ function initial() {
   const side = SIDE_KINDS.map((k, i) => { panels[`p${i + 3}`] = { k, p: {} }; return `p${i + 3}`; });
   seq = Object.keys(panels).length;
   return {
-    v: VERSION, panels, seq, homes: {}, size: { ...SIZE },
+    v: VERSION, panels, seq, homes: {}, size: { ...SIZE }, termWide: false,
     g: { side: { id: "side", tabs: side, a: side[0] }, main: { id: "main", tabs: ["p1"], a: "p1" }, sub: { id: "sub", tabs: ["p2"], a: "p2" }, term: { id: "term", tabs: [], a: null } },
     focus: "main", max: null, lastChat: "p1", hist: [{ k: "chat", p: { sid: "s1" } }], phone: "p1", side: { open: true }, answered: {}, cur: {}, docsel: {},
   };
@@ -511,7 +525,7 @@ function content(pid) {
           <div class="msg">比べた結果を共有文書にしました: <a href="/p/acme/docs?doc=d1" data-doc="d1">https://nd-factory.example/p/acme/docs?doc=d1</a></div>
           ${pendingOf(s.id).map((a) => `<div class="card">${esc(a.title)}<br><a href="/approvals?item=approval:${a.id}" data-item="${a.id}">承認待ちの詳細を開く</a></div>`).join("")}
         </div>
-        <div class="composer"><textarea aria-label="「${esc(s.name)}」へ送る" placeholder="「${esc(s.name)}」へ送る"></textarea><button type="button" class="btn pri">送る</button></div>`;
+        <div class="composer"><textarea aria-label="「${esc(s.name)}」へ送る" placeholder="「${esc(s.name)}」へ送る">${esc(S.panels[pid].draft ?? "")}</textarea><button type="button" class="btn pri">送る</button></div>`;
     }
     case "progress": {
       const sid = p.pin ?? S.panels[S.lastChat]?.p.sid;
@@ -584,7 +598,7 @@ export const KINDS = ["sessions", "chat", …];` : ""}</pre>`;
       return `<div class="pad read"><p class="note">${esc(projectOf(d.proj).name)}・${d.repo ? `${d.repo} の ${d.path}・<span data-part="doc-ref">${REFS.find(([v]) => v === (x.ref ?? ""))[1]}</span>` : "共有文書・最新の版"}</p><h3 tabindex="-1" data-part="docs-title">${esc(d.title)}</h3><p>${esc(d.body)}</p>
         <div class="sandbox note">HTML の文書は、今と同じく別のオリジンの枠で動かす。見られる人の範囲も今と同じ</div></div>`;
     }
-    case "terminal": return `<div class="empty">ターミナルの置き場（#1591 で作る）</div>`;
+    case "terminal": return `<pre class="shell">${esc(SHELL)}</pre>`;
     default: return "";
   }
 }
@@ -629,18 +643,26 @@ function menuHtml(g) {
     ${wide ? "" : `<p class="note pad">1024 px 未満では、1 つのペインのタブで開く。出現場所の記憶は変えない</p>`}
   </div>`;
 }
-const cell = (size, html) => `<div class="cell" style="flex:${size} 1 0">${html}</div>`;
+const cell = (id, size, html) => `<div class="cell" data-cell="${id}" style="flex:${size} 1 0">${html}</div>`;
 const sashHtml = (id) => `<div class="sash" role="separator" tabindex="0" aria-orientation="${id === "term" ? "horizontal" : "vertical"}" aria-label="ペインの境目" data-sash="${id}"></div>`;
-// 左からサイドバー・（上にメイン、下にターミナル）・サブ。パネルの無いペインは出さず、残りが場所を埋める
-function layoutHtml() {
+// 並びの枠ごとの大きさ。main は、狭い形では中央の列の中の高さ、広げた形では上の段の中の幅になる
+function cellSizes() {
   const { side, sub, term } = S.size;
-  const col = ["main", "term"].filter(shown).map((id) => cell(id === "term" ? term : 100 - term, groupHtml(S.g[id])));
-  const cells = [
-    S.side.open && ["side", cell(side, sideHtml())],
-    col.length && ["mid", cell(100 - side - sub, `<div class="split col">${col.join(sashHtml("term"))}</div>`)],
-    shown("sub") && ["sub", cell(sub, groupHtml(S.g.sub))],
-  ].filter(Boolean);
-  return `<div class="split">${cells.map(([id, html], i) => (i ? sashHtml(id === "sub" && cells[i - 1][0] !== "side" ? "sub" : "side") : "") + html).join("")}</div>`;
+  const center = 100 - side - sub;
+  return S.termWide ? { side, rest: 100 - side, top: 100 - term, main: center, sub, term } : { side, center, main: 100 - term, sub, term };
+}
+// 左からサイドバー・（上にメイン、下にターミナル）・サブ。広げた形（#3409）では、サイドバー・（上にメインとサブ、下にターミナル）。
+// パネルの無いペインは出さず、残りが場所を埋める
+function layoutHtml() {
+  const size = cellSizes();
+  const box = (id, html) => html && cell(id, size[id], html);
+  const pane = (id) => shown(id) && box(id, groupHtml(S.g[id]));
+  const join = (dir, sash, cells) => { const list = cells.filter(Boolean); return list.length ? `<div class="split ${dir}">${list.join(sashHtml(sash))}</div>` : ""; };
+  const rest = S.termWide
+    ? [box("rest", join("col", "term", [box("top", join("", "sub", [pane("main"), pane("sub")])), pane("term")]))]
+    : [box("center", join("col", "term", [pane("main"), pane("term")])), pane("sub")];
+  const right = rest.filter(Boolean).join(sashHtml("sub"));
+  return `<div class="split">${S.side.open ? box("side", sideHtml()) + sashHtml("side") : ""}${right}</div>`;
 }
 // 640〜1023 px: サイドバーと、ほかの 3 つをまとめた 1 つのペイン。出現場所の記憶も、ペインごとのタブも変えない
 function mediumHtml() {
@@ -648,7 +670,7 @@ function mediumHtml() {
   const now = S.focus === "side" ? null : S.g[S.focus].a;
   const a = [now, S.mid, S.lastChat].find((id) => tabs.includes(id)) ?? tabs[0] ?? null;
   S.mid = a; // サイドバーを触っても、右で見ていたタブを替えない
-  return `<div class="split">${S.side.open ? cell(32, sideHtml()) : ""}${cell(68, groupHtml({ id: "one", tabs, a }))}</div>`;
+  return `<div class="split">${S.side.open ? cell("side", 32, sideHtml()) : ""}${cell("one", 68, groupHtml({ id: "one", tabs, a }))}</div>`;
 }
 
 let openMenu = null;
@@ -713,6 +735,11 @@ function scene(name) {
   if (name === "doc" || name === "doclink") openDoc("d1");
   if (name === "docsub") { openDoc("d1"); move(find("docs"), "sub"); }
   if (name === "terminal") open("terminal");
+  if (name.startsWith("termwide")) {
+    S.termWide = true; open("terminal");
+    if (name === "termwide-nosub") close(find("progress"));
+    if (name === "termwide-nomain") close(S.lastChat);
+  }
   if (name === "workspace") { abPress("workspace"); openFile("apps/web/src/panels.ts"); }
   if (name === "search") abPress("search");
   if (name === "folded") { S.side.open = false; }
@@ -722,7 +749,7 @@ function scene(name) {
 // サイドバーの開閉と中身は変えない。1024 px 未満では、出現場所の記憶とペインごとのタブを変えない
 function reset() {
   if (mode() === "wide") {
-    S.homes = {}; S.size = { ...SIZE }; S.max = null;
+    S.homes = {}; S.size = { ...SIZE }; S.termWide = false; S.max = null;
     const all = ["main", "sub", "term"].flatMap((id) => S.g[id].tabs);
     for (const id of ["main", "sub", "term"]) { const tabs = all.filter((t) => KINDS[S.panels[t].k].home === id); S.g[id] = { id, tabs, a: tabs.includes(S.g[id].a) ? S.g[id].a : tabs[0] ?? null }; }
   }
@@ -791,7 +818,7 @@ dock.addEventListener("dblclick", (e) => {
   const row = e.target.closest("[data-session], [data-item], [data-run], .row[data-doc]");
   if (row) { const { session, item, run, doc } = row.dataset; const pid = session ? find("chat", { sid: session }) : item ? find("request", { item }) : run ? find("run", { run }) : find("docs", { doc }); if (pid) { S.panels[pid].preview = false; render(); } }
 });
-dock.addEventListener("input", (e) => { if (e.target.tagName === "TEXTAREA") { const g = e.target.closest("[data-group]"); const pid = g ? g.querySelector("[role=tab][aria-selected=true]")?.dataset.tab : S.phone; if (pid && S.panels[pid].k === "request") { S.panels[pid].draft = e.target.value; save(); } if (g && pid && S.panels[pid].preview) { S.panels[pid].preview = false; save(); g.querySelector(".tab.preview")?.classList.remove("preview"); } } });
+dock.addEventListener("input", (e) => { if (e.target.tagName === "TEXTAREA") { const g = e.target.closest("[data-group]"); const pid = g ? g.querySelector("[role=tab][aria-selected=true]")?.dataset.tab : S.phone; if (pid) { S.panels[pid].draft = e.target.value; save(); } if (g && pid && S.panels[pid].preview) { S.panels[pid].preview = false; save(); g.querySelector(".tab.preview")?.classList.remove("preview"); } } });
 // 「⋯」の項目。pid はそのペインで選んでいるパネル
 function menuOp(op, pid) {
   openMenu = null;
@@ -834,34 +861,48 @@ document.addEventListener("keydown", (e) => {
 let dragging = null;
 dock.addEventListener("dragstart", (e) => { const el = e.target.closest("[data-drag]"); if (!el || mode() !== "wide") return; dragging = el.dataset.drag; e.dataTransfer.setData("text/plain", dragging); e.dataTransfer.effectAllowed = "move"; });
 dock.addEventListener("dragend", () => { dragging = null; clearDrop(); });
-// 落とす先のペイン。まだ出ていないペインは、接する側の端（25%）へ落とすと出る。出ているペインは、どこへ落としてもそのペインになり、分かれない
-function paneAt(e, el) {
+// 落とす先。pane は入るペイン、wide はターミナルペインの形（替えないときは持たない）、edge はペインが現れる側。
+// メインペインとサブペインの下の端（25%）は、いつもターミナルペインに入り、落とした側で形が決まる（#3409）。
+// ほかの端は、まだ出ていないペインの側だけが効く。それ以外は、どこへ落としてもそのペインになり、分かれない
+function dropAt(e, el) {
   const over = el.dataset.group;
   const r = el.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width; const y = (e.clientY - r.top) / r.height;
-  if (over !== "sub" && !shown("sub") && x > 0.75) return ["sub", "right"];
-  if (over !== "term" && !shown("term") && y > 0.75) return ["term", "bottom"];
-  if (over === "sub" && !shown("main") && x < 0.25) return ["main", "left"];
-  if (over === "term" && !shown("main") && y < 0.25) return ["main", "top"];
-  return [over, "all"];
+  if (over !== "term" && y > 0.75) return { pane: "term", wide: over === "sub" };
+  // 広げた形では、サブペインはメインペインの右に現れる。ターミナルペインの右には現れない
+  if (over !== "sub" && !shown("sub") && x > 0.75 && !(over === "term" && S.termWide)) return { pane: "sub", edge: "right" };
+  if (over === "sub" && !shown("main") && x < 0.25) return { pane: "main", edge: "left" };
+  if (over === "term" && !shown("main") && !(S.termWide && shown("sub")) && y < 0.25) return { pane: "main", edge: "top" };
+  return { pane: over };
 }
-function showDrop(el, [pane, edge]) {
-  clearDrop();
+// ターミナルペインは、落とした後の形と大きさをそのまま枠にする。ほかは、現れる側の半分か、ペインの全体
+function dropBox(el, { wide, edge }) {
   const r = el.getBoundingClientRect(); const d = dock.getBoundingClientRect();
   const box = { left: r.left - d.left, top: r.top - d.top, width: r.width, height: r.height };
+  if (wide !== undefined) {
+    box.height = (d.height * S.size.term) / 100; box.top = d.height - box.height;
+    if (wide) { const from = dock.querySelector("[data-sash=side]")?.getBoundingClientRect().right ?? d.left; box.left = from - d.left; box.width = d.right - from; }
+  }
   if (edge === "left" || edge === "right") { box.width /= 2; if (edge === "right") box.left += box.width; }
-  if (edge === "top" || edge === "bottom") { box.height /= 2; if (edge === "bottom") box.top += box.height; }
-  const o = document.createElement("div"); o.className = "drop"; o.dataset.pane = pane; o.textContent = PANES[pane];
-  Object.assign(o.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+  if (edge === "top") box.height /= 2;
+  return box;
+}
+function showDrop(el, to) {
+  clearDrop();
+  const o = document.createElement("div"); o.className = "drop"; o.dataset.pane = to.pane;
+  const name = document.createElement("span"); o.append(name);
+  name.textContent = PANES[to.pane] + (to.wide === undefined ? "" : to.wide ? "（右端まで）" : "（メインペインの下だけ）");
+  for (const [key, value] of Object.entries(dropBox(el, to))) o.style[key] = `${value}px`;
   dock.appendChild(o);
 }
 const clearDrop = () => dock.querySelectorAll(".drop").forEach((o) => o.remove());
 // サイドバーへは何も落とせない
 const dropTarget = (e) => { const el = e.target.closest("[data-group]"); return el && dragging && el.dataset.group !== "side" ? el : null; };
-dock.addEventListener("dragover", (e) => { const el = dropTarget(e); if (!el) { clearDrop(); return; } e.preventDefault(); showDrop(el, paneAt(e, el)); });
+dock.addEventListener("dragover", (e) => { const el = dropTarget(e); if (!el) { clearDrop(); return; } e.preventDefault(); showDrop(el, dropAt(e, el)); });
 dock.addEventListener("drop", (e) => {
   const el = dropTarget(e); if (!el) return; e.preventDefault();
-  const [pane] = paneAt(e, el); const what = dragging;
+  const { pane, wide } = dropAt(e, el); const what = dragging;
   clearDrop(); dragging = null;
+  if (wide !== undefined) S.termWide = wide;
   if (what.startsWith("panel:")) move(what.slice(6), pane);
   // 一覧の行を落とすと、そのペインに固定のタブで開く。場所を選んだ操作なので、動かしたときと同じく覚える
   if (what.startsWith("session:")) { const pid = open("chat", { sid: what.slice(8) }); S.panels[pid].preview = false; move(pid, pane); S.homes.chat = pane; }
@@ -878,16 +919,14 @@ function resize(id, delta) {
 dock.addEventListener("mousedown", (e) => { if (e.target.closest("[data-sash]")) e.preventDefault(); });
 dock.addEventListener("pointerdown", (e) => {
   const sash = e.target.closest("[data-sash]"); if (!sash) return;
-  const id = sash.dataset.sash; const box = sash.parentElement.getBoundingClientRect();
+  const id = sash.dataset.sash; const box = dock.getBoundingClientRect();
   const row = id !== "term"; const total = row ? box.width : box.height; let last = row ? e.clientX : e.clientY;
   sash.setPointerCapture(e.pointerId);
   const onMove = (ev) => {
     const now = row ? ev.clientX : ev.clientY;
     resize(id, ((now - last) / total) * 100); last = now;
-    const [before, after] = [sash.previousElementSibling, sash.nextElementSibling];
-    const { side, sub, term } = S.size;
-    if (id === "term") { before.style.flexGrow = 100 - term; after.style.flexGrow = term; }
-    else { const mid = 100 - side - sub; before.style.flexGrow = id === "side" ? side : mid; after.style.flexGrow = id === "side" && shown("main") ? mid : sub; }
+    const size = cellSizes();
+    dock.querySelectorAll("[data-cell]").forEach((el) => { el.style.flexGrow = size[el.dataset.cell]; });
   };
   const onUp = () => { sash.removeEventListener("pointermove", onMove); sash.removeEventListener("pointerup", onUp); save(); };
   sash.addEventListener("pointermove", onMove); sash.addEventListener("pointerup", onUp);

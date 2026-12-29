@@ -1,6 +1,6 @@
 # プラグインの試作の記録
 
-[プラグイン](plugins.md) の設計を決めるために、本物の Claude Code で試したことと結果である。まだ試していないことは、設計の [確かめていないこと](plugins.md#確かめていないこと) にある。
+[プラグイン](plugins.md) の設計を決めるために、本物の Claude Code で試したことと結果と、読んだ [公式の仕様](#公式の仕様) である。まだ試していないことは、設計の [確かめていないこと](plugins.md#確かめていないこと) にある。
 
 ## 形を決めるための試作
 
@@ -78,3 +78,26 @@
 | --- | --- |
 | 読める GitHub のログインがある | 取得できた。取得したものを、GitHub のログインの無い別のコンテナに `plugin-place` で置くと、Claude Code の会話で Skill を呼べた |
 | GitHub のログインが無い（空の `HOME` と、別のコンテナの両方） | 取得できず、入力を待たずに終了コード 1 で終わった。その PC でだけ使えない |
+
+## 公式の仕様
+
+2026-12-27 に、原文を読み直した。
+
+| 分かったこと | 出所 |
+| --- | --- |
+| プラグインは、Skill・コネクタ・コマンド・エージェントを束ねて 1 回で入れる。Skill とコネクタは単独でも足せる | [概要](https://claude.com/docs/extend/overview) |
+| 「プラグイン」の 1 ページにまとまっている。自分のものが先に並び、Skill とコネクタに絞れ、公開のものに `Verified` か `Community` が付く | [変更の記録](https://claude.com/changelog/plugins-page) |
+| プラグインを消しても、束ねたコネクタの接続は切れない。Skill もプラグインとして扱う | [ヘルプ](https://support.claude.com/en/articles/17740565-manage-plugins-skills-and-connectors-from-one-plugins-page) |
+| 「追加」から、Git のリポジトリのマーケットプレイスと、プラグインのファイルを足せる | [プラグイン](https://claude.com/docs/plugins/overview)・[Skill](https://claude.com/docs/skills/how-to) |
+| 一覧に無いコネクタは、URL で足す | [文書](https://claude.com/docs/connectors/custom/add-unlisted) |
+| 組織からの配り方は、`Not available`・`Available to install`・`Installed by default`・`Required` の 4 段階 | [管理](https://claude.com/docs/plugins/admin) |
+| `Verified` は、安全の監査や動きの保証ではない | [印](https://claude.com/docs/connectors/verification) |
+| claude.ai で入れたプラグインは、`CLAUDE_CODE_OAUTH_TOKEN`・`ANTHROPIC_AUTH_TOKEN`・`apiKeyHelper` で認証した端末の会話には届かない | [読み込み](https://code.claude.com/docs/en/plugins/loading#sign-in-requirements-for-terminal-sync) |
+| claude.ai のコネクタも、`claude setup-token` のトークンや API キーの会話には届かない。同じ相手の MCP サーバーは、優先の高い 1 つだけがつながる | [MCP](https://code.claude.com/docs/en/mcp) |
+| `--plugin-dir` に、プラグインを並べたフォルダを渡せる。対話の会話では、途中で足した・消したフォルダも読み込む | [作り方](https://code.claude.com/docs/en/plugins/create#load-a-folder-of-plugins) |
+| 名前が重なると、管理の設定・`--plugin-dir`・インストール済み・`skills/` の順に 1 つだけを読む | [読み込み](https://code.claude.com/docs/en/plugins/loading#name-conflicts) |
+| インストール・更新・有効と無効のコマンド | [コマンド](https://code.claude.com/docs/en/plugins/cli-reference) |
+| プラグインは利用者の権限で任意のコードを動かせる。フック・モニター・MCP サーバー・LSP サーバーはサンドボックスの外で動き、許可の決まりは AI の呼び出しにだけ掛かる | [安全](https://code.claude.com/docs/en/plugins/security) |
+| Skill の置き場と、プラグインの Skill が `<プラグイン>:<Skill>` の名前になること | [Skill](https://code.claude.com/docs/en/skills) |
+| MCP Registry はプレビューで、認証なしで読める。稼働の保証は無く、1 時間に 1 回ほど取得して保存する使い方を求める | [Registry](https://modelcontextprotocol.io/registry/registry-aggregators) |
+| `marketplace.json` は、第三者のプラグインを段階的に外す | [claude-plugins-official](https://github.com/anthropics/claude-plugins-official) |

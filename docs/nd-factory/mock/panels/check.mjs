@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const { chromium } = createRequire(new URL("../../../../apps/web/package.json", import.meta.url))("@playwright/test");
 const SHOTS = fileURLToPath(new URL("shots/", import.meta.url));
 const base = process.argv[2];
-const SCENES = ["initial", "panes", "request", "moved", "reset", "two", "inbox", "answered", "notice", "run", "settings", "docs", "doc", "doclink", "docsub", "terminal", "workspace", "search", "folded"];
+const SCENES = ["initial", "panes", "request", "moved", "reset", "two", "inbox", "answered", "notice", "run", "settings", "docs", "doc", "doclink", "docsub", "terminal", "termwide", "termwide-nosub", "termwide-nomain", "workspace", "search", "folded"];
 
 const browser = await chromium.launch();
 const page = await browser.newPage();
@@ -80,8 +80,8 @@ await dragTo(dragged("carte"), "sub", 0.95, 0.5);
 check("タブをサブペインの端へ落としても分かれず、サブペインのタブになる", (await groups()) === 3 && (await tabsIn("sub")).join().includes("carte"), JSON.stringify(await tabsIn("sub")));
 await dragTo(dragged("ai-plugins"), "main", 0.5, 0.95);
 check("メインペインの下端へ落とすと、出ていなかったターミナルペインが現れる", (await groups()) === 4 && (await tabsIn("term")).join().includes("ai-plugins"));
-await dragTo(dragged("ai-plugins"), "main", 0.5, 0.95);
-check("4 つとも出ていれば、端へ落としても分かれず、そのペインのタブになる", (await groups()) === 3 && (await tabsIn("main")).length === 2, JSON.stringify(await tabs()));
+await dragTo(dragged("ai-plugins"), "main", 0.5, 0.5);
+check("4 つとも出ていても、真ん中へ落とせば分かれず、そのペインのタブになる", (await groups()) === 3 && (await tabsIn("main")).length === 2, JSON.stringify(await tabs()));
 await dragTo(page.locator("[data-drag='session:s4']"), "sub", 0.5, 0.5);
 check("一覧のセッションをサブペインへ落とすと、そこに固定のタブで開く", (await tabsIn("sub")).join().includes("進捗の直し") && !(await dragged("進捗の直し").evaluate((el) => el.classList.contains("preview"))));
 
@@ -461,6 +461,78 @@ check("390 px で会話のリンクから開いても一覧へ行ける", await 
 await page.click("#back");
 await page.click("#back");
 check("390 px の「戻る」で会話へ戻る", await visible("[data-single=chat]"), await url());
+
+// 11. ターミナルペインの 2 つの形（#3409）。メインペインかサブペインの下の端へ落として選ぶ
+await page.setViewportSize({ width: 1280, height: 800 });
+const near = (a, b) => Math.abs(a - b) <= 8;
+const boxOf = (id) => pane(id).boundingBox();
+const isWide = async () => {
+  const [side, term, dockBox] = [await boxOf("side"), await boxOf("term"), await page.locator("#dock").boundingBox()];
+  return near(term.x, side.x + side.width) && near(term.x + term.width, dockBox.x + dockBox.width);
+};
+const isNarrow = async () => { const [main, term] = [await boxOf("main"), await boxOf("term")]; return near(term.x, main.x) && near(term.width, main.width); };
+// ドラッグの途中の枠を読んでから落とす
+const dragSlowly = async (from, id, x, y, shot) => {
+  const [start, box] = [await from.boundingBox(), await boxOf(id)];
+  await page.mouse.move(start.x + 20, start.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 8 });
+  const drop = page.locator(".drop");
+  const frame = { text: await drop.innerText(), box: await drop.boundingBox() };
+  if (shot) await page.screenshot({ path: `${SHOTS}${shot}.png` });
+  await page.mouse.up();
+  return frame;
+};
+const sameBox = (a, b) => ["x", "y", "width", "height"].every((key) => near(a[key], b[key]));
+
+await open("fresh&scene=panes");
+check("初めはメインペインの下だけの形", await isNarrow());
+await page.locator("textarea").first().fill("書きかけの文");
+const output = await pane("term").locator(".shell").innerText();
+let frame = await dragSlowly(inner("ターミナル"), "sub", 0.5, 0.9, "3409-drag-wide");
+check("ターミナルをサブペインの下の端へ落とすと、右端まで広がる", (await isWide()) && (await groups()) === 4);
+check("落とす前の枠は、右端までの形と名前を示す", frame.text === "ターミナルペイン（右端まで）" && sameBox(frame.box, await boxOf("term")), JSON.stringify([frame, await boxOf("term")]));
+check("形を替えても、会話の書きかけとターミナルの出力が残る", (await page.locator("textarea").first().inputValue()) === "書きかけの文" && (await pane("term").locator(".shell").innerText()) === output);
+const wideTerm = await boxOf("term");
+await page.locator("[data-sash=term]").focus();
+await page.keyboard.press("ArrowUp");
+const taller = await boxOf("term");
+check("広げた形でも、境目で高さを変えられる", taller.height > wideTerm.height);
+const subBefore = await widthOf("sub");
+await page.locator("[data-sash=sub]").focus();
+await page.keyboard.press("ArrowLeft");
+check("広げた形でも、メインペインとサブペインの境目を動かせる", (await widthOf("sub")) > subBefore);
+await page.goto(base);
+check("読み直しても、選んだ形と大きさに戻る", (await isWide()) && sameBox(taller, await boxOf("term")));
+await page.click(`[aria-label="ターミナル を閉じる"]`);
+await paneMenu("main", "terminal");
+check("ターミナルを閉じて開き直しても、選んだ形と大きさに戻る", (await isWide()) && sameBox(taller, await boxOf("term")));
+await pane("term").locator("[data-menu]").click();
+const items = await page.locator("[data-part=menu] button").allInnerTexts();
+check("「⋯」に、形を切り替える項目が無い", !items.some((text) => /右端|広げ|下だけ/.test(text)), items.join());
+await page.keyboard.press("Escape");
+frame = await dragSlowly(inner("ターミナル"), "main", 0.5, 0.9, "3409-drag-narrow");
+check("メインペインの下の端へ落とすと、メインペインの下だけに戻る", (await isNarrow()) && (await groups()) === 4);
+check("落とす前の枠は、メインペインの下だけの形と名前を示す", frame.text === "ターミナルペイン（メインペインの下だけ）" && near(frame.box.x, (await boxOf("term")).x) && near(frame.box.width, (await boxOf("term")).width), JSON.stringify(frame));
+await dragTo(inner("進捗"), "main", 0.5, 0.9);
+check("ほかのタブも、下の端へ落とすとターミナルペインに入る", (await tabsIn("term")).join() === "ターミナル,進捗");
+await open("fresh&scene=two");
+await dragTo(dragged("ai-plugins"), "sub", 0.5, 0.9);
+check("ターミナルペインが出ていなくても、サブペインの下の端へ落とすと右端まで広がった形で開く", (await isWide()) && (await tabsIn("term")).join().includes("ai-plugins"));
+await paneMenu("term", "reset");
+await paneMenu("main", "terminal");
+check("初めの配置に戻すと、次に開くターミナルはメインペインの下だけに出る", await isNarrow());
+for (const [scene, left] of [["termwide-nosub", "main"], ["termwide-nomain", "sub"]]) {
+  await open(`fresh&scene=${scene}`);
+  const [top, term] = [await boxOf(left), await boxOf("term")];
+  check(`広げた形で片方が空なら、残ったペインが上の段を埋める（${left}）`, (await groups()) === 3 && near(top.x, term.x) && near(top.width, term.width) && (await isWide()));
+}
+await page.setViewportSize({ width: 800, height: 1000 });
+await open("fresh&scene=termwide");
+check("800 px では、広げた形を選んだ後も 2 列", (await groups()) === 2 && (await page.locator("[data-group=one]").count()) === 1);
+await page.setViewportSize({ width: 390, height: 844 });
+await open("fresh&scene=termwide");
+check("390 px では、広げた形を選んだ後も 1 つずつ", (await visible("[data-single=terminal]")) && (await groups()) === 0);
 
 await browser.close();
 console.log(failed ? "NG" : "OK", failed, "errors", errors);

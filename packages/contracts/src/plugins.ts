@@ -32,6 +32,10 @@ export type PluginUnplacedReason = (typeof PLUGIN_UNPLACED_REASONS)[number];
 // 1 つを取得して PC の置き場に残すもの（Git の pack）の大きさの上限。中身の上限に、フォルダの一覧と圧縮の手間の分（1 MB）を足す
 export const PLUGIN_PACK_BYTES_MAX = PLUGIN_BYTES_MAX + 1024 * 1024;
 
+// marketplace.json の側だけに中身の一覧があるプラグインの、plugin.json にする文字列（「1 つを置くまで」の 3）。
+// 表の map は項目の順を保たないので、置いたものの印が変わらないよう、文字列のまま運ぶ。公式の一覧の最大は約 600 文字（2026-12-29）
+export const pluginManifest = z.string().min(1).max(4096);
+
 // 名前の形。小文字の英数字を 1 つの - でつなぐ。セッションのコンテナのフォルダの名前になるので、. で始まる名前・区切りの / ・大文字と小文字だけの違いを通さない
 export const pluginName = z.string().max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 

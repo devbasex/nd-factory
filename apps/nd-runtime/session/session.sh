@@ -1595,7 +1595,8 @@ plugin-fetch)
 # root で打つ。標準入力の pack（base64）から、コミット $4 のフォルダ $3 をプラグイン $2 として置く。$5 は置いたものの印、$6 は中身の大きさの上限（バイト）。
 # pack は中の利用者が取得したものなので信じない。Git の ID は中身から計算し直されるので、コミットからたどれたものは、選んだ SHA の中身である。
 # 決まりに合わない中身なら終了コード 3（取り直しても変わらない）。利用者の Git の設定は読まない。書きかけは . で始まるフォルダに置き、最後に名前を変える
-plugin-place)
+# plugin-place-listed は、フォルダに plugin.json が無ければ、$7（marketplace.json の側だけにある中身の一覧）を plugin.json にする
+plugin-place | plugin-place-listed)
   umask 022
   export HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   store=$(mktemp -d)
@@ -1605,7 +1606,7 @@ plugin-place)
   code=0
   python3 -I -c '
 import json, os, shutil, subprocess, sys, tempfile
-store, root, marks, name, path, sha, mark, limit = sys.argv[1:]
+store, root, marks, name, path, sha, mark, limit, listed = sys.argv[1:]
 
 def refuse(why):
     print(why, file=sys.stderr)
@@ -1657,6 +1658,9 @@ try:
             refuse("フォルダの外を指すリンクがある")
 
     manifest = os.path.join(stage, ".claude-plugin", "plugin.json")
+    if listed and not os.path.lexists(manifest):
+        os.makedirs(os.path.dirname(manifest), exist_ok=True)
+        write(manifest, listed.encode(), 0o444)
     if os.path.lexists(manifest):
         try:
             with open(manifest, encoding="utf-8") as text:
@@ -1682,7 +1686,7 @@ try:
     os.rename(stage, os.path.join(root, name))
 except BaseException:
     shutil.rmtree(stage, ignore_errors=True)
-    raise' "$store" "$plugins" "$plugin_marks" "$2" "$3" "$4" "$5" "$6" || code=$?
+    raise' "$store" "$plugins" "$plugin_marks" "$2" "$3" "$4" "$5" "$6" "${7-}" || code=$?
   [ "$code" = 0 ] || fail "$([ "$code" = 3 ] && echo 3 || echo 1)" "プラグイン $2 を置けません"
   ;;
 

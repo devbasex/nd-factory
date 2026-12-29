@@ -28,7 +28,7 @@ const REFUSED = 3;
 const UNKNOWN_STEP = 2;
 
 /** 置いたものの印。違えば、選んだものと違う中身である */
-export const pluginMark = ({ repository, path, commit_sha }: SessionPlugin): string => JSON.stringify([repository, path, commit_sha]);
+export const pluginMark = ({ repository, path, commit_sha, manifest }: SessionPlugin): string => JSON.stringify([repository, path, commit_sha, ...(manifest === undefined ? [] : [manifest])]);
 const copyOf = (plugin: SessionPlugin): string => `${createHash("sha256").update(pluginMark(plugin)).digest("hex")}.pack`;
 
 type Placed = AuditPlacedPlugins[number]["plugins"];
