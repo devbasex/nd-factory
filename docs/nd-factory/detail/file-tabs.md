@@ -20,4 +20,4 @@ covers:
 - **ファイルのタブは、覚える配置に書かない**（`kept-layout.ts` の `keepLayout`）。前の版の配置に残る `editor:<コンテナ>` と `editor` は、読むときにそのパネルだけを外す
 - **エディターを読むだけにするかは、会話の部品でなく、セッションの一覧の今の会話の状態から引く**（`session-list.ts` の `currentConversation`）。会話が隠れている間も、会話のタブを閉じた後も、[AI の作業中は読むだけにすること](session-editor.md#ai-が編集しているファイル)が届く
 
-タブの動きは `e2e/editor-panel.spec.ts`、置き場は `test/editor-open-files.test.tsx` が確かめる。
+会話から開いて直し、閉じるまでの流れと、ペインと幅を移っても書きかけと接続が残ることは `e2e/editor-panel.spec.ts` が確かめる。置き場は `test/editor-open-files.test.tsx`、保存・AI の変更とのぶつかり・閉じるときの確認の表示は `test/editor-edit.test.tsx`、判断資料と差分のファイルの名前から開く場所は `test/editor-open.test.tsx` が確かめる。

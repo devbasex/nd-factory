@@ -3,6 +3,7 @@ import { act } from "react";
 import { useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createI18n } from "../src/i18n/context.ts";
+import { FileSearchContext } from "../src/screens/frame/file-search.ts";
 import { type Candidate, candidatesOf, findCandidates, MAX_PER_KIND } from "../src/screens/frame/search-candidates.ts";
 import { SearchCommand } from "../src/screens/frame/search-command.tsx";
 import { NewSessionWriterContext } from "../src/screens/local/new-session-dialog.tsx";
@@ -265,6 +266,20 @@ describe("開いた面", () => {
       expect(input()).toBeNull();
       unmountAll();
     }
+  });
+  it("ファイルの名前で開くを選ぶと、サイドバーの検索の名前の欄を開くよう頼む。サイドバーを出さない幅（null）では出さない", () => {
+    expect([true, false, null].map((sideOpen) => ids(all({ sideOpen }), "action:open-file").length)).toEqual([1, 1, 0]);
+    const open = vi.fn();
+    const { host } = render(
+      <NewSessionWriterContext value={null}>
+        <FileSearchContext value={{ open, take: () => false }}>
+          <SearchCommand feed={FEED} teamId={null} owned={[]} onTeamList={vi.fn()} side={{ open: false, kind: "session", toggle: vi.fn(), show: vi.fn() }} />
+        </FileSearchContext>
+      </NewSessionWriterContext>,
+    );
+    click(host.querySelector('[data-nav="search"]'));
+    click(host.querySelector('[data-candidate="action:open-file"]'));
+    expect(open).toHaveBeenCalledOnce();
   });
   it("初めの配置に戻すは、パネルの配置を描いている幅だけに出す", () => {
     const of = (layout: boolean) => all({ layout }).filter((row) => row.id === "action:reset-layout").map((row) => [row.label, toOf(row.id, all({ layout }))]);

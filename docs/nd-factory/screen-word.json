@@ -18,7 +18,7 @@
       ]
     },
     ".ndf/mvv.json": {
-      "lines": 9,
+      "lines": 10,
       "reasons": [
         "pending"
       ]
@@ -292,12 +292,6 @@
         "physical"
       ]
     },
-    "apps/web/e2e/editor-panel.spec.ts": {
-      "lines": 2,
-      "reasons": [
-        "physical"
-      ]
-    },
     "apps/web/e2e/frame.spec.ts": {
       "lines": 2,
       "reasons": [
@@ -387,12 +381,6 @@
       "lines": 5,
       "reasons": [
         "physical"
-      ]
-    },
-    "apps/web/e2e/verify-browser.spec.ts": {
-      "lines": 1,
-      "reasons": [
-        "other_product"
       ]
     },
     "apps/web/e2e/verify/origins.ts": {

@@ -41,6 +41,31 @@
   align-items: center;
   gap: var(--space-2);
 }
+/* 見出しと、その右に置くボタン */
+.nd-plugin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+/* 追加のページの 1 行。狭ければ、ボタンを文の下へ折り返す */
+.nd-plugin-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-plugin-offer > :first-child {
+  flex: 1 1 18rem;
+  min-inline-size: 0;
+}
+.nd-plugin-repository {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
 .nd-plugin-more {
   display: grid;
   gap: var(--space-2);

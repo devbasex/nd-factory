@@ -1,26 +1,16 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { code, LIST, menuItem, open, openList, openMenu, panel, stateText, tree, typeAtEnd } from "./support/editor-session.ts";
+import { code, LIST, open, openList, panel, stateText, tree, typeAtEnd } from "./support/editor-session.ts";
 
 // ファイルの名前の変更（#2760。docs/nd-factory/editor-tabs.md の「名前の変更」）。
-// 3 つの入口・ツリーとタブの名前が替わること・書きかけと元に戻す履歴とカーソルが残ること・ポインターの無い端末の幅の行の「⋯」を見る。
-// 断る名前・送る順・接続が切れたときは test/editor-open-files.test.tsx と test/editor-rename.test.tsx が見る
+// ツリーとタブの名前が替わり、書きかけ・元に戻す履歴・カーソル・送った位置・フォーカスが残ることと、行の「⋯」の見え方（ポインターを載せたとき・ポインターの無い端末の幅）を見る。
+// 入口ごとのダイアログ・断る名前・送る順・接続が切れたときは test/editor-open-files.test.tsx と test/editor-rename.test.tsx が見る
 
 const PATH = "src/invoice/list.ts";
 const dialog = (page: Page) => page.getByRole("dialog", { name: "名前の変更" });
 const field = (page: Page) => dialog(page).getByRole("textbox", { name: "新しい名前" });
 const node = (page: Page, path: string) => tree(page).locator(`[data-file="${path}"]`);
 const rowMenu = (page: Page, path: string, name: string) => node(page, path).getByRole("button", { name: `${name} の操作` });
-const picked = (page: Page) => field(page).evaluate((input) => (input instanceof HTMLInputElement ? [input.value, input.value.slice(input.selectionStart!, input.selectionEnd!)] : []));
-const renames = (files: Awaited<ReturnType<typeof open>>["files"]) => files.requests.filter((request) => request.op === "rename");
-
-/** ダイアログに、今の名前が入り、拡張子の前までを選んでいる。閉じる */
-async function expectDialog(page: Page, name: string, stem: string): Promise<void> {
-  await expect(field(page)).toBeFocused();
-  expect(await picked(page)).toEqual([name, stem]);
-  await page.keyboard.press("Escape");
-  await expect(dialog(page)).toHaveCount(0);
-}
 
 async function openTree(page: Page): Promise<void> {
   await page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name: "リポジトリ", exact: true }).click();
@@ -29,45 +19,7 @@ async function openTree(page: Page): Promise<void> {
   await expect(node(page, PATH)).toBeVisible();
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-});
-
-test("メニュー・エディターの F2・ツリーの F2・行の「⋯」から同じダイアログが開き、行の「⋯」のパスのコピーは作業場所からの場所を写す", async ({ page }) => {
-  const { files } = await open(page);
-  await openTree(page);
-  await openList(page);
-  await openMenu(page, "ファイル");
-  await menuItem(page, "名前の変更").click();
-  await expectDialog(page, "list.ts", "list");
-  await code(page).click();
-  await page.keyboard.press("F2");
-  await expectDialog(page, "list.ts", "list");
-  await expect(code(page)).toBeFocused();
-
-  // 「⋯」は、ポインターを載せるまで見えない
-  await expect(rowMenu(page, "src/env.ts", "env.ts")).toBeHidden();
-  await node(page, "src/env.ts").hover();
-  await rowMenu(page, "src/env.ts", "env.ts").click();
-  await node(page, "src/env.ts").getByRole("button", { name: "パスのコピー" }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("src/env.ts");
-  const { violations } = await new AxeBuilder({ page }).include("#side").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
-  expect(violations.map(({ id }) => id)).toEqual([]);
-  await node(page, "src/env.ts").getByRole("button", { name: "名前の変更" }).click();
-  await expectDialog(page, "env.ts", "env");
-  // 「⋯」を押しても、そのファイルは開かない
-  expect(files.requests.some((request) => request.op === "read" && request.path === "src/env.ts")).toBe(false);
-
-  // 矢印キーで選んだ行の F2
-  await node(page, "src/env.ts").focus();
-  await page.keyboard.press("ArrowUp");
-  await expect(node(page, PATH)).toBeFocused();
-  await page.keyboard.press("F2");
-  await expectDialog(page, "list.ts", "list");
-  expect(renames(files)).toEqual([]);
-});
-
-test("名前を変えると、ツリーの行とタブの名前と色分けが替わり、書きかけ・元に戻す履歴・カーソル・読んでいた位置が残る", async ({ page }) => {
+test("ツリーの行の「⋯」はポインターを載せると出て、名前を変えると、ツリーの行とタブの名前と色分けが替わり、書きかけ・元に戻す履歴・カーソル・読んでいた位置が残る", async ({ page }) => {
   const { files } = await open(page);
   await openTree(page);
   await openList(page);
@@ -85,10 +37,16 @@ test("名前を変えると、ツリーの行とタブの名前と色分けが�
   const coloured = panel(page).locator('[data-part="editor-code"] .cm-line span[class]');
   await expect(coloured.first()).toBeAttached();
 
+  const button = rowMenu(page, PATH, "list.ts");
+  await expect(button).toBeHidden();
+  await node(page, PATH).hover();
+  await button.click();
+  const { violations } = await new AxeBuilder({ page }).include("#side").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(violations.map(({ id }) => id)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await code(page).focus();
   await page.keyboard.press("F2");
-  await page.keyboard.type("sorted");
-  await page.keyboard.press("End");
-  for (let i = 0; i < 3; i += 1) await page.keyboard.press("Backspace");
+  await field(page).fill("sorted");
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toHaveCount(0);
 
@@ -112,22 +70,6 @@ test("名前を変えると、ツリーの行とタブの名前と色分けが�
   await expect(stateText(page)).toHaveText("保存済み");
   expect(files.files.get("src/invoice/sorted")).toBe(`${LIST} // 書きかけ`);
   await expect(page.locator('[data-part="editor-conflict"]')).toHaveCount(0);
-});
-
-test("ツリーから名前を変えると、フォーカスは新しい行に移る。同じ名前があれば閉じずに理由を出す", async ({ page }) => {
-  const { files } = await open(page);
-  await openTree(page);
-  await node(page, PATH).focus();
-  await page.keyboard.press("F2");
-  files.files.set("src/invoice/new.ts", "x");
-  await field(page).fill("new.ts");
-  await page.keyboard.press("Enter");
-  await expect(dialog(page)).toContainText("同じ名前のファイルかフォルダーがあります");
-  await field(page).fill("other.ts");
-  await dialog(page).getByRole("button", { name: "変更する" }).click();
-  await expect(dialog(page)).toHaveCount(0);
-  await expect(node(page, "src/invoice/other.ts")).toBeFocused();
-  expect(renames(files)).toHaveLength(2);
 });
 
 test.describe("ポインターの無い 390 px の端末", () => {

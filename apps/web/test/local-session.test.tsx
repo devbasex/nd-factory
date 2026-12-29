@@ -2352,6 +2352,21 @@ describe("LocalSession の現状固定（#2848）", () => {
     expect(text(panel as HTMLElement)).toContain(createI18n("ja", "UTC", () => 0).t("screens.mission.blocked.working"));
   });
 
+  it("手元の Chrome への接続は、フィーチャートグル local_browser が On のときだけ読む", async () => {
+    const connections = (world: World) => world.calls.filter(({ name }) => /^(browser_connections|local_browsers)\./.test(name));
+    const replies = { "session_queues.list": none, "github_requests.list": none, "session_messages.list": none, "session_setting_plans.list": none, "browser_connections.list": none, "local_browsers.list": none };
+    const on = await show({ flags: ["local_browser"], world: { replies } });
+    vi.useRealTimers();
+    // カードと帯は、On のときだけ読み込む
+    await vi.waitFor(() => expect(connections(on.world)).not.toEqual([]), { timeout: 20_000 });
+    unmountAll();
+    vi.useFakeTimers();
+    const off = await show({ world: { replies } });
+    await advance(15_000);
+    expect(connections(off.world)).toEqual([]);
+    expect(off.host.querySelector('[data-part="browser-card"], [data-part="browser-bar"]')).toBeNull();
+  });
+
   it("受け入れテストの詳細は、フィーチャートグルが Off の間は出さない", async () => {
     const { host } = await show({ at: `${PATH}?panel=test&repo=acme-app&id=1` });
     expect(host.querySelector('[data-panel="test"]')).toBeNull();

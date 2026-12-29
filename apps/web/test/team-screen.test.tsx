@@ -2,6 +2,7 @@ import installationsDoc from "@nd-factory/contracts/generated/dummy/github_insta
 import invitationsDoc from "@nd-factory/contracts/generated/dummy/invitations.list.json";
 import projectsDoc from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import transfersDoc from "@nd-factory/contracts/generated/dummy/project_transfers.list.json";
+import secretsDoc from "@nd-factory/contracts/generated/dummy/secrets.list.json";
 import seatsDeleteDoc from "@nd-factory/contracts/generated/dummy/seats.delete.json";
 import seatsDoc from "@nd-factory/contracts/generated/dummy/seats.list.json";
 import seatsUpdateDoc from "@nd-factory/contracts/generated/dummy/seats.update.json";
@@ -306,6 +307,72 @@ describe("チーム（R9）", () => {
     expect(section(host, "name").querySelector("input")?.value).toBe(TEAM["name"]);
     expect(section(host, "seats").querySelectorAll("[data-seat]")).toHaveLength(SEATS.length);
     expect(section(host, "invitations").querySelectorAll("[data-invitation]")).toHaveLength(INVITATIONS.length);
+  });
+
+  // 現状固定（#3369）。TeamBody を分ける前の出力を期待値にした
+  describe("項目の並びと今の値", () => {
+    // 項目ごとの、状態の印と今の値
+    const itemsOf = (host: HTMLElement) =>
+      Object.fromEntries([...host.querySelectorAll<HTMLElement>("[data-item]")].map((row) => [row.getAttribute("data-item"), `${row.querySelector(".nd-settings-mark")!.textContent} ${row.querySelector(".nd-settings-name small")?.textContent ?? "-"}`]));
+    const none = () => list([]);
+    const failed = () => ({ ok: false, status: 503, reason: "unavailable" });
+    const SECRETS = normalItems(secretsDoc);
+    const asMember = { name: "✓ acme", members: "✓ 3 人", github: "✓ acme", projects: "✓ 1 件", secrets: `✓ ${SECRETS.length} 件登録済み`, audit: " 自分の操作だけを表示します" };
+    const asOwner = { ...asMember, members: "✓ 3 人 ・ 招待中 1 人", projects: "✓ 1 件 ・ 受け入れ待ち 2 件", audit: " 承認・招待・設定の変更の記録", delete: " チームとメンバーの登録を消します" };
+
+    it.each([
+      ["持ち主", "owner", {}, asOwner],
+      ["メンバー", "member", {}, asMember],
+      ["役割が分からない人", "unknown", {}, asMember],
+      [
+        "何も無いチームの持ち主",
+        "owner",
+        { "invitations.list": none, "projects.list": none, "project_transfers.list": none, "github_installations.list": none, "secrets.list": none },
+        { ...asOwner, members: "✓ 3 人", github: "○ プロジェクトの作成に必要です", projects: "○ 0 件", secrets: "○ API キーや接続情報を登録できます" },
+      ],
+      [
+        "並べて読む一覧を読めなかった持ち主",
+        "owner",
+        { "invitations.list": failed, "projects.list": failed, "project_transfers.list": failed, "github_installations.list": failed, "secrets.list": failed },
+        { ...asOwner, members: "✓ 3 人", github: " -", projects: " -", secrets: " -" },
+      ],
+    ] as const)("%s", async (_name, role, over, expected) => {
+      const { host } = screen(handlerOf({ "secrets.list": () => list(SECRETS), ...over }), { role });
+      await rowsReady(host);
+      await until(() => expect(itemsOf(host)).toEqual(expected));
+      expect(Object.keys(itemsOf(host))).toEqual(Object.keys(expected));
+    });
+
+    it("1 人だけのチームは、招待の節の代わりに、招待できないことを出す", async () => {
+      const { host } = screen(handlerOf({ "teams.get": () => ({ ok: true, item: { ...TEAM, solo: true } }) }));
+      await rowsReady(host);
+      expect(section(host, "invitations")).toBeNull();
+      expect(host.querySelector('[data-item="members"]')!.textContent).toContain("このチームは 1 人だけのチームです");
+      expect(section(host, "github").textContent).toContain("「ndf-home」に戻って");
+    });
+  });
+
+  it("チームを読めなければ項目を出さず、「もう一度」で GitHub との接続のほかの組をどれも読み直す", async () => {
+    let failing = true;
+    const { host, named } = screen(handlerOf({ "teams.get": () => (failing ? { ok: false, status: 503, reason: "unavailable" } : { ok: true, item: TEAM }) }));
+    await until(() => expect(buttonNamed(host, "もう一度")).toBeDefined());
+    expect([host.querySelector('[data-state="rows"]'), host.querySelectorAll("[data-item]").length, host.querySelector('[data-part="team-select"]') !== null]).toEqual([null, 0, true]);
+    const counts = () => [...READS, "github_installations.list"].map((name) => named(name).length);
+    const before = counts();
+    failing = false;
+    click(buttonNamed(host, "もう一度"));
+    await rowsReady(host);
+    expect(counts().map((count, n) => count - before[n]!)).toEqual([1, 1, 1, 1, 1, 0]);
+  });
+
+  it.each([
+    ["見つからなければ", true, { "teams.get": () => ({ ok: false, status: 404, reason: "not_found" }) }, "notFound"],
+    ["つながらなければ", false, {}, "offlineNotCached"],
+  ] as const)("%s、項目を出さずにその状態を出す", async (_name, online, over, state) => {
+    net.online = online;
+    const { host } = screen(handlerOf(over));
+    await until(() => expect(host.querySelector(`.nd-empty[data-state="${state}"]`)).not.toBeNull());
+    expect([host.querySelectorAll("[data-item]").length, host.querySelector('[data-part="team-select"]') !== null]).toEqual([0, true]);
   });
 
   it("持ち主が見ると、呼び名の無い席と、席を外す確認の文にアカウントの表示を出す", async () => {
@@ -787,6 +854,16 @@ describe("チームを消す（#131）", () => {
     expect(section(host)!.querySelector('[data-part="delete-blocked"]')!.textContent).toContain(names);
     expect(buttonNamed(section(host)!, "チームを消す")!.disabled).toBe(true);
     expect(named("teams.delete")).toEqual([]);
+  });
+
+  // 文の出典は、データの保持の設計（#3332）の「1 年を前提にした決まりの扱い」
+  it.each([
+    { locale: "ja", kept: "監査ログはすぐには消えず、保存期間が過ぎると消えます。" },
+    { locale: "en", kept: "The audit log is not deleted right away. It is deleted after its retention period ends." },
+  ] as const)("監査ログは保存期間が過ぎると消えると出す（$locale）", async ({ locale, kept }) => {
+    const { host } = screen(handlerOf(noProjects), { locale });
+    await until(() => expect(section(host)).not.toBeNull());
+    expect([...section(host)!.querySelectorAll("p")].map((p) => p.textContent)).toContain(kept);
   });
 
   it("消すもの（メンバー・招待・GitHub との接続）の一覧を出し、確認のダイアログにも同じ一覧を出す。確認の後に読んだ版で teams.delete を送り、アカウントの設定へ移る", async () => {

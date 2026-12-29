@@ -654,7 +654,10 @@ describe("HTTP の経路", () => {
     expect(JSON.stringify([audits(), lines])).not.toContain("ACME_TOKEN");
 
     // チームの持ち主は、その人へ渡したことのある名前を読める。本人の置き場のものは残らない
-    for (const row of e.table.rows("local").filter((r) => String(r["sk"]).startsWith("GIVEN#"))) w.table.seed("local", row);
+    const givenRows = e.table.rows("local").filter((r) => String(r["sk"]).startsWith("GIVEN#"));
+    // 名前の期限は、操作の記録（90 日）と別の 1 年
+    expect(givenRows.map((r) => Number(r["expire_at"]) - Math.floor(Date.parse(String(r["given_at"])) / 1000))).toEqual([365 * 86_400]);
+    for (const row of givenRows) w.table.seed("local", row);
     const given = { team_id: TEAM, user_id: OWNER };
     expect((await w.read(ME, "given_secrets.list", given)).items).toMatchObject([{ secret_id: secret, name: "ACME_TOKEN" }]);
     expect(await w.read(HIM, "given_secrets.list", given)).toMatchObject({ ok: false, status: 403 });

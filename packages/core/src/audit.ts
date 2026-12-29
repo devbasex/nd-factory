@@ -98,7 +98,7 @@ export class AuditUnavailableError extends Error {
 }
 
 // 記録を残す日数の既定（設置の設定のファイルで長くできる。設定の形が置かれるまで既定だけを持つ）
-export const AUDIT_RETENTION_DAYS = 365;
+export const AUDIT_RETENTION_DAYS = 90;
 
 const SECONDS_PER_DAY = 86_400;
 

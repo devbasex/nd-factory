@@ -74,6 +74,124 @@ function claimsOf(token: string): { sub: string; origin_jti: string; auth_time: 
   return { sub, origin_jti, auth_time };
 }
 
+// 交換の結果と、その access token のセッションの指紋と、サインインした時刻
+async function readExchange({ value }: Stored) {
+  const user = JSON.parse(value) as Exchange;
+  const claims = claimsOf(user.access_token);
+  return { user, fingerprint: await sessionFingerprint(claims.sub, claims.origin_jti), authTime: claims.auth_time };
+}
+
+type RowLog = LoginDeps["log"];
+
+// 読んだ行を消す。別のタブが行を書き直していれば、その新しい行は消さない
+async function deleteStale(db: DeviceDb, iv: Uint8Array): Promise<boolean> {
+  const tx = db.transaction("login", "readwrite");
+  const current = await tx.store.get("login");
+  const same = sameRow(current, iv);
+  if (same) await tx.store.delete("login");
+  await tx.done;
+  return same;
+}
+
+// 形の版が今の行だけを返す
+async function currentRow(db: DeviceDb, log: RowLog) {
+  const row = await db.get("login", "login");
+  if (row === undefined || row.form_version === LOGIN_FORM_VERSION) return row;
+  if (await deleteStale(db, row.iv)) log.info("前の形のログインのキャッシュを消した");
+  return undefined;
+}
+
+// 行を復号する。読めないか持ち主の ID と合わなければ行を消す
+async function readRow(db: DeviceDb, log: RowLog) {
+  const row = await currentRow(db, log);
+  const keys = await readOwner(db);
+  if (row === undefined || keys === null) return null;
+  const body = await unseal<LoginBody>(keys.key, row).catch(() => null);
+  if (body === null || (await tagOf(keys.tagKey, body.userId)) !== row.userTag) {
+    if (await deleteStale(db, row.iv)) log.warn("ログインのキャッシュを読めないため消した");
+    return null;
+  }
+  return { row, keys, body };
+}
+
+async function loginRow(keys: KeyRow, userTag: string, fingerprintTag: string, body: LoginBody) {
+  return { id: "login" as const, userTag, fingerprintTag, form_version: LOGIN_FORM_VERSION, ...(await seal(keys.key, body)) };
+}
+
+// 前の持ち主の件を隔離してから、データベースを作り直す
+async function openFor(openDb: LoginDeps["openDb"], userId: string): Promise<{ db: DeviceDb; keys: KeyRow }> {
+  let db = await openDb();
+  try {
+    let keys = await readOwner(db);
+    if (keys !== null && (await tagOf(keys.tagKey, userId)) !== keys.ownerTag) {
+      await quarantinePending(db, { drop: new Set() });
+      db.close();
+      if ((await deleteDeviceDb({ onBlocked: () => {} })) === "failed") throw new Error("端末のデータベースを消せない");
+      db = await openDb();
+      keys = null;
+    }
+    return { db, keys: keys ?? (await createOwner(db, userId)) };
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+// サインインの交換の結果を、userId の行として書く
+async function writeSignin(openDb: LoginDeps["openDb"], userId: string, exchange: Stored): Promise<void> {
+  const { user, fingerprint, authTime } = await readExchange(exchange);
+  const { db, keys } = await openFor(openDb, userId);
+  try {
+    await restoreQuarantined(db, userId);
+    const body: LoginBody = {
+      refresh_token: user.refresh_token,
+      userId,
+      profile: { sub: user.profile.sub },
+      scope: user.scope,
+      token_type: user.token_type,
+      storeKey: exchange.key,
+      fingerprint,
+      // 確定が遅れても、Cognito の側の期限より後ろへ延びないようにする
+      refreshExpiresAt: authTime * 1000 + REFRESH_TTL_MS,
+    };
+    await db.put("login", await loginRow(keys, keys.ownerTag, await tagOf(keys.tagKey, fingerprint), body));
+  } finally {
+    db.close();
+  }
+}
+
+// 取り直しの結果で行を書き換える。別のセッションの結果か、読んだ後に行が変わったか、サインアウトの途中なら書かない
+async function rewriteRow(db: DeviceDb, { flagged, log }: Pick<LoginDeps, "flagged" | "log">, { user, fingerprint }: Awaited<ReturnType<typeof readExchange>>, fingerprintTag: string): Promise<boolean> {
+  const found = await readRow(db, log);
+  if (found === null) return false;
+  const { row, keys, body } = found;
+  const tag = await tagOf(keys.tagKey, fingerprint);
+  if (tag !== fingerprintTag || row.fingerprintTag !== fingerprintTag || row.userTag !== keys.ownerTag) return false;
+  // 利用者と期限は確定のときの値を保つ
+  const next = await loginRow(keys, row.userTag, row.fingerprintTag, {
+    ...body,
+    refresh_token: user.refresh_token,
+    scope: user.scope,
+    token_type: user.token_type,
+    fingerprint,
+  });
+  const tx = db.transaction("login", "readwrite");
+  const current = await tx.store.get("login");
+  const unchanged = sameRow(current, row.iv) && !flagged();
+  if (unchanged) await tx.store.put(next);
+  await tx.done;
+  return unchanged;
+}
+
+// 指紋のタグが同じ行だけを消す
+async function deleteTagged(db: DeviceDb, fingerprintTag: string): Promise<boolean> {
+  const tx = db.transaction("login", "readwrite");
+  const same = (await tx.store.get("login"))?.fingerprintTag === fingerprintTag;
+  if (same) await tx.store.delete("login");
+  await tx.done;
+  return same;
+}
+
 export function createLoginStore({ openDb, flagged, log }: LoginDeps): LoginStore {
   // 確定の前の交換の結果と、確定した値は別に持つ。前者は通常の読み出しに出さない
   let pending: Stored | null = null;
@@ -86,60 +204,8 @@ export function createLoginStore({ openDb, flagged, log }: LoginDeps): LoginStor
   onForgetDeviceMemory(forget);
 
   const withDb = <T>(fn: (db: DeviceDb) => Promise<T>): Promise<T> => withDeviceDb(openDb, fn);
-
-  // 読んだ行を消す。別のタブが行を書き直していれば、その新しい行は消さない
-  async function deleteStale(db: DeviceDb, iv: Uint8Array): Promise<boolean> {
-    const tx = db.transaction("login", "readwrite");
-    const current = await tx.store.get("login");
-    const same = sameRow(current, iv);
-    if (same) await tx.store.delete("login");
-    await tx.done;
-    return same;
-  }
-
-  // 形の版が今の行だけを返す
-  async function currentRow(db: DeviceDb) {
-    const row = await db.get("login", "login");
-    if (row === undefined || row.form_version === LOGIN_FORM_VERSION) return row;
-    if (await deleteStale(db, row.iv)) log.info("前の形のログインのキャッシュを消した");
-    return undefined;
-  }
-
-  // 行を復号する。読めないか持ち主の ID と合わなければ行を消す
-  async function readRow(db: DeviceDb) {
-    const row = await currentRow(db);
-    const keys = await readOwner(db);
-    if (row === undefined || keys === null) return null;
-    const body = await unseal<LoginBody>(keys.key, row).catch(() => null);
-    if (body === null || (await tagOf(keys.tagKey, body.userId)) !== row.userTag) {
-      if (await deleteStale(db, row.iv)) log.warn("ログインのキャッシュを読めないため消した");
-      return null;
-    }
-    return { row, keys, body };
-  }
-
-  async function loginRow(keys: KeyRow, userTag: string, fingerprintTag: string, body: LoginBody) {
-    return { id: "login" as const, userTag, fingerprintTag, form_version: LOGIN_FORM_VERSION, ...(await seal(keys.key, body)) };
-  }
-
-  // 前の持ち主の件を隔離してから、データベースを作り直す
-  async function openFor(userId: string): Promise<{ db: DeviceDb; keys: KeyRow }> {
-    let db = await openDb();
-    try {
-      let keys = await readOwner(db);
-      if (keys !== null && (await tagOf(keys.tagKey, userId)) !== keys.ownerTag) {
-        await quarantinePending(db, { drop: new Set() });
-        db.close();
-        if ((await deleteDeviceDb({ onBlocked: () => {} })) === "failed") throw new Error("端末のデータベースを消せない");
-        db = await openDb();
-        keys = null;
-      }
-      return { db, keys: keys ?? (await createOwner(db, userId)) };
-    } catch (error) {
-      db.close();
-      throw error;
-    }
-  }
+  // 端末の行を読み、読めた行から pick で値を作る
+  const withRow = <T>(pick: (found: Awaited<ReturnType<typeof readRow>>, db: DeviceDb) => T | Promise<T>): Promise<T> => withDb(async (db) => pick(await readRow(db, log), db));
 
   return {
     async set(key, value) {
@@ -148,8 +214,7 @@ export function createLoginStore({ openDb, flagged, log }: LoginDeps): LoginStor
 
     async get(key) {
       if (confirmed !== null) return confirmed.key === key ? confirmed.value : null;
-      return withDb(async (db) => {
-        const found = await readRow(db);
+      return withRow((found) => {
         if (found === null || found.body.storeKey !== key) return null;
         const { refresh_token, token_type, scope, profile } = found.body;
         return JSON.stringify({ refresh_token, token_type, scope, profile });
@@ -165,36 +230,13 @@ export function createLoginStore({ openDb, flagged, log }: LoginDeps): LoginStor
 
     async getAllKeys() {
       if (confirmed !== null) return [confirmed.key];
-      return withDb(async (db) => {
-        const found = await readRow(db);
-        return found === null ? [] : [found.body.storeKey];
-      });
+      return withRow((found) => (found === null ? [] : [found.body.storeKey]));
     },
 
     async confirmSignin(userId) {
       const exchange = pending;
       if (exchange === null) throw new Error("確定する交換の結果が無い");
-      const user = JSON.parse(exchange.value) as Exchange;
-      const claims = claimsOf(user.access_token);
-      const fingerprint = await sessionFingerprint(claims.sub, claims.origin_jti);
-      const { db, keys } = await openFor(userId);
-      try {
-        await restoreQuarantined(db, userId);
-        const body: LoginBody = {
-          refresh_token: user.refresh_token,
-          userId,
-          profile: { sub: user.profile.sub },
-          scope: user.scope,
-          token_type: user.token_type,
-          storeKey: exchange.key,
-          fingerprint,
-          // 確定が遅れても、Cognito の側の期限より後ろへ延びないようにする
-          refreshExpiresAt: claims.auth_time * 1000 + REFRESH_TTL_MS,
-        };
-        await db.put("login", await loginRow(keys, keys.ownerTag, await tagOf(keys.tagKey, fingerprint), body));
-      } finally {
-        db.close();
-      }
+      await writeSignin(openDb, userId, exchange);
       confirmed = exchange;
       pending = null;
       log.info("サインインを確定した");
@@ -204,37 +246,14 @@ export function createLoginStore({ openDb, flagged, log }: LoginDeps): LoginStor
       pending = null;
     },
 
-    readFingerprintTag: () => withDb(async (db) => (await currentRow(db))?.fingerprintTag ?? null),
+    readFingerprintTag: () => withDb(async (db) => (await currentRow(db, log))?.fingerprintTag ?? null),
 
     async writeRefreshed(fingerprintTag) {
       const exchange = pending;
       pending = null;
       if (exchange === null) return "discarded";
-      const user = JSON.parse(exchange.value) as Exchange;
-      const claims = claimsOf(user.access_token);
-      const fingerprint = await sessionFingerprint(claims.sub, claims.origin_jti);
-      const written = await withDb(async (db) => {
-        const found = await readRow(db);
-        if (found === null) return false;
-        const { row, keys, body } = found;
-        const tag = await tagOf(keys.tagKey, fingerprint);
-        if (tag !== fingerprintTag || row.fingerprintTag !== fingerprintTag || row.userTag !== keys.ownerTag) return false;
-        // 利用者と期限は確定のときの値を保つ
-        const next = await loginRow(keys, row.userTag, row.fingerprintTag, {
-          ...body,
-          refresh_token: user.refresh_token,
-          scope: user.scope,
-          token_type: user.token_type,
-          fingerprint,
-        });
-        const tx = db.transaction("login", "readwrite");
-        const current = await tx.store.get("login");
-        const unchanged = sameRow(current, row.iv) && !flagged();
-        if (unchanged) await tx.store.put(next);
-        await tx.done;
-        return unchanged;
-      });
-      if (!written) {
+      const read = await readExchange(exchange);
+      if (!(await withDb((db) => rewriteRow(db, { flagged, log }, read, fingerprintTag)))) {
         log.warn("取り直しの結果を捨てた");
         return "discarded";
       }
@@ -243,37 +262,27 @@ export function createLoginStore({ openDb, flagged, log }: LoginDeps): LoginStor
     },
 
     async deleteLoginRow(fingerprintTag) {
-      const deleted = await withDb(async (db) => {
-        const tx = db.transaction("login", "readwrite");
-        const same = (await tx.store.get("login"))?.fingerprintTag === fingerprintTag;
-        if (same) await tx.store.delete("login");
-        await tx.done;
-        return same;
-      });
-      if (!deleted) return "kept";
+      if (!(await withDb((db) => deleteTagged(db, fingerprintTag)))) return "kept";
       forget();
       log.info("ログインのキャッシュを消した");
       return "deleted";
     },
 
     purgeExpiredLogin: (nowMs) =>
-      withDb(async (db) => {
-        const found = await readRow(db);
+      withRow((found, db) => {
         if (found === null || nowMs <= found.body.refreshExpiresAt) return false;
         return deleteStale(db, found.row.iv);
       }),
 
     readSession: () =>
-      withDb(async (db) => {
-        const found = await readRow(db);
+      withRow((found) => {
         if (found === null || found.row.userTag !== found.keys.ownerTag) return null;
         const { userId, refreshExpiresAt, fingerprint } = found.body;
         return { userId, refreshExpiresAt, ...(fingerprint === undefined ? {} : { fingerprint }) };
       }),
 
     compareSession: (fingerprint) =>
-      withDb(async (db) => {
-        const found = await readRow(db);
+      withRow(async (found) => {
         if (found === null) return "none";
         return (await tagOf(found.keys.tagKey, fingerprint)) === found.row.fingerprintTag ? "same" : "other";
       }),

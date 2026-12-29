@@ -1,6 +1,7 @@
 ---
 covers:
   - "apps/nd-runtime/src/session-queues.ts"
+  - "apps/nd-runtime/src/session-queue-items.ts"
   - "apps/nd-runtime/src/session-status.ts"
   - "apps/nd-runtime/src/queue-orders.ts"
   - "apps/nd-runtime/src/session-jobs/queues.ts"

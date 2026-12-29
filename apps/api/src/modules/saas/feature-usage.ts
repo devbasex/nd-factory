@@ -150,7 +150,7 @@ async function flagsOnForAnyone(db: Db): Promise<readonly FeatureFlagName[]> {
 }
 
 // 操作の記録の区切り。人とマシンの要約の行は、利用者の区切りかプロジェクトの区切りにある（packages/contracts/src/rows/audit.ts の auditPartition）。
-// 記録の表は 1 年分を持つので走査せず、区切りの鍵の元になる利用者とプロジェクトの行を走査で集める
+// 記録の表は期限までのすべての日の分を持つので走査せず、区切りの鍵の元になる利用者とプロジェクトの行を走査で集める
 async function auditPartitions(db: Db): Promise<readonly string[]> {
   const found: string[] = [];
   for (const [table, sk] of [["users", "USER"], ["projects", "PROJECT"]] as const) {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { EditorFileEntry, EditorFileReply, EditorFileRequest } from "@nd-factory/core/editor-files";
+import type { EditorFileEntry, EditorFileMatch, EditorFileReply, EditorFileRequest, EditorRepository } from "@nd-factory/core/editor-files";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
@@ -9,13 +9,14 @@ import { isRead, openFilesOf } from "../src/screens/local/editor-open-files.ts";
 import { EDITOR_LINGER_MS } from "../src/screens/local/editor-state.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useForgetGoneFiles } from "../src/screens/local/session-feed.ts";
 import { SideFiles } from "../src/screens/local/side-files.tsx";
-import { click, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
+import { io } from "./support/screen-io.ts";
 
 // リポジトリのツリーを開き直したときに、前のツリーを先に出し、つながったら替えること（docs/nd-factory/detail/side-files.md）。
-// 接続の持ち方は本物で、中継の 1 本だけを、つながる時を手で決める偽にする。ツリーの見え方と操作は e2e（side-files.spec.ts）が見る
+// 接続の持ち方は本物で、中継の 1 本だけを、つながる時を手で決める偽にする。リポジトリごとの行と検索の結果・開けない理由も見る。ツリーの見え方とキーボードの操作は e2e（side-files.spec.ts）が見る
 
 type FakeLink = { readonly link: () => void; closed: boolean };
-const relay = vi.hoisted(() => ({ links: [] as FakeLink[], disk: {} as Record<string, EditorFileEntry[]>, asked: [] as EditorFileRequest[] }));
+const relay = vi.hoisted(() => ({ links: [] as FakeLink[], disk: {} as Record<string, EditorFileEntry[]>, asked: [] as EditorFileRequest[], others: [] as EditorRepository[], found: [] as string[], matches: [] as EditorFileMatch[] }));
 vi.mock("../src/screens/local/editor-files-link.ts", () => ({
   openEditor: async () => ({ editor_id: "edt_1", relay_url: "wss://relay.example.com/x", ticket: "EXAMPLE" }),
   connectFilesLink: (options: FilesLinkOptions) => {
@@ -34,10 +35,14 @@ vi.mock("../src/screens/local/editor-files-link.ts", () => ({
       async request(request: EditorFileRequest): Promise<EditorFileReply> {
         await ready;
         relay.asked.push(request);
-        if (request.op === "read") return { ok: true, content: "1", sha256: "x" };
-        if (request.op !== "list") return { ok: true };
+        // 本物と同じく、サブリポジトリがあれば、どの答えにも添える
+        const others = relay.others.length === 0 ? {} : { others: relay.others };
+        if (request.op === "read") return { ok: true, content: "1", sha256: "x", ...others };
+        if (request.op === "find") return { ok: true, paths: relay.found, ...others };
+        if (request.op === "grep") return { ok: true, matches: relay.matches, ...others };
+        if (request.op !== "list") return { ok: true, ...others };
         const entries = relay.disk[request.path];
-        return entries === undefined ? { ok: false, error: "not_found" } : { ok: true, entries };
+        return entries === undefined ? { ok: false, error: "not_found" } : { ok: true, entries, ...others };
       },
       close: () => void (one.closed = true),
     };
@@ -53,11 +58,11 @@ const file = (name: string): EditorFileEntry => ({ name, kind: "file" });
 const folder = (name: string): EditorFileEntry => ({ name, kind: "directory" });
 
 /** サイドバーにリポジトリ（kind が search なら検索）を出す */
-async function openSide({ talk = TALK, kind = "workspace" }: { talk?: typeof TALK; kind?: "workspace" | "search" } = {}) {
-  const feed = { ...NO_FEED, kind: "ready", machines: [{ machine_id: "mch_1", state: "online", paused: false }], containers: [CONTAINER] } as unknown as SessionFeed;
+async function openSide({ talk = TALK, kind = "workspace", state = "running", onChoose = () => {} }: { talk?: typeof TALK | null; kind?: "workspace" | "search"; state?: string; onChoose?: () => void } = {}) {
+  const feed = { ...NO_FEED, kind: "ready", machines: [{ machine_id: "mch_1", state: "online", paused: false }], containers: [{ ...CONTAINER, state }] } as unknown as SessionFeed;
   const { host } = render(
     <SessionFeedContext value={feed}>
-      <SideFiles client={client} io={{} as ScreenIo} kind={kind} talk={talk as never} name="alpha" onChoose={() => {}} onOpenEditor={() => {}} />
+      <SideFiles client={client} io={io as unknown as ScreenIo} kind={kind} talk={talk as never} name="alpha" onChoose={onChoose} onOpenEditor={() => {}} />
     </SessionFeedContext>,
   );
   await wait(10);
@@ -67,6 +72,8 @@ const lastLink = () => relay.links.at(-1)!;
 async function link() {
   await act(async () => lastLink().link());
   await wait(10);
+  // リポジトリが 2 つ以上なら、根の一覧の後に、主リポジトリの行の中を読む
+  if (relay.others.length > 0) await wait(10);
 }
 const listed = () => relay.asked.flatMap((one) => (one.op === "list" ? [one.path] : []));
 const read = () => sessionFilesOf(PLACE).listings.size;
@@ -85,7 +92,7 @@ async function openOnce() {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.assign(relay, { links: [], asked: [], disk: { "": [folder("src"), file("README.md")], src: [file("env.ts")] } });
+  Object.assign(relay, { links: [], asked: [], others: [], found: [], matches: [], disk: { "": [folder("src"), file("README.md")], src: [file("env.ts")] } });
 });
 afterEach(() => {
   unmountAll();
@@ -140,7 +147,103 @@ describe("リポジトリを開き直す", () => {
   });
 });
 
+describe("リポジトリが 2 つ以上あるとき", () => {
+  beforeEach(() => {
+    relay.others = [{ repo: "acme/api", cloned: true }, { repo: "acme/later", cloned: false }];
+    relay.disk["/acme/api"] = [file("README.md")];
+  });
+
+  it("リポジトリの行を並べ、主リポジトリだけを開いて始める。閉じているリポジトリは、開くまで読まない", async () => {
+    const { row, names } = await openSide();
+    await link();
+    expect(names()).toEqual(["/acme/web", "src", "README.md", "/acme/api", "/acme/later"]);
+    expect(listed()).toEqual([""]);
+    expect([row("/acme/later")!.getAttribute("aria-disabled"), row("/acme/later")!.textContent]).toEqual(["true", expect.stringContaining("まだ clone されていません")]);
+    click(row("/acme/api"));
+    await wait(10);
+    expect(names()).toEqual(["/acme/web", "src", "README.md", "/acme/api", "/acme/api/README.md", "/acme/later"]);
+    expect([...new Set(listed())]).toEqual(["", "/acme/api"]);
+  });
+
+  it("AI の変更の印は、同じ名前のファイルのうち、変わったリポジトリの行だけに付ける", async () => {
+    const { row } = await openSide();
+    await link();
+    click(row("/acme/api"));
+    await wait(10);
+    act(() => sessionFilesOf(PLACE).mark("/acme/api/README.md", true));
+    expect(["/acme/api/README.md", "README.md"].map((path) => row(path)!.textContent!.includes("AI が変更"))).toEqual([true, false]);
+  });
+
+  it("主リポジトリを閉じて開き直しても、閉じたまま出す", async () => {
+    const { row } = await openSide();
+    await link();
+    click(row("/acme/web"));
+    await wait(10);
+    unmountAll();
+    const { names } = await openSide();
+    expect(names()).toEqual(["/acme/web", "/acme/api", "/acme/later"]);
+  });
+});
+
+describe("検索", () => {
+  const search = async (label: string, query: string) => {
+    const side = await openSide({ kind: "search" });
+    await link();
+    typeInto(side.host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!, query);
+    // 打ち終えるのを待ってから探す
+    await wait(500);
+    return side.host;
+  };
+
+  it("中身の結果をファイルごとにまとめ、件数を出し、行を押すとその行を開く", async () => {
+    relay.matches = [{ path: "src/env.ts", line: 4, text: "// env 4" }, { path: "src/env.ts", line: 42, text: "// env 42" }];
+    const host = await search("中身", "env 4");
+    expect(host.textContent).toContain("alpha のリポジトリの中だけを探します");
+    const results = host.querySelector<HTMLElement>('[data-results="grep"]')!;
+    expect(results.querySelector('[role="status"]')?.textContent).toBe("中身: 2 件");
+    expect(results.querySelectorAll("li[data-file]")).toHaveLength(1);
+    expect(results.querySelector("h3, h4")).toBeNull();
+    click(buttonNamed(results, "42: // env 42"));
+    await wait(10);
+    expect(openFilesOf(sessionFilesOf(PLACE)).list()).toMatchObject([{ path: "src/env.ts", line: 42, preview: true }]);
+  });
+
+  it("リポジトリが 2 つ以上なら、結果をリポジトリごとに分ける", async () => {
+    relay.others = [{ repo: "acme/api", cloned: true }];
+    relay.found = ["src/env.ts", "/acme/api/src/env.ts"];
+    const host = await search("ファイルの名前", "env.ts");
+    const results = host.querySelector<HTMLElement>('[data-results="find"]')!;
+    expect([...results.querySelectorAll('h1, h2, h3, h4, [role="heading"]')].map((one) => one.textContent)).toEqual(["web", "api"]);
+    expect([...results.querySelectorAll("li[data-file]")].map((one) => one.textContent)).toEqual(["src/env.ts", "src/env.ts"]);
+  });
+
+  it("当たらなければ、見つからないことを出す", async () => {
+    const host = await search("ファイルの名前", "無い名前");
+    expect(host.querySelector('[data-results="find"] [role="status"]')?.textContent).toBe("ファイルの名前: 見つかりません");
+  });
+});
+
 describe("開けないもの", () => {
+  it.each([
+    ["workspace", "会話を開くと、そのセッションのリポジトリを出します"],
+    ["search", "会話を開くと、そのセッションのリポジトリの中を探せます"],
+  ] as const)("会話を開いていなければ（%s）、選ぶ文と「セッションを選ぶ」を出す", async (kind, text) => {
+    const onChoose = vi.fn();
+    const { host } = await openSide({ talk: null, kind, onChoose });
+    expect(host.textContent).toContain(text);
+    click(buttonNamed(host, "セッションを選ぶ"));
+    expect(onChoose).toHaveBeenCalledOnce();
+  });
+
+  it.each(["workspace", "search"] as const)("停止中のセッションでは（%s）、理由と「再開」を出し、つながない", async (kind) => {
+    const { host } = await openSide({ kind, state: "stopped" });
+    const block = host.querySelector<HTMLElement>('[data-editor-block="stopped"]')!;
+    expect(block.textContent).toContain("停止中");
+    expect(buttonNamed(block, "再開")).not.toBeNull();
+    expect(host.querySelector('[role="tree"], input')).toBeNull();
+    expect(relay.links).toEqual([]);
+  });
+
   it.each([
     ["others", "ses_01935b4e-7c2a-7d10-8f3e-00000000e999", "自分の PC のセッションではない"],
     ["outside", "dev-9", "nd-factory の外で始めたセッション"],

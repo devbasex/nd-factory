@@ -182,3 +182,52 @@ describe("枠のセッションの一覧の読み出し（#1267）", () => {
     expect(ids()).toContain("old-0");
   });
 });
+
+// 現状固定（#3369）。useSessionFeed を分ける前の出力を期待値にした
+describe("枠のセッションの一覧の状態", () => {
+  type Source = Partial<Parameters<typeof useSessionFeed>[0]>;
+  function Shown({ source }: { source: Parameters<typeof useSessionFeed>[0] }) {
+    feed = useSessionFeed(source);
+    return null;
+  }
+  async function show(client: RouteClient<"R2">, given: Source = {}) {
+    const source = { client, io, online: true, teams: [], projects: [], ...given };
+    const { rerender } = render(<Shown source={source} />);
+    await settle();
+    return { become: async (next: Source) => (rerender(<Shown source={{ ...source, ...next }} />), await settle()) };
+  }
+  const offline = { online: false, io: { ...io, online: () => false } };
+  const answering = (answer: () => Promise<ApiReply>) => ({ call: answer }) as unknown as RouteClient<"R2">;
+
+  it.each([
+    ["読んでいる途中", answering(() => new Promise(() => {})), {}, "loading"],
+    ["読めなかった", answering(async () => reply({ ok: false, status: 503, reason: "unavailable" })), {}, "error"],
+    ["つながらず、端末にも残っていない", fakeClient().client, offline, "uncached"],
+  ] as const)("%sときは、その状態だけを返し、今の値は分からないものにする", async (_name, client, given, kind) => {
+    await show(client, given);
+    expect([feed!.kind, feed!.rows, feed!.facts, feed!.bell, feed!.queues, feed!.approvalsMark]).toEqual([kind, [], null, null, null, null]);
+  });
+
+  it("つながりが切れると、行を残したまま今の値を分からないものにし、戻ると 5 秒を待たずに読み直す", async () => {
+    const { client, statesRead } = fakeClient();
+    const { become } = await show(client);
+    expect(feed!.facts).not.toBeNull();
+    expect(feed!.queues).toEqual([]);
+    await become({ online: false });
+    expect([ids().length, feed!.facts]).toEqual([2, null]);
+    const before = statesRead().length;
+    await become({ online: true });
+    expect([statesRead().length - before, feed!.facts === null]).toEqual([1, false]);
+  });
+
+  it("別の PC へ移したセッションの元の行は、移動を追う間だけ、一覧から外して movedAway に分ける", async () => {
+    const at = "2026-01-02T05:00:00.000Z";
+    const moved: Row = { machine_id: MACHINE, session_id: "dev-1", project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000e301", repository: "acme/web", branch: null, name: null, short_id: null, repository_facts: null, consultation: null, state: "moved", moved_to: "mch_01935b4e-7c2a-7d10-8f3e-00000000e202", step: null, problem: null, unsaved: null, continued_run: null, dismissed_runs: [], dismissed_items: [], approvals_mark: "m1", created_at: at, updated_at: at };
+    const { client } = fakeClient({ "session_containers.list": [moved] });
+    const { become } = await show(client, { followsMoves: true });
+    const away = () => feed!.movedAway.map((row) => row.row.session_id);
+    expect([ids(), away(), feed!.containers.length, feed!.approvalsMark]).toEqual([["live-2"], ["live-1"], 1, "dev-1:m1"]);
+    await become({ followsMoves: false });
+    expect([ids().sort(), away()]).toEqual([["live-1", "live-2"], []]);
+  });
+});
