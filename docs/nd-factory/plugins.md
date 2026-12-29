@@ -79,7 +79,7 @@ flowchart LR
 3. 中身を、`.claude-plugin/plugin.json` のある 1 つのフォルダにそろえる。単独の Skill は、同じ名前のプラグインに包む（`release-notes/skills/release-notes/SKILL.md`）。名前は、Claude Code が読む `plugin.json` の `name` で確かめ、選択の行の名前と違えば置かない。フォルダの外を指すリンクを含むものも置かない。`marketplace.json` の側だけに中身の一覧があるものは、`session_plugins` が渡すその一覧から、[ここで `plugin.json` を作る](plugin-catalog.md#一覧の側だけに中身の一覧があるプラグイン)
 4. root で `/opt/nd-session/plugins/` の `.` で始まる一時のフォルダに書き、書けなくしてから、最後に名前を変えて `/opt/nd-session/plugins/<名前>` にする（`plugin-place`）。Claude Code は `.` で始まるフォルダを読まないので、書きかけは読まれない。消すときも、先に `.` で始まる名前へ変える（`plugins-keep`）
 
-取得できなければ、それだけを除いてセッションを始め、ページの行に「このPCでは取得できませんでした」と理由を出す。セッションの開始は止めない。始めるときの配置は 60 秒まで待ち、残りは会話を始めた後に置く。取得できなかったものは、10 分ごとに試し直す。中身が決まりに合わないものは、SHA が同じ間は変わらないので試し直さない。nd ランタイムの記録には、取得できない（`session_plugin_not_fetched`）・中身が決まりに合わない（`session_plugin_refused`）・置けない（`session_plugin_not_placed`）を分けて残す。
+取得できなければ、それだけを除いてセッションを始め、ページの行に「このPCでは取得できませんでした」と理由を出す。セッションの開始は止めない。始めるときの配置は 60 秒まで待ち、残りは会話を始めた後に置く。取得できなかったものは、10 分ごとに試し直す。中身が決まりに合わないものは、SHA と、渡された `plugin.json` にする文字列が同じ間は変わらないので試し直さない。nd ランタイムの記録には、取得できない（`session_plugin_not_fetched`）・中身が決まりに合わない（`session_plugin_refused`）・置けない（`session_plugin_not_placed`）を分けて残す。
 
 nd ランタイムは、今使うもののうち置けなかったものの名前・SHA・理由の種類（`not_fetched`・`refused`・`not_placed`）と、そのセッションを、ハートビートの要求の `unplaced_plugins` で、置けるまで毎回報告する。中身が変わったときは、次の間隔を待たずに送る。今の全部を送るので、置けたものは次の報告で消える。一時停止中のセッションには置かないので、その分は、ほかのセッションで置けても、再開して置けるか、止めるまで残る。項目の無いハートビートは、置けなかったものが無いとして受ける。API は、最後のハートビートの分だけをマシンの行に残し、`plugins.list` の `unplaced_reasons` で理由の種類だけを返す。返すのは、呼び出した人に見えるプロジェクト（委任なら、[委任の範囲](#委任の範囲) の中のもの）の、始めている途中・動いている・一時停止中のセッションで起きた分だけである。前の SHA で起きた分と、無効のものの分は返さない。どの PC・セッション・プロジェクトで起きたかと件数は返さない。
 
@@ -214,7 +214,7 @@ PC がつながっていなければ、次につながったときに効く。�
 - **記録は、共通の [操作の記録](detail/api.md) に残す。** だれが（本人か、だれの委任のどのエージェントか）・いつ・どの入口（フロント・API・MCP）で・どの操作を・どうなったかを、読み取りも含めて残す。追加と更新には、リポジトリの名前・パス・前と後の SHA も添える。検索の語と、シークレットの値は残さない
 - **使われた側も残す。** nd ランタイムは、どのセッションに、どの名前のどの SHA を置いたかをハートビートの要求の `placed_plugins` で報告し、API が、プロジェクトの記録には出ない利用者の区切りの操作の記録に残す。中身に問題が見つかったとき、届いた先を引けるようにする
 - **`plugins.update` は、送った項目だけを変える。** 有効か（`enabled`）、更新する先の SHA（`commit_sha`。元に戻すときは前の SHA）、使うプロジェクト（`add_project_ids`・`remove_project_ids`）、これから作るプロジェクトでも使うか（`future_projects`。使う範囲の形を替えるので、本人だけ）の 4 つである
-- **中身は、`plugin.json` か `SKILL.md` のあるフォルダか、[公式の一覧の側だけに中身の一覧があるフォルダ](plugin-catalog.md#一覧の側だけに中身の一覧があるプラグイン)から読む。** 名前は、`plugin.json` があればその `name`、単独の Skill ならフォルダの名前（リポジトリの根ならリポジトリの名前）を小文字にしたものである。その SHA が無い・どれも無い・名前の形が違う・決まった置き場がシンボリックリンクのものは、409 `plugin_invalid` で断る。シンボリックリンクを断るのは、中身の一覧に出ないまま動くものを残さないためである。フックや MCP サーバーの設定のファイルを読めないときは、あることが分かるように、中身の一覧にそのファイルのパスを出す。上限を超えるものは 409 `plugin_too_large`、51 件目は 409 `plugin_limit` で断る。
+- **中身は、`plugin.json` か `SKILL.md` のあるフォルダか、[公式の一覧の側だけに中身の一覧があるフォルダ](plugin-catalog.md#一覧の側だけに中身の一覧があるプラグイン)から読む。** 名前は、`plugin.json` があればその `name`、公式の一覧の側だけに中身の一覧があればその一覧の名前、単独の Skill ならフォルダの名前（リポジトリの根ならリポジトリの名前）を小文字にしたものである。その SHA が無い・どれも無い・名前の形が違う・決まった置き場がシンボリックリンクのものは、409 `plugin_invalid` で断る。シンボリックリンクを断るのは、中身の一覧に出ないまま動くものを残さないためである。フックや MCP サーバーの設定のファイルを読めないときは、あることが分かるように、中身の一覧にそのファイルのパスを出す。上限を超えるものは 409 `plugin_too_large`、51 件目は 409 `plugin_limit` で断る。
 - **`plugin_catalog.get` は、指したパスの下のフォルダをまとめて返す。** リポジトリとパスを受け、SHA を省くと既定のブランチの今の先頭に決める。中身を読めるフォルダごとに、パス・名前・種類・中身の一覧・使うシークレットの名前（`secret_names`）・MCP サーバーのつなぐ先のホスト（`mcp_hosts`）・足せない理由（`problem`。足せるなら `null`）を返す。追加では、返った SHA とパスを `plugins.create` に渡すので、見た中身と入る中身が同じになる
     - プラグインの中の Skill は、そのプラグインの中身なので別に出さない。50 件を超えた分は数（`omitted`）だけを返し、パスで絞って読み直せるようにする。`plugins.create` に渡せない形のパスにあるものも、この数に入れる。1 つも無ければ 409 `plugin_invalid` で断る
     - 中身を読めないか大きすぎるフォルダがあっても、ほかのフォルダは見せる。読めないフォルダは、名前と種類を `null` にし、`problem` に理由を入れる。リポジトリのファイルが多すぎて GitHub の一覧が途中で切れるときだけは、見えない中身が残るので、全体を 409 `plugin_too_large` で断る
@@ -255,14 +255,14 @@ PC がつながっていなければ、次につながったときに効く。�
 
 | 行 | 置き場 | 主な列 |
 | --- | --- | --- |
-| 選択 | 表 `users`。`USER#<利用者>` / `PLUGIN#<ID>` | 名前・種類（`plugin`・`skill`）・元・リポジトリ・パス・SHA・前の SHA・中身の一覧・[`plugin.json` にする文字列](plugin-catalog.md#一覧の側だけに中身の一覧があるプラグイン)・有効か・使う範囲（[形](#委任の範囲) と、外したか選んだプロジェクトの並び）・見つけた新しい SHA と調べた時刻・足した入口・版 |
+| 選択 | 表 `users`。`USER#<利用者>` / `PLUGIN#<ID>` | 名前・種類（`plugin`・`skill`）・元・リポジトリ・パス・SHA・前の SHA・中身の一覧・[一覧の側の中身（`manifest`）](plugin-catalog.md#一覧の側だけに中身の一覧があるプラグイン)・有効か・使う範囲（[形](#委任の範囲) と、外したか選んだプロジェクトの並び）・見つけた新しい SHA と調べた時刻・足した入口・版 |
 | 置けなかったもの | 表 `local` の [マシンの行](detail/machines.md) の `unplaced_plugins` | 名前・SHA・理由の種類・置けなかったセッション。最後のハートビートの分だけ |
 | コネクタの有効と、使う範囲 | 表 `connectors` の [接続の行](connector-connections.md#行の形) に列を足す | 有効か・使う範囲（選択と同じ形） |
-| 検索の元の写し | 専用の S3 の置き場に、元ごとに 1 つの JSON | 名前・用途・種類・リポジトリ・パス・SHA・取得した時刻・最後に取得を始めた時刻 |
+| 検索の元の写し | 専用の S3 の置き場に、元ごとに 1 つの JSON | 名前・用途・種類・リポジトリ・パス・SHA・[一覧の側の中身（`manifest`）](plugin-catalog.md#一覧の側だけに中身の一覧があるプラグイン)・取得した時刻・最後に取得を始めた時刻 |
 
 - **選択を 1 か所に持つ。** フォルダと PC の写しは、いつでも選択から作り直せる（Value 10）
 - 中身の一覧は写しである。SHA が決まれば中身は変わらないので、一覧を出すたびに GitHub を読まないために持つ
-- 検索の元の写しを DynamoDB に置かないのは、1 回にまとめて読み、まとめて書き換えるためである。公式の一覧は 316 件で約 190 KB である
+- 検索の元の写しを DynamoDB に置かないのは、1 回にまとめて読み、まとめて書き換えるためである。公式の一覧は数百件ある
 
 ### 検索の元
 
@@ -313,7 +313,7 @@ PC がつながっていなければ、次につながったときに効く。�
 
 ## 試作で確かめたこと
 
-試したことと結果の表は [プラグインの試作の記録](plugin-trials.md) にある。設計を決めた結果は次のとおりである。
+試したことと結果の表と、設計の元にした [公式の仕様](plugin-trials.md#公式の仕様) は、[プラグインの試作の記録](plugin-trials.md) にある。設計を決めた結果は次のとおりである。
 
 - 本物の Claude Code で、`--plugin-dir` のフォルダから、プラグイン・Skill・MCP サーバーを使えた。アカウントを切り替えた後も、会話の途中で足した後も使えた
 - 1 つずつ別のフォルダにすれば、会話の途中で足したものが次の発言から現れる。同じ名前のものは黙って置き換わる
@@ -325,29 +325,6 @@ PC がつながっていなければ、次につながったときに効く。�
 | こと | 違ったときに起きること | 確かめる時期 |
 | --- | --- | --- |
 | 動いている会話のまま、同じ名前の新しい中身に差し替えること | 試作では `/clear` の後に見た。効かなければ、更新だけは再開から効くと出す | 順の 5 |
-
-## 公式の仕様
-
-2026-12-27 に、原文を読み直した。
-
-| 分かったこと | 出所 |
-| --- | --- |
-| プラグインは、Skill・コネクタ・コマンド・エージェントを束ねて 1 回で入れる。Skill とコネクタは単独でも足せる | [概要](https://claude.com/docs/extend/overview) |
-| 「プラグイン」の 1 ページにまとまっている。自分のものが先に並び、Skill とコネクタに絞れ、公開のものに `Verified` か `Community` が付く | [変更の記録](https://claude.com/changelog/plugins-page) |
-| プラグインを消しても、束ねたコネクタの接続は切れない。Skill もプラグインとして扱う | [ヘルプ](https://support.claude.com/en/articles/17740565-manage-plugins-skills-and-connectors-from-one-plugins-page) |
-| 「追加」から、Git のリポジトリのマーケットプレイスと、プラグインのファイルを足せる | [プラグイン](https://claude.com/docs/plugins/overview)・[Skill](https://claude.com/docs/skills/how-to) |
-| 一覧に無いコネクタは、URL で足す | [文書](https://claude.com/docs/connectors/custom/add-unlisted) |
-| 組織からの配り方は、`Not available`・`Available to install`・`Installed by default`・`Required` の 4 段階 | [管理](https://claude.com/docs/plugins/admin) |
-| `Verified` は、安全の監査や動きの保証ではない | [印](https://claude.com/docs/connectors/verification) |
-| claude.ai で入れたプラグインは、`CLAUDE_CODE_OAUTH_TOKEN`・`ANTHROPIC_AUTH_TOKEN`・`apiKeyHelper` で認証した端末の会話には届かない | [読み込み](https://code.claude.com/docs/en/plugins/loading#sign-in-requirements-for-terminal-sync) |
-| claude.ai のコネクタも、`claude setup-token` のトークンや API キーの会話には届かない。同じ相手の MCP サーバーは、優先の高い 1 つだけがつながる | [MCP](https://code.claude.com/docs/en/mcp) |
-| `--plugin-dir` に、プラグインを並べたフォルダを渡せる。対話の会話では、途中で足した・消したフォルダも読み込む | [作り方](https://code.claude.com/docs/en/plugins/create#load-a-folder-of-plugins) |
-| 名前が重なると、管理の設定・`--plugin-dir`・インストール済み・`skills/` の順に 1 つだけを読む | [読み込み](https://code.claude.com/docs/en/plugins/loading#name-conflicts) |
-| インストール・更新・有効と無効のコマンド | [コマンド](https://code.claude.com/docs/en/plugins/cli-reference) |
-| プラグインは利用者の権限で任意のコードを動かせる。フック・モニター・MCP サーバー・LSP サーバーはサンドボックスの外で動き、許可の決まりは AI の呼び出しにだけ掛かる | [安全](https://code.claude.com/docs/en/plugins/security) |
-| Skill の置き場と、プラグインの Skill が `<プラグイン>:<Skill>` の名前になること | [Skill](https://code.claude.com/docs/en/skills) |
-| MCP Registry はプレビューで、認証なしで読める。稼働の保証は無く、1 時間に 1 回ほど取得して保存する使い方を求める | [Registry](https://modelcontextprotocol.io/registry/registry-aggregators) |
-| `marketplace.json` は、第三者のプラグインを段階的に外す | [claude-plugins-official](https://github.com/anthropics/claude-plugins-official) |
 
 ## 残る危険
 
@@ -398,6 +375,7 @@ PC がつながっていなければ、次につながったときに効く。�
 | ワーカーかバトラーの Claude Code に、フォルダの引数を付ける | nd ランタイムのテスト |
 | `ndf` という名前のものを足せる・置ける | API と nd ランタイムのテスト |
 | SHA と違う中身を置く。本人が押す前に SHA を変える | nd ランタイムと API のテスト |
+| [一覧の側だけに中身の一覧があるプラグイン](plugin-catalog.md#一覧の側だけに中身の一覧があるプラグイン) を足せないか、セッションの Claude Code が読めない。`manifest` を持たない選択の行か、`manifest` を知らない前の版の nd ランタイムで、ほかのプラグインと Skill が置けなくなる | API と nd ランタイムのテスト |
 | 操作の記録に、経路か SHA が残らない。シークレットの値が残る | API のテスト |
 | 取得の失敗で、セッションが始まらない | nd ランタイムのテスト |
 | 置けなかったことが、ほかの人の一覧に出る。範囲の外のプロジェクトのセッションだけで起きた分が、委任の一覧に出る | API のテスト |

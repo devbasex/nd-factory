@@ -525,7 +525,7 @@ describe("一覧の側だけに中身の一覧があるプラグイン", () => {
     expect(await at.list()).toMatchObject([{ name: "course", contents: [{ kind: "skill", name: "learn" }] }]);
   });
 
-  it("上のフォルダを指しても見せ、足せない理由は、plugin.json のあるものと同じに見る", async () => {
+  it(`上のフォルダを指しても見せ、足せない理由は、${MANIFEST_PATH} のあるものと同じに見る`, async () => {
     const at = await listed();
     expect(await at.look(ME, OFFICIAL, "", SHA)).toMatchObject({
       item: { plugins: [{ name: "asks-in-list", problem: "plugin_needs_secret_setting" }, { name: "both" }, { name: "go-lsp", contents: [{ kind: "lsp_server", name: "gopls" }], problem: null }] },
@@ -533,7 +533,7 @@ describe("一覧の側だけに中身の一覧があるプラグイン", () => {
     expect(await at.add(ME, OFFICIAL, "plugins/asks-in-list")).toEqual(refusal(409, "plugin_needs_secret_setting"));
   });
 
-  it("フォルダに plugin.json があれば、それだけを使い、一覧の側の中身は残さない", async () => {
+  it(`フォルダに ${MANIFEST_PATH} があれば、それだけを使い、一覧の側の中身は残さない`, async () => {
     const at = await listed();
     await at.added(ME, OFFICIAL, "plugins/both");
     expect(at.rows()).toMatchObject([{ name: "both", contents: [{ kind: "command", name: "run" }] }]);
@@ -541,7 +541,7 @@ describe("一覧の側だけに中身の一覧があるプラグイン", () => {
     expect(await passed(at)).toEqual([{ name: "both", repository: OFFICIAL, path: "plugins/both", commit_sha: SHA }]);
   });
 
-  it("写しに無い SHA では足せない。写しを読めなくても、plugin.json か SKILL.md のあるものは足せる", async () => {
+  it(`写しに無い SHA では足せない。写しを読めなくても、${MANIFEST_PATH} か SKILL.md のあるものは足せる`, async () => {
     const at = await listed();
     expect(await at.add(ME, "acme-open/course", "skills", NEXT)).toEqual(refusal(409, "plugin_invalid"));
     vi.spyOn(at.copies, "read").mockRejectedValue(new Error("unreachable"));

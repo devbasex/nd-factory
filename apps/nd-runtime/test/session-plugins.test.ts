@@ -23,6 +23,7 @@ const SCRIPT = fileURLToPath(new URL("../session/session.sh", import.meta.url));
 const RUNNING = [{ session_id: SES, state: "running" as const }];
 const DAY = 24 * 60 * 60_000;
 const manifest = (name: string) => JSON.stringify({ name, version: "1.0.0" });
+const MANIFEST_PATH = ".claude-plugin/plugin.json";
 const DEMO: Files = { "demo/.claude-plugin/plugin.json": manifest("demo"), "demo/skills/hello/SKILL.md": "hello" };
 
 let h: Harness | undefined;
@@ -94,10 +95,10 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     expect(await readFile(join(root, "opt/plugins/notes/skills/notes/link.md"), "utf8")).toBe("材料");
   });
 
-  it("plugin.json の無いフォルダは、渡された中身の一覧を plugin.json にして置く。一覧が変われば、同じ SHA でも置き直す", async () => {
+  it(`${MANIFEST_PATH} の無いフォルダは、渡された中身の一覧をそのファイルにして置く。一覧が変われば、同じ SHA でも置き直す`, async () => {
     const sha = commit({ "course/learn/SKILL.md": "学ぶ" });
     const { place, reported } = setup();
-    const written = async () => await readFile(join(root, "opt/plugins/course/.claude-plugin/plugin.json"), "utf8");
+    const written = async () => await readFile(join(root, "opt/plugins/course", MANIFEST_PATH), "utf8");
     for (const skills of [["./learn"], ["./learn", "./more"]]) {
       const manifest = JSON.stringify({ name: "course", skills });
       await place([plugin(sha, { name: "course", path: "course", manifest })]);
@@ -108,7 +109,7 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     expect((await lstat(join(root, "opt/plugins/course/.claude-plugin/plugin.json"))).mode & 0o222).toBe(0);
   });
 
-  it("フォルダに plugin.json があれば、一覧を渡されても書き換えない。一覧の名前が選んだ名前と違えば置かない", async () => {
+  it(`フォルダに ${MANIFEST_PATH} があれば、一覧を渡されても書き換えない。一覧の名前が選んだ名前と違えば置かない`, async () => {
     const sha = commit({ ...DEMO, "course/learn/SKILL.md": "学ぶ" });
     const { place, reported, problems } = setup();
     await place([plugin(sha, { manifest: JSON.stringify({ name: "demo", skills: ["./x"] }) }), plugin(sha, { name: "course", path: "course", manifest: JSON.stringify({ name: "ndf" }) })]);
@@ -305,7 +306,7 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     expect(server.invalid).toBe(0);
   });
 
-  it("応答に、この版が知らない項目を持つプラグインがあっても、応答を断らず、plugin.json のあるものと単独の Skill を置く", async () => {
+  it(`応答に、この版が知らない項目を持つプラグインがあっても、応答を断らず、${MANIFEST_PATH} のあるものと単独の Skill を置く`, async () => {
     const sha = commit({ ...DEMO, "notes/SKILL.md": "書き方", "course/learn/SKILL.md": "学ぶ" });
     h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
     const { server } = h;
