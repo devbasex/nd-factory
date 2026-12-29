@@ -15,6 +15,9 @@ import {
 } from "@nd-factory/contracts/client";
 import approvalsAnswer from "@nd-factory/contracts/generated/dummy/approvals.answer.json";
 import approvalsGet from "@nd-factory/contracts/generated/dummy/approvals.get.json";
+import connectorConfirmationsAnswer from "@nd-factory/contracts/generated/dummy/connector_confirmations.answer.json";
+import connectorConfirmationsGet from "@nd-factory/contracts/generated/dummy/connector_confirmations.get.json";
+import connectorConfirmationsList from "@nd-factory/contracts/generated/dummy/connector_confirmations.list.json";
 import connectionsComplete from "@nd-factory/contracts/generated/dummy/connections.complete.json";
 import connectionsCreate from "@nd-factory/contracts/generated/dummy/connections.create.json";
 import connectionsDelete from "@nd-factory/contracts/generated/dummy/connections.delete.json";
@@ -341,6 +344,9 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "connections.delete": connectionsDelete as DummyDoc,
   "connections.list": connectionsList as DummyDoc,
   "connections.update": connectionsUpdate as DummyDoc,
+  "connector_confirmations.answer": connectorConfirmationsAnswer as DummyDoc,
+  "connector_confirmations.get": connectorConfirmationsGet as DummyDoc,
+  "connector_confirmations.list": connectorConfirmationsList as DummyDoc,
   "plugins.create": pluginsCreate as DummyDoc,
   "plugins.delete": pluginsDelete as DummyDoc,
   "plugins.list": pluginsList as DummyDoc,

@@ -1,11 +1,11 @@
 import type { RowCodec } from "@nd-factory/contracts/row-codec";
-import { connectorAppCodec, connectorAppKey, connectorConnectionCodec, connectorConnectionKey, connectorConnectionWriterOf, connectorValueCodec, connectorValueKey } from "@nd-factory/contracts/rows/connectors";
-import { replaceRead, writeAtomically } from "@nd-factory/core/conditional-write";
+import { connectorAppCodec, connectorAppKey, connectorConfirmationCodec, connectorConfirmationKey, connectorConnectionCodec, connectorConnectionKey, connectorConnectionWriterOf, connectorValueCodec, connectorValueKey } from "@nd-factory/contracts/rows/connectors";
+import { putIfAbsent, replaceRead, rowToCreate, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey } from "@nd-factory/core/db";
 import { load } from "../projects/rows.ts";
 import type { ConnectorStore } from "./ports.ts";
 
-// 表 connectors の、接続と暗号文の行の読み書きと、アプリの登録の読み取り（docs/nd-factory/connectors.md の「保管と更新」）
+// 表 connectors の、接続・暗号文・書き込みの確認の行の読み書きと、アプリの登録の読み取り（docs/nd-factory/connectors.md の「保管と更新」）
 
 const TABLE = "connectors";
 
@@ -26,6 +26,12 @@ export function createConnectorStore(db: Db): ConnectorStore {
     value: ({ holder_id, connection_id }) => valueOf({ holder_id, target_id: connection_id }),
     app: async (ref) => (await load(db, connectorAppCodec, connectorAppKey(ref), TABLE))?.row ?? null,
     appSecret: ({ holder_id, app_id }) => valueOf({ holder_id, target_id: app_id }),
+    confirmation: async (ref) => (await load(db, connectorConfirmationCodec, connectorConfirmationKey(ref), TABLE))?.row ?? null,
+    addConfirmation: async (row) => {
+      const { ok } = await writeAtomically(db, [putIfAbsent({ table: TABLE, item: rowToCreate(connectorConfirmationCodec, row), onConflict: "fail" })]);
+      if (!ok) throw new Error("書き込みの確認の行を足せない");
+    },
+    replaceConfirmation: (read, next) => replace(connectorConfirmationCodec, connectorConfirmationKey(read), read, next),
     replaceConnection: (read, next) => replace(connectorConnectionWriterOf(next), connectorConnectionKey(read), read, next),
     replaceValue: (read, next) => replace(connectorValueCodec, connectorValueKey(read), read, next),
   };

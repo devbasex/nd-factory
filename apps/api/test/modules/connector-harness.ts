@@ -71,7 +71,7 @@ export function fakeNotion(tokens: ConnectorTokens, events: string[] = []) {
     listed: 0,
     refreshes: [] as string[],
     requests: [] as { url: string; authorization: string | null }[],
-    answer: (): Promise<Response> | Response | null => null,
+    answer: (): Promise<Response | null> | Response | null => null,
     onToken: (): Response | null => null,
     // つなぐ・切断する要求（登録・認可コードの交換・取り消し）への答え。null なら相手が受ける
     onConnect: (): Promise<Response | null> | Response | null => null,

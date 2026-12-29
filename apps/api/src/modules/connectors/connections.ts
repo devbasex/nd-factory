@@ -50,10 +50,10 @@ const FLOW_INVALID = refused(409, "connection_flow_invalid");
 const CODE_REJECTED = refused(409, "connection_code_rejected");
 
 // 出してよい種類（全体と種類のトグルが両方 On）。どちらかが Off の種類の接続は、読ませず、変えさせない
-type Handle = (item: unknown, ctx: HandlerContext, on: readonly Connector[]) => Promise<HandlerOutput>;
+export type Handle = (item: unknown, ctx: HandlerContext, on: readonly Connector[]) => Promise<HandlerOutput>;
 
 type Read = Loaded<ConnectorConnectionRow>;
-const connectionsOf = (db: Db, userId: string): Promise<Read[]> => loadAll(db, connectorConnectionCodec, connectorConnectionKey({ holder_id: userId, connection_id: "" }).pk, "CONNECTION#", TABLE);
+export const connectionsOf = (db: Db, userId: string): Promise<Read[]> => loadAll(db, connectorConnectionCodec, connectorConnectionKey({ holder_id: userId, connection_id: "" }).pk, "CONNECTION#", TABLE);
 const scopeOf = ({ scope }: Pick<ConnectorConnectionRow, "scope">): { readonly scope: PluginScope } => ({ scope: scope ?? { kind: "all", excluded_project_ids: [] } });
 const groupColumn = (column: ConnectorConnectionRow["account_group"]): Pick<ConnectorConnectionRow, "account_group"> => (column === undefined ? {} : { account_group: column });
 
@@ -321,13 +321,16 @@ const remove = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
   return refused(409, "state_mismatch");
 };
 
+/** 出してよい種類が 1 つも無い人には、どの操作も 404 feature_disabled で断る */
+export const whenConnectorsOn =
+  (flags: Pick<FeatureFlags, "valuesFor">, handle: Handle): Handler =>
+  async (item, ctx) => {
+    const on = connectorsOn(new Map((await flags.valuesFor(personOf(ctx))).map((flag) => [flag.name, flag.on])));
+    return on.length === 0 ? OFF : handle(item, ctx, on);
+  };
+
 export function createConnectionHandlers(deps: ConnectionModuleDeps): Readonly<Record<string, Handler>> {
-  const guarded =
-    (handle: Handle): Handler =>
-    async (item, ctx) => {
-      const on = connectorsOn(new Map((await deps.flags.valuesFor(personOf(ctx))).map((flag) => [flag.name, flag.on])));
-      return on.length === 0 ? OFF : handle(item, ctx, on);
-    };
+  const guarded = (handle: Handle): Handler => whenConnectorsOn(deps.flags, handle);
   return {
     "connections.list": guarded(list(deps)),
     "connections.create": guarded((item, ctx, on) => whenGroupsOn(deps.flags, (raw, c) => create(deps)(raw, c, on))(item, ctx)),

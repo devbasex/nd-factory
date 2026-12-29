@@ -1,0 +1,68 @@
+{
+"operation": "connector_confirmations.get",
+"normal": [
+{
+"ok": true,
+"item": {
+"confirmation_id": "cnf_01935b4e-7c2a-7d10-8f3e-00000000fc01",
+"connector": "notion",
+"connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01",
+"account_group": "default",
+"session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+"tool": "notion-update-page",
+"created_at": "2026-01-03T00:00:00.000Z",
+"expires_at": "2026-01-03T00:10:00.000Z",
+"state": "waiting",
+"arguments_json": "{\"page_id\":\"example-page\",\"command\":\"replace_content\",\"new_str\":\"acme の手順書を新しくした\"}"
+}
+}
+],
+"empty": {
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+"edge": [
+{
+"ok": true,
+"item": {
+"confirmation_id": "cnf_01935b4e-7c2a-7d10-8f3e-00000000fc01",
+"connector": "notion",
+"connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01",
+"account_group": "default",
+"session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+"tool": "notion-update-page",
+"created_at": "2026-01-03T00:00:00.000Z",
+"expires_at": "2026-01-03T00:10:00.000Z",
+"state": "approved",
+"arguments_json": "{}"
+}
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
+}

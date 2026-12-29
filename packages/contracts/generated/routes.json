@@ -190,6 +190,27 @@
 
 {
 "method": "POST",
+"path": "/v1/connector_confirmations/list",
+"operation": "connector_confirmations.list",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/connector_confirmations/get",
+"operation": "connector_confirmations.get",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/connector_confirmations/answer",
+"operation": "connector_confirmations.answer",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/understandings/list",
 "operation": "understandings.list",
 "endpoint": "user"

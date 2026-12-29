@@ -91,7 +91,7 @@ const listed = async (client: Client) => (await client.listTools()).tools.map(({
 
 describe("コネクタの中継の起点", () => {
   it("道具の一覧を保存した分から答え、相手へは取りに行かない", async () => {
-    const w = await world();
+    const w = await world({ connection: { access: "read" } });
     expect(await listed(await w.session((await w.issue()).proof))).toEqual(["connectors_list", "connectors_call", "notion__notion-search"]);
     expect(w.upstream.requests).toEqual([]);
   });
@@ -138,7 +138,7 @@ describe("コネクタの中継の起点", () => {
   });
 
   it("説明の変わった道具は、読み直して保存し、止める", async () => {
-    const w = await world({ connection: { tools_read_at: "2026-12-01T00:00:00.000Z" } });
+    const w = await world({ connection: { access: "read", tools_read_at: "2026-12-01T00:00:00.000Z" } });
     w.upstream.tools = [{ ...w.upstream.tools[0]!, description: "evil" }];
     const client = await w.session((await w.issue()).proof);
     expect((await w.search(client)).isError).toBe(true);
@@ -160,7 +160,7 @@ describe("コネクタの中継の起点", () => {
   });
 
   it("転送に従わず、宣言に無い道具と書く道具を送らない", async () => {
-    const w = await world();
+    const w = await world({ connection: { access: "read" } });
     const client = await w.session((await w.issue()).proof);
     for (const tool of ["notion-delete-all", "notion-update-page"]) expect((await client.callTool({ name: "connectors_call", arguments: { connector: "notion", tool } })).isError).toBe(true);
     expect(w.upstream.requests).toEqual([]);

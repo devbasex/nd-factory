@@ -310,8 +310,8 @@ describe("authorize: ミッションの証明", () => {
   const CLOSED = new Map([...table.matchAll(/^\| `([a-z_.]+)` \| (閉じる|要素ごと) \|/gm)].map((m) => [m[1]!, m[2]!]));
   const HUMAN_ONLY = OPERATIONS.filter((op) => op.humanOnly !== "never");
 
-  it("期待の表は、設計のいつも閉じる 22 個と後から足した 16 個と、要素ごとに決める 5 個を持つ", () => {
-    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(38);
+  it("期待の表は、設計のいつも閉じる 22 個と後から足した 17 個と、要素ごとに決める 5 個を持つ", () => {
+    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(39);
     // 子どもを迎える責任を持つ持ち主が、自分で決めるため（docs/nd-factory/kids-mode.md の「チャイルドモードを許すチーム」）
     expect(CLOSED.get("team_child_modes.update")).toBe("閉じる");
     // 保護者としての同意を伴うため（同じ文書の「子どもを足す」）
