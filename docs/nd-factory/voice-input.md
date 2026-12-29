@@ -143,7 +143,7 @@ B には、このほかに、音声を受けて流す API（Lambda と WebSocket
 | 認識の口 | `apps/web/src/screens/local/voice-input.ts` | 認識の始め・止め・取り消しと状態。ブラウザーの `SpeechRecognition` をインタフェースの裏に置き、テストで差し替えられるようにする（Value 11）。対話の言語の対応表もここに 1 つだけ置く |
 | ボタンと 1 行 | `apps/web/src/screens/local/voice-input-view.tsx`・`message-composer.tsx` | マイクのボタン・録音中の 1 行・使えない理由。欄の上の 1 行の順は `message-composer.tsx` が選ぶ |
 | 文言 | 翻訳のファイル | 上の表の文。言語を足すときにコードを書き換えない（Value 5） |
-| テスト | `apps/web/e2e/voice-input.spec.ts`・`apps/web/test/voice-input.test.tsx` | どちらもブラウザーの `SpeechRecognition` を作り物に替える。e2e は PC の幅で、話す・入れる・直す・送るの主な流れだけを通す。取り消す・キーボード・読み上げ・使えないときは、ブラウザーの配置に依らないので単体テストで確かめる |
+| テスト | `apps/web/test/voice-input.test.tsx`・`apps/web/e2e/local-chat.spec.ts` | 単体テストは、ブラウザーの `SpeechRecognition` を作り物に替え、話す・入れる・送る・取り消す・読み上げ・使えないときを確かめる。e2e は、マイクのボタンが送るボタンの左の同じ行に収まることだけを見る |
 
 できたら、[手元の会話](detail/local-conversation.md) の詳細設計書に決まりを移し、`covers:` に新しいファイルを当てる。
 
