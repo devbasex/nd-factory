@@ -19,8 +19,8 @@ describe("種類の宣言", () => {
     for (const name of ["notion-delete-pages", "notion-Search", "", "constructor"]) expect(connectorToolOf(notion, name)).toBeNull();
   });
 
-  it("宣言にある URL だけを、送ってよい先とする", () => {
-    for (const { url } of notion.endpoints) expect(isConnectorEndpoint(notion, url)).toBe(true);
+  it("宣言にある URL だけを、送ってよい先とする。本人のブラウザーが開く許可のページへは送らない", () => {
+    for (const { use, url } of notion.endpoints) expect(isConnectorEndpoint(notion, url), use).toBe(use !== "authorize");
     expect(isConnectorEndpoint(notion, "HTTPS://MCP.NOTION.COM:443/mcp")).toBe(true);
   });
 
@@ -47,6 +47,8 @@ describe("種類の宣言", () => {
     ["読む・書くの区別の無い道具", (one) => ({ ...one, tools: [{ name: "notion-search" }] })],
     ["ほかの種類のトグル", (one) => ({ ...one, flag: "connectors" })],
     ["定義に無いトグル", (one) => ({ ...one, id: "example", flag: "connectors.example" })],
+    ["許可のページの URL の無い OAuth の型", (one) => ({ ...one, endpoints: one.endpoints.filter(({ use }) => use !== "authorize") })],
+    ["登録の URL の無い自動の登録", (one) => ({ ...one, endpoints: one.endpoints.filter(({ use }) => use !== "register") })],
     ["知らない欄", (one) => ({ ...one, client_secret: "example" })],
   ])("%sのある宣言は読めない", (_name, broken) => {
     expect(connectors.safeParse([notion]).success).toBe(true);
@@ -69,12 +71,20 @@ describe("トグル", () => {
   });
 
   it("コネクタの操作は、どれも Off の間に断る理由を持つ", () => {
-    const open = OPERATIONS.filter(({ name }) => /(?:^|\.)connector/.test(name)).filter(({ reasons }) => !reasons.some(({ code }) => code === FEATURE_DISABLED.code));
+    const open = OPERATIONS.filter(({ name }) => /(?:^|\.)(?:connector|connections\.)/.test(name)).filter(({ reasons }) => !reasons.some(({ code }) => code === FEATURE_DISABLED.code));
     expect(open.map(({ name }) => name)).toEqual([]);
   });
 });
 
 describe("表 connectors の行", () => {
+  it("有効か・使う範囲の列が無い、前からある接続の行を、列の無いまま読む", () => {
+    const { codec } = CONNECTOR_ROWS.find((spec) => spec.name === "connector_connection")!;
+    const { enabled: _enabled, scope: _scope, ...before } = ROW_CASES["connector_connection"]!.sample;
+    const read = readRow(codec, writeRow(codec, before));
+    expect(read).toMatchObject({ ok: true, row: before });
+    expect(read.ok && ["enabled", "scope"].filter((name) => name in (read.row as object))).toEqual([]);
+  });
+
   it.each(CONNECTOR_ROWS.map((spec) => [spec.name, spec] as const))("%s: 書いた行を同じ形で読み、並びの鍵がその行の種類だけに当たる", (name, { codec }) => {
     const row = codec.latest.schema.parse(ROW_CASES[name]!.sample);
     expect(row).toEqual(ROW_CASES[name]!.sample);

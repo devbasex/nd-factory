@@ -148,6 +148,41 @@
 
 {
 "method": "POST",
+"path": "/v1/connections/list",
+"operation": "connections.list",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/connections/create",
+"operation": "connections.create",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/connections/complete",
+"operation": "connections.complete",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/connections/update",
+"operation": "connections.update",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/connections/delete",
+"operation": "connections.delete",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/understandings/list",
 "operation": "understandings.list",
 "endpoint": "user"

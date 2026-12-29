@@ -27,6 +27,11 @@ export const STALE_READS = {
   // つなぐと、1 回だけの値も替わる
   "browser_connections.open": ["browser_connections.list", "local_browsers.list"],
   "cloud_federations.update": ["projects.get"],
+  "connections.complete": ["connections.list"],
+  // 許可のページの URL を出すだけで、接続の行は戻りを受け取るまで変わらない
+  "connections.create": [],
+  "connections.delete": ["connections.list"],
+  "connections.update": ["connections.list"],
   "delegations.create": ["delegations.list"],
   "delegations.revoke": ["delegations.list"],
   // ミッションのセッションを始めると、セッションが増える

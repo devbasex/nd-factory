@@ -142,6 +142,12 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "local_browsers.create": REPEATABLE,
   // 自分が入れたものと同じ名前は 1 つなので、2 回目は断られる
   "plugins.create": REPEATABLE,
+  // 許可のページの URL を出し直すだけで、接続は増えない
+  "connections.create": REPEATABLE,
+  // 戻りは 1 回しか受け取らず、2 回目は断られる
+  "connections.complete": REPEATABLE,
+  // もう切断していれば、2 回目は断られる
+  "connections.delete": REPEATABLE,
   "organizers.close": REPEATABLE,
   "organizers.resume": REPEATABLE,
   // 既に SaaS オーナーの人を足し直すと 409 already_saas_owner で、印の行は増えない

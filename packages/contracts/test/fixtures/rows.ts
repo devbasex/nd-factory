@@ -94,7 +94,7 @@ import {
   teamPurgeMarkKey,
   teamPurgeMarkRow,
 } from "../../src/rows/local.ts";
-import { connectorAppKey, connectorAppRow, connectorConfirmationKey, connectorConfirmationRow, connectorConnectionKey, connectorConnectionRow, connectorLimitKey, connectorLimitRow, connectorProofKey, connectorProofRow, connectorValueKey, connectorValueRow } from "../../src/rows/connectors.ts";
+import { connectorAppKey, connectorAppRow, connectorConfirmationKey, connectorConfirmationRow, connectorConnectionKey, connectorConnectionRow, connectorFlowKey, connectorFlowRow, connectorLimitKey, connectorLimitRow, connectorProofKey, connectorProofRow, connectorValueKey, connectorValueRow } from "../../src/rows/connectors.ts";
 import { detachChangesKey, detachChangesRow } from "../../src/rows/local/machine-detaches.ts";
 import { missionTokenKey, missionTokenRow } from "../../src/rows/local/mission-tokens.ts";
 import { receivingKeyKey, receivingKeyRow } from "../../src/rows/local/receiving-keys.ts";
@@ -1265,7 +1265,13 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     schema: connectorConnectionRow,
     keyOf: connectorConnectionKey,
     overwrite: true,
-    sample: { schema_version: 2, version: 1, incarnation: INC, connection_id: id("cnn", 1), holder_id: USR, connector: "notion", app: { kind: "auto", client_id: "client-1" }, access: "read", state: "connected", tools: [{ name: "notion-search", description: "Search", input_schema: { type: "object" }, changed: { description: "New", input_schema: {} } }], tools_read_at: AT, connected_at: AT, updated_at: AT },
+    sample: { schema_version: 2, version: 1, incarnation: INC, connection_id: id("cnn", 1), holder_id: USR, connector: "notion", app: { kind: "auto", client_id: "client-1" }, access: "read", state: "connected", tools: [{ name: "notion-search", description: "Search", input_schema: { type: "object" }, changed: { description: "New", input_schema: {} } }], tools_read_at: AT, enabled: false, scope: { kind: "all", excluded_project_ids: [id("prj", 1)] }, connected_at: AT, updated_at: AT },
+  },
+  connector_flow: {
+    schema: connectorFlowRow,
+    keyOf: connectorFlowKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, state: "01935b4e-7c2a-7d10-8f3e-000000000001", holder_id: USR, connector: "notion", connection_id: id("cnn", 1), reconnects: false, app: { kind: "auto", client_id: "client-1" }, access: "read", code_verifier: "a".repeat(43), scope: { kind: "selected", project_ids: [id("prj", 1)] }, expires_at: AT, expire_at: 1_900_000_000 },
   },
   connector_value: {
     schema: connectorValueRow,

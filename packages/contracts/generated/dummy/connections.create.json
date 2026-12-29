@@ -1,0 +1,81 @@
+{
+"operation": "connections.create",
+"normal": [
+{
+"ok": true,
+"item": {
+"state": "01935b4e-7c2a-7d10-8f3e-00000000fbf0",
+"authorize_url": "https://mcp.example.com/authorize?response_type=code&client_id=client-1&redirect_uri=https%3A%2F%2Fapp.example.com%2Fconnectors%2Freturn&state=01935b4e-7c2a-7d10-8f3e-00000000fbf0",
+"expires_at": "2026-01-01T00:10:00.000Z"
+}
+}
+],
+"empty": null,
+"edge": [],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "version_mismatch"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "state_mismatch"
+},
+{
+"ok": false,
+"status": 422,
+"reason": "idempotency_key_reused"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "in_progress"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "scope_insufficient"
+},
+{
+"ok": false,
+"status": 400,
+"reason": "account_group_required"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "connection_taken"
+},
+{
+"ok": false,
+"status": 503,
+"reason": "connector_unreachable"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
+}

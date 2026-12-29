@@ -1,0 +1,9 @@
+{
+  "operations": {
+    "connections.list": {},
+    "connections.create": { "sameTarget": "item" },
+    "connections.complete": { "sameTarget": ["state"] },
+    "connections.update": { "sameTarget": ["connection_id"] },
+    "connections.delete": { "sameTarget": ["connection_id"] }
+  }
+}

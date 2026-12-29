@@ -205,6 +205,7 @@ describe("次の呼び出しから効く取り消し", () => {
   it.each<[string, (w: World) => void, string]>([
     ["切断した", (w) => w.e.table.remove("connectors", connectorConnectionKey({ holder_id: OWNER, connection_id: CNN })), SETTINGS_URL],
     ["チームが止めた", (w) => w.limit("stopped"), "stopped by the team"],
+    ["本人が無効にした", (w) => w.connection({ enabled: false }), "turned off by the user"],
   ])("%s後は、理由を文で返し、相手へ送らない", async (_name, change, expected) => {
     const w = await world();
     const client = await w.session((await w.issue()).proof);

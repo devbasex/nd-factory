@@ -8,7 +8,9 @@
     "endpoints": [
       { "use": "mcp", "url": "https://mcp.notion.com/mcp" },
       { "use": "token", "url": "https://mcp.notion.com/token" },
-      { "use": "revoke", "url": "https://mcp.notion.com/token" }
+      { "use": "revoke", "url": "https://mcp.notion.com/token" },
+      { "use": "authorize", "url": "https://mcp.notion.com/authorize" },
+      { "use": "register", "url": "https://mcp.notion.com/register" }
     ],
     "scopes": { "read": ["default"], "write": ["default"] },
     "tools": [

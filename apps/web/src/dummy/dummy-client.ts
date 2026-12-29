@@ -15,6 +15,11 @@ import {
 } from "@nd-factory/contracts/client";
 import approvalsAnswer from "@nd-factory/contracts/generated/dummy/approvals.answer.json";
 import approvalsGet from "@nd-factory/contracts/generated/dummy/approvals.get.json";
+import connectionsComplete from "@nd-factory/contracts/generated/dummy/connections.complete.json";
+import connectionsCreate from "@nd-factory/contracts/generated/dummy/connections.create.json";
+import connectionsDelete from "@nd-factory/contracts/generated/dummy/connections.delete.json";
+import connectionsList from "@nd-factory/contracts/generated/dummy/connections.list.json";
+import connectionsUpdate from "@nd-factory/contracts/generated/dummy/connections.update.json";
 import approvalsList from "@nd-factory/contracts/generated/dummy/approvals.list.json";
 import auditRecordsList from "@nd-factory/contracts/generated/dummy/audit_records.list.json";
 import delegationsCreate from "@nd-factory/contracts/generated/dummy/delegations.create.json";
@@ -329,6 +334,11 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "local_browsers.report": localBrowsersReport as DummyDoc,
   "local_browsers.update": localBrowsersUpdate as DummyDoc,
   "plugin_catalog.get": pluginCatalogGet as DummyDoc,
+  "connections.complete": connectionsComplete as DummyDoc,
+  "connections.create": connectionsCreate as DummyDoc,
+  "connections.delete": connectionsDelete as DummyDoc,
+  "connections.list": connectionsList as DummyDoc,
+  "connections.update": connectionsUpdate as DummyDoc,
   "plugins.create": pluginsCreate as DummyDoc,
   "plugins.delete": pluginsDelete as DummyDoc,
   "plugins.list": pluginsList as DummyDoc,
