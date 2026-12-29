@@ -18,6 +18,9 @@ covers:
   - "apps/web/src/screens/me-guide-mode.tsx"
   - "apps/web/src/screens/me-local-browsers.tsx"
   - "apps/web/src/screens/me-plugin-add.tsx"
+  - "apps/web/src/screens/me-plugin-offer.tsx"
+  - "apps/web/src/screens/me-plugin-reads.ts"
+  - "apps/web/src/screens/me-plugin-search.tsx"
   - "apps/web/src/screens/me-plugins.tsx"
   - "apps/web/src/screens/me-profile.tsx"
   - "apps/web/src/screens/me-understandings.tsx"
@@ -38,7 +41,7 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 手元の Chrome | `modules/local-browsers/`・`app/browser-extension.ts`・`screens/me-local-browsers.tsx`・`screens/shared/browser-install-guide.tsx`・contracts の `browser-extension.ts`・`app-mark.ts` | [登録](../local-browser.md#登録の-api) の一覧・追加・変更・削除と、[ほかの端末から選べることの知らせ](browser-choice.md) の受け取り、[設定の項目](../local-browser.md#設定の一覧と登録)、[入れる案内](browser-extension.md#入れてから登録するまで) と [更新の案内](browser-extension.md#フォルダーに書いて更新する)、[拡張機能の骨組み](browser-extension.md#拡張機能の骨組み) と [操作と守り](browser-extension.md#拡張機能の中の接続)、ページと拡張機能の [公開鍵のやり取り](browser-extension.md#公開鍵のやり取り) と、[つなぐための形](../local-browser.md#つなぐための形)・[通す命令](../local-browser.md#通す命令) |
-| 入れたプラグイン | `modules/plugins/`・`screens/me-plugins.tsx`・`screens/me-plugin-add.tsx`・`screens/plugin-removal.ts` | [ページ](../plugins.md#プラグインのページ)（「シークレット」の表示との切り替えを含む）と、[選択](../plugins.md#api-と記録) を足す・変える・消す・一覧し、追加の前に見せる中身をリポジトリから読む。足すものは [検索の元](../plugin-catalog.md) から探す（`catalog*.ts`。元ごとに、読んで同じ形の一覧にする部品を 1 つ置く）。使う範囲の判定（`scope.ts`）は、ハートビートの `session_plugins` も使う。一覧には、本人の PC が [置けなかった理由](../plugins.md#1-つを置くまで) を添える（`unplaced.ts`） |
+| 入れたプラグイン | `modules/plugins/`・`screens/me-plugins.tsx`・`screens/me-plugin-*`・`screens/plugin-removal.ts` | [ページ](../plugins.md#プラグインのページ)（「シークレット」の表示との切り替えを含む）と、[選択](../plugins.md#api-と記録) を足す・変える・消す・一覧し、追加の前に見せる中身をリポジトリから読む。足すものは [検索の元](../plugin-catalog.md) から探す（`catalog*.ts`。元ごとに、読んで同じ形の一覧にする部品を 1 つ置く）。使う範囲の判定（`scope.ts`）は、ハートビートの `session_plugins` も使う。一覧には、本人の PC が [置けなかった理由](../plugins.md#1-つを置くまで) を添える（`unplaced.ts`） |
 | 理解の記録 | `modules/understandings/` | 学ぶ支援の観点ごとの段を読む・進める・戻す [操作](../beginner-mode.md#理解の記録の操作)。設定の [自分の段を見て戻す欄](../beginner-mode.md#自分の段を見て戻す欄) も受け持つ |
 
 ログインとセッションは [サインインとログイン](signin.md) が受け持つ。
@@ -180,7 +183,7 @@ Public Suffix List は、ライブラリの `tldts`（MIT）で引く。一覧�
 | 利用者 | `modules/users/` | 利用者・ログインの組・一意の行・対応の行・外す予約・取り消しの行 |
 | 許可されたドメイン | `modules/allowed-domains/` | 許可されたドメイン |
 | 手元の Chrome | `modules/local-browsers/` | 手元の Chrome の登録・フロントを開いていること |
-| 入れたプラグイン | `modules/plugins/`・`screens/me-plugins.tsx`・`screens/me-plugin-add.tsx`・`screens/plugin-removal.ts` | [ページ](../plugins.md#プラグインのページ) と、プラグインの選択。足すときと更新のときは、利用者の行の版も上げて、並んだ書き込みを片方ずつ通す |
+| 入れたプラグイン | `modules/plugins/`・`screens/me-plugins.tsx`・`screens/me-plugin-*`・`screens/plugin-removal.ts` | [ページ](../plugins.md#プラグインのページ) と、プラグインの選択。足すときと更新のときは、利用者の行の版も上げて、並んだ書き込みを片方ずつ通す |
 | 理解の記録 | `modules/understandings/` | 観点ごとの段の [追記だけの行](../beginner-mode.md#理解の記録の操作) と、最新の行から引く今の段 |
 | チーム | `modules/teams/` | チーム・席・招待 |
 | プロジェクト | `modules/projects/` | プロジェクト・リポジトリ・メインの控え・割り当て・GitHub App の導入・結ぶ取引 |
