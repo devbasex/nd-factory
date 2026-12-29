@@ -68,7 +68,7 @@ function world() {
   const seedDelegation = (userId: Id<"usr">, clientName: string) =>
     table.seed("users", writeRow(delegationCodec, { ...base, delegation_id: id("dlg", 9), user_id: userId, client_name: clientName, scope_project_ids: [WEB, API], scope_kind: "manage", secret_sha256: "0".repeat(64), expires_at: AT, created_at: AT }));
   for (const userId of [OWNER, MEMBER]) seedDelegation(userId, "acme-agent");
-  table.setIndex("teams", "user-seats", table.rows("teams").map(({ user_id, team_id, role }) => ({ user_id, team_id, role })));
+  table.setIndex("teams", "user-seats", table.rows("teams").map(({ sk, user_id, team_id, role }) => ({ sk, user_id, team_id, role })));
   for (const [projectId, teamId] of [[WEB, TEAM], [API, TEAM], [OTHER, OTHER_TEAM]] as const) {
     table.seed(
       "projects",

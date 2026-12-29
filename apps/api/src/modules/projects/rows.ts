@@ -93,9 +93,7 @@ export function createProjectsOfTeams(db: Db): ScopeReader["projectsOfTeams"] {
         const page = await db.queryIndex("projects", "team-projects", { partition: { column: "current_team_id", value: teamId } }, { startKey });
         const projects = await Promise.all(page.items.map((candidate) => loadProject(db, String(candidate["project_id"]))));
         for (const project of projects) {
-          if (project?.row.current_team_id !== teamId) continue;
-          const child = project.row.child_user_id as Id<"usr"> | undefined;
-          found.push({ projectId: project.row.project_id as Id<"prj">, teamId, ...(child === undefined ? {} : { childUserId: child }) });
+          if (project?.row.current_team_id === teamId) found.push({ projectId: project.row.project_id as Id<"prj">, teamId });
         }
         startKey = page.lastKey;
       } while (startKey !== null);

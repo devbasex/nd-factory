@@ -6,7 +6,7 @@ import type { Id } from "@nd-factory/core/ids";
 import type { TeamModuleDeps } from "./index.ts";
 import { failed, ownersRemainAfter } from "./rules.ts";
 import { pickKeeperSeat } from "./seats.ts";
-import { ownerSeatUnchanged, readTeamSeats, requireOwner, type SeatRead } from "./seats-of.ts";
+import { candidateTeamsOf, ownerSeatUnchanged, readTeamSeats, requireOwner, type SeatRead } from "./seats-of.ts";
 import { humanId, readTeam } from "./teams.ts";
 
 // チームを消す（teams.delete。docs/nd-factory/detail/users-and-teams.md の「退会とチームの削除」）。
@@ -71,19 +71,10 @@ type SeatedTeam = { readonly seats: readonly SeatRead[]; readonly gone: boolean 
 // 利用者が席を持つチームを、席の索引（結果整合）の候補から引き、チームの席を強い整合で読み直す。席が今も無いチームは除く
 async function seatedTeams(db: Db, userId: Id<"usr">): Promise<SeatedTeam[]> {
   const teams: SeatedTeam[] = [];
-  const seen = new Set<string>();
-  let startKey = null;
-  do {
-    const page = await db.queryIndex("teams", "user-seats", { partition: { column: "user_id", value: userId } }, { startKey });
-    for (const candidate of page.items) {
-      const teamId = candidate["team_id"];
-      if (typeof teamId !== "string" || seen.has(teamId)) continue;
-      seen.add(teamId);
-      const seats = await readTeamSeats(db, teamId as Id<"team">);
-      if (seats.some((s) => s.row.user_id === userId)) teams.push({ seats, gone: (await readTeam(db, teamId as Id<"team">)) === null });
-    }
-    startKey = page.lastKey;
-  } while (startKey !== null);
+  for (const teamId of await candidateTeamsOf(db, userId)) {
+    const seats = await readTeamSeats(db, teamId);
+    if (seats.some((s) => s.row.user_id === userId)) teams.push({ seats, gone: (await readTeam(db, teamId)) === null });
+  }
   return teams;
 }
 

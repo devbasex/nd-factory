@@ -51,7 +51,7 @@ async function connected(o: { machine?: Partial<MachineRow>; features?: string }
   const deps = {
     operations: OPERATIONS,
     handlers: createMachineHandlers({ ...e.deps, flags: { isOn: async () => true } }),
-    scope: { seatsOf: async () => [], childOf: async () => null, projectsOfTeams: async () => [], projectOfTarget: async (op) => machineTargetOf(op), laneOf: async () => [], transferTargetOf: async () => null, isHumanOnlyItem: async () => false, isMissionClosedItem: async () => true },
+    scope: { seatsOf: async () => [], projectsOfTeams: async () => [], projectOfTarget: async (op) => machineTargetOf(op), laneOf: async () => [], transferTargetOf: async () => null, isHumanOnlyItem: async () => false, isMissionClosedItem: async () => true },
     auth: {} as DispatchDeps["auth"],
     db: e.userDb,
     clock: e.deps.clock,

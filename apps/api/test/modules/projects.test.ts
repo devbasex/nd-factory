@@ -105,7 +105,7 @@ function world(options: { github?: boolean } = {}) {
   };
   const seat = (teamId: Id<"team">, userId: Id<"usr">, role: "owner" | "member") => {
     table.seed("teams", writeRow(seatCodec, { schema_version: 1, version: 1, incarnation: INC, team_id: teamId, user_id: userId, role, added_at: AT }));
-    table.setIndex("teams", "user-seats", table.rows("teams").map(({ user_id, team_id, role }) => ({ user_id, team_id, role })));
+    table.setIndex("teams", "user-seats", table.rows("teams").map(({ sk, user_id, team_id, role }) => ({ sk, user_id, team_id, role })));
   };
   for (const userId of [OWNER, MEMBER, OUTSIDER, SECOND_OWNER]) table.seed("users", writeRow(cognitoSubjectCodec, { schema_version: 1, version: 1, incarnation: INC, cognito_sub: `sub-${userId}`, cognito_username: `google_${userId}`, idp: "google", subject: userId, user_id: userId, bound_auth_time: AT }));
   seat(TEAM, OWNER, "owner");

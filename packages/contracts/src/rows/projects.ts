@@ -42,8 +42,6 @@ export const projectRow = overwriteRow(1, {
       gcp: z.looseObject({ provider: gcpProvider, service_account: gcpServiceAccount.optional(), delivery: secretDelivery }).optional(),
     })
     .optional(),
-  // 子どもの作品のプロジェクトの、作った子ども。無ければ子どもの作品でなく、どの子どもにも見えない（docs/nd-factory/kids-mode.md）
-  child_user_id: idOf("usr").optional(),
   created_at: utcDateTime,
 });
 export type ProjectRow = z.infer<typeof projectRow>;

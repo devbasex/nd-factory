@@ -48,11 +48,6 @@ export function fakeScope(table: FakeTable, options: FakeScopeOptions = {}): Sco
       }
       return seats;
     },
-    // 子どもの利用者の見え方は、本物の読み手で照らす（apps/api/test/modules/children.test.ts）
-    async childOf() {
-      guard("childOf");
-      return null;
-    },
     async projectsOfTeams(teamIds) {
       guard("projectsOfTeams");
       const out: TeamProject[] = [];
