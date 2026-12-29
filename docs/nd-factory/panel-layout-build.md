@@ -108,7 +108,7 @@ Dockview の CSS の変数（`--dv-*`）を、今の色のトークン（`ui/tok
 | 「承認待ち・問い合わせ」の材料 | 1 つだけのパネル（サブペイン） | 承認待ちの詳細のタブ。メインペイン | 20（場所）・[#2108](https://github.com/devbasex/nd-factory/issues/2108)（タブ） |
 | 文書 | サブペインに開く | メインペインに開く | 20 |
 | 会話を 4 つ横に並べて測る性能の e2e（`e2e/session-tabs-speed.spec.ts`） | 4 つを横に並べる | 3 つのペインに 1 つずつ置く（同時に見える数の上限） | 19 |
-| 分ける・移すの e2e（`e2e/panel-layout.spec.ts`・`panel-layout-touch.spec.ts`・`session-tabs.spec.ts`・`document-panel.spec.ts`・`test/panel-layout.test.tsx`） | 右に分けて並べる | サブペインへ動かして並べる | 19 |
+| 分ける・移すのテスト（`e2e/panel-layout.spec.ts`・`panel-layout-touch.spec.ts`・`document-panel.spec.ts`・`test/panel-layout.test.tsx`・`test/panels-app.test.tsx`） | 右に分けて並べる | サブペインへ動かして並べる | 19 |
 
 **そのまま使うもの**: Dockview と色の当て方・タブの部品と閉じ方・境目のキーボード・最大化・つながる会話のタブを 1 つにまとめること（`session-tabs.ts` の `mergeTabs`）・アクティビティバーとサイドバーの開閉と幅・承認待ちの一覧の部品とベル・進捗の「合わせる・固定」・見えないパネルの読み直しを止めること・640〜1023 px の 2 列の形・640 px 未満の下端の帯。
 
