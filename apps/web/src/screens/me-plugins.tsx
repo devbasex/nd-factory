@@ -5,7 +5,9 @@ import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
-import { PLUGIN_ADD_PATH, PluginAdd, PluginContents } from "./me-plugin-add.tsx";
+import { PLUGIN_ADD_PATH, PluginAdd } from "./me-plugin-add.tsx";
+import { isSkillOnly, PluginContents } from "./me-plugin-offer.tsx";
+import { KindSwitch, type PluginKind } from "./me-plugin-search.tsx";
 import { type Notice, usePluginRemoval } from "./plugin-removal.ts";
 import { type ItemView, useOpenItem } from "./settings/settings-frame.tsx";
 import { type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
@@ -20,13 +22,8 @@ export type PluginCounts = { all: number; enabled: number };
 // onCount は、読めた数を設定の項目の行へ返す。読めていなければ null
 type Props = { client: RouteClient<"R14">; io: ScreenIo; onCount: (counts: PluginCounts | null) => void };
 
-const KINDS = ["all", "connectors", "skills"] as const;
-type Kind = (typeof KINDS)[number];
-
-const isSkillOnly = ({ kind, contents }: Plugin) => kind === "skill" || (contents !== null && contents.length > 0 && contents.every((c) => c.kind === "skill"));
-
 // コネクタの行は、まだこの一覧に無い（#2417）
-const MATCHES: Record<Kind, (plugin: Plugin) => boolean> = { all: () => true, connectors: () => false, skills: isSkillOnly };
+const MATCHES: Record<PluginKind, (plugin: Plugin) => boolean> = { all: () => true, connectors: () => false, skills: isSkillOnly };
 
 /** 「プラグインとシークレット」の項目の中で切り替える表示。id は ?item= の値 */
 export const PLUGIN_SECRET_VIEWS = [
@@ -94,7 +91,7 @@ export function PluginList({ client, io, onCount }: Props) {
 
   const adding = useSearchParams()[0].get("add") === "1";
   const [find, setFind] = useState("");
-  const [kind, setKind] = useState<Kind>("all");
+  const [kind, setKind] = useState<PluginKind>("all");
   // 最後に押した行。まとまりを移ると行が作り直されるので、フォーカスを返すのに使う
   const touched = useRef<string | null>(null);
 
@@ -155,13 +152,7 @@ export function PluginList({ client, io, onCount }: Props) {
       {shown === null ? null : (
         <>
           <input type="search" aria-label={t("screens.plugins.find")} placeholder={t("screens.plugins.find")} value={find} onChange={(event) => setFind(event.target.value)} />
-          <div className="nd-plugin-kinds" role="group" aria-label={t("screens.plugins.kinds")}>
-            {KINDS.map((value) => (
-              <Button key={value} aria-pressed={kind === value} onClick={() => setKind(value)}>
-                {t(`screens.plugins.${value}`)}
-              </Button>
-            ))}
-          </div>
+          <KindSwitch kind={kind} onKind={setKind} />
           {found.length > 0 ? null : <p data-part="nothing">{t(isEmpty ? "screens.plugins.empty" : "screens.plugins.none")}</p>}
           {isEmpty ? (
             <p>

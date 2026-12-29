@@ -54,6 +54,21 @@ const KIT = [
   { path: "tracker", name: "tracker", kind: "plugin", contents: [{ kind: "skill", name: "triage" }, { kind: "hook", name: "PreToolUse" }, { kind: "mcp_server", name: "tracker-api" }], secret_names: ["TRACKER_TOKEN"], mcp_hosts: ["mcp.example.com"], problem: null },
 ];
 
+// 検索の元。公式の一覧の 5 件のうち、Skill だけを持つのは slides と outline、追加できないのは chat-bridge
+const LISTED_SHA = "d".repeat(40);
+const listed = (name: string, en: string, folder: Row) => ({
+  entry: { source: "official", name, title: { en: name, ja: null }, description: { en, ja: null }, kind: "plugin", place: { repository: "acme/listed", path: name, commit_sha: LISTED_SHA } },
+  folder: { path: name, name, kind: "plugin", secret_names: [], mcp_hosts: [], problem: null, ...folder },
+});
+const LISTED = [
+  listed("code-check", "Review a diff", { contents: [{ kind: "skill", name: "review" }, { kind: "skill", name: "audit" }, { kind: "hook", name: "PostToolUse" }] }),
+  listed("chat-bridge", "Send messages to a chat", { contents: [{ kind: "mcp_server", name: "bridge" }], problem: "plugin_needs_writable_folder" }),
+  listed("slides", "Make a slide deck", { contents: [{ kind: "skill", name: "slides" }] }),
+  listed("outline", "Outline a document", { contents: [{ kind: "skill", name: "outline" }] }),
+  listed("table-reader", "Read tables and write SQL", { contents: [{ kind: "command", name: "query" }] }),
+];
+const CONNECTORS = ["notion", "calendar", "tickets"].map((name) => ({ source: "connectors", name, title: { en: name, ja: name }, description: { en: "Search and read", ja: "検索と読み取り" }, kind: "connector", place: null }));
+
 type Server = { world: LocalWorld; rows: Row[]; failUpdate: boolean };
 
 /** 選択を持つ作り物の API。足すと、本物と同じく有効で、すべてのプロジェクトで使う形になる */
@@ -64,10 +79,17 @@ function serverOf({ rows = [NOTES, TOOLS], on = true, locale = "ja" }: { rows?: 
   server.world.replies = {
     "users.get": { ok: true, item: { ...SELF, locale } },
     "feature_flags.get": { ok: true, item: { flags: [{ name: "plugins", on }] } },
-    "plugin_catalog.get": ({ repository }: Row) => (repository === "acme/kit" ? { ok: true, item: { repository, commit_sha: KIT_SHA, plugins: KIT, omitted: 0 } } : { ok: false, status: 404, reason: "not_found" }),
+    "plugin_catalog.list": ({ source }: Row) => listOf(source === "official" ? LISTED.map(({ entry }) => entry) : CONNECTORS),
+    "plugin_catalog.get": ({ repository, path, commit_sha }: Row) => {
+      if (repository === "acme/kit") return { ok: true, item: { repository, commit_sha: KIT_SHA, plugins: KIT, omitted: 0 } };
+      const shared = { secret_names: [], mcp_hosts: [], problem: null };
+      const folders: Row[] = repository === "acme/listed" ? LISTED.map(({ folder }) => folder) : [NOTES, TOOLS].filter((row) => row["repository"] === repository).map((row) => ({ path: row["path"], name: row["name"], kind: row["kind"], contents: row["contents"], ...shared }));
+      const plugins = folders.filter((folder) => folder["path"] === path);
+      return plugins.length === 0 ? { ok: false, status: 404, reason: "not_found" } : { ok: true, item: { repository, commit_sha, plugins, omitted: 0 } };
+    },
     "plugins.list": () => listOf(server.rows),
     "plugins.create": ({ idempotency_key: _key, ...place }: Row) => {
-      const known = [NOTES, TOOLS, ...KIT.map((row): Row => ({ repository: "acme/kit", ...row }))].find((row) => row["repository"] === place["repository"] && row["path"] === place["path"])!;
+      const known = [NOTES, TOOLS, ...KIT.map((row): Row => ({ repository: "acme/kit", ...row })), ...LISTED.map(({ folder }): Row => ({ repository: "acme/listed", ...folder }))].find((row) => row["repository"] === place["repository"] && row["path"] === place["path"])!;
       if (server.rows.some((row) => row["name"] === known["name"])) return { ok: false, status: 409, reason: "name_taken" };
       const row = pluginRow(50 + server.world.calls.length, { name: known["name"], kind: known["kind"], contents: known["contents"], ...place });
       server.rows = [...server.rows, row];
@@ -249,11 +271,11 @@ test("行に名前・種類・提供元と「AI が追加」、上に違いと�
   await noWayAhead(page);
 });
 
-/** まだ無い機能（検索・更新・「使うプロジェクト」）への道が無い */
+/** まだ無い機能（更新・「使うプロジェクト」）への道が無い */
 async function noWayAhead(page: Page): Promise<void> {
   await expect(area(page).locator('a:not([href="/me?item=secrets"], [href="/me?item=plugins&add=1"])')).toHaveCount(0);
   await expect(area(page).getByRole("button", { name: /追加|更新|検索/ })).toHaveCount(0);
-  await expect(area(page)).not.toContainText(/使うプロジェクト|新しいバージョン|検索して追加/);
+  await expect(area(page)).not.toContainText(/使うプロジェクト|新しいバージョン/);
 }
 
 test("何も入れていなければ、何ができるかの 1 文を出す", async ({ page }) => {
@@ -265,9 +287,15 @@ test("何も入れていなければ、何ができるかの 1 文を出す", as
 const adding = (page: Page) => page.locator('main [data-part="plugin-add"]');
 const offer = (page: Page, path: string) => adding(page).locator(`[data-folder="${path}"]`);
 
+/** 「追加」のメニューから、GitHub のリポジトリを指す欄を出す */
+async function openRepository(page: Page, words: { menu: string; fromRepository: string }): Promise<void> {
+  await adding(page).getByRole("button", { name: words.menu, exact: true }).click();
+  await adding(page).getByRole("button", { name: words.fromRepository }).click();
+}
+
 const ADD_WORDS = {
-  ja: { repository: "GitHub のリポジトリ", read: "中身を読む", look: (name: string) => `${name} の中身を見る`, add: (name: string) => `${name} を追加`, already: "追加済み", undo: "元に戻す", unasked: ["AI の許可を通らずに動き", "シークレットも読めます"], claudeOnly: "Codex と Kiro には届きません", missing: "リポジトリが見つからないか、読めません", taken: "同じ名前のものを追加済みです" },
-  en: { repository: "GitHub repository", read: "Read contents", look: (name: string) => `View contents of ${name}`, add: (name: string) => `Add ${name}`, already: "Added", undo: "Undo", unasked: ["without the AI asking for permission", "read the secrets"], claudeOnly: "does not reach Codex or Kiro", missing: "The repository was not found", taken: "already added one with this name" },
+  ja: { menu: "追加", fromRepository: "GitHub のリポジトリから追加", repository: "GitHub のリポジトリ", read: "中身を読む", look: (name: string) => `${name} の中身を見る`, add: (name: string) => `${name} を追加`, already: "追加済み", undo: "元に戻す", unasked: ["AI の許可を通らずに動き", "シークレットも読めます"], claudeOnly: "Codex と Kiro には届きません", missing: "リポジトリが見つからないか、読めません", taken: "同じ名前のものを追加済みです" },
+  en: { menu: "Add", fromRepository: "Add from a GitHub repository", repository: "GitHub repository", read: "Read contents", look: (name: string) => `View contents of ${name}`, add: (name: string) => `Add ${name}`, already: "Added", undo: "Undo", unasked: ["without the AI asking for permission", "read the secrets"], claudeOnly: "does not reach Codex or Kiro", missing: "The repository was not found", taken: "already added one with this name" },
 } as const;
 
 for (const locale of ["ja", "en"] as const) {
@@ -288,12 +316,14 @@ for (const locale of ["ja", "en"] as const) {
         await area(page).locator('[data-part="add-first"]').click();
         await expect(page).toHaveURL(/\/me\?item=plugins&add=1$/);
 
-        // 公式の一覧と検索の欄は、まだ出さない
-        await expect(adding(page).getByRole("searchbox")).toHaveCount(0);
-        await expect(adding(page)).not.toContainText(/公式|Anthropic|official|検索|search/i);
-        await sound("追加のページ");
-
         const repository = adding(page).getByRole("textbox", { name: words.repository });
+        await expect(adding(page).getByRole("searchbox")).toBeVisible();
+        await expect(repository).toHaveCount(0);
+        await sound("追加のページ");
+        await openRepository(page, words);
+        await expect(repository).toBeFocused();
+        await sound("リポジトリの欄");
+
         const read = adding(page).getByRole("button", { name: words.read, exact: true });
         await repository.fill("acme/none");
         await read.click();
@@ -364,6 +394,134 @@ for (const width of [1280, 390]) {
     await adding(page).getByRole("link", { name: "プラグインとシークレット" }).click();
     await expect(page).toHaveURL(/\/me\?item=plugins$/);
     await expect(row(page, "release-notes")).toBeVisible();
+  });
+}
+
+const searchBox = (page: Page) => adding(page).getByRole("searchbox");
+const found = (page: Page, name: string) => adding(page).locator(`[data-offer="${name}"]`);
+const offersIn = (page: Page, id: "connectors" | "official" | "own") => adding(page).locator(`[data-group="${id}"] [data-offer]`).evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset["offer"]));
+const ADD_PAGE = `${PAGE}&add=1`;
+
+const SEARCH_WORDS = {
+  ja: { add: "slides を追加", already: "✓ 追加済み", missing: ["「zzz」は見つかりません", "「追加」から、GitHub のリポジトリを指定して追加できます"], look: "code-check の中身を見る", notSafe: "安全の保証ではありません" },
+  en: { add: "Add slides", already: "✓ Added", missing: ['"zzz" was not found', "point to a GitHub repository"], look: "View contents of code-check", notSafe: "does not guarantee that it is safe" },
+} as const;
+
+for (const locale of ["ja", "en"] as const) {
+  for (const width of [1280, 390]) {
+    test(`検索で見つからないときの案内と、追加済みの印と、公式の一覧が安全の保証でないことが出る（${locale}・${width} px）`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const words = SEARCH_WORDS[locale];
+      const slides = pluginRow(3, { name: "slides", repository: "acme/listed", path: "slides", commit_sha: LISTED_SHA });
+      await open(page, { locale, rows: [slides], path: ADD_PAGE });
+      const sound = async (scene: string) => {
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), scene).toBe(true);
+        expect(await smallTargets(page), scene).toEqual([]);
+        expect((await new AxeBuilder({ page }).include('main [data-part="plugin-add"]').analyze()).violations.map((v) => v.id), scene).toEqual([]);
+      };
+      await expect(found(page, "code-check").locator('[data-part="counts"]')).toBeVisible();
+      await expect(adding(page)).not.toContainText(/安全|審査|verified|safe/i);
+      await found(page, "code-check").getByRole("button", { name: words.look }).click();
+      await expect(found(page, "code-check").locator('[data-part="look"]')).toContainText(words.notSafe);
+      await sound("中身を見た");
+
+      await searchBox(page).fill("slide");
+      await expect(found(page, "slides")).toContainText(words.already);
+      await expect(found(page, "slides").getByRole("button", { name: words.add })).toHaveCount(0);
+      await sound("追加済み");
+
+      await searchBox(page).fill("zzz");
+      for (const text of words.missing) await expect(adding(page).locator('[data-part="nothing"]')).toContainText(text);
+      await sound("見つからない");
+    });
+  }
+}
+
+test("検索していない間は、まとまりごとに 2 件ずつ出て、「すべて表示」で残りも出る。切り替えると、コネクタだけ・Skill だけを持つものだけになる", async ({ page }) => {
+  await open(page, { path: ADD_PAGE });
+  const expectOffers = async (connectors: string[], official: string[], own: string[]) => {
+    await expect.poll(() => offersIn(page, "connectors")).toEqual(connectors);
+    await expect.poll(() => offersIn(page, "official")).toEqual(official);
+    await expect.poll(() => offersIn(page, "own")).toEqual(own);
+  };
+  const own = ["release-notes", "deploy-tools"];
+  const few = [["notion", "calendar"], ["code-check", "chat-bridge"], own] as const;
+  await expectOffers([...few[0]], [...few[1]], own);
+  // 2 件のまとまりには出さない
+  await expect(adding(page).getByRole("button", { name: /をすべて表示$/ })).toHaveCount(2);
+
+  const kind = (name: string) => adding(page).getByRole("group", { name: "種類" }).getByRole("button", { name, exact: true });
+  await kind("コネクタ").click();
+  await expectOffers([...few[0]], [], []);
+  await kind("Skills").click();
+  await expectOffers([], ["slides", "outline"], ["release-notes"]);
+  await expect(adding(page).locator('[data-part="checking"]')).toHaveCount(0);
+  await kind("すべて").click();
+  await expectOffers([...few[0]], [...few[1]], own);
+
+  await adding(page).getByRole("button", { name: "Anthropic の公式の一覧をすべて表示" }).click();
+  await expectOffers([...few[0]], LISTED.map(({ entry }) => entry.name), own);
+  await adding(page).getByRole("button", { name: "コネクタをすべて表示" }).click();
+  await expectOffers(["notion", "calendar", "tickets"], LISTED.map(({ entry }) => entry.name), own);
+  // 残りの行の中身は、見えてから読む
+  await found(page, "table-reader").scrollIntoViewIfNeeded();
+  await expect(found(page, "table-reader").locator('[data-part="counts"]')).toHaveText("中身: コマンド 1");
+
+  await kind("Skills").click();
+  await searchBox(page).fill("deck");
+  await expectOffers([], ["slides"], []);
+});
+
+test("行に提供元・種類・用途・中身の数が出て、追加できないものには「追加」の代わりに理由が出る", async ({ page }) => {
+  await open(page, { path: ADD_PAGE });
+  const check = found(page, "code-check");
+  for (const text of ["Anthropic の公式の一覧", "プラグイン", "Review a diff"]) await expect(check).toContainText(text);
+  await expect(check.locator('[data-part="counts"]')).toHaveText("中身: Skill 2 ・ フック 1");
+  await expect(check.getByRole("button", { name: "code-check の中身を見る" })).toBeVisible();
+  await expect(check.getByRole("button", { name: "code-check を追加" })).toBeVisible();
+
+  const bridge = found(page, "chat-bridge");
+  await expect(bridge.locator('[data-reason="plugin_needs_writable_folder"]')).toContainText("追加できません");
+  await expect(bridge.getByRole("button", { name: "chat-bridge の中身を見る" })).toBeVisible();
+  await expect(bridge.getByRole("button", { name: /を追加$/ })).toHaveCount(0);
+
+  await expect(found(page, "notion")).toContainText("nd-factory が用意");
+  await expect(found(page, "notion").locator("[data-reason]")).toContainText("コネクタの接続は、まだ使えません");
+  await expect(found(page, "release-notes")).toContainText("GitHub: acme/skills");
+});
+
+test("検索から 1 つ入れるまでが、会話から 4 回、「プラグイン」のページから 2 回で済み、「元に戻す」で戻せる", async ({ page }) => {
+  const server = await open(page, { path: urlOf() });
+  const more = area(page).getByRole("link", { name: "その他のプラグインを検索して追加 →" });
+  const done = found(page, "slides").getByText("✓ 追加済み");
+  const add = async (count: ReturnType<typeof countActions>) => {
+    await count.tap(more);
+    await expect(page).toHaveURL(/\/me\?item=plugins&add=1$/);
+    await searchBox(page).fill("slide");
+    await count.tap(found(page, "slides").getByRole("button", { name: "slides を追加" }));
+  };
+  const count = countActions(page, done);
+  await count.tap(menu(page));
+  await count.tap(page.locator('.nd-account [data-account="plugins"]'));
+  await add(count);
+  assertBudget("会話から検索して追加する", await count.result(), { actions: 4, pages: 1 });
+  expect(sent(server, "plugins.create")).toEqual([{ repository: "acme/listed", path: "slides", commit_sha: LISTED_SHA, idempotency_key: expect.any(String) }]);
+
+  await found(page, "slides").getByRole("button", { name: "元に戻す" }).click();
+  await expect(found(page, "slides").getByRole("button", { name: "slides を追加" })).toBeVisible();
+  await adding(page).getByRole("link", { name: "プラグインとシークレット" }).click();
+  const again = countActions(page, done);
+  await add(again);
+  assertBudget("ページから検索して追加する", await again.result(), { actions: 2, pages: 0 });
+});
+
+for (const word of ["openai", "aws"]) {
+  test(`「${word}」を検索すると、シークレットの表示への道が出る`, async ({ page }) => {
+    await open(page, { path: ADD_PAGE });
+    await searchBox(page).fill(word);
+    await adding(page).locator('[data-part="secret"]').getByRole("link", { name: "シークレットを開く" }).click();
+    await expectView(page, "secrets");
   });
 }
 

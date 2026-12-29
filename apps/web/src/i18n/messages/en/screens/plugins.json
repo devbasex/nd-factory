@@ -17,6 +17,7 @@
       "byAgent": "Added by AI",
       "source": "GitHub: {{repository}}",
       "kind": {
+        "connector": "Connector",
         "skill": "Skill",
         "plugin": "Plugin"
       },
@@ -57,7 +58,7 @@
         "ndf": "Used to run development, so it can't be turned off or deleted"
       },
       "add": {
-        "open": "Add a plugin →",
+        "open": "Search for other plugins to add →",
         "title": "Add a plugin",
         "repository": "GitHub repository",
         "folder": "Folder (optional)",
@@ -83,9 +84,26 @@
         "scope": "Reach: inside the session container",
         "unasked": "Hooks and MCP servers run without the AI asking for permission, and can also read the secrets passed to the session.",
         "claudeOnly": "It works in Claude Code conversations. It does not reach Codex or Kiro.",
-        "pinned": "Pinned to version {{version}}"
+        "pinned": "Pinned to version {{version}}",
+        "fromRepository": "Add from a GitHub repository",
+        "search": "Search plugins",
+        "searchHint": "Search by name or purpose",
+        "official": "Anthropic's official list",
+        "own": "Repositories you added",
+        "byService": "Provided by nd-factory",
+        "showAll": "Show all",
+        "showAllOf": "Show all: {{name}}",
+        "readingContents": "Reading contents",
+        "checking": "Looking for ones with only skills ({{done}} of {{total}} checked)",
+        "notSafe": "Being on the official list does not guarantee that it is safe.",
+        "asSecret": "When commands or scripts use the value directly, register it as a secret",
+        "none": "There is nothing to add right now",
+        "notFound": "\"{{word}}\" was not found. Use Add to point to a GitHub repository and add from there.",
+        "offline": "You're offline. You can search and add once you're online"
       },
       "refused": {
+        "catalog_unavailable": "Anthropic's official list can't be read right now. Try again later (up to an hour)",
+        "connector_not_ready": "Connecting to services isn't available yet",
         "feature_disabled": "Plugins are not available right now",
         "name_taken": "You already added one with this name. To replace it, delete the old one under Plugins first",
         "not_found": "The repository was not found or can't be read. Check the name and, if it is private, that the GitHub App allows it or a project has it registered",

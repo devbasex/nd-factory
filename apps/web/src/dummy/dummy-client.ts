@@ -130,6 +130,7 @@ import repositoriesList from "@nd-factory/contracts/generated/dummy/repositories
 import repositoriesRemove from "@nd-factory/contracts/generated/dummy/repositories.remove.json";
 import repositoriesUpdate from "@nd-factory/contracts/generated/dummy/repositories.update.json";
 import pluginCatalogGet from "@nd-factory/contracts/generated/dummy/plugin_catalog.get.json";
+import pluginCatalogList from "@nd-factory/contracts/generated/dummy/plugin_catalog.list.json";
 import pluginsCreate from "@nd-factory/contracts/generated/dummy/plugins.create.json";
 import pluginsDelete from "@nd-factory/contracts/generated/dummy/plugins.delete.json";
 import pluginsList from "@nd-factory/contracts/generated/dummy/plugins.list.json";
@@ -334,6 +335,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "local_browsers.report": localBrowsersReport as DummyDoc,
   "local_browsers.update": localBrowsersUpdate as DummyDoc,
   "plugin_catalog.get": pluginCatalogGet as DummyDoc,
+  "plugin_catalog.list": pluginCatalogList as DummyDoc,
   "connections.complete": connectionsComplete as DummyDoc,
   "connections.create": connectionsCreate as DummyDoc,
   "connections.delete": connectionsDelete as DummyDoc,

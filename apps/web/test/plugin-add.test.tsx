@@ -18,16 +18,21 @@ const SHA = "a".repeat(40);
 const FOLDER = { path: "skills/notes", name: "notes", kind: "skill", contents: [{ kind: "skill", name: "notes" }], secret_names: [], mcp_hosts: [], problem: null };
 const CATALOG = { repository: "acme/skills", commit_sha: SHA, plugins: [FOLDER], omitted: 0 };
 
+type ListAnswer = { ok: true; items: unknown[]; next_cursor: string | null } | { ok: false; status: number; reason: string };
+const EMPTY: ListAnswer = { ok: true, items: [], next_cursor: null };
+const entry = (n: number) => ({ source: "official", name: `listed-${n}`, title: { en: `listed-${n}`, ja: null }, description: { en: "", ja: null }, kind: "plugin", place: { repository: "acme/skills", path: `listed-${n}`, commit_sha: SHA } });
+
 beforeEach(() => installLocks());
 afterEach(unmountAll);
 
 /** 答えを決めた作り物の API につないで描く。requestReason は、要求の全体を断る理由 */
-function open({ locale = "ja", catalog = { ok: true, item: CATALOG }, create, requestReason }: { locale?: Locale; catalog?: Answer; create?: Answer; requestReason?: string }) {
+function open({ locale = "ja", catalog = { ok: true, item: CATALOG }, official = EMPTY, create, requestReason }: { locale?: Locale; catalog?: Answer; official?: ListAnswer; create?: Answer; requestReason?: string }) {
+  const answers: Record<string, (item: Record<string, unknown>) => unknown> = { "plugin_catalog.get": () => catalog, "plugin_catalog.list": ({ source }) => (source === "official" ? official : EMPTY), "plugins.create": () => create };
   const sent: { name: string; item: Record<string, unknown> }[] = [];
   const client = {
     call: async (name: string, items: readonly Record<string, unknown>[]) => {
       sent.push({ name, item: items[0]! });
-      const result = requestReason === undefined ? { ok: true, results: [name === "plugin_catalog.get" ? catalog : create] } : { ok: false, status: 503, reason: requestReason };
+      const result = requestReason === undefined ? { ok: true, results: [answers[name]!(items[0]!)] } : { ok: false, status: 503, reason: requestReason };
       return { kind: "response", status: 200, result, retryAfter: null, date: null, owner: SESSION };
     },
   } as unknown as RouteClient<"R14">;
@@ -40,12 +45,14 @@ function open({ locale = "ja", catalog = { ok: true, item: CATALOG }, create, re
   } as unknown as ScreenIo;
   const { host } = render(<PluginAdd client={client} io={io} plugins={[]} />, createI18n(locale, "UTC", () => NOW));
   const read = (repository: string, folder = "") => {
-    const [name, path] = host.querySelectorAll("input");
+    click(host.querySelector(".nd-menu-button"));
+    click(host.querySelector("[data-menu-item]"));
+    const [name, path] = host.querySelectorAll('[data-part="repository"] input');
     typeInto(name, repository);
     typeInto(path, folder);
     click(host.querySelector('button[type="submit"]'));
   };
-  return { host, sent, read, alert: () => host.querySelector('[role="alert"]')?.textContent ?? "" };
+  return { host, sent, read, alert: () => host.querySelector('[data-part="repository"] [role="alert"]')?.textContent ?? "", reads: () => sent.filter(({ name }) => name === "plugin_catalog.get").map(({ item }) => item) };
 }
 
 const reasonsOf = (name: string) => itemReasonsOf(OPERATIONS.find((op) => op.name === name)!);
@@ -106,7 +113,7 @@ describe("リポジトリとフォルダの入力", () => {
   ])("%s と「%s」を読む", async (repository, folder, name, path) => {
     const page = open({});
     page.read(repository, folder);
-    await until(() => expect(page.sent).toEqual([{ name: "plugin_catalog.get", item: { repository: name, path } }]));
+    await until(() => expect(page.reads()).toEqual([{ repository: name, path }]));
   });
 
   it.each([
@@ -117,7 +124,7 @@ describe("リポジトリとフォルダの入力", () => {
     const page = open({});
     page.read(repository, folder);
     await until(() => expect(page.host.querySelector('input[aria-invalid="true"]')).not.toBeNull());
-    expect(page.sent).toEqual([]);
+    expect(page.reads()).toEqual([]);
   });
 });
 
@@ -125,4 +132,28 @@ it("上限を超えて出していないものがあれば、その数と、フ�
   const page = open({ catalog: { ok: true, item: { ...CATALOG, omitted: 7 } } });
   page.read("acme/skills");
   await until(() => expect(page.host.querySelector('[data-part="omitted"]')?.textContent).toContain("7 件"));
+});
+
+describe("公式の一覧を読めないとき", () => {
+  const notice = (host: HTMLElement) => host.querySelector('[data-part="unread"]');
+
+  it.each(["ja", "en"] as const)("理由と「もう一度読む」を出し、見つからないとは言わない（%s）", async (locale) => {
+    const { host } = open({ locale, official: { ok: false, status: 503, reason: "catalog_unavailable" } });
+    await until(() => expect(notice(host)).not.toBeNull());
+    expect(notice(host)!.textContent).not.toContain(unknownText(locale));
+    expect(isIn(locale, notice(host)!.querySelector("p")!.textContent)).toBe(true);
+    expect(host.querySelector('[data-part="nothing"]')).toBeNull();
+  });
+
+  it("中身を読む途中で GitHub の上限に当たったら、残りを読みに行かずに止まり、「もう一度読む」で続きから読む", async () => {
+    const page = open({ official: { ok: true, items: Array.from({ length: 9 }, (_, n) => entry(n)), next_cursor: null }, catalog: { ok: false, status: 503, reason: "github_rate_limited" } });
+    await until(() => expect(page.host.querySelectorAll("[data-offer]")).toHaveLength(2));
+    click(page.host.querySelector('[data-group="official"] .nd-plugin-head button'));
+    await until(() => expect(notice(page.host)).not.toBeNull());
+    expect(page.host.querySelectorAll("[data-offer]")).toHaveLength(9);
+    const stoppedAt = page.reads().length;
+    expect(stoppedAt).toBeLessThan(9);
+    click(notice(page.host)!.querySelector("button"));
+    await until(() => expect(page.reads().length).toBeGreaterThan(stoppedAt));
+  });
 });

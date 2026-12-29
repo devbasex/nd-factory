@@ -17,6 +17,7 @@
       "byAgent": "AI が追加",
       "source": "GitHub: {{repository}}",
       "kind": {
+        "connector": "コネクタ",
         "skill": "Skill",
         "plugin": "プラグイン"
       },
@@ -57,7 +58,7 @@
         "ndf": "開発の工程に使うので、無効にも削除もできません"
       },
       "add": {
-        "open": "プラグインを追加 →",
+        "open": "その他のプラグインを検索して追加 →",
         "title": "プラグインを追加",
         "repository": "GitHub のリポジトリ",
         "folder": "フォルダ（省略できます）",
@@ -83,9 +84,26 @@
         "scope": "届く範囲: セッションのコンテナの中",
         "unasked": "フックと MCP サーバーは、AI の許可を通らずに動き、セッションに渡したシークレットも読めます。",
         "claudeOnly": "使えるのは Claude Code の会話です。Codex と Kiro には届きません。",
-        "pinned": "バージョン {{version}} に固定します"
+        "pinned": "バージョン {{version}} に固定します",
+        "fromRepository": "GitHub のリポジトリから追加",
+        "search": "プラグインを検索",
+        "searchHint": "名前か用途で検索",
+        "official": "Anthropic の公式の一覧",
+        "own": "自分が追加したリポジトリ",
+        "byService": "nd-factory が用意",
+        "showAll": "すべて表示",
+        "showAllOf": "{{name}}をすべて表示",
+        "readingContents": "中身を読んでいます",
+        "checking": "Skill だけを持つものを探しています（{{done}} / {{total}} 件を確認）",
+        "notSafe": "公式の一覧にあることは、安全の保証ではありません。",
+        "asSecret": "コマンドやスクリプトが値を直接使うときは、シークレットに登録します",
+        "none": "追加できるものは、今はありません",
+        "notFound": "「{{word}}」は見つかりません。「追加」から、GitHub のリポジトリを指定して追加できます。",
+        "offline": "オフラインです。検索と追加は、オンラインになってからできます"
       },
       "refused": {
+        "catalog_unavailable": "Anthropic の公式の一覧を、今は読めません。時間をおいて（長くて 1 時間）読み直してください",
+        "connector_not_ready": "コネクタの接続は、まだ使えません",
         "feature_disabled": "今はプラグインを使えません",
         "name_taken": "同じ名前のものを追加済みです。入れ替えるには、「プラグイン」で前のものを削除してから追加してください",
         "not_found": "リポジトリが見つからないか、読めません。名前と、非公開なら GitHub App の許可かプロジェクトへの登録を確認してください",
