@@ -1,4 +1,4 @@
-import type { KidsStage } from "@nd-factory/contracts/values";
+import { type KidsStage, kidsStage } from "@nd-factory/contracts/values";
 
 // 生まれた年と月から、子どもの学年と段を決める（docs/nd-factory/kids-mode.md の「学年を決める」）
 
@@ -39,3 +39,9 @@ export function schoolGradeOf(birth: { readonly year: number; readonly month: nu
 
 /** 学年から決まる段。中学生は「初めて」から始める */
 export const stageOfGrade = (grade: SchoolGrade): KidsStage => STAGE_OF_GRADE[grade];
+
+/** その学年の子に選べる段か。4 月 1 日生まれなどのずれを直せるよう、学年から決まる段の 1 つ上か下まで */
+export const stageFitsGrade = (stage: KidsStage, grade: SchoolGrade): boolean => {
+  const order = kidsStage.options;
+  return Math.abs(order.indexOf(stage) - order.indexOf(stageOfGrade(grade))) <= 1;
+};

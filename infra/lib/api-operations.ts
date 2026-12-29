@@ -170,5 +170,5 @@ export const UNDERSTANDING_OPERATIONS: readonly string[] = ["understandings.list
 // 同じく api-fn へ経路をつなぐ、フィーチャートグルの操作（#1750）と SaaS 管理の操作（#1751）
 export const FEATURE_FLAG_OPERATIONS: readonly string[] = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_developer_modes.list", "saas_developer_modes.update", "saas_audit_records.list", "saas_feature_usage.get"];
 // 同じく api-fn へ経路をつなぐ、チャイルドモードを許す操作（#3241）
-export const CHILD_MODE_OPERATIONS: readonly string[] = ["team_child_modes.update"];
+export const CHILD_MODE_OPERATIONS: readonly string[] = ["team_child_modes.update", "children.list", "children.create", "children.update", "children.delete", "children.restore"];
 export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...PLUGIN_OPERATIONS, ...CONNECTION_OPERATIONS, ...UNDERSTANDING_OPERATIONS, ...SECRET_OPERATIONS, ...ACCOUNT_GROUP_OPERATIONS, ...CHILD_MODE_OPERATIONS, ...FEATURE_FLAG_OPERATIONS];

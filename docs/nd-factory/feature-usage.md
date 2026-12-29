@@ -45,7 +45,7 @@
 | `problem_report` | `recorded`: 「問題を伝える」のダイアログから送った（`local_inputs.create`）。トグルは既定で Off なので、On にするまで `recent` になる |
 | `guide.safety_check` | `unmeasured`: カードは会話ログを読んで出すだけで、出しても API に何も送らない。別の道を選ぶのは検査が止めたときだけなので、その数は使われ方を表さない |
 | `guide.beginner_mode` | `recorded`: 進め方でビギナーモードを選んだ（`users.update`）。通常モードへ戻した分は数えない。トグルは既定で Off なので、On にするまで `recent` になる |
-| `guide.kids_mode` | `team_child_modes.update`。今トグルが絞る操作はこれだけである。トグルは既定で Off なので、On にするまで `recent` になる |
+| `guide.kids_mode` | `team_child_modes.update`・`children.create`・`children.update`。トグルは既定で Off なので、On にするまで `recent` になる |
 | `pc_diagnosis_guide` | `unmeasured`: 案内は端末で出すだけで、渡すのはほかの会話の文と同じ `local_inputs.create` である。専用の操作が無い |
 | `self_diagnosis` | `unmeasured`: `nd-diagnose` は PC の中だけで答え、API に何も送らない |
 | `stopped_session_reading` | `unmeasured`: 同じく、`nd-diagnose session` は PC の中だけで答える |
