@@ -19,7 +19,20 @@
       "pluginsShared": "Plugins and skills are not separated. Every group uses the same ones.",
       "moveTo": "Group that uses it",
       "moveEffect": "It moves as soon as you choose. Sessions in the group you choose will receive it, and sessions in a group it left can no longer use it from the next shell they start.",
-      "moved": "Moved to \"{{group}}\""
+      "moved": "Moved to \"{{group}}\"",
+      "notChosen": "No account group",
+      "gone": "Deleted account group",
+      "resume": "Account group: {{group}} (cannot be changed after the session starts)",
+      "start": {
+        "last": "Set to the one you last used in {{project}}.",
+        "continued": "Set to the one used by the session you are continuing.",
+        "first": "This is your first session in this project. Choose a group to start.",
+        "mission": "Mission sessions ask every time. Choose a group to start.",
+        "choose": "Choose a group to start.",
+        "fixed": "You cannot change it after the session starts.",
+        "secrets": "Choose an account group to see the names of the secrets the session will receive.",
+        "folders": "To turn a folder into a theme, first choose an account group under \"{{section}}\" below."
+      }
     }
   }
 }

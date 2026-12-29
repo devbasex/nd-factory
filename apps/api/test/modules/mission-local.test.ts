@@ -16,8 +16,15 @@ type At = Awaited<ReturnType<typeof setup>>;
 const on = (session_id: string, over: object = {}) => ({ machine_id: MCH, session_id, ...over });
 
 describe("本人と同じに通る操作", () => {
+  // アカウントグループを分けていることは、本人にだけ見せる（account-groups.test.ts の「一覧に出すアカウントグループ」）
+  it("読み出し session_containers.list は、使っているアカウントグループを除いて、本人と同じ中身を返す", async () => {
+    const at = await setup();
+    const mine = await at.read(ME, "session_containers.list", {});
+    expect(mine.items.length).toBeGreaterThan(0);
+    expect((await at.read(AI, "session_containers.list", {})).items).toEqual(mine.items.map(({ account_group: _own, ...row }) => row));
+  });
+
   it.each([
-    ["session_containers.list", {}],
     ["session_queues.list", on(DEV)],
     ["local_sessions.list", {}],
     ["local_inputs.list", on("organizer-1", { container_id: DEV })],

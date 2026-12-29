@@ -18,6 +18,9 @@ export const FIRST_ACCOUNT_GROUP = "default";
 const firstAccountGroup = z.literal(FIRST_ACCOUNT_GROUP);
 export const accountGroupRef = z.union([accountGroupId, firstAccountGroup]);
 export type AccountGroupRef = z.infer<typeof accountGroupRef>;
+// 一覧に返す、セッションが使っているもの。none は、選ばずに始めた印
+export const sessionAccountGroupRef = z.union([accountGroupRef, z.literal("none")]);
+export type SessionAccountGroupRef = z.infer<typeof sessionAccountGroupRef>;
 export const heldAccountGroupRef = z.union([accountGroupId, firstAccountGroup, z.literal("any")]);
 export type HeldAccountGroupRef = z.infer<typeof heldAccountGroupRef>;
 

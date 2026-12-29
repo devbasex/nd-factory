@@ -136,6 +136,8 @@ const sessionSecretItem = z.strictObject({
   delivery: secretDelivery,
   // どの置き場にも値が無ければ false
   has_value: z.boolean(),
+  // 本人が「どのグループでも使う」にしたもの。本人のログインで読んだときだけある
+  any_group: z.literal(true).optional(),
 });
 const sessionSecret = (n: number, over: Partial<z.infer<typeof sessionSecretItem>>): z.infer<typeof sessionSecretItem> => ({
   secret_id: `sec_${uuid(0xf400 + n)}`,
@@ -186,8 +188,9 @@ export const SECRET_OPERATIONS = [
     examples: { normal: [one({ secret_id: SECRETS[0]!.secret_id })], edge: [] },
   }),
   // account_group は、始めるときに選ぶアカウントグループ。省くと、2 つ以上の人には「どのグループでも使う」ものだけを返す
+  // mission は、そのプロジェクトのミッションのセッションに渡るものを読む印。プロジェクトの渡し方と渡すプロジェクトを見ずに、使える本人のシークレットをすべて返す
   read("session_secrets.list", ["F44"], {
-    item: z.strictObject({ project_id: idOf("prj"), repository: githubRepo, account_group: accountGroupRef.optional() }),
+    item: z.strictObject({ project_id: idOf("prj"), repository: githubRepo, account_group: accountGroupRef.optional(), mission: z.literal(true).optional() }),
     result: okList(sessionSecretItem),
     rowId: "secret_id",
     examples: {
