@@ -1,0 +1,38 @@
+import { z } from "zod";
+import { OperationDefinitionError } from "./operation-error.ts";
+import type { ReasonDef } from "./reasons.ts";
+
+// 失敗の要素の結果の形。操作の定義（operation.ts）が、成功の側と合わせて結果の和にする
+
+// 理由 1 つの失敗の要素の結果。status と reason を z.literal で縛る
+type FailureBranch<D extends ReasonDef> = z.ZodObject<
+  {
+    ok: z.ZodLiteral<false>;
+    status: z.ZodLiteral<D["status"]>;
+    reason: z.ZodLiteral<D["code"]>;
+    fields: z.ZodOptional<z.ZodArray<z.ZodString>>;
+  },
+  z.core.$strict
+>;
+
+export type ItemFailureSchema<RS extends readonly [ReasonDef, ...ReasonDef[]]> = z.ZodDiscriminatedUnion<
+  { -readonly [K in keyof RS]: FailureBranch<RS[K]> },
+  "reason"
+>;
+
+// 理由ごとのオブジェクトを、reason を判別の鍵にした和にする
+export function itemFailure<const RS extends readonly [ReasonDef, ...ReasonDef[]]>(reasons: RS): ItemFailureSchema<RS> {
+  const branches = reasons.map((r) =>
+    z.strictObject({
+      ok: z.literal(false),
+      status: z.literal(r.status),
+      reason: z.literal(r.code),
+      fields: z.array(z.string()).optional(),
+      // 本人が押すページの URL。ミッションの証明を断ったときだけ付く
+      ...(r.code === "human_only" ? { url: z.url().optional() } : {}),
+    }),
+  );
+  const [first, ...rest] = branches;
+  if (first === undefined) throw new OperationDefinitionError("失敗の要素の理由が空");
+  return z.discriminatedUnion("reason", [first, ...rest]) as unknown as ItemFailureSchema<RS>;
+}

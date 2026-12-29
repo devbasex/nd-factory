@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { itemFailure, type ItemFailureSchema } from "./item-failure.ts";
+import { OperationDefinitionError } from "./operation-error.ts";
 import { ITEM_REASONS, REASON_CODE, type ReasonDef } from "./reasons.ts";
 import { MAX_ITEMS } from "./values.ts";
 
@@ -6,6 +8,7 @@ import { MAX_ITEMS } from "./values.ts";
 
 // 要求の本文の要素の数の上限。値の正本は values.ts（itemsArray の既定）で、操作の規約の値としてここからも出す
 export { MAX_ITEMS };
+export { itemFailure, OperationDefinitionError };
 
 // 冪等の鍵の済みの行を残す秒（24 時間）
 export const IDEMPOTENCY_TTL_SECONDS = 86400;
@@ -158,10 +161,6 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   readonly description_en: string;
   readonly owner: IssueNumber;
 };
-
-export class OperationDefinitionError extends Error {
-  override name = "OperationDefinitionError";
-}
 
 const SEGMENT = "[a-z][a-z0-9_]*";
 const USER_NAME = new RegExp(`^${SEGMENT}\\.${SEGMENT}$`);
@@ -852,39 +851,6 @@ export function okList<R extends z.ZodType>(
   item: R,
 ): z.ZodObject<{ ok: z.ZodLiteral<true>; items: z.ZodArray<R>; next_cursor: z.ZodNullable<z.ZodString> }, z.core.$strict> {
   return z.strictObject({ ok: z.literal(true), items: z.array(item), next_cursor: z.string().nullable() });
-}
-
-// 理由 1 つの失敗の要素の結果。status と reason を z.literal で縛る
-export type FailureBranch<D extends ReasonDef> = z.ZodObject<
-  {
-    ok: z.ZodLiteral<false>;
-    status: z.ZodLiteral<D["status"]>;
-    reason: z.ZodLiteral<D["code"]>;
-    fields: z.ZodOptional<z.ZodArray<z.ZodString>>;
-  },
-  z.core.$strict
->;
-
-export type ItemFailureSchema<RS extends readonly [ReasonDef, ...ReasonDef[]]> = z.ZodDiscriminatedUnion<
-  { -readonly [K in keyof RS]: FailureBranch<RS[K]> },
-  "reason"
->;
-
-// 理由ごとのオブジェクトを、reason を判別の鍵にした和にする
-export function itemFailure<const RS extends readonly [ReasonDef, ...ReasonDef[]]>(reasons: RS): ItemFailureSchema<RS> {
-  const branches = reasons.map((r) =>
-    z.strictObject({
-      ok: z.literal(false),
-      status: z.literal(r.status),
-      reason: z.literal(r.code),
-      fields: z.array(z.string()).optional(),
-      // 本人が押すページの URL。ミッションの証明を断ったときだけ付く
-      ...(r.code === "human_only" ? { url: z.url().optional() } : {}),
-    }),
-  );
-  const [first, ...rest] = branches;
-  if (first === undefined) throw new OperationDefinitionError("失敗の要素の理由が空");
-  return z.discriminatedUnion("reason", [first, ...rest]) as unknown as ItemFailureSchema<RS>;
 }
 
 // その操作で起きうる要素の理由。ITEM_REASONS のうち空にならない always の 3 つを必ず含む。
