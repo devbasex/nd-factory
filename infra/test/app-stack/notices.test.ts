@@ -75,27 +75,27 @@ describe("AppStack の通知（#286）", () => {
     }
   });
 
-  it("GitHub App の秘密鍵を読めるのは、API の関数・通知を送る 2 つの関数・マシンの API の関数だけ（#2303・#3158）", () => {
+  it("GitHub App の秘密鍵を読めるのは、API の関数・通知を送る 2 つの関数・マシンの API の関数・コネクタの中継の関数だけ（#2303・#3158・#3413）", () => {
     const full = build({ ...BASE_SETTINGS, github_app: { app: { id: 1234, client_id: "example-app-client", slug: "acme-app" } } });
     const privateKey = secretNamed(full.template, "acme/test/github-app-private-key").id;
     const roles = Object.values(resources(full.template))
       .filter((r) => r.Type === "AWS::IAM::Policy" && JSON.stringify(r.Properties?.PolicyDocument).includes(privateKey))
       .flatMap((r) => (r.Properties?.["Roles"] as { Ref: string }[]).map((role) => role.Ref));
     const roleOf = (name: string) => (functionNamed(full.template, name).props["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
-    expect(roles.sort()).toEqual(["acme-test-api-fn", "acme-test-machine-api", "acme-test-notify-fn", "acme-test-notify-digest"].map(roleOf).sort());
+    expect(roles.sort()).toEqual(["acme-test-api-fn", "acme-test-connector-fn", "acme-test-machine-api", "acme-test-notify-fn", "acme-test-notify-digest"].map(roleOf).sort());
   });
 
-  // 渡し忘れると、承認のチェックが警告も残さずに付かなくなる
-  it("承認のチェックを付けるマシンの API の関数に、GitHub App の値を渡し、秘密の器は秘密鍵の 1 つだけを読ませる（#3158）", () => {
+  // 渡し忘れると、警告も残さずに、承認のチェックが付かなくなり、コネクタが選んでいないプロジェクトのどれでも使えなくなる
+  it.each(["acme-test-machine-api", "acme-test-connector-fn"])("%s に、GitHub App の値を渡し、秘密の器は秘密鍵の 1 つだけを読ませる（#3158・#3413）", (name) => {
     const full = build({ ...BASE_SETTINGS, github_app: { app: { id: 1234, client_id: "example-app-client", slug: "acme-app" } } });
-    const machineApi = functionNamed(full.template, "acme-test-machine-api");
+    const reader = functionNamed(full.template, name);
     const privateKey = { Ref: secretNamed(full.template, "acme/test/github-app-private-key").id };
     const clientSecret = { Ref: secretNamed(full.template, "acme/test/github-app-client-secret").id };
     // 起点は 5 つの値がそろったときだけ GitHub App を組む（apps/api の githubAppConfigOf）
-    expect(variablesOf(machineApi.props)).toMatchObject({ GITHUB_APP_ID: "1234", GITHUB_APP_CLIENT_ID: "example-app-client", GITHUB_APP_SLUG: "acme-app", GITHUB_APP_CLIENT_SECRET_ID: clientSecret, GITHUB_APP_PRIVATE_KEY_ID: privateKey });
-    expect(statementsFor(full.template, machineApi, "secretsmanager:GetSecretValue").flatMap((s) => [s["Resource"]].flat())).toEqual([privateKey]);
+    expect(variablesOf(reader.props)).toMatchObject({ GITHUB_APP_ID: "1234", GITHUB_APP_CLIENT_ID: "example-app-client", GITHUB_APP_SLUG: "acme-app", GITHUB_APP_CLIENT_SECRET_ID: clientSecret, GITHUB_APP_PRIVATE_KEY_ID: privateKey });
+    expect(statementsFor(full.template, reader, "secretsmanager:GetSecretValue").flatMap((s) => [s["Resource"]].flat())).toEqual([privateKey]);
     // App を設定していない設置には渡さない
-    expect(Object.keys(variablesOf(functionNamed(built.template, "acme-test-machine-api").props)).filter((k) => k.startsWith("GITHUB_APP_"))).toEqual([]);
+    expect(Object.keys(variablesOf(functionNamed(built.template, name).props)).filter((k) => k.startsWith("GITHUB_APP_"))).toEqual([]);
   });
 
   it("運用の知らせのメールは、設定に書いた宛先のまま SNS が直に送り、通知のトグルを読む関数を通らない（#1753）", () => {

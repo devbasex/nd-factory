@@ -2,6 +2,8 @@ import type { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- コネクタの暗号化のポートへ渡す KMS のクライアントを作る（横断の部品に KMS の呼び出しは無い）
 import { KMSClient } from "@aws-sdk/client-kms";
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- GitHub App の秘密鍵の読み手へ渡す Secrets Manager のクライアントを作る（横断の部品に Secrets Manager の呼び出しは無い）
+import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import { CONNECTORS } from "@nd-factory/contracts/connectors";
 import { appendAudit } from "@nd-factory/core/audit";
@@ -18,7 +20,9 @@ import { disconnect, type DisconnectTarget, type Removal } from "../modules/conn
 import { createConnectorRelay } from "../modules/connectors/relay.ts";
 import { createConnectorStore } from "../modules/connectors/store.ts";
 import { type ConnectorCaller, readConnectorCaller, readUsableConnector } from "../modules/local/connector-proofs.ts";
+import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
 import { type FeatureFlags, featureFlagsOf } from "../modules/saas/flags.ts";
+import { createPrivateRepositoriesCheck, isOpenProject, type PrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
 import { tableNamesOf } from "./api-fn.ts";
 
 // コネクタの中継の関数（Lambda）の起点（docs/nd-factory/connectors.md の「コネクタの中継」）。関数の URL で受け、証明の確かめ・表・鍵・操作の記録を
@@ -40,13 +44,15 @@ export type ConnectorFnDeps = Pick<ConnectorRelayDeps, "fetch" | "wait"> & {
   readonly flags: FeatureFlags;
   readonly cipher: ConnectorCipher;
   readonly webOrigin: string;
+  // 呼ぶたびに、要求 1 つの間だけ使う判定を返す
+  readonly privateRepositories: () => PrivateRepositoryCheck;
   readonly clock: Clock;
   readonly logFor: (requestId: string) => Logger;
 };
 
 /** 種類 1 つの今の状態。トグルが Off の種類は、在ることも知らせないよう null にする */
-async function grantOf({ db, flags }: ConnectorFnDeps, caller: ConnectorCaller, connector: ConnectorGrant["connector"]): Promise<ConnectorGrant | null> {
-  const usable = await readUsableConnector(db, flags, caller, connector.id);
+async function grantOf({ db, flags }: ConnectorFnDeps, caller: ConnectorCaller, connector: ConnectorGrant["connector"], isOpen: () => Promise<boolean>): Promise<ConnectorGrant | null> {
+  const usable = await readUsableConnector(db, flags, caller, connector.id, isOpen);
   if (usable.ok) return { connector, connection: usable.connection, stopped: false };
   switch (usable.refusal) {
     case "disabled":
@@ -65,7 +71,10 @@ async function grantOf({ db, flags }: ConnectorFnDeps, caller: ConnectorCaller, 
 async function admit(deps: ConnectorFnDeps, proof: string): Promise<Admission | null> {
   const caller = await readConnectorCaller(deps.db, deps.flags, proof, deps.clock.epochMs());
   if (caller === null) return null;
-  const grants = await Promise.all(CONNECTORS.map((connector) => grantOf(deps, caller, connector)));
+  // 種類ごとに読み直さない
+  let open: Promise<boolean> | undefined;
+  const isOpen = () => (open ??= isOpenProject(deps.db, deps.privateRepositories(), caller.projectId));
+  const grants = await Promise.all(CONNECTORS.map((connector) => grantOf(deps, caller, connector, isOpen)));
   return { userId: caller.userId, sessionId: caller.sessionId, projectId: caller.projectId, grants: grants.filter((grant) => grant !== null) };
 }
 
@@ -162,7 +171,10 @@ function defaultConnectorFnDeps(env: Readonly<Record<string, string | undefined>
   const clock = createClock();
   const logFor = (requestId: string): Logger => createLogger({ request_id: requestId, fn: FN, endpoint: "mcp" });
   const db = createDb(dynamoDocumentClient(), tableNamesOf(env));
-  return { db, flags: featureFlagsOf(db, clock, logFor("-")), cipher: createConnectorCipher(keyId, awsClient(KMSClient, "aws-control")), webOrigin, clock, logFor };
+  const log = logFor("-");
+  const githubConfig = githubAppConfigOf(env);
+  const github = githubConfig === null ? null : createGithubApp(githubConfig, secretReader(awsClient(SecretsManagerClient, "aws-control"), clock), { log, clock });
+  return { db, flags: featureFlagsOf(db, clock, log), privateRepositories: createPrivateRepositoriesCheck(github, log), cipher: createConnectorCipher(keyId, awsClient(KMSClient, "aws-control")), webOrigin, clock, logFor };
 }
 
 // 実行環境ごとに 1 回だけ組む。フラグの読んだ値を使い回す
