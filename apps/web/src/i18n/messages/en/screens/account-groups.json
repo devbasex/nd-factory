@@ -1,0 +1,25 @@
+{
+  "screens": {
+    "accountGroups": {
+      "any": "Use in any group",
+      "select": "Account group",
+      "choose": "Choose an account group",
+      "add": "Add account group",
+      "addBody": "Keep the secrets you register separate for each client you work with. Your current secrets stay where they are. Your GitHub and Claude sign-ins are not separated: every group uses the same ones.",
+      "addConfirm": "Add",
+      "name": "Name",
+      "rename": "Rename",
+      "remove": "Delete group",
+      "added": "Added the account group \"{{name}}\". Your current secrets stay in \"{{first}}\"",
+      "renamed": "Renamed",
+      "removed": "Deleted \"{{name}}\"",
+      "failed": "Could not complete the action",
+      "sameSecret": "Two secrets have the same name, so they cannot be combined into one group. Delete one of them, then try again",
+      "registerIn": "Register in \"{{group}}\"",
+      "pluginsShared": "Plugins and skills are not separated. Every group uses the same ones.",
+      "moveTo": "Group that uses it",
+      "moveEffect": "It moves as soon as you choose. Sessions in the group you choose will receive it, and sessions in a group it left can no longer use it from the next shell they start.",
+      "moved": "Moved to \"{{group}}\""
+    }
+  }
+}

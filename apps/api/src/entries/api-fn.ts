@@ -47,11 +47,13 @@ import { createSender, vapidOf } from "../modules/notices/send.ts";
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "aws-lambda";
 import type { CatalogCopies } from "../modules/plugins/catalog.ts";
 import { createCatalogCopies } from "../modules/plugins/catalog-copies.ts";
+import { createConnectorCipher } from "../modules/connectors/cipher.ts";
+import { createConnectionHandlers } from "../modules/connectors/connections.ts";
 import { createPluginHandlers } from "../modules/plugins/index.ts";
 import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
 import { createProjectHandlers, type ProjectModuleDeps } from "../modules/projects/index.ts";
 import { createProjectsOfTeams, projectTargetOf } from "../modules/projects/rows.ts";
-import { createPrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
+import { createPrivateRepositoriesCheck, createPrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
 import { createSecretDecryptor, createSecretEncryptor } from "../modules/secrets/encrypt.ts";
 import { createSecretEntryCheck, createSecretHandlers, createTransferCheck, createTransferRegister, type SecretModuleDeps } from "../modules/secrets/index.ts";
 import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaasOwnerOf, saasAdminOf } from "../modules/saas/index.ts";
@@ -60,6 +62,7 @@ import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
 import { createUnderstandingHandlers } from "../modules/understandings/index.ts";
 import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
+import { createDisconnector } from "./connector-disconnect.ts";
 import { createUserHandlers, type UserModuleConfig, type UserModuleDeps } from "../modules/users/index.ts";
 import { createAuthReaders } from "../modules/users/readers.ts";
 
@@ -559,6 +562,15 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ...createLocalHandlers(localDeps),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks(linkClosing(db), userId, localBrowserId)),
     ...createPluginHandlers({ flags, github, log, ...catalogCopiesOf(env) }),
+    ...createConnectionHandlers({
+      flags,
+      clock,
+      log,
+      webOrigin: endpoint.webOrigin ?? "",
+      privateRepositories: createPrivateRepositoriesCheck(github, log),
+      seal: createConnectorCipher(env[API_ENV.connectorsKeyId] ?? "", awsClient(KMSClient, "aws-control")).seal,
+      disconnect: createDisconnector(env[API_ENV.connectorFunctionName]),
+    }),
     ...createUnderstandingHandlers(flags),
     ...createSaasHandlers(flags, visibleProjects),
   }, linkClosing);

@@ -58,7 +58,6 @@
       "moveFrom": "Current account group: {{group}}",
       "moveTo": "Move to",
       "chooseMoveTo": "Choose where to move it",
-      "anyGroup": "Use in any group",
       "noMoveTo": "You have no other account group, so it cannot be moved.",
       "moveNote": "Sessions that use the group you choose will be able to use this secret. Values already passed to a session cannot be taken back."
     }

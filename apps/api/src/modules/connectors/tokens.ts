@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Connector } from "@nd-factory/contracts/connectors";
 import type { ConnectorConnectionRow, ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
+import type { Clock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import type { ConnectorTokens } from "./cipher.ts";
 import { endpointOf, postForm } from "./endpoints.ts";
@@ -25,7 +26,11 @@ const WAIT_MS = 250;
 
 type TokenDeps = Pick<ConnectorRelayDeps, "store" | "cipher" | "clock" | "log" | "fetch" | "wait">;
 
-const tokenResponse = z.object({ access_token: z.string().min(1), refresh_token: z.string().min(1).optional(), expires_in: z.number().positive().optional() });
+/** 相手の token の応答（認可コードの交換と更新で同じ形） */
+export const tokenResponse = z.object({ access_token: z.string().min(1), refresh_token: z.string().min(1).optional(), expires_in: z.number().positive().optional() });
+
+/** 暗号文の行に残す、access token の期限の列。相手が期限を返さなければ持たない */
+export const expiryOf = (expiresIn: number | undefined, clock: Clock): Pick<ConnectorValueRow, "token_expires_at"> => (expiresIn === undefined ? {} : { token_expires_at: new Date(clock.epochMs() + expiresIn * 1000).toISOString() });
 
 type RefreshOutcome =
   | { readonly kind: "refreshed"; readonly response: z.infer<typeof tokenResponse> }
@@ -78,7 +83,7 @@ export function createTokenSource(deps: TokenDeps): ConnectorTokenSource {
     const saved = await store.replaceValue(claimed, {
       ...rest,
       ciphertext: await cipher.seal(tokens, { ...rest, connector: connector.id }),
-      ...(expires_in === undefined ? {} : { token_expires_at: new Date(clock.epochMs() + expires_in * 1000).toISOString() }),
+      ...expiryOf(expires_in, clock),
       updated_at: clock.iso(),
     });
     return saved === null ? null : tokens;

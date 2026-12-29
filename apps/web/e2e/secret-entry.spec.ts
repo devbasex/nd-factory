@@ -22,7 +22,7 @@ const PROJECT_SESSION = id("ses", "e422");
 const NPM = { kind: "secret_entry", place: { holder: "user", project_ids: [] }, name: "NPM_TOKEN", secret_kind: "env", delivery: "ask", tool: "npm", description: "非公開のパッケージの取得" };
 
 /** result を渡すと、確認できる PC でプロジェクトのセッションが動き、確認がその結果になる。afterAsked なら、会話へ文を送るまで AI の案が無い */
-type Options = { on?: boolean; changes?: Row[]; result?: string; afterAsked?: boolean };
+type Options = { on?: boolean; changes?: Row[]; result?: string; afterAsked?: boolean; groups?: Row[] };
 
 const checkOf = ({ project_id, secret_id }: Row, result: string | null): Row => ({
   check_id: id("sck", "eb01"),
@@ -36,10 +36,11 @@ const checkOf = ({ project_id, secret_id }: Row, result: string | null): Row => 
   updated_at: "2026-01-03T00:01:00.000Z",
 });
 
-async function open(page: Page, { on = true, changes = [NPM], result, afterAsked = false }: Options = {}): Promise<LocalWorld> {
+async function open(page: Page, { on = true, changes = [NPM], result, afterAsked = false, groups }: Options = {}): Promise<LocalWorld> {
   const w = newWorld({ session: sessionRow({ container_id: SESSION, place: { name: SESSION } }) });
   answerSecrets(w);
-  w.replies["feature_flags.get"] = { ok: true, item: { flags: [{ name: "mission_scenarios", on }] } };
+  w.replies["feature_flags.get"] = { ok: true, item: { flags: [{ name: "mission_scenarios", on }, { name: "account_groups", on: groups !== undefined }] } };
+  if (groups !== undefined) w.replies["account_groups.list"] = listOf(groups);
   const talk: Row = {
     machine_id: MACHINE,
     session_id: SESSION,
@@ -141,6 +142,29 @@ test("「設定を進める」から選ぶと、カードが出て、登録か�
   expect(w.calls.filter(({ name: called }) => called === "local_inputs.create").map(({ item }) => (item as Row)["answers"])).toEqual([["/nd-factory:register-secret"]]);
   expect(JSON.stringify(w.calls.filter(({ name: called }) => called !== "secrets.create"))).not.toContain(VALUE);
   expect(await placesOf(page, VALUE)).toEqual([]);
+});
+
+test("アカウントグループが 2 つ以上の人は、選ぶまで登録できず、選んだグループに入る", async ({ page }) => {
+  const B = { account_group: id("acg", "fa01"), name: "取引先 B" };
+  const w = await open(page, { groups: [{ account_group: "default", name: "default" }, B] });
+  await card(page).getByLabel("アクセストークン", { exact: true }).fill(VALUE);
+  const register = card(page).getByRole("button", { name: "登録", exact: true });
+  await expect(register).toBeDisabled();
+  await card(page).getByLabel("アカウントグループ", { exact: true }).selectOption({ label: B.name });
+  await register.click();
+  await expect(card(page).locator('[data-state="applied"]')).toHaveCount(1);
+  expect(w.calls.find(({ name: called }) => called === "secrets.create")?.item).toMatchObject({ holder: "user", account_group: B.account_group });
+  // 案の確定には、選んだグループを送らない
+  expect(w.calls.find(({ name: called }) => called === "setting_plans.apply")?.item).not.toHaveProperty("change.account_group");
+});
+
+test("アカウントグループが 1 つだけの人のカードには、「グループ」の語も欄も出ない", async ({ page }) => {
+  const w = await open(page, { groups: [{ account_group: "default", name: "default" }] });
+  await card(page).getByLabel("アクセストークン", { exact: true }).fill(VALUE);
+  await expect(card(page)).not.toContainText("グループ");
+  await card(page).getByRole("button", { name: "登録", exact: true }).click();
+  await expect(card(page).locator('[data-state="applied"]')).toHaveCount(1);
+  expect(w.calls.find(({ name: called }) => called === "secrets.create")?.item).not.toHaveProperty("account_group");
 });
 
 test("値が 3 つのツールのカードが、どの幅でもはみ出さず、文字の対比を満たす", async ({ page }) => {

@@ -6,8 +6,9 @@ import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { type OpenField, SecretDetail, SecretRow } from "./secret-detail.tsx";
 import { type CreateSecrets, type KeptNew, NewSecret } from "./secret-new.tsx";
-import type { Secret, SecretHolder } from "./secret-parts.tsx";
+import { headingOf, type Secret, type SecretHolder } from "./secret-parts.tsx";
 import { usePaneFocus } from "./settings/settings-pane.tsx";
+import type { GroupScope } from "./shared/account-groups.ts";
 import { SaveResult, useInstantSave } from "./shared/instant-save.tsx";
 import { type ReadSpec, rowsOf as itemsOf, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
@@ -41,6 +42,8 @@ type Props<R extends SecretRoute> = {
   onList?: (list: readonly Secret[] | null) => void;
   // 項目の行と足りないものの欄が、外から開くよう頼む欄。同じものを 2 度は開かない
   ask?: SecretAsk | null;
+  // アカウントグループを 2 つ以上持つ人が選んでいるもの。選んだものと「どのグループでも使う」ものだけを並べ、登録はここへ入れる
+  group?: GroupScope | undefined;
 };
 
 /** 一覧の読み出し・1 つずつの操作・すぐ保存。読めた一覧は親へも返す */
@@ -101,7 +104,7 @@ function useLastWrite(action: SettingsAction) {
 type LastWrite = ReturnType<typeof useLastWrite>;
 
 /** 登録の欄。やめた入力と、開き直している入力は、どちらも値を含むので、ページの状態にだけ持つ */
-function useNewSecret(holder: SecretHolder, action: SettingsAction, { press, forget }: LastWrite) {
+function useNewSecret(holder: SecretHolder, group: GroupScope | undefined, action: SettingsAction, { press, forget }: LastWrite) {
   const [adding, setAdding] = useState(false);
   const [kept, setKept] = useState<KeptNew | null>(null);
   const [restoring, setRestoring] = useState<KeptNew | null>(null);
@@ -132,7 +135,7 @@ function useNewSecret(holder: SecretHolder, action: SettingsAction, { press, for
       onDone(item.index);
       create(rest, onDone);
     };
-    press((send) => send("secrets.create", item.values, { ids: holder }, "screens.secrets.created", confirmed));
+    press((send) => send("secrets.create", { ...item.values, ...(group === undefined ? {} : { account_group: group.selected }) }, { ids: holder }, "screens.secrets.created", confirmed));
   };
   return { adding, kept, setKept, restoring, restored, start, close, restore, create };
 }
@@ -195,6 +198,8 @@ function useOpenRow({ list, save, action }: Secrets, setFocusAt: (next: FocusAt)
       setField((now) => (now?.part === part ? null : now));
       setFocusAt({ at: `[data-edit="${part}"]`, lost: true });
     },
+    // 移した行は一覧から外れる。戻せるよう、「元に戻す」へ移る
+    moved: () => setFocusAt({ at: '[data-save-result="group"] button', lost: true }),
     removed: () => {
       setField(null);
       setOpenId(null);
@@ -220,10 +225,10 @@ function useRemoval(holder: SecretHolder, { press, forget }: LastWrite, onRemove
   return { deleting, setDeleting, remove };
 }
 
-type RowsProps = Pick<Props<SecretRoute>, "holder" | "frame" | "editable"> & { secrets: Secrets; row: OpenRow; onDelete: (secret: Secret) => void };
+type RowsProps = Pick<Props<SecretRoute>, "holder" | "frame" | "editable" | "group"> & { secrets: Secrets; row: OpenRow; onDelete: (secret: Secret) => void };
 
 /** 一覧の 1 行と、開いていればその詳細 */
-function SecretItem({ read, holder, frame, editable, secrets: { save, action, online }, row, onDelete }: RowsProps & { read: Secret }) {
+function SecretItem({ read, holder, frame, editable, group, secrets: { save, action, online }, row, onDelete }: RowsProps & { read: Secret }) {
   const id = read.secret_id;
   // 送っている変更を重ねて出す
   const secret = save.shown(id) ?? read;
@@ -231,7 +236,8 @@ function SecretItem({ read, holder, frame, editable, secrets: { save, action, on
   return (
     <SecretRow {...{ secret, holder, frame, editable, online }} open={openId === id} onToggle={() => openRow(openId === id ? null : id)} onReplace={() => row.replace(secret)}>
       <SecretDetail
-        {...{ secret, holder, frame, editable, online, save, field }}
+        {...{ secret, holder, frame, editable, online, save, field, group }}
+        onMoved={row.moved}
         onOpen={(next) => row.openField(id, next)}
         onField={row.setField}
         onCancel={row.cancelField}
@@ -249,26 +255,45 @@ function KeptFieldNote({ row: { keptField, openRow } }: { row: OpenRow }) {
   return keptField === null ? null : <KeptNote onRestore={() => openRow(keptField.secretId, keptField.field)} />;
 }
 
-// 閉じた後か、行が消えた後に、保存できなかったと分かったもの
-function FailedSave({ secrets: { list, save, online }, openId }: { secrets: Secrets; openId: string | null }) {
+/** 選んでいるアカウントグループの一覧に出すものか。1 つだけの人には、すべて出す */
+const isListed = (secret: Secret, group: GroupScope | undefined) => group === undefined || secret.account_group === group.selected || secret.account_group === "any";
+
+// 行の外に出す保存の結果。閉じた後か行が消えた後に保存できなかったと分かったものと、移して一覧から外れたもの
+function OutsideSave({ secrets: { list, save, online }, group, openId }: { secrets: Secrets; group: GroupScope | undefined; openId: string | null }) {
   const { t } = useI18n();
   const { note } = save;
-  if (note?.alert !== true) return null;
-  const rowGone = list?.every((secret) => secret.secret_id !== openId) === true;
-  if (openId === note.target && !rowGone) return null;
-  return <SaveResult save={save} target={note.target} part={note.part} online={online} name={list?.find((secret) => secret.secret_id === note.target)?.name ?? t("settings.secrets.title")} />;
+  if (note === null) return null;
+  const secret = save.shown(note.target) ?? list?.find((one) => one.secret_id === note.target);
+  const isShown = secret !== undefined && isListed(secret, group);
+  if (isShown ? !note.alert || openId === note.target : !note.alert && secret === undefined) return null;
+  return <SaveResult save={save} target={note.target} part={note.part} online={online} name={secret?.name ?? t("settings.secrets.title")} />;
 }
 
 // 一覧そのものと、読めないときの文
 function SecretRows(props: RowsProps) {
   const { t } = useI18n();
-  const { read, rows, list } = props.secrets;
+  const { read, rows, list, save } = props.secrets;
+  const { group, holder } = props;
+  const Heading = headingOf(holder);
   if (list === null && read.kind === "offline") return <p className="nd-note">{t("state.offlineNotCached")}</p>;
+  // 送っている変更を重ねて、どちらに並べるかを決める
+  const placeOf = (secret: Secret) => (save.shown(secret.secret_id) ?? secret).account_group;
+  const own = group === undefined ? list : (list?.filter((secret) => placeOf(secret) === group.selected) ?? null);
+  const shared = group === undefined ? [] : (list?.filter((secret) => placeOf(secret) === "any") ?? []);
+  const items = (secrets: readonly Secret[] | null) => secrets?.map((secret) => <SecretItem key={secret.secret_id} {...props} read={secret} />);
   return (
     <>
-      <ListState rows={rows} emptyKey="screens.secrets.empty" unreadKey="screens.secrets.unread">
-        {list?.map((secret) => <SecretItem key={secret.secret_id} {...props} read={secret} />)}
+      <ListState rows={Array.isArray(rows) ? [...(own ?? [])] : rows} emptyKey="screens.secrets.empty" unreadKey="screens.secrets.unread">
+        {items(own)}
       </ListState>
+      {shared.length === 0 ? null : (
+        <section data-part="any-group" aria-label={t("screens.accountGroups.any")}>
+          <Heading>{t("screens.accountGroups.any")}</Heading>
+          <ListState rows={shared} emptyKey="screens.secrets.empty" unreadKey="screens.secrets.unread">
+            {items(shared)}
+          </ListState>
+        </section>
+      )}
       {rows === "unread" ? <Button onClick={read.reload}>{t("common.retry")}</Button> : null}
     </>
   );
@@ -284,7 +309,7 @@ function SecretListBody({ notes, keptNew, onNew, ...rows }: RowsProps & { notes:
       {notes}
       {keptNew}
       {row.keptField?.secretId === row.openId ? null : <KeptFieldNote row={row} />}
-      <FailedSave secrets={secrets} openId={row.openId} />
+      <OutsideSave secrets={secrets} group={rows.group} openId={row.openId} />
       {editable ? null : <p className="nd-note">{t("screens.secrets.detail.member")}</p>}
       {!online && list !== null ? (
         <p className="nd-note" role="status" data-part="lost">
@@ -295,7 +320,7 @@ function SecretListBody({ notes, keptNew, onNew, ...rows }: RowsProps & { notes:
       {editable && list !== null ? (
         <p>
           <Button needsConnection={!online} disabled={action.busy} data-opens="new" onClick={onNew}>
-            {t("screens.secrets.add")}
+            {rows.group === undefined ? t("screens.secrets.add") : t("screens.accountGroups.registerIn", { group: rows.group.name })}
           </Button>
         </p>
       ) : null}
@@ -304,12 +329,12 @@ function SecretListBody({ notes, keptNew, onNew, ...rows }: RowsProps & { notes:
 }
 
 export function SecretList<R extends SecretRoute>(props: Props<R>) {
-  const { holder, frame, editable, ask = null } = props;
+  const { holder, frame, editable, group, ask = null } = props;
   const { t } = useI18n();
   const secrets = useSecrets(props);
   const { list, action, online } = secrets;
   const write = useLastWrite(action);
-  const adding = useNewSecret(holder, action, write);
+  const adding = useNewSecret(holder, group, action, write);
   const open = editable && adding.adding;
   const box = usePaneFocus(open ? "new" : null);
   const row = useOpenRow(secrets, useFocusAt(box));
@@ -336,18 +361,20 @@ export function SecretList<R extends SecretRoute>(props: Props<R>) {
   );
   const keptNew = adding.kept === null ? null : <KeptNote onRestore={adding.restore} />;
   return (
-    <div ref={box} data-part="secrets">
+    <div ref={box} data-part="secrets" data-save-part="list">
       {/* 登録の欄は、ツールの検索と一覧を先に出し、案内を「登録」の前に置く */}
       {open ? null : lead}
       {open ? (
         <NewSecret
           key={adding.restored}
           {...{ holder, frame, online, notes, lead }}
+          groupName={group?.name}
           busy={action.busy}
           onCancel={adding.close}
           restore={adding.restoring}
           kept={keptNew}
-          registered={list ?? []}
+          // 同じ名前は、アカウントグループごとに 1 つずつ登録できる
+          registered={list?.filter((secret) => group === undefined || secret.account_group === group.selected) ?? []}
           onKeep={adding.setKept}
           onCreate={adding.create}
           onReplace={(secret) => {
@@ -356,7 +383,7 @@ export function SecretList<R extends SecretRoute>(props: Props<R>) {
           }}
         />
       ) : (
-        <SecretListBody {...{ holder, frame, editable, secrets, row, notes, keptNew }} onNew={openNew} onDelete={setDeleting} />
+        <SecretListBody {...{ holder, frame, editable, group, secrets, row, notes, keptNew }} onNew={openNew} onDelete={setDeleting} />
       )}
       <ConfirmDialog
         reason="lost"

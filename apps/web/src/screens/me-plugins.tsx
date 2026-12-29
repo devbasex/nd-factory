@@ -19,8 +19,8 @@ import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts"
 export type Plugin = ListRow<"plugins.list">;
 export type PluginCounts = { all: number; enabled: number };
 
-// onCount は、読めた数を設定の項目の行へ返す。読めていなければ null
-type Props = { client: RouteClient<"R14">; io: ScreenIo; onCount: (counts: PluginCounts | null) => void };
+// onCount は、読めた数を設定の項目の行へ返す。読めていなければ null。isGrouped は、アカウントグループを 2 つ以上持つか
+type Props = { client: RouteClient<"R14">; io: ScreenIo; isGrouped: boolean; onCount: (counts: PluginCounts | null) => void };
 
 // コネクタの行は、まだこの一覧に無い（#2417）
 const MATCHES: Record<PluginKind, (plugin: Plugin) => boolean> = { all: () => true, connectors: () => false, skills: isSkillOnly };
@@ -54,7 +54,7 @@ export function PluginsAndSecrets({ plugins, secrets }: { plugins: ReactNode; se
   );
 }
 
-export function PluginList({ client, io, onCount }: Props) {
+export function PluginList({ client, io, isGrouped, onCount }: Props) {
   const { t } = useI18n();
   const spec = useMemo(
     (): ReadSpec<"R14", Plugin[]> => ({
@@ -138,6 +138,7 @@ export function PluginList({ client, io, onCount }: Props) {
       <p data-part="guide">
         {t("screens.plugins.guide")} <Link to={`${routePath("R14")}?item=secrets`}>{t("screens.plugins.secrets")}</Link>
       </p>
+      {isGrouped ? <p className="nd-note">{t("screens.accountGroups.pluginsShared")}</p> : null}
       {online ? null : <p role="status">{t("screens.plugins.offline")}</p>}
       {read.kind === "loading" ? <p role="status">{t("common.loading")}</p> : null}
       {unread ? (

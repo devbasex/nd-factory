@@ -3,7 +3,7 @@ import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import { CONNECTOR_CONTEXT } from "@nd-factory/contracts/rows/connectors";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { Duration, type Stack } from "aws-cdk-lib";
-import { PolicyStatement } from "aws-cdk-lib/aws-iam";
+import { ArnPrincipal, PolicyStatement } from "aws-cdk-lib/aws-iam";
 import type { IKey, Key } from "aws-cdk-lib/aws-kms";
 import { type Function as LambdaFunction, FunctionUrlAuthType, type IFunction, InvokeMode } from "aws-cdk-lib/aws-lambda";
 import { Schedule, ScheduleExpression, ScheduleTargetInput } from "aws-cdk-lib/aws-scheduler";
@@ -14,7 +14,7 @@ import { addValueKey } from "./secret-store.ts";
 import { ServiceTable } from "./service-table.ts";
 
 // コネクタの保管: 相手の token とアプリの秘密を暗号化する専用の KMS の鍵と、表 connectors（docs/nd-factory/connectors.md の「保管と更新」）
-// と、それを使う中継の関数（同じ文書の「コネクタの中継」）。復号は中継の関数だけに許す
+// と、それを使う中継の関数（同じ文書の「コネクタの中継」）。復号は中継の関数だけに許し、api-fn には暗号化だけを許す
 
 export type ConnectorStore = { readonly key: Key; readonly table: ServiceTable };
 
@@ -27,6 +27,9 @@ const CONNECTOR_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/connec
 // 退会・席を外れたとき・チームの削除の後に残る接続を消す間隔。関数の上限より長くし、回が重ならないようにする
 const CONNECTOR_PURGE_INTERVAL = Duration.minutes(10);
 
+// 用途がコネクタの文脈でだけ、鍵を使わせる
+const ONLY_CONNECTOR_VALUES = { StringEquals: { "kms:EncryptionContext:purpose": CONNECTOR_CONTEXT.purpose } };
+
 type ConnectorFunctionProps = {
   // コネクタの証明を発行する、マシンの API の関数。中継の宛先を証明に添えて返す
   readonly machineApi: LambdaFunction;
@@ -38,7 +41,7 @@ type ConnectorFunctionProps = {
 };
 
 /** コネクタの中継の関数（apps/api/src/entries/connector-fn.ts）と、関数の URL と、残せない接続を消すスケジュール。関数の URL は、マシンの API の関数の環境変数にも渡す */
-export function addConnectorFunction(stack: Stack, { names, webOrigin, connectors, localKey, tables, machineApi }: ConnectorFunctionProps): void {
+export function addConnectorFunction(stack: Stack, { names, webOrigin, connectors, localKey, tables, machineApi }: ConnectorFunctionProps): LambdaFunction {
   const fn = nodeFunction(stack, "ConnectorFunction", {
     functionName: names.connectorFunction,
     entry: CONNECTOR_ENTRY,
@@ -66,7 +69,7 @@ export function addConnectorFunction(stack: Stack, { names, webOrigin, connector
     new PolicyStatement({
       actions: ["kms:Decrypt", "kms:GenerateDataKey"],
       resources: [connectors.key.keyArn],
-      conditions: { StringEquals: { "kms:EncryptionContext:purpose": CONNECTOR_CONTEXT.purpose } },
+      conditions: ONLY_CONNECTOR_VALUES,
     }),
   );
   // 呼ぶ人は、中継がコネクタの証明で確かめる。Claude Code は AWS の署名を付けられないので、URL の側では認証しない
@@ -77,12 +80,21 @@ export function addConnectorFunction(stack: Stack, { names, webOrigin, connector
     schedule: ScheduleExpression.rate(CONNECTOR_PURGE_INTERVAL),
     target: new LambdaInvoke(fn, { input: ScheduleTargetInput.fromObject({ scheduled: "purge" }) }),
   });
+  return fn;
 }
 
-/** アカウントグループを消す操作（apps/api/src/modules/secrets/account-group-handlers.ts）に、接続の行が残っていないかを引くことだけを許す。暗号文は復号できない */
-export function grantConnectionReads(fn: LambdaFunction, connectors: ServiceTable): void {
-  fn.addEnvironment(connectors.envName, connectors.table.tableName);
-  fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [connectors.table.tableArn] }));
+/**
+ * 接続の操作（apps/api/src/modules/connectors/connections.ts）と、アカウントグループを消す操作に、表 connectors の読み書きと、受け取った token の暗号化を許す。
+ * 復号は許さず、token の要る切断は、中継の関数を呼んで頼む
+ */
+export function grantConnections(fn: LambdaFunction, { key, table }: ConnectorStore, connectorFunction: LambdaFunction): void {
+  fn.addEnvironment(table.envName, table.table.tableName);
+  fn.addEnvironment(API_ENV_NAMES.connectorsKeyId, key.keyId);
+  fn.addEnvironment(API_ENV_NAMES.connectorFunctionName, connectorFunction.functionName);
+  fn.addToRolePolicy(new PolicyStatement({ actions: ["GetItem", "Query", "PutItem", "DeleteItem"].map((a) => `dynamodb:${a}`), resources: [table.table.tableArn] }));
+  fn.addToRolePolicy(new PolicyStatement({ actions: ["kms:GenerateDataKey"], resources: [key.keyArn], conditions: ONLY_CONNECTOR_VALUES }));
+  // 呼ぶ許可は、呼ばれる側に置く。api-fn のロールの方針は、管理ポリシーに分かれない大きさに収める（#590）
+  connectorFunction.addPermission("DisconnectFromApi", { principal: new ArnPrincipal(fn.role!.roleArn), action: "lambda:InvokeFunction" });
 }
 
 /** コネクタの証明を発行する関数（apps/api/src/modules/local/connector-proofs.ts）に、行を足すことだけを許す。接続と暗号文の行は読ませない */
