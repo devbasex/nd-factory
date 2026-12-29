@@ -1,4 +1,4 @@
-import { createLogger } from "@nd-factory/core/log";
+import { createLogger, type Logger } from "@nd-factory/core/log";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { ImageLoader } from "../screens/local/image-view.tsx";
 import type { SourceLoader } from "../screens/local/unit-view.tsx";
@@ -68,29 +68,134 @@ type TranscriptController = {
   dispose(): void;
 };
 
-/** フロントの側で動く Worker のつなぎ。要求は 1 本の列にして送り、前の units を受けてから次を送る（連番の順を崩さない） */
-function createTranscriptController(options: TranscriptOptions = {}): TranscriptController {
-  const makeWorker = options.createWorker ?? defaultWorker;
-  const log = createLogger({ request_id: "-", fn: "web", endpoint: "web" });
-  // 表示の形へ分けられない行は、1 つの会話につき 1 回だけ、件数と理由をログに出す
-  const reportRaw = createRawReporter(log);
+type UnitsReply = Extract<WorkerReply, { type: "units" }>;
+type Direct = Extract<WorkerRequest, { type: "image" | "source" }>;
+
+/** 流れごとの表示単位と、それを見ている側への知らせ */
+function createViewStore() {
   const listeners = new Set<() => void>();
   const views = new Map<string, StreamView>();
   let epoch = 0;
-  let crashes = 0;
   let failed = false;
+  return {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    notify() {
+      for (const listener of listeners) listener();
+    },
+    view: (stream: string) => views.get(stream) ?? EMPTY_VIEW,
+    epoch: () => epoch,
+    failed: () => failed,
+    unitCount: () => [...views.values()].reduce((sum, v) => sum + v.units.length, 0),
+    put({ stream, units, oldestSeq, hasOlder, trimmedBefore, trimmedAfter }: UnitsReply) {
+      views.set(stream, { units: keepSame(views.get(stream)?.units ?? [], units), oldestSeq, hasOlder, trimmedBefore, trimmedAfter });
+      failed = false;
+    },
+    /** 流れを空にする。渡さなければすべて */
+    clear(stream?: string) {
+      if (stream === undefined) views.clear();
+      else views.delete(stream);
+    },
+    /** Worker が落ちた。持っている単位を捨て、読み直しを求める */
+    lose() {
+      views.clear();
+      epoch += 1;
+      failed = true;
+    },
+    dispose() {
+      views.clear();
+      listeners.clear();
+    },
+  };
+}
 
-  let worker: WorkerLike | null = null;
-  let inline: TranscriptEngine | null = null;
-  let nextId = 1;
-  const waiting = new Map<number, Waiter>();
-  let inFlight: Waiter | null = null;
+/** 要求の列。前の答えを受けてから次を送る（連番の順を崩さない） */
+function createTaskQueue(send: (request: Task["request"]) => Promise<WorkerReply | null>) {
   const queue: Task[] = [];
   let busy = false;
 
-  const notify = () => {
-    for (const listener of listeners) listener();
+  // 列の先頭の要求を送り、答えを待って次へ進む
+  async function pump(): Promise<void> {
+    if (busy) return;
+    busy = true;
+    try {
+      for (let task = queue.shift(); task !== undefined; task = queue.shift()) {
+        const reply = await send(task.request);
+        for (const waiter of task.waiters) waiter.resolve(reply);
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  return {
+    enqueue(request: Task["request"]): Promise<WorkerReply | null> {
+      return new Promise((resolve) => {
+        const waiter: Waiter = { resolve };
+        const last = queue.at(-1);
+        // 待っている間に来た append は 1 つにまとめて送る
+        if (request.type === "append" && last?.request.type === "append" && last.request.stream === request.stream) {
+          last.request = { ...last.request, chunks: [...last.request.chunks, ...request.chunks], caughtUp: last.request.caughtUp === true || request.caughtUp === true };
+          last.waiters.push(waiter);
+        } else {
+          queue.push({ request, waiters: [waiter] });
+        }
+        void pump();
+      });
+    },
+    /** まだ送っていない要求を、空の答えで終える */
+    cancel() {
+      for (const task of queue.splice(0)) for (const waiter of task.waiters) waiter.resolve(null);
+    },
   };
+}
+
+/** 送った要求の答えを待つもの。列の要求は 1 つずつ、ほかの要求は番号で引き当てる */
+function createWaiters() {
+  const byId = new Map<number, Waiter>();
+  let inFlight: Waiter | null = null;
+
+  function take(reply: WorkerReply): Waiter | null | undefined {
+    if (reply.type === "units") {
+      const waiter = inFlight;
+      inFlight = null;
+      return waiter;
+    }
+    if (reply.id === undefined) return undefined;
+    const waiter = byId.get(reply.id);
+    byId.delete(reply.id);
+    return waiter;
+  }
+
+  return {
+    /** 答えを待つ。番号を渡さなければ、列の要求の答え */
+    wait: (id?: number) =>
+      new Promise<WorkerReply | null>((resolve) => {
+        if (id === undefined) inFlight = { resolve };
+        else byId.set(id, { resolve });
+      }),
+    settle: (reply: WorkerReply) => take(reply)?.resolve(reply),
+    /** 待っているものを、空の答えで終える */
+    end() {
+      for (const waiter of [inFlight, ...byId.values()]) waiter?.resolve(null);
+      inFlight = null;
+      byId.clear();
+    },
+  };
+}
+
+type LinkDeps = { makeWorker: () => WorkerLike | null; log: Logger; views: ReturnType<typeof createViewStore>; cancelQueued: () => void };
+
+/** Worker とのつなぎ。落ちたら作り直し、2 回続けて落ちた後と作れない環境では、同じ関数をフロントの側で動かす */
+function createWorkerLink({ makeWorker, log, views, cancelQueued }: LinkDeps) {
+  // 表示の形へ分けられない行は、1 つの会話につき 1 回だけ、件数と理由をログに出す
+  const reportRaw = createRawReporter(log);
+  let crashes = 0;
+  let worker: WorkerLike | null = null;
+  let inline: TranscriptEngine | null = null;
+  const waiters = createWaiters();
 
   // 最初に使うときに作る（外した後に使われたら作り直す。開発のときの StrictMode が効果を 2 度走らせても動く）
   function ensure(): void {
@@ -114,142 +219,105 @@ function createTranscriptController(options: TranscriptOptions = {}): Transcript
 
   function deliver(reply: WorkerReply): void {
     if (reply.type === "units") {
-      views.set(reply.stream, { units: keepSame(views.get(reply.stream)?.units ?? [], reply.units), oldestSeq: reply.oldestSeq, hasOlder: reply.hasOlder, trimmedBefore: reply.trimmedBefore, trimmedAfter: reply.trimmedAfter });
-      failed = false;
+      views.put(reply);
       reportRaw(reply.units);
-      notify();
-      const waiter = inFlight;
-      inFlight = null;
-      waiter?.resolve(reply);
-      return;
+      views.notify();
     }
-    const id = reply.id;
-    if (id === undefined) return;
-    const waiter = waiting.get(id);
-    waiting.delete(id);
-    waiter?.resolve(reply);
+    waiters.settle(reply);
   }
 
   function crash(): void {
-    log.warn("会話の Worker が落ちた", { code: "worker_crashed", units: [...views.values()].reduce((sum, v) => sum + v.units.length, 0) });
+    log.warn("会話の Worker が落ちた", { code: "worker_crashed", units: views.unitCount() });
     worker?.terminate();
     worker = null;
     crashes += 1;
-    for (const waiter of [inFlight, ...waiting.values()]) waiter?.resolve(null);
-    inFlight = null;
-    waiting.clear();
-    for (const task of queue.splice(0)) for (const waiter of task.waiters) waiter.resolve(null);
-    views.clear();
-    epoch += 1;
-    failed = true;
+    waiters.end();
+    cancelQueued();
+    views.lose();
     if (crashes >= 2) {
       log.warn("会話の Worker を使わず、フロントの側で動かす", { code: "worker_unavailable" });
       inline = createInlineTranscript();
     } else {
       attach();
     }
-    notify();
-  }
-
-  // 列の先頭の要求を送り、答えを待って次へ進む
-  async function pump(): Promise<void> {
-    if (busy) return;
-    busy = true;
-    try {
-      for (let task = queue.shift(); task !== undefined; task = queue.shift()) {
-        const reply = await roundTrip(task.request);
-        for (const waiter of task.waiters) waiter.resolve(reply);
-      }
-    } finally {
-      busy = false;
-    }
-  }
-
-  function roundTrip(request: Task["request"]): Promise<WorkerReply | null> {
-    ensure();
-    if (request.type === "reset" || request.type === "close") {
-      if (request.type === "reset") {
-        if (request.stream === undefined) views.clear();
-        else views.delete(request.stream);
-      } else views.delete(request.stream);
-      if (inline !== null) inline.handle(request);
-      else worker?.postMessage(request);
-      notify();
-      return Promise.resolve(null);
-    }
-    if (inline !== null) {
-      const reply = inline.handle(request);
-      if (reply !== null) deliver(reply);
-      return Promise.resolve(reply);
-    }
-    return new Promise((resolve) => {
-      inFlight = { resolve };
-      worker?.postMessage(request);
-    });
-  }
-
-  function enqueue(request: Task["request"]): Promise<WorkerReply | null> {
-    return new Promise((resolve) => {
-      const waiter: Waiter = { resolve };
-      const last = queue.at(-1);
-      // 待っている間に来た append は 1 つにまとめて送る
-      if (request.type === "append" && last?.request.type === "append" && last.request.stream === request.stream) {
-        last.request = { ...last.request, chunks: [...last.request.chunks, ...request.chunks], caughtUp: last.request.caughtUp === true || request.caughtUp === true };
-        last.waiters.push(waiter);
-      } else {
-        queue.push({ request, waiters: [waiter] });
-      }
-      void pump();
-    });
-  }
-
-  function direct(request: Extract<WorkerRequest, { type: "image" | "source" }>): Promise<WorkerReply | null> {
-    ensure();
-    if (inline !== null) return Promise.resolve(inline.handle(request));
-    return new Promise((resolve) => {
-      waiting.set(request.id, { resolve });
-      worker?.postMessage(request);
-    });
+    views.notify();
   }
 
   return {
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
+    /** 列の要求を 1 つ送る。流れを空にする要求は、答えを待たない */
+    send(request: Task["request"]): Promise<WorkerReply | null> {
+      ensure();
+      if (request.type === "reset" || request.type === "close") {
+        views.clear(request.stream);
+        if (inline !== null) inline.handle(request);
+        else worker?.postMessage(request);
+        views.notify();
+        return Promise.resolve(null);
+      }
+      if (inline !== null) {
+        const reply = inline.handle(request);
+        if (reply !== null) deliver(reply);
+        return Promise.resolve(reply);
+      }
+      const answer = waiters.wait();
+      worker?.postMessage(request);
+      return answer;
     },
-    view: (stream) => views.get(stream) ?? EMPTY_VIEW,
-    epoch: () => epoch,
-    failed: () => failed,
-    async append(stream, chunks, caughtUp) {
-      const reply = await enqueue({ type: "append", stream, chunks, ...(caughtUp === true ? { caughtUp } : {}) });
-      return reply?.type === "units" ? reply.reload : [];
-    },
-    async prepend(stream, chunks) {
-      await enqueue({ type: "prepend", stream, chunks });
-    },
-    async reset(stream) {
-      await enqueue(stream === undefined ? { type: "reset" } : { type: "reset", stream });
-    },
-    closeStream(stream) {
-      void enqueue({ type: "close", stream });
-    },
-    async image(stream, ref) {
-      const reply = await direct({ type: "image", stream, ref, id: nextId++ });
-      if (reply?.type === "image") return reply.blob;
-      throw new Error("画像を読めない");
-    },
-    async source(stream, ref) {
-      const reply = await direct({ type: "source", stream, ref, id: nextId++ });
-      return reply?.type === "source" ? reply.lines : null;
+    /** 列に並べずに送り、番号で答えを引き当てる */
+    ask(request: Direct): Promise<WorkerReply | null> {
+      ensure();
+      if (inline !== null) return Promise.resolve(inline.handle(request));
+      const answer = waiters.wait(request.id);
+      worker?.postMessage(request);
+      return answer;
     },
     dispose() {
       worker?.terminate();
       worker = null;
       inline = null;
-      views.clear();
-      listeners.clear();
-      for (const waiter of [inFlight, ...waiting.values()]) waiter?.resolve(null);
-      for (const task of queue.splice(0)) for (const waiter of task.waiters) waiter.resolve(null);
+      waiters.end();
+    },
+  };
+}
+
+/** フロントの側で動く Worker のつなぎ。要求は 1 本の列にして送り、前の units を受けてから次を送る（連番の順を崩さない） */
+function createTranscriptController(options: TranscriptOptions = {}): TranscriptController {
+  const views = createViewStore();
+  const queue = createTaskQueue((request) => link.send(request));
+  const link = createWorkerLink({ makeWorker: options.createWorker ?? defaultWorker, log: createLogger({ request_id: "-", fn: "web", endpoint: "web" }), views, cancelQueued: queue.cancel });
+  let nextId = 1;
+
+  return {
+    subscribe: views.subscribe,
+    view: views.view,
+    epoch: views.epoch,
+    failed: views.failed,
+    async append(stream, chunks, caughtUp) {
+      const reply = await queue.enqueue({ type: "append", stream, chunks, ...(caughtUp === true ? { caughtUp } : {}) });
+      return reply?.type === "units" ? reply.reload : [];
+    },
+    async prepend(stream, chunks) {
+      await queue.enqueue({ type: "prepend", stream, chunks });
+    },
+    async reset(stream) {
+      await queue.enqueue(stream === undefined ? { type: "reset" } : { type: "reset", stream });
+    },
+    closeStream(stream) {
+      void queue.enqueue({ type: "close", stream });
+    },
+    async image(stream, ref) {
+      const reply = await link.ask({ type: "image", stream, ref, id: nextId++ });
+      if (reply?.type === "image") return reply.blob;
+      throw new Error("画像を読めない");
+    },
+    async source(stream, ref) {
+      const reply = await link.ask({ type: "source", stream, ref, id: nextId++ });
+      return reply?.type === "source" ? reply.lines : null;
+    },
+    dispose() {
+      link.dispose();
+      views.dispose();
+      queue.cancel();
     },
   };
 }
