@@ -2,6 +2,7 @@ import { type CallResult, createOperationClient, httpTransport } from "@nd-facto
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import { tagOf } from "./crypto.ts";
 import { type DeviceDb, readOwner } from "./db.ts";
+import { type Deadline, startDeadline } from "./deadline.ts";
 import { apiFailureRecorder } from "./front-failures.ts";
 import { withSigninLock } from "./quarantine.ts";
 
@@ -37,8 +38,8 @@ export type ApiReply =
       date: string | null;
       owner: SessionOwner;
     }
-  // 通信の失敗。サーバーに届いたかは分からない
-  | { kind: "network"; owner: SessionOwner }
+  // 通信の失敗。サーバーに届いたかは分からない。timedOut は、返事か本文の続きが来ないまま期限を過ぎたとき
+  | { kind: "network"; owner: SessionOwner; timedOut?: true }
   // 本物の fetch を呼んでいない
   | { kind: "aborted"; reason: "session" | "gone" | "stale-time" | "deadline" };
 
@@ -100,7 +101,7 @@ export const sameSession = (a: SessionOwner, b: SessionOwner | null): boolean =>
 // 応答のうちの失敗。要求全体の失敗は 1 件、アイテムごとの失敗はその数だけ返す。本文とアイテムの中身は渡さない
 function failuresOf(reply: ApiReply): { status: number; reason: string }[] {
   if (reply.kind === "aborted") return [];
-  if (reply.kind === "network") return [{ status: 0, reason: "network" }];
+  if (reply.kind === "network") return [{ status: 0, reason: reply.timedOut === true ? "timeout" : "network" }];
   const { result, status } = reply;
   // 形に合わない応答の result.status は 0 なので、HTTP の状態を使う
   if (!result.ok) return [{ status, reason: result.reason }];
@@ -118,6 +119,18 @@ export function createGuardedSender(d: GuardedDeps): ApiSender {
   };
 }
 
+// 本文の続きが届くたびに期限を延ばす。遅い回線で読み続けている大きい応答は切らず、途中で止まった応答だけを切る
+function extendingBody(response: Response, deadline: Deadline, signal: AbortSignal): Response {
+  if (!response.body) return response;
+  const watched = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      deadline.extend();
+      controller.enqueue(chunk);
+    },
+  });
+  return new Response(response.body.pipeThrough(watched, { signal }), { status: response.status, headers: response.headers });
+}
+
 function guardedSend(d: GuardedDeps): ApiSender {
   return async (call) => {
     let session: ApiSession | null;
@@ -132,20 +145,27 @@ function guardedSend(d: GuardedDeps): ApiSender {
 
     // 呼び出しの口は状態とヘッダーを捨てることがあるので、リクエストごとに持つ
     const seen: { status: number; retryAfter: string | null; date: string | null } = { status: 0, retryAfter: null, date: null };
+    const canceller = new AbortController();
+    const { signal } = canceller;
+    const expired = new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason as Error)));
+    expired.catch(() => {});
+    let deadline: Deadline | undefined;
     const guarded: typeof fetch = async (input, init) => {
       let pending: Promise<Response> | undefined;
       await withSigninLock(async () => {
         const reason = await d.check(call, owner);
         if (reason !== null) throw new Aborted(reason);
         // 照合から送信の開始まで await を挟まない。応答は錠を放してから待つ
-        pending = d.fetch(input, init);
+        pending = d.fetch(input, { ...init, signal });
+        deadline = startDeadline(() => canceller.abort());
         pending.catch(() => {});
       });
-      const response = await pending!;
+      const response = await Promise.race([pending!, expired]);
+      deadline?.extend();
       seen.status = response.status;
       seen.retryAfter = response.headers.get("retry-after");
       seen.date = response.headers.get("date");
-      return response;
+      return extendingBody(response, deadline!, signal);
     };
 
     const transport = httpTransport({ baseUrl: d.baseUrl, fetch: guarded, token: async () => session.accessToken });
@@ -158,7 +178,9 @@ function guardedSend(d: GuardedDeps): ApiSender {
       if (error instanceof Aborted) return { kind: "aborted", reason: error.reason };
       if (error instanceof TypeError && error.message.startsWith("操作の表に無い操作")) throw error;
       // 本文の読み取りの失敗も、通信の失敗として扱う
-      return { kind: "network", owner };
+      return { kind: "network", owner, ...(signal.aborted ? { timedOut: true as const } : {}) };
+    } finally {
+      deadline?.stop();
     }
   };
 }

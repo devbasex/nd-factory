@@ -2,9 +2,10 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PollingShownContext, useForegroundPolling } from "../src/screens/shared/foreground-polling.ts";
+import { type ForegroundRead, PollingShownContext, useForegroundPolling } from "../src/screens/shared/foreground-polling.ts";
 import { useShownReload } from "../src/screens/shared/visible-reload.ts";
 import type { ScreenIo } from "../src/app/operations.ts";
+import { RESPONSE_TIMEOUT_MS } from "../src/offline/deadline.ts";
 import { RELOAD_INTERVAL_MS } from "../src/offline/sync.ts";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -20,7 +21,7 @@ const setVisibility = (next: "visible" | "hidden") => {
 type Probe = { lastReadAt: number | null; online: boolean };
 const probe: Probe = { lastReadAt: null, online: true };
 
-function Harness({ read, hiddenToo }: { read: () => Promise<void>; hiddenToo: boolean }) {
+function Harness({ read, hiddenToo }: { read: ForegroundRead; hiddenToo: boolean }) {
   const result = useForegroundPolling(read, 2000, hiddenToo);
   probe.lastReadAt = result.lastReadAt;
   probe.online = result.online;
@@ -29,7 +30,7 @@ function Harness({ read, hiddenToo }: { read: () => Promise<void>; hiddenToo: bo
 
 let unmount: (() => void) | null = null;
 let showPanel: (shown: boolean) => void = () => {};
-function mount(read: () => Promise<void>, shown = true, hiddenToo = false) {
+function mount(read: ForegroundRead, shown = true, hiddenToo = false) {
   const host = document.createElement("div");
   const root = createRoot(host);
   const render = (value: boolean) =>
@@ -164,6 +165,26 @@ describe("useForegroundPolling", () => {
       unmount?.();
       unmount = null;
     }
+  });
+
+  it("期限より長く終わらない読み出しは、visible に戻ったときに失敗として見切り、待たずに読む。見切った読み出しの結果は、後から届いても使わない（#3469）", async () => {
+    const reads: { signal: AbortSignal; resolve: () => void; reject: (error: Error) => void }[] = [];
+    mount((_resumed, signal) => new Promise<void>((resolve, reject) => void reads.push({ signal, resolve, reject })));
+    await advance(RESPONSE_TIMEOUT_MS - 1);
+    setVisibility("visible");
+    expect(reads).toHaveLength(1);
+    await advance(1);
+    setVisibility("visible");
+    expect(reads.map(({ signal }) => signal.aborted)).toEqual([true, false]);
+    expect(probe.online).toBe(false);
+
+    await act(async () => reads[0]!.resolve());
+    expect(probe).toEqual({ lastReadAt: null, online: false });
+    // 見切った読み出しが終わっても、途中の読み出しに重ねて始めない
+    await advance(2000);
+    expect(reads).toHaveLength(2);
+    await act(async () => reads[1]!.resolve());
+    expect(probe.online).toBe(true);
   });
 
   it("読み出しの失敗で止まらず、online が偽になる", async () => {

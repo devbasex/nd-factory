@@ -79,14 +79,16 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
   const action = useSettingsAction(client, io, { returnTo: preparingPath(machineId, sessionId), failed: "local.answer.actionFailed" });
   const online = io.online();
 
-  useForegroundPolling(async () => {
+  useForegroundPolling(async (_resumed, signal) => {
     const rows = firstItems<ContainerRow>(await client.call("session_containers.list", [{ machine_id: machineId as never }]));
+    signal.throwIfAborted();
     if (rows === null) throw new Error("read");
     const found = rows.find((r) => r.session_id === sessionId) ?? null;
     setRow(found);
     if (found?.state !== "running") return;
     // 会話の置き場の ID は、セッションのコンテナの ID にそろえてある
     const sessions = firstItems<SessionRow>(await client.call("local_sessions.list", [{ machine_id: machineId as never }]));
+    signal.throwIfAborted();
     const session = currentConversation(sessions ?? [], { machine_id: machineId, container_id: sessionId });
     if (session !== null) void navigate(sessionPath(session), { replace: true, state });
   }, POLL_MS);

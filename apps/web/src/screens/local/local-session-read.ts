@@ -65,8 +65,8 @@ type TalkBase = {
   position: RefObject<Position>;
   status: TalkRead["status"];
   setStatus: Dispatch<SetStateAction<TalkRead["status"]>>;
-  /** 読み出しと「古い分を読む」の入れ違いで連番の順を崩さないよう、1 つずつ行う */
-  serial<T>(task: () => Promise<T>): Promise<T>;
+  /** 読み出しと「古い分を読む」の入れ違いで連番の順を崩さないよう、1 つずつ行う。signal が中断になったら、終わりを待たずに次を始める */
+  serial<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T>;
   /** 見つからない会話にして、読み出しを止める */
   markGone: () => void;
   /** Worker を作り直していたら、持っている分が消えているので、読んだ位置を初めに戻す */
@@ -97,9 +97,14 @@ function useTalkBase(client: LocalClient, io: ScreenIo, place: TalkPlace, transc
   device.current = io.device;
   const position = useRef<Position>({ epoch: -1, loaded: false, restorable: true, newest: null, tip: conversationKey(place), gone: !exists, linked: false });
   const chain = useRef<Promise<unknown>>(Promise.resolve());
-  const serial = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
-    const next = chain.current.then(task, task);
-    chain.current = next.catch(() => {});
+  const serial = useCallback(<T,>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> => {
+    const run = () => {
+      signal?.throwIfAborted();
+      return task();
+    };
+    const next = chain.current.then(run, run);
+    const givenUp = signal === undefined ? [] : [new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }))];
+    chain.current = Promise.race([next, ...givenUp]).catch(() => {});
     return next;
   }, []);
   const reader = useChainReader(client, place);
@@ -137,13 +142,14 @@ function useTalkRestore({ cache, latest, device, position, serial, setStatus, sy
   const [cacheChecked, setCacheChecked] = useState(false);
   const [cachedAt, setCachedAt] = useState<number | null>(null);
   const restore = useCallback(
-    () =>
+    (signal?: AbortSignal) =>
       serial(async () => {
         syncEpoch();
         const pos = position.current;
         if (pos.gone || pos.loaded || !pos.restorable) return;
         if (cache.tail().items.length === 0) {
           const found = device.current === null ? null : await cache.load(device.current).catch(() => null);
+          signal?.throwIfAborted();
           setCacheChecked(true);
           if (found === null) return;
           setCachedAt(found.receivedAt);
@@ -162,7 +168,7 @@ function useTalkRestore({ cache, latest, device, position, serial, setStatus, sy
           setOlderMore(older);
         }
         setStatus((prev) => (prev === "loading" ? "ready" : prev));
-      }),
+      }, signal),
     [addAgents, cache, device, knownAgents, latest, position, serial, setMachine, setOlderMore, setSession, setStatus, syncEpoch],
   );
   return { restore, cacheChecked, cachedAt };
@@ -170,8 +176,9 @@ function useTalkRestore({ cache, latest, device, position, serial, setStatus, sy
 
 /** 最新のページと、その続きの読み出し。どちらも serial の中で呼ぶ */
 function useLatestPages({ reader, cache, latest, position, markGone }: TalkBase, setOlderMore: SetOlderMore) {
-  const loadLatest = useCallback(async () => {
+  const loadLatest = useCallback(async (signal?: AbortSignal) => {
     const page = await reader.older(null);
+    signal?.throwIfAborted();
     if (page.kind === "notFound") {
       markGone();
       return;
@@ -187,13 +194,14 @@ function useLatestPages({ reader, cache, latest, position, markGone }: TalkBase,
     if (reload.length > 0) position.current.loaded = false;
   }, [cache, latest, markGone, position, reader, setOlderMore]);
 
-  const readNewer = useCallback(async () => {
+  const readNewer = useCallback(async (signal?: AbortSignal) => {
     // 新しい方の行を落としている間は、新しい方へ読まない
     if (latest.current.trimmedAfter !== null) return;
     for (let guard = 0; guard < 20; guard += 1) {
       const cursor = position.current.newest;
       const page = cursor === null ? await reader.older(null) : await reader.newer(cursor);
-      if (page.kind === "stale") return await loadLatest();
+      signal?.throwIfAborted();
+      if (page.kind === "stale") return await loadLatest(signal);
       if (page.kind === "notFound") {
         markGone();
         return;
@@ -253,7 +261,7 @@ function useMorePages({ reader, cache, latest, position, serial }: TalkBase, loa
 
   // 最新の 1 ページから読み直す
   const backToLatest = useCallback(async () => {
-    await serial(loadLatest);
+    await serial(() => loadLatest());
   }, [serial, loadLatest]);
   return { olderFailed, loadOlder, loadNewer, backToLatest };
 }
@@ -264,11 +272,12 @@ function useSentInputs(client: LocalClient, reader: ChainReader) {
   // 渡している途中の答えか文があるか（問いが閉じた後も、結果が出るまで読み直す）。開いた直後は、前に送った分があるかもしれないので読む
   const delivering = useRef(true);
   // サーバーは、作ったばかりの渡す前のものがあれば、この読み出しで手元のマシンへ知らせる
-  const readInputs = useCallback(async () => {
+  const readInputs = useCallback(async (signal?: AbortSignal) => {
     // 読めなかったら、次の読み直しでもう一度読む
     delivering.current = true;
     const recent = reader.recentPlaces(INPUT_CONVERSATIONS);
     const reply = await client.call("local_inputs.list", itemsOf(recent.map(requestOf)));
+    signal?.throwIfAborted();
     const pages = recent.map((_, i) => pageOf<LocalInput>(reply, i));
     // 前の会話の行は、保存の期限を過ぎて無いことがある
     if (pages.at(-1)?.kind !== "ok" || pages.some((page) => page.kind === "error")) return;
@@ -313,7 +322,7 @@ type ReadParts = {
   base: TalkBase;
   talkRows: TalkRows;
   sent: ReturnType<typeof useSentInputs>;
-  restore: () => Promise<void>;
+  restore: (signal?: AbortSignal) => Promise<void>;
   pages: ReturnType<typeof useLatestPages>;
 };
 
@@ -327,16 +336,18 @@ function useTalkReading(client: LocalClient, rows: readonly SessionRow[] | null,
   const [readFor, setReadFor] = useState<ScreenIo["device"] | undefined>(undefined);
   const linkedRows = useRef(rows);
   linkedRows.current = rows;
-  const read = useCallback(async () => {
+  const read = useCallback(async (_resumed?: boolean, signal?: AbortSignal) => {
     const pos = position.current;
     if (pos.gone) return;
-    await restore();
+    await restore(signal);
     const kept = device.current;
     await cache.prepare(kept);
+    signal?.throwIfAborted();
     // 読む間に一覧が届いても、この回は同じつながりで読む
     const known = linkedRows.current;
     linkRows(reader, pos, known);
     const { body, agents } = await readSessionRows(client, reader, knownAgents.current);
+    signal?.throwIfAborted();
     if (body === undefined) {
       markGone();
       return;
@@ -344,16 +355,18 @@ function useTalkReading(client: LocalClient, rows: readonly SessionRow[] | null,
     // 枠の一覧より先に読んだ会話も、続きの会話なら区切りから出す
     if ((known ?? []).length === 0) reader.update([body]);
     setSession(body);
-    if (delivering.current || (body.open_questions ?? []).length > 0) await readInputs();
+    if (delivering.current || (body.open_questions ?? []).length > 0) await readInputs(signal);
     // マシンの状態（つながっていない）は添え書きのために読む。読めなくても会話は読む
     const found = await readMachineOf(client, body);
+    signal?.throwIfAborted();
     setMachine(found);
     addAgents(agents);
     await serial(async () => {
       syncEpoch();
-      if (!pos.loaded) await loadLatest();
-      else await readNewer();
-    });
+      if (!pos.loaded) await loadLatest(signal);
+      else await readNewer(signal);
+    }, signal);
+    signal?.throwIfAborted();
     if (pos.gone) return;
     setStatus("ready");
     if (!body.status?.workspace?.branch) setBranch((prev) => lastBranchOf(cache.tail().items.slice(-BRANCH_CHUNKS)) ?? prev);

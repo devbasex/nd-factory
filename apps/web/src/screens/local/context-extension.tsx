@@ -91,10 +91,10 @@ export function ContextExtensionMessages({ feed, client, io }: Props) {
     const open = [...pressed].filter(([, { phase }]) => phase === "accepted" || phase === "failed");
     if (open.length === 0) return;
     let isLive = true;
-    const read = async () => {
+    const read = async (_resumed: boolean, signal: AbortSignal) => {
       if (!io.online()) return;
       const rows = await readContainers(client, open.map(([, { place }]) => place.machine_id));
-      if (!isLive || rows === null) return;
+      if (!isLive || signal.aborted || rows === null) return;
       for (const [waitId, entry] of open) {
         const wait = rows.find(({ machine_id, session_id }) => machine_id === entry.place.machine_id && session_id === entry.place.session_id)?.context_extension;
         if (wait?.wait_id === waitId && wait.answer === null) continue;

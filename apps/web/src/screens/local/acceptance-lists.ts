@@ -54,9 +54,9 @@ export function useAcceptanceTests(source: AcceptanceSource): AcceptanceTests {
     if (!on || !shown) return;
     let alive = true;
     let saved = "";
-    const stop = startForegroundPolling(async () => {
+    const stop = startForegroundPolling(async (_resumed, signal) => {
       const items = await readLists({ client, device, machineId, containerId });
-      if (!alive) return;
+      if (!alive || signal.aborted) return;
       setRead({ target, lists: items, isRead: true });
       // 変わったときだけ、暗号化して置き直す
       const text = JSON.stringify(items);

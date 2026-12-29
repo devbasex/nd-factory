@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { defineOperation, okList } from "@nd-factory/contracts/operation";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { type ApiSession, createGuardedSender, type GuardedDeps } from "../../src/offline/api-transport.ts";
+import { RESPONSE_TIMEOUT_MS } from "../../src/offline/deadline.ts";
+import { forgetFrontFailures, frontFailures } from "../../src/offline/front-failures.ts";
 
 const LIST = defineOperation({
   name: "projects.list",
@@ -88,5 +90,66 @@ describe("createGuardedSender", () => {
   it("操作の表に無い名前は投げ直す", async () => {
     const { send } = setup();
     await expect(send({ name: "nothing.here", items: [{}] })).rejects.toThrow(TypeError);
+  });
+});
+
+// 返事の来ない要求（#3469）
+describe("createGuardedSender の期限", () => {
+  const TIMED_OUT = { kind: "network", owner: { userId: "example-user-sub", fingerprint: "fp-example" }, timedOut: true };
+  const encoder = new TextEncoder();
+
+  beforeEach(forgetFrontFailures);
+  afterEach(() => void vi.useRealTimers());
+
+  // 送信のロックは偽の時計の外で解けるので、送るまで待ってから時計を進める
+  async function sent(over: Partial<GuardedDeps>) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const calling = vi.fn<typeof globalThis.fetch>(over.fetch);
+    const { send } = setup({ ...over, fetch: calling });
+    let settled: unknown = null;
+    const reply = send(call).then((value) => (settled = value));
+    while (calling.mock.calls.length === 0) await new Promise((resolve) => setImmediate(resolve));
+    await vi.advanceTimersByTimeAsync(0);
+    return { reply, settled: () => settled, signal: calling.mock.calls[0]![1]!.signal! };
+  }
+
+  // 本文を、手で 1 切れずつ流す応答
+  function streamed() {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: (c) => void (controller = c) });
+    return { response: new Response(body), push: (text: string) => controller.enqueue(encoder.encode(text)), close: () => controller.close() };
+  }
+
+  it("返事が来なければ、期限で要求を中断して通信の失敗で終え、操作の名前と時間切れだけを失敗の記録に残す", async () => {
+    const { reply, settled, signal } = await sent({ fetch: () => new Promise(() => {}) });
+    await vi.advanceTimersByTimeAsync(RESPONSE_TIMEOUT_MS - 1);
+    expect(settled()).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await reply).toEqual(TIMED_OUT);
+    expect(signal.aborted).toBe(true);
+    const { failures } = frontFailures();
+    expect(failures).toEqual([{ operation: "projects.list", status: 0, reason: "timeout", count: 1, first: expect.any(Number), last: expect.any(Number) }]);
+  });
+
+  it("本文の途中で止まっても、期限で通信の失敗にする", async () => {
+    const { response, push } = streamed();
+    const { reply } = await sent({ fetch: async () => response });
+    push('[{"ok":true,');
+    await vi.advanceTimersByTimeAsync(RESPONSE_TIMEOUT_MS);
+    expect(await reply).toEqual(TIMED_OUT);
+  });
+
+  it("本文の続きが届いている間は、合わせて期限より長くかかっても切らない", async () => {
+    const { response, push, close } = streamed();
+    const { reply, signal } = await sent({ fetch: async () => response });
+    for (const part of ['[{"ok":true,', '"items":[],', '"next_cursor":null}]']) {
+      await vi.advanceTimersByTimeAsync(RESPONSE_TIMEOUT_MS - 1);
+      push(part);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    close();
+    expect(await reply).toMatchObject({ kind: "response", status: 200, result: { ok: true } });
+    await vi.advanceTimersByTimeAsync(RESPONSE_TIMEOUT_MS);
+    expect(signal.aborted).toBe(false);
   });
 });
