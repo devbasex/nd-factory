@@ -43,11 +43,9 @@ export function useTargetName(): (target: ReportTarget) => string {
   };
 }
 
-export function ReportDialog({ snapshot: { params, state }, feed, online, busy, kept, told, notes, onSend, onStart, onClose }: Props) {
-  const { t } = useI18n();
-  const [text, setText] = useState(() => String(kept.read(REPORT_DRAFT) ?? ""));
-  useEffect(() => kept.write(REPORT_DRAFT, text === "" ? null : text), [kept, text]);
-  // ページの名前と PC のバージョンは、一覧を初めて読めた時点のものにする。開いている間の読み直しで、見ている中身を変えない
+/** 伝えるセッションと、添えるものの選び方。開いている間の読み直しで、見ている中身を変えない */
+function useReportChoice({ snapshot: { params }, feed, told }: Pick<Props, "snapshot" | "feed" | "told">) {
+  // ページの名前と PC のバージョンは、一覧を初めて読めた時点のものにする
   const isRead = feed.kind === "ready" && feed.projectsRead !== "reading";
   const [known, setKnown] = useState<SessionFeed | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -60,29 +58,54 @@ export function ReportDialog({ snapshot: { params, state }, feed, online, busy, 
   const target = targets.find(({ key }) => key === chosen);
   const isElsewhere = here !== null && target !== undefined && target.projectId !== here.projectId;
   const [picks, setPicks] = useState<Partial<Record<ReportItem, boolean>>>({});
-  const isPicked = (item: ReportItem) => picks[item] ?? !(item === "place" && isElsewhere);
+  return {
+    known,
+    targets,
+    target,
+    place: here?.place ?? null,
+    isElsewhere,
+    isPicked: (item: ReportItem) => picks[item] ?? !(item === "place" && isElsewhere),
+    pick: (item: ReportItem, picked: boolean) => setPicks((last) => ({ ...last, [item]: picked })),
+    choose: (key: string) => {
+      setChosen(key);
+      // 名前を付けるかは、選んだセッションごとに決め直す
+      setPicks(({ place: _place, ...others }) => others);
+    },
+  };
+}
+
+/** 添えるもの。無いものは null */
+const partsOf = (state: FrontState, place: ReportParts["place"], runtime: string | null): ReportParts => ({
+  page: state.page,
+  place,
+  errors: state.errors.length === 0 ? null : state.errors,
+  api_failures: state.api_failures.length === 0 ? null : state.api_failures,
+  versions: { web: state.versions.web, runtime: state.versions.runtime ?? runtime },
+});
+
+/** 送れない理由の文の鍵。送れるか、セッションが無いことを欄の中で知らせているときは null */
+function blockedReason({ online, hasTargets, isChosen, hasContent, length }: { online: boolean; hasTargets: boolean; isChosen: boolean; hasContent: boolean; length: number }) {
+  if (!online) return "report.offline";
+  if (!isChosen) return hasTargets ? "report.chooseSession" : null;
+  if (!hasContent) return "report.needsText";
+  return length > INPUT_ANSWER_MAX ? "report.tooLong" : null;
+}
+
+export function ReportDialog({ snapshot, feed, online, busy, kept, told, notes, onSend, onStart, onClose }: Props) {
+  const { t } = useI18n();
+  const { params, state } = snapshot;
+  const [text, setText] = useState(() => String(kept.read(REPORT_DRAFT) ?? ""));
+  useEffect(() => kept.write(REPORT_DRAFT, text === "" ? null : text), [kept, text]);
+  const { known, targets, target, place, isElsewhere, isPicked, pick, choose } = useReportChoice({ snapshot, feed, told });
 
   const machineId = params["machineId"] ?? target?.session.machine.machine_id;
-  const parts: ReportParts = {
-    page: state.page,
-    place: here?.place ?? null,
-    errors: state.errors.length === 0 ? null : state.errors,
-    api_failures: state.api_failures.length === 0 ? null : state.api_failures,
-    versions: { web: state.versions.web, runtime: state.versions.runtime ?? known?.machines.find((one) => one.machine_id === machineId)?.runtime_version ?? null },
-  };
+  const parts = partsOf(state, place, known?.machines.find((one) => one.machine_id === machineId)?.runtime_version ?? null);
   const hasFailure = (["errors", "api_failures"] as const).some((item) => parts[item] !== null && isPicked(item));
+  const hasText = text.trim() !== "";
   const messageOf = (said: string) => reportMessage(said, state.at, parts, isPicked);
-  const message = messageOf(text.trim() === "" && hasFailure ? t("report.defaultText") : text);
+  const message = messageOf(!hasText && hasFailure ? t("report.defaultText") : text);
   const left = INPUT_ANSWER_MAX - messageOf("").length - text.trim().length;
-  const reason = !online
-    ? t("report.offline")
-    : target === undefined
-      ? targets.length === 0 ? null : t("report.chooseSession")
-      : text.trim() === "" && !hasFailure
-        ? t("report.needsText")
-        : message.length > INPUT_ANSWER_MAX
-          ? t("report.tooLong")
-          : null;
+  const reason = blockedReason({ online, hasTargets: targets.length > 0, isChosen: target !== undefined, hasContent: hasText || hasFailure, length: message.length });
   const field = useId();
   return (
     <FormDialog
@@ -104,18 +127,14 @@ export function ReportDialog({ snapshot: { params, state }, feed, online, busy, 
             {t("report.left", { left: Math.max(0, left) })}
           </small>
         </div>
-        <SessionPick feed={feed} online={online} targets={targets} chosen={target?.key ?? ""} onStart={onStart} onChoose={(key) => {
-          setChosen(key);
-          // 名前を付けるかは、選んだセッションごとに決め直す
-          setPicks(({ place: _place, ...others }) => others);
-        }} />
+        <SessionPick feed={feed} online={online} targets={targets} chosen={target?.key ?? ""} onStart={onStart} onChoose={choose} />
         {isElsewhere ? <p className="nd-note" data-part="report-elsewhere">{t("report.elsewhere")}</p> : null}
         <fieldset className="nd-report-items">
           <legend>{t("report.items")}</legend>
           <p className="nd-note">{t("report.itemsNote")}</p>
           <ul>
             {REPORT_ITEMS.map((item) => (
-              <PartRow key={item} item={item} parts={parts} picked={isPicked(item)} onPick={(next) => setPicks((last) => ({ ...last, [item]: next }))} />
+              <PartRow key={item} item={item} parts={parts} picked={isPicked(item)} onPick={(picked) => pick(item, picked)} />
             ))}
           </ul>
           <details>
@@ -125,7 +144,7 @@ export function ReportDialog({ snapshot: { params, state }, feed, online, busy, 
           <p className="nd-note">{t("report.never")}</p>
         </fieldset>
         {notes}
-        {reason === null ? null : <p className="nd-note" role="status" data-part="report-reason">{reason}</p>}
+        {reason === null ? null : <p className="nd-note" role="status" data-part="report-reason">{t(reason)}</p>}
       </div>
     </FormDialog>
   );
