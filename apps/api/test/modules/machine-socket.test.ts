@@ -24,12 +24,14 @@ async function connect(e: Env, o: ConnectOptions = {}): Promise<{ statusCode: nu
 const online = async (e: Env) => register(e);
 
 describe("socketConnect（$connect）", () => {
-  it("正しい proof で接続の行ができ、jti が記され、サーバーの nonce と token は変わらず、要求の数が 1 進む", async () => {
+  it("正しい proof で接続の行ができ、jti が記され、サーバーの nonce と token は変わらず、要求の数が 1 進み、操作の記録は増えない", async () => {
     const e = await newEnv();
     const first = await online(e);
     const before = machineRowNow(e) as Record<string, unknown>;
+    const audits = e.table.rows("audit").length;
     const result = await connect(e, { token: first.token, nonce: first.nonce, connectionId: "conn-1" });
     expect(result.statusCode).toBe(200);
+    expect(e.table.rows("audit")).toHaveLength(audits);
     const after = machineRowNow(e) as Record<string, unknown>;
     expect(after["server_nonce"]).toBe(before["server_nonce"]);
     expect(after["token_sha256"]).toEqual(before["token_sha256"]);

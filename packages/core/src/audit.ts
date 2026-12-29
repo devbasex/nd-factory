@@ -13,7 +13,7 @@ import type { Id } from "./ids.ts";
 import { redact } from "./redact.ts";
 import { classifyFailure } from "./retry.ts";
 
-// 操作の記録（docs/nd-factory/detail/api.md の「操作の記録」、I9）。追記だけで、許した鍵の ID だけを写し、本文・秘密・個人情報を持たない。
+// 操作の記録（docs/nd-factory/detail/api.md の「操作の記録」、I9）。書くかは isAuditKept が決める。追記だけで、許した鍵の ID だけを写し、本文・秘密・個人情報を持たない。
 // 状態を書く要素の行は auditItem をそのトランザクションへ入れ、状態を書かない要求の行は appendAudit で 1 行追記する
 
 // 入口
@@ -77,6 +77,27 @@ export type AuditEntry = {
   // SaaS 管理の変更。持つ行は区切り SAAS に置く
   readonly saas?: readonly AuditSaasChange[];
 };
+
+// 決まった事実の列。持つ記録は、どの要求でも残す。AuditEntry に省ける列を足すと、ここに書くまで型検査が落ちる
+type AuditFact = { [K in keyof AuditEntry]-?: Record<never, never> extends Pick<AuditEntry, K> ? K : never }[keyof AuditEntry];
+const AUDIT_FACTS = Object.keys({
+  setting: true, settings: true, github: true, browser: true, contextExtension: true, connector: true, placedPlugins: true, plugin: true, feature: true, saas: true,
+} satisfies Record<AuditFact, true>) as readonly AuditFact[];
+
+// 人のフロントの要求か。つないだ Chrome の要求（つないだタブと、開発者モードの接続中の本人）は、AI の操作が混ざるので当てない。
+// 認証の依存先に届かず主体の決まらなかった要求は、入口で見る
+const isFromFront = ({ actor: { principal }, channel }: AuditEntry): boolean => channel === "screen" && (principal === null || (principal.kind === "human" && principal.developer === undefined));
+
+/** 操作の記録を書くか。書かないのは、人のフロントの読むだけの要求（サーバーの失敗を含む）と、成功した定期の通信だけで、ほかは書く側に倒す（docs/nd-factory/detail/audit-records.md） */
+export function isAuditKept(entry: AuditEntry, op: Pick<OperationDef, "access" | "periodic"> | null): boolean {
+  if (op === null || AUDIT_FACTS.some((fact) => entry[fact] !== undefined)) return true;
+  const fromFront = isFromFront(entry);
+  const { outcome, status, reasons } = entry.result;
+  // 手元のマシンの要求は、断っても outcome が ok のまま理由だけを残す
+  if (outcome !== "ok" || reasons.length > 0) return !(status >= 500 && op.access === "read" && fromFront);
+  if (op.periodic) return !fromFront && entry.actor.principal?.kind !== "machine";
+  return !(op.access === "read" && fromFront);
+}
 
 // まだ利用者へ結んでいない人（newcomer）が利用者を作った要素（sessions.create の初回）の記録の主体。作った利用者の人の主体に替え、
 // 区切りの鍵もその利用者（USER#<利用者>）にして、本人が自分の記録として読めるようにする。dispatch はハンドラーが利用者を作った要素の行と

@@ -1471,7 +1471,7 @@ describe("messagesCreate（保存の量の上限）", () => {
 });
 
 describe("messagesCreate のログと操作の記録", () => {
-  it("操作の記録とログに本文が無い", async () => {
+  it("成功した受け取りは操作の記録に行を増やさず、ログに本文が無い", async () => {
     const lines: string[] = [];
     const s = await online();
     const handler = createMachineHandler({ ...s.e.deps, logFor: (context) => createLogger(context, (line) => lines.push(line)) }, createLocalMachineRoutes(s.e.localDeps), createApprovalMachineRoutes({ github: null }));
@@ -1479,13 +1479,13 @@ describe("messagesCreate のログと操作の記録", () => {
     const content = utf8(`{"type":"user","message":"${bodyText}"}\n`);
     const chunk = sliceChunk(MAIN, FILE(1), content, 0, content.length);
     const original = s.e.handler;
+    const before = s.e.table.rows("audit").length;
     Object.assign(s.e, { handler });
     const response = await s.post({ chunks: [chunk] });
     Object.assign(s.e, { handler: original });
     expect(response.status).toBe(200);
-    const audits = s.e.table.rows("audit");
-    expect(audits.at(-1)).toMatchObject({ operation: "machine.local_messages.create", result: { outcome: "ok", status: 200 } });
-    const everything = JSON.stringify(audits) + lines.join("\n");
+    expect(s.e.table.rows("audit")).toHaveLength(before);
+    const everything = lines.join("\n");
     expect(everything).not.toContain(bodyText);
     expect(everything).not.toContain(String(chunk["body"]));
     expect(lines.some((line) => line.includes("チャンクを受けた"))).toBe(true);

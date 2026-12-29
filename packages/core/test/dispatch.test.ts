@@ -658,7 +658,7 @@ describe("dispatch: 認証と要求全体の拒み", () => {
 
   it("形の未定の操作は 503 unavailable とログの error（操作の名前だけ）で、要約の行を 1 件書く", async () => {
     const { table, deps, lines } = setup();
-    const result = await dispatch(call("projects.get", [{ project_id: P_A }]), deps);
+    const result = await dispatch(call("projects.get", [{ project_id: P_A }], { principal: delegate("read"), channel: "api" }), deps);
     expect(result).toEqual(problem(503, "unavailable"));
     expect(lines.map((l) => JSON.parse(l))).toContainEqual(expect.objectContaining({ level: "error", msg: "操作の形が未定かハンドラーが無い", operation: "projects.get" }));
     expect(summaryRows(table)).toHaveLength(1);
@@ -736,10 +736,37 @@ describe("dispatch: 要素ごとの判定", () => {
     expect(short.table.rows("notices")).toHaveLength(1);
   });
 
-  it("読む操作は要約の行を書けないと値を返さず 503 audit_unavailable", async () => {
+  it("委任の読む操作は、要約の行を書けないと値を返さず 503 audit_unavailable", async () => {
     const { table, deps } = setup();
     table.failNext("unavailable");
-    await expect(dispatch(call("notes.get", [{ project_id: P_A }]), deps)).resolves.toEqual(problem(503, "audit_unavailable"));
+    await expect(dispatch(call("notes.get", [{ project_id: P_A }], { principal: delegate("read"), channel: "api" }), deps)).resolves.toEqual(problem(503, "audit_unavailable"));
+  });
+
+  it("人のフロントの読むだけの要求は、記録を書けない状態でも値を返し、行を増やさない", async () => {
+    const { table, deps } = setup();
+    table.failNext("unavailable");
+    expect(itemsOf(await dispatch(call("notes.get", [{ project_id: P_A }]), deps))).toEqual([{ ok: true, item: { project_id: P_A, title: "acme" } }]);
+    expect(auditRows(table)).toEqual([]);
+  });
+
+  it("人のフロントの読むだけの要求がサーバーの失敗で終わると行を増やさず、同じ失敗でも書く要求は行を残す", async () => {
+    const failing: Handler = async () => Promise.reject(new Error("boom"));
+    const { table, deps } = setup({ handlers: { "notes.get": failing, "notes.rename": failing } });
+    expect(await dispatch(call("notes.get", [{ project_id: P_A }]), deps)).toEqual(problem(503, "unavailable"));
+    expect(auditRows(table)).toEqual([]);
+    expect(await dispatch(call("notes.rename", [{ project_id: P_A, title: "x", version: 1 }]), deps)).toEqual(problem(503, "unavailable"));
+    expect(summaryRows(table)).toMatchObject([{ operation: "notes.rename", result: { outcome: "rejected", status: 503 } }]);
+  });
+
+  it("定期の通信の印を付けた操作だけが、成功しても要素と要約の行を残さず、状態は書く", async () => {
+    const { table, deps } = setup();
+    const periodic = { ...deps, operations: deps.operations.map((op) => (op.name === "notes.create" ? { ...op, periodic: true } : op)) };
+    const create = (title: string, idempotency_key: string) => call("notes.create", [{ project_id: P_A, title, idempotency_key }]);
+    expect(itemsOf(await dispatch(create("one", IDEM_1), periodic))).toMatchObject([{ ok: true }]);
+    expect(table.rows("notices")).toHaveLength(1);
+    expect(auditRows(table)).toEqual([]);
+    expect(itemsOf(await dispatch(create("two", IDEM_2), deps))).toMatchObject([{ ok: true }]);
+    expect([elementRows(table).length, summaryRows(table).length]).toEqual([1, 1]);
   });
 
   it("まだ結んでいない人が利用者を作った要素と要約は、作った利用者の人の主体で記録する", async () => {

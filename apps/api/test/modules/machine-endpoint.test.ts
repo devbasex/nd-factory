@@ -66,10 +66,14 @@ describe("最初のハートビート（登録待ちから online へ）", () =>
     expect(bodyOf(second)).not.toHaveProperty("owner_name");
   });
 
-  it("要求 1 回につき持ち主の操作の記録が 1 行でき、入口は machine で本文も token も載らない", async () => {
+  it("成功したハートビートは操作の記録に行を増やさず、置いたプラグインを知らせた回だけ持ち主の記録が 1 行でき、入口は machine で本文も token も載らない", async () => {
     const e = await newEnv();
-    const response = await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION] }, e.key) });
-    const token = String(bodyOf(response)["token"]);
+    const first = await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION] }, e.key) });
+    expect(first.statusCode).toBe(200);
+    expect(auditRows(e)).toEqual([]);
+    const token = String(bodyOf(first)["token"]);
+    const placed_plugins = [{ session_id: "ses_01890a5d-ac96-774b-bcce-000000000001", plugins: [] }];
+    expect((await send(e, { token, nonce: serverNonceOf(first), body: heartbeatBody({ sessions: [DEV_SESSION], placed_plugins }) })).statusCode).toBe(200);
     const audits = auditRows(e);
     expect(audits).toHaveLength(1);
     expect(audits[0]).toMatchObject({ pk: `USER#${OWNER}`, channel: "machine", operation: "machine.heartbeats.create", actor: { kind: "machine", user_id: OWNER, machine_id: MCH }, result: { outcome: "ok", status: 200 } });

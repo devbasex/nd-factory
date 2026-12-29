@@ -1,11 +1,14 @@
 import { RUNTIME_MIN_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
-import { authenticateMachine, machineAuditItem, type MachineEndpointDeps } from "./machine-auth.ts";
+import { authenticateMachine, keptMachineAudit, type MachineEndpointDeps } from "./machine-auth.ts";
 import { judgeRequestRate } from "./limits.ts";
 import { buildConnectionPut, commitMachineRequest } from "./rows.ts";
 import { checkRuntimeVersion } from "./version.ts";
 
 // WebSocket の $connect の照合。エンドポイント machine と同じ判定（htm は GET、htu は WebSocket の URL、本文は空）で、
 // token の差し替えとサーバーの nonce の前進はしない（応答で新しい値を返せないため）。jti だけを記す書き込みと、接続の行の上書きを 1 回で行う
+
+// 接続は操作の表に無いが、nd ランタイムがひとりでにつなぎ直す定期の通信なので、同じ印で記録を書くかを決める
+const CONNECT_MARKS = { access: "write", periodic: true } as const;
 
 export type SocketConnectInput = {
   readonly token: string;
@@ -42,13 +45,13 @@ export async function socketConnect(input: SocketConnectInput, deps: MachineEndp
     log.warn("要求の数が上限に達した（接続）", { machine_id: auth.machineId, reason: "request_limit" });
     return { status: 429, headers: { "retry-after": String(rate.retryAfterSeconds) } };
   }
-  const audit = machineAuditItem(deps, { userId: auth.userId, machineId: auth.machineId, requestId: input.requestId, operation: null, status: 200, reasons: [], outcome: "ok" });
+  const audit = keptMachineAudit(deps, { userId: auth.userId, machineId: auth.machineId, requestId: input.requestId, operation: null, status: 200, reasons: [], outcome: "ok" }, CONNECT_MARKS);
   const outcome = await commitMachineRequest(
     deps.db,
     auth.row,
     auth.accept,
     { nowMs, expectState: "online", set: { ...rate.patch }, rotation: "keep", advanceNonce: false },
-    [buildConnectionPut({ userId: auth.userId, machineId: auth.machineId, connectionId: input.connectionId, nowMs }), audit],
+    [buildConnectionPut({ userId: auth.userId, machineId: auth.machineId, connectionId: input.connectionId, nowMs }), ...audit],
     log,
   );
   if (outcome === "conflict") return { status: 409 };
