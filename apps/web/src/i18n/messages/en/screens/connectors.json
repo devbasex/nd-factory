@@ -37,6 +37,37 @@
         "taken": "A connector of this type is already connected. Reload the page",
         "disabled": "Connectors can't be used right now"
       },
+      "team": {
+        "lead": "Register one app that your company created for each type. Each member then connects to the service in their own settings.",
+        "none": "No connectors are available yet",
+        "states": {
+          "registered": "Registered",
+          "missing": "Not registered"
+        },
+        "unneeded": "No app registration needed",
+        "missing": "Members can't connect until an owner registers an app",
+        "updatedAt": "Last registered or replaced:",
+        "register": "Register app",
+        "registerOf": "Register app for {{name}}",
+        "replace": "Replace",
+        "replaceOf": "Replace the {{name}} app",
+        "delete": "Delete",
+        "deleteOf": "Delete the {{name}} app",
+        "guide": "Create an internal app on the {{name}} admin page, and register this URL as the redirect URL.",
+        "copyReturn": "Copy redirect URL",
+        "replaceNote": "Leave the client ID empty to replace only the secret of the same app. Existing connections keep working. If you enter the client ID of another app, everyone connected with the current app must reconnect.",
+        "otherClientId": "Client ID (only to switch to another app)",
+        "registerSend": "Register",
+        "replaceSend": "Replace app",
+        "created": "Registered the {{name}} app",
+        "replaced": "Replaced the {{name}} app",
+        "deleted": "Deleted the {{name}} app",
+        "deleteTitle": "Delete the {{name}} app?",
+        "deleteBody": "This deletes the registered client ID and secret. Members connected with this app can no longer use {{name}}. Even if you register the same app again, everyone must reconnect.",
+        "refused": {
+          "taken": "An app was already registered by another operation. Check what is shown, then replace it if needed"
+        }
+      },
       "scope": {
         "title": "What the AI can do",
         "read": "Read only",

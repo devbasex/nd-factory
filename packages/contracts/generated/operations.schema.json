@@ -13723,14 +13723,6 @@
 "connector_apps.create.item": {
 "type": "object",
 "properties": {
-"team_id": {
-"type": "string",
-"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-},
-"connector": {
-"type": "string",
-"pattern": "^[a-z][a-z0-9_]*$"
-},
 "client_id": {
 "type": "string",
 "minLength": 1,
@@ -13742,16 +13734,24 @@
 "maxLength": 4096,
 "pattern": "^[\\x21-\\x7e]+$"
 },
+"team_id": {
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"connector": {
+"type": "string",
+"pattern": "^[a-z][a-z0-9_]*$"
+},
 "idempotency_key": {
 "type": "string",
 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 }
 },
 "required": [
-"team_id",
-"connector",
 "client_id",
 "client_secret",
+"team_id",
+"connector",
 "idempotency_key"
 ],
 "additionalProperties": false
@@ -14098,6 +14098,17 @@
 "connector_apps.update.item": {
 "type": "object",
 "properties": {
+"client_id": {
+"type": "string",
+"minLength": 1,
+"maxLength": 2048
+},
+"client_secret": {
+"type": "string",
+"minLength": 1,
+"maxLength": 4096,
+"pattern": "^[\\x21-\\x7e]+$"
+},
 "team_id": {
 "type": "string",
 "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -14110,24 +14121,13 @@
 "type": "integer",
 "minimum": 1,
 "maximum": 9007199254740991
-},
-"client_id": {
-"type": "string",
-"minLength": 1,
-"maxLength": 2048
-},
-"client_secret": {
-"type": "string",
-"minLength": 1,
-"maxLength": 4096,
-"pattern": "^[\\x21-\\x7e]+$"
 }
 },
 "required": [
+"client_secret",
 "team_id",
 "connector",
-"version",
-"client_secret"
+"version"
 ],
 "additionalProperties": false
 },

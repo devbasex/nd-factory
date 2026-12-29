@@ -107,7 +107,7 @@ export function candidatesOf({ feed, teamId, owned, flags, sideOpen, search, lay
       setting(teamPath(team.team_id), t(titleKeyOf("R9")), team.name),
       // 「プロジェクト」は、チームの項目でなく一覧のページ（R27）を開く
       setting(projectsPath(team.team_id), t(titleKeyOf("R27")), team.name),
-      ...TEAM_ITEMS.filter(({ id }) => id !== "projects").map(({ id, title }) => setting(withQuery(teamPath(team.team_id), { item: id }), t(title), team.name)),
+      ...TEAM_ITEMS.filter(({ id }) => id !== "projects" && itemOn(id, flags)).map(({ id, title }) => setting(withQuery(teamPath(team.team_id), { item: id }), t(title), team.name)),
     ]),
     ...projects
       .filter(({ team_id }) => ownedIds.has(team_id))

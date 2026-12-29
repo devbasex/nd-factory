@@ -99,6 +99,12 @@ describe("候補", () => {
     expect([shown(new Map()), shown(new Map([["local_browser", false], ["onboarding", true]]))]).toEqual([[], []]);
   });
 
+  it("チームのコネクタの項目は、フィーチャートグル connectors が On のときだけ候補に出す（#3405）", () => {
+    const shown = (flags: ReadonlyMap<string, boolean>) => ids(all({ flags }), "setting:/t/team_b?item=connectors");
+    expect(shown(new Map([["connectors", true]]))).toEqual(["setting:/t/team_b?item=connectors"]);
+    expect([shown(new Map()), shown(new Map([["connectors", false]]))]).toEqual([[], []]);
+  });
+
   it("チームの項目は席のあるどのチームにも出し、プロジェクトの設定と作成は持ち主のチームにだけ出す", () => {
     const items = ["name", "members", "github", "secrets", "audit"];
     expect(ids(all(), "setting:/t/team_b")).toEqual(["setting:/t/team_b", ...items.map((item) => `setting:/t/team_b?item=${item}`)]);

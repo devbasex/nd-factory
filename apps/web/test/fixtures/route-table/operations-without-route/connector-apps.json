@@ -1,4 +1,0 @@
-{
-  "reason": "チームの「コネクタ」のページは、#3405 が作る",
-  "operations": ["connector_apps.list", "connector_apps.create", "connector_apps.update", "connector_apps.delete"]
-}

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
-import { AFTER_ROWS, type AfterChange, okItem, okList } from "../operation.ts";
+import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { connectorAppRow, connectorId } from "../rows/connectors.ts";
 import { at, version } from "./fields.ts";
@@ -27,6 +27,10 @@ const { client_id } = connectorAppRow.shape;
 // 相手が出した値。空白と改行は、写すときの取り違えなので受けない
 const client_secret = z.string().min(1).max(4_096).regex(/^[\x21-\x7e]+$/);
 
+// フロントの入力欄。入れ替えでは、クライアントの ID を省ける
+const CREATE_FIELDS = z.strictObject({ client_id, client_secret });
+const UPDATE_FIELDS = z.strictObject({ client_id: client_id.optional(), client_secret });
+
 const target = { ...teamScopeItem.shape, connector: connectorId };
 const sameTarget = ["team_id", "connector"] as const;
 const AUDITED = { auditKeys: ["team_id"] } as const;
@@ -40,7 +44,8 @@ export const CONNECTOR_APP_OPERATIONS = [
     examples: { normal: [list(APPS)], edge: [list([])], after: { "connector_apps.create": CREATED, "connector_apps.update": REPLACED } },
   }),
   human("connector_apps.create", ["F3"], "connector_apps.list", { ...OWNER_ONLY_IDEMPOTENT, ...AUDITED, secretInput: true }, {
-    item: z.strictObject({ ...target, client_id, client_secret, idempotency_key: uuidValue }),
+    fields: CREATE_FIELDS,
+    item: itemWith(CREATE_FIELDS, { ...target, idempotency_key: uuidValue }),
     sameTarget,
     secretFields: ["client_secret"],
     reasons: [
@@ -55,7 +60,8 @@ export const CONNECTOR_APP_OPERATIONS = [
   }),
   // client_id を省くか今と同じなら秘密だけを入れ替え、結んだ接続はそのまま使える。違えば別のアプリになり、前のアプリで結んだ接続は使えなくなる
   human("connector_apps.update", ["F3"], "connector_apps.list", { ...OWNER_ONLY, ...AUDITED, secretInput: true }, {
-    item: z.strictObject({ ...target, version, client_id: client_id.optional(), client_secret }),
+    fields: UPDATE_FIELDS,
+    item: itemWith(UPDATE_FIELDS, { ...target, version }),
     sameTarget,
     reasons: [FEATURE_DISABLED],
     result: okItem(listedRow),

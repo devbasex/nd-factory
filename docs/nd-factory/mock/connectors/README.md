@@ -24,3 +24,20 @@
 - 「シークレット」の中身は [シークレットのページの使い方](../../secrets-page.md) が持ち、ここでは案内の 1 文だけを見る
 
 モックを直したら、`node docs/nd-factory/mock/connectors/check.mjs http://127.0.0.1:8000/connectors/index.html` を打つ。3 か所・4 つの様子・2 つの幅・明暗の組で、はみ出さないこと・ボタンの高さが 44 px 以上あること・axe の違反が無いことを確認する。あわせて、押す回数、サービスの名前から使える方法へ着けること、両方の案内の 1 文、チームで止めた種類とメンバーに出さない操作を確認する。最後の行が `OK 0 errors []` なら通っている。末尾にディレクトリを足すと、写しをそこへ書く。
+
+## 実装したページ
+
+設定の「チーム」の [「コネクタ」](../../connector-connections.md#チームのページ) を、作り物の値で動かして撮ったものである。チームがアプリを登録する種類は、まだ出せるものが無い。登録の様子は、作り物の種類「Acme Drive」「Acme Chat」を足して撮った。
+
+| 場面 | 1280 px | 390 px |
+| --- | --- | --- |
+| オーナーが開いた。登録が要らない種類・未登録・登録済みが並ぶ | [画像](../../manual/images/connectors-team.webp) | [画像](issue-3405-phone-owner.webp) |
+| 「アプリを登録」を押して、欄に入れた | [画像](../../manual/images/connectors-team-form.webp) | [画像](issue-3405-phone-form.webp) |
+| 登録した直後 | [画像](issue-3405-pc-registered.webp) | [画像](issue-3405-phone-registered.webp) |
+| 「入れ替える」を押した | [画像](issue-3405-pc-replace.webp) | [画像](issue-3405-phone-replace.webp) |
+| 「削除」を押した後の確認 | [画像](issue-3405-pc-delete.webp) | [画像](issue-3405-phone-delete.webp) |
+| 削除した直後 | [画像](issue-3405-pc-deleted.webp) | [画像](issue-3405-phone-deleted.webp) |
+| メンバーが開いた | [画像](issue-3405-pc-member.webp) | [画像](issue-3405-phone-member.webp) |
+| 今のフロント。登録の要らない Notion だけが並ぶ | [画像](../../manual/images/connectors-team-notion.webp) | [画像](issue-3405-phone-notion.webp) |
+
+モックにあるチームの上限（止める・読むだけ）を変える所は、実装したページにはまだ無い。

@@ -15,6 +15,10 @@ import {
 } from "@nd-factory/contracts/client";
 import approvalsAnswer from "@nd-factory/contracts/generated/dummy/approvals.answer.json";
 import approvalsGet from "@nd-factory/contracts/generated/dummy/approvals.get.json";
+import connectorAppsCreate from "@nd-factory/contracts/generated/dummy/connector_apps.create.json";
+import connectorAppsDelete from "@nd-factory/contracts/generated/dummy/connector_apps.delete.json";
+import connectorAppsList from "@nd-factory/contracts/generated/dummy/connector_apps.list.json";
+import connectorAppsUpdate from "@nd-factory/contracts/generated/dummy/connector_apps.update.json";
 import connectorConfirmationsAnswer from "@nd-factory/contracts/generated/dummy/connector_confirmations.answer.json";
 import connectorConfirmationsGet from "@nd-factory/contracts/generated/dummy/connector_confirmations.get.json";
 import connectorConfirmationsList from "@nd-factory/contracts/generated/dummy/connector_confirmations.list.json";
@@ -344,6 +348,10 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "connections.delete": connectionsDelete as DummyDoc,
   "connections.list": connectionsList as DummyDoc,
   "connections.update": connectionsUpdate as DummyDoc,
+  "connector_apps.create": connectorAppsCreate as DummyDoc,
+  "connector_apps.delete": connectorAppsDelete as DummyDoc,
+  "connector_apps.list": connectorAppsList as DummyDoc,
+  "connector_apps.update": connectorAppsUpdate as DummyDoc,
   "connector_confirmations.answer": connectorConfirmationsAnswer as DummyDoc,
   "connector_confirmations.get": connectorConfirmationsGet as DummyDoc,
   "connector_confirmations.list": connectorConfirmationsList as DummyDoc,
