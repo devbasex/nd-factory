@@ -2,7 +2,7 @@ import { mkdir, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type NodeSwitchProblem, nodeSwitchProblem } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
-import { bundledNodePath, installBundledNode, launcherPath, NODE_DIST, NODE_DIST_ORIGIN, type NodeDist, type NodePlatform, nodePlatformOf, switchBundledNode } from "./bundled-node.ts";
+import { bundledNodePath, hasBundledNode, installBundledNode, launcherPath, launcherScript, NODE_DIST, NODE_DIST_ORIGIN, type NodeDist, type NodePlatform, nodePlatformOf, switchBundledNode } from "./bundled-node.ts";
 import { RUNTIME_FILE, serviceFileOf } from "./install.ts";
 import type { Io } from "./io.ts";
 import { readTextOrNull, writeFileAtomic } from "./state.ts";
@@ -52,12 +52,23 @@ export async function nodeSwitchState(dir: string, io: Io, env: NodeEnv): Promis
 /** 起き直した常駐が、印の求める Node.js で動いているか */
 export const runningOn = (marker: NodeMarker, io: Io, env: NodeEnv): boolean => io.nodePath === marker.path && env.version === marker.version;
 
+/** 同梱の Node.js があるのに、利用者が打つコマンドの入口 `bin/nd-runtime` が無いか古ければ置く。起動の設定には触れない（#3420） */
+export async function ensureLauncher(dir: string, io: Pick<Io, "scriptPath">): Promise<void> {
+  // 状態ディレクトリの写しでなく配布物を直に打った（入れていない）ときは置かない
+  if (io.scriptPath !== join(dir, RUNTIME_FILE) || !(await hasBundledNode(dir))) return;
+  const path = launcherPath(dir);
+  const content = launcherScript(dir, RUNTIME_FILE);
+  if ((await readTextOrNull(path)) === content) return;
+  await mkdir(dirname(path), { recursive: true, mode: 0o755 });
+  await writeFileAtomic(path, content, 0o700);
+}
+
 export type NodeSwitchResult = { ok: true; marker: NodeMarker } | { ok: false; reason: NodeSwitchProblem };
 
 /**
  * 同梱の Node.js を置いて確かめ、`current` を替え、PC の Node.js で動いていれば常駐サービスの設定を書き替える（読み直しは見張りが行う）。
  * 新しい Node.js でこの配布物が `version` を名乗れなければ、何も替えずに理由を返す。
- * 起動の設定を利用者が自分で管理していれば（`own`）、設定は書き替えず、替える先の `current` だけを置く（#2202）
+ * 起動の設定を利用者が自分で管理していれば（`own`）、設定は書き替えず、替える先の `current` と `bin/nd-runtime` だけを置く（#2202・#3420）
  */
 export async function switchNode(dir: string, io: Io, due: NodeSwitchTarget, doFetch: typeof fetch, version: string, own: boolean): Promise<NodeSwitchResult> {
   const { dist, platform } = due;
@@ -76,6 +87,7 @@ export async function switchNode(dir: string, io: Io, due: NodeSwitchTarget, doF
   const onBundled = io.nodePath === path;
   if (own && !onBundled) {
     await switchBundledNode(dir, dist.version);
+    await ensureLauncher(dir, io);
     return { ok: false, reason: "service_missing" };
   }
   const before = onBundled ? null : await serviceFileOf(io, dir);
@@ -87,10 +99,7 @@ export async function switchNode(dir: string, io: Io, due: NodeSwitchTarget, doF
   if (before === null || backup === null) return { ok: true, marker: { path, version: dist.version, previous } };
   // `current` を置いた後に作り直すと、同梱の Node.js を指し、PC の Node.js の場所を PATH に足さない設定になる
   const after = await serviceFileOf(io, dir);
-  if (after.launcher !== null) {
-    await mkdir(dirname(launcherPath(dir)), { recursive: true, mode: 0o755 });
-    await writeFileAtomic(launcherPath(dir), after.launcher, 0o700);
-  }
+  await ensureLauncher(dir, io);
   await writeFileAtomic(after.path, after.content, 0o644);
   return { ok: true, marker: { path, version: dist.version, previous, service: { path: after.path, backup: join(dir, SERVICE_BACKUP_FILE) } } };
 }

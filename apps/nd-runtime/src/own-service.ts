@@ -123,3 +123,28 @@ export async function refusesForOwnService(io: Io, dir: string, command: "instal
   io.err(`${command} で作る常駐サービスに替えるなら、自分で作った設定を止めてファイルを削除してから、もう一度実行してください（手順は docs/operations/nd-runtime-setup.md の 1.4）`);
   return true;
 }
+
+/** 自分で管理している起動の設定を起こし直すコマンド。macOS は、読み込まれていないときに打つものも返す */
+function ownRestartCommands(io: Io, { name, file }: OwnService): { restart: string; load: string | null } {
+  // 利用者の設定は管理者の権限なしで、システムの設定は sudo で操作する
+  const user = /\/(?:systemd\/user|LaunchAgents)\//.test(file ?? "");
+  const sudo = user ? "" : "sudo ";
+  if (io.platform !== "darwin") return { restart: `${sudo}systemctl ${user ? "--user " : ""}restart ${name}`, load: null };
+  const domain = user ? `gui/${io.uid}` : "system";
+  return { restart: `${sudo}launchctl kickstart -k ${domain}/${name}`, load: file === null ? null : `${sudo}launchctl bootstrap ${domain} "${file}"` };
+}
+
+/** `restart` が、何かを打つ前に確かめる。自分で管理している起動の設定は、管理者の権限が要ることがあり代わりに起こし直せないので、起こし直し方を出して true（#3420） */
+export async function refusesRestartForOwnService(io: Io, dir: string): Promise<boolean> {
+  const own = await findOwnService(io, dir);
+  if (own === null) return false;
+  const { restart, load } = ownRestartCommands(io, own);
+  io.err(`このPC では、起動の設定を自分で管理しています（${own.file ?? own.name}）。restart では再起動できないので、何も変更していません。次のコマンドを実行してください`);
+  io.err(`  ${restart}`);
+  if (load !== null) {
+    io.err("「Could not find service」と出たら、代わりに次のコマンドを実行してください");
+    io.err(`  ${load}`);
+  }
+  io.err("動いているセッションはいったん止まり、自動で再開します");
+  return true;
+}

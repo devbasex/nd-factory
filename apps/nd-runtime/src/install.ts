@@ -5,7 +5,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { bundledNodePath, hasBundledNode, launcherPath, launcherScript } from "./bundled-node.ts";
 import { hookCalling, removeHook, settingsWithHook } from "./hook-settings.ts";
 import type { ExecResult, Io } from "./io.ts";
-import { LAUNCHD_LABEL, refusesForOwnService, SERVICE_NAME, serviceFilePath } from "./own-service.ts";
+import { LAUNCHD_LABEL, refusesForOwnService, refusesRestartForOwnService, SERVICE_NAME, serviceFilePath } from "./own-service.ts";
 import { orMissing, readState, readTextOrNull, sleep, stateDir, writeFileAtomic, type RuntimeState } from "./state.ts";
 
 // nd ランタイムを利用者の OS ユーザーの常駐サービスとして入れ、外す。管理者の権限（sudo）は使わない。
@@ -404,13 +404,11 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
 
 /**
  * 常駐サービスの設定のファイルを、今の環境と状態ディレクトリから作り直した中身。同梱の Node.js へ移るときに、常駐の中から書き替えるのに使う（#1718）。
- * `bin/nd-runtime` の中身も返す（同梱の Node.js が無ければ null）
  */
-export async function serviceFileOf(io: Io, dir: string): Promise<{ path: string; content: string; launcher: string | null }> {
+export async function serviceFileOf(io: Io, dir: string): Promise<{ path: string; content: string }> {
   const paths = await installPaths(io, dir, (await readState(dir)) ?? {});
   const runtimeCopy = join(dir, RUNTIME_FILE);
-  const service = io.platform === "linux" ? linuxService(paths, runtimeCopy) : darwinService(paths, runtimeCopy);
-  return { ...service, launcher: paths.bundledNode ? launcherScript(dir, RUNTIME_FILE) : null };
+  return io.platform === "linux" ? linuxService(paths, runtimeCopy) : darwinService(paths, runtimeCopy);
 }
 
 /** 書き替えた常駐サービスの設定を読み直させ、起こし直す。常駐の外のプロセス（見張り）から打つ。失敗したら false */
@@ -470,6 +468,7 @@ export async function enableService(io: Io): Promise<boolean> {
 export async function restartServiceCommand(io: Io): Promise<number> {
   const dir = stateDirOrTell(io);
   if (dir === null) return 1;
+  if (await refusesRestartForOwnService(io, dir)) return 1;
   const probe = await serviceProbe(io);
   if (!probe.loaded && !probe.running) {
     io.err("常駐サービスが動いていません。終了した nd-factory を戻すなら start、インストールしていなければ install を実行してください");

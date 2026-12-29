@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { installCommand } from "../src/install.ts";
+import { installCommand, restartServiceCommand } from "../src/install.ts";
 import { detectOwnService, ownServiceOf, serviceFilePath } from "../src/own-service.ts";
 import { stateDir, writeState } from "../src/state.ts";
 import { fakeIo } from "./support.ts";
@@ -140,5 +140,42 @@ describe("install", () => {
     await writeFile(removed.io.scriptPath, "// nd-runtime\n");
     expect(await installCommand({ yes: true }, removed.io)).toBe(0);
     expect(await readFile(serviceFilePath(removed.io), "utf8")).toContain("ExecStart=");
+  });
+});
+
+describe("restart（#3420）", () => {
+  const systemUnit = "/etc/systemd/system/acme-nd.service";
+  const daemon = "/Library/LaunchDaemons/com.example.acme-nd.plist";
+  const agent = () => join(home, "Library", "LaunchAgents", "com.example.acme-nd.plist");
+  const job = (file: string) => `\tpath = ${file}\n\tpid = ${PID}\n`;
+  const mac = { [TTY]: "??\n" };
+  const label = { XPC_SERVICE_NAME: "com.example.acme-nd" };
+
+  it.each([
+    ["システムの単位", "linux", () => ({ [CGROUP]: "0::/system.slice/acme-nd.service\n", [TTY]: "?\n", "systemctl show --property=FragmentPath acme-nd.service": `FragmentPath=${systemUnit}\n` }), () => ["  sudo systemctl restart acme-nd.service"]],
+    ["利用者の単位", "linux", () => ({ [CGROUP]: `0::${USER_SLICE}/acme-nd.service\n`, [TTY]: "?\n", "systemctl --user show --property=FragmentPath acme-nd.service": `FragmentPath=${home}/.config/systemd/user/acme-nd.service\n` }), () => ["  systemctl --user restart acme-nd.service"]],
+    ["LaunchDaemon", "darwin", () => ({ ...mac, "launchctl print system/com.example.acme-nd": job(daemon) }), () => ["  sudo launchctl kickstart -k system/com.example.acme-nd", `  sudo launchctl bootstrap system "${daemon}"`]],
+    ["LaunchAgent", "darwin", () => ({ ...mac, "launchctl print gui/501/com.example.acme-nd": job(agent()) }), () => ["  launchctl kickstart -k gui/501/com.example.acme-nd", `  launchctl bootstrap gui/501 "${agent()}"`]],
+  ] as const)("%s: 何も打たず、起き直し方を出す。install と setup は案内しない", async (_, platform, outputs, commands) => {
+    const f = ioOf(platform, outputs(), platform === "darwin" ? label : {});
+    const dir = stateDir(platform, {}, home);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "lock"), String(PID));
+    expect(await restartServiceCommand(f.io)).toBe(1);
+    expect(f.err.filter((line) => line.startsWith("  "))).toEqual(commands());
+    expect([...f.out, ...f.err].join("\n")).not.toMatch(/install|setup/);
+    expect(f.calls.filter((line) => /restart|kickstart|bootstrap/.test(line))).toEqual([]);
+  });
+
+  it("常駐が止まっていても、控えの設定のファイルが残っていれば、起き直し方を出す", async () => {
+    const file = join(home, "acme-nd.service");
+    await writeFile(file, "[Service]\n");
+    const dir = stateDir("linux", {}, home);
+    await mkdir(dir, { recursive: true });
+    await detectOwnService(ioOf("linux", { [CGROUP]: "0::/system.slice/acme-nd.service\n", [TTY]: "?\n", "systemctl show --property=FragmentPath acme-nd.service": `FragmentPath=${file}\n` }).io, dir);
+    const stopped = ioOf("linux", {});
+    expect(await restartServiceCommand(stopped.io)).toBe(1);
+    expect(stopped.err).toContain("  sudo systemctl restart acme-nd.service");
+    expect(stopped.err.join("\n")).not.toMatch(/install|setup/);
   });
 });
