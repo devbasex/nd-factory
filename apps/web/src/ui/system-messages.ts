@@ -19,8 +19,11 @@ export type MessageLine = { key: MessageKey; values?: Readonly<Record<string, st
 export const lineText = ({ key, values }: MessageLine, { t, locale, timeZone }: Pick<I18n, "t" | "locale" | "timeZone">): string =>
   t(key, { ...values, ...(values?.["at"] === undefined ? {} : { at: formatDateTime(String(values["at"]), { locale, timeZone }) }) });
 
+/** 一覧から消えた承認待ちの依頼。ID から題を引けないので、題も持つ。描く側は、project_id のプロジェクトがもう見えなければ題を出さない */
+export type SettledRequestTarget = { approval_id: string; project_id: string; title: string };
+
 /** どの PC・セッション・依頼のことか。名前は、描くときに ID から引く */
-export type MessageTarget = { machine_id: string; session_id?: string } | { approval_id: string };
+export type MessageTarget = { machine_id: string; session_id?: string } | { approval_id: string } | SettledRequestTarget;
 
 /**
  * システムメッセージの履歴（system-message-history.ts）として端末に残す中身。残すのはここに書いたものだけである。

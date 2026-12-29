@@ -50,6 +50,7 @@
       "today": "Today",
       "yesterday": "Yesterday",
       "request": "Approval request",
+      "openRequest": "Open request",
       "unknownMachine": "PC not in the list",
       "empty": "No system messages yet",
       "emptyNote": "Messages shown as toasts are kept on this device, for 7 days or up to 200",

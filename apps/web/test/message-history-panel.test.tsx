@@ -42,13 +42,13 @@ function Place() {
   return null;
 }
 
-function open({ shown = true, flags = ON as ReadonlyMap<string, boolean>, dock = null as ReturnType<typeof createPanelDock> | null } = {}) {
+function open({ shown = true, flags = ON as ReadonlyMap<string, boolean>, dock = null as ReturnType<typeof createPanelDock> | null, feed = FEED } = {}) {
   const time = { now: START };
   const history = createSystemMessageHistory({ epochMs: () => time.now });
   const store = createSystemMessages(undefined, history.record);
   const node = (isShown: boolean) => (
     <FeatureFlagsContext value={flags}>
-      <SessionFeedContext value={FEED}>
+      <SessionFeedContext value={feed}>
         <SystemMessagesContext value={store}>
           <SystemMessageHistoryContext value={history}>
             <PanelDockContext value={dock}>
@@ -77,6 +77,46 @@ function open({ shown = true, flags = ON as ReadonlyMap<string, boolean>, dock =
     entry: () => host.querySelector<HTMLButtonElement>('[data-part="open-messages"]'),
   };
 }
+
+describe("一覧から消えた依頼の行（#3545）", () => {
+  const settled: SystemMessage = {
+    scope: "settled-request",
+    kind: "approval:apr-1",
+    mark: "1",
+    style: "notice",
+    title: "請求のマージ",
+    record: { lines: [{ key: "systemMessages.noticeKept.text" }, { key: "local.runtimeUpdate.done", values: { version: "0.5.0" } }], targets: [{ approval_id: "apr-1", project_id: "prj-1", title: "請求のマージ" }] },
+  };
+  const seeing = (...ids: string[]) => ({ ...FEED, projectsRead: "read", projects: ids.map((project_id) => ({ project_id })) }) as unknown as SessionFeed;
+  const rowOf = (feed: SessionFeed, message = settled) => {
+    const { rows, sync } = open({ feed });
+    sync(message.scope, [message], 0);
+    return rows()[0]!;
+  };
+
+  it("依頼の題と文と、その依頼の詳細を開くリンクを出す", () => {
+    const row = rowOf(seeing("prj-1"));
+    expect(row.querySelector("strong")!.textContent).toBe("請求のマージ");
+    expect(row.textContent).toContain("0.5.0");
+    expect(row.querySelector("a")!.getAttribute("href")).toBe("/approvals?item=approval%3Aapr-1");
+  });
+
+  it.each([
+    ["プロジェクトがもう見えない", seeing("prj-2")],
+    ["プロジェクトの一覧をまだ読めていない", FEED],
+  ])("%sときは、題・差し込んだ値・リンクを出さない", (_, feed) => {
+    const row = rowOf(feed);
+    expect(row.querySelector("strong")!.textContent).toBe("承認の依頼");
+    expect(row.textContent).not.toMatch(/請求のマージ|0\.5\.0/);
+    expect(row.querySelector("a")).toBeNull();
+  });
+
+  it("題を持たない依頼の宛先には、リンクを足さない", () => {
+    const row = rowOf(seeing("prj-1"), { ...settled, record: { ...settled.record, targets: [{ approval_id: "apr-1" }] } });
+    expect(row.querySelector("strong")!.textContent).toBe("承認の依頼");
+    expect(row.querySelector("a")).toBeNull();
+  });
+});
 
 describe("履歴の一覧", () => {
   it("新しい順に並べ、日付で区切り、時刻・種類・PC かセッションの名前・文を出す", () => {

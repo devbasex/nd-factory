@@ -8,11 +8,11 @@ import { machineSettingsPath } from "../../routes/route-table.ts";
 import { Button, Icon } from "../../ui/button.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { type HistoryRow, historyRowId, isClearable, SystemMessageHistoryContext, useHistoryValue } from "../../ui/system-message-history.ts";
-import { lineText, messageId, type MessageStyle, type MessageTarget, SystemMessagesContext, useKnownMessages } from "../../ui/system-messages.ts";
+import { lineText, messageId, type MessageStyle, type MessageTarget, type SettledRequestTarget, SystemMessagesContext, useKnownMessages } from "../../ui/system-messages.ts";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { type SessionFeed, SessionFeedContext } from "../local/session-feed.ts";
 import { containerPath, useSessionName } from "../local/session-nav.tsx";
-import { approvalKey } from "./bell-items.ts";
+import { approvalKey, waitingPath } from "./bell-items.ts";
 
 // システムメッセージの履歴の一覧（docs/nd-factory/detail/system-messages.md の「システムメッセージの履歴」）。640 px 以上のパネルと、640 px 未満のページが同じ中身を描く
 
@@ -143,7 +143,9 @@ function Row({ row }: { row: HistoryRow }) {
   const who = useTargetNames(feed, record.targets);
   // 行の日と同じ日なら時刻だけにする
   const timeOf = (ms: number) => formatShortDateTime(isoOf(ms), lastAt, i18n);
-  const lines = [...(record.title === undefined ? [] : [record.title]), ...record.lines];
+  // 見えなくなったプロジェクトの依頼では、依頼から来た値（選んだ選択肢など）を差し込む行も出さない
+  const isHidden = record.targets.some((target) => isSettledRequest(target) && !isVisible(feed, target));
+  const lines = [...(record.title === undefined ? [] : [record.title]), ...record.lines].filter(({ values }) => !isHidden || values === undefined);
   return (
     <li className="nd-history-row" data-message={row.kind} data-style={style} data-open={style === "action" && resolvedAt === null}>
       <time dateTime={isoOf(lastAt)}>{timeOf(lastAt)}</time>
@@ -185,12 +187,18 @@ function RowAction({ row, feed }: { row: HistoryRow; feed: SessionFeed }): React
 
 function linkOf({ style, record: { targets } }: HistoryRow, feed: SessionFeed, t: I18n["t"]): ReactNode {
   const target = targets[0];
-  if (target === undefined || !("machine_id" in target)) return null;
+  if (target === undefined) return null;
+  if (!("machine_id" in target)) return isSettledRequest(target) && isVisible(feed, target) ? <Link to={waitingPath(approvalKey(target.approval_id))}>{t("systemMessages.history.openRequest")}</Link> : null;
   const container = containerOf(feed, target);
   if (container !== undefined) return <Link to={containerPath(feed, container)}>{t("systemMessages.extension.open")}</Link>;
   const isMachineHere = feed.machines.some(({ machine_id }) => machine_id === target.machine_id);
   return style === "notice" || !isMachineHere ? null : <Link to={machineSettingsPath(target.machine_id)}>{t("systemMessages.openEnvironment")}</Link>;
 }
+
+const isSettledRequest = (target: MessageTarget): target is SettledRequestTarget => "title" in target;
+
+/** 依頼のプロジェクトがまだ見えるか。プロジェクトの一覧を読めるまでは、見えないものとして扱う */
+const isVisible = (feed: SessionFeed, { project_id }: SettledRequestTarget): boolean => feed.projects.some((project) => project.project_id === project_id);
 
 const containerOf = (feed: SessionFeed, target: Extract<MessageTarget, { machine_id: string }>) =>
   target.session_id === undefined ? undefined : feed.containers.find(({ machine_id, session_id }) => machine_id === target.machine_id && session_id === target.session_id);
@@ -200,7 +208,10 @@ function useTargetNames(feed: SessionFeed, targets: readonly MessageTarget[]): s
   const { t, locale } = useI18n();
   const sessionName = useSessionName(feed);
   const nameOf = (target: MessageTarget): string => {
-    if (!("machine_id" in target)) return feed.bell?.find(({ key }) => key === approvalKey(target.approval_id))?.title ?? t("systemMessages.history.request");
+    if (!("machine_id" in target)) {
+      const listed = feed.bell?.find(({ key }) => key === approvalKey(target.approval_id))?.title;
+      return listed ?? (isSettledRequest(target) && isVisible(feed, target) ? target.title : t("systemMessages.history.request"));
+    }
     const container = containerOf(feed, target);
     if (container !== undefined) return sessionName(container);
     return feed.machines.find(({ machine_id }) => machine_id === target.machine_id)?.name ?? t("systemMessages.history.unknownMachine");
