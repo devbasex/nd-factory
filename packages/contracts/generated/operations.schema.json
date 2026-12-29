@@ -8077,6 +8077,10 @@
 "solo": {
 "type": "boolean",
 "const": true
+},
+"child_mode": {
+"type": "boolean",
+"const": true
 }
 },
 "required": [
@@ -8644,6 +8648,284 @@
 "reason": {
 "type": "string",
 "const": "state_mismatch"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+}
+]
+}
+]
+},
+
+"team_child_modes.update.item": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"team_id": {
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"version": {
+"type": "integer",
+"minimum": 1,
+"maximum": 9007199254740991
+},
+"child_mode": {
+"type": "boolean",
+"const": true
+},
+"promise_version": {
+"type": "number",
+"const": 1
+}
+},
+"required": [
+"team_id",
+"version",
+"child_mode",
+"promise_version"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"team_id": {
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"version": {
+"type": "integer",
+"minimum": 1,
+"maximum": 9007199254740991
+},
+"child_mode": {
+"type": "boolean",
+"const": false
+}
+},
+"required": [
+"team_id",
+"version",
+"child_mode"
+],
+"additionalProperties": false
+}
+]
+},
+
+"team_child_modes.update.result": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": true
+},
+"item": {
+"type": "object",
+"properties": {
+"team_id": {
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"version": {
+"type": "integer",
+"minimum": 1,
+"maximum": 9007199254740991
+},
+"child_mode": {
+"type": "boolean"
+}
+},
+"required": [
+"team_id",
+"version",
+"child_mode"
+],
+"additionalProperties": false
+}
+},
+"required": [
+"ok",
+"item"
+],
+"additionalProperties": false
+},
+{
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 400
+},
+"reason": {
+"type": "string",
+"const": "item_invalid"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "not_found"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 403
+},
+"reason": {
+"type": "string",
+"const": "role_insufficient"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "version_mismatch"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "state_mismatch"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "feature_disabled"
 },
 "fields": {
 "type": "array",
@@ -76354,6 +76636,35 @@
 "reason": {
 "type": "string",
 "const": "state_mismatch"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "required_flag_off"
 },
 "fields": {
 "type": "array",

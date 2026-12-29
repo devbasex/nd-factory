@@ -616,6 +616,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/feature-toggles.md",
+      "id": "feature-toggles",
+      "audience": "operator",
+      "en": {
+        "title": "Feature toggles",
+        "summary": "Turn features on or off for everyone, in the right order"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/feature-usage.md",
       "id": "feature-usage",
       "audience": "operator",

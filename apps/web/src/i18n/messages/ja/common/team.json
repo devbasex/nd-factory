@@ -6,6 +6,7 @@
       "local_browser_limit": "登録できる Chrome の数の上限です。使わない Chrome を削除してください",
       "developer_mode_limit": "開発者モードにできるプロジェクトの数の上限です。使わないプロジェクトの開発者モードを Off にしてください",
       "last_owner": "チームのオーナーが 0 人になるため、操作できません。先に別の人をオーナーにしてください",
+      "required_flag_off": "先に On にするトグルが Off です。そのトグルを On にしてから、もう一度操作してください",
       "last_saas_owner": "SaaS オーナーが 0 人になるため、操作できません。先に別の人を SaaS オーナーにしてください",
       "invitation_accepted": "この招待は、すでに使われています",
       "invitation_withdrawn": "この招待は、取り下げられています",

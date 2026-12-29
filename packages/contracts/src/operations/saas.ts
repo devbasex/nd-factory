@@ -140,6 +140,8 @@ export const SAAS_OPERATIONS = [
     item: z.strictObject({ name: flagName, level, user_id: idOf("usr").optional(), value: flagValue, version: version.nullable() }),
     sameTarget: ["name", "level", "user_id"],
     result: okItem(z.strictObject({ name: flagName, level, user_id: idOf("usr").optional(), on: z.boolean().nullable(), version: version.nullable() })),
+    // required_flag_off: 先に On でなければならないトグル（定義の requires）が、変える段の人に Off
+    reasons: [{ code: "required_flag_off", status: 409, when: "always" }],
     examples: { normal: [one({ name: "notice.web_push", level: "global", on: true, version: 3 })], edge: [] },
   }),
   read("saas_owners.list", ["F47"], {

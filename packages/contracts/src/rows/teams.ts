@@ -2,7 +2,7 @@ import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { currencyCode, money, utcDateTime } from "../values.ts";
-import { overwriteRow, type RowKey } from "./common.ts";
+import { overwriteRow, type RowKey, uuid, versionlessRow } from "./common.ts";
 import { emailLabel } from "./users.ts";
 
 // db-teams の行（チーム・席・招待・月の使った量）。
@@ -28,6 +28,8 @@ export const teamRow = overwriteRow(1, {
   default_inference: z.string().min(1),
   // 1 人だけのチームの印（I37）。作るときにだけ付き、外す操作は無い
   solo: z.literal(true).optional(),
+  // チャイルドモードを許すチームの印（docs/nd-factory/kids-mode.md）。Off にすると列ごと消える
+  child_mode: z.literal(true).optional(),
   created_at: utcDateTime,
 });
 export type TeamRow = z.infer<typeof teamRow>;
@@ -60,6 +62,18 @@ export const invitationRow = overwriteRow(1, {
 export type InvitationRow = z.infer<typeof invitationRow>;
 export const invitationKey = (row: InvitationRow): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: `INVITE#${row.invitation_id}` });
 
+// 見守る人の約束への同意（TEAM#<チーム> / CONSENT#<同意の時刻>#<ID>）。追記だけ。チャイルドモードを Off にしても消さない
+export const guardianConsentRow = versionlessRow(1, {
+  consent_id: uuid,
+  team_id: idOf("team"),
+  agreed_by: idOf("usr"),
+  agreed_at: utcDateTime,
+  // 同意した約束の文の版（values.ts の GUARDIAN_PROMISE_VERSION のその時の値）
+  promise_version: z.int().min(1),
+});
+export type GuardianConsentRow = z.infer<typeof guardianConsentRow>;
+export const guardianConsentKey = (row: GuardianConsentRow): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: `CONSENT#${row.agreed_at}#${row.consent_id}` });
+
 // 月の使った量（TEAM#<チーム> / USAGE#<UTC の年月>）。上書き（usageAddItem が加算）。
 // 使った額は金額の地図でなく used_amount_minor と used_currency の 2 列で持ち、どちらも必ず持たせて I15 を守る
 export const usageMonthRow = overwriteRow(1, {
@@ -77,3 +91,4 @@ export const teamCodec = rowCodec({ latest: { version: 1, schema: teamRow }, wri
 export const seatCodec = rowCodec({ latest: { version: 1, schema: seatRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: seatKey });
 export const invitationCodec = rowCodec({ latest: { version: 1, schema: invitationRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: invitationKey });
 export const usageMonthCodec = rowCodec({ latest: { version: 1, schema: usageMonthRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: usageMonthKey });
+export const guardianConsentCodec = rowCodec({ latest: { version: 1, schema: guardianConsentRow }, writeVersion: 1, keyOf: guardianConsentKey });

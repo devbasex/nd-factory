@@ -298,3 +298,61 @@ describe("起こす直前の確かめ", () => {
     expect(waited).toEqual([60_000]);
   });
 });
+
+/** 受け取りの途中の、今の振る舞いの固定（現状固定テスト。期待値の根拠は、分ける前の実装の出力） */
+describe("最初の分の受け取り", () => {
+  const IDENT = { session_id: SES, generation: 4 } as const;
+  /** 尋ねると受け取り先を返し、fetch は `reply` で答える受け手 */
+  const receiving = (reply: (tries: number, signal: AbortSignal) => Promise<Response>) => {
+    const [slept, problems]: [number[], object[]] = [[], []];
+    let tries = 0;
+    const receiver = createCarryReceiver({
+      dir: h.dir,
+      docker,
+      work: { open: async () => ({ runs: "none", interrupted: [], kept: 0, omitted: [] }) },
+      containerOf: () => NAMES.container,
+      asks: { ...createCarryAsks(() => undefined), ask: async (_id, _route, _body, shape) => shape.parse({ ...ready("first"), request_interval_seconds: 2 }) },
+      generationOf: () => 4,
+      omitted: createCarryOmittedStore(h.dir, "received"),
+      enabled: () => true,
+      now: () => 0,
+      sleep: async (ms) => void slept.push(ms),
+      timeout: () => new AbortController().signal,
+      fetch: async (_url, init) => await reply((tries += 1), init!.signal!),
+      onReceived: () => undefined,
+      onProblem: (kind, fields) => void problems.push({ kind, ...fields }),
+    });
+    return { receiver, slept, problems, tried: () => tries };
+  };
+  const arriving = async (): Promise<string[]> => await readdir(join(h.dir, "session-carry-arriving"));
+
+  it("受け取れなければ間を空けて試し直し、受け取れたら戻して、後の分を待つ記録を残す", async () => {
+    const { receiver, slept, problems } = receiving(async (tries) => (tries < 3 ? new Response(null, { status: 503 }) : new Response(new Uint8Array(sealed.first))));
+    receiver.receive(IDENT);
+    expect(receiver.busy()).toBe(true);
+    await receiver.restore(IDENT);
+    expect([receiver.busy(), slept, problems, await arriving()]).toEqual([false, [3_000, 3_000], [], [`${SES}.json`]]);
+    await receiver.forget(SES);
+    expect(await arriving()).toEqual([]);
+  });
+
+  it("3 回とも受け取れなければあきらめる。知らされた大きさを超えるものは試し直さない", async () => {
+    const lost = receiving(async () => new Response(null, { status: 503 }));
+    lost.receiver.receive(IDENT);
+    await expect(lost.receiver.restore(IDENT)).rejects.toMatchObject({ code: "failed" });
+    expect([lost.tried(), lost.problems]).toEqual([3, [{ kind: "session_carry_not_received", session_id: SES, part: "first", reason: "failed" }]]);
+    const large = receiving(async () => new Response(new Uint8Array([...sealed.first, 0])));
+    large.receiver.receive(IDENT);
+    await expect(large.receiver.restore(IDENT)).rejects.toMatchObject({ code: "invalid" });
+    expect([large.tried(), large.slept]).toEqual([1, []]);
+  });
+
+  it("受け取っている途中に手放すと、打ち切って終わりを待ち、失敗として残さない", async () => {
+    const { receiver, problems, tried } = receiving(async (_tries, signal) => await new Promise<never>((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason as Error))));
+    receiver.receive(IDENT);
+    const restoring = receiver.restore(IDENT).catch((error: unknown) => (error as Error).name);
+    await expect.poll(tried).toBe(1);
+    await receiver.release(SES);
+    expect([await restoring, receiver.busy(), problems]).toEqual(["AbortError", false, []]);
+  });
+});

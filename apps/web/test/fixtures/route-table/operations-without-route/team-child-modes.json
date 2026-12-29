@@ -1,0 +1,4 @@
+{
+  "reason": "チームの設定の「チャイルドモードを許す」は、#3303 が作る",
+  "operations": ["team_child_modes.update"]
+}

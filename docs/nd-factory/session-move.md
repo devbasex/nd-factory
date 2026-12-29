@@ -200,7 +200,7 @@ tar の先頭に一覧の JSON を置き、後ろにファイルの中身を、�
 
 ### コピーの受け渡し
 
-API の側（`apps/api/src/modules/local/session-carries.ts`）と、元の PC が送る側（`apps/nd-runtime/src/session-carry-sender.ts`）と、移す先の PC が受け取る側（`session-carry-receiver.ts`）に分かれる。送り先と受け取り先は、期限 10 分の署名した URL で渡す。URL と、コピーに入れたか外したファイルの名前・中身は、ログと操作の記録に書かない。
+API の側（`apps/api/src/modules/local/session-carries.ts`）と、元の PC が送る側（`apps/nd-runtime/src/session-carry-sender.ts`）と、移す先の PC が受け取る側（入口は `session-carry-receiver.ts`）に分かれる。送り先と受け取り先は、期限 10 分の署名した URL で渡す。URL と、コピーに入れたか外したファイルの名前・中身は、ログと操作の記録に書かない。
 
 | マシンの経路 | すること |
 | --- | --- |

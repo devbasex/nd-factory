@@ -4,6 +4,7 @@
     "teams.get": {},
     "teams.create": { "sameTarget": "item" },
     "teams.update": { "ownerOnly": true, "sameTarget": ["team_id"] },
+    "team_child_modes.update": { "ownerOnly": true, "sameTarget": ["team_id"] },
     "seats.list": {},
     "seats.update": { "ownerOnly": true, "sameTarget": ["team_id", "user_id"] },
     "seats.delete": { "ownerOnly": true, "sameTarget": ["team_id", "user_id"] },
