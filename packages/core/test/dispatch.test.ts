@@ -61,6 +61,7 @@ const delegationRecord = (operations: "read" | "run" | "manage" = "read"): Deleg
   revokedAt: null,
   scope: { projectIds: [P_A], operations },
   clientName: "acme-agent",
+  expireAt: null,
   stored: { version: { kind: "value", value: 1 }, incarnation: { kind: "value", value: DELEGATION_INCARNATION } },
 });
 

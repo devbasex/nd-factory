@@ -144,6 +144,7 @@ export const TABLES = defineTables([
     ],
   }),
   table("teams", {
+    ttl: true,
     // 主体が属するチームの候補（ScopeReader.seatsOf・childOf）。db-teams で user_id の列を持つのは席の行と子どもの利用者の行だけ
     indexes: [{ name: "user-seats", partitionKey: "user_id", sortKey: "team_id", projection: ["role"] }],
     rows: [
@@ -203,6 +204,7 @@ export const TABLES = defineTables([
     ],
   }),
   table("notices", {
+    ttl: true,
     // digest-pending は、まとめて受け取る通知先へ送るのを待つ通知の行だけが載るスパースインデックス（定期の関数が待つ通知を表を走査せずに引く）
     indexes: [{ name: "digest-pending", partitionKey: "digest_pending", sortKey: "sk", projection: ["user_id"] }],
     rows: [
@@ -305,6 +307,7 @@ export const TABLES = defineTables([
   }),
   // その環境を運営するための値（フィーチャートグル。#1750。SaaS オーナー。#1751。開発者モード。#2209）。検証環境と本番環境はスタックが別なので、値は混ざらない
   table("saas", {
+    ttl: true,
     rows: [
       { name: "global_flag", skPattern: /^GLOBAL#[^#]+$/, codec: globalFlagCodec, writes: "overwrite" },
       { name: "user_flag", skPattern: new RegExp(`^USER#${ID}#[^#]+$`), codec: userFlagCodec, writes: "overwrite" },
