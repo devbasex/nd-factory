@@ -228,8 +228,9 @@ function Counts({ counts, first, answer }: { counts: NonNullable<ReturnType<type
 /** 行の名前。Issue は番号（管理先が Redmine なら `#R番号`）、始めたリリースはリポジトリとバージョン（#1968）、リリースの判断は何の行か分かる語にする */
 function useEntryName(): (entry: QueueEntry) => string {
   const { t } = useI18n();
+  const branchOf = useBranchOf();
   return ({ release, releaseProgress, repo, name, issue, redmine }) => {
-    if (releaseProgress !== null) return t("local.queue.release.name", { repo, name: releaseProgress.version ?? name });
+    if (releaseProgress !== null) return t("local.queue.release.name", { repo: branchOf({ repo }), name: releaseProgress.version ?? name });
     return release ? t("local.queue.releaseName", { name }) : issue === null ? name : issueRefText(issue, redmine);
   };
 }
