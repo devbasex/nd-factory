@@ -214,36 +214,50 @@ const ACK_FRAME = /^a(\d{1,15})$/;
 const HELLO_FRAME = /^([hH])([A-Za-z0-9_-]{87})$/;
 
 type Outgoing = { readonly n: number; readonly last: boolean; readonly chunk: string; sentAt: number | null };
+type Incoming = Pick<Outgoing, "n" | "last" | "chunk">;
+type Timer = ReturnType<typeof setTimeout>;
 
-/** 中継の片端を作る。onItems は、包みを開いた順（送られた順）に呼ばれる */
-export async function createRelayEndpoint(side: RelaySide, transport: RelayTransport, onItems: (items: RelayItem[]) => void, options: RelayEndpointOptions = {}): Promise<RelayEndpoint> {
-  const bundleMs = options.bundleMs ?? RELAY_LIMITS.bundleMs;
-  const retransmitMs = options.retransmitMs ?? RELAY_LIMITS.retransmitMs;
-  const pair = await subtle().generateKey(CURVE, false, ["deriveBits"]);
-  const own = new Uint8Array(await subtle().exportKey("raw", pair.publicKey));
-  const ownText = base64url(own);
-  let peerText: string | null = null;
-  let keys: Keys | null = null;
+/** 項目を 1 つの包みにする。大きければ縮め、暗号化して base64 の字にする */
+async function sealPacket(key: Key, packet: number, items: readonly RelayItem[]): Promise<string> {
+  const plain = encodeItems(items);
+  const deflate = plain.length > RELAY_LIMITS.compressOverBytes;
+  const body = deflate ? await transform(plain, new CompressionStream("deflate-raw"), Number.MAX_SAFE_INTEGER) : plain;
+  const framed = new Uint8Array(body.length + 1);
+  framed[0] = deflate ? DEFLATED : RAW;
+  framed.set(body, 1);
+  return toBase64(new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv: ivOf(packet) }, key, framed)));
+}
 
-  let queue: RelayItem[] = [];
-  let bundleTimer: ReturnType<typeof setTimeout> | null = null;
-  let retransmitTimer: ReturnType<typeof setTimeout> | null = null;
-  // 送る側: 次の通の番号・次の包みの番号・相手が受け取った番号・送り待ちと返り待ちの通
+/** 包みを復号する。縮めたものを戻して項目に分けるのは unpack */
+async function openPacket(key: Key, packet: number, text: string): Promise<Uint8Array<ArrayBuffer>> {
+  const sealed = fromBase64(text);
+  try {
+    return new Uint8Array(await subtle().decrypt({ name: "AES-GCM", iv: ivOf(packet) }, key, sealed));
+  } catch {
+    throw new RelayProtocolError("包みを開けない（鍵が違うか、改ざんされた）");
+  }
+}
+
+async function unpack(framed: Uint8Array<ArrayBuffer>): Promise<RelayItem[]> {
+  const body = framed.subarray(1);
+  return decodeItems(framed[0] === DEFLATED ? await transform(body, new DecompressionStream("deflate-raw"), RELAY_LIMITS.maxPacketBytes) : body);
+}
+
+/** 送る側。包みを通に分けて番号を付け、相手が受け取りを返すまで持ち、返らなければ送り直す。acked は、こちらが続けて受け取った番号 */
+function createSender(transport: RelayTransport, retransmitMs: number, acked: () => number) {
+  // 次の通の番号・次の包みの番号・相手が受け取った番号・最後に返した番号・送り待ちと返り待ちの通
   let nextFrame = 1;
-  let nextSendPacket = 0;
+  let nextPacket = 0;
   let peerAcked = 0;
-  const outbox: Outgoing[] = [];
-  // 受ける側: 次に待つ通の番号・先に届いた通・包みの途中の字・次の包みの番号・最後に返した番号
-  let expected = 1;
-  const early = new Map<number, { last: boolean; chunk: string }>();
-  let partial: string[] = [];
-  let nextReceivePacket = 0;
   let ackSent = 0;
-  let sending: Promise<void> = Promise.resolve();
-  let receiving: Promise<void> = Promise.resolve();
+  const outbox: Outgoing[] = [];
+  let timer: Timer | null = null;
   let closed = false;
 
-  const acked = (): number => expected - 1;
+  const stopTimer = (): void => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
 
   const pump = (): void => {
     const now = Date.now();
@@ -254,120 +268,169 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
       ackSent = acked();
       transport.send(`d${frame.n}.${frame.last ? 1 : 0}.${ackSent}:${frame.chunk}`);
     }
-    if (outbox.length > 0 && retransmitTimer === null && !closed) {
-      retransmitTimer = setTimeout(() => {
-        retransmitTimer = null;
+    if (outbox.length > 0 && timer === null && !closed) {
+      timer = setTimeout(() => {
+        timer = null;
         pump();
       }, retransmitMs);
     }
   };
 
-  const seal = async (items: RelayItem[]): Promise<void> => {
-    if (keys === null) throw new RelayProtocolError("鍵を交わす前に送った");
-    const plain = encodeItems(items);
-    const deflate = plain.length > RELAY_LIMITS.compressOverBytes;
-    const body = deflate ? await transform(plain, new CompressionStream("deflate-raw"), Number.MAX_SAFE_INTEGER) : plain;
-    const framed = new Uint8Array(body.length + 1);
-    framed[0] = deflate ? DEFLATED : RAW;
-    framed.set(body, 1);
-    const sealed = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv: ivOf(nextSendPacket) }, keys.send, framed));
-    nextSendPacket += 1;
-    const text = toBase64(sealed);
-    for (let at = 0; at < text.length; at += RELAY_LIMITS.chunkChars) {
-      outbox.push({ n: nextFrame, last: at + RELAY_LIMITS.chunkChars >= text.length, chunk: text.slice(at, at + RELAY_LIMITS.chunkChars), sentAt: null });
-      nextFrame += 1;
-    }
+  return {
+    pump,
+    async seal(key: Key, items: readonly RelayItem[]): Promise<void> {
+      const text = await sealPacket(key, nextPacket, items);
+      nextPacket += 1;
+      for (let at = 0; at < text.length; at += RELAY_LIMITS.chunkChars) {
+        outbox.push({ n: nextFrame, last: at + RELAY_LIMITS.chunkChars >= text.length, chunk: text.slice(at, at + RELAY_LIMITS.chunkChars), sentAt: null });
+        nextFrame += 1;
+      }
+    },
+    /** 送る通が無くても、受け取った番号が進んでいれば返す */
+    returnAck(): void {
+      if (acked() === ackSent) return;
+      ackSent = acked();
+      transport.send(`a${ackSent}`);
+    },
+    takeAck(value: number): void {
+      if (value <= peerAcked) return;
+      peerAcked = Math.min(value, nextFrame - 1);
+      while (outbox.length > 0 && (outbox[0]?.n ?? Infinity) <= peerAcked) outbox.shift();
+      if (outbox.length === 0) stopTimer();
+    },
+    isWaiting: (): boolean => outbox.length > 0,
+    inFlight: (): number => outbox.filter((frame) => frame.sentAt !== null).length,
+    close(): void {
+      closed = true;
+      stopTimer();
+    },
+  };
+}
+
+/** 受ける側。通を番号の順に並べ直し、包みの終わりまで揃ったら開いて onItems へ渡す */
+function createReceiver(onItems: (items: RelayItem[]) => void) {
+  // 次に待つ通の番号・先に届いた通・包みの途中の字・次の包みの番号
+  let expected = 1;
+  const early = new Map<number, Incoming>();
+  let partial: string[] = [];
+  let nextPacket = 0;
+
+  const open = async (key: Key, text: string): Promise<void> => {
+    const framed = await openPacket(key, nextPacket, text);
+    nextPacket += 1;
+    onItems(await unpack(framed));
   };
 
+  return {
+    /** 続けて受け取った通の、最後の番号 */
+    acked: (): number => expected - 1,
+    /** 届いた通を、順が来るまで持つ。もう受け取った番号なら何もしない */
+    hold(frame: Incoming): void {
+      if (frame.n < expected) return;
+      // 送り手は返っていない通を 32 通までしか送らないので、それより先の番号は決まりに反する
+      if (frame.n >= expected + RELAY_LIMITS.windowFrames * 2) throw new RelayProtocolError("番号が先に進みすぎている");
+      early.set(frame.n, frame);
+    },
+    /** 次に待つ番号から続いて届いている通を並べ、包みの終わりまで揃ったら開く */
+    async drain(key: Key): Promise<void> {
+      for (let frame = early.get(expected); frame !== undefined; frame = early.get(expected)) {
+        early.delete(expected);
+        expected += 1;
+        partial.push(frame.chunk);
+        if (frame.last) {
+          const text = partial.join("");
+          partial = [];
+          await open(key, text);
+        }
+      }
+    },
+  };
+}
+
+/** 束ねる時間を計る時計。計っている間の schedule は重ねず、時間が来たら onDue を 1 回呼ぶ */
+function createBundleTimer(bundleMs: number, onDue: () => void) {
+  let timer: Timer | null = null;
+  let closed = false;
+  const stop = (): void => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+  return {
+    schedule(): void {
+      if (timer !== null || closed) return;
+      timer = setTimeout(() => {
+        timer = null;
+        onDue();
+      }, bundleMs);
+    },
+    stop,
+    close(): void {
+      closed = true;
+      stop();
+    },
+  };
+}
+
+/** 中身の無い包みを流す時計。beat は、数え過ぎていなければ keepAliveMs ごとに呼ぶ。isReady が偽の間は数えない */
+function startKeepAlive(options: RelayEndpointOptions, isReady: () => boolean, beat: () => void) {
+  let silentTicks = 0;
+  const tick = (): void => {
+    if (!isReady() || options.keepAliveWhen?.() === false) return;
+    silentTicks += 1;
+    if (silentTicks > SILENT_TICKS) return options.onSilent?.();
+    beat();
+  };
+  const timer = options.keepAliveMs === undefined ? null : setInterval(tick, options.keepAliveMs);
+  return {
+    /** 相手から何かが届いた。数え直す */
+    heard(): void {
+      silentTicks = 0;
+    },
+    close(): void {
+      if (timer !== null) clearInterval(timer);
+    },
+  };
+}
+
+/** 中継の片端を作る。onItems は、包みを開いた順（送られた順）に呼ばれる */
+export async function createRelayEndpoint(side: RelaySide, transport: RelayTransport, onItems: (items: RelayItem[]) => void, options: RelayEndpointOptions = {}): Promise<RelayEndpoint> {
+  const pair = await subtle().generateKey(CURVE, false, ["deriveBits"]);
+  const own = new Uint8Array(await subtle().exportKey("raw", pair.publicKey));
+  const ownText = base64url(own);
+  let peerText: string | null = null;
+  let keys: Keys | null = null;
+
+  const receiver = createReceiver(onItems);
+  const sender = createSender(transport, options.retransmitMs ?? RELAY_LIMITS.retransmitMs, receiver.acked);
+  let queue: RelayItem[] = [];
+  let sending: Promise<void> = Promise.resolve();
+  let receiving: Promise<void> = Promise.resolve();
+
   const flush = async (): Promise<void> => {
-    if (bundleTimer !== null) {
-      clearTimeout(bundleTimer);
-      bundleTimer = null;
-    }
+    bundle.stop();
     if (keys === null) return;
+    const key = keys.send;
     const items = queue;
     queue = [];
     sending = sending.then(async () => {
-      if (items.length > 0) await seal(items);
-      pump();
-      // 送る通が無くても、受け取った番号が進んでいれば返す
-      if (acked() !== ackSent) {
-        ackSent = acked();
-        transport.send(`a${ackSent}`);
-      }
+      if (items.length > 0) await sender.seal(key, items);
+      sender.pump();
+      sender.returnAck();
     });
     await sending;
   };
 
-  const schedule = (): void => {
-    if (bundleTimer !== null || closed) return;
-    bundleTimer = setTimeout(() => {
-      bundleTimer = null;
-      void flush();
-    }, bundleMs);
-  };
+  const bundle = createBundleTimer(options.bundleMs ?? RELAY_LIMITS.bundleMs, () => void flush());
 
-  let silentTicks = 0;
-  const keepAlive = (): void => {
-    if (keys === null || options.keepAliveWhen?.() === false) return;
-    silentTicks += 1;
-    if (silentTicks > SILENT_TICKS) return options.onSilent?.();
+  const keepAlive = startKeepAlive(options, () => keys !== null, () => {
     // 送り待ちがあるときは、その通か送り直しが流れている
-    if (outbox.length > 0) return;
+    if (keys === null || sender.isWaiting()) return;
+    const key = keys.send;
     sending = sending.then(async () => {
-      await seal([]);
-      pump();
+      await sender.seal(key, []);
+      sender.pump();
     });
-  };
-  const keepAliveTimer = options.keepAliveMs === undefined ? null : setInterval(keepAlive, options.keepAliveMs);
-
-  const open = async (text: string): Promise<void> => {
-    if (keys === null) throw new RelayProtocolError("鍵を交わす前に中身が届いた");
-    const sealed = fromBase64(text);
-    let framed: Uint8Array<ArrayBuffer>;
-    try {
-      framed = new Uint8Array(await subtle().decrypt({ name: "AES-GCM", iv: ivOf(nextReceivePacket) }, keys.receive, sealed));
-    } catch {
-      throw new RelayProtocolError("包みを開けない（鍵が違うか、改ざんされた）");
-    }
-    nextReceivePacket += 1;
-    const body = framed.subarray(1);
-    const plain = framed[0] === DEFLATED ? await transform(body, new DecompressionStream("deflate-raw"), RELAY_LIMITS.maxPacketBytes) : body;
-    onItems(decodeItems(plain));
-  };
-
-  const takeAck = (value: number): void => {
-    if (value <= peerAcked) return;
-    peerAcked = Math.min(value, nextFrame - 1);
-    while (outbox.length > 0 && (outbox[0]?.n ?? Infinity) <= peerAcked) outbox.shift();
-    if (outbox.length === 0 && retransmitTimer !== null) {
-      clearTimeout(retransmitTimer);
-      retransmitTimer = null;
-    }
-  };
-
-  /** 次に待つ番号から続いて届いている通を並べ、包みの終わりまで揃ったら開く */
-  const drain = async (): Promise<void> => {
-    for (let frame = early.get(expected); frame !== undefined; frame = early.get(expected)) {
-      early.delete(expected);
-      expected += 1;
-      partial.push(frame.chunk);
-      if (frame.last) {
-        const text = partial.join("");
-        partial = [];
-        await open(text);
-      }
-    }
-  };
-
-  const takeData = async (n: number, last: boolean, chunk: string): Promise<void> => {
-    if (n < expected) return;
-    // 送り手は返っていない通を 32 通までしか送らないので、それより先の番号は決まりに反する
-    if (n >= expected + RELAY_LIMITS.windowFrames * 2) throw new RelayProtocolError("番号が先に進みすぎている");
-    early.set(n, { last, chunk });
-    // 相手の公開鍵の通より先に中身の通が届いたら（中継が順を入れ替えた）、鍵を交わすまで待たせる
-    if (keys !== null) await drain();
-  };
+  });
 
   const takeHello = async (kind: string, text: string): Promise<void> => {
     if (peerText !== null) {
@@ -378,50 +441,47 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
     keys = await deriveKeys(side, pair.privateKey, own, fromBase64url(text));
     // 先につないだ側の hello は、相手がまだいなくて中継が捨てている。受けた h には H で返す
     if (kind === "h") transport.send(`H${ownText}`);
-    await drain();
+    await receiver.drain(keys.receive);
     if (queue.length > 0) await flush();
   };
 
+  /** 届いた通を、形ごとに受ける。どの形でもなければ捨てる */
+  const take = async (text: string): Promise<void> => {
+    const data = DATA_FRAME.exec(text);
+    if (data !== null) {
+      sender.takeAck(Number(data[3]));
+      receiver.hold({ n: Number(data[1]), last: data[2] === "1", chunk: data[4] ?? "" });
+      // 相手の公開鍵の通より先に中身の通が届いたら（中継が順を入れ替えた）、鍵を交わすまで待たせる
+      if (keys !== null) await receiver.drain(keys.receive);
+      bundle.schedule();
+      return sender.pump();
+    }
+    const ack = ACK_FRAME.exec(text);
+    if (ack !== null) {
+      sender.takeAck(Number(ack[1]));
+      return sender.pump();
+    }
+    const hello = HELLO_FRAME.exec(text);
+    if (hello !== null) await takeHello(hello[1] ?? "", hello[2] ?? "");
+  };
+
   return {
-    start() {
-      transport.send(`h${ownText}`);
-    },
+    start: () => transport.send(`h${ownText}`),
     send(item) {
       queue.push(item);
-      if (keys !== null) schedule();
+      if (keys !== null) bundle.schedule();
     },
     async receive(text) {
-      silentTicks = 0;
-      const step = async (): Promise<void> => {
-        const data = DATA_FRAME.exec(text);
-        if (data !== null) {
-          takeAck(Number(data[3]));
-          await takeData(Number(data[1]), data[2] === "1", data[4] ?? "");
-          schedule();
-          pump();
-          return;
-        }
-        const ack = ACK_FRAME.exec(text);
-        if (ack !== null) {
-          takeAck(Number(ack[1]));
-          pump();
-          return;
-        }
-        const hello = HELLO_FRAME.exec(text);
-        if (hello !== null) await takeHello(hello[1] ?? "", hello[2] ?? "");
-      };
-      receiving = receiving.then(step);
+      keepAlive.heard();
+      receiving = receiving.then(() => take(text));
       await receiving;
     },
     flush,
-    inFlight: () => outbox.filter((frame) => frame.sentAt !== null).length,
+    inFlight: sender.inFlight,
     close() {
-      closed = true;
-      if (bundleTimer !== null) clearTimeout(bundleTimer);
-      if (retransmitTimer !== null) clearTimeout(retransmitTimer);
-      if (keepAliveTimer !== null) clearInterval(keepAliveTimer);
-      bundleTimer = null;
-      retransmitTimer = null;
+      bundle.close();
+      sender.close();
+      keepAlive.close();
     },
   };
 }

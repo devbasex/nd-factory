@@ -7,7 +7,7 @@ import { z } from "zod";
 import { canonical, cut } from "./approvals.ts";
 import { cloneOf, type SessionPlace } from "./session-approvals.ts";
 import { readAsks } from "./session-asks.ts";
-import { safeText } from "./session-queues.ts";
+import { safeText } from "./session-queue-items.ts";
 
 // 受け入れテストの行（`ndf supervisor --status` の `metrics.acceptance_tests`）を、リポジトリごとの一覧にして送る形にする
 // （docs/nd-factory/detail/acceptance-tests.md の「nd ランタイムの読み取り」）。文は伏せてから切る
