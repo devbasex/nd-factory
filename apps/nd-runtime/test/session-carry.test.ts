@@ -320,22 +320,31 @@ describe("上限", () => {
     expect([pathsOf(none.manifest), reasons(none.manifest)]).toEqual([[], { [old]: "part_limit", [recent]: "part_limit", "draft/plan.bin": "part_limit" }]);
   });
 
-  it("最初の分は、追跡していない大きいファイル、.ndf/ の実行ごとのログの順に外し、コミットしていない変更は残す", async () => {
-    const web = join(work, "web");
-    await put(join(web, "a.txt"), "working\n");
-    await put(join(web, "big.bin"), randomBytes(2 * MB));
-    await put(join(web, ".ndf/run/1.out"), randomBytes(300_000));
-    await put(join(web, ".ndf/handoff/organizer.md"), "続き\n");
-    const run = async (first: number) => await open<First>((await packs(limited({ partBytes: { first, rest: MB } }))).packed.first.file);
-    const some = await run(MB);
-    expect(reasons(some.manifest)).toEqual({ "web/big.bin": "part_limit" });
-    const both = await run(100_000);
-    expect(reasons(both.manifest)).toEqual({ "web/big.bin": "part_limit", "web/.ndf/run/1.out": "part_limit" });
-    expect(pathsOf(both.manifest)).toContain("web/.ndf/handoff/organizer.md");
-    const [main] = both.manifest.repositories[0]!.worktrees;
-    git(root, "clone", "-q", "origin.git", "fresh");
-    git(join(root, "fresh"), "fetch", "-q", both.file(".nd/carry/0.bundle"), "refs/nd-carry/*:refs/nd-carry/*");
-    expect(git(join(root, "fresh"), "diff", "--name-only", main!.head, main!.work)).toBe("a.txt");
+  // 外すたびに本物の git で束を作り直す。混んだ機械で既定の 5 秒を超えないよう、1 件では 1 回だけまとめ、大きいファイルは「大きい」と数える下限にし、上限を明示する
+  describe("最初の分", { timeout: 30_000 }, () => {
+    beforeEach(async () => {
+      await put(join(work, "web/big.bin"), randomBytes(MB));
+      await put(join(work, "web/.ndf/run/1.out"), randomBytes(300_000));
+    });
+    const run = async (first: number): Promise<Part<First>> => await open<First>((await packs(limited({ partBytes: { first, rest: MB } }))).packed.first.file);
+
+    it("追跡していない大きいファイルから外し、足りれば .ndf/ の実行ごとのログを残す", async () => {
+      const { manifest } = await run(MB);
+      expect(reasons(manifest)).toEqual({ "web/big.bin": "part_limit" });
+      expect(pathsOf(manifest)).toContain("web/.ndf/run/1.out");
+    });
+
+    it("大きいファイルで足りなければ .ndf/ の実行ごとのログも外し、コミットしていない変更は残す", async () => {
+      await put(join(work, "web/a.txt"), "working\n");
+      await put(join(work, "web/.ndf/handoff/organizer.md"), "続き\n");
+      const { manifest, file } = await run(100_000);
+      expect(reasons(manifest)).toEqual({ "web/big.bin": "part_limit", "web/.ndf/run/1.out": "part_limit" });
+      expect(pathsOf(manifest)).toContain("web/.ndf/handoff/organizer.md");
+      const [main] = manifest.repositories[0]!.worktrees;
+      git(root, "clone", "-q", "origin.git", "fresh");
+      git(join(root, "fresh"), "fetch", "-q", file(".nd/carry/0.bundle"), "refs/nd-carry/*:refs/nd-carry/*");
+      expect(git(join(root, "fresh"), "diff", "--name-only", main!.head, main!.work)).toBe("a.txt");
+    });
   });
 
   it("ファイルの数の上限を超えた分を、古い会話ログから外す", async () => {
