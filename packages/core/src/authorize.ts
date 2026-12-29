@@ -1,5 +1,5 @@
 import type { DelegationKind, OperationDef } from "@nd-factory/contracts/operation";
-import { CLOSED_TO_CHILD, HIDDEN_FROM_DELEGATION, LOCAL_READ_OPERATIONS } from "@nd-factory/contracts/operations";
+import { HIDDEN_FROM_DELEGATION, LOCAL_READ_OPERATIONS } from "@nd-factory/contracts/operations";
 import { isFromTab, SESSIONS_CREATE, type Principal } from "./auth/authenticate.ts";
 import type { Id } from "./ids.ts";
 import type { Logger } from "./log.ts";
@@ -16,11 +16,7 @@ export type SeatRole = "owner" | "member";
 export type Seat = { readonly teamId: TeamId; readonly role: SeatRole };
 
 // チームに今割り当てたプロジェクト（本体を強い整合で読み直した値）
-// childUserId は、子どもの作品のときだけある、作った子ども
-export type TeamProject = { readonly projectId: ProjectId; readonly teamId: TeamId; readonly childUserId?: Id<"usr"> };
-
-// 子どもの利用者の属するチーム。1 つに決まらない（行が 2 つのチームにある・行の形が合わない）ときは teamId が null で、何も見せない
-export type ChildMembership = { readonly teamId: TeamId | null };
+export type TeamProject = { readonly projectId: ProjectId; readonly teamId: TeamId };
 
 // 要素の対象。project は対象のプロジェクトの行を強い整合で読んだ値で、teamId は今の割り当てのチーム（永久にアーカイブしたら null）
 export type Target =
@@ -43,10 +39,7 @@ export type MachinePrincipal = Extract<Principal, { kind: "machine" }>;
 // （索引の候補は表の本体を強い整合で読み直し、今も成り立つものだけを返す。迷うときは見せない）
 export type ScopeReader = {
   // 利用者が今持つ席。user-seats の索引の候補を、席の行の強い整合の読みで確かめた分だけ
-  // 子どもの利用者には、席の行があっても空を返す
   seatsOf(userId: Id<"usr">): Promise<readonly Seat[]>;
-  // 子どもの利用者なら属するチーム、ほかの利用者は null
-  childOf(userId: Id<"usr">): Promise<ChildMembership | null>;
   // チームに今割り当てたプロジェクト。team-projects の索引の候補を、プロジェクトの行の強い整合の読みで確かめた分だけ
   projectsOfTeams(teamIds: readonly TeamId[]): Promise<readonly TeamProject[]>;
   // 要素の対象。ID の形が操作と合わない・対象が無いときは null
@@ -79,8 +72,6 @@ const LOCAL_READ_SET: ReadonlySet<string> = new Set(LOCAL_READ_OPERATIONS);
 // 委任には在ることも見せない操作。要求全体の 403 でなく、要素ごとの 404 で断る
 const HIDDEN_SET: ReadonlySet<string> = new Set(HIDDEN_FROM_DELEGATION);
 
-const CLOSED_TO_CHILD_SET: ReadonlySet<string> = new Set(CLOSED_TO_CHILD);
-
 // 人の確定の段階（docs/nd-factory/detail/api.md の「人の確定の段階」、決定 156）。API は環境変数 ND_CONFIRMATION_STAGE だけから決める
 export type ConfirmationStage = "ai" | "human";
 
@@ -96,25 +87,15 @@ function delegationMayConfirm(_stage: ConfirmationStage): boolean {
 
 const DELEGATION_RANK: Record<DelegationKind, number> = { read: 0, run: 1, manage: 2 };
 
-type PersonView = { readonly seats: Map<TeamId, SeatRole>; readonly visible: Set<ProjectId>; readonly child: ChildMembership | null };
-
-// 子どもの利用者に見えるのは、属するチームに今割り当てた、自分の作品のプロジェクトだけ。チームも、ほかのプロジェクトも見えない
-async function childView(userId: Id<"usr">, child: ChildMembership, scope: ScopeReader): Promise<PersonView> {
-  const projects = child.teamId === null ? [] : await scope.projectsOfTeams([child.teamId]);
-  const own = projects.filter((p) => p.teamId === child.teamId && p.childUserId === userId);
-  return { seats: new Map(), visible: new Set(own.map((p) => p.projectId)), child };
-}
+type PersonView = { readonly seats: Map<TeamId, SeatRole>; readonly visible: Set<ProjectId> };
 
 async function humanView(userId: Id<"usr">, scope: ScopeReader): Promise<PersonView> {
   const seats = new Map((await scope.seatsOf(userId)).map((s) => [s.teamId, s.role] as const));
-  if (seats.size === 0) {
-    const child = await scope.childOf(userId);
-    return child === null ? { seats, visible: new Set(), child } : childView(userId, child, scope);
-  }
+  if (seats.size === 0) return { seats, visible: new Set() };
   const projects = await scope.projectsOfTeams([...seats.keys()]);
   // 読み手が席の外のチームの行を返しても通さない
   const visible = new Set(projects.filter((p) => seats.has(p.teamId)).map((p) => p.projectId));
-  return { seats, visible, child: null };
+  return { seats, visible };
 }
 
 async function laneProjects(principal: MachinePrincipal, scope: ScopeReader): Promise<Set<ProjectId>> {
@@ -184,16 +165,11 @@ type View =
 
 async function viewOf(principal: Principal, scope: ScopeReader): Promise<View> {
   if (principal.kind === "human" || principal.kind === "mission" || principal.kind === "delegation") {
-    const { seats, visible, child } = await humanView(principal.userId, scope);
+    const { seats, visible } = await humanView(principal.userId, scope);
     const inScope = principal.kind === "delegation" ? new Set(principal.scope.projectIds) : null;
-    return { kind: "person", principal, seats, child, visible: inScope === null ? visible : new Set([...visible].filter((id) => inScope.has(id))) };
+    return { kind: "person", principal, seats, visible: inScope === null ? visible : new Set([...visible].filter((id) => inScope.has(id))) };
   }
   return { kind: "bound", visible: new Set(await visibleProjectIds(principal, scope)) };
-}
-
-// チームに今割り当てたプロジェクトでの役割。子どもの利用者は、持ち主になれないメンバーとして扱う
-function roleIn(view: PersonView, teamId: TeamId): SeatRole | undefined {
-  return view.child?.teamId === teamId ? "member" : view.seats.get(teamId);
 }
 
 type Seen = { readonly projectId: ProjectId | null; readonly role: SeatRole | null };
@@ -206,8 +182,8 @@ async function visibility(view: View, op: OperationDef, item: unknown, target: T
   }
   switch (target.kind) {
     case "project": {
-      // 見える集まりに入り、かつ本体の今の割り当てのチームに席がある（子どもの利用者なら、属するチームである。索引の値だけで通さない）
-      const role = target.teamId === null ? undefined : roleIn(view, target.teamId);
+      // 見える集まりに入り、かつ本体の今の割り当てのチームに席がある（索引の値だけで通さない）
+      const role = target.teamId === null ? undefined : view.seats.get(target.teamId);
       if (view.visible.has(target.projectId) && role !== undefined) return { projectId: target.projectId, role };
       // I2 の例外: 割り当てを移す途中のプロジェクトの名前だけを読む要素は、移す先のチームの持ち主の本人にだけ通す。
       // 持ち主の委任には通さない（受け入れの前のプロジェクトは、まだ割り当てたチームの中身ではない。Value 9）
@@ -240,24 +216,17 @@ async function visibility(view: View, op: OperationDef, item: unknown, target: T
   }
 }
 
-// 席とプロジェクトによらず見えると決まる要素か。既にある対象を指さない要素と、本人を指す要素が当たる（どちらも役割を持たない）。
-// 子どもに閉じる操作は、子どもの利用者かを確かめるので当たらない
-const isSeenByAnyPerson = (principal: Principal, op: OperationDef, target: Target): boolean =>
+// 席とプロジェクトによらず見えると決まる要素か。既にある対象を指さない要素と、本人を指す要素が当たる（どちらも役割を持たない）
+const isSeenByAnyPerson = (principal: Principal, target: Target): boolean =>
   (principal.kind === "human" || principal.kind === "mission" || principal.kind === "delegation") &&
-  !CLOSED_TO_CHILD_SET.has(op.name) &&
   (target.kind === "none" || (target.kind === "user" && target.userId === principal.userId));
 
-// 要素ごと: 見えない → 子どもに閉じる操作 → 人だけの要素 → 役割 の順。見えない要素は役割を照らさない
+// 要素ごと: 見えない → 人だけの要素 → 役割 の順。見えない要素は役割を照らさない
 async function itemAuthz(principal: Principal, viewOnce: () => Promise<View>, op: OperationDef, item: unknown, scope: ScopeReader, stage: ConfirmationStage): Promise<ItemAuthz> {
   const target = await scope.projectOfTarget(op, item);
   if (target === null) return NOT_FOUND;
-  let seen: Seen | null = { projectId: null, role: null };
-  if (!isSeenByAnyPerson(principal, op, target)) {
-    const view = await viewOnce();
-    seen = await visibility(view, op, item, target, scope);
-    if (seen === null) return NOT_FOUND;
-    if (view.kind === "person" && view.child !== null && CLOSED_TO_CHILD_SET.has(op.name)) return ROLE_INSUFFICIENT;
-  }
+  const seen: Seen | null = isSeenByAnyPerson(principal, target) ? { projectId: null, role: null } : await visibility(await viewOnce(), op, item, target, scope);
+  if (seen === null) return NOT_FOUND;
   if (op.humanOnly === "per_item" && principal.kind === "delegation" && !delegationMayConfirm(stage) && (await scope.isHumanOnlyItem(op, item))) return HUMAN_ONLY;
   if (op.missionClosed?.when === "per_item" && principal.kind === "mission" && (await scope.isMissionClosedItem(op, item, principal.userId))) return HUMAN_ONLY;
   if (op.ownerOnly && seen.role !== "owner") return ROLE_INSUFFICIENT;

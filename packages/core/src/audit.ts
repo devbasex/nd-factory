@@ -5,7 +5,7 @@ import { REASON_CODE } from "@nd-factory/contracts/reasons";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { auditCodec, type AuditBrowser, type AuditConnector, type AuditContextExtension, type AuditGithub, type AuditPlacedPlugins, type AuditPlugin, type AuditRow, type AuditSaasChange, type AuditSetting } from "@nd-factory/contracts/rows/audit";
-import { developerAgentOf, developerMarkOf, type Principal } from "./auth/authenticate.ts";
+import { developerAgentOf, developerMarkOf, isFromTab, type Principal } from "./auth/authenticate.ts";
 import type { Clock } from "./clock.ts";
 import { putIfAbsent, WriteSpecError, writeAtomically, WriteUnavailableError, type TransactItem } from "./conditional-write.ts";
 import type { Db, Row } from "./db.ts";
@@ -14,7 +14,8 @@ import { redact } from "./redact.ts";
 import { classifyFailure } from "./retry.ts";
 
 // 操作の記録（docs/nd-factory/detail/api.md の「操作の記録」、I9）。書くかは isAuditKept が決める。追記だけで、許した鍵の ID だけを写し、本文・秘密・個人情報を持たない。
-// 状態を書く要素の行は auditItem をそのトランザクションへ入れ、状態を書かない要求の行は appendAudit で 1 行追記する
+// 状態を書く要素の行は auditItem をそのトランザクションへ入れ、状態を書かない要求の行は appendAudit で 1 行追記する。
+// 同じ要求の続きは audit-folds.ts が件数にまとめる
 
 // 入口
 export type AuditChannel = "screen" | "api" | "mcp" | "machine" | "github" | "patrol" | "db_prep" | "migration";
@@ -76,15 +77,15 @@ export type AuditEntry = {
   readonly feature?: FeatureFlagName;
   // SaaS 管理の変更。持つ行は区切り SAAS に置く
   readonly saas?: readonly AuditSaasChange[];
-  // 同じ要求の続きを件数にまとめた記録だけが持つ、まとめた要求の件数
-  readonly count?: number;
 };
 
 // 決まった事実の列。持つ記録は、どの要求でも残す。AuditEntry に省ける列を足すと、ここに書くまで型検査が落ちる
 type AuditFact = { [K in keyof AuditEntry]-?: Record<never, never> extends Pick<AuditEntry, K> ? K : never }[keyof AuditEntry];
 const AUDIT_FACTS = Object.keys({
-  setting: true, settings: true, github: true, browser: true, contextExtension: true, connector: true, placedPlugins: true, plugin: true, feature: true, saas: true, count: true,
+  setting: true, settings: true, github: true, browser: true, contextExtension: true, connector: true, placedPlugins: true, plugin: true, feature: true, saas: true,
 } satisfies Record<AuditFact, true>) as readonly AuditFact[];
+
+const hasFacts = (entry: AuditEntry): boolean => AUDIT_FACTS.some((fact) => entry[fact] !== undefined);
 
 // 人のフロントの要求か。つないだ Chrome の要求（つないだタブと、開発者モードの接続中の本人）は、AI の操作が混ざるので当てない。
 // 認証の依存先に届かず主体の決まらなかった要求は、入口で見る
@@ -92,13 +93,22 @@ const isFromFront = ({ actor: { principal }, channel }: AuditEntry): boolean => 
 
 /** 操作の記録を書くか。書かないのは、人のフロントの読むだけの要求（サーバーの失敗を含む）と、成功した定期の通信だけで、ほかは書く側に倒す（docs/nd-factory/detail/audit-records.md） */
 export function isAuditKept(entry: AuditEntry, op: Pick<OperationDef, "access" | "periodic"> | null): boolean {
-  if (op === null || AUDIT_FACTS.some((fact) => entry[fact] !== undefined)) return true;
+  if (op === null || hasFacts(entry)) return true;
   const fromFront = isFromFront(entry);
   const { outcome, status, reasons } = entry.result;
   // 手元のマシンの要求は、断っても outcome が ok のまま理由だけを残す
   if (outcome !== "ok" || reasons.length > 0) return !(status >= 500 && op.access === "read" && fromFront);
   if (op.periodic) return !fromFront && entry.actor.principal?.kind !== "machine";
   return !(op.access === "read" && fromFront);
+}
+
+// つないだ Chrome の要求か（つないだタブと、開発者モードの接続中の本人）
+const isFromChrome = ({ principal }: AuditActor): boolean => principal !== null && principal.kind !== "system" && principal.kind !== "migration" && (isFromTab(principal) || developerMarkOf(principal) !== undefined);
+
+/** 残す記録のうち、続く分を件数にまとめるか。まとめるのは、断っただけの要求と、つないだ Chrome の読み取り・定期の通信だけで、変えた操作と決まった事実を持つ記録は 1 件ずつ残す */
+export function isAuditFolded(entry: AuditEntry, op: Pick<OperationDef, "access" | "periodic"> | null, isRefused: boolean): boolean {
+  if (hasFacts(entry)) return false;
+  return isRefused || (op !== null && (op.access === "read" || op.periodic) && isFromChrome(entry.actor));
 }
 
 // まだ利用者へ結んでいない人（newcomer）が利用者を作った要素（sessions.create の初回）の記録の主体。作った利用者の人の主体に替え、
@@ -208,7 +218,6 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     ...(entry.plugin === undefined ? {} : { plugin: entry.plugin }),
     ...(entry.feature === undefined ? {} : { feature: entry.feature }),
     ...(entry.saas === undefined || entry.saas.length === 0 ? {} : { saas: entry.saas }),
-    ...(entry.count === undefined ? {} : { count: entry.count }),
     result: {
       outcome: entry.result.outcome,
       status: entry.result.status,
@@ -223,8 +232,9 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
   return putIfAbsent({ table: "audit", item, onConflict: "fail" });
 }
 
-export async function appendAudit(db: Db, entry: AuditEntry, op: OperationDef | null, clock: Clock): Promise<void> {
-  const item = auditItem(entry, op, clock);
+export const appendAudit = (db: Db, entry: AuditEntry, op: OperationDef | null, clock: Clock): Promise<void> => appendAuditItem(db, auditItem(entry, op, clock));
+
+export async function appendAuditItem(db: Db, item: TransactItem): Promise<void> {
   let outcome;
   try {
     outcome = await writeAtomically(db, [item]);

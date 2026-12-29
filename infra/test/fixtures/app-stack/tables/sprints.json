@@ -1,1 +1,1 @@
-{ "table": "acme-test-db-sprints", "logicalId": "DbSprintsTable", "apiFnEnv": "SPRINTS_TABLE" }
+{ "table": "acme-test-db-sprints", "logicalId": "DbSprintsTable", "retired": true }

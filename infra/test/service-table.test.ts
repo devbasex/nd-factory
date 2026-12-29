@@ -1,4 +1,4 @@
-import { TABLE_PURPOSES, TABLES, type TablePurpose } from "@nd-factory/contracts/tables";
+import { isRetiredTable, TABLE_PURPOSES, TABLES, type TablePurpose } from "@nd-factory/contracts/tables";
 import { App, Stack } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { describe, expect, it } from "vitest";
@@ -22,7 +22,7 @@ function onlyTable(template: Template): TableResource {
 }
 
 describe("ServiceTable", () => {
-  it.each(TABLE_PURPOSES.map((p) => [p]))("%s の表は <prefix>-<environment>-<名前の末尾> の名前で、要求の数の課金・PITR・残す設定を持つ", (purpose) => {
+  it.each(TABLE_PURPOSES.map((p) => [p]))("%s の表は <prefix>-<environment>-<名前の末尾> の名前で、要求の数の課金・PITR と、残す設定（使わなくなった表だけは消す設定）を持つ", (purpose) => {
     const { template } = build(purpose);
     expect(nameViolations(template, BASE_SETTINGS)).toEqual([]);
     template.hasResourceProperties("AWS::DynamoDB::GlobalTable", {
@@ -31,8 +31,8 @@ describe("ServiceTable", () => {
       Replicas: [Match.objectLike({ Region: "us-west-2", PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true } })],
     });
     const table = onlyTable(template);
-    expect(table.DeletionPolicy).toBe("Retain");
-    expect(table.UpdateReplacePolicy).toBe("Retain");
+    const policy = isRetiredTable(purpose) ? "Delete" : "Retain";
+    expect([table.DeletionPolicy, table.UpdateReplacePolicy]).toEqual([policy, policy]);
   });
 
   it.each(TABLE_PURPOSES.map((p) => [p]))("%s の表の鍵と TTL と索引は表の仕様と合う", (purpose) => {

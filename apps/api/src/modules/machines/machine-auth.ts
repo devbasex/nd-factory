@@ -1,4 +1,5 @@
 import { auditItem, isAuditKept, type AuditEntry } from "@nd-factory/core/audit";
+import { recordAudit } from "@nd-factory/core/audit-folds";
 import type { Clock } from "@nd-factory/core/clock";
 import { cond, writeAtomically, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -14,7 +15,6 @@ import type { MachineDeps } from "./index.ts";
 import { timingSafeEqual } from "node:crypto";
 import { buildKeyRetire, decodeJtis, fitsStoredJti, readMachine, sha256Hex, type MachineAccept } from "./rows.ts";
 import type { FeatureFlags } from "../saas/flags.ts";
-import type { Refusal, RefusalCounts } from "./refusals.ts";
 
 // エンドポイント machine の照合（HTTP の要求と WebSocket の $connect の両方から呼ぶ）。
 // token の頭から持ち主とマシンの ID を読み、マシンの行を 1 回で引き、DPoP の判定表（verifyDpopRequest）に当てる。
@@ -33,8 +33,6 @@ export type MachineEndpointDeps = MachineDeps & {
   readonly signResponse?: ResponseSigner;
   // ハートビートの応答に載せる、マシンの持ち主に効くフィーチャートグル（#1750）。無ければ載せず、nd ランタイムは Off として扱う
   readonly featureFlags?: FeatureFlags;
-  // 照合を通った後に断った要求の件数。関数の実行環境ごとに 1 つ
-  readonly refusals: RefusalCounts;
 };
 
 export type MachineRequestInput = {
@@ -139,13 +137,13 @@ function subjectOf(row: MachineRow): DpopSubject {
 // system は、マシンの要求を受けてサーバーが自分で行ったこと（同じ問いへの前の答えの送り直し）の行で、主体を system にし、プロジェクトの区切りに残す
 function machineAuditEntry(
   deps: Pick<MachineEndpointDeps, "clock">,
-  input: { userId: Id<"usr">; machineId: Id<"mch">; requestId: string; operation: string | null; status: number; reasons: readonly string[]; outcome: "ok" | "rejected"; targetIds?: Readonly<Record<string, unknown>>; conversationRole?: "organizer" | "butler"; itemIndex?: number; system?: { readonly projectId: Id<"prj"> }; github?: AuditGithub; browser?: AuditBrowser; placedPlugins?: AuditPlacedPlugins; at?: string; count?: number },
+  input: { userId: Id<"usr">; machineId: Id<"mch">; requestId: string; operation: string | null; status: number; reasons: readonly string[]; outcome: "ok" | "rejected"; targetIds?: Readonly<Record<string, unknown>>; conversationRole?: "organizer" | "butler"; itemIndex?: number; system?: { readonly projectId: Id<"prj"> }; github?: AuditGithub; browser?: AuditBrowser; placedPlugins?: AuditPlacedPlugins },
 ): AuditEntry {
   const principal = input.system === undefined ? { kind: "machine" as const, userId: input.userId, machineId: input.machineId } : { kind: "system" as const };
   return {
     auditId: newId("aud", deps.clock),
     requestId: input.requestId,
-    at: input.at ?? deps.clock.iso(),
+    at: deps.clock.iso(),
     actor: { principal, mcpClientName: null, ...(input.conversationRole === undefined ? {} : { conversationRole: input.conversationRole }) },
     channel: "machine",
     operation: input.operation,
@@ -156,7 +154,6 @@ function machineAuditEntry(
     ...(input.github === undefined ? {} : { github: input.github }),
     ...(input.browser === undefined ? {} : { browser: input.browser }),
     ...(input.placedPlugins === undefined ? {} : { placedPlugins: input.placedPlugins }),
-    ...(input.count === undefined ? {} : { count: input.count }),
   };
 }
 
@@ -189,9 +186,9 @@ function attributable(row: MachineRow, token: string, verdictRow: number): boole
   return verdictRow >= 6 || holdsIssuedToken(row, token);
 }
 
-// 持ち主へ結べる拒みは、HTTP の要求でも WebSocket の $connect でも、要求ごとに持ち主の操作の記録へ 1 行残す（Value 4。断った要求は、定期の通信でも残す）。
+// 持ち主へ結べる拒みは、HTTP の要求でも WebSocket の $connect でも、持ち主の操作の記録へ残し、断られ続ける分は件数にまとめる（Value 4。断った要求は、定期の通信でも残す）。
 // 判定表の「通知」の列の行（3〜7・9〜12）は、port.notify から書く。通知の仕組み（notices）がまだ無いので、持ち主の操作の記録を通知の代わりの置き場にする。
-// 判定表の間引き（1 時間に 1 回まで・10 回を超えたら）は通知を送る回数の決まりで、記録の行は間引かない（記録は要求ごとに残す決まりのため）。間引きは通知の仕組みができた後に通知の側で掛ける
+// 判定表の間引き（1 時間に 1 回まで・10 回を超えたら）は通知を送る回数の決まりで、記録の行には当てない（記録は recordAudit が件数にまとめる）。間引きは通知の仕組みができた後に通知の側で掛ける
 
 export async function authenticateMachine(input: MachineRequestInput, deps: MachineEndpointDeps): Promise<MachineAuth> {
   // 照合が最後に読んだマシンの行（止める書き込みと、通ったときの書き込みの元になる）
@@ -252,20 +249,21 @@ export async function authenticateMachine(input: MachineRequestInput, deps: Mach
   return { ...verdict, principal };
 }
 
-// 拒んだ要求を持ち主の操作の記録へ残し、書けたかを返す（本文・token は載せない）。書けなくても要求の応答は変えない
-async function writeRejectRecord(deps: MachineEndpointDeps, refused: Omit<MachineAudit, "outcome">, log: Logger): Promise<boolean> {
+type RefusedRequest = Pick<MachineAudit, "userId" | "machineId" | "requestId" | "operation" | "status" | "reasons">;
+
+// 拒んだ要求を持ち主の操作の記録へ残す（本文・token は載せない）。断られ続ける分は件数にまとめる。書けなくても要求の応答は変えない
+async function writeRejectRecord(deps: MachineEndpointDeps, request: RefusedRequest, log: Logger): Promise<void> {
   try {
-    return (await writeAtomically(deps.db, [machineAuditItem(deps, { ...refused, outcome: "rejected" })], log)).ok;
+    const refused: MachineAudit = { ...request, outcome: "rejected" };
+    await recordAudit(deps.db, machineAuditEntry(deps, refused), operationOf(refused), deps.clock, true);
   } catch (error) {
     log.warn("拒んだ要求の記録を書けない", { error: error instanceof Error ? error.name : "unknown" });
-    return false;
   }
 }
 
-/** 照合を通った後に断った要求を、持ち主の操作の記録へ残す。断られ続けても行が要求の数だけ増えないよう、続く分は件数にまとめる */
-export async function recordRefusal(deps: MachineEndpointDeps, auth: MachineAuthOk, refused: Pick<Refusal, "requestId" | "operation" | "status" | "reasons">, log: Logger): Promise<void> {
-  const refusal = { userId: auth.userId, machineId: auth.machineId, at: deps.clock.iso(), ...refused };
-  await deps.refusals.record(refusal, deps.clock.epochMs(), (first, count) => writeRejectRecord(deps, count === 1 ? first : { ...first, count }, log));
+/** 照合を通った後に断った要求を、持ち主の操作の記録へ残す */
+export async function recordRefusal(deps: MachineEndpointDeps, auth: MachineAuthOk, refused: Omit<RefusedRequest, "userId" | "machineId">, log: Logger): Promise<void> {
+  await writeRejectRecord(deps, { userId: auth.userId, machineId: auth.machineId, ...refused }, log);
 }
 
 // 接続を扱う依存の型の再公開（socket.ts と index.ts が使う）

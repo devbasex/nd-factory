@@ -170,7 +170,7 @@ describe("ログインの移し（#720）", () => {
 
   it("移しの元にチームの席と PC が残っていれば、交換はそれを返し、確定は 409 login_not_movable で何も書かない", async () => {
     const { table, google, empty } = await world();
-    table.setIndex("teams", "user-seats", [{ user_id: empty, team_id: "team_01890a5d-ac96-774b-bcce-000000000009", role: "owner" }]);
+    table.setIndex("teams", "user-seats", [{ sk: `SEAT#${empty}`, user_id: empty, team_id: "team_01890a5d-ac96-774b-bcce-000000000009", role: "owner" }]);
     table.seed("local", { pk: `USER#${empty}`, sk: "MACHINE#mch_01890a5d-ac96-774b-bcce-000000000009" });
     const { exchanged, confirm } = await exchange(table, google, empty);
     expect(itemOf(exchanged)).toMatchObject({ linked: false, move: { remaining: ["teams", "machines"] } });

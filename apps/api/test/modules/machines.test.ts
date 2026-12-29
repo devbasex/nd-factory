@@ -58,7 +58,6 @@ function setup(over: Partial<MachineDeps> = {}): Setup {
     handlers: createMachineHandlers(machineDeps),
     scope: {
       seatsOf: async () => [],
-      childOf: async () => null,
       projectsOfTeams: async () => [],
       projectOfTarget: async (op) => machineTargetOf(op),
       laneOf: async () => [],

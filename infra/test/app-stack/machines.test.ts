@@ -47,11 +47,11 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(purge.some((st) => JSON.stringify(st["Resource"]).includes(id))).toBe(false);
   });
 
-  it("API の関数と定期ジョブの関数は、承認の表（と、使わなくなった sprints・events の表）を読み書きでき、チームの表は読むだけ、プロジェクトの表は行の更新まで（#6）。移しを片づける定期ジョブだけが、プロジェクトの行を置き換え、移しの索引を引ける（#285）。退会とチームの削除の残りを消す定期ジョブだけが、チームの行を消せる（#131）。アーカイブしたプロジェクトを片付ける定期ジョブだけが、プロジェクトの行を消せる（#3346）", () => {
+  it("API の関数と定期ジョブの関数は、承認の表を読み書きでき、チームの表は読むだけ、プロジェクトの表は行の更新まで（#6）。移しを片づける定期ジョブだけが、プロジェクトの行を置き換え、移しの索引を引ける（#285）。退会とチームの削除の残りを消す定期ジョブだけが、チームの行を消せる（#131）。アーカイブしたプロジェクトを片付ける定期ジョブだけが、プロジェクトの行を消せる（#3346）", () => {
     for (const name of ["acme-test-machine-api", "acme-test-local-purge"]) {
       const can = (action: string, table: string) =>
         statementsFor(built.template, functionNamed(built.template, name), `dynamodb:${action}`).some((st) => JSON.stringify(st["Resource"]).includes(`"${tableNamed(built.template, `acme-test-db-${table}`).id}"`));
-      for (const table of ["sprints", "events", "decisions"]) for (const action of ["GetItem", "Query", "PutItem", "UpdateItem", "DeleteItem"]) expect(can(action, table), `${name} ${action} ${table}`).toBe(true);
+      for (const action of ["GetItem", "Query", "PutItem", "UpdateItem", "DeleteItem"]) expect(can(action, "decisions"), `${name} ${action}`).toBe(true);
       expect(["GetItem", "PutItem", "UpdateItem", "DeleteItem"].map((a) => can(a, "teams"))).toEqual([true, false, false, name.endsWith("local-purge")]);
       expect(["GetItem", "UpdateItem", "ConditionCheckItem", "PutItem", "DeleteItem"].map((a) => can(a, "projects"))).toEqual([true, true, true, name.endsWith("local-purge"), name.endsWith("local-purge")]);
       const queries = statementsFor(built.template, functionNamed(built.template, name), "dynamodb:Query").some((st) => JSON.stringify(st["Resource"]).includes("/index/transfers"));

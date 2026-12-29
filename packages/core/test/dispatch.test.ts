@@ -759,6 +759,27 @@ describe("dispatch: 要素ごとの判定", () => {
     expect(summaryRows(table)).toMatchObject([{ operation: "notes.rename", result: { outcome: "rejected", status: 503 } }]);
   });
 
+  it("断られ続ける要求は、初めの 1 件を書けなければ拒否し、続く分は記録を書けなくても同じ結果を返す", async () => {
+    const { table, deps } = setup();
+    const refused = () => dispatch(call("notes.get", [{ project_id: P_B }]), deps);
+    table.failNext("unavailable");
+    expect(await refused()).toEqual(problem(503, "audit_unavailable"));
+    expect(itemsOf(await refused())).toMatchObject([{ ok: false, status: 404 }]);
+    table.failNext("unavailable");
+    expect(itemsOf(await refused())).toMatchObject([{ ok: false, status: 404 }]);
+    expect(auditRows(table)).toHaveLength(1);
+  });
+
+  it("書く要求は、断られ続ければまとめ、1 つでも通った要素があれば 1 件ずつ残す", async () => {
+    const { table, deps } = setup();
+    const missing = { project_id: P_B, title: "x", version: 1 };
+    for (let i = 0; i < 2; i += 1) await dispatch(call("notes.rename", [missing]), deps);
+    expect(summaryRows(table)).toHaveLength(1);
+    const partly = { ...deps, handlers: { "notes.rename": async () => ({ result: { ok: true, item: { title: "x" } }, writes: [] }) } as Record<string, Handler> };
+    for (let i = 0; i < 2; i += 1) expect(itemsOf(await dispatch(call("notes.rename", [missing, { ...missing, project_id: P_A }]), partly)).map((r) => r.ok)).toEqual([false, true]);
+    expect(summaryRows(table)).toHaveLength(3);
+  });
+
   it("定期の通信の印を付けた操作だけが、成功しても要素と要約の行を残さず、状態は書く", async () => {
     const { table, deps } = setup();
     const periodic = { ...deps, operations: deps.operations.map((op) => (op.name === "notes.create" ? { ...op, periodic: true } : op)) };
@@ -1811,8 +1832,9 @@ describe("dispatch: 結果の照会（result_only、#158）", () => {
     return { ...s, deps, time, calls, send };
   }
 
-  // 照会を打ち、状態の行と冪等キーの行を書かず、ハンドラーを呼ばず、要求の要約の行だけを書くことを照らして、アイテムの結果を返す
-  async function lookUp(s: ReturnType<typeof lookupSetup>, item: unknown = LOOKUP) {
+  // 照会を打ち、状態の行と冪等キーの行を書かず、ハンドラーを呼ばず、要求の要約の行だけを書くことを照らして、アイテムの結果を返す。
+  // 1 分のうちに同じ失敗が続いた照会は件数にまとめるので、added に 0 を渡す
+  async function lookUp(s: ReturnType<typeof lookupSetup>, item: unknown = LOOKUP, added = 1) {
     const state = () => ({ users: s.table.rows("users"), idempotency: s.table.rows("idempotency") });
     const before = structuredClone(state());
     const transactions = s.table.transactions.length;
@@ -1823,7 +1845,7 @@ describe("dispatch: 結果の照会（result_only、#158）", () => {
     expect(state()).toEqual(before);
     expect(s.table.transactions.slice(transactions).flat().filter((i) => i.table !== "audit")).toEqual([]);
     expect(s.calls).toHaveLength(called);
-    expect(summaryRows(s.table)).toHaveLength(summaries + 1);
+    expect(summaryRows(s.table)).toHaveLength(summaries + added);
     expect(elementRows(s.table)).toHaveLength(elements);
     return result;
   }
@@ -1840,7 +1862,7 @@ describe("dispatch: 結果の照会（result_only、#158）", () => {
     const failed = { ok: false, status: 409, reason: "login_delete_in_progress" };
     const s = lookupSetup(async () => ({ result: failed, writes: [] }));
     expect(await s.send(ITEM)).toEqual([failed]);
-    expect(await lookUp(s)).toEqual([failed]);
+    expect(await lookUp(s, LOOKUP, 0)).toEqual([failed]);
   });
 
   it("冪等キーの行が無い照会は 409 result_unknown で、解除を実行せず、要約の行に理由を残す", async () => {
@@ -1851,20 +1873,21 @@ describe("dispatch: 結果の照会（result_only、#158）", () => {
     expect(summaryRows(s.table)[0]).toMatchObject({ operation: "logins.delete", result: { outcome: "partial", status: 200, reasons: ["result_unknown"] } });
   });
 
-  // 1 回目が結果を保存せずに終わる 2 つの形（結果を確定しない戻り値と、外へ働きかけた後の失敗）
-  it.each<[string, Handler]>([
-    ["結果を確定しない戻り値", async () => ({ result: SUCCESS, writes: [], unsettled: true })],
+  // 1 回目が結果を保存せずに終わる 2 つの形（結果を確定しない戻り値と、外へ働きかけた後の失敗）。added は、照会の 409 が 1 回目の結果の続きでなければ 1
+  it.each<[string, Handler, number]>([
+    ["結果を確定しない戻り値", async () => ({ result: SUCCESS, writes: [], unsettled: true }), 0],
     [
       "503 で終わる例外",
       async () => {
         throw new TypeError("cognito");
       },
+      1,
     ],
-  ])("1 回目が%sの照会は、リースの期限の前は 409 in_progress、後は 409 result_unknown で、リースを取り直さない", async (_, inner) => {
+  ])("1 回目が%sの照会は、リースの期限の前は 409 in_progress、後は 409 result_unknown で、リースを取り直さない", async (_, inner, added) => {
     const s = lookupSetup(inner);
     await s.send(ITEM);
     s.time.now = NOW + IDEMPOTENCY_LEASE_MS - 1;
-    expect(await lookUp(s)).toEqual([IN_PROGRESS]);
+    expect(await lookUp(s, LOOKUP, added)).toEqual([IN_PROGRESS]);
     s.time.now = NOW + IDEMPOTENCY_LEASE_MS;
     expect(await lookUp(s)).toEqual([UNKNOWN]);
     expect(s.calls).toHaveLength(1);

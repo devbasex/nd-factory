@@ -13,7 +13,6 @@ import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.t
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../../src/modules/machines/machine-auth.ts";
-import { createRefusalCounts } from "../../src/modules/machines/refusals.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/table.ts";
@@ -136,7 +135,6 @@ export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Par
     db: grantedDb(db),
     clock: createClock(() => clock.ms),
     featureFlags: featureFlagsOf(grantedDb(db), createClock(() => clock.ms), createLogger({ request_id: "-", fn: "test", endpoint: "machine" }, () => {})),
-    refusals: createRefusalCounts(),
     logFor: (context) => createLogger(context, over.logSink ?? (() => {})),
     socketUrl: SOCKET_URL,
     webOrigin: WEB_ORIGIN,

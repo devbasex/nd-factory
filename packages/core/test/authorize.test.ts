@@ -2,7 +2,7 @@ import { HIDDEN_FROM_DELEGATION, LOCAL_READ_OPERATIONS, OPERATIONS, operationByN
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Principal } from "../src/auth/authenticate.ts";
-import { authorize, confirmationStageOf, visibleProjectIds, type AuthzDecision, type ItemAuthz, type ScopeReader } from "../src/authorize.ts";
+import { authorize, confirmationStageOf, visibleProjectIds, type AuthzDecision, type ItemAuthz } from "../src/authorize.ts";
 import { createLogger } from "../src/log.ts";
 import {
   delegationsCreate,
@@ -139,11 +139,6 @@ describe("authorize: 席とプロジェクトを読むのは、要る要素が�
     const scope = fakeScope(world());
     await authorize(human(OWNER), projectsGet, [{ project_id: P_A }, { project_id: P_B }, { project_id: P_A }], scope);
     expect(scope.calls.filter((name) => name === "seatsOf" || name === "projectsOfTeams")).toEqual(["seatsOf", "projectsOfTeams"]);
-  });
-
-  it("子どもに閉じる操作は、対象を指さなくても席と子どもの行を読んで決める", async () => {
-    const scope: ScopeReader = { ...fakeScope(world()), childOf: async () => ({ teamId: TEAM_A }) };
-    expect(await authorize(human(OUTSIDER), operationByName("teams.create")!, [{}], scope)).toEqual({ items: [{ decision: "deny", status: 403, reason: "role_insufficient" }] });
   });
 });
 

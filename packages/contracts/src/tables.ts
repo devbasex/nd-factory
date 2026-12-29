@@ -9,7 +9,7 @@ import { CONNECTOR_ROWS } from "./rows/connectors.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
 import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
-import { childCodec, childConsentCodec, guardianConsentCodec, invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
+import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
 import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, ownIssuesCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretCheckCodec, secretScanCodec, secretTransferCodec, sessionCommandsCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, projectPurgeMarkCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { subPatrolPointerCodec } from "./rows/local/sub-patrols.ts";
 import { acceptanceStartCodec, acceptanceTestCodec, acceptanceTestsCodec } from "./rows/local/acceptance-tests.ts";
@@ -33,6 +33,14 @@ import { archivedProjectsMarkCodec, developerModeCodec, globalFlagCodec, noticeF
 export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local", "secrets", "saas", "connectors"] as const;
 
 export type TablePurpose = (typeof TABLE_PURPOSES)[number];
+
+// 使わなくなり、2 回の反映で消すテーブル（docs/operations/retire-unused-tables.md）。どの関数にも権限と環境変数を渡さず、infra は消す設定で作る
+const RETIRED_TABLE_PURPOSES: readonly TablePurpose[] = ["sprints", "events", "usage"];
+
+export const isRetiredTable = (purpose: TablePurpose): boolean => RETIRED_TABLE_PURPOSES.includes(purpose);
+
+// 関数が読み書きするテーブル
+export const SERVED_TABLE_PURPOSES: readonly TablePurpose[] = TABLE_PURPOSES.filter((purpose) => !isRetiredTable(purpose));
 
 // 行の書き方。上書き（作った後に書き換える行の種類はどれも version を持ち、読んだ version と incarnation で照らす）・
 // 作った後に書き換えない（追記だけ・作ると消すだけ・期限で消える。version を持たず、書き直すのは表の移しだけ）。
@@ -145,15 +153,12 @@ export const TABLES = defineTables([
   }),
   table("teams", {
     ttl: true,
-    // 主体が属するチームの候補（ScopeReader.seatsOf・childOf）。db-teams で user_id の列を持つのは席の行と子どもの利用者の行だけ
+    // 主体が属するチームの候補（ScopeReader.seatsOf）。db-teams で user_id の列を持つのは席の行だけ
     indexes: [{ name: "user-seats", partitionKey: "user_id", sortKey: "team_id", projection: ["role"] }],
     rows: [
       { name: "team", skPattern: /^TEAM$/, codec: teamCodec, writes: "overwrite" },
       { name: "seat", skPattern: new RegExp(`^SEAT#${ID}$`), codec: seatCodec, writes: "overwrite" },
-      { name: "child", skPattern: new RegExp(`^CHILD#${ID}$`), codec: childCodec, writes: "overwrite" },
       { name: "invitation", skPattern: new RegExp(`^INVITE#${ID}$`), codec: invitationCodec, writes: "overwrite" },
-      { name: "guardian_consent", skPattern: new RegExp(`^CONSENT#${ID}#${ID}$`), codec: guardianConsentCodec, writes: "append" },
-      { name: "child_consent", skPattern: new RegExp(`^CHILD_CONSENT#${ID}#${ID}$`), codec: childConsentCodec, writes: "append" },
       { name: "usage_month", skPattern: /^USAGE#\d{4}-\d{2}$/, codec: usageMonthCodec, writes: "overwrite" },
     ],
   }),
@@ -174,8 +179,8 @@ export const TABLES = defineTables([
       { name: "primary_repository", skPattern: /^PRIMARY#[^#/]+\/[^#/]+$/, codec: primaryRepositoryCodec, writes: "overwrite" },
     ],
   }),
-  // sprints と events は、廃止したスプリントの表（#632）。サービスは読み書きしないが、保存済みのデータを消さないので、表と索引を残す。
-  // 消すのは別の Issue で、持ち主の承認を受けてから
+  // sprints と events は、廃止したスプリントの表（#632）。サービスは読み書きしない。
+  // 定義は、消す設定を反映するまで残す。外すのは 2 回目の反映で、持ち主の承認を受けてから（docs/operations/retire-unused-tables.md）
   table("sprints", {
     indexes: [
       { name: "machine-lanes", partitionKey: "open_machine_id", sortKey: "queued_at", projection: ["project_id", "sprint_id", "lane_id"] },
