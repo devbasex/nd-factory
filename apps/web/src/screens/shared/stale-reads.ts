@@ -17,6 +17,9 @@ type WriteName = Exclude<CallableName, ReadName>;
  * 呼べる書く操作を 1 つでも書き漏らすと、型検査が落ちる。表が操作の表と合うことをテストが照らすので書き出す @internal
  */
 export const STALE_READS = {
+  "account_groups.create": ["account_groups.list"],
+  "account_groups.delete": ["account_groups.list"],
+  "account_groups.update": ["account_groups.list"],
   "acceptance_tests.start": ["acceptance_tests.list"],
   "allowed_domains.create": ["allowed_domains.list"],
   "allowed_domains.delete": ["allowed_domains.list"],
