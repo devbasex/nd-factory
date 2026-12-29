@@ -79,7 +79,8 @@
 "reasons": [
 "role_insufficient"
 ]
-}
+},
+"count": 1234
 },
 {
 "record_id": "aud_01935b4e-7c2a-7d10-8f3e-00000000f101",
@@ -248,7 +249,8 @@
 "reasons": [
 "role_insufficient"
 ]
-}
+},
+"count": 1234
 },
 {
 "record_id": "aud_01935b4e-7c2a-7d10-8f3e-00000000f101",

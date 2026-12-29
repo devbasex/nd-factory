@@ -77,6 +77,9 @@ export type AuditSaasChange = z.infer<typeof auditSaasChange>;
 // 1 つの要素で残す SaaS 管理の変更の数の上限
 export const AUDIT_SAAS_CHANGES_MAX = 100;
 
+// 同じ要求の続きを 1 行にまとめた件数（docs/nd-factory/detail/audit-records.md の「件数にまとめた行」）。行の形と読み出しの応答が使う
+export const auditCount = z.int().min(1);
+
 // 操作の記録（PROJECT#・USER#・TEAM#・ANON#<UTC の年月日> / <時刻>#<ID>）。記録を残す日数で TTL
 export const auditRow = auditRecordRow(1, {
   audit_id: idOf("aud"),
@@ -114,6 +117,8 @@ export const auditRow = auditRecordRow(1, {
   feature: flagName.optional(),
   // SaaS 管理の変更。持つ行は区切り SAAS に置き、SaaS オーナーだけが読む。成功した要素の行と移行の行だけが持つ
   saas: z.array(auditSaasChange).min(1).max(AUDIT_SAAS_CHANGES_MAX).optional(),
+  // 同じ要求の続きを件数にまとめた行だけが持つ。無い行は 1 件の要求。書き手はまだ無い
+  count: auditCount.optional(),
   result: auditResult,
   expire_at: expireAt,
 });

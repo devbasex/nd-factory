@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
-import { developerMarkKind } from "../rows/audit.ts";
+import { auditCount, developerMarkKind } from "../rows/audit.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { sessionNumber } from "../rows/local.ts";
 import { at } from "./fields.ts";
@@ -135,6 +135,8 @@ const auditRow = z.strictObject({
   target: z.string().min(1).max(128).nullable(),
   // 開発者モードの印。読む人が自分の記録を読むときだけ返す（ほかの人には、開発者モードがあることを見せない）
   developer_mode: developerMarkKind.nullable(),
+  // 件数にまとめた記録だけが持つ、まとめた要求の件数
+  count: auditCount.optional(),
   result: z.strictObject({
     outcome: z.enum(["ok", "partial", "rejected"]),
     status: z.int().min(100).max(599),
@@ -182,6 +184,7 @@ const TEAM_RECORDS: AuditRow[] = [
   audit(2, {
     actor: { kind: "human", user_id: OTHER, display_name: "acme-dev" },
     operation: "seats.update",
+    count: 1234,
     result: { outcome: "rejected", status: 403, reasons: ["role_insufficient"] },
   }),
   // 廃止したスプリントの操作の、前の記録（#632）。記録は操作の名前の文字のまま残り、今の操作の表に無くても読める

@@ -246,6 +246,8 @@ test("操作の記録: 本番の種類を出し、新しい順に、何を・前
   // 開発者モード（#2209）。読む人に見えないプロジェクトは、API が null で返す
   for (const [n, project] of [[3, { project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000c101", name: "acme-web" }], [4, null]] as const)
     server.records.push({ record_id: `aud_01935b4e-7c2a-7d10-8f3e-00000000c00${n + 1}`, occurred_at: CREATED_AT, actor: { kind: "human", user_id: USER_ID, display_name: "acme" }, operation: "saas_developer_modes.update", changes: [{ kind: "developer_mode", user_id: USER_ID, display_name: "acme", project, before: false, after: true }], developer_mode: n === 3 ? "connected" : null });
+  // 件数にまとめた記録（#3342）
+  server.records.push({ record_id: "aud_01935b4e-7c2a-7d10-8f3e-00000000c006", occurred_at: CREATED_AT, actor: { kind: "human", user_id: USER_ID, display_name: "acme" }, operation: "saas_owners.add", changes: [change], developer_mode: "connected", count: 1_234_567 });
   await open(page, "/admin", server, "production");
   await expect(page.locator('[data-part="environment"]')).toHaveText("この環境: 本番");
   await page.locator('[data-flag="notice.slack"]').getByRole("switch").click();
@@ -253,7 +255,7 @@ test("操作の記録: 本番の種類を出し、新しい順に、何を・前
   await page.getByRole("button", { name: "監査ログ", exact: true }).click();
   await expect(page).toHaveURL(/item=history/);
   const rows = page.locator('[data-part="history"] li');
-  await expect(rows).toHaveCount(6);
+  await expect(rows).toHaveCount(7);
   await expect(rows.nth(0)).toContainText("notice.slack: 全体を On → Off");
   await expect(rows.nth(0)).toContainText("acme");
   await expect(rows.nth(1)).toContainText("acme を SaaS オーナーにした");
@@ -264,8 +266,15 @@ test("操作の記録: 本番の種類を出し、新しい順に、何を・前
   await expect(rows.nth(5)).toContainText("開発者モード: 表示できないプロジェクト（acme）を Off → On");
   // 開発者モードの接続の印は、トグル local_browser が On のときだけ出す
   await expect(rows.nth(4)).toContainText("開発者モードの接続中");
-  await expect(rows.filter({ hasText: "開発者モードの接続中" })).toHaveCount(1);
+  await expect(rows.filter({ hasText: "開発者モードの接続中" })).toHaveCount(2);
+  // 件数は、まとめた記録にだけ出る
+  await expect(rows.locator('[data-part="record-count"]')).toHaveText(["同じ操作 1,234,567 件"]);
+  await expect(rows.nth(6)).toContainText("同じ操作 1,234,567 件");
   await expectFits(page);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expectFits(page);
+  }
 });
 
 test("開発者モード: 見られるプロジェクトを今の値とともに並べ、確認なしの 1 回押しで切り替え、読み込み直さずに一覧と操作の記録へ出す", async ({ page }) => {

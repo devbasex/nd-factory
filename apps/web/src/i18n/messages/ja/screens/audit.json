@@ -34,7 +34,9 @@
         "noName": "表示名がありません",
         "delegation": "{{name}} の Personal Access Token（{{client}}）",
         "mission": "{{name}} のセッション {{session}} の AI",
-        "missionUnnumbered": "{{name}} のセッションの AI"
+        "missionUnnumbered": "{{name}} のセッションの AI",
+        "count_one": "同じ操作 {{n}} 件",
+        "count_other": "同じ操作 {{n}} 件"
       },
       "actions": {
         "older": "以前の記録を読み込む"
