@@ -1,14 +1,14 @@
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { authLoginPhase, authLoginProblem, authPublicKey, authUrl, authUserCode, imageBuildSteps, NDF_AUTHS_MAX, ndfAccountName, ndfAuthKind, ndfAuthStatus, sealedCode } from "../../rows/local.ts";
-import { ownedBy } from "../marks.ts";
+import { ownedBy, PERIODIC } from "../marks.ts";
 import { requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#626");
 
 export const AUTH_LOGINS_OPERATIONS = [
   self("machine", "machine.auth_logins.list", "write"),
-  self("machine", "machine.auth_reports.create", "write"),
+  self("machine", "machine.auth_reports.create", "write", PERIODIC),
 ] as const;
 
 // ---- NDF の認証のログイン（#626。machine-auth.md の「フロントからの認証」） ----

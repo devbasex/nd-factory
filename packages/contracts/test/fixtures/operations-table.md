@@ -428,3 +428,27 @@
 | `machines.create` |
 | `logins.delete` |
 | `users.delete` |
+
+## 定期の通信の印を持つ操作
+
+決まりと理由は `docs/nd-factory/detail/contracts.md` の「定期の通信の印」にある。
+
+| 操作 | 送るもの |
+| --- | --- |
+| `local_browsers.report` | フロントの、手元の Chrome の状態の報告 |
+| `machine.heartbeats.create` | ハートビート |
+| `machine.local_inputs.list` | 送る文の受け取り |
+| `machine.local_input_results.create` | 送る文の結果 |
+| `machine.local_messages.create` | 会話の本文 |
+| `machine.ndf_setting_reports.create` | 設定の読み取りの報告 |
+| `machine.ndf_settings.list` | NDF の設定の一覧 |
+| `machine.settings_backups.get` | 設定の控えの受け取り |
+| `machine.session_instructions.list` | 指示の受け取り |
+| `machine.session_reports.create` | セッションの状態の報告 |
+| `machine.runtime_updates.create` | 更新の報告 |
+| `machine.approval_answers.list` | 承認の答えの受け取り |
+| `machine.auth_reports.create` | 認証の状態の報告 |
+| `machine.consultation_diffs.create` | 相談の差分 |
+| `machine.receiving_keys.create` | 受け取りキーの登録 |
+| `machine.browser_connections.get` | 接続の状態の読み取り |
+| `machine.feature_usage.get` | 使われ方の読み取り |

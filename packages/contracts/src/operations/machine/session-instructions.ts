@@ -5,15 +5,15 @@ import { branchName, consultation, CONSULTATION_MATERIALS_MAX, dockerProblem, HA
 import { localEnvName } from "../../rows/local/local-envs.ts";
 import { TERMINALS_PER_SESSION } from "../../rows/local/session-terminals.ts";
 import { commitSha, conversationLanguage, githubRepo } from "../../values.ts";
-import { ownedBy } from "../marks.ts";
+import { ownedBy, PERIODIC } from "../marks.ts";
 import { BROWSER_CONNECTIONS_MAX, browserConnectionInstruction } from "./browser-connections.ts";
 import { containerIdent, EDITOR_TICKET_PATTERN, requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#617");
 
 export const SESSION_INSTRUCTIONS_OPERATIONS = [
-  self("machine", "machine.session_instructions.list", "write"),
-  self("machine", "machine.session_reports.create", "write"),
+  self("machine", "machine.session_instructions.list", "write", PERIODIC),
+  self("machine", "machine.session_reports.create", "write", PERIODIC),
 ] as const;
 
 // ---- セッションのコンテナの指示と知らせ（session-containers.md の「セッションのコンテナ」） ----
