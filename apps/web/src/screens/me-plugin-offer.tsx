@@ -1,4 +1,3 @@
-import type { PluginProblem } from "@nd-factory/contracts/plugins";
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
@@ -16,18 +15,11 @@ type Plugin = ListRow<"plugins.list">;
 type Content = Folder["contents"][number];
 
 // 共通の文では、プラグインの追加で何が起きたかが伝わらない理由
-type OwnReason = PluginProblem | "catalog_unavailable" | "feature_disabled" | "name_taken" | "not_found" | "plugin_limit";
+type OwnReason = "feature_disabled" | "name_taken" | "not_found";
 const REFUSED: Readonly<Record<OwnReason, MessageKey>> = {
-  catalog_unavailable: "screens.plugins.refused.catalog_unavailable",
   feature_disabled: "screens.plugins.refused.feature_disabled",
   name_taken: "screens.plugins.refused.name_taken",
   not_found: "screens.plugins.refused.not_found",
-  plugin_invalid: "screens.plugins.refused.plugin_invalid",
-  plugin_limit: "screens.plugins.refused.plugin_limit",
-  plugin_needs_secret_setting: "screens.plugins.refused.plugin_needs_secret_setting",
-  plugin_needs_writable_folder: "screens.plugins.refused.plugin_needs_writable_folder",
-  plugin_too_large: "screens.plugins.refused.plugin_too_large",
-  reserved_name: "screens.plugins.refused.reserved_name",
 };
 export const refusedKey = (reason: string): MessageKey => (Object.hasOwn(REFUSED, reason) ? REFUSED[reason as OwnReason] : reasonKey(reason));
 

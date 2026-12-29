@@ -26,7 +26,8 @@
       "registration_not_confirming": "This machine is not waiting for a confirmation code. Wait for the view to update.",
       "runtime_update_unavailable": "There is no newer version for this machine, or its current version cannot be updated from the screen. Reload the screen",
       "machine_stopped": "This PC is resting. Press \"Bring back\" under \"Your machines\" in settings, or run `node nd-runtime.mjs start` on the PC, then try again",
-      "detach_changes_mismatch": "The changes left on the PC differ from the list you checked. Look at the latest list and choose again"
+      "detach_changes_mismatch": "The changes left on the PC differ from the list you checked. Look at the latest list and choose again",
+      "machine_limit_reached": "You have reached the limit of registered machines. Remove one you no longer use, then try again"
     }
   },
   "fields": {

@@ -68,11 +68,11 @@ const changed = ({ connection_id, connector, account_group, state: s, enabled, v
 const FLOW_STATE = uuid(0xfbf0);
 
 // 委任の範囲の外にも効くものを、委任から変えられない
-const SCOPE = { code: "scope_insufficient", status: 403, when: "always", keepsAccess: true } as const;
+const SCOPE = { code: "scope_insufficient", status: 403, when: "always", ground: "identity", keepsAccess: true } as const;
 // 同じアカウントグループに、同じ種類の接続がある
-const TAKEN = { code: "connection_taken", status: 409, when: "always" } as const;
+const TAKEN = { code: "connection_taken", status: 409, when: "always", ground: "corruption" } as const;
 // 相手のサービスが答えない
-const UNREACHABLE = { code: "connector_unreachable", status: 503, when: "always" } as const;
+const UNREACHABLE = { code: "connector_unreachable", status: 503, when: "always", ground: "wait" } as const;
 
 const target = { connection_id: idOf("cnn") };
 const AUDITED = { auditKeys: ["connection_id", "account_group"] } as const;
@@ -102,7 +102,7 @@ export const CONNECTION_OPERATIONS = [
   write("connections.create", ["F2"], "manage", { ...IDEMPOTENT, ...AUDITED }, {
     item: z.strictObject({ connector: connectorId, account_group: heldAccountGroupRef.optional(), connection_id: idOf("cnn").optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
-    reasons: [FEATURE_DISABLED, SCOPE, { code: "account_group_required", status: 400, when: "always" }, TAKEN, UNREACHABLE],
+    reasons: [FEATURE_DISABLED, SCOPE, { code: "account_group_required", status: 400, when: "always", ground: "corruption" }, TAKEN, UNREACHABLE],
     // state は、相手がブラウザーを戻すときに付けて返す値。expires_at を過ぎた戻りは受け取らない
     result: okItem(z.strictObject({ state: uuidValue, authorize_url: z.url({ protocol: /^https$/ }), expires_at: at })),
     examples: {
@@ -124,9 +124,9 @@ export const CONNECTION_OPERATIONS = [
     reasons: [
       FEATURE_DISABLED,
       // 途中の行が無い・期限切れ・ほかの人のもの・済んだものを分けない（ほかの人が始めたことを伝えない）
-      { code: "connection_flow_invalid", status: 409, when: "always" },
+      { code: "connection_flow_invalid", status: 409, when: "always", ground: "corruption" },
       // 相手が認可コードを断ったか、戻りの相手（iss）が違う
-      { code: "connection_code_rejected", status: 409, when: "always" },
+      { code: "connection_code_rejected", status: 409, when: "always", ground: "identity" },
       TAKEN,
       UNREACHABLE,
     ],

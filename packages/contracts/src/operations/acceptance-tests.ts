@@ -87,12 +87,12 @@ export const ACCEPTANCE_TEST_OPERATIONS = [
     reasons: [
       FEATURE_DISABLED,
       // リリース・届くこと・AI の確認のどれかを待つ行
-      { code: "acceptance_test_waiting", status: 409, when: "always" },
+      { code: "acceptance_test_waiting", status: 409, when: "always", ground: "wait" },
       // 停止中。フロントは、先に session_containers.resume で再開してから送る
-      { code: "session_not_running", status: 409, when: "always" },
-      { code: "no_organizer", status: 409, when: "always" },
+      { code: "session_not_running", status: 409, when: "always", ground: "wait" },
+      { code: "no_organizer", status: 409, when: "always", ground: "wait" },
       // 会話へ文を送るとき（local_inputs.create）と同じ
-      { code: "local_machine_read_only", status: 409, when: "always" },
+      { code: "local_machine_read_only", status: 409, when: "always", ground: "wait" },
     ],
     examples: { normal: [one({ started: START, delivery: { state: "pending", failure: null } })], edge: [] },
   }),

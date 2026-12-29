@@ -34,8 +34,8 @@ export const ALLOWED_DOMAIN_OPERATIONS = [
     sameTarget: ["domain"],
     reasons: [
       // *.com や *.github.io のように、だれでも名前を取れる範囲の全体を指している
-      { code: "domain_too_broad", status: 400, when: "always" },
-      { code: "allowed_domain_limit", status: 409, when: "always" },
+      { code: "domain_too_broad", status: 400, when: "always", ground: "identity" },
+      { code: "allowed_domain_limit", status: 409, when: "always", ground: "capacity" },
     ],
     result: okItem(domainRow),
     after: [{ read: "allowed_domains.list", target: "result.item.domain" }],

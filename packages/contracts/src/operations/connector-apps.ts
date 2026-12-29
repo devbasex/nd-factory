@@ -51,8 +51,8 @@ export const CONNECTOR_APP_OPERATIONS = [
     reasons: [
       FEATURE_DISABLED,
       // 相手へ自動で登録する種類で、チームの登録が要らない
-      { code: "connector_app_unneeded", status: 400, when: "always" },
-      { code: "connector_app_taken", status: 409, when: "always" },
+      { code: "connector_app_unneeded", status: 400, when: "always", ground: "corruption" },
+      { code: "connector_app_taken", status: 409, when: "always", ground: "corruption" },
     ],
     result: okItem(listedRow),
     after: [{ read: "connector_apps.list", target: "result.item.connector" }],

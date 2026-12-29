@@ -353,7 +353,7 @@ const WORK_REMOVED = { code: "work_repository_removed", status: 409, when: "alwa
 const RUNTIME_TOO_OLD = { code: "runtime_outdated", status: 409, when: "always" } as const;
 
 // 一時停止の途中か一時停止中で、コンテナが凍っている（docs/nd-factory/session-pause.md の「止める順と戻す順」）
-export const SESSION_PAUSED = { code: "session_paused", status: 409, when: "always" } as const;
+export const SESSION_PAUSED = { code: "session_paused", status: 409, when: "always", ground: "wait" } as const;
 
 // 利用者が PC を休ませている（pc-stop.md の「自動では動き出さない」）
 const MACHINE_STOPPED = { code: "machine_stopped", status: 409, when: "always" } as const;

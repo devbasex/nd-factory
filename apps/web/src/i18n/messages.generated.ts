@@ -9,6 +9,7 @@ import enCommonInstantSave from "./messages/en/common/instant-save.json";
 import enCommonMachines from "./messages/en/common/machines.json";
 import enCommonOrganizers from "./messages/en/common/organizers.json";
 import enCommonPcDiagnosis from "./messages/en/common/pc-diagnosis.json";
+import enCommonPlugins from "./messages/en/common/plugins.json";
 import enCommonProject from "./messages/en/common/project.json";
 import enCommonReport from "./messages/en/common/report.json";
 import enCommonRequests from "./messages/en/common/requests.json";
@@ -89,6 +90,7 @@ import jaCommonInstantSave from "./messages/ja/common/instant-save.json";
 import jaCommonMachines from "./messages/ja/common/machines.json";
 import jaCommonOrganizers from "./messages/ja/common/organizers.json";
 import jaCommonPcDiagnosis from "./messages/ja/common/pc-diagnosis.json";
+import jaCommonPlugins from "./messages/ja/common/plugins.json";
 import jaCommonProject from "./messages/ja/common/project.json";
 import jaCommonReport from "./messages/ja/common/report.json";
 import jaCommonRequests from "./messages/ja/common/requests.json";
@@ -171,6 +173,7 @@ export const en = {
   ...enCommonMachines,
   ...enCommonOrganizers,
   ...enCommonPcDiagnosis,
+  ...enCommonPlugins,
   ...enCommonProject,
   ...enCommonReport,
   ...enCommonRequests,
@@ -247,6 +250,7 @@ export const en = {
     ...enCommonDocuments["errors"],
     ...enCommonMachines["errors"],
     ...enCommonOrganizers["errors"],
+    ...enCommonPlugins["errors"],
     ...enCommonProject["errors"],
     ...enCommonRequests["errors"],
     ...enCommonSecrets["errors"],
@@ -258,6 +262,7 @@ export const en = {
       ...enCommonDocuments["errors"]["reason"],
       ...enCommonMachines["errors"]["reason"],
       ...enCommonOrganizers["errors"]["reason"],
+      ...enCommonPlugins["errors"]["reason"],
       ...enCommonProject["errors"]["reason"],
       ...enCommonRequests["errors"]["reason"],
       ...enCommonSecrets["errors"]["reason"],
@@ -371,6 +376,7 @@ export const ja = {
   ...jaCommonMachines,
   ...jaCommonOrganizers,
   ...jaCommonPcDiagnosis,
+  ...jaCommonPlugins,
   ...jaCommonProject,
   ...jaCommonReport,
   ...jaCommonRequests,
@@ -447,6 +453,7 @@ export const ja = {
     ...jaCommonDocuments["errors"],
     ...jaCommonMachines["errors"],
     ...jaCommonOrganizers["errors"],
+    ...jaCommonPlugins["errors"],
     ...jaCommonProject["errors"],
     ...jaCommonRequests["errors"],
     ...jaCommonSecrets["errors"],
@@ -458,6 +465,7 @@ export const ja = {
       ...jaCommonDocuments["errors"]["reason"],
       ...jaCommonMachines["errors"]["reason"],
       ...jaCommonOrganizers["errors"]["reason"],
+      ...jaCommonPlugins["errors"]["reason"],
       ...jaCommonProject["errors"]["reason"],
       ...jaCommonRequests["errors"]["reason"],
       ...jaCommonSecrets["errors"]["reason"],
