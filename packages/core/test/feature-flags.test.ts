@@ -1,6 +1,13 @@
 import { FEATURE_FLAG_NAMES } from "@nd-factory/contracts/feature-flags";
-import { describe, expect, it } from "vitest";
+import type * as FlagDefinitionsModule from "../../contracts/src/feature-flags.generated.ts";
+import { describe, expect, it, vi } from "vitest";
 import { decideFlag, type FlagSettings } from "../src/feature-flags.ts";
+
+// 先に要るトグル（requires）を持つ定義は今は無いので、仕組みを確かめるために、定義の 1 つに足す
+vi.mock("../../contracts/src/feature-flags.generated.ts", async (importOriginal) => {
+  const { FLAG_DEFINITIONS } = await importOriginal<typeof FlagDefinitionsModule>();
+  return { FLAG_DEFINITIONS: { ...FLAG_DEFINITIONS, "guide.beginner_mode": { ...FLAG_DEFINITIONS["guide.beginner_mode"], requires: "guide.safety_check" } } };
+});
 
 const FLAG = "notice.web_push";
 const values = (entries: Record<string, unknown>) => new Map(Object.entries(entries));
@@ -17,7 +24,7 @@ describe("decideFlag（利用者 → 全体 → 既定値の順）", () => {
   });
 
   it("どの段にも値が無ければ、定義の既定値にする。まだ通して使えないフラグだけが Off", () => {
-    expect(FEATURE_FLAG_NAMES.filter((name) => !decideFlag(name, { user: undefined, team: undefined, global: undefined }))).toEqual(["connectors", "connectors.notion", "local_environment", "session_pause", "problem_report", "guide.beginner_mode", "account_groups", "stopped_session_reading", "guide.kids_mode"]);
+    expect(FEATURE_FLAG_NAMES.filter((name) => !decideFlag(name, { user: undefined, team: undefined, global: undefined }))).toEqual(["connectors", "connectors.notion", "local_environment", "session_pause", "problem_report", "guide.beginner_mode", "account_groups", "stopped_session_reading"]);
   });
 
   it("値を読めなかったとき（null）は、既定値が On でも Off", () => {
@@ -35,10 +42,10 @@ describe("decideFlag（利用者 → 全体 → 既定値の順）", () => {
   });
 
   it("先に要るトグルが Off の間は、On にした値があっても Off", () => {
-    const [kids, safety] = ["guide.kids_mode", "guide.safety_check"];
-    expect(decideFlag(kids, { global: values({ [kids]: true }) })).toBe(true);
-    expect(decideFlag(kids, { global: values({ [kids]: true, [safety]: false }) })).toBe(false);
-    expect(decideFlag(kids, { user: values({ [safety]: false }), global: values({ [kids]: true }) })).toBe(false);
+    const [dependent, safety] = ["guide.beginner_mode", "guide.safety_check"];
+    expect(decideFlag(dependent, { global: values({ [dependent]: true }) })).toBe(true);
+    expect(decideFlag(dependent, { global: values({ [dependent]: true, [safety]: false }) })).toBe(false);
+    expect(decideFlag(dependent, { user: values({ [safety]: false }), global: values({ [dependent]: true }) })).toBe(false);
   });
 
   it("チームの段は利用者の段の後、全体の段の前に見る（形だけを空けた段）", () => {

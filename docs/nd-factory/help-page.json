@@ -621,7 +621,7 @@
       "audience": "operator",
       "en": {
         "title": "Feature toggles",
-        "summary": "Turn features on or off for everyone, in the right order"
+        "summary": "Turn features on or off for everyone, and see who changed them and when"
       }
     },
     {

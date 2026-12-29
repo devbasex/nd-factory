@@ -51,8 +51,6 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   // 使うのは、ほかの会話の文と同じ local_inputs.create。専用の操作が無い
   pc_diagnosis_guide: "unmeasured",
   account_groups: ["account_groups.create"],
-  // 絞る操作が無い（#3434）
-  "guide.kids_mode": "unmeasured",
 };
 
 // 使われ方が少なくて当たり前なので判定しない操作。後始末の動詞と、初めの設定・メンバーと権限・運営の対象の操作。新しく足した操作は、ここに当たらなければ判定される

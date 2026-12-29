@@ -39,7 +39,7 @@ export function createGuideModeHolder(): GuideModeHolder {
   };
 }
 
-/** ビギナーモードの段階を重ねた設定。本人が書いた段階（キッズモードなど）は残す。JSON として読めないファイルは、NDF が断って知らせるよう、そのまま渡す */
+/** ビギナーモードの段階を重ねた設定。本人が書いた段階は残す。JSON として読めないファイルは、NDF が断って知らせるよう、そのまま渡す */
 function withBeginner({ user = EMPTY, pc }: PcSettings): PcSettings {
   const data = parse(user);
   const staged = data === null || valueAt(data, STAGE) !== undefined ? data : withValue(data, STAGE, BEGINNER_STAGE);

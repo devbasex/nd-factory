@@ -149,7 +149,7 @@ function Where() {
   return <output data-path={location.pathname} data-search={location.search} />;
 }
 
-function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: string; locale?: Locale; self?: string; teams?: FrameState["teams"]; flags?: ReadonlyMap<string, boolean> } = {}) {
+function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: string; locale?: Locale; self?: string; teams?: FrameState["teams"] } = {}) {
   const calls: { name: string; item: Row }[] = [];
   const client = {
     call: async (name: string, items: readonly Row[]) => {
@@ -161,7 +161,7 @@ function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice 
   const reloadPlaces = vi.fn();
   placeStops.push(onStaleReads(["teams.list", "projects.list"], reloadPlaces));
   const view = render(
-    <FeatureFlagsContext value={options.flags ?? new Map()}>
+    <FeatureFlagsContext value={new Map()}>
       <TeamScreen
         client={client as unknown as RouteClient<"R9">}
         io={ioOf(options.device === undefined ? deviceOf().device : options.device)}
@@ -231,10 +231,9 @@ describe("サーバーの側の無い操作（#958）", () => {
   });
 });
 
-// トグルがまだある間も、項目が戻らない（#3432）
 describe("削除した「チャイルドモード」と「子ども」の項目（#3432）", () => {
-  it.each(["child-mode", "children"])("トグルが On で、オーナーが ?item=%s で開いても、ほかの項目だけが同じ順に並ぶ", async (item) => {
-    const { host } = screen(handlerOf(), { at: `/t/${TEAM_ID}?item=${item}`, flags: new Map([["guide.kids_mode", true]]) });
+  it.each(["child-mode", "children"])("オーナーが ?item=%s で開いても、ほかの項目だけが同じ順に並ぶ", async (item) => {
+    const { host } = screen(handlerOf(), { at: `/t/${TEAM_ID}?item=${item}` });
     await rowsReady(host);
     expect([...host.querySelectorAll("[data-item]")].map((row) => row.getAttribute("data-item"))).toEqual(["name", "members", "github", "projects", "secrets", "audit", "delete"]);
     expect(host.textContent).not.toMatch(/チャイルドモード|子ども/);

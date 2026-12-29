@@ -12,13 +12,20 @@ import { dispatch, type DispatchDeps } from "@nd-factory/core/dispatch";
 import { newMigrateId, type Id } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
 import type { Context } from "aws-lambda";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type * as FlagDefinitionsModule from "../../../../packages/contracts/src/feature-flags.generated.ts";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
 import { createMigrateHandler, migrateSaas, startEventOf } from "../../src/entries/migrate.ts";
 import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaasOwnerOf, saasAdminOf } from "../../src/modules/saas/index.ts";
 import { releaseSeatsOf } from "../../src/modules/teams/delete.ts";
 import { createUserHandlers, type UserModuleDeps } from "../../src/modules/users/index.ts";
+
+// 先に要るトグル（requires）を持つ定義は今は無いので、仕組みを確かめるために、定義の 1 つに足す
+vi.mock("../../../../packages/contracts/src/feature-flags.generated.ts", async (importOriginal) => {
+  const { FLAG_DEFINITIONS } = await importOriginal<typeof FlagDefinitionsModule>();
+  return { FLAG_DEFINITIONS: { ...FLAG_DEFINITIONS, "guide.beginner_mode": { ...FLAG_DEFINITIONS["guide.beginner_mode"], requires: "guide.safety_check" } } };
+});
 
 // SaaS オーナー（docs/nd-factory/feature-toggles.md の「SaaS オーナー」「権限と記録」）。dispatch（認可・組み直し・要求元の照らし・記録）と
 // 本物の SaaS 管理と利用者のハンドラー、導入の時の移行を、偽の表の上でつなぐ
@@ -491,7 +498,6 @@ describe("フラグの値を変える", () => {
       { name: "pc_diagnosis_guide", kind: "release", remove_by: "2027-03-28", global: null, users: [] },
       { name: "account_groups", kind: "release", remove_by: "2027-03-28", global: null, users: [] },
       { name: "stopped_session_reading", kind: "release", remove_by: "2027-03-28", global: null, users: [] },
-      { name: "guide.kids_mode", kind: "release", remove_by: "2027-03-28", global: null, users: [] },
     ]);
     expect(await w.call(human(A), "saas_flags.update", { name: "notice.slack", level: "user", user_id: B, value: "unset", version: 1 })).toEqual({ ok: true, item: { name: "notice.slack", level: "user", user_id: B, on: null, version: null } });
     expect(w.saasRecords().map((r) => r.saas)).toEqual([
@@ -510,12 +516,12 @@ describe("フラグの値を変える", () => {
       w.call(human(A), "saas_flags.update", { name, value, version, ...(user_id === undefined ? { level: "global" } : { level: "user", user_id }) });
     const refused = { ok: false, status: 409, reason: "required_flag_off" };
     await set("guide.safety_check", "off", null, B);
-    expect(await set("guide.kids_mode", "on", null, B)).toEqual(refused);
-    expect(await set("guide.kids_mode", "on", null)).toMatchObject({ ok: true });
+    expect(await set("guide.beginner_mode", "on", null, B)).toEqual(refused);
+    expect(await set("guide.beginner_mode", "on", null)).toMatchObject({ ok: true });
     await set("guide.safety_check", "off", null);
-    expect(await set("guide.kids_mode", "on", 1)).toEqual(refused);
-    expect(await set("guide.kids_mode", "off", 1)).toMatchObject({ ok: true });
-    expect(await set("guide.kids_mode", "unset", 2)).toMatchObject({ ok: true });
+    expect(await set("guide.beginner_mode", "on", 1)).toEqual(refused);
+    expect(await set("guide.beginner_mode", "off", 1)).toMatchObject({ ok: true });
+    expect(await set("guide.beginner_mode", "unset", 2)).toMatchObject({ ok: true });
   });
 
   it("定義に無いフラグは 404、段と利用者の組が合わなければ 400", async () => {

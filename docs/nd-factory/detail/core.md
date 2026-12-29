@@ -7,7 +7,6 @@ covers:
   - "packages/core/src/db.ts"
   - "packages/core/src/idempotency.ts"
   - "packages/core/src/ids.ts"
-  - "packages/core/src/kanji/**"
   - "packages/core/src/log.ts"
   - "packages/core/src/outbound.ts"
   - "packages/core/src/redact.ts"
@@ -38,7 +37,6 @@ covers:
 | 要件のファイル | `requirements-file.ts` | オンボーディングの途中の状態 [`requirements.md`](../onboarding.md#途中の状態を残す) の読み書き |
 | 要件の 4 つの見出し | `requirements-body.ts` | `requirements.md` の本文と、[要件の案のカード](../onboarding.md#要件の案を見せて決める) が会話へ送る文の、同じ形の読み書き。フロントも使うので、YAML の部品を入れない |
 | オンボーディングの答え | `onboarding-answers.ts` | 聞き取りと掘り下げの答えを `requirements.md` の中身へ足す規則（[NDF との分担](../onboarding.md#ndf-との分担)） |
-| 漢字の表と読み | `kanji/` | [キッズモード](../kids-mode.md#漢字の表) の段ごとの漢字の表（`tables.ts`）、生まれた年と月からの学年と段、その学年で選べる段の範囲（`school-grade.ts`）、`{漢字\|かんじ}` の形の読み取りと [検査](../kids-mode.md#フロントの文)（`readings.ts`）。フロントと nd ランタイムが同じ表を読めるように、Node.js の組み込みを使わない |
 | 認証コードの暗号化 | `sealed-code.ts` | NDF の認証の認証コードや、セッションへ渡す値を、マシンだけが開ける暗号文にする（[包みの用途](machine-security.md#モジュールの構成)） |
 | セッションのエディター | `editor-relay.ts`・`editor-tickets.ts`・`editor-files.ts`・`terminal-relay.ts` | エディターの中継の運び方と、載せる操作の形。決まりは [セッションのエディター](session-editor.md)・[エディターのファイルの操作](session-editor-files.md)・[ターミナルパネル](../terminal-panel.md) にある |
 | 手元の Chrome の操作 | `browser-relay.ts` | 同じ中継に載せる、Chrome の操作の頼みと答えの読み書き（[中継に載せる形](../local-browser.md#中継に載せる形)）と、[途切れをまたぐ流れ](nd-browser.md#途切れをまたぐ流れ) |
