@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { cloudName } from "../../cloud-federation.ts";
 import { idOf } from "../../ids.ts";
-import { PLUGINS_MAX, pluginName, pluginPath } from "../../plugins.ts";
+import { PLUGINS_MAX, pluginManifest, pluginName, pluginPath } from "../../plugins.ts";
 import { branchName, SESSION_CONTAINERS_MAX, sessionContainerState, sessionName, sessionNumber } from "../../rows/local.ts";
 import { secretDescription, secretKind, secretName } from "../../rows/secrets.ts";
 import { commitSha, githubRepo } from "../../values.ts";
@@ -52,7 +52,8 @@ export const sessionProjectOf = z.object({ session_id: idOf("ses"), project: ses
 export type SessionProjectOf = z.infer<typeof sessionProjectOf>;
 
 // セッションの Claude Code に渡すプラグインと Skill の一覧（docs/nd-factory/plugins.md の「1 つを置くまで」）。中身は入れず、nd ランタイムが repository の commit_sha から取る
-export const sessionPlugin = z.object({ name: pluginName, repository: githubRepo, path: pluginPath, commit_sha: commitSha });
+// manifest は、フォルダに plugin.json の無いプラグインに nd ランタイムが作る plugin.json の中身。知らない版の nd ランタイムは読み落とし、そのプラグインだけを置けない
+export const sessionPlugin = z.object({ name: pluginName, repository: githubRepo, path: pluginPath, commit_sha: commitSha, manifest: pluginManifest.optional() });
 export type SessionPlugin = z.infer<typeof sessionPlugin>;
 export const sessionPluginsOf = z.object({ session_id: idOf("ses"), plugins: z.array(sessionPlugin).max(PLUGINS_MAX) });
 export type SessionPluginsOf = z.infer<typeof sessionPluginsOf>;

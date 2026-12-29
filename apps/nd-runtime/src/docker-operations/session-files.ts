@@ -85,9 +85,15 @@ export const updateClis = async (deps: DockerOperationDeps, sessionId: string, c
 /** プラグインの置き場を `plugins` にそろえる。取得はせず、消すだけ（session.sh の `plugins-keep`） */
 const keepPlugins = async (deps: ExecDeps, sessionId: string, plugins: readonly SessionPlugin[] | "all" | "none"): Promise<CommandResult> =>
   await execIn(deps, sessionId, ROOT, [...SCRIPT, "plugins-keep"], JSON.stringify(typeof plugins === "string" ? plugins : Object.fromEntries(plugins.map((plugin) => [plugin.name, pluginMark(plugin)]))));
-/** 取得したプラグイン 1 つを置く（session.sh の `plugin-place`）。中身が選んだ SHA のものかは、手順が確かめる */
-const placePlugin = async (deps: ExecDeps, sessionId: string, plugin: SessionPlugin, pack: string): Promise<CommandResult> =>
-  await execIn(deps, sessionId, ROOT, [...SCRIPT, "plugin-place", plugin.name, plugin.path, plugin.commit_sha, pluginMark(plugin), String(PLUGIN_BYTES_MAX)], pack, LONG_MS);
+/**
+ * 取得したプラグイン 1 つを置く（session.sh の `plugin-place`）。中身が選んだ SHA のものかは、手順が確かめる。
+ * plugin.json を作るものは別名で打つ。コンテナの手順がまだ前の版なら、決まりに合わない中身（試し直さない）でなく、知らない手順として失敗し、後で試し直せる
+ */
+const placePlugin = async (deps: ExecDeps, sessionId: string, plugin: SessionPlugin, pack: string): Promise<CommandResult> => {
+  const { name, path, commit_sha, manifest } = plugin;
+  const step = manifest === undefined ? "plugin-place" : "plugin-place-listed";
+  return await execIn(deps, sessionId, ROOT, [...SCRIPT, step, name, path, commit_sha, pluginMark(plugin), String(PLUGIN_BYTES_MAX), ...(manifest === undefined ? [] : [manifest])], pack, LONG_MS);
+};
 
 export const FILE_OPERATIONS = {
   session_file_place: async (deps, { session_id, file, text }) => await settled(async () => await placeFile(deps, session_id, PLACED_FILES[file], text)),

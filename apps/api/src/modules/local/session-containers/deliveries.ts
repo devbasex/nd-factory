@@ -52,7 +52,7 @@ export async function sessionPlugins(db: Db, { machineId, userId }: { readonly m
     const plugins = chosen
       .filter(({ scope }) => isInScope(scope, project_id))
       .slice(0, PLUGINS_MAX)
-      .map(({ name, repository, path, commit_sha }) => ({ name, repository, path, commit_sha }));
+      .map(({ name, repository, path, commit_sha, manifest }) => ({ name, repository, path, commit_sha, ...(manifest === undefined ? {} : { manifest }) }));
     return plugins.length === 0 ? [] : [{ session_id, plugins }];
   });
 }
