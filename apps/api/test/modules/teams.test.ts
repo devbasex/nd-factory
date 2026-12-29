@@ -42,7 +42,7 @@ function seedTeam(table: FakeTable, version = 1): void {
 }
 function seedSeat(table: FakeTable, userId: Id<"usr">, role: "owner" | "member", version = 1): void {
   table.seed("teams", writeRow(seatCodec, { schema_version: 1, version, incarnation: INC, team_id: TEAM, user_id: userId, role, added_at: AT }));
-  table.setIndex("teams", "user-seats", [...(table.rows("teams").filter((r) => typeof r["sk"] === "string" && String(r["sk"]).startsWith("SEAT#")).map((r) => ({ user_id: r["user_id"], team_id: r["team_id"], role: r["role"] })))]);
+  table.setIndex("teams", "user-seats", [...(table.rows("teams").filter((r) => typeof r["sk"] === "string" && String(r["sk"]).startsWith("SEAT#")).map((r) => ({ sk: r["sk"], user_id: r["user_id"], team_id: r["team_id"], role: r["role"] })))]);
 }
 function seedInvitation(table: FakeTable, over: Partial<{ email: string; accepted_at: string; withdrawn_at: string; expires_at: string }> = {}): void {
   table.seed("teams", writeRow(invitationCodec, { schema_version: 1, version: 1, incarnation: INC, invitation_id: inv(1), team_id: TEAM, email: "guest@example.com", role: "member", created_by: usr(1), created_at: AT, expires_at: "2026-12-20T00:00:00.000Z", ...over }));

@@ -106,7 +106,7 @@ function seedUser(table: FakeTable): void {
 function seedTeam(table: FakeTable, teamId: Id<"team">, seats: readonly { readonly userId: Id<"usr">; readonly role: "owner" | "member" }[]): void {
   table.seed("teams", writeRow(teamCodec, { ...meta, version: 1, team_id: teamId, name: "acme", plan: "unlimited", currency: "JPY", default_place: "machine", default_inference: "managed", created_at: AT }));
   for (const seat of seats) table.seed("teams", writeRow(seatCodec, { ...meta, version: 1, team_id: teamId, user_id: seat.userId, role: seat.role, added_at: AT }));
-  const index = table.rows("teams").filter((r) => String(r["sk"]).startsWith("SEAT#")).map((r) => ({ user_id: r["user_id"], team_id: r["team_id"], role: r["role"] }));
+  const index = table.rows("teams").filter((r) => String(r["sk"]).startsWith("SEAT#")).map((r) => ({ sk: r["sk"], user_id: r["user_id"], team_id: r["team_id"], role: r["role"] }));
   table.setIndex("teams", "user-seats", index);
 }
 

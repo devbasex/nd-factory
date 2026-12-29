@@ -59,10 +59,6 @@ export const GUIDE_MODES = ["beginner", "standard"] as const;
 export const guideMode = z.enum(GUIDE_MODES);
 export type GuideMode = z.infer<typeof guideMode>;
 
-// キッズモードの段。g2〜g6 は小学 2〜6 年、junior_first は中学生・初めて、junior_familiar は中学生・慣れた（docs/nd-factory/kids-mode.md の「段階」）
-export const kidsStage = z.enum(["g2", "g3", "g4", "g5", "g6", "junior_first", "junior_familiar"]);
-export type KidsStage = z.infer<typeof kidsStage>;
-
 // 学ぶ支援の観点と、観点ごとの段（docs/nd-factory/beginner-mode.md の「学ぶ支援」）。
 // 観点は順に、機能の抜け漏れ・例外の扱い・非機能の要件・資源の管理・セキュリティ
 export const UNDERSTANDING_VIEWPOINTS = ["completeness", "exceptions", "non_functional", "resources", "security"] as const;

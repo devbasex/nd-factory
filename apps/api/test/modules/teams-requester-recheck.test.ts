@@ -35,7 +35,7 @@ function world() {
     // 要求元の照らし（dispatch）が見る対応の行
     table.seed("users", { ...cognitoSubjectKey({ cognito_sub: `sub-${userId}` } as CognitoSubjectRow), user_id: userId, bound_auth_time: AT });
   }
-  table.setIndex("teams", "user-seats", users.map((user_id) => ({ user_id, team_id: TEAM })));
+  table.setIndex("teams", "user-seats", users.map((user_id) => ({ sk: `SEAT#${user_id}`, user_id, team_id: TEAM })));
 
   // teams の表への次の確定の直前に 1 回だけ差し込む処理
   let beforeCommit: (() => Promise<unknown>) | null = null;
