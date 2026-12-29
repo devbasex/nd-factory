@@ -1,12 +1,15 @@
+import { randomBytes } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Duplex, PassThrough } from "node:stream";
 import { EDITOR_FILE_EVENT_CHANNEL } from "@nd-factory/core/editor-files";
-import type { SessionEditorInstruction } from "@nd-factory/contracts/machine-endpoint";
+import type { SessionEditorInstruction, SessionTerminalInstruction } from "@nd-factory/contracts/machine-endpoint";
 import type { CarryOmitted } from "@nd-factory/contracts/session-carry";
 import { createRelayEndpoint, EDITOR_TICKET_HEADER, RELAY_KINDS, type RelayEndpoint, type RelayItem } from "@nd-factory/core/editor-relay";
+import { decodeTerminalReply, type TerminalRequest } from "@nd-factory/core/terminal-relay";
+import headless from "@xterm/headless";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
 import { createEditorLinks, type EditorExec, type EditorLinkDeps, type EditorLinks } from "../src/editor.ts";
@@ -14,6 +17,7 @@ import { editorFilesCommand } from "../src/editor-files.ts";
 import { createCarryOmittedStore } from "../src/session-carry-omitted.ts";
 import { sessionNames } from "../src/session-containers.ts";
 import { createSessionTerminals } from "../src/session-terminals.ts";
+import type { TerminalShell } from "../src/terminal-shell.ts";
 import { createLinkWorld, LINK_SIDES, type LinkWorld } from "./fixtures/session-links.ts";
 import { MACHINE_ID } from "./support.ts";
 
@@ -31,6 +35,7 @@ const FILES_ARGS = ["exec", "--interactive", "--user", "node", `id-${sessionName
 let root: string;
 let world: LinkWorld;
 let exec: Exec;
+let openShell: () => Promise<TerminalShell>;
 let relay: WebSocketServer;
 let relayUrl: string;
 let links: EditorLinks | null;
@@ -60,6 +65,8 @@ type Browser = {
   readonly upgrade: IncomingMessage;
   readonly frames: string[];
   readonly runtime: WebSocket;
+  /** 真の間、nd ランタイムからの通をブラウザーへ届けない。偽に戻すと、止めていた分から続ける */
+  hold(on: boolean): void;
 };
 
 /** 偽の中継で nd ランタイムの接続を受け、ブラウザーの側の片端と結ぶ。通は 0〜4 ミリ秒の遅れをばらばらに足して、届く順を入れ替える */
@@ -69,13 +76,21 @@ async function browserSide(): Promise<Browser> {
   const frames: string[] = [];
   const later = (run: () => void): void => void setTimeout(run, Math.floor(Math.random() * 5));
   const endpoint = await createRelayEndpoint("browser", { send: (text) => later(() => runtime.readyState === WebSocket.OPEN && runtime.send(text)) }, (items) => got.push(...items), { retransmitMs: 200 });
+  let held: string[] | null = null;
+  const deliver = (text: string): void => later(() => void endpoint.receive(text));
   runtime.on("message", (data: Buffer) => {
     const text = data.toString("utf8");
     frames.push(text);
-    later(() => void endpoint.receive(text));
+    if (held === null) deliver(text);
+    else held.push(text);
   });
+  const hold = (on: boolean): void => {
+    const waiting = held ?? [];
+    held = on ? waiting : null;
+    if (!on) waiting.forEach(deliver);
+  };
   endpoint.start();
-  return { endpoint, got, upgrade, frames, runtime };
+  return { endpoint, got, upgrade, frames, runtime, hold };
 }
 
 function start(over: { log?: (kind: string, fields?: Record<string, unknown>) => void; exec?: Exec; omitted?: EditorLinkDeps["omitted"]; terminals?: EditorLinkDeps["terminals"] } = {}): EditorLinks {
@@ -108,7 +123,7 @@ const until = (done: () => boolean): Promise<void> => vi.waitFor(() => expect(do
 
 describe.each(LINK_SIDES)("コンテナの中のプログラムとやり取りするのが%s", (side) => {
   beforeEach(async () => {
-    world = await createLinkWorld(side, [SESSION], { exec: (args) => exec(args) });
+    world = await createLinkWorld(side, [SESSION], { exec: (args) => exec(args), openShell: () => openShell() });
   });
   afterEach(async () => await world.close());
 
@@ -230,6 +245,127 @@ describe.each(LINK_SIDES)("コンテナの中のプログラムとやり取り�
       expect(execs).toEqual([]);
       expect(browser.frames.join("\n")).not.toContain("secret-plan.md");
     });
+  });
+
+  describe("ターミナルの大量の出力", () => {
+    const TERMINAL = "trm_01890a5d-ac96-774b-bcce-000000000001";
+    const PROMPT = "^C\r\n$ ";
+    /** Ctrl+C を送ってから入力待ちが届くまでの出力の上限。docs/nd-factory/terminal-panel.md の「先に溜める出力の上限」の値 */
+    const AHEAD_MAX = 384 * 1024;
+    const CHUNK_BYTES = 64 * 1024;
+    /** 縮まない文字の行 */
+    const noise = (): Buffer => Buffer.from(randomBytes(CHUNK_BYTES / 2).toString("hex").replace(/.{62}(?=..)/g, "$&\r\n").slice(0, CHUNK_BYTES));
+
+    /** 読まれる限り出力を出し続け、Ctrl+C を受けると、Docker の側に残っていた分を出してから入力待ちに戻るシェル。その後は、打った文字に答える */
+    function floodingShell(leftover: number) {
+      const made: Buffer[] = [];
+      let left = Infinity;
+      const say = (chunk: Buffer): void => {
+        made.push(chunk);
+        stream.push(chunk);
+      };
+      const stream: Duplex = new Duplex({
+        read: () => {
+          if (left < 0) return;
+          left -= 1;
+          say(left < 0 ? Buffer.from(PROMPT) : noise());
+        },
+        write: (chunk: Buffer, _encoding, done) => {
+          if (chunk.includes("\x03")) left = leftover / CHUNK_BYTES;
+          else say(Buffer.from(`ran ${chunk.toString()}\r\n$ `));
+          done();
+        },
+      });
+      return { made, shell: { stream, resize: async () => undefined, exitCode: async () => 0, end: async () => undefined } satisfies TerminalShell };
+    }
+
+    /** ブラウザーと同じに、知らせの表示で置き直し、出力を書き足した端末の表示 */
+    async function shown(replies: readonly (Uint8Array | string)[]): Promise<string> {
+      const screen = new headless.Terminal({ cols: 80, rows: 24, scrollback: 1_000, allowProposedApi: true });
+      for (const reply of replies) {
+        if (typeof reply === "string") screen.reset();
+        await new Promise<void>((resolve) => screen.write(reply, resolve));
+      }
+      const { active } = screen.buffer;
+      return Array.from({ length: active.length }, (_, row) => active.getLine(row)?.translateToString(true) ?? "").join("\n").trimEnd();
+    }
+
+    /** シェルを開いたブラウザー。replies は、届いた表示（文字）と出力（バイト列） */
+    async function opened(shell: TerminalShell) {
+      openShell = async () => shell;
+      const terminals = createSessionTerminals({ links: world.links, log: () => undefined, onUnlinked: () => undefined });
+      terminals.accept([{ session_id: SESSION, terminal_id: TERMINAL, action: "open" } as SessionTerminalInstruction]);
+      const browser = await linked({ terminals });
+      const request = (body: TerminalRequest): void => browser.endpoint.send({ channel: 1, kind: RELAY_KINDS.terminal, data: new TextEncoder().encode(JSON.stringify(body)) });
+      const replies = (): (Uint8Array | string)[] =>
+        browser.got.flatMap(({ data }): (Uint8Array | string)[] => {
+          const reply = decodeTerminalReply(data);
+          if (reply instanceof Uint8Array) return [reply];
+          return reply?.event === "opened" ? [reply.screen] : [];
+        });
+      request({ op: "open", terminal_id: TERMINAL, cols: 80, rows: 24 });
+      await until(() => replies().length > 0);
+      return { browser, request, replies, terminals };
+    }
+
+    it.each([0, 2 * 1024 * 1024])("詰まっている間に Ctrl+C を送ると、Docker の側に %d バイト残っていても、決めた量までの出力の後に入力待ちが届き、表示も、次に打ったコマンドの結果も欠けない", async (leftover) => {
+      const { made, shell } = floodingShell(leftover);
+      const { browser, request, replies, terminals } = await opened(shell);
+      const endsWith = (text: string): boolean => Buffer.from(replies().at(-1) ?? "").toString().endsWith(text);
+      const outputBytes = (): number => replies().reduce((sum, reply) => sum + (typeof reply === "string" ? 0 : reply.length), 0);
+      await until(() => outputBytes() > 0);
+
+      browser.hold(true);
+      // 溜められる所が埋まり、シェルの出力を読むのが止まるまで待つ
+      let [last, same] = [0, 0];
+      await until(() => {
+        same = made.length === last ? same + 1 : 0;
+        last = made.length;
+        return same > 30;
+      });
+      const before = outputBytes();
+      request({ op: "input", data: "\x03" });
+      await until(() => made.at(-1)?.toString() === PROMPT);
+      browser.hold(false);
+      await until(() => endsWith("$ "));
+      expect(outputBytes() - before).toBeLessThanOrEqual(AHEAD_MAX);
+
+      request({ op: "input", data: "ls" });
+      await until(() => endsWith("ran ls\r\n$ "));
+      const whole = await shown(made);
+      expect(whole).toMatch(/\^C\n\$ ran ls\n\$$/);
+      expect(await shown(replies())).toBe(whole);
+      // つなぎ直しても同じ表示になる
+      const count = replies().length;
+      request({ op: "open", terminal_id: TERMINAL, cols: 80, rows: 24 });
+      await until(() => replies().length > count);
+      expect(await shown(replies().slice(count))).toBe(whole);
+      terminals.closeAll();
+    }, 30_000);
+
+    it("Ctrl+C の後すぐにシェルが終わっても、最後の表示が届く", async () => {
+      const { made, shell } = floodingShell(0);
+      const { browser, request, replies, terminals } = await opened(shell);
+      browser.hold(true);
+      await until(() => browser.frames.length > 4);
+      request({ op: "input", data: "\x03" });
+      await until(() => made.at(-1)?.toString() === PROMPT);
+      shell.stream.push(null);
+      browser.hold(false);
+      await until(() => terminals.report().open === 0);
+      await until(() => Buffer.from(replies().at(-1) ?? "").toString().endsWith("$ "));
+    }, 30_000);
+
+    it("Ctrl+C で止まらないコマンドでも、表示を送り直した後に出力の続きが届く", async () => {
+      const { browser, request, replies, terminals } = await opened(floodingShell(Infinity).shell);
+      browser.hold(true);
+      await until(() => browser.frames.length > 4);
+      request({ op: "input", data: "\x03" });
+      browser.hold(false);
+      const screens = (): number[] => replies().flatMap((reply, at) => (typeof reply === "string" ? [at] : []));
+      await until(() => screens().length === 2 && replies().length > (screens()[1] ?? Infinity) + 1);
+      terminals.closeAll();
+    }, 30_000);
   });
 
   describe("ファイルの操作", () => {
