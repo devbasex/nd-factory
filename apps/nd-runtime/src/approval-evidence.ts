@@ -4,7 +4,8 @@ import { APPROVAL_CATEGORIES, gateOf, organizerMayAnswer } from "@nd-factory/con
 import type { Approval } from "./approvals.ts";
 
 // 本人の答えから、コンテナに置く承認の証拠を組む（docs/nd-factory/detail/ndf-contract.md の「承認の証拠」）。
-// 材料は、答えの要約値と合った依頼の資料だけから取る。要約値に入らない項目（質問の links など）は、人が読んだ後に中の AI が書き換えられるので使わない
+// 材料は、答えの要約値と合った依頼の資料だけから取る。要約値に入らない項目は、人が読んだ後に中の AI が書き換えられるので使わない。
+// 質問のリンク（links）は読む資料で、承認の対象を指すとは限らないので、Pull Request を決めるのに使わない
 
 /** 着手の条件の行のうち、要求の承認を求めるもの。NDF は行の文を質問の根拠に載せる */
 const REQUIREMENT_LINE = /^decide:\s*要求の承認/;
@@ -28,7 +29,7 @@ export function evidenceOf(answer: ApprovalAnswer, waiting: Pick<Approval, "step
   const { ask, merge } = waiting.material;
   const facts =
     answer.kind === "ask"
-      ? { request_id: answer.question_id, kind: askKind(ask?.evidence ?? []), pull_request: onlyPull(ask?.evidence.map((e) => e.url) ?? []), head: null, answer: answer.option }
+      ? { request_id: answer.question_id, kind: askKind(ask?.evidence ?? []), pull_request: onlyPull(ask?.evidence.filter((e) => e.kind !== "link").map((e) => e.url) ?? []), head: null, answer: answer.option }
       : {
           request_id: answer.digest,
           kind: APPROVAL_CATEGORIES[gateOf(waiting.step)] ?? "other",

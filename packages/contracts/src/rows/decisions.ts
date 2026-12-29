@@ -132,6 +132,10 @@ export const ASK_EXCERPT_LINES = 48;
 export const ASK_EXCERPT_MAX = 4_000;
 export const ASK_LABEL_MAX = 200;
 const ASK_TEXT_MAX = 2_000;
+/** 判断資料の並び（分かったこと・根拠・リンク・比べる観点）の、それぞれの件数の上限 */
+export const ASK_ITEMS_MAX = 20;
+/** 判断資料の根拠の URL の上限。途中で切ると別の所を指すので、超えたら載せない */
+export const ASK_URL_MAX = 500;
 
 type Clipped = { readonly excerpt: string; readonly clipped: boolean };
 
@@ -147,12 +151,13 @@ export const clipAskExcerpt = (text: string): Clipped => clipExcerpt(text, ASK_E
 const ASK_LONG_MAX = 4_000;
 const askText = z.string().min(1).max(ASK_TEXT_MAX);
 export const askEvidence = z.strictObject({
-  kind: z.enum(["file", "issue", "output"]),
+  // link は、NDF の質問の links から来た資料。ref にリンクの見出しを持ち、抜粋は空
+  kind: z.enum(["file", "issue", "output", "link"]),
   ref: z.string().min(1).max(500),
   command: z.string().min(1).max(ASK_TEXT_MAX).nullable(),
   note: askText.nullable(),
   // GitHub で開くリンク。載せてよい URL の条件（「承認資料」）を満たすものだけ
-  url: z.string().min(1).max(500).nullable(),
+  url: z.string().min(1).max(ASK_URL_MAX).nullable(),
   excerpt: z.string().max(ASK_EXCERPT_MAX),
   clipped: z.boolean(),
   redacted: z.boolean(),
@@ -161,7 +166,7 @@ export const askOption = z.strictObject({
   label: z.string().min(1).max(ASK_LABEL_MAX),
   changes: askText,
   // 比べる観点の名前と値。どの選択肢も同じ観点を持つ
-  compare: z.array(z.strictObject({ name: z.string().min(1).max(100), value: askText })).max(20),
+  compare: z.array(z.strictObject({ name: z.string().min(1).max(100), value: askText })).max(ASK_ITEMS_MAX),
   sample: z.string().min(1).max(ASK_LONG_MAX).nullable(),
 });
 export const askMaterial = z.strictObject({
@@ -170,8 +175,9 @@ export const askMaterial = z.strictObject({
   source: z.string().min(1).max(100),
   question: askText,
   blocked: askText,
-  findings: z.array(askText).min(1).max(20),
-  evidence: z.array(askEvidence).min(1).max(20),
+  findings: z.array(askText).min(1).max(ASK_ITEMS_MAX),
+  // 根拠（evidence）の後ろに、リンク（links）を並べる。上限はそれぞれに当てる
+  evidence: z.array(askEvidence).min(1).max(2 * ASK_ITEMS_MAX),
   options: z.array(askOption).min(2).max(4),
   recommendation: z.strictObject({ option: z.string().min(1).max(ASK_LABEL_MAX), reason: askText }),
   changes_if: askText.nullable(),
@@ -258,6 +264,8 @@ export const approvalMaterial = z.strictObject({
   verify: verifyMaterial.optional(),
   unknown_fields: fieldNames,
   truncated: fieldNames,
+  // 件数の上限で減らした並びの名前と、減らした数。名前は truncated にも入る。減らしていない資料と、送らない nd ランタイムの資料には無い
+  omitted: z.array(z.strictObject({ name: z.enum(["findings", "evidence", "links", "compare"]), count: z.int().min(1) })).max(4).optional(),
 });
 export type ApprovalMaterial = z.infer<typeof approvalMaterial>;
 
@@ -356,7 +364,7 @@ export const relayContent = z.discriminatedUnion("kind", [
 export type RelayContent = z.infer<typeof relayContent>;
 // 読む資料。根拠（askEvidence）の形に、題（title）と中身（content）と、指せるものにコミットとモックを足した。モックの ref は `<プロジェクトの ID>/<共有文書の ID>` で、url は持たない。前の版が作った資料は題と中身を持たない
 export const relayEvidence = askEvidence.extend({
-  kind: z.enum([...askEvidence.shape.kind.options, "commit", "mock"]),
+  kind: z.enum([...askEvidence.shape.kind.exclude(["link"]).options, "commit", "mock"]),
   title: z.string().min(1).max(RELAY_DOCUMENT_TITLE_MAX).optional(),
   content: relayContent.optional(),
 });

@@ -11,6 +11,7 @@ import { GithubRef, type RefRepo, RefRepoContext, RefText } from "../../ui/githu
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { AskMaterial } from "./ask-material.tsx";
 import { RequirementMaterial } from "./requirement-material.tsx";
+import { TruncatedNote } from "./truncated-note.tsx";
 import { VerifyMaterial } from "./verify-material.tsx";
 import { DiffText } from "./diff-text.tsx";
 import { diffFileTargets, type RunPlace } from "../local/editor-open.tsx";
@@ -615,9 +616,7 @@ function RunApprovalMaterial({ approval }: { approval: Approval }) {
               ]
         }
       />
-      {material === null || material.truncated.length === 0 ? null : (
-        <p className="nd-note">{t("screens.approvalDetail.items.truncated", { names: material.truncated.join(" ") })}</p>
-      )}
+      <TruncatedNote material={material} />
       {material === null || material.unknown_fields.length === 0 ? null : (
         <p className="nd-note">{t("screens.approvalDetail.items.unknownFields", { names: material.unknown_fields.join(" ") })}</p>
       )}
@@ -636,9 +635,15 @@ export function Material({ approval }: { approval: Approval }) {
       {/* 文の `#番号` と含む PR が指すリポジトリ。PR も課題も無い承認（リリースの確認など）は、承認の置き場のリポジトリになる */}
       <RefRepoContext value={refRepoOf(approval)}>
       {approval.material?.verify !== undefined ? (
-        <VerifyMaterial approvalId={approval.approval_id} verify={approval.material.verify} relayed={relayed} />
+        <>
+          <VerifyMaterial approvalId={approval.approval_id} verify={approval.material.verify} relayed={relayed} />
+          <TruncatedNote material={approval.material} />
+        </>
       ) : approval.material?.ask !== undefined ? (
-        <AskMaterial ask={approval.material.ask} repo={runPlaceOf(approval).repo} relayed={relayed} />
+        <>
+          <AskMaterial ask={approval.material.ask} repo={runPlaceOf(approval).repo} relayed={relayed} />
+          <TruncatedNote material={approval.material} />
+        </>
       ) : request === null ? (
         <RunApprovalMaterial approval={approval} />
       ) : (

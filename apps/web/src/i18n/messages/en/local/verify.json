@@ -2,6 +2,7 @@
   "local": {
     "verify": {
       "read": "Read the steps",
+      "title": "Title",
       "target": "Target",
       "targetValue": "{{ref}} {{title}} ({{version}})",
       "purpose": "Purpose",

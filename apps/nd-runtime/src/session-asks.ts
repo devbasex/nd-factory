@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { NDF_ASK_LIST_ARGS, ndfAskAnswerArgs } from "@nd-factory/contracts/ndf-run";
-import { type AskMaterial, askMaterial, clipAskExcerpt, VERIFY_STEPS_MAX, verifyMaterial } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalMaterial, ASK_ITEMS_MAX, ASK_URL_MAX, type AskMaterial, askMaterial, clipAskExcerpt, VERIFY_STEPS_MAX, verifyMaterial } from "@nd-factory/contracts/rows/decisions";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { type Approval, canonical, cut } from "./approvals.ts";
@@ -35,6 +35,8 @@ const evidence = z.looseObject({
   clipped: z.boolean(),
   redacted: z.boolean(),
 });
+// 材料へのリンク（ask.schema.json の link）。種類（kind）は見せ方を変えないので読まない
+const link = z.looseObject({ url: text, title: text });
 // 質問と検証依頼が同じに持つ欄。版と ID が先頭に、出した時刻・状態・会話・リポジトリが末尾に並ぶ
 const askHead = {
   version: z.literal(ASK_VERSION),
@@ -57,6 +59,8 @@ const questionSchema = z.looseObject({
   recommendation: z.looseObject({ option: text, reason: text }),
   changes_if: z.string().nullish(),
   reversible: z.string().nullish(),
+  // 持たない前の版の NDF がある。読めない形でも質問は出す
+  links: z.array(link).nullish().catch(null),
   // ndf supervisor が着手の条件の decide: から出した質問と、オーガナイザーの受け付けに置いた質問は、どの Issue についてかを持つ
   decide: z.looseObject({ issue: z.int().min(1) }).nullish().catch(null),
   intake: z.looseObject({ issue: z.int().min(1).nullish() }).nullish().catch(null),
@@ -83,7 +87,7 @@ const verificationSchema = z.looseObject({
 });
 const listOutput = z.looseObject({ items: z.array(z.unknown()) });
 
-/** 質問の中身。状態と回答は、待つ間に変わるので要約値に入れない */
+/** 質問の中身。状態と回答は、待つ間に変わるので要約値に入れない。リンクは、あるときだけ足す（無い質問の要約値を変えない） */
 const CONTENT = ["id", "source", "question", "blocked", "findings", "evidence", "options", "recommendation", "changes_if", "reversible", "asked_at"] as const;
 
 /**
@@ -93,6 +97,37 @@ const CONTENT = ["id", "source", "question", "blocked", "findings", "evidence", 
  */
 export type AskApproval = Approval & { asker: string | null; repo: string | null; about: number | null };
 
+type Omitted = NonNullable<ApprovalMaterial["omitted"]>[number];
+
+/** 上限で切りながら、切った項目の名前と、件数を減らした数を覚える */
+function cutter() {
+  const names = new Set<string>();
+  const omitted = new Map<Omitted["name"], number>();
+  const mark = (name: string): void => void names.add(name);
+  return {
+    mark,
+    line: (name: string, value: string, max = 2_000): string => {
+      const out = cut(value, max);
+      if (out.length < value.length) mark(name);
+      return out;
+    },
+    items: <T>(name: Omitted["name"], values: readonly T[]): T[] => {
+      const count = values.length - ASK_ITEMS_MAX;
+      if (count > 0) {
+        mark(name);
+        // 比べる観点はどの選択肢も同じものを持つので、選択肢の数だけ足し合わせない
+        omitted.set(name, Math.max(count, omitted.get(name) ?? 0));
+      }
+      return values.slice(0, ASK_ITEMS_MAX);
+    },
+    /** 承認資料に載せる形。減らしていなければ omitted を持たない */
+    told: (): Pick<ApprovalMaterial, "truncated" | "omitted"> => ({
+      truncated: [...names],
+      ...(omitted.size === 0 ? {} : { omitted: [...omitted].map(([name, count]) => ({ name, count })) }),
+    }),
+  };
+}
+
 /** 回答を待つ検証依頼 1 つの依頼の材料。読めない形なら null。依頼は対象の Issue を指す */
 function verificationOf(raw: unknown): AskApproval | null {
   const read = verificationSchema.safeParse(raw).data;
@@ -101,17 +136,17 @@ function verificationOf(raw: unknown): AskApproval | null {
   const digest = createHash("sha256").update(canonical({ step: VERIFY_STEP, question: { id: read.id, request, asked_at: read.asked_at } })).digest("hex");
   // 切ってから伏せると、秘密の形が崩れて伏せ字に当たらない
   const r = redact(request) as typeof request;
-  const line = (value: string): string => cut(value, 2_000);
+  const { line, told } = cutter();
   const material = verifyMaterial.safeParse({
     question_id: read.id,
-    title: line(r.title),
-    target: { ref: request.target.ref, title: line(r.target.title), version: line(r.target.version) },
-    purpose: line(r.purpose),
-    why_you: line(r.why_you),
-    cost: line(r.cost),
-    preparation: line(r.preparation),
-    steps: r.steps.map((s) => ({ open: line(s.open), do: line(s.do), expect: line(s.expect) })),
-    rollback: line(r.rollback),
+    title: line("title", r.title),
+    target: { ref: request.target.ref, title: line("target", r.target.title), version: line("target", r.target.version) },
+    purpose: line("purpose", r.purpose),
+    why_you: line("why_you", r.why_you),
+    cost: line("cost", r.cost),
+    preparation: line("preparation", r.preparation),
+    steps: r.steps.map((s) => ({ open: line("steps", s.open), do: line("steps", s.do), expect: line("steps", s.expect) })),
+    rollback: line("rollback", r.rollback),
     asked_at: new Date(read.asked_at).toISOString(),
     ...(request.acceptance_test_id == null ? {} : { acceptance_test_id: request.acceptance_test_id }),
     has_condition: request.condition != null,
@@ -126,7 +161,7 @@ function verificationOf(raw: unknown): AskApproval | null {
     step: VERIFY_STEP,
     what: cut(r.title, 200),
     digest,
-    material: { summary: null, design_review: null, diff: null, merge: null, verify: material.data, unknown_fields: [], truncated: [] },
+    material: { summary: null, design_review: null, diff: null, merge: null, verify: material.data, unknown_fields: [], ...told() },
   };
 }
 
@@ -135,48 +170,66 @@ export function askOf(raw: unknown): AskApproval | null {
   if (typeof raw === "object" && raw !== null && (raw as { kind?: unknown }).kind === "verification") return verificationOf(raw);
   const read = questionSchema.safeParse(raw).data;
   if (read === undefined || read.state !== "waiting") return null;
-  const content = Object.fromEntries(CONTENT.map((name) => [name, (read as Record<string, unknown>)[name] ?? null]));
+  const links = read.links ?? [];
+  const content = { ...Object.fromEntries(CONTENT.map((name) => [name, (read as Record<string, unknown>)[name] ?? null])), ...(links.length === 0 ? {} : { links }) };
   const digest = createHash("sha256").update(canonical({ step: ASK_STEP, question: content })).digest("hex");
   // 切ってから伏せると、秘密の形が崩れて伏せ字に当たらない
   const q = redact(read) as typeof read;
-  const line = (value: string): string => cut(value, 2_000);
-  const orNull = (value: string | null | undefined): string | null => (value == null || value.trim() === "" ? null : line(value));
+  const { line, items, mark, told } = cutter();
+  const orNull = (name: string, value: string | null | undefined): string | null => (value == null || value.trim() === "" ? null : line(name, value));
+  const urlOf = (name: string, url: string | null | undefined): string | null => {
+    if (url == null) return null;
+    if (url.length <= ASK_URL_MAX) return url;
+    mark(name);
+    return null;
+  };
+  type Evidence = AskMaterial["evidence"][number];
   const material = askMaterial.safeParse({
     question_id: read.id,
-    source: cut(q.source, 100),
-    question: line(q.question),
-    blocked: line(q.blocked),
-    findings: q.findings.slice(0, 20).map(line),
-    evidence: q.evidence.slice(0, 20).map((e, i): AskMaterial["evidence"][number] => {
-      const { excerpt, clipped } = clipAskExcerpt(e.excerpt);
-      return {
-        kind: e.kind,
-        ref: cut(e.ref, 500),
-        command: orNull(e.command),
-        note: orNull(e.note),
-        url: e.url == null ? null : cut(e.url, 500),
-        excerpt,
-        clipped: e.clipped || clipped,
-        redacted: e.redacted || e.excerpt !== read.evidence[i]?.excerpt,
-      };
-    }),
+    source: line("source", q.source, 100),
+    question: line("question", q.question),
+    blocked: line("blocked", q.blocked),
+    findings: items("findings", q.findings).map((finding) => line("findings", finding)),
+    evidence: [
+      ...items("evidence", q.evidence).map((e, i): Evidence => {
+        const { excerpt, clipped } = clipAskExcerpt(e.excerpt);
+        if (clipped) mark("evidence");
+        return {
+          kind: e.kind,
+          ref: line("evidence", e.ref, 500),
+          command: orNull("evidence", e.command),
+          note: orNull("evidence", e.note),
+          url: urlOf("evidence", e.url),
+          excerpt,
+          clipped: e.clipped || clipped,
+          redacted: e.redacted || e.excerpt !== read.evidence[i]?.excerpt,
+        };
+      }),
+      ...items("links", q.links ?? []).map((l, i): Evidence => ({
+        kind: "link",
+        ref: line("links", l.title, 500),
+        command: null,
+        note: null,
+        url: urlOf("links", l.url),
+        excerpt: "",
+        clipped: false,
+        redacted: l.title !== links[i]?.title || l.url !== links[i]?.url,
+      })),
+    ],
     options: q.options.map((o) => ({
       label: o.label,
-      changes: line(o.changes),
-      compare: Object.entries(o.compare ?? {})
-        .filter(([, value]) => value.trim() !== "")
-        .slice(0, 20)
-        .map(([name, value]) => ({ name: cut(name, 100), value: line(value) })),
-      sample: o.sample == null || o.sample.trim() === "" ? null : cut(o.sample, 4_000),
+      changes: line("options", o.changes),
+      compare: items("compare", Object.entries(o.compare ?? {}).filter(([, value]) => value.trim() !== "")).map(([name, value]) => ({ name: line("compare", name, 100), value: line("compare", value) })),
+      sample: o.sample == null || o.sample.trim() === "" ? null : line("sample", o.sample, 4_000),
     })),
-    recommendation: { option: q.recommendation.option, reason: line(q.recommendation.reason) },
-    changes_if: orNull(q.changes_if),
-    reversible: orNull(q.reversible),
+    recommendation: { option: q.recommendation.option, reason: line("recommendation", q.recommendation.reason) },
+    changes_if: orNull("changes_if", q.changes_if),
+    reversible: orNull("reversible", q.reversible),
     asked_at: new Date(read.asked_at).toISOString(),
   });
   if (!material.success) return null;
   const about = read.decide?.issue ?? read.intake?.issue ?? null;
-  return { asker: read.session ?? null, repo: read.repo ?? null, about, issue: null, step: ASK_STEP, what: cut(q.question, 200), digest, material: { summary: null, design_review: null, diff: null, merge: null, ask: material.data, unknown_fields: [], truncated: [] } };
+  return { asker: read.session ?? null, repo: read.repo ?? null, about, issue: null, step: ASK_STEP, what: cut(q.question, 200), digest, material: { summary: null, design_review: null, diff: null, merge: null, ask: material.data, unknown_fields: [], ...told() } };
 }
 
 /** クローンの `ndf ask` の質問。`waiting` は回答を待つ質問と検証依頼の依頼の材料、`ids` は回答済みと取り下げたものも含む、残っている質問の ID */

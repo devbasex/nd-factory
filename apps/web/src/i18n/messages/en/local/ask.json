@@ -22,6 +22,7 @@
     },
     "ask": {
       "read": "Read the decision material",
+      "source": "Where the question came from",
       "decide": "What to decide",
       "blocked": "Why this is asked",
       "findings": "What was found",
@@ -38,7 +39,8 @@
       "evidenceKinds": {
         "file": "File",
         "issue": "Issue or PR",
-        "output": "Command output"
+        "output": "Command output",
+        "link": "Link"
       },
       "command": "Command: {{command}}",
       "clipped": "The excerpt was cut at the size limit",

@@ -213,6 +213,13 @@ describe("人の番", () => {
     expect((await open({ tests: [turn()], approval: approvalOf(condition) })).names()).toEqual(names);
   });
 
+  it("上限で切った項目の名前を、手順と一緒に出す", async () => {
+    const approval = approvalOf(true);
+    approval.material!.truncated = ["steps"];
+    const at = await open({ tests: [turn()], approval });
+    expect(at.host.textContent).toContain("長いため途中で切った項目: 手順");
+  });
+
   it("「だめ」は、見えたことを書くまで送れない。手順が 1 つなら、違った手順を選ばせない", async () => {
     const approval = approvalOf(true);
     approval.material!.verify!.steps = approval.material!.verify!.steps.slice(0, 1);

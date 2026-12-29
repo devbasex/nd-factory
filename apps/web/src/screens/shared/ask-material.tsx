@@ -45,7 +45,8 @@ function Linked({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: Evidenc
 }
 
 function EvidenceText({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: EvidenceHref }) {
-  const refs = ask.evidence.map((e, index) => ({ ref: e.ref, index })).sort((a, b) => b.ref.length - a.ref.length);
+  // リンクの見出しは場所でなく文なので、同じ語が文に出てもリンクにしない
+  const refs = ask.evidence.map((e, index) => ({ kind: e.kind, ref: e.ref, index })).filter(({ kind }) => kind !== "link").sort((a, b) => b.ref.length - a.ref.length);
   const parts: ReactNode[] = [];
   let rest = text;
   let key = 0;

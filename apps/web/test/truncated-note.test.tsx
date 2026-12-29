@@ -1,0 +1,52 @@
+// @vitest-environment jsdom
+import approvalsGetDoc from "@nd-factory/contracts/generated/dummy/approvals.get.json";
+import { afterEach, describe, expect, it } from "vitest";
+import { type Approval, Material } from "../src/screens/shared/approval-material.tsx";
+import { AskText } from "../src/screens/shared/ask-material.tsx";
+import { DecisionOutline } from "../src/screens/shared/decision-outline.tsx";
+import { render, unmountAll } from "./support/render.tsx";
+
+// 質問と検証依頼の、リンクの資料と、切った項目の名前・減らした数（#3484）。値はどれも作り物
+
+afterEach(unmountAll);
+
+const SAMPLES = (approvalsGetDoc as unknown as { normal: { item: Approval }[] }).normal.map((s) => s.item);
+const sampleOf = (gate: Approval["gate"]): Approval => SAMPLES.find((a) => a.gate === gate && a.relay === null)!;
+type ApprovalMaterial = NonNullable<Approval["material"]>;
+const withMaterial = (approval: Approval, over: Partial<ApprovalMaterial>): Approval => ({ ...approval, material: { ...approval.material!, ...over } });
+const CUT = "途中で切った項目";
+
+describe("切った項目の名前", () => {
+  it.each(["ask", "verify"] as const)("切っていなければ出さない（%s）", (gate) => {
+    expect(render(<Material approval={sampleOf(gate)} />).host.textContent).not.toContain(CUT);
+  });
+
+  it("質問の切った項目をフロントの名前で出し、件数を減らした項目には減らした数を添える", () => {
+    const { host } = render(<Material approval={withMaterial(sampleOf("ask"), { truncated: ["question", "findings"], omitted: [{ name: "findings", count: 3 }] })} />);
+    expect(host.textContent).toContain(`${CUT}: 決めること, 分かったこと（ほか 3 件は省略）`);
+  });
+
+  it("検証依頼の切った項目をフロントの名前で出す", () => {
+    const { host } = render(<Material approval={withMaterial(sampleOf("verify"), { truncated: ["why_you", "steps"] })} />);
+    expect(host.textContent).toContain(`${CUT}: 理由, 手順`);
+  });
+});
+
+describe("リンクの資料", () => {
+  const ask = sampleOf("ask").material!.ask!;
+  const link = { kind: "link" as const, ref: "請求の一覧", command: null, note: null, url: "https://github.com/acme/api/pull/7", excerpt: "", clipped: false, redacted: false };
+  const linked = { ...ask, evidence: [...ask.evidence, link] };
+  const approval = withMaterial(sampleOf("ask"), { ask: linked });
+  const hrefs = (host: HTMLElement) => [...host.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+
+  it("読む資料と根拠のタブの両方から開ける", () => {
+    const outline = render(<DecisionOutline approval={approval} />);
+    expect(outline.host.textContent).toContain(link.ref);
+    expect(hrefs(outline.host)).toContain(link.url);
+    expect(hrefs(render(<Material approval={approval} />, {}, "/?tab=evidence").host)).toContain(link.url);
+  });
+
+  it("見出しと同じ語が文にあっても、リンクにしない", () => {
+    expect(render(<AskText text="請求の一覧を絞り込む" ask={linked} />).host.querySelector("a")).toBeNull();
+  });
+});

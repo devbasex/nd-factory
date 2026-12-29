@@ -14,6 +14,7 @@ import { AnswerPart, useApproval } from "../shared/approval-answer.tsx";
 import { SearchLink, usePlace } from "../shared/place.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { TruncatedNote } from "../shared/truncated-note.tsx";
 import { isDoneAsk, VerifyMaterial } from "../shared/verify-material.tsx";
 import { type AcceptanceList, type AcceptanceTest, isAskedElsewhere, listedTests } from "./acceptance-view.ts";
 import { registeredBrowser } from "./browser-link.ts";
@@ -284,6 +285,7 @@ function Turn({ client, io, container, search, test, lists, approvalId, onEnded 
             <strong>{t(isDoneAsk(verify) ? "local.queue.acceptance.action.turnMiddle" : "local.queue.acceptance.action.turn")}</strong>
           </p>
           <VerifyMaterial approvalId={approvalId} verify={verify} />
+          <TruncatedNote material={approval.material} />
           {started === null || instead === null || isDoneAsk(verify) ? null : (
             <p className="nd-note" data-part="acceptance-instead">
               {t("local.queue.acceptance.action.instead", { place: placeName(started.required), environment: instead })}

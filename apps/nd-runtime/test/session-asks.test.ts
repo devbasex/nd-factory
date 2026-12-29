@@ -67,6 +67,66 @@ describe("askOf", () => {
     expect(clipped?.excerpt.split("\n")).toHaveLength(48);
   });
 
+  const LINK = { kind: "pr", url: "https://github.com/acme/api/pull/7", title: "請求の一覧の PR" };
+
+  it("links にだけ書いた資料を、根拠の後ろに並べる。読めない形なら質問だけを出す", () => {
+    const ask = askOf(question({ links: [LINK] }));
+    expect(ask?.material.ask?.evidence.map((e) => e.ref)).toEqual(["src/env.ts:10", "acme/api#34", "請求の一覧の PR"]);
+    expect(ask?.material.ask?.evidence[2]).toEqual({ kind: "link", ref: LINK.title, command: null, note: null, url: LINK.url, excerpt: "", clipped: false, redacted: false });
+    expect(ask?.material).toMatchObject({ truncated: [] });
+    expect(ask?.material.omitted).toBeUndefined();
+    expect(askOf(question({ links: "壊れた値" }))?.material.ask?.evidence).toHaveLength(2);
+  });
+
+  it("要約値は、links の無い質問では links を読まない版のまま変わらず、links が変われば変わる", () => {
+    const digest = "2ee93bc538f546e395479845825db91072dd91c8f6fab90245146391c4c82a17";
+    expect(askOf(question())?.digest).toBe(digest);
+    expect(askOf(question({ links: [] }))?.digest).toBe(digest);
+    const linked = askOf(question({ links: [LINK] }))?.digest;
+    expect(linked).not.toBe(digest);
+    expect(askOf(question({ links: [{ ...LINK, url: "https://github.com/acme/api/pull/8" }] }))?.digest).not.toBe(linked);
+  });
+
+  it("links の秘密の形を伏せ、伏せたことを添える", () => {
+    const token = `ghp_${"A1b2".repeat(9)}`;
+    const ask = askOf(question({ links: [{ ...LINK, title: `資料 ${token}` }] }));
+    expect(JSON.stringify(ask)).not.toContain(token);
+    expect(ask?.material.ask?.evidence[2]?.redacted).toBe(true);
+  });
+
+  it("上限で切った項目の名前と、件数を減らした数を持たせる。ちょうど上限なら切ったと言わない", () => {
+    const many = (count: number) => Array.from({ length: count }, (_, i) => `事実 ${i}`);
+    const compare = Object.fromEntries(many(22).map((name) => [name, "同じ"]));
+    const [evidence] = question().evidence;
+    const ask = askOf(
+      question({
+        question: "長".repeat(2_001),
+        findings: many(23),
+        evidence: Array.from({ length: 21 }, () => evidence),
+        links: Array.from({ length: 24 }, () => LINK),
+        options: question().options.map((o) => ({ ...o, compare })),
+      }),
+    );
+    expect(ask?.material.truncated.toSorted()).toEqual(["compare", "evidence", "findings", "links", "question"]);
+    expect(ask?.material.omitted).toEqual([
+      { name: "findings", count: 3 },
+      { name: "evidence", count: 1 },
+      { name: "links", count: 4 },
+      { name: "compare", count: 2 },
+    ]);
+    const { asker: _asker, repo: _repo, about: _about, ...request } = ask!;
+    expect(approvalRequest.safeParse({ container_id: "ses_01890a5d-ac96-774b-bcce-000000000001", repository: "acme/web", pr: null, ...request }).error).toBeUndefined();
+    const just = askOf(question({ question: "長".repeat(2_000), findings: many(20), links: Array.from({ length: 20 }, () => LINK) }))?.material;
+    expect(just?.truncated).toEqual([]);
+    expect(just?.omitted).toBeUndefined();
+  });
+
+  it("上限より長い URL は、途中で切らずに外し、項目の名前を持たせる", () => {
+    const ask = askOf(question({ links: [{ ...LINK, url: `https://github.com/acme/api/blob/${"a".repeat(500)}` }] }));
+    expect(ask?.material.ask?.evidence[2]?.url).toBeNull();
+    expect(ask?.material.truncated).toEqual(["links"]);
+  });
+
   it.each([
     ["回答の来た質問", { state: "answered" }],
     ["選択肢が 1 つしかない質問", { options: [{ label: "足す", changes: "費用" }] }],
@@ -180,6 +240,14 @@ describe("askOf（検証依頼）", () => {
   it("受け入れテストの行の ID と、着手の条件の無いことを送る", () => {
     const { condition: _condition, ...request } = verification().request;
     expect(askOf(verification({ request: { ...request, acceptance_test_id: "0123456789abcdef" } }))?.material.verify).toMatchObject({ acceptance_test_id: "0123456789abcdef", has_condition: false });
+  });
+
+  it("上限で切った項目の名前を持たせる。切っていなければ空", () => {
+    const { request } = verification();
+    expect(askOf(verification())?.material.truncated).toEqual([]);
+    const long = "長".repeat(2_001);
+    const cutOne = askOf(verification({ request: { ...request, purpose: long, steps: [{ open: "設定", do: long, expect: "保存される" }] } }));
+    expect(cutOne?.material.truncated).toEqual(["purpose", "steps"]);
   });
 
   it("要約値は手順が変われば変わり、質問の要約値とも重ならない", () => {

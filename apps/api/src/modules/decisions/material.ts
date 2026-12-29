@@ -21,13 +21,19 @@ export function fitted(text: string, max: number, clean: (text: string) => strin
   return { text: out, cut: size < text.length };
 }
 
-/** 根拠の掃除。抜粋はもう一度伏せ字を通して上限で切り、どの文の URL も条件で替え、GitHub で開くリンクは条件に合うものだけを残す。before は伏せ字の前の根拠 */
-function cleanEvidence<E extends AskMaterial["evidence"][number] | RelayEvidence>(e: E, before: string | undefined): E {
-  const orNull = (text: string | null): string | null => (text === null ? null : fitted(text, 2_000, cleanText).text);
+/** 根拠の掃除。抜粋はもう一度伏せ字を通して上限で切り、どの文の URL も条件で替え、GitHub で開くリンクは条件に合うものだけを残す。before は伏せ字の前の根拠、onCut は上限で切ったときに呼ぶ */
+function cleanEvidence<E extends AskMaterial["evidence"][number] | RelayEvidence>(e: E, before: string | undefined, onCut: () => void = () => {}): E {
+  const line = (text: string, max: number): string => {
+    const out = fitted(text, max, cleanText);
+    if (out.cut) onCut();
+    return out.text;
+  };
+  const orNull = (text: string | null): string | null => (text === null ? null : line(text, 2_000));
   const { excerpt, clipped } = clipAskExcerpt(cleanText(e.excerpt));
+  if (clipped) onCut();
   return {
     ...e,
-    ref: fitted(e.ref, 500, cleanText).text,
+    ref: line(e.ref, 500),
     command: orNull(e.command),
     note: orNull(e.note),
     url: e.url !== null && isAllowedUrl(e.url) ? e.url : null,
@@ -37,22 +43,29 @@ function cleanEvidence<E extends AskMaterial["evidence"][number] | RelayEvidence
   };
 }
 
-/** 判断資料の掃除。抜粋はもう一度伏せ字を通して上限で切り、どの文の URL も条件で替え、GitHub で開くリンクは条件に合うものだけを残す */
-function cleanAsk(raw: AskMaterial): AskMaterial {
-  const line = (text: string): string => fitted(text, 2_000, cleanText).text;
-  const orNull = (text: string | null): string | null => (text === null ? null : line(text));
+/** 平文の 1 項目を掃除する関数。上限で切ったら、項目の名前を onCut に渡す。名前は nd ランタイム（session-asks.ts）が付けるものと同じ */
+const lineCleaner = (onCut: (name: string) => void) => (name: string, text: string, max = 2_000): string => {
+  const out = fitted(text, max, cleanText);
+  if (out.cut) onCut(name);
+  return out.text;
+};
+
+/** 判断資料の掃除。抜粋はもう一度伏せ字を通して上限で切り、どの文の URL も条件で替え、GitHub で開くリンクは条件に合うものだけを残す。上限で切った項目の名前を onCut に渡す */
+function cleanAsk(raw: AskMaterial, onCut: (name: string) => void): AskMaterial {
+  const line = lineCleaner(onCut);
+  const orNull = (name: string, text: string | null): string | null => (text === null ? null : line(name, text));
   const ask = redact(raw) as AskMaterial;
   return {
     ...ask,
-    source: fitted(ask.source, 100, cleanText).text,
-    question: line(ask.question),
-    blocked: line(ask.blocked),
-    findings: ask.findings.map(line),
-    evidence: ask.evidence.map((e, i) => cleanEvidence(e, raw.evidence[i]?.excerpt)),
-    options: ask.options.map((o) => ({ ...o, changes: line(o.changes), compare: o.compare.map((c) => ({ name: fitted(c.name, 100, cleanText).text, value: line(c.value) })), sample: o.sample === null ? null : fitted(o.sample, 4_000, cleanText).text })),
-    recommendation: { ...ask.recommendation, reason: line(ask.recommendation.reason) },
-    changes_if: orNull(ask.changes_if),
-    reversible: orNull(ask.reversible),
+    source: line("source", ask.source, 100),
+    question: line("question", ask.question),
+    blocked: line("blocked", ask.blocked),
+    findings: ask.findings.map((finding) => line("findings", finding)),
+    evidence: ask.evidence.map((e, i) => cleanEvidence(e, raw.evidence[i]?.excerpt, () => onCut(e.kind === "link" ? "links" : "evidence"))),
+    options: ask.options.map((o) => ({ ...o, changes: line("options", o.changes), compare: o.compare.map((c) => ({ name: line("compare", c.name, 100), value: line("compare", c.value) })), sample: o.sample === null ? null : line("sample", o.sample, 4_000) })),
+    recommendation: { ...ask.recommendation, reason: line("recommendation", ask.recommendation.reason) },
+    changes_if: orNull("changes_if", ask.changes_if),
+    reversible: orNull("reversible", ask.reversible),
   };
 }
 
@@ -91,20 +104,20 @@ export function cleanRelay(raw: RelayMaterial): RelayMaterial {
   };
 }
 
-/** 検証依頼の材料の掃除。どの欄も平文として、もう一度伏せ字を通し、URL を条件で替える */
-function cleanVerify(raw: VerifyMaterial): VerifyMaterial {
-  const line = (text: string): string => fitted(text, 2_000, cleanText).text;
+/** 検証依頼の材料の掃除。どの欄も平文として、もう一度伏せ字を通し、URL を条件で替える。上限で切った項目の名前を onCut に渡す */
+function cleanVerify(raw: VerifyMaterial, onCut: (name: string) => void): VerifyMaterial {
+  const line = lineCleaner(onCut);
   const v = redact(raw) as VerifyMaterial;
   return {
     ...v,
-    title: line(v.title),
-    target: { ref: v.target.ref, title: line(v.target.title), version: line(v.target.version) },
-    purpose: line(v.purpose),
-    why_you: line(v.why_you),
-    cost: line(v.cost),
-    preparation: line(v.preparation),
-    steps: v.steps.map((s) => ({ open: line(s.open), do: line(s.do), expect: line(s.expect) })),
-    rollback: line(v.rollback),
+    title: line("title", v.title),
+    target: { ref: v.target.ref, title: line("target", v.target.title), version: line("target", v.target.version) },
+    purpose: line("purpose", v.purpose),
+    why_you: line("why_you", v.why_you),
+    cost: line("cost", v.cost),
+    preparation: line("preparation", v.preparation),
+    steps: v.steps.map((s) => ({ open: line("steps", s.open), do: line("steps", s.do), expect: line("steps", s.expect) })),
+    rollback: line("rollback", v.rollback),
   };
 }
 
@@ -150,6 +163,9 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
   const unverifiedItems = (items: readonly { what: string; impact: string }[]) => items.map((i) => ({ what: line(i.what), impact: line(i.impact) }));
   const finding = (f: Finding): Finding => ({ severity: plain(f.severity, 32), aspect: plain(f.aspect, 64), path: plain(f.path, 500), line: f.line, body: fitted(f.body, FINDING_MAX, cleanMarkdown).text });
   const summary = material.summary === null ? null : fitted(material.summary, MATERIAL_SUMMARY_MAX, cleanMarkdown);
+  const truncated = new Set(material.truncated);
+  const onCut = (name: string): void => void truncated.add(name);
+  if (summary?.cut) onCut("summary");
   return {
     summary: summary?.text ?? null,
     design_review:
@@ -195,10 +211,12 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
     ...told("included_pulls", included_pulls, (v) => ({ ...v, items: v.items.map((i) => ({ ...i, title: line(i.title) })) })),
     ...told("level_reason", level_reason, (v) => ({ ...v, text: line(v.text) })),
     ...(material.designs === undefined ? {} : { designs: material.designs.map(cleanDesign) }),
-    ...(raw.ask === undefined ? {} : { ask: cleanAsk(raw.ask) }),
-    ...(raw.verify === undefined ? {} : { verify: cleanVerify(raw.verify) }),
+    ...(raw.ask === undefined ? {} : { ask: cleanAsk(raw.ask, onCut) }),
+    ...(raw.verify === undefined ? {} : { verify: cleanVerify(raw.verify, onCut) }),
     unknown_fields: material.unknown_fields.map((name) => plain(name, 100)),
-    truncated: summary?.cut && !material.truncated.includes("summary") ? [...material.truncated, "summary"] : material.truncated,
+    // 上の項目を掃除し終えてから読む
+    truncated: [...truncated],
+    ...(material.omitted === undefined ? {} : { omitted: material.omitted }),
   };
 }
 

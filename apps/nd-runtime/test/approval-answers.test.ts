@@ -783,6 +783,7 @@ describe("ミッションのセッションに置く承認の証拠（#2418）",
     it.each([
       ["取り返しのつかない操作", question(), { kind: "irreversible", pull_request: null }],
       ["要求の承認", question({ evidence: [evidence("https://github.com/acme/web/issues/8", "decide: 要求の承認")] }), { kind: "requirement", pull_request: null }],
+      ["リンクの PR は承認の対象にしない（#3484）", question({ links: [{ kind: "pr", url: DESIGN, title: "参考の PR" }] }), { kind: "irreversible", pull_request: null }],
       ["廃止した設計の承認を求める行（取り返しのつかない操作と同じ。#1961）", question({ evidence: [evidence("https://github.com/acme/web/issues/8", `decide: 設計の承認: ${DESIGN}`), evidence(DESIGN, "設計の PR")] }), { kind: "irreversible", pull_request: DESIGN }],
     ])("人だけが答える質問では、質問の ID で証拠を置いてから打つ: %s", async (_name, asked, expected) => {
       const m = await mission([], { asks: [asked] });
