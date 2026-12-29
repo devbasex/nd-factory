@@ -24,7 +24,6 @@ type App = ListRow<"connector_apps.list">;
 type Values = Record<string, unknown>;
 
 const REFUSED: Readonly<Partial<Record<string, MessageKey>>> = {
-  connector_app_taken: "screens.connectors.team.refused.taken",
   connector_app_unneeded: "screens.connectors.team.unneeded",
   feature_disabled: "screens.connectors.refused.disabled",
 };

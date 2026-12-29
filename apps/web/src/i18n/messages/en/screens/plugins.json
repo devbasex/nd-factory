@@ -102,16 +102,9 @@
         "offline": "You're offline. You can search and add once you're online"
       },
       "refused": {
-        "catalog_unavailable": "Anthropic's official list can't be read right now. Try again later (up to an hour)",
         "feature_disabled": "Plugins are not available right now",
         "name_taken": "You already added one with this name. To replace it, delete the old one under Plugins first",
-        "not_found": "The repository was not found or can't be read. Check the name and, if it is private, that the GitHub App allows it or a project has it registered",
-        "plugin_invalid": "No usable plugin or skill was found. Check that the folder has plugin.json or SKILL.md, and that the name uses only lowercase letters, digits and -",
-        "plugin_limit": "You can add up to 50. Delete one you don't use, then add this",
-        "plugin_needs_secret_setting": "Plugins that require a secret value in their own settings can't be used yet",
-        "plugin_needs_writable_folder": "It has an MCP server that installs dependencies into its own folder at startup, which doesn't work in sessions",
-        "plugin_too_large": "It is too large. The limit is 20 MB each, and repositories with very many files may not be readable",
-        "reserved_name": "nd-factory uses this name, so it can't be added"
+        "not_found": "The repository was not found or can't be read. Check the name and, if it is private, that the GitHub App allows it or a project has it registered"
       },
       "version": {
         "has": "New version available",

@@ -32,9 +32,6 @@
       "unread": "Couldn't load connectors",
       "refused": {
         "byService": "{{name}} is not connected. Permission was not given, or the service refused it. Connect again to use it",
-        "codeRejected": "The service didn't accept the permission. Connect again",
-        "flowInvalid": "Couldn't continue. It took too long, or it was already done. If it isn't connected, connect again",
-        "taken": "A connector of this type is already connected. Reload the page",
         "disabled": "Connectors can't be used right now"
       },
       "team": {
@@ -63,10 +60,7 @@
         "replaced": "Replaced the {{name}} app",
         "deleted": "Deleted the {{name}} app",
         "deleteTitle": "Delete the {{name}} app?",
-        "deleteBody": "This deletes the registered client ID and secret. Members connected with this app can no longer use {{name}}. Even if you register the same app again, everyone must reconnect.",
-        "refused": {
-          "taken": "An app was already registered by another operation. Check what is shown, then replace it if needed"
-        }
+        "deleteBody": "This deletes the registered client ID and secret. Members connected with this app can no longer use {{name}}. Even if you register the same app again, everyone must reconnect."
       },
       "scope": {
         "title": "What the AI can do",

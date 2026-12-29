@@ -101,8 +101,8 @@ describe.each(["ja", "en"] as const)("断られた理由の文（%s）", (locale
 
   it("件数と大きさの上限は、API の決まりと同じ数を出す", () => {
     const { t } = createI18n(locale, "UTC", () => NOW);
-    expect(t("screens.plugins.refused.plugin_limit")).toContain(String(PLUGINS_MAX));
-    expect(t("screens.plugins.refused.plugin_too_large")).toContain(`${PLUGIN_BYTES_MAX / 1024 / 1024} MB`);
+    expect(t("errors.reason.plugin_limit")).toContain(String(PLUGINS_MAX));
+    expect(t("errors.reason.plugin_too_large")).toContain(`${PLUGIN_BYTES_MAX / 1024 / 1024} MB`);
   });
 });
 

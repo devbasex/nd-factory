@@ -1,0 +1,19 @@
+{
+  "errors": {
+    "reason": {
+      "connection_code_rejected": "相手のサービスが許可を受け付けませんでした。もう一度接続してください",
+      "connection_flow_invalid": "続きから進められませんでした。時間が過ぎたか、もう済んだ操作です。接続できていなければ、もう一度接続してください",
+      "connection_taken": "同じ種類のコネクタに接続済みです。ページを読み直してください",
+      "connector_unreachable": "相手のサービスから応答がありません。しばらく待ってから、やり直してください",
+      "connector_app_taken": "ほかの操作で、先にアプリが登録されています。表示を確認してから、必要なら入れ替えてください",
+      "connector_app_unneeded": "このコネクタは、アプリを登録しなくても使えます",
+      "catalog_unavailable": "Anthropic の公式の一覧を、今は読めません。時間をおいて（長くて 1 時間）読み直してください",
+      "plugin_invalid": "使えるプラグインか Skill が見つかりません。plugin.json か SKILL.md のあるフォルダか、名前の形（小文字の英数字と -）を確認してください",
+      "plugin_limit": "追加できるのは 50 件までです。使わないものを削除してから追加してください",
+      "plugin_needs_secret_setting": "プラグインの設定に秘密の値の入力が必要なものは、まだ使えません",
+      "plugin_needs_writable_folder": "起動のたびに自分のフォルダへ依存をインストールする MCP サーバーがあり、セッションでは動きません",
+      "plugin_too_large": "大きすぎます。1 つの上限は 20 MB です。ファイルの多いリポジトリは読めないことがあります",
+      "reserved_name": "nd-factory が使う名前なので、追加できません"
+    }
+  }
+}

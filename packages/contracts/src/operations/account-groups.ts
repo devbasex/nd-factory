@@ -38,7 +38,7 @@ export const ACCOUNT_GROUP_OPERATIONS = [
     item: z.strictObject({ name: accountGroupName, idempotency_key: uuidValue }),
     sameTarget: "item",
     // 追加できるのは 20 まで
-    reasons: [...reasons, { code: "account_group_limit", status: 409, when: "always" }],
+    reasons: [...reasons, { code: "account_group_limit", status: 409, when: "always", ground: "capacity" }],
     result: okItem(groupItem),
     after: [{ read: "account_groups.list", target: "result.item.account_group" }],
     examples: { normal: CREATED.map(one), edge: [] },
@@ -56,7 +56,7 @@ export const ACCOUNT_GROUP_OPERATIONS = [
   human("account_groups.delete", ["F44"], "account_groups.list", HUMAN, {
     item: z.strictObject({ account_group: accountGroupId }),
     sameTarget: ["account_group"],
-    reasons: [...reasons, { code: "account_group_in_use", status: 409, when: "always" }, { code: "name_taken", status: 409, when: "always" }],
+    reasons: [...reasons, { code: "account_group_in_use", status: 409, when: "always", ground: "irreversible" }, { code: "name_taken", status: 409, when: "always", ground: "corruption" }],
     result: okItem(z.strictObject({ account_group: accountGroupId })),
     examples: { normal: [one({ account_group: GROUPS[1]!.account_group })], edge: [] },
   }),

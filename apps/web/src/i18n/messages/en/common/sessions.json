@@ -45,7 +45,13 @@
       "restart_cancelled": "The restart was canceled and the session stopped, so it will not start by itself. Select Resume to start it",
       "resume_refused": "The session stopped and could not be resumed automatically. Press \"Resume\" to see why it was refused",
       "repository_broken": "Did not resume automatically, because the following Git repositories may have been damaged when the PC stopped. Press \"Resume\" to continue as is",
-      "not_copyable": "A candidate that cannot be copied was chosen. Look again, then choose"
+      "not_copyable": "A candidate that cannot be copied was chosen. Look again, then choose",
+      "handoff_not_found": "The selected handoff document was not found. Reload the page, then choose again",
+      "editors_unavailable": "The editor and terminal can't be used right now. Check that the machine is connected and its nd runtime is up to date",
+      "editor_closed": "The editor connection has ended. Open it again",
+      "terminal_not_owner": "Only the owner of the machine can use the terminal",
+      "terminal_limit": "This session has reached its terminal limit. Close one you no longer use, then open another",
+      "terminal_closed": "This terminal is closed. Open a new one"
     }
   },
   "fields": {
