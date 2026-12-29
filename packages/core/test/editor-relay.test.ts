@@ -142,12 +142,24 @@ describe("createRelayEndpoint", () => {
     p.browser.send({ channel: 1, kind: RELAY_KINDS.files, data: bytes(3 * 1024 * 1024) });
     await p.browser.flush();
     expect(p.toRuntime.frames.length).toBe(RELAY_LIMITS.windowFrames);
-    expect(p.browser.inFlight()).toBe(RELAY_LIMITS.windowFrames);
     // 受け取りが返ると、続きを送る
     await deliver(p.toRuntime, p.runtime);
     await p.runtime.flush();
     await deliver(p.toBrowser, p.browser);
     expect(p.toRuntime.frames.length).toBe(RELAY_LIMITS.windowFrames);
+  });
+
+  it("受け取りの返っていない量に、束ねるのを待つ分と送り待ちの分も縮める前の大きさで数え、受け取りが返ると減らす", async () => {
+    const p = await connected();
+    p.browser.send({ channel: 1, kind: RELAY_KINDS.terminal, data: text("a".repeat(200_000)) });
+    expect(p.browser.unacked()).toBe(200_000);
+    await p.browser.flush();
+    p.browser.send({ channel: 1, kind: RELAY_KINDS.terminal, data: text("next") });
+    expect(p.browser.unacked()).toBe(200_004);
+    await deliver(p.toRuntime, p.runtime);
+    await p.runtime.flush();
+    await deliver(p.toBrowser, p.browser);
+    expect(p.browser.unacked()).toBe(4);
   });
 
   it("400 バイトを超える包みを縮める（くり返しの多い中身は通が少なくなる）", async () => {
@@ -262,7 +274,7 @@ describe("createRelayEndpoint", () => {
     vi.advanceTimersByTime(8);
     // 時計の始めた送信に続けて並び、その送信が終わるのを待つ
     await browser.flush();
-    expect(browser.inFlight()).toBe(1);
+    expect(toRuntime.frames).toHaveLength(1);
     await deliver(toRuntime, runtime);
     expect(got.map((items) => items.map((item) => item.channel))).toEqual([[1, 2]]);
 

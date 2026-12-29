@@ -13,6 +13,8 @@ export type LinkOutput = {
   push(item: SessionLinkItem): void;
   /** 本体が受け取らずに溜まっているか */
   busy(): boolean;
+  /** 本体がまだ受け取っていない項目を捨てる */
+  discard(): void;
   /** 中身が終わった。`code` はシェルの終了コード */
   end(code: number | null): void;
 };

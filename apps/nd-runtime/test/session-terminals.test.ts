@@ -227,4 +227,18 @@ describe.each(LINK_SIDES)("シェルの出力を読むのが%s", (side) => {
     expect(browser.seen.output).toBe(total);
     expect(logs.join("\n")).not.toContain("yyyy");
   });
+
+  it("出力が詰まっていないときの Ctrl+C では、表示を送り直さず、出力をそのまま続ける", async () => {
+    const terminals = start();
+    terminals.accept([instruct("open")]);
+    const browser = viewer(terminals);
+    browser.request(OPEN);
+    await settle();
+    browser.request({ op: "input", data: "\x03" });
+    await settle();
+    shells[0]?.out.write("^C\r\n$ ");
+    await settle();
+    expect(browser.events).toHaveLength(1);
+    expect(browser.seen.output).toBe("^C\r\n$ ".length);
+  });
 });
