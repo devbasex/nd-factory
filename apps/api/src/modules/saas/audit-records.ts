@@ -71,6 +71,7 @@ export async function listSaasAuditRecords(db: Db, item: ListItem, reader: Id<"u
     changes: (row.saas ?? []).map((c) => changeOf(c, names, projects)),
     // チームの監査ログ（modules/audit）と同じく、操作した本人にだけ返す
     developer_mode: userOf(row) === reader ? (row.developer_mode?.kind ?? null) : null,
+    ...(row.count === undefined ? {} : { count: row.count }),
   }));
   return { result: { ok: true, items, next_cursor: more ? sortKeyOf(shown.at(-1)!) : null }, writes: [] };
 }

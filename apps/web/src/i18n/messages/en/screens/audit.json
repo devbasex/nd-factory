@@ -34,7 +34,9 @@
         "noName": "No display name",
         "delegation": "{{name}}'s personal access token ({{client}})",
         "mission": "AI in {{name}}'s session {{session}}",
-        "missionUnnumbered": "AI in a session of {{name}}"
+        "missionUnnumbered": "AI in a session of {{name}}",
+        "count_one": "{{n}} identical request",
+        "count_other": "{{n}} identical requests"
       },
       "actions": {
         "older": "Read older records"
