@@ -2,7 +2,7 @@
 
 登録した PC がサーバーにつながらなくなると、理由はその PC の中にしか残らず、フロントにもセッションにも届かない。この設計では、状態を読むだけのコマンド `nd-runtime diagnose` を足し、受信が途絶えた PC の行から案内する。出力は名前とパスを含まず、先頭に原因と直し方が出るので、本人はそのまま直すことも、フロントに貼り付けてセッションに聞くこともできる。採らなかった案は [決めたことと理由](#決めたことと理由) にある。
 
-**PC で打つ `nd-runtime diagnose`（[#3026](https://github.com/devbasex/nd-factory/issues/3026)）と、フロントの案内と貼り付けて渡す流れ（[#3028](https://github.com/devbasex/nd-factory/issues/3028)）までを作った。検証環境での確かめは、まだである（[作りの Issue の分け方と順番](#作りの-issue-の分け方と順番)）。** 依頼は [#2818](https://github.com/devbasex/nd-factory/issues/2818)、位置づけは [開発中の問題を nd-factory の中だけで調べて直す](self-diagnosis.md) の手段 3 にある。変えるのは nd-factory のコード（A）で、使うのは PC を登録したすべての利用者である。操作の流れは [モック](mock/pc-diagnosis/README.md) で試せる。
+**PC で打つ `nd-runtime diagnose`（[#3026](https://github.com/devbasex/nd-factory/issues/3026)）と、フロントの案内と貼り付けて渡す流れ（[#3028](https://github.com/devbasex/nd-factory/issues/3028)）までを作り、[手順書](../operations/nd-runtime-setup.md#原因の番号から探す) を番号から引けるようにした。検証環境での確かめは、まだである（[作りの Issue の分け方と順番](#作りの-issue-の分け方と順番)）。** 依頼は [#2818](https://github.com/devbasex/nd-factory/issues/2818)、位置づけは [開発中の問題を nd-factory の中だけで調べて直す](self-diagnosis.md) の手段 3 にある。変えるのは nd-factory のコード（A）で、使うのは PC を登録したすべての利用者である。操作の流れは [モック](mock/pc-diagnosis/README.md) で試せる。
 
 ## 承認で見てほしいこと
 
@@ -90,7 +90,7 @@ sequenceDiagram
 | 番号 | 原因 | 見分け方 | 直し方の要点 |
 | --- | --- | --- | --- |
 | PC-01 | まだ登録していない | 登録の記録が無い | 「所有PC」で登録のコマンドを発行して実行する |
-| PC-02 | 状態の記録を読めない | 記録の権限か形が違う | nd ランタイムを入れた OS ユーザーで打ち直す。同じなら登録し直す |
+| PC-02 | 登録の記録を読めない | 記録の権限か形が違う | nd ランタイムを入れた OS ユーザーで打ち直す。同じなら登録し直す |
 | PC-03 | 登録が停止されたか、解除された | 最後に受けたマシンの状態と、登録し直しの印 | 「所有PC」で登録を解除し、キーを作り直して登録し直す |
 | PC-04 | 休ませているか、終了した | [止めた印](pc-stop.md#止めた印) | `start` で戻す |
 | PC-05 | nd ランタイムが古く、サービスが受け付けない | 求められた最小の版の記録 | 登録のコマンドを打ち直して更新する |
