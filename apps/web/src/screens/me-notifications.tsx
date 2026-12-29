@@ -11,7 +11,7 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
-import { useSettingsAction } from "./shared/settings-action.ts";
+import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, ReadList } from "./shared/settings-parts.tsx";
 import { untilCleanup } from "./shared/until-cleanup.ts";
 
@@ -70,40 +70,12 @@ async function fingerprintHere(): Promise<string | null> {
 // onCount は、読めた通知先の数を設定の項目の行へ返す。読めていなければ null
 type Props = { client: RouteClient<"R14">; io: ScreenIo; publicKey: string | undefined; onCount?: (count: number | null) => void };
 
-export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
-  const { t } = useI18n();
-  const spec = useMemo(
-    (): ReadSpec<"R14", Target[]> => ({
-      reads: [{ op: "notification_targets.list", item: {}, pages: "all" }],
-      offline: "unreadable",
-      returnTo: "/me",
-      select: (parts) => rowsOf<Target>(parts["notification_targets.list"]),
-    }),
-    [],
-  );
-  const read = useScreenRead(spec, client, io);
-  const action = useSettingsAction(client, io, { returnTo: "/me", failed: "screens.me.failed", reload: read.reload });
-  const online = io.online();
-  // この種類の通知を、この環境で止めているか。まだ読めていない間は、止めていると言わない
-  const flags = use(FeatureFlagsContext);
-  const stopped = (target: Target) => flags.get(NOTICE_FLAGS[target.kind]) === false;
-  const riskId = useId();
-  const detailsNoteId = useId();
-  const removeNoteId = useId();
-  const [here, setHere] = useState<string | null>(null);
-  const [adding, setAdding] = useState<"web_push" | "slack" | null>(null);
+/** 通知先を足すダイアログの状態と操作。adding は、開いているダイアログの種類 */
+function useAdding(action: SettingsAction, publicKey: string | undefined) {
+  const [adding, setAdding] = useState<Target["kind"] | null>(null);
   const [url, setUrl] = useState("");
   const [details, setDetails] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
-  // まとめて受け取る時刻を入れている通知先と、入れている時刻
-  const [batching, setBatching] = useState<Target | null>(null);
-  const [hours, setHours] = useState("");
-  const [hoursError, setHoursError] = useState<MessageKey | undefined>(undefined);
-  const targets = read.kind === "rows" || read.kind === "empty" ? read.value : null;
-  const count = targets === null ? null : targets.length;
-  useEffect(() => onCount?.(count), [count, onCount]);
-  useEffect(() => untilCleanup(fingerprintHere(), setHere), [targets]);
-
   const close = () => {
     setAdding(null);
     setUrl("");
@@ -130,34 +102,13 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
     close();
     action.run(CREATE, values, { ids: {} }, "screens.me.targets.added");
   };
-  const setShown = ({ destination_id }: Target, show_details: boolean) => {
-    action.run(UPDATE, { show_details }, { ids: { destination_id } }, show_details ? "screens.me.targets.detailsShown" : "screens.me.targets.detailsHidden");
-  };
-  const openBatching = (target: Target) => {
-    setHours(target.digest_hours.join(", "));
-    setHoursError(undefined);
-    setBatching(target);
-  };
-  const setBatched = ({ destination_id }: Target, digest: boolean) => {
-    const digest_hours = digest ? parseHours(hours) : null;
-    if (digest && digest_hours === null) {
-      setHoursError("screens.me.targets.digestHoursInvalid");
-      return;
-    }
-    setBatching(null);
-    action.run(UPDATE, digest_hours === null ? { digest } : { digest, digest_hours }, { ids: { destination_id } }, digest ? "screens.me.targets.digestShown" : "screens.me.targets.digestHidden");
-  };
-  const test = (target: Target) =>
-    action.run("notification_targets.test", undefined, { ids: { destination_id: target.destination_id } }, "screens.me.targets.tested", (item) => {
-      if (item["sent"] === false) action.setNote({ key: "screens.me.targets.testFailed", alert: true });
-      else if (item["sent"] === null) action.setNote({ key: "screens.me.targets.testUnknown", alert: false });
-    });
-  const remove = ({ destination_id, fingerprint }: Target) => {
-    action.run("notification_targets.delete", undefined, { ids: { destination_id } }, "screens.me.targets.removed", () => {
-      if (fingerprint === here) void currentSubscription().then((s) => s?.unsubscribe());
-    });
-  };
+  return { adding, setAdding, url, setUrl, details, setDetails, errors, close, addDevice, addSlack };
+}
 
+function AddDialogs({ of }: { of: ReturnType<typeof useAdding> }) {
+  const { t } = useI18n();
+  const riskId = useId();
+  const { adding, url, setUrl, details, setDetails, errors, close, addDevice, addSlack } = of;
   // 危険を読んでから選べるよう、説明を先に置く
   const detailsChoice = (
     <>
@@ -170,60 +121,7 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
   );
 
   return (
-    <section data-part="notification-targets">
-      <h2>{t("screens.me.targets.title")}</h2>
-      <p className="nd-note">{t("screens.me.targets.help")}</p>
-      <ActionNotes action={action} online={online} />
-      <p>
-        {publicKey === undefined || !canPush() ? null : (
-          <Button needsConnection={!online} disabled={action.busy || targets === null} onClick={() => setAdding("web_push")}>
-            {t("screens.me.targets.addDevice")}
-          </Button>
-        )}
-        <Button needsConnection={!online} disabled={action.busy || targets === null} onClick={() => setAdding("slack")}>
-          {t("screens.me.targets.addSlack")}
-        </Button>
-      </p>
-      {publicKey !== undefined && !canPush() ? <p className="nd-note">{t("screens.me.targets.noPush")}</p> : null}
-      <ReadList read={read} emptyKey="screens.me.targets.empty">
-        {(targets) => (
-          <>
-            <p className="nd-note" id={detailsNoteId} data-part="details-note">
-              {t("screens.me.targets.detailsNote")}
-            </p>
-            <p className="nd-note" id={removeNoteId} data-part="remove-note">
-              {t("screens.me.targets.removeNote")}
-            </p>
-            <ul className="nd-queue">
-              {targets.map((target) => (
-                <li key={target.destination_id} data-target={target.destination_id}>
-                  <span>
-                    {t(KIND_KEYS[target.kind])} <code>…{target.last4}</code>
-                  </span>
-                  {stopped(target) ? <StatusBadge tone="stopped" labelKey="screens.me.targets.stoppedHere" /> : null}
-                  {stopped(target) && target.state === "active" ? null : <StatusBadge tone={STATES[target.state].tone} labelKey={STATES[target.state].key} />}
-                  {target.fingerprint === here ? <span className="nd-note">{t("screens.me.targets.here")}</span> : null}
-                  {target.state === "active" ? null : <span className="nd-note">{t(target.kind === "slack" ? "screens.me.targets.fixSlack" : "screens.me.targets.fixPush")}</span>}
-                  <span className="nd-note">{t(target.show_details ? "screens.me.targets.withDetails" : "screens.me.targets.withoutDetails")}</span>
-                  <Button needsConnection={!online} disabled={action.busy} onClick={() => setShown(target, !target.show_details)} aria-describedby={detailsNoteId}>
-                    {t(target.show_details ? "screens.me.targets.hideDetails" : "screens.me.targets.showDetails")}
-                  </Button>
-                  <span className="nd-note">{digestText(t, target)}</span>
-                  <Button needsConnection={!online} disabled={action.busy} onClick={() => (target.digest ? setBatched(target, false) : openBatching(target))}>
-                    {t(target.digest ? "screens.me.targets.noDigest" : "screens.me.targets.digest")}
-                  </Button>
-                  <Button needsConnection={!online} disabled={action.busy || stopped(target)} onClick={() => test(target)}>
-                    {t("screens.me.targets.test")}
-                  </Button>
-                  <Button needsConnection={!online} disabled={action.busy} onClick={() => remove(target)} aria-describedby={removeNoteId}>
-                    {t("screens.me.targets.remove")}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </ReadList>
+    <>
       <FormDialog
         open={adding === "web_push"}
         title={t("screens.me.targets.addDevice")}
@@ -245,16 +143,183 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
         <TextField label={t("fields.notification_targets_create.webhook_url.label")} value={url} onChange={setUrl} errorKey={errors["webhook_url"]} />
         {detailsChoice}
       </FormDialog>
-      <FormDialog
-        open={batching !== null}
-        title={t("screens.me.targets.digestTitle")}
-        body={t("screens.me.targets.digestBody")}
-        confirmLabel={t("screens.me.targets.digest")}
-        onConfirm={() => batching !== null && setBatched(batching, true)}
-        onClose={() => setBatching(null)}
-      >
-        <TextField label={t("screens.me.targets.digestHours")} value={hours} onChange={setHours} errorKey={hoursError} />
-      </FormDialog>
+    </>
+  );
+}
+
+/** まとめて受け取るかの切り替えと、時刻を入れるダイアログの状態。batching は時刻を入れている通知先 */
+function useBatching(action: SettingsAction) {
+  const [batching, setBatching] = useState<Target | null>(null);
+  const [hours, setHours] = useState("");
+  const [hoursError, setHoursError] = useState<MessageKey | undefined>(undefined);
+  const openBatching = (target: Target) => {
+    setHours(target.digest_hours.join(", "));
+    setHoursError(undefined);
+    setBatching(target);
+  };
+  const setBatched = ({ destination_id }: Target, digest: boolean) => {
+    const digest_hours = digest ? parseHours(hours) : null;
+    if (digest && digest_hours === null) {
+      setHoursError("screens.me.targets.digestHoursInvalid");
+      return;
+    }
+    setBatching(null);
+    action.run(UPDATE, digest_hours === null ? { digest } : { digest, digest_hours }, { ids: { destination_id } }, digest ? "screens.me.targets.digestShown" : "screens.me.targets.digestHidden");
+  };
+  return { batching, hours, setHours, hoursError, openBatching, setBatched, close: () => setBatching(null) };
+}
+
+function BatchingDialog({ of }: { of: ReturnType<typeof useBatching> }) {
+  const { t } = useI18n();
+  const { batching, hours, setHours, hoursError, setBatched, close } = of;
+  return (
+    <FormDialog
+      open={batching !== null}
+      title={t("screens.me.targets.digestTitle")}
+      body={t("screens.me.targets.digestBody")}
+      confirmLabel={t("screens.me.targets.digest")}
+      onConfirm={() => batching !== null && setBatched(batching, true)}
+      onClose={close}
+    >
+      <TextField label={t("screens.me.targets.digestHours")} value={hours} onChange={setHours} errorKey={hoursError} />
+    </FormDialog>
+  );
+}
+
+type TargetRowProps = {
+  target: Target;
+  // この端末の購読か
+  isHere: boolean;
+  // この種類の通知を、この環境で止めているか
+  isStopped: boolean;
+  online: boolean;
+  busy: boolean;
+  // 切り替えと削除の説明の要素の ID
+  detailsNoteId: string;
+  removeNoteId: string;
+  onShown: (show: boolean) => void;
+  onDigest: () => void;
+  onTest: () => void;
+  onRemove: () => void;
+};
+
+function TargetRow({ target, isHere, isStopped, online, busy, detailsNoteId, removeNoteId, onShown, onDigest, onTest, onRemove }: TargetRowProps) {
+  const { t } = useI18n();
+  return (
+    <li data-target={target.destination_id}>
+      <span>
+        {t(KIND_KEYS[target.kind])} <code>…{target.last4}</code>
+      </span>
+      {isStopped ? <StatusBadge tone="stopped" labelKey="screens.me.targets.stoppedHere" /> : null}
+      {isStopped && target.state === "active" ? null : <StatusBadge tone={STATES[target.state].tone} labelKey={STATES[target.state].key} />}
+      {isHere ? <span className="nd-note">{t("screens.me.targets.here")}</span> : null}
+      {target.state === "active" ? null : <span className="nd-note">{t(target.kind === "slack" ? "screens.me.targets.fixSlack" : "screens.me.targets.fixPush")}</span>}
+      <span className="nd-note">{t(target.show_details ? "screens.me.targets.withDetails" : "screens.me.targets.withoutDetails")}</span>
+      <Button needsConnection={!online} disabled={busy} onClick={() => onShown(!target.show_details)} aria-describedby={detailsNoteId}>
+        {t(target.show_details ? "screens.me.targets.hideDetails" : "screens.me.targets.showDetails")}
+      </Button>
+      <span className="nd-note">{digestText(t, target)}</span>
+      <Button needsConnection={!online} disabled={busy} onClick={onDigest}>
+        {t(target.digest ? "screens.me.targets.noDigest" : "screens.me.targets.digest")}
+      </Button>
+      <Button needsConnection={!online} disabled={busy || isStopped} onClick={onTest}>
+        {t("screens.me.targets.test")}
+      </Button>
+      <Button needsConnection={!online} disabled={busy} onClick={onRemove} aria-describedby={removeNoteId}>
+        {t("screens.me.targets.remove")}
+      </Button>
+    </li>
+  );
+}
+
+export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
+  const { t } = useI18n();
+  const spec = useMemo(
+    (): ReadSpec<"R14", Target[]> => ({
+      reads: [{ op: "notification_targets.list", item: {}, pages: "all" }],
+      offline: "unreadable",
+      returnTo: "/me",
+      select: (parts) => rowsOf<Target>(parts["notification_targets.list"]),
+    }),
+    [],
+  );
+  const read = useScreenRead(spec, client, io);
+  const action = useSettingsAction(client, io, { returnTo: "/me", failed: "screens.me.failed", reload: read.reload });
+  const online = io.online();
+  // この種類の通知を、この環境で止めているか。まだ読めていない間は、止めていると言わない
+  const flags = use(FeatureFlagsContext);
+  const detailsNoteId = useId();
+  const removeNoteId = useId();
+  const [here, setHere] = useState<string | null>(null);
+  const adding = useAdding(action, publicKey);
+  const batching = useBatching(action);
+  const targets = read.kind === "rows" || read.kind === "empty" ? read.value : null;
+  const count = targets === null ? null : targets.length;
+  useEffect(() => onCount?.(count), [count, onCount]);
+  useEffect(() => untilCleanup(fingerprintHere(), setHere), [targets]);
+
+  const setShown = ({ destination_id }: Target, show_details: boolean) => {
+    action.run(UPDATE, { show_details }, { ids: { destination_id } }, show_details ? "screens.me.targets.detailsShown" : "screens.me.targets.detailsHidden");
+  };
+  const test = (target: Target) =>
+    action.run("notification_targets.test", undefined, { ids: { destination_id: target.destination_id } }, "screens.me.targets.tested", (item) => {
+      if (item["sent"] === false) action.setNote({ key: "screens.me.targets.testFailed", alert: true });
+      else if (item["sent"] === null) action.setNote({ key: "screens.me.targets.testUnknown", alert: false });
+    });
+  const remove = ({ destination_id, fingerprint }: Target) => {
+    action.run("notification_targets.delete", undefined, { ids: { destination_id } }, "screens.me.targets.removed", () => {
+      if (fingerprint === here) void currentSubscription().then((s) => s?.unsubscribe());
+    });
+  };
+
+  return (
+    <section data-part="notification-targets">
+      <h2>{t("screens.me.targets.title")}</h2>
+      <p className="nd-note">{t("screens.me.targets.help")}</p>
+      <ActionNotes action={action} online={online} />
+      <p>
+        {publicKey === undefined || !canPush() ? null : (
+          <Button needsConnection={!online} disabled={action.busy || targets === null} onClick={() => adding.setAdding("web_push")}>
+            {t("screens.me.targets.addDevice")}
+          </Button>
+        )}
+        <Button needsConnection={!online} disabled={action.busy || targets === null} onClick={() => adding.setAdding("slack")}>
+          {t("screens.me.targets.addSlack")}
+        </Button>
+      </p>
+      {publicKey !== undefined && !canPush() ? <p className="nd-note">{t("screens.me.targets.noPush")}</p> : null}
+      <ReadList read={read} emptyKey="screens.me.targets.empty">
+        {(targets) => (
+          <>
+            <p className="nd-note" id={detailsNoteId} data-part="details-note">
+              {t("screens.me.targets.detailsNote")}
+            </p>
+            <p className="nd-note" id={removeNoteId} data-part="remove-note">
+              {t("screens.me.targets.removeNote")}
+            </p>
+            <ul className="nd-queue">
+              {targets.map((target) => (
+                <TargetRow
+                  key={target.destination_id}
+                  target={target}
+                  isHere={target.fingerprint === here}
+                  isStopped={flags.get(NOTICE_FLAGS[target.kind]) === false}
+                  online={online}
+                  busy={action.busy}
+                  detailsNoteId={detailsNoteId}
+                  removeNoteId={removeNoteId}
+                  onShown={(show) => setShown(target, show)}
+                  onDigest={() => (target.digest ? batching.setBatched(target, false) : batching.openBatching(target))}
+                  onTest={() => test(target)}
+                  onRemove={() => remove(target)}
+                />
+              ))}
+            </ul>
+          </>
+        )}
+      </ReadList>
+      <AddDialogs of={adding} />
+      <BatchingDialog of={batching} />
       <AskDialog action={action} />
     </section>
   );

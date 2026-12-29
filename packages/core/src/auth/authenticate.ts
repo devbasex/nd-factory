@@ -140,6 +140,12 @@ export function selfOf(principal: Principal): SelfPrincipal {
 }
 export const selfIdOf = (principal: Principal): Id<"usr"> => selfOf(principal).userId;
 
+// 操作した人。委任なら委任した人、ミッションの証明ならその本人
+export function personIdOf(principal: Principal): Id<"usr"> {
+  if (!isSelf(principal) && principal.kind !== "delegation") throw new Error("本人か委任の主体だけが呼べる操作");
+  return principal.userId;
+}
+
 // sessionRevokedAt は、operation が sessions.delete で要求のセッションの取り消しの行があったときだけその revoked_at、ほかは null。
 // session_ended は、署名・claim・期限を通した人の token のセッションが既に断たれているときだけ（取り消しの行がある（sessions.delete を除く）・
 // 対応の行が無い（sessions.create を除く）・auth_time が対応の行の bound_auth_time より前。docs/nd-factory/detail/contracts.md の「エラーの形」の 401 の本文）

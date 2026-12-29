@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { CONNECTOR_RETURN_PATH } from "@nd-factory/contracts/connectors";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
 import { parseScreensTable, readScreensDoc, renderRouteOperations } from "../scripts/build-route-operations.ts";
@@ -28,10 +29,11 @@ describe("ミッションの証明を断った答えの URL（操作の表の mi
 });
 
 describe("matchReturn", () => {
-  it("4 つの戻り先を見分ける", () => {
+  it("5 つの戻り先を見分ける", () => {
     expect(matchReturn(url("/?code=a&state=b"))).toBe("return:signin");
     expect(matchReturn(url("/me/logins/return?code=a&state=b"))).toBe("return:link");
     expect(matchReturn(url("/github/return?code=a&state=b"))).toBe("return:github");
+    expect(matchReturn(url(`${CONNECTOR_RETURN_PATH}?code=a&state=b`))).toBe("return:connector");
     expect(matchReturn(url("/signed-out"))).toBe("return:signout");
   });
   it("code か state の片方だけの / は戻り先でない", () => {

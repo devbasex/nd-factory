@@ -1,10 +1,14 @@
 import { TABLE_PURPOSES } from "@nd-factory/contracts/tables";
 import { beforeAll, describe, expect, it } from "vitest";
-import { CONNECTOR_FN_GRANTS } from "../../packages/contracts/test/fixtures/machine-tables.ts";
+import { API_FN_CONNECTOR_GRANTS, CONNECTOR_FN_GRANTS } from "../../packages/contracts/test/fixtures/machine-tables.ts";
 import { build, type Built, functionNamed, soleResource, statementsFor, tableNamed, variablesOf } from "./app-stack/support.ts";
 import { BASE_SETTINGS, resources } from "./support.ts";
 
 // コネクタの保管（docs/nd-factory/connectors.md の「保管と更新」）の鍵とテーブル
+
+// 方針の文のうち、その論理 ID の資源を指すもの
+const statementsOn = (policy: { readonly Properties?: Record<string, unknown> }, id: string) =>
+  (policy.Properties!["PolicyDocument"] as { Statement: { Action: string | string[]; Resource: unknown }[] }).Statement.filter((s) => JSON.stringify(s.Resource).includes(`"${id}"`));
 
 describe("コネクタの保管", () => {
   let built: Built;
@@ -32,9 +36,20 @@ describe("コネクタの保管", () => {
     ]);
   });
 
-  it("復号とデータキーの作成を、中継の関数だけに、用途がコネクタの文脈で許す", () => {
+  it("復号は中継の関数だけに、データキーの作成は中継の関数と api-fn だけに、用途がコネクタの文脈で許す", () => {
     const [id] = keyOf("ConnectorsKey");
-    expect(policiesUsing(id)).toHaveLength(1);
+    const Condition = { StringEquals: { "kms:EncryptionContext:purpose": "connector" } };
+    // 鍵を指す文を、どのロールの方針からも集める。ほかの関数に復号を足すと、ここで増える
+    const statements = policiesUsing(id).flatMap((policy) => statementsOn(policy, id).map((s) => ({ role: (policy.Properties!["Roles"] as { Ref: string }[])[0]!.Ref, ...s })));
+    const roleOf = (name: string) => (functionNamed(built.template, name).props["Role"] as { "Fn::GetAtt": string[] })["Fn::GetAtt"][0];
+    const Resource = { "Fn::GetAtt": [id, "Arn"] };
+    expect(statements).toHaveLength(2);
+    expect(statements).toEqual(
+      expect.arrayContaining([
+        { role: roleOf("acme-test-connector-fn"), Effect: "Allow", Action: ["kms:Decrypt", "kms:GenerateDataKey"], Resource, Condition },
+        { role: roleOf("acme-test-api-fn"), Effect: "Allow", Action: "kms:GenerateDataKey", Resource, Condition },
+      ]),
+    );
     const relay = functionNamed(built.template, "acme-test-connector-fn");
     const uses = statementsFor(built.template, relay, "kms:Decrypt").filter((s) => JSON.stringify(s["Resource"]).includes(`"${id}"`));
     expect(uses).toEqual([
@@ -50,15 +65,14 @@ describe("コネクタの保管", () => {
     expect(broad).toEqual([]);
   });
 
-  it("テーブルに触れるのは、証明の行を足すだけのマシンの API の関数と、接続の行を引くだけの api-fn と、中継の関数と、行の版の移行・数え上げだけである", () => {
+  it("テーブルに触れるのは、証明の行を足すだけのマシンの API の関数と、接続の行を読み書きする api-fn と、中継の関数と、行の版の移行・数え上げだけである", () => {
     const { id } = tableNamed(built.template, "acme-test-db-connectors");
     const actionsOf = (name: string) =>
       ["Scan", "GetItem", "BatchGetItem", "Query", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].filter((action) =>
         statementsFor(built.template, functionNamed(built.template, name), `dynamodb:${action}`).some((s) => JSON.stringify(s["Resource"]).includes(`"${id}"`)),
       );
     expect(actionsOf("acme-test-machine-api")).toEqual(["PutItem"]);
-    // アカウントグループを消す前に、接続が残っていないかを引く（#3253）
-    expect(actionsOf("acme-test-api-fn")).toEqual(["Query"]);
+    expect(actionsOf("acme-test-api-fn").toSorted()).toEqual([...API_FN_CONNECTOR_GRANTS].toSorted());
     expect(actionsOf("acme-test-row-migrate")).toEqual(["Scan", "GetItem", "PutItem"]);
     expect(actionsOf("acme-test-row-census")).toEqual(["Scan"]);
     expect(actionsOf("acme-test-connector-fn")).toEqual(["Scan", "GetItem", "Query", "PutItem", "DeleteItem"]);
@@ -89,6 +103,17 @@ describe("コネクタの中継の関数", () => {
   it("マシンの API の関数に、この関数の URL を渡す", () => {
     const [[urlId] = []] = Object.entries(resources(built.template)).filter(([, r]) => r.Type === "AWS::Lambda::Url");
     expect(variablesOf(functionNamed(built.template, "acme-test-machine-api"))["CONNECTOR_RELAY_URL"]).toEqual({ "Fn::GetAtt": [urlId, "FunctionUrl"] });
+  });
+
+  it("切断のために、api-fn だけがこの関数を呼べる。関数の名前と、暗号化する鍵を渡す", () => {
+    const user = functionNamed(built.template, "acme-test-api-fn");
+    const [role] = (user.props["Role"] as { "Fn::GetAtt": string[] })["Fn::GetAtt"];
+    const named = ofRelay("AWS::Lambda::Permission", "FunctionName").filter((p) => p["Principal"] !== "*");
+    expect(named).toMatchObject([{ Action: "lambda:InvokeFunction", Principal: { "Fn::GetAtt": [role, "Arn"] } }]);
+    // ロールの方針で呼べるのは、定期の削除のスケジュールだけ
+    const byRole = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::IAM::Policy" && statementsOn(r, relay().id).some((s) => JSON.stringify(s.Action).includes("lambda:InvokeFunction")));
+    expect(byRole.map((r) => (r.Properties!["Roles"] as { Ref: string }[])[0]!.Ref)).toEqual([expect.stringContaining("Schedule")]);
+    expect(variablesOf(user)).toMatchObject({ CONNECTOR_FUNCTION_NAME: { Ref: relay().id }, CONNECTORS_KEY_ID: { Ref: expect.stringMatching(/^ConnectorsKey/) } });
   });
 
   it("関数の URL からの呼び出しだけを、だれにでも許す", () => {

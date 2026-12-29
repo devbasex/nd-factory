@@ -103,7 +103,6 @@
       },
       "refused": {
         "catalog_unavailable": "Anthropic's official list can't be read right now. Try again later (up to an hour)",
-        "connector_not_ready": "Connecting to services isn't available yet",
         "feature_disabled": "Plugins are not available right now",
         "name_taken": "You already added one with this name. To replace it, delete the old one under Plugins first",
         "not_found": "The repository was not found or can't be read. Check the name and, if it is private, that the GitHub App allows it or a project has it registered",

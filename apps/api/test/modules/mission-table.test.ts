@@ -257,6 +257,7 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["users.delete", { version: 1 }],
   ["teams.delete", { team_id: TEAM, version: 1 }],
   ["team_child_modes.update", { team_id: TEAM, version: 1, child_mode: true, promise_version: 1 }],
+  ["children.create", { team_id: TEAM, nickname: "そら", birth_year: 2015, birth_month: 6, is_guardian: true, consent_version: 1 }],
   ["machines.delete", { machine_id: MCH2, removal_kind: "no_longer_used" }],
   ["account_groups.create", { name: "取引先 B" }],
   ["account_groups.update", { account_group: "default", name: "取引先 A" }],
@@ -432,6 +433,8 @@ describe("開発者モードの接続の印を付けて、本人のログイン�
     return { target, mark: target.connection_id, row };
   };
   const lastAudit = (w: Sessions, operation?: string) => w.table.rows("audit").findLast((row) => operation === undefined || row["operation"] === operation)!;
+  // 読むだけの要求は記録に残らないので、印の無い要求は書く操作で送る
+  const unmarked = (w: Sessions, who = ME) => signedIn(w, who)("teams.create", { name: "acme-new" });
   const OTHER_SIGN_IN = { ...ME, sessionId: "session-2" } as typeof ME;
 
   it.each(KINDS)("%s の承認に答えられ、記録と承認の履歴に、接続の AI の操作の印が残る", async (_what, step, gate) => {
@@ -494,17 +497,17 @@ describe("開発者モードの接続の印を付けて、本人のログイン�
     expect(await signedIn(w, ME, mark)("approvals.answer", answer)).toMatchObject({ status: 403, reason: "human_only" });
     expect(await list()).toHaveLength(1);
     expect(lastAudit(w, "approvals.answer")).not.toHaveProperty("developer_mode");
-    await signedIn(w, ME)("approvals.list", {});
-    expect(lastAudit(w)).not.toHaveProperty("developer_mode");
+    await unmarked(w);
+    expect(lastAudit(w, "teams.create")).not.toHaveProperty("developer_mode");
   });
 
   it("印の無い要求は、同じサインインからで、接続が開いている間だけ「接続中」の印が残り、読み出しがそれを返す", async () => {
     const { w, answer } = await waiting("release", "release");
-    await signedIn(w, ME)("approvals.list", {});
-    expect(lastAudit(w)).not.toHaveProperty("developer_mode");
+    await unmarked(w);
+    expect(lastAudit(w, "teams.create")).not.toHaveProperty("developer_mode");
     const { target } = await developed(w);
-    await signedIn(w, OTHER_SIGN_IN)("approvals.list", {});
-    expect(lastAudit(w)).not.toHaveProperty("developer_mode");
+    await unmarked(w, OTHER_SIGN_IN);
+    expect(lastAudit(w, "teams.create")).not.toHaveProperty("developer_mode");
 
     expect(await signedIn(w, ME)("approvals.answer", answer)).toMatchObject({ status: 200 });
     expect(lastAudit(w)).toMatchObject({ actor: { kind: "human", user_id: OWNER }, developer_mode: { kind: "connected" } });
@@ -517,8 +520,37 @@ describe("開発者モードの接続の印を付けて、本人のログイン�
     }
 
     await w.read(ME, "browser_connections.close", { ...target, reason: "page" });
-    await signedIn(w, ME)("approvals.list", {});
-    expect(lastAudit(w)).not.toHaveProperty("developer_mode");
+    await unmarked(w);
+    expect(lastAudit(w, "teams.create")).not.toHaveProperty("developer_mode");
+  });
+
+  it("つないだタブと接続中の本人の要求は、読み取りも手元の Chrome の状態の報告も 1 件ずつ記録に残り、接続の無い本人の要求は残らない", async () => {
+    const w = await sessions();
+    const report = { local_browser_id: (await choiceOf(w)).local_browser_id, state: "ready" };
+    const added = async (who: typeof ME, mark?: string) => {
+      const before = w.table.rows("audit").length;
+      for (const [operation, item] of [["approvals.list", {}], ["approvals.list", {}], ["local_browsers.report", report], ["local_browsers.report", report]] as const) {
+        expect(await signedIn(w, who, mark)(operation, item)).toMatchObject({ status: 200 });
+      }
+      return w.table.rows("audit").slice(before).filter((row) => row["item_index"] === undefined).map((row) => [row["operation"], (row["actor"] as Record<string, unknown>)["kind"]]);
+    };
+    const each = (kind: string) => ["approvals.list", "approvals.list", "local_browsers.report", "local_browsers.report"].map((operation) => [operation, kind]);
+    expect(await added(ME)).toEqual([]);
+    const { mark } = await developed(w);
+    expect(await added(ME, mark)).toEqual(each("mission"));
+    expect(await added(ME)).toEqual(each("human"));
+    expect(await added(OTHER_SIGN_IN)).toEqual([]);
+  });
+
+  it("開発者モードでないつないだタブの読み取りと状態の報告も、1 件ずつ記録に残る", async () => {
+    const w = await sessions();
+    const mark = String(((await connected(w)) as Record<string, unknown>)["connection_id"]);
+    const { local_browser_id } = await choiceOf(w);
+    const before = w.table.rows("audit").length;
+    for (let i = 0; i < 2; i += 1) await signedIn(w, ME, mark)("approvals.list", {});
+    expect(await signedIn(w, ME, mark)("local_browsers.report", { local_browser_id, state: "ready" })).toMatchObject({ status: 200 });
+    const rows = w.table.rows("audit").slice(before).filter((row) => (row["actor"] as Record<string, unknown>)["kind"] === "mission" && row["item_index"] === undefined);
+    expect(rows.map((row) => row["operation"])).toEqual(["approvals.list", "approvals.list", "local_browsers.report"]);
   });
 
   it("会話へ送る文にはセッションの AI からの文の印が付き、問いへの答えは本人の答えとして渡る", async () => {

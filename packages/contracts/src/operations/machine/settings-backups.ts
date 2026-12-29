@@ -2,14 +2,14 @@ import { z } from "zod";
 import { sha256Hex } from "../../rows/common.ts";
 import { SETTINGS_BACKUP_PATHS } from "../../settings-backup.ts";
 import { commitSha, githubRepo } from "../../values.ts";
-import { ownedBy } from "../marks.ts";
+import { ownedBy, PERIODIC } from "../marks.ts";
 import { requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#2119");
 
 export const SETTINGS_BACKUPS_OPERATIONS = [
   // 設定の控えの中身を受け取り、書いた結果を返す。中身と要約値は記録に残さない
-  self("machine", "machine.settings_backups.get", "write"),
+  self("machine", "machine.settings_backups.get", "write", PERIODIC),
   self("machine", "machine.settings_backups.update", "write"),
 ] as const;
 

@@ -1,14 +1,14 @@
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { CONSULTATION_DIFF_BYTES_MAX, consultationDiff, diffBytes } from "../../rows/local.ts";
-import { ownedBy } from "../marks.ts";
+import { ownedBy, PERIODIC } from "../marks.ts";
 import { requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#819");
 
 export const CONSULTATION_DIFFS_OPERATIONS = [
   // 相談の push していない差分。本文とパスは記録に残さない
-  self("machine", "machine.consultation_diffs.create", "write", { auditKeys: ["machine_id", "session_id"] }),
+  self("machine", "machine.consultation_diffs.create", "write", { ...PERIODIC, auditKeys: ["machine_id", "session_id"] }),
 ] as const;
 
 // ---- 相談の、push していない差分（#819。work-repository.md の「書く前の差分」） ----

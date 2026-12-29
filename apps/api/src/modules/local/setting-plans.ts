@@ -227,59 +227,76 @@ async function secretMoveCall(db: Db, userId: Id<"usr">, { secret_id, account_gr
   return secret === null ? null : { operation: "secrets.update", item: { holder: "user", secret_id, account_group, version: secret.row.version }, before: secretValuesOf(secret.row), names: NO_NAMES };
 }
 
+/** チームの作成。solo は、1 人だけのチーム（人を招けない）の印 */
+const teamCreateCall = (clock: Clock, { kind, name }: ChangeOf<"team_create" | "solo_team_create">): Call => ({
+  operation: "teams.create",
+  item: { name, ...(kind === "solo_team_create" ? { solo: true } : {}), idempotency_key: newIdempotencyKey(clock) },
+  before: {},
+  names: NO_NAMES,
+});
+
+/** チームの名前の変更 */
+async function teamRenameCall(db: Db, { team_id, name }: ChangeOf<"team_rename">): Promise<Call | null> {
+  const team = await readTeam(db, team_id as Id<"team">);
+  return team === null ? null : { operation: "teams.update", item: { team_id, name, version: team.row.version }, before: { name: team.row.name }, names: { ...NO_NAMES, team: team.row.name } };
+}
+
+/** プロジェクトの作成。チームは本人が確定で選ぶ */
+async function projectCreateCall(db: Db, clock: Clock, { kind: _, ...fields }: ChangeOf<"project_create">): Promise<Call | null> {
+  if (fields.team_id === undefined) return null;
+  const team = await readTeam(db, fields.team_id as Id<"team">);
+  return team === null ? null : { operation: "projects.create", item: { ...fields, idempotency_key: newIdempotencyKey(clock) }, before: {}, names: { ...NO_NAMES, team: team.row.name } };
+}
+
+/** プロジェクトの名前の変更 */
+async function projectRenameCall(db: Db, { project_id, name }: ChangeOf<"project_rename">): Promise<Call | null> {
+  const project = await loadProject(db, project_id);
+  return project === null ? null : { operation: "projects.update", item: { project_id, name, version: project.row.version }, before: { name: project.row.name }, names: { ...NO_NAMES, project: project.row.name } };
+}
+
+/** PC から転送。AI が書いた理由の文（note）は、操作へ渡さない */
+const secretTransferCall = (clock: Clock, { kind: _, entries, ...target }: ChangeOf<"secret_transfer">): Call => ({
+  operation: "secret_transfers.create",
+  item: { ...target, entries: entries.map(({ note: _note, ...entry }) => entry), idempotency_key: newIdempotencyKey(clock) },
+  before: {},
+  names: NO_NAMES,
+});
+
+type CallSource = { readonly db: Db; readonly clock: Clock; readonly userId: Id<"usr"> };
+type CallReader<Kind extends CalledChange["kind"]> = (from: CallSource, change: ChangeOf<Kind>) => Call | null | Promise<Call | null>;
+
+/** 変更の種類から、呼ぶ操作の読み手。種類を足して書き忘れると、型の検査で落ちる */
+const CALL_READERS: { readonly [Kind in CalledChange["kind"]]: CallReader<Kind> } = {
+  team_create: ({ clock }, change) => teamCreateCall(clock, change),
+  solo_team_create: ({ clock }, change) => teamCreateCall(clock, change),
+  team_rename: ({ db }, change) => teamRenameCall(db, change),
+  team_delete: ({ db, clock, userId }, change) => deleteCall(db, clock, userId, change),
+  account: ({ db, userId }, change) => accountCall(db, userId, change),
+  account_delete: ({ db, clock, userId }, change) => deleteCall(db, clock, userId, change),
+  ndf_user_setting: ({ db, clock, userId }, change) => ndfUserCall(db, clock, userId, change),
+  notification_target: ({ db, userId }, change) => notificationCall(db, userId, change),
+  project_create: ({ db, clock }, change) => projectCreateCall(db, clock, change),
+  project_rename: ({ db }, change) => projectRenameCall(db, change),
+  project_transfer: ({ db, clock }, change) => projectCall(db, clock, change),
+  project_archive: ({ db, clock }, change) => projectCall(db, clock, change),
+  project_transfer_accept: ({ db }, change) => transferAcceptCall(db, change),
+  repository_add: ({ db, clock }, change) => projectRepositoryCall(db, clock, change),
+  shared_document_place: ({ db, clock }, change) => projectRepositoryCall(db, clock, change),
+  invitation_create: ({ db, clock }, change) => teamCall(db, clock, change),
+  work_repository_create: ({ db, clock }, change) => teamCall(db, clock, change),
+  work_repository_update: ({ db }, change) => workRepositoryCall(db, change),
+  work_repository_delete: ({ db }, change) => workRepositoryCall(db, change),
+  machine_delete: ({ db, clock, userId }, change) => deleteCall(db, clock, userId, change),
+  session_delete: ({ db, clock, userId }, change) => deleteCall(db, clock, userId, change),
+  secret_move: ({ db, userId }, change) => secretMoveCall(db, userId, change),
+  secret_transfer: ({ clock }, change) => secretTransferCall(clock, change),
+};
+
 /** 確定のときに呼ぶ操作と、今の値。対象が無ければ null（見えない対象は、操作の認可が同じ理由で断る） */
-async function callOf(db: Db, clock: Clock, userId: Id<"usr">, change: CalledChange): Promise<Call | null> {
-  switch (change.kind) {
-    case "team_create":
-      return { operation: "teams.create", item: { name: change.name, idempotency_key: newIdempotencyKey(clock) }, before: {}, names: NO_NAMES };
-    case "solo_team_create":
-      return { operation: "teams.create", item: { name: change.name, solo: true, idempotency_key: newIdempotencyKey(clock) }, before: {}, names: NO_NAMES };
-    case "ndf_user_setting":
-      return await ndfUserCall(db, clock, userId, change);
-    case "notification_target":
-      return await notificationCall(db, userId, change);
-    case "repository_add":
-    case "shared_document_place":
-      return await projectRepositoryCall(db, clock, change);
-    case "team_rename": {
-      const team = await readTeam(db, change.team_id as Id<"team">);
-      return team === null ? null : { operation: "teams.update", item: { team_id: change.team_id, name: change.name, version: team.row.version }, before: { name: team.row.name }, names: { ...NO_NAMES, team: team.row.name } };
-    }
-    case "project_create": {
-      if (change.team_id === undefined) return null;
-      const team = await readTeam(db, change.team_id as Id<"team">);
-      const { kind: _, ...fields } = change;
-      return team === null ? null : { operation: "projects.create", item: { ...fields, idempotency_key: newIdempotencyKey(clock) }, before: {}, names: { ...NO_NAMES, team: team.row.name } };
-    }
-    case "project_rename": {
-      const project = await loadProject(db, change.project_id);
-      return project === null ? null : { operation: "projects.update", item: { project_id: change.project_id, name: change.name, version: project.row.version }, before: { name: project.row.name }, names: { ...NO_NAMES, project: project.row.name } };
-    }
-    case "account":
-      return await accountCall(db, userId, change);
-    case "project_transfer":
-    case "project_archive":
-      return await projectCall(db, clock, change);
-    case "project_transfer_accept":
-      return await transferAcceptCall(db, change);
-    case "invitation_create":
-    case "work_repository_create":
-      return await teamCall(db, clock, change);
-    case "work_repository_update":
-    case "work_repository_delete":
-      return await workRepositoryCall(db, change);
-    case "account_delete":
-    case "team_delete":
-    case "machine_delete":
-    case "session_delete":
-      return await deleteCall(db, clock, userId, change);
-    case "secret_move":
-      return await secretMoveCall(db, userId, change);
-    case "secret_transfer": {
-      const { kind: _, entries, ...target } = change;
-      return { operation: "secret_transfers.create", item: { ...target, entries: entries.map(({ note: _note, ...entry }) => entry), idempotency_key: newIdempotencyKey(clock) }, before: {}, names: NO_NAMES };
-    }
-  }
+async function callOf(from: CallSource, change: CalledChange): Promise<Call | null> {
+  // 表は種類ごとに型を照らしてある。引いた読み手と変更の種類が同じことは、型では表せない
+  const read = CALL_READERS[change.kind] as CallReader<CalledChange["kind"]>;
+  return await read(from, change);
 }
 
 type Prepared = { readonly ok: true; readonly call: Call; readonly output: HandlerOutput } | { readonly ok: false; readonly output: HandlerOutput };
@@ -291,7 +308,7 @@ type Prepared = { readonly ok: true; readonly call: Call; readonly output: Handl
  */
 export async function prepare(operate: Operate, ctx: HandlerContext, userId: Id<"usr">, change: CalledChange, expected?: Values): Promise<Prepared> {
   if (change.kind === "account" && Object.keys(change).length === 1) return { ok: false, output: failedWith("item_invalid") };
-  const call = await callOf(ctx.db, ctx.clock, userId, change);
+  const call = await callOf({ db: ctx.db, clock: ctx.clock, userId }, change);
   if (call === null) return { ok: false, output: failedWith("not_found") };
   const isChanged = expected !== undefined && !isDeepStrictEqual(call.before, expected);
   const output = await operate(isChanged ? planningContextOf(ctx.db, ctx.clock, userId) : ctx, call.operation, call.item);

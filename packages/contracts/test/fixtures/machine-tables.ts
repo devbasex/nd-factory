@@ -49,3 +49,6 @@ export const SECRET_INTAKE_GRANTS: TableGrants = {
   // 確定した本人が、アカウントグループを分けているか（#3253）
   users: ["GetItem"],
 };
+
+// api-fn が表 connectors に触ってよい操作。接続の操作（#3319）と、アカウントグループを消す前の確かめに使う
+export const API_FN_CONNECTOR_GRANTS = ["GetItem", "Query", "PutItem", "DeleteItem"] as const satisfies TableGrants["connectors"];

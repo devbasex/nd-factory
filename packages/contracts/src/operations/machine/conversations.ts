@@ -3,13 +3,13 @@ import { LOCAL_STATUS_MAX_BYTES, type LocalSessionStatus, parseLocalSessionStatu
 import { sha256Hex } from "../../rows/common.ts";
 import { agentId, BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS, containerId, fileId, gapReason, localRole, wrapperId } from "../../rows/local.ts";
 import { utcDateTime } from "../../values.ts";
-import { ownedBy } from "../marks.ts";
+import { ownedBy, PERIODIC } from "../marks.ts";
 import { requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#399");
 
 export const CONVERSATIONS_OPERATIONS = [
-  self("machine", "machine.local_messages.create", "write"),
+  self("machine", "machine.local_messages.create", "write", PERIODIC),
 ] as const;
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数

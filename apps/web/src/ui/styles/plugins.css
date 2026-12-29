@@ -5,8 +5,14 @@
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
-.nd-plugins :is(p, h2) {
+.nd-plugins :is(p, h2, h3) {
   margin: 0;
+}
+.nd-plugins h3 {
+  margin-block-start: var(--space-2);
+  color: var(--color-muted);
+  font-size: var(--font-size-note);
+  font-weight: 400;
 }
 .nd-plugins h2 {
   font-size: var(--font-size-note);

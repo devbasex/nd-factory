@@ -53,6 +53,11 @@ export function newMigrateId(): string {
   return v4();
 }
 
+// 相手の許可のページへ渡し、戻りで照らす値（OAuth の state）。推し量れないよう、作った時刻の入らない UUIDv4 にする
+export function newOauthState(): string {
+  return v4();
+}
+
 // PKCE の code_verifier（RFC 7636）。32 バイトの乱数を base64url（43 字）にする。乱数は ID と同じく uuid の v4 だけから取る
 export function newCodeVerifier(): string {
   const bytes = [...parse(v4()), ...parse(v4())];

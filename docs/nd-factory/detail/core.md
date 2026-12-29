@@ -2,7 +2,6 @@
 covers:
   - "packages/core/package.json"
   - "packages/core/tsconfig.json"
-  - "packages/core/src/audit.ts"
   - "packages/core/src/clock.ts"
   - "packages/core/src/conditional-write.ts"
   - "packages/core/src/db.ts"
@@ -33,13 +32,13 @@ covers:
 | 状態の変化のログ | `state-changes.ts` | セッションの状態の変化を、書き込みが確定した後に 1 行で出す（[足すログ](../server-diagnosis.md#足すログ)） |
 | テーブルの読み書き | `db.ts`・`conditional-write.ts` | DynamoDB の読み出しと、条件つきの書き込みとトランザクション |
 | 冪等 | `idempotency.ts` | 同じ要求の 2 回目に、前の結果を返す |
-| 操作の記録 | `audit.ts` | 記録の行を作る。本文や設定の値を載せず、ID を載せる。値を載せる例外は、操作ごとに決める（[操作の記録](api.md#操作の記録)） |
+| 操作の記録 | `audit.ts` | 記録の行を作る。本文や設定の値を載せず、ID を載せる。値を載せる例外は、操作ごとに決める（[操作の記録](api.md#操作の記録)）。[書くかの判定](audit-records.md) も持つ |
 | 外への通信 | `outbound.ts`・`retry.ts` | 時間の制限とやり直しの決まり。`https:` のほかへは送らず、転送に従わない |
 | 使える量 | `usage-limit.ts` | 料金プランと使える量の判定 |
 | 要件のファイル | `requirements-file.ts` | オンボーディングの途中の状態 [`requirements.md`](../onboarding.md#途中の状態を残す) の読み書き |
 | 要件の 4 つの見出し | `requirements-body.ts` | `requirements.md` の本文と、[要件の案のカード](../onboarding.md#要件の案を見せて決める) が会話へ送る文の、同じ形の読み書き。フロントも使うので、YAML の部品を入れない |
 | オンボーディングの答え | `onboarding-answers.ts` | 聞き取りと掘り下げの答えを `requirements.md` の中身へ足す規則（[NDF との分担](../onboarding.md#ndf-との分担)） |
-| 漢字の表と読み | `kanji/` | [キッズモード](../kids-mode.md#漢字の表) の段ごとの漢字の表（`tables.ts`）、生まれた年と月からの学年と段（`school-grade.ts`）、`{漢字\|かんじ}` の形の読み取りと [検査](../kids-mode.md#フロントの文)（`readings.ts`）。フロントと nd ランタイムが同じ表を読めるように、Node.js の組み込みを使わない |
+| 漢字の表と読み | `kanji/` | [キッズモード](../kids-mode.md#漢字の表) の段ごとの漢字の表（`tables.ts`）、生まれた年と月からの学年と段、その学年で選べる段の範囲（`school-grade.ts`）、`{漢字\|かんじ}` の形の読み取りと [検査](../kids-mode.md#フロントの文)（`readings.ts`）。フロントと nd ランタイムが同じ表を読めるように、Node.js の組み込みを使わない |
 | 認証コードの暗号化 | `sealed-code.ts` | NDF の認証の認証コードや、セッションへ渡す値を、マシンだけが開ける暗号文にする（[包みの用途](machine-security.md#モジュールの構成)） |
 | セッションのエディター | `editor-relay.ts`・`editor-tickets.ts`・`editor-files.ts`・`terminal-relay.ts` | エディターの中継の運び方と、載せる操作の形。決まりは [セッションのエディター](session-editor.md)・[エディターのファイルの操作](session-editor-files.md)・[ターミナルパネル](../terminal-panel.md) にある |
 | 手元の Chrome の操作 | `browser-relay.ts` | 同じ中継に載せる、Chrome の操作の頼みと答えの読み書き（[中継に載せる形](../local-browser.md#中継に載せる形)）と、[途切れをまたぐ流れ](nd-browser.md#途切れをまたぐ流れ) |

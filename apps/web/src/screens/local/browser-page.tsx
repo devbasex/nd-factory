@@ -66,17 +66,40 @@ const ENDED_KEYS: Partial<Record<BrowserEndReason, MessageKey>> = {
   max_duration: "local.browser.ended.maxDuration",
 };
 
+type SessionConnection = ReturnType<typeof useSessionConnection<"R29">>;
+
+const linkedStatusOf = ({ scope, isAutomatic }: NonNullable<SessionConnection["link"]>): MessageKey =>
+  scope !== null ? "local.browser.on" : isAutomatic ? "local.browser.connecting" : "local.browser.waiting";
+
+/** つながっていないときの、状態の 1 文・開発者モードの頼みか・開発者モードで操作した後に切れたか。ended は、頼みがあって切れているか */
+function unlinkedStatusOf({ latest, end, isOwn, shown }: Pick<SessionConnection, "latest" | "end" | "isOwn" | "shown">): { ended: boolean; status: MessageKey; isDeveloper: boolean; wasDeveloper: boolean } {
+  if (latest === undefined) return { ended: false, status: "local.browser.page.noRequest", isDeveloper: false, wasDeveloper: false };
+  if (shown !== null) return { ended: false, status: "local.browser.asked", isDeveloper: latest.developer_mode === true, wasDeveloper: false };
+  // このページで切れた理由は、API の一覧に載る前から分かる。中継が切れただけなら、ほかのページから切ったかもしれないので、一覧の理由を先に見る
+  const ownEnd = isOwn && end?.connection_id === latest.connection_id ? end : null;
+  const own = ownEnd?.reason;
+  const reason = own === undefined || own === "lost" ? (latest.end_reason ?? own) : own;
+  return {
+    ended: true,
+    status: (reason && ENDED_KEYS[reason]) ?? "local.browser.ended.lost",
+    isDeveloper: false,
+    // 断った接続は、一度も操作できていない
+    wasDeveloper: reason !== "refused" && (ownEnd?.wasDeveloper ?? latest.developer_mode),
+  };
+}
+
 /** 今の状態の 1 文と、そのときに押せるボタン 1 つ */
 function Connection(target: ConnectionTarget<"R29">) {
   const { t } = useI18n();
   const { io, sessionId } = target;
-  const { read, latest, link, end, isOwn, automatic, shown, connecting, failure, connect } = useSessionConnection(target);
+  const connection = useSessionConnection(target);
+  const { read, latest, link, automatic, shown, connecting, failure, connect } = connection;
   const ready = useExtensionReady();
 
   if (link !== null && link.session_id === sessionId) {
     return (
       <>
-        <Status text={link.scope !== null ? "local.browser.on" : link.isAutomatic ? "local.browser.connecting" : "local.browser.waiting"} isDeveloper={link.isDeveloper} />
+        <Status text={linkedStatusOf(link)} isDeveloper={link.isDeveloper} />
         <div className="nd-browser-page-actions">
           <Button variant="primary" onClick={() => disconnectBrowser("page")}>
             {t("local.browser.disconnect")}
@@ -89,17 +112,10 @@ function Connection(target: ConnectionTarget<"R29">) {
   if (shown?.kind === "elsewhere") return <ElsewhereBar {...target} connection={shown.row} />;
   if ((automatic.connecting && !connecting) || automatic.reconnecting === "trying") return <Status text="local.browser.connecting" />;
 
-  const ended = latest !== undefined && shown === null;
-  // このページで切れた理由は、API の一覧に載る前から分かる。中継が切れただけなら、ほかのページから切ったかもしれないので、一覧の理由を先に見る
-  const ownEnd = isOwn && end?.connection_id === latest?.connection_id ? end : null;
-  const own = ownEnd?.reason;
-  const reason = own === undefined || own === "lost" ? (latest?.end_reason ?? own) : own;
-  const status: MessageKey = latest === undefined ? "local.browser.page.noRequest" : ended ? ((reason && ENDED_KEYS[reason]) ?? "local.browser.ended.lost") : "local.browser.asked";
-  // 断った接続は、一度も操作できていない
-  const wasDeveloper = ended && reason !== "refused" && (ownEnd?.wasDeveloper ?? latest.developer_mode);
+  const { ended, status, isDeveloper, wasDeveloper } = unlinkedStatusOf(connection);
   return (
     <>
-      <Status text={status} isDeveloper={!ended && latest?.developer_mode === true} />
+      <Status text={status} isDeveloper={isDeveloper} />
       {wasDeveloper ? <p data-part="developer-ended">{t(DEVELOPER_ENDED)}</p> : null}
       {ready ? (
         <div className="nd-browser-page-actions">

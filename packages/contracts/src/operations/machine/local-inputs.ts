@@ -1,14 +1,14 @@
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { containerId, INPUT_IMAGES_MAX, inputAnswers, inputFailure, inputImageFacts, inputOrigin, inputQuestionId, sessionNumber, wrapperId } from "../../rows/local.ts";
-import { ownedBy } from "../marks.ts";
+import { ownedBy, PERIODIC } from "../marks.ts";
 import { requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#400");
 
 export const LOCAL_INPUTS_OPERATIONS = [
-  self("machine", "machine.local_inputs.list", "write"),
-  self("machine", "machine.local_input_results.create", "write"),
+  self("machine", "machine.local_inputs.list", "write", PERIODIC),
+  self("machine", "machine.local_input_results.create", "write", PERIODIC),
 ] as const;
 
 // ---- 手元の入力（フロントからの、問いへの答えと会話の文。#400・#401） ----

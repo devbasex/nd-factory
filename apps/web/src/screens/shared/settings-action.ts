@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
 import type { RouteId } from "../../routes/route-table.ts";
@@ -160,5 +160,17 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
     },
     dropAsked: () => setAsked(null),
     setNote,
+  };
+}
+
+/** 送る操作と、結果の分からない件の確かめ直し。最後に押した操作の文言と後の処理を覚え、確かめ直して確定したら同じに当てる */
+export function usePressed(action: SettingsAction): Pick<SettingsAction, "run" | "recheck"> {
+  const pressed = useRef<{ done: DoneNote; onConfirmed: (item: Record<string, unknown>) => void } | null>(null);
+  return {
+    run: (op, values, ctx, done, onConfirmed = () => undefined) => {
+      pressed.current = { done, onConfirmed };
+      action.run(op, values, ctx, done, onConfirmed);
+    },
+    recheck: () => (pressed.current === null ? action.recheck() : action.recheckAs(pressed.current.done, pressed.current.onConfirmed)),
   };
 }

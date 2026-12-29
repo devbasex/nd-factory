@@ -54,7 +54,7 @@ const updateHandler: Handler = async (raw, ctx) => {
 
 const hasSameName = (rows: readonly { readonly name: string }[]): boolean => new Set(rows.map(({ name }) => name)).size < rows.length;
 
-// 並んで入れたシークレットは、入れる側がこの行の版を進める（groupToEnter の guards）ので、ここの書き込みが外れて読み直す。接続を入れる操作も同じに版を進めること
+// 並んで入れたシークレットは、入れる側がこの行の版を進める（groupToEnter の guards）ので、ここの書き込みが外れて読み直す。接続を入れるか移す操作（modules/connectors/connections.ts）も同じ
 const deleteHandler: Handler = async (raw, ctx) => {
   const { account_group } = raw as { readonly account_group: GroupId };
   const userId: Id<"usr"> = personOf(ctx);

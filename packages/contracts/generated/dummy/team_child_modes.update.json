@@ -51,6 +51,11 @@
 "ok": false,
 "status": 404,
 "reason": "feature_disabled"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "team_has_children"
 }
 ],
 "byRole": null,

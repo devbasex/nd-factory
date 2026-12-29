@@ -7,8 +7,9 @@ import { legacyUserKey } from "../auth.ts";
 import { type ApiSession, type SessionOwner, SessionUnavailableError } from "../offline/api-transport.ts";
 import { type LoginStore, sessionFingerprint } from "../offline/login-store.ts";
 import { withSigninLock } from "../offline/quarantine.ts";
-import { isMapPath, matchReturn, type ReturnKind, routePath } from "../routes/route-table.ts";
+import { isMapPath, matchReturn, pluginsPath, type ReturnKind, routePath } from "../routes/route-table.ts";
 import { loadRuntimeConfig } from "../runtime-config.ts";
+import { keepConnectorReturn } from "./connector-flow.ts";
 import { handGithubReturn, keepGithubReturn } from "./github-flow.ts";
 import { keepLinkReturn } from "./link-flow.ts";
 import { acceptSignin, createSession, readSelf, type SelfResult } from "./session-client.ts";
@@ -410,9 +411,21 @@ async function returnFromGithub(flow: Flow): Promise<BootState> {
   flow.here = keepGithubReturn(deps.sessionStorage, url.search);
   // 別のウィンドウで開いた GitHub からの戻りは、開いた元のタブが続ける
   if (flow.here === "/" && deps.opened !== undefined && handGithubReturn(deps.opened.opener, url.search)) deps.opened.close();
+  return resumeHere(flow);
+}
+
+// コネクタの相手の許可のページからの戻り。同じく保存 → 履歴の置き換えの順にし、「プラグイン」のページが受け取って続ける
+async function returnFromConnector(flow: Flow): Promise<BootState> {
+  keepConnectorReturn(flow.deps.sessionStorage, flow.url.search);
+  flow.here = pluginsPath;
+  return resumeHere(flow);
+}
+
+// 戻りの値を保存した後に、続けるページへ履歴を置き換える。token を取り直せない間は、読み直して続けられるように URL を保つ
+async function resumeHere(flow: Flow): Promise<BootState> {
   const state = await fromCache(flow, true);
   if (state.kind === "restore_unavailable") return state;
-  deps.history.replaceState(null, "", flow.here);
+  flow.deps.history.replaceState(null, "", flow.here);
   return state;
 }
 
@@ -470,6 +483,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
   }
   if (target === "return:link") return returnFromLink(flow);
   if (target === "return:github") return returnFromGithub(flow);
+  if (target === "return:connector") return returnFromConnector(flow);
   if (target === "return:signin") return returnFromSignin(flow);
   return fromCache(flow);
 }

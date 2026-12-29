@@ -14,7 +14,7 @@ import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
-import { countFeatureUsage, JUDGED_DAYS, judgeUsage, LOW_BELOW } from "../../src/modules/saas/feature-usage.ts";
+import { BY_FLAG, countFeatureUsage, JUDGED_DAYS, judgeUsage, LOW_BELOW } from "../../src/modules/saas/feature-usage.ts";
 import { createSaasHandlers, featureFlagsOf } from "../../src/modules/saas/index.ts";
 import * as machineSide from "./machine-harness.ts";
 
@@ -66,6 +66,8 @@ function world() {
   return { table, db, queried, scanned, saasOwner, used, count, dayRow, seedDay, read };
 }
 
+// 使われ方に出さない操作: 読む操作と、手元の Chrome の状態の報告
+const isExcluded = (name: string): boolean => name === "local_browsers.report" || OPERATIONS.some((op) => op.name === name && op.access === "read");
 const of = (counts: readonly UsageCount[] | undefined, name: string) => counts?.find((c) => c.name === name);
 const project = { schema_version: 1, version: 1, incarnation: INC, project_id: PROJECT } as unknown as ProjectRow;
 
@@ -147,6 +149,34 @@ describe("日ごとの集計", () => {
     expect(w.dayRow(DAY)?.operations.filter(({ name }) => name.startsWith("understandings."))).toEqual([]);
   });
 
+  it("読む操作と手元の Chrome の状態の報告は行に置かず、変える操作とトグルは同じ記録から今までどおり数える", async () => {
+    const w = world();
+    for (const operation of ["users.get", "local_browsers.list", "documents.search", "local_browsers.report"]) w.used(A, operation);
+    for (const operation of ["local_inputs.create", "local_browsers.create", "teams.delete", "machine.mission_tokens.create"]) w.used(A, operation);
+    // 要約の行と、機能の名前を残した要素の行
+    w.used(B, "local_inputs.create");
+    w.used(B, "local_inputs.create", { item_index: 0, feature: "element_pick" });
+    await w.count();
+    const row = w.dayRow(DAY!);
+    expect(row?.operations.map(({ name }) => name).filter(isExcluded)).toEqual([]);
+    expect(row?.operations.filter(({ uses }) => uses > 0).sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { name: "local_browsers.create", uses: 1, people: 1 },
+      { name: "local_inputs.create", uses: 2, people: 2 },
+      { name: "teams.delete", uses: 1, people: 1 },
+    ]);
+    expect(row?.flags.filter(({ uses }) => uses > 0).sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { name: "element_pick", uses: 1, people: 1 },
+      { name: "local_browser", uses: 1, people: 1 },
+      { name: "mission_token", uses: 1, people: 1 },
+    ]);
+  });
+
+  it("トグルの判定に使う操作は、定期の通信の印を持たない", () => {
+    const counted = OPERATIONS.filter((op) => BY_FLAG.has(op.name));
+    expect(counted).toHaveLength(BY_FLAG.size);
+    expect(counted.filter((op) => op.periodic).map((op) => op.name)).toEqual([]);
+  });
+
   it("操作の記録は走査せず、日で絞って引く。数え終えた日は読み直さず、抜けた日だけを数える", async () => {
     const w = world();
     w.seedDay({ day: BEFORE!, operations: [], flags: [] });
@@ -189,7 +219,7 @@ describe("saas_feature_usage.get", () => {
     const zero = (name: string) => ({ name, uses: 0, people: 0 });
     for (let d = 1; d <= JUDGED_DAYS; d += 1) {
       const day = `2026-12-${String(d).padStart(2, "0")}`;
-      w.seedDay({ day, operations: [{ name: "local_inputs.create", uses: 5, people: 2 }, zero("consultations.create"), zero("teams.delete"), zero("saas_flags.list"), zero("saas_developer_modes.update")], flags: [d === 3 ? { name: "local_browser", uses: 2, people: 1 } : zero("local_browser")] });
+      w.seedDay({ day, operations: [{ name: "local_inputs.create", uses: 5, people: 2 }, zero("consultations.create"), zero("teams.delete"), zero("saas_developer_modes.update")], flags: [d === 3 ? { name: "local_browser", uses: 2, people: 1 } : zero("local_browser")] });
     }
     return w;
   };
@@ -202,11 +232,27 @@ describe("saas_feature_usage.get", () => {
     expect(feature("local_browser")).toEqual({ kind: "flag", name: "local_browser", status: "low", uses: 2, days: [{ day: "2026-12-03", uses: 2, people: 1 }] });
     expect(feature("consultations.create")?.status).toBe("low");
     expect(feature("local_inputs.create")).toMatchObject({ kind: "operation", status: "used", uses: 70 });
-    expect([feature("teams.delete")?.status, feature("saas_flags.list")?.status, feature("saas_developer_modes.update")?.status]).toEqual(["not_judged", "not_judged", "not_judged"]);
+    expect([feature("teams.delete")?.status, feature("saas_developer_modes.update")?.status]).toEqual(["not_judged", "not_judged"]);
     expect(feature("element_pick")).toEqual({ kind: "flag", name: "element_pick", status: "recent", uses: 0, days: [] });
     // 端末の中だけで済む機能は数えられないので、使われていないとみなさない
     expect(feature("message_history")).toEqual({ kind: "flag", name: "message_history", status: "not_judged", uses: 0, days: [] });
     expect(item?.features.filter((f) => f.kind === "flag").map((f) => f.name)).toEqual([...FEATURE_FLAG_NAMES]);
+  });
+
+  it("前の版が数えた日の行に残る、読む操作と手元の Chrome の状態の報告は出さず、同じ行の変える操作とトグルの数は出す", async () => {
+    const w = world();
+    w.saasOwner(A);
+    const count = (name: string, uses: number) => ({ name, uses, people: 1 });
+    w.seedDay({ day: DAY!, operations: [count("users.get", 1200), count("local_browsers.report", 300), count("local_inputs.create", 5), count("teams.delete", 1)], flags: [count("local_browser", 2)] });
+    const features = (await w.read(human(A))).item?.features ?? [];
+    expect(features.map(({ name }) => name).filter(isExcluded)).toEqual([]);
+    expect(features.filter(({ uses }) => uses > 0).map(({ kind, name, status, uses, days }) => ({ kind, name, status, uses, days }))).toEqual(
+      expect.arrayContaining([
+        { kind: "flag", name: "local_browser", status: "recent", uses: 2, days: [{ day: DAY, uses: 2, people: 1 }] },
+        { kind: "operation", name: "local_inputs.create", status: "recent", uses: 5, days: [{ day: DAY, uses: 5, people: 1 }] },
+        { kind: "operation", name: "teams.delete", status: "not_judged", uses: 1, days: [{ day: DAY, uses: 1, people: 1 }] },
+      ]),
+    );
   });
 
   it("SaaS オーナーの委任も読め、SaaS オーナーでない人には 404 not_found を返す", async () => {
@@ -228,7 +274,7 @@ describe("エンドポイント machine の読み取り（machine.feature_usage.
   const asked = async (owner: boolean) => {
     const e = await machineSide.newEnv();
     if (owner) e.table.seed("saas", writeRow(saasOwnerCodec, { schema_version: 1, incarnation: INC, user_id: machineSide.OWNER, added_at: NOW }));
-    e.table.seed("saas", writeRow(usageDayCodec, { schema_version: 1, incarnation: INC, counted_at: NOW, day: DAY, operations: [{ name: "local_inputs.create", uses: 3, people: 2 }], flags: [] }));
+    e.table.seed("saas", writeRow(usageDayCodec, { schema_version: 1, incarnation: INC, counted_at: NOW, day: DAY, operations: [{ name: "local_inputs.create", uses: 3, people: 2 }, { name: "users.get", uses: 1200, people: 2 }, { name: "local_browsers.report", uses: 300, people: 2 }], flags: [] }));
     const { token, nonce } = await machineSide.register(e);
     const response = await machineSide.send(e, { path: PATH, token, nonce, body: {} });
     return { status: response.statusCode, body: machineSide.bodyOf(response) };
@@ -238,6 +284,8 @@ describe("エンドポイント machine の読み取り（machine.feature_usage.
     const { status, body } = await asked(true);
     expect([status, body["counted_days"]]).toEqual([200, [DAY]]);
     expect(body["features"]).toContainEqual({ kind: "operation", name: "local_inputs.create", status: "recent", uses: 3, days: [{ day: DAY, uses: 3, people: 2 }] });
+    // nd-feature-usage は、この応答をそのまま並べる
+    expect((body["features"] as { name: string }[]).map(({ name }) => name).filter(isExcluded)).toEqual([]);
   });
 
   it("ほかの人の PC には、在ることも伝えない", async () => {

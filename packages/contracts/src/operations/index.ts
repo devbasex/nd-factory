@@ -3,6 +3,7 @@ import { ACCOUNT_GROUP_OPERATIONS, ACCOUNT_GROUPS_HIDDEN_FROM_DELEGATION } from 
 import { type OperationDef, OperationDefinitionError } from "../operation.ts";
 import { ALLOWED_DOMAIN_OPERATIONS } from "./allowed-domains.ts";
 import { BROWSER_CONNECTION_OPERATIONS, BROWSER_CONNECTIONS_HIDDEN_FROM_DELEGATION } from "./browser-connections.ts";
+import { CHILD_OPERATIONS } from "./children.ts";
 import { CONNECTION_OPERATIONS } from "./connections.ts";
 import { DECISION_OPERATIONS } from "./decisions.ts";
 import { AUDIT_OPERATIONS, DELEGATION_OPERATIONS } from "./delegations.ts";
@@ -60,6 +61,7 @@ export const OPERATIONS = [
   ...CONNECTION_OPERATIONS,
   ...UNDERSTANDING_OPERATIONS,
   ...TEAM_OPERATIONS,
+  ...CHILD_OPERATIONS,
   ...PROJECT_OPERATIONS,
   ...DOCUMENT_OPERATIONS,
   ...THEME_OPERATIONS,
@@ -100,11 +102,6 @@ export type OperationName = Operation["name"];
 // 利用者が呼ぶ操作のうち、サーバーの側（apps/api）に受けるコードがまだ無いもの。フロントはこれを呼ぶ項目と入口を出さない（#958）。
 // 受けるコードを作ったら、ここから外す。過不足は apps/api/test/api-fn.test.ts が、実際のハンドラーの表と照らして落とす
 export const UNSERVED_OPERATIONS = [
-  "connections.list",
-  "connections.create",
-  "connections.complete",
-  "connections.update",
-  "connections.delete",
   "delegations.list",
   "delegations.create",
   "delegations.revoke",

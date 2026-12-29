@@ -2,6 +2,7 @@ import { guardianConsentCodec } from "@nd-factory/contracts/rows/teams";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler } from "@nd-factory/core/dispatch";
 import { type Id, newIdempotencyKey } from "@nd-factory/core/ids";
+import { hasChildren } from "./children.ts";
 import type { TeamModuleDeps } from "./index.ts";
 import { failed } from "./rules.ts";
 import { ownerSeatUnchanged, requireOwner, seatOf } from "./seats-of.ts";
@@ -22,6 +23,8 @@ export const teamChildModesUpdateHandler =
     const team = await readTeam(ctx.db, item.team_id);
     if (team === null) return { result: failed(404, "not_found"), writes: [] };
     if (team.row.version !== item.version) return { result: failed(409, "version_mismatch"), writes: [] };
+    // チームの行の後に読む。この間に子どもが足されるか戻されると、チームの version が進み、下の書き込みが外れる
+    if (!item.child_mode && (await hasChildren(ctx.db, item.team_id))) return { result: failed(409, "team_has_children"), writes: [] };
     const { child_mode: _before, ...rest } = team.row;
     const writes: TransactItem[] = [teamReplace(team, item.child_mode ? { ...rest, child_mode: true } : rest), ownerSeatUnchanged(owner.seat)];
     if (item.child_mode) {

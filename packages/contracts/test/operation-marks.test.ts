@@ -84,6 +84,11 @@ describe("defineOperation の印の検査が通す定義", () => {
     expect(op.syncOutbound).toBe(false);
   });
 
+  it("定期の通信の印は、書かなければ偽で、書いたときだけ持つ", () => {
+    expect(defineOperation(machine()).periodic).toBe(false);
+    expect(defineOperation(machine({ periodic: true })).periodic).toBe(true);
+  });
+
   it("書く操作は冪等の鍵・全部か無か・外へ働きかける印をどれも持てる", () => {
     const op = defineOperation(write({ idempotencyKey: true, allOrNothing: { maxItems: 10 }, syncOutbound: true }));
     expect(op.idempotencyKey).toBe(true);

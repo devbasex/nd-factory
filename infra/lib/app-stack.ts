@@ -57,7 +57,7 @@ import { API_FN_OPERATIONS } from "./api-operations.ts";
 import { ApiRoutes, loadRoutes } from "./api-routes.ts";
 import { CostWatch } from "./cost-watch.ts";
 import { type Stage, confirmationStage } from "./confirmation-stage.ts";
-import { addConnectorFunction, addConnectorStore, grantConnectionReads, grantConnectorProofs } from "./connector-store.ts";
+import { addConnectorFunction, addConnectorStore, grantConnections, grantConnectorProofs } from "./connector-store.ts";
 import { limitDeploymentWait } from "./deployment-timeout.ts";
 import { addLogGroups } from "./log-groups.ts";
 import {
@@ -240,7 +240,8 @@ export class AppStack extends Stack {
 
     const fn = this.addApiFunction({
       names,
-      tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, secrets.table],
+      // saas は、フラグの値と SaaS オーナーを読み書きする（apps/api/src/modules/saas。#1751）
+      tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, secrets.table, saas],
       userPool,
       client,
       loginDomain: loginDomainUrl(s, this.region),
@@ -250,11 +251,8 @@ export class AppStack extends Stack {
 
     fn.addEnvironment(API_ENV_NAMES.secretsKeyId, secrets.key.keyId);
     grantSecretEncrypt(fn, secrets.key);
-    fn.addEnvironment(saas.envName, saas.table.tableName);
     // SaaS 管理ページに出す環境の種類。書いていない設置では持たない（#1752）
     if (s.environment_kind !== undefined) fn.addEnvironment(API_ENV_NAMES.environmentKind, s.environment_kind);
-    // フラグの値と SaaS オーナーを読み書きする（apps/api/src/modules/saas。#1751）
-    grantTables(fn, [saas]);
     const senders = this.addNotifyFunction({ names, webOrigin, tables: { notices, projects, teams, users, decisions } });
     // 受け取る人に通知のトグルが On かを読む（#1753）
     for (const sender of senders) {
@@ -296,8 +294,8 @@ export class AppStack extends Stack {
     // ハートビートの応答に、マシンの持ち主に効くフラグを載せる
     grantFlagReads(machineApi, saas);
     grantConnectorProofs(machineApi, connectors.table);
-    grantConnectionReads(fn, connectors.table);
-    addConnectorFunction(this, { names, webOrigin, connectors, localKey, machineApi, tables: { users, teams, projects, local, saas, audit } });
+    const connectorFunction = addConnectorFunction(this, { names, webOrigin, connectors, localKey, machineApi, tables: { users, teams, projects, local, saas, audit } });
+    grantConnections(fn, connectors, connectorFunction);
 
     this.addRowVersionFunctions({ names, settings: s, tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, local, secrets.table, saas, connectors.table], localKey });
     this.addFeatureUsage(names, { users, projects, audit, saas });

@@ -7,7 +7,7 @@ import { useI18n } from "../i18n/context.ts";
 import { Button } from "../ui/button.tsx";
 import { useCancel } from "./settings/settings-pane.tsx";
 import { useUnsaved } from "../ui/draft.ts";
-import { type DoneNote, type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
+import { type SettingsAction, usePressed, useSettingsAction } from "./shared/settings-action.ts";
 import type { ReadSpec } from "./shared/read.ts";
 import { ActionNotes, AskDialog, KeptNote } from "./shared/settings-parts.tsx";
 import type { ResultOf } from "@nd-factory/contracts/operation";
@@ -95,18 +95,6 @@ export type GithubConnectProps = {
   linkSingle?: boolean;
   home?: HomeConnect;
 };
-
-// 送る操作と、結果の分からない件の確かめ直し。最後に押した操作の文言と後の処理を覚え、確かめ直して確定したら同じに当てる
-function usePressed(action: SettingsAction): Pick<SettingsAction, "run" | "recheck"> {
-  const pressed = useRef<{ done: DoneNote; onConfirmed: (item: Record<string, unknown>) => void } | null>(null);
-  return {
-    run: (op, values, ctx, done, onConfirmed = () => undefined) => {
-      pressed.current = { done, onConfirmed };
-      action.run(op, values, ctx, done, onConfirmed);
-    },
-    recheck: () => (pressed.current === null ? action.recheck() : action.recheckAs(pressed.current.done, pressed.current.onConfirmed)),
-  };
-}
 
 // 確かめた導入から、チームに許すリポジトリを選ぶ間の状態。verified が null なら、選ぶ欄を閉じている
 function useRepositoryChoice(wanted: string | null | undefined) {

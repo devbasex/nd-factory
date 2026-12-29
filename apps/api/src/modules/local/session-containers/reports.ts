@@ -26,6 +26,35 @@ const ENDED: Patch = { step: null, problem: null, instruction: null };
 // 知らせごとの、当てられる指示の種類。載っていない知らせ（段階と失敗）は、どの指示にも当てる
 const REPORT_INSTRUCTION: Partial<Record<SessionReport["kind"], readonly SessionContainerRow["instruction"][]>> = { running: ["start", "unpause"], stopped: ["stop"], deleted: ["delete"], unsaved: ["delete"], pushed: ["push"], run_started: ["run"], handed: ["hand"], paused: ["pause"] };
 
+type ReportOf<K extends SessionReport["kind"]> = Extract<SessionReport, { kind: K }>;
+
+// 知らせの理由。文は伏せ字にして長さを切る
+const problemOf = ({ code, text }: ReportOf<"failed">["problem"]) => ({ code, text: (redact(text) as string).slice(0, SESSION_PROBLEM_TEXT_MAX) });
+
+// 動いた知らせ
+function afterRunning(row: SessionContainerRow, report: ReportOf<"running">, now: string): Patch {
+  // 凍った所から続いただけで、渡した組も用意したイメージも変わらない
+  if (row.instruction === "unpause") return { ...ENDED, state: "running", unpaused_at: now };
+  // 始めるときに今の組をすべて置いた。後から足したものは、ここからの差を知らせる
+  return { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }), secrets_placed: { revision: row.secrets_revision ?? 0, secret_ids: row.secret_ids ?? [] }, ...(report.live_secrets === true ? { live_secrets: true as const } : {}), ...(report.project_image === undefined ? {} : { project_image: report.project_image }), ...(report.docker_problem === undefined ? {} : { docker_problem: report.docker_problem }) };
+}
+
+// 止まった知らせ。再起動を取りやめた理由は残す
+function afterStopped(row: SessionContainerRow, report: ReportOf<"stopped">): Patch {
+  return { ...ENDED, state: "stopped", problem: isRestartCancelled(row) ? row.problem : null, unsaved: report.unsaved ?? null, ...(report.left === undefined ? {} : { stop_left: report.left }), ...(report.local_env === undefined ? {} : { stopped_local_env: report.local_env }) };
+}
+
+// 相談の文を Issue にした結果の知らせ。渡した文は行に残さない
+function afterHanded(row: SessionContainerRow, report: ReportOf<"handed">): Patch | null {
+  return row.handover === undefined ? null : { ...ENDED, handover: { ...withoutTexts(row.handover), state: report.problem === null ? "created" : "failed", urls: report.urls, problem: report.problem === null ? null : problemOf(report.problem) } };
+}
+
+// push が済んだ知らせ
+const afterPushed = (row: SessionContainerRow): Patch | null => (row.push === undefined ? null : { ...ENDED, push: { ...row.push, state: "pushed", problem: null } });
+
+// 続きを始めた知らせ
+const afterRunStarted = (row: SessionContainerRow, now: string): Patch | null => (row.continued_run === undefined ? null : { ...ENDED, continued_run: { ...row.continued_run, state: "started", problem: null, at: now } });
+
 // 知らせを行に当てる。指示の種類と合わない知らせは null
 function afterReport(row: SessionContainerRow, report: SessionReport, now: string): Patch | "deleted" | null {
   const required = REPORT_INSTRUCTION[report.kind];
@@ -36,22 +65,19 @@ function afterReport(row: SessionContainerRow, report: SessionReport, now: strin
     case "paused":
       return { ...ENDED, state: "paused" };
     case "running":
-      // 凍った所から続いただけで、渡した組も用意したイメージも変わらない
-      if (row.instruction === "unpause") return { ...ENDED, state: "running", unpaused_at: now };
-      // 始めるときに今の組をすべて置いた。後から足したものは、ここからの差を知らせる
-      return { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }), secrets_placed: { revision: row.secrets_revision ?? 0, secret_ids: row.secret_ids ?? [] }, ...(report.live_secrets === true ? { live_secrets: true as const } : {}), ...(report.project_image === undefined ? {} : { project_image: report.project_image }), ...(report.docker_problem === undefined ? {} : { docker_problem: report.docker_problem }) };
+      return afterRunning(row, report, now);
     case "stopped":
-      return { ...ENDED, state: "stopped", problem: isRestartCancelled(row) ? row.problem : null, unsaved: report.unsaved ?? null, ...(report.left === undefined ? {} : { stop_left: report.left }), ...(report.local_env === undefined ? {} : { stopped_local_env: report.local_env }) };
+      return afterStopped(row, report);
     case "deleted":
       return "deleted";
     case "unsaved":
       return { ...ENDED, state: report.state, unsaved: report.unsaved };
     case "pushed":
-      return row.push === undefined ? null : { ...ENDED, push: { ...row.push, state: "pushed", problem: null } };
+      return afterPushed(row);
     case "handed":
-      return row.handover === undefined ? null : { ...ENDED, handover: { ...withoutTexts(row.handover), state: report.problem === null ? "created" : "failed", urls: report.urls, problem: report.problem === null ? null : { code: report.problem.code, text: (redact(report.problem.text) as string).slice(0, SESSION_PROBLEM_TEXT_MAX) } } };
+      return afterHanded(row, report);
     case "run_started":
-      return row.continued_run === undefined ? null : { ...ENDED, continued_run: { ...row.continued_run, state: "started", problem: null, at: now } };
+      return afterRunStarted(row, now);
     case "failed":
       return afterFailed(row, report, now);
     case "secrets_placed":
@@ -66,7 +92,7 @@ export type SecretsGivenNotice = { readonly userId: string; readonly clock: Cloc
  * 動いているセッションへ後から渡した組を置けた知らせ（secrets.md の「届ける道」「会話への知らせ」）。置けた版を行に残し、足したもの（addedSecrets）の名前・種類・用途を、
  * オーガナイザーとバトラーの今の会話へ、仕組みが組んだ文（出所 secrets_given）で送り、知らせた ID を行に足す。行の今の版と違う知らせ（置いた後にまた足した）は受けず、次の届け直しで知らせる
  */
-async function placedSecrets(db: Db, row: SessionContainerRow, report: Extract<SessionReport, { kind: "secrets_placed" }>, nowMs: number, notice: SecretsGivenNotice | undefined): Promise<"recorded" | "closed"> {
+async function placedSecrets(db: Db, row: SessionContainerRow, report: ReportOf<"secrets_placed">, nowMs: number, notice: SecretsGivenNotice | undefined): Promise<"recorded" | "closed"> {
   if (row.state !== "running" || row.secrets_revision !== report.revision || (row.secrets_placed?.revision ?? 0) >= report.revision) return "closed";
   const given = notice === undefined ? [] : await addedSecrets(db, notice.userId, row);
   const added = given.map((secret) => secret.secret_id);
@@ -86,9 +112,9 @@ async function placedSecrets(db: Db, row: SessionContainerRow, report: Extract<S
   return "recorded";
 }
 
-// 失敗の知らせを行に当てる。理由の文は伏せ字にして長さを切る
-function afterFailed(row: SessionContainerRow, report: Extract<SessionReport, { kind: "failed" }>, now: string): Patch | null {
-  const problem = { code: report.problem.code, text: (redact(report.problem.text) as string).slice(0, SESSION_PROBLEM_TEXT_MAX) };
+// 失敗の知らせを行に当てる
+function afterFailed(row: SessionContainerRow, report: ReportOf<"failed">, now: string): Patch | null {
+  const problem = problemOf(report.problem);
   // push の失敗では、セッションは動いたままである
   if (row.instruction === "push") return row.push === undefined ? null : { ...ENDED, push: { ...row.push, state: "failed", problem } };
   // 渡せなくても、セッションは動いたままである

@@ -4,8 +4,8 @@ import noticesListDoc from "@nd-factory/contracts/generated/dummy/notices.list.j
 import projectsListDoc from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
 import { SAMPLE_SELF_ID } from "@nd-factory/contracts/operations";
-import { act, useState } from "react";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { act, type ReactNode, useState } from "react";
+import { createMemoryRouter, type InitialEntry, Link, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type AppDeps, frameStateOf, SCREENS, useFrameData } from "../src/app/App.tsx";
 import type { FrameState } from "../src/app/operations.ts";
@@ -15,6 +15,8 @@ import { RELOAD_INTERVAL_MS } from "../src/offline/sync.ts";
 import { ApprovalsScreen } from "../src/screens/approvals.tsx";
 import { AnsweredContext, WaitingSide } from "../src/screens/waiting-list.tsx";
 import type { BellItem } from "../src/screens/frame/bell-items.ts";
+import { BY_FOCUS } from "../src/screens/frame/dock-places.ts";
+import { DetailTabContext } from "../src/screens/frame/detail-tab.ts";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import type { RouteId } from "../src/routes/route-table.ts";
 import type { BootState } from "../src/app/boot.ts";
@@ -547,7 +549,7 @@ const HELD = WAITING.filter((row) => row["answerable"] === false);
 const MINE = WAITING.filter((row) => row["place"] !== null && row["answerable"] !== false);
 const OTHERS = WAITING.filter((row) => row["place"] === null);
 
-type R16Options = { fail?: (name: string, project: string) => boolean; empty?: readonly string[]; settled?: ReadonlySet<string>; device?: ScreenDevice; now?: number; self?: string | null; bell?: readonly BellItem[]; machines?: readonly unknown[]; containers?: readonly unknown[]; projects?: readonly unknown[]; answers?: Record<string, (item: Record<string, unknown>) => unknown>; at?: string };
+type R16Options = { tab?: { named: () => void; gone: () => void; close: () => void }; extra?: ReactNode; feed?: Partial<typeof NO_FEED>; fail?: (name: string, project: string) => boolean; empty?: readonly string[]; settled?: ReadonlySet<string>; device?: ScreenDevice; now?: number; self?: string | null; bell?: readonly BellItem[]; machines?: readonly unknown[]; containers?: readonly unknown[]; projects?: readonly unknown[]; answers?: Record<string, (item: Record<string, unknown>) => unknown>; at?: InitialEntry };
 
 function approvalsScreen(options: R16Options = {}) {
   const calls: { name: string; items: readonly Record<string, unknown>[] }[] = [];
@@ -571,23 +573,26 @@ function approvalsScreen(options: R16Options = {}) {
       );
     },
   } as unknown as RouteClient<"R16">;
-  const feed = { ...NO_FEED, kind: "ready" as const, bell: options.bell ?? [], machines: (options.machines ?? []) as typeof NO_FEED.machines, containers: (options.containers ?? []) as typeof NO_FEED.containers, projects: (options.projects ?? []) as typeof NO_FEED.projects, reload: vi.fn() };
-  const view = render(
-    <SessionFeedContext value={feed}>
-      <ApprovalsScreen
-        client={client}
-        io={chatIo(options.device ?? null, options.now)}
-        role="unknown"
-        frame={FRAME}
-        self={options.self === undefined ? SAMPLE_SELF_ID : options.self}
-        params={{}}
-        projects={async () => ({ kind: "ok", items: PROJECT_ROWS, date: null })}
-      />
-    </SessionFeedContext>,
-    {},
-    options.at ?? "/approvals",
+  const feed = { ...NO_FEED, kind: "ready" as const, bell: options.bell ?? [], machines: (options.machines ?? []) as typeof NO_FEED.machines, containers: (options.containers ?? []) as typeof NO_FEED.containers, projects: (options.projects ?? []) as typeof NO_FEED.projects, reload: vi.fn(), ...options.feed };
+  const tree = (over: Partial<typeof NO_FEED>) => (
+    <SessionFeedContext value={{ ...feed, ...over }}>
+      <DetailTabContext value={options.tab ?? null}>
+        <ApprovalsScreen
+          client={client}
+          io={chatIo(options.device ?? null, options.now)}
+          role="unknown"
+          frame={FRAME}
+          self={options.self === undefined ? SAMPLE_SELF_ID : options.self}
+          params={{}}
+          projects={async () => ({ kind: "ok", items: PROJECT_ROWS, date: null })}
+        />
+      </DetailTabContext>
+      {options.extra}
+    </SessionFeedContext>
   );
-  return { ...view, calls, feed };
+  const view = render(tree({}), {}, options.at ?? "/approvals");
+  // 枠の一覧だけを替えて描き直す
+  return { ...view, calls, feed, feedChanged: (over: Partial<typeof NO_FEED>) => view.rerender(tree(over)) };
 }
 
 const sectionsIn = (host: HTMLElement) => [...host.querySelectorAll("[data-section]")].map((e) => e.getAttribute("data-section"));
@@ -899,13 +904,14 @@ describe("承認待ちの一覧（R16）", () => {
     expect(side.textContent).toContain("回答や対処を待っているものはありません");
   });
 
-  it("標準の質問に答えると、行に送ったことを添えて残し、知らせを出す（現状固定。#1101）", async () => {
+  /** 標準の質問の行を開いたフロントと、案を選んで送る操作 */
+  const questionScreen = (options: R16Options = {}) => {
     const input = { questions: [{ question: "どちらにしますか", header: "案", multiSelect: false, options: [{ label: "案 A" }, { label: "案 B" }] }] };
     const openId = `${localQuestionDigest(localQuestionsOf(input))}-1767000000000`;
     const line = Buffer.from(`${JSON.stringify({ type: "assistant", uuid: "a-1", timestamp: "2026-01-02T00:00:00.000Z", message: { id: "msg-1", role: "assistant", content: [{ type: "tool_use", id: "toolu_q", name: "AskUserQuestion", input }] } })}\n`);
     const chunk = { seq: 1, file_id: "0123456789abcdef-0", offset: 0, length: line.length, read_at: "2026-01-02T00:00:00.000Z", gap: false, gap_reason: null, body: line.toString("base64") };
     const question = waitingItem({ kind: "question", key: "question:s", title: null, about: { type: "question", openQuestions: [openId] } });
-    const { host } = approvalsScreen({
+    const screen = approvalsScreen({
       empty: ["approvals.list"],
       bell: [question],
       at: `/approvals?item=${encodeURIComponent(question.key)}`,
@@ -914,16 +920,76 @@ describe("承認待ちの一覧（R16）", () => {
         "local_inputs.list": () => ({ ok: true, items: [], next_cursor: null }),
         "local_inputs.create": () => ({ ok: true, item: {} }),
       },
+      ...options,
     });
+    const { host } = screen;
+    const answer = async () => {
+      click(host.querySelector(".nd-question-card input"));
+      click(buttonNamed(host, "回答を送信"));
+      // 端末のデータを使えない作り物なので、送るかを聞く
+      await until(() => expect(host.querySelector("dialog")).not.toBeNull());
+      click(buttonNamed(host.querySelector("dialog")!, "送る"));
+      await until(() => expect(host.querySelector('[data-part="answered-notice"]')?.textContent ?? "").toBe("「どちらにしますか」への回答を送信しました閉じる"));
+    };
+    return { ...screen, question, answer };
+  };
+
+  it("標準の質問に答えると、行に送ったことを添えて残し、知らせを出す（現状固定。#1101）", async () => {
+    const { host, question, answer } = questionScreen();
     await until(() => expect(host.querySelector(`[data-row="${question.key}"] [data-part="question"]`)?.textContent).toBe("どちらにしますか"));
     expect(host.querySelector(`[data-row="${question.key}"] [data-tone="pending"]`)).toBeNull();
-    click(host.querySelector(".nd-question-card input"));
-    click(buttonNamed(host, "回答を送信"));
-    // 端末のデータを使えない作り物なので、送るかを聞く
-    await until(() => expect(host.querySelector("dialog")).not.toBeNull());
-    click(buttonNamed(host.querySelector("dialog")!, "送る"));
-    await until(() => expect(host.querySelector('[data-part="answered-notice"]')?.textContent ?? "").toBe("「どちらにしますか」への回答を送信しました閉じる"));
+    await answer();
     expect(host.querySelector(`[data-row="${question.key}"] [data-tone="pending"]`)).not.toBeNull();
+  });
+
+  it("現状固定（#3377）: 答えた標準の質問は、送るとすぐに一覧と枠を読み直し、一覧から消えても、答えの欄を閉じて出し続ける", async () => {
+    const tab = { named: vi.fn(), gone: vi.fn(), close: vi.fn() };
+    const { host, calls, feed, feedChanged, answer } = questionScreen({ tab });
+    await until(() => expect(host.querySelector(".nd-question-card input")).not.toBeNull());
+    const reads = () => calls.filter((c) => c.name === "approvals.list").length;
+    const before = reads();
+    expect(feed.reload).not.toHaveBeenCalled();
+    await answer();
+    expect(feed.reload).toHaveBeenCalledTimes(1);
+    await until(() => expect(reads()).toBeGreaterThan(before));
+    feedChanged({ bell: [] });
+    expect(host.querySelector('[data-part="detail-head"]')).not.toBeNull();
+    expect(host.querySelector(".nd-question-card input")).toBeNull();
+    expect(tab.gone).not.toHaveBeenCalled();
+  });
+
+  it("現状固定（#3377）: 一覧が空でも、行の指定があれば、空の状態ではなく、もう待っていないと出す", async () => {
+    const { host } = approvalsScreen({ empty: ["approvals.list"], at: "/approvals?item=question%3As" });
+    await until(() => expect(host.querySelector('[data-part="detail"]')?.textContent).toContain("待っていません"));
+    expect(host.querySelector('[data-state="empty"]')).toBeNull();
+  });
+
+  it("現状固定（#3377）: 答えた質問の行を一覧から開き直すと、答えた知らせは出さない", async () => {
+    const { host, question, answer } = questionScreen();
+    await until(() => expect(host.querySelector(".nd-question-card input")).not.toBeNull());
+    await answer();
+    click(host.querySelector('[data-control="back"]'));
+    click(host.querySelector(`[data-row="${question.key}"] a`));
+    await until(() => expect(host.querySelector('[data-part="detail"]')).not.toBeNull());
+    expect(host.querySelector('[data-part="answered-notice"]')).toBeNull();
+  });
+
+  it("現状固定（#3377）: 答えていない行が開いている間に一覧から消えたら、もう待っていないと出し、タブは外さない", async () => {
+    const tab = { named: vi.fn(), gone: vi.fn(), close: vi.fn() };
+    const { host, feedChanged } = questionScreen({ tab });
+    await until(() => expect(host.querySelector(".nd-question-card input")).not.toBeNull());
+    feedChanged({ bell: [] });
+    expect(host.querySelector('[data-part="detail"]')?.textContent).toContain("待っていません");
+    expect(tab.gone).not.toHaveBeenCalled();
+  });
+
+  it("現状固定（#3377）: 640 px 未満では、見られなくなった依頼も一覧にある間は行の題を出し、タブを選んだだけの URL でもフォーカスを移す", async () => {
+    const search = `?item=${encodeURIComponent(`approval:${idOfWaiting(MINE[0]!)}`)}`;
+    const { host, calls } = approvalsScreen({ at: { pathname: "/approvals", search, state: BY_FOCUS } });
+    await until(() => expect(calls.some((c) => c.name === "approvals.get")).toBe(true));
+    await until(() => expect(host.querySelector('[data-part="detail"]')?.textContent).toContain("見つからないか"));
+    expect(host.querySelector('[data-part="detail-head"]')).not.toBeNull();
+    expect(document.activeElement).toBe(host.querySelector('[data-part="detail"]'));
   });
 
   it("待ち始めた時刻の無い会話の行は、時間を出さずに最後に並べ、ある行は待ち始めてからの時間を出す（#829）", async () => {
@@ -990,13 +1056,49 @@ describe("承認待ちの一覧（R16）", () => {
     expect(host.querySelector('[data-part="detail"] dl')).not.toBeNull();
   });
 
-  describe("640 px 以上", () => {
+  it("現状固定（#3377）: 640 px 未満では、答えた知らせは、一覧へ戻るか、ほかの行を開くと出さない", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const [first, second] = MINE.map(idOfWaiting);
+    let state = "waiting";
+    const sample = (approvalsGetDoc as unknown as { normal: { item: Record<string, unknown> }[] }).normal[0]!.item;
+    const { host } = approvalsScreen({
+      at: `/approvals?item=${encodeURIComponent(`approval:${first}`)}`,
+      answers: { "approvals.get": (item) => ({ ok: true, item: { ...sample, ...item, state: item["approval_id"] === first ? state : "waiting" } }) },
+    });
+    const notice = () => host.querySelector('[data-part="answered-notice"]');
+    await until(() => expect(host.querySelector('[data-part="detail"] dl')).not.toBeNull());
+    expect(host.querySelector(".nd-waiting")?.getAttribute("data-selected")).toBe("true");
+    state = "answered";
+    act(() => void vi.advanceTimersByTime(RELOAD_INTERVAL_MS));
+    await until(() => expect(notice()).not.toBeNull());
+    click(host.querySelector('[data-control="back"]'));
+    expect(notice()).toBeNull();
+    expect(host.querySelector('[data-part="detail"]')).toBeNull();
+    expect(host.querySelector(".nd-waiting")?.getAttribute("data-selected")).toBe("false");
+    click(host.querySelector(`[data-row="${second}"] a`));
+    expect(notice()).toBeNull();
+    await until(() => expect(host.querySelector('[data-part="detail"]')).not.toBeNull());
+  });
+
+  it("現状固定（#3377）: 640 px 未満では、一覧に無い依頼を読まず、もう待っていないと出す。戻るリンクは残す", async () => {
+    const { host, calls } = approvalsScreen({ at: `/approvals?item=${encodeURIComponent(`approval:${idOfWaiting(MINE[0]!).slice(0, -4)}ffff`)}` });
+    await until(() => expect(host.querySelector('[data-part="detail"]')?.textContent).toContain("待っていません"));
+    expect(host.querySelector('[data-part="detail"] [data-control="back"]')).not.toBeNull();
+    expect(calls.some((c) => c.name === "approvals.get")).toBe(false);
+  });
+
+  /** サイドバーを並べる幅（640 px 以上）で描く */
+  const usePaned = () => {
     beforeEach(() => {
       // jsdom は matchMedia を持たないので、サイドバーを並べる幅に当たるものを置く
       const matchMedia = (query: string) => ({ matches: query === "(min-width: 640px)", media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
       Object.defineProperty(window, "matchMedia", { value: matchMedia, configurable: true, writable: true });
     });
     afterEach(() => void Reflect.deleteProperty(window, "matchMedia"));
+  };
+
+  describe("640 px 以上", () => {
+    usePaned();
 
     const answerFirst = async (before: () => void) => {
       vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
@@ -1030,6 +1132,119 @@ describe("承認待ちの一覧（R16）", () => {
       await answerFirst(() => other.focus());
       expect(document.activeElement).toBe(other);
       other.remove();
+    });
+
+    it("答えた知らせは、閉じるを押すと消える", async () => {
+      const host = await answerFirst(() => {});
+      const notice = () => host.querySelector('[data-part="answered-notice"]');
+      click(buttonNamed(notice() as HTMLElement, "閉じる"));
+      expect(notice()).toBeNull();
+    });
+  });
+
+  const FIRST = `approval:${idOfWaiting(MINE[0]!)}`;
+  // 一覧に載っていない、答え済みの依頼
+  const PAST = `approval:${idOfWaiting(MINE[0]!).slice(0, -4)}ffff`;
+  const at = (item: string) => `/approvals?item=${encodeURIComponent(item)}`;
+  const sample = (approvalsGetDoc as unknown as { normal: { item: Record<string, unknown> }[] }).normal[0]!.item;
+  const found = { "approvals.get": (item: Record<string, unknown>) => ({ ok: true, item: { ...sample, ...item, title: "請求の一覧", state: "waiting" } }) };
+  const detailOf = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="detail"]');
+  const opened = (options: R16Options) => {
+    const tab = { named: vi.fn(), gone: vi.fn(), close: vi.fn() };
+    return { tab, ...approvalsScreen({ tab, ...options }) };
+  };
+
+  describe("現状固定（#3377）: 640 px 以上で開いた行のフォーカスと題", () => {
+    usePaned();
+    const scrolled = vi.fn();
+    beforeEach(() => {
+      scrolled.mockClear();
+      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { value: scrolled, configurable: true, writable: true });
+    });
+    afterEach(() => void Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView"));
+
+    it("一覧にある行を開くと、詳細へフォーカスを移して頭から見せ、行の題をタブへ知らせる。戻るリンクと一覧は出さない", async () => {
+      const { host, tab } = opened({ at: at(FIRST), answers: found });
+      await until(() => expect(detailOf(host)?.querySelector("dl")).not.toBeNull());
+      expect(document.activeElement).toBe(detailOf(host));
+      expect(scrolled).toHaveBeenCalledTimes(1);
+      const title = detailOf(host)!.getAttribute("aria-label");
+      expect(detailOf(host)!.querySelector('[data-part="detail-head"]')?.textContent).toContain(title);
+      expect(tab.named).toHaveBeenLastCalledWith(title);
+      expect(tab.gone).not.toHaveBeenCalled();
+      expect(host.querySelector('[data-control="back"]')).toBeNull();
+      expect(host.querySelector(".nd-waiting-list")).toBeNull();
+    });
+
+    it("開いている行をもう一度選ぶと、フォーカスを詳細へ戻し、頭へは動かさない。詳細の中のリンクで URL が変わったときは動かさない", async () => {
+      const { host } = opened({ at: at(FIRST), answers: found, extra: <Link to={at(FIRST)}>もう一度</Link> });
+      await until(() => expect(detailOf(host)?.querySelector("dl")).not.toBeNull());
+      const link = [...host.querySelectorAll("a")].find((a) => a.textContent === "もう一度")!;
+      act(() => link.focus());
+      click(link);
+      expect(document.activeElement).toBe(detailOf(host));
+      expect(scrolled).toHaveBeenCalledTimes(1);
+      const inside = detailOf(host)!.appendChild(document.createElement("input"));
+      act(() => inside.focus());
+      click(link);
+      expect(document.activeElement).toBe(inside);
+      inside.remove();
+    });
+
+    it("タブを選んだだけで URL が合わさったときは、フォーカスも表示の位置も動かさない", async () => {
+      const { host } = opened({ at: { pathname: "/approvals", search: at(FIRST).slice("/approvals".length), state: BY_FOCUS }, answers: found });
+      await until(() => expect(detailOf(host)?.querySelector("dl")).not.toBeNull());
+      expect(document.activeElement).not.toBe(detailOf(host));
+      expect(scrolled).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("現状固定（#3377）: 640 px 以上で開いた、一覧に無い行", () => {
+    usePaned();
+
+    it("一覧に無い依頼は、一覧を読み終えてから 1 件読んで出し、読んだ題をタブへ知らせる。戻るリンクは出さない", async () => {
+      const { host, tab, calls } = opened({ at: at(PAST), answers: found });
+      expect(detailOf(host)?.textContent ?? "").not.toContain("待っていません");
+      await until(() => expect(tab.named).toHaveBeenLastCalledWith("請求の一覧"));
+      expect(calls.findIndex((c) => c.name === "approvals.get")).toBeGreaterThan(calls.findIndex((c) => c.name === "approvals.list"));
+      expect(detailOf(host)?.getAttribute("aria-label")).toBe("承認待ち・問い合わせ");
+      expect(tab.gone).not.toHaveBeenCalled();
+      expect(host.querySelector('[data-control="back"]')).toBeNull();
+    });
+
+    it("一覧にも無く読めもしない依頼は、もう待っていないと出し、タブへ無いことを知らせる", async () => {
+      const { host, tab } = opened({ at: at(PAST) });
+      await until(() => expect(detailOf(host)?.querySelector('[data-state="notFound"]')?.textContent).toContain("待っていません"));
+      expect(tab.gone).toHaveBeenCalledTimes(1);
+    });
+
+    it("一覧を読めなくても、一覧に無い依頼は 1 件読んで出す", async () => {
+      const { host, tab } = opened({ at: at(PAST), answers: found, fail: (name) => name === "approvals.list" });
+      await until(() => expect(tab.named).toHaveBeenLastCalledWith("請求の一覧"));
+      expect(detailOf(host)).not.toBeNull();
+    });
+
+    it("枠の一覧を読めていない間は、読み込み中と出し、依頼を読まず、タブへ無いことを知らせない", async () => {
+      const { host, tab, calls } = opened({ at: at(PAST), feed: { kind: "loading", bell: null } });
+      await until(() => expect(calls.some((c) => c.name === "approvals.list")).toBe(true));
+      await until(() => expect(detailOf(host)?.textContent).toBe("読み込んでいます"));
+      expect(calls.some((c) => c.name === "approvals.get")).toBe(false);
+      expect(tab.gone).not.toHaveBeenCalled();
+    });
+
+    it("承認でない行が一覧に無ければ、もう待っていないと出し、タブへ無いことを知らせる", async () => {
+      const { host, tab } = opened({ at: at(browser.key), bell: [permission] });
+      await until(() => expect(detailOf(host)?.textContent).toContain("待っていません"));
+      expect(detailOf(host)?.getAttribute("aria-label")).toContain("待っていません");
+      await until(() => expect(tab.gone).toHaveBeenCalledTimes(1));
+    });
+
+    it("一覧に残っている間に見られなくなった依頼は、題も材料も出さない", async () => {
+      const { host, tab } = opened({ at: at(FIRST) });
+      await until(() => expect(detailOf(host)?.querySelector('[data-state="notFound"]')).not.toBeNull());
+      expect(host.querySelector('[data-part="detail-head"]')).toBeNull();
+      expect(tab.named).toHaveBeenLastCalledWith(null);
+      expect(tab.gone).toHaveBeenCalled();
     });
   });
 });

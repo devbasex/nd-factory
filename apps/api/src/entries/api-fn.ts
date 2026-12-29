@@ -24,7 +24,7 @@ import { readCloudIssuer, readCloudSigningConfig } from "../modules/cloud-oidc/c
 import { createKmsSigner } from "../modules/oidc-signing/kms-signer.ts";
 import { createAuditHandlers } from "../modules/audit/index.ts";
 import { approvalTargetOf, createApprovalMachineRoutes, createDecisionHandlers, type DecisionModuleDeps } from "../modules/decisions/index.ts";
-import { createImageStore } from "../modules/local/input-images.ts";
+import { createImageStore, type ImageStore } from "../modules/local/input-images.ts";
 import { type CarryAccess, createCarryStore } from "../modules/local/session-carries.ts";
 import { createOperate } from "../modules/operate.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
@@ -47,11 +47,13 @@ import { createSender, vapidOf } from "../modules/notices/send.ts";
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "aws-lambda";
 import type { CatalogCopies } from "../modules/plugins/catalog.ts";
 import { createCatalogCopies } from "../modules/plugins/catalog-copies.ts";
+import { createConnectorCipher } from "../modules/connectors/cipher.ts";
+import { createConnectionHandlers } from "../modules/connectors/connections.ts";
 import { createPluginHandlers } from "../modules/plugins/index.ts";
 import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
 import { createProjectHandlers, type ProjectModuleDeps } from "../modules/projects/index.ts";
 import { createProjectsOfTeams, projectTargetOf } from "../modules/projects/rows.ts";
-import { createPrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
+import { createPrivateRepositoriesCheck, createPrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
 import { createSecretDecryptor, createSecretEncryptor } from "../modules/secrets/encrypt.ts";
 import { createSecretEntryCheck, createSecretHandlers, createTransferCheck, createTransferRegister, type SecretModuleDeps } from "../modules/secrets/index.ts";
 import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaasOwnerOf, saasAdminOf } from "../modules/saas/index.ts";
@@ -60,6 +62,7 @@ import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
 import { createUnderstandingHandlers } from "../modules/understandings/index.ts";
 import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
+import { createDisconnector } from "./connector-disconnect.ts";
 import { createUserHandlers, type UserModuleConfig, type UserModuleDeps } from "../modules/users/index.ts";
 import { createAuthReaders } from "../modules/users/readers.ts";
 
@@ -448,6 +451,70 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
   };
 }
 
+// 利用者が添える画像の置き場。バケットの環境変数が無い設置では持たない
+function imageStoreOf(env: Readonly<Record<string, string | undefined>>): { images?: ImageStore } {
+  const bucket = env[API_ENV.inputImagesBucket];
+  return bucket === undefined || bucket === "" ? {} : { images: createImageStore(awsClient(S3Client, "aws-control"), bucket) };
+}
+
+// クラウドの 1 時間の証明の署名の部品。連携を使わない設置では持たない
+function cloudSignerOf(env: Readonly<Record<string, string | undefined>>) {
+  const config = readCloudSigningConfig(env);
+  return config === null ? {} : { cloudSigner: { config, signer: createKmsSigner(awsClient(KMSClient, "aws-control"), config.signingKeys) } };
+}
+
+// GitHub App。設定が欠ける設置では null
+function githubOf(env: Readonly<Record<string, string | undefined>>, secret: ReturnType<typeof secretReader>, outbound: OutboundDeps) {
+  const config = githubAppConfigOf(env);
+  return config === null ? null : createGithubApp(config, secret, outbound);
+}
+
+// Cognito の管理の操作。設定が無ければ、呼ぶと投げる
+function cognitoAdminOf(settings: ReturnType<typeof apiSettingsOf>, given: CognitoAdmin | undefined, log: Logger): CognitoAdmin {
+  if (settings === null) return missingCognitoAdmin;
+  return given ?? createCognitoAdmin(createCognitoClient({ region: settings.region }), settings.userPoolId, log);
+}
+
+// 認証の部品。Cognito の設定が無ければ、照らしも利用者の読み手も持たない
+function authSetupOf(settings: ReturnType<typeof apiSettingsOf>, cognitoAdmin: CognitoAdmin, db: Db, clock: Clock, developer: Parameters<typeof createDeveloperConnectionReader>[0]): AuthSetup {
+  if (settings === null) return { cognito: null, webhookSecret: null, readers: closedReaders, clock };
+  return {
+    cognito: createCognitoCheck({ userPoolId: settings.userPoolId, clientId: settings.config.appClientId }),
+    webhookSecret: null,
+    readers: {
+      ...closedReaders,
+      ...createAuthReaders(db, cognitoAdmin, settings.config.idpNames),
+      mission: createMissionReader(db),
+      connectedSession: createConnectedSessionReader(db),
+      developerConnection: createDeveloperConnectionReader(developer, db, clock),
+    },
+    clock,
+  };
+}
+
+// つなぐログインの認可コードの交換。Cognito の設定が無ければ投げる
+function linkExchangeOf(settings: ReturnType<typeof apiSettingsOf>, outbound: OutboundDeps): UserModuleDeps["link"]["exchange"] {
+  if (settings !== null) return cognitoTokenExchange(settings.config.tokenUrl, settings.config.appClientId, outbound);
+  return async () => {
+    throw new Error("Cognito の設定が無い");
+  };
+}
+
+// 通知を送る部品と、通知先の秘密の置き場
+const notifierOf = (env: Readonly<Record<string, string | undefined>>, settings: ReturnType<typeof apiSettingsOf>, secrets: { readonly client: SecretsManagerClient; readonly read: ReturnType<typeof secretReader> }, outbound: OutboundDeps) => ({
+  send: createSender({ secret: secrets.read, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),
+  secrets: createSecretStore(secrets.client),
+  secretPrefix: env[API_ENV.notifySecretPrefix] ?? "",
+});
+
+// PC から転送とシークレットの入力の部品。
+// PC から転送の値は、暗号化の権限を持つ受け取りの関数（secret-intake-fn）だけが登録できる。ほかの関数でも組むが、KMS が断る
+const secretIntakeOf = (deps: Parameters<typeof createTransferRegister>[0]) => ({
+  registerTransferred: createTransferRegister(deps),
+  checkTransfer: createTransferCheck(deps),
+  checkSecretEntry: createSecretEntryCheck(deps),
+});
+
 // 既定の依存。時計・文書のクライアント・createDb・ログ・利用者とチームの 19 の操作・プロジェクトの 21 の操作・通知と通知先の 7 の操作・操作の記録の読み出し・手元のマシンの 4 つの操作・手元の会話の読み出しの 2 つの操作のハンドラーの表を組む。
 // 環境変数がそろえば、Cognito の照らし（createCognitoCheck）・管理ポート・利用者の 3 つとミッションの証明の認証の読み手・席の読み手を本物にする。
 // そろわなければ Cognito の照らしを持たずに組み（人の token を 401 で断つ）、ハンドラーは呼ばれない。
@@ -463,30 +530,13 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     endpoint: "user",
   });
   const settings = apiSettingsOf(env);
-  const cognitoAdmin = settings === null ? missingCognitoAdmin : (clients.cognitoAdmin ?? createCognitoAdmin(createCognitoClient({ region: settings.region }), settings.userPoolId, log));
+  const cognitoAdmin = cognitoAdminOf(settings, clients.cognitoAdmin, log);
   const scope = createApiScope(db);
   const flags = endpoint.featureFlags ?? featureFlagsOf(db, clock, log);
-  const auth: AuthSetup = {
-    cognito:
-      settings === null
-        ? null
-        : createCognitoCheck({
-            userPoolId: settings.userPoolId,
-            clientId: settings.config.appClientId,
-          }),
-    webhookSecret: null,
-    readers:
-      settings === null
-        ? closedReaders
-        : {
-            ...closedReaders,
-            ...createAuthReaders(db, cognitoAdmin, settings.config.idpNames),
-            mission: createMissionReader(db),
-            connectedSession: createConnectedSessionReader(db),
-            developerConnection: createDeveloperConnectionReader({ flags, ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), log }, db, clock),
-          },
-    clock,
-  };
+  // 無ければ欄ごと持たない
+  const editors = endpoint.editors === undefined ? {} : { editors: endpoint.editors };
+  const connections = endpoint.connections === undefined ? {} : { connections: endpoint.connections };
+  const auth = authSetupOf(settings, cognitoAdmin, db, clock, { flags, ...editors, log });
   const outbound: OutboundDeps = {
     log,
     clock,
@@ -494,40 +544,21 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   };
   const secretsClient = clients.secrets ?? awsClient(SecretsManagerClient, "aws-control");
   const secret = secretReader(secretsClient, clock);
-  const githubConfig = githubAppConfigOf(env);
-  const github = githubConfig === null ? null : createGithubApp(githubConfig, secret, outbound);
+  const github = githubOf(env, secret, outbound);
   const isPrivateRepository = createPrivateRepositoryCheck(github, log);
   const secretsKeyId = env[API_ENV.secretsKeyId];
   const serviceVersion = env[API_ENV.serviceVersion];
-  const cloudConfig = readCloudSigningConfig(env);
-  const cloudSigner = cloudConfig === null ? {} : { cloudSigner: { config: cloudConfig, signer: createKmsSigner(awsClient(KMSClient, "aws-control"), cloudConfig.signingKeys) } };
   const cloudIssuer = readCloudIssuer(env);
-  const imagesBucket = env[API_ENV.inputImagesBucket];
-  const images = imagesBucket === undefined || imagesBucket === "" ? {} : { images: createImageStore(awsClient(S3Client, "aws-control"), imagesBucket) };
   const visibleProjects = (principal: Parameters<typeof visibleProjectIds>[0]) => visibleProjectIds(principal, scope);
   const encrypt = createSecretEncryptor(secretsKeyId);
-  // PC から転送の値は、暗号化の権限を持つ受け取りの関数（secret-intake-fn）だけが登録できる。ほかの関数でも組むが、KMS が断る
-  const registerTransferred = createTransferRegister({ visibleProjects, encrypt, isPrivateRepository });
-  const checkTransfer = createTransferCheck({ visibleProjects, encrypt, isPrivateRepository });
-  const checkSecretEntry = createSecretEntryCheck({ visibleProjects, encrypt, isPrivateRepository });
   // 人の確定の段階は環境変数だけから決め、無ければ human（docs/nd-factory/detail/api.md の「人の確定の段階」）
   const confirmationStage = confirmationStageOf(env[API_ENV.confirmationStage]);
   // 設定の案は、下で組む同じハンドラーの表を引いて、フロントと同じ操作を呼ぶ
   const operate = createOperate({ scope, stage: confirmationStage, handlers: () => handlers });
-  const localDeps = { flags, webOrigin: endpoint.webOrigin, connectorRelayUrl: httpsUrl(env[API_ENV.connectorRelayUrl]), ...images, ...carryAccessOf(env, log), ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred, checkTransfer, checkSecretEntry, operate };
-  const notices = {
-    flags,
-    send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),
-    secrets: createSecretStore(secretsClient),
-    secretPrefix: env[API_ENV.notifySecretPrefix] ?? "",
-  };
+  const localDeps = { flags, webOrigin: endpoint.webOrigin, connectorRelayUrl: httpsUrl(env[API_ENV.connectorRelayUrl]), ...imageStoreOf(env), ...carryAccessOf(env, log), ...cloudSignerOf(env), github, ...connections, ...editors, isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), ...secretIntakeOf({ visibleProjects, encrypt, isPrivateRepository }), operate };
+  const notices = { flags, ...notifierOf(env, settings, { client: secretsClient, read: secret }, outbound) };
   const link: UserModuleDeps["link"] = {
-    exchange:
-      settings === null
-        ? async () => {
-            throw new Error("Cognito の設定が無い");
-          }
-        : cognitoTokenExchange(settings.config.tokenUrl, settings.config.appClientId, outbound),
+    exchange: linkExchangeOf(settings, outbound),
     verify: (accessToken, expected) =>
       verifyLoginToLink(accessToken, expected, {
         ...auth,
@@ -549,7 +580,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
         log,
         closeEditors: (db, userId, opener) => closeLoginLinks(linkClosing(db), userId, opener),
       },
-      { github, visibleProjects, ...(cloudIssuer === null ? {} : { cloudIssuer }), ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }) },
+      { github, visibleProjects, ...(cloudIssuer === null ? {} : { cloudIssuer }), ...connections },
       notices,
       { encrypt, isPrivateRepository },
       // 書いていないか形が違えば null（種類が分からないことをページに出す）
@@ -559,6 +590,15 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ...createLocalHandlers(localDeps),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks(linkClosing(db), userId, localBrowserId)),
     ...createPluginHandlers({ flags, github, log, ...catalogCopiesOf(env) }),
+    ...createConnectionHandlers({
+      flags,
+      clock,
+      log,
+      webOrigin: endpoint.webOrigin ?? "",
+      privateRepositories: createPrivateRepositoriesCheck(github, log),
+      seal: createConnectorCipher(env[API_ENV.connectorsKeyId] ?? "", awsClient(KMSClient, "aws-control")).seal,
+      disconnect: createDisconnector(env[API_ENV.connectorFunctionName]),
+    }),
     ...createUnderstandingHandlers(flags),
     ...createSaasHandlers(flags, visibleProjects),
   }, linkClosing);

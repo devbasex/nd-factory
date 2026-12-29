@@ -520,22 +520,25 @@ describe("21 の操作の記録とログ（条件 49）", () => {
   // Z は GitHub の 3 つ目のログイン。X の利用者がつなぐ
   const Z: LoginSpec = { idp: "github", subject: "acme-github-2", sub: "acme-sub-z", username: "github_acme-sub-z", email: "lab@example.com", authTime: T0_SEC };
 
-  it("どの操作を呼んでも、だれが・いつ・どの経路で・何をしたかの記録が 1 行残り、token・認可コード・Cognito の sub と username・メールアドレスは記録にもログにも誤りの本文にも出ない", async () => {
+  it("読むだけでないどの操作を呼んでも、だれが・いつ・どの経路で・何をしたかの記録が 1 行残り、読むだけの操作は行を増やさず、token・認可コード・Cognito の sub と username・メールアドレスは記録にもログにも誤りの本文にも出ない", async () => {
     const w = world([X, Y, Z]);
     const called: string[] = [];
     const failures: unknown[] = [];
-    // 1 つの要求を送り、記録の行が 1 行だけ増えたことを確かめて結果を返す
-    // 1 つの要求を送り、その要求の記録（要約の行がちょうど 1 行。書いたアイテムの行は同じ記録の ID を持つ）が残ることを確かめて結果を返す
+    // 1 つの要求を送り、その要求の記録（要約の行がちょうど 1 行。書いたアイテムの行は同じ記録の ID を持つ）が残ることを確かめて結果を返す。人の読むだけの要求は、行を増やさない
     const send = async (session: LoginSpec, operation: string, item: unknown): Promise<{ ok: true; item: Record<string, unknown> }> => {
       const seen = new Set(w.table.rows("audit").map((row) => JSON.stringify(row)));
       const result = await w.first(session, operation, item);
       const added = w.table.rows("audit").filter((row) => !seen.has(JSON.stringify(row)));
+      called.push(operation);
+      if (OPERATIONS.find((op) => op.name === operation)?.access === "read") {
+        expect([operation, added]).toEqual([operation, []]);
+        return result as { ok: true; item: Record<string, unknown> };
+      }
       const summaries = added.filter((row) => row["item_index"] === undefined);
       expect([operation, summaries.length, new Set(added.map((row) => row["audit_id"])).size]).toEqual([operation, 1, 1]);
       // だれが・いつ・どの経路で・何をしたか
       expect(summaries[0]).toMatchObject({ operation, channel: "screen", actor: { kind: "human" } });
       expect(summaries[0]?.["at"]).toMatch(/Z$/);
-      called.push(operation);
       if ((result as { ok?: unknown }).ok !== true) failures.push(result);
       return result as { ok: true; item: Record<string, unknown> };
     };

@@ -65,7 +65,7 @@ export type HeartbeatContext = {
   // 要求の数の窓の列
   readonly rate: RatePatch;
   // 要求 1 回の操作の記録の行を作る（同じトランザクションで書く）。セッションに置いたプラグインの報告があれば、その行に残す
-  readonly auditOf: (more: { readonly placedPlugins?: AuditPlacedPlugins }) => TransactItem;
+  readonly ownAudit: (more: { readonly placedPlugins?: AuditPlacedPlugins }) => readonly TransactItem[];
   // 会話へ仕組みが組んだ文を送ったとき（キューの失敗・案内した PC がつながった知らせ）の、操作の記録の行を作る（#1084）
   readonly askAudit: AskAudit;
   readonly log: Logger;
@@ -201,7 +201,7 @@ async function plannedWrites(beat: Beat, first: boolean) {
   Object.assign(set, storage.set);
   // 会話の案内で登録した PC が最初につながった。登録待ちを終える書き込みと一緒に書くので、知らせは 1 回だけ残る
   const connected = first ? await connectedNotice(deps.db, row, { clock: deps.clock, webOrigin: deps.webOrigin, audit: context.askAudit }) : null;
-  also.push(...storage.writes, ...(connected?.writes ?? []), context.auditOf(request.placed_plugins === undefined ? {} : { placedPlugins: request.placed_plugins }));
+  also.push(...storage.writes, ...(connected?.writes ?? []), ...context.ownAudit(request.placed_plugins === undefined ? {} : { placedPlugins: request.placed_plugins }));
   return { set, remove: [...stopped.remove, ...(isUndone ? ["detach"] : [])], also, devRequests, isUndone, storageSet: storage.set, notified: connected?.notified ?? null };
 }
 
