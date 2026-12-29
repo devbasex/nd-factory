@@ -750,7 +750,7 @@
     },
     {
       "title": "「フィーチャートグル」で機能を On・Off するマニュアル",
-      "summary": "機能を全員に対して On・Off し、先に On にする機能の順番を確かめる",
+      "summary": "機能を全員に対して On・Off し、切り替えた人と日時を見る",
       "section": "設置と運用",
       "path": "docs/nd-factory/manual/feature-toggles.md",
       "covers": [
