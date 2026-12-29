@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { paneled } from "./support/panel.ts";
 
 // セッションの status の置き場（#399 の受け入れ条件 12・#772）。入力欄のすぐ下の 1 行の配置だけを見る。
 // statusLine のコマンドが送る値は apps/nd-runtime/test/statusline.test.ts、値の出し方と置き換わりは apps/web/test/session-status.test.ts・local-session.test.tsx が見る
@@ -24,6 +25,9 @@ test("会話の状態は、入力欄のすぐ下の 1 行に収まり、詳し�
   const details = bar(page).getByRole("button", { name: "詳しく" });
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
+    // パネルの配置で描く幅との間を移ると、会話を作り直す。作り直す前と途中の位置を測らないよう、作り直した行が出てから測る
+    await expect(page.locator(".nd-panels")).toHaveCount(paneled({ width }) ? 1 : 0);
+    await expect(details).toBeVisible();
     const [box, line, button] = [(await page.locator(".nd-composer-box").boundingBox())!, (await bar(page).boundingBox())!, (await details.boundingBox())!];
     const gap = line.y - (box.y + box.height);
     expect(gap, `幅 ${width}px`).toBeGreaterThanOrEqual(0);
