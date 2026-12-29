@@ -18,7 +18,7 @@ describe("e2e の幅の枠", () => {
     for (const width of ["phone", "tablet"]) {
       const specs = matchOf(e2e, width) ?? [];
       expect(specs).toEqual(expect.arrayContaining(["**/budget.spec.ts", "**/routes.spec.ts", "**/session-control.spec.ts"]));
-      expect(specs).not.toContain("**/matrix.spec.ts");
+      expect(specs).not.toContain("**/a11y.spec.ts");
       // 名前を変えた spec や消した spec が一覧に残ると、その幅で打たないまま気づけない
       expect(specs.filter((spec) => !existsSync(new URL(spec.replace("**/", "../e2e/"), import.meta.url)))).toEqual([]);
     }

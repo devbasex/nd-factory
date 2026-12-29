@@ -268,8 +268,6 @@ const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals
 const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
 // シークレットの 8 つの操作（#754・#1008・#1440）
 const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list"];
-/** チャイルドモードを許す操作（#3241） */
-const CHILD_MODE_OPERATIONS = ["team_child_modes.update", "children.list", "children.create", "children.update", "children.delete", "children.restore"];
 /** アカウントグループの 4 つの操作（#3253） */
 const ACCOUNT_GROUP_OPERATIONS = ["account_groups.list", "account_groups.create", "account_groups.update", "account_groups.delete"];
 /** 許可されたドメインの 3 つの操作（#770） */
@@ -293,7 +291,7 @@ const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   {
     kind: "endpoint",
     endpoint: "user",
-    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...PROJECT_REST_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...PLUGIN_OPERATIONS, ...CONNECTION_OPERATIONS, ...CONNECTOR_APP_OPERATIONS, ...UNDERSTANDING_OPERATIONS, ...SECRET_OPERATIONS, ...ACCOUNT_GROUP_OPERATIONS, ...CHILD_MODE_OPERATIONS, ...FEATURE_FLAG_OPERATIONS],
+    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...PROJECT_REST_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...PLUGIN_OPERATIONS, ...CONNECTION_OPERATIONS, ...CONNECTOR_APP_OPERATIONS, ...UNDERSTANDING_OPERATIONS, ...SECRET_OPERATIONS, ...ACCOUNT_GROUP_OPERATIONS, ...FEATURE_FLAG_OPERATIONS],
     until: "残りの操作の課題",
     why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#721 は文書の読み出し・検索・設定の 4 の操作を、#6 は Issue の候補の操作を、#286 と #606 は通知と通知先の 7 の操作を、#770 は許可されたドメインの 3 の操作を、#2206 は手元の Chrome の登録の 4 の操作を、#754 はシークレットの 4 の操作を、#1750 はフィーチャートグルの読み出しを、#1751 は SaaS 管理の 6 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
   },

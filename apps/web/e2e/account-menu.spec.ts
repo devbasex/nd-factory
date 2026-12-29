@@ -1,10 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { humanLine, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
-import { fakeSignout, signIn, stubNetwork } from "./support/network.ts";
-import { paneled } from "./support/panel.ts";
 
 // 人のマークから開くアカウントのメニュー（docs/nd-factory/detail/web-navigation.md の「ナビゲーション」、#2221）。
+// 位置・重なり・フォーカスを見る。行の行き先と、ほかの一覧を出しているときの開き方は、単体テストの frame-app.test.tsx が見る。
 // 幅はテストの中で決めるので、枠は 1 つだけで打つ
 
 const DUMMY = "http://localhost:4174";
@@ -33,17 +31,6 @@ async function open(page: Page, width: number): Promise<void> {
   await page.setViewportSize({ width, height: 800 });
   await page.goto(`${DUMMY}/`);
   await expect(page.locator(".nd-sessions [data-local-session]").first()).toBeVisible();
-}
-
-// サインインした本番の配信物で、会話を 1 つ開く。見本のデータはサインアウトを出さない
-async function openSignedIn(page: Page, width: number): Promise<void> {
-  await page.setViewportSize({ width, height: 800 });
-  const world = newWorld({ session: sessionRow() });
-  pushLines(world, [humanLine(1)]);
-  await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
-  await fakeSignout(page);
-  await serveLocal(page, world);
-  await signIn(page, urlOf());
 }
 
 for (const width of [800, 1280]) {
@@ -83,20 +70,6 @@ for (const width of [800, 1280]) {
   });
 }
 
-test("サイドバーを畳んでいても、承認待ちの一覧を出していても開く", async ({ page }) => {
-  await open(page, 1280);
-  await bar(page).getByRole("button", { name: "承認待ち・問い合わせ" }).click();
-  await expect(page.locator('#side[data-kind="approvals"]')).toBeVisible();
-  await mark(page).click();
-  await expect(settingsLink(page)).toBeVisible();
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("Control+b");
-  await expect(page.locator("#side")).toBeHidden();
-  await mark(page).click();
-  await settingsLink(page).click();
-  await expect(page).toHaveURL(/\/me$/);
-});
-
 test("キーボードだけで開いて行を選び、Esc で閉じて人のマークへ戻る。矢印の移動はそのまま動く", async ({ page }) => {
   await open(page, 1280);
   await bar(page).getByRole("button", { name: "セッション", exact: true }).focus();
@@ -133,44 +106,4 @@ test("外側を押すと閉じ、フォーカスは人のマークへ戻る。�
   await expect(panel(page)).toBeHidden();
   await expect(page.locator(".nd-teams > button")).toBeFocused();
   await expect(page.locator(".nd-teams > .nd-menu-panel")).toBeVisible();
-});
-
-test("設定のパネルを開いているとき、「設定」で、開いていた項目のままそのタブへ移る", async ({ page }) => {
-  expect(paneled(page.viewportSize()!)).toBe(true);
-  await open(page, 1280);
-  const href = await page.locator(".nd-sessions [data-local-session] a").first().getAttribute("href");
-  await page.goto(`${DUMMY}${href}`);
-  await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
-  await mark(page).click();
-  await panel(page).getByRole("link", { name: "シークレット", exact: true }).click();
-  await expect(page).toHaveURL(/\/me\?item=secrets$/);
-  await page.locator('[data-layout-tab="chat"]').click();
-  await expect(page).toHaveURL(new RegExp(`${href}$`));
-  await mark(page).click();
-  await settingsLink(page).click();
-  await expect(page).toHaveURL(/\/me\?item=secrets$/);
-  await expect(page.locator('[data-panel-host="settings"] [data-item="secrets"] .nd-settings-body')).toBeVisible();
-  await expect(page.locator('[data-layout-tab="settings"]')).toHaveCount(1);
-});
-
-test("390 px では、ヘッダーの人のマークから同じメニューが開き、サインアウトもできる", async ({ page }) => {
-  await open(page, 390);
-  await expect(bar(page)).toHaveCount(0);
-  await expect(page.locator(".nd-account")).toHaveCount(1);
-  await expect(page.locator(".nd-header").getByRole("button", { name: "アカウントと設定 要対応 1 件" })).toBeVisible();
-  await mark(page).click();
-  await expect(panel(page).getByRole("link")).toHaveText(ROWS.map(([name]) => name));
-  const [header, box] = [(await page.locator(".nd-header").boundingBox())!, (await panel(page).boundingBox())!];
-  expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(390);
-  await page.keyboard.press("Escape");
-  await expect(mark(page)).toBeFocused();
-  await mark(page).click();
-  await settingsLink(page).click();
-  await expect(page).toHaveURL(/\/me$/);
-  await openSignedIn(page, 390);
-  await mark(page).click();
-  await panel(page).getByRole("button", { name: "サインアウト" }).click();
-  await expect(page).toHaveURL(/\/signed-out$/);
 });

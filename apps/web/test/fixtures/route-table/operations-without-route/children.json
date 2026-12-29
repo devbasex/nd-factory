@@ -1,4 +1,0 @@
-{
-  "reason": "設定の「チーム」の「子ども」は #3432 で削除した。操作を削除するまでの間だけ、ここに挙げる",
-  "operations": ["children.list", "children.create", "children.update", "children.delete", "children.restore"]
-}

@@ -239,13 +239,6 @@
 
 {
 "method": "POST",
-"path": "/v1/team_child_modes/update",
-"operation": "team_child_modes.update",
-"endpoint": "user"
-},
-
-{
-"method": "POST",
 "path": "/v1/seats/list",
 "operation": "seats.list",
 "endpoint": "user"
@@ -304,41 +297,6 @@
 "method": "POST",
 "path": "/v1/invitations/delete",
 "operation": "invitations.delete",
-"endpoint": "user"
-},
-
-{
-"method": "POST",
-"path": "/v1/children/list",
-"operation": "children.list",
-"endpoint": "user"
-},
-
-{
-"method": "POST",
-"path": "/v1/children/create",
-"operation": "children.create",
-"endpoint": "user"
-},
-
-{
-"method": "POST",
-"path": "/v1/children/update",
-"operation": "children.update",
-"endpoint": "user"
-},
-
-{
-"method": "POST",
-"path": "/v1/children/delete",
-"operation": "children.delete",
-"endpoint": "user"
-},
-
-{
-"method": "POST",
-"path": "/v1/children/restore",
-"operation": "children.restore",
 "endpoint": "user"
 },
 

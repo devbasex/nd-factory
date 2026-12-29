@@ -40,7 +40,7 @@
 
 | 操作 | すること |
 | --- | --- |
-| `connector_apps.list` | 登録がある種類と、登録した日時を返す。メンバーも読める |
+| `connector_apps.list` | 登録がある種類と、最後に登録か入れ替えをした日時を返す。メンバーも読める |
 | `connector_apps.create` | クライアントの ID と秘密を登録する。登録があれば 409 `connector_app_taken` |
 | `connector_apps.update` | 秘密を入れ替える。クライアントの ID も送ると、別のアプリに替えられる |
 | `connector_apps.delete` | 登録と秘密を消す |

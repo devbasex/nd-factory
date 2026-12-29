@@ -99,7 +99,7 @@ export const guardianConsentRow = versionlessRow(1, {
   team_id: idOf("team"),
   agreed_by: idOf("usr"),
   agreed_at: utcDateTime,
-  // 同意した約束の文の版（values.ts の GUARDIAN_PROMISE_VERSION のその時の値）
+  // 同意した約束の文の版
   promise_version: z.int().min(1),
 });
 export type GuardianConsentRow = z.infer<typeof guardianConsentRow>;
@@ -115,7 +115,7 @@ export const childConsentRow = versionlessRow(1, {
   agreed_at: utcDateTime,
   // 足した人が保護者か。偽なら、保護者の同意を得たことを選んで足した
   is_guardian: z.boolean(),
-  // 同意した文の版（values.ts の CHILD_CONSENT_VERSION のその時の値）
+  // 同意した文の版
   consent_version: z.int().min(1),
 });
 export type ChildConsentRow = z.infer<typeof childConsentRow>;

@@ -51,11 +51,11 @@ export function typeInto(field: Element | null | undefined, value: string): void
 }
 
 /**
- * 読み出しと描き直しを進めながら、`check` が通るまで待つ。2 秒で諦める。
+ * 読み出しと描き直しを進めながら、`check` が通るまで待つ。既定では 2 秒で諦める。
  * たいていは初めの数回で通るので、そこまでは時間を空けない。計算（crypto.subtle）の終わりなどを待つ間は、空回りさせずに譲る
  */
-export async function until(check: () => void): Promise<void> {
-  const deadline = performance.now() + 2_000;
+export async function until(check: () => void, timeout = 2_000): Promise<void> {
+  const deadline = performance.now() + timeout;
   for (let turn = 0; ; turn += 1) {
     await act(async () => new Promise((resolve) => void (turn < 4 ? setImmediate(resolve) : setTimeout(resolve, 1))));
     try {

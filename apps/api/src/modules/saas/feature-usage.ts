@@ -51,15 +51,15 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   // 使うのは、ほかの会話の文と同じ local_inputs.create。専用の操作が無い
   pc_diagnosis_guide: "unmeasured",
   account_groups: ["account_groups.create"],
-  // チャイルドモードは、やめた分も数える
-  "guide.kids_mode": ["team_child_modes.update", "children.create", "children.update"],
+  // 絞る操作が無い（#3434）
+  "guide.kids_mode": "unmeasured",
 };
 
 // 使われ方が少なくて当たり前なので判定しない操作。後始末の動詞と、初めの設定・メンバーと権限・運営の対象の操作。新しく足した操作は、ここに当たらなければ判定される
 const SELDOM_VERBS: ReadonlySet<string> = new Set(["delete", "remove", "revoke", "withdraw", "cancel", "dismiss", "leave", "archive", "close"]);
 const SELDOM_ENTITIES: ReadonlySet<string> = new Set([
   "sessions", "users", "logins", "login_links", "allowed_domains", "local_browsers",
-  "teams", "seats", "children", "connector_apps", "invitations", "projects", "project_transfers", "delegations",
+  "teams", "seats", "connector_apps", "invitations", "projects", "project_transfers", "delegations",
   "github_installations", "repositories", "work_repositories", "shared_document_places", "cloud_federations", "settings_backups", "notification_targets",
   "machines", "machine_teams", "machine_concurrency", "machine_runtime", "machine_auto_update", "machine_session_carry", "machine_stops", "machine_starts", "machine_storage_alerts", "machine_registrations",
   "ndf_auths", "ndf_auth_logins", "spend_caps", "saas_flags", "saas_owners", "saas_developer_modes",
