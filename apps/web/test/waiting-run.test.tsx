@@ -73,7 +73,7 @@ function screen(item: BellItem, over: Partial<ContainerRow> = {}, refused: Recor
   let dismissed = 0;
   const view = render(
     <SessionFeedContext value={{ ...NO_FEED, kind: "ready", machines: [machine], containers: [container(over)], projects: [{ project_id: "prj_a", team_id: "team_a" }] as never }}>
-      <ItemWaiting client={client} io={io} item={item} asked={[]} onSent={() => {}} onDismissed={() => dismissed++} />
+      <ItemWaiting client={client} io={io} item={item} asked={[]} onSent={() => {}} onDismissed={() => dismissed++} onAnswered={() => {}} />
     </SessionFeedContext>,
   );
   return { ...view, calls: (name: string) => calls.filter((c) => c.name === name).map((c) => c.item), dismissed: () => dismissed };

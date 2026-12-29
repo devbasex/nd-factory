@@ -43,6 +43,9 @@ const teamsList = defineOperation({
 
 const echo: Handler = async (item) => ({ result: { ok: true, item: { label: (item as { label: string }).label } }, writes: [] });
 
+// 対象を引くときの主体。依頼を指さない要素では、だれでも同じ対象になる
+const PERSON: Principal = { kind: "human", userId: "usr_01890a5d-ac96-774b-bcce-000000000001" as Id<"usr">, cognitoSub: "acme-sub-1", sessionId: "acme-jti-1", boundAuthTime: "2026-12-01T00:00:00.000Z", authTime: 1 };
+
 const openScope: ScopeReader = {
   seatsOf: async () => [],
   projectsOfTeams: async () => [],
@@ -282,9 +285,9 @@ describe("defaultApiDeps", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
     const op = (name: string) => OPERATIONS.find((o) => o.name === name);
     for (const name of HANDLED_OPERATIONS) {
-      expect(await deps.scope.projectOfTarget(op(name) as OperationDef, {}), name).toEqual({ kind: "none" });
+      expect(await deps.scope.projectOfTarget(op(name) as OperationDef, {}, PERSON), name).toEqual({ kind: "none" });
     }
-    expect(await deps.scope.projectOfTarget(op("projects.get") as OperationDef, { project_id: "prj_01890a5d-ac96-774b-bcce-000000000004" })).toBeNull();
+    expect(await deps.scope.projectOfTarget(op("projects.get") as OperationDef, { project_id: "prj_01890a5d-ac96-774b-bcce-000000000004" }, PERSON)).toBeNull();
   });
 
   it.each([
@@ -572,7 +575,7 @@ describe("createApiScope の要素の対象", () => {
     ["seats.update", { team_id: TEAM, user_id: USER, role: "member", version: 1 }],
     ["invitations.delete", { team_id: TEAM, invitation_id: INVITATION, version: 1 }],
   ])("%s はチームを対象にし、席と役割を認可が照らす", async (name, item) => {
-    expect(await scope.projectOfTarget(opOf(name), item)).toEqual({
+    expect(await scope.projectOfTarget(opOf(name), item, PERSON)).toEqual({
       kind: "team",
       teamId: TEAM,
     });
@@ -584,22 +587,22 @@ describe("createApiScope の要素の対象", () => {
         invitation_id: INVITATION,
         team_id: TEAM,
         idempotency_key: "0193a1b2-0000-7000-8000-000000000001",
-      }),
+      }, PERSON),
     ).toEqual({ kind: "none" });
   });
 
   it.each([["teams.create"], ["teams.list"], ["users.get"], ["logins.delete"]])("%s は既にある対象を指さない", async (name) => {
-    expect(await scope.projectOfTarget(opOf(name), {})).toEqual({
+    expect(await scope.projectOfTarget(opOf(name), {}, PERSON)).toEqual({
       kind: "none",
     });
   });
 
   it("形の違うチームの ID と、行の無いプロジェクトを指す要素は「無い」", async () => {
-    expect(await scope.projectOfTarget(opOf("teams.get"), { team_id: "team_x" })).toBeNull();
+    expect(await scope.projectOfTarget(opOf("teams.get"), { team_id: "team_x" }, PERSON)).toBeNull();
     expect(
       await scope.projectOfTarget(opOf("teams.get"), {
         project_id: "prj_01890a5d-ac96-774b-bcce-000000000004",
-      }),
+      }, PERSON),
     ).toBeNull();
   });
 });

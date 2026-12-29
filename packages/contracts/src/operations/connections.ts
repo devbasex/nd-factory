@@ -134,9 +134,9 @@ export const CONNECTION_OPERATIONS = [
     after: [{ read: "connections.list", target: "result.item.connection_id" }],
     examples: { normal: CREATED.map(changed), edge: [] },
   }),
-  // 送った項目だけを変える。account_group は移す先。future_projects は本人だけが変えられる。同じプロジェクトを入れるのと外すのの両方に書けば、入れる
+  // 送った項目だけを変える。account_group は移す先。access（書く範囲）は本人のログインだけ、future_projects は本人だけが変えられる。同じプロジェクトを入れるのと外すのの両方に書けば、入れる
   write("connections.update", ["F2"], "manage", AUDITED, {
-    item: z.strictObject({ ...target, version, enabled: z.boolean().optional(), account_group: heldAccountGroupRef.optional(), future_projects: z.boolean().optional(), add_project_ids: projectIds.optional(), remove_project_ids: projectIds.optional() }),
+    item: z.strictObject({ ...target, version, enabled: z.boolean().optional(), access: access.optional(), account_group: heldAccountGroupRef.optional(), future_projects: z.boolean().optional(), add_project_ids: projectIds.optional(), remove_project_ids: projectIds.optional() }),
     sameTarget: ["connection_id"],
     reasons: [FEATURE_DISABLED, SCOPE, TAKEN],
     result: okItem(changedRow),

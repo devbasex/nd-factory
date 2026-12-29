@@ -51,7 +51,7 @@ const reasons = [FEATURE_DISABLED];
 export const CONNECTOR_CONFIRMATIONS_HIDDEN_FROM_DELEGATION = ["connector_confirmations.list", "connector_confirmations.get"] as const;
 
 export const CONNECTOR_CONFIRMATION_OPERATIONS = [
-  // 今答えれば進むものだけを返す。答えたもの・期限を過ぎたもの・接続の無くなったものは返さない
+  // 今答えれば進むものだけを返す。答えたもの・期限を過ぎたもの・接続の無くなったもの・接続を読むだけに戻したものは返さない
   read("connector_confirmations.list", ["F2"], {
     item: z.strictObject(pageItem),
     result: okList(listedRow),

@@ -9,6 +9,7 @@ import { type BootDeps, boot } from "../../src/app/boot.ts";
 import { composeApp } from "../../src/app/compose.ts";
 import { forgetSessionFiles } from "../../src/screens/local/editor-connection.ts";
 import { DUMMY_SESSION } from "../../src/dummy/device.ts";
+import { snapshotKinds } from "../../e2e/support/device-db.ts";
 import { answerLocal, type LocalWorld } from "../../e2e/support/local-server.ts";
 import { until } from "./render.tsx";
 
@@ -18,6 +19,15 @@ import { until } from "./render.tsx";
 
 /** 起動からの描画は部品 1 つより重いので、混んだランナーでも諦めない時間を待つ */
 export const settle = (check: () => void) => until(check, 10_000);
+
+/** その種類の写しが、端末のデータベースに置かれるまで待つ */
+export async function isKept(kind: string): Promise<void> {
+  let kinds: string[] = [];
+  await settle(() => {
+    void snapshotKinds({ evaluate: (read: () => unknown) => read() } as never).then((found) => (kinds = found));
+    if (!kinds.includes(kind)) throw new Error(`写しが無い: ${kind}`);
+  });
+}
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 

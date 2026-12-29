@@ -10,7 +10,7 @@ import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY, SERVICE_VERSION_PATH } from "
 import { type OperationName, OPERATIONS, operationByRoute } from "@nd-factory/contracts/operations";
 import { isRetiredTable } from "@nd-factory/contracts/tables";
 import { environmentKind, type EnvironmentKind } from "@nd-factory/contracts/values";
-import { createCognitoCheck, type AuthReaders, type AuthSetup, type CognitoAdmin } from "@nd-factory/core/auth";
+import { createCognitoCheck, type AuthReaders, type AuthSetup, type CognitoAdmin, type Principal } from "@nd-factory/core/auth";
 import { verifyLoginToLink } from "@nd-factory/core/auth/verify-login-link";
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import { confirmationStageOf, visibleProjectIds, type ScopeReader, type Target } from "@nd-factory/core/authorize";
@@ -164,13 +164,13 @@ const isRecord = (value: unknown): value is Record<string, unknown> => value !==
 // ほか（作る操作・自分の利用者・一覧）は既にある対象を指さない
 // 手元のマシンと手元の会話の操作も対象を持たず、持ち主の照合はハンドラーが行う
 // 開発者モードの操作も対象を持たせず、見えるプロジェクトかはハンドラーが照らす。対象にすると、断った要求の記録がプロジェクトの監査ログに残り、ほかのメンバーに開発者モードがあることが伝わる
-async function targetOf(db: Db, op: OperationDef, item: unknown): Promise<Target | null> {
+async function targetOf(db: Db, op: OperationDef, item: unknown, principal: Principal): Promise<Target | null> {
   const local = machineTargetOf(op) ?? localTargetOf(op);
   if (local !== null) return local;
   if (op.entity === "saas_developer_modes") return { kind: "none" };
   const fields = isRecord(item) ? item : {};
   if ("project_id" in fields) return projectTargetOf(db, fields["project_id"]);
-  if ("approval_id" in fields) return approvalTargetOf(db, fields["approval_id"]);
+  if ("approval_id" in fields) return approvalTargetOf(db, fields["approval_id"], principal);
   if (op.name === "invitations.accept") return { kind: "none" };
   if ("team_id" in fields) {
     const teamId = typeof fields["team_id"] === "string" ? parseId("team", fields["team_id"]) : null;
@@ -185,7 +185,7 @@ export function createApiScope(db: Db): ScopeReader {
   return {
     seatsOf: createSeatsOf(db),
     projectsOfTeams: createProjectsOfTeams(db),
-    projectOfTarget: (op, item) => targetOf(db, op, item),
+    projectOfTarget: (op, item, principal) => targetOf(db, op, item, principal),
     laneOf: async () => [],
     transferTargetOf: async () => null,
     // 変えられるのが名前だけの projects.update に、人だけの要素は無い

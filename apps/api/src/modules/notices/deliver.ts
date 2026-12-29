@@ -96,17 +96,19 @@ export async function noticeMessage(deps: Pick<DeliverDeps, "db" | "webOrigin">,
   if (notice.storage !== undefined || notice.project_id === undefined) return { kind: notice.kind, url: noticeUrl(deps.webOrigin, notice), tag: notice.target_id, storage: storageNoticeFacts.safeParse(notice.storage).data };
   // 仕事のリポジトリの通知には、詳しい内容を出す通知先でも名前と題を、どの通知先でも依頼の題を載せない（I36）
   const work = (await workProjectOf(db, notice.user_id))?.row.project_id === notice.project_id;
-  const hidden = detailed && work;
+  // 持ち主だけが読める依頼の通知には、どの通知先でも名前・番号・題を載せない。Slack の通知先は、ほかのメンバーも読むことがある
+  const ownerOnly = notice.owner_only === true;
+  const hidden = ownerOnly || (detailed && work);
   const project = detailed && !hidden ? (await loadProject(db, notice.project_id))?.row.name : undefined;
   // 依頼の題（「承認待ち・問い合わせ」の行の題）は、詳しい内容を出さない通知先にも載せる
-  const subject = !work && notice.target_id.startsWith("apr_") ? (await loadApproval(db, notice.project_id, notice.target_id))?.row.title : undefined;
+  const subject = !work && !ownerOnly && notice.target_id.startsWith("apr_") ? (await loadApproval(db, notice.project_id, notice.target_id))?.row.title : undefined;
   return {
     kind: notice.kind,
     url: noticeUrl(deps.webOrigin, notice),
     // 依頼の ID を印にする。同じ依頼の通知は端末で 1 つにまとまり、答えたフロントがこの印で閉じる
     tag: notice.target_id,
     issues: hidden ? [] : notice.issue_numbers,
-    // 仕事のリポジトリでは、変わる動作の 1 文も載せない
+    // 名前と題を載せない通知では、変わる動作の 1 文も載せない
     approval: hidden && notice.approval !== undefined ? { ...notice.approval, behavior: undefined } : notice.approval,
     details: { project, title: hidden ? undefined : notice.issue_title, subject },
   };

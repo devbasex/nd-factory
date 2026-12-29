@@ -268,6 +268,38 @@ describe("readSessionQueue", () => {
     ]);
   });
 
+  describe("手で始めたリリース（`ndf run --status` の kind=release の行。#3446）", () => {
+    const row = { kind: "release", name: "patch", usd: 0, result: "running", step: "open_pr", reason: null, pr: 35, version: "0.0.2", started_at: "2026-12-14T09:50:00+00:00", updated_at: "2026-12-14T09:51:00+00:00" };
+    const sent = { step: "wait_ci", version: "0.0.2", pr: 35, started_at: "2026-12-14T09:50:00.000Z" };
+    const noPlan = { ...OLD_QUEUE, items: [], metrics: { status_version: 1, state: "stopped", repos: [] } };
+    const read = async (plan: object, release: object) => {
+      const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok(plan) : ok({ ...RUNS, items: [release] })));
+      return await readQueueIn(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    };
+
+    it.each([
+      ["PR の作成", { step: "open_pr" }, "running"],
+      ["CI 待ち", { step: "wait_ci" }, "running"],
+      ["CI 待ちで止まった", { step: "wait_ci", result: "stopped", reason: "403" }, "stuck"],
+      ["プロセスが消えた", { step: "wait_ci", result: "lost" }, "stuck"],
+      ["承認待ち", { step: "wait_approval", result: "waiting" }, "approval_held"],
+    ])("計画の無いセッションでは、キューの項目として進みを添えて送る: %s", async (_name, over, result) => {
+      const queue = await read(noPlan, { ...row, ...over });
+      expect(queue).toMatchObject({ state: null, runs: [] });
+      expect(queue?.items).toHaveLength(1);
+      expect(queue?.items[0]).toMatchObject({ kind: "release", name: "patch", repo: "-", result, release_progress: { ...sent, step: over.step } });
+    });
+
+    it("計画のあるセッションでは計画の項目だけを送り、同じリリースを二重に出さない", async () => {
+      const queue = await read({ ...OLD_QUEUE, items: [{ ...row, repo: "/work/acme-app", step: "wait_ci" }] }, row);
+      expect(queue?.items.map((item) => [item.repo, item.name, item.result, item.release_progress])).toEqual([["acme-app", "patch", "running", sent]]);
+    });
+
+    it("計画があって項目にリリースが無ければ、計画が出さないと決めたものなので足さない", async () => {
+      expect((await read({ ...OLD_QUEUE, items: [] }, row))?.items).toEqual([]);
+    });
+  });
+
   it.each([
     ["リポジトリの分を足す", [{ repo: "/work/a", outside: 3 }, { repo: "/work/b", outside: 1 }], 4],
     ["外れたものが無い", [{ repo: "/work/a", outside: 0 }], undefined],

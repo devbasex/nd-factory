@@ -43,7 +43,7 @@ export type ScopeReader = {
   // チームに今割り当てたプロジェクト。team-projects の索引の候補を、プロジェクトの行の強い整合の読みで確かめた分だけ
   projectsOfTeams(teamIds: readonly TeamId[]): Promise<readonly TeamProject[]>;
   // 要素の対象。ID の形が操作と合わない・対象が無いときは null
-  projectOfTarget(op: OperationDef, item: unknown): Promise<Target | null>;
+  projectOfTarget(op: OperationDef, item: unknown, principal: Principal): Promise<Target | null>;
   // 手元のマシンに今割り当てた実行（実行の行を強い整合で読む）
   laneOf(principal: MachinePrincipal): Promise<readonly LaneAssignment[]>;
   // 要素が、割り当てを移す途中のプロジェクトの名前だけを読む要素なら、その移す先。ほかは null
@@ -124,34 +124,48 @@ export async function visibleProjectIds(principal: Principal, scope: ScopeReader
   }
 }
 
+type RequestReject = "human_only" | "scope_insufficient" | null;
+
+function missionReject(op: OperationDef): RequestReject {
+  // 閉じる操作だけを断る。後から足した操作は、印を付けなければ初めから本人と同じに呼べる（docs/nd-factory/mission-freedom.md の「ミッションの証明」）
+  if (op.endpoint !== "user") return "scope_insufficient";
+  return op.missionClosed?.when === "always" ? "human_only" : null;
+}
+
+function delegationReject(principal: Extract<Principal, { kind: "delegation" }>, op: OperationDef, stage: ConfirmationStage): RequestReject {
+  if (op.endpoint !== "user") return "scope_insufficient";
+  // 範囲の並びが空の委任（自分の手元のマシンだけを選んだ委任）は、手元の会話を読む操作の外を、種類によらず断る（決定 6）。
+  // 空なのにフラグの無い委任は作れない形で、来たら全操作を断る
+  if (principal.scope.projectIds.length === 0 && !(principal.scope.localMachines === true && LOCAL_READ_SET.has(op.name))) return "scope_insufficient";
+  if (op.humanOnly === "always" && !delegationMayConfirm(stage)) return "human_only";
+  if (op.delegationKind === null) return "human_only";
+  return DELEGATION_RANK[principal.scope.operations] >= DELEGATION_RANK[op.delegationKind] ? null : "scope_insufficient";
+}
+
+function newcomerReject(principal: Extract<Principal, { kind: "newcomer" }>, op: OperationDef): RequestReject {
+  // まだ利用者へ結んでいない人は、利用者を作る sessions.create だけ
+  if (op.name !== SESSIONS_CREATE) return "scope_insufficient";
+  return principal.isAgent === true ? "human_only" : null;
+}
+
 // 要求全体の拒み。主体ごとに呼べる受け口と、委任の人だけ・種類の照らしと、ミッションの証明に閉じる操作
-function requestReject(principal: Principal, op: OperationDef, stage: ConfirmationStage): "human_only" | "scope_insufficient" | null {
+function requestReject(principal: Principal, op: OperationDef, stage: ConfirmationStage): RequestReject {
   // 開発者モードの接続でも、つないだタブからは呼べない操作
   if (op.closedInTab && isFromTab(principal)) return "human_only";
   switch (principal.kind) {
     case "human":
       return op.endpoint === "user" ? null : "scope_insufficient";
     case "mission":
-      // 閉じる操作だけを断る。後から足した操作は、印を付けなければ初めから本人と同じに呼べる（docs/nd-factory/mission-freedom.md の「ミッションの証明」）
-      if (op.endpoint !== "user") return "scope_insufficient";
-      return op.missionClosed?.when === "always" ? "human_only" : null;
+      return missionReject(op);
     case "delegation":
-      if (op.endpoint !== "user") return "scope_insufficient";
-      // 範囲の並びが空の委任（自分の手元のマシンだけを選んだ委任）は、手元の会話を読む操作の外を、種類によらず断る（決定 6）。
-      // 空なのにフラグの無い委任は作れない形で、来たら全操作を断る
-      if (principal.scope.projectIds.length === 0 && !(principal.scope.localMachines === true && LOCAL_READ_SET.has(op.name))) return "scope_insufficient";
-      if (op.humanOnly === "always" && !delegationMayConfirm(stage)) return "human_only";
-      if (op.delegationKind === null) return "human_only";
-      return DELEGATION_RANK[principal.scope.operations] >= DELEGATION_RANK[op.delegationKind] ? null : "scope_insufficient";
+      return delegationReject(principal, op, stage);
     case "machine":
       return op.endpoint === principal.kind ? null : "scope_insufficient";
     case "db_prep":
       // DB セットアップ関数は操作の表の操作を呼ばない（HTTP のルートを持たない。#13）。関数の中の処理の判定は #6 が足す
       return "scope_insufficient";
     case "newcomer":
-      // まだ利用者へ結んでいない人は、利用者を作る sessions.create だけ
-      if (op.name !== SESSIONS_CREATE) return "scope_insufficient";
-      return principal.isAgent === true ? "human_only" : null;
+      return newcomerReject(principal, op);
     case "github":
     case "patrol":
       // 利用者向けの操作と、ほかの主体向けの経路を呼べない
@@ -223,7 +237,7 @@ const isSeenByAnyPerson = (principal: Principal, target: Target): boolean =>
 
 // 要素ごと: 見えない → 人だけの要素 → 役割 の順。見えない要素は役割を照らさない
 async function itemAuthz(principal: Principal, viewOnce: () => Promise<View>, op: OperationDef, item: unknown, scope: ScopeReader, stage: ConfirmationStage): Promise<ItemAuthz> {
-  const target = await scope.projectOfTarget(op, item);
+  const target = await scope.projectOfTarget(op, item, principal);
   if (target === null) return NOT_FOUND;
   const seen: Seen | null = isSeenByAnyPerson(principal, target) ? { projectId: null, role: null } : await visibility(await viewOnce(), op, item, target, scope);
   if (seen === null) return NOT_FOUND;

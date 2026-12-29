@@ -160,40 +160,61 @@ function keepTitles(queue: SessionQueue, before: SessionQueue | null): SessionQu
 /** キューの失敗を会話へ自動で頼むのに要るもの（#1084）。clock は会話への文の ID と時刻、audit は頼んだことを残す操作の記録の行 */
 export type QueueAsk = { readonly clock: Clock; readonly audit: AskAudit };
 
-// 送られたセッションのキューで、行を丸ごと上書きする。このマシンに行の無いセッション（削除したものと、知らないもの）のキューは捨てる。
-// ask があれば、キューの失敗の段を決めて、今頼む段のものをそのセッションの会話へ頼む（queue-asks.ts）。頼めなくてもキューは書く。
-// キューは変わったときだけ届くので、送られなかった動いているセッションも、段の期限（failure_due）を過ぎていれば、そのときだけキューを読んで次の段へ頼む（#1656）
-export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: readonly HeartbeatQueue[], nowMs: number, ask?: QueueAsk): Promise<void> {
-  if (queues.length === 0 && ask === undefined) return;
-  const containers = await readContainers(db, machineId);
+/** キューと、そのセッションのコンテナの行 */
+type Triaged = { readonly container: SessionContainerRow; readonly queue: SessionQueue | null };
+
+// 送られたセッションのキューで、行を丸ごと上書きする。このマシンに行の無いセッション（削除したものと、知らないもの）のキューは捨てる
+async function writeSentQueues(db: Db, machineId: Id<"mch">, queues: readonly HeartbeatQueue[], containers: readonly SessionContainerRow[], nowMs: number): Promise<Triaged[]> {
   const received_at = new Date(nowMs).toISOString();
-  const triaged: { readonly container: SessionContainerRow; readonly queue: SessionQueue | null }[] = [];
+  const written: Triaged[] = [];
   for (const { session_id, queue: sent } of queues) {
     const container = containers.find((row) => row.session_id === session_id);
     if (container === undefined) continue;
     // 項目も、止まった実行も、題の無い実行も無ければ、前のキューを読まない
-    const before = sent.items.length === 0 && strayStops(sent).length === 0 && sent.runs.every((run) => run.title != null) ? null : await readQueue(db, machineId, session_id, nowMs);
-    const queue = keepTitles(stampSince(sent, before?.queue ?? null, received_at), before?.queue ?? null);
+    const isPlain = sent.items.length === 0 && strayStops(sent).length === 0 && sent.runs.every((run) => run.title != null);
+    const before = isPlain ? null : ((await readQueue(db, machineId, session_id, nowMs))?.queue ?? null);
+    const queue = keepTitles(stampSince(sent, before, received_at), before);
     const item = rowToCreate(sessionQueueCodec, { version: 1, machine_id: machineId, session_id, queue, received_at, expire_at: Math.floor(nowMs / 1000) + QUEUE_RETENTION_SECONDS });
     await write(db, { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
-    triaged.push({ container, queue });
+    written.push({ container, queue });
   }
-  if (ask === undefined) return;
-  const sent = new Set(queues.map((queue) => queue.session_id));
+  return written;
+}
+
+// 送られなかった動いているセッションのうち、段の期限（failure_due）を過ぎたもののキューを読む（#1656）
+async function readOverdueQueues(db: Db, machineId: Id<"mch">, containers: readonly SessionContainerRow[], sent: ReadonlySet<string>, nowMs: number): Promise<Triaged[]> {
+  const read: Triaged[] = [];
   for (const container of containers) {
-    if (sent.has(container.session_id) || container.state !== "running" || container.failure_due == null || Date.parse(container.failure_due) > nowMs) continue;
-    triaged.push({ container, queue: (await readQueue(db, machineId, container.session_id, nowMs))?.queue ?? null });
+    const { session_id, state, failure_due } = container;
+    if (sent.has(session_id) || state !== "running" || failure_due == null || Date.parse(failure_due) > nowMs) continue;
+    read.push({ container, queue: (await readQueue(db, machineId, session_id, nowMs))?.queue ?? null });
   }
+  return read;
+}
+
+// キューの失敗の段を決めて、今頼む段のものをそのセッションの会話へ頼む（queue-asks.ts）
+async function askFailures(db: Db, machineId: Id<"mch">, triaged: readonly Triaged[], nowMs: number, ask: QueueAsk): Promise<void> {
   // 会話と会話への文の行は、失敗があるときに 1 回だけ読む
   let read: { sessions: readonly ListedSessionRow[]; inputs: readonly LocalInputRow[] } | null = null;
   for (const { container, queue } of triaged) {
     const failing = queue !== null && queueFailures(queue, nowMs).length > 0;
     if (failing) read ??= { sessions: await readSessions(db, machineId), inputs: await readInputs(db, machineId, nowMs) };
     const asks = failing && read !== null ? autoAskWrites({ machineId, container, queue, ...read, ...ask }) : { writes: [], marks: [], due: null };
-    const writes = [...asks.writes, ...triageMarks(container, asks, received_at)];
+    const writes = [...asks.writes, ...triageMarks(container, asks, new Date(nowMs).toISOString())];
     // 書けなければ、次のハートビートで同じ失敗をまた頼む
     if (writes.length > 0) await writeAtomically(db, writes);
   }
+}
+
+// 送られたセッションのキューを書く。ask があれば、キューの失敗を会話へ頼む。頼めなくてもキューは書く。
+// キューは変わったときだけ届くので、送られなかった動いているセッションも、段の期限を過ぎていれば次の段へ頼む（#1656）
+export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: readonly HeartbeatQueue[], nowMs: number, ask?: QueueAsk): Promise<void> {
+  if (queues.length === 0 && ask === undefined) return;
+  const containers = await readContainers(db, machineId);
+  const written = await writeSentQueues(db, machineId, queues, containers, nowMs);
+  if (ask === undefined) return;
+  const overdue = await readOverdueQueues(db, machineId, containers, new Set(queues.map((queue) => queue.session_id)), nowMs);
+  await askFailures(db, machineId, [...written, ...overdue], nowMs, ask);
 }
 
 // 段を尽くした失敗の印と、次に段の期限を見る時刻を、セッションのコンテナの行に書く。変わらなければ書かない

@@ -26,7 +26,8 @@ const connector = z
     // 読むだけのときと、書くときに相手へ求める権限
     scopes: z.strictObject({ read: z.array(text), write: z.array(text) }),
     // 読む・書くの区別は、相手の印（readOnlyHint）でなくこの宣言を正とする
-    tools: z.array(z.strictObject({ name: text, access: connectorAccess })).min(1).refine((tools) => isUnique(tools.map((tool) => tool.name)), { message: "道具の名前が重なる" }),
+    // label は確認に出す操作の名前、target は渡す値のうち書く先を指す項目の名前
+    tools: z.array(z.strictObject({ name: text, access: connectorAccess, label: localized, target: text.optional() })).min(1).refine((tools) => isUnique(tools.map((tool) => tool.name)), { message: "道具の名前が重なる" }),
     flag: z.enum(FEATURE_FLAG_NAMES),
   })
   .refine(({ id, flag }) => flag === `connectors.${id}`, { message: "flag は connectors.<id>" })

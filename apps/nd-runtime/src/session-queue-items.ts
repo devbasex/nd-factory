@@ -95,6 +95,19 @@ function releaseProgressOf({ kind, step, version, pr, started_at }: z.infer<type
   return { release_progress: { step: textOf(step), version: textOf(version), pr: atLeast(pr, 1), started_at: started_at == null ? null : new Date(started_at).toISOString() } };
 }
 
+/** 実行（`ndf run --status`）のリリースの行の結果を、キューの項目の語にする。`ndf supervisor --status` が手で始めたリリースに付ける語と同じ（ai-plugins の `queue/status.py` の `_OF_PROGRESS`） */
+const RELEASE_RUN_RESULTS: ReadonlyMap<string, string> = new Map([
+  ["waiting", "approval_held"],
+  ["stopped", "stuck"],
+  ["lost", "stuck"],
+]);
+const releaseRunSchema = z.looseObject({ kind: z.literal("release"), result: z.string() });
+/** 実行のリリースの行を、キューの 1 件にする。`ndf run --status` はリポジトリを返さないので、呼ぶ側が渡す。リリースの行でないか、形が違えば null */
+export function releaseItemOf(repo: string, raw: unknown): QueueItem | null {
+  const row = releaseRunSchema.safeParse(raw).data;
+  return row === undefined ? null : queueItemOf({ ...row, repo, result: RELEASE_RUN_RESULTS.get(row.result) ?? row.result });
+}
+
 /** キューの 1 件。形が違えば null */
 export function queueItemOf(raw: unknown): QueueItem | null {
   const parsed = queueItemSchema.safeParse(raw);

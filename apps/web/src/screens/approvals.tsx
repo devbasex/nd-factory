@@ -232,7 +232,7 @@ function WaitingDetail({ client, io, frame, entry, text, back, asked, onAnswered
       {entry.approval !== null ? (
         <ApprovalWaiting client={client} io={io} frame={frame} approvalId={entry.approval.id} projectId={entry.approval.projectId} onSettled={() => onAnswered("screens.approvals.notes.answered")} onRead={({ missing }) => void (missing && onMissing())} />
       ) : entry.item !== null ? (
-        <ItemWaiting client={client} io={io} item={entry.item} asked={asked} onSent={() => onAnswered("screens.approvals.notes.sent")} onDismissed={() => onAnswered("screens.approvals.notes.dismissed")} />
+        <ItemWaiting client={client} io={io} item={entry.item} asked={asked} onSent={() => onAnswered("screens.approvals.notes.sent")} onDismissed={() => onAnswered("screens.approvals.notes.dismissed")} onAnswered={onAnswered} />
       ) : null}
       <ConversationLink place={entry.item?.place ?? null} />
     </>

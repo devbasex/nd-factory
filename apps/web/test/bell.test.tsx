@@ -90,7 +90,7 @@ const PROJECTS = [
 const MACHINES = [machine(PC, "acme-pc")];
 
 function sourceOf(sessions: SessionRow[], over: Partial<BellSource> = {}): BellSource {
-  return { rows: listSessions({ machines: MACHINES, sessions, now: NOW }), machines: MACHINES, containers: [], failures: [], approvals: [], teams: TEAMS, projects: PROJECTS, now: NOW, ...over };
+  return { rows: listSessions({ machines: MACHINES, sessions, now: NOW }), machines: MACHINES, containers: [], failures: [], approvals: [], confirmations: [], teams: TEAMS, projects: PROJECTS, now: NOW, ...over };
 }
 
 describe("ベルに並べるもの", () => {
@@ -115,6 +115,23 @@ describe("ベルに並べるもの", () => {
     const shown = (containers: ContainerRow[]) =>
       bellItems(sourceOf([withGivenName(asked, containers)], { containers, approvals: [approval("apr_1", { place: { machine_id: PC, container_id: SES, repository: "acme/web" } } as never)] }))!.map((item) => [item.kind, item.session]);
     expect(shown(named)).toEqual([["approval", "ログインの改善"], ["question", "ログインの改善"]]);
+  });
+
+  it("コネクタの書き込みの確認を、頼んだセッションの名前と一緒に並べ、期限の切れたものは並べない。会話が一覧に無くても出す（#3454）", () => {
+    const SES = "ses_00000000-0000-4000-8000-0000000000e1";
+    const confirmation = (id: string, session_id: string, expires_at = "2026-01-02T12:05:00.000Z") => ({ confirmation_id: id, connector: "notion", connection_id: "cnn_1", account_group: "default", session_id, tool: "notion-update-page", created_at: "2026-01-02T11:55:00.000Z", expires_at }) as never;
+    const source = sourceOf([session("work", "waiting", { container_id: SES, place: { name: "web" } } as never)], {
+      containers: [container(SES, { state: "running", step: null, problem: null, name: "ログインの改善" } as never)],
+      confirmations: [confirmation("cnf_1", SES), confirmation("cnf_2", "ses_gone"), confirmation("cnf_3", SES, AT)],
+    });
+    const items = bellItems(source)!;
+    expect(items.map((item) => [item.kind, item.machine, item.place?.session_id, item.since, item.to])).toEqual([
+      ["connector", "acme-pc", "work", "2026-01-02T11:55:00.000Z", "/approvals?item=connector%3Acnf_1"],
+      ["connector", null, undefined, "2026-01-02T11:55:00.000Z", "/approvals?item=connector%3Acnf_2"],
+    ]);
+    // 答えを待つ間も会話は続けられるが、一覧では要対応にする
+    expect(items.some(blocksConversation)).toBe(false);
+    expect(withAttention(source.rows, items)[0]!.state).toBe("attention");
   });
 
   it("端末の許可とブラウザーでの承認を並べ、期限の切れた承認と `ndf run` の会話の印は並べない（#763）", () => {

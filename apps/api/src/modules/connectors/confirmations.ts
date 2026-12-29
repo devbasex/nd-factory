@@ -33,8 +33,8 @@ const shownOf = ({ confirmation_id, connector, connection_id, session_id, tool, 
   account_group: refOf(groups.get(connection_id)),
 });
 
-/** 接続ごとの、今入っているアカウントグループ。切断した接続は持たない */
-const groupsOf = async (...given: Parameters<typeof connectionsOf>) => new Map((await connectionsOf(...given)).map(({ row }) => [row.connection_id, row.account_group]));
+/** 書ける接続ごとの、今入っているアカウントグループ。切断した接続と、読むだけに戻した接続は持たない（答えても送れないので、確認も見せない） */
+const groupsOf = async (...given: Parameters<typeof connectionsOf>) => new Map((await connectionsOf(...given)).filter(({ row }) => row.access === "write").map(({ row }) => [row.connection_id, row.account_group]));
 
 /** 本人だけに通す。委任は認可が先に断るが、ミッションの証明は読む操作を通るので、ここで断る */
 const forPerson =

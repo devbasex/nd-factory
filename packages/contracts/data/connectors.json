@@ -14,10 +14,10 @@
     ],
     "scopes": { "read": ["default"], "write": ["default"] },
     "tools": [
-      { "name": "notion-search", "access": "read" },
-      { "name": "notion-fetch", "access": "read" },
-      { "name": "notion-create-pages", "access": "write" },
-      { "name": "notion-update-page", "access": "write" }
+      { "name": "notion-search", "access": "read", "label": { "ja": "検索する", "en": "Search" } },
+      { "name": "notion-fetch", "access": "read", "label": { "ja": "ページを読む", "en": "Read a page" } },
+      { "name": "notion-create-pages", "access": "write", "label": { "ja": "ページを作る", "en": "Create pages" }, "target": "parent" },
+      { "name": "notion-update-page", "access": "write", "label": { "ja": "ページを書き換える", "en": "Update a page" }, "target": "page_id" }
     ],
     "flag": "connectors.notion"
   }

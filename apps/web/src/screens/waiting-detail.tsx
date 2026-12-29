@@ -27,6 +27,7 @@ import { useForegroundPolling } from "./shared/foreground-polling.ts";
 import { CommandBlock, RunOnMachine } from "./shared/run-on-machine.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
+import { ConnectorWaiting } from "./waiting-connector.tsx";
 import { ResumeWaiting, StoppedWaiting } from "./waiting-run.tsx";
 
 // 「承認待ち・問い合わせ」（R16）で選んだ行の、材料と答えの欄（docs/nd-factory/detail/web-navigation.md の「承認待ち・問い合わせ」）。
@@ -238,7 +239,7 @@ function PermissionWaiting({ item, place, choice }: { item: BellItem; place: Pla
 }
 
 /** 承認の依頼のほかの、待っているもの */
-export function ItemWaiting({ client, io, item, asked, onSent, onDismissed }: DetailProps & { item: BellItem; asked: readonly AskedQuestion[]; onSent: () => void; onDismissed: () => void }) {
+export function ItemWaiting({ client, io, item, asked, onSent, onDismissed, onAnswered }: DetailProps & { item: BellItem; asked: readonly AskedQuestion[]; onSent: () => void; onDismissed: () => void; onAnswered: (message: MessageKey) => void }) {
   const { t } = useI18n();
   const { about, place } = item;
   return (
@@ -270,6 +271,7 @@ export function ItemWaiting({ client, io, item, asked, onSent, onDismissed }: De
           )}
         </>
       ) : null}
+      {about.type === "connector" ? <ConnectorWaiting client={client} io={io} confirmation={about.confirmation} session={item.session} onAnswered={onAnswered} /> : null}
       {about.type === "resume" ? <ResumeWaiting client={client} io={io} item={{ ...item, about }} /> : null}
       {about.type === "login" ? (
         <>

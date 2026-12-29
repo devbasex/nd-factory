@@ -67,6 +67,13 @@
         "refused": {
           "taken": "An app was already registered by another operation. Check what is shown, then replace it if needed"
         }
+      },
+      "scope": {
+        "title": "What the AI can do",
+        "read": "Read only",
+        "write": "Write too (asks you every time)",
+        "toWrite": "Writing to {{name}} is allowed. You confirm each write in \"Waiting for you\"",
+        "toRead": "{{name}} is now read only"
       }
     }
   }

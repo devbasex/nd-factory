@@ -46,4 +46,4 @@ PR を出してからマージまでの時間の中央値と、取り消した P
 | 内訳は、時間が延びた週だけに出す | 取り消しだけが増えた週にも出す | 待ちは時間の内訳で、取り消しが増えた理由にはならない |
 | 人ごとの数字を出さない | 担当者ごとに分ける | 人を見張る計測をしない（Value 19） |
 
-確かめるテストは、値の取り方が `apps/nd-runtime/test/delivery-flow.test.ts`、フロントが `apps/web/e2e/delivery-flow.spec.ts`（PC とスマートフォンの幅）である。
+確かめるテストは、値の取り方が `apps/nd-runtime/test/delivery-flow.test.ts`、フロントの出す文が `apps/web/test/delivery-flow.test.tsx`、2 つの指標の並びが `apps/web/e2e/delivery-flow.spec.ts`（スマートフォンの幅）である。

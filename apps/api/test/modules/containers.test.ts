@@ -1929,3 +1929,19 @@ describe("キューの失敗を会話へ自動で頼む（#1084・#1330・#1507�
     expect(await at.listed()).toEqual([]);
   });
 });
+
+describe("ハートビートで届くキューの、読み書きを省く所", () => {
+  it("キューが届かず、頼む口も無ければ、コンテナの行も読まない", async () => {
+    const at = setup();
+    const reads = new Proxy(at.db, { get: () => { throw new Error("読んだ"); } });
+    await expect(queuesHeartbeat(reads, MCH, [], at.now.ms)).resolves.toBeUndefined();
+  });
+
+  it("項目も止まった実行も無く、題のそろったキューも、そのまま書く", async () => {
+    const at = setup();
+    const a = (await at.running()) as Id<"ses">;
+    const empty = { status_version: "1", state: "running", concurrency: 2, running: 0, items: [], runs: [] } satisfies HeartbeatQueue["queue"];
+    await queuesHeartbeat(at.db, MCH, [{ session_id: a, queue: empty }], at.now.ms);
+    expect((await at.read(human(OWNER), "session_queues.list", { machine_id: MCH, session_id: a })).items).toMatchObject([{ session_id: a, queue: empty }]);
+  });
+});

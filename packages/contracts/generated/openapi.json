@@ -11908,6 +11908,13 @@
 "enabled": {
 "type": "boolean"
 },
+"access": {
+"type": "string",
+"enum": [
+"read",
+"write"
+]
+},
 "account_group": {
 "anyOf": [
 {

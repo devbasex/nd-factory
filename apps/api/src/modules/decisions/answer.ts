@@ -2,7 +2,7 @@ import { answerCodec, approvalCodec, type AnswerRow, type ApprovalRow, openAppro
 import { acceptanceStartKey } from "@nd-factory/contracts/rows/local/acceptance-tests";
 import { checkIfVersion, deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import { developerMarkOf } from "@nd-factory/core/auth";
-import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { type Loaded, personOf } from "../projects/rows.ts";
 import { failed } from "../teams/rules.ts";
@@ -45,52 +45,74 @@ export function answeredWrites(open: Loaded<OpenApprovalRow>, approval: Loaded<A
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 
+/** 依頼の種類に合う答えか */
+async function isAnswerFor(ctx: HandlerContext, { gate, approval_id }: ApprovalRow, item: Item): Promise<boolean> {
+  // 起票しない答えは、起票の依頼だけが持つ
+  if (item.answer === "rejected") return false;
+  // `ndf ask` の質問と検証依頼は、その答えだけで答え、承認の語では答えない。マージとリリースの承認は、回答では受けない
+  const needsMaterial = gate === "ask" || gate === "verify";
+  return validAnswer(gate, item, needsMaterial ? await readMaterial(ctx.db, approval_id) : {});
+}
+
+type Answerable = { readonly approval: Loaded<ApprovalRow>; readonly open: Loaded<OpenApprovalRow>; readonly owner: Id<"usr"> };
+
+/** 答えてよい依頼と、待っている印と、答える人（マシンの持ち主）。答えられなければ refused に断りを返す */
+async function answerableOf(ctx: HandlerContext, item: Item): Promise<Answerable | { readonly refused: HandlerOutput }> {
+  const refused = (status: number, reason: string) => ({ refused: refuse(status, reason) });
+  const projectId = ctx.authz.projectId;
+  const approval = projectId === null ? null : await loadApproval(ctx.db, projectId, item.approval_id);
+  if (approval === null) return refused(404, "not_found");
+  const { row } = approval;
+  // 廃止したスプリントの依頼（origin が無い）は、待っている実行がもう無い
+  if (row.origin === undefined) return refused(409, "state_mismatch");
+  // 答えると、マシンの持ち主の権限で続きが動く
+  const owner = row.origin.owner_id as Id<"usr">;
+  if (personOf(ctx) !== owner) return refused(403, "not_machine_owner");
+  if (!(await isAnswerFor(ctx, row, item))) return refused(400, "item_invalid");
+  const open = await sessionWaits(ctx.db, row);
+  if (row.state !== "waiting" || open === null) return refused(409, "state_mismatch");
+  // 同じ承認を後から別の依頼が出し直したら、前の依頼への答えは待つ実行へ届かない（#1181）
+  if ((await notWaitedOf(ctx.db, row, await waitingApprovals(ctx.db, row.project_id))) !== null) return refused(409, "state_mismatch");
+  // 見ていない中身を承認させない（I5）
+  if (row.version !== item.version || row.material_digest !== item.material_digest) return refused(409, "version_mismatch");
+  return { approval, open, owner };
+}
+
+/** 確定する答えの欄。start は始めた受け入れテストの記録 */
+async function answerFieldsOf(ctx: HandlerContext, item: Item, owner: Id<"usr">, start: Awaited<ReturnType<typeof startOf>>, now: string): Promise<AnswerOf> {
+  // 回答した人の呼び名は、NDF が回答に残す（`ndf ask` の質問と検証依頼）
+  const mark = developerMarkOf(ctx.principal);
+  const name = item.answer === "reply" || isVerifyWord(item.answer) ? await displayNameOf(ctx.db, owner) : "";
+  return {
+    answer_id: item.idempotency_key,
+    word: item.answer,
+    ...(item.reason === undefined ? {} : { reason: item.reason }),
+    ...(item.option === undefined ? {} : { option: item.option }),
+    ...(item.step === undefined ? {} : { step: item.step }),
+    ...(start?.row.substituted === true ? { substitution: { required: start.row.required, actual: start.row.actual } } : {}),
+    answered_by: { kind: "human", user_id: owner },
+    ...(mark === undefined ? {} : { developer_mode: mark }),
+    ...(name === "" ? {} : { answered_by_name: name }),
+    answered_at: now,
+  };
+}
+
 export const approvalsAnswerHandler =
   (): Handler =>
   async (raw, ctx) => {
     const item = raw as Item;
-    const projectId = ctx.authz.projectId;
-    const approval = projectId === null ? null : await loadApproval(ctx.db, projectId, item.approval_id);
-    if (approval === null) return refuse(404, "not_found");
-    const { origin } = approval.row;
-    // 廃止したスプリントの依頼（origin が無い）は、待っている実行がもう無い
-    if (origin === undefined) return refuse(409, "state_mismatch");
-    // 答えると、マシンの持ち主の権限で続きが動く
-    const owner = origin.owner_id as Id<"usr">;
-    if (personOf(ctx) !== owner) return refuse(403, "not_machine_owner");
-    // 起票しない答えは、起票の依頼だけが持つ
-    if (item.answer === "rejected") return refuse(400, "item_invalid");
-    // `ndf ask` の質問と検証依頼は、その答えだけで答え、承認の語では答えない。マージとリリースの承認は、回答では受けない
-    const needsMaterial = approval.row.gate === "ask" || approval.row.gate === "verify";
-    if (!validAnswer(approval.row.gate, item, needsMaterial ? await readMaterial(ctx.db, approval.row.approval_id) : {})) return refuse(400, "item_invalid");
-    const open = await sessionWaits(ctx.db, approval.row);
-    if (approval.row.state !== "waiting" || open === null) return refuse(409, "state_mismatch");
-    // 同じ承認を後から別の依頼が出し直したら、前の依頼への答えは待つ実行へ届かない（#1181）
-    if ((await notWaitedOf(ctx.db, approval.row, await waitingApprovals(ctx.db, approval.row.project_id))) !== null) return refuse(409, "state_mismatch");
-    // 見ていない中身を承認させない（I5）
-    if (approval.row.version !== item.version || approval.row.material_digest !== item.material_digest) return refuse(409, "version_mismatch");
+    const found = await answerableOf(ctx, item);
+    if ("refused" in found) return found.refused;
+    const { approval, open, owner } = found;
 
     const now = ctx.clock.iso();
     // 始めた受け入れテストの答えには、代えたことを添える。「後で」（できない）なら始めた記録を消し、まだ始めていない状態へ戻す
     const start = await startOf(ctx.db, approval.row, ctx.clock.epochMs());
-    // 回答した人の呼び名は、NDF が回答に残す（`ndf ask` の質問と検証依頼）
-    const mark = developerMarkOf(ctx.principal);
-    const name = item.answer === "reply" || isVerifyWord(item.answer) ? await displayNameOf(ctx.db, owner) : "";
+    const answer = await answerFieldsOf(ctx, item, owner, start, now);
     return {
       result: { ok: true, item: { approval_id: item.approval_id, state: "answered", version: approval.row.version + 1 } },
       writes: [
-        ...answeredWrites(open, approval, {
-          answer_id: item.idempotency_key,
-          word: item.answer,
-          ...(item.reason === undefined ? {} : { reason: item.reason }),
-          ...(item.option === undefined ? {} : { option: item.option }),
-          ...(item.step === undefined ? {} : { step: item.step }),
-          ...(start?.row.substituted === true ? { substitution: { required: start.row.required, actual: start.row.actual } } : {}),
-          answered_by: { kind: "human", user_id: owner },
-          ...(mark === undefined ? {} : { developer_mode: mark }),
-          ...(name === "" ? {} : { answered_by_name: name }),
-          answered_at: now,
-        }),
+        ...answeredWrites(open, approval, answer),
         ...(start === null || item.answer !== "cannot" ? [] : [deleteIfVersion({ table: "local", key: acceptanceStartKey(start.row), expect: start.stored, onConflict: "rebuild" })]),
       ],
     };

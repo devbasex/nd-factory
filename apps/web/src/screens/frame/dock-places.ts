@@ -190,6 +190,23 @@ function staysBesideTalk({ runs, progress }: DockPlaces, url: DockPlaces["url"],
   return url !== null && isTalkDetailId(url) && (runs[url] !== undefined || (pinned && progress?.pathname === at.pathname));
 }
 
+/** URL が at に移っても、見ている会話を替えないか */
+function keepsTalk(places: DockPlaces, url: DockPlaces["url"], at: Place, { byFocus, pinned }: { byFocus: boolean; pinned: boolean }): boolean {
+  // 会話のタブを閉じた後に残ったファイルのタブを選んでも、会話を開き直さない
+  if (byFocus && url !== null && isSessionFilesId(url)) return true;
+  if (staysBesideTalk(places, url, at, pinned)) return true;
+  // 固定した進捗の中を進むときと、フォーカスが資料へ移っただけのときは、見ている会話を替えない
+  return places.talk !== null && (byFocus || (url === "progress" && pinned));
+}
+
+/** URL が指すパネルを at に置き、最後に見た詳細を合わせる。URL がパネルを指さないか、ファイルのタブを指すなら、今のまま */
+function withOpened(places: DockPlaces, url: DockPlaces["url"], at: Place): DockPlaces {
+  if (url === null || isSessionFilesId(url)) return places;
+  if (isDetailPanelId(url)) return { ...withDock(places, url, detailPlace(at, itemOfDetail(url))), detail: url };
+  const opened = withDock(places, url, at);
+  return isTalkDetailId(url) ? { ...opened, run: url } : opened;
+}
+
 /**
  * URL が at に移った後の、それぞれのパネルの場所。URL が指すパネルはその場所に、進捗は固定していなければ最後にフォーカスのあった会話に合わせ、ほかは今のまま残す。
  * 固定と違うセッションの進捗を開いたら、固定を外す。traveled は「戻る」「進む」で移ったかで、フォーカスの移動だった所へ戻るときも会話を開き直す @internal
@@ -198,15 +215,8 @@ export function placeAt(places: DockPlaces, at: Place, traveled = false): DockPl
   const url = dockPanelOf(at);
   const byFocus = !traveled && isByFocus(at);
   const pinned = places.pinned && (url !== "progress" || places.progress?.pathname === at.pathname);
-  // 固定した進捗の中を進むときと、フォーカスが資料へ移っただけのときは、見ている会話を替えない
-  // 会話のタブを閉じた後に残ったファイルのタブを選んでも、会話を開き直さない
-  const isFileFocused = byFocus && url !== null && isSessionFilesId(url);
-  const keepsTalk = isFileFocused || staysBesideTalk(places, url, at, pinned) || (places.talk !== null && (byFocus || (url === "progress" && pinned)));
-  const talk = isSessionPath(at.pathname) && !keepsTalk ? at.pathname : places.talk;
-  const detail = url !== null && isDetailPanelId(url) ? url : null;
-  const opened = url === null || isSessionFilesId(url) ? places : withDock(places, url, detail === null ? at : detailPlace(at, itemOfDetail(detail)));
-  const run = url !== null && isTalkDetailId(url) ? url : null;
-  const next = withScenarios({ ...opened, detail: detail ?? opened.detail, run: run ?? opened.run, url, talk, pinned });
+  const talk = isSessionPath(at.pathname) && !keepsTalk(places, url, at, { byFocus, pinned }) ? at.pathname : places.talk;
+  const next = withScenarios({ ...withOpened(places, url, at), url, talk, pinned });
   return keepsProgress(next, at, byFocus) ? next : { ...next, progress: following(talk) };
 }
 

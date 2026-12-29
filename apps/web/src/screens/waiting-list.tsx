@@ -1,8 +1,8 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ListRow, PagesRead, RouteClient, ScreenIo } from "../app/operations.ts";
-import { useI18n } from "../i18n/context.ts";
+import { type I18n, useI18n } from "../i18n/context.ts";
 import { formatElapsed } from "../i18n/format.ts";
-import type { MessageKey, Translator } from "../i18n/translate.ts";
+import type { MessageKey } from "../i18n/translate.ts";
 import type { PlacesSnapshot } from "../offline/sync.ts";
 import { useKeptState } from "../sw/kept-state.ts";
 import { EmptyState } from "../ui/empty-state.tsx";
@@ -24,6 +24,7 @@ import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { untilCleanup } from "./shared/until-cleanup.ts";
 import { useWriter } from "./shared/use-writer.ts";
 import { useReloadOnMark, useShownReload } from "./shared/visible-reload.ts";
+import { confirmationNames } from "./waiting-connector.tsx";
 import { useAskedQuestions } from "./waiting-detail.tsx";
 
 // 承認待ちの一覧（docs/nd-factory/detail/web-navigation.md の「承認待ち・問い合わせ」）。640 px 以上ではサイドバーに、640 px 未満ではページ（approvals.tsx）に描く。
@@ -40,9 +41,10 @@ const KIND_KEYS = {
   interrupted: "frame.bell.kinds.interrupted",
   login: "frame.bell.kinds.login",
   resume: "frame.bell.kinds.resume",
+  connector: "frame.bell.kinds.connector",
 } as const satisfies Record<BellKind, MessageKey>;
 
-const KIND_TONES = { approval: "waiting", question: "waiting", verification: "waiting", permission: "waiting", browser: "waiting", failure: "failed", interrupted: "stopped", login: "failed", resume: "stopped" } as const satisfies Record<BellKind, string>;
+const KIND_TONES = { approval: "waiting", question: "waiting", verification: "waiting", permission: "waiting", browser: "waiting", failure: "failed", interrupted: "stopped", login: "failed", resume: "stopped", connector: "waiting" } as const satisfies Record<BellKind, string>;
 
 // 見られるプロジェクトの読み出し（projects.list の全ページ）。枠の操作なので、組み立てが渡す
 export type ProjectsSource = () => Promise<PagesRead<ListRow<"projects.list">>>;
@@ -320,7 +322,12 @@ export function ApprovalsNotices({ failedAt, unreadProjects }: { failedAt: numbe
 }
 
 // 行の題。題が無ければ最初の質問の文、それも無ければ種類の既定の題
-function entryTitle(entry: Entry, questions: ReadonlyMap<string, readonly AskedQuestion[]>, t: Translator): string {
+function entryTitle(entry: Entry, questions: ReadonlyMap<string, readonly AskedQuestion[]>, { t, locale }: Pick<I18n, "t" | "locale">): string {
+  const about = entry.item?.about;
+  if (about?.type === "connector") {
+    const { service, operation } = confirmationNames(about.confirmation, locale);
+    return t("screens.approvals.titles.connector", { service, operation });
+  }
   return entry.title ?? questions.get(entry.key)?.[0]?.questions[0]?.question ?? t(`screens.approvals.titles.${entry.kind}`);
 }
 
@@ -342,7 +349,7 @@ export const AnsweredContext = createContext<[Answered, (next: Answered) => void
 
 /** 承認待ちの一覧の読み出し・並び・絞り込み。選んだ行の材料と 640 px 未満の一覧（approvals.tsx）と、サイドバー（WaitingSide）が同じものを使う */
 export function useWaitingList({ client, io, projects, keep }: WaitingListInput) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { names: listedNames, denied, check } = useProjects(projects);
   const [only, setOnly] = useKeptState(`${keep}-filter`, "");
   const [onlyKind, setOnlyKind] = useKeptState(`${keep}-kind`, "");
@@ -397,7 +404,7 @@ export function useWaitingList({ client, io, projects, keep }: WaitingListInput)
   const { shownIds, filter, kinds, kind, within } = filtersOf(all, names, only, onlyKind);
   const { selectedKey, selected } = useSelected(all, search);
   const hrefOf = (key: string | null): string => itemSearch(search, key);
-  const textOf = (entry: Entry): string => entryTitle(entry, questions, t);
+  const textOf = (entry: Entry): string => entryTitle(entry, questions, { t, locale });
   return {
     read,
     feed,
@@ -498,7 +505,7 @@ function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, to, 
         ) : null}
         <StatusBadge {...entry.badge} />
         <span data-part="question">{text}</span>
-        {item === null ? null : (
+        {item === null || item.machine === null ? null : (
           <span className="nd-note">
             {item.session === null ? null : `${item.session} ・ `}
             <span className="nd-machine-name" data-part="machine">
