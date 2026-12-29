@@ -94,3 +94,20 @@
 .nd-waiting[data-selected="true"] > .nd-waiting-list {
   display: none;
 }
+
+/* コネクタの書き込みの確認で、相手へ送る値。長い語や URL でも幅を超えない */
+.nd-confirm-values {
+  overflow-wrap: anywhere;
+}
+.nd-confirm-values dt {
+  color: var(--color-muted);
+  font-size: var(--font-size-note);
+}
+.nd-confirm-values dd {
+  margin: 0;
+  padding-inline-start: var(--space-3);
+}
+.nd-confirm-values ol {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+}

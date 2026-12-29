@@ -1,4 +1,0 @@
-{
-  "reason": "コネクタの書き込みの確認。承認待ちのページ（#3454）を作るときに、ページの操作に足す",
-  "operations": ["connector_confirmations.list", "connector_confirmations.get", "connector_confirmations.answer"]
-}

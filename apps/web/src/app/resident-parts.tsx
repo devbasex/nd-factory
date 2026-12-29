@@ -14,10 +14,10 @@ import { useScreenIo } from "./screen-io.ts";
 const BrowserPresence = lazy(async () => ({ default: (await import("../screens/local/browser-presence.tsx")).BrowserPresence }));
 
 // 枠の一覧と帯の読み出し。サインインのページを開いている間は置かず、読まない
-export function SessionFeedReader({ deps, state, source, online, followsMoves, onFeed }: { deps: AppDeps; state: ReadyState; source: FrameSource; online: boolean; followsMoves: boolean; onFeed: (feed: SessionFeed) => void }) {
+export function SessionFeedReader({ deps, state, source, online, followsMoves, hasConnectors, onFeed }: { deps: AppDeps; state: ReadyState; source: FrameSource; online: boolean; followsMoves: boolean; hasConnectors: boolean; onFeed: (feed: SessionFeed) => void }) {
   const [client] = useState(() => routeClientOf("R2", deps.sender(state.api)));
   const io = useScreenIo(deps, state);
-  const feed = useSessionFeed({ client, io, online, teams: source.teams, projects: source.projects, failed: source.failed === true, followsMoves });
+  const feed = useSessionFeed({ client, io, online, teams: source.teams, projects: source.projects, failed: source.failed === true, followsMoves, hasConnectors });
   useEffect(() => onFeed(feed), [feed, onFeed]);
   return null;
 }

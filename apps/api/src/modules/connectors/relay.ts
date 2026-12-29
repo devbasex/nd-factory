@@ -60,7 +60,7 @@ export function createConnectorRelay(deps: ConnectorRelayDeps): (request: Reques
   // 記録の失敗と想定外の例外の文は AI に返さず、いつもこの文にする
   const INTERNAL_TEXT = "The connector relay failed. The call may have reached the service, but its result is withheld. Try again later.";
   const UNREAD_TEXT = "The tool list has not been read from the service yet, so input schemas are missing. It is read on the first call with connectors_call; then use connectors_list again to see the schemas.";
-  const WRITE_TEXT = "Tools that write are not available yet, so nothing was sent to the service.";
+  const WRITE_TEXT = `The user or the team allows this connection to read only, so nothing was sent to the service. The user can allow writing at ${settingsUrl}`;
   const CONFIRM_TEXT = "Each call of these tools waits for the user's confirmation before it is sent.";
   const AGAIN_TEXT = "Nothing was sent now. To write, call the tool again and get a new confirmation.";
   const UNCERTAIN_TEXT = "The write may have reached the service, and it is not sent again. Check the service before calling the tool again.";

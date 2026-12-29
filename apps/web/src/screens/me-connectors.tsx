@@ -54,6 +54,8 @@ export type Connectors = {
   /** その種類が、選んでいるアカウントグループにつながっているか */
   isConnected: (connector: string) => boolean;
   toggle: (row: Connection) => void;
+  /** 書く範囲を選ぶ */
+  chooseAccess: (row: Connection, access: Connection["access"]) => void;
   /** 使うプロジェクトを 1 か所変える */
   use: (row: Connection, spot: UseSpot) => void;
   /** つなぐか、row のものをつなぎ直す。相手の許可のページへ移る */
@@ -166,6 +168,18 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, types: r
         undo: { done: { key: "screens.plugins.undone", params } },
       });
     },
+    chooseAccess: ({ connection_id, connector }, access) => {
+      const params = { name: nameOf(connector) };
+      change({
+        target: connection_id,
+        part: "access",
+        next: (now) => ({ ...now, access }),
+        call: (after, base) => ({ op: "connections.update", values: { access: after.access }, ids: { connection_id }, check: { version: base.version } }),
+        landed: (now, after) => now.access === after.access,
+        done: { key: access === "write" ? "screens.connectors.scope.toWrite" : "screens.connectors.scope.toRead", params },
+        undo: { done: { key: "screens.plugins.undone", params } },
+      });
+    },
     use: (row, spot) => {
       const { connection_id, connector } = row;
       change(projectChange(row, spot, { target: connection_id, name: nameOf(connector), send: (values, version) => ({ op: "connections.update", values, ids: { connection_id }, check: { version } }) }));
@@ -227,7 +241,7 @@ export function ConnectorItem({ row, connectors, projects, online }: { row: Conn
   const [open, setOpen] = useState(false);
   const more = useId();
   const needsLogin = state === "reauth_required";
-  const isBusy = action.busy || save.saving(id, "enabled") || save.saving(id, "projects");
+  const isBusy = action.busy || ["enabled", "access", "projects"].some((part) => save.saving(id, part));
   const reconnect = (primary: boolean) => (
     <Button {...(primary ? { variant: "primary" as const } : {})} aria-label={t("screens.connectors.reconnectOf", { name })} needsConnection={!online} busy={isBusy} onClick={() => connectors.connect(connector, row)}>
       {t("screens.connectors.reconnect")}
@@ -261,6 +275,18 @@ export function ConnectorItem({ row, connectors, projects, online }: { row: Conn
       {at === id ? <ConnectorNotes {...{ connectors, online }} /> : null}
       {open ? (
         <div id={more} className="nd-plugin-more" data-part="more">
+          <div data-save-part="access">
+            <fieldset className="nd-field nd-plugin-projects" data-part="access">
+              <legend>{t("screens.connectors.scope.title")}</legend>
+              {(["read", "write"] as const).map((access) => (
+                <label key={access}>
+                  <input type="radio" name={`${more}-access`} checked={row.access === access} disabled={!online || action.busy} onChange={() => connectors.chooseAccess(row, access)} />
+                  {t(`screens.connectors.scope.${access}`)}
+                </label>
+              ))}
+            </fieldset>
+            <SaveResult save={save} target={id} part="access" online={online} />
+          </div>
           <ProjectChoice row={row} target={id} isConnector {...{ projects, online, save }} busy={action.busy} onChange={(spot) => connectors.use(row, spot)} />
           <div className="nd-plugin-kinds">
             {needsLogin ? null : reconnect(false)}

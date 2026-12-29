@@ -185,6 +185,30 @@ it("選んでいるアカウントグループの行と、「どのグループ�
   expect(page.host.textContent).toContain("どのグループでも使う");
 });
 
+it("初めは読み取りだけで、「書き込みも」を選ぶとその範囲だけを送り、「元に戻す」で戻せる", async () => {
+  let row = connection(1);
+  const page = open({
+    rows: [row],
+    answers: {
+      "connections.update": () => {
+        const { access } = page.calls("connections.update").at(-1)!;
+        row = { ...row, access, version: (row["version"] as number) + 1 };
+        return { ok: true, item: { connection_id: row["connection_id"], connector: "notion", account_group: "default", state: "connected", enabled: true, version: row["version"] } };
+      },
+    },
+  });
+  await until(() => expect(page.host.querySelector('[data-connector="notion"]')).not.toBeNull());
+  click(page.host.querySelector('[aria-label="Notion のほかの操作"]'));
+  const choices = () => [...page.host.querySelectorAll<HTMLInputElement>('[data-part="access"] input')];
+  expect(choices().map(({ checked }) => checked)).toEqual([true, false]);
+  click(choices()[1]);
+  await until(() => expect(page.host.querySelector('[data-save-part="access"]')?.textContent).toContain("Notion への書き込みを許可しました"));
+  expect(choices().map(({ checked }) => checked)).toEqual([false, true]);
+  expect(page.calls("connections.update")).toEqual([{ connection_id: row["connection_id"], version: 1, access: "write" }]);
+  click(buttonNamed(page.host, "元に戻す"));
+  await until(() => expect(page.calls("connections.update").at(-1)).toEqual({ connection_id: row["connection_id"], version: 2, access: "read" }));
+});
+
 // 現状固定（#3424）
 describe("プラグインの一覧", () => {
   const plugin = (n: number, name: string, over: Item = {}): Item => ({ plugin_id: `plg_01935b4e-7c2a-7d10-8f3e-00000000f90${n}`, name, kind: "plugin", repository: "acme/skills", path: name, commit_sha: "a".repeat(40), latest_commit_sha: null, contents: [{ kind: "hook", name: "Stop" }], enabled: true, project_ids: [WEB, API], future_projects: true, added_by_agent: false, unplaced_reasons: [], version: 1, ...over });

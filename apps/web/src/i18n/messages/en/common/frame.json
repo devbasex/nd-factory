@@ -75,7 +75,8 @@
         "browser": "Browser approval",
         "interrupted": "Interrupted",
         "resume": "Resume",
-        "toolPermission": "Tool permission"
+        "toolPermission": "Tool permission",
+        "connector": "Connector write"
       }
     },
     "account": {

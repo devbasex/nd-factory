@@ -36,6 +36,13 @@
         "flowInvalid": "Couldn't continue. It took too long, or it was already done. If it isn't connected, connect again",
         "taken": "A connector of this type is already connected. Reload the page",
         "disabled": "Connectors can't be used right now"
+      },
+      "scope": {
+        "title": "What the AI can do",
+        "read": "Read only",
+        "write": "Write too (asks you every time)",
+        "toWrite": "Writing to {{name}} is allowed. You confirm each write in \"Waiting for you\"",
+        "toRead": "{{name}} is now read only"
       }
     }
   }
