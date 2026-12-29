@@ -10,7 +10,7 @@ import { createChildOf, createSeatsOf, readTeamSeats, seatOf } from "../../src/m
 import { delegation, human, INC, MEMBER, mission, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, TEAM, world } from "./world.ts";
 
 // 子どもの利用者の見える範囲（docs/nd-factory/kids-mode.md の「子どもの利用者の見える範囲」）。
-// 子どもの行を作る操作はまだ無いので、行を置いて、本物の読み手と認可の判定で照らす
+// 行を置いて、本物の読み手と認可の判定で照らす
 
 const AT = "2026-12-01T00:00:00.000Z";
 const base = { schema_version: 1 as const, version: 1, incarnation: INC };
@@ -22,7 +22,7 @@ function setup() {
   const OWN = newId("prj", w.clock);
   const SIBLINGS = newId("prj", w.clock);
   const MISSING = newId("prj", w.clock);
-  const child = (user_id: Id<"usr">, team_id: Id<"team"> = TEAM) => w.table.seed("teams", writeRow(childCodec, { ...base, team_id, user_id, added_at: AT }));
+  const child = (user_id: Id<"usr">, team_id: Id<"team"> = TEAM) => w.table.seed("teams", writeRow(childCodec, { ...base, team_id, user_id, nickname: "そら", birth_year: 2015, birth_month: 6, stage: "g5", stage_fixed: false, added_at: AT }));
   for (const user_id of [CHILD, SIBLING]) {
     w.table.seed("users", writeRow(userCodec, { ...base, user_id, login_count: 1, display_name: "acme-dev", created_at: AT }));
     w.table.seed("users", writeRow(cognitoSubjectCodec, { ...base, cognito_sub: `sub-${user_id}`, cognito_username: `google_${user_id}`, idp: "google", subject: user_id, user_id, bound_auth_time: AT }));

@@ -1,29 +1,24 @@
-import { CONNECTORS } from "@nd-factory/contracts/connectors";
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { connectorAppCodec, connectorAppKey, connectorConnectionCodec, type ConnectorConnectionRow, connectorValueCodec, connectorValueKey, type ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
+import { connectorConnectionCodec, type ConnectorConnectionRow } from "@nd-factory/contracts/rows/connectors";
 import { seatCodec } from "@nd-factory/contracts/rows/teams";
-import { cond, deleteIfVersion, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
-import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
+import { cond, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import type { Db, RowKey } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { errorNameOf } from "@nd-factory/core/log";
 import { load, type Loaded } from "../projects/rows.ts";
 import { readTeam } from "../teams/teams.ts";
-import type { ConnectorCipher } from "./cipher.ts";
-import { postForm } from "./endpoints.ts";
-import type { ConnectorRelayDeps } from "./ports.ts";
+import { type Removal, type RemovalDeps, revokeAndDelete, rowKeyOf } from "./removal.ts";
 
 // 退会・席を外れたとき・チームの削除の後に残るコネクタの行を消す定期の処理（docs/nd-factory/connectors.md の「消し方」）。
 // 接続は、相手へ取り消しを求めてから消し、届かなくても消す。消す対象は今の利用者・チーム・席の行から決めるので、
 // 席とチームを変える側は印を残さず、途中で止まっても次の回が続きを消す
 
-export type PurgeConnectorsDeps = Pick<ConnectorRelayDeps, "clock" | "log" | "fetch"> & { readonly db: Db; readonly cipher: Pick<ConnectorCipher, "open" | "openAppSecret"> };
+export type PurgeConnectorsDeps = RemovalDeps;
 
 const TABLE = "connectors";
 // 表 connectors を読む 1 頁の行の数
 const SCAN_PAGE = 100;
 const TEAM_HOLDER = "HOLDER#team_";
-
-const rowKeyOf = (raw: StoredRow): RowKey => ({ pk: String(raw["pk"]), sk: String(raw["sk"]) });
 
 type Held = {
   readonly connections: Loaded<ConnectorConnectionRow>[];
@@ -67,48 +62,8 @@ async function isKept(db: Db, { holder_id, app, connected_at }: ConnectorConnect
   return seat !== null && Date.parse(seat.row.added_at) <= Date.parse(connected_at);
 }
 
-// 相手がクライアントを見分けるための値。チームのアプリの登録が消えたか替わっていれば null
-async function clientOf({ db, cipher }: PurgeConnectorsDeps, { app, connector }: ConnectorConnectionRow): Promise<Record<string, string> | null> {
-  if (app.kind === "auto") return { client_id: app.client_id };
-  const registered = (await load(db, connectorAppCodec, connectorAppKey({ holder_id: app.team_id, connector }), TABLE))?.row;
-  if (registered?.app_id !== app.app_id) return null;
-  const secret = (await load(db, connectorValueCodec, connectorValueKey({ holder_id: app.team_id, target_id: app.app_id }), TABLE))?.row;
-  return { client_id: registered.client_id, ...(secret === undefined ? {} : { client_secret: await cipher.openAppSecret(secret.ciphertext, { ...secret, connector }) }) };
-}
-
-// 相手へ取り消しを求める（RFC 7009）。更新用の token と access token の両方を送り、どちらも受けられたときだけ true
-async function revoke(deps: PurgeConnectorsDeps, connection: ConnectorConnectionRow, value: ConnectorValueRow): Promise<boolean> {
-  const url = CONNECTORS.find(({ id }) => id === connection.connector)?.endpoints.find(({ use }) => use === "revoke")?.url;
-  const client = url === undefined ? null : await clientOf(deps, connection);
-  if (url === undefined || client === null) return false;
-  const { access_token, refresh_token } = await deps.cipher.open(value.ciphertext, { ...value, connector: connection.connector });
-  const forms = [...(refresh_token === undefined ? [] : [{ token: refresh_token, token_type_hint: "refresh_token" }]), { token: access_token, token_type_hint: "access_token" }];
-  const answers = await Promise.all(forms.map((form) => postForm(deps, url, { ...form, ...client }, true)));
-  return answers.every(({ status }) => status === 200);
-}
-
-const deleteRead = ({ raw, stored }: Loaded<unknown>): TransactItem => deleteIfVersion({ table: TABLE, key: rowKeyOf(raw), expect: stored, onConflict: "fail" });
-
-type Removal = "kept" | "revoked" | "unrevoked" | "changed";
-
-// 接続 1 つを確かめ、残せなければ取り消しを求めてから、接続と暗号文の行を一緒に消す。
-// 読んだ後に token が更新されたかつなぎ直されていれば消さず、次の回が新しい token の取り消しから行う
-async function removeConnection(deps: PurgeConnectorsDeps, connection: Loaded<ConnectorConnectionRow>): Promise<Removal> {
-  const { row } = connection;
-  if (await isKept(deps.db, row)) return "kept";
-  const value = await load(deps.db, connectorValueCodec, connectorValueKey({ holder_id: row.holder_id, target_id: row.connection_id }), TABLE);
-  let revoked = value === null;
-  if (value !== null) {
-    try {
-      revoked = await revoke(deps, row, value.row);
-    } catch (error) {
-      deps.log.warn("コネクタの取り消しが相手に届かなかった", { error: errorNameOf(error), connector: row.connector });
-    }
-  }
-  const { ok } = await writeAtomically(deps.db, [deleteRead(connection), ...(value === null ? [] : [deleteRead(value)])], deps.log);
-  if (!ok) return "changed";
-  return revoked ? "revoked" : "unrevoked";
-}
+// 接続 1 つを確かめ、残せなければ取り消しを求めてから消す。changed は次の回が消す
+const removeConnection = async (deps: PurgeConnectorsDeps, connection: Loaded<ConnectorConnectionRow>): Promise<Removal | "kept"> => ((await isKept(deps.db, connection.row)) ? "kept" : revokeAndDelete(deps, connection));
 
 /** 残り時間が足りて失敗が無ければ、居ない利用者の接続・外れた席のチームのアプリで結んだ接続・消したチームの行が残らない */
 export async function purgeConnectors(deps: PurgeConnectorsDeps, outOfTime: () => boolean): Promise<void> {
@@ -123,7 +78,7 @@ export async function purgeConnectors(deps: PurgeConnectorsDeps, outOfTime: () =
   // 接続の残るチーム。取り消しにアプリの登録と秘密が要るので、接続を消し終えるまでチームの行を残す
   const inUse = new Set<string>();
   for (const connection of held.connections) {
-    let removal: Removal = "changed";
+    let removal: Removal | "kept" = "changed";
     try {
       if (!outOfTime()) removal = await removeConnection(deps, connection);
     } catch (error) {

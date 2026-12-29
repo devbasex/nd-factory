@@ -62,6 +62,9 @@ const userOnly: readonly string[] = [
   API_ENV_NAMES.vapidPrivateKeyId,
   // SaaS 管理ページに出す環境の種類（#1752）
   API_ENV_NAMES.environmentKind,
+  // コネクタの接続の操作。受け取った token の暗号化と、切断の依頼（#3319）
+  API_ENV_NAMES.connectorsKeyId,
+  API_ENV_NAMES.connectorFunctionName,
   // プラグインの検索の元の写しの置き場（#2963）
   API_ENV_NAMES.pluginCatalogBucket,
 ];

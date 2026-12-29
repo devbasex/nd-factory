@@ -11,7 +11,8 @@ import { createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
 import { REFRESH_BEFORE_MS, REFUSED_RETRY_MS, RETRY_MS } from "../src/session-cloud-tokens.ts";
 import { createMissionTokenKeeper } from "../src/session-mission-tokens.ts";
-import type { Harness } from "./fixtures/run-harness.ts";
+import type { RuntimeState } from "../src/state.ts";
+import { type Harness, readRunState, START_MS } from "./fixtures/run-harness.ts";
 import { createStridedHarness } from "./fixtures/strided-harness.ts";
 import { MACHINE_ID } from "./support.ts";
 
@@ -166,8 +167,8 @@ describe("runCommand: ミッションの証明", { timeout: RUN_TIMEOUT_MS }, ()
   });
 
   /** ミッションのセッションが 1 つ動いている。置き場へ書いた手順を控える */
-  async function running(on: boolean) {
-    h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID, session_generations: [{ session_id: SES, generation: 3 }] } });
+  async function running(on: boolean, state: Partial<RuntimeState> = {}) {
+    h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID, session_generations: [{ session_id: SES, generation: 3 }], ...state } });
     const { server, clock, dir } = h;
     const calls: { how: string | undefined; token: string | undefined }[] = [];
     let alive = true;
@@ -176,7 +177,7 @@ describe("runCommand: ミッションの証明", { timeout: RUN_TIMEOUT_MS }, ()
     const docker: CommandRunner = async (args, opts) => {
       if (args[0] === "version") return ok("29.0.0");
       if (args[0] === "ps") return ok(!alive ? "" : args.some((arg) => arg.includes("consult-branch")) ? `${SES} mission/${SES}` : `${SES} running`);
-      if (args.includes("mission-token")) {
+      if (args.includes("mission-token") || args.includes("connector")) {
         calls.push({ how: args.at(-1), token: args.at(-1) === "write" ? (JSON.parse(String(opts?.input)) as { token: string }).token : undefined });
         return ok("");
       }
@@ -224,5 +225,30 @@ describe("runCommand: ミッションの証明", { timeout: RUN_TIMEOUT_MS }, ()
     server.sessionInstructions = [];
     await h.runFor(HOUR, STRIDE);
     expect([server.missionTokenRequests.length, calls.map(({ how }) => how)]).toEqual([1, ["write", "remove"]]);
+  });
+
+  it("現状固定（#3377）: 頼んでいる相手を状態ディレクトリに残し、トグルを切って起動し直すと、前の起動で置いたミッションとコネクタの証明を消す", async () => {
+    const { h, calls } = await running(true);
+    await h.runUntil(() => calls.length === 1);
+    await h.runFor(HOUR / 4, 60_000);
+    expect((await readRunState(h.dir)).mission_token_sessions).toEqual([SES]);
+    await h.cleanup();
+
+    const again = await running(false, { mission_token_sessions: [SES], connector_proof_sessions: [SES] });
+    await again.h.runUntil(() => again.calls.length === 2);
+    expect(again.calls.map(({ how }) => how)).toEqual(["remove", "remove"]);
+    await again.h.runFor(HOUR / 4, 60_000);
+    expect(await readRunState(again.h.dir)).toMatchObject({ mission_token_sessions: [], connector_proof_sessions: [] });
+    expect(again.server.missionTokenRequests).toEqual([]);
+  });
+
+  it("現状固定（#3377）: 起動し直しても、残した相手のクラウドの証明を今の世代で頼み、新しい期限を状態ディレクトリに残す", async () => {
+    const { h, server } = await running(false, { cloud_tokens: [{ session_id: SES, generation: 3, expires_at_ms: START_MS + 60_000 }] });
+    const expires_at = new Date(START_MS + 2 * HOUR).toISOString();
+    server.cloudTokens = { expires_at, aws: { token: "acme-cloud-token-1", role_arn: "arn:aws:iam::123456789012:role/acme-deploy", session_name: SES } };
+    await h.runUntil(() => server.cloudTokenRequests.length === 1);
+    expect(server.cloudTokenRequests).toEqual([{ session_id: SES, generation: 3 }]);
+    await h.runFor(1_000);
+    expect((await readRunState(h.dir)).cloud_tokens).toEqual([{ session_id: SES, generation: 3, expires_at_ms: Date.parse(expires_at) }]);
   });
 });

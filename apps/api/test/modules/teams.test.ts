@@ -449,8 +449,8 @@ describe("招待", () => {
 });
 
 describe("createTeamHandlers", () => {
-  it("14 操作のハンドラーを返す", () => {
+  it("19 操作のハンドラーを返す", () => {
     expect(Object.keys(handlers).sort()).toEqual([...TEAM_OPERATION_NAMES].sort());
-    expect(TEAM_OPERATION_NAMES).toHaveLength(14);
+    expect(TEAM_OPERATION_NAMES).toHaveLength(19);
   });
 });

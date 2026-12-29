@@ -269,7 +269,7 @@ const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_ta
 // シークレットの 8 つの操作（#754・#1008・#1440）
 const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list"];
 /** チャイルドモードを許す操作（#3241） */
-const CHILD_MODE_OPERATIONS = ["team_child_modes.update"];
+const CHILD_MODE_OPERATIONS = ["team_child_modes.update", "children.list", "children.create", "children.update", "children.delete", "children.restore"];
 /** アカウントグループの 4 つの操作（#3253） */
 const ACCOUNT_GROUP_OPERATIONS = ["account_groups.list", "account_groups.create", "account_groups.update", "account_groups.delete"];
 /** 許可されたドメインの 3 つの操作（#770） */
@@ -278,6 +278,8 @@ const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.crea
 const LOCAL_BROWSER_OPERATIONS = ["local_browsers.list", "local_browsers.create", "local_browsers.update", "local_browsers.report", "local_browsers.delete"];
 /** 入れたプラグインの選択の 4 つの操作（#2968） */
 const PLUGIN_OPERATIONS = ["plugin_catalog.get", "plugin_catalog.list", "plugins.list", "plugins.create", "plugins.update", "plugins.delete"];
+/** 接続の 5 つの操作（#3319） */
+const CONNECTION_OPERATIONS = ["connections.list", "connections.create", "connections.complete", "connections.update", "connections.delete"];
 /** 理解の記録の 3 つの操作（#1710） */
 const UNDERSTANDING_OPERATIONS = ["understandings.list", "understandings.advance", "understandings.revert"];
 /** フィーチャートグルの読み出し（#1750）と SaaS 管理の操作（#1751） */
@@ -289,7 +291,7 @@ const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   {
     kind: "endpoint",
     endpoint: "user",
-    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...PROJECT_REST_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...PLUGIN_OPERATIONS, ...UNDERSTANDING_OPERATIONS, ...SECRET_OPERATIONS, ...ACCOUNT_GROUP_OPERATIONS, ...CHILD_MODE_OPERATIONS, ...FEATURE_FLAG_OPERATIONS],
+    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...PROJECT_REST_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...PLUGIN_OPERATIONS, ...CONNECTION_OPERATIONS, ...UNDERSTANDING_OPERATIONS, ...SECRET_OPERATIONS, ...ACCOUNT_GROUP_OPERATIONS, ...CHILD_MODE_OPERATIONS, ...FEATURE_FLAG_OPERATIONS],
     until: "残りの操作の課題",
     why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#721 は文書の読み出し・検索・設定の 4 の操作を、#6 は Issue の候補の操作を、#286 と #606 は通知と通知先の 7 の操作を、#770 は許可されたドメインの 3 の操作を、#2206 は手元の Chrome の登録の 4 の操作を、#754 はシークレットの 4 の操作を、#1750 はフィーチャートグルの読み出しを、#1751 は SaaS 管理の 6 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
   },

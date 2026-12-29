@@ -42,18 +42,20 @@ export function createSeatsOf(db: Db): ScopeReader["seatsOf"] {
   };
 }
 
-// 子どもの利用者の属するチーム。子どもの行が無ければ null。行の形が合わないか、2 つのチームにあれば、何も見せない（teamId が null）
+// 子どもの利用者の属するチーム。子どもの行が無ければ null。外した子どもか、行の形が合わないか、2 つのチームにあれば、何も見せない（teamId が null）
 export function createChildOf(db: Db): ScopeReader["childOf"] {
   return async (userId) => {
-    const rows: { readonly teamId: Id<"team">; readonly readable: boolean }[] = [];
+    const rows: { readonly teamId: Id<"team">; readonly usable: boolean }[] = [];
     for (const teamId of (await candidateTeams(db, userId)).child) {
       const { pk, sk } = childKey({ team_id: teamId, user_id: userId });
       const raw = await db.get("teams", { pk, sk }, true);
-      if (raw !== null) rows.push({ teamId, readable: readRow(childCodec, raw).ok });
+      if (raw === null) continue;
+      const read = readRow(childCodec, raw);
+      rows.push({ teamId, usable: read.ok && read.row.removed_at === undefined });
     }
     const [only, ...others] = rows;
     if (only === undefined) return null;
-    return { teamId: others.length === 0 && only.readable ? only.teamId : null };
+    return { teamId: others.length === 0 && only.usable ? only.teamId : null };
   };
 }
 

@@ -44,8 +44,8 @@ const PLUGIN_ROWS = ["plugin"];
 const UNDERSTANDING_ROWS = ["understanding"];
 // 見守る人の約束への同意（#3241）で足した行
 const GUARDIAN_CONSENT_ROWS = ["guardian_consent"];
-// 子どもの利用者（#3302）の行
-const CHILD_ROWS = ["child"];
+// 子どもの利用者（#3302）と、足したときの同意（#3372）の行
+const CHILD_ROWS = ["child", "child_consent"];
 // アカウントグループ（#3252）で足した行
 const ACCOUNT_GROUP_ROWS = ["account_groups"];
 // GitHub App の導入を結ぶ流れ（#5）で足した行（取引・結んだ導入）

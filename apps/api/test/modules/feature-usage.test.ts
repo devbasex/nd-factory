@@ -14,7 +14,7 @@ import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
-import { countFeatureUsage, JUDGED_DAYS, judgeUsage, LOW_BELOW } from "../../src/modules/saas/feature-usage.ts";
+import { BY_FLAG, countFeatureUsage, JUDGED_DAYS, judgeUsage, LOW_BELOW } from "../../src/modules/saas/feature-usage.ts";
 import { createSaasHandlers, featureFlagsOf } from "../../src/modules/saas/index.ts";
 import * as machineSide from "./machine-harness.ts";
 
@@ -145,6 +145,12 @@ describe("日ごとの集計", () => {
     w.used(A, "understandings.advance");
     await w.count();
     expect(w.dayRow(DAY)?.operations.filter(({ name }) => name.startsWith("understandings."))).toEqual([]);
+  });
+
+  it("トグルの判定に使う操作は、定期の通信の印を持たない", () => {
+    const counted = OPERATIONS.filter((op) => BY_FLAG.has(op.name));
+    expect(counted).toHaveLength(BY_FLAG.size);
+    expect(counted.filter((op) => op.periodic).map((op) => op.name)).toEqual([]);
   });
 
   it("操作の記録は走査せず、日で絞って引く。数え終えた日は読み直さず、抜けた日だけを数える", async () => {

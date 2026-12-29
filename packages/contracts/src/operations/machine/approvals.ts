@@ -4,7 +4,7 @@ import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../../rows/common.ts
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, VERIFY_STEPS_MAX } from "../../rows/decisions.ts";
 import { substitution } from "../../rows/local/acceptance-environments.ts";
 import { githubRepo, issueTracker, utcDateTime } from "../../values.ts";
-import { ownedBy } from "../marks.ts";
+import { ownedBy, PERIODIC } from "../marks.ts";
 import { requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#8");
@@ -12,7 +12,7 @@ const { self } = ownedBy("#8");
 export const APPROVALS_OPERATIONS = [
   // 同じ問いへ前の答えを送り直した依頼を、主体 system で操作の記録に残す
   self("machine", "machine.approvals.create", "write", { auditKeys: ["approval_id"] }),
-  self("machine", "machine.approval_answers.list", "write"),
+  self("machine", "machine.approval_answers.list", "write", PERIODIC),
   self("machine", "machine.approval_answer_results.create", "write"),
 ] as const;
 

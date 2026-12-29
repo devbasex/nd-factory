@@ -6,7 +6,7 @@ import { uuid as uuidValue } from "../rows/common.ts";
 import { authPublicKey } from "../rows/local/ndf-auths.ts";
 import { browserPresenceState, localBrowserName, localBrowserOrigins, localBrowserOs } from "../rows/users.ts";
 import { at, version } from "./fields.ts";
-import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, ownedBy, PERIODIC } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, MACHINE, one, uuid } from "./samples.ts";
 
@@ -82,7 +82,7 @@ export const LOCAL_BROWSER_OPERATIONS = [
     examples: { normal: [one({ ...BROWSERS[0]!, name: "acme の Chrome", version: 2 })], edge: [] },
   }),
   // その Chrome でフロントを開いていることを、開いている間くり返し知らせ、ほかの端末で選ばれた接続を受ける。状態が ready でなければ chosen は null
-  human("local_browsers.report", ["F2"], "local_browsers.list", {}, {
+  human("local_browsers.report", ["F2"], "local_browsers.list", PERIODIC, {
     item: z.strictObject({ ...target, state: browserPresenceState }),
     sameTarget: ["local_browser_id"],
     reasons,

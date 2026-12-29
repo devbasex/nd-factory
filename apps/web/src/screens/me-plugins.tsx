@@ -16,7 +16,6 @@ import { type ItemView, useOpenItem } from "./settings/settings-frame.tsx";
 import type { GroupScope } from "./shared/account-groups.ts";
 import { type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
-import { AskDialog } from "./shared/settings-parts.tsx";
 
 // R14 の「プラグイン」（docs/nd-factory/plugins.md の「「プラグイン」のページ」）。アカウントに入れたプラグインと Skill・つないだコネクタの一覧・有効と無効・削除。?add=1 の間は、追加するページを代わりに出す。
 // フィーチャートグル plugins が Off の間は、me.tsx がこの一覧を描かず、項目は「シークレット」のままにする
@@ -190,7 +189,6 @@ function Plugins({ client, io, group, onCount, connectors }: Props & { connector
         <>
           <ConnectorsUnread {...{ connectors, online }} />
           {foundLinked.some(({ connection_id }) => connection_id === connectors.at) ? null : <ConnectorNotes {...{ connectors, online }} />}
-          <AskDialog action={connectors.action} />
         </>
       )}
       <RemovalNotice notice={removal.notice} busy={removal.busy} online={online} />

@@ -48,7 +48,7 @@ export type ConnectorRelayDeps = {
   readonly cipher: ConnectorCipher;
   // 書けなければ投げる。中継は、相手の中身も例外の文も返さない
   readonly record: (call: ConnectorCallRecord) => Promise<void>;
-  // つなぐ・つなぎ直す・変わった説明を見るページ（アカウントの「コネクタ」）の URL
+  // つなぐ・つなぎ直す・変わった説明を見るページ（アカウントの「プラグイン」）の URL
   readonly settingsUrl: string;
   readonly clock: Clock;
   readonly log: Logger;

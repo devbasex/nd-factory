@@ -1,6 +1,7 @@
+import { kidsStage } from "@nd-factory/contracts/values";
 import { describe, expect, it } from "vitest";
 import { readingParts, readingProblems } from "../src/kanji/readings.ts";
-import { schoolGradeOf, stageOfGrade } from "../src/kanji/school-grade.ts";
+import { schoolGradeOf, stageFitsGrade, stageOfGrade } from "../src/kanji/school-grade.ts";
 import { GRADE_KANJI, JOYO_KANJI, STAGE_KANJI } from "../src/kanji/tables.ts";
 
 // キッズモードの漢字の表・学年の計算・読みの形の検査（docs/nd-factory/kids-mode.md）
@@ -42,6 +43,13 @@ describe("学年の計算", () => {
     const found = schoolGradeOf({ year, month }, DECEMBER);
     expect(found).toBe(grade);
     expect(found && stageOfGrade(found)).toBe(stage);
+  });
+
+  it("選べる段は、学年から決まる段の 1 つ上か下まで", () => {
+    const fits = (grade: Parameters<typeof stageFitsGrade>[1]) => kidsStage.options.filter((stage) => stageFitsGrade(stage, grade));
+    expect(fits(2)).toEqual(["g2", "g3"]);
+    expect(fits(5)).toEqual(["g4", "g5", "g6"]);
+    expect(fits(9)).toEqual(["g6", "junior_first", "junior_familiar"]);
   });
 
   it("小学 2 年に満たない子は、対象の外", () => {

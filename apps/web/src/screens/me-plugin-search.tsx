@@ -12,7 +12,6 @@ import { fold, includesWords, wordsOf } from "./frame/search-candidates.ts";
 import { ConnectorNotes, ConnectorOffer, type Connectors, ConnectorsUnread } from "./me-connectors.tsx";
 import { isSkillOnly, placeText, PluginAddingAsk, PluginOffer, refusedKey, useInView, usePluginAdding } from "./me-plugin-offer.tsx";
 import { type Entry, type Folder, type Place, placeKey, type PluginFolders, useOfficialList, usePluginFolders } from "./me-plugin-reads.ts";
-import { AskDialog } from "./shared/settings-parts.tsx";
 
 // 追加のページの検索と、まとまりの一覧（docs/nd-factory/plugins.md の「検索して追加するページ」）
 
@@ -209,7 +208,6 @@ export function PluginSearch({ client, io, plugins, connectors }: Props) {
                 <ConnectorOffer key={type.id} {...{ type, connectors, online }} />
               ))}
             </ul>
-            <AskDialog action={connectors.action} />
           </>,
         )
       )}

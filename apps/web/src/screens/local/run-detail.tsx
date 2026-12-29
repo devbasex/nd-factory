@@ -57,61 +57,94 @@ export function RunContent({ client, kind, search, machineId, containerId, queue
   );
 }
 
-/**
- * 実行の詳細のパネル（docs/nd-factory/panel-layout-waiting.md の「詳細のタブ」）の中身。会話の部品に頼らず、開いた実行のセッションの値を枠の一覧から引く。
- * 会話のタブを閉じても、ほかの会話へ移っても、同じ実行を出し続ける
- */
-export function RunDetailScreen({ client, io, frame, params }: RouteScreenProps<"R17">) {
-  const i18n = useI18n();
-  const { t } = i18n;
+/** 開いた実行のセッションの、枠の一覧から引く今の値。rows は、別の PC へ移した会話も含む一覧 */
+function useOpenedSession(params: RouteScreenProps<"R17">["params"]) {
   const feed = useContext(SessionFeedContext);
-  const { search } = usePlace();
-  const kind = panelOf(search) === "talk" ? "talk" : "run";
   const opened = { machine_id: params["machineId"] ?? "", container_id: params["containerId"] ?? "", session_id: params["sessionId"] ?? "" };
   // 別の PC で再開したセッションは、再開した先の値を読む
-  const { machine_id: machineId, container_id: containerId } = currentPlaceIn(feed, opened);
+  const place = currentPlaceIn(feed, opened);
   const rows = [...feed.rows, ...feed.movedAway];
   const row = conversationWith(rows, opened)?.row ?? null;
   // 一覧に無い会話（止まった置き場の会話）の実行なら、名前を出せるよう止まった置き場の会話も読む
   const { watchPast } = feed;
   const unlisted = feed.kind === "ready" && row === null;
   useEffect(() => (unlisted ? watchPast() : undefined), [unlisted, watchPast]);
-  const machine = feed.machines.find((one) => one.machine_id === machineId) ?? null;
-  const container = containerOfRow({ machine_id: machineId, container_id: containerId }, feed.containers);
+  const machine = feed.machines.find((one) => one.machine_id === place.machine_id) ?? null;
+  return { place, rows, row, machine, container: containerOfRow(place, feed.containers), repositories: feed.repositories };
+}
+type OpenedSession = ReturnType<typeof useOpenedSession>;
+
+/** 実行が進んでいないとみなすか。receivedAt は、キューの値を受けた時刻 */
+function isRunHalted({ row, machine, container }: OpenedSession, receivedAt: string | null): boolean {
+  if (container === null) return row !== null && isContainerStopped({ places: machine?.places ?? [] }, row, null);
+  return isHalted(container) || isBeforeResume(container, receivedAt);
+}
+
+/** 実行のリポジトリの名前を引く、セッションとプロジェクトのリポジトリ */
+function knownReposOf({ row, container, repositories }: OpenedSession): KnownRepos {
+  const projectId = container?.project_id ?? null;
+  return {
+    session: container?.repository ?? sessionRepoOf(row?.status)?.repository ?? null,
+    repositories: repositories.filter((one) => one.project_id === projectId).map((one) => one.github_repo),
+  };
+}
+
+/** 題をタブへ知らせ、初めから見つからない実行（覚えた配置に残った、消したセッションの実行など）なら、URL がほかへ移ったらタブを外させる。一度出した実行は残す */
+function useTabNotice(title: string | null, isRead: boolean): void {
+  const tab = useContext(DetailTabContext);
+  useEffect(() => tab?.named(title), [title]);
+  const everShown = useRef(false);
+  if (title !== null) everShown.current = true;
+  const gone = isRead && title === null && !everShown.current;
+  useEffect(() => {
+    if (gone) tab?.gone();
+  }, [gone]);
+}
+
+/**
+ * 実行の詳細のパネル（docs/nd-factory/panel-layout-waiting.md の「詳細のタブ」）の中身。会話の部品に頼らず、開いた実行のセッションの値を枠の一覧から引く。
+ * 会話のタブを閉じても、ほかの会話へ移っても、同じ実行を出し続ける
+ */
+export function RunDetailScreen({ client, io, frame, params }: RouteScreenProps<"R17">) {
+  const i18n = useI18n();
+  const { search } = usePlace();
+  const kind = panelOf(search) === "talk" ? "talk" : "run";
+  const opened = useOpenedSession(params);
+  const { place, rows, machine, container } = opened;
+  const { machine_id: machineId, container_id: containerId } = place;
   const queueRow = useSessionQueue(client, machineId, containerId, search);
   const at = useMemo(() => ({ machine_id: machineId, container_id: containerId }), [machineId, containerId]);
   const approvals = useSessionApprovals({ client, io, frame, session: isInputRefused(machine, containerId) ? null : at });
-  const stopped = container === null ? row !== null && isContainerStopped({ places: machine?.places ?? [] }, row, null) : isHalted(container);
-  const halted = stopped || (container !== null && isBeforeResume(container, queueRow?.received_at ?? null));
-  const projectId = container?.project_id ?? null;
-  const known: KnownRepos = {
-    session: container?.repository ?? sessionRepoOf(row?.status)?.repository ?? null,
-    repositories: feed.repositories.filter((one) => one.project_id === projectId).map((one) => one.github_repo),
-  };
+  const receivedAt = queueRow?.received_at ?? null;
+  const known = knownReposOf(opened);
   const now = useStatusNow(io.clock);
 
   // タブの題は、実行の会話を開いている間もその実行の題にする。計画の判断の会話は、どの実行のものでもない
   const titleOf = useRunTitle();
   const { repo, name } = runTarget(search);
-  const title = titleOf(queueRow?.queue ?? null, repo, name) ?? (kind === "talk" && name === null ? t("local.queue.talk.judgeCard") : null);
-  const tab = useContext(DetailTabContext);
-  useEffect(() => tab?.named(title), [title]);
-  // 初めから見つからない実行（覚えた配置に残った、消したセッションの実行など）は、URL がほかへ移ったらタブを外す。一度出した実行は残す
-  const everShown = useRef(false);
-  if (title !== null) everShown.current = true;
-  const gone = queueRow !== undefined && title === null && !everShown.current && SESSION_CONTAINER.test(containerId);
-  useEffect(() => {
-    if (gone) tab?.gone();
-  }, [gone]);
+  const title = titleOf(queueRow?.queue ?? null, repo, name) ?? (kind === "talk" && name === null ? i18n.t("local.queue.talk.judgeCard") : null);
+  useTabNotice(title, queueRow !== undefined && SESSION_CONTAINER.test(containerId));
 
-  const session = sessionNameOf(rows, currentPlaceIn(feed, opened), i18n);
   return (
-    <DetailPanel kind={kind} title={title} session={session}>
+    <DetailPanel kind={kind} title={title} session={sessionNameOf(rows, place, i18n)}>
       {queueRow === undefined && io.online() ? (
         <Loading />
       ) : (
         <KnownReposContext value={known}>
-          <RunContent client={client} kind={kind} search={search} machineId={machineId} containerId={containerId} queueRow={queueRow ?? null} approvals={approvals} halted={halted} frozenAt={frozenAtOf(container, queueRow?.received_at ?? null)} known={known} now={now} back={false} />
+          <RunContent
+            client={client}
+            kind={kind}
+            search={search}
+            machineId={machineId}
+            containerId={containerId}
+            queueRow={queueRow ?? null}
+            approvals={approvals}
+            halted={isRunHalted(opened, receivedAt)}
+            frozenAt={frozenAtOf(container, receivedAt)}
+            known={known}
+            now={now}
+            back={false}
+          />
         </KnownReposContext>
       )}
     </DetailPanel>

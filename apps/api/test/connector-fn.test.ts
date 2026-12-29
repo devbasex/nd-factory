@@ -23,7 +23,7 @@ vi.hoisted(() => {
 });
 const { createConnectorHandler } = await import("../src/entries/connector-fn.ts");
 
-const SETTINGS_URL = "https://nd.example.com/me?item=connectors";
+const SETTINGS_URL = "https://nd.example.com/me?item=plugins";
 const URL_HOST = "relay.example.com";
 const TOKENS = { access_token: "peer-access-0", refresh_token: "peer-refresh-0" };
 

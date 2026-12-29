@@ -17,7 +17,7 @@ import { id, uuid } from "./world.ts";
 
 const notion = CONNECTORS.find((one) => one.id === "notion")!;
 const RELAY_URL = "https://relay.example.com/mcp";
-const SETTINGS_URL = "https://app.example.com/me?item=connectors";
+const SETTINGS_URL = "https://app.example.com/me?item=plugins";
 const START = Date.parse("2026-12-25T00:00:00.000Z");
 const MINUTE = 60_000;
 const at = (ms: number) => new Date(ms).toISOString();

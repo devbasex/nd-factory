@@ -10,7 +10,7 @@ import type { GroupScope } from "./shared/account-groups.ts";
 import { type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
 import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "./shared/read.ts";
 import { type SettingsAction, usePressed, useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
 // 「プラグイン」のページのコネクタ（docs/nd-factory/connector-connections.md の「ページ」）。つないだ種類の行と、追加のページの「つなぐ」、相手の許可のページからの戻りを受け持つ。
 // フィーチャートグル connectors と種類のトグルの両方が On の種類だけを渡す。1 つも無ければ、読みも出しもしない
@@ -169,7 +169,7 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, types: r
   };
 }
 
-/** つなぐ・つなぎ直す・切断の結果。押した所が消えたら、ここへフォーカスを移す */
+/** つなぐ・つなぎ直す・切断の結果と、送ってよいかを聞くダイアログ。ページに 1 つだけ出す。押した所が消えたら、ここへフォーカスを移す */
 export function ConnectorNotes({ connectors: { action }, online }: { connectors: Connectors; online: boolean }) {
   const { t } = useI18n();
   const box = useRef<HTMLDivElement>(null);
@@ -177,12 +177,16 @@ export function ConnectorNotes({ connectors: { action }, online }: { connectors:
   useEffect(() => {
     if (note !== null && document.activeElement === document.body) box.current?.focus();
   }, [note]);
-  if (note === null && !busy) return null;
   return (
-    <div ref={box} tabIndex={-1} className="nd-save-result" data-part="connector-note">
-      {busy && note === null ? <p role="status">{t("screens.plugins.working")}</p> : null}
-      <ActionNotes action={action} online={online} />
-    </div>
+    <>
+      <AskDialog action={action} />
+      {note === null && !busy ? null : (
+        <div ref={box} tabIndex={-1} className="nd-save-result" data-part="connector-note">
+          {busy && note === null ? <p role="status">{t("screens.plugins.working")}</p> : null}
+          <ActionNotes action={action} online={online} />
+        </div>
+      )}
+    </>
   );
 }
 

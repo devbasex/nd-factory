@@ -121,6 +121,11 @@ describe("OPERATIONS", () => {
     expect(actual.toSorted()).toEqual(expected.toSorted());
   });
 
+  it("定期の通信の印が、期待の表と過不足なく一致する", () => {
+    const expected = section("定期の通信の印を持つ操作").map((l) => backticks(cells(l)[0] ?? "")[0]);
+    expect(OPERATIONS.flatMap((op) => (op.periodic ? [op.name] : [])).toSorted()).toEqual(expected.toSorted());
+  });
+
   it("自分向けの HTTP のルートは受け口が頭の名前を持ち、機能と委任の種類を持たない", () => {
     for (const op of selfOps) {
       expect(op.route).toBe(`/v1/${op.name.replaceAll(".", "/")}`);
