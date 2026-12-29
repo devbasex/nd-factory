@@ -18,7 +18,7 @@ import { NO_KEPT_DRAFTS } from "./local/kept-draft.ts";
 import { type LocalInput, QuestionAnswer, type QuestionAnswers, QuestionAnswersContext } from "./local/question-answer.tsx";
 import { EscalatedNoteText } from "./local/queue-panel.tsx";
 import { SessionFeedContext, useIsHeld } from "./local/session-feed.ts";
-import { connectCommand } from "./local/session-head.tsx";
+import { connectCommand } from "./local/terminal-dialog.tsx";
 import { containerOfRow } from "./local/session-list.ts";
 import { sessionPath } from "./local/session-nav.tsx";
 import { ApprovalBody, useApproval } from "./shared/approval-answer.tsx";
@@ -230,7 +230,7 @@ function PermissionWaiting({ item, place, choice }: { item: BellItem; place: Pla
         ]}
       />
       <p>{t("screens.approvals.detail.permission")}</p>
-      <CommandBlock command={connectCommand(place).command} />
+      <CommandBlock command={connectCommand(place)} />
     </>
   );
 }

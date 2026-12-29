@@ -22,6 +22,7 @@ import { OfflineBanner } from "./offline-banner.tsx";
 import { PendingBadge } from "./pending-badge.tsx";
 import { SelectField } from "./select-field.tsx";
 import { StatusBadge } from "./status-badge.tsx";
+import { TabList } from "./tab-list.tsx";
 import { TextField } from "./text-field.tsx";
 import { TimeText } from "./time-text.tsx";
 import { ToastStack } from "./toast-stack.tsx";
@@ -60,6 +61,7 @@ export const CATALOG = [
   { name: "Button", file: "button.tsx", component: Button },
   { name: "TextField", file: "text-field.tsx", component: TextField },
   { name: "SelectField", file: "select-field.tsx", component: SelectField },
+  { name: "TabList", file: "tab-list.tsx", component: TabList },
   { name: "UpdateNotice", file: "update-notice.tsx", component: UpdateNotice },
   { name: "ToastStack", file: "toast-stack.tsx", component: ToastStack },
   { name: "UrlText", file: "url-text.tsx", component: UrlText },
