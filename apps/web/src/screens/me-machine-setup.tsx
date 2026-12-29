@@ -378,6 +378,55 @@ function environmentStep(t: Translator, { containers, runtimeOutdated, os, reiss
   );
 }
 
+// 登録が閉じた段。理由と、コードの再発行を出す
+function closedStep(t: Translator, { step, reason, reissue }: Pick<ProgressProps, "reissue"> & { step: Registration["step"]; reason: MessageKey }) {
+  return (
+    <div data-step={step}>
+      <p role="alert">{t(reason)}</p>
+      {reissue(true)}
+    </div>
+  );
+}
+
+// 常駐サービスを入れている段
+function installingStep(t: Translator) {
+  return (
+    <Stages current={1}>
+      <div data-step="installing">
+        <WorkingNote label={t("screens.me.setup.installing")} />
+      </div>
+    </Stages>
+  );
+}
+
+// 終わりの段。更新では、登録の ID が今あるマシンの ID と違うので、マシンを指さずに開く
+function doneStep(t: Translator, { value, machineId, talkPath }: Pick<ProgressProps, "machineId" | "talkPath"> & { value: Registration }) {
+  return (
+    <div data-step="done">
+      <p role="status">{t(value.update ? "screens.me.setup.updated" : "screens.me.setup.done", { name: value.name ?? "" })}</p>
+      <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
+      <Link className="nd-button" data-variant="primary" to={talkPath ?? authSetupPath(value.update ? undefined : machineId, true)}>
+        {t(talkPath === null ? "screens.me.setup.nextAuth" : "screens.me.setup.continueTalk")}
+      </Link>
+    </div>
+  );
+}
+
+// 進みをまだ 1 度も読めていない間
+function unreadStep(kind: string, reload: () => void) {
+  if (kind === "error") return <ErrorNotice code="unavailable" onRetry={reload} />;
+  return kind === "offline" ? <EmptyState kind="offlineNotCached" nextTo="/" /> : <Loading />;
+}
+
+const isFinished = (value: Registration): boolean => value.step === "ready" && value.containers === "ready" && !value.runtime_outdated;
+
+/** 今の段。まだ分からなければ null。登録の行は、期限の後しばらくして消えるので、見つからなければ期限切れと同じに扱う */
+function stepOf(kind: string, value: Registration | null, codes: Codes | null): Registration["step"] | null {
+  if (kind === "notFound") return "expired";
+  if (value !== null) return value.step;
+  return codes === null ? null : "waiting";
+}
+
 // 進みを間隔ごとに読み直して、段ごとの表示を出す
 function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRenew, busy, pollMs, talkPath }: ProgressProps) {
   const { t, guideMode } = useI18n();
@@ -393,48 +442,17 @@ function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRene
   );
   const read = useScreenRead(spec, client, io);
   const value = valueOf(read);
-  // 登録の行は、期限の後しばらくして消える。見つからなければ期限切れと同じに扱う
-  const step = read.kind === "notFound" ? "expired" : (value?.step ?? (codes === null ? null : "waiting"));
-  const finished = value !== null && value.step === "ready" && value.containers === "ready" && !value.runtime_outdated;
-  const { reload } = read;
-  usePollWhile(reload, !finished && (step === null || CLOSED_STEPS[step] === undefined), pollMs, io);
+  const step = stepOf(read.kind, value, codes);
+  const closed = step === null ? undefined : CLOSED_STEPS[step];
+  const finished = value !== null && isFinished(value);
+  usePollWhile(read.reload, !finished && closed === undefined, pollMs, io);
   const machineOs: Os = value?.os ?? os;
 
-  if (step === null) {
-    if (read.kind === "error") return <ErrorNotice code="unavailable" onRetry={reload} />;
-    return read.kind === "offline" ? <EmptyState kind="offlineNotCached" nextTo="/" /> : <Loading />;
-  }
+  if (step === null) return unreadStep(read.kind, read.reload);
   if (step === "waiting") return waitingStep(t, { commands: codes?.commands ?? null, os, onOs, reissue, beginner: guideMode === "beginner" });
   if (step === "found") return foundStep(t, { name: value?.name ?? "", os: machineOs, confirmCode: codes?.confirmCode ?? null, busy, online, onRenew });
-  const closed = CLOSED_STEPS[step];
-  if (closed !== undefined) {
-    return (
-      <div data-step={step}>
-        <p role="alert">{t(closed)}</p>
-        {reissue(true)}
-      </div>
-    );
-  }
-  if (step === "installing" || value === null) {
-    return (
-      <Stages current={1}>
-        <div data-step="installing">
-          <WorkingNote label={t("screens.me.setup.installing")} />
-        </div>
-      </Stages>
-    );
-  }
-  if (finished) {
-    // 更新では、登録の ID が今あるマシンの ID と違うので、マシンを指さずに開く
-    return (
-      <div data-step="done">
-        <p role="status">{t(value.update ? "screens.me.setup.updated" : "screens.me.setup.done", { name: value.name ?? "" })}</p>
-        <p className="nd-note">{t("screens.me.machines.statusHelp")}</p>
-        <Link className="nd-button" data-variant="primary" to={talkPath ?? authSetupPath(value.update ? undefined : machineId, true)}>
-          {t(talkPath === null ? "screens.me.setup.nextAuth" : "screens.me.setup.continueTalk")}
-        </Link>
-      </div>
-    );
-  }
+  if (closed !== undefined) return closedStep(t, { step, reason: closed, reissue });
+  if (step === "installing" || value === null) return installingStep(t);
+  if (finished) return doneStep(t, { value, machineId, talkPath });
   return environmentStep(t, { containers: value.containers, runtimeOutdated: value.runtime_outdated, os: machineOs, reissue });
 }
