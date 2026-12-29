@@ -1,3 +1,4 @@
+import { DATA_FORMS } from "@nd-factory/contracts/data-form";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
 import { usageDayCodec } from "@nd-factory/contracts/rows/saas";
@@ -38,11 +39,11 @@ const usageDay = (day: string, countedAt: string) => writeRow(usageDayCodec, { s
 type Raw = Record<string, unknown>;
 const keyOf = (row: Raw) => ({ pk: String(row["pk"]), sk: String(row["sk"]) });
 
-function runner(table: FakeTable, opts: { db?: Db; remaining?: () => number } = {}) {
+function runner(table: FakeTable, opts: { db?: Db; remaining?: () => number; stableReads?: number } = {}) {
   const lines: string[] = [];
   const log = createLogger({ request_id: "migrate", fn: "migrate", endpoint: "migrate" }, (line) => lines.push(line));
   const context = { getRemainingTimeInMillis: opts.remaining ?? (() => 60_000) } as Context;
-  const deps = { db: opts.db ?? table.db, clock: createClock(() => NOW), log, tables: TABLES };
+  const deps = { db: opts.db ?? table.db, clock: createClock(() => NOW), log, tables: TABLES, stableReads: opts.stableReads ?? Number.POSITIVE_INFINITY };
   const pending: ExpiryEvent[] = [];
   const handler = createExpiryHandler({ ...deps, reinvoke: async (event) => void pending.push(event) });
   const records = (): Raw[] => lines.map((line) => JSON.parse(line) as Raw);
@@ -168,6 +169,20 @@ describe("書かずに数える", () => {
     expect(await r.run({ purpose: "notices" })).toMatchObject({ apply: false, counts: { notice: { missing: 3, past: 2 } } });
     expect(table.rows("notices")).toEqual(before);
     expect(table.transactions).toEqual([]);
+  });
+});
+
+describe("今の stable が読める形", () => {
+  it("stable が読めない形なら、書く起動は 1 行も書かずに理由を残して終わり、数えるだけの起動は動く", async () => {
+    const table = fakeTable();
+    const row = notice(1, "2027-01-10T01:02:03.456Z");
+    table.seed("notices", row);
+    const r = runner(table, { stableReads: DATA_FORMS.writes - 1 });
+    expect(await r.run({ purpose: "notices", apply: true })).toBeUndefined();
+    expect(table.row("notices", keyOf(row))).toEqual(row);
+    expect(r.records()).toHaveLength(1);
+    expect(r.records()[0]).toMatchObject({ level: "warn", msg: "expiry_waits_for_stable", expiry_id: RUN_ID, purpose: "notices" });
+    expect(await r.run({ purpose: "notices" })).toMatchObject({ level: "info", apply: false });
   });
 });
 

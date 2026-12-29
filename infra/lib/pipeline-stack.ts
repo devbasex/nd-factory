@@ -11,6 +11,8 @@ import {
   Pipeline,
   PipelineType,
   ProviderType,
+  Result,
+  RetryMode,
 } from "aws-cdk-lib/aws-codepipeline";
 import {
   CodeBuildAction,
@@ -437,8 +439,11 @@ export class PipelineStack extends Stack {
             }),
           ],
         },
-        // 反映が済んでから消す。前の段で止まった実行は何も消さないので、配っている nd ランタイムが指すイメージが残る
-        ...(imageActions ? [{ stageName: "SessionImagePrune", actions: [imageActions.prune] }] : []),
+        // 反映が済んでから消す。前の段で止まった実行は何も消さないので、配っている nd ランタイムが指すイメージが残る。
+        // AWS の一時的な混雑で CodeBuild が始まらないことがあるので、失敗したら CodePipeline が 1 回だけやり直す（#3306）
+        ...(imageActions
+          ? [{ stageName: "SessionImagePrune", actions: [imageActions.prune], onFailure: { result: Result.RETRY, retryMode: RetryMode.FAILED_ACTIONS } }]
+          : []),
       ],
     });
 

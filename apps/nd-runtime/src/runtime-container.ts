@@ -6,6 +6,7 @@ import type { RuntimeContainerManifest } from "@nd-factory/core/runtime-manifest
 import { z } from "zod";
 import { COLLECT_TIMEOUT_MS, type CollectPart, parseCollected, RELAY_ROOT } from "./collect.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
+import { RUNTIME_STATE_ROOT, RUNTIME_STATE_VOLUME } from "./container-state.ts";
 import type { DockerOperationDeps } from "./docker-operations/area.ts";
 import { createExecStreams } from "./docker-operations/streams.ts";
 import { operationName, runDockerOperation } from "./docker-operations.ts";
@@ -130,10 +131,11 @@ function failureReasonOf(error: unknown): "refused" | "wrong_shape" | "timed_out
   return error instanceof RpcUnanswered ? error.reason : "wrong_shape";
 }
 
-/** `docker run` の引数。渡すのは名前つきボリューム nd-relay だけで、ネットワークを持たない */
+/** `docker run` の引数。渡すのは会話の受け渡しと、コンテナの部分の状態のボリュームだけで、ネットワークを持たない */
 const createArgs = (machineId: string, image: string): string[] => [
   ...["run", "--detach", "--init", "--name", RUNTIME_CONTAINER, "--label", `${LABEL}.machine=${machineId}`, "--label", `${LABEL}.role=${ROLE}`],
   ...["--restart", "no", "--network", "none", "--security-opt", "no-new-privileges", "--mount", `type=volume,src=${RELAY_VOLUME},dst=${RELAY_ROOT}`],
+  ...["--mount", `type=volume,src=${RUNTIME_STATE_VOLUME},dst=${RUNTIME_STATE_ROOT}`],
   ...[image, "sh", "-c", `chmod 1777 ${RELAY_ROOT} && exec sleep infinity`],
 ];
 
@@ -149,13 +151,13 @@ function createContainerCare({ docker, machineId }: Pick<RuntimeContainerDeps, "
   };
 
   /** 今あるコンテナ。無ければ null。Docker を使えなければ投げる */
-  const inspect = async (): Promise<{ mine: boolean; running: boolean; from: string | undefined } | null> => {
-    const format = `{{.State.Running}} {{index .Config.Labels "${LABEL}.machine"}} {{index .Config.Labels "${LABEL}.role"}} {{.Config.Image}}`;
+  const inspect = async (): Promise<{ mine: boolean; running: boolean; from: string | undefined; stateful: boolean } | null> => {
+    const format = `{{.State.Running}} {{index .Config.Labels "${LABEL}.machine"}} {{index .Config.Labels "${LABEL}.role"}} {{.Config.Image}} {{range .Mounts}}{{if eq .Name "${RUNTIME_STATE_VOLUME}"}}stateful{{end}}{{end}}`;
     const found = await run(["container", "inspect", "--format", format, RUNTIME_CONTAINER]);
     if (found.code !== 0 && !/no such (object|container)/i.test(found.stderr)) throw new Error("docker inspect");
     if (found.code !== 0) return null;
-    const [running, machine, role, from] = found.stdout.trim().split(" ");
-    return { mine: machine === machineId && role === ROLE, running: running === "true", from };
+    const [running, machine, role, from, stateful] = found.stdout.trim().split(" ");
+    return { mine: machine === machineId && role === ROLE, running: running === "true", from, stateful: stateful === "stateful" };
   };
 
   return {
@@ -164,17 +166,19 @@ function createContainerCare({ docker, machineId }: Pick<RuntimeContainerDeps, "
     rebuildNext: (): void => {
       rebuild = true;
     },
-    /** 自分のコンテナを動いている形にそろえる。ほかの登録のコンテナが同じ名前を使っていれば偽。Docker を使えなければ投げる */
+    /** 自分のコンテナを動いている形にそろえる。イメージが違うか、状態のボリュームの無い前の形なら作り直す。ほかの登録のコンテナが同じ名前を使っていれば偽。Docker を使えなければ投げる */
     prepare: async (image: string): Promise<boolean> => {
       const found = await inspect();
       if (found !== null) {
         if (!found.mine) return false;
-        if (!rebuild && found.from === image) {
+        if (!rebuild && found.from === image && found.stateful) {
           if (!found.running) await must(["start", RUNTIME_CONTAINER]);
           return true;
         }
-        await must(["rm", "--force", RUNTIME_CONTAINER]);
       }
+      // ラベルを付けて作り、切り離すときに自分のものとして消せるようにする。もうあれば何も変わらない
+      await must(["volume", "create", "--label", `${LABEL}.machine=${machineId}`, "--label", `${LABEL}.role=${ROLE}`, RUNTIME_STATE_VOLUME]);
+      if (found !== null) await must(["rm", "--force", RUNTIME_CONTAINER]);
       await must(createArgs(machineId, image), CREATE_MS);
       rebuild = false;
       return true;

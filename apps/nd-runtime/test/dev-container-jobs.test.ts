@@ -136,13 +136,12 @@ describe("開発コンテナの仕事", () => {
     expect(at.relay.accept([{ ...item, docker_container_id: "f".repeat(64) }, { ...item, container_id: "other-a1b2c3" }])).toEqual([]);
   });
 
-  it("コンテナの部分へは、ボリューム nd-relay だけを渡し、Docker のソケットも端末キーも渡さない", async () => {
+  it("コンテナの部分へは、ボリューム nd-relay と nd-runtime-state だけを渡し、Docker のソケットも端末キーも渡さない", async () => {
     await open();
     await wholeFlow();
     const created = part.calls.find(([command]) => command === "create" || command === "run")!;
     const mounts = created.flatMap((arg, i) => (["-v", "--volume", "--mount"].includes(arg) ? [created[i + 1]!] : arg.startsWith("--mount=") || arg.startsWith("--volume=") ? [arg] : []));
-    expect(mounts).toHaveLength(1);
-    expect(mounts[0]).toMatch(/nd-relay/);
+    expect(mounts).toEqual(["type=volume,src=nd-relay,dst=/nd-relay", "type=volume,src=nd-runtime-state,dst=/nd-runtime-state"]);
     expect(created.join(" ")).toMatch(/--network[ =]none/);
     expect(created.join(" ")).not.toMatch(/docker\.sock|DOCKER_HOST|--privileged|--env/);
     // 入れるファイルは、コンテナの部分の配布物だけ

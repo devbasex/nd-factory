@@ -61,7 +61,7 @@ function openSubagent(
         pageOf<MessageRow>(
           await client.call("local_messages.list", [{ ...requestOf(row), agent_id: agentId, ...item }]),
         );
-      const read = async () => {
+      const read = async (_resumed: boolean, signal: AbortSignal) => {
         // Worker を作り直していたら、この流れの行も消えているので、末尾のページから読み直す
         if (epoch !== transcript().epoch) {
           epoch = transcript().epoch;
@@ -71,6 +71,7 @@ function openSubagent(
           const page = await call(newest === null ? { direction: "older" } : { direction: "newer", cursor: String(newest) });
           // 読んでいる間に閉じたら足さない（足すと、閉じた流れを Worker が作り直す）
           if (closed) return;
+          signal.throwIfAborted();
           if (page.kind !== "ok") throw new Error("read");
           const fresh = page.items.filter((m) => newest === null || m.seq > newest);
           if (fresh.length > 0) {

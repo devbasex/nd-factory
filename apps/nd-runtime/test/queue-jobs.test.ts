@@ -183,7 +183,7 @@ describe("コンテナの部分へ任せる", () => {
     await open();
     await readAll(jobs);
     const created = part.calls.filter(([command]) => command === "run").flat();
-    expect(created.filter((arg) => arg.startsWith("type="))).toEqual(["type=volume,src=nd-relay,dst=/nd-relay"]);
+    expect(created.filter((arg) => arg.startsWith("type="))).toEqual(["type=volume,src=nd-relay,dst=/nd-relay", "type=volume,src=nd-runtime-state,dst=/nd-runtime-state"]);
     for (const given of ["docker.sock", "DOCKER_HOST", root, "--privileged"]) expect(created.join(" ")).not.toContain(given);
     expect(part.calls.filter(([command]) => command === "cp").every((args) => args[1]?.endsWith("nd-runtime-container.mjs") === true)).toBe(true);
   });

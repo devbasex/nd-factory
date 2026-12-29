@@ -23,7 +23,8 @@ export const noOperationTargets: Pick<DockerOperationDeps, "loginContainers" | "
 /** Docker の決めた操作を頼まないテストの、仕事の実装へ渡すもの */
 export const noOperate = (): Promise<never> => Promise.reject(new Error("決めた操作を頼んだ"));
 
-type FakeContainerState = { running: boolean; labels: Record<string, string>; image: string };
+/** `volumes` は、マウントしている名前つきボリューム */
+type FakeContainerState = { running: boolean; labels: Record<string, string>; image: string; volumes?: readonly string[] };
 
 export type FakePartDocker = {
   run: CommandRunner;
@@ -55,7 +56,8 @@ export function fakePartDocker(volume: string): FakePartDocker {
       const target = rest.at(-1) ?? "";
       if (command === "run") {
         const labels = Object.fromEntries(rest.flatMap((value, i) => (rest[i - 1] === "--label" ? [value.split("=") as [string, string]] : [])));
-        fake.containers.set(rest[rest.indexOf("--name") + 1]!, { running: true, labels, image: rest[rest.indexOf("sh") - 1]! });
+        const volumes = rest.flatMap((value, i) => (rest[i - 1] === "--mount" ? [/src=([^,]+)/.exec(value)![1]!] : []));
+        fake.containers.set(rest[rest.indexOf("--name") + 1]!, { running: true, labels, image: rest[rest.indexOf("sh") - 1]!, volumes });
         return ok();
       }
       if (command === "container") {
@@ -63,7 +65,7 @@ export function fakePartDocker(volume: string): FakePartDocker {
         if (found === undefined) return { code: 1, stdout: "", stderr: `Error: No such container: ${target}` };
         const label = (name: string): string => found.labels[`dev.nd-factory.${name}`] ?? "";
         if (args.join(" ").includes("{{.Id}}")) return ok(`id-${target} ${label("machine")} ${label("role")}\n`);
-        return ok(`${found.running} ${label("machine")} ${label("role")} ${found.image}\n`);
+        return ok(`${found.running} ${label("machine")} ${label("role")} ${found.image} ${found.volumes?.includes("nd-runtime-state") ? "stateful" : ""}\n`);
       }
       if (command === "ps") {
         // `--filter label=<名前>=<値>` に合うコンテナだけを並べる

@@ -261,7 +261,7 @@ function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[
     const items = JSON.parse(targets) as typeof live;
     if (items.length === 0 || !online) return;
     let alive = true;
-    const read = async () => {
+    const read = async (_resumed: boolean, signal: AbortSignal) => {
       const found: QueueRow[] = [];
       for (let from = 0; from < items.length; from += MAX_ITEMS) {
         const [first, ...rest] = items.slice(from, from + MAX_ITEMS).map(({ place }) => place);
@@ -279,7 +279,7 @@ function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[
       const interrupted = found.filter((row) => isRowHalted(row) && isInterrupted(row.queue)).map(containerKey).sort();
       const failures = found.flatMap((row) => failuresOf(row, isRowHalted(row), clock.epochMs()));
       const progress = found.map((row) => progressOf(row, isRowHalted(row)));
-      if (alive) setHeld(JSON.stringify({ running, interrupted, failures, progress }));
+      if (alive && !signal.aborted) setHeld(JSON.stringify({ running, interrupted, failures, progress }));
     };
     const stop = startForegroundPolling(read, QUEUE_POLL_MS, setReadOk);
     return () => {

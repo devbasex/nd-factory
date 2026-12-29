@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, useEffect } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RESPONSE_TIMEOUT_MS } from "../../src/offline/deadline.ts";
+import { forgetFrontFailures, frontFailures } from "../../src/offline/front-failures.ts";
 import type { WorkerReply, WorkerRequest } from "../../src/transcript/engine.ts";
 import type { ChunkIn, DisplayUnit } from "../../src/transcript/types.ts";
 import { useTranscript, type UseTranscript, type WorkerLike } from "../../src/transcript/use-transcript.ts";
@@ -11,7 +13,11 @@ import { render, unmountAll } from "../support/render.tsx";
 
 type FakeWorker = WorkerLike & { readonly posted: WorkerRequest[]; terminated: number };
 
-afterEach(unmountAll);
+afterEach(() => {
+  unmountAll();
+  vi.useRealTimers();
+  forgetFrontFailures();
+});
 
 const chunk = (seq: number): ChunkIn => ({ seq, fileId: "f-0", generation: 0, startOffset: seq, length: 1, body: new Uint8Array([seq]), gapReason: null });
 const units = (stream: string, over: Partial<Extract<WorkerReply, { type: "units" }>> = {}): WorkerReply => ({ type: "units", stream, units: [], oldestSeq: 1, hasOlder: true, trimmedBefore: null, trimmedAfter: null, reload: [], ...over });
@@ -121,6 +127,36 @@ describe("会話の Worker とのつなぎ", () => {
     void (await start(() => w.now().append([chunk(1)])));
     await w.reply(units("main", { oldestSeq: 8 }), 1);
     expect(w.now()).toMatchObject({ oldestSeq: 8, failed: false, epoch: 1 });
+  });
+
+  it("期限までに答えないと、落ちたときと同じく作り直し、要求の種類だけを失敗の記録に残す。答えた要求の期限は残らない（#3469）", async () => {
+    vi.useFakeTimers();
+    const advance = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    const w = setup();
+    void (await start(() => w.now().append([chunk(1)])));
+    await w.reply(units("main"));
+    await advance(RESPONSE_TIMEOUT_MS);
+    expect(w.made).toHaveLength(1);
+
+    const sent = await start(() => w.now().append([chunk(2)]));
+    await advance(RESPONSE_TIMEOUT_MS - 1);
+    expect(w.made).toHaveLength(1);
+    await advance(1);
+    expect(await sent.done).toEqual([]);
+    expect(w.now()).toMatchObject({ units: [], epoch: 1, failed: true });
+    expect(w.made.map(({ terminated }) => terminated)).toEqual([1, 0]);
+    expect(frontFailures().failures.map(({ operation, status, reason, count }) => ({ operation, status, reason, count }))).toEqual([{ operation: "transcript_worker.append", status: 0, reason: "timeout", count: 1 }]);
+  });
+
+  it("裏にいてタイマーが進まなかったときも、見える状態へ戻ると、経った時間で期限を確かめる（#3469）", async () => {
+    vi.useFakeTimers();
+    const w = setup();
+    const sent = await start(() => w.now().append([chunk(1)]));
+    vi.setSystemTime(Date.now() + RESPONSE_TIMEOUT_MS);
+    expect(w.made).toHaveLength(1);
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(await sent.done).toEqual([]);
+    expect(w.made).toHaveLength(2);
   });
 
   it("外れると Worker を終え、待っているものを空の答えで終える", async () => {

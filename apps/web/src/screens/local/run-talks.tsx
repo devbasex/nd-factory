@@ -160,9 +160,10 @@ export function RunTalkBody({ client, place, queue, talk: talkId, search, halted
   const found = findTalk(queue, talkId);
   const [rows, setRows] = useState<readonly TalkRow[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
-  const read = useCallback(async () => {
+  const read = useCallback(async (_resumed: boolean, signal: AbortSignal) => {
     if (place === null || talkId === null) return;
     const reply = await client.call("run_talk_messages.list", [{ machine_id: place.machine_id as never, session_id: place.session_id as never, talk: talkId, ...(cursor === null ? {} : { cursor }) }]);
+    signal.throwIfAborted();
     if (reply.kind !== "response" || !reply.result.ok) throw new Error("read");
     const first = reply.result.results[0];
     if (first === undefined || !first.ok) throw new Error("read");

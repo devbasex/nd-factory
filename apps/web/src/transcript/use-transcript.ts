@@ -1,5 +1,7 @@
 import { createLogger, type Logger } from "@nd-factory/core/log";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { startDeadline } from "../offline/deadline.ts";
+import { apiFailureRecorder } from "../offline/front-failures.ts";
 import type { ImageLoader } from "../screens/local/image-view.tsx";
 import type { SourceLoader } from "../screens/local/unit-view.tsx";
 import { createRawReporter } from "./fold.ts";
@@ -188,7 +190,7 @@ function createWaiters() {
 
 type LinkDeps = { makeWorker: () => WorkerLike | null; log: Logger; views: ReturnType<typeof createViewStore>; cancelQueued: () => void };
 
-/** Worker とのつなぎ。落ちたら作り直し、2 回続けて落ちた後と作れない環境では、同じ関数をフロントの側で動かす */
+/** Worker とのつなぎ。落ちるか、期限までに答えなければ作り直し、2 回続いた後と作れない環境では、同じ関数をフロントの側で動かす */
 function createWorkerLink({ makeWorker, log, views, cancelQueued }: LinkDeps) {
   // 表示の形へ分けられない行は、1 つの会話につき 1 回だけ、件数と理由をログに出す
   const reportRaw = createRawReporter(log);
@@ -213,7 +215,7 @@ function createWorkerLink({ makeWorker, log, views, cancelQueued }: LinkDeps) {
       if (worker === mine) deliver(event.data);
     };
     mine.onerror = () => {
-      if (worker === mine) crash();
+      if (worker === mine) crash("worker_crashed");
     };
   }
 
@@ -226,8 +228,23 @@ function createWorkerLink({ makeWorker, log, views, cancelQueued }: LinkDeps) {
     waiters.settle(reply);
   }
 
-  function crash(): void {
-    log.warn("会話の Worker が落ちた", { code: "worker_crashed", units: views.unitCount() });
+  // Worker へ送り、答えを待つ。期限までに答えなければ、落ちたときと同じく作り直す
+  function request(message: WorkerRequest, id?: number): Promise<WorkerReply | null> {
+    const asked = worker;
+    // 残すのは要求の種類の名前だけ。会話の中身と ID は渡さない
+    const record = apiFailureRecorder(`transcript_worker.${message.type}`);
+    const deadline = startDeadline(() => {
+      if (worker !== asked) return;
+      record({ status: 0, reason: "timeout" });
+      crash("worker_timeout");
+    });
+    const answer = waiters.wait(id);
+    asked?.postMessage(message);
+    return answer.finally(deadline.stop);
+  }
+
+  function crash(code: "worker_crashed" | "worker_timeout"): void {
+    log.warn(code === "worker_crashed" ? "会話の Worker が落ちた" : "会話の Worker が答えない", { code, units: views.unitCount() });
     worker?.terminate();
     worker = null;
     crashes += 1;
@@ -245,31 +262,27 @@ function createWorkerLink({ makeWorker, log, views, cancelQueued }: LinkDeps) {
 
   return {
     /** 列の要求を 1 つ送る。流れを空にする要求は、答えを待たない */
-    send(request: Task["request"]): Promise<WorkerReply | null> {
+    send(message: Task["request"]): Promise<WorkerReply | null> {
       ensure();
-      if (request.type === "reset" || request.type === "close") {
-        views.clear(request.stream);
-        if (inline !== null) inline.handle(request);
-        else worker?.postMessage(request);
+      if (message.type === "reset" || message.type === "close") {
+        views.clear(message.stream);
+        if (inline !== null) inline.handle(message);
+        else worker?.postMessage(message);
         views.notify();
         return Promise.resolve(null);
       }
       if (inline !== null) {
-        const reply = inline.handle(request);
+        const reply = inline.handle(message);
         if (reply !== null) deliver(reply);
         return Promise.resolve(reply);
       }
-      const answer = waiters.wait();
-      worker?.postMessage(request);
-      return answer;
+      return request(message);
     },
     /** 列に並べずに送り、番号で答えを引き当てる */
-    ask(request: Direct): Promise<WorkerReply | null> {
+    ask(message: Direct): Promise<WorkerReply | null> {
       ensure();
-      if (inline !== null) return Promise.resolve(inline.handle(request));
-      const answer = waiters.wait(request.id);
-      worker?.postMessage(request);
-      return answer;
+      if (inline !== null) return Promise.resolve(inline.handle(message));
+      return request(message, message.id);
     },
     dispose() {
       worker?.terminate();

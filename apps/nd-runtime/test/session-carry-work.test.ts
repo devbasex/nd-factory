@@ -184,7 +184,7 @@ describe("コンテナの部分との受け渡し", () => {
     expect(all).not.toContain(identity);
     expect(all).not.toContain("AGE-SECRET-KEY");
     const made = world.part.calls.find(([command]) => command === "run") ?? [];
-    expect(made.filter((_, i) => made[i - 1] === "--mount")).toEqual(["type=volume,src=nd-relay,dst=/nd-relay"]);
+    expect(made.filter((_, i) => made[i - 1] === "--mount")).toEqual(["type=volume,src=nd-relay,dst=/nd-relay", "type=volume,src=nd-runtime-state,dst=/nd-runtime-state"]);
     expect(made.join(" ")).toContain("--network none");
   });
 

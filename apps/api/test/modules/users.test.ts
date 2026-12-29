@@ -666,6 +666,14 @@ describe("usersUpdateHandler", () => {
     expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ locale: "en", conversation_language: "ko", version: 3 });
   });
 
+  it("設定の更新は、利用者の行のデータの形の番号とリリースチャンネルを消さない（#3146）", async () => {
+    const { table, userId } = await signedIn();
+    table.seed("users", { ...rowOf(table, `USER#${userId}`, "USER"), pk: `USER#${userId}`, sk: "USER", data_form: 5, release_channel: "dev" });
+    const updated = await usersUpdateHandler(deps)(update(), humanCtx(table, userId));
+    expect((await commit(table, updated.writes)).ok).toBe(true);
+    expect(rowOf(table, `USER#${userId}`, "USER")).toMatchObject({ version: 2, data_form: 5, release_channel: "dev" });
+  });
+
   it("配色テーマを選んでいない利用者には standard を返し、選んだテーマを保存し、渡さない更新では変えない（#1586）", async () => {
     const { table, userId } = await signedIn();
     expect(outcomeResult(await usersGetHandler(deps)({}, humanCtx(table, userId)))).toMatchObject({ color_theme: "standard" });
