@@ -25,7 +25,7 @@ export type InputsDeps = {
   readonly readings: Readings;
   readonly dev: DevWatch;
   readonly notices: Notices;
-  readonly jobs: Pick<SessionJobs, "terminal_awaits_choice" | "command_terminal" | "type_command" | "interrupt_response">;
+  readonly jobs: Pick<SessionJobs, "terminal_awaits_choice" | "command_terminal" | "type_command" | "interrupt_response" | "follow_switches">;
   /** 人が触ったコンテナ */
   readonly onTouched: (containerIds: string[]) => void;
 };
@@ -33,7 +33,7 @@ export type InputsDeps = {
 /** 受け取った入力の置き場と、種類ごとの扱い */
 function createInputKinds(base: RunBase, { collector, readings, dev, notices, jobs }: InputsDeps) {
   const received: ReceivedInputs = { list: [], ownerName: null, due: false };
-  const relayed = createRelayedSessions();
+  const relayed = createRelayedSessions(jobs, base.now);
   /** 持ち主が PC で許していない、開発コンテナの会話への入力か */
   const isRefused = (input: MachineInput): boolean => !dev.input && !isSessionContainer(input.container_id);
   const answers = createInputAnswers(base, { collector, dev });
@@ -66,7 +66,7 @@ function planInputs({ received, isRefused, commands, messages, interrupts }: Ret
 }
 
 export function createInputs(base: RunBase, deps: InputsDeps) {
-  const { muted, now, status } = base;
+  const { muted, status } = base;
   const { readings, onTouched } = deps;
   const { exchange, finish, handleFailure, afterOk } = deps.link;
   const kinds = createInputKinds(base, deps);
@@ -124,7 +124,7 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
 
   return {
     /** 会話の一覧を読み直した */
-    scanned: (reported: readonly SessionNotice[]): void => relayed.update(reported, readings.messageStates, now()),
+    scanned: async (reported: readonly SessionNotice[]): Promise<void> => await relayed.update(reported, readings.messageStates),
     noteHanded: messages.noteHanded,
     /** 次の間隔を待たずに、入力を受け取りに行く */
     ask: (): void => {

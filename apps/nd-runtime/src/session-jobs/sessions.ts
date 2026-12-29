@@ -3,6 +3,7 @@ import { readRelay, retractAsk, writeRelayResult, writeTriageOutcome, type Triag
 import { readBrowserApproval } from "../browser-approval.ts";
 import type { CommandRunner } from "../command.ts";
 import { answerSupervisor, ndfTakesAnswers, readRunApprovals, readSupervisorApprovals, runNdfCommand } from "../ndf-runs.ts";
+import { followSwitches } from "../relay-switch.ts";
 import { cloneFor, type OpenIssues, readSessionApprovals, type SessionPlace } from "../session-approvals.ts";
 import { answerAsk, readAsks } from "../session-asks.ts";
 import { statusRunner } from "../session-status.ts";
@@ -84,6 +85,7 @@ export function createJobs({ runnerOf, sharedRunnerOf, signal }: SessionJobsDeps
     type_command: async ({ line, ...conversation }) => await typeCommand(runnerOf(conversation.session_id, "sh"), noticeOf(conversation), line),
     interrupt_response: async ({ starting, ...conversation }) => await interruptResponse(runnerOf(conversation.session_id, "sh"), noticeOf(conversation), starting),
     browser_approval: async ({ session_id, now }) => await readBrowserApproval(runnerOf(session_id, "sh"), now),
+    follow_switches: async (params) => followSwitches(params),
   };
 }
 

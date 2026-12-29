@@ -51,7 +51,7 @@ export function createInputCommands({ log, now, status }: RunBase, { received, r
   return {
     /** 受け取った許す命令を、端末へ打ち込む。結果は次に返す */
     type: async (): Promise<void> => {
-      const view = relayed.view(now());
+      const view = relayed.view();
       // 返していない結果のある入力は、返すまで次へ進めない
       for (const input of received.list.filter((i) => i.command === true && (reports.get(i.input_id)?.state ?? i.state) === i.state)) {
         // 受けた文をそのまま打たず、許す命令の形に読めたものだけを組み直して打つ

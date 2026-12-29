@@ -16,7 +16,7 @@ export type ChunkCollectionDeps = {
   readonly dev: DevWatch;
   readonly pauses: Pauses;
   /** 会話の一覧を読み直した */
-  readonly onScanned: () => void;
+  readonly onScanned: () => Promise<void>;
   /** 問いと文の受け渡しの状態を読み直した */
   readonly onCollected: () => Promise<void>;
   /** Docker につながらない */
@@ -96,7 +96,7 @@ export function createChunkCollection(base: RunBase, { collector, readings, dev,
         },
       },
     );
-    onScanned();
+    await onScanned();
     // セッションファイルが消えた会話ログも、送っていない分が残る間は送り切る（ラッパーは終わるときにセッションファイルを消す）。表示をやめた開発コンテナの残りは送らない
     const active = new Set(devReads.map((read) => read.containerId));
     const sendable = previousConvs.filter((conv) => !devIds.has(conv.containerId) || active.has(conv.containerId));
