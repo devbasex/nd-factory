@@ -1,13 +1,12 @@
 import approvalsGet from "@nd-factory/contracts/generated/dummy/approvals.get.json";
 import approvalsList from "@nd-factory/contracts/generated/dummy/approvals.list.json";
 import projectsList from "@nd-factory/contracts/generated/dummy/projects.list.json";
-import { act } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { humanLine, listOf, type LocalWorld, machineRow, newWorld, pushLines, sessionRow, urlOf } from "../e2e/support/local-server.ts";
 import { all, button, dialog, field, link, noDialog, on, one, textOf } from "./support/app-dom.ts";
 import { at, closeTab, kindTab, press, url, widen } from "./support/panels-dom.ts";
 import { until } from "./support/render.tsx";
-import { closeApp, openWorld, settle } from "./support/whole-app.tsx";
+import { closeApp, openWorld, receive, received, settle } from "./support/whole-app.tsx";
 
 // セッションの開始・再起動・一時停止・削除・引っ越し・中継の切り替わりで、一覧・見出し・会話・URL がそろって変わることを、フロントの全体を描いて確かめる。
 // 部品ごとの分かれ道は session-control・session-move-view・session-pause・new-session-screens・session-chain のテスト、
@@ -30,17 +29,6 @@ const become = (world: LocalWorld, ...rows: Row[]) => void (world.replies["sessi
 const accept = (world: LocalWorld, name: string) => void (world.replies[`session_containers.${name}`] = { ok: true, item: { session_id: SES, state: "stopping" } });
 const sent = (world: LocalWorld, name: string) => world.calls.filter((call) => call.name === name).map((call) => call.item);
 const talkRow = (over: Row = {}) => sessionRow({ container_id: SES, place: { name: "web" }, session_id: "claude-1", last_chunk_at: new Date().toISOString(), ...over });
-/** 次の読み直しを待たずに、差し替えた行を受け取らせる */
-const receive = () => act(async () => void document.dispatchEvent(new Event("visibilitychange")));
-/** check が通るまで、間隔を待たずに読み直しを重ねる。一覧を読んでから会話を読むように、続けて 2 回要るものがある */
-async function received(check: () => void): Promise<void> {
-  const deadline = performance.now() + 10_000;
-  while (performance.now() < deadline) {
-    await receive();
-    if (await until(check, 50).then(() => true, () => false)) return;
-  }
-  check();
-}
 /** 会話に text が出るまで読み直す */
 const hears = (text: string) => received(() => expect(all("main .nd-chat-flow").map(textOf).join()).toContain(text));
 
@@ -374,6 +362,43 @@ describe("別の PC で再開したセッション（#2250）", () => {
     await received(() => expect(textOf(list())).toContain("会社の MacBook に残っている分を削除しています"));
     become(world, target({ name: "ログインの改善" }));
     await received(() => expect(all('[data-part="machine-left"]')).toEqual([]));
+  });
+});
+
+describe("人が話さない会話", () => {
+  it("バトラーの会話は、セッションの一覧に出さない（#1445）", async () => {
+    const world = worldOf({ others: [talkRow({ session_id: "butler-1", name: "acme-butler", role: "butler" })] });
+    await openTalk(world);
+    await press(() => button("PC 別"), ["click"]);
+    await settle(() => void one('.nd-sessions [data-machine] [data-local-session="claude-1"]'));
+    expect(all('[data-local-session="butler-1"]')).toEqual([]);
+    expect(textOf(one(".nd-sessions"))).not.toContain("acme-butler");
+  });
+
+  it("実行の詳細から、その実行の AI の会話を読むだけの形で開け、「戻る」で詳細へ戻る（#1458）", async () => {
+    const TALK_ID = "0b6c1f0e-1d2a-4c3b-9e8f-7a6b5c4d3e2f";
+    const now = new Date().toISOString();
+    const talk = { form: "secretary", session: TALK_ID, steps: ["design", "build"], started_at: now, ended_at: null, keep_until: null, transcript: true, fallback: null };
+    const run = { repo: "-", issue: 569, title: "一覧の並び順を直す", result: "running", step: "build", reason: null, pr: null, usd: 0.5, started_at: now, updated_at: now, steps: null, talks: [talk] };
+    const body = Buffer.from(`${humanLine(9)}\n`).toString("base64");
+    const world = worldOf();
+    world.replies["session_queues.list"] = listOf([{ ...IDS, received_at: now, queue: { command: "supervisor", status_version: "1", state: "running", concurrency: 2, running: 1, items: [], runs: [run] } }]);
+    world.replies["run_talk_messages.list"] = ({ cursor }: Row) => listOf(cursor === undefined ? [{ offset: 0, length: Buffer.from(body, "base64").length, received_at: now, body }] : []);
+    await openTalk(world, `${TALK}?panel=run&repo=-&issue=569`);
+    const row = () => one(`[data-part="run-talks"] [data-talk="${TALK_ID}"]`);
+    await shows(row, "常駐の会話");
+    expect(textOf(row())).toContain("design・build");
+    await press(() => link("会話を読む", row()), ["click"]);
+    const history = part("run-talk");
+    await shows(part("talk-flow"), "発言 9");
+    expect(url()).toContain(`talk=${TALK_ID}`);
+    expect(sent(world, "run_talk_messages.list")[0]).toMatchObject({ talk: TALK_ID, session_id: SES });
+    // 文を送る欄も、止める・再開する・削除するなどの操作も無い
+    expect(textOf(part("talk-readonly", history())())).toContain("読むだけ");
+    expect(all("form, textarea, input", history())).toEqual([]);
+    expect(all("button", history()).map(textOf).filter((name) => /送る|送信|止める|停止|再開|削除|答える/.test(name))).toEqual([]);
+    await press(() => link("戻る", history().closest<HTMLElement>("aside")!), ["click"]);
+    await settle(() => void row());
   });
 });
 

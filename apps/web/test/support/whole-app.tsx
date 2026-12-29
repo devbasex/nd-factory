@@ -20,6 +20,18 @@ import { until } from "./render.tsx";
 /** 起動からの描画は部品 1 つより重いので、混んだランナーでも諦めない時間を待つ */
 export const settle = (check: () => void) => until(check, 10_000);
 
+/** 次の読み直しを待たずに、差し替えた行を受け取らせる */
+export const receive = () => act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+/** check が通るまで、間隔を待たずに読み直しを重ねる。一覧を読んでから会話を読むように、続けて 2 回要るものがある */
+export async function received(check: () => void): Promise<void> {
+  const deadline = performance.now() + 10_000;
+  while (performance.now() < deadline) {
+    await receive();
+    if (await until(check, 50).then(() => true, () => false)) return;
+  }
+  check();
+}
+
 /** その種類の写しが、端末のデータベースに置かれるまで待つ */
 export async function isKept(kind: string): Promise<void> {
   let kinds: string[] = [];

@@ -11,7 +11,7 @@ import { click, NOW, render, unmountAll } from "./support/render.tsx";
 import { settle } from "./support/screen-io.ts";
 
 // 進捗のパネルの「自分のIssue / Ticket」と「自分が起票したIssue / Ticket」のカードと、計画に入れる頼みの表示（#2616）。値はどれも作り物。
-// ドラッグと、キーボード・スマートフォンの幅の操作は e2e/own-issues.spec.ts が確かめる
+// ドラッグと、行の高さ・メニューの位置は e2e/own-issues.spec.ts、メニューの矢印キーは ui.test.tsx が確かめる
 
 type ContainerRow = ListRow<"session_containers.list">;
 type Add = NonNullable<ContainerRow["queue_adds"]>[number];
@@ -242,6 +242,19 @@ describe("自分が起票したもののカード（#3063）", () => {
 });
 
 describe("計画に入れる", () => {
+  it("自分が起票したものも「⋯」から順番待ちの末尾に入れられ、押した行は着手前へ移り、フォーカスはカードの見出しに残る", async () => {
+    const { host, sent } = setup({ authored: foundOf({ issues: [{ ...issue(32), assignees: [] }] }) });
+    await open(host, authoredCard(host));
+    const row = () => authoredCard(host).querySelector('[data-own="acme/web#32"]');
+    click(row()!.querySelector(".nd-menu-button"));
+    click(row()!.querySelector('[data-control="own-add"]'));
+    await settle();
+    expect(sent.at(-1)).toEqual({ name: "session_queue_issues.add", item: expect.objectContaining({ github: "acme/web", tracker: "github", number: 32, how: { kind: "plan", before: null } }) });
+    expect(row()).toBeNull();
+    expect([...before(host).querySelectorAll("li[data-entry], li[data-placing]")].map((li) => li.getAttribute("data-entry") ?? li.getAttribute("data-placing"))).toEqual(["web/#11", expect.stringContaining("#32")]);
+    expect(document.activeElement).toBe(authoredCard(host).querySelector("summary"));
+  });
+
   it("Redmine のチケットは #R番号 と Redmine のリンク・題で出し、管理先を添えて頼む", async () => {
     const url = "https://redmine.example.com/issues/4321";
     const { host, sent } = setup({ found: foundOf({ repositories: [{ github: "acme/api", tracker: { kind: "redmine", url: "https://redmine.example.com" } }], issues: [issue(4321, { github: "acme/api", title: "請求の一覧", url })] }) });

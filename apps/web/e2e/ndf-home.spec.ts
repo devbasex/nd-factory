@@ -1,29 +1,16 @@
-import containersDoc from "@nd-factory/contracts/generated/dummy/session_containers.list.json" with { type: "json" };
 import backupDoc from "@nd-factory/contracts/generated/dummy/settings_backups.get.json" with { type: "json" };
-import plansDoc from "@nd-factory/contracts/generated/dummy/setting_plans.list.json" with { type: "json" };
 import themesListDoc from "@nd-factory/contracts/generated/dummy/themes.list.json" with { type: "json" };
 import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json" with { type: "json" };
 import { expect, type Page, test } from "@playwright/test";
-import { firstSetupWorld } from "./support/first-setup.ts";
 import { type LocalWorld, listOf, newWorld, serveLocal } from "./support/local-server.ts";
 import { signIn, stubNetwork, USER_ID } from "./support/network.ts";
 
-// ndf-home を作る・つなぐ・別のリポジトリに変更する・登録を解除する（#1595・#2126・#2136。docs/nd-factory/mission-work.md の「専用のリポジトリ」）。セットアップ（R18）と設定の「ndf-home」（R14）の両方から、
-// GitHub の新しいリポジトリのページを名前・private・本人のアカウントを埋めて開ける。印のある ndf-home は新しく作らずにつなぎ、
-// 印の無い同じ名前のリポジトリにはつながず、空いている名前で作る
+// ndf-home の設定（R14）の、GitHub との行き来（#1595・#2136。docs/nd-factory/mission-work.md の「専用のリポジトリ」）。別のウィンドウを開いて閉じる動きと、
+// 元のタブに戻ったときに GitHub の認可のページを通って戻る動きは、本物のブラウザーでしか確かめられない。
+// セットアップの入口・登録の解除・変更した後の一覧・控えの取り込みは単体テスト（apps/web/test/mission-app.test.tsx・work-screens.test.tsx）が確かめる
 
 const SOLO = "team_01935b4e-7c2a-7d10-8f3e-00000000a0f1";
 const created = (name: string) => `https://github.com/new?name=${name}&visibility=private&owner=%40me`;
-
-// 押して開いた外のページの URL を、タブを開かずに記録する
-async function recordOpened(page: Page): Promise<() => Promise<string[]>> {
-  await page.addInitScript(() => {
-    const opened: string[] = [];
-    Object.assign(window, { ndOpened: opened });
-    window.open = (url?: string | URL) => (opened.push(String(url)), null);
-  });
-  return () => page.evaluate(() => (window as unknown as { ndOpened: string[] }).ndOpened);
-}
 
 const FLOW = "01935b4e-7c2a-7d10-8f3e-00000000a402";
 const RELATED = { repository_id: 2001, name: "example-user/dotfiles" };
@@ -77,288 +64,111 @@ test.beforeEach(async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
 });
 
-test.describe("セットアップ", () => {
-  const step = (page: Page) => page.locator('[data-setup-step="home"]');
-
-  test("チームの次に「ndf-home を作成」があり、名前を変えて GitHub のページを開くと済む", async ({ page }) => {
-    const opened = await recordOpened(page);
-    const world = await firstSetupWorld(page);
-    await serveLocal(page, world);
-    await signIn(page, "/");
-    await expect(page).toHaveURL(/\/setup$/);
-    await expect(page.locator("[data-setup-step]")).toHaveCount(6);
-    await expect(page.locator("[data-setup-step]").nth(1)).toHaveAttribute("data-setup-step", "home");
-    await expect(step(page)).toHaveAttribute("data-step-state", "open");
-    // ほかのステップを待たせない
-    await expect(page.locator('[data-setup-step="machine"]')).toHaveAttribute("data-step-state", "open");
-
-    // 前に使っていたものは、設定の「ndf-home」で接続する
-    await expect(step(page).getByRole("link", { name: "別のサーバーで使っていた ndf-home を接続する" })).toHaveAttribute("href", /\/me\?item=work/);
-    // 名前を変えて作れる
-    await expect(step(page).getByLabel("リポジトリの名前")).toHaveValue("ndf-home");
-    await step(page).getByLabel("リポジトリの名前").fill("ideas");
-    await step(page).getByRole("button", { name: "GitHub で作成" }).click();
-    await expect.poll(opened).toEqual([created("ideas")]);
-    await expect(step(page)).toHaveAttribute("data-step-state", "done");
-    // 外のリンクの確認は出さない（行き先の決まった GitHub のページ）
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+test("GitHub で作成した後、ndf-home の設定から離れずに登録まで終える（App がまだ入っていない）", async ({ page }) => {
+  // ndf-home のリポジトリをまだ登録していない（work_project_id が無い）
+  const world = newWorld({
+    replies: {
+      "users.get": { ok: true, item: { ...usersGetDoc.normal[0]!.item, user_id: USER_ID } },
+      "github_installations.list": listOf([]),
+      "teams.list": listOf([]),
+      "ndf_homes.list": listOf([]),
+    },
   });
+  await serveLocal(page, world);
+  await signIn(page, "/me?item=work");
+  await expect(page.locator('[data-section="work-register"]')).toBeVisible();
+  const user = usersGetDoc.normal[0]!.item;
+  const project = "prj_01935b4e-7c2a-7d10-8f3e-00000000a0f2";
+  world.replies["teams.create"] = () => {
+    world.replies["teams.list"] = listOf([{ team_id: SOLO, name: "ndf-home", my_role: "owner", solo: true }]);
+    return { ok: true, item: { team_id: SOLO } };
+  };
+  world.replies["work_repositories.create"] = () => {
+    world.replies["users.get"] = { ok: true, item: { ...user, user_id: USER_ID, work_project_id: project } };
+    return { ok: true, item: { project_id: project, team_id: SOLO } };
+  };
+  const github = await fakeGithub(page, world, { installed: false });
+  const register = page.locator('[data-section="work-register"]');
 
+  // 1. 作成の入口は 1 つだけで、別のウィンドウで開く
+  await expect(register.getByRole("button", { name: /GitHub で作成/ })).toHaveCount(1);
+  await expect(register.locator('a[href*="github.com/new"]')).toHaveCount(0);
+  const making = await opens(page, () => register.getByRole("button", { name: "GitHub で作成" }).click());
+  expect(making.url()).toBe(created("ndf-home"));
+  await making.close();
+
+  // 2. 許可のページも別のウィンドウで開く
+  const allow = register.getByRole("button", { name: "作成したリポジトリを使えるようにする" });
+  await expect(allow).toBeVisible();
+  await expect(register.getByRole("button", { name: /GitHub で作成/ })).toHaveCount(1);
+  await expect(register.locator('a[href*="github.com/new"], a[href^="/t/"]')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  const allowing = await opens(page, () => allow.click());
+  await allowing.waitForURL(/github\.com\/apps\//);
+  github.allow("ndf-home");
+  // 戻り先に着いたウィンドウは、自分で閉じる
+  await Promise.all([allowing.waitForEvent("close"), allowing.getByRole("link", { name: "Install" }).click()]);
+  // 本物のブラウザーでは、別のウィンドウを閉じると元のタブがフォーカスを受ける
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+  // 3. 押さずに一覧が新しくなり、作成したものだけが結ばれて、選ばれている
+  await expect(register.getByRole("radio", { name: "example-user/ndf-home" })).toBeChecked({ timeout: 15_000 });
+  await expect(page).toHaveURL(/\/me\?item=work$/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(world.calls.filter((c) => c.name === "github_installations.link").map((c) => c.item["repository_ids"])).toEqual([[2002]]);
+  await register.getByRole("button", { name: "登録する" }).click();
+  await expect(page.locator('[data-section="work-now"]')).toBeVisible();
+  expect(world.calls.filter((c) => c.name === "work_repositories.create").map((c) => c.item)).toEqual([expect.objectContaining({ team_id: SOLO, github_repo: "example-user/ndf-home" })]);
 });
 
-test.describe("設定の「ndf-home」", () => {
-  async function openWork(page: Page, replies: Record<string, unknown>): Promise<LocalWorld> {
-    const world = newWorld({
-      replies: {
-        // ndf-home のリポジトリをまだ登録していない（work_project_id が無い）
-        "users.get": { ok: true, item: { ...usersGetDoc.normal[0]!.item, user_id: USER_ID } },
-        "github_installations.list": listOf([]),
-        ...replies,
-      },
-    });
-    await serveLocal(page, world);
-    await signIn(page, "/me?item=work");
-    await expect(page.locator('[data-section="work-register"]')).toBeVisible();
-    return world;
-  }
-  const soloTeam = { "teams.list": listOf([{ team_id: SOLO, name: "ndf-home", my_role: "owner", solo: true }]) };
-  const homes = (rows: unknown[]) => ({ "ndf_homes.list": listOf(rows) });
-
-  test("GitHub で作成した後、ndf-home の設定から離れずに登録まで終える（App がまだ入っていない）", async ({ page }) => {
-    const world = await openWork(page, { "teams.list": listOf([]), ...homes([]) });
-    const user = usersGetDoc.normal[0]!.item;
-    const project = "prj_01935b4e-7c2a-7d10-8f3e-00000000a0f2";
-    world.replies["teams.create"] = () => {
-      Object.assign(world.replies, soloTeam);
-      return { ok: true, item: { team_id: SOLO } };
-    };
-    world.replies["work_repositories.create"] = () => {
-      world.replies["users.get"] = { ok: true, item: { ...user, user_id: USER_ID, work_project_id: project } };
-      return { ok: true, item: { project_id: project, team_id: SOLO } };
-    };
-    const github = await fakeGithub(page, world, { installed: false });
-    const register = page.locator('[data-section="work-register"]');
-
-    // 1. 作成の入口は 1 つだけで、別のウィンドウで開く
-    await expect(register.getByRole("button", { name: /GitHub で作成/ })).toHaveCount(1);
-    await expect(register.locator('a[href*="github.com/new"]')).toHaveCount(0);
-    const making = await opens(page, () => register.getByRole("button", { name: "GitHub で作成" }).click());
-    expect(making.url()).toBe(created("ndf-home"));
-    await making.close();
-
-    // 2. 許可のページも別のウィンドウで開く
-    const allow = register.getByRole("button", { name: "作成したリポジトリを使えるようにする" });
-    await expect(allow).toBeVisible();
-    await expect(register.getByRole("button", { name: /GitHub で作成/ })).toHaveCount(1);
-    await expect(register.locator('a[href*="github.com/new"], a[href^="/t/"]')).toHaveCount(0);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-    const allowing = await opens(page, () => allow.click());
-    await allowing.waitForURL(/github\.com\/apps\//);
-    github.allow("ndf-home");
-    // 戻り先に着いたウィンドウは、自分で閉じる
-    await Promise.all([allowing.waitForEvent("close"), allowing.getByRole("link", { name: "Install" }).click()]);
-    // 本物のブラウザーでは、別のウィンドウを閉じると元のタブがフォーカスを受ける
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-
-    // 3. 押さずに一覧が新しくなり、作成したものだけが結ばれて、選ばれている
-    await expect(register.getByRole("radio", { name: "example-user/ndf-home" })).toBeChecked({ timeout: 15_000 });
-    await expect(page).toHaveURL(/\/me\?item=work$/);
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    expect(world.calls.filter((c) => c.name === "github_installations.link").map((c) => c.item["repository_ids"])).toEqual([[2002]]);
-    await register.getByRole("button", { name: "登録する" }).click();
-    await expect(page.locator('[data-section="work-now"]')).toBeVisible();
-    expect(world.calls.filter((c) => c.name === "work_repositories.create").map((c) => c.item)).toEqual([expect.objectContaining({ team_id: SOLO, github_repo: "example-user/ndf-home" })]);
-  });
-
-  test("GitHub の許可に足さずに戻っても、同じ所からやり直せ、関係の無いリポジトリはオフで出る", async ({ page }) => {
-    const world = await openWork(page, { ...soloTeam, ...homes([]) });
-    const github = await fakeGithub(page, world, { installed: true });
-    const register = page.locator('[data-section="work-register"]');
-    await (await opens(page, () => register.getByRole("button", { name: "GitHub で作成" }).click())).close();
-    const allow = register.getByRole("button", { name: "作成したリポジトリを使えるようにする" });
-    const visit = async () => {
-      const away = await opens(page, () => allow.click());
-      await away.waitForURL(/github\.com\/apps\//);
-      await away.close();
-      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    };
-    await visit();
-    await expect(register).toContainText("ndf-home は、まだ GitHub App で使えるようになっていません", { timeout: 15_000 });
-    await expect(register.getByRole("checkbox", { name: RELATED.name })).not.toBeChecked();
-    github.allow("ndf-home");
-    await visit();
-    await expect(register.getByRole("radio", { name: "example-user/ndf-home" })).toBeChecked({ timeout: 15_000 });
-  });
-
-});
-
-test.describe("登録した後の変更と解除", () => {
+test("別のリポジトリへの変更でも、設定から離れずに終える。GitHub の許可に足さずに戻っても、同じ所からやり直せる。390 px でも横にはみ出さない", async ({ page }) => {
   const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
-  const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
-  const SESSION = "ses_01935b4e-7c2a-7d10-8f3e-00000000e421";
-  const container = (state: string) => ({ ...containersDoc.normal[0]!.items[0]!, machine_id: MACHINE, session_id: SESSION, project_id: PROJECT, repository: "acme/notes", name: "採用の見直し", state });
-  const user = (work_project_id?: string) => ({ ok: true, item: { ...usersGetDoc.normal[0]!.item, user_id: USER_ID, ...(work_project_id === undefined ? {} : { work_project_id }) } });
-  const now = (page: Page) => page.locator('[data-section="work-now"]');
-  const remove = (page: Page) => now(page).getByRole("button", { name: "登録を解除" });
-
-  // サーバーの状態を持つ作り物。登録と解除で、users.get の指す先を変える
-  async function openRegistered(page: Page, states: string[], replies: LocalWorld["replies"] = {}): Promise<LocalWorld> {
-    const world = newWorld({
-      replies: {
-        "users.get": user(PROJECT),
-        "teams.list": listOf([{ team_id: SOLO, name: "ndf-home", my_role: "owner", solo: true }]),
-        "projects.list": listOf([{ project_id: PROJECT, team_id: SOLO, name: "notes", shared_document_repository: null }]),
-        "repositories.list": listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a021", project_id: PROJECT, github_repo: "acme/old-name", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["."] }]),
-        "secrets.list": listOf([]),
-        "themes.list": themesListDoc.normal[0],
-        "session_containers.list": listOf(states.map(container)),
-        "github_installations.list": listOf([]),
-        "ndf_homes.list": listOf([
-          { github_repo: "acme/notes", mark: "current", empty: false, private: true },
-        ]),
-        ...replies,
-      },
-    });
-    world.replies["session_containers.stop"] = () => {
-      world.replies["session_containers.list"] = listOf([container("stopped")]);
-      return { ok: true, item: { session_id: SESSION, state: "stopping" } };
-    };
-    world.replies["work_repositories.delete"] = () => {
-      world.replies["users.get"] = user();
-      return { ok: true, item: { project_id: PROJECT } };
-    };
-    world.replies["work_repositories.create"] = () => {
-      world.replies["users.get"] = user(PROJECT);
-      return { ok: true, item: { project_id: PROJECT, team_id: SOLO } };
-    };
-    await serveLocal(page, world);
-    await signIn(page, "/me?item=work");
-    await expect(now(page)).toBeVisible();
-    return world;
-  }
-  // どの幅でも横にはみ出さない
-  const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-  const sent = (world: LocalWorld, name: string) => world.calls.filter((c) => c.name === name).map((c) => c.item);
-
-  test("今の名前とリンクを出し、解除すると登録の前の表示に戻り、別のリポジトリを登録できる", async ({ page }) => {
-    const world = await openRegistered(page, []);
-    await expect(now(page).getByRole("link", { name: "acme/notes" })).toHaveAttribute("href", "https://github.com/acme/notes");
-    await noOverflow(page);
-    world.replies["ndf_homes.list"] = listOf([{ github_repo: "acme/plans", mark: "current", empty: false, private: true }]);
-    await remove(page).click();
-    await expect(page.locator('[data-section="work-register"]')).toBeVisible();
-    await expect(page.locator('[data-part="work-removed"]')).toBeVisible();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    expect(sent(world, "work_repositories.delete")).toEqual([{ project_id: PROJECT, repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a021" }]);
-    await page.getByRole("button", { name: "接続する" }).click();
-    await expect(now(page)).toBeVisible();
-    expect(sent(world, "work_repositories.create")).toEqual([expect.objectContaining({ github_repo: "acme/plans" })]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const world = newWorld({
+    replies: {
+      "users.get": { ok: true, item: { ...usersGetDoc.normal[0]!.item, user_id: USER_ID, work_project_id: PROJECT } },
+      "teams.list": listOf([{ team_id: SOLO, name: "ndf-home", my_role: "owner", solo: true }]),
+      "projects.list": listOf([{ project_id: PROJECT, team_id: SOLO, name: "notes", shared_document_repository: null }]),
+      "repositories.list": listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a021", project_id: PROJECT, github_repo: "acme/notes", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["."] }]),
+      "secrets.list": listOf([]),
+      "themes.list": themesListDoc.normal[0],
+      "session_containers.list": listOf([]),
+      "ndf_homes.list": listOf([{ github_repo: "acme/notes", mark: "current", empty: false, private: true }]),
+      "settings_backups.get": { ok: true, item: { ...backupDoc.normal[0]!.item, project_id: PROJECT, backup: { state: "stopped", written_at: "2026-01-02T03:04:00.000Z" } } },
+      "setting_plans.list": listOf([]),
+      "notification_targets.list": listOf([]),
+      "work_repositories.update": { ok: true, item: { project_id: PROJECT, new_repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a022" } },
+    },
   });
+  await serveLocal(page, world);
+  await signIn(page, "/me?item=work");
+  const noOverflow = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  // 止まった控えの差分を開いた形も、同じページで測る
+  await page.locator('[data-section="work-backup"]').getByRole("button", { name: "取り込む", exact: true }).click();
+  await expect(page.locator("[data-difference]")).toHaveCount(4);
+  await noOverflow();
 
-  test.describe("設定の控え（#2121）", () => {
-    const COMMIT = "0123456789abcdef0123456789abcdef01234567";
-    const backup = (state: string) => ({ ok: true, item: { ...backupDoc.normal[0]!.item, project_id: PROJECT, commit: COMMIT, backup: { state, written_at: "2026-01-02T03:04:00.000Z" } } });
-    const section = (page: Page) => page.locator('[data-section="work-backup"]');
-
-    // 取り込みの案を作ると一覧に出て、確定すると変更の状態が変わる作り物
-    const importReplies = (world: LocalWorld) => {
-      const plan = plansDoc.edge.flatMap(({ items }): { plan_id: string; changes: object[] }[] => items).find((row) => !("session_id" in row))!;
-      const done = new Set<unknown>();
-      world.replies["setting_plans.import"] = () => {
-        world.replies["setting_plans.list"] = () => listOf([{ ...plan, changes: plan.changes.map((change, index) => ({ ...change, state: done.has(index) ? "applied" : "open" })) }]);
-        return { ok: true, item: { plan_id: plan.plan_id, refused: [], secrets: [] } };
-      };
-      world.replies["setting_plans.apply"] = (item: Record<string, unknown>) => {
-        done.add(item["index"]);
-        return { ok: true, item: { plan_id: plan.plan_id, index: item["index"] } };
-      };
-    };
-
-    test("止まった控えを取り込むと、選んだ項目を案にして確定し、取り込みを終える（#2192）", async ({ page }) => {
-      const world = await openRegistered(page, [], { "settings_backups.get": backup("stopped"), "setting_plans.list": listOf([]), "notification_targets.list": listOf([]) });
-      importReplies(world);
-      world.replies["settings_backups.complete_import"] = () => {
-        world.replies["settings_backups.get"] = { ok: true, item: { ...backup("pending").item, differences: [], secrets: [] } };
-        return { ok: true, item: { project_id: PROJECT } };
-      };
-      await section(page).getByRole("button", { name: "取り込む", exact: true }).click();
-      await expect(section(page).locator("[data-difference]")).toHaveCount(4);
-      // シークレットは名前だけ
-      await expect(section(page).locator('[data-part="import-secrets"] li')).toHaveText(["NPM_TOKEN"]);
-      await noOverflow(page);
-      await section(page).locator('[data-difference="teams/0"]').getByRole("checkbox").uncheck();
-      await section(page).getByRole("button", { name: "選んだ 3 件を取り込む" }).click();
-
-      const plan = section(page).locator('[data-part="import-plan"]');
-      await plan.getByLabel("プロジェクト「acme-web」のチーム").selectOption(SOLO);
-      await noOverflow(page);
-      await plan.getByRole("button", { name: "確定する（2 件）" }).click();
-      await expect(section(page).locator('[data-part="finish-note"]')).toContainText("取り込みを終えました");
-      await expect(section(page).locator('[data-backup-state="pending"]')).toBeVisible();
-      expect(sent(world, "setting_plans.import").map((item) => [item["commit"], item["items"]])).toEqual([[COMMIT, [{ file: "ndf_user", index: 0 }, { file: "account", index: 0 }, { file: "projects", index: 0 }]]]);
-      expect(sent(world, "setting_plans.apply").map((item) => item["index"])).toEqual([0, 1]);
-      expect(sent(world, "setting_plans.apply")[1]!["change"]).toMatchObject({ kind: "project_create", team_id: SOLO });
-      expect(sent(world, "settings_backups.complete_import")).toEqual([{ project_id: PROJECT, commit: COMMIT }]);
-      expect(sent(world, "settings_backups.overwrite")).toEqual([]);
-    });
-  });
-
-  // 変更の後は、指す先が別のプロジェクトになる。テーマの一覧もセッションの始まりも、送られたプロジェクトで答える
-  test("別のリポジトリに変更すると、テーマの一覧と次のミッションのセッションが新しいリポジトリを使う", async ({ page }) => {
-    const NEXT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a0f3";
-    const world = await openRegistered(page, []);
-    const set = themesListDoc.normal[0]!.items[0]!;
-    const homes = [
-      { github_repo: "acme/notes", mark: "current", empty: false, private: true },
-      { github_repo: "acme/ndf-home-2", mark: "current", empty: false, private: true },
-    ];
-    world.replies["ndf_homes.list"] = listOf(homes);
-    world.replies["work_repositories.update"] = () => {
-      world.replies["users.get"] = user(NEXT);
-      world.replies["projects.list"] = listOf([{ project_id: NEXT, team_id: SOLO, name: "ndf-home-2", shared_document_repository: null }]);
-      world.replies["repositories.list"] = listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a022", project_id: NEXT, github_repo: "acme/ndf-home-2", primary: true, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["."] }]);
-      world.replies["themes.list"] = listOf([{ ...set, project_id: NEXT, repository: "acme/ndf-home-2", themes: [{ ...set.themes[0]!, name: "新しい側のテーマ" }] }]);
-      return { ok: true, item: { project_id: NEXT, new_repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a022" } };
-    };
-    world.replies["consultations.create"] = { ok: true, item: { session_id: SESSION, state: "preparing" } };
-    // 今のリポジトリの名前と、変更と解除の入口が並ぶ
-    await expect(now(page).getByRole("link", { name: "acme/notes" })).toBeVisible();
-    await expect(remove(page)).toBeVisible();
-    await now(page).getByRole("button", { name: "別のリポジトリに変更" }).click();
-    await expect(now(page).locator('[data-part="ndf-home-plan"]')).toContainText("acme/ndf-home-2");
-    await noOverflow(page);
-    await now(page).getByRole("button", { name: "接続する" }).click();
-
-    await expect(page.locator('[data-part="work-changed"]')).toContainText("acme/ndf-home-2");
-    await expect(now(page).getByRole("link", { name: "acme/ndf-home-2" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "新しい側のテーマ" })).toBeVisible();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    expect(sent(world, "work_repositories.update")).toEqual([{ project_id: PROJECT, repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a021", github_repo: "acme/ndf-home-2" }]);
-
-    await page.getByLabel("短い名前").fill("来期の方針");
-    await page.getByRole("button", { name: "考えはじめる", exact: true }).click();
-    await expect.poll(() => sent(world, "consultations.create").map((item) => item["project_id"])).toEqual([NEXT]);
-  });
-
-  test("別のリポジトリへの変更でも、作成から決定まで設定から離れずに終える", async ({ page }) => {
-    const world = await openRegistered(page, []);
-    world.replies["work_repositories.update"] = { ok: true, item: { project_id: PROJECT, new_repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a022" } };
-    const github = await fakeGithub(page, world, { installed: true, linked: [RELATED.repository_id] });
-    await now(page).getByRole("button", { name: "別のリポジトリに変更" }).click();
-    const change = page.locator('[data-part="home-change"]');
-    await expect(change.locator('a[href*="github.com/new"], a[href^="/t/"]')).toHaveCount(0);
-    await (await opens(page, () => change.getByRole("button", { name: "GitHub で作成" }).click())).close();
+  const github = await fakeGithub(page, world, { installed: true, linked: [RELATED.repository_id] });
+  await page.locator('[data-section="work-now"]').getByRole("button", { name: "別のリポジトリに変更" }).click();
+  const change = page.locator('[data-part="home-change"]');
+  await (await opens(page, () => change.getByRole("button", { name: "GitHub で作成" }).click())).close();
+  // GitHub の設定のページは戻り先へ返さないので、閉じて元のタブに戻る
+  const visit = async () => {
     const away = await opens(page, () => change.getByRole("button", { name: "作成したリポジトリを使えるようにする" }).click());
     await away.waitForURL(/github\.com\/apps\//);
-    github.allow("ndf-home");
     await away.close();
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    // 読み直した後も、変更の欄が開いたまま続く
-    await expect(change.getByRole("radio", { name: "example-user/ndf-home" })).toBeChecked({ timeout: 15_000 });
-    await noOverflow(page);
-    // もう結んでいるものは、外さない
-    expect(sent(world, "github_installations.link").map((item) => item["repository_ids"])).toEqual([[RELATED.repository_id, 2002]]);
-    await change.getByRole("button", { name: "このリポジトリに変更" }).click();
-    await expect.poll(() => sent(world, "work_repositories.update").map((item) => item["github_repo"])).toEqual(["example-user/ndf-home"]);
-  });
+  };
+  await visit();
+  await expect(change).toContainText("ndf-home は、まだ GitHub App で使えるようになっていません", { timeout: 15_000 });
+  github.allow("ndf-home");
+  await visit();
+  // 読み直した後も、変更の欄が開いたまま続く
+  await expect(change.getByRole("radio", { name: "example-user/ndf-home" })).toBeChecked({ timeout: 15_000 });
+  await noOverflow();
+  // もう結んでいるものは、外さない
+  const sent = (name: string) => world.calls.filter((c) => c.name === name).map((c) => c.item);
+  expect(sent("github_installations.link").map((item) => item["repository_ids"])).toEqual([[RELATED.repository_id, 2002]]);
+  await change.getByRole("button", { name: "このリポジトリに変更" }).click();
+  await expect.poll(() => sent("work_repositories.update").map((item) => item["github_repo"])).toEqual(["example-user/ndf-home"]);
 });

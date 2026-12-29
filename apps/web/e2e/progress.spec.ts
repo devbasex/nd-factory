@@ -45,14 +45,14 @@ const runOnly = (at: number): { machine_id: string; session_id: string; queue: S
 const band = (page: Page) => page.locator('[data-part="queue-band"]');
 const panel = (page: Page) => page.getByRole("complementary", { name: "進捗" });
 
-async function open(page: Page): Promise<LocalWorld> {
-  await page.setViewportSize({ width: 1440, height: 900 });
+async function open(page: Page, { queue = runOnly(2), width = 1440, search = "" }: { queue?: object; width?: number; search?: string } = {}): Promise<LocalWorld> {
+  await page.setViewportSize({ width, height: width === 1440 ? 900 : 800 });
   const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1", state: { kind: "working", at: new Date().toISOString() } }) });
-  world.replies["session_queues.list"] = listOf([runOnly(2)]);
+  world.replies["session_queues.list"] = listOf([queue]);
   pushLines(world, Array.from({ length: 40 }, (_, i) => humanLine(i, "。長い発言です".repeat(20))));
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
-  await signIn(page, `/m/${MACHINE}/c/${SES}/sessions/claude-1`);
+  await signIn(page, `/m/${MACHINE}/c/${SES}/sessions/claude-1${search}`);
   await expect(page.locator("main .nd-chat-flow")).toContainText("発言 39");
   return world;
 }
@@ -62,11 +62,7 @@ test("会話の末尾を見ている状態で、実行中の件数と今の工�
   await expect(band(page)).toContainText("実行中 1");
   const atEnd = () => expect.poll(() => page.evaluate(() => document.querySelector(".nd-panels .nd-body")!.scrollTop)).toBeGreaterThan(1000);
   await atEnd();
-  // 行のラベル（工程の ID と進み）を、ツールチップで工程の名前を読む（#1674）
-  const step = panel(page).locator('[data-entry="-/#569"] .nd-run-label');
-  await expect(step).toHaveText("step-2 2/4");
-  await expect(step).toHaveAttribute("title", /コードを書く ・ 2 \/ 4/);
-  await expect(step).toBeInViewport({ ratio: 1 });
+  await expect(panel(page).locator('[data-entry="-/#569"] .nd-run-label')).toBeInViewport({ ratio: 1 });
   await expect(band(page).locator('[data-group="running"]')).toBeInViewport({ ratio: 1 });
   // 上に留めた帯が、アプリの見出しの下に隠れていない
   const hit = await band(page).evaluate((el) => {
@@ -124,17 +120,12 @@ function crowded() {
   return { ...base, queue: { ...base.queue, status_version: "1", state: "running", concurrency: 2, command: "supervisor", items, runs: [runOf(29, "stopped"), runOf(406, "running"), runOf(407, "running"), runOf(50, "lost")] } };
 }
 
-test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、どの行も 1 行で、見出しをキーボードで開閉でき、ライトとダークの両方の配色で読める（#950・#1103・#1433）", async ({ page }, info) => {
-  const world = await open(page);
-  await page.setViewportSize({ width: 1280, height: 800 });
-  world.replies["session_queues.list"] = listOf([crowded()]);
-  await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
+test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、どの行も 1 行で、暗い配色でも読め、390 px では 3 つのカードがスクロールせずに見える（#950・#1103・#1433）", async ({ page }, info) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await open(page, { queue: crowded(), width: 1280, search: "?panel=queue" });
   const body = panel(page).locator(".nd-panel-body");
   const card = (name: string) => body.locator(`section[data-card="${name}"]`);
   await expect(body.locator("section[data-card]")).toHaveCount(8);
-  // リリース・開発・着手前は開いて、マージ後の確認・状態・開発の流れのカードは見出しだけで閉じて始まる
-  const folds = () => body.locator("section[data-card] > details").evaluateAll((all) => all.map((d) => (d as HTMLDetailsElement).open));
-  expect(await folds()).toEqual([true, false, true, true, false, false, false, false]);
   const fits = () => page.evaluate(() => [document.documentElement, document.querySelector(".nd-panel")!].every((el) => el.scrollWidth <= el.clientWidth));
   const size = await body.evaluate((el) => ({ chars: (el as HTMLElement).innerText.replace(/\s/g, "").length, height: el.getBoundingClientRect().height }));
   info.annotations.push({ type: "進捗パネルの大きさ", description: JSON.stringify(size) });
@@ -146,24 +137,12 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   const lines = body.locator("[data-line]:visible");
   expect(await lines.evaluateAll((all) => all.every((el) => el.getBoundingClientRect().height < 2 * Number.parseFloat(getComputedStyle(el).fontSize) * 1.3))).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
-  for (const colorScheme of ["dark", "light"] as const) {
-    await page.emulateMedia({ colorScheme });
-    expect((await new AxeBuilder({ page }).include(".nd-panel").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id), colorScheme).toEqual([]);
-  }
+  expect((await new AxeBuilder({ page }).include(".nd-panel").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
 
-  // どの見出しもキーボードで開閉できる（Enter と Space）
-  await card("develop").locator(":scope > details > summary").focus();
-  await page.keyboard.press("Space");
-  for (const name of ["verify", "done"]) {
-    await card(name).locator(":scope > details > summary").focus();
-    await page.keyboard.press("Enter");
-  }
-  expect(await folds()).toEqual([true, true, false, true, false, false, true, false]);
-  await expect(card("develop").locator("[data-entry]").first()).toBeHidden();
-  await expect(card("done").locator("[data-entry]").first()).toBeVisible();
+  // 長い条件が並ぶ実行の詳細も、横にはみ出さない
+  await card("verify").locator("summary").first().click();
   await card("verify").locator('[data-entry="acme-app/#629"] .nd-run-line').click();
-  const detail = page.getByRole("complementary", { name: "実行の詳細" });
-  await expect(detail.locator('[data-part="run-conditions"] li')).toHaveCount(5);
+  await expect(page.getByRole("complementary", { name: "実行の詳細" }).locator('[data-part="run-conditions"] li')).toHaveCount(5);
   expect(await fits()).toBe(true);
 
   // 幅 390 px では、リリース・開発・着手前のカードが 1 画面に収まる

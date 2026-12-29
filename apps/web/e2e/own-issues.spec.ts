@@ -4,8 +4,8 @@ import { humanLine, listOf, type LocalWorld, newWorld, pushLines, receive, serve
 import { menuOutside } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 進捗のパネルの「自分のIssue / Ticket」と「自分が起票したIssue / Ticket」（#3063）のカードから、計画に入れる（#2616）。作り物のサーバーが、受けた頼みをコンテナの行とキューに返す。
-// 読めない理由・件数・Redmine のチケット・計画から外したリポジトリは単体テスト（test/own-issues.test.tsx）が確かめる
+// 進捗のパネルの「自分のIssue / Ticket」と「自分が起票したIssue / Ticket」（#3063）のカードから、ドラッグで計画に入れる動き（#2616）と、行の高さ・メニューの位置。作り物のサーバーが、受けた頼みをコンテナの行とキューに返す。
+// 読み方・「⋯」から入れる操作・断られたときの表示・担当者は単体テスト（test/own-issues.test.tsx）が確かめる
 
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
@@ -73,7 +73,6 @@ const ownRow = (page: Page, number: number) => ownCard(page).locator(`[data-own=
 const placing = (page: Page) => beforeCard(page).locator("[data-placing]");
 const rowOf = (page: Page, name: string) => beforeCard(page).locator(`li[data-entry="web/${name}"]`);
 const shown = (page: Page) => beforeCard(page).locator("li[data-entry], li[data-placing]").evaluateAll((all) => all.map((li) => (li.getAttribute("data-entry") ?? li.getAttribute("data-placing"))?.replace(/^.*(?=#)/, "")));
-const callsOf = (world: LocalWorld, name: string) => world.calls.filter((call) => call.name === name);
 
 /** NDF が頼みに答えた後の様子にする。受けたら、頼んだ位置で計画に入る */
 async function answer(page: Page, fake: Fake, problem: string | null): Promise<void> {
@@ -94,49 +93,38 @@ async function drag(page: Page, from: Locator, to: Locator): Promise<void> {
   for (let i = 1; i <= 12; i += 1) await page.mouse.move(x + ((b.x + b.width / 2 - x) * i) / 12, y + ((b.y + b.height / 2 - y) * i) / 12);
 }
 
-test("カードは閉じて始まり、開くまで読まない。着手前へドラッグすると落とした位置に入り、断られると元へ戻って理由が出る", async ({ page }) => {
+test("どちらのカードの行も、着手前へドラッグすると落とした位置に入り、順番待ちの行でない所に落とすと末尾に入る。断られると元へ戻る", async ({ page }) => {
   test.skip(!isWide(page), "ドラッグは PC の幅で確かめる");
   const { world, fake } = await open(page);
-  await expect(ownCard(page)).toBeVisible();
-  // 進捗の読み直しが 1 回済んでも、自分の Issue は読まない
-  const before = callsOf(world, "session_queues.list").length;
-  await receive(page);
-  await expect.poll(() => callsOf(world, "session_queues.list").length).toBeGreaterThan(before);
-  expect(callsOf(world, "session_own_issues.get")).toEqual([]);
   await ownCard(page).locator("summary").click();
-  await expect(ownRow(page, 21)).toContainText("通知を直す");
-  expect(callsOf(world, "session_own_issues.get")).toHaveLength(1);
-  expect((await new AxeBuilder({ page }).include('section[data-card="own"]').analyze()).violations).toEqual([]);
-
   await drag(page, ownRow(page, 21).locator('[data-part="own-grip"]'), rowOf(page, "#12"));
   await expect(rowOf(page, "#12")).toHaveAttribute("data-dropping", "true");
   await page.mouse.up();
   await expect(placing(page)).toContainText("計画に入れています");
   await expect.poll(() => shown(page)).toEqual(["#11", "#21", "#12", "#13"]);
   await expect(ownRow(page, 21)).toHaveCount(0);
-  expect(callsOf(world, "session_queue_issues.add").map(({ item }) => item)).toEqual([expect.objectContaining({ github: "acme/web", tracker: "github", number: 21, how: { kind: "plan", before: "#12" } })]);
+  // 行は、頼みが API に届く前に出る
+  const added = () => world.calls.filter((call) => call.name === "session_queue_issues.add").map(({ item }) => item);
+  await expect.poll(added).toEqual([expect.objectContaining({ github: "acme/web", tracker: "github", number: 21, how: { kind: "plan", before: "#12" } })]);
   await answer(page, fake, null);
   await expect(rowOf(page, "#21")).toBeVisible();
   await expect(placing(page)).toHaveCount(0);
-  expect(await shown(page)).toEqual(["#11", "#21", "#12", "#13"]);
 
-  // 順番待ちの行でない所（カードの見出し）に落とすと、末尾に入る
-  await drag(page, ownRow(page, 22).locator('[data-part="own-grip"]'), beforeCard(page).locator("summary").first());
+  await authoredCard(page).locator("summary").click();
+  await drag(page, authoredRow(page, 31).locator('[data-part="own-grip"]'), beforeCard(page).locator("summary").first());
   await page.mouse.up();
-  await expect.poll(() => shown(page)).toEqual(["#11", "#21", "#12", "#13", "#22"]);
+  await expect.poll(() => shown(page)).toEqual(["#11", "#21", "#12", "#13", "#31"]);
   await answer(page, fake, "計画が中断しています");
-  await expect(ownRow(page, 22).getByRole("alert")).toContainText("計画に入れられませんでした。理由: 計画が中断しています");
+  await expect(authoredRow(page, 31).getByRole("alert")).toContainText("計画に入れられませんでした。理由: 計画が中断しています");
   await expect(placing(page)).toHaveCount(0);
-  // 入れた後も、順番待ちの行はドラッグで並べ替えられる
-  await expect(rowOf(page, "#21").locator('[data-part="order-handle"]')).toBeVisible();
 });
 
 /** 行の高さ。行の間の線は、並びの先頭の行に付かないので除く */
 const heightsOf = (rows: Locator) => rows.evaluateAll((all) => all.map((row) => Math.round((row.getBoundingClientRect().height - Number.parseFloat(getComputedStyle(row).borderBlockStartWidth)) * 10) / 10));
 
-test("理由・失敗・途中の知らせがあってもどの行も 1 行で、高さは順番待ちの行と同じ。「⋯」に枠が無く、「更新」は見出しの行にある", async ({ page }) => {
+test("どちらのカードの行も、理由・状態・担当者があっても 1 行で、高さは順番待ちの行と同じ。「更新」は見出しの行にあり、「⋯」は窓に収まる", async ({ page }) => {
   if (!isWide(page)) await page.setViewportSize({ width: 360, height: 780 });
-  const { world, fake } = await open(page);
+  const { fake } = await open(page);
   const added = (number: number, how: Add["how"], state: string, problem: string | null, seconds: number): Add => ({ add_id: ADD.replace(/..$/, String(number)), github: "acme/web", tracker: "github", number, how, state, problem, at: ago(seconds) });
   fake.adds.push(
     added(23, { kind: "plan", before: null }, "failed", "計画が中断しています", 60),
@@ -150,120 +138,28 @@ test("理由・失敗・途中の知らせがあってもどの行も 1 行で�
     for (let i = 0; i < 6; i += 1) await page.keyboard.press("ArrowRight");
     await expect.poll(async () => Math.round((await panel(page).boundingBox())!.width)).toBe(280);
   }
-  const summary = ownCard(page).locator("summary");
-  await summary.click();
-  const rows = ownCard(page).locator("[data-own]");
-  await expect(rows).toHaveCount(5);
-  for (const [number, label] of [[23, "失敗"], [24, "依頼中"], [25, "反映待ち"]] as const) await expect(ownRow(page, number).getByText(label, { exact: true })).toBeVisible();
   const [one, ...others] = await heightsOf(beforeCard(page).locator("li[data-entry]"));
   expect(others).toEqual([one, one]);
-  expect(await heightsOf(rows)).toEqual([one, one, one, one, one]);
-  expect(await rows.evaluateAll((all) => all.filter((row) => row.scrollWidth > row.clientWidth).length)).toBe(0);
-  await expect(ownRow(page, 21).locator(".nd-menu-button")).toHaveCSS("border-top-width", "0px");
-
-  // 「更新」は見出しの行の中にあり、見出しの文字と重ならない。押すとカードは開いたまま読み直す
-  const refresh = ownCard(page).getByRole("button", { name: "更新" });
-  const [head, button, name] = [(await summary.boundingBox())!, (await refresh.boundingBox())!, (await summary.locator('[data-part="card-name"]').boundingBox())!];
-  expect(button.y).toBeGreaterThanOrEqual(head.y - 1);
-  expect(button.y + button.height).toBeLessThanOrEqual(head.y + head.height + 1);
-  expect(name.x + name.width).toBeLessThanOrEqual(button.x);
-  const before = callsOf(world, "session_own_issues.get").length;
-  fake.own = [issueOf(21)];
-  await refresh.click();
-  await expect(rows).toHaveCount(1);
-  expect(callsOf(world, "session_own_issues.get").slice(before).map(({ item }) => item)).toEqual([expect.objectContaining({ refresh: true })]);
-  await expect(ownCard(page).locator("details")).toHaveAttribute("open", "");
-
-  // 行に出さない理由は「⋯」の中で読める
-  await expect(ownCard(page)).not.toContainText("実行してよい範囲の外");
-  await ownRow(page, 21).locator(".nd-menu-button").click();
-  await expect(ownRow(page, 21).getByText("実行してよい範囲の外")).toBeVisible();
-  expect(await menuOutside(ownRow(page, 21).locator(".nd-menu-panel"))).toEqual([]);
-  expect((await new AxeBuilder({ page }).include('section[data-card="own"]').analyze()).violations).toEqual([]);
-});
-
-test("自分が起票したもののカードは閉じて始まり、開くと担当者を出す。どの行も 1 行に収まり、「⋯」から計画に入れられる", async ({ page }) => {
-  if (!isWide(page)) await page.setViewportSize({ width: 390, height: 780 });
-  const { world, fake } = await open(page);
-  const card = authoredCard(page);
-  await expect(card).toBeVisible();
-  expect(callsOf(world, "session_own_issues.get")).toEqual([]);
-  await card.locator("summary").click();
-  const rows = card.locator("[data-own]");
-  // API が返す、更新の新しい順のまま並べる
-  await expect.poll(() => rows.evaluateAll((all) => all.map((row) => row.getAttribute("data-own")))).toEqual(["acme/web#31", "acme/web#32"]);
-  expect(callsOf(world, "session_own_issues.get").map(({ item }) => item)).toEqual([expect.objectContaining({ authored: true })]);
-  await expect(authoredRow(page, 31).getByText("担当者なし")).toBeVisible();
-  await expect(authoredRow(page, 32).getByText("hanako-with")).toBeVisible();
-
-  const [one] = await heightsOf(beforeCard(page).locator("li[data-entry]"));
-  expect(await heightsOf(rows)).toEqual([one, one]);
-  expect(await rows.evaluateAll((all) => all.filter((row) => row.scrollWidth > row.clientWidth).length)).toBe(0);
-  expect(await card.evaluate((section) => section.scrollWidth - section.clientWidth)).toBeLessThanOrEqual(0);
-  expect((await new AxeBuilder({ page }).include('section[data-card="authored"]').analyze()).violations).toEqual([]);
-
-  await authoredRow(page, 32).locator(".nd-menu-button").click();
-  await expect(authoredRow(page, 32).getByText("担当者: hanako-with-a-very-long-login-name-0001・taro")).toBeVisible();
-  expect(await menuOutside(authoredRow(page, 32).locator(".nd-menu-panel"))).toEqual([]);
-  await authoredRow(page, 32).getByRole("button", { name: "計画に入れる" }).click();
-  await expect(placing(page)).toContainText("計画に入れています");
-  await expect(authoredRow(page, 32)).toHaveCount(0);
-  await answer(page, fake, null);
-  await expect.poll(() => shown(page)).toEqual(["#11", "#12", "#13", "#32"]);
-});
-
-test("自分が起票したものも、着手前へドラッグすると落とした位置で計画に入る", async ({ page }) => {
-  test.skip(!isWide(page), "ドラッグは PC の幅で確かめる");
-  const { world, fake } = await open(page);
-  await authoredCard(page).locator("summary").click();
-  await drag(page, authoredRow(page, 31).locator('[data-part="own-grip"]'), rowOf(page, "#12"));
-  await expect(rowOf(page, "#12")).toHaveAttribute("data-dropping", "true");
-  await page.mouse.up();
-  await expect.poll(() => shown(page)).toEqual(["#11", "#31", "#12", "#13"]);
-  // 行は、頼みが API に届く前に出る
-  await expect.poll(() => callsOf(world, "session_queue_issues.add").map(({ item }) => item)).toEqual([expect.objectContaining({ github: "acme/web", tracker: "github", number: 31, how: { kind: "plan", before: "#12" } })]);
-  await answer(page, fake, null);
-  await expect(rowOf(page, "#31")).toBeVisible();
-  await expect(authoredRow(page, 31)).toHaveCount(0);
-});
-
-test("キーボードだけで「計画に入れる」を選んで、計画に入れられる", async ({ page }) => {
-  test.skip(!isWide(page), "キーボードは PC の幅で確かめる");
-  const { fake } = await open(page);
-  await ownCard(page).locator("summary").focus();
-  await page.keyboard.press("Enter");
-  await ownRow(page, 21).locator(".nd-menu-button").focus();
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("ArrowDown");
-  await expect(ownRow(page, 21).getByRole("button", { name: "計画に入れる" })).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(placing(page)).toContainText("計画に入れています");
-  // 押した行は着手前へ移るので、フォーカスはカードの見出しに残る
-  await expect(ownCard(page).locator("summary")).toBeFocused();
-  await answer(page, fake, null);
-  await expect.poll(() => shown(page)).toEqual(["#11", "#12", "#13", "#21"]);
-  await expect(placing(page)).toHaveCount(0);
-});
-
-test.describe("タッチの端末", () => {
-  test.use({ hasTouch: true });
-
-  test("390 px の幅で、「⋯」の「計画に入れる」で計画に入れられ、断られると元へ戻る", async ({ page }) => {
-    test.skip(page.viewportSize()!.width >= 640, "スマートフォンの幅で確かめる");
-    await page.setViewportSize({ width: 390, height: 780 });
-    const { fake } = await open(page);
-    await ownCard(page).locator("summary").tap();
-    await expect(ownRow(page, 21).locator('[data-part="own-grip"]')).toHaveCount(0);
-    await ownRow(page, 21).locator(".nd-menu-button").tap();
-    expect(await menuOutside(ownRow(page, 21).locator(".nd-menu-panel"))).toEqual([]);
-    await ownRow(page, 21).getByRole("button", { name: "計画に入れる" }).tap();
-    await expect(placing(page)).toContainText("計画に入れています");
-    await answer(page, fake, null);
-    await expect.poll(() => shown(page)).toEqual(["#11", "#12", "#13", "#21"]);
-    await ownRow(page, 22).locator(".nd-menu-button").tap();
-    await ownRow(page, 22).getByRole("button", { name: "計画に入れる" }).tap();
-    await expect(placing(page)).toContainText("#22");
-    await answer(page, fake, "計画が中断しています");
-    await expect(ownRow(page, 22)).toContainText("計画が中断しています");
-  });
+  for (const [card, count, number] of [[ownCard(page), 5, 21], [authoredCard(page), 2, 32]] as const) {
+    const summary = card.locator("summary");
+    await summary.click();
+    const rows = card.locator("[data-own]");
+    await expect(rows).toHaveCount(count);
+    expect(await heightsOf(rows)).toEqual(Array(count).fill(one));
+    expect(await rows.evaluateAll((all) => all.filter((row) => row.scrollWidth > row.clientWidth).length)).toBe(0);
+    expect(await card.evaluate((section) => section.scrollWidth - section.clientWidth)).toBeLessThanOrEqual(0);
+    // 「更新」は見出しの行の中にあり、見出しの文字と重ならない
+    const [head, button, name] = [(await summary.boundingBox())!, (await card.getByRole("button", { name: "更新" }).boundingBox())!, (await summary.locator('[data-part="card-name"]').boundingBox())!];
+    expect(button.y).toBeGreaterThanOrEqual(head.y - 1);
+    expect(button.y + button.height).toBeLessThanOrEqual(head.y + head.height + 1);
+    expect(name.x + name.width).toBeLessThanOrEqual(button.x);
+    const row = card.locator(`[data-own="acme/web#${number}"]`);
+    await expect(row.locator(".nd-menu-button")).toHaveCSS("border-top-width", "0px");
+    await row.locator(".nd-menu-button").click();
+    expect(await menuOutside(row.locator(".nd-menu-panel"))).toEqual([]);
+    await page.keyboard.press("Escape");
+  }
+  // 指で動かす幅では、ドラッグの持ち手を出さない
+  if (!isWide(page)) await expect(panel(page).locator('[data-part="own-grip"]')).toHaveCount(0);
+  expect((await new AxeBuilder({ page }).include('section[data-card="own"]').include('section[data-card="authored"]').analyze()).violations).toEqual([]);
 });
