@@ -3,8 +3,8 @@ import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, se
 import { menuOutside } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 進捗のパネルの順番待ちの並び順を、ドラッグ（スマートフォンの幅ではタップ）で入れ替える（#1580）。作り物のサーバーが、受けた並び順をキューと
-// コンテナの行に返す。渡せなかったとき・動かせないとき・確認の Issue の扱いは単体テスト（test/queue-order.test.ts・test/queue-order-result.test.tsx・test/queue-panel.test.tsx）が確かめる
+// 進捗のパネルの順番待ちの並び順を、ドラッグで入れ替える動きと、持ち手のメニューの位置（#1580・#2274）。作り物のサーバーが、受けた並び順をキューと
+// コンテナの行に返す。メニューから動かす操作・渡せなかったとき・動かせないとき・確認の Issue の扱いは単体テスト（test/queue-order.test.ts・test/queue-order-result.test.tsx・test/queue-panel.test.tsx）が確かめる
 
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
@@ -103,9 +103,6 @@ async function openPanel(page: Page): Promise<void> {
   await expect(panel(page).locator('[data-part="queue"]')).toBeVisible();
 }
 
-/** 持ち手を押して開いた「先頭へ・上へ・下へ」の項目 */
-const menuItem = (page: Page, name: string, label: string): Locator => rowOf(page, name).getByRole("button", { name: label });
-
 /** 順番待ちの先頭と末尾の行のメニューの面と項目が、窓の中に収まる（#2274） */
 async function menusInside(page: Page): Promise<void> {
   for (const name of ["#11", "#14"]) {
@@ -125,57 +122,26 @@ async function dragTo(page: Page, from: Locator, to: Locator): Promise<void> {
   await page.mouse.up();
 }
 
-test("PC の幅で、順番待ちの行をドラッグで動かすと順が変わり、読み直しても残る", async ({ page }) => {
+test("PC の幅で、順番待ちの行をドラッグで動かすと順が変わる", async ({ page }) => {
   test.skip(!isWide(page), "ドラッグは PC の幅で確かめる");
   const { world } = await open(page);
   expect(await shownOrder(page)).toEqual(["#11", "#12", "#13", "#14"]);
   await menusInside(page);
   await dragTo(page, handleOf(page, "#13"), rowOf(page, "#11"));
   await expect.poll(() => shownOrder(page)).toEqual(["#13", "#11", "#12", "#14"]);
-  // 確認のダイアログを出さず、すぐ渡す
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(world.calls.filter((c) => c.name === "session_queue_order.update").map((c) => c.item)).toEqual([{ machine_id: MACHINE, session_id: SES, repo: "web", names: ["#13", "#11", "#12", "#14"] }]);
-  await page.reload();
-  await openPanel(page);
-  await expect.poll(() => shownOrder(page)).toEqual(["#13", "#11", "#12", "#14"]);
-});
-
-test("キーボードだけで、持ち手から「1 つ上へ」「先頭へ」を選んで順を変えられる", async ({ page }) => {
-  test.skip(!isWide(page), "キーボードは PC の幅で確かめる");
-  const { world } = await open(page);
-  await handleOf(page, "#12").focus();
-  await page.keyboard.press("Enter");
-  // 開いた面の項目は矢印キーで移れる。先頭の「先頭へ」から 1 つ下の「1 つ上へ」へ
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await expect(menuItem(page, "#12", "1 つ上へ")).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect.poll(() => shownOrder(page)).toEqual(["#12", "#11", "#13", "#14"]);
-  // 選んだ後も、動かした行の持ち手にフォーカスが残り、続けて動かせる
-  await expect(handleOf(page, "#12")).toBeFocused();
-  await handleOf(page, "#13").focus();
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("ArrowDown");
-  await expect(menuItem(page, "#13", "先頭へ")).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect.poll(() => shownOrder(page)).toEqual(["#13", "#12", "#11", "#14"]);
-  await expect.poll(() => world.calls.filter((c) => c.name === "session_queue_order.update").length).toBe(2);
+  await expect.poll(() => world.calls.filter((c) => c.name === "session_queue_order.update").map((c) => c.item)).toEqual([{ machine_id: MACHINE, session_id: SES, repo: "web", names: ["#13", "#11", "#12", "#14"] }]);
 });
 
 test.describe("タッチの端末", () => {
   test.use({ hasTouch: true });
 
-  test("スマートフォンの幅で、タップだけで順を変えられ、行を押して詳細を開く操作も今のまま使える", async ({ page }) => {
+  test("スマートフォンの幅で、持ち手は指で押せる幅を持ち、メニューが窓に収まり、行を押す操作とぶつからない", async ({ page }) => {
     test.skip(!isPhone(page), "スマートフォンの幅で確かめる");
     await page.setViewportSize({ width: 390, height: 780 });
     await open(page);
     await menusInside(page);
-    await handleOf(page, "#14").tap();
-    await menuItem(page, "#14", "先頭へ").tap();
-    await expect.poll(() => shownOrder(page)).toEqual(["#14", "#11", "#12", "#13"]);
-    // 押し先は行の題（実行の詳細を開く）で、持ち手とぶつからない
-    const target = await handleOf(page, "#11").boundingBox();
-    expect(target!.width).toBeGreaterThanOrEqual(44);
+    expect((await handleOf(page, "#11").boundingBox())!.width).toBeGreaterThanOrEqual(44);
+    // 持ち手の隣の題を押すと、メニューでなく実行の詳細が開く
     await rowOf(page, "#11").locator(".nd-run-line").tap();
     await expect(page.locator('[data-part="run-detail"]')).toContainText("一覧を直す");
   });

@@ -75,4 +75,18 @@ describe("並び順を渡した結果", () => {
     const problem = host.querySelector('[data-part="order-problem"]')?.textContent;
     for (const part of ["元の順に戻しました", "計画が中断しています"]) expect(problem).toContain(part);
   });
+
+  it("持ち手から選んだ後も、動かした行の持ち手にフォーカスが残り、続けて動かせる", async () => {
+    const { host, sent } = setup();
+    const handle = (name: string) => host.querySelector<HTMLElement>(`[data-entry="web/${name}"] [data-part="order-handle"] .nd-menu-button`)!;
+    for (const [name, control] of [["#13", "order-up"], ["#13", "order-top"]] as const) {
+      click(handle(name));
+      click(host.querySelector(`[data-entry="web/${name}"] [data-control="${control}"]`));
+      expect(document.activeElement).toBe(handle(name));
+      await settle();
+    }
+    expect(sent.map((item) => item["names"])).toEqual([["#11", "#13", "#12"], ["#13", "#11", "#12"]]);
+    // 確認のダイアログを出さない
+    expect(host.querySelector('[role="dialog"], dialog[open]')).toBeNull();
+  });
 });

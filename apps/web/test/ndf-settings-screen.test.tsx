@@ -308,6 +308,33 @@ describe("スコープを先に選び、そのスコープに要るものだけ�
   });
 });
 
+describe("スコープごとの値（#1571）", () => {
+  it("リポジトリでは、今効いている値と決めたスコープを出し、開くと、使わなかった値と理由と、値の無いスコープを表で読める。表示しない値と知らないキーも知らせる", async () => {
+    const row = {
+      ...reading(),
+      values: [
+        { key: "flow.everywhere", scope: "repo", value: "5", path: ".ndf/config.toml", merged: [], unused: [{ scope: "user", value: "3", path: null, reason: "overridden" }] },
+        { key: "flow.repo_only", scope: "default", value: "1", path: null, merged: [], unused: [] },
+        { key: "flow.command", scope: "repo", value: null, omitted: "command", path: ".ndf/config.toml", merged: [], unused: [] },
+      ],
+      unknown: [{ key: "old.key", scope: "repo", path: ".ndf/config.toml" }],
+    };
+    const host = await open("/me/ndf-settings?scope=repo", { row });
+    const setting = (key: string) => host.querySelector<HTMLElement>(`[data-ndf-key="flow.${key}"]`)!;
+    expect(setting("everywhere").querySelector('[data-part="effective"]')!.textContent).toBe("5");
+    expect([setting("everywhere").textContent, setting("repo_only").textContent]).toEqual([expect.stringContaining("リポジトリで決定"), expect.stringContaining("既定で決定")]);
+    click(setting("everywhere").querySelector("button"));
+    await settle();
+    const lines = [...setting("everywhere").querySelectorAll("table tr")].map((tr) => tr.textContent ?? "");
+    const line = (scope: string) => lines.filter((text) => text.startsWith(scope)).join();
+    expect([line("リポジトリ"), line("ユーザー"), line("所有PC")]).toEqual([expect.stringContaining("今効いている値"), expect.stringContaining("ほかのスコープの値を優先"), expect.stringContaining("値なし")]);
+    expect(host.querySelector('[data-part="ndf-unknown"]')!.textContent).toContain("old.key");
+    click(only(host));
+    await settle();
+    expect(setting("command").querySelector('[data-part="effective"]')!.textContent).toBe("設定あり（値は表示しません）");
+  });
+});
+
 describe("値を読めないとき", () => {
   const REPO = "/me/ndf-settings?scope=repo";
   const unsupported = (): Row => ({ ...reading(null), values: [], problem: { code: "unsupported", text: "" } });
@@ -428,7 +455,11 @@ describe("値の変更", () => {
   };
   const sent = (host: Awaited<ReturnType<typeof open>>, name: string) => host.calls.filter((call) => call.name === name).map((call) => call.item);
 
-  beforeEach(() => installLocks());
+  beforeEach(() => {
+    installLocks();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  });
+  afterEach(() => void vi.useRealTimers());
 
   it("所有PC の値の行き違いは、2 つの値を見せ、今の値から選び直せる（#752）", async () => {
     const host = await edit("pc", { changed: { changes: [change({ state: "conflict", current: "6" })], user_problems: [{ machine_id: MACHINE, name: "acme-pc", text: "形が違う" }] } });
@@ -436,6 +467,99 @@ describe("値の変更", () => {
     expect(host.querySelector('[data-part="ndf-user-problem"]')!.textContent).toContain("acme-pc");
     await press(host, "8 回 に変更");
     expect(sent(host, "ndf_setting_changes.create")).toEqual([expect.objectContaining({ scope: "pc", value: "8", expected: "6" })]);
+  });
+
+  // 反映を待つ間の読み直しの間隔だけを進め、変えた値を受け取らせる
+  const receive = async () => {
+    act(() => void vi.advanceTimersByTime(3_000));
+    await settleWrite();
+  };
+  const input = (host: HTMLElement) => host.querySelector<HTMLInputElement>('[data-part="ndf-edit"] input')!;
+  const textAt = (host: HTMLElement, name: string) => host.querySelector(`[data-part="${name}"]`)?.textContent;
+
+  it("所有PC の値は、範囲の外なら送らず、保存すると「反映前」と出し、PC が反映すると値が変わる（#752）", async () => {
+    const changed: Row = {};
+    const row = turns();
+    const host = await edit("pc", { changed, row });
+    expect(textAt(host, "ndf-edit")).toContain("今はリポジトリの値が効いています");
+    typeInto(input(host), "10");
+    await press(host, "保存");
+    expect(textAt(host, "ndf-edit")).toContain("設定できない値です");
+    expect(sent(host, "ndf_setting_changes.create")).toEqual([]);
+    typeInto(input(host), "8");
+    changed["changes"] = [change()];
+    await press(host, "保存");
+    expect(sent(host, "ndf_setting_changes.create")).toEqual([expect.objectContaining({ machine_id: MACHINE, scope: "pc", key: KEY, value: "8", expected: null })]);
+    expect(textAt(host, "ndf-change")).toContain("反映前");
+    expect(textAt(host, "ndf-changes")).toContain(`所有PCの ${KEY} を 8 回 に変更`);
+    changed["changes"] = [change({ state: "applied" })];
+    row["values"] = [{ key: KEY, scope: "pc", value: "8", path: "~/.config/ndf/settings/pc.json", merged: [], unused: [] }];
+    row["read_at"] = row["received_at"] = new Date(NOW + 1_000).toISOString();
+    await receive();
+    expect(textAt(host, "effective")).toBe("8 回");
+    expect(textAt(host, "ndf-change")).toBeUndefined();
+    expect(textAt(host, "ndf-changes")).toContain("反映済み");
+  });
+
+  it("ユーザーの値は、PC のファイルにだけある値を先に見せ、保存すると渡せた台数を出し、続けて直すと前の値を添えて送る（#752）", async () => {
+    const changed: Row = {};
+    const row = { ...turns(), values: [{ key: KEY, scope: "repo", value: "5", path: null, merged: [], unused: [{ scope: "user", value: "3", path: "~/.config/ndf/settings/user.toml", reason: "overridden" }] }] };
+    const host = await edit("user", { changed, row });
+    expect(textAt(host, "ndf-file-only")).toContain("3 回");
+    typeInto(input(host), "4");
+    Object.assign(changed, { user_values: [{ key: KEY, value: "4" }], changes: [change({ scope: "user", value: "4", state: "applied", delivered: { done: 1, total: 2, here_at: null } })] });
+    await press(host, "保存");
+    expect(textAt(host, "ndf-change")).toContain("反映前");
+    expect(textAt(host, "ndf-change")).toContain("反映済み 1 / 2 台");
+    expect(input(host).value).toBe("4");
+    typeInto(input(host), "6");
+    await press(host, "保存");
+    expect(sent(host, "ndf_setting_changes.create")).toEqual([expect.objectContaining({ scope: "user", value: "4", expected: null }), expect.objectContaining({ scope: "user", value: "6", expected: "4" })]);
+  });
+
+  it("リポジトリの値の変更は取り消せ、削除と、値の無いキーへの追加をためて 1 つの Pull Request にし、マージするまで番号を出す（#752）", async () => {
+    const MODE = "review.mode";
+    const changed: Row = {};
+    const row = {
+      ...reading([definition(KEY, { unit: "回", rule: { type: "integer", minimum: 1, maximum: 9 } }), definition(MODE, { rule: { type: "string", enum: ["low", "high"] } })]),
+      values: [
+        { key: KEY, scope: "repo", value: "5", path: null, merged: [], unused: [], after_removal: [{ removed: "repo", scope: "user", value: "3", path: null }] },
+        { key: MODE, scope: "default", value: '"low"', path: null, merged: [], unused: [] },
+      ],
+    };
+    const host = await edit("repo", { changed, row });
+    const drafts = () => textAt(host, "ndf-drafts") ?? "";
+    const setting = (key: string) => host.querySelector<HTMLElement>(`[data-ndf-key="${key}"]`)!;
+    expect(textAt(host, "ndf-edit")).toContain("acme/web の .ndf/ を Pull Request で変更します");
+    typeInto(input(host), "8");
+    await press(host, "変更に加える");
+    expect(setting(KEY).textContent).toContain("Pull Request の作成前");
+    expect(drafts()).toContain("リポジトリの変更 1 件");
+    await press(setting(KEY), "取り消す");
+    expect(drafts()).not.toContain("リポジトリの変更");
+    expect(input(host).value).toBe("5");
+    // 削除は確かめずにためる。次に効く値は、ボタンの横にいつも書く
+    expect(textAt(host, "ndf-remove-note")).toContain("ユーザーの値（3 回）が効きます");
+    await press(host, "値を削除");
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    click(setting(MODE).querySelector("button"));
+    await choose(setting(MODE).querySelector("select")!, '"high"');
+    await press(setting(MODE), "変更に加える");
+    expect(drafts()).toContain("リポジトリの変更 2 件");
+    expect(sent(host, "ndf_setting_pulls.create")).toEqual([]);
+    const changes = [{ key: KEY, value: null }, { key: MODE, value: '"high"' }];
+    changed["pulls"] = [pull({ changes, state: "handed", number: null })];
+    await press(host.querySelector<HTMLElement>('[data-part="ndf-drafts"]')!, "Pull Request を作成");
+    expect(sent(host, "ndf_setting_pulls.create")).toEqual([expect.objectContaining({ project_id: PROJECT, machine_id: MACHINE, place: SES, changes: [{ key: KEY, value: null, expected: "5" }, { key: MODE, value: '"high"', expected: null }] })]);
+    expect(drafts()).not.toContain("リポジトリの変更 2 件");
+    expect(setting(MODE).textContent).toContain("Pull Request を作成中");
+    // PC が作ると、番号を出す。次の変更は、開いている Pull Request の値から始める
+    changed["pulls"] = [pull({ changes })];
+    await receive();
+    expect(setting(MODE).textContent).toContain("Pull Request で変更中");
+    expect([...setting(MODE).querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toContainEqual(["#42", "https://github.com/acme/web/pull/42"]);
+    expect(setting(MODE).querySelector("select")!.value).toBe('"high"');
+    expect(textAt(host, "ndf-pulls")).toContain(`${KEY} を削除`);
   });
 
   it("PC に渡る前の変更は取り下げられる（#752）", async () => {

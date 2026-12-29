@@ -41,7 +41,7 @@ const failedRow = (over: Row): Row => ({
 
 async function open(row: Row, locale: "ja" | "en" = "ja") {
   const client = {
-    call: async () => ({ kind: "response", status: 200, result: { ok: true, results: [{ ok: true, items: [row], next_cursor: null }] }, retryAfter: null, date: null, owner: OWNER }),
+    call: async () => ({ kind: "response", status: 200, result: { ok: true, results: [{ ok: true, items: [{ ...row }], next_cursor: null }] }, retryAfter: null, date: null, owner: OWNER }),
   } as unknown as RouteClient<"R17">;
   const Part = row["dismissed"] === true ? GithubDialog : GithubRequests;
   const { host } = render(<Part client={client} io={io} {...TARGET} onClose={() => {}} />, createI18n(locale, "UTC", () => NOW));
@@ -89,5 +89,19 @@ describe("出せなかった文の行", () => {
     expect(host.querySelector('[data-part="github-unsent"] .nd-plain')?.textContent).toBe(body);
     expect(host.textContent).toContain(title);
     expect(host.querySelector("img, script, b")).toBeNull();
+  });
+});
+
+describe("会話を開いている間に出し終えた文", () => {
+  it("結果とリンクを会話の末尾に出し、しばらくすると外す", async () => {
+    const row = failedRow({ state: "sending", problem: null });
+    const host = await open(row);
+    const pass = (ms: number) => act(async () => await vi.advanceTimersByTimeAsync(ms));
+    expect(host.textContent).toContain("送信中");
+    Object.assign(row, { state: "sent", url: `${REPOSITORY}/issues/12` });
+    await pass(6_000);
+    expect(links(host)).toContainEqual(["GitHub で開く", `${REPOSITORY}/issues/12`]);
+    await pass(70_000);
+    expect(host.querySelector('[data-part="github-requests"]')).toBeNull();
   });
 });
