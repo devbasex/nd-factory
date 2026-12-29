@@ -57,9 +57,9 @@ function scripted(pages: readonly ScriptPage[]): { db: Db; calls: { table: strin
       writes += 1;
       return base.transactWrite(items);
     },
-    async update(...args) {
+    async writeOne(item) {
       writes += 1;
-      return base.update(...args);
+      return base.writeOne(item);
     },
   };
   return { db, calls, writes: () => writes };

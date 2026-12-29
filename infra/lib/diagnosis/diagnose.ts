@@ -1,11 +1,12 @@
 import { DIAGNOSIS_HEARTBEAT_OPERATION, DIAGNOSIS_LOG_FIELDS as F, diagnosisRequest } from "@nd-factory/contracts/server-diagnosis";
+import { SERVED_TABLE_PURPOSES } from "@nd-factory/contracts/tables";
 import type { DiagnosisConfig } from "./config.ts";
 import type { DailyMetric, DiagnosisSource, QueryRow } from "./source.ts";
 
 // 診断の関数の中身（docs/nd-factory/server-diagnosis.md）。決まった集計だけを流し、返す前に値の形を 1 つずつ照らす。
 // クエリは行の本文を選ばない。本文を選ぶか、照らさない値を返すと、ほかのチームの ID が確認のロールへ渡る
 
-/** 1 日（UTC）に呼べる回数。4 つの種類とすべてのセッションの分を合わせる */
+/** 1 日（UTC）に呼べる回数。5 つの種類とすべてのセッションの分を合わせる */
 export const DAILY_LIMIT = 30;
 /** 1 回に返す行の数 */
 export const MAX_ROWS = 1_000;
@@ -22,7 +23,7 @@ const WRITTEN_DAYS = 7;
 
 type Refusal = "invalid_request" | "daily_limit" | "query_failed";
 type Range = { readonly from: number; readonly to: number };
-type Request = { readonly kind: "failures" | "changes" | "reads"; readonly range: Range } | { readonly kind: "storage" };
+type Request = { readonly kind: "failures" | "changes" | "reads" | "writes"; readonly range: Range } | { readonly kind: "storage" };
 type Found = { readonly rows: readonly object[]; readonly truncated: boolean; readonly bytesScanned: number; readonly more?: object };
 
 export type DiagnosisDeps = {
@@ -211,10 +212,41 @@ async function readReads(deps: DiagnosisDeps, range: Range): Promise<Found> {
   return { ...cut(rows, result.rows.length), bytesScanned: result.bytesScanned, more: { total: { read_units: all.units, requests: all.requests } } };
 }
 
+const WRITES_QUERY = [
+  `filter ispresent(${F.writeUnits})`,
+  `stats sum(${F.writeUnits}) as total, count(*) as requests, ${SERVED_TABLE_PURPOSES.map((table) => `sum(${F.writeTables}.${table}) as ${table}_units`).join(", ")} by ${F.operation}`,
+  "sort total desc",
+  `limit ${QUERY_ROWS}`,
+].join("\n| ");
+
+type WriteSum = { units: number; requests: number; readonly tables: Map<string, number> };
+const shownWrites = ({ units, requests, tables }: WriteSum) => ({ write_units: units, requests, tables: Object.fromEntries([...tables].sort(([, a], [, b]) => b - a)) });
+
+// 操作ごとの書き込み単位と、そのテーブルごとの内訳。要求の終わりのログを出さない関数（定期ジョブと WebSocket など）の書き込みは入らない
+async function readWrites(deps: DiagnosisDeps, range: Range): Promise<Found> {
+  const result = await runQuery(deps, deps.config.requestGroups, WRITES_QUERY, range);
+  const merged = new Map<string | null, WriteSum>();
+  const all: WriteSum = { units: 0, requests: 0, tables: new Map() };
+  for (const row of result.rows) {
+    const operation = operationOf(row);
+    const sum = merged.get(operation) ?? { units: 0, requests: 0, tables: new Map<string, number>() };
+    merged.set(operation, sum);
+    const written = SERVED_TABLE_PURPOSES.map((table) => [table, Number(row[`${table}_units`] ?? 0)] as const).filter(([, units]) => units > 0);
+    for (const into of [sum, all]) {
+      into.units += Number(row["total"]);
+      into.requests += Number(row["requests"]);
+      for (const [table, units] of written) into.tables.set(table, (into.tables.get(table) ?? 0) + units);
+    }
+  }
+  const rows = [...merged].sort(([, a], [, b]) => b.units - a.units).map(([operation, sum]) => ({ operation, per_request: sum.units / sum.requests, ...shownWrites(sum) }));
+  return { ...cut(rows, result.rows.length), bytesScanned: result.bytesScanned, more: { total: shownWrites(all) } };
+}
+
 const READERS: Record<Extract<Request, { range: Range }>["kind"], (deps: DiagnosisDeps, range: Range) => Promise<Found>> = {
   failures: (deps, range) => readTimed(deps, range, FAILURE_FILTER, [F.operation, F.job, F.level, F.error, F.cause, F.status], failureOf),
   changes: (deps, range) => readTimed(deps, range, CHANGE_FILTER, [F.operation, F.job, F.outcome, F.stateFrom, F.stateTo], changeOf),
   reads: readReads,
+  writes: readWrites,
 };
 
 async function readStorage({ source, config }: DiagnosisDeps, now: number): Promise<Found> {

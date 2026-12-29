@@ -15,6 +15,7 @@ import {
   WriteSpecError,
   WriteUnavailableError,
   writeAtomically,
+  writeOne,
   type TransactItem,
 } from "../src/conditional-write.ts";
 import { createLogger } from "../src/log.ts";
@@ -475,6 +476,35 @@ describe("writeAtomically", () => {
 });
 
 // 受け入れ条件 4（I9）: 記録の行の更新・削除の試みが書けない
+describe("writeOne は writeAtomically と同じ扱いで 1 行を書く", () => {
+  const row = () => putIfAbsent({ table: "events", item: { pk: "EVENT#1", sk: "EVENT", schema_version: 1 }, onConflict: "return_existing" });
+
+  it("書ければ ok、条件が外れれば扱いを返して上書きしない", async () => {
+    const table = fakeTable();
+    const first = row();
+    expect(await writeOne(table.db, first)).toEqual({ ok: true });
+    expect(await writeOne(table.db, row())).toEqual({ ok: false, failed: [{ index: 0, onConflict: "return_existing" }] });
+    expect(table.rows("events")).toEqual([first.item]);
+  });
+
+  it("ほかのトランザクションとの衝突は方針の回数まで繰り返し、使い切れば WriteUnavailableError", async () => {
+    const table = fakeTable();
+    table.failNext("conflict", "conflict");
+    expect(await writeOne(table.db, row())).toEqual({ ok: true });
+    const down = fakeTable();
+    down.failNext("conflict", "conflict", "conflict");
+    await expect(writeOne(down.db, row())).rejects.toBeInstanceOf(WriteUnavailableError);
+    expect(down.rows("events")).toEqual([]);
+  });
+
+  it("届かない失敗は WriteUnavailableError、表が断った失敗は元の例外で投げる", async () => {
+    const table = fakeTable();
+    table.failNext("unavailable", "invalid");
+    await expect(writeOne(table.db, row())).rejects.toBeInstanceOf(WriteUnavailableError);
+    await expect(writeOne(table.db, row())).rejects.toMatchObject({ name: "ValidationException" });
+  });
+});
+
 describe("記録の表は追記だけ", () => {
   const auditKey = { pk: "PROJECT#p", sk: "2026-11-21T00:00:00.000Z#aud_x" };
   const seeded = () => {
@@ -508,7 +538,7 @@ describe("記録の表は追記だけ", () => {
     expect(table.rows("teams")).toEqual([]);
   });
 
-  it("Db.transactWrite は writeAtomically を通らずに呼ばれても、記録の表の書き換え・消し・上書きを送らない", async () => {
+  it("Db.transactWrite と Db.writeOne は、確定の部品を通らずに呼ばれても、記録の表の書き換え・消し・上書きを送らない", async () => {
     const { createDb } = await import("../src/db.ts");
     const sent: unknown[] = [];
     const client = { send: async (command: unknown) => sent.push(command) };
@@ -518,20 +548,13 @@ describe("記録の表は追記だけ", () => {
     const del: TransactItem = { table: "audit", op: "delete", key: auditKey, condition: cond.exists("pk"), onConflict: "fail" };
     const overwrite: TransactItem = { table: "audit", op: "put", key: auditKey, item: { ...auditKey, schema_version: 1, operation: "x" }, condition: cond.exists("pk"), onConflict: "fail" };
     const state = putIfAbsent({ table: "teams", item: teamRow(), onConflict: "fail" });
-    for (const item of [rewrite, del, overwrite]) await expect(db.transactWrite([state, item])).rejects.toBeInstanceOf(AuditAppendOnlyError);
+    for (const item of [rewrite, del, overwrite]) {
+      await expect(db.transactWrite([state, item])).rejects.toBeInstanceOf(AuditAppendOnlyError);
+      await expect(db.writeOne(item)).rejects.toBeInstanceOf(AuditAppendOnlyError);
+    }
     expect(sent).toEqual([]);
     // 追記（無いときだけの Put）は送る
     await db.transactWrite([putIfAbsent({ table: "audit", item: { ...auditKey, schema_version: 1, operation: "x" }, onConflict: "fail" })]);
     expect(sent).toHaveLength(1);
-  });
-
-  it("Db.update は記録の表を書き換えない", async () => {
-    const { createDb } = await import("../src/db.ts");
-    const sent: unknown[] = [];
-    const client = { send: async (command: unknown) => sent.push(command) };
-    const names = Object.fromEntries(["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency"].map((n) => [n, `acme-dev-db-${n}`]));
-    const db = createDb(client as never, names as never);
-    await expect(db.update("audit", auditKey, [{ kind: "set", path: "operation", value: "x" }], cond.exists("pk"))).rejects.toBeInstanceOf(AuditAppendOnlyError);
-    expect(sent).toEqual([]);
   });
 });

@@ -5,7 +5,7 @@ import type { AuditBrowser, AuditGithub, AuditPlacedPlugins } from "@nd-factory/
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
-import { meterReads, readWarningOf } from "@nd-factory/core/read-meter";
+import { meterReads, readWarningOf, writtenOf } from "@nd-factory/core/read-meter";
 import { isContentRejected } from "@nd-factory/core/retry";
 import { withStateChangeLog } from "@nd-factory/core/state-changes";
 import type { LocalMachineRoutes } from "../local/index.ts";
@@ -21,7 +21,7 @@ import { authenticateMachine, keptMachineAudit, machineAuditItem, recordRefusal,
 import { commitMachineRequest, readMachine, retireAlso, retiredColumns } from "./rows.ts";
 import type { RatePatch } from "./limits.ts";
 import { flushAudits } from "@nd-factory/core/audit-folds";
-import { type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { type TransactItem, writeOne } from "@nd-factory/core/conditional-write";
 import { otherReceivingKeys, receivingKeyWrite } from "./receiving-keys.ts";
 import { reportedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 import { checkRuntimeVersion } from "./version.ts";
@@ -144,7 +144,7 @@ export function createMachineHandler(deps: MachineEndpointDeps, local: LocalMach
     await flushAudits(deps.db, deps.clock, log);
     const units = readUnits();
     // 結果の語は、振り分けの終わりの行と同じ（要求全体を断ったか失敗したら rejected）
-    const read = { operation, access: called?.access ?? null, outcome: response.statusCode < 400 ? "ok" : "rejected", status: response.statusCode, read_units: units };
+    const read = { operation, access: called?.access ?? null, outcome: response.statusCode < 400 ? "ok" : "rejected", status: response.statusCode, read_units: units, ...writtenOf() };
     const warning = readWarningOf(units);
     if (warning !== null) log.warn("手元のマシンの要求を終えた", { ...read, ...warning });
     else log.info("手元のマシンの要求を終えた", read);
@@ -746,7 +746,7 @@ async function secretTransferDeliver(exchange: Exchange): Promise<HttpResponse> 
     }
     const secretIds = delivered.entries.flatMap((entry) => (entry?.secret_id === null || entry?.secret_id === undefined ? [] : [entry.secret_id]));
     // 作るか置き換えたシークレットの ID を、同じ要求の 2 行目の記録に残す
-    if (delivered.result === "recorded") await writeAtomically(deps.db, [auditOf({ itemIndex: 1, targetIds: { transfer_id, secret_ids: secretIds } })]);
+    if (delivered.result === "recorded") await writeOne(deps.db, auditOf({ itemIndex: 1, targetIds: { transfer_id, secret_ids: secretIds } }));
     log.info("PC の認証情報の転送の値を受けた", { machine_id: auth.machineId, transfer_id, result: delivered.result, entries: delivered.entries.length, registered: secretIds.length });
     return { result: delivered.result, entries: delivered.entries };
   });

@@ -102,6 +102,17 @@ function cancelled(codes: string[]): TransactionCanceledException {
   });
 }
 
+const SINGLE_FAILURES: Readonly<Record<string, string>> = {
+  ConditionalCheckFailed: "ConditionalCheckFailedException",
+  TransactionConflict: "TransactionConflictException",
+  ThrottlingError: "ThrottlingException",
+  ValidationError: "ValidationException",
+};
+
+function singleFailure({ CancellationReasons: [reason] = [] }: TransactionCanceledException): Error {
+  return Object.assign(new Error("The write failed"), { name: SINGLE_FAILURES[reason?.Code ?? ""] ?? "InternalServerError" });
+}
+
 function unavailable(): Error {
   return Object.assign(new Error("Service unavailable"), { name: "InternalServerError" });
 }
@@ -221,11 +232,13 @@ export function fakeTable() {
         else tableOf(item.table).set(rowKey(item.key), row);
       }
     },
-    async update(table, key, update, condition) {
-      const existing = tableOf(table).get(rowKey(key));
-      if (!evaluate(condition, existing)) return false;
-      tableOf(table).set(rowKey(key), applyUpdate(existing ?? { pk: key.pk, ...(key.sk === null ? {} : { sk: key.sk }) }, update));
-      return true;
+    // 件の扱いは transactWrite と同じで、断り方だけが 1 行の書き込みの例外になる
+    async writeOne(item) {
+      try {
+        await db.transactWrite([item]);
+      } catch (error) {
+        throw error instanceof TransactionCanceledException ? singleFailure(error) : error;
+      }
     },
   };
 

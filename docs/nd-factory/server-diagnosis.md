@@ -7,7 +7,7 @@ nd-factory 自体の開発（A）で、検証環境の関数が何をなぜ失�
 ## 今の姿
 
 - 確認のロールが読めるログは、反映の CodeBuild の分だけである。関数のログは、ほかのチームの ID が出るので[許していない](detail/pipeline.md#このロールの形の理由)
-- 失敗の理由は、もうログにある。理由の行は `operation`（操作の名前）と `error`（例外の名前）を、要求の終わりの行は `status` と `read_units` を持つ（`packages/core/src/dispatch/dispatch.ts`・`apps/api/src/modules/machines/endpoint.ts`）。#1265 の `AccessDeniedException` も、この形で残っていた
+- 失敗の理由は、もうログにある。理由の行は `operation`（操作の名前）と `error`（例外の名前）を、要求の終わりの行は `status`・`read_units`・`write_units` を持つ（`packages/core/src/dispatch/dispatch.ts`・`apps/api/src/modules/machines/endpoint.ts`）。#1265 の `AccessDeniedException` も、この形で残っていた
 - 次の 3 つは、設計のときはログからも分からなかった。[足すログ](#足すログ)で、分かるようにした
 
 | 分からなかったこと | 理由（足す前） |
@@ -38,6 +38,7 @@ IAM では、Logs Insights のクエリの中身を限れない。クエリを�
 | 〃 | 〃 | `logs:GetQueryResults` | 全体（資源で限れない） |
 | 状態を変える操作（`changes`） | 時間・関数・操作の名前・結果・件数と、セッションの状態の変わる前と後 | `failures` と同じ | 同じ |
 | 読み取りの量（`reads`。#2769） | 操作ごとの読み取り単位の合計・1 回あたり・要求の数と、全操作の合計。`local_sessions.list` は読み方ごとの内訳も | `failures` と同じ | 同じ。クエリは要求を受ける 3 つの関数だけに流す |
+| 書き込みの量（`writes`） | 操作ごとの書き込み単位の合計・1 回あたり・要求の数・テーブルごとの内訳と、全操作の合計 | `failures` と同じ | 同じ。クエリは要求を受ける 3 つの関数だけに流す |
 | ログとフロントの置き場の量（`storage`。#2809） | ロググループごとの保持の期限・残る量・1 日に書く量、フロントの置き場の個数と容量 | `cloudwatch:GetMetricData` | 全体（資源で限れない） |
 | 〃 | 〃 | `cloudformation:ListStackResources` | アプリのスタック（置き場の名前を引く） |
 | すべて | — | `logs:DescribeLogGroups` | このアカウントとリージョンのロググループの一覧。返すのはこの設置の分だけ |
@@ -46,7 +47,7 @@ IAM では、Logs Insights のクエリの中身を限れない。クエリを�
 
 **確認のロールに足すのは、診断の関数 1 つへの `lambda:InvokeFunction` だけである。** `logs:*` と `cloudwatch:*` は足さない。
 
-ログを読む 3 つの種類も、先にロググループの一覧を引き、ある分だけにクエリを流す。設定によって作らない関数があり、無いロググループを 1 つでも混ぜると、クエリ全体が断られるためである。
+ログを読む 4 つの種類も、先にロググループの一覧を引き、ある分だけにクエリを流す。設定によって作らない関数があり、無いロググループを 1 つでも混ぜると、クエリ全体が断られるためである。
 
 コードは `infra/lib/diagnosis-function.ts`（資源と権限）と `infra/lib/diagnosis/`（関数の中身）にある。頼みの形と、集計に使うログの項目の名前は `packages/contracts/src/server-diagnosis.ts` が持つ。呼び方の手順は[引継ぎ文書](../operations/develop-with-nd-factory.md#サーバーの失敗と量を読む)にある。
 
@@ -61,7 +62,7 @@ aws lambda invoke --function-name "<診断の関数の名前>" --cli-binary-form
 
 - 受けるのは `kind`・`from`・`to` の 3 つだけで、ほかの項目があれば断る。クエリ・ロググループの名前・絞り込みの語は受けない。`storage` は期間を取らない
 - 1 回に読める期間は **24 時間まで**で、30 日前より古い時刻は断る（ログの保持の期限と同じ）
-- 呼べるのは **1 日（UTC）に 30 回まで**で、4 つの種類とすべてのセッションの分を合わせて数える
+- 呼べるのは **1 日（UTC）に 30 回まで**で、5 つの種類とすべてのセッションの分を合わせて数える
 
 ### 返す値
 
@@ -92,6 +93,7 @@ aws lambda invoke --function-name "<診断の関数の名前>" --cli-binary-form
 - 認可で断った要求（4xx）は失敗に数えない
 - 返すのは 1,000 行までで、超えたら `truncated` を真にする。期間を狭めて読み直す
 - `reads` の行は `operation`・`read_units`（合計）・`per_request`（1 回あたり）・`requests`（要求の数）で、全操作の合計を `total` に添える。`local_sessions.list` の行には、[読み方](detail/cost.md#読み取りの量の見張り)ごとの内訳を `readings` に添える。`reading` が `null` の内訳は、ハンドラーに届く前に断った要求と、読み方を残す前のログで、内訳の合計は操作の全体と一致する
+- `writes` の行は `operation`・`write_units`（合計）・`per_request`・`requests` と、テーブルの用途ごとの合計の `tables` で、全操作の合計とテーブルごとの合計を `total` に添える。要求を受けない関数（定期ジョブ・WebSocket・通知など）の書き込みは入らない
 - `storage` の行は `log_group`・`retention_days`（期限が無ければ `null`）・`stored_bytes`・`bytes_per_day` で、フロントの置き場の量を `web_bucket` に添える。指標がまだ無ければ `null` にする
 - `storage` のロググループの名前は、設置の名前（`<prefix>-<environment>`）を除いて返す。前の版が残した `/aws/lambda/`・`/aws/codebuild/` の分も含む。1 日に書く量は、済んだ 7 日の平均である。置き場の量は CloudWatch の 1 日ごとの指標なので、測った日を添える
 
@@ -112,6 +114,7 @@ aws lambda invoke --function-name "<診断の関数の名前>" --cli-binary-form
 | `failures` | warn か error で `error` のある行、`status` が 500 以上の終わりの行（`outcome` のある行）、`Task timed out` の行 | 時間・関数・操作・レベル・エラーの種類（`cause` があればそちら）・`status` |
 | `changes` | `access` が `write` の終わりの行（ハートビートを除く）と、状態の変化の行 | 時間・関数・操作・結果・変わる前・変わった後 |
 | `reads` | `read_units` のある行（[今のクエリ](detail/cost.md#読み取りの量の見張り)と同じ） | 操作と読み方 |
+| `writes` | `write_units` のある行（[書き込みの量の見張り](detail/cost.md#書き込みの量の見張り)） | 操作 |
 
 操作の名前の無い定期ジョブの失敗は、ジョブの名前（`job`）で返す。時間切れの行のエラーの種類は、固定の値 `Timeout` にする。
 
@@ -255,4 +258,4 @@ aws lambda invoke --function-name "<診断の関数の名前>" --cli-binary-form
 
 | 語 | 意味 | 反映 |
 | --- | --- | --- |
-| 診断の関数 | 検証環境の関数の失敗・状態を変える操作・読み取りの量・置き場の量を、決まった集計だけで返す読み取り専用の関数 | 追加 |
+| 診断の関数 | 検証環境の関数の失敗・状態を変える操作・読み取りと書き込みの量・置き場の量を、決まった集計だけで返す読み取り専用の関数 | 追加 |

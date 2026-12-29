@@ -5,6 +5,7 @@ import { ConditionalCheckFailedException, DynamoDBClient } from "@aws-sdk/client
 import { DynamoDBDocumentClient, type UpdateCommandInput } from "@aws-sdk/lib-dynamodb";
 import { OPERATIONS, operationByName } from "@nd-factory/contracts/operations";
 import { DIAGNOSIS_HEARTBEAT_OPERATION, DIAGNOSIS_LOG_FIELDS as F } from "@nd-factory/contracts/server-diagnosis";
+import { SERVED_TABLE_PURPOSES } from "@nd-factory/contracts/tables";
 import { describe, expect, it } from "vitest";
 import type { DiagnosisConfig } from "../lib/diagnosis/config.ts";
 import { DAILY_LIMIT, MAX_ROWS, diagnose } from "../lib/diagnosis/diagnose.ts";
@@ -191,6 +192,27 @@ it("読み方を残す操作（local_sessions.list）には読み方ごとの内
   const sumOf = (pick: "read_units" | "requests") => sessions!.readings!.reduce((sum, part) => sum + part[pick], 0);
   expect([sumOf("read_units"), sumOf("requests")]).toEqual([sessions!.read_units, sessions!.requests]);
   expect(teams).not.toHaveProperty("readings");
+});
+
+it("書き込みの量（writes）は、操作ごとの合計とテーブルごとの内訳と、その全体の合計を、要求を受ける関数だけから返す（#3522）", async () => {
+  const rows = [
+    { [F.operation]: "machine.heartbeats.create", total: "780", requests: "10", local_units: "770", audit_units: "10" },
+    { [F.operation]: "teams.create", total: "8", requests: "2", teams_units: "4", audit_units: "4" },
+    { [F.operation]: "teams.get", total: "0", requests: "5" },
+  ];
+  const w = world({ rows });
+  expect(await w.ask({ kind: "writes", from: "2026-12-26T00:00:00Z", to: "2026-12-27T00:00:00Z" })).toMatchObject({
+    rows: [
+      { operation: "machine.heartbeats.create", write_units: 780, per_request: 78, requests: 10, tables: { local: 770, audit: 10 } },
+      { operation: "teams.create", write_units: 8, per_request: 4, requests: 2, tables: { teams: 4, audit: 4 } },
+      { operation: "teams.get", write_units: 0, per_request: 0, requests: 5, tables: {} },
+    ],
+    total: { write_units: 788, requests: 17, tables: { local: 770, audit: 14, teams: 4 } },
+  });
+  expect(w.queries[0]!.logGroupNames).toEqual(CONFIG.requestGroups);
+  // 要求の終わりのログの項目の名前で集計する
+  expect(w.queries[0]!.queryString).toContain(`filter ispresent(${F.writeUnits})`);
+  for (const table of SERVED_TABLE_PURPOSES) expect(w.queries[0]!.queryString).toContain(`sum(${F.writeTables}.${table}) as ${table}_units`);
 });
 
 describe("ログとフロントの置き場の量（storage）", () => {
