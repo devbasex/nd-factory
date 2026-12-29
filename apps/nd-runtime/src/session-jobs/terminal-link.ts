@@ -44,6 +44,9 @@ export async function openTerminalLink(operate: SessionJobsDeps["operate"], { se
   let pausedAt = -Infinity;
   /** 続けて出力の無かった回数 */
   let quietTicks = 0;
+  /** まだ Docker へ送っていない、最後に受けた大きさ。無ければ null */
+  let nextSize: { readonly channel: number; readonly size: TerminalSize } | null = null;
+  let isResizing = false;
   const push = (channel: number, data: Uint8Array): void => out.push({ channel, data: Buffer.from(data).toString("base64") });
 
   const pushOutput = (channel: number, chunk: Buffer): void => {
@@ -59,9 +62,21 @@ export async function openTerminalLink(operate: SessionJobsDeps["operate"], { se
     pausedAt = performance.now();
     resumeTimer = setTimeout(flow, RESUME_MS);
   };
+  // 続けて送ると Docker に届く順が入れ替わり、前の大きさで上書きされうる。前の変更の返事を待ってから、最後に受けた大きさだけを送る
+  const sendSizes = async (): Promise<void> => {
+    if (isResizing) return;
+    isResizing = true;
+    while (nextSize !== null && !isOver) {
+      const { channel, size } = nextSize;
+      nextSize = null;
+      await shell.resize(size).catch(() => out.push({ channel, data: "", note: "resize_failed" }));
+    }
+    isResizing = false;
+  };
   const setSize = (channel: number, size: TerminalSize): void => {
     screen.resize(size.cols, size.rows);
-    shell.resize(size).catch(() => out.push({ channel, data: "", note: "resize_failed" }));
+    nextSize = { channel, size };
+    void sendSizes();
   };
   /** ここまでに受けた出力を描き終えたところの表示を送り、その後の出力を続ける */
   const sendScreen = (channel: number, resumed: boolean): void => {
