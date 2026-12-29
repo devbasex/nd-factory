@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import type { FrameState, RouteClient } from "../src/app/operations.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { SecretTransfer } from "../src/screens/secret-transfer.tsx";
-import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
 import { clientOf, io, settle } from "./support/screen-io.ts";
 import { installLocks } from "./support/signout-env.ts";
 
@@ -33,6 +33,7 @@ async function open({ holder = { holder: "user" }, plan = null, secrets = [] }: 
     "secret_transfers.list": () => list([]),
     "secrets.list": () => list(secrets),
     "secret_transfers.create": () => ({ ok: true, item: {} }),
+    "setting_plans.apply": () => ({ ok: true, item: {} }),
   });
   const { host } = render(
     <SessionFeedContext value={FEED}>
@@ -80,4 +81,35 @@ it("前の版が書いた案（plan_id が無い）は、転送の確定とし�
   await settle();
   const { note, ...sent } = planned;
   expect(writes()).toEqual([{ name: "secret_transfers.create", item: { machine_id: MACHINE, scan_id: SCAN, entries: [{ ...sent, description: note }] } }]);
+});
+
+it("名前がツールのものでない候補は、「何のキーか」が空なら送らず、その欄へ移る", async () => {
+  const { host, writes } = await open();
+  click(buttonNamed(host, "選んだ 1 件を登録する"));
+  await settle();
+  expect(writes()).toEqual([]);
+  expect(row(host, "ACME_API_TOKEN").textContent).toContain("何のキーかを入力してください");
+  const purpose = row(host, "ACME_API_TOKEN").querySelector('textarea, input:not([type="checkbox"])');
+  expect(document.activeElement).toBe(purpose);
+  typeInto(purpose, "在庫 API の読み取り用");
+  click(buttonNamed(host, "選んだ 1 件を登録する"));
+  await settle();
+  expect(writes()).toEqual([{ name: "secret_transfers.create", item: { machine_id: MACHINE, scan_id: SCAN, entries: [entry({ candidate: 0, name: "ACME_API_TOKEN", description: "在庫 API の読み取り用" })] } }]);
+});
+
+it("AI の案は、案の行だけを案の名前・渡し方・プロジェクト・理由で選び、直して押すまで何も送らず、案の確定として送る", async () => {
+  const plan_id = "spl_01935b4e-7c2a-7d10-8f3e-00000000f601";
+  const planned = entry({ candidate: 1, name: "ACME_DEPLOY_KEY", project_ids: [PROJECT], delivery: "always", note: "acme-web の反映に使う" });
+  const { host, writes } = await open({ plan: { plan_id, session_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e801", entries: [planned], created_at: AT } });
+  const shown = host.querySelector('[data-part="transfer-plan"]')!.textContent;
+  expect(shown).toContain("acme-web の反映に使う");
+  expect(shown).toContain("登録するまで何も送りません");
+  expect(["ACME_API_TOKEN", "SSH_PRIVATE_KEY_FILE"].map((name) => box(host, name)!.checked)).toEqual([false, true]);
+  const fields = [...row(host, "SSH_PRIVATE_KEY_FILE").querySelectorAll<HTMLInputElement>('select, textarea, input:not([type="checkbox"])')].map((field) => field.value);
+  expect(fields.toSorted()).toEqual(["ACME_DEPLOY_KEY", "acme-web の反映に使う", "always"].toSorted());
+  expect(writes()).toEqual([]);
+  const { note, ...sent } = planned;
+  click(buttonNamed(host, "選んだ 1 件を登録する"));
+  await settle();
+  expect(writes()).toEqual([{ name: "setting_plans.apply", item: { plan_id, index: 0, change: { kind: "secret_transfer", machine_id: MACHINE, scan_id: SCAN, entries: [{ ...sent, description: note }] } } }]);
 });

@@ -125,7 +125,8 @@ export function clientOf(handler: Handler) {
   const client = {
     call: async (name: string, items: readonly Row[]) => {
       calls.push({ name, item: items[0]! });
-      const result = handler(name, items[0]!);
+      // 応答を待たせる見本（Promise を返す）も受ける
+      const result = await handler(name, items[0]!);
       return result === LOST ? ({ kind: "network", owner: SESSION } as ApiReply) : reply([result]);
     },
   };

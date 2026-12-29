@@ -196,7 +196,7 @@ export async function authenticateMachine(input: MachineRequestInput, deps: Mach
   const ids = machineIdsOf(input.token);
   const record = async (row: MachineRow, reasons: readonly string[]): Promise<void> => {
     seen.recorded = true;
-    await writeRejectRecord(deps, row, input.requestId, input.operation, reasons, input.log);
+    await writeRejectRecord(deps, { userId: row.user_id as Id<"usr">, machineId: row.machine_id as Id<"mch">, requestId: input.requestId, operation: input.operation, status: 401, reasons }, input.log);
   };
   const port: DpopPort = {
     async load(token) {
@@ -249,14 +249,21 @@ export async function authenticateMachine(input: MachineRequestInput, deps: Mach
   return { ...verdict, principal };
 }
 
-// 拒んだ要求を持ち主の操作の記録へ残す（本文・token は載せない）。書けなくても要求の応答は変えない
-async function writeRejectRecord(deps: MachineEndpointDeps, row: MachineRow, requestId: string, operation: string | null, reasons: readonly string[], log: Logger): Promise<void> {
+type RefusedRequest = Pick<MachineAudit, "userId" | "machineId" | "requestId" | "operation" | "status" | "reasons">;
+
+// 拒んだ要求を持ち主の操作の記録へ残す（本文・token は載せない）。断られ続ける分は件数にまとめる。書けなくても要求の応答は変えない
+async function writeRejectRecord(deps: MachineEndpointDeps, request: RefusedRequest, log: Logger): Promise<void> {
   try {
-    const refused: MachineAudit = { userId: row.user_id as Id<"usr">, machineId: row.machine_id as Id<"mch">, requestId, operation, status: 401, reasons, outcome: "rejected" };
+    const refused: MachineAudit = { ...request, outcome: "rejected" };
     await recordAudit(deps.db, machineAuditEntry(deps, refused), operationOf(refused), deps.clock, true);
   } catch (error) {
     log.warn("拒んだ要求の記録を書けない", { error: error instanceof Error ? error.name : "unknown" });
   }
+}
+
+/** 照合を通った後に断った要求を、持ち主の操作の記録へ残す */
+export async function recordRefusal(deps: MachineEndpointDeps, auth: MachineAuthOk, refused: Omit<RefusedRequest, "userId" | "machineId">, log: Logger): Promise<void> {
+  await writeRejectRecord(deps, { userId: auth.userId, machineId: auth.machineId, ...refused }, log);
 }
 
 // 接続を扱う依存の型の再公開（socket.ts と index.ts が使う）

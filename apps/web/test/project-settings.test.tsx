@@ -264,6 +264,50 @@ describe("プロジェクトの設定（R8）", () => {
     await until(() => expect(repositoryResult(host)?.textContent).toContain("acme/docs: リポジトリを追加しました"));
   });
 
+  it("候補は矢印キーで移っても追加せず、Enter で追加する。移る前の Enter と、共有文書の置き場の候補では追加しない", async () => {
+    const reports = [{ project_id: PROJECT_ID, team_id: TEAM_A, name: "acme-web", shared_document_repository: "acme/api" }];
+    const { host, named } = settingsScreen(handlerOf({ "projects.list": () => list(reports) }), { device: deviceOf().device });
+    await rowsReady(host);
+    pressQuick(host, "repositories");
+    await until(() => expect(candidate(host, "acme/api")?.textContent).toContain("共有文書の置き場"));
+    const field = add(host)!.querySelector('[role="combobox"]')!;
+    const press = (key: string) => act(() => void field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+    const selected = () => {
+      const option = add(host)!.querySelector<HTMLElement>('[role="option"][aria-selected="true"]');
+      expect(field.getAttribute("aria-activedescendant")).toBe(option?.id ?? null);
+      return option?.dataset["candidate"] ?? null;
+    };
+    press("Enter");
+    expect(selected()).toBeNull();
+    const visited = ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp"].map((key) => (press(key), selected()));
+    expect(visited).toEqual(["acme/docs", "acme/api", "acme/docs", "acme/api"]);
+    press("Enter");
+    press("ArrowUp");
+    expect(selected()).toBe("acme/docs");
+    expect(named("repositories.add")).toEqual([]);
+    press("Enter");
+    await until(() => expect(repositoryResult(host)?.textContent).toContain("acme/docs: リポジトリを追加しました"));
+    expect(named("repositories.add").map(({ item }) => item["github_repo"])).toEqual(["acme/docs"]);
+  });
+
+  it("候補は大文字と小文字を分けずに名前で絞れ、当たらなければそう出す。読み終わるまでは読み込み中を出す", async () => {
+    let answer: (value: unknown) => void = () => {};
+    const waiting = new Promise((resolve) => (answer = resolve));
+    const { host } = settingsScreen(handlerOf({ "github_installations.list": () => waiting }));
+    await rowsReady(host);
+    pressQuick(host, "repositories");
+    const below = () => host.querySelector('[data-item="repositories"] [data-part="below"]');
+    await until(() => expect(below()?.textContent).toContain("読み込んでいます"));
+    expect(below()!.querySelector('[role="combobox"]')).toBeNull();
+    answer(list(INSTALLATIONS));
+    await until(() => expect(add(host)?.querySelector('[role="combobox"]')).toBeTruthy());
+    const field = add(host)!.querySelector('[role="combobox"]');
+    typeInto(field, "DOC");
+    expect([...add(host)!.querySelectorAll<HTMLElement>('[role="option"]')].map((o) => o.dataset["candidate"])).toEqual(["acme/docs"]);
+    typeInto(field, "none");
+    expect(add(host)!.textContent).toContain("当てはまるリポジトリがありません");
+  });
+
   it("GitHub の導入は、「追加」か「⋯」を押すまで読まない", async () => {
     const { host, named } = settingsScreen(handlerOf());
     await rowsReady(host);

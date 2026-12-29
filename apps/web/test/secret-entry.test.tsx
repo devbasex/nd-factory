@@ -191,6 +191,8 @@ describe("アカウントグループの一覧", () => {
     click(registerButton(host));
     await settle();
     expect(writes()[0]).toMatchObject({ name: "secrets.create", item: { account_group: OWN.account_group, value: VALUE } });
+    expect(writes()[1]).toMatchObject({ name: "setting_plans.apply" });
+    expect(writes()[1]!.item).not.toHaveProperty("change.account_group");
   });
 
   it("前に読めていても、読み直しに失敗したら、登録済みの値の上書きも使い回しもさせない", async () => {
@@ -212,6 +214,7 @@ describe("アカウントグループの一覧", () => {
     const { host, writes } = await open({ secrets: [registered({ account_group: OWN.account_group })], groups: () => list([OWN]) });
     expect(host.querySelector(NOTICE)).toBeNull();
     expect(fieldOf(host, "アカウントグループ")).toBeNull();
+    expect(host.textContent).not.toContain("グループ");
     typeInto(fieldOf(host, "アクセストークン"), VALUE);
     click(registerButton(host));
     await settle();

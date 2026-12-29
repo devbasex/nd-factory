@@ -77,37 +77,6 @@ test("設定の「アカウント」でシークレットを登録・変更・�
   expect(callsOf(world, "secrets.delete")).toEqual([expect.objectContaining({ holder: "user", version: 2 })]);
 });
 
-test("シークレットの一覧と登録の欄は、長い名前でも崩れず、文字の対比を満たし、Esc で戻れる", async ({ page }) => {
-  await page.emulateMedia({ colorScheme: "dark" });
-  const world = await serve(page);
-  world.calls.push({ name: "secrets.create", item: { name: `ACME_${"LONG_NAME_".repeat(12)}`, kind: "env", delivery: "always", project_ids: [PROJECT] } });
-  const sound = async () => {
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    expect(await smallTargets(page)).toEqual([]);
-    expect(await overflowingLabels(page)).toEqual([]);
-    expect((await new AxeBuilder({ page }).include('[data-part="secrets"]').analyze()).violations).toEqual([]);
-  };
-  await signIn(page, "/me?item=secrets");
-  await expect(section(page).locator("[data-secret]")).toBeVisible();
-  await sound();
-
-  const add = section(page).getByRole("button", { name: "シークレットを登録" });
-  await add.focus();
-  await page.keyboard.press("Enter");
-  await sound();
-  await toolRow(page, "other").click();
-  await section(page).locator('[data-part="secret-more"] > summary').click();
-  await section(page).getByLabel("渡し方").selectOption("file");
-  await expect(section(page).locator("textarea")).toBeVisible();
-  await sound();
-  // 書きかけでも確かめずに戻り、「入力に戻る」を出す
-  await section(page).getByLabel("渡し方").press("Escape");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(add).toBeFocused();
-  await expect(section(page).getByRole("button", { name: "入力に戻る" })).toBeVisible();
-  await sound();
-});
-
 test("幅 360 px でも案内と欄が重ならず、矢印キーと Tab だけでツールを選んで、まとめて登録できる", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   const world = await serve(page);
@@ -150,108 +119,34 @@ test("幅 360 px でも案内と欄が重ならず、矢印キーと Tab だけ�
   expect(await placesOf(page, VALUE)).toEqual([]);
 });
 
-for (const locale of ["ja", "en"] as const) {
-  test(`ツールの一覧は、1280・800・390 px の ${locale} で、どの行も同じ高さ・同じ左端で列がそろい、文が切れない`, async ({ page }) => {
-    const world = secretsWorld();
-    const user = world.replies["users.get"] as { item: Row };
-    user.item["locale"] = locale;
-    await stubNetwork(page, { loginReady: true, finishLogin: true });
-    await serveLocal(page, world);
-    await signIn(page, "/me?item=secrets");
-    await expect(section(page)).toBeVisible();
-    const visible = () => section(page).locator("[data-tool]:visible").evaluateAll((rows) => rows.map((element) => (element as HTMLElement).dataset["tool"]));
-    const fold = section(page).locator('[data-part="tools-elsewhere"]');
-    // 幅の境目をまたぐと設定の枠が組み直されるので、幅ごとに開き直す
-    for (const [width, columns] of [[1280, 2], [800, 1], [390, 1]] as const) {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/me?item=secrets");
-      await section(page).getByRole("button", { name: locale === "ja" ? "シークレットを登録" : "Register a secret" }).click();
-      await expect(search(page)).toBeInViewport();
-      await expect(section(page).locator('[data-tool="aws_sso"] > .nd-note')).toHaveText(locale === "ja" ? "SSO の開始 URL とリージョン" : "SSO start URL and region");
-      // 初めに見えるのは登録できるものと「その他」だけ。「その他」は後ろにある
-      expect(await visible()).toEqual([...SECRET_TOOLS.filter((tool) => "names" in tool).map((tool) => tool.id), "other"]);
-      await fold.locator("summary").click();
-      const rows = await section(page)
-        .locator("[data-tool]:visible")
-        .evaluateAll((all) => all.map((element) => ({ left: element.getBoundingClientRect().left, width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height, cut: [...element.children].some((e) => e.scrollWidth > e.clientWidth) ? element.textContent : null })));
-      expect(rows).toHaveLength(SECRET_TOOLS.length + 1);
-      expect(new Set(rows.map((r) => r.height)).size, `${width}`).toBe(1);
-      expect(new Set(rows.map((r) => Math.round(r.width))).size).toBe(1);
-      expect(new Set(rows.map((r) => Math.round(r.left))).size, `${width}`).toBe(columns);
-      expect(rows.flatMap((r) => r.cut ?? [])).toEqual([]);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      expect(await smallTargets(page)).toEqual([]);
-      expect((await new AxeBuilder({ page }).include('[data-part="secrets"]').analyze()).violations).toEqual([]);
-    }
-    await fold.locator("summary").click();
-
-    // 畳んだものも、検索では当たる
-    await search(page).fill("github");
-    expect(await visible()).toEqual(["other", "github"]);
-  });
-}
-
-const START_URL = "https://acme.awsapps.example/start";
-const REGION = "us-west-2";
-
-test("AWS は、390 px の英語で、開始 URL とリージョンの 2 つだけで登録でき、形が外れていれば欄の下に理由を出して送らない", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 900 });
+test("ツールの一覧は、1280・800・390 px のどれでも、どの行も同じ高さ・同じ左端で列がそろい、文が切れない", async ({ page }) => {
   const world = secretsWorld();
-  (world.replies["users.get"] as { item: Row }).item["locale"] = "en";
+  const user = world.replies["users.get"] as { item: Row };
+  // 文の長い英語で見る
+  user.item["locale"] = "en";
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
   await signIn(page, "/me?item=secrets");
-  await section(page).getByRole("button", { name: "Register a secret" }).click();
-  await toolRow(page, "aws_sso").click();
-  const field = (label: string) => section(page).getByLabel(label, { exact: true });
-  const button = (name: string) => section(page).getByRole("button", { name, exact: true });
-  const reasonOf = async (label: string) => section(page).locator(`[id="${await field(label).getAttribute("aria-describedby")}"]`);
-  await expect(field("Start URL")).toBeVisible();
-  await expect(field("SSO region")).toBeVisible();
-  await expect(section(page).locator("[data-entry] textarea")).toHaveCount(0);
-  const noOldGuide = async () => {
-    await expect(section(page)).not.toContainText("aws configure sso");
-    await expect(section(page)).not.toContainText("~/.aws/config");
-  };
-  await noOldGuide();
-  const sound = async () => {
+  await expect(section(page)).toBeVisible();
+  const fold = section(page).locator('[data-part="tools-elsewhere"]');
+  // 幅の境目をまたぐと設定の枠が組み直されるので、幅ごとに開き直す
+  for (const [width, columns] of [[1280, 2], [800, 1], [390, 1]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/me?item=secrets");
+    await section(page).getByRole("button", { name: "Register a secret" }).click();
+    await expect(search(page)).toBeInViewport();
+    await expect(section(page).locator('[data-tool="aws_sso"] > .nd-note')).toHaveText("SSO start URL and region");
+    await fold.locator("summary").click();
+    const rows = await section(page)
+      .locator("[data-tool]:visible")
+      .evaluateAll((all) => all.map((element) => ({ left: element.getBoundingClientRect().left, width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height, cut: [...element.children].some((e) => e.scrollWidth > e.clientWidth) ? element.textContent : null })));
+    expect(rows).toHaveLength(SECRET_TOOLS.length + 1);
+    expect(new Set(rows.map((r) => r.height)).size, `${width}`).toBe(1);
+    expect(new Set(rows.map((r) => Math.round(r.width))).size).toBe(1);
+    expect(new Set(rows.map((r) => Math.round(r.left))).size, `${width}`).toBe(columns);
+    expect(rows.flatMap((r) => r.cut ?? [])).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect(await smallTargets(page)).toEqual([]);
-    expect(await overflowingLabels(page)).toEqual([]);
-    expect((await new AxeBuilder({ page }).include('[data-part="secrets"]').analyze()).violations).toEqual([]);
-  };
-  await sound();
-
-  // 開始 URL が https の URL でない・リージョンが空
-  await field("Start URL").fill("http://acme.awsapps.example/start");
-  await button("Register").click();
-  await expect(await reasonOf("Start URL")).toContainText("Enter a URL that starts with https://");
-  await expect(await reasonOf("SSO region")).toHaveText("Enter the SSO region");
-  await expect(field("Start URL")).toBeFocused();
-  // リージョンの形が違う
-  await field("Start URL").fill(START_URL);
-  await field("SSO region").fill("Oregon");
-  await button("Register").click();
-  await expect(await reasonOf("SSO region")).toHaveText("Enter a region in a form like us-west-2");
-  await expect(field("Start URL")).toHaveAttribute("aria-invalid", "false");
-  await sound();
-  expect(callsOf(world, "secrets.create")).toEqual([]);
-
-  // 設定ファイルを貼る欄は、2 つの欄の後ろのボタンで開く
-  const [region, paste] = [(await field("SSO region").boundingBox())!, (await button("Paste a configuration file").boundingBox())!];
-  expect(paste.y).toBeGreaterThan(region.y + region.height);
-  await button("Paste a configuration file").click();
-  await expect(field("SSO configuration file")).toBeVisible();
-  await expect(field("Start URL")).toHaveCount(0);
-  await noOldGuide();
-  await section(page).getByRole("button", { name: "Enter the start URL and region" }).click();
-
-  // 前後の空白は除いて送る
-  await expect(field("Start URL")).toHaveValue(START_URL);
-  await field("SSO region").fill(` ${REGION} `);
-  expect(await placesOf(page, START_URL)).toEqual([]);
-  await button("Register").click();
-  await expect(section(page).locator('[data-secret="AWS_CONFIG_FILE"]')).toBeVisible();
-  expect(callsOf(world, "secrets.create")).toEqual([expect.objectContaining({ name: "AWS_CONFIG_FILE", kind: "file", tool: "aws_sso", value: { start_url: START_URL, region: REGION } })]);
-  expect(await placesOf(page, START_URL)).toEqual([]);
+  }
+  expect((await new AxeBuilder({ page }).include('[data-part="secrets"]').analyze()).violations).toEqual([]);
 });

@@ -55,6 +55,19 @@ describe("今の値と次の巡回の時期", () => {
     expect(part(host, "patrol-times")).toContain("文書の巡回あと 1,200 行の変更");
   });
 
+  it("メンバーには今の値と巡回の時期だけを出し、変える欄を出さない", async () => {
+    const value = { mode: "chosen", kinds: [{ kind: "discover", frequency: [] }] };
+    const times = [{ kind: "discover", triggers: [{ trigger: "interval_seconds", every: 86_400, at: inMs(3_600_000), left: null }] }];
+    const { host } = open(() => patrols({ value, times }), { role: "member" });
+    await ready(host);
+    expect(part(host, "patrol-value")).toBe("課題発見");
+    expect([...row(host).querySelectorAll("button")].map((b) => b.textContent)).toEqual(["巡回の時期"]);
+    click(button(host, "巡回の時期"));
+    expect(part(host, "patrol-times")).toContain("課題発見");
+    expect(row(host).querySelector("input")).toBeNull();
+    expect(button(host, "Pull Request を作成")).toBeUndefined();
+  });
+
   it("NDF の側で値を変えると、開き直したときにその値が出る", async () => {
     let value: Row = NONE;
     const first = open(() => patrols({ value }));
@@ -182,6 +195,47 @@ describe("選ぶ", () => {
     expect(named("sub_patrols.update")).toEqual([]);
     kind(host, "docs");
     expect(part(host, "patrol-no-kind")).toBeNull();
+  });
+
+  it("5 つの種類と頻度を送り、Pull Request のマージの前に開き直しても、NDF が読んだ後に開き直しても、同じ種類と頻度を出す", async () => {
+    let now: Row = {};
+    const server = () => patrols(now);
+    const { host, named } = open(server);
+    await ready(host);
+    click(button(host, "巡回を変更"));
+    pick(host, "same_as_main");
+    expect(part(host, "patrol-kinds")).toBeNull();
+    pick(host, "chosen");
+    expect([...row(host).querySelectorAll('[data-part="patrol-kinds"] [role="group"], [data-part="patrol-kinds"] fieldset')].map((el) => el.textContent)).toEqual(["課題発見", "負債の測定とリファクタリング", "健全さの見張り", "棚卸し", "文書の巡回"]);
+    const written = { "discover.interval_seconds": "2", "debt.merged_pulls": "10", "debt.days": "7", "debt.audit_days": "30", "health.interval_seconds": "6", "stocktake.interval_seconds": "3", "docs.changed_lines": "" };
+    for (const name of ["discover", "debt", "health", "stocktake", "docs"]) kind(host, name);
+    for (const [key, text] of Object.entries(written)) type(host, key, text);
+    click(button(host, "Pull Request を作成"));
+    await until(() => expect(named("sub_patrols.update")).toHaveLength(1));
+    const value = named("sub_patrols.update")[0]!.item["value"] as Row;
+    const day = 86_400;
+    expect(value).toEqual({
+      mode: "chosen",
+      kinds: [
+        { kind: "discover", frequency: [{ trigger: "interval_seconds", every: 2 * day }] },
+        { kind: "debt", frequency: [{ trigger: "merged_pulls", every: 10 }, { trigger: "days", every: 7 }, { trigger: "audit_days", every: 30 }] },
+        { kind: "health", frequency: [{ trigger: "interval_seconds", every: 6 * 3_600 }] },
+        { kind: "stocktake", frequency: [{ trigger: "interval_seconds", every: 3 * day }] },
+        { kind: "docs", frequency: [] },
+      ],
+    });
+    for (const [saved, changing] of [[{ change: change(value) }, true], [{ value }, false]] as const) {
+      unmountAll();
+      now = saved;
+      const again = open(server).host;
+      await ready(again);
+      expect(part(again, "patrol-value")!.includes("棚卸し")).toBe(!changing);
+      expect(row(again).querySelector('[data-part="patrol-changing"] a')?.getAttribute("href")).toBe(changing ? `https://github.com/${MAIN}/pull/42` : undefined);
+      click(button(again, "巡回を変更"));
+      expect(row(again).querySelector<HTMLInputElement>('input[value="chosen"]')!.checked).toBe(true);
+      expect(row(again).querySelectorAll('input[type="checkbox"]:checked')).toHaveLength(5);
+      expect(Object.fromEntries([...row(again).querySelectorAll<HTMLInputElement>("[data-frequency]")].map((el) => [el.dataset["frequency"], el.value]))).toEqual(written);
+    }
   });
 
   it("範囲の外の頻度は、その欄に印を付けて送らない", async () => {

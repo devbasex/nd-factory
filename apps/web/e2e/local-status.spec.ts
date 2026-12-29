@@ -25,14 +25,16 @@ test("会話の状態は、入力欄のすぐ下の 1 行に収まり、詳し�
   const details = bar(page).getByRole("button", { name: "詳しく" });
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    // パネルの配置で描く幅との間を移ると、会話を作り直す。作り直す前と途中の位置を測らないよう、作り直した行が出てから測る
+    // パネルの配置で描く幅との間を移ると、会話を作り直し、その間は入力欄が文書から外れる。新しい配置に替わり、入力欄が戻ってから測る
     await expect(page.locator(".nd-panels")).toHaveCount(paneled({ width }) ? 1 : 0);
-    await expect(details).toBeVisible();
-    const [box, line, button] = [(await page.locator(".nd-composer-box").boundingBox())!, (await bar(page).boundingBox())!, (await details.boundingBox())!];
-    const gap = line.y - (box.y + box.height);
-    expect(gap, `幅 ${width}px`).toBeGreaterThanOrEqual(0);
-    expect(gap, `幅 ${width}px`).toBeLessThan(12);
-    if (width === 1280) expect(line.height).toBeLessThanOrEqual(button.height + 1);
+    await expect(async () => {
+      const [box, line, button] = [await page.locator(".nd-composer-box").boundingBox(), await bar(page).boundingBox(), await details.boundingBox()];
+      if (box === null || line === null || button === null) throw new Error(`幅 ${width}px: 入力欄か状態の行がまだ出ていない`);
+      const gap = line.y - (box.y + box.height);
+      expect(gap, `幅 ${width}px`).toBeGreaterThanOrEqual(0);
+      expect(gap, `幅 ${width}px`).toBeLessThan(12);
+      if (width === 1280) expect(line.height).toBeLessThanOrEqual(button.height + 1);
+    }).toPass({ timeout: 5_000 });
     await details.click();
     await expect(bar(page)).toContainText("7 日 12%");
     expect(await fits(page), `幅 ${width}px`).toBe(true);

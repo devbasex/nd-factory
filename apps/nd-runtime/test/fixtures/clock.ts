@@ -11,7 +11,7 @@ export type FakeClock = {
   registered: () => number;
   /** いちばん早く解ける待ちの時刻。待ちが無ければ null */
   nextAt: () => number | null;
-  /** `atMs` まで時計を進める（その間に時刻の来た待ちを解く） */
+  /** `atMs` まで時計を進める（今までに時刻の来た待ちを解く）。今より前には戻さない */
   advanceTo: (atMs: number) => void;
 };
 
@@ -46,7 +46,8 @@ export function createFakeClock(startMs: number): FakeClock {
     registered: () => registered,
     nextAt: () => (sleepers.length === 0 ? null : Math.min(...sleepers.map((s) => s.at))),
     advanceTo: (atMs) => {
-      if (atMs <= current) return;
+      // 今と同じ時刻でも、時刻の来ている待ち（0 ms の待ち）は解く。解かないと、`nextAt()` へ進め続けても終わらない
+      if (atMs < current) return;
       current = atMs;
       for (const sleeper of sleepers.filter((s) => s.at <= current)) {
         sleepers.splice(sleepers.indexOf(sleeper), 1);

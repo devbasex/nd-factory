@@ -3,7 +3,8 @@ import type { FrameState, RouteClient } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { keptDrafts } from "../src/screens/local/kept-draft.ts";
 import { SettingPlans, titleOf } from "../src/screens/local/setting-plans.tsx";
-import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
+import { choose } from "./support/project-settings-world.tsx";
+import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
 import { clientOf, io, settle } from "./support/screen-io.ts";
 import { installLocks } from "./support/signout-env.ts";
 
@@ -27,8 +28,8 @@ const INVITE_TITLE = "ops@example.com をチーム「acme」に招待（メン�
 const inviting = () => entry(INVITE, {}, { team: "acme" });
 const archiving = () => entry({ kind: "project_archive", project_id: WORK }, { name: "acme-web" }, { project: "acme-web" });
 
-type Options = { allowed?: string[]; refused?: { index: number; reason: string } };
-async function open(changes: Row[], { allowed = [], refused }: Options = {}) {
+type Options = { allowed?: string[]; refused?: { index: number; reason: string }; frame?: FrameState };
+async function open(changes: Row[], { allowed = [], refused, frame = FRAME }: Options = {}) {
   let rows = changes;
   const { client, calls } = clientOf({
     "setting_plans.list": () => list([{ plan_id: PLAN, machine_id: MACHINE, session_id: SESSION, direct: false, changes: rows, created_at: "2026-01-02T23:59:00.000Z", expires_at: "2099-01-01T00:00:00.000Z" }]),
@@ -39,7 +40,7 @@ async function open(changes: Row[], { allowed = [], refused }: Options = {}) {
       return { ok: true, item: { plan_id: PLAN, index: item["index"] } };
     },
   });
-  const { host } = render(<SettingPlans client={client as unknown as RouteClient<"R17">} io={io} frame={FRAME} machineId={MACHINE} sessionId={SESSION} ready kept={keptDrafts(sessionStorage, "usr_example-a", "talk")} onShown={() => {}} />);
+  const { host } = render(<SettingPlans client={client as unknown as RouteClient<"R17">} io={io} frame={frame} machineId={MACHINE} sessionId={SESSION} ready kept={keptDrafts(sessionStorage, "usr_example-a", "talk")} onShown={() => {}} />);
   await settle();
   return { host, applied: () => calls.filter(({ name }) => name === "setting_plans.apply").map(({ item }) => item) };
 }
@@ -109,6 +110,22 @@ describe("カードに出す変更", () => {
     await confirm(host, 7);
     expect(applied().map((item) => item["index"])).toEqual([0, 1, 2, 3, 4, 5, 6]);
   });
+});
+
+it("オーナーのチームが 2 つ以上あれば、プロジェクトを割り当てるチームを選ぶまで確定できない。選んだチームと直した名前は、開き直しても残る", async () => {
+  const project = { kind: "project_create", name: "acme-shop", primary_repository: "acme/acme-shop" };
+  const teams = [{ team_id: TEAM, name: "acme", my_role: "owner" }, { team_id: LAB, name: "acme-lab", my_role: "owner" }];
+  const options = { allowed: ["acme/acme-shop"], frame: { ...FRAME, teams } as FrameState };
+  const { host, applied } = await open([entry(project)], options);
+  expect(buttonNamed(host, "確定する（0 件）")!.disabled).toBe(true);
+  choose(host.querySelector("select"), LAB);
+  typeInto(host.querySelector('input[type="text"], input:not([type])'), "acme-store");
+  expect(applied()).toEqual([]);
+  unmountAll();
+  const again = await open([entry(project)], options);
+  expect([again.host.querySelector("select")!.value, again.host.querySelector<HTMLInputElement>('input[type="text"], input:not([type])')!.value]).toEqual([LAB, "acme-store"]);
+  await confirm(again.host, 1);
+  expect(again.applied().map((item) => item["change"])).toEqual([{ ...project, name: "acme-store", team_id: LAB }]);
 });
 
 it("権限の無い変更は、理由を出してそこで止まり、残りを送らない", async () => {

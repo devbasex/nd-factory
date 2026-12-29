@@ -21,6 +21,8 @@ const connected: Principal = { ...human, developer: { kind: "connected" } };
 const developerTab = (connection: string): Principal => ({ ...human, developer: { kind: "agent", connectionId: `bcn_${connection}`, sessionId: `ses_${uuid(4)}` } });
 const tab = (session: number): Principal => ({ kind: "mission", userId: USER, sessionId: `ses_${uuid(session)}`, isTab: true });
 
+const machine = (n: number): Principal => ({ kind: "machine", userId: USER, machineId: `mch_${uuid(n)}` });
+
 const OK = { outcome: "ok", status: 200, reasons: [] } as const;
 const refused = (status: number, reason: string) => ({ outcome: "rejected", status, reasons: [reason] }) as const;
 
@@ -98,6 +100,8 @@ describe("件数にまとめる要求", () => {
       [tab(4), { result: refused(404, "not_found") }],
       [tab(4), { result: refused(403, "role_required") }],
       [tab(4), { operation: "projects.list" }],
+      [machine(9), { result: refused(429, "request_limit") }],
+      [machine(10), { result: refused(429, "request_limit") }],
     ];
     for (let i = 0; i < 3; i += 1) for (const kind of kinds) await send(...kind);
     expect(counts()).toEqual(kinds.map(() => 1));
