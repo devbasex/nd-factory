@@ -46,7 +46,7 @@
         "machines": "Your registered PCs and their conversation records",
         "others": "Notification targets, allowed domains, and secrets"
       },
-      "deleteKept": "Your teams' projects and the audit log remain. The audit log can no longer be traced to your name or email address.",
+      "deleteKept": "Your teams' projects remain. The audit log is not deleted right away. It is deleted after its retention period ends. The audit log can no longer be traced to your name or email address.",
       "deleteOwned": "You cannot delete your account while you are the only owner of a team. For {{names}}, make someone else an owner or delete the team first.",
       "deleteAction": "Delete account",
       "deleteTitle": "Delete your account",

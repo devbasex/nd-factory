@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actorOfCreatedUser, AUDIT_RETENTION_DAYS, AuditUnavailableError, appendAudit, auditItem, type AuditEntry } from "../src/audit.ts";
+import { actorOfCreatedUser, AuditUnavailableError, appendAudit, auditItem, type AuditEntry } from "../src/audit.ts";
 import type { Principal } from "../src/auth/authenticate.ts";
 import { createClock } from "../src/clock.ts";
 import { putIfAbsent, WriteUnavailableError, writeAtomically } from "../src/conditional-write.ts";
@@ -59,8 +59,14 @@ describe("auditItem", () => {
       project_id: PROJECT,
       item_index: 0,
       result: { outcome: "ok", status: 200, reasons: [] },
-      expire_at: Math.floor(Date.parse(AT) / 1000) + AUDIT_RETENTION_DAYS * 86_400,
+      expire_at: Math.floor(Date.parse(AT) / 1000) + 90 * 86_400,
     });
+  });
+
+  it("要素の行も要約の行も、書いてから 90 日を期限にする", () => {
+    const expireAt = Math.floor(Date.parse(AT) / 1000) + 90 * 86_400;
+    expect(auditItem(entry(), projectsRename, clock).item).toMatchObject({ expire_at: expireAt });
+    expect(auditItem(entry({ itemIndex: null }), projectsRename, clock).item).toMatchObject({ expire_at: expireAt });
   });
 
   it("要約の行は要素の番号を持たず、並びの鍵が要素の行と重ならない", () => {
