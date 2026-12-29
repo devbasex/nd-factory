@@ -106,7 +106,7 @@ describe("createSession", () => {
 });
 
 describe("readSelf", () => {
-  it("users.get を読み、利用者の ID と使い始めた日時・表示名・言語・時刻帯・配色テーマ・対話の言語・進め方を返す", async () => {
+  it("users.get を読み、利用者の ID と使い始めた日時・表示名・言語・時刻帯・配色テーマ・対話の言語・進め方・GitHub でサインインできるかを返す", async () => {
     const fetchFn = respond(200, [{ ok: true, item: SELF }]);
     await expect(readSelf(API, "tok", fetchFn)).resolves.toEqual({
       kind: "ok",
@@ -119,6 +119,8 @@ describe("readSelf", () => {
         color_theme: "standard",
         conversation_language: "ja",
         guide_mode: "standard",
+        // 見本は Google と GitHub の両方でサインインできる
+        github_signin: true,
       },
     });
     expect(

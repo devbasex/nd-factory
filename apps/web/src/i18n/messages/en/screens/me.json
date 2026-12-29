@@ -328,6 +328,21 @@
           "linux": "Run it in a terminal on the machine to register (an SSH session works too).",
           "wsl": "Run it in the WSL Ubuntu terminal, not in PowerShell."
         },
+        "terminalSteps": {
+          "copy": "Press \"Copy\" on the command below",
+          "macos": {
+            "open": "Press Command + Space, type \"Terminal\", and press Enter",
+            "paste": "Click the terminal window, paste with Command + V, and press Enter"
+          },
+          "linux": {
+            "open": "Open \"Terminal\" from your list of apps",
+            "paste": "Click the terminal window, paste with Ctrl + Shift + V, and press Enter"
+          },
+          "wsl": {
+            "open": "Type \"Ubuntu\" in the Start menu and open it",
+            "paste": "Right-click the Ubuntu window to paste, and press Enter"
+          }
+        },
         "monitoring": "If a tool that inspects network traffic, such as Netskope, is running on the machine, turn it off from registration until your first session starts. While it is on, files needed to prepare sessions may fail to download.",
         "command": "This single command downloads and verifies the nd runtime, creates the device key, registers the machine, and installs the background service",
         "expires": "This command can be used once within 10 minutes.",

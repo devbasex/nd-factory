@@ -45,6 +45,7 @@ describe("buildFeatureFlags（#2852）", () => {
     ["On なのに Off の理由が残っている", "sample", { ...FLAG, offReason: "まだ通して使えない" }, "offReason"],
     ["リリースのトグルに片付けの期限が無い", "sample", { ...FLAG, removeBy: null }, "removeBy"],
     ["説明が無い", "sample", { ...FLAG, description: undefined }, "description"],
+    ["先に要るトグルの定義が無い", "sample", { ...FLAG, requires: "missing" }, "missing"],
     ["ファイルの名前が形に合わない", "Sample", FLAG, "Sample.json"],
   ])("%s なら、黙って落とさず生成を止める", async (_, name, flag, message) => {
     await expect(buildFeatureFlags("write", await place({ [name]: flag }))).rejects.toThrow(message);

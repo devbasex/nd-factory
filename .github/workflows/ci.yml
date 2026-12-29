@@ -94,12 +94,14 @@ jobs:
           DIFF_BASE: ${{ github.event.pull_request.base.sha }}
           DIFF_HEAD: ${{ github.event.pull_request.head.sha }}
         run: node tools/checks/src/data-form-check.ts "$DIFF_BASE" "$DIFF_HEAD"
+      # ndf は最初の起動で uv と依存の仮想環境を取りに行く。テストの beforeAll（上限 10 秒）の中で取りに行くと回線の遅さで落ちるので、ここで 1 回起動して済ませる
       - name: NDF を固定の点で置く
         run: |
           dir="$RUNNER_TEMP/ndf"
           git init -q "$dir"
           git -C "$dir" fetch -q --depth 1 https://github.com/devbasex/ai-plugins "$(jq -r .ndf_ref ndf-pin.json)"
           git -C "$dir" checkout -q FETCH_HEAD
+          "$dir/plugins/ndf/bin/ndf" --version
           echo "$dir/plugins/ndf/bin" >> "$GITHUB_PATH"
       - name: 文書の断片と用語集とヘルプの目次と定期の回の知らせの結合のテスト
         run: npm run test:integration -- assembled-docs help-catalog ci-schedule

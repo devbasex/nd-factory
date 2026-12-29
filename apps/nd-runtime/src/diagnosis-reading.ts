@@ -113,6 +113,28 @@ export async function readShownLines(dir: string, range: LogRange, viewer: Viewe
   return pageOf(newestOf(found));
 }
 
+export const lastTrouble = z.object({ at: z.string(), step: z.string(), problem: z.string(), text: z.string(), relaunched: z.boolean() });
+export type LastTrouble = z.infer<typeof lastTrouble>;
+const TROUBLE = "session_start_trouble";
+const ALL_LINES: LogRange = { since: "", until: "\uffff", kinds: [] };
+
+/** セッション sessionId の、始められなかったか起こし直した最後の行。残っていなければ null */
+export async function readLastTrouble(dir: string, sessionId: string, hidden: readonly string[]): Promise<LastTrouble | null> {
+  for (const { path } of (await logFiles(dir)).toReversed()) {
+    // 一覧を読んだ後に、古いファイルが片付くことがある
+    const file = await orMissing(open(path), null);
+    if (file === null) continue;
+    let last: LastTrouble | null = null;
+    for await (const text of file.readLines()) {
+      if (!text.includes(TROUBLE) || !text.includes(sessionId)) continue;
+      const line = shownOf(text, ALL_LINES, { containerId: sessionId, hidden });
+      if (line?.name === TROUBLE) last = lastTrouble.safeParse({ ...line.fields, at: line.at }).data ?? last;
+    }
+    if (last !== null) return last;
+  }
+  return null;
+}
+
 export const diagnosedStatus = z.object({
   version: z.string().nullable(),
   started_at: z.string().nullable(),

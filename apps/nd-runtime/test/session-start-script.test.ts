@@ -115,6 +115,21 @@ describe("始まらない会話の起こし直し（#2802）", { timeout: RUN_TI
     expect([again.code, again.log]).toEqual([0, ["stop", "begin"]]);
   });
 
+  it("会話を待っている印は、会話が始まるまで残り、始まると消える。中身は、新しい会話か再開かを表す", async () => {
+    const awaiting = "work/.nd/awaiting-conversation";
+    await start("stuck", "stuck");
+    expect(await text(awaiting)).toBe("session-id\n");
+    // 印を知らない前の版の hook が受けた会話でも残さない（偽物の ndf はセッションファイルだけを書く）
+    await start("begin");
+    expect(await text(awaiting)).toBe("");
+    await rm(sessionFile(TALK), { force: true });
+    await writeFile(at("relay.json"), '{"items":[]}');
+    await mkdir(at("home/.claude/projects/web"), { recursive: true });
+    await writeFile(at(`home/.claude/projects/web/${TALK}.jsonl`), "{}\n");
+    await start("stuck", "stuck");
+    expect(await text(awaiting)).toBe("resume\n");
+  });
+
   it("バトラーの会話だけが動いていても、会話が始まったと数えない", async () => {
     await start("stuck", "stuck");
     await writeFile(sessionFile("0190a0b0-0000-7000-8000-0000000000b1"), JSON.stringify({ role: "butler" }));

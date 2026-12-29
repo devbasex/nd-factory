@@ -78,6 +78,8 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
     placeMissionToken: tokens.placeMissionToken,
     placeConnectorProof: tokens.placeConnectorProof,
     maskOf: secrets.maskOf,
+    screenMask: secrets.screenMask,
+    startOf: instructions.startOf,
     values: {
       takeSecrets: secrets.takeSecrets,
       takeGivenSecrets: secrets.takeGivenSecrets,

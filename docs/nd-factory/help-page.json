@@ -616,6 +616,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/feature-toggles.md",
+      "id": "feature-toggles",
+      "audience": "operator",
+      "en": {
+        "title": "Feature toggles",
+        "summary": "Turn features on or off for everyone, in the right order"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/feature-usage.md",
       "id": "feature-usage",
       "audience": "operator",
@@ -722,6 +731,10 @@
     {
       "path": "docs/operations/retire-accounts-table.md",
       "reason": "1 回だけの移行の手順"
+    },
+    {
+      "path": "docs/nd-factory/manual/beginner-setup.md",
+      "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
     },
     {
       "path": "docs/nd-factory/manual/guide-mode.md",

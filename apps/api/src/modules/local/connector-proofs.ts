@@ -66,7 +66,7 @@ export async function readConnectorCaller(db: Db, flags: Pick<FeatureFlags, "isO
 }
 
 // 使えない理由。中継が、何をどこで直すかの文にして AI へ返す
-type ConnectorRefusal = "disabled" | "stopped_by_team" | "not_connected";
+type ConnectorRefusal = "disabled" | "stopped_by_team" | "turned_off" | "not_connected";
 // access は、本人が選んだ範囲とチームの上限の狭い方。write は読むことも含む
 export type UsableConnector =
   | { readonly ok: true; readonly connection: ConnectorConnectionRow; readonly access: ConnectorConnectionRow["access"] } | { readonly ok: false; readonly refusal: ConnectorRefusal }
@@ -90,9 +90,11 @@ export async function readUsableConnector(db: Db, flags: Pick<FeatureFlags, "val
   ]);
   if (limit?.row.limit === "stopped") return { ok: false, refusal: "stopped_by_team" };
   const { own, shared } = usable(connections.map(({ row }) => row).filter((row) => row.connector === connector));
-  // 同じグループの接続が使えなくても、「どのグループでも使う」接続へは落とさない。別のアカウントで黙って続けると、取り違えになる
+  // 同じグループの接続が使えなくても（本人が無効にしたときも）、「どのグループでも使う」接続へは落とさない。別のアカウントで黙って続けると、取り違えになる
   const chosen = own.length > 0 ? own : shared;
-  const connection = chosen.find((row) => row.state === "connected") ?? chosen[0];
+  const enabled = chosen.filter((row) => row.enabled !== false);
+  if (chosen.length > 0 && enabled.length === 0) return { ok: false, refusal: "turned_off" };
+  const connection = enabled.find((row) => row.state === "connected") ?? enabled[0];
   if (connection === undefined || !(await hasApp(db, connection))) return { ok: false, refusal: "not_connected" };
   if (connection.state === "reauth_required") return { ok: false, refusal: "reauth_required", connection };
   return { ok: true, connection, access: limit?.row.limit === "read_only" ? "read" : connection.access };

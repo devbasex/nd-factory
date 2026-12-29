@@ -14,7 +14,7 @@ import { orMissing, writeFileAtomic } from "./state.ts";
 // message は作業中にも置く。ツールの実行の切れ目の hook が先に受け取り、切れ目が来なければ、作業の終わりに待つ hook が受け取る。
 // hook は、渡す直前に message の名前を handed に変える。名前の変更は 1 回だけ通るので、message も handed も無い文は、渡っていないと言い切れる。
 // handed は hook が受け取った印で、Claude が受け取ったとは限らない。log に残した位置から後の会話ログに文が載ったら、渡したとする（message-landing.ts）。
-// standby は作業の途中で控えている hook の印、ended は最後に作業が終わった時刻と、Esc で止めたか
+// standby は作業の途中で控えている hook の印、ended は最後に作業が終わった時刻と、途中で終わったか（Esc で止めたか、誤りで切れた）
 
 const MESSAGES_DIR = "messages";
 const FILE_NAME = /^(.+)\.(idle|busy|message|handed)$/;
@@ -146,14 +146,14 @@ export async function startWork(relayDir: string, sessionId: string, startedMs: 
   await rm(fileOf(relayDir, sessionId, "idle"), { force: true });
 }
 
-/** 作業が終わったことを残す。控えている hook は、Esc で止めたときだけ文を待ち始め、ほかは終わる */
+/** 作業が終わったことを残す。控えている hook は、途中で終わった（Esc で止めたか、応答が誤りで切れた）ときだけ文を待ち始め、ほかは終わる */
 export async function endWork(relayDir: string, sessionId: string, endedMs: number, interrupted: boolean): Promise<void> {
   await mkdir(messagesDir(relayDir), { recursive: true, mode: 0o700 });
   await writeFileAtomic(fileOf(relayDir, sessionId, "ended"), JSON.stringify({ at: endedMs, interrupted }), 0o600);
 }
 
 /**
- * 作業の始まりから控え、Esc で止められたら、その時刻を返す。`startedMs` は、この hook が始まった時刻。
+ * 作業の始まりから控え、Esc で止められるか、応答が誤りで切れたら、その時刻を返す。`startedMs` は、この hook が始まった時刻。
  * 作業がふつうに終わったか、次の hook が控え始めたか、止められたか、Claude Code が終わったときは null。控える hook も、会話ごとに最後の 1 つだけが残る
  */
 export async function waitForInterrupt(relayDir: string, sessionId: string, startedMs: number, signal: AbortSignal | undefined, listening: () => Promise<boolean>): Promise<number | null> {
@@ -171,7 +171,7 @@ export async function waitForInterrupt(relayDir: string, sessionId: string, star
 }
 
 /**
- * 会話が止まっている間、フロントの文を待つ。来たら、渡した印を残してから文を返す。`startedMs` は、この hook が始まった時刻か、控えていた hook では Esc で止めた時刻。
+ * 会話が止まっている間、フロントの文を待つ。来たら、渡した印を残してから文を返す。`startedMs` は、この hook が始まった時刻か、控えていた hook では作業が途中で終わった時刻。
  * 端末で作業が始まったか、次の hook が待ち始めたか、止められたか、渡す相手の Claude Code が終わった（`listening`）ときは null。
  * 待つ hook は、会話ごとに最後の 1 つだけが残る
  */

@@ -1,5 +1,5 @@
 import { GUIDE_MODES, type GuideMode } from "@nd-factory/contracts/values";
-import { useContext, useEffect, useMemo } from "react";
+import { type ReactNode, useContext, useEffect, useMemo } from "react";
 import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { RouteClient, ScreenIo } from "../app/operations.ts";
 import { GuideModeContext } from "../app/settings-context.ts";
@@ -23,18 +23,23 @@ type Settings = {
   conversation_language: string;
   time_zone: string;
   guide_mode?: GuideMode;
+  // 選んだことがあるか。前の版の API は返さないので、無ければ選んだものとして扱う
+  guide_mode_chosen?: boolean;
   version: number;
 };
 
 const modeOf = (settings: Settings): GuideMode => settings.guide_mode ?? "standard";
 
-type Props = { client: RouteClient<"R14">; io: ScreenIo; returnTo: string; read: ScreenReadView<unknown>; row: Settings };
+/** 進め方をまだ選んでいないか */
+export const isGuideUnchosen = (settings: Pick<Settings, "guide_mode_chosen">): boolean => settings.guide_mode_chosen === false;
+
+type Props = { client: RouteClient<"R14">; io: ScreenIo; returnTo: string; read: ScreenReadView<unknown>; row: Settings; /** 選んだ後に、欄の下へ出すもの。saving は保存の結果を待つ間 */ after?: (saving: boolean) => ReactNode };
 
 export function GuideModeChoice(props: Props) {
   return useContext(FeatureFlagsContext).get("guide.beginner_mode") === true ? <Choice {...props} /> : null;
 }
 
-function Choice({ client, io, returnTo, read, row }: Props) {
+function Choice({ client, io, returnTo, read, row, after }: Props) {
   const { t } = useI18n();
   const online = io.online();
   const direct = useMemo((): ScreenIo => ({ ...io, device: null }), [io]);
@@ -47,7 +52,10 @@ function Choice({ client, io, returnTo, read, row }: Props) {
     confirmed: (item, after) => ({ ...after, version: item["version"] as number }),
     rejectedKey: (_status, reason) => (reason === "feature_disabled" ? "screens.me.guide.disabled" : reasonKey(reason)),
   });
-  const shown = modeOf(save.shown(TARGET) ?? row);
+  const settings = save.shown(TARGET) ?? row;
+  const shown = modeOf(settings);
+  // まだ選んでいない人（セットアップ）には、どちらも先に選んでおかない
+  const unchosen = isGuideUnchosen(settings);
   // 選んだらフロントの文をすぐ替える。断られるか「元に戻す」を押せば、出す値と一緒に戻る
   const { show } = useContext(GuideModeContext);
   useEffect(() => show(shown), [show, shown]);
@@ -58,14 +66,15 @@ function Choice({ client, io, returnTo, read, row }: Props) {
       target: TARGET,
       part: PART,
       origin,
-      next: (now) => ({ ...now, guide_mode: mode }),
+      next: (now) => ({ ...now, guide_mode: mode, guide_mode_chosen: true }),
       call: (after, base) => {
         const { display_name, locale, conversation_language, time_zone } = base;
         return { op: "users.update", values: { display_name, locale, conversation_language, time_zone, guide_mode: modeOf(after) }, ids: {}, check: { version: base.version } };
       },
-      landed: (now, after) => modeOf(now) === modeOf(after),
+      landed: (now, after) => modeOf(now) === modeOf(after) && isGuideUnchosen(now) === isGuideUnchosen(after),
       done: { key: "screens.me.guide.saved", params: { mode: nameOf(mode) } },
-      undo: { done: { key: "screens.me.guide.restored", params: { mode: nameOf(shown) } } },
+      // 初めて選んだときは、戻す先の進め方が無い
+      ...(unchosen ? {} : { undo: { done: { key: "screens.me.guide.restored", params: { mode: nameOf(shown) } } } }),
     });
 
   return (
@@ -74,7 +83,7 @@ function Choice({ client, io, returnTo, read, row }: Props) {
         <legend>{t("fields.users_update.guide_mode.label")}</legend>
         {GUIDE_MODES.map((mode) => (
           <label key={mode}>
-            <input type="radio" name="guide-mode" value={mode} checked={shown === mode} disabled={!online} onChange={(event) => choose(mode, event.currentTarget)} />
+            <input type="radio" name="guide-mode" value={mode} checked={!unchosen && shown === mode} disabled={!online} onChange={(event) => choose(mode, event.currentTarget)} />
             <span>
               {nameOf(mode)} <span className="nd-note">{t(`screens.me.guide.notes.${mode}`)}</span>
             </span>
@@ -83,6 +92,7 @@ function Choice({ client, io, returnTo, read, row }: Props) {
       </fieldset>
       <p className="nd-note">{t("screens.me.guide.help")}</p>
       <SaveResult save={save} target={TARGET} part={PART} online={online} />
+      {unchosen ? null : after?.(save.saving(TARGET, PART))}
     </div>
   );
 }

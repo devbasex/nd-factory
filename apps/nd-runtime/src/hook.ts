@@ -15,7 +15,7 @@ import { pcSettingsPath } from "./ndf-settings.ts";
 import { closeSessionMessages, endWork, startWork, takeMessage, waitForInterrupt, waitForMessage } from "./messages.ts";
 import { closeQuestion, closeSessionQuestions, exists, waitForAnswer } from "./questions.ts";
 import { processStart, type SessionProcess } from "./processes.ts";
-import { continueChain, isRelayPrompt, relayRole, sessionRelayed } from "./relay-chain.ts";
+import { AWAITING_FILE, continueChain, isRelayPrompt, relayRole, sessionRelayed, underOrganizerRelay } from "./relay-chain.ts";
 import { mentionContext, readSessionNumbers, SESSION_NUMBERS_FILE, startContext } from "./session-numbers.ts";
 import { noteHandoffs } from "./session-handoffs.ts";
 import { inMissionSession, parseToldProject, projectNewsSince, readProjectPatrols, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
@@ -58,13 +58,15 @@ const hookInputSchema = z.union([
   z.object({ session_id: sessionId, hook_event_name: z.literal("PostToolBatch"), agent_id: z.string().optional() }),
   z.object({
     session_id: sessionId,
-    hook_event_name: z.enum(["UserPromptSubmit", "Stop", "Interrupt"]),
+    hook_event_name: z.enum(["UserPromptSubmit", "Stop", "Interrupt", "StopFailure"]),
     transcript_path: z.string().min(1).optional(),
     cwd: z.string().optional(),
     // 人の発言（UserPromptSubmit だけ）。S<番号> を探すのに使い、書き残さない
     prompt: z.string().optional().catch(undefined),
     // 応答を終えたときに残っている裏の作業。形が違っても、ほかの役目は止めない
     background_tasks: z.array(z.unknown()).optional().catch(undefined),
+    // サブエージェントの中で起きたときだけ付く
+    agent_id: z.string().optional(),
   }),
 ]);
 
@@ -83,7 +85,7 @@ type HookContext = { readonly place: HookPlace; readonly io: Io; readonly noRela
  * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、フロントの答えを渡すときと、応答の途中にフロントの文を渡すときと、中継が送る文の印を残すときと、短いセッション ID を会話の文脈として渡すときのほかは何も出さない。
  * `wait` なら裏でフロントの文を待ち、来たら標準エラーに出して 2 を返す（Claude Code が会話へ渡す）。`startedMs` は、このプロセスが始まった時刻
  */
-export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string; languageFile?: string; workDir?: string; ndf?: CommandRunner } = {}): Promise<number> {
+export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string; languageFile?: string; workDir?: string; awaitingFile?: string; ndf?: CommandRunner } = {}): Promise<number> {
   try {
     const chunks: Buffer[] = [];
     for await (const chunk of io.stdin) chunks.push(Buffer.from(chunk));
@@ -92,6 +94,8 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     // PC に残った、前の版が入れた hook から呼ばれた
     if (place === null) return 0;
     const input = hookInputSchema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+    // 会話が始まったら、端末の表示をほかのセッションへ渡さない（stopped-session.ts）。ほかの役目が失敗しても消えるよう、先に行う
+    if (input.hook_event_name === "SessionStart" && !("dev" in place) && underOrganizerRelay(io.env)) await rm(opts.awaitingFile ?? AWAITING_FILE, { force: true }).catch(() => undefined);
     // 人が話しかけられない会話は、セッションファイルも印も書かず、問いも文も受け渡さない
     if (!(await speaksToPerson(place, input.session_id, io.env))) return 0;
     const noRelay = (io.env[NO_RELAY_ENV] ?? "") !== "";
@@ -135,11 +139,13 @@ async function passContext(relay: string, input: BatchInput, io: Io, interactive
 
 /** 会話と作業の、始まりと終わりの出来事。終了コードを返す */
 async function onConversation(input: ConversationInput, at: HookContext, wait: boolean, signal: AbortSignal | undefined): Promise<number> {
-  if (input.hook_event_name === "Stop" || input.hook_event_name === "Interrupt") await endTurn(input, at);
+  // サブエージェントの応答が切れても、会話の応答は続いている
+  if (input.hook_event_name === "StopFailure" && input.agent_id !== undefined) return 0;
+  if (input.hook_event_name === "Stop" || input.hook_event_name === "Interrupt" || input.hook_event_name === "StopFailure") await endTurn(input, at);
   // 応答の終わりの hook は、待つ hook（hook-settings.ts の WAIT）だけなので、待つ前に写す
   if (input.hook_event_name === "Stop") await copyHandoffs(at);
   // 前の版の設定は `hook wait` で呼ぶ。この hook が受け取った文は会話に届かないので、待たない（hook-settings.ts の WAIT）
-  if (input.hook_event_name === "Interrupt") return 0;
+  if (input.hook_event_name === "Interrupt" || input.hook_event_name === "StopFailure") return 0;
   if (wait) return at.interactive ? await passMessage(input, at, signal) : 0;
   switch (input.hook_event_name) {
     case "SessionStart":
@@ -172,7 +178,7 @@ async function endTurn(input: TurnInput, { place, noRelay, interactive, startedM
   // 作業の印より先に書く。後に書くと、その間に読まれた回が、裏の作業の無い指示待ちになる
   if (!noRelay && input.background_tasks !== undefined) await noteBackground(place.dir, input.session_id, input.background_tasks, startedMs);
   await endWorking(place.dir, input.session_id, startedMs);
-  if (interactive) await endWork(place.dir, input.session_id, startedMs, input.hook_event_name === "Interrupt");
+  if (interactive) await endWork(place.dir, input.session_id, startedMs, input.hook_event_name !== "Stop");
 }
 
 /** フロントの文を待ち、来たら標準エラーに出して 2 を返す。裏の作業（ndf run など）が残っていても待つ。何時間も続くことがあり、その終わりの知らせと重なれば UserPromptSubmit の hook が文を引き取る */
@@ -180,7 +186,7 @@ async function passMessage(input: ConversationInput, { place, io, startedMs }: H
   const claude = await claudeProcess(io.env);
   // 中継が Claude Code を止めると、この hook だけが残ることがある。渡す相手のいない文を受け取らない
   const listening = async (): Promise<boolean> => claude === null || (await processStart(claude.pid).catch(() => claude.started)) === claude.started;
-  // 作業の始まりから控える hook は、Esc で止められたときだけ、止めた時刻から待つ。ふつうに終われば Stop の hook が待つ
+  // 作業の始まりから控える hook は、Esc で止められたか、誤りで切れたときだけ、その時刻から待つ。ふつうに終われば Stop の hook が待つ
   const idleMs = input.hook_event_name === "UserPromptSubmit" ? await waitForInterrupt(place.dir, input.session_id, startedMs, signal, listening) : startedMs;
   const text = idleMs === null ? null : await waitForMessage(place.dir, input.session_id, idleMs, signal, listening);
   if (text === null) return 0;

@@ -130,7 +130,7 @@ function Panel({ client, io }: { client: RouteClient<"R14">; io: ScreenIo }) {
 function panel(server: Server, { at = "/me?item=auth", online = true, states = { [HOME]: "online", [WORK]: "online" }, inSetup = false }: Options = {}) {
   return render(
     <SessionFeedContext value={feedOf(states)}>
-      <SetupContext value={{ progress: null, active: inSetup, reload: () => {}, installations: [], auths: new Map(), passHome: () => {} }}>
+      <SetupContext value={{ progress: null, active: inSetup, reload: () => {}, installations: [], auths: new Map(), passHome: () => {}, passAccount: () => {}, passRepository: () => {} }}>
         <Panel client={server.client as unknown as RouteClient<"R14">} io={ioOf(online)} />
       </SetupContext>
     </SessionFeedContext>,

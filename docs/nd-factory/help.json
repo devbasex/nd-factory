@@ -11,6 +11,7 @@
         "docs/operations/ci-checks.md",
         "docs/operations/editor-measurement.md",
         "docs/operations/retire-accounts-table.md",
+        "docs/nd-factory/manual/beginner-setup.md",
         "docs/nd-factory/manual/guide-mode.md",
         "docs/nd-factory/manual/local-environment.md",
         "docs/nd-factory/manual/problem-report.md",
@@ -746,6 +747,17 @@
       "covers": [
         "apps/api/src/modules/saas/**",
         "apps/web/src/screens/admin/**"
+      ]
+    },
+    {
+      "title": "「フィーチャートグル」で機能を On・Off するマニュアル",
+      "summary": "機能を全員に対して On・Off し、先に On にする機能の順番を確かめる",
+      "section": "設置と運用",
+      "path": "docs/nd-factory/manual/feature-toggles.md",
+      "covers": [
+        "apps/web/src/screens/admin/admin.tsx",
+        "apps/api/src/modules/saas/flag-values.ts",
+        "packages/contracts/src/feature-flags.ts"
       ]
     },
     {

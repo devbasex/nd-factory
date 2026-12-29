@@ -111,6 +111,7 @@ export const usersGetHandler =
           user_id: user.user_id,
           ...profileOf(user),
           guide_mode: await guideModeOf(deps, userId, user.guide_mode),
+          guide_mode_chosen: user.guide_mode !== undefined,
           created_at: user.created_at,
           logins: logins.map((l) => ({
             idp: l.idp,

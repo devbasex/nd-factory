@@ -1104,6 +1104,9 @@ claude)
   if [ -n "$talk" ] && [ -r "$secrets/connector/mcp.json" ]; then args=("--mcp-config=$secrets/connector/mcp.json" "${args[@]}"); fi
   # Bash の道具が起こす bash に、後から渡したシークレットも読ませる。利用者の処理が自分の BASH_ENV を渡したら、それを使う
   if [ -z "${BASH_ENV-}" ] && [ -r "$secrets_loader" ]; then export BASH_ENV=$secrets_loader; fi
+  # 応答の受信が 2 分途絶えたら、切れたとみなして送り直すか、誤りで応答を終えさせる（既定は 5 分）。一時停止の間に切れた通信に早く気づき、
+  # 待っている文を渡すため（session-pause.md の「切れた応答の後」）
+  if [ -n "$talk" ]; then export CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS=${CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS:-120000}; fi
   exec -a "$entry" "$claude_real" "${args[@]}"
   ;;
 
@@ -2163,6 +2166,8 @@ start)
   }
   # 会話の始まらない中継を止める。次に起こすときに置き場のセッションファイルを消すので、先に立ったバトラーも止め、下の start_butler で立て直す
   stop_relays() { for name in "$butler" "$wrapper"; do ndf relay stop "$name" > /dev/null || true; done; }
+  # 会話を待っている印（docs/nd-factory/stopped-session-reading.md の「会話が始まる前かの見分け方」）。中身は、新しい会話（session-id）か再開（resume）か
+  awaiting=$work/.nd/awaiting-conversation
   launch() {
     local last how first=() more=() prompt
     last=$(last_conversation)
@@ -2179,6 +2184,7 @@ start)
     trust "$dir"
     # 会話の量の上限の延長に答えられると NDF へ名乗る（docs/nd-factory/context-extension.md）。バトラーの中継には渡さない
     [ -z "${ND_CONTEXT_EXTENSION-}" ] || more+=(NDF_RELAY_EXTENSION=1)
+    printf '%s\n' "${how#--}" > "$awaiting"
     with_secrets env "${more[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode bypassPermissions --append-system-prompt "$guide_head" "$how" "$last" "${first[@]}" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
   }
   # 始まらなかった理由。端末の表示の中身は書かない。中継が終わると端末も消えて写しに何も残らないので、中継が残した理由
@@ -2213,6 +2219,8 @@ start)
       fi
     fi
   fi
+  # 印は hook が先に消す。印を知らない前の版の hook が受けた会話でも、始まった後の表示を渡さない
+  ! conversing || rm -f "$awaiting"
   rm -f "$standby_held" "$resume_handoff" "$resume_working"
   # テーマの相談では、バトラーもキューも使わない
   [ -z "$consulting" ] || exit 0
