@@ -19,6 +19,7 @@ import { createApiScope } from "../../src/entries/api-fn.ts";
 import { createAllowedDomainHandlers } from "../../src/modules/allowed-domains/index.ts";
 import { createLocalBrowserHandlers } from "../../src/modules/local-browsers/index.ts";
 import type { CatalogCopies } from "../../src/modules/plugins/catalog.ts";
+import { type ConnectionModuleDeps, createConnectionHandlers } from "../../src/modules/connectors/connections.ts";
 import { createPluginHandlers } from "../../src/modules/plugins/index.ts";
 import { createSaasHandlers } from "../../src/modules/saas/index.ts";
 import { createUnderstandingHandlers } from "../../src/modules/understandings/index.ts";
@@ -89,7 +90,7 @@ const fakeIssuesApp = (issues: FakeIssues, assignees: Readonly<Record<number, st
   },
 });
 
-export function world(options: { images?: ImageStore; copies?: CatalogCopies; plan?: string; issues?: FakeIssues; assignees?: Readonly<Record<number, string>>; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; carries?: CarryAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; cognito?: Partial<UserModuleDeps["cognito"]>; logSink?: (line: string) => void } = {}) {
+export function world(options: { images?: ImageStore; copies?: CatalogCopies; plan?: string; issues?: FakeIssues; assignees?: Readonly<Record<number, string>>; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; carries?: CarryAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; cognito?: Partial<UserModuleDeps["cognito"]>; connectors?: Omit<ConnectionModuleDeps, "flags" | "webOrigin" | "log" | "clock">; logSink?: (line: string) => void } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -156,6 +157,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; pl
     ...createAllowedDomainHandlers(),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks({ access: options.editors, db, nowMs: now.ms }, userId, localBrowserId)),
     ...createPluginHandlers({ flags, github, log, ...(options.copies === undefined ? {} : { copies: options.copies }) }),
+    ...(options.connectors === undefined ? {} : createConnectionHandlers({ ...options.connectors, flags, webOrigin: "https://app.example.com", log, clock })),
     ...createUnderstandingHandlers(flags),
     ...createAuditHandlers(),
     ...createSaasHandlers(flags, modules.visibleProjects),

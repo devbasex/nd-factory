@@ -1,5 +1,5 @@
 import { type Connector, isConnectorEndpoint } from "@nd-factory/contracts/connectors";
-import { callHttp, type OutboundResult } from "@nd-factory/core/outbound";
+import { callHttp, type HttpPolicyName, type OutboundResult } from "@nd-factory/core/outbound";
 import type { ConnectorRelayDeps } from "./ports.ts";
 
 // 中継が送る先を、宣言に書いた URL だけに縛る（docs/nd-factory/connectors.md の「コネクタの中継」）
@@ -15,13 +15,23 @@ export class UndeclaredEndpointError extends Error {
   override name = "UndeclaredEndpointError";
 }
 
-/** 相手の token の更新と取り消しの URL へ、フォームの形で送る */
-export const postForm = ({ log, clock, fetch }: Pick<ConnectorRelayDeps, "log" | "clock" | "fetch">, url: string, form: Record<string, string>, idempotent: boolean): Promise<OutboundResult> =>
+export type PeerDeps = Pick<ConnectorRelayDeps, "log" | "clock" | "fetch">;
+/** 相手への要求の期限。人が応答を待つ操作は http-connector-connect、ほかは http-connector-token */
+export type PeerPolicy = Extract<HttpPolicyName, "http-connector-token" | "http-connector-connect">;
+
+const post = ({ log, clock, fetch }: PeerDeps, url: string, contentType: string, body: string, idempotent: boolean, policy: PeerPolicy): Promise<OutboundResult> =>
   callHttp(
-    { method: "post", url, headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: new URLSearchParams(form).toString(), idempotent, peer: "connector" },
-    "http-connector-token",
+    { method: "post", url, headers: { "content-type": contentType, accept: "application/json" }, body, idempotent, peer: "connector" },
+    policy,
     { log, clock, ...(fetch === undefined ? {} : { fetch: async (request: Request) => fetch(request.url, { method: request.method, headers: request.headers, body: await request.text(), redirect: "manual", signal: request.signal }) }) },
   );
+
+/** 相手の token の受け取り・更新・取り消しの URL へ、フォームの形で送る */
+export const postForm = (deps: PeerDeps, url: string, form: Record<string, string>, idempotent: boolean, policy: PeerPolicy = "http-connector-token"): Promise<OutboundResult> =>
+  post(deps, url, "application/x-www-form-urlencoded", new URLSearchParams(form).toString(), idempotent, policy);
+
+/** アプリの自動の登録の URL へ、JSON の形で送る */
+export const postJson = (deps: PeerDeps, url: string, body: object, policy: PeerPolicy): Promise<OutboundResult> => post(deps, url, "application/json", JSON.stringify(body), false, policy);
 
 type Fetch = NonNullable<ConnectorRelayDeps["fetch"]>;
 
