@@ -94,7 +94,8 @@ export function useProjectRows(heading: RefObject<HTMLElement | null>, { edits, 
   // 開く項目が替わったら、行の下の欄と、前の項目の結果を消す
   useEffect(() => {
     setChoice(null);
-    setAsked(null);
+    // 頼んだ欄は、閉じるかほかの項目へ移るまで覚える。ページが保留になって一覧の部品を作り直しても、開き直せるようにするため
+    if (open !== "secrets") setAsked(null);
     clear();
   }, [open]);
   useEffect(() => {
@@ -125,6 +126,7 @@ export function useProjectRows(heading: RefObject<HTMLElement | null>, { edits, 
       setAsked({ secretId });
       show("secrets");
     },
+    secretAskEnded: () => setAsked(null),
     toggleChoice: (next: Choice) => setChoice(choice === next ? null : next),
     /** 行のすぐ下の欄で保存した */
     choiceSaved: (item: Choice) => {
