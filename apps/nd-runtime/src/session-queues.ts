@@ -946,19 +946,8 @@ async function readStopMarks(exec: Exec): Promise<StopMarks | null> {
 /** コマンドの名前ごとの、セッションのコンテナの中で打つ実行器。masked は、出力から渡したシークレットの値を伏せて返す。status は、主リポジトリの `--status` を、承認の読み取りと出力を共にして打ち、伏せて返す。無ければ masked で打つ */
 export type QueueShell = { readonly raw: (command: string) => CommandRunner; readonly masked: (command: string) => CommandRunner; readonly status?: CommandRunner };
 
-/**
- * 動いているセッションのコンテナの中のキューと実行を読む。実行は、主リポジトリと、`ndf supervisor` が同じセッションで流すサブリポジトリ（#1147）のものを読み、リポジトリの名前を付ける。`facts` は、このセッションで覚えた Issue の値（呼ぶ側が持ち続ける）。キューも実行も読めないか、読む間にコンテナが止まれば null（送らず、サーバーは前の値を保つ）。片方だけ読めなければ `unread` を付ける。
- * `shell` は、コンテナの中でコマンドを打つ実行器で、`masked` は、このセッションに渡したシークレットの値を出力から伏せる。`onUnread` は、読めなかったもの（supervisor・run・issue・tracker。サブリポジトリの run と issue はディレクトリの名前も）と理由の種類を受ける。前の回と同じ失敗では呼ばない。止める合図のほかでは投げない。
- * `viewed` は、持ち主がフロントで詳細を開いている、このセッションの実行。状態によらず、工程ごとの経過を先に読む（#1371）
- */
-export async function readSessionQueue(
-  shell: QueueShell,
-  nowMs: number,
-  facts: IssueFacts,
-  onUnread: (reason: string) => void,
-  signal?: AbortSignal,
-  viewed: QueueRunTarget | null = null,
-): Promise<SessionQueue | null> {
+/** コンテナの中でコマンドを打つ実行器。打てなければ null を返し、止める合図のほかでは投げない */
+function execOf(shell: QueueShell, facts: IssueFacts, signal: AbortSignal | undefined): Exec {
   const tryRun = async (runner: CommandRunner, args: readonly string[]): Promise<CommandResult | null> => {
     try {
       return await runner(args, { timeoutMs: READ_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
@@ -973,14 +962,35 @@ export async function readSessionQueue(
       await tryRun(runnerOf(command), args);
   const run = runBy(shell.masked);
   const { status } = shell;
-  const exec: Exec = { run, rawRun: runBy(shell.raw), status: async (args) => await (status === undefined ? run(inMainRepo(...args)) : tryRun(status, args)), talks: facts };
+  return { run, rawRun: runBy(shell.raw), status: async (args) => await (status === undefined ? run(inMainRepo(...args)) : tryRun(status, args)), talks: facts };
+}
+
+type PlanItem = Plan["items"][number];
+/** 計画の項目の Issue の番号。Issue でなければ null */
+const issueOf = (item: PlanItem): number | null => (item.kind === "issue" && /^#\d+$/.test(item.name) ? Number(item.name.slice(1)) : null);
+
+type RunsRead = Awaited<ReturnType<typeof readRuns>>;
+/** 計画と、リポジトリごとの実行を読んだ結果。mainName は、作業場所から分かった主リポジトリの名前 */
+type RepoReads = {
+  readonly plan: Plan | null;
+  readonly clones: ReadonlyMap<string, string>;
+  readonly patrols: ReadonlyMap<string, SubPatrolTimes>;
+  readonly mainName: string | null;
+  readonly main: RunsRead;
+  readonly subs: readonly { readonly repo: Repo; readonly read: RunsRead }[];
+  /** 主リポジトリとキューの、読めなかった理由。印はこの分だけで付ける */
+  readonly unread: readonly string[];
+  /** サブリポジトリの分も足した、ログに残す理由 */
+  readonly logged: readonly string[];
+};
+
+/** 計画を読み、そこにあるサブリポジトリと主リポジトリの実行を読む */
+async function readRepos(exec: Exec, facts: IssueFacts, nowMs: number): Promise<RepoReads> {
   const planRead = await readPlan(exec, facts, nowMs);
-  const plan = "value" in planRead ? planRead.value.plan : null;
-  const clones = "value" in planRead ? planRead.value.clones : new Map<string, string>();
-  const issuesIn = (has: (repo: string) => boolean): Set<number> =>
-    new Set((plan?.items ?? []).flatMap((item) => (item.kind === "issue" && /^#\d+$/.test(item.name) && has(item.repo) ? [Number(item.name.slice(1))] : [])));
+  const { plan, paths, clones, patrols } = "value" in planRead ? planRead.value : { plan: null, paths: [], clones: new Map<string, string>(), patrols: new Map<string, SubPatrolTimes>() };
+  const issuesIn = (has: (repo: string) => boolean): Set<number> => new Set((plan?.items ?? []).flatMap((item) => (has(item.repo) ? (issueOf(item) ?? []) : [])));
   // 計画に無いサブリポジトリでも、停止で止めた実行があれば読む。人が直に流した実行の中断と、続けられなかった理由を出すため（#2450）
-  const plannedRepos = ("value" in planRead ? planRead.value.paths : []).map((path): Repo => ({ path, name: repoName(path) }));
+  const plannedRepos = paths.map((path): Repo => ({ path, name: repoName(path) }));
   const stoppedRepos = ((await readStopMarks(exec))?.paths ?? []).map(stoppedRepo).filter((repo, index, all) => ![...plannedRepos, ...all.slice(0, index)].some(({ name }) => name === repo.name));
   // サブリポジトリを先に読み、どれが主リポジトリの作業場所かを知る。計画の作業場所には、2 つ以上のときだけ主リポジトリが入っている
   const subReads = await Promise.all(
@@ -990,29 +1000,58 @@ export async function readSessionQueue(
   );
   const mainName = subReads.find(({ read }) => "value" in read && read.value.main)?.repo.name ?? null;
   const subs = subReads.filter(({ repo }) => repo.name !== mainName);
-  const subNames = new Set(subs.map(({ repo }) => repo.name));
-  const runsRead = await readRuns(exec, MAIN, issuesIn((name) => !subNames.has(name)), nowMs);
+  const main = await readRuns(exec, MAIN, issuesIn((name) => !subs.some(({ repo }) => repo.name === name)), nowMs);
   // 印は主リポジトリとキューの分だけで付ける。サブリポジトリの分は、読めなかったことをログに残すだけにする
-  const unread = [...("unread" in planRead ? [`supervisor:${planRead.unread}`] : []), ...("unread" in runsRead ? [`run:${runsRead.unread}`] : [])];
+  const unread = [...("unread" in planRead ? [`supervisor:${planRead.unread}`] : []), ...("unread" in main ? [`run:${main.unread}`] : [])];
   const logged = [...unread, ...subs.flatMap(({ repo, read }) => ("unread" in read ? [`run:${repo.name}:${read.unread}`] : []))];
-  const noteUnread = (reasons: string[]): void => {
-    for (const reason of reasons) if (!facts.unread.includes(reason)) onUnread(reason);
-    facts.unread = reasons;
+  return { plan, clones, patrols, mainName, main, subs, unread, logged };
+}
+
+/** 読めなかった理由のうち、前の回に無かったものだけを知らせて覚える */
+function noteUnread(facts: IssueFacts, onUnread: (reason: string) => void, reasons: string[]): void {
+  for (const reason of reasons) if (!facts.unread.includes(reason)) onUnread(reason);
+  facts.unread = reasons;
+}
+
+/** リポジトリの名前の引き方 */
+type Naming = {
+  /** 主リポジトリの実行の名前 */
+  readonly mainRepoOf: (issue: number) => string;
+  /** 名前から作業場所のパス */
+  readonly pathOf: (name: string) => string;
+  /** 計画の項目の名前から、読んだリポジトリ。分からなければ null */
+  readonly planRepoOf: (name: string) => Repo | null;
+};
+
+function namingOf({ plan, clones, mainName, subs }: RepoReads): Naming {
+  const subOf = (name: string): Repo | undefined => subs.find(({ repo }) => repo.name === name)?.repo;
+  const mainItems = (plan?.items ?? []).filter((item) => subOf(item.repo) === undefined);
+  return {
+    // 作業場所から分かればそれに、分からなければキューの同じ Issue の名前にそろえる。キューに無ければ、キューの最初の主リポジトリの名前
+    mainRepoOf: (issue) => mainName ?? mainItems.find((item) => item.name === `#${issue}`)?.repo ?? mainItems[0]?.repo ?? "-",
+    // サブリポジトリはその作業場所、キューに無い主リポジトリの実行（`-`）はセッションのリポジトリ
+    pathOf: (name) => clones.get(name) ?? subOf(name)?.path ?? ".",
+    // 主リポジトリの名前が分かっていて、読んだどのリポジトリでもなければ、番号を取り違えないよう題を覚えない
+    planRepoOf: (name) => subOf(name) ?? (mainName === null || name === mainName ? MAIN : null),
   };
-  const mainRuns = "value" in runsRead ? runsRead.value.runs : null;
-  if (plan === null && mainRuns === null) {
-    noteUnread(logged);
-    return null;
-  }
-  // 主リポジトリの実行の名前は、作業場所から分かればそれに、分からなければキューの同じ Issue の名前にそろえる。キューに無ければ、キューの最初の主リポジトリの名前
-  const mainItems = (plan?.items ?? []).filter((item) => !subNames.has(item.repo));
-  const repoOf = (issue: number): string => mainName ?? mainItems.find((item) => item.name === `#${issue}`)?.repo ?? mainItems[0]?.repo ?? "-";
-  const found = newestFirst([...(mainRuns ?? []).map(({ repo, run }) => ({ repo, run: { ...run, repo: repoOf(run.issue) } })), ...subs.flatMap(({ read }) => ("value" in read ? read.value.runs : []))]);
-  // リポジトリの GitHub の owner/name。サブリポジトリはその作業場所の、キューに無い主リポジトリの実行（`-`）はセッションのリポジトリの origin から読む
-  const subPaths = new Map(subs.flatMap(({ repo }) => (repo.path === null ? [] : [[repo.name, repo.path] as const])));
-  const pathOf = (name: string): string => clones.get(name) ?? subPaths.get(name) ?? ".";
+}
+
+/** 読めた実行を、リポジトリの名前を付けて新しい順に並べる */
+const foundRuns = ({ main, subs }: RepoReads, { mainRepoOf }: Naming): RepoRun[] =>
+  newestFirst([
+    ...("value" in main ? main.value.runs : []).map(({ repo, run }) => ({ repo, run: { ...run, repo: mainRepoOf(run.issue) } })),
+    ...subs.flatMap(({ read }) => ("value" in read ? read.value.runs : [])),
+  ]);
+
+type Places = {
+  /** リポジトリの GitHub の owner/name と、チケットの管理先 */
+  readonly placeOf: (name: string) => Pick<QueueRun, "github" | "tracker">;
+  readonly sub_patrols: NonNullable<SessionQueue["sub_patrols"]>;
+};
+
+/** リポジトリの GitHub の名前とチケットの管理先を読み、覚えた題と状態を今の管理先に合わせる */
+async function readPlaces(exec: Exec, facts: IssueFacts, { plan, patrols, subs }: RepoReads, { pathOf }: Naming, found: readonly RepoRun[]): Promise<Found<Places>> {
   const paths = [...new Set([...(plan?.items ?? []).map((item) => pathOf(item.repo)), ...found.map(({ run }) => pathOf(run.repo))])];
-  const patrols = "value" in planRead ? planRead.value.patrols : new Map<string, SubPatrolTimes>();
   await readOrigins(exec, [...new Set([...paths, ...patrols.keys()])], facts.origins);
   // フロントはプロジェクトのリポジトリの名前で引くので、GitHub の名前の分からない clone は載せない
   const sub_patrols = [...patrols].flatMap(([path, times]) => {
@@ -1020,39 +1059,45 @@ export async function readSessionQueue(
     return repository === null ? [] : [{ repository, times }];
   }).slice(0, SUB_PATROL_REPOSITORIES_MAX);
   // チケットの管理先。主リポジトリの題と状態の読み先は、キューの名前によらずセッションのリポジトリ（`.`）の設定で決める
-  const trackersRead = await readTrackers(exec, [...new Set([".", ...subPaths.values(), ...paths])]);
-  if ("unread" in trackersRead) {
-    noteUnread([...logged, `tracker:${trackersRead.unread}`]);
-    return null;
-  }
+  const trackersRead = await readTrackers(exec, [...new Set([".", ...subs.flatMap(({ repo }) => repo.path ?? []), ...paths])]);
+  if ("unread" in trackersRead) return { unread: `tracker:${trackersRead.unread}` };
   const trackers = trackersRead.value;
   for (const repo of [MAIN, ...subs.map((sub) => sub.repo)]) followSource(factsOf(facts, repo), trackers.get(repo.path ?? ".")?.kind ?? "github");
-  const placeOf = (name: string) => {
+  const placeOf = (name: string): ReturnType<Places["placeOf"]> => {
     const path = pathOf(name);
     const [github, tracker] = [facts.origins.get(path) ?? null, trackers.get(path)];
     return { ...(github === null ? {} : { github }), ...(tracker === undefined ? {} : { tracker }) };
   };
-  // 計画の Issue のリポジトリ。主リポジトリの名前が分かっていて、読んだどのリポジトリでもなければ、番号を取り違えないよう題を覚えない
-  const planRepoOf = (name: string): Repo | null => subs.find(({ repo }) => repo.name === name)?.repo ?? (mainName === null || name === mainName ? MAIN : null);
-  const planned = (plan?.items ?? []).flatMap((item) => {
-    const repo = item.kind === "issue" && /^#\d+$/.test(item.name) ? planRepoOf(item.repo) : null;
-    return repo === null ? [] : [{ item, repo, issue: Number(item.name.slice(1)) }];
+  return { value: { placeOf, sub_patrols } };
+}
+
+type PlannedIssue = { readonly item: PlanItem; readonly repo: Repo; readonly issue: number };
+
+/** 計画の Issue と、そのリポジトリ */
+const plannedIssues = (plan: Plan | null, { planRepoOf }: Naming): PlannedIssue[] =>
+  (plan?.items ?? []).flatMap((item) => {
+    const issue = issueOf(item);
+    const repo = issue === null ? null : planRepoOf(item.repo);
+    return issue === null || repo === null ? [] : [{ item, repo, issue }];
   });
-  // 計画にある間に題を覚え、計画から消えた後も読み直さずに使う
-  for (const { item, repo, issue } of planned) if (item.title !== null) remember(factsOf(facts, repo).titles, issue, item.title, TITLES_MAX);
-  // 読めたリポジトリで、NDF の一覧に無い実行か。番号の同じ Issue が 2 つのリポジトリにあるので、作業場所も合わせて見る
-  const isUnlisted = ({ repo: { path }, issue }: IssueFacts["unlisted"][number]): boolean => {
-    const read = path === null ? runsRead : subs.find(({ repo }) => repo.path === path)?.read;
-    return read !== undefined && "value" in read && !read.value.listed.has(issue);
-  };
-  const unfinished = found.filter(({ run }) => NDF_UNFINISHED_RESULTS.has(run.result));
-  const wanted: WantedIssue[] = [
-    ...found.map((one) => ({ repo: one.repo, issue: one.run.issue, pr: one.run.pr, stopped: unfinished.includes(one) })),
-    ...planned.filter(({ repo, issue }) => !found.some((one) => one.repo.path === repo.path && one.run.issue === issue)).map(({ repo, issue }) => ({ repo, issue, pr: null, stopped: false })),
-    ...facts.unlisted.filter(isUnlisted).map(({ repo, issue }) => ({ repo, issue, pr: null, stopped: true })),
-  ];
-  noteUnread([...logged, ...(await readIssues(exec, wanted, facts, nowMs))]);
-  // 詳細を開いている実行を、状態によらず先に数え、次に動いている実行を数える。止めた実行が多くても、今の進みを読めるようにする。打つ数は合わせて上限まで
+
+/** 読めたリポジトリで、NDF の一覧に無い実行か。番号の同じ Issue が 2 つのリポジトリにあるので、作業場所も合わせて見る */
+function isUnlisted({ main, subs }: RepoReads, { repo: { path }, issue }: IssueFacts["unlisted"][number]): boolean {
+  const read = path === null ? main : subs.find(({ repo }) => repo.path === path)?.read;
+  return read !== undefined && "value" in read && !read.value.listed.has(issue);
+}
+
+const isUnfinished = ({ run }: RepoRun): boolean => NDF_UNFINISHED_RESULTS.has(run.result);
+
+/** 題と状態を管理先に尋ねる Issue。実行・計画にだけあるもの・一覧に無い実行の順 */
+const wantedIssues = (found: readonly RepoRun[], planned: readonly PlannedIssue[], unlisted: IssueFacts["unlisted"]): WantedIssue[] => [
+  ...found.map((one) => ({ repo: one.repo, issue: one.run.issue, pr: one.run.pr, stopped: isUnfinished(one) })),
+  ...planned.filter(({ repo, issue }) => !found.some((one) => one.repo.path === repo.path && one.run.issue === issue)).map(({ repo, issue }) => ({ repo, issue, pr: null, stopped: false })),
+  ...unlisted.map(({ repo, issue }) => ({ repo, issue, pr: null, stopped: true })),
+];
+
+/** 詳細を開いている実行を、状態によらず先に数え、次に動いている実行を数える。止めた実行が多くても、今の進みを読めるようにする。打つ数は合わせて上限まで */
+async function readDetails(exec: Exec, found: readonly RepoRun[], viewed: QueueRunTarget | null): Promise<ReadonlyMap<RepoRun, Detail | null>> {
   const isViewed = ({ run }: RepoRun): boolean => viewed !== null && run.repo === viewed.repo && run.issue === viewed.issue;
   const detailed = [
     ...found.filter(isViewed),
@@ -1060,35 +1105,76 @@ export async function readSessionQueue(
   ].slice(0, DETAILS_MAX);
   const details = new Map<RepoRun, Detail | null>();
   for (const one of detailed) details.set(one, await readDetail(exec, one.repo, one.run.issue));
+  return details;
+}
+
+/** 読んだ実行に、題・詳細・停止の印・片付いた印を添える */
+function sentRunOf(one: RepoRun, known: RepoFacts, placeOf: Places["placeOf"], detail: Detail | null | undefined, marks: StopMarks): QueueRun {
+  const { run } = one;
+  const problem = marks.continueProblem(one);
+  return {
+    ...run,
+    ...placeOf(run.repo),
+    ...titleOf(known, run.issue),
+    ...detailOf(detail),
+    ...(marks.interrupted(one) ? { interrupted: true as const } : {}),
+    ...(problem === undefined ? {} : { continue_problem: problem }),
+    // 読めていない実行には付けない。API は、付いていない止まりと、計画が待たせている止まりを会話へ頼まない（#1307・#1864）
+    ...settledOf(isUnfinished(one) ? known.states.get(run.issue) : undefined),
+  };
+}
+
+/** 始められず NDF の一覧に無い実行を、停止の記録から作った、止まった実行 */
+function unstartedRunOf({ issue, updated_at, problem, restart }: Unstarted, repo: string, known: RepoFacts, placeOf: Places["placeOf"]): QueueRun {
+  const stop = restart ? { result: "stopped" } : { result: "stopped_by_user", interrupted: true as const };
+  return { repo, ...placeOf(repo), issue, ...titleOf(known, issue), ...stop, step: null, reason: null, pr: null, usd: 0, started_at: null, updated_at, ...detailOf(null), continue_problem: problem, ...settledOf(known.states.get(issue)) };
+}
+
+/**
+ * 動いているセッションのコンテナの中のキューと実行を読む。実行は、主リポジトリと、`ndf supervisor` が同じセッションで流すサブリポジトリ（#1147）のものを読み、リポジトリの名前を付ける。`facts` は、このセッションで覚えた Issue の値（呼ぶ側が持ち続ける）。キューも実行も読めないか、読む間にコンテナが止まれば null（送らず、サーバーは前の値を保つ）。片方だけ読めなければ `unread` を付ける。
+ * `shell` は、コンテナの中でコマンドを打つ実行器で、`masked` は、このセッションに渡したシークレットの値を出力から伏せる。`onUnread` は、読めなかったもの（supervisor・run・issue・tracker。サブリポジトリの run と issue はディレクトリの名前も）と理由の種類を受ける。前の回と同じ失敗では呼ばない。止める合図のほかでは投げない。
+ * `viewed` は、持ち主がフロントで詳細を開いている、このセッションの実行。状態によらず、工程ごとの経過を先に読む（#1371）
+ */
+export async function readSessionQueue(
+  shell: QueueShell,
+  nowMs: number,
+  facts: IssueFacts,
+  onUnread: (reason: string) => void,
+  signal?: AbortSignal,
+  viewed: QueueRunTarget | null = null,
+): Promise<SessionQueue | null> {
+  const exec = execOf(shell, facts, signal);
+  const reads = await readRepos(exec, facts, nowMs);
+  const { subs, unread, logged } = reads;
+  if (reads.plan === null && "unread" in reads.main) {
+    noteUnread(facts, onUnread, [...logged]);
+    return null;
+  }
+  const naming = namingOf(reads);
+  const found = foundRuns(reads, naming);
+  const places = await readPlaces(exec, facts, reads, naming, found);
+  if ("unread" in places) {
+    noteUnread(facts, onUnread, [...logged, places.unread]);
+    return null;
+  }
+  const { placeOf, sub_patrols } = places.value;
+  const planned = plannedIssues(reads.plan, naming);
+  // 計画にある間に題を覚え、計画から消えた後も読み直さずに使う
+  for (const { item, repo, issue } of planned) if (item.title !== null) remember(factsOf(facts, repo).titles, issue, item.title, TITLES_MAX);
+  const wanted = wantedIssues(found, planned, facts.unlisted.filter((one) => isUnlisted(reads, one)));
+  noteUnread(facts, onUnread, [...logged, ...(await readIssues(exec, wanted, facts, nowMs))]);
+  const details = await readDetails(exec, found, viewed);
   // 最後に読む。読む間にコンテナが止まっていれば、ここまでに読めた値も欠けているので送らない
   const marks = await readStopMarks(exec);
   if (marks === null) return null;
-  const runs = found.map((one): QueueRun => {
-    const { repo, run } = one;
-    const problem = marks.continueProblem(one);
-    const known = factsOf(facts, repo);
-    return {
-      ...run,
-      ...placeOf(run.repo),
-      ...titleOf(known, run.issue),
-      ...detailOf(details.get(one)),
-      ...(marks.interrupted(one) ? { interrupted: true as const } : {}),
-      ...(problem === undefined ? {} : { continue_problem: problem }),
-      // 読めていない実行には付けない。API は、付いていない止まりと、計画が待たせている止まりを会話へ頼まない（#1307・#1864）
-      ...settledOf(unfinished.includes(one) ? known.states.get(run.issue) : undefined),
-    };
-  });
+  const runs = found.map((one) => sentRunOf(one, factsOf(facts, one.repo), placeOf, details.get(one), marks));
   // 始められず NDF の一覧に無い実行は、記録から止まった実行として足す。始まると一覧に出るので、足さなくなる。上限を超えたら、並びの終わりの実行を外す
-  const unlisted = marks.unstarted.filter(isUnlisted);
+  const unlisted = marks.unstarted.filter((one) => isUnlisted(reads, one));
   facts.unlisted = unlisted.map(({ repo, issue }) => ({ repo, issue }));
-  const added = unlisted.slice(-QUEUE_RUNS_MAX).map(({ repo: at, issue, updated_at, problem, restart }): QueueRun => {
-    const repo = at.path === null ? repoOf(issue) : at.name;
-    const known = factsOf(facts, at);
-    const stop = restart ? { result: "stopped" } : { result: "stopped_by_user", interrupted: true as const };
-    return { repo, ...placeOf(repo), issue, ...titleOf(known, issue), ...stop, step: null, reason: null, pr: null, usd: 0, started_at: null, updated_at, ...detailOf(null), continue_problem: problem, ...settledOf(known.states.get(issue)) };
-  });
+  const added = unlisted.slice(-QUEUE_RUNS_MAX).map((one) => unstartedRunOf(one, one.repo.path === null ? naming.mainRepoOf(one.issue) : one.repo.name, factsOf(facts, one.repo), placeOf));
   runs.splice(QUEUE_RUNS_MAX - added.length, Infinity, ...added);
-  const items = (plan ?? NO_PLAN).items.map((item) => {
+  const plan = reads.plan ?? NO_PLAN;
+  const items = plan.items.map((item) => {
     const at = planned.find((one) => one.item === item);
     return { ...item, ...(item.title !== null || at === undefined ? {} : titleOf(factsOf(facts, at.repo), at.issue)), ...placeOf(item.repo) };
   });
@@ -1096,5 +1182,5 @@ export async function readSessionQueue(
     const read = await readNdfIn(exec, repo, "run", "--report");
     return read.ok ? read.json : null;
   });
-  return sessionQueue.parse({ ...(plan ?? NO_PLAN), items, ...(unread.length > 0 ? { unread: true } : {}), runs, ...(flows.length === 0 ? {} : { delivery_flows: flows }), ...(sub_patrols.length === 0 ? {} : { sub_patrols }) });
+  return sessionQueue.parse({ ...plan, items, ...(unread.length > 0 ? { unread: true } : {}), runs, ...(flows.length === 0 ? {} : { delivery_flows: flows }), ...(sub_patrols.length === 0 ? {} : { sub_patrols }) });
 }
