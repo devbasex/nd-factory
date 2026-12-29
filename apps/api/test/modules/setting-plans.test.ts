@@ -164,16 +164,16 @@ describe("確定は、本人の操作だけで起きる（I47）", () => {
     expect(w.rows()).toBe(before);
   });
 
-  it("会話の AI が案に書けるのは、割り当てと見られる範囲を変える種類（K6）・消すと戻せない種類（K7）・シークレットの入力だけである", () => {
+  it("会話の AI が案に書けるのは、割り当てと見られる範囲を変える種類（K6）・消すと戻せない種類（K7）・シークレットの入力・シークレットの移動だけである", () => {
     const kindsOf = (union: { readonly options: readonly { readonly shape: { readonly kind: { readonly value: string } } }[] }) => union.options.map((option) => option.shape.kind.value).toSorted();
     const confirmed = ["project_transfer", "project_transfer_accept", "project_archive", "invitation_create", "shared_document_place", "work_repository_create", "work_repository_update", "work_repository_delete", "account_delete", "team_delete", "machine_delete", "session_delete"];
-    // シークレットは、値の欄の無い secret_entry だけがある（packages/contracts/test/secret-entry.test.ts）
-    expect(kindsOf(sessionSettingChange)).toEqual(["project_create", ...confirmed, "secret_entry"].toSorted());
+    // シークレットは、値の欄の無い secret_entry と、移す先の欄の無い secret_move だけがある（packages/contracts/test/secret-entry.test.ts）
+    expect(kindsOf(sessionSettingChange)).toEqual(["project_create", ...confirmed, "secret_entry", "secret_move"].toSorted());
     // 取り込みの案は、PC とセッションを指す種類と PC から転送を持たない
     const imported = ["team_create", "team_rename", "project_create", "project_rename", "account", "ndf_user_setting", "notification_target", "solo_team_create", "repository_add"];
     expect(kindsOf(importSettingChange)).toEqual([...imported, "shared_document_place"].toSorted());
     // 行は、このほかに PC から転送の案と、前に書いた案だけにある種類も読める
-    expect(kindsOf(settingChange)).toEqual([...confirmed, "secret_entry", "secret_transfer", ...imported, "machine_team", "machine_concurrency", "session_create"].toSorted());
+    expect(kindsOf(settingChange)).toEqual([...confirmed, "secret_entry", "secret_move", "secret_transfer", ...imported, "machine_team", "machine_concurrency", "session_create"].toSorted());
   });
 
   it("人に限ったままの操作は、案の種類に無い", () => {

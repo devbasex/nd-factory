@@ -84,7 +84,7 @@ type GroupToEnter = { readonly ok: true; readonly column: Column; readonly sameN
 
 /**
  * シークレットを入れるか移すアカウントグループを決める。2 つ以上の人の登録が指定を省くと断り、AI の登録は、そのセッションのものに入る。
- * AI は、そのセッションのものにだけ入れられる。ほかへ移すと鍵の届く先が広がるので、在ることも教えずに 404 で断る。
+ * AI は、そのセッションのものにだけ入れられる。ほかは、在ることも教えずに 404 で断る。
  * 1 つの人は「どのグループでも使う」を選べない。同じ名前を 1 つに保ち、次に始めるセッションへ渡るものを 1 つに決めるためである
  */
 export async function groupToEnter(ctx: HandlerContext, wanted: HeldAccountGroupRef | undefined): Promise<GroupToEnter> {

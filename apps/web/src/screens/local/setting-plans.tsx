@@ -1,3 +1,4 @@
+import type { HeldAccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
 import type { SecretEntryChange, SessionSettingChange } from "@nd-factory/contracts/rows/local/setting-proposals";
 import type { ColorTheme, ConversationLanguage } from "@nd-factory/contracts/values";
 import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -22,17 +23,18 @@ import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import type { KeptDrafts } from "./kept-draft.ts";
 import { type LinkedRepositories, PlanGithub, type TeamNeed } from "./plan-github.tsx";
 import { hasSecretEntry, SecretEntryCard } from "./secret-entry.tsx";
+import { type MoveField, SecretMoveField } from "./secret-move-field.tsx";
 import { UnsavedCounts } from "./unsaved-counts.tsx";
 
 // ミッションのセッションで AI が書いた設定の案（docs/nd-factory/detail/api.md の「設定の案」）。会話の末尾に出し、人が直して選んだ変更だけを確定する。
-// 案にするのは、割り当てと見られる範囲を変える変更と、消すと戻せない変更だけ（docs/nd-factory/mission-setting-plans.md）。案を読んだだけでは何も変わらない。
+// 案にするのは、割り当てと見られる範囲を変える変更と、消すと戻せない変更と、シークレットの届く先を広げる変更だけ（docs/nd-factory/mission-setting-plans.md）。案を読んだだけでは何も変わらない。
 // PC から転送の案は件数だけを出し、中身を読んで確定するのは「シークレット」のページ（secret-transfer.tsx）で行う
 
 type Plan = ListRow<"setting_plans.list">;
 type PlanChange = Plan["changes"][number];
 type Change = Extract<PlanChange["change"], { kind: Exclude<SessionSettingChange, SecretEntryChange>["kind"] }>;
-/** 案の変更 1 件と、案の中の番号 */
-type Entry = PlanChange & { readonly index: number; readonly change: Change };
+/** 案の変更 1 件と、案の中の番号。moveTo は、シークレットを移す先に本人が選んだアカウントグループ */
+type Entry = PlanChange & { readonly index: number; readonly change: Change; readonly moveTo?: HeldAccountGroupRef | undefined };
 type Values = PlanChange["before"];
 /** 見出しと値の文を持つ変更。会話のカードの種類と、設定の控えの取り込みの案（ndf-home-import.tsx）が使う種類 */
 type Described = Pick<PlanChange, "names" | "before"> & { readonly change: Extract<PlanChange["change"], { kind: Change["kind"] | "team_create" | "team_rename" | "project_rename" | "account" }> };
@@ -168,6 +170,7 @@ export function SettingPlans({ client, io, frame, machineId, sessionId, ready, k
               kept={kept}
               teams={frame.teams}
               connection={(need) => <PlanGithub key={need.teamId} client={client} io={io} need={need} returnTo={pathname} ready={ready} onLinked={onLinked} />}
+              moveField={(field) => <SecretMoveField client={client} io={io} returnTo={pathname} {...field} />}
               onConfirm={(chosen) => {
                 const { ordered, leaves } = leavingLast(chosen);
                 applyInOrder(action, plan.plan_id, ordered, leaves ? onDeleted : undefined);
@@ -211,8 +214,9 @@ export function useAccountChanges(plans: readonly Plan[] | null, onSettings: ((s
 type ProjectCreate = Extract<Change, { kind: "project_create" }>;
 const repositoriesOf = (change: Pick<ProjectCreate, "primary_repository" | "sub_repositories">): string[] => [change.primary_repository, ...(change.sub_repositories ?? [])];
 
-/** 今すぐ確定できるか。プロジェクトの作成は、要るリポジトリをすべて許してあるときだけ */
-function isReady(change: Change, linked: LinkedRepositories): boolean {
+/** 今すぐ確定できるか。プロジェクトの作成は、要るリポジトリをすべて許してあるときだけ、シークレットを移すのは、移す先を選んだときだけ */
+function isReady({ change, moveTo }: Entry, linked: LinkedRepositories): boolean {
+  if (change.kind === "secret_move") return moveTo !== undefined;
   if (change.kind !== "project_create") return true;
   const allowed = change.team_id === undefined ? undefined : linked.get(change.team_id);
   return allowed !== undefined && repositoriesOf(change).every((repository) => allowed.has(repository.toLowerCase()));
@@ -234,9 +238,9 @@ function needsOf(entries: readonly Entry[]): TeamNeed[] {
   return [...needs.values()];
 }
 
-/** 案に人が加えた変え方。外した変更の番号と、直した名前と、選んだチームの ID */
-type Edits = { readonly skipped: readonly number[]; readonly names: Readonly<Record<number, string>>; readonly teams: Readonly<Record<number, string>> };
-const NO_EDITS: Edits = { skipped: [], names: {}, teams: {} };
+/** 案に人が加えた変え方。外した変更の番号と、直した名前と、選んだチームの ID と、シークレットを移す先 */
+type Edits = { readonly skipped: readonly number[]; readonly names: Readonly<Record<number, string>>; readonly teams: Readonly<Record<number, string>>; readonly moves: Readonly<Record<number, HeldAccountGroupRef>> };
+const NO_EDITS: Edits = { skipped: [], names: {}, teams: {}, moves: {} };
 
 /** 人の変え方を、このタブに残して持つ */
 function useEdits(kept: KeptDrafts, planId: string): readonly [Edits, (next: Edits) => void] {
@@ -258,10 +262,11 @@ function suggestedTeam(owned: readonly Team[]): Team | undefined {
   return shared.length === 1 ? shared[0] : undefined;
 }
 
-/** 案の変更に、人が直した名前と、選んだチームを当てる。案に書いてあるチームは使わない（P2） */
-const editedEntries = (plan: Plan, { names, teams }: Edits, owned: readonly Team[]): Entry[] =>
+/** 案の変更に、人が直した名前と、選んだチームと移す先を当てる。案に書いてあるチームは使わない（P2） */
+const editedEntries = (plan: Plan, { names, teams, moves }: Edits, owned: readonly Team[]): Entry[] =>
   entriesOf(plan).map((entry) => {
     const { change, index, state } = entry;
+    if (state === "open" && change.kind === "secret_move") return { ...entry, moveTo: moves[index] };
     if (state !== "open" || change.kind !== "project_create") return entry;
     const { team_id: _, ...rest } = change;
     const team = owned.find(({ team_id }) => team_id === teams[index]) ?? suggestedTeam(owned);
@@ -278,18 +283,20 @@ type OpenPlanProps = {
   teams: FrameState["teams"];
   // プロジェクトを作るチームの、GitHub App の接続の欄
   connection: (need: TeamNeed) => ReactNode;
+  // シークレットを移す先を選ぶ欄
+  moveField: (field: MoveField) => ReactNode;
   onConfirm: (chosen: readonly Pick<Entry, "index" | "change">[]) => void;
 };
 
 /** 確定を待つ案 1 つ。はじめはすべて選んであり、外した変更は確定しない。接続を待つプロジェクトの作成は、そろうまで送らない */
-function OpenPlan({ plan, online, busy, linked, kept, teams, connection, onConfirm }: OpenPlanProps) {
+function OpenPlan({ plan, online, busy, linked, kept, teams, connection, moveField, onConfirm }: OpenPlanProps) {
   const { t } = useI18n();
   const [edits, setEdits] = useEdits(kept, plan.plan_id);
   const owned = ownedOf(teams);
   const entries = editedEntries(plan, edits, owned);
   if (entries.length === 0) return <TransferPlan plan={plan} />;
   const selected = entries.filter(({ index, state }) => state === "open" && !edits.skipped.includes(index));
-  const chosen = selected.filter(({ change }) => isReady(change, linked)).map(({ index, change }) => ({ index, change: trimmed(change) }));
+  const chosen = selected.filter((entry) => isReady(entry, linked)).map((entry) => ({ index: entry.index, change: sentChange(entry) }));
   const toggle = (index: number, on: boolean) => setEdits({ ...edits, skipped: on ? edits.skipped.filter((other) => other !== index) : [...edits.skipped, index] });
   return (
     <div data-plan="open">
@@ -305,6 +312,7 @@ function OpenPlan({ plan, online, busy, linked, kept, teams, connection, onConfi
             {isSelected && change.kind === "project_create" ? (
               <TeamField teamId={change.team_id} owned={teams === null ? null : owned} disabled={busy} onChange={(team) => setEdits({ ...edits, teams: { ...edits.teams, [index]: team } })} />
             ) : null}
+            {isSelected && change.kind === "secret_move" ? moveField({ from: entry.before.account_group, to: entry.moveTo, disabled: busy, onChange: (to) => setEdits({ ...edits, moves: { ...edits.moves, [index]: to } }) }) : null}
           </PlanChangeRow>
         );
       })}
@@ -316,7 +324,13 @@ function OpenPlan({ plan, online, busy, linked, kept, teams, connection, onConfi
   );
 }
 
-const trimmed = (change: Change): Change => (change.kind === "project_create" ? { ...change, name: change.name.trim() } : change);
+/** 確定で送る変更。移す先は、案の行には無く、確定で送る変更だけが持つ */
+function sentChange({ change, moveTo }: Entry): Change {
+  if (change.kind === "project_create") return { ...change, name: change.name.trim() };
+  if (change.kind !== "secret_move") return change;
+  const moved = { ...change, account_group: moveTo };
+  return moved;
+}
 
 /** 空にできない欄が空か */
 const hasBlank = (change: Change): boolean => change.kind === "project_create" && change.name === "";
@@ -381,6 +395,8 @@ export function titleOf(t: I18n["t"], { change, names, before }: Described): str
       return t("local.settingPlans.changes.team_delete", { team });
     case "machine_delete":
       return t("local.settingPlans.changes.machine_delete", { machine, reason: t(`screens.me.machines.removalKinds.${change.removal_kind}`) });
+    case "secret_move":
+      return t("local.settingPlans.changes.secret_move", { name: String(before.name ?? unknown) });
     case "session_delete":
       return t("local.settingPlans.changes.session_delete", { session: names.session ?? unknown, machine });
   }

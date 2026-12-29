@@ -6,7 +6,7 @@ import type { OperationName, OPERATIONS } from "@nd-factory/contracts/operations
 import { itemFailureOf } from "@nd-factory/contracts/reasons";
 import type { MachineRow, SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { type AppliedSecretEntry, type AppliedSettingChange, type ImportSettingChange, importSettingChange, type SecretEntryChange, sessionSettingChange, SETTING_PLAN_TTL_SECONDS, type SettingChange, type SettingPlanChange, settingPlanCodec, settingPlanKey, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
-import type { SecretRow } from "@nd-factory/contracts/rows/secrets";
+import { secretCodec, secretKey, type SecretRow } from "@nd-factory/contracts/rows/secrets";
 import { userCodec, type UserRow } from "@nd-factory/contracts/rows/users";
 import { toolLabelOf } from "@nd-factory/contracts/secret-tools";
 import { importRefusal } from "@nd-factory/contracts/settings-backup";
@@ -20,6 +20,7 @@ import { destinationsOf, receivingOf } from "../notices/deliver.ts";
 import { type Operate, planningContextOf, sessionPlanningContextOf } from "../operate.ts";
 import { createProjectsOfTeams, distinctNamesOf, load, loadAll, loadProject, type Loaded, repositoriesOf, reservedReasonOf } from "../projects/rows.ts";
 import { incomingTransferOf } from "../projects/transfers.ts";
+import { refOf } from "../secrets/account-group-choices.ts";
 import { ownSecretRows, secretRowsOf } from "../secrets/delivery.ts";
 import { enteredSecret } from "../secrets/index.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
@@ -67,9 +68,10 @@ const withApplied = (row: SettingPlanRow, index: number, over: Pick<SettingPlanC
   changes: row.changes.map((entry, i) => (i === index ? { ...entry, state: "applied", ...over } : entry)),
 });
 
-/** 確定した変更の、案の行に残す形。シークレットの用途は転送の確定の行だけに書き、入力のカードで登録したシークレットの ID は操作の記録だけに残す */
+/** 確定した変更の、案の行に残す形。シークレットの用途は転送の確定の行だけに書き、入力のカードで登録したシークレットの ID は操作の記録だけに残す。シークレットを移した先は、AI が読む案の行に残さない */
 function storedChange(change: AppliedSettingChange): SettingChange {
   if (change.kind === "secret_transfer") return { ...change, entries: change.entries.map(({ description: _, ...entry }) => entry) };
+  if (change.kind === "secret_move") return { kind: change.kind, secret_id: change.secret_id };
   if (change.kind !== "secret_entry") return change;
   const { secret_id: _, ...entry } = change;
   return entry;
@@ -216,6 +218,15 @@ async function deleteCall(db: Db, clock: Clock, userId: Id<"usr">, change: Chang
   }
 }
 
+/** 本人のシークレットの、案に残す今の値。確定までに別のグループへ移っていれば、本人が読んだものと違うので確定しない */
+const secretValuesOf = ({ name, account_group }: SecretRow): Values => ({ name, account_group: refOf(account_group) });
+
+/** 本人のシークレットを、本人が選んだアカウントグループへ移す */
+async function secretMoveCall(db: Db, userId: Id<"usr">, { secret_id, account_group }: ChangeOf<"secret_move">): Promise<Call | null> {
+  const secret = await load(db, secretCodec, secretKey({ holder_id: userId, secret_id }), "secrets");
+  return secret === null ? null : { operation: "secrets.update", item: { holder: "user", secret_id, account_group, version: secret.row.version }, before: secretValuesOf(secret.row), names: NO_NAMES };
+}
+
 /** 確定のときに呼ぶ操作と、今の値。対象が無ければ null（見えない対象は、操作の認可が同じ理由で断る） */
 async function callOf(db: Db, clock: Clock, userId: Id<"usr">, change: CalledChange): Promise<Call | null> {
   switch (change.kind) {
@@ -262,6 +273,8 @@ async function callOf(db: Db, clock: Clock, userId: Id<"usr">, change: CalledCha
     case "machine_delete":
     case "session_delete":
       return await deleteCall(db, clock, userId, change);
+    case "secret_move":
+      return await secretMoveCall(db, userId, change);
     case "secret_transfer": {
       const { kind: _, entries, ...target } = change;
       return { operation: "secret_transfers.create", item: { ...target, entries: entries.map(({ note: _note, ...entry }) => entry), idempotency_key: newIdempotencyKey(clock) }, before: {}, names: NO_NAMES };
@@ -293,6 +306,9 @@ export const operateOf = (deps: LocalDeps): Operate => {
 
 // ---- 持ち主の操作 ----
 
+/** AI に見せる変更。移すシークレットの名前とグループは出さない。ほかのグループのセッションの案も、移した後の案も読めるため */
+const shownToMission = (entry: SettingPlanChange): SettingPlanChange => (entry.change.kind === "secret_move" ? { ...entry, before: {} } : entry);
+
 function planView(row: SettingPlanRow) {
   const session = row.session_id === undefined ? {} : { machine_id: row.machine_id, session_id: row.session_id };
   return { plan_id: row.plan_id, ...session, direct: row.direct, changes: row.changes, created_at: row.created_at, expires_at: new Date(row.expire_at * 1000).toISOString() };
@@ -308,7 +324,8 @@ const listHandler: Handler = async (raw, ctx) => {
   const machine = machine_id === undefined ? undefined : await readMachine(ctx.db, userId, machine_id);
   if (machine === null || machine?.state === "deleted") return failedWith("not_found");
   const plans = (await openPlansOf(ctx.db, userId, ctx.clock.epochMs())).filter((row) => row.machine_id === machine_id && row.session_id === session_id);
-  return { result: { ok: true, items: plans.map(planView), next_cursor: null }, writes: [] };
+  const items = principal.kind === "mission" ? plans.map((row) => ({ ...row, changes: row.changes.map(shownToMission) })) : plans;
+  return { result: { ok: true, items: items.map(planView), next_cursor: null }, writes: [] };
 };
 
 /** 本人の、期限の内の案。ほかの人の案は、在ることも 404 で隠す */
@@ -319,11 +336,13 @@ async function ownPlan(ctx: HandlerContext, planId: string): Promise<{ readonly 
   return read === null || isExpired(read.row.expire_at, ctx.clock.epochMs()) ? null : { userId, read };
 }
 
-// 確定する変更が、案の変更と同じ種類で同じ対象を指すか。違ってよいのは、人が直せる値だけ。作るプロジェクトのチームは、本人が確定で選ぶ（P2）
-const SUBJECT_KEYS = ["kind", "team_id", "project_id", "machine_id", "scan_id", "to_team_id", "transfer_id", "github_repo", "email", "role", "removal_kind", "session_id", "tool", "secret_kind"] as const;
+// 確定する変更が、案の変更と同じ種類で同じ対象を指すか。違ってよいのは、人が直せる値だけ
+const SUBJECT_KEYS = ["kind", "team_id", "project_id", "machine_id", "scan_id", "to_team_id", "transfer_id", "github_repo", "email", "role", "removal_kind", "session_id", "tool", "secret_kind", "secret_id"] as const;
+// 案に無く、確定で初めて決まる対象。作るプロジェクトのチームは本人が選び（P2）、入力のカードのシークレットは本人が先に登録する
+const DECIDED_ON_APPLY: Partial<Record<SettingChange["kind"], (typeof SUBJECT_KEYS)[number]>> = { project_create: "team_id", secret_entry: "secret_id" };
 const subjectOf = (change: SettingChange) => {
   const values: Readonly<Record<string, unknown>> = change;
-  return [...SUBJECT_KEYS.map((key) => (change.kind === "project_create" && key === "team_id" ? null : values[key])), change.kind === "account" ? Object.keys(change).sort() : null];
+  return [...SUBJECT_KEYS.map((key) => (key === DECIDED_ON_APPLY[change.kind] ? null : values[key])), change.kind === "account" ? Object.keys(change).sort() : null];
 };
 
 /** 今は AI が元の操作を直に呼ぶ設定の、前に書いた案か。読めるだけで、確定できない */
@@ -396,7 +415,7 @@ const applyHandler =
     const made = output.result["item"] as Readonly<Record<string, unknown>>;
     // 前のリポジトリは、呼んだ操作の要素だけが持つ
     const targets: Readonly<Record<string, unknown>> = { repo_id: call.item["repo_id"], ...made };
-    const ids = Object.fromEntries((["team_id", "project_id", "machine_id", "session_id", "transfer_id", "destination_id", "invitation_id", "repo_id", "new_repo_id"] as const).flatMap((key) => (targets[key] === undefined ? [] : [[key, targets[key]]])));
+    const ids = Object.fromEntries((["team_id", "project_id", "machine_id", "session_id", "transfer_id", "destination_id", "invitation_id", "repo_id", "new_repo_id", "secret_id"] as const).flatMap((key) => (targets[key] === undefined ? [] : [[key, targets[key]]])));
     // 作ったプロジェクトのチームは、確定で初めて決まる
     const next = withApplied(read.row, item.index, { change: storedChange(item.change), names: call.names });
     return { ...output, result: { ok: true, item: { plan_id: item.plan_id, index: item.index, ...ids } }, writes: [...output.writes, markWrite(read, next, ctx.clock)] };
@@ -493,6 +512,13 @@ async function entryRefusal(deps: LocalDeps, ctx: HandlerContext, userId: Id<"us
   return refused === null ? null : String(refused.result["reason"]);
 }
 
+/** 移す案にするシークレットの今の値。このセッションの AI に見せないものは、無いものと同じに断る。移す先の有無は、ほかのグループが在ることを教えるので断る理由にしない */
+async function moveToPlan(deps: LocalDeps, db: Db, userId: Id<"usr">, accountGroup: SessionContainerRow["account_group"], secretId: string): Promise<{ readonly before: Values } | { readonly reason: string }> {
+  if ((await deps.flags?.isOn("account_groups", userId)) !== true) return { reason: FEATURE_DISABLED.code };
+  const secret = (await ownSecretRows(db, userId, accountGroup)).find(({ secret_id }) => secret_id === secretId);
+  return secret === undefined ? { reason: "not_found" } : { before: secretValuesOf(secret) };
+}
+
 /**
  * ミッションのセッションが出した設定の案を受ける。変更ごとに本人の権限で確かめ、1 つでも断られたら案の全体を受けない（I46）。
  * detailed は、今の設定に足した値を読める nd ランタイムか（前の版は知らない項目で応答の全体を読めない）
@@ -517,6 +543,12 @@ export async function settingPlansCreate(deps: LocalDeps, db: Db, clock: Clock, 
       const reason = sameCard ? await entryRefusal(deps, ctx, userId, change) : "item_invalid";
       if (reason !== null) return refused(reason, index);
       changes.push({ change, before: {}, names: NO_NAMES, state: "open" });
+      continue;
+    }
+    if (change.kind === "secret_move") {
+      const move = await moveToPlan(deps, db, userId, container.account_group, change.secret_id);
+      if ("reason" in move) return refused(move.reason, index);
+      changes.push({ change, before: move.before, names: NO_NAMES, state: "open" });
       continue;
     }
     if (change.kind === "project_create") {
