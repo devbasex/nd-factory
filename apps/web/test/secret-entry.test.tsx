@@ -27,12 +27,13 @@ const list = (items: unknown[]) => ({ ok: true, items, next_cursor: null });
 const entry = (change: Row, state = "open"): Row => ({ change, before: {}, names: { team: null, project: null, machine: null }, state });
 const registered = (over: Row = {}): Row => ({ secret_id: SECRET, name: "NPM_TOKEN", kind: "env", has_value: true, version: 3, ...over });
 
-type Options = { changes?: Row[]; on?: boolean; secrets?: Row[]; create?: () => unknown; feed?: SessionFeed; checks?: Row[]; give?: () => unknown };
-async function open({ changes = [entry(NPM)], on = true, secrets = [], create = () => ({ ok: true, item: registered() }), feed = NO_FEED, checks = [], give = () => ({ ok: true, item: {} }) }: Options = {}) {
+type Options = { changes?: Row[]; on?: boolean; secrets?: Row[]; create?: () => unknown; feed?: SessionFeed; checks?: Row[]; give?: () => unknown; groups?: () => unknown };
+async function open({ changes = [entry(NPM)], on = true, secrets = [], create = () => ({ ok: true, item: registered() }), feed = NO_FEED, checks = [], give = () => ({ ok: true, item: {} }), groups }: Options = {}) {
   const world = { changes, secrets, checks };
   const { client, calls } = clientOf({
     "setting_plans.list": () => list([{ plan_id: PLAN, ...TALK, direct: false, changes: world.changes, created_at: "2026-01-02T23:59:00.000Z", expires_at: "2026-01-03T23:59:00.000Z" }]),
     "secrets.list": () => list(world.secrets),
+    "account_groups.list": () => groups!(),
     "secrets.create": () => {
       const reply = create() as { ok: boolean; item?: Row };
       if (reply.ok) world.secrets = [...world.secrets, reply.item!];
@@ -49,7 +50,7 @@ async function open({ changes = [entry(NPM)], on = true, secrets = [], create = 
   });
   const show = async () => {
     const { host } = render(
-      <FeatureFlagsContext value={new Map([["mission_scenarios", on]])}>
+      <FeatureFlagsContext value={new Map([["mission_scenarios", on], ["account_groups", groups !== undefined]])}>
         <SessionFeedContext value={feed}>
           <SettingPlans client={client as unknown as RouteClient<"R17">} io={io} frame={FRAME} machineId={TALK.machine_id} sessionId={TALK.session_id} ready kept={keptDrafts(sessionStorage, "usr_example-a", "talk")} onShown={() => {}} />
         </SessionFeedContext>
@@ -64,6 +65,14 @@ async function open({ changes = [entry(NPM)], on = true, secrets = [], create = 
 const fieldOf = (host: HTMLElement, label: string) => {
   const found = [...host.querySelectorAll("label")].find((one) => one.textContent === label);
   return found === undefined ? null : host.querySelector<HTMLInputElement>(`#${CSS.escape(found.htmlFor)}`);
+};
+const choose = (host: HTMLElement, label: string, value: string) => {
+  const select = [...host.querySelectorAll("label")].find((one) => one.textContent === label)!;
+  const field = host.querySelector<HTMLSelectElement>(`#${CSS.escape(select.htmlFor)}`)!;
+  act(() => {
+    field.value = value;
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+  });
 };
 const registerButton = (host: HTMLElement) => [...host.querySelectorAll("button")].find(({ textContent }) => textContent === "登録");
 const stored = () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href, document.documentElement.outerHTML]);
@@ -150,16 +159,76 @@ describe("登録", () => {
 });
 
 // 現状固定（#3206）。カードを部品に分ける前に、ほかのテストが通らない分岐を固定する
-describe("登録先・渡すとき・欄の検査", () => {
-  const choose = (host: HTMLElement, label: string, value: string) => {
-    const select = [...host.querySelectorAll("label")].find((one) => one.textContent === label)!;
-    const field = host.querySelector<HTMLSelectElement>(`#${CSS.escape(select.htmlFor)}`)!;
-    act(() => {
-      field.value = value;
-      field.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-  };
+describe("アカウントグループの一覧", () => {
+  const OWN = { account_group: "acg_01935b4e-7c2a-7d10-8f3e-00000000fa01", name: "example-own" };
+  const OTHER = { account_group: "acg_01935b4e-7c2a-7d10-8f3e-00000000fa02", name: "example-other" };
+  const unread = () => ({ ok: false, status: 500, reason: "internal" });
+  const taken = registered({ account_group: OTHER.account_group });
+  const NOTICE = '[data-part="groups-unread"]';
 
+  it.each([
+    ["同じ名前が登録済み", [taken]],
+    ["登録済みのものが無い", []],
+  ])("読めなければ、値を入れても登録も上書きもせず、理由を出す。もう一度読めたら、グループを選んで登録できる（%s）", async (_, secrets) => {
+    let reply: () => unknown = unread;
+    const { host, writes } = await open({ secrets, groups: () => reply() });
+    typeInto(fieldOf(host, "アクセストークン"), VALUE);
+    expect(host.querySelector(NOTICE)?.getAttribute("role")).toBe("alert");
+    expect(registerButton(host)!.disabled).toBe(true);
+    expect(buttonNamed(host, "登録済みの値を使う")).toBeUndefined();
+    click(registerButton(host));
+    await settle();
+    expect(writes()).toEqual([]);
+
+    reply = () => list([OWN, OTHER]);
+    click(buttonNamed(host, "もう一度"));
+    await settle();
+    expect(host.querySelector(NOTICE)).toBeNull();
+    // 読み直しても、入れた値は残る。選ぶまでは登録できない
+    expect(fieldOf(host, "アクセストークン")!.value).toBe(VALUE);
+    expect(registerButton(host)!.disabled).toBe(true);
+    choose(host, "アカウントグループ", OWN.account_group);
+    click(registerButton(host));
+    await settle();
+    expect(writes()[0]).toMatchObject({ name: "secrets.create", item: { account_group: OWN.account_group, value: VALUE } });
+  });
+
+  it("前に読めていても、読み直しに失敗したら、登録済みの値の上書きも使い回しもさせない", async () => {
+    let reply: () => unknown = () => list([OWN]);
+    const { host, writes } = await open({ changes: [entry(NPM), entry({ ...NPM, name: "NPM_TOKEN_B" })], secrets: [taken, registered({ secret_id: SECRET.replace("f401", "f402"), name: "NPM_TOKEN_B", account_group: OTHER.account_group })], groups: () => reply() });
+    reply = unread;
+    // 1 件目を確定すると、一覧を読み直す
+    click(buttonNamed(host, "登録済みの値を使う"));
+    await settle();
+    const before = writes().length;
+    typeInto(host.querySelector<HTMLInputElement>('[data-entry="1"] input[type="password"]'), VALUE);
+    expect(host.querySelector(NOTICE)).not.toBeNull();
+    expect(registerButton(host)!.disabled).toBe(true);
+    expect(buttonNamed(host, "登録済みの値を使う")!.disabled).toBe(true);
+    expect(writes()).toHaveLength(before);
+  });
+
+  it("グループが 1 つの人は、選ぶ欄も理由も出ず、登録済みの名前なら値だけを入れ替える", async () => {
+    const { host, writes } = await open({ secrets: [registered({ account_group: OWN.account_group })], groups: () => list([OWN]) });
+    expect(host.querySelector(NOTICE)).toBeNull();
+    expect(fieldOf(host, "アカウントグループ")).toBeNull();
+    typeInto(fieldOf(host, "アクセストークン"), VALUE);
+    click(registerButton(host));
+    await settle();
+    expect(writes()[0]).toEqual({ name: "secrets.update", item: { holder: "user", secret_id: SECRET, version: 3, value: VALUE } });
+  });
+
+  it("登録先がプロジェクトなら、読めなくても登録できる", async () => {
+    const { host, writes } = await open({ changes: [entry({ ...NPM, place: { holder: "project", project_id: PROJECT } })], groups: unread });
+    expect(host.querySelector(NOTICE)).toBeNull();
+    typeInto(fieldOf(host, "アクセストークン"), VALUE);
+    click(registerButton(host));
+    await settle();
+    expect(writes()[0]).toMatchObject({ name: "secrets.create", item: { holder: "project", project_id: PROJECT } });
+  });
+});
+
+describe("登録先・渡すとき・欄の検査", () => {
   it("登録先をプロジェクトに、渡すときを「いつも」に替えると、その値で登録して案を確定する", async () => {
     const { host, writes } = await open();
     const card = host.querySelector('[data-part="secret-entry"]')!;
