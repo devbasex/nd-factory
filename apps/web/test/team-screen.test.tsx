@@ -149,7 +149,7 @@ function Where() {
   return <output data-path={location.pathname} data-search={location.search} />;
 }
 
-function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: string; locale?: Locale; self?: string; teams?: FrameState["teams"] } = {}) {
+function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: string; locale?: Locale; self?: string; teams?: FrameState["teams"]; flags?: ReadonlyMap<string, boolean> } = {}) {
   const calls: { name: string; item: Row }[] = [];
   const client = {
     call: async (name: string, items: readonly Row[]) => {
@@ -161,7 +161,7 @@ function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice 
   const reloadPlaces = vi.fn();
   placeStops.push(onStaleReads(["teams.list", "projects.list"], reloadPlaces));
   const view = render(
-    <FeatureFlagsContext value={new Map()}>
+    <FeatureFlagsContext value={options.flags ?? new Map()}>
       <TeamScreen
         client={client as unknown as RouteClient<"R9">}
         io={ioOf(options.device === undefined ? deviceOf().device : options.device)}
@@ -228,6 +228,37 @@ describe("サーバーの側の無い操作（#958）", () => {
     expect([...host.querySelectorAll("[data-item]")].map((row) => row.getAttribute("data-item"))).toEqual(["name", "members", "github", "projects", "secrets", "audit", ...(role === "owner" ? ["delete"] : [])]);
     const unserved: ReadonlySet<string> = new Set(UNSERVED_OPERATIONS);
     expect(calls.filter((c) => unserved.has(c.name))).toEqual([]);
+  });
+});
+
+describe("コネクタの項目（#3405）", () => {
+  const connectorsRow = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-item="connectors"]');
+  const ON = new Map([["connectors", true], ["connectors.notion", true]]);
+
+  it.each([
+    ["読めていない", new Map<string, boolean>()],
+    ["全体が Off", new Map([["connectors", false], ["connectors.notion", true]])],
+  ])("トグル connectors が%s間は、?item= で直に開いても項目を出さず、登録も読まない", async (_label, flags) => {
+    const { host, named } = screen(handlerOf(), { flags, at: `/t/${TEAM_ID}?item=connectors` });
+    await rowsReady(host);
+    expect(connectorsRow(host)).toBeNull();
+    expect(host.querySelector('[data-part="team-connectors"]')).toBeNull();
+    expect(named("connector_apps.list")).toEqual([]);
+  });
+
+  it.each(["owner", "member"] as const)("On なら、%s に使える種類を並べ、このチームの登録を読む", async (role) => {
+    const { host, named } = screen(handlerOf({ "connector_apps.list": () => list([]) }), { role, flags: ON, at: `/t/${TEAM_ID}?item=connectors` });
+    await rowsReady(host);
+    expect(connectorsRow(host)?.textContent).toContain("1 種類を使えます");
+    expect(connectorsRow(host)?.querySelector('[data-connector="notion"]')?.textContent).toContain("アプリの登録は不要です");
+    expect(named("connector_apps.list")[0]!.item).toMatchObject({ team_id: TEAM_ID });
+  });
+
+  it("全体だけが On なら、使える種類が無いことを出す", async () => {
+    const { host, named } = screen(handlerOf(), { flags: new Map([["connectors", true]]), at: `/t/${TEAM_ID}?item=connectors` });
+    await rowsReady(host);
+    expect(connectorsRow(host)?.textContent).toContain("使えるコネクタは、まだありません");
+    expect(named("connector_apps.list")).toEqual([]);
   });
 });
 

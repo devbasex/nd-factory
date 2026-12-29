@@ -179,29 +179,34 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, types: r
   };
 }
 
-/** つなぐ・つなぎ直す・切断の結果と、送ってよいかを聞くダイアログ。ページに 1 つだけ出す。押した所が消えたら、ここへフォーカスを移す */
+/** つなぐ・つなぎ直す・切断の結果と、送ってよいかを聞くダイアログ。ページに 1 つだけ出す */
 export function ConnectorNotes({ connectors: { action }, online }: { connectors: Connectors; online: boolean }) {
+  return (
+    <>
+      <AskDialog action={action} />
+      <ConnectorResult {...{ action, online }} />
+    </>
+  );
+}
+
+/** コネクタの操作の結果。押した所が消えたら、ここへフォーカスを移す */
+export function ConnectorResult({ action, online }: { action: SettingsAction; online: boolean }) {
   const { t } = useI18n();
   const box = useRef<HTMLDivElement>(null);
   const { note, busy } = action;
   useEffect(() => {
     if (note !== null && document.activeElement === document.body) box.current?.focus();
   }, [note]);
-  return (
-    <>
-      <AskDialog action={action} />
-      {note === null && !busy ? null : (
-        <div ref={box} tabIndex={-1} className="nd-save-result" data-part="connector-note">
-          {busy && note === null ? <p role="status">{t("screens.plugins.working")}</p> : null}
-          <ActionNotes action={action} online={online} />
-        </div>
-      )}
-    </>
+  return note === null && !busy ? null : (
+    <div ref={box} tabIndex={-1} className="nd-save-result" data-part="connector-note">
+      {busy && note === null ? <p role="status">{t("screens.plugins.working")}</p> : null}
+      <ActionNotes action={action} online={online} />
+    </div>
   );
 }
 
 /** コネクタを読めないときの、読み直し */
-export function ConnectorsUnread({ connectors: { read }, online }: { connectors: Connectors; online: boolean }) {
+export function ConnectorsUnread({ connectors: { read }, online }: { connectors: Pick<Connectors, "read">; online: boolean }) {
   const { t } = useI18n();
   if (!online || (read.kind !== "error" && read.kind !== "notFound" && read.kind !== "held" && !(read.kind === "rows" && read.failedAt !== null))) return null;
   return (

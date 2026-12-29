@@ -1,0 +1,208 @@
+import { type Connector, CONNECTOR_RETURN_PATH } from "@nd-factory/contracts/connectors";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
+import { useI18n } from "../i18n/context.ts";
+import { type MessageKey, reasonKey } from "../i18n/translate.ts";
+import { Button } from "../ui/button.tsx";
+import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
+import { CopyButton } from "../ui/copy-button.tsx";
+import { StatusBadge } from "../ui/status-badge.tsx";
+import { TextField } from "../ui/text-field.tsx";
+import { TimeText } from "../ui/time-text.tsx";
+import { ConnectorResult, ConnectorsUnread } from "./me-connectors.tsx";
+import { useCancel } from "./settings/settings-pane.tsx";
+import type { FieldErrors } from "./shared/form.ts";
+import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
+import { type SettingsAction, usePressed, useSettingsAction } from "./shared/settings-action.ts";
+import { AskDialog, errorsOf } from "./shared/settings-parts.tsx";
+
+// 設定の「チーム」のコネクタの項目（docs/nd-factory/connector-connections.md の「チームのページ」）。オーナーが、種類ごとに会社のアプリを登録・入れ替え・削除する。
+// アプリの秘密は書くだけで、読む操作が無い。書いた値は欄の状態にだけ持ち、確定するか欄を閉じたら捨てる
+
+type App = ListRow<"connector_apps.list">;
+/** 送る値。秘密を含む */
+type Values = Record<string, unknown>;
+
+const REFUSED: Readonly<Partial<Record<string, MessageKey>>> = {
+  connector_app_taken: "screens.connectors.team.refused.taken",
+  connector_app_unneeded: "screens.connectors.team.unneeded",
+  feature_disabled: "screens.connectors.refused.disabled",
+};
+const rejectedKey = (_status: number, reason: string): MessageKey => REFUSED[reason] ?? reasonKey(reason);
+
+const appsSpec = (teamId: string, returnTo: string): ReadSpec<"R9", App[]> => ({
+  reads: [{ op: "connector_apps.list", item: { team_id: teamId }, pages: "all" }],
+  offline: "unreadable",
+  returnTo,
+  select: (parts) => rowsOf<App>(parts["connector_apps.list"]),
+});
+
+type Props = { client: RouteClient<"R9">; io: ScreenIo; teamId: string; returnTo: string; owner: boolean; types: readonly Connector[] };
+
+/** types は使える種類（connectorsOn）。1 つも無ければ、読まずにそのことだけを出す */
+export function TeamConnectors(props: Props) {
+  const { t } = useI18n();
+  return props.types.length === 0 ? <p className="nd-note">{t("screens.connectors.team.none")}</p> : <TeamConnectorList {...props} />;
+}
+
+function TeamConnectorList({ client, io, teamId, returnTo, owner, types }: Props) {
+  const { t, locale } = useI18n();
+  const read = useScreenRead(useMemo(() => appsSpec(teamId, returnTo), [teamId, returnTo]), client, io);
+  const sent = useSettingsAction(client, io, { returnTo, failed: "screens.connectors.failed", rejectedKey });
+  const { run, recheck } = usePressed(sent);
+  const action: SettingsAction = { ...sent, recheck };
+  const online = io.online();
+  const { reload } = read;
+  // つながらないまま開いたら、つながったときに読む
+  const isUnreadOffline = online && read.kind === "offline";
+  useEffect(() => {
+    if (isUnreadOffline) reload();
+  }, [isUnreadOffline, reload]);
+  // 結果を出す行と、欄を開いている種類と、削除を確かめている種類
+  const [at, setAt] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+
+  const apps = valueOf(read);
+  const appOf = (connector: string) => apps?.find((app) => app.connector === connector);
+  const nameOf = (connector: string | null) => types.find(({ id }) => id === connector)?.name[locale] ?? "";
+  const press = (op: "create" | "update" | "delete", connector: string, values: Values | undefined, done: MessageKey) => {
+    const version = appOf(connector)?.version;
+    setAt(connector);
+    run(`connector_apps.${op}`, values, { ids: { team_id: teamId, connector }, ...(op === "create" || version === undefined ? {} : { check: { version } }) }, { key: done, params: { name: nameOf(connector) } }, () => setOpenId(null));
+  };
+  const toggle = (connector: string) => {
+    sent.setNote(null);
+    setOpenId(openId === connector ? null : connector);
+  };
+  const remove = () => {
+    if (deleting === null) return;
+    setDeleting(null);
+    press("delete", deleting, undefined, "screens.connectors.team.deleted");
+  };
+
+  return (
+    <>
+      <p className="nd-note">{t("screens.connectors.team.lead")}</p>
+      {types.some(({ app }) => app === "team") ? <ConnectorsUnread connectors={{ read }} online={online} /> : null}
+      <ul className="nd-plugin-rows" data-part="team-connectors">
+        {types.map((type) => {
+          const { id } = type;
+          const app = appOf(id);
+          return (
+            <li key={id} data-connector={id}>
+              <TypeRow {...{ type, app, owner, online }} isRead={apps !== null} busy={action.busy} open={openId === id} onToggle={() => toggle(id)} onDelete={() => setDeleting(id)} />
+              {owner && openId === id ? (
+                <AppForm
+                  name={nameOf(id)}
+                  isReplacing={app !== undefined}
+                  busy={action.busy}
+                  online={online}
+                  onCancel={() => toggle(id)}
+                  onSend={(values) => (app === undefined ? press("create", id, values, "screens.connectors.team.created") : press("update", id, values, "screens.connectors.team.replaced"))}
+                />
+              ) : null}
+              {at === id ? <ConnectorResult action={action} online={online} /> : null}
+            </li>
+          );
+        })}
+      </ul>
+      <AskDialog action={action} />
+      <ConfirmDialog
+        reason="lost"
+        open={deleting !== null}
+        title={t("screens.connectors.team.deleteTitle", { name: nameOf(deleting) })}
+        body={t("screens.connectors.team.deleteBody", { name: nameOf(deleting) })}
+        confirmLabel={t("screens.connectors.team.delete")}
+        danger
+        onConfirm={remove}
+        onClose={() => setDeleting(null)}
+      />
+    </>
+  );
+}
+
+type TypeRowProps = { type: Connector; app: App | undefined; owner: boolean; online: boolean; isRead: boolean; busy: boolean; open: boolean; onToggle: () => void; onDelete: () => void };
+
+/** 種類の 1 行。登録の有無は、読めてから出す。変える操作はオーナーにだけ出す */
+function TypeRow({ type, app, owner, online, isRead, busy, open, onToggle, onDelete }: TypeRowProps) {
+  const { t, locale } = useI18n();
+  const name = type.name[locale];
+  const needsApp = type.app === "team";
+  const openKey = app === undefined ? "screens.connectors.team.register" : "screens.connectors.team.replace";
+  return (
+    <div className="nd-plugin-offer">
+      <div>
+        <strong>{name}</strong> {!needsApp || !isRead ? null : app === undefined ? <StatusBadge tone="neutral" labelKey="screens.connectors.team.states.missing" /> : <StatusBadge tone="done" labelKey="screens.connectors.team.states.registered" />}
+        <p className="nd-note">
+          {!needsApp ? (
+            t("screens.connectors.team.unneeded")
+          ) : !isRead ? (
+            type.use[locale]
+          ) : app === undefined ? (
+            t("screens.connectors.team.missing")
+          ) : (
+            <>
+              {t("screens.connectors.team.updatedAt")} <TimeText iso={app.updated_at} mode="absolute" />
+            </>
+          )}
+        </p>
+      </div>
+      {!owner || !needsApp || !isRead ? null : (
+        <div className="nd-plugin-kinds">
+          <Button {...(app === undefined ? { variant: "primary" as const } : {})} data-opens={type.id} aria-label={t(`${openKey}Of`, { name })} aria-expanded={open} needsConnection={!online} busy={busy} onClick={onToggle}>
+            {t(openKey)}
+          </Button>
+          {app === undefined ? null : (
+            <Button aria-label={t("screens.connectors.team.deleteOf", { name })} needsConnection={!online} busy={busy} onClick={onDelete}>
+              {t("screens.connectors.team.delete")}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+type AppFormProps = { name: string; isReplacing: boolean; busy: boolean; online: boolean; onCancel: () => void; onSend: (values: Values) => void };
+
+/** 登録と入れ替えの欄。閉じると、入力した秘密も消える */
+function AppForm({ name, isReplacing, busy, online, onCancel, onSend }: AppFormProps) {
+  const { t } = useI18n();
+  const [clientId, setClientId] = useState("");
+  const [secret, setSecret] = useState("");
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const opener = useRef<Element | null>(null);
+  const cancel = () => {
+    onCancel();
+    if (opener.current instanceof HTMLElement) opener.current.focus();
+  };
+  const { box, request } = useCancel({ busy, onCancel: cancel });
+  useEffect(() => {
+    opener.current = document.activeElement;
+    box.current?.querySelector("input")?.focus();
+  }, [box]);
+  const submit = () => {
+    const checked = errorsOf(isReplacing ? "connector_apps.update" : "connector_apps.create", { client_id: clientId, client_secret: secret });
+    setErrors(checked.errors ?? {});
+    if (checked.errors === null) onSend(checked.values);
+  };
+  const returnUrl = `${window.location.origin}${CONNECTOR_RETURN_PATH}`;
+  return (
+    <div ref={box} className="nd-plugin-more" data-part="app-form">
+      <p>{t("screens.connectors.team.guide", { name })}</p>
+      <p>
+        <code>{returnUrl}</code> <CopyButton text={returnUrl} labelKey="screens.connectors.team.copyReturn" />
+      </p>
+      {isReplacing ? <p className="nd-note">{t("screens.connectors.team.replaceNote")}</p> : null}
+      <TextField label={t(isReplacing ? "screens.connectors.team.otherClientId" : "fields.connector_apps_create.client_id.label")} value={clientId} onChange={setClientId} errorKey={errors["client_id"]} />
+      <TextField label={t("fields.connector_apps_create.client_secret.label")} value={secret} onChange={setSecret} errorKey={errors["client_secret"]} secret={{ sending: busy }} />
+      <div className="nd-plugin-kinds">
+        <Button variant="primary" needsConnection={!online} busy={busy} onClick={submit}>
+          {t(isReplacing ? "screens.connectors.team.replaceSend" : "screens.connectors.team.registerSend")}
+        </Button>
+        <Button onClick={request}>{t("common.cancel")}</Button>
+      </div>
+    </div>
+  );
+}

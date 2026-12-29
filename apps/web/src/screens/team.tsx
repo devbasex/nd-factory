@@ -1,7 +1,9 @@
+import { type Connector, connectorsOn } from "@nd-factory/contracts/connectors";
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { Activity, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { generatePath, Link, type Location, useHref, useLocation, useNavigate, useSearchParams } from "react-router";
+import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { FrameState, ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey, type Translator } from "../i18n/translate.ts";
@@ -36,10 +38,11 @@ import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { SecretNames } from "./shared/secret-names.tsx";
 import { ActionNotes, AskDialog, errorsOf, KeptNote, ListState as SharedListState, rowsOf } from "./shared/settings-parts.tsx";
+import { TeamConnectors } from "./team-connectors.tsx";
 import { CreateTeamEntry } from "./team-create.tsx";
 import { type UsageSummary, UsageScreen } from "./usage.tsx";
 
-// R9 設定の「チーム」。名前・メンバーと招待・GitHub との接続・プロジェクト（件数と受け入れ待ちの数と、一覧（R27）へのリンクだけ）・シークレット・利用量と上限・監査ログを
+// R9 設定の「チーム」。名前・メンバーと招待・GitHub との接続・プロジェクト（件数と受け入れ待ちの数と、一覧（R27）へのリンクだけ）・コネクタ・シークレット・利用量と上限・監査ログを
 // 項目に並べる（users-and-teams.md の「フロントの決まり」、web-settings.md の「設定」）。一番上に、開いているチームの名前と自分の役割を出し、
 // 押すとヘッダーと同じ切り替えでチームを替え・作れる。選んでいるチームはヘッダーとそろえる。
 // オフラインでは「読めない」ページで、つながっていない端末で開いても中身を出さない。割り当てを受け入れるは確定待ちの操作で、
@@ -549,6 +552,7 @@ type TeamView = Pick<TeamBodyProps, "client" | "io" | "frame" | "self" | "teamId
     action: SettingsAction;
     team: Team;
     seats: Seat[];
+    connectors: readonly Connector[];
     usage: UsageSummary | null;
     setUsage: (usage: UsageSummary | null) => void;
     secrets: readonly Secret[] | null;
@@ -597,6 +601,17 @@ function projectsItem({ teamId, t, projects, transfers, owner }: TeamView): Sett
   };
 }
 
+// トグル connectors が Off の間は、設定の枠が項目ごと出さない（settings/served-items.ts）
+function connectorsItem({ client, io, returnTo, teamId, t, owner, connectors }: TeamView): SettingsItem {
+  return {
+    id: "connectors",
+    title: "settings.team.connectors",
+    state: null,
+    value: t(connectors.length === 0 ? "screens.connectors.team.none" : "settings.team.connectorCount", { count: connectors.length }),
+    body: <TeamConnectors {...{ client, io, teamId, returnTo, owner }} types={connectors} />,
+  };
+}
+
 function secretsItem({ client, io, frame, returnTo, teamId, t, owner, secrets, setSecrets }: TeamView): SettingsItem {
   return {
     id: "secrets",
@@ -626,6 +641,7 @@ function teamItems(view: TeamView): SettingsItem[] {
     membersItem(view),
     githubItem(view),
     projectsItem(view),
+    connectorsItem(view),
     secretsItem(view),
     {
       id: "usage",
@@ -687,6 +703,7 @@ function TeamBody({ client, io, frame, self, teamId, onKeep, kept }: TeamBodyPro
   const role = frame.role(null);
   const owner = role === "owner";
   const online = io.online();
+  const connectors = connectorsOn(useContext(FeatureFlagsContext));
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [secrets, setSecrets] = useState<readonly Secret[] | null>(null);
   const detail = main.kind === "rows" ? main.value : null;
@@ -696,7 +713,7 @@ function TeamBody({ client, io, frame, self, teamId, onKeep, kept }: TeamBodyPro
     // 読めていない間も、見出しと区分のタブは出す
     body = <SettingsFrame tab="team" teamId={teamId} selector={selector} notice={unreadState(main, reload)} items={[]} />;
   } else {
-    const items = teamItems({ client, io, frame, self, teamId, ...lists, t, returnTo, role, owner, online, action, team, seats: detail.seats, usage, setUsage, secrets, setSecrets });
+    const items = teamItems({ client, io, frame, self, teamId, ...lists, t, returnTo, role, owner, online, action, team, seats: detail.seats, connectors, usage, setUsage, secrets, setSecrets });
     body = (
       <div data-state="rows">
         <SettingsFrame

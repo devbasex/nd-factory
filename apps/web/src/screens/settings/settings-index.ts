@@ -44,6 +44,7 @@ export const TEAM_ITEMS = servedOnly([
   { id: "members", title: "settings.team.members" },
   { id: "github", title: "settings.team.github" },
   { id: "projects", title: "settings.team.projects" },
+  { id: "connectors", title: "settings.team.connectors" },
   { id: "secrets", title: "settings.secrets.title" },
   { id: "usage", title: "settings.team.usage" },
   { id: "audit", title: "settings.team.audit" },

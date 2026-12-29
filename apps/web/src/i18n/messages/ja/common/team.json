@@ -111,6 +111,34 @@
         "required": "ドメインを入力してください",
         "invalid": "example.com のように、ドメインだけを入力してください。IP アドレスとポート番号は登録できません"
       }
+    },
+    "connector_apps_create": {
+      "client_id": {
+        "label": "クライアント ID",
+        "required": "クライアント ID を入力してください",
+        "tooLong": "クライアント ID が長すぎます",
+        "invalid": "クライアント ID を入力し直してください"
+      },
+      "client_secret": {
+        "label": "クライアントの秘密",
+        "required": "クライアントの秘密を入力してください",
+        "tooLong": "クライアントの秘密が長すぎます",
+        "invalid": "クライアントの秘密に、空白・改行・全角の文字が入っています。コピーし直してください"
+      }
+    },
+    "connector_apps_update": {
+      "client_id": {
+        "label": "クライアント ID",
+        "required": "クライアント ID を入力してください",
+        "tooLong": "クライアント ID が長すぎます",
+        "invalid": "クライアント ID を入力し直してください"
+      },
+      "client_secret": {
+        "label": "クライアントの秘密",
+        "required": "クライアントの秘密を入力してください",
+        "tooLong": "クライアントの秘密が長すぎます",
+        "invalid": "クライアントの秘密に、空白・改行・全角の文字が入っています。コピーし直してください"
+      }
     }
   }
 }

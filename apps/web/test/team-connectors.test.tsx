@@ -1,0 +1,203 @@
+import type { Connector } from "@nd-factory/contracts/connectors";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
+import { createI18n } from "../src/i18n/context.ts";
+import { TeamConnectors } from "../src/screens/team-connectors.tsx";
+import { buttonNamed, click, NOW, render, typeInto, unmountAll, until } from "./support/render.tsx";
+import { installLocks } from "./support/signout-env.ts";
+
+// 設定の「チーム」のコネクタの項目（docs/nd-factory/connector-connections.md の「チームのページ」）。
+// チームが登録する種類は宣言にまだ無いので、作り物の種類を渡す。トグルでの出し分けは team-screen.test.tsx が見る
+
+type Item = Record<string, unknown>;
+type Answer = { ok: true; item: unknown } | { ok: false; status: number; reason: string };
+
+const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
+const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
+const SECRET = "example-value-1";
+const typeOf = (id: string, name: string, app: Connector["app"]) => ({ id, name: { ja: name, en: name }, use: { ja: "ファイルの検索", en: "Search files" }, type: "oauth", app }) as unknown as Connector;
+const TYPES = [typeOf("acme_wiki", "Acme Wiki", "auto"), typeOf("acme_drive", "Acme Drive", "team"), typeOf("acme_chat", "Acme Chat", "team")];
+const app = (connector: string, version = 1): Item => ({ connector, updated_at: "2026-01-01T00:00:00.000Z", version });
+
+beforeEach(() => installLocks());
+afterEach(unmountAll);
+
+type Options = { owner?: boolean; types?: readonly Connector[]; apps?: Item[]; refuse?: Answer; canList?: () => boolean };
+
+/** 登録を持つ作り物のサーバー。秘密は受け取るだけで、返さない */
+function open({ owner = true, types = TYPES, apps = [], refuse, canList = () => true }: Options = {}) {
+  const sent: { name: string; item: Item }[] = [];
+  const server = { apps, refuse };
+  const write = (name: string, item: Item): Answer => {
+    if (server.refuse !== undefined) return server.refuse;
+    const connector = item["connector"] as string;
+    const others = server.apps.filter((one) => one["connector"] !== connector);
+    if (name === "connector_apps.delete") {
+      server.apps = others;
+      return { ok: true, item: { connector } };
+    }
+    const row = app(connector, name === "connector_apps.create" ? 1 : (item["version"] as number) + 1);
+    server.apps = [...others, row];
+    return { ok: true, item: row };
+  };
+  const client = {
+    call: async (name: string, [item]: readonly Item[]) => {
+      sent.push({ name, item: item! });
+      const result = name !== "connector_apps.list" ? write(name, item!) : canList() ? { ok: true, items: server.apps, next_cursor: null } : { ok: false, status: 503, reason: "unavailable" };
+      return { kind: "response", status: 200, result: { ok: true, results: [result] }, retryAfter: null, date: null, owner: SESSION };
+    },
+  } as unknown as RouteClient<"R9">;
+  const io = {
+    online: () => true,
+    readTime: async () => null,
+    device: null,
+    auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
+    clock: { epochMs: () => NOW },
+  } as unknown as ScreenIo;
+  const { host } = render(<TeamConnectors {...{ client, io, owner, types }} teamId={TEAM} returnTo={`/t/${TEAM}`} />, createI18n("ja", "UTC", () => NOW));
+  const row = (connector: string) => host.querySelector<HTMLElement>(`[data-connector="${connector}"]`)!;
+  const field = (label: string) => [...host.querySelectorAll<HTMLInputElement>("[data-part='app-form'] input")].find((input) => host.querySelector(`label[for="${input.id}"]`)?.textContent?.startsWith(label));
+  return {
+    host,
+    server,
+    row,
+    field,
+    form: () => host.querySelector<HTMLElement>("[data-part='app-form']"),
+    buttons: (connector: string) => [...row(connector).querySelectorAll("button")].map((button) => button.textContent),
+    calls: (name: string) => sent.filter((call) => call.name === name).map(({ item }) => item),
+    fill: (id: string, secret: string) => {
+      typeInto(field("クライアント ID"), id);
+      typeInto(field("クライアントの秘密"), secret);
+    },
+  };
+}
+
+/** 秘密が、文にも属性にも欄の値にも残っていない */
+const expectNoSecret = (host: HTMLElement) => {
+  expect(host.innerHTML).not.toContain(SECRET);
+  expect([...host.querySelectorAll("input")].map((input) => input.value)).not.toContain(SECRET);
+};
+
+describe("オーナー", () => {
+  it("アプリを登録でき、登録した後のページと開き直した欄に秘密を出さない", async () => {
+    const page = open();
+    await until(() => expect(page.row("acme_drive").textContent).toContain("未登録"));
+    click(buttonNamed(page.row("acme_drive"), "アプリを登録"));
+    expect(page.form()?.textContent).toContain(`${window.location.origin}/connectors/return`);
+    expect(document.activeElement).toBe(page.field("クライアント ID"));
+    expect(page.field("クライアントの秘密")?.type).toBe("password");
+    page.fill("client-a", SECRET);
+    click(buttonNamed(page.form()!, "登録"));
+    await until(() => expect(page.row("acme_drive").textContent).toContain("登録済み"));
+    expect(page.row("acme_drive").textContent).toContain("Acme Drive のアプリを登録しました");
+    expect(page.calls("connector_apps.create")).toEqual([{ team_id: TEAM, connector: "acme_drive", client_id: "client-a", client_secret: SECRET, idempotency_key: expect.any(String) }]);
+    expect(page.row("acme_chat").textContent).toContain("未登録");
+    expect(page.form()).toBeNull();
+    expectNoSecret(page.host);
+
+    click(buttonNamed(page.row("acme_drive"), "入れ替える"));
+    expect(page.field("クライアントの秘密")?.value).toBe("");
+    expectNoSecret(page.host);
+  });
+
+  it.each([
+    ["空のままなら、クライアント ID を送らずに秘密だけを入れ替える", "", {}],
+    ["入れると、別のアプリに替える", "client-b", { client_id: "client-b" }],
+  ])("クライアント ID を%s", async (_label, id, sentId) => {
+    const page = open({ apps: [app("acme_drive", 3)] });
+    await until(() => expect(buttonNamed(page.row("acme_drive"), "入れ替える")).toBeDefined());
+    click(buttonNamed(page.row("acme_drive"), "入れ替える"));
+    page.fill(id, SECRET);
+    click(buttonNamed(page.form()!, "入れ替え"));
+    await until(() => expect(page.row("acme_drive").textContent).toContain("Acme Drive のアプリを入れ替えました"));
+    expect(page.calls("connector_apps.update")).toEqual([{ team_id: TEAM, connector: "acme_drive", version: 3, client_secret: SECRET, ...sentId }]);
+    expectNoSecret(page.host);
+  });
+
+  it("削除は、戻せないことを確かめてから送り、未登録に戻す", async () => {
+    const page = open({ apps: [app("acme_drive", 2)] });
+    await until(() => expect(buttonNamed(page.row("acme_drive"), "削除")).toBeDefined());
+    click(buttonNamed(page.row("acme_drive"), "削除"));
+    const dialog = page.host.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("全員が接続し直すまで使えません");
+    expect(page.calls("connector_apps.delete")).toEqual([]);
+    click(buttonNamed(dialog, "削除"));
+    await until(() => expect(page.row("acme_drive").textContent).toContain("未登録"));
+    expect(page.calls("connector_apps.delete")).toEqual([{ team_id: TEAM, connector: "acme_drive", version: 2 }]);
+    expect(page.row("acme_drive").textContent).toContain("Acme Drive のアプリを削除しました");
+  });
+
+  it("空の欄と、空白の入った秘密は、送らずに欄の下へ理由を出す", async () => {
+    const page = open();
+    await until(() => expect(buttonNamed(page.row("acme_drive"), "アプリを登録")).toBeDefined());
+    click(buttonNamed(page.row("acme_drive"), "アプリを登録"));
+    click(buttonNamed(page.form()!, "登録"));
+    expect(page.form()?.textContent).toContain("クライアント ID を入力してください");
+    expect(page.form()?.textContent).toContain("クライアントの秘密を入力してください");
+    page.fill("client-a", "with space");
+    click(buttonNamed(page.form()!, "登録"));
+    expect(page.form()?.textContent).toContain("空白・改行・全角の文字が入っています");
+    expect(page.calls("connector_apps.create")).toEqual([]);
+  });
+
+  it("キャンセルすると、入力した秘密を捨て、開いたボタンへ戻る", async () => {
+    const page = open();
+    await until(() => expect(buttonNamed(page.row("acme_drive"), "アプリを登録")).toBeDefined());
+    const opener = buttonNamed(page.row("acme_drive"), "アプリを登録")!;
+    opener.focus();
+    click(opener);
+    page.fill("client-a", SECRET);
+    click(buttonNamed(page.form()!, "キャンセル"));
+    expect(page.form()).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    click(opener);
+    expectNoSecret(page.host);
+  });
+
+  it.each([
+    ["connector_app_taken", 409, "先にアプリが登録されています"],
+    ["connector_app_unneeded", 400, "アプリの登録は不要です"],
+    ["feature_disabled", 404, "今はコネクタを使えません"],
+  ])("%s で断られたら、理由をその行に出し、入力を残す", async (reason, status, text) => {
+    const page = open({ refuse: { ok: false, status, reason } });
+    await until(() => expect(buttonNamed(page.row("acme_drive"), "アプリを登録")).toBeDefined());
+    click(buttonNamed(page.row("acme_drive"), "アプリを登録"));
+    page.fill("client-a", SECRET);
+    click(buttonNamed(page.form()!, "登録"));
+    await until(() => expect(page.row("acme_drive").querySelector('[data-part="connector-note"]')?.textContent).toContain(text));
+    expect(page.field("クライアント ID")?.value).toBe("client-a");
+  });
+});
+
+describe("種類の行", () => {
+  it("メンバーには、登録の有無だけを出し、変える操作を出さない", async () => {
+    const page = open({ owner: false, apps: [app("acme_drive")] });
+    await until(() => expect(page.row("acme_drive").textContent).toContain("登録済み"));
+    expect(page.row("acme_chat").textContent).toContain("オーナーがアプリを登録するまで、メンバーは接続できません");
+    expect(page.host.querySelectorAll("button")).toHaveLength(0);
+  });
+
+  it("登録の要らない種類は、オーナーにも登録のボタンを出さない", async () => {
+    const page = open({ types: TYPES.slice(0, 1) });
+    await until(() => expect(page.calls("connector_apps.list")).toHaveLength(1));
+    expect(page.row("acme_wiki").textContent).toContain("アプリの登録は不要です");
+    expect(page.buttons("acme_wiki")).toEqual([]);
+  });
+
+  it("使える種類が 1 つも無ければ、そのことを出し、登録を読まない", () => {
+    const page = open({ types: [] });
+    expect(page.host.textContent).toContain("使えるコネクタは、まだありません");
+    expect(page.calls("connector_apps.list")).toEqual([]);
+  });
+
+  it("登録を読めなければ、未登録と出さずに読み直しを出し、読めたら操作を出す", async () => {
+    let isDown = true;
+    const page = open({ canList: () => !isDown });
+    await until(() => expect(page.host.querySelector('[data-part="connectors-unread"]')).not.toBeNull());
+    expect(page.row("acme_drive").textContent).not.toContain("未登録");
+    expect(page.buttons("acme_drive")).toEqual([]);
+    isDown = false;
+    click(buttonNamed(page.host.querySelector<HTMLElement>('[data-part="connectors-unread"]')!, "もう一度読む"));
+    await until(() => expect(page.buttons("acme_drive")).toEqual(["アプリを登録"]));
+  });
+});

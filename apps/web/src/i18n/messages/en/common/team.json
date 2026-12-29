@@ -111,6 +111,34 @@
         "required": "Enter a domain",
         "invalid": "Enter only a domain, such as example.com. IP addresses and port numbers are not allowed"
       }
+    },
+    "connector_apps_create": {
+      "client_id": {
+        "label": "Client ID",
+        "required": "Enter the client ID",
+        "tooLong": "The client ID is too long",
+        "invalid": "Enter the client ID again"
+      },
+      "client_secret": {
+        "label": "Client secret",
+        "required": "Enter the client secret",
+        "tooLong": "The client secret is too long",
+        "invalid": "The client secret contains spaces, line breaks, or unsupported characters. Copy it again"
+      }
+    },
+    "connector_apps_update": {
+      "client_id": {
+        "label": "Client ID",
+        "required": "Enter the client ID",
+        "tooLong": "The client ID is too long",
+        "invalid": "Enter the client ID again"
+      },
+      "client_secret": {
+        "label": "Client secret",
+        "required": "Enter the client secret",
+        "tooLong": "The client secret is too long",
+        "invalid": "The client secret contains spaces, line breaks, or unsupported characters. Copy it again"
+      }
     }
   }
 }
