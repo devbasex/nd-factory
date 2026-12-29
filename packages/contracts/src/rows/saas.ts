@@ -3,7 +3,7 @@ import { flagName } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { rowCodec } from "../row-codec.ts";
 import { utcDateTime } from "../values.ts";
-import { overwriteRow, versionlessRow, type RowKey } from "./common.ts";
+import { expireAfterDays, expireAt, overwriteRow, ROW_KEEP_DAYS, versionlessRow, type RowKey } from "./common.ts";
 
 // db-saas の行（docs/nd-factory/detail/saas-admin.md の「db-saas の行」）。環境ごとのフィーチャートグルの値と SaaS オーナーと開発者モードを置く。
 // フラグの値はどれも 1 つの区切り FLAGS に置き、API の提供者が 1 回の強整合の読みで全部を引く
@@ -75,8 +75,12 @@ export const usageDayRow = versionlessRow(1, {
   operations: z.array(usageCount),
   flags: z.array(usageCount),
   counted_at: utcDateTime,
+  // usageDayExpireAt の値。期限を付ける前の版が書いた行には無い
+  expire_at: expireAt.optional(),
 });
 export type UsageDayRow = z.infer<typeof usageDayRow>;
+// 日ごとの行は、数えて書いてから ROW_KEEP_DAYS 日で消える
+export const usageDayExpireAt = (row: Pick<UsageDayRow, "counted_at">): number => expireAfterDays(row.counted_at, ROW_KEEP_DAYS);
 export const usageDayKey = (row: Pick<UsageDayRow, "day">): RowKey => ({ pk: USAGE_PK, sk: `DAY#${row.day}` });
 export const usageDayCodec = rowCodec({ latest: { version: 1, schema: usageDayRow }, writeVersion: 1, keyOf: usageDayKey });
 

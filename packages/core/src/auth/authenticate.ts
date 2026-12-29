@@ -183,6 +183,8 @@ export type DelegationRecord = {
   readonly revokedAt: string | null;
   readonly scope: DelegationScope;
   readonly clientName: string;
+  // 委任の行の expire_at。使った時刻の行に写し、2 つの行を一緒に消す。期限を付ける前の版が書いた行では null
+  readonly expireAt: number | null;
   readonly stored: StoredVersion;
 };
 
@@ -419,10 +421,11 @@ function delegationUnchanged(userId: Id<"usr">, delegationId: Id<"dlg">, stored:
 
 // 使った時刻の行の書き込み。行が無ければ作り、last_used_at が DELEGATION_TOUCH_MS より前なら読んだ行の version と incarnation を条件に置き換える。
 // 書かなくてよいときは null。行を読めなければ（行の版の読み手が拒んだ）書かずに unreadable を返し、呼び手が warn を出す
-function usedWrite(userId: Id<"usr">, delegationId: Id<"dlg">, used: StoredRow | null, deps: AuthDeps): TransactItem | "unreadable" | null {
+function usedWrite(userId: Id<"usr">, delegationId: Id<"dlg">, row: DelegationRecord, used: StoredRow | null, deps: AuthDeps): TransactItem | "unreadable" | null {
   const at = deps.clock.iso();
+  const expiry = row.expireAt === null ? {} : { expire_at: row.expireAt };
   if (used === null) {
-    return putIfAbsent({ table: "users", item: rowToCreate(delegationUsedCodec, { delegation_id: delegationId, user_id: userId, last_used_at: at, version: 1 }), onConflict: "fail" });
+    return putIfAbsent({ table: "users", item: rowToCreate(delegationUsedCodec, { delegation_id: delegationId, user_id: userId, last_used_at: at, ...expiry, version: 1 }), onConflict: "fail" });
   }
   const read = readRow(delegationUsedCodec, used);
   if (!read.ok) return "unreadable";
@@ -430,7 +433,7 @@ function usedWrite(userId: Id<"usr">, delegationId: Id<"dlg">, used: StoredRow |
   if (Number.isFinite(last) && deps.clock.epochMs() - last < DELEGATION_TOUCH_MS) return null;
   return replaceIfVersion({
     table: "users",
-    item: rowReplaceOf(delegationUsedCodec, used, { ...read.row, last_used_at: at }) as Row,
+    item: rowReplaceOf(delegationUsedCodec, used, { ...read.row, last_used_at: at, ...expiry }) as Row,
     version: read.row.version,
     incarnation: read.row.incarnation,
     expect: { version: read.stored.version, incarnation: read.stored.incarnation },
@@ -442,7 +445,7 @@ function usedWrite(userId: Id<"usr">, delegationId: Id<"dlg">, used: StoredRow |
 // 書けなくても主体は決めたまま続ける（次の要求で書き直す）。ログに行の値と委任の ID を出さない
 async function touch(userId: Id<"usr">, delegationId: Id<"dlg">, row: DelegationRecord, used: StoredRow | null, deps: AuthDeps): Promise<void> {
   const warn = (fields: Record<string, unknown>): void => deps.log?.warn("委任の最後に使った時刻を書けない", { principal: "delegation", ...fields });
-  const write = usedWrite(userId, delegationId, used, deps);
+  const write = usedWrite(userId, delegationId, row, used, deps);
   if (write === null) return;
   if (write === "unreadable") {
     warn({ result: "unreadable" });

@@ -4,7 +4,7 @@ import { idOf } from "../ids.ts";
 import { utcDateTime } from "../values.ts";
 import { approvalGate } from "./decisions.ts";
 import { storageItem, storageNoticeKind, storedStorageNoticeKind } from "./local.ts";
-import { ISSUE_TITLE_MAX, overwriteRow, type RowKey, sha256Hex } from "./common.ts";
+import { expireAfterDays, expireAt, ISSUE_TITLE_MAX, overwriteRow, ROW_KEEP_DAYS, type RowKey, sha256Hex } from "./common.ts";
 
 // db-notices の行（知らせ・通知先）
 
@@ -73,8 +73,12 @@ export const noticeRow = overwriteRow(1, {
   deliveries: z.record(idOf("dst"), noticeDelivery),
   // まとめて受け取る通知先へ送るのを待つ間だけ付ける印（スパースインデックス digest-pending のパーティションキー）。待ちが無くなれば消し、索引から外れる
   digest_pending: z.literal(DIGEST_PENDING).optional(),
+  // noticeExpireAt の値。期限を付ける前の版が書いた行には無い
+  expire_at: expireAt.optional(),
 });
 export type NoticeRow = z.infer<typeof noticeRow>;
+// 通知は、届いてから ROW_KEEP_DAYS 日で消える
+export const noticeExpireAt = (row: Pick<NoticeRow, "occurred_at">): number => expireAfterDays(row.occurred_at, ROW_KEEP_DAYS);
 export const noticeKey = (row: NoticeRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `NOTICE#${row.occurred_at}#${row.notice_id}` });
 
 // 通知先（USER#<利用者> / DEST#<通知先>）。上書き。宛先の値は秘密の器に置き、行は名前と要約値と末尾 4 字だけを持つ

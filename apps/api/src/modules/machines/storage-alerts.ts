@@ -14,7 +14,7 @@ import {
   type StorageNoticeKind,
 } from "@nd-factory/contracts/rows/local";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
-import { noticeCodec, STORAGE_NOTICE_TOP_MAX, type StorageNoticeFacts } from "@nd-factory/contracts/rows/notices";
+import { noticeCodec, noticeExpireAt, STORAGE_NOTICE_TOP_MAX, type StorageNoticeFacts } from "@nd-factory/contracts/rows/notices";
 import { acknowledgeStorageAlert, nextStorageAlert, storageAlertLevelOf } from "@nd-factory/contracts/storage-alerts";
 import { createClock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
@@ -51,7 +51,8 @@ function noticeWrite(row: Pick<MachineRow, "user_id" | "machine_id" | "name">, n
     forecast_seconds: storage?.forecast_seconds ?? null,
     top: storage?.top.slice(0, STORAGE_NOTICE_TOP_MAX) ?? [],
   };
-  const item = rowToCreate(noticeCodec, { version: 1, notice_id: newId("ntc", createClock(() => nowMs)), user_id: row.user_id, kind: "storage", target_id: row.machine_id, storage: facts, occurred_at: new Date(nowMs).toISOString(), deliveries: {} });
+  const occurredAt = new Date(nowMs).toISOString();
+  const item = rowToCreate(noticeCodec, { version: 1, notice_id: newId("ntc", createClock(() => nowMs)), user_id: row.user_id, kind: "storage", target_id: row.machine_id, storage: facts, occurred_at: occurredAt, deliveries: {}, expire_at: noticeExpireAt({ occurred_at: occurredAt }) });
   return putIfAbsent({ table: "notices", item, onConflict: "fail" });
 }
 

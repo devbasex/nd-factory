@@ -1,4 +1,4 @@
-import { noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
+import { noticeCodec, noticeExpireAt, type NoticeRow } from "@nd-factory/contracts/rows/notices";
 import { createClock } from "@nd-factory/core/clock";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -41,6 +41,6 @@ export async function noticeWrites(db: Db, about: About, now: string): Promise<T
   const row = { ...rest, ...(issues.length === 0 ? {} : { issue_numbers: issues.map((i) => numberOf(i.issue)) }), ...(approval === undefined ? {} : { approval }) };
   const clock = createClock(() => Date.parse(now));
   return (await recipientsOf(db, about.project_id, started_by)).map((user_id) =>
-    putIfAbsent({ table: "notices", item: rowToCreate(noticeCodec, { ...row, version: 1, notice_id: newId("ntc", clock), user_id, occurred_at: now, deliveries: {} }), onConflict: "rebuild" }),
+    putIfAbsent({ table: "notices", item: rowToCreate(noticeCodec, { ...row, version: 1, notice_id: newId("ntc", clock), user_id, occurred_at: now, deliveries: {}, expire_at: noticeExpireAt({ occurred_at: now }) }), onConflict: "rebuild" }),
   );
 }

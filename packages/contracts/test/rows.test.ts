@@ -317,7 +317,7 @@ describe("行の形（受け入れ条件 8）", () => {
     expect(Object.keys((delegation.schema as z.ZodObject).shape)).not.toContain("last_used_at");
     expect(delegation.schema.parse({ ...delegation.sample, last_used_at: AT })).not.toHaveProperty("last_used_at");
     expect(keyOf("delegation_used", used.sample)).toEqual({ pk: `USER#${USR}`, sk: `DELEGATION_USED#${String(used.sample["delegation_id"])}` });
-    expect(Object.keys((used.schema as z.ZodObject).shape).sort()).toEqual(["delegation_id", "incarnation", "last_used_at", "schema_version", "user_id", "version"]);
+    expect(Object.keys((used.schema as z.ZodObject).shape).sort()).toEqual(["delegation_id", "expire_at", "incarnation", "last_used_at", "schema_version", "user_id", "version"]);
     const validate = ajv.compile(z.toJSONSchema(used.schema));
     const rejected = ["delegation_id", "user_id", "last_used_at", "version", "incarnation"].map((column) => without(used.sample, column));
     rejected.push({ ...used.sample, last_used_at: "2026-11-17T12:04:05+09:00" }, { ...used.sample, delegation_id: USR });
@@ -439,7 +439,7 @@ describe("TABLES", () => {
       expect(spec.sortKey).toBe(spec.purpose === "idempotency" ? null : "sk");
     }
     const ttl = Object.values(TABLES).filter((t) => t.ttlAttribute === "expire_at").map((t) => t.purpose);
-    expect(ttl.sort()).toEqual(["audit", "connectors", "idempotency", "local", "projects", "secrets", "users"]);
+    expect(ttl.sort()).toEqual(["audit", "connectors", "idempotency", "local", "notices", "projects", "saas", "secrets", "teams", "users"]);
   });
 
   it("11 の索引の鍵と写す列が詳細設計と一致する", () => {
@@ -487,7 +487,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["acceptance_start", "acceptance_test", "acceptance_tests", "answered_digest", "audit", "auth_login", "browser_connection", "browser_presence", "chunk", "connection", "connector_confirmation", "connector_flow", "connector_proof", "consultation_diff", "github_code", "github_flow", "github_request", "idempotency", "local_input", "local_session", "login_link", "mission_token", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "own_issues", "queue_view", "read_mark", "registration", "runs", "secret_check", "secret_deleted", "secret_scan", "secret_transfer", "session_carry", "session_commands", "session_editor", "session_handoff", "session_queue", "session_revocation", "session_terminal", "setting_plan", "status", "storage_record", "sub_patrol_pointer", "tail", "talk_chunk", "talk_view"]);
+    expect(holders.sort()).toEqual(["acceptance_start", "acceptance_test", "acceptance_tests", "answered_digest", "audit", "auth_login", "browser_connection", "browser_presence", "chunk", "connection", "connector_confirmation", "connector_flow", "connector_proof", "consultation_diff", "delegation", "delegation_used", "github_code", "github_flow", "github_request", "idempotency", "invitation", "local_input", "local_session", "login_link", "mission_token", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "notice", "own_issues", "queue_view", "read_mark", "registration", "runs", "secret_check", "secret_deleted", "secret_scan", "secret_transfer", "session_carry", "session_commands", "session_editor", "session_handoff", "session_queue", "session_revocation", "session_terminal", "setting_plan", "status", "storage_record", "sub_patrol_pointer", "tail", "talk_chunk", "talk_view", "usage_day"]);
   });
 
   const base = Object.values(TABLES);

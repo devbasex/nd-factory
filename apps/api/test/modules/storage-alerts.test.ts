@@ -59,6 +59,7 @@ describe("ハートビートでのストレージの通知", () => {
       }),
     ]);
     expect(noticesOf(e)[0]).not.toHaveProperty("project_id");
+    expect(noticesOf(e)[0]?.["expire_at"]).toBe(Math.floor(Date.parse(String(noticesOf(e)[0]?.["occurred_at"])) / 1000) + 90 * 86_400);
     expect(watchOf(e)).toMatchObject({ machine_id: MCH, user_id: OWNER, purge_pending: "1" });
     expect(machineRowNow(e)).toMatchObject({ storage_alert: { level: "attention", acknowledged_at: null, normal_since: null }, storage_watched: true });
   });

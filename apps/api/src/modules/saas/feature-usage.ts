@@ -2,7 +2,7 @@ import { FEATURE_FLAG_NAMES, type FeatureFlagName } from "@nd-factory/contracts/
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import { OPERATIONS, UNSERVED_OPERATIONS, type OperationName } from "@nd-factory/contracts/operations";
 import type { AuditRow } from "@nd-factory/contracts/rows/audit";
-import { FLAGS_PK, globalFlagCodec, USAGE_PK, usageDayCodec, userFlagCodec, type FeatureUsageReport, type UsageCount, type UsageDayRow, type UsageStatus } from "@nd-factory/contracts/rows/saas";
+import { FLAGS_PK, globalFlagCodec, USAGE_PK, usageDayCodec, usageDayExpireAt, userFlagCodec, type FeatureUsageReport, type UsageCount, type UsageDayRow, type UsageStatus } from "@nd-factory/contracts/rows/saas";
 import type { Clock } from "@nd-factory/core/clock";
 import { putIfAbsent, rowToCreate, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
@@ -189,7 +189,8 @@ export async function countFeatureUsage({ db, clock, log }: { readonly db: Db; r
   const [partitions, flagsOn] = await Promise.all([auditPartitions(db), flagsOnForAnyone(db)]);
   for (const day of missing) {
     const counter = await countDay(db, partitions, day);
-    const item = rowToCreate(usageDayCodec, { day, ...counter.result(flagsOn), counted_at: clock.iso() });
+    const countedAt = clock.iso();
+    const item = rowToCreate(usageDayCodec, { day, ...counter.result(flagsOn), counted_at: countedAt, expire_at: usageDayExpireAt({ counted_at: countedAt }) });
     // 並んだ回が先に書いていれば、そのままにする
     const { ok } = await writeAtomically(db, [putIfAbsent({ table: "saas", item, onConflict: "fail" })]);
     log.info("feature_usage_counted", { day, written: ok });
