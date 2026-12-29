@@ -82,9 +82,9 @@
 | 同じ人が、シークレットを登録する欄 | [画像](issue-3254-pc-two-register.png) | [画像](issue-3254-phone-two-register.png) |
 | 同じ人が、シークレットの使うグループを変える所 | [画像](../../manual/images/account-groups-move.webp) | [画像](issue-3254-phone-two-move.png) |
 | 使うグループを変えた直後 | [画像](../../manual/images/account-groups-moved.webp) | [画像](issue-3254-phone-moved.png) |
-| 同じ人が、PC から転送で、同じ名前の候補を同じグループへ登録しようとした | [画像](issue-3326-pc-same.png) | [画像](issue-3326-phone-same.png) |
-| 同じ人が、PC から転送で、同じ名前の候補の登録先を分けた | [画像](../../manual/images/account-groups-transfer.png) | [画像](issue-3326-phone-chosen.png) |
-| 同じ人の、PC から転送の結果 | [画像](issue-3326-pc-result.png) | [画像](issue-3326-phone-result.png) |
+| 同じ人が、PC から転送で、同じ名前の候補を同じグループへ登録しようとした | [画像](issue-3326-pc-same.webp) | [画像](issue-3326-phone-same.webp) |
+| 同じ人が、PC から転送で、同じ名前の候補の登録先を分けた | [画像](../../manual/images/account-groups-transfer.webp) | [画像](issue-3326-phone-chosen.webp) |
+| 同じ人の、PC から転送の結果 | [画像](issue-3326-pc-result.webp) | [画像](issue-3326-phone-result.webp) |
 | 同じ人の、会話のシークレットの入力のカード | [画像](issue-3254-pc-two-card.png) | [画像](issue-3254-phone-two-card.png) |
 | 同じ人の、始めるダイアログ（前に使ったプロジェクト） | [画像](issue-3325-pc-start.png) | [画像](issue-3325-phone-start.png) |
 | 同じ人の、始めるダイアログ（初めてのプロジェクト） | [画像](issue-3325-pc-start-first.png) | [画像](issue-3325-phone-start-first.png) |
