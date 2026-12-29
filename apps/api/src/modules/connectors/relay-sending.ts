@@ -1,0 +1,59 @@
+import type { ConnectorConnectionRow } from "@nd-factory/contracts/rows/connectors";
+import { errorNameOf } from "@nd-factory/core/log";
+import type { ToolArguments } from "./cipher.ts";
+import type { ConnectorGrant, ConnectorRelayDeps } from "./ports.ts";
+import { type Answer, changedText, EXTERNAL_NOTE, failure, reauthText, textOf } from "./relay-answers.ts";
+import { mergeTools, toolsAreDue } from "./stored-tools.ts";
+import { createTokenSource, ReauthRequiredError } from "./tokens.ts";
+import { createUpstream, UpstreamProtocolError } from "./upstream.ts";
+
+export type Send = (connection: ConnectorConnectionRow) => Promise<Answer>;
+export type RelaySending = ReturnType<typeof createRelaySending>;
+
+/** 相手への送信。送る前に、道具が今も使えるかを確かめる */
+export function createRelaySending(deps: ConnectorRelayDeps) {
+  const { store, clock, log, settingsUrl } = deps;
+  const upstream = createUpstream(deps, createTokenSource(deps));
+
+  /** 1 日に 1 回、相手の一覧を読み直して保存する。読めなければ前の一覧のまま続ける */
+  async function withFreshTools(connector: ConnectorGrant["connector"], connection: ConnectorConnectionRow): Promise<ConnectorConnectionRow> {
+    if (!toolsAreDue(connection, clock)) return connection;
+    try {
+      const now = await upstream.listTools(connector, connection);
+      const next = { ...connection, tools: mergeTools(connection.tools ?? [], now), tools_read_at: clock.iso() };
+      return (await store.replaceConnection(connection, next)) ?? next;
+    } catch (error) {
+      if (error instanceof ReauthRequiredError) throw error;
+      log.warn("コネクタの道具の一覧を読み直せない", { connector: connector.id, error: errorNameOf(error) });
+      return connection;
+    }
+  }
+
+  /** 道具が今も出ていて、説明が変わっていないことを確かめてから run に渡す。run と確かめの失敗は、理由の文にする */
+  async function withTool(connector: ConnectorGrant["connector"], connection: ConnectorConnectionRow, toolName: string, run: Send): Promise<Answer> {
+    const name = connector.name.en;
+    try {
+      const fresh = await withFreshTools(connector, connection);
+      const tool = fresh.tools?.find((one) => one.name === toolName);
+      if (tool === undefined) return failure("failed", `${name} did not offer ${toolName}. Try again later.`);
+      if (tool.changed !== undefined) return failure("refused", changedText(toolName, settingsUrl));
+      return await run(fresh);
+    } catch (error) {
+      if (error instanceof ReauthRequiredError) return failure("reauth_required", reauthText(name, settingsUrl));
+      if (error instanceof UpstreamProtocolError) return failure("tool_error", EXTERNAL_NOTE, error.message);
+      // 例外の文は相手の応答の本文を含みうるので、名前だけを残す
+      log.error("コネクタの相手への送信に失敗した", { connector: connector.id, error: errorNameOf(error) });
+      return failure("failed", `${name} could not be reached or refused the request. Try again later.`);
+    }
+  }
+
+  const send =
+    (connector: ConnectorGrant["connector"], toolName: string, args: ToolArguments): Send =>
+    async (connection) => {
+      const { content, structuredContent, isError = false } = await upstream.callTool(connector, connection, toolName, args);
+      const body = content.length === 0 && structuredContent !== undefined ? [textOf(JSON.stringify(structuredContent))] : content;
+      return { outcome: isError ? "tool_error" : "done", result: { isError, content: [textOf(EXTERNAL_NOTE), ...body] } };
+    };
+
+  return { withTool, send };
+}
