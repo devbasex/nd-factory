@@ -45,7 +45,10 @@ beforeAll(async () => {
   vi.restoreAllMocks();
 }, 60_000);
 beforeEach(() => widen());
+// PC のステップは、開いたときに登録の作成を自動で送る。終わる前に閉じると、最後のテストでは jsdom が消えた後に結果が届き、未処理のエラーになる（#3550）
+const registrationEnds = () => settle(() => all('[data-part="machine-register"]').forEach((part) => expect(textOf(part)).not.toContain("読み込んでいます")));
 afterEach(async () => {
+  await registrationEnds();
   await closeApp();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
