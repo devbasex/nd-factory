@@ -877,7 +877,7 @@ describe("ndf ask の検証依頼（#1007）", () => {
   // 有無は 3 通り。「済んだ」「できない」の 2 つのボタンにするのは、無い（false）だけ
   it("手順の開く所・準備・戻し方に書いた URL を、替えずに返す", async () => {
     const at = "https://staging.example.com/admin/members?tab=all";
-    const sent = { preparation: `${at} を開ける利用者`, rollback: `${at} で外す`, steps: [{ open: `管理者の画面 ${at}`, do: "加える", expect: `${at}#new に出る` }] };
+    const sent = { preparation: `${at} を開ける利用者`, rollback: `${at} で外す`, steps: [{ open: `管理者のページ ${at}`, do: "加える", expect: `${at}#new に出る` }] };
     const { w, id } = await requested({ ...VERIFY, ...sent });
     expect(await detail(w, id)).toMatchObject({ material: { verify: sent } });
   });

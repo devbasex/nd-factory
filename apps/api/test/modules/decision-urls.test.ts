@@ -13,7 +13,7 @@ const URLS: readonly (readonly [string, string])[] = [
   ["フォルダ", `${WEB}/tree/main/docs`],
   ["リリース", `${WEB}/releases/tag/v1.0.0`],
   ["比較", `${WEB}/compare/v1.0.0...v1.1.0`],
-  ["検証環境の画面", "https://staging.example.com/admin/members?tab=all#top"],
+  ["検証環境のページ", "https://staging.example.com/admin/members?tab=all#top"],
   ["共有文書", "https://nd.example.com/documents/doc_1?version=2"],
   ["ポートの付いた手元のページ", "http://localhost:3000/tenants"],
   ["公式の文書", "https://docs.example.com/guide/?token=page2"],
