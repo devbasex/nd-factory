@@ -8,7 +8,7 @@ import { click, NOW, render, unmountAll } from "./support/render.tsx";
 import { clientOf, io, settle } from "./support/screen-io.ts";
 
 // 会話の見出しからのセッションの操作（#667・#1440・#1494・#1908）。押したときに送る指示と、マシンが進めた行ごとに見出しへ出すもの。
-// マシンの進みは、行を差し替えて描き直して表す。ページの移動と配置は e2e（session-control.spec.ts）で確かめる
+// マシンの進みは、行を差し替えて描き直して表す。ページの移動は session-app.test.tsx、配置は e2e（session-control.spec.ts）で確かめる
 
 type Row = Record<string, unknown>;
 type MachineRow = ListRow<"machines.list">;

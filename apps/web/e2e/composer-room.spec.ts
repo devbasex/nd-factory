@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { humanLine, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
+import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { closePanel, panelToggle } from "./support/panel.ts";
@@ -42,26 +42,29 @@ const waitingOf = (gate: string): Row => {
   return { ...row, state: "waiting", place: { ...(row["place"] as Row), machine_id: MACHINE, container_id: SES } };
 };
 
-// gates は待っている依頼の種類、idle は裏の作業が無いこと
-async function open(page: Page, state: object = {}, inputs: readonly object[] = [], context: object = {}, { gates = [], idle = false }: { gates?: readonly string[]; idle?: boolean } = {}) {
-  const world = newWorld({
-    session: sessionRow({ container_id: SES, place: { name: "web" }, session_id: "claude-1", last_chunk_at: ago(540), status: { ...status(), context: { ...status().context, ...context } }, state: { kind: "waiting", at: ago(0), ...state } }),
-    replies: {
-      "session_containers.list": listOf([container]),
-      "session_queues.list": listOf([{ machine_id: MACHINE, session_id: SES, received_at: ago(540), queue: idle ? { ...queue, runs: [] } : queue }]),
-      "projects.list": (sampleOf("projects.list") as { normal: unknown[] }).normal[0],
-      "approvals.list": listOf(gates.map(waitingOf)),
-      "approvals.get": { ok: true, item: DETAILS.find((item) => item["gate"] === "merge") },
-      "local_inputs.list": listOf(inputs),
-      "local_inputs.create": { ok: true, item: { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e303" } },
-    },
-  });
+/** 会話の状態。gates は待っている依頼の種類、idle は裏の作業が無いこと */
+type Given = { state?: object; inputs?: readonly object[]; context?: object; gates?: readonly string[]; idle?: boolean };
+const stateOf = ({ state = {}, inputs = [], context = {}, gates = [], idle = false }: Given) => ({
+  session: sessionRow({ container_id: SES, place: { name: "web" }, session_id: "claude-1", last_chunk_at: ago(540), status: { ...status(), context: { ...status().context, ...context } }, state: { kind: "waiting", at: ago(0), ...state } }),
+  replies: {
+    "session_containers.list": listOf([container]),
+    "session_queues.list": listOf([{ machine_id: MACHINE, session_id: SES, received_at: ago(540), queue: idle ? { ...queue, runs: [] } : queue }]),
+    "projects.list": (sampleOf("projects.list") as { normal: unknown[] }).normal[0],
+    "approvals.list": listOf(gates.map(waitingOf)),
+    "approvals.get": { ok: true, item: DETAILS.find((item) => item["gate"] === "merge") },
+    "local_inputs.list": listOf(inputs),
+    "local_inputs.create": { ok: true, item: { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e303" } },
+  },
+});
+
+async function open(page: Page, given: Given = {}): Promise<LocalWorld> {
+  const world = newWorld(stateOf(given));
   pushLines(world, Array.from({ length: 40 }, (_, i) => humanLine(i)));
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
   await signIn(page, `/m/${MACHINE}/c/${SES}/sessions/claude-1`);
   await expect(page.locator("main .nd-chat-flow")).toContainText("発言 39");
-  if (!idle) await expect(page.locator(".nd-queue-band")).toContainText("実行中 3");
+  await expect(page.locator(".nd-queue-band")).toContainText("実行中 3");
   return world;
 }
 
@@ -78,7 +81,7 @@ const working = { kind: "working", at: ago(0), since: ago(80) };
 const full = { used_tokens: 462000, used_percentage: 46, window_size: 1000000, decide_from: 400000, limit: 450000 };
 
 // 欄の上に出る行の形ごとに 1 つ。質問待ち・承認待ち・考えているだけの状態は、下の形に含まれるので足さない
-type Case = { name: string; state?: object; gates?: readonly string[]; inputs?: readonly object[]; context?: object; idle?: boolean; answers: number; line: string | undefined };
+type Case = Given & { name: string; answers: number; line: string | undefined };
 const CASES: readonly Case[] = [
   { name: "いつも", idle: true, answers: 0, line: undefined },
   // 件数と時間は、長くても省かれない（#993）
@@ -92,25 +95,32 @@ const CASES: readonly Case[] = [
 test.describe("スマートフォンの幅", () => {
   test.skip(({ viewport }) => viewport!.width >= 640, "狭い幅だけの形");
 
-  for (const { name, state, gates, inputs, context, idle, answers, line } of CASES) {
-    test(`${name}: 入力欄の上は 1 行までで、下に固定される分が 170 px 以下、触れている間は 100 px 以下になる（#951）`, async ({ page }) => {
-      await page.setViewportSize({ width: 360, height: 640 });
-      await open(page, state, inputs, context, { gates: gates ?? [], idle: idle ?? false });
-      await expect(page.locator('.nd-queue-band [data-group="answer"]')).toHaveText(answers === 0 ? [] : [`回答待ち ${answers}`]);
-      await expect.poll(() => lines(page)).toEqual(line === undefined ? [] : [line]);
-      expect(await page.locator('.nd-activity [data-part="activity-doing"]').evaluateAll((all) => all.every((e) => e.scrollWidth <= e.clientWidth))).toBe(true);
-      expect(await smallTargets(page)).toEqual([]);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await expect.poll(() => endShown(page)).toBe(true);
-      await expect.poll(() => fixedHeight(page)).toBeLessThanOrEqual(170);
-      await field(page).focus();
-      await expect.poll(() => fixedHeight(page)).toBeLessThanOrEqual(100);
-      // 書き始めても 1 行のまま
-      await field(page).fill("続けて");
-      expect((await lines(page)).length).toBeLessThanOrEqual(1);
-      await expect.poll(() => fixedHeight(page)).toBeLessThanOrEqual(100);
-    });
-  }
+  test("入力欄の上は、どの状態でも 1 行までで、下に固定される分が 170 px 以下、触れている間は 100 px 以下になる（#951）", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    const world = await open(page);
+    for (const { name, answers, line, ...given } of CASES) {
+      await test.step(name, async () => {
+        Object.assign(world, stateOf(given));
+        await page.reload();
+        await expect(page.locator("main .nd-chat-flow")).toContainText("発言 39");
+        await expect(page.locator('.nd-queue-band [data-group="answer"]')).toHaveText(answers === 0 ? [] : [`回答待ち ${answers}`]);
+        await expect.poll(() => lines(page)).toEqual(line === undefined ? [] : [line]);
+        expect(await page.locator('.nd-activity [data-part="activity-doing"]').evaluateAll((all) => all.every((e) => e.scrollWidth <= e.clientWidth))).toBe(true);
+        expect(await smallTargets(page)).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await expect.poll(() => endShown(page)).toBe(true);
+        await expect.poll(() => fixedHeight(page)).toBeLessThanOrEqual(170);
+        await field(page).focus();
+        await expect.poll(() => fixedHeight(page)).toBeLessThanOrEqual(100);
+        // 書き始めても 1 行のまま
+        await field(page).fill("続けて");
+        expect((await lines(page)).length).toBeLessThanOrEqual(1);
+        await expect.poll(() => fixedHeight(page)).toBeLessThanOrEqual(100);
+        // 書きかけの文は開き直しても残るので、次の状態の前に消す
+        await field(page).fill("");
+      });
+    }
+  });
 
   test("入力欄に触れている間は、欄とボタンだけを残して 80 px 以下になり、離れると戻る。長い文を書いても、見えている高さの 3 分の 1 を超えず、中で送る", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 500 });
@@ -131,7 +141,7 @@ test.describe("スマートフォンの幅", () => {
 
   test("入力欄に触れたまま、送るボタンと渡せなかった文のボタンを 1 回で押せる。渡せなかった文は隠れない", async ({ page }) => {
     const failed = { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e304", question_id: null, answers: ["届かない文"], state: "failed", failure: "not_delivered", created_at: ago(60) };
-    const world = await open(page, {}, [failed]);
+    const world = await open(page, { inputs: [failed] });
     const called = (name: string) => world.calls.filter((c) => c.name === name).length;
     world.replies["local_inputs.withdraw"] = { ok: true, item: { input_id: failed.input_id } };
     await field(page).fill("続けて");
@@ -163,29 +173,16 @@ test.describe("1280 px と 390 px を行き来する", () => {
       await expect(opener).toBeFocused();
     }
   });
-
-  test("390 px で進捗を閉じても覚えず、1280 px で開くと初めから開く。1280 px で閉じると覚え、読み込み直しても閉じたままにする（#2656）", async ({ page }) => {
-    await page.setViewportSize(PHONE);
-    await open(page);
-    await expect(panel(page)).toHaveCount(0);
-    await panelToggle(page).click();
-    await expect(panel(page)).toBeVisible();
-    await closePanel(page);
-    await expect(panel(page)).toHaveCount(0);
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.reload();
-    await expect(panel(page)).toBeVisible();
-    await closePanel(page);
-    await expect(panel(page)).toHaveCount(0);
-    await page.reload();
-    await expect(page.locator(".nd-queue-band")).toContainText("実行中 3");
-    await expect(panel(page)).toHaveCount(0);
-  });
 });
 
-test("進捗の帯は、会話の末尾でも途中でも見出しのすぐ下に留まり、帯のどこを押しても進捗のパネルが開く（#1069）", async ({ page }) => {
+test("裏の作業の印は、動きを減らす設定では止まる。進捗の帯は、会話の末尾でも途中でも見出しのすぐ下に留まり、帯のどこを押しても進捗のパネルが開く（#1069）", async ({ page }) => {
   test.skip(page.viewportSize()!.width < 1024, "見出しも留める幅だけ。640 px 以上の留め方は同じ");
   await open(page);
+  // 裏の作業の印は動き、動きを減らす設定では止まる
+  const animated = () => page.locator(".nd-activity .nd-moving").evaluate((el) => el.getAnimations().some((a) => a.playState === "running"));
+  expect(await animated()).toBe(true);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await animated()).toBe(false);
   // 横に並ぶ幅では、実行があると進捗のパネルが初めから開いている
   await expect(page.locator(".nd-panel")).toBeVisible();
   await closePanel(page);

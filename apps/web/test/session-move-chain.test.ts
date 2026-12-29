@@ -4,7 +4,7 @@ import { conversationsOf } from "../src/screens/local/session-chain.ts";
 import { listSessions } from "../src/screens/local/session-list.ts";
 import { currentPlaceIn, isMovedAway, joinMoved } from "../src/screens/local/session-move-chain.ts";
 
-// 別の PC で再開したセッションを 1 つに見せる決まり（#2293。local-conversation.md の「続きの会話」）。フロントの操作は e2e（session-move.spec.ts）で確かめる
+// 別の PC で再開したセッションを 1 つに見せる決まり（#2293。local-conversation.md の「続きの会話」）。フロントの操作は session-app.test.tsx で確かめる
 
 type ContainerRow = ListRow<"session_containers.list">;
 type SessionRow = ListRow<"local_sessions.list">;

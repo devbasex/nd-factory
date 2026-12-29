@@ -1,42 +1,46 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
+import type { RouteClient } from "../src/app/operations.ts";
 import { MessageComposer } from "../src/screens/local/message-composer.tsx";
 import type { LocalInput } from "../src/screens/local/question-answer.tsx";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { FromSession } from "../src/screens/local/from-session.tsx";
 import { SessionMessages } from "../src/screens/local/session-messages.tsx";
 import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
+import { clientOf, digested, io } from "./support/screen-io.ts";
 
 // 別のセッションへ送った指示の、送り元と送り先の会話での見え方（docs/nd-factory/detail/session-messages.md の「両方の会話での見え方」）
 
 type Row = Record<string, unknown>;
-const OWNER = { userId: "usr_example-a", fingerprint: "fp-a" };
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const [FROM, TO] = ["ses_01935b4e-7c2a-7d10-8f3e-00000000e421", "ses_01935b4e-7c2a-7d10-8f3e-00000000e422"];
 const TEXT = "#12 を次に流してください\n終わったら知らせてください";
 
-const io = {
-  online: () => true,
-  readTime: async () => null,
-  device: null,
-  auth: { current: () => OWNER, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
-  clock: { epochMs: () => Date.now() },
-} as unknown as ScreenIo;
-
 const messageRow = (n: number, over: Row = {}): Row => ({ machine_id: MACHINE, container_id: TO, session_id: "organizer-1", input_id: `inp_01935b4e-7c2a-7d10-8f3e-00000000000${n}`, to: { short_id: 2, name: "開発" }, text: TEXT, state: "pending", dismissed: false, created_at: "2026-01-02T00:00:00.000Z", ...over });
 
-async function open(rows: Row[]) {
-  const client = {
-    call: async () => ({ kind: "response", status: 200, result: { ok: true, results: [{ ok: true, items: rows, next_cursor: null }] }, retryAfter: null, date: null, owner: OWNER }),
-  } as unknown as RouteClient<"R17">;
+// 送る前の要約値の計算は、偽の時計の外で解ける
+const settle = async () => {
+  for (let i = 0; i < 5; i += 1) {
+    await digested();
+    await act(async () => await vi.advanceTimersByTimeAsync(0));
+  }
+};
+
+/** rows を書き換えれば、次の読み直しで届く。answers は、取り下げと「閉じる」への答え */
+async function open(rows: Row[], answers: Record<string, (item: Row) => unknown> = {}) {
+  const { client: made, calls } = clientOf({ "session_messages.list": () => ({ ok: true, items: [...rows], next_cursor: null }), ...answers });
+  const client = made as unknown as RouteClient<"R17">;
   const view = render(<SessionMessages client={client} io={io} machineId={MACHINE} sessionId={FROM!} returnTo="/" />);
-  await act(async () => await vi.advanceTimersByTimeAsync(0));
-  return view.host;
+  await settle();
+  return Object.assign(view.host, { calls });
 }
 
-beforeEach(() => void vi.useFakeTimers());
+beforeEach(() => {
+  vi.useFakeTimers();
+  // 送信中の記録のロック。jsdom に無い
+  Object.defineProperty(navigator, "locks", { configurable: true, value: { request: async (name: string, _o: unknown, fn: (lock: unknown) => unknown) => fn({ name }) } });
+});
 afterEach(() => {
   unmountAll();
   vi.useRealTimers();
@@ -75,6 +79,45 @@ describe("送り元の会話", () => {
   it("渡し終えた文・取り下げた文・閉じた文は、残りの文と一緒でも出さない", async () => {
     const host = await open([...DONE, messageRow(4)]);
     expect([...host.querySelectorAll(".nd-session-message")].map((message) => message.getAttribute("data-state"))).toEqual(["pending"]);
+  });
+
+  it("渡している途中の文は、渡し終えると、次の読み直しで枠ごと消える", async () => {
+    const rows = [messageRow(1, { state: "claimed" })];
+    const host = await open(rows);
+    expect(host.textContent).toContain("渡しています");
+    rows[0] = messageRow(1, { state: "delivered" });
+    await act(async () => await vi.advanceTimersByTimeAsync(15_000));
+    expect(host.innerHTML).toBe("");
+  });
+
+  it.each([
+    ["取り下げる", "local_inputs.withdraw", {}, { state: "withdrawn" }],
+    ["閉じる", "session_messages.dismiss", { state: "failed", failure: "not_delivered" }, { dismissed: true }],
+    ["閉じる", "session_messages.dismiss", { state: "failed", failure: "unconfirmed" }, { dismissed: true }],
+  ])("「%s」は確かめずに %s を 1 回送り、その文だけを消す（%j）", async (label, operation, before, after) => {
+    const rows = [messageRow(1, before), messageRow(2, { text: "次の指示", state: "claimed" })];
+    const accept = (item: Row) => {
+      rows[0] = messageRow(1, { ...before, ...after });
+      return { ok: true, item: { input_id: item["input_id"] } };
+    };
+    const host = await open(rows, { [operation]: accept });
+    click(buttonNamed(host, label));
+    await settle();
+    expect(document.querySelector("dialog, [role=dialog]")).toBeNull();
+    expect(host.calls.filter(({ name }) => name === operation)).toEqual([{ name: operation, item: expect.objectContaining({ machine_id: MACHINE, input_id: rows[0]!["input_id"] }) }]);
+    expect([...host.querySelectorAll(".nd-plain")].map((text) => text.textContent)).toEqual(["次の指示"]);
+  });
+
+  it("取り下げが間に合わずに渡し終えた文は消え、取り下げられなかった知らせは残る", async () => {
+    const rows = [messageRow(1)];
+    const late = () => {
+      rows[0] = messageRow(1, { state: "delivered" });
+      return { ok: false, status: 409, reason: "already_delivered" };
+    };
+    const host = await open(rows, { "local_inputs.withdraw": late });
+    click(buttonNamed(host, "取り下げる"));
+    await settle();
+    expect([host.querySelectorAll(".nd-session-message").length, host.querySelectorAll('[role="alert"]').length]).toEqual([0, 1]);
   });
 
   it("送り先を見られなくなっても、全文は出し、行き先は出さない", async () => {

@@ -11,7 +11,7 @@ import { click, render, unmountAll } from "./support/render.tsx";
 import { clientOf, io, settle } from "./support/screen-io.ts";
 
 // 別の PC で再開する操作と、元の PC に残る分の削除（#2250・#2293・#2388。docs/nd-factory/session-move.md の「フロント」）。
-// PC から中継で受け取る一覧は、受け取る関数を差し替えて渡す。中継の本物の道と、ページの移動は e2e（session-move.spec.ts）で確かめる
+// PC から中継で受け取る一覧は、受け取る関数を差し替えて渡す。中継の本物の道は e2e（session-move.spec.ts）、ページの移動は session-app.test.tsx で確かめる
 
 const { readOmitted } = vi.hoisted(() => ({ readOmitted: vi.fn<() => Promise<CarryList | null>>() }));
 vi.mock("../src/screens/local/session-move-omitted.ts", () => ({ readOmitted }));

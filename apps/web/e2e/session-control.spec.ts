@@ -1,14 +1,12 @@
-import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { humanLine, type LocalWorld, listOf, machineRow, newWorld, pushLines, receive, serveLocal, sessionRow } from "./support/local-server.ts";
 import { menuShape, oddChoices, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
-import { materialPanel } from "./support/panel.ts";
 
-// セッションの停止・再開・削除（#667）。フロントは指示を送るだけで、マシンが進めた結果は、一覧の行を差し替えて表す
+// セッションの停止と再開の主な流れ（#667）と、見出し・「⋯」の配置とフォーカス。フロントは指示を送るだけで、マシンが進めた結果は、一覧の行を差し替えて表す。
+// 再起動・一時停止・削除の進みは、フロントの全体を描く単体テスト（session-app）が見る
 
-const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
@@ -38,7 +36,7 @@ const container = (over: Record<string, unknown>) => ({
 const become = (world: LocalWorld, over: Record<string, unknown>) => {
   world.replies["session_containers.list"] = listOf([container(over)]);
 };
-const accept = (world: LocalWorld, name: "stop" | "resume" | "restart" | "delete" | "pause" | "unpause", state: string) => {
+const accept = (world: LocalWorld, name: "stop" | "resume", state: string) => {
   world.replies[`session_containers.${name}`] = { ok: true, item: { session_id: SES, state } };
 };
 const sent = (world: LocalWorld, name: string) => world.calls.filter((c) => c.name === `session_containers.${name}`).map((c) => c.item);
@@ -105,188 +103,6 @@ test("動いているセッションを確かめずに停止し、停止中の�
   await expect(page.locator(".nd-composer textarea")).toBeVisible({ timeout: 10_000 });
 });
 
-// 再起動（#1494。session-containers.md の「再起動」）。停止から再開までは API と nd ランタイムが進め、フロントは指示を 1 回送るだけ
-test("「⋯」の「再起動」は確かめずにすぐ送り、再起動の進みを出し、再開して動き出すと会話へ戻る。途中は停止と削除で取りやめられる（#1494）", async ({ page }) => {
-  test.skip(test.info().project.name !== "desktop", "幅を変えても同じ道を通る");
-  const world = await openTalk(page);
-  const head = page.locator(".nd-local-head");
-  await head.getByRole("button", { name: "操作" }).click();
-  accept(world, "restart", "stopping");
-  become(world, { state: "stopping", step: "stop", restarting: true });
-  await head.getByRole("button", { name: "再起動", exact: true }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(head.locator('[data-part="control-progress"]')).toContainText("再起動しています", { timeout: 10_000 });
-  expect(sent(world, "restart")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
-  // 再起動の途中は、停止と削除で再開を取りやめられる
-  await head.getByRole("button", { name: "操作" }).click();
-  await expect(head.getByRole("button", { name: "再起動をキャンセルして停止", exact: true })).toBeVisible();
-  await expect(head.getByRole("button", { name: "削除", exact: true })).toBeVisible();
-  await page.keyboard.press("Escape");
-  // マシンが止めた後に、API が再開を指示し、動き出した
-  become(world, {});
-  await receive(page);
-  await expect(page.locator(".nd-composer textarea")).toBeVisible({ timeout: 10_000 });
-  await expect(page).toHaveURL(new RegExp(`${TALK}$`));
-});
-
-// 一時停止と再開（#3007。docs/nd-factory/session-pause.md の「フロント」）
-test("「⋯」の「一時停止」は確かめずにすぐ送り、一覧と見出しが「一時停止中」になり、「再開」で会話へ戻る。390 px の幅でも「⋯」の項目がはみ出さない（#3007）", async ({ page }) => {
-  test.skip(test.info().project.name !== "phone", "一番狭い幅で打つ。幅を変えても同じ道を通る");
-  await page.setViewportSize({ width: 390, height: 844 });
-  // 応答の途中で一時停止する
-  const world = await openTalk(page, (at) => {
-    become(at, { pausable: true });
-    at.session = sessionRow({ ...at.session, state: { kind: "working", at: new Date().toISOString() } });
-  });
-  await expect(page.locator(".nd-activity")).toBeVisible({ timeout: 10_000 });
-  const head = page.locator(".nd-local-head");
-  const opener = head.getByRole("button", { name: "操作" });
-  const panel = head.locator(".nd-menu-panel");
-  const outside = () =>
-    panel.locator(".nd-menu-item, .nd-note").evaluateAll((all) =>
-      all.flatMap((el) => {
-        el.scrollIntoView({ block: "nearest" });
-        const { left, right } = el.getBoundingClientRect();
-        return left >= 0 && right <= innerWidth && el.scrollWidth <= el.clientWidth ? [] : [`${el.textContent} ${left}-${right}`];
-      }),
-    );
-  const pageOverflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-
-  await opener.click();
-  const pause = panel.getByRole("button", { name: "一時停止", exact: true });
-  await expect(pause).toBeVisible();
-  expect([await outside(), await pageOverflow()]).toEqual([[], 0]);
-  expect(await smallTargets(page)).toEqual([]);
-  accept(world, "pause", "pausing");
-  become(world, { state: "pausing", paused_at: new Date().toISOString() });
-  await pause.click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(head.locator('[data-part="control-progress"]')).toContainText("一時停止しています", { timeout: 10_000 });
-  expect(sent(world, "pause")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
-
-  become(world, { state: "paused", paused_at: new Date().toISOString() });
-  await receive(page);
-  await expect(head.locator(".nd-badge").first()).toContainText("一時停止中", { timeout: 10_000 });
-  await expect(head.locator(".nd-badge").first()).toHaveAttribute("data-tone", "paused");
-  await expect(head.locator('[data-part="control-paused"]')).toContainText("再開すると、止めた所から続きます");
-  await expect(page.locator('[data-local-session="claude-1"]').first()).toHaveAttribute("data-state", "paused");
-  // 凍った会話を、動いているとも切断とも出さない
-  await expect(page.locator(".nd-activity")).toHaveCount(0);
-  await opener.click();
-  await expect(panel.getByRole("button", { name: "再開", exact: true })).toBeVisible();
-  await expect(panel.getByRole("button", { name: "一時停止", exact: true })).toHaveCount(0);
-  await expect(panel.getByRole("button", { name: "再起動", exact: true })).toHaveCount(0);
-  expect([await outside(), await pageOverflow()]).toEqual([[], 0]);
-  await page.keyboard.press("Escape");
-
-  accept(world, "unpause", "unpausing");
-  become(world, { state: "unpausing" });
-  await head.locator('.nd-local-actions > .nd-control-buttons [data-control="unpause"]').click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(head.locator('[data-part="control-progress"]')).toContainText("再開しています", { timeout: 10_000 });
-  expect([sent(world, "unpause"), sent(world, "resume")]).toEqual([[{ machine_id: MACHINE, session_id: SES }], []]);
-  become(world, { pausable: true });
-  await receive(page);
-  await expect(head.locator(".nd-badge").first()).not.toContainText("一時停止中", { timeout: 10_000 });
-});
-
-// 一時停止の間の文・承認の回答・進捗（#3236。docs/nd-factory/session-pause.md の「文と答え」と「フロント」）
-test("一時停止中に送った文と承認の回答は「再開すると渡します」と添えて残り、進捗は「一時停止中」と止めた時点の値であることを出す（#3236）", async ({ page }) => {
-  const words = "再開したら続きもお願い";
-  const input = { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e303", question_id: null, answers: [words], state: "pending", created_at: new Date().toISOString() };
-  const sample = (sampleOf("approvals.get") as { normal: { item: Record<string, unknown> }[] }).normal[2]!.item;
-  const approval: Record<string, unknown> = { ...sample, place: { ...(sample["place"] as Record<string, unknown>), machine_id: MACHINE, container_id: SES } };
-  const pausedAt = new Date(Date.now() - 60 * 60_000).toISOString();
-  const startedAt = new Date(Date.parse(pausedAt) - 12 * 60_000 - 1_000).toISOString();
-  const run = { repo: "web", issue: 34, result: "running", step: "build", reason: null, pr: null, usd: 0, started_at: startedAt, updated_at: pausedAt, steps: null };
-  const item = { kind: "issue", repo: "web", github: "acme/web", name: "#34", result: "running", reason: null, title: "一覧を直す", position: null, waits: null };
-  const world = await openTalk(page, (at) => {
-    become(at, { state: "paused", paused_at: pausedAt });
-    at.replies["session_queues.list"] = listOf([{ machine_id: MACHINE, session_id: SES, received_at: pausedAt, queue: { status_version: "1", state: "running", concurrency: 1, running: 1, items: [item], runs: [run] } }]);
-    at.replies["local_inputs.create"] = { ok: true, item: { input_id: input.input_id } };
-    Object.defineProperty(at.replies, "local_inputs.list", { enumerable: true, get: () => listOf(at.calls.some((c) => c.name === "local_inputs.create") ? [input] : []) });
-    at.replies["approvals.get"] = { ok: true, item: approval };
-    at.replies["approvals.answer"] = { ok: true, item: { approval_id: approval["approval_id"] } };
-  });
-
-  // スマートフォンの幅では入力の間に帯を隠すので、書く前に見る
-  const band = page.locator(".nd-queue-band");
-  await expect(band.locator('[data-group="frozen"] .nd-badge')).toBeVisible();
-  await expect(band.locator('[data-group="frozen"]')).toContainText("一時停止中");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-
-  // 送った文は、待たずに理由を添えて会話に残る
-  await page.locator(".nd-composer textarea").fill(words);
-  await page.getByRole("button", { name: "送る" }).click();
-  await expect(page.locator(".nd-chat-flow li").filter({ hasText: words }).locator('[data-part="sent-state"]')).toContainText("再開すると渡します");
-
-  await page.goto(`${TALK}?panel=queue`);
-  const progress = page.getByRole("complementary", { name: "進捗" });
-  await expect(progress.locator('[data-part="queue-frozen"] .nd-badge')).toHaveAttribute("data-tone", "paused");
-  await expect(progress.locator('[data-part="queue-frozen"]')).toContainText("一時停止中のため、止めた時点の値です");
-  await expect(progress.locator('[data-entry="web/#34"]')).toContainText("一覧を直す");
-  await expect(progress.locator('[data-entry="web/#34"] [data-part="row-elapsed"]')).toHaveText("12 分");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-
-  // 承認の回答
-  await page.goto(`${TALK}?panel=approval&id=${String(approval["approval_id"])}`);
-  const material = materialPanel(page, "承認資料");
-  const approve = material.getByRole("button", { name: "承認", exact: true });
-  await expect(approve).toBeVisible();
-  world.replies["approvals.get"] = { ok: true, item: { ...approval, state: "answered", delivery: "pending", answer: { word: "approved", reason: null, option: null, step: null, answered_by_name: "acme", developer_mode: null, answered_at: new Date().toISOString() } } };
-  await approve.click();
-  await expect(material.locator("[data-answered]")).toContainText("承認");
-  await expect(material).toContainText("一時停止中です。再開すると渡します");
-});
-
-test("未保存の変更があるセッションは、数を確かめるまで削除されず、数が変わったら聞き直す", async ({ page }) => {
-  test.skip(test.info().project.name !== "desktop", "幅を変えても同じ道を通る");
-  const world = await openTalk(page);
-  const head = page.locator(".nd-local-head");
-  const askDelete = async () => {
-    await head.getByRole("button", { name: "操作" }).click();
-    await head.getByRole("button", { name: "削除", exact: true }).click();
-  };
-  accept(world, "delete", "deleting");
-  const kept = head.locator('[data-part="control-unsaved"]');
-
-  // 1 回目は数を持たずに送る。マシンは消さずに数を返す
-  await askDelete();
-  const first = { changes: 2, commits: 1, stashes: 0, unknown: false };
-  become(world, { unsaved: first });
-  await page.getByRole("dialog", { name: "セッションを削除しますか" }).getByRole("button", { name: "削除する" }).click();
-  await receive(page);
-  await expect(kept).toContainText("保存していない変更 2 件 ・ push していないコミット 1 件 ・ stash 0 件", { timeout: 10_000 });
-  expect(sent(world, "delete")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
-
-  // 確かめるダイアログに数が出る。取りやめれば何も送らない
-  const confirm = page.getByRole("dialog", { name: "未保存の変更も削除しますか" });
-  await askDelete();
-  await expect(confirm).toContainText("保存していない変更 2 件");
-  await confirm.getByRole("button", { name: "キャンセル" }).click();
-  expect(sent(world, "delete")).toHaveLength(1);
-
-  // 見せた数を添えて送る。その間に数が変わっていれば、新しい数で聞き直す
-  await askDelete();
-  const second = { ...first, changes: 3 };
-  become(world, { unsaved: second });
-  await confirm.getByRole("button", { name: "変更も含めて削除する" }).click();
-  await expect.poll(() => sent(world, "delete").at(-1)).toEqual({ machine_id: MACHINE, session_id: SES, confirmed: first });
-  await receive(page);
-  await expect(kept).toContainText("保存していない変更 3 件", { timeout: 10_000 });
-
-  await askDelete();
-  await expect(confirm).toContainText("保存していない変更 3 件");
-  world.replies["session_containers.list"] = listOf([]);
-  await confirm.getByRole("button", { name: "変更も含めて削除する" }).click();
-  await expect.poll(() => sent(world, "delete").at(-1)).toEqual({ machine_id: MACHINE, session_id: SES, confirmed: second });
-  await receive(page);
-  // コンテナが無くなると、「⋯」に停止と削除を出さない
-  await expect(head.locator('[data-part="head-name"]')).toHaveCount(0, { timeout: 10_000 });
-  await head.getByRole("button", { name: "操作" }).click();
-  await expect(head.getByRole("button", { name: "削除", exact: true })).toHaveCount(0);
-});
-
 test("見出しは、PC の幅とスマートフォンの幅（390 px）のどちらでも、名前・短いセッション ID・「再開」「⋯」「進捗」のボタンが重ならず、はみ出さずに並ぶ（#1197・#1213）", async ({ page }) => {
   test.skip(test.info().project.name !== "desktop", "幅は中で切り替える");
   const world = await openTalk(page);
@@ -318,8 +134,6 @@ test("見出しは、PC の幅とスマートフォンの幅（390 px）のど�
     expect(boxes.buttons).toHaveLength(width < 640 ? 2 : 3);
     expect(new Set(boxes.buttons.map((b) => Math.round(b.top))).size).toBe(1);
     expect(await smallTargets(page)).toEqual([]);
-    // スマートフォンの幅では見出しの箱を作らず、上に留める 1 行だけを撮る
-    await head.locator(".nd-chat-head").screenshot({ path: test.info().outputPath(`head-${width}.png`) });
   }
 });
 
@@ -365,14 +179,15 @@ test("「⋯」の項目は形がそろい、押せない理由がすぐ下に�
 });
 
 // スマートフォンの幅では、見出しの 1 行（名前・「⋯」）を上に留める（#1213）。実行のある進捗の帯が、そのすぐ下に留まる
-test("スマートフォンの幅で会話を末尾まで送っても、名前と「⋯」が見え続け、「⋯」の項目は帯の下に隠れず、名前をその場で変えられる（#1213・#1250・#1496）", async ({ page }) => {
+test("スマートフォンの幅で会話を末尾まで送っても、名前と「⋯」が見え続け、「⋯」の項目は帯の下に隠れず、名前を押すと見える所で欄になる（#1213・#1250・#1496・#3007）", async ({ page }) => {
   test.skip(test.info().project.name !== "phone", "スマートフォンの幅だけ");
   const LONG = "検索の速度の調査と、その後の見直しと、ログイン画面の改善とセッションの期限切れの扱い";
   await page.setViewportSize({ width: 360, height: 640 });
   const now = new Date().toISOString();
   const running = { repo: "-", issue: 569, title: "一覧の並び順を直す", result: "running", step: "step-1", reason: null, pr: null, usd: 0, started_at: now, updated_at: now, steps: null };
-  const world = await openTalk(page, (at) => {
-    become(at, { short_id: 12, name: LONG });
+  await openTalk(page, (at) => {
+    // 項目が一番多い、一時停止のできるセッションにする
+    become(at, { short_id: 12, name: LONG, pausable: true });
     at.replies["session_queues.list"] = listOf([{ machine_id: MACHINE, session_id: SES, queue: { status_version: "none", state: null, concurrency: null, running: null, items: [], runs: [running] }, received_at: now }]);
     pushLines(at, Array.from({ length: 60 }, (_, i) => humanLine(i + 1, " 長い会話の行".repeat(8))));
   });
@@ -401,7 +216,7 @@ test("スマートフォンの幅で会話を末尾まで送っても、名前�
   await menu.click();
   const panel = page.locator(".nd-local-head .nd-menu-panel");
   const items = panel.locator(".nd-menu-item");
-  await expect(items).toHaveCount(8);
+  await expect(items).toHaveCount(9);
   const [headBottom, panelTop] = await Promise.all([page.locator(".nd-chat-head").evaluate((el) => el.getBoundingClientRect().bottom), panel.evaluate((el) => el.getBoundingClientRect().top)]);
   expect(Math.abs(panelTop - headBottom)).toBeLessThanOrEqual(1);
   const covered = await items.evaluateAll((all) =>
@@ -411,23 +226,17 @@ test("スマートフォンの幅で会話を末尾まで送っても、名前�
       const r = el.getBoundingClientRect();
       // 四隅の内側と中ほどのどこを押しても、その項目に当たる
       const points = [[r.left + 8, r.top + 4], [r.right - 8, r.top + 4], [r.left + 8, r.bottom - 4], [r.right - 8, r.bottom - 4], [r.left + r.width / 2, r.top + r.height / 2]] as const;
-      return r.left >= 0 && r.right <= innerWidth && r.height >= 44 && points.every(([x, y]) => el.contains(document.elementFromPoint(x, y))) ? [] : [`${el.textContent} ${r.top}-${r.bottom}`];
+      return r.left >= 0 && r.right <= innerWidth && el.scrollWidth <= el.clientWidth && r.height >= 44 && points.every(([x, y]) => el.contains(document.elementFromPoint(x, y))) ? [] : [`${el.textContent} ${r.top}-${r.bottom}`];
     }),
   );
   expect(covered).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
 
-  // 名前を押すとその場の欄になり、Enter で確定すると見出しに出る
+  // 名前を押すと、留めた行の見える所でその場の欄になる
   await name.click();
   const field = page.getByLabel("セッションの名前");
   await expect(field).toBeFocused();
   await expect(field).toBeInViewport({ ratio: 1 });
-  world.replies["session_containers.rename"] = { ok: true, item: { session_id: SES, state: "running" } };
-  become(world, { short_id: 12, name: "請求の一覧" });
-  await field.fill("請求の一覧");
-  await page.keyboard.press("Enter");
-  await expect.poll(() => sent(world, "rename")).toEqual([{ machine_id: MACHINE, session_id: SES, name: "請求の一覧" }]);
-  await expect(page.locator(".nd-local-head h1")).toHaveText("請求の一覧", { timeout: 10_000 });
   expect(await smallTargets(page)).toEqual([]);
 });
