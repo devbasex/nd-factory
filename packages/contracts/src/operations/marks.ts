@@ -32,14 +32,16 @@ export type OperationShape<I extends z.ZodType = z.ZodType, R extends SuccessEnv
 export type OperationRow<N extends string, S extends OperationShape | undefined> =
   S extends OperationShape<infer I, infer R> ? OperationDef<N, I, R> : PendingOperation<N>;
 
-// 表の列の外から足す印（席の役割ごとの操作・冪等の鍵・全部か無か・要素ごとの人だけ・ミッションの証明に閉じるか・つないだタブに閉じるか・アイテムに秘密の値を含むか・要求の中で外へ働きかけるか・操作の記録に残す ID の項目）
-export type ExtraMarks = Pick<Marks, "ownerOnly" | "idempotencyKey" | "allOrNothing" | "humanOnly" | "missionClosed" | "closedInTab" | "secretInput" | "syncOutbound" | "auditKeys">;
+// 表の列の外から足す印（席の役割ごとの操作・冪等の鍵・全部か無か・要素ごとの人だけ・ミッションの証明に閉じるか・つないだタブに閉じるか・アイテムに秘密の値を含むか・要求の中で外へ働きかけるか・定期の通信か・操作の記録に残す ID の項目）
+export type ExtraMarks = Pick<Marks, "ownerOnly" | "idempotencyKey" | "allOrNothing" | "humanOnly" | "missionClosed" | "closedInTab" | "secretInput" | "syncOutbound" | "periodic" | "auditKeys">;
 
 export const IDEMPOTENT = { idempotencyKey: true } as const satisfies ExtraMarks;
 export const OWNER_ONLY = { ownerOnly: true } as const satisfies ExtraMarks;
 export const OWNER_ONLY_IDEMPOTENT = { ...OWNER_ONLY, ...IDEMPOTENT } as const satisfies ExtraMarks;
 // 要求の処理の中で外のサービスを呼び、取り消せない変化を起こす操作（docs/nd-factory/detail/api.md の「認証と主体」）
 export const SYNC_OUTBOUND = { syncOutbound: true } as const satisfies ExtraMarks;
+// 定期の通信の操作。付けるかの決まりは docs/nd-factory/detail/contracts.md の「定期の通信の印」
+export const PERIODIC = { periodic: true } as const satisfies ExtraMarks;
 
 // ミッションの証明に閉じる操作（docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）。path は本人が押すページ
 export const missionClosed = (path: MissionClosed["path"], when: MissionClosed["when"] = "always"): { readonly missionClosed: MissionClosed } => ({ missionClosed: { when, path } });
@@ -79,7 +81,7 @@ export function ownedBy(owner: IssueNumber) {
       shape?: S,
     ): OperationRow<N, S> => row(name, { features, access: "write", humanOnly: "always", mcpRead, ...extra }, shape as S),
     // ランナー・手元のマシン向けの HTTP のルート
-    self: <const N extends string>(endpoint: Exclude<Endpoint, "user">, name: N, access: Access, extra: Pick<ExtraMarks, "auditKeys"> & Pick<OperationShape, "reasons"> = {}): PendingOperation<N> =>
+    self: <const N extends string>(endpoint: Exclude<Endpoint, "user">, name: N, access: Access, extra: Pick<ExtraMarks, "auditKeys" | "periodic"> & Pick<OperationShape, "reasons"> = {}): PendingOperation<N> =>
       pending(name, { endpoint, access, ...extra }),
   };
 }

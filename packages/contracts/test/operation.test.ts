@@ -99,6 +99,7 @@ describe("defineOperation", () => {
       "rowId",
       "secretInput",
       "syncOutbound",
+      "periodic",
       "reasons",
       "auditKeys",
       "order",

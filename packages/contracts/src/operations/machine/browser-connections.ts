@@ -3,7 +3,7 @@ import { idOf } from "../../ids.ts";
 import { browserEndReason, browserPurpose } from "../../rows/local/browser-connections.ts";
 import { localBrowserOrigins } from "../../rows/users.ts";
 import { utcDateTime } from "../../values.ts";
-import { ownedBy } from "../marks.ts";
+import { ownedBy, PERIODIC } from "../marks.ts";
 import { containerIdent, EDITOR_TICKET_PATTERN, requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#2261");
@@ -12,7 +12,7 @@ export const BROWSER_CONNECTIONS_OPERATIONS = [
   // セッションの AI が、手元の Chrome への接続を頼む。どのセッションのどの接続を、どのオリジンで頼んだかを残し、目的の文は残さない
   self("machine", "machine.browser_connections.create", "write", { auditKeys: ["machine_id", "session_id", "connection_id"] }),
   // セッションの、直前の接続が切れた理由と時刻を読む。どのセッションの分を読んだかだけを残す
-  self("machine", "machine.browser_connections.get", "write", { auditKeys: ["machine_id", "session_id"] }),
+  self("machine", "machine.browser_connections.get", "write", { ...PERIODIC, auditKeys: ["machine_id", "session_id"] }),
 ] as const;
 
 // ---- 手元の Chrome への接続（docs/nd-factory/local-browser.md の「nd ランタイムとの間の形」） ----

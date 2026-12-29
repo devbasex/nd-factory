@@ -68,7 +68,8 @@ const SELDOM_ENTITIES: ReadonlySet<string> = new Set([
 
 const ALL: readonly OperationDef[] = OPERATIONS;
 const UNSERVED: ReadonlySet<string> = new Set(UNSERVED_OPERATIONS);
-const BY_FLAG: ReadonlySet<string> = new Set(Object.values(FLAG_OPERATIONS).flatMap((counted) => (typeof counted === "string" ? [] : counted)));
+// トグルの判定に使う操作。どれも定期の通信の印を付けない（付けると、数える元の記録が残らなくなる）
+export const BY_FLAG: ReadonlySet<string> = new Set(Object.values(FLAG_OPERATIONS).flatMap((counted) => (typeof counted === "string" ? [] : counted)));
 // 数えない操作の対象。理解の記録は、答えた回数を本人のほかの人に件数でも見せない（docs/nd-factory/beginner-mode.md の「理解をどう見るか」）
 const UNCOUNTED_ENTITIES: ReadonlySet<string> = new Set(["understandings"]);
 // 日ごとに数える操作。利用者が呼び、受けるコードがあるもの
