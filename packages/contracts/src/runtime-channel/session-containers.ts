@@ -6,6 +6,7 @@ import { branchName, handoffName, SESSION_DOCKERFILE_MAX_BYTES } from "../rows/l
 import { consultation } from "../rows/local/consultations.ts";
 import { githubRepo } from "../values.ts";
 import { commandOutcome } from "./command.ts";
+import { buildSteps, INSTRUCTION_OPERATIONS } from "./session-instructions.ts";
 
 // 通り道の形のうち、セッションのコンテナの範囲（docs/nd-factory/detail/session-containers.md の「セッションのコンテナの決めた操作」。#2918）。
 // イメージ・マウント・権限・ラベル・置き場のパスは引数に無く、本体のひな形が決める。シークレットと証明の値は、引数にも結果にも載せない
@@ -137,8 +138,8 @@ export const OPERATIONS = [
   // 反映のパイプラインが置いた共通のイメージを取る。結果は sessionImagePulled
   z.strictObject({ name: z.literal("session_image_pull") }),
   z.strictObject({ name: z.literal("sidecar_image_pull") }),
-  // 共通のイメージの、土台か層を組み立てる
-  z.strictObject({ name: z.literal("session_image_build"), layer: z.enum(["base", "session"]), ...buildTimeout }),
+  // 共通のイメージの、土台か層を組み立てる。steps を付けると、本体が出力から進み具合を読んで知らせる
+  z.strictObject({ name: z.literal("session_image_build"), layer: z.enum(["base", "session"]), steps: buildSteps.optional(), ...buildTimeout }),
   // Dockerfile に当たるプロジェクトのイメージ。結果は projectImageFound
   z.strictObject({ name: z.literal("project_image_find"), dockerfile }),
   // プロジェクトのイメージを、Dockerfile から組み立てる・その上に仕上げの段を重ねる・消す（stage は仕上げの前のもの）
@@ -184,6 +185,9 @@ export const OPERATIONS = [
   // ミッションの証明の呼び方だけを置く・置いた証明を消す
   z.strictObject({ name: z.literal("session_mission_token_prepare"), ...session }),
   z.strictObject({ name: z.literal("session_mission_token_remove"), ...session }),
+
+  // 指示の手順が、`docker` のほかに本体へ頼むもの
+  ...INSTRUCTION_OPERATIONS,
 ] as const;
 
 // 失敗したコマンドの終了コード。コマンドの失敗でなければ無い

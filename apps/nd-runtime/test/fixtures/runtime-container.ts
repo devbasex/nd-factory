@@ -17,7 +17,7 @@ export const noOperationTargets: Pick<DockerOperationDeps, "loginContainers" | "
   stream: () => { throw new Error("使わない"); },
   loginContainers: { authArgs: () => Promise.reject(new Error("使わない")), authHoldArgs: () => Promise.reject(new Error("使わない")), authExecArgs: () => [], authHolds: async () => [] },
   devContainers: { scan: async () => null, run: async () => null },
-  sessionParts: { containersAllowed: () => false, dir: "/nonexistent", bundlePath: "/nonexistent", collectorName: "nd-runtime-collector", files: () => Promise.reject(new Error("使わない")), published: null, values: () => { throw new Error("使わない"); } },
+  sessionParts: { containersAllowed: () => false, dir: "/nonexistent", bundlePath: "/nonexistent", collectorName: "nd-runtime-collector", files: () => Promise.reject(new Error("使わない")), published: null, values: () => { throw new Error("使わない"); }, instructionParts: () => { throw new Error("使わない"); } },
 };
 
 /** Docker の決めた操作を頼まないテストの、仕事の実装へ渡すもの */
