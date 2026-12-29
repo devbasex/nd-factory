@@ -245,7 +245,7 @@ export type ContainerScan = {
  * 会話ログの記録は `records` に、コンテナの ID・ラッパーの ID・実パスの組で持つ。新しく見つけた会話ログは、次の回の
  * `cursors` に送信済みの位置（無ければ 0）から入る
  */
-export function scanContainers(result: CollectResult, env: { records: TranscriptRecord[]; onRecordsChanged: () => void }): ContainerScan {
+export function scanContainers(result: CollectResult, env: ScanEnv): ContainerScan {
   const names = new Map(result.containers.map((c) => [c.container_id, c.container_name ?? undefined]));
   const scan: ContainerScan = { reported: [], convs: [], statuses: [], rejected: [], noOrganizer: true, containers: result.containers, noRelayPaths: [], quiet: [], usage: new Map() };
   const reportedKeys = new Set<string>();
@@ -297,84 +297,22 @@ export function scanContainers(result: CollectResult, env: { records: Transcript
   return scan;
 }
 
-function containerConv(
-  env: { records: TranscriptRecord[]; onRecordsChanged: () => void },
-  notice: SessionNotice,
-  path: string,
-  reads: CollectResult["reads"],
-  sub?: SubagentLink,
-): Conv {
+type ScanEnv = { records: TranscriptRecord[]; onRecordsChanged: () => void };
+type LogRead = CollectResult["reads"][number];
+
+/** 新しい会話ログの記録の決め方。`record` は使う記録、`waiting` は照合を待つ間に追う記録（この回は何も送らない）。どちらでもなければ null（新しい記録で 0 から送る） */
+type Resumed = { readonly record: TranscriptRecord } | { readonly waiting: TranscriptRecord } | null;
+
+function containerConv(env: ScanEnv, notice: SessionNotice, path: string, reads: CollectResult["reads"], sub?: SubagentLink): Conv {
   const read = reads.find((r) => r.path === path);
-  const key = keyOf(notice.containerId, notice.sessionId, sub?.agentId);
-  const baseOf = (record: TranscriptRecord) => ({
-    key,
-    containerId: notice.containerId,
-    sessionId: notice.sessionId,
-    role: notice.role,
-    notice,
-    ...(sub === undefined ? {} : { sub }),
-    path,
-    idPrefix: record.file_id.split("-")[0] ?? sha256Hex(path).slice(0, 16),
-    record,
-  });
   const own = env.records.filter(recordOf(notice, sub?.agentId));
-  let record = own.find((r) => r.path === path);
-  if (record === undefined) {
-    // 同じラッパーの前の会話ログ（別のアカウントの projects からコピーされた元など）の送信済みの範囲を、新しい会話ログがそのまま頭に持つなら記録を引き継ぐ。
-    // ホストからは会話ログを開けないので、前の記録の送信済みの位置を `cursors` に入れて収集コンテナに直前の要約値を返させ、次の回に照合する
-    const previous = own.filter((r) => r.path !== path && r.sent_offset > 0).sort((a, b) => b.last_sent_at - a.last_sent_at)[0];
-    if (previous !== undefined && previous.tail_sha256 === "") {
-      // 4 KB 未満の追記を送った直後は、前の記録の要約値が空になっている。同じ回に前のパスを読んだ結果があれば、それで埋める
-      const oldRead = reads.find((r) => r.path === previous.path);
-      const unknown = previous.dev === 0 && previous.ino === 0;
-      if (oldRead === undefined) {
-        // 前のパスをまだ読めていない。新しい記録を作らずに前の会話ログを追い、次の回の `cursors` で前のパスの要約値を受ける
-        return { ...baseOf(previous), path: previous.path, dev: previous.dev, ino: previous.ino, size: previous.sent_offset, fetched: null };
-      }
-      const sameFile = unknown || (oldRead.device === previous.dev && oldRead.inode === previous.ino);
-      if (oldRead.offset === previous.sent_offset && sameFile && oldRead.prev_tail_sha256 !== "") {
-        previous.tail_sha256 = oldRead.prev_tail_sha256;
-        env.onRecordsChanged();
-      }
-    }
-    // 前のパスが消えた・置き換わったなどで要約値を埋められなければ、照合できないので新しい記録で 0 から送る
-    if (previous !== undefined && previous.tail_sha256 !== "") {
-      const missing = read === undefined || (read.device === 0 && read.inode === 0 && read.size === 0);
-      if (missing || read.offset !== previous.sent_offset) {
-        // まだ照合できない。記録に入れない仮の記録で、前の記録の送信済みの位置を次の回の `cursors` に入れる（この回は何も送らない）
-        const probe: TranscriptRecord = { ...previous, path, dev: 0, ino: 0 };
-        return { ...baseOf(probe), dev: 0, ino: 0, size: probe.sent_offset, fetched: null };
-      }
-      if (read.prev_tail_sha256 === previous.tail_sha256) {
-        // 前の会話ログの ID・世代・送信済みのオフセットを新しいパスへ引き継ぐ（サーバーから見ると同じ会話ログの続き）
-        record = { ...previous, path, dev: read.device, ino: read.inode };
-        env.records.splice(env.records.indexOf(previous), 1, record);
-        env.onRecordsChanged();
-      }
-    }
-  }
-  if (record === undefined) {
-    // 同一性（device と inode）は、最初に収集コンテナが読んだときに取り込む
-    const idPrefix = sha256Hex(path).slice(0, 16);
-    record = {
-      container_id: notice.containerId,
-      path,
-      session_id: notice.sessionId,
-      ...(sub === undefined ? {} : { agent_id: sub.agentId }),
-      file_id: `${idPrefix}-0`,
-      generation: 0,
-      dev: 0,
-      ino: 0,
-      sent_offset: 0,
-      tail_sha256: "",
-      last_sent_at: 0,
-    };
-    env.records.push(record);
-    env.onRecordsChanged();
-  }
-  const base = baseOf(record);
-  if (read === undefined) return { ...base, dev: record.dev, ino: record.ino, size: record.sent_offset, fetched: null };
-  if (read.offset === record.sent_offset && read.device === record.dev && read.inode === record.ino && read.prev_tail_sha256 !== "") record.tail_sha256 = read.prev_tail_sha256;
+  const known = own.find((r) => r.path === path);
+  const resumed = known === undefined ? resumePrevious(env, own, path, reads) : { record: known };
+  if (resumed !== null && "waiting" in resumed) return { ...convBase(notice, resumed.waiting, sub), ...unread(resumed.waiting) };
+  const record = resumed?.record ?? addRecord(env, notice, path, sub);
+  const base = convBase(notice, record, sub);
+  if (read === undefined) return { ...base, ...unread(record) };
+  if (continuesRecord(read, record) && read.device === record.dev && read.inode === record.ino) record.tail_sha256 = read.prev_tail_sha256;
   return {
     ...base,
     dev: read.device,
@@ -382,6 +320,79 @@ function containerConv(
     size: read.size,
     fetched: { offset: read.offset, bytes: new Uint8Array(Buffer.from(read.body, "base64")), prevTail: read.prev_tail_sha256 },
   };
+}
+
+/** 記録から決まる会話の値。会話ログのパスは、記録のパスである */
+const convBase = (notice: SessionNotice, record: TranscriptRecord, sub: SubagentLink | undefined) => ({
+  key: keyOf(notice.containerId, notice.sessionId, sub?.agentId),
+  containerId: notice.containerId,
+  sessionId: notice.sessionId,
+  role: notice.role,
+  notice,
+  ...(sub === undefined ? {} : { sub }),
+  path: record.path,
+  idPrefix: record.file_id.split("-")[0] ?? sha256Hex(record.path).slice(0, 16),
+  record,
+});
+
+/** この回に読めていない会話ログの値。送信済みの位置までとみなし、何も送らない */
+const unread = (record: TranscriptRecord) => ({ dev: record.dev, ino: record.ino, size: record.sent_offset, fetched: null });
+
+/** 記録の送信済みの位置から読み、直前の要約値を持つか */
+const continuesRecord = (read: LogRead, record: TranscriptRecord): boolean => read.offset === record.sent_offset && read.prev_tail_sha256 !== "";
+
+/**
+ * 同じラッパーの前の会話ログ（別のアカウントの projects からコピーされた元など）の送信済みの範囲を、新しい会話ログがそのまま頭に持つなら記録を引き継ぐ。
+ * ホストからは会話ログを開けないので、前の記録の送信済みの位置を `cursors` に入れて収集コンテナに直前の要約値を返させ、次の回に照合する
+ */
+function resumePrevious(env: ScanEnv, own: readonly TranscriptRecord[], path: string, reads: CollectResult["reads"]): Resumed {
+  const previous = own.filter((r) => r.sent_offset > 0).sort((a, b) => b.last_sent_at - a.last_sent_at)[0];
+  if (previous === undefined) return null;
+  if (previous.tail_sha256 === "") {
+    // 4 KB 未満の追記を送った直後は、前の記録の要約値が空になっている。同じ回に前のパスを読んだ結果があれば、それで埋める
+    const oldRead = reads.find((r) => r.path === previous.path);
+    // 前のパスをまだ読めていない。新しい記録を作らずに前の会話ログを追い、次の回の `cursors` で前のパスの要約値を受ける
+    if (oldRead === undefined) return { waiting: previous };
+    // 前のパスが消えた・置き換わったなどで要約値を埋められなければ、照合できないので新しい記録で 0 から送る
+    if (!continuesRecord(oldRead, previous) || !isSameFile(oldRead, previous)) return null;
+    previous.tail_sha256 = oldRead.prev_tail_sha256;
+    env.onRecordsChanged();
+  }
+  const read = reads.find((r) => r.path === path);
+  // まだ照合できない。記録に入れない仮の記録で、前の記録の送信済みの位置を次の回の `cursors` に入れる（この回は何も送らない）
+  if (read === undefined || isMissing(read) || read.offset !== previous.sent_offset) return { waiting: { ...previous, path, dev: 0, ino: 0 } };
+  if (read.prev_tail_sha256 !== previous.tail_sha256) return null;
+  // 前の会話ログの ID・世代・送信済みのオフセットを新しいパスへ引き継ぐ（サーバーから見ると同じ会話ログの続き）
+  const record = { ...previous, path, dev: read.device, ino: read.inode };
+  env.records.splice(env.records.indexOf(previous), 1, record);
+  env.onRecordsChanged();
+  return { record };
+}
+
+/** 記録と同じファイルを読んだか。記録の device と inode がまだ分からなければ、同じとみなす */
+const isSameFile = (read: LogRead, record: TranscriptRecord): boolean => (record.dev === 0 && record.ino === 0) || (read.device === record.dev && read.inode === record.ino);
+
+/** 収集コンテナが読もうとしたときに、会話ログが無かったか */
+const isMissing = (read: LogRead): boolean => read.device === 0 && read.inode === 0 && read.size === 0;
+
+/** 新しい記録を足す。同一性（device と inode）は、最初に収集コンテナが読んだときに取り込む */
+function addRecord(env: ScanEnv, notice: SessionNotice, path: string, sub: SubagentLink | undefined): TranscriptRecord {
+  const record: TranscriptRecord = {
+    container_id: notice.containerId,
+    path,
+    session_id: notice.sessionId,
+    ...(sub === undefined ? {} : { agent_id: sub.agentId }),
+    file_id: `${sha256Hex(path).slice(0, 16)}-0`,
+    generation: 0,
+    dev: 0,
+    ino: 0,
+    sent_offset: 0,
+    tail_sha256: "",
+    last_sent_at: 0,
+  };
+  env.records.push(record);
+  env.onRecordsChanged();
+  return record;
 }
 
 /**
@@ -427,7 +438,7 @@ function carryUnread(conv: Conv): Conv | null {
 function carryRead(conv: Conv, read: CollectResult["reads"][number]): Conv | null {
   const rec = conv.record;
   // 消えた会話ログ・置き換わった会話ログには、送り切る続きが無い
-  if (read.device === 0 && read.inode === 0 && read.size === 0) return null;
+  if (isMissing(read)) return null;
   const known = rec.dev !== 0 || rec.ino !== 0;
   if (rec.sent_offset > 0 && known && (rec.dev !== read.device || rec.ino !== read.inode)) return null;
   const end = conv.drainEnd ?? read.size;

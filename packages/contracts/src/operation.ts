@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { itemFailure, type ItemFailureSchema } from "./item-failure.ts";
+import { OperationDefinitionError } from "./operation-error.ts";
 import { ITEM_REASONS, REASON_CODE, type ReasonDef } from "./reasons.ts";
 import { MAX_ITEMS } from "./values.ts";
 
@@ -6,6 +8,7 @@ import { MAX_ITEMS } from "./values.ts";
 
 // 要求の本文の要素の数の上限。値の正本は values.ts（itemsArray の既定）で、操作の規約の値としてここからも出す
 export { MAX_ITEMS };
+export { itemFailure, OperationDefinitionError };
 
 // 冪等の鍵の済みの行を残す秒（24 時間）
 export const IDEMPOTENCY_TTL_SECONDS = 86400;
@@ -158,10 +161,6 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   readonly description_en: string;
   readonly owner: IssueNumber;
 };
-
-export class OperationDefinitionError extends Error {
-  override name = "OperationDefinitionError";
-}
 
 const SEGMENT = "[a-z][a-z0-9_]*";
 const USER_NAME = new RegExp(`^${SEGMENT}\\.${SEGMENT}$`);
@@ -738,54 +737,82 @@ export function missionClosedPath({ path }: MissionClosed, item: unknown): strin
   return missing ? "/" : filled;
 }
 
-// 定義の項目のうち、sameTarget より前に並ぶものと後に並ぶもの。sameTarget は検査の後に resolveSameTarget で決めるため、
-// 既定の値を埋めた中間の値は sameTarget を除いて組み、定義はこの 2 つの間へ sameTarget を挟んで鍵の順を保つ
-type HeadFields = "name" | "entity" | "verb" | "endpoint" | "route" | "features" | "access" | "humanOnly" | "missionClosed" | "closedInTab" | "mcpRead" | "delegationKind" | "ownerOnly" | "allOrNothing" | "idempotencyKey";
-type TailFields = Exclude<keyof OperationDef, HeadFields | "sameTarget">;
+// 省いた項目の既定の値
+const DEFAULTS = {
+  endpoint: "user",
+  features: [],
+  humanOnly: "never",
+  missionClosed: null,
+  closedInTab: false,
+  mcpRead: null,
+  delegationKind: null,
+  ownerOnly: false,
+  allOrNothing: null,
+  idempotencyKey: false,
+  resultOnlyField: null,
+  secretFields: [],
+  onceOnly: [],
+  fields: null,
+  after: [],
+  targetId: null,
+  rowId: null,
+  secretInput: false,
+  syncOutbound: false,
+  periodic: false,
+  reasons: [],
+  auditKeys: [],
+  order: null,
+  examples: null,
+} as const satisfies Partial<OperationInput<string, Shape, ResultShape>>;
+type FilledInput<N extends string, I extends Shape, R extends ResultShape> = OperationInput<N, I, R> & Required<Pick<OperationInput<N, I, R>, keyof typeof DEFAULTS>>;
+
+// 入力に既定の値を埋める。undefined を渡した項目は、省いたのと同じに扱う
+function fillDefaults<N extends string, I extends Shape, R extends ResultShape>(def: OperationInput<N, I, R>): FilledInput<N, I, R> {
+  const given = Object.fromEntries(Object.entries(def).filter(([, value]) => value !== undefined)) as OperationInput<N, I, R>;
+  return { ...DEFAULTS, ...given };
+}
 
 // 印を照らし、HTTP の経路と既定の値を足した定義を返す。印が食い違えば投げる（モジュールの読み込みで落ちる）
 export function defineOperation<N extends string, I extends Shape, R extends ResultShape>(def: OperationInput<N, I, R>): OperationDef<N, I, R> {
-  const endpoint = def.endpoint ?? "user";
-  const { entity, verb, route } = splitName(def.name, endpoint);
-  const head: Pick<OperationDef<N, I, R>, HeadFields> = {
-    name: def.name,
+  const given = fillDefaults(def);
+  const { entity, verb, route } = splitName(given.name, given.endpoint);
+  // 既定の値を埋めた中間の値。各検査はここから必要な項目だけを読む。sameTarget は検査の後に決めるので、ここでは定義の鍵の順を保つ場所だけを取る
+  const filled = {
+    name: given.name,
     entity,
     verb,
-    endpoint,
+    endpoint: given.endpoint,
     route,
-    features: def.features ?? [],
-    access: def.access,
-    humanOnly: def.humanOnly ?? "never",
-    missionClosed: def.missionClosed ?? null,
-    closedInTab: def.closedInTab ?? false,
-    mcpRead: def.mcpRead ?? null,
-    delegationKind: def.delegationKind ?? null,
-    ownerOnly: def.ownerOnly ?? false,
-    allOrNothing: def.allOrNothing ?? null,
-    idempotencyKey: def.idempotencyKey ?? false,
+    features: given.features,
+    access: given.access,
+    humanOnly: given.humanOnly,
+    missionClosed: given.missionClosed,
+    closedInTab: given.closedInTab,
+    mcpRead: given.mcpRead,
+    delegationKind: given.delegationKind,
+    ownerOnly: given.ownerOnly,
+    allOrNothing: given.allOrNothing,
+    idempotencyKey: given.idempotencyKey,
+    sameTarget: given.sameTarget,
+    resultOnlyField: given.resultOnlyField,
+    secretFields: given.secretFields,
+    onceOnly: given.onceOnly,
+    item: given.item,
+    result: given.result,
+    fields: given.fields,
+    after: given.after,
+    targetId: given.targetId,
+    rowId: given.rowId,
+    secretInput: given.secretInput,
+    syncOutbound: given.syncOutbound,
+    periodic: given.periodic,
+    reasons: given.reasons,
+    auditKeys: given.auditKeys,
+    order: given.order,
+    examples: given.examples,
+    description_en: given.description_en ?? `${verb} ${entity}`,
+    owner: given.owner,
   };
-  const tail: Pick<OperationDef<N, I, R>, TailFields> = {
-    resultOnlyField: def.resultOnlyField ?? null,
-    secretFields: def.secretFields ?? [],
-    onceOnly: def.onceOnly ?? [],
-    item: def.item,
-    result: def.result,
-    fields: def.fields ?? null,
-    after: def.after ?? [],
-    targetId: def.targetId ?? null,
-    rowId: def.rowId ?? null,
-    secretInput: def.secretInput ?? false,
-    syncOutbound: def.syncOutbound ?? false,
-    periodic: def.periodic ?? false,
-    reasons: def.reasons ?? [],
-    auditKeys: def.auditKeys ?? [],
-    order: def.order ?? null,
-    examples: def.examples ?? null,
-    description_en: def.description_en ?? `${verb} ${entity}`,
-    owner: def.owner,
-  };
-  // 既定の値を埋めた中間の値。各検査はここから必要な項目だけを読む
-  const filled = { ...head, ...tail };
 
   checkMarks(filled);
   checkReasons(filled);
@@ -798,9 +825,9 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
   checkAfter(filled);
   checkTargetId(filled);
   checkExampleKinds(filled);
-  const sameTarget = resolveSameTarget(filled.name, filled.access, filled.item, def.sameTarget);
+  const sameTarget = resolveSameTarget(filled.name, filled.access, filled.item, given.sameTarget);
 
-  const built: OperationDef<N, I, R> = { ...head, sameTarget, ...tail };
+  const built: OperationDef<N, I, R> = { ...filled, sameTarget };
   checkRowId(built);
   checkRefusals(built);
   return built;
@@ -824,39 +851,6 @@ export function okList<R extends z.ZodType>(
   item: R,
 ): z.ZodObject<{ ok: z.ZodLiteral<true>; items: z.ZodArray<R>; next_cursor: z.ZodNullable<z.ZodString> }, z.core.$strict> {
   return z.strictObject({ ok: z.literal(true), items: z.array(item), next_cursor: z.string().nullable() });
-}
-
-// 理由 1 つの失敗の要素の結果。status と reason を z.literal で縛る
-export type FailureBranch<D extends ReasonDef> = z.ZodObject<
-  {
-    ok: z.ZodLiteral<false>;
-    status: z.ZodLiteral<D["status"]>;
-    reason: z.ZodLiteral<D["code"]>;
-    fields: z.ZodOptional<z.ZodArray<z.ZodString>>;
-  },
-  z.core.$strict
->;
-
-export type ItemFailureSchema<RS extends readonly [ReasonDef, ...ReasonDef[]]> = z.ZodDiscriminatedUnion<
-  { -readonly [K in keyof RS]: FailureBranch<RS[K]> },
-  "reason"
->;
-
-// 理由ごとのオブジェクトを、reason を判別の鍵にした和にする
-export function itemFailure<const RS extends readonly [ReasonDef, ...ReasonDef[]]>(reasons: RS): ItemFailureSchema<RS> {
-  const branches = reasons.map((r) =>
-    z.strictObject({
-      ok: z.literal(false),
-      status: z.literal(r.status),
-      reason: z.literal(r.code),
-      fields: z.array(z.string()).optional(),
-      // 本人が押すページの URL。ミッションの証明を断ったときだけ付く
-      ...(r.code === "human_only" ? { url: z.url().optional() } : {}),
-    }),
-  );
-  const [first, ...rest] = branches;
-  if (first === undefined) throw new OperationDefinitionError("失敗の要素の理由が空");
-  return z.discriminatedUnion("reason", [first, ...rest]) as unknown as ItemFailureSchema<RS>;
 }
 
 // その操作で起きうる要素の理由。ITEM_REASONS のうち空にならない always の 3 つを必ず含む。

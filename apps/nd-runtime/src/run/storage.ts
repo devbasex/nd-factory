@@ -7,10 +7,10 @@ import { containerImage } from "../session-containers.ts";
 import { createStorageCleaner } from "../storage-cleanup.ts";
 import { createJudgeRunner, createStorageActions, createStorageAsks, storageAnswersOf, writeStorageOutcome } from "../storage-asks.ts";
 import { createStorageLogSender } from "../storage-log.ts";
-import { createStorageNotifier } from "../storage-notices.ts";
-import { createDockerHost, createReserveKeeper, createSessionResumes, type ReserveKeeper, type ReserveKeeperDeps } from "../storage-recovery.ts";
+import { createStorageNotifier, type StorageNotifier } from "../storage-notices.ts";
+import { createDockerHost, createReserveKeeper, createSessionResumes, type ReserveKeeper, type ReserveKeeperDeps, type SessionResumes } from "../storage-recovery.ts";
 import { createReserve } from "../storage-reserve.ts";
-import { createStorageMonitor, deliverHostDisk } from "../storage.ts";
+import { createStorageMonitor, deliverHostDisk, type StorageMonitor } from "../storage.ts";
 import type { RunArea } from "./area.ts";
 import type { RunBase } from "./base.ts";
 import type { Sessions } from "./sessions.ts";
@@ -39,25 +39,46 @@ export type StorageDeps = {
   readonly onInterrupted: (sessionIds: readonly string[]) => void;
 };
 
-export function createStorage({ deps, dir, io, log, logger, machineId, now, signal, sleep, waker }: RunBase, { rawDocker, docker, sessions, reserve, lastHeartbeatAtMs, sendToOrganizer, onInterrupted }: StorageDeps) {
-  const sessionContainers = sessions.manager;
-  /** PC 本体のストレージの見張り（disk-space.md）。サーバーに届かなくても、一時停止の間も測り続ける */
-  const storage = createStorageMonitor({ dir, io, docker: rawDocker, ...(deps.storagePs === undefined ? {} : { ps: deps.storagePs }), now, logger, offline: () => { const at = lastHeartbeatAtMs(); return at === null || now() - at > OFFLINE_AFTER_MS; } });
-  /** 推移の記録のうち、サーバーへ送る行（つながり直した後の推移と出来事） */
-  const storageLog = createStorageLogSender({ dir, now });
-  /** PC の OS の通知。サーバーに届かなくても、Docker が止まっていても出す */
-  const storageNotifier = createStorageNotifier({ dir, now, show: deps.osNotice ?? null, note: storage.note, hostname: () => hostname(), logger });
-  /** これから止まる理由（スリープ・シャットダウン）。送り終えたら解く */
+/** これから止まる理由（スリープ・シャットダウン）の知らせ。受けたら起こし、サーバーに届くまで見張りを待たせる */
+function createOfflineNotice({ deps, logger, now, waker }: RunBase, onSlept: (fromMs: number, atMs: number) => void) {
   let goingOffline: { readonly reason: PowerEvent; readonly atMs: number; readonly sent: () => void } | null = null;
+  let stopPowerWatch: (() => void) | null = null;
   /** 止まる理由の待ちを解く（送れた・次の知らせが来た・止める） */
-  const releaseOffline = (): void => {
+  const release = (): void => {
     goingOffline?.sent();
     goingOffline = null;
   };
+  const onEvent = async (event: PowerEvent): Promise<void> =>
+    await new Promise<void>((resolve) => {
+      release();
+      goingOffline = { reason: event, atMs: now(), sent: resolve };
+      waker.wake();
+    });
+  return {
+    /** ハートビートに載せる理由。受けてから時間がたったものは載せない */
+    reason: (): PowerEvent | null => (goingOffline !== null && now() - goingOffline.atMs < OFFLINE_REASON_MS ? goingOffline.reason : null),
+    isWaiting: (): boolean => goingOffline !== null,
+    /** サーバーが受けた理由が、待っているものなら待ちを解く */
+    reported: (reason: HeartbeatRequest["offline_reason"]): void => {
+      if (goingOffline !== null && reason === goingOffline.reason) release();
+    },
+    watch: (): void => {
+      stopPowerWatch = deps.powerWatch?.({ onEvent, onSlept, logger }) ?? null;
+    },
+    isWatching: (): boolean => stopPowerWatch !== null,
+    close: (): void => {
+      stopPowerWatch?.();
+      release();
+    },
+  };
+}
+
+/** 判断の要らない片付けと、判断の要る片付け。止まっているセッションも起こさずに片付け、サーバーに届かなくても続ける */
+function createCleanups({ logger, machineId, now }: RunBase, { docker, sessions, sendToOrganizer }: StorageDeps, storage: StorageMonitor) {
   /** 片付けの側に渡すセッション。一時停止のものを触らないことは、片付けの側が決める */
-  const sessionsToClean = async () => (await sessionContainers.state()).sessions ?? [];
-  /** 判断の要らない片付け（disk-space.md の「消し方」）。止まっているセッションも起こさずに片付け、サーバーに届かなくても続ける */
-  const storageCleaner = createStorageCleaner({
+  const sessionsToClean = async () => (await sessions.manager.state()).sessions ?? [];
+  /** 判断の要らない片付け（disk-space.md の「消し方」） */
+  const cleaner = createStorageCleaner({
     docker,
     machineId,
     now,
@@ -66,13 +87,13 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
     onCleaned: (summary) => void storage.note({ type: "cleaned", at: new Date(now()).toISOString(), ...summary }),
   });
   /** 判断の要る片付け（disk-space.md の「判断する AI」）。動いているセッションのオーガナイザーに先に頼み、返事が無ければ片付けの判断のコンテナに回す */
-  const storageActions = createStorageActions({ docker, machineId, runnerOf: (sessionId, command) => sessionContainers.runnerOf(sessionId, command) });
-  const storageAsks = createStorageAsks({
+  const actions = createStorageActions({ docker, machineId, runnerOf: (sessionId, command) => sessions.manager.runnerOf(sessionId, command) });
+  const asks = createStorageAsks({
     now,
     logger,
     sessions: sessionsToClean,
-    facts: storageActions.facts,
-    execute: storageActions.execute,
+    facts: actions.facts,
+    execute: actions.execute,
     // セッションのオーガナイザーの会話へ、フロントの文と同じ道で置く。置いた文の ID はサーバーの入力に無いので、フロントの文の受け渡しに混ざらない
     send: sendToOrganizer,
     // Claude Code の入ったイメージは、このマシンのセッションのコンテナのイメージを使う
@@ -80,7 +101,7 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
       docker,
       machineId,
       image: async () => {
-        for (const { session_id } of (await sessionContainers.state()).sessions ?? []) {
+        for (const { session_id } of await sessionsToClean()) {
           const image = await containerImage(docker, sessions.containerOf(session_id), 30_000);
           if (image !== null) return image;
         }
@@ -91,17 +112,20 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
     decisions: storage.decisions,
     causes: () => storage.causes(),
   });
+  return { cleaner, asks };
+}
+
+/** 予備タンクの見張りに渡すもの */
+function keeperDepsOf({ dir, io, logger, now, signal, sleep, waker }: RunBase, { rawDocker, sessions, onInterrupted }: StorageDeps, storage: StorageMonitor, resumes: SessionResumes): ReserveKeeperDeps {
   const dockerHost = createDockerHost(io.platform);
-  /** 満杯で Docker が止まる前に動いていたセッションの再開を、ハートビートで頼む */
-  const resumes = createSessionResumes();
-  const keeperDeps: ReserveKeeperDeps = {
+  return {
     reserve: createReserve({ dir }),
     measure: storage.measureNow,
     dockerAlive: async () => (await rawDocker(["info", "--format", "{{.ServerVersion}}"], { timeoutMs: 30_000 }).catch(() => null))?.code === 0,
     desktopRunning: dockerHost.desktopRunning,
     restartDocker: dockerHost.restartDocker,
-    cleanup: sessionContainers.cleanup,
-    runningSessions: async () => (await sessionContainers.state()).sessions?.filter((s) => s.state === "running").map((s) => s.session_id) ?? null,
+    cleanup: sessions.manager.cleanup,
+    runningSessions: async () => (await sessions.manager.state()).sessions?.filter((s) => s.state === "running").map((s) => s.session_id) ?? null,
     // 予備タンクを確かめた後に呼ばれる。次の間隔を待たずにハートビートを送り、利用者が Docker を終了した後と同じく、作業場所を確かめてからサーバーに再開を頼む
     resume: async (ids) => {
       logger.info("storage_sessions_resume_asked", { count: ids.length });
@@ -115,27 +139,46 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
     wait: async (ms) => await sleep(ms, signal),
     logger,
   };
-  reserve.keeper ??= typeof deps.reserveKeeper === "function" ? deps.reserveKeeper(keeperDeps) : createReserveKeeper(keeperDeps);
-  const keeper = reserve.keeper;
-  /** PC 本体の空きを測り、測り直すか古くなったら、動いているセッションの NDF へ渡す（disk-space.md の「NDF との受け渡し」） */
-  let hostDiskDelivered: string | null = null;
-  const tickStorage = async (): Promise<void> => {
+}
+
+/** PC 本体の空きを測り、測り直すか古くなったら、動いているセッションの NDF へ渡す回（disk-space.md の「NDF との受け渡し」） */
+function createHostDiskTick({ dir, log }: RunBase, sessions: Sessions, storage: StorageMonitor, notifier: StorageNotifier, keeper: ReserveKeeper): () => Promise<void> {
+  let delivered: string | null = null;
+  return async () => {
     await storage.tick();
     // 利用者が休ませている間に Docker が止まっているのは、異常として知らせない
     const dockerStopped = keeper.dockerStopped() && !(await isMachineStopped(dir));
-    await storageNotifier.tick({ stage: storage.stage(), reserveMissing: keeper.reserveMissing(), dockerStopped, report: storage.report() });
+    await notifier.tick({ stage: storage.stage(), reserveMissing: keeper.reserveMissing(), dockerStopped, report: storage.report() });
     const disk = storage.hostDisk();
     const key = disk?.measured_at ?? "none";
-    if (key === hostDiskDelivered) return;
-    hostDiskDelivered = key;
+    if (key === delivered) return;
+    delivered = key;
     const failed = await deliverHostDisk(await sessions.places(), disk);
     if (failed > 0) log("host_disk_not_delivered", { containers: failed });
   };
+}
+
+export function createStorage(base: RunBase, storageDeps: StorageDeps) {
+  const { deps, dir, io, log, logger, now, signal } = base;
+  const { rawDocker, sessions, reserve, lastHeartbeatAtMs } = storageDeps;
+  /** PC 本体のストレージの見張り（disk-space.md）。サーバーに届かなくても、一時停止の間も測り続ける */
+  const storage = createStorageMonitor({ dir, io, docker: rawDocker, ...(deps.storagePs === undefined ? {} : { ps: deps.storagePs }), now, logger, offline: () => { const at = lastHeartbeatAtMs(); return at === null || now() - at > OFFLINE_AFTER_MS; } });
+  /** 推移の記録のうち、サーバーへ送る行（つながり直した後の推移と出来事） */
+  const storageLog = createStorageLogSender({ dir, now });
+  /** PC の OS の通知。サーバーに届かなくても、Docker が止まっていても出す */
+  const storageNotifier = createStorageNotifier({ dir, now, show: deps.osNotice ?? null, note: storage.note, hostname: () => hostname(), logger });
+  const offline = createOfflineNotice(base, (fromMs, atMs) => void storage.note({ type: "asleep", from: new Date(fromMs).toISOString(), at: new Date(atMs).toISOString() }));
+  const { cleaner, asks } = createCleanups(base, storageDeps, storage);
+  /** 満杯で Docker が止まる前に動いていたセッションの再開を、ハートビートで頼む */
+  const resumes = createSessionResumes();
+  const keeperDeps = keeperDepsOf(base, storageDeps, storage, resumes);
+  reserve.keeper ??= typeof deps.reserveKeeper === "function" ? deps.reserveKeeper(keeperDeps) : createReserveKeeper(keeperDeps);
+  const keeper = reserve.keeper;
+  const tickHostDisk = createHostDiskTick(base, sessions, storage, storageNotifier, keeper);
 
   /** ハートビートに足す、ストレージの通知の欄（disk-space.md の「サービスの側」）。止まる理由は、休ませた印・スリープ・シャットダウンの順に見る */
   const storageFields = (stopMark: StopMark | null, lines: HeartbeatRequest["storage_log"] & object): Partial<HeartbeatRequest> => {
-    const soon = goingOffline !== null && now() - goingOffline.atMs < OFFLINE_REASON_MS ? goingOffline.reason : null;
-    const reason = stopMark !== null && stopMark.phase !== "starting" ? "user_stopped" : soon;
+    const reason = stopMark !== null && stopMark.phase !== "starting" ? "user_stopped" : offline.reason();
     return {
       ...(reason === null ? {} : { offline_reason: reason }),
       ...(keeper.reserveMissing() ? { reserve_missing: true as const } : {}),
@@ -145,28 +188,27 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
   };
   /** サーバーが受けたハートビートの、ストレージの通知の欄の後始末 */
   const storageReplied = async (body: HeartbeatRequest, response: HeartbeatResponse | undefined, cursor: Parameters<typeof storageLog.seen>[0] | null): Promise<void> => {
-    if (goingOffline !== null && body.offline_reason === goingOffline.reason) releaseOffline();
+    offline.reported(body.offline_reason);
     if (response?.storage_log_seen === true && cursor !== null) await storageLog.seen(cursor);
     if (response?.storage_acknowledged !== undefined) await storageNotifier.acknowledged(response.storage_acknowledged);
     if (response?.owner !== undefined) await storageNotifier.owner(response.owner);
   };
-  let stopPowerWatch: (() => void) | null = null;
 
   return {
     keeper,
     resumes,
     stage: () => storage.stage(),
     sessionBytes: storage.sessionBytes,
-    release: (sessionId: string): Promise<void> => storageCleaner.release(sessionId),
+    release: (sessionId: string): Promise<void> => cleaner.release(sessionId),
     /** 繰り返しの 1 回ごと。空きを測って渡し、片付けを進める。終わりは待たない */
     tick: (): void => {
-      void tickStorage()
+      void tickHostDisk()
         .catch(() => {
           if (signal?.aborted !== true) log("host_disk_not_delivered", { reason: "error" });
         })
         .then(async () => {
-          await storageCleaner.tick(storage.stage());
-          await storageAsks.tick(storage.stage());
+          await cleaner.tick(storage.stage());
+          await asks.tick(storage.stage());
         });
       void keeper.tick();
     },
@@ -183,32 +225,17 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
       };
     },
     /** スリープ・シャットダウンの見張りを始める。受けたら、理由を載せたハートビートをすぐ送り、送り終えるまで待つ */
-    watchPower: (): void => {
-      stopPowerWatch =
-        deps.powerWatch?.({
-          onEvent: async (event) =>
-            await new Promise<void>((resolve) => {
-              releaseOffline();
-              goingOffline = { reason: event, atMs: now(), sent: resolve };
-              waker.wake();
-            }),
-          onSlept: (fromMs, atMs) => void storage.note({ type: "asleep", from: new Date(fromMs).toISOString(), at: new Date(atMs).toISOString() }),
-          logger,
-        }) ?? null;
-    },
+    watchPower: offline.watch,
     /** スリープとシャットダウンを見張っているか */
-    watchesPower: (): boolean => stopPowerWatch !== null,
-    close: (): void => {
-      stopPowerWatch?.();
-      releaseOffline();
-    },
+    watchesPower: offline.isWatching,
+    close: offline.close,
     area: {
       due: () => ({ resumesDue: resumes.due() }),
-      unreported: () => goingOffline !== null,
+      unreported: () => offline.isWaiting(),
       heard: (response) => resumes.settled(response.resumes_settled ?? []),
       // ストレージの片付けの依頼への返し（`nd-storage`）は、ここで受けて結果を書き戻す
       readRequests: async (reading, place) => {
-        for (const answer of storageAnswersOf(reading)) await writeStorageOutcome(sessions.jobs, place.container_id, answer.request_id, await storageAsks.receive(place.container_id, answer));
+        for (const answer of storageAnswersOf(reading)) await writeStorageOutcome(sessions.jobs, place.container_id, answer.request_id, await asks.receive(place.container_id, answer));
         return false;
       },
     } satisfies RunArea as RunArea,

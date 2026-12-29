@@ -1,6 +1,6 @@
 import type { LocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import { createContext } from "react";
-import { type Redmine, type RefPart, refParts, type RefRepo } from "../../ui/github-ref.tsx";
+import { type Redmine, type RefPart, refParts, type RefRepo, splitMatches } from "../../ui/github-ref.tsx";
 import { sameRepository } from "./session-place.ts";
 
 // 会話の文の中の番号と `ファイル名:行` を、GitHub へのリンクにする（#624・#1969）。番号の見つけ方と行き先は github-ref.tsx が決め、ここはファイルだけを見つける。
@@ -56,19 +56,5 @@ function fileOf(match: RegExpExecArray, repo: SessionRepo): FileLinkPart | null 
 /** 文を、ただの文字と、番号の参照（refs の決まり）と、`ファイル名:行` のリンク（files のリポジトリ。null なら見つけない）の並びに分ける */
 export function linkParts(text: string, refs: RefRepo, files: SessionRepo | null): (RefPart | FileLinkPart)[] {
   const parts = refParts(text, refs.repo, refs.redmine, refs.repositories);
-  return files === null ? parts : parts.flatMap<RefPart | FileLinkPart>((part) => (typeof part === "string" ? fileLinks(part, files) : [part]));
-}
-
-function fileLinks(text: string, repo: SessionRepo): (string | FileLinkPart)[] {
-  const parts: (string | FileLinkPart)[] = [];
-  let last = 0;
-  for (const match of text.matchAll(FILE_PATTERN)) {
-    const part = fileOf(match, repo);
-    if (part === null) continue;
-    if (match.index > last) parts.push(text.slice(last, match.index));
-    parts.push(part);
-    last = match.index + match[0].length;
-  }
-  if (last < text.length) parts.push(text.slice(last));
-  return parts;
+  return files === null ? parts : parts.flatMap<RefPart | FileLinkPart>((part) => (typeof part === "string" ? splitMatches(part, FILE_PATTERN, (match) => fileOf(match, files)) : [part]));
 }
