@@ -1,0 +1,7 @@
+{
+  "operations": {
+    "connector_confirmations.list": {},
+    "connector_confirmations.get": {},
+    "connector_confirmations.answer": { "sameTarget": ["confirmation_id"] }
+  }
+}

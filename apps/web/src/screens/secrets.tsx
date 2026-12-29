@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffect, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { FrameState, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
@@ -42,6 +42,8 @@ type Props<R extends SecretRoute> = {
   onList?: (list: readonly Secret[] | null) => void;
   // 項目の行と足りないものの欄が、外から開くよう頼む欄。同じものを 2 度は開かない
   ask?: SecretAsk | null;
+  // 頼まれて開いた欄を閉じた。頼んだ側が ask を捨てる
+  onAskEnd?: () => void;
   // アカウントグループを 2 つ以上持つ人が選んでいるもの。選んだものと「どのグループでも使う」ものだけを並べ、登録はここへ入れる
   group?: GroupScope | undefined;
 };
@@ -328,8 +330,24 @@ function SecretListBody({ notes, keptNew, onNew, ...rows }: RowsProps & { notes:
   );
 }
 
+/** 頼まれた欄を 1 回だけ開き、閉じたら onEnd で知らせる。部品を作り直した後は、まだ閉じていない欄を開き直す */
+function useAsked(ask: SecretAsk | null, onEnd: (() => void) | undefined, { list, shown, show }: { list: readonly Secret[] | null; shown: boolean; show: (secret: Secret | undefined) => void }) {
+  const answered = useRef<SecretAsk | null>(null);
+  const wasShown = useRef(false);
+  useEffect(() => {
+    // 値の欄は、一覧を読めてから開く。一覧を読み直しても開き直さない
+    if (ask === null || answered.current === ask || (ask.secretId !== null && list === null)) return;
+    answered.current = ask;
+    show(list?.find((one) => one.secret_id === ask.secretId));
+  }, [ask, list]);
+  useEffect(() => {
+    if (wasShown.current && !shown) onEnd?.();
+    wasShown.current = shown;
+  }, [shown]);
+}
+
 export function SecretList<R extends SecretRoute>(props: Props<R>) {
-  const { holder, frame, editable, group, ask = null } = props;
+  const { holder, frame, editable, group, ask = null, onAskEnd } = props;
   const { t } = useI18n();
   const secrets = useSecrets(props);
   const { list, action, online } = secrets;
@@ -344,13 +362,11 @@ export function SecretList<R extends SecretRoute>(props: Props<R>) {
     row.openRow(null);
     adding.start();
   };
-  useEffect(() => {
-    if (ask === null) return;
-    const secret = list?.find((one) => one.secret_id === ask.secretId);
-    if (secret === undefined) openNew();
-    else row.replace(secret);
-    // 頼まれたときの 1 回だけ開く。一覧を読み直しても開き直さない
-  }, [ask]);
+  useAsked(ask, onAskEnd, {
+    list,
+    shown: open || row.field !== null,
+    show: (secret) => (secret === undefined ? openNew() : row.replace(secret)),
+  });
 
   const notes = write.left ? <WriteNotes action={action} online={online} onAnew={() => write.setAnew(true)} /> : <ActionNotes action={action} online={online} />;
   const lead = (

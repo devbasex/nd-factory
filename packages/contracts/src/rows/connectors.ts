@@ -19,7 +19,8 @@ const toolName = z.string().min(1).max(128);
 // 相手の token とアプリの秘密を包むときの文脈（encryption context）。用途・持ち主・種類・行の ID を入れ、別の行へ写した暗号文を復号できなくする。
 // 文脈は CloudTrail に平文で載るので、秘密の値と名前は入れない
 export const CONNECTOR_CONTEXT = { purpose: "connector" } as const;
-export type ConnectorValueRef = Pick<ConnectorValueRow, "holder_id" | "target_id"> & { readonly connector: string };
+// target_id は、暗号文の行の対象か、書き込みの確認の ID
+export type ConnectorValueRef = Pick<ConnectorValueRow, "holder_id"> & { readonly connector: string; readonly target_id: ConnectorValueRow["target_id"] | ConnectorConfirmationRow["confirmation_id"] };
 export const connectorContextOf = ({ holder_id, connector, target_id }: ConnectorValueRef): Record<string, string> => ({ ...CONNECTOR_CONTEXT, holder_id, connector, target_id });
 
 // 道具の説明と引数の形。どちらも相手が書いた文で、AI が読む。大きさを限り、1 行の上限（400 KB）を超えさせない
@@ -132,6 +133,7 @@ export const connectorLimitKey = (row: Pick<ConnectorLimitRow, "holder_id" | "co
 export const connectorConfirmationRow = overwriteRow(1, {
   confirmation_id: idOf("cnf"),
   holder_id: idOf("usr"),
+  connector: connectorId,
   connection_id: idOf("cnn"),
   session_id: idOf("ses"),
   tool: toolName,
@@ -139,7 +141,7 @@ export const connectorConfirmationRow = overwriteRow(1, {
   // 答えを待つ → 行う（approved）か行わない（declined）。sent は送る前に書き、同じ確認で 2 回送らせない
   state: z.enum(["waiting", "approved", "declined", "sent"]),
   created_at: utcDateTime,
-  // 答えられる期限。TTL の削除は遅れるので、読み手はこの列で照らす
+  // 答えられる期限で、送れる期限でもある。TTL の削除は遅れるので、読み手はこの列で照らす
   expires_at: utcDateTime,
   expire_at: expireAt,
 });

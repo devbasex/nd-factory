@@ -281,13 +281,13 @@ function cloudActionOf({ projectId, changes }: Page): SettingsAction {
 function itemBodies(page: Page): Readonly<Record<ProjectItemId, ReactNode>> {
   const { t, projectId, source, frame, read, project, repositories, owner, changes, rows, hasLocalEnvs } = page;
   const { action, actionAt, edits, repositoryEdits, pending, withdrawalPending } = changes;
-  const { open, asked, focusQuick } = rows;
+  const { open, asked, focusQuick, secretAskEnded } = rows;
   const primary = repositories.find((r) => r.primary);
   return {
     repositories: <RepositoriesSection {...propsAt(page, "repositories")} repositories={repositories} edits={repositoryEdits} open={open === "repositories"} onRemoved={() => focusQuick("repositories")} />,
     secrets: (
       <section aria-label={t("settings.secrets.title")} data-section="secrets">
-        <SecretList {...source} frame={frame} holder={{ holder: "project", project_id: project.project_id }} editable={owner} onList={page.onSecrets} ask={open === "secrets" ? asked : null} />
+        <SecretList {...source} frame={frame} holder={{ holder: "project", project_id: project.project_id }} editable={owner} onList={page.onSecrets} ask={open === "secrets" ? asked : null} onAskEnd={secretAskEnded} />
       </section>
     ),
     "shared-documents": <SharedDocumentsSection {...propsAt(page, "shared-documents")} edits={edits} />,

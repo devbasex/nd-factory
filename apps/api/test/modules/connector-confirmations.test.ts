@@ -1,0 +1,278 @@
+import type { Client } from "@modelcontextprotocol/client";
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { connectorConfirmationKey, connectorConnectionWriterOf, connectorLimitCodec } from "@nd-factory/contracts/rows/connectors";
+import type { Principal } from "@nd-factory/core/auth";
+import { describe, expect, it } from "vitest";
+import { AGENT, AI, AT, base, HIM, ME, NOT_FOUND, OFF, SES_B, setup as connections } from "./connection-harness.ts";
+import { textsOf } from "./connector-harness.ts";
+import { OWNER, refusal, SES, TEAM, uuid } from "./world.ts";
+
+// 書き込みの確認（docs/nd-factory/connectors.md の「書き込みの確認」）。セッションの AI は中継を通して呼び、本人は操作で読んで答える。
+// 偽にするのは表の中身・KMS・相手（Notion）・Lambda の呼び出しだけである
+
+const MINUTE = 60_000;
+const ARGS = { page_id: "page-1", new_str: "secret-body を書く" };
+const MISMATCH = refusal(409, "state_mismatch");
+
+async function setup({ access = "write" as "read" | "write", on }: { access?: "read" | "write"; on?: readonly string[] } = {}) {
+  const w = connections(on === undefined ? {} : { on });
+  const connection = await w.connected();
+  // 書く範囲を選ぶ操作はまだ無いので、つないだ行の範囲を直に変える
+  const setAccess = (value: "read" | "write") => {
+    const row = { ...w.row(connection)!, access: value };
+    w.table.seed("connectors", writeRow(connectorConnectionWriterOf(row), row));
+  };
+  setAccess(access);
+  const client = await w.session();
+  const call = async (args: object, by: Client = client) => {
+    const result = await by.callTool({ name: "connectors_call", arguments: args as Record<string, unknown> });
+    return { isError: result.isError === true, text: textsOf(result) };
+  };
+  const write = (args: Record<string, unknown> = ARGS) => call({ connector: "notion", tool: "notion-update-page", arguments: args });
+  /** 書く道具を呼び、確認の ID を受け取る */
+  const ask = async (args?: Record<string, unknown>) => /cnf_[0-9a-f-]+/.exec((await write(args)).text)![0];
+  const send = (confirmation_id: string, by?: Client) => call({ confirmation_id }, by);
+  const waiting = async (by: Principal = ME) => (await w.read(by, "connector_confirmations.list", {})).items;
+  const get = (confirmation_id: string, by: Principal = ME) => w.read(by, "connector_confirmations.get", { confirmation_id });
+  const answer = (confirmation_id: string, value: "approve" | "decline" = "approve", by: Principal = ME) => w.read(by, "connector_confirmations.answer", { confirmation_id, answer: value });
+  const stateOf = (confirmation_id: string) => w.table.row("connectors", connectorConfirmationKey({ holder_id: OWNER, confirmation_id: confirmation_id as `cnf_${string}` }))?.["state"];
+  const outcomes = () => w.table.rows("audit").filter((row) => row["operation"] === "connectors.call").map((row) => (row["connector"] as { outcome: string }).outcome);
+  return { ...w, connection, client, setAccess, call, write, ask, send, waiting, get, answer, stateOf, outcomes };
+}
+
+describe("書く道具を呼ぶ", () => {
+  it("本人が「行う」と答えるまで相手へ届かず、答えた後に AI が確認の ID を渡すと、保存した値のまま届く", async () => {
+    const w = await setup();
+    const id = await w.ask();
+    expect(await w.send(id)).toMatchObject({ isError: false, text: expect.stringContaining("Still waiting") });
+    expect(w.upstream.calls).toEqual([]);
+
+    expect(await w.answer(id)).toMatchObject({ ok: true, item: { confirmation_id: id, state: "approved" } });
+    // 答えただけでは送らない
+    expect(w.upstream.calls).toEqual([]);
+    expect(await w.send(id)).toMatchObject({ isError: false, text: expect.stringContaining("page body") });
+    expect(w.upstream.calls).toEqual([{ name: "notion-update-page", args: ARGS }]);
+    expect(w.outcomes()).toEqual(["waiting", "waiting", "done"]);
+  });
+
+  it("道具の名前で直に呼んでも、確認を待つ", async () => {
+    const w = await setup();
+    expect(textsOf(await w.client.callTool({ name: "notion__notion-update-page", arguments: ARGS }))).toContain("cnf_");
+    expect(w.upstream.calls).toEqual([]);
+    expect(await w.waiting()).toHaveLength(1);
+  });
+
+  it("同じ確認は 2 回使えない。並べて渡しても、相手へ届くのは 1 回だけ", async () => {
+    const w = await setup();
+    const id = await w.ask();
+    await w.answer(id);
+    const results = await Promise.all([w.send(id), w.send(id), w.send(id)]);
+    expect(results.filter(({ isError }) => !isError)).toHaveLength(1);
+    expect(await w.send(id)).toMatchObject({ isError: true, text: expect.stringContaining("already used") });
+    expect(w.upstream.calls).toHaveLength(1);
+  });
+
+  it("確認の ID に別の値や道具を添えると断り、確認した値と違う要求を送らない", async () => {
+    const w = await setup();
+    const id = await w.ask();
+    await w.answer(id);
+    for (const extra of [{ arguments: { page_id: "page-2" } }, { connector: "notion", tool: "notion-update-page", arguments: { page_id: "page-2" } }]) {
+      expect(await w.call({ confirmation_id: id, ...extra })).toMatchObject({ isError: true });
+    }
+    // 同じ道具を違う値で呼び直すと、新しい確認になる
+    expect(await w.ask({ page_id: "page-2" })).not.toBe(id);
+    expect(w.upstream.calls).toEqual([]);
+    expect(w.stateOf(id)).toBe("approved");
+  });
+
+  it("別の確認の値を写した行は、復号できずに送らない", async () => {
+    const w = await setup();
+    const [id, other] = [await w.ask(), await w.ask({ page_id: "page-2" })];
+    await w.answer(id);
+    const rowOf = (one: string) => w.table.row("connectors", connectorConfirmationKey({ holder_id: OWNER, confirmation_id: one as `cnf_${string}` }))!;
+    w.table.seed("connectors", { ...rowOf(id), arguments_ciphertext: rowOf(other)["arguments_ciphertext"] } as never);
+    expect(await w.send(id)).toMatchObject({ isError: true });
+    expect(w.upstream.calls).toEqual([]);
+  });
+
+  it("断ると、断ったことが AI に返り、相手へ届かない", async () => {
+    const w = await setup();
+    const id = await w.ask();
+    expect(await w.answer(id, "decline")).toMatchObject({ ok: true, item: { state: "declined" } });
+    expect(await w.send(id)).toMatchObject({ isError: true, text: expect.stringContaining("The user declined this write") });
+    expect(w.upstream.calls).toEqual([]);
+  });
+
+  it.each(["approve", null] as const)("10 分を過ぎると（答え: %s）、期限が切れたことが AI に返り、相手へ届かない", async (value) => {
+    const w = await setup();
+    const id = await w.ask();
+    if (value !== null) await w.answer(id, value);
+    w.now.ms += 10 * MINUTE;
+    expect(await w.send(id)).toMatchObject({ isError: true, text: expect.stringContaining("expired") });
+    expect(w.upstream.calls).toEqual([]);
+  });
+
+  it("ほかのセッションからは、確認の ID を渡しても無いものと同じに断る", async () => {
+    const w = await setup();
+    const id = await w.ask();
+    await w.answer(id);
+    const other = await w.session({ session_id: SES_B });
+    expect(await w.send(id, other)).toEqual(await w.send(`cnf_${uuid(0xdead)}`, other));
+    expect(w.upstream.calls).toEqual([]);
+  });
+
+  it("送った後に相手の結果が分からなくても、送り直さず、届いたかもしれないことを AI に返す", async () => {
+    const w = await setup();
+    const id = await w.ask();
+    await w.answer(id);
+    w.upstream.answer = () => new Response("secret-detail", { status: 500 });
+    const failed = await w.send(id);
+    expect(failed).toMatchObject({ isError: true, text: expect.stringContaining("may have reached the service") });
+    expect(failed.text).not.toContain("secret-detail");
+    w.upstream.answer = () => null;
+    expect(await w.send(id)).toMatchObject({ isError: true, text: expect.stringContaining("already used") });
+    expect(w.upstream.calls).toEqual([]);
+  });
+
+  it("大きすぎる値は確認にせずに断り、上限までの値は確認にする", async () => {
+    const w = await setup();
+    const sized = (bytes: number) => ({ text: "a".repeat(bytes - JSON.stringify({ text: "" }).length) });
+    expect(await w.write(sized(36_001))).toMatchObject({ isError: true, text: expect.stringContaining("too large") });
+    expect(await w.waiting()).toEqual([]);
+    await w.ask(sized(36_000));
+    expect(await w.waiting()).toHaveLength(1);
+  });
+
+  it("渡した値は、行・操作の記録・ログの平文に出ない", async () => {
+    const w = await setup();
+    const id = await w.ask();
+    await w.answer(id);
+    await w.send(id);
+    const plain = (rows: readonly object[]) => JSON.stringify(rows, (_key, value: unknown) => (value instanceof Uint8Array ? Buffer.from(value).toString("utf8") : value));
+    expect([plain(w.table.rows("connectors")), plain(w.table.rows("audit")), w.lines.join()].join()).not.toContain("secret-body");
+  });
+});
+
+describe("接続の今の状態を見直す", () => {
+  type World = Awaited<ReturnType<typeof setup>>;
+  it.each<[string, (w: World) => unknown]>([
+    [
+      "接続を別のアカウントグループへ移した",
+      async (w) => w.update(w.connection, { account_group: await w.addGroup("取引先 B") }),
+    ],
+    [
+      "移した後に、同じアカウントグループへ別の接続をつないだ",
+      async (w) => {
+        await w.update(w.connection, { account_group: await w.addGroup("取引先 B") });
+        const row = { ...w.row(await w.connected({ account_group: "default" }))!, access: "write" as const };
+        w.table.seed("connectors", writeRow(connectorConnectionWriterOf(row), row));
+      },
+    ],
+    ["接続を無効にした", (w) => w.update(w.connection, { enabled: false })],
+    ["接続を切断した", (w) => w.remove(w.connection)],
+    ["接続を読むだけに戻した", (w) => w.setAccess("read")],
+    ["チームが読むだけにした", (w) => w.table.seed("connectors", writeRow(connectorLimitCodec, { ...base, holder_id: TEAM, connector: "notion", limit: "read_only", updated_by: OWNER, updated_at: AT }))],
+  ])("確認を待つ間に%sと、「行う」と答えても送らない", async (_name, change) => {
+    const w = await setup();
+    const id = await w.ask();
+    await change(w);
+    await w.answer(id);
+    expect(w.stateOf(id)).toBe("approved");
+    expect(await w.send(id)).toMatchObject({ isError: true });
+    expect(w.upstream.calls).toEqual([]);
+    // 送っていない確認を、使ったことにしない
+    expect(w.stateOf(id)).toBe("approved");
+  });
+
+  it("送る直前に道具の一覧を読み直す間に接続を移しても、送らない", async () => {
+    const w = await setup();
+    const group = await w.addGroup("取引先 B");
+    const id = await w.ask();
+    await w.answer(id);
+    const row = { ...w.row(w.connection)!, tools_read_at: "2026-01-01T00:00:00.000Z" };
+    w.table.seed("connectors", writeRow(connectorConnectionWriterOf(row), row));
+    w.upstream.answer = async () => {
+      w.upstream.answer = () => null;
+      await w.update(w.connection, { account_group: group });
+      return null;
+    };
+    expect(await w.send(id)).toMatchObject({ isError: true, text: expect.stringContaining("changed just before sending") });
+    expect(w.row(w.connection)!.account_group).toBe(group);
+    expect(w.upstream.calls).toEqual([]);
+    expect(w.stateOf(id)).toBe("approved");
+  });
+
+  it("接続が読むだけなら、書く道具を断り、確認も作らず、一覧にも出さない", async () => {
+    const w = await setup({ access: "read" });
+    expect(await w.write()).toMatchObject({ isError: true, text: expect.stringContaining("not available yet") });
+    expect(await w.waiting()).toEqual([]);
+    // 道具の一覧を読ませる
+    await w.use(w.client);
+    expect((await w.client.listTools()).tools.map(({ name }) => name)).not.toContain("notion__notion-update-page");
+  });
+
+  it("書ける接続では、書く道具を読むだけの印を付けずに一覧へ出す", async () => {
+    const w = await setup();
+    await w.use(w.client);
+    expect((await w.client.listTools()).tools.find(({ name }) => name === "notion__notion-update-page")).toMatchObject({ annotations: { readOnlyHint: false } });
+    expect(textsOf(await w.client.callTool({ name: "connectors_list" }))).toContain('"tool":"notion-update-page"');
+  });
+});
+
+describe("本人が読んで答える", () => {
+  it("待っている確認を一覧で、相手へ送る値を中身で読める", async () => {
+    const w = await setup();
+    const id = await w.ask();
+    const row = { confirmation_id: id, connector: "notion", connection_id: w.connection, account_group: "default", session_id: SES, tool: "notion-update-page" };
+    expect(await w.waiting()).toEqual([{ ...row, created_at: expect.any(String), expires_at: new Date(w.now.ms + 10 * MINUTE).toISOString() }]);
+    expect(await w.get(id)).toMatchObject({ ok: true, item: { ...row, state: "waiting", arguments_json: JSON.stringify(ARGS) } });
+  });
+
+  it("答えたもの・期限を過ぎたもの・接続を切断したものは、一覧に出さない", async () => {
+    const w = await setup();
+    await w.answer(await w.ask());
+    await w.answer(await w.ask(), "decline");
+    const id = await w.ask();
+    expect((await w.waiting()).map((one) => one["confirmation_id"])).toEqual([id]);
+    w.now.ms += 10 * MINUTE;
+    expect(await w.waiting()).toEqual([]);
+    expect(await w.get(id)).toEqual(NOT_FOUND);
+    expect(await w.answer(id)).toEqual(MISMATCH);
+
+    const later = await setup();
+    const cut = await later.ask();
+    await later.remove(later.connection);
+    expect(await later.waiting()).toEqual([]);
+    expect(await later.get(cut)).toEqual(NOT_FOUND);
+  });
+
+  it("同じ答えの送り直しは通り、違う答えには変えられない", async () => {
+    const w = await setup();
+    const id = await w.ask();
+    await w.answer(id, "decline");
+    expect(await w.answer(id, "decline")).toMatchObject({ ok: true, item: { state: "declined" } });
+    expect(await w.answer(id)).toEqual(MISMATCH);
+    expect(w.stateOf(id)).toBe("declined");
+
+    const sent = await w.ask();
+    await w.answer(sent);
+    await w.send(sent);
+    expect(await w.answer(sent)).toMatchObject({ ok: true, item: { state: "sent" } });
+    expect(await w.answer(sent, "decline")).toEqual(MISMATCH);
+  });
+
+  it.each<[string, Principal]>([["ほかの人", HIM], ["委任", AGENT], ["ミッションのセッションの AI", AI]])("%sは、読めず、答えられない", async (_name, by) => {
+    const w = await setup();
+    const id = await w.ask();
+    expect((await w.waiting(by)) ?? []).toEqual([]);
+    expect(await w.get(id, by)).toEqual(NOT_FOUND);
+    expect(await w.answer(id, "approve", by)).not.toMatchObject({ ok: true });
+    expect(w.stateOf(id)).toBe("waiting");
+  });
+
+  it("トグルが Off なら、どの操作も 404 feature_disabled で断る", async () => {
+    const w = connections({ on: ["connectors"] });
+    const target = { confirmation_id: `cnf_${uuid(1)}` };
+    expect([await w.read(ME, "connector_confirmations.list", {}), await w.read(ME, "connector_confirmations.get", target), await w.read(ME, "connector_confirmations.answer", { ...target, answer: "approve" })]).toEqual([OFF, OFF, OFF]);
+  });
+});

@@ -1,7 +1,7 @@
 import type { Connector } from "@nd-factory/contracts/connectors";
 import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { AuditConnector } from "@nd-factory/contracts/rows/audit";
-import type { ConnectorAppRow, ConnectorConnectionRow, ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
+import type { ConnectorAppRow, ConnectorConfirmationRow, ConnectorConnectionRow, ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Logger } from "@nd-factory/core/log";
 import type { ConnectorCipher } from "./cipher.ts";
@@ -17,14 +17,19 @@ export type ConnectorStore = {
   /** チームのアプリの登録と、その秘密の暗号文 */
   app(ref: Pick<ConnectorAppRow, "holder_id" | "connector">): Promise<ConnectorAppRow | null>;
   appSecret(ref: Pick<ConnectorAppRow, "holder_id" | "app_id">): Promise<ConnectorValueRow | null>;
+  confirmation(ref: Pick<ConnectorConfirmationRow, "holder_id" | "confirmation_id">): Promise<ConnectorConfirmationRow | null>;
+  /** 書き込みの確認を足す。書けなければ投げる */
+  addConfirmation(row: Omit<ConnectorConfirmationRow, "schema_version" | "incarnation">): Promise<void>;
   // 読んだ行（read）から version と incarnation が変わっていないときだけ next に置き換え、書いた行を返す。変わっていれば null。
   // 書く version と incarnation は read から決め、next の値は使わない
   replaceConnection(read: ConnectorConnectionRow, next: ConnectorConnectionRow): Promise<ConnectorConnectionRow | null>;
   replaceValue(read: ConnectorValueRow, next: ConnectorValueRow): Promise<ConnectorValueRow | null>;
+  replaceConfirmation(read: ConnectorConfirmationRow, next: ConnectorConfirmationRow): Promise<ConnectorConfirmationRow | null>;
 };
 
-/** 呼び出した人が使ってよい種類 1 つ。connection が null ならまだつないでいない。stopped はチームが止めている、turnedOff は本人が無効にしている */
-export type ConnectorGrant = { readonly connector: Connector; readonly connection: ConnectorConnectionRow | null; readonly stopped: boolean; readonly turnedOff?: boolean };
+/** 呼び出した人が使ってよい種類 1 つ。connection が null ならまだつないでいない。stopped はチームが止めている、turnedOff は本人が無効にしている。
+ * access は、本人が選んだ範囲とチームの上限の狭い方。write は読むことも含み、使えない種類では read にする */
+export type ConnectorGrant = { readonly connector: Connector; readonly connection: ConnectorConnectionRow | null; readonly access: ConnectorConnectionRow["access"]; readonly stopped: boolean; readonly turnedOff?: boolean };
 
 /** 通した呼び出し。grants は種類ごとに 1 つまで */
 export type Admission = { readonly userId: string; readonly sessionId: string; readonly projectId: string; readonly grants: readonly ConnectorGrant[] };
@@ -38,7 +43,7 @@ export type ConnectorCallRecord = {
   // 使ってよい種類と、宣言にある道具だけを書く。AI の書いた、ほかの文字列は写さず null にする
   readonly connector: string | null;
   readonly tool: string | null;
-  // done は相手が答えた、tool_error は相手の道具が失敗を返した、refused は相手へ送らずに断った、failed は相手か中継の失敗
+  // done は相手が答えた、tool_error は相手の道具が失敗を返した、waiting は送らずに本人の確認を待たせた、refused は相手へ送らずに断った、failed は相手か中継の失敗
   readonly outcome: AuditConnector["outcome"];
   // 相手が答えた呼び出しだけが持つ、種類のトグルの名前。操作の記録の feature に写し、機能の使われ方を数える（docs/nd-factory/feature-usage.md）
   readonly feature: FeatureFlagName | null;
