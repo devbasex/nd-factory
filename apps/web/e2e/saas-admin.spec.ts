@@ -337,7 +337,7 @@ test("機能の使われ方: 使われ方の少ない機能を先に出し、ほ
       { kind: "flag", name: "element_pick", status: "recent", uses: 0, days: [] },
       { kind: "operation", name: "consultations.create", status: "low", uses: 0, days: [] },
       { kind: "operation", name: "local_inputs.create", status: "used", uses: 58, days: [{ day: "2026-01-15", uses: 58, people: 3 }] },
-      { kind: "operation", name: "users.get", status: "not_judged", uses: 1200, days: [{ day: "2026-01-15", uses: 1200, people: 4 }] },
+      { kind: "operation", name: "teams.delete", status: "not_judged", uses: 1, days: [{ day: "2026-01-15", uses: 1, people: 1 }] },
     ],
   };
   await open(page, "/admin", server);
