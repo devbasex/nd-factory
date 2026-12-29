@@ -19,6 +19,8 @@ const TEAM = `team_${uuid(1)}` as const;
 const TEXT = "#12 を次に流してください";
 const CREATE = "/v1/machine/session_messages/create";
 const LIST = "/v1/machine/local_inputs/list";
+const RESULTS = "/v1/machine/local_input_results/create";
+const GET = "/v1/machine/session_messages/get";
 
 async function setup() {
   const connections = fakeConnections();
@@ -232,6 +234,130 @@ describe("マシンへの受け渡し", () => {
     expect((await at.step("/v1/machine/session_messages/dismiss", item)).status).toBe(404);
     expect((await at.step("/v1/session_messages/dismiss", { items: [item] })).status).toBeGreaterThanOrEqual(400);
     expect(at.inputs()).toEqual([row]);
+  });
+});
+
+describe("渡らなかったことの知らせ（#3477）", () => {
+  const report = async (at: Awaited<ReturnType<typeof setup>>, input_id: unknown, result: object) => (await at.step(RESULTS, { results: [{ input_id, ...result }] })).body["results"];
+  const notices = (at: Awaited<ReturnType<typeof setup>>) => at.inputs().filter((row) => row["origin"] === "session_message_failed");
+  const textOf = (row: Record<string, unknown> | undefined) => (row?.["answers"] as string[])[0];
+
+  it.each([
+    ["not_delivered", "送り直してよい", "二度渡る"],
+    ["unconfirmed", "届いていないと確かめてから", "送り直してよい"],
+  ])("%s の文は、送り元の会話へ、送り先の番号と送り直してよいかを 1 回だけ知らせる", async (failure, says, never) => {
+    const at = await setup();
+    await at.post();
+    const sent = at.inputs()[0]?.["input_id"];
+    expect(await report(at, sent, { state: "claimed" })).toEqual(["recorded"]);
+    expect(notices(at)).toEqual([]);
+    for (let time = 0; time < 2; time += 1) expect(await report(at, sent, { state: "failed", failure })).toEqual(["recorded"]);
+    expect(notices(at)).toMatchObject([{ machine_id: MCH, container_id: MISSION, session_id: "organizer-1", question_id: null, state: "pending" }]);
+    const [notice] = notices(at);
+    expect(notice).not.toHaveProperty("from_session");
+    for (const part of ["S2", uuid(100), says]) expect(textOf(notice)).toContain(part);
+    expect(textOf(notice)).not.toContain(never);
+    expect(textOf(notice)).not.toContain(TEXT);
+  });
+
+  it("文ごとに知らせる。理由の無い結果は、渡ったか分からないと知らせる", async () => {
+    const at = await setup();
+    await at.post();
+    await at.post({ request_id: uuid(101) });
+    const ids = at.inputs().map((row) => row["input_id"]);
+    await at.step(RESULTS, { results: ids.map((input_id) => ({ input_id, state: "failed" })) });
+    expect(notices(at).map((row) => [uuid(100), uuid(101)].filter((id) => textOf(row)?.includes(id)))).toEqual([[uuid(100)], [uuid(101)]]);
+    expect(textOf(notices(at)[0])).toContain("渡ったか分かりません");
+  });
+
+  it("知らせ自身が渡らなくても、次の知らせを作らない", async () => {
+    const at = await setup();
+    await at.post();
+    await report(at, at.inputs()[0]?.["input_id"], { state: "failed", failure: "not_delivered" });
+    const count = at.inputs().length;
+    expect(await report(at, notices(at)[0]?.["input_id"], { state: "failed", failure: "not_delivered" })).toEqual(["recorded"]);
+    expect(at.inputs()).toHaveLength(count);
+  });
+
+  it("渡した文・取り下げた文・人の文では知らせない", async () => {
+    const at = await setup();
+    await at.post();
+    await at.post({ request_id: uuid(101) });
+    const [first, second] = at.inputs();
+    const person = "inp_ffffffff-ac96-774b-bcce-000000000001";
+    const { from_session: _from, origin: _origin, ...plain } = first as Record<string, unknown>;
+    at.e.table.seed("local", { ...plain, sk: `INPUT#${person}`, input_id: person });
+    await report(at, first?.["input_id"], { state: "claimed" });
+    await report(at, first?.["input_id"], { state: "delivered" });
+    await report(at, second?.["input_id"], { state: "withdrawn" });
+    await report(at, person, { state: "failed", failure: "not_delivered" });
+    expect(notices(at)).toEqual([]);
+  });
+
+  it("送り元が別のマシンにいて止まっていても、その会話へ残す。会話がもう無ければ残さず、結果は受ける", async () => {
+    for (const hasConversation of [true, false]) {
+      const at = await setup();
+      const from = { session_id: ses(4), short_id: 4, request_id: uuid(100) };
+      at.container({ machine_id: MCH2 as never, session_id: ses(4), short_id: 4, name: "別の PC", state: "stopped" });
+      if (hasConversation) at.conversation(MCH2, ses(4));
+      await at.post();
+      const [row] = at.inputs();
+      at.e.table.seed("local", { ...row, from_session: from } as never);
+      expect(await report(at, row?.["input_id"], { state: "failed", failure: "not_delivered" })).toEqual(["recorded"]);
+      expect(notices(at)).toMatchObject(hasConversation ? [{ machine_id: MCH2, container_id: ses(4) }] : []);
+    }
+  });
+
+  it("読めると知らせた nd ランタイムにだけ渡し、知らせない版でも後の文は待たせない", async () => {
+    const at = await setup();
+    await at.post();
+    await report(at, at.inputs()[0]?.["input_id"], { state: "failed", failure: "not_delivered" });
+    const [notice] = notices(at);
+    const later = "inp_ffffffff-ac96-774b-bcce-000000000001";
+    const { origin: _origin, ...plain } = notice as Record<string, unknown>;
+    at.e.table.seed("local", { ...plain, sk: `INPUT#${later}`, input_id: later, answers: ["人の文"] });
+    const origins = async (body: object) => ((await at.step(LIST, { messages: true, origins: true, session_messages: true, ...body })).body["inputs"] as Record<string, unknown>[]).map((input) => input["origin"] ?? null);
+    expect(await origins({})).toEqual([null]);
+    expect(await origins({ message_failures: true })).toEqual(["session_message_failed"]);
+  });
+});
+
+describe("送った文が渡ったかの読み取り（#3477）", () => {
+  const read = async (at: Awaited<ReturnType<typeof setup>>, over: object = {}) => (await at.step(GET, { request_id: uuid(100), session_id: MISSION, ...over })).body["status"];
+
+  it.each([
+    [{ state: "pending" }, "waiting"],
+    [{ state: "claimed" }, "waiting"],
+    [{ state: "delivered" }, "delivered"],
+    [{ state: "failed", failure: "not_delivered" }, "not_delivered"],
+    [{ state: "failed", failure: "unconfirmed" }, "unconfirmed"],
+    [{ state: "failed" }, "unconfirmed"],
+    [{ state: "withdrawn" }, "withdrawn"],
+    // 渡ったか分からない文を送り先で消しても、渡っていないとは言い切れない
+    [{ state: "withdrawn", failure: "unconfirmed" }, "unconfirmed"],
+  ])("%j の文は %s と返す", async (over, status) => {
+    const at = await setup();
+    await at.post();
+    at.e.table.seed("local", { ...at.inputs()[0], ...over } as never);
+    expect(await read(at)).toBe(status);
+  });
+
+  it("ほかのセッションが送った文・ほかの人の送り元・無い文は、同じ応答になる", async () => {
+    const at = await setup();
+    await at.post();
+    const body = async (over: object) => {
+      const response = await at.step(GET, { request_id: uuid(100), session_id: MISSION, ...over });
+      return [response.status, response.body["status"], Object.keys(response.body).toSorted()];
+    };
+    // 同じマシンの別のセッションは、送り先であっても読めない
+    const others = await body({ session_id: DEV });
+    // ほかの人のマシンのセッションを名乗っても、その文は読めない
+    at.e.table.seed("local", { ...at.inputs()[0], pk: `MACHINE#${OTHER_MCH}`, machine_id: OTHER_MCH, from_session: { session_id: THEIRS, short_id: 3, request_id: uuid(102) } } as never);
+    const theirs = await body({ session_id: THEIRS, request_id: uuid(102) });
+    const missing = await body({ request_id: uuid(999) });
+    expect(missing.slice(0, 2)).toEqual([200, "unknown"]);
+    expect([others, theirs]).toEqual([missing, missing]);
+    expect(await read(at)).toBe("waiting");
   });
 });
 

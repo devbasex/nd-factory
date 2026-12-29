@@ -360,6 +360,8 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
       if (row.origin === "session_message" && parsed.data.session_messages !== true) return false;
       // 受け入れテストの依頼も同じ
       if (isAcceptanceOrigin(row.origin) && parsed.data.acceptance_tests !== true) return false;
+      // 渡らなかったことの知らせも同じ
+      if (row.origin === "session_message_failed" && parsed.data.message_failures !== true) return false;
       const key = `${row.container_id}#${row.session_id}`;
       if (parsed.data.messages !== true || waiting.has(key)) return false;
       waiting.add(key);
@@ -402,8 +404,8 @@ const FROM: Readonly<Record<InputResult["state"], readonly LocalInputRow["state"
 // 応答の停止は取り下げと競わないので、渡し始めを記さずに結果だけを受ける
 const INTERRUPT_FROM: typeof FROM = { claimed: [], delivered: ["pending"], failed: ["pending"], pending: [], withdrawn: [] };
 
-// マシンから受けた結果の書き込みと、結果ごとの扱いと、この書き込みで終わる入力（ended）と、そのうち渡ったもの（delivered）。今の状態と合わないものは closed で返す。本文の形が違えば null。自分では書かない
-export async function inputResultsCreate(db: Db, machineId: Id<"mch">, body: unknown, nowMs: number): Promise<{ readonly writes: readonly TransactItem[]; readonly results: readonly ("recorded" | "closed")[]; readonly ended: readonly LocalInputRow[]; readonly delivered: readonly LocalInputRow[] } | null> {
+// マシンから受けた結果の書き込みと、結果ごとの扱いと、この書き込みで終わる入力（ended）と、そのうち渡ったもの（delivered）と渡せなかったもの（failed。結果の理由を持つ）。今の状態と合わないものは closed で返す。本文の形が違えば null。自分では書かない
+export async function inputResultsCreate(db: Db, machineId: Id<"mch">, body: unknown, nowMs: number): Promise<{ readonly writes: readonly TransactItem[]; readonly results: readonly ("recorded" | "closed")[]; readonly ended: readonly LocalInputRow[]; readonly delivered: readonly LocalInputRow[]; readonly failed: readonly LocalInputRow[] } | null> {
   const parsed = inputResultsRequest.safeParse(body);
   if (!parsed.success) return null;
   const reported = parsed.data.results;
@@ -412,6 +414,7 @@ export async function inputResultsCreate(db: Db, machineId: Id<"mch">, body: unk
   const writes: TransactItem[] = [];
   const ended: LocalInputRow[] = [];
   const delivered: LocalInputRow[] = [];
+  const failed: LocalInputRow[] = [];
   const results = reported.map((result, index) => {
     const row = rows[index] ?? null;
     if (row === null) return "closed";
@@ -422,7 +425,8 @@ export async function inputResultsCreate(db: Db, machineId: Id<"mch">, body: unk
     writes.push(moveTo(row, result, "fail"));
     if (result.state !== "claimed" && result.state !== "pending") ended.push(row);
     if (result.state === "delivered") delivered.push(row);
+    if (result.state === "failed") failed.push({ ...row, state: "failed", failure: result.failure });
     return "recorded";
   });
-  return { writes, results, ended, delivered };
+  return { writes, results, ended, delivered, failed };
 }

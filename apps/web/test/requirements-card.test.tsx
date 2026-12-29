@@ -5,7 +5,7 @@ import { NO_SUBAGENTS, ToolCallCard } from "../src/screens/local/tool-view.tsx";
 import { latestDraftOf } from "../src/transcript/requirements-draft.ts";
 import { shownUnits } from "../src/transcript/shown.ts";
 import type { AssistantBlock, AssistantUnit, DisplayUnit } from "../src/transcript/types.ts";
-import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
 
 // 要件の案のカード（docs/nd-factory/onboarding.md の「要件の案を見せて決める」）
 
@@ -77,6 +77,17 @@ describe("要件の案のカード", () => {
     const back = draw(block(), answersOf({ send, kept: { read: () => moved, write } }));
     click(begin(back) ?? null);
     expect(send).toHaveBeenCalledWith(expect.stringMatching(/^この要件で作り始めてください。[\s\S]*- 動く\n- 音\n/));
+  });
+
+  it("「もう少し話す」は、直した文に、直したいことを添えて送る", () => {
+    const send = vi.fn();
+    const host = draw(block(), answersOf({ send }));
+    const labelled = (text: string) => [...host.querySelectorAll<HTMLTextAreaElement>("input, textarea")].find((e) => e.labels?.[0]?.textContent?.includes(text));
+    typeInto(labelled("作るもの"), "星を集めるゲーム");
+    click(buttonNamed(host, "もう少し話す"));
+    typeInto(labelled("直したいこと"), "敵も出したい");
+    click(buttonNamed(host, "送信"));
+    expect(send).toHaveBeenCalledWith(expect.stringMatching(/^要件の案を直してください。\n敵も出したい\n\n## 作るもの\n\n星を集めるゲーム\n/));
   });
 
   it("前の案・送っている案・送った案では、作り始めるボタンを使えない", () => {

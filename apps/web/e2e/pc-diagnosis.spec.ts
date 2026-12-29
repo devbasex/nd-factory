@@ -1,11 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { containerRow, moveTo } from "./support/element-talk.ts";
-import { listOf, type LocalWorld, machineRow, machineStop, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
+import { containerRow } from "./support/element-talk.ts";
+import { listOf, type LocalWorld, machineRow, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// つながらない PC の診断の案内と、出力をセッションへ渡す流れ（docs/nd-factory/pc-diagnosis.md の「フロントの案内」）。
-// 貼り付けた文の読み方の細かい場合分けは test/pc-diagnosis-paste.test.ts が見る
+// つながらない PC の診断の案内（docs/nd-factory/pc-diagnosis.md の「フロントの案内」）の配置。
+// 案内の出し分けと、出力をセッションへ渡す流れは、単体テストの test/machines-app.test.tsx が見る
 
 const machineId = (n: number) => `mch_01935b4e-7c2a-7d10-8f3e-00000000e20${n}`;
 const containerId = (n: number) => `ses_01935b4e-7c2a-7d10-8f3e-00000000e45${n}`;
@@ -39,10 +39,7 @@ async function open(page: Page, world: LocalWorld, path: string): Promise<void> 
 
 const settingsOf = (id: string) => `/me/machines?machine=${id}&item=environment`;
 const guide = (page: Page) => page.locator('[data-part="pc-diagnosis"]');
-const environment = (page: Page) => page.locator('.nd-machine-item:has(.nd-machine-dot)');
 const field = (page: Page) => guide(page).getByRole("textbox");
-const send = (page: Page) => guide(page).getByRole("button", { name: "渡して原因を聞く" });
-const sent = (world: LocalWorld) => world.calls.filter(({ name }) => name === "local_inputs.create").map(({ item }) => ({ to: item["container_id"], text: (item["answers"] as string[])[0]! }));
 
 /** 案内の欄がはみ出さず、押す所がどれも 44 px 以上で、axe の違反が無い */
 async function expectFits(page: Page): Promise<void> {
@@ -57,109 +54,6 @@ async function expectFits(page: Page): Promise<void> {
   expect(violations.map(({ id }) => id)).toEqual([]);
 }
 
-test("受信が途絶えた PC にだけコマンドの案内を出し、受信が続く・一時停止中・休止中・終了した PC には出さない", async ({ page }) => {
-  const others = [
-    machineRow(),
-    machineRow({ machine_id: machineId(3), name: "paused-pc", paused: true }),
-    machineRow({ machine_id: machineId(4), name: "rested-pc", state: "offline", stop: machineStop({}) }),
-    machineRow({ machine_id: machineId(5), name: "quit-pc", state: "offline", stop: machineStop({ kind: "quit" }) }),
-  ];
-  await open(page, worldOf([...others, lost()]), settingsOf(LOST));
-  await expect(guide(page).locator("pre")).toHaveText(COMMAND);
-  for (const { machine_id, name } of others) {
-    await moveTo(page, settingsOf(String(machine_id)));
-    await expect(environment(page)).toContainText(String(name));
-    await expect(guide(page)).toHaveCount(0);
-  }
-});
-
-test("「PC 別」の行のリンクから、その PC の案内の欄が開く", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await open(page, worldOf(), "/");
-  await page.getByRole("button", { name: "PC 別" }).click();
-  const link = page.getByRole("link", { name: "接続できない理由を調べる" });
-  await expect(link).toHaveCount(1);
-  await expect(page.locator(`section[data-machine="${LOST}"]`).getByRole("link", { name: "接続できない理由を調べる" })).toBeVisible();
-  await link.click();
-  await expect(environment(page)).toContainText("lost-mac");
-  await expect(guide(page).locator("pre")).toHaveText(COMMAND);
-});
-
-test("貼り付けた文のうち診断の範囲だけが、選んだセッションに届き、その会話が開く", async ({ page }) => {
-  const world = worldOf();
-  await open(page, world, settingsOf(LOST));
-  // 最後に会話したセッションを選んでおく
-  await expect(guide(page).getByRole("combobox")).toHaveValue(new RegExp(containerId(8)));
-  await expect(send(page)).toBeDisabled();
-  await field(page).fill("原因: 端末キーで署名できま");
-  await expect(guide(page).getByRole("alert")).toContainText("出力を読み取れません");
-  await expect(send(page)).toBeDisabled();
-  await field(page).fill(PASTED);
-  await expect(guide(page).getByRole("alert")).toHaveCount(0);
-  const shown = await guide(page).locator('[data-part="pc-diagnosis-preview"]').textContent();
-  await guide(page).getByRole("combobox").selectOption({ index: 1 });
-  await send(page).click();
-  await expect(page).toHaveURL(new RegExp(`/c/${containerId(4)}/sessions/organizer-4$`));
-  expect(sent(world)).toEqual([{ to: containerId(4), text: shown }]);
-  expect(shown).toContain(OUTPUT);
-  expect(shown).not.toContain("taro");
-});
-
-test("原因の番号だけでも届く。送れなければ文が残る", async ({ page }) => {
-  const world = worldOf();
-  const accepted = world.replies["local_inputs.create"];
-  world.replies["local_inputs.create"] = { ok: false, status: 409, reason: "local_machine_read_only" };
-  await open(page, world, settingsOf(LOST));
-  await field(page).fill("PC-21");
-  await send(page).click();
-  await expect(guide(page).getByRole("alert")).toBeVisible();
-  await expect(field(page)).toHaveValue("PC-21");
-  world.replies["local_inputs.create"] = accepted;
-  await send(page).click();
-  await expect(page).toHaveURL(new RegExp(`/c/${containerId(8)}/sessions/organizer-8$`));
-  expect(sent(world).at(-1)).toEqual({ to: containerId(8), text: expect.stringContaining("PC-21 サービスの名前を引けません") });
-});
-
-test("渡せるセッションが無ければ、出力の直し方で直す手順を出す", async ({ page }) => {
-  const world = worldOf([lost()]);
-  world.session = null;
-  world.replies["local_sessions.list"] = listOf([]);
-  world.replies["session_containers.list"] = listOf([]);
-  await open(page, world, settingsOf(LOST));
-  await expect(guide(page)).toContainText("出力の「直し方」のとおりに直します");
-  await expect(guide(page).locator("pre")).toHaveText(COMMAND);
-  await expect(field(page)).toHaveCount(0);
-  await expect(send(page)).toHaveCount(0);
-});
-
-test("診断の無い版のまま途絶えた PC には、`nd-runtime status` を案内する", async ({ page }) => {
-  await open(page, worldOf([machineRow(), lost({ pc_diagnosis: false, runtime_version: "0.41.0" })]), settingsOf(LOST));
-  await expect(guide(page)).toContainText("0.41.0");
-  await expect(guide(page)).toContainText("nd-runtime status");
-  await expect(guide(page)).toContainText("名前を消してから");
-  await expect(guide(page)).not.toContainText("diagnose");
-  await expect(field(page)).toHaveCount(0);
-});
-
-test("OS が分からなければ選ぶとコマンドが出る。PC の Node.js で動く PC には、それで打つ形を出す", async ({ page }) => {
-  await open(page, worldOf([machineRow(), lost({ key_storage: "file", node_switch_problem: "fetch_failed" })]), settingsOf(LOST));
-  await expect(guide(page).getByRole("button", { name: "Linux・WSL2" })).toBeVisible();
-  await expect(guide(page).locator("pre")).toHaveCount(0);
-  await guide(page).getByRole("button", { name: "Linux・WSL2" }).click();
-  await expect(guide(page).locator("pre")).toHaveText('node "${XDG_STATE_HOME:-$HOME/.local/state}/nd-runtime/nd-runtime.mjs" diagnose');
-});
-
-test("フロントもオフラインなら、コマンドは出るが渡せない", async ({ page, context }) => {
-  await open(page, worldOf(), settingsOf(LOST));
-  await field(page).fill(PASTED);
-  await expect(send(page)).toBeEnabled();
-  await context.setOffline(true);
-  await expect(send(page)).toBeDisabled();
-  await expect(guide(page)).toContainText("オンラインになると渡せます");
-  await expect(guide(page).getByRole("button", { name: "コピー" })).toBeEnabled();
-  await expect(field(page)).toHaveValue(PASTED);
-});
-
 test("390 px の幅で、案内の欄が横にはみ出さない", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, worldOf([machineRow(), lost({ key_storage: "file" })]), settingsOf(LOST));
@@ -167,5 +61,4 @@ test("390 px の幅で、案内の欄が横にはみ出さない", async ({ page
   await field(page).fill(PASTED);
   await expect(guide(page).locator('[data-part="pc-diagnosis-preview"]')).toBeVisible();
   await expectFits(page);
-  await page.screenshot({ path: test.info().outputPath("guide.png"), fullPage: true });
 });

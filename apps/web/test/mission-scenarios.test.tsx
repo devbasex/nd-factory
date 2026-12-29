@@ -191,7 +191,7 @@ function openSetup({ flags = ON, remaining = 0, i18n }: SetupOptions = {}) {
   return { calls, section: () => host.querySelector('[data-part="setup-continue"]') };
 }
 
-// 押してからの動きは e2e/setup.spec.ts が確かめる
+// 押してからの動きは setup-app.test.tsx が確かめる
 describe("セットアップの終わりのページの「残りの設定を続ける」", () => {
   it.each([["日本語", undefined, "残りの設定を続ける"], ["英語", EN, "Continue the remaining setup"]])("トグルが On なら%sで出し、書く操作を呼ばない", (_, i18n, name) => {
     const { section, calls } = openSetup(i18n === undefined ? {} : { i18n });

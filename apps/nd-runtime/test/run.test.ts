@@ -2549,6 +2549,35 @@ describe("runCommand: 会話の状態", () => {
     expect(harness.server.invalid).toBe(0);
   });
 
+  it("プロセスが終わったのにセッションファイルが残っている会話への文は、再開するまで待たせ、再開した会話へ 1 回だけ渡す（#3477）", async () => {
+    const { harness, place, log, alive } = await sessionHarness();
+    const fileOf = (name: string): string => join(place.dir, "messages", `w-org.${name}`);
+    const states = (): string[] => harness.server.inputResults.map((r) => r.state);
+    await harness.runUntil(() => kind(harness) === "waiting");
+    // 会話だけが終わり、セッションファイルは残った
+    alive(1, "1");
+    await harness.runUntil(() => kind(harness) === "ended");
+    harness.server.inputs = [{ input_id: "inp_0190a0b0-0000-7000-8000-000000000001", container_id: SES_ID, session_id: "w-org", question_id: null, answers: ["続けて"], state: "pending" }];
+    // 中継の切り替えを待つ 5 分を過ぎても、渡せなかったと返さない
+    await harness.runFor(400_000, 10_000);
+    expect(states()).toEqual([]);
+    // 再開した会話が、文を待ち始めた
+    const file = join(place.dir, "sessions", "w-org.json");
+    const resumed = { pid: 4242, started: "777" };
+    await writeFile(file, JSON.stringify({ ...(JSON.parse(await readFile(file, "utf8")) as object), process: resumed }));
+    alive(resumed.pid, resumed.started);
+    await mkdir(join(place.dir, "messages"), { recursive: true });
+    await writeFile(fileOf("idle"), "1");
+    await harness.runUntil(() => existsSync(fileOf("message")));
+    const { text } = JSON.parse(await readFile(fileOf("message"), "utf8")) as { text: string };
+    await rename(fileOf("message"), fileOf("handed"));
+    await appendFile(log, `${JSON.stringify({ type: "user", message: { role: "user", content: text } })}\n`);
+    await harness.runUntil(() => harness.server.inputs.length === 0);
+    await harness.runFor(10_000);
+    expect(states()).toEqual(["claimed", "delivered"]);
+    expect(existsSync(fileOf("message"))).toBe(false);
+  });
+
   it("選択画面で止まっている間に送った文は、渡したとも渡せなかったともせずに待ち、会話ログに載ると、渡したと返す（#903）", async () => {
     const { harness, place, log, terminal } = await sessionHarness();
     const fileOf = (name: string): string => join(place.dir, "messages", `w-org.${name}`);

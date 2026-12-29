@@ -1926,6 +1926,13 @@
 
 {
 "method": "POST",
+"path": "/v1/machine/session_messages/get",
+"operation": "machine.session_messages.get",
+"endpoint": "machine"
+},
+
+{
+"method": "POST",
 "path": "/v1/machine/session_secrets/list",
 "operation": "machine.session_secrets.list",
 "endpoint": "machine"
