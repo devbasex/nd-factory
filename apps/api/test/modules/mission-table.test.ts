@@ -233,7 +233,7 @@ const SESSION_ROWS: readonly Row<Sessions>[] = [
 ];
 
 // 開くが、本人にもまだ処理の無い操作
-const UNBUILT = ["connections.complete", "delegations.create", "delegations.revoke", "spend_caps.update", "organizers.create", "organizers.close", "organizers.resume"];
+const UNBUILT = ["connections.complete", "connector_apps.create", "connector_apps.update", "connector_apps.delete", "delegations.create", "delegations.revoke", "spend_caps.update", "organizers.create", "organizers.close", "organizers.resume"];
 // 開くが、証明が取り消すサインインを持たないので 409 になる操作
 const SIGN_OUT = "sessions.delete";
 

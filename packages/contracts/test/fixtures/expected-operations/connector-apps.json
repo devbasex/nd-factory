@@ -1,0 +1,8 @@
+{
+  "operations": {
+    "connector_apps.list": {},
+    "connector_apps.create": { "ownerOnly": true, "sameTarget": ["team_id", "connector"] },
+    "connector_apps.update": { "ownerOnly": true, "sameTarget": ["team_id", "connector"] },
+    "connector_apps.delete": { "ownerOnly": true, "sameTarget": ["team_id", "connector"] }
+  }
+}

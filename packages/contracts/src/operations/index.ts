@@ -4,6 +4,7 @@ import { type OperationDef, OperationDefinitionError } from "../operation.ts";
 import { ALLOWED_DOMAIN_OPERATIONS } from "./allowed-domains.ts";
 import { BROWSER_CONNECTION_OPERATIONS, BROWSER_CONNECTIONS_HIDDEN_FROM_DELEGATION } from "./browser-connections.ts";
 import { CONNECTION_OPERATIONS } from "./connections.ts";
+import { CONNECTOR_APP_OPERATIONS } from "./connector-apps.ts";
 import { DECISION_OPERATIONS } from "./decisions.ts";
 import { AUDIT_OPERATIONS, DELEGATION_OPERATIONS } from "./delegations.ts";
 import { DEV_CONTAINER_OPERATIONS } from "./dev-containers.ts";
@@ -60,6 +61,7 @@ export const OPERATIONS = [
   ...CONNECTION_OPERATIONS,
   ...UNDERSTANDING_OPERATIONS,
   ...TEAM_OPERATIONS,
+  ...CONNECTOR_APP_OPERATIONS,
   ...PROJECT_OPERATIONS,
   ...DOCUMENT_OPERATIONS,
   ...THEME_OPERATIONS,
