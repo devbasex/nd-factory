@@ -23,7 +23,8 @@
         "account_delete": "Delete your account “{{name}}”",
         "team_delete": "Delete the team “{{team}}”",
         "machine_delete": "Unregister the PC “{{machine}}” ({{reason}})",
-        "session_delete": "Delete the session “{{session}}” on the PC “{{machine}}”"
+        "session_delete": "Delete the session “{{session}}” on the PC “{{machine}}”",
+        "secret_move": "Move the secret “{{name}}” to the account group you choose"
       },
       "lost": {
         "project_archive": "No team will be able to see the project. This cannot be undone.",
@@ -53,7 +54,13 @@
       "applied": "Changed",
       "transfer": "Claude wrote a proposal to transfer secrets from a PC ({{count}}). Nothing is sent until you register them.",
       "transferOpen": "Open Transfer from a PC",
-      "transferOpenTeam": "Open the team’s Transfer from a PC"
+      "transferOpenTeam": "Open the team’s Transfer from a PC",
+      "moveFrom": "Current account group: {{group}}",
+      "moveTo": "Move to",
+      "chooseMoveTo": "Choose where to move it",
+      "anyGroup": "Use in any group",
+      "noMoveTo": "You have no other account group, so it cannot be moved.",
+      "moveNote": "Sessions that use the group you choose will be able to use this secret. Values already passed to a session cannot be taken back."
     }
   }
 }

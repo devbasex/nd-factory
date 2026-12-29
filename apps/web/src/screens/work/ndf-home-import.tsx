@@ -191,6 +191,7 @@ function planTitle({ t }: I18n, { change, before, names }: PlanChange, targets: 
       return t("local.settingPlans.value", { label: t("screens.work.import.plan.documents", { project }), before: String(before.github_repo ?? none), after: change.github_repo ?? none });
     case "secret_transfer":
     case "secret_entry":
+    case "secret_move":
     case "machine_team":
     case "machine_concurrency":
     case "session_create":
