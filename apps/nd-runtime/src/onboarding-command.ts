@@ -195,53 +195,69 @@ async function sessionOf(path: string, target: { project_id: string; machine_id:
   io.out(JSON.stringify(state));
 }
 
-async function run(command: string, args: readonly string[], options: Options, io: CommandIo, { gh, doFetch }: Outside): Promise<number> {
-  const [target, extra] = args;
-  if (command === "start" && target !== undefined && extra !== undefined && args.length === 2) {
-    const scenario = scenarioOf(extra);
-    const path = join(target, FILE);
-    const exists = await readFile(path, "utf8").then(() => true, () => false);
-    if (exists) throw new OnboardingAnswerError(`${path} はもうある。onboarding next ${path} で続きを聞く`);
-    await save(path, startRequirements(scenario), scenario, options, io);
-    return 0;
-  }
-  if (target === undefined) return usage(io);
-  if (command === "next" && args.length === 1) {
-    const file = await readFileOf(target);
-    io.out(JSON.stringify(nextOf(scenarioOf(file.meta.scenario), file, options)));
-    return 0;
-  }
-  if (command === "answer" && args.length === 1) {
-    const file = await readFileOf(target);
-    const scenario = scenarioOf(file.meta.scenario);
-    await save(target, recordAnswers(file, scenario, options.mode, await jsonIn(answersInput, io)), scenario, options, io);
-    return 0;
-  }
-  if (command === "repository" && args.length <= 2) {
-    await repositoryOf(target, extra, options, io, gh);
-    return 0;
-  }
-  if (command === "draft" && args.length === 1) {
-    await draftOf(target, options, io);
-    return 0;
-  }
-  if (command === "issue" && args.length === 1) {
-    await issueOf(target, options, io, gh);
-    return 0;
-  }
-  if (command === "session" && (args.length === 1 || args.length === 3)) {
-    const [, project_id, machine_id] = args;
-    await sessionOf(target, project_id === undefined || machine_id === undefined ? null : { project_id, machine_id }, options, io, doFetch);
-    return 0;
-  }
-  const end = PROBING_ENDS.find((e): e is ProbingEnd => e === extra);
-  if (command === "finish" && end !== undefined && args.length === 2) {
-    const file = await readFileOf(target);
-    const scenario = scenarioOf(file.meta.scenario);
-    await save(target, finishProbing(file, scenario, options.mode, end, await jsonIn(finishInput, io)), scenario, options, io);
-    return 0;
-  }
-  return usage(io);
+async function startOf(folder: string, id: string, options: Options, io: CommandIo): Promise<void> {
+  const scenario = scenarioOf(id);
+  const path = join(folder, FILE);
+  const exists = await readFile(path, "utf8").then(() => true, () => false);
+  if (exists) throw new OnboardingAnswerError(`${path} はもうある。onboarding next ${path} で続きを聞く`);
+  await save(path, startRequirements(scenario), scenario, options, io);
+}
+
+async function nextIn(path: string, options: Options, io: CommandIo): Promise<void> {
+  const file = await readFileOf(path);
+  io.out(JSON.stringify(nextOf(scenarioOf(file.meta.scenario), file, options)));
+}
+
+async function answerOf(path: string, options: Options, io: CommandIo): Promise<void> {
+  const file = await readFileOf(path);
+  const scenario = scenarioOf(file.meta.scenario);
+  await save(path, recordAnswers(file, scenario, options.mode, await jsonIn(answersInput, io)), scenario, options, io);
+}
+
+async function finishOf(path: string, end: ProbingEnd, options: Options, io: CommandIo): Promise<void> {
+  const file = await readFileOf(path);
+  const scenario = scenarioOf(file.meta.scenario);
+  await save(path, finishProbing(file, scenario, options.mode, end, await jsonIn(finishInput, io)), scenario, options, io);
+}
+
+type Call = { readonly options: Options; readonly io: CommandIo; readonly outside: Outside };
+/** 下位のコマンド。counts は受ける引数の数。run は、数のほかの形が違えば、何もせずに null を返す */
+type Subcommand = { readonly counts: readonly number[]; readonly run: (args: readonly [target: string, ...rest: string[]], call: Call) => Promise<void> | null };
+
+const SUBCOMMANDS: ReadonlyMap<string, Subcommand> = new Map<string, Subcommand>([
+  ["start", { counts: [2], run: ([folder, scenario = ""], { options, io }) => startOf(folder, scenario, options, io) }],
+  ["next", { counts: [1], run: ([path], { options, io }) => nextIn(path, options, io) }],
+  ["answer", { counts: [1], run: ([path], { options, io }) => answerOf(path, options, io) }],
+  [
+    "finish",
+    {
+      counts: [2],
+      run: ([path, extra], { options, io }) => {
+        const end = PROBING_ENDS.find((e) => e === extra);
+        return end === undefined ? null : finishOf(path, end, options, io);
+      },
+    },
+  ],
+  ["repository", { counts: [1, 2], run: ([path, value], { options, io, outside }) => repositoryOf(path, value, options, io, outside.gh) }],
+  ["draft", { counts: [1], run: ([path], { options, io }) => draftOf(path, options, io) }],
+  ["issue", { counts: [1], run: ([path], { options, io, outside }) => issueOf(path, options, io, outside.gh) }],
+  [
+    "session",
+    {
+      counts: [1, 3],
+      run: ([path, project_id, machine_id], { options, io, outside }) =>
+        sessionOf(path, project_id === undefined || machine_id === undefined ? null : { project_id, machine_id }, options, io, outside.doFetch),
+    },
+  ],
+]);
+
+async function run(command: string, [target, ...rest]: readonly string[], call: Call): Promise<number> {
+  const subcommand = SUBCOMMANDS.get(command);
+  if (subcommand === undefined || target === undefined || !subcommand.counts.includes(1 + rest.length)) return usage(call.io);
+  const running = subcommand.run([target, ...rest], call);
+  if (running === null) return usage(call.io);
+  await running;
+  return 0;
 }
 
 function usage(io: CommandIo): number {
@@ -257,7 +273,7 @@ export async function onboardingCommand(rest: readonly string[], io: CommandIo, 
   const command = rest[0];
   if (parsed === null || command === undefined) return usage(io);
   try {
-    return await run(command, parsed.args, parsed.options, io, { gh, doFetch });
+    return await run(command, parsed.args, { options: parsed.options, io, outside: { gh, doFetch } });
   } catch (error) {
     if (error instanceof OnboardingAnswerError || error instanceof RequirementsFileError) {
       io.err(error.message);
