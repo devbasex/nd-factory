@@ -2,11 +2,12 @@ import { type HeartbeatContainers, type HeartbeatPlace, heartbeatRequest, type H
 import { isSessionContainer, PLACES_MAX } from "@nd-factory/contracts/rows/local";
 import { sendSigned } from "../client.ts";
 import { type CollectorContext, dockerContainerStates } from "../collect.ts";
-import { keyOf } from "../conversations.ts";
+import { type ContainerScan, keyOf } from "../conversations.ts";
 import { isMachineStopped, readStopMark } from "../pc-stops.ts";
 import type { RuntimeContainer } from "../runtime-container.ts";
 import type { RuntimeUpdater } from "../runtime-update.ts";
 import { waitingPlaces } from "../session-approvals.ts";
+import type { SessionNotice } from "../sessions.ts";
 import { readState, updateState } from "../state.ts";
 import type { Approvals } from "./approvals.ts";
 import type { RunArea } from "./area.ts";
@@ -45,19 +46,26 @@ export type HeartbeatDeps = {
   readonly areas: () => readonly RunArea[];
 };
 
-export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, status }: RunBase, { link, collector, runtimeContainer, updater, readings, dev, sessions, notices, approvals, queues, storage, stops, areas }: HeartbeatDeps) {
-  const sessionContainers = sessions.manager;
-  const { afterOk, handleFailure } = link;
-  const { reportedAll, pendingStatuses, markStatusesSent } = readings;
-  const { noticeKey, isGone, isUnreported, isBlocked, openQuestions, unsentCommandsOf, sessionStateOf, blockedSessions, endedSessions, checkProcesses, checkWaits, rememberReported } = notices;
-  const { interruptions } = stops;
-  const { keeper } = storage;
+function createPlaceReader({ now, muted, status }: RunBase, { collector, readings, dev }: Pick<HeartbeatDeps, "collector" | "readings" | "dev">) {
+  /** 置き場 1 つの今の様子。見た時刻と変わった時刻を覚える */
+  const placeOf = (container: ContainerScan["containers"][number], states: ReadonlyMap<string, HeartbeatPlace["state"] | "paused">, frozen: boolean, at: number): HeartbeatPlace => {
+    const previous = readings.placeSeen.get(container.container_id);
+    const docker = container.docker_container_id;
+    const actual = docker === undefined ? (previous?.state ?? "running") : (states.get(docker) ?? "removed");
+    // 凍ったセッションの会話とプロセスは残っているので、止まったとは知らせない。人が自分で凍らせた開発コンテナは、今までどおり止まったものとする
+    const state: HeartbeatPlace["state"] = actual !== "paused" ? actual : frozen ? "running" : "stopped";
+    const seenAt = state === "running" ? at : (previous?.at ?? container.changed_at ?? at);
+    // 初めて見た置き場は、ディレクトリの変更の時刻を変わった時刻にする
+    const changedAt = previous === undefined ? (container.changed_at ?? at) : previous.state === state ? previous.changedAt : at;
+    readings.placeSeen.set(container.container_id, { at: seenAt, state, changedAt });
+    return { container_id: container.container_id, container_name: container.container_name, state, last_seen_at: new Date(seenAt).toISOString() };
+  };
 
   /**
    * 開発コンテナの置き場のすべて。ハートビートの `places` には、ここから `placesToSend` が選んだものを載せる。収集コンテナで読めなかった回と `docker ps` を打てなかった回は載せない（サーバーは前の値を保つ）。
    * 状態は `container.json` の Docker のコンテナの ID を `docker ps -a` と照合して決め、`container.json` が無ければ前の値か `running` にする
    */
-  const readPlaces = async (): Promise<HeartbeatPlace[] | undefined> => {
+  return async (): Promise<HeartbeatPlace[] | undefined> => {
     // 一時停止の間は places を載せない（サーバーは前の値を保つ）。収集コンテナへも何も打たない
     if (muted || status.paused || readings.containerScan === null) return undefined;
     // フロントで選んだ開発コンテナがあれば、収集コンテナを読めない回も、前に読めた置き場と合わせて載せる。収集コンテナをまだ読めていなければ、その置き場が消えたと伝えないよう載せない
@@ -67,25 +75,36 @@ export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, s
     const at = now();
     const isPaused = ({ container_id: id, docker_container_id: docker }: { container_id: string; docker_container_id?: string | undefined }): boolean => isSessionContainer(id) && docker !== undefined && states.get(docker) === "paused";
     readings.pausedPlaces = new Set(readings.containerScan.containers.filter(isPaused).map(({ container_id }) => container_id));
-    return readings.containerScan.containers.map((container): HeartbeatPlace => {
-      const previous = readings.placeSeen.get(container.container_id);
-      const docker = container.docker_container_id;
-      const actual = docker === undefined ? (previous?.state ?? "running") : (states.get(docker) ?? "removed");
-      // 凍ったセッションの会話とプロセスは残っているので、止まったとは知らせない。人が自分で凍らせた開発コンテナは、今までどおり止まったものとする
-      const state: HeartbeatPlace["state"] = actual !== "paused" ? actual : isPaused(container) ? "running" : "stopped";
-      const seenAt = state === "running" ? at : (previous?.at ?? container.changed_at ?? at);
-      // 初めて見た置き場は、ディレクトリの変更の時刻を変わった時刻にする
-      const changedAt = previous === undefined ? (container.changed_at ?? at) : previous.state === state ? previous.changedAt : at;
-      readings.placeSeen.set(container.container_id, { at: seenAt, state, changedAt });
-      return { container_id: container.container_id, container_name: container.container_name, state, last_seen_at: new Date(seenAt).toISOString() };
-    });
+    return readings.containerScan.containers.map((container) => placeOf(container, states, isPaused(container), at));
   };
+}
 
-  const heartbeatBody = (places: HeartbeatPlace[] | undefined, unverified: boolean): HeartbeatRequest => {
-    const readAt = new Date(now()).toISOString();
+/** ハートビートに載せる会話。答えを待つもの・終わったもの・今あるものの順に並べる */
+function createSessionList({ readings, notices }: Pick<HeartbeatDeps, "readings" | "notices">) {
+  const { reportedAll } = readings;
+  const { noticeKey, isGone, isUnreported, isBlocked, openQuestions, unsentCommandsOf, sessionStateOf, blockedSessions, endedSessions } = notices;
+  /** 今ある会話 1 つ */
+  const presentOf = (notice: SessionNotice, containerName: string | undefined, readAt: string): HeartbeatSession => {
+    const questions = isGone(notice) ? [] : openQuestions(notice.containerId, notice.sessionId);
+    const state = sessionStateOf(notice, readAt);
+    const previous = notice.continues?.at(-1);
+    const commands = isGone(notice) ? undefined : unsentCommandsOf(notice);
+    return {
+      container_id: notice.containerId,
+      ...(containerName === undefined ? {} : { container_name: containerName }),
+      session_id: notice.sessionId,
+      name: notice.name,
+      role: notice.role,
+      started_at: notice.startedAt,
+      ...(notice.ndfVersion === undefined ? {} : { ndf_version: notice.ndfVersion }),
+      ...(questions.length === 0 ? {} : { open_questions: questions }),
+      ...(state === undefined ? {} : { state }),
+      ...(previous === undefined ? {} : { continues: previous }),
+      ...(commands === undefined ? {} : { commands }),
+    };
+  };
+  return (readAt: string): HeartbeatSession[] => {
     const names = new Map((readings.containerScan?.reported ?? []).map((n) => [keyOf(n.containerId, n.sessionId), n.containerName]));
-    // 一時停止の間は、在ることも送らない（sessions と statuses を空にする）
-    const quiet = muted || status.paused;
     const ended = endedSessions().map(({ session: { open_questions: _closed, ...session } }): HeartbeatSession => ({ ...session, state: { kind: "ended", at: readAt } }));
     // プロセスの無くなった会話はファイルが残り続けるので、終わったと知らせた後は載せない
     const listed = reportedAll().filter((notice) => (!isGone(notice) || isUnreported(notice)) && !isBlocked(notice.containerId, notice.sessionId));
@@ -95,27 +114,21 @@ export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, s
         state: { kind: "waiting", at: readAt, ...waitFields(notices.waiting("organizer").get(session.container_id)!) },
       }),
     );
-    const present = listed.map((notice): HeartbeatSession => {
-      const questions = isGone(notice) ? [] : openQuestions(notice.containerId, notice.sessionId);
-      const containerName = names.get(noticeKey(notice));
-      const state = sessionStateOf(notice, readAt);
-      const previous = notice.continues?.at(-1);
-      const commands = isGone(notice) ? undefined : unsentCommandsOf(notice);
-      return {
-        container_id: notice.containerId,
-        ...(containerName === undefined ? {} : { container_name: containerName }),
-        session_id: notice.sessionId,
-        name: notice.name,
-        role: notice.role,
-        started_at: notice.startedAt,
-        ...(notice.ndfVersion === undefined ? {} : { ndf_version: notice.ndfVersion }),
-        ...(questions.length === 0 ? {} : { open_questions: questions }),
-        ...(state === undefined ? {} : { state }),
-        ...(previous === undefined ? {} : { continues: previous }),
-        ...(commands === undefined ? {} : { commands }),
-      };
-    });
-    const sessions = quiet ? [] : [...blocked, ...ended, ...present].slice(0, SESSIONS_MAX);
+    const present = listed.map((notice) => presentOf(notice, names.get(noticeKey(notice)), readAt));
+    return [...blocked, ...ended, ...present].slice(0, SESSIONS_MAX);
+  };
+}
+
+/** ハートビートの、どの回にも載せる中身を組み立てる */
+function createBody({ initial, muted, now, status }: RunBase, deps: Pick<HeartbeatDeps, "updater" | "readings" | "dev" | "notices" | "approvals" | "storage">) {
+  const { updater, readings, dev, approvals, storage } = deps;
+  const { pendingStatuses } = readings;
+  const sessionsAt = createSessionList(deps);
+  return (places: HeartbeatPlace[] | undefined, unverified: boolean): HeartbeatRequest => {
+    const readAt = new Date(now()).toISOString();
+    // 一時停止の間は、在ることも送らない（sessions と statuses を空にする）
+    const quiet = muted || status.paused;
+    const sessions = quiet ? [] : sessionsAt(readAt);
     const statuses = quiet ? [] : pendingStatuses().slice(0, STATUS_BATCH_MAX).map((s) => ({ ...s.item, read_at: readAt }));
     const rejected = readings.containerScan?.rejected ?? [];
     const waiting = approvals.waiting();
@@ -140,6 +153,13 @@ export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, s
       ...storage.report(),
     });
   };
+}
+
+/** セッションのコンテナの様子を読み、中を整える */
+function createContainers({ dir, muted, status }: RunBase, { link, runtimeContainer, sessions, notices, storage, areas }: Pick<HeartbeatDeps, "link" | "runtimeContainer" | "sessions" | "notices" | "storage" | "areas">) {
+  const sessionContainers = sessions.manager;
+  const { checkWaits } = notices;
+  const { keeper } = storage;
 
   /** ハートビートの応答が、セッションのコンテナへ置くよう知らせたもの */
   const placeInSessions = (response: HeartbeatResponse, sessions: NonNullable<HeartbeatContainers["sessions"]>): void => {
@@ -175,6 +195,27 @@ export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, s
     if (!muted) await checkWaits(containers?.sessions ?? []);
     return containers;
   };
+
+  return {
+    placeInSessions,
+    heartbeatContainers,
+    /** Docker につながらない。次に読めたときに、収集コンテナを整え直す */
+    dockerLost: (): void => {
+      collectorKeptFor = null;
+    },
+  };
+}
+
+export function createHeartbeat(base: RunBase, deps: HeartbeatDeps) {
+  const { ctx, dir, log, muted, now, persist, status } = base;
+  const { link, updater, readings, notices, queues, storage, stops, areas } = deps;
+  const { afterOk, handleFailure } = link;
+  const { pendingStatuses, markStatusesSent } = readings;
+  const { checkProcesses, rememberReported } = notices;
+  const { interruptions } = stops;
+  const readPlaces = createPlaceReader(base, deps);
+  const heartbeatBody = createBody(base, deps);
+  const { placeInSessions, heartbeatContainers, dockerLost } = createContainers(base, deps);
 
   const doHeartbeat = async (): Promise<Step> => {
     const allPlaces = await readPlaces();
@@ -244,7 +285,7 @@ export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, s
     /** Docker につながらない。次のハートビートで、止まったセッションと収集コンテナを見直す */
     dockerLost: (): void => {
       interruptions.dockerLost();
-      collectorKeptFor = null;
+      dockerLost();
     },
     area: { steps: { heartbeat: doHeartbeat } } satisfies RunArea as RunArea,
   };
