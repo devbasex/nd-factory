@@ -10,7 +10,7 @@ import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
 import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
 import { childCodec, childConsentCodec, guardianConsentCodec, invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
-import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, ownIssuesCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretCheckCodec, secretScanCodec, secretTransferCodec, sessionCommandsCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
+import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, ownIssuesCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretCheckCodec, secretScanCodec, secretTransferCodec, sessionCommandsCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, projectPurgeMarkCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { subPatrolPointerCodec } from "./rows/local/sub-patrols.ts";
 import { acceptanceStartCodec, acceptanceTestCodec, acceptanceTestsCodec } from "./rows/local/acceptance-tests.ts";
 import { browserConnectionCodec } from "./rows/local/browser-connections.ts";
@@ -25,7 +25,7 @@ import { settingsBackupCodec } from "./rows/local/settings-backups.ts";
 import { issueRunCodec, laneCodec, laneSlotsCodec, sprintCodec, sprintRefCodec } from "./rows/sprints.ts";
 import { progressEventCodec } from "./rows/events.ts";
 import { TTL_ATTRIBUTE } from "./rows/common.ts";
-import { developerModeCodec, globalFlagCodec, noticeFlagMarkCodec, saasOwnerCodec, saasOwnerMarkCodec, usageDayCodec, userFlagCodec } from "./rows/saas.ts";
+import { archivedProjectsMarkCodec, developerModeCodec, globalFlagCodec, noticeFlagMarkCodec, saasOwnerCodec, saasOwnerMarkCodec, usageDayCodec, userFlagCodec } from "./rows/saas.ts";
 
 // サービスの 14 の表の仕様（docs/nd-factory/detail/database.md の「サービスのテーブル」）。
 // infra の ServiceTable がこの仕様から表と索引を作る。表の名前は <prefix>-<environment>-<suffix>
@@ -224,7 +224,7 @@ export const TABLES = defineTables([
   }),
   table("local", {
     // 手元のマシンと手元の会話（#399）。TTL で消える行（登録・接続・チャンク・末尾・状態・ndf run の進み具合・セッションのキュー・前に答えた問い・引継ぎ文書の写し・エディターを開いた印・手元の Chrome への接続・ミッションの証明・ndf設定の値と定義と見ている場所と変更・最終閲覧時刻・手元の会話・手元の入力・NDF の認証のログイン・ストレージの記録）と消えない行（マシン・数・短いセッション ID の採番・止めたキー・セッションのコンテナ・NDF の認証の状態・ndf設定のユーザーの設定と受け取り・設定の控えの状態・削除待ち・ストレージの見張り）が同居する。
-    // purge-pending は削除待ちのフラグの行だけが載るスパースインデックス（マシンの削除待ちは PURGE、利用者の削除待ちは PURGE_USER、チームの削除待ちは PURGE_TEAM、ストレージの見張りは STORAGE_WATCH、再開用のコピーは CARRY#<セッション> で見分ける）
+    // purge-pending は削除待ちのフラグの行だけが載るスパースインデックス（マシンの削除待ちは PURGE、利用者の削除待ちは PURGE_USER、チームの削除待ちは PURGE_TEAM、アーカイブしたプロジェクトの削除待ちは PURGE_PROJECT、ストレージの見張りは STORAGE_WATCH、再開用のコピーは CARRY#<セッション> で見分ける）
     ttl: true,
     // local-sessions は手元の会話の行だけが載る索引。起動の時刻は、マシンの区切りでは会話の行だけが持つ（チャンクの行は載らない）
     indexes: [
@@ -243,6 +243,7 @@ export const TABLES = defineTables([
       { name: "read_mark", skPattern: /^LOCAL_READ$/, codec: readMarkCodec, writes: "overwrite" },
       { name: "user_purge_mark", skPattern: /^PURGE_USER$/, codec: userPurgeMarkCodec, writes: "append" },
       { name: "team_purge_mark", skPattern: /^PURGE_TEAM$/, codec: teamPurgeMarkCodec, writes: "append" },
+      { name: "project_purge_mark", skPattern: /^PURGE_PROJECT$/, codec: projectPurgeMarkCodec, writes: "append" },
       { name: "purge_mark", skPattern: /^PURGE$/, codec: purgeMarkCodec, writes: "append" },
       { name: "storage_watch", skPattern: /^STORAGE_WATCH$/, codec: storageWatchCodec, writes: "append" },
       { name: "storage_record", skPattern: /^STORAGE_LOG#\d{4}-\d{2}-\d{2}T[0-9:.]+Z#(?:machine|owner|server)$/, codec: storageRecordCodec, writes: "append" },
@@ -309,6 +310,7 @@ export const TABLES = defineTables([
       { name: "global_flag", skPattern: /^GLOBAL#[^#]+$/, codec: globalFlagCodec, writes: "overwrite" },
       { name: "user_flag", skPattern: new RegExp(`^USER#${ID}#[^#]+$`), codec: userFlagCodec, writes: "overwrite" },
       { name: "notice_flag_mark", skPattern: /^MARK#notice$/, codec: noticeFlagMarkCodec, writes: "append" },
+      { name: "archived_projects_mark", skPattern: /^MARK#archived_projects$/, codec: archivedProjectsMarkCodec, writes: "append" },
       { name: "saas_owner_mark", skPattern: /^MARK$/, codec: saasOwnerMarkCodec, writes: "overwrite" },
       { name: "saas_owner", skPattern: new RegExp(`^OWNER#${ID}$`), codec: saasOwnerCodec, writes: "append" },
       { name: "developer_mode", skPattern: new RegExp(`^DEVELOPER#${ID}$`), codec: developerModeCodec, writes: "append" },

@@ -55,7 +55,7 @@ const PRIMARY_ROWS = ["primary_repository"];
 // ログインの連携の解除（#106）で足した行（解除の予約）
 const UNLINK_ROWS = ["login_delete"];
 // 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した）
-const LOCAL_ROWS = ["local_env", "detach_changes", "machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "purge_mark", "runs", "session_commands", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_editor", "session_terminal", "browser_connection", "session_handoff", "session_carry", "receiving_key", "mission_token", "consultation_diff", "auth_login", "auth_states", "secret_scan", "github_request", "secret_check", "secret_transfer", "setting_plan", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "sub_patrol_pointer", "own_issues", "acceptance_test", "acceptance_tests", "acceptance_start", "queue_view", "talk_view", "talk_chunk", "storage_watch", "storage_record", "ndf_user_settings", "settings_backup", "ndf_user_receipt", "ndf_change", "ndf_pull"];
+const LOCAL_ROWS = ["local_env", "detach_changes", "machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "project_purge_mark", "purge_mark", "runs", "session_commands", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_editor", "session_terminal", "browser_connection", "session_handoff", "session_carry", "receiving_key", "mission_token", "consultation_diff", "auth_login", "auth_states", "secret_scan", "github_request", "secret_check", "secret_transfer", "setting_plan", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "sub_patrol_pointer", "own_issues", "acceptance_test", "acceptance_tests", "acceptance_start", "queue_view", "talk_view", "talk_chunk", "storage_watch", "storage_record", "ndf_user_settings", "settings_backup", "ndf_user_receipt", "ndf_change", "ndf_pull"];
 // 廃止したスプリントの保存済みの行（#632）。枠・進めている課題の印・スプリントの ID の引き当て
 const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 // 承認の依頼が足す行の種類。詳細設計（decisions.md）の行
@@ -63,7 +63,7 @@ const DECISION_ROWS = ["approval_ref", "approval_material", "open_approval", "an
 // シークレット（#754）が足した行の種類。詳細設計（secrets.md）の行
 const SECRET_ROWS = ["secret", "secret_value", "secret_name", "secret_deleted"];
 // フィーチャートグルの値（#1750）と SaaS オーナー（#1751）と開発者モード（#2209）と機能の使われ方（#2580）
-const SAAS_ROWS = ["global_flag", "user_flag", "notice_flag_mark", "saas_owner_mark", "saas_owner", "developer_mode", "usage_day"];
+const SAAS_ROWS = ["global_flag", "user_flag", "notice_flag_mark", "archived_projects_mark", "saas_owner_mark", "saas_owner", "developer_mode", "usage_day"];
 // コネクタ（#2412）
 const CONNECTOR_ROW_NAMES = ["connector_connection", "connector_flow", "connector_value", "connector_app", "connector_limit", "connector_confirmation", "connector_proof"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類

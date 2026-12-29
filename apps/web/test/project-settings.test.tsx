@@ -143,7 +143,7 @@ describe("プロジェクトの設定（R8）", () => {
     const dialog = host.querySelector('[role="dialog"]')?.textContent;
     // 見えなくなること・残るもの・戻せないこと（#730）
     expect(dialog).toContain("どのチームからも、プロジェクトとその設定が見えなくなります");
-    expect(dialog).toContain("プロジェクトとセッションの記録は消えずに残ります");
+    expect(dialog).toContain("プロジェクトの設定と承認の記録は、1 年たつと消えます");
     expect(dialog).toContain("元に戻せません");
     typeInto(host.querySelector('[role="dialog"] input'), PROJECT["name"] as string);
     click(dialogButton(host, "永久にアーカイブ"));

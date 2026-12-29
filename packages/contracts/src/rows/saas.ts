@@ -31,6 +31,13 @@ export type NoticeFlagMarkRow = z.infer<typeof noticeFlagMarkRow>;
 export const noticeFlagMarkKey = (_row?: NoticeFlagMarkRow): RowKey => ({ pk: FLAGS_PK, sk: "MARK#notice" });
 export const noticeFlagMarkCodec = rowCodec({ latest: { version: 1, schema: noticeFlagMarkRow }, writeVersion: 1, keyOf: noticeFlagMarkKey });
 
+// 前に永久にアーカイブしたプロジェクトへ、削除待ちの行を足し終えた印（MIGRATIONS / MARK#archived_projects）。表の移しの関数が 1 回だけ作る。
+// フラグの区切り FLAGS は API が要求ごとに読むので、そこには置かない
+export const archivedProjectsMarkRow = versionlessRow(1, { marked_at: utcDateTime });
+export type ArchivedProjectsMarkRow = z.infer<typeof archivedProjectsMarkRow>;
+export const archivedProjectsMarkKey = (_row?: ArchivedProjectsMarkRow): RowKey => ({ pk: "MIGRATIONS", sk: "MARK#archived_projects" });
+export const archivedProjectsMarkCodec = rowCodec({ latest: { version: 1, schema: archivedProjectsMarkRow }, writeVersion: 1, keyOf: archivedProjectsMarkKey });
+
 // SaaS オーナーの行はどれも 1 つの区切り OWNERS に置き、一覧を 1 回の強整合の読みで引く
 export const OWNERS_PK = "OWNERS";
 export const SAAS_OWNER_MARK_SK = "MARK";
