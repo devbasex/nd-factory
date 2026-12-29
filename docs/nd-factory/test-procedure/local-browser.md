@@ -44,7 +44,7 @@ Chrome と Edge のそれぞれで行います。
 
 検証環境のアドレスの後ろに「/me?item=browsers」を付けたページ。nd-factory の左下にある人の形のマークから「設定」を開き、「アカウント」の「PC の Chrome」を押しても、同じ所が開きます。
 
-![設定の「PC の Chrome」。追加の手順と「Chrome ウェブストアを開く」が表示されている](images/local-browser-settings-install.png)
+![設定の「PC の Chrome」。追加の手順と「Chrome ウェブストアを開く」が表示されている](../../operations/images/browser-extension-settings-install.png)
 
 **Edge で開いたとき**: Chrome を登録した後なので、先に登録した Chrome の行が表示されます。その行に「この Chrome」とは書かれていません。追加の手順と「Chrome ウェブストアを開く」は、その行の下に表示されます。見えないときは、次のとおりにします。
 
@@ -89,7 +89,7 @@ Chrome と Edge のそれぞれで行います。
 
 10 の行は、次のように表示されます。行の初めの名前は、PC によって違います。
 
-![登録が終わった「PC の Chrome」。「この Chrome」と書かれた行がある](images/local-browser-settings-registered.png)
+![登録が終わった「PC の Chrome」。「この Chrome」と書かれた行がある](../../operations/images/browser-extension-settings-registered.png)
 
 **Chrome と Edge の両方で 10 と 15 が「よい状態」のとおりなら、合格です。**
 

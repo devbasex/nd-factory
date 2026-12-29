@@ -77,7 +77,7 @@ GitHub の側から開くこともできる。GitHub の右上の自分の丸い
 
 下の画像は、出方の例である。画像の「来期の方針」は「公開テスト用」に、「acme/ndf-home」は書き留めた名前に読み替える。
 
-![会話のページ。セッションの名前の下に、知らせと「GitHub の設定を開く」が 1 行で出ている](../manual/images/ndf-home-visibility-pc.png)
+![会話のページ。セッションの名前の下に、知らせと「GitHub の設定を開く」が 1 行で出ている](../manual/images/ndf-home-visibility-pc.webp)
 
 ## 2. 公開のままでも、文を送れる
 

@@ -45,7 +45,7 @@ for (const [width, height] of [[360, 740], [768, 1024], [1280, 800]]) {
             .map((el) => `${el.tagName}.${el.className}: ${el.textContent.slice(0, 30)}`);
         });
         if (over.length) check(`はみ出し ${width} ${color} ${state} ${hash}`, false, over.slice(0, 3).join(" / "));
-        if (hash === "" || state === "waiting") await page.screenshot({ path: `${SHOTS}${width}-${color}-${state}${hash.replace(/[#/]/g, "-")}.png`, fullPage: true });
+        if (hash === "" || state === "waiting") await page.screenshot({ path: `${SHOTS}${width}-${color}-${state}${hash.replace(/[#/]/g, "-")}.webp`, fullPage: true });
       }
     }
   }
@@ -163,7 +163,7 @@ for (const color of ["light", "dark"]) {
     await open(`state=${state}&color=${color}`, hash);
     await page.click(name);
     check(`360 ${color}: ${name} が収まる`, await page.evaluate(() => { const box = document.querySelector("dialog"); return box.scrollWidth <= box.clientWidth && box.getBoundingClientRect().right <= document.documentElement.clientWidth; }));
-    await page.screenshot({ path: `${SHOTS}360-${color}-dialog-${name.replace(/[^a-z]/g, "")}.png` });
+    await page.screenshot({ path: `${SHOTS}360-${color}-dialog-${name.replace(/[^a-z]/g, "")}.webp` });
   }
 }
 await page.setViewportSize({ width: 1280, height: 800 });
@@ -178,7 +178,7 @@ for (const [width, height] of [[360, 740], [1280, 800]]) {
     await page.waitForSelector(".ch");
     await has(`${width} ${colorScheme}: テーマの会話がチャットで開く`, ".ch", "問い合わせの対応");
     check(`${width} ${colorScheme}: チャットモードが横にはみ出さない`, await page.evaluate(() => Math.max(...[...document.querySelectorAll("header *")].filter((el) => el.checkVisibility()).map((el) => el.getBoundingClientRect().right)) <= document.documentElement.clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth));
-    await page.screenshot({ path: `${SHOTS}chat-${width}-${colorScheme}.png` });
+    await page.screenshot({ path: `${SHOTS}chat-${width}-${colorScheme}.webp` });
     await page.click("#ms");
     await page.waitForSelector(".page");
     await has(`${width} ${colorScheme}: 戻ると同じテーマが出る`, ".page h1", "問い合わせの対応");

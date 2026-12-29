@@ -34,7 +34,7 @@ const overflow = async (label) => {
       .map((el) => `${el.tagName}.${el.className}: ${el.textContent.slice(0, 30)}`);
   });
   check(`はみ出さない ${label}`, over.length === 0, over.slice(0, 3).join(" / "));
-  if (shots) await page.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.png`, fullPage: true });
+  if (shots) await page.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.webp`, fullPage: true });
 };
 
 // 0. 設定で、GitHub で作成してから登録・変更するまで。押す数を数える

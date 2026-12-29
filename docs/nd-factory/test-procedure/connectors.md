@@ -87,7 +87,7 @@ PC で、nd-factory のアドレスの後ろに `/me?item=plugins&add=1` を付�
 
 1. 「Notion」の行に「○ 未接続」と「接続する」のボタンが出る。「アカウントグループ」という言葉は、行の近くに出ない。「ページの検索と読み書き」と出るのは正しい（接続した後の行には「読み取りだけ」と出る）
 
-   ![「プラグインを追加」のページ。Notion の行に「○ 未接続」と「接続する」がある](images/connectors-add.png)
+   ![「プラグインを追加」のページ。Notion の行に「○ 未接続」と「接続する」がある](../manual/images/connectors-add.webp)
 
 ## 3. 許可しなかったときは、接続されない
 
@@ -129,7 +129,7 @@ PC で開いた nd-factory。左の一覧で、セッションの名前を 1 つ
 4. Notion のページに移る。ここまでに押した回数は 4 回である
 5. nd-factory の「プラグイン」の表示に戻り、「Notion に接続しました。AI が使えます」と出る。「有効」の中に「Notion」と「✓ 接続済み」「読み取りだけ」があり、スイッチは入っている
 
-   ![接続した直後の一覧。Notion の行に「✓ 接続済み」がある](images/connectors-connected.png)
+   ![接続した直後の一覧。Notion の行に「✓ 接続済み」がある](../manual/images/connectors-connected.webp)
 
 ## 5. AI が Notion のページを読める
 
@@ -160,7 +160,7 @@ PC で、nd-factory のアドレスの後ろに `/me?item=plugins` を付けた�
 
 1. 「Notion」の行が「無効」に移り、「Notion を無効にしました。動いているセッションでも、次の発言から使われません」と「元に戻す」が出る
 
-   ![Notion を無効にした直後の一覧](images/connectors-off.png)
+   ![Notion を無効にした直後の一覧](../manual/images/connectors-off.webp)
 2. 「Notion」の行が「有効」に戻り、スイッチが入る
 
 ## 7. 接続し直せる
@@ -179,7 +179,7 @@ PC で、nd-factory のアドレスの後ろに `/me?item=plugins` を付けた�
 
 1. 「接続し直す」と「切断する」が出る
 
-   ![Notion の行の「⋯」を押したところ。「接続し直す」と「切断する」が出ている](images/connectors-more.png)
+   ![Notion の行の「⋯」を押したところ。「接続し直す」と「切断する」が出ている](../manual/images/connectors-more.webp)
 2. Notion のページに移る
 3. nd-factory に戻り、「Notion に接続しました。AI が使えます」と出る。「Notion」の行は 1 つだけで、「✓ 接続済み」が出ている
 

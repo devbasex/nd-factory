@@ -73,7 +73,7 @@ for (const [view, height] of [["1280", 800], ["390", 844]]) {
       await step();
       for (const line of await broken()) found.push(`${name}: ${line}`);
       // モックの操作の帯は写しに入れない
-      if (shots && color === "light") await app.screenshot({ path: `${shots}/issue-2941-${view === "390" ? "phone" : "pc"}-${name}.png` });
+      if (shots && color === "light") await app.screenshot({ path: `${shots}/issue-2941-${view === "390" ? "phone" : "pc"}-${name}.webp` });
     }
     check(`崩れない ${view} ${color}`, found.length === 0, `${found.length} 件: ${found.slice(0, 5).join(" / ")}`);
   }
@@ -219,7 +219,7 @@ for (const [view, height] of [["1280", 800], ["390", 844]]) {
       await open({ scene: "used", view, color, ...query });
       await step();
       for (const line of await broken()) found.push(`${name}: ${line}`);
-      if (shots && color === "light") await app.screenshot({ path: `${shots}/issue-3187-${view === "390" ? "phone" : "pc"}-${name}.png` });
+      if (shots && color === "light") await app.screenshot({ path: `${shots}/issue-3187-${view === "390" ? "phone" : "pc"}-${name}.webp` });
     }
     check(`アカウントグループが崩れない ${view} ${color}`, found.length === 0, `${found.length} 件: ${found.slice(0, 5).join(" / ")}`);
   }

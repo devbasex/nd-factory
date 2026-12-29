@@ -35,7 +35,7 @@ await Promise.all([[360, 740, "phone"], [390, 844, "phone"], [768, 1024, "pc"], 
     });
     const label = `${width}-${at}-${color}-${scene}`;
     check(`はみ出さず 44 px 以上 ${label}`, bad.length === 0, bad.slice(0, 3).join(" / "));
-    if (shots) await page.screenshot({ path: `${shots}/${label}.png`, fullPage: true });
+    if (shots) await page.screenshot({ path: `${shots}/${label}.webp`, fullPage: true });
   }
 }));
 

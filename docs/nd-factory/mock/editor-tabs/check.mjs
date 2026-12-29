@@ -42,7 +42,7 @@ for (const view of ["pc", "phone"]) for (const color of ["light", "dark"]) for (
   }, view === "phone");
   const label = `${view} ${color} ${scene}`;
   check(`${label} はみ出さない・タブの段が 1 つ・押せる大きさ`, found.over.length === 0 && found.rows === (view === "pc" ? 1 : 0) && found.small.length === 0, JSON.stringify(found));
-  if (shots) await page.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.png` });
+  if (shots) await page.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.webp` });
 }
 await page.setViewportSize({ width: 1280, height: 900 });
 

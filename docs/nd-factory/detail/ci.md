@@ -18,6 +18,7 @@ covers:
   - "tools/docs-pages/**"
   - "tools/checks/src/staged-covers.ts"
   - "tools/checks/src/assembled-docs.ts"
+  - "tools/checks/src/docs-images.ts"
   - "tools/checks/src/data-form-check.ts"
   - "packages/contracts/src/data-form.ts"
   - "apps/nd-runtime/scripts/build-data-forms.ts"
@@ -31,7 +32,7 @@ covers:
 
 | 検査 | 場所 | 見つけるもの |
 | --- | --- | --- |
-| `check` | `eslint.config.js`・`tsconfig.base.json`・`vitest.config.ts` ほか | 書き方・型・古い生成物・テスト・依存の向き・使っていないコード・拡張機能を束ねられること・[データの形の番号の上げ忘れ](#データの形の番号を上げる)・この文書の一式とファイルのずれ。静的な検査と、3 つに分けた単体テストを並列に動かし、まとめのジョブが判定する |
+| `check` | `eslint.config.js`・`tsconfig.base.json`・`vitest.config.ts` ほか | 書き方・型・古い生成物・テスト・依存の向き・使っていないコード・拡張機能を束ねられること・[データの形の番号の上げ忘れ](#データの形の番号を上げる)・[リポジトリを大きくする画像](repository.md#文書の画像)・この文書の一式とファイルのずれ。静的な検査と、3 つに分けた単体テストを並列に動かし、まとめのジョブが判定する |
 | `synth` | `.github/workflows/ci.yml` | AWS の資格情報なしで合成できること。Pull Request では、マージ先の合成と比べ、[データを持つ資源が消えるか置き換わること](pipeline.md#データを持つ資源の置き換えと削除) |
 | `e2e` | 同上 | フロントの操作と、大きな会話を開く速さと、スマートフォンの画面の崩れと、本物の Chromium に入れた [拡張機能](browser-extension.md#拡張機能の骨組み) の動き。14 に分けて動かし、まとめのジョブが判定する |
 | `e2e-screens` | 同上・`apps/web/playwright.screens.config.ts` | 主なページのスマートフォンでの見た目の、前のスクリーンショットからの変化 |
@@ -151,6 +152,7 @@ Renovate が上げない固定（例外）は、モックのビューアーの `
 | --- | --- |
 | `synth` がマージ先を合成できない | 比べずに警告を出して通す。落とすと、壊れた `main` を直す Pull Request もマージできなくなる。データを持つ資源を消す反映は、反映の直前の検査が止める |
 | `synth` が Docker Hub に断られる | [配布物を束ねるときの扱い](machines.md#異常系) のとおり読み直す。秘密の渡らない実行（フォークと Dependabot の Pull Request）は、認証なしで読む |
+| Pull Request が、[決まり](repository.md#文書の画像) に合わない画像を `docs/` に足した | `check` が落ち、画像ごとに、可逆の WebP に替えるか、消して同じ中身のどの画像を指すかを出す。基点と先端の分岐点からの差だけを見るので、前からある画像では落ちない |
 | 照合の語の秘密が空 | 失敗にする。何も探さずに通ったことに気づけない |
 | 新しい版で検査が落ちる | Renovate の Pull Request が開いたまま残る。ほかの Pull Request は前の版で検査する |
 | `checkout` で GitHub からの取得が途中で止まる | 転送が 30 秒止まったら git が切り、`actions/checkout` がやり直す（ワークフローの `env` の `GIT_HTTP_LOW_SPEED_LIMIT` と `GIT_HTTP_LOW_SPEED_TIME`）。切らないと 1 回の取得が 12 分続くことがあり、ジョブが時間の上限で打ち切られる |

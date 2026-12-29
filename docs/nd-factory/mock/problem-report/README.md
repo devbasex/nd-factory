@@ -41,14 +41,14 @@
 
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
-| 入口: アカウントのメニュー | [画像](issue-3027-pc-menu.png) | [画像](issue-3027-phone-menu.png) |
-| 入口: エラーの表示の横 | [画像](issue-3027-pc-error.png) | [画像](issue-3027-phone-error.png) |
-| 送る前（メニューから） | [画像](issue-3027-pc-report.png) | [画像](issue-3027-phone-report.png) |
-| 送る前（エラーから。添えるものを見て外す） | [画像](issue-3027-pc-report-error.png) | [画像](issue-3027-phone-report-error.png) |
-| 違うプロジェクトのセッションを選んだ | [画像](issue-3027-pc-other.png) | [画像](issue-3027-phone-other.png) |
+| 入口: アカウントのメニュー | [画像](../../manual/images/problem-report-menu.webp) | [画像](issue-3027-phone-menu.png) |
+| 入口: エラーの表示の横 | [画像](../../manual/images/problem-report-error.webp) | [画像](issue-3027-phone-error.png) |
+| 送る前（メニューから） | [画像](issue-3027-pc-report.png) | [画像](../../test-procedure/images/problem-report-phone.png) |
+| 送る前（エラーから。添えるものを見て外す） | [画像](../../manual/images/problem-report-dialog.webp) | [画像](issue-3027-phone-report-error.png) |
+| 違うプロジェクトのセッションを選んだ | [画像](../../manual/images/problem-report-other.webp) | [画像](issue-3027-phone-other.png) |
 | AI に渡す文を開いた | [画像](issue-3027-pc-raw.png) | [画像](issue-3027-phone-raw.png) |
 | 動いているセッションが無い | [画像](issue-3027-pc-none.png) | [画像](issue-3027-phone-none.png) |
 | オフライン | [画像](issue-3027-pc-offline.png) | [画像](issue-3027-phone-offline.png) |
 | 送れなかった | [画像](issue-3027-pc-failed.png) | [画像](issue-3027-phone-failed.png) |
-| 送った後 | [画像](issue-3027-pc-sent.png) | [画像](issue-3027-phone-sent.png) |
+| 送った後 | [画像](../../manual/images/problem-report-sent.webp) | [画像](issue-3027-phone-sent.png) |
 | 結果が会話に返り、「添えたもの」を開いた | [画像](issue-3027-pc-result-open.png) | [画像](issue-3027-phone-result-open.png) |

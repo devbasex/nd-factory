@@ -33,7 +33,7 @@ for (const scene of scenes) {
       const { violations } = await new AxeBuilder({ page }).include("#app").analyze();
       const pasted = await page.locator("#app input, #app textarea").count();
       check(`${scene} ${view} ${color}`, [...(await broken()), ...violations.map(({ id }) => id), ...(pasted > 0 ? ["貼り付ける欄がある"] : [])]);
-      if (shots && color === "light") await page.screenshot({ path: join(shots, `issue-3119-${view}-${scene}.png`) });
+      if (shots && color === "light") await page.screenshot({ path: join(shots, `issue-3119-${view}-${scene}.webp`) });
     }
   }
 }

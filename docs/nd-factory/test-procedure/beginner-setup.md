@@ -45,9 +45,9 @@ PC で `(テスト用の URL)` を開く。「Google でサインイン」を押
 
 ![進め方を選ぶ前。どちらにも印が付いていない](images/beginner-setup-choose.png)
 
-![ビギナーモードを選んだところ。「用意するもの」が出ている](images/beginner-setup-prepare.png)
+![ビギナーモードを選んだところ。「用意するもの」が出ている](../manual/images/beginner-setup-prepare.webp)
 
-![1 番の「チームを作成」だけが開いているところ](images/beginner-setup-steps.png)
+![1 番の「チームを作成」だけが開いているところ](../manual/images/beginner-setup-steps.webp)
 
 ## 2. 済ませると、次の項目が開く
 
@@ -69,7 +69,7 @@ PC で `(テスト用の URL)` を開く。「Google でサインイン」を押
 3. GitHub のページが別に開く。GitHub にサインインしていると、登録の欄ではなく、自分のページが出ることがある
 4. 「GitHub のアカウントを用意」に「完了」と付いて閉じ、「次にすること: 最初のリポジトリを作成」が開く
 
-![GitHub のアカウントを作る順番が出ているところ](images/beginner-setup-signup.png)
+![GitHub のアカウントを作る順番が出ているところ](../manual/images/beginner-setup-signup.webp)
 
 ## 3. 最初のリポジトリの名前が、埋まって開く
 
@@ -91,9 +91,9 @@ PC で `(テスト用の URL)` を開く。「Google でサインイン」を押
 3. 「次にすること: 最初のリポジトリを作成」が開いたままである。GitHub のページを開いただけでは、先へ進まない
 4. 「次にすること: GitHub App 連携」が開く。「Only select repositories」と「my-first-app」が枠で囲まれた図が出る
 
-![「最初のリポジトリを作成」が開いているところ](images/beginner-setup-repository.png)
+![「最初のリポジトリを作成」が開いているところ](../manual/images/beginner-setup-repository.webp)
 
-![「GitHub App 連携」が開き、選ぶ所の図が出ているところ](images/beginner-setup-github.png)
+![「GitHub App 連携」が開き、選ぶ所の図が出ているところ](../manual/images/beginner-setup-github.webp)
 
 ## 4. 後の項目を先に開け、ターミナルの開き方が出る
 
@@ -117,7 +117,7 @@ PC で `(テスト用の URL)` を開く。「Google でサインイン」を押
 3. 順番が、「スタートメニューで「Ubuntu」と入力して開きます」で始まるものに変わる
 4. 進め方はもう聞かれない。「次にすること: GitHub App 連携」が開き、前の 3 つの項目は「完了」のままである
 
-![「PC を登録」で「macOS」を押したところ](images/beginner-setup-machine.png)
+![「PC を登録」で「macOS」を押したところ](../manual/images/beginner-setup-machine.webp)
 
 ## 5. 進め方を通常モードに変えられる
 

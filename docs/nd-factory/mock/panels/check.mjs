@@ -50,7 +50,7 @@ for (const [width, height] of [[390, 844], [800, 1000], [1280, 800]]) {
           .map((el) => `${el.tagName}.${el.className}: ${el.textContent.slice(0, 30)}`));
       });
       check(`はみ出さない ${width} ${color} ${scene}`, over.length === 0, over.slice(0, 3).join(" / "));
-      await page.screenshot({ path: `${SHOTS}${width}-${color}-${scene}.png` });
+      await page.screenshot({ path: `${SHOTS}${width}-${color}-${scene}.webp` });
     }
   }
 }
@@ -479,7 +479,7 @@ const dragSlowly = async (from, id, x, y, shot) => {
   await page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 8 });
   const drop = page.locator(".drop");
   const frame = { text: await drop.innerText(), box: await drop.boundingBox() };
-  if (shot) await page.screenshot({ path: `${SHOTS}${shot}.png` });
+  if (shot) await page.screenshot({ path: `${SHOTS}${shot}.webp` });
   await page.mouse.up();
   return frame;
 };

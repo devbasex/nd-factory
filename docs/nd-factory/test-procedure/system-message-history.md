@@ -175,7 +175,7 @@ PC 1 の一時停止は、2 の章の最後で解いてあるので、そのま�
 
 ![スマートフォンの上の方に、トーストが 1 件と「ほか 3 件」が出ている](images/system-message-history-phone-more.png)
 
-![人の形のマークのメニューに「システムメッセージの履歴」がある](images/system-message-history-phone-menu.png)
+![人の形のマークのメニューに「システムメッセージの履歴」がある](../manual/images/system-message-history-phone-menu.webp)
 
 ## よい状態と違ったとき
 

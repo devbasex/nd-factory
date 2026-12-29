@@ -62,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # まとめの文書の検査とデータの形の番号の検査が、基点と先端の分岐点からの差を読む
+          # まとめの文書の検査と文書の画像の検査とデータの形の番号の検査が、基点と先端の分岐点からの差を読む
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -88,6 +88,12 @@ jobs:
           DIFF_BASE: ${{ github.event.pull_request.base.sha }}
           DIFF_HEAD: ${{ github.event.pull_request.head.sha }}
         run: node tools/checks/src/assembled-docs.ts "$DIFF_BASE" "$DIFF_HEAD"
+      - name: リポジトリを大きくする画像を docs/ に足していないか
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          DIFF_BASE: ${{ github.event.pull_request.base.sha }}
+          DIFF_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node tools/checks/src/docs-images.ts "$DIFF_BASE" "$DIFF_HEAD"
       - name: 保存する形を変えて、データの形の番号を上げ忘れていないか
         if: ${{ github.event_name == 'pull_request' }}
         env:

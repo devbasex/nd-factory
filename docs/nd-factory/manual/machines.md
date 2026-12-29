@@ -51,7 +51,7 @@ nd-factory は、ブラウザーから AI に仕事を頼む Web サービスで
 
 ページから行うボタンは、設定の「所有PC」の「動作環境」に並んでいる。
 
-![「所有PC」の「動作環境」。「このPC を休ませる」と「nd-factory を終了する」のボタンがある。上には「PC を登録」のボタンがある](images/pc-stop-running.png)
+![「所有PC」の「動作環境」。「このPC を休ませる」と「nd-factory を終了する」のボタンがある。上には「PC を登録」のボタンがある](images/pc-stop-running.webp)
 
 ## 命令を打って終了する
 

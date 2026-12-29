@@ -39,7 +39,7 @@ for (const [view, width, height] of [["pc", 1280, 800], ["phone", 390, 844]]) fo
   const axe = await new AxeBuilder({ page }).include("#app").analyze();
   const problems = [...found, ...axe.violations.map(({ id, nodes }) => `axe ${id} ${nodes[0].html.slice(0, 80)}`)];
   check(`崩れない ${view} ${color} ${scene}`, problems.length === 0, problems.slice(0, 3).join(" / "));
-  if (shots && color === "light") await page.screenshot({ path: `${shots}/issue-2817-${view}-${scene}.png`, fullPage: true });
+  if (shots && color === "light") await page.screenshot({ path: `${shots}/issue-2817-${view}-${scene}.webp`, fullPage: true });
 }
 
 const open = (scene) => page.goto(`${base}?view=phone&scene=${scene}`);

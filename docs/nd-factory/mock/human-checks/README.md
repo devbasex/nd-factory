@@ -36,4 +36,4 @@
 | 場所 | PC | スマートフォン |
 | --- | --- | --- |
 | 進捗のパネルの「受け入れテスト」のカード | [画像](issue-2669-pc-card.png) | [画像](issue-2669-phone-card.png) |
-| 「SaaS 管理」のフィーチャートグルの行 | [画像](issue-2669-pc-flag.png) | — |
+| 「SaaS 管理」のフィーチャートグルの行 | [画像](../../test-procedure/images/saas-admin-flags-acceptance-tests.png) | — |

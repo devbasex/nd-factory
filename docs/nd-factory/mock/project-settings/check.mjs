@@ -62,7 +62,7 @@ for (const [view, height] of [["1280", 800], ["800", 1000], ["390", 844]]) {
       const look = async (label) => {
         combos += 1;
         for (const text of await broken(lang)) found.push(`${label}: ${text}`);
-        if (shots) await page.screenshot({ path: `${shots}/${view}-${color}-${lang}-${label.replaceAll(" ", "-")}.png`, fullPage: true });
+        if (shots) await page.screenshot({ path: `${shots}/${view}-${color}-${lang}-${label.replaceAll(" ", "-")}.webp`, fullPage: true });
       };
       for (const [label, query] of VIEWS) {
         await open({ ...query, view, color, lang });

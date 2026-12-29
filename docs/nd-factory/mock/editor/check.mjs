@@ -39,7 +39,7 @@ for (const view of ["pc", "phone"]) {
         const small = await page.evaluate(() => [...document.querySelectorAll("#screen button")].filter((b) => b.offsetParent !== null && b.getBoundingClientRect().height < 44).map((b) => b.textContent).slice(0, 5));
         check(`${view} ${color} ${scene} 押す所が 44 px 以上`, small.length === 0, small.join(","));
       }
-      await page.screenshot({ path: `${SHOTS}${view}-${color}-${scene}.png`, fullPage: true });
+      await page.screenshot({ path: `${SHOTS}${view}-${color}-${scene}.webp`, fullPage: true });
     }
   }
 }

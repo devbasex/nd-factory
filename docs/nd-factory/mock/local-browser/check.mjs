@@ -36,7 +36,7 @@ for (const [width, height] of [[360, 740], [768, 1024], [1280, 800]]) {
           return [...document.querySelectorAll("body *")].filter((el) => el.checkVisibility() && el.getBoundingClientRect().right > wide + 1).map((el) => `${el.tagName}: ${el.textContent.slice(0, 30)}`);
         });
         check(`はみ出さない ${width} ${color} ${scene} ${dev}`, over.length === 0, over.slice(0, 3).join(" / "));
-        if (shots) await page.screenshot({ path: `${shots}/${width}-${color}-${scene}-${dev}.png`, fullPage: true });
+        if (shots) await page.screenshot({ path: `${shots}/${width}-${color}-${scene}-${dev}.webp`, fullPage: true });
       }
     }
   }

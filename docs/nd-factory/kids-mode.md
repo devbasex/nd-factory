@@ -448,7 +448,7 @@ MVV の Value 19 は「利用者が使った時間や回数は測らない」と
 [#1686](https://github.com/devbasex/nd-factory/issues/1686) の仕組みの、リリースのトグル `guide.kids_mode` の下に置く。コードの既定は Off のまま変えない（[新しい機能の決まりと片付け](feature-toggles.md#新しい機能の決まりと片付け)）。通して使えるようになったら、検証環境の [SaaS 管理ページ](feature-toggles.md#saas-管理ページ) で On にし、作り物の子どもの行だけで試す。本番環境は、試した後、[#3295](https://github.com/devbasex/nd-factory/issues/3295) の返事で規約に合うと分かってから、本番環境の SaaS 管理ページで On にする。値は環境ごとに分かれているので、試す前の機能が本番環境に出ない。
 
 - Off のときは、チャイルドモードを許す操作と子どもの操作を断り、子どもの端末をつなげない。もう足した子どもは、ログインを止め、データは消さない。On に戻すと続きから使える
-- ビギナーモードの守りのトグル `guide.safety_check` が On でないと、On にできない。On にした後で `guide.safety_check` を Off にすると、`guide.kids_mode` も Off として扱う。守りの検査が無いまま、子どもに使わせないためである（[先に要るトグル](detail/saas-admin.md#フラグの定義)）。「SaaS 管理」での見え方は、断ったとき（[PC](mock/issue-3241-toggle-refused.png)・[スマートフォン](mock/issue-3241-toggle-refused-phone.png)）と、順に On にした後（[PC](mock/issue-3241-toggle-on.png)）にある
+- ビギナーモードの守りのトグル `guide.safety_check` が On でないと、On にできない。On にした後で `guide.safety_check` を Off にすると、`guide.kids_mode` も Off として扱う。守りの検査が無いまま、子どもに使わせないためである（[先に要るトグル](detail/saas-admin.md#フラグの定義)）。「SaaS 管理」での見え方は、断ったとき（[PC](manual/images/feature-toggles-refused.webp)・[スマートフォン](mock/issue-3241-toggle-refused-phone.png)）と、順に On にした後（[PC](manual/images/feature-toggles-on.webp)）にある
 - 運用する人の設定のファイルに、キッズの組織の名前と専用の App が無ければ、トグルを On にしても使えないと出す
 
 ## リポジトリの置き場

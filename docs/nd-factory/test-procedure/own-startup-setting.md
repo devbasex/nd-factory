@@ -51,7 +51,7 @@ nd-factory は、ブラウザーから AI に仕事を頼む Web サービスで
 3. `/` で始まり、`nd-runtime/node/current/bin/node` で終わる文字が出る。
 4. 「更新の手順」のボタンは無い。
 
-![「動作環境」に出た案内。替える先が出ていて、「更新の手順」のボタンは無い](images/own-startup-setting-notice.png)
+![「動作環境」に出た案内。替える先が出ていて、「更新の手順」のボタンは無い](../manual/images/own-startup-setting-notice.webp)
 
 ## 2. インストールをやり直しても、途中で止まる
 

@@ -54,9 +54,9 @@ PC A のブラウザーで開いた nd-factory のページ。左の一覧で「
 2. 「接続できない理由を調べる」は出ていない
 3. 設定の「所有PC」が開く。「設定する PC」に PC B の名前が出て、「動作環境」の中に「接続できない理由を調べる」の欄がある
 
-![「PC 別」の一覧。つながらない acme-pc-2 の下にだけ、「接続できない理由を調べる」が出ている](images/pc-diagnosis-list.png)
+![「PC 別」の一覧。つながらない acme-pc-2 の下にだけ、「接続できない理由を調べる」が出ている](../manual/images/troubleshooting-pc.webp)
 
-![「動作環境」の中に出た「接続できない理由を調べる」の欄](images/pc-diagnosis-guide.png)
+![「動作環境」の中に出た「接続できない理由を調べる」の欄](../manual/images/troubleshooting-diagnosis.webp)
 
 ## 2. つながっている PC には、案内が出ない
 
@@ -152,7 +152,7 @@ PC A のページの、PC B の「接続できない理由を調べる」の欄
 6. 3 で読んだ文と同じである。「テスト用の名前」は入っていない
 7. 原因と、本人が PC で行う直し方が返ってくる
 
-![結果を貼り付けた欄。「渡すのは次の内容だけです。」の下に、送られる文だけが出ている](images/pc-diagnosis-pasted.png)
+![結果を貼り付けた欄。「渡すのは次の内容だけです。」の下に、送られる文だけが出ている](../manual/images/troubleshooting-diagnosis-paste.webp)
 
 ## 5. 番号だけでも届き、読み取れない文は渡せない
 

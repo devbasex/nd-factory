@@ -145,7 +145,7 @@ stateDiagram-v2
 
 ### つながっている PC の切り離しのフロント
 
-所有PC の「動作環境」の、休ませる・戻すの行の下に出す。フロントは指示と答えを送るだけで、進みは `machines.list` の `detach` から描く。見本は [変更の一覧](../mock/issue-3002-list.png) と [消す直前の確認](../mock/issue-3002-confirm.png) にある。
+所有PC の「動作環境」の、休ませる・戻すの行の下に出す。フロントは指示と答えを送るだけで、進みは `machines.list` の `detach` から描く。見本は [変更の一覧](../manual/images/detach-pc-connected-list.webp) と [消す直前の確認](../manual/images/detach-pc-connected-confirm.webp) にある。
 
 | 決まり | 理由と採らなかった案 |
 | --- | --- |
