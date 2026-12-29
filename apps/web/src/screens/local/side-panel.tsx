@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/context.ts";
 import { Button, Icon } from "../../ui/button.tsx";
@@ -6,6 +6,7 @@ import { routePath } from "../../routes/route-table.ts";
 import { talkDocks } from "../frame/dock-places.ts";
 import { DockPanelsContext } from "../frame/panel-hosts.tsx";
 import { Loading } from "../../ui/loading.tsx";
+import { TabList } from "../../ui/tab-list.tsx";
 import { BackLink, usePlace } from "../shared/place.tsx";
 import type { DockPanelId } from "../../ui/panels.ts";
 
@@ -164,35 +165,14 @@ export function ProgressPin({ name }: { name: string }) {
 /** 見出しのタブの並び。id は描いているパネルの要素の ID */
 function PanelTabs({ id, kind, tabs, onTab }: { id: string; kind: PanelKind; tabs: readonly PanelTab[]; onTab: (search: string) => void }) {
   const { t } = useI18n();
-  const selected = tabs.findIndex((tab) => tab.kind === kind);
-  // 左右の矢印・Home・End で、隣と端のタブへ移る（WAI-ARIA の tabs の型）
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const last = tabs.length - 1;
-    const to = { ArrowLeft: selected <= 0 ? last : selected - 1, ArrowRight: selected >= last ? 0 : selected + 1, Home: 0, End: last }[event.key];
-    if (to === undefined) return;
-    event.preventDefault();
-    if (to !== selected) onTab(tabs[to]!.search);
-  };
   return (
-    <div className="nd-panel-tabs" role="tablist" aria-label={t("local.panel.tabs")} onKeyDown={onKeyDown}>
-      {tabs.map((tab) => (
-        <button
-          key={tab.kind}
-          type="button"
-          role="tab"
-          id={`${id}-tab-${tab.kind}`}
-          aria-selected={tab.kind === kind}
-          aria-controls={tab.kind === kind ? `${id}-body` : undefined}
-          tabIndex={tab.kind === kind ? 0 : -1}
-          onClick={() => {
-            if (tab.kind !== kind) onTab(tab.search);
-          }}
-          data-panel-tab={tab.kind}
-        >
-          {t(`local.panel.${tab.kind}`)}
-        </button>
-      ))}
-    </div>
+    <TabList
+      id={id}
+      label={t("local.panel.tabs")}
+      tabs={tabs.map((tab) => ({ kind: tab.kind, label: t(`local.panel.${tab.kind}`) }))}
+      selected={kind}
+      onSelect={(to) => onTab(tabs.find((tab) => tab.kind === to)!.search)}
+    />
   );
 }
 

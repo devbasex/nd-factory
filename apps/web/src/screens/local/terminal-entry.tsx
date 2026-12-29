@@ -12,7 +12,7 @@ import { terminalBlockOf } from "./terminal-tabs.ts";
 type TerminalEntryProps = { session: ListRow<"local_sessions.list">; online: boolean; onOpen: () => void };
 
 /**
- * 「ターミナルに接続」のダイアログの先頭に出す「ターミナルパネルで開く」（docs/nd-factory/terminal-panel.md の「今の「ターミナルに接続」」）。開けないときは、代わりに理由を出す。
+ * 「ターミナルに接続」のダイアログの「ターミナルパネル」のタブに出す、「ターミナルパネルで開く」とその説明（docs/nd-factory/terminal-panel.md の「「ターミナルに接続」のダイアログ」）。開けないときは、代わりに理由を出す。
  * 8 つ開いているときもボタンを出す。押すと、開いているターミナルへ移り、上限を知らせる。入口を出さない会話では描かない
  */
 export function TerminalEntry({ session, online, onOpen }: TerminalEntryProps) {
@@ -27,15 +27,20 @@ export function TerminalEntry({ session, online, onOpen }: TerminalEntryProps) {
   return (
     <section data-part="terminal-panel">
       {block === null ? (
-        <Button
-          variant="primary"
-          onClick={() => {
-            onOpen();
-            openTerminal();
-          }}
-        >
-          {t("local.session.terminalPanel")}
-        </Button>
+        <>
+          <p>{t("local.session.terminalPanelLead")}</p>
+          <p className="nd-note">{t("local.session.terminalSecrets")}</p>
+          <Button
+            variant="primary"
+            onClick={() => {
+              onOpen();
+              openTerminal();
+            }}
+          >
+            {t("local.session.terminalPanel")}
+          </Button>
+          <p className="nd-note">{t("local.session.terminalCopyFirst")}</p>
+        </>
       ) : (
         <p role="note">{t(TERMINAL_BLOCKS[block].message)}</p>
       )}

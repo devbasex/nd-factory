@@ -55,7 +55,7 @@ async function setup(answer: () => Response | Promise<Response> = () => new Resp
     revoked.push({ form: Object.fromEntries(new URLSearchParams(String(init?.body))), rowsLeft: keys().length });
     return answer();
   };
-  const handler = createConnectorHandler(() => ({ db, flags: featureFlagsOf(db, clock, log), cipher, webOrigin: "https://nd.example.com", clock, logFor: () => log, fetch }));
+  const handler = createConnectorHandler(() => ({ privateRepositories: () => async () => true, db, flags: featureFlagsOf(db, clock, log), cipher, webOrigin: "https://nd.example.com", clock, logFor: () => log, fetch }));
   let ended = 0;
   const purge = (remainingMs = 300_000) =>
     handler({ scheduled: "purge" }, () => new Writable({ write: (_chunk, _encoding, done) => done(), final: (done) => ((ended += 1), done()) }), () => remainingMs);

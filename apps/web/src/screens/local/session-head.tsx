@@ -5,25 +5,22 @@ import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { type FormatOpts, formatDateTime } from "../../i18n/format.ts";
 import { projectSettingsPath } from "../../routes/route-table.ts";
-import { FormDialog } from "../../ui/form-dialog.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
-import { OpenTerminalContext } from "../frame/open-terminal.ts";
 import { groupNameOf } from "../shared/account-groups.ts";
-import { CommandBlock, RunOnMachine } from "../shared/run-on-machine.tsx";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { GithubDialog, GithubMenuItem } from "./github-requests.tsx";
 import { dataOf, type NamedSessionRow, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { ControlButtons, ControlGroup, ControlItems, ControlNotices, ForceMode, type SessionControl } from "./session-control.tsx";
-import { isContainerStopped, isStarting, type ListState, SESSION_CONTAINER } from "./session-list.ts";
+import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
 import { canRename, HeadName, ShortIdCopy } from "./session-rename.tsx";
 import { statusCells } from "./session-status.ts";
 import { useStatusNow } from "./session-status-view.tsx";
-import { TerminalEntry } from "./terminal-entry.tsx";
+import { TerminalDialog } from "./terminal-dialog.tsx";
 
 // 会話（R17）の見出し（docs/nd-factory/detail/local-conversation.md の「見出し」）。名前（押すとその場で直せる）・短いセッション ID・状態・置き場・ブランチと、
 // 「再開」・「⋯」（表示・ツール・セッション・削除）・エディター・進捗を開くボタンを置く
@@ -41,74 +38,9 @@ const dataOfRow = (row: NamedSessionRow): SessionData => dataOf(row, NONE, NONE)
 export const isSessionStopped = (machine: MachineRow | null, row: SessionRow, container: ContainerRow | null): boolean =>
   isContainerStopped({ places: machine?.places ?? [] }, row, container) || isStarting(container) || row.state?.kind === "ended";
 
-// セッションのコンテナの中で、会話の端末へ入るコマンド。F8 でシェルに出た後に、会話へ戻るときにも打つ
-const ATTACH = "tmux -L ndf-lanes attach -t session";
-
-// セッションのコンテナでリポジトリのクローンを置く場所。会話の作業フォルダーでもある（nd ランタイムの session.sh の clone_dir）
-const CLONE_ROOT = "/work";
-
-/**
- * 会話とは別に、会話の作業フォルダーで bash を開くコマンド（#1518）。渡したシークレットは、コンテナのシェルが始まるときに環境変数へ入る。
- * フロントが作ったコンテナだけで出し、ほかは null。テストが使う @internal
- */
-export function shellCommand(containerId: string, container: Pick<ContainerRow, "repository"> | null): string | null {
-  if (!SESSION_CONTAINER.test(containerId) || container === null) return null;
-  const folder = `${CLONE_ROOT}/${container.repository.slice(container.repository.indexOf("/") + 1)}`;
-  return `docker exec -it -e TERM=xterm-256color -w ${folder} nd-${containerId} bash`;
-}
-
-/** 会話につなぐコマンド。フロントが作ったコンテナでは動いている端末へ入り（`docker exec` の既定の `TERM` では 24 bit 色が出ないので渡す）、ほかでは作業フォルダーで会話を続ける。テストが使う @internal */
-export function connectCommand(row: Pick<SessionRow, "container_id" | "session_id">): { command: string; attach: boolean } {
-  return SESSION_CONTAINER.test(row.container_id)
-    ? { command: `docker exec -it -e TERM=xterm-256color nd-${row.container_id} ${ATTACH}`, attach: true }
-    : { command: `claude --resume ${row.session_id}`, attach: false };
-}
-
 // 見出しの名前。届いていなければ起動の時刻
 function nameLabel(data: SessionData, format: FormatOpts): string {
   return data.nameIsStartedAt ? formatDateTime(data.name, format) : data.name;
-}
-
-// 「ターミナルに接続」のダイアログ。先頭にターミナルパネルで開くボタンを置き、その下に PC のターミナルで打つコマンドを残す。フロントが作ったコンテナでは、シェルを開くコマンドを、会話に入るコマンドの前に並べる
-function TerminalDialog({ machine, session, container, online, onClose }: { machine: MachineRow | null; session: SessionRow; container: ContainerRow | null; online: boolean; onClose: () => void }) {
-  const { t } = useI18n();
-  const { command, attach } = connectCommand(session);
-  const shell = shellCommand(session.container_id, container);
-  const hasPanel = useContext(OpenTerminalContext) !== null;
-  const lead = t(shell !== null ? "local.session.terminalChoose" : attach ? "local.session.terminalAttach" : "local.session.terminalResume");
-  return (
-    <FormDialog open title={t("local.session.terminal")} {...(hasPanel ? {} : { body: lead })} closeLabel={t("common.close")} onClose={onClose}>
-      {hasPanel ? (
-        <>
-          <TerminalEntry session={session} online={online} onOpen={onClose} />
-          <p>{lead}</p>
-        </>
-      ) : null}
-      {machine === null ? null : <RunOnMachine machine={machine} />}
-      {shell === null ? null : (
-        <section data-part="terminal-shell">
-          <h3>{t("local.session.terminalOpenShell")}</h3>
-          <p className="nd-note">{t("local.session.terminalOpenShellNote")}</p>
-          <CommandBlock command={shell} copyKey="local.session.copyShell" />
-        </section>
-      )}
-      <section data-part="terminal-attach">
-        {shell === null ? null : (
-          <>
-            <h3>{t("local.session.terminalEnter")}</h3>
-            <p className="nd-note">{t("local.session.terminalAttach")}</p>
-          </>
-        )}
-        <CommandBlock command={command} copyKey={shell === null ? "copy.command" : "local.session.copyAttach"} />
-        {attach ? (
-          <>
-            <p className="nd-note">{t("local.session.terminalShell", { command: ATTACH })}</p>
-            <p className="nd-note">{t("local.session.terminalSelect")}</p>
-          </>
-        ) : null}
-      </section>
-    </FormDialog>
-  );
 }
 
 type HeadProps = {

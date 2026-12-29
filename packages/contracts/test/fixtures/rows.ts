@@ -10,7 +10,7 @@ import { progressEventKey, progressEventRow } from "../../src/rows/events.ts";
 import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
 import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, primaryRepositoryKey, primaryRepositoryRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
-import { developerModeKey, developerModeRow, globalFlagKey, globalFlagRow, noticeFlagMarkKey, noticeFlagMarkRow, saasOwnerKey, saasOwnerMarkKey, saasOwnerMarkRow, saasOwnerRow, usageDayKey, usageDayRow, userFlagKey, userFlagRow } from "../../src/rows/saas.ts";
+import { archivedProjectsMarkKey, archivedProjectsMarkRow, developerModeKey, developerModeRow, globalFlagKey, globalFlagRow, noticeFlagMarkKey, noticeFlagMarkRow, saasOwnerKey, saasOwnerMarkKey, saasOwnerMarkRow, saasOwnerRow, usageDayKey, usageDayRow, userFlagKey, userFlagRow } from "../../src/rows/saas.ts";
 import { secretDeletedKey, secretDeletedRow, secretKey, secretNameKey, secretNameRow, secretRow, secretValueKey, secretValueRow } from "../../src/rows/secrets.ts";
 import { issueRunKey, issueRunRow, laneKey, laneRow, laneSlotsKey, laneSlotsRow, sprintKey, sprintRefKey, sprintRefRow, sprintRow } from "../../src/rows/sprints.ts";
 import { childConsentKey, childConsentRow, childKey, childRow, guardianConsentKey, guardianConsentRow, invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
@@ -91,6 +91,8 @@ import {
   tailRow,
   userPurgeMarkKey,
   userPurgeMarkRow,
+  projectPurgeMarkKey,
+  projectPurgeMarkRow,
   teamPurgeMarkKey,
   teamPurgeMarkRow,
 } from "../../src/rows/local.ts";
@@ -301,6 +303,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     overwrite: false,
     sample: { schema_version: 1, incarnation: INC, introduced_at: AT },
   },
+  archived_projects_mark: {
+    schema: archivedProjectsMarkRow,
+    keyOf: archivedProjectsMarkKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, marked_at: AT },
+  },
   saas_owner_mark: {
     schema: saasOwnerMarkRow,
     keyOf: saasOwnerMarkKey,
@@ -425,6 +433,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: teamPurgeMarkKey,
     overwrite: false,
     sample: { schema_version: 1, incarnation: INC, team_id: id("team", 9), requested_at: AT, purge_pending: "1" },
+  },
+  project_purge_mark: {
+    schema: projectPurgeMarkRow,
+    keyOf: projectPurgeMarkKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, project_id: id("prj", 9), archived_at: AT, purge_pending: "1" },
   },
   purge_mark: {
     schema: purgeMarkRow,

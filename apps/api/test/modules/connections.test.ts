@@ -20,7 +20,7 @@ import { createDisconnector } from "../../src/entries/connector-disconnect.ts";
 import { createConnectorCipher } from "../../src/modules/connectors/cipher.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { fakeKms, fakeNotion, MCP_URL, nextTurn, textsOf } from "./connector-harness.ts";
-import { delegation, human, id, INC, MCH, MEMBER, mission, OWNER, PRJ, refusal, type Result, SES, T0, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, id, INC, MCH, MEMBER, mission, OTHER_TEAM, OWNER, PRJ, refusal, type Result, SES, T0, TEAM, uuid, world } from "./world.ts";
 
 // コネクタの接続の操作（docs/nd-factory/connector-connections.md の「接続の操作」、plugins.md の「委任の範囲」、work-teams.md の「取り違えない守り」）。
 // 振り分け・ハンドラー・中継の起点は本物で、偽にするのは表の中身・KMS・相手（Notion）・Lambda の呼び出しだけである
@@ -45,7 +45,9 @@ function setup({ on = FLAGS }: { on?: readonly string[] } = {}) {
   const lines: string[] = [];
   const logFor = (requestId: string) => createLogger({ request_id: requestId, fn: "test", endpoint: "mcp" }, (line) => lines.push(line));
   // 中継の関数の側。スタックが許す表と操作の外は拒む
-  const relayDeps = () => ({ db: grantedDb(w.db, CONNECTOR_FN_GRANTS), flags: featureFlagsOf(w.db, w.clock, w.log), cipher, webOrigin: "https://app.example.com", clock: w.clock, logFor, fetch, wait: nextTurn });
+  const hidden = new Set<string>(); // 公開に変えたリポジトリ
+  const privateRepositories = () => async (row: { readonly github_repo: string }) => !row.github_repo.startsWith("acme-open/") && !hidden.has(row.github_repo);
+  const relayDeps = () => ({ privateRepositories, db: grantedDb(w.db, CONNECTOR_FN_GRANTS), flags: featureFlagsOf(w.db, w.clock, w.log), cipher, webOrigin: "https://app.example.com", clock: w.clock, logFor, fetch, wait: nextTurn });
   const lambda = {
     send: async ({ input }: InvokeWithResponseStreamCommand) => {
       const answer = await disconnectConnection(relayDeps(), JSON.parse(new TextDecoder().decode(input.Payload as Uint8Array)), "req-2");
@@ -56,7 +58,7 @@ function setup({ on = FLAGS }: { on?: readonly string[] } = {}) {
     logSink: (line) => lines.push(line),
     // アカウントグループの操作は、シークレットのモジュールが持つ
     encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }),
-    connectors: { fetch, seal: cipher.seal, disconnect: createDisconnector("acme-test-connector-fn", lambda as never), privateRepositories: () => async (row) => !row.github_repo.startsWith("acme-open/") },
+    connectors: { fetch, seal: cipher.seal, disconnect: createDisconnector("acme-test-connector-fn", lambda as never), privateRepositories },
   });
   for (const name of on) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name, on: true, updated_at: AT }));
   const project = (project_id: typeof PRJ, repo: string, n: number) => {
@@ -136,7 +138,7 @@ function setup({ on = FLAGS }: { on?: readonly string[] } = {}) {
   const use = async (client: Client, tool = "notion-search") => textsOf(await client.callTool({ name: "connectors_call", arguments: { connector: "notion", tool, arguments: {} } }));
   // 相手の MCP サーバーへ届いた要求の token
   const sent = () => upstream.requests.filter(({ url }) => url === MCP_URL).map(({ authorization }) => authorization);
-  return { ...w, upstream, lines, cipher, start, approve, finish, connect, connected, rows, held, row, list, update, remove, addGroup, dropGroup, session, use, sent, beforeWriting };
+  return { ...w, upstream, lines, cipher, start, approve, finish, connect, connected, rows, held, row, list, update, remove, addGroup, dropGroup, session, use, sent, beforeWriting, addProject: project, publish: (repo: string) => hidden.add(repo) };
 }
 
 describe("つなぐ", () => {
@@ -176,6 +178,56 @@ describe("つなぐ", () => {
     expect(await w.list()).toMatchObject([{ access: "read", enabled: true, project_ids: [PRJ, PRJ_B], future_projects: true, owner_only: false, account_group: "default" }]);
     expect(await w.use(await w.session({ project_id: OPEN_PRJ }))).toContain("turned off");
     expect(w.sent()).toEqual([]);
+  });
+
+  // 作り物の世界で、つないだ後に起きること。どれも、公開のリポジトリを含むプロジェクトを 1 つ見えるようにする
+  const LATER = id("prj", 0x23);
+  it.each<[string, { project_id: typeof PRJ; team_id: typeof TEAM }, (w: ReturnType<typeof setup>) => unknown]>([
+    ["作った", { project_id: LATER, team_id: TEAM }, (w) => w.addProject(LATER, "acme-open/later", 0x23)],
+    [
+      "チームに入って見えるようになった",
+      { project_id: LATER, team_id: OTHER_TEAM },
+      (w) => {
+        w.addProject(LATER, "acme-open/later", 0x23);
+        w.project(LATER, OTHER_TEAM);
+        w.seat(OTHER_TEAM, OWNER, "member");
+      },
+    ],
+    ["公開に変わった", { project_id: PRJ_B, team_id: TEAM }, (w) => w.publish("acme/other")],
+  ])("つないだ後に%s、公開のリポジトリを含むプロジェクトでは、本人が選ぶまで使えない", async (_name, { project_id, team_id }, happen) => {
+    const w = setup();
+    const connection = await w.connected();
+    await happen(w);
+    const used = async () => (await w.list())[0]!["project_ids"];
+    const client = await w.session({ project_id, team_id });
+    expect(await w.use(client)).toContain("turned off");
+    expect(w.sent()).toEqual([]);
+    expect(await used()).not.toContain(project_id);
+
+    expect(await w.update(connection, { add_project_ids: [project_id] })).toEqual(CONNECTED);
+    expect(await w.use(client)).toContain("page body");
+    expect(await used()).toContain(project_id);
+
+    // 外せば、もう一度選ぶまで使えない
+    expect(await w.update(connection, { remove_project_ids: [project_id] })).toEqual(CONNECTED);
+    expect(await w.use(client)).toContain("turned off");
+  });
+
+  it("つないだ後に作った、公開のリポジトリを含まないプロジェクトでは、選ばなくても使える", async () => {
+    const w = setup();
+    await w.connected();
+    w.addProject(LATER, "acme/later", 0x23);
+    expect(await w.use(await w.session({ project_id: LATER }))).toContain("page body");
+    expect((await w.list())[0]!["project_ids"]).toContain(LATER);
+  });
+
+  it("選んだプロジェクトは、つなぎ直しても、ほかの項目を変えても、選んだままである", async () => {
+    const w = setup();
+    const connection = await w.connected();
+    await w.update(connection, { add_project_ids: [OPEN_PRJ] });
+    await w.update(connection, { enabled: true });
+    await w.connected({ connection_id: connection });
+    expect(await w.use(await w.session({ project_id: OPEN_PRJ }))).toContain("page body");
   });
 
   it("相手が登録に答えなければ 503、途中の行も残らない", async () => {
