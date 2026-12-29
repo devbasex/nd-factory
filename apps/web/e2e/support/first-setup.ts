@@ -30,7 +30,7 @@ const called = (world: LocalWorld, name: string) => world.calls.some((c) => c.na
  * まだ何も無い 1 人目のオーナーの世界。チームの作成・GitHub App の導入と接続・PC の登録・NDF の認証・プロジェクトの作成・セッションの開始を、
  * 呼ばれた操作に合わせて進める。options.sessionFails は、セッションの開始を何回目まで断るか。authReady は、NDF の認証がそろった所から始めるか
  */
-export async function firstSetupWorld(page: Page, options: { sessionFails?: number; authReady?: boolean } = {}): Promise<FirstSetupWorld> {
+export async function firstSetupState(options: { sessionFails?: number; authReady?: boolean } = {}): Promise<FirstSetupWorld> {
   const world = newWorld({ session: null });
   const machineId = String(world.machine["machine_id"]);
   const opening = await createOpeningKey();
@@ -94,8 +94,12 @@ export async function firstSetupWorld(page: Page, options: { sessionFails?: numb
   };
   for (const [name, get] of Object.entries(getters)) Object.defineProperty(replies, name, { enumerable: true, get });
   world.replies = Object.assign(replies, { "local_sessions.list": listOf([]), "allowed_domains.list": listOf([]) });
+  return Object.assign(world, { machineSide: (next: MachineSide) => void (side = next), approveGithub: () => void (auth.github = "ready") });
+}
 
-  // GitHub の代わり。App を入れる URL を開いたら、入れ終えたときと同じ戻り先へ返す
+/** firstSetupState の世界に、GitHub のページの代わりを足したもの */
+export async function firstSetupWorld(page: Page): Promise<FirstSetupWorld> {
+  // App を入れる URL を開いたら、入れ終えたときと同じ戻り先へ返す
   await page.route("https://github.com/apps/**", (route) => {
     const state = new URL(route.request().url()).searchParams.get("state");
     const origin = new URL(page.url()).origin;
@@ -103,5 +107,5 @@ export async function firstSetupWorld(page: Page, options: { sessionFails?: numb
   });
   // 許可のページは新しいタブで開く。中身は要らないので空のページを返す
   await page.context().route(/^https:\/\/(github\.com\/login|claude\.ai)\//, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>作り物の許可のページ</title>" }));
-  return Object.assign(world, { machineSide: (next: MachineSide) => void (side = next), approveGithub: () => void (auth.github = "ready") });
+  return firstSetupState();
 }

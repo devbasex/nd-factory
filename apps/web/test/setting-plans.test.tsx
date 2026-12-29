@@ -128,6 +128,16 @@ it("オーナーのチームが 2 つ以上あれば、プロジェクトを割�
   expect(again.applied().map((item) => item["change"])).toEqual([{ ...project, name: "acme-store", team_id: LAB }]);
 });
 
+it("案に書いてあるチームは使わず、オーナーのチームが 1 人だけのチームのほかに 1 つなら、それを選んで出す", async () => {
+  const SOLO = id("team", "a003");
+  const project = { kind: "project_create", name: "acme-shop", primary_repository: "acme/acme-shop" };
+  const teams = [{ team_id: LAB, name: "acme-lab", my_role: "owner" }, { team_id: SOLO, name: "acme-home", my_role: "owner", solo: true }, { team_id: TEAM, name: "acme", my_role: "member" }];
+  const { host, applied } = await open([entry({ ...project, team_id: SOLO })], { allowed: ["acme/acme-shop"], frame: { ...FRAME, teams } as FrameState });
+  expect(host.querySelector("select")!.value).toBe(LAB);
+  await confirm(host, 1);
+  expect(applied().map((item) => item["change"])).toEqual([{ ...project, team_id: LAB }]);
+});
+
 it("権限の無い変更は、理由を出してそこで止まり、残りを送らない", async () => {
   const { host, applied } = await open([inviting(), archiving(), inviting()], { refused: { index: 1, reason: "role_insufficient" } });
   await confirm(host, 3);

@@ -11,7 +11,7 @@ import { PluginAdd } from "../src/screens/me-plugin-add.tsx";
 import { click, NOW, render, typeInto, unmountAll, until } from "./support/render.tsx";
 import { installLocks } from "./support/signout-env.ts";
 
-// プラグインを追加するページの、断られた理由の文と、入力の読み取り（docs/nd-factory/plugins.md の「検索して追加するページ」）。通しは e2e/plugins.spec.ts が見る
+// プラグインを追加するページの、断られた理由の文と、入力の読み取り（docs/nd-factory/plugins.md の「検索して追加するページ」）。通しは settings-app.test.tsx が見る
 
 type Answer = { ok: true; item: unknown } | { ok: false; status: number; reason: string };
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
