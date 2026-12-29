@@ -103,10 +103,15 @@ function repoNamed(name: string, repositories: readonly string[]): string | null
 
 type RefPlace = { readonly repo: string | null; readonly redmine: Redmine | null; readonly repositories: readonly string[] };
 
+type RefGroups = Readonly<Record<string, string | undefined>>;
+
+/** 当てた 1 つの番号。番号を持つ名前は、当てた形ごとに 1 つだけ入る */
+const numberIn = ({ urlNumber, refNumber, bare, ticket, ticketUrl, nameNumber }: RefGroups): number => Number(urlNumber ?? refNumber ?? bare ?? ticket ?? ticketUrl ?? nameNumber);
+
 /** 当てた 1 つが指す参照。行き先が決まらなければ null（文字のまま残す） */
-function refOf(text: string, groups: Readonly<Record<string, string | undefined>>, { repo, redmine, repositories }: RefPlace): Exclude<RefPart, string> | null {
-  const { urlRepo, urlNumber, refRepo, refNumber, bare, ticket, ticketUrl, name, nameNumber } = groups;
-  const number = Number(urlNumber ?? refNumber ?? bare ?? ticket ?? ticketUrl ?? nameNumber);
+function refOf(text: string, groups: RefGroups, { repo, redmine, repositories }: RefPlace): Exclude<RefPart, string> | null {
+  const { urlRepo, refRepo, ticket, ticketUrl, name } = groups;
+  const number = numberIn(groups);
   if (number < 1) return null;
   if (redmine !== null && ticket !== undefined) return { text: issueRefText(number, redmine), redmine, number };
   if (redmine !== null && ticketUrl !== undefined) return { text, redmine, number };
@@ -115,16 +120,12 @@ function refOf(text: string, groups: Readonly<Record<string, string | undefined>
   return target === null || !isGithubRepo(target) ? null : { text, repo: target, number };
 }
 
-/**
- * 文を、ただの文字と参照の並びに分ける。`#番号` は repo（その文のリポジトリ）を指し、repo が null なら文字のまま。
- * `name#番号` は repositories（プロジェクトに登録したリポジトリ）に同じ名前が 1 つだけあるときだけ参照にする。
- * 管理先が Redmine なら、`#番号` は PR かチケットかが決まらないので文字のまま残し、チケットの参照は `#R番号` にそろえる（URL は書かれたまま）
- */
-export function refParts(text: string, repo: string | null, redmine: Redmine | null = null, repositories: readonly string[] = []): RefPart[] {
-  const parts: RefPart[] = [];
+/** 文を、ただの文字と、pattern に当たった所から partOf が作る片の並びに分ける。partOf が null を返した所は、文字のまま残す */
+export function splitMatches<P>(text: string, pattern: RegExp, partOf: (match: RegExpExecArray) => P | null): (string | P)[] {
+  const parts: (string | P)[] = [];
   let last = 0;
-  for (const match of text.matchAll(redmine === null ? PATTERN : redminePattern(redmine))) {
-    const part = refOf(match[0], match.groups ?? {}, { repo, redmine, repositories });
+  for (const match of text.matchAll(pattern)) {
+    const part = partOf(match);
     if (part === null) continue;
     if (match.index > last) parts.push(text.slice(last, match.index));
     parts.push(part);
@@ -132,6 +133,15 @@ export function refParts(text: string, repo: string | null, redmine: Redmine | n
   }
   if (last < text.length) parts.push(text.slice(last));
   return parts;
+}
+
+/**
+ * 文を、ただの文字と参照の並びに分ける。`#番号` は repo（その文のリポジトリ）を指し、repo が null なら文字のまま。
+ * `name#番号` は repositories（プロジェクトに登録したリポジトリ）に同じ名前が 1 つだけあるときだけ参照にする。
+ * 管理先が Redmine なら、`#番号` は PR かチケットかが決まらないので文字のまま残し、チケットの参照は `#R番号` にそろえる（URL は書かれたまま）
+ */
+export function refParts(text: string, repo: string | null, redmine: Redmine | null = null, repositories: readonly string[] = []): RefPart[] {
+  return splitMatches(text, redmine === null ? PATTERN : redminePattern(redmine), (match) => refOf(match[0], match.groups ?? {}, { repo, redmine, repositories }));
 }
 
 /** 文の片の参照の行き先。決められなければ null */
