@@ -1,7 +1,7 @@
 import { listOf, type LocalWorld, newWorld, sessionRow } from "./local-server.ts";
 import { CREATED_AT, USER_ID } from "./network.ts";
 
-// シークレットの登録・変更・削除を受ける作り物のサーバーの応答（secrets.spec.ts・secrets-detail.spec.ts・budget.spec.ts が使う）。
+// シークレットの登録・変更・削除を受ける作り物のサーバーの応答（secrets.spec.ts・secrets-detail.spec.ts と、単体テストの apps/web/test/action-tasks.test.tsx が使う）。
 // 呼ばれた操作の記録から今の行を作るので、登録した行が一覧に出て、変更と削除が効く。値は行に入れない
 
 type Row = Record<string, unknown>;
