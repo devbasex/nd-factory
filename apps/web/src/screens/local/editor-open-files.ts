@@ -159,13 +159,6 @@ export function closeOpenFile(id: EditorPanelId): void {
 /** 聞くのをやめる。タブと書きかけは残る */
 export const stopAsking = (): void => setList({ asking: null });
 
-/** そのセッションで最後に見たファイルを前に出す。開いているファイルが無ければ偽 */
-export function raiseLastSeen(containerId: string): boolean {
-  const row = lastSeenFile(list.rows, containerId);
-  if (row !== undefined) raise(row.id);
-  return row !== undefined;
-}
-
 /** 次のプレビューのために、今のプレビューのタブを外し、その id を渡す。同じ id で開くと、タブは同じ場所で入れ替わる */
 function takePreview(): EditorPanelId | null {
   for (const store of stores) {

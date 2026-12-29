@@ -4,7 +4,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { API, docs, HIDDEN, NAMES, talkTo, TEAM, WEB, worldOf } from "../e2e/support/document-list-world.ts";
 import { snapshotKinds } from "../e2e/support/device-db.ts";
 import { listOf, type LocalWorld, pushLines } from "../e2e/support/local-server.ts";
-import { all, button, dialog, field, link, named, on, one, textOf } from "./support/app-dom.ts";
+import { all, button, field, link, named, on, one, textOf } from "./support/app-dom.ts";
+import { at, back, closeTab, command, doublePress, icon, KEPT, keys, kindTab, openSettings, press, talks, url, widen } from "./support/panels-dom.ts";
 import { until } from "./support/render.tsx";
 import { closeApp, openWorld, settle } from "./support/whole-app.tsx";
 
@@ -13,10 +14,7 @@ import { closeApp, openWorld, settle } from "./support/whole-app.tsx";
 
 const DESIGN = docs(WEB, "repo=acme%2Fweb&path=docs%2Fdesign.md");
 const PLAN = docs(WEB, "repo=acme%2Fweb&path=docs%2Fplan.md");
-const KEPT = "nd-panel-layout";
 
-const url = () => window.location.pathname + window.location.search;
-const at = (path: string) => settle(() => expect(url()).toBe(path));
 const list = () => one('nav[aria-label="文書の一覧"], [role="navigation"][aria-label="文書の一覧"]');
 const listShown = () => all('nav[aria-label="文書の一覧"], [role="navigation"][aria-label="文書の一覧"]').length > 0;
 const rowsOf = (section: string) => all(`[data-section="${section}"] li a`, list());
@@ -28,37 +26,14 @@ const repository = () => field("リポジトリ", list()) as HTMLSelectElement;
 const chosen = (select: HTMLSelectElement) => textOf(select.selectedOptions[0]);
 const optionsOf = (select: HTMLSelectElement) => [...select.options].map(textOf);
 const chooseProject = (name: string) => on(project).selectOption([...project().options].find((o) => textOf(o) === name)!.value);
-const icon = (name: string) => () => named("button", name, one(".nd-activity-bar"));
 const tabs = () => all('.nd-panels [data-layout-tab="document"]');
 const tab = (name: string) => () => named('.nd-panels [data-layout-tab="document"]', name);
 const tabsAre = (...names: string[]) => settle(() => expect(tabs().map(textOf)).toEqual(names));
 const previews = () => all('.nd-panels [data-layout-tab="document"][data-preview="true"]').map(textOf);
-const kindTab = (kind: string) => () => one(`.nd-panels [data-layout-tab="${kind}"]`);
 const reads = (text: string) => settle(() => expect(all(".nd-docs-body").map(textOf).join()).toContain(text));
-const talks = (text: string) => settle(() => expect(textOf(one("main .nd-chat-flow"))).toContain(text));
 const focused = () => textOf(document.activeElement);
 const listReads = (world: LocalWorld) => world.calls.filter((c) => c.name === "documents.list").map(({ item }) => `${NAMES[String(item["project_id"])]} ${String(item["repository"])}`).sort();
 
-/** 押し始めから順に送る。Dockview のタブは、押し始めで選ぶ */
-async function press(find: () => HTMLElement, types = ["pointerdown", "mousedown", "click"]): Promise<void> {
-  await settle(() => void find());
-  await act(async () => {
-    for (const type of types) find().dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
-  });
-}
-const doublePress = (find: () => HTMLElement) => press(find, ["pointerdown", "mousedown", "click", "dblclick"]);
-const closeTab = (find: () => HTMLElement) => press(() => one(".dv-default-tab-action", find().closest(".dv-tab")!));
-const back = () => act(async () => window.history.back());
-async function keys(key: string, target: EventTarget = window): Promise<void> {
-  await act(async () => void target.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: key.length === 1, bubbles: true, cancelable: true })));
-}
-/** 検索・コマンドの箱に入れ、始めの候補を選ぶ */
-async function command(text: string): Promise<void> {
-  const box = () => one('[role="combobox"]', dialog());
-  await on(box).fill(text);
-  await settle(() => expect(textOf(one('[role="option"]', dialog()))).toContain(text));
-  await keys("Enter", box());
-}
 async function chooseTalk(n: number): Promise<void> {
   await press(icon("セッション"));
   await press(() => one(`.nd-sessions a[href^="${talkTo(n)}"]`));
@@ -75,16 +50,6 @@ async function chooseVersion(kind: string, value = ""): Promise<void> {
   await on(go).click();
 }
 
-/** パネルの配置で描く幅（1024 px 以上）にする。jsdom のままでは、狭い幅の形になる */
-function widen(): void {
-  vi.stubGlobal("matchMedia", (media: string) => ({ matches: /min-width: (640|1024)px/.test(media), media, addEventListener: () => {}, removeEventListener: () => {} }));
-  vi.stubGlobal("ResizeObserver", class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  });
-}
-
 vi.setConfig({ testTimeout: 30_000 });
 // 開いたときだけ読むモジュールの変換の時間を、始めのテストの待ちに入れない
 beforeAll(async () => {
@@ -96,14 +61,16 @@ beforeAll(async () => {
   await until(() => void one(".nd-docs-body"), 50_000);
   await closeApp();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 }, 60_000);
 afterEach(async () => {
   await closeApp();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("サイドバーの文書の一覧", () => {
-  beforeEach(widen);
+  beforeEach(() => widen());
 
   it("会話を替えるとプロジェクトが替わり、同じプロジェクトの会話では読み直さない。選んだプロジェクトは、会話を替えても読み直しても留まる", async () => {
     const world = worldOf();
@@ -315,7 +282,7 @@ describe("サイドバーの文書の一覧", () => {
 });
 
 describe("文書のタブ", () => {
-  beforeEach(widen);
+  beforeEach(() => widen());
 
   it("URL を直に開くと、その文書のタブだけを開く。読み直しても残り、題は覚えない", async () => {
     for (let i = 0; i < 2; i += 1) {
@@ -387,12 +354,6 @@ describe("文書のタブ", () => {
   it("設定を開いても文書のタブが残り、設定を閉じると前に見ていた文書へ戻る。文書を全部閉じていれば開き直さない", async () => {
     await openWorld(DESIGN, worldOf());
     await reads("docs/design.md の本文");
-    const openSettings = async () => {
-      await press(() => one(".nd-activity-bar .nd-account > button"), ["click"]);
-      await press(() => link(/^設定/, one(".nd-account")), ["click"]);
-      await at("/me");
-      await settle(() => void one('.nd-panels [data-panel-host="settings"] .nd-settings'));
-    };
     await openSettings();
     await tabsAre("設計");
     expect(all('.nd-panels [data-layout-tab="page"]')).toEqual([]);

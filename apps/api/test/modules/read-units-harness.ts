@@ -2,11 +2,15 @@ import type { ApprovalMaterial } from "@nd-factory/contracts/rows/decisions";
 import { openApprovalCodec } from "@nd-factory/contracts/rows/decisions";
 import { localInputCodec, localSessionCodec, type LocalSessionRow, type MachineRow, sessionContainerCodec, sessionQueueCodec, statusCodec } from "@nd-factory/contracts/rows/local";
 import { writeRow } from "@nd-factory/contracts/row-codec";
+import { projectCodec } from "@nd-factory/contracts/rows/projects";
+import { seatCodec } from "@nd-factory/contracts/rows/teams";
+import type { AuthSetup } from "@nd-factory/core/auth";
 import type { StoredRow, TableName } from "@nd-factory/core/db";
 import { createHash } from "node:crypto";
 import { approvalItems } from "../../src/modules/decisions/items.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
-import { INC, MCH, MCH2, OWNER, PRJ, T0, TEAM, uuid, world } from "./world.ts";
+import { createAuthReaders } from "../../src/modules/users/readers.ts";
+import { id, INC, MCH, MCH2, OWNER, PRJ, T0, TEAM, uuid, world } from "./world.ts";
 
 // 1 回の要求の読み取り単位を、偽の表の行の大きさから DynamoDB の数え方で数える（列を絞っても減らない。強整合は 4 KB ごとに 1、結果整合はその半分）。
 // 大きさは JSON の長さで見積もる。バイト列は、そのままの長さで数える
@@ -70,8 +74,8 @@ export function meterOf(db: Db): Meter {
   return meter;
 }
 
-// ---- 実際に近い量のデータ（#2940） ----
-// 行の数と大きさは、直す前のコードで数えた値が、検証環境で操作ごとに測った 1 回あたりの値の前後 2 割に入るように置いた。検証環境の行を写したものではない
+// ---- 実際に近い量のデータ（#2940・#3324） ----
+// 行の数と大きさは、直す前のコードで数えた値が、検証環境で操作ごとに測った 1 回あたりの値（2026-12-28）の前後 2 割に入るように置いた。検証環境の行を写したものではない
 
 type Table = Pick<World["table"], "seed">;
 
@@ -82,17 +86,39 @@ const keyOf = (n: number): string => createHash("sha256").update(String(n)).dige
 // 圧縮しても縮まない文（承認資料は gzip で縮めて置くので、縮む文では大きさが合わない）
 const noise = (bytes: number): string => Array.from({ length: Math.ceil(bytes / 48) }, (_, n) => createHash("sha384").update(`noise-${n}`).digest("base64").replaceAll(/[^a-zA-Z]/g, " ")).join("");
 
+// 持ち主の席のあるチームと、そこに割り当てたプロジェクトの数。ほとんど何も読まない操作（feature_flags.get など）も 1 回 約 17 単位を読んでいたことから置いた
+const TEAMS = 3;
+const PROJECTS = 7;
+export const PROJECT_IDS = [PRJ, ...Array.from({ length: PROJECTS - 1 }, (_, n) => id("prj", 0x100 + n))];
+
+function seedScope(w: World): void {
+  const at = isoOf(T0);
+  const teams = [TEAM, ...Array.from({ length: TEAMS - 1 }, (_, n) => id("team", 0x100 + n))];
+  for (const team_id of teams.slice(1)) w.table.seed("teams", writeRow(seatCodec, { schema_version: 1, version: 1, incarnation: INC, team_id, user_id: OWNER, role: "owner", added_at: at }));
+  for (const [n, project_id] of PROJECT_IDS.slice(1).entries()) w.table.seed("projects", writeRow(projectCodec, { schema_version: 1, version: 1, incarnation: INC, project_id, name: `acme-${n}`, current_team_id: teams[n % TEAMS], running_sprints: 0, gh_token_generation: 0, created_at: at }));
+}
+
+/** 人のログインの認証。token の照らしだけを偽にし、対応の行と取り消しの行は表から読む */
+export const loginOf = ({ db, deps: { clock } }: World): AuthSetup => {
+  const noCognito = { getUser: async () => null } as unknown as Parameters<typeof createAuthReaders>[1];
+  return {
+    cognito: async () => ({ ok: true, value: { sub: `sub-${OWNER}`, username: "acme", authTime: T0 / 1000, originJti: "session-1" } }),
+    clock,
+    readers: createAuthReaders(db, noCognito, { google: "Google", github: "GitHub" }),
+  } as unknown as AuthSetup;
+};
+
 export const RUNNING = 10;
 const STOPPED = 20;
 // 1 つのセッションの中の会話（オーガナイザーと Issue の実行）と、その下のサブエージェントの会話
 const TALKS = 2;
 const SUBAGENTS = 3;
-// 行を消したセッションの数。会話の行は 30 日残る
+// 行を消したセッションの数。会話の行は 30 日残る。これより多く置く分は、テストを軽く保つためにサブエージェントの会話を持たせない（一覧は索引の候補だけを読み、量の 1 割に満たない）
 const DELETED = 22;
 
 type Where = { readonly machine_id: MachineRow["machine_id"]; readonly now: number; readonly incarnation: string };
 
-function seedTalks(table: Table, { machine_id, now, incarnation }: Where, container: number, talks: number): void {
+function seedTalks(table: Table, { machine_id, now, incarnation }: Where, container: number, talks: number, subagents = SUBAGENTS): void {
   for (let talk = 0; talk < talks; talk += 1) {
     const at = isoOf(now - DAY + container * 1_000);
     const base = { schema_version: 1 as const, version: 1, incarnation, machine_id, container_id: sesOf(container), session_id: `talk-${talk}`, expire_at: Math.floor((now + 29 * DAY) / 1000) };
@@ -100,7 +126,7 @@ function seedTalks(table: Table, { machine_id, now, incarnation }: Where, contai
     const row: LocalSessionRow = { ...base, name: "acme", role: talk === 0 ? "organizer" : "conductor", started_at: at, files, next_seq: now, last_chunk_at: at, open_questions: [], state: { kind: "waiting", at }, ndf_version: "12.20.4" };
     table.seed("local", writeRow(localSessionCodec, row));
     table.seed("local", writeRow(statusCodec, { ...base, status: { schema: 1 }, received_at: at }));
-    for (let n = 0; n < SUBAGENTS; n += 1) table.seed("local", writeRow(localSessionCodec, { ...row, agent_id: `agent-${n}` }));
+    for (let n = 0; n < subagents; n += 1) table.seed("local", writeRow(localSessionCodec, { ...row, agent_id: `agent-${n}` }));
   }
 }
 
@@ -119,11 +145,12 @@ export const busyMachine = (now: number): Pick<MachineRow, "recent_jtis" | "stat
 
 export function seedSessions(table: Table, where: Where, deleted = DELETED): void {
   for (let n = 0; n < RUNNING + STOPPED; n += 1) seedContainer(table, where, n, n < RUNNING ? "running" : "stopped");
-  for (let n = 0; n < RUNNING + STOPPED + deleted; n += 1) seedTalks(table, where, n, TALKS);
+  for (let n = 0; n < RUNNING + STOPPED + deleted; n += 1) seedTalks(table, where, n, TALKS, n < RUNNING + STOPPED + DELETED ? SUBAGENTS : 0);
 }
 
 export function realWorld(options: { deleted?: number; stoppedTalks?: number } & Parameters<typeof world>[0] = {}): World {
   const w = world(options);
+  seedScope(w);
   w.machine(MCH, OWNER, busyMachine(T0));
   w.machine(MCH2, OWNER, busyMachine(T0));
   const where = { machine_id: MCH, now: T0, incarnation: INC };
@@ -132,12 +159,13 @@ export function realWorld(options: { deleted?: number; stoppedTalks?: number } &
   return w;
 }
 
-export function seedQueues(w: World): object[] {
+/** failed は、失敗した項目を持つセッションの数。失敗があると、その捌きのために会話と入力の行も読む */
+export function seedQueues(w: World, failed = 0): object[] {
   const at = isoOf(T0);
   const steps = Array.from({ length: 12 }, (_, n) => ({ id: `step-${n}`, label: "実装する工程", state: "done", seconds: 60, retries: 0, output: null }));
   return Array.from({ length: 8 }, (_, n) => {
     const place = { machine_id: MCH, session_id: sesOf(n) };
-    const items = Array.from({ length: 12 }, (_, k) => ({ kind: "issue", repo: "web", name: `#${k + 1}`, result: "waiting", reason: "ほかの Issue の完了を待っている", title: "作業の題".repeat(8), position: k + 1, waits: [] }));
+    const items = Array.from({ length: 12 }, (_, k) => ({ kind: "issue", repo: "web", name: `#${k + 1}`, result: n < failed && k === 0 ? "stuck" : "waiting", reason: "ほかの Issue の完了を待っている", title: "作業の題".repeat(8), position: k + 1, waits: [] }));
     const runs = Array.from({ length: 6 }, (_, k) => ({ repo: "web", issue: 100 + k, title: "作業の題".repeat(8), result: "merged", step: null, reason: null, pr: 200 + k, usd: 1, started_at: at, updated_at: at, steps }));
     w.table.seed("local", writeRow(sessionQueueCodec, { schema_version: 1, version: 1, incarnation: INC, ...place, queue: { status_version: "1", state: "running", concurrency: 5, running: 1, items, runs } as never, received_at: at, expire_at: Math.floor((T0 + DAY) / 1000) }));
     return place;
@@ -155,9 +183,11 @@ export function seedInputs(w: World, count: number): void {
 const HEAD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 export const pullRequest = (async () => ({ head_sha: HEAD, ci: "success", state: "open", merged: false })) as unknown as GithubApp["pullRequest"];
 
+const APPROVALS = 12;
+
 export async function seedApprovals(w: World): Promise<void> {
   const material: ApprovalMaterial = { summary: "承認する", design_review: null, diff: noise(60_000), merge: { pulls: [], head: HEAD, into: "main", deploys_checked: [], risks: [], reask: null }, unknown_fields: [], truncated: [] };
-  for (let n = 0; n < 8; n += 1) {
+  for (let n = 0; n < APPROVALS; n += 1) {
     const approval_id = `apr_${uuid(n)}` as const;
     const digest = keyOf(n);
     const origin = { owner_id: OWNER, machine_id: MCH, container_id: sesOf(n), repository: "acme/Web" };

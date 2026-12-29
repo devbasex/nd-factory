@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { approvalAnswer, approvalRequest } from "../operations/machine-endpoint.ts";
-import { browserApproval, terminalWaitingKind } from "../rows/local.ts";
+import { messageState } from "../operations/machine/collector.ts";
+import { browserApproval, containerId, localRole, terminalWaitingKind, wrapperId } from "../rows/local.ts";
 import { commandArgs, commandCwd, commandName } from "./command.ts";
 
 // 通り道の形のうち、セッションの範囲。承認と問い合わせの読み取り・答えの受け渡し・端末の見分けと、そのためにセッションのコンテナで打つ操作（#1765・#1766）
@@ -48,6 +49,16 @@ export type AnswerHeld = z.infer<typeof answerHeld>;
 // 共有の場所の、コンテナの中のコマンドが依頼を書く置き場。オーガナイザーの返しの置き場は、結果を書き戻す仕事が別なので入れない
 const relayDir = z.enum(["setting-plans", "secret-transfers", "session-messages", "feature-usage", "browser-connections", "storage"]);
 
+// 中継（`ndf relay`）の子の会話。continues は、続きを受けた前の会話の ID（古い順）
+const relayedConversation = z.strictObject({ container_id: containerId, session_id: wrapperId, started_at: z.string(), continues: z.array(wrapperId) });
+// 会話の切り替えの続きの見分けが、次の回まで覚えておく並び。本体が持ち、頼むたびに渡して、見分けた後のものを受け取る。
+// known の present は今もセッションファイルがあるか、closed_at は文を受けられなくなった時刻（受けられれば null）。occupied は、人が話す会話のあるコンテナ
+const relayedMemory = z.strictObject({
+  known: z.array(relayedConversation.extend({ present: z.boolean(), closed_at: nowMs.nullable() })),
+  occupied: z.array(containerId),
+});
+export type RelayedMemory = z.infer<typeof relayedMemory>;
+
 export const JOBS = {
   // 動いているセッションの、待っている承認と問い合わせ
   read_approvals: { params: z.strictObject({ session_ids: z.array(sessionId), now: nowMs }), result: z.array(placeApprovals) },
@@ -80,4 +91,14 @@ export const JOBS = {
   interrupt_response: { params: z.strictObject({ ...conversation, starting: z.boolean() }), result: z.enum(["delivered", "failed"]).nullable() },
   // コマンドが待っている、ブラウザーでの承認
   browser_approval: { params: z.strictObject({ session_id: sessionId, now: nowMs }), result: browserApproval.nullable() },
+  // 読めた会話と文の受け渡しの状態から、中継が切り替えた会話の続きを見分け、覚えている並びを新しくする。中継の子でない会話には continues が無い
+  follow_switches: {
+    params: z.strictObject({
+      now: nowMs,
+      memory: relayedMemory,
+      notices: z.array(relayedConversation.partial({ continues: true }).extend({ role: localRole })),
+      states: z.array(messageState.pick({ session_id: true, phase: true }).extend({ container_id: containerId })),
+    }),
+    result: relayedMemory,
+  },
 } as const;

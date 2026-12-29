@@ -36,7 +36,7 @@ const ACTIVE = [talk("dev-1", "live-1", "running"), talk("dev-2", "live-2", "run
 const ENDED = Array.from({ length: 120 }, (_, n) => talk(`old-${n}`, `old-${n}`, "stopped"));
 
 // local_sessions.list の state を API と同じく見て、呼ばれた入力を残す
-function fakeClient(replies: Readonly<Record<string, Row[]>> = {}) {
+function fakeClient(replies: Readonly<Record<string, Row[]>> = {}, sessionsOf: (state: "active" | "ended") => Row[] = (state) => (state === "active" ? ACTIVE : ENDED)) {
   const sessionReads: Row[] = [];
   const client = {
     call: async (name: string, items: Row[]) => {
@@ -46,8 +46,8 @@ function fakeClient(replies: Readonly<Record<string, Row[]>> = {}) {
       if (name !== "local_sessions.list") return reply(list([]));
       const item = items[0] ?? {};
       sessionReads.push(item);
-      if (item["state"] === "active") return reply(list(ACTIVE));
-      if (item["state"] === "ended") return reply(list(ENDED));
+      if (item["state"] === "active") return reply(list(sessionsOf("active")));
+      if (item["state"] === "ended") return reply(list(sessionsOf("ended")));
       return reply(list([...ACTIVE, ...ENDED]));
     },
   } as unknown as RouteClient<"R2">;
@@ -76,7 +76,7 @@ async function settle(): Promise<void> {
 const ids = () => (feed?.rows ?? []).map((row) => row.row.session_id);
 
 beforeEach(() => {
-  // 本物の時間を待たずに、5 秒ごとと 60 秒ごとの読み直しを進める
+  // 本物の時間を待たずに、5 秒ごとと長い間隔の読み直しを進める
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   feed = null;
 });
@@ -139,7 +139,7 @@ describe("枠のセッションの一覧の読み出し（#1267）", () => {
     expect(statesRead().length).toBe(before + 2);
   });
 
-  it("求められたときだけ過去のセッションを 1 回読んで一覧に足し、5 秒ごとには読み直さず、60 秒ごとに読み直す", async () => {
+  it("求められたときだけ過去のセッションを 1 回読んで一覧に足し、5 秒ごとには読み直さず、長い間隔で読み直す", async () => {
     const { client, statesRead } = fakeClient();
     const { rerender } = render(<Probe client={client} watch={false} />);
     await settle();
@@ -165,6 +165,42 @@ describe("枠のセッションの一覧の読み出し（#1267）", () => {
     await act(async () => {
       vi.advanceTimersByTime(PAST_POLL_MS * 2);
     });
+    await settle();
+    expect(endedReads()).toBe(2);
+  });
+
+  // 1 回で 30 日分の会話を読むので、1 分ごとに読むと読み取りの費用の多くを占める（#3324）
+  it("過去のセッションを読む間隔は 10 分で、その内にページへ戻っても読み直さない", async () => {
+    const { client, statesRead } = fakeClient();
+    render(<Probe client={client} watch />);
+    await settle();
+    const endedReads = () => statesRead().filter((state) => state === "ended").length;
+    expect(endedReads()).toBe(1);
+    await act(async () => void vi.advanceTimersByTime(9 * 60_000));
+    await settle();
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    await settle();
+    expect(endedReads()).toBe(1);
+    await act(async () => void vi.advanceTimersByTime(10 * 60_000));
+    await settle();
+    expect(endedReads()).toBe(2);
+  });
+
+  it("動いていたセッションが止まったら、間隔を待たずに過去のセッションを読み直し、一覧に残す", async () => {
+    const stopped = talk("dev-2", "live-2", "stopped");
+    let isStopped = false;
+    const { client, statesRead } = fakeClient({}, (state) => (state === "active" ? (isStopped ? ACTIVE.slice(0, 1) : ACTIVE) : isStopped ? [...ENDED, stopped] : ENDED));
+    render(<Probe client={client} watch />);
+    await settle();
+    const endedReads = () => statesRead().filter((state) => state === "ended").length;
+    expect(endedReads()).toBe(1);
+    isStopped = true;
+    await act(async () => void vi.advanceTimersByTime(5000));
+    await settle();
+    expect(endedReads()).toBe(2);
+    expect(ids()).toContain("live-2");
+    // 止まったままなら、もう読み直さない
+    await act(async () => void vi.advanceTimersByTime(5000 * 3));
     await settle();
     expect(endedReads()).toBe(2);
   });

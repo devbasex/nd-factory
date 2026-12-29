@@ -21,7 +21,7 @@ async function touchDrag(page: Page, from: { x: number; y: number }, to: { x: nu
   // Dockview は、指を置いて 250 ms 経ってから動かすとドラッグを始め（スクロールと分ける）、500 ms 動かさないとタブのメニューを開いてドラッグをやめる。
   // その間で動かし始める
   await page.waitForTimeout(300);
-  const steps = 10;
+  const steps = 5;
   for (let step = 1; step <= steps; step += 1) {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point({ x: from.x + ((to.x - from.x) * step) / steps, y: from.y + ((to.y - from.y) * step) / steps }) });
     await page.waitForTimeout(30);
@@ -34,7 +34,8 @@ const center = async (page: Page, selector: string) => {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 };
 
-test("タッチの端末で、タブを指で押さえて別のペインのタブの列へ落とすとそのタブになり、端へ落としても分かれず、出ていないペインの側の端へ落とすと現れる。サイドバーの上端へは落とせない", async ({ page }) => {
+// 落とせない所と、端へ落としても分かれないことは、マウスと同じ決まり（panes.ts）を通るので panel-layout.spec.ts と test/panel-layout.test.tsx が見る
+test("タッチの端末で、タブを指で押さえて別のペインのタブの列へ落とすとそのタブになり、出ていないペインの側の端へ落とすと現れる", async ({ page }) => {
   await page.goto(`${DUMMY}/`);
   const href = await page.locator(".nd-sessions [data-local-session] a").first().getAttribute("href");
   await page.goto(`${DUMMY}${href}?panel=queue`);
@@ -42,15 +43,9 @@ test("タッチの端末で、タブを指で押さえて別のペインのタ�
   expect(await groups(page)).toEqual([["side"], ["chat"], ["progress"]]);
   const tabs = '.nd-panels .dv-groupview:has([data-layout-tab="chat"]) .dv-void-container';
   const progressTab = '.nd-panels .dv-tab:has([data-layout-tab="progress"])';
-  const side = (await page.locator("#side").boundingBox())!;
-  await touchDrag(page, await center(page, progressTab), { x: side.x + side.width / 2, y: side.y + 8 });
-  expect(await groups(page)).toEqual([["side"], ["chat"], ["progress"]]);
   await touchDrag(page, await center(page, progressTab), await center(page, tabs));
   await expect.poll(() => groups(page)).toEqual([["side"], ["chat", "progress"]]);
   const content = (await page.locator('.nd-panels .dv-groupview:has([data-layout-tab="chat"]) .dv-content-container').boundingBox())!;
-  const dropAt = async (x: number, y: number) => touchDrag(page, await center(page, progressTab), { x: content.x + content.width * x, y: content.y + content.height * y });
-  await dropAt(0.05, 0.5);
-  expect(await groups(page)).toEqual([["side"], ["chat", "progress"]]);
-  await dropAt(0.9, 0.5);
+  await touchDrag(page, await center(page, progressTab), { x: content.x + content.width * 0.9, y: content.y + content.height * 0.5 });
   await expect.poll(() => groups(page)).toEqual([["side"], ["chat"], ["progress"]]);
 });

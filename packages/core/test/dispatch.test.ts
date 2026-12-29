@@ -10,7 +10,7 @@ import type { StoredRow } from "../src/db.ts";
 import { DISPATCH_REBUILD_LIMIT, DISPATCH_RESERVE_MS, DISPATCH_SUMMARY_MS, dispatch, readHttpCall, type DispatchDeps, type DispatchResult, type Handler, type HttpEvent, type OperationCall, type RequesterVerdict } from "../src/dispatch/dispatch.ts";
 import { IDEMPOTENCY_LEASE_MS, type ItemResult } from "../src/idempotency.ts";
 import { createLogger } from "../src/log.ts";
-import { addReadUnits, HEAVY_READ_UNITS } from "../src/read-meter.ts";
+import { addReadUnits, HEAVY_READ_UNITS, noteReading } from "../src/read-meter.ts";
 import { DISPATCH_OPERATIONS, NOTE_INCARNATION, NOTE_KEY, noteHandlers, realOperation } from "./fixtures/dispatch.ts";
 import { projectsGet } from "./fixtures/operations.ts";
 import { leakedSecrets, SECRET_SAMPLES } from "./fixtures/secrets.ts";
@@ -1703,6 +1703,20 @@ describe("dispatch: ログ", () => {
     const { deps, lines } = setup({ handlers: withHandler("notes.get", reading) });
     await dispatch(call("notes.get", [{ project_id: P_A }]), deps);
     expect(JSON.parse(lines.at(-1) ?? "{}")).toMatchObject({ msg: "要求を終えた", operation: "notes.get", read_units: units, ...expected });
+  });
+
+  it.each([
+    ["残さない操作では出さない", [], undefined],
+    ["1 つならその名前", ["active", "active"], "active"],
+    ["要素ごとに違えば mixed", ["active", "ended"], "mixed"],
+  ])("要求の終わりの行の読み方は、%s（#3324）", async (_name, readings, expected) => {
+    const reading: Handler = async () => {
+      for (const name of readings) noteReading(name);
+      return { result: { ok: false, status: 404, reason: "not_found" }, writes: [] };
+    };
+    const { deps, lines } = setup({ handlers: withHandler("notes.get", reading) });
+    await dispatch(call("notes.get", [{ project_id: P_A }]), deps);
+    expect(JSON.parse(lines.at(-1) ?? "{}")[F.reading]).toBe(expected);
   });
 
   it("想定しない失敗の要求の終わりは error で、例外の名前と要求の ID を出す", async () => {

@@ -2125,6 +2125,29 @@ describe("R17: セッションのキュー（#625）", () => {
     return { ...view, world, resumed };
   }
 
+  // ファイルを開ける会話（自分のマシンの、フロントから始めたセッション）でも、「エディター」のボタンは置かない（#3465）
+  describe.each([
+    ["1024 px 以上", ["(min-width: 640px)", "(min-width: 1024px)"]],
+    ["640〜1023 px", ["(min-width: 640px)", "(max-width: 1023px)"]],
+    ["640 px 未満", ["(max-width: 639px)", "(max-width: 1023px)"]],
+  ])("%s の見出しのボタン", (_width, matching) => {
+    beforeEach(() => {
+      const matchMedia = (query: string) => ({ matches: matching.includes(query), media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList;
+      Object.defineProperty(window, "matchMedia", { value: matchMedia, configurable: true, writable: true });
+    });
+    afterEach(() => void Reflect.deleteProperty(window, "matchMedia"));
+
+    it.each([
+      ["running", ["acme-organizer の操作", "進捗"]],
+      ["stopped", ["再開", "acme-organizer の操作", "進捗"]],
+      ["paused", ["再開", "acme-organizer の操作", "進捗"]],
+    ])("%s のセッションでは、「再開」（止まっているときだけ）・「⋯」・パネルを開くボタンだけを、この順に並べる", async (container, names) => {
+      const { host } = await openSession([], "/", { container, kind: "waiting" }, { containers: "ready" });
+      const buttons = [...host.querySelectorAll(".nd-local-actions button")].filter((button) => button.closest(".nd-menu-panel") === null);
+      expect(buttons.map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual(names);
+    });
+  });
+
   // 停止中の案内の横の「再開」（#1135）。開いた直後にフロントへ入ることは e2e（session-control.spec.ts）で確かめる
   const composerResume = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('.nd-composer [data-part="composer-resume"] [data-control="resume"]');
   const headResume = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('.nd-local-head [data-control="resume"]');

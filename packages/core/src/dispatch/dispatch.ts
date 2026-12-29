@@ -12,7 +12,7 @@ import { checkLeaseHeld, claimIdempotency, readIdempotency, releaseIdempotency, 
 import { v4 } from "uuid";
 import { newId, type Id } from "../ids.ts";
 import { errorNameOf, type Logger } from "../log.ts";
-import { meterReads, readWarningOf } from "../read-meter.ts";
+import { meterReads, readingOf, readWarningOf } from "../read-meter.ts";
 import { withStateChangeLog } from "../state-changes.ts";
 import { bodyFaultOf, problem, replayFingerprintOf } from "./http.ts";
 import type { AllowedAuthz, CheckRequester, DispatchDeps, DispatchResult, Handler, HandlerOutput, OperationCall, Problem, RequesterVerdict, WriteConflict } from "./types.ts";
@@ -838,6 +838,7 @@ async function dispatched(call: OperationCall, deps: DispatchDeps, readUnits: ()
     status: result.kind === "problem" ? result.status : 200,
     duration_ms: deps.clock.epochMs() - started,
     read_units: readUnits(),
+    ...readingOf(),
   };
   const warning = readWarningOf(fields.read_units);
   if (result.kind === "problem" && result.status === 503) log.error("要求を終えた", fields);
