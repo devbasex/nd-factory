@@ -31,6 +31,7 @@
     "./terminal-relay": "./src/terminal-relay.ts",
     "./editor-tickets": "./src/editor-tickets.ts",
     "./audit": "./src/audit.ts",
+    "./audit-folds": "./src/audit-folds.ts",
     "./ndf-setting": "./src/ndf-setting.ts",
     "./sub-patrols": "./src/sub-patrols.ts",
     "./session-dockerfile": "./src/session-dockerfile.ts",

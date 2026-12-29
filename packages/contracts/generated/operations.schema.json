@@ -5457,6 +5457,17 @@
 }
 ]
 },
+"latest_commit_sha": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^[0-9a-f]{40}$"
+},
+{
+"type": "null"
+}
+]
+},
 "contents": {
 "anyOf": [
 {
@@ -5550,6 +5561,7 @@
 "path",
 "commit_sha",
 "previous_commit_sha",
+"latest_commit_sha",
 "contents",
 "enabled",
 "project_ids",

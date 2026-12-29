@@ -21,6 +21,7 @@ const pluginRow = (n: number, over: Row): Row => ({
   path: "skills/release-notes",
   commit_sha: String(n).repeat(40).slice(0, 40),
   previous_commit_sha: null,
+  latest_commit_sha: null,
   contents: [{ kind: "skill", name: "release-notes" }],
   enabled: true,
   project_ids: PROJECTS,
@@ -242,7 +243,7 @@ test("無効にするまでが、会話から 3 回、「プラグイン」の�
   assertBudget("ページから無効にする", await again.result(), { actions: 1, pages: 0 });
 });
 
-test("行に名前・種類・提供元と「AI が追加」、上に違いとリンク、「⋯」に中身、下に初めから入っているものが出て、まだ無い機能への道は出ない", async ({ page }) => {
+test("行に名前・種類・提供元と「AI が追加」、上に違いとリンク、「⋯」に中身、下に初めから入っているものが出る", async ({ page }) => {
   await open(page);
   await expect(row(page, "release-notes")).toContainText("Skill");
   await expect(row(page, "release-notes")).toContainText("GitHub: acme/skills");
@@ -267,20 +268,11 @@ test("行に名前・種類・提供元と「AI が追加」、上に違いと�
   await builtIn.getByText("初めから入っているもの（1 件）").click();
   await expect(builtIn.getByText("ndf", { exact: true })).toBeVisible();
   await expect(builtIn.locator("button, input")).toHaveCount(0);
-  await noWayAhead(page);
 });
-
-/** まだ無い機能（更新・「使うプロジェクト」）への道が無い */
-async function noWayAhead(page: Page): Promise<void> {
-  await expect(area(page).locator('a:not([href="/me?item=secrets"], [href="/me?item=plugins&add=1"])')).toHaveCount(0);
-  await expect(area(page).getByRole("button", { name: /追加|更新|検索/ })).toHaveCount(0);
-  await expect(area(page)).not.toContainText(/使うプロジェクト|新しいバージョン/);
-}
 
 test("何も入れていなければ、何ができるかの 1 文を出す", async ({ page }) => {
   await open(page, { rows: [] });
   await expect(area(page).locator('[data-part="nothing"]')).toHaveText("まだ何も追加していません。プラグインや Skill を 1 回追加すれば、どの PC のどのセッションでも使えます。");
-  await noWayAhead(page);
 });
 
 const adding = (page: Page) => page.locator('main [data-part="plugin-add"]');

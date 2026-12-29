@@ -519,7 +519,7 @@ describe("版・要求の数・経路", () => {
     expect(retried.statusCode).toBe(200);
   });
 
-  it("上限に達した要求が続いても、記録は初めの 1 行と 1 分ごとの件数の 1 行だけで、ほかの書き込みは増えない", async () => {
+  it("上限に達した要求が続いても、記録は初めの 1 行と、続く分の件数の 1 行だけで、ほかの書き込みは増えない", async () => {
     const e = await newEnv({ limits: { maxRequestsPerMinute: 1 } });
     const first = await register(e);
     const limited = () => send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
@@ -529,13 +529,14 @@ describe("版・要求の数・経路", () => {
     expect(auditRows(e)).toHaveLength(1);
     expect(auditRows(e)[0]).not.toHaveProperty("count");
     expect({ machine: machineRowNow(e), local: e.table.rows("local").length }).toEqual(before);
-    // 次の分の終わりに、また上限に達する
+    // 1 分より長く途切れた後に、また上限に達する。この要求は新しい初めの 1 件になり、前の続きの 4 件は件数の行になる
     e.clock.ms = minute + 119_000;
     e.table.seed("local", { ...(before.machine as Record<string, unknown>), rate_window_start: minute + 60_000, rate_window_count: 1 });
     expect((await limited()).statusCode).toBe(429);
     const rows = auditRows(e);
-    expect(rows).toHaveLength(2);
-    expect(rows.find((row) => row["count"] !== undefined)).toMatchObject({ at: new Date(NOW).toISOString(), count: 5, result: { outcome: "rejected", status: 429, reasons: ["request_limit"] } });
+    expect(rows).toHaveLength(3);
+    expect(rows.filter((row) => row["count"] !== undefined)).toHaveLength(1);
+    expect(rows.find((row) => row["count"] !== undefined)).toMatchObject({ at: new Date(NOW).toISOString(), count: 4, result: { outcome: "rejected", status: 429, reasons: ["request_limit"] } });
   });
 
   it("記録のテーブルに届かなくても、断った応答は変わらない", async () => {
@@ -776,6 +777,16 @@ describe("拒んだ要求を持ち主の操作の記録へ結ぶ条件", () => {
     expect(rejected).toHaveLength(1);
     expect(rejected[0]).toMatchObject({ pk: `USER#${OWNER}`, channel: "machine", operation: "machine.heartbeats.create", actor: { kind: "machine", machine_id: MCH }, result: { status: 401, reasons: ["dpop_invalid"] } });
     expect(JSON.stringify(rejected)).not.toContain(first.token);
+  });
+
+  it("拒まれ続ける要求は、初めの 1 件だけがすぐ残り、理由の違う拒みは別に残る", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    const before = rejectedReasons(e).length;
+    for (let i = 0; i < 3; i += 1) await send(e, { token: first.token, proof: false, body: heartbeatBody() });
+    e.table.seed("local", { ...machineRowNow(e), state: "suspended" } as never);
+    await send(e, { token: first.token, body: heartbeatBody() });
+    expect(rejectedReasons(e).slice(before)).toEqual([["dpop_invalid"], ["machine_suspended"]]);
   });
 
   it("jti の重なりは、持ち主の記録に dpop_replayed で残る", async () => {

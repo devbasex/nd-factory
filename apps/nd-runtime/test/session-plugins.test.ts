@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { lstat, readdir, readFile, utimes, writeFile } from "node:fs/promises";
+import { lstat, readdir, readFile, rename, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
@@ -69,7 +69,10 @@ function setup({ on = true, meddle }: { on?: boolean; meddle?: Parameters<typeof
   const reported = () => m.placedPlugins().flatMap(({ plugins }) => plugins.map(({ name }) => name));
   return { m, docker, steps, problems, flags, place, reported };
 }
-const placed = async (): Promise<string[]> => (existsSync(join(root, "opt/plugins")) ? await readdir(join(root, "opt/plugins")) : []);
+const folders = async (): Promise<string[]> => (existsSync(join(root, "opt/plugins")) ? await readdir(join(root, "opt/plugins")) : []);
+/** 置いたフォルダの名前は <プラグインの名前>@<ハッシュ> */
+const placed = async (): Promise<string[]> => (await folders()).map((folder) => folder.split("@")[0] ?? "");
+const inPlugin = async (name: string, path = ""): Promise<string> => join(root, "opt/plugins", (await folders()).find((folder) => folder.startsWith(`${name}@`)) ?? name, path);
 
 describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
   it("選んだ SHA の中身だけを、書けないフォルダに置き、名前と SHA を報告する。サーバーが受けるまで、同じ報告を出す", async () => {
@@ -78,12 +81,53 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     const { m, place, reported } = setup();
     await place([plugin(sha)]);
     expect(reported()).toEqual(["demo"]);
-    expect(await readFile(join(root, "opt/plugins/demo/skills/hello/SKILL.md"), "utf8")).toBe("hello");
-    for (const path of ["demo", "demo/skills/hello", "demo/skills/hello/SKILL.md"]) expect((await lstat(join(root, "opt/plugins", path))).mode & 0o222, path).toBe(0);
+    expect(await readFile(await inPlugin("demo", "skills/hello/SKILL.md"), "utf8")).toBe("hello");
+    for (const path of ["", "skills/hello", "skills/hello/SKILL.md"]) expect((await lstat(await inPlugin("demo", path))).mode & 0o222, path).toBe(0);
     const report = m.placedPlugins();
     expect(report).toEqual([{ session_id: SES, plugins: [{ name: "demo", commit_sha: sha }] }]);
     m.placedPluginsSent(report);
     expect(m.placedPlugins()).toEqual([]);
+  });
+
+  it("リポジトリに新しいコミットができても、渡される SHA が変わるまで、置いた中身は変わらない。変わると替える", async () => {
+    const sha = commit(DEMO);
+    const { place, reported } = setup();
+    const skill = async () => await readFile(await inPlugin("demo", "skills/hello/SKILL.md"), "utf8");
+    await place([plugin(sha)]);
+    const next = commit({ "demo/.claude-plugin/plugin.json": manifest("demo"), "demo/skills/hello/SKILL.md": "新しい中身" });
+    now += 24 * 60 * 60_000;
+    await place([plugin(sha)]);
+    expect(await skill()).toBe("hello");
+    await place([plugin(next)]);
+    expect(await skill()).toBe("新しい中身");
+    expect(reported()).toEqual(["demo"]);
+  });
+
+  it("中身を替えると、フォルダの名前も変わる。動いている Claude Code が見張るのは、フォルダの一覧だけのため", async () => {
+    const sha = commit(DEMO);
+    const next = commit({ ...DEMO, "demo/skills/hello/SKILL.md": "新しい中身" });
+    const { place } = setup();
+    const seen: string[][] = [];
+    for (const one of [sha, next, sha]) {
+      await place([plugin(one)]);
+      seen.push(await folders());
+    }
+    expect(seen.map((names) => names.length)).toEqual([1, 1, 1]);
+    expect(seen[1]).not.toEqual(seen[0]);
+    expect(seen[2]).toEqual(seen[0]);
+  });
+
+  it("名前だけのフォルダに置く前の版が置いたものは、中身が同じ間は残し、変わると替える", async () => {
+    const sha = commit(DEMO);
+    await setup().place([plugin(sha)]);
+    await rename(await inPlugin("demo"), join(root, "opt/plugins/demo"));
+    const { place, reported } = setup();
+    await place([plugin(sha)]);
+    expect(await folders()).toEqual(["demo"]);
+    expect(reported()).toEqual(["demo"]);
+    await place([plugin(commit({ ...DEMO, "demo/skills/hello/SKILL.md": "新しい中身" }))]);
+    expect(await folders()).toEqual([expect.stringMatching(/^demo@/)]);
+    expect(await readFile(await inPlugin("demo", "skills/hello/SKILL.md"), "utf8")).toBe("新しい中身");
   });
 
   it("単独の Skill は、同じ名前のプラグインに包む", async () => {
@@ -91,22 +135,22 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     const { place, reported } = setup();
     await place([plugin(sha, { name: "notes", path: "notes" })]);
     expect(reported()).toEqual(["notes"]);
-    expect(JSON.parse(await readFile(join(root, "opt/plugins/notes/.claude-plugin/plugin.json"), "utf8"))).toEqual({ name: "notes" });
-    expect(await readFile(join(root, "opt/plugins/notes/skills/notes/link.md"), "utf8")).toBe("材料");
+    expect(JSON.parse(await readFile(await inPlugin("notes", ".claude-plugin/plugin.json"), "utf8"))).toEqual({ name: "notes" });
+    expect(await readFile(await inPlugin("notes", "skills/notes/link.md"), "utf8")).toBe("材料");
   });
 
   it(`${MANIFEST_PATH} の無いフォルダは、渡された中身の一覧をそのファイルにして置く。一覧が変われば、同じ SHA でも置き直す`, async () => {
     const sha = commit({ "course/learn/SKILL.md": "学ぶ" });
     const { place, reported } = setup();
-    const written = async () => await readFile(join(root, "opt/plugins/course", MANIFEST_PATH), "utf8");
+    const written = async () => await readFile(await inPlugin("course", MANIFEST_PATH), "utf8");
     for (const skills of [["./learn"], ["./learn", "./more"]]) {
       const manifest = JSON.stringify({ name: "course", skills });
       await place([plugin(sha, { name: "course", path: "course", manifest })]);
       expect(reported()).toEqual(["course"]);
       expect(await written()).toBe(manifest);
     }
-    expect(await readFile(join(root, "opt/plugins/course/learn/SKILL.md"), "utf8")).toBe("学ぶ");
-    expect((await lstat(join(root, "opt/plugins/course/.claude-plugin/plugin.json"))).mode & 0o222).toBe(0);
+    expect(await readFile(await inPlugin("course", "learn/SKILL.md"), "utf8")).toBe("学ぶ");
+    expect((await lstat(await inPlugin("course", ".claude-plugin/plugin.json"))).mode & 0o222).toBe(0);
   });
 
   it(`フォルダに ${MANIFEST_PATH} があれば、一覧を渡されても書き換えない。一覧の名前が選んだ名前と違えば置かない`, async () => {
@@ -114,7 +158,7 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     const { place, reported, problems } = setup();
     await place([plugin(sha, { manifest: JSON.stringify({ name: "demo", skills: ["./x"] }) }), plugin(sha, { name: "course", path: "course", manifest: JSON.stringify({ name: "ndf" }) })]);
     expect(reported()).toEqual(["demo"]);
-    expect(await readFile(join(root, "opt/plugins/demo/.claude-plugin/plugin.json"), "utf8")).toBe(manifest("demo"));
+    expect(await readFile(await inPlugin("demo", ".claude-plugin/plugin.json"), "utf8")).toBe(manifest("demo"));
     expect(problems).toEqual(["session_plugin_refused"]);
   });
 

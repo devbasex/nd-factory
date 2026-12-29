@@ -1,4 +1,5 @@
 import { RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { flushAudits } from "@nd-factory/core/audit-folds";
 import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
 import { header } from "../modules/machines/endpoint.ts";
 import { socketConnect } from "../modules/machines/socket.ts";
@@ -20,6 +21,7 @@ export function createSocketHandler(deps: MachineEndpointDeps): (event: WebSocke
       const bearer = /^Bearer\s+(\S+)$/i.exec(header(event, "authorization") ?? "")?.[1] ?? "";
       const { domainName, stage } = event.requestContext;
       const url = deps.socketUrl ?? `wss://${domainName ?? header(event, "host") ?? ""}/${stage ?? ""}`;
+      const requestId = event.requestContext.requestId ?? event.requestContext.connectionId;
       const result = await socketConnect(
         {
           token: bearer,
@@ -28,10 +30,11 @@ export function createSocketHandler(deps: MachineEndpointDeps): (event: WebSocke
           url,
           connectionId: event.requestContext.connectionId,
           runtimeVersion: header(event, RUNTIME_VERSION_HEADER) ?? undefined,
-          requestId: event.requestContext.requestId ?? event.requestContext.connectionId,
+          requestId,
         },
         deps,
       );
+      await flushAudits(deps.db, deps.clock, deps.logFor({ request_id: requestId, fn: "machine-socket-fn", endpoint: "machine" }));
       return result.headers === undefined ? { statusCode: result.status } : { statusCode: result.status, headers: { ...result.headers } };
     } catch {
       return { statusCode: 503 };

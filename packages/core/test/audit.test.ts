@@ -203,11 +203,6 @@ describe("auditItem", () => {
     expect(actorOfCreatedUser(unknown, USER)).toBe(unknown);
   });
 
-  it("件数にまとめた記録は件数の列を持ち、まとめていない記録は列を持たない", () => {
-    expect(auditItem(entry({ count: 3 }), projectsGet, clock).item).toMatchObject({ count: 3 });
-    expect(auditItem(entry(), projectsGet, clock).item).not.toHaveProperty("count");
-  });
-
   it("UTC でない時刻と負の要素の番号は投げる", () => {
     expect(() => auditItem(entry({ at: "2026-11-21T12:04:05+09:00" }), projectsGet, clock)).toThrow();
     expect(() => auditItem(entry({ itemIndex: -1 }), projectsGet, clock)).toThrow();

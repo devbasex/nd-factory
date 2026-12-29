@@ -27,6 +27,8 @@ const listedRow = z.strictObject({
   commit_sha: commitSha,
   // 更新の前の SHA。更新していなければ null
   previous_commit_sha: commitSha.nullable(),
+  // 見つけた新しいバージョンの SHA。無いか、まだ調べていないか、今読めるリポジトリと確かめられなければ null。plugins.update で選ぶまで、入れた SHA は変わらない
+  latest_commit_sha: commitSha.nullable(),
   // 入れた SHA の中身の一覧。今読めるリポジトリと確かめられなければ null
   contents: pluginRow.shape.contents.nullable(),
   enabled: z.boolean(),
@@ -96,6 +98,7 @@ const plugin = (n: number, over: Partial<ListedRow> = {}): ListedRow => ({
   path: "skills/release-notes",
   commit_sha: "a".repeat(40),
   previous_commit_sha: null,
+  latest_commit_sha: null,
   contents: [{ kind: "skill", name: "release-notes" }],
   enabled: true,
   project_ids: [PROJECT_A, PROJECT_B],
@@ -108,7 +111,7 @@ const plugin = (n: number, over: Partial<ListedRow> = {}): ListedRow => ({
   ...over,
 });
 const PLUGINS = [
-  plugin(1),
+  plugin(1, { latest_commit_sha: "b".repeat(40) }),
   plugin(2, { name: "deploy-tools", kind: "plugin", path: "", contents: [{ kind: "hook", name: "PreToolUse" }, { kind: "mcp_server", name: "deploy-api" }], enabled: false, project_ids: [PROJECT_A], future_projects: false, added_by_agent: true }),
 ];
 const CREATED = Array.from({ length: AFTER_ROWS }, (_, k) => plugin(0x10 + k, { name: `acme-skill-${k + 1}`, path: `skills/acme-skill-${k + 1}`, contents: [{ kind: "skill", name: `acme-skill-${k + 1}` }] }));

@@ -38,7 +38,6 @@ import { closeChromeLinks, closeLoginLinks, type LinkClosing, withDeveloperLinks
 import { createEditorStore } from "@nd-factory/core/editor-tickets";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
-import { createRefusalCounts } from "../modules/machines/refusals.ts";
 import { s3Declarations } from "../modules/machines/response-declarations.ts";
 import { kmsResponseKey } from "../modules/machines/response-key.ts";
 import { createAllowedDomainHandlers } from "../modules/allowed-domains/index.ts";
@@ -61,7 +60,7 @@ import { createPrivateRepositoriesCheck, createPrivateRepositoryCheck } from "..
 import { createSecretDecryptor, createSecretEncryptor } from "../modules/secrets/encrypt.ts";
 import { createSecretEntryCheck, createSecretHandlers, createTransferCheck, createTransferRegister, type SecretModuleDeps } from "../modules/secrets/index.ts";
 import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaasOwnerOf, saasAdminOf } from "../modules/saas/index.ts";
-import { createChildOf, createSeatsOf } from "../modules/teams/seats-of.ts";
+import { createSeatsOf } from "../modules/teams/seats-of.ts";
 import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
 import { createUnderstandingHandlers } from "../modules/understandings/index.ts";
@@ -185,7 +184,6 @@ async function targetOf(db: Db, op: OperationDef, item: unknown): Promise<Target
 export function createApiScope(db: Db): ScopeReader {
   return {
     seatsOf: createSeatsOf(db),
-    childOf: createChildOf(db),
     projectsOfTeams: createProjectsOfTeams(db),
     projectOfTarget: (op, item) => targetOf(db, op, item),
     laneOf: async () => [],
@@ -448,7 +446,6 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
     db,
     clock,
     featureFlags: featureFlagsOf(db, clock, createLogger({ request_id: "-", fn: FN, endpoint: "machine" })),
-    refusals: createRefusalCounts(),
     logFor: (context) => createLogger(context),
     socketUrl: socketUrl === undefined || socketUrl.length === 0 ? null : socketUrl,
     webOrigin: httpsUrl(env[API_ENV.webOrigin], true),

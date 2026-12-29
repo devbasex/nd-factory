@@ -15,10 +15,13 @@ const PROJECTS_AT_ONCE = 100;
 
 export type Notice = { key: MessageKey; name: string; alert: boolean; undo: (() => void) | null };
 
+/** 使うプロジェクトを持つ行（プラグインとコネクタ） */
+export type Used = { readonly enabled: boolean; readonly project_ids: readonly string[]; readonly future_projects: boolean | null };
+
 type Change = { enabled?: boolean; future_projects?: boolean; add_project_ids?: string[]; remove_project_ids?: string[] };
 
-/** now を was と同じ有効・無効と使うプロジェクトにする変更。1 回で送れる数ずつに分け、同じなら空 @internal */
-export function changesTo(was: Plugin, now: Plugin): Change[] {
+/** now を was と同じ有効・無効と使うプロジェクトにする変更。1 回で送れる数ずつに分け、同じなら空 */
+export function changesTo(was: Used, now: Used): Change[] {
   const [before, after] = [new Set<string>(was.project_ids), new Set<string>(now.project_ids)];
   const add = [...before].filter((id) => !after.has(id));
   const remove = [...after].filter((id) => !before.has(id));

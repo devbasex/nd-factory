@@ -16,7 +16,7 @@ export type ListedManifests = (commitSha: string) => Promise<ReadonlyMap<string,
 type ShownPlugin = Omit<FoundPlugin, "manifest"> & { readonly secret_names: readonly string[]; readonly mcp_hosts: readonly string[]; readonly problem: PluginProblem | null };
 type UnreadPlugin = { readonly name: null; readonly kind: null; readonly contents: readonly []; readonly secret_names: readonly []; readonly mcp_hosts: readonly []; readonly problem: PluginProblem };
 type Folder = { readonly path: string } & (ShownPlugin | UnreadPlugin);
-type Entry = { readonly path: string; readonly sha: string; readonly size: number; readonly isLink: boolean };
+type Entry = { readonly path: string; readonly sha: string; readonly size: number; readonly mode: string };
 type File = Pick<Entry, "sha" | "size">;
 
 // 読む設定のファイル（plugin.json・hooks.json など）の、1 つの大きさと数の上限
@@ -83,16 +83,16 @@ async function entriesAt(reader: RepositoryReader, commitSha: string): Promise<r
   if (!Array.isArray(tree["tree"])) throw new Error("GitHub のファイルの一覧の形が違う");
   // 一覧が途中で切れると、中身の一覧に出ないものが残る
   if (tree["truncated"] === true) throw new UnreadablePlugin("plugin_too_large");
-  return tree["tree"].map(recordOf).flatMap((entry) => (entry["type"] === "blob" ? [{ path: String(entry["path"]), sha: String(entry["sha"]), size: Number(entry["size"] ?? 0), isLink: entry["mode"] === SYMLINK_MODE }] : []));
+  return tree["tree"].map(recordOf).flatMap((entry) => (entry["type"] === "blob" ? [{ path: String(entry["path"]), sha: String(entry["sha"]), size: Number(entry["size"] ?? 0), mode: String(entry["mode"]) }] : []));
 }
 
 function filesIn(entries: readonly Entry[], path: string): ReadonlyMap<string, File> {
   const files = new Map<string, File>();
   let bytes = 0;
-  for (const { path: full, sha, size, isLink } of entries) {
+  for (const { path: full, sha, size, mode } of entries) {
     if (!under(path, full)) continue;
     const inside = path === "" ? full : full.slice(path.length + 1);
-    if (isLink && COMPONENT_ROOTS.has(inside.split("/")[0]!)) throw new UnreadablePlugin("plugin_invalid");
+    if (mode === SYMLINK_MODE && COMPONENT_ROOTS.has(inside.split("/")[0]!)) throw new UnreadablePlugin("plugin_invalid");
     bytes += size;
     files.set(inside, { sha, size });
   }
@@ -257,7 +257,7 @@ async function pluginAt(reader: RepositoryReader, repository: string, path: stri
 }
 
 /** 読めなければ理由のコードを返す。GitHub の呼び出しの上限に当たったら GithubContentsError を投げる */
-async function orProblem<T>(read: () => Promise<T>): Promise<T | PluginProblem> {
+export async function orProblem<T>(read: () => Promise<T>): Promise<T | PluginProblem> {
   try {
     return await read();
   } catch (error) {
@@ -301,6 +301,12 @@ export const readFolders = (reader: RepositoryReader, repository: string, path: 
     }));
     return { commit_sha: sha, plugins, omitted: found.length - shown.length };
   });
+
+/** 2 つのコミットで、フォルダの中身が同じか。新しいほう（after）にフォルダが無ければ、替える先が無いので同じとみなす */
+export async function isSameFolder(reader: RepositoryReader, path: string, before: string, after: string): Promise<boolean> {
+  const [old, now] = (await Promise.all([before, after].map((sha) => entriesAt(reader, sha)))).map((entries) => entries.filter((entry) => under(path, entry.path)));
+  return now!.length === 0 || JSON.stringify(old) === JSON.stringify(now);
+}
 
 export async function headOf(reader: RepositoryReader): Promise<string> {
   const { default_branch: branch } = await reader.get("");

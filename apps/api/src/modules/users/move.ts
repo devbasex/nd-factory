@@ -2,6 +2,7 @@ import { cognitoSubjectCodec, loginCodec, loginSubjectCodec, userCodec, type Cog
 import { cond, deleteIfVersion, replaceRead, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow, TableName } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
+import { candidateTeamsOf } from "../teams/seats-of.ts";
 import { load } from "./load.ts";
 import { buildLink, type Loaded } from "./writes.ts";
 
@@ -56,7 +57,7 @@ export async function remainingOf(db: Db, ownerId: Id<"usr">, moving: Pick<Login
     partitionRows(db, "users", pk),
     partitionRows(db, "local", pk),
     partitionRows(db, "notices", pk),
-    db.queryIndex("teams", "user-seats", { partition: { column: "user_id", value: ownerId } }, { limit: 1 }),
+    candidateTeamsOf(db, ownerId),
     load(db, userCodec, { pk, sk: "USER" }),
   ]);
   const found = new Set<MoveBlocker>();
@@ -69,7 +70,7 @@ export async function remainingOf(db: Db, ownerId: Id<"usr">, moving: Pick<Login
   add(users, usersRow(`LOGIN#${moving.idp}#${moving.subject}`));
   add(local, localRow);
   add(notices, noticesRow);
-  if (seats.items.length > 0) found.add("teams");
+  if (seats.length > 0) found.add("teams");
   if (user !== null && user.row.login_count > 1) found.add("logins");
   const order: readonly MoveBlocker[] = ["teams", "machines", "logins", "delegations", "notices", "other"];
   return order.filter((b) => found.has(b));

@@ -2,7 +2,8 @@ import { keepReplayed, unappliedOnFailure } from "@nd-factory/contracts/all-or-n
 import { isPending, missionClosedPath, resultSchemaOf, type OperationDef } from "@nd-factory/contracts/operation";
 import type { IdempotencyRow } from "@nd-factory/contracts/rows/idempotency";
 import { cognitoSubjectKey, sessionRevocationKey, type CognitoSubjectRow, type SessionRevocationRow } from "@nd-factory/contracts/rows/users";
-import { actorOfCreatedUser, appendAudit, auditItem, isAuditKept, type AuditActor, type AuditEntry, type AuditResult } from "../audit.ts";
+import { actorOfCreatedUser, isAuditKept, type AuditActor, type AuditEntry, type AuditResult } from "../audit.ts";
+import { auditWriteOf, flushAudits, recordAudit, type AuditWrite } from "../audit-folds.ts";
 import { authenticate, idempotencyPrincipalKey, isFromTab, isSelf, SESSIONS_CREATE, SESSIONS_DELETE, type Principal } from "../auth/authenticate.ts";
 import { authorize, type ItemAuthz, type ProjectId } from "../authorize.ts";
 import { AuditAppendOnlyError, cond, TRANSACT_MAX_ITEMS, WriteSpecError, WriteUnavailableError, writeAtomically, type ConflictRule, type TransactItem, type WriteOutcome } from "../conditional-write.ts";
@@ -22,7 +23,7 @@ export type * from "./types.ts";
 // 操作の振り分け（docs/nd-factory/detail/api.md の「流れ」）。受けた方法 → 認証 → 本文の形 → 人だけ・委任の種類 →
 // 要素ごとの 形 → 見えない → 人だけの要素 → 役割 → 冪等の鍵 → ハンドラー → 確定 を、どの受け口でも同じ順で通す。
 // 書く要素ごとに、状態の書き込み・要素の記録の行・冪等の鍵の済みの行（と、主体が人かまだ結んでいない人なら要求元の照らし）を 1 つの writeAtomically で確定し（I9）、
-// 要求ごとに要約の記録の行を appendAudit で書く。残すと決めた記録（isAuditKept）を書けなければ 503 で値を返さない
+// 要求ごとに要約の記録の行を recordAudit で書く（同じ要求の続きは件数にまとめる）。残すと決めた記録（isAuditKept）を書けなければ 503 で値を返さない
 
 // 要約の記録と応答に残す時間（ミリ秒）。要素の前の残り時間がこれを下回れば、残りの要素を処理しない
 export const DISPATCH_RESERVE_MS = 1500;
@@ -101,6 +102,15 @@ function summaryResult(result: DispatchResult): AuditResult {
   return { outcome: result.items.every((r) => r.ok) ? "ok" : "partial", status: 200, reasons };
 }
 
+const isRefusedStatus = (status: number): boolean => status >= 400 && status < 500;
+const isRefusedItem = (result: ItemResult): boolean => isRefusedStatus(itemAuditResult(result).status);
+
+// 断っただけの要求か。書く操作は、1 つでも通るか失敗（5xx）した要素があれば、変えたかもしれないので当てない
+function isRefusedRequest(op: OperationDef | null, result: DispatchResult): boolean {
+  if (result.kind === "problem") return isRefusedStatus(result.status);
+  return op?.access === "read" ? result.items.some(isRefusedItem) : result.items.length > 0 && result.items.every(isRefusedItem);
+}
+
 // 要約の行の対象の ID の元。許した鍵（op.auditKeys）ごとに要素の値を集める（行へは ID の形の値だけを auditItem が写す）
 function summaryTargets(op: OperationDef | null, items: readonly unknown[]): Record<string, unknown[]> {
   const out: Record<string, unknown[]> = {};
@@ -135,14 +145,14 @@ function summaryFields(req: Request, result: DispatchResult): Pick<AuditEntry, "
   return { targetIds: summaryTargets(req.op, items), projectId, result: summaryResult(visible), itemIndex: null };
 }
 
-// 残す要求なら、要約の行を書いてから返す。書けなければ 503 audit_unavailable で値を返さない。既に 503 の結果は書けなくてもそのまま
+// 残す要求なら、要約の行を書くか、続く分として数えてから返す。初めの 1 件を書けなければ 503 audit_unavailable で値を返さない。既に 503 の結果は書けなくてもそのまま
 async function finish(req: Request, result: DispatchResult): Promise<DispatchResult> {
   const { seen } = req;
   const entry = entryOf(req, actorOf(req, seen.principal, seen.createdUserId), summaryFields(req, result));
   // 要約の行は、区切りを読める人に見せない要素の断りを除いて組む。書くかは、除く前の要求の結果で決める
   if (!isAuditKept({ ...entry, result: summaryResult(result) }, req.op)) return result;
   try {
-    await appendAudit(req.deps.db, entry, req.op, req.deps.clock);
+    await recordAudit(req.deps.db, entry, req.op, req.deps.clock, isRefusedRequest(req.op, result));
     return result;
   } catch (error) {
     req.log.error("要約の記録の行を書けない", { error: errorNameOf(error) });
@@ -202,7 +212,9 @@ type Handled = {
   readonly afterCommit: HandlerOutput["afterCommit"];
 };
 
-type Part = { readonly element: number; readonly writes: readonly TransactItem[]; readonly audit: TransactItem | null; readonly settle: TransactItem | null };
+const NO_AUDIT: AuditWrite = { item: null, written: () => {} };
+
+type Part = { readonly element: number; readonly writes: readonly TransactItem[]; readonly audit: AuditWrite; readonly settle: TransactItem | null };
 
 // guarded は要求元の照らしの持ち手
 type Owner = { readonly element: number | null; readonly role: "write" | "audit" | "settle" | "guard"; readonly writeIndex: number; readonly guarded: boolean; readonly onConflict: ConflictRule };
@@ -216,7 +228,7 @@ const elementTargets = (item: unknown, result: ItemResult): Record<string, unkno
 
 function partOf(req: Request, principal: Principal, op: OperationDef, element: number, h: Handled, result: ItemResult, writes: readonly TransactItem[]): Part {
   const entry = entryOf(req, actorOf(req, principal, h.createdUserId), { targetIds: elementTargets(h.item, result), projectId: h.authz.projectId, result: itemAuditResult(result), itemIndex: element, ...(result.ok && h.auditSetting !== undefined ? { setting: h.auditSetting } : {}), ...(result.ok && h.auditSettings !== undefined ? { settings: h.auditSettings } : {}), ...(result.ok && h.auditSaas !== undefined ? { saas: h.auditSaas } : {}), ...(result.ok && h.auditGithub !== undefined ? { github: h.auditGithub } : {}), ...(result.ok && h.auditBrowser !== undefined ? { browser: h.auditBrowser } : {}), ...(result.ok && h.auditContextExtension !== undefined ? { contextExtension: h.auditContextExtension } : {}), ...(result.ok && h.auditPlugin !== undefined ? { plugin: h.auditPlugin } : {}), ...(result.ok && h.auditFeature !== undefined ? { feature: h.auditFeature } : {}) });
-  return { element, writes, audit: isAuditKept(entry, op) ? auditItem(entry, op, req.deps.clock) : null, settle: h.leased === null ? null : settleIdempotency(h.leased, result, op, req.deps.clock) };
+  return { element, writes, audit: isAuditKept(entry, op) ? auditWriteOf(req.deps.db, entry, op, req.deps.clock, isRefusedItem(result)) : NO_AUDIT, settle: h.leased === null ? null : settleIdempotency(h.leased, result, op, req.deps.clock) };
 }
 
 // 同じ行を指す件は 2 回指せないため 1 件にまとめる。書かない照らし（check）は、同じ行の照らしか書き込みの条件へ AND で足す
@@ -248,7 +260,7 @@ function compose(parts: readonly Part[], guards: readonly TransactItem[]): { ite
   const own = (item: TransactItem, element: number, role: "audit" | "settle"): Entry => ({ item, owner: { element, role, writeIndex: -1, guarded: false, onConflict: item.onConflict } });
   const entries = parts.flatMap((part) => [
     ...part.writes.map((write, writeIndex) => writeEntry(write, part.element, writeIndex)),
-    ...(part.audit === null ? [] : [own(part.audit, part.element, "audit")]),
+    ...(part.audit.item === null ? [] : [own(part.audit.item, part.element, "audit")]),
     ...(part.settle === null ? [] : [own(part.settle, part.element, "settle")]),
   ]);
   return mergeByRow([...entries, ...guards.map(guardEntry)]);
@@ -576,10 +588,12 @@ async function settleElement(c: Ctx, index: number, handled: Handled): Promise<I
   let slots: Owner[][];
   for (let rebuilds = 0; ; rebuilds += 1) {
     if (op.access === "read" || (h.writes.length === 0 && h.leased === null)) return h.result;
-    const composed = compose([partOf(req, principal, op, index, h, h.result, h.writes)], guards);
+    const part = partOf(req, principal, op, index, h, h.result, h.writes);
+    const composed = compose([part], guards);
     slots = composed.slots;
     outcome = await commit(req, composed.items);
     if (outcome.ok) {
+      part.audit.written();
       // 要約の主体は利用者を作ったトランザクションが確定してから替える
       if (h.createdUserId !== null) req.seen.createdUserId = h.createdUserId;
       try {
@@ -602,9 +616,14 @@ async function settleElement(c: Ctx, index: number, handled: Handled): Promise<I
   // 要素の記録の行と冪等の鍵の済みの行（と要求元の照らし）だけを確定する
   const result = await existingResult(c, h, verdict.writeIndex);
   const replay: Handled = { ...h, createdUserId: null };
-  const again = compose([partOf(req, principal, op, index, replay, result, [])], guards);
-  const second = await commit(req, again.items);
-  if (second.ok) return result;
+  const part = partOf(req, principal, op, index, replay, result, []);
+  const again = compose([part], guards);
+  // 続く分の記録は数えるだけなので、確定する件が無いことがある
+  const second: WriteOutcome = again.items.length === 0 ? { ok: true } : await commit(req, again.items);
+  if (second.ok) {
+    part.audit.written();
+    return result;
+  }
   const last = verdictOf(req, failedOf(second, again.slots), []);
   if (last.kind === "result") return last.result;
   throw halt(503, "unavailable");
@@ -693,6 +712,7 @@ async function allOrNothingOnce(c: Ctx, parsed: readonly ParsedItem[], authz: re
     }
     const outcome = await commit(req, items);
     if (outcome.ok) {
+      for (const part of parts) part.audit.written();
       onCommitted();
       return results;
     }
@@ -808,6 +828,7 @@ async function dispatched(call: OperationCall, deps: DispatchDeps, readUnits: ()
     log.error("振り分けで想定しない失敗", { error: errorNameOf(error) });
     result = await finish(req, problem(503, "unavailable"));
   }
+  await flushAudits(deps.db, deps.clock, log, call.remainingMs() - DISPATCH_SUMMARY_MS);
   // 要求の終わりに 1 行。要素の中身・token・応答の値は出さない
   const fields = {
     access: req.op?.access ?? null,
