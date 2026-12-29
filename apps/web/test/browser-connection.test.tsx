@@ -1111,6 +1111,17 @@ it("開いた手順は、カードが次の頼みに替わっても、開いた�
   expect(guide()).not.toBeNull();
 });
 
+it("開いた「詳細」は、「接続」を押して待つ間のカードに替わっても、開いたままにする", async () => {
+  const { card, press } = open();
+  await until(() => expect(card()).not.toBeNull());
+  card()!.querySelector("details")!.open = true;
+  const asked = card()!.textContent;
+  await press();
+  await until(() => expect(got("connect")).toHaveLength(1));
+  await until(() => expect(card()!.textContent).not.toBe(asked));
+  expect(card()!.querySelector("details")!.open).toBe(true);
+});
+
 it("英語でも、カードと帯とトーストの文を出す", async () => {
   const { host, card, bars, toasts, press } = open({}, { locale: "en" });
   await until(() => expect(card()?.textContent).toContain("The AI is asking to control Chrome"));
