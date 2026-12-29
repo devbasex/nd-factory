@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | `ref-check`（`ci.yml`） | Pull Request と、main の 1 日 3 回の定期と手動の実行（main への push では動かない） | `REF_CHECK_TERMS`（Actions の秘密。Dependabot の Pull Request では Dependabot の秘密） | 誰でも（公開の記録） |
 | `leak-check`（`ci.yml`） | Pull Request だけ | 受けない。既定の規則と `.gitleaks.toml` だけで、今の木と分岐点から head までを探す | 誰でも（公開の記録。必須のチェック） |
-| `leak-check-push`（`leak-check-push.yml` と `ci.yml`） | main への push ごと（`leak-check-push.yml`）と、main の 1 日 3 回の定期と手動の実行（`ci.yml`。リリースのために NDF が起動する実行を含む）。push ごとの実行は、続けてマージすると始まる前に取り消されることがある。`ci.yml` の実行は、後の push では取り消されない | 環境 `leak-scan` の秘密 `LEAK_CHECK_PATTERN` と変数 `LEAK_CHECK_REQUIRE_PATTERN` | 誰でも（公開の記録）。実際の値の規則 `nd-real-value` の当たりは件数の行（`leak-scan-secret: nd-real-value: <件数> 件`）だけで、場所を出さない。必須のチェックではない |
+| `leak-check-push`（`leak-check-push.yml` と `ci.yml`） | main への push ごと（`leak-check-push.yml`）と、main の 1 日 3 回の定期と手動の実行（`ci.yml`。リリースのために NDF が起動する実行を含む）。push ごとの実行は、続けてマージすると始まる前に取り消されることがある。`ci.yml` の実行は、後の push では取り消されない | 環境 `leak-scan` の秘密 `LEAK_CHECK_PATTERN`・`LEAK_CHECK_RECORD_KEY` と変数 `LEAK_CHECK_REQUIRE_PATTERN` | 誰でも（公開の記録）。実際の値の規則 `nd-real-value` の当たりは件数の行（`leak-scan-secret: nd-real-value: <件数> 件`）だけで、場所を出さない。必須のチェックではない |
 | `synth`（`ci.yml`） | Pull Request と、main の 1 日 3 回の定期と手動の実行 | `DOCKERHUB_USERNAME` と `DOCKERHUB_TOKEN`（Actions の秘密。`npm run build:web` を打つ 2 つの手順だけが受ける）。渡らない実行では認証なしで読む | 誰でも（公開の記録）。名前と token は出さない |
 
 - Pull Request を誰が作ったか（fork・同じリポジトリのブランチ・Dependabot）で、検査の中身は変わらない（`synth` が Docker Hub を読むときの認証の有無だけは、秘密が渡るかで変わる）。起動した人で分ける条件は置かない（CI の定義のテストが落とす）
@@ -29,6 +29,7 @@
 | --- | --- | --- | --- |
 | 公開のリポジトリの環境 `leak-scan` | （環境の設定） | 環境 | 使えるブランチ（deployment branch policy）を `main` だけにする |
 | 公開のリポジトリの環境 `leak-scan` | `LEAK_CHECK_PATTERN` | 環境の秘密 | 実際の値の正規表現（`'''` と改行を含めない） |
+| 公開のリポジトリの環境 `leak-scan` | `LEAK_CHECK_RECORD_KEY` | 環境の秘密 | `openssl rand -hex 32` で作った乱数（32 文字以上）。[実際の値の規則で探し終えたコミットを記録する](../nd-factory/detail/leak-check.md#探し終えたコミットの記録) のに使う。登録が無くても検査は動くが、この規則だけは毎回すべてのコミットを探す。変えると、次の回がすべて探し直す |
 | 公開のリポジトリの環境 `leak-scan` か公開のリポジトリ | `LEAK_CHECK_REQUIRE_PATTERN` | 変数 | `1`。秘密が空の `leak-check-push` を落とす |
 | 公開のリポジトリ | `REF_CHECK_TERMS` | Actions の秘密と Dependabot の秘密の 2 か所 | 照合の語（今のまま） |
 | 公開のリポジトリ | `REF_CHECK_REQUIRE_TERMS` | Actions の変数 | 今のまま |
@@ -151,9 +152,11 @@ gitleaks は、Linux の x86_64（WSL2 を含む）と aarch64（arm64）では�
 
 1. 公開のリポジトリの環境 `leak-scan` の秘密 `LEAK_CHECK_PATTERN` を、新しい正規表現にする
 2. 今の main の先頭の SHA（`gh api repos/devbasex/nd-factory/commits/main --jq .sha`）への push で動いた `leak-check-push` の実行を選ぶ。秘密を変える前に始まっていれば、終わるのを待ってから `gh run rerun <実行の ID>` で再実行する。前に始まった試行は、前の秘密で動いているためである
-3. 秘密を変えた後に始まった試行が成功し、`leak-scan-secret: nd-real-value: 0 件` の行が `dir` と `git` の分の 2 つ出ていることを確かめる。当たりがあれば、下の「当たりの場所を手元で引く」で場所を引く
+3. 秘密を変えた後に始まった試行が成功し、`leak-scan-secret: nd-real-value: 0 件` の行が `dir` と `git` の分の 2 つ出ていることを確かめる。`leak-scan-secret: nd-real-value:` で始まる行には、探したコミットの数か、すべて探したことが出る。変えた後の初めての検査なら、数は到達できるコミットの数と同じになる。当たりがあれば、下の「当たりの場所を手元で引く」で場所を引く
 
-`leak-check-push` は、push のたびに今の木と全履歴を探す。前のコミットを 1 つずつ探し直す必要は無い。
+`leak-check-push` は、push のたびに今の木のすべてと、履歴のうち同じ規則で探し終えた記録の無いコミットを探す。秘密を変えると前の記録は使われず、全履歴を探し直す。前のコミットを 1 つずつ探し直す必要は無い。
+
+「今の木と履歴のコミットを探す」が 25 分で打ち切られて失敗したときは、当たりではなく、探し終えていないだけのことがある。終えた所までは記録に残るので、同じ実行を再実行すると続きから探す。成功するまで繰り返す。
 
 ## 当たりの場所を手元で引く
 
@@ -167,7 +170,7 @@ gitleaks は、Linux の x86_64（WSL2 を含む）と aarch64（arm64）では�
 
 ### main のコミットを手元で探し直す
 
-1 つのコミットを、`leak-check-push` と同じ範囲と同じ設定の組み方で手元で探し直す。探す範囲は、そのコミットの木と、そのコミットから到達できる全履歴である。設定は、そのコミットの設定と、そのコミットが固定した gitleaks の版を使う。上の手順 2 と、「正当な当たりを規則単位で外す」の表で使う。いつもの作業ディレクトリでは探さない。
+1 つのコミットを、`leak-check-push` と同じ範囲と同じ設定の組み方で手元で探し直す。探す範囲は、そのコミットの木と、そのコミットから到達できる全履歴である。CI は探し終えた記録のあるコミットを省くが、手元では記録を使わず（`--record` を渡さない）、すべて探す。記録したコミットには当たりが無いので、結果は同じになる。設定は、そのコミットの設定と、そのコミットが固定した gitleaks の版を使う。上の手順 2 と、「正当な当たりを規則単位で外す」の表で使う。いつもの作業ディレクトリでは探さない。
 
 当たりが無いかの判断は、`leak-check-push` と同じ `--count-only` で行う。ファイルの特定に使う `--details` は、設定の組み方が `leak-check-push` と違うので、合否の判断に使わない。
 
@@ -238,6 +241,7 @@ gitleaks は、Linux の x86_64（WSL2 を含む）と aarch64（arm64）では�
 
 ## 振る舞いの変化
 
+- `leak-check-push` は、同じ規則で探し終えたコミットを次の回から探さなくなった。規則・秘密・gitleaks のどれかを変えた後の初めての検査は、これまでどおり全履歴を探すので長くかかる
 - main への push で、gitleaks の設定の結合のテスト（`npm run test:integration -- leak-scan`）を打たなくなった。結合のテストは Pull Request の `leak-check` で打つ。環境 `leak-scan` を持つ `leak-check-push` では依存の導入の処理を動かさないためである
 - Pull Request の `leak-check` は、秘密が空でも、同じリポジトリのブランチの Pull Request で落ちなくなった。実際の値の規則では、マージの後の `leak-check-push` が探す
 - main への push の `nd-real-value` の当たりは、件数の行だけになった。場所は「当たりの場所を手元で引く」で引く

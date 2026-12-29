@@ -456,19 +456,37 @@ jobs:
       # 版と要約値は install-gitleaks.sh だけが持つ
       - name: gitleaks を固定の版と要約値で置く
         run: tools/checks/install-gitleaks.sh "$RUNNER_TEMP/gitleaks"
-      # 今の木と、到達できるすべてのコミットを探す。push の前後（before..after）に絞らない: 打ち消された実行・強制の push・
-      # 同じ並びの待ちの打ち切りで飛ばした push の間のコミットも漏らさないため。1 回目が失敗しても 2 回目を打つ
+      # 前の回が規則ごとに探し終えたコミットの記録（#3401）。読めなければ、すべてのコミットを探す。
+      # Pull Request の実行が書いたキャッシュは、main の実行からは読めない
+      - name: 探し終えたコミットの記録を読む
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/leak-check-record
+          key: leak-check-record-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: leak-check-record-
+      # 今の木のすべてと、到達できるコミットのうち、同じ規則で当たり無しと記録したもののほかをすべて探す。push の前後（before..after）には絞らない:
+      # 打ち消された実行・強制の push・同じ並びの待ちの打ち切りで飛ばした push の間のコミットも漏らさないため。1 回目が失敗しても 2 回目を打つ
       - name: 今の木と履歴のコミットを探す
+        # ジョブの上限より先に打ち切って失敗にし、次の手順で、探し終えた所までの記録を残す
+        timeout-minutes: 25
         env:
           # 実際の値の正規表現は環境の秘密から受ける。リポジトリのファイルに置かない
           LEAK_CHECK_PATTERN: ${{ secrets.LEAK_CHECK_PATTERN }}
+          # nd-real-value の記録に使う鍵。登録が無ければ、実際の値の規則だけは毎回すべてのコミットを探す
+          LEAK_CHECK_RECORD_KEY: ${{ secrets.LEAK_CHECK_RECORD_KEY }}
           # 変数で必須にすると、秘密が空なら落ちる
           LEAK_CHECK_REQUIRE_PATTERN: ${{ vars.LEAK_CHECK_REQUIRE_PATTERN == '1' && '1' || '' }}
         run: |
           status=0
           tools/checks/leak-scan-secret.sh dir --count-only || status=1
-          tools/checks/leak-scan-secret.sh git --count-only || status=1
+          tools/checks/leak-scan-secret.sh git --count-only --record "$RUNNER_TEMP/leak-check-record" || status=1
           exit "$status"
+      - name: 探し終えたコミットの記録を残す
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/leak-check-record
+          key: leak-check-record-${{ github.run_id }}-${{ github.run_attempt }}
 
   # 定期の回が落ちたら Issue で知らせる（#1824）。題は NDF の ndf supervisor が定期実行で落ちたチェックに使う題と同じにし、
   # 同じ題の開いた Issue があればコメントを足す（同じ失敗で Issue を 2 件にしない）。issues: write はこのジョブにだけ与える

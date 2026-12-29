@@ -265,20 +265,21 @@ export const countLine = (count: number) => `leak-scan-secret: nd-real-value: ${
 
 /**
  * `leak-scan-secret.sh` を子のプロセスで打ち、標準出力と標準エラーを合わせて返す。
- * 秘密と必須の指定は引数からだけ渡し、テストを打つ人の環境の値を引き継がない
+ * 秘密と必須の指定は引数からだけ渡し、テストを打つ人の環境の値を引き継がない。script は、規則か道具を変えた別のチェックアウトの同じスクリプト
  */
 export function secretScan(
   cwd: string,
   args: string[],
-  { pattern, require, path }: { pattern?: string; require?: boolean; path?: string } = {},
+  { pattern, require, path, key, script }: { pattern?: string; require?: boolean; path?: string; key?: string; script?: string } = {},
 ): RunResult {
   const env = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => name !== "LEAK_CHECK_PATTERN" && name !== "LEAK_CHECK_REQUIRE_PATTERN"),
+    Object.entries(process.env).filter(([name]) => !name.startsWith("LEAK_CHECK_")),
   );
   if (path !== undefined) env.PATH = path;
   if (pattern !== undefined) env.LEAK_CHECK_PATTERN = pattern;
   if (require === true) env.LEAK_CHECK_REQUIRE_PATTERN = "1";
-  const result = spawnSync("bash", [SECRET_SCRIPT, ...args], { cwd, encoding: "utf8", env });
+  if (key !== undefined) env.LEAK_CHECK_RECORD_KEY = key;
+  const result = spawnSync("bash", [script ?? SECRET_SCRIPT, ...args], { cwd, encoding: "utf8", env });
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
 }
 
