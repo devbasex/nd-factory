@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { type DecryptCommand, GenerateDataKeyCommand } from "@aws-sdk/client-kms";
 import type { Client } from "@modelcontextprotocol/client";
 import { type CallToolResult, createMcpHandler, Server, type Tool } from "@modelcontextprotocol/server";
@@ -26,6 +26,7 @@ import { INC, MCH, OWNER, PRJ, SES, TEAM, uuid, world } from "./world.ts";
 
 export const MCP_URL = "https://mcp.notion.com/mcp";
 export const TOKEN_URL = "https://mcp.notion.com/token";
+const REGISTER_URL = "https://mcp.notion.com/register";
 export const TOOLS: Tool[] = [
   { name: "notion-search", description: "Search pages", inputSchema: { type: "object", properties: { query: { type: "string" } } } },
   { name: "notion-update-page", description: "Update a page", inputSchema: { type: "object" } },
@@ -69,6 +70,16 @@ export function fakeNotion(tokens: ConnectorTokens, events: string[] = []) {
     requests: [] as { url: string; authorization: string | null }[],
     answer: (): Promise<Response> | Response | null => null,
     onToken: (): Response | null => null,
+    // つなぐ・切断する要求（登録・認可コードの交換・取り消し）への答え。null なら相手が受ける
+    onConnect: (): Promise<Response | null> | Response | null => null,
+    // 相手が許可のページで出し、まだ使われていない認可コードと、それを受け取れるクライアントの ID・PKCE の値
+    codes: new Map<string, { readonly clientId: string; readonly challenge: string }>(),
+    registered: [] as Record<string, unknown>[],
+    exchanged: [] as Record<string, string>[],
+    revoked: [] as string[],
+    issued: [] as ConnectorTokens[],
+    // つないだときに出した access token のうち、取り消していないもの
+    granted: new Set<string>(),
     onCall: (): CallToolResult | Promise<CallToolResult> => ({ content: [{ type: "text", text: "page body" }] }),
   };
   const peer = createMcpHandler(() => {
@@ -85,8 +96,37 @@ export function fakeNotion(tokens: ConnectorTokens, events: string[] = []) {
     const request = new Request(url, { ...init, signal: null });
     const authorization = request.headers.get("authorization");
     upstream.requests.push({ url, authorization });
+    if (url === REGISTER_URL) {
+      const special = await upstream.onConnect();
+      if (special !== null) return special;
+      upstream.registered.push((await request.json()) as Record<string, unknown>);
+      return Response.json({ client_id: `client-${upstream.registered.length}` }, { status: 201 });
+    }
     if (url === TOKEN_URL) {
       const form = new URLSearchParams(await request.text());
+      const revoking = form.get("token");
+      const isExchange = form.get("grant_type") === "authorization_code";
+      if (revoking !== null || isExchange) {
+        const special = await upstream.onConnect();
+        if (special !== null) return special;
+      }
+      if (revoking !== null) {
+        upstream.revoked.push(revoking);
+        upstream.granted.delete(revoking);
+        return new Response(null, { status: 200 });
+      }
+      if (isExchange) {
+        const code = form.get("code")!;
+        const found = upstream.codes.get(code);
+        upstream.exchanged.push(Object.fromEntries(form));
+        upstream.codes.delete(code);
+        if (found === undefined || found.clientId !== form.get("client_id") || found.challenge !== createHash("sha256").update(form.get("code_verifier")!).digest("base64url")) return Response.json({ error: "invalid_grant" }, { status: 400 });
+        const n = upstream.issued.length + 1;
+        const tokens = { access_token: `issued-access-${n}`, refresh_token: `issued-refresh-${n}` };
+        upstream.issued.push(tokens);
+        upstream.granted.add(tokens.access_token);
+        return Response.json({ ...tokens, expires_in: 3600 });
+      }
       upstream.refreshes.push(form.get("refresh_token")!);
       // 答えるまでの間に、重なったほかの呼び出しを進ませる
       for (let turn = 0; turn < 50; turn += 1) await nextTurn();
@@ -106,8 +146,9 @@ export function fakeNotion(tokens: ConnectorTokens, events: string[] = []) {
       upstream.requests.push({ url: location, authorization });
       return new Response("landed", { status: 500 });
     }
-    if (authorization !== `Bearer ${upstream.valid}`) return new Response("denied", { status: 401 });
-    events.push(`used ${upstream.valid}`);
+    const token = authorization?.replace("Bearer ", "") ?? "";
+    if (token !== upstream.valid && !upstream.granted.has(token)) return new Response("denied", { status: 401 });
+    events.push(`used ${token}`);
     return peer.fetch(request);
   }
   return { upstream, fetch };

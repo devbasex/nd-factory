@@ -13,6 +13,7 @@ import { sealCode } from "@nd-factory/core/sealed-code";
 import type { z } from "zod";
 import { readMachine } from "../machines/rows.ts";
 import { load, loadAll } from "../projects/rows.ts";
+import { isInScope } from "../plugins/scope.ts";
 import type { FeatureFlags } from "../saas/flags.ts";
 import { usableInGroup } from "../secrets/account-groups.ts";
 import { isLive, isSameRun, sessionOfRequest, startedAt, stillSeated } from "./session-givable.ts";
@@ -92,7 +93,8 @@ export async function readUsableConnector(db: Db, flags: Pick<FeatureFlags, "val
   const { own, shared } = usable(connections.map(({ row }) => row).filter((row) => row.connector === connector));
   // 同じグループの接続が使えなくても（本人が無効にしたときも）、「どのグループでも使う」接続へは落とさない。別のアカウントで黙って続けると、取り違えになる
   const chosen = own.length > 0 ? own : shared;
-  const enabled = chosen.filter((row) => row.enabled !== false);
+  // 使う範囲から外したプロジェクトも、無効と同じに断る
+  const enabled = chosen.filter((row) => row.enabled !== false && (row.scope === undefined || isInScope(row.scope, caller.projectId)));
   if (chosen.length > 0 && enabled.length === 0) return { ok: false, refusal: "turned_off" };
   const connection = enabled.find((row) => row.state === "connected") ?? enabled[0];
   if (connection === undefined || !(await hasApp(db, connection))) return { ok: false, refusal: "not_connected" };

@@ -1,0 +1,340 @@
+import { type Connector, connectorsOn } from "@nd-factory/contracts/connectors";
+import { FEATURE_DISABLED } from "@nd-factory/contracts/feature-flags";
+import type { HeldAccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
+import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
+import { connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorConnectionWriterOf, connectorFlowCodec, connectorFlowKey, type ConnectorFlowRow, connectorLimitCodec, connectorLimitKey, connectorValueCodec, connectorValueKey } from "@nd-factory/contracts/rows/connectors";
+import type { PluginScope } from "@nd-factory/contracts/rows/users";
+import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import type { Db } from "@nd-factory/core/db";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import { type Id, newCodeVerifier, newId, newOauthState } from "@nd-factory/core/ids";
+import { errorNameOf } from "@nd-factory/core/log";
+import { type Caller, callerOf, isListed, isOwnerOnly, oneByOne, usedIn } from "../plugins/caller.ts";
+import { withFuture, withoutUnseen, withProjects } from "../plugins/scope.ts";
+import { load, loadAll, type Loaded, personOf, repositoriesOf } from "../projects/rows.ts";
+import type { FeatureFlags } from "../saas/index.ts";
+import { groupToEnter, groupToList, refOf, visibleToCaller, whenGroupsOn } from "../secrets/account-group-choices.ts";
+import type { PrivateRepositoryCheck } from "../secrets/delivery.ts";
+import { failed, pageOf } from "../teams/rules.ts";
+import { readTeam } from "../teams/teams.ts";
+import { authorizeUrlOf, exchangeCode, isIssuer, registerClient } from "./authorization.ts";
+import type { ConnectorCipher, ConnectorTokens } from "./cipher.ts";
+import type { PeerDeps } from "./endpoints.ts";
+import { type DisconnectTarget, type Removal, revokeTokens } from "./removal.ts";
+import { expiryOf } from "./tokens.ts";
+
+// 本人のコネクタの接続の操作（docs/nd-factory/connector-connections.md の「接続の操作」）。どれも呼んだ人の行だけを読み書きする。
+// 相手の token は、認可コードと交換したときだけここを通り、暗号化して保存する。保存した token は、この関数では復号できない
+
+export type ConnectionModuleDeps = PeerDeps & {
+  readonly flags: Pick<FeatureFlags, "isOn" | "valuesFor">;
+  readonly webOrigin: string;
+  // 呼ぶたびに、まとめて確かめる間だけ使う判定を返す
+  readonly privateRepositories: () => PrivateRepositoryCheck;
+  readonly seal: ConnectorCipher["seal"];
+  // token を復号できる中継の関数に、取り消しと削除を頼む
+  readonly disconnect: (target: DisconnectTarget) => Promise<Removal>;
+};
+
+const TABLE = "connectors";
+// 許可のページを開いてから戻るまでに待つ長さ
+const FLOW_LIFETIME_MS = 10 * 60_000;
+
+const refused = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
+const NOT_FOUND = refused(404, "not_found");
+const OFF = refused(FEATURE_DISABLED.status, FEATURE_DISABLED.code);
+const SCOPE_INSUFFICIENT = refused(403, "scope_insufficient");
+const TAKEN = refused(409, "connection_taken");
+const UNREACHABLE = refused(503, "connector_unreachable");
+const FLOW_INVALID = refused(409, "connection_flow_invalid");
+const CODE_REJECTED = refused(409, "connection_code_rejected");
+
+// 出してよい種類（全体と種類のトグルが両方 On）。どちらかが Off の種類の接続は、読ませず、変えさせない
+type Handle = (item: unknown, ctx: HandlerContext, on: readonly Connector[]) => Promise<HandlerOutput>;
+
+type Read = Loaded<ConnectorConnectionRow>;
+const connectionsOf = (db: Db, userId: string): Promise<Read[]> => loadAll(db, connectorConnectionCodec, connectorConnectionKey({ holder_id: userId, connection_id: "" }).pk, "CONNECTION#", TABLE);
+const scopeOf = ({ scope }: Pick<ConnectorConnectionRow, "scope">): { readonly scope: PluginScope } => ({ scope: scope ?? { kind: "all", excluded_project_ids: [] } });
+const groupColumn = (column: ConnectorConnectionRow["account_group"]): Pick<ConnectorConnectionRow, "account_group"> => (column === undefined ? {} : { account_group: column });
+
+/** 呼び出した主体に見える接続。委任には委任の範囲で使うもの、ミッションのセッションの AI にはそのセッションで使えるものだけ */
+async function readVisible(ctx: HandlerContext): Promise<{ readonly caller: Caller; readonly all: Read[]; readonly shown: Read[] }> {
+  const caller = await callerOf(ctx);
+  const [all, isVisible] = await Promise.all([connectionsOf(ctx.db, caller.userId), visibleToCaller(ctx)]);
+  return { caller, all, shown: all.filter(({ row }) => isListed(scopeOf(row), caller) && isVisible(row)) };
+}
+
+const shownGroup = (row: ConnectorConnectionRow, isDelegated: boolean): HeldAccountGroupRef | null => (isDelegated ? null : refOf(row.account_group));
+const changed = (row: ConnectorConnectionRow, isDelegated: boolean, version: number): HandlerOutput["result"] => {
+  const { connection_id, connector, state, enabled = true } = row;
+  return { ok: true, item: { connection_id, connector, account_group: shownGroup(row, isDelegated), state, enabled, version } };
+};
+
+/** 種類を止めているチーム。呼び出した人に見えるものだけ */
+async function stoppedTeams(db: Db, { shownTeams }: Caller): Promise<(connector: string) => { team_id: Id<"team">; name: string }[]> {
+  const stopped = await Promise.all(
+    [...shownTeams].map(async (team_id) => {
+      const limits = await loadAll(db, connectorLimitCodec, connectorLimitKey({ holder_id: team_id, connector: "" }).pk, "LIMIT#", TABLE);
+      const connectors = limits.filter(({ row }) => row.limit === "stopped").map(({ row }) => row.connector);
+      const name = connectors.length === 0 ? undefined : (await readTeam(db, team_id))?.row.name;
+      return name === undefined ? [] : connectors.map((connector) => ({ connector, team: { team_id, name } }));
+    }),
+  );
+  return (connector) => stopped.flat().flatMap((one) => (one.connector === connector ? [one.team] : []));
+}
+
+const list: Handle = async (raw, ctx, on) => {
+  const { account_group, ...paging } = raw as { readonly account_group?: HeldAccountGroupRef; readonly limit?: number; readonly cursor?: string };
+  const { caller, shown } = await readVisible(ctx);
+  // 委任には、アカウントグループを分けていることも見せない
+  const only = account_group === undefined ? undefined : caller.isDelegated ? null : await groupToList(ctx, account_group);
+  if (only === null) return NOT_FOUND;
+  const rows = shown.map(({ row }) => row).filter((row) => on.some(({ id }) => id === row.connector) && (only === undefined || row.account_group === only.column));
+  const page = pageOf(rows, (row) => row.connection_id, paging);
+  const stopped = await stoppedTeams(ctx.db, caller);
+  const items = page.items.map((row) => {
+    const { connection_id, connector, state, access, enabled = true, connected_at, version } = row;
+    return {
+      connection_id, connector, state, access, enabled, connected_at, version,
+      account_group: shownGroup(row, caller.isDelegated),
+      stopped_teams: stopped(connector),
+      project_ids: usedIn(scopeOf(row), caller),
+      future_projects: caller.isDelegated ? null : scopeOf(row).scope.kind === "all",
+      owner_only: isOwnerOnly(scopeOf(row), caller),
+    };
+  });
+  return { result: { ok: true, items, next_cursor: page.next_cursor }, writes: [] };
+};
+
+/** 公開のリポジトリを含むか、含まないと確かめられないプロジェクト */
+async function openProjects({ privateRepositories }: ConnectionModuleDeps, db: Db, projectIds: ReadonlySet<string>): Promise<ReadonlySet<string>> {
+  const isPrivate = privateRepositories();
+  const open = await Promise.all(
+    [...projectIds].map(async (id) => {
+      const repositories = await repositoriesOf(db, id);
+      return (await Promise.all(repositories.map(({ row }) => isPrivate(row)))).every(Boolean) ? [] : [id];
+    }),
+  );
+  return new Set(open.flat());
+}
+
+type Entering = { readonly ok: true; readonly column: ConnectorConnectionRow["account_group"]; readonly guards: readonly TransactItem[] } | { readonly ok: false; readonly refusal: HandlerOutput };
+
+/**
+ * 接続を入れるか移す先を確かめる。1 つのアカウントグループに、同じ種類の接続は 1 つだけ。guards は、並んだ入れる操作を片方ずつ通し、
+ * 並んで消したアカウントグループに接続を残さないための書き込み。見逃しが無いよう、接続は、版を上げる行より後に読む
+ */
+async function enter(ctx: HandlerContext, userId: string, connector: string, wanted: HeldAccountGroupRef | undefined): Promise<Entering> {
+  const serial = await oneByOne(ctx.db, userId);
+  const group = await groupToEnter(ctx, wanted);
+  if (!group.ok) return { ok: false, refusal: refused(group.status, group.reason) };
+  const connections = await connectionsOf(ctx.db, userId);
+  if (connections.some(({ row }) => row.connector === connector && group.sameName.includes(row.account_group))) return { ok: false, refusal: TAKEN };
+  return { ok: true, column: group.column, guards: [serial, ...group.guards] };
+}
+
+type Create = { readonly connector: string; readonly account_group?: HeldAccountGroupRef; readonly connection_id?: string };
+
+const create = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
+  const { connector: id, account_group, connection_id } = raw as Create;
+  const connector = on.find((one) => one.id === id);
+  if (connector === undefined) return OFF;
+  // チームが登録したアプリでつなぐ形は、チームの登録を作るとき（設計書の順 5）に足す
+  if (connector.app !== "auto") throw new Error("チームのアプリでつなぐ操作は、まだ作っていない");
+  const { caller, shown } = await readVisible(ctx);
+  if (caller.isDelegated && account_group !== undefined) return NOT_FOUND;
+
+  let target: Pick<ConnectorFlowRow, "connection_id" | "reconnects" | "access" | "account_group" | "scope">;
+  if (connection_id !== undefined) {
+    // つなぎ直しは、アカウントグループを変えない
+    if (account_group !== undefined) return refused(400, "item_invalid");
+    const row = shown.find((one) => one.row.connection_id === connection_id && one.row.connector === id)?.row;
+    if (row === undefined) return NOT_FOUND;
+    if (isOwnerOnly(scopeOf(row), caller)) return SCOPE_INSUFFICIENT;
+    target = { connection_id: row.connection_id, reconnects: true, access: row.access };
+  } else {
+    if (caller.isDelegated && caller.shown.size === 0) return SCOPE_INSUFFICIENT;
+    const place = await enter(ctx, caller.userId, id, account_group);
+    if (!place.ok) return place.refusal;
+    const open = await openProjects(deps, ctx.db, caller.shown);
+    const project_ids = [...caller.shown].filter((one) => !open.has(one)) as Id<"prj">[];
+    // 使えるプロジェクトが 1 つも無い接続は、つないだ委任からも見えない
+    if (caller.isDelegated && project_ids.length === 0) return SCOPE_INSUFFICIENT;
+    const scope: PluginScope = caller.isDelegated ? { kind: "selected", project_ids } : { kind: "all", excluded_project_ids: [...open] as Id<"prj">[] };
+    target = { connection_id: newId("cnn", ctx.clock), reconnects: false, access: "read", scope, ...groupColumn(place.column) };
+  }
+
+  const clientId = await registerClient(deps, connector, deps.webOrigin);
+  if (clientId === null) return UNREACHABLE;
+  const expiresAtMs = ctx.clock.epochMs() + FLOW_LIFETIME_MS;
+  const flow = {
+    version: 1,
+    state: newOauthState(),
+    holder_id: caller.userId,
+    connector: id,
+    ...target,
+    app: { kind: "auto" as const, client_id: clientId },
+    code_verifier: newCodeVerifier(),
+    expires_at: new Date(expiresAtMs).toISOString(),
+    expire_at: expireAtSeconds(expiresAtMs),
+  };
+  return {
+    result: { ok: true, item: { state: flow.state, authorize_url: authorizeUrlOf(connector, { ...flow, clientId }, deps.webOrigin), expires_at: flow.expires_at } },
+    writes: [putIfAbsent({ table: TABLE, item: rowToCreate(connectorFlowCodec, flow), onConflict: "fail" })],
+  };
+};
+
+/** 相手と交換し終えた許可。確定の組み直しで呼び直されても、1 回しか使えない認可コードを送り直さない */
+type Granted = { readonly flow: ConnectorFlowRow; readonly connector: Connector; readonly clientId: string; readonly tokens: ConnectorTokens; readonly ciphertext: Uint8Array<ArrayBuffer>; readonly expiresIn: number | undefined };
+const GRANTED = Symbol("交換し終えた許可");
+function grantedOf({ requestScope }: HandlerContext): Map<string, Granted> {
+  const found = (requestScope.get(GRANTED) as Map<string, Granted> | undefined) ?? new Map<string, Granted>();
+  requestScope.set(GRANTED, found);
+  return found;
+}
+
+type Place = { readonly ok: true; readonly before: Read | null; readonly guards: readonly TransactItem[] } | { readonly ok: false; readonly refusal: HandlerOutput };
+
+/** 許可を終えた接続を、今も書けるか。始めた後に、つなぎ直す接続か入れるアカウントグループが無くなっていれば、初めからつなぎ直す */
+async function placeOf(ctx: HandlerContext, flow: ConnectorFlowRow): Promise<Place> {
+  if (flow.reconnects) {
+    const before = (await readVisible(ctx)).shown.find(({ row }) => row.connection_id === flow.connection_id);
+    return before === undefined ? { ok: false, refusal: FLOW_INVALID } : { ok: true, before, guards: [] };
+  }
+  const place = await enter(ctx, flow.holder_id, flow.connector, refOf(flow.account_group));
+  if (place.ok) return { ok: true, before: null, guards: place.guards };
+  return { ok: false, refusal: place.refusal === TAKEN ? TAKEN : FLOW_INVALID };
+}
+
+async function connectionWrites(ctx: HandlerContext, { flow, ciphertext, expiresIn }: Granted, before: Read | null): Promise<{ readonly row: ConnectorConnectionRow | Omit<ConnectorConnectionRow, "incarnation" | "schema_version">; readonly writes: readonly TransactItem[] }> {
+  const { holder_id, connection_id, connector, app, access, scope } = flow;
+  const now = ctx.clock.iso();
+  const read = await load(ctx.db, connectorValueCodec, connectorValueKey({ holder_id, target_id: connection_id }), TABLE);
+  const value = { version: 1, target_id: connection_id, holder_id, ciphertext, ...expiryOf(expiresIn, ctx.clock), updated_at: now };
+  // 前の token の「更新中」の印は引き継がない
+  const valueWrite =
+    read === null
+      ? putIfAbsent({ table: TABLE, item: rowToCreate(connectorValueCodec, value), onConflict: "rebuild" })
+      : replaceRead({ table: TABLE, codec: connectorValueCodec, read, next: { ...value, schema_version: read.row.schema_version, incarnation: read.row.incarnation }, onConflict: "rebuild" });
+  if (before !== null) {
+    const next: ConnectorConnectionRow = { ...before.row, app, state: "connected", connected_at: now, updated_at: now };
+    return { row: next, writes: [replaceRead({ table: TABLE, codec: connectorConnectionWriterOf(next), read: before, next, onConflict: "rebuild" }), valueWrite] };
+  }
+  const row = { version: 1, connection_id, holder_id, connector, app, access, state: "connected" as const, ...(scope === undefined ? {} : { scope }), ...groupColumn(flow.account_group), connected_at: now, updated_at: now };
+  return { row, writes: [putIfAbsent({ table: TABLE, item: rowToCreate(connectorConnectionWriterOf(row), row), onConflict: "rebuild" }), valueWrite] };
+}
+
+type Complete = { readonly state: string; readonly code: string; readonly iss?: string };
+
+/** 途中の行を消してから、認可コードを token に交換する。戻りは 1 回しか使えない */
+async function exchange(deps: ConnectionModuleDeps, ctx: HandlerContext, on: readonly Connector[], { state, code, iss }: Complete, userId: Id<"usr">): Promise<Granted | HandlerOutput> {
+  const read = await load(ctx.db, connectorFlowCodec, connectorFlowKey({ holder_id: userId, state }), TABLE);
+  // TTL の削除は遅れるので、期限はこの列で照らす
+  if (read === null || Date.parse(read.row.expires_at) <= ctx.clock.epochMs()) return FLOW_INVALID;
+  const flow = read.row;
+  const connector = on.find(({ id }) => id === flow.connector);
+  if (connector === undefined) return OFF;
+  if (flow.app.kind !== "auto") throw new Error("チームのアプリでつなぐ操作は、まだ作っていない");
+  const place = await placeOf(ctx, flow);
+  if (!place.ok) return place.refusal;
+
+  const taken = await ctx.checkRequester([deleteIfVersion({ table: TABLE, key: connectorFlowKey(flow), expect: read.stored, onConflict: "state_mismatch" })]);
+  if (taken.kind !== "committed") return FLOW_INVALID;
+  if (!isIssuer(connector, iss)) return CODE_REJECTED;
+  const clientId = flow.app.client_id;
+  const answer = await exchangeCode(deps, connector, { ...flow, clientId }, code, deps.webOrigin);
+  if (answer.kind === "rejected") return CODE_REJECTED;
+  // 届かなかっただけなら、同じ戻りでもう一度試せるよう、途中の行を戻す
+  if (answer.kind === "unreachable") return { ...UNREACHABLE, writes: [putIfAbsent({ table: TABLE, item: rowToCreate(connectorFlowCodec, flow), onConflict: "fail" })] };
+  const { tokens, expiresIn } = answer;
+  const ciphertext = await deps.seal(tokens, { holder_id: flow.holder_id, target_id: flow.connection_id, connector: connector.id });
+  return { flow, connector, clientId, tokens, ciphertext, expiresIn };
+}
+
+const complete = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
+  const item = raw as Complete;
+  const { userId, isDelegated } = await callerOf(ctx);
+  const grants = grantedOf(ctx);
+  const granted = grants.get(item.state) ?? (await exchange(deps, ctx, on, item, userId));
+  if ("result" in granted) return granted;
+  grants.set(item.state, granted);
+  const place = await placeOf(ctx, granted.flow);
+  if (!place.ok) {
+    // 交換している間に、同じ種類をつないだか、つなぎ直す先が消えた。保存しない token を、相手に残さない
+    await revokeTokens({ ...deps, policy: "http-connector-connect" }, granted.connector, { client_id: granted.clientId }, granted.tokens).catch((error: unknown) => deps.log.warn("保存しないコネクタの token を取り消せない", { error: errorNameOf(error), connector: granted.connector.id }));
+    return place.refusal;
+  }
+  const { row, writes } = await connectionWrites(ctx, granted, place.before);
+  return { result: changed(row as ConnectorConnectionRow, isDelegated, (place.before?.row.version ?? 0) + 1), writes: [...writes, ...place.guards] };
+};
+
+type Update = {
+  readonly connection_id: string;
+  readonly version: number;
+  readonly enabled?: boolean;
+  readonly account_group?: HeldAccountGroupRef;
+  readonly future_projects?: boolean;
+  readonly add_project_ids?: readonly Id<"prj">[];
+  readonly remove_project_ids?: readonly Id<"prj">[];
+};
+
+const update: Handle = async (raw, ctx, on) => {
+  const { connection_id, version, enabled, account_group, future_projects, add_project_ids: add = [], remove_project_ids: remove = [] } = raw as Update;
+  const { caller, shown } = await readVisible(ctx);
+  const read = shown.find(({ row }) => row.connection_id === connection_id);
+  if (read === undefined || (caller.isDelegated && account_group !== undefined) || ![...add, ...remove].every((id) => caller.shown.has(id))) return NOT_FOUND;
+  const { row } = read;
+  if (!on.some(({ id }) => id === row.connector)) return OFF;
+  if (row.version !== version) return refused(409, "version_mismatch");
+  // 「すべて」の形にするのは本人だけ。行の全部に効く変更は、範囲の外にも効くものにはできない
+  if (caller.isDelegated && (future_projects !== undefined || (enabled !== undefined && isOwnerOnly(scopeOf(row), caller)))) return SCOPE_INSUFFICIENT;
+
+  // ミッションのセッションの AI は、自分のセッションのものへだけ移せる。ほかは、在るグループかによらず同じ 404 になる（groupToEnter）
+  const place = account_group === undefined || account_group === refOf(row.account_group) ? null : await enter(ctx, caller.userId, row.connector, account_group);
+  if (place?.ok === false) return place.refusal;
+
+  const seen = withoutUnseen(scopeOf(row).scope, caller.visible);
+  const scope = withProjects(future_projects === undefined ? seen : withFuture(seen, future_projects, caller.visible), [...add], [...remove]);
+  const { account_group: before, ...kept } = row;
+  const next: ConnectorConnectionRow = { ...kept, enabled: enabled ?? row.enabled ?? true, scope, ...groupColumn(place === null ? before : place.column), updated_at: ctx.clock.iso() };
+  return {
+    result: changed(next, caller.isDelegated, version + 1),
+    writes: [replaceRead({ table: TABLE, codec: connectorConnectionWriterOf(next), read, next, onConflict: "version_mismatch" }), ...(place?.guards ?? [])],
+  };
+};
+
+// 確かめてから頼むまでに接続の行が変わったら（token の更新の印・道具の一覧の読み直しなど）、確かめ直す回数
+const DELETE_ATTEMPTS = 3;
+
+const remove = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
+  const { connection_id } = raw as Pick<ConnectorConnectionRow, "connection_id">;
+  for (let attempt = 0; attempt < DELETE_ATTEMPTS; attempt += 1) {
+    const { caller, shown } = await readVisible(ctx);
+    const row = shown.find((one) => one.row.connection_id === connection_id)?.row;
+    if (row === undefined) return NOT_FOUND;
+    if (!on.some(({ id }) => id === row.connector)) return OFF;
+    if (isOwnerOnly(scopeOf(row), caller)) return SCOPE_INSUFFICIENT;
+    const mismatch = refused(409, "state_mismatch");
+    if (!(await ctx.checkRequester())) return mismatch;
+    const { holder_id, version, incarnation, connector } = row;
+    const removal = await deps.disconnect({ holder_id, connection_id, version, incarnation });
+    if (removal !== "changed") return { result: { ok: true, item: { connection_id, connector, revoked: removal === "revoked" } }, writes: [] };
+  }
+  return refused(409, "state_mismatch");
+};
+
+export function createConnectionHandlers(deps: ConnectionModuleDeps): Readonly<Record<string, Handler>> {
+  const guarded =
+    (handle: Handle): Handler =>
+    async (item, ctx) => {
+      const on = connectorsOn(new Map((await deps.flags.valuesFor(personOf(ctx))).map((flag) => [flag.name, flag.on])));
+      return on.length === 0 ? OFF : handle(item, ctx, on);
+    };
+  return {
+    "connections.list": guarded(list),
+    "connections.create": guarded((item, ctx, on) => whenGroupsOn(deps.flags, (raw, c) => create(deps)(raw, c, on))(item, ctx)),
+    "connections.complete": guarded(complete(deps)),
+    "connections.update": guarded((item, ctx, on) => whenGroupsOn(deps.flags, (raw, c) => update(raw, c, on))(item, ctx)),
+    "connections.delete": guarded(remove(deps)),
+  };
+}

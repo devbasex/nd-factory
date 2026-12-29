@@ -14,6 +14,7 @@ import type { LambdaFunctionURLEvent } from "aws-lambda";
 import { type ConnectorCipher, createConnectorCipher } from "../modules/connectors/cipher.ts";
 import type { Admission, ConnectorCallRecord, ConnectorGrant, ConnectorRelayDeps } from "../modules/connectors/ports.ts";
 import { purgeConnectors } from "../modules/connectors/purge.ts";
+import { disconnect, type DisconnectTarget, type Removal } from "../modules/connectors/removal.ts";
 import { createConnectorRelay } from "../modules/connectors/relay.ts";
 import { createConnectorStore } from "../modules/connectors/store.ts";
 import { type ConnectorCaller, readConnectorCaller, readUsableConnector } from "../modules/local/connector-proofs.ts";
@@ -22,7 +23,7 @@ import { tableNamesOf } from "./api-fn.ts";
 
 // コネクタの中継の関数（Lambda）の起点（docs/nd-factory/connectors.md の「コネクタの中継」）。関数の URL で受け、証明の確かめ・表・鍵・操作の記録を
 // 中継の本体につなぎ、応答を少しずつ流す。相手の token を復号できるのはこの関数だけなので、残せない接続の取り消しと削除（「消し方」）も、
-// 定期のスケジュールに起こされて行う
+// 定期のスケジュールに起こされて行う。本人の切断も、api-fn に呼ばれて行う
 
 const FN = "connector-fn";
 // 接続に取りかかる前に、残り時間がこれより短ければ止めて次の回に回す。取り消しの要求の全体の期限（http-connector-token の 20 秒）より長くする
@@ -30,6 +31,9 @@ const PURGE_RESERVE_MS = 60_000;
 
 /** スケジュールが渡す入力。関数の URL の要求はいつも requestContext を持つので、外からこの形では呼べない */
 type PurgeEvent = { readonly scheduled: "purge" };
+
+/** api-fn が切断のときに渡す入力（connector-disconnect.ts）。呼べるのは、この関数を呼ぶ権限を持つ api-fn だけ */
+export type DisconnectEvent = { readonly disconnect: DisconnectTarget };
 
 export type ConnectorFnDeps = Pick<ConnectorRelayDeps, "fetch" | "wait"> & {
   readonly db: Db;
@@ -125,7 +129,7 @@ export function createConnectorHandler(deps: () => ConnectorFnDeps): (event: Lam
       store: createConnectorStore(ready.db),
       cipher: ready.cipher,
       record: (call) => record(ready, requestId, call),
-      settingsUrl: `${ready.webOrigin}/me?item=connectors`,
+      settingsUrl: `${ready.webOrigin}/me?item=plugins`,
       clock: ready.clock,
       log,
       ...(ready.fetch === undefined ? {} : { fetch: ready.fetch }),
@@ -147,6 +151,10 @@ export function createConnectorHandler(deps: () => ConnectorFnDeps): (event: Lam
   };
 }
 
+/** 本人の接続 1 つを、相手へ取り消しを求めてから消す */
+export const disconnectConnection = ({ db, cipher, clock, logFor, fetch }: ConnectorFnDeps, { disconnect: target }: DisconnectEvent, requestId: string): Promise<Removal> =>
+  disconnect({ db, cipher, clock, log: logFor(requestId), policy: "http-connector-connect", ...(fetch === undefined ? {} : { fetch }) }, target);
+
 function defaultConnectorFnDeps(env: Readonly<Record<string, string | undefined>>): ConnectorFnDeps {
   const webOrigin = env[API_ENV_NAMES.webOrigin];
   const keyId = env[API_ENV_NAMES.connectorsKeyId];
@@ -159,6 +167,14 @@ function defaultConnectorFnDeps(env: Readonly<Record<string, string | undefined>
 
 // 実行環境ごとに 1 回だけ組む。フラグの読んだ値を使い回す
 let ready: ConnectorFnDeps | undefined;
-const handle = createConnectorHandler(() => (ready ??= defaultConnectorFnDeps(process.env)));
+const deps = (): ConnectorFnDeps => (ready ??= defaultConnectorFnDeps(process.env));
+const handle = createConnectorHandler(deps);
 
-export const handler = awslambda.streamifyResponse<LambdaFunctionURLEvent | PurgeEvent>((event, stream, context) => handle(event, (head) => awslambda.HttpResponseStream.from(stream, head), () => context.getRemainingTimeInMillis()));
+export const handler = awslambda.streamifyResponse<LambdaFunctionURLEvent | PurgeEvent | DisconnectEvent>(async (event, stream, context) => {
+  if ("disconnect" in event) {
+    // 関数の URL への応答でないので、状態とヘッダーを付けずに、結果だけを返す
+    stream.end(JSON.stringify(await disconnectConnection(deps(), event, context.awsRequestId)));
+    return;
+  }
+  await handle(event, (head) => awslambda.HttpResponseStream.from(stream, head), () => context.getRemainingTimeInMillis());
+});

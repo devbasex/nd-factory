@@ -17,7 +17,7 @@ export type SessionOwner = { readonly userId: string | null; readonly projectId:
 // リポジトリが非公開と確かめられたときだけ真。分からなければ公開とみなす
 export type PrivateRepositoryCheck = (repository: RepositoryRow) => Promise<boolean>;
 
-export function createPrivateRepositoryCheck(github: GithubApp | null, log: Logger): PrivateRepositoryCheck {
+export function createPrivateRepositoryCheck(github: Pick<GithubApp, "installation"> | null, log: Logger): PrivateRepositoryCheck {
   return async ({ installation_id, github_repo }) => {
     if (github === null) return false;
     try {
@@ -27,6 +27,19 @@ export function createPrivateRepositoryCheck(github: GithubApp | null, log: Logg
       log.warn("リポジトリが公開かどうかを確かめられない", { error: error instanceof Error ? error.name : "unknown" });
       return false;
     }
+  };
+}
+
+/** 多くのリポジトリを一度に確かめる間だけ、導入 1 つを 1 回だけ読む判定を作る */
+export function createPrivateRepositoriesCheck(github: Pick<GithubApp, "installation"> | null, log: Logger): () => PrivateRepositoryCheck {
+  return () => {
+    const read = new Map<number, ReturnType<GithubApp["installation"]>>();
+    const installation: GithubApp["installation"] = (id) => {
+      const found = read.get(id) ?? github!.installation(id);
+      read.set(id, found);
+      return found;
+    };
+    return createPrivateRepositoryCheck(github === null ? null : { installation }, log);
   };
 }
 
