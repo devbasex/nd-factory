@@ -36,7 +36,7 @@ const overflow = async (on, label) => {
       .map((el) => `${el.tagName}.${el.className}: ${el.textContent.slice(0, 30)}`);
   });
   check(`はみ出さない ${label}`, over.length === 0, over.slice(0, 3).join(" / "));
-  if (shots) await on.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.png`, fullPage: true });
+  if (shots) await on.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.webp`, fullPage: true });
 };
 
 // 定義の形と決まりは packages/contracts/test/onboarding.test.ts が確かめる。ここでは、モックが同じ定義と上限で動くかを見る

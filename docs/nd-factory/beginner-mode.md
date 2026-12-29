@@ -144,13 +144,13 @@ nd-factory が回す開発（B）のための機能である。Issue は [#1689]
 
 | 見る所 | PC | スマートフォン |
 | --- | --- | --- |
-| 進め方を選ぶ | [選ぶ前](mock/issue-1708-choose.png)・[選んだ後の「用意するもの」](mock/issue-1708-prepare.png) | [選ぶ前](mock/issue-1708-choose-phone.png)・[選んだ後](mock/issue-1708-prepare-phone.png) |
-| 1 つだけ開いたステップ | [チームを作成](mock/issue-1708-steps.png) | [チームを作成](mock/issue-1708-steps-phone.png) |
-| GitHub のアカウントを用意 | [持っているかを選ぶ](mock/issue-1708-account.png)・[これから作る人](mock/issue-1708-signup.png) | [持っているかを選ぶ](mock/issue-1708-account-phone.png)・[これから作る人](mock/issue-1708-signup-phone.png) |
-| 最初のリポジトリを作成 | [名前を埋めた欄](mock/issue-1708-repository.png) | [名前を埋めた欄](mock/issue-1708-repository-phone.png) |
-| GitHub と接続 | [選ぶ所の図](mock/issue-1708-github.png) | [選ぶ所の図](mock/issue-1708-github-phone.png) |
-| マシンを登録 | [ターミナルの開き方](mock/issue-1708-machine.png) | [ターミナルの開き方](mock/issue-1708-machine-phone.png) |
-| 招かれた人・通常モードの人 | [招かれた人](mock/issue-1708-invited.png)・[通常モード](mock/issue-1708-standard.png) | [招かれた人](mock/issue-1708-invited-phone.png)・[通常モード](mock/issue-1708-standard-phone.png) |
+| 進め方を選ぶ | [選ぶ前](test-procedure/images/beginner-setup-choose.png)・[選んだ後の「用意するもの」](manual/images/beginner-setup-prepare.webp) | [選ぶ前](mock/issue-1708-choose-phone.png)・[選んだ後](mock/issue-1708-prepare-phone.png) |
+| 1 つだけ開いたステップ | [チームを作成](manual/images/beginner-setup-steps.webp) | [チームを作成](manual/images/beginner-setup-steps-phone.webp) |
+| GitHub のアカウントを用意 | [持っているかを選ぶ](mock/issue-1708-account.png)・[これから作る人](manual/images/beginner-setup-signup.webp) | [持っているかを選ぶ](mock/issue-1708-account-phone.png)・[これから作る人](mock/issue-1708-signup-phone.png) |
+| 最初のリポジトリを作成 | [名前を埋めた欄](manual/images/beginner-setup-repository.webp) | [名前を埋めた欄](mock/issue-1708-repository-phone.png) |
+| GitHub と接続 | [選ぶ所の図](manual/images/beginner-setup-github.webp) | [選ぶ所の図](mock/issue-1708-github-phone.png) |
+| マシンを登録 | [ターミナルの開き方](manual/images/beginner-setup-machine.webp) | [ターミナルの開き方](mock/issue-1708-machine-phone.png) |
+| 招かれた人・通常モードの人 | [招かれた人](mock/issue-1708-invited.png)・[通常モード](mock/issue-1708-standard.png) | [招かれた人](test-procedure/images/beginner-setup-invited-phone.png)・[通常モード](mock/issue-1708-standard-phone.png) |
 
 ## オンボーディング
 
@@ -254,7 +254,7 @@ NDF の `ndf ask open` が標準出力の最後の 1 行に出す結果 JSON（N
 | 「あとで」で 1 行に畳んだ | [PC](mock/issue-3279-learn-later.png)・[スマートフォン](mock/issue-3279-learn-later-phone.png) |
 | 通常モードかトグルが Off。ツールの実行の 1 行に畳む | [PC](mock/issue-3279-learn-off.png) |
 | 自分の段の欄 | [PC](mock/issue-3279-stages.png) |
-| 段を戻した後 | [PC](mock/issue-3279-stages-reverted.png)・[スマートフォン](mock/issue-3279-stages-reverted-phone.png) |
+| 段を戻した後 | [PC](manual/images/guide-mode-learn-stages.webp)・[スマートフォン](mock/issue-3279-stages-reverted-phone.png) |
 
 ## 守り
 
@@ -326,7 +326,7 @@ NDF の `ndf safety check` が標準出力の最後の 1 行に出す結果 JSON
 | 状態 | 見え方 |
 | --- | --- |
 | 「止める」。別の道を選べる | [PC](mock/issue-1711-stop.png)・[スマートフォン](mock/issue-1711-stop-phone.png) |
-| 別の道を選んだ後 | [PC](mock/issue-1711-chosen.png) |
+| 別の道を選んだ後 | [PC](manual/images/conversation-safety-chosen.webp) |
 | 「気をつける」。選ぶボタンは無い | [PC](mock/issue-1711-care.png) |
 | トグルが Off。1 行に畳む | [PC](mock/issue-1711-off.png) |
 | 「SaaS 管理」のトグルの行 | [PC](mock/issue-1711-toggle.png) |

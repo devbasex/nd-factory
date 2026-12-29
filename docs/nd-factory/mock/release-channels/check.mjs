@@ -51,7 +51,7 @@ for (const [view, width, height] of [["pc", 1280, 800], ["phone", 390, 844]]) {
     check(`崩れない ${view} ${color} ${scene}`, found.length === 0, found.slice(0, 3).join(" / "));
     if (shots && color === "light") {
       await page.addStyleTag({ content: ".tools { display: none !important }" });
-      await page.screenshot({ path: `${shots}/issue-2695-${view}-${scene}.png`, fullPage: true });
+      await page.screenshot({ path: `${shots}/issue-2695-${view}-${scene}.webp`, fullPage: true });
     }
   }
 

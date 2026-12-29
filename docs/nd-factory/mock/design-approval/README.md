@@ -57,8 +57,8 @@
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
 | 設計の承認 | [画像](issue-2697-built-pc-design.png) | [画像](issue-2697-built-phone-design.png) |
-| 画面モックを開いた | [画像](issue-2697-built-pc-image.png) | [画像](issue-2697-built-phone-image.png) |
-| 変更要求を書く | [画像](issue-2697-built-pc-design-change.png) | [画像](issue-2697-built-phone-design-change.png) |
+| 画面モックを開いた | [画像](../../manual/images/approvals-design-image.webp) | [画像](issue-2697-built-phone-image.png) |
+| 変更要求を書く | [画像](../../manual/images/approvals-design-change.webp) | [画像](issue-2697-built-phone-design-change.png) |
 | 設計・リリース承認 | [画像](issue-3096-built-pc-release.png) | [画像](issue-3096-built-phone-release.png) |
-| 設計・リリース承認で却下の理由を書く | [画像](issue-3096-built-pc-release-reject.png) | — |
-| 進捗の「設計承認待ち」 | [画像](issue-3097-pc-progress.png) | [画像](issue-3097-phone-progress.png) |
+| 設計・リリース承認で却下の理由を書く | [画像](../../manual/images/approvals-release-reject.webp) | — |
+| 進捗の「設計承認待ち」 | [画像](../../manual/images/progress-panel.webp) | [画像](../../manual/images/progress-phone.webp) |

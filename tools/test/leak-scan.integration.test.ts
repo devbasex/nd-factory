@@ -256,6 +256,28 @@ describe("nd-factory の規則（.gitleaks.toml）", () => {
     expect(rulesByFile(result.findings)).toEqual({ "docs/not-uuid.md": ["nd-aws-account-id", "nd-aws-account-id"] });
   }, TIMEOUT);
 
+  it("可逆の WebP に現れる 3 の並びは木と履歴で当てず、WebP のほかの 12 桁と、ほかのファイルの 3 の並びは当てる（#3415）", () => {
+    // 並びは、両端の 1 桁だけが別の数字になりうる。値はソースに書かず、実行の時に繋ぐ
+    const threes = "3".repeat(10);
+    const runs = [`3${threes}3`, `0${threes}3`, `2${threes}3`, `3${threes}7`];
+    const binary = (values: string[]) =>
+      Buffer.concat(values.flatMap((value) => [Buffer.from([0x00, 0x99, 0x0e]), Buffer.from(value), Buffer.from([0xf3, 0x00, 0x0a])]));
+    const files = {
+      "docs/run.webp": binary(runs),
+      "docs/account.webp": binary([fakeAccount()]),
+      "docs/run.md": `アカウント ${runs[0]}\n`,
+      "docs/run.webp.md": `アカウント ${runs[1]}\n`,
+    };
+    const expected = {
+      "docs/account.webp": ["nd-aws-account-id"],
+      "docs/run.md": ["nd-aws-account-id"],
+      "docs/run.webp.md": ["nd-aws-account-id"],
+    };
+    expect(rulesByFile(scan(treeOf(files), ["dir", ND_CONFIG]).findings)).toEqual(expected);
+    const { root, base } = addedAndRemoved(files);
+    expect(rulesByFile(gitScan(root, ND_CONFIG, base).findings)).toEqual(expected);
+  }, TIMEOUT);
+
   it("package-lock.json の名前のファイルに置いた 12 桁も当たる（既定の全体の許可を読まない）", () => {
     const root = makeTree({ "package-lock.json": `{ "account": "${fakeAccount()}" }\n` });
     const result = scan(root, ["dir", ND_CONFIG]);

@@ -32,7 +32,7 @@ await Promise.all([[360, 740], [768, 1024], [1280, 800]].map(async ([width, heig
     const label = `${width} ${color} ${scene}`;
     check(`場面を選べている ${label}`, (await page.locator("#scene").inputValue()) === scene);
     check(`はみ出さない ${label}`, over.length === 0, over.slice(0, 3).join(" / "));
-    if (shots) await page.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.png` });
+    if (shots) await page.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.webp` });
   }
 }));
 

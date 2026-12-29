@@ -35,7 +35,7 @@ const overflow = async (label) => {
       .map((el) => `${el.tagName}.${el.className}: ${el.textContent.slice(0, 30)}`);
   });
   check(`はみ出さない ${label}`, over.length === 0, over.slice(0, 3).join(" / "));
-  if (shots) await page.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.png`, fullPage: true });
+  if (shots) await page.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.webp`, fullPage: true });
 };
 
 // 1. どの幅・配色・状態でも、横にはみ出さない。追加の 4 段も同じ

@@ -34,7 +34,7 @@ await Promise.all([[390, 800], [1280, 800]].map(async ([width, height]) => {
       .map((el) => `${el.tagName}: ${el.textContent.slice(0, 30)}`));
     const label = `${width} ${color} ${scene}`;
     check(`はみ出さない ${label}`, over.length === 0, over.slice(0, 3).join(" / "));
-    if (shots) await page.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.png` });
+    if (shots) await page.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.webp` });
   }
 }));
 
@@ -111,7 +111,7 @@ await Promise.all([[390, 844], [1280, 800]].map(async ([width, height]) => {
     });
     const label = `${width} ${color} ${lang} ${scene} ${tab}`;
     check(`はみ出しと重なりが無い ${label}`, broken.length === 0, broken.join(" / "));
-    if (shots) await sized.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.png` });
+    if (shots) await sized.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.webp` });
   }
 }));
 

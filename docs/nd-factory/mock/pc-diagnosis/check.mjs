@@ -34,7 +34,7 @@ await Promise.all([[360, 740], [768, 1024], [1280, 800]].map(async ([width, heig
       })
       .map((el) => `${el.tagName}: ${el.textContent.slice(0, 30)}`));
     check(`${width} ${color} ${scene}`, bad.length === 0, bad.join(" / "));
-    if (shots) await page.screenshot({ path: `${shots}/${scene}-${width}-${color}.png`, fullPage: true });
+    if (shots) await page.screenshot({ path: `${shots}/${scene}-${width}-${color}.webp`, fullPage: true });
   }
 }));
 

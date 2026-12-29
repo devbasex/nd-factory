@@ -28,7 +28,7 @@
 
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
-| 1 つだけの人の「プラグイン」 | [画像](issue-3187-pc-one-plugins.png) | [画像](issue-3187-phone-one-plugins.png) |
+| 1 つだけの人の「プラグイン」 | [画像](issue-2941-pc-list.png) | [画像](issue-2941-phone-list.png) |
 | 1 つだけの人の「シークレット」 | [画像](issue-3187-pc-one-secrets.png) | [画像](issue-3187-phone-one-secrets.png) |
 | 1 つだけの人の始めるダイアログ | [画像](issue-3187-pc-one-start.png) | [画像](issue-3187-phone-one-start.png) |
 | 「アカウントグループを追加」を押した | [画像](issue-3187-pc-add.png) | [画像](issue-3187-phone-add.png) |
@@ -66,22 +66,22 @@
 | アカウントのメニューの「プラグインとシークレット」 | [画像](issue-3251-pc-menu.png) | [画像](issue-3251-phone-menu.png) |
 | 「プラグイン」の表示 | [画像](issue-3251-pc-plugins.png) | [画像](issue-3251-phone-plugins.png) |
 | 「シークレット」の表示 | [画像](issue-3251-pc-secrets.png) | [画像](issue-3251-phone-secrets.png) |
-| 「アカウントグループを追加」を押した | [画像](issue-3254-pc-add.png) | [画像](issue-3254-phone-add.png) |
-| 「プラグインを追加」のページの、接続する前の Notion | [画像](issue-3320-pc-add.png) | [画像](issue-3320-phone-add.png) |
+| 「アカウントグループを追加」を押した | [画像](../../manual/images/account-groups-add.webp) | [画像](issue-3254-phone-add.png) |
+| 「プラグインを追加」のページの、接続する前の Notion | [画像](../../manual/images/connectors-add.webp) | [画像](issue-3320-phone-add.png) |
 | 接続した後の、同じページ | [画像](issue-3320-pc-add-connected.png) | [画像](issue-3320-phone-add-connected.png) |
-| 許可して戻り、接続した直後の一覧 | [画像](issue-3320-pc-connected.png) | [画像](issue-3320-phone-connected.png) |
-| コネクタを無効にした直後 | [画像](issue-3320-pc-off.png) | [画像](issue-3320-phone-off.png) |
-| コネクタの「⋯」を押した | [画像](issue-3320-pc-more.png) | [画像](issue-3320-phone-more.png) |
-| 再認証が必要 | [画像](issue-3320-pc-reauth.png) | [画像](issue-3320-phone-reauth.png) |
-| チームで停止中 | [画像](issue-3320-pc-stopped.png) | [画像](issue-3320-phone-stopped.png) |
-| 切断したが、取り消しが相手に届かなかった | [画像](issue-3320-pc-not-revoked.png) | [画像](issue-3320-phone-not-revoked.png) |
+| 許可して戻り、接続した直後の一覧 | [画像](../../manual/images/connectors-connected.webp) | [画像](issue-3320-phone-connected.png) |
+| コネクタを無効にした直後 | [画像](../../manual/images/connectors-off.webp) | [画像](issue-3320-phone-off.png) |
+| コネクタの「⋯」を押した | [画像](../../manual/images/connectors-more.webp) | [画像](../../test-procedure/images/connectors-phone.png) |
+| 再認証が必要 | [画像](../../manual/images/connectors-reauth.webp) | [画像](issue-3320-phone-reauth.png) |
+| チームで停止中 | [画像](../../manual/images/connectors-stopped.webp) | [画像](issue-3320-phone-stopped.png) |
+| 切断したが、取り消しが相手に届かなかった | [画像](../../manual/images/connectors-not-revoked.webp) | [画像](issue-3320-phone-not-revoked.png) |
 | 始めた記録と合わない戻り | [画像](issue-3320-pc-lost.png) | [画像](issue-3320-phone-lost.png) |
-| アカウントグループが 2 つの人が接続する前 | [画像](issue-3320-pc-group.png) | [画像](issue-3320-phone-group.png) |
+| アカウントグループが 2 つの人が接続する前 | [画像](../../test-procedure/images/connectors-group.png) | [画像](issue-3320-phone-group.png) |
 | アカウントグループが 2 つの人の「シークレット」 | [画像](issue-3254-pc-two-secrets.png) | [画像](issue-3254-phone-two-secrets.png) |
 | 同じ人の「プラグイン」（追加した直後） | [画像](issue-3254-pc-two-plugins.png) | [画像](issue-3254-phone-two-plugins.png) |
 | 同じ人が、シークレットを登録する欄 | [画像](issue-3254-pc-two-register.png) | [画像](issue-3254-phone-two-register.png) |
-| 同じ人が、シークレットの使うグループを変える所 | [画像](issue-3254-pc-two-move.png) | [画像](issue-3254-phone-two-move.png) |
-| 使うグループを変えた直後 | [画像](issue-3254-pc-moved.png) | [画像](issue-3254-phone-moved.png) |
+| 同じ人が、シークレットの使うグループを変える所 | [画像](../../manual/images/account-groups-move.webp) | [画像](issue-3254-phone-two-move.png) |
+| 使うグループを変えた直後 | [画像](../../manual/images/account-groups-moved.webp) | [画像](issue-3254-phone-moved.png) |
 | 同じ人の、会話のシークレットの入力のカード | [画像](issue-3254-pc-two-card.png) | [画像](issue-3254-phone-two-card.png) |
 | 同じ人の、始めるダイアログ（前に使ったプロジェクト） | [画像](issue-3325-pc-start.png) | [画像](issue-3325-phone-start.png) |
 | 同じ人の、始めるダイアログ（初めてのプロジェクト） | [画像](issue-3325-pc-start-first.png) | [画像](issue-3325-phone-start-first.png) |

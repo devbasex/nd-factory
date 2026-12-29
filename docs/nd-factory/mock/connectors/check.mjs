@@ -50,7 +50,7 @@ for (const [view, height] of [["1280", 800], ["390", 844]]) {
           for (const line of await broken()) found.push(`${label}: ${line}`);
           const axe = await new AxeBuilder({ page }).include("#app").analyze();
           for (const { id, nodes } of axe.violations) found.push(`${label}: axe ${id} ${nodes[0].html.slice(0, 80)}`);
-          if (shots) await page.screenshot({ path: `${shots}/${view}-${color}-${label}.png`, fullPage: true });
+          if (shots) await page.screenshot({ path: `${shots}/${view}-${color}-${label}.webp`, fullPage: true });
         }
       }
     }

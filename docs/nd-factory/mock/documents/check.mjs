@@ -38,7 +38,7 @@ for (const [width, height] of [[360, 740], [768, 1024], [1280, 800]]) {
           .filter((el) => el.checkVisibility() && el.getBoundingClientRect().right > document.documentElement.clientWidth + 1)
           .map((el) => `${el.tagName}.${el.className}: ${el.textContent.slice(0, 30)}`));
         if (over.length) check(`はみ出し ${width} ${color} ${state} ${hash}`, false, over.slice(0, 3).join(" / "));
-        await page.screenshot({ path: `${SHOTS}${width}-${color}-${state}${hash.replace(/[#/]/g, "-")}.png` });
+        await page.screenshot({ path: `${SHOTS}${width}-${color}-${state}${hash.replace(/[#/]/g, "-")}.webp` });
       }
     }
   }
@@ -57,7 +57,7 @@ const live = page.frameLocator(".frame.live").frameLocator("iframe");
 await live.locator("#b").click();
 check("「動かす」を押すと動く", (await live.locator("#out").innerText()).includes("案 B"));
 await has("動いていることを枠の外に出す", "#running", "動いています");
-await page.screenshot({ path: `${SHOTS}live.png` });
+await page.screenshot({ path: `${SHOTS}live.webp` });
 
 // 3. 前の版・ソース・検索・古い文書
 await page.selectOption("#version", "1");

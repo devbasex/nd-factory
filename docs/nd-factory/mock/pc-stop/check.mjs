@@ -31,7 +31,7 @@ await Promise.all([[360, 740], [768, 1024], [1280, 800]].map(async ([width, heig
       .map((el) => `${el.tagName}: ${el.textContent.slice(0, 30)}`));
     const label = `${width} ${color} ${scene}`;
     check(`はみ出さない ${label}`, over.length === 0, over.slice(0, 3).join(" / "));
-    if (shots) await page.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.png`, fullPage: true });
+    if (shots) await page.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.webp`, fullPage: true });
   }
 }));
 
