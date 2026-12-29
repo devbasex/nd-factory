@@ -1,8 +1,9 @@
 import { execFile, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, mkdir, readFile, readlink, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { PC_DIAGNOSIS_START } from "@nd-factory/contracts/pc-diagnosis";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { bundledNodePath, type NodeDist } from "../src/bundled-node.ts";
 import { RUNTIME_FILE } from "../src/install.ts";
@@ -246,6 +247,49 @@ describe("起動の設定を自分で管理している PC（#2202）", () => {
     await h.runUntil(() => h.server.heartbeats.length > before);
     expect(h.server.heartbeats.at(-1)?.node_switch_problem).toBeUndefined();
     expect(h.server.heartbeats.at(-1)?.own_service).toEqual({ node_path: null });
+  });
+
+  const launcher = () => join(h.dir, "bin", "nd-runtime");
+  /** 入口から打った結果。作り物の Node.js は `--version` しか返さないので、本物の Node.js で今のソースを動かす形に替えてから打つ */
+  const launch = async (command: string) => {
+    await writeFile(PATH(), `#!/bin/sh\nexec '${process.execPath}' "$@"\n`);
+    await writeFile(join(h.dir, RUNTIME_FILE), `import { main } from ${JSON.stringify(new URL("../src/main.ts", import.meta.url).href)};\nprocess.exitCode = await main(process.argv.slice(2), process.env);\n`);
+    return spawnSync(launcher(), [command], { encoding: "utf8", env: { ...process.env, HOME: h.fake.home, XDG_STATE_HOME: dirname(h.dir) } });
+  };
+
+  it("同梱の Node.js を置いた後に入口 bin/nd-runtime があり、diagnose を打つと診断が出る。自分で作った設定は書き替えない（#3420）", async () => {
+    const { sha256 } = await fakeNodeArchive("24.0.0");
+    cgroup = OWN_CGROUP;
+    const ownUnit = join(h.fake.home, "acme-nd.service");
+    await writeFile(ownUnit, OLD_UNIT);
+    start({ dist: distOf("24.0.0", sha256), arch: "x64", version: "25.2.1" }, []);
+    await h.runUntil(() => h.server.heartbeats.at(-1)?.node_switch_problem === "service_missing");
+    expect(await h.stop()).toBe(0);
+    const shown = await launch("diagnose");
+    expect(shown.stdout).toContain(PC_DIAGNOSIS_START);
+    expect([await readFile(ownUnit, "utf8"), await readFile(unitPath(), "utf8")]).toEqual([OLD_UNIT, OLD_UNIT]);
+  });
+
+  it("同梱の Node.js へ移り終えて入口だけが無い PC では、起動したときに入口を置く。置けなくても動き続ける（#3420）", async () => {
+    cgroup = OWN_CGROUP;
+    await mkdir(join(h.dir, "node", "24.0.0", "bin"), { recursive: true });
+    await writeFile(join(h.dir, "node", "24.0.0", "bin", "node"), "");
+    await symlink("24.0.0", join(h.dir, "node", "current"));
+    h.io.io.nodePath = PATH();
+    const node = { dist: distOf("24.0.0", "0".repeat(64)), arch: "x64", version: "24.0.0" };
+    // `bin` がファイルで塞がれていて置けない
+    await writeFile(join(h.dir, "bin"), "");
+    start(node, []);
+    await h.runUntil(() => h.server.heartbeats.length > 0);
+    expect(await h.stop()).toBe(0);
+
+    await rm(join(h.dir, "bin"));
+    const before = h.server.heartbeats.length;
+    start(node, []);
+    await h.runUntil(() => h.server.heartbeats.length > before);
+    expect(await readFile(launcher(), "utf8")).toContain(PATH());
+    expect((await stat(launcher())).mode & 0o777).toBe(0o700);
+    expect(await readFile(unitPath(), "utf8")).toBe(OLD_UNIT);
   });
 
   it("同梱の Node.js を置けなければ、パスを載せずに理由だけを知らせる", async () => {

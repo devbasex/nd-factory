@@ -144,7 +144,7 @@ sequenceDiagram
 
 ### コマンド
 
-`"<状態ディレクトリ>/bin/nd-runtime" diagnose` の 1 行にする。状態ディレクトリは OS で違うので、macOS と、Linux・WSL2 の 2 通りを持つ。PC の行から OS が分かれば、その 1 つだけを出す。分からなければ、OS を選ぶと出る。まだ PC の Node.js で動いている PC（`bin/nd-runtime` が無い）には、`node "<状態ディレクトリ>/nd-runtime.mjs" diagnose` を出す。
+`"<状態ディレクトリ>/bin/nd-runtime" diagnose` の 1 行にする。状態ディレクトリは OS で違うので、macOS と、Linux・WSL2 の 2 通りを持つ。PC の行から OS が分かれば、その 1 つだけを出す。分からなければ、OS を選ぶと出る。同梱の Node.js へ移れていない PC（`node_switch_problem` がある）には、`bin/nd-runtime` が無いことがあるので、`node "<状態ディレクトリ>/nd-runtime.mjs" diagnose` を出す。
 
 ### 渡す
 
