@@ -46,7 +46,7 @@ sequenceDiagram
 | `SessionStart`・`Stop` で待ち始め、`UserPromptSubmit` でやめる | 作業中の文は、ツールの実行の切れ目の hook が受け取る |
 | ツールの実行の切れ目は `PostToolBatch` の hook で受け取る。文が無ければ何も出さずに終わり、待たない | 作業を遅らせない |
 | サブエージェントの中の切れ目（hook の入力に `agent_id` がある）では渡さない | 同じ会話の ID で呼ばれるので、見分けないと、人の文がサブエージェントに渡る |
-| Esc で止めたときは、`UserPromptSubmit` から控えていた hook が待ち始める。`Interrupt` の hook は、止めた時刻を残すだけにする | 止めたときは `Stop` が動かず、`Interrupt` の hook からは会話を起こせない |
+| Esc で止めたときと、応答が API の誤りで切れたときは、`UserPromptSubmit` から控えていた hook が待ち始める。`Interrupt`・`StopFailure` の hook は、終わった時刻を残すだけにする | どちらも `Stop` が動かない。`Interrupt` の hook からは会話を起こせない。`StopFailure` の hook からは起こせるが、控えている hook が既にあるので、待つ hook を増やさずに同じ形にそろえる（[切れた応答の後](../session-pause.md#切れた応答の後)） |
 | 裏の作業が残っていても、`Stop` のたびに待つ | 裏の作業の終わりまで待ち始めないと、`ndf run`・`ndf supervisor` が続く何時間もの間、文が届かない |
 | 待つ hook は、会話ごとに最後の 1 つだけ残す | `Stop` のたびに増え、古いものも残る |
 | 待つのは、控えている間も含めて、hook が始まってから 24 時間まで | hook の時間切れより先に、待っている印を自分で消す。過ぎた会話には、端末で次の作業をするまで渡せない |
@@ -66,7 +66,7 @@ hook と nd ランタイムは、共有ディレクトリの `messages/` のフ�
 | `handed` | 待つ hook・`PostToolBatch` の hook | `message` の名前を変えたもの。nd ランタイムがサーバーに記した後に消す |
 | `log` | nd ランタイム | 入力の ID と、文を置く直前の会話ログの場所と大きさ。`handed` と一緒に消す |
 | `standby` | `UserPromptSubmit` から控える hook | 控えている hook を見分ける値。会話ごとに最後の 1 つだけが残る |
-| `ended` | `Stop`・`Interrupt` の hook | 最後に作業が終わった時刻と、Esc で止めたか。控える hook は、止めたときだけ `idle` を置いて待ち、ほかは終わる |
+| `ended` | `Stop`・`Interrupt`・`StopFailure` の hook | 最後に作業が終わった時刻と、途中で終わったか（Esc で止めたか、応答が誤りで切れた）。控える hook は、途中で終わったときだけ `idle` を置いて待ち、ほかは終わる |
 
 ### 応答の途中の文の渡し方
 

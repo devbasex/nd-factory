@@ -58,13 +58,15 @@ const hookInputSchema = z.union([
   z.object({ session_id: sessionId, hook_event_name: z.literal("PostToolBatch"), agent_id: z.string().optional() }),
   z.object({
     session_id: sessionId,
-    hook_event_name: z.enum(["UserPromptSubmit", "Stop", "Interrupt"]),
+    hook_event_name: z.enum(["UserPromptSubmit", "Stop", "Interrupt", "StopFailure"]),
     transcript_path: z.string().min(1).optional(),
     cwd: z.string().optional(),
     // 人の発言（UserPromptSubmit だけ）。S<番号> を探すのに使い、書き残さない
     prompt: z.string().optional().catch(undefined),
     // 応答を終えたときに残っている裏の作業。形が違っても、ほかの役目は止めない
     background_tasks: z.array(z.unknown()).optional().catch(undefined),
+    // サブエージェントの中で起きたときだけ付く
+    agent_id: z.string().optional(),
   }),
 ]);
 
@@ -137,11 +139,13 @@ async function passContext(relay: string, input: BatchInput, io: Io, interactive
 
 /** 会話と作業の、始まりと終わりの出来事。終了コードを返す */
 async function onConversation(input: ConversationInput, at: HookContext, wait: boolean, signal: AbortSignal | undefined): Promise<number> {
-  if (input.hook_event_name === "Stop" || input.hook_event_name === "Interrupt") await endTurn(input, at);
+  // サブエージェントの応答が切れても、会話の応答は続いている
+  if (input.hook_event_name === "StopFailure" && input.agent_id !== undefined) return 0;
+  if (input.hook_event_name === "Stop" || input.hook_event_name === "Interrupt" || input.hook_event_name === "StopFailure") await endTurn(input, at);
   // 応答の終わりの hook は、待つ hook（hook-settings.ts の WAIT）だけなので、待つ前に写す
   if (input.hook_event_name === "Stop") await copyHandoffs(at);
   // 前の版の設定は `hook wait` で呼ぶ。この hook が受け取った文は会話に届かないので、待たない（hook-settings.ts の WAIT）
-  if (input.hook_event_name === "Interrupt") return 0;
+  if (input.hook_event_name === "Interrupt" || input.hook_event_name === "StopFailure") return 0;
   if (wait) return at.interactive ? await passMessage(input, at, signal) : 0;
   switch (input.hook_event_name) {
     case "SessionStart":
@@ -174,7 +178,7 @@ async function endTurn(input: TurnInput, { place, noRelay, interactive, startedM
   // 作業の印より先に書く。後に書くと、その間に読まれた回が、裏の作業の無い指示待ちになる
   if (!noRelay && input.background_tasks !== undefined) await noteBackground(place.dir, input.session_id, input.background_tasks, startedMs);
   await endWorking(place.dir, input.session_id, startedMs);
-  if (interactive) await endWork(place.dir, input.session_id, startedMs, input.hook_event_name === "Interrupt");
+  if (interactive) await endWork(place.dir, input.session_id, startedMs, input.hook_event_name !== "Stop");
 }
 
 /** フロントの文を待ち、来たら標準エラーに出して 2 を返す。裏の作業（ndf run など）が残っていても待つ。何時間も続くことがあり、その終わりの知らせと重なれば UserPromptSubmit の hook が文を引き取る */
@@ -182,7 +186,7 @@ async function passMessage(input: ConversationInput, { place, io, startedMs }: H
   const claude = await claudeProcess(io.env);
   // 中継が Claude Code を止めると、この hook だけが残ることがある。渡す相手のいない文を受け取らない
   const listening = async (): Promise<boolean> => claude === null || (await processStart(claude.pid).catch(() => claude.started)) === claude.started;
-  // 作業の始まりから控える hook は、Esc で止められたときだけ、止めた時刻から待つ。ふつうに終われば Stop の hook が待つ
+  // 作業の始まりから控える hook は、Esc で止められたか、誤りで切れたときだけ、その時刻から待つ。ふつうに終われば Stop の hook が待つ
   const idleMs = input.hook_event_name === "UserPromptSubmit" ? await waitForInterrupt(place.dir, input.session_id, startedMs, signal, listening) : startedMs;
   const text = idleMs === null ? null : await waitForMessage(place.dir, input.session_id, idleMs, signal, listening);
   if (text === null) return 0;

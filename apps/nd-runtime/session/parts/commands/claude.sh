@@ -47,5 +47,8 @@ claude)
   if [ -n "$talk" ] && [ -r "$secrets/connector/mcp.json" ]; then args=("--mcp-config=$secrets/connector/mcp.json" "${args[@]}"); fi
   # Bash の道具が起こす bash に、後から渡したシークレットも読ませる。利用者の処理が自分の BASH_ENV を渡したら、それを使う
   if [ -z "${BASH_ENV-}" ] && [ -r "$secrets_loader" ]; then export BASH_ENV=$secrets_loader; fi
+  # 応答の受信が 2 分途絶えたら、切れたとみなして送り直すか、誤りで応答を終えさせる（既定は 5 分）。一時停止の間に切れた通信に早く気づき、
+  # 待っている文を渡すため（session-pause.md の「切れた応答の後」）
+  if [ -n "$talk" ]; then export CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS=${CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS:-120000}; fi
   exec -a "$entry" "$claude_real" "${args[@]}"
   ;;
