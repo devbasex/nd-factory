@@ -50,6 +50,9 @@ async function world({ expiresInMs = 60 * MINUTE, connection = {}, value = {}, s
   const store: ConnectorStore = {
     connection: async () => rows.connection,
     value: async () => rows.value,
+    // チームのアプリで結んだ接続は、本物の表の部品で connector-fn.test.ts が見る
+    app: async () => null,
+    appSecret: async () => null,
     replaceConnection: async (read, next) => {
       const written = replaced(rows.connection, read, next);
       if (written !== null) rows.connection = written;

@@ -1,11 +1,11 @@
 import type { RowCodec } from "@nd-factory/contracts/row-codec";
-import { connectorConnectionCodec, connectorConnectionKey, connectorConnectionWriterOf, connectorValueCodec, connectorValueKey } from "@nd-factory/contracts/rows/connectors";
+import { connectorAppCodec, connectorAppKey, connectorConnectionCodec, connectorConnectionKey, connectorConnectionWriterOf, connectorValueCodec, connectorValueKey } from "@nd-factory/contracts/rows/connectors";
 import { replaceRead, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey } from "@nd-factory/core/db";
 import { load } from "../projects/rows.ts";
 import type { ConnectorStore } from "./ports.ts";
 
-// 表 connectors の、接続と暗号文の行の読み書き（docs/nd-factory/connectors.md の「保管と更新」）
+// 表 connectors の、接続と暗号文の行の読み書きと、アプリの登録の読み取り（docs/nd-factory/connectors.md の「保管と更新」）
 
 const TABLE = "connectors";
 
@@ -19,11 +19,13 @@ export function createConnectorStore(db: Db): ConnectorStore {
     const { ok } = await writeAtomically(db, [replaceRead({ table: TABLE, codec, read: stored, next, onConflict: "fail" })]);
     return ok ? { ...next, version: read.version + 1, incarnation: read.incarnation } : null;
   }
-  const valueKeyOf = ({ holder_id, connection_id }: Parameters<ConnectorStore["value"]>[0]): RowKey => connectorValueKey({ holder_id, target_id: connection_id });
+  const valueOf = async (ref: Parameters<typeof connectorValueKey>[0]) => (await load(db, connectorValueCodec, connectorValueKey(ref), TABLE))?.row ?? null;
 
   return {
     connection: async (ref) => (await load(db, connectorConnectionCodec, connectorConnectionKey(ref), TABLE))?.row ?? null,
-    value: async (ref) => (await load(db, connectorValueCodec, valueKeyOf(ref), TABLE))?.row ?? null,
+    value: ({ holder_id, connection_id }) => valueOf({ holder_id, target_id: connection_id }),
+    app: async (ref) => (await load(db, connectorAppCodec, connectorAppKey(ref), TABLE))?.row ?? null,
+    appSecret: ({ holder_id, app_id }) => valueOf({ holder_id, target_id: app_id }),
     replaceConnection: (read, next) => replace(connectorConnectionWriterOf(next), connectorConnectionKey(read), read, next),
     replaceValue: (read, next) => replace(connectorValueCodec, connectorValueKey(read), read, next),
   };
