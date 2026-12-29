@@ -8,9 +8,9 @@ import { createLogger } from "@nd-factory/core/log";
 // first_signin は、初めて見るログインで、まだ利用者を作っていない（「新しく始める」を選ぶと startNew で送り直す）
 export type SessionResult = { kind: "ok"; userId: string } | { kind: "first_signin" } | { kind: "unauthorized" } | { kind: "error"; reason: string };
 
-/** 起動が読んだ自分の利用者。display_name は枠のアカウントのメニューに出す名前、locale・time_zone・color_theme は、フロントの言語・時刻帯・配色テーマを決めるアカウントの設定。conversation_language は音声入力の認識の言語に使う。guide_mode は進め方（ビギナーモードか通常モードか）。saas_admin は SaaS オーナーのときだけあり、設定の「SaaS 管理」を出すかと、そこに出す環境の種類を決める */
+/** 起動が読んだ自分の利用者。display_name は枠のアカウントのメニューに出す名前、locale・time_zone・color_theme は、フロントの言語・時刻帯・配色テーマを決めるアカウントの設定。conversation_language は音声入力の認識の言語に使う。guide_mode は進め方（ビギナーモードか通常モードか）。github_signin は GitHub でサインインできるときだけあり、セットアップの「GitHub のアカウントを用意」を済んだものにする。saas_admin は SaaS オーナーのときだけあり、設定の「SaaS 管理」を出すかと、そこに出す環境の種類を決める */
 export type SelfResult =
-  | { kind: "ok"; user: { id: string; created_at: string; display_name?: string; locale?: "ja" | "en"; time_zone?: string; color_theme?: ColorTheme; conversation_language?: ConversationLanguage; guide_mode?: GuideMode; saas_admin?: { environment_kind: EnvironmentKind | null } } }
+  | { kind: "ok"; user: { id: string; created_at: string; display_name?: string; locale?: "ja" | "en"; time_zone?: string; color_theme?: ColorTheme; conversation_language?: ConversationLanguage; guide_mode?: GuideMode; github_signin?: true; saas_admin?: { environment_kind: EnvironmentKind | null } } }
   | { kind: "unauthorized" }
   | { kind: "error"; reason: string };
 
@@ -83,9 +83,9 @@ export async function readSelf(apiUrl: string, token: string, fetchFn: typeof fe
     fetchFn,
     "users.get",
     (client) => client.call("users.get", [{}]),
-    ({ user_id: id, created_at, display_name, locale, time_zone, color_theme, conversation_language, guide_mode, saas_admin }): SelfResult => ({
+    ({ user_id: id, created_at, display_name, locale, time_zone, color_theme, conversation_language, guide_mode, logins, saas_admin }): SelfResult => ({
       kind: "ok",
-      user: { id, created_at, display_name, locale, time_zone, color_theme, conversation_language, ...(guide_mode === undefined ? {} : { guide_mode }), ...(saas_admin === undefined ? {} : { saas_admin }) },
+      user: { id, created_at, display_name, locale, time_zone, color_theme, conversation_language, ...(guide_mode === undefined ? {} : { guide_mode }), ...(logins.some((login) => login.idp === "github") ? { github_signin: true } : {}), ...(saas_admin === undefined ? {} : { saas_admin }) },
     }),
   );
 }

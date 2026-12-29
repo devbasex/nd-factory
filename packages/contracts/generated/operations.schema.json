@@ -546,6 +546,9 @@
 "standard"
 ]
 },
+"guide_mode_chosen": {
+"type": "boolean"
+},
 "created_at": {
 "type": "string",
 "format": "date-time",

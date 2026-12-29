@@ -129,6 +129,10 @@ for (const { mode, on, beginner } of [
     await signIn(page, "/");
     await page.locator('[data-setup-step="team"]').getByRole("button", { name: "作成", exact: true }).click();
     const github = page.locator('[data-setup-step="github"]');
+    if (beginner) {
+      await page.getByRole("button", { name: "アカウントを持っている" }).click();
+      await page.getByRole("button", { name: "リポジトリを作成した" }).click();
+    }
     await expect(github).toHaveAttribute("data-step-state", "open");
     const term = github.getByRole("button", { name: "作品の保管場所（リポジトリ）" });
     if (!beginner) {

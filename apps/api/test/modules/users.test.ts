@@ -683,7 +683,7 @@ describe("usersUpdateHandler", () => {
 
     it("選んでいない利用者には standard を返し、行へは書かない", async () => {
       const { table, userId } = await signedIn();
-      expect(outcomeResult(await usersGetHandler(flagged(true))({}, humanCtx(table, userId)))).toMatchObject({ guide_mode: "standard" });
+      expect(outcomeResult(await usersGetHandler(flagged(true))({}, humanCtx(table, userId)))).toMatchObject({ guide_mode: "standard", guide_mode_chosen: false });
       expect(rowOf(table, `USER#${userId}`, "USER")).not.toHaveProperty("guide_mode");
     });
 
@@ -701,7 +701,7 @@ describe("usersUpdateHandler", () => {
       expect(outcomeResult(await usersGetHandler(on)({}, humanCtx(table, userId)))).toMatchObject({ guide_mode: "beginner", version: 3 });
       const back = await usersUpdateHandler(on)(update({ guide_mode: "standard", version: 3 }), humanCtx(table, userId));
       expect((await commit(table, back.writes)).ok).toBe(true);
-      expect(outcomeResult(await usersGetHandler(on)({}, humanCtx(table, userId)))).toMatchObject({ guide_mode: "standard", version: 4 });
+      expect(outcomeResult(await usersGetHandler(on)({}, humanCtx(table, userId)))).toMatchObject({ guide_mode: "standard", guide_mode_chosen: true, version: 4 });
     });
 
     it("進め方が変わった更新だけ、確定の後に持ち主のマシンへ知らせる（#1709）", async () => {

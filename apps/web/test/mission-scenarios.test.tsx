@@ -174,13 +174,13 @@ type SetupOptions = { flags?: ReadonlyMap<string, boolean>; remaining?: number; 
 function openSetup({ flags = ON, remaining = 0, i18n }: SetupOptions = {}) {
   const calls: string[] = [];
   const client = clientOf(calls);
-  const progress = { path: "first" as const, steps: [{ id: "session" as const, state: remaining === 0 ? ("done" as const) : ("blocked" as const) }], remaining, joined: [] };
-  const setup = { progress, active: false, reload: () => {}, installations: [], auths: new Map(), passHome: () => {} };
+  const progress = { path: "first" as const, steps: [{ id: "session" as const, state: remaining === 0 ? ("done" as const) : ("blocked" as const) }], remaining, joined: [], beginner: false };
+  const setup = { progress, active: false, reload: () => {}, installations: [], auths: new Map(), passHome: () => {}, passAccount: () => {}, passRepository: () => {} };
   const { host } = render(
     <FeatureFlagsContext value={flags}>
       <SessionFeedContext value={{ ...NO_FEED, kind: "ready" }}>
         <SetupContext value={setup}>
-          <SetupScreen client={client} clients={{ team: client, machine: client, session: client }} io={IO} frame={{ teams: [] } as never} online />
+          <SetupScreen client={client} clients={{ team: client, machine: client, session: client, account: client }} io={IO} frame={{ teams: [] } as never} online />
         </SetupContext>
       </SessionFeedContext>
     </FeatureFlagsContext>,

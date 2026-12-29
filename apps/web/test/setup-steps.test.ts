@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import type { NdfAuths } from "../src/screens/me-ndf-auths.tsx";
 import { attentionOf } from "../src/screens/settings/attention.ts";
-import { type FirstSessionFacts, firstSession, type SetupFacts, setupActive, setupProgress } from "../src/screens/setup/setup-steps.ts";
+import { currentStep, type FirstSessionFacts, firstSession, type SetupFacts, setupActive, setupProgress } from "../src/screens/setup/setup-steps.ts";
 
 // サインイン直後のセットアップ（#630）。ステップの状態を今の状態から決める・GitHub の承認待ちで進める所と進めない所・
 // 一度終えた後に欠けたものを「要対応」で出す
@@ -24,7 +24,7 @@ const READY_AUTHS: NdfAuths = {
   logins: [],
 };
 
-const facts = (over: Partial<SetupFacts> = {}): SetupFacts => ({ teams: [], installations: [], machines: [], auths: new Map(), sessions: 0, homePassed: false, ...over });
+const facts = (over: Partial<SetupFacts> = {}): SetupFacts => ({ teams: [], installations: [], machines: [], auths: new Map(), sessions: 0, homePassed: false, beginner: null, ...over });
 const states = (f: SetupFacts) => setupProgress(f)?.steps.map((s) => [s.id, s.state, s.blockedBy ?? null]);
 
 describe("ステップの状態", () => {
@@ -102,6 +102,47 @@ describe("ステップの状態", () => {
     expect(setupProgress(facts({ teams: null }))).toBeNull();
     expect(setupProgress(facts({ machines: null }))).toBeNull();
     expect(setupProgress(facts({ sessions: null }))).toBeNull();
+  });
+});
+
+// ビギナーモード（#1708、beginner-mode.md の「セットアップ」）
+describe("ビギナーモードのステップ", () => {
+  const NONE = { account: false, repository: false };
+  const CONNECTED = [{ team_id: "team_a", state: "active" as const }];
+
+  it("最初の 1 人は、ndf-home の代わりに GitHub のアカウントと最初のリポジトリを、App のインストールより先に進める", () => {
+    expect(states(facts({ beginner: NONE }))).toEqual([
+      ["team", "open", null],
+      ["account", "open", null],
+      ["repository", "blocked", "account"],
+      ["github", "blocked", "team"],
+      ["machine", "open", null],
+      ["auth", "blocked", "machine"],
+      ["session", "blocked", "team"],
+    ]);
+  });
+
+  it("アカウントとリポジトリは本人の印で済み、接続が済めば印が無くても済んだと決まる", () => {
+    const stateOf = (over: Partial<SetupFacts>) => states(facts({ teams: [OWNER], ...over }))?.slice(1, 4).map((s) => s?.[1]);
+    expect(stateOf({ beginner: { account: true, repository: false } })).toEqual(["done", "open", "blocked"]);
+    expect(stateOf({ beginner: { account: true, repository: true } })).toEqual(["done", "done", "open"]);
+    expect(stateOf({ beginner: NONE, installations: CONNECTED })).toEqual(["done", "done", "done"]);
+  });
+
+  it("招待された人には、アカウント・マシン・NDF の認証・最初のセッションだけを出し、GitHub の認証が済めばアカウントも済む", () => {
+    const invited = facts({ teams: [MEMBER], beginner: NONE });
+    expect(setupProgress(invited)?.steps.map((s) => s.id)).toEqual(["account", "machine", "auth", "session"]);
+    expect(setupProgress(invited)?.joined).toEqual(["globex"]);
+    const githubOnly: NdfAuths = { ...READY_AUTHS, statuses: READY_AUTHS.statuses.slice(0, 1) };
+    expect(states({ ...invited, machines: [machine()], auths: new Map([["mch_a", githubOnly]]) })?.map((s) => s[1])).toEqual(["done", "done", "open", "blocked"]);
+  });
+
+  it("開くのは 1 つだけで、GitHub の承認を待つ間は、進められる後のステップを選べる。待ちのステップは選べない", () => {
+    const steps = setupProgress(facts({ teams: [OWNER], beginner: { account: true, repository: true } }))!.steps;
+    expect(currentStep(steps, null)).toBe("github");
+    expect(currentStep(steps, "machine")).toBe("machine");
+    expect(currentStep(steps, "session")).toBe("github");
+    expect(currentStep([{ id: "session", state: "done" }], null)).toBeNull();
   });
 });
 
