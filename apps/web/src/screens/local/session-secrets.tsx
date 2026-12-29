@@ -1,11 +1,14 @@
 import { CLOUD_ENV_NAMES, type CloudName } from "@nd-factory/contracts/cloud-federation";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { AccountGroupRef, SessionAccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { ListRow, OpNamed, RouteReply } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { FormDialog } from "../../ui/form-dialog.tsx";
+import { groupNameOf, groupToAsk } from "../shared/account-groups.ts";
+import { SessionFeedContext } from "./session-feed.ts";
 
 // 始める・再開するセッションに渡すシークレットとクラウドの 1 時間の証明の一覧と選択（docs/nd-factory/detail/secrets.md の「始めるとき」「渡し方」）。
 // 値は読めないので、名前と置き場だけを出す。選んだものは、シークレットの ID とクラウドの名前を 1 つの集合に持つ（ID は sec_ で始まり、名前と重ならない）
@@ -18,13 +21,15 @@ type ReadSecrets = readonly SecretRow[] | "unread";
 type ReadClouds = readonly CloudRow[] | "unread";
 type Offer = { readonly secrets: ReadSecrets; readonly clouds: ReadClouds };
 type Place = { readonly project_id: string; readonly repository: string };
+/** 読む一覧の場所。account_group は使うアカウントグループ、mission はミッションのセッションに渡るもの（クラウドの証明は渡らない） */
+type OfferPlace = Place & { readonly account_group?: AccountGroupRef | undefined; readonly mission?: true | undefined };
 type Values = { secret_ids?: string[]; clouds?: CloudName[] };
 const NOTHING: Offer = { secrets: [], clouds: [] };
 
 const HOLDER_KEYS: Record<SecretRow["holder"], MessageKey> = { user: "local.start.secrets.holders.user", project: "local.start.secrets.holders.project", team: "local.start.secrets.holders.team" };
 
-async function readSecrets(client: SecretsClient, { project_id, repository }: Place): Promise<ReadSecrets> {
-  const reply = await client.call("session_secrets.list", [{ project_id, repository }]).catch(() => null);
+async function readSecrets(client: SecretsClient, { project_id, repository, account_group, mission }: OfferPlace): Promise<ReadSecrets> {
+  const reply = await client.call("session_secrets.list", [{ project_id, repository, ...(account_group === undefined ? {} : { account_group }), ...(mission === undefined ? {} : { mission }) }]).catch(() => null);
   const first = reply?.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
   return first?.ok === true ? (first.items ?? []) : "unread";
 }
@@ -35,8 +40,8 @@ async function readClouds(client: SecretsClient, { project_id, repository }: Pla
   return first?.ok === true ? (first.items ?? []) : "unread";
 }
 
-const readOffer = async (client: SecretsClient, place: Place): Promise<Offer> => {
-  const [secrets, clouds] = await Promise.all([readSecrets(client, place), readClouds(client, place)]);
+const readOffer = async (client: SecretsClient, place: OfferPlace): Promise<Offer> => {
+  const [secrets, clouds] = await Promise.all([readSecrets(client, place), place.mission === true ? [] : readClouds(client, place)]);
   return { secrets, clouds };
 };
 
@@ -58,7 +63,7 @@ function offerValues({ secrets, clouds }: Offer, asked: ReadonlySet<string>): Va
 /** 渡すシークレットに、そのクラウドの連携と同じ名前があるか。あれば、シークレットを優先して証明を渡さない */
 const preferredSecret = (cloud: CloudName, given: readonly Pick<SecretRow, "name">[]): boolean => given.some((s) => CLOUD_ENV_NAMES[cloud].includes(s.name));
 
-/** 選んだシークレットとクラウド。key は、選んだときのプロジェクトとリポジトリ */
+/** 選んだシークレットとクラウド。key は、選んだときのプロジェクトとリポジトリとアカウントグループ */
 export type AskedSecrets = { readonly key: string; readonly ids: ReadonlySet<string> };
 
 type Choice = {
@@ -69,17 +74,19 @@ type Choice = {
   readonly part: ReactNode;
 };
 
-/** 選んだプロジェクトとリポジトリに渡るシークレットとクラウドを読み、選ぶ欄を作る。cloudTokens は、選んだマシンの nd ランタイムが証明を受け取れるか。initial は、同じプロジェクトとリポジトリで初めに選んでおくもの */
-export function useSecretChoice(client: SecretsClient, projectId: string | undefined, repository: string, online: boolean, cloudTokens = true, initial?: AskedSecrets): Choice {
-  const key = projectId === undefined || repository === "" || !online ? "" : `${projectId} ${repository}`;
+type SecretChoiceOptions = { readonly online: boolean; readonly cloudTokens?: boolean; readonly initial?: AskedSecrets | undefined };
+
+/** 選んだ所に渡るシークレットとクラウドを読み、選ぶ欄を作る。place が null か、リポジトリが空なら読まない。cloudTokens は、選んだマシンの nd ランタイムが証明を受け取れるか。initial は、同じプロジェクトとリポジトリで初めに選んでおくもの */
+export function useSecretChoice(client: SecretsClient, place: OfferPlace | null, { online, cloudTokens = true, initial }: SecretChoiceOptions): Choice {
+  const key = place === null || place.repository === "" || !online ? "" : [place.project_id, place.repository, place.account_group ?? "", place.mission === true ? "mission" : ""].join(" ").trimEnd();
   const [read, setRead] = useState<{ key: string; offer: Offer }>({ key: "", offer: NOTHING });
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     if (key === "") return;
     let alive = true;
     setAsked(initial?.key === key ? initial.ids : new Set());
-    const [project_id = "", repo = ""] = key.split(" ");
-    void readOffer(client, { project_id, repository: repo }).then((offer) => alive && setRead({ key, offer }));
+    const [project_id = "", repository = "", group = "", mission] = key.split(" ");
+    void readOffer(client, { project_id, repository, ...(group === "" ? {} : { account_group: group as AccountGroupRef }), ...(mission === undefined ? {} : { mission: true }) }).then((offer) => alive && setRead({ key, offer }));
     return () => {
       alive = false;
     };
@@ -92,7 +99,7 @@ export function useSecretChoice(client: SecretsClient, projectId: string | undef
     asked: { key, ids: asked },
     part: (
       <>
-        <SecretChoices secrets={offer.secrets} asked={asked} onAsk={setAsked} />
+        <SecretChoices secrets={offer.secrets} asked={asked} onAsk={setAsked} marksShared={place?.account_group !== undefined} />
         <CloudChoices offer={offer} asked={asked} onAsk={setAsked} cloudTokens={cloudTokens} />
       </>
     ),
@@ -102,8 +109,8 @@ export function useSecretChoice(client: SecretsClient, projectId: string | undef
 type ChoicesProps = { secrets: ReadSecrets; asked: ReadonlySet<string>; onAsk: (asked: ReadonlySet<string>) => void };
 const toggled = (asked: ReadonlySet<string>, id: string): ReadonlySet<string> => new Set(asked.has(id) ? [...asked].filter((a) => a !== id) : [...asked, id]);
 
-/** 渡る名前と置き場・選ぶもの・値の無い名前。当たるものが無ければ何も出さない */
-function SecretChoices({ secrets, asked, onAsk }: ChoicesProps) {
+/** 渡る名前と置き場・選ぶもの・値の無い名前。marksShared は、「どのグループでも使う」ものに印を付けるか（2 つ以上の人だけ）。当たるものが無ければ何も出さない */
+function SecretChoices({ secrets, asked, onAsk, marksShared }: ChoicesProps & { marksShared: boolean }) {
   const { t } = useI18n();
   if (secrets === "unread") {
     return (
@@ -117,7 +124,7 @@ function SecretChoices({ secrets, asked, onAsk }: ChoicesProps) {
   const choices = secrets.filter((s) => s.has_value && s.delivery === "ask");
   const missing = secrets.filter((s) => !s.has_value);
   const toggle = (id: string) => onAsk(toggled(asked, id));
-  const label = (s: SecretRow) => `${s.name} ・ ${t(HOLDER_KEYS[s.holder])}`;
+  const label = (s: SecretRow) => [s.name, t(HOLDER_KEYS[s.holder]), ...(marksShared && s.any_group === true ? [t("screens.accountGroups.any")] : [])].join(" ・ ");
   return (
     <section data-part="secrets" aria-label={t("local.start.secrets.title")}>
       <h3>{t("local.start.secrets.title")}</h3>
@@ -216,8 +223,11 @@ function useAlive(): { readonly current: boolean } {
   return alive;
 }
 
+/** セッションが使っているアカウントグループ。一覧の行のまま受ける */
+type UsedGroup = { readonly account_group?: SessionAccountGroupRef | undefined };
+
 /** 再開するセッション。secret_ids と clouds は、前に渡したもの */
-type ResumePlace = Place & { readonly consultation: object | null; readonly secret_ids?: readonly string[] | undefined; readonly clouds?: readonly CloudName[] | undefined };
+type ResumePlace = Place & UsedGroup & { readonly consultation: object | null; readonly secret_ids?: readonly string[] | undefined; readonly clouds?: readonly CloudName[] | undefined };
 type Resume = {
   /** 渡るシークレットを読んでいる */
   readonly reading: boolean;
@@ -229,19 +239,20 @@ type Resume = {
 export function useResume(client: SecretsClient, send: (values: Values) => void): Resume {
   const { t } = useI18n();
   const [reading, setReading] = useState(false);
-  const [asking, setAsking] = useState<Offer | null>(null);
+  const { accountGroups } = useContext(SessionFeedContext);
+  const [asking, setAsking] = useState<(Offer & UsedGroup) | null>(null);
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   const alive = useAlive();
-  const press = ({ consultation, secret_ids = [], clouds = [], ...place }: ResumePlace) => {
+  const press = ({ consultation, secret_ids = [], clouds = [], account_group, project_id, repository }: ResumePlace) => {
     if (consultation !== null) return send({});
     setReading(true);
-    void readOffer(client, place).then((offer) => {
+    void readOffer(client, { project_id, repository, account_group: groupToAsk(accountGroups, account_group) }).then((offer) => {
       if (!alive.current) return;
       setReading(false);
       if (!hasChoices(offer)) return send(offerValues(offer, new Set()));
       // 一覧に無いか値の無いものは、残っていても offerValues が送らない
       setAsked(new Set([...secret_ids, ...clouds]));
-      setAsking(offer);
+      setAsking({ ...offer, account_group });
     });
   };
   const confirm = () => {
@@ -249,17 +260,19 @@ export function useResume(client: SecretsClient, send: (values: Values) => void)
     setAsking(null);
     send(offerValues(asking, asked));
   };
+  const group = groupNameOf(accountGroups, asking?.account_group, t);
   const dialog =
     asking === null ? null : (
       <FormDialog open title={t("local.start.secrets.resumeTitle")} body={t("local.start.secrets.resumeBody")} confirmLabel={t("local.control.resume")} onConfirm={confirm} onClose={() => setAsking(null)}>
-        <SecretChoices secrets={asking.secrets} asked={asked} onAsk={setAsked} />
+        {group === null ? null : <p data-part="resume-group">{t("screens.accountGroups.resume", { group })}</p>}
+        <SecretChoices secrets={asking.secrets} asked={asked} onAsk={setAsked} marksShared={group !== null} />
         <CloudChoices offer={asking} asked={asked} onAsk={setAsked} cloudTokens />
       </FormDialog>
     );
   return { reading, press, dialog };
 }
 
-type GivePlace = Place & { readonly secret_ids?: readonly string[] | undefined; readonly live_secrets?: true | undefined };
+type GivePlace = Place & UsedGroup & { readonly secret_ids?: readonly string[] | undefined; readonly live_secrets?: true | undefined };
 type Give = {
   /** 渡せるシークレットを読んでいる */
   readonly reading: boolean;
@@ -276,12 +289,13 @@ const notGiven = (secrets: ReadSecrets, given: readonly string[]): ReadSecrets =
 export function useGive(client: SecretsClient, send: (secretIds: string[]) => void, restart?: () => void): Give {
   const { t } = useI18n();
   const [reading, setReading] = useState(false);
+  const { accountGroups } = useContext(SessionFeedContext);
   const [offer, setOffer] = useState<{ readonly secrets: ReadSecrets; readonly live: boolean } | null>(null);
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   const alive = useAlive();
-  const press = ({ secret_ids = [], live_secrets, ...place }: GivePlace) => {
+  const press = ({ secret_ids = [], live_secrets, account_group, project_id, repository }: GivePlace) => {
     setReading(true);
-    void readSecrets(client, place).then((secrets) => {
+    void readSecrets(client, { project_id, repository, account_group: groupToAsk(accountGroups, account_group) }).then((secrets) => {
       if (!alive.current) return;
       setReading(false);
       const offered = notGiven(secrets, secret_ids);

@@ -16,6 +16,7 @@ import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { NdfHomeCreate } from "../work/ndf-home-create.tsx";
+import { type ChosenGroup, MISSION_PLACE, projectPlace, useGroupChoice } from "./group-choice.tsx";
 import { BLOCK_KEYS, existingSession, freeGb, knownRepository, type MachineAuth, type MachineChoice, machineChoices } from "./new-session.ts";
 import type { SessionFeed } from "./session-feed.ts";
 import { containerPath, useSessionName } from "./session-nav.tsx";
@@ -59,6 +60,7 @@ export type NewSessionDraft = {
   readonly name: string;
   readonly machineId: string;
   readonly asked: AskedSecrets;
+  readonly group?: ChosenGroup;
   readonly from: HandoffStart | undefined;
 };
 
@@ -391,11 +393,17 @@ function OpenNewSession({ onClose, feed, teamId, owned, from: given, draft, clie
   const { choices, machine, machineId, setMachineId, authsReading } = useMachineChoice(client, feed, online, chosenProject?.team_id ?? null, initial.machineId);
 
   const publicRepository = usePublicRepository(client, project?.project_id, repo, online);
-  const secrets = useSecretChoice(client, project?.project_id, repo, online, machine?.machine.cloud_tokens ?? true, initial.asked);
   const handoff = useHandoffChoice(client, project?.project_id, repo, online, machine?.machine, feed.machines, initial.from?.continue_from);
+  const group = useGroupChoice(feed, mission ? MISSION_PLACE : projectPlace(feed.containers, project, handoff.values.continue_from?.session_id), draft?.group);
+  // ミッションのセッションに渡るものは、アカウントグループを選ばせる人にだけ出す
+  const workRepository = feed.repositories.find((r) => r.project_id === workProjectId && r.primary === true)?.github_repo;
+  const missionOffer = typeof workProjectId !== "string" || workRepository === undefined ? null : { project_id: workProjectId, repository: workRepository, mission: true as const };
+  const projectOffer = project === undefined ? null : { project_id: project.project_id, repository: repo };
+  const offer = mission && group.asks ? missionOffer : projectOffer;
+  const secrets = useSecretChoice(client, offer === null || (group.asks && group.group === undefined) ? null : { ...offer, ...group.values }, { online, cloudTokens: machine?.machine.cloud_tokens ?? true, initial: initial.asked });
 
   const leaveForSettings = (projectId: string) => {
-    keep(draftToKeep({ teamId, ...choice.chosen, branch, name, machineId, asked: secrets.asked }, { projectId, repository: repo, picked: handoff.values.continue_from }));
+    keep(draftToKeep({ teamId, ...choice.chosen, branch, name, machineId, asked: secrets.asked, group: group.chosen }, { projectId, repository: repo, picked: handoff.values.continue_from }));
     onClose();
   };
 
@@ -409,30 +417,36 @@ function OpenNewSession({ onClose, feed, teamId, owned, from: given, draft, clie
     });
 
   const start = () => {
-    if (machine === undefined || !online || action.busy) return;
+    if (machine === undefined || !online || action.busy || !group.ready) return;
     const { machine_id } = machine.machine;
     if (mission) {
-      if (typeof workProjectId === "string") begin("consultations.create", workProjectId, machine_id, { project_id: workProjectId, ...filled("name", name) });
+      if (typeof workProjectId === "string") begin("consultations.create", workProjectId, machine_id, { project_id: workProjectId, ...filled("name", name), ...group.values });
       return;
     }
     if (project === undefined || repo === "" || secrets.reading) return;
-    begin("session_containers.create", project.project_id, machine_id, { repository: repo, ...filled("branch", branch), ...filled("name", name), ...secrets.values, ...handoff.values });
+    begin("session_containers.create", project.project_id, machine_id, { repository: repo, ...filled("branch", branch), ...filled("name", name), ...secrets.values, ...handoff.values, ...group.values });
   };
 
   const notReady = mission ? typeof workProjectId !== "string" : project === undefined || secrets.reading;
   return (
-    <FormDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} confirmDisabled={authsReading || notReady} onConfirm={start} onClose={onClose}>
+    <FormDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} confirmDisabled={authsReading || notReady || !group.ready} onConfirm={start} onClose={onClose}>
       <div data-part="new-session" data-mission={mission}>
         <KindSwitch kind={kind} onChange={setKind} />
         {mission ? <MissionNote workProjectId={workProjectId} onClose={onClose} /> : null}
         {mission ? null : <ProjectFields choice={choice} read={feed.projectsRead} isPublic={publicRepository === true} hasNdf={known.ndf} handoffs={handoff.part} onSettings={leaveForSettings} />}
+        {mission || project !== undefined ? group.part : null}
         {existing === null ? null : <ExistingNote existing={existing} feed={feed} onClose={onClose} />}
         {mission ? null : <CreateProjectLink teamId={teamId} owned={owned} onClose={onClose} />}
         <TextField label={t("local.start.name")} value={name} onChange={setName} maxLength={SESSION_NAME_MAX} />
         <p className="nd-note">{t("local.start.nameNote")}</p>
         {mission || project === undefined ? null : <BranchField branch={branch} branches={known.branches} onChange={setBranch} />}
         <MachineField choices={choices} machine={machine} onChange={setMachineId} onClose={onClose} />
-        {mission ? null : secrets.part}
+        {group.asks && group.group === undefined ? (
+          <p className="nd-note" data-part="secrets-unchosen">
+            {t("screens.accountGroups.start.secrets")}
+          </p>
+        ) : null}
+        {mission && !group.asks ? null : secrets.part}
         <ActionNotes action={action} online={online} />
         <AskDialog action={action} />
       </div>

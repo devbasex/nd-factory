@@ -13,7 +13,7 @@ import { chooseSecrets, deliverSecrets, machineSecretNames } from "../../src/mod
 import { moveWrites } from "../../src/modules/local/session-moves.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { repositoriesOf } from "../../src/modules/projects/rows.ts";
-import { human, id, INC, MCH, MCH2, MEMBER, mission, OTHER_TEAM, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, id, INC, MCH, MCH2, MEMBER, mission, OTHER_TEAM, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // アカウントグループを取り違えない守りのうち、シークレットの分（docs/nd-factory/work-teams.md の「取り違えない守り」）。
 // 消したアカウントグループのものも並べるので、行を置いて確かめる。足す・入れる・移す操作は account-group-operations.test.ts、コネクタの分は connector-proofs.test.ts と connector-fn.test.ts にある
@@ -222,6 +222,50 @@ describe("アカウントグループを指した開始", () => {
     expect(w.rowOf()).toMatchObject({ state: "stopped", account_group: A });
     expect(await go({ theme_id })).toMatchObject({ ok: true, item: { session_id: SES } });
     expect(w.rowOf()).toMatchObject({ state: "resuming", account_group: A });
+  });
+});
+
+describe("一覧に出すアカウントグループ", () => {
+  const AI = mission(OWNER);
+  // 範囲に「自分の手元のマシン」と、2 つのプロジェクトを選んだ委任
+  const READS_LOCAL = { ...delegation(OWNER), scope: { projectIds: [PRJ, WORK], operations: "manage", localMachines: true } } as Principal;
+  const listed = async (w: ReturnType<typeof setup>, principal: Principal) => (await w.read(principal, "session_containers.list", {})).items.map((row) => [row["account_group"], row["account_group_inherited"]]);
+
+  it.each([["A", A, A], ["選ばずに始めた", "none", "none"], ["初めの", undefined, "default"]] as const)("%s セッションの一覧で、本人には使っているものと、AI が引き継いだ印が返る", async (_name, group, shown) => {
+    const w = setup();
+    w.running(group, []);
+    expect(await listed(w, ME)).toEqual([[shown, undefined]]);
+    w.missionIn(group, { account_group_inherited: true });
+    expect(await listed(w, ME)).toEqual([[shown, true]]);
+  });
+
+  it("委任とミッションのセッションの AI には、どちらの欄も返さず、ほかの人にはセッションも返さない", async () => {
+    const w = setup();
+    w.missionIn(A, { account_group_inherited: true });
+    for (const principal of [AI, READS_LOCAL]) {
+      const { items } = await w.read(principal, "session_containers.list", {});
+      expect(items).toHaveLength(1);
+      expect(JSON.stringify(items)).not.toMatch(/account_group|acg_/);
+    }
+    expect(await listed(w, human(MEMBER))).toEqual([]);
+  });
+
+  it("ミッションのセッションの渡るものの一覧は、渡すプロジェクトも渡し方も見ずに、指したグループのものと「どのグループでも使う」ものを返す", async () => {
+    const w = setup();
+    await w.four();
+    await w.secret("ASKED_A", A, { delivery: "ask", project_ids: [] });
+    const given = async (principal: Principal, item: object = {}) => {
+      const got = await w.read(principal, "session_secrets.list", { project_id: WORK, repository: "acme/ndf-home", mission: true, ...item });
+      return got.ok ? got.items.map((row) => `${String(row["name"])}:${String(row["delivery"])}`).sort() : got;
+    };
+    expect(await given(ME, { account_group: A })).toEqual(["ASKED_A:always", "ONLY_A:always", "SHARED:always"]);
+    expect(await given(ME, { account_group: "default" })).toEqual(["FIRST:always", "SHARED:always"]);
+    expect(await given(ME)).toEqual(["SHARED:always"]);
+    // AI にはそのセッションのものだけ、委任には本人のものを 1 つも返さない
+    w.missionIn(B);
+    expect(await given(AI)).toEqual(["ONLY_B:always", "SHARED:always"]);
+    expect(await given(AI, { account_group: A })).toEqual(refusal(404, "not_found"));
+    expect(await given(READS_LOCAL)).toEqual([]);
   });
 });
 

@@ -188,11 +188,13 @@ test("初めのグループの名前も変えられ、中身のあるグルー�
   await expect(picker(page)).toHaveValue(B.account_group);
 });
 
-test("トグルが Off なら、読まず、追加のボタンも出さない", async ({ page }) => {
-  const { world } = await open(page, { flags: { account_groups: false } });
+test("トグルが Off なら、2 つ以上の人にも、選ぶ欄と追加のボタンを出さない", async ({ page }) => {
+  const { world } = await open(page, { groups: [FIRST, B], flags: { account_groups: false } });
   await expect(secret(page, KEY)).toBeVisible();
+  // 会話の見出しに名前を出すため、枠は Off でも一覧を読む
+  await expect.poll(() => sent(world, "account_groups.list").length).toBeGreaterThan(0);
   await expect(button(page, ADD)).toHaveCount(0);
-  expect(sent(world, "account_groups.list")).toEqual([]);
+  await expect(bar(page)).toHaveCount(0);
 });
 
 for (const width of [1280, 390]) {
