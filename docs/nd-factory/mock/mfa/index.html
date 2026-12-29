@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>多要素認証と追加認証のモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色と寸法は apps/web/src/ui/tokens.generated.css を写した */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#faf9f5, #262624); --surface: light-dark(#fff, #30302d); --side: light-dark(#ebe7db, #383733);
+  --ink: light-dark(#1f1e1c, #f2f0e8); --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a);
+  --soft: light-dark(#f6e6dd, #45332b); --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#fff, #262624);
+  --link: light-dark(#9c4424, #eb9a7b); --focus: light-dark(#2563eb, #93c5fd);
+  --okbg: light-dark(#dcfce7, #14532d); --ok: light-dark(#14532d, #dcfce7);
+  --warnbg: light-dark(#fef9c3, #713f12); --warn: light-dark(#713f12, #fef9c3);
+  --badbg: light-dark(#fee2e2, #7f1d1d); --bad: light-dark(#7f1d1d, #fee2e2);
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0 }
+h1 { font-size: 18px } h2 { font-size: 16px } h3 { font-size: 14px }
+small { color: var(--mute); font-size: 12px }
+a { color: var(--link) }
+button, input, select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 0 14px }
+button { cursor: pointer }
+button:disabled { cursor: not-allowed; opacity: .55 }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+.text { border: 0; background: none; color: var(--link); text-decoration: underline; padding: 0 4px }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+.mocknote { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 4px 14px; background: var(--ink); color: var(--ground); font-size: 12px }
+.mocknote select { color: var(--ink) }
+.mocknote label { display: flex; gap: 6px; align-items: center }
+.page { max-width: 900px; margin: 0 auto; padding: 16px; display: grid; gap: 12px }
+.cols { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 16px; align-items: start }
+.tabs { list-style: none; padding: 0 }
+.tabs li { padding: 10px 8px }
+.tabs [aria-current] { font-weight: 700; box-shadow: inset 2px 0 0 var(--pri) }
+.item { border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; padding: 10px 8px }
+.item > div { flex: 1 }
+.open { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); margin: 8px 0; overflow: hidden }
+.open > .item { background: var(--soft) }
+.body { padding: 14px 16px 16px 34px; display: grid; gap: 14px }
+.method { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line) }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.chip { display: inline-block; font-size: 12px; border-radius: 8px; padding: 1px 8px; background: var(--side) }
+.chip.ok { background: var(--okbg); color: var(--ok) } .chip.warn { background: var(--warnbg); color: var(--warn) }
+.note { padding: 10px 14px; border-radius: 8px; background: var(--side) }
+.note.ok { background: var(--okbg); color: var(--ok) } .note.warn { background: var(--warnbg); color: var(--warn) } .note.bad { background: var(--badbg); color: var(--bad) }
+.shade { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / .45); overflow: auto }
+.dialog { width: 100%; max-width: 440px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: grid; gap: 14px }
+.dialog:focus { outline: none }
+.wide { width: 100% }
+.code { font: 600 22px/1.4 ui-monospace, monospace; letter-spacing: .3em; text-align: center; width: 100%; min-height: 52px }
+.mono { font-family: ui-monospace, monospace }
+.codes { list-style: none; padding: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; background: var(--side); border-radius: 8px; font: 13px/1.7 ui-monospace, monospace }
+.qr { width: 148px; height: 148px; justify-self: center; background: #fff; border: 1px solid var(--line); border-radius: 8px; color: #1f1e1c; display: grid; place-items: center; text-align: center; font-size: 12px }
+.or { display: flex; gap: 10px; align-items: center; color: var(--mute); font-size: 12px }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line) }
+.mockop { border-style: dashed; font-size: 12px }
+.device { border: 1px dashed var(--line); border-radius: 8px; padding: 12px; display: grid; gap: 8px; text-align: center }
+label.field { display: grid; gap: 4px }
+@media (min-width: 640px) { .phone-only { display: none } }
+@media (max-width: 639px) {
+  .cols { grid-template-columns: minmax(0, 1fr) } .tabs { display: none }
+  .body { padding-left: 16px }
+  .method { grid-template-columns: minmax(0, 1fr) }
+  .shade { place-items: end center; padding: 0 } .dialog { max-width: none; border-radius: 12px 12px 0 0 }
+  .codes { font-size: 12px; gap: 4px 8px; padding: 10px }
+}
+</style>
+</head>
+<body>
+<div class="mocknote"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scene"></select></label>
+<label>配色 <select id="color"><option value="">端末に合わせる</option><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<main id="main"></main>
+<script type="module">
+const SCENES = {
+  confirm: '確かめる（パスキー）', code: '確かめる（6 桁のコード）', wrong: 'コードが違う', locked: 'コードを止めている', connected: 'AI がこのブラウザーを使っている',
+  first: '最初の登録', app: '認証アプリの登録', codes: '控えのコード', lost: '手段を失ったとき', redo: '登録し直し',
+  none: '設定: 未登録', ready: '設定: 登録済み', moved: '設定: ドメインを移した後', alert: '設定: ほかのブラウザーへの知らせ', loading: '設定: 読み込み中', error: '設定: 読めない', offline: '設定: オフライン',
+};
+const params = new URLSearchParams(location.search);
+const initial = SCENES[params.get('scene')] ? params.get('scene') : 'confirm';
+const color = params.get('color') ?? '';
+if (color) document.documentElement.dataset.theme = color;
+const SETTINGS = ['none', 'ready', 'moved', 'alert', 'loading', 'error', 'offline'];
+const isSettings = SETTINGS.includes(initial);
+// dialog は出しているダイアログ。next は通った後にすること（show: 値を出す、add: 手段を足す、remove: 消す、renew: 控えのコードを作り直す）
+let dialog = isSettings ? null : initial === 'wrong' ? 'code' : initial;
+let wrong = initial === 'wrong' ? 1 : 0;
+let confirmed = false, shown = false, saved = false, next = 'show', target = null, redoing = initial === 'redo', done = '', alertOpen = initial === 'alert';
+const KEY = { id: 1, kind: 'パスキー', name: 'Mac の Chrome', made: '2026-11-04', used: '今日 9:12' };
+const APP = { id: 2, kind: '認証アプリ', name: '個人のスマートフォン', made: '2026-11-04', used: '12 月 2 日' };
+let methods = ['none', 'first', 'app', 'codes'].includes(initial) ? [] : initial === 'moved' ? [{ ...KEY, old: true }, APP] : [KEY, APP];
+let nextId = 3;
+const esc = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const btn = (act, text, cls = '', arg = '', disabled = false) => `<button type="button" class="${cls}" data-act="${act}" data-arg="${esc(arg)}" ${disabled ? 'disabled' : ''}>${text}</button>`;
+const head = (title, text) => `<h1 id="dialog-title">${title}</h1>${text ? `<p>${text}</p>` : ''}`;
+const REASON = { show: '「NPM_TOKEN」の値を表示する前に、本人であることを確かめます。', add: '手段を追加する前に、本人であることを確かめます。', remove: '手段を削除する前に、本人であることを確かめます。', renew: '控えのコードを作り直す前に、本人であることを確かめます。' };
+const KEEP = '<small>確かめると、このブラウザーでは、最後の重要な操作から 2 時間は求めません。</small>';
+const LOST = btn('lost', 'どの手段も使えない', 'text');
+
+const DIALOGS = {
+  confirm: () => `${head('本人の確認', REASON[next])}
+<div class="device"><b>パスキーで答えてください</b><small>指紋・顔・PIN を求める表示が、端末に出ています</small>${btn('pass', '（モック）指紋で答えた', 'mockop')}</div>
+${btn('retry', 'もう一度パスキーを呼び出す', 'pri wide')}${btn('code', '認証アプリのコードを使う', 'wide')}${KEEP}
+<div class="acts">${LOST}${btn('close', 'キャンセル')}</div>`,
+  code: () => `${head('本人の確認', REASON[next])}
+<label class="field">認証アプリに出ている 6 桁のコード <input class="code" id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" ${wrong ? 'aria-invalid="true" aria-describedby="otp-error"' : ''}></label>
+${wrong ? '<p class="note bad" role="alert" id="otp-error">✕ コードが違います。アプリに次のコードが出るのを待って、入れてください。</p>' : ''}
+${btn('pass-code', '確かめる', 'pri wide')}${methods.some((m) => m.kind === 'パスキー' && !m.old) ? btn('confirm', 'パスキーを使う', 'wide') : ''}${KEEP}
+<div class="acts">${LOST}${btn('close', 'キャンセル')}</div>`,
+  locked: () => `${head('本人の確認', '')}
+<p class="note warn" role="alert">◆ コードを 5 回続けて間違えたので、14:32 まで受け付けません。</p><p>急ぐときは、パスキーを使ってください。</p>
+${btn('confirm', 'パスキーを使う', 'pri wide')}<div class="acts">${LOST}${btn('close', '閉じる')}</div>`,
+  connected: () => `${head('このブラウザーでは、今は確認できません', '')}
+<p class="note warn">◆ AI が、このブラウザーのタブを使っています。AI がシークレットの値を読めないように、つながっている間は確認を受け付けません。</p>
+<p>切断するか、スマートフォンなど別の端末で操作してください。</p>
+${btn('cut', '切断して続ける', 'pri wide')}<div class="acts">${btn('close', '閉じる')}</div>`,
+  first: () => `${head(redoing ? '新しい手段を登録します' : '本人を確かめる手段を登録します', redoing ? '14:47 までに登録してください。登録すると、前の手段はすべて使えなくなります。' : next === 'show' ? '「NPM_TOKEN」の値を表示するには、本人であることを確かめる手段が要ります。登録すると、そのまま値を表示します。' : '')}
+${btn('add-key', 'パスキーを登録する', 'pri wide')}<small>指紋・顔・端末の PIN か、セキュリティキーで答えます。コードを入れる手間がありません。</small>
+<div class="or">または</div>
+${btn('app', '認証アプリを使う', 'wide')}<small>スマートフォンのアプリに出る 6 桁のコードを入れます。</small>
+<div class="acts">${btn('close', 'キャンセル')}</div>`,
+  app: () => `${head('認証アプリを登録', '')}
+<p>1. 認証アプリで QR コードを読み取ります。</p>
+<div class="qr" role="img" aria-label="認証アプリで読み取る QR コードの場所">QR コード<br>（モックでは出しません）</div>
+<div class="acts phone-only"><a href="#app" data-act="noop">このスマートフォンのアプリで開く</a></div>
+<details><summary>読み取れないとき</summary><p>アプリに、次のキーを手で入れます。</p><p class="mono">EXAM PLEK EYON LYFO RMOC KUPX</p></details>
+<label class="field">2. アプリに出た 6 桁のコードを入れます <input class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
+<div class="acts">${btn('add-app', '登録する', 'pri')}${btn('first', '戻る')}</div>`,
+  codes: () => `${head('控えのコードを保存してください', '')}
+<p class="note ok">✓ 手段を登録しました。</p>
+<p>端末を無くしたときに、手段を登録し直すためのコードです。1 個につき 1 回使えます。<b>後から表示し直せません。</b></p>
+<ul class="codes">${Array.from({ length: 10 }, (_, i) => `<li>exam-ple${i}-code-000${i}</li>`).join('')}</ul>
+<p class="note warn">手段とコードの両方を失うと、シークレットの値は二度と表示できません。nd-factory の管理者も戻せません。</p>
+<div class="acts">${btn('save', 'コピー')}${btn('save', 'ダウンロード')}${saved ? '<span role="status">✓ 保存しました</span>' : ''}</div>
+${btn('after-codes', '続ける', 'pri wide', '', !saved)}${saved ? '' : '<small>コピーかダウンロードをすると、続けられます。</small>'}`,
+  lost: () => `${head('手段を登録し直す', '登録のときに保存した、控えのコードを 1 つ入れてください。')}
+<label class="field">控えのコード <input class="mono" autocomplete="off" placeholder="xxxx-xxxx-xxxx-xxxx"></label>
+<ul><li>新しい手段を登録すると、前の手段はすべて使えなくなります。</li><li>コードを入れただけでは、値は表示できません。</li><li>登録し直したことを、通知で知らせます。</li></ul>
+${btn('redeem', '次へ', 'pri wide')}
+<details><summary>控えのコードも無いとき</summary><p>シークレットの値は表示できません。会話や承認、シークレットの登録と入れ替えは、今までどおり使えます。値が要るときは、元のサービスで作り直して登録してください。</p></details>
+<div class="acts">${btn('back', '戻る')}</div>`,
+};
+DIALOGS.redo = DIALOGS.first;
+
+const methodRow = (m) => `<div class="method"><div><b>${esc(m.name)}</b> <span class="chip">${m.kind}</span>${m.old ? ' <span class="chip warn">前の URL のもの。使えません</span>' : ''}<br><small>登録 ${m.made} ・ 最後に使った日時 ${m.used}</small></div>
+<div class="acts">${btn('rename', '名前を変える', '', m.id, initial === 'offline')}${btn('remove', '削除', '', m.id, initial === 'offline')}</div></div>`;
+const mfaBody = () => {
+  if (initial === 'loading') return '<p role="status">読み込んでいます…</p>';
+  if (initial === 'error') return `<p class="note bad" role="alert">✕ 登録した手段を読めませんでした。</p><div class="acts">${btn('reload', '読み直す', 'pri')}</div>`;
+  const intro = '<p>シークレットの値を表示するときなど、重要な操作の前にだけ、本人であることを確かめます。サインインのときには求めません。</p>';
+  if (!methods.length) return `${intro}<div class="acts">${btn('start-key', 'パスキーを登録する', 'pri')}${btn('start-app', '認証アプリを使う')}</div>`;
+  return `${intro}${initial === 'offline' ? '<p class="note warn" role="status">オフラインです。最後に受け取った内容を出しています。登録と削除は、つながってから行えます。</p>' : ''}
+${initial === 'moved' ? '<p class="note warn">nd-factory の URL が変わったため、前の URL で登録したパスキーは使えません。新しいパスキーを登録してください。</p>' : ''}
+<div>${methods.map(methodRow).join('')}</div>
+<div class="acts">${btn('add', 'パスキーを追加', 'pri', 'key', initial === 'offline')}${btn('add', '認証アプリを追加', '', 'app', initial === 'offline')}</div>
+${methods.every((m) => m.kind === 'パスキー') ? '<small>認証アプリも足しておくと、nd-factory の URL が変わっても使えます。</small>' : ''}
+<div class="method"><div><b>控えのコード</b><br><small>残り 10 個。手段をすべて失ったときに使います</small></div><div class="acts">${btn('renew', '作り直す', '', '', initial === 'offline')}</div></div>`;
+};
+const settings = () => `<div class="page">${alertOpen ? `<div class="note warn" role="status">◆ 別のブラウザーで、認証アプリ「個人のスマートフォン」が登録されました（今日 9:12）。覚えが無ければ、一覧から削除してください。 ${btn('dismiss', '閉じる')}</div>` : ''}
+<h1>設定</h1><div class="cols"><ul class="tabs"><li aria-current="page">アカウント</li><li>所有PC</li><li>プロジェクト</li><li>チーム</li><li>ndf設定</li></ul><div>
+<div class="item"><span>✓</span><div><b>サインイン方法</b><br><small>Google（ops@example.com）</small></div><small>設定済み</small></div>
+<section class="open" aria-labelledby="h-mfa"><div class="item"><span>${methods.length ? '✓' : '○'}</span><div><h2 id="h-mfa">多要素認証</h2><small>${['loading', 'error'].includes(initial) ? '' : methods.length ? methods.map((m) => m.kind).join(' ・ ') : 'パスキーか認証アプリで本人を確かめる'}</small></div><small>${['loading', 'error'].includes(initial) ? '' : methods.length ? '設定済み' : '未設定'}</small></div>
+<div class="body">${done ? `<p class="note ok" role="status">✓ ${esc(done)}</p>` : ''}${mfaBody()}</div></section>
+<div class="item"><span>✓</span><div><b>通知</b><br><small>通知先 1 件</small></div><small>設定済み</small></div></div></div></div>`;
+const secret = () => `<div class="page"><h1>シークレット</h1><section class="open"><div class="item"><div><h2>NPM_TOKEN</h2><small>環境変数 ・ 自分のシークレット</small></div></div>
+<div class="body"><div class="acts"><span class="mono" id="value">${shown ? 'npm_EXAMPLE_ONLY' : '••••••••'}</span>${btn('eye', shown ? '隠す' : '値を表示')}</div>
+${confirmed ? '<small>このブラウザーは確認済みです。別のシークレットの値も、続けて表示できます。</small>' : ''}<small>値を表示するところの見た目は、#3500 で決めます。</small></div></section></div>`;
+
+const render = () => {
+  document.querySelector('#main').innerHTML = `${isSettings ? settings() : secret()}${dialog ? `<div class="shade"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" tabindex="-1">${DIALOGS[dialog]()}</div></div>` : ''}`;
+  (document.querySelector('.code, .dialog input') ?? document.querySelector('.dialog'))?.focus({ preventScroll: true });
+};
+// 確かめが済んだ後に、押した操作の続きをする
+const go = () => {
+  confirmed = true; dialog = null; wrong = 0;
+  if (next === 'show') shown = true;
+  if (next === 'add') dialog = target === 'app' ? 'app' : 'first';
+  if (next === 'remove') { const gone = methods.find((m) => String(m.id) === target); methods = methods.filter((m) => m !== gone); done = `「${gone.name}」を削除しました`; }
+  if (next === 'renew') { saved = false; dialog = 'codes'; }
+};
+const need = (what, arg = null) => {
+  next = what; target = arg; done = '';
+  if (confirmed) go();
+  else dialog = !methods.length ? 'first' : methods.some((m) => m.kind === 'パスキー' && !m.old) ? 'confirm' : 'code';
+};
+const register = (kind, name) => {
+  const first = !methods.length || redoing;
+  if (redoing) methods = [];
+  methods = [...methods, { id: nextId++, kind, name, made: '2026-12-29', used: 'まだ使っていません' }];
+  confirmed = true; redoing = false; saved = false; done = `「${name}」を登録しました`;
+  dialog = first ? 'codes' : null;
+};
+const ACTS = {
+  pass: go, retry: () => {}, noop: () => {}, reload: () => {},
+  code: () => { dialog = 'code'; wrong = 0; }, confirm: () => { dialog = 'confirm'; },
+  'pass-code': () => { if (document.querySelector('#otp').value === '000000') { wrong += 1; if (wrong >= 5) dialog = 'locked'; } else go(); },
+  lost: () => { dialog = 'lost'; }, back: () => { dialog = 'confirm'; }, close: () => { dialog = null; redoing = false; },
+  cut: () => { dialog = 'confirm'; }, redeem: () => { redoing = true; dialog = 'first'; },
+  first: () => { dialog = 'first'; }, app: () => { dialog = 'app'; },
+  'add-key': () => register('パスキー', 'Windows の Edge'), 'add-app': () => register('認証アプリ', '新しいスマートフォン'),
+  'start-key': () => { next = ''; register('パスキー', 'Mac の Chrome'); }, 'start-app': () => { next = ''; dialog = 'app'; },
+  save: () => { saved = true; }, 'after-codes': () => { dialog = null; if (next === 'show' && !isSettings) shown = true; },
+  add: (arg) => need('add', arg), remove: (arg) => need('remove', arg), renew: () => need('renew'),
+  rename: (arg) => { const m = methods.find((x) => String(x.id) === arg); m.name = `${m.name}（仕事用）`; done = '名前を変えました'; },
+  eye: () => { if (shown) shown = false; else need('show'); }, dismiss: () => { alertOpen = false; },
+};
+document.addEventListener('click', (event) => {
+  const el = event.target.closest('[data-act]');
+  if (!el) return;
+  event.preventDefault();
+  ACTS[el.dataset.act](el.dataset.arg ?? '');
+  render();
+});
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && dialog) { ACTS.close(); render(); } });
+const pick = (id, options, value) => {
+  const el = document.querySelector(id);
+  if (options) el.innerHTML = Object.entries(options).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+  el.value = value;
+  el.addEventListener('change', () => { params.set(id.slice(1), el.value); location.search = params; });
+};
+pick('#scene', SCENES, initial);
+pick('#color', null, color);
+render();
+</script>
+</body>
+</html>

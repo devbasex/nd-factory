@@ -1,0 +1,6 @@
+{
+  "term": "パスキー",
+  "context": "identity",
+  "meaning": "端末かセキュリティキーに入れた鍵で本人を確かめる手段（WebAuthn）。指紋・顔・PIN で答える。登録したときのホスト名でだけ使える",
+  "source": "docs/nd-factory/mfa.md"
+}

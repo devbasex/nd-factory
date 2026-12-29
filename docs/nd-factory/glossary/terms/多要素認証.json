@@ -1,0 +1,6 @@
+{
+  "term": "多要素認証",
+  "context": "identity",
+  "meaning": "本人が登録したパスキーか認証アプリで、サインインとは別に本人を確かめる仕組み。サインインのときには求めず、追加認証で使う",
+  "source": "docs/nd-factory/mfa.md"
+}

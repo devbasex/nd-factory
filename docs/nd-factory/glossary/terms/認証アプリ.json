@@ -1,0 +1,6 @@
+{
+  "term": "認証アプリ",
+  "context": "identity",
+  "meaning": "30 秒ごとに替わる 6 桁のコード（TOTP）を出すスマートフォンなどのアプリ。多要素認証の手段の 1 つ。Claude アカウントを登録するときの認証コードとは別のもの",
+  "source": "docs/nd-factory/mfa.md"
+}
