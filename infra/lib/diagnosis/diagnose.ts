@@ -180,25 +180,34 @@ const changeOf = (row: QueryRow): object => ({
 // docs/nd-factory/detail/cost.md の「読み取りの量の見張り」のクエリと同じ集計
 const READS_QUERY = [
   `filter ispresent(${F.readUnits})`,
-  `stats sum(${F.readUnits}) as total, count(*) as requests by ${F.operation}`,
+  `stats sum(${F.readUnits}) as total, count(*) as requests by ${F.operation}, ${F.reading}`,
   "sort total desc",
   `limit ${QUERY_ROWS}`,
 ].join("\n| ");
 
+type ReadSum = { units: number; requests: number };
+const shownSum = ({ units, requests }: ReadSum) => ({ read_units: units, per_request: units / requests, requests });
+
+// 読み方を残す操作（local_sessions.list）には、読み方ごとの内訳を添える。ハンドラーに届く前に断った要求と、印を足す前のログは読み方が null の行に入り、内訳の合計は操作の全体と一致する
 async function readReads(deps: DiagnosisDeps, range: Range): Promise<Found> {
   const result = await runQuery(deps, deps.config.requestGroups, READS_QUERY, range);
-  const merged = new Map<string | null, { units: number; requests: number }>();
-  const all = { units: 0, requests: 0 };
+  const merged = new Map<string | null, { readonly sum: ReadSum; readonly readings: Map<string | null, ReadSum> }>();
+  const all: ReadSum = { units: 0, requests: 0 };
   for (const row of result.rows) {
-    const operation = operationOf(row);
-    const sum = merged.get(operation) ?? { units: 0, requests: 0 };
-    merged.set(operation, sum);
-    for (const into of [sum, all]) {
+    const [operation, reading] = [operationOf(row), shaped(NAME, row[F.reading])];
+    const { sum, readings } = merged.get(operation) ?? { sum: { units: 0, requests: 0 }, readings: new Map<string | null, ReadSum>() };
+    merged.set(operation, { sum, readings });
+    const part = readings.get(reading) ?? { units: 0, requests: 0 };
+    readings.set(reading, part);
+    for (const into of [part, sum, all]) {
       into.units += Number(row["total"]);
       into.requests += Number(row["requests"]);
     }
   }
-  const rows = [...merged].map(([operation, { units, requests }]) => ({ operation, read_units: units, per_request: units / requests, requests }));
+  // 操作の合計は読み方で分けた行を足した値なので、大きい順に並べ直す
+  const rows = [...merged]
+    .sort(([, a], [, b]) => b.sum.units - a.sum.units)
+    .map(([operation, { sum, readings }]) => ({ operation, ...shownSum(sum), ...(readings.size === 1 && readings.has(null) ? {} : { readings: [...readings].map(([reading, part]) => ({ reading, ...shownSum(part) })) }) }));
   return { ...cut(rows, result.rows.length), bytesScanned: result.bytesScanned, more: { total: { read_units: all.units, requests: all.requests } } };
 }
 

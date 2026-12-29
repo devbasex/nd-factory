@@ -37,7 +37,7 @@ IAM では、Logs Insights のクエリの中身を限れない。クエリを�
 | 関数の失敗（`failures`） | 時間・関数・操作の名前・エラーの種類・件数 | `logs:StartQuery` | アプリの関数のロググループ |
 | 〃 | 〃 | `logs:GetQueryResults` | 全体（資源で限れない） |
 | 状態を変える操作（`changes`） | 時間・関数・操作の名前・結果・件数と、セッションの状態の変わる前と後 | `failures` と同じ | 同じ |
-| 読み取りの量（`reads`。#2769） | 操作ごとの読み取り単位の合計・1 回あたり・要求の数と、全操作の合計 | `failures` と同じ | 同じ。クエリは要求を受ける 3 つの関数だけに流す |
+| 読み取りの量（`reads`。#2769） | 操作ごとの読み取り単位の合計・1 回あたり・要求の数と、全操作の合計。`local_sessions.list` は読み方ごとの内訳も | `failures` と同じ | 同じ。クエリは要求を受ける 3 つの関数だけに流す |
 | ログとフロントの置き場の量（`storage`。#2809） | ロググループごとの保持の期限・残る量・1 日に書く量、フロントの置き場の個数と容量 | `cloudwatch:GetMetricData` | 全体（資源で限れない） |
 | 〃 | 〃 | `cloudformation:ListStackResources` | アプリのスタック（置き場の名前を引く） |
 | すべて | — | `logs:DescribeLogGroups` | このアカウントとリージョンのロググループの一覧。返すのはこの設置の分だけ |
@@ -91,7 +91,7 @@ aws lambda invoke --function-name "<診断の関数の名前>" --cli-binary-form
 - `failures` の行は 2 種類ある。`error` のある行は理由、`status` のある行は 5xx で終えた要求である。1 つの要求が両方に出るので、足し合わせない。失敗した要求の数は `status` の行で数える
 - 認可で断った要求（4xx）は失敗に数えない
 - 返すのは 1,000 行までで、超えたら `truncated` を真にする。期間を狭めて読み直す
-- `reads` の行は `operation`・`read_units`（合計）・`per_request`（1 回あたり）・`requests`（要求の数）で、全操作の合計を `total` に添える
+- `reads` の行は `operation`・`read_units`（合計）・`per_request`（1 回あたり）・`requests`（要求の数）で、全操作の合計を `total` に添える。`local_sessions.list` の行には、[読み方](detail/cost.md#読み取りの量の見張り)ごとの内訳を `readings` に添える。`reading` が `null` の内訳は、ハンドラーに届く前に断った要求と、読み方を残す前のログで、内訳の合計は操作の全体と一致する
 - `storage` の行は `log_group`・`retention_days`（期限が無ければ `null`）・`stored_bytes`・`bytes_per_day` で、フロントの置き場の量を `web_bucket` に添える。指標がまだ無ければ `null` にする
 - `storage` のロググループの名前は、設置の名前（`<prefix>-<environment>`）を除いて返す。前の版が残した `/aws/lambda/`・`/aws/codebuild/` の分も含む。1 日に書く量は、済んだ 7 日の平均である。置き場の量は CloudWatch の 1 日ごとの指標なので、測った日を添える
 
@@ -111,7 +111,7 @@ aws lambda invoke --function-name "<診断の関数の名前>" --cli-binary-form
 | --- | --- | --- |
 | `failures` | warn か error で `error` のある行、`status` が 500 以上の終わりの行（`outcome` のある行）、`Task timed out` の行 | 時間・関数・操作・レベル・エラーの種類（`cause` があればそちら）・`status` |
 | `changes` | `access` が `write` の終わりの行（ハートビートを除く）と、状態の変化の行 | 時間・関数・操作・結果・変わる前・変わった後 |
-| `reads` | `read_units` のある行（[今のクエリ](detail/cost.md#読み取りの量の見張り)と同じ） | 操作 |
+| `reads` | `read_units` のある行（[今のクエリ](detail/cost.md#読み取りの量の見張り)と同じ） | 操作と読み方 |
 
 操作の名前の無い定期ジョブの失敗は、ジョブの名前（`job`）で返す。時間切れの行のエラーの種類は、固定の値 `Timeout` にする。
 

@@ -124,6 +124,24 @@ describe("authorize: 割り当ての外の主体には存在しないときと�
 });
 
 // 決定 14: 索引の遅れで、外した席や移した割り当てが見えない
+describe("authorize: 席とプロジェクトを読むのは、要る要素があるときだけ（#3324）", () => {
+  it.each([
+    ["本人", human(OWNER)],
+    ["委任", delegation(OWNER, [P_A])],
+  ])("既にある対象を指さない要素は、席もプロジェクトも読まずに allow にする（%s）", async (_name, principal) => {
+    const scope = fakeScope(world());
+    expect(await authorize(principal, operationByName("machines.list")!, [{}], scope)).toEqual({ items: [{ decision: "allow", projectId: null, role: null }] });
+    expect(scope.calls).not.toContain("seatsOf");
+    expect(scope.calls).not.toContain("projectsOfTeams");
+  });
+
+  it("プロジェクトを指す要素がいくつあっても、席とプロジェクトは 1 回だけ読む", async () => {
+    const scope = fakeScope(world());
+    await authorize(human(OWNER), projectsGet, [{ project_id: P_A }, { project_id: P_B }, { project_id: P_A }], scope);
+    expect(scope.calls.filter((name) => name === "seatsOf" || name === "projectsOfTeams")).toEqual(["seatsOf", "projectsOfTeams"]);
+  });
+});
+
 describe("authorize: 索引に残った古い行で見せない", () => {
   it("索引に残った外した席（本体から消した）ではプロジェクトが見えない", async () => {
     const table = world();

@@ -12,9 +12,12 @@ import { untilCleanup } from "../shared/until-cleanup.ts";
 
 type SessionRow = ListRow<"local_sessions.list">;
 
-/** 止まった置き場の会話を読み直す間隔。止まった会話はほとんど変わらないので、動いている会話（5 秒）より長くする */
+/**
+ * 止まった置き場の会話を読み直す間隔。1 回で 30 日分の会話を全部読み、DynamoDB の読み取りの費用の多くを占めるので、長くする（docs/nd-factory/detail/cost.md の「読み取りの多い操作」）。
+ * 会話が増えるのは置き場が止まったときなので、そのときは間隔を待たずに読み直す
+ */
 /** @internal */
-export const PAST_POLL_MS = 60_000;
+export const PAST_POLL_MS = 600_000;
 
 /** まだ 1 度も読めていない間の間隔。1 回の失敗で、一覧に無い会話のつながりが長く引けないままにならないよう、短くする（#1901） */
 const PAST_RETRY_MS = 5_000;
@@ -32,12 +35,22 @@ export type PastFeed = {
 
 type Stored = { items: SessionRow[] };
 
-export function usePastSessions(client: RouteClient<"R2">, device: ScreenDevice | null, online: boolean): PastFeed {
+/** active は、サーバーから読めた動いている置き場の会話。読めていないか、端末の写しを出している間は null */
+export function usePastSessions(client: RouteClient<"R2">, device: ScreenDevice | null, online: boolean, active: readonly SessionRow[] | null): PastFeed {
   const [watchers, setWatchers] = useState(0);
   const [read, setRead] = useState<{ rows: readonly SessionRow[] | null; kind: PastKind }>({ rows: null, kind: "idle" });
-  // 書く操作が済んで一覧が古くなったら、読み直しを始め直す
+  // 書く操作が済んで一覧が古くなったか、置き場が止まったら、読み直しを始め直す
   const [round, setRound] = useState(0);
   useEffect(() => onStaleReads(["local_sessions.list"], () => setRound((n) => n + 1)), []);
+  // 動いている方から消えた置き場は、止まったか削除された。次の間隔まで、どちらの一覧にも出ないままにしない
+  const activePlaces = useRef<ReadonlySet<string> | null>(null);
+  useEffect(() => {
+    if (active === null) return;
+    const places = new Set(active.map(placeOf));
+    const before = activePlaces.current;
+    activePlaces.current = places;
+    if (before !== null && [...before].some((place) => !places.has(place))) setRound((n) => n + 1);
+  }, [active]);
   // 前に読めた写しは、通信を待たずに端末から出す
   useEffect(() => {
     if (device === null) return;
@@ -50,17 +63,17 @@ export function usePastSessions(client: RouteClient<"R2">, device: ScreenDevice 
   // 端末のデータは開くのが読み出しより遅れることがある。開いたときに読み直さないよう、置くときに今のものを使う
   const deviceRef = useRef(device);
   deviceRef.current = device;
-  // 最後に読めた時刻と、そのときの round。求める側が入れ替わっても、間隔の内で書く操作も無ければ読み直さない
+  // 最後に読めた時刻と、そのときの round。求める側が入れ替わっても、ページへ戻っても、間隔の内で round が変わっていなければ読み直さない
   const lastRead = useRef<{ at: number; round: number } | null>(null);
   useEffect(() => {
     if (!wanted || !online) return;
     let alive = true;
     const clock = createClock();
     let starting = true;
-    const load = async () => {
-      // すぐ読む 1 回だけを飛ばす。間隔ごとの読み直しは飛ばさない
+    const load = async (resumed: boolean) => {
+      // すぐ読む 1 回と、ページへ戻ったときの 1 回だけを飛ばす。間隔ごとの読み直しは飛ばさない
       const last = lastRead.current;
-      const recent = starting && last !== null && last.round === round && clock.epochMs() - last.at < PAST_POLL_MS;
+      const recent = (starting || resumed) && last !== null && last.round === round && clock.epochMs() - last.at < PAST_POLL_MS;
       starting = false;
       if (recent) return;
       if (alive) setRead((prev) => (prev.kind === "ready" ? prev : { ...prev, kind: "loading" }));

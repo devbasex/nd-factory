@@ -171,7 +171,26 @@ it("読み取りの量（reads）は、操作ごとの合計・1 回あたり・
   });
   expect(w.queries[0]!.logGroupNames).toEqual(CONFIG.requestGroups);
   // docs/nd-factory/detail/cost.md の「読み取りの量の見張り」のクエリと、拾う行・合計・まとめる単位が同じ
-  expect(w.queries[0]!.queryString).toMatch(/^filter ispresent\(read_units\)\n\| stats sum\(read_units\) as total, .*count\(\*\) as requests by operation\n/);
+  expect(w.queries[0]!.queryString).toMatch(/^filter ispresent\(read_units\)\n\| stats sum\(read_units\) as total, .*count\(\*\) as requests by operation, reading\n/);
+});
+
+it("読み方を残す操作（local_sessions.list）には読み方ごとの内訳を添え、その合計は操作の全体と一致する（#3324）", async () => {
+  const read = (reading: string | undefined, total: string, requests: string) => ({ [F.operation]: "local_sessions.list", ...(reading === undefined ? {} : { [F.reading]: reading }), total, requests });
+  const rows = [read("ended", "9000", "1"), { [F.operation]: "teams.get", total: "400", requests: "4" }, read("active", "300.5", "5"), read("conversation", "60", "3"), read("all", "8000", "1"), read("mixed", "90", "1"), read(undefined, "2", "1")];
+  const out = (await world({ rows }).ask({ kind: "reads", from: "2026-12-26T00:00:00Z", to: "2026-12-27T00:00:00Z" })) as { rows: { operation: string; read_units: number; requests: number; readings?: { reading: string | null; read_units: number; per_request: number; requests: number }[] }[] };
+  const [sessions, teams] = out.rows;
+  expect(sessions).toMatchObject({ operation: "local_sessions.list", read_units: 17452.5, requests: 12 });
+  expect(sessions!.readings).toEqual([
+    { reading: "ended", read_units: 9000, per_request: 9000, requests: 1 },
+    { reading: "active", read_units: 300.5, per_request: 60.1, requests: 5 },
+    { reading: "conversation", read_units: 60, per_request: 20, requests: 3 },
+    { reading: "all", read_units: 8000, per_request: 8000, requests: 1 },
+    { reading: "mixed", read_units: 90, per_request: 90, requests: 1 },
+    { reading: null, read_units: 2, per_request: 2, requests: 1 },
+  ]);
+  const sumOf = (pick: "read_units" | "requests") => sessions!.readings!.reduce((sum, part) => sum + part[pick], 0);
+  expect([sumOf("read_units"), sumOf("requests")]).toEqual([sessions!.read_units, sessions!.requests]);
+  expect(teams).not.toHaveProperty("readings");
 });
 
 describe("ログとフロントの置き場の量（storage）", () => {
@@ -215,7 +234,7 @@ describe("ログとフロントの置き場の量（storage）", () => {
 });
 
 describe("守り", () => {
-  const FIELDS = [F.operation, F.job, F.level, F.error, F.cause, F.outcome, F.stateFrom, F.stateTo, "@log"];
+  const FIELDS = [F.operation, F.reading, F.job, F.level, F.error, F.cause, F.outcome, F.stateFrom, F.stateTo, "@log"];
 
   it.each(["failures", "changes", "reads"])("ID と本文の混ざったログを渡しても、答えと関数のログに出さない（%s）", async (kind) => {
     const rows = [...IDS, UUID, BODY, AWS_MESSAGE].flatMap((secret) =>
