@@ -48,6 +48,7 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "a
 import type { CatalogCopies } from "../modules/plugins/catalog.ts";
 import { createCatalogCopies } from "../modules/plugins/catalog-copies.ts";
 import { createConnectorCipher } from "../modules/connectors/cipher.ts";
+import { createConnectorAppHandlers } from "../modules/connectors/apps.ts";
 import { createConfirmationHandlers } from "../modules/connectors/confirmations.ts";
 import { createConnectionHandlers } from "../modules/connectors/connections.ts";
 import { createPluginHandlers } from "../modules/plugins/index.ts";
@@ -385,7 +386,6 @@ export function createApiHandlers(
     ...createAllowedDomainHandlers(),
     ...createTeamHandlers({
       clock: deps.clock,
-      flags: notices.flags,
       // チームを消す前に、割り当てたプロジェクトを数える（modules/teams は modules/projects を読まない）
       projectsOf: async (db, teamId) => (await createProjectsOfTeams(db)([teamId])).length,
       ...log,
@@ -569,6 +569,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       }),
   };
   const linkClosing = (on: Db): LinkClosing => ({ access: endpoint.editors, db: on, nowMs: clock.epochMs(), log });
+  const connectorCipher = createConnectorCipher(env[API_ENV.connectorsKeyId] ?? "", awsClient(KMSClient, "aws-control"));
   const handlers: Readonly<Record<string, Handler>> = withDeveloperLinksClosed({
     ...createApiHandlers(
       {
@@ -597,10 +598,11 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       log,
       webOrigin: endpoint.webOrigin ?? "",
       privateRepositories: createPrivateRepositoriesCheck(github, log),
-      seal: createConnectorCipher(env[API_ENV.connectorsKeyId] ?? "", awsClient(KMSClient, "aws-control")).seal,
+      seal: connectorCipher.seal,
       disconnect: createDisconnector(env[API_ENV.connectorFunctionName]),
     }),
     ...createConfirmationHandlers({ flags, openArguments: createArgumentsOpener(env[API_ENV.connectorFunctionName]) }),
+    ...createConnectorAppHandlers({ flags, sealAppSecret: connectorCipher.sealAppSecret }),
     ...createUnderstandingHandlers(flags),
     ...createSaasHandlers(flags, visibleProjects),
   }, linkClosing);

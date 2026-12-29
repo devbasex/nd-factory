@@ -11,10 +11,20 @@ import { type LinkOutput, type LinkWork, openTerminal } from "./link-streams.ts"
 
 /** 見えない端末に残す過去の行の数 */
 const SCROLLBACK = 1_000;
-/** 見えない端末がまだ描いていない出力の上限（バイト）。超えたらシェルの出力を読むのを止める */
-const UNDRAWN_MAX = 1024 * 1024;
+/** 見えない端末がまだ描いていない出力の上限（バイト）。超えたらシェルの出力を読むのを止める。つなぎ直した直後は、この分がまとめて送られる */
+const UNDRAWN_MAX = 128 * 1024;
 /** 読むのを止めた後、再び読めるかを見る間隔 */
 const RESUME_MS = 10;
+/** Ctrl+C の文字 */
+const INTERRUPT = "\x03";
+/** 読むのを止めてからこの長さの間は、出力が詰まっているとみなす。詰まっている間も、続きを少しずつ読むためである */
+const BACKLOG_MS = 1_000;
+/** 詰まっている間の Ctrl+C の後、続けてこの回数（RESUME_MS ごと）見ても出力が無ければ、残りを読み終えたとみなす。時刻で計ると、プロセスが少し止まっただけで取り違える */
+const SKIP_QUIET_TICKS = 10;
+/** Ctrl+C で止まらないコマンドでも、この回数で表示を送り直し、続きを映す */
+const SKIP_MAX_TICKS = 300;
+/** 相手へ送る項目 1 つの長さ（バイト）。まとめて読んだ出力も、この長さごとに、送ってよいかを確かめられる */
+const ITEM_BYTES = 16 * 1024;
 
 export async function openTerminalLink(operate: SessionJobsDeps["operate"], { session_id, folder, cols, rows }: Extract<SessionLinkTarget, { kind: "terminal" }>, out: LinkOutput): Promise<LinkWork> {
   const shell = await openTerminal(operate, { session_id, folder, cols, rows });
@@ -29,44 +39,87 @@ export async function openTerminalLink(operate: SessionJobsDeps["operate"], { se
   let undrawn = 0;
   let isOver = false;
   let resumeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 出力を相手へ送らず、見えない端末にだけ流している間の時計。送っていれば null */
+  let skipTimer: ReturnType<typeof setTimeout> | null = null;
+  let pausedAt = -Infinity;
+  /** 続けて出力の無かった回数 */
+  let quietTicks = 0;
   const push = (channel: number, data: Uint8Array): void => out.push({ channel, data: Buffer.from(data).toString("base64") });
+
+  const pushOutput = (channel: number, chunk: Buffer): void => {
+    for (let at = 0; at < chunk.length; at += ITEM_BYTES) push(channel, encodeTerminalOutput(chunk.subarray(at, at + ITEM_BYTES)));
+  };
 
   // 出力の多いコマンドで溜め込まないよう、相手か見えない端末が追いつくまで読まない。読まなければ端末の口が詰まり、コマンドの側が待つ
   const flow = (): void => {
     clearTimeout(resumeTimer);
     if (isOver) return;
-    if (undrawn <= UNDRAWN_MAX && (seat === null || !out.busy())) return void stream.resume();
+    if (undrawn <= UNDRAWN_MAX && (seat === null || skipTimer !== null || !out.busy())) return void stream.resume();
     stream.pause();
+    pausedAt = performance.now();
     resumeTimer = setTimeout(flow, RESUME_MS);
   };
   const setSize = (channel: number, size: TerminalSize): void => {
     screen.resize(size.cols, size.rows);
     shell.resize(size).catch(() => out.push({ channel, data: "", note: "resize_failed" }));
   };
-  const attach = (channel: number, resumed: boolean, size: TerminalSize): void => {
-    seat = channel;
+  /** ここまでに受けた出力を描き終えたところの表示を送り、その後の出力を続ける */
+  const sendScreen = (channel: number, resumed: boolean): void => {
     const waiting: Buffer[] = [];
     held = waiting;
-    setSize(channel, size);
-    // ここまでに受けた出力を描き終えたところの表示を送り、その後の出力を続ける
     screen.write("", () => {
       if (isOver || held !== waiting) return;
       push(channel, encodeTerminalEvent({ event: "opened", resumed, screen: serializer.serialize() }));
       held = null;
-      for (const chunk of waiting) push(channel, encodeTerminalOutput(chunk));
+      for (const chunk of waiting) pushOutput(channel, chunk);
     });
     flow();
+  };
+  const stopSkip = (): void => {
+    if (skipTimer !== null) clearTimeout(skipTimer);
+    skipTimer = null;
+  };
+  // 詰まっている間の Ctrl+C では、Docker の側にも残る出力を全部送ると、入力待ちが届くまで長くかかる。残りは見えない端末にだけ流し、
+  // 読み終えたところの表示を送り直す。つなぎ直したときと同じなので、表示も、その間に打ったコマンドの結果も欠けない
+  const skipBacklog = (channel: number): void => {
+    if (skipTimer !== null || held !== null || (!stream.isPaused() && performance.now() - pausedAt > BACKLOG_MS)) return;
+    out.discard();
+    quietTicks = 0;
+    let ticks = 0;
+    const check = (): void => {
+      ticks += 1;
+      quietTicks = stream.isPaused() ? 0 : quietTicks + 1;
+      if (ticks < SKIP_MAX_TICKS && quietTicks < SKIP_QUIET_TICKS) return void (skipTimer = setTimeout(check, RESUME_MS));
+      skipTimer = null;
+      sendScreen(channel, true);
+    };
+    skipTimer = setTimeout(check, RESUME_MS);
+    flow();
+  };
+  const attach = (channel: number, resumed: boolean, size: TerminalSize): void => {
+    stopSkip();
+    seat = channel;
+    setSize(channel, size);
+    sendScreen(channel, resumed);
   };
 
   stream.on("data", (chunk: Buffer) => {
     if (isOver) return;
     undrawn += chunk.length;
     screen.write(chunk, () => void (undrawn -= chunk.length));
+    quietTicks = 0;
     if (held !== null) held.push(chunk);
-    else if (seat !== null) push(seat, encodeTerminalOutput(chunk));
+    else if (seat !== null && skipTimer === null) pushOutput(seat, chunk);
     flow();
   });
-  stream.once("end", () => out.end(shell.exitCode()));
+  stream.once("end", () => {
+    // 見えない端末にだけ流していた出力を、終わったことより先に届ける
+    if (skipTimer !== null && seat !== null) {
+      stopSkip();
+      sendScreen(seat, true);
+    }
+    screen.write("", () => out.end(shell.exitCode()));
+  });
 
   return {
     receive: ({ channel, data }) => {
@@ -75,10 +128,12 @@ export async function openTerminalLink(operate: SessionJobsDeps["operate"], { se
         case "attach":
           return attach(channel, control.resumed, control);
         case "detach":
+          stopSkip();
           seat = null;
           held = null;
           return flow();
         case "input":
+          if (control.data.includes(INTERRUPT)) skipBacklog(channel);
           return void stream.write(control.data);
         case "resize":
           return setSize(channel, control);
@@ -87,6 +142,7 @@ export async function openTerminalLink(operate: SessionJobsDeps["operate"], { se
     close: async () => {
       isOver = true;
       clearTimeout(resumeTimer);
+      stopSkip();
       await shell.close().finally(() => screen.dispose());
     },
   };

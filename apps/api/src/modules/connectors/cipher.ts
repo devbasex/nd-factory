@@ -16,6 +16,7 @@ export type ConnectorCipher = {
   /** 書き込みの確認が持つ、道具に渡す値 */
   sealArguments(args: ToolArguments, ref: ConnectorValueRef): Promise<Uint8Array<ArrayBuffer>>;
   openArguments(ciphertext: Uint8Array, ref: ConnectorValueRef): Promise<ToolArguments>;
+  sealAppSecret(secret: string, ref: ConnectorValueRef): Promise<Uint8Array<ArrayBuffer>>;
   /** チームのアプリの登録の秘密。暗号文の中身は、相手が出した client secret の文字列そのまま */
   openAppSecret(ciphertext: Uint8Array, ref: ConnectorValueRef): Promise<string>;
 };
@@ -25,5 +26,6 @@ export const createConnectorCipher = (keyId: string, client: Kms): ConnectorCiph
   open: async (ciphertext, ref) => connectorTokens.parse(JSON.parse(await openEnvelope(keyId, client, ciphertext, connectorContextOf(ref)))),
   sealArguments: (args, ref) => sealEnvelope(keyId, client, Buffer.from(JSON.stringify(args)), connectorContextOf(ref)),
   openArguments: async (ciphertext, ref) => toolArguments.parse(JSON.parse(await openEnvelope(keyId, client, ciphertext, connectorContextOf(ref)))),
+  sealAppSecret: (secret, ref) => sealEnvelope(keyId, client, Buffer.from(secret), connectorContextOf(ref)),
   openAppSecret: (ciphertext, ref) => openEnvelope(keyId, client, ciphertext, connectorContextOf(ref)),
 });

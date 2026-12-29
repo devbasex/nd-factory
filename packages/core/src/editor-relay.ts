@@ -81,8 +81,8 @@ export type RelayEndpoint = {
   receive(text: string): Promise<void>;
   /** 束ねる時間を待たずに送る */
   flush(): Promise<void>;
-  /** 送ったが相手が受け取りを返していない通の数 */
-  inFlight(): number;
+  /** 送る列に入れたが、相手が受け取りを返していない項目の中身の量（バイト。縮める前）。束ねるのを待つ分と、通にして送り待ちの分を含む */
+  unacked(): number;
   /** 時計を止める */
   close(): void;
 };
@@ -213,7 +213,8 @@ const DATA_FRAME = /^d(\d{1,15})\.([01])\.(\d{1,15}):([A-Za-z0-9+/=]*)$/;
 const ACK_FRAME = /^a(\d{1,15})$/;
 const HELLO_FRAME = /^([hH])([A-Za-z0-9_-]{87})$/;
 
-type Outgoing = { readonly n: number; readonly last: boolean; readonly chunk: string; sentAt: number | null };
+/** bytes は、この通で終わる包みの項目の中身の量。包みの途中の通は 0 */
+type Outgoing = { readonly n: number; readonly last: boolean; readonly chunk: string; readonly bytes: number; sentAt: number | null };
 type Incoming = Pick<Outgoing, "n" | "last" | "chunk">;
 type Timer = ReturnType<typeof setTimeout>;
 
@@ -243,8 +244,10 @@ async function unpack(framed: Uint8Array<ArrayBuffer>): Promise<RelayItem[]> {
   return decodeItems(framed[0] === DEFLATED ? await transform(body, new DecompressionStream("deflate-raw"), RELAY_LIMITS.maxPacketBytes) : body);
 }
 
-/** 送る側。包みを通に分けて番号を付け、相手が受け取りを返すまで持ち、返らなければ送り直す。acked は、こちらが続けて受け取った番号 */
-function createSender(transport: RelayTransport, retransmitMs: number, acked: () => number) {
+const bytesOf = (items: readonly RelayItem[]): number => items.reduce((sum, { data }) => sum + data.length, 0);
+
+/** 送る側。包みを通に分けて番号を付け、相手が受け取りを返すまで持ち、返らなければ送り直す。acked は、こちらが続けて受け取った番号。onDelivered は、相手が受け取った項目の中身の量で呼ぶ */
+function createSender(transport: RelayTransport, retransmitMs: number, acked: () => number, onDelivered: (bytes: number) => void) {
   // 次の通の番号・次の包みの番号・相手が受け取った番号・最後に返した番号・送り待ちと返り待ちの通
   let nextFrame = 1;
   let nextPacket = 0;
@@ -282,7 +285,8 @@ function createSender(transport: RelayTransport, retransmitMs: number, acked: ()
       const text = await sealPacket(key, nextPacket, items);
       nextPacket += 1;
       for (let at = 0; at < text.length; at += RELAY_LIMITS.chunkChars) {
-        outbox.push({ n: nextFrame, last: at + RELAY_LIMITS.chunkChars >= text.length, chunk: text.slice(at, at + RELAY_LIMITS.chunkChars), sentAt: null });
+        const last = at + RELAY_LIMITS.chunkChars >= text.length;
+        outbox.push({ n: nextFrame, last, chunk: text.slice(at, at + RELAY_LIMITS.chunkChars), bytes: last ? bytesOf(items) : 0, sentAt: null });
         nextFrame += 1;
       }
     },
@@ -295,11 +299,10 @@ function createSender(transport: RelayTransport, retransmitMs: number, acked: ()
     takeAck(value: number): void {
       if (value <= peerAcked) return;
       peerAcked = Math.min(value, nextFrame - 1);
-      while (outbox.length > 0 && (outbox[0]?.n ?? Infinity) <= peerAcked) outbox.shift();
+      while (outbox.length > 0 && (outbox[0]?.n ?? Infinity) <= peerAcked) onDelivered(outbox.shift()?.bytes ?? 0);
       if (outbox.length === 0) stopTimer();
     },
     isWaiting: (): boolean => outbox.length > 0,
-    inFlight: (): number => outbox.filter((frame) => frame.sentAt !== null).length,
     close(): void {
       closed = true;
       stopTimer();
@@ -401,7 +404,8 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
   let keys: Keys | null = null;
 
   const receiver = createReceiver(onItems);
-  const sender = createSender(transport, options.retransmitMs ?? RELAY_LIMITS.retransmitMs, receiver.acked);
+  let unacked = 0;
+  const sender = createSender(transport, options.retransmitMs ?? RELAY_LIMITS.retransmitMs, receiver.acked, (bytes) => void (unacked -= bytes));
   let queue: RelayItem[] = [];
   let sending: Promise<void> = Promise.resolve();
   let receiving: Promise<void> = Promise.resolve();
@@ -469,6 +473,7 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
     start: () => transport.send(`h${ownText}`),
     send(item) {
       queue.push(item);
+      unacked += item.data.length;
       if (keys !== null) bundle.schedule();
     },
     async receive(text) {
@@ -477,7 +482,7 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
       await receiving;
     },
     flush,
-    inFlight: sender.inFlight,
+    unacked: () => unacked,
     close() {
       bundle.close();
       sender.close();

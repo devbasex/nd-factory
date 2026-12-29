@@ -231,15 +231,13 @@ describe("サーバーの側の無い操作（#958）", () => {
   });
 });
 
-// 前の版がチャイルドモードを許したチームが残っていて、操作とトグルがまだある間も、項目が戻らない（#3432）
+// トグルがまだある間も、項目が戻らない（#3432）
 describe("削除した「チャイルドモード」と「子ども」の項目（#3432）", () => {
-  it.each(["child-mode", "children"])("トグルが On で、チャイルドモードを許したチームのオーナーが ?item=%s で開いても、ほかの項目だけが同じ順に並び、子どもを読まない", async (item) => {
-    const handler = handlerOf({ "teams.get": () => ({ ok: true, item: { ...TEAM, child_mode: true } }) });
-    const { host, calls } = screen(handler, { at: `/t/${TEAM_ID}?item=${item}`, flags: new Map([["guide.kids_mode", true]]) });
+  it.each(["child-mode", "children"])("トグルが On で、オーナーが ?item=%s で開いても、ほかの項目だけが同じ順に並ぶ", async (item) => {
+    const { host } = screen(handlerOf(), { at: `/t/${TEAM_ID}?item=${item}`, flags: new Map([["guide.kids_mode", true]]) });
     await rowsReady(host);
     expect([...host.querySelectorAll("[data-item]")].map((row) => row.getAttribute("data-item"))).toEqual(["name", "members", "github", "projects", "secrets", "audit", "delete"]);
     expect(host.textContent).not.toMatch(/チャイルドモード|子ども/);
-    expect(calls.map((c) => c.name).filter((name) => name.startsWith("children."))).toEqual([]);
   });
 });
 

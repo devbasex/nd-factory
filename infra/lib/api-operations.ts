@@ -167,10 +167,10 @@ export const PLUGIN_OPERATIONS: readonly string[] = ["plugin_catalog.get", "plug
 export const CONNECTION_OPERATIONS: readonly string[] = ["connections.list", "connections.create", "connections.complete", "connections.update", "connections.delete"];
 // 同じく api-fn へ経路をつなぐ、コネクタの書き込みの確認の操作（#2419）
 export const CONNECTOR_CONFIRMATION_OPERATIONS: readonly string[] = ["connector_confirmations.list", "connector_confirmations.get", "connector_confirmations.answer"];
+// 同じく api-fn へ経路をつなぐ、チームが登録するコネクタのアプリの操作（#3404）
+export const CONNECTOR_APP_OPERATIONS: readonly string[] = ["connector_apps.list", "connector_apps.create", "connector_apps.update", "connector_apps.delete"];
 // 同じく api-fn へ経路をつなぐ、理解の記録の操作（#1710）
 export const UNDERSTANDING_OPERATIONS: readonly string[] = ["understandings.list", "understandings.advance", "understandings.revert"];
 // 同じく api-fn へ経路をつなぐ、フィーチャートグルの操作（#1750）と SaaS 管理の操作（#1751）
 export const FEATURE_FLAG_OPERATIONS: readonly string[] = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_developer_modes.list", "saas_developer_modes.update", "saas_audit_records.list", "saas_feature_usage.get"];
-// 同じく api-fn へ経路をつなぐ、チャイルドモードを許す操作（#3241）
-export const CHILD_MODE_OPERATIONS: readonly string[] = ["team_child_modes.update", "children.list", "children.create", "children.update", "children.delete", "children.restore"];
-export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...PLUGIN_OPERATIONS, ...CONNECTION_OPERATIONS, ...CONNECTOR_CONFIRMATION_OPERATIONS, ...UNDERSTANDING_OPERATIONS, ...SECRET_OPERATIONS, ...ACCOUNT_GROUP_OPERATIONS, ...CHILD_MODE_OPERATIONS, ...FEATURE_FLAG_OPERATIONS];
+export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...PLUGIN_OPERATIONS, ...CONNECTION_OPERATIONS, ...CONNECTOR_CONFIRMATION_OPERATIONS, ...CONNECTOR_APP_OPERATIONS, ...UNDERSTANDING_OPERATIONS, ...SECRET_OPERATIONS, ...ACCOUNT_GROUP_OPERATIONS, ...FEATURE_FLAG_OPERATIONS];

@@ -1,10 +1,8 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
-import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { invitedEmail as email, seatRole } from "../rows/teams.ts";
-import { GUARDIAN_PROMISE_VERSION } from "../values.ts";
 import { at, REASON_FIELDS, TEAM_SOLO, version } from "./fields.ts";
 import { IDEMPOTENT, missionClosed, ownedBy, OWNER_ONLY, OWNER_ONLY_IDEMPOTENT } from "./marks.ts";
 import { pageItem } from "./paging.ts";
@@ -36,8 +34,6 @@ const teamDetail = z.strictObject({
   version,
   created_at: at,
   solo,
-  // チャイルドモードを許すチームの印（docs/nd-factory/kids-mode.md）。許していなければ項目が無い
-  child_mode: z.literal(true).optional(),
 });
 type TeamDetail = z.infer<typeof teamDetail>;
 
@@ -164,9 +160,6 @@ const SEAT_KEY = { team_id: idOf("team"), user_id: idOf("usr"), version };
 // （docs/nd-factory/detail/users-and-teams.md の「持ち主を 0 人にしない」）。判定は版・状態の食い違いの後に掛かる
 const LAST_OWNER = [{ code: "last_owner", status: 409, when: "always" }] as const;
 
-// 子どもの利用者が 1 人でもいる間は、チャイルドモードをやめられない
-const TEAM_HAS_CHILDREN = { code: "team_has_children", status: 409, when: "always" } as const;
-
 // 席と招待の一覧への反映先は、読み出しの対象（一覧のアイテムのチームの ID）を指す。ダミーは一覧を読むアイテムの ID で書いた後の記録を引くため、
 // 行の ID（利用者・招待）を指すと記録が読み出しに当たらない（#28 の設計の「書いた後の反映先」）
 export const TEAM_OPERATIONS = [
@@ -193,7 +186,6 @@ export const TEAM_OPERATIONS = [
       after: {
         "teams.create": CREATED_TEAMS.map(one),
         "teams.update": [one({ ...TEAM, name: "acme-renamed", version: 2 }), one({ ...TEAM_OTHER, name: "acme-lab-renamed", version: 2 })],
-        "team_child_modes.update": [one({ ...TEAM, version: 2, child_mode: true })],
         "invitations.accept": INVITED_TEAMS.map(one),
       },
     },
@@ -216,19 +208,6 @@ export const TEAM_OPERATIONS = [
     result: okItem(z.strictObject({ team_id: idOf("team"), version })),
     after: [{ read: "teams.get", target: "item.team_id" }],
     examples: { normal: [one({ team_id: TEAM_A, version: 2 })], edge: [] },
-  }),
-  // チャイルドモードを許す・許すのをやめる（docs/nd-factory/kids-mode.md の「チャイルドモードを許すチーム」）。
-  // 許すときは、今の版の約束への同意を要る。前の版の文に同意した要求は、形の誤り（item_invalid）として断る
-  ownedBy("#3241").human("team_child_modes.update", ["F3"], "teams.get", { ...OWNER_ONLY, ...missionClosed("/t/{team_id}") }, {
-    item: z.discriminatedUnion("child_mode", [
-      z.strictObject({ team_id: idOf("team"), version, child_mode: z.literal(true), promise_version: z.literal(GUARDIAN_PROMISE_VERSION) }),
-      z.strictObject({ team_id: idOf("team"), version, child_mode: z.literal(false) }),
-    ]),
-    sameTarget: ["team_id"],
-    reasons: [FEATURE_DISABLED, TEAM_HAS_CHILDREN],
-    result: okItem(z.strictObject({ team_id: idOf("team"), version, child_mode: z.boolean() })),
-    after: [{ read: "teams.get", target: "item.team_id" }],
-    examples: { normal: [one({ team_id: TEAM_A, version: 2, child_mode: true })], edge: [one({ team_id: TEAM_A, version: 3, child_mode: false })] },
   }),
   read("seats.list", ["F3"], {
     item: z.strictObject({ team_id: idOf("team"), ...pageItem }),

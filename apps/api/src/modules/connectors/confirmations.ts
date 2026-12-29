@@ -5,9 +5,10 @@ import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { load, loadAll, type Loaded, personOf } from "../projects/rows.ts";
 import type { FeatureFlags } from "../saas/index.ts";
 import { refOf } from "../secrets/account-group-choices.ts";
-import { failed, pageOf } from "../teams/rules.ts";
+import { pageOf } from "../teams/rules.ts";
 import type { ToolArguments } from "./cipher.ts";
-import { connectionsOf, type Handle, whenConnectorsOn } from "./connections.ts";
+import { connectionsOf } from "./connections.ts";
+import { type Handle, NOT_FOUND, refused, whenConnectorsOn } from "./gate.ts";
 
 // 書き込みの確認を本人が読み、答える操作（docs/nd-factory/connectors.md の「書き込みの確認」）。確認を作るのも、答えの後に相手へ送るのも中継（relay.ts）で、
 // ここでは送らない。渡す値はこの関数では復号できず、中継の関数に頼む
@@ -21,8 +22,7 @@ export type ConfirmationModuleDeps = {
 };
 
 const TABLE = "connectors";
-const NOT_FOUND: HandlerOutput = { result: failed(404, "not_found"), writes: [] };
-const STATE_MISMATCH: HandlerOutput = { result: failed(409, "state_mismatch"), writes: [] };
+const STATE_MISMATCH = refused(409, "state_mismatch");
 
 const ANSWERED = { approve: "approved", decline: "declined" } as const;
 

@@ -1829,56 +1829,6 @@
 }
 },
 
-"/v1/team_child_modes/update": {
-"post": {
-"operationId": "team_child_modes.update",
-"description": "update team_child_modes",
-"x-same-target": [
-"team_id"
-],
-"requestBody": {
-"required": true,
-"content": {
-"application/json": {
-"schema": {
-"minItems": 1,
-"maxItems": 100,
-"type": "array",
-"items": {
-"$ref": "#/components/schemas/team_child_modes.update.item"
-}
-}
-}
-}
-},
-"responses": {
-"200": {
-"description": "results per item",
-"content": {
-"application/json": {
-"schema": {
-"type": "array",
-"items": {
-"$ref": "#/components/schemas/team_child_modes.update.result"
-}
-}
-}
-}
-},
-"default": {
-"description": "request error",
-"content": {
-"application/problem+json": {
-"schema": {
-"$ref": "#/components/schemas/problem"
-}
-}
-}
-}
-}
-}
-},
-
 "/v1/seats/list": {
 "post": {
 "operationId": "seats.list",
@@ -2325,10 +2275,10 @@
 }
 },
 
-"/v1/children/list": {
+"/v1/connector_apps/list": {
 "post": {
-"operationId": "children.list",
-"description": "list children",
+"operationId": "connector_apps.list",
+"description": "list connector_apps",
 "x-same-target": "item",
 "requestBody": {
 "required": true,
@@ -2339,7 +2289,7 @@
 "maxItems": 100,
 "type": "array",
 "items": {
-"$ref": "#/components/schemas/children.list.item"
+"$ref": "#/components/schemas/connector_apps.list.item"
 }
 }
 }
@@ -2353,7 +2303,7 @@
 "schema": {
 "type": "array",
 "items": {
-"$ref": "#/components/schemas/children.list.result"
+"$ref": "#/components/schemas/connector_apps.list.result"
 }
 }
 }
@@ -2373,61 +2323,13 @@
 }
 },
 
-"/v1/children/create": {
+"/v1/connector_apps/create": {
 "post": {
-"operationId": "children.create",
-"description": "create children",
-"x-same-target": "item",
-"requestBody": {
-"required": true,
-"content": {
-"application/json": {
-"schema": {
-"minItems": 1,
-"maxItems": 100,
-"type": "array",
-"items": {
-"$ref": "#/components/schemas/children.create.item"
-}
-}
-}
-}
-},
-"responses": {
-"200": {
-"description": "results per item",
-"content": {
-"application/json": {
-"schema": {
-"type": "array",
-"items": {
-"$ref": "#/components/schemas/children.create.result"
-}
-}
-}
-}
-},
-"default": {
-"description": "request error",
-"content": {
-"application/problem+json": {
-"schema": {
-"$ref": "#/components/schemas/problem"
-}
-}
-}
-}
-}
-}
-},
-
-"/v1/children/update": {
-"post": {
-"operationId": "children.update",
-"description": "update children",
+"operationId": "connector_apps.create",
+"description": "create connector_apps",
 "x-same-target": [
 "team_id",
-"user_id"
+"connector"
 ],
 "requestBody": {
 "required": true,
@@ -2438,7 +2340,7 @@
 "maxItems": 100,
 "type": "array",
 "items": {
-"$ref": "#/components/schemas/children.update.item"
+"$ref": "#/components/schemas/connector_apps.create.item"
 }
 }
 }
@@ -2452,7 +2354,7 @@
 "schema": {
 "type": "array",
 "items": {
-"$ref": "#/components/schemas/children.update.result"
+"$ref": "#/components/schemas/connector_apps.create.result"
 }
 }
 }
@@ -2472,13 +2374,13 @@
 }
 },
 
-"/v1/children/delete": {
+"/v1/connector_apps/update": {
 "post": {
-"operationId": "children.delete",
-"description": "delete children",
+"operationId": "connector_apps.update",
+"description": "update connector_apps",
 "x-same-target": [
 "team_id",
-"user_id"
+"connector"
 ],
 "requestBody": {
 "required": true,
@@ -2489,7 +2391,7 @@
 "maxItems": 100,
 "type": "array",
 "items": {
-"$ref": "#/components/schemas/children.delete.item"
+"$ref": "#/components/schemas/connector_apps.update.item"
 }
 }
 }
@@ -2503,7 +2405,7 @@
 "schema": {
 "type": "array",
 "items": {
-"$ref": "#/components/schemas/children.delete.result"
+"$ref": "#/components/schemas/connector_apps.update.result"
 }
 }
 }
@@ -2523,13 +2425,13 @@
 }
 },
 
-"/v1/children/restore": {
+"/v1/connector_apps/delete": {
 "post": {
-"operationId": "children.restore",
-"description": "restore children",
+"operationId": "connector_apps.delete",
+"description": "delete connector_apps",
 "x-same-target": [
 "team_id",
-"user_id"
+"connector"
 ],
 "requestBody": {
 "required": true,
@@ -2540,7 +2442,7 @@
 "maxItems": 100,
 "type": "array",
 "items": {
-"$ref": "#/components/schemas/children.restore.item"
+"$ref": "#/components/schemas/connector_apps.delete.item"
 }
 }
 }
@@ -2554,7 +2456,7 @@
 "schema": {
 "type": "array",
 "items": {
-"$ref": "#/components/schemas/children.restore.result"
+"$ref": "#/components/schemas/connector_apps.delete.result"
 }
 }
 }
@@ -12268,64 +12170,6 @@
 "additionalProperties": false
 },
 
-"team_child_modes.update.item": {
-"oneOf": [
-{
-"type": "object",
-"properties": {
-"team_id": {
-"type": "string",
-"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-},
-"version": {
-"type": "integer",
-"minimum": 1,
-"maximum": 9007199254740991
-},
-"child_mode": {
-"type": "boolean",
-"const": true
-},
-"promise_version": {
-"type": "number",
-"const": 1
-}
-},
-"required": [
-"team_id",
-"version",
-"child_mode",
-"promise_version"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"team_id": {
-"type": "string",
-"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-},
-"version": {
-"type": "integer",
-"minimum": 1,
-"maximum": 9007199254740991
-},
-"child_mode": {
-"type": "boolean",
-"const": false
-}
-},
-"required": [
-"team_id",
-"version",
-"child_mode"
-],
-"additionalProperties": false
-}
-]
-},
-
 "seats.list.item": {
 "type": "object",
 "properties": {
@@ -12551,16 +12395,12 @@
 "additionalProperties": false
 },
 
-"children.list.item": {
+"connector_apps.list.item": {
 "type": "object",
 "properties": {
 "team_id": {
 "type": "string",
 "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-},
-"removed": {
-"type": "boolean",
-"const": true
 },
 "limit": {
 "type": "integer",
@@ -12578,205 +12418,90 @@
 "additionalProperties": false
 },
 
-"children.create.item": {
-"oneOf": [
-{
+"connector_apps.create.item": {
 "type": "object",
 "properties": {
 "team_id": {
 "type": "string",
 "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
-"nickname": {
+"connector": {
 "type": "string",
-"pattern": "^\\S(?:.{0,10}\\S)?$"
+"pattern": "^[a-z][a-z0-9_]*$"
 },
-"birth_year": {
-"type": "integer",
-"minimum": 1900,
-"maximum": 2200
-},
-"birth_month": {
-"type": "integer",
-"minimum": 1,
-"maximum": 12
-},
-"stage": {
+"client_id": {
 "type": "string",
-"enum": [
-"g2",
-"g3",
-"g4",
-"g5",
-"g6",
-"junior_first",
-"junior_familiar"
-]
+"minLength": 1,
+"maxLength": 2048
 },
-"stage_fixed": {
-"type": "boolean"
-},
-"consent_version": {
-"type": "number",
-"const": 1
+"client_secret": {
+"type": "string",
+"minLength": 1,
+"maxLength": 4096,
+"pattern": "^[\\x21-\\x7e]+$"
 },
 "idempotency_key": {
 "type": "string",
 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-},
-"is_guardian": {
-"type": "boolean",
-"const": true
 }
 },
 "required": [
 "team_id",
-"nickname",
-"birth_year",
-"birth_month",
-"consent_version",
-"idempotency_key",
-"is_guardian"
+"connector",
+"client_id",
+"client_secret",
+"idempotency_key"
 ],
 "additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"team_id": {
-"type": "string",
-"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-},
-"nickname": {
-"type": "string",
-"pattern": "^\\S(?:.{0,10}\\S)?$"
-},
-"birth_year": {
-"type": "integer",
-"minimum": 1900,
-"maximum": 2200
-},
-"birth_month": {
-"type": "integer",
-"minimum": 1,
-"maximum": 12
-},
-"stage": {
-"type": "string",
-"enum": [
-"g2",
-"g3",
-"g4",
-"g5",
-"g6",
-"junior_first",
-"junior_familiar"
-]
-},
-"stage_fixed": {
-"type": "boolean"
-},
-"consent_version": {
-"type": "number",
-"const": 1
-},
-"idempotency_key": {
-"type": "string",
-"pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-},
-"is_guardian": {
-"type": "boolean",
-"const": false
-},
-"guardian_consent": {
-"type": "boolean",
-"const": true
-}
-},
-"required": [
-"team_id",
-"nickname",
-"birth_year",
-"birth_month",
-"consent_version",
-"idempotency_key",
-"is_guardian",
-"guardian_consent"
-],
-"additionalProperties": false
-}
-]
 },
 
-"children.update.item": {
+"connector_apps.update.item": {
 "type": "object",
 "properties": {
 "team_id": {
 "type": "string",
 "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
-"user_id": {
+"connector": {
 "type": "string",
-"pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+"pattern": "^[a-z][a-z0-9_]*$"
 },
 "version": {
 "type": "integer",
 "minimum": 1,
 "maximum": 9007199254740991
 },
-"nickname": {
+"client_id": {
 "type": "string",
-"pattern": "^\\S(?:.{0,10}\\S)?$"
+"minLength": 1,
+"maxLength": 2048
 },
-"birth_year": {
-"type": "integer",
-"minimum": 1900,
-"maximum": 2200
-},
-"birth_month": {
-"type": "integer",
-"minimum": 1,
-"maximum": 12
-},
-"stage": {
+"client_secret": {
 "type": "string",
-"enum": [
-"g2",
-"g3",
-"g4",
-"g5",
-"g6",
-"junior_first",
-"junior_familiar"
-]
-},
-"stage_fixed": {
-"type": "boolean"
+"minLength": 1,
+"maxLength": 4096,
+"pattern": "^[\\x21-\\x7e]+$"
 }
 },
 "required": [
 "team_id",
-"user_id",
+"connector",
 "version",
-"nickname",
-"birth_year",
-"birth_month",
-"stage",
-"stage_fixed"
+"client_secret"
 ],
 "additionalProperties": false
 },
 
-"children.delete.item": {
+"connector_apps.delete.item": {
 "type": "object",
 "properties": {
 "team_id": {
 "type": "string",
 "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
-"user_id": {
+"connector": {
 "type": "string",
-"pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+"pattern": "^[a-z][a-z0-9_]*$"
 },
 "version": {
 "type": "integer",
@@ -12786,32 +12511,7 @@
 },
 "required": [
 "team_id",
-"user_id",
-"version"
-],
-"additionalProperties": false
-},
-
-"children.restore.item": {
-"type": "object",
-"properties": {
-"team_id": {
-"type": "string",
-"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-},
-"user_id": {
-"type": "string",
-"pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-},
-"version": {
-"type": "integer",
-"minimum": 1,
-"maximum": 9007199254740991
-}
-},
-"required": [
-"team_id",
-"user_id",
+"connector",
 "version"
 ],
 "additionalProperties": false
@@ -30248,10 +29948,6 @@
 "solo": {
 "type": "boolean",
 "const": true
-},
-"child_mode": {
-"type": "boolean",
-"const": true
 }
 },
 "required": [
@@ -30769,255 +30465,6 @@
 "reason": {
 "type": "string",
 "const": "state_mismatch"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-}
-]
-}
-]
-},
-
-"team_child_modes.update.result": {
-"oneOf": [
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": true
-},
-"item": {
-"type": "object",
-"properties": {
-"team_id": {
-"type": "string",
-"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-},
-"version": {
-"type": "integer",
-"minimum": 1,
-"maximum": 9007199254740991
-},
-"child_mode": {
-"type": "boolean"
-}
-},
-"required": [
-"team_id",
-"version",
-"child_mode"
-],
-"additionalProperties": false
-}
-},
-"required": [
-"ok",
-"item"
-],
-"additionalProperties": false
-},
-{
-"oneOf": [
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 400
-},
-"reason": {
-"type": "string",
-"const": "item_invalid"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 404
-},
-"reason": {
-"type": "string",
-"const": "not_found"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 403
-},
-"reason": {
-"type": "string",
-"const": "role_insufficient"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "version_mismatch"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "state_mismatch"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 404
-},
-"reason": {
-"type": "string",
-"const": "feature_disabled"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "team_has_children"
 },
 "fields": {
 "type": "array",
@@ -33060,7 +32507,7 @@
 ]
 },
 
-"children.list.result": {
+"connector_apps.list.result": {
 "oneOf": [
 {
 "type": "object",
@@ -33074,40 +32521,11 @@
 "items": {
 "type": "object",
 "properties": {
-"user_id": {
+"connector": {
 "type": "string",
-"pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+"pattern": "^[a-z][a-z0-9_]*$"
 },
-"nickname": {
-"type": "string",
-"pattern": "^\\S(?:.{0,10}\\S)?$"
-},
-"birth_year": {
-"type": "integer",
-"minimum": 1900,
-"maximum": 2200
-},
-"birth_month": {
-"type": "integer",
-"minimum": 1,
-"maximum": 12
-},
-"stage": {
-"type": "string",
-"enum": [
-"g2",
-"g3",
-"g4",
-"g5",
-"g6",
-"junior_first",
-"junior_familiar"
-]
-},
-"stage_fixed": {
-"type": "boolean"
-},
-"added_at": {
+"updated_at": {
 "type": "string",
 "format": "date-time",
 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
@@ -33116,21 +32534,11 @@
 "type": "integer",
 "minimum": 1,
 "maximum": 9007199254740991
-},
-"restore_until": {
-"type": "string",
-"format": "date-time",
-"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
 }
 },
 "required": [
-"user_id",
-"nickname",
-"birth_year",
-"birth_month",
-"stage",
-"stage_fixed",
-"added_at",
+"connector",
+"updated_at",
 "version"
 ],
 "additionalProperties": false
@@ -33267,42 +32675,13 @@
 "reason"
 ],
 "additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "child_mode_off"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
 }
 ]
 }
 ]
 },
 
-"children.create.result": {
+"connector_apps.create.result": {
 "oneOf": [
 {
 "type": "object",
@@ -33314,9 +32693,14 @@
 "item": {
 "type": "object",
 "properties": {
-"user_id": {
+"connector": {
 "type": "string",
-"pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+"pattern": "^[a-z][a-z0-9_]*$"
+},
+"updated_at": {
+"type": "string",
+"format": "date-time",
+"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
 },
 "version": {
 "type": "integer",
@@ -33325,7 +32709,8 @@
 }
 },
 "required": [
-"user_id",
+"connector",
+"updated_at",
 "version"
 ],
 "additionalProperties": false
@@ -33580,227 +32965,11 @@
 },
 "status": {
 "type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "child_mode_off"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "child_nickname_taken"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "child_grade_out_of_range"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "child_stage_out_of_range"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-}
-]
-}
-]
-},
-
-"children.update.result": {
-"oneOf": [
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": true
-},
-"item": {
-"type": "object",
-"properties": {
-"user_id": {
-"type": "string",
-"pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-},
-"version": {
-"type": "integer",
-"minimum": 1,
-"maximum": 9007199254740991
-}
-},
-"required": [
-"user_id",
-"version"
-],
-"additionalProperties": false
-}
-},
-"required": [
-"ok",
-"item"
-],
-"additionalProperties": false
-},
-{
-"oneOf": [
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
 "const": 400
 },
 "reason": {
 "type": "string",
-"const": "item_invalid"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 404
-},
-"reason": {
-"type": "string",
-"const": "not_found"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 403
-},
-"reason": {
-"type": "string",
-"const": "role_insufficient"
+"const": "connector_app_unneeded"
 },
 "fields": {
 "type": "array",
@@ -33829,181 +32998,7 @@
 },
 "reason": {
 "type": "string",
-"const": "version_mismatch"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "state_mismatch"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 404
-},
-"reason": {
-"type": "string",
-"const": "feature_disabled"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "child_mode_off"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "child_nickname_taken"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "child_grade_out_of_range"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "child_stage_out_of_range"
+"const": "connector_app_taken"
 },
 "fields": {
 "type": "array",
@@ -34024,7 +33019,7 @@
 ]
 },
 
-"children.delete.result": {
+"connector_apps.update.result": {
 "oneOf": [
 {
 "type": "object",
@@ -34036,260 +33031,14 @@
 "item": {
 "type": "object",
 "properties": {
-"user_id": {
+"connector": {
 "type": "string",
-"pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+"pattern": "^[a-z][a-z0-9_]*$"
 },
-"version": {
-"type": "integer",
-"minimum": 1,
-"maximum": 9007199254740991
-},
-"restore_until": {
+"updated_at": {
 "type": "string",
 "format": "date-time",
 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-}
-},
-"required": [
-"user_id",
-"version",
-"restore_until"
-],
-"additionalProperties": false
-}
-},
-"required": [
-"ok",
-"item"
-],
-"additionalProperties": false
-},
-{
-"oneOf": [
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 400
-},
-"reason": {
-"type": "string",
-"const": "item_invalid"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 404
-},
-"reason": {
-"type": "string",
-"const": "not_found"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 403
-},
-"reason": {
-"type": "string",
-"const": "role_insufficient"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "version_mismatch"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "state_mismatch"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 404
-},
-"reason": {
-"type": "string",
-"const": "feature_disabled"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "child_mode_off"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-}
-]
-}
-]
-},
-
-"children.restore.result": {
-"oneOf": [
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": true
-},
-"item": {
-"type": "object",
-"properties": {
-"user_id": {
-"type": "string",
-"pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
 "version": {
 "type": "integer",
@@ -34298,7 +33047,8 @@
 }
 },
 "required": [
-"user_id",
+"connector",
+"updated_at",
 "version"
 ],
 "additionalProperties": false
@@ -34485,6 +33235,71 @@
 "reason"
 ],
 "additionalProperties": false
+}
+]
+}
+]
+},
+
+"connector_apps.delete.result": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": true
+},
+"item": {
+"type": "object",
+"properties": {
+"connector": {
+"type": "string",
+"pattern": "^[a-z][a-z0-9_]*$"
+}
+},
+"required": [
+"connector"
+],
+"additionalProperties": false
+}
+},
+"required": [
+"ok",
+"item"
+],
+"additionalProperties": false
+},
+{
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 400
+},
+"reason": {
+"type": "string",
+"const": "item_invalid"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
 },
 {
 "type": "object",
@@ -34495,11 +33310,40 @@
 },
 "status": {
 "type": "number",
-"const": 409
+"const": 404
 },
 "reason": {
 "type": "string",
-"const": "child_mode_off"
+"const": "not_found"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 403
+},
+"reason": {
+"type": "string",
+"const": "role_insufficient"
 },
 "fields": {
 "type": "array",
@@ -34528,7 +33372,7 @@
 },
 "reason": {
 "type": "string",
-"const": "child_nickname_taken"
+"const": "version_mismatch"
 },
 "fields": {
 "type": "array",
@@ -34557,7 +33401,36 @@
 },
 "reason": {
 "type": "string",
-"const": "child_restore_expired"
+"const": "state_mismatch"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "feature_disabled"
 },
 "fields": {
 "type": "array",

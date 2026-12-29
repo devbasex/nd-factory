@@ -1,12 +1,10 @@
 {
-"operation": "children.delete",
+"operation": "connector_apps.delete",
 "normal": [
 {
 "ok": true,
 "item": {
-"user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b301",
-"version": 2,
-"restore_until": "2026-02-01T00:00:00.000Z"
+"connector": "acme_drive"
 }
 }
 ],
@@ -42,11 +40,6 @@
 "ok": false,
 "status": 404,
 "reason": "feature_disabled"
-},
-{
-"ok": false,
-"status": 409,
-"reason": "child_mode_off"
 }
 ],
 "byRole": null,

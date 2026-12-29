@@ -1,10 +1,11 @@
 {
-"operation": "children.update",
+"operation": "connector_apps.update",
 "normal": [
 {
 "ok": true,
 "item": {
-"user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b301",
+"connector": "acme_drive",
+"updated_at": "2026-01-01T00:00:00.000Z",
 "version": 2
 }
 }
@@ -41,26 +42,6 @@
 "ok": false,
 "status": 404,
 "reason": "feature_disabled"
-},
-{
-"ok": false,
-"status": 409,
-"reason": "child_mode_off"
-},
-{
-"ok": false,
-"status": 409,
-"reason": "child_nickname_taken"
-},
-{
-"ok": false,
-"status": 409,
-"reason": "child_grade_out_of_range"
-},
-{
-"ok": false,
-"status": 409,
-"reason": "child_stage_out_of_range"
 }
 ],
 "byRole": null,

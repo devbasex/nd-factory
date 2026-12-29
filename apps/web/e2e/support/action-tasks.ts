@@ -1,6 +1,5 @@
-import type { Locator } from "@playwright/test";
-
-// 主な作業のアクションの数（docs/nd-factory/fewer-actions.md の「数え方」と「数えた結果」）。budget.spec.ts がこの定数から作業のテストを作る。
+// 主な作業のアクションの数（docs/nd-factory/fewer-actions.md の「数え方」と「数えた結果」）。apps/web/test/action-tasks.test.tsx がこの定数から作業のテストを作り、
+// 主な流れの F1 だけは、本物のブラウザーで通す e2e（budget.spec.ts）が数える。
 // 手数の目標の 9 場面（budget-scenes.ts）とは数え方が違う。こちらは、文字を入れることと、待って戻ることも 1 と数える
 
 /** 作業の名前と、今のフロントで要るアクションの数。フロントを直して数が減ったら、ここも下げる */
@@ -35,6 +34,14 @@ export const ACTION_TASKS = [
   { name: "S6 停止中のセッションを再開する（いつも渡すシークレットだけ）", actions: 1 },
 ] as const satisfies readonly { name: string; actions: number }[];
 
+/** 押す・書く相手。e2e は Playwright の Locator を、単体テストは jsdom の要素を包んだものを渡す */
+export type ActionTarget = {
+  click(): Promise<unknown>;
+  fill(text: string): Promise<unknown>;
+  selectOption(value: string): Promise<unknown>;
+  waitFor(options: { state: "visible" }): Promise<unknown>;
+};
+
 export type ActionTaskName = (typeof ACTION_TASKS)[number]["name"];
 
 export type ActionCounter = ReturnType<typeof countTaskActions>;
@@ -48,13 +55,13 @@ export function countTaskActions() {
   };
   return {
     /** 押す（リンク・確認のダイアログのボタン・チェックボックスとラジオを含む） */
-    press: (target: Locator) => act(target.click()),
+    press: (target: ActionTarget) => act(target.click()),
     /** 選ぶ欄から選ぶ */
-    select: (target: Locator, value: string) => act(target.selectOption(value)),
+    select: (target: ActionTarget, value: string) => act(target.selectOption(value)),
     /** 文字を入れる。欄 1 つで 1 */
-    fill: (target: Locator, text: string) => act(target.fill(text)),
+    fill: (target: ActionTarget, text: string) => act(target.fill(text)),
     /** 次へ進むために、target が出るのを待って戻る */
-    waitBack: (target: Locator) => act(target.waitFor({ state: "visible" })),
+    waitBack: (target: ActionTarget) => act(target.waitFor({ state: "visible" })),
     count: () => actions,
   };
 }

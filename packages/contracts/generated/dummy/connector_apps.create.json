@@ -1,38 +1,43 @@
 {
-"operation": "children.create",
+"operation": "connector_apps.create",
 "normal": [
 {
 "ok": true,
 "item": {
-"user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b310",
+"connector": "acme_new_1",
+"updated_at": "2026-01-01T00:00:00.000Z",
 "version": 1
 }
 },
 {
 "ok": true,
 "item": {
-"user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b311",
+"connector": "acme_new_2",
+"updated_at": "2026-01-01T00:00:00.000Z",
 "version": 1
 }
 },
 {
 "ok": true,
 "item": {
-"user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b312",
+"connector": "acme_new_3",
+"updated_at": "2026-01-01T00:00:00.000Z",
 "version": 1
 }
 },
 {
 "ok": true,
 "item": {
-"user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b313",
+"connector": "acme_new_4",
+"updated_at": "2026-01-01T00:00:00.000Z",
 "version": 1
 }
 },
 {
 "ok": true,
 "item": {
-"user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b314",
+"connector": "acme_new_5",
+"updated_at": "2026-01-01T00:00:00.000Z",
 "version": 1
 }
 }
@@ -82,23 +87,13 @@
 },
 {
 "ok": false,
-"status": 409,
-"reason": "child_mode_off"
+"status": 400,
+"reason": "connector_app_unneeded"
 },
 {
 "ok": false,
 "status": 409,
-"reason": "child_nickname_taken"
-},
-{
-"ok": false,
-"status": 409,
-"reason": "child_grade_out_of_range"
-},
-{
-"ok": false,
-"status": 409,
-"reason": "child_stage_out_of_range"
+"reason": "connector_app_taken"
 }
 ],
 "byRole": null,

@@ -45,7 +45,6 @@
 | `teams.get` | `/v1/teams/get` | F3 | ツール | — | 読む（read） |
 | `teams.create` | `/v1/teams/create` | F3 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く |
 | `teams.update` | `/v1/teams/update` | F3 | ツール | — | 書く（manage） |
-| `team_child_modes.update` | `/v1/team_child_modes/update` | F3 | 依頼と材料の読み出しだけ（`teams.get`） | `human_only` | 書く |
 | `seats.list` | `/v1/seats/list` | F3 | ツール | — | 読む（read） |
 | `seats.update` | `/v1/seats/update` | F3 | 依頼と材料の読み出しだけ（`seats.list`） | `human_only` | 書く |
 | `seats.delete` | `/v1/seats/delete` | F3 | 依頼と材料の読み出しだけ（`seats.list`） | `human_only` | 書く |
@@ -55,11 +54,10 @@
 | `invitations.create` | `/v1/invitations/create` | F3 | 依頼と材料の読み出しだけ（`invitations.list`） | `human_only` | 書く |
 | `invitations.accept` | `/v1/invitations/accept` | F3 | 依頼と材料の読み出しだけ（`invitations.list`） | `human_only` | 書く |
 | `invitations.delete` | `/v1/invitations/delete` | F3 | 依頼と材料の読み出しだけ（`invitations.list`） | `human_only` | 書く |
-| `children.list` | `/v1/children/list` | F3 | ツール | — | 読む（read） |
-| `children.create` | `/v1/children/create` | F3 | 依頼と材料の読み出しだけ（`children.list`） | `human_only` | 書く |
-| `children.update` | `/v1/children/update` | F3 | ツール | — | 書く（manage） |
-| `children.delete` | `/v1/children/delete` | F3 | ツール | — | 書く（manage） |
-| `children.restore` | `/v1/children/restore` | F3 | ツール | — | 書く（manage） |
+| `connector_apps.list` | `/v1/connector_apps/list` | F3 | ツール | — | 読む（read） |
+| `connector_apps.create` | `/v1/connector_apps/create` | F3 | 依頼と材料の読み出しだけ（`connector_apps.list`） | `human_only` | 書く |
+| `connector_apps.update` | `/v1/connector_apps/update` | F3 | 依頼と材料の読み出しだけ（`connector_apps.list`） | `human_only` | 書く |
+| `connector_apps.delete` | `/v1/connector_apps/delete` | F3 | 依頼と材料の読み出しだけ（`connector_apps.list`） | `human_only` | 書く |
 | `projects.list` | `/v1/projects/list` | F4・F7 | ツール | — | 読む（read） |
 | `projects.get` | `/v1/projects/get` | F4 | ツール | — | 読む（read） |
 | `projects.create` | `/v1/projects/create` | F4 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く（全部か無か） |
@@ -260,8 +258,6 @@
 | `work_repositories.delete` | 閉じる | `/me?item=work` |
 | `users.delete` | 閉じる | `/me?item=delete` |
 | `teams.delete` | 閉じる | `/t/{team_id}?item=delete` |
-| `team_child_modes.update` | 閉じる | `/t/{team_id}` |
-| `children.create` | 閉じる | `/t/{team_id}` |
 | `machines.delete` | 閉じる | `/me/machines?machine={machine_id}` |
 | `machine_detaches.create` | 閉じる | `/me/machines?machine={machine_id}` |
 | `session_containers.pause` | 閉じる | `/sessions` |
@@ -360,6 +356,7 @@
 | F2 のコネクタの接続（`connections.*`） | #2417 |
 | F2 のコネクタの書き込みの確認（`connector_confirmations.*`） | #2419 |
 | F2 の理解の記録（`understandings.*`） | #1710 |
+| F3 のチームが登録するコネクタのアプリ（`connector_apps.*`） | #3404 |
 | F4〜F6・F8（`projects.*`・`shared_document_places.*`・`github_installations.*`・`repositories.*`・`project_transfers.*`・`issue_candidates.list`） | #5 |
 | F38（`documents.*`） | #721 |
 | F43（`ndf_homes.*`・`work_repositories.*`・`themes.*`） | #813 |
@@ -404,8 +401,6 @@
 | F39 の ndf設定（`ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create`・`sub_patrols.*`）と、読み取りを受け、変更を受け渡す 3 つのルート（`/v1/machine/ndf_setting_reports/create`・`/v1/machine/ndf_settings/list`・`/v1/machine/ndf_setting_results/create`） | #752 |
 | F44 のシークレット（`secrets.*`・`session_secrets.*`・`session_clouds.*`・`given_secrets.*`）と、セッションへ渡すルート `/v1/machine/session_secrets/list` | #754 |
 | F44 のアカウントグループ（`account_groups.*`） | #3253 |
-| F3 のチャイルドモード（`team_child_modes.*`） | #3241 |
-| F3 の子どもの利用者（`children.*`） | #3372 |
 | F44 の PC の認証情報の候補を探す（`secret_scans.*`）と転送の確定（`secret_transfers.*`）と、探す依頼を受け渡し候補を受ける 2 つのルート（`/v1/machine/secret_scans/list`・`/v1/machine/secret_scans/update`）と、確定を渡し値を受ける 2 つのルート（`/v1/machine/secret_transfers/list`・`/v1/machine/secret_transfers/deliver`）と、相談しながら送る転送の案を受けるルート（`/v1/machine/secret_transfer_plans/create`） | #1505 |
 | F44 のシークレットの接続の確認（`secret_checks.*`）と、依頼を渡し結果を受ける 2 つのルート（`/v1/machine/secret_checks/list`・`/v1/machine/secret_checks/update`） | #2186 |
 | F43 の設定の案（`setting_plans.*`）と、案を受けるルート `/v1/machine/setting_plans/create` | #1598 |

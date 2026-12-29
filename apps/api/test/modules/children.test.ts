@@ -84,6 +84,14 @@ describe("子どもの利用者に見えるプロジェクト", () => {
 });
 
 describe("子どもの利用者の属するチーム", () => {
+  it("外した子どもには、自分の作品も見えず、チームも作れない", async () => {
+    const w = setup();
+    const row = w.table.row("teams", { pk: `TEAM#${TEAM}`, sk: `CHILD#${w.CHILD}` })!;
+    w.table.seed("teams", { ...row, removed_at: AT });
+    expect(await w.get(human(w.CHILD), w.OWN)).toMatchObject(refusal(404, "not_found"));
+    expect(await w.call(human(w.CHILD), "teams.create", { name: "acme-kids" })).toMatchObject(refusal(403, "role_insufficient"));
+  });
+
   it("チームを作れず、ほかのチームへの招待も受けられず、席は増えない", async () => {
     const w = setup();
     const before = w.table.rows("teams");
