@@ -8,16 +8,19 @@ import { SIDECAR_DOCKER_CONFIG, SIDECAR_DOCKER_CONFIG_LABEL, SIDECAR_DOCKER_CONF
 import type { Names } from "../session-manager/host.ts";
 import { SECRETS_TMPFS } from "../session-secrets.ts";
 import { placeNarrowIds } from "../sidecar-ids.ts";
-import { type AreaOperations, type DockerOperationDeps, ownContainerId, refuse, SESSION_USER } from "./area.ts";
+import { type AreaOperations, type DockerOperationDeps, SESSION_USER } from "./area.ts";
 import { FILE_OPERATIONS, placeFile } from "./session-files.ts";
-import { commonImage, DONE, hostOf, mustBeAllowed, mustOwnAuth, mustOwnVolume, settled } from "./session-host.ts";
+import { commonImage, DONE, hostOf, mustBeAllowed, mustOwnAuth, mustOwnVolume, partId, settled } from "./session-host.ts";
+import { COLLECTOR_OPERATIONS } from "./session-collector.ts";
 import { IMAGE_OPERATIONS } from "./session-images.ts";
 import { ONE_OFF_OPERATIONS } from "./session-one-offs.ts";
+import { READ_OPERATIONS } from "./session-reads.ts";
+import { STEP_OPERATIONS } from "./session-steps.ts";
 import { VALUE_OPERATIONS } from "./session-values.ts";
 import { ownSessionId } from "./sessions.ts";
 
 // セッションのコンテナの範囲の、Docker の決めた操作（docs/nd-factory/detail/session-containers.md の「セッションのコンテナの決めた操作」）。
-// このファイルはコンテナ・サイドカー・ボリュームを作り、始め、止め、消す。一時のコンテナ・イメージ・ファイル・値は、隣のファイルが持つ
+// このファイルはコンテナ・サイドカー・ボリュームを作り、始め、止め、消す。読み取り・収集コンテナ・一時のコンテナ・イメージ・手順・ファイル・値は、隣のファイルが持つ
 
 /** `docker create` と `docker update` に渡すメモリの上限。スワップは、メモリと同じ量を足す */
 const memoryArgs = (memory: number): string[] => ["--memory", String(memory), "--memory-swap", String(memory * 2)];
@@ -83,12 +86,6 @@ const sessionContainerArgs = (names: Names, labels: readonly string[], spec: Ses
   spec.image,
 ];
 
-/** セッションの部品の、コンテナの名前とラベルの役目 */
-const PARTS = { session: { name: "container", role: "session" }, sidecar: { name: "sidecar", role: "docker" } } as const satisfies Record<SessionPart, object>;
-
-const partId = async (deps: DockerOperationDeps, sessionId: string, part: SessionPart): Promise<string> =>
-  (await ownContainerId(deps, sessionNames(sessionId, deps.machineId)[PARTS[part].name], PARTS[part].role)) ?? refuse("このマシンのセッションのコンテナではありません");
-
 /** セッションの部品 1 つに打つ操作 */
 const onPart =
   (command: readonly string[]) =>
@@ -137,7 +134,11 @@ const CONTAINER_OPERATIONS = {
     await settled(async () => {
       const sidecar = await partId(deps, session_id, "sidecar");
       const memory = await readDockerMemory(deps.docker, deps.signal);
-      return memory === null ? null : await hostOf(deps).run(["update", ...memoryArgs(sidecarMemory(memory)), sidecar]);
+      if (memory === null) return null;
+      const { inspectContainer, run } = hostOf(deps);
+      const fitted = sidecarMemory(memory);
+      const found = await inspectContainer(sessionNames(session_id, deps.machineId).sidecar, session_id);
+      return found?.memory === fitted ? DONE : await run(["update", ...memoryArgs(fitted), sidecar]);
     }),
   session_part_start: onAllowedPart(["start"]),
   session_part_stop: onPart(["stop"]),
@@ -157,4 +158,4 @@ const CONTAINER_OPERATIONS = {
     }),
 } satisfies Partial<AreaOperations<"session_containers">>;
 
-export const OPERATIONS: AreaOperations<"session_containers"> = { ...CONTAINER_OPERATIONS, ...ONE_OFF_OPERATIONS, ...IMAGE_OPERATIONS, ...FILE_OPERATIONS, ...VALUE_OPERATIONS };
+export const OPERATIONS: AreaOperations<"session_containers"> = { ...READ_OPERATIONS, ...CONTAINER_OPERATIONS, ...COLLECTOR_OPERATIONS, ...ONE_OFF_OPERATIONS, ...IMAGE_OPERATIONS, ...STEP_OPERATIONS, ...FILE_OPERATIONS, ...VALUE_OPERATIONS };

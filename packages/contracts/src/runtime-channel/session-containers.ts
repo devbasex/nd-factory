@@ -2,7 +2,8 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { consultationMaterial, handoverInstruction, sessionCli, sessionPlugin, sharedDocumentPlace } from "../operations/machine-endpoint.ts";
 import { PLUGIN_PACK_BYTES_MAX, PLUGINS_MAX } from "../plugins.ts";
-import { branchName, SESSION_DOCKERFILE_MAX_BYTES } from "../rows/local.ts";
+import { branchName, handoffName, SESSION_DOCKERFILE_MAX_BYTES } from "../rows/local.ts";
+import { consultation } from "../rows/local/consultations.ts";
 import { githubRepo } from "../values.ts";
 import { commandOutcome } from "./command.ts";
 
@@ -15,6 +16,8 @@ const session = { session_id: idOf("ses") };
 const received = { ...session, generation: z.int().min(1) };
 const part = z.enum(["session", "sidecar"]);
 export type SessionPart = z.infer<typeof part>;
+const volume = z.enum(["work", "images", "exchange"]);
+export type SessionVolume = z.infer<typeof volume>;
 // 組み立てを待つ長さ。上限は 30 分
 const buildTimeout = { timeout_ms: z.int().min(1).max(1_800_000) };
 const placedText = z.string().max(8_388_608);
@@ -62,8 +65,47 @@ export type PlacedFile = z.infer<typeof placedFile>;
 const bundledFile = z.enum(["script", "clis_script", "tmux_conf", "runtime", "onboarding", "approval_mode", "mission_scenarios", "no_mission_scenarios", "no_managed_settings"]);
 export type BundledFile = z.infer<typeof bundledFile>;
 
+// 動いているセッションのコンテナの中で、会話の利用者として打つ手順。コマンドと待つ長さは、本体が手順ごとに決める
+const missionBranch = { mission_branch: branchName.nullable() };
+const containerStep = z.discriminatedUnion("kind", [
+  // リポジトリを取得する。branch は取得するブランチ（null なら既定のブランチ）、mission_branch は初めて取得したときに起こす、ミッションのセッションのブランチ
+  z.strictObject({ kind: z.literal("clone"), repository: githubRepo, branch: branchName.nullable(), ...missionBranch }),
+  // 会話を起こす。theme は相談のテーマ、context_extension は延長に答えられる印
+  z.strictObject({ kind: z.literal("start"), repository: githubRepo, theme: consultation.pick({ theme_id: true, folder: true }).nullable(), ...missionBranch, context_extension: z.boolean() }),
+  // 止まった実行の続きを流す
+  z.strictObject({ kind: z.literal("run"), repository: githubRepo, issue: z.int().min(1) }),
+  // コンテナを止める前の支度をする・その支度を打ち切る
+  z.strictObject({ kind: z.literal("stop"), repository: githubRepo, force: z.boolean() }),
+  z.strictObject({ kind: z.literal("interrupt") }),
+  z.strictObject({ kind: z.literal("update_ndf") }),
+  // 相談の材料の案内（JSON）を書く
+  z.strictObject({ kind: z.literal("consult_notes"), text: placedText }),
+  // 引継ぎ文書を置く
+  z.strictObject({ kind: z.literal("handoff"), repository: githubRepo, file: handoffName, text: placedText }),
+  // プラグインを取得する。標準出力は、Git の pack を base64 にしたもの
+  z.strictObject({ kind: z.literal("plugin_fetch"), plugin: sessionPlugin }),
+  // /tmp を空にする。標準出力は、消せずに残った数と量（KB）
+  z.strictObject({ kind: z.literal("clear_tmp") }),
+  // 後から渡した値を、次のシェルから読めるか
+  z.strictObject({ kind: z.literal("live_secrets") }),
+  // サイドカーの Docker が応えるか
+  z.strictObject({ kind: z.literal("docker_answers") }),
+]);
+export type ContainerStep = z.infer<typeof containerStep>;
+
+const foundImage = z.enum(["base", "session", "sidecar", "collector"]);
+export type FoundImage = z.infer<typeof foundImage>;
+
 // 結果を書いていない操作の結果は sessionOutcome
 export const OPERATIONS = [
+  // 読むだけの操作。Docker を使えるか（結果は dockerReadiness）・セッションの部品（sessionPartFound）・ボリュームがあるか（真偽）・手元のイメージ（imageFound）。
+  // 部品とボリュームは、同じ名前でもこのセッションのものでなければ name_taken の失敗にする
+  z.strictObject({ name: z.literal("docker_ready") }),
+  z.strictObject({ name: z.literal("session_part_find"), ...session, part }),
+  z.strictObject({ name: z.literal("session_volume_find"), ...session, volume }),
+  z.strictObject({ name: z.literal("image_find"), image: foundImage }),
+  // サイドカーの出力の末尾
+  z.strictObject({ name: z.literal("sidecar_log_read"), ...session }),
   // セッションのコンテナを作る。作業場所のボリュームが無ければ作る。project_image が null なら共通のイメージ
   z.strictObject({
     name: z.literal("session_container_create"),
@@ -79,7 +121,7 @@ export const OPERATIONS = [
   z.strictObject({ name: z.literal("sidecar_create"), ...session }),
   // 起こす前のサイドカーに、Docker の設定と、要るなら利用者の番号の狭い範囲を置く
   z.strictObject({ name: z.literal("sidecar_settings_place"), ...session, narrow_ids: z.boolean() }),
-  // サイドカーのメモリの上限を、Docker が使えるメモリに合わせる。読めなければ何もせず null
+  // サイドカーのメモリの上限を、Docker が使えるメモリに合わせる。もう合っていれば変えない。読めなければ何もせず null
   z.strictObject({ name: z.literal("sidecar_memory_fit"), ...session }),
   z.strictObject({ name: z.literal("session_part_start"), ...session, part }),
   z.strictObject({ name: z.literal("session_part_stop"), ...session, part }),
@@ -89,7 +131,7 @@ export const OPERATIONS = [
   z.strictObject({ name: z.literal("session_part_unpause"), ...session, part }),
   // 相談の受け渡しのボリュームを作る・セッションのボリュームを消す（もう無ければ何もしない）
   z.strictObject({ name: z.literal("exchange_volume_create"), ...session }),
-  z.strictObject({ name: z.literal("session_volume_remove"), ...session, volume: z.enum(["work", "images", "exchange"]) }),
+  z.strictObject({ name: z.literal("session_volume_remove"), ...session, volume }),
   z.strictObject({ name: z.literal("one_off_run"), task: oneOffTask }),
 
   // 反映のパイプラインが置いた共通のイメージを取る。結果は sessionImagePulled
@@ -103,6 +145,21 @@ export const OPERATIONS = [
   z.strictObject({ name: z.literal("project_image_build"), image: imageDigest, dockerfile, ...buildTimeout }),
   z.strictObject({ name: z.literal("project_image_finish"), image: imageDigest, ...buildTimeout }),
   z.strictObject({ name: z.literal("project_image_remove"), image: imageDigest, stage: z.boolean() }),
+
+  // イメージの組み立てが残したビルドキャッシュのうち、nd ランタイムの分だけを消す。結果は buildCacheDropped
+  z.strictObject({ name: z.literal("build_cache_drop") }),
+
+  // 会話ログの収集コンテナ。イメージを取る・今あるものを読む（結果は collectorFound）・作って起こす・起こす・消す（nd ランタイムのイメージのものだけ）
+  z.strictObject({ name: z.literal("collector_image_pull") }),
+  z.strictObject({ name: z.literal("collector_find") }),
+  z.strictObject({ name: z.literal("collector_create") }),
+  z.strictObject({ name: z.literal("collector_start") }),
+  z.strictObject({ name: z.literal("collector_remove") }),
+
+  // 動いているセッションのコンテナの中で、手順を 1 つ打つ。通り道から頼まれたときは、渡したシークレットの値を出力から伏せて返す
+  z.strictObject({ name: z.literal("session_step_run"), ...session, step: containerStep }),
+  // 会話の利用者の hook の写しを、本体の持つ配布物に入れ替える。まだ写しが無ければ変えない。結果は sessionHookReplaced
+  z.strictObject({ name: z.literal("session_hook_replace"), ...session }),
 
   // 動いているセッションのコンテナの、決まった場所にファイルを置く
   z.strictObject({ name: z.literal("session_file_place"), ...session, file: placedFile, text: placedText }),
@@ -134,6 +191,40 @@ const exitCode = { exit_code: z.int().optional() };
 // コマンドの結果。終わらなかったか打たなかったときは、種類（ETIMEDOUT・STORAGE_RESERVING・name_taken など）と人が読む理由
 export const sessionOutcome = z.union([commandOutcome.options[0], z.strictObject({ error: z.string().max(64), text: z.string(), ...exitCode })]);
 export type SessionOutcome = z.infer<typeof sessionOutcome>;
+export const dockerReadiness = z.enum(["ready", "docker_unavailable", "docker_too_old"]);
+export type DockerReadiness = z.infer<typeof dockerReadiness>;
+// セッションの部品の今の姿。無ければ null。
+// secrets・consult・github は、シークレットの置き場・相談のラベル・GitHub のログインを持つか。前の版が作ったコンテナは持たないことがある。
+// mission は、ミッションのセッションのコンテナか（作るときに付けたブランチのラベルが、そのセッションのもの）。
+// asks は、`ndf ask` の質問と承認をフロントで受ける印を持つか。前の版が作ったミッションのセッションのコンテナは持たない。
+// running は、動いていて凍っていないか。paused は、一時停止（docker pause）で凍っているか。Docker の `State.Running` は凍っている間も真のまま
+export const sessionPartFound = z
+  .strictObject({
+    running: z.boolean(),
+    paused: z.boolean(),
+    memory: z.number(),
+    image: z.string(),
+    secrets: z.boolean(),
+    consult: z.boolean(),
+    mission: z.boolean(),
+    github: z.boolean(),
+    asks: z.boolean(),
+    dockerfile: z.string(),
+    dockerConfig: z.string().nullable(),
+  })
+  .readonly();
+export type SessionPartFound = z.infer<typeof sessionPartFound>;
+// created_at は組み立てた時刻（ミリ秒）で、読めなければ null。イメージが無ければ全体が null
+export const imageFound = z.strictObject({ id: z.string(), created_at: z.number().nullable() }).nullable();
+export type ImageFound = z.infer<typeof imageFound>;
+// own_image は、nd ランタイムが使うイメージから作ったものか。利用者が別のイメージで作った同じ名前のコンテナは偽。無ければ全体が null
+export const collectorFound = z.strictObject({ running: z.boolean(), image_id: z.string(), own_image: z.boolean() }).nullable();
+export type CollectorFound = z.infer<typeof collectorFound>;
+// 消せたか、消すものが無ければ null
+export const buildCacheDropped = z.strictObject(exitCode).nullable();
+// sha256 は置いた配布物の要約値で、置けなければ null
+export const sessionHookReplaced = z.strictObject({ sha256: z.string().nullable(), ...exitCode });
+export type SessionHookReplaced = z.infer<typeof sessionHookReplaced>;
 // placed は、選んだとおりのものが置いてある名前。removed は、置いてあったものを消したか
 export const pluginsKept = z.object({ placed: z.array(z.string()), removed: z.boolean() });
 // problem は、取れずに組み立てへ戻る理由。取れたら null。none は置き場を持たない設置

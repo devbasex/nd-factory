@@ -220,7 +220,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
       authHolds: async () => await sessions.manager.authHolds(),
     },
     devContainers: { scan: async () => await dev.scan(), run: async (id, command) => await dev.run(id, command) },
-    sessionParts: { containersAllowed, dir, bundlePath: baseCollector.bundlePath, files: readSessionFiles, published: PUBLISHED_SESSION_IMAGE, values: () => sessions.manager.values },
+    sessionParts: { containersAllowed, dir, bundlePath: baseCollector.bundlePath, collectorName: baseCollector.name, files: readSessionFiles, published: PUBLISHED_SESSION_IMAGE, values: () => sessions.manager.values },
     openShell: openTerminalShell,
     inUse: () => areas.some((area) => area.usesPart?.() === true),
     startable: async () => containersAllowed() && !(await isMachineStopped(dir)),
