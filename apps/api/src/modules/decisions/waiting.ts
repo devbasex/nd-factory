@@ -1,5 +1,6 @@
 import { answerCodec, answerKey, type AnswerRow, approvalCodec, approvalKey, type ApprovalRow, isHeld, openApprovalCodec, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
 import type { AcceptanceStartRow } from "@nd-factory/contracts/rows/local/acceptance-tests";
+import type { Principal } from "@nd-factory/core/auth";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import { sha256Hex } from "../machines/rows.ts";
 import { startedTestOf } from "../local/acceptance-starts.ts";
@@ -9,6 +10,12 @@ export const loadApproval = (db: Db, projectId: string, approvalId: string) => l
 
 /** 依頼の今の状態。廃止したスプリントの依頼（origin が無い）は、待っている実行がもう無いので、答える前のものも取り消しとして見せる（#632） */
 export const stateOf = (row: ApprovalRow): ApprovalRow["state"] => (row.origin === undefined && row.state === "waiting" ? "canceled" : row.state);
+
+/** 依頼を出した、マシンの持ち主本人のログインか。本人の委任とミッションの AI は含まない */
+export const isOwnerLogin = (principal: Principal, { origin }: Pick<ApprovalRow, "origin">): boolean => principal.kind === "human" && origin?.owner_id === principal.userId;
+
+/** 依頼を読めるか。持ち主だけが読める印のある依頼は、本人のほかには無いものとして扱う。プロジェクトを見られるかは、呼び手が先に照らす */
+export const canRead = (principal: Principal, row: ApprovalRow): boolean => row.owner_only !== true || isOwnerLogin(principal, row);
 
 // 待っている依頼。索引は候補を出すだけで、行を強い整合で読み直す（決定 14）
 export async function waitingApprovals(db: Db, projectId: string): Promise<ApprovalRow[]> {

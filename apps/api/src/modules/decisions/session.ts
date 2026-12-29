@@ -114,8 +114,11 @@ function noticeApproval(row: Pick<ApprovalRow, "gate" | "pr">, material: Pick<Ap
 /** 依頼の区分の通知の種類。`ndf ask` の質問は質問の、検証依頼は検証依頼の通知で、どちらも承認の 1 行（何を承認するかと CI）を持たない */
 const NOTICE_KINDS: Partial<Record<ApprovalGate, NoticeRow["kind"]>> = { ask: "question", verify: "verification" };
 
+/** 承認でない依頼（`ndf ask` の質問と検証依頼）の区分か */
+const isQuestion = (gate: ApprovalGate): boolean => NOTICE_KINDS[gate] !== undefined;
+
 /** 依頼の通知の行。`ndf ask` の質問は質問の通知、検証依頼は検証依頼の通知、ほかは承認の通知 */
-const noticeOf = (db: Db, row: Pick<ApprovalRow, "project_id" | "approval_id" | "gate" | "issue" | "pr">, material: ApprovalMaterial, ownerId: string, now: string): Promise<TransactItem[]> => {
+const noticeOf = (db: Db, row: Pick<ApprovalRow, "project_id" | "approval_id" | "gate" | "issue" | "pr" | "owner_only">, material: ApprovalMaterial, ownerId: string, now: string): Promise<TransactItem[]> => {
   const kind = NOTICE_KINDS[row.gate];
   return noticeWrites(
     db,
@@ -126,6 +129,7 @@ const noticeOf = (db: Db, row: Pick<ApprovalRow, "project_id" | "approval_id" | 
       started_by: ownerId,
       issues: row.issue === undefined ? [] : [{ issue: row.issue }],
       ...(kind === undefined ? { approval: noticeApproval(row, material) } : {}),
+      ...(row.owner_only === undefined ? {} : { owner_only: row.owner_only }),
     },
     now,
   );
@@ -254,11 +258,14 @@ async function createApproval(deps: AwaitDeps & { readonly github: Github }, mac
   const { machine_id, user_id: owner_id } = machine;
   const container = await load(db, sessionContainerCodec, sessionContainerKey({ machine_id, session_id: container_id }), "local");
   const openKey = { machine_id, container_id, digest };
-  // 依頼のリポジトリは、セッションのリポジトリか、プロジェクトに登録したサブリポジトリ（同じコンテナの別のクローン。#1229）
-  if (container === null || !(await isProjectRepository(db, container.row, repository))) return "closed";
+  if (container === null) return "closed";
   const { project_id } = container.row;
   const issue = request.issue === null ? undefined : `${repository}#${request.issue}`;
   const gate = gateOf(request.step);
+  // 依頼のリポジトリは、セッションのリポジトリか、プロジェクトに登録したサブリポジトリ（同じコンテナの別のクローン。#1229）。
+  // 登録していないリポジトリは、質問と検証依頼だけを、持ち主だけが読める依頼として受ける（#3487）
+  const registered = await isProjectRepository(db, container.row, repository);
+  if (!registered && !isQuestion(gate)) return "closed";
   const origin = { owner_id, machine_id, container_id, repository };
   // 本番へ出す承認を待ち始めた PR は、人が承認するまでチェックを成功にしない。
   // 依頼を書いた要求がチェックを付ける前に途切れることがあるので、行が既にある送り直しでも付ける
@@ -274,7 +281,7 @@ async function createApproval(deps: AwaitDeps & { readonly github: Github }, mac
   // 要求の承認を取り直す依頼には、前に人が承認した受け入れ条件を入れる（#2560）
   const asked = gate === "requirement" && issue !== undefined ? { ...request, material: await withApprovedCriteria(db, project_id, issue, request.material) } : request;
   const material = cleanMaterial(asked.material);
-  const about = { project_id, approval_id, gate, ...(issue === undefined ? {} : { issue }), ...(request.tracker === undefined ? {} : { tracker: request.tracker }) };
+  const about = { project_id, approval_id, gate, ...(issue === undefined ? {} : { issue }), ...(request.tracker === undefined ? {} : { tracker: request.tracker }), ...(registered ? {} : { owner_only: true as const }) };
   const openItem = putIfAbsent({ table: "decisions", item: rowToCreate(openApprovalCodec, { ...openKey, version: 1, approval_id, project_id }), onConflict: "rebuild" });
   const previous = await previousAnswerOf(db, openKey, repository, clock.epochMs());
   // 前の答えの使い回しで、人に限る承認（要求・リリース・取り返しのつかない操作など）を代えない

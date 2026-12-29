@@ -122,9 +122,9 @@ function setup(opts: { handlers?: Record<string, Handler>; delegation?: Delegati
   const scope = fakeScope(table);
   const recording: ScopeReader = {
     ...scope,
-    async projectOfTarget(op, item) {
+    async projectOfTarget(op, item, principal) {
       authzItems.push(item);
-      return scope.projectOfTarget(op, item);
+      return scope.projectOfTarget(op, item, principal);
     },
   };
   const deps: DispatchDeps = {

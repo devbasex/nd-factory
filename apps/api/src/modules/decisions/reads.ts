@@ -1,4 +1,5 @@
 import { type AnswerRow, answerCodec, answerKey, approvalCodec, approvalRefCodec, approvalRefKey, type ApprovalRow, triagedBy, triageReasonOf } from "@nd-factory/contracts/rows/decisions";
+import type { Principal } from "@nd-factory/core/auth";
 import type { Target } from "@nd-factory/core/authorize";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
@@ -11,22 +12,24 @@ import { wakeMachines } from "../local/wake.ts";
 import { answerableNow, isHandledElsewhere, notWaitedOf, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable } from "./answerable.ts";
 import type { DecisionModuleDeps } from "./index.ts";
 import { readMaterial, readRelay } from "./material.ts";
-import { loadApproval, stateOf, waitingApprovals } from "./waiting.ts";
+import { canRead, isOwnerLogin, loadApproval, stateOf, waitingApprovals } from "./waiting.ts";
 
 // waiting_counts.get・approvals.list・approvals.get
 
 type Page = { readonly limit?: number; readonly cursor?: string };
 const NOT_FOUND = { result: failed(404, "not_found"), writes: [] };
 
-// 依頼の ID だけを持つ要素の対象。引き当ての行を強い整合で読む
-export async function approvalTargetOf(db: Db, value: unknown): Promise<Target | null> {
+// 依頼の ID だけを持つ要素の対象。引き当ての行を強い整合で読む。読めない依頼（canRead）は、無い依頼と同じに null とし、どの操作の認可でも 404 にする
+export async function approvalTargetOf(db: Db, value: unknown, principal: Principal): Promise<Target | null> {
   const ref = typeof value === "string" ? await load(db, approvalRefCodec, approvalRefKey({ approval_id: value }), "decisions") : null;
-  return ref === null ? null : projectTargetOf(db, ref.row.project_id);
+  const approval = ref === null ? null : await loadApproval(db, ref.row.project_id, ref.row.approval_id);
+  return approval === null || !canRead(principal, approval.row) ? null : projectTargetOf(db, approval.row.project_id);
 }
 
 // 待っている実行の置き場。持ち主本人にだけ返す
-function placeOf(ctx: HandlerContext, { origin }: ApprovalRow) {
-  if (ctx.principal.kind !== "human" || origin?.owner_id !== ctx.principal.userId) return null;
+function placeOf(ctx: HandlerContext, row: ApprovalRow) {
+  const { origin } = row;
+  if (origin === undefined || !isOwnerLogin(ctx.principal, row)) return null;
   return { machine_id: origin.machine_id, container_id: origin.container_id, repository: origin.repository };
 }
 
@@ -57,13 +60,14 @@ const listViews = (deps: DecisionModuleDeps, ctx: HandlerContext, rows: readonly
     }),
   );
 
-const waitingOf = async (db: Db, projects: readonly string[]): Promise<ApprovalRow[]> => (await Promise.all(projects.map((id) => waitingApprovals(db, id)))).flat();
+// 待っている依頼のうち、読む人が読めるもの
+const waitingOf = async ({ db, principal }: HandlerContext, projects: readonly string[]): Promise<ApprovalRow[]> => (await Promise.all(projects.map((id) => waitingApprovals(db, id)))).flat().filter((row) => canRead(principal, row));
 
 // 枠のバッジの数。一覧と同じく、見えるプロジェクトの待っている依頼のうち、人が今答えられるものを数える。止まったオーガナイザーは #10 が足すまで 0 件
 export const waitingCountsGetHandler =
   (deps: DecisionModuleDeps): Handler =>
   async (_raw, ctx) => {
-    const waiting = await waitingOf(ctx.db, await deps.visibleProjects(ctx.principal));
+    const waiting = await waitingOf(ctx, await deps.visibleProjects(ctx.principal));
     const answerable = await Promise.all(waiting.map((row) => answerableNow({ ...deps, db: ctx.db }, row, waiting, ctx.clock.epochMs())));
     return { result: { ok: true, item: { waiting: answerable.filter(Boolean).length, stopped: 0 } }, writes: [] };
   };
@@ -101,15 +105,15 @@ export const approvalsListHandler =
     if (item.project_ids?.some((id) => !visible.includes(id as Id<"prj">))) return NOT_FOUND;
     const projects = [...new Set<string>(item.project_ids ?? visible)];
     if (item.state === "waiting") {
-      const rows = await waitingOf(ctx.db, projects);
+      const rows = await waitingOf(ctx, projects);
       const page = pageOf(rows, (r) => r.approval_id, item);
       return { result: { ok: true, items: await listViews(deps, ctx, page.items, rows), next_cursor: page.next_cursor }, writes: [] };
     }
     const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
-    const wanted = (row: ApprovalRow): boolean => item.state === undefined || stateOf(row) === item.state;
+    const wanted = (row: ApprovalRow): boolean => canRead(ctx.principal, row) && (item.state === undefined || stateOf(row) === item.state);
     const rows = (await Promise.all(projects.map((id) => newestApprovals(ctx.db, id, wanted, item.cursor, limit + 1)))).flat().sort((a, b) => (a.approval_id < b.approval_id ? 1 : -1));
     const items = rows.slice(0, limit);
-    const waiting = items.some((row) => stateOf(row) === "waiting") ? await waitingOf(ctx.db, projects) : [];
+    const waiting = items.some((row) => stateOf(row) === "waiting") ? await waitingOf(ctx, projects) : [];
     return { result: { ok: true, items: await listViews(deps, ctx, items, waiting), next_cursor: rows.length > limit ? (items.at(-1)?.approval_id ?? null) : null }, writes: [] };
   };
 
