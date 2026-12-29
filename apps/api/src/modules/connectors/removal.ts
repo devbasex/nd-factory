@@ -1,11 +1,13 @@
 import { type Connector, CONNECTORS } from "@nd-factory/contracts/connectors";
-import { connectorAppCodec, connectorAppKey, connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorValueCodec, connectorValueKey, type ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
+import { connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorValueCodec, connectorValueKey, type ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
 import { deleteIfVersion, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
 import { errorNameOf } from "@nd-factory/core/log";
 import { load, type Loaded } from "../projects/rows.ts";
 import type { ConnectorCipher, ConnectorTokens } from "./cipher.ts";
+import { clientOf, type PeerClient } from "./clients.ts";
 import { type PeerDeps, type PeerPolicy, postForm } from "./endpoints.ts";
+import { createConnectorStore } from "./store.ts";
 
 // 接続 1 つの取り消しと削除（docs/nd-factory/connectors.md の「消し方」）。本人の切断と、定期の削除（purge.ts）が使う。
 // 相手へ取り消しを求めてから消し、届かなくても消す
@@ -17,17 +19,8 @@ const TABLE = "connectors";
 
 export const rowKeyOf = (raw: StoredRow): RowKey => ({ pk: String(raw["pk"]), sk: String(raw["sk"]) });
 
-// 相手がクライアントを見分けるための値。チームのアプリの登録が消えたか替わっていれば null
-async function clientOf({ db, cipher }: RemovalDeps, { app, connector }: ConnectorConnectionRow): Promise<Record<string, string> | null> {
-  if (app.kind === "auto") return { client_id: app.client_id };
-  const registered = (await load(db, connectorAppCodec, connectorAppKey({ holder_id: app.team_id, connector }), TABLE))?.row;
-  if (registered?.app_id !== app.app_id) return null;
-  const secret = (await load(db, connectorValueCodec, connectorValueKey({ holder_id: app.team_id, target_id: app.app_id }), TABLE))?.row;
-  return { client_id: registered.client_id, ...(secret === undefined ? {} : { client_secret: await cipher.openAppSecret(secret.ciphertext, { ...secret, connector }) }) };
-}
-
 /** 相手へ取り消しを求める（RFC 7009）。更新用の token と access token の両方を送り、どちらも受けられたときだけ true */
-export async function revokeTokens(deps: PeerDeps & Pick<RemovalDeps, "policy">, connector: Pick<Connector, "endpoints">, client: Record<string, string>, { access_token, refresh_token }: ConnectorTokens): Promise<boolean> {
+export async function revokeTokens(deps: PeerDeps & Pick<RemovalDeps, "policy">, connector: Pick<Connector, "endpoints">, client: PeerClient, { access_token, refresh_token }: ConnectorTokens): Promise<boolean> {
   const url = connector.endpoints.find(({ use }) => use === "revoke")?.url;
   if (url === undefined) return false;
   const forms = [...(refresh_token === undefined ? [] : [{ token: refresh_token, token_type_hint: "refresh_token" }]), { token: access_token, token_type_hint: "access_token" }];
@@ -37,7 +30,7 @@ export async function revokeTokens(deps: PeerDeps & Pick<RemovalDeps, "policy">,
 
 async function revoke(deps: RemovalDeps, connection: ConnectorConnectionRow, value: ConnectorValueRow): Promise<boolean> {
   const connector = CONNECTORS.find(({ id }) => id === connection.connector);
-  const client = connector === undefined ? null : await clientOf(deps, connection);
+  const client = connector === undefined ? null : await clientOf({ store: createConnectorStore(deps.db), cipher: deps.cipher }, connection);
   if (connector === undefined || client === null) return false;
   return revokeTokens(deps, connector, client, await deps.cipher.open(value.ciphertext, { ...value, connector: connection.connector }));
 }
