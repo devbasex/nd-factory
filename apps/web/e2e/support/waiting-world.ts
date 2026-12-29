@@ -54,15 +54,15 @@ export function twoSessions(): LocalWorld {
 /** 「承認」と答えた後の、依頼の答え */
 export const ANSWER = { word: "approved", reason: null, option: null, step: null, answered_by_name: "acme", developer_mode: null, answered_at: "2026-01-02T03:10:00.000Z" };
 
-// 「承認」の依頼に答えると、一覧から消えて答え済みになる
-export function answeringWorld(): LocalWorld {
+// kind の依頼に答えると、一覧から消えて答え済みになる
+export function answeringWorld(kind: keyof typeof IDS = "approval"): LocalWorld {
   const world = twoSessions();
   const answered = () => world.calls.some((c) => c.name === "approvals.answer");
-  world.replies["approvals.answer"] = { ok: true, item: { approval_id: IDS.approval } };
-  world.replies["approvals.list"] = () => listOf(ROWS.filter((row) => OPEN.includes(String(row["approval_id"])) && !(answered() && row["approval_id"] === IDS.approval)));
+  world.replies["approvals.answer"] = { ok: true, item: { approval_id: IDS[kind] } };
+  world.replies["approvals.list"] = () => listOf(ROWS.filter((row) => OPEN.includes(String(row["approval_id"])) && !(answered() && row["approval_id"] === IDS[kind])));
   world.replies["approvals.get"] = ({ approval_id }: Row) => {
     const item = DETAILS.find((detail) => detail["approval_id"] === approval_id);
-    return { ok: true, item: answered() && item === MERGE ? { ...item, state: "answered", delivery: "delivered", answer: ANSWER } : item };
+    return { ok: true, item: answered() && approval_id === IDS[kind] ? { ...item, state: "answered", delivery: "delivered", answer: ANSWER } : item };
   };
   return world;
 }

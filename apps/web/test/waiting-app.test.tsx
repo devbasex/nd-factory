@@ -5,7 +5,7 @@ import { ANSWER, answeringWorld, CONTAINER, DETAILS, FIRST, IDS, type Id, MERGE,
 import { all, button, field, link, named, on, one, textOf } from "./support/app-dom.ts";
 import { at, back, choose, closeTab, doublePress, homes, homeText, icon, isActive, KEPT, keys, kindTab, openSettings, panes, panesAre, press, talks, url, widen } from "./support/panels-dom.ts";
 import { until } from "./support/render.tsx";
-import { closeApp, openWorld, settle } from "./support/whole-app.tsx";
+import { closeApp, isKept, openApp, openWorld, settle } from "./support/whole-app.tsx";
 
 // 承認待ちの詳細・進捗・実行の詳細のタブが、会話・URL・覚えた配置とどうつながるか（docs/nd-factory/panel-layout-waiting.md）を、フロントの全体を描いて確かめる。
 // はみ出しと重なりは e2e/dock-panels.spec.ts、開く場所の決まりは dock-places.test.ts が見る
@@ -390,6 +390,26 @@ describe("進捗と実行の詳細", () => {
     await settle(() => expect(runLink(570).getAttribute("aria-current")).toBeNull());
   });
 
+  it("帯の回答待ちは件数を出し、承認を待つ実行の詳細からは、その依頼の資料へ進める（#1432・#2095）", async () => {
+    const world = twoSessions();
+    const { queue: _queue, ...place } = (world.replies["session_queues.list"] as { items: Record<string, unknown>[] }).items[0]!;
+    const time = "2026-01-02T00:00:00.000Z";
+    const queue = {
+      status_version: "1", state: "running", concurrency: 1, running: 1,
+      items: [{ kind: "issue", repo: "api", github: "acme/api", name: "#34", result: "asking", reason: null, title: null, position: null, waits: null }],
+      runs: [{ repo: "api", github: "acme/api", issue: 34, result: "waiting", step: "approve_merge", reason: null, pr: 9, usd: 0.4, started_at: time, updated_at: time, steps: null }],
+    };
+    world.replies["session_queues.list"] = listOf([{ ...place, queue }]);
+    await openWorld(PROGRESS, world);
+    await settle(() => expect(textOf(one('.nd-queue-band [data-group="answer"]'))).toBe(`回答待ち ${OPEN.length}`));
+    // 会話には依頼の行を並べない（#1714）
+    expect(all("[data-approval]")).toEqual([]);
+    await press(() => one('[data-entry="api/#34"] a.nd-run-line'));
+    await press(() => link(/承認資料を読む/, one('.nd-panels [data-panel-host="run"]')), ["click"]);
+    await at(itemUrl("approval"));
+    await reads("approval");
+  });
+
   it("実行の詳細を開いても、同じセッションのキューを 2 度読まない", async () => {
     const world = twoSessions();
     await openWorld(PROGRESS, world);
@@ -462,5 +482,102 @@ describe("スマートフォンの幅", () => {
     await at(RUN);
     await press(() => link("進捗へ戻る", one("main")), ["click"]);
     await at(PROGRESS);
+  });
+
+  it("入口はヘッダーの 1 か所だけで、押すと一覧のページへ移る。ほかの端末で答えた分は、読み直すと件数から消える（#994）", async () => {
+    const world = twoSessions();
+    await openWorld(FIRST, world);
+    await settle(() => expect(textOf(one("[data-count]", bell()))).toBe("3"));
+    expect(all('[data-nav="waiting"]')).toEqual([bell()]);
+    await press(bell, ["click"]);
+    await at("/approvals");
+    await settle(() => expect(bell().getAttribute("aria-current")).toBe("page"));
+    world.replies["approvals.list"] = listOf([]);
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    await settle(() => expect(all("[data-count]", bell())).toEqual([]));
+  });
+
+  describe("押した通知（#2290）", () => {
+    let worker: EventTarget;
+    beforeEach(() => {
+      worker = new EventTarget();
+      Object.defineProperty(navigator, "serviceWorker", { value: Object.assign(worker, { getRegistration: async () => undefined }), configurable: true });
+    });
+    afterEach(() => void Reflect.deleteProperty(navigator, "serviceWorker"));
+    /** Service Worker が、押した通知の依頼を開くよう頼む */
+    const pressNotice = () => act(async () => void worker.dispatchEvent(Object.assign(new Event("message"), { data: { type: "notice-open", url: `${window.location.origin}${itemUrl("approval")}` }, ports: [] })));
+
+    it("移ると消える書きかけがあるページでは移らずに知らせ、「依頼へ移る」を押したときだけ移る", async () => {
+      await openWorld("/me?item=profile", twoSessions());
+      const name = () => field("表示名") as HTMLInputElement;
+      await on(name).fill("書きかけの名前");
+      await pressNotice();
+      await settle(() => void button("依頼へ移る"));
+      expect(document.body.textContent).toContain("書きかけの入力があります");
+      expect(window.location.pathname).toBe("/me");
+      expect(name().value).toBe("書きかけの名前");
+      await on(() => button("依頼へ移る")).click();
+      await at(itemUrl("approval"));
+    });
+  });
+});
+
+describe("検証依頼", () => {
+  it("手順の印は開き直しても残り、「期待どおり」と答えると、一覧とベルの件数の両方から消える（#1007）", async () => {
+    const world = answeringWorld("verification");
+    await openWorld(itemUrl("verification"), world);
+    // 印はページの記憶にも残るので、ほかのテストが触らない手順を使う
+    const step = () => field(/手順 2 を済みにする$/, detail()) as HTMLInputElement;
+    await on(step).click();
+    await openWorld(itemUrl("verification"), world);
+    await settle(() => expect(step().checked).toBe(true));
+    await press(bell, ["click"]);
+    await rowsAre(OPEN.length);
+    await on(() => button("期待どおり", detail())).click();
+    await rowsAre(OPEN.length - 1);
+    await settle(() => expect(textOf(one("[data-count]", bell()))).toBe(String(OPEN.length - 1)));
+    expect(world.calls.filter(({ name }) => name === "approvals.answer").map(({ item }) => item)).toMatchObject([{ approval_id: IDS.verification, answer: "as_expected" }]);
+  });
+});
+
+describe("つながらない間（I4）", () => {
+  // connection は、ダミーの mode がつながりを真似る値
+  const DESIGN = "/p/prj_01935b4e-7c2a-7d10-8f3e-00000000a011/approvals/apr_01935b4e-7c2a-7d10-8f3e-00000000d002";
+  const main = () => one("main");
+  const waits = () => settle(() => expect(textOf(document.body)).toContain("確定待ち 1 件"));
+
+  it("確定待ちは、取り下げると消えて、もう一度答えられる", async () => {
+    await openApp(`${DESIGN}?connection=pending`);
+    await waits();
+    await settle(() => expect(textOf(main())).toContain("オンラインになってから確定"));
+    await on(() => button("取り下げる", main())).click();
+    await settle(() => expect(textOf(document.body)).not.toContain("確定待ち 1 件"));
+    await settle(() => void button("承認", main()));
+  });
+
+  it("押した承認は確定待ちになり、開き直しても残る", async () => {
+    await openApp(DESIGN);
+    await settle(() => void button("承認", main()));
+    // フロントは端末のデータへ置く前に読んだ値を先に出すので、写しが置かれるまで待つ
+    await isKept("approval");
+    await openApp(`${DESIGN}?connection=offline`);
+    await on(() => button("承認", main())).click();
+    await waits();
+    await openApp(`${DESIGN}?connection=offline`);
+    await waits();
+    await settle(() => expect(textOf(main())).toContain("オンラインになってから確定"));
+  });
+
+  it("会話の「送る」は押せず、つながると使えることを添える", async () => {
+    const TALK = "/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-1-a1b2c3/sessions/organizer-1";
+    const send = () => button("送る", main()) as HTMLButtonElement;
+    await openApp(TALK);
+    await on(composer).fill("確かめ");
+    await settle(() => expect(send().disabled).toBe(false));
+    await isKept("local-messages");
+    await openApp(`${TALK}?connection=offline`);
+    await on(composer).fill("確かめ");
+    expect(send().disabled).toBe(true);
+    expect(textOf(document.getElementById(send().getAttribute("aria-describedby")!))).toBe("オンラインになると使えます");
   });
 });

@@ -2,12 +2,11 @@ import approvalSamples from "@nd-factory/contracts/generated/dummy/approvals.get
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { API, docs, HIDDEN, NAMES, talkTo, TEAM, WEB, worldOf } from "../e2e/support/document-list-world.ts";
-import { snapshotKinds } from "../e2e/support/device-db.ts";
 import { listOf, type LocalWorld, pushLines } from "../e2e/support/local-server.ts";
 import { all, button, field, link, named, on, one, textOf } from "./support/app-dom.ts";
 import { at, back, closeTab, command, doublePress, icon, KEPT, keys, kindTab, openSettings, press, talks, url, widen } from "./support/panels-dom.ts";
 import { until } from "./support/render.tsx";
-import { closeApp, openWorld, settle } from "./support/whole-app.tsx";
+import { closeApp, isKept, openWorld, settle } from "./support/whole-app.tsx";
 
 // 文書の一覧と文書のタブ（docs/nd-factory/panel-layout-documents.md）が、会話・URL・覚えた配置とどうつながるかを、フロントの全体を描いて確かめる。
 // 幅ごとの並び・スクロール・HTML の枠の隔離は e2e（document-list・document-narrow・document-panel の spec）が見る
@@ -397,13 +396,7 @@ describe("設計の承認から開く文書", () => {
 
 describe("狭い幅の文書", () => {
   /** 開いた会話を端末に残し終えるまで。一覧は、端末に残した「最後に開いた会話」に合わせる */
-  const remembered = async () => {
-    let kinds: string[] = [];
-    await settle(() => {
-      void snapshotKinds({ evaluate: (read: () => unknown) => read() } as never).then((found) => (kinds = found));
-      expect(kinds).toContain("last-conversation");
-    });
-  };
+  const remembered = () => isKept("last-conversation");
   const openFromWorkspace = async () => {
     await press(() => link("リポジトリ", one(".nd-band")), ["click"]);
     await press(() => link("文書", one("main")), ["click"]);
