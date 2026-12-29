@@ -8,6 +8,7 @@ covers:
   - "apps/api/src/entries/migrate.ts"
   - "apps/api/src/entries/migrate-fn.ts"
   - "apps/api/src/entries/row-version-deps.ts"
+  - "packages/core/src/data-form-writes.ts"
   - "infra/**/service-table*.ts"
 ---
 # データベース
@@ -180,6 +181,22 @@ sequenceDiagram
 | 1 を戻せるのは、次の版の行が 0 件のときだけ | 読めない行が残る |
 | 表の定義に無い種類の行は、移行の関数が書き換えも消しもせず、`row_kind_unknown` で数えて先へ進む。数え上げの関数も同じ名前で数える | 種類ごと廃した行が残っていても、表の最後まで進む。残っている間は、その表の `migrate_done` がエラーのログになる |
 | 古い版の対応を外す前に、使っている全テーブルを強整合で数えて 0 件と確かめる | 移行が途中で止まっていても気づける |
+
+### 新しい形で書く前に選ぶ
+
+書く形を替える書き手は、行ごとに `packages/core/src/data-form-writes.ts` で書く形を選ぶ。[安定版が読めない形を書かない](../release-channels.md#データの形を変える順) ためである。
+
+| 行 | 使う関数 | 新しい形で書くとき |
+| --- | --- | --- |
+| チームで共有する行 | `sharedRowCodec` | 今の stable の `data.reads.to` が、その形の番号以上のとき |
+| 本人だけの行 | `ownRowCodec` | 利用者の行の番号（`data_form`）を上げられたか、もうその形以上のとき。上げられなければ、共有する行と同じ |
+
+- API・定期の仕事・通知の送信・WebSocket のどれも、同じ関数を使う。stable がまだ無い間は、どの行も新しい形で書ける
+- 番号は、利用者の行の `release_channel` が dev（値が無いときを含む）の人だけ、今のコードの `data.writes` まで上げる。読んだ `version` を条件に行を置き換えるので、並んだ書き手が番号を消すことも、stable へ替えた人の番号を上げることも無い
+- 置き換えが先を越されたら、読み直しを含めて 3 回まで試す。それでも上げられなければ、共有する行と同じ制限で書く
+- 同じ処理で利用者の行も書き換えるときは、その行を読む前に `ownRowCodec` を呼ぶ。番号を上げると `version` が進み、先に読んだ行では書けなくなる
+- stable がまだ無い間も、dev の人の番号は上げる。番号は、stable へ [替えられるかの決め方](../release-channels.md#替えられるかの決め方) に使う
+- **まだどの書き手も使わない**。替える途中の形が無いためである。`release_channel` を書く操作もまだ無い
 
 ## 既にある行に期限を足す
 

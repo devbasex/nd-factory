@@ -3,7 +3,7 @@ import { allowedDomain } from "../allowed-domain.ts";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { PLUGIN_CONTENTS_MAX, pluginManifest, pluginName, pluginPath } from "../plugins.ts";
-import { colorTheme, commitSha, conversationLanguage, githubIssueRef, githubRepo, guideMode, languageTag, timeZone, understandingStage, type UnderstandingViewpoint, understandingViewpoint, utcDateTime } from "../values.ts";
+import { colorTheme, commitSha, conversationLanguage, githubIssueRef, githubRepo, guideMode, languageTag, releaseChannel, timeZone, understandingStage, type UnderstandingViewpoint, understandingViewpoint, utcDateTime } from "../values.ts";
 import { expireAfterDays, expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
 import { authPublicKey } from "./local/ndf-auths.ts";
 
@@ -32,6 +32,10 @@ export const userRow = overwriteRow(1, {
   guide_mode: guideMode.optional(),
   // 仕事のリポジトリのプロジェクト。1 人に 1 つで、プロジェクトの行には印を付けない。アーカイブした後も残る
   work_project_id: idOf("prj").optional(),
+  // リリースチャンネル。持たなければ dev と読む
+  release_channel: releaseChannel.optional(),
+  // 本人だけの行を書いた、データの形の番号。下げない。上げるのは packages/core/src/data-form-writes.ts だけ。持たなければ、まだ上げていない
+  data_form: z.int().min(1).optional(),
   created_at: utcDateTime,
 });
 export type UserRow = z.infer<typeof userRow>;

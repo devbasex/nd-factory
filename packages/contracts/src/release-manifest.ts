@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { dataForms } from "./data-form.ts";
+import { releaseChannel } from "./values.ts";
 
 // Release Manifest（docs/nd-factory/release-channels.md の「Release Manifest」）。リリース 1 つにつき 1 つ作る、部品の版と照合する値の一覧。
 // 配布キーで署名して公開の置き場に置くので、公開してよい値だけを持つ。イメージの置き場の名前などインフラの値は載せない。
@@ -36,9 +37,6 @@ export type ReleaseDraft = z.infer<typeof releaseDraftSchema>;
 /** 通し番号を取った印の中身。取るときに 1 回だけ書く */
 export const releaseClaimSchema = z.object({ number, commit, created_at: z.iso.datetime() });
 export type ReleaseClaim = z.infer<typeof releaseClaimSchema>;
-
-const releaseChannel = z.enum(["stable", "dev"]);
-export type ReleaseChannel = z.infer<typeof releaseChannel>;
 
 export const releaseManifestSchema = z.object({
   format: z.literal(1),
