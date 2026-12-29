@@ -265,6 +265,19 @@ describe("再起動（#1494）", () => {
   };
   const restart = (at: ReturnType<typeof setup>, session_id: string, principal = human(OWNER)) => at.call(principal, "session_containers.restart", { machine_id: MCH, session_id }, false);
 
+  it("再起動の止める指示にだけ、印を知る nd ランタイムへ restart を付ける（#2948）", async () => {
+    const at = setup();
+    const session = await at.running();
+    const handed = async (withRestarts?: boolean) =>
+      (await sessionInstructions(at.db, at.machineRow(), { withTeams: false, withSecrets: true, withConsultations: true, withRuns: true, withClis: false, ...(withRestarts === undefined ? {} : { withRestarts }), nowMs: at.now.ms })).instructions;
+    await restart(at, session);
+    expect(await handed(true)).toMatchObject([{ kind: "stop", restart: true }]);
+    expect((await handed())[0]).not.toHaveProperty("restart");
+    // 再起動を取りやめて止めるだけにしたら、付けない
+    await at.change("stop", session);
+    expect((await handed(true))[0]).not.toHaveProperty("restart");
+  });
+
   it("1 回の操作で止めて、止まった知らせを受けたら API が再開を指示する。フロントを読まなくても進み、同じ指示の 2 回目は何も書かない", async () => {
     const at = setup();
     const session = await at.running();

@@ -1,4 +1,6 @@
 import { localEnvGateKey, localEnvName } from "@nd-factory/contracts/rows/local/local-envs";
+import type { CommandRunner } from "../command.ts";
+import { SHORT_MS } from "../session-containers.ts";
 import { envLabel, gateContainer, localEnvNetwork, longRunArgs } from "./containers.ts";
 
 // 受付（docs/nd-factory/local-environment.md の「守り」）。PC のポートを出すただ 1 つのコンテナで、名前・オリジン・合言葉を調べてからアプリへ渡す
@@ -93,4 +95,10 @@ export function gateRunArgs(gate: Gate, hosts: readonly string[]): string[] {
     ...["--env", `ND_GATE_CONFIG=${gateConfig(gate)}`, "--entrypoint", "sh", GATE_IMAGE],
     ...["-c", 'exec caddy run --adapter caddyfile --config - <<EOF\n$ND_GATE_CONFIG\nEOF'],
   ];
+}
+
+/** 動いている受付の合言葉。nd ランタイムは残さないので、起こし直した後も受付の設定から読む。読めなければ null */
+export async function readGateKey(docker: CommandRunner, env: string): Promise<string | null> {
+  const found = await docker(["container", "inspect", "--format", "{{range .Config.Env}}{{println .}}{{end}}", gateContainer(env)], { timeoutMs: SHORT_MS }).catch(() => null);
+  return localEnvGateKey.safeParse(/^\s*@key query key=(\S+)$/m.exec(found?.stdout ?? "")?.[1]).data ?? null;
 }

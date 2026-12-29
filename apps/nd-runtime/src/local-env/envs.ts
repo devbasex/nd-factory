@@ -11,7 +11,7 @@ import { type LocalEnvRecord, type LocalEnvStatus, readLocalEnvRecords, writeLoc
 import { type LocalEnvDeps, type LocalEnvStart, startLocalEnv } from "./start.ts";
 
 // 検証環境を起こす・止める・消す・状態を読む所と、寿命の決まり（docs/nd-factory/local-environment.md の「持ち主と寿命」「メモリ」）。
-// まだどこからも呼ばない。`nd-app`・API の頼み・セッションと PC の停止は、#2948 でつなぐ
+// `nd-app`・API の頼み・セッションと PC の停止とは、run/local-envs.ts がつなぐ
 
 /** PC で同時に動かす数の上限 */
 const RUNNING_MAX = 2;
@@ -226,7 +226,7 @@ export async function createLocalEnvs(deps: LocalEnvDeps & { readonly dir: strin
 
   return {
     /** 覚えている検証環境。止まっているものも含む */
-    list: (): readonly Pick<LocalEnvRecord, "name" | "project_id">[] => [...records.values()].map(({ name, project_id }) => ({ name, project_id })),
+    list: (): readonly Pick<LocalEnvRecord, "name" | "project_id" | "phase" | "reason">[] => [...records.values()].map(({ name, project_id, phase, reason }) => ({ name, project_id, phase, reason })),
 
     /** 起こす。`given` が null なら、前に写したコードと環境定義で起こす。もう 2 つ動いていれば、動いているものの名前を添えて too_many で断る */
     start: async (name: string, given: LocalEnvGiven | null): Promise<LocalEnvStart> => {

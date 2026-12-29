@@ -91,6 +91,19 @@ export function createInstructions(deps: ManagerDeps, { findPart, runStep }: Ses
     if (i.kind === "start") starts.set(i.session_id, { step, running });
   };
 
+  /** 止める・消す指示を受けて、止まったとまだ伝えていないセッションと、その指示の世代 */
+  const stopping = new Map<string, number>();
+  const stopSettled = ({ session_id, generation }: SessionInstruction): void => {
+    if (stopping.get(session_id) === generation) stopping.delete(session_id);
+  };
+  /** 止めたか消したことを伝え、連れて止めた検証環境の名前を、止まった知らせに添える */
+  const withLocalEnv = async (i: SessionInstruction, done: SessionReport): Promise<SessionReport> => {
+    if (done.kind !== "stopped" && done.kind !== "deleted") return done;
+    stopSettled(i);
+    const name = (await deps.onSessionStopped?.(i.session_id, i.restart === true)) ?? null;
+    return done.kind === "stopped" && name !== null ? { ...done, local_env: name } : done;
+  };
+
   const handle = async (i: SessionInstruction): Promise<void> => {
     let at: SessionStep = firstStepOf(i.kind);
     noteStart(i, at, true);
@@ -102,13 +115,15 @@ export function createInstructions(deps: ManagerDeps, { findPart, runStep }: Ses
     };
     try {
       await clearTheWay(i);
-      report(await procedures[i.kind](i, step));
+      report(await withLocalEnv(i, await procedures[i.kind](i, step)));
       if (i.kind === "start" || i.kind === "delete") starts.delete(i.session_id);
     } catch (error) {
       noteStart(i, at, false);
       if (i.carry === true) await deps.carryIn?.release(i.session_id);
       if (error instanceof Superseded || signal?.aborted === true) return;
       await reportFailure(i, at, error);
+    } finally {
+      stopSettled(i);
     }
   };
 
@@ -117,9 +132,16 @@ export function createInstructions(deps: ManagerDeps, { findPart, runStep }: Ses
     for (const i of instructions) {
       if (!queue.admit(i)) continue;
       interrupt(i);
+      // 前の指示の後に並んでいる間も、始める途中と数える
+      noteStart(i, firstStepOf(i.kind), true);
+      if (i.kind === "stop" || i.kind === "delete") stopping.set(i.session_id, i.generation);
       queue.enqueue(i, handle);
     }
   };
 
-  return { accept, startOf: (sessionId: string) => starts.get(sessionId) ?? null };
+  return {
+    accept,
+    startOf: (sessionId: string) => starts.get(sessionId) ?? null,
+    underway: (): readonly string[] => [...[...starts].flatMap(([sessionId, { running }]) => (running ? [sessionId] : [])), ...stopping.keys()],
+  };
 }

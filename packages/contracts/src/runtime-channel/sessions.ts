@@ -46,7 +46,7 @@ const answerHeld = z.union([supervisorHeld, heldApproval]).nullable();
 export type AnswerHeld = z.infer<typeof answerHeld>;
 
 // 共有の場所の、コンテナの中のコマンドが依頼を書く置き場。オーガナイザーの返しの置き場は、結果を書き戻す仕事が別なので入れない
-const relayDir = z.enum(["setting-plans", "secret-transfers", "session-messages", "feature-usage", "browser-connections", "storage"]);
+const relayDir = z.enum(["setting-plans", "secret-transfers", "session-messages", "feature-usage", "browser-connections", "storage", "local-envs"]);
 
 export const JOBS = {
   // 動いているセッションの、待っている承認と問い合わせ

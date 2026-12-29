@@ -69,7 +69,7 @@ const scratchBase = (): string => process.env.ND_TEST_MEMORY_DIR ?? tmpdir();
 const QUIET_TURNS = 10;
 
 /** ファイルの読み書き・子プロセス・送信の途中のものが残っているか。残る間は、本物の時間を決め打ちで待たずに終わりを待つ */
-const inFlight = (): boolean => process.getActiveResourcesInfo().some((name) => /Req|ProcessWrap|ConnectWrap|WriteWrap|ShutdownWrap/.test(name));
+export const inFlight = (): boolean => process.getActiveResourcesInfo().some((name) => /Req|ProcessWrap|ConnectWrap|WriteWrap|ShutdownWrap/.test(name));
 
 export async function createHarness(opts: { server?: MachineServerOptions; state?: Partial<RuntimeState>; sendAt?: "empty" | "missing" } = {}): Promise<Harness> {
   const root = await realpath(await mkdtemp(join(scratchBase(), "nd-runtime-run-")));

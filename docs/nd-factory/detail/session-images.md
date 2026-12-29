@@ -178,7 +178,7 @@ Claude Code の全画面の表示は、環境変数（`CLAUDE_CODE_NO_FLICKER=0`
 | GHCR に置く | GitHub Actions だけで作れるが、置き場が AWS の外になり、自分で設置する人の構成（Value 6）と揃わない。CI は AWS の資格情報を持たないので、組み立てと push は AWS の中のパイプラインで行う |
 | 層に nd ランタイムの配布物を入れたまま置く | 配布物は置いたイメージの名前を持つので、循環する。中身の替わらない nd ランタイムの更新でも、イメージが替わる |
 
-**イメージの組み立てと取得は、利用者の Docker の認証情報を使わない**。使うイメージはすべて公開のものである。nd ランタイムは、状態ディレクトリの `docker-config/` に `credsStore`・`credHelpers`・`auths` を持たない専用の設定を作り、セッションのコンテナとイメージを扱う `docker` にだけ `DOCKER_CONFIG` で渡す（`src/docker-config.ts`）。利用者の設定からは、接続先（`currentContext` と `contexts/` への参照）・`proxies`・プラグインの置き場（`cli-plugins` と `cliPluginsExtraDirs`）だけを引き継ぐ。利用者の `config.json` とキーチェーンは読むだけで変えない。収集コンテナと、[フロントからの認証](machine-auth.md) の一時のコンテナを打つ `docker` は、利用者の設定のまま打つ。
+**イメージの組み立てと取得は、利用者の Docker の認証情報を使わない**。使うイメージはすべて公開のものである。nd ランタイムは、状態ディレクトリの `docker-config/` に `credsStore`・`credHelpers`・`auths` を持たない専用の設定を作り、セッションのコンテナ・[ローカル検証環境](local-environments.md)・イメージを扱う `docker` にだけ `DOCKER_CONFIG` で渡す（`src/docker-config.ts`）。利用者の設定からは、接続先（`currentContext` と `contexts/` への参照）・`proxies`・プラグインの置き場（`cli-plugins` と `cliPluginsExtraDirs`）だけを引き継ぐ。利用者の `config.json` とキーチェーンは読むだけで変えない。収集コンテナと、[フロントからの認証](machine-auth.md) の一時のコンテナを打つ `docker` は、利用者の設定のまま打つ。
 
 理由は、macOS の Docker Desktop が Docker Hub の認証情報をキーチェーンに置く（`credsStore` が `desktop`）ことである。常駐サービスから読むと画面での許可を待って返らず、`FROM` のイメージの情報の取得で組み立てが止まった（Docker Desktop 4.74.0 で確かめた）。
 
