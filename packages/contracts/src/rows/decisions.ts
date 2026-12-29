@@ -156,7 +156,7 @@ export const askEvidence = z.strictObject({
   ref: z.string().min(1).max(500),
   command: z.string().min(1).max(ASK_TEXT_MAX).nullable(),
   note: askText.nullable(),
-  // GitHub で開くリンク。載せてよい URL の条件（「承認資料」）を満たすものだけ
+  // 押して開くリンク。http と https だけで、サイトは問わない（「承認資料」）
   url: z.string().min(1).max(ASK_URL_MAX).nullable(),
   excerpt: z.string().max(ASK_EXCERPT_MAX),
   clipped: z.boolean(),

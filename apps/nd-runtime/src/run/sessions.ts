@@ -41,6 +41,8 @@ export type SessionsDeps = {
   readonly startsStopped: () => boolean;
   readonly beforeSidecar: (sessionId: string) => Promise<void>;
   readonly onSecretsPlaced: (sessionId: string) => void;
+  /** 指示でセッションを止めたか消した。連れて止めた検証環境の名前を返す */
+  readonly onSessionStopped: (sessionId: string, isRestarting: boolean) => Promise<string | null>;
 };
 
 type SessionGenerations = ReturnType<typeof createSessionGenerations>;
@@ -186,7 +188,7 @@ function createSessionWork(signal: RunBase["signal"], { collector, runtimeContai
 
 export function createSessions(base: RunBase, deps: SessionsDeps) {
   const { dir, io, initial, log, logger, machineId, now, signal, waker } = base;
-  const { docker, collector, runtimeContainer, containersAllowed, featureFlags, startsStopped, beforeSidecar, onSecretsPlaced } = deps;
+  const { docker, collector, runtimeContainer, containersAllowed, featureFlags, startsStopped, beforeSidecar, onSecretsPlaced, onSessionStopped } = deps;
   const secretReceiver = createSecretReceiver(() => waker.wake());
   /** 「前のセッションから続ける」で始めるセッションの引継ぎ文書の受け取り（session-handoffs.ts） */
   const handoffReceiver = createHandoffReceiver(() => waker.wake());
@@ -238,6 +240,7 @@ export function createSessions(base: RunBase, deps: SessionsDeps) {
     onInstructionFailed: (session_id, trouble) => logger.warn("session_instruction_failed", { session_id, ...trouble }),
     startsStopped,
     beforeSidecar,
+    onSessionStopped,
     releaseCarry: carries.release,
     forgetLeft: carryOmitted.left.remove,
     carryIn: arrivals,

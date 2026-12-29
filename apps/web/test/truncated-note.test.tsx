@@ -46,6 +46,15 @@ describe("リンクの資料", () => {
     expect(hrefs(render(<Material approval={approval} />, {}, "/?tab=evidence").host)).toContain(link.url);
   });
 
+  it("根拠のタブで、GitHub の資料は「GitHub で開く」、ほかのサイトの資料は URL を文字にして開く", () => {
+    const labelOf = (url: string) => {
+      const { host } = render(<Material approval={withMaterial(sampleOf("ask"), { ask: { ...ask, evidence: [{ ...link, url }] } })} />, {}, "/?tab=evidence");
+      return [...host.querySelectorAll("a")].find((a) => a.getAttribute("href") === url)?.textContent;
+    };
+    expect(labelOf(link.url)).toBe("GitHub で開く");
+    expect(labelOf("https://docs.example.com/guide?a=1")).toBe("https://docs.example.com/guide?a=1");
+  });
+
   it("見出しと同じ語が文にあっても、リンクにしない", () => {
     expect(render(<AskText text="請求の一覧を絞り込む" ask={linked} />).host.querySelector("a")).toBeNull();
   });

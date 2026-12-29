@@ -35,7 +35,7 @@ const KINDS: readonly Kind[] = [
     doneMsg: "migrate_done",
     baseEvent: { purpose: "users", migrate_id: ID, cursor: null, refused: 0, refusedByReason: {} },
     followingScans: { saas: ["users", "projects"] },
-    run: (deps, event) => createMigrateHandler({ ...deps, clock: createClock(), tables: TABLES })(event as never, context),
+    run: (deps, event) => createMigrateHandler({ ...deps, clock: createClock(), tables: TABLES, stableReads: Number.POSITIVE_INFINITY })(event as never, context),
   },
   {
     name: "createCensusHandler",

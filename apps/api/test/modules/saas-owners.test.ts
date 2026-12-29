@@ -189,7 +189,7 @@ describe("導入の時の移行", () => {
     const w = world();
     w.user(A, "2026-11-03T00:00:00.000Z");
     w.user(B, "2026-11-01T00:00:00.000Z");
-    const handler = createMigrateHandler({ db: w.db, clock: w.clock, log: w.log, tables: TABLES, reinvoke: async () => undefined });
+    const handler = createMigrateHandler({ db: w.db, clock: w.clock, log: w.log, tables: TABLES, stableReads: Number.POSITIVE_INFINITY, reinvoke: async () => undefined });
     await handler({ purpose: "saas", migrate_id: MIGRATE_ID, cursor: null, refused: 0, refusedByReason: {} }, { getRemainingTimeInMillis: () => 60_000 } as Context);
     expect(w.ownerIds()).toEqual([B]);
   });
@@ -198,7 +198,7 @@ describe("導入の時の移行", () => {
     const w = world();
     w.user(A, "2026-11-03T00:00:00.000Z");
     w.user(B, "2026-11-01T00:00:00.000Z");
-    const handler = createMigrateHandler({ db: w.db, clock: w.clock, log: w.log, tables: TABLES, reinvoke: async () => undefined });
+    const handler = createMigrateHandler({ db: w.db, clock: w.clock, log: w.log, tables: TABLES, stableReads: Number.POSITIVE_INFINITY, reinvoke: async () => undefined });
     const run = () => handler(startEventOf({ scheduled: "saas" }, newMigrateId), { getRemainingTimeInMillis: () => 60_000 } as Context);
     await run();
     expect(w.ownerIds()).toEqual([B]);

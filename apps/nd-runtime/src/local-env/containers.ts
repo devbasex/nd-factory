@@ -15,21 +15,23 @@ const RESTORED_IMAGES: ReadonlySet<string> = new Set(["postgres", "mysql", "mari
 const RESTORED_CAPS = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID"] as const;
 
 /** 立てられない理由。フロントの文は、コードから出し分ける */
-export type LocalEnvFailureCode =
-  | "definition"
-  | "undeclared_volume"
-  | "dockerfile"
-  | "image_failed"
-  | "copy_failed"
-  | "code_too_large"
-  | "port_taken"
-  | "start_failed"
+export const LOCAL_ENV_FAILURE_CODES = [
+  "definition",
+  "undeclared_volume",
+  "dockerfile",
+  "image_failed",
+  "copy_failed",
+  "code_too_large",
+  "port_taken",
+  "start_failed",
   /** メモリの合計が上限を超える */
-  | "memory_limit"
+  "memory_limit",
   /** 同時に動かせる数を超える。details は動いている検証環境の名前 */
-  | "too_many"
+  "too_many",
   /** Docker から状態を読めないか、止める・消す操作に失敗した */
-  | "docker_failed";
+  "docker_failed",
+] as const;
+export type LocalEnvFailureCode = (typeof LOCAL_ENV_FAILURE_CODES)[number];
 export class LocalEnvFailure extends Error {
   readonly code: LocalEnvFailureCode;
   /** 人と AI が直すための材料。秘密の形は伏せてある */

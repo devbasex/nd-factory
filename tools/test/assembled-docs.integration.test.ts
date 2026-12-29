@@ -45,6 +45,11 @@ const DOCUMENTS = [
   "detail/runtime-update",
   "detail/browser-card",
   "mission-freedom",
+  "local-browser",
+  "panel-layout",
+  "detail/ci",
+  "detail/session-editor",
+  "detail/session-queues",
 ];
 
 const { tempDir } = useTempTree("assembled-docs-");

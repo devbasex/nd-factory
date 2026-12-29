@@ -25,6 +25,7 @@ import { createDevWatch } from "./run/dev-watch.ts";
 import { createHeartbeat } from "./run/heartbeat.ts";
 import { createInputs } from "./run/inputs.ts";
 import { createLink, EXIT_OUTDATED } from "./run/link.ts";
+import { createLocalEnvKeeper } from "./run/local-envs.ts";
 import { createNotices } from "./run/notices.ts";
 import { createPauses } from "./run/pauses.ts";
 import { createPolls } from "./run/polls.ts";
@@ -268,6 +269,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
     startsStopped: () => startsStopped(storage.stage()),
     beforeSidecar: async (sessionId) => await storage.release(sessionId),
     onSecretsPlaced: (sessionId) => queues.secretsPlaced(sessionId),
+    onSessionStopped: async (sessionId, isRestarting) => await localEnvs.sessionStopped(sessionId, isRestarting),
   });
   const polls = createPolls(base, { sessions, approvals: () => approvals, queues: () => queues, areas: () => areas });
   const notices = createNotices(base, { collector, readings, dev, jobs: sessions.jobs, isPaused: sessions.manager.isPaused, placeApprovals: () => approvals.waiting() });
@@ -298,6 +300,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
       waker.wake();
     },
   });
+  const localEnvs = await createLocalEnvKeeper(base, { docker: sessionDocker, containersAllowed, featureFlags, sessions });
   const queues = createQueues(base, { docker: collector.docker, sessions, notices, storage, readSoon: polls.ndfSoon });
   const approvals = createApprovals(base, { link, sessions, askersOf: notices.askersOf, readSoon: polls.ndfSoon, onTouched: queues.touched });
   const inputs = createInputs(base, { link, collector, readings, dev, notices, jobs: sessions.jobs, onTouched: queues.touched });
@@ -324,7 +327,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
     inputs.ask,
   );
   const saveSnapshot = createSnapshot(base, link, readings, startedAtIso);
-  const areas: RunArea[] = [polls.area, dev.area, storage.area, stops.area, queues.area, approvals.area, inputs.area, chunks.area, heartbeat.area, updates.area, { heard: (response) => featureFlags.accept(response.feature_flags) }];
+  const areas: RunArea[] = [polls.area, dev.area, storage.area, stops.area, queues.area, approvals.area, inputs.area, chunks.area, heartbeat.area, updates.area, { heard: (response) => featureFlags.accept(response.feature_flags) }, localEnvs.area];
   areas.push(...(await createAreas({ base, link, collector, runtimeContainer, containersAllowed, readings, dev, sessions, queues, stops, storage, featureFlags })));
   return { base, link, socket, updater, updates, runtimeContainer, dev, notices, storage, stops, polls, inputs, pauses, chunks, heartbeat, areas, steps: stepsOf(areas), saveSnapshot, clockMoved: createClockWatch() };
 }
