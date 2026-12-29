@@ -213,7 +213,7 @@ it("コンテナの部分に渡すのは、配布物の写しと共有のボリ�
   await openTerminal();
   expect(throughPart()).toBe(true);
   const own = world.part.calls.filter((args) => args.some((arg) => arg.startsWith("nd-runtime")));
-  expect(own.filter(([command]) => command === "run").map((args) => args.filter((_arg, i) => ["--mount", "--volume", "-v", "--network", "--env", "-e"].includes(args[i - 1] ?? "")))).toEqual([["none", "type=volume,src=nd-relay,dst=/nd-relay"]]);
+  expect(own.filter(([command]) => command === "run").map((args) => args.filter((_arg, i) => ["--mount", "--volume", "-v", "--network", "--env", "-e"].includes(args[i - 1] ?? "")))).toEqual([["none", "type=volume,src=nd-relay,dst=/nd-relay", "type=volume,src=nd-runtime-state,dst=/nd-runtime-state"]]);
   expect(own.filter(([command]) => command === "cp").map((args) => args.at(-1))).toEqual([`nd-runtime:/opt/nd-runtime/${PART_FILE}`]);
   expect(own.filter((args) => args.includes("agent"))).toEqual([["exec", "-i", "nd-runtime", "node", `/opt/nd-runtime/${PART_FILE}`, "agent"]]);
   expect(own.flat().join(" ")).not.toMatch(/docker\.sock|device-key|\.pem/);

@@ -11,6 +11,7 @@ export const A = "ses_00000000-0000-7000-8000-00000000000a";
 export const B = "ses_00000000-0000-7000-8000-00000000000b";
 export const OTHER_MACHINE = "mch_0190a0b0-0000-7000-8000-0000000000ff";
 export const RELAY = "nd-relay";
+const RUNTIME_STATE = "nd-runtime-state";
 
 export type Container = { machine?: string; session?: string; role?: string; image: string; running: boolean; volumes: string[] };
 type Volume = { machine?: string; session?: string };
@@ -32,7 +33,7 @@ export function fakeDocker(rows: Record<string, Row[]> = {}) {
     ...session(A, true),
     ...session(B, false),
     [COLLECTOR, { image: "node:alpine", running: true, volumes: [RELAY] }],
-    ["nd-runtime", { machine: MACHINE_ID, role: "runtime", image: "node:24", running: true, volumes: [RELAY] }],
+    ["nd-runtime", { machine: MACHINE_ID, role: "runtime", image: "node:24", running: true, volumes: [RELAY, RUNTIME_STATE] }],
     ["my-postgres", { image: "postgres", running: true, volumes: ["pgdata"] }],
     ["my-dev", { image: "my-dev", running: true, volumes: [] }],
   ]);
@@ -40,6 +41,7 @@ export function fakeDocker(rows: Record<string, Row[]> = {}) {
     ...[A, B].flatMap((id): [string, Volume][] => ["work", "docker", "exchange"].map((kind) => [`nd-${id}-${kind}`, { machine: MACHINE_ID, session: id }])),
     [`nd-auth-${MACHINE_ID}`, { machine: MACHINE_ID, session: "shared" }],
     [RELAY, {}],
+    [RUNTIME_STATE, { machine: MACHINE_ID }],
     ["pgdata", {}],
     ["nd-notes", {}],
   ]);
