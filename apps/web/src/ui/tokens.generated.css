@@ -55,14 +55,6 @@
   --color-brand-github-bg: #1f2328;
   --color-brand-github-text: #ffffff;
   --color-brand-github-border: #1f2328;
-  --color-role-organizer-bg: #f7d9c8;
-  --color-role-organizer-text: #7a2f12;
-  --color-role-butler-bg: #c4e9e6;
-  --color-role-butler-text: #0d4a47;
-  --color-role-referee-bg: #f8d2e8;
-  --color-role-referee-text: #7a1552;
-  --color-role-worker-bg: #dde5a6;
-  --color-role-worker-text: #414a08;
   --font-size-body: 0.875rem;
   --font-size-note: 0.75rem;
   --font-size-section: 1rem;
@@ -147,14 +139,6 @@
     --color-brand-github-bg: #000000;
     --color-brand-github-text: #ffffff;
     --color-brand-github-border: #8e918f;
-    --color-role-organizer-bg: #63341f;
-    --color-role-organizer-text: #ffdccb;
-    --color-role-butler-bg: #114b49;
-    --color-role-butler-text: #c9f3ef;
-    --color-role-referee-bg: #632049;
-    --color-role-referee-text: #ffd9ee;
-    --color-role-worker-bg: #474f12;
-    --color-role-worker-text: #eaf2b4;
   }
 }
 :root[data-theme="light-modern"] {
@@ -214,14 +198,6 @@
   --color-brand-github-bg: #1f2328;
   --color-brand-github-text: #ffffff;
   --color-brand-github-border: #1f2328;
-  --color-role-organizer-bg: #f7d9c8;
-  --color-role-organizer-text: #7a2f12;
-  --color-role-butler-bg: #c4e9e6;
-  --color-role-butler-text: #0d4a47;
-  --color-role-referee-bg: #f8d2e8;
-  --color-role-referee-text: #7a1552;
-  --color-role-worker-bg: #dde5a6;
-  --color-role-worker-text: #414a08;
 }
 :root[data-theme="quiet-light"] {
   color-scheme: light;
@@ -280,14 +256,6 @@
   --color-brand-github-bg: #1f2328;
   --color-brand-github-text: #ffffff;
   --color-brand-github-border: #1f2328;
-  --color-role-organizer-bg: #f7d9c8;
-  --color-role-organizer-text: #7a2f12;
-  --color-role-butler-bg: #c4e9e6;
-  --color-role-butler-text: #0d4a47;
-  --color-role-referee-bg: #f8d2e8;
-  --color-role-referee-text: #7a1552;
-  --color-role-worker-bg: #dde5a6;
-  --color-role-worker-text: #414a08;
 }
 :root[data-theme="solarized-light"] {
   color-scheme: light;
@@ -346,14 +314,6 @@
   --color-brand-github-bg: #1f2328;
   --color-brand-github-text: #ffffff;
   --color-brand-github-border: #1f2328;
-  --color-role-organizer-bg: #f7d9c8;
-  --color-role-organizer-text: #7a2f12;
-  --color-role-butler-bg: #c4e9e6;
-  --color-role-butler-text: #0d4a47;
-  --color-role-referee-bg: #f8d2e8;
-  --color-role-referee-text: #7a1552;
-  --color-role-worker-bg: #dde5a6;
-  --color-role-worker-text: #414a08;
 }
 :root[data-theme="dark-modern"] {
   color-scheme: dark;
@@ -412,14 +372,6 @@
   --color-brand-github-bg: #000000;
   --color-brand-github-text: #ffffff;
   --color-brand-github-border: #8e918f;
-  --color-role-organizer-bg: #63341f;
-  --color-role-organizer-text: #ffdccb;
-  --color-role-butler-bg: #114b49;
-  --color-role-butler-text: #c9f3ef;
-  --color-role-referee-bg: #632049;
-  --color-role-referee-text: #ffd9ee;
-  --color-role-worker-bg: #474f12;
-  --color-role-worker-text: #eaf2b4;
 }
 :root[data-theme="monokai"] {
   color-scheme: dark;
@@ -478,14 +430,6 @@
   --color-brand-github-bg: #000000;
   --color-brand-github-text: #ffffff;
   --color-brand-github-border: #8e918f;
-  --color-role-organizer-bg: #63341f;
-  --color-role-organizer-text: #ffdccb;
-  --color-role-butler-bg: #114b49;
-  --color-role-butler-text: #c9f3ef;
-  --color-role-referee-bg: #632049;
-  --color-role-referee-text: #ffd9ee;
-  --color-role-worker-bg: #474f12;
-  --color-role-worker-text: #eaf2b4;
 }
 :root[data-theme="solarized-dark"] {
   color-scheme: dark;
@@ -544,12 +488,4 @@
   --color-brand-github-bg: #000000;
   --color-brand-github-text: #ffffff;
   --color-brand-github-border: #8e918f;
-  --color-role-organizer-bg: #63341f;
-  --color-role-organizer-text: #ffdccb;
-  --color-role-butler-bg: #114b49;
-  --color-role-butler-text: #c9f3ef;
-  --color-role-referee-bg: #632049;
-  --color-role-referee-text: #ffd9ee;
-  --color-role-worker-bg: #474f12;
-  --color-role-worker-text: #eaf2b4;
 }

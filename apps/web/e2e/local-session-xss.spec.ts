@@ -40,14 +40,10 @@ test("XSS の見本が要素にも属性にもならず、外へのリンクは�
 
   // 文として出ている
   await expect(flow).toContainText("<script>window.__xss = 1</script>");
-  // 描いた DOM に、スクリプトを動かせる要素・on の属性・危ない行き先が無い。
-  // 自前の役のアイコンの svg だけは除く。本文の外の、まとまりの頭の行にある 1 つに限り、本文の中の svg は同じ形でも見つける
-  await expect(flow.locator("svg")).toHaveCount(1);
+  // 描いた DOM に、スクリプトを動かせる要素・on の属性・危ない行き先が無い
   const bad = await flow.evaluate((root) => {
     const found: string[] = [];
-    for (const el of root.querySelectorAll("script, iframe, svg, img, object, embed, style")) {
-      if (!el.matches("li > article > .nd-speaker > .nd-role-icon > svg")) found.push(`element:${el.tagName}`);
-    }
+    if (root.querySelector("script, iframe, svg, img, object, embed, style") !== null) found.push("element");
     for (const el of root.querySelectorAll("*")) {
       for (const name of el.getAttributeNames()) {
         if (name.toLowerCase().startsWith("on")) found.push(`${el.tagName}:${name}`);

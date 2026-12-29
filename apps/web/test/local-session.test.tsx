@@ -469,11 +469,7 @@ describe("LocalSession", () => {
     expect(text(host)).toContain("Issue の実行の会話は閲覧のみできます");
   });
 
-  it.each([
-    ["organizer", ["オーガナイザー", "オーガナイザー"]],
-    ["conductor", ["ワーカー", "ワーカー"]],
-    ["見本の新しい役", []],
-  ])("role が %s の会話は、AI の発言のまとまりの頭にだけ役のアイコンと名前を出し、分からない役では文だけを出す（#1963）", async (role, names) => {
+  it.each(["organizer", "conductor", "butler"])("role が %s の会話は、AI の発言に役の名前の行も絵も付けず、発言の文だけを出す（#3337）", async (role) => {
     const requested = JSON.stringify({
       type: "attachment",
       uuid: "u-9",
@@ -484,9 +480,12 @@ describe("LocalSession", () => {
     const rows = [...host.querySelectorAll(".nd-chat-flow > li")];
     expect(rows.map((row) => row.querySelector(".nd-unit")!.getAttribute("data-kind"))).toEqual(["human", "assistant", "assistant", "human", "assistant"]);
     expect(rows[3]!.textContent).toContain("nd-factory からの依頼");
-    expect(rows.flatMap((row, i) => [...row.querySelectorAll(".nd-speaker")].map((line) => [i, line.textContent]))).toEqual(names.map((name, i) => [[1, 4][i], name]));
-    expect(rows.map((row) => row.querySelectorAll(".nd-role-icon").length)).toEqual(names.length === 0 ? [0, 0, 0, 0, 0] : [0, 1, 0, 0, 1]);
-    expect([1, 2, 4].map((i, at) => rows[i]!.textContent!.includes(`応答 ${at + 1}`))).toEqual([true, true, true]);
+    for (const [at, i] of [1, 2, 4].entries()) {
+      const article = rows[i]!.querySelector("article")!;
+      expect([...article.children].map((el) => el.classList.contains("nd-unit"))).toEqual([true]);
+      expect(article.querySelector(".nd-unit-body")!.textContent).toBe(`応答 ${at + 1}`);
+      expect(article.textContent).not.toMatch(/オーガナイザー|ワーカー|バトラー/);
+    }
   });
 
   it("organizer の会話では「読むだけです」を出さない", async () => {

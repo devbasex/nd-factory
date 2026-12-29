@@ -20,7 +20,6 @@ import { Menu } from "./menu.tsx";
 import { MoneyText } from "./money-text.tsx";
 import { OfflineBanner } from "./offline-banner.tsx";
 import { PendingBadge } from "./pending-badge.tsx";
-import { RoleIcon } from "./role-icon.tsx";
 import { SelectField } from "./select-field.tsx";
 import { StatusBadge } from "./status-badge.tsx";
 import { TextField } from "./text-field.tsx";
@@ -41,7 +40,6 @@ export const CATALOG = [
   { name: "DetailList", file: "detail-list.tsx", component: DetailList },
   { name: "Collapsible", file: "collapsible.tsx", component: Collapsible },
   { name: "StatusBadge", file: "status-badge.tsx", component: StatusBadge },
-  { name: "RoleIcon", file: "role-icon.tsx", component: RoleIcon },
   { name: "EmptyState", file: "empty-state.tsx", component: EmptyState },
   { name: "Loading", file: "loading.tsx", component: Loading },
   { name: "ErrorNotice", file: "error-notice.tsx", component: ErrorNotice },

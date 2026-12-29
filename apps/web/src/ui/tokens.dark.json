@@ -253,48 +253,6 @@
           "$type": "color"
         }
       }
-    },
-    "role": {
-      "organizer": {
-        "bg": {
-          "$value": "#63341f",
-          "$type": "color"
-        },
-        "text": {
-          "$value": "#ffdccb",
-          "$type": "color"
-        }
-      },
-      "butler": {
-        "bg": {
-          "$value": "#114b49",
-          "$type": "color"
-        },
-        "text": {
-          "$value": "#c9f3ef",
-          "$type": "color"
-        }
-      },
-      "referee": {
-        "bg": {
-          "$value": "#632049",
-          "$type": "color"
-        },
-        "text": {
-          "$value": "#ffd9ee",
-          "$type": "color"
-        }
-      },
-      "worker": {
-        "bg": {
-          "$value": "#474f12",
-          "$type": "color"
-        },
-        "text": {
-          "$value": "#eaf2b4",
-          "$type": "color"
-        }
-      }
     }
   }
 }

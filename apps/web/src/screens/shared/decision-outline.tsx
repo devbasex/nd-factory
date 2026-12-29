@@ -19,7 +19,6 @@ import {
   RefRepoContext,
   refUrl,
 } from "../../ui/github-ref.tsx";
-import { RoleIcon, roleOf } from "../../ui/role-icon.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { UrlText, urlParts } from "../../ui/url-text.tsx";
 import {
@@ -481,14 +480,12 @@ function Text({ text, ask }: { text: string; ask: Ask | null }) {
   );
 }
 
-/** 取り次ぎの資料をだれが作ったか。作った役の値が無い前の資料では、文だけを残してアイコンを出さない（#3179） */
+/** 取り次ぎの資料をだれが作ったか。作った役の値が無い前の資料は、オーガナイザーの文にする（#3179） */
 function RelayFrom({ by }: { by: Approval["relay_by"] }) {
   const { t } = useI18n();
-  const role = roleOf(by);
   return (
-    <p className={role === null ? "nd-note" : "nd-speaker nd-note"} data-part="relay-from">
-      {role === null ? null : <RoleIcon role={role} named />}
-      <span>{t(`local.relay.from.${by === "butler" ? "butler" : "organizer"}`)}</span>
+    <p className="nd-note" data-part="relay-from">
+      {t(`local.relay.from.${by === "butler" ? "butler" : "organizer"}`)}
     </p>
   );
 }

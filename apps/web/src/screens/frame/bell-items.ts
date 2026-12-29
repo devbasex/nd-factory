@@ -39,8 +39,8 @@ export type WaitingItem = { repo: string; name: string; reason: string | null };
 
 /** 答えるのに要る値。`ndf ask` の質問と検証依頼は、承認と同じ依頼なので approval */
 type BellAbout =
-  // estimate は検証依頼のかかる時間と影響。ほかの区分と、前の版が端末に残した写しでは null。issuer は依頼を出した役
-  | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number; estimate: string | null; issuer: ApprovalRow["issuer"] }
+  // estimate は検証依頼のかかる時間と影響。ほかの区分と、前の版が端末に残した写しでは null
+  | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number; estimate: string | null }
   // 標準の質問（AskUserQuestion）。openQuestions は、フロントから答えられる質問の ID
   | { type: "question"; openQuestions: readonly string[] }
   // choice は、端末の選択画面の種類。種類を送らない版の nd ランタイムの会話では other
@@ -169,7 +169,7 @@ function approvalItems(approvals: ReturnType<typeof openApprovals>, { machineNam
           : `${sessionPath(found.row)}${withPanel("", { panel: panelOfGate(approval.gate), id: approval.approval_id })}`,
       sessionKey: found?.key ?? null,
       place: found === null ? null : placeOf(found),
-      about: { type: "approval", approvalId: approval.approval_id, projectId: approval.project_id, gate: approval.gate, issues: approval.issues, version: approval.version, estimate: approval.estimate ?? null, issuer: approval.issuer },
+      about: { type: "approval", approvalId: approval.approval_id, projectId: approval.project_id, gate: approval.gate, issues: approval.issues, version: approval.version, estimate: approval.estimate ?? null },
     };
   });
 }
