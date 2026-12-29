@@ -13,6 +13,7 @@ covers:
   - "packages/core/src/requirements-body.ts"
   - "packages/core/src/requirements-file.ts"
   - "packages/core/src/onboarding-answers.ts"
+  - "packages/core/src/reading.ts"
   - "packages/core/src/retry.ts"
   - "packages/core/src/state-changes.ts"
   - "packages/core/src/usage-limit.ts"
@@ -33,6 +34,7 @@ covers:
 | 冪等 | `idempotency.ts` | 同じ要求の 2 回目に、前の結果を返す |
 | 操作の記録 | `audit.ts`・`audit-folds.ts` | 記録の行を作る。本文や設定の値を載せず、ID を載せる。値を載せる例外は、操作ごとに決める（[操作の記録](api.md#操作の記録)）。[書くかの判定](audit-records.md) と、[同じ要求の続きを件数にまとめる所](audit-records.md#件数にまとめた行) も持つ |
 | 外への通信 | `outbound.ts`・`retry.ts` | 時間の制限とやり直しの決まり。`https:` のほかへは送らず、転送に従わない |
+| 読み取りの結果 | `reading.ts` | 対象が「無い」と、読み取りに失敗して「読めない」を分ける値。読めないときは、あるものとして読みに行かせる（[決まり 2](../refusal-rules.md#決まり)） |
 | 使える量 | `usage-limit.ts` | 料金プランと使える量の判定 |
 | 要件のファイル | `requirements-file.ts` | オンボーディングの途中の状態 [`requirements.md`](../onboarding.md#途中の状態を残す) の読み書き |
 | 要件の 4 つの見出し | `requirements-body.ts` | `requirements.md` の本文と、[要件の案のカード](../onboarding.md#要件の案を見せて決める) が会話へ送る文の、同じ形の読み書き。フロントも使うので、YAML の部品を入れない |

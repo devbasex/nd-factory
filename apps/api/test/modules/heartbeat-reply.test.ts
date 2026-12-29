@@ -129,3 +129,38 @@ describe("ハートビートの読み書きが失敗したときの応答（現�
     expect(errors).toEqual(["承認の依頼を書けない", "セッションのコンテナの状態を書けない", "手元の Chrome への接続を片付けられない", "セッションの再開を指示できない", "休ませた PC のセッションを再開できない", "セッションのキューを書けない", "セッションの最初の文を送れない", "順番待ちの並び順の結果を書けない", "計画に無い自分の Issue の結果を書けない", "計画に入れる頼みの結果を書けない", "延長の待ちを書けない", "延長の答えを読めない", "ローカル検証環境の状態を書けない", "ローカル検証環境への頼みを読めない", "共有文書の置き場を読めない", "短いセッション ID の一覧を読めない", "プロジェクトの設定の写しを読めない", "セッションに渡すプラグインの一覧を読めない", "後から渡すシークレットを読めない", "設定の控えの状態を読めない", "接続の確認の依頼を読めない", "NDF のフラグを読めない", "順番待ちの並び順の指示を読めない", "計画に無い自分の Issue の頼みを読めない", "受け入れテストの見出しを読めない"]);
   });
 });
+
+describe("渡すものがあるかを読めないとき（docs/nd-factory/refusal-rules.md の決まり 2）", () => {
+  const KINDS = [
+    ["会話への入力", "INPUT#", "has_inputs"],
+    ["ログイン", "AUTH#", "has_auth_logins"],
+    ["NDF の設定の変更", "NDF_CHANGE", "has_ndf_setting_changes"],
+    ["シークレットの読み取りの依頼", "SECRET_SCAN#", "has_secret_scans"],
+    ["シークレットの移し", "SECRET_TRANSFER#", "has_secret_transfers"],
+    ["GitHub への頼み", "GITHUB#", "has_github_requests"],
+  ] as const;
+
+  /** 並びの頭が `unreadable` の行だけを読めない表で、ハートビートを送る */
+  async function beat(unreadable: string | null) {
+    const e = await newEnv();
+    const db: typeof e.deps.db = {
+      ...e.deps.db,
+      query: async (table, key, options) => {
+        if (key.sort?.op === "begins_with" && key.sort.value === unreadable) throw new Error("作り物の失敗");
+        return await e.deps.db.query(table, key, options);
+      },
+    };
+    const handler = createMachineHandler({ ...e.deps, db }, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null }));
+    const response = await send({ ...e, handler }, { body: heartbeatBody({}, e.key) });
+    const body = bodyOf(response);
+    return { status: response.statusCode, wanted: KINDS.map(([, , flag]) => flag).filter((flag) => body[flag] === true) };
+  }
+
+  it("どれも読めて、渡すものが無ければ、読みに行かせない", async () => {
+    expect(await beat(null)).toEqual({ status: 200, wanted: [] });
+  });
+
+  it.each(KINDS)("%s を読めなければ、ハートビートは失敗せず、その種類だけを読みに行かせる", async (_name, prefix, flag) => {
+    expect(await beat(prefix)).toEqual({ status: 200, wanted: [flag] });
+  });
+});
