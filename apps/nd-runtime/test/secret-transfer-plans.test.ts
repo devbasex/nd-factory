@@ -135,6 +135,36 @@ describe("コンテナの中の nd-secret-transfer", () => {
   });
 });
 
+describe("nd-secret-transfer の終わり方", () => {
+  it.each([
+    [["scan", "--unknown"], 2],
+    [[], 1],
+    [["send"], 1],
+    [["plan"], 1],
+    [["scan", "--file", "a.json"], 1],
+  ])("形の違う呼び方 %j は、使い方を出して 2 で終わる", async (args, lines) => {
+    const { code, out, err } = await command(args);
+    expect([code, out, err.length, err.at(-1)]).toEqual([2, [], lines, expect.stringMatching(/^使い方:/)]);
+  });
+
+  it("セッションのコンテナの中でなければ、そう出して 1 で終わる", async () => {
+    await rm(join(home, ".config"), { recursive: true });
+    expect(await command(["scan"])).toEqual({ code: 1, out: [], err: ["nd-secret-transfer は、「ndf-home」のセッションのコンテナの中で実行します"] });
+  });
+
+  it("結果が届かないときと、送れなかったときは、1 で終わる", async () => {
+    expect(await command(["scan"])).toMatchObject({ code: 1, out: [], err: [expect.stringContaining("結果が届きませんでした")] });
+    expect(await command(["scan"], fakeRuntime(() => ({ result: "failed", text: "HTTP 500" })).sleep)).toEqual({ code: 1, out: [], err: ["送れませんでした: HTTP 500"] });
+  });
+
+  it("候補が無ければ、無いと出す。案を JSON として読めなければ 2 で終わる", async () => {
+    const scanned = await command(["scan"], fakeRuntime(() => ({ result: "scanned", candidates: [] })).sleep);
+    expect([scanned.code, scanned.out[1]]).toEqual([0, "候補は見つかりませんでした"]);
+    const missing = join(home, "missing.json");
+    expect(await command(["plan", "--file", missing])).toEqual({ code: 2, out: [], err: [`案 ${missing} を JSON として読めません`] });
+  });
+});
+
 describe("nd ランタイムが依頼を受け渡す", () => {
   const placeWith = (stdout: string) => {
     const calls: (readonly string[])[] = [];

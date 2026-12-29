@@ -1,4 +1,4 @@
-import type { ListItem, Nodes, Root, Table } from "mdast";
+import type { Code, Image, ImageReference, ListItem, Nodes, Root, Table } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
@@ -137,74 +137,74 @@ function linkedText(value: string, key: number, autolink: AutoLink, resolve: (hr
   );
 }
 
+function codeBlock(node: Code, key: number, copyCode: boolean): ReactNode {
+  return (
+    <div key={key} className="nd-code-block">
+      {copyCode ? (
+        <div className="nd-code-head">
+          <span>{node.lang}</span>
+          <CopyButton text={node.value} labelKey="copy.code" />
+        </div>
+      ) : null}
+      <div className="nd-scroll" tabIndex={0}>
+        <pre>
+          <code>{node.value}</code>
+        </pre>
+      </div>
+    </div>
+  );
+}
+
+type RenderOptions = { resolve: (href: string) => ResolvedLink | null; onFollow: (href: string) => void; copyCode: boolean; autolink: AutoLink | null };
+
+// 節の種類ごとの描き方が使うもの。inLink はリンクの中の文の描き方で、もう一度リンクにしない
+type Drawing = RenderOptions & { render: Render; inLink: Render };
+
+const childrenOf = (node: Nodes, render: Render): ReactNode => ("children" in node ? (node.children as Nodes[]).map(render) : null);
+const elementOf =
+  (tag: string) =>
+  (node: Nodes, key: number, { render }: Drawing): ReactNode =>
+    createElement(tag, { key }, childrenOf(node, render));
+// 外の資源は読まず、代わりの文だけを出す
+const altOf = (node: Image | ImageReference): ReactNode => node.alt ?? null;
+
+// 許した節の描き方。ここに無い節は、中の節だけを描く
+const DRAW: { readonly [T in Nodes["type"]]?: (node: Extract<Nodes, { type: T }>, key: number, drawing: Drawing) => ReactNode } = {
+  text: (node, key, { autolink, resolve, onFollow }) => (autolink === null ? node.value : linkedText(node.value, key, autolink, resolve, onFollow)),
+  paragraph: elementOf("p"),
+  // ページの題が h1 なので 1 つ下げる
+  heading: (node, key, drawing) => elementOf(`h${Math.min(node.depth + 1, 6)}`)(node, key, drawing),
+  list: (node, key, drawing) =>
+    node.ordered ? (
+      <ol key={key} start={node.start ?? undefined}>
+        {childrenOf(node, drawing.render)}
+      </ol>
+    ) : (
+      elementOf("ul")(node, key, drawing)
+    ),
+  listItem: (node, key, { render }) => listItem(node, key, render),
+  blockquote: elementOf("blockquote"),
+  emphasis: elementOf("em"),
+  strong: elementOf("strong"),
+  break: (_node, key) => <br key={key} />,
+  inlineCode: (node, key) => <code key={key}>{node.value}</code>,
+  code: (node, key, { copyCode }) => codeBlock(node, key, copyCode),
+  table: (node, key, { render }) => table(node, key, render),
+  link: (node, key, { inLink, resolve, onFollow }) => link(resolve(node.url), node.children.map(inLink), key, onFollow),
+  // 書いた人が付けたリンクなので、中の番号を別の行き先のリンクにしない
+  linkReference: (node, key, { inLink }) => <Fragment key={key}>{node.children.map(inLink)}</Fragment>,
+  image: altOf,
+  imageReference: altOf,
+  html: () => null,
+};
+
 // 節を要素にする関数。リンクの行き先は resolve で決める
-function renderer(resolve: (href: string) => ResolvedLink | null, onFollow: (href: string) => void, copyCode: boolean, autolink: AutoLink | null = null): Render {
-  // リンクの中の文は、もう一度リンクにしない
-  const plain = autolink === null ? null : renderer(resolve, onFollow, copyCode);
+function renderer(options: RenderOptions): Render {
   const render: Render = (node, key) => {
-    const children = () => ("children" in node ? (node.children as Nodes[]).map(render) : null);
-    const element = (tag: string) => createElement(tag, { key }, children());
-    switch (node.type) {
-      case "text":
-        return autolink === null ? node.value : linkedText(node.value, key, autolink, resolve, onFollow);
-      case "paragraph":
-        return element("p");
-      case "heading":
-        // ページの題が h1 なので 1 つ下げる
-        return element(`h${Math.min(node.depth + 1, 6)}`);
-      case "list":
-        return node.ordered ? (
-          <ol key={key} start={node.start ?? undefined}>
-            {children()}
-          </ol>
-        ) : (
-          element("ul")
-        );
-      case "listItem":
-        return listItem(node, key, render);
-      case "blockquote":
-        return element("blockquote");
-      case "emphasis":
-        return element("em");
-      case "strong":
-        return element("strong");
-      case "break":
-        return <br key={key} />;
-      case "inlineCode":
-        return <code key={key}>{node.value}</code>;
-      case "code":
-        return (
-          <div key={key} className="nd-code-block">
-            {copyCode ? (
-              <div className="nd-code-head">
-                <span>{node.lang}</span>
-                <CopyButton text={node.value} labelKey="copy.code" />
-              </div>
-            ) : null}
-            <div className="nd-scroll" tabIndex={0}>
-              <pre>
-                <code>{node.value}</code>
-              </pre>
-            </div>
-          </div>
-        );
-      case "table":
-        return table(node, key, render);
-      case "link":
-        return link(resolve(node.url), plain === null ? children() : node.children.map(plain), key, onFollow);
-      case "linkReference":
-        // 書いた人が付けたリンクなので、中の番号を別の行き先のリンクにしない
-        return <Fragment key={key}>{node.children.map(plain ?? render)}</Fragment>;
-      case "image":
-      case "imageReference":
-        // 外の資源は読まず、代わりの文だけを出す
-        return node.alt ?? null;
-      case "html":
-        return null;
-      default:
-        return <Fragment key={key}>{children()}</Fragment>;
-    }
+    const draw = DRAW[node.type] as ((node: Nodes, key: number, drawing: Drawing) => ReactNode) | undefined;
+    return draw === undefined ? <Fragment key={key}>{childrenOf(node, render)}</Fragment> : draw(node, key, drawing);
   };
+  const drawing: Drawing = { ...options, render, inLink: options.autolink === null ? render : renderer({ ...options, autolink: null }) };
   return render;
 }
 
@@ -218,7 +218,7 @@ export function DocumentBody({ markdown, links = "app-or-github", origin = windo
         // 解析が投げたときは、文をそのまま文字で出す
         <p className="nd-plain">{markdown}</p>
       ) : (
-        tree.children.map(renderer((href) => resolveLink(href, links, origin, trackerUrl), follow, copyCode, autolink ?? null))
+        tree.children.map(renderer({ resolve: (href) => resolveLink(href, links, origin, trackerUrl), onFollow: follow, copyCode, autolink: autolink ?? null }))
       )}
       {dialog}
     </div>

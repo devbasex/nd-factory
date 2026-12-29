@@ -327,21 +327,79 @@ type SessionLinkProps = {
 // 行が描く値。マシンは受信のたびにハートビートの時刻が変わるので、描く名前と、動いている印と、行に添える状態だけを比べる
 const drawnOf = ({ session: { machine, ...session }, ...props }: SessionLinkProps): string => JSON.stringify([machine.name, isMoving({ machine, ...session }), noteOf({ machine, ...session }), session, props]);
 
+// 新しいタブやウィンドウで開く押し方でない、左のボタンだけの押下か
+const isPlainClick = (event: MouseEvent): boolean => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+
+type StoppedByProps = { containerStopped: boolean; lastChunkAt: string | null };
+
+// 停止中の行に添える、コンテナが止まったのか会話が終わったのか。コンテナが止まったものには、いつまで読めるかも書く
+function StoppedBy({ containerStopped, lastChunkAt }: StoppedByProps) {
+  const { t, locale, timeZone } = useI18n();
+  return (
+    <span data-part="stopped-by">
+      {t(containerStopped ? "local.list.containerStopped" : "local.list.ended")}
+      {containerStopped && lastChunkAt !== null
+        ? ` ${t("local.list.readableUntil", { date: formatDate(new Date(Date.parse(lastChunkAt) + KEPT_MS).toISOString(), { locale, timeZone }) })}`
+        : null}
+    </span>
+  );
+}
+
+// 行の補足のうち、今どうなっているか（状態の時刻・コンテナの途中の状態・未保存の変更・止まった訳）
+function SessionCondition({ session, asOfAgo }: Pick<SessionLinkProps, "session" | "asOfAgo">) {
+  const { t } = useI18n();
+  const { asOf, container, containerStopped, row, state } = session;
+  const note = noteOf(session);
+  return (
+    <>
+      {asOf === null ? null : (
+        <span data-part="state-as-of">
+          {t("local.session.stateAsOf")} <Ago iso={asOf} text={asOfAgo} />
+        </span>
+      )}
+      {note === undefined ? null : <span data-part="container-state">{t(note)}</span>}
+      {(container?.unsaved ?? null) === null ? null : <span data-part="unsaved">{t("local.control.state.unsaved")}</span>}
+      {state === "stopped" && note === undefined ? <StoppedBy containerStopped={containerStopped} lastChunkAt={row.last_chunk_at} /> : null}
+    </>
+  );
+}
+
+// 行の補足。どこの何の会話かと、今どうなっているか
+function SessionMeta({ session, team, badge, pinned, asOfAgo }: Omit<SessionLinkProps, "lastAgo">) {
+  const { t } = useI18n();
+  const { row, state, machine, container, folder, branch } = session;
+  const shortId = container?.short_id ?? null;
+  return (
+    <span className="nd-session-meta">
+      {badge ? (
+        <span className="nd-steady" data-longest={STEADY_STATES.map((value) => t(STATE_BADGES[value].labelKey)).join("\n")}>
+          <StatusBadge {...STATE_BADGES[state]} />
+        </span>
+      ) : null}
+      {/* 短いセッション ID は文字だけを出し、名前の幅を削らない。コピーは行の「⋯」から */}
+      {shortId === null ? null : <span data-part="short-id">{shortSessionId(shortId)}</span>}
+      {pinned ? <span data-part="pinned">{t("local.list.pinned")}</span> : null}
+      <span>{`${machine.name} › ${placementLabel(row.container_id, row.place?.name ?? null)}`}</span>
+      {folder === null ? null : <span data-part="folder">{folder}</span>}
+      {branch === null ? null : <span data-part="branch">{branch}</span>}
+      {team === null ? null : <span data-part="team">{team}</span>}
+      {row.role === "conductor" ? <span>{t("local.session.roleConductor")}</span> : null}
+      <SessionCondition session={session} asOfAgo={asOfAgo} />
+    </span>
+  );
+}
+
 // 行の中身。一覧は受信のたびに新しい値になるので、描く値が変わった行だけを描き直す
 const SessionLink = memo(function SessionLink({ session, team, badge, pinned, lastAgo, asOfAgo }: SessionLinkProps) {
   const { t, locale, timeZone } = useI18n();
   const { pathname, search } = useLocation();
-  const { row, earlier, state, machine, asOf, lastHuman, container } = session;
-  const note = noteOf(session);
-  const shortId = container?.short_id ?? null;
+  const { row, earlier, lastHuman } = session;
   const name = nameOf(session, { locale, timeZone });
   const to = sessionPath(row);
-  const place = placementLabel(row.container_id, row.place?.name ?? null);
   // パネルの配置で、そのチャットのタブが開いていれば、新しく開かずにそのタブへ移る（URL は置き換える。docs/nd-factory/panel-layout.md の「URL と戻る」）
   const dock = useContext(PanelDockContext);
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    if (dock?.focusSession(row) === true) event.preventDefault();
+    if (isPlainClick(event) && dock?.focusSession(row) === true) event.preventDefault();
   };
   return (
     <Link className="nd-session" to={`${to}${withoutPanel(search)}`} onClick={onClick} aria-current={[row, ...earlier].some((one) => pathname === sessionPath(one)) ? "page" : undefined}>
@@ -360,36 +418,7 @@ const SessionLink = memo(function SessionLink({ session, team, badge, pinned, la
         </span>
       )}
       {lastHuman === null || lastHuman === session.name ? null : <span className="nd-session-last">{lastHuman}</span>}
-      <span className="nd-session-meta">
-        {badge ? (
-          <span className="nd-steady" data-longest={STEADY_STATES.map((value) => t(STATE_BADGES[value].labelKey)).join("\n")}>
-            <StatusBadge {...STATE_BADGES[state]} />
-          </span>
-        ) : null}
-        {/* 短いセッション ID は文字だけを出し、名前の幅を削らない。コピーは行の「⋯」から */}
-        {shortId === null ? null : <span data-part="short-id">{shortSessionId(shortId)}</span>}
-        {pinned ? <span data-part="pinned">{t("local.list.pinned")}</span> : null}
-        <span>{place === null ? machine.name : `${machine.name} › ${place}`}</span>
-        {session.folder === null ? null : <span data-part="folder">{session.folder}</span>}
-        {session.branch === null ? null : <span data-part="branch">{session.branch}</span>}
-        {team === null ? null : <span data-part="team">{team}</span>}
-        {row.role === "conductor" ? <span>{t("local.session.roleConductor")}</span> : null}
-        {asOf === null ? null : (
-          <span data-part="state-as-of">
-            {t("local.session.stateAsOf")} <Ago iso={asOf} text={asOfAgo} />
-          </span>
-        )}
-        {note === undefined ? null : <span data-part="container-state">{t(note)}</span>}
-        {(container?.unsaved ?? null) === null ? null : <span data-part="unsaved">{t("local.control.state.unsaved")}</span>}
-        {state === "stopped" && note === undefined ? (
-          <span data-part="stopped-by">
-            {t(session.containerStopped ? "local.list.containerStopped" : "local.list.ended")}
-            {session.containerStopped && row.last_chunk_at !== null
-              ? ` ${t("local.list.readableUntil", { date: formatDate(new Date(Date.parse(row.last_chunk_at) + KEPT_MS).toISOString(), { locale, timeZone }) })}`
-              : null}
-          </span>
-        ) : null}
-      </span>
+      <SessionMeta session={session} team={team} badge={badge} pinned={pinned} asOfAgo={asOfAgo} />
     </Link>
   );
 }, (before, after) => drawnOf(before) === drawnOf(after));

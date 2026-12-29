@@ -563,6 +563,36 @@ describe("資料の本文", () => {
   });
 });
 
+describe("資料の本文の、文の節とコード", () => {
+  it("改行と打ち消し線を出し、コードのコピーのボタンは copyCode を渡したときだけ出す", () => {
+    const markdown = "一行目  \n二行目 ~~消した~~\n\n```ts\nconst a = 1;\n```\n";
+    const plain = render(<DocumentBody markdown={markdown} />).host;
+    expect(plain.querySelector("p br")).not.toBeNull();
+    expect(plain.querySelector("p")?.textContent).toContain("消した");
+    expect(plain.querySelector(".nd-code-head")).toBeNull();
+    const { host } = render(<DocumentBody markdown={markdown} copyCode />);
+    expect(host.querySelector(".nd-code-head span")?.textContent).toBe("ts");
+    expect(host.querySelector(".nd-code-head button")).not.toBeNull();
+    expect(host.querySelector("pre code")?.textContent).toBe("const a = 1;");
+  });
+
+  it("autolink は文の語だけをリンクにし、コードと、書いた人が付けたリンクの中の語は変えない", () => {
+    const autolink = (text: string) => text.split(/(#\d+)/).filter((part) => part !== "").map((part) => (part.startsWith("#") ? { text: part, url: `https://github.com/acme/web/issues/${part.slice(1)}` } : part));
+    const markdown = "**#1** と `#2` と [中の #3](https://github.com/acme/web) と [参照の #4][x]\n\n[x]: https://github.com/acme/web/pull/4\n";
+    const { host } = render(<DocumentBody markdown={markdown} autolink={autolink} />);
+    expect([...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["#1", "https://github.com/acme/web/issues/1"],
+      ["中の #3", "https://github.com/acme/web"],
+    ]);
+    expect(host.textContent).toContain("参照の #4");
+    expect(host.querySelector("strong a")).not.toBeNull();
+  });
+
+  it("代わりの文の無い画像は、何も出さない", () => {
+    expect(render(<DocumentBody markdown="前![](https://example.com/a.png)後" />).host.querySelector("p")?.textContent).toBe("前後");
+  });
+});
+
 const ORIGIN = "https://app.example.com";
 
 describe("resolveLink", () => {

@@ -44,6 +44,26 @@ describe("onboarding のコマンド", () => {
     expect(file.meta).toEqual({ scenario: "browser-game", version: 1, state: "asking", answers: {}, probes: [] });
   });
 
+  it.each([
+    [[]],
+    [["start"]],
+    [["start", "a"]],
+    [["start", "a", "browser-game", "b"]],
+    [["next", "a", "b"]],
+    [["answer", "a", "b"]],
+    [["finish", "a"]],
+    [["finish", "a", "limit", "b"]],
+    [["repository", "a", "later", "b"]],
+    [["draft", "a", "b"]],
+    [["issue", "a", "b"]],
+    [["session", "a", "b"]],
+    [["session", "a", "b", "c", "d"]],
+    [["unknown", "a"]],
+    [["toString", "a"]],
+  ])("形の違う呼び方 %j は、使い方を出して 2 で終わる", async (args) => {
+    expect(await cmd(args)).toMatchObject({ code: 2, out: [], err: [expect.stringMatching(/^onboarding start /)] });
+  });
+
   it("ある requirements.md を start で作り直さない", async () => {
     await cmd(["start", root, "browser-game"]);
     expect((await cmd(["start", root, "browser-game"])).code).toBe(1);

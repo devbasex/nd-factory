@@ -379,3 +379,114 @@ describe("文字の欄", () => {
     expect(page.area()).toBeNull();
   });
 });
+
+// ページの部品を通さずに押す変更。call だけを差し替える
+const changeOf = (over: Partial<Change<Row>> = {}): Change<Row> => ({
+  target: SECRET,
+  part: "always",
+  next: (now) => ({ ...now, always: false }),
+  call: (after, base) => ({ op: "secrets.update", values: { delivery: after.always ? "always" : "ask" }, ids: { holder: "user", secret_id: SECRET }, check: { version: base.version } }),
+  landed: (now, after) => now.always === after.always,
+  done: "screens.secrets.detail.offAlways",
+  ...over,
+});
+const settledNote = async (page: Awaited<ReturnType<typeof open>>) => {
+  await until(() => expect(page.save().saving(SECRET, "always")).toBe(false));
+  return page.save().note;
+};
+
+describe("確定しない結果の出し分け", () => {
+  it("つながらなければ、つながってからと出して前の状態に戻す", async () => {
+    const world = server();
+    const page = await open(world);
+    world.state.online = false;
+    act(() => page.save().press(changeOf()));
+    expect(await settledNote(page)).toMatchObject({ alert: true, text: { key: "instantSave.failed" }, reason: "common.needsConnection", code: null });
+    expect(page.box().checked).toBe(true);
+    expect(world.sent).toEqual([]);
+  });
+
+  it("別のタブが確かめていれば、そう出す", async () => {
+    const world = server();
+    const locks = { request: async (_name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn(null) };
+    Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
+    const page = await open(world);
+    act(() => page.save().press(changeOf()));
+    expect(await settledNote(page)).toMatchObject({ text: { key: "instantSave.failed" }, reason: "write.busy" });
+  });
+
+  it.each([
+    ["組めない操作", { call: () => ({ op: "nothing.update", values: {}, ids: {} }) }],
+    ["途中で投げた変更", { call: () => { throw new Error("組めない"); } }],
+  ])("%sは、理由を添えずに失敗を出す", async (_label, over) => {
+    const world = server();
+    const page = await open(world);
+    act(() => page.save().press(changeOf(over)));
+    expect(await settledNote(page)).toMatchObject({ text: { key: "instantSave.failed" }, reason: null, code: null, retry: expect.any(Function) });
+    expect(world.sent).toEqual([]);
+  });
+
+  it("ページを離れて送るのをやめた変更は、結果を出さずに捨てる", async () => {
+    const world = server();
+    const { call } = world.client;
+    world.client.call = (async (name: string, items: never) => (name === "secrets.list" ? call(name as never, items) : { kind: "aborted" })) as never;
+    const page = await open(world);
+    act(() => page.save().press(changeOf()));
+    expect(await settledNote(page)).toBeNull();
+    expect(page.box().checked).toBe(true);
+  });
+});
+
+describe("読み直しと、結果に添えるもの", () => {
+  it("版を持たないものは、戻す前に読み直せなければ、戻さずに失敗を出す", async () => {
+    const world = server(false);
+    const page = await open(world);
+    const call = () => ({ op: "repositories.update", values: { doc_branch: "main", doc_paths: ["docs"] }, ids: { project_id: PROJECT, repo_id: REPO } });
+    act(() => page.save().press(changeOf({ call, next: (now) => ({ ...now, text: "main" }), undo: { done: "screens.secrets.detail.undone" } })));
+    await until(() => expect(page.button("元に戻す")).toBeDefined());
+    world.state.readable = false;
+    click(page.button("元に戻す"));
+    await until(() => expect(page.alert()).toContain("保存できませんでした"));
+    expect(world.sent).toHaveLength(1);
+    expect(page.button("もう一度")).toBeDefined();
+  });
+
+  it("結果が分からず、読み直すとほかで変わっていれば、重なりと同じに扱う。文言は変更ごとに替えられる", async () => {
+    const world = server();
+    const page = await open(world);
+    world.answers.push("network");
+    world.other({ text: "ほかの人の用途" });
+    act(() => page.save().press(changeOf({ conflict: "common.needsConnection" })));
+    expect(await settledNote(page)).toMatchObject({ alert: true, text: { key: "common.needsConnection" }, retry: null, undo: null });
+  });
+
+  it("「元に戻す」を持たない変更は出さず、保存できたことを 1 回知らせる", async () => {
+    const world = server();
+    const page = await open(world);
+    let saved = 0;
+    act(() => page.save().press(changeOf({ onSaved: () => void (saved += 1), done: { key: "screens.secrets.detail.offAlways", params: { n: 1 } } })));
+    expect(await settledNote(page)).toMatchObject({ alert: false, text: { params: { n: 1 } }, undo: null, retry: null });
+    expect(saved).toBe(1);
+  });
+
+  it("結果の分からない件が残っていても、次に押した変更は続けて送る", async () => {
+    const world = server();
+    const page = await open(world);
+    world.answers.push("network");
+    act(() => page.save().press(changeOf()));
+    expect(await settledNote(page)).toMatchObject({ text: { key: "instantSave.failed" }, reason: null });
+    act(() => page.save().press(changeOf()));
+    expect(await settledNote(page)).toMatchObject({ alert: false, text: { key: "screens.secrets.detail.offAlways" } });
+    expect(world.sent).toHaveLength(2);
+  });
+
+  it("今の状態を読めていないものへの変更は、送らず結果も出さない", async () => {
+    const world = server();
+    world.state.readable = false;
+    let save!: InstantSave<Row>;
+    render(<Page world={world} expose={(now) => (save = now)} />);
+    act(() => save.press(changeOf()));
+    await until(() => expect(save.saving(SECRET, "always")).toBe(false));
+    expect([save.note, save.shown(SECRET), world.sent]).toEqual([null, undefined, []]);
+  });
+});
