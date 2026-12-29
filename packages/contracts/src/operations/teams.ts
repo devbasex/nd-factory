@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
+import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { invitedEmail as email, seatRole } from "../rows/teams.ts";
+import { GUARDIAN_PROMISE_VERSION } from "../values.ts";
 import { at, REASON_FIELDS, TEAM_SOLO, version } from "./fields.ts";
 import { IDEMPOTENT, missionClosed, ownedBy, OWNER_ONLY, OWNER_ONLY_IDEMPOTENT } from "./marks.ts";
 import { pageItem } from "./paging.ts";
@@ -34,6 +36,8 @@ const teamDetail = z.strictObject({
   version,
   created_at: at,
   solo,
+  // チャイルドモードを許すチームの印（docs/nd-factory/kids-mode.md）。許していなければ項目が無い
+  child_mode: z.literal(true).optional(),
 });
 type TeamDetail = z.infer<typeof teamDetail>;
 
@@ -186,6 +190,7 @@ export const TEAM_OPERATIONS = [
       after: {
         "teams.create": CREATED_TEAMS.map(one),
         "teams.update": [one({ ...TEAM, name: "acme-renamed", version: 2 }), one({ ...TEAM_OTHER, name: "acme-lab-renamed", version: 2 })],
+        "team_child_modes.update": [one({ ...TEAM, version: 2, child_mode: true })],
         "invitations.accept": INVITED_TEAMS.map(one),
       },
     },
@@ -208,6 +213,19 @@ export const TEAM_OPERATIONS = [
     result: okItem(z.strictObject({ team_id: idOf("team"), version })),
     after: [{ read: "teams.get", target: "item.team_id" }],
     examples: { normal: [one({ team_id: TEAM_A, version: 2 })], edge: [] },
+  }),
+  // チャイルドモードを許す・許すのをやめる（docs/nd-factory/kids-mode.md の「チャイルドモードを許すチーム」）。
+  // 許すときは、今の版の約束への同意を要る。前の版の文に同意した要求は、形の誤り（item_invalid）として断る
+  ownedBy("#3241").human("team_child_modes.update", ["F3"], "teams.get", { ...OWNER_ONLY, ...missionClosed("/t/{team_id}") }, {
+    item: z.discriminatedUnion("child_mode", [
+      z.strictObject({ team_id: idOf("team"), version, child_mode: z.literal(true), promise_version: z.literal(GUARDIAN_PROMISE_VERSION) }),
+      z.strictObject({ team_id: idOf("team"), version, child_mode: z.literal(false) }),
+    ]),
+    sameTarget: ["team_id"],
+    reasons: [FEATURE_DISABLED],
+    result: okItem(z.strictObject({ team_id: idOf("team"), version, child_mode: z.boolean() })),
+    after: [{ read: "teams.get", target: "item.team_id" }],
+    examples: { normal: [one({ team_id: TEAM_A, version: 2, child_mode: true })], edge: [one({ team_id: TEAM_A, version: 3, child_mode: false })] },
   }),
   read("seats.list", ["F3"], {
     item: z.strictObject({ team_id: idOf("team"), ...pageItem }),

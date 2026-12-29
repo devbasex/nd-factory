@@ -750,6 +750,17 @@
       ]
     },
     {
+      "title": "「フィーチャートグル」で機能を On・Off するマニュアル",
+      "summary": "機能を全員に対して On・Off し、先に On にする機能の順番を確かめる",
+      "section": "設置と運用",
+      "path": "docs/nd-factory/manual/feature-toggles.md",
+      "covers": [
+        "apps/web/src/screens/admin/admin.tsx",
+        "apps/api/src/modules/saas/flag-values.ts",
+        "packages/contracts/src/feature-flags.ts"
+      ]
+    },
+    {
       "title": "「機能の使われ方」のマニュアル",
       "summary": "あまり使われていない機能を見つけ、直すか消すかを決める",
       "section": "設置と運用",

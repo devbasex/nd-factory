@@ -204,6 +204,13 @@
 
 {
 "method": "POST",
+"path": "/v1/team_child_modes/update",
+"operation": "team_child_modes.update",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/seats/list",
 "operation": "seats.list",
 "endpoint": "user"
