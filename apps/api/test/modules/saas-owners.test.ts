@@ -1,6 +1,6 @@
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { readRow, writeRow } from "@nd-factory/contracts/row-codec";
-import { auditCodec, SAAS_AUDIT_PK } from "@nd-factory/contracts/rows/audit";
+import { type AuditRow, auditCodec, SAAS_AUDIT_PK } from "@nd-factory/contracts/rows/audit";
 import { machineCodec, type MachineRow, sessionContainerCodec } from "@nd-factory/contracts/rows/local";
 import { OWNERS_PK, saasOwnerCodec, saasOwnerMarkCodec } from "@nd-factory/contracts/rows/saas";
 import { TABLES } from "@nd-factory/contracts/tables";
@@ -274,6 +274,17 @@ describe("SaaS オーナーを足す・外す", () => {
     const { items } = await w.call(human(A), "saas_audit_records.list");
     const actor = { kind: "mission", user_id: A, display_name: "name-1" };
     expect(items?.map((r) => r["actor"])).toEqual([{ ...actor, session_short_id: null }, { ...actor, session_short_id: 12 }]);
+  });
+
+  it("件数にまとめた行は件数を返し、件数の無い行は件数の項目を持たない（#3342）", async () => {
+    const w = world();
+    w.user(A);
+    w.owners(A);
+    const row = { schema_version: 1, request_id: "req-0", at: AT, actor: { kind: "human", user_id: A }, channel: "screen", operation: "saas_owners.add", target_ids: [], saas: [{ kind: "owner", user_id: A, action: "add" }], result: { outcome: "ok", status: 200, reasons: [] }, expire_at: 1_900_000_000 };
+    for (const [n, more] of [[1, {}], [2, { count: 60 }]] as const) w.table.seed("audit", writeRow(auditCodec, { ...row, audit_id: `aud_${key(n)}`, ...more } as AuditRow));
+    const { items } = await w.call(human(A), "saas_audit_records.list");
+    expect(items?.map((r) => r["count"])).toEqual([60, undefined]);
+    expect(items?.[1]).not.toHaveProperty("count");
   });
 
   it("居ない利用者は足せない（404）", async () => {

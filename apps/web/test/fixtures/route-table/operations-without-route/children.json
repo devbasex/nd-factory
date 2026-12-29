@@ -1,4 +1,0 @@
-{
-  "reason": "チームの設定の「子ども」は、#3303 が作る",
-  "operations": ["children.list", "children.create", "children.update", "children.delete", "children.restore"]
-}

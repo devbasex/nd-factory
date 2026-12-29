@@ -14,6 +14,7 @@ import { Loading } from "../../ui/loading.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
+import { projectPlace, useGroupChoice } from "../local/group-choice.tsx";
 import { machineChoices } from "../local/new-session.ts";
 import { NewSessionDialog, preparingPath } from "../local/new-session-dialog.tsx";
 import { type SessionFeed, SessionFeedContext } from "../local/session-feed.ts";
@@ -301,15 +302,17 @@ function FirstSessionBody({ setup, feed, owned, clients, io, online }: FirstSess
   const teamId = plan.kind === "create" ? plan.teamId : plan.kind === "start" ? (feed.projects.find((p) => p.project_id === plan.projectId)?.team_id ?? created?.teamId ?? null) : null;
   const authOf = (machineId: string) => (authsReady(setup.auths.get(machineId)) ? "ready" : setup.auths.has(machineId) ? "missing" : "reading");
   const machine = machineChoices(feed.machines, teamId, authOf).find((choice) => choice.block === null)?.machine;
+  // プロジェクトを作った後に開始が失敗しても選び直させないよう、始める所を 1 つに数える
+  const group = useGroupChoice(feed, { ...projectPlace(feed.containers, plan.kind === "start" ? { project_id: plan.projectId, name: plan.projectName } : undefined), key: "first-session" });
   const busy = projectAction.busy || sessionAction.busy;
 
   const startIn = (projectId: string, repository: string, machineId: string) =>
-    sessionAction.run("session_containers.create", { machine_id: machineId, repository }, { ids: { project_id: projectId } }, "local.start.started", (item) => {
+    sessionAction.run("session_containers.create", { machine_id: machineId, repository, ...group.values }, { ids: { project_id: projectId } }, "local.start.started", (item) => {
       const sessionId = item["session_id"];
       if (typeof sessionId === "string") void navigate(preparingPath(machineId, sessionId));
     });
   const press = () => {
-    if (machine === undefined || busy || !online) return;
+    if (machine === undefined || busy || !online || !group.ready) return;
     const machineId = machine.machine_id;
     if (plan.kind === "start") startIn(plan.projectId, plan.repository, machineId);
     else if (plan.kind === "create") {
@@ -337,6 +340,7 @@ function FirstSessionBody({ setup, feed, owned, clients, io, online }: FirstSess
           {plan.kind === "create" && plan.candidates.length > 1 ? (
             <SelectField label={t("screens.setup.steps.session.repository")} value={plan.repository} options={plan.candidates.map((repo) => ({ value: repo, label: repo }))} onChange={setChosen} />
           ) : null}
+          {group.part}
           <p data-part="first-session-plan">
             {t(plan.kind === "create" ? "screens.setup.steps.session.createPlan" : "screens.setup.steps.session.startPlan", {
               project: plan.projectName,
@@ -345,7 +349,7 @@ function FirstSessionBody({ setup, feed, owned, clients, io, online }: FirstSess
             })}
           </p>
           <p>
-            <Button variant="primary" needsConnection={!online} disabled={busy || machine === undefined} onClick={press}>
+            <Button variant="primary" needsConnection={!online} disabled={busy || machine === undefined || !group.ready} onClick={press}>
               {t(plan.kind === "create" ? "screens.setup.steps.session.createAction" : "screens.setup.steps.session.action")}
             </Button>
             {plan.kind === "start" ? <Button onClick={() => setChanging(true)}>{t("screens.setup.steps.session.change")}</Button> : null}

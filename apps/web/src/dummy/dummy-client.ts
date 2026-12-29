@@ -198,6 +198,12 @@ import teamsCreate from "@nd-factory/contracts/generated/dummy/teams.create.json
 import teamsGet from "@nd-factory/contracts/generated/dummy/teams.get.json";
 import teamsList from "@nd-factory/contracts/generated/dummy/teams.list.json";
 import teamsUpdate from "@nd-factory/contracts/generated/dummy/teams.update.json";
+import teamChildModesUpdate from "@nd-factory/contracts/generated/dummy/team_child_modes.update.json";
+import childrenList from "@nd-factory/contracts/generated/dummy/children.list.json";
+import childrenCreate from "@nd-factory/contracts/generated/dummy/children.create.json";
+import childrenUpdate from "@nd-factory/contracts/generated/dummy/children.update.json";
+import childrenDelete from "@nd-factory/contracts/generated/dummy/children.delete.json";
+import childrenRestore from "@nd-factory/contracts/generated/dummy/children.restore.json";
 import usageGet from "@nd-factory/contracts/generated/dummy/usage.get.json";
 import usageRecordsList from "@nd-factory/contracts/generated/dummy/usage_records.list.json";
 import usersGet from "@nd-factory/contracts/generated/dummy/users.get.json";
@@ -261,6 +267,12 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "seats.delete": seatsDelete as DummyDoc,
   "seats.leave": seatsLeave as DummyDoc,
   "teams.delete": teamsDelete as DummyDoc,
+  "team_child_modes.update": teamChildModesUpdate as DummyDoc,
+  "children.list": childrenList as DummyDoc,
+  "children.create": childrenCreate as DummyDoc,
+  "children.update": childrenUpdate as DummyDoc,
+  "children.delete": childrenDelete as DummyDoc,
+  "children.restore": childrenRestore as DummyDoc,
   "users.delete": usersDelete as DummyDoc,
   "invitations.list": invitationsList as DummyDoc,
   "invitations.create": invitationsCreate as DummyDoc,

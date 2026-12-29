@@ -1,6 +1,6 @@
 import { Writable } from "node:stream";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { connectorAppCodec, connectorConnectionCodec, type ConnectorConnectionRow, connectorContextOf, connectorLimitCodec, connectorValueCodec } from "@nd-factory/contracts/rows/connectors";
+import { connectorConnectionCodec, type ConnectorConnectionRow, connectorLimitCodec, connectorValueCodec } from "@nd-factory/contracts/rows/connectors";
 import { seatCodec } from "@nd-factory/contracts/rows/teams";
 import type { Db } from "@nd-factory/core/db";
 import { createLogger } from "@nd-factory/core/log";
@@ -9,8 +9,7 @@ import { CONNECTOR_FN_GRANTS } from "../../../packages/contracts/test/fixtures/m
 import { grantedDb } from "../../../packages/core/test/fakes/granted-db.ts";
 import { createConnectorCipher } from "../src/modules/connectors/cipher.ts";
 import { featureFlagsOf } from "../src/modules/saas/flags.ts";
-import { sealEnvelope } from "../src/modules/secrets/envelope.ts";
-import { AT, base, CAP, fakeKms } from "./modules/connector-harness.ts";
+import { AT, base, CAP, fakeKms, seedTeamApp, TEAM_APP } from "./modules/connector-harness.ts";
 import { MEMBER, OTHER_TEAM, OWNER, TEAM, uuid, world } from "./modules/world.ts";
 
 // 退会・席を外れたとき・チームの削除の後の、取り消しと削除（docs/nd-factory/connectors.md の「消し方」）。スケジュールの入力で起点を呼び、
@@ -23,7 +22,6 @@ const { createConnectorHandler } = await import("../src/entries/connector-fn.ts"
 
 const REVOKE_URL = "https://mcp.notion.com/token";
 const [AUTO, BY_TEAM] = [`cnn_${uuid(0x71)}`, `cnn_${uuid(0x72)}`] as const;
-const TEAM_APP = { kind: "team", team_id: TEAM, app_id: CAP } as const;
 
 async function setup(answer: () => Response | Promise<Response> = () => new Response(null, { status: 200 })) {
   const { table, clock } = world();
@@ -41,9 +39,7 @@ async function setup(answer: () => Response | Promise<Response> = () => new Resp
   }
   await connect(AUTO);
   await connect(BY_TEAM, { app: TEAM_APP });
-  const app = { holder_id: TEAM, target_id: CAP } as const;
-  table.seed("connectors", writeRow(connectorAppCodec, { ...base, app_id: CAP, holder_id: TEAM, connector: "notion", client_id: "team-client", updated_by: OWNER, updated_at: AT }));
-  table.seed("connectors", writeRow(connectorValueCodec, { ...base, ...app, ciphertext: await sealEnvelope("acme-key", kms, Buffer.from("team-secret"), connectorContextOf({ ...app, connector: "notion" })), updated_at: AT }));
+  await seedTeamApp(table, kms);
   for (const holder_id of [TEAM, OTHER_TEAM]) table.seed("connectors", writeRow(connectorLimitCodec, { ...base, holder_id, connector: "notion", limit: "read_only", updated_by: OWNER, updated_at: AT }));
 
   const keys = () => table.rows("connectors").map((row) => `${String(row["pk"])} ${String(row["sk"])}`).sort();

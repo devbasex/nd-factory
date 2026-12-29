@@ -102,6 +102,7 @@ function viewOf(rows: readonly AuditRow[], facts: ActorFacts, reader: Id<"usr">)
     target: row.target_ids[0] ?? (projects.length === 1 ? projects[0] : null) ?? null,
     // 開発者モードがあることを、ほかの人の読む記録から伝えない
     developer_mode: userOf(row) === reader ? (row.developer_mode?.kind ?? null) : null,
+    ...(row.count === undefined ? {} : { count: row.count }),
     result: summary?.result ?? { outcome: rows.every((r) => r.result.outcome === "ok") ? "ok" : "partial", status: 200, reasons: [...new Set(rows.flatMap((r) => r.result.reasons))] },
   };
 }

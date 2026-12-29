@@ -34,7 +34,7 @@ import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { createAccountGroupHandlers } from "./account-group-handlers.ts";
 import { groupOfCaller, groupToEnter, groupToList, groupToStart, refOf, visibleToCaller, whenGroupsOn } from "./account-group-choices.ts";
-import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, winningSecrets } from "./delivery.ts";
+import { accountSecretRows, deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, type SessionSecret, winningSecrets } from "./delivery.ts";
 import type { SealedSecret, SecretEncryptor } from "./encrypt.ts";
 import { descriptionRefusal, nameRefusal, valueRefusal } from "@nd-factory/contracts/secret-rules";
 import { registeredToolId, toolIdOf, toolOfName } from "@nd-factory/contracts/secret-tools";
@@ -366,9 +366,13 @@ const sessionSecretsHandler =
     const start = isSelf(ctx.principal) ? await groupToStart(ctx, item.account_group) : item.account_group === undefined ? { group: undefined } : null;
     if (start === null) return NOT_FOUND;
     const owner = { userId: isSelf(ctx.principal) ? ctx.principal.userId : null, projectId: item.project_id, teamId: place.teamId, accountGroup: start.group };
-    const secrets = winningSecrets(await readSessionSecrets(ctx.db, owner));
-    const delivery = await deliveryOf(secrets, () => deps.isPrivateRepository(repository.row));
-    const items = secrets.map((secret) => ({ secret_id: secret.row.secret_id, holder: secret.holder, name: secret.row.name, kind: secret.row.kind, delivery: delivery(secret), has_value: secret.row.has_value }));
+    // ミッションのセッションには、渡し方も渡すプロジェクトも見ずに、本人のものがすべて渡る
+    const secrets: SessionSecret[] =
+      item.mission === true
+        ? owner.userId === null ? [] : (await accountSecretRows(ctx.db, owner.userId, owner.accountGroup)).map((row) => ({ holder: "user", row }))
+        : winningSecrets(await readSessionSecrets(ctx.db, owner));
+    const delivery = item.mission === true ? () => "always" as const : await deliveryOf(secrets, () => deps.isPrivateRepository(repository.row));
+    const items = secrets.map((secret) => ({ secret_id: secret.row.secret_id, holder: secret.holder, name: secret.row.name, kind: secret.row.kind, delivery: delivery(secret), has_value: secret.row.has_value, ...(ctx.principal.kind === "human" && secret.holder === "user" && secret.row.account_group === "any" ? { any_group: true } : {}) }));
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };
 

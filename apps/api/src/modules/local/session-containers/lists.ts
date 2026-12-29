@@ -1,3 +1,4 @@
+import { FIRST_ACCOUNT_GROUP } from "@nd-factory/contracts/rows/account-groups";
 import { isPausedContainer, type MachineRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { isSelf } from "@nd-factory/core/auth";
 import type { Db } from "@nd-factory/core/db";
@@ -65,6 +66,9 @@ const givenFields = ({ secret_ids, clouds, live_secrets }: SessionContainerRow) 
   ...(live_secrets === true ? { live_secrets } : {}),
 });
 
+// 使っているアカウントグループと、AI が引き継いだ印。列の無い行は、初めのもの
+const groupFields = ({ account_group = FIRST_ACCOUNT_GROUP, account_group_inherited }: SessionContainerRow) => ({ account_group, ...definedOf({ account_group_inherited }) });
+
 // セッションの ID で引く表の値の型
 type ValueOf<F extends (...args: never[]) => Promise<ReadonlyMap<string, unknown>>> = Awaited<ReturnType<F>> extends ReadonlyMap<string, infer V> ? V : never;
 
@@ -72,6 +76,7 @@ type ValueOf<F extends (...args: never[]) => Promise<ReadonlyMap<string, unknown
 type Looked = {
   readonly isPausable: boolean;
   readonly isLocalEnvOn: boolean;
+  readonly isOwnerLogin: boolean;
   readonly approvals_mark: string | undefined;
   readonly context_extension: ReturnType<typeof shownExtension>;
   readonly carry: ValueOf<typeof usableCarries> | undefined;
@@ -80,7 +85,7 @@ type Looked = {
 };
 
 // 一覧に出す 1 行
-function listedRow(row: SessionContainerRow, { isPausable, isLocalEnvOn, ...looked }: Looked) {
+function listedRow(row: SessionContainerRow, { isPausable, isLocalEnvOn, isOwnerLogin, ...looked }: Looked) {
   const { machine_id, session_id, project_id, repository, branch, state, step, problem, unsaved, created_at, updated_at } = row;
   return {
     machine_id,
@@ -100,6 +105,7 @@ function listedRow(row: SessionContainerRow, { isPausable, isLocalEnvOn, ...look
     ...stateFields(row),
     ...(isPausable ? { pausable: true as const } : {}),
     ...givenFields(row),
+    ...(isOwnerLogin ? groupFields(row) : {}),
     state,
     step,
     problem,
@@ -144,6 +150,8 @@ function listHandler(deps: LocalDeps): Handler {
         listedRow(row, {
           isPausable: isPauseOn && pausers.has(row.machine_id) && canPause(row),
           isLocalEnvOn,
+          // ミッションのセッションの AI には、グループを分けていることも見せない
+          isOwnerLogin: principal.kind === "human",
           approvals_mark: marks.get(row.machine_id)?.(row.session_id),
           context_extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined,
           carry: carries[index]?.get(row.session_id),

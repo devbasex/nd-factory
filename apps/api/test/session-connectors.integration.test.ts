@@ -85,7 +85,7 @@ describe("会話に登録したコネクタの中継", () => {
         refused.push(proof);
         return null;
       },
-      store: { connection: unused, value: unused, replaceConnection: unused, replaceValue: unused },
+      store: { connection: unused, value: unused, app: unused, appSecret: unused, replaceConnection: unused, replaceValue: unused },
       cipher: { seal: unused, open: unused, openAppSecret: unused },
       record: async () => undefined,
       settingsUrl,

@@ -245,6 +245,14 @@ describe("監査ログ（R9）", () => {
     expect(shown).toEqual(on ? ["開発者モードの AI の操作", "開発者モードの接続中", null] : [null, null, null]);
   });
 
+  it("件数にまとめた記録には桁を区切った件数を出し、件数の無い記録には出さない（#3342）", async () => {
+    const { count: _count, ...base } = roleRecords("owner")[0]!;
+    const records = [{ ...base, count: 1234 }, { ...base, record_id: `${String(base["record_id"]).slice(0, -1)}f` }];
+    const { host } = screen(AuditScreen as Screen, handlerOf({ "audit_records.list": () => list(records) }));
+    await ready(host);
+    expect([...host.querySelectorAll("[data-record]")].map((row) => row.querySelector('[data-part="record-count"]')?.textContent ?? null)).toEqual(["同じ操作 1,234 件", null]);
+  });
+
   it("行の形が持つ項目だけを描き、形の外の値（秘密や個人情報）を出さない", async () => {
     const leaked = { ...roleRecords("owner")[0]!, email: "ops@example.com", secret: SECRET };
     const { host } = screen(AuditScreen as Screen, handlerOf({ "audit_records.list": () => list([leaked]) }));

@@ -4,6 +4,7 @@ import type { ConnectorConnectionRow, ConnectorValueRow } from "@nd-factory/cont
 import type { Clock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import type { ConnectorTokens } from "./cipher.ts";
+import { clientOf, type PeerClient } from "./clients.ts";
 import { endpointOf, postForm } from "./endpoints.ts";
 import type { ConnectorRelayDeps } from "./ports.ts";
 
@@ -41,9 +42,9 @@ type RefreshOutcome =
   // 相手が token を使ったか分からない
   | { readonly kind: "uncertain" };
 
-async function requestRefresh(deps: TokenDeps, connector: Connector, clientId: string, refreshToken: string): Promise<RefreshOutcome> {
+async function requestRefresh(deps: TokenDeps, connector: Connector, client: PeerClient, refreshToken: string): Promise<RefreshOutcome> {
   // 使い終えた更新用の token を送り直すと、相手が接続ごと取り消しうるので、冪等でない要求として送る
-  const { status, body } = await postForm(deps, endpointOf(connector, "token"), { grant_type: "refresh_token", refresh_token: refreshToken, client_id: clientId }, false);
+  const { status, body } = await postForm(deps, endpointOf(connector, "token"), { grant_type: "refresh_token", refresh_token: refreshToken, ...client }, false);
   if (status === 429) return { kind: "untouched" };
   if (status === 400 || status === 401 || status === 403) return { kind: "rejected" };
   const response = tokenResponse.safeParse(body);
@@ -68,11 +69,16 @@ export function createTokenSource(deps: TokenDeps): ConnectorTokenSource {
     return new ReauthRequiredError("つなぎ直しが要る");
   }
 
+  // 更新に添えるアプリの ID と秘密。チームのアプリの登録か秘密が無ければ、相手へ送らずに「再認証が要る」にする
+  async function refreshClient(connection: ConnectorConnectionRow): Promise<PeerClient> {
+    const client = await clientOf(deps, connection);
+    if (client === null || (connection.app.kind === "team" && client.client_secret === undefined)) throw await requireReauth(connection);
+    return client;
+  }
+
   // 「更新中」の印を書けた後の更新。保存した token を返す。ほかの書き手が行を替えていれば null
-  async function refresh(connector: Connector, connection: ConnectorConnectionRow, before: ConnectorValueRow, claimed: ConnectorValueRow, old: ConnectorTokens & { refresh_token: string }): Promise<ConnectorTokens | null> {
-    // チームが登録したアプリの秘密を添える更新は、チームの登録を作るとき（設計書の順 5）に足す
-    if (connection.app.kind !== "auto") throw new Error("チームのアプリで結んだ接続の更新は、まだ作っていない");
-    const outcome = await requestRefresh(deps, connector, connection.app.client_id, old.refresh_token);
+  async function refresh(connector: Connector, connection: ConnectorConnectionRow, client: PeerClient, before: ConnectorValueRow, claimed: ConnectorValueRow, old: ConnectorTokens & { refresh_token: string }): Promise<ConnectorTokens | null> {
+    const outcome = await requestRefresh(deps, connector, client, old.refresh_token);
     if (outcome.kind === "rejected" || (outcome.kind === "uncertain" && claimed.refresh_retried)) throw await requireReauth(connection);
     if (outcome.kind === "untouched") await store.replaceValue(claimed, before);
     // uncertain は印を残す。落ちたときと同じく、印が古くなった後の呼び出しが 1 回だけ試し直す
@@ -110,8 +116,10 @@ export function createTokenSource(deps: TokenDeps): ConnectorTokenSource {
         continue;
       }
       if (startedAt !== undefined && value.refresh_retried) throw await requireReauth(latest);
+      // 印を書く前に読む。読めずに落ちても、相手へ送っていない更新の印を残さない
+      const client = await refreshClient(latest);
       const claimed = await store.replaceValue(value, { ...value, refresh_started_at: clock.iso(), ...(startedAt === undefined ? {} : { refresh_retried: true }) });
-      const refreshed = claimed === null ? null : await refresh(connector, latest, value, claimed, { ...tokens, refresh_token });
+      const refreshed = claimed === null ? null : await refresh(connector, latest, client, value, claimed, { ...tokens, refresh_token });
       if (refreshed === null) continue;
       seen.push(refreshed);
       return refreshed;
