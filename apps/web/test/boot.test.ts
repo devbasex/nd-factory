@@ -334,6 +334,31 @@ describe("GitHub App を結ぶ戻り（#259）", () => {
   });
 });
 
+describe("コネクタの相手の許可のページからの戻り（#3320）", () => {
+  const CONNECTOR_RETURN = "https://app.example.com/connectors/return?code=a&state=b";
+  const FLOW = JSON.stringify({ connector: "notion", state: "b" });
+
+  it("認可コードを保存してから、「プラグイン」のページへ履歴を置き換え、サインインの戻りとして扱わない", async () => {
+    await cachedSignin();
+    const s = setup({ href: CONNECTOR_RETURN });
+    s.session.set("nd.connector", FLOW);
+    let saved: unknown = null;
+    vi.mocked(s.deps.history.replaceState).mockImplementation(() => void (saved = JSON.parse(s.session.get("nd.connector")!)));
+    as(await boot(s.deps), "ready");
+    expect(s.deps.history.replaceState).toHaveBeenCalledWith(null, "", "/me?item=plugins");
+    expect(saved).toMatchObject({ returned: { state: "b", code: "a" } });
+    expect(s.auth.signinRedirectCallback).not.toHaveBeenCalled();
+  });
+
+  it("token を取り直せない間は、読み直して続けられるように URL を保つ", async () => {
+    await cachedSignin();
+    const s = setup({ href: CONNECTOR_RETURN, refresh: "network" });
+    s.session.set("nd.connector", FLOW);
+    as(await boot(s.deps), "restore_unavailable");
+    expect(s.deps.history.replaceState).not.toHaveBeenCalled();
+  });
+});
+
 describe("別のウィンドウで開いた GitHub の戻り（#2568）", () => {
   it.each([
     ["始めた元のタブへ認可コードを渡して閉じる", "b", 1],

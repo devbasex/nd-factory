@@ -27,7 +27,7 @@ afterEach(unmountAll);
 
 /** 答えを決めた作り物の API につないで描く。requestReason は、要求の全体を断る理由 */
 function open({ locale = "ja", catalog = { ok: true, item: CATALOG }, official = EMPTY, create, requestReason }: { locale?: Locale; catalog?: Answer; official?: ListAnswer; create?: Answer; requestReason?: string }) {
-  const answers: Record<string, (item: Record<string, unknown>) => unknown> = { "plugin_catalog.get": () => catalog, "plugin_catalog.list": ({ source }) => (source === "official" ? official : EMPTY), "plugins.create": () => create };
+  const answers: Record<string, (item: Record<string, unknown>) => unknown> = { "plugin_catalog.get": () => catalog, "plugin_catalog.list": () => official, "plugins.create": () => create };
   const sent: { name: string; item: Record<string, unknown> }[] = [];
   const client = {
     call: async (name: string, items: readonly Record<string, unknown>[]) => {
@@ -43,7 +43,7 @@ function open({ locale = "ja", catalog = { ok: true, item: CATALOG }, official =
     auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
     clock: { epochMs: () => NOW },
   } as unknown as ScreenIo;
-  const { host } = render(<PluginAdd client={client} io={io} plugins={[]} />, createI18n(locale, "UTC", () => NOW));
+  const { host } = render(<PluginAdd client={client} io={io} plugins={[]} connectors={null} />, createI18n(locale, "UTC", () => NOW));
   const read = (repository: string, folder = "") => {
     click(host.querySelector(".nd-menu-button"));
     click(host.querySelector("[data-menu-item]"));

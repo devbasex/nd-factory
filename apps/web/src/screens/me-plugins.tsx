@@ -1,28 +1,33 @@
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { connectorsOn } from "@nd-factory/contracts/connectors";
+import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
+import { ConnectorItem, ConnectorNotes, type Connectors, ConnectorsUnread, useConnectors } from "./me-connectors.tsx";
 import { PLUGIN_ADD_PATH, PluginAdd } from "./me-plugin-add.tsx";
 import { isSkillOnly, PluginContents } from "./me-plugin-offer.tsx";
 import { KindSwitch, type PluginKind } from "./me-plugin-search.tsx";
 import { type Notice, usePluginRemoval } from "./plugin-removal.ts";
 import { type ItemView, useOpenItem } from "./settings/settings-frame.tsx";
+import type { GroupScope } from "./shared/account-groups.ts";
 import { type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
+import { AskDialog } from "./shared/settings-parts.tsx";
 
-// R14 の「プラグイン」（docs/nd-factory/plugins.md の「「プラグイン」のページ」）。アカウントに入れたプラグインと Skill の一覧・有効と無効・削除。?add=1 の間は、追加するページを代わりに出す。
+// R14 の「プラグイン」（docs/nd-factory/plugins.md の「「プラグイン」のページ」）。アカウントに入れたプラグインと Skill・つないだコネクタの一覧・有効と無効・削除。?add=1 の間は、追加するページを代わりに出す。
 // フィーチャートグル plugins が Off の間は、me.tsx がこの一覧を描かず、項目は「シークレット」のままにする
 
-export type Plugin = ListRow<"plugins.list">;
+type Plugin = ListRow<"plugins.list">;
 export type PluginCounts = { all: number; enabled: number };
 
-// onCount は、読めた数を設定の項目の行へ返す。読めていなければ null。isGrouped は、アカウントグループを 2 つ以上持つか
-type Props = { client: RouteClient<"R14">; io: ScreenIo; isGrouped: boolean; onCount: (counts: PluginCounts | null) => void };
+// onCount は、読めた数を設定の項目の行へ返す。読めていなければ null。group は、アカウントグループを 2 つ以上持つ人が選んでいるもの。
+// ready は、フロントの送信の口がそろったか
+type Props = { client: RouteClient<"R14">; io: ScreenIo; group: GroupScope | undefined; ready: boolean; onCount: (counts: PluginCounts | null) => void };
 
-// コネクタの行は、まだこの一覧に無い（#2417）
 const MATCHES: Record<PluginKind, (plugin: Plugin) => boolean> = { all: () => true, connectors: () => false, skills: isSkillOnly };
 
 /** 「プラグインとシークレット」の項目の中で切り替える表示。id は ?item= の値 */
@@ -54,7 +59,17 @@ export function PluginsAndSecrets({ plugins, secrets }: { plugins: ReactNode; se
   );
 }
 
-export function PluginList({ client, io, isGrouped, onCount }: Props) {
+/** 使えるコネクタの種類が無い人には、コネクタを読みも出しもしない */
+export function PluginList(props: Props) {
+  const types = connectorsOn(useContext(FeatureFlagsContext));
+  return types.length === 0 ? <Plugins {...props} connectors={null} /> : <PluginsWithConnectors {...props} types={types} />;
+}
+
+function PluginsWithConnectors({ types, ...props }: Props & Pick<Connectors, "types">) {
+  return <Plugins {...props} connectors={useConnectors(props.client, props.io, types, props.group, props.ready)} />;
+}
+
+function Plugins({ client, io, group, onCount, connectors }: Props & { connectors: Connectors | null }) {
   const { t } = useI18n();
   const spec = useMemo(
     (): ReadSpec<"R14", Plugin[]> => ({
@@ -85,8 +100,9 @@ export function PluginList({ client, io, isGrouped, onCount }: Props) {
   });
   const removal = usePluginRemoval(client, io);
   const shown = plugins?.map((plugin) => save.shown(plugin.plugin_id) ?? plugin) ?? null;
-  const all = shown?.length ?? null;
-  const enabled = shown?.filter((plugin) => plugin.enabled).length ?? 0;
+  const linked = connectors?.rows ?? [];
+  const all = shown === null ? null : shown.length + linked.length;
+  const enabled = [...(shown ?? []), ...linked].filter((one) => one.enabled).length;
   useEffect(() => onCount(all === null ? null : { all, enabled }), [all, enabled, onCount]);
 
   const adding = useSearchParams()[0].get("add") === "1";
@@ -97,6 +113,7 @@ export function PluginList({ client, io, isGrouped, onCount }: Props) {
 
   const toggle = (plugin: Plugin) => {
     removal.clear();
+    connectors?.clear();
     const { plugin_id, name } = plugin;
     save.press({
       target: plugin_id,
@@ -110,35 +127,55 @@ export function PluginList({ client, io, isGrouped, onCount }: Props) {
   };
   const remove = (plugin: Plugin) => {
     save.clear();
+    connectors?.clear();
     void removal.remove(plugin);
   };
 
   const unread = read.kind === "error" || read.kind === "notFound" || read.kind === "held" || (online && read.kind === "rows" && read.failedAt !== null);
   const found = shown?.filter((plugin) => MATCHES[kind](plugin) && plugin.name.includes(find.trim().toLowerCase())) ?? [];
-  const isEmpty = shown?.length === 0 && kind === "all";
-  const group = (on: boolean): ReactNode => {
+  const foundLinked = kind === "skills" ? [] : linked.filter(({ connector }) => connectors?.nameOf(connector).toLowerCase().includes(find.trim().toLowerCase()));
+  // コネクタを読めていない間は、何も無いとは言わない
+  const isNothing = found.length === 0 && foundLinked.length === 0 && (connectors === null || connectors.rows !== null || kind === "skills");
+  const isEmpty = all === 0 && kind === "all" && isNothing;
+  const section = (on: boolean): ReactNode => {
     const rows = found.filter((plugin) => plugin.enabled === on);
-    if (rows.length === 0) return null;
+    const linkedRows = foundLinked.filter((row) => row.enabled === on);
+    if (rows.length === 0 && linkedRows.length === 0) return null;
     const title = t(on ? "screens.plugins.on" : "screens.plugins.off");
     return (
       <section aria-label={title} data-group={on ? "on" : "off"}>
         <h2>{title}</h2>
-        <ul className="nd-plugin-rows">
-          {rows.map((plugin) => (
-            <PluginItem key={plugin.plugin_id} {...{ plugin, online, save, touched }} busy={removal.busy} onToggle={() => toggle(plugin)} onRemove={() => remove(plugin)} />
-          ))}
-        </ul>
+        {connectors === null || linkedRows.length === 0 ? null : (
+          <>
+            <h3>{t("screens.plugins.connectors")}</h3>
+            <ul className="nd-plugin-rows">
+              {linkedRows.map((row) => (
+                <ConnectorItem key={row.connection_id} {...{ row, connectors, online }} />
+              ))}
+            </ul>
+          </>
+        )}
+        {rows.length === 0 ? null : (
+          <>
+            {linkedRows.length === 0 ? null : <h3>{t("screens.connectors.others")}</h3>}
+            <ul className="nd-plugin-rows">
+              {rows.map((plugin) => (
+                <PluginItem key={plugin.plugin_id} {...{ plugin, online, save, touched }} busy={removal.busy} onToggle={() => toggle(plugin)} onRemove={() => remove(plugin)} />
+              ))}
+            </ul>
+          </>
+        )}
       </section>
     );
   };
 
-  if (adding) return <PluginAdd {...{ client, io, plugins }} />;
+  if (adding) return <PluginAdd {...{ client, io, plugins, connectors }} />;
   return (
     <section className="nd-plugins" data-part="plugins">
       <p data-part="guide">
         {t("screens.plugins.guide")} <Link to={`${routePath("R14")}?item=secrets`}>{t("screens.plugins.secrets")}</Link>
       </p>
-      {isGrouped ? <p className="nd-note">{t("screens.accountGroups.pluginsShared")}</p> : null}
+      {group !== undefined ? <p className="nd-note">{t("screens.accountGroups.pluginsShared")}</p> : null}
       {online ? null : <p role="status">{t("screens.plugins.offline")}</p>}
       {read.kind === "loading" ? <p role="status">{t("common.loading")}</p> : null}
       {unread ? (
@@ -149,12 +186,19 @@ export function PluginList({ client, io, isGrouped, onCount }: Props) {
           </Button>
         </div>
       ) : null}
+      {connectors === null ? null : (
+        <>
+          <ConnectorsUnread {...{ connectors, online }} />
+          {foundLinked.some(({ connection_id }) => connection_id === connectors.at) ? null : <ConnectorNotes {...{ connectors, online }} />}
+          <AskDialog action={connectors.action} />
+        </>
+      )}
       <RemovalNotice notice={removal.notice} busy={removal.busy} online={online} />
       {shown === null ? null : (
         <>
           <input type="search" aria-label={t("screens.plugins.find")} placeholder={t("screens.plugins.find")} value={find} onChange={(event) => setFind(event.target.value)} />
           <KindSwitch kind={kind} onKind={setKind} />
-          {found.length > 0 ? null : <p data-part="nothing">{t(isEmpty ? "screens.plugins.empty" : "screens.plugins.none")}</p>}
+          {!isNothing ? null : <p data-part="nothing">{t(isEmpty ? "screens.plugins.empty" : "screens.plugins.none")}</p>}
           {isEmpty ? (
             <p>
               <Link className="nd-button" data-variant="primary" data-part="add-first" to={PLUGIN_ADD_PATH}>
@@ -162,8 +206,8 @@ export function PluginList({ client, io, isGrouped, onCount }: Props) {
               </Link>
             </p>
           ) : null}
-          {group(true)}
-          {group(false)}
+          {section(true)}
+          {section(false)}
           {kind === "connectors" ? null : (
             <details data-part="built-in">
               <summary>{t("screens.plugins.builtIn.title")}</summary>

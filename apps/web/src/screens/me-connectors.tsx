@@ -1,0 +1,287 @@
+import { type Connector, CONNECTORS } from "@nd-factory/contracts/connectors";
+import { useEffect, useId, useRef, useState } from "react";
+import { type ConnectorReturn, saveConnectorFlow, takeConnectorReturn } from "../app/connector-flow.ts";
+import type { ListRow, OneItem, RouteClient, ScreenIo } from "../app/operations.ts";
+import { useI18n } from "../i18n/context.ts";
+import { type MessageKey, reasonKey } from "../i18n/translate.ts";
+import { Button } from "../ui/button.tsx";
+import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
+import type { GroupScope } from "./shared/account-groups.ts";
+import { type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
+import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "./shared/read.ts";
+import { type SettingsAction, usePressed, useSettingsAction } from "./shared/settings-action.ts";
+import { ActionNotes } from "./shared/settings-parts.tsx";
+
+// 「プラグイン」のページのコネクタ（docs/nd-factory/connector-connections.md の「ページ」）。つないだ種類の行と、追加のページの「つなぐ」、相手の許可のページからの戻りを受け持つ。
+// フィーチャートグル connectors と種類のトグルの両方が On の種類だけを渡す。1 つも無ければ、読みも出しもしない
+
+export type Connection = ListRow<"connections.list">;
+
+const RETURN_TO = "/me";
+const CONNECTIONS: ReadSpec<"R14", Connection[]> = {
+  reads: [{ op: "connections.list", item: {}, pages: "all" }],
+  snapshot: { kind: "connections", targetId: "self" },
+  offline: "readable",
+  returnTo: RETURN_TO,
+  select: (parts) => rowsOf<Connection>(parts["connections.list"]),
+};
+
+// 共通の文では、つなぐ操作で何が起きたかが伝わらない理由
+const REFUSED: Readonly<Partial<Record<string, MessageKey>>> = {
+  connection_code_rejected: "screens.connectors.refused.codeRejected",
+  connection_flow_invalid: "screens.connectors.refused.flowInvalid",
+  connection_taken: "screens.connectors.refused.taken",
+  feature_disabled: "screens.connectors.refused.disabled",
+};
+const rejectedKey = (_status: number, reason: string): MessageKey => REFUSED[reason] ?? reasonKey(reason);
+
+/** 取り消しが相手へ届かなかったときに出す、相手のページで取り消す手順。種類ごとに 1 つ持つ @internal */
+export const REVOKE_STEPS: Readonly<Partial<Record<string, MessageKey>>> = { notion: "screens.connectors.revokeSteps.notion" };
+
+export type Connectors = {
+  /** 使える種類 */
+  types: readonly Connector[];
+  /** 選んでいるアカウントグループの行と「どのグループでも使う」行。読めていなければ null */
+  rows: readonly Connection[] | null;
+  group: GroupScope | undefined;
+  read: ScreenReadView<unknown>;
+  save: InstantSave<Connection>;
+  action: SettingsAction;
+  /** 結果を出す行（接続の ID か種類の ID）。行に出さないものは null */
+  at: string | null;
+  nameOf: (connector: string) => string;
+  /** その種類が、選んでいるアカウントグループにつながっているか */
+  isConnected: (connector: string) => boolean;
+  toggle: (row: Connection) => void;
+  /** つなぐか、row のものをつなぎ直す。相手の許可のページへ移る */
+  connect: (connector: string, row?: Connection) => void;
+  disconnect: (row: Connection) => void;
+  clear: () => void;
+};
+
+export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, types: readonly Connector[], group: GroupScope | undefined, ready: boolean): Connectors {
+  const { t, locale } = useI18n();
+  const read = useScreenRead(CONNECTIONS, client, io);
+  const { reload } = read;
+  const online = io.online();
+  // つながらないまま開いたら、つながったときに読む
+  const isUnreadOffline = online && read.kind === "offline";
+  useEffect(() => {
+    if (isUnreadOffline) reload();
+  }, [isUnreadOffline, reload]);
+  const listed = valueOf(read);
+
+  const save = useInstantSave<Connection, "R14">(client, io, {
+    returnTo: RETURN_TO,
+    read,
+    stateOf: (id) => listed?.find(({ connection_id }) => connection_id === id),
+    versionOf: ({ version }) => version,
+    confirmed: ({ version }, after) => ({ ...after, version: version as number }),
+    rejectedKey,
+  });
+  const sent = useSettingsAction(client, io, { returnTo: RETURN_TO, failed: "screens.connectors.failed", rejectedKey });
+  const { run, recheck } = usePressed(sent);
+  // 認可コードは秘密の値なので、結果の分からない記録に残らず、書き込みの部品は送り直せない。戻りの分は、ここで覚えた値で送り直す
+  const resend = useRef<(() => void) | null>(null);
+  const action: SettingsAction = { ...sent, recheck: () => (resend.current ?? recheck)() };
+  const [at, setAt] = useState<string | null>(null);
+  const press = (where: string | null, go: () => void) => {
+    save.clear();
+    resend.current = null;
+    setAt(where);
+    go();
+  };
+  const nameOf = (connector: string) => CONNECTORS.find(({ id }) => id === connector)?.name[locale] ?? connector;
+
+  const connect = (connector: string, row?: Connection) => {
+    const target = row !== undefined ? { connection_id: row.connection_id } : group === undefined ? {} : { account_group: group.selected };
+    press(row?.connection_id ?? connector, () =>
+      run("connections.create", { connector, ...target }, { ids: {} }, { key: "screens.connectors.leaving", params: { name: nameOf(connector) } }, (item) => {
+        const { state, authorize_url } = item as OneItem<"connections.create">;
+        saveConnectorFlow(window.sessionStorage, { connector, state, ...(group === undefined ? {} : { group: group.selected }) });
+        window.location.assign(authorize_url);
+      }),
+    );
+  };
+  const disconnect = ({ connection_id, connector }: Connection) => {
+    const name = nameOf(connector);
+    press(connection_id, () =>
+      run("connections.delete", undefined, { ids: { connection_id } }, { key: "screens.connectors.disconnected", params: { name } }, (item) => {
+        // 行は消えるので、結果は一覧の上に出す
+        setAt(null);
+        if ((item as OneItem<"connections.delete">).revoked) return;
+        const steps = REVOKE_STEPS[connector];
+        sent.setNote({ key: "screens.connectors.notRevoked", alert: true, params: { name, steps: steps === undefined ? "" : t(steps) } });
+      }),
+    );
+  };
+  const receive = (connector: string | null, returned: ConnectorReturn) => {
+    const name = connector === null ? t("screens.plugins.kind.connector") : nameOf(connector);
+    if ("failed" in returned) {
+      setAt(null);
+      sent.setNote({ key: returned.failed === "lost" ? "screens.connectors.refused.flowInvalid" : "screens.connectors.refused.byService", alert: true, params: { name } });
+      return;
+    }
+    const done = { key: "screens.connectors.connected", params: { name } } as const;
+    press(null, () => run("connections.complete", returned, { ids: {} }, done));
+    resend.current = () => sent.runAnew("connections.complete", returned, { ids: {} }, done);
+  };
+  // 戻りの受け取りは、フロントの送信の口がそろい、つながっている時の 1 度だけ（渡すと消える）
+  const canReceive = ready && online;
+  useEffect(() => {
+    const back = canReceive ? takeConnectorReturn(window.sessionStorage) : null;
+    if (back !== null) receive(back.connector, back.returned);
+  }, [canReceive]);
+
+  const isOn = ({ connector }: Connection) => types.some(({ id }) => id === connector);
+  const isHere = ({ account_group }: Connection) => group === undefined || account_group === group.selected;
+  const rows = listed?.filter((row) => isOn(row) && (isHere(row) || row.account_group === "any")).map((row) => save.shown(row.connection_id) ?? row) ?? null;
+  return {
+    types,
+    rows,
+    group,
+    read,
+    save,
+    action,
+    at,
+    nameOf,
+    isConnected: (connector) => rows?.some((row) => row.connector === connector && isHere(row)) === true,
+    toggle: (row) => {
+      sent.setNote(null);
+      const { connection_id, connector, enabled } = row;
+      const params = { name: nameOf(connector) };
+      save.press({
+        target: connection_id,
+        part: "enabled",
+        next: (now) => ({ ...now, enabled: !enabled }),
+        call: (after, base) => ({ op: "connections.update", values: { enabled: after.enabled }, ids: { connection_id }, check: { version: base.version } }),
+        landed: (now, after) => now.enabled === after.enabled,
+        done: { key: enabled ? "screens.plugins.turnedOff" : "screens.plugins.turnedOn", params },
+        undo: { done: { key: "screens.plugins.undone", params } },
+      });
+    },
+    connect,
+    disconnect,
+    clear: () => {
+      save.clear();
+      sent.setNote(null);
+    },
+  };
+}
+
+/** つなぐ・つなぎ直す・切断の結果。押した所が消えたら、ここへフォーカスを移す */
+export function ConnectorNotes({ connectors: { action }, online }: { connectors: Connectors; online: boolean }) {
+  const { t } = useI18n();
+  const box = useRef<HTMLDivElement>(null);
+  const { note, busy } = action;
+  useEffect(() => {
+    if (note !== null && document.activeElement === document.body) box.current?.focus();
+  }, [note]);
+  if (note === null && !busy) return null;
+  return (
+    <div ref={box} tabIndex={-1} className="nd-save-result" data-part="connector-note">
+      {busy && note === null ? <p role="status">{t("screens.plugins.working")}</p> : null}
+      <ActionNotes action={action} online={online} />
+    </div>
+  );
+}
+
+/** コネクタを読めないときの、読み直し */
+export function ConnectorsUnread({ connectors: { read }, online }: { connectors: Connectors; online: boolean }) {
+  const { t } = useI18n();
+  if (!online || (read.kind !== "error" && read.kind !== "notFound" && read.kind !== "held" && !(read.kind === "rows" && read.failedAt !== null))) return null;
+  return (
+    <div role="alert" data-part="connectors-unread">
+      <p>{t("screens.connectors.unread")}</p>
+      <Button onClick={read.reload}>{t("screens.plugins.readAgain")}</Button>
+    </div>
+  );
+}
+
+const STATES: Readonly<Record<"off" | Connection["state"], StatusBadgeProps>> = {
+  off: { tone: "neutral", labelKey: "screens.connectors.states.off" },
+  connected: { tone: "done", labelKey: "screens.connectors.states.connected" },
+  reauth_required: { tone: "failed", labelKey: "screens.connectors.states.reauth" },
+};
+
+/** つないだコネクタの 1 行 */
+export function ConnectorItem({ row, connectors, online }: { row: Connection; connectors: Connectors; online: boolean }) {
+  const { t } = useI18n();
+  const { save, action, at } = connectors;
+  const { connection_id: id, connector, state, enabled, stopped_teams } = row;
+  const name = connectors.nameOf(connector);
+  const [open, setOpen] = useState(false);
+  const more = useId();
+  const needsLogin = state === "reauth_required";
+  const isBusy = action.busy || save.saving(id, "enabled");
+  const reconnect = (primary: boolean) => (
+    <Button {...(primary ? { variant: "primary" as const } : {})} aria-label={t("screens.connectors.reconnectOf", { name })} needsConnection={!online} busy={isBusy} onClick={() => connectors.connect(connector, row)}>
+      {t("screens.connectors.reconnect")}
+    </Button>
+  );
+  return (
+    <li data-connector={connector} data-save-part="enabled">
+      <div className="nd-plugin-row">
+        <div>
+          <strong>{name}</strong> <span className="nd-badge">{t("screens.plugins.kind.connector")}</span> <StatusBadge {...STATES[state]} />
+          {stopped_teams.length === 0 ? null : (
+            <>
+              {" "}
+              <StatusBadge tone="stopped" labelKey="screens.connectors.states.stopped" />
+            </>
+          )}
+          {row.account_group === "any" ? <span className="nd-badge">{t("screens.accountGroups.any")}</span> : null}
+          <p className="nd-note">
+            {t("screens.plugins.add.byService")} ・ {t(`screens.connectors.access.${row.access}`)}
+          </p>
+        </div>
+        {/* ログインが切れている間は、使うかの切り替えより、つなぎ直すのを前に出す */}
+        {needsLogin ? reconnect(true) : <input type="checkbox" role="switch" checked={enabled} disabled={!online || action.busy} aria-label={t("screens.plugins.use", { name })} onChange={() => connectors.toggle(row)} />}
+        <Button aria-label={t("screens.plugins.more", { name })} aria-expanded={open} aria-controls={open ? more : undefined} onClick={() => setOpen(!open)}>
+          ⋯
+        </Button>
+      </div>
+      {needsLogin ? <p data-part="reauth">{t("screens.connectors.reauth")}</p> : null}
+      {stopped_teams.length === 0 ? null : <p data-part="stopped">{t("screens.connectors.stopped", { teams: stopped_teams.map((team) => team.name).join(", ") })}</p>}
+      <SaveResult save={save} target={id} part="enabled" online={online} />
+      {at === id ? <ConnectorNotes {...{ connectors, online }} /> : null}
+      {open ? (
+        <div id={more} className="nd-plugin-more" data-part="more">
+          <div className="nd-plugin-kinds">
+            {needsLogin ? null : reconnect(false)}
+            <Button aria-label={t("screens.connectors.disconnectOf", { name })} needsConnection={!online} busy={isBusy} onClick={() => connectors.disconnect(row)}>
+              {t("screens.connectors.disconnect")}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/** 追加のページの、種類の 1 行 */
+export function ConnectorOffer({ type: { id, use }, connectors, online }: { type: Connector; connectors: Connectors; online: boolean }) {
+  const { t, locale } = useI18n();
+  const name = connectors.nameOf(id);
+  const isConnected = connectors.isConnected(id);
+  return (
+    <li data-offer={id}>
+      <div className="nd-plugin-offer">
+        <div>
+          <strong>{name}</strong> <span className="nd-badge">{t("screens.plugins.kind.connector")}</span> {connectors.rows === null ? null : <StatusBadge {...STATES[isConnected ? "connected" : "off"]} />}
+          <p data-part="description">{use[locale]}</p>
+          <p className="nd-note" data-part="from">
+            {t("screens.plugins.add.byService")}
+          </p>
+        </div>
+        {/* つないだものを読めるまでは、つないであるかが分からないので出さない */}
+        {connectors.rows === null || isConnected ? null : (
+          <Button variant="primary" aria-label={t("screens.connectors.connectOf", { name })} needsConnection={!online} busy={connectors.action.busy} onClick={() => connectors.connect(id)}>
+            {t("screens.connectors.connect")}
+          </Button>
+        )}
+      </div>
+      {connectors.at === id ? <ConnectorNotes {...{ connectors, online }} /> : null}
+    </li>
+  );
+}

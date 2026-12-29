@@ -5,10 +5,11 @@ import { Link } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
-import { routePath } from "../routes/route-table.ts";
+import { pluginsPath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { Menu, MenuGroup, MenuItem } from "../ui/menu.tsx";
 import { TextField } from "../ui/text-field.tsx";
+import type { Connectors } from "./me-connectors.tsx";
 import { placeText, PluginAddingAsk, PluginOffer, refusedKey, usePluginAdding } from "./me-plugin-offer.tsx";
 import { type Catalog, readCatalog } from "./me-plugin-reads.ts";
 import { PluginSearch } from "./me-plugin-search.tsx";
@@ -16,8 +17,7 @@ import { PluginSearch } from "./me-plugin-search.tsx";
 // プラグインを追加するページ（/me?item=plugins&add=1。docs/nd-factory/plugins.md の「検索して追加するページ」と「追加の前に見せるもの」）。
 // 検索の一覧から足すのと、「追加」のメニューから GitHub のリポジトリを読んで足すのとの 2 つがある。どちらも、見せたのと同じ SHA で足す
 
-const PLUGINS_PATH = `${routePath("R14")}?item=plugins`;
-export const PLUGIN_ADD_PATH = `${PLUGINS_PATH}&add=1`;
+export const PLUGIN_ADD_PATH = `${pluginsPath}&add=1`;
 
 /** 欄の文を owner/name にする。リポジトリの URL も受ける。形が違えば null */
 function repositoryOf(text: string): string | null {
@@ -33,14 +33,15 @@ type Props = {
   plugins: readonly ListRow<"plugins.list">[] | null;
 };
 
-export function PluginAdd({ client, io, plugins }: Props) {
+/** connectors は、使えるコネクタの種類が無ければ null */
+export function PluginAdd({ client, io, plugins, connectors }: Props & { connectors: Connectors | null }) {
   const { t } = useI18n();
   const [fromRepository, setFromRepository] = useState(false);
   const head = useRef<HTMLDivElement>(null);
   return (
     <section className="nd-plugins" data-part="plugin-add">
       <p>
-        <Link to={PLUGINS_PATH}>‹ {t("settings.me.pluginsAndSecrets")}</Link>
+        <Link to={pluginsPath}>‹ {t("settings.me.pluginsAndSecrets")}</Link>
       </p>
       <div ref={head} className="nd-plugin-head">
         <h2>{t("screens.plugins.add.title")}</h2>
@@ -76,7 +77,7 @@ export function PluginAdd({ client, io, plugins }: Props) {
           }}
         />
       ) : null}
-      <PluginSearch {...{ client, io, plugins }} />
+      <PluginSearch {...{ client, io, plugins, connectors }} />
     </section>
   );
 }

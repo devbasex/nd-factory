@@ -1,0 +1,42 @@
+{
+  "screens": {
+    "connectors": {
+      "others": "Other plugins",
+      "states": {
+        "off": "Not connected",
+        "connected": "Connected",
+        "reauth": "Sign-in needed",
+        "stopped": "Stopped by a team"
+      },
+      "access": {
+        "read": "Read only",
+        "write": "Read and write"
+      },
+      "reauth": "The sign-in expired. Reconnect to use it again.",
+      "stopped": "{{teams}} stopped this connector. Sessions in that team's projects can't use it.",
+      "connect": "Connect",
+      "connectOf": "Connect {{name}}",
+      "connectIn": "Connects to the account group \"{{group}}\".",
+      "reconnect": "Reconnect",
+      "reconnectOf": "Reconnect {{name}}",
+      "disconnect": "Disconnect",
+      "disconnectOf": "Disconnect {{name}}",
+      "leaving": "Opening the {{name}} permission page",
+      "connected": "Connected {{name}}. The AI can use it now",
+      "disconnected": "Disconnected {{name}} and deleted the stored sign-in. Connect again to get it back",
+      "notRevoked": "Disconnected {{name}} and deleted the stored sign-in, but {{name}} did not receive the request to revoke access. {{steps}}",
+      "revokeSteps": {
+        "notion": "In Notion, open Settings, find the list of connected apps, and disconnect nd-factory."
+      },
+      "failed": "That didn't work. Press it again",
+      "unread": "Couldn't load connectors",
+      "refused": {
+        "byService": "{{name}} is not connected. Permission was not given, or the service refused it. Connect again to use it",
+        "codeRejected": "The service didn't accept the permission. Connect again",
+        "flowInvalid": "Couldn't continue. It took too long, or it was already done. If it isn't connected, connect again",
+        "taken": "A connector of this type is already connected. Reload the page",
+        "disabled": "Connectors can't be used right now"
+      }
+    }
+  }
+}
