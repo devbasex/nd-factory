@@ -738,54 +738,82 @@ export function missionClosedPath({ path }: MissionClosed, item: unknown): strin
   return missing ? "/" : filled;
 }
 
-// 定義の項目のうち、sameTarget より前に並ぶものと後に並ぶもの。sameTarget は検査の後に resolveSameTarget で決めるため、
-// 既定の値を埋めた中間の値は sameTarget を除いて組み、定義はこの 2 つの間へ sameTarget を挟んで鍵の順を保つ
-type HeadFields = "name" | "entity" | "verb" | "endpoint" | "route" | "features" | "access" | "humanOnly" | "missionClosed" | "closedInTab" | "mcpRead" | "delegationKind" | "ownerOnly" | "allOrNothing" | "idempotencyKey";
-type TailFields = Exclude<keyof OperationDef, HeadFields | "sameTarget">;
+// 省いた項目の既定の値
+const DEFAULTS = {
+  endpoint: "user",
+  features: [],
+  humanOnly: "never",
+  missionClosed: null,
+  closedInTab: false,
+  mcpRead: null,
+  delegationKind: null,
+  ownerOnly: false,
+  allOrNothing: null,
+  idempotencyKey: false,
+  resultOnlyField: null,
+  secretFields: [],
+  onceOnly: [],
+  fields: null,
+  after: [],
+  targetId: null,
+  rowId: null,
+  secretInput: false,
+  syncOutbound: false,
+  periodic: false,
+  reasons: [],
+  auditKeys: [],
+  order: null,
+  examples: null,
+} as const satisfies Partial<OperationInput<string, Shape, ResultShape>>;
+type FilledInput<N extends string, I extends Shape, R extends ResultShape> = OperationInput<N, I, R> & Required<Pick<OperationInput<N, I, R>, keyof typeof DEFAULTS>>;
+
+// 入力に既定の値を埋める。undefined を渡した項目は、省いたのと同じに扱う
+function fillDefaults<N extends string, I extends Shape, R extends ResultShape>(def: OperationInput<N, I, R>): FilledInput<N, I, R> {
+  const given = Object.fromEntries(Object.entries(def).filter(([, value]) => value !== undefined)) as OperationInput<N, I, R>;
+  return { ...DEFAULTS, ...given };
+}
 
 // 印を照らし、HTTP の経路と既定の値を足した定義を返す。印が食い違えば投げる（モジュールの読み込みで落ちる）
 export function defineOperation<N extends string, I extends Shape, R extends ResultShape>(def: OperationInput<N, I, R>): OperationDef<N, I, R> {
-  const endpoint = def.endpoint ?? "user";
-  const { entity, verb, route } = splitName(def.name, endpoint);
-  const head: Pick<OperationDef<N, I, R>, HeadFields> = {
-    name: def.name,
+  const given = fillDefaults(def);
+  const { entity, verb, route } = splitName(given.name, given.endpoint);
+  // 既定の値を埋めた中間の値。各検査はここから必要な項目だけを読む。sameTarget は検査の後に決めるので、ここでは定義の鍵の順を保つ場所だけを取る
+  const filled = {
+    name: given.name,
     entity,
     verb,
-    endpoint,
+    endpoint: given.endpoint,
     route,
-    features: def.features ?? [],
-    access: def.access,
-    humanOnly: def.humanOnly ?? "never",
-    missionClosed: def.missionClosed ?? null,
-    closedInTab: def.closedInTab ?? false,
-    mcpRead: def.mcpRead ?? null,
-    delegationKind: def.delegationKind ?? null,
-    ownerOnly: def.ownerOnly ?? false,
-    allOrNothing: def.allOrNothing ?? null,
-    idempotencyKey: def.idempotencyKey ?? false,
+    features: given.features,
+    access: given.access,
+    humanOnly: given.humanOnly,
+    missionClosed: given.missionClosed,
+    closedInTab: given.closedInTab,
+    mcpRead: given.mcpRead,
+    delegationKind: given.delegationKind,
+    ownerOnly: given.ownerOnly,
+    allOrNothing: given.allOrNothing,
+    idempotencyKey: given.idempotencyKey,
+    sameTarget: given.sameTarget,
+    resultOnlyField: given.resultOnlyField,
+    secretFields: given.secretFields,
+    onceOnly: given.onceOnly,
+    item: given.item,
+    result: given.result,
+    fields: given.fields,
+    after: given.after,
+    targetId: given.targetId,
+    rowId: given.rowId,
+    secretInput: given.secretInput,
+    syncOutbound: given.syncOutbound,
+    periodic: given.periodic,
+    reasons: given.reasons,
+    auditKeys: given.auditKeys,
+    order: given.order,
+    examples: given.examples,
+    description_en: given.description_en ?? `${verb} ${entity}`,
+    owner: given.owner,
   };
-  const tail: Pick<OperationDef<N, I, R>, TailFields> = {
-    resultOnlyField: def.resultOnlyField ?? null,
-    secretFields: def.secretFields ?? [],
-    onceOnly: def.onceOnly ?? [],
-    item: def.item,
-    result: def.result,
-    fields: def.fields ?? null,
-    after: def.after ?? [],
-    targetId: def.targetId ?? null,
-    rowId: def.rowId ?? null,
-    secretInput: def.secretInput ?? false,
-    syncOutbound: def.syncOutbound ?? false,
-    periodic: def.periodic ?? false,
-    reasons: def.reasons ?? [],
-    auditKeys: def.auditKeys ?? [],
-    order: def.order ?? null,
-    examples: def.examples ?? null,
-    description_en: def.description_en ?? `${verb} ${entity}`,
-    owner: def.owner,
-  };
-  // 既定の値を埋めた中間の値。各検査はここから必要な項目だけを読む
-  const filled = { ...head, ...tail };
 
   checkMarks(filled);
   checkReasons(filled);
@@ -798,9 +826,9 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
   checkAfter(filled);
   checkTargetId(filled);
   checkExampleKinds(filled);
-  const sameTarget = resolveSameTarget(filled.name, filled.access, filled.item, def.sameTarget);
+  const sameTarget = resolveSameTarget(filled.name, filled.access, filled.item, given.sameTarget);
 
-  const built: OperationDef<N, I, R> = { ...head, sameTarget, ...tail };
+  const built: OperationDef<N, I, R> = { ...filled, sameTarget };
   checkRowId(built);
   checkRefusals(built);
   return built;
