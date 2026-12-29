@@ -71,10 +71,10 @@ const sessionFileSchema = z.looseObject({
   background: z.object({ count: z.int().min(1), since: epochMs }).optional().catch(undefined),
 });
 
-/** 作業の途中の印（`UserPromptSubmit` の hook が置き、`Stop`・`Interrupt` の hook が消す）。中身は、作業を始めた時刻 */
+/** 作業の途中の印（`UserPromptSubmit` の hook が置き、`Stop`・`Interrupt`・`StopFailure` の hook が消す）。中身は、作業を始めた時刻 */
 export const workingPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.working`);
 
-/** 裏の作業の印（`Stop`・`Interrupt` の hook が書き、残っていなければ消す）。中身は、裏の作業の ID から、初めて見つけた時刻への対応 */
+/** 裏の作業の印（`Stop`・`Interrupt`・`StopFailure` の hook が書き、残っていなければ消す）。中身は、裏の作業の ID から、初めて見つけた時刻への対応 */
 export const backgroundPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.background`);
 
 /** セッションの状態（`LocalSessionStatus`）のファイル。Claude Code の statusLine のコマンド（statusline.ts）が書く */

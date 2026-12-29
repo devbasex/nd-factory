@@ -122,7 +122,7 @@ sequenceDiagram
 | 状態 | 値 | 決め方 |
 | --- | --- | --- |
 | 質問への回答待ち | `asking` | プロセスがあり、[答えられる問い](machine-inputs.md#フロントから問いに答える) が開いているか、その会話か、[続きの会話](#続きの会話の見分け方)ならその前の会話が `ndf ask` で出した質問か検証依頼が、回答を待っている（[質問を会話の中で受ける](decisions.md#質問を会話の中で受ける)・[検証依頼](decisions.md#検証依頼)） |
-| 作業中 | `working` | プロセスがあり、`UserPromptSubmit` の hook から、`Stop` か `Interrupt` の hook までの間である |
+| 作業中 | `working` | プロセスがあり、`UserPromptSubmit` の hook から、`Stop`・`Interrupt`・`StopFailure`（応答が API の誤りで切れた）のどれかの hook までの間である。サブエージェントの中の `StopFailure` は数えない |
 | 次の指示待ち | `waiting` | プロセスがあり、上の 2 つのどちらでもない |
 | 終わった | `ended` | `SessionEnd` の hook がセッションファイルを消したか、プロセスが無いと確かめられた |
 

@@ -14,7 +14,7 @@ type HookEntry = { matcher?: string; timeout: number; wait?: true };
 const SHORT: HookEntry = { timeout: HOOK_TIMEOUT_SECONDS };
 /**
  * 会話を止めずに裏で待ち、終了コード 2 で文を渡す（asyncRewake）。Interrupt の hook が 2 で終わっても Claude Code は会話を起こさず、文を捨てる（#841）。
- * Esc で止めた後の文は、作業の始まり（UserPromptSubmit）から控えている hook が渡す
+ * Esc で止めた後と、応答が誤りで切れた後の文は、作業の始まり（UserPromptSubmit）から控えている hook が渡す
  */
 const WAIT: HookEntry = { timeout: WAIT_TIMEOUT_SECONDS, wait: true };
 /** 入れる hook。PermissionRequest は、端末に問いを出したままフロントの答えを待つので、長く待てるようにする */
@@ -28,6 +28,8 @@ const HOOKS: Readonly<Record<string, readonly HookEntry[]>> = {
   UserPromptSubmit: [SHORT, WAIT],
   Stop: [WAIT],
   Interrupt: [SHORT],
+  // 応答が API の誤りで切れると、Stop の代わりに呼ばれる。無いと、作業の途中の印が残り、文を待つ hook もいなくなる（#3308）
+  StopFailure: [SHORT],
 };
 const HOOK_EVENTS = Object.keys(HOOKS);
 
