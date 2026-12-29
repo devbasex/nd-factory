@@ -90,11 +90,7 @@ Claude Code への登録は、会話の Claude Code を起動するときの `--
 
 | ファイル | 受け持つこと |
 | --- | --- |
-| `relay.ts` | 証明を確かめる口を呼び、道具の一覧と呼び出しに答える。呼び出しの記録もここで作る |
-| `relay-offers.ts` | 今使える接続と、一覧に出す道具。使えない理由の文も作る |
-| `relay-sending.ts` | 道具が今も使えるかを確かめてから、相手へ送る |
-| `relay-confirmations.ts` | 書く道具の値を保存して [書き込みの確認](#書き込みの確認) を作り、本人が答えた後に 1 回だけ送る |
-| `relay-answers.ts` | AI に返す答えの形と、いくつかの所で使う文 |
+| `relay.ts`・`relay-*.ts` | 証明を確かめる口を呼び、道具の一覧と呼び出しに答えて記録する。`offers` は使える道具、`sending` は送信、`confirmations` は確認 |
 | `upstream.ts`・`endpoints.ts` | 相手の MCP サーバーへの送信。宣言に無い URL と転送を止め、相手が応答に載せて返した token を伏せる。SDK は同じオリジンの転送に従うので、SDK へ渡す `fetch` で止める |
 | `tokens.ts`・`cipher.ts` | token の更新と、token・確認の値の暗号化・復号（[保管と更新](#保管と更新)） |
 | `clients.ts` | 接続を結んだ[アプリの ID と秘密](connector-connections.md#行の形) を読む。更新と取り消しが使う |
