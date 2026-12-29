@@ -55,8 +55,7 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   "guide.kids_mode": ["team_child_modes.update", "children.create", "children.update"],
 };
 
-// 使われ方が少なくて当たり前なので判定しない操作。読む操作（ページを開くと呼ばれ、使ったかを表さない）のほか、
-// 後始末の動詞と、初めの設定・メンバーと権限・運営の対象の操作。新しく足した操作は、ここに当たらなければ判定される
+// 使われ方が少なくて当たり前なので判定しない操作。後始末の動詞と、初めの設定・メンバーと権限・運営の対象の操作。新しく足した操作は、ここに当たらなければ判定される
 const SELDOM_VERBS: ReadonlySet<string> = new Set(["delete", "remove", "revoke", "withdraw", "cancel", "dismiss", "leave", "archive", "close"]);
 const SELDOM_ENTITIES: ReadonlySet<string> = new Set([
   "sessions", "users", "logins", "login_links", "allowed_domains", "local_browsers",
@@ -72,10 +71,13 @@ const UNSERVED: ReadonlySet<string> = new Set(UNSERVED_OPERATIONS);
 export const BY_FLAG: ReadonlySet<string> = new Set(Object.values(FLAG_OPERATIONS).flatMap((counted) => (typeof counted === "string" ? [] : counted)));
 // 数えない操作の対象。理解の記録は、答えた回数を本人のほかの人に件数でも見せない（docs/nd-factory/beginner-mode.md の「理解をどう見るか」）
 const UNCOUNTED_ENTITIES: ReadonlySet<string> = new Set(["understandings"]);
-// 日ごとに数える操作。利用者が呼び、受けるコードがあるもの
-const COUNTED: readonly OperationDef[] = ALL.filter((op) => op.endpoint === "user" && !UNSERVED.has(op.name) && !UNCOUNTED_ENTITIES.has(op.entity));
+// 変える操作のうち、フロントがひとりでに送り、使ったかを表さないので数えないもの
+const UNCOUNTED_OPERATIONS: ReadonlySet<string> = new Set<OperationName>(["local_browsers.report"]);
+// 日ごとに数え、一覧に出す操作。利用者が呼び、受けるコードがある変える操作。読む操作は、ほとんどが自動の読み直しで、使ったかを表さないので外す。
+// 一覧もここから作るので、前の版が数えた日の行に残る読む操作の数は出ない
+const COUNTED: readonly OperationDef[] = ALL.filter((op) => op.endpoint === "user" && op.access === "write" && !UNSERVED.has(op.name) && !UNCOUNTED_ENTITIES.has(op.entity) && !UNCOUNTED_OPERATIONS.has(op.name));
 // 判定する操作。トグルの機能の操作は、トグルで判定する
-const JUDGED: ReadonlySet<string> = new Set(COUNTED.filter((op) => op.access === "write" && !SELDOM_VERBS.has(op.verb) && !SELDOM_ENTITIES.has(op.entity) && !BY_FLAG.has(op.name)).map((op) => op.name));
+const JUDGED: ReadonlySet<string> = new Set(COUNTED.filter((op) => !SELDOM_VERBS.has(op.verb) && !SELDOM_ENTITIES.has(op.entity) && !BY_FLAG.has(op.name)).map((op) => op.name));
 
 // 判定に使う日数。どの日の行にも居る機能だけを「出してから 14 日たった」とみなす
 export const JUDGED_DAYS = 14;
@@ -199,7 +201,7 @@ async function readUsageDays(db: Db, limit: number): Promise<readonly UsageDayRo
   return page.items.map((raw) => parsed(usageDayCodec, raw).row);
 }
 
-/** saas_feature_usage.get。今あるトグルと操作を 1 件ずつ、判定と日ごとの数で返す */
+/** saas_feature_usage.get。今あるトグルと数える操作を 1 件ずつ、判定と日ごとの数で返す */
 export async function readFeatureUsage(db: Db): Promise<FeatureUsageReport> {
   const rows = await readUsageDays(db, SHOWN_DAYS);
   const usageOf = (kind: "flag" | "operation", name: string, judged: boolean) => {

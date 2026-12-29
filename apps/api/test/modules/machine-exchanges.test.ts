@@ -1,3 +1,4 @@
+import { operationByName } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
 import { machineKeyOf, machineRowNow, newEnv, register, send, serverNonceOf, type Env } from "./machine-harness.ts";
 
@@ -56,13 +57,15 @@ async function post(e: Env, route: string, body: unknown, before: () => void = (
 }
 
 describe("照合を終えた後の操作ごとの処理", () => {
-  it.each(CASES)("$route: 1 回の確定で nonce を進め、記録を 1 行残し、間隔を添えて返す", async ({ route, body, reply, reasons = [], targets = [] }) => {
+  it.each(CASES)("$route: 1 回の確定で nonce を進め、定期の通信でなければ記録を 1 行残し、間隔を添えて返す", async ({ route, body, reply, reasons = [], targets = [] }) => {
     const e = await newEnv();
     const { response, nonce } = await post(e, route, body);
     expect([response.statusCode, response.body]).toEqual([200, reply]);
     expect(serverNonceOf(response)).not.toBe(nonce);
     expect(serverNonceOf(response)).toBe(machineRowNow(e)?.["server_nonce"]);
     const audits = auditsOf(e, route);
+    // 印を持つ操作は、packages/contracts の期待の表が固定する
+    if (operationByName(`machine.${route.replace("/", ".")}`)?.periodic) return expect(audits).toEqual([]);
     expect(audits).toHaveLength(1);
     expect(audits[0]?.["result"]).toEqual({ outcome: "ok", status: 200, reasons });
     expect(audits[0]?.["target_ids"]).toEqual(targets.length === 0 ? [] : expect.arrayContaining([...targets]));

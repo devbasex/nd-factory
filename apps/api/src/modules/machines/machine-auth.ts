@@ -1,4 +1,4 @@
-import { auditItem, type AuditEntry } from "@nd-factory/core/audit";
+import { auditItem, isAuditKept, type AuditEntry } from "@nd-factory/core/audit";
 import type { Clock } from "@nd-factory/core/clock";
 import { cond, writeAtomically, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -134,7 +134,7 @@ function subjectOf(row: MachineRow): DpopSubject {
 
 // 操作の記録の 1 行（入口 machine。主体は持ち主のマシン）。本文・token は載せない。
 // system は、マシンの要求を受けてサーバーが自分で行ったこと（同じ問いへの前の答えの送り直し）の行で、主体を system にし、プロジェクトの区切りに残す
-export function machineAuditEntry(
+function machineAuditEntry(
   deps: Pick<MachineEndpointDeps, "clock">,
   input: { userId: Id<"usr">; machineId: Id<"mch">; requestId: string; operation: string | null; status: number; reasons: readonly string[]; outcome: "ok" | "rejected"; targetIds?: Readonly<Record<string, unknown>>; conversationRole?: "organizer" | "butler"; itemIndex?: number; system?: { readonly projectId: Id<"prj"> }; github?: AuditGithub; browser?: AuditBrowser; placedPlugins?: AuditPlacedPlugins },
 ): AuditEntry {
@@ -156,9 +156,16 @@ export function machineAuditEntry(
   };
 }
 
-export function machineAuditItem(deps: Pick<MachineEndpointDeps, "clock">, input: Parameters<typeof machineAuditEntry>[1]): TransactItem {
-  const op = input.operation === null ? null : (operationByName(input.operation) ?? null);
-  return auditItem(machineAuditEntry(deps, input), op, deps.clock);
+type MachineAudit = Parameters<typeof machineAuditEntry>[1];
+
+const operationOf = ({ operation }: MachineAudit) => (operation === null ? null : (operationByName(operation) ?? null));
+
+export const machineAuditItem = (deps: Pick<MachineEndpointDeps, "clock">, input: MachineAudit): TransactItem => auditItem(machineAuditEntry(deps, input), operationOf(input), deps.clock);
+
+/** 要求そのものの記録。残さないと決まった要求（isAuditKept）では空。marks は、操作の表に無い WebSocket の接続だけが渡す */
+export function keptMachineAudit(deps: Pick<MachineEndpointDeps, "clock">, input: MachineAudit, marks: Parameters<typeof isAuditKept>[1] = operationOf(input)): readonly TransactItem[] {
+  const entry = machineAuditEntry(deps, input);
+  return isAuditKept(entry, marks) ? [auditItem(entry, operationOf(input), deps.clock)] : [];
 }
 
 // token の秘密の部分が、このマシンへ発行した値（使用中・送った未使用・退いた値）のどれかと合うか。
@@ -178,7 +185,7 @@ function attributable(row: MachineRow, token: string, verdictRow: number): boole
   return verdictRow >= 6 || holdsIssuedToken(row, token);
 }
 
-// 持ち主へ結べる拒みは、HTTP の要求でも WebSocket の $connect でも、要求ごとに持ち主の操作の記録へ 1 行残す（Value 4。読み取りを含むすべての操作を記録する）。
+// 持ち主へ結べる拒みは、HTTP の要求でも WebSocket の $connect でも、要求ごとに持ち主の操作の記録へ 1 行残す（Value 4。断った要求は、定期の通信でも残す）。
 // 判定表の「通知」の列の行（3〜7・9〜12）は、port.notify から書く。通知の仕組み（notices）がまだ無いので、持ち主の操作の記録を通知の代わりの置き場にする。
 // 判定表の間引き（1 時間に 1 回まで・10 回を超えたら）は通知を送る回数の決まりで、記録の行は間引かない（記録は要求ごとに残す決まりのため）。間引きは通知の仕組みができた後に通知の側で掛ける
 

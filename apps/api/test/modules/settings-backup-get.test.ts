@@ -312,7 +312,8 @@ describe("守り", () => {
       { file: "teams", index: 0, current: null, current_withheld: true, backup: { team_id: TEAM, name: "acme-new" } },
     ]);
     const audits = JSON.stringify(s.table.rows("audit"));
-    expect(audits).toContain("settings_backups.get");
+    // 本人の読むだけの要求は、行そのものを残さない
+    expect(audits).toBe("[]");
     for (const out of [JSON.stringify(item), s.lines.join("\n"), audits]) for (const hidden of [TOKEN, mine, "example-secret-value"]) expect(out).not.toContain(hidden);
   });
 

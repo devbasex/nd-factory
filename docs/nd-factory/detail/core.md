@@ -2,7 +2,6 @@
 covers:
   - "packages/core/package.json"
   - "packages/core/tsconfig.json"
-  - "packages/core/src/audit.ts"
   - "packages/core/src/clock.ts"
   - "packages/core/src/conditional-write.ts"
   - "packages/core/src/db.ts"
@@ -33,7 +32,7 @@ covers:
 | 状態の変化のログ | `state-changes.ts` | セッションの状態の変化を、書き込みが確定した後に 1 行で出す（[足すログ](../server-diagnosis.md#足すログ)） |
 | テーブルの読み書き | `db.ts`・`conditional-write.ts` | DynamoDB の読み出しと、条件つきの書き込みとトランザクション |
 | 冪等 | `idempotency.ts` | 同じ要求の 2 回目に、前の結果を返す |
-| 操作の記録 | `audit.ts` | 記録の行を作る。本文や設定の値を載せず、ID を載せる。値を載せる例外は、操作ごとに決める（[操作の記録](api.md#操作の記録)） |
+| 操作の記録 | `audit.ts` | 記録の行を作る。本文や設定の値を載せず、ID を載せる。値を載せる例外は、操作ごとに決める（[操作の記録](api.md#操作の記録)）。[書くかの判定](audit-records.md) も持つ |
 | 外への通信 | `outbound.ts`・`retry.ts` | 時間の制限とやり直しの決まり。`https:` のほかへは送らず、転送に従わない |
 | 使える量 | `usage-limit.ts` | 料金プランと使える量の判定 |
 | 要件のファイル | `requirements-file.ts` | オンボーディングの途中の状態 [`requirements.md`](../onboarding.md#途中の状態を残す) の読み書き |

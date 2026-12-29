@@ -307,52 +307,54 @@ export async function forceStopSessions(deps: SessionStopDeps, deadline: Promise
   return { sessions, left: [...left] };
 }
 
-/**
- * `stop`: このPC を休ませる。印を書いて新しい着手を断り、動いているセッションをすべて並べて止め、収集コンテナを止め、
- * nd-factory のコンテナが 1 つも動いていないことを確かめてから「安全に止まりました」と出す。`force` は今すぐ止める（区切りと Git の書き込みを待たない）。
- * 何度打っても、前の印で止めたセッションは戻す対象に残る。`kind` が quit（終了する）でも、止める順は同じである。
- * 常駐が止まる合図（signal）を受けたら、止めている途中の印を残して終わる
- */
-export async function stopMachine(deps: RestDeps, opts: StopOptions): Promise<number> {
-  const command = opts.kind === "quit" ? "quit" : "stop";
-  const before = await readStopMark(deps.dir);
-  const running = await runningSessions(deps);
+/** 休ませる印を書く。`running` は、いま動いているセッション（Docker を呼べなければ null） */
+async function markStopping(deps: RestDeps, opts: StopOptions, before: StopMark | null, running: readonly RunningSession[]): Promise<StopMark> {
   // 休ませている間にもう一度打ったときは、最初に止めた時刻とどこからを保つ。戻している途中に打ったときは、新しく止め直す
   const kept = before?.phase === "starting" ? null : before;
   // 一時停止は人が動かさないと選んだ状態なので、戻す対象に入れない
-  const paused = new Set([...(kept === null ? [] : await readSessionIds(join(deps.dir, PAUSED_FILE))), ...(running ?? []).flatMap((s) => (s.paused ? [s.sessionId] : []))]);
+  const paused = new Set([...(kept === null ? [] : await readSessionIds(join(deps.dir, PAUSED_FILE))), ...running.flatMap((s) => (s.paused ? [s.sessionId] : []))]);
   await writeSessionIds(join(deps.dir, PAUSED_FILE), [...paused]);
   // 操作せずに止まって（Docker の終了など）まだ再開していないものも、戻す対象に入れる
-  const sessions = [...new Set([...(before?.sessions ?? []), ...(running ?? []).map((s) => s.sessionId), ...(await readRunning(deps.dir))])].filter((id) => !paused.has(id));
-  // 印の無い所からは時刻で始める。1 から数え直すと、前の印を見て押した古い「戻す」が、同じ数になった新しい印に当たる。
-  // 終了した後に stop を打っても、常駐は止まったままなので、終了した印のままにする
-  const mark: StopMark = { kind: opts.kind === "quit" || kept?.kind === "quit" ? "quit" : "rest", generation: before === null ? deps.now() : before.generation + 1, stopped_at: kept?.stopped_at ?? new Date(deps.now()).toISOString(), from: kept?.from ?? opts.from ?? "pc", sessions, phase: "stopping", left: [] };
-  // 止め始める前に印を書く。これで、止めている間に届いた始める指示を断る
+  const sessions = [...new Set([...(before?.sessions ?? []), ...running.map((s) => s.sessionId), ...(await readRunning(deps.dir))])].filter((id) => !paused.has(id));
+  const mark: StopMark = {
+    // 終了した後に stop を打っても、常駐は止まったままなので、終了した印のままにする
+    kind: opts.kind === "quit" || kept?.kind === "quit" ? "quit" : "rest",
+    // 印の無い所からは時刻で始める。1 から数え直すと、前の印を見て押した古い「戻す」が、同じ数になった新しい印に当たる
+    generation: before === null ? deps.now() : before.generation + 1,
+    stopped_at: kept?.stopped_at ?? new Date(deps.now()).toISOString(),
+    from: kept?.from ?? opts.from ?? "pc",
+    sessions,
+    phase: "stopping",
+    left: [],
+  };
   await writeStopMark(deps.dir, mark);
-  if (running === null) {
-    deps.out(`Docker を呼べないため、コンテナが止まったかを確かめられません。Docker を起動してから、もう一度 ${command} を実行してください（休ませる印は残したので、新しいセッションは始めません）`);
-    return 1;
-  }
-  if (running.length > 0) deps.out(`${running.length} 個のセッションを${opts.force ? "今すぐ" : "、区切りまで進めてから"}止めています`);
-  const thawed = await Promise.all(running.map(async (session) => !session.paused || (await thaw(deps, session.sessionId))));
-  const frozen = running.filter((_, at) => thawed[at] !== true).map((s) => sessionNames(s.sessionId, deps.machineId));
-  for (const { container } of frozen) deps.out(`${container}: 一時停止から戻せなかったため、一時停止のまま残しました`);
-  if (isAborted(deps)) return 1;
-  const stopping = running.filter((_, at) => thawed[at] === true);
-  await stopSessions(deps, stopping, opts);
-  if (isAborted(deps)) return 1;
-  await waitForCarries(deps, stopping.map((s) => s.sessionId));
-  if (isAborted(deps)) return 1;
-  await dockerStop(deps, deps.collectorName);
+  return mark;
+}
 
-  // 止まったことを確かめる。動いているものが残れば、止め直してもう一度見る。一時停止のまま残したものは、凍ったまま止めない
-  let left = await stillRunning(deps);
-  if (left !== null && left.length > 0) {
-    for (const name of left) if (!frozen.some(({ container, sidecar }) => name === container || name === sidecar)) await dockerStop(deps, name);
-    left = await stillRunning(deps);
-  }
-  if (isAborted(deps)) return 1;
-  await writeStopMark(deps.dir, { ...mark, generation: mark.generation + 1, phase: "stopped", left: left ?? [] });
+/** 一時停止中のセッションを、止められるように戻す。戻せなかったものは、一時停止のまま残したと知らせて frozen に分ける */
+async function thawAll(deps: RestDeps, running: readonly RunningSession[]): Promise<{ readonly stopping: readonly RunningSession[]; readonly frozen: readonly RunningSession[] }> {
+  const thawed = await Promise.all(running.map(async (session) => !session.paused || (await thaw(deps, session.sessionId))));
+  const frozen = running.filter((_, at) => thawed[at] !== true);
+  for (const { sessionId } of frozen) deps.out(`${sessionNames(sessionId, deps.machineId).container}: 一時停止から戻せなかったため、一時停止のまま残しました`);
+  return { stopping: running.filter((_, at) => thawed[at] === true), frozen };
+}
+
+/** 止まったことを確かめ、動いているものの名前を返す（Docker を呼べなければ null）。残れば、止め直してもう一度見る。一時停止のまま残したものは、凍ったまま止めない */
+async function confirmStopped(deps: RestDeps, frozen: readonly RunningSession[]): Promise<string[] | null> {
+  const left = await stillRunning(deps);
+  if (left === null || left.length === 0) return left;
+  const kept = new Set(
+    frozen.flatMap(({ sessionId }) => {
+      const { container, sidecar } = sessionNames(sessionId, deps.machineId);
+      return [container, sidecar];
+    }),
+  );
+  for (const name of left) if (!kept.has(name)) await dockerStop(deps, name);
+  return await stillRunning(deps);
+}
+
+/** 止まったかを確かめた結果を知らせ、終了コードを返す */
+function reportStopped(deps: RestDeps, command: string, left: readonly string[] | null): number {
   if (left === null) {
     deps.out(`Docker を呼べなくなったため、コンテナが止まったかを確かめられませんでした。Docker を起動してから、もう一度 ${command} を実行してください`);
     return 1;
@@ -363,6 +365,37 @@ export async function stopMachine(deps: RestDeps, opts: StopOptions): Promise<nu
   }
   deps.out("安全に止まりました。戻すには start を実行してください");
   return 0;
+}
+
+/**
+ * `stop`: このPC を休ませる。印を書いて新しい着手を断り、動いているセッションをすべて並べて止め、収集コンテナを止め、
+ * nd-factory のコンテナが 1 つも動いていないことを確かめてから「安全に止まりました」と出す。`force` は今すぐ止める（区切りと Git の書き込みを待たない）。
+ * 何度打っても、前の印で止めたセッションは戻す対象に残る。`kind` が quit（終了する）でも、止める順は同じである。
+ * 常駐が止まる合図（signal）を受けたら、止めている途中の印を残して終わる
+ */
+export async function stopMachine(deps: RestDeps, opts: StopOptions): Promise<number> {
+  const command = opts.kind === "quit" ? "quit" : "stop";
+  const before = await readStopMark(deps.dir);
+  const running = await runningSessions(deps);
+  // 止め始める前に印を書く。これで、止めている間に届いた始める指示を断る
+  const mark = await markStopping(deps, opts, before, running ?? []);
+  if (running === null) {
+    deps.out(`Docker を呼べないため、コンテナが止まったかを確かめられません。Docker を起動してから、もう一度 ${command} を実行してください（休ませる印は残したので、新しいセッションは始めません）`);
+    return 1;
+  }
+  if (running.length > 0) deps.out(`${running.length} 個のセッションを${opts.force ? "今すぐ" : "、区切りまで進めてから"}止めています`);
+  const { stopping, frozen } = await thawAll(deps, running);
+  if (isAborted(deps)) return 1;
+  await stopSessions(deps, stopping, opts);
+  if (isAborted(deps)) return 1;
+  await waitForCarries(deps, stopping.map((s) => s.sessionId));
+  if (isAborted(deps)) return 1;
+  await dockerStop(deps, deps.collectorName);
+
+  const left = await confirmStopped(deps, frozen);
+  if (isAborted(deps)) return 1;
+  await writeStopMark(deps.dir, { ...mark, generation: mark.generation + 1, phase: "stopped", left: left ?? [] });
+  return reportStopped(deps, command, left);
 }
 
 /**

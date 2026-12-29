@@ -199,7 +199,8 @@ describe("マシンの経路", () => {
     const logs = r.lines.join("\n");
     const audits = JSON.stringify(r.e.table.rows("audit"));
     expect(logs).toContain("secret_like");
-    expect(audits).toContain("machine.settings_backups.get");
+    // 中身の受け取りは定期の通信なので、行そのものを残さない
+    expect(audits).not.toContain("machine.settings_backups.get");
     expect(audits).toContain("machine.settings_backups.update");
     for (const hidden of [TOKEN, "31415", "run.repairs", "notify.slack", "NPM_TOKEN", "acme/ndf-home", "example-ciphertext", digest]) {
       expect(logs).not.toContain(hidden);

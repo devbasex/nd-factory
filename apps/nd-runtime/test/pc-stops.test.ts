@@ -303,6 +303,67 @@ describe("一時停止中のセッションがあるときに休ませる（#300
   });
 });
 
+// 現状固定。止める順を段ごとに分ける前の、途中で終わる道と、止まったことの確かめの分かれ道（#3392）
+describe("休ませる途中で終わる・止まったと確かめられない", () => {
+  const NAMES = "{{.Names}}";
+  const stops = (docker: FakeDocker): string[] => docker.calls.flatMap(([name, target = ""]) => (name === "stop" ? [target] : []));
+
+  it.each([
+    ["動いているセッションを調べている間", (args: readonly string[]) => args[0] === "ps", { stopped: [], collector: true }],
+    ["収集コンテナを止めている間", (args: readonly string[]) => args[0] === "stop" && args[1] === COLLECTOR, { stopped: [RUNNING_A, RUNNING_B], collector: false }],
+    ["止まったかを確かめている間", (args: readonly string[]) => args.includes(NAMES), { stopped: [RUNNING_A, RUNNING_B], collector: false }],
+  ])("%sに常駐が止まる合図を受けたら、そこで終わり、止めている途中の印を残す", async (_name, isCut, { stopped, collector }) => {
+    const docker = fakeDocker();
+    const aborting = new AbortController();
+    const cut: CommandRunner = async (args, opts) => {
+      if (isCut(args)) aborting.abort();
+      return await docker.runner(args, opts);
+    };
+    const deps = depsOf(docker, { docker: cut, signal: aborting.signal });
+    expect(await stopMachine(deps, { force: true })).toBe(1);
+    expect([RUNNING_A, RUNNING_B].filter((id) => docker.containers.get(`nd-${id}`)?.running === false)).toEqual(stopped);
+    expect(docker.containers.get(COLLECTOR)?.running).toBe(collector);
+    expect(await readStopMark(dir)).toMatchObject({ phase: "stopping", left: [], sessions: [RUNNING_A, RUNNING_B] });
+    expect(deps.lines).toEqual(["2 個のセッションを今すぐ止めています"]);
+  });
+
+  it("再開用のコピーを待つ間に合図を受けたら、収集コンテナを止めずに終わる", async () => {
+    await writeFile(join(dir, "lock"), `${process.pid}\n`);
+    await writeCarryWaits(dir, []);
+    const docker = fakeDocker();
+    const aborting = new AbortController();
+    expect(await stopMachine(depsOf(docker, { signal: aborting.signal, wait: async () => aborting.abort() }), { force: true })).toBe(1);
+    expect(runningNames(docker).sort()).toEqual([USER_CONTAINER, COLLECTOR].sort());
+    expect((await readStopMark(dir))?.phase).toBe("stopping");
+  });
+
+  it("1 回で止まらなかったコンテナは止め直し、止まれば安全に止まったと出す", async () => {
+    const docker = fakeDocker();
+    let ignored = 1;
+    const slow: CommandRunner = async (args, opts) => (args[0] === "stop" && args[1] === `nd-${RUNNING_B}` && ignored-- > 0 ? { code: 1, stdout: "", stderr: "timeout" } : await docker.runner(args, opts));
+    const deps = depsOf(docker, { docker: slow });
+    expect(await stopMachine(deps, { force: false })).toBe(0);
+    expect(stops(docker).at(-1)).toBe(`nd-${RUNNING_B}`);
+    expect(deps.lines).toEqual(["2 個のセッションを、区切りまで進めてから止めています", "安全に止まりました。戻すには start を実行してください"]);
+    expect(await readStopMark(dir)).toMatchObject({ phase: "stopped", left: [], from: "pc", kind: "rest" });
+  });
+
+  it.each([
+    ["rest", "stop"],
+    ["quit", "quit"],
+  ] as const)("止めた後に Docker を呼べなくなったら、確かめられなかったと知らせて失敗で返す（%s）", async (kind, command) => {
+    const docker = fakeDocker();
+    const lost: CommandRunner = async (args, opts) => {
+      if (args.includes(NAMES)) docker.unplug();
+      return await docker.runner(args, opts);
+    };
+    const deps = depsOf(docker, { docker: lost });
+    expect(await stopMachine(deps, { force: true, kind, from: "front" })).toBe(1);
+    expect(deps.lines.at(-1)).toBe(`Docker を呼べなくなったため、コンテナが止まったかを確かめられませんでした。Docker を起動してから、もう一度 ${command} を実行してください`);
+    expect(await readStopMark(dir)).toMatchObject({ phase: "stopped", left: [], kind, from: "front" });
+  });
+});
+
 describe("休ませた PC を戻す（start）", () => {
   it("収集コンテナを起こし、印を「戻している途中」にして始める指示を受ける。印に残す再開の対象は休ませる前に動いていたものだけで、もともと止まっていたものは起こさない", async () => {
     const docker = fakeDocker();

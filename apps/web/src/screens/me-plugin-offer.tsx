@@ -15,11 +15,10 @@ import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 type Plugin = ListRow<"plugins.list">;
 type Content = Folder["contents"][number];
 
-// 共通の文では、プラグインの追加で何が起きたかが伝わらない理由。connector_not_ready だけは API の理由でなく、コネクタをつなぐ機能ができるまでの間の理由
-type OwnReason = PluginProblem | "catalog_unavailable" | "connector_not_ready" | "feature_disabled" | "name_taken" | "not_found" | "plugin_limit";
+// 共通の文では、プラグインの追加で何が起きたかが伝わらない理由
+type OwnReason = PluginProblem | "catalog_unavailable" | "feature_disabled" | "name_taken" | "not_found" | "plugin_limit";
 const REFUSED: Readonly<Record<OwnReason, MessageKey>> = {
   catalog_unavailable: "screens.plugins.refused.catalog_unavailable",
-  connector_not_ready: "screens.plugins.refused.connector_not_ready",
   feature_disabled: "screens.plugins.refused.feature_disabled",
   name_taken: "screens.plugins.refused.name_taken",
   not_found: "screens.plugins.refused.not_found",
@@ -107,9 +106,9 @@ type OfferProps = {
   description: string | null;
   // 提供元の文
   from: string;
-  kind: "connector" | "plugin" | "skill" | null;
-  // 入れる所。リポジトリから入れないコネクタは null
-  place: Place | null;
+  kind: "plugin" | "skill" | null;
+  // 入れる所
+  place: Place;
   // 中身。読めていなければ null
   folder: Folder | null;
   // 追加できない理由。追加できるか、まだ分からなければ null
@@ -124,9 +123,9 @@ type OfferProps = {
 export function PluginOffer({ mark, name, description, from, kind, place, folder, refused, isReading = false, isOfficial = false, adding, online, onView }: OfferProps) {
   const { t } = useI18n();
   const contents = folder?.contents ?? [];
-  const isAdded = place !== null && adding.isAdded(place);
-  const isPressed = place !== null && adding.isPressed(place);
-  const undo = place === null ? null : adding.undoOf(place, name);
+  const isAdded = adding.isAdded(place);
+  const isPressed = adding.isPressed(place);
+  const undo = adding.undoOf(place, name);
   const [looking, setLooking] = useState(false);
   const inside = useId();
   const row = useInView<HTMLLIElement>(onView);
@@ -136,7 +135,7 @@ export function PluginOffer({ mark, name, description, from, kind, place, folder
     if (isPressed && document.activeElement === document.body) act.current?.querySelector("button")?.focus();
   }, [isPressed, isAdded, undo === null]);
   const counts = kindsOf(contents).map((each) => `${t(`screens.plugins.contents.${each}`)} ${contents.filter((c) => c.kind === each).length}`);
-  const canAdd = place !== null && folder !== null && refused === null && !isAdded;
+  const canAdd = folder !== null && refused === null && !isAdded;
   return (
     <li ref={row} {...mark}>
       <div className="nd-plugin-offer">
@@ -181,7 +180,7 @@ export function PluginOffer({ mark, name, description, from, kind, place, folder
         </div>
       </div>
       {isPressed ? <ActionNotes action={adding.action} online={online} /> : null}
-      {looking && folder !== null && place !== null ? (
+      {looking && folder !== null ? (
         <div id={inside} className="nd-plugin-more" data-part="look">
           <Inside {...{ folder, place, isOfficial }} />
         </div>

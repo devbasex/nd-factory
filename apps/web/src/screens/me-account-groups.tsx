@@ -1,6 +1,7 @@
 import { ACCOUNT_GROUP_NAME_MAX, type AccountGroupRef, accountGroupRef, FIRST_ACCOUNT_GROUP } from "@nd-factory/contracts/rows/account-groups";
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
+import { returnedGroup } from "../app/connector-flow.ts";
 import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -46,7 +47,8 @@ export function AccountGroups({ client, io, returnTo, children }: { client: Clie
   const { t } = useI18n();
   const isOn = useContext(FeatureFlagsContext).get("account_groups") === true;
   const [listed, setListed] = useState<readonly AccountGroup[]>([]);
-  const [selected, setSelected] = useState<AccountGroupRef>(FIRST_ACCOUNT_GROUP);
+  // コネクタの相手の許可のページから戻ったときは、つなぎ始めたときに選んでいたものから始める
+  const [selected, setSelected] = useState<AccountGroupRef>(() => returnedGroup(window.sessionStorage) ?? FIRST_ACCOUNT_GROUP);
   const [opened, setOpened] = useState<Opened | null>(null);
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.accountGroups.failed", rejectedKey });
   const online = io.online();
