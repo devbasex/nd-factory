@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { FEATURE_DISABLED, NOTICE_FLAGS } from "@nd-factory/contracts/feature-flags";
 import { digestHoursOf, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
+import type { Principal } from "@nd-factory/core/auth";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -45,13 +46,16 @@ async function newestNotices(db: Db, userId: string, accept: (row: NoticeRow) =>
 type ListedNotice = NoticeRow & { readonly project_id: string; readonly kind: Exclude<NoticeRow["kind"], "storage"> };
 const listed = (row: NoticeRow): row is ListedNotice => row.project_id !== undefined && row.kind !== "storage";
 
+// 持ち主だけが読める依頼の通知は、依頼と同じく、本人のログインにだけ見せる（委任には無いものと同じ）
+const readable = (principal: Principal, row: NoticeRow): boolean => row.owner_only !== true || principal.kind === "human";
+
 const listHandler =
   (deps: NoticeModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as Page;
     const visible = new Set<string>(await deps.visibleProjects(ctx.principal));
     const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
-    const rows = (await newestNotices(ctx.db, personOf(ctx), (row) => listed(row) && visible.has(row.project_id), limit + 1, item.cursor)).map((n) => n.row).filter(listed);
+    const rows = (await newestNotices(ctx.db, personOf(ctx), (row) => listed(row) && visible.has(row.project_id) && readable(ctx.principal, row), limit + 1, item.cursor)).map((n) => n.row).filter(listed);
     const items = rows.slice(0, limit);
     const last = items.at(-1);
     return {
@@ -68,7 +72,7 @@ const markReadHandler =
   (deps: NoticeModuleDeps): Handler =>
   async (raw, ctx) => {
     const { notice_id, via } = raw as { readonly notice_id: string; readonly via?: DestinationRow["kind"] };
-    const [read] = await newestNotices(ctx.db, personOf(ctx), (row) => row.notice_id === notice_id, 1);
+    const [read] = await newestNotices(ctx.db, personOf(ctx), (row) => row.notice_id === notice_id && readable(ctx.principal, row), 1);
     if (read === undefined || !(await deps.visibleProjects(ctx.principal)).some((id) => id === read.row.project_id)) return NOT_FOUND;
     if (read.row.read_at !== undefined) return done({ notice_id, read_at: read.row.read_at });
     const read_at = ctx.clock.iso();

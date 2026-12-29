@@ -57,10 +57,14 @@ export async function pullTitlesOf(github: Github, db: Db, projectId: string, na
 export const requestAnswerable = (waited: boolean, pr: number | undefined | null, askedHead: string | null, now: PullRequestNow | null, held = false): boolean =>
   isAnswerable({ kind: "request", waited, held, pull: pr === undefined || pr === null ? null : { asked_head: askedHead, now } });
 
-/** 同じ承認か。PR を持つ依頼は同じリポジトリの同じ PR の同じ区分、PR を持たない依頼は同じ区分の同じ資料（要約値） */
+/**
+ * 同じ承認か。PR を持つ依頼は同じリポジトリの同じ PR の同じ区分、PR を持たない依頼は同じ区分の同じ資料（要約値）。
+ * 持ち主だけが読める依頼は、同じ持ち主の依頼とだけ比べる（ほかの人の依頼を取り消さず、あることも伝えない）
+ */
 const sameRequest = (a: ApprovalRow, b: ApprovalRow): boolean =>
   a.project_id === b.project_id &&
   a.gate === b.gate &&
+  ((a.owner_only !== true && b.owner_only !== true) || a.origin?.owner_id === b.origin?.owner_id) &&
   (a.pr === undefined ? b.pr === undefined && a.material_digest === b.material_digest : a.pr === b.pr && repositoryOf(a)?.toLowerCase() === repositoryOf(b)?.toLowerCase());
 
 /**

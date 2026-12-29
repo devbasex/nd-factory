@@ -455,6 +455,8 @@ export const approvalRow = overwriteRow(1, {
   relay_by: triageState.exclude(["human"]).optional(),
   // 同じ出所と要約値の問いへ前の答えを送り直した後に、また来た依頼（docs/nd-factory/detail/decisions.md の「同じ問いへ前の答えを送り直す」）。捌く者へ頼む文に経緯を添える
   repeated: z.literal(true).optional(),
+  // 持ち主だけが読める印。プロジェクトに登録していないリポジトリの質問と検証依頼に、作るときに付ける。origin.owner_id の本人のほかには、無い依頼と同じに扱う（#3487）
+  owner_only: z.literal(true).optional(),
 });
 export type ApprovalRow = z.infer<typeof approvalRow>;
 export const approvalKey = (row: Pick<ApprovalRow, "project_id" | "approval_id">): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `APPROVAL#${row.approval_id}` });

@@ -21,16 +21,17 @@ export async function canSee(db: Db, userId: string, projectId: string | undefin
   return teamId !== undefined && (await seatOf(db, teamId, userId as Id<"usr">)) !== null;
 }
 
-// 始めた人。始めた人がプロジェクトを見られなければ、今割り当てたチームの持ち主
-async function recipientsOf(db: Db, projectId: string, startedBy: string): Promise<string[]> {
+// 始めた人。始めた人がプロジェクトを見られなければ、今割り当てたチームの持ち主。始めた人だけが読める依頼（ownerOnly）は、ほかの人へ回さない
+async function recipientsOf(db: Db, projectId: string, startedBy: string, ownerOnly: boolean): Promise<string[]> {
   const teamId = await teamOf(db, projectId);
   if (teamId === undefined) return [];
   if ((await seatOf(db, teamId, startedBy as Id<"usr">)) !== null) return [startedBy];
+  if (ownerOnly) return [];
   const owners = (await readTeamSeats(db, teamId)).filter((s) => s.row.role === "owner");
   return owners.slice(0, OWNERS_MAX).map((s) => s.row.user_id);
 }
 
-type About = { readonly project_id: string } & Pick<NoticeRow, "kind" | "target_id" | "approval"> & { readonly started_by: string; readonly issues: readonly { readonly issue: string }[] };
+type About = { readonly project_id: string } & Pick<NoticeRow, "kind" | "target_id" | "approval" | "owner_only"> & { readonly started_by: string; readonly issues: readonly { readonly issue: string }[] };
 
 // owner/name#番号 の番号
 export const numberOf = (issue: string): number => Number(issue.slice(issue.lastIndexOf("#") + 1));
@@ -40,7 +41,7 @@ export async function noticeWrites(db: Db, about: About, now: string): Promise<T
   // 文に要る番号だけを持つ。リポジトリの名前は入れない
   const row = { ...rest, ...(issues.length === 0 ? {} : { issue_numbers: issues.map((i) => numberOf(i.issue)) }), ...(approval === undefined ? {} : { approval }) };
   const clock = createClock(() => Date.parse(now));
-  return (await recipientsOf(db, about.project_id, started_by)).map((user_id) =>
+  return (await recipientsOf(db, about.project_id, started_by, about.owner_only === true)).map((user_id) =>
     putIfAbsent({ table: "notices", item: rowToCreate(noticeCodec, { ...row, version: 1, notice_id: newId("ntc", clock), user_id, occurred_at: now, deliveries: {}, expire_at: noticeExpireAt({ occurred_at: now }) }), onConflict: "rebuild" }),
   );
 }

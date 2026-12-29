@@ -43,7 +43,7 @@ export type ScopeReader = {
   // チームに今割り当てたプロジェクト。team-projects の索引の候補を、プロジェクトの行の強い整合の読みで確かめた分だけ
   projectsOfTeams(teamIds: readonly TeamId[]): Promise<readonly TeamProject[]>;
   // 要素の対象。ID の形が操作と合わない・対象が無いときは null
-  projectOfTarget(op: OperationDef, item: unknown): Promise<Target | null>;
+  projectOfTarget(op: OperationDef, item: unknown, principal: Principal): Promise<Target | null>;
   // 手元のマシンに今割り当てた実行（実行の行を強い整合で読む）
   laneOf(principal: MachinePrincipal): Promise<readonly LaneAssignment[]>;
   // 要素が、割り当てを移す途中のプロジェクトの名前だけを読む要素なら、その移す先。ほかは null
@@ -223,7 +223,7 @@ const isSeenByAnyPerson = (principal: Principal, target: Target): boolean =>
 
 // 要素ごと: 見えない → 人だけの要素 → 役割 の順。見えない要素は役割を照らさない
 async function itemAuthz(principal: Principal, viewOnce: () => Promise<View>, op: OperationDef, item: unknown, scope: ScopeReader, stage: ConfirmationStage): Promise<ItemAuthz> {
-  const target = await scope.projectOfTarget(op, item);
+  const target = await scope.projectOfTarget(op, item, principal);
   if (target === null) return NOT_FOUND;
   const seen: Seen | null = isSeenByAnyPerson(principal, target) ? { projectId: null, role: null } : await visibility(await viewOnce(), op, item, target, scope);
   if (seen === null) return NOT_FOUND;

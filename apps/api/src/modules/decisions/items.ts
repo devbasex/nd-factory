@@ -14,7 +14,7 @@ const TITLE_MAX = 200;
  * 答えの行は呼び手が足す
  */
 export function approvalItems(
-  about: Pick<ApprovalRow, "approval_id" | "project_id" | "origin" | "tracker" | "issue" | "pr" | "notice_pending" | "issuer" | "triage" | "triage_until" | "triage_reason" | "repeated" | "answer_id">,
+  about: Pick<ApprovalRow, "approval_id" | "project_id" | "origin" | "tracker" | "issue" | "pr" | "notice_pending" | "issuer" | "triage" | "triage_until" | "triage_reason" | "repeated" | "owner_only" | "answer_id">,
   request: Pick<ApprovalRequest, "step" | "what" | "digest" | "material">,
   now: string,
 ): TransactItem[] {

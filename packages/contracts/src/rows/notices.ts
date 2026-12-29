@@ -67,6 +67,8 @@ export const noticeRow = overwriteRow(1, {
   approval: z
     .strictObject({ gate: approvalGate, ci: z.enum(["passed", "none"]), version: z.string().min(1).max(NOTICE_VERSION_MAX).optional(), behavior: z.string().min(1).max(NOTICE_BEHAVIOR_MAX).optional() })
     .optional(),
+  // 持ち主だけが読める依頼（依頼の行の owner_only）の通知。題と番号を通知先へ送らず、本人の委任にも見せない
+  owner_only: z.literal(true).optional(),
   occurred_at: utcDateTime,
   read_at: utcDateTime.optional(),
   // 通知先の ID から送達の状態への地図
