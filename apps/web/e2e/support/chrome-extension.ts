@@ -1,6 +1,6 @@
 import { type BrowserContext, chromium, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -13,10 +13,18 @@ type Options = { baseURL: string | undefined; viewport: { width: number; height:
 /** 空のフォルダー */
 export const newFolder = (): string => mkdtempSync(join(tmpdir(), "nd-extension-"));
 
-/** 拡張機能を束ねたフォルダー。ほかのテストと並んで束ねても混ざらないよう、出力をテストごとに分ける */
+/** 束ねた拡張機能。束ねるのは、テストを流すプロセスごとに 1 度だけにする */
+let bundled: string | null = null;
+
+/** 拡張機能を束ねたフォルダー。マニフェストをテストごとに書き替えるので、束ねたものを写して渡す */
 export function buildExtension(): string {
+  if (bundled === null) {
+    const built = newFolder();
+    execFileSync("npx", ["vite", "build", "--logLevel", "error", "--outDir", built, "--emptyOutDir"], { cwd: EXTENSION });
+    bundled = built;
+  }
   const folder = newFolder();
-  execFileSync("npx", ["vite", "build", "--logLevel", "error", "--outDir", folder, "--emptyOutDir"], { cwd: EXTENSION });
+  cpSync(bundled, folder, { recursive: true });
   return folder;
 }
 
@@ -25,8 +33,8 @@ export async function openExtensionChrome({ baseURL, viewport, locale, args = []
   const extension = buildExtension();
   // アイコンの窓でこのオリジンを足した後と同じにする。窓から足す所は apps/browser-extension/e2e/origin.spec.ts が見る
   const manifest = join(extension, "manifest.json");
-  const bundled = JSON.parse(readFileSync(manifest, "utf8")) as { host_permissions: string[] };
-  writeFileSync(manifest, JSON.stringify({ ...bundled, host_permissions: [...bundled.host_permissions, `${baseURL!}/*`] }));
+  const written = JSON.parse(readFileSync(manifest, "utf8")) as { host_permissions: string[] };
+  writeFileSync(manifest, JSON.stringify({ ...written, host_permissions: [...written.host_permissions, `${baseURL!}/*`] }));
   const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), "nd-profile-")), {
     // 拡張機能は、headless 専用の Chromium（既定）では動かない
     channel: "chromium",

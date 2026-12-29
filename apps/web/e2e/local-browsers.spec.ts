@@ -1,11 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { ageExtension, buildExtension, buildStoreExtension, chooseFolder, openExtensionChrome, openUnaddedChrome } from "./support/chrome-extension.ts";
+import { expect, type Page, test } from "@playwright/test";
+import { ageExtension, buildExtension, buildStoreExtension, chooseFolder, openUnaddedChrome } from "./support/chrome-extension.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, stubNetwork } from "./support/network.ts";
 
-// 設定の「PC の Chrome」（#2215。docs/nd-factory/local-browser.md の「設定の一覧と登録」）。拡張機能を入れた本物の Chromium で、登録から削除までを通す
+// 設定の「PC の Chrome」（#2215。docs/nd-factory/local-browser.md の「設定の一覧と登録」）。拡張機能を入れた本物の Chromium で、追加から登録・削除までと、フォルダーでの更新を通す。
+// 案内の出し分け・名前の変更・断られたときは test/local-browsers.test.tsx が見る
 
 const SETTINGS = "/me?item=browsers";
 
@@ -14,14 +15,14 @@ const DEVELOPER_TOOLS = /\bgit\b|Node\.js|\bnpm\b|ターミナル|リポジト�
 
 type Row = Record<string, unknown>;
 
-/** 登録を持つ作り物の API。`on` はフィーチャートグル local_browser */
-function worldOf(on: boolean): LocalWorld {
+/** 登録を持つ作り物の API */
+function worldOf(): LocalWorld {
   let rows: Row[] = [];
   const world = newWorld();
   const rowOf = (id: unknown) => rows.find((row) => row["local_browser_id"] === id);
   world.replies = {
     "teams.list": listOf([{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme", my_role: "owner" }]),
-    "feature_flags.get": { ok: true, item: { flags: [{ name: "local_browser", on }] } },
+    "feature_flags.get": { ok: true, item: { flags: [{ name: "local_browser", on: true }] } },
     "allowed_domains.list": listOf([]),
     "notification_targets.list": listOf([]),
     "secrets.list": listOf([]),
@@ -31,11 +32,6 @@ function worldOf(on: boolean): LocalWorld {
       rows = [...rows, row];
       return { ok: true, item: row };
     },
-    "local_browsers.update": ({ local_browser_id, name }: Row) => {
-      const next = { ...rowOf(local_browser_id), name, version: 2 };
-      rows = rows.map((row) => (row["local_browser_id"] === local_browser_id ? next : row));
-      return { ok: true, item: next };
-    },
     "local_browsers.delete": ({ local_browser_id }: Row) => {
       rows = rows.filter((row) => row !== rowOf(local_browser_id));
       return { ok: true, item: { local_browser_id } };
@@ -44,8 +40,8 @@ function worldOf(on: boolean): LocalWorld {
   return world;
 }
 
-async function openSettings(page: Page, on = true): Promise<LocalWorld> {
-  const world = worldOf(on);
+async function openSettings(page: Page): Promise<LocalWorld> {
+  const world = worldOf();
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
   await signIn(page, SETTINGS);
@@ -61,61 +57,7 @@ async function sound(page: Page): Promise<void> {
   expect((await new AxeBuilder({ page }).include('[data-part="local-browsers"]').analyze()).violations).toEqual([]);
 }
 
-test.describe("拡張機能を入れた Chromium", () => {
-  let context: BrowserContext;
-
-  test.beforeEach(async ({ baseURL, viewport, locale }) => {
-    context = await openExtensionChrome({ baseURL, viewport, locale });
-  });
-  test.afterEach(() => context.close());
-
-  test("登録し、名前を変え、確認のダイアログを挟まずに削除し、もう一度登録できる", async () => {
-    const page = context.pages()[0]!;
-    const world = await openSettings(page);
-    const list = section(page);
-    const register = list.getByRole("button", { name: "この Chrome を登録" });
-    await expect(list).toContainText("登録した Chrome はまだありません");
-    await expect(list.locator('[data-part="install-guide"]')).toHaveCount(0);
-
-    await register.click();
-    const row = list.locator("[data-browser]");
-    // どの OS で打っても、幅の枠（devices["Desktop Chrome"]）のユーザーエージェントは Windows である
-    await expect(row).toContainText("Windows の Chrome");
-    await expect(row).toContainText("この Chrome");
-    await expect(register).toHaveCount(0);
-    const [created] = sent(world, "local_browsers.create");
-    expect(created).toMatchObject({ os: "windows", public_key: expect.stringMatching(/^B[\w-]{86}$/) });
-
-    await row.getByRole("button", { name: "Windows の Chrome の名前を変更" }).click();
-    await page.getByRole("dialog").getByLabel("Chrome の名前").fill("acme の Chrome");
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(row.locator("strong")).toHaveText("acme の Chrome");
-    await sound(page);
-
-    // 開き直しても、同じ拡張機能を「この Chrome」と見分ける
-    await page.reload();
-    await expect(row).toContainText("この Chrome");
-    await expect(register).toHaveCount(0);
-
-    await row.getByRole("button", { name: "acme の Chrome を削除" }).click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(row).toHaveCount(0);
-    expect(sent(world, "local_browsers.delete")).toEqual([{ local_browser_id: expect.stringMatching(/^lbr_/) }]);
-
-    // 自分で削除した Chrome は、開き直しただけでは登録し直されない
-    await page.reload();
-    await expect(register).toBeEnabled();
-    expect(sent(world, "local_browsers.create")).toHaveLength(1);
-
-    await register.click();
-    await expect(row).toHaveCount(1);
-    expect(sent(world, "local_browsers.create")[1]).toMatchObject({ public_key: created!["public_key"] });
-  });
-
-});
-
-test("ストアの案内を出し、ストアと同じ形の拡張機能は、アイコンの「この nd-factory を使う」と許可だけで登録済みになり、古くても更新の案内を出さない", async ({ baseURL, viewport, locale }) => {
+test("ストアと同じ形の拡張機能は、アイコンの「この nd-factory を使う」と許可だけで登録済みになり、古くても更新の案内を出さず、削除した後は、開き直しても押すまで登録し直さない", async ({ baseURL, viewport, locale }) => {
   const folder = buildStoreExtension();
   ageExtension(folder);
   const { context, allow } = await openUnaddedChrome(folder, { baseURL, viewport, locale });
@@ -125,14 +67,33 @@ test("ストアの案内を出し、ストアと同じ形の拡張機能は、�
     const list = section(page);
     const guide = list.locator('[data-part="install-guide"]');
     await expect(guide.getByRole("link", { name: "Chrome ウェブストアを開く" })).toHaveAttribute("href", /^https:\/\/chromewebstore\.google\.com\/detail\/[a-p]{32}$/);
-    await expect(guide.getByRole("button")).toHaveCount(0);
+    await expect(guide).not.toContainText(DEVELOPER_TOOLS);
+    await sound(page);
     expect(sent(world, "local_browsers.create")).toEqual([]);
 
     await allow(page);
     await expect(list.locator("[data-browser]")).toContainText("この Chrome");
     await expect(page.locator("html")).toHaveAttribute("data-nd-browser-extension", "2020.101.1.1");
     await expect(list.locator('[data-part="install-guide"], [data-part="update-guide"]')).toHaveCount(0);
+    const [created] = sent(world, "local_browsers.create");
+    // どの OS で打っても、幅の枠（devices["Desktop Chrome"]）のユーザーエージェントは Windows である
+    expect(created).toMatchObject({ os: "windows", public_key: expect.stringMatching(/^B[\w-]{86}$/) });
+    await sound(page);
+
+    // 開き直しても、同じ拡張機能を「この Chrome」と見分ける
+    const row = list.locator("[data-browser]");
+    const register = list.getByRole("button", { name: "この Chrome を登録" });
+    await page.reload();
+    await expect(row).toContainText("この Chrome");
+    await expect(register).toHaveCount(0);
+    await row.getByRole("button", { name: "Windows の Chrome を削除" }).click();
+    await expect(row).toHaveCount(0);
+    await page.reload();
+    await expect(register).toBeEnabled();
     expect(sent(world, "local_browsers.create")).toHaveLength(1);
+    await register.click();
+    await expect(row).toHaveCount(1);
+    expect(sent(world, "local_browsers.create")[1]).toMatchObject({ public_key: created!["public_key"] });
   } finally {
     await context.close();
   }
@@ -181,14 +142,4 @@ test("古い拡張機能は、1 回目はフォルダーを選んで、2 回目�
   } finally {
     await context.close();
   }
-});
-
-test("拡張機能が無ければ、登録のボタンの代わりにインストールの案内を出し、崩れない", async ({ page }) => {
-  await page.emulateMedia({ colorScheme: "dark" });
-  await openSettings(page);
-  const guide = section(page).locator('[data-part="install-guide"]');
-  await expect(guide).toContainText("拡張機能「nd-factory Chrome 接続」のアイコン");
-  await expect(guide).not.toContainText(DEVELOPER_TOOLS);
-  await expect(section(page).getByRole("button", { name: "この Chrome を登録" })).toHaveCount(0);
-  await sound(page);
 });

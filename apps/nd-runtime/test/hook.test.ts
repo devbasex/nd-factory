@@ -206,11 +206,11 @@ describe("hook: 会話の状態", () => {
   const event = (name: string): string => input({ hook_event_name: name, background_tasks: [{}] });
   const read = async () => (await listSessions(relayDir, "dev-1"))[0];
 
-  it("Claude Code のプロセスをセッションファイルに残し、UserPromptSubmit から Stop・Interrupt までを作業の途中にする（対話でない起動でも）", async () => {
+  it("Claude Code のプロセスをセッションファイルに残し、UserPromptSubmit から Stop・Interrupt・StopFailure までを作業の途中にする（対話でない起動でも）", async () => {
     const own = { pid: process.pid, started: await processStart(process.pid) };
     await run("hook", { stdin: input(), env });
     expect(await read()).toMatchObject({ process: own });
-    for (const end of ["Stop", "Interrupt"]) {
+    for (const end of ["Stop", "Interrupt", "StopFailure"]) {
       await run("hook", { stdin: prompt(), env });
       expect(await read()).toMatchObject({ process: own, working: true });
       // 会話の圧縮は、作業の途中でも起きる
@@ -418,6 +418,31 @@ describe("hook: フロントから会話へ送る文", () => {
       // 応答の途中に置いた文も、止めた後に渡る
       expect(await put()).toMatchObject({ phase: "busy", message: MESSAGE.input_id });
       expect(await hookAt("Interrupt", startedMs + 1_000, wait)).toEqual({ code: 0, err: [] });
+      expect(await waiting).toEqual({ code: 2, err: [MESSAGE.text] });
+      await put(null);
+    }
+  });
+
+  it("応答が誤りで切れても、作業の途中の印を消し、控えていた hook が、途中に置いた文も後から置いた文も渡す。サブエージェントの応答が切れても終わりにしない（#3308）", async () => {
+    await run("hook", { stdin: input(), env: CLI });
+    let last: string | undefined;
+    for (const [startedMs, placedFirst] of [[1_000, true], [3_000, false]] as const) {
+      await hookAt("UserPromptSubmit", startedMs, false);
+      const waiting = hookAt("UserPromptSubmit", startedMs, true);
+      last = await standby(last);
+      if (placedFirst) await put();
+      const failed = async (over: Record<string, unknown>) => {
+        const fake = fakeIo({ home, env: CLI, stdin: event("StopFailure", { error: "unknown", ...over }) });
+        fake.io.scriptPath = join(state, "nd-runtime.mjs");
+        expect(await hookCommand(fake.io, relayRoot, undefined, { startedMs: startedMs + 1_000 })).toBe(0);
+        return (await listSessions(relayDir, "dev-1"))[0];
+      };
+      expect(await failed({ agent_id: "a1" })).toMatchObject({ working: true });
+      expect(await failed({})).not.toHaveProperty("working");
+      if (!placedFirst) {
+        await idle();
+        await put();
+      }
       expect(await waiting).toEqual({ code: 2, err: [MESSAGE.text] });
       await put(null);
     }
@@ -1083,7 +1108,7 @@ describe("hook-install・hook-uninstall", () => {
       expect(JSON.parse(once)).toEqual({
         ...original,
         hooks: { ...original.hooks, SessionStart: [...(original.hooks?.SessionStart ?? []), own, wait], SessionEnd: [own], PermissionRequest: [{ ...question, hooks: [{ ...own.hooks[0], timeout: 86_400 }] }], PostToolUse: [question],
-          PostToolBatch: [own], UserPromptSubmit: [own, wait], Stop: [wait], Interrupt: [own] },
+          PostToolBatch: [own], UserPromptSubmit: [own, wait], Stop: [wait], Interrupt: [own], StopFailure: [own] },
         statusLine: { type: "command", command: `/usr/bin/node ${join(state, "nd-runtime.mjs")} statusline` },
       });
       expect((await run("hook-uninstall", { script })).code).toBe(0);
@@ -1141,6 +1166,7 @@ describe("hook-install・hook-uninstall", () => {
         UserPromptSubmit: [...own, ...wait],
         Stop: wait,
         Interrupt: own,
+        StopFailure: own,
       },
       statusLine: { type: "command", command: `${link} ${join(state, "nd-runtime.mjs")} statusline` },
     });

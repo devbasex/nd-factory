@@ -38,6 +38,11 @@
 "ok": false,
 "status": 409,
 "reason": "state_mismatch"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "required_flag_off"
 }
 ],
 "byRole": null,

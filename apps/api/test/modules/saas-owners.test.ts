@@ -480,6 +480,7 @@ describe("フラグの値を変える", () => {
       { name: "pc_diagnosis_guide", kind: "release", remove_by: "2027-03-28", global: null, users: [] },
       { name: "account_groups", kind: "release", remove_by: "2027-03-28", global: null, users: [] },
       { name: "stopped_session_reading", kind: "release", remove_by: "2027-03-28", global: null, users: [] },
+      { name: "guide.kids_mode", kind: "release", remove_by: "2027-03-28", global: null, users: [] },
     ]);
     expect(await w.call(human(A), "saas_flags.update", { name: "notice.slack", level: "user", user_id: B, value: "unset", version: 1 })).toEqual({ ok: true, item: { name: "notice.slack", level: "user", user_id: B, on: null, version: null } });
     expect(w.saasRecords().map((r) => r.saas)).toEqual([
@@ -488,6 +489,22 @@ describe("フラグの値を変える", () => {
       [{ kind: "flag", name: "notice.slack", level: "user", user_id: B, before: null, after: true }],
       [{ kind: "flag", name: "notice.slack", level: "user", user_id: B, before: true, after: null }],
     ]);
+  });
+
+  it("先に要るトグルが Off の人へは、On にできない（409 required_flag_off）。Off にすることと外すことはできる", async () => {
+    const w = world();
+    [A, B].forEach((u) => w.user(u));
+    w.owners(A);
+    const set = (name: string, value: string, version: number | null, user_id?: string) =>
+      w.call(human(A), "saas_flags.update", { name, value, version, ...(user_id === undefined ? { level: "global" } : { level: "user", user_id }) });
+    const refused = { ok: false, status: 409, reason: "required_flag_off" };
+    await set("guide.safety_check", "off", null, B);
+    expect(await set("guide.kids_mode", "on", null, B)).toEqual(refused);
+    expect(await set("guide.kids_mode", "on", null)).toMatchObject({ ok: true });
+    await set("guide.safety_check", "off", null);
+    expect(await set("guide.kids_mode", "on", 1)).toEqual(refused);
+    expect(await set("guide.kids_mode", "off", 1)).toMatchObject({ ok: true });
+    expect(await set("guide.kids_mode", "unset", 2)).toMatchObject({ ok: true });
   });
 
   it("定義に無いフラグは 404、段と利用者の組が合わなければ 400", async () => {

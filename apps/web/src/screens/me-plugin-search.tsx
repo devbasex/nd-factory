@@ -8,9 +8,8 @@ import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { fold, includesWords, wordsOf } from "./frame/search-candidates.ts";
-import { isSkillOnly, placeText, PluginOffer, refusedKey, useInView, usePluginAdding } from "./me-plugin-offer.tsx";
+import { isSkillOnly, placeText, PluginAddingAsk, PluginOffer, refusedKey, useInView, usePluginAdding } from "./me-plugin-offer.tsx";
 import { type Entry, type Folder, type Place, placeKey, type PluginFolders, usePluginFolders, usePluginSources } from "./me-plugin-reads.ts";
-import { AskDialog } from "./shared/settings-parts.tsx";
 
 // 追加のページの検索と、まとまりの一覧（docs/nd-factory/plugins.md の「検索して追加するページ」）
 
@@ -206,7 +205,7 @@ export function PluginSearch({ client, io, plugins }: { client: RouteClient<"R14
           {isIdle ? t("screens.plugins.add.none") : t("screens.plugins.add.notFound", { word: find.trim() })}
         </p>
       ) : null}
-      <AskDialog action={adding.action} />
+      <PluginAddingAsk adding={adding} />
     </>
   );
 }

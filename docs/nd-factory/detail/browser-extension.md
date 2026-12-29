@@ -137,7 +137,7 @@ covers:
 | フォルダーから読み込んだ拡張機能が古ければ、[更新](#フォルダーに書いて更新する) の案内を出す。ストアから入れたものには出さない。今のままでも使えることと、急がなくてよいことを書く | フォルダーから読み込んだ拡張機能は、Chrome が自動で更新しない |
 | ストアのものへ替えるときは、先に今の拡張機能を削除し、ページを読み込み直してから入れる。読み込み直すと、入れる案内に替わる | 2 つ入っていると、両方がページに差し込まれて答える。ID が違うので鍵も替わり、登録はもう一度要る |
 
-案内がストアを示すことと、ストアと同じ形のマニフェストの拡張機能を足すと登録まで済み、古くても更新を求めないことは `apps/web/e2e/local-browsers.spec.ts` と `browser-connection.spec.ts` が、印の付け方は `apps/browser-extension/test/extension.test.ts` が、配る zip に環境の URL と秘密が入らないことは `apps/web/test/browser-extension-plugin.test.ts` が確かめる。
+案内がストアを示すことと、ストアと同じ形のマニフェストの拡張機能を足すと登録まで済み、古くても更新を求めないことは `apps/web/e2e/local-browsers.spec.ts` が、印の付け方は `apps/browser-extension/test/extension.test.ts` が、配る zip に環境の URL と秘密が入らないことは `apps/web/test/browser-extension-plugin.test.ts` が確かめる。
 
 ## 公開鍵のやり取り
 

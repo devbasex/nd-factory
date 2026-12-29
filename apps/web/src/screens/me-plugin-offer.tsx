@@ -8,7 +8,7 @@ import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { type Folder, type Place, placeKey, RETURN_TO } from "./me-plugin-reads.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
-import { ActionNotes } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
 // 追加のページの 1 行と、追加・「元に戻す」（docs/nd-factory/plugins.md の「追加の前に見せるもの」）。検索の一覧と、読んだリポジトリの一覧が同じ行を使う
 
@@ -70,6 +70,11 @@ export function usePluginAdding(client: RouteClient<"R14">, io: ScreenIo, plugin
       };
     },
   };
+}
+
+/** 追加と「元に戻す」の確認のダイアログ。usePluginAdding を呼ぶ部品が 1 つ置く。無いと、照合できない間に押しても何も起きない */
+export function PluginAddingAsk({ adding }: { adding: PluginAdding }) {
+  return <AskDialog action={adding.action} />;
 }
 
 /** 見えている間だけ真を渡す。見えるかを確かめられないブラウザーでは、いつも見えているとする */

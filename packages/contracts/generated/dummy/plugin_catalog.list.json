@@ -43,8 +43,8 @@
 "ja": "Notion"
 },
 "description": {
-"en": "Search, read, and write pages",
-"ja": "ページの検索と読み書き"
+"en": "Find pages in a sample workspace",
+"ja": "見本のワークスペースのページを探す"
 },
 "kind": "connector",
 "place": null

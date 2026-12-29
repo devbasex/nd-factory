@@ -20,8 +20,8 @@ export type ConnectorStore = {
   replaceValue(read: ConnectorValueRow, next: ConnectorValueRow): Promise<ConnectorValueRow | null>;
 };
 
-/** 呼び出した人が使ってよい種類 1 つ。connection が null ならまだつないでいない。stopped はチームが止めている */
-export type ConnectorGrant = { readonly connector: Connector; readonly connection: ConnectorConnectionRow | null; readonly stopped: boolean };
+/** 呼び出した人が使ってよい種類 1 つ。connection が null ならまだつないでいない。stopped はチームが止めている、turnedOff は本人が無効にしている */
+export type ConnectorGrant = { readonly connector: Connector; readonly connection: ConnectorConnectionRow | null; readonly stopped: boolean; readonly turnedOff?: boolean };
 
 /** 通した呼び出し。grants は種類ごとに 1 つまで */
 export type Admission = { readonly userId: string; readonly sessionId: string; readonly projectId: string; readonly grants: readonly ConnectorGrant[] };

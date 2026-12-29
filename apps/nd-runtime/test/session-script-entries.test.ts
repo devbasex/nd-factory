@@ -49,6 +49,13 @@ describe("session.sh", SCRIPT_TIMEOUT, () => {
       expect(args[3]).not.toContain("前の版の案内");
     });
 
+    it("人と話す会話にだけ、応答の受信が 2 分途絶えたら切れたとみなす長さを渡す（#3308）", async () => {
+      await launched([]);
+      await writeFile(join(root, "package", "cli"), "#!/bin/bash\necho \"${CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS-なし}\"\n", { mode: 0o755 });
+      expect(await bash(join(root, "bin", "claude"), ["--append-system-prompt", old])).toBe("120000\n");
+      expect(await bash(join(root, "bin", "claude"), ["-p", "--append-system-prompt", "あなたは開発者です。"])).toBe("なし\n");
+    });
+
     it("npm の本体を指していた前のコンテナでも、最新にした本体があれば、入口はそれを起動する（#1363）", async () => {
       expect(await launched(["auth"])).toEqual(["auth"]);
       await mkdir(join(root, "native"));

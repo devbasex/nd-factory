@@ -4,8 +4,9 @@ import { rowCodec } from "../row-codec.ts";
 import type { RowSpec } from "../tables.ts";
 import { utcDateTime } from "../values.ts";
 import { groupedRowCodecs, heldAccountGroup } from "./account-groups.ts";
-import { expireAt, identifier, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
+import { expireAt, identifier, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
 import { envelopeCiphertext } from "./secrets.ts";
+import { pluginScope } from "./users.ts";
 
 // 表 connectors の行（docs/nd-factory/connectors.md の「保管と更新」「コネクタの証明」）
 
@@ -33,19 +34,25 @@ export type ConnectorStoredTool = z.infer<typeof connectorStoredTool>;
 type HolderRef = { readonly holder_id: string };
 const holderPk = ({ holder_id }: HolderRef): string => `HOLDER#${holder_id}`;
 
+// つないだアプリ。auto は相手が接続ごとに出したクライアントの ID を持ち、team はチームの登録を指す（登録を消すと、この接続も使えない）
+const connectedApp = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("auto"), client_id: z.string().min(1).max(2_048) }), z.strictObject({ kind: z.literal("team"), team_id: idOf("team"), app_id: idOf("cap") })]);
+
 // 接続（HOLDER#<持ち主> / CONNECTION#<接続>）。一覧が読む行で、token を持たない。持ち主は、今は利用者だけ
 const connectorConnectionColumns = {
   connection_id: idOf("cnn"),
   holder_id: idOf("usr"),
   connector: connectorId,
-  // つないだアプリ。auto は相手が接続ごとに出したクライアントの ID を持ち、team はチームの登録を指す（登録を消すと、この接続も使えない）
-  app: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("auto"), client_id: z.string().min(1).max(2_048) }), z.strictObject({ kind: z.literal("team"), team_id: idOf("team"), app_id: idOf("cap") })]),
+  app: connectedApp,
   access: connectorAccess,
   // reauth_required は「再認証が要る」
   state: z.enum(["connected", "reauth_required"]),
   // 相手から読んで保存した道具の一覧と、読んだ日時。まだ読めていない接続には無い
   tools: z.array(connectorStoredTool).optional(),
   tools_read_at: utcDateTime.optional(),
+  // 有効か。偽なら、つないだまま使わない。無ければ有効
+  enabled: z.boolean().optional(),
+  // 使う範囲（docs/nd-factory/plugins.md の「委任の範囲」）。無ければ、すべてのプロジェクト
+  scope: pluginScope.optional(),
   connected_at: utcDateTime,
   updated_at: utcDateTime,
 };
@@ -54,6 +61,29 @@ const connectorConnectionRowV1 = overwriteRow(1, connectorConnectionColumns);
 export const connectorConnectionRow = overwriteRow(2, { ...connectorConnectionColumns, account_group: heldAccountGroup.optional() });
 export type ConnectorConnectionRow = z.infer<typeof connectorConnectionRow>;
 export const connectorConnectionKey = (row: Pick<ConnectorConnectionRow, "holder_id" | "connection_id">): RowKey => ({ pk: holderPk(row), sk: `CONNECTION#${row.connection_id}` });
+
+// 許可の途中（HOLDER#<利用者> / FLOW#<state>）。つなぐかつなぎ直すのを始めると作り、戻りを受け取ると消し、残りは TTL で消える
+export const connectorFlowRow = overwriteRow(1, {
+  // 相手の許可のページへ渡し、戻りで照らす値
+  state: uuid,
+  holder_id: idOf("usr"),
+  connector: connectorId,
+  // 終えたときに書く接続。つなぎ直すなら今ある接続、つなぐなら新しい ID
+  connection_id: idOf("cnn"),
+  reconnects: z.boolean(),
+  app: connectedApp,
+  access: connectorAccess,
+  // PKCE の検証の値。本人のブラウザーが持ち帰る 1 回限りの認可コードと組にしなければ使えないので、暗号文の行に分けない
+  code_verifier: z.string().min(43).max(128),
+  // 接続を入れるアカウントグループと、使う範囲。つなぎ直すときは持たず、接続の行のものを変えない
+  account_group: heldAccountGroup.optional(),
+  scope: pluginScope.optional(),
+  // 戻りを受け取る期限。TTL の削除は遅れるので、読み手はこの列で照らす
+  expires_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type ConnectorFlowRow = z.infer<typeof connectorFlowRow>;
+export const connectorFlowKey = (row: Pick<ConnectorFlowRow, "holder_id" | "state">): RowKey => ({ pk: holderPk(row), sk: `FLOW#${row.state}` });
 
 // 暗号文（HOLDER#<持ち主> / VALUE#<接続かアプリの登録>）。接続なら相手の token、アプリの登録ならアプリの秘密。一覧の読み出しが触れないように分ける
 export const connectorValueRow = overwriteRow(1, {
@@ -128,6 +158,7 @@ export type ConnectorProofRow = z.infer<typeof connectorProofRow>;
 export const connectorProofKey = (row: Pick<ConnectorProofRow, "proof_sha256">): RowKey => ({ pk: `PROOF#${row.proof_sha256}`, sk: "PROOF" });
 
 export const { codec: connectorConnectionCodec, writerOf: connectorConnectionWriterOf } = groupedRowCodecs({ v1: connectorConnectionRowV1, v2: connectorConnectionRow, keyOf: connectorConnectionKey });
+export const connectorFlowCodec = rowCodec({ latest: { version: 1, schema: connectorFlowRow }, writeVersion: 1, keyOf: connectorFlowKey });
 export const connectorValueCodec = rowCodec({ latest: { version: 1, schema: connectorValueRow }, writeVersion: 1, keyOf: connectorValueKey });
 export const connectorAppCodec = rowCodec({ latest: { version: 1, schema: connectorAppRow }, writeVersion: 1, keyOf: connectorAppKey });
 export const connectorLimitCodec = rowCodec({ latest: { version: 1, schema: connectorLimitRow }, writeVersion: 1, keyOf: connectorLimitKey });
@@ -136,6 +167,7 @@ export const connectorProofCodec = rowCodec({ latest: { version: 1, schema: conn
 
 export const CONNECTOR_ROWS: readonly RowSpec[] = [
   { name: "connector_connection", skPattern: /^CONNECTION#[^#]+$/, codec: connectorConnectionCodec, writes: "overwrite" },
+  { name: "connector_flow", skPattern: /^FLOW#[^#]+$/, codec: connectorFlowCodec, writes: "overwrite" },
   { name: "connector_value", skPattern: /^VALUE#[^#]+$/, codec: connectorValueCodec, writes: "overwrite" },
   { name: "connector_app", skPattern: /^APP#[^#]+$/, codec: connectorAppCodec, writes: "overwrite" },
   { name: "connector_limit", skPattern: /^LIMIT#[^#]+$/, codec: connectorLimitCodec, writes: "overwrite" },

@@ -1,6 +1,6 @@
 import { readRow, rowReplaceOf } from "@nd-factory/contracts/row-codec";
 import { type SeatRow, type TeamRow, seatCodec, teamCodec } from "@nd-factory/contracts/rows/teams";
-import { putIfAbsent, replaceIfVersion, rowToCreate } from "@nd-factory/core/conditional-write";
+import { putIfAbsent, replaceIfVersion, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import { selfIdOf } from "@nd-factory/core/auth";
 import type { Db, Row } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
@@ -30,7 +30,7 @@ export const isSolo = async (db: Db, teamId: Id<"team">): Promise<boolean> => (a
 
 const soloOf = ({ solo }: Pick<TeamRow, "solo">) => (solo === true ? { solo } : {});
 
-const detailOf = (row: TeamRow) => ({ team_id: row.team_id, name: row.name, version: row.version, created_at: row.created_at, ...soloOf(row) });
+const detailOf = (row: TeamRow) => ({ team_id: row.team_id, name: row.name, version: row.version, created_at: row.created_at, ...soloOf(row), ...(row.child_mode === true ? { child_mode: row.child_mode } : {}) });
 
 type ListItem = { readonly limit?: number; readonly cursor?: string };
 type GetItem = { readonly team_id: Id<"team"> };
@@ -90,6 +90,17 @@ export const teamsCreateHandler =
     return { result: { ok: true, item: { team_id: teamId } }, writes: [team, seat] };
   };
 
+// 読んだチームの行を、読んだ version を条件に next へ書き換える件
+export const teamReplace = (team: NonNullable<Awaited<ReturnType<typeof readTeam>>>, next: TeamRow): TransactItem =>
+  replaceIfVersion({
+    table: "teams",
+    item: rowReplaceOf(teamCodec, team.raw, next) as Row,
+    version: team.row.version,
+    incarnation: team.row.incarnation,
+    expect: { version: team.stored.version, incarnation: team.stored.incarnation },
+    onConflict: "version_mismatch",
+  });
+
 // 持ち主だけが（認可が判定する）名前を、読んだ version を条件に変える
 export const teamsUpdateHandler =
   (_deps: TeamModuleDeps): Handler =>
@@ -98,13 +109,6 @@ export const teamsUpdateHandler =
     const team = await readTeam(ctx.db, item.team_id);
     if (team === null) return { result: failed(404, "not_found"), writes: [] };
     if (team.row.version !== item.version) return { result: failed(409, "version_mismatch"), writes: [] };
-    const write = replaceIfVersion({
-      table: "teams",
-      item: rowReplaceOf(teamCodec, team.raw, { ...team.row, name: item.name }) as Row,
-      version: team.row.version,
-      incarnation: team.row.incarnation,
-      expect: { version: team.stored.version, incarnation: team.stored.incarnation },
-      onConflict: "version_mismatch",
-    });
+    const write = teamReplace(team, { ...team.row, name: item.name });
     return { result: { ok: true, item: { team_id: item.team_id, version: team.row.version + 1 } }, writes: [write] };
   };

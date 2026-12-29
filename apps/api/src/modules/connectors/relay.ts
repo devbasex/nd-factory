@@ -55,9 +55,10 @@ export function createConnectorRelay(deps: ConnectorRelayDeps): (request: Reques
   const WRITE_TEXT = "Tools that write are not available yet, so nothing was sent to the service.";
 
   /** 今使える接続。使えなければ、その理由の答え */
-  function usableConnection({ connector, connection, stopped }: ConnectorGrant): ConnectorConnectionRow | Answer {
+  function usableConnection({ connector, connection, stopped, turnedOff }: ConnectorGrant): ConnectorConnectionRow | Answer {
     const name = connector.name.en;
     if (stopped) return failure("refused", `${name} is stopped by the team. The team owner can allow it again.`);
+    if (turnedOff === true) return failure("refused", `${name} is turned off by the user. Ask the user to turn it on at ${settingsUrl}`);
     if (connection === null) return failure("refused", `${name} is not connected. Ask the user to connect it at ${settingsUrl}`);
     return connection.state === "reauth_required" ? failure("reauth_required", reauthText(name)) : connection;
   }

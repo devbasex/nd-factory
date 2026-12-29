@@ -72,14 +72,26 @@ async function archiveProject(page: Page, { id, name }: Project, origin: string)
   await expect(page).toHaveURL(`${origin}/`);
 }
 
+/** 試験用アカウントは試験用のチームのオーナーにだけなるので、オーナーでないチームが見えたら止める */
+export function assertOwned(teams: readonly Pick<Team, "my_role">[]): void {
+  if (teams.some((team) => team.my_role !== "owner")) throw new VerifyStop("試験用アカウントがオーナーでないチームが見えた。操作の前に止めた");
+}
+
+/** 見たチームから、作れるただ 1 つを選ぶ。1 つに決まらなければ、推測で選ばずに止める。止まりの文は公開の Issue に写るので、チームは名前でなく見えた順の番号で書く */
+export function usableTeam(surveyed: readonly Pick<Surveyed, "teamId" | "reason">[], archived: number): string {
+  const usable = surveyed.filter(({ reason }) => reason === "usable");
+  if (usable.length === 1) return usable[0]!.teamId;
+  const reasons = surveyed.map(({ reason }, index) => `${index + 1} 番目: ${REASONS[reason]}`).join("、");
+  const when = archived === 0 ? "操作の前に止めた" : `前の確かめの残りを ${archived} 件アーカイブし、作成の前に止めた`;
+  throw new VerifyStop(`使うチームを 1 つに決められない（見えるチーム ${surveyed.length}、プロジェクトを作れるチーム ${usable.length}。${reasons}）。${when}`);
+}
+
 /**
- * 使うチームを 1 つに決める。試験用アカウントは試験用のチームのオーナーにだけなるので、オーナーでないチームが見えたら止める。
- * 使うのは、メインにできるリポジトリのある、ただ 1 つのチーム。1 人だけのチーム（ndf-home）は使わない。
- * 作れるチームが無く、メインが使用中のチームに前の確かめの残りがあれば、それをアーカイブしてから見直す。
- * 1 つに決まらなければ、推測で選ばずに止める。止まりの文は公開の Issue に写るので、チームは名前でなく見えた順の番号で書く
+ * 使うチームを 1 つに決める。使うのは、メインにできるリポジトリのある、ただ 1 つのチーム。1 人だけのチーム（ndf-home）は使わない。
+ * 作れるチームが無く、メインが使用中のチームに前の確かめの残りがあれば、それをアーカイブしてから見直す
  */
 async function chooseTeam(page: Page, teams: readonly Team[], origin: string): Promise<string> {
-  if (teams.some((team) => team.my_role !== "owner")) throw new VerifyStop("試験用アカウントがオーナーでないチームが見えた。操作の前に止めた");
+  assertOwned(teams);
   let surveyed = await surveyAll(page, teams, origin);
   let archived = 0;
   if (surveyed.every(({ reason }) => reason !== "usable")) {
@@ -93,13 +105,7 @@ async function chooseTeam(page: Page, teams: readonly Team[], origin: string): P
     }
     if (archived > 0) surveyed = await surveyAll(page, teams, origin);
   }
-  const usable = surveyed.filter(({ reason }) => reason === "usable");
-  if (usable.length !== 1) {
-    const reasons = surveyed.map(({ reason }, index) => `${index + 1} 番目: ${REASONS[reason]}`).join("、");
-    const when = archived === 0 ? "操作の前に止めた" : `前の確かめの残りを ${archived} 件アーカイブし、作成の前に止めた`;
-    throw new VerifyStop(`使うチームを 1 つに決められない（見えるチーム ${teams.length}、プロジェクトを作れるチーム ${usable.length}。${reasons}）。${when}`);
-  }
-  return usable[0]!.teamId;
+  return usableTeam(surveyed, archived);
 }
 
 /** プロジェクトを作ると、再読み込みせずに一覧へ出ることを見て、アーカイブする。証拠の置き場と、API の応答のファイルを返す */

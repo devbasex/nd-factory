@@ -49,6 +49,8 @@ async function grantOf({ db, flags }: ConnectorFnDeps, caller: ConnectorCaller, 
       return null;
     case "stopped_by_team":
       return { connector, connection: null, stopped: true };
+    case "turned_off":
+      return { connector, connection: null, stopped: false, turnedOff: true };
     case "not_connected":
       return { connector, connection: null, stopped: false };
     case "reauth_required":

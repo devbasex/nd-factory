@@ -9,10 +9,9 @@ import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { Menu, MenuGroup, MenuItem } from "../ui/menu.tsx";
 import { TextField } from "../ui/text-field.tsx";
-import { placeText, PluginOffer, refusedKey, usePluginAdding } from "./me-plugin-offer.tsx";
+import { placeText, PluginAddingAsk, PluginOffer, refusedKey, usePluginAdding } from "./me-plugin-offer.tsx";
 import { type Catalog, readCatalog } from "./me-plugin-reads.ts";
 import { PluginSearch } from "./me-plugin-search.tsx";
-import { AskDialog } from "./shared/settings-parts.tsx";
 
 // プラグインを追加するページ（/me?item=plugins&add=1。docs/nd-factory/plugins.md の「検索して追加するページ」と「追加の前に見せるもの」）。
 // 検索の一覧から足すのと、「追加」のメニューから GitHub のリポジトリを読んで足すのとの 2 つがある。どちらも、見せたのと同じ SHA で足す
@@ -167,7 +166,7 @@ function Found({ client, io, plugins, catalog }: Props & { catalog: Catalog }) {
         ))}
       </ul>
       {catalog.omitted === 0 ? null : <p data-part="omitted">{t("screens.plugins.add.omitted", { count: catalog.omitted })}</p>}
-      <AskDialog action={adding.action} />
+      <PluginAddingAsk adding={adding} />
     </section>
   );
 }

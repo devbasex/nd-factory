@@ -20,6 +20,8 @@ const base = {
   defaultValue: z.boolean(),
   // Off のままにする理由。Off のトグルだけが持つ
   offReason: z.string().min(1).optional(),
+  // 先に On でなければならないトグルの名前。Off の間は、このトグルも Off になる
+  requires: z.string().min(1).optional(),
   issue: z.string().regex(/^#\d+$/),
 };
 const flagFile = z
@@ -40,13 +42,14 @@ export async function buildFeatureFlags(mode: "write" | "check", dir = CONTRACTS
   const names = await namesIn(place, /^([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*)\.json$/);
   // 名前の順に読むので、番号が同じものは名前の順のまま残る
   const flags = (await Promise.all(names.map((name) => readFlag(place, name)))).sort((a, b) => a.order - b.order);
+  for (const { name, requires } of flags) if (requires !== undefined && !names.includes(requires)) throw new Error(`${name} の requires が指すトグルの定義が無い: ${requires}`);
   const next = [
     "// data/feature-flags/ から scripts/build-feature-flags.ts が作る。手で直さない",
     "",
     "export const FLAG_DEFINITIONS = {",
     ...flags.map(
-      ({ name, descriptionKey, defaultValue, kind, removeBy, issue }) =>
-        `  ${JSON.stringify(name)}: { descriptionKey: ${JSON.stringify(descriptionKey)}, defaultValue: ${defaultValue}, kind: "${kind}", removeBy: ${JSON.stringify(removeBy)}, issue: "${issue}" },`,
+      ({ name, descriptionKey, defaultValue, requires, kind, removeBy, issue }) =>
+        `  ${JSON.stringify(name)}: { descriptionKey: ${JSON.stringify(descriptionKey)}, defaultValue: ${defaultValue}, ${requires === undefined ? "" : `requires: ${JSON.stringify(requires)}, `}kind: "${kind}", removeBy: ${JSON.stringify(removeBy)}, issue: "${issue}" },`,
     ),
     "} as const;",
     "",

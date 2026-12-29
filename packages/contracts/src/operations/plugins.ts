@@ -173,7 +173,7 @@ export const PLUGIN_OPERATIONS = [
           { source: "official", name: "deploy-tools", title: { en: "Deploy Tools", ja: null }, description: { en: "Deploy and check a service", ja: null }, kind: "plugin", place: { repository: "acme/skills", path: "deploy", commit_sha: "a".repeat(40) } },
         ]),
       ],
-      edge: [list([{ source: "connectors", name: "notion", title: { en: "Notion", ja: "Notion" }, description: { en: "Search, read, and write pages", ja: "ページの検索と読み書き" }, kind: "connector", place: null }])],
+      edge: [list([{ source: "connectors", name: "notion", title: { en: "Notion", ja: "Notion" }, description: { en: "Find pages in a sample workspace", ja: "見本のワークスペースのページを探す" }, kind: "connector", place: null }])],
     },
   }),
   read("plugins.list", ["F2"], {
