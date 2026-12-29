@@ -18,7 +18,7 @@ export const FLAG_DEFINITIONS = {
   "local_environment": { descriptionKey: "feature_flag.local_environment", defaultValue: false, kind: "release", removeBy: "2027-03-27", issue: "#2792" },
   "machine_detach": { descriptionKey: "feature_flag.machine_detach", defaultValue: true, kind: "release", removeBy: "2027-03-27", issue: "#2814" },
   "plugins": { descriptionKey: "feature_flag.plugins", defaultValue: true, kind: "release", removeBy: "2027-03-27", issue: "#2961" },
-  "session_pause": { descriptionKey: "feature_flag.session_pause", defaultValue: true, kind: "release", removeBy: "2027-03-27", issue: "#1847" },
+  "session_pause": { descriptionKey: "feature_flag.session_pause", defaultValue: false, kind: "release", removeBy: "2027-03-27", issue: "#1847" },
   "problem_report": { descriptionKey: "feature_flag.problem_report", defaultValue: false, kind: "release", removeBy: "2027-03-27", issue: "#2817" },
   "guide.safety_check": { descriptionKey: "feature_flag.guide_safety_check", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#1711" },
   "guide.beginner_mode": { descriptionKey: "feature_flag.guide_beginner_mode", defaultValue: false, kind: "release", removeBy: "2027-03-28", issue: "#1706" },

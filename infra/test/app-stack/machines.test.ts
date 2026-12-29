@@ -66,8 +66,8 @@ describe("AppStack の手元のマシンと手元の会話の資源", () => {
     expect(["Query", "DeleteItem"].map((a) => can(a, "users")).concat(can("PutItem", "users"))).toEqual([true, true, false]);
   });
 
-  it("本文の S3 の保存先を作らない（置き場はフロントの配信と、画像の一時置き場・再開用のコピーの置き場だけ）", () => {
-    built.template.resourceCountIs("AWS::S3::Bucket", 3);
+  it("本文の S3 の保存先を作らない（置き場はフロントの配信と、画像の一時置き場・再開用のコピーの置き場・プラグインの検索の元の写しの置き場だけ）", () => {
+    built.template.resourceCountIs("AWS::S3::Bucket", 4);
   });
 
   it("WebSocket API は $connect と $default を machine-socket-fn の関数へつなぎ、認可を付けない", () => {
@@ -216,6 +216,31 @@ describe("AppStack の再開用のコピーの置き場", () => {
     );
     for (const fn of [machine, user, purge]) expect(variablesOf(fn)["SESSION_CARRIES_BUCKET"]).toEqual({ Ref: id });
     expect(all.filter((r) => r.Type === "AWS::Lambda::Function" && JSON.stringify(r.Properties?.["Environment"] ?? {}).includes(`"${id}"`))).toHaveLength(3);
+  });
+});
+
+describe("AppStack のプラグインの検索の元の写しの置き場", () => {
+  // docs/nd-factory/plugin-catalog.md（#2963）
+  const catalogBucket = () => {
+    const { Ref: id } = variablesOf(apiFunction(built.template))["PLUGIN_CATALOG_BUCKET"] as { Ref: string };
+    return { id, props: resources(built.template)[id]?.Properties ?? {} };
+  };
+
+  it("公開せず SSE-S3 で暗号化し、古い版を残さず、HTTPS でない要求を拒む", () => {
+    const { id, props } = catalogBucket();
+    expect(props["PublicAccessBlockConfiguration"]).toEqual({ BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true });
+    expect(props["BucketEncryption"]).toEqual({ ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: "AES256" } }] });
+    expect(props["VersioningConfiguration"]).toBeUndefined();
+    const policy = soleResource(built.template, "PluginCatalogBucket の方針", (r) => r.Type === "AWS::S3::BucketPolicy" && JSON.stringify(r.Properties?.["Bucket"]) === JSON.stringify({ Ref: id }));
+    expect(JSON.stringify(policy.props["PolicyDocument"])).toContain('"aws:SecureTransport":"false"');
+  });
+
+  it("api-fn だけが読む・置く・写しの有無を見ることができ、消せない。ほかの関数は触れない", () => {
+    const { id } = catalogBucket();
+    const can = (fn: FoundResource, action: string) => statementsFor(built.template, fn, `s3:${action}`).some((st) => JSON.stringify(st["Resource"]).includes(`"${id}"`));
+    const actions = ["GetObject", "PutObject", "ListBucket", "DeleteObject"];
+    expect(actions.map((a) => can(apiFunction(built.template), a))).toEqual([true, true, true, false]);
+    for (const name of ["acme-test-machine-api", "acme-test-machine-socket", "acme-test-local-purge"]) expect(actions.map((a) => can(functionNamed(built.template, name), a)), name).toEqual([false, false, false, false]);
   });
 });
 

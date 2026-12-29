@@ -1,6 +1,7 @@
 {
   "operations": {
     "plugin_catalog.get": {},
+    "plugin_catalog.list": {},
     "plugins.list": {},
     "plugins.create": { "sameTarget": ["repository", "path"] },
     "plugins.update": { "sameTarget": ["plugin_id"] },

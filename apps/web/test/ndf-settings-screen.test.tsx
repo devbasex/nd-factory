@@ -1,5 +1,5 @@
 import { act } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouteClient, RouteScreenProps, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
@@ -47,13 +47,15 @@ const PC_A: Machine = { machine_id: MACHINE, name: "acme-pc", state: "online" };
 
 async function open(
   at: string,
-  { state = "online", row = reading(), repositoryWritable = true, device = null as ScreenIo["device"], deviceOpening = false, sessions = [SES], machines = undefined as Machine[] | undefined, rowOf = (_machineId: string): Row | null => row, userValues = [] as Row[], repositories = [] as string[], changed = {} as Row, containerState = "running" } = {},
+  { state = "online", row = reading(), repositoryWritable = true, device = null as ScreenIo["device"], deviceOpening = false, sessions = [SES], machines = undefined as Machine[] | undefined, rowOf = (_machineId: string): Row | null => row, userValues = [] as Row[], repositories = [] as string[], changed = {} as Row, containerState = "running", online = true, epochMs = () => NOW, listed = async (): Promise<ApiReply | null> => null } = {},
 ) {
   const calls: { name: string; item: Row }[] = [];
   const client = {
     call: async (name: string, items: readonly Row[]): Promise<ApiReply> => {
       const item = items[0]!;
       calls.push({ name, item });
+      const other = name === "ndf_settings.list" ? await listed() : null;
+      if (other !== null) return other;
       const machineId = item["machine_id"] as string;
       const found = rowOf(machineId);
       const result = name === "ndf_settings.list" ? { ok: true, items: found === null ? [] : [{ ...found, machine_id: machineId, place: item["place"] }], next_cursor: null } : { ok: true, item: { machine_id: machineId, repository_writable: repositoryWritable, user_values: userValues, user_problems: [], changes: [], pulls: [], ...changed } };
@@ -61,11 +63,11 @@ async function open(
     },
   } as unknown as RouteClient<"R23">;
   const io: ScreenIo = {
-    online: () => true,
+    online: () => online,
     readTime: async () => null,
     device,
     auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
-    clock: { epochMs: () => NOW } as ScreenIo["clock"],
+    clock: { epochMs } as ScreenIo["clock"],
   };
   const feed = {
     ...NO_FEED,
@@ -332,6 +334,72 @@ describe("値を読めないとき", () => {
   it("値がまだ届いていなければ、読み取っていると出す", async () => {
     const host = await open("/me/ndf-settings?scope=pc", { rowOf: () => null });
     expect(host.querySelector('[data-part="ndf-missing"]')!.textContent).toContain("PC から読み取っています");
+  });
+
+  // 構造を変える前の振る舞いを固定する（#3310）
+  it("値を読んでいる間は読み込み中を出し、読めなければやり直しを、つながらず写しも無ければその旨を出す", async () => {
+    const loading = await open(REPO, { listed: () => new Promise(() => {}) });
+    expect(loading.querySelector('[data-part="ndf-place"] ~ [data-state="loading"]')).not.toBeNull();
+    expect(loading.querySelector('[data-part="ndf-missing"]')).toBeNull();
+    const failed = await open(REPO, { listed: async () => ({ kind: "response", status: 500, result: null, retryAfter: null, date: null, owner: SESSION }) as unknown as ApiReply });
+    const before = failed.calls.filter((call) => call.name === "ndf_settings.list").length;
+    click(failed.querySelector('[role="alert"] button'));
+    await settle();
+    expect(failed.calls.filter((call) => call.name === "ndf_settings.list").length).toBe(before + 1);
+    const offline = await open(REPO, { online: false, listed: async () => ({ kind: "offline" }) as unknown as ApiReply });
+    expect(offline.querySelector('[data-part="ndf-missing"]')).toBeNull();
+    expect(offline.querySelector('[data-state="offlineNotCached"]')).not.toBeNull();
+  });
+
+  it("届かない値と古い値は短い間隔で読み直し、45 秒を過ぎたらやめて次にすることを出す", async () => {
+    vi.useFakeTimers({ now: NOW });
+    try {
+      let now = NOW;
+      const later = async (ms: number) => {
+        now += ms;
+        await act(async () => vi.advanceTimersByTimeAsync(3_000));
+        await settle();
+      };
+      const reads = (host: Awaited<ReturnType<typeof open>>) => host.calls.filter((call) => call.name === "ndf_settings.list").length;
+      const missing = await open("/me/ndf-settings?scope=pc", { rowOf: () => null, epochMs: () => now });
+      const text = () => missing.querySelector('[data-part="ndf-missing"]')!.textContent;
+      const first = reads(missing);
+      await later(3_000);
+      expect(reads(missing)).toBe(first + 1);
+      expect(text()).not.toContain("PC がオンラインで");
+      await later(45_000);
+      expect(text()).not.toContain("PC から読み取っています");
+      expect(text()).toContain("PC がオンラインで、nd ランタイムが最新のバージョンかを確認してください");
+
+      const old = await open(REPO, { row: { ...reading(), read_at: new Date(now - 60_001).toISOString() }, epochMs: () => now });
+      expect(old.querySelector('[data-part="ndf-read"]')!.textContent).toContain("PC から読み直しています");
+      await later(45_001);
+      expect(old.querySelector('[data-part="ndf-read"]')!.textContent).not.toContain("PC から読み直しています");
+      const fresh = await open(REPO, { row: { ...reading(), read_at: new Date(now - 60_000).toISOString() }, epochMs: () => now });
+      expect(fresh.querySelector('[data-part="ndf-read"]')!.textContent).not.toContain("PC から読み直しています");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("NDF に反映できていないスコープはユーザーのほかで、PC の知らせはどのスコープでも出す。版が無ければ版を書かない", async () => {
+    const row = { ...reading(), ndf_version: null, undelivered: [{ scope: "user", text: "形が違う" }] };
+    const changed = { user_problems: [{ machine_id: MACHINE, name: "acme-pc", text: "書けない" }] };
+    const parts = (host: HTMLElement) => [...host.querySelectorAll('[data-part^="ndf-"]')].map((e) => e.getAttribute("data-part")).filter((name) => ["ndf-read", "ndf-old", "ndf-user-note", "ndf-undelivered", "ndf-user-problem"].includes(name!));
+    const repo = await open(REPO, { row, changed });
+    expect(parts(repo)).toEqual(["ndf-read", "ndf-undelivered", "ndf-user-problem"]);
+    expect(repo.querySelector('[data-part="ndf-undelivered"]')!.textContent).toBe("この場所の NDF に、ユーザーの設定を反映できていません。形が違う");
+    expect(repo.querySelector('[data-part="ndf-user-problem"]')!.textContent).toBe("acme-pc の NDF に、ユーザーの設定を反映できていません。書けない");
+    expect(repo.querySelector('[data-part="ndf-read"]')!.textContent).toMatch(/^読み取り /);
+    const user = await open("/me/ndf-settings", { row, changed });
+    expect(parts(user)).toEqual(["ndf-read", "ndf-user-note", "ndf-user-problem"]);
+  });
+
+  it("表示できない理由は、種類の文と、あれば PC の文を出し、再起動は unsupported だけに出す", async () => {
+    const host = await open(REPO, { row: { ...unsupported(), problem: { code: "format_unknown", text: "format 9" } } });
+    const problem = host.querySelector('[data-problem="format_unknown"]')!;
+    expect([...problem.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["この NDF の設定の形を、PC の nd ランタイムが読めません。nd ランタイムを更新してください。", "format 9"]);
+    expect(problem.querySelector('[data-control="restart"]')).toBeNull();
   });
 
   it("選んだリポジトリに動いているセッションが無ければ、読めない理由と読む方法を出し、「PC だけ」の値を読む（#1374）", async () => {

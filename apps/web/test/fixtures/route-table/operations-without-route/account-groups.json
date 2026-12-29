@@ -1,7 +1,6 @@
 {
   "reason": "アカウントグループを追加する・選ぶ・移すページは、#3254 が作る",
   "operations": [
-    "account_groups.list",
     "account_groups.create",
     "account_groups.update",
     "account_groups.delete"

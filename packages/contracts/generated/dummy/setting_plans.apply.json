@@ -180,6 +180,16 @@
 },
 {
 "ok": false,
+"status": 409,
+"reason": "name_taken"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+},
+{
+"ok": false,
 "status": 400,
 "reason": "not_copyable"
 },

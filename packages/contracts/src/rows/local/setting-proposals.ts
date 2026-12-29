@@ -2,6 +2,7 @@ import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { rowCodec } from "../../row-codec.ts";
 import { colorTheme, conversationLanguage, githubRepo, timeZone, utcDateTime } from "../../values.ts";
+import { heldAccountGroupRef } from "../account-groups.ts";
 import { expireAt, overwriteRow, type RowKey } from "../common.ts";
 import { digestHours } from "../notices.ts";
 import { SECRET_PROJECTS_MAX, secretDelivery, secretDescription, secretKind, secretName, secretToolId } from "../secrets.ts";
@@ -69,7 +70,7 @@ const DELETE_CHANGES = [
 ] as const;
 
 // ミッションのセッションの AI が書き、本人が確定する変更の種類（K6 と K7）。種類ごとに、確定のときに呼ぶフロントの操作が 1 つ決まる（値の正しさはその操作の形が照らす）。
-// ほかの設定は、AI がミッションの証明で元の操作を直に呼ぶ。シークレットは、値を持たない secret_entry（下）だけがある
+// ほかの設定は、AI がミッションの証明で元の操作を直に呼ぶ。シークレットは、値を持たない secret_entry と、移す先を持たない secret_move（どちらも下）だけがある
 const CONFIRMED_CHANGES = [...ACCESS_CHANGES, ...DELETE_CHANGES] as const;
 
 // シークレットの入力のカード（docs/nd-factory/mission-scenarios.md の「シークレットの入力のカード」）。AI は値の無い案だけを書く。
@@ -93,7 +94,11 @@ const secretEntryChange = z.strictObject({
 });
 export type SecretEntryChange = z.infer<typeof secretEntryChange>;
 
-export const sessionSettingChange = z.discriminatedUnion("kind", [projectCreate, ...CONFIRMED_CHANGES, secretEntryChange]);
+// 本人のシークレットを、別のアカウントグループか「どのグループでも使う」へ移す（docs/nd-factory/work-teams.md の「今の 2 つの決まりとの両立」）。
+// 移す先の欄を形に持たない。AI はほかのグループが在ることを知らず、移す先は本人が確定で選ぶ
+const secretMoveChange = z.strictObject({ kind: z.literal("secret_move"), secret_id: idOf("sec") });
+
+export const sessionSettingChange = z.discriminatedUnion("kind", [projectCreate, ...CONFIRMED_CHANGES, secretEntryChange, secretMoveChange]);
 export type SessionSettingChange = z.infer<typeof sessionSettingChange>;
 
 // PC から転送の案（secret-transfer.md の「相談しながら送る」）。書くのは machine.secret_transfer_plans.create だけで、設定の案の経路では受けない。
@@ -144,7 +149,7 @@ const FORMER_CHANGES = [
 ] as const;
 
 // 案の行が持つ変更の種類の全部。project_create の team_change（同じ案で作るチームの番号）も、前に書いた行にだけある
-export const settingChange = z.discriminatedUnion("kind", [teamCreate, teamRename, projectCreate.extend({ team_change: madeByChange }), projectRename, account, ...CONFIRMED_CHANGES, secretEntryChange, secretTransferChange, ...IMPORT_ONLY_CHANGES, ...FORMER_CHANGES]);
+export const settingChange = z.discriminatedUnion("kind", [teamCreate, teamRename, projectCreate.extend({ team_change: madeByChange }), projectRename, account, ...CONFIRMED_CHANGES, secretEntryChange, secretMoveChange, secretTransferChange, ...IMPORT_ONLY_CHANGES, ...FORMER_CHANGES]);
 export type SettingChange = z.infer<typeof settingChange>;
 
 // 確定で受ける変更。PC から転送の行は、人が書いたシークレットの用途（description）も持てる。用途は転送の確定の行だけに書き、案の行には残さない
@@ -154,7 +159,9 @@ const appliedTransferChange = secretTransferChange.extend({
 // 入力のカードの確定は、登録したシークレットの ID を持つ。値は持たない。ID は案の行に残さない
 const appliedEntryChange = secretEntryChange.extend({ secret_id: idOf("sec") });
 export type AppliedSecretEntry = z.infer<typeof appliedEntryChange>;
-export const appliedSettingChange = z.discriminatedUnion("kind", [...APPLIED_CHANGES, appliedEntryChange, appliedTransferChange]);
+// シークレットを移す確定は、本人が選んだ移す先を持つ。案の行は AI も読めるので、移す先を残さない
+const appliedMoveChange = secretMoveChange.extend({ account_group: heldAccountGroupRef });
+export const appliedSettingChange = z.discriminatedUnion("kind", [...APPLIED_CHANGES, appliedEntryChange, appliedMoveChange, appliedTransferChange]);
 export type AppliedSettingChange = z.infer<typeof appliedSettingChange>;
 
 // 変える前の値 1 つ。鍵は変更の種類の項目の名前で、知っている鍵だけを持つ（record にすると、応答を読む側が知らない項目を落とせない）
@@ -174,6 +181,8 @@ const settingBefore = z.strictObject({
   show_details: z.boolean().optional(),
   digest: z.boolean().optional(),
   digest_hours: digestHours.optional(),
+  // 移すシークレットが、案を書いたときに入っていたアカウントグループ
+  account_group: heldAccountGroupRef.optional(),
   // 消すセッションの、サーバーが知っている未保存の変更
   unsaved: unsavedWork.nullable().optional(),
 });

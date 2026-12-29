@@ -598,6 +598,11 @@ export class AppStack extends Stack {
       const actions = fn === apiFunction ? ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"] : ["s3:DeleteObject"];
       fn.addToRolePolicy(new PolicyStatement({ actions, resources: [sessionCarries.arnForObjects("*")] }));
     }
+    const pluginCatalog = this.addPluginCatalog();
+    userFunction.addEnvironment(API_ENV_NAMES.pluginCatalogBucket, pluginCatalog.bucketName);
+    // プラグインの検索の元の写し: api-fn が読む・置き換える。一覧の権限は、まだ無い写しを 403 でなく 404 で見分けるために持つ
+    userFunction.addToRolePolicy(new PolicyStatement({ actions: ["s3:PutObject", "s3:GetObject"], resources: [pluginCatalog.arnForObjects("*")] }));
+    userFunction.addToRolePolicy(new PolicyStatement({ actions: ["s3:ListBucket"], resources: [pluginCatalog.bucketArn] }));
     for (const fn of [apiFunction, purgeFunction]) this.grantShared(fn, props.shared);
     // チケットを出す api-fn とマシンの API の関数、切る定期ジョブの関数に、チケットの表の読み書きと中継の接続の管理を許す
     this.addEditorRelay({ names, webOrigin: props.webOrigin }, [userFunction, apiFunction, purgeFunction]);
@@ -968,6 +973,18 @@ export class AppStack extends Stack {
       enforceSSL: true,
       versioned: false,
       lifecycleRules: [{ id: "expire-session-carries", expiration: Duration.days(3), abortIncompleteMultipartUploadAfter: Duration.days(3) }],
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+  }
+
+  // プラグインの検索の元の写しの置き場（docs/nd-factory/plugin-catalog.md）。元ごとに 1 つの JSON を api-fn が置き換え続けるので、
+  // 消す規則を持たない。公開の一覧の写しで、失っても次の検索で取り直せる
+  private addPluginCatalog(): Bucket {
+    return new Bucket(this, "PluginCatalogBucket", {
+      blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
+      encryption: BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      versioned: false,
       removalPolicy: RemovalPolicy.RETAIN,
     });
   }
