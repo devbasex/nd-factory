@@ -136,6 +136,8 @@ export type SessionManagerDeps = {
   usesMissionScenarios?: () => boolean;
   /** 本人が入れたプラグインを置くか（フィーチャートグル plugins）。始めるたびと、一覧を受けるたびに引く。省くと置かない */
   usesPlugins?: () => boolean;
+  /** 指示でセッションを止めたか消した。再起動の途中なら `isRestarting`。連れて止めた検証環境の名前を返し、無ければ null。投げない */
+  onSessionStopped?: (sessionId: string, isRestarting: boolean) => Promise<string | null>;
   /** ミッションの証明で呼ぶ API の origin。フィーチャートグル mission_token が Off なら null で、証明の置き場を作らない。省くと null */
   missionApi?: () => string | null;
   /** ミッションの証明を頼むのをやめ、置いた証明を消す。始めるか止める前に呼ぶ */
@@ -185,6 +187,8 @@ export type SessionManager = {
   screenMask(sessionId: string, join: (text: string) => string): Promise<ScreenMask | null>;
   /** 起動してから最後に受けた始める指示の、段階と、途中か。始め終えたか、受けていなければ null */
   startOf(sessionId: string): { readonly step: SessionStep; readonly running: boolean } | null;
+  /** 始める指示を終えていないセッションと、止める・消す指示を受けて、止まったとまだ伝えていない（onSessionStopped）セッション */
+  underway(): readonly string[];
   /** 動いているセッションのコンテナの置き場へ、クラウドの証明を書く（session.sh の `cloud`）。null なら証明を空にする。書けたら真 */
   placeCloudTokens(sessionId: string, tokens: CloudTokens | null): Promise<boolean>;
   /** 動いているミッションのセッションのコンテナの置き場へ、証明と MCP の登録の形を書く（session.sh の `mission-token`）。null なら置き場ごと消す。できたら真 */

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { lstat, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Duplex } from "node:stream";
-import { createCommandRunner, type CommandRunner } from "./command.ts";
+import { createCommandRunner, type CommandRunner, createPipeRunner, type PipeRunner } from "./command.ts";
 import type { EditorExec } from "./editor.ts";
 import { isErrno } from "./state.ts";
 
@@ -77,6 +77,12 @@ function isolatedDockerEnv(dir: string, env: NodeJS.ProcessEnv, home: string): (
 export function createIsolatedDockerRunner(dir: string, env: NodeJS.ProcessEnv, home: string): CommandRunner {
   const envOf = isolatedDockerEnv(dir, env, home);
   return async (args, opts) => await createCommandRunner("docker", await envOf())(args, opts);
+}
+
+/** 専用の設定で `docker` を 2 つ打ち、先のものの出力を後のものへ流す実行器（検証環境のイメージの組み立て） */
+export function createIsolatedDockerPipe(dir: string, env: NodeJS.ProcessEnv, home: string): PipeRunner {
+  const envOf = isolatedDockerEnv(dir, env, home);
+  return async (from, to, opts) => await createPipeRunner("docker", await envOf())(from, to, opts);
 }
 
 /** 専用の設定で `docker` を打ち、標準入出力を 1 つの流れとして返す（セッションのエディターの docker exec -i）。標準エラーは読まない */

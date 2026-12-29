@@ -24,6 +24,6 @@ export const FLAG_DEFINITIONS = {
   "guide.beginner_mode": { descriptionKey: "feature_flag.guide_beginner_mode", defaultValue: false, kind: "release", removeBy: "2027-03-28", issue: "#1706" },
   "self_diagnosis": { descriptionKey: "feature_flag.self_diagnosis", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#2875" },
   "pc_diagnosis_guide": { descriptionKey: "feature_flag.pc_diagnosis_guide", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#3028" },
-  "account_groups": { descriptionKey: "feature_flag.account_groups", defaultValue: false, kind: "release", removeBy: "2027-03-28", issue: "#3253" },
+  "account_groups": { descriptionKey: "feature_flag.account_groups", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#3253" },
   "stopped_session_reading": { descriptionKey: "feature_flag.stopped_session_reading", defaultValue: false, kind: "release", removeBy: "2027-03-28", issue: "#2820" },
 } as const;

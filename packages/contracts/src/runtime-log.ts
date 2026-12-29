@@ -171,6 +171,11 @@ export const RUNTIME_LOG_LINES = {
   command_not_typed: { kind: "session", scope: "session", shown: ["session_id", "conversation_id", "reason"] },
   acceptance_tests_dropped: { kind: "session", scope: "session", shown: ["session_id", "count"] },
   browser_connection_asked: { kind: "session", scope: "session", shown: ["session_id", "result"] },
+  // nd-app の操作。op は操作の名前、result は status・removed か、断った理由の種類
+  local_env_asked: { kind: "session", scope: "session", shown: ["session_id", "op", "result"] },
+  // どのセッションの検証環境か分からない
+  local_env_stopped: { kind: "session", scope: "none", hidden: ["reason"] },
+  local_env_failed: { kind: "session", scope: "none", hidden: ["step", "reason"] },
   feature_usage_read: { kind: "session", scope: "session", shown: ["session_id", "result"] },
   // nd-diagnose でログか状態を読んだ。command は logs か status。読んだ中身は書かない
   diagnosis_read: { kind: "session", scope: "session", shown: ["session_id", "command", "kinds", "since", "until"] },

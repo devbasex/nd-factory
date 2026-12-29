@@ -146,25 +146,25 @@ describe("承認の依頼を作る（F11）", () => {
     expect((await detail(w, id))["material"]).toMatchObject({ diff, truncated: ["diff"] });
   });
 
-  it("秘密の形の値と、載せない URL を替えて置く", async () => {
-    const signed = "https://amzn-s3-demo-bucket.example.com/x?sig=1";
+  it("秘密の形の値を伏せ、URL は替えずに置く", async () => {
+    const page = "https://staging.example.com/members?tab=all";
     const token = `ghp_${"A1b2".repeat(9)}`;
-    const { w, id } = await requested(sessionWorld(), { what: `${signed} を見る`, material: { ...MATERIAL, summary: `[資料](${signed})`, diff: `+${signed}`, merge: { pulls: [], head: null, into: null, deploys_checked: [], risks: [token], reask: null } } });
+    const { w, id } = await requested(sessionWorld(), { what: `${page} を見る`, material: { ...MATERIAL, summary: `[資料](${page})`, diff: `+${page}`, merge: { pulls: [], head: null, into: null, deploys_checked: [], risks: [token], reask: null } } });
     const item = await detail(w, id);
-    expect(item).toMatchObject({ title: "載せない URL を見る", material: { summary: "資料（載せない URL）", diff: "+載せない URL", merge: { risks: ["[redacted]"] } } });
-    expect(JSON.stringify(item)).not.toMatch(/sig=1|ghp_/);
+    expect(item).toMatchObject({ title: `${page} を見る`, material: { summary: `[資料](${page})`, diff: `+${page}`, merge: { risks: ["[redacted]"] } } });
+    expect(JSON.stringify(item)).not.toContain("ghp_");
   });
 
-  it("要求の承認の資料は、秘密の形の値と載せない URL を替えて返し、持ち主が承認できる（#1960）", async () => {
-    const signed = "https://amzn-s3-demo-bucket.example.com/x?sig=1";
+  it("要求の承認の資料は、秘密の形の値を伏せ、URL は替えずに返し、持ち主が承認できる（#1960）", async () => {
+    const page = "https://staging.example.com/members?tab=all";
     const token = `ghp_${"A1b2".repeat(9)}`;
-    const told = { purpose: `${signed} を見る`, acceptance_criteria: ["月で絞れる", token], unchanged: [signed], decisions: [{ decide: token, recommendation: signed, reason: "1 回で済む" }], approved_criteria: [token] };
+    const told = { purpose: `${page} を見る`, acceptance_criteria: ["月で絞れる", token], unchanged: [page], decisions: [{ decide: token, recommendation: page, reason: "1 回で済む" }], approved_criteria: [token] };
     const { w, id, answer } = await requested(sessionWorld(), { step: "approve_requirement", pr: null, material: { ...MATERIAL, ...told } });
     const item = await detail(w, id);
     expect(item).toMatchObject({
       gate: "requirement",
       can_answer: true,
-      material: { purpose: "載せない URL を見る", acceptance_criteria: ["月で絞れる", "[redacted]"], unchanged: ["載せない URL"], decisions: [{ decide: "[redacted]", recommendation: "載せない URL", reason: "1 回で済む" }], approved_criteria: ["[redacted]"] },
+      material: { purpose: `${page} を見る`, acceptance_criteria: ["月で絞れる", "[redacted]"], unchanged: [page], decisions: [{ decide: "[redacted]", recommendation: page, reason: "1 回で済む" }], approved_criteria: ["[redacted]"] },
     });
     expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
     expect(await answer({ answer: "approved" })).toMatchObject({ ok: true });
@@ -496,8 +496,8 @@ describe("セッションの承認", () => {
     const at = { machine_id: MCH, container_id: SES, repository: "acme/web" };
     expect(await listed(w)).toEqual([expect.objectContaining({ gate: "merge", issues: ["acme/web#12"], project_id: PRJ, place: at })]);
     const item = await detail(w, id);
-    // 値がある・無し・取れなかったを見分けられ、知らせない項目は無いまま。載せない URL は新しい項目からも外す
-    expect(item).toMatchObject({ can_answer: true, place: at, pull_request: { url: "https://github.com/acme/web/pull/80" }, material: { behavior_change: { state: "known", after: "載せない URL で絞れる" }, unverified: TOLD.unverified, rollback: TOLD.rollback } });
+    // 値がある・無し・取れなかったを見分けられ、知らせない項目は無いまま。URL は新しい項目でも替えない
+    expect(item).toMatchObject({ can_answer: true, place: at, pull_request: { url: "https://github.com/acme/web/pull/80" }, material: { behavior_change: { state: "known", after: "https://example.com/x で絞れる" }, unverified: TOLD.unverified, rollback: TOLD.rollback } });
     expect(item["material"]).not.toHaveProperty("impact");
     const shape = OPERATIONS.find((op) => op.name === "approvals.get")?.result as z.ZodType;
     expect(shape.safeParse({ ok: true, item }).error).toBeUndefined();
@@ -744,7 +744,7 @@ describe("ndf ask の質問（#629）", () => {
     const evidence = ((await detail(w, id))["material"] as ApprovalMaterial).ask?.evidence ?? [];
     expect(evidence[0]).toMatchObject({ redacted: true, clipped: false });
     expect(evidence[0]?.excerpt).not.toContain(secret);
-    expect(evidence[1]).toMatchObject({ clipped: true, url: null });
+    expect(evidence[1]).toMatchObject({ clipped: true, url: "https://github.com/acme/web/issues/3?token=x" });
     expect(evidence[1]?.excerpt.split("\n")).toHaveLength(48);
     expect(evidence[2]).toMatchObject({ clipped: true });
     expect(evidence[2]?.excerpt).toHaveLength(4_000);
@@ -875,6 +875,13 @@ describe("ndf ask の検証依頼（#1007）", () => {
   });
 
   // 有無は 3 通り。「済んだ」「できない」の 2 つのボタンにするのは、無い（false）だけ
+  it("手順の開く所・準備・戻し方に書いた URL を、替えずに返す", async () => {
+    const at = "https://staging.example.com/admin/members?tab=all";
+    const sent = { preparation: `${at} を開ける利用者`, rollback: `${at} で外す`, steps: [{ open: `管理者のページ ${at}`, do: "加える", expect: `${at}#new に出る` }] };
+    const { w, id } = await requested({ ...VERIFY, ...sent });
+    expect(await detail(w, id)).toMatchObject({ material: { verify: sent } });
+  });
+
   it.each<[string, Partial<typeof VERIFY>]>([
     ["着手の条件がある", { acceptance_test_id: "acme-row-1", has_condition: true }],
     ["着手の条件が無い", { acceptance_test_id: "acme-row-1", has_condition: false }],
@@ -1037,7 +1044,7 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(w.table.rows("notices").map((r) => r["target_id"])).toEqual([id]);
   });
 
-  it("読む資料の中身は、題とパスと抜粋をもう一度伏せ字にし、条件を外れた URL を替え、数と時点はそのまま返す（#1506）", async () => {
+  it("読む資料の中身は、題とパスと抜粋をもう一度伏せ字にし、URL は替えず、数と時点はそのまま返す（#1506）", async () => {
     const { w, id } = await held();
     const secret = `ghp_${"A1b2".repeat(9)}`;
     const changes = { files: [{ path: `keys/${secret}`, additions: 1, deletions: 0 }], total: 1, additions: 1, deletions: 0 };
@@ -1046,7 +1053,7 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     const evidence = [{ kind: "issue" as const, ref: "acme/web#34", title: "PR", command: null, note: "変える所", url: "https://github.com/acme/web/issues/34", excerpt: `鍵は ${secret}`, clipped: false, redacted: false, content }];
     expect(await w.triages([triage({ action: "escalate", relay: { ...RELAY, evidence } })])).toEqual([{ result: "recorded", question_id: null }]);
     const item = await detail(w, id);
-    expect(item).toMatchObject({ relay: { evidence: [{ redacted: true, content: { title: "載せない URL を外す", ci, reviews: content.reviews, changes: { total: 1 } } }] } });
+    expect(item).toMatchObject({ relay: { evidence: [{ redacted: true, content: { title: content.title, ci, reviews: content.reviews, changes: { total: 1 } } }] } });
     expect(JSON.stringify(item["relay"])).not.toContain(secret);
   });
 

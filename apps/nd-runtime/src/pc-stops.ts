@@ -6,6 +6,8 @@ import { z } from "zod";
 import { type CommandRunner, spawnApart } from "./command.ts";
 import { DETACH_LOCK, readDetachRecord, removeDetachRecord } from "./detach-record.ts";
 import type { Io } from "./io.ts";
+import { removeContainers } from "./local-env/containers.ts";
+import { readLocalEnvRecords } from "./local-env/records.ts";
 import { sessionActivity } from "./storage-cleanup.ts";
 import { guardDocker } from "./storage-recovery.ts";
 import { interruptScript, LABEL, REPOSITORY_LABEL, sessionNames, stepsOut, stopScript, unsavedScript } from "./session-containers.ts";
@@ -390,6 +392,8 @@ export async function stopMachine(deps: RestDeps, opts: StopOptions): Promise<nu
   if (isAborted(deps)) return 1;
   await waitForCarries(deps, stopping.map((s) => s.sessionId));
   if (isAborted(deps)) return 1;
+  // 検証環境は、セッションの後に止める。データは残る。止まった理由は、常駐が受付の無いことから PC の停止とみて残す
+  for (const { name } of await readLocalEnvRecords(deps.dir)) await removeContainers(deps.docker, name).catch(() => deps.out(`検証環境 ${name} を止められませんでした`));
   await dockerStop(deps, deps.collectorName);
 
   const left = await confirmStopped(deps, frozen);

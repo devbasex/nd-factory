@@ -1,7 +1,9 @@
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { act, useState } from "react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FrameState, RouteClient } from "../src/app/operations.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { SecretTransfer } from "../src/screens/secret-transfer.tsx";
+import type { GroupScope } from "../src/screens/shared/account-groups.ts";
 import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
 import { clientOf, io, settle } from "./support/screen-io.ts";
 import { installLocks } from "./support/signout-env.ts";
@@ -27,22 +29,33 @@ const CANDIDATES = [
   candidate({ name: "EDITOR", advice: "unneeded", reason: "local_setting" }),
 ];
 
-async function open({ holder = { holder: "user" }, plan = null, secrets = [] }: { holder?: Parameters<typeof SecretTransfer>[0]["holder"]; plan?: Row | null; secrets?: Row[] } = {}) {
+const B = "acg_01935b4e-7c2a-7d10-8f3e-00000000fa01";
+/** 2 つ以上の人がページで選んでいるもの */
+const scope = (selected: GroupScope["selected"], name: string): GroupScope => ({ selected, name, places: [{ value: "default", label: "自社" }, { value: B, label: "取引先 B" }, { value: "any", label: "どのグループでも使う" }] });
+
+type Options = { holder?: Parameters<typeof SecretTransfer>[0]["holder"]; plan?: Row | null; secrets?: Row[]; candidates?: Row[]; transfers?: Row[]; group?: GroupScope };
+async function open({ holder = { holder: "user" }, plan = null, secrets = [], candidates = CANDIDATES, transfers = [], group }: Options = {}) {
   const { client, calls } = clientOf({
-    "secret_scans.list": () => list([{ scan_id: SCAN, machine_id: MACHINE, state: "scanned", candidates: CANDIDATES, scanned_at: AT, plan, created_at: AT, expires_at: "2099-01-01T00:00:00.000Z" }]),
-    "secret_transfers.list": () => list([]),
+    "secret_scans.list": () => list([{ scan_id: SCAN, machine_id: MACHINE, state: "scanned", candidates, scanned_at: AT, plan, created_at: AT, expires_at: "2099-01-01T00:00:00.000Z" }]),
+    "secret_transfers.list": () => list(transfers),
     "secrets.list": () => list(secrets),
     "secret_transfers.create": () => ({ ok: true, item: {} }),
     "setting_plans.apply": () => ({ ok: true, item: {} }),
   });
+  let choose: (next: GroupScope | undefined) => void = () => {};
+  function Shown() {
+    const [now, set] = useState(group);
+    choose = set;
+    return <SecretTransfer client={client as unknown as RouteClient<"R14">} io={io} frame={FRAME} holder={holder} returnTo="/me" group={now} />;
+  }
   const { host } = render(
     <SessionFeedContext value={FEED}>
-      <SecretTransfer client={client as unknown as RouteClient<"R14">} io={io} frame={FRAME} holder={holder} returnTo="/me" />
+      <Shown />
     </SessionFeedContext>,
   );
   await settle();
   const writes = () => calls.filter(({ name }) => !name.endsWith(".list")).map(({ name, item: { idempotency_key: _, ...item } }) => ({ name, item }));
-  return { host, writes };
+  return { host, writes, choose: (next: GroupScope | undefined) => act(() => choose(next)) };
 }
 const row = (host: HTMLElement, name: string) => host.querySelector<HTMLElement>(`[data-candidate="${name}"]`)!;
 const box = (host: HTMLElement, name: string) => row(host, name).querySelector<HTMLInputElement>('input[type="checkbox"]');
@@ -112,4 +125,64 @@ it("AI の案は、案の行だけを案の名前・渡し方・プロジェク�
   click(buttonNamed(host, "選んだ 1 件を登録する"));
   await settle();
   expect(writes()).toEqual([{ name: "setting_plans.apply", item: { plan_id, index: 0, change: { kind: "secret_transfer", machine_id: MACHINE, scan_id: SCAN, entries: [{ ...sent, description: note }] } } }]);
+});
+
+describe("登録先のアカウントグループ", () => {
+  const SSH = "SSH_PRIVATE_KEY_FILE";
+  const KEYS = ["acme", "shop"].map((key) => candidate({ name: SSH, kind: "file", location: `~/.ssh/id_${key}`, bytes: 411, reason: "ssh_key", tool: "ssh" }));
+  const rows = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>(`[data-candidate="${SSH}"]`)];
+  const checks = (host: HTMLElement) => rows(host).map((one) => one.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
+  const groupOf = (one: HTMLElement) => [...one.querySelectorAll("select")].find((select) => select.labels[0]?.textContent === `${SSH} を登録するアカウントグループ`);
+  const pick = (select: HTMLSelectElement | undefined, value: string) =>
+    act(() => {
+      select!.value = value;
+      select!.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  const sentGroups = (writes: { item: Row }[]) => writes.map(({ item }) => (item["entries"] as Row[]).map(({ name, account_group, replace }) => [name, account_group, replace]));
+
+  it("同じ名前の候補 2 つは、同じグループへは送れず、別のグループへなら両方を送る", async () => {
+    const { host, writes } = await open({ candidates: KEYS, group: scope("default", "自社") });
+    checks(host).forEach((check) => click(check));
+    expect(host.querySelector('[role="alert"]')!.textContent).toContain("同じアカウントグループに、同じ名前を 2 つ");
+    expect((buttonNamed(host, "選んだ 2 件を「自社」に登録する") as HTMLButtonElement).disabled).toBe(true);
+    pick(groupOf(rows(host)[1]!), B);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    click(buttonNamed(host, "選んだ 2 件を登録する"));
+    await settle();
+    expect(sentGroups(writes())).toEqual([[[SSH, "default", false], [SSH, B, false]]]);
+  });
+
+  it("登録済みの名前との重なりは、行の登録先のグループの中だけで見る", async () => {
+    const { host, writes } = await open({ secrets: [{ name: "ACME_API_TOKEN", account_group: "default" }], group: scope(B, "取引先 B") });
+    // 登録済みなのは別のグループなので、推すとおりに選んである
+    expect(box(host, "ACME_API_TOKEN")!.checked).toBe(true);
+    expect(row(host, "ACME_API_TOKEN").textContent).not.toContain("同じ名前のシークレットがあります");
+    const select = [...row(host, "ACME_API_TOKEN").querySelectorAll("select")].find(({ value }) => value === B);
+    pick(select, "default");
+    expect(box(host, "ACME_API_TOKEN")!.checked).toBe(true);
+    expect(row(host, "ACME_API_TOKEN").textContent).toContain("選ぶと値を置き換えます");
+    click(buttonNamed(host, "選んだ 1 件を「自社」に登録する"));
+    await settle();
+    expect(sentGroups(writes())).toEqual([[["ACME_API_TOKEN", "default", true]]]);
+  });
+
+  it("行で選ばなければ、ページで選び直したグループに従い、そこに同じ名前があれば選ばない", async () => {
+    const { host, choose } = await open({ secrets: [{ name: "ACME_API_TOKEN", account_group: "default" }], group: scope(B, "取引先 B") });
+    expect(buttonNamed(host, "選んだ 1 件を「取引先 B」に登録する")).toBeDefined();
+    choose(scope("default", "自社"));
+    expect(box(host, "ACME_API_TOKEN")!.checked).toBe(false);
+  });
+
+  it("1 つだけの人には、選んでも結果でもグループを出さず、2 つ以上の人の結果には登録先の名前を出す", async () => {
+    const result = (n: number, account_group: string) => ({ target: entry({ candidate: n, name: SSH }), kind: "file", location: "~/.ssh/id_acme", source_name: SSH, result: { status: "registered", reason: null, secret_id: `sec_01935b4e-7c2a-7d10-8f3e-00000000f40${n}` }, account_group });
+    const transfers = [{ transfer_id: "stf_01935b4e-7c2a-7d10-8f3e-00000000e911", machine_id: MACHINE, scan_id: SCAN, state: "delivered", entries: [result(0, "default"), result(1, B)], created_at: AT, deliver_by: AT, delivered_at: AT }];
+    const one = await open({ candidates: KEYS });
+    click(checks(one.host)[0]!);
+    expect(one.host.textContent).not.toContain("グループ");
+    const done = await open({ transfers });
+    expect(done.host.textContent).toContain("登録しました");
+    expect(done.host.textContent).not.toMatch(/グループ|登録先/);
+    done.choose(scope("default", "自社"));
+    expect([...done.host.querySelectorAll('[data-part="result-group"]')].map((shown) => shown.textContent.trim())).toEqual(["登録先: 自社", "登録先: 取引先 B"]);
+  });
 });

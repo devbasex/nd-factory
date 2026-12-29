@@ -24,7 +24,7 @@ const encrypt = async (value: string) => ({ ciphertext: new Uint8Array(Buffer.fr
 
 function setup({ on = true }: { on?: boolean } = {}) {
   const w = world({ encrypt });
-  if (on) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name: "account_groups", on: true, updated_at: AT }));
+  w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name: "account_groups", on, updated_at: AT }));
   w.machine(MCH, OWNER, { containers: "ready" });
   const add = async (name: string, principal: Principal = ME) => (await w.call(principal, "account_groups.create", { name })).item["account_group"] as `acg_${string}`;
   const groups = async (principal: Principal = ME) => (await w.read(principal, "account_groups.list", {})).items;
@@ -142,7 +142,7 @@ describe("シークレットの登録", () => {
     const deps = { visibleProjects: async () => [PRJ], encrypt, isPrivateRepository: async () => true } as never;
     const ctx = humanContextOf(w.db, w.clock, OWNER);
     expect(await createSecretEntryCheck(deps)(ctx, { kind: "secret_entry", place: { holder: "user", project_ids: [PRJ] }, name: "ACME_API_KEY", secret_kind: "env", delivery: "ask", description: "見本" } as never)).toBeNull();
-    expect(await createTransferCheck(deps)(ctx, { target: { holder: "user", team_id: null, name: "ACME_API_KEY", project_ids: [PRJ], delivery: "ask", replace: false } as never, description: "見本", kind: "env" })).toBe("not_found");
+    expect(await createTransferCheck(deps)(ctx, { group: undefined, target: { holder: "user", team_id: null, name: "ACME_API_KEY", project_ids: [PRJ], delivery: "ask", replace: false } as never, description: "見本", kind: "env" })).toBe("not_found");
   });
 });
 

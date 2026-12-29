@@ -7,7 +7,7 @@ import { act } from "react";
 import { stopOf } from "./support/machine-stop.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
 
-// セッションの停止・再開・削除（#667）。指示を送ってからの流れは e2e（session-control.spec.ts）で確かめる
+// セッションの停止・再開・削除（#667）。指示を送ってからの流れは、停止と再開を e2e（session-control.spec.ts）、ほかを session-app.test.tsx で確かめる
 
 type MachineRow = ListRow<"machines.list">;
 type ContainerRow = ListRow<"session_containers.list">;

@@ -7,7 +7,7 @@ import { signIn, stubNetwork, USER_ID } from "./support/network.ts";
 
 // 始める所・再開・会話の見出しのアカウントグループ（docs/nd-factory/work-teams.md の「セッションが使うものの決め方」）のうち、
 // 会話を開いている所からの手数と、幅と配色ごとの配置。選んでおくものの決め方と API へ送る値の組み合わせは test/start-groups.test.tsx が確かめる。
-// フィーチャートグル account_groups は既定が Off なので、作り物のサーバーで On にする。幅はテストの中で決める
+// 幅はテストの中で決める
 
 type Row = Record<string, unknown>;
 

@@ -759,8 +759,9 @@ export class AppStack extends Stack {
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:ConditionCheckItem"], resources: [teams, projects] }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${teams}/index/*`, `${projects}/index/*`] }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:ConditionCheckItem"], resources: [props.secrets.table.table.tableArn] }));
-    // 登録の前に、本人がアカウントグループを分けているかを見る（docs/nd-factory/work-teams.md）
-    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [props.shared.users.table.tableArn] }));
+    // 登録の前に、本人がアカウントグループを分けているかを見る。分けていれば、並んで消したグループにシークレットを残さないよう、その行の版を同じトランザクションで進める
+    // （docs/nd-factory/work-teams.md の「保存する形と操作」）
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:PutItem"], resources: [props.shared.users.table.tableArn] }));
     grantSecretEncrypt(fn, props.secrets.key);
     new ApiRoutes(this, "SecretIntakeRoutes", { api: props.api, fn, endpoints: ["machine"], only: SECRET_INTAKE_OPERATIONS });
     return fn;

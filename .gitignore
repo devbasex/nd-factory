@@ -23,12 +23,15 @@ docs/nd-factory/mock/editor/shots/
 /docs/nd-factory/README.md
 /docs/nd-factory/design.md
 /docs/nd-factory/disk-space.md
+/docs/nd-factory/local-browser.md
 /docs/nd-factory/mission-freedom.md
+/docs/nd-factory/panel-layout.md
 /docs/nd-factory/requirements.md
 /docs/nd-factory/mock/README.md
 /docs/nd-factory/detail/api.md
 /docs/nd-factory/detail/app-stack.md
 /docs/nd-factory/detail/browser-card.md
+/docs/nd-factory/detail/ci.md
 /docs/nd-factory/detail/contracts.md
 /docs/nd-factory/detail/decisions.md
 /docs/nd-factory/detail/local-conversation.md
@@ -40,6 +43,8 @@ docs/nd-factory/mock/editor/shots/
 /docs/nd-factory/detail/saas-admin.md
 /docs/nd-factory/detail/secrets.md
 /docs/nd-factory/detail/session-containers.md
+/docs/nd-factory/detail/session-editor.md
+/docs/nd-factory/detail/session-queues.md
 /docs/nd-factory/detail/storage-reserve.md
 /docs/nd-factory/detail/system-messages.md
 /docs/nd-factory/detail/web-data.md

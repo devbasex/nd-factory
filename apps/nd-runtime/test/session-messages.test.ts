@@ -13,7 +13,7 @@ import type { Harness } from "./fixtures/run-harness.ts";
 import { createStridedHarness } from "./fixtures/strided-harness.ts";
 
 // 別のセッションへ指示を送る（docs/nd-factory/detail/session-messages.md）。コンテナの中の `nd-session-message` が共有の場所へ依頼を書き、
-// nd ランタイムが API へ送って結果を書き戻すまで。本物の API と届いた先までは apps/web/e2e/session-message-send.spec.ts が見る
+// nd ランタイムが API へ送って結果を書き戻すまで。API の判定は apps/api/test/modules/session-messages.test.ts、届いた文に付ける印は run.test.ts、会話へ渡すところは hook.test.ts が見る
 
 const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000001";
 const TEXT = "#12 を次に流してください\n終わったら知らせて";

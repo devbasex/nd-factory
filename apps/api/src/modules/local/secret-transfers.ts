@@ -2,6 +2,7 @@ import type { SecretTransferDeliverRequest, SecretTransferOrder } from "@nd-fact
 import { SECRET_TRANSFER_BATCH_MAX } from "@nd-factory/contracts/machine-endpoint";
 import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
+import type { HeldAccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
 import {
   type MachineRow,
   SECRET_SCAN_TTL_SECONDS,
@@ -17,8 +18,9 @@ import { toolOfName } from "@nd-factory/contracts/secret-tools";
 import type { Clock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
-import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
+import { groupToEnter, refOf, whenGroupsOn } from "../secrets/account-group-choices.ts";
 import type { TransferRegister } from "../secrets/index.ts";
 import { supportsFeature } from "../machines/features.ts";
 import { load, loadAll } from "../projects/rows.ts";
@@ -45,15 +47,24 @@ const readTransfer = async (db: Db, machineId: string, transferId: string): Prom
 // マシンが値を送るのを待っている、期限の内の確定
 const isDue = (row: SecretTransferRow, nowMs: number): boolean => row.state === "confirmed" && Date.parse(row.deliver_by) > nowMs && !isExpired(row.expire_at, nowMs);
 
-// フロントに出す確定。期限までに値が届かなかった確定は expired
-function transferView(row: Omit<SecretTransferRow, "incarnation" | "schema_version">, nowMs: number) {
+/** index 番目の候補の登録先のアカウントグループ。チームの置き場と、前の版が書いた行には無い */
+function groupOfEntry({ entries, account_groups }: Pick<SecretTransferRow, "entries" | "account_groups">, index: number): HeldAccountGroupRef | undefined {
+  if (account_groups === undefined || entries[index]?.target.holder !== "user") return undefined;
+  return refOf(account_groups[index] ?? undefined);
+}
+
+// フロントに出す確定。期限までに値が届かなかった確定は expired。登録先のアカウントグループは、本人のログインにだけ返す
+function transferView(row: Omit<SecretTransferRow, "incarnation" | "schema_version">, nowMs: number, { principal }: Pick<HandlerContext, "principal">) {
   const expired = row.state === "confirmed" && Date.parse(row.deliver_by) <= nowMs;
   return {
     transfer_id: row.transfer_id,
     machine_id: row.machine_id,
     scan_id: row.scan_id,
     state: expired ? ("expired" as const) : row.state,
-    entries: row.entries,
+    entries: row.entries.map((entry, index) => {
+      const group = principal.kind === "human" ? groupOfEntry(row, index) : undefined;
+      return group === undefined ? entry : { ...entry, account_group: group };
+    }),
     created_at: row.created_at,
     deliver_by: row.deliver_by,
     delivered_at: row.delivered_at,
@@ -65,8 +76,18 @@ const listHandler: Handler = async (raw, ctx) => {
   if (machine === null) return NOT_FOUND;
   const nowMs = ctx.clock.epochMs();
   const rows = (await readTransfers(ctx.db, machine.machine_id)).filter((row) => !isExpired(row.expire_at, nowMs)).sort((a, b) => (a.transfer_id < b.transfer_id ? 1 : -1));
-  return { result: { ok: true, items: rows.map((row) => transferView(row, nowMs)), next_cursor: null }, writes: [] };
+  return { result: { ok: true, items: rows.map((row) => transferView(row, nowMs, ctx)), next_cursor: null }, writes: [] };
 };
+
+/** 登録先のアカウントグループを決める関数。同じグループを指す候補で、行を読み直さない */
+function groupsFor(ctx: HandlerContext): (wanted: HeldAccountGroupRef | undefined) => ReturnType<typeof groupToEnter> {
+  const read = new Map<HeldAccountGroupRef | undefined, ReturnType<typeof groupToEnter>>();
+  return (wanted) => {
+    const found = read.get(wanted) ?? groupToEnter(ctx, wanted);
+    read.set(wanted, found);
+    return found;
+  };
+}
 
 // 確定する。送る範囲は、フロントが出した行の明示（探した結果の候補の番号）だけで決める。「写す」でない候補と名前の無い候補は送らない
 const createHandler =
@@ -81,7 +102,9 @@ const createHandler =
     if (scan === null || scan.state !== "scanned" || isExpired(scan.expire_at, nowMs)) return refuse(409, "state_mismatch");
     const entries: SecretTransferEntry[] = [];
     const descriptions: (string | null)[] = [];
-    for (const { description, ...target } of item.entries) {
+    const groups: NonNullable<SecretTransferRow["account_groups"]> = [];
+    const groupFor = groupsFor(ctx);
+    for (const { description, account_group, ...target } of item.entries) {
       const candidate = scan.candidates[target.candidate];
       if (candidate === undefined || candidate.advice !== "copy" || candidate.name === null) return refuse(400, "not_copyable");
       // ツールの分からないものは、用途が無いと AI がどれを使うかを決められない。置き換えは今の用途を残す
@@ -90,6 +113,15 @@ const createHandler =
       if (refusal !== null) return refuse(400, refusal);
       entries.push({ target, kind: candidate.kind, location: candidate.location, source_name: candidate.name, result: null });
       descriptions.push(description ?? null);
+      if (target.holder === "user") {
+        const group = await groupFor(account_group);
+        if (!group.ok) return refuse(group.status, group.reason);
+        groups.push(group.column ?? null);
+      } else {
+        // チームの置き場は、アカウントグループを持たない
+        if (account_group !== undefined) return NOT_FOUND;
+        groups.push(null);
+      }
     }
     const now = ctx.clock.iso();
     const row: Omit<SecretTransferRow, "incarnation" | "schema_version"> = {
@@ -101,6 +133,7 @@ const createHandler =
       state: "confirmed",
       entries,
       descriptions,
+      account_groups: groups,
       deliver_by: new Date(nowMs + SECRET_TRANSFER_DELIVER_SECONDS * 1000).toISOString(),
       delivered_at: null,
       created_at: now,
@@ -108,12 +141,12 @@ const createHandler =
       expire_at: Math.floor(nowMs / 1000) + SECRET_SCAN_TTL_SECONDS,
     };
     const wake = async (): Promise<void> => void (await wakeMachines(deps, ctx.db, machine.user_id as Id<"usr">, { type: "wake", machineId: machine.machine_id }));
-    return { result: { ok: true, item: transferView(row, nowMs) }, writes: [putIfAbsent({ table: "local", item: rowToCreate(secretTransferCodec, row), onConflict: "fail" })], afterCommit: wake };
+    return { result: { ok: true, item: transferView(row, nowMs, ctx) }, writes: [putIfAbsent({ table: "local", item: rowToCreate(secretTransferCodec, row), onConflict: "fail" })], afterCommit: wake };
   };
 
 export const secretTransferHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
   "secret_transfers.list": listHandler,
-  "secret_transfers.create": createHandler(deps),
+  "secret_transfers.create": whenGroupsOn(deps.flags ?? { isOn: async () => false }, createHandler(deps), (raw) => (raw as CreateItem).entries.some(({ account_group }) => account_group !== undefined)),
 });
 
 // ---- エンドポイント machine が照合の後に呼ぶ部品 ----
@@ -175,7 +208,7 @@ export async function secretTransfersDeliver(db: Db, clock: Clock, machine: Pick
     const sent = values.get(index);
     if (sent === undefined) results.push({ status: "refused", reason: "unreadable", secret_id: null });
     else if ("problem" in sent) results.push({ status: "refused", reason: sent.problem, secret_id: null });
-    else results.push(await register(db, clock, row.user_id as Id<"usr">, { target: entry.target, description: row.descriptions?.[index] ?? null, kind: entry.kind, value: sent.value }));
+    else results.push(await register(db, clock, row.user_id as Id<"usr">, { target: entry.target, group: groupOfEntry(row, index), description: row.descriptions?.[index] ?? null, kind: entry.kind, value: sent.value }));
   }
   const recorded: TransactItem = {
     table: "local",

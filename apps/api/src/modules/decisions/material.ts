@@ -3,15 +3,15 @@ import { type ApprovalMaterial, approvalMaterial, type AskMaterial, clipAskExcer
 import type { Db } from "@nd-factory/core/db";
 import { redact } from "@nd-factory/core/redact";
 import { loadAll } from "../projects/rows.ts";
-import { cleanMarkdown, cleanText, isAllowedUrl } from "./urls.ts";
+import { cleanMarkdown, isWebUrl } from "./urls.ts";
 
 // 承認資料の掃除と、表への置き方（docs/nd-factory/detail/decisions.md の「承認資料」）
 
 const FINDING_MAX = 4_000;
 type Finding = NonNullable<ApprovalMaterial["design_review"]>["findings"][number];
 
-// 掃除は文を長くしうる（替えた文字と、Markdown の逃がしの記号）。上限に収まるまで元の文を切って掃除し直す
-export function fitted(text: string, max: number, clean: (text: string) => string): { readonly text: string; readonly cut: boolean } {
+// 掃除は文を長くしうる（Markdown の逃がしの記号）。上限に収まるまで元の文を切って掃除し直す
+export function fitted(text: string, max: number, clean: (text: string) => string = (whole) => whole): { readonly text: string; readonly cut: boolean } {
   let size = text.length;
   let out = clean(text);
   while (out.length > max) {
@@ -21,79 +21,79 @@ export function fitted(text: string, max: number, clean: (text: string) => strin
   return { text: out, cut: size < text.length };
 }
 
-/** 根拠の掃除。抜粋はもう一度伏せ字を通して上限で切り、どの文の URL も条件で替え、GitHub で開くリンクは条件に合うものだけを残す。before は伏せ字の前の根拠 */
+/** 根拠の掃除。抜粋はもう一度伏せ字を通して上限で切る。開くリンクは http と https だけを残す。before は伏せ字の前の根拠 */
 function cleanEvidence<E extends AskMaterial["evidence"][number] | RelayEvidence>(e: E, before: string | undefined): E {
-  const orNull = (text: string | null): string | null => (text === null ? null : fitted(text, 2_000, cleanText).text);
-  const { excerpt, clipped } = clipAskExcerpt(cleanText(e.excerpt));
+  const orNull = (text: string | null): string | null => (text === null ? null : fitted(text, 2_000).text);
+  const { excerpt, clipped } = clipAskExcerpt(e.excerpt);
   return {
     ...e,
-    ref: fitted(e.ref, 500, cleanText).text,
+    ref: fitted(e.ref, 500).text,
     command: orNull(e.command),
     note: orNull(e.note),
-    url: e.url !== null && isAllowedUrl(e.url) ? e.url : null,
+    url: e.url !== null && isWebUrl(e.url) ? e.url : null,
     excerpt,
     clipped: e.clipped || clipped,
     redacted: e.redacted || e.excerpt !== before,
   };
 }
 
-/** 判断資料の掃除。抜粋はもう一度伏せ字を通して上限で切り、どの文の URL も条件で替え、GitHub で開くリンクは条件に合うものだけを残す */
+/** 判断資料の掃除。抜粋はもう一度伏せ字を通して上限で切る。開くリンクは http と https だけを残す */
 function cleanAsk(raw: AskMaterial): AskMaterial {
-  const line = (text: string): string => fitted(text, 2_000, cleanText).text;
+  const line = (text: string): string => fitted(text, 2_000).text;
   const orNull = (text: string | null): string | null => (text === null ? null : line(text));
   const ask = redact(raw) as AskMaterial;
   return {
     ...ask,
-    source: fitted(ask.source, 100, cleanText).text,
+    source: fitted(ask.source, 100).text,
     question: line(ask.question),
     blocked: line(ask.blocked),
     findings: ask.findings.map(line),
     evidence: ask.evidence.map((e, i) => cleanEvidence(e, raw.evidence[i]?.excerpt)),
-    options: ask.options.map((o) => ({ ...o, changes: line(o.changes), compare: o.compare.map((c) => ({ name: fitted(c.name, 100, cleanText).text, value: line(c.value) })), sample: o.sample === null ? null : fitted(o.sample, 4_000, cleanText).text })),
+    options: ask.options.map((o) => ({ ...o, changes: line(o.changes), compare: o.compare.map((c) => ({ name: fitted(c.name, 100).text, value: line(c.value) })), sample: o.sample === null ? null : fitted(o.sample, 4_000).text })),
     recommendation: { ...ask.recommendation, reason: line(ask.recommendation.reason) },
     changes_if: orNull(ask.changes_if),
     reversible: orNull(ask.reversible),
   };
 }
 
-/** 読む資料の中身の掃除（#1506）。題とパスの URL を条件で替える（伏せ字は資料の全体に通してある） */
+/** 読む資料の中身の掃除（#1506）。題とパスを上限で切る（伏せ字は資料の全体に通してある） */
 function cleanContent(content: RelayContent): RelayContent {
   if (content.kind === "file" || content.kind === "unavailable") return content;
-  const title = fitted(content.title, PULL_TITLE_MAX, cleanText).text;
+  const title = fitted(content.title, PULL_TITLE_MAX).text;
   if (content.kind === "issue") return { ...content, title };
-  const files = content.changes.files.map((file) => ({ ...file, path: fitted(file.path, RELAY_PATH_MAX, cleanText).text }));
+  const files = content.changes.files.map((file) => ({ ...file, path: fitted(file.path, RELAY_PATH_MAX).text }));
   return { ...content, title, changes: { ...content.changes, files } };
 }
 
-/** 取り次ぎの資料の掃除（#1385）。文と選択肢は伏せ字を通し、URL を条件で替える。根拠は判断資料と同じく掃除する */
+/** 取り次ぎの資料の掃除（#1385）。文と選択肢は伏せ字を通し、上限で切る。根拠は判断資料と同じく掃除する */
 export function cleanRelay(raw: RelayMaterial): RelayMaterial {
-  const line = (text: string): string => fitted(text, 2_000, cleanText).text;
-  const label = (text: string): string => fitted(text, 200, cleanText).text;
+  const line = (text: string): string => fitted(text, 2_000).text;
+  const label = (text: string): string => fitted(text, 200).text;
   const relay = redact(raw) as RelayMaterial;
   const { decide, points, summary, no_mock } = relay;
   return {
     ...relay,
-    title: fitted(relay.title, RELAY_TITLE_MAX, cleanText).text,
-    ...(decide === undefined ? {} : { decide: fitted(decide, RELAY_DECIDE_MAX, cleanText).text }),
-    ...(points === undefined ? {} : { points: points.map((point) => fitted(point, RELAY_POINT_MAX, cleanText).text) }),
-    ...(summary === undefined ? {} : { summary: fitted(summary, RELAY_SUMMARY_MAX, cleanText).text }),
-    ...(no_mock === undefined ? {} : { no_mock: fitted(no_mock, RELAY_DOCUMENT_NOTE_MAX, cleanText).text }),
+    title: fitted(relay.title, RELAY_TITLE_MAX).text,
+    ...(decide === undefined ? {} : { decide: fitted(decide, RELAY_DECIDE_MAX).text }),
+    ...(points === undefined ? {} : { points: points.map((point) => fitted(point, RELAY_POINT_MAX).text) }),
+    ...(summary === undefined ? {} : { summary: fitted(summary, RELAY_SUMMARY_MAX).text }),
+    ...(no_mock === undefined ? {} : { no_mock: fitted(no_mock, RELAY_DOCUMENT_NOTE_MAX).text }),
     options: relay.options.map((o) => ({ ...o, label: label(o.label), description: line(o.description) })),
     recommendation: { option: label(relay.recommendation.option), reason: line(relay.recommendation.reason) },
     evidence: relay.evidence.map((e, i) => {
       const cleaned = cleanEvidence(e, raw.evidence[i]?.excerpt);
       return {
         ...cleaned,
-        ...(e.title === undefined ? {} : { title: fitted(e.title, RELAY_DOCUMENT_TITLE_MAX, cleanText).text }),
+        ...(e.title === undefined ? {} : { title: fitted(e.title, RELAY_DOCUMENT_TITLE_MAX).text }),
         ...(e.content === undefined ? {} : { content: cleanContent(e.content) }),
       };
     }),
   };
 }
 
-/** 検証依頼の材料の掃除。どの欄も平文として、もう一度伏せ字を通し、URL を条件で替える */
+/** 検証依頼の材料の掃除。どの欄も平文として、もう一度伏せ字を通し、上限で切る */
 function cleanVerify(raw: VerifyMaterial): VerifyMaterial {
-  const line = (text: string): string => fitted(text, 2_000, cleanText).text;
+  const line = (text: string): string => fitted(text, 2_000).text;
   const v = redact(raw) as VerifyMaterial;
   return {
     ...v,
@@ -112,13 +112,13 @@ type DesignRow = NonNullable<ApprovalMaterial["designs"]>[number];
 
 /** 設計書の章とモックの行の掃除。どの欄も平文として扱う */
 function cleanDesign(row: DesignRow): DesignRow {
-  const line = (text: string): string => fitted(text, 2_000, cleanText).text;
-  const path = (text: string): string => fitted(text, 500, cleanText).text;
+  const line = (text: string): string => fitted(text, 2_000).text;
+  const path = (text: string): string => fitted(text, 500).text;
   const about = {
     issue: row.issue,
     pr: row.pr,
     title: row.title === null ? null : line(row.title),
-    ...(row.approved === undefined ? {} : { approved: { pull: line(row.approved.pull), commit: fitted(row.approved.commit, 64, cleanText).text } }),
+    ...(row.approved === undefined ? {} : { approved: { pull: line(row.approved.pull), commit: fitted(row.approved.commit, 64).text } }),
   };
   if (row.state === "none") return { state: row.state, ...about, detail: line(row.detail) };
   if (row.state === "unavailable") return { state: row.state, ...about, reason: line(row.reason) };
@@ -127,15 +127,15 @@ function cleanDesign(row: DesignRow): DesignRow {
     ...about,
     chapters: row.chapters.map((c) => ({ path: path(c.path), chapter: line(c.chapter), change: line(c.change), url: line(c.url) })),
     mocks: row.mocks.map((m) => ({ path: path(m.path), screen: line(m.screen), url: line(m.url) })),
-    changes: row.changes.map((c) => ({ path: path(c.path), removed: c.removed, diff: fitted(c.diff, DESIGN_DIFF_MAX, cleanText).text, url: line(c.url) })),
+    changes: row.changes.map((c) => ({ path: path(c.path), removed: c.removed, diff: fitted(c.diff, DESIGN_DIFF_MAX).text, url: line(c.url) })),
     ...(row.detail === undefined ? {} : { detail: line(row.detail) }),
   };
 }
 
-/** 伏せ字をもう一度通し、条件を外れた URL を替える。要約と指摘は Markdown、ほかは平文として扱う */
+/** 伏せ字をもう一度通し、上限で切る。URL は替えない。要約と指摘は Markdown、ほかは平文として扱う */
 export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
   const material = redact(raw) as ApprovalMaterial;
-  const plain = (text: string, max: number): string => fitted(text, max, cleanText).text;
+  const plain = (text: string, max: number): string => fitted(text, max).text;
   const line = (text: string): string => plain(text, 2_000);
   const orNull = (text: string | null): string | null => (text === null ? null : line(text));
   const { design_review: review, merge, behavior_change, impact, criteria, ci, review: diffReview, unverified, rollback, change_size, user_impact, included_pulls, level_reason } = material;
@@ -160,7 +160,7 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
             skipped: orNull(review.skipped),
             findings: review.findings.map(finding),
           },
-    diff: material.diff === null ? null : cleanText(material.diff),
+    diff: material.diff,
     merge:
       merge === null
         ? null

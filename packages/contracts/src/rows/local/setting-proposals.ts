@@ -154,7 +154,7 @@ export type SettingChange = z.infer<typeof settingChange>;
 
 // 確定で受ける変更。PC から転送の行は、人が書いたシークレットの用途（description）も持てる。用途は転送の確定の行だけに書き、案の行には残さない
 const appliedTransferChange = secretTransferChange.extend({
-  entries: z.array(secretTransferPlanEntry.partial({ note: true }).extend({ description: secretTransferRequestTarget.shape.description })).min(1).max(SECRET_TRANSFER_ENTRIES_MAX),
+  entries: z.array(secretTransferPlanEntry.partial({ note: true }).extend({ description: secretTransferRequestTarget.shape.description, account_group: secretTransferRequestTarget.shape.account_group })).min(1).max(SECRET_TRANSFER_ENTRIES_MAX),
 });
 // 入力のカードの確定は、登録したシークレットの ID を持つ。値は持たない。ID は案の行に残さない
 const appliedEntryChange = secretEntryChange.extend({ secret_id: idOf("sec") });

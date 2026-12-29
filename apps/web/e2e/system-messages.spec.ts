@@ -1,13 +1,11 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { humanLine, listOf, type LocalWorld, machineRow, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
+import { humanLine, listOf, type LocalWorld, machineRow, newWorld, pushLines, receive, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // PC の知らせを、システムメッセージとしてトーストで出す（#2224・docs/nd-factory/detail/system-messages.md の「システムメッセージとトースト」）。
 // 発言の多い会話を末尾で開いたまま確かめる。
 // まとめ方・閉じ方・キーボード・避ける幅・複数の PC の更新は、単体テスト（toast-stack・system-messages・machine-messages）が見る
-
-test.setTimeout(60_000);
 
 test.beforeEach(async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
@@ -90,10 +88,12 @@ test("出ても消えても、読んでいる発言の位置とフォーカス�
     return before === top;
   }).toBe(true);
   Object.assign(world.machine, DOCKER);
+  await receive(page);
   await expect(toast(page, "collector")).toBeVisible({ timeout: 15_000 });
   expect((await boxOf(read)).y).toBe(top);
   await expect(field).toBeFocused();
   world.machine["collector_state"] = "not_used";
+  await receive(page);
   await expect(toast(page, "collector")).toHaveCount(0, { timeout: 15_000 });
   expect((await boxOf(read)).y).toBe(top);
   await expect(field).toBeFocused();

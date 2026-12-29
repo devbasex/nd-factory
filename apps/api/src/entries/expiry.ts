@@ -8,7 +8,7 @@ import type { TablePurpose } from "@nd-factory/contracts/tables";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
 import type { Context } from "aws-lambda";
-import { addReasons, addToCount, checkStartEvent, type MigrateDeps, type RefusedByReason, rewriteRow, rowKindOf, scanTable } from "./migrate.ts";
+import { addReasons, addToCount, checkStartEvent, type MigrateDeps, type RefusedByReason, rewriteRow, rowKindOf, scanTable, type StableReads, waitsForStable } from "./migrate.ts";
 
 // 期限の無い行に期限を足す移し（docs/nd-factory/detail/database.md の「既にある行に期限を足す」）。足すのは TTL の列だけで、ほかの列は変えない。
 // 期限が過去になる行は、足すとすぐ TTL で消えて戻せない。だから、スケジュールからは起こさず、apply が true の起動のほかは数えるだけにする。
@@ -66,7 +66,7 @@ export type ExpiryEvent = {
   readonly refusedByReason?: RefusedByReason;
 };
 
-export type ExpiryHandlerDeps = Omit<MigrateDeps, "remainingMs"> & { readonly reinvoke: (event: ExpiryEvent) => Promise<void> };
+export type ExpiryHandlerDeps = Omit<MigrateDeps, "remainingMs"> & StableReads & { readonly reinvoke: (event: ExpiryEvent) => Promise<void> };
 
 // 移しの関数の起動のうち、期限を足す移しの起動か。スケジュールの起動（{ scheduled: "saas" }）と版の移しの起動は expiry_id を持たない
 export function isExpiryEvent(event: object | null): event is ExpiryEvent {
@@ -95,6 +95,7 @@ export function createExpiryHandler(deps: ExpiryHandlerDeps): (event: ExpiryEven
       return;
     }
     const apply = event.apply === true;
+    if (apply && waitsForStable({ ...deps, log }, "expiry", purpose)) return;
     const spec = deps.tables[purpose];
     const nowSeconds = deps.clock.epochMs() / 1000;
     const counts: MutableCounts = Object.fromEntries(Object.entries(event.counts ?? {}).map(([kind, byColumn]) => [kind, { ...byColumn }]));

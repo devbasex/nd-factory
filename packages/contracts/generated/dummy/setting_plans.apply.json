@@ -202,6 +202,11 @@
 "ok": false,
 "status": 400,
 "reason": "description_looks_secret"
+},
+{
+"ok": false,
+"status": 400,
+"reason": "account_group_required"
 }
 ],
 "byRole": null,
