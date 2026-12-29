@@ -269,7 +269,7 @@ const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_ta
 // シークレットの 8 つの操作（#754・#1008・#1440）
 const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list"];
 /** チャイルドモードを許す操作（#3241） */
-const CHILD_MODE_OPERATIONS = ["team_child_modes.update"];
+const CHILD_MODE_OPERATIONS = ["team_child_modes.update", "children.list", "children.create", "children.update", "children.delete", "children.restore"];
 /** アカウントグループの 4 つの操作（#3253） */
 const ACCOUNT_GROUP_OPERATIONS = ["account_groups.list", "account_groups.create", "account_groups.update", "account_groups.delete"];
 /** 許可されたドメインの 3 つの操作（#770） */
