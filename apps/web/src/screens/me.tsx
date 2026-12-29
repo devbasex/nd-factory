@@ -381,7 +381,7 @@ function secretsItem({ client, io, frame, t, returnTo }: ItemPlace, merged: Mess
             secrets={
               <>
                 <SecretList {...{ client, io, frame, returnTo, group }} holder={{ holder: "user" }} editable onList={setSecrets} />
-                <SecretTransfer {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} />
+                <SecretTransfer {...{ client, io, frame, returnTo, group }} holder={{ holder: "user" }} />
               </>
             }
           />

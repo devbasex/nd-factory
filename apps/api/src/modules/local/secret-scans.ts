@@ -1,5 +1,6 @@
 import type { SecretScanResultsRequest, SecretTransferPlanOutcome, SecretTransferPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import { SECRET_SCAN_BATCH_MAX } from "@nd-factory/contracts/machine-endpoint";
+import type { HeldAccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
 import { SECRET_SCAN_TTL_SECONDS, secretScanCodec, secretScanKey, type SecretScanRow, secretTransferPlan, type SecretTransferRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import type { SecretCandidate } from "@nd-factory/contracts/secret-sources";
 import type { SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
@@ -12,6 +13,8 @@ import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { humanContextOf } from "../operate.ts";
 import { load, loadAll } from "../projects/rows.ts";
+import { refOf } from "../secrets/account-group-choices.ts";
+import { addedGroupsOf } from "../secrets/account-groups.ts";
 import { isSolo } from "../teams/teams.ts";
 import { readContainer } from "./containers.ts";
 import { askConversationWrites, conversationOf } from "./queue-asks.ts";
@@ -190,7 +193,7 @@ export async function secretTransferPlansCreate(deps: LocalDeps, db: Db, machine
     updated_at: now,
     expire_at: Math.floor(nowMs / 1000) + SECRET_SCAN_TTL_SECONDS,
   };
-  if (request.entries.length > 0 && writing.direct && row.consultation?.mission === true) return await transferNow(deps, db, machine, request, scan, writing);
+  if (request.entries.length > 0 && writing.direct && row.consultation?.mission === true) return await transferNow(deps, db, machine, request, row, scan, writing);
   const planned = request.entries.length === 0 ? [] : await plannedWrites(db, machine, request, row, scan, nowMs, writing);
   await writeOrThrow(db, [scanWrite(scan), ...planned]);
   return { result: "recorded", scan_id: scan.scan_id };
@@ -215,28 +218,40 @@ async function plannedWrites(db: Db, machine: PlanMachine, request: SecretTransf
   return [...writes, ...askConversationWrites({ machineId, conversation, text: planNoticeText(webOrigin), origin: "secret_transfer_plan", clock, audit: noticeAudit })];
 }
 
+/** アカウントグループが 2 つ以上の人の、そのセッションが使うもの。none は選ばずに始めたセッションで、登録できない。1 つの人には undefined */
+async function groupOfSession(db: Db, userId: string, { account_group }: SessionContainerRow): Promise<HeldAccountGroupRef | "none" | undefined> {
+  if ((await addedGroupsOf(db, userId)).length === 0) return undefined;
+  return account_group === "none" ? account_group : refOf(account_group);
+}
+
 /**
- * 確定を待たずに転送を始める。本人として secret_transfers.create を通し、転送の行を作って PC を起こす。渡すプロジェクトは、本人が登録で選べるものならどれでもよい。
+ * 確定を待たずに転送を始める。利用者の置き場の分は、secrets.create と同じく、そのセッションのアカウントグループに入れる。本人として secret_transfers.create を通し、転送の行を作って PC を起こす。渡すプロジェクトは、本人が登録で選べるものならどれでもよい。
  * 登録で断られるもの（書けない置き場・見えないプロジェクト・断る名前・置き換えを選ばない同じ名前）は、値を読む前に断る。1 行でも断られたら何も送らない。
  * 操作が探した結果の行を読むので、その行を先に書く。後で断られても、残るのは候補の一覧だけである
  */
-async function transferNow(deps: LocalDeps, db: Db, machine: PlanMachine, request: SecretTransferPlanRequest, scan: ScanFields, { clock, audit }: PlanWriting): Promise<SecretTransferPlanOutcome> {
+async function transferNow(deps: LocalDeps, db: Db, machine: PlanMachine, request: SecretTransferPlanRequest, row: SessionContainerRow, scan: ScanFields, { clock, audit }: PlanWriting): Promise<SecretTransferPlanOutcome> {
   if (deps.checkTransfer === undefined) throw new Error("転送の登録先を確かめる部品が無い");
   const ctx = humanContextOf(db, clock, machine.user_id as Id<"usr">);
+  const group = await groupOfSession(db, machine.user_id, row);
   const entries = [];
   for (const [index, { note, ...target }] of request.entries.entries()) {
     const candidate = copyableOf(request, target.candidate);
     if (candidate === null) return { result: "refused", reason: "not_copyable", index };
     // 用途が要るものにだけ、理由の文を用途として付ける。ツールのものは名前から分かり、置き換えは今の用途を残す
     const description = target.replace || toolOfName(target.name) !== null ? null : note;
-    const reason = await deps.checkTransfer(ctx, { target, description, kind: candidate.kind });
+    const isGrouped = target.holder === "user" && group !== undefined;
+    if (isGrouped && group === "none") return { result: "refused", reason: "not_found", index };
+    const placed = isGrouped ? { account_group: group } : {};
+    const reason = await deps.checkTransfer(ctx, { target, group: placed.account_group, description, kind: candidate.kind });
     if (reason !== null) return { result: "refused", reason, index };
-    entries.push({ ...target, ...(description === null ? {} : { description }) });
+    entries.push({ ...target, ...placed, ...(description === null ? {} : { description }) });
   }
   await writeOrThrow(db, [scanWrite(scan)]);
   const { scan_id } = scan;
   const output = await operateOf(deps)(ctx, "secret_transfers.create", { machine_id: machine.machine_id, scan_id, entries, idempotency_key: newIdempotencyKey(clock) });
-  if (!output.result.ok) return { result: "refused", reason: String(output.result["reason"]) };
+  // 断りは AI に届くので、トグルが Off のために登録できないときも、分けていることは書かない
+  const { reason } = output.result as { readonly reason?: string };
+  if (!output.result.ok) return { result: "refused", reason: reason === "feature_disabled" ? "not_found" : String(reason) };
   const { transfer_id } = output.result["item"] as { readonly transfer_id: SecretTransferRow["transfer_id"] };
   await writeOrThrow(db, [...output.writes, audit({ itemIndex: 1, targetIds: { session_id: request.session_id, scan_id, transfer_id } })]);
   await output.afterCommit?.();

@@ -1,6 +1,8 @@
 import { KMS_DIRECT_MAX_BYTES, SECRET_VALUE_MAX_BYTES } from "@nd-factory/contracts/rows/secrets";
 import { writeRow } from "@nd-factory/contracts/row-codec";
+import { accountGroupsCodec, type HeldAccountGroupRef, type SessionAccountGroup } from "@nd-factory/contracts/rows/account-groups";
 import { connectionCodec } from "@nd-factory/contracts/rows/local";
+import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { teamCodec } from "@nd-factory/contracts/rows/teams";
 import type { SecretTransferDeliverRequest } from "@nd-factory/contracts/machine-endpoint";
 import { candidateOf } from "@nd-factory/contracts/secret-sources";
@@ -16,10 +18,11 @@ import { hasSecretTransfers, secretTransfersDeliver, secretTransfersList } from 
 import type { SecretEncryptor } from "../../src/modules/secrets/encrypt.ts";
 import { createTransferCheck, createTransferRegister } from "../../src/modules/secrets/index.ts";
 import { createLocalHandlers } from "../../src/modules/local/index.ts";
+import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { createOperate } from "../../src/modules/operate.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 import { bodyOf, MCH as ENDPOINT_MCH, newEnv, register as registerMachine, send, serverNonceOf } from "./machine-harness.ts";
-import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, mission, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
 
 // PC の認証情報の転送の確定と、確定した値の受け取り（docs/nd-factory/secret-transfer.md の「値の届け方」「守ること」の T1〜T3・T6）。
 // 値と名前は作り物だけを使う
@@ -33,7 +36,7 @@ const CANDIDATES = [
   candidateOf({ name: "GH_TOKEN", kind: "env", location: "~/.zshrc", bytes: null, reason: "name_not_allowed" }),
   candidateOf({ name: "ACME_SECRET_KEY", kind: "env", location: "~/.zshrc", bytes: null, reason: "secret_suffix" }),
 ];
-type Target = { candidate: number; holder: "user" | "team"; team_id: string | null; name: string; project_ids: string[]; delivery: "always" | "ask"; replace: boolean; description?: string };
+type Target = { candidate: number; holder: "user" | "team"; team_id: string | null; name: string; project_ids: string[]; delivery: "always" | "ask"; replace: boolean; description?: string; account_group?: HeldAccountGroupRef };
 const target = (candidate: number, over: Partial<Target> = {}): Target => ({ candidate, holder: "user", team_id: null, name: CANDIDATES[candidate]?.name ?? "ACME_X", project_ids: [PRJ], delivery: "ask", replace: false, description: PURPOSE, ...over });
 // 用途を送らない登録先
 const unlabelled = (candidate: number, over: Partial<Target> = {}): Target => {
@@ -244,6 +247,83 @@ describe("登録できないものには理由を返す（T6）", () => {
   });
 });
 
+const GROUP_B = `acg_${uuid(0xb)}` as const;
+const DEFAULT = "default" as const;
+const grouped = (at: ReturnType<typeof setup>, groups: readonly `acg_${string}`[] = [GROUP_B]) =>
+  at.table.seed("users", writeRow(accountGroupsCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, default_name: "自社", groups: groups.map((group_id) => ({ group_id, name: "取引先 B" })) }));
+const turnGroups = (at: ReturnType<typeof setup>, on: boolean) =>
+  at.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "account_groups", on, updated_at: new Date(T0).toISOString() }));
+
+describe("登録先のアカウントグループ（docs/nd-factory/work-teams.md の「登録とつなぎ方」）", () => {
+  const held = async (at: ReturnType<typeof setup>) => (await at.userSecrets()).map((secret) => [secret["name"], secret["account_group"], secret["version"]]).sort();
+  const both = [{ index: 0, value: VALUE }, { index: 1, value: "example-other-value" }];
+
+  it("同じ名前の候補 2 つを、別のグループへ登録でき、確定の一覧に登録先が出る", async () => {
+    const at = setup();
+    grouped(at);
+    const confirmed = await at.confirm([target(0, { account_group: DEFAULT }), target(3, { name: "ACME_API_TOKEN", account_group: GROUP_B })]);
+    expect((confirmed.item["entries"] as { account_group: string }[]).map((entry) => entry.account_group)).toEqual([DEFAULT, GROUP_B]);
+    expect(await at.deliver(confirmed.item["transfer_id"] as string, both)).toMatchObject({ entries: [{ status: "registered" }, { status: "registered" }] });
+    expect(await held(at)).toEqual([["ACME_API_TOKEN", GROUP_B, 1], ["ACME_API_TOKEN", DEFAULT, 1]]);
+    // ほかのグループが在ることを、ミッションのセッションの AI には見せない
+    expect(JSON.stringify((await at.transfers()).items)).toContain(GROUP_B);
+    expect(JSON.stringify((await at.transfers(mission(OWNER))).items)).not.toContain("account_group");
+  });
+
+  it("同じ名前の重なりと置き換えは、登録先のグループの中だけで見る", async () => {
+    const at = setup();
+    grouped(at);
+    const first = (await at.confirm([target(0, { account_group: DEFAULT }), target(3, { name: "ACME_API_TOKEN", account_group: GROUP_B })])).item["transfer_id"] as string;
+    await at.deliver(first, both);
+    const next = (await at.confirm([target(0, { account_group: GROUP_B, replace: true }), target(3, { name: "ACME_API_TOKEN", account_group: DEFAULT })])).item["transfer_id"] as string;
+    expect(await at.deliver(next, both)).toMatchObject({ entries: [{ status: "replaced" }, { status: "refused", reason: "name_taken" }] });
+    expect(await held(at)).toEqual([["ACME_API_TOKEN", GROUP_B, 2], ["ACME_API_TOKEN", DEFAULT, 1]]);
+    // 「どのグループでも使う」にも、別に 1 つ登録できる
+    const shared = (await at.confirm([target(0, { account_group: "any" })])).item["transfer_id"] as string;
+    expect(await at.deliver(shared, [{ index: 0, value: VALUE }])).toMatchObject({ entries: [{ status: "registered" }] });
+  });
+
+  it("2 つ以上の人が指さなければ確定を断り、無いグループと、チームの置き場への指定は 404 にする。1 つの人は指さずに確定できる", async () => {
+    const at = setup();
+    expect(await at.confirm([target(0)])).toMatchObject({ ok: true });
+    grouped(at);
+    expect(await at.confirm([target(0)])).toEqual(refusal(400, "account_group_required"));
+    expect(await at.confirm([target(0, { account_group: `acg_${uuid(0xc)}` })])).toEqual(refusal(404, "not_found"));
+    expect(await at.confirm([target(0, { holder: "team", team_id: TEAM, account_group: GROUP_B })])).toEqual(refusal(404, "not_found"));
+    expect(await at.confirm([target(0, { holder: "team", team_id: TEAM })])).toMatchObject({ ok: true });
+  });
+
+  it("確定の後にグループが消えたら、初めのグループへ入れずに断る", async () => {
+    const at = setup();
+    grouped(at);
+    const transferId = (await at.confirm([target(0, { account_group: GROUP_B })])).item["transfer_id"] as string;
+    grouped(at, []);
+    expect(await at.deliver(transferId, [{ index: 0, value: VALUE }])).toMatchObject({ entries: [{ status: "refused", reason: "not_found" }] });
+    expect(await at.userSecrets()).toEqual([]);
+  });
+
+  it("トグルが Off なら、グループを指す確定だけを断る", async () => {
+    const at = setup();
+    turnGroups(at, false);
+    expect(await at.confirm([target(0, { account_group: DEFAULT })])).toEqual(refusal(404, "feature_disabled"));
+    expect(await at.confirm([target(0)])).toMatchObject({ ok: true });
+  });
+
+  it("AI の案は、本人が確定で選んだグループへ登録し、選んだ先を案の行に残さない", async () => {
+    const at = setup();
+    grouped(at);
+    const team = (await at.call(human(OWNER), "teams.create", { name: "ndf-home", solo: true })).item["team_id"] as Id<"team">;
+    at.session({ team_id: team });
+    await secretTransferPlansCreate({}, at.db, { machine_id: MCH, user_id: OWNER }, { session_id: SES, candidates: CANDIDATES, entries: [{ ...unlabelled(0), team_id: null, project_ids: [PRJ], note: PURPOSE }] }, at.now.ms, { clock: at.clock, audit: at.audit, webOrigin: null, direct: false });
+    const [scan] = (await at.read(human(OWNER), "secret_scans.list", { machine_id: MCH })).items;
+    const { plan_id } = scan!["plan"] as { plan_id: string };
+    const applied = await at.call(human(OWNER), "setting_plans.apply", { plan_id, index: 0, change: { kind: "secret_transfer", machine_id: MCH, scan_id: scan!["scan_id"], entries: [target(0, { account_group: GROUP_B })] } });
+    await at.deliver(applied.item["transfer_id"] as string, [{ index: 0, value: VALUE }]);
+    expect(await held(at)).toEqual([["ACME_API_TOKEN", GROUP_B, 1]]);
+    expect(JSON.stringify(at.table.rows("local").filter((row) => row["plan_id"] === plan_id))).not.toContain(GROUP_B);
+  });
+});
+
 describe("AI・MCP の token・ほかの利用者からは、確定と値の送信ができない（T3）", () => {
   it("委任の確定は human_only、委任の読み出しとほかの人の確定と読み出しは 404", async () => {
     const at = setup();
@@ -314,11 +394,11 @@ describe("ミッションのセッションから、確定を待たずに転送�
   const SECOND_PRJ = `prj_${uuid(0x91)}` as Id<"prj">;
   const NOTE = "acme の API を呼ぶ作業に使う";
   const planEntry = (candidate: number, over: Partial<Target> = {}) => ({ ...unlabelled(candidate, over), team_id: (over.team_id ?? null) as Id<"team"> | null, project_ids: (over.project_ids ?? [PRJ]) as Id<"prj">[], note: NOTE });
-  const missionSetup = async (over: { mission?: boolean; direct?: boolean } = {}) => {
+  const missionSetup = async (over: { mission?: boolean; direct?: boolean; group?: SessionAccountGroup } = {}) => {
     const at = setup();
     at.project(SECOND_PRJ, TEAM);
     const team = (await at.call(human(OWNER), "teams.create", { name: "ndf-home", solo: true })).item["team_id"] as Id<"team">;
-    at.session({ team_id: team, consultation: { theme_id: `thm_${uuid(0x71)}`, web: false, ...(over.mission === false ? {} : { mission: true as const }) } });
+    at.session({ team_id: team, ...(over.group === undefined ? {} : { account_group: over.group }), consultation: { theme_id: `thm_${uuid(0x71)}`, web: false, ...(over.mission === false ? {} : { mission: true as const }) } });
     // マシンの API の関数に許した表だけに触れ、値を暗号化しない
     const db = grantedDb(at.db);
     const scope = createApiScope(db);
@@ -326,7 +406,7 @@ describe("ミッションのセッションから、確定を待たずに転送�
     at.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, machine_id: MCH, connection_id: "conn-1", connected_at: new Date(T0).toISOString(), expire_at: Math.floor(T0 / 1000) + 7_200 } as never));
     const connections = { post: async (_id: string, data: string) => (posted.push(data), "sent" as const), delete: async () => {} };
     const checkTransfer = createTransferCheck({ visibleProjects: (p: Principal) => visibleProjectIds(p, scope), encrypt: () => Promise.reject(new Error("値を読む前に暗号化した")), isPrivateRepository: async () => true });
-    const operate = createOperate({ scope, handlers: () => createLocalHandlers({ connections }) });
+    const operate = createOperate({ scope, handlers: () => createLocalHandlers({ connections, flags: featureFlagsOf(db, at.clock, at.log) }) });
     const plan = (...entries: ReturnType<typeof planEntry>[]) =>
       secretTransferPlansCreate({ operate, checkTransfer }, db, { machine_id: MCH, user_id: OWNER }, { session_id: SES, candidates: CANDIDATES, entries }, at.now.ms, { clock: at.clock, audit: at.audit, webOrigin: null, direct: over.direct ?? true });
     const plans = async () => (await at.read(human(OWNER), "setting_plans.list", { machine_id: MCH, session_id: SES })).items;
@@ -349,6 +429,21 @@ describe("ミッションのセッションから、確定を待たずに転送�
     const audits = at.table.rows("audit") as Record<string, unknown>[];
     expect(audits.filter((row) => row["operation"] === "machine.secret_transfer_plans.create").map((row) => row["target_ids"])).toEqual([expect.arrayContaining([SES, result.transfer_id])]);
     for (const text of ["ACME_API_TOKEN", "~/.zshrc", NOTE, VALUE]) expect(JSON.stringify([audits, at.logs])).not.toContain(text);
+  });
+
+  it("2 つ以上の人の分は、そのセッションのグループに入れる。選ばずに始めたセッションとトグルが Off のときは、分けていることを書かずに断る", async () => {
+    const at = await missionSetup({ group: GROUP_B });
+    grouped(at);
+    const result = await at.plan(planEntry(0));
+    if (result.result !== "transferred") throw new Error(JSON.stringify(result));
+    await at.deliver(result.transfer_id, [{ index: 0, value: VALUE }]);
+    expect(await at.userSecrets()).toEqual([expect.objectContaining({ name: "ACME_API_TOKEN", account_group: GROUP_B })]);
+    turnGroups(at, false);
+    expect(await at.plan(planEntry(3))).toEqual({ result: "refused", reason: "not_found" });
+
+    const unchosen = await missionSetup({ group: "none" });
+    grouped(unchosen);
+    expect(await unchosen.plan(planEntry(0))).toEqual({ result: "refused", reason: "not_found", index: 0 });
   });
 
   it("登録で断られるものは、値を読む前に、行の番号と理由を返して断る。1 行でも断られたら何も送らない", async () => {

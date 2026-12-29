@@ -18600,6 +18600,22 @@
 "type": "string",
 "minLength": 1,
 "maxLength": 500
+},
+"account_group": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^acg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "string",
+"const": "default"
+},
+{
+"type": "string",
+"const": "any"
+}
+]
 }
 },
 "required": [
@@ -19513,6 +19529,22 @@
 "type": "string",
 "minLength": 1,
 "maxLength": 500
+},
+"account_group": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^acg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "string",
+"const": "default"
+},
+{
+"type": "string",
+"const": "any"
+}
+]
 }
 },
 "required": [
@@ -85400,6 +85432,22 @@
 "type": "null"
 }
 ]
+},
+"account_group": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^acg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "string",
+"const": "default"
+},
+{
+"type": "string",
+"const": "any"
+}
+]
 }
 },
 "required": [
@@ -85733,6 +85781,22 @@
 },
 {
 "type": "null"
+}
+]
+},
+"account_group": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^acg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "string",
+"const": "default"
+},
+{
+"type": "string",
+"const": "any"
 }
 ]
 }
@@ -86096,6 +86160,64 @@
 "reason": {
 "type": "string",
 "const": "description_looks_secret"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 400
+},
+"reason": {
+"type": "string",
+"const": "account_group_required"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "feature_disabled"
 },
 "fields": {
 "type": "array",
@@ -89321,6 +89443,36 @@
 "reason": {
 "type": "string",
 "const": "description_looks_secret"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 400
+},
+"reason": {
+"type": "string",
+"const": "account_group_required"
 },
 "fields": {
 "type": "array",

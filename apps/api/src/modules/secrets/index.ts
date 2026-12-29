@@ -1,6 +1,6 @@
 import { AWS_CONFIG_NAME } from "@nd-factory/contracts/aws-sso";
 import type { ItemOf } from "@nd-factory/contracts/operation";
-import { FIRST_ACCOUNT_GROUP } from "@nd-factory/contracts/rows/account-groups";
+import { FIRST_ACCOUNT_GROUP, type HeldAccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { givenSecretCodec, givenSecretKey, type SecretTransferProblem, type SecretTransferResult, type SecretTransferTarget } from "@nd-factory/contracts/rows/local";
@@ -449,8 +449,8 @@ export async function enteredSecret(ctx: HandlerContext, holder: HolderRef, secr
 
 // ---- PC から転送の登録（#1505。docs/nd-factory/secret-transfer.md の「値の届け方」の「登録」） ----
 
-/** 転送で確定した候補 1 件の登録先・用途・値。kind は探した結果の候補の種類 */
-type TransferredSecret = { readonly target: SecretTransferTarget; readonly description: string | null; readonly kind: SecretRow["kind"]; readonly value: string };
+/** 転送で確定した候補 1 件の登録先・用途・値。group は利用者の置き場の登録先のアカウントグループで、undefined なら指していない。kind は探した結果の候補の種類 */
+type TransferredSecret = { readonly target: SecretTransferTarget; readonly group: HeldAccountGroupRef | undefined; readonly description: string | null; readonly kind: SecretRow["kind"]; readonly value: string };
 /** 転送の候補 1 件を、確定した本人の名で登録できるか。できなければ断る理由のコード、できれば null */
 export type TransferCheck = (ctx: HandlerContext, entry: Omit<TransferredSecret, "value">) => Promise<string | null>;
 /** 確定した本人として、候補 1 件を登録するか置き換える。書き込みまで済ませ、結果を返す */
@@ -472,9 +472,10 @@ function transferHolderOf({ holder, team_id }: SecretTransferTarget): Extract<Ho
 }
 
 /** 転送の候補 1 件の、登録の中身。値は含まない。名前がツールのものなら tool を付ける */
-function transferredSecretOf(holder: NonNullable<ReturnType<typeof transferHolderOf>>, { target, description, kind }: Omit<TransferredSecret, "value">) {
+function transferredSecretOf(holder: NonNullable<ReturnType<typeof transferHolderOf>>, { target, group, description, kind }: Omit<TransferredSecret, "value">) {
   const tool = toolOfName(target.name);
-  return { ...holder, name: target.name, ...(tool === null ? {} : { tool }), ...(description === null ? {} : { description }), kind, delivery: target.delivery, project_ids: target.project_ids };
+  const place = holder.holder === "user" && group !== undefined ? { ...holder, account_group: group } : holder;
+  return { ...place, name: target.name, ...(tool === null ? {} : { tool }), ...(description === null ? {} : { description }), kind, delivery: target.delivery, project_ids: target.project_ids };
 }
 
 /** 値を読む前に、候補を値の無い登録として登録と同じ処理に通し、その書き込みを捨てて、断る理由だけを見る。同じ名前は、置き換えを選んでいれば断らない */
@@ -484,13 +485,23 @@ export function createTransferCheck(deps: SecretModuleDeps): TransferCheck {
     const holder = transferHolderOf(entry.target);
     if (holder === null) return "not_found";
     const { result } = await create(transferredSecretOf(holder, entry), ctx);
-    // 転送はまだアカウントグループを選べないので、2 つ以上の人の分は登録できない。断りは AI にも届くので、分けていることは書かない
+    // 断りは AI にも届くので、確かめる間に 2 つ目を足した人でも、分けていることは書かない
     if (result["reason"] === "account_group_required") return "not_found";
     return result.ok || (result["reason"] === "name_taken" && entry.target.replace) ? null : String(result["reason"]);
   };
 }
 
 const refusedAs = (reason: SecretTransferProblem): SecretTransferResult => ({ status: "refused", reason, secret_id: null });
+
+/** 転送が置き換える、同じ名前の登録済みのシークレット。1 つの人には「どのグループでも使う」ものも同じ名前と数える（groupToEnter の sameName） */
+async function namedSecret(db: Db, holderId: string, name: string, group: HeldAccountGroupRef | undefined): Promise<Loaded<SecretRow> | null> {
+  const columns = [group === undefined || group === FIRST_ACCOUNT_GROUP ? undefined : group, "any"] as const;
+  for (const column of columns) {
+    const named = await load(db, secretNameCodec, secretNameKey({ holder_id: holderId, name, ...groupColumn(column) }), "secrets");
+    if (named !== null) return load(db, secretCodec, secretKey({ holder_id: holderId, secret_id: named.row.secret_id }), "secrets");
+  }
+  return null;
+}
 
 /**
  * 受け取りの関数（secret-intake-fn）は人の要求を持たないので、確定した本人を主体とした文脈を組み、secrets.create と secrets.update と同じ処理を
@@ -507,9 +518,7 @@ export function createTransferRegister(deps: SecretModuleDeps): TransferRegister
     let output = await create({ ...transferredSecretOf(holder, entry), value }, ctx);
     let status: "registered" | "replaced" = "registered";
     if (!output.result.ok && output.result["reason"] === "name_taken" && target.replace) {
-      const place = holder.holder === "user" ? userId : holder.team_id;
-      const named = await load(db, secretNameCodec, secretNameKey({ holder_id: place, name: target.name }), "secrets");
-      const current = named === null ? null : await load(db, secretCodec, secretKey({ holder_id: place, secret_id: named.row.secret_id }), "secrets");
+      const current = await namedSecret(db, holder.holder === "user" ? userId : holder.team_id, target.name, entry.group);
       if (current === null) return refusedAs("conflict");
       output = await update({ ...holder, secret_id: current.row.secret_id, version: current.row.version, kind, delivery: target.delivery, project_ids: target.project_ids, value }, ctx);
       status = "replaced";

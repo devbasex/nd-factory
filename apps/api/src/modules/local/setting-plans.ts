@@ -68,9 +68,9 @@ const withApplied = (row: SettingPlanRow, index: number, over: Pick<SettingPlanC
   changes: row.changes.map((entry, i) => (i === index ? { ...entry, state: "applied", ...over } : entry)),
 });
 
-/** 確定した変更の、案の行に残す形。シークレットの用途は転送の確定の行だけに書き、入力のカードで登録したシークレットの ID は操作の記録だけに残す。シークレットを移した先は、AI が読む案の行に残さない */
+/** 確定した変更の、案の行に残す形。シークレットの用途は転送の確定の行だけに書き、入力のカードで登録したシークレットの ID は操作の記録だけに残す。シークレットを移した先と、転送の登録先のアカウントグループは、AI が読む案の行に残さない */
 function storedChange(change: AppliedSettingChange): SettingChange {
-  if (change.kind === "secret_transfer") return { ...change, entries: change.entries.map(({ description: _, ...entry }) => entry) };
+  if (change.kind === "secret_transfer") return { ...change, entries: change.entries.map(({ description: _description, account_group: _group, ...entry }) => entry) };
   if (change.kind === "secret_move") return { kind: change.kind, secret_id: change.secret_id };
   if (change.kind !== "secret_entry") return change;
   const { secret_id: _, ...entry } = change;

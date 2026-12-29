@@ -1,12 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { listOf, type LocalWorld, serveLocal } from "./support/local-server.ts";
+import { listOf, type LocalWorld, machineRow, serveLocal } from "./support/local-server.ts";
 import { assertBudget, countActions, overflowingLabels, smallTargets } from "./support/measure.ts";
-import { signIn, stubNetwork } from "./support/network.ts";
+import { CREATED_AT, signIn, stubNetwork } from "./support/network.ts";
 import { PROJECT_IDS, secretRowsWorld } from "./support/secrets-world.ts";
 
 // 「プラグインとシークレット」のアカウントグループ（docs/nd-factory/work-teams.md の「1 つだけの人に出さないもの」と「2 つ目を足す」）。
-// フィーチャートグル account_groups は既定が Off なので、作り物のサーバーで On にして確かめる。幅はテストの中で決める
+// 「PC から転送」が送る値と結果の組み合わせは test/secret-transfer.test.tsx が見て、ここでは出し分けの通しと配置だけを見る。幅はテストの中で決める
 
 type Row = Record<string, unknown>;
 
@@ -15,17 +15,48 @@ const B = { account_group: "acg_01935b4e-7c2a-7d10-8f3e-00000000fa01", name: "�
 const ADD = "アカウントグループを追加";
 const KEY = "OPENAI_API_KEY";
 
+// PC が探し終えた候補。鍵を 2 つ持つ PC では、同じ名前の候補が 2 つ並ぶ
+const MACHINE = String(machineRow()["machine_id"]);
+const SSH = "SSH_PRIVATE_KEY_FILE";
+const SCAN = {
+  scan_id: "scn_01935b4e-7c2a-7d10-8f3e-00000000e901",
+  machine_id: MACHINE,
+  state: "scanned",
+  candidates: ["acme", "shop"].map((key) => ({ name: SSH, kind: "file", location: `~/.ssh/id_${key}`, bytes: 411, advice: "copy", reason: "ssh_key", tool: "ssh", delivery: "ask", selected: false })),
+  scanned_at: CREATED_AT,
+  plan: null,
+  created_at: CREATED_AT,
+  expires_at: "2099-01-01T00:00:00.000Z",
+};
+/** 確定した転送。どちらも登録し終えた */
+const transferOf = (entries: Row[]): Row => ({
+  transfer_id: "stf_01935b4e-7c2a-7d10-8f3e-00000000e911",
+  machine_id: MACHINE,
+  scan_id: SCAN.scan_id,
+  state: "delivered",
+  entries: entries.map(({ account_group, ...target }, n) => ({ target, kind: "file", location: SCAN.candidates[n]!.location, source_name: SSH, result: { status: "registered", reason: null, secret_id: `sec_01935b4e-7c2a-7d10-8f3e-00000000f41${n}` }, account_group })),
+  created_at: CREATED_AT,
+  deliver_by: "2099-01-01T00:00:00.000Z",
+  delivered_at: CREATED_AT,
+});
+
 type Options = { groups?: Row[]; teams?: number; flags?: Record<string, boolean>; path?: string };
 
 /** シークレットの行とアカウントグループを持ち、足す・名前を変える・消す・移すに答える作り物のサーバー */
 async function open(page: Page, { groups = [FIRST], teams = 1, flags = {}, path = "/me?item=secrets" }: Options = {}) {
   const secrets = secretRowsWorld();
   const { world } = secrets;
-  const server = { world, secrets, groups };
+  const server = { world, secrets, groups, transfers: [] as Row[] };
   const replies: LocalWorld["replies"] = {
     "feature_flags.get": { ok: true, item: { flags: Object.entries({ plugins: true, account_groups: true, ...flags }).map(([name, on]) => ({ name, on })) } },
     "teams.list": listOf(Array.from({ length: teams }, (_, n) => ({ team_id: `team_01935b4e-7c2a-7d10-8f3e-00000000a00${n + 1}`, name: `acme-${n + 1}`, my_role: "owner" }))),
     "plugins.list": listOf([]),
+    "secret_scans.list": listOf([SCAN]),
+    "secret_transfers.list": () => listOf(server.transfers),
+    "secret_transfers.create": ({ entries }: Row) => {
+      server.transfers = [transferOf(entries as Row[])];
+      return { ok: true, item: server.transfers[0] };
+    },
     "account_groups.list": () => listOf(server.groups),
     "account_groups.create": ({ name }: Row) => {
       const item = { account_group: B.account_group, name };
@@ -62,6 +93,14 @@ const button = (page: Page, name: string) => item(page).getByRole("button", { na
 const dialog = (page: Page) => page.getByRole("dialog");
 const secret = (page: Page, name: string) => item(page).locator(`[data-secret="${name}"]`);
 const sent = (world: LocalWorld, name: string) => world.calls.filter((call) => call.name === name).map((call) => call.item as Row);
+const transfer = (page: Page) => item(page).locator('[data-part="secret-transfer"]');
+const candidate = (page: Page, n: number) => transfer(page).locator(`[data-candidate="${SSH}"]`).nth(n);
+const transferGroup = (page: Page, n: number) => candidate(page, n).getByLabel(`${SSH} を登録するアカウントグループ`);
+const starting = async (page: Page, look: () => Promise<void>) => {
+  await page.getByRole("button", { name: "新しいセッション" }).filter({ visible: true }).first().click();
+  await look();
+  await dialog(page).getByRole("button", { name: "キャンセル" }).click();
+};
 /** 見えている文から「アカウントグループを追加」を除いたもの */
 const shownWords = async (page: Page) => (await page.locator("main").innerText()).replaceAll(ADD, "");
 
@@ -93,6 +132,14 @@ for (const teams of [1, 3]) {
       await expect(button(page, "登録")).toBeVisible();
       expect(await shownWords(page), "登録").not.toContain("グループ");
       await button(page, "キャンセル").click();
+      await candidate(page, 0).getByRole("checkbox").first().check();
+      await expect(button(page, "選んだ 1 件を登録する")).toBeVisible();
+      expect(await shownWords(page), "PC から転送").not.toContain("グループ");
+      await candidate(page, 0).getByRole("checkbox").first().uncheck();
+      await starting(page, async () => {
+        await expect(dialog(page)).toContainText("プロジェクト");
+        await expect(dialog(page)).not.toContainText("グループ");
+      });
     };
     await bare();
 
@@ -100,6 +147,11 @@ for (const teams of [1, 3]) {
     await expect(picker(page)).toHaveValue(B.account_group);
     await expect(picker(page)).toBeFocused();
     await expect(button(page, "「取引先 B」に登録")).toBeVisible();
+    await candidate(page, 0).getByRole("checkbox").first().check();
+    await expect(transferGroup(page, 0)).toHaveValue(B.account_group);
+    await expect(button(page, "選んだ 1 件を「取引先 B」に登録する")).toBeVisible();
+    await candidate(page, 0).getByRole("checkbox").first().uncheck();
+    await starting(page, () => expect(dialog(page).getByLabel("アカウントグループ", { exact: true })).toBeVisible());
 
     await button(page, "グループを削除").click();
     await expect(bar(page)).toHaveCount(0);
@@ -134,7 +186,7 @@ test("同じ名前でも、選んだグループに登録できる", async ({ pa
   await item(page).getByLabel("名前", { exact: true }).fill(KEY);
   await item(page).getByLabel("何のキーか").fill("見本の用途");
   await item(page).getByLabel("値", { exact: true }).fill("example-secret-value");
-  await item(page).getByRole("checkbox", { name: "acme-web" }).check();
+  await item(page).getByRole("checkbox", { name: "acme-web" }).first().check();
   await button(page, "「取引先 B」に登録").click();
   await expect(secret(page, KEY)).toBeVisible();
   expect(sent(world, "secrets.create")).toEqual([expect.objectContaining({ name: KEY, account_group: B.account_group, project_ids: [PROJECT_IDS["acme-web"]] })]);
@@ -233,6 +285,14 @@ for (const width of [1280, 390]) {
       await button(page, `「${long}」に登録`).click();
       await item(page).locator('[data-tool="other"]').click();
       await sound("登録");
+      await button(page, "キャンセル").click();
+      for (const n of [0, 1]) await candidate(page, n).getByRole("checkbox").first().check();
+      await expect(transfer(page).getByRole("alert")).toBeVisible();
+      await sound("PC から転送で、登録先が重なる");
+      await transferGroup(page, 1).selectOption("default");
+      await button(page, "選んだ 2 件を登録する").click();
+      await expect(transfer(page).locator("[data-result]")).toHaveCount(2);
+      await sound("PC から転送の結果");
     });
   }
 }

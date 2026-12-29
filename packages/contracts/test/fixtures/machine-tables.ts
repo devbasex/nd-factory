@@ -44,8 +44,8 @@ export const SECRET_INTAKE_GRANTS: TableGrants = {
   teams: ["GetItem", "Query", "QueryIndex", "ConditionCheckItem"],
   projects: ["GetItem", "Query", "QueryIndex", "ConditionCheckItem"],
   secrets: ["GetItem", "Query", "PutItem", "UpdateItem", "ConditionCheckItem"],
-  // 確定した本人が、アカウントグループを分けているか（#3253）
-  users: ["GetItem"],
+  // 確定した本人が、アカウントグループを分けているか（#3253）と、登録の間にグループが消えていないことの条件（行の版を進める。#3326）
+  users: ["GetItem", "PutItem"],
 };
 
 // api-fn が表 connectors に触ってよい操作。接続の操作（#3319）と、アカウントグループを消す前の確かめに使う
