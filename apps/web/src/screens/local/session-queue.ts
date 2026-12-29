@@ -42,11 +42,12 @@ function createSessionQueue(machineId: string, containerId: string) {
   // nd ランタイムが工程ごとの経過を読むのは 1 件だけなので、見えている詳細のうち、最後に開いたものを添える
   const target = (): RunTarget | null => shownReaders().findLast(({ run }) => run !== null)?.run ?? null;
 
-  const read = async (): Promise<void> => {
+  const read = async (_resumed?: boolean, signal?: AbortSignal): Promise<void> => {
     const reader = shownReaders().at(-1);
     if (reader === undefined) return;
     const run = target();
     const page = pageOf<QueueRow>(await reader.client.call("session_queues.list", [{ machine_id: machineId as never, session_id: containerId as never, ...(run === null ? {} : { run }) }]));
+    signal?.throwIfAborted();
     if (page.kind === "error") throw new Error("read");
     // 待つ間に、使う部品が無くなった
     if (readers.size === 0) return;

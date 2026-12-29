@@ -19,6 +19,7 @@ import { PROGRESS_CLOSED_KEY } from "../src/screens/local/progress-pane.ts";
 import { type TalkRequest, TalkRequestContext } from "../src/screens/frame/talk-request.ts";
 import { WatchMachineContext } from "../src/screens/shared/machine-messages.tsx";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
+import { RESPONSE_TIMEOUT_MS } from "../src/offline/deadline.ts";
 import type { WorkerLike } from "../src/transcript/use-transcript.ts";
 import { useTranscript, type UseTranscript } from "../src/transcript/use-transcript.ts";
 import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
@@ -551,6 +552,52 @@ describe("LocalSession", () => {
     world.main.push(...chunks([human(2)], 2, tail.offset + tail.length));
     await advance(2000);
     expect(text(host)).toContain("発言 2");
+  });
+
+  it("返事の来ない読み出しがあっても、期限を過ぎて見える状態へ戻ると読み直し、失敗の表示が消える。後から届いた古い応答で上書きしない（#3469）", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1) });
+    const { host } = await open(world);
+    const lastRead = () => text(host).includes("最終読み込み");
+    const answers: ((item: unknown) => void)[] = [];
+    const old = { ok: true, items: [sessionRow({ name: "old-name" })], next_cursor: null };
+    world.replies = { "local_sessions.list": () => new Promise((resolve) => void answers.push(resolve)) };
+    await advance(2000 + RESPONSE_TIMEOUT_MS);
+    expect(answers).toHaveLength(1);
+
+    const tail = world.main.at(-1)!;
+    world.main.push(...chunks([human(2)], 2, tail.offset + tail.length));
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    await advance(0);
+    expect(answers).toHaveLength(2);
+    expect(lastRead()).toBe(true);
+    world.replies = {};
+    await act(async () => answers[1]!({ ok: true, items: [sessionRow({ name: "new-name" })], next_cursor: null }));
+    await advance(0);
+    expect(text(host)).toContain("発言 2");
+    expect(lastRead()).toBe(false);
+    await act(async () => answers[0]!(old));
+    await advance(0);
+    expect(text(host)).not.toContain("old-name");
+    expect(host.querySelectorAll('[data-kind="human"]')).toHaveLength(2);
+  });
+
+  it("会話を読む途中で返事が止まっていても、見える状態へ戻ると、その終わりを待たずに続きを読む（#3469）", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1) });
+    const { host } = await open(world);
+    const answers: ((item: unknown) => void)[] = [];
+    world.replies = { "local_messages.list": () => new Promise((resolve) => void answers.push(resolve)) };
+    await advance(2000 + RESPONSE_TIMEOUT_MS);
+    expect(answers).toHaveLength(1);
+    world.replies = {};
+    const tail = world.main.at(-1)!;
+    const next = chunks([human(2)], 2, tail.offset + tail.length);
+    world.main.push(...next);
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    await advance(0);
+    expect(text(host)).toContain("発言 2");
+    await act(async () => answers[0]!({ ok: true, items: next, next_cursor: null }));
+    await advance(0);
+    expect(host.querySelectorAll('[data-kind="human"]')).toHaveLength(2);
   });
 
   it("会話の行が空のとき「まだ発言がありません」", async () => {

@@ -47,10 +47,11 @@ export function useAskedQuestions(client: Client, io: ScreenIo, items: readonly 
   const [found, setFound] = useState<ReadonlyMap<string, readonly AskedQuestion[]>>(new Map());
   const wanted = items.flatMap(({ key, place, about }) => (about.type === "question" && place !== null && about.openQuestions.length > 0 ? [{ key, place, openIds: about.openQuestions }] : []));
   const missing = wanted.filter(({ key, openIds }) => !openIds.every((id) => found.get(key)?.some((q) => q.questionId === id) === true));
-  const read = async () => {
+  const read = async (_resumed?: boolean, signal?: AbortSignal) => {
     if (!io.online()) return;
     for (const { key, place, openIds } of missing) {
       const reply = await client.call("local_messages.list", [{ ...idsOf(place), direction: "older" }]);
+      signal?.throwIfAborted();
       const page = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
       if (page === undefined || !page.ok) continue;
       const asked = askedQuestionsOf(page.items, openIds);
@@ -112,8 +113,9 @@ function QuestionWaiting({ client, io, place, openQuestions, asked, onSent }: De
   const { t } = useI18n();
   const [inputs, setInputs] = useState<readonly LocalInput[]>([]);
   const { machine_id, container_id, session_id } = place;
-  const readInputs = useCallback(async () => {
+  const readInputs = useCallback(async (_resumed?: boolean, signal?: AbortSignal) => {
     const reply = await client.call("local_inputs.list", [idsOf({ machine_id, container_id, session_id })]);
+    signal?.throwIfAborted();
     const page = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
     if (page === undefined || !page.ok) throw new Error("read");
     setInputs(page.items as readonly ListRow<"local_inputs.list">[]);

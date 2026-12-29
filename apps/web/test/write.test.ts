@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
-import type { ApiReply, SessionOwner } from "../src/offline/api-transport.ts";
+import { type ApiReply, createGuardedSender, type SessionOwner } from "../src/offline/api-transport.ts";
+import { RESPONSE_TIMEOUT_MS } from "../src/offline/deadline.ts";
 import type { Draft } from "../src/offline/outbox.ts";
 import type { ReadTicket } from "../src/offline/sync.ts";
 import type { RouteId } from "../src/routes/route-table.ts";
@@ -521,6 +522,29 @@ describe("Writer.submit の直の送信", () => {
     const second = await writer.submit("approvals.answer", APPROVE.values, APPROVE.ctx);
     expect(second.kind).not.toBe("resume");
     expect(store.blinded()).toBe(false);
+  });
+
+  it("時間切れの後は、同じ中身と同じキーで送り直し、サーバーが 2 度行わないようにする（#3469）", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const bodies: string[] = [];
+      const fetch = vi.fn<typeof globalThis.fetch>((_url, init) => {
+        bodies.push(String(init?.body));
+        return bodies.length === 1 ? new Promise(() => {}) : Promise.resolve(Response.json([{ ok: true, item: { id: "p-1" } }]));
+      });
+      const sender = createGuardedSender({ baseUrl: "https://api.example.invalid", fetch, ops: OPS, session: async () => ({ accessToken: "token-a", ...OWNER }), check: async () => null });
+      const { io } = ioOf();
+      const { client } = clientOf((name, items) => sender({ name, items }));
+      const outcome = createProject(writerOf(client, io).writer);
+      while (bodies.length === 0) await new Promise((resolve) => setImmediate(resolve));
+      await vi.advanceTimersByTimeAsync(RESPONSE_TIMEOUT_MS);
+      expect(await outcome).toMatchObject({ kind: "confirmed", item: { item: { id: "p-1" } } });
+      expect(bodies).toHaveLength(2);
+      expect(JSON.parse(bodies[0]!)[0].idempotency_key).toEqual(expect.any(String));
+      expect(bodies[1]).toBe(bodies[0]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("初回の 409 は確定していないとして理由を返し、送り直さない", async () => {

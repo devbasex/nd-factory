@@ -57,7 +57,7 @@ export function usePastSessions(client: RouteClient<"R2">, device: ScreenDevice 
     let alive = true;
     const clock = createClock();
     let starting = true;
-    const load = async () => {
+    const load = async (_resumed: boolean, signal: AbortSignal) => {
       // すぐ読む 1 回だけを飛ばす。間隔ごとの読み直しは飛ばさない
       const last = lastRead.current;
       const recent = starting && last !== null && last.round === round && clock.epochMs() - last.at < PAST_POLL_MS;
@@ -65,6 +65,7 @@ export function usePastSessions(client: RouteClient<"R2">, device: ScreenDevice 
       if (recent) return;
       if (alive) setRead((prev) => (prev.kind === "ready" ? prev : { ...prev, kind: "loading" }));
       const reply = await client.call("local_sessions.list", [{ state: "ended" }]);
+      signal.throwIfAborted();
       const first = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
       if (first === undefined || !first.ok) {
         // 読めた値があれば残す
