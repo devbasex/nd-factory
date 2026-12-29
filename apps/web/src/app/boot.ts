@@ -12,6 +12,7 @@ import { loadRuntimeConfig } from "../runtime-config.ts";
 import { keepConnectorReturn } from "./connector-flow.ts";
 import { handGithubReturn, keepGithubReturn } from "./github-flow.ts";
 import { keepLinkReturn } from "./link-flow.ts";
+import { rememberServiceVersion } from "./service-version.ts";
 import { acceptSignin, createSession, readSelf, type SelfResult } from "./session-client.ts";
 import { cognitoLogoutUrl, type SignoutPort } from "./signout.ts";
 
@@ -460,6 +461,7 @@ export async function boot(deps: BootDeps): Promise<BootState> {
   } catch {
     return { kind: "config_unavailable" };
   }
+  rememberServiceVersion(config.service_version);
   const worker = deps.serviceWorker;
   // 保存の完了を待つと最初のページが遅れるので、待たない
   if (worker !== undefined) void worker.register(config).catch(worker.failed);

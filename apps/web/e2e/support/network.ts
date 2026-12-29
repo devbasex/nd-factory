@@ -62,7 +62,7 @@ export async function goOffline(page: Page): Promise<void> {
 }
 
 function config(loginReady: boolean, originMoved: boolean) {
-  return { api_url: API, authority: AUTH, client_id: CLIENT_ID, login_ready: loginReady, idps: ["google", "github"], ...(originMoved ? { origin_moved: true } : {}) };
+  return { api_url: API, authority: AUTH, client_id: CLIENT_ID, login_ready: loginReady, idps: ["google", "github"], service_version: "2027.01.05-0903+0123456789ab", ...(originMoved ? { origin_moved: true } : {}) };
 }
 
 function cors(origin: string): Record<string, string> {

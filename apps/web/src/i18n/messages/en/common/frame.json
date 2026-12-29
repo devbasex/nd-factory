@@ -96,8 +96,7 @@
       "machine_one": "{{machine}}: {{count}} active",
       "machine_other": "{{machine}}: {{count}} active",
       "account": "Claude account",
-      "service": "nd-factory {{service}}",
-      "versions": "nd-factory {{service}} ・ NDF {{ndf}}"
+      "service": "nd-factory {{service}}"
     },
     "search": {
       "title": "Search and commands",

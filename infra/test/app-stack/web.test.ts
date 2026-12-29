@@ -1,8 +1,8 @@
-import type { Template } from "aws-cdk-lib/assertions";
-import { Match } from "aws-cdk-lib/assertions";
+import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { WEB_MARK_CODE, WEB_REWRITE_CODE } from "../../lib/web-rewrite.ts";
-import { BASE_SETTINGS } from "../support.ts";
+import { AppStack } from "../../lib/app-stack.ts";
+import { BASE_SETTINGS, newApp, tempNdRuntimeBundle, tempWebDist, TEST_ENV } from "../support.ts";
 import { LOGIN_DOMAIN, type Built, build, soleResource, webDistribution } from "./support.ts";
 
 type CacheBehavior = {
@@ -41,6 +41,24 @@ describe("AppStack のフロントの配信", () => {
     expect(deploy.props.WaitForDistributionInvalidation).toBe(false);
     // 開いたままのページが前の版のチャンクを取れるように、旧いファイルを消さない（#12 の決定 2）
     expect(deploy.props.Prune).toBe(false);
+  });
+
+  it("サービスのバージョンだけを替えた反映では、config.json だけが変わり、フロントの配布物の中身は変わらない（#3071）", () => {
+    const [webDistPath, ndRuntimeBundlePath] = [tempWebDist(), tempNdRuntimeBundle()];
+    const deployed = (serviceVersion: string) => {
+      const stack = new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: BASE_SETTINGS, webDistPath, ndRuntimeBundlePath, serviceVersion });
+      const { props } = soleResource(Template.fromStack(stack), "WebDeployment", (r) => r.Type === "Custom::CDKBucketDeployment" && r.Properties?.SourceMarkers !== undefined && JSON.stringify(r.Properties?.DestinationBucketName).includes("WebBucket"));
+      expect(stack.webConfig.service_version).toBe(serviceVersion);
+      return props.SourceObjectKeys as unknown[];
+    };
+    // 反映するもとは、フロントの配布物・config.json・ファイルの一覧の順
+    const [before, after] = [deployed("2026.12.28-0524+0123456789ab"), deployed("2026.12.29-0101+ba9876543210")];
+    expect(before).toHaveLength(3);
+    expect(before.map((key, i) => JSON.stringify(key) === JSON.stringify(after[i]))).toEqual([true, false, true]);
+  });
+
+  it("番号を渡さない合成の config.json は、番号の項目を持たない", () => {
+    expect(built.stack.webConfig).not.toHaveProperty("service_version");
   });
 
   it("フロントの置き場は公開せず、配信は OAC で読む", () => {

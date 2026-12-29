@@ -96,8 +96,7 @@
       "machine_one": "{{machine}} 起動中 {{count}}",
       "machine_other": "{{machine}} 起動中 {{count}}",
       "account": "Claude アカウント",
-      "service": "nd-factory {{service}}",
-      "versions": "nd-factory {{service}} ・ NDF {{ndf}}"
+      "service": "nd-factory {{service}}"
     },
     "search": {
       "title": "検索・コマンド",

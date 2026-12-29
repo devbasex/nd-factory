@@ -1,3 +1,4 @@
+import { displayVersion } from "@nd-factory/contracts/version";
 import { type ReactNode, useContext, useId, useState } from "react";
 import { generatePath, Link, useLocation, useSearchParams } from "react-router";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
@@ -6,7 +7,8 @@ import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
-import { type Attention, attentionCounts, type SettingsTab, SettingsPlaceContext } from "./attention.ts";
+import { DetailList } from "../../ui/detail-list.tsx";
+import { type Attention, attentionCounts, type SettingsPlace, type SettingsTab, SettingsPlaceContext } from "./attention.ts";
 import { SaasAdminContext } from "../admin/saas-admin.ts";
 import { includesWords } from "../frame/search-candidates.ts";
 import { itemOn, itemServed } from "./served-items.ts";
@@ -117,7 +119,6 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all
   const counts = attentionCounts(attention);
   // SaaS 管理の区分は、SaaS オーナーでなければ区分があることも伝えない
   const saasOwner = useContext(SaasAdminContext) !== null;
-  const service = serviceVersion();
   const [query, setQuery] = useState("");
   const searching = query.trim() !== "";
   const machine = useSearchParams()[0].get("machine");
@@ -251,12 +252,34 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all
           </div>
         </div>
       </div>
+      <Versions machines={place.machines ?? []} />
+    </div>
+  );
+}
+
+// 見せる番号は nd-factory の 1 つだけにし、部品の番号は「部品のバージョン」を開いたときだけ出す（release-channels.md の「目指す形」）。
+// NDF のバージョンは会話ごとの値なので、ここでなく会話の状態の「詳しく」に出す
+function Versions({ machines }: { machines: NonNullable<SettingsPlace["machines"]> }) {
+  const { t } = useI18n();
+  const service = serviceVersion();
+  const parts = [
+    ...(service === null || service.commit === "" ? [] : [{ name: t("settings.parts.service"), value: t("settings.parts.commit", { commit: service.commit }) }]),
+    ...machines.flatMap(({ name, runtime_version: version }) => (version === null ? [] : [{ name: t("settings.parts.runtime", { machine: name }), value: displayVersion(version) }])),
+  ];
+  return (
+    <>
       {service === null ? null : (
         <p className="nd-note" data-part="service-version">
-          {t("settings.serviceVersion", service)}
+          {t("settings.serviceVersion", { version: service.version })}
         </p>
       )}
-    </div>
+      {parts.length === 0 ? null : (
+        <details data-part="part-versions">
+          <summary>{t("settings.parts.title")}</summary>
+          <DetailList items={parts} />
+        </details>
+      )}
+    </>
   );
 }
 

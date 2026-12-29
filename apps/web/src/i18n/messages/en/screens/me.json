@@ -260,7 +260,6 @@
         },
         "suspendedHelp": "To keep using it, unregister it, run `bin/nd-runtime init --new-key` in the state directory on the machine to create a new key, and register again",
         "statusHelp": "If conversations do not appear, run `nd-runtime status` on the machine to see the sessions it finds and why some cannot be read",
-        "runtimeVersion": "nd runtime version: {{version}}",
         "autoUpdate": {
           "help": "When a new version is released, it updates without stopping running sessions. Even when off, the screen tells you when an update is required",
           "saved": "Automatic update setting saved"

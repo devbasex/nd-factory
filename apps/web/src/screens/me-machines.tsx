@@ -1,7 +1,6 @@
 import { CONTAINER_CONCURRENCY_DEFAULT, STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
 import { storageItemKind } from "@nd-factory/contracts/storage-alerts";
 import { freeText, hoursOf, storageNoticeOf } from "./local/storage-notice.ts";
-import { displayVersion } from "@nd-factory/contracts/version";
 import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { STATE_TARGET } from "../app/device-copies.ts";
@@ -402,11 +401,6 @@ function Environment({ machine, client, io, reload, onUpdate, detach }: Environm
       {machine.collector_state === null ? null : <p className="nd-note">{t(COLLECTOR_KEYS[machine.collector_state])}</p>}
       {machine.suspended_reason === null ? null : <p className="nd-note">{t(SUSPENDED_KEYS[machine.suspended_reason])}</p>}
       {machine.state === "suspended" ? <p className="nd-note">{t("screens.me.machines.suspendedHelp")}</p> : null}
-      {machine.runtime_version === null ? null : (
-        <p className="nd-note" data-part="runtime-version">
-          {t("screens.me.machines.runtimeVersion", { version: displayVersion(machine.runtime_version) })}
-        </p>
-      )}
       <MachineStorage machine={machine} />
       <LeftSessions machine={machine} client={client} io={io} />
       <MachineAlerts

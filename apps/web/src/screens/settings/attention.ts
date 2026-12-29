@@ -73,6 +73,6 @@ export type HeaderTeam = {
   select: (teamId: string | null) => void;
 };
 
-/** 枠が数えた要対応と、チームの区分で開くチーム（ヘッダーで選んだチームか、席のある最初のチーム。無ければ null）と、プロジェクトの区分で開く path（無ければ一覧）。設定の区分のページが読む */
-export type SettingsPlace = { attention: readonly Attention[]; teamId: string | null; projects?: string; header?: HeaderTeam };
+/** 枠が数えた要対応と、チームの区分で開くチーム（ヘッダーで選んだチームか、席のある最初のチーム。無ければ null）と、プロジェクトの区分で開く path（無ければ一覧）と、「部品のバージョン」に出すマシン。設定の区分のページが読む */
+export type SettingsPlace = { attention: readonly Attention[]; teamId: string | null; projects?: string; machines?: readonly { machine_id: string; name: string; runtime_version: string | null }[]; header?: HeaderTeam };
 export const SettingsPlaceContext = createContext<SettingsPlace>({ attention: [], teamId: null });

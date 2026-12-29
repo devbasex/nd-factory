@@ -443,7 +443,7 @@
     },
     {
       "title": "PC の登録・更新と、休ませる・終了する・切り離すの違い",
-      "summary": "PC にする操作を選んで手順へ進む。PC で命令を打って nd-factory を終了する",
+      "summary": "PC にする操作を選んで手順へ進む。PC で命令を打って nd-factory を終了する。使っているバージョンを調べる",
       "section": "使い方",
       "path": "docs/nd-factory/manual/machines.md",
       "covers": [

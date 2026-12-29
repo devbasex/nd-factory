@@ -37,6 +37,13 @@ describe("webConfigSchema", () => {
   it("厳密な形で、知らないキーを拒む", () => {
     expect(webConfigSchema.safeParse({ ...valid, extra: 1 }).success).toBe(false);
   });
+
+  it("サービスのバージョンは、あれば読み、無くても通す。空の値は断る", () => {
+    const service_version = "2026.12.16-2230+0123456789ab";
+    expect(webConfigSchema.parse({ ...valid, service_version }).service_version).toBe(service_version);
+    expect(webConfigSchema.parse(valid)).not.toHaveProperty("service_version");
+    expect(webConfigSchema.safeParse({ ...valid, service_version: "" }).success).toBe(false);
+  });
 });
 
 describe("IDP_PROVIDER_NAMES", () => {

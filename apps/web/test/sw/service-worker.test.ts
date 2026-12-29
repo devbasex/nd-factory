@@ -136,6 +136,29 @@ describe("Service Worker", () => {
     expect(await sw.config("nd-shell-v2")).toBe("second");
   });
 
+  it("知らない項目の増えた設定の値は受け取らず、保存した値を返し続ける。開いたままの前のフロントは壊れない（#3071）", async () => {
+    let body: unknown = CONFIG("first");
+    const sw = await load((path) => (path === "/config.json" ? Response.json(body) : new Response(path)));
+    await sw.lifecycle("install");
+    body = { ...CONFIG("second"), added_later: "x" };
+    expect(await (await sw.request("/config.json"))!.json()).toEqual(CONFIG("first"));
+    expect(await sw.config("nd-shell-v2")).toBe("first");
+  });
+
+  it("サービスのバージョンのある設定の値を保存し、前の版が残した番号の無い値も引き継ぐ（#3071）", async () => {
+    const numbered = { ...CONFIG("second"), service_version: "2026.12.16-2230+0123456789ab" };
+    let answer: () => Response | Error = offline;
+    const sw = await load((path) => (path === "/config.json" ? answer() : new Response(path)));
+    sw.stores.set("nd-shell-v1", new Map([["/config.json", Response.json(CONFIG("first"))]]));
+    await sw.lifecycle("install");
+    await sw.lifecycle("activate");
+    expect(await (await sw.request("/config.json"))!.json()).toEqual(CONFIG("first"));
+    answer = () => Response.json(numbered);
+    await sw.request("/config.json");
+    answer = offline;
+    expect(await (await sw.request("/config.json"))!.json()).toEqual(numbered);
+  });
+
   it("設定の値の応答が返らなければ、上限で待つのをやめて、保存した値を返す", async () => {
     const limit = new AbortController();
     const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
