@@ -90,12 +90,11 @@ export async function open(page: Page, { sessionState = "waiting", containerStat
   // 資料の URL では、会話は同じペインの資料のタブの後ろに隠れている
   if (path !== SESSION) return { world, files, otherFiles };
   await expect(page.locator(".nd-question-card")).toContainText("src/invoice/list.ts:42");
-  // セッションのコンテナを読んで、エディターを開けると決まるまで待つ（見出しのボタンはスマートフォンの幅では出さない）
-  if (page.viewportSize()!.width >= 640) await expect(editorButton(page)).toBeVisible();
+  // セッションのコンテナを読んで、ファイルを開けると決まるまで待つ。決まるまで、会話のファイルの名前は押せない文字で出る
+  await expect(listButton(page)).toBeVisible();
   return { world, files, otherFiles };
 }
 
-const editorButton = (page: Page) => page.locator('button[data-part="editor-open"]');
 export const panel = (page: Page) => page.getByRole("complementary", { name: "エディター" });
 export const code = (page: Page) => panel(page).locator('[data-part="editor-code"] .cm-content');
 export const stateText = (page: Page) => panel(page).locator('[data-part="editor-state"]');

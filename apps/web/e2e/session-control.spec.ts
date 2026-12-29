@@ -287,7 +287,7 @@ test("未保存の変更があるセッションは、数を確かめるまで�
   await expect(head.getByRole("button", { name: "削除", exact: true })).toHaveCount(0);
 });
 
-test("見出しは、PC の幅とスマートフォンの幅（390 px）のどちらでも、名前・短いセッション ID・「再開」「⋯」「エディター」・「進捗」のボタンが重ならず、はみ出さずに並ぶ（#1197・#1213）", async ({ page }) => {
+test("見出しは、PC の幅とスマートフォンの幅（390 px）のどちらでも、名前・短いセッション ID・「再開」「⋯」「進捗」のボタンが重ならず、はみ出さずに並ぶ（#1197・#1213）", async ({ page }) => {
   test.skip(test.info().project.name !== "desktop", "幅は中で切り替える");
   const world = await openTalk(page);
   // ボタンが一番多い停止中で、折り返すほど長い名前にする
@@ -306,17 +306,16 @@ test("見出しは、PC の幅とスマートフォンの幅（390 px）のど�
     });
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 800 });
-    // 幅を変えた直後は、前の幅のボタン（PC の幅だけの「エディター」など）がまだ残っていることがある。描き分けが済むまで待ってから箱を測る（#1351）
-    await expect.poll(async () => (await measure()).buttons.length, { timeout: 10_000 }).toBe(width < 640 ? 2 : 4);
+    // 幅を変えた直後は、前の幅のボタン（PC の幅だけの「再開」）がまだ残っていることがある。描き分けが済むまで待ってから箱を測る（#1351）
+    await expect.poll(async () => (await measure()).buttons.length, { timeout: 10_000 }).toBe(width < 640 ? 2 : 3);
     const boxes = await measure();
     const overlaps = (a: typeof boxes.name, b: typeof boxes.name) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     // 名前とボタンの列は重ならず、どちらも見える幅の中にある
     expect(overlaps(boxes.name, boxes.actions)).toBe(false);
     expect(boxes.name.right).toBeLessThanOrEqual(boxes.view);
     expect(boxes.actions.right).toBeLessThanOrEqual(boxes.view);
-    // ボタンは「再開」「⋯」「エディター」・会話の横のパネルの開閉の 4 つで、折り返さずに 1 行に並ぶ。スマートフォンの幅では、「再開」は入力欄の場所にだけ出し、
-    // エディターは開かないのでボタンを出さない（docs/nd-factory/detail/web-panels.md の「エディターのパネル」）
-    expect(boxes.buttons).toHaveLength(width < 640 ? 2 : 4);
+    // ボタンは「再開」「⋯」・会話の横のパネルの開閉の 3 つで、折り返さずに 1 行に並ぶ。スマートフォンの幅では、「再開」は入力欄の場所にだけ出す
+    expect(boxes.buttons).toHaveLength(width < 640 ? 2 : 3);
     expect(new Set(boxes.buttons.map((b) => Math.round(b.top))).size).toBe(1);
     expect(await smallTargets(page)).toEqual([]);
     // スマートフォンの幅では見出しの箱を作らず、上に留める 1 行だけを撮る

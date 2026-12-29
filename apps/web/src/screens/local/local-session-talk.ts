@@ -153,10 +153,10 @@ export function useTalk(source: TalkSource) {
   const repos = useTalkRepos(feed, container, session);
   // 会話のタブが見えているか。資料のタブの後ろに隠れている間は、下書きを入れた入力欄へのフォーカスを、見えるまで待つ
   const shownTab = useContext(PollingShownContext);
-  // 幅は描くたびに読まず、変わったら描き直す。描いたときの幅のままだと、幅を変えてもほかの理由で描き直すまでボタンが残る
+  // 幅は描くたびに読まず、変わったら描き直す。描いたときの幅のままだと、幅を変えてもほかの理由で描き直すまで前の幅の出し方が残る
   const phoneWidth = useMedia(NARROW_MEDIA);
   // セッションのファイルを開けるか。持ち主のマシン（machines.list は自分のマシンだけを返す）の、フロントから始めたセッションのコンテナのとき。
-  // スマートフォンの幅でも、ファイルの名前と URL から本文だけを開く。見出しの 1 行を保つため、見出しのボタンは 640 px 以上だけに出す（web-panels.md の「エディターのパネル」）
+  // スマートフォンの幅でも、ファイルの名前と URL から本文だけを開く（web-panels.md の「エディターのパネル」）
   const editorAllowed = isSession && container !== null && machine !== null;
   // 手元の Chrome への接続のカードと帯を出すか。頼めるのは動いているセッションで、つなげるのは持ち主だけ
   const browserOn = flags.get("local_browser") === true && editorAllowed && container.state === "running";
@@ -170,5 +170,5 @@ export function useTalk(source: TalkSource) {
   useReceivedRequest({ ownPaths, ready: session !== null, editorAllowed, appendDraft, panels });
   const controls = useTalkControl(source, talk, repos.project?.team_id ?? null, phoneWidth);
   const flow = useSentFlow({ units: transcript.units, shown, inputs, hasOlder, sending, sentKeys, machine, session, stopped, held, now: io.clock.epochMs() });
-  return { ...source, ...talk, returnTo: location.pathname, cards, writing, repos, shownTab, phoneWidth, editorAllowed, browserOn, editorMachine, queue, panels, editorMenuHost, setEditorMenuHost, ...controls, flow };
+  return { ...source, ...talk, returnTo: location.pathname, cards, writing, repos, shownTab, editorAllowed, browserOn, editorMachine, queue, panels, editorMenuHost, setEditorMenuHost, ...controls, flow };
 }
