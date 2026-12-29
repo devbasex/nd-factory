@@ -311,7 +311,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
     readings,
     dev,
     pauses,
-    onScanned: () => inputs.scanned(readings.reportedAll()),
+    onScanned: () => inputs.scanned(),
     onCollected: inputs.noteHanded,
     onDockerLost: () => heartbeat.dockerLost(),
   });

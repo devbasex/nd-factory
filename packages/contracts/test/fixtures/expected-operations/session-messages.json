@@ -2,6 +2,7 @@
   "operations": {
     "session_messages.list": {},
     "session_messages.dismiss": { "sameTarget": ["input_id"] },
-    "machine.session_messages.create": { "pending": true }
+    "machine.session_messages.create": { "pending": true },
+    "machine.session_messages.get": { "pending": true }
   }
 }

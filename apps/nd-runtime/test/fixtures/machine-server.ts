@@ -410,7 +410,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       const request = inputsRequest.safeParse(json);
       if (!request.success) server.invalid += 1;
       // API と同じく、出所を読めると知らせない版には、出所の付いた文を返さない
-      const inputs = server.inputs.filter((i) => i.origin === undefined || (request.data?.origins === true && (i.origin !== "session_message" || request.data.session_messages === true) && (!isAcceptanceOrigin(i.origin) || request.data.acceptance_tests === true)));
+      const inputs = server.inputs.filter((i) => i.origin === undefined || (request.data?.origins === true && (i.origin !== "session_message_failed" || request.data.message_failures === true) && (i.origin !== "session_message" || request.data.session_messages === true) && (!isAcceptanceOrigin(i.origin) || request.data.acceptance_tests === true)));
       const owner = inputs.some((i) => i.question_id === null) ? { owner_name: "ops" } : {};
       return reply(res, 200, { inputs, ...owner, request_interval_seconds: opts.interval ?? 2 });
     }
