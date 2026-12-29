@@ -24,7 +24,8 @@ const NOTHING = 4;
 
 /**
  * 印を確かめ、端末の今見えている分か、端末が終わっていれば今回の起動の写しを出し、もう一度印を確かめる。読む間に会話が始まれば、読んだものを捨てる終了コードで終わる。
- * 1 行目は `<出したもの> <起こし方> <写しを取った時刻（秒）>`。写しは、起こすたびに書き直される spawn.log より新しいものだけが今回の起動のもの
+ * 1 行目は `<出したもの> <起こし方> <写しを取った時刻（秒）>`。写しは、起こすたびに書き直される spawn.log より新しいものだけを出す。
+ * 今回の開始がまだ Claude Code を起こしていなければ、印も写しも前の起動のものなので、読んだ側が段階で見分ける
  */
 const PROBE = `
 awaiting() { [ -f ${AWAITING_FILE} ]; }
@@ -151,28 +152,37 @@ async function readRelay({ run }: StoppedSessionReads, mask: ScreenMask | null):
   }
 }
 
+const LAUNCH_STEP = "claude";
+
+/** 今回の開始が、Claude Code を起こす段階の前か。段階を覚えていなければ（nd ランタイムを起こし直した後）、写しより後の失敗の段階で決める */
+function isBeforeLaunch({ start, lastTrouble: trouble }: StoppedSessionReads, copiedAt: string | null): boolean {
+  if (start !== null) return start.step !== LAUNCH_STEP;
+  return copiedAt !== null && trouble !== null && trouble.step !== LAUNCH_STEP && trouble.at > copiedAt;
+}
+
 const NO_TEXT = { kind: null, withheld: null, text: null, copied_at: null } as const;
 
 /** 始まる前の会話のセッションの、状態と端末。会話が始まっているか、始まる前だと確かめられなければ "started"。コンテナの中を読めなければ投げる */
 export async function readStoppedSession(reads: StoppedSessionReads): Promise<StoppedSession | "started"> {
   const { container, start, lastTrouble: trouble } = reads;
-  const state = { container, step: start?.running === true ? start.step : null, last_trouble: trouble };
+  // 最後の失敗の文は、書いたときに値が分からなければ伏せていない。下で伏せ直せたときだけ入れる
+  const state = { container, step: start?.running === true ? start.step : null, last_trouble: trouble === null ? null : { ...trouble, text: "" } };
   if (container !== "running") return { ...state, relay: null, terminal: null };
   const mask = await reads.mask();
   // 印の確かめを最後にするため、端末より先に読む
   const relay = await readRelay(reads, mask);
   const probed = await reads.run("sh")(["-c", PROBE], { timeoutMs: PROBE_TIMEOUT_MS });
   if (probed.code === STARTED) return "started";
-  // 最後の失敗の文は、書いたときに伏せてある。値が分からないまま書いた行のために、もう一度伏せる
-  const own = { ...state, relay, last_trouble: trouble === null || mask === null ? trouble : { ...trouble, text: mask(trouble.text) ?? "" } };
-  if (probed.code === NOTHING) {
-    // 印は Claude Code を起こす直前に置くので、その前の段階で止まっていれば、会話はまだ始まっていない
-    return start === null || start.step === "claude" ? "started" : { ...own, terminal: { source: "not_launched", ...NO_TEXT } };
-  }
+  const own = { ...state, relay, last_trouble: trouble === null ? null : { ...trouble, text: mask?.(trouble.text) ?? "" } };
+  const notLaunched: StoppedSession = { ...own, terminal: { source: "not_launched", ...NO_TEXT } };
+  // 印は Claude Code を起こす直前に置くので、その前の段階で止まっていれば、会話はまだ始まっていない
+  if (probed.code === NOTHING) return isBeforeLaunch(reads, null) ? notLaunched : "started";
   const end = probed.stdout.indexOf("\n");
   const [source, how, seconds] = probed.stdout.slice(0, end).split(" ");
   if (probed.code !== 0 || end === -1) throw Object.assign(new Error("端末を読めない"), { code: "TERMINAL_UNREADABLE" });
-  if (source === "ended") return { ...own, terminal: { source, ...NO_TEXT } };
   const copied_at = source === "copy" ? new Date(Number(seconds) * 1_000).toISOString() : null;
+  // 端末が無く、まだ起こしていなければ、残っている印と写しは前の起動のもの
+  if (source !== "screen" && isBeforeLaunch(reads, copied_at)) return notLaunched;
+  if (source === "ended") return { ...own, terminal: { source, ...NO_TEXT } };
   return { ...own, terminal: { source: source === "copy" ? "copy" : "screen", ...shownScreen(probed.stdout.slice(end + 1), how !== NEW_CONVERSATION, mask), copied_at } };
 }

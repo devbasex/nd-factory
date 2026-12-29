@@ -117,7 +117,7 @@ const WITHHELD_TEXT: Readonly<Record<NonNullable<Terminal["withheld"]>, string>>
   secrets_split: "渡した値を伏せきれないので、表示は出しません",
 };
 
-const troubleText = ({ at, step, problem, text, relaunched }: NonNullable<StoppedSession["last_trouble"]>): string => `${at}・${step}・${problem}${relaunched ? "・起こし直した" : ""}・${text === "" ? NONE : text}`;
+const troubleText = ({ at, step, problem, text, relaunched }: NonNullable<StoppedSession["last_trouble"]>): string => `${at}・${step}・${problem}${relaunched ? "・起こし直した" : ""}・${text === "" ? "（出力が無いか、渡した値を伏せたと確かめられないので出しません）" : text}`;
 
 function terminalLines(terminal: StoppedSession["terminal"]): string[] {
   if (terminal === null) return ["端末: コンテナが動いていないので読めません"];

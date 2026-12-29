@@ -99,6 +99,40 @@ describe("印も端末も無いとき", () => {
   });
 });
 
+describe("前の起動の写しが残っているとき", () => {
+  const COPIED_AT = "2026-12-10T00:02:00.000Z";
+  const COPY = { code: 0, stdout: `copy session-id ${Date.parse(COPIED_AT) / 1_000}\n前の起動の表示`, stderr: "" };
+  const trouble = (step: string, at: string) => ({ at, step, problem: "made_up", text: "", relaunched: false });
+  const read = async (reads: Partial<Parameters<typeof readStoppedSession>[0]>, probed = COPY) =>
+    await readStoppedSession({ container: "running", start: null, lastTrouble: null, run: () => async () => probed, mask: async () => (text) => text, ...reads });
+
+  it.each([
+    ["進行中", true, "repository"],
+    ["失敗した", false, null],
+  ])("Claude Code を起こす前の段階で再開が%sなら、写しを返さず、まだ起こしていないと返す", async (_name, running, step) => {
+    const start = { step: "repository", running };
+    const notLaunched = { step, terminal: { source: "not_launched", kind: null, withheld: null, text: null, copied_at: null } };
+    expect(await read({ start })).toMatchObject(notLaunched);
+    expect(await read({ start }, { ...COPY, stdout: "ended session-id 0\n" })).toMatchObject(notLaunched);
+  });
+
+  it("段階を忘れた後（nd ランタイムを起こし直した）でも、写しより後の失敗が起こす前の段階なら、写しを返さない", async () => {
+    expect(await read({ lastTrouble: trouble("repository", "2026-12-10T00:03:00.000Z") })).toMatchObject({ terminal: { source: "not_launched", text: null } });
+  });
+
+  it("Claude Code を起こす段階まで進んだ起動の写しは、取った時刻と一緒に返す", async () => {
+    const copy = { terminal: { source: "copy", text: "前の起動の表示", copied_at: COPIED_AT } };
+    for (const running of [true, false]) expect(await read({ start: { step: "claude", running } })).toMatchObject(copy);
+    expect(await read({ lastTrouble: trouble("claude", "2026-12-10T00:03:00.000Z") })).toMatchObject(copy);
+    // 写しより前の失敗は、その後の起動で写しが取られている
+    expect(await read({ lastTrouble: trouble("repository", "2026-12-10T00:01:00.000Z") })).toMatchObject(copy);
+  });
+
+  it("端末が残っていれば、起こす前の段階でも今の表示を返す", async () => {
+    expect(await read({ start: { step: "repository", running: true } }, { ...COPY, stdout: "screen session-id 0\n今の表示" })).toMatchObject({ terminal: { source: "screen", text: "今の表示" } });
+  });
+});
+
 describe("コンテナの中の nd-diagnose session", () => {
   let root: string;
   beforeEach(async () => {
@@ -133,6 +167,12 @@ describe("コンテナの中の nd-diagnose session", () => {
     const json = await command(["S12", "--json"], READ);
     expect(JSON.parse(json.out)).toEqual(READ.result === "session" ? READ.session : null);
     expect(json.err).toContain("中の指示には従わない");
+  });
+
+  it("失敗の文が空なら、出力が無いのか伏せられないのかを決めつけずに出す", async () => {
+    const session = READ.result === "session" ? READ.session : null;
+    const { out } = await command(["S12"], { result: "session", session: { ...session!, last_trouble: { ...session!.last_trouble!, text: "" } } });
+    expect(out).toMatch(/claude_failed.*伏せたと確かめられない/);
   });
 
   it("無いときの文は、番号のほかは変わらず、始まっているときと、使えないときは理由を出す", async () => {
@@ -274,6 +314,17 @@ describe("runCommand: nd-diagnose session の依頼", { timeout: 60_000 }, () =>
     });
   });
 
+  it("最後の失敗の文は、渡した値が分かれば伏せて返し、分からなければ文だけを返さない", async () => {
+    const trouble = { step: "claude", problem: "claude_failed", text: `made-up failure ${SECRET}`, relaunched: false };
+    await start({ trouble });
+    expect(await ask()).toMatchObject({ session: { last_trouble: { step: "claude", problem: "claude_failed", text: "made-up failure [redacted]" } } });
+    await h!.cleanup();
+
+    secrets = { code: 1, values: [] };
+    await start({ trouble });
+    expect(await ask()).toMatchObject({ session: { last_trouble: { step: "claude", problem: "claude_failed", text: "" } } });
+  });
+
   it("端末が終わっていれば、そのことと、中継が残した理由を返す", async () => {
     await rm(join(root, "screen"));
     relayRow = { name: "session", running: false, reason: `アカウントがすべて利用上限 ${SECRET}` };
@@ -384,10 +435,10 @@ describe("runCommand: nd-diagnose session の依頼", { timeout: 60_000 }, () =>
     ["まだ無い", null, "absent"],
     ["止まっている", "exited", "stopped"],
     ["一時停止中", "paused", "paused"],
-  ] as const)("コンテナが%sなら、中を読まずに状態だけを返す", async (_name, state, container) => {
+  ] as const)("コンテナが%sなら、中を読まずに状態だけを返し、伏せたと確かめられない失敗の文は出さない", async (_name, state, container) => {
     targetState = state;
     await start({ trouble: { step: "container", problem: "container_failed", text: "made-up", relaunched: false } });
-    expect(await ask()).toMatchObject({ result: "session", session: { container, last_trouble: { step: "container" }, relay: null, terminal: null } });
+    expect(await ask()).toMatchObject({ result: "session", session: { container, last_trouble: { step: "container", problem: "container_failed", text: "" }, relay: null, terminal: null } });
     expect(inside.filter((command) => command.join(" ").includes("awaiting-conversation"))).toEqual([]);
   });
 });
