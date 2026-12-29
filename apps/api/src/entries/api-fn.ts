@@ -8,6 +8,7 @@ import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { ND_FACTORY_APP_HEADER, ND_FACTORY_APP_VALUE } from "@nd-factory/contracts/app-mark";
 import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY, SERVICE_VERSION_PATH } from "@nd-factory/contracts/api-env";
 import { type OperationName, OPERATIONS, operationByRoute } from "@nd-factory/contracts/operations";
+import { isRetiredTable } from "@nd-factory/contracts/tables";
 import { environmentKind, type EnvironmentKind } from "@nd-factory/contracts/values";
 import { createCognitoCheck, type AuthReaders, type AuthSetup, type CognitoAdmin } from "@nd-factory/core/auth";
 import { verifyLoginToLink } from "@nd-factory/core/auth/verify-login-link";
@@ -137,9 +138,9 @@ export function createApiHandler(deps: ApiDeps): (event: APIGatewayProxyEventV2,
 const tableEnvOf = (purpose: string): string => `${purpose.toUpperCase()}_TABLE`;
 
 // 表の名前を環境変数から組む。無いか空の表は空の名前にし、その表へ触れる操作だけを createDb が断る
-// （表は課題ごとにアプリのスタックへ足し、スタックはある表だけを渡す。1 つでも欠けたら全体を断つと、全操作が 503 になる）
+// （表は課題ごとにアプリのスタックへ足し、スタックはある表だけを渡す。1 つでも欠けたら全体を断つと、全操作が 503 になる）。使わなくなった表の環境変数は読まず、いつも空の名前にする
 export function tableNamesOf(env: Readonly<Record<string, string | undefined>>): TableNames {
-  return Object.fromEntries(TABLE_PURPOSES.map((purpose) => [purpose, env[tableEnvOf(purpose)] ?? ""])) as TableNames;
+  return Object.fromEntries(TABLE_PURPOSES.map((purpose) => [purpose, (isRetiredTable(purpose) ? undefined : env[tableEnvOf(purpose)]) ?? ""])) as TableNames;
 }
 
 // 認証の行の読み手のうち、委任・マシンは、行の持ち主の子（#7・#11）が書くまで「無い」を返す（その token を通さない）。

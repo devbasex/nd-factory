@@ -1,7 +1,7 @@
 import { Match } from "aws-cdk-lib/assertions";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { beforeAll, describe, expect, it } from "vitest";
-import { BASE_SETTINGS, INFRA_SETTINGS, PIPELINE_SETTINGS, hourlyCostResources, nameViolations, resources, stackRuleViolations, untaggedResources, withClientId } from "../support.ts";
+import { BASE_SETTINGS, INFRA_SETTINGS, PIPELINE_SETTINGS, hourlyCostResources, nameViolations, RETIRING_IDS, resources, stackRuleViolations, untaggedResources, withClientId } from "../support.ts";
 import { type Built, EXPECTED_TABLES, LOGIN_DOMAIN, build, onlyResource, secretNamed, tableNamed } from "./support.ts";
 
 // どの領域も使う土台（決まり・表・予算・秘密の器）
@@ -84,14 +84,37 @@ describe("AppStack の表", () => {
     expect(resource.UpdateReplacePolicy).toBe("Retain");
   });
 
-  it("DynamoDB の表は、fixtures/app-stack/tables/ に置いた表とちょうど同じで、どれも決めた論理 ID で残る", () => {
+  it("DynamoDB の表は、fixtures/app-stack/tables/ に置いた表とちょうど同じで、どれも決めた論理 ID を持ち、使わなくなった表だけが消す設定で、ほかは残る", () => {
     const tables = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::DynamoDB::GlobalTable");
     expect(tables.map((r) => r.Properties?.TableName).sort()).toEqual(EXPECTED_TABLES.map((t) => t.table).sort());
-    for (const { table, logicalId } of EXPECTED_TABLES) {
+    for (const { table, logicalId, retired } of EXPECTED_TABLES) {
       const { id, resource } = tableNamed(built.template, table);
       expect(id.startsWith(logicalId), table).toBe(true);
-      expect(resource.DeletionPolicy, table).toBe("Retain");
+      expect([resource.DeletionPolicy, resource.UpdateReplacePolicy], table).toEqual(retired === true ? ["Delete", "Delete"] : ["Retain", "Retain"]);
     }
+  });
+
+  it("使わなくなった sprints・events の表は、論理 ID・名前・鍵を変えずに定義が残り、消す設定になっている（#3348）", () => {
+    const tables = Object.entries(resources(built.template)).filter(([, r]) => r.Type === "AWS::DynamoDB::GlobalTable" && r.DeletionPolicy === "Delete");
+    const keySchema = [{ AttributeName: "pk", KeyType: "HASH" }, { AttributeName: "sk", KeyType: "RANGE" }];
+    expect(tables.map(([id, r]) => ({ id, name: r.Properties?.TableName, keySchema: r.Properties?.KeySchema }))).toEqual([
+      { id: "DbSprintsTable2AECE7A8", name: "acme-test-db-sprints", keySchema },
+      { id: "DbEventsTable40077CAC", name: "acme-test-db-events", keySchema },
+    ]);
+    expect(tables.map(([id]) => id)).toEqual(RETIRING_IDS);
+  });
+
+  it("どの関数も、使わなくなった sprints・events・usage の表の権限と環境変数を持たない（#3348）", () => {
+    const all = Object.entries(resources(built.template));
+    const functions = all.filter(([, r]) => r.Type === "AWS::Lambda::Function");
+    expect(functions.length).toBeGreaterThan(0);
+    for (const [id, r] of functions) {
+      const text = JSON.stringify(r.Properties);
+      for (const word of ["SPRINTS_TABLE", "EVENTS_TABLE", "USAGE_TABLE"]) expect(text, id).not.toContain(word);
+    }
+    // 表の定義の外（関数・ロールの方針など）は、表の論理 ID も名前も指さない
+    const outside = JSON.stringify(all.filter(([, r]) => r.Type !== "AWS::DynamoDB::GlobalTable"));
+    for (const word of ["DbSprints", "DbEvents", "DbUsage", "acme-test-db-sprints", "acme-test-db-events", "acme-test-db-usage"]) expect(outside).not.toContain(word);
   });
 
   it("古い accounts の表は定義ごと外れ、論理 ID も名前もどこからも指されない（#1207 の 2 回目の反映で表が消える）", () => {

@@ -93,10 +93,47 @@ describe("置き換え", () => {
     const text = args.join(" ");
     expect(text).toContain("--network none");
     expect(text).toContain("--restart no");
-    expect(args.filter((_, i) => args[i - 1] === "--mount")).toEqual(["type=volume,src=nd-relay,dst=/nd-relay"]);
+    expect(args.filter((_, i) => args[i - 1] === "--mount")).toEqual(["type=volume,src=nd-relay,dst=/nd-relay", "type=volume,src=nd-runtime-state,dst=/nd-runtime-state"]);
     for (const given of ["docker.sock", "DOCKER_HOST", root, "type=bind", "--volume", "-v", "--env", "-e", "--privileged", "--cap-add"]) expect(args.some((arg) => arg === given || (given.length > 2 && arg.includes(given)))).toBe(false);
     // 入れるのは、確かめた配布物の 1 つだけ
     expect(argsOf("cp")).toEqual([["cp", join(root, "nd-runtime-container.mjs"), `${RUNTIME_CONTAINER}:/opt/nd-runtime/nd-runtime-container.mjs`]]);
+  });
+
+  describe("状態のボリュームの無い、前の形のコンテナ（#3285）", () => {
+    const OTHERS = ["nd-ses-1", "nd-ses-1-docker"];
+    beforeEach(() => {
+      const labels = (role: string) => ({ "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.role": role });
+      docker.containers.set(RUNTIME_CONTAINER, { running: true, labels: labels("runtime"), image: IMAGE, volumes: ["nd-relay"] });
+      docker.containers.set(OTHERS[0]!, { running: true, labels: labels("session"), image: "x", volumes: ["nd-relay"] });
+      docker.containers.set(OTHERS[1]!, { running: true, labels: labels("docker"), image: "y" });
+    });
+
+    it("1 回だけ作り直して、自分のラベルを付けた状態のボリュームをマウントする", async () => {
+      const container = await create();
+      await place(container);
+      await container.keep();
+      expect(container.open()).toBe(true);
+      expect(docker.containers.get(RUNTIME_CONTAINER)?.volumes).toEqual(["nd-relay", "nd-runtime-state"]);
+      expect(argsOf("volume")).toEqual([["volume", "create", "--label", `dev.nd-factory.machine=${MACHINE_ID}`, "--label", "dev.nd-factory.role=runtime", "nd-runtime-state"]]);
+
+      // 本体が起き直しても、今の形のコンテナはそのまま使う
+      container.close();
+      const again = await create();
+      await again.keep();
+      expect(again.open()).toBe(true);
+      expect(argsOf("run")).toHaveLength(1);
+    });
+
+    it("作り直しの間も、開けずに消すまでの間も、止める・消すのは nd ランタイムのコンテナだけにする", async () => {
+      docker.agent = broken;
+      const container = await create();
+      await place(container);
+      for (let i = 0; i < 4; i += 1) await container.keep();
+      const ending = docker.calls.filter((args) => args.some((arg) => ["stop", "kill", "rm", "restart"].includes(arg)));
+      expect(ending.length).toBeGreaterThan(0);
+      expect(new Set(ending.map((args) => args.join(" ")))).toEqual(new Set([`rm --force ${RUNTIME_CONTAINER}`]));
+      for (const name of OTHERS) expect(docker.containers.get(name)?.running).toBe(true);
+    });
   });
 
   it("PC を休ませている間と予備タンクの無い間は起こさない。Docker が止まっている間は失敗に数えず、戻ったら開く", async () => {

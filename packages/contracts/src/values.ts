@@ -112,3 +112,7 @@ export const githubLogin = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 export const NO_ASSIGNEE = "(none)";
 /** Issue を担当者で絞る値。GitHub のアカウントの名前か、NO_ASSIGNEE */
 export const issueAssignee = z.string().regex(/^(?:[A-Za-z0-9_-]{1,100}|\(none\))$/);
+
+/** リリースチャンネル（docs/nd-factory/release-channels.md）。stable は安定版、dev は最新版 */
+export const releaseChannel = z.enum(["stable", "dev"]);
+export type ReleaseChannel = z.infer<typeof releaseChannel>;

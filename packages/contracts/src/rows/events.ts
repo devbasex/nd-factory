@@ -5,7 +5,7 @@ import { githubIssueRef, utcDateTime } from "../values.ts";
 import { ISSUE_STEP, type RowKey, seqKey, versionlessRow } from "./common.ts";
 
 // db-events の行（進捗の事象）。スプリントと一緒に廃止し（#632）、サービスはこの表を読み書きしない。
-// 表と保存済みの行は消さないので、行の形だけを残す（rows/sprints.ts と同じ）
+// 2 回目の反映で表を消すまで、行の形だけを残す（rows/sprints.ts と同じ）
 
 // 進捗の事象の種類。課題の状態の移りと、レーンの割り当て・続き・取り消しの求め・取り消し・失敗
 const progressEventKind = z.enum(["assigned", "resumed", "canceling", "canceled", "failed", "running", "waiting_human", "stopped", "done", "partial", "unreadable"]);

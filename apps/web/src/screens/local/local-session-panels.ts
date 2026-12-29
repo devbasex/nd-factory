@@ -8,7 +8,7 @@ import { FileSearchContext } from "../frame/file-search.ts";
 import { type TalkRequest, TalkRequestContext } from "../frame/talk-request.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { sessionFilesOf } from "./editor-connection.ts";
-import { lastSeenFile, openFilesOf, raiseLastSeen, useOpenFiles } from "./editor-open-files.ts";
+import { lastSeenFile, openFilesOf, useOpenFiles } from "./editor-open-files.ts";
 import type { EditorOpener } from "./editor-open.tsx";
 import { openPlanOf } from "./editor-state.ts";
 import type { TalkPlace } from "./local-session-place.ts";
@@ -93,7 +93,7 @@ function useWorkspaceMoves(navigate: NavigateFunction, isFromFiles: boolean, nee
 type MovesSource = { place: TalkPlace; pane: ProgressPane; navigate: NavigateFunction; isFromFiles: boolean; seenPanel: RefObject<string> };
 
 /** 横のパネルを開く・閉じる・移る操作。どれも会話のパスのまま、URL の後ろの値を替える */
-function usePanelMoves({ place: { location, dock, opened, progressPlace }, pane, navigate, isFromFiles, seenPanel }: MovesSource) {
+function usePanelMoves({ place: { location, dock, progressPlace }, pane, navigate, isFromFiles, seenPanel }: MovesSource) {
   const { pathname, search } = location;
   // 進捗を閉じたことを覚えるのも忘れるのも、パネルの配置のときだけ（覚えるのは dock-places.ts）。会話を覆うパネルは、会話へ戻るのに必ず閉じる
   const isDocked = dock !== null;
@@ -101,13 +101,12 @@ function usePanelMoves({ place: { location, dock, opened, progressPlace }, pane,
   const forgetClosed = useCallback(() => {
     if (isDocked) setClosed(false);
   }, [isDocked, setClosed]);
-  // そのセッションで最後に見たファイルのタブへ移る。開いているファイルが無ければ、同じ URL から枠がリポジトリのツリーを出す
+  // 開いたファイルのタブを指す URL へ移る。どのファイルを前に出すかは、開いた側（openInEditor）が決めている
   const openEditorPanel = useCallback((replace: boolean) => {
-    const isOpen = raiseLastSeen(opened.container_id);
     if (panelOf(search) === "editor") return;
     forgetClosed();
-    void navigate({ pathname, search: withPanel("", { panel: "editor" }) }, { replace: replace || !isOpen, state: { stay: true } });
-  }, [opened, pathname, search, navigate, forgetClosed]);
+    void navigate({ pathname, search: withPanel("", { panel: "editor" }) }, { replace, state: { stay: true } });
+  }, [pathname, search, navigate, forgetClosed]);
   const backToTalk = () => void navigate({ pathname, search: withoutPanel(search) }, { replace: true });
   return {
     forgetClosed,

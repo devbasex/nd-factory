@@ -1,12 +1,12 @@
 import { API_ENV_NAMES } from "../../src/api-env.ts";
-import { TABLE_PURPOSES } from "../../src/tables.ts";
+import { SERVED_TABLE_PURPOSES } from "../../src/tables.ts";
 
 // マシンの API の関数が読む環境変数（#943）。infra のテストがスタックの渡す名前と、apps/api のテストが起点の読む名前と照らす。
 // 環境変数を読むコードを足したら、ここのどれかへ分ける。分けないと apps/api のテストが落ち、required に足してスタックで渡し忘れると infra のテストが落ちる
 
 /** 無いと機能が欠ける。スタックは、どの設置でも渡す */
 const required: readonly string[] = [
-  ...TABLE_PURPOSES.map((purpose) => `${purpose.toUpperCase()}_TABLE`),
+  ...SERVED_TABLE_PURPOSES.map((purpose) => `${purpose.toUpperCase()}_TABLE`),
   "API_URL",
   "LOCAL_MAX_MACHINES_PER_USER",
   "LOCAL_MAX_REQUESTS_PER_MINUTE",

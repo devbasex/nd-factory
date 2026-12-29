@@ -6,11 +6,13 @@ import { queueFacts } from "@nd-factory/contracts/runtime-channel/queues";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { type CommandRunner, createCommandRunner } from "../src/command.ts";
+import { createRelayedSessions, SWITCH_WAIT_MS } from "../src/relay-switch.ts";
 import { createRuntimeContainer, type RuntimeContainer } from "../src/runtime-container.ts";
 import { sessionNames } from "../src/session-containers.ts";
 import { delegateJobs } from "../src/session-jobs.ts";
 import { newIssueFacts } from "../src/session-queues.ts";
 import { sessionRunner } from "../src/session-shell.ts";
+import type { SessionNotice } from "../src/sessions.ts";
 import { sha256Hex } from "../src/tail.ts";
 import { type FakePartDocker, fakePartDocker, noOperationTargets, replying, speaking } from "./fixtures/runtime-container.ts";
 import { localJobs } from "./fixtures/session-jobs.ts";
@@ -204,6 +206,65 @@ describe("返しでない依頼の結果を書き戻す", () => {
 
   it("決まった置き場のほかへの頼みは、形で断る", () => {
     for (const dir of ["triages", "../other"]) expect(SESSION_JOBS.write_relay_result.params.safeParse({ session_id: SESSION, dir, request_id: REQUEST_ID, outcome }).success).toBe(false);
+  });
+});
+
+describe("会話の切り替えの続きを見分ける", () => {
+  const notice = (sessionId: string, continues: string[]): SessionNotice => ({ containerId: "c1", sessionId, name: "app", role: "organizer", startedAt: "2026-12-27T00:00:00Z", transcriptPath: `/nd-relay/c1/projects/${sessionId}.jsonl`, continues });
+  const idle = (session_id: string) => ({ container_id: "c1", session_id, phase: "idle" as const, message: null, handed: null });
+  const at = (session_id: string) => ({ container_id: "c1", session_id });
+  /** 本体が見分けた回数 */
+  let own: number;
+  let clock: number;
+  let relayed: ReturnType<typeof createRelayedSessions>;
+
+  beforeEach(() => {
+    [own, clock] = [0, NOW];
+    const counted: SessionJobs = {
+      ...local,
+      follow_switches: async (params) => {
+        own += 1;
+        return await local.follow_switches(params);
+      },
+    };
+    relayed = createRelayedSessions(delegateJobs(container, counted), () => clock);
+  });
+  const cut = async (): Promise<void> => {
+    part.cut();
+    await vi.waitFor(() => expect(container.open()).toBe(false));
+  };
+
+  it("コンテナの部分が見分け、続きの会話を返す", async () => {
+    await open();
+    await relayed.update([notice("a", [])], [idle("a")]);
+    await relayed.update([notice("b", ["a"])], [idle("b")]);
+    expect(relayed.view().currentOf(at("a"))).toBe("b");
+    expect(own).toBe(0);
+  });
+
+  it("コンテナの部分が動かないか、この仕事を名乗らなければ、本体が同じに見分ける", async () => {
+    await relayed.update([notice("a", [])], [idle("a")]);
+    part.agent = replying(["read_approvals"], () => undefined);
+    await open();
+    await relayed.update([notice("b", ["a"])], [idle("b")]);
+    expect(relayed.view().currentOf(at("a"))).toBe("b");
+    expect(own).toBe(2);
+  });
+
+  it.each([
+    ["本体からコンテナの部分へ", async () => undefined, open, 1],
+    ["コンテナの部分から本体へ", open, cut, 2],
+  ])("切り替えの途中で、行う側が%s替わっても、続きを待ち、始まった会話へ渡す", async (_, before, change, ownCount) => {
+    await before();
+    await relayed.update([notice("b", ["a"])], [idle("b")]);
+    await change();
+    await relayed.update([], []);
+    clock += SWITCH_WAIT_MS - 1;
+    expect(relayed.view().awaited(at("b"))).toBe(true);
+    // 起動し直した会話は、前の会話とのつながりを名乗らない。つながりは、替わる前の側が見分けた並びにだけある
+    await relayed.update([notice("b", [])], [idle("b")]);
+    expect(relayed.view().currentOf(at("a"))).toBe("b");
+    expect(own).toBe(ownCount);
   });
 });
 

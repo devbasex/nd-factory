@@ -7,7 +7,7 @@ import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY, SERVICE_VERSION_PATH } from "
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { infraValues, localValues, type Settings } from "@nd-factory/contracts/settings";
 import { TTL_ATTRIBUTE } from "@nd-factory/contracts/rows/common";
-import { TABLE_PURPOSES, TABLES } from "@nd-factory/contracts/tables";
+import { SERVED_TABLE_PURPOSES, TABLES } from "@nd-factory/contracts/tables";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
 import { STEPPING_STONE_KEY } from "@nd-factory/contracts/release-files";
@@ -214,9 +214,9 @@ export class AppStack extends Stack {
     const teams = new ServiceTable(this, "DbTeams", { purpose: "teams", names: s });
     // プロジェクト・リポジトリ・割り当て・GitHub App の導入の表（#5）
     const projects = new ServiceTable(this, "DbProjects", { purpose: "projects", names: s });
-    // 廃止したスプリントの表（#632）。関数は読み書きしないが、保存済みのデータを消さないために残す
-    const sprints = new ServiceTable(this, "DbSprints", { purpose: "sprints", names: s });
-    const events = new ServiceTable(this, "DbEvents", { purpose: "events", names: s });
+    // 廃止したスプリントの表（#632）。どの関数にも渡さない。消す設定を反映してから、次の反映で定義を外す（docs/operations/retire-unused-tables.md）
+    new ServiceTable(this, "DbSprints", { purpose: "sprints", names: s });
+    new ServiceTable(this, "DbEvents", { purpose: "events", names: s });
     // 承認の依頼・資料・答えの表（#8）
     const decisions = new ServiceTable(this, "DbDecisions", { purpose: "decisions", names: s });
     // 通知と通知先の表（#286）。通知の行ができたことをストリームで送る関数へ伝える
@@ -241,7 +241,7 @@ export class AppStack extends Stack {
     const fn = this.addApiFunction({
       names,
       // saas は、フラグの値と SaaS オーナーを読み書きする（apps/api/src/modules/saas。#1751）
-      tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, secrets.table, saas],
+      tables: [users, teams, projects, decisions, notices, audit, idempotency, secrets.table, saas],
       userPool,
       client,
       loginDomain: loginDomainUrl(s, this.region),
@@ -289,7 +289,7 @@ export class AppStack extends Stack {
       });
     }
     const ndRuntimeBundlePath = props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE;
-    const { machineApi, local, localKey, downloads, runtimeParts } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
+    const { machineApi, local, localKey, downloads, runtimeParts } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath, audit, shared: { decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
     // ハートビートの応答に、マシンの持ち主に効くフラグを載せる
     grantFlagReads(machineApi, saas);
     grantConnectorProofs(machineApi, connectors.table);
@@ -297,7 +297,7 @@ export class AppStack extends Stack {
     grantConnections(fn, connectors, connectorFunction);
     this.addGithubApp(names, s.github_app, fn, [...senders, machineApi, connectorFunction]);
 
-    this.addRowVersionFunctions({ names, settings: s, tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, local, secrets.table, saas, connectors.table], localKey });
+    this.addRowVersionFunctions({ names, settings: s, tables: [users, teams, projects, decisions, notices, audit, idempotency, local, secrets.table, saas, connectors.table], localKey });
     this.addFeatureUsage(names, { users, projects, audit, saas });
 
     // 書かない設置には、署名の鍵・公開の端点の関数・経路・環境変数・権限を作らない
@@ -523,7 +523,7 @@ export class AppStack extends Stack {
     ndRuntimeBundlePath: string;
     audit: ServiceTable;
     // マシンの要求と定期の処理が読み書きする、承認の依頼・通知・割り当ての表（#8・#285）
-    shared: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>;
+    shared: Readonly<Record<"decisions" | "notices" | "teams" | "projects", ServiceTable>>;
     // 始める指示に載せる持ち主の対話の言語を読み、入れたプラグインの選択を引く利用者の表（#1265・#2961）。退会の後に定期ジョブが利用者の区切りを消す表でもある（#131）
     users: ServiceTable;
     // セッションへ渡すシークレット（#754）
@@ -543,7 +543,7 @@ export class AppStack extends Stack {
     const inputImages = this.addInputImages(props.webOrigin);
     const sessionCarries = this.addSessionCarries();
     const values = localValues(s);
-    // 関数の起点は、すべての表の名前の環境変数を読む（apps/api/src/entries/api-fn.ts の tableNamesOf）。ほかの表は名前だけを渡し、
+    // 関数の起点は、使う表のすべての名前の環境変数を読む（apps/api/src/entries/api-fn.ts の tableNamesOf）。ほかの表は名前だけを渡し、
     // 権限は表 local・記録を書く関数への表 audit の行の追加・承認と割り当てを書く関数への grantShared の分にしか与えない
     const limits = {
       LOCAL_MAX_STORED_BYTES: String(values.maxStoredBytes),
@@ -552,7 +552,7 @@ export class AppStack extends Stack {
       ND_RUNTIME_MIN_VERSION: values.minRuntimeVersion,
     };
     const environment = {
-      ...Object.fromEntries(TABLE_PURPOSES.map((purpose) => [TABLE_ENV_NAMES[purpose], resourceNameOf(s, TABLES[purpose].suffix)])),
+      ...Object.fromEntries(SERVED_TABLE_PURPOSES.map((purpose) => [TABLE_ENV_NAMES[purpose], resourceNameOf(s, TABLES[purpose].suffix)])),
       ...limits,
     };
     const endpoint = { API_URL: api.apiEndpoint, ND_RUNTIME_DOWNLOAD_URL: download.url, ND_RUNTIME_SHA256: download.sha256, ND_SETUP_URL: download.setup.url, ND_SETUP_SHA256: download.setup.sha256 };
@@ -640,8 +640,8 @@ export class AppStack extends Stack {
   // 導入の時の移行は、移しの関数をスケジュールが起こして流す。反映の経路（パイプラインか設置のコマンド）によらず流れ、流し忘れない
   private addRowVersionFunctions(props: { names: AppResourceNames; settings: Settings; tables: readonly ServiceTable[]; localKey: IKey }): void {
     const { names, tables } = props;
-    // 起点は、すべての表の名前の環境変数を読む（apps/api/src/entries/api-fn.ts の tableNamesOf）
-    const environment = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [TABLE_ENV_NAMES[purpose], resourceNameOf(props.settings, TABLES[purpose].suffix)]));
+    // 起点は、使う表のすべての名前の環境変数を読む（apps/api/src/entries/api-fn.ts の tableNamesOf）
+    const environment = Object.fromEntries(SERVED_TABLE_PURPOSES.map((purpose) => [TABLE_ENV_NAMES[purpose], resourceNameOf(props.settings, TABLES[purpose].suffix)]));
     const arnsOf = (list: readonly ServiceTable[]) => list.map((t) => t.table.tableArn);
     // 記録の表は追記だけなので、移しも書き直さない（migrate.ts が append_only で拒む）
     const rewritable = tables.filter((t) => t.spec.purpose !== "audit");
@@ -725,10 +725,9 @@ export class AppStack extends Stack {
   }
 
   // 承認の依頼の受け渡し（apps/api/src/modules/decisions の session.ts）と、割り当てを移すプロジェクトのセッションを止める処理の権限。
-  // 通知は行を足すだけ、チームは席を読むだけ、プロジェクトは割り当ての照らしだけ。
-  // sprints と events は使わなくなったが（#632）、権限の変更はフロントと API の廃止と分けて反映するので、ここではまだ外さない
-  private grantShared(fn: NodejsFunction, tables: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>): void {
-    grantTables(fn, [tables.sprints, tables.events, tables.decisions]);
+  // 通知は行を足すだけ、チームは席を読むだけ、プロジェクトは割り当ての照らしだけ
+  private grantShared(fn: NodejsFunction, tables: Readonly<Record<"decisions" | "notices" | "teams" | "projects", ServiceTable>>): void {
+    grantTables(fn, [tables.decisions]);
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [tables.notices.table.tableArn] }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query"], resources: [tables.teams.table.tableArn] }));
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:ConditionCheckItem"], resources: [tables.projects.table.tableArn] }));

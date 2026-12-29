@@ -2,7 +2,6 @@ import { lazy, Suspense } from "react";
 import type { ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
-import { Button } from "../../ui/button.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
@@ -50,7 +49,6 @@ export function UnreadTalk({ io, read }: { io: ScreenIo; read: TalkRead }) {
 type PageProps = { talk: Talk; state: TalkState };
 
 function TalkHead({ talk, state }: PageProps) {
-  const { t } = useI18n();
   const { client, io, place, read, container, control, panels, writing } = talk;
   const { feed, dock, scenariosOn } = place;
   return (
@@ -68,13 +66,6 @@ function TalkHead({ talk, state }: PageProps) {
       noticesDocked={talk.dockedControl !== null}
       reload={feed.reload}
       panelToggle={dock === null ? <PanelToggle open={panels.openPanel} /> : <ProgressOpen open={panels.openProgress} />}
-      editorButton={
-        talk.editorAllowed && !talk.phoneWidth ? (
-          <Button onClick={() => panels.openEditorPanel(false)} data-part="editor-open">
-            {t("local.panel.editor")}
-          </Button>
-        ) : null
-      }
       detailToggle={<TranscriptDetailToggle detail={writing.detail} onChange={writing.setDetail} />}
       onScenarios={scenariosOn ? panels.openScenarios : null}
     />

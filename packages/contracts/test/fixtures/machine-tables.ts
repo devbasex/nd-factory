@@ -10,8 +10,6 @@ const READ_WRITE: readonly TableAction[] = ["GetItem", "BatchGetItem", "Query", 
 
 export const MACHINE_API_GRANTS: TableGrants = {
   local: [...READ_WRITE, "QueryIndex"],
-  sprints: [...READ_WRITE, "QueryIndex"],
-  events: READ_WRITE,
   decisions: [...READ_WRITE, "QueryIndex"],
   audit: ["PutItem"],
   // 引くのは、設定の控えに書く通知の受け取り方（#2119）

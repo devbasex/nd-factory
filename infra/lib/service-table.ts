@@ -1,4 +1,4 @@
-import { TABLE_PURPOSES, TABLES, type TablePurpose, type TableSpec } from "@nd-factory/contracts/tables";
+import { isRetiredTable, TABLE_PURPOSES, TABLES, type TablePurpose, type TableSpec } from "@nd-factory/contracts/tables";
 import { RemovalPolicy } from "aws-cdk-lib";
 import { AttributeType, Billing, ProjectionType, StreamViewType, TableEncryptionV2, TableV2 } from "aws-cdk-lib/aws-dynamodb";
 import type { IKey } from "aws-cdk-lib/aws-kms";
@@ -46,8 +46,8 @@ export class ServiceTable extends Construct {
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       ...(props.encryptionKey === undefined ? {} : { encryption: TableEncryptionV2.customerManagedKey(props.encryptionKey) }),
       ...(props.stream === true ? { dynamoStream: StreamViewType.KEYS_ONLY } : {}),
-      // スタックを消しても、資源の置き換えでも表を消さない
-      removalPolicy: RemovalPolicy.RETAIN,
+      // スタックを消しても、資源の置き換えでも表を消さない。使わなくなった表だけは、定義を外す次の反映で消えるようにする
+      removalPolicy: isRetiredTable(props.purpose) ? RemovalPolicy.DESTROY : RemovalPolicy.RETAIN,
       ...(spec.ttlAttribute === null ? {} : { timeToLiveAttribute: spec.ttlAttribute }),
       // 索引の鍵は元の行の列そのもので、列の無い行は載らない（疎の索引）。写す列は鍵のほかに読む列だけ
       ...(spec.indexes.length === 0

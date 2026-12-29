@@ -13,6 +13,7 @@ export const DIAGNOSIS_LOG_FIELDS = {
   access: "access",
   outcome: "outcome",
   readUnits: "read_units",
+  reading: "reading",
   stateFrom: "state_from",
   stateTo: "state_to",
 } as const;

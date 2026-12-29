@@ -431,8 +431,8 @@ export function useSessionFeed({ client, io, online, teams, projects, failed = f
   const { reload } = read;
   const { isFresh, live, failedAt } = useSteady(read, online);
   const parts = valueOf(read);
-  const past = usePastSessions(client, io.device, online);
   const activeOnly = useMemo(() => (parts === null ? null : listedOf(parts)), [parts]);
+  const past = usePastSessions(client, io.device, online, isFresh ? (activeOnly?.sessions ?? null) : null);
   const approvalsMark = useApprovalsMark(read, activeOnly?.containers ?? NOTHING.containers);
   // 止まった置き場の会話は、読めていれば足す
   const value = useMemo(() => (activeOnly === null ? null : { ...activeOnly, sessions: withPast(activeOnly.sessions, past.rows) }), [activeOnly, past.rows]);

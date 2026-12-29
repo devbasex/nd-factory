@@ -60,7 +60,7 @@ function createLandingWatch({ now }: RunBase, { readings, notices, jobs }: Pick<
 }
 
 export function createInputMessages(base: RunBase, { received, relayed, collector, readings, dev, notices, jobs, isRefused }: InputMessagesDeps) {
-  const { log, now, signal, waker } = base;
+  const { log, signal, waker } = base;
   const landing = createLandingWatch(base, { readings, notices, jobs });
   /** 会話に渡る前に外した文（入力の ID。メモリ）。結果を返すまでの間に、もう一度置かない */
   const cancelled = new Set<string>();
@@ -85,7 +85,7 @@ export function createInputMessages(base: RunBase, { received, relayed, collecto
     if (state === null) return false;
     noteState(container_id, state);
     // 一覧を読んだ後に会話が閉じていたら、続きを待ち始める。次に読み直すまで待つと、その前に渡せなかったと返してしまう（#2043）
-    if (state.phase === "closed") relayed.update(readings.reportedAll(), readings.messageStates, now());
+    if (state.phase === "closed") await relayed.update(readings.reportedAll(), readings.messageStates);
     return true;
   };
   /** 会話へ渡せなかった文を、診断のログに残す。文の中身は書かない */
@@ -100,7 +100,7 @@ export function createInputMessages(base: RunBase, { received, relayed, collecto
     noteHanded: landing.note,
     /** 今の状態を読めた入力 `known` の文のうち、渡すものと、返す結果。添えた画像を渡せないと決まった文は、文だけを渡さずに、届いていないと返す */
     plan: (known: readonly MachineInput[]): { results: InputResult[]; place: MachineInput[] } => {
-      const { results, place } = planMessages(known.filter(({ input_id }) => !cancelled.has(input_id)), readings.messageStates, { ...relayed.view(now()), lost: landing.isLost });
+      const { results, place } = planMessages(known.filter(({ input_id }) => !cancelled.has(input_id)), readings.messageStates, { ...relayed.view(), lost: landing.isLost });
       const imageless = place.filter(({ input_id }) => images.failed(input_id));
       return { results: [...results, ...imageless.map(({ input_id }): InputResult => ({ input_id, state: "failed", failure: "not_delivered" }))], place: place.filter((input) => !imageless.includes(input)) };
     },
@@ -120,7 +120,7 @@ export function createInputMessages(base: RunBase, { received, relayed, collecto
     cancel: async (message: MachineInput): Promise<Cancelled | null> => {
       const { container_id, input_id } = message;
       if (cancelled.has(input_id)) return "withdrawn";
-      const state = await cancelOnce(collector, { container_id, session_id: holderOf(container_id, input_id)?.session_id ?? relayed.view(now()).currentOf(message) }, input_id);
+      const state = await cancelOnce(collector, { container_id, session_id: holderOf(container_id, input_id)?.session_id ?? relayed.view().currentOf(message) }, input_id);
       if (state === null) return null;
       noteState(container_id, state);
       if (state.handed === input_id) return { handedTo: state.session_id };

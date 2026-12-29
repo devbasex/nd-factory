@@ -16,7 +16,7 @@ import { closeTerminalPanel, openTerminalPanel } from "../src/screens/local/term
 import type { LayoutForm, PaneId, SessionIds, TerminalPanelId } from "../src/ui/panels.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
 
-// 2 列の形（docs/nd-factory/panel-layout.md の「幅ごとの形」）の、パネルを足す所・「⋯」の項目・ドロップと、形の切り替え。4 つのペインの形の動かし方は e2e/panel-layout.spec.ts が見る
+// 2 列の形（docs/nd-factory/panel-layout.md の「幅ごとの形」）の、パネルを足す所・「⋯」の項目・ドロップと、形の切り替え。4 つのペインの形の「⋯」での動かし方は panels-app.test.tsx、ドラッグは e2e/panel-layout.spec.ts が見る
 
 const SESSION = { machine_id: "mch_1", container_id: "dev-0", session_id: "organizer-1" };
 const TALK = "/m/mch_1/c/dev-0/sessions/organizer-1";
