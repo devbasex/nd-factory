@@ -44,7 +44,8 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
   };
   const w = world({ images, github: app, encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }) });
   w.project(WORK, TEAM);
-  w.table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", 0x20), project_id: WORK, github_repo: "acme/Notes", installation_id: 1001, primary: true, added_at: "2026-12-01T00:00:00.000Z" }));
+  const repository = (over: object = {}) => w.table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", 0x20), project_id: WORK, github_repo: "acme/Notes", installation_id: 1001, primary: true, added_at: "2026-12-01T00:00:00.000Z", ...over }));
+  repository();
   w.table.seed("users", writeRow(userCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, login_count: 1, display_name: "acme-dev", created_at: "2026-12-01T00:00:00.000Z", work_project_id: WORK }));
   const machine = (over: Partial<MachineRow> = {}, machineId: Id<"mch"> = MCH) => w.machine(machineId, OWNER, { containers: "ready", runtime_version: "0.20.0", runtime_features: ["consultation", "consultation_diff"], ...over });
   machine();
@@ -81,7 +82,7 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
     return got.results[0];
   };
   const conversation = (container_id: string) => w.table.rows("local").filter((row) => row["container_id"] === container_id);
-  return { ...w, github, machine, consult, list, instructions, report, running, diff, push, change, receive, conversation };
+  return { ...w, github, machine, repository, consult, list, instructions, report, running, diff, push, change, receive, conversation };
 };
 
 describe("相談を始める", () => {
@@ -128,6 +129,29 @@ describe("相談を始める", () => {
 
   it("ndf-home のリポジトリでないプロジェクトは、無いときと同じに断る", async () => {
     expect(await setup().consult({ project_id: PRJ })).toEqual(refusal(404, "not_found"));
+  });
+
+  // NOTE: 現状固定（#3428）。期待値の根拠は今の実装の出力である
+  it("テーマの相談は、主リポジトリの文書を読むブランチで始め、名前を持つ。ミッションのセッションは文書のブランチを使わない（現状固定）", async () => {
+    const at = setup();
+    at.machine({ runtime_features: ["consultation", "consultation_diff", "mission"] });
+    at.repository({ doc_branch: "docs/main" });
+    const started = async (over: object) => {
+      const { session_id } = (await at.consult(over)).item;
+      return at.table.rows("local").find((row) => row["session_id"] === session_id && row["branch"] !== undefined);
+    };
+    expect(await started({ name: "請求の相談" })).toMatchObject({ branch: "docs/main", name: "請求の相談", consultation: { theme_id: THEME } });
+    expect(await started({ theme_id: undefined })).toMatchObject({ branch: expect.not.stringMatching(/^docs\/main$/), consultation: { mission: true } });
+  });
+
+  // NOTE: 現状固定（#3428）。期待値の根拠は今の実装の出力である
+  it("主リポジトリが無ければ断る。移している途中のセッションは続きに使わず、新しく始める（現状固定）", async () => {
+    const at = setup();
+    at.repository({ primary: false });
+    expect(await at.consult()).toEqual(refusal(409, "repo_not_in_project"));
+    at.repository();
+    at.session({ session_id: SES, project_id: WORK, repository: "acme/Notes", consultation: { theme_id: THEME, web: false }, state: "stopped", instruction: null, moving_to: MCH2 });
+    expect((await at.consult()).item["session_id"]).not.toBe(SES);
   });
 
   it("相談を扱えない前の版には、始めさせず、指示も渡さない", async () => {
