@@ -56,17 +56,19 @@ export function missedBumps(before: DataFormState, after: DataFormState): string
   });
 }
 
+/** コミット `at` の JSON のファイル。読めなければ投げる */
+export function readJsonAt(git: GitRun, at: string, path: string): unknown {
+  const got = git(["show", `${at}:${path}`]);
+  if (got.status !== 0) throw new Error(`${path} を読めない（${at}）`);
+  return JSON.parse(got.stdout);
+}
+
 /** コミット `at` の番号と形。番号のファイルがまだ無ければ null */
 function stateAt(git: GitRun, at: string): DataFormState | null {
-  const read = (path: string): unknown => {
-    const got = git(["show", `${at}:${path}`]);
-    if (got.status !== 0) throw new Error(`${path} を読めない（${at}）`);
-    return JSON.parse(got.stdout);
-  };
   const listed = git(["ls-tree", "--name-only", at, "--", NUMBER_FILE]);
   if (listed.status !== 0) throw new Error(`git ls-tree が終了コード ${String(listed.status)} で失敗した（${at}）`);
   if (listed.stdout.trim() === "") return null;
-  return { ...dataFormFile.parse(read(NUMBER_FILE)), ...formsFile.parse(read(FORMS_FILE)) };
+  return { ...dataFormFile.parse(readJsonAt(git, at, NUMBER_FILE)), ...formsFile.parse(readJsonAt(git, at, FORMS_FILE)) };
 }
 
 /** 基点と先端の分岐点から、先端までの上げ忘れ。番号の仕組みがまだ無い分岐点とは比べない */

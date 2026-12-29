@@ -132,7 +132,7 @@ describe("委任の行が期限で消えた後も、残っている記録から�
     // 委任が使えた最後の時刻の記録
     const last = Date.parse((times as { revoked_at?: string }).revoked_at ?? times.expires_at) - 1;
     const record = w.seed(0, { at: new Date(last).toISOString(), actor: delegationActor(MEMBER), expire_at: Math.floor((last + recordDays * DAY) / 1000) });
-    const run = createExpiryHandler({ db: w.table.db, clock: w.clock, log: w.log, tables: TABLES, reinvoke: async () => {} });
+    const run = createExpiryHandler({ db: w.table.db, clock: w.clock, log: w.log, tables: TABLES, stableReads: Number.POSITIVE_INFINITY, reinvoke: async () => {} });
     await run({ purpose: "users", expiry_id: "0b6e3c2a-5d4f-4a1b-9c8d-7e6f5a4b3c2d", apply: true, short_records_since: SINCE }, { getRemainingTimeInMillis: () => 60_000 });
 
     const expiryOf = (table: "users" | "audit") => w.table.rows(table).find((r) => (table === "audit" ? r["audit_id"] === record : r["sk"] === key.sk && r["pk"] === key.pk))?.["expire_at"] as number;

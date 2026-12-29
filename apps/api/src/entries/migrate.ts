@@ -1,3 +1,4 @@
+import { DATA_FORMS } from "@nd-factory/contracts/data-form";
 import { readRow, RowCodecError, rowReplaceOf, sameValue, type AnyRowCodec, type RowCodecErrorCode } from "@nd-factory/contracts/row-codec";
 import { TABLE_PURPOSES, type RowSpec, type TablePurpose, type TableSpec } from "@nd-factory/contracts/tables";
 import type { Clock } from "@nd-factory/core/clock";
@@ -181,7 +182,18 @@ export function startEventOf(event: MigrateEvent | ScheduledMigrateEvent, newId:
   return { purpose: event.scheduled, migrate_id: newId(), cursor: null, refused: 0, refusedByReason: {} };
 }
 
-export type MigrateHandlerDeps = Omit<MigrateDeps, "remainingMs"> & {
+// stableReads は、今の stable が読めるデータの形の番号の上限（stableReadsTo(process.env)。stable がまだ無い間は制限なし）
+export type StableReads = { readonly stableReads: number };
+
+// 移しは今のコードが書く形へ行をそろえるので、その番号を今の stable が読めなければ、1 行も書かせずに理由を残す
+// （docs/nd-factory/release-channels.md の「1 組だけの仕事が書く形」）。続きの起動も、起こされるたびに確かめる
+export function waitsForStable({ stableReads, log }: StableReads & { readonly log: Logger }, heading: string, purpose: TablePurpose): boolean {
+  if (DATA_FORMS.writes <= stableReads) return false;
+  log.warn(`${heading}_waits_for_stable`, { purpose, data_form: DATA_FORMS.writes, stable_reads_to: stableReads });
+  return true;
+}
+
+export type MigrateHandlerDeps = Omit<MigrateDeps, "remainingMs"> & StableReads & {
   // 続きの起動を非同期で起こす（自分の関数を Event の呼び出しで起こす）
   readonly reinvoke: (event: MigrateEvent) => Promise<void>;
 };
@@ -227,6 +239,7 @@ export function createMigrateHandler(deps: MigrateHandlerDeps): (event: MigrateE
     const checked = checkStartEvent(event, "migrate_id", "migrate", deps.log);
     if (checked === null) return;
     const { id: migrateId, log } = checked;
+    if (waitsForStable({ ...deps, log }, "migrate", checked.purpose)) return;
     const out = await migrateTable({ purpose: event.purpose, cursor: event.cursor ?? null }, { ...deps, log, remainingMs: () => context.getRemainingTimeInMillis() });
     log.info("migrate_page", { purpose: event.purpose, rewritten: out.rewritten, skipped: out.skipped, refused: out.refused });
     const refused = (event.refused ?? 0) + out.refused;

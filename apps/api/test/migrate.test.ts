@@ -1,9 +1,11 @@
+import { DATA_FORMS } from "@nd-factory/contracts/data-form";
 import { repairIdentity, rowCodec, type AnyRowCodec } from "@nd-factory/contracts/row-codec";
 import { TABLES, type TablePurpose, type TableSpec } from "@nd-factory/contracts/tables";
 import { createClock } from "@nd-factory/core/clock";
 import { replaceIfVersion } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey } from "@nd-factory/core/db";
 import { createLogger } from "@nd-factory/core/log";
+import { stableReadsTo } from "@nd-factory/core/stable-reads";
 import type { Context } from "aws-lambda";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -15,6 +17,8 @@ import { createMigrateHandler, MIGRATE_RESERVE_MS, migrateTable, type MigrateDep
 
 const INC = "3f2b6c1e-8a4d-4f7b-9c2e-1d5a7b9e0f13";
 const OTHER_INC = "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f";
+// stable がまだ無い間の値（制限なし）
+const NO_STABLE = stableReadsTo({});
 const MIGRATE_ID = "0b6e3c2a-5d4f-4a1b-9c8d-7e6f5a4b3c2d";
 
 const base = { version: z.int().min(1), incarnation: z.string().min(1), item_id: z.string() };
@@ -313,6 +317,35 @@ function contextWith(remaining: () => number): Context {
 
 const event = (over: Partial<MigrateEvent> = {}): MigrateEvent => ({ purpose: "users", migrate_id: MIGRATE_ID, cursor: null, refused: 0, refusedByReason: {}, ...over });
 
+describe("今の stable が読める形", () => {
+  const run = async (stableReads: number, over: Partial<MigrateEvent> = {}) => {
+    const table = fakeTable();
+    table.seed("users", v1Row("a"));
+    const deps = depsOf(table, tablesWith("users", itemCodec()));
+    await createMigrateHandler({ ...deps, stableReads, reinvoke: () => Promise.reject(new Error("起こし直さない")) })(event(over), contextWith(() => 60_000));
+    return { row: table.row("users", keyOfId("a")), records: deps.logs.records() };
+  };
+
+  it.each([
+    ["初めの起動", {}],
+    ["続きの起動", { cursor: keyOfId("0") }],
+  ])("移した先の形を stable が読めなければ、1 行も書かずに理由を残して終わる（%s）", async (_why, over) => {
+    const { row, records } = await run(DATA_FORMS.writes - 1, over);
+    expect(row).toEqual(v1Row("a"));
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ level: "warn", msg: "migrate_waits_for_stable", migrate_id: MIGRATE_ID, purpose: "users", data_form: DATA_FORMS.writes, stable_reads_to: DATA_FORMS.writes - 1 });
+  });
+
+  it.each([
+    ["stable がまだ無い", NO_STABLE],
+    ["stable がちょうど読める", DATA_FORMS.writes],
+  ])("%s なら、今のとおり移す", async (_why, stableReads) => {
+    const { row, records } = await run(stableReads);
+    expect(row).toMatchObject({ schema_version: 2, display_name: "n-a" });
+    expect(records.map((r) => r["msg"])).toEqual(["migrate_page", "migrate_done"]);
+  });
+});
+
 describe("createMigrateHandler", () => {
   it("終わっていなければ続きの位置と refused の合計を、受け取った migrate_id を変えずに渡して起こし直し、migrate_page に同じ migrate_id が出る", async () => {
     const table = fakeTable();
@@ -322,7 +355,7 @@ describe("createMigrateHandler", () => {
     const deps = depsOf(table, tablesWith("users", itemCodec()));
     const sent: MigrateEvent[] = [];
     let calls = 0;
-    const handler = createMigrateHandler({ ...deps, reinvoke: async (e) => void sent.push(e) });
+    const handler = createMigrateHandler({ ...deps, stableReads: NO_STABLE, reinvoke: async (e) => void sent.push(e) });
     await handler(event({ refused: 2, refusedByReason: { contended: 2 } }), contextWith(() => (calls++ < 2 ? 60_000 : MIGRATE_RESERVE_MS)));
     expect(sent).toEqual([{ purpose: "users", migrate_id: MIGRATE_ID, cursor: keyOfId("b"), refused: 3, refusedByReason: { contended: 2, shape_invalid: 1 } }]);
     const records = deps.logs.records();
@@ -340,7 +373,7 @@ describe("createMigrateHandler", () => {
     const table = fakeTable();
     table.seed("users", v1Row("a"));
     const deps = depsOf(table, tablesWith("users", itemCodec()));
-    const handler = createMigrateHandler({ ...deps, reinvoke: () => Promise.reject(new Error("断られた")) });
+    const handler = createMigrateHandler({ ...deps, stableReads: NO_STABLE, reinvoke: () => Promise.reject(new Error("断られた")) });
     await expect(handler(event(), contextWith(() => MIGRATE_RESERVE_MS))).rejects.toThrow("断られた");
     expect(deps.logs.records().map((r) => r["msg"])).toEqual(["migrate_page"]);
   });
@@ -352,7 +385,7 @@ describe("createMigrateHandler", () => {
     const table = fakeTable();
     for (const id of ids) table.seed("users", v1Row(id));
     const deps = depsOf(table, tablesWith("users", itemCodec()));
-    const handler = createMigrateHandler({ ...deps, reinvoke: () => Promise.reject(new Error("起こし直さない")) });
+    const handler = createMigrateHandler({ ...deps, stableReads: NO_STABLE, reinvoke: () => Promise.reject(new Error("起こし直さない")) });
     // 先に 1 回流して、書き換える行を無くす
     await handler(event(), contextWith(() => 60_000));
     const before = deps.logs.records().length;
@@ -372,7 +405,7 @@ describe("createMigrateHandler", () => {
       table.seed("users", v1Row("a"));
       const deps = depsOf(table, tablesWith("users", itemCodec()));
       const sent: MigrateEvent[] = [];
-      await createMigrateHandler({ ...deps, reinvoke: async (e) => void sent.push(e) })(event({ refused, refusedByReason: refused === 0 ? {} : { contended: 1 } }), contextWith(() => 60_000));
+      await createMigrateHandler({ ...deps, stableReads: NO_STABLE, reinvoke: async (e) => void sent.push(e) })(event({ refused, refusedByReason: refused === 0 ? {} : { contended: 1 } }), contextWith(() => 60_000));
       expect(sent).toEqual([]);
       expect(deps.logs.records().find((r) => r["msg"] === "migrate_done")).toMatchObject({ level, purpose: "users", migrate_id: MIGRATE_ID, refused, refusedByReason: refused === 0 ? {} : { contended: 1 } });
     }
@@ -384,7 +417,7 @@ describe("createMigrateHandler", () => {
       table.seed("users", v1Row("a"));
       const deps = depsOf(table, tablesWith("users", itemCodec()));
       const sent: MigrateEvent[] = [];
-      await createMigrateHandler({ ...deps, reinvoke: async (e) => void sent.push(e) })(event(bad), contextWith(() => 60_000));
+      await createMigrateHandler({ ...deps, stableReads: NO_STABLE, reinvoke: async (e) => void sent.push(e) })(event(bad), contextWith(() => 60_000));
       expect(table.transactions).toEqual([]);
       expect(sent).toEqual([]);
       expect(deps.logs.records().map((r) => r["level"])).toEqual(["error"]);
