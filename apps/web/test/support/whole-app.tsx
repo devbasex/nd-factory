@@ -1,0 +1,85 @@
+import "fake-indexeddb/auto";
+import { locks } from "node:worker_threads";
+import { IDBFactory } from "fake-indexeddb";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { vi } from "vitest";
+import { App, type AppDeps } from "../../src/app/App.tsx";
+import { type BootDeps, boot } from "../../src/app/boot.ts";
+import { composeApp } from "../../src/app/compose.ts";
+import { forgetSessionFiles } from "../../src/screens/local/editor-connection.ts";
+import { DUMMY_SESSION } from "../../src/dummy/device.ts";
+import { answerLocal, type LocalWorld } from "../../e2e/support/local-server.ts";
+import { until } from "./render.tsx";
+
+// フロントの全体を、起動（compose・boot）からルーターと枠とページまで、ダミーの mode で jsdom に描く。
+// 1 つの部品では見えないもの（URL からページの状態まで・いくつものページにまたがる手順）のテストが使う。
+// jsdom は幅を持たないので、matchMedia を足さなければスマートフォンの幅の形で描く
+
+/** 起動からの描画は部品 1 つより重いので、混んだランナーでも諦めない時間を待つ */
+export const settle = (check: () => void) => until(check, 10_000);
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+type Deps = AppDeps & BootDeps;
+
+let shown: { root: Root; host: HTMLElement } | null = null;
+
+/** ブラウザーにあって jsdom に無い口。Web Locks は、同じ働きの Node.js のものを渡す。テストごとに置き、closeApp で外す */
+function stubBrowser(languages: readonly string[]): void {
+  vi.stubEnv("MODE", "dummy");
+  Object.defineProperties(window.navigator, { locks: { value: locks, configurable: true }, languages: { value: languages, configurable: true } });
+}
+
+/** URL を直に開く。over は、起動とフロントへ渡す部品の差し替え */
+export async function openApp(url: string, over: (deps: Deps) => Partial<Deps> = () => ({}), languages: readonly string[] = ["ja-JP"]): Promise<HTMLElement> {
+  await leaveApp();
+  stubBrowser(languages);
+  window.history.replaceState(null, "", url);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  shown = { root, host };
+  const composed = await composeApp({ window });
+  const deps = { ...composed, ...over(composed) };
+  const state = await boot(deps);
+  await act(async () => root.render(<App deps={deps} state={state} />));
+  return host;
+}
+
+/** ページだけを閉じる。端末のデータと sessionStorage は残る */
+export async function leaveApp(): Promise<void> {
+  const open = shown;
+  shown = null;
+  if (open === null) return;
+  await act(async () => open.root.unmount());
+  open.host.remove();
+}
+
+/** ページを閉じ、端末のデータを消し、足した口を外す */
+export async function closeApp(): Promise<void> {
+  await leaveApp();
+  sessionStorage.clear();
+  localStorage.clear();
+  forgetSessionFiles();
+  globalThis.indexedDB = new IDBFactory();
+  window.history.replaceState(null, "", "/");
+  vi.unstubAllEnvs();
+  Reflect.deleteProperty(window.navigator, "locks");
+  Reflect.deleteProperty(window.navigator, "languages");
+}
+
+/** 作り物のサーバー（e2e と同じ world）に答えさせて開く。world に無い操作は、samples ならダミーの mode の見本で答え、でなければ、本人（users.get）のほかを 404 にする */
+export function openWorld(url: string, world: LocalWorld, { samples = true } = {}): Promise<HTMLElement> {
+  return openApp(url, (deps) => ({
+    sender: (api) => {
+      const dummy = deps.sender(api);
+      return async (call) => {
+        const results = await answerLocal(world, call.name, call.items as Record<string, unknown>[]);
+        if (results === null && (samples || call.name === "users.get")) return dummy(call);
+        const base = { kind: "response" as const, retryAfter: null, date: null, owner: DUMMY_SESSION };
+        return results === null ? { ...base, status: 404, result: { ok: false, status: 404, reason: "not_found" } } : { ...base, status: 200, result: { ok: true, results: results as never } };
+      };
+    },
+  }));
+}

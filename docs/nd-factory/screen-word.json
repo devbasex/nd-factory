@@ -575,6 +575,12 @@
         "physical"
       ]
     },
+    "apps/web/test/action-tasks.test.tsx": {
+      "lines": 2,
+      "reasons": [
+        "other_product"
+      ]
+    },
     "apps/web/test/bell.test.tsx": {
       "lines": 1,
       "reasons": [
