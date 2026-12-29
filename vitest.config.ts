@@ -8,8 +8,13 @@ import { helpPlugin } from "./apps/web/scripts/help-plugin.ts";
 const webPlugins = () => [elementPickerPlugin(), browserExtensionPlugin(), helpPlugin()];
 
 const WEB_LOGIC = "apps/web/test/**/*.test.ts";
-// モジュールを差し替えるか読み込み直すテストは、使い回すとほかのファイルへ漏れるので、ファイルごとに分けて打つ
-const webMocking = globSync(WEB_LOGIC, { cwd: import.meta.dirname }).filter((file) => /\bvi\.(mock|doMock|resetModules)\(/.test(readFileSync(join(import.meta.dirname, file), "utf8")));
+const API_UNIT = "apps/api/test/**/*.test.ts";
+const API_INTEGRATION = "apps/api/test/**/*.integration.test.ts";
+// モジュールを差し替えるか読み込み直すテストは、使い回すとほかのファイルへ漏れ、先に読み込まれたモジュールには効かないので、ファイルごとに分けて打つ
+const mockingIn = (include: string, exclude: string[] = []) =>
+  globSync(include, { cwd: import.meta.dirname, exclude }).filter((file) => /\bvi\.(mock|doMock|resetModules)\(/.test(readFileSync(join(import.meta.dirname, file), "utf8")));
+const webMocking = mockingIn(WEB_LOGIC);
+const apiMocking = mockingIn(API_UNIT, [API_INTEGRATION]);
 
 // ワークスペースごとのテストを 1 回の `vitest run` で打つ。フロントだけ DOM の環境で動かす。
 // 結合のテスト（`*.integration.test.ts`）は実行ファイルを起こすので、vitest.integration.config.ts で別に打つ
@@ -22,8 +27,8 @@ export default defineConfig({
       { test: { name: "contracts", include: ["packages/contracts/test/**/*.test.ts"], environment: "node" } },
       { test: { name: "core", include: ["packages/core/test/**/*.test.ts"], environment: "node" } },
       // 読み込んだモジュールをワーカーの中で使い回す。差し替えたグローバルは、次のテストの前に戻す。
-      // モジュールを差し替えるテスト（vi.mock など）は今は無い。足すなら、フロントと同じく分けて打つ
-      { test: { name: "api", include: ["apps/api/test/**/*.test.ts"], exclude: ["apps/api/test/**/*.integration.test.ts"], environment: "node", isolate: false, unstubGlobals: true, unstubEnvs: true, restoreMocks: true } },
+      { test: { name: "api", include: [API_UNIT], exclude: [API_INTEGRATION, ...apiMocking], environment: "node", isolate: false, unstubGlobals: true, unstubEnvs: true, restoreMocks: true } },
+      { test: { name: "api-mocking", include: apiMocking, environment: "node" } },
       { test: { name: "nd-runtime", include: ["apps/nd-runtime/test/**/*.test.ts"], exclude: ["apps/nd-runtime/test/**/*.integration.test.ts"], environment: "node" } },
       { plugins: webPlugins(), test: { name: "web", include: ["apps/web/test/**/*.test.tsx"], environment: "jsdom" } },
       // 描画をしないテストは、ファイルごとの DOM の準備を省き、読み込んだモジュールをワーカーの中で使い回す。
