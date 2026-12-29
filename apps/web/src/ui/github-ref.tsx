@@ -101,6 +101,20 @@ function repoNamed(name: string, repositories: readonly string[]): string | null
   return new Set(found.map((repo) => repo.toLowerCase())).size === 1 ? (found[0] ?? null) : null;
 }
 
+type RefPlace = { readonly repo: string | null; readonly redmine: Redmine | null; readonly repositories: readonly string[] };
+
+/** 当てた 1 つが指す参照。行き先が決まらなければ null（文字のまま残す） */
+function refOf(text: string, groups: Readonly<Record<string, string | undefined>>, { repo, redmine, repositories }: RefPlace): Exclude<RefPart, string> | null {
+  const { urlRepo, urlNumber, refRepo, refNumber, bare, ticket, ticketUrl, name, nameNumber } = groups;
+  const number = Number(urlNumber ?? refNumber ?? bare ?? ticket ?? ticketUrl ?? nameNumber);
+  if (number < 1) return null;
+  if (redmine !== null && ticket !== undefined) return { text: issueRefText(number, redmine), redmine, number };
+  if (redmine !== null && ticketUrl !== undefined) return { text, redmine, number };
+  const bareRepo = redmine === null ? repo : null;
+  const target = urlRepo ?? refRepo ?? (name === undefined ? bareRepo : repoNamed(name, repositories));
+  return target === null || !isGithubRepo(target) ? null : { text, repo: target, number };
+}
+
 /**
  * 文を、ただの文字と参照の並びに分ける。`#番号` は repo（その文のリポジトリ）を指し、repo が null なら文字のまま。
  * `name#番号` は repositories（プロジェクトに登録したリポジトリ）に同じ名前が 1 つだけあるときだけ参照にする。
@@ -110,17 +124,11 @@ export function refParts(text: string, repo: string | null, redmine: Redmine | n
   const parts: RefPart[] = [];
   let last = 0;
   for (const match of text.matchAll(redmine === null ? PATTERN : redminePattern(redmine))) {
-    const whole = match[0];
-    const { urlRepo, urlNumber, refRepo, refNumber, bare, ticket, ticketUrl, name, nameNumber } = match.groups ?? {};
-    const number = Number(urlNumber ?? refNumber ?? bare ?? ticket ?? ticketUrl ?? nameNumber);
-    const isTicket = redmine !== null && (ticket !== undefined || ticketUrl !== undefined);
-    const named = name === undefined ? (redmine === null ? repo : null) : repoNamed(name, repositories);
-    const target = urlRepo ?? refRepo ?? named;
-    if (number < 1 || (!isTicket && (target === null || !isGithubRepo(target)))) continue;
+    const part = refOf(match[0], match.groups ?? {}, { repo, redmine, repositories });
+    if (part === null) continue;
     if (match.index > last) parts.push(text.slice(last, match.index));
-    if (isTicket) parts.push({ text: ticket === undefined ? whole : issueRefText(number, redmine), redmine, number });
-    else if (target !== null) parts.push({ text: whole, repo: target, number });
-    last = match.index + whole.length;
+    parts.push(part);
+    last = match.index + match[0].length;
   }
   if (last < text.length) parts.push(text.slice(last));
   return parts;
