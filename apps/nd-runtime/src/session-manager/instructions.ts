@@ -85,17 +85,27 @@ export function createInstructions(deps: ManagerDeps, { findPart, runStep }: Ses
     report({ session_id: i.session_id, generation: i.generation, kind: "failed", step: at, problem });
   };
 
+  /** 始める指示の、今の段階。失敗したら止まった段階を残し、始め終えたら消す */
+  const starts = new Map<string, { readonly step: SessionStep; readonly running: boolean }>();
+  const noteStart = (i: SessionInstruction, step: SessionStep, running: boolean): void => {
+    if (i.kind === "start") starts.set(i.session_id, { step, running });
+  };
+
   const handle = async (i: SessionInstruction): Promise<void> => {
     let at: SessionStep = firstStepOf(i.kind);
+    noteStart(i, at, true);
     const step: Step = (next) => {
       if (signal?.aborted === true || queue.overtaken(i)) throw new Superseded();
       at = next;
+      noteStart(i, at, true);
       report({ session_id: i.session_id, generation: i.generation, kind: "step", step: next });
     };
     try {
       await clearTheWay(i);
       report(await procedures[i.kind](i, step));
+      if (i.kind === "start" || i.kind === "delete") starts.delete(i.session_id);
     } catch (error) {
+      noteStart(i, at, false);
       if (i.carry === true) await deps.carryIn?.release(i.session_id);
       if (error instanceof Superseded || signal?.aborted === true) return;
       await reportFailure(i, at, error);
@@ -111,5 +121,5 @@ export function createInstructions(deps: ManagerDeps, { findPart, runStep }: Ses
     }
   };
 
-  return { accept };
+  return { accept, startOf: (sessionId: string) => starts.get(sessionId) ?? null };
 }

@@ -1,0 +1,10 @@
+{
+  "order": 250,
+  "description": "会話が始まる前に止まったセッションの状態と端末の表示を、同じプロジェクトのセッションから読む（docs/nd-factory/stopped-session-reading.md）。セッションの中のコマンド nd-diagnose session",
+  "descriptionKey": "feature_flag.stopped_session_reading",
+  "defaultValue": false,
+  "offReason": "セッションの AI への案内と、検証環境での通しの確かめがまだ無い（#3290）",
+  "kind": "release",
+  "removeBy": "2027-03-28",
+  "issue": "#2820"
+}

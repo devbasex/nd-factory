@@ -49,6 +49,7 @@ const NARROW_SPECS = {
       "acceptance-tests",
       "activity-bar",
       "approval-panel",
+      "beginner-setup",
       "composer-room",
       "delivery-flow",
       "dock-panels",

@@ -1,7 +1,7 @@
 import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
 import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
 import { sessionSecretsGiven, type SessionValuesPlaced, sessionValuesPlaced } from "@nd-factory/contracts/runtime-channel/session-containers";
-import { type Mask, maskOf, SECRETS_FILE, type SessionValues, valuesIn } from "../session-secrets.ts";
+import { type Mask, maskOf, screenMaskOf, SECRETS_FILE, type SessionValues, valuesIn } from "../session-secrets.ts";
 import { exitCodeOf, SessionFailure, type SessionManager, sessionNames, Superseded } from "../session-containers.ts";
 import { type ManagerDeps, type SessionHost } from "./host.ts";
 import type { InstructionQueue } from "./queue.ts";
@@ -82,6 +82,8 @@ export function createSecretPlacer(deps: ManagerDeps, { run, ask, runStep, isPau
     return masks.get(sessionId) ?? null;
   };
 
+  const screenMask: SessionManager["screenMask"] = async (sessionId, join) => ((await maskOfSession(sessionId)) === null ? null : screenMaskOf(maskValues.get(sessionId) ?? [], join));
+
   const giveSecrets: SessionManager["giveSecrets"] = (wanted, sessions) => {
     if (deps.receiveGivenSecrets === undefined) return;
     for (const { session_id, generation, revision } of wanted) {
@@ -96,6 +98,6 @@ export function createSecretPlacer(deps: ManagerDeps, { run, ask, runStep, isPau
   /** 渡した値を伏せる。渡した値が分からなければ、そのまま返す */
   const masked = (sessionId: string, text: string): string => masks.get(sessionId)?.(text) ?? text;
 
-  return { placeValue, placeSecrets, readsLiveSecrets, maskOf: maskOfSession, giveSecrets, masked, takeSecrets, takeGivenSecrets };
+  return { placeValue, placeSecrets, readsLiveSecrets, maskOf: maskOfSession, screenMask, giveSecrets, masked, takeSecrets, takeGivenSecrets };
 }
 export type SecretPlacer = ReturnType<typeof createSecretPlacer>;

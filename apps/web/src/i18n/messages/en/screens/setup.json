@@ -14,6 +14,20 @@
       "progress": "{{done}} of {{total}} steps done",
       "blocked": "Available after \"{{step}}\"",
       "separator": ", ",
+      "next": "Next: {{step}}",
+      "guide": {
+        "title": "Choose how you want to be guided"
+      },
+      "prepare": {
+        "title": "What you need",
+        "computer": "A computer (macOS, Windows, or Linux)",
+        "email": "An email address",
+        "github": "A GitHub account (age 13 or older, free). You can create one along the way",
+        "claude": "A Claude account (age 18 or older, paid)",
+        "under18": "Because of Claude's terms, people under 18 cannot finish the setup for now. We will post it here when there is a way.",
+        "start": "Continue to setup",
+        "change": "Change the guidance in the settings"
+      },
       "states": {
         "done": "Done",
         "open": "Ready",
@@ -36,10 +50,33 @@
           "laterNote": "You can create it any time from ndf-home in the Account settings.",
           "connect": "Connect an ndf-home you used on another server"
         },
+        "account": {
+          "title": "Get a GitHub account",
+          "lead": "GitHub is a service that stores your project files and the history of changes. It is free, from age 13.",
+          "have": "I have an account",
+          "create": "Create one now",
+          "open": "Open the GitHub sign-up page",
+          "created": "I created an account",
+          "signup": {
+            "email": "Enter your email address",
+            "password": "Choose a password",
+            "username": "Choose a username. Others can see it, so it does not have to be your real name",
+            "verify": "Confirm your email address with the email GitHub sends you",
+            "twoFactor": "Turn on two-factor authentication in the GitHub settings"
+          }
+        },
+        "repository": {
+          "title": "Create your first repository",
+          "lead": "Create one repository to develop in. This opens the new repository page on GitHub with the name and the private setting filled in.",
+          "nameNote": "Created as private in your account. Only you, and the people and apps you allow, can see it",
+          "made": "I created the repository"
+        },
         "github": {
           "title": "Connect GitHub",
           "lead": "Install the GitHub App and choose the repositories to develop in. When you finish on GitHub, you come back here and the connection is done.",
-          "approval": "Only organization admins can install the App. Otherwise an approval request is sent, and you can register a machine and set up NDF authentication while you wait."
+          "approval": "Only organization admins can install the App. Otherwise an approval request is sent, and you can register a machine and set up NDF authentication while you wait.",
+          "figureLabel": "Drawing of the GitHub installation page: choose Only select repositories, then choose {{name}} from the list",
+          "figureNote": "On the GitHub page, choose \"Only select repositories\" and then the repository you created ({{name}}). If you changed the name, choose that name."
         },
         "machine": {
           "title": "Register a machine",
@@ -69,6 +106,7 @@
       "later": {
         "title": "You can set these up later",
         "open": "Settings",
+        "homeLead": "Your own private repository for ideas, records, and a copy of your settings",
         "notifications": "Get notifications",
         "notificationsLead": "Be notified of approval requests, failures and completions",
         "members": "Invite members",
@@ -93,10 +131,19 @@
             "lead": "Your own {{term_repository}} for ideas, records, and a copy of your settings. No one else can see it. This opens the new repository page on GitHub with the name filled in. After you create it, you can select it in the next GitHub App installation."
           },
           "github": {
-            "lead": "Install the GitHub App and choose each {{term_repository}} to develop in. When you finish on GitHub, you come back here and the connection is done."
+            "lead": "Install the GitHub App so that nd-factory can read and write your project, and choose the {{term_repository}} you created. When you finish on GitHub, you come back here and the connection is done."
           },
           "machine": {
             "terminal": "This is the only time you use a {{term_terminal}}: you run one command."
+          },
+          "team": {
+            "lead": "A team is a group of people who work on projects together. You can use it alone, and you can change the name later."
+          },
+          "repository": {
+            "lead": "Create one {{term_repository}} for your project. This opens a new page on GitHub with the name and the private setting filled in, so others cannot see it. Press \"Create repository\" there, then come back here."
+          },
+          "auth": {
+            "lead": "Approve two accounts, one after the other, so that the AI can work for you. GitHub is used to get your project and store changes. Claude is used by the AI to talk with you and write code."
           }
         }
       }

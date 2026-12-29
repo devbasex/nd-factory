@@ -11,6 +11,7 @@
 "time_zone": "Asia/Tokyo",
 "color_theme": "standard",
 "guide_mode": "standard",
+"guide_mode_chosen": true,
 "created_at": "2026-01-02T03:04:05.000Z",
 "logins": [
 {
@@ -44,6 +45,7 @@
 "time_zone": "Asia/Tokyo",
 "color_theme": "standard",
 "guide_mode": "standard",
+"guide_mode_chosen": true,
 "created_at": "2026-01-02T03:04:05.000Z",
 "logins": [
 {
@@ -69,6 +71,7 @@
 "time_zone": "Asia/Tokyo",
 "color_theme": "standard",
 "guide_mode": "standard",
+"guide_mode_chosen": true,
 "created_at": "2026-01-02T03:04:05.000Z",
 "logins": [
 {

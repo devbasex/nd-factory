@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { RouterProvider } from "react-router";
 import { type SaasAdmin, SaasAdminContext } from "../screens/admin/saas-admin.ts";
 import { createClock } from "@nd-factory/core/clock";
@@ -35,7 +35,7 @@ import { ProblemReport } from "./problem-report.tsx";
 import { ChromePresence, ContextExtension, SessionCleanupProvider, SessionFeedReader, ThemeSaver } from "./resident-parts.tsx";
 import { SaasLeftContext } from "./saas-left.ts";
 import { FRAMELESS, Screen } from "./screen.tsx";
-import { LinkContext } from "./settings-context.ts";
+import { GuideModeContext, LinkContext } from "./settings-context.ts";
 import { useOnline } from "./use-online.ts";
 import { WatchedContext } from "./watched-machines.ts";
 
@@ -108,6 +108,8 @@ export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
     };
   }, [offlineData, state.api]);
   const [setupClient] = useState(() => routeClientOf("R18", deps.sender(state.api)));
+  const guideOn = flags.get("guide.beginner_mode") === true;
+  const { mode: guideMode } = useContext(GuideModeContext);
   const setup = useSetupState({
     client: setupClient,
     device: device?.screen ?? null,
@@ -117,9 +119,11 @@ export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
     teams: frameSource.teams,
     onSetup: routeId === "R18",
     location,
+    beginner: guideOn && guideMode === "beginner",
+    githubSignIn: state.self.kind === "ok" && state.self.user.github_signin === true,
   });
   return (
-    <GuideWording on={flags.get("guide.beginner_mode") === true}>
+    <GuideWording on={guideOn}>
     <DeviceContext value={device}>
       <DeviceOpeningContext value={deviceOpening}>
         <DeviceProblemContext value={deviceProblem}>
