@@ -1,0 +1,6 @@
+{
+  "term": "会話を待っている印",
+  "context": "local",
+  "meaning": "セッションを始める手順が Claude Code を起こす直前に置き、会話が始まると消えるファイル（`/work/.nd/awaiting-conversation`）。ある間だけ、`nd-diagnose session` が端末の表示をほかのセッションへ渡す",
+  "source": "docs/nd-factory/stopped-session-reading.md"
+}

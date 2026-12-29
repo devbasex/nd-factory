@@ -1,4 +1,4 @@
 {
-  "announced": false,
-  "description": "会話が始まる前に止まったセッションを読んでよい相手の一覧 readable_sessions の受け取り（#2820。API の側だけを先に作った。nd ランタイムが読めるようになる変更で announced を true にする）"
+  "announced": true,
+  "description": "会話が始まる前に止まったセッションを読んでよい相手の一覧 readable_sessions の受け取り（#2820）"
 }

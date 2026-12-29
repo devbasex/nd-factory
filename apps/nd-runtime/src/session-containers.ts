@@ -12,7 +12,7 @@ import type { SettingsCommand } from "./ndf-settings.ts";
 import type { SessionFiles } from "./session-image.ts";
 import type { CarryReceiver } from "./session-carry-receiver.ts";
 import type { HandedHandoff } from "./session-handoffs.ts";
-import { type Mask, type ReceivedSecrets, SECRETS_TMPFS, type SessionValues } from "./session-secrets.ts";
+import { type Mask, type ReceivedSecrets, type ScreenMask, SECRETS_TMPFS, type SessionValues } from "./session-secrets.ts";
 
 // セッションのコンテナの名前・ラベル・引数の守りと、管理の部品の形。作り、止め、消す手順は session-manager.ts が組み立てる
 
@@ -181,6 +181,10 @@ export type SessionManager = {
   placeApprovalEvidence(sessionId: string, evidence: ApprovalEvidence): Promise<boolean>;
   /** 動いているセッションの出力から、渡したシークレットの値を伏せる。渡した値が分からなければ null（その出力は送らない） */
   maskOf(sessionId: string): Promise<Mask | null>;
+  /** 動いているセッションの端末の文から、渡したシークレットの値を伏せる関数。`join` は、行の並びの上の見た目を除いてつなぐ。渡した値が分からなければ null */
+  screenMask(sessionId: string, join: (text: string) => string): Promise<ScreenMask | null>;
+  /** 起動してから最後に受けた始める指示の、段階と、途中か。始め終えたか、受けていなければ null */
+  startOf(sessionId: string): { readonly step: SessionStep; readonly running: boolean } | null;
   /** 動いているセッションのコンテナの置き場へ、クラウドの証明を書く（session.sh の `cloud`）。null なら証明を空にする。書けたら真 */
   placeCloudTokens(sessionId: string, tokens: CloudTokens | null): Promise<boolean>;
   /** 動いているミッションのセッションのコンテナの置き場へ、証明と MCP の登録の形を書く（session.sh の `mission-token`）。null なら置き場ごと消す。できたら真 */

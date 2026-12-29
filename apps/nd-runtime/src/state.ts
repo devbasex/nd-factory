@@ -1,7 +1,7 @@
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { HOST_CONTAINER_ID, keyStorage, machineState, containerId } from "@nd-factory/contracts/rows/local";
-import { heartbeatSession } from "@nd-factory/contracts/machine-endpoint";
+import { heartbeatSession, readableSessionsOf } from "@nd-factory/contracts/machine-endpoint";
 import { z } from "zod";
 
 // 状態ディレクトリの中の `state.json` と、ロックのファイル。状態ディレクトリは 0700、ファイルは 0600 にする。
@@ -108,6 +108,10 @@ export const runtimeStateSchema = z.looseObject({
   send_declined: z.boolean().optional(),
   /** 最後に受けた、トグル `self_diagnosis` の値。起きてから最初のハートビートが通るまで使う */
   self_diagnosis: z.boolean().optional().catch(undefined),
+  /** 同じく、トグル `stopped_session_reading` の値 */
+  stopped_session_reading: z.boolean().optional().catch(undefined),
+  /** 最後に受けた、セッションごとの読んでよい相手（応答の `readable_sessions`）と、受けた時刻（ミリ秒） */
+  readable_sessions: z.object({ at: z.number(), of: z.array(readableSessionsOf) }).optional().catch(undefined),
 });
 
 export type RuntimeState = z.infer<typeof runtimeStateSchema>;

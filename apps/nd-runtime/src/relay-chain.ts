@@ -51,6 +51,12 @@ export function relayRole(env: NodeJS.ProcessEnv): Exclude<LocalRole, "conductor
   return dir === "" ? "organizer" : (RELAY_ROLES[basename(dir)] ?? null);
 }
 
+/** 会話を待っている印。始める手順（session/parts/commands/start.sh）が Claude Code を起こす直前に置き、会話の始まりの hook（hook.ts）が消す。ある間だけ、端末の表示をほかのセッションへ渡せる（stopped-session.ts） */
+export const AWAITING_FILE = "/work/.nd/awaiting-conversation";
+
+/** 人が話す会話の中継の下で起きた Claude Code か。会話の中のシェルから始めたものも当たるが、そのときは人が話す会話が先に始まっている */
+export const underOrganizerRelay = (env: NodeJS.ProcessEnv): boolean => (env[RELAY_SESSION_ENV] ?? "") !== "" && relayRole(env) === "organizer";
+
 /**
  * 会話が、セッションの中継（`ndf relay spawn --name session` と `--name butler`）の起動したものか。中継が起動した会話か、同じ中継の会話で `/clear`・`/resume` して始めた会話なら真。
  * 会話の中のシェルから始めた Claude Code（`claude -p` も対話の形も）と、ほかの名前の中継の会話は偽。`continueChain` が並びを書く前にも後にも呼べる
