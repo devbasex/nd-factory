@@ -1,5 +1,5 @@
 import { STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
-import type { Page, Route } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 
 // 手元のマシンと手元の会話の e2e（R17・R2・R14）が、API の操作を、作り物のサーバーとして返す。
 // ネットワークの手前で差し替えるので、製品のコードは本物の URL を読むだけで、試験のための分岐を持たない。
@@ -227,5 +227,12 @@ export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
 
 /** 次の読み直し（5 秒ごと）を待たずに、差し替えた行を受け取らせる。ページが見える状態へ戻ったときと同じ読み出し */
 export const receive = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
+
+/** 間隔ごとの読み直しを待たずに、ページの時計を進めて、check が通るまで見る。ページを開く前に page.clock.install() を呼んでおく */
+export const untilReread = (page: Page, check: () => Promise<void>) =>
+  expect(async () => {
+    await page.clock.fastForward(5_000);
+    await check();
+  }).toPass({ timeout: 15_000 });
 
 export const urlOf = (): string => `/m/${MACHINE}/c/dev-0/sessions/organizer-1`;

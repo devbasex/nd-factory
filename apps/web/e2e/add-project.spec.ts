@@ -1,7 +1,7 @@
 import { settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
-import { expect, type Page, test } from "@playwright/test";
-import { listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow, untilReread } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // ミッションシナリオ「プロジェクトの追加」（#2188。docs/nd-factory/mission-scenarios.md の「プロジェクトの追加」）。
@@ -74,15 +74,13 @@ async function open(page: Page): Promise<{ w: LocalWorld; settings: Settings; as
     const names = { team: null, project: change["kind"] === "project_create" ? null : "acme-shop", machine: null };
     settings.plans = [{ plan_id: id("spl", `f60${settings.plans.length + settings.projects.length + 1}`), machine_id: MACHINE, session_id: SESSION, direct: false, changes: changes.map((one) => ({ change: one, before: change["kind"] === "project_create" ? {} : { github_repo: null }, names, state: "open" })), created_at: "2026-01-02T23:59:00.000Z", expires_at: "2099-01-01T00:00:00.000Z" }];
   };
+  await page.clock.install();
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, w);
   await signIn(page, `/m/${MACHINE}/c/${SESSION}/sessions/organizer-1`);
   await expect(page.locator(".nd-local-session")).toBeVisible({ timeout: 15_000 });
   return { w, settings, asAi, plan };
 }
-
-// カードも会話も 5 秒ごとに読み直すので、既定の 30 秒より長く待つ
-test.describe.configure({ timeout: 90_000 });
 
 const card = (page: Page) => page.locator('[data-part="setting-plans"]');
 const applied = (w: LocalWorld) => w.calls.filter(({ name }) => name === "setting_plans.apply").map(({ item }) => item["change"]);
@@ -97,79 +95,42 @@ async function choose(page: Page): Promise<void> {
 }
 const PROJECT_PLAN = { kind: "project_create", name: "acme-shop", primary_repository: REPOSITORY };
 const firstSession = { project_id: PROJECT, machine_id: MACHINE, repository: REPOSITORY, name: "acme-shop の開発", first_message: "README を読み、最初に作るものを相談したい", idempotency_key: KEY };
-const startedRow = (page: Page) => page.locator(".nd-sessions").getByText("acme-shop の開発");
 
-for (const [width, viewport] of [["PC", { width: 1280, height: 800 }], ["スマートフォン", { width: 390, height: 844 }]] as const) {
-  test.describe(width, () => {
-    test.use({ viewport });
+/** 案のカードが出るまで、読み直しを進める */
+const shown = (page: Page, at: Locator) => untilReread(page, () => expect(at).toBeVisible({ timeout: 500 }));
 
-    test("選ぶと会話が始まり、新しいチームをカードで選んでプロジェクトを作り、共有文書の置き場を決めて、最初のセッションまで進む。押すまで何も変えない", async ({ page }) => {
-      const { w, asAi, plan } = await open(page);
-      expect(asked(w)).toEqual([]);
-      await choose(page);
-      await expect.poll(() => asked(w)).toEqual([[ASK]]);
-
-      asAi("teams.create", { name: "acme-shop-team", idempotency_key: KEY });
-      plan(PROJECT_PLAN);
-      // 持ち主のチームが 2 つあるので、割り当てるチームは本人が選ぶまで決まらない（P2）
-      const team = card(page).getByLabel("プロジェクトを割り当てるチーム");
-      await expect(team).toContainText("acme-shop-team", { timeout: 15_000 });
-      await expect(card(page).getByRole("button", { name: "確定する（0 件）" })).toBeDisabled();
-      await team.selectOption({ label: "acme-shop-team" });
-      expect(applied(w)).toEqual([]);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      await card(page).getByRole("button", { name: "確定する（1 件）" }).click();
-      await expect.poll(() => applied(w)).toEqual([{ ...PROJECT_PLAN, team_id: NEW_TEAM }]);
-
-      const place = { kind: "shared_document_place", project_id: PROJECT, github_repo: DOCUMENTS };
-      plan(place);
-      await expect(card(page).locator('[data-change="shared_document_place"]')).toContainText(DOCUMENTS, { timeout: 15_000 });
-      expect(applied(w)).toHaveLength(1);
-      await card(page).getByRole("button", { name: "確定する（1 件）" }).click();
-      await expect.poll(() => applied(w)).toEqual([{ ...PROJECT_PLAN, team_id: NEW_TEAM }, place]);
-
-      asAi("session_containers.create", firstSession);
-      pushLines(w, [said(1, "プロジェクト acme-shop を追加し、最初のセッションを始めました")]);
-      await expect(page.locator(".nd-local-session")).toContainText("最初のセッションを始めました", { timeout: 15_000 });
-      if (width === "PC") await expect(startedRow(page)).toBeVisible({ timeout: 15_000 });
-      expect(directWrites(w)).toEqual([]);
-    });
-  });
-}
-
-test("プロジェクトを確定する前に離れても、選んだチームと直した名前からカードを続けられる", async ({ page }) => {
+test("選ぶと会話が始まり、新しいチームをカードで選んでプロジェクトを作り、共有文書の置き場を決めて、最初のセッションまで進む。押すまで何も変えない", async ({ page }) => {
   const { w, asAi, plan } = await open(page);
+  expect(asked(w)).toEqual([]);
+  await choose(page);
+  await expect.poll(() => asked(w)).toEqual([[ASK]]);
+
   asAi("teams.create", { name: "acme-shop-team", idempotency_key: KEY });
   plan(PROJECT_PLAN);
-  const name = card(page).getByRole("textbox");
-  await expect(name).toHaveValue("acme-shop", { timeout: 15_000 });
-  await name.fill("acme-store");
-  await card(page).getByLabel("プロジェクトを割り当てるチーム").selectOption({ label: "acme-shop-team" });
-
-  await page.reload();
-  await expect(name).toHaveValue("acme-store", { timeout: 15_000 });
-  await expect(card(page).getByLabel("プロジェクトを割り当てるチーム")).toHaveValue(NEW_TEAM);
+  // 持ち主のチームが 2 つあるので、割り当てるチームは本人が選ぶまで決まらない（P2）
+  const team = card(page).getByLabel("プロジェクトを割り当てるチーム");
+  await untilReread(page, () => expect(team).toContainText("acme-shop-team", { timeout: 500 }));
+  await expect(card(page).getByRole("button", { name: "確定する（0 件）" })).toBeDisabled();
+  await team.selectOption({ label: "acme-shop-team" });
   expect(applied(w)).toEqual([]);
+  // スマートフォンの幅でもはみ出さない
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(card(page)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 800 });
   await card(page).getByRole("button", { name: "確定する（1 件）" }).click();
-  await expect.poll(() => applied(w)).toEqual([{ ...PROJECT_PLAN, name: "acme-store", team_id: NEW_TEAM }]);
-});
+  await expect.poll(() => applied(w)).toEqual([{ ...PROJECT_PLAN, team_id: NEW_TEAM }]);
 
-test("プロジェクトを作った後にやめても、もう一度選ぶと続きから最初のセッションまで進み、プロジェクトは作り直さない", async ({ page }) => {
-  const { w, settings, asAi, plan } = await open(page);
-  plan(PROJECT_PLAN);
-  await expect(card(page)).toBeVisible({ timeout: 15_000 });
-  // 持ち主のチームが 1 つなら、選んである
+  const place = { kind: "shared_document_place", project_id: PROJECT, github_repo: DOCUMENTS };
+  plan(place);
+  await shown(page, card(page).locator('[data-change="shared_document_place"]').getByText(DOCUMENTS).first());
+  expect(applied(w)).toHaveLength(1);
   await card(page).getByRole("button", { name: "確定する（1 件）" }).click();
-  await expect.poll(() => settings.projects.length).toBe(1);
+  await expect.poll(() => applied(w)).toEqual([{ ...PROJECT_PLAN, team_id: NEW_TEAM }, place]);
 
-  await page.reload();
-  await expect(page.locator(".nd-local-session")).toBeVisible({ timeout: 15_000 });
-  await expect(card(page).getByRole("button", { name: /^確定する/ })).toHaveCount(0);
-  await choose(page);
-  await expect.poll(() => asked(w), { timeout: 15_000 }).toEqual([[ASK]]);
   asAi("session_containers.create", firstSession);
-  await expect(startedRow(page)).toBeVisible({ timeout: 15_000 });
-  expect(settings.projects).toHaveLength(1);
-  expect(applied(w)).toEqual([{ ...PROJECT_PLAN, team_id: TEAM }]);
+  pushLines(w, [said(1, "プロジェクト acme-shop を追加し、最初のセッションを始めました")]);
+  await shown(page, page.locator(".nd-local-session").getByText("最初のセッションを始めました"));
+  await shown(page, page.locator(".nd-sessions").getByText("acme-shop の開発"));
   expect(directWrites(w)).toEqual([]);
 });

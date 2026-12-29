@@ -2287,6 +2287,17 @@ describe("LocalSession の現状固定（#2848）", () => {
   }
   const place = (search: string, pathname = PATH) => ({ pathname, search, state: null, key: "k" });
 
+  it("見出しに、見えるプロジェクトの名前を、その設定へのリンクで出す。見えないプロジェクトは名前も ID も出さない（#2319）", async () => {
+    const project = (project_id: string, name: string) => ({ project_id, team_id: "team_1", name });
+    const { host } = await show({ feed: { projects: [project("prj_1", "acme-web"), project("prj_2", "acme-api")] } });
+    const link = host.querySelector('.nd-local-head [data-part="project"]');
+    expect([link?.textContent, link?.getAttribute("href")]).toEqual(["acme-web", "/p/prj_1/settings"]);
+    unmountAll();
+    const hidden = await show({ feed: { projects: [project("prj_2", "acme-api")] } });
+    expect(hidden.host.querySelector('.nd-local-head [data-part="project"]')).toBeNull();
+    expect(hidden.host.querySelector(".nd-local-head")!.textContent).not.toContain("prj_1");
+  });
+
   it("パネルの配置では、この会話を指す進捗だけを描き、会話を覆わず、動いている実行があれば進捗を開くよう頼む", async () => {
     const { host } = await show({ docks: { progress: place("?panel=queue") }, queue: [queued("running")], at: `${PATH}?panel=queue` });
     expect(host.querySelectorAll('[data-panel="queue"]')).toHaveLength(1);

@@ -56,7 +56,7 @@ function screen(holder: SecretHolder, rows: Row[][], options: { editable?: boole
   const client = {
     call: async (name: string, items: readonly Row[]): Promise<ApiReply> => {
       calls.push({ name, item: items[0]! });
-      const result = name === "secrets.list" ? { ok: true, items: rows[Math.min(reads++, rows.length - 1)], next_cursor: null } : answerOf(items[0]!);
+      const result = name === "secrets.list" ? { ok: true, items: rows[Math.min(reads++, rows.length - 1)], next_cursor: null } : await answerOf(items[0]!);
       return { kind: "response", status: 200, result: { ok: true, results: [result] as never }, retryAfter: null, date: null, owner: SESSION };
     },
   } as unknown as RouteClient<"R9">;
@@ -340,6 +340,16 @@ describe("シークレットの登録", () => {
     expect(field(host, "値")!.value).toBe(VALUE);
   });
 
+  it("欄の中の Esc は、書きかけでも確かめずに一覧へ戻り、「入力に戻る」を出す", async () => {
+    const { host } = screen(USER, [[]]);
+    await openNew(host);
+    typeInto(field(host, "名前"), "ACME_API_KEY");
+    act(() => void field(host, "名前")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    expect(dialog(host)).toBeNull();
+    expect(field(host, "名前")).toBeNull();
+    expect(exact(host, "入力に戻る")).toBeDefined();
+  });
+
   it("何も書いていない欄のキャンセルは、戻すものが無いので知らせを出さない", async () => {
     const { host } = screen(USER, [[]]);
     await openNew(host);
@@ -571,6 +581,27 @@ describe("登録で選ぶツール", () => {
     if (values.length === 0) expect(field(host, "SSO のリージョン")!.getAttribute("aria-invalid")).toBe("true");
   });
 
+  it("AWS の開始 URL とリージョンは、形が外れていれば欄の下に理由を出して送らず、直すと前後の空白を除いて送る", async () => {
+    const { host, sent } = screen(USER, [[]]);
+    await openNew(host, "aws_sso");
+    const [url, region] = ["開始 URL（start URL）", "SSO のリージョン"];
+    const reason = (label: string) => host.querySelector(`#${CSS.escape(field(host, label)!.getAttribute("aria-describedby") ?? "none")}`)?.textContent;
+    typeInto(field(host, url), "http://acme.awsapps.example/start");
+    typeInto(field(host, region), "Oregon");
+    chooseFirstProject(host);
+    click(exact(host, "登録"));
+    await until(() => expect(reason(url)).toContain("https:// で始まる URL を入力してください"));
+    expect(reason(region)).toContain("us-west-2");
+    expect(document.activeElement).toBe(field(host, url));
+    expect(sent("secrets.create")).toEqual([]);
+    typeInto(field(host, url), "https://acme.awsapps.example/start");
+    typeInto(field(host, region), " us-west-2 ");
+    click(exact(host, "登録"));
+    await until(() => expect(sent("secrets.create")).toHaveLength(1));
+    expect(sent("secrets.create")[0]).toMatchObject({ name: "AWS_CONFIG_FILE", kind: "file", tool: "aws_sso", value: { start_url: "https://acme.awsapps.example/start", region: "us-west-2" } });
+    expect(stored("acme.awsapps.example")).toBe(false);
+  });
+
   it("書きかけの開始 URL とリージョンも、キャンセルした後に「入力に戻る」で戻せる", async () => {
     const { host } = screen(USER, [[]]);
     await openNew(host, "aws_sso");
@@ -768,6 +799,25 @@ describe("シークレットの詳細", () => {
     expect(sent("secrets.update")).toEqual([{ ...USER, ...HOLDER_ID, version: 3, ...fields }, { ...USER, ...HOLDER_ID, version: 4, ...back }]);
   });
 
+  it("応答を待つ間に続けて押しても、押したとおりに見え、前の結果の版で 1 件ずつ送る", async () => {
+    let version = 3;
+    const free: (() => void)[] = [];
+    const answer = (item: Row) => new Promise((resolve) => free.push(() => resolve({ ok: true, item: secretRow({ version: ++version, project_ids: item["project_ids"] }) })));
+    const { host, sent } = screen(USER, [[secretRow({ project_ids: [] })]], { answer });
+    await openRow(host);
+    const boxes = () => [...host.querySelectorAll<HTMLInputElement>('[data-save-part="projects"] input')];
+    click(boxes()[0]);
+    click(boxes()[1]);
+    await until(() => expect(sent("secrets.update")).toHaveLength(1));
+    expect(boxes().map((box) => box.checked)).toEqual([true, true]);
+    expect(part(host, "projects").querySelector('[role="status"]')!.textContent).toBe("保存しています");
+    free[0]!();
+    await until(() => expect(sent("secrets.update")).toHaveLength(2));
+    free[1]!();
+    await until(() => expect(part(host, "projects").textContent).toContain("acme-lab へ渡すようにしました"));
+    expect(sent("secrets.update").map((item) => [item["version"], item["project_ids"]])).toEqual([[3, [PROJECT_A]], [4, [PROJECT_A, PROJECT_B]]]);
+  });
+
   it("書いた用途は「直す」から前の文を直し、保存すると欄が消えて「元に戻す」を出す", async () => {
     const { host, sent } = screen(TEAM, [[secretRow({ description: "前の用途" })]], { answer: (item: Row) => ({ ok: true, item: secretRow({ description: item["description"], version: 4 }) }) });
     await openRow(host);
@@ -901,10 +951,17 @@ describe("外からの頼みと、読み直し・取りやめ", () => {
     redraw();
     await until(() => expect(secretOf(host, "ACME_API_KEY")).not.toBeNull());
     expect(host.querySelector('[data-part="lost"]')).toBeNull();
+    await openRow(host);
     online = false;
     redraw();
     expect(host.querySelector('[data-part="lost"]')?.textContent).toBe("接続が切れました。オンラインになると変更できます");
     expect(secretOf(host, "ACME_API_KEY")).not.toBeNull();
+    // 読めるが、変える操作はどれも押せない
+    expect(host.querySelectorAll("input:enabled")).toHaveLength(0);
+    expect(["シークレットを登録", "値を入れ替える"].map((name) => buttonNamed(host, name)!.disabled)).toEqual([true, true]);
+    online = true;
+    redraw();
+    expect(host.querySelectorAll("input:enabled").length).toBeGreaterThan(0);
   });
 
   it("削除の確認を閉じたら、送らずに行を残す", async () => {

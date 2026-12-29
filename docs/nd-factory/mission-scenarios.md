@@ -183,7 +183,7 @@ metadata:
 
 ### プロジェクトの追加
 
-できた。正本は `packages/contracts/data/mission-scenarios/skills/add-project/SKILL.md` である。手順書がカードで待つ案を増やすか、最初のセッションを始める要素が API の受ける形と食い違うと、`packages/contracts/test/mission-scenarios.test.ts` が落とす。チームの作成から最初のセッションまでと、途中でやめて続ける道は、AI の返事と AI が直に呼ぶ操作を作り物にして `apps/web/e2e/add-project.spec.ts` が確かめる。本物の Claude が手順書のとおりに進むことは、まだ確かめていない。
+できた。正本は `packages/contracts/data/mission-scenarios/skills/add-project/SKILL.md` である。手順書がカードで待つ案を増やすか、最初のセッションを始める要素が API の受ける形と食い違うと、`packages/contracts/test/mission-scenarios.test.ts` が落とす。チームの作成から最初のセッションまでは、AI の返事と AI が直に呼ぶ操作を作り物にして `apps/web/e2e/add-project.spec.ts` が確かめる。途中でやめても、選んだチームと直した名前からカードを続けられることは、`apps/web/test/setting-plans.test.tsx` が確かめる。本物の Claude が手順書のとおりに進むことは、まだ確かめていない。
 
 | 項目 | 中身 |
 | --- | --- |
@@ -384,7 +384,7 @@ sequenceDiagram
 | 守ること | どう守るか | 壊したら落ちるべきテスト |
 | --- | --- | --- |
 | カードに入れた値が、会話の記録と AI への文に出ない。本人が会話に書いた値は、その会話に残る | 案の形に値の欄が無く、会話への文は API が名前と結果だけで組む | `packages/contracts/test`: 値を足した `secret_entry` を受ければ落ちる（`secret-entry.test.ts`）。`apps/api/test`: 作り物の値で登録から知らせまで通し、会話の入力の行・案の行・操作の記録・API のログのどこかに値があれば落ちる（`setting-plans-secret-entry.test.ts`）。接続の確認も、登録から結果の文までを通し、値か応答を足した結果を受ければ落ちる（`secret-checks.test.ts`） |
-| 値が、端末の保存に残らない | 値の欄は部品の状態だけに持つ | `apps/web/test/secret-entry.test.tsx`: 値を書き、移って戻り、送り、断られた後の、localStorage・sessionStorage・URL・HTML を見る。値があれば落ちる。`apps/web/e2e/secret-entry.spec.ts`: 断られた後のほかを、ブラウザーで IndexedDB も足して見る |
+| 値が、端末の保存に残らない | 値の欄は部品の状態だけに持つ | `apps/web/test/secret-entry.test.tsx`: 値を書き、移って戻り、送り、断られた後の、localStorage・sessionStorage・URL・HTML を見る。値があれば落ちる。`apps/web/e2e/secret-entry.spec.ts`: 書いている間と、登録して接続の結果が出た後を、ブラウザーで IndexedDB も足して見る。読み込み直すと欄が空になることも見る |
 | 値が、nd ランタイムのログ・引数・出力に出ない | `nd-secret-check` はツールの ID だけを受け、決めた語だけを返す | `apps/nd-runtime/test`: 応答とエラー出力に値を入れて返す作り物のサーバーと CLI で、種類ごとに全部の結果を起こす。引数・標準出力・標準エラー・ログ・送る知らせのどこかに値があれば落ちる（コマンドは `secret-check.test.ts`、ログと送る知らせは `secret-checks-run.test.ts`） |
 | 確認で相手のサービスを変えない | 操作は `secret-tools.json` に決めたものだけ | `packages/contracts/test`: `GET` と、一覧に載せた読むだけの例外のほかを書けば落ちる（`secret-tools.test.ts`）。`apps/nd-runtime/test`: 作り物のサーバーと CLI が、決めた要求とコマンドのほかを受ければ落ちる（`secret-check.test.ts`） |
 | 確認の値が、登録した宛先のほかへ行かない | 転送を追わず、`https://` だけに送る | `apps/nd-runtime/test`: 別の宛先への転送を返す。その宛先に要求が届けば落ちる。`https://` でない URL に要求が届いても落ちる（`secret-check.test.ts`） |
