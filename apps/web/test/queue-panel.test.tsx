@@ -1590,6 +1590,25 @@ describe("始めたリリースと、動いていない理由（#1968）", () =>
     expect([part(host, "release-step"), part(host, "release-elapsed")]).toEqual(["CI 待ち で停止", undefined]);
   });
 
+  it("計画の無いセッションで手で始めたリリース（リポジトリの名前が `-`）も、セッションのリポジトリの名前で 1 行出し、ステップが進めば表示を変える（#3446）", () => {
+    const unplanned = (items: QueueItem[]): Partial<SessionQueue> => ({ command: "supervisor", state: null, concurrency: null, running: null, items });
+    const show = (result: string, step: string) => {
+      const queue = queueOf(unplanned([{ ...release(result, { step }), repo: "-" }]));
+      return render(<KnownReposContext value={{ session: "acme/acme-app", repositories: [] }}><QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} /></KnownReposContext>).host;
+    };
+    const host = show("running", "open_pr");
+    const rows = host.querySelectorAll('section[data-card="release"] [data-entry]');
+    expect([...rows].map((row) => row.querySelector('[data-line="title"]')?.textContent?.trim())).toEqual(["acme-app のリリース（0.4.1）"]);
+    expect(rows[0]?.querySelector('[data-part="release-progress"] a')?.getAttribute("href")).toBe("https://github.com/acme/acme-app/issues/31");
+    expect([part(host, "release-step"), part(host, "release-elapsed")]).toEqual(["PR の作成", "開始から 12 分"]);
+    // 項目が無ければ帯に「実行はありません」が出る。リリースがあれば出ない
+    const isNone = (items: QueueItem[]): boolean => band(unplanned(items)).querySelector('[data-group="none"]') !== null;
+    expect([isNone([]), isNone([{ ...release("running"), repo: "-" }])]).toEqual([true, false]);
+    expect(part(show("running", "wait_ci"), "release-step")).toBe("CI 待ち");
+    const stopped = show("stuck", "wait_ci");
+    expect([part(stopped, "release-step"), part(stopped, "release-elapsed")]).toEqual(["CI 待ち で停止", undefined]);
+  });
+
   it("実行の詳細にも、PR と今のステップを出す", () => {
     const { host } = render(<RunDetailBody queue={queueOf({ items: [release("running")] })} halted={false} repo="acme-app" name="patch" search="" now={NOW} />);
     expect(part(host, "release-progress")).toBe("CI 待ち ・ PR #31 ・ 開始から 12 分");
