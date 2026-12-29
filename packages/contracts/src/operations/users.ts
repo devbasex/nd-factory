@@ -41,6 +41,8 @@ const selfRow = z.strictObject({
   // 今効く進め方。選んでいないか、トグル guide.beginner_mode が Off なら standard を返す。
   // 今の API はいつも返す。前の版の API は返さないので、フロントが読めなくならないよう、無くても受ける
   guide_mode: guideMode.optional(),
+  // 進め方を選んだことがあるか。まだなら、セットアップの最初に選んでもらう。前の版の API は返さない
+  guide_mode_chosen: z.boolean().optional(),
   created_at: at,
   logins: z.array(loginRow).min(1).max(2),
   // 仕事のリポジトリのプロジェクト。登録していなければ（アーカイブした後も）持たない。本人の読み出しだけが返す
@@ -101,6 +103,7 @@ const self = (over: Partial<SelfRow>): { ok: true; item: SelfRow } => ({
     time_zone: "Asia/Tokyo",
     color_theme: "standard",
     guide_mode: "standard",
+    guide_mode_chosen: true,
     created_at: "2026-01-02T03:04:05.000Z",
     logins: [GOOGLE, GITHUB],
     version: 1,

@@ -10,8 +10,11 @@ type MachineRow = ListRow<"machines.list">;
 type TeamRow = Pick<ListRow<"teams.list">, "team_id" | "name" | "my_role">;
 type InstallationRow = Pick<ListRow<"github_installations.list">, "team_id" | "state">;
 
-/** ステップ。最初の 1 人は team・home・github・machine・auth・session、招待された人は join・machine・auth・session */
-export type SetupStepId = "team" | "join" | "home" | "github" | "machine" | "auth" | "session";
+/**
+ * ステップ。最初の 1 人は team・home・github・machine・auth・session、招待された人は join・machine・auth・session。
+ * ビギナーモードは home と join の代わりに account（GitHub のアカウント）と repository（最初のリポジトリ）を持つ（beginner-mode.md の「セットアップ」）
+ */
+export type SetupStepId = "team" | "join" | "home" | "account" | "repository" | "github" | "machine" | "auth" | "session";
 
 /** done は済んだ、open は今進められる、blocked は前のステップを待つ（blockedBy が待つステップ） */
 export type SetupStep = { id: SetupStepId; state: "done" | "open" | "blocked"; blockedBy?: SetupStepId };
@@ -29,11 +32,15 @@ export type SetupFacts = {
   sessions: number | null;
   // この端末で ndf-home の「GitHub で作る」か「あとで作る」を押したか
   homePassed: boolean;
+  // ビギナーモードの印。通常モードなら null。account は GitHub でサインインしたか「持っている」を押したか、repository は「作成した」を押したか
+  beginner: { account: boolean; repository: boolean } | null;
 };
 
 export type SetupProgress = {
   // first は最初の 1 人、invited は招待されてチームに加わった人
   path: "first" | "invited";
+  // ビギナーモードのステップか。1 つずつ開く
+  beginner: boolean;
   steps: readonly SetupStep[];
   // 済んでいないステップの数
   remaining: number;
@@ -42,6 +49,16 @@ export type SetupProgress = {
 };
 
 const REQUIRED_AUTHS = ["github", "claude"] as const;
+
+// 道順とモードごとのステップの並び
+const STEP_IDS: Record<SetupProgress["path"], Record<"standard" | "beginner", readonly SetupStepId[]>> = {
+  first: {
+    standard: ["team", "home", "github", "machine", "auth", "session"],
+    // リポジトリは App のインストールより先に作る。後に作ると、GitHub で App の対象に足す手が要る
+    beginner: ["team", "account", "repository", "github", "machine", "auth", "session"],
+  },
+  invited: { standard: ["join", "machine", "auth", "session"], beginner: ["account", "machine", "auth", "session"] },
+};
 
 /** 必須の認証（GitHub と Claude アカウント）がそろっているか */
 export function authsReady(value: NdfAuths | undefined): boolean {
@@ -60,17 +77,22 @@ function isInvited(teams: readonly TeamRow[]): boolean {
 
 /** 今の状態から、ステップごとの状態を決める。チーム・マシン・セッションのどれかを読めていなければ null（分からないまま案内しない） */
 export function setupProgress(facts: SetupFacts): SetupProgress | null {
-  const { teams, machines, sessions } = facts;
+  const { teams, machines, sessions, beginner } = facts;
   if (teams === null || machines === null || sessions === null) return null;
   const invited = isInvited(teams);
   const owned = new Set(teams.filter((t) => t.my_role === "owner").map((t) => t.team_id));
   const usable = readyMachines(machines);
+  // 組織の管理者の承認を待つ間は、導入がまだ無いので済んでいない
+  const connected = (facts.installations ?? []).some((i) => owned.has(i.team_id) && i.state === "active");
+  const githubAuthed = usable.some((m) => facts.auths.get(m.machine_id)?.statuses.some((s) => s.kind === "github" && s.state === "ready") === true);
   const done: Record<SetupStepId, boolean> = {
     team: teams.length > 0,
     join: invited,
     home: facts.homePassed,
-    // 組織の管理者の承認を待つ間は、導入がまだ無いので済んでいない
-    github: (facts.installations ?? []).some((i) => owned.has(i.team_id) && i.state === "active"),
+    // GitHub の側の結果を読めれば、本人の印が無くても済んだと決まる
+    account: beginner?.account === true || connected || githubAuthed,
+    repository: beginner?.repository === true || connected,
+    github: connected,
     machine: usable.length > 0,
     auth: usable.some((m) => authsReady(facts.auths.get(m.machine_id))),
     session: sessions > 0,
@@ -80,23 +102,35 @@ export function setupProgress(facts: SetupFacts): SetupProgress | null {
     team: [],
     join: [],
     home: [],
-    github: ["team"],
+    account: [],
+    repository: ["account"],
+    github: beginner === null ? ["team"] : ["team", "account", "repository"],
     machine: [],
     auth: ["machine"],
     session: invited ? ["machine", "auth"] : ["team", "github", "machine", "auth"],
   };
-  const ids: readonly SetupStepId[] = invited ? ["join", "machine", "auth", "session"] : ["team", "home", "github", "machine", "auth", "session"];
-  const steps = ids.map((id): SetupStep => {
+  const path = invited ? "invited" : "first";
+  const steps = STEP_IDS[path][beginner === null ? "standard" : "beginner"].map((id): SetupStep => {
     if (done[id]) return { id, state: "done" };
     const waiting = needs[id].find((need) => !done[need]);
     return waiting === undefined ? { id, state: "open" } : { id, state: "blocked", blockedBy: waiting };
   });
   return {
-    path: invited ? "invited" : "first",
+    path,
+    beginner: beginner !== null,
     steps,
     remaining: steps.filter((s) => s.state !== "done").length,
     joined: invited ? teams.map((t) => t.name) : [],
   };
+}
+
+/**
+ * 1 つずつ開く形（ビギナーモード）で、今開くステップ。名前を押して選んだものが進められればそれ、無ければ済んでいない最初のもの。
+ * 選べるようにするのは、GitHub の組織の承認を待つ間も、後のステップへ進めるようにするため
+ */
+export function currentStep(steps: readonly SetupStep[], picked: SetupStepId | null): SetupStepId | null {
+  const open = steps.filter((s) => s.state === "open");
+  return (open.find((s) => s.id === picked) ?? open[0])?.id ?? null;
 }
 
 /**

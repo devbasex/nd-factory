@@ -69,3 +69,27 @@ li[data-step-state="done"] .nd-setup-no {
 .nd-setup-dots > i[data-done="true"] {
   background: var(--color-tone-done-text);
 }
+/* 1 つずつ開く形で、後のステップの名前。押すとそのステップを開く */
+.nd-setup-pick {
+  border: 0;
+  padding: 0;
+  background: none;
+  text-align: start;
+  text-decoration: underline;
+}
+/* GitHub のページで選ぶ所の図 */
+.nd-setup-figure {
+  margin: 0;
+}
+.nd-setup-figure > [role="img"] {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  padding: var(--space-3);
+}
+.nd-setup-figure p {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+}
+.nd-setup-figure p[data-pick="true"] {
+  outline: 2px solid var(--color-focus);
+}
