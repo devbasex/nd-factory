@@ -111,6 +111,51 @@ async function answerOf(db: Db, row: ApprovalRow, reader: Id<"usr">) {
   return { word, reason: reason ?? null, option: option ?? null, step: step ?? null, answered_by_name: (await displayNameOf(db, by.user_id as Id<"usr">)) || by.user_id, answered_at, developer_mode: by.user_id === reader ? (mark?.kind ?? null) : null };
 }
 
+/** 1 件の応答に要る値を、まとめて読む。待っていない依頼では、答えられるかの材料（notWaited・elsewhere）を読まない */
+async function readDetail(deps: DecisionModuleDeps, ctx: HandlerContext, row: ApprovalRow, nowMs: number) {
+  const { approval_id } = row;
+  const repository = repositoryOf(row);
+  const waiting = stateOf(row) === "waiting";
+  const [material, relay, answer, pullRequest, notWaited, elsewhere] = await Promise.all([
+    readMaterial(ctx.db, approval_id),
+    row.relay === true ? readRelay(ctx.db, approval_id) : null,
+    answerOf(ctx.db, row, personOf(ctx)),
+    repository === undefined || row.pr === undefined ? null : pullRequestOf(deps.github, ctx.db, row.project_id, repository, row.pr),
+    waiting ? waitingApprovals(ctx.db, row.project_id).then((rows) => notWaitedOf(ctx.db, row, rows)) : null,
+    waiting && isHandledElsewhere({ ...deps, db: ctx.db }, row, nowMs),
+  ]);
+  const pullTitles = repository === undefined ? [] : await pullTitlesOf(deps.github, ctx.db, row.project_id, repository, row.pr, material);
+  return { waiting, material, relay, answer, pullRequest, notWaited, elsewhere, pullTitles };
+}
+type ApprovalDetail = Awaited<ReturnType<typeof readDetail>>;
+type ApprovalPlace = ReturnType<typeof placeOf>;
+
+/** 答えられない理由。待っていない依頼は、だれが読んでも同じ理由にする（#1181） */
+function cannotAnswerOf({ waiting, notWaited }: ApprovalDetail, place: ApprovalPlace) {
+  if (!waiting) return null;
+  return notWaited ?? (place === null ? "not_owner" : null);
+}
+
+/** 待っている依頼を、今答えられるか。一覧と同じ判定を、ここで読んだ資料と PR の今の値で行う */
+const isDetailAnswerable = (row: ApprovalRow, { waiting, notWaited, material, pullRequest, elsewhere }: ApprovalDetail): boolean =>
+  waiting && requestAnswerable(notWaited === null, row.pr, material.merge?.head ?? null, pullRequest?.github ?? null, elsewhere);
+
+/**
+ * 答えたばかりでまだ PC へ渡していなければ、その PC を起こし、次のハートビートを待たずに答えを取りに来させる（#1343）。
+ * 答える操作の中では確定の前にしか起こせず、nd ランタイムが先に読んで取りこぼすため、フロントが答えた直後に読むここで起こす
+ */
+async function wakeForAnswer(deps: DecisionModuleDeps, ctx: HandlerContext, row: ApprovalRow, place: ApprovalPlace, answer: ApprovalDetail["answer"], nowMs: number): Promise<void> {
+  if (place === null || ctx.principal.kind !== "human" || row.state !== "answered" || row.delivery !== "pending" || answer === null) return;
+  if (nowMs - Date.parse(answer.answered_at) < WAKE_WINDOW_MS) await wakeMachines(deps, ctx.db, ctx.principal.userId, { type: "wake", machineId: place.machine_id });
+}
+
+/** 渡した結果。delivery_text は、置き場と同じく、持ち主本人のログインにだけ返る */
+const deliveryView = (row: ApprovalRow, place: ApprovalPlace) => ({
+  delivery: row.delivery ?? null,
+  delivery_reason: row.delivery_reason ?? null,
+  delivery_text: place === null ? null : (row.delivery_text ?? null),
+});
+
 export const approvalsGetHandler =
   (deps: DecisionModuleDeps): Handler =>
   async (raw, ctx) => {
@@ -118,47 +163,28 @@ export const approvalsGetHandler =
     const approval = ctx.authz.projectId === null ? null : await loadApproval(ctx.db, ctx.authz.projectId, approval_id);
     if (approval === null) return NOT_FOUND;
     const { row } = approval;
-    const repository = repositoryOf(row);
     const place = placeOf(ctx, row);
-    const waiting = stateOf(row) === "waiting";
     const nowMs = ctx.clock.epochMs();
-    const [material, relay, answer, pullRequest, notWaited, elsewhere] = await Promise.all([
-      readMaterial(ctx.db, approval_id),
-      row.relay === true ? readRelay(ctx.db, approval_id) : null,
-      answerOf(ctx.db, row, personOf(ctx)),
-      repository === undefined || row.pr === undefined ? null : pullRequestOf(deps.github, ctx.db, row.project_id, repository, row.pr),
-      waiting ? waitingApprovals(ctx.db, row.project_id).then((rows) => notWaitedOf(ctx.db, row, rows)) : null,
-      waiting && isHandledElsewhere({ ...deps, db: ctx.db }, row, nowMs),
-    ]);
-    // 答えられない理由。待っていない依頼は、だれが読んでも同じ理由にする（#1181）
-    const cannotAnswer = !waiting ? null : (notWaited ?? (place === null ? "not_owner" : null));
-    const pullTitles = repository === undefined ? [] : await pullTitlesOf(deps.github, ctx.db, row.project_id, repository, row.pr, material);
-    // 答えたばかりでまだ PC へ渡していなければ、その PC を起こし、次のハートビートを待たずに答えを取りに来させる（#1343）。
-    // 答える操作の中では確定の前にしか起こせず、nd ランタイムが先に読んで取りこぼすため、フロントが答えた直後に読むここで起こす
-    if (place !== null && ctx.principal.kind === "human" && row.state === "answered" && row.delivery === "pending" && answer !== null && nowMs - Date.parse(answer.answered_at) < WAKE_WINDOW_MS) {
-      await wakeMachines(deps, ctx.db, ctx.principal.userId, { type: "wake", machineId: place.machine_id });
-    }
+    const detail = await readDetail(deps, ctx, row, nowMs);
+    const cannotAnswer = cannotAnswerOf(detail, place);
+    await wakeForAnswer(deps, ctx, row, place, detail.answer, nowMs);
     return {
       result: {
         ok: true,
         item: {
-          // 一覧と同じ判定を、ここで読んだ資料と PR の今の値で行う
-          ...listView(ctx, row, waiting && requestAnswerable(notWaited === null, row.pr, material.merge?.head ?? null, pullRequest?.github ?? null, elsewhere)),
+          ...listView(ctx, row, isDetailAnswerable(row, detail)),
           ...(row.tracker === undefined ? {} : { tracker: row.tracker }),
-          delivery: row.delivery ?? null,
-          delivery_reason: row.delivery_reason ?? null,
-          // 置き場は、持ち主本人のログインにだけ返る
-          delivery_text: place === null ? null : (row.delivery_text ?? null),
-          can_answer: waiting && cannotAnswer === null,
+          ...deliveryView(row, place),
+          can_answer: detail.waiting && cannotAnswer === null,
           cannot_answer_reason: cannotAnswer,
           material_digest: row.material_digest,
-          material,
-          pull_request: pullRequest,
-          pull_titles: pullTitles,
+          material: detail.material,
+          pull_request: detail.pullRequest,
+          pull_titles: detail.pullTitles,
           issue_request: null,
-          answer,
+          answer: detail.answer,
           // オーガナイザーが人へ出すときに付け直した取り次ぎの資料と、人へ出た理由（#1385）。フロントは取り次ぎの資料を元の資料より先に出す
-          relay,
+          relay: detail.relay,
           relay_by: row.relay_by ?? null,
           triage_reason: triageReasonOf(row, nowMs),
         },
