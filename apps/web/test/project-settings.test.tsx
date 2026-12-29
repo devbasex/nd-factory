@@ -927,6 +927,61 @@ describe("プロジェクトを作る（R27。旧 R10）", () => {
       open.mockRestore();
     });
 
+    // 現状固定（#3318）: ndf-home の設定から、別のウィンドウで GitHub へ行って戻るまで
+    describe("ndf-home の設定から別のウィンドウで GitHub へ行く", () => {
+      const awayAt = async (wanted: string, installations: unknown[]) => {
+        const away = { closed: false, close: vi.fn(), location: { replace: vi.fn() } };
+        const open = vi.spyOn(window, "open").mockReturnValue(away as unknown as Window);
+        const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+        const { client, calls } = clientOf(
+          handlerOf({
+            "github_installations.start": () => ({ ok: true, item: { state: STATE, install_url: "https://github.com/apps/acme/installations/new", authorize_url: "https://github.com/login/oauth/authorize" } }),
+            "github_installations.verify": () => ({ ok: true, item: { state: STATE, installations } }),
+          }),
+        );
+        const onLinked = vi.fn();
+        const { host } = render(<GithubConnect client={client as RouteClient<"R9">} io={ioOf(deviceOf().device)} teamId={TEAM_A} returnTo="/me" back="/me?item=work" ready onLinked={onLinked} home={{ wanted, label: "screens.work.home.allow" }} />);
+        click(github(host).querySelector("button"));
+        await until(() => expect(away.location.replace).toHaveBeenCalledWith("https://github.com/apps/acme/installations/new"));
+        expect(away.close).not.toHaveBeenCalled();
+        expect(JSON.parse(sessionStorage.getItem(GITHUB_FLOW_KEY)!)).toEqual({ teamId: TEAM_A, state: STATE, back: "/me?item=work", wanted });
+        // 別のウィンドウが戻りを元のタブへ渡し、元のタブがフォーカスを受ける
+        expect(handGithubReturn({ sessionStorage }, `?code=x&state=${STATE}`)).toBe(true);
+        act(() => void window.dispatchEvent(new Event("focus")));
+        await until(() => expect(calls.some((c) => c.name === "github_installations.verify")).toBe(true));
+        open.mockRestore();
+        visible.mockRestore();
+        return { host, onLinked, linked: () => calls.filter((c) => c.name === "github_installations.link").map((c) => c.item["repository_ids"]) };
+      };
+
+      it("戻ると、作成したリポジトリと今の結びのものだけを、選ぶ欄を出さずに結ぶ", async () => {
+        const { host, onLinked, linked } = await awayAt("ndf-home", [{ ...VERIFIED.installations[0]!, repositories: [repo(2001, "acme/web", true), repo(2002, "acme/ndf-home"), repo(2003, "acme/docs")] }]);
+        await until(() => expect(onLinked).toHaveBeenCalledWith(["acme/ndf-home"]));
+        expect(linked()).toEqual([[2001, 2002]]);
+        expect(github(host).querySelectorAll("input")).toHaveLength(0);
+      });
+
+      it("作成したリポジトリを許していなければ、案内と選ぶ欄を出し、結ばない", async () => {
+        const { host, linked } = await awayAt("ndf-home", VERIFIED.installations);
+        await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(2));
+        expect(note(host)).toContain("ndf-home は、まだ GitHub App で使えるようになっていません");
+        expect(checked(host)).toEqual([]);
+        expect(linked()).toEqual([]);
+      });
+    });
+
+    // 現状固定（#3318）
+    it("選ぶのをキャンセルすると、始めるボタンへフォーカスを戻し、始め直すと「入力に戻る」を消す", async () => {
+      returned(`?code=acme-code&installation_id=1001&state=${STATE}`);
+      const { host } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: VERIFIED }), "github_installations.start": () => ({ ok: false, status: 409, reason: "github_app_unconfigured" }) }));
+      await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(2));
+      click(buttonNamed(github(host), "キャンセル"));
+      expect(document.activeElement).toBe(buttonNamed(github(host), "GitHub App インストール"));
+      expect(github(host).querySelector('[data-part="kept"]')).not.toBeNull();
+      click(buttonNamed(github(host), "GitHub App に接続"));
+      await until(() => expect(github(host).querySelector('[data-part="kept"]')).toBeNull());
+    });
+
     it("導入ごとに判定し、接続済みの導入と初めての導入を並べて出す（#969）", async () => {
       returned(`?code=acme-code&state=${STATE}`);
       const both = { state: STATE, installations: [...RELINKED.installations, { installation_id: 1002, account: "other", linked: false, selection: "all" as const, repositories: [repo(3001, "other/app")] }] };

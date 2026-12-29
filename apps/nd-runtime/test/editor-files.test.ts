@@ -69,6 +69,33 @@ describe("一覧と読む", () => {
   });
 });
 
+// 現状固定（#3318）: createEditorFiles を分ける前の答え
+describe("一覧の種類と、読み書きの断り方", () => {
+  it("リンクは指す先の種類で、壊れたリンクは other で出す", async () => {
+    await symlink("src", join(root, "in-dir"));
+    await symlink("gone.txt", join(root, "broken.txt"));
+    const reply = await files.handle({ op: "list", path: "" });
+    expect(reply).toMatchObject({ ok: true, entries: expect.arrayContaining([{ name: "in-dir", kind: "directory" }, { name: "in-link.ts", kind: "file" }, { name: "broken.txt", kind: "other" }]) });
+  });
+
+  it("ファイルの一覧とフォルダーを読むのは invalid、無いフォルダーの一覧と無いフォルダーへの保存は not_found、上限を超える保存は too_large で断る", async () => {
+    expect(await files.handle({ op: "list", path: "notes.txt" })).toEqual({ ok: false, error: "invalid" });
+    expect(await files.handle({ op: "read", path: "src" })).toEqual({ ok: false, error: "invalid" });
+    expect(await files.handle({ op: "list", path: "nothing" })).toEqual({ ok: false, error: "not_found" });
+    expect(await files.handle({ op: "write", path: "nothing/new.txt", content: "a", base: null })).toEqual({ ok: false, error: "not_found" });
+    expect(await files.handle({ op: "write", path: "notes.txt", content: "a".repeat(10 * 1024 * 1024 + 1), base: sha("a needle line\n") })).toEqual({ ok: false, error: "too_large" });
+    expect(await readFile(join(root, "notes.txt"), "utf8")).toBe("a needle line\n");
+  });
+
+  it("git が落ちた検索は failed で断り、中身の検索の当たりなし（終了コード 1）は空の一覧で返す", async () => {
+    const exits = async (code: number): Promise<EditorFiles> => createEditorFiles(root, { emit: () => undefined, git: async () => ({ code, stdout: "", stderr: "" }) });
+    const broken = await exits(128);
+    expect(await broken.handle({ op: "find", query: "a" })).toEqual({ ok: false, error: "failed" });
+    expect(await broken.handle({ op: "grep", query: "a" })).toEqual({ ok: false, error: "failed" });
+    expect(await (await exits(1)).handle({ op: "grep", query: "a" })).toEqual({ ok: true, matches: [] });
+  });
+});
+
 describe("作業場所の外を断る", () => {
   it("外を指すリンク・外のフォルダーへのリンクの下・.git の中は、読まない", async () => {
     for (const path of ["out-link.txt", "out-dir/secret.txt", ".git/config"]) expect(await files.handle({ op: "read", path }), path).toEqual({ ok: false, error: "outside" });
@@ -205,6 +232,16 @@ describe("変わった知らせ", () => {
     await writeFile(join(root, "notes.txt"), "c needle line\n");
     await vi.waitFor(() => expect(events).toContainEqual({ event: "changed", path: "notes.txt", sha256: sha("c needle line\n") }), { timeout: 5_000, interval: 10 });
     expect(events.filter((one) => one.sha256 === sha("b needle line\n"))).toEqual([]);
+  });
+
+  // 現状固定（#3318）
+  it("見張るファイルから外したものは知らせず、残したものと、消えたことは知らせる", async () => {
+    await files.handle({ op: "watch", paths: ["notes.txt", "src/lib.ts", "nothing.txt"] });
+    expect(await files.handle({ op: "watch", paths: ["src/lib.ts"] })).toEqual({ ok: true });
+    await writeFile(join(root, "notes.txt"), "unwatched\n");
+    await unlink(join(root, "src/lib.ts"));
+    await vi.waitFor(() => expect(events).toContainEqual({ event: "changed", path: "src/lib.ts", sha256: null }), { timeout: 5_000, interval: 10 });
+    expect(events.map((one) => one.path)).toEqual(["src/lib.ts"]);
   });
 });
 
