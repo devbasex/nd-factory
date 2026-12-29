@@ -4,7 +4,7 @@ import type { DevContainerCommand } from "@nd-factory/contracts/runtime-channel/
 import type { CommandResult, CommandRunner, StreamRunner } from "../command.ts";
 import type { ChosenScan } from "../dev-container-relay.ts";
 import { RpcRefusal } from "../rpc-peer.ts";
-import { LABEL, type SessionManager } from "../session-containers.ts";
+import { LABEL, type SessionInstructionParts, type SessionManager } from "../session-containers.ts";
 import type { SessionFiles } from "../session-image.ts";
 import type { Mask, SessionValues } from "../session-secrets.ts";
 import type { StatusReads } from "../session-status.ts";
@@ -31,6 +31,8 @@ export type SessionOperationParts = {
   /** 反映のパイプラインが置いたセッションのイメージ。無ければ null */
   published: string | null;
   values: () => SessionValues;
+  /** 指示の手順が本体に頼むもの */
+  instructionParts: () => SessionInstructionParts;
 };
 
 export type DockerOperationDeps = {

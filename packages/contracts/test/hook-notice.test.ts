@@ -19,6 +19,10 @@ describe("別のセッションから届いた文の頭の 1 行（#1983）", ()
     expect(readHookNotice(notice(`${inputMark("acme-dev", "ask_conversation")}\n見本`))).toEqual({ text: "見本", agent: { origin: "ask_conversation", by: "acme-dev" } });
   });
 
+  it("渡らなかったことの知らせは、仕組みが組んだ文と読み、人の文とも別のセッションの文とも、誰かが押したとも読まない（#3477）", () => {
+    expect(readHookNotice(notice(`${inputMark("acme-dev", "session_message_failed")}\n見本`))).toEqual({ text: "見本", agent: { origin: "session_message_failed", by: null } });
+  });
+
   it("文の途中にある同じ印は、送り元として読まない", () => {
     expect(readHookContext(context(`見本\n${sent}`))).toBeNull();
   });

@@ -23580,7 +23580,8 @@
 "secret_entry",
 "acceptance_start",
 "acceptance_drop",
-"session_message"
+"session_message",
+"session_message_failed"
 ]
 },
 "from_short_id": {

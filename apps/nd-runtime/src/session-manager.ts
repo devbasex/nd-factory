@@ -89,6 +89,11 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
       receivedCloudTokens: tokens.receivedCloudTokens,
       missionApi: () => deps.missionApi?.() ?? null,
     },
+    instructionParts: {
+      ...deps,
+      report: queue.report,
+      imageProgress: (progress) => (progress === null ? builder.settle() : builder.advance(progress)),
+    },
     giveSecrets: secrets.giveSecrets,
     accept: instructions.accept,
     reports: queue.reports,

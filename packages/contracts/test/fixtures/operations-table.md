@@ -337,6 +337,7 @@
 | `/v1/machine/session_instructions/list` |
 | `/v1/machine/session_reports/create` |
 | `/v1/machine/session_messages/create` |
+| `/v1/machine/session_messages/get` |
 | `/v1/machine/session_secrets/list` |
 | `/v1/machine/setting_plans/create` |
 | `/v1/machine/settings_backups/get` |
@@ -362,7 +363,7 @@
 | F43（`ndf_homes.*`・`work_repositories.*`・`themes.*`） | #813 |
 | F43 の書く前の差分（`consultation_diffs.*`）と、差分を受け取るルート `/v1/machine/consultation_diffs/create` | #819 |
 | F43 の GitHub への書き込みの依頼（`github_requests.*`）と、依頼と答えを受け渡すルート `/v1/machine/github_requests/update` | #1597 |
-| F43 の別のセッションへ送った指示（`session_messages.*`）と、指示を送るルート `/v1/machine/session_messages/create` | #1983 |
+| F43 の別のセッションへ送った指示（`session_messages.*`）と、指示を送るルートと渡ったかを読むルート（`/v1/machine/session_messages/create`・`/v1/machine/session_messages/get`） | #1983 |
 | F43 の控えとの差分から選んだ項目を設定の案にする（`setting_plans.import`） | #2165 |
 | F43 の設定の控えとの差分（`settings_backups.get`） | #2120 |
 | F43 の止めた設定の控えを選ぶ操作（`settings_backups.complete_import`・`settings_backups.overwrite`） | #2140 |
@@ -458,4 +459,5 @@
 | `machine.consultation_diffs.create` | 相談の差分 |
 | `machine.receiving_keys.create` | 受け取りキーの登録 |
 | `machine.browser_connections.get` | 接続の状態の読み取り |
+| `machine.session_messages.get` | 送った文が渡ったかの読み取り |
 | `machine.feature_usage.get` | 使われ方の読み取り |

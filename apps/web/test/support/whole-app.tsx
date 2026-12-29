@@ -53,8 +53,11 @@ function stubBrowser(languages: readonly string[]): void {
   Object.defineProperties(window.navigator, { locks: { value: locks, configurable: true }, languages: { value: languages, configurable: true } });
 }
 
+/** 起動が読んだ本人の値。ダミーの mode は読まないので、本番の mode と同じに効かせたい欄だけを渡す */
+type Self = Partial<Extract<Extract<Awaited<ReturnType<typeof boot>>, { kind: "ready" }>["self"], { kind: "ok" }>["user"]>;
+
 /** URL を直に開く。今の URL なら読み直しと同じで、履歴の状態を残す。over は、起動とフロントへ渡す部品の差し替え */
-export async function openApp(url: string, over: (deps: Deps) => Partial<Deps> = () => ({}), languages: readonly string[] = ["ja-JP"]): Promise<HTMLElement> {
+export async function openApp(url: string, over: (deps: Deps) => Partial<Deps> = () => ({}), languages: readonly string[] = ["ja-JP"], self?: Self): Promise<HTMLElement> {
   await leaveApp();
   stubBrowser(languages);
   const isReload = url === window.location.pathname + window.location.search;
@@ -64,8 +67,9 @@ export async function openApp(url: string, over: (deps: Deps) => Partial<Deps> =
   const root = createRoot(host);
   shown = { root, host };
   const composed = await composeApp({ window });
-  const deps = { ...composed, ...over(composed) };
-  const state = await boot(deps);
+  const deps = { ...composed, ...over(composed), ...(self === undefined ? {} : { selfFrom: undefined }) };
+  const booted = await boot(deps);
+  const state = self !== undefined && booted.kind === "ready" && booted.self.kind === "ok" ? { ...booted, self: { ...booted.self, user: { ...booted.self.user, ...self } } } : booted;
   await act(async () => root.render(<App deps={deps} state={state} />));
   return host;
 }
@@ -93,16 +97,17 @@ export async function closeApp(): Promise<void> {
 }
 
 /** 作り物のサーバー（e2e と同じ world）に答えさせて開く。world に無い操作は、samples ならダミーの mode の見本で答え、でなければ、本人（users.get）のほかを 404 にする */
-export function openWorld(url: string, world: LocalWorld, { samples = true } = {}): Promise<HTMLElement> {
+export function openWorld(url: string, world: LocalWorld, { samples = true, self }: { samples?: boolean; self?: Self } = {}): Promise<HTMLElement> {
   return openApp(url, (deps) => ({
     sender: (api) => {
       const dummy = deps.sender(api);
       return async (call) => {
-        const results = await answerLocal(world, call.name, call.items as Record<string, unknown>[]);
+        // 通信と同じく写しを渡す。同じオブジェクトを渡すと、後で世界を変えた分が、読み直す前に表示へ漏れる
+        const results = structuredClone(await answerLocal(world, call.name, call.items as Record<string, unknown>[]));
         if (results === null && (samples || call.name === "users.get")) return dummy(call);
         const base = { kind: "response" as const, retryAfter: null, date: null, owner: DUMMY_SESSION };
         return results === null ? { ...base, status: 404, result: { ok: false, status: 404, reason: "not_found" } } : { ...base, status: 200, result: { ok: true, results: results as never } };
       };
     },
-  }));
+  }), undefined, self);
 }

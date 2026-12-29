@@ -55,7 +55,7 @@ AWS CLI のコマンドは、どれも末尾に `--profile <profile> --region <r
    - `packages/contracts/src/tables.ts` の 3 つの用途と仕様、`packages/core/src/db.ts` の 3 つの用途
    - `packages/contracts/src/rows/` の `sprints.ts`・`events.ts`・`usage.ts` のうち、ほかから使っていない形
    - `infra/test/support.ts` の `RETIRING_IDS`（2 つのテーブルを、残す設定の検査から除いている）
-5. テーブルを消す反映は、CI の `synth` と反映の直前の検査が止める。3 の承認を書いて通す（[データを持つ資源を置き換えるか消す反映](pipeline-approval.md#データを持つ資源を置き換えるか消す反映)）。種類は `AWS::DynamoDB::GlobalTable`、名前は上の表の論理 ID である
+5. テーブルを消す反映は、CI の `synth` と反映の直前の検査が止める。3 の承認を書いて通す（[データベースやファイルの置き場を、消すか作り直す反映](pipeline-approval.md#データベースやファイルの置き場を消すか作り直す反映)）。種類は `AWS::DynamoDB::GlobalTable`、名前は上の表の論理 ID である
 
 ## 戻す手順
 

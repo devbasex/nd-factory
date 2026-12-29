@@ -75,6 +75,9 @@ export function createInputMessages(base: RunBase, { received, relayed, collecto
     signal,
   });
 
+  /** 会話の切り替えを追う。プロセスの消えた会話はセッションファイルが残っていても数えず、セッションのコンテナなら再開するまで文を待たせる（machine-messages.md の「切り替えと停止の間の文」） */
+  const followConversations = async (): Promise<void> => await relayed.update(readings.reportedAll().filter((notice) => !notices.isGone(notice)), readings.messageStates);
+
   const holderOf = (container_id: string, inputId: string) => readings.messageStates.find((s) => s.container_id === container_id && (s.handed === inputId || s.message === inputId));
   const noteState = (container_id: string, state: MessageState): void => {
     readings.messageStates = [...readings.messageStates.filter((known) => known.container_id !== container_id || known.session_id !== state.session_id), { container_id, ...state }];
@@ -85,7 +88,7 @@ export function createInputMessages(base: RunBase, { received, relayed, collecto
     if (state === null) return false;
     noteState(container_id, state);
     // 一覧を読んだ後に会話が閉じていたら、続きを待ち始める。次に読み直すまで待つと、その前に渡せなかったと返してしまう（#2043）
-    if (state.phase === "closed") await relayed.update(readings.reportedAll(), readings.messageStates);
+    if (state.phase === "closed") await followConversations();
     return true;
   };
   /** 会話へ渡せなかった文を、診断のログに残す。文の中身は書かない */
@@ -97,6 +100,8 @@ export function createInputMessages(base: RunBase, { received, relayed, collecto
   };
 
   return {
+    /** 会話の一覧を読み直した */
+    followConversations,
     noteHanded: landing.note,
     /** 今の状態を読めた入力 `known` の文のうち、渡すものと、返す結果。添えた画像を渡せないと決まった文は、文だけを渡さずに、届いていないと返す */
     plan: (known: readonly MachineInput[]): { results: InputResult[]; place: MachineInput[] } => {

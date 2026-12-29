@@ -274,6 +274,7 @@
 "machine.session_instructions.list": null,
 "machine.session_reports.create": null,
 "machine.session_messages.create": null,
+"machine.session_messages.get": null,
 "machine.session_secrets.list": null,
 "machine.setting_plans.create": null,
 "machine.settings_backups.get": null,

@@ -97,7 +97,7 @@ const setup = (over: Partial<SessionOperationParts> = {}, answer: (args: readonl
     statuses: createStatusReads(),
     streams: createExecStreams(() => Promise.reject(new Error("使わない")), signal),
     signal,
-    sessionParts: { containersAllowed: () => true, dir, bundlePath: join(dir, "nd-runtime.mjs"), collectorName: "nd-collector", files: async () => FILES, published: null, values: () => values, ...over },
+    sessionParts: { containersAllowed: () => true, dir, bundlePath: join(dir, "nd-runtime.mjs"), collectorName: "nd-collector", files: async () => FILES, published: null, values: () => values, instructionParts: () => ({ imageProgress: () => undefined }) as never, ...over },
   };
   /** コンテナかイメージかボリュームを変える呼び出し */
   const changes = (): (readonly string[])[] => calls.map(({ args }) => args).filter(([first, second]) => !(second === "inspect" || first === "info"));
@@ -499,9 +499,9 @@ describe("収集コンテナ", () => {
   });
 });
 
-it("取り決めの版は 12 で、版 11 のコンテナの部分も受ける", () => {
-  expect(CHANNEL_PROTOCOL).toBe(12);
-  expect([10, 11, 12, 13].map((protocol) => acceptsProtocol(protocol))).toEqual([false, true, true, false]);
+it("取り決めの版は 13 で、版 12 のコンテナの部分も受ける", () => {
+  expect(CHANNEL_PROTOCOL).toBe(13);
+  expect([11, 12, 13, 14].map((protocol) => acceptsProtocol(protocol))).toEqual([false, true, true, false]);
 });
 
 describe("セッションの管理が操作を直に行う入口", () => {

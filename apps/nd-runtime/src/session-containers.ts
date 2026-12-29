@@ -168,6 +168,20 @@ export type SessionManagerDeps = {
   carryIn?: Pick<CarryReceiver, "receive" | "restore" | "claim" | "release" | "forget">;
 };
 
+/** 指示の手順が本体に頼むもの（docker-operations/session-instructions.ts）。サービス・状態ディレクトリ・証明・フィーチャートグルに触れるので、指示をどこで処理しても本体が行う */
+export type SessionInstructionParts = Pick<
+  SessionManagerDeps,
+  | "machineStopped" | "containersAllowed" | "startsStopped" | "usesMissionScenarios" | "usesPlugins" | "missionApi" | "usesConnectors"
+  | "onSessionStopped" | "onProblem" | "onStartTrouble" | "onInstructionFailed" | "onProjectDockerfile" | "onOutOfMemory" | "onTmpNotCleared"
+  | "forgetCloudTokens" | "holdMissionToken" | "holdConnectorProof" | "takeConnectorProof"
+  | "releaseCarry" | "forgetLeft" | "carryIn" | "receiveHandoff" | "deliverSettings" | "beforeSidecar"
+> & {
+  /** 段階と結果の知らせを、送る列に入れる */
+  report(report: SessionReport): void;
+  /** イメージの組み立ての進み具合を、待っている人へ渡す。戻る向きには渡さない。null は組み立ての終わり */
+  imageProgress(progress: ImageProgress | null): void;
+};
+
 export type SessionManager = {
   /** Docker を使えるかと、このマシンにある自分の作ったコンテナ */
   state(): Promise<HeartbeatContainers>;
@@ -202,6 +216,7 @@ export type SessionManager = {
   accept(instructions: readonly SessionInstruction[], enabledTeams: readonly string[]): void;
   /** シークレットと証明を、受け取って伏せる値に足す。値を置く決めた操作（docker-operations/session-values.ts）が使う */
   readonly values: SessionValues;
+  readonly instructionParts: SessionInstructionParts;
   /** まだ送っていない知らせ */
   reports(): readonly SessionReport[];
   sent(reports: readonly SessionReport[]): void;
