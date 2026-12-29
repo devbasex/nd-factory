@@ -87,6 +87,8 @@ function screen({ rows, answer, device, online, at, sessions = [], flags = new M
 const answerButtons = (host: HTMLElement) =>
   [...host.querySelectorAll<HTMLButtonElement>("[data-answers] button:not([aria-expanded])")].map((b) => b.textContent);
 
+const radioOf = (host: HTMLElement, label: string) => [...host.querySelectorAll<HTMLInputElement>('[data-answers] input[type="radio"], [data-relay-answer] input[type="radio"]')].find((radio) => radio.closest("label")?.textContent?.includes(label));
+
 function type(element: HTMLTextAreaElement, value: string) {
   act(() => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(element, value);
@@ -392,6 +394,19 @@ describe("承認の詳細（R6）", () => {
     click(buttonNamed(host, "含まれる Pull Request 1"));
     expect(host.querySelector('[data-item="included_pulls"]')?.textContent).toContain("#36");
     expect(answerButtons(host)).toEqual(["承認", "却下"]);
+  });
+
+  it.each<[string, { answer: string; reason?: string }]>([["承認", { answer: "approved" }], ["却下", { answer: "request_changes", reason: "#34: 月の並びを新しい順にする" }]])("設計・リリース承認に「%s」で 1 回で答えられる（#3096）", async (answer, sent) => {
+    const { host, answers } = screen({ rows: [RELEASE] });
+    await ready(host);
+    click(buttonNamed(host, answer));
+    if (sent.reason !== undefined) {
+      expect(answers()).toEqual([]);
+      type(host.querySelector("textarea")!, sent.reason);
+      click(buttonNamed(host, "却下を確定する"));
+    }
+    await until(() => expect(answers()).toMatchObject([sent]));
+    if (sent.reason === undefined) expect(answers()[0]).not.toHaveProperty("reason");
   });
 
   it("リリースの PR の承認は、NDF が知らせた項目をすべて出し、知らせない項目だけを「対応していません」にする", async () => {
@@ -805,6 +820,56 @@ describe("質問（ask）の回答の欄（現状固定。#1101）", () => {
     expect(error.textContent).toBe("選択肢を選ぶか、回答の文を入力してください");
     expect(group.getAttribute("aria-describedby")).toBe(error.id);
     expect(answers()).toEqual([]);
+  });
+
+  it("選んだ選択肢と文を分けて送る", async () => {
+    const asked = samplesOf(approvalsGetDoc).find((row) => row["gate"] === "ask" && row["relay"] === null)!;
+    const { host, answers } = screen({ rows: [{ ...asked, state: "waiting", answer: null }] });
+    await until(() => expect(radioOf(host, "足さない")).toBeDefined());
+    click(radioOf(host, "足さない"));
+    type(host.querySelector("[data-answers] textarea")!, "来週に見直す");
+    click(buttonNamed(host, "回答する"));
+    await until(() => expect(answers()).toMatchObject([{ answer: "reply", option: "足さない", reason: "来週に見直す" }]));
+  });
+});
+
+describe("取り次ぎの資料がある質問の回答の欄（#1489）", () => {
+  const RELAYED = samplesOf(approvalsGetDoc).find((row) => row["gate"] === "ask" && row["relay"] !== null)!;
+  const opened = async (row: Row = RELAYED) => {
+    const shown = screen({ rows: [row] });
+    await until(() => expect(shown.host.querySelector("[data-relay-answer]")).not.toBeNull());
+    return shown;
+  };
+
+  it("推奨の印を付け、選ばずには送らない。当たる元の選択肢の名前と人の記述を分けて送る", async () => {
+    const { host, answers } = await opened();
+    expect(host.querySelector('[data-relay-option="今月だけ足す"]')?.textContent).toContain("推奨");
+    // 選ぶとどうなるかは 5 つの並びに出し、回答の欄では繰り返さない（#1488）
+    expect(host.querySelector('[data-outline-option="来週まで待つ"]')?.textContent).toContain("#34 の完了が 1 週間遅れる");
+    expect(host.querySelector('[data-relay-option="来週まで待つ"]')?.textContent).not.toContain("#34 の完了が 1 週間遅れる");
+    click(buttonNamed(host, "回答する"));
+    await until(() => expect(host.querySelector("[data-relay-answer]")?.textContent).toContain("選択肢を選んでください"));
+    expect(answers()).toEqual([]);
+    click(radioOf(host, "来週まで待つ"));
+    type(host.querySelector("[data-relay-answer] textarea")!, "来月に見直す");
+    click(buttonNamed(host, "回答する"));
+    await until(() => expect(answers()).toMatchObject([{ answer: "reply", option: "足さない", reason: "来月に見直す" }]));
+  });
+
+  it("記述を空にすると、元の選択肢の名前だけを送る", async () => {
+    const { host, answers } = await opened();
+    click(radioOf(host, "今月だけ足す"));
+    click(buttonNamed(host, "回答する"));
+    await until(() => expect(answers()).toMatchObject([{ answer: "reply", option: "足す" }]));
+    expect(answers()[0]).not.toHaveProperty("reason");
+  });
+
+  it("当たる先の無い前の版の資料でも、名前が元の選択肢と同じなら、その名前を送る", async () => {
+    const options = [{ label: "足す", description: "月の費用が増える" }, { label: "足さない", description: "1 週間遅れる" }];
+    const { host, answers } = await opened({ ...RELAYED, relay: { ...(RELAYED["relay"] as Row), options, recommendation: { option: "足す", reason: "今週に要る" } } });
+    click(radioOf(host, "足さない"));
+    click(buttonNamed(host, "回答する"));
+    await until(() => expect(answers()).toMatchObject([{ answer: "reply", option: "足さない" }]));
   });
 });
 

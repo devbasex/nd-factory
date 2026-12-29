@@ -60,8 +60,14 @@ function run(root: string, command: string, ...args: string[]): void {
   expect(result.status, `${command} ${args.join(" ")}\n${result.stdout}${result.stderr}`).toBe(0);
 }
 
+/**
+ * git の自動の後片付けを切る設定。写す文書が多く、commit の後に git が裏で（detach して）gc を走らせる数を超えるので、
+ * 切らないと、テストの後片付けが書いている最中の .git を消して ENOTEMPTY で落ちる
+ */
+const NO_AUTO_GC = ["-c", "maintenance.auto=false", "-c", "gc.auto=0"];
+
 /** 作り物の名前とメールで git を打つ（CI のランナーは git の利用者の設定を持たない） */
-const git = (root: string, ...args: string[]) => run(root, "git", "-c", "user.name=acme", "-c", "user.email=ops@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args);
+const git = (root: string, ...args: string[]) => run(root, "git", ...NO_AUTO_GC, "-c", "user.name=acme", "-c", "user.email=ops@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args);
 
 /** 今の文書・Git で追わないものの一覧・NDF の設定を写した、1 つ目のコミットを持つリポジトリ */
 function repo(): string {

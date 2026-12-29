@@ -5,10 +5,10 @@ import { signInSaved, stubNetwork } from "./support/network.ts";
 import { waitingRows } from "./support/panel.ts";
 
 // 承認の依頼の通知と、開いているページ（#2290）。一覧に行が出てから通知を出し、押すと今のページのまま依頼を開く。
-// ヘッドレスのブラウザーは通知を許さず、合成した押下では窓を前に出せないので、その 2 つの口だけを記録に替える
+// ヘッドレスのブラウザーは通知を許さず、合成した押下では窓を前に出せないので、その 2 つの口だけを記録に替える。
+// 移ると消える書きかけがあるときの知らせは test/waiting-app.test.tsx、受け持つページの選び方は test/sw/service-worker.test.ts が確かめる
 
 test.use({ serviceWorkers: "allow" });
-test.skip(({ viewport }) => viewport?.width === 768);
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
@@ -65,6 +65,7 @@ function press(page: Page, worker: Worker): Promise<string[]> {
 }
 
 test("開いているページの一覧に行が出てから、通知が出る", async ({ context, page }) => {
+  test.skip(page.viewportSize()!.width < 640, "幅で変わらないので、PC の幅だけで見る");
   const waiting = { rows: [] as Row[] };
   const worker = await open(context, page, worldOf(waiting), "/approvals");
   await expect(waitingRows(page)).toHaveCount(0);
@@ -92,6 +93,7 @@ test("開いているページの一覧に行が出てから、通知が出る",
 });
 
 test("通知を押すと、今のページのまま依頼の詳細が開き、会話へ戻ると書きかけの文が残っている", async ({ context, page }) => {
+  test.skip(page.viewportSize()!.width >= 640, "会話と詳細が入れ替わる幅だけで見る");
   const worker = await open(context, page, worldOf({ rows: LISTED }), `/m/${MACHINE}/c/${CONTAINER}/sessions/organizer-1`);
   const composer = page.locator("main textarea").first();
   await composer.fill("書きかけの指示");
@@ -105,19 +107,4 @@ test("通知を押すと、今のページのまま依頼の詳細が開き、�
   expect(context.pages()).toHaveLength(1);
   await page.goBack();
   await expect(composer).toHaveValue("書きかけの指示");
-});
-
-test("移ると消える書きかけがあるページでは移らずに知らせ、「依頼へ移る」を押したときだけ移る", async ({ context, page }) => {
-  // 幅の広い配置は設定のパネルを描き続けるので、移っても書きかけが消えない
-  test.skip(page.viewportSize()!.width >= 640);
-  const worker = await open(context, page, worldOf({ rows: LISTED }), "/me?item=profile");
-  const name = page.getByRole("textbox", { name: "表示名" });
-  await name.fill("書きかけの名前");
-  expect(await press(page, worker)).toEqual(["close", "focus"]);
-  const toast = page.getByRole("alert").filter({ hasText: "書きかけの入力があります" });
-  await expect(toast).toBeVisible();
-  expect(new URL(page.url()).pathname).toBe("/me");
-  await expect(name).toHaveValue("書きかけの名前");
-  await page.getByRole("button", { name: "依頼へ移る" }).click();
-  await expect(page.locator('main [data-part="detail"]')).toContainText("請求の API の本番へのマージ");
 });
