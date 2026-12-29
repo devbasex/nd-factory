@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { acceptanceTestsCreateRequest, approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, detachChangesUpdateRequest, registrationDeleteRequest, featureUsageRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, connectorProofsRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { acceptanceTestsCreateRequest, approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, detachChangesUpdateRequest, registrationDeleteRequest, featureUsageRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, connectorProofsRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionMessageStatusRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { AuditBrowser, AuditGithub, AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
@@ -79,6 +79,7 @@ const SECRET_CHECK_RESULT_OPERATION = "machine.secret_checks.update";
 const SETTING_PLANS_OPERATION = "machine.setting_plans.create";
 const GITHUB_REQUESTS_OPERATION = "machine.github_requests.update";
 const SESSION_MESSAGES_OPERATION = "machine.session_messages.create";
+const SESSION_MESSAGE_STATUS_OPERATION = "machine.session_messages.get";
 const RUN_TALK_CHUNK_OPERATION = "machine.run_talk_messages.create";
 const ACCEPTANCE_TESTS_OPERATION = "machine.acceptance_tests.create";
 const BROWSER_CONNECTIONS_OPERATION = "machine.browser_connections.create";
@@ -319,13 +320,15 @@ async function inputsList(exchange: Exchange): Promise<HttpResponse> {
   return listed === null ? problem(400, "body_invalid") : commitAndReply(exchange, [...ownAudit()], async () => listed);
 }
 
-// 結果を確定させた後に、届け終えた入力の画像を一時置き場から消す
+// 結果を確定させた後に、届け終えた入力の画像を一時置き場から消す。別のセッションから送った文が渡らなければ、送り元への知らせも同じトランザクションで残す
 async function inputResultsCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, ownAudit, log, nowMs } = exchange;
+  const { auth, json, deps, local, ownAudit, auditOf, log, nowMs } = exchange;
   const recorded = await local.inputResultsCreate(deps.db, auth.machineId, json, nowMs);
   if (recorded === null) return problem(400, "body_invalid");
   const starts = await local.acceptanceDeliveredWrites(deps.db, auth.row.user_id as Id<"usr">, recorded.delivered, nowMs);
-  return commitAndReply(exchange, [...recorded.writes, ...starts, ...ownAudit()], async () => {
+  const notices = await local.sessionMessageFailedWrites(deps.db, auth.userId, recorded.failed, deps.clock, (targetIds) => auditOf({ operation: "local_inputs.create", targetIds }));
+  return commitAndReply(exchange, [...recorded.writes, ...starts, ...notices.writes, ...ownAudit()], async () => {
+    await Promise.all(notices.machineIds.map((machineId) => local.wakeForInput(deps.db, auth.userId, machineId)));
     // 消しそこねても、結果は確定している。残った画像は、置き場のライフサイクルが 1 日の後に消す
     await local.removeInputImages(recorded.ended).catch((error: unknown) => log.warn("届けた画像を一時置き場から消せない", { machine_id: auth.machineId, input_ids: recorded.ended.map(({ input_id }) => input_id), error: error instanceof Error ? error.name : "unknown" }));
     return { results: recorded.results };
@@ -659,6 +662,15 @@ async function sessionMessagesCreate(exchange: Exchange): Promise<HttpResponse> 
   });
 }
 
+// 送った文が渡ったかの読み取り（detail/session-messages.md の「渡ったかの確かめ方」）
+async function sessionMessageGet(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, ownAudit, nowMs } = exchange;
+  const request = sessionMessageStatusRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const status = await local.sessionMessageStatusOf(deps.db, auth.row, request.data, nowMs);
+  return commitAndReply(exchange, [...ownAudit({ targetIds: { session_id: request.data.session_id } })], async () => ({ status }));
+}
+
 // 受け入れテストの一覧の受け取り（detail/acceptance-tests.md）。行は、要求の照合と記録と 1 回のトランザクションで書く。中身はログにも操作の記録にも出さない
 async function acceptanceTestsCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, ownAudit, log, nowMs } = exchange;
@@ -882,6 +894,7 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [SETTING_PLANS_OPERATION, settingPlansCreate],
   [GITHUB_REQUESTS_OPERATION, githubRequestsUpdate],
   [SESSION_MESSAGES_OPERATION, sessionMessagesCreate],
+  [SESSION_MESSAGE_STATUS_OPERATION, sessionMessageGet],
   [ACCEPTANCE_TESTS_OPERATION, acceptanceTestsCreate],
   [BROWSER_CONNECTIONS_OPERATION, browserConnectionCreate],
   [BROWSER_CONNECTION_GET_OPERATION, browserConnectionGet],

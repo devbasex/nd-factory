@@ -4,7 +4,6 @@ import type { SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import type { CollectorContext } from "../collect.ts";
 import { type AnswerInput, planAnswers } from "../questions.ts";
 import { createRelayedSessions } from "../relay-switch.ts";
-import type { SessionNotice } from "../sessions.ts";
 import type { RunArea } from "./area.ts";
 import type { RunBase } from "./base.ts";
 import type { DevWatch } from "./dev-watch.ts";
@@ -67,16 +66,16 @@ function planInputs({ received, isRefused, commands, messages, interrupts }: Ret
 
 export function createInputs(base: RunBase, deps: InputsDeps) {
   const { muted, status } = base;
-  const { readings, onTouched } = deps;
+  const { onTouched } = deps;
   const { exchange, finish, handleFailure, afterOk } = deps.link;
   const kinds = createInputKinds(base, deps);
-  const { received, relayed, answers, commands, messages, interrupts } = kinds;
+  const { received, answers, commands, messages, interrupts } = kinds;
   const inputPlan = (): InputPlan => planInputs(kinds, deps);
 
   /** フロントからの入力を受け取る。前に受け取った分は、サーバーの今の値で置き換える（取り下げた入力は消える） */
   const doInputs = async (): Promise<Step> => {
     received.due = false;
-    const { data, failed } = await exchange("inputs", "local_inputs/list", { messages: true, interrupts: true, origins: true, commands: true, session_messages: true, acceptance_tests: true }, inputsResponse);
+    const { data, failed } = await exchange("inputs", "local_inputs/list", { messages: true, interrupts: true, origins: true, commands: true, session_messages: true, acceptance_tests: true, message_failures: true }, inputsResponse);
     if (failed !== null) {
       // 拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
       received.due = failed.kind !== "rejected";
@@ -124,7 +123,7 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
 
   return {
     /** 会話の一覧を読み直した */
-    scanned: async (reported: readonly SessionNotice[]): Promise<void> => await relayed.update(reported, readings.messageStates),
+    scanned: messages.followConversations,
     noteHanded: messages.noteHanded,
     /** 次の間隔を待たずに、入力を受け取りに行く */
     ask: (): void => {
