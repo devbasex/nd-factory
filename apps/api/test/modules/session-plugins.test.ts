@@ -62,6 +62,14 @@ describe("ハートビートの session_plugins", () => {
     ]);
   });
 
+  it("中身の一覧を持つ行は、その一覧も載せる。持たない前の版の行は、今までの項目だけで載せる", async () => {
+    const at = await setup();
+    const manifest = JSON.stringify({ name: "course", skills: ["./learn"] });
+    at.plugin("course", only(PRJ), { kind: "plugin", manifest });
+    at.plugin("release-notes", only(PRJ));
+    expect(await at.listed()).toEqual([{ session_id: ses(1), plugins: [{ ...given("course"), manifest }, given("release-notes")] }]);
+  });
+
   it("「選んだものだけ」のものは、並べていないプロジェクトと、後から作ったプロジェクトのセッションに載せない", async () => {
     const at = await setup();
     at.plugin("release-notes", only(PRJ));

@@ -9,9 +9,11 @@ import type { RepositoryReader } from "./repository.ts";
 
 type Content = PluginRow["contents"][number];
 type Kind = Content["kind"];
-export type FoundPlugin = Pick<PluginRow, "name" | "kind" | "contents">;
+export type FoundPlugin = Pick<PluginRow, "name" | "kind" | "contents" | "manifest">;
+/** コミットの SHA から、一覧の側だけに中身のあるフォルダのパスと、plugin.json にする文字列を引く */
+export type ListedManifests = (commitSha: string) => Promise<ReadonlyMap<string, string>>;
 // 追加の前に見せるもの。足せないものは problem に理由を持つ
-type ShownPlugin = FoundPlugin & { readonly secret_names: readonly string[]; readonly mcp_hosts: readonly string[]; readonly problem: PluginProblem | null };
+type ShownPlugin = Omit<FoundPlugin, "manifest"> & { readonly secret_names: readonly string[]; readonly mcp_hosts: readonly string[]; readonly problem: PluginProblem | null };
 type UnreadPlugin = { readonly name: null; readonly kind: null; readonly contents: readonly []; readonly secret_names: readonly []; readonly mcp_hosts: readonly []; readonly problem: PluginProblem };
 type Folder = { readonly path: string } & (ShownPlugin | UnreadPlugin);
 type Entry = { readonly path: string; readonly sha: string; readonly size: number; readonly isLink: boolean };
@@ -98,7 +100,12 @@ function filesIn(entries: readonly Entry[], path: string): ReadonlyMap<string, F
   return files;
 }
 
-async function pluginAt(reader: RepositoryReader, repository: string, path: string, entries: readonly Entry[]): Promise<ShownPlugin> {
+// フォルダに plugin.json があれば、それだけを使う。一覧の側の中身は引かない
+const listedFor = async (entries: readonly Entry[], path: string, commitSha: string, listed: ListedManifests): Promise<ReadonlyMap<string, string>> =>
+  entries.some((entry) => entry.path === (path === "" ? MANIFEST : `${path}/${MANIFEST}`)) ? new Map() : await listed(commitSha);
+
+// listed は、一覧の側だけに中身があるときの、plugin.json にする文字列
+async function pluginAt(reader: RepositoryReader, repository: string, path: string, entries: readonly Entry[], listed: string | undefined): Promise<ShownPlugin> {
   const files = filesIn(entries, path);
   let opened = 0;
   // 無いか JSON でなければ null
@@ -115,7 +122,8 @@ async function pluginAt(reader: RepositoryReader, repository: string, path: stri
     }
   };
 
-  if (!files.has(MANIFEST)) {
+  const isListed = listed !== undefined && files.size > 0 && !files.has(MANIFEST);
+  if (!isListed && !files.has(MANIFEST)) {
     if (!files.has(SKILL_FILE)) throw new UnreadablePlugin("plugin_invalid");
     // 単独の Skill は、フォルダの名前が Skill の名前になる。nd ランタイムが、同じ名前のプラグインに包む
     const name = pluginName.safeParse(baseOf(path === "" ? repository : path).toLowerCase());
@@ -123,7 +131,7 @@ async function pluginAt(reader: RepositoryReader, repository: string, path: stri
     return { name: name.data, kind: "skill", contents: [{ kind: "skill", name: name.data }], secret_names: [], mcp_hosts: [], problem: RESERVED_PLUGIN_NAMES.includes(name.data) ? "reserved_name" : null };
   }
 
-  const manifest = recordOf(await json(MANIFEST));
+  const manifest = recordOf(isListed ? JSON.parse(listed) : await json(MANIFEST));
   const name = pluginName.safeParse(manifest["name"]);
   if (!name.success) throw new UnreadablePlugin("plugin_invalid");
   const found = new Map<string, Content>();
@@ -210,30 +218,34 @@ async function orProblem<T>(read: () => Promise<T>): Promise<T | PluginProblem> 
 }
 
 /** 足せないものは、理由のコードを返す */
-export const readPlugin = (reader: RepositoryReader, repository: string, path: string, commitSha: string): Promise<FoundPlugin | PluginProblem> =>
+export const readPlugin = (reader: RepositoryReader, repository: string, path: string, commitSha: string, listed: ListedManifests): Promise<FoundPlugin | PluginProblem> =>
   orProblem(async () => {
-    const { name, kind, contents, problem } = await pluginAt(reader, repository, path, await entriesAt(reader, commitSha));
-    return problem ?? { name, kind, contents };
+    const entries = await entriesAt(reader, commitSha);
+    const manifest = (await listedFor(entries, path, commitSha, listed)).get(path);
+    const { name, kind, contents, problem } = await pluginAt(reader, repository, path, entries, manifest);
+    return problem ?? { name, kind, contents, ...(manifest === undefined ? {} : { manifest }) };
   });
 
-// path の下で、plugin.json か SKILL.md のあるフォルダ。プラグインの中の Skill は、そのプラグインの中身なので除く
-function foldersIn(entries: readonly Entry[], path: string): string[] {
-  const foldersOf = (file: string) => entries.flatMap(({ path: full }) => (full === file ? [""] : full.endsWith(`/${file}`) ? [full.slice(0, -file.length - 1)] : [])).filter((dir) => dir === path || under(path, dir));
-  const plugins = new Set(foldersOf(MANIFEST));
+// path の下で、plugin.json か SKILL.md のあるフォルダと、一覧の側だけに中身のあるフォルダ（listed）。プラグインの中の Skill は、そのプラグインの中身なので除く
+function foldersIn(entries: readonly Entry[], path: string, listed: readonly string[]): string[] {
+  const isInside = (dir: string) => dir === path || under(path, dir);
+  const foldersOf = (file: string) => entries.flatMap(({ path: full }) => (full === file ? [""] : full.endsWith(`/${file}`) ? [full.slice(0, -file.length - 1)] : [])).filter(isInside);
+  const plugins = new Set([...foldersOf(MANIFEST), ...listed.filter(isInside)]);
   const isInPlugin = (dir: string) => plugins.has("") || dir.split("/").some((_, k, names) => plugins.has(names.slice(0, k + 1).join("/")));
   return [...plugins, ...foldersOf(SKILL_FILE).filter((dir) => !isInPlugin(dir))].sort();
 }
 
 /** path の下のプラグインと Skill を、追加の前に見せる形で返す。commitSha が null なら、今の先頭のコミットに決める */
-export const readFolders = (reader: RepositoryReader, repository: string, path: string, commitSha: string | null): Promise<{ readonly commit_sha: string; readonly plugins: readonly Folder[]; readonly omitted: number } | PluginProblem> =>
+export const readFolders = (reader: RepositoryReader, repository: string, path: string, commitSha: string | null, listed: ListedManifests): Promise<{ readonly commit_sha: string; readonly plugins: readonly Folder[]; readonly omitted: number } | PluginProblem> =>
   orProblem(async () => {
     const sha = commitSha ?? (await headOf(reader));
     const entries = await entriesAt(reader, sha);
-    const found = foldersIn(entries, path);
+    const manifests = await listedFor(entries, path, sha, listed);
+    const found = foldersIn(entries, path, [...manifests.keys()]);
     if (found.length === 0) throw new UnreadablePlugin("plugin_invalid");
     const shown = found.filter((dir) => pluginPath.safeParse(dir).success).slice(0, PLUGIN_FOLDERS_MAX);
     const plugins = await Promise.all(shown.map(async (dir): Promise<Folder> => {
-      const read = await orProblem(() => pluginAt(reader, repository, dir, entries));
+      const read = await orProblem(() => pluginAt(reader, repository, dir, entries, manifests.get(dir)));
       return { path: dir, ...(typeof read === "string" ? { name: null, kind: null, contents: [], secret_names: [], mcp_hosts: [], problem: read } : read) };
     }));
     return { commit_sha: sha, plugins, omitted: found.length - shown.length };

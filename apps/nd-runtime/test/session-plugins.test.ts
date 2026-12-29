@@ -94,6 +94,42 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     expect(await readFile(join(root, "opt/plugins/notes/skills/notes/link.md"), "utf8")).toBe("材料");
   });
 
+  it("plugin.json の無いフォルダは、渡された中身の一覧を plugin.json にして置く。一覧が変われば、同じ SHA でも置き直す", async () => {
+    const sha = commit({ "course/learn/SKILL.md": "学ぶ" });
+    const { place, reported } = setup();
+    const written = async () => await readFile(join(root, "opt/plugins/course/.claude-plugin/plugin.json"), "utf8");
+    for (const skills of [["./learn"], ["./learn", "./more"]]) {
+      const manifest = JSON.stringify({ name: "course", skills });
+      await place([plugin(sha, { name: "course", path: "course", manifest })]);
+      expect(reported()).toEqual(["course"]);
+      expect(await written()).toBe(manifest);
+    }
+    expect(await readFile(join(root, "opt/plugins/course/learn/SKILL.md"), "utf8")).toBe("学ぶ");
+    expect((await lstat(join(root, "opt/plugins/course/.claude-plugin/plugin.json"))).mode & 0o222).toBe(0);
+  });
+
+  it("フォルダに plugin.json があれば、一覧を渡されても書き換えない。一覧の名前が選んだ名前と違えば置かない", async () => {
+    const sha = commit({ ...DEMO, "course/learn/SKILL.md": "学ぶ" });
+    const { place, reported, problems } = setup();
+    await place([plugin(sha, { manifest: JSON.stringify({ name: "demo", skills: ["./x"] }) }), plugin(sha, { name: "course", path: "course", manifest: JSON.stringify({ name: "ndf" }) })]);
+    expect(reported()).toEqual(["demo"]);
+    expect(await readFile(join(root, "opt/plugins/demo/.claude-plugin/plugin.json"), "utf8")).toBe(manifest("demo"));
+    expect(problems).toEqual(["session_plugin_refused"]);
+  });
+
+  it("コンテナの手順が、中身の一覧を知らない前の版なら、手順が替わった後に試し直して置く", async () => {
+    const sha = commit({ "course/learn/SKILL.md": "学ぶ" });
+    let isOld = true;
+    const { place, reported, m } = setup({ meddle: (step, result) => (isOld && step === "plugin-place-listed" ? { code: 2, stdout: "", stderr: "" } : result) });
+    const course = plugin(sha, { name: "course", path: "course", manifest: JSON.stringify({ name: "course", skills: ["./learn"] }) });
+    await place([course]);
+    expect(m.unplacedPlugins()).toMatchObject([{ name: "course", reason: "not_placed" }]);
+    isOld = false;
+    now += 10 * 60_000;
+    await place([course]);
+    expect(reported()).toEqual(["course"]);
+  });
+
   it.each([
     ["plugin.json の名前が ndf", { "demo/.claude-plugin/plugin.json": manifest("ndf") }],
     ["plugin.json の名前が決まった形でない", { "demo/.claude-plugin/plugin.json": manifest("../Demo") }],
@@ -267,6 +303,25 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     await h.runFor(180_000);
     expect(reports()).toEqual([[{ session_id: SES, plugins: [{ name: "demo", commit_sha: sha }] }]]);
     expect(server.invalid).toBe(0);
+  });
+
+  it("応答に、この版が知らない項目を持つプラグインがあっても、応答を断らず、plugin.json のあるものと単独の Skill を置く", async () => {
+    const sha = commit({ ...DEMO, "notes/SKILL.md": "書き方", "course/learn/SKILL.md": "学ぶ" });
+    h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const { server } = h;
+    const { docker } = dockerWithPlugins();
+    docker.containers.set("nd-relay-collector", { running: true, labels: {}, args: [] });
+    server.sessionInstructions = [instruction()];
+    server.enabledTeams = [TEAM];
+    server.featureFlags = [{ name: "plugins", on: true }];
+    // 中身の一覧を知らない前の版が、manifest を受けたときと同じ形
+    const unknown = { ...plugin(sha, { name: "course", path: "course" }), later_manifest: JSON.stringify({ name: "course" }) };
+    server.sessionPlugins = [{ session_id: SES, plugins: [unknown, plugin(sha), plugin(sha, { name: "notes", path: "notes" })] }];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => server.heartbeats.at(-1)?.unplaced_plugins !== undefined);
+    expect((await placed()).toSorted()).toEqual(["demo", "notes"]);
+    expect(server.heartbeats.at(-1)?.unplaced_plugins).toMatchObject([{ name: "course", reason: "refused" }]);
   });
 
   it("取得できなかったものを、ハートビートの unplaced_plugins で毎回報告し、取得できたら載せない", async () => {

@@ -268,6 +268,9 @@ describe("ファイルの配置", () => {
     expect(calls.at(-1)).toMatchObject({ args: ["exec", "--interactive", "--user", "0", target, "bash", "/opt/nd-session/session.sh", "plugins-keep"], input: JSON.stringify({ demo: mark }) });
     await run({ name: "session_plugin_place", ...session, plugin: PLUGIN, pack: "UEFDSw==" });
     expect(calls.at(-1)).toMatchObject({ args: ["exec", "--interactive", "--user", "0", target, "bash", "/opt/nd-session/session.sh", "plugin-place", "demo", "demo", PLUGIN.commit_sha, mark, String(20 * 1024 * 1024)], input: "UEFDSw==" });
+    const listed = JSON.stringify({ name: "demo", skills: ["./a"] });
+    await run({ name: "session_plugin_place", ...session, plugin: { ...PLUGIN, manifest: listed }, pack: "UEFDSw==" });
+    expect(calls.at(-1)!.args.slice(7)).toEqual(["plugin-place-listed", "demo", "demo", PLUGIN.commit_sha, JSON.stringify(["acme/skills", "demo", PLUGIN.commit_sha, listed]), String(20 * 1024 * 1024), listed]);
   });
 
   it("空の文字列か、置かない頼みなら、前に置いたものを消す", async () => {

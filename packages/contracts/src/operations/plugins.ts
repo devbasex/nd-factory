@@ -133,14 +133,14 @@ const PROJECTS_MAX = 100;
 const projectIds = z.array(idOf("prj")).min(1).max(PROJECTS_MAX);
 
 export const PLUGIN_OPERATIONS = [
-  // リポジトリの path の下で、plugin.json か SKILL.md のあるフォルダを、追加の前に見せる。commit_sha を省くと、今の先頭のコミットに決める
+  // リポジトリの path の下で、plugin.json か SKILL.md のあるフォルダと、公式の一覧の側に中身の一覧があるフォルダを、追加の前に見せる。commit_sha を省くと、今の先頭のコミットに決める
   read("plugin_catalog.get", ["F2"], {
     item: z.strictObject({ repository: githubRepo, path: pluginPath, commit_sha: commitSha.optional() }),
     result: okItem(catalogItem),
     reasons: [
       FEATURE_DISABLED,
       ...OPENING,
-      // その SHA が無いか、path の下に plugin.json も SKILL.md も無い
+      // その SHA が無いか、path の下に、見せるフォルダが 1 つも無い
       { code: "plugin_invalid", status: 409, when: "always" },
       // ファイルが多すぎて、GitHub が一覧を途中で切った
       { code: "plugin_too_large", status: 409, when: "always" },

@@ -101,14 +101,20 @@ class Talk {
 const claudeEnv = (config: string): string[] =>
   Object.entries({ CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_OAUTH_TOKEN: `fake-${config.split("/").at(-1) ?? ""}`, ANTHROPIC_BASE_URL: "http://127.0.0.1:8099", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_UPDATES: "1" }).flatMap(([name, value]) => ["--env", `${name}=${value}`]);
 
+// marketplace.json の側だけに中身の一覧があるプラグイン。フォルダに plugin.json が無い
+const MANIFESTS: Readonly<Record<string, string>> = { course: JSON.stringify({ name: "course", skills: ["./learn"] }) };
+const CHOSEN = ["course", "demo", "notes"];
+
 const uses = async (talk: Talk): Promise<void> => {
   await talk.answers("Skill", { skill: "notes:notes" }, "Skill の中身");
   await talk.answers("Skill", { skill: "demo:hello" }, "プラグインの中身");
+  await talk.answers("Skill", { skill: "course:learn" }, "一覧の側の Skill の中身");
   await talk.answers("mcp__plugin_demo_adder__add", { a: 2, b: 40 }, '"text":"42"');
 };
 const lacks = async (talk: Talk): Promise<void> => {
   await talk.answers("Skill", { skill: "notes:notes" }, "Unknown skill");
   await talk.answers("Skill", { skill: "demo:hello" }, "Unknown skill");
+  await talk.answers("Skill", { skill: "course:learn" }, "Unknown skill");
   await talk.answers("mcp__plugin_demo_adder__add", { a: 2, b: 40 }, "No such tool available");
 };
 
@@ -123,6 +129,7 @@ describe("本人が入れたプラグインを、本物の Claude Code の会話
       "demo/.claude-plugin/plugin.json": JSON.stringify({ name: "demo", version: "1.0.0" }),
       "demo/.mcp.json": JSON.stringify({ mcpServers: { adder: { command: "node", args: ["/srv/peers.ts", "mcp"] } } }),
       "demo/skills/hello/SKILL.md": "---\nname: hello\ndescription: あいさつ\n---\nプラグインの中身\n",
+      "course/learn/SKILL.md": "---\nname: learn\ndescription: 学ぶ\n---\n一覧の側の Skill の中身\n",
       "notes/SKILL.md": "---\nname: notes\ndescription: 書き方\n---\nSkill の中身\n",
     });
     must(["run", "--detach", "--name", CONTAINER, "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "node", "--entrypoint", "sleep", IMAGE, "infinity"]);
@@ -174,7 +181,7 @@ describe("本人が入れたプラグインを、本物の Claude Code の会話
   };
   const listed = () => asUser(`ls ${PLUGINS}`).stdout.split("\n").filter((name) => name !== "");
   const choose = async (names: readonly string[]): Promise<void> => {
-    h.server.sessionPlugins = [{ session_id: SES, plugins: names.map((name) => ({ name, repository: "acme/skills", path: name, commit_sha: sha })) }];
+    h.server.sessionPlugins = [{ session_id: SES, plugins: names.map((name) => ({ name, repository: "acme/skills", path: name, commit_sha: sha, ...(MANIFESTS[name] === undefined ? {} : { manifest: MANIFESTS[name] }) })) }];
     await beat(() => listed().join() === names.join());
   };
   const open = async (config: string): Promise<Talk> => {
@@ -186,7 +193,7 @@ describe("本人が入れたプラグインを、本物の Claude Code の会話
   it("会話の途中で足すと次の発言から使え、アカウントを切り替えても使え、消すと使えなくなる", async () => {
     const first = await open(`${HOME}/.claude`);
     await lacks(first);
-    await choose(["demo", "notes"]);
+    await choose(CHOSEN);
     await uses(first);
 
     // アカウントの側に自分の skills フォルダがある形でも届く
@@ -201,7 +208,7 @@ describe("本人が入れたプラグインを、本物の Claude Code の会話
   });
 
   it("置いたものは root のもので、中の利用者は読めるが、書き換え・追加・削除・置き換えのどれもできない", async () => {
-    await choose(["demo", "notes"]);
+    await choose(CHOSEN);
     const skill = `${PLUGINS}/demo/skills/hello/SKILL.md`;
     expect(asUser(`find ${PLUGINS} ! -user root`).stdout).toBe("");
     expect(asUser(`cat ${skill}`).stdout).toContain("プラグインの中身");
@@ -210,10 +217,10 @@ describe("本人が入れたプラグインを、本物の Claude Code の会話
   });
 
   it("ndf run のワーカーの Claude Code には見えない", async () => {
-    await choose(["demo", "notes"]);
+    await choose(CHOSEN);
     const { stdout } = docker(["exec", ...claudeEnv(`${HOME}/.claude`), "--workdir", `${HOME}/web`, CONTAINER, "claude", "-p", "--append-system-prompt", "あなたは開発者です。", "--output-format", "stream-json", "--verbose", "依頼"]);
     const init = stdout.split("\n").find((line) => line.includes('"subtype":"init"')) ?? "";
     expect(init).toContain('"plugins"');
-    expect(init).not.toMatch(/demo|notes/);
+    expect(init).not.toMatch(/course|demo|notes/);
   });
 });

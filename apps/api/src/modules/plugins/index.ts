@@ -11,10 +11,10 @@ import { createProjectsOfTeams, load, loadAll, type Loaded, personOf } from "../
 import { type FeatureFlags, whenFlagOn } from "../saas/index.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
-import { type CatalogCopies, type CatalogEntry, matches, readThroughCopy } from "./catalog.ts";
+import { type CatalogCopies, type CatalogEntry, type CopiedEntry, copiedManifests, matches, readThroughCopy } from "./catalog.ts";
 import { connectorEntries } from "./catalog-connectors.ts";
 import { OFFICIAL_REPOSITORY, officialEntries } from "./catalog-official.ts";
-import { type FoundPlugin, readFolders, readPlugin } from "./contents.ts";
+import { type FoundPlugin, type ListedManifests, readFolders, readPlugin } from "./contents.ts";
 import { repositoryOpener, type RepositoryReader } from "./repository.ts";
 import { isInScope, staysWithin, withFuture, withoutUnseen, withProjects } from "./scope.ts";
 import { unplacedReasonsOf } from "./unplaced.ts";
@@ -94,10 +94,14 @@ async function reading<T>({ github }: PluginModuleDeps, ctx: HandlerContext, cal
   }
 }
 
+// 公式の一覧の写しにある、このリポジトリの中身の一覧
+const listedOf = ({ copies, log }: PluginModuleDeps, repository: string): ListedManifests => async (commitSha) =>
+  copies === undefined ? new Map() : await copiedManifests({ copies, log }, "official", repository, commitSha);
+
 // その SHA のプラグインを読む。others は、名前が重なってはならない本人のほかの選択
-const find = (deps: PluginModuleDeps, ctx: HandlerContext, caller: Caller, { repository, path, commit_sha }: Place, others: readonly Loaded<PluginRow>[]): Promise<FoundPlugin | HandlerOutput> =>
+const find = (deps: PluginModuleDeps, ctx: HandlerContext, caller: Caller, { repository, path, commit_sha }: Place, others: readonly Loaded<PluginRow>[], listed = listedOf(deps, repository)): Promise<FoundPlugin | HandlerOutput> =>
   reading(deps, ctx, caller, repository, async (reader) => {
-    const found = await readPlugin(reader, repository, path, commit_sha);
+    const found = await readPlugin(reader, repository, path, commit_sha, listed);
     if (typeof found === "string") return refused(409, found);
     return others.some(({ row }) => row.name === found.name) ? refused(409, "name_taken") : found;
   });
@@ -106,13 +110,13 @@ const find = (deps: PluginModuleDeps, ctx: HandlerContext, caller: Caller, { rep
 const catalogHandler = (deps: PluginModuleDeps): Handler => async (raw, ctx) => {
   const { repository, path, commit_sha } = raw as Omit<Place, "commit_sha"> & Partial<Place>;
   return await reading(deps, ctx, await callerOf(ctx), repository, async (reader): Promise<HandlerOutput> => {
-    const found = await readFolders(reader, repository, path, commit_sha ?? null);
+    const found = await readFolders(reader, repository, path, commit_sha ?? null, listedOf(deps, repository));
     return typeof found === "string" ? refused(409, found) : { result: { ok: true, item: { repository, ...found } }, writes: [] };
   });
 };
 
 // 検索の元ごとに、読んで同じ形の一覧にする部品。読めず、前の写しも無ければ null
-const CATALOG_SOURCES: Readonly<Record<CatalogEntry["source"], (deps: PluginModuleDeps, ctx: HandlerContext) => Promise<readonly CatalogEntry[] | null>>> = {
+const CATALOG_SOURCES: Readonly<Record<CatalogEntry["source"], (deps: PluginModuleDeps, ctx: HandlerContext) => Promise<readonly CopiedEntry[] | null>>> = {
   connectors: async ({ flags }, ctx) => connectorEntries(await flags.valuesFor(personOf(ctx))),
   official: async ({ github, copies, log }, ctx) => {
     if (github === null || copies === undefined) return null;
@@ -131,7 +135,7 @@ const searchHandler = (deps: PluginModuleDeps): Handler => async (raw, ctx) => {
   const { source, query = "", kind, ...paging } = raw as Search;
   const entries = await CATALOG_SOURCES[source](deps, ctx);
   if (entries === null) return refused(503, "catalog_unavailable");
-  const found = entries.filter((entry) => (kind === undefined || entry.kind === kind) && matches(entry, query));
+  const found = entries.filter((entry) => (kind === undefined || entry.kind === kind) && matches(entry, query)).map(({ manifest: _manifest, ...entry }) => entry);
   return { result: { ok: true, ...pageOf(found, (entry) => entry.name, paging) }, writes: [] };
 };
 
@@ -205,11 +209,14 @@ const updateHandler = (deps: PluginModuleDeps): Handler => async (raw, ctx) => {
   if (serial === null || commit_sha === undefined || commit_sha === row.commit_sha) {
     return { result: changed(kept, version + 1), writes: [replaceRead({ table: "users", codec: pluginCodec, read, next: kept, onConflict: "version_mismatch" })] };
   }
-  const found = await find(deps, ctx, caller, { ...row, commit_sha }, plugins.filter((p) => p !== read));
+  // 前の SHA の中身の一覧は、写しからは消えていることがあるので、行に残したものを使う
+  const { previous_manifest: previous } = row;
+  const listed: ListedManifests | undefined = commit_sha === row.previous_commit_sha && previous !== undefined ? async () => new Map([[row.path, previous]]) : undefined;
+  const found = await find(deps, ctx, caller, { ...row, commit_sha }, plugins.filter((p) => p !== read), listed);
   if ("result" in found) return found;
   // 見つけていた新しい SHA は、前の SHA から見たものなので残さない
-  const { latest: _latest, ...rest } = kept;
-  const next = { ...rest, ...found, commit_sha, previous_commit_sha: row.commit_sha };
+  const { latest: _latest, manifest, previous_manifest: _previous, ...rest } = kept;
+  const next = { ...rest, ...found, commit_sha, previous_commit_sha: row.commit_sha, ...(manifest === undefined ? {} : { previous_manifest: manifest }) };
   return {
     result: changed(next, version + 1),
     writes: [replaceRead({ table: "users", codec: pluginCodec, read, next, onConflict: "version_mismatch" }), serial],

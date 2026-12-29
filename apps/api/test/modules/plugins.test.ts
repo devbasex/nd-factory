@@ -7,9 +7,10 @@ import { createClock } from "@nd-factory/core/clock";
 import { dispatch } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sessionPlugins } from "../../src/modules/local/containers.ts";
 import { createGithubApp } from "../../src/modules/projects/github-app.ts";
+import { memoryCopies } from "./memory-copies.ts";
 import { delegation, human, id, INC, MCH, MEMBER, mission, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, type Result, T0, TEAM, uuid, world } from "./world.ts";
 
 // plugin_catalog.get・plugins.list・plugins.create・plugins.update・plugins.delete（docs/nd-factory/plugins.md の「API と記録」「委任の範囲」「読めるリポジトリ」「名前の重なり」）。
@@ -18,6 +19,7 @@ import { delegation, human, id, INC, MCH, MEMBER, mission, OTHER_TEAM, OUTSIDER,
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs1", format: "pem" } });
 const [SHA, NEXT] = ["a".repeat(40), "b".repeat(40)];
 const oidOf = (text: string) => createHash("sha1").update(text).digest("hex");
+const OFFICIAL = "anthropics/claude-plugins-official";
 const HIDDEN_PRJ = id("prj", 7);
 const LATER_PRJ = id("prj", 8);
 const AT = "2026-12-01T00:00:00.000Z";
@@ -95,6 +97,26 @@ const REPOS: Record<string, Repo> = {
       },
     },
   },
+  // 一覧の側だけに中身があるもの。plugin.json のある both は、一覧の側の中身を使わない
+  [OFFICIAL]: {
+    isPublic: true,
+    commits: {
+      [SHA]: {
+        ".claude-plugin/marketplace.json": JSON.stringify({
+          plugins: [
+            { name: "course", source: { source: "git-subdir", url: "acme-open/course", path: "skills", sha: SHA }, strict: false, skills: ["./learn"] },
+            { name: "go-lsp", source: "./plugins/go-lsp", strict: false, lspServers: { gopls: { command: "gopls" } } },
+            { name: "both", source: "./plugins/both", skills: ["./extra"] },
+            { name: "asks-in-list", source: "./plugins/asks-in-list", userConfig: { token: { type: "string", required: true, sensitive: true } } },
+          ],
+        }),
+        "plugins/go-lsp/README.md": "x",
+        "plugins/asks-in-list/README.md": "x",
+        ...under("plugins/both", { ...manifest("both"), "commands/run.md": "x", "extra/SKILL.md": "x" }),
+      },
+    },
+  },
+  "acme-open/course": { isPublic: true, commits: { [SHA]: { "skills/learn/SKILL.md": "x", "skills/other/SKILL.md": "x" }, [NEXT]: { "skills/learn/SKILL.md": "y" } } },
   "acme-open/many": { isPublic: true, commits: { [SHA]: Object.fromEntries(Array.from({ length: 53 }, (_, n) => [`skills/s${String(n).padStart(2, "0")}/SKILL.md`, "x"])) } },
   "acme-open/linked": { isPublic: true, links: ["hooks"], commits: { [SHA]: { ...manifest("linked"), hooks: "../elsewhere" } } },
   "acme/mine": { isPublic: false, commits: { [SHA]: manifest("mine"), [NEXT]: manifest("mine") } },
@@ -151,6 +173,8 @@ function fakeGithub() {
       for (const text of Object.values(tree.files)) blobs.set(oidOf(text), text);
       return Response.json({ truncated: false, tree: Object.entries(tree.files).map(([path, text]) => ({ path, mode: tree.links.includes(path) ? "120000" : "100644", type: "blob", sha: oidOf(text), size: text.length })) });
     }
+    const file = /^\/contents\/(.+)$/.exec(rest)?.[1];
+    if (file !== undefined) return Response.json({ content: Buffer.from(repo.commits[new URL(input.url).searchParams.get("ref") ?? ""]?.[file] ?? "").toString("base64") });
     const blob = blobs.get(/^\/git\/blobs\/(\w+)$/.exec(rest)?.[1] ?? "");
     return blob === undefined ? missing() : Response.json({ content: Buffer.from(blob).toString("base64"), encoding: "base64" });
   };
@@ -168,7 +192,8 @@ function setup({ on = true }: { on?: boolean } = {}) {
   const clock = createClock(() => T0);
   const log = createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, (line) => lines.push(line));
   const github = createGithubApp({ appId: "77", clientId: "acme-client", slug: "acme-app", clientSecretId: "secret", privateKeyId: "key" }, async () => privateKey, { clock, log, fetch: hub.fetch });
-  const w = world({ github, logSink: (line) => lines.push(line) });
+  const copies = memoryCopies();
+  const w = world({ github, copies, logSink: (line) => lines.push(line) });
   w.table.seed("saas", writeRow(globalFlagCodec, { ...BASE, name: "plugins", on, updated_at: AT }));
   // 本人のもう 1 つのプロジェクト。AGENT の委任の範囲の外にある
   w.project(HIDDEN_PRJ, TEAM, { name: "acme-hidden" });
@@ -195,7 +220,7 @@ function setup({ on = true }: { on?: boolean } = {}) {
   // セッションの番号ごとの、ハートビートが渡すプラグインの名前
   const given = async () => Object.fromEntries((await sessionPlugins(w.db, { machineId: MCH, userId: OWNER })).map(({ session_id, plugins }) => [session_id, plugins.map((p) => p.name)]));
   const audits = (operation: string) => w.table.rows("audit").filter((row) => row["operation"] === operation && row["item_index"] !== undefined);
-  return { w, hub, lines, add, added, look, list, update, remove, rows, given, audits };
+  return { w, hub, copies, lines, add, added, look, list, update, remove, rows, given, audits };
 }
 
 describe("本人の選択", () => {
@@ -474,6 +499,70 @@ describe("追加の前に見せる中身", () => {
     const at = setup();
     at.hub.state.limited = true;
     expect(await at.look(ME, "acme-open/tools")).toEqual(refusal(503, "github_rate_limited"));
+  });
+});
+
+describe("一覧の側だけに中身の一覧があるプラグイン", () => {
+  const COURSE = JSON.stringify({ name: "course", skills: ["./learn"] });
+  const listed = async () => {
+    const at = setup();
+    const { items } = await at.w.read(ME, "plugin_catalog.list", { source: "official" });
+    return { ...at, items };
+  };
+  const passed = async (at: ReturnType<typeof setup>) => (await sessionPlugins(at.w.db, { machineId: MCH, userId: OWNER }))[0]!.plugins;
+
+  it("検索の一覧に出て、中身を見られ、同じ所と SHA だけの要求で足せる。中身の一覧は、行とセッションに渡す一覧に載る", async () => {
+    const at = await listed();
+    expect(at.items.map((entry) => entry["name"])).toEqual(["asks-in-list", "both", "course", "go-lsp"]);
+    expect(JSON.stringify(at.items)).not.toContain("manifest");
+    const place = at.items.find((entry) => entry["name"] === "course")!["place"] as { repository: string; path: string; commit_sha: string };
+    expect(await at.look(ME, place.repository, place.path, place.commit_sha)).toMatchObject({
+      item: { plugins: [{ path: "skills", name: "course", kind: "plugin", contents: [{ kind: "skill", name: "learn" }], problem: null }], omitted: 0 },
+    });
+    expect(await at.w.call(ME, "plugins.create", place)).toMatchObject({ ok: true, item: { name: "course" } });
+    expect(at.rows()).toMatchObject([{ name: "course", kind: "plugin", manifest: COURSE }]);
+    expect(await passed(at)).toEqual([{ name: "course", ...place, manifest: COURSE }]);
+    expect(await at.list()).toMatchObject([{ name: "course", contents: [{ kind: "skill", name: "learn" }] }]);
+  });
+
+  it("上のフォルダを指しても見せ、足せない理由は、plugin.json のあるものと同じに見る", async () => {
+    const at = await listed();
+    expect(await at.look(ME, OFFICIAL, "", SHA)).toMatchObject({
+      item: { plugins: [{ name: "asks-in-list", problem: "plugin_needs_secret_setting" }, { name: "both" }, { name: "go-lsp", contents: [{ kind: "lsp_server", name: "gopls" }], problem: null }] },
+    });
+    expect(await at.add(ME, OFFICIAL, "plugins/asks-in-list")).toEqual(refusal(409, "plugin_needs_secret_setting"));
+  });
+
+  it("フォルダに plugin.json があれば、それだけを使い、一覧の側の中身は残さない", async () => {
+    const at = await listed();
+    await at.added(ME, OFFICIAL, "plugins/both");
+    expect(at.rows()).toMatchObject([{ name: "both", contents: [{ kind: "command", name: "run" }] }]);
+    expect(at.rows()[0]).not.toHaveProperty("manifest");
+    expect(await passed(at)).toEqual([{ name: "both", repository: OFFICIAL, path: "plugins/both", commit_sha: SHA }]);
+  });
+
+  it("写しに無い SHA では足せない。写しを読めなくても、plugin.json か SKILL.md のあるものは足せる", async () => {
+    const at = await listed();
+    expect(await at.add(ME, "acme-open/course", "skills", NEXT)).toEqual(refusal(409, "plugin_invalid"));
+    vi.spyOn(at.copies, "read").mockRejectedValue(new Error("unreachable"));
+    expect(await at.add(ME, "acme-open/course", "skills")).toEqual(refusal(409, "plugin_invalid"));
+    await at.added(ME, "acme-open/course", "skills/learn");
+    await at.added(ME, "acme-open/tools");
+    expect(at.lines.some((line) => line.includes("検索の元の写しを読めない"))).toBe(true);
+  });
+
+  it("更新すると新しい SHA の中身の一覧に替え、写しから消えた前の SHA へも戻せる", async () => {
+    const at = await listed();
+    const { plugin_id } = await at.added(ME, "acme-open/course", "skills");
+    const next = JSON.stringify({ name: "course", skills: ["./learn"], commands: ["./x.md"] });
+    const copy = JSON.parse(at.copies.texts.get("official")!.text) as { copy: { entries: { name: string; manifest?: string; place: { commit_sha: string } }[] } };
+    const entry = copy.copy.entries.find(({ name }) => name === "course")!;
+    Object.assign(entry, { manifest: next, place: { ...entry.place, commit_sha: NEXT } });
+    at.copies.texts.set("official", { text: JSON.stringify(copy), tag: "next" });
+    expect(await at.update(ME, { plugin_id, version: 1, commit_sha: NEXT })).toMatchObject({ ok: true });
+    expect(at.rows()).toMatchObject([{ commit_sha: NEXT, manifest: next, previous_manifest: COURSE }]);
+    expect(await at.update(ME, { plugin_id, version: 2, commit_sha: SHA })).toMatchObject({ ok: true });
+    expect(at.rows()).toMatchObject([{ commit_sha: SHA, manifest: COURSE, previous_manifest: next }]);
   });
 });
 
