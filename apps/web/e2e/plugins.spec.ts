@@ -67,7 +67,6 @@ const LISTED = [
   listed("outline", "Outline a document", { contents: [{ kind: "skill", name: "outline" }] }),
   listed("table-reader", "Read tables and write SQL", { contents: [{ kind: "command", name: "query" }] }),
 ];
-const CONNECTORS = ["notion", "calendar", "tickets"].map((name) => ({ source: "connectors", name, title: { en: name, ja: name }, description: { en: "Search and read", ja: "検索と読み取り" }, kind: "connector", place: null }));
 
 type Server = { world: LocalWorld; rows: Row[]; failUpdate: boolean };
 
@@ -79,7 +78,7 @@ function serverOf({ rows = [NOTES, TOOLS], on = true, locale = "ja" }: { rows?: 
   server.world.replies = {
     "users.get": { ok: true, item: { ...SELF, locale } },
     "feature_flags.get": { ok: true, item: { flags: [{ name: "plugins", on }] } },
-    "plugin_catalog.list": ({ source }: Row) => listOf(source === "official" ? LISTED.map(({ entry }) => entry) : CONNECTORS),
+    "plugin_catalog.list": listOf(LISTED.map(({ entry }) => entry)),
     "plugin_catalog.get": ({ repository, path, commit_sha }: Row) => {
       if (repository === "acme/kit") return { ok: true, item: { repository, commit_sha: KIT_SHA, plugins: KIT, omitted: 0 } };
       const shared = { secret_names: [], mcp_hosts: [], problem: null };
@@ -399,7 +398,7 @@ for (const width of [1280, 390]) {
 
 const searchBox = (page: Page) => adding(page).getByRole("searchbox");
 const found = (page: Page, name: string) => adding(page).locator(`[data-offer="${name}"]`);
-const offersIn = (page: Page, id: "connectors" | "official" | "own") => adding(page).locator(`[data-group="${id}"] [data-offer]`).evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset["offer"]));
+const offersIn = (page: Page, id: "official" | "own") => adding(page).locator(`[data-group="${id}"] [data-offer]`).evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset["offer"]));
 const ADD_PAGE = `${PAGE}&add=1`;
 
 const SEARCH_WORDS = {
@@ -438,39 +437,37 @@ for (const locale of ["ja", "en"] as const) {
   }
 }
 
-test("検索していない間は、まとまりごとに 2 件ずつ出て、「すべて表示」で残りも出る。切り替えると、コネクタだけ・Skill だけを持つものだけになる", async ({ page }) => {
+test("検索していない間は、まとまりごとに 2 件ずつ出て、「すべて表示」で残りも出る。切り替えると、Skill だけを持つものだけになる", async ({ page }) => {
   await open(page, { path: ADD_PAGE });
-  const expectOffers = async (connectors: string[], official: string[], own: string[]) => {
-    await expect.poll(() => offersIn(page, "connectors")).toEqual(connectors);
+  const expectOffers = async (official: string[], own: string[]) => {
     await expect.poll(() => offersIn(page, "official")).toEqual(official);
     await expect.poll(() => offersIn(page, "own")).toEqual(own);
   };
   const own = ["release-notes", "deploy-tools"];
-  const few = [["notion", "calendar"], ["code-check", "chat-bridge"], own] as const;
-  await expectOffers([...few[0]], [...few[1]], own);
+  const few = ["code-check", "chat-bridge"];
+  await expectOffers(few, own);
   // 2 件のまとまりには出さない
-  await expect(adding(page).getByRole("button", { name: /をすべて表示$/ })).toHaveCount(2);
+  await expect(adding(page).getByRole("button", { name: /をすべて表示$/ })).toHaveCount(1);
 
   const kind = (name: string) => adding(page).getByRole("group", { name: "種類" }).getByRole("button", { name, exact: true });
+  // トグルが Off の間は、コネクタを並べない
   await kind("コネクタ").click();
-  await expectOffers([...few[0]], [], []);
+  await expectOffers([], []);
   await kind("Skills").click();
-  await expectOffers([], ["slides", "outline"], ["release-notes"]);
+  await expectOffers(["slides", "outline"], ["release-notes"]);
   await expect(adding(page).locator('[data-part="checking"]')).toHaveCount(0);
   await kind("すべて").click();
-  await expectOffers([...few[0]], [...few[1]], own);
+  await expectOffers(few, own);
 
   await adding(page).getByRole("button", { name: "Anthropic の公式の一覧をすべて表示" }).click();
-  await expectOffers([...few[0]], LISTED.map(({ entry }) => entry.name), own);
-  await adding(page).getByRole("button", { name: "コネクタをすべて表示" }).click();
-  await expectOffers(["notion", "calendar", "tickets"], LISTED.map(({ entry }) => entry.name), own);
+  await expectOffers(LISTED.map(({ entry }) => entry.name), own);
   // 残りの行の中身は、見えてから読む
   await found(page, "table-reader").scrollIntoViewIfNeeded();
   await expect(found(page, "table-reader").locator('[data-part="counts"]')).toHaveText("中身: コマンド 1");
 
   await kind("Skills").click();
   await searchBox(page).fill("deck");
-  await expectOffers([], ["slides"], []);
+  await expectOffers(["slides"], []);
 });
 
 test("行に提供元・種類・用途・中身の数が出て、追加できないものには「追加」の代わりに理由が出る", async ({ page }) => {
@@ -486,8 +483,6 @@ test("行に提供元・種類・用途・中身の数が出て、追加でき�
   await expect(bridge.getByRole("button", { name: "chat-bridge の中身を見る" })).toBeVisible();
   await expect(bridge.getByRole("button", { name: /を追加$/ })).toHaveCount(0);
 
-  await expect(found(page, "notion")).toContainText("nd-factory が用意");
-  await expect(found(page, "notion").locator("[data-reason]")).toContainText("コネクタの接続は、まだ使えません");
   await expect(found(page, "release-notes")).toContainText("GitHub: acme/skills");
 });
 
