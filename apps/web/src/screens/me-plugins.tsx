@@ -4,28 +4,29 @@ import { Link, useSearchParams } from "react-router";
 import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import type { MessageKey } from "../i18n/translate.ts";
+import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConnectorItem, ConnectorNotes, type Connectors, ConnectorsUnread, useConnectors } from "./me-connectors.tsx";
 import { PLUGIN_ADD_PATH, PluginAdd } from "./me-plugin-add.tsx";
-import { isSkillOnly, PluginContents } from "./me-plugin-offer.tsx";
+import { NewVersion, ProjectChoice, projectChange, type UseSpot } from "./me-plugin-more.tsx";
+import { isSkillOnly, PluginContents, refusedKey } from "./me-plugin-offer.tsx";
 import { KindSwitch, type PluginKind } from "./me-plugin-search.tsx";
 import { type Notice, usePluginRemoval } from "./plugin-removal.ts";
 import { type ItemView, useOpenItem } from "./settings/settings-frame.tsx";
 import type { GroupScope } from "./shared/account-groups.ts";
-import { type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
+import { type Change, type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
 import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "./shared/read.ts";
 
-// R14 の「プラグイン」（docs/nd-factory/plugins.md の「「プラグイン」のページ」）。アカウントに入れたプラグインと Skill・つないだコネクタの一覧・有効と無効・削除。?add=1 の間は、追加するページを代わりに出す。
+// R14 の「プラグイン」（docs/nd-factory/plugins.md の「「プラグイン」のページ」）。アカウントに入れたプラグインと Skill・つないだコネクタの一覧・有効と無効・使うプロジェクト・更新・削除。?add=1 の間は、追加するページを代わりに出す。
 // フィーチャートグル plugins が Off の間は、me.tsx がこの一覧を描かず、項目は「シークレット」のままにする
 
 type Plugin = ListRow<"plugins.list">;
 export type PluginCounts = { all: number; enabled: number };
 
 // onCount は、読めた数を設定の項目の行へ返す。読めていなければ null。group は、アカウントグループを 2 つ以上持つ人が選んでいるもの。
-// ready は、フロントの送信の口がそろったか
-type Props = { client: RouteClient<"R14">; io: ScreenIo; group: GroupScope | undefined; ready: boolean; onCount: (counts: PluginCounts | null) => void };
+// projects は、見えるプロジェクトの ID と名前（読めていなければ null）。ready は、フロントの送信の口がそろったか
+type Props = { projects: ReadonlyMap<string, string> | null; client: RouteClient<"R14">; io: ScreenIo; group: GroupScope | undefined; ready: boolean; onCount: (counts: PluginCounts | null) => void };
 
 const MATCHES: Record<PluginKind, (plugin: Plugin) => boolean> = { all: () => true, connectors: () => false, skills: isSkillOnly };
 
@@ -89,7 +90,7 @@ function usePluginsRead(client: Props["client"], io: ScreenIo): PluginsRead {
   return read;
 }
 
-/** 有効と無効の切り替えと削除。shown は、押した結果を重ねた一覧。読めていなければ null */
+/** 有効と無効の切り替え・使うプロジェクト・更新・削除。shown は、押した結果を重ねた一覧。読めていなければ null */
 function usePluginActions(client: Props["client"], io: ScreenIo, read: PluginsRead, connectors: Connectors | null) {
   const plugins = valueOf(read);
   const save = useInstantSave<Plugin, "R14">(client, io, {
@@ -98,13 +99,18 @@ function usePluginActions(client: Props["client"], io: ScreenIo, read: PluginsRe
     stateOf: (id) => plugins?.find(({ plugin_id }) => plugin_id === id),
     versionOf: ({ version }) => version,
     confirmed: ({ version }, after) => ({ ...after, version: version as number }),
+    // not_found は、リポジトリでなく、ほかで削除した行のことがある
+    rejectedKey: (_status, reason) => (reason === "not_found" ? reasonKey(reason) : refusedKey(reason)),
   });
   const removal = usePluginRemoval(client, io);
-  const toggle = (plugin: Plugin) => {
+  const press = (change: Change<Plugin>) => {
     removal.clear();
     connectors?.clear();
+    save.press(change);
+  };
+  const toggle = (plugin: Plugin) => {
     const { plugin_id, name } = plugin;
-    save.press({
+    press({
       target: plugin_id,
       part: "enabled",
       next: (now) => ({ ...now, enabled: !plugin.enabled }),
@@ -114,12 +120,31 @@ function usePluginActions(client: Props["client"], io: ScreenIo, read: PluginsRe
       undo: { done: { key: "screens.plugins.undone", params: { name } } },
     });
   };
+  const use = (plugin: Plugin, spot: UseSpot) => {
+    const { plugin_id, name } = plugin;
+    press(projectChange(plugin, spot, { target: plugin_id, name, send: (values, version) => ({ op: "plugins.update", values, ids: { plugin_id }, check: { version } }) }));
+  };
+  // contents は、読めていた新しい中身。元に戻すと、前の SHA へ戻す
+  const update = (plugin: Plugin, sha: Plugin["commit_sha"], contents: Plugin["contents"]) => {
+    const { plugin_id, name } = plugin;
+    press({
+      target: plugin_id,
+      part: "version",
+      next: (now) => ({ ...now, commit_sha: sha, previous_commit_sha: now.commit_sha, latest_commit_sha: null, contents }),
+      call: (after, base) => ({ op: "plugins.update", values: { commit_sha: after.commit_sha }, ids: { plugin_id }, check: { version: base.version } }),
+      landed: (now, after) => now.commit_sha === after.commit_sha,
+      done: { key: "screens.plugins.version.done", params: { name } },
+      undo: { done: { key: "screens.plugins.undone", params: { name } } },
+      // 名前と中身は、替えた SHA のものを読み直す
+      onSaved: read.reload,
+    });
+  };
   const remove = (plugin: Plugin) => {
     save.clear();
     connectors?.clear();
     void removal.remove(plugin);
   };
-  return { save, removal, shown: plugins?.map((plugin) => save.shown(plugin.plugin_id) ?? plugin) ?? null, toggle, remove };
+  return { save, removal, shown: plugins?.map((plugin) => save.shown(plugin.plugin_id) ?? plugin) ?? null, toggle, use, update, remove };
 }
 type PluginActions = ReturnType<typeof usePluginActions>;
 
@@ -135,7 +160,7 @@ function foundIn(shown: readonly Plugin[] | null, connectors: Connectors | null,
   return { plugins, linked, isNothing: plugins.length === 0 && linked.length === 0 && connectors.rows !== null };
 }
 
-function Plugins({ client, io, group, onCount, connectors }: Props & { connectors: Connectors | null }) {
+function Plugins({ client, io, group, projects, onCount, connectors }: Props & { connectors: Connectors | null }) {
   const { t } = useI18n();
   const online = io.online();
   const read = usePluginsRead(client, io);
@@ -163,8 +188,8 @@ function Plugins({ client, io, group, onCount, connectors }: Props & { connector
           <input type="search" aria-label={t("screens.plugins.find")} placeholder={t("screens.plugins.find")} value={find} onChange={(event) => setFind(event.target.value)} />
           <KindSwitch kind={kind} onKind={setKind} />
           {found.isNothing ? <NothingFound isEmpty={all === 0 && kind === "all"} /> : null}
-          <PluginGroup isOn {...{ found, connectors, online, actions, touched }} />
-          <PluginGroup isOn={false} {...{ found, connectors, online, actions, touched }} />
+          <PluginGroup isOn {...{ client, io, found, connectors, projects, online, actions, touched }} />
+          <PluginGroup isOn={false} {...{ client, io, found, connectors, projects, online, actions, touched }} />
           {kind === "connectors" ? null : <BuiltIn />}
           <p>
             <Link data-part="add-more" to={PLUGIN_ADD_PATH}>
@@ -239,11 +264,12 @@ function BuiltIn() {
   );
 }
 
-type GroupProps = { isOn: boolean; found: Found; connectors: Connectors | null; online: boolean; actions: PluginActions; touched: ItemProps["touched"] };
+type GroupProps = Pick<Props, "client" | "io" | "projects"> & { isOn: boolean; found: Found; connectors: Connectors | null; online: boolean; actions: PluginActions; touched: ItemProps["touched"] };
 
 /** 有効か無効のまとまり。コネクタを先に分けて並べる */
-function PluginGroup({ isOn, found, connectors, online, actions: { save, removal, toggle, remove }, touched }: GroupProps) {
+function PluginGroup({ client, io, isOn, found, connectors, projects, online, actions, touched }: GroupProps) {
   const { t } = useI18n();
+  const { save, removal } = actions;
   const rows = found.plugins.filter((plugin) => plugin.enabled === isOn);
   const linkedRows = found.linked.filter((row) => row.enabled === isOn);
   if (rows.length === 0 && linkedRows.length === 0) return null;
@@ -256,7 +282,7 @@ function PluginGroup({ isOn, found, connectors, online, actions: { save, removal
           <h3>{t("screens.plugins.connectors")}</h3>
           <ul className="nd-plugin-rows">
             {linkedRows.map((row) => (
-              <ConnectorItem key={row.connection_id} {...{ row, connectors, online }} />
+              <ConnectorItem key={row.connection_id} {...{ row, connectors, projects, online }} />
             ))}
           </ul>
         </>
@@ -266,7 +292,7 @@ function PluginGroup({ isOn, found, connectors, online, actions: { save, removal
           {linkedRows.length === 0 ? null : <h3>{t("screens.connectors.others")}</h3>}
           <ul className="nd-plugin-rows">
             {rows.map((plugin) => (
-              <PluginItem key={plugin.plugin_id} {...{ plugin, online, save, touched }} busy={removal.busy} onToggle={() => toggle(plugin)} onRemove={() => remove(plugin)} />
+              <PluginItem key={plugin.plugin_id} {...{ client, io, plugin, projects, online, save, actions, touched }} busy={removal.busy} />
             ))}
           </ul>
         </>
@@ -275,35 +301,43 @@ function PluginGroup({ isOn, found, connectors, online, actions: { save, removal
   );
 }
 
-type ItemProps = {
+type ItemProps = Pick<Props, "client" | "io" | "projects"> & {
   plugin: Plugin;
   online: boolean;
   busy: boolean;
   save: InstantSave<Plugin>;
+  actions: PluginActions;
   touched: { current: string | null };
-  onToggle: () => void;
-  onRemove: () => void;
 };
+const PARTS = ["enabled", "projects", "version"];
 
-function PluginItem({ plugin, online, busy, save, touched, onToggle, onRemove }: ItemProps) {
+function PluginItem({ client, io, plugin, projects, online, busy, save, actions, touched }: ItemProps) {
   const { t } = useI18n();
   const { plugin_id: id, name } = plugin;
   const [open, setOpen] = useState(false);
   const [looking, setLooking] = useState(false);
   const more = useId();
   const box = useRef<HTMLInputElement>(null);
+  // latest_commit_sha は、この項目ができる前に端末へ置いた写しには無い
+  const latest = (plugin.latest_commit_sha as Plugin["latest_commit_sha"] | undefined) ?? null;
+  // 「更新する」は、押すと消える
   useEffect(() => {
     if (touched.current === id && document.activeElement === document.body) box.current?.focus();
-  }, [id, touched]);
+  }, [id, touched, latest]);
   return (
     <li data-plugin={name} data-save-part="enabled" onClickCapture={() => (touched.current = id)}>
       <div className="nd-plugin-row">
         <div>
           <strong>{name}</strong> <span className="nd-badge">{t(`screens.plugins.kind.${plugin.kind}`)}</span>
+          {latest === null ? null : (
+            <span className="nd-badge" data-part="has-new">
+              {t("screens.plugins.version.has")}
+            </span>
+          )}
           {plugin.added_by_agent ? <span className="nd-badge">{t("screens.plugins.byAgent")}</span> : null}
           {plugin.repository === null ? null : <p className="nd-note">{t("screens.plugins.source", { repository: plugin.repository })}</p>}
         </div>
-        <input ref={box} type="checkbox" role="switch" checked={plugin.enabled} disabled={!online || busy} aria-label={t("screens.plugins.use", { name })} onChange={onToggle} />
+        <input ref={box} type="checkbox" role="switch" checked={plugin.enabled} disabled={!online || busy} aria-label={t("screens.plugins.use", { name })} onChange={() => actions.toggle(plugin)} />
         <Button aria-label={t("screens.plugins.more", { name })} aria-expanded={open} aria-controls={open ? more : undefined} onClick={() => setOpen(!open)}>
           ⋯
         </Button>
@@ -317,13 +351,16 @@ function PluginItem({ plugin, online, busy, save, touched, onToggle, onRemove }:
           ))
         : null}
       <SaveResult save={save} target={id} part="enabled" online={online} />
+      <SaveResult save={save} target={id} part="version" online={online} />
       {open ? (
         <div id={more} className="nd-plugin-more" data-part="more">
+          {latest === null ? null : <NewVersion key={latest} {...{ client, io, plugin }} sha={latest} busy={busy || save.saving(id, "version")} onUpdate={(contents) => actions.update(plugin, latest, contents)} />}
+          <ProjectChoice row={plugin} target={id} {...{ projects, online, busy, save }} onChange={(spot) => actions.use(plugin, spot)} />
           <div className="nd-plugin-kinds">
             <Button aria-expanded={looking} onClick={() => setLooking(!looking)}>
               {t(looking ? "screens.plugins.closeLook" : "screens.plugins.look")}
             </Button>
-            <Button needsConnection={!online} busy={busy || save.saving(id, "enabled")} onClick={onRemove}>
+            <Button needsConnection={!online} busy={busy || PARTS.some((part) => save.saving(id, part))} onClick={() => actions.remove(plugin)}>
               {t("screens.plugins.remove")}
             </Button>
           </div>

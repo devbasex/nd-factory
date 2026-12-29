@@ -121,16 +121,27 @@ const lacks = async (talk: Talk): Promise<void> => {
 describe("本人が入れたプラグインを、本物の Claude Code の会話で使う", { timeout: 600_000 }, () => {
   let h: Harness;
   let sha: string;
+  // 同じ名前のまま、Skill の中身と MCP サーバーを替えたコミット
+  let next: string;
   const work = mkdtempSync(join(tmpdir(), "nd-session-plugins-"));
   const talks: Talk[] = [];
 
   beforeAll(async () => {
-    sha = createPluginRepository(work, "acme/skills")({
+    const commit = createPluginRepository(work, "acme/skills");
+    const files = {
       "demo/.claude-plugin/plugin.json": JSON.stringify({ name: "demo", version: "1.0.0" }),
       "demo/.mcp.json": JSON.stringify({ mcpServers: { adder: { command: "node", args: ["/srv/peers.ts", "mcp"] } } }),
       "demo/skills/hello/SKILL.md": "---\nname: hello\ndescription: あいさつ\n---\nプラグインの中身\n",
       "course/learn/SKILL.md": "---\nname: learn\ndescription: 学ぶ\n---\n一覧の側の Skill の中身\n",
       "notes/SKILL.md": "---\nname: notes\ndescription: 書き方\n---\nSkill の中身\n",
+    };
+    sha = commit(files);
+    next = commit({
+      ...files,
+      "demo/.mcp.json": JSON.stringify({ mcpServers: { renewed: { command: "node", args: ["/srv/peers.ts", "mcp"] } } }),
+      "demo/skills/hello/SKILL.md": "---\nname: hello\ndescription: あいさつ\n---\n替えた後のプラグイン\n",
+      "demo/skills/bye/SKILL.md": "---\nname: bye\ndescription: 別れ\n---\n増えた Skill\n",
+      "notes/SKILL.md": "---\nname: notes\ndescription: 書き方\n---\n替えた後の Skill\n",
     });
     must(["run", "--detach", "--name", CONTAINER, "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "node", "--entrypoint", "sleep", IMAGE, "infinity"]);
     must(["exec", "--user", "0", CONTAINER, "install", "-d", "-m", "755", "/opt/nd-session", "/usr/local/lib/claude", "/srv/git"]);
@@ -179,10 +190,12 @@ describe("本人が入れたプラグインを、本物の Claude Code の会話
     }
     throw new Error("プラグインの配置が、待つ間に終わらなかった");
   };
-  const listed = () => asUser(`ls ${PLUGINS}`).stdout.split("\n").filter((name) => name !== "");
-  const choose = async (names: readonly string[]): Promise<void> => {
-    h.server.sessionPlugins = [{ session_id: SES, plugins: names.map((name) => ({ name, repository: "acme/skills", path: name, commit_sha: sha, ...(MANIFESTS[name] === undefined ? {} : { manifest: MANIFESTS[name] }) })) }];
-    await beat(() => listed().join() === names.join());
+  // フォルダの名前は <プラグインの名前>@<ハッシュ>
+  const listed = () => asUser(`ls ${PLUGINS} | cut -d@ -f1`).stdout.split("\n").filter((name) => name !== "");
+  const choose = async (names: readonly string[], commit_sha = sha): Promise<void> => {
+    h.server.sessionPlugins = [{ session_id: SES, plugins: names.map((name) => ({ name, repository: "acme/skills", path: name, commit_sha, ...(MANIFESTS[name] === undefined ? {} : { manifest: MANIFESTS[name] }) })) }];
+    const isPlaced = () => !names.includes("notes") || asUser(`cat ${PLUGINS}/notes@*/skills/notes/SKILL.md`).stdout.includes("替えた後") === (commit_sha === next);
+    await beat(() => listed().join() === names.join() && isPlaced());
   };
   const open = async (config: string): Promise<Talk> => {
     const talk = new Talk(config);
@@ -207,12 +220,30 @@ describe("本人が入れたプラグインを、本物の Claude Code の会話
     expect(h.server.heartbeats.flatMap(({ placed_plugins }) => placed_plugins ?? []).at(-1)).toEqual({ session_id: SES, plugins: [] });
   });
 
+  it("使ったことのある会話の途中で新しいバージョンに替えると、始め直さずに次の発言から新しい中身を使い、元に戻せる", async () => {
+    await choose(CHOSEN);
+    const talk = await open(`${HOME}/.claude`);
+    await uses(talk);
+    await choose(CHOSEN, next);
+    await talk.answers("Skill", { skill: "demo:hello" }, "替えた後のプラグイン");
+    await talk.answers("Skill", { skill: "demo:bye" }, "増えた Skill");
+    await talk.answers("Skill", { skill: "notes:notes" }, "替えた後の Skill");
+    await talk.answers("mcp__plugin_demo_renewed__add", { a: 2, b: 40 }, '"text":"42"');
+    await talk.answers("mcp__plugin_demo_adder__add", { a: 2, b: 40 }, "No such tool available");
+    await choose(CHOSEN);
+    await talk.answers("Skill", { skill: "demo:hello" }, "プラグインの中身");
+    await talk.answers("Skill", { skill: "notes:notes" }, "Skill の中身");
+    await talk.answers("mcp__plugin_demo_adder__add", { a: 2, b: 40 }, '"text":"42"');
+    await talk.answers("Skill", { skill: "demo:bye" }, "Unknown skill");
+  });
+
   it("置いたものは root のもので、中の利用者は読めるが、書き換え・追加・削除・置き換えのどれもできない", async () => {
     await choose(CHOSEN);
-    const skill = `${PLUGINS}/demo/skills/hello/SKILL.md`;
+    const demo = must(["exec", CONTAINER, "bash", "-c", `ls -d ${PLUGINS}/demo@*`]).trim();
+    const skill = `${demo}/skills/hello/SKILL.md`;
     expect(asUser(`find ${PLUGINS} ! -user root`).stdout).toBe("");
     expect(asUser(`cat ${skill}`).stdout).toContain("プラグインの中身");
-    for (const command of [`echo x >> ${skill}`, `chmod u+w ${skill}`, `rm -f ${skill}`, `mkdir ${PLUGINS}/other`, `touch ${PLUGINS}/demo/x`, `mv ${PLUGINS}/demo ${PLUGINS}/moved`, `mv ${PLUGINS} ${PLUGINS}.old`]) expect(asUser(command).status, command).not.toBe(0);
+    for (const command of [`echo x >> ${skill}`, `chmod u+w ${skill}`, `rm -f ${skill}`, `mkdir ${PLUGINS}/other`, `touch ${demo}/x`, `mv ${demo} ${PLUGINS}/moved`, `mv ${PLUGINS} ${PLUGINS}.old`]) expect(asUser(command).status, command).not.toBe(0);
     expect(asUser(`cat ${skill}`).stdout).toContain("プラグインの中身");
   });
 

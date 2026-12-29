@@ -198,6 +198,11 @@ function fakeGithub() {
       trees.set(tree, { files, links: repo.links ?? [] });
       return Response.json({ sha: commit, tree: { sha: tree } });
     }
+    const [, base, head] = /^\/compare\/(\w+)\.\.\.(\w+)$/.exec(rest) ?? [];
+    if (base !== undefined && head !== undefined) {
+      const at = Object.keys(repo.commits);
+      return at.includes(base) && at.includes(head) ? Response.json({ status: at.indexOf(head) < at.indexOf(base) ? "behind" : "ahead" }) : missing();
+    }
     // 今の先頭は、最後のコミット
     if (rest === "/branches/feature%2Fmain") return Response.json({ commit: { sha: Object.keys(repo.commits).at(-1) } });
     const tree = trees.get(/^\/git\/trees\/(\w+)$/.exec(rest)?.[1] ?? "");
@@ -610,6 +615,116 @@ describe("一覧の側だけに中身の一覧があるプラグイン", () => {
     expect(at.rows()).toMatchObject([{ commit_sha: NEXT, manifest: next, previous_manifest: COURSE }]);
     expect(await at.update(ME, { plugin_id, version: 2, commit_sha: SHA })).toMatchObject({ ok: true });
     expect(at.rows()).toMatchObject([{ commit_sha: SHA, manifest: COURSE, previous_manifest: next }]);
+  });
+});
+
+describe("新しいバージョン", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  // 前に調べてから 1 日が過ぎたところ
+  const nextDay = (at: ReturnType<typeof setup>) => void (at.w.now.ms += DAY_MS);
+  // ハートビートが渡す、置く SHA
+  const placed = async (at: ReturnType<typeof setup>) => (await sessionPlugins(at.w.db, { machineId: MCH, userId: OWNER })).flatMap(({ plugins }) => plugins.map((p) => p.commit_sha));
+  const latest = async (at: ReturnType<typeof setup>, who?: Principal) => (await at.list(who)).map((row) => row["latest_commit_sha"]);
+
+  it("見つけても、更新を選ぶまで、入れた SHA とセッションに置く SHA は変わらない。選ぶと新しい SHA を置き、新しいバージョンは無くなる", async () => {
+    const at = setup();
+    const { plugin_id } = await at.added(ME, "acme-open/tools");
+    for (let day = 0; day < 3; day += 1) {
+      expect(await at.list()).toMatchObject([{ commit_sha: SHA, latest_commit_sha: NEXT, version: 1 }]);
+      expect(await placed(at)).toEqual([SHA, SHA]);
+      nextDay(at);
+    }
+    expect(await at.update(ME, { plugin_id, version: 1, commit_sha: NEXT })).toMatchObject({ ok: true });
+    expect(await placed(at)).toEqual([NEXT, NEXT]);
+    expect(await latest(at)).toEqual([null]);
+  });
+
+  it("1 日の間は調べ直さず、控えた結果を返す", async () => {
+    const at = setup();
+    await at.added(ME, "acme-open/tools");
+    await at.list();
+    const heads = () => at.hub.reads.filter(({ path }) => path === "/repos/acme-open/tools/branches/feature%2Fmain").length;
+    const before = heads();
+    at.w.now.ms += DAY_MS - 1;
+    expect(await latest(at)).toEqual([NEXT]);
+    expect(heads()).toBe(before);
+    at.w.now.ms += 1;
+    await at.list();
+    expect(heads()).toBe(before + 1);
+  });
+
+  it.each([
+    ["先頭のコミットを入れている", "acme/api", "", SHA],
+    ["先へ進んだが、入れたフォルダの中身は同じ", "acme/mine", "", SHA],
+    ["先頭のコミットに、入れたフォルダが無い", "acme-open/catalog", "skills/old", SHA],
+  ])("%sなら、新しいバージョンは無い", async (_name, repository, path, sha) => {
+    const at = setup();
+    expect(await at.add(ME, repository, path, sha)).toMatchObject({ ok: true });
+    expect(await latest(at)).toEqual([null]);
+  });
+
+  it("公式の一覧にあるものは、リポジトリの先頭でなく、一覧が決めた SHA を新しいバージョンにする。入れたものより古ければ勧めない", async () => {
+    const at = setup();
+    // 公式の一覧は course を SHA に決めていて、リポジトリの先頭は NEXT
+    await at.added(ME, "acme-open/course", "skills/learn");
+    await at.w.read(ME, "plugin_catalog.list", { source: "official" });
+    const copy = JSON.parse(at.copies.texts.get("official")!.text) as { copy: { entries: { name: string; manifest?: string; place: { path: string; commit_sha: string } }[] } };
+    const entry = copy.copy.entries.find(({ name }) => name === "course")!;
+    delete entry.manifest;
+    entry.place.path = "skills/learn";
+    at.copies.texts.set("official", { text: JSON.stringify(copy), tag: "next" });
+    expect(await latest(at)).toEqual([null]);
+
+    const [{ plugin_id } = { plugin_id: "" }] = at.rows();
+    await at.update(ME, { plugin_id, version: 1, commit_sha: NEXT });
+    expect(await latest(at)).toEqual([null]);
+  });
+
+  it("一覧の側だけに中身があるものは、一覧の中身が変われば新しいバージョンになり、一覧から外れたら、替える先は無い", async () => {
+    const at = setup();
+    await at.w.read(ME, "plugin_catalog.list", { source: "official" });
+    await at.added(ME, "acme-open/course", "skills");
+    expect(await latest(at)).toEqual([null]);
+    const text = at.copies.texts.get("official")!.text;
+    const copy = JSON.parse(text) as { copy: { entries: { name: string; manifest?: string; place: { commit_sha: string } }[] } };
+    const entry = copy.copy.entries.find(({ name }) => name === "course")!;
+    Object.assign(entry, { manifest: JSON.stringify({ name: "course", skills: ["./learn", "./other"] }), place: { ...entry.place, commit_sha: NEXT } });
+    nextDay(at);
+    const put = (value: unknown) => at.copies.texts.set("official", { text: JSON.stringify({ ...(value as object), tried_at: new Date(at.w.now.ms).toISOString() }), tag: "next" });
+    put(copy);
+    expect(await latest(at)).toEqual([NEXT]);
+    // 見つけた後に写しが替わったら、足せなくなった SHA を勧め続けない
+    put({ ...copy, copy: { ...copy.copy, entries: copy.copy.entries.filter((one) => one !== entry) } });
+    expect(await latest(at)).toEqual([null]);
+  });
+
+  it("GitHub の呼び出しの上限に当たっても一覧を返し、前の結果を消さない。次に読むときに調べ直す", async () => {
+    const at = setup();
+    await at.added(ME, "acme-open/tools");
+    const real = at.hub.state;
+    real.limited = true;
+    expect(await latest(at)).toEqual([null]);
+    expect(at.rows()[0]!["latest"]).toBeUndefined();
+    real.limited = false;
+    expect(await latest(at)).toEqual([NEXT]);
+  });
+
+  it("足した後に読めなくなったリポジトリのものは調べず、前に見つけたものも返さない", async () => {
+    const at = setup();
+    await at.added(ME, "acme-open/tools");
+    expect(await latest(at)).toEqual([NEXT]);
+    at.hub.state.gone.add("acme-open/tools");
+    nextDay(at);
+    expect(await latest(at)).toEqual([null]);
+  });
+
+  it("調べた結果を控えても版は変わらず、前に読んだ版からの変更を断らない", async () => {
+    const at = setup();
+    const { plugin_id } = await at.added(ME, "acme-open/tools");
+    await at.list();
+    expect(at.rows()).toMatchObject([{ latest: { commit_sha: NEXT }, version: 1 }]);
+    expect(await at.update(ME, { plugin_id, version: 1, enabled: false })).toMatchObject({ ok: true });
+    expect(await latest(at)).toEqual([NEXT]);
   });
 });
 

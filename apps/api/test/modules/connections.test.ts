@@ -367,6 +367,13 @@ describe("委任", () => {
     expect(w.upstream.revoked).toEqual([]);
   });
 
+  it("委任がつないだものも、「すべて」の形にはできない", async () => {
+    const w = setup();
+    const connection = await w.connected({}, AGENT);
+    expect(await w.update(connection, { future_projects: true }, AGENT)).toEqual(refusal(403, "scope_insufficient"));
+    expect(await w.list()).toMatchObject([{ future_projects: false }]);
+  });
+
   it("範囲の中のプロジェクトだけを入れるか外せ、アカウントグループは指せない", async () => {
     const w = setup();
     const connection = await w.connected();

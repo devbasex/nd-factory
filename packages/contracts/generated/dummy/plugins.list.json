@@ -13,6 +13,7 @@
 "path": "skills/release-notes",
 "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 "previous_commit_sha": null,
+"latest_commit_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 "contents": [
 {
 "kind": "skill",
@@ -40,6 +41,7 @@
 "path": "",
 "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 "previous_commit_sha": null,
+"latest_commit_sha": null,
 "contents": [
 {
 "kind": "hook",
@@ -83,6 +85,7 @@
 "path": null,
 "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 "previous_commit_sha": null,
+"latest_commit_sha": null,
 "contents": null,
 "enabled": true,
 "project_ids": [
@@ -135,6 +138,7 @@
 "path": "skills/acme-skill-1",
 "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 "previous_commit_sha": null,
+"latest_commit_sha": null,
 "contents": [
 {
 "kind": "skill",
@@ -162,6 +166,7 @@
 "path": "skills/acme-skill-2",
 "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 "previous_commit_sha": null,
+"latest_commit_sha": null,
 "contents": [
 {
 "kind": "skill",
@@ -189,6 +194,7 @@
 "path": "skills/acme-skill-3",
 "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 "previous_commit_sha": null,
+"latest_commit_sha": null,
 "contents": [
 {
 "kind": "skill",
@@ -216,6 +222,7 @@
 "path": "skills/acme-skill-4",
 "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 "previous_commit_sha": null,
+"latest_commit_sha": null,
 "contents": [
 {
 "kind": "skill",
@@ -243,6 +250,7 @@
 "path": "skills/acme-skill-5",
 "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 "previous_commit_sha": null,
+"latest_commit_sha": null,
 "contents": [
 {
 "kind": "skill",
@@ -273,6 +281,7 @@
 "path": "skills/release-notes",
 "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 "previous_commit_sha": null,
+"latest_commit_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 "contents": [
 {
 "kind": "skill",
@@ -302,6 +311,7 @@
 "path": "",
 "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 "previous_commit_sha": null,
+"latest_commit_sha": null,
 "contents": [
 {
 "kind": "hook",
@@ -334,6 +344,7 @@
 "path": "skills/acme-skill-1",
 "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 "previous_commit_sha": null,
+"latest_commit_sha": null,
 "contents": [
 {
 "kind": "skill",
@@ -363,6 +374,7 @@
 "path": "skills/acme-skill-2",
 "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 "previous_commit_sha": null,
+"latest_commit_sha": null,
 "contents": [
 {
 "kind": "skill",
@@ -392,6 +404,7 @@
 "path": "skills/acme-skill-3",
 "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 "previous_commit_sha": null,
+"latest_commit_sha": null,
 "contents": [
 {
 "kind": "skill",
@@ -421,6 +434,7 @@
 "path": "skills/acme-skill-4",
 "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 "previous_commit_sha": null,
+"latest_commit_sha": null,
 "contents": [
 {
 "kind": "skill",
@@ -450,6 +464,7 @@
 "path": "skills/acme-skill-5",
 "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 "previous_commit_sha": null,
+"latest_commit_sha": null,
 "contents": [
 {
 "kind": "skill",
