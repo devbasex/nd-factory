@@ -4,6 +4,7 @@ import { isSelf, type Principal } from "@nd-factory/core/auth";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import { noteReading } from "@nd-factory/core/read-meter";
 import { parseId, type Id } from "@nd-factory/core/ids";
 import { LOCAL_MESSAGES_PAGE_MAX } from "@nd-factory/contracts/operations";
 import { record } from "../machines/registry.ts";
@@ -147,16 +148,18 @@ async function livePlacesOf(db: Db, machine: MachineRow, consistent: boolean): P
 // TTL を過ぎてまだ消えていない行と、バトラーの会話（人が話す会話でない）は出さない
 export function localSessionsListHandler(deps: LocalDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
-    const owner = readerOf(ctx.principal);
-    if (owner === null) return EMPTY_LIST;
     const body = record(item);
-    const nowMs = ctx.clock.epochMs();
-    const only = textOf(body["machine_id"]);
     const containerId = textOf(body["container_id"]);
     const sessionId = textOf(body["session_id"]);
     const state = textOf(body["state"]);
-    // 一覧は 5 秒ごとに読み直すので、マシンとコンテナの行を結果整合で読む。1 つの会話を指した読み出しは強整合のまま
     const isPointed = containerId !== null && sessionId !== null;
+    // 読む量が桁で違うので、診断の関数が分けて数えられるよう残す（docs/nd-factory/detail/cost.md の「読み取りの量の見張り」）
+    noteReading(isPointed ? "conversation" : (state ?? "all"));
+    const owner = readerOf(ctx.principal);
+    if (owner === null) return EMPTY_LIST;
+    const nowMs = ctx.clock.epochMs();
+    const only = textOf(body["machine_id"]);
+    // 一覧は 5 秒ごとに読み直すので、マシンとコンテナの行を結果整合で読む。1 つの会話を指した読み出しは強整合のまま
     const machines = (await readOwnerMachines(ctx.db, owner, isPointed)).filter((m) => only === null || m.machine_id === only).sort((a, b) => (a.machine_id < b.machine_id ? -1 : a.machine_id > b.machine_id ? 1 : 0));
     const hidden = await hiddenContainers(ctx);
     const items: Record<string, unknown>[] = [];

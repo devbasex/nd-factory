@@ -196,8 +196,10 @@ function roleIn(view: PersonView, teamId: TeamId): SeatRole | undefined {
   return view.child?.teamId === teamId ? "member" : view.seats.get(teamId);
 }
 
+type Seen = { readonly projectId: ProjectId | null; readonly role: SeatRole | null };
+
 // 見えるか。見えれば対象のプロジェクトと役割、見えなければ null
-async function visibility(view: View, op: OperationDef, item: unknown, target: Target, scope: ScopeReader): Promise<{ projectId: ProjectId | null; role: SeatRole | null } | null> {
+async function visibility(view: View, op: OperationDef, item: unknown, target: Target, scope: ScopeReader): Promise<Seen | null> {
   if (view.kind === "bound") {
     if (target.kind === "project") return view.visible.has(target.projectId) ? { projectId: target.projectId, role: null } : null;
     return target.kind === "none" ? { projectId: null, role: null } : null;
@@ -238,13 +240,24 @@ async function visibility(view: View, op: OperationDef, item: unknown, target: T
   }
 }
 
+// 席とプロジェクトによらず見えると決まる要素か。既にある対象を指さない要素と、本人を指す要素が当たる（どちらも役割を持たない）。
+// 子どもに閉じる操作は、子どもの利用者かを確かめるので当たらない
+const isSeenByAnyPerson = (principal: Principal, op: OperationDef, target: Target): boolean =>
+  (principal.kind === "human" || principal.kind === "mission" || principal.kind === "delegation") &&
+  !CLOSED_TO_CHILD_SET.has(op.name) &&
+  (target.kind === "none" || (target.kind === "user" && target.userId === principal.userId));
+
 // 要素ごと: 見えない → 子どもに閉じる操作 → 人だけの要素 → 役割 の順。見えない要素は役割を照らさない
-async function itemAuthz(principal: Principal, view: View, op: OperationDef, item: unknown, scope: ScopeReader, stage: ConfirmationStage): Promise<ItemAuthz> {
+async function itemAuthz(principal: Principal, viewOnce: () => Promise<View>, op: OperationDef, item: unknown, scope: ScopeReader, stage: ConfirmationStage): Promise<ItemAuthz> {
   const target = await scope.projectOfTarget(op, item);
   if (target === null) return NOT_FOUND;
-  const seen = await visibility(view, op, item, target, scope);
-  if (seen === null) return NOT_FOUND;
-  if (view.kind === "person" && view.child !== null && CLOSED_TO_CHILD_SET.has(op.name)) return ROLE_INSUFFICIENT;
+  let seen: Seen | null = { projectId: null, role: null };
+  if (!isSeenByAnyPerson(principal, op, target)) {
+    const view = await viewOnce();
+    seen = await visibility(view, op, item, target, scope);
+    if (seen === null) return NOT_FOUND;
+    if (view.kind === "person" && view.child !== null && CLOSED_TO_CHILD_SET.has(op.name)) return ROLE_INSUFFICIENT;
+  }
   if (op.humanOnly === "per_item" && principal.kind === "delegation" && !delegationMayConfirm(stage) && (await scope.isHumanOnlyItem(op, item))) return HUMAN_ONLY;
   if (op.missionClosed?.when === "per_item" && principal.kind === "mission" && (await scope.isMissionClosedItem(op, item, principal.userId))) return HUMAN_ONLY;
   if (op.ownerOnly && seen.role !== "owner") return ROLE_INSUFFICIENT;
@@ -262,9 +275,11 @@ export async function authorize(principal: Principal, op: OperationDef, items: r
     log?.info("認可で要求全体を断った", { operation: op.name, principal: principal.kind, items: items.length, reason: reject });
     return { reject };
   }
-  // 見える集まりは要求ごとに 1 回だけ求め、要素ごとに求め直さない
-  const view = await viewOf(principal, scope);
-  const results = await Promise.all(items.map((item) => itemAuthz(principal, view, op, item, scope, stage)));
+  // 見える集まりは、要る要素があるときに要求ごとに 1 回だけ求める。数秒ごとに読む手元の一覧は要らず、
+  // 毎回求めると、その要求の読み取りの多くを席とプロジェクトの行が占める（docs/nd-factory/detail/cost.md の「読み取りの多い操作」）
+  let view: Promise<View> | null = null;
+  const viewOnce = (): Promise<View> => (view ??= viewOf(principal, scope));
+  const results = await Promise.all(items.map((item) => itemAuthz(principal, viewOnce, op, item, scope, stage)));
   const denied = results.filter((r): r is Extract<ItemAuthz, { decision: "deny" }> => r.decision === "deny");
   // すべて許したときは、要求の終わりの行と重なるので出さない（docs/nd-factory/detail/cost.md の「ログの量」）。
   // 見えないプロジェクトの ID と絞る前の数は出さない（I2 の件数の出口）

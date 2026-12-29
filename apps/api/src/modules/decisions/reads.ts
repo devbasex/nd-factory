@@ -82,12 +82,21 @@ async function newestApprovals(db: Db, projectId: string, wanted: (row: Approval
   return out.slice(0, count);
 }
 
+const VISIBLE_PROJECTS = Symbol("decisions.visible_projects");
+
+// 見えるプロジェクト。フロントはプロジェクトごとに 1 つの要素を送るので、1 回の要求の要素どうしで 1 回だけ読む（席とプロジェクトの行を、要素の数だけ読み直さない）
+function sharedVisibleProjects(deps: DecisionModuleDeps, ctx: HandlerContext): ReturnType<DecisionModuleDeps["visibleProjects"]> {
+  const shared = (ctx.requestScope.get(VISIBLE_PROJECTS) as ReturnType<DecisionModuleDeps["visibleProjects"]> | undefined) ?? deps.visibleProjects(ctx.principal);
+  ctx.requestScope.set(VISIBLE_PROJECTS, shared);
+  return shared;
+}
+
 // 待っている依頼は古い順、ほかは新しい順。依頼の ID が時刻の順に並ぶので、カーソルは最後の行の ID だけで足りる
 export const approvalsListHandler =
   (deps: DecisionModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as Page & { readonly project_ids?: readonly string[]; readonly state?: ApprovalRow["state"] };
-    const visible = await deps.visibleProjects(ctx.principal);
+    const visible = await sharedVisibleProjects(deps, ctx);
     // 見えないプロジェクトを指したら、無いプロジェクトと同じ応答にする（I2）
     if (item.project_ids?.some((id) => !visible.includes(id as Id<"prj">))) return NOT_FOUND;
     const projects = [...new Set<string>(item.project_ids ?? visible)];
