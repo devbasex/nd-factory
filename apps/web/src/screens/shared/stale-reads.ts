@@ -35,6 +35,7 @@ export const STALE_READS = {
   "connections.create": [],
   "connections.delete": ["connections.list"],
   "connections.update": ["connections.list"],
+  "connector_confirmations.answer": ["connector_confirmations.list"],
   "delegations.create": ["delegations.list"],
   "delegations.revoke": ["delegations.list"],
   // ミッションのセッションを始めると、セッションが増える

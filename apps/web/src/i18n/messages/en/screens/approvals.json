@@ -51,7 +51,8 @@
         "failure": "Failed issue",
         "login": "Log in again",
         "interrupted": "Interrupted run",
-        "resume": "No conversation to handle failures"
+        "resume": "No conversation to handle failures",
+        "connector": "Write to {{service}}: {{operation}}"
       },
       "blocks": {
         "requirement": "Work on this issue does not start until you answer",
@@ -70,12 +71,15 @@
         "login": "The session cannot start until you log in again",
         "loginExpired": "The plan does not start new work until you log in again",
         "interrupted": "This issue does not continue until you act. The conversation can continue",
-        "resume": "Failures in this session will not be handled until you resume it"
+        "resume": "Failures in this session will not be handled until you resume it",
+        "connector": "This write is not sent until you answer. The conversation can continue"
       },
       "notes": {
         "answered": "\"{{title}}\" has been answered",
         "sent": "Answer to \"{{title}}\" sent",
-        "dismissed": "Removed \"{{title}}\" from the list"
+        "dismissed": "Removed \"{{title}}\" from the list",
+        "connectorApproved": "You allowed \"{{title}}\". The AI sends it next. If the conversation has stopped, tell it to continue",
+        "connectorDeclined": "You declined \"{{title}}\". Nothing is sent"
       },
       "detail": {
         "back": "Back to the list",
@@ -137,6 +141,19 @@
           "permission": "Tool permission",
           "other": "A choice screen"
         }
+      },
+      "connector": {
+        "service": "Service",
+        "operation": "Action",
+        "target": "Destination",
+        "contents": "Contents",
+        "noTarget": "No destination is given. Read the contents to decide",
+        "care": "If you allow it, the contents above are sent to {{name}} once, exactly as shown. nd-factory can't undo a write",
+        "approve": "Allow",
+        "decline": "Don't allow",
+        "failed": "Your answer was not sent. Try again",
+        "late": "This expired or was already answered. If you still need the write, ask again in the conversation",
+        "offline": "You can't read the contents or answer while offline"
       }
     }
   }

@@ -13,8 +13,8 @@ const notion = CONNECTORS.find((one) => one.id === "notion")!;
 
 describe("種類の宣言", () => {
   it("宣言にある道具だけを、読む・書くの区別と一緒に返す", () => {
-    expect(connectorToolOf(notion, "notion-search")).toEqual({ name: "notion-search", access: "read" });
-    expect(connectorToolOf(notion, "notion-update-page")).toEqual({ name: "notion-update-page", access: "write" });
+    expect(connectorToolOf(notion, "notion-search")).toMatchObject({ name: "notion-search", access: "read" });
+    expect(connectorToolOf(notion, "notion-update-page")).toMatchObject({ name: "notion-update-page", access: "write", target: "page_id" });
     // 相手の MCP サーバーにあっても、宣言に無い道具は無いものとして扱う
     for (const name of ["notion-delete-pages", "notion-Search", "", "constructor"]) expect(connectorToolOf(notion, name)).toBeNull();
   });
@@ -43,8 +43,8 @@ describe("種類の宣言", () => {
 
   it.each<[string, (one: Connector) => unknown]>([
     ["https でない URL", (one) => ({ ...one, endpoints: [{ use: "mcp", url: "http://mcp.notion.com/mcp" }] })],
-    ["重なる道具", (one) => ({ ...one, tools: [...one.tools, { name: "notion-search", access: "write" }] })],
-    ["読む・書くの区別の無い道具", (one) => ({ ...one, tools: [{ name: "notion-search" }] })],
+    ["重なる道具", (one) => ({ ...one, tools: [...one.tools, { ...one.tools[0], access: "write" }] })],
+    ["読む・書くの区別の無い道具", (one) => ({ ...one, tools: [{ ...one.tools[0], access: undefined }] })],
     ["ほかの種類のトグル", (one) => ({ ...one, flag: "connectors" })],
     ["定義に無いトグル", (one) => ({ ...one, id: "example", flag: "connectors.example" })],
     ["許可のページの URL の無い OAuth の型", (one) => ({ ...one, endpoints: one.endpoints.filter(({ use }) => use !== "authorize") })],

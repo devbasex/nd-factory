@@ -3,9 +3,9 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectorConfirmationKey, connectorConnectionWriterOf, connectorLimitCodec } from "@nd-factory/contracts/rows/connectors";
 import type { Principal } from "@nd-factory/core/auth";
 import { describe, expect, it } from "vitest";
-import { AGENT, AI, AT, base, HIM, ME, NOT_FOUND, OFF, SES_B, setup as connections } from "./connection-harness.ts";
+import { AGENT, AI, AT, base, HIM, ME, NOT_FOUND, OFF, OPEN_PRJ, PRJ_B, SCOPE, SES_B, setup as connections } from "./connection-harness.ts";
 import { textsOf } from "./connector-harness.ts";
-import { OWNER, refusal, SES, TEAM, uuid } from "./world.ts";
+import { delegation, OWNER, PRJ, refusal, SES, TEAM, uuid } from "./world.ts";
 
 // 書き込みの確認（docs/nd-factory/connectors.md の「書き込みの確認」）。セッションの AI は中継を通して呼び、本人は操作で読んで答える。
 // 偽にするのは表の中身・KMS・相手（Notion）・Lambda の呼び出しだけである
@@ -17,12 +17,9 @@ const MISMATCH = refusal(409, "state_mismatch");
 async function setup({ access = "write" as "read" | "write", on }: { access?: "read" | "write"; on?: readonly string[] } = {}) {
   const w = connections(on === undefined ? {} : { on });
   const connection = await w.connected();
-  // 書く範囲を選ぶ操作はまだ無いので、つないだ行の範囲を直に変える
-  const setAccess = (value: "read" | "write") => {
-    const row = { ...w.row(connection)!, access: value };
-    w.table.seed("connectors", writeRow(connectorConnectionWriterOf(row), row));
-  };
-  setAccess(access);
+  /** 本人が書く範囲を選ぶ */
+  const setAccess = async (value: "read" | "write") => expect(await w.update(connection, { access: value })).toMatchObject({ ok: true });
+  if (access === "write") await setAccess(access);
   const client = await w.session();
   const call = async (args: object, by: Client = client) => {
     const result = await by.callTool({ name: "connectors_call", arguments: args as Record<string, unknown> });
@@ -202,9 +199,9 @@ describe("接続の今の状態を見直す", () => {
     expect(w.stateOf(id)).toBe("approved");
   });
 
-  it("接続が読むだけなら、書く道具を断り、確認も作らず、一覧にも出さない", async () => {
+  it("本人が書く範囲を選ばない接続では、書く道具を断り、確認も作らず、一覧にも出さない", async () => {
     const w = await setup({ access: "read" });
-    expect(await w.write()).toMatchObject({ isError: true, text: expect.stringContaining("not available yet") });
+    expect(await w.write()).toMatchObject({ isError: true, text: expect.stringContaining("allows this connection to read only") });
     expect(await w.waiting()).toEqual([]);
     // 道具の一覧を読ませる
     await w.use(w.client);
@@ -216,6 +213,41 @@ describe("接続の今の状態を見直す", () => {
     await w.use(w.client);
     expect((await w.client.listTools()).tools.find(({ name }) => name === "notion__notion-update-page")).toMatchObject({ annotations: { readOnlyHint: false } });
     expect(textsOf(await w.client.callTool({ name: "connectors_list" }))).toContain('"tool":"notion-update-page"');
+  });
+});
+
+describe("書く範囲を選ぶ", () => {
+  it("初めは読むだけで、本人が選ぶと書く道具が確認を待ち、読むだけに戻すと、待っていた確認も一覧から外れて送れない", async () => {
+    const w = await setup({ access: "read" });
+    expect(await w.list()).toMatchObject([{ access: "read" }]);
+    expect(await w.write()).toMatchObject({ isError: true });
+
+    await w.setAccess("write");
+    expect(await w.list()).toMatchObject([{ access: "write", enabled: true }]);
+    const id = await w.ask();
+    expect(await w.waiting()).toHaveLength(1);
+
+    await w.setAccess("read");
+    expect(await w.waiting()).toEqual([]);
+    expect(await w.get(id)).toEqual(NOT_FOUND);
+    await w.answer(id);
+    expect(await w.send(id)).toMatchObject({ isError: true });
+    expect(w.upstream.calls).toEqual([]);
+  });
+
+  it("選んだ範囲は、ほかの項目を変えても、つなぎ直しても残る", async () => {
+    const w = await setup();
+    await w.update(w.connection, { enabled: false });
+    await w.connect({ connection_id: w.connection });
+    expect(await w.list()).toMatchObject([{ access: "write", enabled: false }]);
+  });
+
+  it.each<[string, Principal]>([["委任", AGENT], ["使うプロジェクトのすべてを範囲に持つ委任", { ...delegation(OWNER), scope: { projectIds: [PRJ, PRJ_B, OPEN_PRJ], operations: "manage" } } as Principal], ["ミッションのセッションの AI", AI]])("%sからは、広げることも狭めることもできない", async (_name, by) => {
+    for (const [now, wanted] of [["read", "write"], ["write", "read"]] as const) {
+      const w = await setup({ access: now });
+      expect(await w.update(w.connection, { access: wanted }, by)).toEqual(SCOPE);
+      expect(w.row(w.connection)!.access).toBe(now);
+    }
   });
 });
 

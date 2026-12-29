@@ -19,14 +19,16 @@ import { isInputRefused } from "../shared/dev-container-input.tsx";
 
 type ApprovalRow = ListRow<"approvals.list">;
 type ContainerRow = ListRow<"session_containers.list">;
+type ConfirmationRow = ListRow<"connector_confirmations.list">;
 type MachineRow = Pick<ListRow<"machines.list">, "machine_id" | "name" | "dev_container_input">;
 
 /**
- * 並べる種類。この 9 つだけを並べ、終わったことの知らせは並べない。question は `ndf ask` と標準の質問、verification は `ndf ask` の検証依頼、
+ * 並べる種類。この 10 だけを並べ、終わったことの知らせは並べない。question は `ndf ask` と標準の質問、verification は `ndf ask` の検証依頼、
  * permission は端末での選択（ツールの許可など）、browser は会話のコマンドが待つブラウザーでの承認、interrupted は失敗でなく途中で中断した実行、
- * resume は捌く会話が無いセッションの失敗をまとめた再開の案内（#1656）
+ * resume は捌く会話が無いセッションの失敗をまとめた再開の案内（#1656）、
+ * connector はコネクタの書き込みの確認（docs/nd-factory/connectors.md の「書き込みの確認」）
  */
-export const BELL_KINDS = ["approval", "question", "verification", "permission", "browser", "failure", "interrupted", "login", "resume"] as const;
+export const BELL_KINDS = ["approval", "question", "verification", "permission", "browser", "failure", "interrupted", "login", "resume", "connector"] as const;
 export type BellKind = (typeof BELL_KINDS)[number];
 
 /** 答えるまで会話が進まない種類。`ndf ask` の質問・承認・失敗・中断を待つ間は、会話を続けられる */
@@ -54,7 +56,8 @@ type BellAbout =
   // reason は、計画が認証切れで止まったわけ。セッションを始められない準備の失敗では無い
   | { type: "login"; reason?: string | null }
   // 捌く会話が無いセッションの、捌かれていない失敗の数と、そのセッションのコンテナ（#1656）
-  | { type: "resume"; count: number; machineId: string; containerId: string };
+  | { type: "resume"; count: number; machineId: string; containerId: string }
+  | { type: "connector"; confirmation: ConfirmationRow };
 
 export type BellItem = {
   kind: BellKind;
@@ -64,8 +67,8 @@ export type BellItem = {
   title: string | null;
   // どのセッションか。セッションの名前が分からなければ（会話の無いコンテナ・会話の消えた承認）null
   session: string | null;
-  // マシンの名前
-  machine: string;
+  // マシンの名前。コネクタの書き込みの確認で、頼んだセッションのコンテナが一覧に無ければ null
+  machine: string | null;
   // いつから待っているか。分からなければ null
   since: string | null;
   // 選んだときに開くページ（path と後ろの値）
@@ -85,11 +88,13 @@ export type BellSource = {
   failures: readonly QueueFailure[];
   // 待っている承認。読めていなければ null
   approvals: readonly ApprovalRow[] | null;
+  // 待っているコネクタの書き込みの確認
+  confirmations: readonly ConfirmationRow[];
   // 席のあるチーム。読めていなければ null
   teams: readonly { team_id: string }[] | null;
   // 見えるプロジェクトとそのチーム
   projects: readonly { project_id: string; team_id: string }[];
-  // 今の時刻。期限の切れたブラウザーでの承認を外す
+  // 今の時刻。期限の切れたブラウザーでの承認と、コネクタの書き込みの確認を外す
   now: number;
 };
 
@@ -330,6 +335,19 @@ function loginItems(containers: readonly ContainerRow[], { machineName, heldProj
   });
 }
 
+// コネクタの書き込みの確認。期限が切れたものは、答えても進まないので出さない。本人の接続へ書くものなので、マシンとチームでは絞らない
+function confirmationItems(confirmations: readonly ConfirmationRow[], containers: readonly ContainerRow[], { machineName, own, now }: BellContext): BellItem[] {
+  return confirmations.flatMap((confirmation): BellItem[] => {
+    const { confirmation_id, session_id, created_at, expires_at } = confirmation;
+    if (Date.parse(expires_at) <= now) return [];
+    const container = containers.find((c) => c.session_id === session_id);
+    const conversation = container === undefined ? null : conversationOfQueue(own, { machine_id: container.machine_id, session_id, repo: null, issue: null });
+    const machine = container === undefined ? null : (machineName.get(container.machine_id) ?? null);
+    const key = `connector:${confirmation_id}`;
+    return [{ session: container?.name ?? null, machine, sessionKey: null, place: null, ...conversation, kind: "connector", key, title: null, since: created_at, to: waitingPath(key), about: { type: "connector", confirmation } }];
+  });
+}
+
 const startedAt = ({ since }: Pick<BellItem, "since">): number => (since === null ? Number.MAX_SAFE_INTEGER : Date.parse(since));
 
 /** 待ち始めた古い順。いつからか分からないものは最後に並べる */
@@ -340,7 +358,7 @@ export const bySince = (a: Pick<BellItem, "since">, b: Pick<BellItem, "since">):
  * 数えるのは自分のマシンのものだけで、席の無いチームのもの（承認のプロジェクト・セッションのコンテナのチーム）と、
  * PC でフロントからの回答を許していない開発コンテナのものは出さない
  */
-export function bellItems({ rows, machines, containers, failures, approvals, teams, projects, now }: BellSource): readonly BellItem[] | null {
+export function bellItems({ rows, machines, containers, failures, approvals, confirmations, teams, projects, now }: BellSource): readonly BellItem[] | null {
   if (approvals === null || teams === null) return null;
   const held = new Set(teams.map((team) => team.team_id));
   const projectTeam = new Map(projects.map((project) => [project.project_id, project.team_id]));
@@ -360,6 +378,7 @@ export function bellItems({ rows, machines, containers, failures, approvals, tea
     ...sessionItems(context),
     ...failureItems(failures, containers, context),
     ...loginItems(containers, context),
+    ...confirmationItems(confirmations, containers, context),
   ];
   return items.sort(bySince);
 }

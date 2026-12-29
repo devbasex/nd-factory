@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { RouterProvider } from "react-router";
 import { type SaasAdmin, SaasAdminContext } from "../screens/admin/saas-admin.ts";
+import { connectorsOn } from "@nd-factory/contracts/connectors";
 import { createClock } from "@nd-factory/core/clock";
 import type { RouteId } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
@@ -130,7 +131,7 @@ export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
         <FrameSourceContext value={frameSource}>
         <ProjectsEntryContext value={projectsEntry}>
           <LinkContext value={linkLogin}>
-            {frameless ? null : <SessionFeedReader deps={deps} state={state} source={frameSource} online={online} followsMoves={flags.get("session_move") === true} onFeed={setFeed} />}
+            {frameless ? null : <SessionFeedReader deps={deps} state={state} source={frameSource} online={online} followsMoves={flags.get("session_move") === true} hasConnectors={connectorsOn(flags).length > 0} onFeed={setFeed} />}
             <SessionFeedContext value={feed}>
               <SetupContext value={setup}>
                 <FrameChoiceContext value={choice}>
