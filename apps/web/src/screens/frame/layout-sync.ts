@@ -8,9 +8,8 @@ import { focusCarried, isDockKind, selectCarried } from "./carried-panels.ts";
 import { type DockPlaces, idsOfPath, isByFocus, openDocks, talkDocks } from "./dock-places.ts";
 import { showDocument } from "./document-tabs.ts";
 import { focusTab, leaveFile, nextTalk, panelOfUrl } from "./layout-moves.ts";
-import { homeIn, type LayoutState, quietly, reportShown } from "./layout-state.ts";
+import { homeIn, type LayoutState, paneIn, quietly, reportShown } from "./layout-state.ts";
 import { hidePanel } from "./panel-dock.ts";
-import { openPane } from "./panes.ts";
 import { detailTabs, dropPreviews, isPreview, mergeTabs, pinTab, removePage, showPage, showSession, tabOfTalk, tabPosition } from "./session-tabs.ts";
 
 // 配置を、URL・横のパネルの場所・開いているファイル・サイドバーの開閉に合わせる（docs/nd-factory/panel-layout.md の「URL と戻る」）
@@ -157,13 +156,14 @@ function syncTerminals(layout: LayoutState, api: DockviewApi): void {
  * サイドバーを、開閉に合わせて出し入れする。中身はアクティビティバーで選ぶので、タブの列を出さない。
  * 覚えた配置は、列を出した形のものや、サイドバーを最大化したものがあるので、開き直したときもここで合わせる
  */
-export function syncSide({ now }: LayoutState, api: DockviewApi): void {
+export function syncSide(layout: LayoutState, api: DockviewApi): void {
+  const { now } = layout;
   const panel = api.getPanel("side");
   if (!now.sideOpen) {
     if (panel !== undefined) api.removePanel(panel);
     return;
   }
-  const { group } = panel ?? api.addPanel({ id: "side", component: "side", position: { referenceGroup: openPane(api, "side", now.form) }, title: now.t(PANEL_KINDS[now.sideKind].title), inactive: true });
+  const { group } = panel ?? api.addPanel({ id: "side", component: "side", position: { referenceGroup: paneIn(layout, api, "side") }, title: now.t(PANEL_KINDS[now.sideKind].title), inactive: true });
   group.header.hidden = true;
   if (group.api.isMaximized()) group.api.exitMaximized();
 }

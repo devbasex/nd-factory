@@ -60,6 +60,20 @@ async function moveToSub(page: Page): Promise<void> {
   await paneOf(page, "terminal").locator(".nd-layout-menu > button").click();
   await page.locator('[data-control="move-to-sub"]').click();
 }
+/** ターミナルのタブを、kind のタブのあるペインの下の端へ落とす。落とす前の枠が、落とした後のターミナルペインと同じ位置と大きさか */
+async function dropBelow(page: Page, kind: string, name: string): Promise<void> {
+  const [from, to] = [(await tabs(page).boundingBox())!, (await paneOf(page, kind).locator(".dv-content-container").boundingBox())!];
+  await page.mouse.move(from.x + 12, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 5 });
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height * 0.9, { steps: 5 });
+  // Playwright は、新しい要素に入った 1 歩では dragover を出さないので、同じ要素の中でもう 1 歩動かす
+  await page.mouse.move(to.x + to.width / 2 + 1, to.y + to.height * 0.9);
+  await expect(page.locator(".nd-drop-frame")).toHaveText(name);
+  const framed = await page.locator(".nd-drop-frame").boundingBox();
+  await page.mouse.up();
+  await expect.poll(() => paneOf(page, "terminal").boundingBox()).toEqual(framed);
+}
 /** ターミナルが、会話の右のサブペインにある */
 const expectBeside = (page: Page) =>
   expect(async () => {
@@ -100,7 +114,7 @@ async function expectInside(page: Page, scrolls: readonly string[] = []): Promis
   expect(faults).toEqual([]);
 }
 
-test("会話の下に開いてコマンドを使い、サブペインと狭い幅へ動かしても同じシェルが続き、読み込み直しても出現場所を覚えている", async ({ page }) => {
+test("会話の下に開いてコマンドを使い、右端まで広げて戻しても、サブペインと狭い幅へ動かしても同じシェルが続き、読み込み直しても出現場所を覚えている", async ({ page }) => {
   const { world, files, shells } = await openTalk(page);
   const url = page.url();
   await openShell(page);
@@ -110,6 +124,30 @@ test("会話の下に開いてコマンドを使い、サブペインと狭い�
   expect(Math.abs(terminal.width - main.width)).toBeLessThanOrEqual(1);
   await run(page, "echo kept-output");
   await expect(rows(page)).toContainText("kept-output");
+
+  // 右端まで広げて戻しても、出力と会話の書きかけと、会話の読んでいた位置が残る。広げた列の数がシェルへ届く
+  const draft = paneOf(page, "chat").locator("textarea");
+  await draft.fill("書きかけの指示");
+  await page.getByRole("button", { name: "進捗", exact: true }).click();
+  await expect(layoutTab(page, "progress")).toBeVisible();
+  const body = paneOf(page, "chat").locator(".nd-body").first();
+  await body.evaluate((element) => void (element.scrollTop = 60));
+  const narrow = shells.requests.length;
+  await dropBelow(page, "progress", "ターミナルペイン（右端まで）");
+  const [side, sub, wide] = [(await paneOf(page, "side").boundingBox())!, (await paneOf(page, "progress").boundingBox())!, (await paneOf(page, "terminal").boundingBox())!];
+  expect(wide.x).toBeCloseTo(side.x + side.width, 0);
+  expect(wide.x + wide.width).toBeCloseTo(page.viewportSize()!.width, 0);
+  expect(wide.y).toBeGreaterThanOrEqual(sub.y + sub.height - 1);
+  await expect(rows(page)).toContainText("kept-output");
+  await expect(draft).toHaveValue("書きかけの指示");
+  expect(await body.evaluate((element) => element.scrollTop)).toBe(60);
+  await expect.poll(() => shells.requests.slice(narrow).some(({ op }) => op === "resize")).toBe(true);
+  await dropBelow(page, "chat", "ターミナルペイン（メインペインの下だけ）");
+  await expect(rows(page)).toContainText("kept-output");
+  await expect(draft).toHaveValue("書きかけの指示");
+  expect(await body.evaluate((element) => element.scrollTop)).toBe(60);
+  await layoutTab(page, "progress").locator(".dv-default-tab-action").click();
+  await expect(layoutTab(page, "progress")).toHaveCount(0);
 
   // 動かすと、置いた所の大きさがシェルへ届く
   const before = shells.requests.length;

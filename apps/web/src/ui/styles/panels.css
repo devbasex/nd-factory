@@ -37,6 +37,8 @@
   /* hidden と違い、スクロールする箱にしない。フォーカスで配置の全体が送られない */
   overflow: clip;
   min-inline-size: 0;
+  /* 落とした後のターミナルペインを示す枠（.nd-drop-frame）を、配置の左上から置く */
+  position: relative;
 }
 @media (min-width: 640px) {
   .nd-frame:has(> .nd-panels-root) {
@@ -170,6 +172,31 @@
     place-items: center;
     color: var(--color-text);
     font-weight: 600;
+  }
+  /* 下の端へ落とすときは、落とした後のターミナルペインと同じ位置と大きさの枠を、Dockview の枠の代わりに出す（位置と名前は screens/frame/layout-bind.ts が入れる）。
+     Dockview がペインの中身に枠の要素を足している間だけ見せるので、つまむのをやめると一緒に消える */
+  .nd-drop-frame {
+    display: none;
+    position: absolute;
+    z-index: 1000;
+    box-sizing: border-box;
+    place-items: center;
+    border: 2px solid var(--color-focus);
+    background: color-mix(in srgb, var(--color-focus) 25%, transparent);
+    pointer-events: none;
+  }
+  .nd-drop-frame > span {
+    padding: 2px 8px;
+    border-radius: var(--radius-base);
+    background: var(--color-ground);
+    color: var(--color-text);
+    font-weight: 600;
+  }
+  .nd-panels-root:has(.dv-content-container > .dv-drop-target-dropzone) > .nd-drop-frame:not([hidden]) {
+    display: grid;
+  }
+  .nd-panels-root[data-drop-frame="true"] .dv-content-container > .dv-drop-target-dropzone {
+    display: none;
   }
   .nd-panels .dv-sash:focus-visible {
     outline: 2px solid var(--color-focus);

@@ -1,4 +1,4 @@
-import type { DockviewApi, DockviewWillDropEvent, DockviewWillShowOverlayLocationEvent, PositionResolverArgs, PositionResolverResult } from "dockview-react";
+import type { DockviewApi, DockviewWillDropEvent, DockviewWillShowOverlayLocationEvent, IDockviewPanel, PositionResolverArgs, PositionResolverResult } from "dockview-react";
 import { useContext, useEffect, useLayoutEffect } from "react";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import { type DetailPanelId, isPaneId, isPanelKind, PANEL_KINDS, paneLimits, PANES, type TalkDetailId } from "../../ui/panels.ts";
@@ -8,10 +8,10 @@ import { idsOfPath, isSessionPath } from "./dock-places.ts";
 import { keepHomes, keepLayout, keepSizes, keptLayout } from "./kept-layout.ts";
 import { focusTab, followFocus, nextTalk } from "./layout-moves.ts";
 import { labelSashes } from "./layout-sashes.ts";
-import { homeIn, homeNow, type LayoutState, quietly, reportShown, storage } from "./layout-state.ts";
+import { fit, homeIn, homeNow, type LayoutState, paneIn, quietly, rearrange, reportShown, storage, wantedSizes } from "./layout-state.ts";
 import { pinOf, retitle, syncSide } from "./layout-sync.ts";
 import { hidePanel } from "./panel-dock.ts";
-import { dropPosition, fitPanes, moveToPane, paneAt, sizesOf } from "./panes.ts";
+import { dropPosition, moveToPane, paneAt, reshape, sizesOf, terminalBox, wideAt } from "./panes.ts";
 import { detailTabs, holdsTalk, keepOnePreview, pinTab, showPage, tabOfTalk } from "./session-tabs.ts";
 
 // Dockview と枠の口（panel-dock.ts）を結ぶ。覚えた配置を開き直し、Dockview の知らせを受けて配置を覚え、外れるときに引き継ぐものを残す
@@ -31,13 +31,13 @@ function paneUnder(api: DockviewApi, { clientX: x, clientY: y }: { clientX: numb
 const isReorder = (event: DockviewWillShowOverlayLocationEvent): boolean =>
   (event.kind === "tab" || event.kind === "header_space") && event.group !== undefined && event.getData()?.groupId === event.group.id;
 
-/** 出ていないペインの側の端へ落とすとそのペインを出し、ほかはどこへ落としてもそのペインのタブにする */
+/** 下の端へ落とすとターミナルペインに、出ていないペインの側の端へ落とすとそのペインに入れ、ほかはどこへ落としてもそのペインのタブにする */
 export const dropResolverOf = (layout: LayoutState) => ({
   resolve: (args: PositionResolverArgs): PositionResolverResult => {
     const { dock, form } = layout.now;
     const { api } = dock.state;
     const pane = api === null || form === "tablet" ? undefined : paneUnder(api, args.event);
-    return { position: api === null || pane === undefined || !isPaneId(pane) ? "center" : dropPosition(api, pane, args) };
+    return { position: api === null || pane === undefined || !isPaneId(pane) ? "center" : dropPosition(api, pane, args, layout.sizes.wide === true) };
   },
 });
 
@@ -49,11 +49,11 @@ function place(layout: LayoutState, api: DockviewApi): void {
   api.getPanel("page")?.api.setActive();
 }
 
-/** ペインを覚えた大きさ（無ければ初めの大きさ）へ戻す */
-function fit(layout: LayoutState, api: DockviewApi): void {
-  const { widths } = layout.now;
-  fitPanes(api, { side: widths.session, sub: layout.sizes.sub ?? widths.dock, terminal: layout.sizes.terminal });
-  layout.sashMoved = false;
+/** ターミナルペインを、右端まで広げた形か、メインペインの下だけの形にして、覚える */
+function shapeTerminal(layout: LayoutState, api: DockviewApi, wide: boolean): void {
+  if (wide === (layout.sizes.wide === true)) return;
+  keepSizes(storage, (layout.sizes = { ...layout.sizes, wide }));
+  rearrange(layout, api, () => reshape(api, wide));
 }
 
 /**
@@ -68,10 +68,11 @@ function resetLayout(layout: LayoutState, api: DockviewApi): void {
     api.exitMaximizedGroup();
     if (form === "desktop") {
       keepHomes(storage, (layout.homes = {}));
+      shapeTerminal(layout, api, false);
       keepSizes(storage, (layout.sizes = {}));
       for (const panel of api.panels) {
         const kind = panel.api.component;
-        if (isPanelKind(kind) && panel.group.id !== homeNow(layout, kind)) moveToPane(api, [panel], homeNow(layout, kind));
+        if (isPanelKind(kind) && panel.group.id !== homeNow(layout, kind)) moveToPane([panel], paneIn(layout, api, homeNow(layout, kind)));
       }
       fit(layout, api);
     }
@@ -129,14 +130,38 @@ function watchPanes(layout: LayoutState, api: DockviewApi): void {
   });
 }
 
-/** 落とせる所だけに枠を出し、出ていないペインの側の端へ落としたら、そのペインを出して移す */
+/** つまんでいるパネル。タブの列の空きをつまんでいれば、そのペインのすべて */
+function draggedPanels(api: DockviewApi, event: DockviewWillDropEvent | DockviewWillShowOverlayLocationEvent): IDockviewPanel[] {
+  const { groupId, panelId } = event.getData() ?? {};
+  return api.groups.find(({ id }) => id === groupId)?.panels.filter(({ id }) => panelId == null || id === panelId) ?? [];
+}
+
+/** 落とした後のターミナルペインと同じ位置と大きさの枠を、名前を書いて出す。Dockview の枠はペインの外へ出られないので、自前の枠に描く（出し入れは ui/styles/panels.css） */
+function showTerminalFrame(layout: LayoutState, box: ReturnType<typeof terminalBox>, wide: boolean): void {
+  const frame = layout.dropFrame.current!;
+  for (const [name, value] of Object.entries(box)) frame.style.setProperty(name, `${value}px`);
+  frame.firstElementChild!.textContent = layout.now.t(wide ? "frame.panels.terminalWide" : "frame.panels.terminalNarrow");
+  frame.hidden = false;
+  layout.root.current!.dataset["dropFrame"] = "true";
+}
+
+function hideTerminalFrame(layout: LayoutState): void {
+  layout.dropFrame.current!.hidden = true;
+  delete layout.root.current!.dataset["dropFrame"];
+}
+
+/** 落とせる所だけに枠を出し、隣のペインに入る端へ落としたら、そのペインを出して移す */
 function watchDrops(layout: LayoutState, api: DockviewApi): void {
   api.onWillShowOverlay((event) => {
+    hideTerminalFrame(layout);
     // 2 列の形では、ペインの中身・サイドバーへのドロップも、重ねる枠を出さず、落としても動かさない
     if (isOverSide(event) || (layout.now.form === "tablet" && !isReorder(event))) return event.preventDefault();
-    // 落ちるペインの名前を、重ねる枠に書く（ui/styles/panels.css）
     const pane = event.group?.id ?? "";
-    if (isPaneId(pane)) layout.root.current?.style.setProperty("--nd-drop-pane", JSON.stringify(layout.now.t(PANES[paneAt(pane, event.position)].title)));
+    if (event.kind !== "content" || !isPaneId(pane)) return;
+    // 落ちるペインの名前を、重ねる枠に書く（ui/styles/panels.css）
+    layout.root.current?.style.setProperty("--nd-drop-pane", JSON.stringify(layout.now.t(PANES[paneAt(pane, event.position)].title)));
+    const wide = wideAt(pane, event.position);
+    if (wide !== undefined) showTerminalFrame(layout, terminalBox(api, { ...wantedSizes(layout), wide }, draggedPanels(api, event)), wide);
   });
   api.onWillDrop((event) => {
     if (isOverSide(event)) return event.preventDefault();
@@ -144,11 +169,15 @@ function watchDrops(layout: LayoutState, api: DockviewApi): void {
     if (event.kind !== "content" || !isPaneId(pane)) return;
     const target = paneAt(pane, event.position);
     if (target === pane) return;
-    // 出ていないペインの側の端へ落とした。Dockview には分けさせず、名前の付いたペインを出してそこへ移す
+    // 隣のペインに入る端へ落とした。Dockview には分けさせず、名前の付いたペインを出してそこへ移す
     event.preventDefault();
-    const { groupId, panelId } = event.getData() ?? {};
-    const dragged = api.groups.find(({ id }) => id === groupId)?.panels.filter(({ id }) => panelId == null || id === panelId) ?? [];
-    if (dragged.length > 0) moveToPane(api, dragged, target);
+    const dragged = draggedPanels(api, event);
+    if (dragged.length === 0) return;
+    const wide = wideAt(pane, event.position);
+    if (wide !== undefined) shapeTerminal(layout, api, wide);
+    moveToPane(dragged, paneIn(layout, api, target));
+    // 形だけを替えたときも、つまんだタブを選ぶ
+    if (dragged.length === 1) dragged[0]!.api.setActive();
   });
 }
 
@@ -175,7 +204,7 @@ function keepSashSizes(layout: LayoutState, api: DockviewApi): void {
   }
   // サブペインの幅とターミナルペインの高さも覚える
   if (form !== "desktop" || api.hasMaximizedGroup()) return;
-  const next = { ...layout.sizes, ...sizesOf(api) };
+  const next = { ...layout.sizes, ...sizesOf(api, layout.sizes.wide === true) };
   if (next.sub !== layout.sizes.sub || next.terminal !== layout.sizes.terminal) keepSizes(storage, (layout.sizes = next));
 }
 

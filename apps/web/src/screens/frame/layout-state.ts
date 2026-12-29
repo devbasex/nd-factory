@@ -1,8 +1,9 @@
-import type { DockviewApi, IDockviewPanel } from "dockview-react";
+import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-react";
 import { createRef, type ReactNode, type RefObject, useState } from "react";
 import { type Location, type NavigateFunction, useLocation, useNavigate } from "react-router";
 import { type I18n, useI18n } from "../../i18n/context.ts";
 import { type DetailTabId, type EditorPanelId, homeOf, type InitialWidths, type LayoutForm, type PanelHomes, type PanelKindId, type PaneId, ROUTED_KINDS, type RoutedKind, type SessionIds, type SideKindId, type TalkTarget, type TerminalPanelId } from "../../ui/panels.ts";
+import { holdReadings } from "../../ui/panel-body.ts";
 import type { OpenDocumentUrl } from "../documents/document-url.ts";
 import type { FileLabel } from "../local/editor-file-label.tsx";
 import { useOpenFiles } from "../local/editor-open-files.ts";
@@ -13,7 +14,7 @@ import type { DockState } from "./dock-state.ts";
 import { keptHomes, keptSizes } from "./kept-layout.ts";
 import type { PanelDock } from "./panel-dock.ts";
 import type { PanelHosts } from "./panel-hosts.tsx";
-import { type OpenHome, openPane, type PaneSizes } from "./panes.ts";
+import { fitPanes, type OpenHome, openPane, paneFor, paneOf, type PaneSizes, type WantedSizes } from "./panes.ts";
 import type { CurrentOf } from "./session-tabs.ts";
 
 // パネルの配置（panel-layout.tsx）が描いている間に持つ値。Dockview の知らせと React の描き直しの両方から読み書きするので、描き直しをまたいで 1 つだけ持つ
@@ -84,9 +85,11 @@ export type LayoutState = {
   // 最後に描いたときに受け取った値
   now: PanelLayoutProps & { openFiles: ReturnType<typeof useOpenFiles>; openTerminals: ReturnType<typeof useTerminalPanels>; t: I18n["t"]; location: Location; navigate: NavigateFunction };
   readonly root: RefObject<HTMLDivElement | null>;
+  // 落とした後のターミナルペインを示す枠
+  readonly dropFrame: RefObject<HTMLDivElement | null>;
   // 設定とヘルプのパネルが見えているかの、最後に知らせた値
   readonly shownBefore: Partial<Record<RoutedKind, boolean>>;
-  // 人が決めたペインの大きさ。消えているペインを同じ大きさで戻すのに使う
+  // 人が決めたペインの大きさと、ターミナルペインの形。消えているペインを同じ大きさと形で戻すのに使う
   sizes: PaneSizes;
   // 人が動かした種類の出現場所（docs/nd-factory/panel-layout.md の「出現場所の記憶」）
   homes: PanelHomes;
@@ -118,6 +121,7 @@ export type LayoutState = {
 const newState = (now: LayoutState["now"]): LayoutState => ({
   now,
   root: createRef(),
+  dropFrame: createRef(),
   shownBefore: {},
   sizes: keptSizes(storage),
   homes: keptHomes(storage),
@@ -148,11 +152,11 @@ export function useLayoutState(props: PanelLayoutProps): LayoutState {
 }
 
 /** change の間のフォーカスの移動では、URL を変えない */
-export function quietly(layout: LayoutState, change: () => void): void {
+export function quietly<T>(layout: LayoutState, change: () => T): T {
   const before = layout.quiet;
   layout.quiet = true;
   try {
-    change();
+    return change();
   } finally {
     layout.quiet = before;
   }
@@ -161,11 +165,36 @@ export function quietly(layout: LayoutState, change: () => void): void {
 /** その種類の今の出現場所 */
 export const homeNow = (layout: LayoutState, kind: PanelKindId): PaneId => homeOf(layout.homes, kind);
 
+/** ペインを合わせる大きさと形。無ければ初めの大きさと、メインペインの下だけの形 */
+export const wantedSizes = ({ sizes, now: { widths } }: LayoutState): WantedSizes => ({ side: widths.session, sub: sizes.sub ?? widths.dock, terminal: sizes.terminal, wide: sizes.wide === true });
+
+/** ペインを覚えた大きさ（無ければ初めの大きさ）へ戻す */
+export function fit(layout: LayoutState, api: DockviewApi): void {
+  fitPanes(api, wantedSizes(layout));
+  layout.sashMoved = false;
+}
+
+/** ペインの並びを変え、覚えた大きさに合わせる。ペインを組ごと動かしても、人がパネルを動かしたとは扱わず、読んでいた位置を保つ */
+export function rearrange<T>(layout: LayoutState, api: DockviewApi, change: () => T): T {
+  const resume = holdReadings();
+  const result = quietly(layout, change);
+  fit(layout, api);
+  resume();
+  return result;
+}
+
+/** ペインを、今の形で出して返す */
+export function paneIn(layout: LayoutState, api: DockviewApi, id: PaneId): DockviewGroupPanel {
+  const { sizes, now: { form } } = layout;
+  const show = () => openPane(api, id, form, sizes.wide === true);
+  return paneOf(api, paneFor(id, form)) === undefined ? rearrange(layout, api, show) : show();
+}
+
 /** パネルを足すペイン。2 列の形では、出現場所を使わず 1 つのペインにする（openPane） */
 export const homeIn =
   (layout: LayoutState, api: DockviewApi): OpenHome =>
   (kind) =>
-    openPane(api, homeNow(layout, kind), layout.now.form);
+    paneIn(layout, api, homeNow(layout, kind));
 
 /** 設定とヘルプのパネルが見えているかを、変わったときだけ知らせる */
 export function reportShown(layout: LayoutState, api: DockviewApi): void {
