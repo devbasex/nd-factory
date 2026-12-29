@@ -310,12 +310,6 @@
         "physical"
       ]
     },
-    "apps/web/e2e/local-offline.spec.ts": {
-      "lines": 1,
-      "reasons": [
-        "physical"
-      ]
-    },
     "apps/web/e2e/local-session-large.spec.ts": {
       "lines": 1,
       "reasons": [
