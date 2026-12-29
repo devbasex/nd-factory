@@ -1,6 +1,10 @@
 import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
+import { TABLES } from "@nd-factory/contracts/tables";
 import { checkAuditAppendOnly, type Condition, type TransactItem, type Update } from "../../src/conditional-write.ts";
 import { type Db, type KeyCondition, nullWhileFilling, type Page, type QueryOptions, type RowKey, type StoredRow, type TableName } from "../../src/db.ts";
+
+// 索引 listed-sessions に載る列
+const LISTED_COLUMNS = TABLES.local.indexes.flatMap(({ name, partitionKey, sortKey, projection }) => (name === "listed-sessions" ? ["pk", "sk", partitionKey, sortKey, ...projection] : []));
 
 // 偽の表。DynamoDB を呼ばずに、条件と更新を構造の値のまま当てる。
 // トランザクションは全件の条件を先に照らし、1 件でも外れれば何も書かずに SDK と同じ TransactionCanceledException を投げる。
@@ -157,10 +161,11 @@ export function fakeTable() {
     return table;
   };
 
-  // 手元の会話の 2 つの索引は、多くのテストが会話の行を置くだけで読むので、置いていなければ本体から作る（疎の索引。写す列は tables.ts のとおり）
+  // 手元の会話の索引は、多くのテストが会話の行を置くだけで読むので、置いていなければ本体から作る（疎の索引。写す列は tables.ts のとおり）
   const localSessionIndexes: Readonly<Record<string, () => Mutable[]>> = {
     "local-sessions": () => localSessions().map(({ pk, sk, started_at, container_id }) => ({ pk, sk, started_at, container_id })),
     "container-sessions": () => localSessions().map(({ pk, sk, started_at, container_id, machine_id }) => ({ pk, sk, started_at, container_id, machine_id })),
+    "listed-sessions": () => localSessions().flatMap((row) => (row["listed_container_id"] === undefined ? [] : [Object.fromEntries(LISTED_COLUMNS.flatMap((column) => (row[column] === undefined ? [] : [[column, row[column]]])))])),
   };
   const localSessions = (): Mutable[] => [...tableOf("local").values()].filter((row) => row["started_at"] !== undefined);
 

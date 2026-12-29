@@ -69,7 +69,7 @@ export function requiredFlagOf(name: FeatureFlagName): FeatureFlagName | undefin
 export const FEATURE_FLAGS_MAX = 200;
 
 // トグルが Off の機能の操作を断る理由。絞る操作は reasons にこれを足す
-export const FEATURE_DISABLED = { code: "feature_disabled", status: 404, when: "always" } as const satisfies ReasonDef;
+export const FEATURE_DISABLED = { code: "feature_disabled", status: 404, when: "always", ground: "off" } as const satisfies ReasonDef;
 
 // 片付けの期限を過ぎたリリースのフラグの名前（today は YYYY-MM-DD。期限の日までは過ぎていない）
 export function expiredReleaseFlags(flags: Readonly<Record<string, FlagDefinition>>, today: string): readonly string[] {

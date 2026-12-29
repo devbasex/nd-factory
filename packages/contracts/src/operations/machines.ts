@@ -27,7 +27,7 @@ const { human: humanStop } = ownedBy("#1923");
 const { human: humanDetach } = ownedBy("#2814");
 
 // プロジェクトのチームを、そのマシンの使用するチームから外している。始める・再開するときの理由
-export const TEAM_NOT_ENABLED = { code: "team_not_enabled", status: 409, when: "always" } as const;
+export const TEAM_NOT_ENABLED = { code: "team_not_enabled", status: 409, when: "always", ground: "identity" } as const;
 
 const placeRow = z.strictObject({
   container_id: z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,63}$/),

@@ -15,6 +15,7 @@ import {
   checkTemplateObject,
   checkTrigger,
   checkUsersTableEmpty,
+  crowdedIndexChanges,
   main as guardMain,
   recreatedUsersTables,
   replacedDataResources,
@@ -370,6 +371,19 @@ describe("runDeployGuard", () => {
     expect(fake.commands()).not.toContain("dynamodb scan");
   });
 
+  it("版を飛ばして索引が 2 つ重なる反映は、表と索引の名前を示して止まる（#2950）", async () => {
+    type Indexed = { Properties?: { GlobalSecondaryIndexes?: Array<{ IndexName: string }> } };
+    const template = JSON.parse(templateText()) as { Resources: Record<string, Indexed> };
+    // container-sessions をまだ持たない版（2026.12.27-2359 まで）を反映済みとする
+    const local = Object.values(template.Resources).find((r) => r.Properties?.GlobalSecondaryIndexes?.some((i) => i.IndexName === "listed-sessions"))!;
+    const added = ["container-sessions", "listed-sessions"];
+    local.Properties!.GlobalSecondaryIndexes = local.Properties!.GlobalSecondaryIndexes!.filter((i) => !added.includes(i.IndexName));
+    const fake = fakeAws({ object: templateText(), deployed: ok({ TemplateBody: template }) });
+    await expect(runDeployGuard(realAssembly(), GUARD_ENV, fake.aws)).rejects.toThrow(
+      /索引を 2 つ以上変えられない（\S+（container-sessions・listed-sessions））.*間の版を古い順に 1 つずつ/,
+    );
+  });
+
   it("署名の鍵を消す反映は、データを失わないので止めない", async () => {
     const key = { Type: "AWS::KMS::Key", Properties: { KeySpec: "RSA_2048", KeyUsage: "SIGN_VERIFY" } };
     const fake = fakeAws({ object: templateText(), deployed: deployedWith({ OldSigningKey: key }) });
@@ -467,6 +481,32 @@ describe("recreatedUsersTables", () => {
     expect(() => recreatedUsersTables(templateOf({ [USERS.logicalId]: { Type: "AWS::DynamoDB::GlobalTable" } }), DEPLOYED, USERS)).toThrow(/テンプレート/);
     const unnamed = templateOf({ [USERS.logicalId]: { Type: "AWS::DynamoDB::GlobalTable", Properties: { KeySchema: KEYS } } });
     expect(() => recreatedUsersTables(unnamed, templateOf({}), USERS)).toThrow(/名前が無い/);
+  });
+});
+
+describe("crowdedIndexChanges", () => {
+  const withIndexes = (names: string[], props: Record<string, unknown> = {}) =>
+    templateOf({ Local: usersTable({ TableName: "acme-test-db-local", GlobalSecondaryIndexes: names.map((IndexName) => ({ IndexName })), ...props }) });
+
+  it("索引を 1 つだけ足すか消すか、変えないなら空", () => {
+    expect(crowdedIndexChanges(withIndexes(["a"]), withIndexes(["a", "b"]))).toEqual([]);
+    expect(crowdedIndexChanges(withIndexes(["a", "b"]), withIndexes(["b"]))).toEqual([]);
+    expect(crowdedIndexChanges(withIndexes(["a", "b"]), withIndexes(["b", "a"]))).toEqual([]);
+  });
+
+  it("2 つ以上足すか、2 つ以上消すか、足して消すと、表と索引の名前を返す", () => {
+    expect(crowdedIndexChanges(withIndexes([]), withIndexes(["a", "b"]))).toEqual(["Local（a・b）"]);
+    expect(crowdedIndexChanges(withIndexes(["a", "b"]), withIndexes([]))).toEqual(["Local（a・b）"]);
+    expect(crowdedIndexChanges(withIndexes(["a"]), withIndexes(["b"]))).toEqual(["Local（b・a）"]);
+  });
+
+  it("新しく作る表と、作り直す表は、索引を一度に作れるので数えない", () => {
+    expect(crowdedIndexChanges(templateOf({}), withIndexes(["a", "b"]))).toEqual([]);
+    expect(crowdedIndexChanges(withIndexes([]), withIndexes(["a", "b"], { TableName: "acme-test-db-local2" }))).toEqual([]);
+  });
+
+  it("索引の形が違えば、安全側で投げる", () => {
+    expect(() => crowdedIndexChanges(DEPLOYED, templateOf({ [USERS.logicalId]: usersTable({ GlobalSecondaryIndexes: [{}] }) }))).toThrow(/索引の形/);
   });
 });
 

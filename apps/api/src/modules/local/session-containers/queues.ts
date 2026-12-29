@@ -194,11 +194,12 @@ async function readOverdueQueues(db: Db, machineId: Id<"mch">, containers: reado
 
 // キューの失敗の段を決めて、今頼む段のものをそのセッションの会話へ頼む（queue-asks.ts）
 async function askFailures(db: Db, machineId: Id<"mch">, triaged: readonly Triaged[], nowMs: number, ask: QueueAsk): Promise<void> {
-  // 会話と会話への文の行は、失敗があるときに 1 回だけ読む
+  // 会話と会話への文の行は、失敗があるときに 1 回だけ、見るセッションの分を読む
+  const ids = triaged.map(({ container }) => container.session_id);
   let read: { sessions: readonly ListedSessionRow[]; inputs: readonly LocalInputRow[] } | null = null;
   for (const { container, queue } of triaged) {
     const failing = queue !== null && queueFailures(queue, nowMs).length > 0;
-    if (failing) read ??= { sessions: await readSessions(db, machineId), inputs: await readInputs(db, machineId, nowMs) };
+    if (failing) read ??= { sessions: await readContainerSessions(db, machineId, ids), inputs: await readInputs(db, machineId, nowMs) };
     const asks = failing && read !== null ? autoAskWrites({ machineId, container, queue, ...read, ...ask }) : { writes: [], marks: [], due: null };
     const writes = [...asks.writes, ...triageMarks(container, asks, new Date(nowMs).toISOString())];
     // 書けなければ、次のハートビートで同じ失敗をまた頼む

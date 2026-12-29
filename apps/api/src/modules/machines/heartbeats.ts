@@ -1,8 +1,9 @@
 import { heartbeatRequest, type HeartbeatPlace } from "@nd-factory/contracts/machine-endpoint";
 import type { AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
-import { PLACES_MAX, type PlaceEntry } from "@nd-factory/contracts/rows/local";
+import { machineKey, PLACES_MAX, type PlaceEntry } from "@nd-factory/contracts/rows/local";
 import { machineTerminals } from "@nd-factory/contracts/rows/local/session-terminals";
-import type { TransactItem } from "@nd-factory/core/conditional-write";
+import { cond, type TransactItem, writeOne } from "@nd-factory/core/conditional-write";
+import type { Db } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import type { LocalMachineRoutes } from "../local/index.ts";
@@ -134,6 +135,30 @@ function machineSet({ auth, request, context, nowMs }: Beat, devRequests: Return
   if (finished !== null) set["runtime_update"] = finished;
   if (devRequests.length < (auth.row.dev_container_requests?.length ?? 0)) set["dev_container_requests"] = devRequests;
   return set;
+}
+
+/** 応答に載せる値を読む段だけで使う Db。この段は書かないので、セッションのコンテナの行（1 回 約 20 単位）を 1 度だけ読む（#2950） */
+function containersOnce(db: Db): Db {
+  const read = new Map<string, ReturnType<Db["query"]>>();
+  return {
+    ...db,
+    query: (table, keyCond, opts) => {
+      if (table !== "local" || keyCond.sort?.op !== "begins_with" || keyCond.sort.value !== "CONTAINER#") return db.query(table, keyCond, opts);
+      const key = JSON.stringify([keyCond, opts]);
+      const page = read.get(key) ?? db.query(table, keyCond, opts);
+      read.set(key, page);
+      return page;
+    },
+  };
+}
+
+// 前からある会話の行を一覧の索引に載せ、済んだらマシンの行に印を付ける。印の付いた後は何も読まない
+async function listSessions({ auth, request, deps, local, settle }: Beat): Promise<void> {
+  if (request.paused || auth.row.sessions_listed === true) return;
+  await settle("会話の行を一覧の索引に載せられない", undefined, async () => {
+    if (!(await local.listSessionRows(deps.db, auth.machineId))) return;
+    await writeOne(deps.db, { table: "local", op: "update", key: machineKey(auth.row), update: [{ kind: "set", path: "sessions_listed", value: true }], condition: cond.exists("pk"), onConflict: "fail" });
+  });
 }
 
 // 一時停止でない回の、置き場・収集コンテナの列と、手元の会話の行とセッションの状態の行の書き込み。set に列を重ね、書き込みを返す
@@ -334,15 +359,18 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const sessions = await settleSessions(beat);
   await settleQueues(beat);
   const toggled = await settleToggled(beat);
+  await listSessions(beat);
 
+  // ここから先は、応答に載せる値を読むだけの段である
+  const reading: Beat = { ...beat, deps: { ...deps, db: containersOnce(deps.db) } };
   // 一時停止の間は読まず、載せない
-  const activeReply = request.paused ? {} : await activeReads(beat);
+  const activeReply = request.paused ? {} : await activeReads(reading);
   // 持ち主に効くフィーチャートグル（#1750）。一時停止の間も載せる。値を読めないときは、評価が Off を返す
   const featureFlags = deps.featureFlags === undefined ? null : await deps.featureFlags.valuesFor(auth.userId);
   const isBeginnerModeOn = featureFlags?.some(({ name, on }) => name === "guide.beginner_mode" && on) === true;
   const guideMode = featureFlags === null ? null : await settle("進め方を読めない", null, () => guideModeOfUser(deps.db, auth.userId, isBeginnerModeOn));
-  const wanted = await wantedReads(beat, planned.isUndone);
-  const marks = await markReads(beat);
+  const wanted = await wantedReads(reading, planned.isUndone);
+  const marks = await markReads(reading);
   return {
     kind: "ok",
     body: {

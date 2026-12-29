@@ -239,6 +239,8 @@ export const TABLES = defineTables([
       { name: "local-sessions", partitionKey: "pk", sortKey: "started_at", projection: ["container_id"] },
       // 同じ会話の行を、コンテナごとに引く索引。動いているセッションの一覧が、終わった会話の数によらず読むために使う（#2940）
       { name: "container-sessions", partitionKey: "container_id", sortKey: "started_at", projection: ["machine_id"] },
+      // 本体の会話の行だけが載る索引。動いているセッションの一覧が、本体の行を 1 本ずつ読まずに、並べる列をまとめて読むために使う（#2950）
+      { name: "listed-sessions", partitionKey: "listed_container_id", sortKey: "started_at", projection: ["container_name", "name", "role", "last_chunk_at", "ndf_version", "open_questions", "state", "continues", "expire_at"] },
     ],
     rows: [
       { name: "machine", skPattern: new RegExp(`^MACHINE#${ID}$`), codec: machineCodec, writes: "overwrite" },

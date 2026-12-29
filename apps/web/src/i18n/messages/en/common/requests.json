@@ -28,7 +28,8 @@
       "idempotency_key_reused": "This differs from what was sent before. Reload the page and try again",
       "in_progress": "The same operation is still in progress. Check again in a moment",
       "feature_disabled": "This notification is turned off in this environment",
-      "unknown": "Something went wrong"
+      "unknown": "Something went wrong",
+      "not_applied": "Another item sent together was rejected, so nothing was saved. Fix it, then try again"
     }
   },
   "operations": {

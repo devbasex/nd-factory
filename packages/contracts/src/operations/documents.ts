@@ -180,12 +180,12 @@ const IMAGE: z.infer<typeof documentImage> = {
 
 // repo_not_in_project は登録していないリポジトリ、documents_unreadable は GitHub App がリポジトリの中身を読めない（権限・導入の範囲・止められた導入）
 const REASONS = [
-  { code: "repo_not_in_project", status: 409, when: "always" },
-  { code: "documents_unreadable", status: 409, when: "always" },
-  { code: "github_rate_limited", status: 503, when: "always" },
+  { code: "repo_not_in_project", status: 409, when: "always", ground: "wait" },
+  { code: "documents_unreadable", status: 409, when: "always", ground: "wait" },
+  { code: "github_rate_limited", status: 503, when: "always", ground: "wait" },
 ] as const;
 
-const PLACE_UNSET = { code: "shared_document_place_unset", status: 409, when: "always" } as const;
+const PLACE_UNSET = { code: "shared_document_place_unset", status: 409, when: "always", ground: "wait" } as const;
 
 export const DOCUMENT_OPERATIONS = [
   read("documents.list", ["F38"], {
@@ -195,7 +195,7 @@ export const DOCUMENT_OPERATIONS = [
     result: okList(documentSet),
     rowId: "repository",
     // 指した版が無い
-    reasons: [...REASONS, PLACE_UNSET, { code: "version_not_found", status: 409, when: "always" }],
+    reasons: [...REASONS, PLACE_UNSET, { code: "version_not_found", status: 409, when: "always", ground: "corruption" }],
     examples: {
       normal: [list([SET]), list([SHARED_SET])],
       edge: [list([{ ...SET, branch: "b".repeat(255), outline_errors: ["docs/nd-docs.json"], truncated: true, untitled: 700, pull_request: { number: 999_999_999, from_fork: true, changes_truncated: true } }])],
@@ -211,13 +211,13 @@ export const DOCUMENT_OPERATIONS = [
     reasons: [
       ...REASONS,
       PLACE_UNSET,
-      { code: "version_not_found", status: 409, when: "always" },
+      { code: "version_not_found", status: 409, when: "always", ground: "corruption" },
       // 開いた版より前に消された共有文書
-      { code: "shared_document_deleted", status: 409, when: "always" },
+      { code: "shared_document_deleted", status: 409, when: "always", ground: "corruption" },
       // 無いファイルと、文書の置き場の外や文書でない形式のパスを分けない（ファイルの有無を伝えない）
-      { code: "document_not_found", status: 409, when: "always" },
-      { code: "document_too_large", status: 409, when: "always" },
-      { code: "document_not_text", status: 409, when: "always" },
+      { code: "document_not_found", status: 409, when: "always", ground: "corruption" },
+      { code: "document_too_large", status: 409, when: "always", ground: "capacity" },
+      { code: "document_not_text", status: 409, when: "always", ground: "corruption" },
     ],
     examples: {
       normal: [
@@ -235,8 +235,8 @@ export const DOCUMENT_OPERATIONS = [
     reasons: [
       ...REASONS,
       // 無いファイルと、文書の置き場の外や画像でない形式のパスを分けない（ファイルの有無を伝えない）
-      { code: "document_not_found", status: 409, when: "always" },
-      { code: "document_too_large", status: 409, when: "always" },
+      { code: "document_not_found", status: 409, when: "always", ground: "corruption" },
+      { code: "document_too_large", status: 409, when: "always", ground: "capacity" },
     ],
     examples: {
       normal: [one(IMAGE)],
@@ -247,7 +247,7 @@ export const DOCUMENT_OPERATIONS = [
     item: z.strictObject({ ...opened, repository: source, query: z.string().max(200).regex(/\S/) }),
     result: okItem(searchResult),
     targetId: "repository",
-    reasons: [...REASONS, PLACE_UNSET, { code: "version_not_found", status: 409, when: "always" }],
+    reasons: [...REASONS, PLACE_UNSET, { code: "version_not_found", status: 409, when: "always", ground: "corruption" }],
     examples: {
       normal: [one(FOUND)],
       edge: [one({ ...FOUND, matches: [{ ...FOUND.matches[0]!, excerpt: null }], truncated: true, unsearched: 700 })],
@@ -258,7 +258,7 @@ export const DOCUMENT_OPERATIONS = [
     item: z.strictObject({ project_id: idOf("prj"), document_id: idOf("doc") }),
     result: okItem(documentHistory),
     targetId: "document_id",
-    reasons: [...REASONS, PLACE_UNSET, { code: "document_not_found", status: 409, when: "always" }],
+    reasons: [...REASONS, PLACE_UNSET, { code: "document_not_found", status: 409, when: "always", ground: "corruption" }],
     examples: {
       normal: [one(HISTORY)],
       edge: [one({ ...HISTORY, versions: [{ ...HISTORY.versions[0]!, deleted: true }, HISTORY.versions[1]!] })],

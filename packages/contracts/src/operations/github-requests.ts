@@ -59,8 +59,8 @@ export const GITHUB_REQUEST_OPERATIONS = [
     sameTarget: ["request_id"],
     result: okItem(request),
     reasons: [
-      { code: "read_changed", status: 409, when: "always" },
-      { code: "publication_blocked", status: 409, when: "always" },
+      { code: "read_changed", status: 409, when: "always", ground: "irreversible" },
+      { code: "publication_blocked", status: 409, when: "always", ground: "visibility" },
     ],
     examples: { normal: [one(requestOf(1, { state: "allowed" }))], edge: [one(requestOf(2, { ...PUBLIC, state: "denied" }))] },
   }),

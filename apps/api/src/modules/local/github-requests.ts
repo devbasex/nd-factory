@@ -12,7 +12,7 @@ import { supportsFeature } from "../machines/features.ts";
 import { load, loadAll, workRepositoryNameOf } from "../projects/rows.ts";
 import { isMissionRow, readContainer } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
-import { ownSession } from "./inputs.ts";
+import { ownMachineLoosely, ownSession } from "./inputs.ts";
 import { type AskAudit, askConversationWrites, conversationOf } from "./queue-asks.ts";
 import { isExpired, type ListedSessionRow, readSessions } from "./rows.ts";
 import { EMPTY_LIST } from "./visibility.ts";
@@ -78,7 +78,7 @@ function patchRow(row: GithubRequestRow, patch: Partial<GithubRequestRow>): Chan
 }
 
 const listHandler: Handler = async (raw, ctx) => {
-  const own = await ownSession(ctx, raw as { readonly machine_id: string; readonly session_id: string });
+  const own = await ownSession(ctx, raw as { readonly machine_id: string; readonly session_id: string }, ownMachineLoosely);
   if (own === null) return EMPTY_LIST;
   const nowMs = ctx.clock.epochMs();
   const rows = await readRequests(ctx.db, own.machine.machine_id, nowMs, own.sessionId);

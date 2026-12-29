@@ -67,7 +67,7 @@ export const LOCAL_BROWSER_OPERATIONS = [
   human("local_browsers.create", ["F2"], "local_browsers.list", IDEMPOTENT, {
     item: z.strictObject({ name: localBrowserName, os: localBrowserOs, public_key: authPublicKey, idempotency_key: uuidValue }),
     sameTarget: ["public_key"],
-    reasons: [...reasons, { code: "local_browser_limit", status: 409, when: "always" }],
+    reasons: [...reasons, { code: "local_browser_limit", status: 409, when: "always", ground: "capacity" }],
     result: okItem(browserRow),
     after: [{ read: "local_browsers.list", target: "result.item.local_browser_id" }],
     examples: { normal: CREATED.map(one), edge: [] },

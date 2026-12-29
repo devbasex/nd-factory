@@ -8,12 +8,19 @@ export type ReasonStatus = 400 | 401 | 403 | 404 | 409 | 422 | 429 | 503;
 // 理由が起きうる操作の条件。always はどの操作にも、ほかは操作の印が当たるときだけ入る
 export type ReasonWhen = "always" | "write" | "idempotency" | "all_or_nothing" | "human_only_per_item";
 
+// 理由が、断ってよい 5 つの理由のどれに当たるか（docs/nd-factory/refusal-rules.md の「断ってよい理由」）。
+// identity は本人でない、visibility は見せてはいけない相手に見える、irreversible は取り返しがつかない、corruption はデータが壊れる、capacity は待っても通らない費用や容量の上限。
+// wait（できるようになれば通る）と off（トグルか設置で機能が無い）は、断りの理由ではない
+type ReasonGround = "identity" | "visibility" | "irreversible" | "corruption" | "capacity" | "wait" | "off";
+
 export type ReasonDef = {
   readonly code: string;
   readonly status: ReasonStatus;
   readonly when: ReasonWhen;
   // 権限の喪失を示さない理由（役割の不足・使える量の上限・置き場の不許可など）の印。true だけを書き、省けば偽
   readonly keepsAccess?: true;
+  // 応答と生成物には載せない
+  readonly ground?: ReasonGround;
 };
 
 // 理由のコードの形
@@ -21,33 +28,33 @@ export const REASON_CODE = /^[a-z][a-z0-9_]*$/;
 
 // 要求全体の理由のコード。要素の結果でなく problem+json の本文で返す
 export const REQUEST_REASONS = [
-  { code: "body_not_json", status: 400, when: "always" },
-  { code: "body_not_array", status: 400, when: "always" },
-  { code: "body_empty", status: 400, when: "always" },
-  { code: "too_many_items", status: 400, when: "always" },
-  { code: "duplicate_item", status: 400, when: "always" },
-  { code: "cursor_invalid", status: 400, when: "always" },
-  { code: "unauthorized", status: 401, when: "always" },
+  { code: "body_not_json", status: 400, when: "always", ground: "corruption" },
+  { code: "body_not_array", status: 400, when: "always", ground: "corruption" },
+  { code: "body_empty", status: 400, when: "always", ground: "corruption" },
+  { code: "too_many_items", status: 400, when: "always", ground: "capacity" },
+  { code: "duplicate_item", status: 400, when: "always", ground: "corruption" },
+  { code: "cursor_invalid", status: 400, when: "always", ground: "corruption" },
+  { code: "unauthorized", status: 401, when: "always", ground: "identity" },
   // 署名・claim・期限を通した人の token のセッションが既に断たれている。セッションの取り消しの行がある・Cognito の主体の対応の行が無い・対応の行を結んだ時より前のサインイン（docs/nd-factory/detail/contracts.md の「エラーの形」）
-  { code: "session_ended", status: 401, when: "always" },
-  { code: "human_only", status: 403, when: "always" },
-  { code: "scope_insufficient", status: 403, when: "always" },
-  { code: "unavailable", status: 503, when: "always" },
-  { code: "audit_unavailable", status: 503, when: "always" },
-  { code: "too_many_requests", status: 429, when: "always" },
+  { code: "session_ended", status: 401, when: "always", ground: "identity" },
+  { code: "human_only", status: 403, when: "always", ground: "identity" },
+  { code: "scope_insufficient", status: 403, when: "always", ground: "identity" },
+  { code: "unavailable", status: 503, when: "always", ground: "wait" },
+  { code: "audit_unavailable", status: 503, when: "always", ground: "wait" },
+  { code: "too_many_requests", status: 429, when: "always", ground: "wait" },
 ] as const satisfies readonly ReasonDef[];
 
 // どの操作の要素にも出うる理由のコード。when が操作の印に当たるものだけを itemReasonsOf が合わせる
 export const ITEM_REASONS = [
-  { code: "item_invalid", status: 400, when: "always" },
-  { code: "not_found", status: 404, when: "always" },
-  { code: "role_insufficient", status: 403, when: "always", keepsAccess: true },
-  { code: "human_only", status: 403, when: "human_only_per_item" },
-  { code: "version_mismatch", status: 409, when: "write" },
-  { code: "state_mismatch", status: 409, when: "write" },
-  { code: "idempotency_key_reused", status: 422, when: "idempotency" },
-  { code: "in_progress", status: 409, when: "idempotency" },
-  { code: "not_applied", status: 409, when: "all_or_nothing" },
+  { code: "item_invalid", status: 400, when: "always", ground: "corruption" },
+  { code: "not_found", status: 404, when: "always", ground: "visibility" },
+  { code: "role_insufficient", status: 403, when: "always", ground: "identity", keepsAccess: true },
+  { code: "human_only", status: 403, when: "human_only_per_item", ground: "identity" },
+  { code: "version_mismatch", status: 409, when: "write", ground: "corruption" },
+  { code: "state_mismatch", status: 409, when: "write", ground: "corruption" },
+  { code: "idempotency_key_reused", status: 422, when: "idempotency", ground: "corruption" },
+  { code: "in_progress", status: 409, when: "idempotency", ground: "wait" },
+  { code: "not_applied", status: 409, when: "all_or_nothing", ground: "corruption" },
 ] as const satisfies readonly ReasonDef[];
 
 // 要求全体の誤りの本文（RFC 9457 の形。title・detail を持たず、拡張の reason に理由のコードを置く）。

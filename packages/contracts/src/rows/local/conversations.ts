@@ -83,6 +83,8 @@ export const localSessionRow = overwriteRow(1, {
   machine_id: idOf("mch"),
   container_id: storedContainerId,
   container_name: z.string().min(1).max(64).optional(),
+  // 本体の会話の行だけが持つ、container_id と同じ値。索引 listed-sessions に、サブエージェントの会話を載せないための写し（#2950）
+  listed_container_id: storedContainerId.optional(),
   session_id: wrapperId,
   agent_id: agentId.optional(),
   parent_file_id: fileId.optional(),

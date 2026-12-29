@@ -11,7 +11,7 @@ import { record } from "../machines/registry.ts";
 import { readMachine, readOwnerMachines } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
-import { isExpired, type ListedSessionRow, readCommands, readContainerSessions, readMarkKeyOf, readReadMark, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW } from "./rows.ts";
+import { isExpired, type ListedSessionRow, readCommands, readLiveSessions, readMarkKeyOf, readReadMark, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW, withShownStatus } from "./rows.ts";
 import { EMPTY_LIST, localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
@@ -167,8 +167,9 @@ export function localSessionsListHandler(deps: LocalDeps): Handler {
       const machineId = machine.machine_id as Id<"mch">;
       const live = state === null ? null : await livePlacesOf(ctx.db, machine, isPointed);
       const isShown = (container: string): boolean => !hidden.has(container) && (live === null || live.has(container) === (state === "active"));
-      const rows = (await (isPointed ? pointedRowsOf(ctx.db, machineId, containerId, sessionId, isShown, nowMs) : state === "active" && live !== null ? readContainerSessions(ctx.db, machineId, [...live].filter(isShown)) : readSessions(ctx.db, machineId, isShown))).filter((row) => isListedConversation(row) && !isExpired(row.expire_at, nowMs));
-      const statuses = await readStatuses(ctx.db, machineId, rows.filter((row) => row.agent_id === undefined), nowMs);
+      const rows = (await (isPointed ? pointedRowsOf(ctx.db, machineId, containerId, sessionId, isShown, nowMs) : state === "active" && live !== null ? readLiveSessions(ctx.db, machineId, [...live].filter(isShown), machine.sessions_listed === true) : readSessions(ctx.db, machineId, isShown))).filter((row) => isListedConversation(row) && !isExpired(row.expire_at, nowMs));
+      const bodies = rows.filter((row) => row.agent_id === undefined);
+      const statuses = await readStatuses(ctx.db, machineId, state === "active" && !isPointed ? withShownStatus(bodies) : bodies, nowMs);
       for (const row of rows) items.push(sessionView(machine, row, statuses));
     }
     if (isSelf(ctx.principal)) await touchReadMark(deps, ctx.db, owner, nowMs);

@@ -23,7 +23,7 @@ import { readContainers } from "./consultations.ts";
 import { isMissionRow, readContainer } from "./containers.ts";
 import { cutLink, signInOf, type EditorAccess, openableSession } from "./editors.ts";
 import type { LocalDeps } from "./index.ts";
-import { ownSession } from "./inputs.ts";
+import { ownMachineLoosely, ownSession } from "./inputs.ts";
 import type { LinkClosing, LinkOpener } from "./relay-links.ts";
 import { askConversationWrites, conversationOf } from "./queue-asks.ts";
 import { isExpired, readSessions } from "./rows.ts";
@@ -159,7 +159,8 @@ async function ownConnection(ctx: HandlerContext, item: ConnectionTarget): Promi
 const listHandler =
   (deps: LocalDeps): Handler =>
   async (raw, ctx) => {
-    const own = isSelf(ctx.principal) ? await ownSession(ctx, raw as Target) : null;
+    // 短い間隔で読み直すので、大きいマシンの行を結果整合で読む
+    const own = isSelf(ctx.principal) ? await ownSession(ctx, raw as Target, ownMachineLoosely) : null;
     if (own === null) return EMPTY_LIST;
     const nowMs = ctx.clock.epochMs();
     const rows = (await readConnections(ctx.db, own.machine.machine_id, nowMs)).map(({ row }) => row).filter((row) => row.session_id === own.sessionId);

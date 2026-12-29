@@ -35,8 +35,8 @@ const RUNNING: LocalEnv = {
 const STOPPED: LocalEnv = { ...RUNNING, project_id: PROJECT_B, name: "batch", state: "stopped", reason: "last_session", urls: { local: "http://batch.localhost:18082", tailnet: null } };
 const PREPARING: LocalEnv = { ...RUNNING, state: "preparing", memory_mb: null, storage_mb: null, urls: { local: null, tailnet: null }, code_at: null };
 
-const MACHINE_OFFLINE = { code: "machine_offline", status: 409, when: "always" } as const;
-const REMOVING = { code: "local_env_removing", status: 409, when: "always" } as const;
+const MACHINE_OFFLINE = { code: "machine_offline", status: 409, when: "always", ground: "wait" } as const;
+const REMOVING = { code: "local_env_removing", status: 409, when: "always", ground: "corruption" } as const;
 
 const target = z.strictObject(TARGET);
 const requestResult = okItem(z.strictObject({ ...TARGET, requested: localEnvRequestKind.nullable() }));
@@ -57,7 +57,7 @@ export const LOCAL_ENV_OPERATIONS = [
     item: target,
     sameTarget: ["machine_id", "project_id"],
     result: okItem(z.strictObject({ ...TARGET, urls: localEnvStatus.shape.urls, gate_key: localEnvGateKey })),
-    reasons: [FEATURE_DISABLED, MACHINE_OFFLINE, TEAM_NOT_ENABLED, { code: "local_env_not_running", status: 409, when: "always" }],
+    reasons: [FEATURE_DISABLED, MACHINE_OFFLINE, TEAM_NOT_ENABLED, { code: "local_env_not_running", status: 409, when: "always", ground: "wait" }],
     examples: { normal: [one({ machine_id: MACHINE, project_id: PROJECT_A, urls: RUNNING.urls, gate_key: "EXAMPLE-".repeat(5) })], edge: [] },
   }),
   // 前に写したコードで動かす。もう動いているか準備中なら、何も頼まずに成功を返す（requested は null）

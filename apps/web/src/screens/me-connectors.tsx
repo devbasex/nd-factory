@@ -29,9 +29,6 @@ const CONNECTIONS: ReadSpec<"R14", Connection[]> = {
 
 // 共通の文では、つなぐ操作で何が起きたかが伝わらない理由
 const REFUSED: Readonly<Partial<Record<string, MessageKey>>> = {
-  connection_code_rejected: "screens.connectors.refused.codeRejected",
-  connection_flow_invalid: "screens.connectors.refused.flowInvalid",
-  connection_taken: "screens.connectors.refused.taken",
   feature_disabled: "screens.connectors.refused.disabled",
 };
 const rejectedKey = (_status: number, reason: string): MessageKey => REFUSED[reason] ?? reasonKey(reason);
@@ -124,7 +121,7 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, types: r
     const name = connector === null ? t("screens.plugins.kind.connector") : nameOf(connector);
     if ("failed" in returned) {
       setAt(null);
-      sent.setNote({ key: returned.failed === "lost" ? "screens.connectors.refused.flowInvalid" : "screens.connectors.refused.byService", alert: true, params: { name } });
+      sent.setNote({ key: returned.failed === "lost" ? "errors.reason.connection_flow_invalid" : "screens.connectors.refused.byService", alert: true, params: { name } });
       return;
     }
     const done = { key: "screens.connectors.connected", params: { name } } as const;

@@ -6,6 +6,7 @@ import { okItem, okList } from "../operation.ts";
 import { sessionName } from "../rows/local.ts";
 import { browserConnectionRow } from "../rows/local/browser-connections.ts";
 import { at } from "./fields.ts";
+import { TEAM_NOT_ENABLED } from "./machines.ts";
 import { missionClosed, ownedBy } from "./marks.ts";
 import { list, MACHINE, one, uuid } from "./samples.ts";
 import { SESSION_PAUSED } from "./session-containers.ts";
@@ -18,6 +19,8 @@ const TARGET = { machine_id: idOf("mch"), session_id: idOf("ses") };
 const CONNECTION = { ...TARGET, connection_id: idOf("bcn") };
 const AUDIT = { auditKeys: ["machine_id", "session_id", "connection_id", "local_browser_id"] };
 const reasons = [FEATURE_DISABLED];
+const NOT_REGISTERED = { code: "local_browser_not_registered", status: 409, when: "always", ground: "wait" } as const;
+const CLOSED = { code: "browser_connection_closed", status: 409, when: "always", ground: "corruption" } as const;
 
 const connection = z.strictObject({
   ...browserConnectionRow.pick({ machine_id: true, session_id: true, connection_id: true, purpose: true, origins: true, state: true, challenge: true, end_reason: true, created_at: true, updated_at: true }).shape,
@@ -92,7 +95,14 @@ export const BROWSER_CONNECTION_OPERATIONS = [
     reasons: [
       ...reasons,
       SESSION_PAUSED,
-      ...(["browser_relay_unavailable", "containers_unavailable", "team_not_enabled", "repo_not_in_project", "local_browser_not_registered", "browser_challenge_used", "browser_signature_invalid", "browser_connection_closed"] as const).map((code) => ({ code, status: 409, when: "always" }) as const),
+      { code: "browser_relay_unavailable", status: 409, when: "always", ground: "off" },
+      { code: "containers_unavailable", status: 409, when: "always", ground: "wait" },
+      TEAM_NOT_ENABLED,
+      { code: "repo_not_in_project", status: 409, when: "always", ground: "wait" },
+      NOT_REGISTERED,
+      { code: "browser_challenge_used", status: 409, when: "always", ground: "identity" },
+      { code: "browser_signature_invalid", status: 409, when: "always", ground: "identity" },
+      CLOSED,
     ],
     examples: {
       normal: [one({ connection_id: ID, session_id: SESSION, origins: ["https://staging.example.com"], relay_url: "wss://relay.example.com/acme-dev-ws", ticket: "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke", ticket_expires_at: "2026-01-03T00:02:00.000Z", link_expires_at: "2026-01-03T00:16:00.000Z", developer_mode: false })],
@@ -106,7 +116,7 @@ export const BROWSER_CONNECTION_OPERATIONS = [
     item: z.strictObject({ ...CONNECTION, local_browser_id: idOf("lbr") }),
     sameTarget: ["connection_id"],
     result: okItem(z.strictObject({ connection_id: idOf("bcn"), local_browser_id: idOf("lbr") })),
-    reasons: [...reasons, ...(["local_browser_not_registered", "local_browser_not_open", "browser_connection_closed"] as const).map((code) => ({ code, status: 409, when: "always" }) as const)],
+    reasons: [...reasons, NOT_REGISTERED, { code: "local_browser_not_open", status: 409, when: "always", ground: "wait" }, CLOSED],
     examples: { normal: [one({ connection_id: ID, local_browser_id: BROWSER })], edge: [] },
   }),
   // 期限を今から 15 分へ延ばす。フロントは、つないでいる間、操作の有無によらず 5 分ごとに呼ぶ。開発者モードかどうかも、つなぐときと同じに判定し直す
@@ -114,7 +124,7 @@ export const BROWSER_CONNECTION_OPERATIONS = [
     item: z.strictObject(CONNECTION),
     sameTarget: ["connection_id"],
     result: okItem(z.strictObject({ connection_id: idOf("bcn"), link_expires_at: at, developer_mode: z.boolean() })),
-    reasons: [...reasons, { code: "browser_connection_closed", status: 409, when: "always" }],
+    reasons: [...reasons, CLOSED],
     examples: { normal: [one({ connection_id: ID, link_expires_at: "2026-01-03T00:26:00.000Z", developer_mode: false })], edge: [] },
   }),
   // 切るか、頼みを断る。中継の両方の接続を切る。もう切れた接続も同じ結果を返し、途切れただけの接続なら、本人が終わらせた理由に書き替える

@@ -627,7 +627,7 @@ export const DECISION_OPERATIONS = [
     result: okItem(z.strictObject({ approval_id: idOf("apr"), state: decisionState, version })),
     after: [{ read: "approvals.get", target: "item.approval_id", discriminator: "answer" }],
     // 答えると、マシンの持ち主の権限で続きが動く
-    reasons: [{ code: "not_machine_owner", status: 403, when: "always", keepsAccess: true }],
+    reasons: [{ code: "not_machine_owner", status: 403, when: "always", ground: "identity", keepsAccess: true }],
     examples: {
       normal: APPROVAL_DETAILS.map((d) => one({ approval_id: d.approval_id, state: "answered", version: 2 })),
       edge: [],
