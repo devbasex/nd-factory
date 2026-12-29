@@ -25,7 +25,7 @@ export function splitExcerpt(excerpt: string): { readonly head: string; readonly
 }
 
 /** 資料が Markdown か。Issue と PR の本文（節の見出しを指すものを含む）と、.md のファイルを Markdown とみなす */
-export function isMarkdownEvidence(kind: DocumentEvidence["kind"], ref: string): boolean {
+export function isMarkdownEvidence(kind: string, ref: string): boolean {
   if (kind === "issue") return true;
   if (kind !== "file") return false;
   return /\.(md|markdown|mdx)(#[^/]*)?$/i.test(ref.replace(/:\d+(-\d+)?$/, ""));

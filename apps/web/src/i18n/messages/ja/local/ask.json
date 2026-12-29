@@ -22,6 +22,7 @@
     },
     "ask": {
       "read": "判断資料を読む",
+      "source": "質問の出どころ",
       "decide": "決めること",
       "blocked": "なぜ聞いているか",
       "findings": "分かったこと",
@@ -38,7 +39,8 @@
       "evidenceKinds": {
         "file": "ファイル",
         "issue": "Issue・PR",
-        "output": "コマンドの出力"
+        "output": "コマンドの出力",
+        "link": "リンク"
       },
       "command": "実行したコマンド: {{command}}",
       "clipped": "上限を超えたので、抜粋を省略しました",

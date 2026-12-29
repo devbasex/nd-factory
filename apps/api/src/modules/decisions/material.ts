@@ -21,10 +21,11 @@ export function fitted(text: string, max: number, clean: (text: string) => strin
   return { text: out, cut: size < text.length };
 }
 
-/** 根拠の掃除。抜粋はもう一度伏せ字を通して上限で切る。開くリンクは http と https だけを残す。before は伏せ字の前の根拠 */
-function cleanEvidence<E extends AskMaterial["evidence"][number] | RelayEvidence>(e: E, before: string | undefined): E {
+/** 根拠の掃除。抜粋はもう一度伏せ字を通して上限で切る。開くリンクは http と https だけを残す。before は伏せ字の前の根拠、onClip は抜粋を切ったときに呼ぶ */
+function cleanEvidence<E extends AskMaterial["evidence"][number] | RelayEvidence>(e: E, before: string | undefined, onClip: () => void = () => {}): E {
   const orNull = (text: string | null): string | null => (text === null ? null : fitted(text, 2_000).text);
   const { excerpt, clipped } = clipAskExcerpt(e.excerpt);
+  if (clipped) onClip();
   return {
     ...e,
     ref: fitted(e.ref, 500).text,
@@ -37,8 +38,8 @@ function cleanEvidence<E extends AskMaterial["evidence"][number] | RelayEvidence
   };
 }
 
-/** 判断資料の掃除。抜粋はもう一度伏せ字を通して上限で切る。開くリンクは http と https だけを残す */
-function cleanAsk(raw: AskMaterial): AskMaterial {
+/** 判断資料の掃除。抜粋はもう一度伏せ字を通して上限で切り、切ったら項目の名前を onCut に渡す（ほかの文は、受け取る形の上限が同じなので切れない）。開くリンクは http と https だけを残す */
+function cleanAsk(raw: AskMaterial, onCut: (name: string) => void): AskMaterial {
   const line = (text: string): string => fitted(text, 2_000).text;
   const orNull = (text: string | null): string | null => (text === null ? null : line(text));
   const ask = redact(raw) as AskMaterial;
@@ -48,7 +49,7 @@ function cleanAsk(raw: AskMaterial): AskMaterial {
     question: line(ask.question),
     blocked: line(ask.blocked),
     findings: ask.findings.map(line),
-    evidence: ask.evidence.map((e, i) => cleanEvidence(e, raw.evidence[i]?.excerpt)),
+    evidence: ask.evidence.map((e, i) => cleanEvidence(e, raw.evidence[i]?.excerpt, () => onCut("evidence"))),
     options: ask.options.map((o) => ({ ...o, changes: line(o.changes), compare: o.compare.map((c) => ({ name: fitted(c.name, 100).text, value: line(c.value) })), sample: o.sample === null ? null : fitted(o.sample, 4_000).text })),
     recommendation: { ...ask.recommendation, reason: line(ask.recommendation.reason) },
     changes_if: orNull(ask.changes_if),
@@ -150,6 +151,9 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
   const unverifiedItems = (items: readonly { what: string; impact: string }[]) => items.map((i) => ({ what: line(i.what), impact: line(i.impact) }));
   const finding = (f: Finding): Finding => ({ severity: plain(f.severity, 32), aspect: plain(f.aspect, 64), path: plain(f.path, 500), line: f.line, body: fitted(f.body, FINDING_MAX, cleanMarkdown).text });
   const summary = material.summary === null ? null : fitted(material.summary, MATERIAL_SUMMARY_MAX, cleanMarkdown);
+  const truncated = new Set(material.truncated);
+  const onCut = (name: string): void => void truncated.add(name);
+  if (summary?.cut) onCut("summary");
   return {
     summary: summary?.text ?? null,
     design_review:
@@ -195,10 +199,12 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
     ...told("included_pulls", included_pulls, (v) => ({ ...v, items: v.items.map((i) => ({ ...i, title: line(i.title) })) })),
     ...told("level_reason", level_reason, (v) => ({ ...v, text: line(v.text) })),
     ...(material.designs === undefined ? {} : { designs: material.designs.map(cleanDesign) }),
-    ...(raw.ask === undefined ? {} : { ask: cleanAsk(raw.ask) }),
+    ...(raw.ask === undefined ? {} : { ask: cleanAsk(raw.ask, onCut) }),
     ...(raw.verify === undefined ? {} : { verify: cleanVerify(raw.verify) }),
     unknown_fields: material.unknown_fields.map((name) => plain(name, 100)),
-    truncated: summary?.cut && !material.truncated.includes("summary") ? [...material.truncated, "summary"] : material.truncated,
+    // 上の項目を掃除し終えてから読む
+    truncated: [...truncated],
+    ...(material.omitted === undefined ? {} : { omitted: material.omitted }),
   };
 }
 

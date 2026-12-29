@@ -750,6 +750,22 @@ describe("ndf ask の質問（#629）", () => {
     expect(evidence[2]?.excerpt).toHaveLength(4_000);
   });
 
+  it("リンクの資料と、切った項目の名前・減らした数を読める。置く前の掃除で切った項目の名前も足す", async () => {
+    const link = { kind: "link" as const, ref: "請求の一覧の PR", command: null, note: null, url: "https://github.com/acme/api/pull/7", excerpt: "", clipped: false, redacted: false };
+    // 行の上限は受け取る形に無く、置く前の掃除だけが切る
+    const ask = { ...ASK, evidence: [{ ...ASK.evidence[0]!, excerpt: "行\n".repeat(60) }, link] };
+    const w = sessionWorld();
+    await w.waits([place([DIGEST])]);
+    expect(await w.requestApproval(asking({ material: { ...materialOf(ask), truncated: ["findings"], omitted: [{ name: "findings", count: 3 }] } }))).toBe("recorded");
+    const [row] = await listed(w);
+    const item = await detail(w, row?.["approval_id"]);
+    const material = item["material"] as ApprovalMaterial;
+    expect(material.ask?.evidence.at(-1)).toEqual(link);
+    expect(material).toMatchObject({ truncated: ["findings", "evidence"], omitted: [{ name: "findings", count: 3 }] });
+    const shape = OPERATIONS.find((op) => op.name === "approvals.get")?.result as z.ZodType;
+    expect(shape.safeParse({ ok: true, item }).error).toBeUndefined();
+  });
+
   it("回答は選択肢か文を持ち、承認の語では答えられない。承認の依頼には回答の語で答えられない", async () => {
     const { w, id } = await asked();
     expect(await answerTo(w, id, { answer: "approved" })).toMatchObject(refusal(400, "item_invalid"));
@@ -856,10 +872,10 @@ const VERIFY: NonNullable<ApprovalMaterial["verify"]> = {
 describe("ndf ask の検証依頼（#1007）", () => {
   const materialOf = (verify = VERIFY): ApprovalMaterial => ({ summary: null, design_review: null, diff: null, merge: null, verify, unknown_fields: [], truncated: [] });
 
-  async function requested(verify = VERIFY) {
+  async function requested(verify = VERIFY, truncated: string[] = []) {
     const w = sessionWorld();
     await w.waits([place([DIGEST])]);
-    expect(await w.requestApproval(requestOf({ issue: 123, pr: null, step: "ask_verification", what: verify.title, material: materialOf(verify) }))).toBe("recorded");
+    expect(await w.requestApproval(requestOf({ issue: 123, pr: null, step: "ask_verification", what: verify.title, material: { ...materialOf(verify), truncated } }))).toBe("recorded");
     const [row] = await listed(w);
     return { w, id: row?.["approval_id"] };
   }
@@ -892,6 +908,11 @@ describe("ndf ask の検証依頼（#1007）", () => {
     const { acceptance_test_id, has_condition } = (item as { material: { verify: typeof VERIFY } }).material.verify;
     expect({ acceptance_test_id, has_condition }).toEqual({ acceptance_test_id: sent.acceptance_test_id, has_condition: sent.has_condition });
     expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
+  });
+
+  it("nd ランタイムが切った項目の名前を読める。上限ちょうどの文は切らない", async () => {
+    const { w, id } = await requested({ ...VERIFY, preparation: "www. ".repeat(400) }, ["preparation"]);
+    expect((await detail(w, id))["material"]).toMatchObject({ verify: { preparation: "www. ".repeat(400) }, truncated: ["preparation"] });
   });
 
   it("材料の秘密の形は、もう一度伏せ字にしてから置く", async () => {

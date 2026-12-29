@@ -45,7 +45,8 @@ function Linked({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: Evidenc
 }
 
 function EvidenceText({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: EvidenceHref }) {
-  const refs = ask.evidence.map((e, index) => ({ ref: e.ref, index })).sort((a, b) => b.ref.length - a.ref.length);
+  // リンクの見出しは場所でなく文なので、同じ語が文に出てもリンクにしない
+  const refs = ask.evidence.map((e, index) => ({ kind: e.kind, ref: e.ref, index })).filter(({ kind }) => kind !== "link").sort((a, b) => b.ref.length - a.ref.length);
   const parts: ReactNode[] = [];
   let rest = text;
   let key = 0;
@@ -176,7 +177,7 @@ function Compare({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
   );
 }
 
-/** 根拠の抜粋と、GitHub で開くリンク。chosen の根拠へ移ってフォーカスを置く */
+/** 根拠の抜粋と、開くリンク。GitHub でない URL は、行き先が分かるようにそのまま出す。chosen の根拠へ移ってフォーカスを置く */
 function Evidence({ evidence, chosen, repo }: { evidence: Ask["evidence"]; chosen: number | null; repo: string | undefined }) {
   const { t } = useI18n();
   const list = useRef<HTMLOListElement>(null);
@@ -199,7 +200,7 @@ function Evidence({ evidence, chosen, repo }: { evidence: Ask["evidence"]; chose
               <>
                 {" "}
                 <a className="nd-inline" href={e.url} target="_blank" rel="noopener noreferrer">
-                  {t("local.ask.openGithub")}
+                  {e.url.startsWith("https://github.com/") ? t("local.ask.openGithub") : e.url}
                 </a>
               </>
             )}

@@ -29046,7 +29046,7 @@
 },
 "evidence": {
 "minItems": 1,
-"maxItems": 20,
+"maxItems": 40,
 "type": "array",
 "items": {
 "type": "object",
@@ -29056,7 +29056,8 @@
 "enum": [
 "file",
 "issue",
-"output"
+"output",
+"link"
 ]
 },
 "ref": {
@@ -29391,6 +29392,35 @@
 "type": "string",
 "minLength": 1,
 "maxLength": 100
+}
+},
+
+"omitted": {
+"maxItems": 4,
+"type": "array",
+"items": {
+"type": "object",
+"properties": {
+"name": {
+"type": "string",
+"enum": [
+"findings",
+"evidence",
+"links",
+"compare"
+]
+},
+"count": {
+"type": "integer",
+"minimum": 1,
+"maximum": 9007199254740991
+}
+},
+"required": [
+"name",
+"count"
+],
+"additionalProperties": false
 }
 }
 },
