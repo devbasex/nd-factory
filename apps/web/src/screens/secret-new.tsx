@@ -41,6 +41,8 @@ type PaneProps = {
   lead: ReactNode;
   /** 同じ置き場に登録済みのもの */
   registered: readonly Secret[];
+  /** 登録を入れるアカウントグループの名前。1 つだけの人には無い */
+  groupName: string | undefined;
   onCreate: CreateSecrets;
 };
 
@@ -416,7 +418,7 @@ function SameToolNote({ tool, registered }: { tool: RegisteredTool | null; regis
 }
 
 // 値を入れる欄。送る欄のすべての後に、「登録」と「キャンセル」を 1 組だけ置く
-function RegisterForm({ online, busy, notes, lead, onCreate, onCancel, onReplace, ...source }: FormProps) {
+function RegisterForm({ online, groupName, busy, notes, lead, onCreate, onCancel, onReplace, ...source }: FormProps) {
   const { t } = useI18n();
   const { tool, holder, frame, registered } = source;
   const draft = useRegisterDraft(source);
@@ -475,7 +477,7 @@ function RegisterForm({ online, busy, notes, lead, onCreate, onCancel, onReplace
       {!busy && left.length > 0 && anyDone ? <p className="nd-note">{t("screens.secrets.tools.partial")}</p> : null}
       <div className="nd-pane-actions">
         <Button variant="primary" needsConnection={!online} disabled={busy || left.length === 0} onClick={save}>
-          {t("screens.secrets.create")}
+          {groupName === undefined ? t("screens.secrets.create") : t("screens.accountGroups.registerIn", { group: groupName })}
         </Button>
         <Button disabled={busy} onClick={onCancel}>
           {t("common.cancel")}

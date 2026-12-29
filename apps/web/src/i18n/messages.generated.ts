@@ -47,6 +47,7 @@ import enLocalStart from "./messages/en/local/start.json";
 import enLocalStatus from "./messages/en/local/status.json";
 import enLocalTerminal from "./messages/en/local/terminal.json";
 import enLocalVerify from "./messages/en/local/verify.json";
+import enScreensAccountGroups from "./messages/en/screens/account-groups.json";
 import enScreensApprovalDetail from "./messages/en/screens/approval-detail.json";
 import enScreensApprovals from "./messages/en/screens/approvals.json";
 import enScreensAudit from "./messages/en/screens/audit.json";
@@ -125,6 +126,7 @@ import jaLocalStart from "./messages/ja/local/start.json";
 import jaLocalStatus from "./messages/ja/local/status.json";
 import jaLocalTerminal from "./messages/ja/local/terminal.json";
 import jaLocalVerify from "./messages/ja/local/verify.json";
+import jaScreensAccountGroups from "./messages/ja/screens/account-groups.json";
 import jaScreensApprovalDetail from "./messages/ja/screens/approval-detail.json";
 import jaScreensApprovals from "./messages/ja/screens/approvals.json";
 import jaScreensAudit from "./messages/ja/screens/audit.json";
@@ -205,6 +207,7 @@ export const en = {
   ...enLocalStatus,
   ...enLocalTerminal,
   ...enLocalVerify,
+  ...enScreensAccountGroups,
   ...enScreensApprovalDetail,
   ...enScreensApprovals,
   ...enScreensAudit,
@@ -318,6 +321,7 @@ export const en = {
     ...enLocalVerify["local"],
   },
   "screens": {
+    ...enScreensAccountGroups["screens"],
     ...enScreensApprovalDetail["screens"],
     ...enScreensApprovals["screens"],
     ...enScreensAudit["screens"],
@@ -401,6 +405,7 @@ export const ja = {
   ...jaLocalStatus,
   ...jaLocalTerminal,
   ...jaLocalVerify,
+  ...jaScreensAccountGroups,
   ...jaScreensApprovalDetail,
   ...jaScreensApprovals,
   ...jaScreensAudit,
@@ -514,6 +519,7 @@ export const ja = {
     ...jaLocalVerify["local"],
   },
   "screens": {
+    ...jaScreensAccountGroups["screens"],
     ...jaScreensApprovalDetail["screens"],
     ...jaScreensApprovals["screens"],
     ...jaScreensAudit["screens"],

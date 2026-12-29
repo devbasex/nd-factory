@@ -20,6 +20,7 @@ import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { FieldError, TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
+import { AccountGroups } from "./me-account-groups.tsx";
 import { AllowedDomainList } from "./me-allowed-domains.tsx";
 import { GuideModeChoice } from "./me-guide-mode.tsx";
 import { LocalBrowserList } from "./me-local-browsers.tsx";
@@ -373,15 +374,19 @@ function secretsItem({ client, io, frame, t, returnTo }: ItemPlace, merged: Mess
       ? { title: "settings.secrets.title", ...countItem(secrets?.length ?? null, t("settings.secrets.none"), (count) => t("settings.secrets.count", { count })) }
       : { title: merged, views: PLUGIN_SECRET_VIEWS, ...mergedCounts(t, plugins, secrets) }),
     body: (
-      <PluginsAndSecrets
-        plugins={merged === null ? null : <PluginList {...{ client, io }} onCount={setPlugins} />}
-        secrets={
-          <>
-            <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} editable onList={setSecrets} />
-            <SecretTransfer {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} />
-          </>
-        }
-      />
+      <AccountGroups {...{ client, io, returnTo }}>
+        {(group) => (
+          <PluginsAndSecrets
+            plugins={merged === null ? null : <PluginList {...{ client, io }} isGrouped={group !== undefined} onCount={setPlugins} />}
+            secrets={
+              <>
+                <SecretList {...{ client, io, frame, returnTo, group }} holder={{ holder: "user" }} editable onList={setSecrets} />
+                <SecretTransfer {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} />
+              </>
+            }
+          />
+        )}
+      </AccountGroups>
     ),
   };
 }
