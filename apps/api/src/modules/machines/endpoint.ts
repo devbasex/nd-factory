@@ -17,7 +17,7 @@ import { heartbeatsCreate } from "./heartbeats.ts";
 import { detachReport } from "./machine-detaches.ts";
 import { cutMachine } from "./registry.ts";
 import { judgeRequestRate } from "./limits.ts";
-import { authenticateMachine, keptMachineAudit, machineAuditItem, type MachineAuthOk, type MachineEndpointDeps } from "./machine-auth.ts";
+import { authenticateMachine, keptMachineAudit, machineAuditItem, recordRefusal, type MachineAuthOk, type MachineEndpointDeps } from "./machine-auth.ts";
 import { commitMachineRequest, readMachine, retireAlso, retiredColumns } from "./rows.ts";
 import type { RatePatch } from "./limits.ts";
 import { type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
@@ -30,7 +30,8 @@ import { operationByRoute } from "@nd-factory/contracts/operations";
 import type { z } from "zod";
 
 // エンドポイント machine の HTTP の要求の処理。利用者向けの振り分け（dispatch）を通さない（本文のバイト列と要求の nonce のヘッダと応答のヘッダが要るため）。
-// 順は 経路 → 版 → token と proof → 要求の数 → 本文の形 → 経路ごとの処理。拒んだ要求はマシンの行を書かない（持ち主へ結べる拒みは照合が持ち主の操作の記録へ残す）
+// 順は 経路 → 版 → token と proof → 要求の数 → 本文の形 → 経路ごとの処理。拒んだ要求はマシンの行を書かない
+// （持ち主の操作の記録へは、持ち主へ結べる照合の拒みは照合が、照合を通った後の拒みは authenticatedRequest が残す）
 
 const FN = "machine-fn";
 const DPOP_NONCE_HEADER = "DPoP-Nonce";
@@ -194,8 +195,16 @@ async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalM
   return authenticatedRequest(event, { operation, body, runtime, deps, local, approvals, log });
 }
 
-// token を持つ要求。照合 → 要求の数 → 本文の形 → 操作ごとの処理
-async function authenticatedRequest(event: HttpEvent, request: Pick<Exchange, "operation" | "runtime" | "deps" | "local" | "approvals" | "log"> & { readonly body: Uint8Array }): Promise<HttpResponse> {
+type AuthenticatedInput = Pick<Exchange, "operation" | "runtime" | "deps" | "local" | "approvals" | "log"> & { readonly body: Uint8Array };
+
+// 拒む応答（problem）の理由のコード
+const reasonsOf = (response: HttpResponse): readonly string[] => {
+  const { reason } = JSON.parse(response.body) as { readonly reason?: string };
+  return reason === undefined ? [] : [reason];
+};
+
+// token を持つ要求。照合を通った後に断ったら、どの理由でも持ち主の操作の記録に残す
+async function authenticatedRequest(event: HttpEvent, request: AuthenticatedInput): Promise<HttpResponse> {
   const { operation, body, deps, log } = request;
   const requestId = event.requestContext.requestId;
   const auth = await authenticateMachine(
@@ -203,8 +212,15 @@ async function authenticatedRequest(event: HttpEvent, request: Pick<Exchange, "o
     deps,
   );
   if (!auth.ok) return unauthorized(auth, log);
+  const response = await acceptedRequest(requestId, request, auth);
+  if (response.statusCode >= 400) await recordRefusal(deps, auth, { requestId, operation, status: response.statusCode, reasons: reasonsOf(response) }, log);
+  return response;
+}
 
-  // 要求の数は、マシンの行を読んだ照合の後に見る。上限に達した要求は何も書かない（jti も記さない）
+// 照合を通った要求。要求の数 → 本文の形 → 操作ごとの処理
+async function acceptedRequest(requestId: string, request: AuthenticatedInput, auth: MachineAuthOk): Promise<HttpResponse> {
+  const { operation, body, deps, log } = request;
+  // 要求の数は、マシンの行を読んだ照合の後に見る。上限に達した要求はマシンの行を書かない（jti も記さない）
   const nowMs = deps.clock.epochMs();
   const rate = judgeRequestRate(auth.row, nowMs, deps.limits.maxRequestsPerMinute);
   if (!rate.ok) {
@@ -274,7 +290,7 @@ async function heartbeatExchange({ auth, json, deps, local, approvals, runtime, 
 }
 
 // チャンクの受け取り。local.messagesCreate が返した書き込みを、マシンの行の照合の書き込みと 1 回のトランザクションで確定させる。
-// 保存の量の上限では何も書かずに 429 storage_limit（jti も記さない）。token は送った未使用の値を使ったときだけ使用中へ上げる
+// 保存の量の上限では、チャンクもマシンの行も書かずに 429 storage_limit（jti も記さない）。token は送った未使用の値を使ったときだけ使用中へ上げる
 async function chunksCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, ownAudit, log, nowMs } = exchange;
   const result = await local.messagesCreate(deps.db, { machineId: auth.machineId, machine: auth.row, body: json, nowMs, maxStoredBytes: deps.limits.maxStoredBytes, log });
@@ -284,7 +300,7 @@ async function chunksCreate(exchange: Exchange): Promise<HttpResponse> {
 }
 
 // 実行の会話の会話ログのチャンクの受け取り（#1458）。受けるチャンクの書き込みを、マシンの行の照合の書き込みと 1 回のトランザクションで確定させる。
-// 保存の量の上限では、手元の会話のチャンクと同じく何も書かずに 429 storage_limit。本文は記録とログに出さない
+// 保存の量の上限では、手元の会話のチャンクと同じく、どちらも書かずに 429 storage_limit。本文は記録とログに出さない
 async function runTalkChunkCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, ownAudit, log, nowMs } = exchange;
   const result = await local.runTalkChunkCreate(deps.db, auth.row, json, nowMs, deps.limits.maxStoredBytes);

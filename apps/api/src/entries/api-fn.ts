@@ -37,6 +37,7 @@ import { closeChromeLinks, closeLoginLinks, type LinkClosing, withDeveloperLinks
 import { createEditorStore } from "@nd-factory/core/editor-tickets";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
+import { createRefusalCounts } from "../modules/machines/refusals.ts";
 import { s3Declarations } from "../modules/machines/response-declarations.ts";
 import { kmsResponseKey } from "../modules/machines/response-key.ts";
 import { createAllowedDomainHandlers } from "../modules/allowed-domains/index.ts";
@@ -445,6 +446,7 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
     db,
     clock,
     featureFlags: featureFlagsOf(db, clock, createLogger({ request_id: "-", fn: FN, endpoint: "machine" })),
+    refusals: createRefusalCounts(),
     logFor: (context) => createLogger(context),
     socketUrl: socketUrl === undefined || socketUrl.length === 0 ? null : socketUrl,
     webOrigin: httpsUrl(env[API_ENV.webOrigin], true),

@@ -23,6 +23,10 @@ async function connect(e: Env, o: ConnectOptions = {}): Promise<{ statusCode: nu
 // 最初のハートビートで online にして、次に使う token と nonce を返す
 const online = async (e: Env) => register(e);
 
+// 断った接続の記録の行の、結果と件数
+const refusedConnects = (e: Env) => e.table.rows("audit").filter((row) => row["operation"] === "").map(({ pk, result, count }) => ({ pk, result, count }));
+const refusedRow = (status: number, reason: string, count?: number) => ({ pk: `USER#${OWNER}`, result: { outcome: "rejected", status, reasons: [reason] }, count });
+
 describe("socketConnect（$connect）", () => {
   it("正しい proof で接続の行ができ、jti が記され、サーバーの nonce と token は変わらず、要求の数が 1 進み、操作の記録は増えない", async () => {
     const e = await newEnv();
@@ -94,21 +98,36 @@ describe("socketConnect（$connect）", () => {
     expect(connectionOf(e)).toBeUndefined();
   });
 
-  it("要求の数が上限に達していれば 429 と Retry-After で、何も書かない", async () => {
+  it("要求の数が上限に達していれば 429 と Retry-After で、断ったことだけを記録に残し、続いても 1 分に 1 行しか増やさない", async () => {
     const e = await newEnv({ limits: { maxRequestsPerMinute: 1 } });
     const first = await online(e);
+    const before = machineRowNow(e);
     const result = await connect(e, { token: first.token, nonce: first.nonce });
     expect(result.statusCode).toBe(429);
     expect(Number(result.headers?.["retry-after"])).toBeGreaterThan(0);
+    for (let i = 0; i < 3; i += 1) await connect(e, { token: first.token, nonce: first.nonce });
     expect(connectionOf(e)).toBeUndefined();
+    expect(machineRowNow(e)).toEqual(before);
+    expect(refusedConnects(e)).toEqual([refusedRow(429, "request_limit")]);
   });
 
-  it("同じマシンの HTTP の要求が先に書いて条件に外れたら 409", async () => {
+  it("同じマシンの HTTP の要求が先に書いて条件に外れたら 409 で、断ったことを記録に残す", async () => {
     const e = await newEnv();
     const first = await online(e);
     e.afterMachineRead = () => e.table.seed("local", { ...(machineRowNow(e) as Record<string, unknown>), version: 99 });
     expect((await connect(e, { token: first.token, nonce: first.nonce })).statusCode).toBe(409);
     expect(connectionOf(e)).toBeUndefined();
+    expect(refusedConnects(e)).toEqual([refusedRow(409, "token_conflict")]);
+  });
+
+  it("マシンの行の形に合わない値になる接続は 400 で、断ったことを記録に残す", async () => {
+    const e = await newEnv();
+    const first = await online(e);
+    // 版に 1 を足すと、行の形の整数の上限を超える
+    e.table.seed("local", { ...(machineRowNow(e) as Record<string, unknown>), version: Number.MAX_SAFE_INTEGER });
+    expect((await connect(e, { token: first.token, nonce: first.nonce })).statusCode).toBe(400);
+    expect(connectionOf(e)).toBeUndefined();
+    expect(refusedConnects(e)).toEqual([refusedRow(400, "body_invalid")]);
   });
 
   it("$default（ping）は何もせずに 200、$connect の外の障害は 503", async () => {
