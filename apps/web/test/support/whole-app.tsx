@@ -31,11 +31,12 @@ function stubBrowser(languages: readonly string[]): void {
   Object.defineProperties(window.navigator, { locks: { value: locks, configurable: true }, languages: { value: languages, configurable: true } });
 }
 
-/** URL を直に開く。over は、起動とフロントへ渡す部品の差し替え */
+/** URL を直に開く。今の URL なら読み直しと同じで、履歴の状態を残す。over は、起動とフロントへ渡す部品の差し替え */
 export async function openApp(url: string, over: (deps: Deps) => Partial<Deps> = () => ({}), languages: readonly string[] = ["ja-JP"]): Promise<HTMLElement> {
   await leaveApp();
   stubBrowser(languages);
-  window.history.replaceState(null, "", url);
+  const isReload = url === window.location.pathname + window.location.search;
+  window.history.replaceState(isReload ? window.history.state : null, "", url);
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);

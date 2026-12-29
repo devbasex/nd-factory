@@ -1,0 +1,466 @@
+import { act } from "react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { listOf, type LocalWorld } from "../e2e/support/local-server.ts";
+import { ANSWER, answeringWorld, CONTAINER, DETAILS, FIRST, IDS, type Id, MERGE, MERGE_TITLE, NAMES, OPEN, SECOND, twoSessions } from "../e2e/support/waiting-world.ts";
+import { all, button, field, link, named, on, one, textOf } from "./support/app-dom.ts";
+import { at, back, choose, closeTab, doublePress, homes, homeText, icon, isActive, KEPT, keys, kindTab, openSettings, panes, panesAre, press, talks, url, widen } from "./support/panels-dom.ts";
+import { until } from "./support/render.tsx";
+import { closeApp, openWorld, settle } from "./support/whole-app.tsx";
+
+// 承認待ちの詳細・進捗・実行の詳細のタブが、会話・URL・覚えた配置とどうつながるか（docs/nd-factory/panel-layout-waiting.md）を、フロントの全体を描いて確かめる。
+// はみ出しと重なりは e2e/dock-panels.spec.ts、開く場所の決まりは dock-places.test.ts が見る
+
+type Kind = keyof typeof IDS;
+const TITLES = Object.fromEntries(Object.entries(IDS).map(([kind, id]) => [kind, String(DETAILS.find((item) => item["approval_id"] === id)!["title"])])) as Record<Kind, string>;
+const itemUrl = (kind: Kind) => `/approvals?item=approval%3A${IDS[kind]}`;
+const materialUrl = (kind: Kind, rest = "") => `${FIRST}?panel=${kind}&id=${IDS[kind]}${rest}`;
+const PROGRESS = `${FIRST}?panel=queue`;
+const RUN = `${FIRST}?panel=run&repo=-&issue=569`;
+
+const bell = () => one('.nd-header [data-nav="waiting"]');
+// 名前に件数が付くので、印で探す
+const waitingIcon = () => one('.nd-activity-bar [data-activity-item="approvals"]');
+const rows = () => all('.nd-side-approvals [data-section="waiting"] [data-row]');
+const rowsAre = (count: number) => settle(() => expect(rows()).toHaveLength(count));
+const row = (kind: Kind) => () => one(`.nd-side-approvals [data-row="${IDS[kind]}"] a`);
+const details = () => all('.nd-panels [data-layout-tab="waiting"]');
+const titlesAre = (...titles: string[]) => settle(() => expect(details().map(textOf)).toEqual(titles));
+const detailTab = (kind: Kind) => () => one(`.nd-panels [data-layout-panel="waiting:approval:${IDS[kind]}"]`);
+const isPreview = (tab: () => HTMLElement) => tab().dataset["preview"] === "true";
+const detail = () => one('.nd-panels [data-panel-host="waiting"] [data-part="detail"]');
+const reads = (kind: Kind) => settle(() => expect(textOf(one('[data-part="detail-head"]', detail()))).toContain(TITLES[kind]));
+const chatTab = (id: Id) => () => one(`.nd-panels [data-layout-tab="chat"][data-layout-panel$="/${id}"]`);
+const listed = (id: Id) => () => one(`.nd-sessions [data-local-session="${id}"] a`);
+const composer = () => one(".nd-composer textarea") as HTMLTextAreaElement;
+const progressIs = (text: string) => settle(() => expect(textOf(one('[data-part="progress-of"]'))).toBe(text));
+const pin = () => one('[data-part="progress-pin"]');
+const reason = () => field("理由", detail()) as HTMLTextAreaElement;
+const runTab = (issue: number) => () => one(`.nd-panels [data-layout-panel="run:${CONTAINER}/-/%23${issue}"]`);
+const runLink = (issue: number) => one(`[data-panel-host="progress"] [data-entry="-/#${issue}"] [data-part="row-detail"]`);
+const runsAre = (...titles: string[]) => settle(() => expect(all('.nd-panels [data-layout-tab="run"]').map(textOf)).toEqual(titles));
+const runPanel = (issue: number) => () => named("aside", new RegExp(`^実行の詳細: #${issue} `), one('.nd-panels [data-panel-host="run"]'));
+const middleClose = (find: () => HTMLElement) => act(async () => void find().dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true })));
+
+/** ベルから一覧をサイドバーに出す */
+async function openList(world: LocalWorld = twoSessions()): Promise<LocalWorld> {
+  await openWorld(FIRST, world);
+  await talks("発言 1");
+  await press(bell, ["click"]);
+  await rowsAre(OPEN.length);
+  return world;
+}
+
+vi.setConfig({ testTimeout: 30_000 });
+// 開いたときだけ読むモジュールの変換の時間を、始めのテストの待ちに入れない
+beforeAll(async () => {
+  // jsdom に無い
+  Element.prototype.scrollIntoView ??= () => {};
+  Element.prototype.scrollTo ??= () => {};
+  widen();
+  await openWorld(itemUrl("approval"), twoSessions());
+  await until(() => void one("main [data-material]"), 50_000);
+  await openSettings();
+  await closeApp();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+}, 60_000);
+beforeEach(() => widen());
+afterEach(async () => {
+  await closeApp();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("承認待ちの一覧", () => {
+  it("ベルからもアイコンからも、会話を見たままサイドバーに一覧を出す。件数はベルとアイコンでそろい、行は会話と同じペインのタブに開く", async () => {
+    await openWorld(PROGRESS, twoSessions());
+    await talks("発言 1");
+    await on(composer).fill("書きかけの指示");
+    const count = (within: () => HTMLElement) => textOf(one("[data-count]", within()));
+    await settle(() => expect([count(bell), count(waitingIcon)]).toEqual(["3", "3"]));
+    await press(bell, ["click"]);
+    await rowsAre(OPEN.length);
+    expect(url()).toBe(PROGRESS);
+    await press(row("approval"));
+    await at(itemUrl("approval"));
+    await reads("approval");
+    // 詳細は材料だけを出し、一覧はサイドバーに残す
+    expect(all("[data-row]", detail())).toEqual([]);
+    await panesAre(["side"], ["chat", "waiting"], ["progress"]);
+    // 進捗へ移っても、詳細は選んだ行のまま見えている
+    await press(kindTab("progress"));
+    await at(PROGRESS);
+    await reads("approval");
+    await press(kindTab("chat"));
+    expect(composer().value).toBe("書きかけの指示");
+    await press(kindTab("waiting"));
+    await at(itemUrl("approval"));
+    await closeTab(kindTab("waiting"));
+    await at(FIRST);
+    await talks("発言 1");
+    // 今の中身のアイコンを押すと畳む
+    await press(waitingIcon);
+    await settle(() => expect(all("#side")).toEqual([]));
+  });
+
+  it("一覧の URL を直に開くと、畳んだ配置を覚えていてもサイドバーに一覧を出し、開いていた詳細は会話の後ろのタブに残る", async () => {
+    const world = await openList();
+    await press(row("approval"));
+    await reads("approval");
+    await keys("b");
+    await settle(() => expect(all("#side")).toEqual([]));
+    await openWorld("/approvals", world);
+    await rowsAre(OPEN.length);
+    await talks("発言 1");
+    await titlesAre(MERGE_TITLE);
+    expect(isActive(kindTab("waiting"))).toBe(false);
+    expect(all('.nd-panels [data-layout-tab="page"]')).toEqual([]);
+    expect(url()).toBe("/approvals");
+    await press(icon("セッション"));
+    await settle(() => void listed("organizer-2")());
+    expect(rows()).toEqual([]);
+  });
+
+  it("会話も詳細も開いていなければ、一覧から選ぶ案内を出し、詳細を閉じるとまた出す", async () => {
+    await openWorld("/approvals", twoSessions());
+    const guide = () => one('.nd-panels [data-guide="choose"]');
+    await settle(() => expect(textOf(guide())).toBe("サイドバーの一覧から、回答や対処をするものを選んでください"));
+    await press(row("approval"));
+    await reads("approval");
+    expect(all('.nd-panels [data-layout-tab="page"]')).toEqual([]);
+    await back();
+    await at("/approvals");
+    await closeTab(kindTab("waiting"));
+    await settle(() => void guide());
+  });
+
+  it("通知のリンクで詳細を直に開いても、サイドバーの中身も、畳んだかも変わらない。開いた通知は既読にする", async () => {
+    const world = twoSessions();
+    const notice_id = "ntc_01935b4e-7c2a-7d10-8f3e-000000000001";
+    world.replies["notices.mark_read"] = { ok: true, item: { notice_id, read_at: "2026-01-02T03:10:00.000Z" } };
+    const notice = `${itemUrl("approval")}&notice=${notice_id}&via=slack`;
+    await openWorld(notice, world);
+    await reads("approval");
+    await settle(() => expect(world.calls.filter((c) => c.name === "notices.mark_read").map((c) => c.item)).toEqual([{ notice_id, via: "slack" }]));
+    listed("organizer-1")();
+    expect(rows()).toEqual([]);
+    await keys("b");
+    await settle(() => expect(all("#side")).toEqual([]));
+    await openWorld(notice, world);
+    await reads("approval");
+    expect(all("#side")).toEqual([]);
+  });
+});
+
+describe("承認待ちの詳細のタブ", () => {
+  it("次の行を選ぶとプレビューのタブが入れ替わり、「戻る」で前の行へ戻る。行かタブのダブルクリックで固定すると並んで残り、開いている行はそのタブへ移る", async () => {
+    await openList();
+    await press(row("approval"));
+    await reads("approval");
+    await titlesAre(MERGE_TITLE);
+    expect(isPreview(detailTab("approval"))).toBe(true);
+    await settle(() => expect(document.activeElement).toBe(detail()));
+    await press(row("question"));
+    await reads("question");
+    await titlesAre(TITLES.question);
+    const marked = () => all('.nd-side-approvals a[aria-current="true"]').map((a) => a.closest<HTMLElement>("[data-row]")!.dataset["row"]);
+    expect(marked()).toEqual([IDS.question]);
+    await back();
+    await reads("approval");
+    await doublePress(detailTab("approval"));
+    await settle(() => expect(isPreview(detailTab("approval"))).toBe(false));
+    await doublePress(row("question"));
+    await titlesAre(MERGE_TITLE, TITLES.question);
+    await settle(() => expect(isPreview(detailTab("question"))).toBe(false));
+    await press(row("verification"));
+    await titlesAre(MERGE_TITLE, TITLES.question, TITLES.verification);
+    await press(row("approval"));
+    await reads("approval");
+    await settle(() => expect(document.activeElement).toBe(detail()));
+    expect(details()).toHaveLength(3);
+    expect(marked()).toEqual([IDS.approval]);
+    await closeTab(detailTab("approval"));
+    await titlesAre(TITLES.question, TITLES.verification);
+    expect(marked()).not.toContain(IDS.approval);
+  });
+
+  it("理由を書くか、検証依頼の手順に印を付けると固定し、書きかけは次の行を選んでも残る。選択肢を選ぶだけでは固定しない", async () => {
+    await openList();
+    await press(row("question"));
+    await reads("question");
+    await on(() => one('input[type="radio"]', detail())).click();
+    expect(isPreview(detailTab("question"))).toBe(true);
+    await press(row("approval"));
+    await reads("approval");
+    await titlesAre(MERGE_TITLE);
+    await on(() => button("却下", detail())).click();
+    expect(isPreview(detailTab("approval"))).toBe(true);
+    await on(reason).fill("書きかけの理由");
+    await settle(() => expect(isPreview(detailTab("approval"))).toBe(false));
+    await press(row("verification"));
+    await reads("verification");
+    await on(() => one(".nd-verify-mark input", detail())).click();
+    await settle(() => expect(isPreview(detailTab("verification"))).toBe(false));
+    await press(row("question"));
+    await titlesAre(MERGE_TITLE, TITLES.verification, TITLES.question);
+    await press(detailTab("approval"));
+    await reads("approval");
+    await settle(() => expect(reason().value).toBe("書きかけの理由"));
+  });
+
+  it("答えても、結果を出したままタブに残り、一覧の行だけが消える。答えるだけでは固定せず、次の行と入れ替わる", async () => {
+    await openList(answeringWorld());
+    await press(row("approval"));
+    await on(() => button("承認", detail())).click();
+    await rowsAre(OPEN.length - 1);
+    const answered = () => settle(() => expect(textOf(one("[data-answered]", detail()))).toContain("acme"));
+    await answered();
+    expect(isPreview(detailTab("approval"))).toBe(true);
+    await press(kindTab("chat"));
+    await talks("発言 1");
+    await press(kindTab("waiting"));
+    await answered();
+    await press(row("question"));
+    await titlesAre(TITLES.question);
+  });
+
+  it("読み直すと、開いていた詳細のタブと固定が残る。題は端末に覚えず、隠れたタブの依頼は、見るまで読まない", async () => {
+    const world = await openList();
+    await doublePress(row("approval"));
+    await settle(() => expect(isPreview(detailTab("approval"))).toBe(false));
+    await press(row("question"));
+    await reads("question");
+    await press(kindTab("chat"));
+    await at(FIRST);
+    await settle(() => expect(localStorage.getItem(KEPT)).toContain(`waiting:approval:${IDS.question}`));
+    expect(localStorage.getItem(KEPT)).not.toContain(MERGE_TITLE);
+    const before = world.calls.length;
+    await openWorld(FIRST, world);
+    await talks("発言 1");
+    await titlesAre(MERGE_TITLE, TITLES.question);
+    expect([isPreview(detailTab("approval")), isPreview(detailTab("question"))]).toEqual([false, true]);
+    expect(world.calls.slice(before).filter((c) => c.name === "approvals.get")).toEqual([]);
+    await press(detailTab("approval"));
+    await reads("approval");
+    await at(itemUrl("approval"));
+  });
+
+  it("サブペインへ動かすと会話と並び、次の詳細もそこに開く", async () => {
+    await openList();
+    await press(row("approval"));
+    await reads("approval");
+    await choose(kindTab("waiting"), "move-to-sub");
+    await settle(() => expect(panes().at(-1)).toContain("waiting"));
+    await talks("発言 1");
+    await reads("approval");
+    expect(await homeText(kindTab("waiting"))).toBe("承認待ちの詳細はサブペインに開きます");
+    await settle(() => expect(homes()).toEqual({ waiting: "sub" }));
+    // 動かしたタブは固定され、次の詳細はその隣に開く
+    await press(row("question"));
+    await titlesAre(MERGE_TITLE, TITLES.question);
+    expect(panes().at(-1)!.filter((kind) => kind === "waiting")).toHaveLength(2);
+    await talks("発言 1");
+  });
+});
+
+describe("会話の資料の URL", () => {
+  it("承認待ちの詳細で開き、資料のタブと根拠も引き継ぐ。会話のタブを押すと会話へ戻り、選ばずに閉じても詳細は残る", async () => {
+    await openWorld(materialUrl("question", "&tab=evidence&ev=0"), twoSessions());
+    const shown = () => settle(() => expect(textOf(detail())).toContain("src/env.ts:10-12"));
+    await shown();
+    const detailUrl = `${itemUrl("question")}&tab=evidence&ev=0`;
+    await at(detailUrl);
+    expect(one('[data-evidence="0"]', detail()).getAttribute("aria-current")).toBe("true");
+    expect(isActive(kindTab("waiting"))).toBe(true);
+    expect(panes()[1]).toEqual(["chat", "waiting"]);
+    await press(kindTab("chat"));
+    await at(FIRST);
+    await talks("発言 1");
+    await press(kindTab("waiting"));
+    await shown();
+    await middleClose(kindTab("chat"));
+    await settle(() => expect(all('.nd-panels [data-layout-tab="chat"]')).toEqual([]));
+    await shown();
+    expect(url()).toBe(detailUrl);
+  });
+
+  it("会話のタブを閉じても書きかけの理由が残る。「質問する」は会話のタブへ移り、下書きを書きかけの後ろに足して、送らない", async () => {
+    const world = twoSessions();
+    await openWorld(materialUrl("approval"), world);
+    await reads("approval");
+    await on(() => button("却下", detail())).click();
+    await on(reason).fill("書きかけの理由");
+    await middleClose(kindTab("chat"));
+    await settle(() => expect(all('.nd-panels [data-layout-tab="chat"]')).toEqual([]));
+    expect(reason().value).toBe("書きかけの理由");
+    const draft = `「${MERGE_TITLE}」の承認資料について質問です。`;
+    for (const times of [1, 2]) {
+      await on(() => button("質問する", detail())).click();
+      await at(FIRST);
+      await settle(() => expect(composer().value.split(draft)).toHaveLength(times + 1));
+      await settle(() => expect(document.activeElement).toBe(composer()));
+      expect(all('.nd-panels [data-layout-tab="chat"]')).toHaveLength(1);
+      await press(kindTab("waiting"));
+      await settle(() => expect(reason().value).toBe("書きかけの理由"));
+    }
+    expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
+  });
+
+  it("答え済みで一覧に無い依頼も、答えを出す", async () => {
+    const world = twoSessions();
+    world.replies["approvals.list"] = listOf([]);
+    world.replies["approvals.get"] = { ok: true, item: { ...MERGE, state: "answered", delivery: "delivered", answer: ANSWER } };
+    await openWorld(materialUrl("approval"), world);
+    await settle(() => expect(textOf(one("[data-answered]", detail()))).toContain("acme"));
+    expect(textOf(detail())).toContain(MERGE_TITLE);
+  });
+
+  it("見られない依頼では、題も材料も出さず、もう待っていないとだけ出す。ほかのタブへ移ると、そのタブは残さない", async () => {
+    const world = twoSessions();
+    world.replies["approvals.list"] = listOf([]);
+    world.replies["approvals.get"] = { ok: false, status: 404, reason: "not_found" };
+    await openWorld(materialUrl("approval"), world);
+    await settle(() => expect(textOf(detail())).toBe("もう回答や対処を待っていません"));
+    expect(textOf(document.body)).not.toContain(MERGE_TITLE);
+    await titlesAre("承認待ちの詳細");
+    await press(kindTab("chat"));
+    await titlesAre();
+    await talks("発言 1");
+  });
+});
+
+describe("進捗と実行の詳細", () => {
+  it("進捗はフォーカスした会話に合わせ、固定するとほかの会話へ移っても、読み直しても変わらない。固定を外すと今の会話に合わせる", async () => {
+    const world = twoSessions();
+    await openWorld(PROGRESS, world);
+    await progressIs(`今見ている会話: ${NAMES["organizer-1"]}`);
+    await doublePress(chatTab("organizer-1"));
+    await press(listed("organizer-2"));
+    await at(SECOND);
+    await progressIs(`今見ている会話: ${NAMES["organizer-2"]}`);
+    await press(chatTab("organizer-1"));
+    await progressIs(`今見ている会話: ${NAMES["organizer-1"]}`);
+    await press(pin, ["click"]);
+    await press(chatTab("organizer-2"));
+    await at(SECOND);
+    await progressIs(`固定中: ${NAMES["organizer-1"]}`);
+    // 固定した進捗から実行の詳細を開いても、見ている会話も固定も替わらない
+    await press(() => runLink(569));
+    await runsAre("#569 請求の一覧");
+    await talks("発言 2");
+    await press(kindTab("progress"));
+    await progressIs(`固定中: ${NAMES["organizer-1"]}`);
+    await press(chatTab("organizer-2"));
+    await at(SECOND);
+    await openWorld(SECOND, world);
+    await talks("発言 2");
+    await progressIs(`固定中: ${NAMES["organizer-1"]}`);
+    await press(pin, ["click"]);
+    await progressIs(`今見ている会話: ${NAMES["organizer-2"]}`);
+  });
+
+  it("実行の行を押すとサブペインのプレビューのタブで開き、次の実行と入れ替わる。固定すると並んで残り、開いている実行はそのタブへ移る", async () => {
+    await openWorld(PROGRESS, twoSessions());
+    await press(() => runLink(569));
+    await at(RUN);
+    await runsAre("#569 請求の一覧");
+    expect(isPreview(runTab(569))).toBe(true);
+    expect(textOf(one('[data-panel-host="run"] [data-part="run-session"]'))).toBe(`セッション: ${NAMES["organizer-1"]}`);
+    await panesAre(["side"], ["chat"], ["progress", "run"]);
+    await press(kindTab("progress"));
+    await settle(() => expect(runLink(569).getAttribute("aria-current")).toBe("true"));
+    await press(() => runLink(570));
+    await runsAre("#570 請求の締め");
+    // 間の、進捗のタブへ移ったことは履歴に積まない
+    await back();
+    await at(PROGRESS);
+    await act(async () => window.history.forward());
+    await settle(() => void runPanel(570)());
+    await doublePress(runTab(570));
+    await settle(() => expect(isPreview(runTab(570))).toBe(false));
+    await press(kindTab("progress"));
+    await press(() => runLink(569));
+    await runsAre("#570 請求の締め", "#569 請求の一覧");
+    await press(kindTab("progress"));
+    await press(() => runLink(570));
+    await settle(() => expect(document.activeElement).toBe(runPanel(570)()));
+    await runsAre("#570 請求の締め", "#569 請求の一覧");
+    await closeTab(runTab(570));
+    await press(kindTab("progress"));
+    await settle(() => expect(runLink(570).getAttribute("aria-current")).toBeNull());
+  });
+
+  it("実行の詳細を開いても、同じセッションのキューを 2 度読まない", async () => {
+    const world = twoSessions();
+    await openWorld(PROGRESS, world);
+    await press(() => runLink(569));
+    await settle(() => void runPanel(569)());
+    // 開いた実行を添えて読むのは、会話・進捗・詳細の 3 つが見えていても 1 回ずつ
+    const own = () => world.calls.filter((c) => c.name === "session_queues.list" && c.item["session_id"] === CONTAINER && c.item["run"] !== undefined).length;
+    await settle(() => expect(own()).toBeGreaterThan(0));
+    for (let i = 0; i < 2; i += 1) {
+      const before = own();
+      await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+      await settle(() => expect(own()).toBeGreaterThan(before));
+      await act(async () => new Promise((resolve) => void setImmediate(resolve)));
+      expect(own()).toBe(before + 1);
+    }
+  });
+
+  it("設定を開いても実行の詳細のパネルは残り、選ぶと URL がそのパネルへ移る。設定を閉じると前に見ていた所へ戻る", async () => {
+    const world = twoSessions();
+    await openWorld(RUN, world);
+    await settle(() => void runPanel(569)());
+    await openSettings();
+    runPanel(569)();
+    expect(all("#main")).toHaveLength(1);
+    await press(kindTab("run"));
+    await at(RUN);
+    await press(kindTab("settings"));
+    await at("/me");
+    await closeTab(kindTab("settings"));
+    await at(FIRST);
+    await talks("発言 1");
+    // 会話を開かず一覧だけを見ていたときは、一覧の URL へ戻る
+    localStorage.removeItem(KEPT);
+    await openWorld("/approvals", world);
+    await rowsAre(OPEN.length);
+    expect(all('.nd-panels [data-layout-tab="chat"]')).toEqual([]);
+    await openSettings();
+    await rowsAre(OPEN.length);
+    await closeTab(kindTab("settings"));
+    await at("/approvals");
+    await settle(() => void one('[data-guide="choose"]'));
+  });
+});
+
+describe("スマートフォンの幅", () => {
+  beforeEach(() => widen(360));
+
+  it("進捗も資料も会話の中に 1 つずつ開き、固定の切り替えは出さない。覚えた中身が承認待ちの一覧でも、セッションの一覧を出す", async () => {
+    localStorage.setItem(KEPT, JSON.stringify({ version: 3, side: { open: true, width: 300, kind: "approvals" } }));
+    await openWorld(materialUrl("approval"), twoSessions());
+    const tabs = () => all('main .nd-panel-head [role="tab"]');
+    await settle(() => expect(tabs().map(textOf)).toEqual(["進捗", "承認資料"]));
+    await press(() => tabs()[0]!, ["click"]);
+    await at(PROGRESS);
+    await settle(() => expect(all("main .nd-panel")).toHaveLength(1));
+    expect(all('[data-part="progress-pin"], .dv-dockview, .nd-panels')).toEqual([]);
+    await openWorld(FIRST, twoSessions());
+    await press(() => one('[data-nav="list"]'), ["click"]);
+    await settle(() => void listed("organizer-1")());
+    expect(all(".nd-side-approvals [data-row]")).toEqual([]);
+  });
+
+  it("通知から承認資料の URL を直に開いても、「一覧へ戻る」で一覧へ行ける。進捗から開いた実行の詳細は「進捗へ戻る」で戻る", async () => {
+    await openWorld(materialUrl("approval"), twoSessions());
+    await press(() => link("一覧へ戻る", one("main")), ["click"]);
+    await at("/approvals");
+    await settle(() => expect(all('main [data-section="waiting"] [data-row]')).toHaveLength(OPEN.length));
+    await openWorld(PROGRESS, twoSessions());
+    await press(() => one('main [data-entry="-/#569"] [data-part="row-detail"]'), ["click"]);
+    await at(RUN);
+    await press(() => link("進捗へ戻る", one("main")), ["click"]);
+    await at(PROGRESS);
+  });
+});
