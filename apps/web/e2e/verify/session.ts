@@ -80,15 +80,15 @@ async function step<T>(what: string, run: () => Promise<T>, page?: Page): Promis
 }
 
 /** フロントへ戻るのを待つ間の時間切れを、止まっていたページで見分けた文にする */
-function signInTimeout(page: Page, deps: SessionDeps): string {
-  const path = pathOf(page);
-  if (new URL(page.url()).origin !== new URL(deps.github).origin) return `サインインの戻りを待つ間に時間切れで終わった（開いていたページ: ${path}）`;
+export function signInTimeout(pageUrl: string, github: string): string {
+  const { origin, pathname: path } = new URL(pageUrl);
+  if (origin !== new URL(github).origin) return `サインインの戻りを待つ間に時間切れで終わった（開いていたページ: ${path}）`;
   // GitHub は、2 要素認証や端末の確認のページを /sessions/ の下に置く
   if (path.startsWith("/sessions/")) return `サインインの途中で GitHub が追加の確認を求めた（${path}）。回避せずに止めた。オーナーに聞く`;
   return `サインインの途中で、GitHub のページのまま時間切れで終わった。待ちが短いだけか、GitHub が人の操作を求めたのかは分けられない（開いていたページ: ${path}）`;
 }
 
-async function signInGitHub(page: Page, login: VerifyLogin, deps: SessionDeps): Promise<void> {
+export async function signInGitHub(page: Page, login: VerifyLogin, deps: Pick<SessionDeps, "github" | "now">): Promise<void> {
   await step("GitHub のサインインの画面を開く", () => page.goto(`${deps.github}/login`), page);
   await step("GitHub にユーザー名とパスワードを入れる", async () => {
     await page.locator("#login_field").fill(login.username);
@@ -115,12 +115,12 @@ async function signInApp(page: Page, login: VerifyLogin, deps: SessionDeps): Pro
   try {
     await page.locator(".nd-account").first().waitFor();
   } catch (error) {
-    throw new VerifyStop(error instanceof errors.TimeoutError ? signInTimeout(page, deps) : "サインインの戻りを待つのに失敗した");
+    throw new VerifyStop(error instanceof errors.TimeoutError ? signInTimeout(page.url(), deps.github) : "サインインの戻りを待つのに失敗した");
   }
 }
 
 /** サインインした利用者が、試験用アカウントの GitHub のログインだけを持つか。ほかのログイン（Google など）を持つ利用者は、人の利用者として操作しない */
-function isVerifyAccount(self: unknown, githubId: string): boolean {
+export function isVerifyAccount(self: unknown, githubId: string): boolean {
   const parsed = selfSchema.safeParse(self);
   if (!parsed.success) return false;
   const logins = parsed.data[0].item.logins;

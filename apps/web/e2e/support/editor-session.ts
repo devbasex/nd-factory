@@ -11,12 +11,12 @@ import { layoutTab } from "./panel.ts";
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
-export const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 export const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e682";
 export const SESSION = `/m/${MACHINE}/c/${SES}/sessions/claude-1`;
 export const RELAY_URL = "wss://relay.example.com/acme-test-ws";
 // もう 1 つのセッション。エディターの中継も作業場所も別にする
-export const OTHER_SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e683";
+const OTHER_SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e683";
 export const OTHER = { container_id: OTHER_SES, session_id: "claude-2" };
 export const OTHER_SESSION = `/m/${MACHINE}/c/${OTHER_SES}/sessions/claude-2`;
 const OTHER_RELAY_URL = "wss://relay.example.com/acme-other-ws";
@@ -28,7 +28,7 @@ const DETAILS = (sampleOf("approvals.get") as { normal: { item: Row }[] }).norma
 const ROWS = (sampleOf("approvals.list") as { normal: { items: Row[] }[] }).normal[0]!.items;
 const place = { machine_id: MACHINE, container_id: SES, repository: "acme/web" };
 // 判断資料（根拠に src/env.ts:10-12）と、設計の承認資料（差分に docs/design.md。Issue は acme/web#12）
-export const ASK: Row = { ...DETAILS.find((item) => item["gate"] === "ask")!, place };
+const ASK: Row = { ...DETAILS.find((item) => item["gate"] === "ask")!, place };
 export const DESIGN: Row = { ...DETAILS.find((item) => item["gate"] === "design")!, place };
 const rowOf = (detail: Row): Row => ({ ...ROWS.find((row) => row["approval_id"] === detail["approval_id"])!, place, state: "waiting" });
 
@@ -43,7 +43,7 @@ const asked = JSON.stringify({
 
 const PROJECTS = (sampleOf("projects.list") as { normal: { items: Row[] }[] }).normal[0]!;
 // コンテナのプロジェクトは、枠が読むプロジェクトの一覧にあるもの（無いプロジェクトのコンテナは、チームで絞ると外れる）
-export const containerOf = (state: string, session_id = SES) => ({
+const containerOf = (state: string, session_id = SES) => ({
   machine_id: MACHINE, session_id, project_id: PROJECTS.items[0]!["project_id"], repository: "acme/web", branch: "main", name: null, state, step: null, problem: null,
   unsaved: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, created_at: ago(9000), updated_at: ago(9000),
 });
@@ -51,7 +51,7 @@ export const containerOf = (state: string, session_id = SES) => ({
 // 作り物の作業場所。42 行目に並び順の行がある
 export const LIST = Array.from({ length: 60 }, (_, i) => (i === 0 ? "export function sortInvoices(rows: Invoice[]) {" : i === 41 ? '  return rows.sort(byNewest); // "newest"' : `  // line ${i + 1}`)).join("\n");
 const FILES = { "src/invoice/list.ts": LIST, "src/env.ts": Array.from({ length: 20 }, (_, i) => `export const VALUE_${i + 1} = ${i + 1};`).join("\n"), "docs/design.md": "# 設計\n\n本文" };
-export const OTHER_LIST = Array.from({ length: 20 }, (_, i) => `  // other line ${i + 1}`).join("\n");
+const OTHER_LIST = Array.from({ length: 20 }, (_, i) => `  // other line ${i + 1}`).join("\n");
 export const LINE_42 = '  return rows.sort(byNewest); // "newest"';
 
 type Opening = { readonly sessionState?: string; readonly containerState?: string; readonly path?: string; readonly design?: Row; readonly subFiles?: Record<string, string>; readonly talkRepository?: string; readonly shells?: FakeShells; readonly replies?: Record<string, unknown> };
@@ -95,39 +95,27 @@ export async function open(page: Page, { sessionState = "waiting", containerStat
   return { world, files, otherFiles };
 }
 
-export const editorButton = (page: Page) => page.locator('button[data-part="editor-open"]');
+const editorButton = (page: Page) => page.locator('button[data-part="editor-open"]');
 export const panel = (page: Page) => page.getByRole("complementary", { name: "エディター" });
 export const code = (page: Page) => panel(page).locator('[data-part="editor-code"] .cm-content');
 export const stateText = (page: Page) => panel(page).locator('[data-part="editor-state"]');
-export const opens = (world: LocalWorld) => world.calls.filter((call) => call.name === "session_editors.open").length;
 export const reads = (files: FakeWorkspace) => files.requests.filter((request) => request.op === "read").map((request) => request.path);
 export const writes = (files: FakeWorkspace) => files.requests.filter((request) => request.op === "write");
-export const listButton = (page: Page) => page.locator(".nd-question-card").getByRole("button", { name: "src/invoice/list.ts:42" });
+const listButton = (page: Page) => page.locator(".nd-question-card").getByRole("button", { name: "src/invoice/list.ts:42" });
 export const isPhone = (page: Page) => page.viewportSize()!.width < 640;
 
 /** 開いているファイルの名前を出す所。パネルの配置ではペインのタブ、スマートフォンの幅では題の行 */
-export const fileTabs = (page: Page) => (isPhone(page) ? page.locator(".nd-editor-title") : layoutTab(page, "editor"));
+const fileTabs = (page: Page) => (isPhone(page) ? page.locator(".nd-editor-title") : layoutTab(page, "editor"));
 export const listTab = (page: Page) => fileTabs(page).filter({ hasText: "list.ts" });
 export const tree = (page: Page) => page.getByRole("tree", { name: "リポジトリのファイル" });
-/** もう 1 つのセッションのファイルのタブと、そのタブのあるペイン。同じ名前のファイルが並ぶと、タブにセッションの名前を添える */
-export const tabIn = (page: Page, isOther: boolean) => layoutTab(page, "editor").filter(isOther ? { hasText: "beta-organizer" } : { hasNotText: "beta-organizer" });
+/** もう 1 つのセッションのファイルのタブのあるペイン。同じ名前のファイルが並ぶと、タブにセッションの名前を添える */
 export const paneIn = (page: Page, isOther: boolean) => page.locator(".nd-panels .dv-groupview").filter({ has: page.locator('[data-layout-tab="editor"]').filter(isOther ? { hasText: "beta-organizer" } : { hasNotText: "beta-organizer" }) });
-export const closeDialog = (page: Page) => page.getByRole("dialog", { name: "「list.ts」に保存していない変更があります" });
 /** ファイルのタブを閉じる。スマートフォンの幅では、題の行の「⋯」の「閉じる」を選ぶ */
 export async function closeList(page: Page): Promise<void> {
   if (!isPhone(page)) return await listTab(page).locator(".dv-default-tab-action").click();
   await openMenu(page, "メニュー");
   await menuItem(page, "閉じる").click();
 }
-/** 最後のファイルを閉じた後に、会話からもう一度開く。スマートフォンの幅ではリポジトリのページに替わっている */
-export async function reopenList(page: Page): Promise<void> {
-  if (isPhone(page)) {
-    await expect(tree(page)).toBeVisible();
-    await page.goBack();
-  }
-  await openList(page);
-}
-
 /** 会話のファイルの名前から、その行を開く */
 export async function openList(page: Page): Promise<void> {
   await listButton(page).click();
