@@ -19,7 +19,6 @@ import { PROGRESS_CLOSED_KEY } from "../src/screens/local/progress-pane.ts";
 import { type TalkRequest, TalkRequestContext } from "../src/screens/frame/talk-request.ts";
 import { WatchMachineContext } from "../src/screens/shared/machine-messages.tsx";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
-import { connectCommand, shellCommand } from "../src/screens/local/session-head.tsx";
 import type { WorkerLike } from "../src/transcript/use-transcript.ts";
 import { useTranscript, type UseTranscript } from "../src/transcript/use-transcript.ts";
 import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
@@ -390,7 +389,7 @@ describe("LocalSession", () => {
     expect(host.querySelector("h1 button")).toBeNull();
   });
 
-  it("「⋯」の「ターミナルに接続」は、ダイアログにつなぐコマンドを出す。フロントが作ったコンテナでは、中の端末につなぐ", async () => {
+  it("「⋯」の「ターミナルに接続」は、フロントが作ったものでないコンテナの会話では、会話を続けるコマンドだけをダイアログに出す", async () => {
     const { host } = await open(worldOf({ main: chunks([human(1)], 1) }));
     click(buttonNamed(host, "⋯"));
     click(buttonNamed(host, "ターミナルに接続"));
@@ -404,12 +403,6 @@ describe("LocalSession", () => {
     expect(buttonNamed(dialog, "コピー")?.getAttribute("aria-label")).toBe("コマンドをコピー");
     click(buttonNamed(dialog, "閉じる"));
     expect(host.querySelector("dialog")).toBeNull();
-    expect(shellCommand("dev-0", { repository: "acme/acme-app" })).toBeNull();
-    expect(shellCommand("ses_01935b4e-7c2a-7d10-8f3e-00000000e401", null)).toBeNull();
-    expect(connectCommand({ container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e401", session_id: "a" })).toEqual({
-      command: "docker exec -it -e TERM=xterm-256color nd-ses_01935b4e-7c2a-7d10-8f3e-00000000e401 tmux -L ndf-lanes attach -t session",
-      attach: true,
-    });
   });
 
   it("開いている間に足したチャンクが、再読み込みなしで 2 秒ごとに末尾へ出る", async () => {
@@ -2034,39 +2027,11 @@ describe("R17: セッションのキュー（#625）", () => {
     received_at: "2026-01-02T00:00:00.000Z",
   });
 
-  it("「⋯」の「ターミナルに接続」は、端末へつなぐコマンドに、F8 でのシェルへの出方と、会話への戻り方を添える（#1071）", async () => {
-    const { host } = await openSession([]);
-    click(buttonNamed(host, "⋯"));
-    click(buttonNamed(host, "ターミナルに接続"));
-    const dialog = text(host.querySelector("dialog")!);
-    expect(dialog).toMatch(/F8 を押すと、会話を動かしたまま.*会話に戻るときは、シェルで tmux -L ndf-lanes attach -t session を実行します/);
-    expect(dialog).toContain("Ctrl+B の後に D を押すと、接続を切ります");
-  });
-
-  it("「⋯」の「ターミナルに接続」は、端末へつなぐコマンドに、文字の選択のしかたを添える（#844）", async () => {
-    const { host } = await openSession([]);
-    click(buttonNamed(host, "⋯"));
-    click(buttonNamed(host, "ターミナルに接続"));
-    const dialog = text(host.querySelector("dialog")!);
-    expect(dialog).toContain(`nd-${SES} tmux -L ndf-lanes attach`);
-    expect(dialog).toMatch(/VS Code では Shift.*macOS では Option/);
-  });
-
-  it("フロントが作ったセッションの「ターミナルに接続」は、作業フォルダーでシェルを開くコマンドと会話に入るコマンドを、別々のコピーボタンで出す（#1518）", async () => {
+  it("「⋯」の「ターミナルに接続」は、フロントが作ったセッションでは、リポジトリの作業フォルダーでシェルを開くコマンドを出す（#1518・#3407）", async () => {
     const { host } = await openSession([], "/", { container: "running", kind: "waiting" });
     click(buttonNamed(host, "⋯"));
     click(buttonNamed(host, "ターミナルに接続"));
-    const dialog = host.querySelector("dialog")!;
-    const shell = dialog.querySelector<HTMLElement>('[data-part="terminal-shell"]')!;
-    const attach = dialog.querySelector<HTMLElement>('[data-part="terminal-attach"]')!;
-    expect(shell.querySelector("h3")?.textContent).toBe("シェルを開く");
-    expect(shell.querySelector("pre")?.textContent).toBe(`docker exec -it -e TERM=xterm-256color -w /work/acme-app nd-${SES} bash`);
-    expect(text(shell)).toContain("会話とは別に");
-    expect(text(shell)).toContain("渡したシークレットを使え");
-    expect(shell.querySelector("button")?.getAttribute("aria-label")).toBe("シェルを開くコマンドをコピー");
-    expect(attach.querySelector("h3")?.textContent).toBe("会話に入る");
-    expect(attach.querySelector("pre")?.textContent).toBe(`docker exec -it -e TERM=xterm-256color nd-${SES} tmux -L ndf-lanes attach -t session`);
-    expect(attach.querySelector("button")?.getAttribute("aria-label")).toBe("会話に入るコマンドをコピー");
+    expect(host.querySelector("dialog pre")?.textContent).toBe(`docker exec -it -e TERM=xterm-256color -w /work/acme-app nd-${SES} bash`);
   });
 
   it("フロントから始めたセッションの見出しの名前は、押すとその場で欄になる。削除の途中は押せる所にならない（#1197）", async () => {
