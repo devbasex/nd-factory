@@ -84,20 +84,11 @@ const isFresh = (read: ScreenReadView<unknown>) => read.kind === "empty" || (rea
 
 const textOf = (done: DoneNote): SaveNote["text"] => (typeof done === "string" ? { key: done, params: {} } : done);
 
-export function useInstantSave<S, R extends RouteId>(client: RouteClient<R>, io: ScreenIo, options: InstantSaveOptions<S>): InstantSave<S> {
-  const writer = useWriter(client, io, { returnTo: options.returnTo, routeProjectId: options.routeProjectId ?? null });
-  // 送っている間に描き直されても、今の読み出しを見る
-  const latest = useRef(options);
-  latest.current = options;
-  const jobs = useRef<Job<S>[]>([]);
-  // 確定した応答の状態。読み直しが追いつくまで、読めた状態より先に見る
-  const settled = useRef(new Map<string, S>());
-  const running = useRef(false);
-  const [note, setNote] = useState<SaveNote | null>(null);
-  const [, setDrawn] = useState(0);
-  const redraw = () => setDrawn((n) => n + 1);
+type Latest<S> = { readonly current: InstantSaveOptions<S> };
 
-  // 読み直しを頼み、終わったら、読めたかを返す。before は頼む前の値で、同じもののままなら読めていない
+// 読み直しを頼み、終わったら、読めたかを返す
+function useReread<S>(latest: Latest<S>, read: ScreenReadView<unknown>): () => Promise<boolean> {
+  // before は頼む前の値で、同じもののままなら読めていない
   const waiter = useRef<{ done: (fresh: boolean) => void; before: unknown } | null>(null);
   const [asked, setAsked] = useState(false);
   const reread = () =>
@@ -106,42 +97,31 @@ export function useInstantSave<S, R extends RouteId>(client: RouteClient<R>, io:
       latest.current.read.reload();
       setAsked(true);
     });
-  const { read } = options;
   useEffect(() => {
     if (!asked || read.reloading) return;
     setAsked(false);
     const asking = waiter.current;
     asking?.done(isFresh(read) && valueOf(read) !== asking.before);
   }, [asked, read]);
+  return reread;
+}
 
-  const stateOf = (target: string): S | undefined => {
-    const { stateOf: readOf, versionOf } = latest.current;
-    const now = readOf(target);
-    const own = settled.current.get(target);
-    if (now === undefined || own === undefined) return now;
-    return (versionOf(own) ?? 0) > (versionOf(now) ?? 0) ? own : now;
-  };
-  const drop = (target: string) => {
-    jobs.current = jobs.current.filter(({ change }) => change.target !== target);
-  };
+/** 押した変更の結果を決めるのに要るもの。useInstantSave が描くたびに組む */
+type Desk<S> = {
+  readonly latest: Latest<S>;
+  readonly jobs: { current: Job<S>[] };
+  /** 確定した応答の状態。読み直しが追いつくまで、読めた状態より先に見る */
+  readonly settled: { readonly current: Map<string, S> };
+  readonly reread: () => Promise<boolean>;
+  readonly setNote: (note: SaveNote | null) => void;
+  readonly redraw: () => void;
+  readonly drop: (target: string) => void;
+  readonly press: (change: Change<S>, undoing?: boolean, base?: S) => void;
+  readonly submit: (call: SaveCall) => Promise<WriteOutcome>;
+};
 
-  const press = (change: Change<S>, undoing = false, base?: S) => {
-    setNote(null);
-    // 同じものを送っている間に押した分は、前の結果が決まってから、その状態に重ねる
-    const waiting = jobs.current.some((job) => job.change.target === change.target);
-    jobs.current = [...jobs.current, { change, undoing, base: base ?? (waiting ? undefined : stateOf(change.target)) }];
-    redraw();
-    if (!running.current) void run();
-  };
-
-  const submit = async (call: SaveCall): Promise<WriteOutcome> => {
-    const { op, values, ids, check } = call;
-    const ctx = { ids, ...(check === undefined ? {} : { check }) };
-    const outcome = await writer.submit(op as never, values, ctx);
-    // 前の版のフロントが残した、結果の分からない件。版か今の状態を照らして送るので、続けて送ってよい
-    return outcome.kind === "resume" ? writer.startAnew({ op, values, ctx }) : outcome;
-  };
-
+// 送った変更の結果ごとの後始末。結果を出し、待っている変更へ状態を渡すか、捨てる
+function settling<S>({ latest, jobs, settled, reread, setNote, redraw, drop, press }: Desk<S>) {
   const say = ({ change }: Job<S>, more: Partial<SaveNote> & Pick<SaveNote, "text">) => {
     const { target, part, origin } = change;
     setNote({ target, part, origin, alert: true, reason: null, code: null, undo: null, retry: null, ...more });
@@ -188,6 +168,13 @@ export function useInstantSave<S, R extends RouteId>(client: RouteClient<R>, io:
     if (now !== undefined && versionOf(now) === versionOf(base)) return fail(job, null);
     conflict(job);
   };
+  return { succeed, conflict, fail, settleByRead };
+}
+
+// 変更 1 件を送り、結果を決める。途中で投げたら、確定しなかったとして扱う
+function sender<S>(desk: Desk<S>): (job: Job<S>, base: S) => Promise<void> {
+  const { latest, reread, drop, submit } = desk;
+  const { succeed, conflict, fail, settleByRead } = settling(desk);
   const send = async (job: Job<S>, base: S) => {
     const { change } = job;
     const { versionOf, confirmed, rejectedKey = (_status: number, reason: string) => reasonKey(reason) } = latest.current;
@@ -224,6 +211,52 @@ export function useInstantSave<S, R extends RouteId>(client: RouteClient<R>, io:
         return fail(job, null);
     }
   };
+  return (job, base) => send(job, base).catch(() => fail(job, null));
+}
+
+export function useInstantSave<S, R extends RouteId>(client: RouteClient<R>, io: ScreenIo, options: InstantSaveOptions<S>): InstantSave<S> {
+  const writer = useWriter(client, io, { returnTo: options.returnTo, routeProjectId: options.routeProjectId ?? null });
+  // 送っている間に描き直されても、今の読み出しを見る
+  const latest = useRef(options);
+  latest.current = options;
+  const jobs = useRef<Job<S>[]>([]);
+  // 確定した応答の状態。読み直しが追いつくまで、読めた状態より先に見る
+  const settled = useRef(new Map<string, S>());
+  const running = useRef(false);
+  const [note, setNote] = useState<SaveNote | null>(null);
+  const [, setDrawn] = useState(0);
+  const redraw = () => setDrawn((n) => n + 1);
+  const reread = useReread(latest, options.read);
+
+  const stateOf = (target: string): S | undefined => {
+    const { stateOf: readOf, versionOf } = latest.current;
+    const now = readOf(target);
+    const own = settled.current.get(target);
+    if (now === undefined || own === undefined) return now;
+    return (versionOf(own) ?? 0) > (versionOf(now) ?? 0) ? own : now;
+  };
+  const drop = (target: string) => {
+    jobs.current = jobs.current.filter(({ change }) => change.target !== target);
+  };
+
+  const press = (change: Change<S>, undoing = false, base?: S) => {
+    setNote(null);
+    // 同じものを送っている間に押した分は、前の結果が決まってから、その状態に重ねる
+    const waiting = jobs.current.some((job) => job.change.target === change.target);
+    jobs.current = [...jobs.current, { change, undoing, base: base ?? (waiting ? undefined : stateOf(change.target)) }];
+    redraw();
+    if (!running.current) void run();
+  };
+
+  const submit = async (call: SaveCall): Promise<WriteOutcome> => {
+    const { op, values, ids, check } = call;
+    const ctx = { ids, ...(check === undefined ? {} : { check }) };
+    const outcome = await writer.submit(op as never, values, ctx);
+    // 前の版のフロントが残した、結果の分からない件。版か今の状態を照らして送るので、続けて送ってよい
+    return outcome.kind === "resume" ? writer.startAnew({ op, values, ctx }) : outcome;
+  };
+
+  const send = sender<S>({ latest, jobs, settled, reread, setNote, redraw, drop, press, submit });
   const run = async () => {
     running.current = true;
     for (let job = jobs.current[0]; job !== undefined; job = jobs.current[0]) {
@@ -231,7 +264,7 @@ export function useInstantSave<S, R extends RouteId>(client: RouteClient<R>, io:
       if (base === undefined) drop(job.change.target);
       else {
         job.base = base;
-        await send(job, base).catch(() => fail(job, null));
+        await send(job, base);
       }
       redraw();
     }
