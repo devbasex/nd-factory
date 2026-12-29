@@ -35,11 +35,11 @@ class UnreadablePlugin extends Error {
   }
 }
 
-const recordOf = (value: unknown): Readonly<Record<string, unknown>> => (value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
+export const recordOf = (value: unknown): Readonly<Record<string, unknown>> => (value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
 const listOf = (value: unknown): readonly unknown[] => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
 const baseOf = (path: string): string => path.split("/").at(-1) ?? path;
 // 宣言の中の ./ で始まるパスを、プラグインの根からのパスにする。根は空の文字列
-const placeOf = (declared: string): string => declared.replace(/^\.(?:\/|$)/, "").replace(/\/+$/, "");
+export const placeOf = (declared: string): string => declared.replace(/^\.(?:\/|$)/, "").replace(/\/+$/, "");
 const under = (dir: string, path: string): boolean => dir === "" || path.startsWith(`${dir}/`);
 
 // MCP サーバーの設定の ${名前} と ${名前:-初めの値}
@@ -239,7 +239,7 @@ export const readFolders = (reader: RepositoryReader, repository: string, path: 
     return { commit_sha: sha, plugins, omitted: found.length - shown.length };
   });
 
-async function headOf(reader: RepositoryReader): Promise<string> {
+export async function headOf(reader: RepositoryReader): Promise<string> {
   const { default_branch: branch } = await reader.get("");
   const { commit } = await reader.get(`/branches/${encodeURIComponent(String(branch))}`);
   return String(recordOf(commit)["sha"]);

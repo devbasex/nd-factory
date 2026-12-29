@@ -848,6 +848,54 @@
 }
 },
 
+"/v1/plugin_catalog/list": {
+"post": {
+"operationId": "plugin_catalog.list",
+"description": "list plugin_catalog",
+"x-same-target": "item",
+"requestBody": {
+"required": true,
+"content": {
+"application/json": {
+"schema": {
+"minItems": 1,
+"maxItems": 100,
+"type": "array",
+"items": {
+"$ref": "#/components/schemas/plugin_catalog.list.item"
+}
+}
+}
+}
+},
+"responses": {
+"200": {
+"description": "results per item",
+"content": {
+"application/json": {
+"schema": {
+"type": "array",
+"items": {
+"$ref": "#/components/schemas/plugin_catalog.list.result"
+}
+}
+}
+}
+},
+"default": {
+"description": "request error",
+"content": {
+"application/problem+json": {
+"schema": {
+"$ref": "#/components/schemas/problem"
+}
+}
+}
+}
+}
+}
+},
+
 "/v1/plugins/list": {
 "post": {
 "operationId": "plugins.list",
@@ -11002,6 +11050,43 @@
 "required": [
 "repository",
 "path"
+],
+"additionalProperties": false
+},
+
+"plugin_catalog.list.item": {
+"type": "object",
+"properties": {
+"source": {
+"type": "string",
+"enum": [
+"connectors",
+"official"
+]
+},
+"query": {
+"type": "string",
+"maxLength": 200
+},
+"kind": {
+"type": "string",
+"enum": [
+"connector",
+"plugin"
+]
+},
+"limit": {
+"type": "integer",
+"minimum": 1,
+"maximum": 100
+},
+"cursor": {
+"type": "string",
+"minLength": 1
+}
+},
+"required": [
+"source"
 ],
 "additionalProperties": false
 },
@@ -23692,6 +23777,298 @@
 "reason": {
 "type": "string",
 "const": "plugin_too_large"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+}
+]
+}
+]
+},
+
+"plugin_catalog.list.result": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": true
+},
+"items": {
+"type": "array",
+"items": {
+"type": "object",
+"properties": {
+"source": {
+"type": "string",
+"enum": [
+"connectors",
+"official"
+]
+},
+"name": {
+"type": "string",
+"maxLength": 64,
+"pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+},
+"title": {
+"type": "object",
+"properties": {
+"en": {
+"type": "string",
+"maxLength": 2000
+},
+"ja": {
+"anyOf": [
+{
+"type": "string",
+"maxLength": 2000
+},
+{
+"type": "null"
+}
+]
+}
+},
+"required": [
+"en",
+"ja"
+],
+"additionalProperties": false
+},
+"description": {
+"type": "object",
+"properties": {
+"en": {
+"type": "string",
+"maxLength": 2000
+},
+"ja": {
+"anyOf": [
+{
+"type": "string",
+"maxLength": 2000
+},
+{
+"type": "null"
+}
+]
+}
+},
+"required": [
+"en",
+"ja"
+],
+"additionalProperties": false
+},
+"kind": {
+"type": "string",
+"enum": [
+"connector",
+"plugin"
+]
+},
+"place": {
+"anyOf": [
+{
+"type": "object",
+"properties": {
+"repository": {
+"type": "string",
+"pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+},
+"path": {
+"type": "string",
+"maxLength": 500,
+"pattern": "^(?:(?!\\.{1,2}(?:\\/|$))[^/\\\\\\p{Cc}]+(?:\\/(?!\\.{1,2}(?:\\/|$))[^/\\\\\\p{Cc}]+)*)?$"
+},
+"commit_sha": {
+"type": "string",
+"pattern": "^[0-9a-f]{40}$"
+}
+},
+"required": [
+"repository",
+"path",
+"commit_sha"
+],
+"additionalProperties": false
+},
+{
+"type": "null"
+}
+]
+}
+},
+"required": [
+"source",
+"name",
+"title",
+"description",
+"kind",
+"place"
+],
+"additionalProperties": false
+}
+},
+"next_cursor": {
+"type": [
+"string",
+"null"
+]
+}
+},
+"required": [
+"ok",
+"items",
+"next_cursor"
+],
+"additionalProperties": false
+},
+{
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 400
+},
+"reason": {
+"type": "string",
+"const": "item_invalid"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "not_found"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 403
+},
+"reason": {
+"type": "string",
+"const": "role_insufficient"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "feature_disabled"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 503
+},
+"reason": {
+"type": "string",
+"const": "catalog_unavailable"
 },
 "fields": {
 "type": "array",

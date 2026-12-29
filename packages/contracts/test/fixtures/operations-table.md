@@ -25,6 +25,7 @@
 | `local_browsers.report` | `/v1/local_browsers/report` | F2 | 依頼と材料の読み出しだけ（`local_browsers.list`） | `human_only` | 書く |
 | `local_browsers.delete` | `/v1/local_browsers/delete` | F2 | 依頼と材料の読み出しだけ（`local_browsers.list`） | `human_only` | 書く |
 | `plugin_catalog.get` | `/v1/plugin_catalog/get` | F2 | ツール | — | 読む（read） |
+| `plugin_catalog.list` | `/v1/plugin_catalog/list` | F2 | ツール | — | 読む（read） |
 | `plugins.list` | `/v1/plugins/list` | F2 | ツール | — | 読む（read） |
 | `plugins.create` | `/v1/plugins/create` | F2 | ツール | — | 書く（manage） |
 | `plugins.update` | `/v1/plugins/update` | F2 | ツール | — | 書く（manage） |
