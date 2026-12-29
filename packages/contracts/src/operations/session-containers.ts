@@ -3,7 +3,7 @@ import { cloudName } from "../cloud-federation.ts";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
-import { accountGroupRef } from "../rows/account-groups.ts";
+import { accountGroupRef, sessionAccountGroupRef } from "../rows/account-groups.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, dockerProblem, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, ownIssuesAuthored, ownIssuesFound, QUEUE_ADDS_MAX, queueAdd, queueOrder, repositoryFacts, SESSION_CARRY_RECIPIENTS_MAX, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
 import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
@@ -124,6 +124,10 @@ const sessionContainer = z.strictObject({
   // 会話の量の上限の延長の待ち（docs/nd-factory/context-extension.md の「API とフロント」）。until は NDF が決めた期限。答えの無い待ちは期限まで、答えた待ちは期限の 60 秒後まで返す。
   // 人のログインで読んだ、動いているセッションだけが持つ。フィーチャートグル context_extension が Off の間は無い
   context_extension: z.strictObject({ ...contextExtensionWait.shape, answer: contextExtensionAnswer.nullable(), result: contextExtensionResult.nullable() }).optional(),
+  // 使っているアカウントグループと、AI が自分のセッションのものを引き継いで始めた印（docs/nd-factory/work-teams.md の「セッションが使うものの決め方」）。
+  // none は、2 つ以上の人が選ばずに始めた印。本人のログインで読んだときだけあり、委任とミッションのセッションの AI には、どちらも返さない
+  account_group: sessionAccountGroupRef.optional(),
+  account_group_inherited: z.literal(true).optional(),
   created_at: at,
   updated_at: at,
 });
@@ -155,7 +159,7 @@ const container = (n: number, over: Partial<SessionContainer>): SessionContainer
 });
 
 const CONTAINERS: SessionContainer[] = [
-  container(1, { name: "ログインの改善", repository_facts: { ndf: true, branches: ["main", "feature/login"] }, approvals_mark: "0123456789abcdef" }),
+  container(1, { name: "ログインの改善", repository_facts: { ndf: true, branches: ["main", "feature/login"] }, approvals_mark: "0123456789abcdef", account_group: "default" }),
   container(2, { state: "preparing", step: "repository", branch: "feature/login" }),
   container(3, { state: "failed", step: "access", problem: { code: "github_login_required", text: "gh auth login" } }),
   container(4, { state: "stopped", short_id: null, unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false }, stop_left: { unpushed: [{ repository: "web", branch: "main", reason: "protected" }], runs: [] } }),

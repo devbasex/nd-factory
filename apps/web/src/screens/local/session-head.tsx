@@ -11,10 +11,12 @@ import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { OpenTerminalContext } from "../frame/open-terminal.ts";
+import { groupNameOf } from "../shared/account-groups.ts";
 import { CommandBlock, RunOnMachine } from "../shared/run-on-machine.tsx";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { GithubDialog, GithubMenuItem } from "./github-requests.tsx";
 import { dataOf, type NamedSessionRow, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
+import { SessionFeedContext } from "./session-feed.ts";
 import { ControlButtons, ControlGroup, ControlItems, ControlNotices, ForceMode, type SessionControl } from "./session-control.tsx";
 import { isContainerStopped, isStarting, type ListState, SESSION_CONTAINER } from "./session-list.ts";
 import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
@@ -145,14 +147,20 @@ function workspaceOf(session: SessionRow, branch: string | null, now: number): s
   return session.status?.workspace?.branch ? workspace?.text : [workspace?.text, branch].filter(Boolean).join("・");
 }
 
-// 見出しの置き場の行。プロジェクトの名前（押すとその設定を開く）・マシンと置き場・フォルダ・ワークスペース・最終受信・状態を確認した時刻
-function PlaceLine({ project = null, machine, session, branch, folder, now }: Pick<HeadProps, "project" | "machine" | "session" | "branch"> & { folder: string | null; now: number }) {
+// 見出しの置き場の行。使っているアカウントグループの名前（2 つ以上の人だけ）・プロジェクトの名前（押すとその設定を開く）・マシンと置き場・フォルダ・ワークスペース・最終受信・状態を確認した時刻
+function PlaceLine({ project = null, machine, session, branch, group, folder, now }: Pick<HeadProps, "project" | "machine" | "session" | "branch"> & { group: string | null; folder: string | null; now: number }) {
   const { t } = useI18n();
   const where = workspaceOf(session, branch, now);
   const place = placementLabel(session.container_id, session.place.name);
   const asOf = machine === null ? null : stateAsOf(machine, session, now);
   return (
     <p className="nd-note">
+      {group === null ? null : (
+        <>
+          <b data-part="account-group">{group}</b>
+          {" ・ "}
+        </>
+      )}
       {project?.name === undefined ? null : (
         <>
           <Link className="nd-inline" to={projectSettingsPath(project.project_id)} title={t("local.session.projectSettings")} data-part="project">
@@ -210,6 +218,7 @@ function ExposedLine({ client, projectId, online }: { client: LocalClient; proje
 export function LocalSessionHead({ project = null, client, io, machine, session, branch, state, ended, container, control, noticesDocked, reload, panelToggle, editorButton = null, detailToggle, onScenarios }: HeadProps) {
   const i18n = useI18n();
   const { t } = i18n;
+  const { accountGroups } = useContext(SessionFeedContext);
   const now = useStatusNow(io.clock);
   const data = dataOfRow(session);
   const label = nameLabel(data, i18n);
@@ -296,7 +305,7 @@ export function LocalSessionHead({ project = null, client, io, machine, session,
       {control === null ? null : <ControlNotices control={control} docked={noticesDocked} />}
       {terminal ? <TerminalDialog machine={machine} session={session} container={container} online={io.online()} onClose={() => setTerminal(false)} /> : null}
       {github && githubProps !== null ? <GithubDialog {...githubProps} onClose={() => setGithub(false)} /> : null}
-      <PlaceLine project={project} machine={machine} session={session} branch={branch} folder={data.folder} now={now} />
+      <PlaceLine project={project} machine={machine} session={session} branch={branch} group={groupNameOf(accountGroups, container?.account_group, t)} folder={data.folder} now={now} />
       {container?.consultation == null ? null : <ExposedLine key={container.project_id} client={client} projectId={container.project_id} online={io.online()} />}
     </header>
   );

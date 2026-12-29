@@ -3,9 +3,10 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { createLogger } from "@nd-factory/core/log";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type CatalogCopies, FETCH_INTERVAL_MS, readThroughCopy } from "../../src/modules/plugins/catalog.ts";
+import { FETCH_INTERVAL_MS, readThroughCopy } from "../../src/modules/plugins/catalog.ts";
 import { createCatalogCopies } from "../../src/modules/plugins/catalog-copies.ts";
 import { type GithubApp, GithubContentsError } from "../../src/modules/projects/github-app.ts";
+import { memoryCopies } from "./memory-copies.ts";
 import { human, INC, OWNER, refusal, world } from "./world.ts";
 
 // plugin_catalog.list と、検索の元の写し（docs/nd-factory/plugin-catalog.md。#2963）
@@ -29,24 +30,9 @@ const EXCLUDED = [
   { name: "escapes", source: "./../outside" },
   { name: "Not A Name", source: "./plugins/x" },
   inside("ndf"),
-  // 一覧の側に中身があるもの
-  inside("only-in-list", { strict: false }),
-  inside("lsp-in-list", { lspServers: { go: { command: "gopls" } } }),
+  // 一覧の側の中身が、選択の行に残せる長さを超えるもの
+  inside("too-long", { skills: ["./".padEnd(5000, "x")] }),
 ];
-
-function memoryCopies(): CatalogCopies & { readonly texts: Map<string, { text: string; tag: string }> } {
-  const texts = new Map<string, { text: string; tag: string }>();
-  let version = 0;
-  return {
-    texts,
-    read: async (source) => texts.get(source) ?? null,
-    replace: async (source, text, tag) => {
-      if ((texts.get(source)?.tag ?? null) !== tag) return null;
-      texts.set(source, { text, tag: `v${(version += 1)}` });
-      return `v${version}`;
-    },
-  };
-}
 
 function setup({ on = [] as string[] } = {}) {
   const hub = { plugins: [...LISTED, ...EXCLUDED] as unknown, failure: null as Error | null, fetches: 0 };

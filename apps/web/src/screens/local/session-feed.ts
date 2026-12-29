@@ -7,6 +7,7 @@ import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { type BellItem, bellItems, withAttention } from "../frame/bell-items.ts";
 import { progressOf, type QueueProgress } from "../mission/summary.ts";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
+import { type AccountGroup, type AccountGroupsRead, NO_GROUPS } from "../shared/account-groups.ts";
 import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "../shared/read.ts";
 import { useReloadOnChange, useReloadOnMark, useVisibleReload } from "../shared/visible-reload.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
@@ -58,6 +59,8 @@ export type SessionFeed = {
   repositories: readonly RepositoryRow[];
   // 自分のマシンのセッションのコンテナ
   containers: readonly ContainerRow[];
+  // 本人のアカウントグループ（docs/nd-factory/work-teams.md）。端末には置かない
+  accountGroups: AccountGroupsRead;
   // 中断したキューか実行のある、止まったセッションの鍵（containerKey）。まだ読めていないセッションは入らない
   interrupted: ReadonlySet<string>;
   // 読み直せなかった時刻
@@ -79,7 +82,7 @@ export type SessionFeed = {
   reloadApprovals: () => void;
 };
 
-export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], movedAway: [], followsMoves: false, withoutSession: [], teams: null, projectsRead: "reading", projects: [], repositories: [], containers: [], interrupted: new Set(), failedAt: null, facts: null, bell: null, approvalsMark: null, past: "idle", watchPast: () => () => {}, queues: null, reload: () => {}, reloadApprovals: () => {} };
+export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], movedAway: [], followsMoves: false, withoutSession: [], teams: null, projectsRead: "reading", projects: [], repositories: [], containers: [], accountGroups: NO_GROUPS, interrupted: new Set(), failedAt: null, facts: null, bell: null, approvalsMark: null, past: "idle", watchPast: () => () => {}, queues: null, reload: () => {}, reloadApprovals: () => {} };
 
 /** Ready が読んだ一覧を、枠と最初のページ（R2）へ渡す */
 export const SessionFeedContext = createContext<SessionFeed>(NO_FEED);
@@ -199,6 +202,19 @@ const SPEC: ReadSpec<"R2", Parts> = {
   returnTo: "/",
   select: (parts) => parts,
 };
+
+const GROUPS_SPEC: ReadSpec<"R2", Parts> = { reads: [{ op: "account_groups.list", item: {} }], offline: "unreadable", returnTo: "/", select: (parts) => parts };
+
+// 本人のアカウントグループ。足す・名前を変える・消す操作の後は、useScreenRead が読み直す
+function useAccountGroups(client: RouteClient<"R2">, io: ScreenIo): AccountGroupsRead {
+  const view = useScreenRead(GROUPS_SPEC, client, io);
+  const { reload, kind } = view;
+  const parts = valueOf(view);
+  return useMemo(
+    () => ({ read: parts !== null ? "read" : kind === "loading" ? "reading" : "failed", groups: rowsOf<AccountGroup>(parts?.["account_groups.list"]), reload }),
+    [parts, kind, reload],
+  );
+}
 
 // 待っている承認。承認の一覧はプロジェクトごとなので、見えるプロジェクトの分を読む。読めていなければ null。
 // ほかの端末で答えたものも消えるよう、ページが見えている間は読み直す。mark（approvalsMark）が変わったら、間隔を待たずに読み直す
@@ -439,6 +455,7 @@ export function useSessionFeed({ client, io, online, teams, projects, failed = f
     reload();
     reloadApprovals();
   }, [reload, reloadApprovals]);
+  const accountGroups = useAccountGroups(client, io);
   const clock = io.clock;
   const kind = kindOf(value !== null, read);
 
@@ -466,6 +483,7 @@ export function useSessionFeed({ client, io, online, teams, projects, failed = f
       projects: places?.projects ?? [],
       repositories: places?.repositories ?? [],
       containers,
+      accountGroups,
       interrupted,
       failedAt,
       facts: live ? barFacts({ machines, rows: [...rows, ...withoutSession], now }) : null,
@@ -477,5 +495,5 @@ export function useSessionFeed({ client, io, online, teams, projects, failed = f
       reload: reloadAll,
       reloadApprovals,
     };
-  }, [kind, value, machines, sessions, containers, held, followsMoves, names, branches, teamOf, places, projectsRead, approvals, queueRunning, interrupted, failures, progress, clock, tick, failedAt, live, past.kind, past.watch, reloadAll, reloadApprovals, approvalsMark]);
+  }, [kind, value, machines, sessions, containers, accountGroups, held, followsMoves, names, branches, teamOf, places, projectsRead, approvals, queueRunning, interrupted, failures, progress, clock, tick, failedAt, live, past.kind, past.watch, reloadAll, reloadApprovals, approvalsMark]);
 }

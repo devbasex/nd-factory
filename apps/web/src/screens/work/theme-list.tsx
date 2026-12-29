@@ -90,6 +90,7 @@ export function ThemeList({ client, io, projectId, onRepository }: { client: Rou
       {set.folders.length === 0 ? null : (
         <section aria-label={t("screens.work.folders")}>
           <h2>{t("screens.work.folders")}</h2>
+          {starter.needsGroup ? <p className="nd-note">{t("screens.accountGroups.start.folders", { section: t("screens.work.mission.begin") })}</p> : null}
           <ul className="nd-queue">
             {set.folders.map((folder) => (
               <li key={folder.path} className="nd-queue-row" data-folder={folder.path}>

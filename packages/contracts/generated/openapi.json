@@ -18434,6 +18434,10 @@
 "const": "default"
 }
 ]
+},
+"mission": {
+"type": "boolean",
+"const": true
 }
 },
 "required": [
@@ -59386,6 +59390,32 @@
 "additionalProperties": false
 },
 
+"account_group": {
+"anyOf": [
+{
+"anyOf": [
+{
+"type": "string",
+"pattern": "^acg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "string",
+"const": "default"
+}
+]
+},
+{
+"type": "string",
+"const": "none"
+}
+]
+},
+
+"account_group_inherited": {
+"type": "boolean",
+"const": true
+},
+
 "created_at": {
 "type": "string",
 "format": "date-time",
@@ -82908,6 +82938,10 @@
 },
 "has_value": {
 "type": "boolean"
+},
+"any_group": {
+"type": "boolean",
+"const": true
 }
 },
 "required": [

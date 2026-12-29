@@ -6,6 +6,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { machineSettingsPath, type RouteId } from "../../routes/route-table.ts";
 import { SelectField } from "../../ui/select-field.tsx";
 import { preparingPath } from "../local/new-session-dialog.tsx";
+import { MISSION_PLACE, useGroupChoice } from "../local/group-choice.tsx";
 import { BLOCK_KEYS, machineChoices } from "../local/new-session.ts";
 import { SessionFeedContext } from "../local/session-feed.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
@@ -34,17 +35,18 @@ export function useMissionStart<R extends RouteId>(client: RouteClient<R>, io: S
   const [machineId, setMachineId] = useState("");
   const picked = choices.find((c) => c.machine.machine_id === machineId && c.block === null) ?? choices.find((c) => c.block === null) ?? null;
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.work.mission.failed", reload: feed.reload });
+  const group = useGroupChoice(feed, MISSION_PLACE);
   // name はセッションの名前（64 字まで）。folder は、theme.md がまだ無いフォルダをテーマにするときだけ渡す
   const start = (name: string, fill: string | null, folder?: string) => {
-    if (picked === null || action.busy) return;
+    if (picked === null || action.busy || !group.ready) return;
     const machine = picked.machine.machine_id;
-    const values = { machine_id: machine, name: name.trim().slice(0, SESSION_NAME_MAX), ...(folder === undefined ? {} : { folder }) };
+    const values = { machine_id: machine, name: name.trim().slice(0, SESSION_NAME_MAX), ...(folder === undefined ? {} : { folder }), ...group.values };
     action.run("consultations.create", values, { ids: { project_id: projectId } }, "screens.work.mission.started", (item) => {
       const sessionId = item["session_id"];
       if (typeof sessionId === "string") void navigate(preparingPath(machine, sessionId), { state: { fill } satisfies StartFill });
     });
   };
-  const fields =
+  const machineField =
     choices.length === 0 ? (
       <p className="nd-note" data-part="mission-no-machine">
         {t("screens.work.mission.noMachine")} <Link to={machineSettingsPath(undefined)}>{t("screens.work.mission.machines")}</Link>
@@ -64,7 +66,13 @@ export function useMissionStart<R extends RouteId>(client: RouteClient<R>, io: S
         ) : null}
       </div>
     );
+  const fields = (
+    <>
+      {group.part}
+      {machineField}
+    </>
+  );
   // 照合できない間に聞くダイアログ。使う部品は必ず置く（置き忘れると押しても何も起きない。#687）
   const dialog = <AskDialog action={action} />;
-  return { start, fields, dialog, ready: picked !== null && !action.busy, action };
+  return { start, fields, dialog, ready: picked !== null && !action.busy && group.ready, needsGroup: group.asks && !group.ready, action };
 }

@@ -1,10 +1,15 @@
 import { catalogEntry } from "@nd-factory/contracts/operations";
+import { pluginManifest } from "@nd-factory/contracts/plugins";
 import { errorNameOf, type Logger } from "@nd-factory/core/log";
 import { z } from "zod";
 
 // 検索の元の一覧の形と、写しの読み書き（docs/nd-factory/plugin-catalog.md）
 
 export type CatalogEntry = z.infer<typeof catalogEntry>;
+
+// 写しに持つ 1 件。manifest は、一覧の側に書かれた中身を plugin.json にする文字列。API の答えには出さない
+const copiedEntry = z.object({ ...catalogEntry.shape, manifest: pluginManifest.optional() });
+export type CopiedEntry = z.infer<typeof copiedEntry>;
 
 /** 元ごとの写しの置き場。tag は中身の版。replace は、読んだ版のまま（null なら、まだ無いまま）のときだけ置き、外れたら null を返す */
 export type CatalogCopies = {
@@ -17,7 +22,7 @@ const copyShape = z.object({
   // 最後に取得を始めた時刻。失敗した取得も 1 回に数える
   tried_at: z.iso.datetime(),
   // 取得した時刻と中身。1 回も取得できていなければ null
-  copy: z.object({ fetched_at: z.iso.datetime(), entries: z.array(z.object(catalogEntry.shape)) }).nullable(),
+  copy: z.object({ fetched_at: z.iso.datetime(), entries: z.array(copiedEntry) }).nullable(),
 });
 type Copy = z.infer<typeof copyShape>;
 
@@ -49,7 +54,7 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T> {
  * 写しを返し、前の取得から 1 時間が過ぎていれば取得し直す。取得の前に、始めた時刻を写しに書けた 1 つの要求だけが取得するので、
  * 並んだ要求も、取得の失敗の後の要求も、1 時間に 1 回を超えない。読めない間は前の写しを、それも無ければ null を返す
  */
-export async function readThroughCopy({ copies, log, nowMs }: { readonly copies: CatalogCopies; readonly log: Logger; readonly nowMs: number }, source: CatalogEntry["source"], fetch: () => Promise<readonly CatalogEntry[]>): Promise<readonly CatalogEntry[] | null> {
+export async function readThroughCopy({ copies, log, nowMs }: { readonly copies: CatalogCopies; readonly log: Logger; readonly nowMs: number }, source: CatalogEntry["source"], fetch: () => Promise<readonly CopiedEntry[]>): Promise<readonly CopiedEntry[] | null> {
   const stored = await copies.read(source);
   const held = stored === null ? null : parsed(stored.text);
   const before = held?.copy ?? null;
@@ -59,7 +64,7 @@ export async function readThroughCopy({ copies, log, nowMs }: { readonly copies:
   const put = (copy: Copy["copy"], tag: string | null) => copies.replace(source, JSON.stringify({ tried_at: now, copy } satisfies Copy), tag);
   const claimed = await put(before, stored?.tag ?? null);
   if (claimed === null) return before?.entries ?? null;
-  let entries: readonly CatalogEntry[];
+  let entries: readonly CopiedEntry[];
   try {
     entries = await within(fetch(), FETCH_WAIT_MS);
   } catch (error) {
@@ -68,6 +73,19 @@ export async function readThroughCopy({ copies, log, nowMs }: { readonly copies:
   }
   await put({ fetched_at: now, entries: [...entries] }, claimed);
   return entries;
+}
+
+/**
+ * 写しから、リポジトリとコミットの SHA が同じものの、パスごとの plugin.json にする文字列を引く。取得し直さないので、見せた一覧の SHA のまま引ける。
+ * 写しを読めなくても、plugin.json か SKILL.md のあるものは足せるので、無いものとして続ける
+ */
+export async function copiedManifests({ copies, log }: { readonly copies: CatalogCopies; readonly log: Logger }, source: CatalogEntry["source"], repository: string, commitSha: string): Promise<ReadonlyMap<string, string>> {
+  const stored = await copies.read(source).catch((error: unknown) => {
+    log.warn("検索の元の写しを読めない", { source, error: errorNameOf(error) });
+    return null;
+  });
+  const entries = stored === null ? [] : (parsed(stored.text)?.copy?.entries ?? []);
+  return new Map(entries.flatMap(({ place, manifest }) => (manifest !== undefined && place?.repository === repository && place.commit_sha === commitSha ? [[place.path, manifest]] : [])));
 }
 
 /** 空白で区切った語が、名前か用途にすべてあるか。大文字と小文字・全角と半角は分けない */
