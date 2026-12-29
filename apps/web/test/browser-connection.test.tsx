@@ -1096,6 +1096,21 @@ it("拡張機能と話せないページのカードは、手順を「接続の�
   expect(host.querySelector('[data-part="install-guide"]')).not.toBeNull();
 });
 
+it("開いた手順は、カードが次の頼みに替わっても、開いたままにする", async () => {
+  const { row, host, card, reread } = open();
+  const guide = () => host.querySelector('[data-part="update-guide"]');
+  await until(() => expect(buttonNamed(host, "拡張機能の更新")).toBeTruthy());
+  click(buttonNamed(host, "拡張機能の更新"));
+  expect(guide()).not.toBeNull();
+  Object.assign(row, { state: "closed", end_reason: "refused" });
+  await reread();
+  expect(card()).toBeNull();
+  Object.assign(row, { connection_id: OTHER_CONNECTION, state: "requested", end_reason: null });
+  await reread();
+  expect(card()).not.toBeNull();
+  expect(guide()).not.toBeNull();
+});
+
 it("英語でも、カードと帯とトーストの文を出す", async () => {
   const { host, card, bars, toasts, press } = open({}, { locale: "en" });
   await until(() => expect(card()?.textContent).toContain("The AI is asking to control Chrome"));

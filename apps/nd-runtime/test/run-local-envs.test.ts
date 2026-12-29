@@ -40,6 +40,7 @@ let underway: Set<string>;
 let places: Map<string, typeof SHOP | typeof BLOG>;
 let outcomes: Map<string, NdAppOutcome>;
 let isOn: boolean;
+let isAllowed: boolean;
 let nextId: number;
 
 beforeEach(async () => {
@@ -51,6 +52,7 @@ beforeEach(async () => {
   places = new Map([[SES, SHOP]]);
   outcomes = new Map();
   isOn = true;
+  isAllowed = true;
   nextId = 0;
 });
 afterEach(async () => await rm(dir, { recursive: true, force: true }));
@@ -78,7 +80,7 @@ async function boot() {
   } as unknown as RunBase;
   const keeper = await createLocalEnvKeeper(base, {
     docker: fake.docker,
-    containersAllowed: () => true,
+    containersAllowed: () => isAllowed,
     featureFlags,
     freeHosts: async () => ["127.0.0.1"],
     sessions: {
@@ -212,6 +214,55 @@ describe("立ち上げる", () => {
     expect(await at.app("up")).toMatchObject({ code: "feature_off" });
     expect(await at.beat([ask("start")])).toEqual({});
     expect(fake.alive()).toEqual([]);
+  });
+
+  it.each<[string, string, () => void]>([
+    ["storage_reserving", SES, () => (isAllowed = false)],
+    ["no_project", SES2, () => undefined],
+    [
+      "docker_failed",
+      SES,
+      () => {
+        const { docker } = fake;
+        fake.docker = async (args, opts) => (args[3] === "{{.Image}}" ? { code: 1, stdout: "", stderr: "" } : await docker(args, opts));
+      },
+    ],
+  ])("立ち上げられなければ（%s）、理由を返し、何も起こさない", async (code, sessionId, given) => {
+    given();
+    const at = await boot();
+    expect(await at.app("up", sessionId)).toEqual({ result: "refused", code, details: [] });
+    expect(fake.alive()).toEqual([]);
+  });
+
+  it("起こしている間は準備中と知らせて nd ランタイムの更新を待たせ、nd-app remove で消すと、無くなったと知らせる", async () => {
+    const at = await boot();
+    let release = (): void => undefined;
+    fake.state.hold = new Promise((resolve) => (release = resolve));
+    expect(await at.app("up")).toBeUndefined();
+    expect([at.area.busy?.(), at.area.unreported?.()]).toEqual([true, true]);
+    expect((await at.beat()).local_envs).toMatchObject([{ env: { state: "preparing", gate_key: null } }]);
+    release();
+    fake.state.hold = null;
+    await settle();
+    expect([...outcomes.values()]).toMatchObject([{ result: "status", env: { state: "running" } }]);
+    expect(at.area.busy?.()).toBe(false);
+
+    expect(await at.app("remove")).toEqual({ result: "removed" });
+    expect((await at.beat()).local_envs).toEqual([{ project_id: SHOP, env: null }]);
+  });
+
+  it("入口を置けなければ、次のハートビートで試し直し、置けたら繰り返さない", async () => {
+    const { docker } = fake;
+    const codes: number[] = [];
+    fake.docker = async (args, opts) => {
+      if (args[0] !== "exec") return await docker(args, opts);
+      codes.push(codes.length === 0 ? 1 : 0);
+      return { code: codes.at(-1)!, stdout: "", stderr: "" };
+    };
+    const at = await boot();
+    await at.beat();
+    await at.beat();
+    expect(codes).toEqual([1, 0]);
   });
 
   it("名前は主リポジトリから作り、ほかのプロジェクトと重ねない", () => {
