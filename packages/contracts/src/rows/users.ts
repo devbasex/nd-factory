@@ -4,7 +4,7 @@ import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { PLUGIN_CONTENTS_MAX, pluginName, pluginPath } from "../plugins.ts";
 import { colorTheme, commitSha, conversationLanguage, githubIssueRef, githubRepo, guideMode, languageTag, timeZone, understandingStage, type UnderstandingViewpoint, understandingViewpoint, utcDateTime } from "../values.ts";
-import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
+import { expireAfterDays, expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
 import { authPublicKey } from "./local/ndf-auths.ts";
 
 // db-users の行（利用者・ログインの組・解除の予約・IdP の主体の一意の行・Cognito の主体の対応の行・セッションの取り消しの行・使った認可コードの印の行・ログインをつなぐ流れの行・委任・委任の使った時刻・許可されたドメイン・手元の Chrome・入れたプラグインの選択・理解の記録）
@@ -183,19 +183,30 @@ export const delegationRow = overwriteRow(1, {
   expires_at: utcDateTime,
   created_at: utcDateTime,
   revoked_at: utcDateTime.optional(),
+  // delegationExpireAt の値。期限を付ける前の版が書いた行には無い
+  expire_at: expireAt.optional(),
 }).refine((row) => row.scope_project_ids.length >= 1 || row.scope_local_machines === true, {
   message: "プロジェクトの並びは、範囲に自分の手元のマシンを選んだ委任のほかは 1 件以上",
   path: ["scope_project_ids"],
 });
 export type DelegationRow = z.infer<typeof delegationRow>;
+// 委任の行は、操作の記録にある委任の ID から名前を引くために残す。使えなくなった後も、最後に書かれた記録が消えるまでの日数を残す。
+// 記録を 1 年残す版（#3339 より前）の間に作られた委任は 1 年、ほかは 90 日（packages/core の AUDIT_RETENTION_DAYS と同じ）
+export const DELEGATION_KEEP_DAYS = 90;
+export const DELEGATION_LONG_KEEP_DAYS = 365;
+// 委任の期限か取り消しの、早い方から keepDays 日。新しく作る委任には DELEGATION_KEEP_DAYS を渡す
+export const delegationExpireAt = (row: Pick<DelegationRow, "expires_at" | "revoked_at">, keepDays: number): number =>
+  Math.min(...[row.expires_at, ...(row.revoked_at === undefined ? [] : [row.revoked_at])].map((at) => expireAfterDays(at, keepDays)));
 export const delegationKey = (row: DelegationRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `DELEGATION#${row.delegation_id}` });
 
 // 委任の使った時刻（USER#<利用者> / DELEGATION_USED#<委任>。docs/nd-factory/detail/core.md の行の書き手の決定 10）。上書き。
-// authenticate が委任の認証に成功した後だけ、委任の行の version と incarnation の照らしと一緒に書く。委任の行と同じ長さ残り、表の期限を持たない
+// authenticate が委任の認証に成功した後だけ、委任の行の version と incarnation の照らしと一緒に書く。expire_at は委任の行の値を写し、委任の行と一緒に消える
 export const delegationUsedRow = overwriteRow(1, {
   delegation_id: idOf("dlg"),
   user_id: idOf("usr"),
   last_used_at: utcDateTime,
+  // 委任の行に期限が無ければ持たない
+  expire_at: expireAt.optional(),
 });
 export type DelegationUsedRow = z.infer<typeof delegationUsedRow>;
 export const delegationUsedKey = (row: DelegationUsedRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `DELEGATION_USED#${row.delegation_id}` });

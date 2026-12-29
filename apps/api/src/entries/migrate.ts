@@ -22,7 +22,7 @@ const MIGRATE_ROW_ATTEMPTS = 3;
 type MigrateRefusal = "version_unsupported" | "shape_invalid" | RowCodecErrorCode | "contended" | "row_kind_unknown" | "append_only";
 
 // 拒んだ行の数を理由の符号ごとに持つ。欄の和は refused
-type RefusedByReason = Partial<Record<MigrateRefusal, number>>;
+export type RefusedByReason = Partial<Record<MigrateRefusal, number>>;
 
 // 鍵ごとの数へ n を足す（無い鍵は 0 から足す）。counts を書き換える
 export function addToCount<K extends string>(counts: Partial<Record<K, number>>, key: K, n: number): void {
@@ -79,18 +79,32 @@ async function migrateRow(purpose: TablePurpose, spec: TableSpec, first: StoredR
   const codec = kind.codec;
   // 1 段目か、書き手を戻した状態の行の種類は書かない
   if (codec.writeVersion !== codec.latest.version) return { kind: "unchanged" };
+  return rewriteRow(purpose, kind, first, deps, (raw, row) => {
+    const item = rowToStore(codec, raw, row);
+    return sameValue(item, raw) ? null : item;
+  });
+}
+
+// 読んだ行から itemOf が作った行全体を、読んだ時のままであることを条件に書く。外れたら読み直して作り直す。itemOf が null を返せば書かない
+export async function rewriteRow(
+  purpose: TablePurpose,
+  kind: RowSpec,
+  first: StoredRow,
+  deps: Pick<MigrateDeps, "db">,
+  itemOf: (raw: StoredRow, row: Record<string, unknown>) => Record<string, unknown> | null | Promise<Record<string, unknown> | null>,
+): Promise<RowOutcome> {
   let raw = first;
   for (let attempt = 1; ; attempt += 1) {
-    const read = readRow(codec, raw);
+    const read = readRow(kind.codec, raw);
     if (!read.ok) return { kind: "refused", reason: read.reason, rowKind: kind.name };
-    let item: Record<string, unknown>;
+    let item: Record<string, unknown> | null;
     try {
-      item = rowToStore(codec, raw, read.row);
+      item = await itemOf(raw, read.row);
     } catch (error) {
       if (error instanceof RowCodecError) return { kind: "refused", reason: error.code, rowKind: kind.name };
       throw error;
     }
-    if (sameValue(item, raw)) return { kind: "unchanged" };
+    if (item === null) return { kind: "unchanged" };
     // 記録の表は追記だけで、置き換えを writeAtomically が拒む（決定 9）
     if (purpose === "audit") return { kind: "refused", reason: "append_only", rowKind: kind.name };
     // 条件は読んだ行に保存してあった値そのもの（repair で直した値を使うと、保存の値と合わずに外れ続ける）
@@ -197,7 +211,7 @@ export function checkStartEvent(
   return { id, purpose: event.purpose, log: log.child({ [idField]: id }) };
 }
 
-function addReasons(a: RefusedByReason, b: RefusedByReason): RefusedByReason {
+export function addReasons(a: RefusedByReason, b: RefusedByReason): RefusedByReason {
   const out: Record<string, number> = { ...a };
   for (const [reason, n] of Object.entries(b)) addToCount(out, reason, n ?? 0);
   return out as RefusedByReason;

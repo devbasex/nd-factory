@@ -221,6 +221,7 @@ function delegationFixture(over: Partial<DelegationRecord> = {}) {
     revokedAt: null,
     scope: { projectIds: [PROJECT], operations: "read" },
     clientName: "acme-agent",
+    expireAt: null,
     // 読んだ委任の行に保存してあった version と incarnation（偽の表の委任の行と同じ）
     stored: { version: { kind: "value", value: 1 }, incarnation: { kind: "value", value: DELEGATION_INCARNATION } },
     ...over,
@@ -547,6 +548,16 @@ describe("authenticate: 委任", () => {
     expect(String(used?.["incarnation"])).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(used?.["incarnation"]).not.toBe("00000000-0000-4000-8000-000000000000");
     expect(table.row("users", DELEGATION_KEY)).toEqual(delegationRowOf(1));
+  });
+
+  it("使った時刻の行は、作るときも置き換えるときも、委任の行の期限を写す", async () => {
+    const expireAt = Math.floor(NOW / 1000) + 97 * 86_400;
+    for (const usedAt of [undefined, iso(NOW - DELEGATION_TOUCH_MS)]) {
+      const f = delegationFixture({ expireAt });
+      const { deps, table } = setup({ delegation: f.record, ...(usedAt === undefined ? {} : { usedAt }) });
+      await expect(authenticate(req("user", f.token), deps)).resolves.toMatchObject({ ok: true });
+      expect(table.row("users", USED_KEY)).toMatchObject({ last_used_at: iso(NOW), expire_at: expireAt });
+    }
   });
 
   it("使った時刻の行は last_used_at が DELEGATION_TOUCH_MS より前のときだけ、読んだ行の version と incarnation を条件に置き換え、委任の行の version は変わらない", async () => {

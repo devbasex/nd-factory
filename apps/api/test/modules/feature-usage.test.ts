@@ -82,6 +82,13 @@ describe("日ごとの集計", () => {
     expect(of(w.dayRow(DAY!)?.operations, "consultations.create")).toEqual({ name: "consultations.create", uses: 0, people: 0 });
   });
 
+  it("日ごとの行は、数えてから 90 日で消える期限を持つ", async () => {
+    const w = world();
+    await w.count();
+    const row = w.dayRow(DAY!);
+    expect(row?.expire_at).toBe(Math.floor(Date.parse(String(row?.counted_at)) / 1000) + 90 * 86_400);
+  });
+
   it("プロジェクトの区切りにある記録も、同じ人として数える", async () => {
     const w = world();
     w.table.seed("projects", { ...project, pk: `PROJECT#${PROJECT}`, sk: "PROJECT" });

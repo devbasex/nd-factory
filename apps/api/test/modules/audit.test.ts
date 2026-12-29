@@ -5,14 +5,17 @@ import { machineCodec, type MachineRow, sessionContainerCodec } from "@nd-factor
 import { projectCodec } from "@nd-factory/contracts/rows/projects";
 import { seatCodec } from "@nd-factory/contracts/rows/teams";
 import { cognitoSubjectCodec, delegationCodec, userCodec } from "@nd-factory/contracts/rows/users";
+import { TABLES } from "@nd-factory/contracts/tables";
 import type { AuthSetup, Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
+import { AUDIT_RETENTION_DAYS } from "@nd-factory/core/audit";
 import { dispatch, type DispatchDeps } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
+import { createExpiryHandler } from "../../src/entries/expiry.ts";
 import { createAuditHandlers } from "../../src/modules/audit/index.ts";
 import { createProjectHandlers } from "../../src/modules/projects/index.ts";
 
@@ -110,8 +113,38 @@ function world() {
     return reply as Reply;
   };
   const ids = async (principal: Principal, item: object = {}) => (await list(principal, item)).items.map((r) => r.record_id);
-  return { table, lines, seed, seedDelegation, seedSession, call, list, ids };
+  return { table, clock, log, lines, seed, seedDelegation, seedSession, call, list, ids };
 }
+
+describe("委任の行が期限で消えた後も、残っている記録から名前を引ける（#3344）", () => {
+  const DAY = 86_400_000;
+  // 記録を 90 日にした版が届いた時刻。前に作った委任の記録は 1 年、後は 90 日残る
+  const SINCE = "2026-06-01T00:00:00.000Z";
+
+  it.each([
+    ["届く前に作った委任（記録は 1 年）", { created_at: "2025-12-20T00:00:00.000Z", expires_at: "2026-01-10T00:00:00.000Z" }, 365],
+    ["届いた後に作った委任（記録は 90 日）", { created_at: "2026-08-01T00:00:00.000Z", expires_at: "2026-09-20T00:00:00.000Z" }, AUDIT_RETENTION_DAYS],
+    ["届いた後に作り、期限の前に取り消した委任", { created_at: "2026-08-01T00:00:00.000Z", expires_at: "2027-08-01T00:00:00.000Z", revoked_at: "2026-09-20T00:00:00.000Z" }, AUDIT_RETENTION_DAYS],
+  ])("%s", async (_name, times, recordDays) => {
+    const w = world();
+    const key = { pk: `USER#${MEMBER}`, sk: `DELEGATION#${id("dlg", 9)}` };
+    w.table.seed("users", { ...w.table.row("users", key), ...times });
+    // 委任が使えた最後の時刻の記録
+    const last = Date.parse((times as { revoked_at?: string }).revoked_at ?? times.expires_at) - 1;
+    const record = w.seed(0, { at: new Date(last).toISOString(), actor: delegationActor(MEMBER), expire_at: Math.floor((last + recordDays * DAY) / 1000) });
+    const run = createExpiryHandler({ db: w.table.db, clock: w.clock, log: w.log, tables: TABLES, reinvoke: async () => {} });
+    await run({ purpose: "users", expiry_id: "0b6e3c2a-5d4f-4a1b-9c8d-7e6f5a4b3c2d", apply: true, short_records_since: SINCE }, { getRemainingTimeInMillis: () => 60_000 });
+
+    const expiryOf = (table: "users" | "audit") => w.table.rows(table).find((r) => (table === "audit" ? r["audit_id"] === record : r["sk"] === key.sk && r["pk"] === key.pk))?.["expire_at"] as number;
+    // 記録が今も残り、委任の行はその記録より先に消えない
+    expect(expiryOf("audit") * 1000).toBeGreaterThan(T0);
+    expect(expiryOf("users")).toBeGreaterThanOrEqual(expiryOf("audit"));
+    // TTL が、期限の過ぎた行を消した後
+    for (const row of w.table.rows("users").filter((r) => typeof r["expire_at"] === "number" && r["expire_at"] * 1000 <= T0)) w.table.remove("users", { pk: String(row["pk"]), sk: String(row["sk"]) });
+    const { items } = await w.list(human(OWNER));
+    expect(items.map((r) => [r.record_id, r.actor["client_name"]])).toEqual([[record, "acme-agent"]]);
+  });
+});
 
 describe("操作の記録を読む（S11-1）", () => {
   it("プロジェクトでの操作を、だれが・いつ・どの入口から・何をしたかで読める。要約の行と要素の行は 1 件になる", async () => {

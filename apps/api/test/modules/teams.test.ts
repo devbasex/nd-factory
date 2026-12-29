@@ -357,6 +357,8 @@ describe("招待", () => {
     expect((await commit(table, out.writes)).ok).toBe(true);
     const listed = await call("invitations.list", table, usr(1), { team_id: TEAM });
     expect(listed.result).toMatchObject({ ok: true, items: [{ email: "guest@example.com", role: "member", state: "pending", expires_at: new Date(NOW + INVITATION_TTL_MS).toISOString() }] });
+    // 招待の期限（7 日）から 90 日で消える
+    expect(table.rows("teams").find((r) => String(r["sk"]).startsWith("INVITE#"))?.["expire_at"]).toBe(Math.floor(NOW / 1000) + 97 * 86_400);
   });
 
   it("招待のリンクだけでは席が作れない: 検証済みで一致するメールが無ければ 404 で何も書かない", async () => {
