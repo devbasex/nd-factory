@@ -3154,6 +3154,17 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     return { harness, execs, world, start, lists, dev, documents };
   };
 
+  it("現状固定（#3377）: 収集コンテナを使っていなくても、選んだ開発コンテナがあれば、その置き場を places に載せる", async () => {
+    const at = await prepare();
+    at.harness.docker.collector = "missing";
+    at.harness.server.devContainersWanted = [{ docker_container_id: MINE, show: true, requested_at: "2026-12-10T01:00:00.000Z" }];
+    at.start();
+    await at.harness.runUntil(() => at.harness.server.heartbeats.some((b) => (b.places ?? []).length > 0));
+    const beat = at.harness.server.heartbeats.find((b) => (b.places ?? []).length > 0)!;
+    expect(beat.collector).toBe("not_used");
+    expect(beat.places!.map((p) => p.container_id)).toEqual([at.dev.containerId]);
+  });
+
   it("自分のものだけを、変わったときだけ送る。確かめられないものは名前も送らず、中でコマンドも動かさない。止まったものは一覧に残す", async () => {
     const at = await prepare();
     at.start();
