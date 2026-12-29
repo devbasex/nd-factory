@@ -23,7 +23,7 @@ import { useStatusNow } from "./session-status-view.tsx";
 import { TerminalDialog } from "./terminal-dialog.tsx";
 
 // 会話（R17）の見出し（docs/nd-factory/detail/local-conversation.md の「見出し」）。名前（押すとその場で直せる）・短いセッション ID・状態・置き場・ブランチと、
-// 「再開」・「⋯」（表示・ツール・セッション・削除）・エディター・進捗を開くボタンを置く
+// 「再開」・「⋯」（表示・ツール・セッション・削除）・進捗を開くボタンを置く
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -65,8 +65,6 @@ type HeadProps = {
   reload: () => void;
   // 進捗を開くボタン
   panelToggle: ReactNode;
-  // セッションのエディターのパネルを開くボタン。開けない会話と、スマートフォンの幅では null
-  editorButton?: ReactNode;
   // 内部の行と思考を出すかの切り替え。「⋯」の中に置く
   detailToggle: ReactNode;
   // サブパネルの「シナリオ」を開く。出さない会話では null
@@ -147,7 +145,7 @@ function ExposedLine({ client, projectId, online }: { client: LocalClient; proje
   );
 }
 
-export function LocalSessionHead({ project = null, client, io, machine, session, branch, state, ended, container, control, noticesDocked, reload, panelToggle, editorButton = null, detailToggle, onScenarios }: HeadProps) {
+export function LocalSessionHead({ project = null, client, io, machine, session, branch, state, ended, container, control, noticesDocked, reload, panelToggle, detailToggle, onScenarios }: HeadProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const { accountGroups } = useContext(SessionFeedContext);
@@ -230,7 +228,6 @@ export function LocalSessionHead({ project = null, client, io, machine, session,
               </>
             )}
           </Menu>
-          {editorButton}
           {panelToggle}
         </div>
       </div>

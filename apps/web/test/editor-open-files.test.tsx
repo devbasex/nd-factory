@@ -7,7 +7,7 @@ import { type EditorFileEvent, type EditorFileReply, type EditorFileRequest, ren
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { forgetSessionFiles, type SessionFiles, sessionFilesOf } from "../src/screens/local/editor-connection.ts";
-import { closeOpenFile, type FileTab, isRead, lastSeenFile, openFileAt, type OpenFiles, openFilesOf, raiseLastSeen, stopAsking, useOpenFiles } from "../src/screens/local/editor-open-files.ts";
+import { closeOpenFile, type FileTab, isRead, lastSeenFile, openFileAt, type OpenFiles, openFilesOf, stopAsking, useOpenFiles } from "../src/screens/local/editor-open-files.ts";
 import { useForgetGoneFiles } from "../src/screens/local/session-feed.ts";
 import { digestOf } from "../src/screens/shared/digest.ts";
 import { render, unmountAll } from "./support/render.tsx";
@@ -179,15 +179,14 @@ describe("すべてのセッションの一覧", () => {
     expect(list().raised).toEqual({ id: open.current()!.id, count: raised!.count + 1 });
   });
 
-  it("エディターの入口は、そのセッションで最後に見たファイルを前に出し、無ければ偽を返す", async () => {
+  it("セッションで最後に見たファイルを引け、開いているファイルが無いセッションでは無い", async () => {
     const list = watchList();
     const { open } = newFiles({ a: "1", b: "2" });
     await tick(() => openFile(open, "a"));
     await tick(() => openFile(open, "b"));
     await tick(() => open.show("a"));
     expect(lastSeenFile(list().rows, "ses_1")?.path).toBe("a");
-    await tick(() => expect([raiseLastSeen("ses_1"), raiseLastSeen("ses_9")]).toEqual([true, false]));
-    expect(list().raised?.id).toBe(open.current()!.id);
+    expect(lastSeenFile(list().rows, "ses_9")).toBeUndefined();
   });
 
   it("変更のあるファイルは閉じる前に聞き、やめるとタブと書きかけが残る。変更が無ければ聞かずに閉じる", async () => {

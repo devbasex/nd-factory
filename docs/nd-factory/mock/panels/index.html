@@ -518,7 +518,7 @@ function content(pid) {
     case "chat": {
       const s = sessionOf(p.sid);
       return `<div class="chead"><span class="dot ${s.state}"></span><strong>${esc(s.name)}</strong>
-          <button type="button" class="btn" data-act="editor" data-sid="${s.id}">エディター</button><button type="button" class="btn" data-act="progress">進捗</button></div>
+          <button type="button" class="btn" data-act="progress">進捗</button></div>
         <div class="band">実行中 1・回答待ち ${pendingOf(s.id).length}・順番待ち 2</div>
         <div class="msgs">
           <div class="msg me">パネルの配置の案をまとめて</div>
@@ -788,8 +788,7 @@ dock.addEventListener("click", (e) => {
   if (d.answer) { S.answered[d.for] = d.answer; render(); dock.querySelector("[data-part=request-title]")?.focus(); return; } // 閉じない・次の行へ替えない
   if (d.setting) { open("settings", { item: d.setting }); return; }
   const act = d.act;
-  if (act === "editor") open("editor", { sid: d.sid });
-  else if (act === "progress") open("progress", {});
+  if (act === "progress") open("progress", {});
   else if (act === "ask") open("chat", { sid: d.sid }, { preview: true });
   else if (act === "pin") { const pid = find("progress"); const x = S.panels[pid]; x.p.pin = x.p.pin ? undefined : S.panels[S.lastChat]?.p.sid; render(); }
   else if (act === "reset") { reset(); render(); }
