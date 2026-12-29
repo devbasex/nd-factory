@@ -1,0 +1,160 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { SessionQueue } from "@nd-factory/contracts/rows/local";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { RunBase } from "../src/run/base.ts";
+import { createQueues, type QueuesDeps } from "../src/run/queues.ts";
+import { type IssueFacts, newIssueFacts } from "../src/session-queues.ts";
+
+// 動いているセッションのキューを 1 回分読む流れの、今の振る舞いの固定（現状固定テスト。期待値の根拠は、分ける前の実装の出力）。
+// 1 つのコンテナの中の読み方は session-queues.test.ts、上限の割り振りの計算は concurrency.test.ts が受け持つ
+
+const [A, B, C] = ["ses_a", "ses_b", "ses_c"];
+const queueOf = (concurrency: number): SessionQueue => ({ state: "running", concurrency, running: 1, runs: [], items: [], command: "supervisor" }) as unknown as SessionQueue;
+type Found = { queue: SessionQueue | null; facts: IssueFacts; problems: string[] } | null;
+type Asked = { readonly session_id: string; readonly facts: IssueFacts; readonly viewed: unknown };
+
+let dir: string;
+let listed: { session_id: string; state: string }[] | undefined;
+/** 読む間に凍ったコンテナ */
+let frozen: Set<string>;
+let unmasked: Set<string>;
+let read: (asked: Asked) => Found;
+let asked: Asked[];
+let allotted: { loads: { id: string; limit: number | null }[]; previous: Map<string, number>; last: string | null }[];
+let limited: object[];
+let logged: unknown[][];
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "run-queues-"));
+  [listed, frozen, unmasked, asked, allotted, limited, logged] = [[], new Set(), new Set(), [], [], [], []];
+  read = ({ facts }) => ({ queue: queueOf(2), facts, problems: [] });
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+const make = () => {
+  const jobs = {
+    read_queue: async (params: Asked): Promise<Found> => {
+      asked.push(params);
+      return read(params);
+    },
+    allot_slots: async ({ loads, previous, last }: (typeof allotted)[number]) => {
+      allotted.push({ loads, previous: new Map(previous), last });
+      return { limits: new Map(loads.map(({ id }) => [id, 5])), last: loads.at(-1)?.id ?? null };
+    },
+    limit_queue: async (params: object) => {
+      limited.push(params);
+      return "applied";
+    },
+  };
+  const manager = { state: async () => ({ sessions: listed }), maskOf: async (id: string) => (unmasked.has(id) ? null : (text: string) => text), isPaused: async (id: string) => frozen.has(id) };
+  const base = { dir, log: (...args: unknown[]) => void logged.push(args), now: () => 1_000, signal: undefined, status: { paused: false } };
+  const deps = { docker: async () => ({ code: 1, stdout: "", stderr: "" }), sessions: { jobs, manager, isRunning: () => true }, notices: { reported: () => [] }, storage: { stage: () => "ok" }, readSoon: () => undefined };
+  return createQueues(base as unknown as RunBase, deps as unknown as QueuesDeps);
+};
+type Queues = ReturnType<typeof make>;
+const NOTHING_SENT = {} as never;
+const running = (...ids: string[]) => ids.map((session_id) => ({ session_id, state: "running" }));
+const paused = (...ids: string[]) => ids.map((session_id) => ({ session_id, state: "paused" }));
+/** まだ送っていないキューの、セッションの ID */
+const unsent = (queues: Queues): string[] => (queues.area.heartbeat?.()?.queues ?? []).map(({ session_id }) => session_id);
+const titled = (title: string): IssueFacts => ({ ...newIssueFacts(), titles: new Map([[7, title]]) });
+const savedIds = async (): Promise<string[]> => Object.keys(JSON.parse(await readFile(join(dir, "issue-titles.json"), "utf8")) as object);
+
+describe("キューを 1 回分読む", () => {
+  it("変わったものがあれば真を返し、同じ値なら偽を返す", async () => {
+    const queues = make();
+    listed = running(A, B);
+    expect([await queues.read(1), await queues.read(2)]).toEqual([true, false]);
+    expect(unsent(queues)).toEqual([A, B]);
+    read = ({ session_id, facts }) => ({ queue: queueOf(session_id === B ? 3 : 2), facts, problems: [] });
+    expect(await queues.read(3)).toBe(true);
+  });
+
+  it("シークレットの値を読めないコンテナは読まず、読めなかったコンテナは前の値を残し、理由をログに残す", async () => {
+    const queues = make();
+    listed = running(A, B);
+    await queues.read(1);
+    asked = [];
+    unmasked.add(A);
+    read = ({ facts }) => ({ queue: null, facts, problems: ["timeout"] });
+    expect(await queues.read(2)).toBe(false);
+    expect(asked.map(({ session_id }) => session_id)).toEqual([B]);
+    expect(unsent(queues)).toEqual([A, B]);
+    expect(logged).toEqual([["session_queue_not_read", { session_id: B, reason: "timeout" }]]);
+  });
+
+  it("止まったコンテナの値は捨て、一時停止と、読む間に凍ったコンテナの値は残す。凍ったコンテナの理由はログに残さない", async () => {
+    const queues = make();
+    listed = running(A, B, C);
+    read = ({ session_id }) => ({ queue: queueOf(2), facts: titled(session_id), problems: [] });
+    await queues.read(1);
+    listed = [...paused(A), ...running(B)];
+    frozen.add(B);
+    read = ({ facts }) => ({ queue: queueOf(9), facts, problems: ["timeout"] });
+    expect(await queues.read(2)).toBe(false);
+    expect([unsent(queues), [...queues.issueFacts.keys()], logged]).toEqual([[A, B], [A, B], []]);
+    expect(await savedIds()).toEqual([A, B]);
+  });
+
+  it("一覧を読めなかった回は、題を残したまま、値だけを捨てる。次に動いたときは残した題から始める", async () => {
+    const queues = make();
+    listed = running(A);
+    read = () => ({ queue: queueOf(2), facts: titled("残す題"), problems: [] });
+    await queues.read(1);
+    listed = undefined;
+    expect(await queues.read(2)).toBe(false);
+    expect([unsent(queues), [...queues.issueFacts.keys()], await savedIds()]).toEqual([[], [], [A]]);
+    listed = running(A);
+    await queues.read(3);
+    expect(asked.at(-1)?.facts.titles).toEqual(new Map([[7, "残す題"]]));
+    // 起動し直しても、残した題から始める
+    await make().read(4);
+    expect(asked.at(-1)?.facts.titles).toEqual(new Map([[7, "残す題"]]));
+  });
+
+  it("読む間に本体が変えた、シークレットを渡し直した時刻と置き場の外の会話は、本体のものを残す", async () => {
+    const queues = make();
+    listed = running(A);
+    read = ({ facts }) => {
+      const before = { ...facts, titles: new Map([[7, "読んだ題"]]), secretsAt: 0, talksOutside: new Set<string>() };
+      queues.secretsPlaced(A);
+      facts.talksOutside.add("talk");
+      return { queue: queueOf(2), facts: before, problems: [] };
+    };
+    await queues.read(1);
+    expect(queues.issueFacts.get(A)).toMatchObject({ titles: new Map([[7, "読んだ題"]]), secretsAt: 1_000, talksOutside: new Set(["talk"]) });
+  });
+
+  it("詳細を開いた実行は、そのセッションを読むときだけ渡す", async () => {
+    const queues = make();
+    listed = running(A, B);
+    const viewed = { session_id: B, issue: 7 };
+    queues.area.heard?.({ queue_run_viewed: viewed } as never, NOTHING_SENT);
+    await queues.read(1);
+    expect(asked.map((one) => one.viewed)).toEqual([null, viewed]);
+  });
+
+  it("上限を割り振って伝え、読めなかったコンテナは前の上限で数える。止まったコンテナに伝えた上限は忘れ、一時停止のものは覚えておく", async () => {
+    const queues = make();
+    queues.area.heard?.({ concurrency: { mode: "auto" } } as never, NOTHING_SENT);
+    listed = running(A, B, C);
+    await queues.read(1);
+    expect(limited).toEqual([A, B, C].map((session_id) => ({ session_id, limit: 5, command: "supervisor" })));
+    listed = [...running(A), ...paused(B)];
+    read = ({ facts }) => ({ queue: null, facts, problems: [] });
+    await queues.read(2);
+    expect(allotted.at(-1)).toMatchObject({ loads: [{ id: A, limit: 2 }], previous: new Map([[A, 5], [B, 5]]), last: C });
+    expect(limited).toHaveLength(3);
+    // 動いているコンテナが無い回は割り振らないが、止まったコンテナの上限は忘れる
+    listed = paused(B);
+    await queues.read(3);
+    expect(allotted).toHaveLength(2);
+    listed = running(A, B);
+    await queues.read(4);
+    expect(allotted.at(-1)?.previous).toEqual(new Map([[B, 5]]));
+  });
+});

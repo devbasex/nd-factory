@@ -256,6 +256,7 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["work_repositories.delete", { project_id: WORK, repo_id: id("repo", 0x20) }],
   ["users.delete", { version: 1 }],
   ["teams.delete", { team_id: TEAM, version: 1 }],
+  ["team_child_modes.update", { team_id: TEAM, version: 1, child_mode: true, promise_version: 1 }],
   ["machines.delete", { machine_id: MCH2, removal_kind: "no_longer_used" }],
   ["account_groups.create", { name: "取引先 B" }],
   ["account_groups.update", { account_group: "default", name: "取引先 A" }],

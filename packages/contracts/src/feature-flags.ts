@@ -15,6 +15,8 @@ type FlagDefinitionBase = {
   // どの段でも値を決めていないときの値。原則 On。作りが複数の PR に分かれ、まだ通して使えない間だけ Off にし、使えるようになる PR で On にする。
   // Off にする間は、理由を定義のファイルの offReason に書く。値を読めない・届いていないときと定義に無い名前は、この値によらず Off
   readonly defaultValue: boolean;
+  // 先に On でなければならないトグル。それが Off の間は、このトグルの値によらず Off
+  readonly requires?: string;
   // 受け持つ Issue
   readonly issue: `#${number}`;
 };
@@ -56,6 +58,12 @@ export type EvaluatedFlag = z.infer<typeof evaluatedFlag>;
 
 // 利用者のユーザーのスコープに書く NDF のフラグの 1 件（#1701）
 export const ndfFlag = evaluatedFlag.refine(({ name }) => isNdfFlagName(name), { message: "NDF のフラグの名前でない" });
+
+// 先に On でなければならないトグル。無ければ undefined
+export function requiredFlagOf(name: FeatureFlagName): FeatureFlagName | undefined {
+  const { requires }: FlagDefinition = FEATURE_FLAGS[name];
+  return requires as FeatureFlagName | undefined;
+}
 
 // 1 回の応答に載せるフラグの数の上限
 export const FEATURE_FLAGS_MAX = 200;
