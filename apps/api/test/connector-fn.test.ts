@@ -47,8 +47,8 @@ async function world({ connection = {}, expiresInMs = 3_600_000, on }: Options =
   // テストが表の失敗を差し込む口
   // スタックが許す操作の外は拒む
   const allowed = grantedDb(userDb, CONNECTOR_FN_GRANTS);
-  const faults: { transactWrite?: Db["transactWrite"]; get?: Db["get"] } = {};
-  const db: Db = { ...allowed, get: (...args) => (faults.get ?? allowed.get)(...args), transactWrite: (...args) => (faults.transactWrite ?? allowed.transactWrite)(...args) };
+  const faults: { writeOne?: Db["writeOne"]; get?: Db["get"] } = {};
+  const db: Db = { ...allowed, get: (...args) => (faults.get ?? allowed.get)(...args), writeOne: (...args) => (faults.writeOne ?? allowed.writeOne)(...args) };
   const handler = createConnectorHandler(() => ({ privateRepositories: () => async () => true, db, flags: featureFlagsOf(db, clock, log("-")), cipher, webOrigin: "https://nd.example.com", clock, logFor: log, fetch, wait: nextTurn }));
 
   // セッションへ届いた本文のすべて
@@ -369,7 +369,7 @@ describe("中継の側の失敗", () => {
   it("操作の記録を書けなければ、相手の中身も例外の文も返さず、ログに例外の名前だけを残す", async () => {
     const w = await world();
     const client = await w.session((await w.issue()).proof);
-    w.faults.transactWrite = failure;
+    w.faults.writeOne = failure;
     const result = await w.search(client);
     expect([result.isError, textsOf(result).includes("result is withheld")]).toEqual([true, true]);
     expect(w.upstream.calls).toHaveLength(1);

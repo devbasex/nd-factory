@@ -13,6 +13,8 @@ export const DIAGNOSIS_LOG_FIELDS = {
   access: "access",
   outcome: "outcome",
   readUnits: "read_units",
+  writeUnits: "write_units",
+  writeTables: "write_tables",
   reading: "reading",
   stateFrom: "state_from",
   stateTo: "state_to",
@@ -25,6 +27,6 @@ const at = z.iso.datetime();
 
 /** 頼み。ほかの項目があれば断る。期間の長さと古さは、今の時刻を持つ診断の関数が照らす */
 export const diagnosisRequest = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.enum(["failures", "changes", "reads"]), from: at, to: at }),
+  z.strictObject({ kind: z.enum(["failures", "changes", "reads", "writes"]), from: at, to: at }),
   z.strictObject({ kind: z.literal("storage") }),
 ]);

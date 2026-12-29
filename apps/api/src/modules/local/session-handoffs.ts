@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { sessionHandoffGetRequest, SessionHandoffDocument, sessionHandoffsRequest } from "@nd-factory/contracts/machine-endpoint";
 import { type ContinueFrom, type MachineRow, SESSION_HANDOFFS_LIST_MAX, type SessionContainerRow, sessionContainerCodec, sessionContainerKey, sessionHandoffCodec, sessionHandoffKey, sessionHandoffPrefix, type SessionHandoffRow } from "@nd-factory/contracts/rows/local";
-import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { cond, putIfAbsent, rowToCreate, type TransactItem, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
@@ -122,7 +122,7 @@ export async function sessionHandoffsCreate(db: Db, machineId: Id<"mch">, reques
     .map((h): TransactItem => ({ ...putIfAbsent({ table: "local", item: rowToCreate(sessionHandoffCodec, { version: 1, machine_id: machineId, session_id: session.session_id, ...h, received_at, expire_at: Math.floor(nowMs / 1000) + HANDOFF_RETENTION_SECONDS }), onConflict: "fail" }), condition: ANY }));
   const deletes = before.filter(({ row }) => !sent.some((h) => h.name === row.name)).map(({ row }): TransactItem => ({ table: "local", op: "delete", key: sessionHandoffKey(row), condition: ANY, onConflict: "fail" }));
   // 1 行ずつ書く。本文が大きく、まとめるとトランザクションの大きさの上限に当たりうる。途中で外れたら、マシンが同じ要求を送り直す
-  for (const item of [...puts, ...deletes]) if (!(await writeAtomically(db, [item])).ok) throw new Error("引継ぎ文書の写しの書き込みが外れた");
+  for (const item of [...puts, ...deletes]) if (!(await writeOne(db, item)).ok) throw new Error("引継ぎ文書の写しの書き込みが外れた");
   return "recorded";
 }
 

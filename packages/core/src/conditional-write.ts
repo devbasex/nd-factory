@@ -328,9 +328,11 @@ export function expressionsOf(condition: Condition, update?: Update): Expression
 
 // 確定
 
+// 件ごとの外れた理由。1 行の書き込みの条件の外れは、1 件の取り消しと同じに読む
 function cancellationCodes(error: unknown): readonly (string | undefined)[] | null {
   if (error === null || typeof error !== "object") return null;
   const e = error as { name?: unknown; CancellationReasons?: unknown };
+  if (e.name === "ConditionalCheckFailedException") return ["ConditionalCheckFailed"];
   if (e.name !== "TransactionCanceledException" || !Array.isArray(e.CancellationReasons)) return null;
   return e.CancellationReasons.map((r: unknown) => {
     const code = r !== null && typeof r === "object" ? (r as { Code?: unknown }).Code : undefined;
@@ -347,7 +349,7 @@ function isAppendOnlyPut(item: TransactItem): boolean {
 }
 
 // 記録の表は無いときだけ足す。書き換え・消し・上書きを組んだら確定しない（I9）。
-// writeAtomically の前の照らしと、送る境の Db.transactWrite（createDb）の両方が呼ぶ。既にある鍵への Put は更新と削除の権限が無くても
+// 確定の前の照らしと、送る境の Db.transactWrite・Db.writeOne（createDb）の両方が呼ぶ。既にある鍵への Put は更新と削除の権限が無くても
 // Put の権限で上書きできるため、権限だけに頼らず送る前に止める
 export function checkAuditAppendOnly(items: readonly TransactItem[]): void {
   for (const item of items) {
@@ -373,13 +375,19 @@ function tablesOf(items: readonly TransactItem[]): string[] {
 
 const TRANSACTION_POLICY = RETRY_POLICIES["dynamodb-transaction"];
 
-export async function writeAtomically(db: Db, items: readonly TransactItem[], log?: Logger): Promise<WriteOutcome> {
+/** 2 行以上を、全部か無しかで書く */
+export const writeAtomically = (db: Db, items: readonly TransactItem[], log?: Logger): Promise<WriteOutcome> => settle(items, () => db.transactWrite(items), log);
+
+/** 1 行だけを書く。条件の外れ・繰り返し・失敗の扱いは writeAtomically と同じで、費用は半分になる。ほかの行や操作の記録と一緒に確定する書き込みには使わない */
+export const writeOne = (db: Db, item: TransactItem, log?: Logger): Promise<WriteOutcome> => settle([item], () => db.writeOne(item), log);
+
+async function settle(items: readonly TransactItem[], send: () => Promise<void>, log: Logger | undefined): Promise<WriteOutcome> {
   checkItems(items);
   // ログは表の名前・件の数・結果・外れた件の扱いだけ（行の値を出さない）
   const summary = { tables: tablesOf(items), count: items.length };
   const attempt = async (): Promise<WriteOutcome> => {
     try {
-      await db.transactWrite(items);
+      await send();
       return { ok: true };
     } catch (error) {
       // 断った取り消しの理由（ValidationError・ItemCollectionSizeLimitExceeded）が別の件に並ぶときは、条件の外れより先に元の例外のまま投げる。

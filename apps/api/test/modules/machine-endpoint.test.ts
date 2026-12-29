@@ -542,7 +542,7 @@ describe("版・要求の数・経路", () => {
   it("記録のテーブルに届かなくても、断った応答は変わらない", async () => {
     const e = await newEnv({ limits: { maxRequestsPerMinute: 1 } });
     const first = await register(e);
-    const db = { ...e.deps.db, transactWrite: () => Promise.reject(new Error("届かない")) };
+    const db = { ...e.deps.db, writeOne: () => Promise.reject(new Error("届かない")) };
     const handler = createMachineHandler({ ...e.deps, db }, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null }));
     const limited = await send({ ...e, handler }, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
     expect([limited.statusCode, bodyOf(limited)["reason"]]).toEqual([429, "request_limit"]);
@@ -583,13 +583,13 @@ describe("処理が投げたときの応答とログ（#917）", () => {
     return { response, logged: lines.map((line) => JSON.parse(line) as Record<string, unknown>).find((line) => line["msg"] === "エンドポイント machine の処理が投げた") };
   };
 
-  it("要求の終わりに、操作の名前と読んだ量を 1 行出す（#2123）", async () => {
+  it("要求の終わりに、操作の名前と、読んだ量と書いた量を 1 行出す（#2123・#3522）", async () => {
     const e = await newEnv();
     const lines: string[] = [];
     const deps = { ...e.deps, logFor: (context: Parameters<typeof createLogger>[0]) => createLogger(context, (line) => lines.push(line)) };
     await send({ ...e, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) }, { body: heartbeatBody({}, e.key) });
     const ends = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "手元のマシンの要求を終えた");
-    expect(ends).toMatchObject([{ [F.level]: "info", [F.operation]: "machine.heartbeats.create", [F.access]: "write", [F.outcome]: "ok", [F.status]: 200, [F.readUnits]: 0 }]);
+    expect(ends).toMatchObject([{ [F.level]: "info", [F.operation]: "machine.heartbeats.create", [F.access]: "write", [F.outcome]: "ok", [F.status]: 200, [F.readUnits]: 0, [F.writeUnits]: 0 }]);
     // 最も多い要求なので、受けたことを別の行に重ねない（#2710）
     expect(lines.filter((line) => (JSON.parse(line) as Record<string, unknown>)["level"] === "info")).toHaveLength(1);
   });

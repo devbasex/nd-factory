@@ -7,7 +7,7 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { auditCodec, type AuditBrowser, type AuditConnector, type AuditContextExtension, type AuditGithub, type AuditPlacedPlugins, type AuditPlugin, type AuditRow, type AuditSaasChange, type AuditSetting } from "@nd-factory/contracts/rows/audit";
 import { developerAgentOf, developerMarkOf, isFromTab, type Principal } from "./auth/authenticate.ts";
 import type { Clock } from "./clock.ts";
-import { putIfAbsent, WriteSpecError, writeAtomically, WriteUnavailableError, type TransactItem } from "./conditional-write.ts";
+import { putIfAbsent, WriteSpecError, writeOne, WriteUnavailableError, type TransactItem } from "./conditional-write.ts";
 import type { Db, Row } from "./db.ts";
 import type { Id } from "./ids.ts";
 import { redact } from "./redact.ts";
@@ -237,7 +237,7 @@ export const appendAudit = (db: Db, entry: AuditEntry, op: OperationDef | null, 
 export async function appendAuditItem(db: Db, item: TransactItem): Promise<void> {
   let outcome;
   try {
-    outcome = await writeAtomically(db, [item]);
+    outcome = await writeOne(db, item);
   } catch (error) {
     if (error instanceof WriteUnavailableError) throw new AuditUnavailableError("操作の記録を書けない", { cause: error });
     // 表が断った失敗（rejected。SerializationException・取り消しの理由の ValidationError など）も記録を書けなかったことに変わりないため、

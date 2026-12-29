@@ -1,9 +1,9 @@
-import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { BatchGetCommand, DynamoDBDocumentClient, GetCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { ConditionalCheckFailedException, DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { BatchGetCommand, DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { describe, expect, it } from "vitest";
-import { cond, deleteIfVersion, putIfAbsent, replaceIfVersion, writeAtomically, WriteConversionError, WriteUnavailableError } from "../src/conditional-write.ts";
+import { cond, deleteIfVersion, putIfAbsent, replaceIfVersion, type TransactItem, writeAtomically, WriteConversionError, writeOne, WriteSpecError, WriteUnavailableError } from "../src/conditional-write.ts";
 import { createLogger } from "../src/log.ts";
-import { meterReads, readWarningOf } from "../src/read-meter.ts";
+import { meterReads, readWarningOf, writtenOf } from "../src/read-meter.ts";
 import { createDb, dynamoDocumentClient, TABLE_PURPOSES, type TableNames } from "../src/db.ts";
 
 // 偽の文書のクライアントへ渡る命令の形を照らす。DynamoDB は呼ばない
@@ -186,19 +186,69 @@ describe("createDb", () => {
           },
         },
       ],
+      ReturnConsumedCapacity: "TOTAL",
     });
   });
 
-  it("update は条件の外れで false を返し、ほかの失敗は投げる", async () => {
-    const failed = Object.assign(new Error("failed"), { name: "ConditionalCheckFailedException" });
-    const { sent, client } = fakeClient(() => failed);
-    const db = createDb(client, NAMES);
-    const key = { pk: "USER#u", sk: "DELEGATION#d" };
-    expect(await db.update("users", key, [{ kind: "set", path: "last_used_at", value: "2026-11-21T00:00:00.000Z" }], cond.lt("last_used_at", "2026-11-20T23:00:00.000Z"))).toBe(false);
-    expect(inputOf(sent[0], UpdateCommand)).toMatchObject({ TableName: "acme-dev-db-users", Key: key, UpdateExpression: "SET #n0 = :v1", ConditionExpression: "#n0 < :v0" });
+  const auditPut = () => putIfAbsent({ table: "audit", item: { pk: "AUDIT#2026-11-21", sk: "2026-11-21T00:00:00.000Z#aud_1", schema_version: 1 }, onConflict: "fail" });
+  const markRead = (): TransactItem => ({ table: "local", op: "update", key: { pk: "USER#u", sk: "LOCAL_READ" }, update: [{ kind: "set", path: "read_at", value: "t2" }], condition: cond.eq("read_at", "t1"), onConflict: "fail" });
+  const checkFailed = (attempts: number) => new ConditionalCheckFailedException({ message: "failed", $metadata: { attempts } });
 
-    const down = createDb(fakeClient(() => Object.assign(new Error("down"), { name: "InternalServerError" })).client, NAMES);
-    await expect(down.update("users", key, [{ kind: "set", path: "x", value: 1 }], cond.exists("pk"))).rejects.toThrow("down");
+  it("writeOne は 1 行の命令で、transactWrite と同じ条件と値を送る", async () => {
+    const { sent, client } = fakeClient();
+    const db = createDb(client, NAMES);
+    await db.writeOne(auditPut());
+    await db.writeOne(markRead());
+    await db.writeOne({ table: "local", op: "delete", key: { pk: "MACHINE#m", sk: "HANDOFF#h" }, condition: cond.exists("pk"), onConflict: "fail" });
+    const single = { ReturnConsumedCapacity: "TOTAL" };
+    expect(inputOf(sent[0], PutCommand)).toEqual({ ...single, TableName: "acme-dev-db-audit", Item: auditPut().item, ConditionExpression: "attribute_not_exists(#n0)", ExpressionAttributeNames: { "#n0": "pk" } });
+    expect(inputOf(sent[1], UpdateCommand)).toEqual({
+      ...single,
+      TableName: "acme-dev-db-local",
+      Key: { pk: "USER#u", sk: "LOCAL_READ" },
+      UpdateExpression: "SET #n0 = :v1",
+      ConditionExpression: "#n0 = :v0",
+      ExpressionAttributeNames: { "#n0": "read_at" },
+      ExpressionAttributeValues: { ":v0": "t1", ":v1": "t2" },
+    });
+    expect(inputOf(sent[2], DeleteCommand)).toEqual({ ...single, TableName: "acme-dev-db-local", Key: { pk: "MACHINE#m", sk: "HANDOFF#h" }, ConditionExpression: "attribute_exists(#n0)", ExpressionAttributeNames: { "#n0": "pk" } });
+  });
+
+  it("writeOne は照らしだけの件を送らない", async () => {
+    const { sent, client } = fakeClient();
+    await expect(createDb(client, NAMES).writeOne({ ...markRead(), op: "check" })).rejects.toBeInstanceOf(WriteSpecError);
+    expect(sent).toEqual([]);
+  });
+
+  it("SDK が送り直した後に操作の記録の条件が外れたら、前の送りで書けていたとみなす。ほかの行と、1 回目の外れは、外れのまま返す", async () => {
+    const outcomeOf = (item: TransactItem, attempts: number) => writeOne(createDb(fakeClient(() => checkFailed(attempts)).client, NAMES), item);
+    expect(await outcomeOf(auditPut(), 2)).toEqual({ ok: true });
+    expect(await outcomeOf(auditPut(), 1)).toEqual({ ok: false, failed: [{ index: 0, onConflict: "fail" }] });
+    expect(await outcomeOf(markRead(), 2)).toEqual({ ok: false, failed: [{ index: 0, onConflict: "fail" }] });
+  });
+
+  it("書いた量をテーブルごとに足し、行の種類ごとの見積もりを添える。大きさの分からない更新は、応答の量の残りを受け持つ", async () => {
+    const { client } = fakeClient((command) =>
+      command instanceof TransactWriteCommand
+        ? { ConsumedCapacity: [{ TableName: "acme-dev-db-local", CapacityUnits: 66 }, { TableName: "acme-dev-db-audit", CapacityUnits: 2 }] }
+        : { ConsumedCapacity: { TableName: "acme-dev-db-local", CapacityUnits: 1 } },
+    );
+    const db = createDb(client, NAMES);
+    const chunk = putIfAbsent({ table: "local", item: { pk: "MACHINE#mch_1", sk: "CHUNK#ses_1", schema_version: 1, text: "x".repeat(3 * 1024) }, onConflict: "fail" });
+    const machine: TransactItem = { ...markRead(), key: { pk: "USER#u", sk: "MACHINE#mch_1" } };
+    await db.writeOne(markRead());
+    const written = await meterReads(async () => {
+      await db.transactWrite([chunk, machine, auditPut()]);
+      await db.writeOne(markRead());
+      return writtenOf();
+    });
+    expect(written).toEqual({ write_units: 69, write_tables: { local: 67, audit: 2 }, write_rows: { local: { CHUNK: 8, MACHINE: 58, LOCAL_READ: 1 }, audit: { AUDIT: 2 } } });
+  });
+
+  it("JSON にできない大きい整数を書いても、済んだ書き込みを失敗にしない", async () => {
+    const { client } = fakeClient(() => ({ ConsumedCapacity: { CapacityUnits: 1 } }));
+    const item: TransactItem = { ...markRead(), update: [{ kind: "set", path: "read_at", value: 1n }] };
+    await expect(meterReads(() => createDb(client, NAMES).writeOne(item))).resolves.toBeUndefined();
   });
 });
 
@@ -206,7 +256,7 @@ describe("createDb", () => {
 describe("createDb の名前の無い表", () => {
   const PARTIAL = { ...NAMES, projects: "", notices: "" } as TableNames;
 
-  it("名前の無い表の get・query・queryIndex・scan・update は TableNamesMissing を投げ、クライアントへ送らない", async () => {
+  it("名前の無い表の get・query・queryIndex・scan・writeOne は TableNamesMissing を投げ、クライアントへ送らない", async () => {
     const { sent, client } = fakeClient();
     const db = createDb(client, PARTIAL);
     const calls = [
@@ -214,7 +264,7 @@ describe("createDb の名前の無い表", () => {
       () => db.query("projects", { partition: { column: "pk", value: "p" } }, { consistent: true }),
       () => db.queryIndex("notices", "digest-pending", { partition: { column: "digest_pending", value: "1" } }, {}),
       () => db.scan("projects", { limit: 1, consistent: false, startKey: null }),
-      () => db.update("projects", { pk: "p", sk: "s" }, [{ kind: "set", path: "name", value: "x" }], cond.exists("pk")),
+      () => db.writeOne(putIfAbsent({ table: "projects", item: { pk: "p", sk: "s", schema_version: 1 }, onConflict: "fail" })),
     ];
     for (const call of calls) await expect(call()).rejects.toMatchObject({ name: "TableNamesMissing" });
     expect(sent).toEqual([]);
@@ -332,7 +382,7 @@ describe("書く値の変換の失敗", () => {
     expect(at.requests()).toBe(0);
     expect(JSON.parse(at.lines.at(-1) ?? "")).toMatchObject({ level: "error", msg: "書き込む値を変換できない", class: "rejected", error: "WriteConversionError" });
     expect(at.lines.join("")).not.toContain(String(2 ** 60));
-    await expect(at.db.update("events", { pk: "EVENT#1", sk: "EVENT" }, [{ kind: "set", path: "value", value: 2 ** 60 }], cond.exists("pk"))).rejects.toBeInstanceOf(WriteConversionError);
+    await expect(at.db.writeOne(row(2 ** 60))).rejects.toBeInstanceOf(WriteConversionError);
   });
 
   it("変換を終えて送った後の失敗は、届かない失敗のままにする", async () => {

@@ -2,7 +2,7 @@
 
 手元のマシンの要求は、どれも約 30 KB のマシンの行を丸ごと書き直していて、これだけで手元の会話のテーブルの書き込みの約 7 割を占める見込みである。よく変わる値を小さい行へ分け、変わった行だけを書く。保存済みの行は、次に書き込みがあったときに 1 件ずつ移す。測り方は[書き込みの内訳](#書き込みの内訳)、採らなかった案は[決定の記録](#決定の記録)にある。
 
-nd-factory 自体の開発（A）の設計で、nd-factory が回す開発（B）の工程は変えない。この文書は設計だけで、コードと保存済みの行は変えない。設計の承認待ちである。要求と受け入れ条件は [#3522](https://github.com/devbasex/nd-factory/issues/3522) にある。
+nd-factory 自体の開発（A）の設計で、nd-factory が回す開発（B）の工程は変えない。設計は承認済みで、[決定 6](#決定-6-残りの-2-割を推測で直さないため書いた量を要求ごとにログへ残す)（書いた量の計測）と[決定 7](#決定-7-記録の無い変更を起こさずに減らすため-1-行だけの書き込みだけをまとめ書きから外す)（1 行だけの書き込み）を先に作った。行の形を変える残りの決定は、まだ作っていない。要求と受け入れ条件は [#3522](https://github.com/devbasex/nd-factory/issues/3522) にある。
 
 ## 今の姿
 
@@ -118,7 +118,7 @@ sequenceDiagram
     D->>T: 途中で残った前の版も、移した行を新しい形で読み書きできる
 ```
 
-1. **反映 1**: 読み手と書き手を両方の形に対応させる。新しく作る行も含めて、新しい形へは替えない。書いた量のログもここで足す
+1. **反映 1**: 読み手と書き手を両方の形に対応させる。新しく作る行も含めて、新しい形へは替えない。書いた量のログと 1 行だけの書き込みは、行の形に触れないので、両対応より先に別に反映する
 2. **反映 2**: マシンと会話ごとに、次の書き込みで移す。反映 1 がすべての関数に届いてから行う。安定版（stable）ができていれば、[今の決まり](../../docs/nd-factory/detail/database.md#行の版を上げる) のとおり、安定版が読めるようになるまで待つ
 
 - **移すときの proof の ID**: 1 回の確定に入る行の数（100）を超えるので、前の一覧を 1 行（`PROOF#<マシン>` / `BEFORE`、期限 600 秒）にまとめて写す。期限までは、この行も照らす。移した直後にも、前の要求は使い回せない
@@ -212,11 +212,11 @@ sequenceDiagram
 ### 決定 6: 残りの 2 割を推測で直さないため、書いた量を要求ごとにログへ残す
 
 - 質問: まだ分からない約 51 万単位の中身と、反映の後の量を、どう測るか
-- 選んだ案: 読み取りの量と同じ形で、書き込みの応答に使った量を付けさせ、テーブルごとの合計を要求の終わりのログに出す。行の種類ごとの内訳は、行の大きさから見積もって添える。診断の関数に、集計の種類 `writes` を足す
+- 選んだ案: 読み取りの量と同じ形で、書き込みの応答に使った量を付けさせ、テーブルごとの合計を要求の終わりのログに出す。行の種類ごとの内訳は、行の大きさから見積もって添える。更新と削除は行の全体の大きさが分からないので、応答の量の残りを、渡した値の大きさの割合で分ける。診断の関数に、集計の種類 `writes` を足す
 - 理由: 求めても費用は増えない。確認のロールは CloudWatch の DynamoDB の値を読めないので、今は反映の後の量を AI が確かめられない
 - 採らなかった案: 確認のロールに CloudWatch の権限を足す（テーブルごとの合計しか分からず、どの操作のどの行かは分からない）
 - 採らなかった案: 測らずに、書き込みをすべて直す（減らない所まで変え、壊す範囲が広がる）
-- 代償: 反映が 2 回になる。前の形の行を移すためにもどのみち 2 回要るので、回数は増えない
+- 代償: 計測を行の形の両対応より先に出すので、反映が 1 回増える。要求を受けない関数（定期ジョブ・WebSocket・通知など）の書き込みは、ログにも集計にも入らない
 - 根拠: Value 6・Value 14（MVV バージョン 8）
 
 ### 決定 7: 記録の無い変更を起こさずに減らすため、1 行だけの書き込みだけをまとめ書きから外す
@@ -226,7 +226,7 @@ sequenceDiagram
 - 理由: 1 行の書き込みは、それだけで全部か無しかに決まるので、まとめ書きの 2 倍の費用は何も守っていない
 - 採らなかった案: 操作の記録をデータの変更から切り離し、後でまとめて書く（途中で落ちると、記録の無い変更が起きる）
 - 採らなかった案: 残す操作の記録を減らす（残す決まりは変えないと決まっている）
-- 代償: `Db` に 1 行を書く関数が 1 つ増える。操作の記録のテーブルを追記だけに保つ照らしは、この関数にも同じに当てる
+- 代償: SDK が応答を失って送り直すと、1 行の書き込みは、自分が書いた行に当たって条件が外れる。操作の記録は ID が記録ごとに新しいので、送り直した後の外れは書けていたとみなし、ほかの行は外れのまま返す。`Db` の 1 行を書く関数は、更新だけの `update` と置き換える。操作の記録のテーブルを追記だけに保つ照らしは、この関数にも同じに当てる
 - 根拠: Value 4・Value 6（MVV バージョン 8）。STD2
 
 ### 決定 8: 移す費用と失敗の戻しを無くすため、保存済みの行は次の書き込みで 1 件ずつ移す
@@ -286,6 +286,8 @@ sequenceDiagram
 | ファイル | 変える中身 | 反映 | 決定 |
 | --- | --- | --- | --- |
 | `packages/core/src/db.ts`・`packages/core/src/conditional-write.ts` | 1 行を書く関数。書いた量を応答に付けさせる | 1 | 6・7 |
+| `packages/core/src/retry.ts` | 1 行の書き込みが、ほかのトランザクションと衝突したときのやり直し | 1 | 7 |
+| `packages/core/src/dispatch/dispatch.ts`・`packages/core/src/audit.ts`・`packages/core/src/audit-folds.ts`・`apps/api/src/modules/` の決定 7 の書き込み | まとめ書きから、1 行を書く関数へ替える | 1 | 7 |
 | `packages/core/src/read-meter.ts` と、要求の終わりのログ | 書いた量をログに足す | 1 | 6 |
 | `packages/contracts/src/server-diagnosis.ts`・`infra/lib/diagnosis/` | 集計の種類 `writes` | 1 | 6 |
 | `packages/contracts/src/rows/local/`・`packages/contracts/src/tables.ts` | 新しい行の形と、マシンと会話の行の版 2 | 1 | 1・2・4 |
@@ -298,7 +300,7 @@ sequenceDiagram
 
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
-| #3522 | 実装する | — | `packages/core/src/db.ts`、`packages/core/src/conditional-write.ts`、`packages/core/src/read-meter.ts`、`packages/core/src/auth/dpop.ts`、`packages/contracts/src/tables.ts`、`packages/contracts/src/rows/local/machines.ts`、`packages/contracts/src/rows/local/conversations.ts`、`packages/contracts/src/server-diagnosis.ts`、`packages/contracts/data/data-form.json`、`infra/lib/diagnosis/diagnose.ts`、`apps/api/src/modules/machines/rows.ts`、`apps/api/src/modules/machines/machine-auth.ts`、`apps/api/src/modules/machines/heartbeats.ts`、`apps/api/src/modules/machines/limits.ts`、`apps/api/src/modules/local/rows.ts`、`apps/api/src/modules/local/accept.ts`、`apps/api/src/modules/local/reads.ts`、`apps/api/src/modules/local/quota.ts`、`apps/api/src/entries/scheduled-fn.ts`、`apps/api/test/modules/write-units.test.ts`（新しく作る）、`docs/nd-factory/detail/database.md`、`docs/nd-factory/detail/cost.md` |
+| #3522 | 実装する | — | `packages/core/src/db.ts`、`packages/core/src/conditional-write.ts`、`packages/core/src/read-meter.ts`、`packages/core/src/retry.ts`、`packages/core/src/audit.ts`、`packages/core/src/audit-folds.ts`、`packages/core/src/dispatch/dispatch.ts`、`packages/core/src/auth/dpop.ts`、`packages/contracts/src/tables.ts`、`packages/contracts/src/rows/local/machines.ts`、`packages/contracts/src/rows/local/conversations.ts`、`packages/contracts/src/server-diagnosis.ts`、`packages/contracts/data/data-form.json`、`infra/lib/diagnosis/diagnose.ts`、`apps/api/src/modules/machines/rows.ts`、`apps/api/src/modules/machines/machine-auth.ts`、`apps/api/src/modules/machines/heartbeats.ts`、`apps/api/src/modules/machines/limits.ts`、`apps/api/src/modules/machines/endpoint.ts`、`apps/api/src/modules/decisions/triage.ts`、`apps/api/src/modules/local/ndf-settings.ts`、`apps/api/src/modules/local/queue-views.ts`、`apps/api/src/modules/local/session-handoffs.ts`、`apps/api/src/modules/local/session-containers/queues.ts`、`apps/api/src/modules/local/rows.ts`、`apps/api/src/modules/local/accept.ts`、`apps/api/src/modules/local/reads.ts`、`apps/api/src/modules/local/quota.ts`、`apps/api/src/entries/scheduled-fn.ts`、`apps/api/test/modules/single-row-writes.test.ts`（新しく作る）、`apps/api/test/modules/write-units.test.ts`（新しく作る）、`docs/nd-factory/detail/database.md`、`docs/nd-factory/detail/cost.md` |
 
 ## 未確認のまま残ること
 
