@@ -1,0 +1,6 @@
+{
+  "term": "急ぎの反映",
+  "context": "platform",
+  "meaning": "1 時間のまとめを待たずに、まとめの入口を開けて検証環境への反映を始めること。始まるのは待っている `main` の最新の変更だけで、直前の検査は飛ばさない",
+  "source": "docs/nd-factory/deploy-batching.md"
+}

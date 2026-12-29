@@ -1,0 +1,6 @@
+{
+  "term": "まとめの入口",
+  "context": "platform",
+  "meaning": "反映のパイプラインの `Source` の次の段の入口。1 時間に 1 回だけ開き、その間に `main` へ入ったマージを 1 回の反映にまとめる。人が反映を止めるために使う `Deploy` の段の入口とは別のもの",
+  "source": "docs/nd-factory/deploy-batching.md"
+}
