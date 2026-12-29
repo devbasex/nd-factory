@@ -611,6 +611,19 @@ describe("セッションの承認", () => {
     expect(await answerTo(w, id, { answer: "approved", version: 2 })).toMatchObject(refusal(409, "state_mismatch"));
   });
 
+  it("待っている間に一覧から外れて取り消された依頼は、一覧に戻れば資料を求め直し、答えられる依頼として出直す（#3539）", async () => {
+    const { w, id } = await made();
+    await w.waits([place([])]);
+    expect(await detail(w, id)).toMatchObject({ state: "canceled" });
+    expect(await w.waits([place([DIGEST])])).toEqual({ approvals_wanted: [{ container_id: SES, digest: DIGEST }] });
+    w.now.ms += 60_000;
+    expect(await w.requestApproval(merging())).toBe("recorded");
+    const rows = await listed(w);
+    expect(rows).toEqual([expect.objectContaining({ state: "waiting", answerable: true })]);
+    expect(rows[0]?.["approval_id"]).not.toBe(id);
+    expect(await answerTo(w, rows[0]?.["approval_id"], { answer: "approved" })).toMatchObject({ ok: true });
+  });
+
   describe("依頼を出した実行が待たなくなった依頼（#1181）", () => {
     const counted = async (w: World) => (await w.read(human(OWNER), "waiting_counts.get", {})).item;
     // 計画を移した先のコンテナ（別のマシン MCH2 の上）

@@ -92,7 +92,7 @@ const CONTENT = ["id", "source", "question", "blocked", "findings", "evidence", 
 
 /**
  * 回答を待つ質問 1 つの依頼の材料。`asker` は質問を出した会話の ID（分からなければ null）で、その会話を要対応に数える。
- * `repo` は質問を出したリポジトリのメインディレクトリ（分からなければ null）。質問はマシンに 1 か所に置かれ、ほかのリポジトリの質問も並ぶ。
+ * `repo` は質問を出したリポジトリのメインディレクトリ（分からなければ null）。質問はコンテナに 1 か所に置かれ、ほかのリポジトリの質問も並ぶ。
  * `about` は質問がどの Issue についてか（`repo` のリポジトリの番号。分からなければ null）。閉じていれば取り下げる。手元だけで使い、サーバーへは送らない
  */
 export type AskApproval = Approval & { asker: string | null; repo: string | null; about: number | null };
