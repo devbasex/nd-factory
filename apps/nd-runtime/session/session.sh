@@ -1594,7 +1594,8 @@ plugin-fetch)
 
 # root で打つ。標準入力の pack（base64）から、コミット $4 のフォルダ $3 をプラグイン $2 として置く。$5 は置いたものの印、$6 は中身の大きさの上限（バイト）。
 # pack は中の利用者が取得したものなので信じない。Git の ID は中身から計算し直されるので、コミットからたどれたものは、選んだ SHA の中身である。
-# 決まりに合わない中身なら終了コード 3（取り直しても変わらない）。利用者の Git の設定は読まない。書きかけは . で始まるフォルダに置き、最後に名前を変える
+# 決まりに合わない中身なら終了コード 3（取り直しても変わらない）。利用者の Git の設定は読まない。書きかけは . で始まるフォルダに置き、最後に名前を変える。
+# 名前は <プラグインの名前>@<印のハッシュ> にする。動いている Claude Code が見張るのはフォルダの一覧だけで、同じ名前のまま中身を替えると、古い中身を使い続けることがある
 # plugin-place-listed は、フォルダに plugin.json が無ければ、$7（marketplace.json の側だけにある中身の一覧）を plugin.json にする
 plugin-place | plugin-place-listed)
   umask 022
@@ -1605,7 +1606,7 @@ plugin-place | plugin-place-listed)
   base64 -d | git -C "$store" index-pack --stdin > /dev/null || fail 1 "プラグインの pack を読めません"
   code=0
   python3 -I -c '
-import json, os, shutil, subprocess, sys, tempfile
+import hashlib, json, os, shutil, subprocess, sys, tempfile
 store, root, marks, name, path, sha, mark, limit, listed = sys.argv[1:]
 
 def refuse(why):
@@ -1683,7 +1684,7 @@ try:
         out.write(mark)
     for folder, _, _ in os.walk(stage, topdown=False):
         os.chmod(folder, 0o555)
-    os.rename(stage, os.path.join(root, name))
+    os.rename(stage, os.path.join(root, f"{name}@{hashlib.sha256(mark.encode()).hexdigest()[:12]}"))
 except BaseException:
     shutil.rmtree(stage, ignore_errors=True)
     raise' "$store" "$plugins" "$plugin_marks" "$2" "$3" "$4" "$5" "$6" "${7-}" || code=$?
@@ -1695,7 +1696,7 @@ except BaseException:
 plugins-keep)
   umask 022
   python3 -I -c '
-import json, os, shutil, sys, tempfile
+import hashlib, json, os, shutil, sys, tempfile
 root, marks, settings = sys.argv[1:]
 wanted = json.load(sys.stdin)
 placed, removed = [], False
@@ -1705,13 +1706,15 @@ def drop(path):
         os.chmod(folder, 0o755)
     shutil.rmtree(path)
 
-for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
-    path, mark = os.path.join(root, name), os.path.join(marks, name)
-    if name.startswith("."):
+for folder in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+    # @ の無いフォルダは、名前にハッシュを付ける前の版が置いたもの
+    name, _, digest = folder.partition("@")
+    path, mark = os.path.join(root, folder), os.path.join(marks, name)
+    if folder.startswith("."):
         drop(path)
         continue
     text = open(mark).read() if os.path.exists(mark) else None
-    if wanted == "all" or (wanted != "none" and text is not None and wanted.get(name) == text):
+    if wanted == "all" or (wanted != "none" and text is not None and wanted.get(name) == text and digest in ("", hashlib.sha256(text.encode()).hexdigest()[:12])):
         placed.append(name)
         continue
     gone = tempfile.mkdtemp(prefix=".", dir=root)

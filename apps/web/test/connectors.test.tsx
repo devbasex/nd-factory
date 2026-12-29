@@ -44,9 +44,12 @@ beforeEach(() => {
 });
 afterEach(unmountAll);
 
-type Options = { rows?: Item[]; answers?: Record<string, () => Answer>; ready?: boolean; selected?: "default" | typeof B; canList?: () => boolean; plugins?: Item[]; online?: boolean; noConnectors?: boolean; at?: string };
+type Options = { rows?: Item[]; answers?: Record<string, () => Answer>; ready?: boolean; selected?: "default" | typeof B; canList?: () => boolean; plugins?: Item[]; online?: boolean; noConnectors?: boolean; at?: string; projects?: ReadonlyMap<string, string> | null };
 
-function open({ rows = [], answers = {}, ready = true, selected, canList = () => true, plugins = [], online = true, noConnectors = false, at }: Options = {}) {
+const [WEB, API] = ["prj_01935b4e-7c2a-7d10-8f3e-00000000a011", "prj_01935b4e-7c2a-7d10-8f3e-00000000a012"];
+const PROJECTS: ReadonlyMap<string, string> = new Map([[WEB, "acme-web"], [API, "acme-api"]]);
+
+function open({ rows = [], answers = {}, ready = true, selected, canList = () => true, plugins = [], online = true, noConnectors = false, at, projects = PROJECTS }: Options = {}) {
   const sent: { name: string; item: Item }[] = [];
   const counts: unknown[] = [];
   const client = {
@@ -65,10 +68,10 @@ function open({ rows = [], answers = {}, ready = true, selected, canList = () =>
     clock: { epochMs: () => NOW },
   } as unknown as ScreenIo;
   const flags = new Map(noConnectors ? [] : [["connectors", true], ["connectors.notion", true]]);
-  const group = selected === undefined ? undefined : { selected, name: "取引先 B", places: [] };
-  const view = (isReady: boolean) => (
+  const groupOf = (one: Options["selected"]) => (one === undefined ? undefined : { selected: one, name: "取引先 B", places: [] });
+  const view = (isReady: boolean, group = groupOf(selected)) => (
     <FeatureFlagsContext value={flags}>
-      <PluginList {...{ client, io, group }} ready={isReady} onCount={(count) => void counts.push(count)} />
+      <PluginList {...{ client, io, group, projects }} ready={isReady} onCount={(count) => void counts.push(count)} />
     </FeatureFlagsContext>
   );
   const { host, rerender } = render(view(ready), createI18n("ja", "UTC", () => NOW), at);
@@ -78,6 +81,7 @@ function open({ rows = [], answers = {}, ready = true, selected, canList = () =>
     note: () => host.querySelector('[data-part="connector-note"]')?.textContent ?? "",
     calls: (name: string) => sent.filter((call) => call.name === name).map(({ item }) => item),
     letReady: () => rerender(view(true)),
+    choose: (one: "default" | typeof B) => rerender(view(true, groupOf(one))),
   };
 }
 
@@ -183,7 +187,7 @@ it("選んでいるアカウントグループの行と、「どのグループ�
 
 // 現状固定（#3424）
 describe("プラグインの一覧", () => {
-  const plugin = (n: number, name: string, over: Item = {}): Item => ({ plugin_id: `plg_01935b4e-7c2a-7d10-8f3e-00000000f90${n}`, name, kind: "plugin", repository: "acme/skills", path: name, commit_sha: "a".repeat(40), contents: [{ kind: "hook", name: "Stop" }], enabled: true, added_by_agent: false, unplaced_reasons: [], version: 1, ...over });
+  const plugin = (n: number, name: string, over: Item = {}): Item => ({ plugin_id: `plg_01935b4e-7c2a-7d10-8f3e-00000000f90${n}`, name, kind: "plugin", repository: "acme/skills", path: name, commit_sha: "a".repeat(40), latest_commit_sha: null, contents: [{ kind: "hook", name: "Stop" }], enabled: true, project_ids: [WEB, API], future_projects: true, added_by_agent: false, unplaced_reasons: [], version: 1, ...over });
   const NOTES = plugin(1, "notes", { kind: "skill", contents: [{ kind: "skill", name: "notes" }] });
   const TOOLS = plugin(2, "tools", { enabled: false });
   const rowsOf = (host: HTMLElement) =>
@@ -275,5 +279,120 @@ describe("プラグインの一覧", () => {
     typeInto(page.host.querySelector('input[type="search"]'), "zzz");
     expect(groups()).toEqual([]);
     expect(nothing(page.host)).toContain("zzz");
+  });
+});
+
+describe("新しいバージョンと使うプロジェクト", () => {
+  const [OLD, NEW] = ["a".repeat(40), "b".repeat(40)];
+  const TOOLS: Item = {
+    plugin_id: "plg_01935b4e-7c2a-7d10-8f3e-00000000f901", name: "tools", kind: "plugin", repository: "acme/tools", path: "", commit_sha: OLD, latest_commit_sha: NEW, contents: [{ kind: "skill", name: "ship" }, { kind: "hook", name: "Stop" }],
+    enabled: true, project_ids: [WEB, API], future_projects: true, added_by_agent: false, unplaced_reasons: [], version: 1,
+  };
+  const changed = (version: number, over: Item = {}): Answer => ({ ok: true, item: { ...TOOLS, version, ...over } });
+  const folderOf = (over: Item = {}): Answer => ({ ok: true, item: { repository: "acme/tools", commit_sha: NEW, plugins: [{ path: "", name: "tools", kind: "plugin", contents: [{ kind: "skill", name: "ship" }, { kind: "command", name: "status" }], secret_names: [], mcp_hosts: [], problem: null, ...over }], omitted: 0 } });
+  const openMore = (host: HTMLElement, row = '[data-plugin="tools"]') => click(host.querySelector(`${row} .nd-plugin-row button[aria-expanded]`));
+  const boxes = (host: HTMLElement) => [...host.querySelectorAll<HTMLInputElement>('[data-part="projects"] input')];
+  const shown = (host: HTMLElement) => boxes(host).map((box) => [box.closest("label")!.textContent, box.checked]);
+
+  it("新しいバージョンがあれば印を出し、「⋯」に変わる中身を出す。押すまで何も送らない", async () => {
+    const page = open({ noConnectors: true, plugins: [TOOLS], answers: { "plugin_catalog.get": () => folderOf() } });
+    await until(() => expect(page.host.querySelector('[data-part="has-new"]')?.textContent).toBe("新しいバージョンあり"));
+    expect(page.calls("plugin_catalog.get")).toEqual([]);
+    openMore(page.host);
+    await until(() => expect(page.host.querySelector('[data-part="differences"]')?.textContent).toBe("増えるもの: コマンド statusなくなるもの: フック Stop"));
+    expect(page.calls("plugin_catalog.get")).toMatchObject([{ repository: "acme/tools", path: "", commit_sha: NEW }]);
+    expect(page.calls("plugins.update")).toEqual([]);
+  });
+
+  it("「更新する」を押すと、見せた SHA に替えて印を消し、「元に戻す」で前の SHA に戻す", async () => {
+    let [row, version] = [TOOLS, 1];
+    const page = open({
+      noConnectors: true,
+      answers: {
+        "plugins.list": () => ({ ok: true, items: [row], next_cursor: null }) as unknown as Answer,
+        "plugin_catalog.get": () => folderOf(),
+        "plugins.update": () => {
+          version += 1;
+          row = { ...TOOLS, version, ...(version === 2 ? { commit_sha: NEW, latest_commit_sha: null } : {}) };
+          return changed(version);
+        },
+      },
+    });
+    await until(() => expect(page.host.querySelector('[data-part="has-new"]')).not.toBeNull());
+    openMore(page.host);
+    click(buttonNamed(page.host, "更新する"));
+    await until(() => expect(page.host.textContent).toContain("tools を更新しました"));
+    expect(page.host.querySelector('[data-part="has-new"], [data-part="new-version"]')).toBeNull();
+    click(buttonNamed(page.host, "元に戻す"));
+    await until(() => expect(page.host.textContent).toContain("tools を元に戻しました"));
+    expect(page.host.querySelector('[data-part="has-new"]')).not.toBeNull();
+    expect(page.calls("plugins.update")).toMatchObject([{ version: 1, commit_sha: NEW }, { version: 2, commit_sha: OLD }]);
+  });
+
+  it("新しいバージョンが使えないものなら、理由を出して「更新する」を出さない。中身を読めないだけなら、理由と「更新する」を出す", async () => {
+    const page = open({ noConnectors: true, plugins: [TOOLS], answers: { "plugin_catalog.get": () => folderOf({ problem: "plugin_needs_writable_folder" }) } });
+    await until(() => expect(page.host.querySelector("[data-plugin]")).not.toBeNull());
+    openMore(page.host);
+    await until(() => expect(page.host.querySelector('[data-reason="plugin_needs_writable_folder"]')).not.toBeNull());
+    expect(buttonNamed(page.host, "更新する")).toBeUndefined();
+
+    const limited = open({ noConnectors: true, plugins: [TOOLS], answers: { "plugin_catalog.get": () => ({ ok: false, status: 503, reason: "github_rate_limited" }) } });
+    await until(() => expect(limited.host.querySelector("[data-plugin]")).not.toBeNull());
+    openMore(limited.host);
+    await until(() => expect(limited.host.textContent).toContain("変わる中身を読めませんでした"));
+    expect(buttonNamed(limited.host, "更新する")).toBeDefined();
+  });
+
+  it("使うプロジェクトは、押した 1 つだけを送り、元に戻せる。これから作るプロジェクトも選べる", async () => {
+    let version = 1;
+    const page = open({ noConnectors: true, plugins: [{ ...TOOLS, latest_commit_sha: null }], answers: { "plugins.update": () => changed((version += 1)) } });
+    await until(() => expect(page.host.querySelector("[data-plugin]")).not.toBeNull());
+    openMore(page.host);
+    expect(shown(page.host)).toEqual([["acme-web", true], ["acme-api", true], ["これから作成するプロジェクトでも使う", true]]);
+    click(boxes(page.host)[1]);
+    await until(() => expect(page.host.textContent).toContain("「acme-api」では tools を使いません"));
+    expect(shown(page.host)[1]).toEqual(["acme-api", false]);
+    click(buttonNamed(page.host, "元に戻す"));
+    await until(() => expect(page.host.textContent).toContain("tools を元に戻しました"));
+    click(boxes(page.host)[2]);
+    await until(() => expect(page.host.textContent).toContain("これから作成するプロジェクトでは tools を使いません"));
+    expect(shown(page.host).map(([, on]) => on)).toEqual([true, true, false]);
+    const { plugin_id } = TOOLS;
+    expect(page.calls("plugins.update").map(({ idempotency_key: _key, ...item }) => item)).toEqual([
+      { plugin_id, version: 1, remove_project_ids: [API] },
+      { plugin_id, version: 2, add_project_ids: [API] },
+      { plugin_id, version: 3, future_projects: false },
+    ]);
+  });
+
+  it("コネクタも同じ所で選べ、公開のリポジトリを含むプロジェクトでは初めは使わないことを添える", async () => {
+    const page = open({ rows: [connection(1, { project_ids: [WEB] })], answers: { "connections.update": () => ({ ...CONFIRMED, item: { ...connection(1), version: 2 } }) as Answer } });
+    await until(() => expect(page.host.querySelector("[data-connector]")).not.toBeNull());
+    openMore(page.host, '[data-connector="notion"]');
+    expect(shown(page.host).slice(0, 2)).toEqual([["acme-web", true], ["acme-api", false]]);
+    expect(page.host.querySelector('[data-part="projects"]')?.textContent).toContain("公開のリポジトリを含むプロジェクトでは、初めは使いません");
+    click(boxes(page.host)[1]);
+    await until(() => expect(page.host.textContent).toContain("「acme-api」で Notion を使います"));
+    expect(page.calls("connections.update")).toMatchObject([{ connection_id: connection(1)["connection_id"], version: 1, add_project_ids: [API] }]);
+  });
+
+  it("プロジェクトを読めていなければ、そう出す", async () => {
+    const page = open({ noConnectors: true, plugins: [{ ...TOOLS, latest_commit_sha: null }], projects: null });
+    await until(() => expect(page.host.querySelector("[data-plugin]")).not.toBeNull());
+    openMore(page.host);
+    expect(page.host.textContent).toContain("プロジェクトの一覧を読めていません");
+    expect(shown(page.host)).toEqual([["これから作成するプロジェクトでも使う", true]]);
+  });
+
+  it("選んでいるアカウントグループを替えても、プラグインの一覧と使うプロジェクトは変わらない", async () => {
+    const page = open({ selected: "default", plugins: [{ ...TOOLS, project_ids: [WEB] }], rows: [connection(1), connection(2, { account_group: B, enabled: false })], answers: { "plugin_catalog.get": () => folderOf() } });
+    await until(() => expect(page.host.querySelectorAll("[data-plugin], [data-connector]")).toHaveLength(2));
+    openMore(page.host);
+    await until(() => expect(page.host.querySelector('[data-part="differences"]')).not.toBeNull());
+    const before = page.host.querySelector("[data-plugin]")!.outerHTML;
+    page.choose(B);
+    expect(page.host.querySelector('[data-group="off"] [data-connector]')).not.toBeNull();
+    expect(page.host.querySelector("[data-plugin]")!.outerHTML).toBe(before);
+    expect(page.calls("plugins.list")).toEqual([expect.not.objectContaining({ account_group: expect.anything() })]);
   });
 });

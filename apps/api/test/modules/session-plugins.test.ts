@@ -1,4 +1,4 @@
-import { sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { type SessionContainerRow, sessionContainerWriterOf } from "@nd-factory/contracts/rows/local";
 import { projectCodec } from "@nd-factory/contracts/rows/projects";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { seatCodec } from "@nd-factory/contracts/rows/teams";
@@ -28,7 +28,7 @@ async function setup({ on = true }: { on?: boolean } = {}) {
     e.table.seed("projects", writeRow(projectCodec, { ...BASE, project_id, name: "acme-web", current_team_id: team_id, running_sprints: 0, gh_token_generation: 0, created_at: AT }));
   const seat = (team_id: Id<"team">) => e.table.seed("teams", writeRow(seatCodec, { ...BASE, team_id, user_id: OWNER, role: "owner", added_at: AT }));
   const session = (n: number, project_id: Id<"prj">, over: Partial<SessionContainerRow> = {}) =>
-    e.table.seed("local", writeRow(sessionContainerCodec, { ...BASE, machine_id: MCH, session_id: ses(n), project_id, team_id: TEAM, repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: AT, updated_at: AT, ...over }));
+    e.table.seed("local", writeRow(sessionContainerWriterOf(over), { ...BASE, machine_id: MCH, session_id: ses(n), project_id, team_id: TEAM, repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: AT, updated_at: AT, ...over }));
   let count = 0;
   const plugin = (name: string, scope: PluginScope, over: Partial<PluginRow> = {}) =>
     e.table.seed("users", writeRow(pluginCodec, { ...BASE, plugin_id: `plg_${uuid((count += 1))}`, user_id: OWNER, name, kind: "skill", source: "github", repository: "acme/skills", path: `skills/${name}`, commit_sha: SHA, contents: [], enabled: true, scope, added_via: { channel: "mcp", agent: true }, created_at: AT, ...over }));
@@ -60,6 +60,13 @@ describe("ハートビートの session_plugins", () => {
       { session_id: ses(1), plugins: [given("release-notes")] },
       { session_id: ses(2), plugins: [given("release-notes"), given("style")] },
     ]);
+  });
+
+  it("アカウントグループの違うセッションにも、同じものを載せる", async () => {
+    const at = await setup();
+    at.plugin("release-notes", ALL);
+    at.session(3, PRJ, { account_group: `acg_${uuid(0xfa01)}` });
+    expect(await at.listed()).toEqual([1, 2, 3].map((n) => ({ session_id: ses(n), plugins: [given("release-notes")] })));
   });
 
   it("中身の一覧を持つ行は、その一覧も載せる。持たない前の版の行は、今までの項目だけで載せる", async () => {

@@ -38,10 +38,11 @@ function parsed(text: string): Copy | null {
   }
 }
 
-async function within<T>(work: Promise<T>, ms: number): Promise<T> {
+/** 終わるのを ms だけ待つ。過ぎたら投げる */
+export async function within<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(Object.assign(new Error("検索の元の取得が間に合わない"), { name: "CatalogFetchTimeout" })), ms);
+    timer = setTimeout(() => reject(Object.assign(new Error("GitHub の読み取りが間に合わない"), { name: "CatalogFetchTimeout" })), ms);
   });
   try {
     return await Promise.race([work, expired]);

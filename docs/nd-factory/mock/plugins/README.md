@@ -59,7 +59,7 @@
 
 ## 実装したページ
 
-上のモックは設計の全体で、次は今のフロントを作り物の値で動かして撮ったものである。更新と、使うプロジェクトは、まだ無い。アカウントグループは、フィーチャートグル `account_groups` が On のときだけ出る。コネクタの行は、`connectors` と種類のトグルが両方 On のときだけ出る。モックとの違いは、ボタンの文が「つなぐ」でなく「接続する」であること、移す欄が「⋯」でなく行の詳細にあることと、追加したグループを消すボタンがあることである。`issue-3169`・`issue-3170` の画像は、「プラグイン」と「シークレット」を 1 つの項目にまとめる前に撮ったので、メニューの行と項目の名前が今と違う。「プラグイン」の一覧の画像のいちばん下の「プラグインを追加 →」は、今は「その他のプラグインを検索して追加 →」である。
+上のモックは設計の全体で、次は今のフロントを作り物の値で動かして撮ったものである。アカウントグループは、フィーチャートグル `account_groups` が On のときだけ出る。コネクタの行は、`connectors` と種類のトグルが両方 On のときだけ出る。モックとの違いは、ボタンの文が「つなぐ」でなく「接続する」であること、移す欄が「⋯」でなく行の詳細にあることと、追加したグループを消すボタンがあることである。`issue-3169`・`issue-3170` の画像は、「プラグイン」と「シークレット」を 1 つの項目にまとめる前に撮ったので、メニューの行と項目の名前が今と違う。「プラグイン」の一覧の画像のいちばん下の「プラグインを追加 →」は、今は「その他のプラグインを検索して追加 →」である。
 
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
@@ -71,7 +71,7 @@
 | 接続した後の、同じページ | [画像](issue-3320-pc-add-connected.png) | [画像](issue-3320-phone-add-connected.png) |
 | 許可して戻り、接続した直後の一覧 | [画像](../../manual/images/connectors-connected.webp) | [画像](issue-3320-phone-connected.png) |
 | コネクタを無効にした直後 | [画像](../../manual/images/connectors-off.webp) | [画像](issue-3320-phone-off.png) |
-| コネクタの「⋯」を押した | [画像](../../manual/images/connectors-more.webp) | [画像](../../test-procedure/images/connectors-phone.png) |
+| コネクタの「⋯」を押した（使うプロジェクト・接続し直す・切断） | [画像](issue-2964-pc-connector.png) | [画像](issue-2964-phone-connector.png) |
 | 再認証が必要 | [画像](../../manual/images/connectors-reauth.webp) | [画像](issue-3320-phone-reauth.png) |
 | チームで停止中 | [画像](../../manual/images/connectors-stopped.webp) | [画像](issue-3320-phone-stopped.png) |
 | 切断したが、取り消しが相手に届かなかった | [画像](../../manual/images/connectors-not-revoked.webp) | [画像](issue-3320-phone-not-revoked.png) |
@@ -94,7 +94,10 @@
 | 入っているもの（すべて） | [画像](issue-3170-pc-list.png) | [画像](issue-3170-phone-list.png) |
 | 何も接続していない人が、「コネクタ」に切り替えた | [画像](issue-3170-pc-connectors.png) | [画像](issue-3170-phone-connectors.png) |
 | PC が取得できなかったものがある（理由の 3 種類） | [画像](issue-3171-pc-unplaced.png) | [画像](issue-3171-phone-unplaced.png) |
-| 「⋯」の「中身を見る」を押した | [画像](issue-3170-pc-more.png) | [画像](issue-3170-phone-more.png) |
+| 「⋯」の「中身を見る」を押した | [画像](issue-2964-pc-contents.png) | [画像](issue-2964-phone-contents.png) |
+| 新しいバージョンがあるものの「⋯」を押した | [画像](issue-2964-pc-new-version.png) | [画像](issue-2964-phone-new-version.png) |
+| 「更新する」を押した直後 | [画像](issue-2964-pc-updated.png) | [画像](issue-2964-phone-updated.png) |
+| 使うプロジェクトを 1 つ外した直後 | [画像](issue-2964-pc-projects.png) | [画像](issue-2964-phone-projects.png) |
 | 無効にした直後 | [画像](issue-3170-pc-disabled.png) | [画像](issue-3170-phone-disabled.png) |
 | 削除した直後 | [画像](issue-3170-pc-removed.png) | [画像](issue-3170-phone-removed.png) |
 | まだ何も無い | [画像](issue-3170-pc-empty.png) | [画像](issue-3170-phone-empty.png) |

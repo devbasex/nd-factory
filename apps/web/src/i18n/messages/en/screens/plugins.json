@@ -112,6 +112,29 @@
         "plugin_needs_writable_folder": "It has an MCP server that installs dependencies into its own folder at startup, which doesn't work in sessions",
         "plugin_too_large": "It is too large. The limit is 20 MB each, and repositories with very many files may not be readable",
         "reserved_name": "nd-factory uses this name, so it can't be added"
+      },
+      "version": {
+        "has": "New version available",
+        "next": "New version",
+        "added": "Added: {{names}}",
+        "removed": "Removed: {{names}}",
+        "same": "The kinds and names of the contents are the same, but files have changed",
+        "unread": "The changes could not be read.",
+        "pinned": "It stays at the current version {{version}} until you press Update",
+        "update": "Update",
+        "updateOf": "Update {{name}}",
+        "cannot": "You cannot update to this version.",
+        "done": "Updated {{name}}. Running sessions use the new version from the next message"
+      },
+      "projects": {
+        "title": "Projects that use this",
+        "future": "Also use in projects created later",
+        "unread": "The list of projects has not been read",
+        "connectorHint": "Projects that include a public repository do not use this at first. Select a project here to use it there.",
+        "on": "{{name}} is now used in “{{project}}”. Running sessions can use it from the next message",
+        "off": "{{name}} is no longer used in “{{project}}”. Running sessions stop using it from the next message",
+        "futureOn": "{{name}} will also be used in projects created later",
+        "futureOff": "{{name}} will not be used in projects created later"
       }
     }
   }

@@ -7,7 +7,8 @@ import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import type { GroupScope } from "./shared/account-groups.ts";
-import { type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
+import { ProjectChoice, projectChange, type UseSpot } from "./me-plugin-more.tsx";
+import { type Change, type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
 import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "./shared/read.ts";
 import { type SettingsAction, usePressed, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
@@ -53,6 +54,8 @@ export type Connectors = {
   /** その種類が、選んでいるアカウントグループにつながっているか */
   isConnected: (connector: string) => boolean;
   toggle: (row: Connection) => void;
+  /** 使うプロジェクトを 1 か所変える */
+  use: (row: Connection, spot: UseSpot) => void;
   /** つなぐか、row のものをつなぎ直す。相手の許可のページへ移る */
   connect: (connector: string, row?: Connection) => void;
   disconnect: (row: Connection) => void;
@@ -133,6 +136,10 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, types: r
     if (back !== null) receive(back.connector, back.returned);
   }, [canReceive]);
 
+  const change = (one: Change<Connection>) => {
+    sent.setNote(null);
+    save.press(one);
+  };
   const isOn = ({ connector }: Connection) => types.some(({ id }) => id === connector);
   const isHere = ({ account_group }: Connection) => group === undefined || account_group === group.selected;
   const rows = listed?.filter((row) => isOn(row) && (isHere(row) || row.account_group === "any")).map((row) => save.shown(row.connection_id) ?? row) ?? null;
@@ -147,10 +154,9 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, types: r
     nameOf,
     isConnected: (connector) => rows?.some((row) => row.connector === connector && isHere(row)) === true,
     toggle: (row) => {
-      sent.setNote(null);
       const { connection_id, connector, enabled } = row;
       const params = { name: nameOf(connector) };
-      save.press({
+      change({
         target: connection_id,
         part: "enabled",
         next: (now) => ({ ...now, enabled: !enabled }),
@@ -159,6 +165,10 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, types: r
         done: { key: enabled ? "screens.plugins.turnedOff" : "screens.plugins.turnedOn", params },
         undo: { done: { key: "screens.plugins.undone", params } },
       });
+    },
+    use: (row, spot) => {
+      const { connection_id, connector } = row;
+      change(projectChange(row, spot, { target: connection_id, name: nameOf(connector), send: (values, version) => ({ op: "connections.update", values, ids: { connection_id }, check: { version } }) }));
     },
     connect,
     disconnect,
@@ -209,7 +219,7 @@ const STATES: Readonly<Record<"off" | Connection["state"], StatusBadgeProps>> = 
 };
 
 /** つないだコネクタの 1 行 */
-export function ConnectorItem({ row, connectors, online }: { row: Connection; connectors: Connectors; online: boolean }) {
+export function ConnectorItem({ row, connectors, projects, online }: { row: Connection; connectors: Connectors; projects: ReadonlyMap<string, string> | null; online: boolean }) {
   const { t } = useI18n();
   const { save, action, at } = connectors;
   const { connection_id: id, connector, state, enabled, stopped_teams } = row;
@@ -217,7 +227,7 @@ export function ConnectorItem({ row, connectors, online }: { row: Connection; co
   const [open, setOpen] = useState(false);
   const more = useId();
   const needsLogin = state === "reauth_required";
-  const isBusy = action.busy || save.saving(id, "enabled");
+  const isBusy = action.busy || save.saving(id, "enabled") || save.saving(id, "projects");
   const reconnect = (primary: boolean) => (
     <Button {...(primary ? { variant: "primary" as const } : {})} aria-label={t("screens.connectors.reconnectOf", { name })} needsConnection={!online} busy={isBusy} onClick={() => connectors.connect(connector, row)}>
       {t("screens.connectors.reconnect")}
@@ -251,6 +261,7 @@ export function ConnectorItem({ row, connectors, online }: { row: Connection; co
       {at === id ? <ConnectorNotes {...{ connectors, online }} /> : null}
       {open ? (
         <div id={more} className="nd-plugin-more" data-part="more">
+          <ProjectChoice row={row} target={id} isConnector {...{ projects, online, save }} busy={action.busy} onChange={(spot) => connectors.use(row, spot)} />
           <div className="nd-plugin-kinds">
             {needsLogin ? null : reconnect(false)}
             <Button aria-label={t("screens.connectors.disconnectOf", { name })} needsConnection={!online} busy={isBusy} onClick={() => connectors.disconnect(row)}>
