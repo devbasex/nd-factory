@@ -10,6 +10,7 @@ import { type I18n, useI18n } from "../../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
+import { FailureSteps } from "../../ui/failure-steps.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TextField } from "../../ui/text-field.tsx";
@@ -112,9 +113,9 @@ function useEntryInput(plan: Plan, kept: KeptDrafts) {
 }
 type EntryInput = ReturnType<typeof useEntryInput>;
 
-/** 登録先に入っているシークレットと、本人のアカウントグループ。グループは、登録先が本人で、トグル account_groups が On のときだけ読む */
-type CardRead = { readonly secrets: readonly Secret[]; readonly groups: readonly AccountGroup[] };
-const NOT_READ: CardRead = { secrets: [], groups: [] };
+/** 登録先に入っているシークレットと、本人のアカウントグループ。グループは、読めていなければ null */
+type CardRead = { readonly secrets: readonly Secret[]; readonly groups: readonly AccountGroup[] | null };
+const NOT_READ: CardRead = { secrets: [], groups: null };
 
 /** カードのすべての変更に同じく当てるもの */
 type Common = { readonly place: SecretEntryPlace; readonly delivery: Secret["delivery"]; readonly purpose: string | undefined };
@@ -132,10 +133,10 @@ function outlineOf(planned: SecretEntryChange, edits: Edits, locale: I18n["local
   return { title: tool?.name[locale] ?? planned.name, tool, places, common };
 }
 
-/** このカードで登録済みの行。アカウントグループが 2 つ以上なら、選んだものの中だけを見る。選んだものが分からない登録済みの変更は、同じ名前が 1 つのときだけ決める */
-function existingOf(secrets: readonly Secret[], name: string, groups: readonly AccountGroup[], group: AccountGroupRef | null, isOpen: boolean): Secret | undefined {
+/** このカードで登録済みの行。アカウントグループが 2 つ以上か、読めていなければ、選んだものの中だけを見る。選んだものが分からない登録済みの変更は、同じ名前が 1 つのときだけ決める */
+function existingOf(secrets: readonly Secret[], name: string, groups: CardRead["groups"], group: AccountGroupRef | null, isOpen: boolean): Secret | undefined {
   const named = secrets.filter((secret) => secret.name === name);
-  if (groups.length < 2) return named[0];
+  if (groups !== null && groups.length < 2) return named[0];
   if (group === null) return !isOpen && named.length === 1 ? named[0] : undefined;
   return named.find(({ account_group }) => account_group === group);
 }
@@ -193,13 +194,14 @@ export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Pro
   const { title, tool, places, common } = outlineOf(entries[0]!.change, edits, locale);
   const { place, delivery } = common;
   const holderKey = JSON.stringify(holderOf(place));
-  const readsGroups = useContext(FeatureFlagsContext).get("account_groups") === true && place.holder === "user";
+  // 登録先を本人に替えたときに分かっているよう、登録先によらず読む
+  const readsGroups = useContext(FeatureFlagsContext).get("account_groups") === true;
   const spec = useMemo(
     (): ReadSpec<"R17", CardRead> => ({
       reads: [{ op: "secrets.list", item: JSON.parse(holderKey) as SecretHolder, pages: "all" }, ...(readsGroups ? [{ op: "account_groups.list" as const, item: {} }] : [])],
       offline: "unreadable",
       returnTo,
-      select: (parts) => ({ secrets: rowsOf<Secret>(parts["secrets.list"]), groups: rowsOf<AccountGroup>(parts["account_groups.list"]) }),
+      select: (parts) => ({ secrets: rowsOf<Secret>(parts["secrets.list"]), groups: readsGroups && parts["account_groups.list"] === undefined ? null : rowsOf<AccountGroup>(parts["account_groups.list"]) }),
     }),
     [holderKey, returnTo, readsGroups],
   );
@@ -207,10 +209,14 @@ export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Pro
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.secrets.failed", reload: read.reload, rejectedKey });
 
   const known = valueOf(read) ?? NOT_READ;
-  const groups = place.holder === "user" && known.groups.length > 1 ? known.groups : [];
+  const needsGroups = readsGroups && place.holder === "user";
+  const ownGroups = needsGroups ? known.groups : [];
+  const groups = ownGroups !== null && ownGroups.length > 1 ? ownGroups : [];
+  // 読み直しに失敗して前の値が残っているときも、グループが増えたかが分からないので、読めたとは扱わない
+  const isGroupsUnread = needsGroups && (known.groups === null || (read.kind === "rows" && read.failedAt !== null));
   // 選んだものが消えていれば、選び直してもらう
   const group = groups.find(({ account_group }) => account_group === edits.group)?.account_group;
-  const rows = entries.map((entry) => rowOf(entry, common, input, { ...known, groups }));
+  const rows = entries.map((entry) => rowOf(entry, common, input, { ...known, groups: ownGroups }));
   const open = rows.filter(({ state }) => state === "open");
   const entering = reentering ? rows : open;
   const filled = entering.filter(({ isBlank }) => !isBlank);
@@ -234,14 +240,14 @@ export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Pro
   };
 
   if (edits.closed && open.length > 0) return <ClosedEntry title={title} onReopen={() => edit({ closed: false })} />;
-  const registration = { frame, target, checksAfter, delivery, online, busy: action.busy, isReady: read.kind !== "loading" && filled.length > 0 && (reentering || groups.length === 0 || group !== undefined), onRegister: register };
+  const registration = { frame, target, checksAfter, delivery, online, busy: action.busy, isReady: read.kind !== "loading" && !isGroupsUnread && filled.length > 0 && (reentering || groups.length === 0 || group !== undefined), onRegister: register };
   return (
     <section data-part="secret-entry" aria-label={t("local.secretEntry.title")}>
       <h2>{title}</h2>
       {rows.map((row) => (
         <div key={row.index} className="nd-secret-entry" data-entry={row.index} data-state={row.state}>
           {entering.includes(row) ? (
-            <EntryFields row={row} savedName={plannedName(plan, row.index)} tool={tool} input={input} online={online} busy={action.busy} onUseRegistered={() => sendEntries(action, plan, [{ ...row, group, value: null }])} />
+            <EntryFields row={row} savedName={plannedName(plan, row.index)} tool={tool} input={input} online={online} busy={action.busy} canUse={!isGroupsUnread} onUseRegistered={() => sendEntries(action, plan, [{ ...row, group, value: null }])} />
           ) : (
             <p>
               <code>{plannedName(plan, row.index)}</code> <StatusBadge tone="done" labelKey="screens.secrets.tools.entryDone" />
@@ -249,6 +255,7 @@ export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Pro
           )}
         </div>
       ))}
+      {isGroupsUnread && online && read.kind !== "loading" && read.kind !== "held" ? <GroupsUnread onRetry={read.reload} /> : null}
       <ActionNotes action={action} online={online} />
       <AskDialog action={action} />
       {open.length > 0 || reentering ? null : (
@@ -278,6 +285,25 @@ export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Pro
   );
 }
 
+/** アカウントグループの一覧を読めなかった知らせ。もう一度読めるまで、登録させない */
+function GroupsUnread({ onRetry }: { onRetry: () => void }) {
+  const { t, guideMode } = useI18n();
+  const happened = t("local.secretEntry.groupsUnread");
+  const retry = <Button onClick={onRetry}>{t("common.retry")}</Button>;
+  return (
+    <div className="nd-error" role="alert" data-part="groups-unread">
+      {guideMode === "beginner" ? (
+        <FailureSteps happened={happened} next={t("failure.nextRetry")} action={retry} />
+      ) : (
+        <>
+          <p>{happened}</p>
+          {retry}
+        </>
+      )}
+    </div>
+  );
+}
+
 /** 「登録しない」でたたんだカード */
 function ClosedEntry({ title, onReopen }: { title: string; onReopen: () => void }) {
   const { t } = useI18n();
@@ -290,10 +316,10 @@ function ClosedEntry({ title, onReopen }: { title: string; onReopen: () => void 
 }
 
 type Tool = ReturnType<typeof registeredTool>;
-type EntryFieldsProps = { row: Row; savedName: string; tool: Tool; input: EntryInput; online: boolean; busy: boolean; onUseRegistered: () => void };
+type EntryFieldsProps = { row: Row; savedName: string; tool: Tool; input: EntryInput; online: boolean; busy: boolean; canUse: boolean; onUseRegistered: () => void };
 
-/** 1 件の名前と値の欄。savedName は、案の行にある名前 */
-function EntryFields({ row, savedName, tool, input, online, busy, onUseRegistered }: EntryFieldsProps) {
+/** 1 件の名前と値の欄。savedName は、案の行にある名前。canUse は、登録済みの値を使ってよいか */
+function EntryFields({ row, savedName, tool, input, online, busy, canUse, onUseRegistered }: EntryFieldsProps) {
   const { t, locale } = useI18n();
   const { index, state, change, existing, kind, bySso, text, sso } = row;
   const { edits, edit, write, readFile } = input;
@@ -306,7 +332,7 @@ function EntryFields({ row, savedName, tool, input, online, busy, onUseRegistere
         <div data-part="taken">
           <p className="nd-note">{t("local.secretEntry.taken", { name: change.name })}</p>
           {existing.has_value ? (
-            <Button needsConnection={!online} disabled={busy} onClick={onUseRegistered}>
+            <Button needsConnection={!online} disabled={busy || !canUse} onClick={onUseRegistered}>
               {t("local.secretEntry.useRegistered")}
             </Button>
           ) : null}
