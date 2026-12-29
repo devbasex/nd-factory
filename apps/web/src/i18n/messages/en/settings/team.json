@@ -43,70 +43,7 @@
       "deleteBlocked": "You cannot delete the team while it has projects. Archive {{names}} permanently or move them to another team first.",
       "deleteAction": "Delete team",
       "deleteTitle": "Delete the team",
-      "deleteBody": "{{name}} and the following will be deleted. This cannot be undone. No member will be able to see this team.",
-      "childMode": {
-        "title": "Child mode",
-        "on": "Allowed",
-        "off": "Not allowed",
-        "allow": "Allow child mode",
-        "lead": "When allowed, you can add children to this team.",
-        "hasChildren": "You cannot turn this off while the team has children. Remove the children first.",
-        "promise": {
-          "title": "The guardian's promise",
-          "register": "I register children and connect their devices myself",
-          "watch": "I watch over the children's work and conversations, and answer anything that is stopped",
-          "send": "I read a child's request before sending it to the AI on my own flat-rate plan",
-          "personal": "I do not enter children's personal information. If I notice any, I delete it",
-          "agree": "Agree and turn on"
-        },
-        "allowed": "Child mode is now allowed",
-        "stopped": "Child mode is now off"
-      },
-      "children": {
-        "title": "Children",
-        "value": "Add, edit, or remove children",
-        "none": "There are no children",
-        "addTitle": "Add a child",
-        "editTitle": "Edit {{name}}",
-        "nickname": "Nickname",
-        "nicknameNote": "1 to 12 characters. We recommend not using the child's real name.",
-        "nicknameInvalid": "Enter a nickname of 1 to 12 characters",
-        "birthYear": "Birth year",
-        "birthMonth": "Birth month",
-        "choose": "Choose",
-        "year": "{{year}}",
-        "month": "{{month}}",
-        "born": "Born {{year}}-{{month}}",
-        "birthNote": "We do not ask for the day. If the child was born on April 1, choose one stage higher.",
-        "stage": "Stage",
-        "stages": {
-          "g2": "Grade 2",
-          "g3": "Grade 3",
-          "g4": "Grade 4",
-          "g5": "Grade 5",
-          "g6": "Grade 6",
-          "junior_first": "Junior high, new to this",
-          "junior_familiar": "Junior high, experienced"
-        },
-        "stageFixed": "Keep this stage (do not move up in April)",
-        "fixed": "Stage fixed",
-        "consent": "Guardian's consent",
-        "consentGuardian": "I am this child's guardian and agree to the child using nd-factory",
-        "consentObtained": "I have the guardian's consent (if you are not the guardian)",
-        "needed": "Choose the birth year, the birth month, and the guardian's consent to add the child.",
-        "add": "Add",
-        "edit": "Edit",
-        "save": "Save",
-        "cancel": "Cancel",
-        "remove": "Remove",
-        "restore": "Restore",
-        "added": "The child was added",
-        "saved": "Saved",
-        "removed": "Removed. You can restore the child for 30 days",
-        "restored": "The child was restored",
-        "removedTitle": "Removed children",
-        "restoreUntil": "Can be restored until"
-      }
+      "deleteBody": "{{name}} and the following will be deleted. This cannot be undone. No member will be able to see this team."
     }
   }
 }

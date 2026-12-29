@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type AppDeps } from "../src/app/App.tsx";
 import type { BootState } from "../src/app/boot.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
+import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import { DEVICE_PARTS } from "../src/app/device.ts";
 import { GITHUB_FLOW_KEY } from "../src/app/github-flow.ts";
 import type { FrameState, Role, RouteClient, ScreenIo } from "../src/app/operations.ts";
@@ -148,7 +149,7 @@ function Where() {
   return <output data-path={location.pathname} data-search={location.search} />;
 }
 
-function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: string; locale?: Locale; self?: string; teams?: FrameState["teams"] } = {}) {
+function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: string; locale?: Locale; self?: string; teams?: FrameState["teams"]; flags?: ReadonlyMap<string, boolean> } = {}) {
   const calls: { name: string; item: Row }[] = [];
   const client = {
     call: async (name: string, items: readonly Row[]) => {
@@ -160,7 +161,7 @@ function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice 
   const reloadPlaces = vi.fn();
   placeStops.push(onStaleReads(["teams.list", "projects.list"], reloadPlaces));
   const view = render(
-    <>
+    <FeatureFlagsContext value={options.flags ?? new Map()}>
       <TeamScreen
         client={client as unknown as RouteClient<"R9">}
         io={ioOf(options.device === undefined ? deviceOf().device : options.device)}
@@ -170,7 +171,7 @@ function screen(handler: Handler, options: { role?: Role; device?: ScreenDevice 
         params={{ teamId: TEAM_ID }}
       />
       <Where />
-    </>,
+    </FeatureFlagsContext>,
     createI18n(options.locale ?? "ja", "UTC", () => NOW),
     options.at ?? `/t/${TEAM_ID}`,
   );
@@ -227,6 +228,18 @@ describe("サーバーの側の無い操作（#958）", () => {
     expect([...host.querySelectorAll("[data-item]")].map((row) => row.getAttribute("data-item"))).toEqual(["name", "members", "github", "projects", "secrets", "audit", ...(role === "owner" ? ["delete"] : [])]);
     const unserved: ReadonlySet<string> = new Set(UNSERVED_OPERATIONS);
     expect(calls.filter((c) => unserved.has(c.name))).toEqual([]);
+  });
+});
+
+// 前の版がチャイルドモードを許したチームが残っていて、操作とトグルがまだある間も、項目が戻らない（#3432）
+describe("削除した「チャイルドモード」と「子ども」の項目（#3432）", () => {
+  it.each(["child-mode", "children"])("トグルが On で、チャイルドモードを許したチームのオーナーが ?item=%s で開いても、ほかの項目だけが同じ順に並び、子どもを読まない", async (item) => {
+    const handler = handlerOf({ "teams.get": () => ({ ok: true, item: { ...TEAM, child_mode: true } }) });
+    const { host, calls } = screen(handler, { at: `/t/${TEAM_ID}?item=${item}`, flags: new Map([["guide.kids_mode", true]]) });
+    await rowsReady(host);
+    expect([...host.querySelectorAll("[data-item]")].map((row) => row.getAttribute("data-item"))).toEqual(["name", "members", "github", "projects", "secrets", "audit", "delete"]);
+    expect(host.textContent).not.toMatch(/チャイルドモード|子ども/);
+    expect(calls.map((c) => c.name).filter((name) => name.startsWith("children."))).toEqual([]);
   });
 });
 
