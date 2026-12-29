@@ -12,6 +12,12 @@ const SHAPES = [
   ["確定", appliedSettingChange, { ...ENTRY, secret_id: SECRET_ID }],
 ] as const;
 
+it("secret_move は、移す先を確定だけが持ち、AI の案と案の行には書けない", () => {
+  const move = { kind: "secret_move", secret_id: SECRET_ID };
+  for (const shape of [sessionSettingChange, settingChange]) expect([move, { ...move, account_group: "any" }].map((change) => shape.safeParse(change).success)).toEqual([true, false]);
+  expect([move, { ...move, account_group: "any" }].map((change) => appliedSettingChange.safeParse(change).success)).toEqual([false, true]);
+});
+
 describe("secret_entry の形", () => {
   it.each(SHAPES)("%s は、値の無いものだけを受ける", (_name, shape, entry) => {
     expect(shape.safeParse(entry).success).toBe(true);

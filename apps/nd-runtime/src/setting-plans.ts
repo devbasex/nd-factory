@@ -36,11 +36,12 @@ const USAGE = `使い方:
       PC（NDF の認証の状態）・ndf-home と通知先の有無・シークレットの名前と種類と置き場と渡し方と値の有無。シークレットの値は出ない。
       項目そのものが無いのは、nd ランタイムかサーバーが前の版で、分からないという意味で、設定が無いという意味ではない
   nd-settings plan --file <案の JSON>
-      利用者が確定する変更の案を出す。割り当てと見られる範囲を変える変更・消すと戻せない変更・シークレットの入力だけで、ほかの設定は、下の「API で直に変える設定」のとおりに変える。案は {"changes": [<変更>, …]}（${SETTING_PLAN_CHANGES_MAX} 件まで）。変更は次のどれか。ID は nd-settings show の値を使う。
+      利用者が確定する変更の案を出す。割り当てと見られる範囲を変える変更・消すと戻せない変更・シークレットの入力・シークレットの届く先を広げる変更だけで、ほかの設定は、下の「API で直に変える設定」のとおりに変える。案は {"changes": [<変更>, …]}（${SETTING_PLAN_CHANGES_MAX} 件まで）。変更は次のどれか。ID は nd-settings show の値を使う。
       案のファイルは /tmp に置き、リポジトリの中に置かない
         {"kind": "project_create", "name": <名前>, "primary_repository": "owner/name", "sub_repositories"?: ["owner/name"]}
         {"kind": "secret_entry", "place": <置き場>, "name": <環境変数の名前>, "secret_kind": "env" | "file", "delivery": "always" | "ask", "tool"?: <ツールの ID>, "description"?: <用途>}
           置き場は {"holder": "user", "project_ids": [<渡すプロジェクトの ID>]} か {"holder": "project", "project_id": <ID>} か {"holder": "team", "team_id": <ID>, "project_ids": [<ID>]}
+        {"kind": "secret_move", "secret_id": <ID>}
         {"kind": "project_transfer", "project_id": <ID>, "to_team_id": <移す先のチームの ID>}
         {"kind": "project_transfer_accept", "transfer_id": <移しの ID>, "team_id": <受け入れるチームの ID>}
         {"kind": "project_archive", "project_id": <ID>}
@@ -53,6 +54,7 @@ const USAGE = `使い方:
         {"kind": "team_delete", "team_id": <ID>}
         {"kind": "machine_delete", "machine_id": <ID>, "removal_kind": "no_longer_used" | "compromised"}
         {"kind": "session_delete", "machine_id": <ID>, "session_id": <ID>}
+      secret_move は、利用者の置き場（"holder": "user"）のシークレットを、別のアカウントグループか「どのグループでも使う」へ移す案である。secret_id は secrets/list（{"holder": "user"}）で読む。移す先は利用者がカードで選ぶので、案に書かず、会話でも聞かない。「どのグループでも使う」ものを、このセッションのアカウントグループだけに絞るのは案にせず、下の secrets/update で直に変える
       secret_entry は、シークレットの値を利用者に入れてもらうカードを、この会話に出す。値を書く欄は無い。値を会話で受け取っていれば、カードを出さずに、下の secrets/create で登録する。値が 2 つ以上のツールは、名前ごとに 1 件ずつ、1 つの案に並べる（tool・place・delivery は同じにする）。
       登録済みの名前なら、カードで値を入れ直せる。登録されると、この会話に知らせが届く。届くまで、登録されたと言わない。tool が無ければ description が要る。ツールの ID: ${registeredToolId.options.join("・")}
       project_archive・work_repository_update・work_repository_delete と、名前が delete で終わるほかの種類は、確定すると元に戻せない。何を失うかを先に利用者へ伝える
@@ -73,6 +75,7 @@ API で直に変える設定（利用者の確定を待たない。本文は要�
         session_containers/create   {"project_id": <ID>, "machine_id": <ID>, "repository": "owner/name", "branch"?: <ブランチ>, "name": <セッションの名前>, "first_message": <最初の文>, "idempotency_key": <UUID>}
         secrets/create              {<置き場>, "name": <環境変数の名前>, "kind": "env" | "file", "delivery": "always" | "ask", "tool"?: <ツールの ID>, "description"?: <用途>, "value": <値>, "idempotency_key": <UUID>}
         secrets/update              {<置き場>, "secret_id": <ID>, "kind": "env" | "file", "value": <値>, "version": <版>}
+      secrets/update の account_group に渡せるのは、account_groups/list（{}）が返す、このセッションのものだけで、ほかへ移すには secret_move の案を出す（{"holder": "user", "secret_id": <ID>, "account_group": <値>, "version": <版>}）
       secrets の <置き場> は、secrets/create では secret_entry の place の中の項目をそのまま並べ、secrets/update では "holder" と、project か team ならその ID だけを書く。tool が無ければ description が要る
       secrets/create が name_taken で断られたら登録済みなので、secrets/list（{"holder": "user"} など）で secret_id と version を読み、secrets/update で値を入れ替える
       シークレットの値は、コマンドの引数に残らないよう、-d '<JSON>' の代わりに -d @- を付け、引用符で囲んだヒアドキュメント（<< 'EOF'）で渡す。値の改行は JSON の \\n で書く
@@ -93,7 +96,7 @@ const REFUSAL_TEXTS: Readonly<Record<string, string>> = {
   item_invalid: "変更の値がフロントの決まりに合いません",
   primary_repository_taken: "メインのリポジトリが、ほかのプロジェクトで使われています",
   repository_not_allowed: "GitHub App で選ばれていないリポジトリです。設定の「チーム > GitHub App 連携」で選ぶよう伝えてください",
-  feature_disabled: "シークレットの入力のカードは、まだ使えません。フロントの「設定 > アカウント > シークレット」での登録を案内してください",
+  feature_disabled: "この種類の案は、まだ使えません。シークレットの登録なら、フロントの「設定 > アカウント > シークレット」を案内してください",
   description_required: "ツールの ID が無いシークレットには、用途（description）が要ります",
   description_looks_secret: "用途に、秘密の値の形をした文字があります。値を案に書かないでください",
   name_not_allowed: "この名前は、nd-factory か実行環境が使うので登録できません",

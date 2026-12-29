@@ -23,7 +23,8 @@
         "account_delete": "退会してアカウント「{{name}}」を削除",
         "team_delete": "チーム「{{team}}」を削除",
         "machine_delete": "PC「{{machine}}」の登録を解除（{{reason}}）",
-        "session_delete": "PC「{{machine}}」のセッション「{{session}}」を削除"
+        "session_delete": "PC「{{machine}}」のセッション「{{session}}」を削除",
+        "secret_move": "シークレット「{{name}}」のアカウントグループを変更"
       },
       "lost": {
         "project_archive": "どのチームからもプロジェクトが見えなくなります。元に戻せません。",
@@ -53,7 +54,13 @@
       "applied": "変更しました",
       "transfer": "PC から転送の案が {{count}} 件あります。登録するまで何も送りません。",
       "transferOpen": "PC から転送を開く",
-      "transferOpenTeam": "チームの PC から転送を開く"
+      "transferOpenTeam": "チームの PC から転送を開く",
+      "moveFrom": "今のアカウントグループ: {{group}}",
+      "moveTo": "変更後のアカウントグループ",
+      "chooseMoveTo": "アカウントグループを選択",
+      "anyGroup": "どのグループでも使う",
+      "noMoveTo": "ほかのアカウントグループがありません。",
+      "moveNote": "確定すると、選んだグループを使うセッションでこのシークレットを使えるようになります。すでにセッションへ渡した値は取り消せません。"
     }
   }
 }

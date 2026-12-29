@@ -62,6 +62,8 @@ const userOnly: readonly string[] = [
   API_ENV_NAMES.vapidPrivateKeyId,
   // SaaS 管理ページに出す環境の種類（#1752）
   API_ENV_NAMES.environmentKind,
+  // プラグインの検索の元の写しの置き場（#2963）
+  API_ENV_NAMES.pluginCatalogBucket,
 ];
 
 export const MACHINE_API_ENV = { required, optional, unread, userOnly };

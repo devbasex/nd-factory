@@ -16,6 +16,7 @@
 "local_browsers.report": "local_browsers.report.json",
 "local_browsers.delete": "local_browsers.delete.json",
 "plugin_catalog.get": "plugin_catalog.get.json",
+"plugin_catalog.list": "plugin_catalog.list.json",
 "plugins.list": "plugins.list.json",
 "plugins.create": "plugins.create.json",
 "plugins.update": "plugins.update.json",

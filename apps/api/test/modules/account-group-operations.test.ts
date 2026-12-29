@@ -18,6 +18,7 @@ const AT = "2026-12-01T00:00:00.000Z";
 const base = { schema_version: 1, version: 1, incarnation: INC } as const;
 const SECRET = { holder: "user", project_ids: [PRJ], name: "GOOGLE_APPLICATION_CREDENTIALS", kind: "env", delivery: "always", description: "見本の用途", value: "example-value" };
 const NOT_FOUND = refusal(404, "not_found");
+const PLAN_REQUIRED = refusal(403, "account_group_plan_required");
 const OFF = refusal(404, "feature_disabled");
 const encrypt = async (value: string) => ({ ciphertext: new Uint8Array(Buffer.from(value)) });
 
@@ -224,13 +225,15 @@ describe("ミッションのセッションの AI", () => {
     expect(await w.call(AI, "secret_checks.create", { project_id: PRJ, secret_id: npm })).toEqual(NOT_FOUND);
   });
 
-  it("鍵を別のグループか「どのグループでも使う」へ移す変更は、どれも同じ 404 で断り、何も変わらない。自分のセッションのものへ絞る変更は通る", async () => {
+  it("鍵を別のグループか「どのグループでも使う」へ直に移す変更は、どれも同じ 403 account_group_plan_required で断り、何も変わらない。自分のセッションのものへ絞る変更は、案にならず、すぐ変わる", async () => {
     const w = await grouped();
     w.aiIn(w.b);
     const before = w.table.rows("secrets");
-    for (const to of ["default", w.c, "any", `acg_${uuid(0x99)}`] as const) expect(await w.move(w.secrets.b, to, AI)).toEqual(NOT_FOUND);
+    for (const to of ["default", w.c, "any", `acg_${uuid(0x99)}`] as const) expect(await w.move(w.secrets.b, to, AI)).toEqual(PLAN_REQUIRED);
     expect(w.table.rows("secrets")).toEqual(before);
     expect((await w.move(w.secrets.any, w.b, AI)).item).toMatchObject({ account_group: w.b });
+    expect(await w.listed()).toContainEqual([w.secrets.any, w.b]);
+    expect(w.table.rows("local").filter((row) => String(row["sk"]).startsWith("SETTING_PLAN#"))).toEqual([]);
   });
 
   it("登録は、省いてもそのセッションのものに入る。選ばずに始めたセッションからは登録できない", async () => {
@@ -249,7 +252,7 @@ describe("ミッションのセッションの AI", () => {
     expect(await w.groups(AI)).toEqual([{ account_group: "default", name: "default" }]);
     expect(await w.listed(AI)).toEqual([[secret, "default"]]);
     expect(await w.create({ name: "ACME_NEW" }, AI)).toMatchObject({ ok: true });
-    expect(await w.move(secret, "any", AI)).toEqual(NOT_FOUND);
+    expect(await w.move(secret, "any", AI)).toEqual(PLAN_REQUIRED);
   });
 });
 

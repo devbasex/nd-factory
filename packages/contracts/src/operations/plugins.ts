@@ -69,6 +69,22 @@ const catalogItem = z.strictObject({
   omitted: z.number().int().nonnegative(),
 });
 
+// 検索の元（docs/nd-factory/plugin-catalog.md）。connectors は nd-factory が用意したコネクタの宣言、official は Anthropic の公式の一覧
+const catalogSource = z.enum(["connectors", "official"]);
+// ja が null なら、元に日本語が無い
+const catalogText = z.strictObject({ en: z.string().max(2000), ja: z.string().max(2000).nullable() });
+// 元の中の 1 件。どの元も同じ形にする。名前は、元の中で重ならない
+export const catalogEntry = z.strictObject({
+  source: catalogSource,
+  name: pluginName,
+  title: catalogText,
+  // 用途
+  description: catalogText,
+  kind: z.enum(["connector", "plugin"]),
+  // plugin_catalog.get と plugins.create に渡す所。リポジトリから入れないコネクタは null
+  place: z.strictObject({ repository: githubRepo, path: pluginPath, commit_sha: commitSha }).nullable(),
+});
+
 const changedRow = z.strictObject({ plugin_id: idOf("plg"), name: pluginName, commit_sha: commitSha, version });
 
 const plugin = (n: number, over: Partial<ListedRow> = {}): ListedRow => ({
@@ -142,6 +158,22 @@ export const PLUGIN_OPERATIONS = [
         }),
       ],
       edge: [one({ repository: "acme/skills", commit_sha: "a".repeat(40), plugins: [{ path: "", name: null, kind: null, contents: [], secret_names: [], mcp_hosts: [], problem: "plugin_invalid" }], omitted: 1 })],
+    },
+  }),
+  // 検索の元 1 つの一覧。query は名前と用途に、空白で区切った語がすべてあるもの。まだ出せないコネクタと、今は足せないものは出さない
+  read("plugin_catalog.list", ["F2"], {
+    item: z.strictObject({ source: catalogSource, query: z.string().max(200).optional(), kind: catalogEntry.shape.kind.optional(), ...pageItem }),
+    result: okList(catalogEntry),
+    rowId: "name",
+    // catalog_unavailable: 公式の一覧を今読めず、前の写しも無い
+    reasons: [FEATURE_DISABLED, { code: "catalog_unavailable", status: 503, when: "always" }],
+    examples: {
+      normal: [
+        list([
+          { source: "official", name: "deploy-tools", title: { en: "Deploy Tools", ja: null }, description: { en: "Deploy and check a service", ja: null }, kind: "plugin", place: { repository: "acme/skills", path: "deploy", commit_sha: "a".repeat(40) } },
+        ]),
+      ],
+      edge: [list([{ source: "connectors", name: "notion", title: { en: "Notion", ja: "Notion" }, description: { en: "Search, read, and write pages", ja: "ページの検索と読み書き" }, kind: "connector", place: null }])],
     },
   }),
   read("plugins.list", ["F2"], {

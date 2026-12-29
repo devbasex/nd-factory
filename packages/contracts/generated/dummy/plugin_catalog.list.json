@@ -1,0 +1,87 @@
+{
+"operation": "plugin_catalog.list",
+"normal": [
+{
+"ok": true,
+"items": [
+{
+"source": "official",
+"name": "deploy-tools",
+"title": {
+"en": "Deploy Tools",
+"ja": null
+},
+"description": {
+"en": "Deploy and check a service",
+"ja": null
+},
+"kind": "plugin",
+"place": {
+"repository": "acme/skills",
+"path": "deploy",
+"commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}
+}
+],
+"next_cursor": null
+}
+],
+"empty": {
+"ok": true,
+"items": [],
+"next_cursor": null
+},
+"edge": [
+{
+"ok": true,
+"items": [
+{
+"source": "connectors",
+"name": "notion",
+"title": {
+"en": "Notion",
+"ja": "Notion"
+},
+"description": {
+"en": "Search, read, and write pages",
+"ja": "ページの検索と読み書き"
+},
+"kind": "connector",
+"place": null
+}
+],
+"next_cursor": null
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+},
+{
+"ok": false,
+"status": 503,
+"reason": "catalog_unavailable"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
+}

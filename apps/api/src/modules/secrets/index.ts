@@ -1,5 +1,6 @@
 import { AWS_CONFIG_NAME } from "@nd-factory/contracts/aws-sso";
 import type { ItemOf } from "@nd-factory/contracts/operation";
+import { FIRST_ACCOUNT_GROUP } from "@nd-factory/contracts/rows/account-groups";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { givenSecretCodec, givenSecretKey, type SecretTransferProblem, type SecretTransferResult, type SecretTransferTarget } from "@nd-factory/contracts/rows/local";
@@ -32,7 +33,7 @@ import { cloudDeliveries } from "../local/session-clouds.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { createAccountGroupHandlers } from "./account-group-handlers.ts";
-import { groupToEnter, groupToList, groupToStart, refOf, visibleToCaller, whenGroupsOn } from "./account-group-choices.ts";
+import { groupOfCaller, groupToEnter, groupToList, groupToStart, refOf, visibleToCaller, whenGroupsOn } from "./account-group-choices.ts";
 import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, winningSecrets } from "./delivery.ts";
 import type { SealedSecret, SecretEncryptor } from "./encrypt.ts";
 import { descriptionRefusal, nameRefusal, valueRefusal } from "@nd-factory/contracts/secret-rules";
@@ -191,6 +192,9 @@ type Move = { readonly ok: true; readonly column: SecretRow["account_group"]; re
 /** 本人のシークレットを別のアカウントグループへ移す書き込み。名前の控えを、同じトランザクションで移す先のものに替える。指定が無いか今と同じなら、何も変えない */
 async function moveOf(ctx: HandlerContext, item: UpdateItem, row: SecretRow): Promise<Move> {
   if (item.holder !== "user" || item.account_group === undefined || item.account_group === refOf(row.account_group)) return { ok: true, column: row.account_group, writes: [] };
+  // AI が直に移せるのは、自分のセッションのものへだけ。ほかは鍵の届く先が広がるので、在るグループかによらず同じに断り、設定の案（secret_move）にさせる
+  const caller = await groupOfCaller(ctx);
+  if (caller !== null && item.account_group !== (caller.group ?? FIRST_ACCOUNT_GROUP)) return { ok: false, refused: refuse(403, "account_group_plan_required") };
   const group = await groupToEnter(ctx, item.account_group);
   if (!group.ok) return { ok: false, refused: refuse(group.status, group.reason) };
   const { holder_id, secret_id, name } = row;

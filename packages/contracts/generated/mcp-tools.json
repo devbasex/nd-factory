@@ -1719,6 +1719,359 @@
 },
 
 {
+"name": "plugin_catalog.list",
+"description": "list plugin_catalog",
+"inputSchema": {
+"type": "object",
+"properties": {
+"items": {
+"type": "array",
+"minItems": 1,
+"maxItems": 100,
+"items": {
+"type": "object",
+"properties": {
+"source": {
+"type": "string",
+"enum": [
+"connectors",
+"official"
+]
+},
+"query": {
+"type": "string",
+"maxLength": 200
+},
+"kind": {
+"type": "string",
+"enum": [
+"connector",
+"plugin"
+]
+},
+"limit": {
+"type": "integer",
+"minimum": 1,
+"maximum": 100
+},
+"cursor": {
+"type": "string",
+"minLength": 1
+}
+},
+"required": [
+"source"
+],
+"additionalProperties": false
+}
+}
+},
+"required": [
+"items"
+]
+},
+"outputSchema": {
+"type": "array",
+"items": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": true
+},
+"items": {
+"type": "array",
+"items": {
+"type": "object",
+"properties": {
+"source": {
+"type": "string",
+"enum": [
+"connectors",
+"official"
+]
+},
+"name": {
+"type": "string",
+"maxLength": 64,
+"pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+},
+"title": {
+"type": "object",
+"properties": {
+"en": {
+"type": "string",
+"maxLength": 2000
+},
+"ja": {
+"anyOf": [
+{
+"type": "string",
+"maxLength": 2000
+},
+{
+"type": "null"
+}
+]
+}
+},
+"required": [
+"en",
+"ja"
+],
+"additionalProperties": false
+},
+"description": {
+"type": "object",
+"properties": {
+"en": {
+"type": "string",
+"maxLength": 2000
+},
+"ja": {
+"anyOf": [
+{
+"type": "string",
+"maxLength": 2000
+},
+{
+"type": "null"
+}
+]
+}
+},
+"required": [
+"en",
+"ja"
+],
+"additionalProperties": false
+},
+"kind": {
+"type": "string",
+"enum": [
+"connector",
+"plugin"
+]
+},
+"place": {
+"anyOf": [
+{
+"type": "object",
+"properties": {
+"repository": {
+"type": "string",
+"pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+},
+"path": {
+"type": "string",
+"maxLength": 500,
+"pattern": "^(?:(?!\\.{1,2}(?:\\/|$))[^/\\\\\\p{Cc}]+(?:\\/(?!\\.{1,2}(?:\\/|$))[^/\\\\\\p{Cc}]+)*)?$"
+},
+"commit_sha": {
+"type": "string",
+"pattern": "^[0-9a-f]{40}$"
+}
+},
+"required": [
+"repository",
+"path",
+"commit_sha"
+],
+"additionalProperties": false
+},
+{
+"type": "null"
+}
+]
+}
+},
+"required": [
+"source",
+"name",
+"title",
+"description",
+"kind",
+"place"
+],
+"additionalProperties": false
+}
+},
+"next_cursor": {
+"type": [
+"string",
+"null"
+]
+}
+},
+"required": [
+"ok",
+"items",
+"next_cursor"
+],
+"additionalProperties": false
+},
+{
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 400
+},
+"reason": {
+"type": "string",
+"const": "item_invalid"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "not_found"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 403
+},
+"reason": {
+"type": "string",
+"const": "role_insufficient"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "feature_disabled"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 503
+},
+"reason": {
+"type": "string",
+"const": "catalog_unavailable"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+}
+]
+}
+]
+}
+},
+"annotations": {
+"readOnlyHint": true,
+"idempotentHint": false,
+"destructiveHint": false
+}
+},
+
+{
 "name": "plugins.list",
 "description": "list plugins",
 "inputSchema": {
@@ -33279,6 +33632,25 @@
 "properties": {
 "kind": {
 "type": "string",
+"const": "secret_move"
+},
+"secret_id": {
+"type": "string",
+"pattern": "^sec_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+}
+},
+"required": [
+"kind",
+"secret_id"
+],
+"additionalProperties": false
+},
+
+{
+"type": "object",
+"properties": {
+"kind": {
+"type": "string",
 "const": "secret_transfer"
 },
 "machine_id": {
@@ -33784,6 +34156,22 @@
 "minimum": 0,
 "maximum": 23
 }
+},
+"account_group": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^acg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "string",
+"const": "default"
+},
+{
+"type": "string",
+"const": "any"
+}
+]
 },
 "unsaved": {
 "anyOf": [

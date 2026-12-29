@@ -45,6 +45,8 @@ import { createNoticeHandlers, type NoticeModuleDeps } from "../modules/notices/
 import { createSecretStore } from "../modules/notices/secrets.ts";
 import { createSender, vapidOf } from "../modules/notices/send.ts";
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2, Context } from "aws-lambda";
+import type { CatalogCopies } from "../modules/plugins/catalog.ts";
+import { createCatalogCopies } from "../modules/plugins/catalog-copies.ts";
 import { createPluginHandlers } from "../modules/plugins/index.ts";
 import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
 import { createProjectHandlers, type ProjectModuleDeps } from "../modules/projects/index.ts";
@@ -407,6 +409,12 @@ export function carryAccessOf(env: Readonly<Record<string, string | undefined>>,
   return bucket === undefined || bucket === "" ? {} : { carries: { store: createCarryStore(awsClient(S3Client, "aws-control"), bucket), log } };
 }
 
+// プラグインの検索の元の写しの置き場。バケットの環境変数が無い設置では持たず、公式の一覧は読めないと答える
+function catalogCopiesOf(env: Readonly<Record<string, string | undefined>>): { copies?: CatalogCopies } {
+  const bucket = env[API_ENV.pluginCatalogBucket];
+  return bucket === undefined || bucket === "" ? {} : { copies: createCatalogCopies(awsClient(S3Client, "aws-control"), bucket) };
+}
+
 // 配布キーの切り替えの宣言の読み手。バケットの環境変数が無い設置（パイプラインの無い設置・宣言を置く前のスタック）では、宣言を付けない
 function declarationsOf(env: Readonly<Record<string, string | undefined>>): { declarations?: () => Promise<string> } {
   const bucket = env[API_ENV.responseChainBucket];
@@ -549,7 +557,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ...createMachineHandlers({ ...endpoint, flags }),
     ...createLocalHandlers(localDeps),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks(linkClosing(db), userId, localBrowserId)),
-    ...createPluginHandlers({ flags, github }),
+    ...createPluginHandlers({ flags, github, log, ...catalogCopiesOf(env) }),
     ...createUnderstandingHandlers(flags),
     ...createSaasHandlers(flags, visibleProjects),
   }, linkClosing);

@@ -161,8 +161,8 @@ export const ACCOUNT_GROUP_OPERATIONS: readonly string[] = ["account_groups.list
 export const ALLOWED_DOMAIN_OPERATIONS: readonly string[] = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
 // 同じく api-fn へ経路をつなぐ、手元の Chrome の登録の操作（#2206）
 export const LOCAL_BROWSER_OPERATIONS: readonly string[] = ["local_browsers.list", "local_browsers.create", "local_browsers.update", "local_browsers.report", "local_browsers.delete"];
-// 同じく api-fn へ経路をつなぐ、入れたプラグインの選択の操作（#2968）と、追加の前に中身を見る操作（#2962）
-export const PLUGIN_OPERATIONS: readonly string[] = ["plugin_catalog.get", "plugins.list", "plugins.create", "plugins.update", "plugins.delete"];
+// 同じく api-fn へ経路をつなぐ、入れたプラグインの選択の操作（#2968）と、追加の前に中身を見る操作（#2962）、足すものを探す操作（#2963）
+export const PLUGIN_OPERATIONS: readonly string[] = ["plugin_catalog.get", "plugin_catalog.list", "plugins.list", "plugins.create", "plugins.update", "plugins.delete"];
 // 同じく api-fn へ経路をつなぐ、理解の記録の操作（#1710）
 export const UNDERSTANDING_OPERATIONS: readonly string[] = ["understandings.list", "understandings.advance", "understandings.revert"];
 // 同じく api-fn へ経路をつなぐ、フィーチャートグルの操作（#1750）と SaaS 管理の操作（#1751）
