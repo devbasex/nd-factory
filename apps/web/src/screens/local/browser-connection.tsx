@@ -346,6 +346,7 @@ export function BrowserCard({ onShown, onElsewhere, ...target }: CardProps) {
       row={shown.row}
       waiting={shown.kind === "waiting" ? { isDeveloper: link?.isDeveloper === true } : null}
       action={action}
+      dialog={<AskDialog action={action} />}
       connecting={connecting}
       failure={failure}
       connect={connect}
@@ -363,6 +364,8 @@ type RequestCardProps = Pick<ReturnType<typeof useSessionConnection>, "connectin
   /** つないで、相手のサイトの範囲が決まるのを待つ間の接続。本人の答えを待つ間は null */
   waiting: { isDeveloper: boolean } | null;
   action: SettingsAction;
+  /** action の確認のダイアログ。action を作る部品が置き、頼みのカードの中に出す */
+  dialog: ReactNode;
   guide: Fold;
   choices: Fold;
 };
@@ -371,7 +374,7 @@ type RequestCardProps = Pick<ReturnType<typeof useSessionConnection>, "connectin
  * AI の頼みのカード。つなぐ・断るボタンと、拡張機能の手順、別の PC の Chrome の一覧を出す。
  * つないで待つ間のカードも、この部品が描く。別の部品に分けると、替わるときに、開いた「詳細」が閉じる
  */
-function RequestCard({ target, row, waiting, action, connecting, failure, connect, guide, choices }: RequestCardProps) {
+function RequestCard({ target, row, waiting, action, dialog, connecting, failure, connect, guide, choices }: RequestCardProps) {
   const { t } = useI18n();
   const ready = useExtensionReady();
   const { io, machineId, sessionId } = target;
@@ -402,7 +405,7 @@ function RequestCard({ target, row, waiting, action, connecting, failure, connec
         </p>
       )}
       <ActionNotes action={action} online={online} />
-      <AskDialog action={action} />
+      {dialog}
     </Card>
   );
 }
