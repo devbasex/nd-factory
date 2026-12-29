@@ -1,4 +1,5 @@
 import { auditItem, isAuditKept, type AuditEntry } from "@nd-factory/core/audit";
+import { recordAudit } from "@nd-factory/core/audit-folds";
 import type { Clock } from "@nd-factory/core/clock";
 import { cond, writeAtomically, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -185,9 +186,9 @@ function attributable(row: MachineRow, token: string, verdictRow: number): boole
   return verdictRow >= 6 || holdsIssuedToken(row, token);
 }
 
-// 持ち主へ結べる拒みは、HTTP の要求でも WebSocket の $connect でも、要求ごとに持ち主の操作の記録へ 1 行残す（Value 4。断った要求は、定期の通信でも残す）。
+// 持ち主へ結べる拒みは、HTTP の要求でも WebSocket の $connect でも、持ち主の操作の記録へ残し、断られ続ける分は件数にまとめる（Value 4。断った要求は、定期の通信でも残す）。
 // 判定表の「通知」の列の行（3〜7・9〜12）は、port.notify から書く。通知の仕組み（notices）がまだ無いので、持ち主の操作の記録を通知の代わりの置き場にする。
-// 判定表の間引き（1 時間に 1 回まで・10 回を超えたら）は通知を送る回数の決まりで、記録の行は間引かない（記録は要求ごとに残す決まりのため）。間引きは通知の仕組みができた後に通知の側で掛ける
+// 判定表の間引き（1 時間に 1 回まで・10 回を超えたら）は通知を送る回数の決まりで、記録の行には当てない（記録は recordAudit が件数にまとめる）。間引きは通知の仕組みができた後に通知の側で掛ける
 
 export async function authenticateMachine(input: MachineRequestInput, deps: MachineEndpointDeps): Promise<MachineAuth> {
   // 照合が最後に読んだマシンの行（止める書き込みと、通ったときの書き込みの元になる）
@@ -251,8 +252,8 @@ export async function authenticateMachine(input: MachineRequestInput, deps: Mach
 // 拒んだ要求を持ち主の操作の記録へ残す（本文・token は載せない）。書けなくても要求の応答は変えない
 async function writeRejectRecord(deps: MachineEndpointDeps, row: MachineRow, requestId: string, operation: string | null, reasons: readonly string[], log: Logger): Promise<void> {
   try {
-    const item = machineAuditItem(deps, { userId: row.user_id as Id<"usr">, machineId: row.machine_id as Id<"mch">, requestId, operation, status: 401, reasons, outcome: "rejected" });
-    await writeAtomically(deps.db, [item], log);
+    const refused: MachineAudit = { userId: row.user_id as Id<"usr">, machineId: row.machine_id as Id<"mch">, requestId, operation, status: 401, reasons, outcome: "rejected" };
+    await recordAudit(deps.db, machineAuditEntry(deps, refused), operationOf(refused), deps.clock, true);
   } catch (error) {
     log.warn("拒んだ要求の記録を書けない", { error: error instanceof Error ? error.name : "unknown" });
   }

@@ -522,33 +522,48 @@ describe("開発者モードの接続の印を付けて、本人のログイン�
     expect(lastAudit(w, "teams.create")).not.toHaveProperty("developer_mode");
   });
 
-  it("つないだタブと接続中の本人の要求は、読み取りも手元の Chrome の状態の報告も 1 件ずつ記録に残り、接続の無い本人の要求は残らない", async () => {
+  // 初めの 1 件と、件数の行。item_index の無い行は要約の行で、要求ごとの記録を表す
+  const summariesAfter = (w: Awaited<ReturnType<typeof sessions>>, before: number) =>
+    w.table.rows("audit").slice(before).filter((row) => row["item_index"] === undefined).map((row) => [row["operation"], (row["actor"] as Record<string, unknown>)["kind"], row["count"] ?? 1]);
+
+  it("つないだタブと接続中の本人の要求は、読み取りも手元の Chrome の状態の報告も、初めの 1 件がすぐ残り、続く分は件数で残る。接続の無い本人の要求は残らない", async () => {
     const w = await sessions();
     const report = { local_browser_id: (await choiceOf(w)).local_browser_id, state: "ready" };
-    const added = async (who: typeof ME, mark?: string) => {
-      const before = w.table.rows("audit").length;
-      for (const [operation, item] of [["approvals.list", {}], ["approvals.list", {}], ["local_browsers.report", report], ["local_browsers.report", report]] as const) {
-        expect(await signedIn(w, who, mark)(operation, item)).toMatchObject({ status: 200 });
+    const send = async (who: typeof ME, mark: string | undefined, times: number) => {
+      for (let i = 0; i < times; i += 1) {
+        for (const [operation, item] of [["approvals.list", {}], ["local_browsers.report", report]] as const) expect(await signedIn(w, who, mark)(operation, item)).toMatchObject({ status: 200 });
       }
-      return w.table.rows("audit").slice(before).filter((row) => row["item_index"] === undefined).map((row) => [row["operation"], (row["actor"] as Record<string, unknown>)["kind"]]);
     };
-    const each = (kind: string) => ["approvals.list", "approvals.list", "local_browsers.report", "local_browsers.report"].map((operation) => [operation, kind]);
-    expect(await added(ME)).toEqual([]);
+    const both = (kind: string, count: number) => ["approvals.list", "local_browsers.report"].map((operation) => [operation, kind, count]);
+    const start = w.table.rows("audit").length;
+    await send(ME, undefined, 2);
+    expect(summariesAfter(w, start)).toEqual([]);
     const { mark } = await developed(w);
-    expect(await added(ME, mark)).toEqual(each("mission"));
-    expect(await added(ME)).toEqual(each("human"));
-    expect(await added(OTHER_SIGN_IN)).toEqual([]);
+    const before = w.table.rows("audit").length;
+    await send(ME, mark, 3);
+    await send(ME, undefined, 4);
+    await send(OTHER_SIGN_IN, undefined, 2);
+    expect(summariesAfter(w, before)).toEqual([...both("mission", 1), ...both("human", 1)]);
+    const folded = w.table.rows("audit").length;
+    w.now.ms += 60_000;
+    // 1 分を過ぎた件数は、だれの要求の終わりにも書く
+    await signedIn(w, OTHER_SIGN_IN)("approvals.list", {});
+    expect(summariesAfter(w, folded)).toEqual(expect.arrayContaining([...both("mission", 2), ...both("human", 3)]));
+    expect(summariesAfter(w, folded)).toHaveLength(4);
   });
 
-  it("開発者モードでないつないだタブの読み取りと状態の報告も、1 件ずつ記録に残る", async () => {
+  it("開発者モードでないつないだタブの読み取りと状態の報告も件数にまとめ、変えた操作は 1 件ずつ残す", async () => {
     const w = await sessions();
     const mark = String(((await connected(w)) as Record<string, unknown>)["connection_id"]);
     const { local_browser_id } = await choiceOf(w);
+    const call = signedIn(w, ME, mark);
     const before = w.table.rows("audit").length;
-    for (let i = 0; i < 2; i += 1) await signedIn(w, ME, mark)("approvals.list", {});
-    expect(await signedIn(w, ME, mark)("local_browsers.report", { local_browser_id, state: "ready" })).toMatchObject({ status: 200 });
-    const rows = w.table.rows("audit").slice(before).filter((row) => (row["actor"] as Record<string, unknown>)["kind"] === "mission" && row["item_index"] === undefined);
-    expect(rows.map((row) => row["operation"])).toEqual(["approvals.list", "approvals.list", "local_browsers.report"]);
+    for (let i = 0; i < 2; i += 1) {
+      await call("approvals.list", {});
+      expect(await call("local_browsers.report", { local_browser_id, state: "ready" })).toMatchObject({ status: 200 });
+      expect(await call("local_inputs.create", talk)).toMatchObject({ status: 200 });
+    }
+    expect(summariesAfter(w, before)).toEqual([["approvals.list", "mission", 1], ["local_browsers.report", "mission", 1], ["local_inputs.create", "mission", 1], ["local_inputs.create", "mission", 1]]);
   });
 
   it("会話へ送る文にはセッションの AI からの文の印が付き、問いへの答えは本人の答えとして渡る", async () => {

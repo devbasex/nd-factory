@@ -748,6 +748,16 @@ describe("拒んだ要求を持ち主の操作の記録へ結ぶ条件", () => {
     expect(JSON.stringify(rejected)).not.toContain(first.token);
   });
 
+  it("拒まれ続ける要求は、初めの 1 件だけがすぐ残り、理由の違う拒みは別に残る", async () => {
+    const e = await newEnv();
+    const first = await register(e);
+    const before = rejectedReasons(e).length;
+    for (let i = 0; i < 3; i += 1) await send(e, { token: first.token, proof: false, body: heartbeatBody() });
+    e.table.seed("local", { ...machineRowNow(e), state: "suspended" } as never);
+    await send(e, { token: first.token, body: heartbeatBody() });
+    expect(rejectedReasons(e).slice(before)).toEqual([["dpop_invalid"], ["machine_suspended"]]);
+  });
+
   it("jti の重なりは、持ち主の記録に dpop_replayed で残る", async () => {
     const e = await newEnv();
     const first = await register(e);

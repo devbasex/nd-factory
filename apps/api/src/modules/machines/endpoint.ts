@@ -20,6 +20,7 @@ import { judgeRequestRate } from "./limits.ts";
 import { authenticateMachine, keptMachineAudit, machineAuditItem, type MachineAuthOk, type MachineEndpointDeps } from "./machine-auth.ts";
 import { commitMachineRequest, readMachine, retireAlso, retiredColumns } from "./rows.ts";
 import type { RatePatch } from "./limits.ts";
+import { flushAudits } from "@nd-factory/core/audit-folds";
 import { type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import { otherReceivingKeys, receivingKeyWrite } from "./receiving-keys.ts";
 import { reportedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
@@ -138,6 +139,7 @@ export function createMachineHandler(deps: MachineEndpointDeps, local: LocalMach
       // nd ランタイムは 5xx を同じ中身で送り直し、4xx を送り直さない
       return isContentRejected(error) ? problem(422, "content_rejected") : problem(503, "unavailable");
     });
+    await flushAudits(deps.db, deps.clock, log);
     const units = readUnits();
     // 結果の語は、振り分けの終わりの行と同じ（要求全体を断ったか失敗したら rejected）
     const read = { operation, access: called?.access ?? null, outcome: response.statusCode < 400 ? "ok" : "rejected", status: response.statusCode, read_units: units };
