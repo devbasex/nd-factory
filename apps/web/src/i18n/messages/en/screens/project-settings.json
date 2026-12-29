@@ -61,8 +61,8 @@
         "heading": "Archive the project permanently",
         "lead": "No team will be able to see the project. You cannot undo this.",
         "title": "Archive the project permanently?",
-        "body_one": "No team will be able to see the project or its settings. The records of the project and its sessions are kept, but you cannot undo archiving. A project with running sessions cannot be archived (now {{count}})",
-        "body_other": "No team will be able to see the project or its settings. The records of the project and its sessions are kept, but you cannot undo archiving. A project with running sessions cannot be archived (now {{count}})",
+        "body_one": "No team will be able to see the project or its settings. The project settings and approval records are deleted after one year. You cannot undo archiving. A project with running sessions cannot be archived (now {{count}})",
+        "body_other": "No team will be able to see the project or its settings. The project settings and approval records are deleted after one year. You cannot undo archiving. A project with running sessions cannot be archived (now {{count}})",
         "confirmName": "To confirm, enter the project name \"{{name}}\"",
         "nameMismatch": "This does not match the project name"
       },

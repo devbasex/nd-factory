@@ -37,6 +37,20 @@ export const teamPurgeMarkRow = versionlessRow(1, {
 });
 export type TeamPurgeMarkRow = z.infer<typeof teamPurgeMarkRow>;
 export const teamPurgeMarkKey = (row: TeamPurgeMarkRow): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: "PURGE_TEAM" });
+
+// 永久にアーカイブしたプロジェクトの削除待ち（PROJECT#<プロジェクト> / PURGE_PROJECT）。アーカイブの確定のトランザクション（projects.archive）が作り、
+// 定期ジョブが PROJECT_RETENTION_DAYS の後に承認とプロジェクトの区切りを消し終えたら消す（docs/nd-factory/detail/database.md の
+// 「永久にアーカイブしたプロジェクトの片付け」）。プロジェクトの ID は、索引に載る区切りの鍵から読む
+export const PROJECT_RETENTION_DAYS = 365;
+export const projectPurgeMarkRow = versionlessRow(1, {
+  project_id: idOf("prj"),
+  archived_at: utcDateTime,
+  purge_pending: z.literal(PURGE_PENDING),
+});
+export type ProjectPurgeMarkRow = z.infer<typeof projectPurgeMarkRow>;
+export const projectPurgeMarkKey = (row: Pick<ProjectPurgeMarkRow, "project_id">): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: "PURGE_PROJECT" });
+
 export const purgeMarkCodec = rowCodec({ latest: { version: 1, schema: purgeMarkRow }, writeVersion: 1, keyOf: purgeMarkKey });
 export const userPurgeMarkCodec = rowCodec({ latest: { version: 1, schema: userPurgeMarkRow }, writeVersion: 1, keyOf: userPurgeMarkKey });
 export const teamPurgeMarkCodec = rowCodec({ latest: { version: 1, schema: teamPurgeMarkRow }, writeVersion: 1, keyOf: teamPurgeMarkKey });
+export const projectPurgeMarkCodec = rowCodec({ latest: { version: 1, schema: projectPurgeMarkRow }, writeVersion: 1, keyOf: projectPurgeMarkKey });

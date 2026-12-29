@@ -1,6 +1,6 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { idOf, type IdKind } from "@nd-factory/contracts/ids";
-import { connectionCodec, machineCodec, purgeMarkCodec, teamPurgeMarkCodec, userPurgeMarkCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { connectionCodec, machineCodec, PROJECT_RETENTION_DAYS, projectPurgeMarkCodec, purgeMarkCodec, teamPurgeMarkCodec, userPurgeMarkCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
 import { cond, writeAtomically, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey, StoredRow, TableName } from "@nd-factory/core/db";
@@ -13,6 +13,7 @@ import type { Context } from "aws-lambda";
 // チームの削除（teams.delete）が削除待ちの行を書いたチームの区切りの残りの行（表 teams の TEAM#<チーム>）を消す
 // （docs/nd-factory/detail/users-and-teams.md の「退会とチームの削除」）。
 // マシンの行（USER#<持ち主> / MACHINE#<マシン>）は、登録を解除した後も残す。消すのは利用者を消したときの purgeUser だけである。
+// 永久にアーカイブしてから 1 年たったプロジェクトの承認とプロジェクトの行も消す（docs/nd-factory/detail/database.md の「永久にアーカイブしたプロジェクトの片付け」）。
 // 割り当てを移すプロジェクトの続き（docs/nd-factory/detail/projects.md）と、移したかアーカイブしたプロジェクトのシークレットの削除
 // （docs/nd-factory/detail/secrets.md）も同じ回に行う。
 // 期限の過ぎた再開用のコピー（docs/nd-factory/session-move.md の「置き場と消える時」）も、同じ回に消す。
@@ -26,8 +27,10 @@ const PURGE_BATCH = 25;
 const RESERVE_MS = 30_000;
 // 消すのを止めた後も、削除待ちの行を 1 件ずつ読んで 24 時間を超えたかを確かめる。残り時間がこれより短ければ確かめるのも止める
 const CHECK_RESERVE_MS = 5_000;
-// 削除待ちを立ててから、これを超えて残る分を error に出す
+// 消してよくなってから、これを超えて残る分を error に出す
 const OVERDUE_MS = 24 * 60 * 60 * 1000;
+// 永久にアーカイブしたプロジェクトを消すまでの長さ
+const PROJECT_RETENTION_MS = PROJECT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 // スパースインデックス purge-pending の 1 頁の件数
 const PENDING_PAGE = 50;
 // 行の有無に依らず通る条件。消す行を別の回が先に消していても、書き込み全体を取り消させない
@@ -120,7 +123,7 @@ async function deleteRow(deps: ScheduledDeps, key: RowKey): Promise<void> {
 }
 
 // スパースインデックス purge-pending から、ソートキーが sk の行（射影の列だけ）を全部引く。CARRY# だけは、セッションごとの行を頭の一致で引く
-async function listPending(deps: ScheduledDeps, sk: "PURGE" | "PURGE_USER" | "PURGE_TEAM" | "STORAGE_WATCH" | "CARRY#"): Promise<StoredRow[]> {
+async function listPending(deps: ScheduledDeps, sk: "PURGE" | "PURGE_USER" | "PURGE_TEAM" | "PURGE_PROJECT" | "STORAGE_WATCH" | "CARRY#"): Promise<StoredRow[]> {
   const out: StoredRow[] = [];
   let startKey: StoredRow | null = null;
   do {
@@ -144,7 +147,7 @@ function idIn<K extends IdKind>(row: StoredRow, column: string, kind: K): `${K}_
 
 type MarkTime = { readonly found: boolean; readonly since: string | null };
 
-// 削除待ちの行を強い整合で読み、立てた時刻（索引の射影に載らない）を返す。行が無ければ消し終えてある
+// 削除待ちの行を強い整合で読み、消してよくなった時刻（索引の射影に載らない。プロジェクトのほかは、立てた時刻）を返す。形を読めない行は null。行が無ければ消し終えてある
 async function markTime(deps: ScheduledDeps, key: RowKey, read: (raw: StoredRow) => string | null): Promise<MarkTime> {
   const raw = await deps.db.get(TABLE, key, true);
   return raw === null ? { found: false, since: null } : { found: true, since: read(raw) };
@@ -163,6 +166,12 @@ const userMarkTime = (raw: StoredRow): string | null => {
 const teamMarkTime = (raw: StoredRow): string | null => {
   const read = readRow(teamPurgeMarkCodec, raw);
   return read.ok ? read.row.requested_at : null;
+};
+
+// アーカイブから 1 年の後の時刻
+const projectMarkTime = (raw: StoredRow): string | null => {
+  const read = readRow(projectPurgeMarkCodec, raw);
+  return read.ok ? new Date(Date.parse(read.row.archived_at) + PROJECT_RETENTION_MS).toISOString() : null;
 };
 
 type OverdueCheck = { readonly overdue: number; readonly unchecked: number };
@@ -187,16 +196,18 @@ async function checkSkipped(
   return { overdue, unchecked: 0 };
 }
 
-// 削除待ちの対象の種類（登録を解除したマシン・消した利用者）ごとの違い。順に消す手順は drainPending が持つ
+// 削除待ちの対象の種類（登録を解除したマシン・消した利用者など）ごとの違い。順に消す手順は drainPending が持つ
 type PendingKind<Id extends string> = {
   // 索引の行から対象の ID を読む。形の違う値は null
   readonly idOf: (entry: StoredRow) => Id | null;
   readonly markKey: (id: Id) => RowKey;
   readonly markTime: (raw: StoredRow) => string | null;
-  readonly purge: (id: Id) => Promise<Step>;
+  // since は markTime が返した時刻
+  readonly purge: (id: Id, since: string | null) => Promise<Step>;
 };
 
-type DrainCounts = { readonly done: number; readonly left: number; readonly overdue: number; readonly unchecked: number };
+// waiting は、まだ消してよい時刻になっていない数
+type DrainCounts = { readonly done: number; readonly left: number; readonly overdue: number; readonly unchecked: number; readonly waiting: number };
 
 // 削除待ちの対象を 1 件ずつ消し、数を返す。途中の失敗の名前は errors に足す
 async function drainPending<Id extends string>(deps: ScheduledDeps, pending: readonly StoredRow[], kind: PendingKind<Id>, errors: Set<string>): Promise<DrainCounts> {
@@ -204,6 +215,7 @@ async function drainPending<Id extends string>(deps: ScheduledDeps, pending: rea
   let done = 0;
   let left = 0;
   let overdue = 0;
+  let waiting = 0;
   // 残り時間が足りず、24 時間を超えたかを確かめられなかった数
   let unchecked = 0;
   for (const [index, entry] of pending.entries()) {
@@ -230,7 +242,11 @@ async function drainPending<Id extends string>(deps: ScheduledDeps, pending: rea
       done += 1;
       continue;
     }
-    const step = await kind.purge(id);
+    if (mark.since !== null && Date.parse(mark.since) > nowMs) {
+      waiting += 1;
+      continue;
+    }
+    const step = await kind.purge(id, mark.since);
     if (step.error !== null) errors.add(step.error);
     if (step.result === "done") {
       done += 1;
@@ -239,7 +255,7 @@ async function drainPending<Id extends string>(deps: ScheduledDeps, pending: rea
       if (isOverdue(nowMs, mark.since)) overdue += 1;
     }
   }
-  return { done, left, overdue, unchecked };
+  return { done, left, overdue, unchecked, waiting };
 }
 
 // 失敗の名前を、ログに出す先頭の数件へ集める
@@ -438,12 +454,11 @@ export async function purgeTeam(deps: ScheduledDeps, teamId: `team_${string}`, r
   return step.result;
 }
 
-// 索引の行の区切りの鍵（TEAM#<チーム>）からチームの ID を読む。形の違う値は null
-const teamIdIn = (row: StoredRow): `team_${string}` | null => {
+// 索引の行の区切りの鍵（TEAM#<チーム>・PROJECT#<プロジェクト>）から ID を読む。形の違う値は null
+function idInKey<K extends IdKind>(row: StoredRow, prefix: string, kind: K): `${K}_${string}` | null {
   const pk = row["pk"];
-  if (typeof pk !== "string" || !pk.startsWith("TEAM#")) return null;
-  return idIn({ team_id: pk.slice("TEAM#".length) }, "team_id", "team");
-};
+  return typeof pk === "string" && pk.startsWith(prefix) ? idIn({ id: pk.slice(prefix.length) }, "id", kind) : null;
+}
 
 export async function purgeDeletedTeams(deps: ScheduledDeps): Promise<PurgeReport> {
   const pending = await listPending(deps, "PURGE_TEAM");
@@ -452,7 +467,7 @@ export async function purgeDeletedTeams(deps: ScheduledDeps): Promise<PurgeRepor
     deps,
     pending,
     {
-      idOf: teamIdIn,
+      idOf: (entry) => idInKey(entry, "TEAM#", "team"),
       markKey: (teamId) => ({ pk: `TEAM#${teamId}`, sk: "PURGE_TEAM" }),
       markTime: teamMarkTime,
       purge: (teamId) => purgeTeamStep(deps, teamId, deps.remainingMs),
@@ -466,6 +481,66 @@ export async function purgeDeletedTeams(deps: ScheduledDeps): Promise<PurgeRepor
   return report;
 }
 
+// 並びの鍵 APPROVAL#<依頼>（依頼の行）か APPROVAL#<依頼>#ANSWER#<答え>（答えの行）の、依頼の区切りの鍵
+const approvalPkOf = (row: StoredRow): string | null => /^APPROVAL#[^#]+/.exec(String(row["sk"]))?.[0] ?? null;
+
+// 表 decisions の、プロジェクトの承認を頁ごとに消す。依頼の行から依頼ごとの区切り（承認資料・引き当て）の鍵を引くので、依頼ごとの区切りを先に消す
+async function purgeApprovals(deps: ScheduledDeps, pk: string): Promise<PurgeOutcome> {
+  for (;;) {
+    if (outOfTime(deps.remainingMs)) return "partial";
+    const { items } = await deps.db.query("decisions", { partition: { column: "pk", value: pk } }, { limit: PURGE_BATCH, consistent: true });
+    if (items.length === 0) return "done";
+    for (const approvalPk of new Set(items.map(approvalPkOf))) {
+      if (approvalPk !== null && (await purgePartition(deps, approvalPk, null, deps.remainingMs, "decisions")) === "partial") return "partial";
+    }
+    const outcome = await writeAtomically(
+      deps.db,
+      items.map((row): TransactItem => ({ table: "decisions", op: "delete", key: keyOf(row), condition: ALWAYS, onConflict: "fail" })),
+    );
+    if (!outcome.ok) return "partial";
+  }
+}
+
+const stop = (name: string): Error => Object.assign(new Error(name), { name });
+
+async function purgeProjectStep(deps: ScheduledDeps, projectId: string, since: string | null): Promise<Step> {
+  return guarded(async () => {
+    // 戻せないので、1 年たったと確かめられないものと、割り当てのあるものは消さない
+    if (since === null) throw stop("ProjectPurgeMarkUnreadable");
+    const pk = `PROJECT#${projectId}`;
+    const project = await deps.db.get("projects", { pk, sk: "PROJECT" }, true);
+    if (project?.["current_team_id"] !== undefined) throw stop("ProjectStillAssigned");
+    if ((await purgeApprovals(deps, pk)) === "partial") return "partial";
+    if ((await purgePartition(deps, pk, null, deps.remainingMs, "projects")) === "partial") return "partial";
+    // 残りが無いときだけ削除待ちの行を消す
+    await deleteRow(deps, { pk, sk: "PURGE_PROJECT" });
+    return "done";
+  });
+}
+
+// 永久にアーカイブしてから 1 年たったプロジェクトの、承認（表 decisions）・プロジェクトの行と割り当ての履歴（表 projects）・削除待ちの行を、この順に消す
+export async function purgeArchivedProjects(deps: ScheduledDeps): Promise<PurgeReport> {
+  const pending = await listPending(deps, "PURGE_PROJECT");
+  const errors = new Set<string>();
+  const { done, left, overdue, unchecked, waiting } = await drainPending(
+    deps,
+    pending,
+    {
+      idOf: (entry) => idInKey(entry, "PROJECT#", "prj"),
+      markKey: (projectId) => ({ pk: `PROJECT#${projectId}`, sk: "PURGE_PROJECT" }),
+      markTime: projectMarkTime,
+      purge: (projectId, since) => purgeProjectStep(deps, projectId, since),
+    },
+    errors,
+  );
+  const report: PurgeReport = { pulled: pending.length, done, left, overdue };
+  deps.log.info("アーカイブから 1 年たったプロジェクトを消した", { ...report, waiting, unchecked });
+  if (errors.size > 0) deps.log.warn("アーカイブしたプロジェクトの削除が途中で止まった", { failures: sampleOf(errors) });
+  if (unchecked > 0) deps.log.warn("残り時間が足りず、24 時間を超えたかを確かめられなかったプロジェクトがある", { unchecked });
+  if (overdue > 0) deps.log.error("消す時から 24 時間を超えても削除が終わらないプロジェクトがある", { ...report, failures: sampleOf(errors) });
+  return report;
+}
+
 // 仕事の並び。量の少ない割り当ての移しを先にする。利用者の分をマシンの分より先にするのは、同じ回のうちに登録解除したマシンの会話を消し始めるため。後の課題は 1 行を足す
 const JOBS: readonly { readonly name: string; readonly run: (deps: ScheduledDeps) => Promise<unknown> }[] = [
   // 時間に縛られる知らせなので、消す仕事より先にする
@@ -476,6 +551,7 @@ const JOBS: readonly { readonly name: string; readonly run: (deps: ScheduledDeps
   { name: "purge_deleted_teams", run: purgeDeletedTeams },
   { name: "purge_retired_machines", run: purgeRetiredMachines },
   { name: "purge_moved_secrets", run: (deps) => deps.purgeMovedSecrets(() => outOfTime(deps.remainingMs)) },
+  { name: "purge_archived_projects", run: purgeArchivedProjects },
 ];
 
 // 1 つの仕事の失敗でほかの仕事を止めず、関数は正常に終わる（次の回が続ける）

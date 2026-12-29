@@ -6,6 +6,7 @@ covers:
   - "apps/api/src/modules/projects/installations.ts"
   - "apps/api/src/modules/projects/primary-repository.ts"
   - "apps/api/src/modules/projects/projects.ts"
+  - "apps/api/src/modules/projects/purge-mark.ts"
   - "apps/api/src/modules/projects/repositories.ts"
   - "apps/api/src/modules/projects/rows.ts"
   - "apps/api/src/modules/projects/shared-document-place.ts"
@@ -204,7 +205,7 @@ sequenceDiagram
 
 ### プロジェクトを永久にアーカイブする
 
-今の割り当てを外し、外したことを割り当ての行に残す。割り当ての無いプロジェクトは、どのチームからも見えない。行は消さない。
+今の割り当てを外し、外したことを割り当ての行に残す。割り当ての無いプロジェクトは、どのチームからも見えない。同じ書き込みで削除待ちの行を足し、1 年の後に、承認とプロジェクトの行を定期ジョブが消す（[プロジェクトの片付け](database.md#永久にアーカイブしたプロジェクトの片付け)）。確認のダイアログには、1 年で消えることも書く。
 
 元に戻す操作は作らない。戻すには、アーカイブ済みのプロジェクトをチームごとに探す索引と、戻す人の認可が要る。「アーカイブ」だけでは戻せると受け取られるので、名前を「永久にアーカイブ」にし、確認のダイアログでも戻せないことを書く。置き場と確認は [設定のページ](web-settings.md#設定) にある。
 
