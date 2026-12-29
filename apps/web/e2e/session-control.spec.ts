@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { humanLine, type LocalWorld, listOf, machineRow, newWorld, pushLines, receive, serveLocal, sessionRow } from "./support/local-server.ts";
 import { menuShape, oddChoices, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
+import { paneled } from "./support/panel.ts";
 
 // セッションの停止と再開の主な流れ（#667）と、見出し・「⋯」の配置とフォーカス。フロントは指示を送るだけで、マシンが進めた結果は、一覧の行を差し替えて表す。
 // 再起動・一時停止・削除の進みは、フロントの全体を描く単体テスト（session-app）が見る
@@ -122,9 +123,11 @@ test("見出しは、PC の幅とスマートフォンの幅（390 px）のど�
     });
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 800 });
-    // 幅を変えた直後は、前の幅のボタン（PC の幅だけの「再開」）がまだ残っていることがある。描き分けが済むまで待ってから箱を測る（#1351）
-    await expect.poll(async () => (await measure()).buttons.length, { timeout: 10_000 }).toBe(width < 640 ? 2 : 3);
-    const boxes = await measure();
+    // CSS は幅を変えるとすぐ効き、会話はその後にパネルの配置の中と外で作り直す。作り直す前の見出しを測らないよう、配置が替わるまで待つ
+    await expect(page.locator(".nd-panels")).toHaveCount(paneled({ width }) ? 1 : 0);
+    // 前の幅のボタン（PC の幅だけの「再開」）が残っている間は測り直す（#1351）。待ちを通った回の箱をそのまま確かめ、もう 1 度は測らない
+    let boxes = await measure();
+    await expect.poll(async () => (boxes = await measure()).buttons.length, { timeout: 10_000 }).toBe(width < 640 ? 2 : 3);
     const overlaps = (a: typeof boxes.name, b: typeof boxes.name) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     // 名前とボタンの列は重ならず、どちらも見える幅の中にある
     expect(overlaps(boxes.name, boxes.actions)).toBe(false);
