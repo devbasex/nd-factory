@@ -14,12 +14,15 @@ import { addedGroupsOf, groupOfNewSession, loadAccountGroups, usableInGroup } fr
 
 type Column = SecretRow["account_group"];
 const columnOf = <R extends HeldAccountGroupRef>(ref: R): Exclude<R, typeof FIRST_ACCOUNT_GROUP> | undefined => (ref === FIRST_ACCOUNT_GROUP ? undefined : (ref as Exclude<R, typeof FIRST_ACCOUNT_GROUP>));
+/** 列を、操作の入出力で指す値にする */
 export const refOf = (column: Column): HeldAccountGroupRef => column ?? FIRST_ACCOUNT_GROUP;
 
-/** アカウントグループを指す要求だけを、トグル account_groups の下に置く。指さない分は前と同じに通す */
-export function whenGroupsOn(flags: Pick<FeatureFlags, "isOn">, handler: Handler): Handler {
+const namesGroup = (raw: unknown): boolean => (raw as { readonly account_group?: string }).account_group !== undefined;
+
+/** アカウントグループを指す要求だけを、トグル account_groups の下に置く。指さない分は前と同じに通す。isNaming は、要求がアカウントグループを指しているか */
+export function whenGroupsOn(flags: Pick<FeatureFlags, "isOn">, handler: Handler, isNaming: (raw: unknown) => boolean = namesGroup): Handler {
   const guarded = whenFlagOn(flags, "account_groups", handler);
-  return (raw, ctx) => ((raw as { readonly account_group?: string }).account_group === undefined ? handler : guarded)(raw, ctx);
+  return (raw, ctx) => (isNaming(raw) ? guarded : handler)(raw, ctx);
 }
 
 /** 呼んだ AI のセッションの列。isSessionKnown は、そのセッションの行があり、そこから引いたか */
