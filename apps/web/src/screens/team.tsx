@@ -4,7 +4,7 @@ import { Activity, type ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { generatePath, Link, type Location, useHref, useLocation, useNavigate, useSearchParams } from "react-router";
 import type { FrameState, ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import { type MessageKey, reasonKey } from "../i18n/translate.ts";
+import { type MessageKey, reasonKey, type Translator } from "../i18n/translate.ts";
 import { myWorkPath, projectsPath, routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
@@ -480,56 +480,43 @@ function GithubSection({ client, io, frame, teamId, solo, installations, owner, 
   );
 }
 
-function TeamBody({ client, io, frame, self, teamId, onKeep, kept }: TeamBodyProps) {
-  const { t } = useI18n();
-  const location = useLocation();
-  const switching = useTeamSwitch(teamId, onKeep);
-  const selector = <TeamPicker client={client} io={io} frame={frame} teamId={teamId} onSelect={switching.request} />;
-  // 項目を開くと検索の値（?item=）が変わるので、読み直さないよう戻り先は path だけにする
-  const returnTo = location.pathname;
-  // 主の読み出しはチームと席。招待・プロジェクト・受け入れ待ち・GitHub App の導入は別の組にして並べて読む（1 つの組の読み出しは順に送るため）
-  const spec = useMemo(
-    (): ReadSpec<"R9", Detail> => ({
-      reads: [
-        { op: "teams.get", item: { team_id: teamId } },
-        { op: "seats.list", item: { team_id: teamId }, pages: "all" },
-      ],
-      offline: "unreadable",
-      returnTo,
-      select: (parts) => ({ team: (parts["teams.get"] ?? null) as Team | null, seats: (parts["seats.list"] ?? []) as Seat[] }),
-    }),
-    [teamId, returnTo],
-  );
-  const invitationsSpec = useMemo(
-    (): ReadSpec<"R9", Invitation[]> => ({
-      reads: [{ op: "invitations.list", item: { team_id: teamId }, pages: "all" }],
-      offline: "unreadable",
-      returnTo,
-      select: (parts) => (parts["invitations.list"] ?? []) as Invitation[],
-    }),
-    [teamId, returnTo],
-  );
-  const projectsSpec = useMemo(
-    (): ReadSpec<"R9", Project[]> => ({
-      reads: [{ op: "projects.list", item: {}, pages: "all" }],
-      offline: "unreadable",
-      returnTo,
-      // 見られるプロジェクトのうち、このチームに割り当てたものだけを出す
-      select: (parts) => ((parts["projects.list"] ?? []) as Project[]).filter((p) => p.team_id === teamId),
-    }),
-    [teamId, returnTo],
-  );
-  const transfersSpec = useMemo(() => incomingTransfersSpec<"R9">(teamId, returnTo), [teamId, returnTo]);
-  const githubSpec = useMemo(() => installationsSpec<"R9">(teamId, returnTo), [teamId, returnTo]);
-  const read = useScreenRead(spec, client, io);
-  const invitationsRead = useScreenRead(invitationsSpec, client, io);
-  const projectsRead = useScreenRead(projectsSpec, client, io);
-  const transfersRead = useScreenRead(transfersSpec, client, io);
-  const githubRead = useScreenRead(githubSpec, client, io);
-  const reloadMain = read.reload;
-  const reloadInvitations = invitationsRead.reload;
-  const reloadProjects = projectsRead.reload;
-  const reloadTransfers = transfersRead.reload;
+// 主の読み出し（チームと席）
+const detailSpec = (teamId: string, returnTo: string): ReadSpec<"R9", Detail> => ({
+  reads: [
+    { op: "teams.get", item: { team_id: teamId } },
+    { op: "seats.list", item: { team_id: teamId }, pages: "all" },
+  ],
+  offline: "unreadable",
+  returnTo,
+  select: (parts) => ({ team: (parts["teams.get"] ?? null) as Team | null, seats: (parts["seats.list"] ?? []) as Seat[] }),
+});
+
+const invitationsSpec = (teamId: string, returnTo: string): ReadSpec<"R9", Invitation[]> => ({
+  reads: [{ op: "invitations.list", item: { team_id: teamId }, pages: "all" }],
+  offline: "unreadable",
+  returnTo,
+  select: (parts) => (parts["invitations.list"] ?? []) as Invitation[],
+});
+
+const projectsSpec = (teamId: string, returnTo: string): ReadSpec<"R9", Project[]> => ({
+  reads: [{ op: "projects.list", item: {}, pages: "all" }],
+  offline: "unreadable",
+  returnTo,
+  // 見られるプロジェクトのうち、このチームに割り当てたものだけを出す
+  select: (parts) => ((parts["projects.list"] ?? []) as Project[]).filter((p) => p.team_id === teamId),
+});
+
+// 主の読み出しはチームと席。招待・プロジェクト・受け入れ待ち・GitHub App の導入は別の組にして並べて読む（1 つの組の読み出しは順に送るため）
+function useTeamReads(client: RouteClient<"R9">, io: ScreenIo, teamId: string, returnTo: string) {
+  const main = useScreenRead(useMemo(() => detailSpec(teamId, returnTo), [teamId, returnTo]), client, io);
+  const invitations = useScreenRead(useMemo(() => invitationsSpec(teamId, returnTo), [teamId, returnTo]), client, io);
+  const projects = useScreenRead(useMemo(() => projectsSpec(teamId, returnTo), [teamId, returnTo]), client, io);
+  const transfers = useScreenRead(useMemo(() => incomingTransfersSpec<"R9">(teamId, returnTo), [teamId, returnTo]), client, io);
+  const github = useScreenRead(useMemo(() => installationsSpec<"R9">(teamId, returnTo), [teamId, returnTo]), client, io);
+  const reloadMain = main.reload;
+  const reloadInvitations = invitations.reload;
+  const reloadProjects = projects.reload;
+  const reloadTransfers = transfers.reload;
   // 読めなかったときの「再試行」と、確定待ちの件が片付いたときに、どの組も読み直す
   const reload = useCallback(() => {
     reloadMain();
@@ -537,104 +524,179 @@ function TeamBody({ client, io, frame, self, teamId, onKeep, kept }: TeamBodyPro
     reloadProjects();
     reloadTransfers();
   }, [reloadMain, reloadInvitations, reloadProjects, reloadTransfers]);
-  const transfers = rowsOf(transfersRead);
-  const invitations = rowsOf(invitationsRead);
-  // 読み直している間は、前に読んだ一覧（作る前の「ありません」など）を出さず、読み込み中にする
-  const projects = projectsRead.reloading ? "loading" : rowsOf(projectsRead);
-  const installations = rowsOf(githubRead);
+  return {
+    main,
+    reload,
+    transfers: rowsOf(transfers),
+    invitations: rowsOf(invitations),
+    // 読み直している間は、前に読んだ一覧（作る前の「ありません」など）を出さず、読み込み中にする
+    projects: projects.reloading ? ("loading" as const) : rowsOf(projects),
+    installations: rowsOf(github),
+    reloadInstallations: github.reload,
+  };
+}
+
+type TeamReads = ReturnType<typeof useTeamReads>;
+
+// 読めたチームの項目を作る材料
+type TeamView = Pick<TeamBodyProps, "client" | "io" | "frame" | "self" | "teamId"> &
+  Omit<TeamReads, "main" | "reload"> & {
+    t: Translator;
+    returnTo: string;
+    role: ReturnType<FrameState["role"]>;
+    owner: boolean;
+    online: boolean;
+    action: SettingsAction;
+    team: Team;
+    seats: Seat[];
+    usage: UsageSummary | null;
+    setUsage: (usage: UsageSummary | null) => void;
+    secrets: readonly Secret[] | null;
+    setSecrets: (secrets: readonly Secret[] | null) => void;
+  };
+
+// 件数の後に、待っているものがあればその件数を添える
+const countAndWaiting = (count: string, waiting: number, waitingText: (count: number) => string): string => (waiting > 0 ? `${count} ・ ${waitingText(waiting)}` : count);
+
+function membersItem({ client, io, returnTo, self, t, team, seats, invitations, owner, action, online }: TeamView): SettingsItem {
+  const pending = owner && Array.isArray(invitations) ? invitations.filter((i) => i.state === "pending").length : 0;
+  return {
+    id: "members",
+    title: "settings.team.members",
+    state: "done",
+    value: countAndWaiting(t("settings.team.memberCount", { count: seats.length }), pending, (count) => t("settings.team.invitingCount", { count })),
+    body: (
+      <>
+        <SeatsSection {...{ client, io, returnTo }} team={team} seats={seats} owner={owner} action={action} online={online} self={self} />
+        {team.solo === true ? <p className="nd-note">{t("settings.team.soloMembers")}</p> : <InvitationsSection team={team} invitations={invitations} owner={owner} action={action} online={online} />}
+      </>
+    ),
+  };
+}
+
+function githubItem({ client, io, frame, teamId, t, team, installations, owner, reloadInstallations }: TeamView): SettingsItem {
+  const active = Array.isArray(installations) ? installations.filter((i) => i.state === "active") : null;
+  return {
+    id: "github",
+    title: "settings.team.github",
+    ...countItem(active?.length ?? null, t("settings.team.githubNone"), () => (active ?? []).map((i) => i.account).join(" ・ ")),
+    body: <GithubSection client={client} io={io} frame={frame} teamId={teamId} solo={team.solo === true} installations={installations} owner={owner} onLinked={reloadInstallations} />,
+  };
+}
+
+function projectsItem({ teamId, t, projects, transfers, owner }: TeamView): SettingsItem {
+  const incoming = owner && Array.isArray(transfers) ? transfers.length : 0;
+  const link = { to: projectsPath(teamId), label: "settings.team.openProjects" } as const;
+  if (!Array.isArray(projects)) return { id: "projects", title: "settings.team.projects", state: null, value: projects === "loading" ? t("common.loading") : null, link };
+  return {
+    id: "projects",
+    title: "settings.team.projects",
+    state: projects.length === 0 ? "unset" : "done",
+    value: countAndWaiting(t("settings.team.projectCount", { count: projects.length }), incoming, (count) => t("settings.team.incomingCount", { count })),
+    link,
+  };
+}
+
+function secretsItem({ client, io, frame, returnTo, teamId, t, owner, secrets, setSecrets }: TeamView): SettingsItem {
+  return {
+    id: "secrets",
+    title: "settings.secrets.title",
+    ...countItem(secrets?.length ?? null, t("settings.secrets.none"), (count) => t("settings.secrets.count", { count })),
+    body: (
+      <>
+        <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "team", team_id: teamId }} editable={owner} onList={setSecrets} />
+        {/* PC から転送して登録するのは、登録できる持ち主だけ */}
+        {owner ? <SecretTransfer {...{ client, io, frame, returnTo }} holder={{ holder: "team", team_id: teamId }} /> : null}
+      </>
+    ),
+  };
+}
+
+function teamItems(view: TeamView): SettingsItem[] {
+  const { client, io, role, frame, self, teamId, t, team, seats, invitations, installations, projects, owner, action, online, usage, setUsage } = view;
+  const routed = { client, io, role, frame, self };
+  return [
+    {
+      id: "name",
+      title: "settings.team.name",
+      state: "done",
+      value: team.name,
+      body: <NameSection key={`${team.team_id}:${team.version}`} team={team} owner={owner} action={action} online={online} />,
+    },
+    membersItem(view),
+    githubItem(view),
+    projectsItem(view),
+    secretsItem(view),
+    {
+      id: "usage",
+      title: "settings.team.usage",
+      state: usage?.state ?? null,
+      value: usage?.value ?? null,
+      body: <UsageScreen {...routed} params={{ teamId }} onSummary={setUsage} />,
+    },
+    {
+      id: "audit",
+      title: "settings.team.audit",
+      state: null,
+      value: t(owner ? "settings.team.auditOwner" : "settings.team.auditMember"),
+      body: <AuditScreen {...routed} params={{ teamId }} />,
+    },
+    // チームを消すのは持ち主だけ。メンバーには項目を出さない（決定 120）
+    ...(owner
+      ? [
+          {
+            id: "delete",
+            title: "settings.team.delete",
+            state: null,
+            value: t("settings.team.deleteValue"),
+            body: <DeleteTeamSection team={team} seats={seats} invitations={invitations} installations={installations} projects={projects} action={action} online={online} />,
+          } satisfies SettingsItem,
+        ]
+      : []),
+  ];
+}
+
+// 項目を出せない間に代わりに出す状態。読めていれば null
+function unreadState(read: TeamReads["main"], reload: () => void): ReactNode {
+  switch (read.kind) {
+    case "loading":
+      return <Loading />;
+    case "error":
+      return <ErrorNotice code="unavailable" onRetry={reload} />;
+    case "notFound":
+    case "empty":
+    case "held":
+      return <EmptyState kind="notFound" nextTo="/" />;
+    case "offline":
+      return <EmptyState kind="offlineNotCached" nextTo="/" />;
+    case "rows":
+      return read.value.team === null ? <EmptyState kind="offlineNotCached" nextTo="/" /> : null;
+  }
+}
+
+function TeamBody({ client, io, frame, self, teamId, onKeep, kept }: TeamBodyProps) {
+  const { t } = useI18n();
+  const location = useLocation();
+  const switching = useTeamSwitch(teamId, onKeep);
+  const selector = <TeamPicker client={client} io={io} frame={frame} teamId={teamId} onSelect={switching.request} />;
+  // 項目を開くと検索の値（?item=）が変わるので、読み直さないよう戻り先は path だけにする
+  const returnTo = location.pathname;
+  const { main, reload, ...lists } = useTeamReads(client, io, teamId, returnTo);
   // 書いた後の読み直し（このページの組・枠の一覧）は、書いた後の読み直しの表に任せる
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.team.states.failed" });
   const role = frame.role(null);
   const owner = role === "owner";
   const online = io.online();
-  const detail = read.kind === "rows" ? read.value : null;
-  const team = detail?.team ?? null;
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [secrets, setSecrets] = useState<readonly Secret[] | null>(null);
-  const routed = { client, io, role, frame, self };
-  // 読めていない間も、見出しと区分のタブは出す
-  const unread = (state: ReactNode) => <SettingsFrame tab="team" teamId={teamId} selector={selector} notice={state} items={[]} />;
+  const detail = main.kind === "rows" ? main.value : null;
+  const team = detail?.team ?? null;
   let body;
-  if (read.kind === "loading") body = unread(<Loading />);
-  else if (read.kind === "error") body = unread(<ErrorNotice code="unavailable" onRetry={reload} />);
-  else if (read.kind === "notFound" || read.kind === "empty" || read.kind === "held") body = unread(<EmptyState kind="notFound" nextTo="/" />);
-  else if (detail === null || team === null) body = unread(<EmptyState kind="offlineNotCached" nextTo="/" />);
-  else {
-    const pendingInvitations = Array.isArray(invitations) ? invitations.filter((i) => i.state === "pending").length : 0;
-    const incoming = Array.isArray(transfers) ? transfers.length : 0;
-    const active = Array.isArray(installations) ? installations.filter((i) => i.state === "active") : null;
-    const items: SettingsItem[] = [
-      {
-        id: "name",
-        title: "settings.team.name",
-        state: "done",
-        value: team.name,
-        body: <NameSection key={`${team.team_id}:${team.version}`} team={team} owner={owner} action={action} online={online} />,
-      },
-      {
-        id: "members",
-        title: "settings.team.members",
-        state: "done",
-        value: [t("settings.team.memberCount", { count: detail.seats.length }), ...(owner && pendingInvitations > 0 ? [t("settings.team.invitingCount", { count: pendingInvitations })] : [])].join(" ・ "),
-        body: (
-          <>
-            <SeatsSection {...{ client, io, returnTo }} team={team} seats={detail.seats} owner={owner} action={action} online={online} self={self} />
-            {team.solo === true ? <p className="nd-note">{t("settings.team.soloMembers")}</p> : <InvitationsSection team={team} invitations={invitations} owner={owner} action={action} online={online} />}
-          </>
-        ),
-      },
-      {
-        id: "github",
-        title: "settings.team.github",
-        ...countItem(active?.length ?? null, t("settings.team.githubNone"), () => (active ?? []).map((i) => i.account).join(" ・ ")),
-        body: <GithubSection client={client} io={io} frame={frame} teamId={teamId} solo={team.solo === true} installations={installations} owner={owner} onLinked={githubRead.reload} />,
-      },
-      {
-        id: "projects",
-        title: "settings.team.projects",
-        state: Array.isArray(projects) ? (projects.length === 0 ? "unset" : "done") : null,
-        value: Array.isArray(projects) ? [t("settings.team.projectCount", { count: projects.length }), ...(owner && incoming > 0 ? [t("settings.team.incomingCount", { count: incoming })] : [])].join(" ・ ") : projects === "loading" ? t("common.loading") : null,
-        link: { to: projectsPath(teamId), label: "settings.team.openProjects" },
-      },
-      {
-        id: "secrets",
-        title: "settings.secrets.title",
-        ...countItem(secrets?.length ?? null, t("settings.secrets.none"), (count) => t("settings.secrets.count", { count })),
-        body: (
-          <>
-            <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "team", team_id: teamId }} editable={owner} onList={setSecrets} />
-            {/* PC から転送して登録するのは、登録できる持ち主だけ */}
-            {owner ? <SecretTransfer {...{ client, io, frame, returnTo }} holder={{ holder: "team", team_id: teamId }} /> : null}
-          </>
-        ),
-      },
-      {
-        id: "usage",
-        title: "settings.team.usage",
-        state: usage?.state ?? null,
-        value: usage?.value ?? null,
-        body: <UsageScreen {...routed} params={{ teamId }} onSummary={setUsage} />,
-      },
-      {
-        id: "audit",
-        title: "settings.team.audit",
-        state: null,
-        value: t(owner ? "settings.team.auditOwner" : "settings.team.auditMember"),
-        body: <AuditScreen {...routed} params={{ teamId }} />,
-      },
-      // チームを消すのは持ち主だけ。メンバーには項目を出さない（決定 120）
-      ...(owner
-        ? [
-            {
-              id: "delete",
-              title: "settings.team.delete",
-              state: null,
-              value: t("settings.team.deleteValue"),
-              body: <DeleteTeamSection team={team} seats={detail.seats} invitations={invitations} installations={installations} projects={projects} action={action} online={online} />,
-            } satisfies SettingsItem,
-          ]
-        : []),
-    ];
+  if (detail === null || team === null) {
+    // 読めていない間も、見出しと区分のタブは出す
+    body = <SettingsFrame tab="team" teamId={teamId} selector={selector} notice={unreadState(main, reload)} items={[]} />;
+  } else {
+    const items = teamItems({ client, io, frame, self, teamId, ...lists, t, returnTo, role, owner, online, action, team, seats: detail.seats, usage, setUsage, secrets, setSecrets });
     body = (
       <div data-state="rows">
         <SettingsFrame
