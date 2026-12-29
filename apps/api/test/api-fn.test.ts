@@ -65,8 +65,8 @@ function setup(handler: Handler = echo) {
     webhookSecret: null,
     clock,
     readers: {
-      userOfSubject: async () => ({ userId: USER, boundAuthTime: BOUND_AT }),
-      sessionRevocation: async () => null,
+      userOfSubject: async () => null,
+      loginState: async () => ({ binding: { userId: USER, boundAuthTime: BOUND_AT }, revocation: null }),
       cognitoIdentity: async () => null,
       delegation: async () => null,
       machine: async () => null, mission: async () => null, connectedSession: async () => null,

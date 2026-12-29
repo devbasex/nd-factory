@@ -173,6 +173,7 @@ export function fakeTable() {
       return rows.flatMap((row) => (row === null ? [] : [Object.fromEntries(columns.flatMap((column) => (row[column] === undefined ? [] : [[column, row[column]]])))]));
     },
     async query(table, keyCond, opts) {
+      if (getFailure !== null) throw getFailure;
       const items = [...tableOf(table).values()].filter((row) => matchesKey(row, keyCond)).sort(bySortKey(keyCond.sort?.column ?? "sk"));
       if (opts.descending === true) items.reverse();
       const start = opts.startKey == null ? 0 : items.findIndex((row) => row["sk"] === opts.startKey?.["sk"]) + 1;

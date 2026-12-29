@@ -92,13 +92,16 @@ function setup(opts: { handlers?: Record<string, Handler>; delegation?: Delegati
     webhookSecret: null,
     clock,
     readers: {
-      async userOfSubject(sub) {
-        const row = await table.db.get("users", { pk: `COGNITO#${sub}`, sk: "COGNITO" }, true);
-        return row === null ? null : { userId: row["user_id"] as typeof OWNER, boundAuthTime: String(row["bound_auth_time"]) };
+      async userOfSubject() {
+        return null;
       },
-      async sessionRevocation(sub, sessionId) {
-        const row = await table.db.get("users", { pk: `COGNITO#${sub}`, sk: `REVOKED#${sessionId}` }, true);
-        return row === null ? null : { revokedAt: String(row["revoked_at"]) };
+      async loginState(sub, sessionId) {
+        const row = await table.db.get("users", { pk: `COGNITO#${sub}`, sk: "COGNITO" }, true);
+        const revoked = await table.db.get("users", { pk: `COGNITO#${sub}`, sk: `REVOKED#${sessionId}` }, true);
+        return {
+          binding: row === null ? null : { userId: row["user_id"] as typeof OWNER, boundAuthTime: String(row["bound_auth_time"]) },
+          revocation: revoked === null ? null : { revokedAt: String(revoked["revoked_at"]) },
+        };
       },
       async cognitoIdentity() {
         return null;

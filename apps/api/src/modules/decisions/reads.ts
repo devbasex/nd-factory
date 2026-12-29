@@ -9,7 +9,7 @@ import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
 import { WAKE_WINDOW_MS } from "../local/inputs.ts";
 import { wakeMachines } from "../local/wake.ts";
-import { answerableNow, isHandledElsewhere, notWaitedOf, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable } from "./answerable.ts";
+import { answerableNow, type AwaitReads, isHandledElsewhere, notWaitedOf, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable, sharedAwaitReads } from "./answerable.ts";
 import type { DecisionModuleDeps } from "./index.ts";
 import { readMaterial, readRelay } from "./material.ts";
 import { canRead, isOwnerLogin, loadApproval, stateOf, waitingApprovals } from "./waiting.ts";
@@ -51,12 +51,21 @@ const listView = (ctx: HandlerContext, row: ApprovalRow, answerable: boolean) =>
   issuer: row.issuer ?? null,
 });
 
+const AWAIT_READS = Symbol("decisions.await_reads");
+
+// 1 回の要求の要素どうしで使い回す、待ちの印とリポジトリの読み手
+function awaitReadsOf({ requestScope }: HandlerContext): AwaitReads {
+  const shared = (requestScope.get(AWAIT_READS) as AwaitReads | undefined) ?? sharedAwaitReads();
+  requestScope.set(AWAIT_READS, shared);
+  return shared;
+}
+
 // 一覧の行。どの行も、人が今答えられるかを同じ判定で添える。waiting は行のプロジェクトの待っている依頼で、同じ承認を後から出し直した依頼を探す
 const listViews = (deps: DecisionModuleDeps, ctx: HandlerContext, rows: readonly ApprovalRow[], waiting: readonly ApprovalRow[]) =>
   Promise.all(
     rows.map(async (row) => {
       const nowMs = ctx.clock.epochMs();
-      return { ...listView(ctx, row, await answerableNow({ ...deps, db: ctx.db }, row, waiting, nowMs)), triaged_by: stateOf(row) === "waiting" ? triagedBy(row, nowMs) : null };
+      return { ...listView(ctx, row, await answerableNow({ ...deps, db: ctx.db, reads: awaitReadsOf(ctx) }, row, waiting, nowMs)), triaged_by: stateOf(row) === "waiting" ? triagedBy(row, nowMs) : null };
     }),
   );
 
