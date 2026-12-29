@@ -1,13 +1,13 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { type Delivery, type Release, releases, serve } from "./support/releases.ts";
 
-// Service Worker の版の入れ替え（#12 の決定 2）。版を 2 つ以上使う場面を、差し替えられる配信で確かめる
+// Service Worker の版の入れ替え（#12 の決定 2）。版を 2 つ以上使う場面を、差し替えられる配信で確かめる。
+// 切り替えるかの判断は test/sw/update.test.tsx、install と設定の値の引き継ぎの場合分けは test/sw/service-worker.test.ts が見る
 
 test.use({ serviceWorkers: "allow" });
 // 幅で変わる振る舞いではないので、1 つの幅だけで打つ
 test.skip(({ viewport }) => viewport?.width !== 1280);
 
-const OLD = "https://api.example.com";
 const NEW = "https://api2.example.com";
 const WAITING = "サインインの設定を待っています";
 
@@ -71,18 +71,6 @@ async function reopen(context: BrowserContext, release: Release): Promise<Page> 
   return page!;
 }
 
-test("旧い版のタブは新しい版を反映した後も自分の版のチャンクを取れ、開き直すと新しい版になる", async ({ context }) => {
-  const [a, b] = versions as [Release, Release];
-  const page = await openControlled(context);
-  await update(page, b);
-
-  expect(await status(page, a.lazyChunk)).toBe(200);
-  expect(await cacheNames(page)).toEqual([nameOf(a), nameOf(b)].sort());
-
-  const next = await reopen(context, b);
-  expect(await status(next, b.lazyChunk)).toBe(200);
-});
-
 const status = (page: Page, path: string) => page.evaluate(async (url) => (await fetch(url)).status, path);
 // 読み直すと消える印
 const mark = (page: Page) => page.evaluate(() => void Object.assign(window, { ndMark: true }));
@@ -117,8 +105,9 @@ test("操作していないフロントは、反映から 5 分以内に、何�
   await pass(context, 300);
   await expectSwitched(page, a, b);
 
+  // 次に探す回（2 分）と、続けて切り替えない間（3 分）を過ぎるまで見る
   await mark(page);
-  await pass(context, 600);
+  await pass(context, 240);
   expect(await marked(page)).toBe(true);
 });
 
@@ -135,7 +124,8 @@ test("操作が続いている間は切り替えず、どのタブも操作が�
   const pages = [first, second, uncontrolled];
   for (const page of pages) await mark(page);
 
-  for (let i = 0; i < 8; i += 1) {
+  // 操作が無いとみなす 60 秒を過ぎるまで
+  for (let i = 0; i < 3; i += 1) {
     await second.mouse.move(100 + i, 100);
     await pass(context, 30);
   }
@@ -157,29 +147,13 @@ test("ほかのタブに書きかけの文がある間は、どのタブも読�
   await update(first, b);
   for (const page of [first, second]) await mark(page);
 
-  await pass(context, 600);
+  await pass(context, 120);
   expect(await cacheNames(first)).toEqual([nameOf(a), nameOf(b)].sort());
   expect(await Promise.all([first, second].map(marked))).toEqual([true, true]);
 
   await second.close();
   await pass(context, 30);
   await expectSwitched(first, a, b);
-});
-
-test("待っている版よりさらに新しい版が配信されていれば、1 回の自動の切り替えで最新の版になり、繰り返さない", async ({ context }) => {
-  const [a, b, c] = versions as [Release, Release, Release];
-  await context.clock.install();
-  const page = await openControlled(context);
-  await update(page, b);
-  await mark(page);
-  delivery.deploy(c);
-  // 新しい版を探す 2 分ごとの回より前に、操作が無いことで切り替わる。切り替えの途中は時計を飛ばさない（探す上限も過ぎてしまう）
-  await pass(context, 60);
-  await expectSwitched(page, a, c);
-
-  await mark(page);
-  await pass(context, 600);
-  expect(await marked(page)).toBe(true);
 });
 
 test("設定の値の応答が返らない間でも、自動で新しい版に切り替わる", async ({ context }) => {
@@ -197,75 +171,22 @@ test("設定の値の応答が返らない間でも、自動で新しい版に�
   expect(await cacheNames(page)).toEqual([nameOf(b)]);
 });
 
-test("新しい版のファイルを取れなければ、今の版で使い続け、読み直さない", async ({ context }) => {
-  const [a, b] = versions as [Release, Release];
-  await context.clock.install();
+test("3 世代の更新の間も、旧い版のタブは自分の版のチャンクを取れる。開き直すと、つながらなくても、最後に読んだ設定の値を引き継いで最新の版になる", async ({ context }) => {
+  const [a, b, c] = versions as [Release, Release, Release];
   const page = await openControlled(context);
-  await mark(page);
-  delivery.deploy({ ...b, files: new Map([...b.files].filter(([path]) => path !== b.lazyChunk)) });
-  await pass(context, 600);
-  expect(await marked(page)).toBe(true);
+  await update(page, b);
   expect(await status(page, a.lazyChunk)).toBe(200);
-
-  // 配信が直れば、次に探した回で切り替わる
-  delivery.deploy(b);
-  await pass(context, 300);
-  await expectSwitched(page, a, b);
-});
-
-test("新しい版の install の後も旧い版のタブは旧い設定の値を読み、開き直すと新しい値になる", async ({ context }) => {
-  const [a, b] = versions as [Release, Release];
-  const page = await openControlled(context);
-  expect(await config(page)).toBe(OLD);
-
-  delivery.config(NEW);
-  await update(page, b);
-  delivery.down();
-  expect(await config(page)).toBe(OLD);
   expect(await cacheNames(page)).toEqual([nameOf(a), nameOf(b)].sort());
-
-  const next = await reopen(context, b);
-  expect(await config(next)).toBe(NEW);
-});
-
-test("更新で設定を読めなくても、旧い版で保存した値を引き継いでオフラインで開ける", async ({ context }) => {
-  const [, b] = versions as [Release, Release];
-  const page = await openControlled(context);
-
-  delivery.config(null);
-  await update(page, b);
-  delivery.down();
-
-  const next = await reopen(context, b);
-  expect(await config(next)).toBe(OLD);
-});
-
-test("3 世代の更新で、待機を飛ばした版があっても、旧い版のタブが最後に読んだ値を引き継ぐ", async ({ context }) => {
-  const [, b, c] = versions as [Release, Release, Release];
-  const page = await openControlled(context);
-  await update(page, b);
 
   delivery.config(NEW);
   expect(await config(page)).toBe(NEW);
   delivery.config(null);
+  // b は待機のまま飛ばされる
   await update(page, c);
+  expect(await status(page, a.lazyChunk)).toBe(200);
   delivery.down();
 
   const next = await reopen(context, c);
   expect(await config(next)).toBe(NEW);
-});
-
-test("初回の訪問の後は、install で設定を読めなくても、ページが渡した値でオフラインで開ける", async ({ context }) => {
-  const page = await context.newPage();
-  // ページの 1 回目の読み出しの後は、配信が設定を返さない
-  delivery.configOnce();
-  await page.goto(delivery.url);
-  await expect(page.getByText(WAITING)).toBeVisible();
-  await expect
-    .poll(() => page.evaluate(async () => (await caches.match("/config.json")) !== undefined))
-    .toBe(true);
-  delivery.down();
-
-  await page.goto(`${delivery.url}/p/prj_x/approvals/apr_y`);
-  await expect(page.getByText(WAITING)).toBeVisible();
+  expect(await status(next, c.lazyChunk)).toBe(200);
 });

@@ -98,6 +98,13 @@ describe("Service Worker", () => {
     expect([...sw.stores.get("nd-shell-v2")!.keys()].sort()).toEqual(["/assets/index-abc.js", "/config.json", "/index.html"]);
   });
 
+  it("殻のファイルを 1 つでも取れなければ、install を失敗させて、今の版を使い続けさせる", async () => {
+    const sw = await load(online("first"));
+    vi.stubGlobal("caches", { ...sw.caches, open: async (name: string) => ({ ...(await sw.caches.open(name)), addAll: async () => Promise.reject(new TypeError("404")) }) });
+    await expect(sw.lifecycle("install")).rejects.toThrow("404");
+    expect(sw.calls).not.toContain("skipWaiting");
+  });
+
   it("install で、API の要求（POST）を Service Worker に通さない決まりを足す。足せなくても保存は終える", async () => {
     const sw = await load(online("first"));
     const addRoutes = vi.fn(async () => Promise.reject(new TypeError("unsupported")));

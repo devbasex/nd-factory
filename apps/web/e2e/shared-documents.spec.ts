@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { listOf, newWorld, serveLocal } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// R22 の共有文書（docs/nd-factory/detail/documents.md の「共有文書」）。幅と、枠の中の止まりは、本物のブラウザーでだけ確かめられる
+// R22 の共有文書（docs/nd-factory/detail/documents.md の「共有文書」）。幅と、枠の中の止まりだけをここで見る。一覧・版・ダウンロード・消された文書は test/shared-documents-screen.test.tsx が見る
 
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const [REPORT, OLD] = ["doc_01935b4e-7c2a-7d10-8f3e-00000000c001", "doc_01935b4e-7c2a-7d10-8f3e-00000000c002"];
@@ -13,7 +13,7 @@ const HTML = `<!doctype html><html><head><meta name="viewport" content="width=de
 const at = new Date(Date.now() - 60_000).toISOString();
 const entry = (id: string, title: string, updated_at: string) => ({ kind: "document", depth: 0, title, path: `${PROJECT}/${id}/index.html`, format: "html", size: 100, listed: true, changed: false, updated_at });
 
-async function open(page: Page, query: string, over: Record<string, unknown> = {}) {
+async function open(page: Page, query: string) {
   const shared = { project_id: PROJECT, repository: "acme/shared-documents-of-the-team" };
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(
@@ -25,49 +25,26 @@ async function open(page: Page, query: string, over: Record<string, unknown> = {
         ]),
         "documents.get": { ok: true, item: { ...shared, commit: LATEST, path: `${PROJECT}/${REPORT}/index.html`, format: "html", text: HTML, title: TITLE, updated_at: at } },
         "documents.history": { ok: true, item: { ...shared, document_id: REPORT, versions: [{ commit: LATEST, committed_at: at, deleted: false }, { commit: PAST, committed_at: "2026-01-01T00:00:00.000Z", deleted: false }] } },
-        ...over,
       },
     }),
   );
   await signIn(page, `/p/${PROJECT}/docs?${query}`);
 }
 
-const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-
-test("文書の ID の URL で本文を読め、どの幅でも横にはみ出さない。スクリプトは動かない", async ({ page }, info) => {
+test("長い題と幅の広い表のある文書を、狭い幅でも広い幅でも横にはみ出さずに読め、スクリプトは動かない", async ({ page }) => {
   await open(page, `doc=${REPORT}`);
   const frame = page.locator("iframe.nd-docs-html");
   await expect(page.frameLocator("iframe.nd-docs-html").getByRole("heading", { name: "2 案の比較" })).toBeVisible();
-  const box = (await frame.boundingBox())!;
-  if (info.project.name === "phone") expect(box.width).toBeGreaterThanOrEqual(320);
-  expect(box.height).toBeGreaterThanOrEqual(380);
-  expect(await fits(page)).toBe(true);
+  for (const [width, least] of [[360, 320], [1280, 400]] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.getByRole("button", { name: "ダウンロード" })).toBeVisible();
+    // 640 px を跨ぐと枠を描き直すので、描き終わるまで待つ
+    await expect(async () => {
+      const box = (await frame.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(least);
+      expect(box.height).toBeGreaterThanOrEqual(380);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    }, `${width} px`).toPass({ timeout: 5_000 });
+  }
   expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
-  for (const name of ["URL をコピー", "ダウンロード"]) await expect(page.getByRole("button", { name })).toBeVisible();
-  const saved = page.waitForEvent("download");
-  await page.getByRole("button", { name: "ダウンロード" }).click();
-  expect((await saved).suggestedFilename()).toBe(`${TITLE}.html`);
-  await page.getByLabel("バージョン", { exact: true }).selectOption(PAST);
-  await expect(page).toHaveURL(new RegExp(`doc=${REPORT}&ref=commit%3A${PAST}$`));
-});
-
-test("一覧から文書を選んで読め、古い文書は開くまで畳まれている", async ({ page }, info) => {
-  await open(page, "repo=shared_documents");
-  const list = page.getByRole("navigation", { name: "文書の一覧" });
-  await expect(list.getByRole("link", { name: TITLE })).toBeVisible();
-  const old = list.getByRole("link", { name: "料金の画面の流れの図" });
-  await expect(old).toBeHidden();
-  await list.getByText("古い文書").click();
-  await expect(old).toBeVisible();
-  expect(await fits(page)).toBe(true);
-  await list.getByRole("link", { name: TITLE }).click();
-  await expect(page.locator("iframe.nd-docs-html")).toBeVisible();
-  if (info.project.name === "phone") await expect(list).toBeHidden();
-});
-
-test("消された文書の案内と版の選択が、どの幅でも読める", async ({ page }) => {
-  await open(page, `doc=${REPORT}`, { "documents.get": { ok: false, status: 409, reason: "shared_document_deleted" } });
-  await expect(page.getByRole("heading", { name: "この文書は削除されました" })).toBeVisible();
-  await expect(page.getByLabel("バージョン", { exact: true })).toBeVisible();
-  expect(await fits(page)).toBe(true);
 });

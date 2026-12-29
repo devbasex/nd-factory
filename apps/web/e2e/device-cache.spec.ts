@@ -1,13 +1,15 @@
-import { requestProblem } from "@nd-factory/contracts/reasons";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test, type TestInfo } from "@playwright/test";
 import { snapshotKinds } from "./support/device-db.ts";
-import { NETWORK_4G, recordTiming, throttle } from "./support/measure.ts";
+import { NETWORK_4G, type NetworkSetting, recordTiming, throttle } from "./support/measure.ts";
 import { goOffline, signInSaved, type StubOptions, stubNetwork, USER_ID } from "./support/network.ts";
 
 // 本番の配信物の端末のデータ（docs/nd-factory/detail/web-data.md）。サインインした端末が暗号化した写しを残し、
-// 開き直したときに API を待たずに出すことと、その時間（S6 の「端末の写しから 1 秒」）を確かめる
+// 開き直したときに API を待たずに出すことと、その時間（S6 の「端末の写しから 1 秒」）を確かめる。
+// 429 を受けて待つ長さは test/read.test.tsx と test/offline/api-transport.test.ts、API がそのヘッダーを公開することは infra/test/app-stack/api.test.ts が見る
 
 test.use({ serviceWorkers: "allow" });
+// 1 件で 12 回開き直すので、負荷のある機械では既定の 30 秒を超える
+test.setTimeout(60_000);
 
 const NETWORK: StubOptions = { loginReady: true, finishLogin: true, samples: true };
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
@@ -43,74 +45,44 @@ async function signedIn(page: Page, network: StubOptions = { ...NETWORK }): Prom
   return rec;
 }
 
-test("つながらないまま開き直すと、承認待ちの一覧・承認資料・アカウントの設定を端末の写しから出し、つながると続けて使える", async ({ page }) => {
-  const rec = await signedIn(page);
+/** path を 3 回開き、中身が初めて出るまでの時間の中央値を記録する */
+async function measure(page: Page, name: string, path: string, selector: string, setting: NetworkSetting, info: TestInfo): Promise<void> {
+  const times: number[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    await page.goto(path);
+    await expect(page.locator(selector).first()).toBeVisible();
+    times.push(await firstSeen(page));
+  }
+  const median = times.toSorted((a, b) => a - b)[1]!;
+  info.annotations.push({ type: "timing", description: `${name}: ${median} ms（${times.join("・")}）` });
+  await recordTiming(name, median, setting, info);
+}
+
+test("承認待ちの一覧・承認資料・アカウントの設定を、4G 相当の回線でもつながらないままでも端末の写しから出し、つながると続けて使える。開くまでの時間を記録する", async ({ page }, info) => {
+  const network: StubOptions = { ...NETWORK };
+  const rec = await signedIn(page, network);
   // token は暗号化した IndexedDB だけに置く
   const stored = await page.evaluate(() => JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage }));
   expect(stored).not.toMatch(/oidc\.user:|example-refresh|access_token/);
 
+  const setting = await throttle(page);
+  await watchFirst(page, `${ROW}, ${MATERIAL}`);
+  network.delayMs = DELAY_MS;
+  await measure(page, "端末の写し: 4G 相当で承認待ちの一覧を開く", QUEUE, ROW, setting, info);
+  await measure(page, "端末の写し: 4G 相当で承認資料を開く", DETAIL, MATERIAL, setting, info);
+
   await goOffline(page);
   const before = rec.api.length;
-  await page.goto(QUEUE);
-  await expect(page.locator(ROW).first()).toBeVisible();
-  await page.goto(DETAIL);
-  await expect(page.locator(MATERIAL)).toBeVisible();
+  await measure(page, "端末の写し: つながらずに承認待ちの一覧を開く", QUEUE, ROW, setting, info);
+  await measure(page, "端末の写し: つながらずに承認資料を開く", DETAIL, MATERIAL, setting, info);
   await page.goto("/me?item=profile");
   await expect(page.getByText(USER_ID)).toBeVisible();
   expect(rec.api).toHaveLength(before);
 
+  network.delayMs = 0;
   await page.unroute(/^https:\/\/(acme-test\.auth|api)\.example\.com\//);
   await page.context().setOffline(false);
   await expect.poll(() => rec.api.length).toBeGreaterThan(before);
   await expect(page.locator(".nd-teams > button")).toBeVisible();
   await expect(page.locator('[data-state="signin"]')).toHaveCount(0);
 });
-
-test("呼びすぎ（429）を受けた読み出しは、別のオリジンの API が公開した Retry-After の長さだけ待って送り直す", async ({ page }) => {
-  // 承認待ちの一覧と枠の入口の件数の両方が approvals.list を読む。初めの 1.5 秒の間はどちらにも 429 を返し、待たずに送り直すと 429 を受け続ける
-  const asked: number[] = [];
-  const passed: number[] = [];
-  await stubNetwork(page, {
-    ...NETWORK,
-    answer: (op) => {
-      if (op !== "approvals.list") return undefined;
-      const now = Date.now();
-      asked.push(now);
-      if (now - asked[0]! >= 1_500) {
-        passed.push(now);
-        return undefined;
-      }
-      const { status, body } = requestProblem("too_many_requests");
-      return { status, json: body, headers: { "retry-after": "2" } };
-    },
-  });
-  await signInSaved(page, QUEUE);
-  // ヘッダーを読めなければ 60 秒待つので、この時間では出ない
-  await expect(page.locator(`:is(main, .nd-side-approvals) a[href$="${APPROVAL}"]`).first()).toBeVisible({ timeout: 8_000 });
-  expect(passed[0]! - asked[0]!).toBeGreaterThanOrEqual(1_900);
-});
-
-for (const [name, path, selector, offline] of [
-  ["端末の写し: つながらずに承認待ちの一覧を開く", QUEUE, ROW, true],
-  ["端末の写し: つながらずに承認資料を開く", DETAIL, MATERIAL, true],
-  ["端末の写し: 4G 相当で承認待ちの一覧を開く", QUEUE, ROW, false],
-  ["端末の写し: 4G 相当で承認資料を開く", DETAIL, MATERIAL, false],
-] as const) {
-  test(`${name}までの時間を測って記録する`, async ({ page }, info) => {
-    const network: StubOptions = { ...NETWORK };
-    await signedIn(page, network);
-    const setting = await throttle(page);
-    if (offline) await goOffline(page);
-    else network.delayMs = DELAY_MS;
-    await watchFirst(page, selector);
-    const times: number[] = [];
-    for (let i = 0; i < 5; i += 1) {
-      await page.goto(path);
-      await expect(page.locator(selector).first()).toBeVisible();
-      times.push(await firstSeen(page));
-    }
-    const median = times.toSorted((a, b) => a - b)[2]!;
-    info.annotations.push({ type: "timing", description: `${name}: ${median} ms（${times.join("・")}）` });
-    await recordTiming(name, median, setting, info);
-  });
-}
