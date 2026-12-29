@@ -47,7 +47,7 @@ describe("実行の会話を読めない理由（#1458）", () => {
   });
 });
 
-describe("実行の会話の役（#1963）", () => {
+describe("実行の会話の発言（#3337）", () => {
   const LINES = [
     { type: "user", uuid: "u-1", message: { role: "user", content: "見本の指示" } },
     { type: "assistant", uuid: "a-1", message: { id: "m-1", role: "assistant", content: [{ type: "text", text: "見本の答え" }] } },
@@ -59,15 +59,15 @@ describe("実行の会話の役（#1963）", () => {
     call: async (_name: string, [asked]: { cursor?: string }[]) => ({ kind: "response", result: { ok: true, results: [{ ok: true, items: asked!.cursor === undefined ? [item] : [], next_cursor: null }] } }),
   } as unknown as RouteClient<"R17">;
 
-  it.each<[string, SessionQueue, string, string]>([
-    ["Issue の実行", { runs: [{ repo: "web", issue: 7, talks: [talkOf()] }], talks: [] } as unknown as SessionQueue, "worker", "ワーカー"],
-    ["計画の判断", queueOf(talkOf()), "referee", "レフェリー"],
-  ])("%s の会話は、AI の発言のまとまりの頭にだけ、受け持つ役のアイコンと名前を出す", async (_name, queue, role, name) => {
+  it.each<[string, SessionQueue]>([
+    ["Issue の実行", { runs: [{ repo: "web", issue: 7, talks: [talkOf()] }], talks: [] } as unknown as SessionQueue],
+    ["計画の判断", queueOf(talkOf())],
+  ])("%s の会話は、AI の発言に役の名前の行も絵も付けず、発言だけを出す", async (_name, queue) => {
     const { host } = render(<RunTalkBody client={reading} place={PLACE} queue={queue} talk={TALK} search="" halted={false} nowMs={NOW} />);
     await until(() => expect(host.textContent).toContain("見本の続き"));
     const rows = [...host.querySelectorAll('[data-part="talk-flow"] > li')];
-    expect(rows.map((row) => row.querySelector(".nd-speaker")?.textContent ?? null)).toEqual([null, name, null]);
-    expect(rows[1]!.querySelector(".nd-role-icon")!.getAttribute("data-ai-role")).toBe(role);
+    expect(rows.map((row) => [...row.children].map((el) => el.classList.contains("nd-unit")))).toEqual([[true], [true], [true]]);
+    expect(rows.map((row) => row.querySelector(".nd-unit-body")!.textContent)).toEqual(["見本の指示", "見本の答え", "見本の続き"]);
   });
 });
 

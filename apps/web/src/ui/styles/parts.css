@@ -218,33 +218,3 @@
   border: 1px solid var(--color-border);
   padding: var(--space-1) var(--space-2);
 }
-/* 役のアイコン。丸い下地で、状態の印と見分ける */
-.nd-role-icon {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  inline-size: 24px;
-  block-size: 24px;
-  border-radius: 50%;
-  vertical-align: middle;
-}
-.nd-role-icon > svg {
-  inline-size: 18px;
-  block-size: 18px;
-}
-.nd-role-icon[data-ai-role="organizer"] {
-  background: var(--color-role-organizer-bg);
-  color: var(--color-role-organizer-text);
-}
-.nd-role-icon[data-ai-role="butler"] {
-  background: var(--color-role-butler-bg);
-  color: var(--color-role-butler-text);
-}
-.nd-role-icon[data-ai-role="referee"] {
-  background: var(--color-role-referee-bg);
-  color: var(--color-role-referee-text);
-}
-.nd-role-icon[data-ai-role="worker"] {
-  background: var(--color-role-worker-bg);
-  color: var(--color-role-worker-text);
-}
