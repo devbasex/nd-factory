@@ -1,0 +1,6 @@
+{
+  "term": "送り済みの位置の行",
+  "context": "execution",
+  "meaning": "会話ログをどこまで受けたかを、会話ごとに持つ行。設計だけがあり、作っていない",
+  "source": "issues/3522/design.md"
+}

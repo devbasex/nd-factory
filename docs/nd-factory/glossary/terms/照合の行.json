@@ -1,0 +1,6 @@
+{
+  "term": "照合の行",
+  "context": "execution",
+  "meaning": "手元のマシンの要求を確かめるための、token の要約値・サーバーの nonce・要求の数だけを持つ小さい行。設計だけがあり、作っていない",
+  "source": "issues/3522/design.md"
+}

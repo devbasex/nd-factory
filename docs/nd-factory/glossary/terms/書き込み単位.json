@@ -1,0 +1,6 @@
+{
+  "term": "書き込み単位",
+  "context": "execution",
+  "meaning": "DynamoDB の書き込みの費用の数え方。1 KB までの 1 行の書き込みが 1 で、まとめ書き（トランザクション）は 2 倍になる",
+  "source": "issues/3522/design.md"
+}
