@@ -3,7 +3,7 @@ import { connectorsOn } from "@nd-factory/contracts/connectors";
 import type { ConnectorProof, connectorProofsRequest } from "@nd-factory/contracts/machine-endpoint";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import type { SessionAccountGroup } from "@nd-factory/contracts/rows/account-groups";
-import { connectorAppCodec, connectorAppKey, connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorLimitCodec, connectorLimitKey, connectorProofCodec, connectorProofKey } from "@nd-factory/contracts/rows/connectors";
+import { connectorAppCodec, connectorAppKey, connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorLimitCodec, connectorLimitKey, connectorProofCodec, connectorProofKey, isChosenProject } from "@nd-factory/contracts/rows/connectors";
 import { type MachineRow, type SealedSecrets, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import { CONNECTOR_PROOF_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
@@ -80,8 +80,8 @@ async function hasApp(db: Db, { app, connector }: ConnectorConnectionRow): Promi
   return (await load(db, connectorAppCodec, connectorAppKey({ holder_id: app.team_id, connector }), TABLE))?.row.app_id === app.app_id;
 }
 
-/** 確かめ終えた相手が、この種類のコネクタを今使えるか。呼び出しのたびに読む */
-export async function readUsableConnector(db: Db, flags: Pick<FeatureFlags, "valuesFor">, caller: ConnectorCaller, connector: string): Promise<UsableConnector> {
+/** 確かめ終えた相手が、この種類のコネクタを今使えるか。呼び出しのたびに読む。isOpen は、相手のプロジェクトが公開のリポジトリを含むか（GitHub に問い合わせるので、答えで変わるときだけ呼ぶ） */
+export async function readUsableConnector(db: Db, flags: Pick<FeatureFlags, "valuesFor">, caller: ConnectorCaller, connector: string, isOpen: () => Promise<boolean>): Promise<UsableConnector> {
   const on = connectorsOn(new Map((await flags.valuesFor(caller.userId)).map((flag) => [flag.name, flag.on])));
   if (!on.some(({ id }) => id === connector)) return { ok: false, refusal: "disabled" };
   const [usable, limit, connections] = await Promise.all([
@@ -94,7 +94,10 @@ export async function readUsableConnector(db: Db, flags: Pick<FeatureFlags, "val
   // 同じグループの接続が使えなくても（本人が無効にしたときも）、「どのグループでも使う」接続へは落とさない。別のアカウントで黙って続けると、取り違えになる
   const chosen = own.length > 0 ? own : shared;
   // 使う範囲から外したプロジェクトも、無効と同じに断る
-  const enabled = chosen.filter((row) => row.enabled !== false && (row.scope === undefined || isInScope(row.scope, caller.projectId)));
+  const inScope = chosen.filter((row) => row.enabled !== false && (row.scope === undefined || isInScope(row.scope, caller.projectId)));
+  // 公開のリポジトリを含むプロジェクトは、つないだ後に見えたか公開に変わったものも、本人が選ぶまで使わせない
+  const isPicked = (row: ConnectorConnectionRow) => isChosenProject(row, caller.projectId);
+  const enabled = inScope.every(isPicked) || !(await isOpen()) ? inScope : inScope.filter(isPicked);
   if (chosen.length > 0 && enabled.length === 0) return { ok: false, refusal: "turned_off" };
   const connection = enabled.find((row) => row.state === "connected") ?? enabled[0];
   if (connection === undefined || !(await hasApp(db, connection))) return { ok: false, refusal: "not_connected" };

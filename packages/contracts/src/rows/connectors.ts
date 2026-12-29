@@ -53,6 +53,8 @@ const connectorConnectionColumns = {
   enabled: z.boolean().optional(),
   // 使う範囲（docs/nd-factory/plugins.md の「委任の範囲」）。無ければ、すべてのプロジェクト
   scope: pluginScope.optional(),
+  // 使うプロジェクトに選んで入れたもの。公開のリポジトリを含むプロジェクトでは、ここにあるときだけ使う。無ければ、まだ選んでいない
+  chosen_project_ids: z.array(idOf("prj")).optional(),
   connected_at: utcDateTime,
   updated_at: utcDateTime,
 };
@@ -60,6 +62,8 @@ const connectorConnectionColumns = {
 const connectorConnectionRowV1 = overwriteRow(1, connectorConnectionColumns);
 export const connectorConnectionRow = overwriteRow(2, { ...connectorConnectionColumns, account_group: heldAccountGroup.optional() });
 export type ConnectorConnectionRow = z.infer<typeof connectorConnectionRow>;
+/** 使うプロジェクトに、選んで入れたか */
+export const isChosenProject = ({ chosen_project_ids = [] }: Pick<ConnectorConnectionRow, "chosen_project_ids">, projectId: string): boolean => chosen_project_ids.some((id) => id === projectId);
 export const connectorConnectionKey = (row: Pick<ConnectorConnectionRow, "holder_id" | "connection_id">): RowKey => ({ pk: holderPk(row), sk: `CONNECTION#${row.connection_id}` });
 
 // 許可の途中（HOLDER#<利用者> / FLOW#<state>）。つなぐかつなぎ直すのを始めると作り、戻りを受け取ると消し、残りは TTL で消える

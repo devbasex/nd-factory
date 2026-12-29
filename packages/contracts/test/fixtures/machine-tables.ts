@@ -32,7 +32,7 @@ export const CONNECTOR_FN_GRANTS: TableGrants = {
   connectors: ["GetItem", "Query", "PutItem", "DeleteItem", "Scan"],
   users: ["GetItem"],
   teams: ["GetItem"],
-  projects: ["GetItem"],
+  projects: ["GetItem", "Query"],
   local: ["GetItem"],
   saas: ["Query"],
   audit: ["PutItem"],

@@ -214,7 +214,7 @@ export async function setup({ on = ["connectors", "connectors.notion"], canTouch
   // 中継が呼び出しのたびに行う確かめ。証明 → コネクタの順
   const call = async (proof: string, connector = "notion") => {
     const found = await caller(proof);
-    return found === null ? "proof_refused" : readUsableConnector(e.userDb, flags, found, connector);
+    return found === null ? "proof_refused" : readUsableConnector(e.userDb, flags, found, connector, async () => false);
   };
   const proofs = () => e.table.rows("connectors").filter((row) => row["sk"] === "PROOF");
   const audits = () => e.table.rows("audit").filter((row) => row["operation"] === "machine.connector_proofs.create");

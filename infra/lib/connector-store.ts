@@ -59,7 +59,9 @@ export function addConnectorFunction(stack: Stack, { names, webOrigin, connector
     fn.addToRolePolicy(new PolicyStatement({ actions: actions.map((a) => `dynamodb:${a}`), resources: targets.map((t) => t.table.tableArn) }));
   allow(["GetItem", "Query", "Scan", "PutItem", "DeleteItem"], connectors.table);
   // 証明の確かめと、残せない接続の見分け
-  allow(["GetItem"], tables.users, tables.teams, tables.projects, tables.local);
+  allow(["GetItem"], tables.users, tables.teams, tables.local);
+  // 区切りの読みは、プロジェクトのリポジトリに公開のものがあるかを確かめるため
+  allow(["GetItem", "Query"], tables.projects);
   allow(["Query"], tables.saas);
   allow(["PutItem"], tables.audit);
   // DynamoDB が、表 local を読むときに関数の権限で鍵を使う
