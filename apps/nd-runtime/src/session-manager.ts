@@ -80,6 +80,7 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
     maskOf: secrets.maskOf,
     screenMask: secrets.screenMask,
     startOf: instructions.startOf,
+    underway: instructions.underway,
     values: {
       takeSecrets: secrets.takeSecrets,
       takeGivenSecrets: secrets.takeGivenSecrets,

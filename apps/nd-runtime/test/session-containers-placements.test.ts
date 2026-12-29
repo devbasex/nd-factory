@@ -150,6 +150,26 @@ describe("共有文書の置き場（#862）", () => {
   });
 });
 
+describe("ローカル検証環境の入口（#2948）", () => {
+  it("トグルが On なら、動いているセッションに nd-app を置く。検証環境を連れて止めていなければ、止まった知らせに名前を添えない", async () => {
+    h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    docker.containers.set("nd-relay-collector", { running: true, labels: {}, args: [] });
+    server.sessionInstructions = [instruction()];
+    server.enabledTeams = [TEAM];
+    server.featureFlags = [{ name: "local_environment", on: true }];
+    server.documentPlaces = [{ session_id: SES, place: { web_origin: "https://nd.example.com", team_id: TEAM, project_id: "prj_01890a5d-ac96-774b-bcce-0000000000b1", github_repo: null } }];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => docker.calls.some((c) => c.includes(NAMES.container) && c.at(-1)?.includes("runtime nd-app") === true));
+    server.sessionInstructions = [instruction({ kind: "stop", generation: 2 })];
+    await h.runUntil(() => server.sessionReports.some((r) => r.kind === "stopped"));
+    expect(server.sessionReports.find((r) => r.kind === "stopped")).not.toHaveProperty("local_env");
+    expect(server.invalid).toBe(0);
+  });
+});
+
 describe("短いセッション ID の一覧（#989）", () => {
   const RUNNING = [{ session_id: SES, state: "running" as const }];
   const NUMBERS_FILE = "/opt/nd-session/session-numbers.json";

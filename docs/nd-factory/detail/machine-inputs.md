@@ -38,7 +38,7 @@ covers:
 | 仕事 | 書き戻す結果 |
 | --- | --- |
 | `write_triage_outcome` | 捌く者の返し |
-| `write_relay_result` | 捌く者の返しでない依頼。[設定の案](api.md#設定の案)・[転送の案](../secret-transfer.md#相談しながら送る)・[別のセッションへの指示](session-messages.md)・[使った機能](../feature-usage.md#セッションの中で読む)（`nd-feature-usage`）・[手元の Chrome](nd-browser.md)・[ストレージの返し](storage-cleanup.md)。書ける置き場は、この 6 つに決めてある |
+| `write_relay_result` | 捌く者の返しでない依頼。[設定の案](api.md#設定の案)・[転送の案](../secret-transfer.md#相談しながら送る)・[別のセッションへの指示](session-messages.md)・[使った機能](../feature-usage.md#セッションの中で読む)（`nd-feature-usage`）・[手元の Chrome](nd-browser.md)・[ストレージの返し](storage-cleanup.md)・[ローカル検証環境の操作](local-environments.md#つなぐ所)（`nd-app`）。書ける置き場は、この 7 つに決めてある |
 
 - **[`nd-diagnose`](../runtime-log-reading.md) の結果だけは、この仕事を通さない**。本体がログと状態から選んだ結果を、同じ書き方でセッションのコンテナへ直に書く
 - **サーバーへの送りと、依頼の並びは本体に残す**。コンテナの部分は端末キーを持たないためである。コンテナの部分が受けるのは、セッションの ID・置き場・依頼の ID・結果だけである

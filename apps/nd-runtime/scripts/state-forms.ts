@@ -5,6 +5,7 @@ import { fileSchema as approvalAnswers } from "../src/approval-answers.ts";
 import { detachRecord } from "../src/detach-record.ts";
 import { choicesSchema } from "../src/dev-containers.ts";
 import { localEnvRecord } from "../src/local-env/records.ts";
+import { localEnvSession } from "../src/local-env/sessions.ts";
 import { ownService } from "../src/own-service.ts";
 import { runningRecord } from "../src/pc-stops.ts";
 import { recordsFile as queueAdds } from "../src/queue-adds.ts";
@@ -27,6 +28,7 @@ export const STATE_FORMS: Readonly<Record<string, z.ZodType>> = {
   "detach.json": detachRecord,
   "dev-containers.json": choicesSchema,
   "issue-titles.json": savedTitlesFile,
+  "local-env-sessions.json": z.array(localEnvSession),
   "local-envs.json": z.array(localEnvRecord),
   "own-service.json": ownService,
   "pause-log.json": pauseLog,

@@ -136,11 +136,11 @@ type PipedResult = { readonly from: CommandResult; readonly to: CommandResult };
 export type PipeRunner = (from: readonly string[], to: readonly string[], opts: { input: string; timeoutMs: number }) => Promise<PipedResult>;
 
 /** 本物の実行器。起動できないか、時間内に終わらなければ投げる（時間切れは `code: "ABORT_ERR"`） */
-export function createPipeRunner(command: string): PipeRunner {
+export function createPipeRunner(command: string, env?: NodeJS.ProcessEnv): PipeRunner {
   return async (from, to, { input, timeoutMs }) => {
     const signal = AbortSignal.timeout(timeoutMs);
     const start = (args: readonly string[]) => {
-      const child = spawn(command, [...args], { stdio: ["pipe", "pipe", "pipe"], signal, killSignal: "SIGKILL" });
+      const child = spawn(command, [...args], { stdio: ["pipe", "pipe", "pipe"], signal, killSignal: "SIGKILL", ...(env === undefined ? {} : { env }) });
       // 先に終わった相手へ書いた失敗は、終了コードで分かる
       child.stdin.on("error", () => undefined);
       return child;
