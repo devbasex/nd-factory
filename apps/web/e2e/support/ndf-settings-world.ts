@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { listOf, type LocalWorld, machineRow, newWorld, serveLocal, sessionRow } from "./local-server.ts";
 import { stubNetwork } from "./network.ts";
 
-// ndf設定（R23）の e2e の作り物の世界。ndf-settings.spec.ts と、アクションを数える budget.spec.ts（N1〜N3）が使う。
+// ndf設定（R23）の作り物の世界。ndf-settings.spec.ts と、アクションを数える単体テスト（apps/web/test/action-tasks.test.tsx の N1〜N3）が使う。
 // 所有PC 1 台・リポジトリのセッション 1 つで、ユーザーの値 implement.fix_turns = 3、リポジトリの値 = 5 を持つ
 
 export const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000c001";
@@ -45,7 +45,7 @@ export const reading = (over: Row = {}): Row => ({
 export const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 
-export async function serveNdfSettings(page: Page, rows: Row[] = [reading()]): Promise<LocalWorld> {
+export function ndfSettingsWorld(rows: Row[] = [reading()]): LocalWorld {
   // 自分で作成したコンテナ（dev-0）もマシンにあるが、表示する場所には出さない（#1374）
   const world = newWorld({ session: sessionRow({ container_id: SES, session_id: SES, name: "acme-web" }), machine: machineRow({ runtime_version: "0.10.0", places: [{ container_id: "dev-0", container_name: "acme-dev", state: "running", last_seen_at: "2026-01-02T00:00:00.000Z", removed_at: null }] }) });
   world.replies = {
@@ -79,6 +79,11 @@ export async function serveNdfSettings(page: Page, rows: Row[] = [reading()]): P
     "ndf_setting_pulls.create": { ok: true, item: { change_id: CHANGE, state: "pending" } },
     "ndf_setting_changes.withdraw": { ok: true, item: { change_id: CHANGE, state: "withdrawn" } },
   };
+  return world;
+}
+
+export async function serveNdfSettings(page: Page, rows?: Row[]): Promise<LocalWorld> {
+  const world = ndfSettingsWorld(rows);
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
   return world;

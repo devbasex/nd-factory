@@ -4,7 +4,7 @@ import { isSelf } from "@nd-factory/core/auth";
 import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
-import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import { ndfSettingRefusal } from "@nd-factory/core/ndf-setting";
 import { SESSION_DOCKERFILE_PATH, sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
@@ -70,45 +70,60 @@ function dockerfileRefusal(machine: Pick<MachineRow, "runtime_version" | "runtim
   return sessionDockerfileViolations(dockerfile.content).length > 0 ? refuse(409, "ndf_setting_invalid") : null;
 }
 
-// 変える先は、見ているセッションのリポジトリだけ。PC がオフラインでも受け、つながったら渡す
-export const pullCreateHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
-  const { project_id, machine_id, place, changes, dockerfile } = raw as CreateItem;
-  const { principal } = ctx;
-  const machine = isSelf(principal) ? await ownMachine(ctx, machine_id) : null;
-  if (!isSelf(principal) || machine === null) return NOT_FOUND;
+// 設定の値の変更を断る理由。効く範囲がセッションの外に広がるので、セッションの中の定義は使わない
+async function changesRefusal(db: Db, machineId: string, changes: readonly NdfRepositoryChange[], nowMs: number): Promise<HandlerOutput | null> {
+  if (changes.length === 0) return null;
+  const definitions = await readDefinitions(db, machineId, NDF_PC_PLACE, nowMs);
+  if (definitions === null) return refuse(409, "ndf_setting_not_read");
+  if (new Set(changes.map((c) => c.key)).size !== changes.length) return refuse(409, "ndf_setting_invalid");
+  for (const { key, value, expected } of changes) {
+    if (value === null && expected === null) return refuse(409, "ndf_setting_changed");
+    const refusal = ndfSettingRefusal(definitions.find((d) => d.key === key), "repo", value);
+    if (refusal !== null) return refuse(409, refusal);
+  }
+  return null;
+}
+
+type PullTarget = { readonly machine: MachineRow; readonly container: SessionContainerRow; readonly repository: { readonly github_repo: string; readonly primary: boolean } };
+
+// 変える先のリポジトリ。見ているセッションのものだけを受け、変えられなければ断る理由を返す
+async function pullTarget(ctx: HandlerContext, { project_id, machine_id, place }: CreateItem): Promise<PullTarget | HandlerOutput> {
+  const machine = await ownMachine(ctx, machine_id);
+  if (machine === null) return NOT_FOUND;
   const container = (await load<SessionContainerRow>(ctx.db, sessionContainerCodec, sessionContainerKey({ machine_id: machine.machine_id, session_id: place }), "local"))?.row;
   if (container === undefined || container.state === "deleting" || container.project_id !== project_id) return NOT_FOUND;
   const refused = developmentRefused(container, machine);
   if (refused !== null) return refused;
   if (!supportsFeature(machine, "repository_settings")) return refuse(409, "runtime_outdated");
   const allowed = await allowedRepository(ctx.db, machine, project_id, container.repository);
-  if ("reason" in allowed) return refuse(allowed.status, allowed.reason);
-  const nowMs = ctx.clock.epochMs();
+  return "reason" in allowed ? refuse(allowed.status, allowed.reason) : { machine, container, repository: allowed.repository };
+}
+
+// 操作の記録に残す変更の種類。after は書く値、before はフロントで見ていた値で、無いものは null
+function auditOf(key: string, after: string | null, before: string | null) {
+  const written = before === null ? ("add" as const) : ("change" as const);
+  return { scope: "repo" as const, key, action: after === null ? ("remove" as const) : written };
+}
+
+// PC がオフラインでも受け、つながったら渡す
+export const pullCreateHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
+  const item = raw as CreateItem;
+  const { changes, dockerfile } = item;
+  const { principal } = ctx;
+  if (!isSelf(principal)) return NOT_FOUND;
+  const target = await pullTarget(ctx, item);
+  if ("result" in target) return target;
+  const { machine, container, repository } = target;
   if (changes.length === 0 && dockerfile === undefined) return refuse(409, "ndf_setting_invalid");
-  if (dockerfile !== undefined) {
-    const refusal = dockerfileRefusal(machine, allowed.repository.primary, dockerfile);
-    if (refusal !== null) return refusal;
-  }
-  if (changes.length > 0) {
-    // 効く範囲がセッションの外に広がるので、セッションの中の定義は使わない
-    const definitions = await readDefinitions(ctx.db, machine.machine_id, NDF_PC_PLACE, nowMs);
-    if (definitions === null) return refuse(409, "ndf_setting_not_read");
-    if (new Set(changes.map((c) => c.key)).size !== changes.length) return refuse(409, "ndf_setting_invalid");
-    for (const { key, value, expected } of changes) {
-      if (value === null && expected === null) return refuse(409, "ndf_setting_changed");
-      const refusal = ndfSettingRefusal(definitions.find((d) => d.key === key), "repo", value);
-      if (refusal !== null) return refuse(409, refusal);
-    }
-  }
-  const row = { ...newPull(ctx.clock, principal.userId), machine_id: machine.machine_id, project_id: container.project_id, place: container.session_id, repository: allowed.repository.github_repo, changes: [...changes], ...(dockerfile === undefined ? {} : { dockerfile }) };
+  const nowMs = ctx.clock.epochMs();
+  const refused = (dockerfile === undefined ? null : dockerfileRefusal(machine, repository.primary, dockerfile)) ?? (await changesRefusal(ctx.db, machine.machine_id, changes, nowMs));
+  if (refused !== null) return refused;
+  const row = { ...newPull(ctx.clock, principal.userId), machine_id: machine.machine_id, project_id: container.project_id, place: container.session_id, repository: repository.github_repo, changes: [...changes], ...(dockerfile === undefined ? {} : { dockerfile }) };
   return {
     result: { ok: true, item: { change_id: row.change_id, state: row.state } },
     writes: [pullToCreate(row)],
     // Dockerfile の変更は、ファイルの場所をキーにして残す。中身は残さない
-    auditSettings: [
-      ...changes.map(({ key, value, expected }) => ({ scope: "repo" as const, key, action: value === null ? ("remove" as const) : expected === null ? ("add" as const) : ("change" as const) })),
-      ...(dockerfile === undefined ? [] : [{ scope: "repo" as const, key: SESSION_DOCKERFILE_PATH, action: dockerfile.content === null ? ("remove" as const) : dockerfile.expected === null ? ("add" as const) : ("change" as const) }]),
-    ],
+    auditSettings: [...changes.map(({ key, value, expected }) => auditOf(key, value, expected)), ...(dockerfile === undefined ? [] : [auditOf(SESSION_DOCKERFILE_PATH, dockerfile.content, dockerfile.expected)])],
     afterCommit: async () => {
       await wakeMachines(deps, ctx.db, principal.userId, { type: "settings", machineId: machine.machine_id });
     },

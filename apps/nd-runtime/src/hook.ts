@@ -80,12 +80,15 @@ type ContextFiles = { readonly numbers: string; readonly project: string; readon
 /** hook が呼ばれた会話の置き場と、起動のしかた。`startedMs` は、この hook のプロセスが始まった時刻 */
 type HookContext = { readonly place: HookPlace; readonly io: Io; readonly noRelay: boolean; readonly interactive: boolean; readonly startedMs: number; readonly files: ContextFiles };
 
+/** 起動の引数と、置き場の差し替え。`wait` なら裏でフロントの文を待つ。`startedMs` は、このプロセスが始まった時刻 */
+type HookOptions = { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string; languageFile?: string; workDir?: string; awaitingFile?: string; ndf?: CommandRunner };
+
 /**
  * hook の本体。標準入力の JSON から、始まった会話のセッションファイルを書き、終わった会話のものを消す（nd ランタイムは、消えたら残りを送り切る）。
  * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、フロントの答えを渡すときと、応答の途中にフロントの文を渡すときと、中継が送る文の印を残すときと、短いセッション ID を会話の文脈として渡すときのほかは何も出さない。
  * `wait` なら裏でフロントの文を待ち、来たら標準エラーに出して 2 を返す（Claude Code が会話へ渡す）。`startedMs` は、このプロセスが始まった時刻
  */
-export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string; languageFile?: string; workDir?: string; awaitingFile?: string; ndf?: CommandRunner } = {}): Promise<number> {
+export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: HookOptions = {}): Promise<number> {
   try {
     const chunks: Buffer[] = [];
     for await (const chunk of io.stdin) chunks.push(Buffer.from(chunk));
@@ -98,30 +101,44 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     if (input.hook_event_name === "SessionStart" && !("dev" in place) && underOrganizerRelay(io.env)) await rm(opts.awaitingFile ?? AWAITING_FILE, { force: true }).catch(() => undefined);
     // 人が話しかけられない会話は、セッションファイルも印も書かず、問いも文も受け渡さない
     if (!(await speaksToPerson(place, input.session_id, io.env))) return 0;
-    const noRelay = (io.env[NO_RELAY_ENV] ?? "") !== "";
-    if ("tool_name" in input) {
-      await onQuestion(place.dir, input, io, noRelay, signal);
-      return 0;
-    }
-    const files = { numbers: opts.numbersFile ?? SESSION_NUMBERS_FILE, project: opts.projectFile ?? SESSION_PROJECT_FILE, language: opts.languageFile ?? SESSION_LANGUAGE_FILE, settings: pcSettingsPath(io.env, io.home, "user"), ndf: opts.ndf ?? createCommandRunner("ndf", io.env), ...(opts.workDir === undefined ? {} : { work: opts.workDir }) };
-    // 会話の圧縮でも SessionStart が来る。始まりの時刻を変えない。圧縮で消えた短いセッション ID と設定の写しは伝え直す
-    if ("source" in input && input.source === "compact") {
-      if (opts.wait !== true) await giveStartContext(place, input.session_id, files, io);
-      return 0;
-    }
-    // 待つ hook があると、対話でない起動（`claude -p`）は終わらなくなる
-    const interactive = !noRelay && io.env[ENTRYPOINT_ENV] === INTERACTIVE_ENTRYPOINT;
-    if (input.hook_event_name === "PostToolBatch") {
-      await passContext(place.dir, input, io, interactive);
-      return 0;
-    }
-    return await onConversation(input, { place, io, noRelay, interactive, startedMs: opts.startedMs ?? createClock().epochMs(), files }, opts.wait === true, signal);
+    return await onInput(input, place, io, signal, opts);
   } catch {
     // 例外の文には入力の一部が入り得るので出さない
     io.err("nd ランタイム: この会話をフロントと連携するファイルを読み書きできませんでした");
   }
   return 0;
 }
+
+/** 出来事の種類ごとの役目に渡す。終了コードを返す */
+async function onInput(input: HookInput, place: HookPlace, io: Io, signal: AbortSignal | undefined, opts: HookOptions): Promise<number> {
+  const noRelay = (io.env[NO_RELAY_ENV] ?? "") !== "";
+  if ("tool_name" in input) {
+    await onQuestion(place.dir, input, io, noRelay, signal);
+    return 0;
+  }
+  const files = contextFilesOf(io, opts);
+  // 会話の圧縮でも SessionStart が来る。始まりの時刻を変えない。圧縮で消えた短いセッション ID と設定の写しは伝え直す
+  if ("source" in input && input.source === "compact") {
+    if (opts.wait !== true) await giveStartContext(place, input.session_id, files, io);
+    return 0;
+  }
+  // 待つ hook があると、対話でない起動（`claude -p`）は終わらなくなる
+  const interactive = !noRelay && io.env[ENTRYPOINT_ENV] === INTERACTIVE_ENTRYPOINT;
+  if (input.hook_event_name === "PostToolBatch") {
+    await passContext(place.dir, input, io, interactive);
+    return 0;
+  }
+  return await onConversation(input, { place, io, noRelay, interactive, startedMs: opts.startedMs ?? createClock().epochMs(), files }, opts.wait === true, signal);
+}
+
+const contextFilesOf = (io: Io, opts: HookOptions): ContextFiles => ({
+  numbers: opts.numbersFile ?? SESSION_NUMBERS_FILE,
+  project: opts.projectFile ?? SESSION_PROJECT_FILE,
+  language: opts.languageFile ?? SESSION_LANGUAGE_FILE,
+  settings: pcSettingsPath(io.env, io.home, "user"),
+  ndf: opts.ndf ?? createCommandRunner("ndf", io.env),
+  ...(opts.workDir === undefined ? {} : { work: opts.workDir }),
+});
 
 /** 質問のツールの出来事。問いが開いたらフロントの答えを待って渡し、答えが通ったら閉じる */
 async function onQuestion(relay: string, input: QuestionInput, io: Io, noRelay: boolean, signal: AbortSignal | undefined): Promise<void> {

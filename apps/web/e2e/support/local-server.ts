@@ -189,38 +189,39 @@ function inState(rows: readonly Row[], state: unknown, world: LocalWorld): Row[]
   return rows.filter((row) => ended(row) === (state === "ended"));
 }
 
+/** 1 つの操作に答える。入力の件数だけ結果を並べ、受け持たない操作は null を返す。フロントの全体を jsdom に描く単体テスト（apps/web/test/support/whole-app.tsx）も使う */
+export async function answerLocal(world: LocalWorld, name: string, items: readonly Row[]): Promise<unknown[] | null> {
+  if (!(LOCAL_OPERATIONS.includes(name) || name in world.replies)) return null;
+  world.calls.push({ name, item: items[0] ?? {} });
+  const resultOf = (one: Row): unknown => {
+    // 関数の結果は、入力の要素ごとに作る（session_queues.list のように、要素ごとに違う行を返す操作）
+    if (name in world.replies) {
+      const reply = world.replies[name];
+      return typeof reply === "function" ? (reply as (item: Row) => unknown)(one) : reply;
+    }
+    if (name === "machines.list") return listOf([world.machine]);
+    if (name === "local_sessions.list") {
+      if (world.session === null) return { ok: false, status: 404, reason: "not_found" };
+      return listOf(one["session_id"] === undefined ? inState([world.session, ...world.others], one["state"], world) : [[world.session, ...world.others].find((row) => row["session_id"] === one["session_id"] && row["machine_id"] === one["machine_id"]) ?? world.others.find((row) => row["session_id"] === one["session_id"]) ?? world.session]);
+    }
+    if (name !== "local_messages.list") return listOf([]);
+    world.repliedAt.push(Date.now());
+    return pageOf(world.chunksOf[`${String(one["machine_id"])}/${String(one["session_id"])}`] ?? world.chunksOf[String(one["session_id"])] ?? world.chunks, one);
+  };
+  return Promise.all(items.map(resultOf));
+}
+
 // stubNetwork の後で呼ぶ（後から足した差し替えが先に当たり、ほかの経路は先の差し替えへ渡す）
 export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
   await page.route(`${API}/v1/**`, async (route: Route) => {
     const req = route.request();
+    if (req.method() !== "POST") return route.fallback();
     // /v1/<資源>/<操作> が操作の名前 <資源>.<操作> に当たる
     const name = new URL(req.url()).pathname.replace(/^\/v1\//, "").replace("/", ".");
-    if (req.method() !== "POST" || !(LOCAL_OPERATIONS.includes(name) || name in world.replies)) return route.fallback();
+    const json = await answerLocal(world, name, JSON.parse(req.postData() ?? "[]") as Row[]);
+    if (json === null) return route.fallback();
     const origin = req.headers()["origin"] ?? "*";
-    const items = JSON.parse(req.postData() ?? "[]") as Row[];
-    const item = items[0] ?? {};
-    world.calls.push({ name, item });
-    const resultOf = (one: Row): unknown => {
-      // 関数の結果は、入力の要素ごとに作る（session_queues.list のように、要素ごとに違う行を返す操作）
-      if (name in world.replies) {
-        const reply = world.replies[name];
-        return typeof reply === "function" ? (reply as (item: Row) => unknown)(one) : reply;
-      }
-      if (name === "machines.list") return listOf([world.machine]);
-      if (name === "local_sessions.list") {
-        if (world.session === null) return { ok: false, status: 404, reason: "not_found" };
-        return listOf(one["session_id"] === undefined ? inState([world.session, ...world.others], one["state"], world) : [[world.session, ...world.others].find((row) => row["session_id"] === one["session_id"] && row["machine_id"] === one["machine_id"]) ?? world.others.find((row) => row["session_id"] === one["session_id"]) ?? world.session]);
-      }
-      if (name !== "local_messages.list") return listOf([]);
-      world.repliedAt.push(Date.now());
-      return pageOf(world.chunksOf[`${String(one["machine_id"])}/${String(one["session_id"])}`] ?? world.chunksOf[String(one["session_id"])] ?? world.chunks, one);
-    };
-    return route.fulfill({
-      status: 200,
-      headers: { "access-control-allow-origin": origin, "access-control-allow-headers": "authorization, content-type" },
-      // 結果は、入力の件数だけ並べる
-      json: await Promise.all(items.map(resultOf)),
-    });
+    return route.fulfill({ status: 200, headers: { "access-control-allow-origin": origin, "access-control-allow-headers": "authorization, content-type" }, json });
   });
 }
 

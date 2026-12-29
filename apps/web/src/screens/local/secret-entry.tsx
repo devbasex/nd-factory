@@ -184,15 +184,8 @@ function sendEntries(action: SettingsAction, plan: Plan, [first, ...rest]: reado
   return action.run("secrets.create", { ...createValues(change, value), ...(group === undefined ? {} : { account_group: group }) }, { ids: holder }, "local.secretEntry.registered", registered);
 }
 
-export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Props) {
-  const { t, locale } = useI18n();
-  const online = io.online();
-  const input = useEntryInput(plan, kept);
-  const { edits, edit, reentering } = input;
-
-  const entries = secretEntriesOf(plan);
-  const { title, tool, places, common } = outlineOf(entries[0]!.change, edits, locale);
-  const { place, delivery } = common;
+/** カードが読むものと、そこから決まるアカウントグループの選び方。chosen は、人が選んだアカウントグループ */
+function useCardRead({ client, io, returnTo }: Pick<Props, "client" | "io" | "returnTo">, place: SecretEntryPlace, chosen: AccountGroupRef | null) {
   const holderKey = JSON.stringify(holderOf(place));
   // 登録先を本人に替えたときに分かっているよう、登録先によらず読む
   const readsGroups = useContext(FeatureFlagsContext).get("account_groups") === true;
@@ -206,77 +199,96 @@ export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Pro
     [holderKey, returnTo, readsGroups],
   );
   const read = useScreenRead(spec, client, io);
-  const action = useSettingsAction(client, io, { returnTo, failed: "screens.secrets.failed", reload: read.reload, rejectedKey });
-
   const known = valueOf(read) ?? NOT_READ;
   const needsGroups = readsGroups && place.holder === "user";
   const ownGroups = needsGroups ? known.groups : [];
+  // 選ぶアカウントグループ。1 つだけの人には無い
   const groups = ownGroups !== null && ownGroups.length > 1 ? ownGroups : [];
   // 読み直しに失敗して前の値が残っているときも、グループが増えたかが分からないので、読めたとは扱わない
   const isGroupsUnread = needsGroups && (known.groups === null || (read.kind === "rows" && read.failedAt !== null));
   // 選んだものが消えていれば、選び直してもらう
-  const group = groups.find(({ account_group }) => account_group === edits.group)?.account_group;
-  const rows = entries.map((entry) => rowOf(entry, common, input, { ...known, groups: ownGroups }));
+  const group = groups.find(({ account_group }) => account_group === chosen)?.account_group;
+  return { read, registered: { ...known, groups: ownGroups }, groups, group, isGroupChosen: groups.length === 0 || group !== undefined, isGroupsUnread };
+}
+
+/** 入力の進み。open はまだ登録していないもの、entering は値の欄を出すもの、filled は値を入れたもの、completes はツールの値がすべてそろう登録か */
+function progressOf(rows: readonly Row[], reentering: boolean) {
   const open = rows.filter(({ state }) => state === "open");
   const entering = reentering ? rows : open;
   const filled = entering.filter(({ isBlank }) => !isBlank);
-  const feed = useContext(SessionFeedContext);
-  // 確認の相手。ツールの分からないものは、確かめる方法が無い
-  const target = toolIdOf(rows[0]!.change) === null ? null : checkTargetOf(feed, projectIdsOf(place));
   // 値が 2 つ以上のツールは、すべてそろう登録でだけ確認する。入れ始める前は、そろえて入れるものとして出す
-  const completes = reentering || filled.length === 0 || filled.length === open.length;
+  return { open, entering, filled, completes: reentering || filled.length === 0 || filled.length === open.length };
+}
+
+type Registering = { readonly rows: readonly Row[]; readonly filled: readonly Row[]; readonly group: AccountGroupRef | undefined; readonly checksAfter: CheckTarget | null };
+
+/** 値を入れたものを登録し、続けて確認を頼む。外れた欄があれば、理由を出して何も送らない */
+function registerFilled(action: SettingsAction, plan: Plan, input: EntryInput, { rows, filled, group, checksAfter }: Registering): void {
+  const found = Object.fromEntries(filled.map((row) => [row.index, errorsIn(row)] as const).filter(([, wrong]) => Object.keys(wrong).length > 0));
+  input.setErrors(found);
+  if (Object.keys(found).length > 0) return;
+  input.clear();
+  const sending = filled.map(({ index, state, change, existing, written }) => ({ index, state, change, existing, group, value: written }));
+  sendEntries(action, plan, sending, (sent) => {
+    const secretIds = rows.flatMap(({ index, existing }) => sent.get(index) ?? existing?.secret_id ?? []);
+    if (checksAfter !== null) startCheck(action, plan, checksAfter, secretIds);
+  });
+}
+
+export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Props) {
+  const { t, locale } = useI18n();
+  const online = io.online();
+  const input = useEntryInput(plan, kept);
+  const { edits, edit, reentering } = input;
+
+  const entries = secretEntriesOf(plan);
+  const { title, tool, places, common } = outlineOf(entries[0]!.change, edits, locale);
+  const { place, delivery } = common;
+  const { read, registered, groups, group, isGroupChosen, isGroupsUnread } = useCardRead({ client, io, returnTo }, place, edits.group);
+  const action = useSettingsAction(client, io, { returnTo, failed: "screens.secrets.failed", reload: read.reload, rejectedKey });
+  const { busy } = action;
+
+  const rows = entries.map((entry) => rowOf(entry, common, input, registered));
+  const { open, entering, filled, completes } = progressOf(rows, reentering);
+  const target = targetOf(useContext(SessionFeedContext), rows[0]!.change);
   const checksAfter = completes ? checkableOf(target) : null;
 
-  const register = () => {
-    const found = Object.fromEntries(filled.map((row) => [row.index, errorsIn(row)] as const).filter(([, wrong]) => Object.keys(wrong).length > 0));
-    input.setErrors(found);
-    if (Object.keys(found).length > 0) return;
-    input.clear();
-    const sending = filled.map(({ index, state, change, existing, written }) => ({ index, state, change, existing, group, value: written }));
-    sendEntries(action, plan, sending, (sent) => {
-      const secretIds = rows.flatMap(({ index, existing }) => sent.get(index) ?? existing?.secret_id ?? []);
-      if (checksAfter !== null) startCheck(action, plan, checksAfter, secretIds);
-    });
-  };
-
   if (edits.closed && open.length > 0) return <ClosedEntry title={title} onReopen={() => edit({ closed: false })} />;
-  const registration = { frame, target, checksAfter, delivery, online, busy: action.busy, isReady: read.kind !== "loading" && !isGroupsUnread && filled.length > 0 && (reentering || groups.length === 0 || group !== undefined), onRegister: register };
+  // 入れ直しでは、登録済みの行のアカウントグループのまま入れ替える
+  const isReady = read.kind !== "loading" && !isGroupsUnread && filled.length > 0 && (reentering || isGroupChosen);
+  const registration = { frame, target, checksAfter, delivery, online, busy, isReady, onRegister: () => registerFilled(action, plan, input, { rows, filled, group, checksAfter }) };
+  const decline = () => {
+    input.clear();
+    edit({ closed: true });
+  };
   return (
     <section data-part="secret-entry" aria-label={t("local.secretEntry.title")}>
       <h2>{title}</h2>
       {rows.map((row) => (
         <div key={row.index} className="nd-secret-entry" data-entry={row.index} data-state={row.state}>
           {entering.includes(row) ? (
-            <EntryFields row={row} savedName={plannedName(plan, row.index)} tool={tool} input={input} online={online} busy={action.busy} canUse={!isGroupsUnread} onUseRegistered={() => sendEntries(action, plan, [{ ...row, group, value: null }])} />
+            <EntryFields row={row} savedName={plannedName(plan, row.index)} tool={tool} input={input} online={online} busy={busy} canUse={!isGroupsUnread} onUseRegistered={() => sendEntries(action, plan, [{ ...row, group, value: null }])} />
           ) : (
-            <p>
-              <code>{plannedName(plan, row.index)}</code> <StatusBadge tone="done" labelKey="screens.secrets.tools.entryDone" />
-            </p>
+            <EntryDone name={plannedName(plan, row.index)} />
           )}
         </div>
       ))}
-      {isGroupsUnread && online && read.kind !== "loading" && read.kind !== "held" ? <GroupsUnread onRetry={read.reload} /> : null}
+      {isGroupsUnread && online ? <GroupsUnread read={read} /> : null}
       <ActionNotes action={action} online={online} />
       <AskDialog action={action} />
       {open.length > 0 || reentering ? null : (
-        <RegisteredCheck client={client} io={io} returnTo={returnTo} tool={tool} rows={rows} target={target} busy={action.busy} onCheck={(to, secretIds) => startCheck(action, plan, to, secretIds)} onReenter={input.reenter} />
+        <RegisteredCheck client={client} io={io} returnTo={returnTo} tool={tool} rows={rows} target={target} busy={busy} onCheck={(to, secretIds) => startCheck(action, plan, to, secretIds)} onReenter={input.reenter} />
       )}
       {reentering ? (
         <RegisterActions {...registration}>
-          <Button disabled={action.busy} onClick={input.clear}>
+          <Button disabled={busy} onClick={input.clear}>
             {t("local.secretEntry.check.keep")}
           </Button>
         </RegisterActions>
       ) : null}
       {open.length === 0 ? null : (
-        <RegisterActions {...registration} settings={<EntrySettings {...{ frame, places, common, tool, groups, edit }} group={group} busy={action.busy} />} footer={<TransferLink place={place} />}>
-          <Button
-            disabled={action.busy}
-            onClick={() => {
-              input.clear();
-              edit({ closed: true });
-            }}
-          >
+        <RegisterActions {...registration} settings={<EntrySettings {...{ frame, places, common, tool, groups, group, busy, edit }} />} footer={<TransferLink place={place} />}>
+          <Button disabled={busy} onClick={decline}>
             {t("local.secretEntry.decline")}
           </Button>
         </RegisterActions>
@@ -285,11 +297,21 @@ export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Pro
   );
 }
 
-/** アカウントグループの一覧を読めなかった知らせ。もう一度読めるまで、登録させない */
-function GroupsUnread({ onRetry }: { onRetry: () => void }) {
+/** 登録し終えた 1 件 */
+function EntryDone({ name }: { name: string }) {
+  return (
+    <p>
+      <code>{name}</code> <StatusBadge tone="done" labelKey="screens.secrets.tools.entryDone" />
+    </p>
+  );
+}
+
+/** アカウントグループの一覧を読めなかった知らせ。もう一度読めるまで、登録させない。読んでいる間は出さない */
+function GroupsUnread({ read }: { read: ReturnType<typeof useCardRead>["read"] }) {
   const { t, guideMode } = useI18n();
+  if (read.kind === "loading" || read.kind === "held") return null;
   const happened = t("local.secretEntry.groupsUnread");
-  const retry = <Button onClick={onRetry}>{t("common.retry")}</Button>;
+  const retry = <Button onClick={read.reload}>{t("common.retry")}</Button>;
   return (
     <div className="nd-error" role="alert" data-part="groups-unread">
       {guideMode === "beginner" ? (
@@ -349,6 +371,8 @@ function EntryFields({ row, savedName, tool, input, online, busy, canUse, onUseR
 }
 
 type Target = ReturnType<typeof checkTargetOf>;
+/** 確認の相手。ツールの分からないものは、確かめる方法が無い */
+const targetOf = (feed: Parameters<typeof checkTargetOf>[0], change: SecretEntryChange): Target => (toolIdOf(change) === null ? null : checkTargetOf(feed, projectIdsOf(change.place)));
 /** 確認を頼める相手。PC の更新が要るか、相手が無ければ null */
 const checkableOf = (target: Target): CheckTarget | null => (target === "outdated" ? null : target);
 

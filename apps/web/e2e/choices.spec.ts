@@ -1,5 +1,4 @@
 import { expect, type Page, test } from "@playwright/test";
-import { resetDevice } from "./support/combos.ts";
 import { oddChoices, smallTargets } from "./support/measure.ts";
 
 // チェックボックスとラジオボタンの見た目（#928）。印は文字に合わせた大きさにし、押せる範囲だけを下限の大きさに保つ。
@@ -19,41 +18,36 @@ const markOf = (page: Page, selector: string) =>
       return { backgroundColor, borderTopColor, opacity };
     });
 
-test.beforeEach(async ({ page }) => {
-  await resetDevice(page);
+test("「所有PC」のチェックボックスは、狭い幅でも広い幅でも、印を文字に合わせ、押せる範囲を保つ", async ({ page }) => {
+  for (const [item, part] of [["teams", "machine-teams"], ["environment", "auto-update"]] as const) {
+    await page.goto(machine(item));
+    const section = page.locator(`[data-part="${part}"]`);
+    await expect(section.getByRole("checkbox").first()).toBeVisible();
+    if (item === "teams") await expect(section.locator("ul")).toHaveCSS("list-style-type", "none");
+    for (const width of [360, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      const at = `${part} ${width}px`;
+      expect(await oddChoices(page), at).toEqual([]);
+      expect(await smallTargets(page), at).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), at).toBe(true);
+    }
+  }
 });
 
-for (const width of [360, 1440]) {
-  for (const [item, part] of [["teams", "machine-teams"], ["environment", "auto-update"]] as const) {
-    test(`幅 ${width} px の「所有PC」の ${part} は、印を文字に合わせ、押せる範囲を保つ`, async ({ page }, testInfo) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(machine(item));
-      const section = page.locator(`[data-part="${part}"]`);
-      await expect(section.getByRole("checkbox").first()).toBeVisible();
-      expect(await oddChoices(page)).toEqual([]);
-      expect(await smallTargets(page)).toEqual([]);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      if (item === "teams") await expect(section.locator("ul")).toHaveCSS("list-style-type", "none");
-      await section.screenshot({ path: testInfo.outputPath(`${part}.png`) });
-    });
-  }
-}
-
-for (const forcedColors of ["none", "active"] as const) {
-  test(`選択中・押せない状態・フォーカスを見分けられる（forced-colors: ${forcedColors}）`, async ({ page }, testInfo) => {
+test("選択中・押せない状態・フォーカスを、強制カラーの有無のどちらでも見分けられる", async ({ page }) => {
+  await page.goto(PROJECTS_NEW);
+  const radio = page.locator('[data-candidate="acme/ui"] input[type="radio"]');
+  await radio.check();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(radio).toBeFocused();
+  for (const forcedColors of ["none", "active"] as const) {
     await page.emulateMedia({ forcedColors });
-    await page.goto(PROJECTS_NEW);
-    const radio = page.locator('[data-candidate="acme/ui"] input[type="radio"]');
-    await radio.check();
-    expect(await oddChoices(page)).toEqual([]);
+    expect(await oddChoices(page), forcedColors).toEqual([]);
     const [on, off, disabled] = [await markOf(page, "main input[type=radio]:checked"), await markOf(page, "main input[type=radio]:enabled:not(:checked)"), await markOf(page, "main input[type=radio]:disabled")];
-    expect(on.backgroundColor).not.toBe(off.backgroundColor);
-    expect(on.borderTopColor).not.toBe(off.borderTopColor);
-    expect(Number(disabled.opacity)).toBeLessThan(Number(off.opacity));
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Shift+Tab");
-    await expect(radio).toBeFocused();
-    await expect(radio).toHaveCSS("outline-style", "solid");
-    await page.locator('[data-section="repositories"]').screenshot({ path: testInfo.outputPath("choices.png") });
-  });
-}
+    expect(on.backgroundColor, forcedColors).not.toBe(off.backgroundColor);
+    expect(on.borderTopColor, forcedColors).not.toBe(off.borderTopColor);
+    expect(Number(disabled.opacity), forcedColors).toBeLessThan(Number(off.opacity));
+    await expect(radio, forcedColors).toHaveCSS("outline-style", "solid");
+  }
+});

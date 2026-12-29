@@ -13,6 +13,7 @@ import { purgeDeletedTeams, purgeTeam, type ScheduledDeps } from "../../src/entr
 import { createProjectsOfTeams } from "../../src/modules/projects/rows.ts";
 import { TEAM_DELETE_MAX_SEATS } from "../../src/modules/teams/delete.ts";
 import { createTeamHandlers } from "../../src/modules/teams/index.ts";
+import { seedKidsRows } from "./kids-rows.ts";
 
 // チームを消す（teams.delete。#131）。ハンドラーと偽の表で、消すもの・断る条件と、定期ジョブが残りの行を消し終えることを確かめる。値は作り物だけ
 
@@ -125,6 +126,17 @@ describe("teams.delete（チームを消す。#131）", () => {
     expect(teamRows(table)).toEqual([]);
     expect(table.rows("secrets")).toEqual([]);
     expect(table.row("local", { pk: `TEAM#${TEAM}`, sk: "PURGE_TEAM" })).toBeUndefined();
+  });
+
+  it("前の版が書いたチャイルドモードの印・子ども・同意の行が残るチームも消せて、定期ジョブがその行も消す", async () => {
+    const table = fakeTable();
+    seedTeam(table);
+    seedKidsRows(table, TEAM, OWNER);
+    const out = await call(table, OWNER);
+    expect(out.result).toEqual({ ok: true, item: { team_id: TEAM } });
+    expect(await commit(table, out.writes)).toEqual({ ok: true });
+    expect(await purgeDeletedTeams(scheduledDeps(table))).toMatchObject({ done: 1, left: 0 });
+    expect(teamRows(table)).toEqual([]);
   });
 
   it("残り時間が足りなければ削除待ちの行を残して partial、次の回が消し終える", async () => {

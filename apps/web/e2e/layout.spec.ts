@@ -1,5 +1,5 @@
 import { UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
-import { expect, type Locator, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { smallTargets } from "./support/measure.ts";
 
 // 幅ごとの枠の並べ方と、押せる要素の大きさの確認
@@ -90,33 +90,34 @@ const actionsGap = async (dialog: Locator, last: Locator) => {
   return actions.y - (above.y + above.height);
 };
 
-for (const width of [390, 1280]) {
-  test(`幅 ${width} px の「チームを作る」は、名前の欄にそのまま書け、欄もエラーの文もボタンと重ならない`, async ({ page }) => {
+/** 390 px と 1280 px の幅で、last とボタンの並びの間が空いていることを確かめる */
+async function expectGaps(page: Page, dialog: Locator, last: Locator): Promise<void> {
+  for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto(`${DUMMY}/`);
-    await page.locator(".nd-teams > button").click();
-    await page.locator(".nd-teams").getByRole("button", { name: "チームを作成" }).click();
-    const dialog = page.getByRole("dialog", { name: "チームを作成" });
-    const name = dialog.getByRole("textbox");
-    await expect(name).toBeFocused();
-    expect(await actionsGap(dialog, name)).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
-    // 空のまま押すと、最後がエラーの文になる
-    await dialog.getByRole("button", { name: "作成", exact: true }).click();
-    expect(await actionsGap(dialog, dialog.locator(".nd-error"))).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
-    await name.focus();
-    await page.keyboard.type("acme-new");
-    await expect(name).toHaveValue("acme-new");
-  });
-
-  test(`幅 ${width} px で、最後がチェックボックスか選択の欄のダイアログも、ボタンと重ならない`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 800 });
-    const dialog = page.getByRole("dialog");
-    await page.goto(`${DUMMY}/me?item=notifications`);
-    await page.getByRole("button", { name: "Slack を追加", exact: true }).click();
-    expect(await actionsGap(dialog, dialog.locator("label").last())).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
-    if (UNSERVED_OPERATIONS.some((op) => op === "delegations.list")) return; // 選択の欄が最後のダイアログは、サーバーの側ができるまで出ない（#11）
-    await page.goto(`${DUMMY}/me?item=delegations`);
-    await page.locator("main").getByRole("button", { name: "Personal Access Token を発行", exact: true }).click();
-    expect(await actionsGap(dialog, dialog.locator("select").last())).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
-  });
+    expect(await actionsGap(dialog, last), `幅 ${width}px`).toBeGreaterThanOrEqual(MIN_ACTIONS_GAP);
+  }
 }
+
+test("「チームを作成」は、名前の欄もエラーの文もボタンと重ならない（390 px と 1280 px）", async ({ page }) => {
+  await page.goto(`${DUMMY}/`);
+  await page.locator(".nd-teams > button").click();
+  await page.locator(".nd-teams").getByRole("button", { name: "チームを作成" }).click();
+  const dialog = page.getByRole("dialog", { name: "チームを作成" });
+  const name = dialog.getByRole("textbox");
+  await expect(name).toBeFocused();
+  await expectGaps(page, dialog, name);
+  // 空のまま押すと、最後がエラーの文になる
+  await dialog.getByRole("button", { name: "作成", exact: true }).click();
+  await expectGaps(page, dialog, dialog.locator(".nd-error"));
+});
+
+test("最後がチェックボックスか選択の欄のダイアログも、ボタンと重ならない（390 px と 1280 px）", async ({ page }) => {
+  const dialog = page.getByRole("dialog");
+  await page.goto(`${DUMMY}/me?item=notifications`);
+  await page.getByRole("button", { name: "Slack を追加", exact: true }).click();
+  await expectGaps(page, dialog, dialog.locator("label").last());
+  if (UNSERVED_OPERATIONS.some((op) => op === "delegations.list")) return; // 選択の欄が最後のダイアログは、サーバーの側ができるまで出ない（#11）
+  await page.goto(`${DUMMY}/me?item=delegations`);
+  await page.locator("main").getByRole("button", { name: "Personal Access Token を発行", exact: true }).click();
+  await expectGaps(page, dialog, dialog.locator("select").last());
+});

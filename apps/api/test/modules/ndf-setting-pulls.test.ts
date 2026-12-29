@@ -235,6 +235,27 @@ describe("守り", () => {
     expect((await old.get()).repository_writable).toBe(false);
   });
 
+  // NOTE: 現状固定（#3428）。期待値の根拠は今の実装の出力である
+  it("定義を読めていなければ断る。Dockerfile の理由は、設定の値の理由より先に返す（現状固定）", async () => {
+    const s = await setup({ runtime_features: ["repository_settings", "session_dockerfile"] });
+    s.w.now.ms += 30 * DAY_MS;
+    expect(await s.create()).toMatchObject(refusal(409, "ndf_setting_not_read"));
+    expect(await s.create({ dockerfile: { content: null, expected: null } })).toMatchObject(refusal(409, "ndf_setting_changed"));
+    expect((await s.get()).pulls).toEqual([]);
+  });
+
+  // NOTE: 現状固定（#3428）。期待値の根拠は今の実装の出力である
+  it("操作の記録は、設定の値の後に Dockerfile を並べ、消す変更は remove、無かったものは add にする（現状固定）", async () => {
+    const recorded = async (item: object) => {
+      const s = await setup({ runtime_features: ["repository_settings", "session_dockerfile"] });
+      await s.create(item);
+      return s.w.table.rows("audit").find((r) => r["operation"] === "ndf_setting_pulls.create" && r["item_index"] !== undefined)?.["settings"];
+    };
+    const path = ".ndf/session.Dockerfile";
+    expect(await recorded({ changes: [{ ...LIMIT, value: null }], dockerfile: { content: null, expected: "a".repeat(64) } })).toMatchObject([{ key: "sample.limit", action: "remove" }, { key: path, action: "remove" }]);
+    expect(await recorded({ changes: [], dockerfile: { content: "FROM ${ND_SESSION_IMAGE}\n", expected: null } })).toMatchObject([{ key: path, action: "add" }]);
+  });
+
   it("ほかの人と委任は断る。所有PC の変更の操作では、リポジトリを変えられない", async () => {
     const s = await setup();
     expect(await s.create({}, human(MEMBER))).toMatchObject(refusal(404, "not_found"));

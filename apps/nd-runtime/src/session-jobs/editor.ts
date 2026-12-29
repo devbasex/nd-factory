@@ -8,8 +8,8 @@ import { openTerminalLink } from "./terminal-link.ts";
 // エディターの範囲の仕事。セッションのつなぎ（docs/nd-factory/detail/session-editor.md の「本体とコンテナの分け方」）を、ID ごとに持つ。
 // 通り道は要求と応答だけなので、本体へ返す項目は溜めておき、本体が続きを頼むたびに渡す
 
-/** 溜まった項目がこの長さ（base64 の字数）を超えたら、シェルの出力を読むのを止める */
-const BUSY_CHARS = 1024 * 1024;
+/** 溜まった項目がこの長さ（base64 の字数）を超えたら、シェルの出力を読むのを止める。値の理由は docs/nd-factory/terminal-panel.md の「先に溜める出力の上限」 */
+const BUSY_CHARS = 32 * 1024;
 /** 1 回に渡す項目の長さの目安。1 件で超えるものは、その 1 件だけを渡す */
 const RECEIVE_CHARS = 8 * 1024 * 1024;
 /** 項目が来るのを待つ長さ。本体が仕事 1 つを待つ長さより短くする */
@@ -57,6 +57,10 @@ export function createJobs({ operate }: SessionJobsDeps): AreaJobs<"editor"> {
           link.wake();
         },
         busy: () => link.chars > BUSY_CHARS,
+        discard: () => {
+          link.items.length = 0;
+          link.chars = 0;
+        },
         end: (code) => {
           link.end ??= { code };
           link.wake();
