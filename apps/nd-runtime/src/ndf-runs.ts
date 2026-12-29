@@ -159,7 +159,7 @@ export async function readRunApprovals(ndf: CommandRunner, path: string, signal?
  */
 export async function readSupervisorApprovals(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<SupervisorApproval[] | null> {
   const askings = await readSupervisorAskings(ndf, path, signal);
-  // 計画はマシンに 1 つで、ほかのリポジトリの項目も入る
+  // 計画はセッションのコンテナに 1 つで、ほかのリポジトリの項目も入る
   return askings === null || askings === UNKNOWN_VERSION ? null : askings.flatMap(({ repo, approval }) => (repo === null || repo === path ? [approval] : []));
 }
 
@@ -167,7 +167,7 @@ export async function readSupervisorApprovals(ndf: CommandRunner, path: string, 
 export const UNKNOWN_VERSION = "unknown_version";
 
 /**
- * `ndf supervisor` が人の承認か回答を待つものを、計画の項目の作業場所（`repo`。持たない前の版は null）ごとに読む。計画はマシンに 1 つなので、
+ * `ndf supervisor` が人の承認か回答を待つものを、計画の項目の作業場所（`repo`。持たない前の版は null）ごとに読む。計画はセッションのコンテナに 1 つなので、
  * ほかのリポジトリの項目も返す。`ask` は、承認の材料を持たない行の理由が指す `ndf ask` の質問の ID（無ければ null）。
  * 無ければ空、読めなければ null、形の版を知らなければ UNKNOWN_VERSION（待っている承認が無いとは言えない）。止める合図のほかでは投げない
  */
