@@ -1,7 +1,7 @@
 import type { Connector } from "@nd-factory/contracts/connectors";
 import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { AuditConnector } from "@nd-factory/contracts/rows/audit";
-import type { ConnectorConnectionRow, ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
+import type { ConnectorAppRow, ConnectorConnectionRow, ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Logger } from "@nd-factory/core/log";
 import type { ConnectorCipher } from "./cipher.ts";
@@ -14,6 +14,9 @@ type ConnectionRef = Pick<ConnectorConnectionRow, "holder_id" | "connection_id">
 export type ConnectorStore = {
   connection(ref: ConnectionRef): Promise<ConnectorConnectionRow | null>;
   value(ref: ConnectionRef): Promise<ConnectorValueRow | null>;
+  /** チームのアプリの登録と、その秘密の暗号文 */
+  app(ref: Pick<ConnectorAppRow, "holder_id" | "connector">): Promise<ConnectorAppRow | null>;
+  appSecret(ref: Pick<ConnectorAppRow, "holder_id" | "app_id">): Promise<ConnectorValueRow | null>;
   // 読んだ行（read）から version と incarnation が変わっていないときだけ next に置き換え、書いた行を返す。変わっていれば null。
   // 書く version と incarnation は read から決め、next の値は使わない
   replaceConnection(read: ConnectorConnectionRow, next: ConnectorConnectionRow): Promise<ConnectorConnectionRow | null>;

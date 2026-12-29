@@ -7,7 +7,7 @@ import { type ConnectorTokens } from "../../src/modules/connectors/cipher.ts";
 import { connectorProofPlain, connectorProofsResponse } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { accountGroupsCodec } from "@nd-factory/contracts/rows/account-groups";
-import { type ConnectorConnectionRow, connectorConnectionWriterOf, connectorLimitCodec, type ConnectorLimitRow } from "@nd-factory/contracts/rows/connectors";
+import { connectorAppCodec, type ConnectorConnectionRow, connectorConnectionWriterOf, connectorContextOf, connectorLimitCodec, type ConnectorLimitRow, connectorValueCodec } from "@nd-factory/contracts/rows/connectors";
 import { machineCodec, type MachineRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { projectCodec, type ProjectRow } from "@nd-factory/contracts/rows/projects";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
@@ -19,6 +19,7 @@ import { readConnectorCaller, readUsableConnector } from "../../src/modules/loca
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
+import { sealEnvelope } from "../../src/modules/secrets/envelope.ts";
 import { bodyOf, machineRowNow, newEnv, register, send } from "./machine-harness.ts";
 import { INC, MCH, OWNER, PRJ, SES, TEAM, uuid, world } from "./world.ts";
 
@@ -63,6 +64,8 @@ export function fakeNotion(tokens: ConnectorTokens, events: string[] = []) {
   const upstream = {
     valid: tokens.access_token,
     refresh: tokens.refresh_token,
+    // 更新を受けるアプリ。ID と秘密の両方が合わなければ断る
+    client: { client_id: "client-1" } as { readonly client_id: string; readonly client_secret?: string },
     tools: TOOLS,
     calls: [] as { name: string; args: unknown }[],
     listed: 0,
@@ -132,7 +135,7 @@ export function fakeNotion(tokens: ConnectorTokens, events: string[] = []) {
       for (let turn = 0; turn < 50; turn += 1) await nextTurn();
       const special = upstream.onToken();
       if (special !== null) return special;
-      if (form.get("refresh_token") !== upstream.refresh || form.get("client_id") !== "client-1") return Response.json({ error: "invalid_grant" }, { status: 400 });
+      if (form.get("refresh_token") !== upstream.refresh || form.get("client_id") !== upstream.client.client_id || form.get("client_secret") !== (upstream.client.client_secret ?? null)) return Response.json({ error: "invalid_grant" }, { status: 400 });
       const n = upstream.refreshes.length;
       upstream.valid = `access-${n}`;
       upstream.refresh = `refresh-${n}`;
@@ -162,7 +165,17 @@ export const HOUR = 3_600_000;
 export const RELAY_FUNCTION_URL = "https://relay-fn.example.com/";
 export const CNN = `cnn_${uuid(0x61)}` as const;
 export const CAP = `cap_${uuid(0x62)}` as const;
+export const TEAM_APP = { kind: "team", team_id: TEAM, app_id: CAP } as const;
+/** チームのアプリの登録（TEAM_APP が指すもの）の ID と秘密 */
+export const TEAM_CLIENT = { client_id: "team-client", client_secret: "team-secret" } as const;
 export const base = { schema_version: 1, version: 1, incarnation: INC } as const;
+
+/** チームのアプリの登録と、秘密の暗号文の行を置く */
+export async function seedTeamApp(table: Pick<ReturnType<typeof world>["table"], "seed">, kms: ReturnType<typeof fakeKms>, app_id: `cap_${string}` = CAP) {
+  const ref = { holder_id: TEAM, target_id: app_id } as const;
+  table.seed("connectors", writeRow(connectorAppCodec, { ...base, app_id, holder_id: TEAM, connector: "notion", client_id: TEAM_CLIENT.client_id, updated_by: OWNER, updated_at: AT }));
+  table.seed("connectors", writeRow(connectorValueCodec, { ...base, ...ref, ciphertext: await sealEnvelope("acme-key", kms, Buffer.from(TEAM_CLIENT.client_secret), connectorContextOf({ ...ref, connector: "notion" })), updated_at: AT }));
+}
 
 export async function setup({ on = ["connectors", "connectors.notion"], canTouchTable = true, relayUrl = RELAY_FUNCTION_URL }: { on?: readonly string[]; canTouchTable?: boolean; relayUrl?: string | null } = {}) {
   const w = world();

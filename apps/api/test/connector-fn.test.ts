@@ -1,7 +1,7 @@
 import { Writable } from "node:stream";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { connectorConnectionKey, type ConnectorConnectionRow, connectorValueCodec, type ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
+import { connectorAppKey, connectorConnectionKey, type ConnectorConnectionRow, connectorValueCodec, connectorValueKey, type ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import type { Db } from "@nd-factory/core/db";
 import { createLogger } from "@nd-factory/core/log";
@@ -11,8 +11,8 @@ import { CONNECTOR_FN_GRANTS } from "../../../packages/contracts/test/fixtures/m
 import { grantedDb } from "../../../packages/core/test/fakes/granted-db.ts";
 import { createConnectorCipher } from "../src/modules/connectors/cipher.ts";
 import { FLAG_CACHE_MS, featureFlagsOf } from "../src/modules/saas/flags.ts";
-import { AT, base, CNN, GROUP_A, GROUP_B, fakeKms, fakeNotion, MCP_URL, nextTurn, setup, STORED, textsOf } from "./modules/connector-harness.ts";
-import { OWNER, PRJ, SES } from "./modules/world.ts";
+import { AT, base, CAP, CNN, GROUP_A, GROUP_B, fakeKms, fakeNotion, MCP_URL, nextTurn, seedTeamApp, setup, STORED, TEAM_APP, TEAM_CLIENT, textsOf } from "./modules/connector-harness.ts";
+import { OWNER, PRJ, SES, TEAM, uuid } from "./modules/world.ts";
 
 // コネクタの中継の起点を通した結合テスト（docs/nd-factory/connectors.md の「コネクタの中継」「コネクタの証明」）。証明の発行・表・トグル・
 // 操作の記録は本物の部品で、偽にするのは表の中身・KMS・相手の MCP サーバー・Lambda の実行環境だけである
@@ -36,7 +36,8 @@ async function world({ connection = {}, expiresInMs = 3_600_000, on }: Options =
   const later = (ms: number) => new Date(clock.epochMs() + ms).toISOString();
   const connect = (over: Partial<ConnectorConnectionRow> = {}) => t.connection({ tools: STORED, tools_read_at: later(0), ...over });
   connect(connection);
-  const cipher = createConnectorCipher("acme-key", fakeKms());
+  const kms = fakeKms();
+  const cipher = createConnectorCipher("acme-key", kms);
   const ref = { holder_id: OWNER, target_id: CNN } as const;
   table.seed("connectors", writeRow(connectorValueCodec, { ...base, ...ref, ciphertext: await cipher.seal(TOKENS, { ...ref, connector: "notion" }), token_expires_at: later(expiresInMs), updated_at: AT } as ConnectorValueRow));
 
@@ -83,7 +84,7 @@ async function world({ connection = {}, expiresInMs = 3_600_000, on }: Options =
   const search = (client: Client) => client.callTool({ name: "notion__notion-search", arguments: { query: "private-query" } });
   const calls = () => table.rows("audit").filter((row) => row["operation"] === "connectors.call");
   const stored = () => table.row("connectors", connectorConnectionKey({ holder_id: OWNER, connection_id: CNN })) as unknown as ConnectorConnectionRow;
-  return { ...t, setSession: t.session, connect, upstream, lines, faults, seen, heads, invoke, session, search, calls, stored };
+  return { ...t, kms, setSession: t.session, connect, upstream, lines, faults, seen, heads, invoke, session, search, calls, stored };
 }
 
 const listed = async (client: Client) => (await client.listTools()).tools.map(({ name }) => name);
@@ -253,6 +254,83 @@ describe("アカウントグループ（#3252）", () => {
     w.upstream.refresh = "other";
     await w.search(await w.session((await w.issue()).proof));
     expect(w.stored()).toMatchObject({ schema_version: 2, state: "reauth_required", account_group: GROUP_A });
+  });
+});
+
+describe("チームのアプリで結んだ接続の token の更新（#3164）", () => {
+  const APP_ROW = connectorAppKey({ holder_id: TEAM, connector: "notion" });
+  const SECRET_ROW = connectorValueKey({ holder_id: TEAM, target_id: CAP });
+
+  async function teamWorld(expiresInMs: number) {
+    const w = await world({ connection: { app: TEAM_APP }, expiresInMs });
+    await seedTeamApp(w.e.table, w.kms);
+    // 偽の相手は、アプリの ID と秘密の両方が合う更新だけを受ける
+    w.upstream.client = TEAM_CLIENT;
+    return w;
+  }
+  type TeamWorld = Awaited<ReturnType<typeof teamWorld>>;
+  /** 証明を確かめた後、token を読むときに 1 回だけ割り込む */
+  function whenTokenIsRead(w: TeamWorld, interrupt: () => unknown) {
+    const tokenRow = connectorValueKey({ holder_id: OWNER, target_id: CNN });
+    w.faults.get = async (...args) => {
+      if (args[1].sk === tokenRow.sk) {
+        delete w.faults.get;
+        await interrupt();
+      }
+      return w.e.table.db.get(...args);
+    };
+  }
+
+  it.each<[string, number, (w: TeamWorld) => void]>([
+    ["期限の 5 分前を過ぎた", 4 * 60_000, () => undefined],
+    ["相手が 401 を返した", 3_600_000, (w) => (w.upstream.valid = "revoked")],
+  ])("%sとき、アプリの ID と秘密を添えて更新し、秘密を応答・ログ・操作の記録・平文の行に出さない", async (_name, expiresInMs, arrange) => {
+    const w = await teamWorld(expiresInMs);
+    arrange(w);
+    const client = await w.session((await w.issue()).proof);
+    for (let n = 0; n < 2; n += 1) expect(textsOf(await w.search(client))).toContain("page body");
+    expect(w.upstream.refreshes).toEqual([TOKENS.refresh_token]);
+    expect(w.stored().state).toBe("connected");
+    expect(w.lines.length).toBeGreaterThan(0);
+    expect(JSON.stringify([w.seen, w.lines, w.e.table.rows("audit"), w.e.table.rows("connectors")])).not.toContain(TEAM_CLIENT.client_secret);
+  });
+
+  it("期限の 5 分前までは更新しない", async () => {
+    const w = await teamWorld(6 * 60_000);
+    expect((await w.search(await w.session((await w.issue()).proof))).isError).toBe(false);
+    expect(w.upstream.refreshes).toEqual([]);
+  });
+
+  it("相手が秘密を断り、応答に秘密を載せて返しても、「再認証が要る」にして、秘密を応答・ログ・操作の記録に出さない", async () => {
+    const w = await teamWorld(60_000);
+    w.upstream.onToken = () => Response.json({ error: "invalid_client", error_description: TEAM_CLIENT.client_secret }, { status: 401 });
+    expect(textsOf(await w.search(await w.session((await w.issue()).proof)))).toContain(SETTINGS_URL);
+    expect(w.stored().state).toBe("reauth_required");
+    expect(JSON.stringify([w.seen, w.lines, w.e.table.rows("audit")])).not.toContain(TEAM_CLIENT.client_secret);
+  });
+
+  it.each<[string, (w: TeamWorld) => unknown]>([
+    ["登録が消えていれば", (w) => (w.e.table.remove("connectors", APP_ROW), w.e.table.remove("connectors", SECRET_ROW))],
+    ["別の登録に替わっていれば", (w) => seedTeamApp(w.e.table, w.kms, `cap_${uuid(0x63)}`)],
+    ["登録の秘密だけが無ければ", (w) => w.e.table.remove("connectors", SECRET_ROW)],
+  ])("%s、相手へ何も送らずに「再認証が要る」にする", async (_name, change) => {
+    const w = await teamWorld(60_000);
+    const client = await w.session((await w.issue()).proof);
+    whenTokenIsRead(w, () => change(w));
+    expect(textsOf(await w.search(client))).toContain(`needs to be reconnected. Ask the user to reconnect it at ${SETTINGS_URL}`);
+    expect(w.stored().state).toBe("reauth_required");
+    expect(w.upstream.requests).toEqual([]);
+  });
+
+  it("秘密を読めなければ、更新中の印を残さずに断り、読めるようになった次の呼び出しで更新する", async () => {
+    const w = await teamWorld(60_000);
+    const client = await w.session((await w.issue()).proof);
+    w.faults.get = (...args) => (args[1].sk === SECRET_ROW.sk ? Promise.reject(new Error("throttled")) : w.e.table.db.get(...args));
+    expect(textsOf(await w.search(client))).toContain("Try again later");
+    expect(w.upstream.requests).toEqual([]);
+    delete w.faults.get;
+    expect((await w.search(client)).isError).toBe(false);
+    expect(w.upstream.refreshes).toEqual([TOKENS.refresh_token]);
   });
 });
 
