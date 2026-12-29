@@ -204,6 +204,7 @@ function env(): Env {
     handlers: createLocalHandlers({}),
     scope: {
       seatsOf: async () => [],
+      childOf: async () => null,
       projectsOfTeams: async () => [],
       projectOfTarget: async (op) => localTargetOf(op),
       laneOf: async () => [],
