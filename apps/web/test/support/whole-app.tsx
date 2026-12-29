@@ -47,6 +47,26 @@ type Deps = AppDeps & BootDeps;
 
 let shown: { root: Root; host: HTMLElement } | null = null;
 
+let closeDatabases = placeDatabases();
+
+/** 空の端末のデータベースを置き、開いた接続をすべて切る関数を返す。切った後に開き終えた接続も、使う前に切る */
+function placeDatabases(): () => void {
+  const factory = new IDBFactory();
+  const opened = new Set<IDBDatabase>();
+  let closed = false;
+  const open = factory.open.bind(factory);
+  factory.open = (...args) => {
+    const request = open(...args);
+    request.addEventListener("success", () => (closed ? request.result.close() : opened.add(request.result)));
+    return request;
+  };
+  globalThis.indexedDB = factory;
+  return () => {
+    closed = true;
+    for (const db of opened) db.close();
+  };
+}
+
 /** ブラウザーにあって jsdom に無い口。Web Locks は、同じ働きの Node.js のものを渡す。テストごとに置き、closeApp で外す */
 function stubBrowser(languages: readonly string[]): void {
   vi.stubEnv("MODE", "dummy");
@@ -83,13 +103,19 @@ export async function leaveApp(): Promise<void> {
   open.host.remove();
 }
 
-/** ページを閉じ、端末のデータを消し、足した口を外す */
+/**
+ * ページを閉じ、端末のデータを消し、足した口を外す。
+ * ブラウザーと違い、閉じたページの読み出しは jsdom では続く。遅れて受けた 404 が失効の世代（localStorage）を進めると、次のテストのページが
+ * 保留の表示のままになるので、データベースを切って書けなくし、書いている最中の失効（nd-authz の錠の中）が終わってから消す
+ */
 export async function closeApp(): Promise<void> {
   await leaveApp();
+  closeDatabases();
+  await locks.request("nd-authz", async () => {});
   sessionStorage.clear();
   localStorage.clear();
   forgetSessionFiles();
-  globalThis.indexedDB = new IDBFactory();
+  closeDatabases = placeDatabases();
   window.history.replaceState(null, "", "/");
   vi.unstubAllEnvs();
   Reflect.deleteProperty(window.navigator, "locks");

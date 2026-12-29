@@ -1,18 +1,20 @@
-import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
-import { type DynamoDBDocumentClient, GetCommand, TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
+import { ConditionalCheckFailedException, TransactionCanceledException } from "@aws-sdk/client-dynamodb";
+import { type DynamoDBDocumentClient, GetCommand, PutCommand, TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
 import { createDb, TABLE_PURPOSES, type Db, type TableNames } from "@nd-factory/core/db";
 
-// DynamoDB の文書のクライアントの代わり。トランザクションの Put（無いときだけ作る条件）と Get だけを持ち、呼ばれた命令を残す。
+type Command = TransactWriteCommand | PutCommand | GetCommand;
+
+// DynamoDB の文書のクライアントの代わり。Put（無いときだけ作る条件。トランザクションか 1 行）と Get だけを持ち、呼ばれた命令を残す。
 // 横断の部品の createDb をこの偽のクライアントの上に組み、Db のポートを通した命令の形を確かめる
 export class FakeStore {
   rows = new Map<string, Record<string, unknown>>();
-  calls: Array<TransactWriteCommand | GetCommand> = [];
+  calls: Command[] = [];
   failWith: Error | null = null;
   // 条件の確かめと書き込みの間に、別の要求が先に行を作った場面を作る
   raceRow: Record<string, unknown> | null = null;
 
   asClient(): DynamoDBDocumentClient {
-    return { send: (cmd: TransactWriteCommand | GetCommand) => this.send(cmd) } as unknown as DynamoDBDocumentClient;
+    return { send: (cmd: Command) => this.send(cmd) } as unknown as DynamoDBDocumentClient;
   }
 
   // 利用者の表を table の名前で引く Db。ほかの用途の表は同じ名前にそろえる（このテストは利用者の表しか使わない）
@@ -25,11 +27,11 @@ export class FakeStore {
     return `${String(k.pk)}|${String(k.sk)}`;
   }
 
-  async send(cmd: TransactWriteCommand | GetCommand): Promise<unknown> {
+  async send(cmd: Command): Promise<unknown> {
     this.calls.push(cmd);
     if (this.failWith) throw this.failWith;
-    if (cmd instanceof TransactWriteCommand) {
-      const items = cmd.input.TransactItems ?? [];
+    if (cmd instanceof TransactWriteCommand || cmd instanceof PutCommand) {
+      const items = cmd instanceof PutCommand ? [{ Put: cmd.input }] : (cmd.input.TransactItems ?? []);
       const codes = items.map((entry) => {
         const put = entry.Put;
         if (put === undefined) throw new Error("想定しない件");
@@ -42,6 +44,7 @@ export class FakeStore {
         return notExists && this.rows.has(k) ? "ConditionalCheckFailed" : "None";
       });
       if (codes.includes("ConditionalCheckFailed")) {
+        if (cmd instanceof PutCommand) throw new ConditionalCheckFailedException({ message: "The conditional request failed", $metadata: {} });
         throw new TransactionCanceledException({ message: "Transaction cancelled", $metadata: {}, CancellationReasons: codes.map((Code) => ({ Code })) });
       }
       for (const entry of items) {

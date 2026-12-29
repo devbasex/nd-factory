@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { domainsWorld, DOMAIN, DOMAINS_PAGE, LINK_PLACES, serverDomains } from "../e2e/support/allowed-domains-world.ts";
 import { listOf, type LocalWorld, urlOf } from "../e2e/support/local-server.ts";
 import { changesOf, MACHINE, ndfSettingsWorld, PROJECT, SES } from "../e2e/support/ndf-settings-world.ts";
 import { KIT_SHA, LISTED, LISTED_SHA, NOTES, pluginRow, PROJECTS, type Row, type Server, serverOf, TOOLS } from "../e2e/support/plugins-world.ts";
@@ -7,8 +8,8 @@ import { at, command, keys, press, url, widen } from "./support/panels-dom.ts";
 import { until } from "./support/render.tsx";
 import { closeApp, openWorld, received, settle } from "./support/whole-app.tsx";
 
-// 設定の「プラグイン」（docs/nd-factory/plugins.md）と、ローカル検証環境のカード（docs/nd-factory/local-environment.md の「フロント」）を、フロントの全体を描いて確かめる。
-// 断られた理由と入力の読み取りは plugin-add のテスト、はみ出し・押せる大きさ・オフラインと、アプリを新しいタブで開く動きは e2e（plugins・local-envs の spec）が見る
+// 設定の「プラグイン」（docs/nd-factory/plugins.md）と、許可されたドメイン（#770）と、ローカル検証環境のカード（docs/nd-factory/local-environment.md の「フロント」）を、フロントの全体を描いて確かめる。
+// 断られた理由と入力の読み取りは plugin-add のテスト、はみ出し・押せる大きさ・オフラインと、アプリと外のリンクを新しいタブで開く動きは e2e（plugins・local-envs・allowed-domains の spec）が見る
 
 const sent = (world: LocalWorld, name: string) => world.calls.filter((call) => call.name === name).map((call) => call.item);
 const shows = (find: () => HTMLElement, ...texts: string[]) => settle(() => texts.forEach((text) => expect(textOf(find())).toContain(text)));
@@ -571,5 +572,52 @@ describe("ローカル検証環境（#2905）", () => {
     await resumable();
     expect([stopResult(), all('[data-card="local-env"]')]).toEqual([[], []]);
     expect(sent(world, "local_envs.list")).toEqual([]);
+  });
+});
+
+// 確認のダイアログのチェックと登録の失敗は external-link のテストが見る
+describe("許可されたドメイン（#770）", () => {
+  const section = () => one('main [data-part="allowed-domains"]');
+  const row = (domain: string) => () => one(`[data-domain="${domain}"]`, section());
+  const outside = `https://${DOMAIN}/outer`;
+  /** 確認を出さずに、開いた側を渡さない新しいタブで開いたこと */
+  const opensAt = async (path: string, name: string, world: LocalWorld) => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    await openWorld(path, world, { samples: false });
+    await settle(() => expect(sent(world, "allowed_domains.list")).not.toEqual([]));
+    await click(() => button(name, one("main")));
+    await settle(() => expect(open.mock.calls).toEqual([[outside, "_blank", "noopener,noreferrer"]]));
+    noDialog();
+  };
+
+  it.each([{ name: "会話", url: urlOf(), link: "外のサイト" }, ...LINK_PLACES])("$name のリンクは、許可されたドメインなら確認を出さずに別タブで開く", async ({ url: path, link: name }) => {
+    // NDF の認証は、開く前にコードを写す
+    Object.defineProperty(window.navigator, "clipboard", { value: { writeText: async () => {} }, configurable: true });
+    const world = domainsWorld();
+    world.calls.push({ name: "allowed_domains.create", item: { domain: DOMAIN } });
+    await opensAt(path, name, world).finally(() => Reflect.deleteProperty(window.navigator, "clipboard"));
+  });
+
+  it("設定で一覧を見て、追加と削除ができる。ドメインでない値は送らない。追加すると会話のリンクは確かめずに開き、削除するとまた確かめる", async () => {
+    const world = domainsWorld();
+    await openWorld(DOMAINS_PAGE, world, { samples: false });
+    await shows(section, "許可されたドメインはまだありません");
+    const add = async (text: string) => {
+      await on(() => field("追加するドメイン", section())).fill(text);
+      await click(() => button("追加", section()));
+    };
+    await add("https://docs.example.com/a");
+    await shows(section, "ドメインだけを入力してください");
+    expect(serverDomains(world)).toEqual([]);
+    await add("*.Example.com");
+    await settle(() => void row("*.example.com")());
+    await opensAt(urlOf(), "外のサイト", world);
+
+    await openWorld(DOMAINS_PAGE, world, { samples: false });
+    await click(() => button("*.example.com を削除", row("*.example.com")()));
+    await settle(() => expect(all("[data-domain]", section())).toEqual([]));
+    await openWorld(urlOf(), world, { samples: false });
+    await click(() => button("外のサイト", one("main")));
+    await shows(dialog, outside);
   });
 });

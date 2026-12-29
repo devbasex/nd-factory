@@ -456,7 +456,7 @@ describe("sessionsDeleteHandler", () => {
     };
     sweep(graceEnd - 1000);
     const readers = createAuthReaders(table.db, noCognito, IDPS);
-    const revocation = await readers.sessionRevocation("acme-sub-a", "acme-jti-a");
+    const { revocation } = await readers.loginState("acme-sub-a", "acme-jti-a");
     expect(revocation).toEqual({ revokedAt: NOW_ISO });
     const again = await sessionsDeleteHandler(deps)({}, revokeCtx(table, { sessionRevokedAt: revocation?.revokedAt ?? null }));
     expect(again.result).toEqual({ ok: true, item: { revoked_at: NOW_ISO } });
@@ -483,12 +483,23 @@ describe("createAuthReaders", () => {
     expect(table.reads.every((r) => r.consistent)).toBe(true);
   });
 
-  it("sessionRevocation: 取り消しの行を返す。行があれば expire_at を過ぎていても返し、無ければ null", async () => {
-    const table = fakeTable();
+  it("loginState: 対応の行と、そのセッションの取り消しの行を返す。取り消しの行は expire_at を過ぎていても返し、別のセッションのものは返さない", async () => {
+    const { table, userId } = await signedIn();
     table.seed("users", writeRow(sessionRevocationCodec, { schema_version: 1, incarnation: INC, cognito_sub: "acme-sub-a", session_id: "acme-jti-a", revoked_at: NOW_ISO, expire_at: 1_000_000_000 }));
     const readers = createAuthReaders(table.db, noCognito, IDPS);
-    expect(await readers.sessionRevocation("acme-sub-a", "acme-jti-a")).toEqual({ revokedAt: NOW_ISO });
-    expect(await readers.sessionRevocation("acme-sub-a", "acme-jti-other")).toBeNull();
+    const binding = { userId, boundAuthTime: AUTH_ISO };
+    const query = vi.spyOn(table.db, "query");
+    expect(await readers.loginState("acme-sub-a", "acme-jti-a")).toEqual({ binding, revocation: { revokedAt: NOW_ISO } });
+    expect(await readers.loginState("acme-sub-a", "acme-jti-other")).toEqual({ binding, revocation: null });
+    expect(await readers.loginState("acme-sub-none", "acme-jti-a")).toEqual({ binding: null, revocation: null });
+    expect(query.mock.calls.map(([, , opts]) => opts.consistent)).toEqual([true, true, true]);
+  });
+
+  it("loginState: 2 ページ目にある取り消しの行も見落とさない", async () => {
+    const { table } = await signedIn();
+    table.seed("users", writeRow(sessionRevocationCodec, { schema_version: 1, incarnation: INC, cognito_sub: "acme-sub-a", session_id: "acme-jti-a", revoked_at: NOW_ISO, expire_at: 1_000_000_000 }));
+    const paged: typeof table.db = { ...table.db, query: (name, keyCond, opts) => table.db.query(name, keyCond, { ...opts, limit: 1 }) };
+    expect((await createAuthReaders(paged, noCognito, IDPS).loginState("acme-sub-a", "acme-jti-a")).revocation).toEqual({ revokedAt: NOW_ISO });
   });
 
   it("cognitoIdentity: 属性 identities の IdP の名前を設定で google・github へ当て、sub・メール・検証済みの印を返す", async () => {
@@ -511,7 +522,7 @@ describe("createAuthReaders", () => {
     const table = fakeTable();
     table.failReads(new Error("unavailable"));
     await expect(createAuthReaders(table.db, noCognito, IDPS).userOfSubject("s")).rejects.toThrow();
-    await expect(createAuthReaders(table.db, noCognito, IDPS).sessionRevocation("s", "j")).rejects.toThrow();
+    await expect(createAuthReaders(table.db, noCognito, IDPS).loginState("s", "j")).rejects.toThrow();
     const failing: CognitoAdmin = { ...noCognito, getUser: async () => Promise.reject(new Error("unavailable")) };
     await expect(createAuthReaders(fakeTable().db, failing, IDPS).cognitoIdentity("u")).rejects.toThrow();
   });
@@ -1653,7 +1664,7 @@ describe("連携の解除の組み立てと判定", () => {
       clock,
       readers: {
         userOfSubject: async () => null,
-        sessionRevocation: async () => null,
+        loginState: async () => ({ binding: null, revocation: null }),
         cognitoIdentity: async () => null,
         delegation: async () => null,
         machine: async () => null, mission: async () => null, connectedSession: async () => null,

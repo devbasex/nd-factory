@@ -38,9 +38,9 @@ export function grantedDb(db: Db, grants: TableGrants = MACHINE_API_GRANTS): Db 
       for (const item of items) allow(item.table, WRITE_ACTIONS[item.op]);
       return db.transactWrite(items);
     },
-    async update(table, ...rest) {
-      allow(table, "UpdateItem");
-      return db.update(table, ...rest);
+    async writeOne(item) {
+      allow(item.table, WRITE_ACTIONS[item.op]);
+      return db.writeOne(item);
     },
   };
 }

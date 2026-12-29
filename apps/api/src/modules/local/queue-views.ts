@@ -1,5 +1,5 @@
 import { type QueueRunTarget, queueViewCodec, queueViewKey, type QueueViewRow } from "@nd-factory/contracts/rows/local";
-import { putIfAbsent, rowToCreate, writeAtomically } from "@nd-factory/core/conditional-write";
+import { putIfAbsent, rowToCreate, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
 import { load } from "../projects/rows.ts";
@@ -24,7 +24,7 @@ export async function markQueueViewed(db: Db, machineId: string, sessionId: stri
     const view = await readView(db, machineId);
     if (view !== null && sameRun(view, sessionId, run) && nowMs - Date.parse(view.viewed_at) < VIEW_MIN_GAP) return;
     const item = rowToCreate(queueViewCodec, { version: 1, machine_id: machineId, session_id: sessionId, repo: run.repo, issue: run.issue, viewed_at: new Date(nowMs).toISOString(), expire_at: Math.floor(nowMs / 1000) + VIEW_TTL_SECONDS });
-    await writeAtomically(db, [{ ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY }]);
+    await writeOne(db, { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
   } catch (error) {
     log?.warn("詳細を開いている実行を書けない", { error: error instanceof Error ? error.name : "unknown" });
   }

@@ -61,8 +61,8 @@ function setup(world: World = {}, opts: { fetcher?: Fetcher; cognito?: "none" } 
       if (world.fail !== undefined) throw world.fail;
       return world.bindings?.[sub] ?? null;
     },
-    async sessionRevocation() {
-      return null;
+    async loginState() {
+      return { binding: null, revocation: null };
     },
     async cognitoIdentity(username) {
       if (world.failIdentity !== undefined) throw world.failIdentity;

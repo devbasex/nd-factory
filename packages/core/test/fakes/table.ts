@@ -106,6 +106,17 @@ function cancelled(codes: string[]): TransactionCanceledException {
   });
 }
 
+const SINGLE_FAILURES: Readonly<Record<string, string>> = {
+  ConditionalCheckFailed: "ConditionalCheckFailedException",
+  TransactionConflict: "TransactionConflictException",
+  ThrottlingError: "ThrottlingException",
+  ValidationError: "ValidationException",
+};
+
+function singleFailure({ CancellationReasons: [reason] = [] }: TransactionCanceledException): Error {
+  return Object.assign(new Error("The write failed"), { name: SINGLE_FAILURES[reason?.Code ?? ""] ?? "InternalServerError" });
+}
+
 function unavailable(): Error {
   return Object.assign(new Error("Service unavailable"), { name: "InternalServerError" });
 }
@@ -178,6 +189,7 @@ export function fakeTable() {
       return rows.flatMap((row) => (row === null ? [] : [Object.fromEntries(columns.flatMap((column) => (row[column] === undefined ? [] : [[column, row[column]]])))]));
     },
     async query(table, keyCond, opts) {
+      if (getFailure !== null) throw getFailure;
       const items = [...tableOf(table).values()].filter((row) => matchesKey(row, keyCond)).sort(bySortKey(keyCond.sort?.column ?? "sk"));
       if (opts.descending === true) items.reverse();
       const start = opts.startKey == null ? 0 : items.findIndex((row) => row["sk"] === opts.startKey?.["sk"]) + 1;
@@ -226,11 +238,13 @@ export function fakeTable() {
         else tableOf(item.table).set(rowKey(item.key), row);
       }
     },
-    async update(table, key, update, condition) {
-      const existing = tableOf(table).get(rowKey(key));
-      if (!evaluate(condition, existing)) return false;
-      tableOf(table).set(rowKey(key), applyUpdate(existing ?? { pk: key.pk, ...(key.sk === null ? {} : { sk: key.sk }) }, update));
-      return true;
+    // 件の扱いは transactWrite と同じで、断り方だけが 1 行の書き込みの例外になる
+    async writeOne(item) {
+      try {
+        await db.transactWrite([item]);
+      } catch (error) {
+        throw error instanceof TransactionCanceledException ? singleFailure(error) : error;
+      }
     },
   };
 

@@ -4,7 +4,7 @@ import { orderableItems, sameMembers, sameOrder } from "@nd-factory/contracts/qu
 import type { Triager } from "@nd-factory/contracts/triage";
 import { DISMISSED_RUNS_MAX, FAILURE_TEXT_MAX, type LocalInputRow, QUEUE_REASON_MAX, type QueueRunTarget, sessionContainerCodec, sessionContainerKey, type SessionContainerRow, sessionQueueCodec, sessionQueueKey, type SessionQueue, type SessionQueueRow } from "@nd-factory/contracts/rows/local";
 import { isSelf } from "@nd-factory/core/auth";
-import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -20,7 +20,7 @@ import { ANY, type ListedSessionRow, readContainerSessions, readSessions } from 
 import { markQueueViewed } from "../queue-views.ts";
 import { EMPTY_LIST } from "../visibility.ts";
 import { type Change, changeHandler } from "./changes.ts";
-import { NOT_FOUND, type Patch, STATE_MISMATCH, accepted, patched, refuse, write } from "./rows.ts";
+import { NOT_FOUND, type Patch, STATE_MISMATCH, accepted, patched, refuse } from "./rows.ts";
 import { developmentRefused } from "./starts.ts";
 
 // セッションのキューの読み出し・操作・ハートビート・順番待ちの並べ替え
@@ -175,7 +175,7 @@ async function writeSentQueues(db: Db, machineId: Id<"mch">, queues: readonly He
     const before = isPlain ? null : ((await readQueue(db, machineId, session_id, nowMs))?.queue ?? null);
     const queue = keepTitles(stampSince(sent, before, received_at), before);
     const item = rowToCreate(sessionQueueCodec, { version: 1, machine_id: machineId, session_id, queue, received_at, expire_at: Math.floor(nowMs / 1000) + QUEUE_RETENTION_SECONDS });
-    await write(db, { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
+    await writeOne(db, { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
     written.push({ container, queue });
   }
   return written;
@@ -245,7 +245,7 @@ export async function queueOrderResults(db: Db, machineId: string, results: read
     const order = row?.queue_order;
     if (row === undefined || order?.order_id !== result.order_id || order.state !== "pending") continue;
     // 書けなければ、nd ランタイムが次のハートビートで同じ結果を送り直す
-    await write(db, patched(row, { queue_order: { ...order, state: result.state, problem: problemText(result), at: now } }, now));
+    await writeOne(db, patched(row, { queue_order: { ...order, state: result.state, problem: problemText(result), at: now } }, now));
   }
 }
 

@@ -2,7 +2,7 @@ import { heartbeatRequest, type HeartbeatPlace } from "@nd-factory/contracts/mac
 import type { AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import { machineKey, PLACES_MAX, type PlaceEntry } from "@nd-factory/contracts/rows/local";
 import { machineTerminals } from "@nd-factory/contracts/rows/local/session-terminals";
-import { cond, type TransactItem } from "@nd-factory/core/conditional-write";
+import { cond, type TransactItem, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
 import { newTokenSecret } from "@nd-factory/core/ids";
@@ -156,7 +156,8 @@ function containersOnce(db: Db): Db {
 async function listSessions({ auth, request, deps, local, settle }: Beat): Promise<void> {
   if (request.paused || auth.row.sessions_listed === true) return;
   await settle("会話の行を一覧の索引に載せられない", undefined, async () => {
-    if (await local.listSessionRows(deps.db, auth.machineId)) await deps.db.update("local", machineKey(auth.row), [{ kind: "set", path: "sessions_listed", value: true }], cond.exists("pk"));
+    if (!(await local.listSessionRows(deps.db, auth.machineId))) return;
+    await writeOne(deps.db, { table: "local", op: "update", key: machineKey(auth.row), update: [{ kind: "set", path: "sessions_listed", value: true }], condition: cond.exists("pk"), onConflict: "fail" });
   });
 }
 

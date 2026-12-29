@@ -29,6 +29,7 @@ const RETRYABLE_NAMES = new Set([
   "RequestTimeoutException",
   "TransactionInProgressException",
   "TransactionConflict",
+  "TransactionConflictException",
 ]);
 const CONFLICT_NAMES = new Set(["ConditionalCheckFailedException"]);
 const NOT_FOUND_NAMES = new Set(["ResourceNotFoundException"]);
@@ -81,7 +82,9 @@ function hasCancellationCode(e: Record<string, unknown>, codes: ReadonlySet<stri
 // 取り消しの理由に一時の失敗（衝突と書き込みの呼びすぎ）があり、断った理由（行の形の誤り・大きさの上限）が無い TransactionCanceledException。
 // SDK はトランザクションの取り消しを繰り返さないため、writeAtomically が p-retry で繰り返す対象にする。
 // 断った理由が並ぶ取り消しは、送り直しても同じ件で断られるため繰り返さない
+// 1 行の書き込みがほかのトランザクションと衝突した TransactionConflictException も、SDK は繰り返さないので同じに扱う（呼びすぎは SDK が繰り返す）
 export function isRetryableCancellation(e: unknown): boolean {
+  if (isRecord(e) && e["name"] === "TransactionConflictException") return true;
   return isRecord(e) && hasCancellationCode(e, RETRYABLE_CANCELLATION_CODES) && !hasCancellationCode(e, REJECTED_CANCELLATION_CODES);
 }
 

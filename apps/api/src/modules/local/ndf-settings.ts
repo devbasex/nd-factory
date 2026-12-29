@@ -22,7 +22,7 @@ import {
   type SessionContainerState,
 } from "@nd-factory/contracts/rows/local";
 import { isSelf } from "@nd-factory/core/auth";
-import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { putIfAbsent, rowToCreate, type TransactItem, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
@@ -71,7 +71,7 @@ export async function markViewed(deps: LocalDeps, db: Db, ownerId: Id<"usr">, ma
     const view = await readView(db, machineId);
     const age = view?.place === place ? nowMs - Date.parse(view.viewed_at) : Number.POSITIVE_INFINITY;
     if (age < VIEW_MIN_GAP) return;
-    await writeAtomically(db, [overwrite(rowToCreate(ndfViewCodec, { version: 1, machine_id: machineId, place, viewed_at: new Date(nowMs).toISOString(), expire_at: Math.floor(nowMs / 1000) + VIEW_TTL_SECONDS }))]);
+    await writeOne(db, overwrite(rowToCreate(ndfViewCodec, { version: 1, machine_id: machineId, place, viewed_at: new Date(nowMs).toISOString(), expire_at: Math.floor(nowMs / 1000) + VIEW_TTL_SECONDS })));
     if (age > VIEW_WINDOW_MS) await wakeMachines(deps, db, ownerId, { type: "settings", machineId });
   } catch (error) {
     deps.log?.warn("ndf設定で見ている場所を書けない", { error: error instanceof Error ? error.name : "unknown" });
@@ -131,8 +131,8 @@ export async function ndfSettingReportsCreate(db: Db, machine: Reporter, request
   if (reading.place !== NDF_PC_PLACE && (await containerStateOf(db, machine, reading.place)) === null) return { result: "closed", definitions_wanted: false };
   const expire_at = Math.floor(nowMs / 1000) + RETENTION_SECONDS;
   const digest = reading.definitions_digest;
-  if (digest !== null && definitions !== undefined) await writeAtomically(db, [overwrite(rowToCreate(ndfSchemaCodec, { version: 1, machine_id: machineId, digest, definitions: definitions.map(storableDefinition), expire_at }))]);
-  await writeAtomically(db, [overwrite(rowToCreate(ndfValuesCodec, { version: 1, machine_id: machineId, ...reading, received_at: new Date(nowMs).toISOString(), expire_at }))]);
+  if (digest !== null && definitions !== undefined) await writeOne(db, overwrite(rowToCreate(ndfSchemaCodec, { version: 1, machine_id: machineId, digest, definitions: definitions.map(storableDefinition), expire_at })));
+  await writeOne(db, overwrite(rowToCreate(ndfValuesCodec, { version: 1, machine_id: machineId, ...reading, received_at: new Date(nowMs).toISOString(), expire_at })));
   if (digest === null || definitions !== undefined) return { result: "recorded", definitions_wanted: false };
   const schema = await readSchema(db, machineId, digest);
   return { result: "recorded", definitions_wanted: schema === null || schema.expire_at - nowMs / 1000 < RETENTION_SECONDS / 2 };

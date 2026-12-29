@@ -14,7 +14,7 @@ covers:
 | --- | --- | --- |
 | `staging-screen` | 検証環境のフロント。検証用の利用者でサインインして操作する | Playwright。サインインの値は環境変数が指すファイルにだけ置く。一覧の応答時間・配布キーの切り替え・PC からの転送の手順は `reach` に書いてある。サインインの部品は [検証環境のフロントの確かめ](verify-browser.md) |
 | `staging` | 検証環境の API と Lambda の関数を、トグルを試す人（検証用の利用者）にだけ On にして呼んだときの振る舞い。今の対象は、[コネクタの中継](../connectors.md#コネクタの中継) の関数の URL で 30 秒を超える応答が途中で切れずに流れることと、5 分の上限での切れ方 | `staging-screen` と同じログイン。反映済みかを API の応答のヘッダー `nd-service-version` で見てから、[SaaS 管理ページ](saas-admin.md#saas-管理ページ) で検証用の利用者にだけ `connectors` を On にする。始めたセッション（名前の頭が `ndf-verify-`）の中から `curl` で関数の URL を呼び、届いた行の時刻と終わり方を読む。終わりにトグルを元の値へ戻し、セッションを消す。前提がそろわないときは、届く手段が無いとして止める |
-| `aws-logs` | 検証環境の反映の結果と、サーバーの失敗・状態を変える操作・読み取りの量 | [確認のロール](pipeline.md#確認のロール)の AWS の連携を選んだセッションで、反映の状態と記録を読み、[診断の関数](../server-diagnosis.md)を `failures`・`changes`・`reads` で呼ぶ。読むだけで、権限が足りなければ、足りない操作の名前を書いて止める |
+| `aws-logs` | 検証環境の反映の結果と、サーバーの失敗・状態を変える操作・読み取りと書き込みの量 | [確認のロール](pipeline.md#確認のロール)の AWS の連携を選んだセッションで、反映の状態と記録を読み、[診断の関数](../server-diagnosis.md)を `failures`・`changes`・`reads`・`writes` で呼ぶ。読むだけで、権限が足りなければ、足りない操作の名前を書いて止める |
 | `staging-aws-read` | 検証環境のロググループの保持の期限と量、フロントの置き場の個数と容量 | `aws-logs` と同じロールで、診断の関数を `storage` で呼ぶ |
 | `ci` | GitHub Actions のワークフロー `ci` の `check` のジョブと、それが結果をまとめる `check-static`・`check-test` (1)〜(3)。マージの後は `main` の定期か手動の回で確かめる（`main` への push では `ci` が動かない。[main の定期の全体の実行](ci-schedule.md#main-の定期の全体の実行)） | `gh` で実行の結果とログを読むだけ。再実行・取り消し・起動はしない |
 | `github-actions` | GitHub Actions のすべてのワークフローの実行。`e2e-shard` (1)〜(14)・まとめの `e2e`・定期の回の `schedule-scope` と `schedule-notify` などのジョブの結果と、`main` への push と全体の `ci` で動く `leak-check-push`・`main` への push で動くほかのワークフローと、続けて実行したときに前の実行が取り消されたか | `gh` で実行の一覧（`conclusion` が `cancelled` なら取り消し）・ジョブの結果・落ちたログを読むだけ。再実行・取り消し・起動・push はしない |

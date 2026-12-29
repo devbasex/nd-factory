@@ -2,6 +2,7 @@ import "fake-indexeddb/auto";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SELF } from "../e2e/support/network.ts";
 import { App, type AppDeps } from "../src/app/App.tsx";
 import type { BootState } from "../src/app/boot.ts";
 import { DEVICE_PARTS } from "../src/app/device.ts";
@@ -148,6 +149,28 @@ describe("アカウントの設定（R14）のサインアウト", () => {
     }
     expect(document.querySelector("dialog")).toBeNull();
     expect(env.calls.map((c) => c.name)).toEqual(["sessions.delete"]);
+    expect(new URL(env.navigated[0]!).pathname).toBe("/logout");
+  });
+
+  it("退会を確定すると、確認を重ねずにサインアウトの手順へ移る", async () => {
+    window.history.pushState({}, "", "/me?item=delete");
+    const env = await signedInPort({ "sessions.delete": [ok({ revoked_at: "2026-01-02T03:04:05.000Z" })] });
+    const sent: string[] = [];
+    const answers: Record<string, unknown> = { "users.get": { ok: true, item: SELF }, "users.delete": { ok: true, item: { user_id: SELF.user_id } } };
+    const sender: AppDeps["sender"] = () => async ({ name }) => {
+      sent.push(name);
+      const result = answers[name] ?? { ok: false, status: 404, reason: "not_found" };
+      return { kind: "response", status: 200, result: { ok: true, results: [result] as never }, retryAfter: null, date: null, owner: { userId: "u", fingerprint: "f" } };
+    };
+    const leave = () => buttonOf(document.querySelector('[data-section="delete-account"]') ?? document.createElement("div"), "退会する");
+    const ready = readyWith(env.port) as Extract<BootState, { kind: "ready" }>;
+    await load({ ...ready, api: { ...ready.api, session: async () => ({ accessToken: "example-token", ...ready.api.opened }) } }, () => leave() !== undefined, { sender });
+
+    act(() => leave()!.click());
+    act(() => buttonOf(document.querySelector("dialog")!, "退会する")!.click());
+    for (let i = 0; i < 200 && env.navigated.length === 0; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(sent.filter((name) => name === "users.delete")).toHaveLength(1);
+    expect(document.querySelector("dialog")).toBeNull();
     expect(new URL(env.navigated[0]!).pathname).toBe("/logout");
   });
 

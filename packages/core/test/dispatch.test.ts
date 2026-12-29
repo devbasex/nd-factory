@@ -10,7 +10,7 @@ import type { StoredRow } from "../src/db.ts";
 import { DISPATCH_REBUILD_LIMIT, DISPATCH_RESERVE_MS, DISPATCH_SUMMARY_MS, dispatch, readHttpCall, type DispatchDeps, type DispatchResult, type Handler, type HttpEvent, type OperationCall, type RequesterVerdict } from "../src/dispatch/dispatch.ts";
 import { IDEMPOTENCY_LEASE_MS, type ItemResult } from "../src/idempotency.ts";
 import { createLogger } from "../src/log.ts";
-import { addReadUnits, HEAVY_READ_UNITS, noteReading } from "../src/read-meter.ts";
+import { addReadUnits, addWrites, HEAVY_READ_UNITS, noteReading } from "../src/read-meter.ts";
 import { DISPATCH_OPERATIONS, NOTE_INCARNATION, NOTE_KEY, noteHandlers, realOperation } from "./fixtures/dispatch.ts";
 import { projectsGet } from "./fixtures/operations.ts";
 import { leakedSecrets, SECRET_SAMPLES } from "./fixtures/secrets.ts";
@@ -92,13 +92,16 @@ function setup(opts: { handlers?: Record<string, Handler>; delegation?: Delegati
     webhookSecret: null,
     clock,
     readers: {
-      async userOfSubject(sub) {
-        const row = await table.db.get("users", { pk: `COGNITO#${sub}`, sk: "COGNITO" }, true);
-        return row === null ? null : { userId: row["user_id"] as typeof OWNER, boundAuthTime: String(row["bound_auth_time"]) };
+      async userOfSubject() {
+        return null;
       },
-      async sessionRevocation(sub, sessionId) {
-        const row = await table.db.get("users", { pk: `COGNITO#${sub}`, sk: `REVOKED#${sessionId}` }, true);
-        return row === null ? null : { revokedAt: String(row["revoked_at"]) };
+      async loginState(sub, sessionId) {
+        const row = await table.db.get("users", { pk: `COGNITO#${sub}`, sk: "COGNITO" }, true);
+        const revoked = await table.db.get("users", { pk: `COGNITO#${sub}`, sk: `REVOKED#${sessionId}` }, true);
+        return {
+          binding: row === null ? null : { userId: row["user_id"] as typeof OWNER, boundAuthTime: String(row["bound_auth_time"]) },
+          revocation: revoked === null ? null : { revokedAt: String(revoked["revoked_at"]) },
+        };
       },
       async cognitoIdentity() {
         return null;
@@ -1690,6 +1693,17 @@ describe("dispatch: ログ", () => {
     expect(last).toMatchObject({ level: "info", msg: "要求を終えた", endpoint: "user", channel: "api", [F.operation]: "notes.get", [F.access]: "read", items: 1, principal: "delegation", [F.outcome]: "ok", [F.status]: 200, [F.readUnits]: expect.any(Number) });
     expect(lines.join("\n")).not.toContain(SECRET);
     expect(lines.join("\n")).not.toContain(P_A);
+  });
+
+  it("要求の終わりの行に、書いた量の合計と、テーブルと行の種類ごとの内訳を出す（#3522）", async () => {
+    const writing: Handler = async () => {
+      addWrites([{ table: "local", op: "delete", key: { pk: `MACHINE#${P_A}`, sk: `QUEUE#${P_A}` }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }], 13, 1);
+      return { result: { ok: false, status: 404, reason: "not_found" }, writes: [] };
+    };
+    const { deps, lines } = setup({ handlers: withHandler("notes.get", writing) });
+    await dispatch(call("notes.get", [{ project_id: P_A }]), deps);
+    expect(JSON.parse(lines.at(-1) ?? "{}")).toMatchObject({ [F.writeUnits]: 13, [F.writeTables]: { local: 13 }, write_rows: { local: { QUEUE: 13 } } });
+    expect(lines.at(-1)).not.toContain(P_A);
   });
 
   it.each([

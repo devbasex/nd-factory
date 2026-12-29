@@ -144,10 +144,10 @@ export function tableNamesOf(env: Readonly<Record<string, string | undefined>>):
 }
 
 // 認証の行の読み手のうち、委任・マシンは、行の持ち主の子（#7・#11）が書くまで「無い」を返す（その token を通さない）。
-// 利用者の 3 つ（userOfSubject・sessionRevocation・cognitoIdentity）とミッションの証明は、設定がそろえば、それぞれのモジュールの読み手で置き換える
+// 利用者の 3 つ（userOfSubject・loginState・cognitoIdentity）とミッションの証明は、設定がそろえば、それぞれのモジュールの読み手で置き換える
 const closedReaders: AuthReaders = {
   userOfSubject: async () => null,
-  sessionRevocation: async () => null,
+  loginState: async () => ({ binding: null, revocation: null }),
   cognitoIdentity: async () => null,
   delegation: async () => null,
   touchDelegation: async () => {},

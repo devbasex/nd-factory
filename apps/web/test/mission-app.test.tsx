@@ -352,12 +352,14 @@ describe("GitHub への書き込みの依頼（#1597）", () => {
     await settle(() => expect(sent(world, "github_requests.answer")).toMatchObject([{ decision: "posted", read: null }, { decision: "not_posted", read: null }, { decision: "posted", read: null }]));
   });
 
-  it("ミッションでないセッションでは、依頼を読まない", async () => {
+  it("ミッションでないセッションでは、依頼も設定の案も読まない", async () => {
     const world = requestsWorld([requestRow()]);
+    world.replies["setting_plans.list"] = listOf([]);
     world.replies["session_containers.list"] = listOf([missionRow({ consultation: { ...(missionRow()["consultation"] as Row), mission: false } })]);
     await openTalk(world);
     await settle(() => expect(sent(world, "local_messages.list")).not.toEqual([]));
     expect(sent(world, "github_requests.list")).toEqual([]);
+    expect(sent(world, "setting_plans.list")).toEqual([]);
     await noTail();
   });
 });

@@ -99,10 +99,10 @@ function seedScope(w: World): void {
 }
 
 /** 人のログインの認証。token の照らしだけを偽にし、対応の行と取り消しの行は表から読む */
-export const loginOf = ({ db, deps: { clock } }: World): AuthSetup => {
+export const loginOf = ({ db, deps: { clock } }: World, userId = OWNER): AuthSetup => {
   const noCognito = { getUser: async () => null } as unknown as Parameters<typeof createAuthReaders>[1];
   return {
-    cognito: async () => ({ ok: true, value: { sub: `sub-${OWNER}`, username: "acme", authTime: T0 / 1000, originJti: "session-1" } }),
+    cognito: async () => ({ ok: true, value: { sub: `sub-${userId}`, username: "acme", authTime: T0 / 1000, originJti: "session-1" } }),
     clock,
     readers: createAuthReaders(db, noCognito, { google: "Google", github: "GitHub" }),
   } as unknown as AuthSetup;

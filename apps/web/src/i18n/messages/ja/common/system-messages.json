@@ -50,6 +50,7 @@
       "today": "今日",
       "yesterday": "昨日",
       "request": "承認の依頼",
+      "openRequest": "依頼を開く",
       "unknownMachine": "一覧に無い PC",
       "empty": "システムメッセージはまだありません",
       "emptyNote": "トーストに出たものを、7 日か 200 件まで、この端末に残します",

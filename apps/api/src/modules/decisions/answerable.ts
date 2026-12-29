@@ -5,26 +5,47 @@ import type { GithubApp } from "../projects/github-app.ts";
 import { repositoriesOf } from "../projects/rows.ts";
 import type { FeatureFlags } from "../saas/flags.ts";
 import { readMaterial } from "./material.ts";
-import { sessionWaits, startOf, stateOf } from "./waiting.ts";
+import { isWaitOf, openRows, sessionWaits, startOf, stateOf } from "./waiting.ts";
 
 // 依頼を人が今答えられるか（docs/nd-factory/detail/decisions.md の「人が今答えられるものだけを出す」）。
 // 一覧（approvals.list）・待つ数・詳細・通知が、どれもここを通って同じ判定（contracts の isAnswerable）を使う
 
 type Github = GithubApp | null;
 /** 依頼が人を待っているかを決めるのに要る部品。flags の無い関数では、どのトグルも Off とする */
-export type AwaitDeps = { readonly db: Db; readonly flags?: Pick<FeatureFlags, "isOn"> };
+export type AwaitDeps = { readonly db: Db; readonly flags?: Pick<FeatureFlags, "isOn">; readonly reads?: AwaitReads };
+/** 依頼ごとに読む行の読み手。渡さなければ、依頼ごとに読む */
+export type AwaitReads = { readonly sessionWaits: typeof sessionWaits; readonly repositoriesOf: typeof repositoriesOf };
 type PullRequestNow = Exclude<Awaited<ReturnType<GithubApp["pullRequest"]>>, null | "unreadable">;
+
+/** 同じ ID の読みを 1 度にまとめる */
+function once<T>(read: (db: Db, id: string) => Promise<T>): (db: Db, id: string) => Promise<T> {
+  const held = new Map<string, Promise<T>>();
+  return (db, id) => {
+    const rows = held.get(id) ?? read(db, id);
+    held.set(id, rows);
+    return rows;
+  };
+}
+
+/** 1 回の要求の中だけで使う読み手。待ちの印は PC ごと、リポジトリはプロジェクトごとに 1 度だけ読む（どの依頼も、同じ区切りの小さい行を読むため） */
+export function sharedAwaitReads(): AwaitReads {
+  const openOf = once(openRows);
+  return {
+    sessionWaits: async (db, row) => (row.origin === undefined ? null : ((await openOf(db, row.origin.machine_id)).find((open) => isWaitOf(open.row, row)) ?? null)),
+    repositoriesOf: once(repositoriesOf),
+  };
+}
 
 /** 依頼の Pull Request があるリポジトリ。廃止したスプリントの依頼は置き場を持たないので、Issue のリポジトリを使う */
 export const repositoryOf = (row: Pick<ApprovalRow, "origin" | "issue">): string | undefined => row.origin?.repository ?? row.issue?.split("#")[0];
 
 /** プロジェクトに登録したリポジトリのうち、名前（owner/name）が同じもの。大文字と小文字は見分けない */
-export const registeredOf = async (db: Db, projectId: string, name: string) => (await repositoriesOf(db, projectId)).find((r) => r.row.github_repo.toLowerCase() === name.toLowerCase()) ?? null;
+export const registeredOf = async (db: Db, projectId: string, name: string, read = repositoriesOf) => (await read(db, projectId)).find((r) => r.row.github_repo.toLowerCase() === name.toLowerCase()) ?? null;
 
 /** Issue の Pull Request の今の値。要約値に入れないので、読むたびに GitHub へ聞く。読めなければ github は null */
-export async function pullRequestOf(github: Github, db: Db, projectId: string, name: string, number: number) {
+export async function pullRequestOf(github: Github, db: Db, projectId: string, name: string, number: number, read = repositoriesOf) {
   const url = `https://github.com/${name}/pull/${number}`;
-  const repository = await registeredOf(db, projectId, name);
+  const repository = await registeredOf(db, projectId, name, read);
   if (repository === null || github === null) return { url, github: null };
   try {
     const found = await github.pullRequest(repository.row.installation_id, repository.row.github_repo, number);
@@ -72,10 +93,10 @@ const sameRequest = (a: ApprovalRow, b: ApprovalRow): boolean =>
  * replaced は同じ承認を後から別の依頼が出し直し、そちらを待っている（前の依頼へ答えても、待つ実行へは届かない）。
  * waiting は同じプロジェクトの待っている依頼で、後から出し直した依頼を探す
  */
-export async function notWaitedOf(db: Db, row: ApprovalRow, waiting: readonly ApprovalRow[]): Promise<"not_waiting" | "replaced" | null> {
-  if ((await sessionWaits(db, row)) === null) return "not_waiting";
+export async function notWaitedOf(db: Db, row: ApprovalRow, waiting: readonly ApprovalRow[], read = sessionWaits): Promise<"not_waiting" | "replaced" | null> {
+  if ((await read(db, row)) === null) return "not_waiting";
   const newer = waiting.filter((other) => other.approval_id > row.approval_id && sameRequest(other, row));
-  const waits = await Promise.all(newer.map((other) => sessionWaits(db, other)));
+  const waits = await Promise.all(newer.map((other) => read(db, other)));
   return waits.some((open) => open !== null) ? "replaced" : null;
 }
 
@@ -96,7 +117,7 @@ export async function isHandledElsewhere({ db, flags }: AwaitDeps, row: Approval
  */
 export async function awaitsPerson(deps: AwaitDeps, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<boolean> {
   if (stateOf(row) !== "waiting") return false;
-  return requestAnswerable((await notWaitedOf(deps.db, row, waiting)) === null, null, null, null, await isHandledElsewhere(deps, row, nowMs));
+  return requestAnswerable((await notWaitedOf(deps.db, row, waiting, deps.reads?.sessionWaits)) === null, null, null, null, await isHandledElsewhere(deps, row, nowMs));
 }
 
 /** 待っている依頼を、人が今答えられるか。PR を持つ依頼だけ GitHub を読む。資料は、先頭（asked_head）を持たない前の行でだけ読む。引数は awaitsPerson と同じ */
@@ -106,6 +127,6 @@ export async function answerableNow(deps: AwaitDeps & { readonly github: Github 
   if (row.pr === undefined) return true;
   const repository = repositoryOf(row);
   const askedHead = async (): Promise<string | null> => (row.asked_head === undefined ? ((await readMaterial(db, row.approval_id)).merge?.head ?? null) : row.asked_head);
-  const [asked, pull] = await Promise.all([askedHead(), repository === undefined ? null : pullRequestOf(github, db, row.project_id, repository, row.pr)]);
+  const [asked, pull] = await Promise.all([askedHead(), repository === undefined ? null : pullRequestOf(github, db, row.project_id, repository, row.pr, deps.reads?.repositoriesOf)]);
   return requestAnswerable(true, row.pr, asked, pull?.github ?? null);
 }

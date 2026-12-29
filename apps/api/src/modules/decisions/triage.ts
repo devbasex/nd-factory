@@ -4,7 +4,7 @@ import { approvalCodec, type ApprovalIssuer, type ApprovalRow, isAcceptanceTest,
 import { type MachineRow, sessionContainerCodec, sessionContainerKey, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { type Triager, triageAskText, type TriageReport, triageReportText } from "@nd-factory/contracts/triage";
 import type { Clock } from "@nd-factory/core/clock";
-import { putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
@@ -191,7 +191,7 @@ async function applyWithdraw({ db, log, found, recorded, applied }: Held): Promi
   const question = material.ask?.question_id ?? material.verify?.question_id ?? null;
   if (question === null) return plain(refused(409, "cannot_withdraw"));
   // 依頼の行は書かない（NDF で取り下げると待ちが解ける）。だれが取り下げたかだけを記録に残す
-  await writeAtomically(db, [recorded], log);
+  await writeOne(db, recorded, log);
   return applied({ result: "recorded", question_id: question }, "withdrawn");
 }
 

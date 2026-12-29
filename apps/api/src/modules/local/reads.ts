@@ -81,7 +81,7 @@ export async function touchReadMark(deps: LocalDeps, db: Db, userId: Id<"usr">, 
             condition: cond.and(cond.exists("pk"), cond.eq("read_at", mark.readAt)),
             onConflict: "fail",
           };
-    await db.transactWrite([item]);
+    await db.writeOne(item);
     const wake = mark === null || nowMs - mark.readAtMs > WATCHING_WINDOW;
     // 見ている人が来た（前の時刻が 30 秒より古いか無い）。持ち主のすべてのマシンの接続へ wake を送る。送れなくても応答を変えない
     if (wake) await wakeMachines(deps, db, userId);
@@ -89,7 +89,7 @@ export async function touchReadMark(deps: LocalDeps, db: Db, userId: Id<"usr">, 
   } catch (error) {
     const name = error instanceof Error ? error.name : "unknown";
     // 条件の外れ（並んだ読み出しが先に書いた）は通常の動きで、障害だけを warn にする
-    if (name === "TransactionCanceledException") deps.log?.info("最終閲覧時刻の書き込みが外れた", { error: name });
+    if (name === "ConditionalCheckFailedException" || name === "TransactionConflictException") deps.log?.info("最終閲覧時刻の書き込みが外れた", { error: name });
     else deps.log?.warn("最終閲覧時刻を書けない", { error: name });
     return false;
   }

@@ -105,8 +105,8 @@ async function readWaiting(place: SessionPlace, path: string, signal?: AbortSign
 
 /**
  * 動いているコンテナの承認。読めなかったコンテナは載せない（サーバーは前の依頼を保つ）。
- * 計画はマシンに 1 つで、同じマシンのコンテナは同じ計画を読む。サブリポジトリ（コンテナの中の、主リポジトリでないクローン）の項目は、
- * そのリポジトリを主リポジトリに持つコンテナがあればそちらに任せ、無ければ最初に読んだコンテナだけが登録する。同じ承認の依頼を 2 つにしない
+ * 計画と質問はセッションのコンテナごとに別なので、サブリポジトリ（コンテナの中の、主リポジトリでないクローン）の項目も、それを待つコンテナが登録する。
+ * ほかのコンテナの主リポジトリや計画を理由に外すと、サーバーは待ちが解けたとみなして依頼を取り消す（#3539）
  */
 export async function readSessionApprovals(places: readonly SessionPlace[], signal?: AbortSignal, open: OpenIssues = new Map(), nowMs: number = createClock().epochMs()): Promise<PlaceApprovals[]> {
   return (await readSessionApprovalsOr(places, signal, open, nowMs)).places;
@@ -117,7 +117,7 @@ export type UnreadPlace = { container_id: WaitingPlace["container_id"]; reason: 
 
 /** readSessionApprovals と同じく読み、読めなかったコンテナ（クローンの無いコンテナは除く）を理由とともに添える */
 export async function readSessionApprovalsOr(places: readonly SessionPlace[], signal?: AbortSignal, open: OpenIssues = new Map(), nowMs: number = createClock().epochMs()): Promise<{ places: PlaceApprovals[]; unread: UnreadPlace[] }> {
-  // コンテナごとの `ndf` は、合わせて数秒かかる。コンテナの数だけ遅れないよう並べて読み、重なりを除くまとめは、渡された順に行う
+  // コンテナごとの `ndf` は、合わせて数秒かかる。コンテナの数だけ遅れないよう並べて読む
   const clones = (
     await Promise.all(
       places.map(async (place) => {
@@ -126,8 +126,6 @@ export async function readSessionApprovalsOr(places: readonly SessionPlace[], si
       }),
     )
   ).flat();
-  const mains = new Set(clones.map(({ clone }) => clone.repository.toLowerCase()));
-  const taken = new Set<string>();
   const out: PlaceApprovals[] = [];
   const unread: UnreadPlace[] = [];
   for (const { place, clone, runs, askings, asks } of clones) {
@@ -141,7 +139,7 @@ export async function readSessionApprovalsOr(places: readonly SessionPlace[], si
     const waiting = new Set(runs.map(({ issue }) => issue));
     // 計画の行が `ndf ask` の質問を指すときは、質問が人に問うただ 1 つの元なので、計画の行を出さない。回答の後も、質問が残る間は出さない
     const asked = askings.flatMap(({ repo, ask, approval: { reply: _reply, target: _target, ...approval } }) => (ask === null || !asks.ids.has(ask) ? [{ repo, approval: { ...approval, source: "plan" as const } }] : []));
-    // `ndf ask` の質問も計画と同じくマシンに 1 か所に置かれ、ほかのリポジトリの質問も並ぶ。どちらも項目の `repo` のリポジトリで登録する
+    // `ndf ask` の質問も計画と同じくコンテナに 1 か所に置かれ、ほかのリポジトリの質問も並ぶ。どちらも項目の `repo` のリポジトリで登録する
     // 質問と検証依頼は PR を持たない（検証依頼は対象の Issue を指すが、承認するものではない）
     const waitingAsks = await dropClosedAsks(place, clone.path, asks.waiting, open, nowMs, signal);
     const questions = waitingAsks.map(({ repo, about: _about, ...ask }) => ({ repo, approval: { ...ask, pr: null, source: "ask" as const } }));
@@ -154,10 +152,8 @@ export async function readSessionApprovalsOr(places: readonly SessionPlace[], si
       continue;
     }
     const subs = await subApprovals(place, clone.path, [...asked, ...questions], signal);
-    const mine = subs.filter(({ repository, digest }) => !mains.has(repository.toLowerCase()) && !taken.has(`${repository.toLowerCase()} ${digest}`));
-    for (const { repository, digest } of mine) taken.add(`${repository.toLowerCase()} ${digest}`);
     const { repository } = clone;
-    out.push({ container_id: place.container_id, repository, approvals: [...main.map((approval) => ({ ...approval, repository, ...tracker })), ...mine] });
+    out.push({ container_id: place.container_id, repository, approvals: [...main.map((approval) => ({ ...approval, repository, ...tracker })), ...subs] });
   }
   return { places: out, unread };
 }

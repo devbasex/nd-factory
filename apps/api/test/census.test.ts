@@ -51,9 +51,9 @@ function noWrites(table: FakeTable): { db: Db; writes: () => number } {
         writes += 1;
         return table.db.transactWrite(items);
       },
-      async update(...args) {
+      async writeOne(item) {
         writes += 1;
-        return table.db.update(...args);
+        return table.db.writeOne(item);
       },
     },
     writes: () => writes,

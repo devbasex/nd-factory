@@ -1,7 +1,7 @@
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import { appendAuditItem, auditItem, isAuditFolded, type AuditEntry } from "./audit.ts";
 import type { Clock } from "./clock.ts";
-import { type TransactItem, writeAtomically, WriteUnavailableError } from "./conditional-write.ts";
+import { type TransactItem, writeOne, WriteUnavailableError } from "./conditional-write.ts";
 import type { Db, Row } from "./db.ts";
 import { errorNameOf, type Logger } from "./log.ts";
 
@@ -99,7 +99,7 @@ async function writeDue(db: Db, folds: Folds, nowMs: number, log: Logger): Promi
     batch.map(async (pending) => {
       try {
         // 外れるのは、届かないと見えた前の回で書けていたときだけなので、結果は見ない
-        await writeAtomically(db, [countedItem(pending)]);
+        await writeOne(db, countedItem(pending));
       } catch (error) {
         errors.push(errorNameOf(error));
         // 表が断った行は、書き直しても通らない

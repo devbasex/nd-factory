@@ -4,7 +4,7 @@ import type { SessionCommands } from "@nd-factory/contracts/session-commands";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import type { RowKey } from "@nd-factory/contracts/rows/common";
 import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localInputCodec, type LocalInputRow, localSessionCodec, localSessionRow, readMarkCodec, sessionCommandsCodec, sessionCommandsKey, statusCodec, statusRow, tailCodec, type LocalSessionRow, type SessionContainerRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
-import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db, Page, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import type { Retention } from "./consultations.ts";
@@ -159,7 +159,11 @@ export async function listSessionRows(db: Db, machineId: Id<"mch">): Promise<boo
   const rows = await db.getMany("local", sorts.map((sk) => ({ pk: partitionOf(machineId), sk })), true, ["pk", "sk", "container_id", "listed_container_id"]);
   const left = rows.filter((raw) => raw["listed_container_id"] === undefined);
   // 途中で消えた行は、条件が外れるだけで残りに数えない
-  await Promise.all(left.slice(0, LISTED_PER_BEAT).map((raw) => db.update("local", { pk: String(raw["pk"]), sk: String(raw["sk"]) }, [{ kind: "set", path: "listed_container_id", value: raw["container_id"] }], cond.exists("pk"))));
+  await Promise.all(
+    left.slice(0, LISTED_PER_BEAT).map((raw) =>
+      writeOne(db, { table: "local", op: "update", key: { pk: String(raw["pk"]), sk: String(raw["sk"]) }, update: [{ kind: "set", path: "listed_container_id", value: raw["container_id"] }], condition: cond.exists("pk"), onConflict: "fail" }),
+    ),
+  );
   return left.length <= LISTED_PER_BEAT;
 }
 

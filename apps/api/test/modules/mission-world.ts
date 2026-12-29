@@ -141,7 +141,7 @@ export function signedIn(w: Pick<ReturnType<typeof world>, "db" | "deps" | "log"
   if (principal.kind !== "human") throw new Error("本人のログインだけを受ける");
   const claims = { sub: principal.cognitoSub, username: "google_acme", originJti: principal.sessionId, authTime: w.clock.epochMs() / 1000 };
   const developerConnection = createDeveloperConnectionReader({ flags: featureFlagsOf(w.db, w.clock, w.log), ...(w.access === undefined ? {} : { editors: w.access }), log: w.log }, w.db, w.clock);
-  const readers = { developerConnection, sessionRevocation: async () => null, userOfSubject: async () => ({ userId: principal.userId, boundAuthTime: principal.boundAuthTime }), connectedSession: createConnectedSessionReader(w.db) } as Partial<AuthReaders> as AuthReaders;
+  const readers = { developerConnection, loginState: async () => ({ binding: { userId: principal.userId, boundAuthTime: principal.boundAuthTime }, revocation: null }), connectedSession: createConnectedSessionReader(w.db) } as Partial<AuthReaders> as AuthReaders;
   const auth = { cognito: async () => ({ ok: true, value: claims }), webhookSecret: null, clock: w.clock, readers } as unknown as ApiDeps["auth"];
   return callerOf(createApiHandler({ ...w.deps, auth, log: () => w.log }), { authorization: "Bearer a.b.c", ...(mark === undefined ? {} : { [AGENT_CONNECTION_HEADER]: mark }) });
 }

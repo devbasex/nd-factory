@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameState, RouteClient } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { keptDrafts } from "../src/screens/local/kept-draft.ts";
@@ -8,7 +8,7 @@ import { buttonNamed, click, render, typeInto, unmountAll } from "./support/rend
 import { clientOf, io, settle } from "./support/screen-io.ts";
 import { installLocks } from "./support/signout-env.ts";
 
-// 会話の末尾の、設定の案のカード（docs/nd-factory/mission-setting-plans.md）。案を出してから確定するまでの通しは e2e/setting-plans.spec.ts が見る
+// 会話の末尾の、設定の案のカード（docs/nd-factory/mission-setting-plans.md）。GitHub へ移って戻る流れと狭い幅の配置は e2e/setting-plans.spec.ts、AI がコマンドで案を出す側は nd-runtime の setting-plans のテストが見る
 
 type Row = Record<string, unknown>;
 const id = (prefix: string, tail: string) => `${prefix}_01935b4e-7c2a-7d10-8f3e-00000000${tail}`;
@@ -28,23 +28,25 @@ const INVITE_TITLE = "ops@example.com をチーム「acme」に招待（メン�
 const inviting = () => entry(INVITE, {}, { team: "acme" });
 const archiving = () => entry({ kind: "project_archive", project_id: WORK }, { name: "acme-web" }, { project: "acme-web" });
 
-type Options = { allowed?: string[]; refused?: { index: number; reason: string }; frame?: FrameState };
-async function open(changes: Row[], { allowed = [], refused, frame = FRAME }: Options = {}) {
+type Options = { allowed?: string[]; refused?: { index: number; reason: string }; frame?: FrameState; groups?: Row[]; onDeleted?: () => void };
+async function open(changes: Row[], { allowed = [], refused, frame = FRAME, groups = [], onDeleted }: Options = {}) {
   let rows = changes;
   const { client, calls } = clientOf({
     "setting_plans.list": () => list([{ plan_id: PLAN, machine_id: MACHINE, session_id: SESSION, direct: false, changes: rows, created_at: "2026-01-02T23:59:00.000Z", expires_at: "2099-01-01T00:00:00.000Z" }]),
     "github_installations.list": () => list([{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: allowed, private_repositories: [], readers: null }]),
+    "account_groups.list": () => list(groups),
     "setting_plans.apply": (item) => {
       if (refused?.index === item["index"]) return { ok: false, status: 403, reason: refused!.reason };
       rows = rows.map((row, index) => (index === item["index"] ? { ...row, state: "applied" } : row));
       return { ok: true, item: { plan_id: PLAN, index: item["index"] } };
     },
   });
-  const { host } = render(<SettingPlans client={client as unknown as RouteClient<"R17">} io={io} frame={frame} machineId={MACHINE} sessionId={SESSION} ready kept={keptDrafts(sessionStorage, "usr_example-a", "talk")} onShown={() => {}} />);
+  const { host } = render(<SettingPlans client={client as unknown as RouteClient<"R17">} io={io} frame={frame} machineId={MACHINE} sessionId={SESSION} ready kept={keptDrafts(sessionStorage, "usr_example-a", "talk")} onShown={() => {}} onDeleted={onDeleted} />);
   await settle();
   return { host, applied: () => calls.filter(({ name }) => name === "setting_plans.apply").map(({ item }) => item) };
 }
 const titles = (host: HTMLElement) => [...host.querySelectorAll('input[type="checkbox"]')].map((box) => (box as HTMLInputElement).labels?.[0]?.textContent);
+const uncheck = (host: HTMLElement, title: string) => click([...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((box) => box.labels?.[0]?.textContent === title));
 const confirm = async (host: HTMLElement, count: number) => {
   click(buttonNamed(host, `確定する（${count} 件）`));
   await settle();
@@ -144,6 +146,72 @@ it("権限の無い変更は、理由を出してそこで止まり、残りを�
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("この操作をする役割がありません");
   expect(applied().map((item) => item["index"])).toEqual([0, 1]);
   expect(host.querySelectorAll('[data-state="open"]')).toHaveLength(2);
+});
+
+it("名前を直し、外した変更を残して、選んだ変更だけを確定する。確定の前には何も送らない", async () => {
+  const project = { kind: "project_create", name: "acme-docs", primary_repository: "acme/docs" };
+  const { host, applied } = await open([inviting(), entry(project), archiving()], { allowed: ["acme/docs"] });
+  expect(host.textContent).toContain("確定するまで何も変わりません");
+  expect(titles(host)).toEqual([INVITE_TITLE, "チーム「acme」に、プロジェクト「acme-docs」を作成（メイン acme/docs）", "プロジェクト「acme-web」を永久にアーカイブ"]);
+  typeInto(host.querySelector('input[type="text"], input:not([type])'), "acme-handbook");
+  uncheck(host, "プロジェクト「acme-web」を永久にアーカイブ");
+  expect(applied()).toEqual([]);
+  await confirm(host, 2);
+  expect(host.textContent).toContain("設定を変更しました");
+  expect(applied()).toEqual([expect.objectContaining({ plan_id: PLAN, index: 0, change: INVITE }), expect.objectContaining({ plan_id: PLAN, index: 1, change: { ...project, team_id: TEAM, name: "acme-handbook" } })]);
+  expect(host.querySelector('[data-change="project_archive"]')!.getAttribute("data-state")).toBe("open");
+});
+
+it("消すと戻せない変更は、対象の呼び名と失うものを出し、外した変更は確定しない", async () => {
+  const team = { kind: "team_delete", team_id: LAB };
+  const machine = { kind: "machine_delete", machine_id: MACHINE, removal_kind: "compromised" };
+  const session = { kind: "session_delete", machine_id: MACHINE, session_id: id("ses", "e422") };
+  const { host, applied } = await open([
+    entry(team, { name: "acme-lab" }, { team: "acme-lab" }),
+    entry(machine, { name: "acme-pc" }, { machine: "acme-pc" }),
+    entry(session, { unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false } }, { machine: "acme-pc", session: "古い作業" }),
+    entry({ ...session, session_id: id("ses", "e423") }, { unsaved: null }, { machine: "acme-pc", session: "別の作業" }),
+  ]);
+  expect(titles(host)).toEqual(["チーム「acme-lab」を削除", "PC「acme-pc」の登録を解除（盗難・紛失・不正利用の疑い）", "PC「acme-pc」のセッション「古い作業」を削除", "PC「acme-pc」のセッション「別の作業」を削除"]);
+  const lost = () => [...host.querySelectorAll('[data-part="lost"]')];
+  expect(lost()).toHaveLength(4);
+  for (const one of lost()) expect(one.textContent).toContain("元に戻せません");
+  const [old, other] = [...host.querySelectorAll('[data-change="session_delete"]')];
+  expect(old!.textContent).toContain("保存していない変更 2 件 ・ push していないコミット 1 件");
+  expect(other!.textContent).toContain("未保存の変更があれば、削除せずに残します");
+  uncheck(host, "PC「acme-pc」のセッション「別の作業」を削除");
+  await confirm(host, 3);
+  expect(applied().map((item) => item["change"])).toEqual([team, machine, session]);
+  expect(lost()).toHaveLength(1);
+});
+
+it("退会は、サインアウトすることを出し、ほかの変更の後に確定して、退会の後の手順（onDeleted）を呼ぶ", async () => {
+  const onDeleted = vi.fn();
+  const leave = { kind: "account_delete" };
+  const { host, applied } = await open([entry(leave, { display_name: "acme-dev" }), inviting()], { onDeleted });
+  expect(titles(host)[0]).toBe("退会してアカウント「acme-dev」を削除");
+  expect(host.querySelector('[data-change="account_delete"]')!.textContent).toContain("確定するとサインアウトします");
+  await confirm(host, 2);
+  expect(applied().map((item) => item["change"])).toEqual([INVITE, leave]);
+  expect(onDeleted).toHaveBeenCalledOnce();
+});
+
+it("シークレットを移す案は、本人が移す先を選ぶまで確定できず、選んだ変更だけを、選んだ先を添えて送る", async () => {
+  const [B, C] = [id("acg", "fa01"), id("acg", "fa02")];
+  const moving = (n: number) => entry({ kind: "secret_move", secret_id: id("sec", `f41${n}`) }, { name: `ACME_KEY_${n}`, account_group: B });
+  const groups = [{ account_group: "default", name: "取引先 A" }, { account_group: B, name: "取引先 B" }, { account_group: C, name: "取引先 C" }];
+  const { host, applied } = await open([moving(1), moving(2)], { groups });
+  expect(titles(host)).toEqual([1, 2].map((n) => `シークレット「ACME_KEY_${n}」のアカウントグループを変更`));
+  expect(host.textContent).toContain("今のアカウントグループ: 取引先 B");
+  const selects = () => [...host.querySelectorAll("select")];
+  expect([...selects()[0]!.options].map((option) => option.textContent)).toEqual(["アカウントグループを選択", "取引先 A", "取引先 C", "どのグループでも使う"]);
+  expect(buttonNamed(host, "確定する（0 件）")!.disabled).toBe(true);
+  choose(selects()[0], C);
+  expect(buttonNamed(host, "確定する（1 件）")!.disabled).toBe(false);
+  choose(selects()[1], "any");
+  expect(applied()).toEqual([]);
+  await confirm(host, 2);
+  expect(applied().map((item) => item["change"])).toEqual([{ kind: "secret_move", secret_id: id("sec", "f411"), account_group: C }, { kind: "secret_move", secret_id: id("sec", "f412"), account_group: "any" }]);
 });
 
 describe("変更の見出し（現状固定。#3385）", () => {

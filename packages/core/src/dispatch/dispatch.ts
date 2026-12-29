@@ -6,13 +6,13 @@ import { actorOfCreatedUser, isAuditKept, type AuditActor, type AuditEntry, type
 import { auditWriteOf, flushAudits, recordAudit, type AuditWrite } from "../audit-folds.ts";
 import { authenticate, idempotencyPrincipalKey, isFromTab, isSelf, SESSIONS_CREATE, SESSIONS_DELETE, type Principal } from "../auth/authenticate.ts";
 import { authorize, type ItemAuthz, type ProjectId } from "../authorize.ts";
-import { AuditAppendOnlyError, cond, TRANSACT_MAX_ITEMS, WriteSpecError, WriteUnavailableError, writeAtomically, type ConflictRule, type TransactItem, type WriteOutcome } from "../conditional-write.ts";
+import { AuditAppendOnlyError, cond, TRANSACT_MAX_ITEMS, WriteSpecError, WriteUnavailableError, writeAtomically, writeOne, type ConflictRule, type TransactItem, type WriteOutcome } from "../conditional-write.ts";
 import type { RowKey, StoredRow } from "../db.ts";
 import { checkLeaseHeld, claimIdempotency, readIdempotency, releaseIdempotency, settleIdempotency, type IdempotencyClaimInput, type ItemResult } from "../idempotency.ts";
 import { v4 } from "uuid";
 import { newId, type Id } from "../ids.ts";
 import { errorNameOf, type Logger } from "../log.ts";
-import { meterReads, readingOf, readWarningOf } from "../read-meter.ts";
+import { meterReads, readingOf, readWarningOf, writtenOf } from "../read-meter.ts";
 import { withStateChangeLog } from "../state-changes.ts";
 import { bodyFaultOf, problem, replayFingerprintOf } from "./http.ts";
 import type { AllowedAuthz, CheckRequester, DispatchDeps, DispatchResult, Handler, HandlerOutput, OperationCall, Problem, RequesterVerdict, WriteConflict } from "./types.ts";
@@ -269,6 +269,9 @@ function compose(parts: readonly Part[], guards: readonly TransactItem[]): { ite
 // 確定。届かないときは記録の行を含むため 503 audit_unavailable。組み方の誤り（記録の表の書き換え・件の数の越え・同じ行の書き込みの重なり）と表が断った失敗は 503 unavailable
 async function commit(req: Request, items: readonly TransactItem[]): Promise<WriteOutcome> {
   try {
+    const [only, ...others] = items;
+    // 一緒に確定する変更の無い操作の記録は、1 行の書き込みにする
+    if (only?.table === "audit" && others.length === 0) return await writeOne(req.deps.db, only, req.log);
     return await writeAtomically(req.deps.db, items, req.log);
   } catch (error) {
     if (error instanceof WriteUnavailableError) throw halt(503, error.includesAudit ? "audit_unavailable" : "unavailable");
@@ -839,6 +842,7 @@ async function dispatched(call: OperationCall, deps: DispatchDeps, readUnits: ()
     duration_ms: deps.clock.epochMs() - started,
     read_units: readUnits(),
     ...readingOf(),
+    ...writtenOf(),
   };
   const warning = readWarningOf(fields.read_units);
   if (result.kind === "problem" && result.status === 503) log.error("要求を終えた", fields);

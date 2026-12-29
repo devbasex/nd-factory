@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 import { CREATED_AT, USER_ID } from "./network.ts";
 
 // 手元の会話の操作を、本物の API の振り分けとハンドラーで返す道具。表だけを偽の表にする（DynamoDB を呼ばない）。
-// apps/* どうしは import せず、フロントは core の残りの部品を import しないので、nd-runtime.ts と同じくファイルをパスで読む
+// apps/* どうしは import せず、フロントは core の残りの部品を import しないので、ファイルをパスで読む
 
 const API = "https://api.example.com";
 const OPERATIONS_SERVED: readonly string[] = ["local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create"];
@@ -84,7 +84,7 @@ export async function serveLocalApi(page: Page): Promise<LocalApi> {
     handlers: local.createLocalHandlers({ images: store }),
     scope: { seatsOf: async () => [], projectsOfTeams: async () => [], projectOfTarget: async (op: unknown) => local.localTargetOf(op), laneOf: async () => [], transferTargetOf: async () => null, isHumanOnlyItem: async () => false, isMissionClosedItem: async () => true },
     // 主体は呼び出しに載せて渡すので、token は照らさない
-    auth: { cognito: null, signingKey: null, webhookSecret: null, clock, readers: { sessionRevocation: async () => null } },
+    auth: { cognito: null, signingKey: null, webhookSecret: null, clock, readers: { loginState: async () => ({ binding: null, revocation: null }) } },
     db: table.db,
     clock,
     log: createLogger({ request_id: "req-e2e", fn: "e2e", endpoint: "user" }, () => {}),

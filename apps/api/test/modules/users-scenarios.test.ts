@@ -171,8 +171,8 @@ function world(logins: readonly LoginSpec[] = [X, Y]) {
   const userReaders = createAuthReaders(table.db, pool.admin, IDPS);
   const readers: AuthReaders = {
     ...userReaders,
-    async sessionRevocation(sub, sessionId) {
-      const read = await userReaders.sessionRevocation(sub, sessionId);
+    async loginState(sub, sessionId) {
+      const read = await userReaders.loginState(sub, sessionId);
       const hook = afterAuthRead;
       afterAuthRead = null;
       if (hook !== null) await hook();
