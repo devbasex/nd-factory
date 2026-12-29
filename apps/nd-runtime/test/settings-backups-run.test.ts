@@ -50,7 +50,9 @@ const docker: CommandRunner = async (args, opts) => {
 const sessionDocker: CommandRunner = async (args) => {
   if (args[0] === "version") return dockerVersion;
   if (args[0] === "ps") return { code: 0, stdout: "", stderr: "" };
-  return { code: (args[0] === "image" && hasImage) || args[0] === "run" || args[1] === "create" ? 0 : 1, stdout: "", stderr: "No such volume" };
+  // 本物の docker と同じく、イメージがあれば ID と組み立てた時刻を出す
+  if (args[0] === "image" && hasImage) return { code: 0, stdout: `sha256:${"e".repeat(64)} 2026-12-01T00:00:00Z\n`, stderr: "" };
+  return { code: args[0] === "run" || args[1] === "create" ? 0 : 1, stdout: "", stderr: "No such volume" };
 };
 const start = (): void => h.start({ collector: createCollectorContext(docker, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
 const pathsOf = (name: string): string[] => h.server.paths.filter((path) => path.endsWith(`/settings_backups/${name}`));

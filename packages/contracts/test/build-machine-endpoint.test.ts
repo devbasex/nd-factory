@@ -29,9 +29,9 @@ describe("buildMachineEndpoint（#2852）", () => {
     await expect(buildMachineEndpoint("check")).resolves.toBeUndefined();
   });
 
-  it("今の nd ランタイムが知らせる機能は、置いたファイルのうち、前の版だけが知らせる github_check と、まだ知らせない local_environment を除く全部", async () => {
+  it("今の nd ランタイムが知らせる機能は、置いたファイルのうち、前の版だけが知らせる github_check と、まだ知らせない local_environment・stopped_session_reading を除く全部", async () => {
     const files = await readdir(new URL("../data/runtime-features", import.meta.url));
-    const notReported = ["github_check", "local_environment"];
+    const notReported = ["github_check", "local_environment", "stopped_session_reading"];
     const names = files.map((file) => file.replace(".json", "")).filter((name) => !notReported.includes(name));
     expect(names).toContain("editor");
     expect([...RUNTIME_FEATURES].sort()).toEqual(names.sort());

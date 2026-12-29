@@ -31,7 +31,7 @@ const SETTINGS: Readonly<Record<string, readonly object[]>> = {
 const docker: CommandRunner = async (args) => {
   if (args[0] === "version") return ok("29.0.0");
   if (args[0] === "ps") return ok(`${SES} running`);
-  if (args[0] === "image") return ok("");
+  if (args[0] === "image") return ok("sha256:作り物\n");
   if (args.includes("settings")) return ok(JSON.stringify({ items: SETTINGS[args.at(-1) ?? ""] ?? [], metrics: { format: 1, ndf_version: "12.3.20" } }));
   if (args[0] !== "exec") return { code: 1, stdout: "", stderr: "No such volume" };
   if (args.includes("git")) return ok("https://github.com/acme/web.git\n");

@@ -1,6 +1,6 @@
 import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
 import type { OneOffTask } from "@nd-factory/contracts/runtime-channel/session-containers";
-import { exitCodeOf, SCRIPT, SHORT_MS, Superseded } from "../session-containers.ts";
+import { exitCodeOf, Superseded } from "../session-containers.ts";
 import { type ManagerDeps, script, type SessionHost } from "./host.ts";
 
 // 相談の材料の受け渡し（docs/nd-factory/mission-work.md の「相談のコンテナ」、work-repository.md の「材料を足す」）
@@ -9,8 +9,8 @@ import { type ManagerDeps, script, type SessionHost } from "./host.ts";
 const MATERIAL_CLOSED_DAYS = 30;
 
 /** 相談の材料 */
-export function createMaterials(deps: ManagerDeps, { operate, mustOperate }: SessionHost) {
-  const { docker, signal, now } = deps;
+export function createMaterials(deps: ManagerDeps, { operate, mustOperate, runStep }: SessionHost) {
+  const { signal, now } = deps;
 
   /**
    * GitHub から読んだ材料を、受け渡しのボリュームで相談の作業場所へ渡す。GitHub のログインを渡す一時のコンテナには、相談の作業場所をマウントしない。
@@ -54,12 +54,12 @@ export function createMaterials(deps: ManagerDeps, { operate, mustOperate }: Ses
   };
 
   /** 写しに、いつ読んだか・進み・入れなかった件数の案内を、会話の利用者の権限で書く。本文は引数に載せず、標準入力で渡す。書けなくても始める */
-  const noteMaterials = async (i: SessionInstruction, container: string, unread: readonly string[]): Promise<void> => {
+  const noteMaterials = async (i: SessionInstruction, unread: readonly string[]): Promise<void> => {
     const materials = i.materials ?? [];
     if (materials.length === 0) return;
     const projects = materials.map(({ project_id, name, repositories, progress }) => ({ project_id, name, repositories: repositories.map((r) => r.github_repo), progress, unread: repositories.map((r) => r.github_repo).filter((repo) => unread.includes(`${project_id}/${repo}`)) }));
-    const input = JSON.stringify({ read_at: new Date(now()).toISOString(), projects });
-    const noted = await docker(["exec", "--interactive", container, ...SCRIPT, "consult-notes"], { input, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+    const text = JSON.stringify({ read_at: new Date(now()).toISOString(), projects });
+    const noted = await runStep(i.session_id, { kind: "consult_notes", text }).catch(() => null);
     if (signal?.aborted === true) throw new Superseded();
     if (noted?.code !== 0) deps.onProblem("consultation_materials_not_noted", { session_id: i.session_id, ...exitCodeOf(noted) });
   };

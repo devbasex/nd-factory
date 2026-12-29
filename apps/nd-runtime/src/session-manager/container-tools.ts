@@ -1,21 +1,19 @@
 import type { SessionCli } from "@nd-factory/contracts/machine-endpoint";
 import type { CommandResult } from "../command.ts";
-import { exitCodeOf, SCRIPT, sessionNames, Superseded } from "../session-containers.ts";
+import { exitCodeOf, Superseded } from "../session-containers.ts";
 import { type ManagerDeps, type SessionHost } from "./host.ts";
 import type { ContainerFiles } from "./container-files.ts";
 
 // 動いているコンテナの中の NDF と AI とクラウドの CLI を、今の版にする
 
-/** NDF の更新を待つ長さ。中の手順が自分で打ち切る長さの合計より長くする */
-const NDF_UPDATE_MS = 10 * 60_000;
 /** AI の CLI を最新にするのを待つ長さ。過ぎたら、今ある版で始める */
 export const CLI_UPDATE_MS = 15 * 60_000;
 /** AI の CLI を最新にする手順を置く場所。始めるときと再開するときに今の版を置いて、root で打つ */
 export const CLIS_SCRIPT = "/opt/nd-session/clis.sh";
 
 /** コンテナの中の道具 */
-export function createContainerTools(deps: ManagerDeps, { run }: SessionHost, { placed, placeBundle, replaceScript }: ContainerFiles) {
-  const { machineId, signal } = deps;
+export function createContainerTools(deps: ManagerDeps, { runStep }: SessionHost, { placed, placeBundle, replaceScript }: ContainerFiles) {
+  const { signal } = deps;
 
   /** `steps` を順に打つ。どれかが失敗したら、記録に `problem` を残して止め、今ある版で続ける */
   const updateSteps = async (session_id: string, steps: readonly (() => Promise<CommandResult | null>)[], problem: string): Promise<void> => {
@@ -31,8 +29,7 @@ export function createContainerTools(deps: ManagerDeps, { run }: SessionHost, { 
 
   /** コンテナの中の手順と NDF を新しい版にする。前のイメージから作ったコンテナも、再開で今の手順になる。できなければ、今ある版で続ける */
   const updateNdf = async (sessionId: string): Promise<void> => {
-    const { container } = sessionNames(sessionId, machineId);
-    await updateSteps(sessionId, [async () => await replaceScript(sessionId), async () => await run(["exec", container, ...SCRIPT, "update-ndf"], NDF_UPDATE_MS)], "session_ndf_not_updated");
+    await updateSteps(sessionId, [async () => await replaceScript(sessionId), async () => await runStep(sessionId, { kind: "update_ndf" })], "session_ndf_not_updated");
   };
 
   /**

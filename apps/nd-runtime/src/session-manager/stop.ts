@@ -1,6 +1,6 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { hasUnsavedWork, type StopLeft, stopLeft, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
-import { exitCodeOf, interruptScript, isUp, sessionNames, stepsOut, stopScript } from "../session-containers.ts";
+import { exitCodeOf, isUp, stepsOut } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { InstructionQueue, Step } from "./queue.ts";
 import type { ContainerFiles } from "./container-files.ts";
@@ -25,10 +25,9 @@ const leftOf = (stdout: string): StopLeft | null => {
 };
 
 /** 止める手順 */
-export function createStops(deps: ManagerDeps, { run, operate, mustOperate, inspectContainer }: SessionHost, { superseded }: InstructionQueue, { replaceScript }: ContainerFiles, { thaw }: Pauses) {
-  const { machineId } = deps;
-  // 支度をしている止める手順の、指示の世代とコンテナ。新しい世代の指示（取りやめか強制への切り替え）が来たら、打ち切りの印を置く
-  const preparing = new Map<string, { readonly generation: number; readonly container: string }>();
+export function createStops(deps: ManagerDeps, { operate, mustOperate, findPart, runStep }: SessionHost, { superseded }: InstructionQueue, { replaceScript }: ContainerFiles, { thaw }: Pauses) {
+  // 支度をしている止める手順の、指示の世代。新しい世代の指示（取りやめか強制への切り替え）が来たら、打ち切りの印を置く
+  const preparing = new Map<string, number>();
 
   /**
    * 止める。動いていたコンテナを止める前の支度で済まなかったものを返す（強制と、動いていなかったときは null）。`step` を渡すと、支度の段階を知らせる。
@@ -40,25 +39,23 @@ export function createStops(deps: ManagerDeps, { run, operate, mustOperate, insp
     deps.forgetCloudTokens(i.session_id);
     await deps.holdMissionToken?.(i.session_id);
     await deps.holdConnectorProof?.(i.session_id);
-    const names = sessionNames(i.session_id, machineId);
-    const found = await inspectContainer(names.container, i.session_id);
+    const found = await findPart(i.session_id, "session");
     let left: StopLeft | null = null;
     if (found?.running === true) {
       // 動き続けているコンテナの手順は、始めたときの版のままである。入れ替えられなければ、その版で区切る
       await replaceScript(i.session_id);
       superseded(i);
-      preparing.set(i.session_id, { generation: i.generation, container: names.container });
+      preparing.set(i.session_id, i.generation);
       // 強制なら、区切りを待たずに、会話の ID と止めた実行の番号だけを残す
-      const stopping = stopScript(names.container, i.repository, i.force === true);
-      const ended = await run(stopping.args, stopping.timeoutMs, undefined, step === undefined ? undefined : stepsOut(step)).finally(() => {
-        if (preparing.get(i.session_id)?.generation === i.generation) preparing.delete(i.session_id);
+      const ended = await runStep(i.session_id, { kind: "stop", repository: i.repository, force: i.force === true }, step === undefined ? undefined : { onOutput: stepsOut(step) }).finally(() => {
+        if (preparing.get(i.session_id) === i.generation) preparing.delete(i.session_id);
       });
       superseded(i);
       // 区切れなくても止める。続きは NDF と Claude Code の記録から始まる
       if (ended.code !== 0) deps.onProblem("session_stop_not_clean", { session_id: i.session_id, ...exitCodeOf(ended) });
       left = leftOf(ended.stdout);
     }
-    if (isUp(await inspectContainer(names.sidecar, i.session_id))) await mustOperate("stop_failed", { name: "session_part_stop", session_id: i.session_id, part: "sidecar" });
+    if (isUp(await findPart(i.session_id, "sidecar"))) await mustOperate("stop_failed", { name: "session_part_stop", session_id: i.session_id, part: "sidecar" });
     if (isUp(found)) await mustOperate("stop_failed", { name: "session_part_stop", session_id: i.session_id, part: "session" });
     return left;
   };
@@ -66,7 +63,7 @@ export function createStops(deps: ManagerDeps, { run, operate, mustOperate, insp
   const stop = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("stop");
     const left = await halt(i, step);
-    const container = await inspectContainer(sessionNames(i.session_id, machineId).container, i.session_id);
+    const container = await findPart(i.session_id, "session");
     // 一覧で、作業の残るセッションを見分ける。数えられなくても止まっているので、失敗にしない
     const unsaved = container === null ? null : await countUnsaved(i.session_id).catch(() => UNCOUNTED);
     const leftover = left === null || (left.unpushed.length === 0 && left.runs.length === 0 && left.sub_runs === undefined && left.queue === undefined && left.handoff_missed === undefined && left.handoff_skipped === undefined) ? {} : { left };
@@ -87,7 +84,7 @@ export function createStops(deps: ManagerDeps, { run, operate, mustOperate, insp
   /** 前の世代の止める手順が支度をしていれば、打ち切りの印を置く。置けなければ、支度が終わるのを待ってから新しい指示に進む */
   const interrupt = (i: SessionInstruction): void => {
     const prep = preparing.get(i.session_id);
-    if (prep !== undefined && prep.generation < i.generation) void run(interruptScript(prep.container)).catch(() => undefined);
+    if (prep !== undefined && prep < i.generation) void runStep(i.session_id, { kind: "interrupt" }).catch(() => undefined);
   };
 
   return { halt, stop, countUnsaved, interrupt };

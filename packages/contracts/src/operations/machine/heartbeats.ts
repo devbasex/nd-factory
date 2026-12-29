@@ -16,7 +16,7 @@ import { contextExtensionAnswered, contextExtensionOutcome, contextExtensionRepo
 import { checkStatuses, statusList } from "./conversations.ts";
 import { localEnvAsk, localEnvReport, LOCAL_ENVS_MAX } from "./local-envs.ts";
 import { detachWanted } from "./machine-detaches.ts";
-import { projectDocumentPlace, sessionDocumentPlace, sessionNumbersOf, sessionPluginsOf, sessionProjectOf } from "./session-projects.ts";
+import { projectDocumentPlace, readableSessionsOf, sessionDocumentPlace, sessionNumbersOf, sessionPluginsOf, sessionProjectOf } from "./session-projects.ts";
 import { ownIssuesResult, ownIssuesWanted, queueAddResult, queueAddWanted, queueOrderResult, queueOrderWanted } from "./session-queues.ts";
 import { containerIdent, requestIntervalSeconds } from "./shared.ts";
 
@@ -236,6 +236,9 @@ export const heartbeatResponse = z.object({
   dev_container_document_places: z.array(projectDocumentPlace).optional(),
   // 動いているセッションごとの、短いセッション ID と一覧の全部。番号の無いセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
   session_numbers: z.array(sessionNumbersOf).max(SESSION_CONTAINERS_MAX).optional(),
+  // 始めるか動いているセッションごとの、状態と端末の表示を読んでよい相手の全部（#2820）。機能 stopped_session_reading を知らせた nd ランタイムにだけ載せる。
+  // 読めなかった回は、項目ごと載せない
+  readable_sessions: z.array(readableSessionsOf).max(SESSION_CONTAINERS_MAX).optional(),
   // 始めるか動いているセッションごとの、プロジェクトの設定の写しの全部。nd ランタイムは、開始と再開のたびと、変わったときにコンテナへ置き、載っていないセッションのコンテナから消す
   session_projects: z.array(sessionProjectOf).max(SESSION_CONTAINERS_MAX).optional(),
   // 始めるか動いているセッションごとの、使うプラグインと Skill の全部（plugins.md の「1 つを置くまで」）。使うものの無いセッションは載せず、nd ランタイムは、載っていないセッションのコンテナから消す。

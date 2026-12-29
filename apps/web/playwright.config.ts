@@ -55,6 +55,7 @@ const NARROW_SPECS = {
       "editor-panel",
       "frame",
       "guide-mode",
+      "learn-card",
       "local-envs",
       "machine-detach",
       "machine-stop",

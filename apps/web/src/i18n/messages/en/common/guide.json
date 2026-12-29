@@ -25,6 +25,20 @@
     "nextReport": "If you still see this after reopening the page, select \"Report a problem\".",
     "nextCheck": "Check what is shown, and try again if you need to."
   },
+  "understanding": {
+    "viewpoints": {
+      "completeness": "Missing features",
+      "exceptions": "Handling exceptions",
+      "non_functional": "Non-functional requirements",
+      "resources": "Managing resources",
+      "security": "Security"
+    },
+    "stages": {
+      "not_discussed": "Not discussed yet",
+      "discussed": "Thought about together",
+      "explained": "Explained in your own words"
+    }
+  },
   "beginner": {
     "errors": {
       "reason": {

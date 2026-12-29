@@ -82,7 +82,8 @@ export function fakeDocker() {
       if (first === "image" && second === "inspect" && third === "--format") {
         const tag = String(args.at(-1));
         // 組み立てたイメージの ID は、組み立てた時刻ごとに替わる（同じタグで組み立て直すと替わる）
-        const value = args[3] === "{{.Id}}" ? (fake.latest.get(tag) ?? (fake.images.has(tag) ? `sha256:${fake.created.get(tag) ?? tag}` : undefined)) : fake.images.has(tag) ? fake.created.get(tag) : undefined;
+        const id = fake.latest.get(tag) ?? (fake.images.has(tag) ? `sha256:${fake.created.get(tag) ?? tag}` : undefined);
+        const value = id === undefined || args[3] === "{{.Id}}" ? id : `${id} ${fake.created.get(tag) ?? ""}`;
         return value === undefined ? bad(1, "No such image") : ok(`${value}\n`);
       }
       if (first === "image") return fake.images.has(third) ? ok() : bad(1, "No such image");

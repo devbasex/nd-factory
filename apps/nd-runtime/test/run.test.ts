@@ -2597,7 +2597,7 @@ describe("runCommand: 会話の状態", () => {
     const sessionDocker: CommandRunner = async (args) => {
       if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
       if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
-      return { code: args[0] === "image" ? 0 : 1, stdout: "", stderr: "" };
+      return { code: args[0] === "image" ? 0 : 1, stdout: args[0] === "image" ? "sha256:作り物\n" : "", stderr: "" };
     };
     h.start({ collector, sessionDocker });
     const of = (place: string) => h!.server.settingReports.filter((r) => r.reading.place === place);
@@ -2652,7 +2652,7 @@ describe("runCommand: 会話の状態", () => {
     const sessionDocker: CommandRunner = async (args) => {
       if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
       if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
-      return { code: args[0] === "image" || args[0] === "run" || args[1] === "create" ? 0 : 1, stdout: "", stderr: "No such volume" };
+      return { code: args[0] === "image" || args[0] === "run" || args[1] === "create" ? 0 : 1, stdout: args[0] === "image" ? "sha256:作り物\n" : "", stderr: "No such volume" };
     };
     await writeFile(join(h.dir, "paused"), "");
     const team = "team_01890a5d-ac96-774b-bcce-0000000000e1" as const;
@@ -2693,7 +2693,7 @@ describe("runCommand: 会話の状態", () => {
       if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
       // 認証の状態は読めなかったことにする（偽のサーバーは、その知らせを受けない）
       if (args.at(-1) === "status") return { code: 1, stdout: "", stderr: "" };
-      return { code: args[0] === "image" || args[0] === "run" || args[1] === "create" ? 0 : 1, stdout: "", stderr: "No such volume" };
+      return { code: args[0] === "image" || args[0] === "run" || args[1] === "create" ? 0 : 1, stdout: args[0] === "image" ? "sha256:作り物\n" : "", stderr: "No such volume" };
     };
     h.server.ndfFeatures = [{ name: "features.digest", on: true }];
     h.start({ collector, sessionDocker });
@@ -2735,7 +2735,7 @@ describe("runCommand: 会話の状態", () => {
       if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
       if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
       if (args.at(-1) === "status") return { code: 1, stdout: "", stderr: "" };
-      return { code: args[0] === "image" || args[0] === "run" || args[1] === "create" ? 0 : 1, stdout: "", stderr: "No such volume" };
+      return { code: args[0] === "image" || args[0] === "run" || args[1] === "create" ? 0 : 1, stdout: args[0] === "image" ? "sha256:作り物\n" : "", stderr: "No such volume" };
     };
     h.server.guideMode = "beginner";
     h.start({ collector, sessionDocker });
@@ -3269,7 +3269,7 @@ describe("runCommand: 1 つの種類の送信だけが通らない（#917）", (
     const route = "approval_answer_results/create";
     h = await createHarness({ server: { interval: 60 } });
     const { server, times } = h;
-    const sessionDocker: CommandRunner = async (args) => ({ code: ["version", "ps", "image"].includes(args[0] ?? "") ? 0 : 1, stdout: args[0] === "version" ? "29.0.0" : "", stderr: "" });
+    const sessionDocker: CommandRunner = async (args) => ({ code: ["version", "ps", "image"].includes(args[0] ?? "") ? 0 : 1, stdout: args[0] === "version" ? "29.0.0" : args[0] === "image" ? "sha256:作り物\n" : "", stderr: "" });
     server.answers.push({ kind: "approval", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: id, repository: "acme/web", issue: 12, digest: "0".repeat(64), word: "approved", reason: null });
     server.unavailable.add(route);
     const path = await addSession(h, "w-org", { content: jsonlLine(1) });

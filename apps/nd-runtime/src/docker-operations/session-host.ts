@@ -1,10 +1,10 @@
-import type { SessionOutcome } from "@nd-factory/contracts/runtime-channel/session-containers";
+import type { SessionOutcome, SessionPart } from "@nd-factory/contracts/runtime-channel/session-containers";
 import type { CommandResult } from "../command.ts";
 import { RpcRefusal } from "../rpc-peer.ts";
 import { exitCodeOf, SessionFailure, sessionNames, Stalled } from "../session-containers.ts";
 import { sessionImageTags } from "../session-image.ts";
 import { createSessionHost } from "../session-manager/host.ts";
-import type { DockerOperationDeps } from "./area.ts";
+import { type DockerOperationDeps, ownContainerId, refuse } from "./area.ts";
 
 // セッションのコンテナの範囲の操作に共通する守りと、失敗の返し方
 
@@ -35,6 +35,13 @@ export async function mustOwnVolume(deps: DockerOperationDeps, name: string, own
   if ((await hostOf(deps).inspect("volume", name, owner)) === null) throw new SessionFailure("container_failed", `ボリューム ${name} がありません`);
 }
 export const mustOwnAuth = async (deps: DockerOperationDeps): Promise<void> => await mustOwnVolume(deps, sessionNames("", deps.machineId).auth, "shared");
+
+/** セッションの部品の、コンテナの名前とラベルの役目 */
+export const PARTS = { session: { name: "container", role: "session" }, sidecar: { name: "sidecar", role: "docker" } } as const satisfies Record<SessionPart, object>;
+
+/** 自分のマシンの、セッションの部品のコンテナの ID。違うコンテナなら断る */
+export const partId = async (deps: DockerOperationDeps, sessionId: string, part: SessionPart): Promise<string> =>
+  (await ownContainerId(deps, sessionNames(sessionId, deps.machineId)[PARTS[part].name], PARTS[part].role)) ?? refuse("このマシンのセッションのコンテナではありません");
 
 /** 共通のイメージのタグ */
 export const commonImage = async ({ sessionParts }: DockerOperationDeps): Promise<string> => sessionImageTags(await sessionParts.files()).session;

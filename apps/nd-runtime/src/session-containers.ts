@@ -3,6 +3,7 @@ import type { AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import type { CloudTokens, ConnectorProof, HeartbeatContainers, SessionDocumentPlace, SessionInstruction, SessionNumbersOf, SessionPluginsOf, SessionProjectOf, SessionReport, SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import { issueUrl, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep, type UnplacedPlugins } from "@nd-factory/contracts/rows/local";
 import type { DockerOperation, SessionJobs } from "@nd-factory/contracts/runtime-channel";
+import type { SessionPartFound } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { redact } from "@nd-factory/core/redact";
 import type { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
@@ -79,9 +80,9 @@ export type LoggedInstruction = Extract<SessionInstruction["kind"], "stop" | "de
 
 /**
  * Docker の決めた操作を、本体の中で直に行うときの受け口。`onOutput` は、打ったコマンドの出力のかたまりを出るたびに受け（イメージの組み立ての進み具合）、
- * `onPull` は置き場のイメージを取り始めたときに呼ばれる。`signal` は、打っている途中のコマンドを止める
+ * `onPull` は置き場のイメージを取り始めたときに呼ばれる。`signal` は、打っている途中のコマンドを止める。`masksLater` は、手順の出力を伏せずに受け、見せる前に呼ぶ側が伏せること
  */
-export type OperateWatch = { readonly onOutput?: (text: string) => void; readonly onPull?: () => void; readonly signal?: AbortSignal };
+export type OperateWatch = { readonly onOutput?: (text: string) => void; readonly onPull?: () => void; readonly signal?: AbortSignal; readonly masksLater?: true };
 export type LocalOperate = (operation: DockerOperation, watch?: OperateWatch) => Promise<unknown>;
 
 export type SessionManagerDeps = {
@@ -457,16 +458,8 @@ export function handedUrls(stdout: string): string[] {
   return [...stdout.matchAll(/^issue: (\S+)$/gm)].map((m) => m[1]!).filter((url) => issueUrl.safeParse(url).success);
 }
 
-// secrets は、シークレットの置き場を持つか。この機能より前に作ったコンテナは持たない
-// memory は、メモリの上限（バイト）
-// consult は、相談のリポジトリとブランチのラベルを持つか。差分を読むときに使う。この機能より前に作った相談のコンテナは持たない
-// mission は、ミッションのセッションのブランチのラベルを持つか。承認の証拠を置くかを決めるときに使う
-// github は、GitHub のログインの置き場をマウントしているか。前の版が作った相談のコンテナは持たない
-// asks は、`ndf ask` の質問と承認をフロントで受ける印（ASK_SCREEN_ENV）を持つか。前の版が作ったミッションのセッションのコンテナは持たない
-// running は、動いていて凍っていないか。paused は、一時停止（docker pause）で凍っているか。Docker の `State.Running` は凍っている間も真のまま
-export type Inspected = { readonly running: boolean; readonly paused: boolean; readonly memory: number; readonly image: string; readonly secrets: boolean; readonly consult: boolean; readonly mission: boolean; readonly github: boolean; readonly asks: boolean; readonly dockerfile: string; readonly dockerConfig: string | null };
 /** コンテナが起きているか。一時停止で凍っているものも、止めるか消すまでは起きている */
-export const isUp = (found: Pick<Inspected, "running" | "paused"> | null): boolean => found !== null && (found.running || found.paused);
+export const isUp = (found: Pick<SessionPartFound, "running" | "paused"> | null): boolean => found !== null && (found.running || found.paused);
 export const CONSULT_REPO_LABEL = `${LABEL}.consult-repo`;
 export const CONSULT_BRANCH_LABEL = `${LABEL}.consult-branch`;
 /** `ndf ask` の質問を、フロントが読んで回答を返す印（decisions.md の「質問を会話の中で受ける」）。無ければ会話は標準の質問で聞く */

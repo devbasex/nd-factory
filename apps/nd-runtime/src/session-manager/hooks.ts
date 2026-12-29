@@ -1,7 +1,5 @@
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { sessionHookReplaced } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { receiveFile } from "../command.ts";
-import type { CommandResult } from "../command.ts";
 import { HOME, IMAGE_RUNTIME, type SessionManager, sessionNames, SHORT_MS } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { ContainerFiles } from "./container-files.ts";
@@ -9,32 +7,29 @@ import type { ContainerFiles } from "./container-files.ts";
 // 動いているコンテナの hook と手順を、会話を起こし直さずに今の版へ入れ替える
 
 /** コンテナの中の hook が呼ぶ配布物の写し（`hook-install` が置く） */
-const HOOK_RUNTIME = `${HOME}/.local/state/nd-runtime/nd-runtime.mjs`;
+export const HOOK_RUNTIME = `${HOME}/.local/state/nd-runtime/nd-runtime.mjs`;
 /** 写しを入れ替え、その写しで設定（hook と statusLine など）を入れ直す。まだ写しが無ければ変えない */
 const REPLACE_HOOK = `test -f "$1" || exit 0; ${receiveFile("600")}; node "$1" hook-install > /dev/null`;
 
+/** 写し `path` を、標準入力の `bytes` バイトに入れ替えるコマンド */
+export const replaceHookCommand = (path: string, bytes: number): string[] => ["sh", "-c", REPLACE_HOOK, "sh", path, String(bytes)];
+
 /** 動いているコンテナの hook */
-export function createHooks(deps: ManagerDeps, { run, patrolFailed }: SessionHost, { replaceScript }: ContainerFiles) {
-  const { docker, machineId, signal } = deps;
+export function createHooks(deps: ManagerDeps, { run, ask, patrolFailed }: SessionHost, { replaceScript }: ContainerFiles) {
+  const { machineId } = deps;
   /** hook を今の版に入れ替えたセッションと、置いた写しの SHA-256。入れ替えているか、写しを確かめている間は null */
   const refreshed = new Map<string, string | null>();
 
   const refreshHook = async (sessionId: string): Promise<void> => {
     refreshed.set(sessionId, null);
-    let result: CommandResult | undefined;
-    try {
-      const runtime = await readFile(deps.bundlePath);
-      const { container } = sessionNames(sessionId, machineId);
-      result = await docker(["exec", "--interactive", container, "sh", "-c", REPLACE_HOOK, "sh", HOOK_RUNTIME, String(runtime.length)], { input: runtime.toString("utf8"), timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) });
-      if (result.code === 0) {
-        settleHook(sessionId, createHash("sha256").update(runtime).digest("hex"));
-        return;
-      }
-    } catch {
-      // 下で、次の機会に試し直す
+    // 打てなければ、次の機会に試し直す
+    const replaced = await ask(sessionHookReplaced, { name: "session_hook_replace", session_id: sessionId }).catch(() => null);
+    if (replaced !== null && replaced.sha256 !== null) {
+      settleHook(sessionId, replaced.sha256);
+      return;
     }
     refreshed.delete(sessionId);
-    await patrolFailed(sessionId, "session_hook_not_refreshed", result);
+    await patrolFailed(sessionId, "session_hook_not_refreshed", { code: replaced?.exit_code });
   };
 
   /** 置いた写しの SHA-256 を覚える。待つ間にセッションが止まって印が消えていれば、消えたままにする */
