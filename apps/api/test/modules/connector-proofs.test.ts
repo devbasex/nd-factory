@@ -58,12 +58,13 @@ describe("コネクタの証明の発行", () => {
     await expect(key.open(sealed!)).rejects.toThrow();
   });
 
-  it("全体のトグルが Off なら、コネクタの表に触れずに 404 で断り、何も書かない", async () => {
+  it("全体のトグルが Off なら、コネクタの表に触れずに 404 で断り、断ったことだけを記録に残す", async () => {
     for (const on of [[], ["connectors.notion"]]) {
       const t = await setup({ on, canTouchTable: false });
       const response = await t.ask();
       expect([response.statusCode, bodyOf(response)["reason"]]).toEqual([404, "feature_disabled"]);
-      expect([t.proofs(), t.audits()]).toEqual([[], []]);
+      expect(t.proofs()).toEqual([]);
+      expect(t.audits()).toMatchObject([{ result: { outcome: "rejected", status: 404, reasons: ["feature_disabled"] } }]);
     }
   });
 

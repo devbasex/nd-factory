@@ -117,7 +117,7 @@ export const auditRow = auditRecordRow(1, {
   feature: flagName.optional(),
   // SaaS 管理の変更。持つ行は区切り SAAS に置き、SaaS オーナーだけが読む。成功した要素の行と移行の行だけが持つ
   saas: z.array(auditSaasChange).min(1).max(AUDIT_SAAS_CHANGES_MAX).optional(),
-  // 同じ要求の続きを件数にまとめた行だけが持つ。無い行は 1 件の要求。書き手はまだ無い
+  // 同じ要求の続きを件数にまとめた行だけが持つ。無い行は 1 件の要求
   count: auditCount.optional(),
   result: auditResult,
   expire_at: expireAt,

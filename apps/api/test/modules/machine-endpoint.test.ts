@@ -499,23 +499,53 @@ describe("版・要求の数・経路", () => {
     expect(missing.statusCode).toBe(426);
   });
 
-  it("上限に達したマシンの要求は 429 request_limit と Retry-After で、マシンの行も操作の記録も書かれず、待った後の同じ nonce の要求が通る", async () => {
+  it("上限に達したマシンの要求は 429 request_limit と Retry-After で、マシンの行（jti を含む）は書かれず、断ったことが理由と一緒に記録に残り、待った後の同じ nonce の要求が通る", async () => {
     const e = await newEnv({ limits: { maxRequestsPerMinute: 2 } });
     const first = await register(e);
     const second = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
     expect(second.statusCode).toBe(200);
     const nonce = serverNonceOf(second);
     const token = String(bodyOf(second)["token"]);
-    const before = writes(e);
+    const before = machineRowNow(e);
     const limited = await send(e, { token, nonce, body: heartbeatBody() });
     expect(limited.statusCode).toBe(429);
     expect(bodyOf(limited)).toMatchObject({ status: 429, reason: "request_limit" });
     expect(Number(limited.headers["retry-after"])).toBe(60 - Math.floor((NOW % 60_000) / 1000));
-    expect(writes(e)).toBe(before);
+    expect(machineRowNow(e)).toEqual(before);
+    expect(auditRows(e)).toMatchObject([{ pk: `USER#${OWNER}`, channel: "machine", actor: { kind: "machine", machine_id: MCH }, operation: "machine.heartbeats.create", result: { outcome: "rejected", status: 429, reasons: ["request_limit"] } }]);
     // 次の分では、同じ nonce の要求が通る
     e.clock.ms = Math.floor(NOW / 60_000) * 60_000 + 60_000;
     const retried = await send(e, { token, nonce, body: heartbeatBody() });
     expect(retried.statusCode).toBe(200);
+  });
+
+  it("上限に達した要求が続いても、記録は初めの 1 行と 1 分ごとの件数の 1 行だけで、ほかの書き込みは増えない", async () => {
+    const e = await newEnv({ limits: { maxRequestsPerMinute: 1 } });
+    const first = await register(e);
+    const limited = () => send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
+    const minute = Math.floor(NOW / 60_000) * 60_000;
+    const before = { machine: machineRowNow(e), local: e.table.rows("local").length };
+    for (let i = 0; i < 5; i += 1) expect((await limited()).statusCode).toBe(429);
+    expect(auditRows(e)).toHaveLength(1);
+    expect(auditRows(e)[0]).not.toHaveProperty("count");
+    expect({ machine: machineRowNow(e), local: e.table.rows("local").length }).toEqual(before);
+    // 次の分の終わりに、また上限に達する
+    e.clock.ms = minute + 119_000;
+    e.table.seed("local", { ...(before.machine as Record<string, unknown>), rate_window_start: minute + 60_000, rate_window_count: 1 });
+    expect((await limited()).statusCode).toBe(429);
+    const rows = auditRows(e);
+    expect(rows).toHaveLength(2);
+    expect(rows.find((row) => row["count"] !== undefined)).toMatchObject({ at: new Date(NOW).toISOString(), count: 5, result: { outcome: "rejected", status: 429, reasons: ["request_limit"] } });
+  });
+
+  it("記録のテーブルに届かなくても、断った応答は変わらない", async () => {
+    const e = await newEnv({ limits: { maxRequestsPerMinute: 1 } });
+    const first = await register(e);
+    const db = { ...e.deps.db, transactWrite: () => Promise.reject(new Error("届かない")) };
+    const handler = createMachineHandler({ ...e.deps, db }, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null }));
+    const limited = await send({ ...e, handler }, { token: first.token, nonce: first.nonce, body: heartbeatBody() });
+    expect([limited.statusCode, bodyOf(limited)["reason"]]).toEqual([429, "request_limit"]);
+    expect(auditRows(e)).toEqual([]);
   });
 
   it("知らない経路は 404、POST でなければ 405", async () => {
