@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TerminalSize } from "@nd-factory/core/terminal-relay";
+import { Terminal } from "@xterm/xterm";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TerminalDisplay } from "../src/screens/local/terminal-display.tsx";
@@ -220,6 +221,15 @@ describe("コピー", () => {
     expect(sent).toEqual([]);
     await ctrlC();
     expect(sent).toEqual(["\x03"]);
+  });
+});
+
+describe("会話の端末での文字の選択", () => {
+  // xterm.js は、Node.js の中では OS を macOS と見分けないので、選べたことは見られない。渡した設定を見る
+  it("macOS で Option を押しながらのドラッグで文字を選べる設定にする（#3407）", async () => {
+    const opening = vi.spyOn(Terminal.prototype, "open");
+    await opened();
+    expect((opening.mock.contexts[0] as Terminal).options.macOptionClickForcesSelection).toBe(true);
   });
 });
 

@@ -49,7 +49,7 @@ async function world({ connection = {}, expiresInMs = 3_600_000, on }: Options =
   const allowed = grantedDb(userDb, CONNECTOR_FN_GRANTS);
   const faults: { transactWrite?: Db["transactWrite"]; get?: Db["get"] } = {};
   const db: Db = { ...allowed, get: (...args) => (faults.get ?? allowed.get)(...args), transactWrite: (...args) => (faults.transactWrite ?? allowed.transactWrite)(...args) };
-  const handler = createConnectorHandler(() => ({ db, flags: featureFlagsOf(db, clock, log("-")), cipher, webOrigin: "https://nd.example.com", clock, logFor: log, fetch, wait: nextTurn }));
+  const handler = createConnectorHandler(() => ({ privateRepositories: () => async () => true, db, flags: featureFlagsOf(db, clock, log("-")), cipher, webOrigin: "https://nd.example.com", clock, logFor: log, fetch, wait: nextTurn }));
 
   // セッションへ届いた本文のすべて
   const seen: string[] = [];

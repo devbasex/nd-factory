@@ -83,7 +83,7 @@ function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, con
       return;
     }
     if (event.key !== "Tab") return;
-    const targets = [...(ref.current?.querySelectorAll<HTMLElement>('input, select, textarea, button:not(:disabled), [tabindex="0"]') ?? [])];
+    const targets = [...(ref.current?.querySelectorAll<HTMLElement>('input, select, textarea, button:not(:disabled, [tabindex="-1"]), [tabindex="0"]') ?? [])];
     const first = targets[0];
     const last = targets.at(-1);
     const [edge, next] = event.shiftKey ? [first, last] : [last, first];

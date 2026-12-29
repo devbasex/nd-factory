@@ -29,11 +29,6 @@ export const STALE_READS = {
   "browser_connections.extend": [],
   // つなぐと、1 回だけの値も替わる
   "browser_connections.open": ["browser_connections.list", "local_browsers.list"],
-  // 削除のほかは、チームの行の版も上がる
-  "children.create": ["children.list", "teams.get"],
-  "children.delete": ["children.list"],
-  "children.restore": ["children.list", "teams.get"],
-  "children.update": ["children.list", "teams.get"],
   "cloud_federations.update": ["projects.get"],
   "connections.complete": ["connections.list"],
   // 許可のページの URL を出すだけで、接続の行は戻りを受け取るまで変わらない
@@ -162,7 +157,6 @@ export const STALE_READS = {
   "settings_backups.overwrite": ["settings_backups.get"],
   "shared_document_places.update": ["projects.get"],
   "spend_caps.update": ["usage.get"],
-  "team_child_modes.update": ["teams.get", "children.list"],
   "teams.create": ["teams.list", "teams.get"],
   "teams.update": ["teams.list", "teams.get"],
   "teams.delete": ["teams.list", "teams.get", "seats.list"],

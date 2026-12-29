@@ -83,7 +83,7 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 
 画像は、1 度コミットすると履歴に残り続け、消しても clone の大きさは減らない。`docs/` に画像を足すか撮り直すときは、次の 3 つに従う。
 
-- **可逆の WebP（`.webp`）で置く**。画素は変わらず、フロントの写しでは PNG の 4 割ほどの大きさになる。Playwright の `screenshot` は、`path` の拡張子を `.webp` にすれば可逆の WebP で撮る。PNG しか撮れないツールの画像は `uv run --no-project --with pillow python -c 'import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2], lossless=True, method=6)' 元.png 先.webp` で替え、元の PNG はコミットしない
+- **可逆の WebP（`.webp`）で置く**。画素は変わらず、フロントの写しでは PNG の 3 分の 1 ほどの大きさになる。Playwright の `screenshot` は、`path` の拡張子を `.webp` にすれば可逆の WebP で撮る。PNG しか撮れないツールの画像は `uv run --no-project --with pillow python -c 'import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[2], lossless=True, method=6)' 元.png 先.webp` で替え、元の PNG はコミットしない
 - **同じ画像を 2 か所に置かない**。マニュアルとテスト手順書とモックが同じページを見せるときは、`manual/images/` の 1 枚を相対パスで指す
 - **どの文書からも指さない画像を置かない**。モックや確かめのために撮っただけの画像は、コミットしない
 

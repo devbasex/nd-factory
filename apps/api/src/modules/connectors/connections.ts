@@ -2,7 +2,7 @@ import { type Connector, connectorsOn } from "@nd-factory/contracts/connectors";
 import { FEATURE_DISABLED } from "@nd-factory/contracts/feature-flags";
 import type { HeldAccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
-import { connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorConnectionWriterOf, connectorFlowCodec, connectorFlowKey, type ConnectorFlowRow, connectorLimitCodec, connectorLimitKey, connectorValueCodec, connectorValueKey } from "@nd-factory/contracts/rows/connectors";
+import { connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorConnectionWriterOf, connectorFlowCodec, connectorFlowKey, type ConnectorFlowRow, connectorLimitCodec, connectorLimitKey, connectorValueCodec, connectorValueKey, isChosenProject } from "@nd-factory/contracts/rows/connectors";
 import type { PluginScope } from "@nd-factory/contracts/rows/users";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -11,10 +11,10 @@ import { type Id, newCodeVerifier, newId, newOauthState } from "@nd-factory/core
 import { errorNameOf } from "@nd-factory/core/log";
 import { type Caller, callerOf, isListed, isOwnerOnly, oneByOne, usedIn } from "../plugins/caller.ts";
 import { withFuture, withoutUnseen, withProjects } from "../plugins/scope.ts";
-import { load, loadAll, type Loaded, personOf, repositoriesOf } from "../projects/rows.ts";
+import { load, loadAll, type Loaded, personOf } from "../projects/rows.ts";
 import type { FeatureFlags } from "../saas/index.ts";
 import { groupToEnter, groupToList, refOf, visibleToCaller, whenGroupsOn } from "../secrets/account-group-choices.ts";
-import type { PrivateRepositoryCheck } from "../secrets/delivery.ts";
+import { isOpenProject, type PrivateRepositoryCheck } from "../secrets/delivery.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { readTeam } from "../teams/teams.ts";
 import { authorizeUrlOf, exchangeCode, isIssuer, registerClient } from "./authorization.ts";
@@ -83,7 +83,14 @@ async function stoppedTeams(db: Db, { shownTeams }: Caller): Promise<(connector:
   return (connector) => stopped.flat().flatMap((one) => (one.connector === connector ? [one.team] : []));
 }
 
-const list: Handle = async (raw, ctx, on) => {
+/** 公開のリポジトリを含むか、含まないと確かめられないプロジェクト */
+async function openProjects({ privateRepositories }: ConnectionModuleDeps, db: Db, projectIds: ReadonlySet<string>): Promise<ReadonlySet<string>> {
+  const isPrivate = privateRepositories();
+  const open = await Promise.all([...projectIds].map(async (id) => ((await isOpenProject(db, isPrivate, id)) ? [id] : [])));
+  return new Set(open.flat());
+}
+
+const list = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
   const { account_group, ...paging } = raw as { readonly account_group?: HeldAccountGroupRef; readonly limit?: number; readonly cursor?: string };
   const { caller, shown } = await readVisible(ctx);
   // 委任には、アカウントグループを分けていることも見せない
@@ -91,32 +98,22 @@ const list: Handle = async (raw, ctx, on) => {
   if (only === null) return NOT_FOUND;
   const rows = shown.map(({ row }) => row).filter((row) => on.some(({ id }) => id === row.connector) && (only === undefined || row.account_group === only.column));
   const page = pageOf(rows, (row) => row.connection_id, paging);
-  const stopped = await stoppedTeams(ctx.db, caller);
+  // 中継と同じく、公開のリポジトリを含むプロジェクトは、選んだものだけを使うものとして出す
+  const unchosen = new Set(page.items.flatMap((row) => usedIn(scopeOf(row), caller).filter((id) => !isChosenProject(row, id))));
+  const [stopped, open] = await Promise.all([stoppedTeams(ctx.db, caller), openProjects(deps, ctx.db, unchosen)]);
   const items = page.items.map((row) => {
     const { connection_id, connector, state, access, enabled = true, connected_at, version } = row;
     return {
       connection_id, connector, state, access, enabled, connected_at, version,
       account_group: shownGroup(row, caller.isDelegated),
       stopped_teams: stopped(connector),
-      project_ids: usedIn(scopeOf(row), caller),
+      project_ids: usedIn(scopeOf(row), caller).filter((id) => isChosenProject(row, id) || !open.has(id)),
       future_projects: caller.isDelegated ? null : scopeOf(row).scope.kind === "all",
       owner_only: isOwnerOnly(scopeOf(row), caller),
     };
   });
   return { result: { ok: true, items, next_cursor: page.next_cursor }, writes: [] };
 };
-
-/** 公開のリポジトリを含むか、含まないと確かめられないプロジェクト */
-async function openProjects({ privateRepositories }: ConnectionModuleDeps, db: Db, projectIds: ReadonlySet<string>): Promise<ReadonlySet<string>> {
-  const isPrivate = privateRepositories();
-  const open = await Promise.all(
-    [...projectIds].map(async (id) => {
-      const repositories = await repositoriesOf(db, id);
-      return (await Promise.all(repositories.map(({ row }) => isPrivate(row)))).every(Boolean) ? [] : [id];
-    }),
-  );
-  return new Set(open.flat());
-}
 
 type Entering = { readonly ok: true; readonly column: ConnectorConnectionRow["account_group"]; readonly guards: readonly TransactItem[] } | { readonly ok: false; readonly refusal: HandlerOutput };
 
@@ -295,8 +292,9 @@ const update: Handle = async (raw, ctx, on) => {
 
   const seen = withoutUnseen(scopeOf(row).scope, caller.visible);
   const scope = withProjects(future_projects === undefined ? seen : withFuture(seen, future_projects, caller.visible), [...add], [...remove]);
+  const chosen = (row.chosen_project_ids ?? []).filter((id) => caller.visible.has(id) && remove.every((one) => one !== id));
   const { account_group: before, ...kept } = row;
-  const next: ConnectorConnectionRow = { ...kept, enabled: enabled ?? row.enabled ?? true, scope, ...groupColumn(place === null ? before : place.column), updated_at: ctx.clock.iso() };
+  const next: ConnectorConnectionRow = { ...kept, enabled: enabled ?? row.enabled ?? true, scope, chosen_project_ids: [...new Set([...chosen, ...add])], ...groupColumn(place === null ? before : place.column), updated_at: ctx.clock.iso() };
   return {
     result: changed(next, caller.isDelegated, version + 1),
     writes: [replaceRead({ table: TABLE, codec: connectorConnectionWriterOf(next), read, next, onConflict: "version_mismatch" }), ...(place?.guards ?? [])],
@@ -331,7 +329,7 @@ export function createConnectionHandlers(deps: ConnectionModuleDeps): Readonly<R
       return on.length === 0 ? OFF : handle(item, ctx, on);
     };
   return {
-    "connections.list": guarded(list),
+    "connections.list": guarded(list(deps)),
     "connections.create": guarded((item, ctx, on) => whenGroupsOn(deps.flags, (raw, c) => create(deps)(raw, c, on))(item, ctx)),
     "connections.complete": guarded(complete(deps)),
     "connections.update": guarded((item, ctx, on) => whenGroupsOn(deps.flags, (raw, c) => update(raw, c, on))(item, ctx)),

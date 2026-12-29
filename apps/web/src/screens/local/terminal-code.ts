@@ -80,6 +80,8 @@ export function openTerminalIn(host: HTMLElement, scheme: ColorScheme, inputLabe
     allowProposedApi: true,
     fontFamily: FONT_FAMILY,
     fontSize: FONT_SIZE_PX,
+    // 会話の端末（tmux）ではドラッグを tmux が受ける。macOS では、Option を押しながらのドラッグで文字を選べるようにする（ほかの OS の Shift は既定で効く）
+    macOptionClickForcesSelection: true,
     minimumContrastRatio: MIN_CONTRAST,
     theme: themeOf(scheme),
     linkHandler: { activate: (_event, href) => onLink(href) },

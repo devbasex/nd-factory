@@ -4,7 +4,7 @@ import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import type { Db } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
 import type { GithubApp } from "../projects/github-app.ts";
-import { loadAll } from "../projects/rows.ts";
+import { loadAll, repositoriesOf } from "../projects/rows.ts";
 import { usableInGroup } from "./account-groups.ts";
 
 // 1 つのセッションに渡せるシークレットの決め方（docs/nd-factory/detail/secrets.md の「渡し方の決まり」）。値は読まない
@@ -41,6 +41,12 @@ export function createPrivateRepositoriesCheck(github: Pick<GithubApp, "installa
     };
     return createPrivateRepositoryCheck(github === null ? null : { installation }, log);
   };
+}
+
+/** 公開のリポジトリを含むか、含まないと確かめられないプロジェクトか */
+export async function isOpenProject(db: Db, isPrivate: PrivateRepositoryCheck, projectId: string): Promise<boolean> {
+  const repositories = await repositoriesOf(db, projectId);
+  return !(await Promise.all(repositories.map(({ row }) => isPrivate(row)))).every(Boolean);
 }
 
 /** 置き場 1 つのシークレットの行。値は読まない */

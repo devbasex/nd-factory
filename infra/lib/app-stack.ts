@@ -290,12 +290,12 @@ export class AppStack extends Stack {
     }
     const ndRuntimeBundlePath = props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE;
     const { machineApi, local, localKey, downloads, runtimeParts } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
-    this.addGithubApp(names, s.github_app, fn, [...senders, machineApi]);
     // ハートビートの応答に、マシンの持ち主に効くフラグを載せる
     grantFlagReads(machineApi, saas);
     grantConnectorProofs(machineApi, connectors.table);
     const connectorFunction = addConnectorFunction(this, { names, webOrigin, connectors, localKey, machineApi, tables: { users, teams, projects, local, saas, audit } });
     grantConnections(fn, connectors, connectorFunction);
+    this.addGithubApp(names, s.github_app, fn, [...senders, machineApi, connectorFunction]);
 
     this.addRowVersionFunctions({ names, settings: s, tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, local, secrets.table, saas, connectors.table], localKey });
     this.addFeatureUsage(names, { users, projects, audit, saas });
@@ -402,7 +402,8 @@ export class AppStack extends Stack {
   // リポジトリの GitHub App の秘密の器を 2 つ作る。app（App の ID など）は、人が器へ本物の値を入れた後に書く。
   // 書いた設置でだけ、api-fn と keyReaders に App の値と器の名前を渡し、api-fn に 2 つの器の読み取りを許す。
   // keyReaders は、導入の token だけを使うので、秘密鍵の器だけを読める。通知を送る関数（送る直前に依頼の PR の今の先頭と CI を読む）と、
-  // マシンの API の関数（承認のチェックを付け、設定の控えを渡す前に公開の範囲を確かめる。#3158）である
+  // マシンの API の関数（承認のチェックを付け、設定の控えを渡す前に公開の範囲を確かめる。#3158）と、
+  // コネクタの中継の関数（公開のリポジトリを含むプロジェクトかを確かめる。#3413）である
   private addGithubApp(names: AppResourceNames, settings: Settings["github_app"], fn: NodejsFunction, keyReaders: readonly NodejsFunction[]): void {
     if (!settings) return;
     const secret = (id: string, name: string, description: string) =>

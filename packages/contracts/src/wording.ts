@@ -39,8 +39,7 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   // サインイン・通知・委任
   { pattern: /委任/u, use: "Personal Access Token" },
   { pattern: /手段/u, use: "サインイン方法・モデルの利用方法" },
-  // 見守る人の約束（docs/nd-factory/kids-mode.md）は、承認を受けて版で残す文なので、そのまま出す（#3303）。下の「止まった件に答える」「個人の情報を入れない。入れたことに気づいたら消す」も同じ
-  { pattern: /(?<!端末を)つな/u, use: "連携・接続・オンライン・オフライン" },
+  { pattern: /つな/u, use: "連携・接続・オンライン・オフライン" },
   { pattern: /写[すしさ]/u, use: "コピー" },
   { pattern: /試しの/u, use: "テスト通知" },
   { pattern: /時刻帯/u, use: "タイムゾーン" },
@@ -49,7 +48,7 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   // 承認・質問
   { pattern: /対応を待つもの|人を待つもの|対応待ち/u, use: "承認待ち・問い合わせ" },
   { pattern: /(?<![問課])題/u, use: "タイトル" },
-  { pattern: /(?<!止まった件に)答え/u, use: "回答" },
+  { pattern: /答え/u, use: "回答" },
   { pattern: /問い(?!合わせ)/u, use: "質問" },
   { pattern: /要約値/u, use: "ハッシュ値" },
   { pattern: /出した元|待ち始め/u, use: "依頼元・待機開始" },
@@ -63,7 +62,7 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   // 「入れ替える」は、前の値を新しい値に替えること（docs/nd-factory/secrets-page.md）で、入力ともインストールとも違う
   // 「計画に入れる」は、Issue を計画の順番に加える操作の名前なので、そのまま出す（#2616）
   // 「前に入れたもの」は、プラグインを読めないときに、今も使えるものを伝える文（docs/nd-factory/plugins.md の「様子」）
-  { pattern: /(?<!受け|計画に|前に|個人の情報を)入れ(?!替|たことに気づいたら)/u, use: "インストール・入力" },
+  { pattern: /(?<!受け|計画に|前に)入れ(?!替)/u, use: "インストール・入力" },
   { pattern: /要[りるら]/u, use: "必要" },
   // 「課題発見」は用語集にある巡回の種類の名前なので、そのまま出す
   { pattern: /課題(?!発見)/u, use: "Issue" },
