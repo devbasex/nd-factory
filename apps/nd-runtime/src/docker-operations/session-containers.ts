@@ -13,6 +13,7 @@ import { FILE_OPERATIONS, placeFile } from "./session-files.ts";
 import { commonImage, DONE, hostOf, mustBeAllowed, mustOwnAuth, mustOwnVolume, partId, settled } from "./session-host.ts";
 import { COLLECTOR_OPERATIONS } from "./session-collector.ts";
 import { IMAGE_OPERATIONS } from "./session-images.ts";
+import { INSTRUCTION_OPERATIONS } from "./session-instructions.ts";
 import { ONE_OFF_OPERATIONS } from "./session-one-offs.ts";
 import { READ_OPERATIONS } from "./session-reads.ts";
 import { STEP_OPERATIONS } from "./session-steps.ts";
@@ -20,7 +21,7 @@ import { VALUE_OPERATIONS } from "./session-values.ts";
 import { ownSessionId } from "./sessions.ts";
 
 // セッションのコンテナの範囲の、Docker の決めた操作（docs/nd-factory/detail/session-containers.md の「セッションのコンテナの決めた操作」）。
-// このファイルはコンテナ・サイドカー・ボリュームを作り、始め、止め、消す。読み取り・収集コンテナ・一時のコンテナ・イメージ・手順・ファイル・値は、隣のファイルが持つ
+// このファイルはコンテナ・サイドカー・ボリュームを作り、始め、止め、消す。読み取り・収集コンテナ・一時のコンテナ・イメージ・手順・ファイル・値・指示の手順が本体に頼むものは、隣のファイルが持つ
 
 /** `docker create` と `docker update` に渡すメモリの上限。スワップは、メモリと同じ量を足す */
 const memoryArgs = (memory: number): string[] => ["--memory", String(memory), "--memory-swap", String(memory * 2)];
@@ -158,4 +159,4 @@ const CONTAINER_OPERATIONS = {
     }),
 } satisfies Partial<AreaOperations<"session_containers">>;
 
-export const OPERATIONS: AreaOperations<"session_containers"> = { ...READ_OPERATIONS, ...CONTAINER_OPERATIONS, ...COLLECTOR_OPERATIONS, ...ONE_OFF_OPERATIONS, ...IMAGE_OPERATIONS, ...STEP_OPERATIONS, ...FILE_OPERATIONS, ...VALUE_OPERATIONS };
+export const OPERATIONS: AreaOperations<"session_containers"> = { ...READ_OPERATIONS, ...CONTAINER_OPERATIONS, ...COLLECTOR_OPERATIONS, ...ONE_OFF_OPERATIONS, ...IMAGE_OPERATIONS, ...STEP_OPERATIONS, ...FILE_OPERATIONS, ...VALUE_OPERATIONS, ...INSTRUCTION_OPERATIONS };

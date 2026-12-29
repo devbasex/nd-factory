@@ -14,6 +14,19 @@ const BUILD_RETRIES = 1;
 /** イメージを組み立てる決めた操作 */
 type BuildOperation = Extract<DockerOperation, { name: "session_image_build" | "project_image_build" | "project_image_finish" }>;
 
+/** 組み立てる Dockerfile の前にある段の数と、全体の段の数 */
+type BuildSteps = { readonly offset: number; readonly total: number };
+
+/** 組み立ての出力から段の番号を拾い、前に組み立てた Dockerfile の段の数を足して知らせる */
+export function buildStepWatch({ offset, total }: BuildSteps, onStep: (progress: ImageProgress) => void): (text: string) => void {
+  let tail = "";
+  return (text) => {
+    tail = `${tail}${text}`.slice(-4_000);
+    const step = buildStepIn(tail);
+    if (step !== null) onStep({ step: Math.min(total, offset + Math.max(0, step - 1)), total });
+  };
+}
+
 /** イメージの組み立てと、その進み具合 */
 export function createImageBuilder(deps: ManagerDeps, host: SessionHost) {
   const { signal } = deps;
@@ -26,21 +39,17 @@ export function createImageBuilder(deps: ManagerDeps, host: SessionHost) {
     imageProgress = next;
     for (const watcher of imageWatchers) watcher(next);
   };
+  /** 前に進んだときだけ知らせる。段の数の分からない前（取り始めたとき）からは、0 段目も進んだと数える */
+  const advance = (next: ImageProgress): void => {
+    if (next.step === null || next.step > (imageProgress?.step ?? -1)) progress(next);
+  };
 
   /**
    * 1 つの Dockerfile を組み立てる。出力が止まれば、子のプロセスまで止めて 1 回だけ始め直し、それでも止まるか操作の `timeout_ms` を過ぎれば理由を添えて失敗にする。
-   * `steps` があれば、出力の段の番号に `offset`（前に組み立てた Dockerfile の段の数）を足して、進み具合を知らせる。戻る向きには知らせない
+   * `steps` があれば、進み具合を知らせる
    */
-  const build = async (operation: BuildOperation, steps?: { readonly offset: number; readonly total: number }): Promise<void> => {
-    let tail = "";
-    const onOutput = (text: string): void => {
-      tail = `${tail}${text}`.slice(-4_000);
-      const step = buildStepIn(tail);
-      if (step === null || steps === undefined) return;
-      const { offset, total } = steps;
-      const at = Math.min(total, offset + Math.max(0, step - 1));
-      if (at > (imageProgress?.step ?? 0)) progress({ step: at, total });
-    };
+  const build = async (operation: BuildOperation, steps?: BuildSteps): Promise<void> => {
+    const onOutput = steps === undefined ? () => undefined : buildStepWatch(steps, advance);
     for (let tries = 0; ; tries += 1) {
       try {
         const result = await operate(operation, { onOutput });
@@ -75,6 +84,7 @@ export function createImageBuilder(deps: ManagerDeps, host: SessionHost) {
 
   return {
     progress,
+    advance,
     build,
     dropBuildCache,
     watched,

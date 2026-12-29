@@ -25,7 +25,7 @@ export function createOperatingManager({ published = PUBLISHED_SESSION_IMAGE, op
         maskOf: async (sessionId) => await manager.maskOf(sessionId),
         statuses: createStatusReads(),
         streams: createExecStreams(() => Promise.reject(new Error("使わない")), never),
-        sessionParts: { containersAllowed: given.containersAllowed ?? (() => true), dir: given.dir, bundlePath: given.bundlePath, collectorName: given.collectorName, files: async () => given.files ?? (await readSessionFiles()), published, values: () => manager.values },
+        sessionParts: { containersAllowed: given.containersAllowed ?? (() => true), dir: given.dir, bundlePath: given.bundlePath, collectorName: given.collectorName, files: async () => given.files ?? (await readSessionFiles()), published, values: () => manager.values, instructionParts: () => manager.instructionParts },
         signal: never,
         ...watch,
       },
