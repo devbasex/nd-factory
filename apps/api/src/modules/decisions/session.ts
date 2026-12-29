@@ -37,7 +37,6 @@ import { cleanMaterial, fitted, readMaterial } from "./material.ts";
 import { syncMergeCheckOf } from "./merge-check.ts";
 import { withApprovedCriteria } from "./requirement.ts";
 import { applyTriages, askTriagers, reportTimedOut, type TriageAsk, type TriageContext, triageOnCreate } from "./triage.ts";
-import { cleanText } from "./urls.ts";
 import { loadApproval, type Open, openApprovals, openRows, waitingApprovals } from "./waiting.ts";
 
 // セッションのコンテナの中の実行が待つ承認（docs/nd-factory/detail/decisions.md の「セッションの承認」）。
@@ -103,7 +102,7 @@ type Github = GithubApp | null;
  * 版と変わる動作の 1 文は、資料にあるときだけ書く
  */
 function noticeApproval(row: Pick<ApprovalRow, "gate" | "pr">, material: Pick<ApprovalMaterial, "version" | "behavior_change">): NonNullable<NoticeRow["approval"]> {
-  const behavior = material.behavior_change?.state === "known" ? fitted(material.behavior_change.after, NOTICE_BEHAVIOR_MAX, cleanText).text : "";
+  const behavior = material.behavior_change?.state === "known" ? fitted(material.behavior_change.after, NOTICE_BEHAVIOR_MAX).text : "";
   return {
     gate: row.gate,
     ci: row.pr === undefined ? "none" : "passed",

@@ -3,7 +3,6 @@ import { approvalCodec, approvalRefCodec, type ApprovalRow, gateOf, materialPart
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import { redact } from "@nd-factory/core/redact";
 import { cleanMaterial, fitted, materialParts } from "./material.ts";
-import { cleanText } from "./urls.ts";
 
 // 承認の依頼の行の組み立て
 
@@ -28,8 +27,8 @@ export function approvalItems(
         ...about,
         version: 1,
         gate: gateOf(request.step),
-        title: fitted(redact(request.what) as string, TITLE_MAX, cleanText).text,
-        ...(request.material.verify === undefined ? {} : { estimate: fitted(redact(request.material.verify.cost) as string, TITLE_MAX, cleanText).text }),
+        title: fitted(redact(request.what) as string, TITLE_MAX).text,
+        ...(request.material.verify === undefined ? {} : { estimate: fitted(redact(request.material.verify.cost) as string, TITLE_MAX).text }),
         ...(material.verify?.acceptance_test_id === undefined ? {} : { acceptance_test_id: material.verify.acceptance_test_id }),
         ...(about.pr === undefined ? {} : { asked_head: material.merge?.head ?? null }),
         material_digest: request.digest,
