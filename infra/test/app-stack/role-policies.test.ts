@@ -67,6 +67,12 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
     }
   });
 
+  it("定期ジョブの関数は、アーカイブしたプロジェクトの片付けのために、表 decisions と projects の区切りを読んで行を消せるが、全体の走査とまとめての書き込みはできない（#3346）", () => {
+    expect(tableActions("acme-test-local-purge", "decisions")).toEqual(TABLE_ACTIONS);
+    // 片付けに足したのは Query と DeleteItem。ほかは、割り当ての移しの片づけとセッションの承認が使う
+    expect(tableActions("acme-test-local-purge", "projects")).toEqual(["ConditionCheckItem", "DeleteItem", "GetItem", "PutItem", "Query", "UpdateItem"]);
+  });
+
   it("マシンの API の関数の許可は、apps/api のテストが触ってよいとするテーブルと操作と同じ（#939）", () => {
     const fn = "acme-test-machine-api";
     const indexes = JSON.stringify(statementsFor(built.template, functionNamed(built.template, fn), "dynamodb:Query"));
