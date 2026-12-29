@@ -59,7 +59,7 @@
 
 ## 実装したページ
 
-上のモックは設計の全体で、次は今のフロントを作り物の値で動かして撮ったものである。コネクタをつなぐ操作・更新・使うプロジェクト・「プラグイン」のページのコネクタの行と、始めるダイアログのアカウントグループは、まだ無い。アカウントグループは、フィーチャートグル `account_groups` が On のときだけ出る。モックとの違いは、移す欄が「⋯」でなく行の詳細にあることと、追加したグループを消すボタンがあることである。`issue-3169`・`issue-3170` の画像は、「プラグイン」と「シークレット」を 1 つの項目にまとめる前に撮ったので、メニューの行と項目の名前が今と違う。「プラグイン」の一覧の画像のいちばん下の「プラグインを追加 →」は、今は「その他のプラグインを検索して追加 →」である。
+上のモックは設計の全体で、次は今のフロントを作り物の値で動かして撮ったものである。更新・使うプロジェクトと、始めるダイアログのアカウントグループは、まだ無い。アカウントグループは、フィーチャートグル `account_groups` が On のときだけ出る。コネクタの行は、`connectors` と種類のトグルが両方 On のときだけ出る。モックとの違いは、ボタンの文が「つなぐ」でなく「接続する」であること、移す欄が「⋯」でなく行の詳細にあることと、追加したグループを消すボタンがあることである。`issue-3169`・`issue-3170` の画像は、「プラグイン」と「シークレット」を 1 つの項目にまとめる前に撮ったので、メニューの行と項目の名前が今と違う。「プラグイン」の一覧の画像のいちばん下の「プラグインを追加 →」は、今は「その他のプラグインを検索して追加 →」である。
 
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
@@ -67,6 +67,16 @@
 | 「プラグイン」の表示 | [画像](issue-3251-pc-plugins.png) | [画像](issue-3251-phone-plugins.png) |
 | 「シークレット」の表示 | [画像](issue-3251-pc-secrets.png) | [画像](issue-3251-phone-secrets.png) |
 | 「アカウントグループを追加」を押した | [画像](issue-3254-pc-add.png) | [画像](issue-3254-phone-add.png) |
+| 「プラグインを追加」のページの、接続する前の Notion | [画像](issue-3320-pc-add.png) | [画像](issue-3320-phone-add.png) |
+| 接続した後の、同じページ | [画像](issue-3320-pc-add-connected.png) | [画像](issue-3320-phone-add-connected.png) |
+| 許可して戻り、接続した直後の一覧 | [画像](issue-3320-pc-connected.png) | [画像](issue-3320-phone-connected.png) |
+| コネクタを無効にした直後 | [画像](issue-3320-pc-off.png) | [画像](issue-3320-phone-off.png) |
+| コネクタの「⋯」を押した | [画像](issue-3320-pc-more.png) | [画像](issue-3320-phone-more.png) |
+| 再認証が必要 | [画像](issue-3320-pc-reauth.png) | [画像](issue-3320-phone-reauth.png) |
+| チームで停止中 | [画像](issue-3320-pc-stopped.png) | [画像](issue-3320-phone-stopped.png) |
+| 切断したが、取り消しが相手に届かなかった | [画像](issue-3320-pc-not-revoked.png) | [画像](issue-3320-phone-not-revoked.png) |
+| 始めた記録と合わない戻り | [画像](issue-3320-pc-lost.png) | [画像](issue-3320-phone-lost.png) |
+| アカウントグループが 2 つの人が接続する前 | [画像](issue-3320-pc-group.png) | [画像](issue-3320-phone-group.png) |
 | アカウントグループが 2 つの人の「シークレット」 | [画像](issue-3254-pc-two-secrets.png) | [画像](issue-3254-phone-two-secrets.png) |
 | 同じ人の「プラグイン」（追加した直後） | [画像](issue-3254-pc-two-plugins.png) | [画像](issue-3254-phone-two-plugins.png) |
 | 同じ人が、シークレットを登録する欄 | [画像](issue-3254-pc-two-register.png) | [画像](issue-3254-phone-two-register.png) |
@@ -74,7 +84,7 @@
 | 使うグループを変えた直後 | [画像](issue-3254-pc-moved.png) | [画像](issue-3254-phone-moved.png) |
 | 同じ人の、会話のシークレットの入力のカード | [画像](issue-3254-pc-two-card.png) | [画像](issue-3254-phone-two-card.png) |
 | 入っているもの（すべて） | [画像](issue-3170-pc-list.png) | [画像](issue-3170-phone-list.png) |
-| 「コネクタ」に切り替えた（当てはまるものが無い） | [画像](issue-3170-pc-connectors.png) | [画像](issue-3170-phone-connectors.png) |
+| 何も接続していない人が、「コネクタ」に切り替えた | [画像](issue-3170-pc-connectors.png) | [画像](issue-3170-phone-connectors.png) |
 | PC が取得できなかったものがある（理由の 3 種類） | [画像](issue-3171-pc-unplaced.png) | [画像](issue-3171-phone-unplaced.png) |
 | 「⋯」の「中身を見る」を押した | [画像](issue-3170-pc-more.png) | [画像](issue-3170-phone-more.png) |
 | 無効にした直後 | [画像](issue-3170-pc-disabled.png) | [画像](issue-3170-phone-disabled.png) |

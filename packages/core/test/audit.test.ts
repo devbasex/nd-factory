@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actorOfCreatedUser, AuditUnavailableError, appendAudit, auditItem, type AuditEntry } from "../src/audit.ts";
+import { actorOfCreatedUser, AuditUnavailableError, appendAudit, auditItem, isAuditKept, type AuditEntry } from "../src/audit.ts";
 import type { Principal } from "../src/auth/authenticate.ts";
 import { createClock } from "../src/clock.ts";
 import { putIfAbsent, WriteUnavailableError, writeAtomically } from "../src/conditional-write.ts";
@@ -206,6 +206,54 @@ describe("auditItem", () => {
   it("UTC でない時刻と負の要素の番号は投げる", () => {
     expect(() => auditItem(entry({ at: "2026-11-21T12:04:05+09:00" }), projectsGet, clock)).toThrow();
     expect(() => auditItem(entry({ itemIndex: -1 }), projectsGet, clock)).toThrow();
+  });
+});
+
+describe("isAuditKept", () => {
+  const READ = { access: "read", periodic: false } as const;
+  const WRITE = { access: "write", periodic: false } as const;
+  const PERIODIC = { access: "write", periodic: true } as const;
+  const SES = "ses_01890a5d-ac96-774b-bcce-b302099a8060";
+  const by = (principal: AuditEntry["actor"]["principal"], over: Partial<AuditEntry> = {}) => entry({ actor: { principal, mcpClientName: null }, itemIndex: null, ...over });
+  const machine: Principal = { kind: "machine", userId: USER, machineId: "mch_01890a5d-ac96-774b-bcce-b302099a8061" };
+  const delegation: Principal = { kind: "delegation", userId: USER, delegationId: "dlg_01890a5d-ac96-774b-bcce-b302099a8062", scope: { projectIds: [PROJECT], operations: "read" }, clientName: "acme-agent" };
+  const refused = (status: number) => ({ result: { outcome: "rejected", status, reasons: ["not_found"] } }) as const;
+
+  it.each([
+    ["人のフロントの読むだけの要求", by(human), READ],
+    ["人のフロントの読むだけの要求の 5xx", by(human, refused(503)), READ],
+    ["認証の依存先に届かず主体の決まらない、フロントの読むだけの要求の 5xx", by(null, refused(503)), READ],
+    ["人のフロントの成功した定期の通信", by(human), PERIODIC],
+    ["手元のマシンの成功した定期の通信", by(machine, { channel: "machine" }), PERIODIC],
+  ] as const)("書かない: %s", (_what, given, op) => {
+    expect(isAuditKept(given, op)).toBe(false);
+  });
+
+  it.each([
+    ["印の無い、読むだけでない操作", by(human), WRITE],
+    ["手元のマシンの、印の無い操作", by(machine, { channel: "machine" }), WRITE],
+    ["断った読み取り", by(human, refused(404)), READ],
+    ["一部の要素を断った読み取り", by(human, { result: { outcome: "partial", status: 200, reasons: ["not_found"] } }), READ],
+    ["主体の決まらない 401 の読み取り", by(null, refused(401)), READ],
+    ["断った定期の通信", by(machine, { channel: "machine", ...refused(401) }), PERIODIC],
+    ["断った理由を持つ、outcome が ok の定期の通信", by(machine, { channel: "machine", result: { outcome: "ok", status: 200, reasons: ["unavailable"] } }), PERIODIC],
+    ["人のフロントの定期の通信の 5xx", by(human, refused(503)), PERIODIC],
+    ["委任の読み取り", by(delegation, { channel: "api" }), READ],
+    ["委任の読み取りの 5xx", by(delegation, { channel: "api", ...refused(503) }), READ],
+    ["ミッションの証明の読み取り", by({ kind: "mission", userId: USER, sessionId: SES }, { channel: "api" }), READ],
+    ["決まった事実を持つハートビート", by(machine, { channel: "machine", placedPlugins: [] }), PERIODIC],
+    ["機能の名前を持つ読み取り", by(human, { feature: "onboarding" }), READ],
+    ["操作の表に無い経路", by(human), null],
+  ] as const)("書く: %s", (_what, given, op) => {
+    expect(isAuditKept(given, op)).toBe(true);
+  });
+
+  it.each([
+    ["つないだタブ", { kind: "mission", userId: USER, sessionId: SES, isTab: true }],
+    ["開発者モードの接続の AI", { ...human, developer: { kind: "agent", connectionId: "bcn_01890a5d-ac96-774b-bcce-b302099a8063", sessionId: SES } }],
+    ["開発者モードの接続中の本人", { ...human, developer: { kind: "connected" } }],
+  ] satisfies [string, Principal][])("書く: %sの読み取りと定期の通信", (_what, principal) => {
+    expect([READ, PERIODIC].map((op) => isAuditKept(by(principal), op))).toEqual([true, true]);
   });
 });
 

@@ -370,7 +370,7 @@ describe("ハートビートでの受け渡し", () => {
   it("届いた合言葉を、応答・ログ・操作の記録に残さない", async () => {
     const at = await start();
     const key = "EXAMPLE_".repeat(5);
-    const response = await at.beat({ local_envs: [{ project_id: PRJ, env: { ...ENV, gate_key: key } }] });
+    const response = await at.beat({ local_envs: [{ project_id: PRJ, env: { ...ENV, gate_key: key } }], placed_plugins: [{ session_id: SES, plugins: [] }] });
     expect(at.row()).toMatchObject({ gate_key: key });
     expect(at.lines).not.toEqual([]);
     expect(at.e.table.rows("audit")).not.toEqual([]);

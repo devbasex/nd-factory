@@ -112,6 +112,21 @@ describe("取り込みの案を確定する", () => {
     expect(await w.apply(plan, 2, { kind: "project_rename", project_id: PRJ, name: "ほかの名前" })).toEqual(MISMATCH);
     expect(w.rows()).toBe(before);
   });
+
+  // 現状固定（#3392）
+  it("案を書いた後に無くなったチームとプロジェクトの変更は、404 で断り、何も書かない", async () => {
+    const w = await setup();
+    const [team_id, project_id] = [`team_${uuid(0x90)}`, `prj_${uuid(0x91)}`];
+    const planned: readonly Planned[] = [
+      [{ kind: "team_rename", team_id, name: "acme-dev" }, { name: "acme" }],
+      [{ kind: "project_rename", project_id, name: "acme-shop" }, { name: "acme-web" }],
+      [{ kind: "project_create", name: "acme-docs", primary_repository: "acme/new-site" } as ImportSettingChange],
+    ];
+    const plan = await w.plan(...planned);
+    const before = w.rows();
+    for (const [index, [change]] of planned.entries()) expect(await w.apply(plan, index, change.kind === "project_create" ? { ...change, team_id } : change), change.kind).toEqual(refusal(404, "not_found"));
+    expect(w.rows()).toBe(before);
+  });
 });
 
 describe("取り込まない値", () => {

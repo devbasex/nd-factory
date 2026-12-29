@@ -1,3 +1,4 @@
+import { CONNECTOR_RETURN_PATH } from "@nd-factory/contracts/connectors";
 import type { MessageKey } from "../i18n/translate.ts";
 import { ROUTE_OPERATIONS } from "./route-operations.generated.ts";
 
@@ -110,6 +111,9 @@ export const browserPagePath = (machineId: string, containerId: string): string 
 /** ヘルプ（R30）を開く path。文書の id を渡さなければ目次を開く */
 export const helpPath = (documentId?: string, hash = ""): string => `/help${documentId === undefined ? "" : `/${encodeURIComponent(documentId)}`}${hash === "" ? "" : `#${encodeURIComponent(hash)}`}`;
 
+/** 設定の「プラグイン」を開く path */
+export const pluginsPath = `${routePath("R14")}?item=plugins`;
+
 /** 設定の「ndf-home」を開く path */
 export const myWorkPath = `${routePath("R14")}?item=work`;
 
@@ -166,14 +170,15 @@ export function movedPath(pathname: string, search: string, projectTeams: Readon
   return { to: `/${search}`, ...(teamId === undefined ? {} : { teamId }) };
 }
 
-export type ReturnKind = "return:signin" | "return:link" | "return:github" | "return:signout";
+export type ReturnKind = "return:signin" | "return:link" | "return:github" | "return:connector" | "return:signout";
 
-// ルーターより先に戻り先を判定する。順は、サインアウト → ログインをつなぐ → GitHub App を結ぶ → サインイン。
+// ルーターより先に戻り先を判定する。順は、サインアウト → ログインをつなぐ → GitHub App を結ぶ → コネクタをつなぐ → サインイン。
 // サインインの戻りは、認可コードの付いた戻りと、IdP か Cognito が断った error 付きの戻り（#1157）の両方
 export function matchReturn(url: URL): ReturnKind | null {
   if (url.pathname === "/signed-out") return "return:signout";
   if (url.pathname === "/me/logins/return") return "return:link";
   if (url.pathname === "/github/return") return "return:github";
+  if (url.pathname === CONNECTOR_RETURN_PATH) return "return:connector";
   const answered = url.searchParams.has("code") || url.searchParams.has("error");
   if (url.pathname === "/" && answered && url.searchParams.has("state")) return "return:signin";
   return null;

@@ -31,6 +31,8 @@ const SNAPSHOT_KINDS = {
   self: { operations: ["users.get"] },
   // アカウントに入れたプラグインと Skill の一覧（R14 の「プラグイン」）
   plugins: { operations: ["plugins.list"] },
+  // つないだコネクタの一覧（R14 の「プラグイン」）
+  connections: { operations: ["connections.list"] },
   // ここから下はフロントの状態
   "last-project": { operations: [] },
   "last-conversation": { operations: [] },

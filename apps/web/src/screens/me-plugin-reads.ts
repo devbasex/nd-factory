@@ -6,12 +6,11 @@ import type { ApiReply } from "../offline/api-transport.ts";
 import { handleAuthReply, type ItemResult } from "./shared/reply-verdict.ts";
 
 // プラグインを追加するページの読み出し（docs/nd-factory/plugins.md の「検索して追加するページ」）。
-// 検索の元の一覧は初めに全部読み、中身は要る行の分だけを読む
+// 公式の一覧は初めに全部読み、中身は要る行の分だけを読む
 
 export const RETURN_TO = "/me";
 
 export type Entry = ListRow<"plugin_catalog.list">;
-type Source = Entry["source"];
 export type Place = NonNullable<Entry["place"]>;
 export type Catalog = OneItem<"plugin_catalog.get">;
 export type Folder = Catalog["plugins"][number];
@@ -21,7 +20,6 @@ export type Refused = { refused: string };
 type ReadName = "plugin_catalog.get" | "plugin_catalog.list";
 type Answer<N extends ReadName> = Extract<ResultOf<OpNamed<N>>, { ok: true }>;
 
-const SOURCES = ["connectors", "official"] as const satisfies readonly Source[];
 // 一覧の 1 ページの件数（操作の上限）
 const PAGE_ROWS = 100;
 // 中身を並べて読む数。API は 1 つの要求の要素を順に処理するので、1 件ずつの要求に分ける
@@ -52,11 +50,11 @@ export async function readCatalog(client: RouteClient<"R14">, io: ScreenIo, quer
   return "refused" in answer ? answer : answer.item;
 }
 
-async function readSource(client: RouteClient<"R14">, io: ScreenIo, source: Source): Promise<readonly Entry[] | Refused> {
+async function readOfficial(client: RouteClient<"R14">, io: ScreenIo): Promise<readonly Entry[] | Refused> {
   const entries: Entry[] = [];
   let cursor: string | null = null;
   do {
-    const page: Answer<"plugin_catalog.list"> | Refused = await ask(client, io, "plugin_catalog.list", { source, limit: PAGE_ROWS, ...(cursor === null ? {} : { cursor }) });
+    const page: Answer<"plugin_catalog.list"> | Refused = await ask(client, io, "plugin_catalog.list", { source: "official", limit: PAGE_ROWS, ...(cursor === null ? {} : { cursor }) });
     if ("refused" in page) return page;
     entries.push(...page.items);
     cursor = page.next_cursor;
@@ -64,30 +62,27 @@ async function readSource(client: RouteClient<"R14">, io: ScreenIo, source: Sour
   return entries;
 }
 
-export type Sources = Readonly<Partial<Record<Source, readonly Entry[] | Refused>>>;
-
-/** 検索の元ごとの一覧。読み終わっていない元は無い。again は、読めなかった元だけを読み直す */
-export function usePluginSources(client: RouteClient<"R14">, io: ScreenIo): { sources: Sources; again: () => void } {
-  const [sources, setSources] = useState<Sources>({});
-  const asked = useRef(new Set<Source>());
+/** 公式の一覧。読み終わっていなければ undefined。again は、読めなかったときに読み直す */
+export function useOfficialList(client: RouteClient<"R14">, io: ScreenIo): { official: readonly Entry[] | Refused | undefined; again: () => void } {
+  const [official, setOfficial] = useState<readonly Entry[] | Refused | undefined>();
+  const asked = useRef(false);
   const online = io.online();
   const read = () => {
-    for (const source of SOURCES.filter((one) => !asked.current.has(one))) {
-      asked.current.add(source);
-      void readSource(client, io, source).then((found) => setSources((now) => ({ ...now, [source]: found })));
-    }
+    if (asked.current) return;
+    asked.current = true;
+    void readOfficial(client, io).then(setOfficial);
   };
   // つながらないまま開いたら、つながったときに読む
   useEffect(() => {
     if (online) read();
   }, [online]);
   const again = () => {
-    const failed = SOURCES.filter((source) => "refused" in (sources[source] ?? {}));
-    for (const source of failed) asked.current.delete(source);
-    setSources((now) => Object.fromEntries(Object.entries(now).filter(([source]) => !failed.includes(source as Source))));
+    if (official === undefined || !("refused" in official)) return;
+    asked.current = false;
+    setOfficial(undefined);
     read();
   };
-  return { sources, again };
+  return { official, again };
 }
 
 /** 同じプラグインかを見分ける鍵。GitHub は、リポジトリの名前の大文字と小文字を分けない */

@@ -135,11 +135,10 @@ describe("置いたプラグインの報告", () => {
     expect(records(at)).toMatchObject([{ pk: `USER#${OWNER}`, operation: "machine.heartbeats.create", channel: "machine", at: expect.any(String), actor: { kind: "machine", user_id: OWNER }, placed_plugins }]);
   });
 
-  it("報告の無い回の記録には、項目を持たせない", async () => {
+  it("報告の無い回は、操作の記録に行を増やさない", async () => {
     const at = await setup();
     await at.beat();
-    expect(at.e.table.rows("audit")).toHaveLength(1);
-    expect(records(at)).toEqual([]);
+    expect(at.e.table.rows("audit")).toEqual([]);
   });
 
   it("決まった形でない名前か、余分な項目を持つ報告は 400 で断り、記録に写さない", async () => {
