@@ -209,15 +209,17 @@ Claude が確かめるときは、そのセッションで `curl -sI -X GET "$VE
 aws codepipeline list-pipeline-executions --pipeline-name "$CHECK_INSTALLATION-pipeline" --max-items 5 \
   --query 'pipelineExecutionSummaries[].[pipelineExecutionId,status,sourceRevisions[0].revisionId]'
 
-# 1 つの実行の段ごとの結果。externalExecutionId は <プロジェクトの名前>:<記録の名前>
+# 1 つの実行の段ごとの結果。externalExecutionId は <プロジェクトの名前>:<記録の名前>、externalExecutionSummary は失敗の要約
 aws codepipeline list-action-executions --pipeline-name "$CHECK_INSTALLATION-pipeline" \
   --filter pipelineExecutionId=<実行の ID> \
-  --query 'actionExecutionDetails[].[stageName,status,output.executionResult.externalExecutionId]'
+  --query 'actionExecutionDetails[].[stageName,status,output.executionResult.externalExecutionId,output.executionResult.externalExecutionSummary]'
 
 # 失敗した段の記録（反映なら deploy、準備なら prepare）
 aws logs filter-log-events --log-group-name "$CHECK_INSTALLATION-deploy" \
   --log-stream-names <記録の名前> --query 'events[].message' --output text
 ```
+
+確認のロールで記録を読めるのは、準備と反映の段だけである。`SessionImage` と `SessionImagePrune` の段が失敗した理由は、段ごとの結果に出る失敗の要約で見る。`SessionImagePrune` の失敗は、1 回だけ自動でやり直される。
 
 失敗と、成功に戻ったことだけを受け取るには、根で `npm run --silent deploy-notice` を打つ。出るのはコミットと段の名前だけである。何を 1 回だけ出すかは [反映の失敗の知らせ](../nd-factory/detail/pipeline.md#反映の失敗の知らせ) にある。
 
