@@ -1,0 +1,6 @@
+{
+  "term": "定期の通信",
+  "context": "local",
+  "meaning": "人がその場で押した操作でなく、間隔か相手の合図でひとりでに送られる要求。nd ランタイムのハートビートなど。操作の定義の印 periodic で表し、印の無い操作は操作の記録を書く側に倒す",
+  "source": "docs/nd-factory/detail/contracts.md"
+}

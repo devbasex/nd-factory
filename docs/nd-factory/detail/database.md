@@ -24,7 +24,7 @@ covers:
 | テーブル（`db-` の後） | 持つもの | 区切り |
 | --- | --- | --- |
 | `users` | 利用者・ログイン・セッションの取り消し・委任・[許可されたドメイン](users-and-teams.md#許可されたドメイン)・[手元の Chrome](../local-browser.md#登録の-api) の登録と、[フロントを開いていること](browser-choice.md)。メールアドレス（`account_label`）を持つ行だけが索引 `account-labels` に載り、SaaS 管理ページが [利用者を指す](saas-admin.md#利用者を指す) ときの候補を引く | 利用者 |
-| `teams` | チーム・席・[子どもの利用者](../kids-mode.md#子どもの利用者の見える範囲)（`CHILD#`）・招待・[見守る人の約束への同意](../kids-mode.md#チャイルドモードを許すチーム)（`CONSENT#`。追記だけ） | チーム |
+| `teams` | チーム・席・[子どもの利用者](../kids-mode.md#子どもの利用者の見える範囲)（`CHILD#`）・招待・[見守る人の約束への同意](../kids-mode.md#チャイルドモードを許すチーム)（`CONSENT#`。追記だけ）・[子どもを足したときの同意](../kids-mode.md#子どもを足す)（`CHILD_CONSENT#`。追記だけ） | チーム |
 | `local` | マシン・手元の会話・[NDF の設定の写しと、ユーザーの設定の正本](ndf-settings.md#保存するもの)・[渡したことのあるシークレットの名前](secrets.md#消す移す外れる)・[設定の案](api.md#設定の案)・[設定の控えの状態](settings-backup.md#控えの状態)・[手元の Chrome への頼みと接続](browser-connections.md)・[受け入れテストの一覧](acceptance-tests.md#置き場所)・[ローカル検証環境の状態の写し](local-environments.md#置き場所) | 利用者とマシン |
 | `audit` | 操作の記録。追記だけ | プロジェクト・チーム・利用者・日付 |
 | `idempotency` | 冪等キー。24 時間で消える | 主体・操作・キー |

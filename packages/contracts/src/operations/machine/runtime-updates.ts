@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { runtimeUpdateProblem } from "../../rows/local.ts";
-import { ownedBy } from "../marks.ts";
+import { ownedBy, PERIODIC } from "../marks.ts";
 import { requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#700");
 
 export const RUNTIME_UPDATES_OPERATIONS = [
-  self("machine", "machine.runtime_updates.create", "write"),
+  self("machine", "machine.runtime_updates.create", "write", PERIODIC),
 ] as const;
 
 // ---- nd ランタイムの更新（#700。runtime-update.md の「フロントからの更新」） ----

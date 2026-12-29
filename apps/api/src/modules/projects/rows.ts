@@ -1,7 +1,7 @@
 import { readRow, type AnyRowCodec, type RowCodec } from "@nd-factory/contracts/row-codec";
 import { projectCodec, type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { userCodec } from "@nd-factory/contracts/rows/users";
-import { isSelf } from "@nd-factory/core/auth";
+import { personIdOf } from "@nd-factory/core/auth";
 import type { ScopeReader, Target, TeamId, TeamProject } from "@nd-factory/core/authorize";
 import { checkIfVersion, type ReadForReplace, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey, StoredRow, TableName } from "@nd-factory/core/db";
@@ -112,11 +112,7 @@ export async function projectTargetOf(db: Db, value: unknown): Promise<Target | 
   return { kind: "project", projectId, teamId: (project.row.current_team_id as TeamId | undefined) ?? null };
 }
 
-// 操作した人。委任なら委任した人、ミッションの証明ならその本人
-export function personOf(ctx: HandlerContext): Id<"usr"> {
-  if (!isSelf(ctx.principal) && ctx.principal.kind !== "delegation") throw new Error("本人か委任の主体だけが呼べる操作");
-  return ctx.principal.userId;
-}
+export const personOf = (ctx: HandlerContext): Id<"usr"> => personIdOf(ctx.principal);
 
 type Refused = { readonly ok: false; readonly refused: HandlerOutput };
 // seatCheck は、確定のときも持ち主のままであることの照らし

@@ -1,14 +1,14 @@
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { SESSION_CARRY_RECIPIENTS_MAX, signedReceivingKey } from "../../rows/local.ts";
-import { ownedBy } from "../marks.ts";
+import { ownedBy, PERIODIC } from "../marks.ts";
 import { requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#2248");
 
 export const RECEIVING_KEYS_OPERATIONS = [
   // 受け取りキーの公開鍵を登録し、同じ持ち主のほかの所有PC の公開鍵を読む
-  self("machine", "machine.receiving_keys.create", "write"),
+  self("machine", "machine.receiving_keys.create", "write", PERIODIC),
   self("machine", "machine.receiving_keys.list", "write"),
 ] as const;
 

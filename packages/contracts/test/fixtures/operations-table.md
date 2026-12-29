@@ -52,6 +52,11 @@
 | `invitations.create` | `/v1/invitations/create` | F3 | 依頼と材料の読み出しだけ（`invitations.list`） | `human_only` | 書く |
 | `invitations.accept` | `/v1/invitations/accept` | F3 | 依頼と材料の読み出しだけ（`invitations.list`） | `human_only` | 書く |
 | `invitations.delete` | `/v1/invitations/delete` | F3 | 依頼と材料の読み出しだけ（`invitations.list`） | `human_only` | 書く |
+| `children.list` | `/v1/children/list` | F3 | ツール | — | 読む（read） |
+| `children.create` | `/v1/children/create` | F3 | 依頼と材料の読み出しだけ（`children.list`） | `human_only` | 書く |
+| `children.update` | `/v1/children/update` | F3 | ツール | — | 書く（manage） |
+| `children.delete` | `/v1/children/delete` | F3 | ツール | — | 書く（manage） |
+| `children.restore` | `/v1/children/restore` | F3 | ツール | — | 書く（manage） |
 | `projects.list` | `/v1/projects/list` | F4・F7 | ツール | — | 読む（read） |
 | `projects.get` | `/v1/projects/get` | F4 | ツール | — | 読む（read） |
 | `projects.create` | `/v1/projects/create` | F4 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く（全部か無か） |
@@ -253,6 +258,7 @@
 | `users.delete` | 閉じる | `/me?item=delete` |
 | `teams.delete` | 閉じる | `/t/{team_id}?item=delete` |
 | `team_child_modes.update` | 閉じる | `/t/{team_id}` |
+| `children.create` | 閉じる | `/t/{team_id}` |
 | `machines.delete` | 閉じる | `/me/machines?machine={machine_id}` |
 | `machine_detaches.create` | 閉じる | `/me/machines?machine={machine_id}` |
 | `session_containers.pause` | 閉じる | `/sessions` |
@@ -394,6 +400,7 @@
 | F44 のシークレット（`secrets.*`・`session_secrets.*`・`session_clouds.*`・`given_secrets.*`）と、セッションへ渡すルート `/v1/machine/session_secrets/list` | #754 |
 | F44 のアカウントグループ（`account_groups.*`） | #3253 |
 | F3 のチャイルドモード（`team_child_modes.*`） | #3241 |
+| F3 の子どもの利用者（`children.*`） | #3372 |
 | F44 の PC の認証情報の候補を探す（`secret_scans.*`）と転送の確定（`secret_transfers.*`）と、探す依頼を受け渡し候補を受ける 2 つのルート（`/v1/machine/secret_scans/list`・`/v1/machine/secret_scans/update`）と、確定を渡し値を受ける 2 つのルート（`/v1/machine/secret_transfers/list`・`/v1/machine/secret_transfers/deliver`）と、相談しながら送る転送の案を受けるルート（`/v1/machine/secret_transfer_plans/create`） | #1505 |
 | F44 のシークレットの接続の確認（`secret_checks.*`）と、依頼を渡し結果を受ける 2 つのルート（`/v1/machine/secret_checks/list`・`/v1/machine/secret_checks/update`） | #2186 |
 | F43 の設定の案（`setting_plans.*`）と、案を受けるルート `/v1/machine/setting_plans/create` | #1598 |
@@ -428,3 +435,27 @@
 | `machines.create` |
 | `logins.delete` |
 | `users.delete` |
+
+## 定期の通信の印を持つ操作
+
+決まりと理由は `docs/nd-factory/detail/contracts.md` の「定期の通信の印」にある。
+
+| 操作 | 送るもの |
+| --- | --- |
+| `local_browsers.report` | フロントの、手元の Chrome の状態の報告 |
+| `machine.heartbeats.create` | ハートビート |
+| `machine.local_inputs.list` | 送る文の受け取り |
+| `machine.local_input_results.create` | 送る文の結果 |
+| `machine.local_messages.create` | 会話の本文 |
+| `machine.ndf_setting_reports.create` | 設定の読み取りの報告 |
+| `machine.ndf_settings.list` | NDF の設定の一覧 |
+| `machine.settings_backups.get` | 設定の控えの受け取り |
+| `machine.session_instructions.list` | 指示の受け取り |
+| `machine.session_reports.create` | セッションの状態の報告 |
+| `machine.runtime_updates.create` | 更新の報告 |
+| `machine.approval_answers.list` | 承認の答えの受け取り |
+| `machine.auth_reports.create` | 認証の状態の報告 |
+| `machine.consultation_diffs.create` | 相談の差分 |
+| `machine.receiving_keys.create` | 受け取りキーの登録 |
+| `machine.browser_connections.get` | 接続の状態の読み取り |
+| `machine.feature_usage.get` | 使われ方の読み取り |

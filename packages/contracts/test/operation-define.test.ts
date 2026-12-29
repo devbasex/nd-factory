@@ -299,6 +299,7 @@ describe("defineOperation の既定の値を検査が読む", () => {
       "rowId",
       "secretInput",
       "syncOutbound",
+      "periodic",
       "reasons",
       "auditKeys",
       "order",
@@ -390,6 +391,7 @@ describe("defineOperation が返す定義", () => {
       rowId: null,
       secretInput: true,
       syncOutbound: true,
+      periodic: true,
       reasons: [{ code: "report_closed", status: 409, when: "always" }],
       auditKeys: ["title"],
       order: null,
@@ -426,6 +428,7 @@ describe("defineOperation が返す定義", () => {
       rowId: null,
       secretInput: true,
       syncOutbound: true,
+      periodic: true,
       reasons: [{ code: "report_closed", status: 409, when: "always" }],
       auditKeys: ["title"],
       order: null,
@@ -443,7 +446,7 @@ describe("defineOperation が返す定義", () => {
   it("入力に無い項目を定義に足さない", () => {
     const op = defineOperation({ ...read(), extra: 1 } as Input);
     expect(Object.hasOwn(op, "extra")).toBe(false);
-    expect(Object.keys(op)).toHaveLength(33);
+    expect(Object.keys(op)).toHaveLength(34);
   });
 
   it("入力の値を書き換えない", () => {

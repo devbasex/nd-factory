@@ -3,14 +3,14 @@ import { idOf } from "../../ids.ts";
 import { NDF_PULL_CHANGES_MAX, NDF_SETTING_TEXT_MAX, NDF_SETTING_VALUE_MAX, NDF_SETTINGS_MAX, ndfDefinitions, ndfDockerfileChange, ndfPullOutcome, ndfPullState, ndfRepositoryChange, ndfSettingKey, ndfSettingReading, ndfWrittenSetting, ndfWrittenValue } from "../../rows/local.ts";
 import { subPatrolChange } from "../../rows/local/sub-patrols.ts";
 import { githubRepo } from "../../values.ts";
-import { ownedBy } from "../marks.ts";
+import { ownedBy, PERIODIC } from "../marks.ts";
 import { requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#752");
 
 export const NDF_SETTINGS_OPERATIONS = [
-  self("machine", "machine.ndf_setting_reports.create", "write"),
-  self("machine", "machine.ndf_settings.list", "write"),
+  self("machine", "machine.ndf_setting_reports.create", "write", PERIODIC),
+  self("machine", "machine.ndf_settings.list", "write", PERIODIC),
   self("machine", "machine.ndf_setting_results.create", "write"),
 ] as const;
 

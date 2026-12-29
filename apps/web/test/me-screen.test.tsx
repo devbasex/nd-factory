@@ -1065,6 +1065,49 @@ describe("R14 の通知先（F15）", () => {
     expect(targets(unread.host).textContent).not.toContain("この環境では止めています");
   });
 
+  it("まとめて受け取るは、覚えている時刻から直せ、読めない時刻では送らずに直し方を出し、早い順に送る（現状固定。#3385）", async () => {
+    let row = target({ digest: false, digest_hours: [9, 17] });
+    const update = (item: Row) => ((row = { ...row, digest: item["digest"], digest_hours: item["digest_hours"] ?? row["digest_hours"] }), { ok: true, item: row });
+    const { host, calls } = meScreen({ handler: handlerOf(NORMAL, { "notification_targets.list": () => list([row]), "notification_targets.update": update }) });
+    await until(() => expect(buttonNamed(targets(host), "まとめて受け取る")?.disabled).toBe(false));
+    expect(targets(host).querySelector("[data-target]")?.textContent).toContain("すぐ受け取る");
+    const openHours = () => click(buttonNamed(targets(host).querySelector<HTMLElement>("[data-target]")!, "まとめて受け取る"));
+    openHours();
+    const hours = () => dialog()!.querySelector("input")!;
+    expect(hours().value).toBe("9, 17");
+    typeInto(hours(), "24");
+    click(dialogButton("まとめて受け取る"));
+    expect(dialog()?.textContent).toContain("0〜23 の時を");
+    // やめて開き直すと、覚えている時刻に戻り、誤りも消える
+    click(dialogButton("キャンセル"));
+    expect(dialog()).toBeNull();
+    openHours();
+    expect([hours().value, dialog()?.textContent?.includes("0〜23 の時を")]).toEqual(["9, 17", false]);
+    typeInto(hours(), "17、9 13");
+    click(dialogButton("まとめて受け取る"));
+    expect(dialog()).toBeNull();
+    await until(() => expect(targets(host).textContent).toContain("まとめて受け取るようにしました"));
+    await until(() => expect(buttonNamed(targets(host), "すぐ受け取る")?.disabled).toBe(false));
+    click(buttonNamed(targets(host), "すぐ受け取る"));
+    await until(() => expect(targets(host).textContent).toContain("次の通知から、すぐ受け取ります"));
+    expect(sentOf(calls, "notification_targets.update")).toEqual([expect.objectContaining({ digest: true, digest_hours: [9, 13, 17] }), expect.not.objectContaining({ digest_hours: expect.anything() })]);
+  });
+
+  it("足す途中でやめると、入れた URL・詳しい内容の選択・誤りを残さない（現状固定。#3385）", async () => {
+    const { host, calls } = meScreen();
+    await until(() => expect(buttonNamed(targets(host), "Slack を追加")?.disabled).toBe(false));
+    click(buttonNamed(targets(host), "Slack を追加"));
+    const [url, details] = ["input:not([type=checkbox])", "input[type=checkbox]"].map((one) => () => dialog()!.querySelector<HTMLInputElement>(one)!) as [() => HTMLInputElement, () => HTMLInputElement];
+    typeInto(url(), "https://example.com/hook");
+    click(details());
+    expect(details().checked).toBe(true);
+    click(dialogButton("追加"));
+    click(dialogButton("キャンセル"));
+    click(buttonNamed(targets(host), "Slack を追加"));
+    expect([url().value, details().checked, dialog()?.textContent?.includes("で始まる URL を入力してください")]).toEqual(["", false, false]);
+    expect(sentOf(calls, "notification_targets.create")).toEqual([]);
+  });
+
   it("削除の影響と足し直し方を、押す前から削除の説明に書く（#1546）", async () => {
     const { host } = meScreen({ handler: handlerOf(NORMAL, { "notification_targets.list": () => list([target()]) }) });
     await until(() => expect(buttonNamed(targets(host), "削除")).toBeDefined());

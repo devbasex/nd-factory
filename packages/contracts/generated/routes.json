@@ -309,6 +309,41 @@
 
 {
 "method": "POST",
+"path": "/v1/children/list",
+"operation": "children.list",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/children/create",
+"operation": "children.create",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/children/update",
+"operation": "children.update",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/children/delete",
+"operation": "children.delete",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/children/restore",
+"operation": "children.restore",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/projects/list",
 "operation": "projects.list",
 "endpoint": "user"

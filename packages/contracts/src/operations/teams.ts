@@ -164,6 +164,9 @@ const SEAT_KEY = { team_id: idOf("team"), user_id: idOf("usr"), version };
 // （docs/nd-factory/detail/users-and-teams.md の「持ち主を 0 人にしない」）。判定は版・状態の食い違いの後に掛かる
 const LAST_OWNER = [{ code: "last_owner", status: 409, when: "always" }] as const;
 
+// 子どもの利用者が 1 人でもいる間は、チャイルドモードをやめられない
+const TEAM_HAS_CHILDREN = { code: "team_has_children", status: 409, when: "always" } as const;
+
 // 席と招待の一覧への反映先は、読み出しの対象（一覧のアイテムのチームの ID）を指す。ダミーは一覧を読むアイテムの ID で書いた後の記録を引くため、
 // 行の ID（利用者・招待）を指すと記録が読み出しに当たらない（#28 の設計の「書いた後の反映先」）
 export const TEAM_OPERATIONS = [
@@ -222,7 +225,7 @@ export const TEAM_OPERATIONS = [
       z.strictObject({ team_id: idOf("team"), version, child_mode: z.literal(false) }),
     ]),
     sameTarget: ["team_id"],
-    reasons: [FEATURE_DISABLED],
+    reasons: [FEATURE_DISABLED, TEAM_HAS_CHILDREN],
     result: okItem(z.strictObject({ team_id: idOf("team"), version, child_mode: z.boolean() })),
     after: [{ read: "teams.get", target: "item.team_id" }],
     examples: { normal: [one({ team_id: TEAM_A, version: 2, child_mode: true })], edge: [one({ team_id: TEAM_A, version: 3, child_mode: false })] },

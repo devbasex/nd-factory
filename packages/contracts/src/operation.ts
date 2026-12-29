@@ -91,6 +91,7 @@ export type OperationInput<N extends string, I extends Shape, R extends ResultSh
   rowId?: string | null;
   secretInput?: boolean;
   syncOutbound?: boolean;
+  periodic?: boolean;
   reasons?: readonly ReasonDef[];
   auditKeys?: readonly string[];
   order?: string | null;
@@ -147,6 +148,9 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   // 真の操作だけがハンドラーから要求元の照らし（HandlerContext.checkRequester）を呼べる。真の操作の確定しなかった借りは、
   // 借りの期限の後でも中身の違う送り直しで取り直さない（docs/nd-factory/detail/core.md の「冪等キー」）。読む操作は持たない
   readonly syncOutbound: boolean;
+  // 定期の通信（人の操作でなく、間隔か相手の合図でひとりでに送られる要求）の操作か。書かなければ偽で、操作の記録を書く側に倒れる
+  // （docs/nd-factory/detail/contracts.md の「定期の通信の印」）
+  readonly periodic: boolean;
   readonly reasons: readonly ReasonDef[];
   readonly auditKeys: readonly string[];
   readonly order: string | null;
@@ -772,6 +776,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
     rowId: def.rowId ?? null,
     secretInput: def.secretInput ?? false,
     syncOutbound: def.syncOutbound ?? false,
+    periodic: def.periodic ?? false,
     reasons: def.reasons ?? [],
     auditKeys: def.auditKeys ?? [],
     order: def.order ?? null,

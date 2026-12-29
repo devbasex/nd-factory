@@ -9,7 +9,7 @@ import { unplacedPlugins } from "../../rows/local/machines.ts";
 import { MACHINE_TERMINALS_MAX, machineTerminals } from "../../rows/local/session-terminals.ts";
 import { sessionCommands } from "../../session-commands.ts";
 import { guideMode, utcDateTime } from "../../values.ts";
-import { ownedBy } from "../marks.ts";
+import { ownedBy, PERIODIC } from "../marks.ts";
 import { acceptanceSummaries, acceptanceWanted } from "./acceptance-tests.ts";
 import { WAITING_APPROVALS_MAX, waitingPlace, wantedApproval } from "./approvals.ts";
 import { contextExtensionAnswered, contextExtensionOutcome, contextExtensionReport } from "./context-extensions.ts";
@@ -23,7 +23,7 @@ import { containerIdent, requestIntervalSeconds } from "./shared.ts";
 const { self } = ownedBy("#7");
 
 export const HEARTBEATS_OPERATIONS = [
-  self("machine", "machine.heartbeats.create", "write"),
+  self("machine", "machine.heartbeats.create", "write", PERIODIC),
 ] as const;
 
 // ---- ハートビート ----
