@@ -116,9 +116,12 @@ export function terminalBlockOf({ online, container, machine }: TerminalPlaceSta
   return container === null ? "others" : (editorBlockOf(container, machine) as Exclude<EditorBlock, "outside"> | null);
 }
 
-export type SessionTerminals = ReturnType<typeof createSessionTerminals>;
+/** つなぐ相手のシェルがあるか */
+const isLive = ({ status, shell }: Tab): boolean => shell.terminalId !== null && status.kind !== "ended";
+const pending = ({ shell }: Tab): TerminalStatus => ({ kind: shell.opened ? "reconnecting" : "opening" });
 
-export function createSessionTerminals(place: TerminalPlace, relay: TerminalRelay) {
+/** タブの一覧と、開けない理由。変えたら publish で知らせ、中継を使うかを決め直す */
+function createTabList(relay: TerminalRelay) {
   // 読むまでは開かせない
   let before: TerminalBlock | null = "disconnected";
   let tabs: readonly Tab[] = [];
@@ -129,9 +132,6 @@ export function createSessionTerminals(place: TerminalPlace, relay: TerminalRela
 
   const newShell = (): Shell => ({ channel: nextChannel++, terminalId: null, grantedOn: null, asking: false, opened: false, unknowns: 0, unknownTimer: undefined });
   const tabOf = (number: number): Tab | undefined => tabs.find((tab) => tab.number === number);
-  const isCurrent = (tab: Tab, shell: Shell): boolean => tabs.includes(tab) && tab.shell === shell && tab.status.kind !== "ended";
-  /** つなぐ相手のシェルがあるか */
-  const isLive = ({ status, shell }: Tab): boolean => shell.terminalId !== null && status.kind !== "ended";
 
   /** 変えた状態を知らせ、つなぐ相手のシェルがある間だけ中継を使う */
   const publish = (): void => {
@@ -144,25 +144,71 @@ export function createSessionTerminals(place: TerminalPlace, relay: TerminalRela
       done?.();
     } else release ??= relay.hold(by);
   };
-  const setStatus = (tab: Tab, status: TerminalStatus): void => {
-    tab.status = status;
-    if (status.kind === "ended" || status.kind === "blocked") clearTimeout(tab.shell.unknownTimer);
-    publish();
+
+  return {
+    getState: () => state,
+    subscribe(notify: () => void) {
+      watchers.add(notify);
+      return () => void watchers.delete(notify);
+    },
+    publish,
+    newShell,
+    tabOf,
+    all: () => tabs,
+    isCurrent: (tab: Tab, shell: Shell): boolean => tabs.includes(tab) && tab.shell === shell && tab.status.kind !== "ended",
+    /** セッションとマシンの状態のために、開けない理由。開けるなら null */
+    blockedBy: () => before,
+    blockBy(next: TerminalBlock | null): void {
+      if (before === next) return;
+      before = next;
+      publish();
+    },
+    setStatus(tab: Tab, status: TerminalStatus): void {
+      tab.status = status;
+      if (status.kind === "ended" || status.kind === "blocked") clearTimeout(tab.shell.unknownTimer);
+      publish();
+    },
+    /** タブを足し、その番号を返す。シェルは、端末の表示ができて start を呼んだときに開く。8 つあれば足さずに null を返す */
+    add(): number | null {
+      if (tabs.length >= TERMINALS_PER_SESSION) return null;
+      let number = 1;
+      while (tabOf(number) !== undefined) number += 1;
+      tabs = [...tabs, { number, status: { kind: "waiting" }, by: null, view: null, size: { cols: 80, rows: 24 }, shell: newShell() }];
+      publish();
+      return number;
+    },
+    remove(tab: Tab): void {
+      clearTimeout(tab.shell.unknownTimer);
+      tabs = tabs.filter((one) => one !== tab);
+      publish();
+    },
+    /** タブをすべて捨てる。シェルは、サインアウト・削除・席を外れたときに API が終える */
+    forget(): void {
+      for (const { shell } of tabs) clearTimeout(shell.unknownTimer);
+      tabs = [];
+      publish();
+    },
   };
-  const pending = ({ shell }: Tab): TerminalStatus => ({ kind: shell.opened ? "reconnecting" : "opening" });
+}
+type TabList = ReturnType<typeof createTabList>;
+
+/** タブのシェルを、API に認めてもらい、中継の先の nd ランタイムにつなぐ */
+function createShellLinks(place: TerminalPlace, relay: TerminalRelay, list: TabList) {
+  const { setStatus } = list;
   const endOnServer = (by: LocalClient, terminalId: string): void => void by.call("session_terminals.close", [{ ...place, terminal_id: terminalId as never }]).catch(() => undefined);
 
   /** 開く操作を呼び、認められたらシェルを開く */
   const grant = async (tab: Tab): Promise<void> => {
     const { shell, by } = tab;
     if (shell.asking || by === null) return;
+    const before = list.blockedBy();
     if (before !== null) return setStatus(tab, { kind: "blocked", block: before });
     shell.asking = true;
     const isNew = shell.terminalId === null;
     setStatus(tab, pending(tab));
     const granted = await relay.open(by, shell.terminalId).catch(() => "failed" as const);
     shell.asking = false;
-    if (!isCurrent(tab, shell)) {
+    if (!list.isCurrent(tab, shell)) {
       // 待つ間に閉じた。閉じるときにはまだ ID が無かったので、ここで終える
       if (typeof granted === "object" && isNew) endOnServer(by, granted.terminal_id);
       return;
@@ -171,7 +217,7 @@ export function createSessionTerminals(place: TerminalPlace, relay: TerminalRela
     if (typeof granted === "string") return setStatus(tab, { kind: "blocked", block: granted });
     shell.terminalId = granted.terminal_id;
     shell.grantedOn = granted.editor_id;
-    publish();
+    list.publish();
     attach(tab);
   };
 
@@ -189,7 +235,7 @@ export function createSessionTerminals(place: TerminalPlace, relay: TerminalRela
   /** 開けなかったか、つなぎ直せなかったタブを、もう一度開く */
   const resume = (tab: Tab): void => {
     if (tab.shell.terminalId === null) return void grant(tab);
-    if (before !== null) return;
+    if (list.blockedBy() !== null) return;
     setStatus(tab, pending(tab));
     if (relay.linkedId() === null) relay.retry();
     else attach(tab);
@@ -215,31 +261,59 @@ export function createSessionTerminals(place: TerminalPlace, relay: TerminalRela
     setStatus(tab, { kind: "blocked", block: event.reason === "endpoint" ? "endpoint" : "failed" });
   };
 
+  return { grant, attach, resume, onEvent, endOnServer };
+}
+type ShellLinks = ReturnType<typeof createShellLinks>;
+
+/** 中継の側（editor-connection.ts）が呼ぶ操作 */
+const relaySideOf = (list: TabList, { attach, onEvent }: ShellLinks) => ({
+  /** つなぐ相手のシェルがあるか */
+  inUse: () => list.all().some(isLive),
+  linked() {
+    for (const tab of list.all()) if (isLive(tab)) attach(tab);
+  },
+  dropped() {
+    for (const tab of list.all()) {
+      clearTimeout(tab.shell.unknownTimer);
+      if (tab.status.kind === "open") tab.status = pending(tab);
+    }
+    list.publish();
+  },
+  /** 中継を開けないか、切れて戻らない */
+  refused(block: EditorBlock) {
+    for (const tab of list.all()) if (isLive(tab)) tab.status = { kind: "blocked", block: block === "outside" ? "others" : block };
+    list.publish();
+  },
+  receive(channel: number, data: Uint8Array) {
+    const tab = list.all().find(({ shell }) => shell.channel === channel);
+    const reply = decodeTerminalReply(data);
+    if (tab === undefined || !isLive(tab) || reply === null) return;
+    if (reply instanceof Uint8Array) tab.view?.write(reply);
+    else onEvent(tab, reply);
+  },
+});
+
+export type SessionTerminals = ReturnType<typeof createSessionTerminals>;
+
+export function createSessionTerminals(place: TerminalPlace, relay: TerminalRelay) {
+  const list = createTabList(relay);
+  const links = createShellLinks(place, relay, list);
+  const { getState, subscribe, tabOf, add, forget } = list;
+  const { grant, resume, endOnServer } = links;
+
   return {
-    getState: () => state,
-    subscribe(notify: () => void) {
-      watchers.add(notify);
-      return () => void watchers.delete(notify);
-    },
+    getState,
+    subscribe,
+    add,
+    forget,
     /** 今のセッションとマシンの状態を受け、開けるかを決める。開けるようになったら、開けなかったタブを開き直す */
     check(at: TerminalPlaceState) {
       const next = terminalBlockOf(at);
-      const isFreed = before !== null && next === null;
-      const isChanged = before !== next;
-      before = next;
-      if (isChanged) publish();
+      const isFreed = list.blockedBy() !== null && next === null;
+      list.blockBy(next);
       // つながらない間も、開ける状態のセッションの中継は使ってよいままにする
       relay.allow(terminalBlockOf({ ...at, online: true }) === null);
-      if (isFreed) for (const tab of tabs) if (tab.status.kind === "blocked") resume(tab);
-    },
-    /** タブを足し、その番号を返す。シェルは、端末の表示ができて start を呼んだときに開く。8 つあれば足さずに null を返す */
-    add(): number | null {
-      if (tabs.length >= TERMINALS_PER_SESSION) return null;
-      let number = 1;
-      while (tabOf(number) !== undefined) number += 1;
-      tabs = [...tabs, { number, status: { kind: "waiting" }, by: null, view: null, size: { cols: 80, rows: 24 }, shell: newShell() }];
-      publish();
-      return number;
+      if (isFreed) for (const tab of list.all()) if (tab.status.kind === "blocked") resume(tab);
     },
     /** 端末の表示ができたタブで、シェルを開く */
     start(number: number, by: LocalClient, view: TerminalView, { cols, rows }: TerminalSize) {
@@ -253,7 +327,7 @@ export function createSessionTerminals(place: TerminalPlace, relay: TerminalRela
       const tab = tabOf(number);
       if (tab?.status.kind === "blocked") resume(tab);
       if (tab?.status.kind !== "ended") return;
-      tab.shell = newShell();
+      tab.shell = list.newShell();
       void grant(tab);
     },
     /** 打った文字か貼り付けた文を送る。つながっていない間は捨てる */
@@ -279,41 +353,8 @@ export function createSessionTerminals(place: TerminalPlace, relay: TerminalRela
         if (shell.grantedOn !== null && shell.grantedOn === relay.linkedId()) relay.send(shell.channel, { op: "close" });
         endOnServer(by, shell.terminalId);
       }
-      clearTimeout(shell.unknownTimer);
-      tabs = tabs.filter((one) => one !== tab);
-      publish();
+      list.remove(tab);
     },
-    /** タブをすべて捨てる。シェルは、サインアウト・削除・席を外れたときに API が終える */
-    forget() {
-      for (const { shell } of tabs) clearTimeout(shell.unknownTimer);
-      tabs = [];
-      publish();
-    },
-
-    // ここから下は、中継の側（editor-connection.ts）が呼ぶ
-    /** つなぐ相手のシェルがあるか */
-    inUse: () => tabs.some(isLive),
-    linked() {
-      for (const tab of tabs) if (isLive(tab)) attach(tab);
-    },
-    dropped() {
-      for (const tab of tabs) {
-        clearTimeout(tab.shell.unknownTimer);
-        if (tab.status.kind === "open") tab.status = pending(tab);
-      }
-      publish();
-    },
-    /** 中継を開けないか、切れて戻らない */
-    refused(block: EditorBlock) {
-      for (const tab of tabs) if (isLive(tab)) tab.status = { kind: "blocked", block: block === "outside" ? "others" : block };
-      publish();
-    },
-    receive(channel: number, data: Uint8Array) {
-      const tab = tabs.find(({ shell }) => shell.channel === channel);
-      const reply = decodeTerminalReply(data);
-      if (tab === undefined || !isLive(tab) || reply === null) return;
-      if (reply instanceof Uint8Array) tab.view?.write(reply);
-      else onEvent(tab, reply);
-    },
+    ...relaySideOf(list, links),
   };
 }

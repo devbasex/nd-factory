@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FrameState, RouteClient } from "../src/app/operations.ts";
+import { createI18n } from "../src/i18n/context.ts";
 import { keptDrafts } from "../src/screens/local/kept-draft.ts";
-import { SettingPlans } from "../src/screens/local/setting-plans.tsx";
+import { SettingPlans, titleOf } from "../src/screens/local/setting-plans.tsx";
 import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
 import { clientOf, io, settle } from "./support/screen-io.ts";
 import { installLocks } from "./support/signout-env.ts";
@@ -116,4 +117,46 @@ it("権限の無い変更は、理由を出してそこで止まり、残りを�
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("この操作をする役割がありません");
   expect(applied().map((item) => item["index"])).toEqual([0, 1]);
   expect(host.querySelectorAll('[data-state="open"]')).toHaveLength(2);
+});
+
+describe("変更の見出し（現状固定。#3385）", () => {
+  const { t } = createI18n("ja", "UTC", () => 0);
+  const HOLDERS = { team: "acme", project: "acme-web", machine: "acme-pc", session: "talk" };
+  const NEW_PROJECT = { kind: "project_create", name: "docs", primary_repository: "acme/docs" };
+  it.each<[Row, string]>([
+    [{ kind: "team_create", name: "lab" }, "チーム「lab」を作成"],
+    [{ kind: "team_rename", name: "lab" }, "チーム「acme」の名前を「lab」にする"],
+    [{ ...NEW_PROJECT, team_id: TEAM }, "チーム「acme」に、プロジェクト「docs」を作成（メイン acme/docs）"],
+    [{ ...NEW_PROJECT, team_id: TEAM, sub_repositories: ["acme/a", "acme/b"] }, "チーム「acme」に、プロジェクト「docs」を作成（メイン acme/docs・サブ acme/a acme/b）"],
+    [{ ...NEW_PROJECT, sub_repositories: ["acme/a"] }, "プロジェクト「docs」を作成（リポジトリ acme/docs acme/a）"],
+    [{ kind: "project_rename", name: "web-2" }, "プロジェクト「acme-web」の名前を「web-2」にする"],
+    [{ kind: "account", locale: "en" }, "アカウントの設定を変更"],
+    [{ kind: "project_transfer" }, "プロジェクト「acme-web」をチーム「acme」へ移管（動いているセッションを止める）"],
+    [{ kind: "project_transfer_accept" }, "プロジェクト「acme-web」の移管を、チーム「acme」で受け入れる"],
+    [{ kind: "project_archive" }, "プロジェクト「acme-web」を永久にアーカイブ"],
+    [{ kind: "invitation_create", email: "ops@example.com", role: "member" }, "ops@example.com をチーム「acme」に招待（メンバー）"],
+    [{ kind: "shared_document_place", github_repo: "acme/shared" }, "プロジェクト「acme-web」の共有文書の置き場を acme/shared にする"],
+    [{ kind: "shared_document_place", github_repo: null }, "プロジェクト「acme-web」の共有文書の置き場の指定を解除"],
+    [{ kind: "work_repository_create", github_repo: "acme/home" }, "チーム「acme」に、ndf-home として acme/home を登録"],
+    [{ kind: "work_repository_update", github_repo: "acme/home" }, "ndf-home「acme-web」を acme/home に変更"],
+    [{ kind: "work_repository_delete" }, "ndf-home「acme-web」の登録を解除"],
+    [{ kind: "account_delete" }, "退会してアカウント「acme-dev」を削除"],
+    [{ kind: "team_delete" }, "チーム「acme」を削除"],
+    [{ kind: "machine_delete", removal_kind: "compromised" }, "PC「acme-pc」の登録を解除（盗難・紛失・不正利用の疑い）"],
+    [{ kind: "secret_move" }, "シークレット「ACME_API_TOKEN」のアカウントグループを変更"],
+    [{ kind: "session_delete" }, "PC「acme-pc」のセッション「talk」を削除"],
+  ])("%j", (change, title) => {
+    const before = { display_name: "acme-dev", name: "ACME_API_TOKEN" };
+    expect(titleOf(t, entry(change, before, HOLDERS) as unknown as Parameters<typeof titleOf>[1])).toBe(title);
+  });
+
+  it("読めない呼び名は、名前を読めないと出す", () => {
+    const unread = (change: Row) => titleOf(t, entry(change) as unknown as Parameters<typeof titleOf>[1]);
+    expect([{ kind: "project_transfer" }, { kind: "session_delete" }, { kind: "account_delete" }, { kind: "secret_move" }].map(unread)).toEqual([
+      "プロジェクト「（名前を読めません）」をチーム「（名前を読めません）」へ移管（動いているセッションを止める）",
+      "PC「（名前を読めません）」のセッション「（名前を読めません）」を削除",
+      "退会してアカウント「（名前を読めません）」を削除",
+      "シークレット「（名前を読めません）」のアカウントグループを変更",
+    ]);
+  });
 });

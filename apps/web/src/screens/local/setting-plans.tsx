@@ -357,49 +357,43 @@ function TeamField({ teamId, owned, disabled, onChange }: { teamId: string | und
   );
 }
 
+type DescribedChange = Described["change"];
+/** 見出しに入れる値。team・project・machine・session は対象の呼び名、before は変える前の値で、読めなければ unknown の文 */
+type TitleWords = Record<"team" | "project" | "machine" | "session" | "unknown", string> & { readonly before: Values };
+
+/** 変更の種類ごとの見出し。種類が増えたら、型の検査で足りないと分かる */
+const TITLES: { readonly [K in DescribedChange["kind"]]: (t: I18n["t"], change: Extract<DescribedChange, { kind: K }>, words: TitleWords) => string } = {
+  team_create: (t, { name }) => t("local.settingPlans.changes.team_create", { name }),
+  team_rename: (t, { name }, { team }) => t("local.settingPlans.changes.team_rename", { team, name }),
+  project_create(t, change, { team }) {
+    const { name, primary_repository: repository, sub_repositories: others = [] } = change;
+    if (change.team_id === undefined) return t("local.settingPlans.changes.project_create_unassigned", { name, repositories: repositoriesOf(change).join(" ") });
+    return others.length === 0 ? t("local.settingPlans.changes.project_create", { team, name, repository }) : t("local.settingPlans.changes.project_create_with", { team, name, repository, others: others.join(" ") });
+  },
+  project_rename: (t, { name }, { project }) => t("local.settingPlans.changes.project_rename", { project, name }),
+  account: (t) => t("local.settingPlans.changes.account"),
+  project_transfer: (t, _, { project, team }) => t("local.settingPlans.changes.project_transfer", { project, team }),
+  project_transfer_accept: (t, _, { project, team }) => t("local.settingPlans.changes.project_transfer_accept", { project, team }),
+  project_archive: (t, _, { project }) => t("local.settingPlans.changes.project_archive", { project }),
+  invitation_create: (t, { email, role }, { team }) => t("local.settingPlans.changes.invitation_create", { team, email, role: t(`settings.team.roles.${role}`) }),
+  shared_document_place: (t, { github_repo: repository }, { project }) =>
+    repository === null ? t("local.settingPlans.changes.shared_document_place_none", { project }) : t("local.settingPlans.changes.shared_document_place", { project, repository }),
+  work_repository_create: (t, { github_repo: repository }, { team }) => t("local.settingPlans.changes.work_repository_create", { team, repository }),
+  work_repository_update: (t, { github_repo: repository }, { project }) => t("local.settingPlans.changes.work_repository_update", { project, repository }),
+  work_repository_delete: (t, _, { project }) => t("local.settingPlans.changes.work_repository_delete", { project }),
+  account_delete: (t, _, { before, unknown }) => t("local.settingPlans.changes.account_delete", { name: String(before.display_name ?? unknown) }),
+  team_delete: (t, _, { team }) => t("local.settingPlans.changes.team_delete", { team }),
+  machine_delete: (t, { removal_kind }, { machine }) => t("local.settingPlans.changes.machine_delete", { machine, reason: t(`screens.me.machines.removalKinds.${removal_kind}`) }),
+  secret_move: (t, _, { before, unknown }) => t("local.settingPlans.changes.secret_move", { name: String(before.name ?? unknown) }),
+  session_delete: (t, _, { session, machine }) => t("local.settingPlans.changes.session_delete", { session, machine }),
+};
+
 export function titleOf(t: I18n["t"], { change, names, before }: Described): string {
   const unknown = t("local.settingPlans.unknown");
-  const [team, project, machine] = [names.team ?? unknown, names.project ?? unknown, names.machine ?? unknown];
-  switch (change.kind) {
-    case "team_create":
-      return t("local.settingPlans.changes.team_create", { name: change.name });
-    case "team_rename":
-      return t("local.settingPlans.changes.team_rename", { team, name: change.name });
-    case "project_create": {
-      const params = { team, name: change.name, repository: change.primary_repository };
-      const others = change.sub_repositories ?? [];
-      if (change.team_id === undefined) return t("local.settingPlans.changes.project_create_unassigned", { name: change.name, repositories: repositoriesOf(change).join(" ") });
-      return others.length === 0 ? t("local.settingPlans.changes.project_create", params) : t("local.settingPlans.changes.project_create_with", { ...params, others: others.join(" ") });
-    }
-    case "project_rename":
-      return t("local.settingPlans.changes.project_rename", { project, name: change.name });
-    case "account":
-      return t("local.settingPlans.changes.account");
-    case "project_transfer":
-    case "project_transfer_accept":
-      return t(`local.settingPlans.changes.${change.kind}`, { project, team });
-    case "project_archive":
-    case "work_repository_delete":
-      return t(`local.settingPlans.changes.${change.kind}`, { project });
-    case "invitation_create":
-      return t("local.settingPlans.changes.invitation_create", { team, email: change.email, role: t(`settings.team.roles.${change.role}`) });
-    case "shared_document_place":
-      return change.github_repo === null ? t("local.settingPlans.changes.shared_document_place_none", { project }) : t("local.settingPlans.changes.shared_document_place", { project, repository: change.github_repo });
-    case "work_repository_create":
-      return t("local.settingPlans.changes.work_repository_create", { team, repository: change.github_repo });
-    case "work_repository_update":
-      return t("local.settingPlans.changes.work_repository_update", { project, repository: change.github_repo });
-    case "account_delete":
-      return t("local.settingPlans.changes.account_delete", { name: String(before.display_name ?? unknown) });
-    case "team_delete":
-      return t("local.settingPlans.changes.team_delete", { team });
-    case "machine_delete":
-      return t("local.settingPlans.changes.machine_delete", { machine, reason: t(`screens.me.machines.removalKinds.${change.removal_kind}`) });
-    case "secret_move":
-      return t("local.settingPlans.changes.secret_move", { name: String(before.name ?? unknown) });
-    case "session_delete":
-      return t("local.settingPlans.changes.session_delete", { session: names.session ?? unknown, machine });
-  }
+  const words: TitleWords = { team: names.team ?? unknown, project: names.project ?? unknown, machine: names.machine ?? unknown, session: names.session ?? unknown, unknown, before };
+  // 引いた関数の受ける種類は、引いた鍵と同じである。型の検査はその対応を追えない
+  const title = TITLES[change.kind] as (t: I18n["t"], change: DescribedChange, words: TitleWords) => string;
+  return title(t, change, words);
 }
 
 /** 確定すると戻せない変更と、失うもの */
