@@ -1,0 +1,6 @@
+{
+  "term": "変化の印",
+  "context": "platform",
+  "meaning": "PC とセッションごとに置き、中身が変わるたびに番号が進む小さな行。フロントは数秒ごとにこれだけを読み、番号の進んだ一覧だけを読み直す。名前や中身は持たない",
+  "source": "docs/nd-factory/change-marks.md"
+}
