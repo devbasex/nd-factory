@@ -143,7 +143,7 @@
     },
     {
       "title": "できたゲームを遊んで、思ったとおりかを答える",
-      "summary": "キッズモードで作ったゲームを開いて遊び、完成させるか、作り直してもらうかを答える",
+      "summary": "できたゲームを開いて遊び、完成させるか、作り直してもらうかを答える",
       "section": "使い方",
       "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/play-check.md",
