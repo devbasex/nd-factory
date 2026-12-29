@@ -1,12 +1,13 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { API, docs, talkTo, WEB, worldOf } from "./support/document-list-world.ts";
-import { type LocalWorld, pushLines, serveLocal } from "./support/local-server.ts";
+import { docs, talkTo, WEB, worldOf } from "./support/document-list-world.ts";
+import { type LocalWorld, serveLocal } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { SELF, signIn, stubNetwork } from "./support/network.ts";
 import { layoutTab } from "./support/panel.ts";
 
-// 狭い幅の文書（docs/nd-factory/panel-layout-documents.md の「狭い幅の文書」、#2168）。640〜1023 px は一覧と文書を 2 列に並べ、640 px 未満は 1 つずつ出す
+// 狭い幅の文書（docs/nd-factory/panel-layout-documents.md の「狭い幅の文書」、#2168）。640〜1023 px は一覧と文書を 2 列に並べ、640 px 未満は 1 つずつ出す。
+// 並び・はみ出し・押せる大きさを見る。版とプロジェクトの引き継ぎは test/documents-app.test.tsx が見る
 
 const list = (page: Page, name = "文書の一覧") => page.getByRole("navigation", { name });
 const rows = (page: Page) => list(page).locator('[data-section="repository"] li a');
@@ -101,77 +102,6 @@ test.describe("390 px", () => {
     await expect(page).toHaveURL(docsUrl(WEB, PLAN));
     await expect(body(page)).toContainText("docs/plan.md の本文");
     await expect(bandItems(page)).toHaveCount(3);
-  });
-
-  test("一覧はブラウザーの「戻る」1 回でリポジトリへ戻り、リポジトリと版を替えても履歴は増えない。版は文書と「一覧へ戻る」に引き継ぐ", async ({ page }) => {
-    await open(page, talkTo(0));
-    await expect(main(page).locator(".nd-chat-flow")).toContainText("発言 1");
-    await openFromWorkspace(page);
-    await list(page).getByLabel("リポジトリ", { exact: true }).selectOption("acme/ui");
-    await expect(rows(page)).toHaveText(["ボタン"]);
-    await list(page).getByLabel("リポジトリ", { exact: true }).selectOption("acme/web");
-    await expect(rows(page)).toHaveText(["計画", "設計"]);
-    await list(page).getByText("バージョンを選ぶ").click();
-    await list(page).getByLabel("指定方法").selectOption("tag");
-    await list(page).getByLabel("タグの名前").fill("v1.0");
-    await list(page).getByRole("button", { name: "このバージョンを読む" }).click();
-    await expect(rows(page)).toHaveText(["設計 v1.0"]);
-    await rows(page).click();
-    await expect(page.locator(".nd-docs-version")).toContainText("v1.0");
-    await backLink(page).click();
-    await expect(rows(page)).toHaveText(["設計 v1.0"]);
-
-    // 共有文書を開いて戻っても、選んだ版のまま
-    await list(page).locator('[data-section="shared"] li a').click();
-    await expect(page.getByRole("heading", { level: 1, name: "共有文書" })).toBeVisible();
-    await backLink(page).click();
-    await expect(rows(page)).toHaveText(["設計 v1.0"]);
-    for (let i = 0; i < 5; i += 1) await page.goBack();
-    await expect(page.getByRole("heading", { level: 1, name: "リポジトリ: 会話 1" })).toBeVisible();
-  });
-
-  test("会話のリンクから直に文書を開いても、「一覧へ戻る」でその文書のプロジェクトの一覧へ行け、「戻る」で会話へ戻る", async ({ page, baseURL }) => {
-    const world = worldOf();
-    const to = docs(API, "repo=acme%2Fapi&path=docs%2Fapi.md");
-    pushLines(world, [JSON.stringify({ type: "assistant", uuid: "a-1", timestamp: "2026-01-02T00:00:01.000Z", message: { id: "msg-1", role: "assistant", model: "example-model", content: [{ type: "text", text: new URL(to, baseURL).href }] } })]);
-    await open(page, talkTo(0), world);
-    await main(page).locator(".nd-chat-flow").getByRole("link").click();
-    await expect(page).toHaveURL(docsUrl(API, "repo=acme%2Fapi&path=docs%2Fapi.md"));
-    await expect(body(page)).toContainText("docs/api.md の本文");
-    await page.goBack();
-    await expect(main(page).locator(".nd-chat-flow")).toContainText("発言 1");
-    await page.goForward();
-    await backLink(page).click();
-    await expect(rows(page)).toHaveText(["API の一覧"]);
-    await expect(field(page).locator("option:checked")).toHaveText("acme-api");
-    await expect(bandItems(page)).toHaveCount(3);
-    // リンクで開いただけでは、一覧のプロジェクトを選んだことにしない
-    await openFromWorkspace(page);
-    await expect(page).toHaveURL(docsUrl(WEB));
-  });
-
-  test("会話を開いたことが無ければ、URL を変えずにプロジェクトを選ばせ、選ぶとその一覧の URL になる。会話に合わせ直すこともできる", async ({ page }) => {
-    await open(page, "/approvals");
-    await openFromWorkspace(page);
-    await expect(main(page).locator('[data-guide="project"]')).toBeVisible();
-    await expect(page).toHaveURL(/\/$/);
-    await expect(bandItems(page)).toHaveCount(3);
-    await expectClean(page);
-    await field(page).selectOption({ label: "acme-api" });
-    await expect(page).toHaveURL(docsUrl(API));
-    await expect(rows(page)).toHaveText(["API の一覧"]);
-    await field(page).selectOption({ index: 0 });
-    await expect(main(page).locator('[data-guide="project"]')).toBeVisible();
-    await expect(page).toHaveURL(/\/$/);
-  });
-
-  test("検索・コマンドの「（プロジェクト名）の文書」からも一覧を開く", async ({ page }) => {
-    await open(page, talkTo(0));
-    await page.locator('[data-nav="search"]').click();
-    await page.getByRole("dialog").getByRole("combobox").fill("acme-api の文書");
-    await page.getByRole("dialog").getByRole("option", { name: "acme-api の文書" }).click();
-    await expect(page).toHaveURL(docsUrl(API));
-    await expect(rows(page)).toHaveText(["API の一覧"]);
   });
 
   test("英語でも、一覧の入口と戻るリンクが英語で出て、幅からはみ出さない", async ({ page }) => {
