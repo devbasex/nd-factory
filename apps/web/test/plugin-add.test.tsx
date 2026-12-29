@@ -27,7 +27,7 @@ afterEach(unmountAll);
 
 /** 答えを決めた作り物の API につないで描く。requestReason は、要求の全体を断る理由 */
 function open({ locale = "ja", catalog = { ok: true, item: CATALOG }, official = EMPTY, create, requestReason }: { locale?: Locale; catalog?: Answer; official?: ListAnswer; create?: Answer; requestReason?: string }) {
-  const answers: Record<string, (item: Record<string, unknown>) => unknown> = { "plugin_catalog.get": () => catalog, "plugin_catalog.list": () => official, "plugins.create": () => create };
+  const answers: Record<string, (item: Record<string, unknown>) => unknown> = { "plugin_catalog.get": () => catalog, "plugin_catalog.list": () => official, "plugins.create": () => create, "plugins.delete": () => ({ ok: true, item: {} }) };
   const sent: { name: string; item: Record<string, unknown> }[] = [];
   const client = {
     call: async (name: string, items: readonly Record<string, unknown>[]) => {
@@ -155,5 +155,57 @@ describe("公式の一覧を読めないとき", () => {
     expect(stoppedAt).toBeLessThan(9);
     click(notice(page.host)!.querySelector("button"));
     await until(() => expect(page.reads().length).toBeGreaterThan(stoppedAt));
+  });
+});
+
+// 現状固定（#3399）
+describe("追加のページの 1 行", () => {
+  const CONTENTS = [{ kind: "skill", name: "notes" }, { kind: "skill", name: "memo" }, { kind: "hook", name: "Stop" }];
+  const rich = { ...FOLDER, kind: "plugin", contents: CONTENTS, secret_names: ["EXAMPLE_KEY"], mcp_hosts: ["mcp.example.com"] };
+  const PLUGIN_ID = "plg_01935b4e-7c2a-7d10-8f3e-00000000e001";
+  const partsOf = (row: Element) => [...row.querySelectorAll("[data-part]")].map((part) => part.getAttribute("data-part"));
+
+  it("追加すると「追加」が「元に戻す」に替わってフォーカスが移り、戻すと「追加」に戻る", async () => {
+    const page = open({ create: { ok: true, item: { plugin_id: PLUGIN_ID } } });
+    page.read("acme/skills");
+    const row = () => page.host.querySelector("[data-folder]")!;
+    const buttons = () => [...row().querySelectorAll("span.nd-plugin-kinds button")].map((button) => button.textContent);
+    await until(() => expect(buttons()).toEqual(["追加"]));
+    expect(row().querySelector(".nd-result")).toBeNull();
+    const add = row().querySelector<HTMLButtonElement>('button[data-variant="primary"]')!;
+    add.focus();
+    click(add);
+    await until(() => expect(buttons()).toEqual(["元に戻す"]));
+    expect(row().querySelector(".nd-plugin-kinds .nd-result")!.textContent).toMatch(/^✓ /);
+    expect(document.activeElement).toBe(row().querySelector("span.nd-plugin-kinds button"));
+    expect(page.sent.find(({ name }) => name === "plugins.create")!.item).toMatchObject({ repository: "acme/skills", path: "skills/notes", commit_sha: SHA });
+    click(document.activeElement);
+    await until(() => expect(buttons()).toEqual(["追加"]));
+    expect(page.sent.find(({ name }) => name === "plugins.delete")!.item).toMatchObject({ plugin_id: PLUGIN_ID });
+  });
+
+  it("種類ごとの数を出し、「中身を見る」で開いて閉じる", async () => {
+    const page = open({ catalog: { ok: true, item: { ...CATALOG, plugins: [rich] } } });
+    page.read("acme/skills");
+    const row = () => page.host.querySelector("[data-folder]")!;
+    await until(() => expect(partsOf(page.host.querySelector("[data-folder]") ?? page.host)).toEqual(["from", "counts"]));
+    expect(row().querySelector('[data-part="counts"]')!.textContent).toMatch(/ 2 ・ .* 1/);
+    const look = () => row().querySelector("button[aria-expanded]")!;
+    expect([look().getAttribute("aria-expanded"), look().getAttribute("aria-controls")]).toEqual(["false", null]);
+    click(look());
+    expect(look().getAttribute("aria-expanded")).toBe("true");
+    expect(row().querySelector('[data-part="look"]')!.id).toBe(look().getAttribute("aria-controls"));
+    expect(partsOf(row())).toEqual(["from", "counts", "look", "contents", "secrets", "unasked", "claude-only"]);
+    click(look());
+    expect(partsOf(row())).toEqual(["from", "counts"]);
+  });
+
+  it("公式の一覧の行は、中身を読み終えるまで「追加」を出さず、読むと、中身に公式でも安全とは限らないことを添える", async () => {
+    const page = open({ official: { ok: true, items: [{ ...entry(1), description: { en: "Listed", ja: "一覧の説明" } }], next_cursor: null }, catalog: { ok: true, item: { ...CATALOG, plugins: [{ ...rich, path: "listed-1" }] } } });
+    const row = () => page.host.querySelector('[data-offer="listed-1"]')!;
+    await until(() => expect(page.host.querySelector('[data-offer="listed-1"] button[data-variant="primary"]')).not.toBeNull());
+    expect([row().querySelector("strong")!.textContent, row().querySelector('[data-part="description"]')!.textContent, row().querySelectorAll(".nd-badge").length]).toEqual(["listed-1", "一覧の説明", 1]);
+    click(row().querySelector("button[aria-expanded]"));
+    expect(partsOf(row())).toContain("not-safe");
   });
 });

@@ -988,6 +988,42 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     expect(step()).toBe("1");
   });
 
+  // 現状固定（#3399）
+  it.each([
+    ["storage_reserving", "PC のディスクに予備の領域を作っています"],
+    ["docker_not_restarted", "ディスクの満杯で止まり"],
+  ])("予備の領域を待つ間（%s）は、Docker を入れ直す手順を出さない", async (containers, text) => {
+    registerScreen({ handler: machinesHandler([], getOf(() => registration({ step: "ready", name: "acme-linux", os: "linux", containers }))) });
+    await until(() => expect(step()).toBe("environment"));
+    expect(reg().querySelector("[data-step] li")!.textContent).toContain(text);
+    expect(reg().textContent).not.toContain("sudo usermod -aG docker");
+  });
+
+  it("続きから開いて進みを読めなければ、読めないことを出し、読み直すと続ける", async () => {
+    let isDown = true;
+    registerScreen({ at: `/me/machines/new?machine=${MACHINE}`, handler: machinesHandler([], { "machine_registrations.get": () => (isDown ? { ok: false, status: 503, reason: "unavailable" } : { ok: true, item: registration({ step: "installing" }) }) }) });
+    await until(() => expect(buttonNamed(reg(), "もう一度")).toBeDefined());
+    expect(step()).toBeUndefined();
+    isDown = false;
+    click(buttonNamed(reg(), "もう一度"));
+    await until(() => expect(step()).toBe("installing"));
+  });
+
+  it("更新が終わると、更新したことと、マシンを指さない認証の設定への入口を出す", async () => {
+    registerScreen({ handler: machinesHandler([], getOf(() => registration({ step: "ready", name: "acme-linux", os: "linux", containers: "ready", update: true }))) });
+    await until(() => expect(step()).toBe("done"));
+    expect(reg().querySelector('[data-step] [role="status"]')!.textContent).toBe("acme-linux を更新しました。");
+    expect(reg().querySelector("[data-step] a")!.getAttribute("href")).toBe("/me?item=auth");
+  });
+
+  it("会話の案内から開いた登録が終わると、その会話へ戻る入口を出す", async () => {
+    const talk = `/m/${MACHINE}/c/ses_01935b4e-7c2a-7d10-8f3e-00000000e911/sessions/claude-1`;
+    registerScreen({ at: `/me/machines/new?from=${encodeURIComponent(talk)}`, handler: machinesHandler([], getOf(() => registration({ step: "ready", name: "acme-linux", os: "linux", containers: "ready" }))) });
+    await until(() => expect(step()).toBe("done"));
+    const link = reg().querySelector("[data-step] a")!;
+    expect([link.textContent, link.getAttribute("href")]).toEqual(["会話に戻って続ける", talk]);
+  });
+
   it("前の手順（init・register・install）へ移れる", async () => {
     registerScreen({ handler: machinesHandler([]) });
     await until(() => expect(step()).toBe("waiting"));
