@@ -8,7 +8,6 @@ import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { type SecretRow, SESSION_SECRET_VALUES_MAX_BYTES, secretValueCodec, secretValueKey } from "@nd-factory/contracts/rows/secrets";
 import { toolLabelOf } from "@nd-factory/contracts/secret-tools";
 import { secretsNoticeText } from "@nd-factory/contracts/secrets-notice";
-import { AUDIT_RETENTION_DAYS } from "@nd-factory/core/audit";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import { sealCode } from "@nd-factory/core/sealed-code";
@@ -176,12 +175,15 @@ export async function deliverSecrets(db: Db, machine: MachineRow, request: Reque
   };
 }
 
+// 渡したことのあるシークレットの名前を残す日数。渡した値は操作の記録の期限の後も使え、席を外した人の分を作り直すのに名前が要るので、記録の期間と分ける
+const GIVEN_SECRET_RETENTION_DAYS = 365;
+
 // 渡したことのあるシークレットの行。本人の置き場の値は、席を外しても本人のものなので残さない
 const givenWrites = (chosen: readonly SessionSecret[], teamId: string, userId: string, nowMs: number): TransactItem[] =>
   chosen
     .filter(({ holder }) => holder !== "user")
     .map(({ row }) => {
-      const given = { version: 1, team_id: teamId, user_id: userId, secret_id: row.secret_id, name: row.name, given_at: new Date(nowMs).toISOString(), expire_at: expireAtSeconds(nowMs + AUDIT_RETENTION_DAYS * 86_400_000) };
+      const given = { version: 1, team_id: teamId, user_id: userId, secret_id: row.secret_id, name: row.name, given_at: new Date(nowMs).toISOString(), expire_at: expireAtSeconds(nowMs + GIVEN_SECRET_RETENTION_DAYS * 86_400_000) };
       return { ...putIfAbsent({ table: "local", item: rowToCreate(givenSecretCodec, given), onConflict: "fail" }), condition: ANY };
     });
 

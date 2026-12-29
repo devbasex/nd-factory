@@ -63,9 +63,9 @@ describe("シークレットの登録", () => {
 
     expect(await w.read(ME, "secrets.delete", { ...target, version: 2 })).toEqual({ ok: true, item: { secret_id: item["secret_id"] } });
     expect((await w.read(ME, "secrets.list", holder)).items).toEqual([]);
-    // 暗号文も名前の行も消え、名前・消した人・時刻だけが 1 年残る
+    // 暗号文も名前の行も消え、名前・消した人・時刻だけが 90 日残る
     expect(w.kinds()).toEqual(["DELETED"]);
-    expect(w.table.rows("secrets")[0]).toMatchObject({ name: "NPM_TOKEN", deleted_by: OWNER, deleted_at: new Date(T0).toISOString(), expire_at: Math.floor(T0 / 1000) + 365 * 86_400 });
+    expect(w.table.rows("secrets")[0]).toMatchObject({ name: "NPM_TOKEN", deleted_by: OWNER, deleted_at: new Date(T0).toISOString(), expire_at: Math.floor(T0 / 1000) + 90 * 86_400 });
   });
 
   it("tool と value_updated_at の無い前からの行も一覧に出し、ツールは決まった名前から引く。ある行はその値を出し、変更しても消さない", async () => {

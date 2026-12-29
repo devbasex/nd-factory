@@ -888,6 +888,16 @@ describe("R14 の退会（#131）", () => {
     expect(calls.filter((c) => c.name === "users.delete")).toEqual([]);
   });
 
+  // 文の出典は、データの保持の設計（#3332）の「1 年を前提にした決まりの扱い」
+  it.each([
+    { locale: "ja", kept: "チームのプロジェクトは残ります。監査ログはすぐには消えず、保存期間が過ぎると消えます。監査ログからは、あなたの名前とメールアドレスを読めなくなります。" },
+    { locale: "en", kept: "Your teams' projects remain. The audit log is not deleted right away. It is deleted after its retention period ends. The audit log can no longer be traced to your name or email address." },
+  ] as const)("プロジェクトは残り、監査ログは保存期間が過ぎると消えると出す（$locale）", async ({ locale, kept }) => {
+    const { host } = meScreen({ teams: TEAMS, locale });
+    await until(() => expect(section(host)).not.toBeNull());
+    expect([...section(host)!.querySelectorAll("p")].map((p) => p.textContent)).toContain(kept);
+  });
+
   it("確認の後に、読んだ版で users.delete を送り、確定したら退会の後の手順（onDeleted）を呼ぶ", async () => {
     const onDeleted = vi.fn();
     const { host, calls } = meScreen({ teams: [], onDeleted });

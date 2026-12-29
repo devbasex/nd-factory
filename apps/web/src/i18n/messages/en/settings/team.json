@@ -39,7 +39,7 @@
         "github": "GitHub connections ({{count}})",
         "others": "The team's secrets and usage records"
       },
-      "deleteKept": "The audit log remains.",
+      "deleteKept": "The audit log is not deleted right away. It is deleted after its retention period ends.",
       "deleteBlocked": "You cannot delete the team while it has projects. Archive {{names}} permanently or move them to another team first.",
       "deleteAction": "Delete team",
       "deleteTitle": "Delete the team",

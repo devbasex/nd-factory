@@ -856,6 +856,16 @@ describe("チームを消す（#131）", () => {
     expect(named("teams.delete")).toEqual([]);
   });
 
+  // 文の出典は、データの保持の設計（#3332）の「1 年を前提にした決まりの扱い」
+  it.each([
+    { locale: "ja", kept: "監査ログはすぐには消えず、保存期間が過ぎると消えます。" },
+    { locale: "en", kept: "The audit log is not deleted right away. It is deleted after its retention period ends." },
+  ] as const)("監査ログは保存期間が過ぎると消えると出す（$locale）", async ({ locale, kept }) => {
+    const { host } = screen(handlerOf(noProjects), { locale });
+    await until(() => expect(section(host)).not.toBeNull());
+    expect([...section(host)!.querySelectorAll("p")].map((p) => p.textContent)).toContain(kept);
+  });
+
   it("消すもの（メンバー・招待・GitHub との接続）の一覧を出し、確認のダイアログにも同じ一覧を出す。確認の後に読んだ版で teams.delete を送り、アカウントの設定へ移る", async () => {
     const { host, named } = screen(handlerOf({ ...noProjects, "teams.delete": () => ({ ok: true, item: { team_id: TEAM_ID } }) }));
     await until(() => expect(buttonNamed(section(host) ?? host, "チームを消す")?.disabled).toBe(false));
