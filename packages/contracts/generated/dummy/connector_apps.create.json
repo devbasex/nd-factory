@@ -1,0 +1,103 @@
+{
+"operation": "connector_apps.create",
+"normal": [
+{
+"ok": true,
+"item": {
+"connector": "acme_new_1",
+"updated_at": "2026-01-01T00:00:00.000Z",
+"version": 1
+}
+},
+{
+"ok": true,
+"item": {
+"connector": "acme_new_2",
+"updated_at": "2026-01-01T00:00:00.000Z",
+"version": 1
+}
+},
+{
+"ok": true,
+"item": {
+"connector": "acme_new_3",
+"updated_at": "2026-01-01T00:00:00.000Z",
+"version": 1
+}
+},
+{
+"ok": true,
+"item": {
+"connector": "acme_new_4",
+"updated_at": "2026-01-01T00:00:00.000Z",
+"version": 1
+}
+},
+{
+"ok": true,
+"item": {
+"connector": "acme_new_5",
+"updated_at": "2026-01-01T00:00:00.000Z",
+"version": 1
+}
+}
+],
+"empty": null,
+"edge": [],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "version_mismatch"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "state_mismatch"
+},
+{
+"ok": false,
+"status": 422,
+"reason": "idempotency_key_reused"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "in_progress"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+},
+{
+"ok": false,
+"status": 400,
+"reason": "connector_app_unneeded"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "connector_app_taken"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
+}

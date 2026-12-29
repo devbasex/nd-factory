@@ -344,6 +344,34 @@
 
 {
 "method": "POST",
+"path": "/v1/connector_apps/list",
+"operation": "connector_apps.list",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/connector_apps/create",
+"operation": "connector_apps.create",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/connector_apps/update",
+"operation": "connector_apps.update",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/connector_apps/delete",
+"operation": "connector_apps.delete",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/projects/list",
 "operation": "projects.list",
 "endpoint": "user"
