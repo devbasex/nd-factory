@@ -8,7 +8,7 @@ import type { SessionPlugin } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCollectorContext } from "../src/collect.ts";
 import { type CommandResult, type CommandRunner, createCommandRunner } from "../src/command.ts";
-import { fakeDocker, SES } from "./fixtures/fake-docker.ts";
+import { fakeDocker, NAMES, SES } from "./fixtures/fake-docker.ts";
 import { createPluginRepository, type Files, linkTo } from "./fixtures/plugin-repository.ts";
 import type { Harness } from "./fixtures/run-harness.ts";
 import { instruction, manager, process as settle, TEAM } from "./fixtures/session-containers.ts";
@@ -217,6 +217,36 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
       await place([plugin(sha)]);
       expect(m.unplacedPlugins(), broken).toEqual([{ name: "demo", commit_sha: sha, reason: "not_placed", session_ids: [SES] }]);
     }
+  });
+
+  // 現状固定（#3399）
+  it.each(["plugins-keep", "plugin-fetch", "plugin-place"])("%s の途中で一時停止したら、失敗に数えず、戻した後に一覧を受けると置く", async (at) => {
+    const sha = commit(DEMO);
+    const { m, docker, place, reported, problems } = setup({
+      meddle: (step, result) => {
+        const container = docker.containers.get(NAMES.container)!;
+        if (step !== at || container.paused === true || hasPaused) return result;
+        hasPaused = true;
+        container.paused = true;
+        return { code: 1, stdout: "", stderr: "" };
+      },
+    });
+    let hasPaused = true;
+    expect((await settle(m, instruction())).at(-1)).toMatchObject({ kind: "running" });
+    hasPaused = false;
+    await place([plugin(sha)]);
+    expect([hasPaused, problems, reported(), m.unplacedPlugins()]).toEqual([true, [], [], []]);
+    docker.containers.get(NAMES.container)!.paused = false;
+    await place([plugin(sha)]);
+    expect([reported(), problems]).toEqual([["demo"], []]);
+  });
+
+  it("同じものを 2 つのセッションへ同時に置いても、取得は 1 回だけ行う", async () => {
+    const sha = commit(DEMO);
+    const { m, steps } = setup();
+    const other = SES.replace(/.$/, (last) => (last === "9" ? "8" : "9"));
+    await m.placeSessionPlugins([SES, other].map((session_id) => ({ session_id, plugins: [plugin(sha)] })), [SES, other].map((session_id) => ({ session_id, state: "running" as const })));
+    expect(steps.filter((step) => step === "plugin-fetch")).toHaveLength(1);
   });
 
   it("一覧から消えたものと、載らなくなったセッションのものは消す。項目の無い回は、前のものを残す", async () => {

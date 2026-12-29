@@ -264,6 +264,16 @@ describe("人が今答えられる承認だけを出す（#1107）", () => {
     expect(w.table.rows("notices")).toHaveLength(1);
   });
 
+  it("待っている承認は、通知が期限で消えても、一覧と数に残り、答えられる", async () => {
+    const { w, id } = await merging(now({}));
+    const [notice] = w.table.rows("notices");
+    expect(notice?.["expire_at"]).toBe(Math.floor(Date.parse(String(notice?.["occurred_at"])) / 1000) + 90 * 86_400);
+    w.table.remove("notices", { pk: String(notice?.["pk"]), sk: String(notice?.["sk"]) });
+    expect(w.table.rows("notices")).toEqual([]);
+    expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, answerable: true })]);
+    expect(await counted(w)).toEqual({ waiting: 1, stopped: 0 });
+  });
+
   it.each([
     ["先頭が資料と違う", now({ head_sha: "f".repeat(40) })],
     ["CI が動いている", now({ ci: "pending" })],

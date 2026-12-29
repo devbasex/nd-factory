@@ -39,33 +39,16 @@ class SessionPaused extends Error {}
 /** セッションごとの、置こうとしている一覧（JSON）と、置けなかったものを試し直す時刻 */
 type Aim = { readonly key: string; retryAt: number | null };
 
-export function createPlacedPlugins(deps: ManagerDeps, { operate, runStep, isPaused }: SessionHost) {
-  const { signal, now } = deps;
-  const dir = join(deps.dir, PLUGINS_DIR);
-  /** 最後に受け取った、セッションごとの一覧。まだ受け取っていなければ null */
-  let received: ReadonlyMap<string, readonly SessionPlugin[]> | null = null;
-  const aims = new Map<string, Aim>();
-  /** 同じセッションの配置は、1 つずつ順に行う */
-  const tails = new Map<string, Promise<void>>();
-  /** 置いてあるものと、サーバーが受けた報告（JSON） */
-  const placed = new Map<string, Placed>();
-  const reported = new Map<string, string>();
-  /** セッションごとの、最後にそろえたときに置けなかったものの理由。鍵は写しの名前 */
-  const unplaced = new Map<string, ReadonlyMap<string, PluginUnplacedReason>>();
+type Problem = (reason: string, facts?: ProblemFacts) => void;
+
+/** 取得した pack の、PC の置き場の写し */
+function createPackCopies({ dir: stateDir, now }: ManagerDeps, runStep: SessionHost["runStep"]) {
+  const dir = join(stateDir, PLUGINS_DIR);
   const fetching = new Map<string, Promise<string>>();
-  /** 決まりに合わなかった中身。SHA が同じなら変わらないので、もう取得しない */
-  const refused = new Set<string>();
   let sweptAt = -Infinity;
 
-  const problem = (reason: string, facts?: ProblemFacts): void => {
-    if (signal?.aborted !== true) deps.onProblem(reason, facts);
-  };
-  const isUsed = (): boolean => deps.usesPlugins?.() === true;
-  /** 置く一覧。渡さない名前は、一覧にあっても置かない（plugins.md の「名前の重なり」） */
-  const wantedOf = (sessionId: string): readonly SessionPlugin[] => (received?.get(sessionId) ?? []).filter(({ name }) => !RESERVED_PLUGIN_NAMES.includes(name));
-
   /** 取得した pack（base64）。PC の置き場に無ければ、セッションのコンテナの中で取得して残す。取得できなければ投げる */
-  const packOf = async (sessionId: string, plugin: SessionPlugin): Promise<string> => {
+  const fetchPack = async (sessionId: string, plugin: SessionPlugin): Promise<string> => {
     const copy = join(dir, copyOf(plugin));
     const kept = await orMissing(readFile(copy), null);
     if (kept !== null) return kept.toString("base64");
@@ -76,19 +59,46 @@ export function createPlacedPlugins(deps: ManagerDeps, { operate, runStep, isPau
     return fetched.stdout;
   };
   /** 同じものを並べて取得しない */
-  const sharedPackOf = async (sessionId: string, plugin: SessionPlugin): Promise<string> => {
+  const packOf = async (sessionId: string, plugin: SessionPlugin): Promise<string> => {
     const key = copyOf(plugin);
-    const going = fetching.get(key) ?? packOf(sessionId, plugin).finally(() => fetching.delete(key));
+    const going = fetching.get(key) ?? fetchPack(sessionId, plugin).finally(() => fetching.delete(key));
     fetching.set(key, going);
     return await going;
   };
+  const discard = async (plugin: SessionPlugin): Promise<void> => await rm(join(dir, copyOf(plugin)), { force: true });
+
+  /** 使っている写しの時刻を今にし、長く使っていない写しを消す */
+  const sweep = async (plugins: readonly SessionPlugin[]): Promise<void> => {
+    if (now() - sweptAt < SWEEP_MS) return;
+    sweptAt = now();
+    const used = new Set(plugins.map(copyOf));
+    for (const file of await orMissing(readdir(dir), [])) {
+      const path = join(dir, file);
+      if (used.has(file)) await utimes(path, now() / 1000, now() / 1000);
+      else if (now() - (await stat(path)).mtimeMs > UNUSED_MS) await rm(path, { force: true });
+    }
+  };
+
+  return { packOf, discard, sweep };
+}
+
+/** セッションごとに、置いてあるものを一覧にそろえる */
+function createPlacer({ signal, now }: ManagerDeps, { operate, isPaused }: SessionHost, copies: ReturnType<typeof createPackCopies>, problem: Problem) {
+  const aims = new Map<string, Aim>();
+  /** 同じセッションの配置は、1 つずつ順に行う */
+  const tails = new Map<string, Promise<void>>();
+  const placed = new Map<string, Placed>();
+  /** セッションごとの、最後にそろえたときに置けなかったものの理由。鍵は写しの名前 */
+  const unplaced = new Map<string, ReadonlyMap<string, PluginUnplacedReason>>();
+  /** 決まりに合わなかった中身。SHA が同じなら変わらないので、もう取得しない */
+  const refused = new Set<string>();
 
   /** 1 つを取得して置く。置けたら null、置けなければその理由 */
   const placeOne = async (sessionId: string, plugin: SessionPlugin): Promise<PluginUnplacedReason | null> => {
     if (refused.has(copyOf(plugin))) return "refused";
     let pack: string;
     try {
-      pack = await sharedPackOf(sessionId, plugin);
+      pack = await copies.packOf(sessionId, plugin);
     } catch (error) {
       if (await isPaused(sessionId)) throw new SessionPaused();
       problem("session_plugin_not_fetched", { session_id: sessionId, ...exitCodeOf(error) });
@@ -100,13 +110,27 @@ export function createPlacedPlugins(deps: ManagerDeps, { operate, runStep, isPau
     if (code === REFUSED) refused.add(copyOf(plugin));
     else if (await isPaused(sessionId)) throw new SessionPaused();
     // 壊れた写しなら、次に取り直す
-    await rm(join(dir, copyOf(plugin)), { force: true });
+    await copies.discard(plugin);
     const reason = code === REFUSED ? "refused" : "not_placed";
     problem(`session_plugin_${reason}`, { session_id: sessionId, ...exitCodeOf(result) });
     return reason;
   };
 
-  /** 置いてあるものを `aim` にそろえる。待つ間に新しい一覧に替わったら、残りは次の回に任せる */
+  /** まだ置いていないものを順に置く。待つ間に新しい一覧に替わったら、残りは次の回に任せる */
+  const placeMissing = async (sessionId: string, aim: Aim, missing: readonly SessionPlugin[]) => {
+    const done: SessionPlugin[] = [];
+    const failures = new Map<string, PluginUnplacedReason>();
+    for (const plugin of missing) {
+      if (aims.get(sessionId) !== aim || signal?.aborted === true) break;
+      const reason = await placeOne(sessionId, plugin);
+      if (reason === null) done.push(plugin);
+      else failures.set(copyOf(plugin), reason);
+      if (reason !== null && reason !== "refused") aim.retryAt = now() + RETRY_MS;
+    }
+    return { done, failures };
+  };
+
+  /** 置いてあるものを `aim` にそろえる */
   const settle = async (sessionId: string, aim: Aim, plugins: Wanted): Promise<void> => {
     if (aims.get(sessionId) !== aim) return;
     const { stdout, code } = await operate({ name: "session_plugins_keep", session_id: sessionId, plugins: typeof plugins === "string" ? plugins : [...plugins] });
@@ -119,17 +143,11 @@ export function createPlacedPlugins(deps: ManagerDeps, { operate, runStep, isPau
     if (plugins === "all") return;
     const kept = pluginsKept.parse(JSON.parse(stdout));
     const wanted = plugins === "none" ? [] : plugins;
-    const done = wanted.filter(({ name }) => kept.placed.includes(name));
-    const failures = new Map<string, PluginUnplacedReason>();
-    for (const plugin of wanted.filter(({ name }) => !kept.placed.includes(name))) {
-      if (aims.get(sessionId) !== aim || signal?.aborted === true) break;
-      const reason = await placeOne(sessionId, plugin);
-      if (reason === null) done.push(plugin);
-      else failures.set(copyOf(plugin), reason);
-      if (reason !== null && reason !== "refused") aim.retryAt = now() + RETRY_MS;
-    }
+    const isKept = ({ name }: SessionPlugin): boolean => kept.placed.includes(name);
+    const { done, failures } = await placeMissing(sessionId, aim, wanted.filter((plugin) => !isKept(plugin)));
+    const all = [...wanted.filter(isKept), ...done];
     unplaced.set(sessionId, failures);
-    if (done.length > 0 || kept.removed || placed.has(sessionId)) placed.set(sessionId, done.map(({ name, commit_sha }) => ({ name, commit_sha })));
+    if (all.length > 0 || kept.removed || placed.has(sessionId)) placed.set(sessionId, all.map(({ name, commit_sha }) => ({ name, commit_sha })));
   };
 
   /** 一覧が前と違うか、試し直す時刻が来ていれば、裏でそろえる */
@@ -153,17 +171,26 @@ export function createPlacedPlugins(deps: ManagerDeps, { operate, runStep, isPau
     return next;
   };
 
-  /** 使っている写しの時刻を今にし、長く使っていない写しを消す */
-  const sweep = async (): Promise<void> => {
-    if (now() - sweptAt < SWEEP_MS) return;
-    sweptAt = now();
-    const used = new Set([...(received?.values() ?? [])].flat().map(copyOf));
-    for (const file of await orMissing(readdir(dir), [])) {
-      const path = join(dir, file);
-      if (used.has(file)) await utimes(path, now() / 1000, now() / 1000);
-      else if (now() - (await stat(path)).mtimeMs > UNUSED_MS) await rm(path, { force: true });
-    }
+  /** 次に一覧を受けたら、同じ一覧でもそろえ直す */
+  const forget = (sessionId: string): void => void aims.delete(sessionId);
+
+  return { follow, forget, placed, unplaced };
+}
+
+export function createPlacedPlugins(deps: ManagerDeps, host: SessionHost) {
+  /** 最後に受け取った、セッションごとの一覧。まだ受け取っていなければ null */
+  let received: ReadonlyMap<string, readonly SessionPlugin[]> | null = null;
+  /** サーバーが受けた報告（JSON） */
+  const reported = new Map<string, string>();
+
+  const problem: Problem = (reason, facts) => {
+    if (deps.signal?.aborted !== true) deps.onProblem(reason, facts);
   };
+  const copies = createPackCopies(deps, host.runStep);
+  const { follow, forget, placed, unplaced } = createPlacer(deps, host, copies, problem);
+  const isUsed = (): boolean => deps.usesPlugins?.() === true;
+  /** 置く一覧。渡さない名前は、一覧にあっても置かない（plugins.md の「名前の重なり」） */
+  const wantedOf = (sessionId: string): readonly SessionPlugin[] => (received?.get(sessionId) ?? []).filter(({ name }) => !RESERVED_PLUGIN_NAMES.includes(name));
 
   const placeSessionPlugins: SessionManager["placeSessionPlugins"] = async (lists, sessions) => {
     const going: Promise<void>[] = [];
@@ -171,19 +198,19 @@ export function createPlacedPlugins(deps: ManagerDeps, { operate, runStep, isPau
     else if (lists !== undefined) received = new Map(lists.map(({ session_id, plugins }) => [session_id, plugins]));
     for (const { session_id, state } of sessions) {
       if (state === "paused") continue;
-      if (state !== "running") aims.delete(session_id);
+      if (state !== "running") forget(session_id);
       else if (!isUsed()) going.push(follow(session_id, "none"));
       // 受け取る前と、読めなかった回は、前に置いたものを残す
       else if (received !== null) going.push(follow(session_id, wantedOf(session_id)));
     }
-    if (received !== null) going.push(sweep().catch(() => problem("session_plugins_not_swept")));
+    if (received !== null) going.push(copies.sweep([...received.values()].flat()).catch(() => problem("session_plugins_not_swept")));
     await Promise.all(going);
   };
 
   /** 会話を起こす前に置く。まだ一覧を受け取っていなければ、今あるものを残して置き場だけを用意する。投げず、待ちすぎない */
   const placeForStart = async (sessionId: string): Promise<void> => {
     // コンテナを作り直していれば、置いたものも消えている
-    aims.delete(sessionId);
+    forget(sessionId);
     const plugins: Wanted = !isUsed() ? "none" : received === null ? "all" : wantedOf(sessionId);
     const placing = follow(sessionId, plugins);
     const mayFetch = typeof plugins !== "string" && plugins.length > 0;

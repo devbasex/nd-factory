@@ -1,5 +1,5 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { invitationCodec, seatCodec, type InvitationRow } from "@nd-factory/contracts/rows/teams";
+import { invitationCodec, invitationExpireAt, seatCodec, type InvitationRow } from "@nd-factory/contracts/rows/teams";
 import { loginCodec } from "@nd-factory/contracts/rows/users";
 import { putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
 import { selfIdOf } from "@nd-factory/core/auth";
@@ -88,6 +88,7 @@ export const invitationsCreateHandler =
     if (await isSolo(ctx.db, item.team_id)) return { result: failed(409, "team_solo"), writes: [] };
     const invitationId = newId("inv", deps.clock);
     const nowMs = deps.clock.epochMs();
+    const expiresAt = new Date(nowMs + INVITATION_TTL_MS).toISOString();
     const write = putIfAbsent({
       table: "teams",
       item: rowToCreate(invitationCodec, {
@@ -97,7 +98,8 @@ export const invitationsCreateHandler =
         role: item.role,
         created_by: humanId(ctx),
         created_at: new Date(nowMs).toISOString(),
-        expires_at: new Date(nowMs + INVITATION_TTL_MS).toISOString(),
+        expires_at: expiresAt,
+        expire_at: invitationExpireAt({ expires_at: expiresAt }),
         version: 1,
       }),
       onConflict: "state_mismatch",

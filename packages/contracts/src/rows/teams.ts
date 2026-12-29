@@ -2,7 +2,7 @@ import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { currencyCode, kidsStage, money, utcDateTime } from "../values.ts";
-import { overwriteRow, type RowKey, uuid, versionlessRow } from "./common.ts";
+import { expireAfterDays, expireAt, overwriteRow, ROW_KEEP_DAYS, type RowKey, uuid, versionlessRow } from "./common.ts";
 import { emailLabel } from "./users.ts";
 
 // db-teams の行（チーム・席・招待・月の使った量）。
@@ -85,8 +85,12 @@ export const invitationRow = overwriteRow(1, {
   accepted_by: idOf("usr").optional(),
   accepted_at: utcDateTime.optional(),
   withdrawn_at: utcDateTime.optional(),
+  // invitationExpireAt の値。期限を付ける前の版が書いた行には無い
+  expire_at: expireAt.optional(),
 });
 export type InvitationRow = z.infer<typeof invitationRow>;
+// 招待は、受けたか取り下げたかによらず、招待の期限から ROW_KEEP_DAYS 日で消える（招いた相手のメールアドレスを残し続けない）
+export const invitationExpireAt = (row: Pick<InvitationRow, "expires_at">): number => expireAfterDays(row.expires_at, ROW_KEEP_DAYS);
 export const invitationKey = (row: InvitationRow): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: `INVITE#${row.invitation_id}` });
 
 // 見守る人の約束への同意（TEAM#<チーム> / CONSENT#<同意の時刻>#<ID>）。追記だけ。チャイルドモードを Off にしても消さない

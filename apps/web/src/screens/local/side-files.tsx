@@ -1,4 +1,4 @@
-import { asyncDataLoaderFeature, type FeatureImplementation, hotkeysCoreFeature } from "@headless-tree/core";
+import { asyncDataLoaderFeature, type FeatureImplementation, hotkeysCoreFeature, type ItemInstance } from "@headless-tree/core";
 import { useTree } from "@headless-tree/react";
 import { EDITOR_FILE_LIMITS, type EditorFileEntry, type EditorFileMatch, editorPathOf, type EditorRepository, splitEditorPath } from "@nd-factory/core/editor-files";
 import { Fragment, type KeyboardEvent, type ReactNode, useContext, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
@@ -137,18 +137,8 @@ const rowHotkeysFeature: FeatureImplementation = {
 const repositoryRows = (main: string, others: readonly EditorRepository[]): TreeRow[] =>
   [{ repo: main, cloned: true }, ...others].map(({ repo, cloned }) => ({ id: editorPathOf(repo, ""), data: { name: shortRepository(repo), kind: cloned ? "directory" : "missing" } }));
 
-/**
- * リポジトリのツリー。フォルダーを開いたときに、その中の一覧だけを読む。閉じて開き直すと、読み直す。
- * 前に読んだツリーがあれば、それを先に出し、つながったら読み直して替える。
- * リポジトリが 2 つ以上あれば、一番上にリポジトリの行を並べ、主リポジトリ（main）だけを開いて始める
- */
-function FileTree({ files, main, linked, changed, renameBlock, onOpen }: { files: SessionFiles; main: string; linked: boolean; changed: ReadonlySet<string>; renameBlock: MessageKey | null; onOpen: OpenFile }) {
-  const { t } = useI18n();
-  const id = useId();
-  const open = openFilesOf(files);
-  // 名前を変えるダイアログを開いているファイル
-  const [renaming, setRenaming] = useState<string | null>(null);
-  // 一覧を読めなかったフォルダー
+/** 一覧の部品（headless-tree）に、リポジトリの一覧の読み方とファイルの開き方を渡す。failed は、一覧を読めなかったフォルダー */
+function useRepositoryTree({ files, main, onOpen }: { files: SessionFiles; main: string; onOpen: OpenFile }) {
   const [failed, setFailed] = useState<readonly string[]>([]);
   const [expandedItems, setExpanded] = useState<string[]>(files.expanded);
   useEffect(() => {
@@ -202,6 +192,13 @@ function FileTree({ files, main, linked, changed, renameBlock, onOpen }: { files
       else if (item.isFolder() && !item.isExpanded() && item.getChildren().length > 0) void item.invalidateChildrenIds(true);
     },
   });
+  return { tree, failed, mainRow };
+}
+
+type RepositoryTree = ReturnType<typeof useRepositoryTree>;
+
+/** 前に読んだツリーを初めに出し、つながったら読み直す。返すのは、前に読んだままの一覧と、読めなかった一覧を読み直す関数 */
+function useReread({ tree, failed }: RepositoryTree, files: SessionFiles, linked: boolean): () => void {
   // 前に読んだツリーのうち、開いて見えていたフォルダーを初めに出す。返すのは、まだ読み直していないフォルダー
   const [stale] = useState(() => {
     const shown = new Set<string>();
@@ -236,12 +233,12 @@ function FileTree({ files, main, linked, changed, renameBlock, onOpen }: { files
   useEffect(() => {
     if (linked) reloadRef.current();
   }, [linked]);
+  return reload;
+}
 
-  /** その行を選び、名前を変えるダイアログを開く */
-  const startRename = (path: string) => {
-    tree.getItemInstance(path).setFocused();
-    setRenaming(path);
-  };
+/** ファイルの名前が変わったら、ツリーを新しい名前に合わせる */
+function useRenamedRow({ tree, mainRow }: RepositoryTree, files: SessionFiles): void {
+  const open = openFilesOf(files);
   // 名前を変えたら、そのファイルのあるフォルダーだけを読み直す。変えた行を選んでいたら、新しい行を選び直す
   const onRenamed = useEffectEvent(async (from: string, to: string) => {
     const { repo, path } = splitEditorPath(to);
@@ -259,6 +256,28 @@ function FileTree({ files, main, linked, changed, renameBlock, onOpen }: { files
     if (active === document.body || active?.closest(".nd-files-tree") != null) tree.updateDomFocus();
   });
   useEffect(() => open.onRenamed((from, to) => void onRenamed(from, to)), [open]);
+}
+
+/**
+ * リポジトリのツリー。フォルダーを開いたときに、その中の一覧だけを読む。閉じて開き直すと、読み直す。
+ * 前に読んだツリーがあれば、それを先に出し、つながったら読み直して替える。
+ * リポジトリが 2 つ以上あれば、一番上にリポジトリの行を並べ、主リポジトリ（main）だけを開いて始める
+ */
+function FileTree({ files, main, linked, changed, renameBlock, onOpen }: { files: SessionFiles; main: string; linked: boolean; changed: ReadonlySet<string>; renameBlock: MessageKey | null; onOpen: OpenFile }) {
+  const { t } = useI18n();
+  const id = useId();
+  // 名前を変えるダイアログを開いているファイル
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const repository = useRepositoryTree({ files, main, onOpen });
+  const { tree, failed } = repository;
+  const reload = useReread(repository, files, linked);
+  useRenamedRow(repository, files);
+
+  /** その行を選び、名前を変えるダイアログを開く */
+  const startRename = (path: string) => {
+    tree.getItemInstance(path).setFocused();
+    setRenaming(path);
+  };
 
   const items = tree.getItems();
   const isLoading = tree.getItemInstance(ROOT).isLoading();
@@ -271,54 +290,69 @@ function FileTree({ files, main, linked, changed, renameBlock, onOpen }: { files
       )}
       {items.length > 0 ? null : isLoading ? <Loading /> : failed.length > 0 ? null : <p className="nd-note">{t("local.files.empty")}</p>}
       <div {...tree.getContainerProps(t("local.files.tree"))} className="nd-files-tree" aria-busy={isLoading}>
-        {items.map((item) => {
-          const path = item.getId();
-          const { kind } = item.getItemData();
-          const labelId = `${id}-${item.getItemMeta().index}`;
-          const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-            // 行の「⋯」のメニューで押したキーは、メニューに任せる
-            if (event.target !== event.currentTarget) return;
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              event.currentTarget.click();
-            } else if (isRenameKey(event) && kind === "file") {
-              event.preventDefault();
-              if (renameBlock === null) startRename(path);
-            }
-          };
-          return (
-            // 行の中に「⋯」のボタンを置くので、行はボタンにしない
-            <div
-              {...item.getProps()}
-              key={path}
-              className="nd-files-row"
-              data-chosen={tree.getState().focusedItem === path}
-              style={{ paddingInlineStart: `calc(var(--space-2) + ${item.getItemMeta().level} * var(--space-3))` }}
-              title={editorPathLabel(path)}
-              // 名前は見えている文字から作らせ（WCAG 2.5.3）、「⋯」を含めない
-              aria-label={undefined}
-              aria-labelledby={labelId}
-              onKeyDown={onKeyDown}
-              aria-disabled={kind === "file" || kind === "directory" ? undefined : true}
-              onDoubleClick={() => (kind === "file" ? onOpen(path, null, false) : undefined)}
-              data-file-kind={kind}
-              data-file={path}
-            >
-              <span className="nd-files-mark" aria-hidden="true">
-                {item.isFolder() ? (item.isExpanded() ? "▾" : "▸") : ""}
-              </span>
-              <span className="nd-files-label" id={labelId}>
-                <span className="nd-files-name">{item.getItemName()}</span>{" "}
-                {changed.has(path) ? <span className="nd-files-changed">{t("local.files.changed")}</span> : null}
-                {kind === "missing" ? <span className="nd-files-missing">{t("local.files.notCloned")}</span> : null}
-                {kind === "outside" ? <span className="nd-visually-hidden">{t("local.files.outside")}</span> : null}
-              </span>
-              {kind === "file" ? <RowMenu path={path} name={item.getItemName()} renameBlock={renameBlock} onRename={() => startRename(path)} /> : null}
-            </div>
-          );
-        })}
+        {items.map((item) => (
+          <FileRow
+            key={item.getId()}
+            item={item}
+            labelId={`${id}-${item.getItemMeta().index}`}
+            isChosen={tree.getState().focusedItem === item.getId()}
+            isChanged={changed.has(item.getId())}
+            renameBlock={renameBlock}
+            onOpen={onOpen}
+            onRename={startRename}
+          />
+        ))}
       </div>
-      {renaming === null ? null : <RenameFileDialog open={open} path={renaming} block={renameBlock} onClose={() => setRenaming(null)} />}
+      {renaming === null ? null : <RenameFileDialog open={openFilesOf(files)} path={renaming} block={renameBlock} onClose={() => setRenaming(null)} />}
+    </div>
+  );
+}
+
+type FileRowProps = { item: ItemInstance<TreeEntry>; labelId: string; isChosen: boolean; isChanged: boolean; renameBlock: MessageKey | null; onOpen: OpenFile; onRename: (path: string) => void };
+
+/** ツリーの 1 行 */
+function FileRow({ item, labelId, isChosen, isChanged, renameBlock, onOpen, onRename }: FileRowProps) {
+  const { t } = useI18n();
+  const path = item.getId();
+  const { kind } = item.getItemData();
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    // 行の「⋯」のメニューで押したキーは、メニューに任せる
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      event.currentTarget.click();
+    } else if (isRenameKey(event) && kind === "file") {
+      event.preventDefault();
+      if (renameBlock === null) onRename(path);
+    }
+  };
+  return (
+    // 行の中に「⋯」のボタンを置くので、行はボタンにしない
+    <div
+      {...item.getProps()}
+      className="nd-files-row"
+      data-chosen={isChosen}
+      style={{ paddingInlineStart: `calc(var(--space-2) + ${item.getItemMeta().level} * var(--space-3))` }}
+      title={editorPathLabel(path)}
+      // 名前は見えている文字から作らせ（WCAG 2.5.3）、「⋯」を含めない
+      aria-label={undefined}
+      aria-labelledby={labelId}
+      onKeyDown={onKeyDown}
+      aria-disabled={kind === "file" || kind === "directory" ? undefined : true}
+      onDoubleClick={() => (kind === "file" ? onOpen(path, null, false) : undefined)}
+      data-file-kind={kind}
+      data-file={path}
+    >
+      <span className="nd-files-mark" aria-hidden="true">
+        {item.isFolder() ? (item.isExpanded() ? "▾" : "▸") : ""}
+      </span>
+      <span className="nd-files-label" id={labelId}>
+        <span className="nd-files-name">{item.getItemName()}</span>{" "}
+        {isChanged ? <span className="nd-files-changed">{t("local.files.changed")}</span> : null}
+        {kind === "missing" ? <span className="nd-files-missing">{t("local.files.notCloned")}</span> : null}
+        {kind === "outside" ? <span className="nd-visually-hidden">{t("local.files.outside")}</span> : null}
+      </span>
+      {kind === "file" ? <RowMenu path={path} name={item.getItemName()} renameBlock={renameBlock} onRename={() => onRename(path)} /> : null}
     </div>
   );
 }
