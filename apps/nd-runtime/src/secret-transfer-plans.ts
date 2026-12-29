@@ -128,69 +128,43 @@ function refusalText({ reason, index }: Extract<SecretPlanOutcome, { result: "re
 }
 
 type PlanCommandDeps = RelayWait & { relayRoot?: string };
+type PlanIo = Pick<Io, "out" | "err">;
 
-/**
- * `nd-secret-transfer scan|candidates|plan`。
- * 終了コード: 0 できた・1 断られたか届かなかった・2 引数の誤り
- */
-export async function ndSecretTransferCommand(args: readonly string[], io: Io, deps: PlanCommandDeps = {}): Promise<number> {
-  const [action, ...rest] = args;
+/** 理由を出して、終了コードを返す */
+function quit(io: PlanIo, code: 1 | 2, ...lines: readonly string[]): number {
+  for (const line of lines) io.err(line);
+  return code;
+}
+
+type PlanCall = { readonly action: "scan" } | { readonly action: "candidates" } | { readonly action: "plan"; readonly file: string };
+
+/** 打たれた引数。形が違えば、出す文 */
+function callOf([action, ...rest]: readonly string[]): PlanCall | { readonly problems: readonly string[] } {
   let file: string | undefined;
   try {
     file = parseArgs({ args: rest, options: { file: { type: "string" } }, strict: true }).values.file;
   } catch (error) {
-    io.err(error instanceof Error ? error.message : String(error));
-    io.err(USAGE);
-    return 2;
+    return { problems: [error instanceof Error ? error.message : String(error), USAGE] };
   }
-  if ((action !== "scan" && action !== "candidates" && action !== "plan") || (action === "plan") !== (file !== undefined)) {
-    io.err(USAGE);
-    return 2;
+  if (action === "plan" && file !== undefined) return { action, file };
+  if ((action === "scan" || action === "candidates") && file === undefined) return { action };
+  return { problems: [USAGE] };
+}
+
+/** 案のファイルを、最後に探した候補で依頼にする。作れなければ、理由を出した終了コード */
+async function planRequestOf(file: string, candidates: readonly SecretCandidate[], io: PlanIo): Promise<SecretPlanRequest | number> {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(await readFile(file, "utf8"));
+  } catch {
+    return quit(io, 2, `案 ${file} を JSON として読めません`);
   }
-  const place = await containerPlace(io.home, deps.relayRoot ?? RELAY_ROOT);
-  if (place === null) {
-    io.err("nd-secret-transfer は、「ndf-home」のセッションのコンテナの中で実行します");
-    return 1;
-  }
-  const dir = join(place.dir, PLANS_DIR);
-  const lastPath = join(dir, LAST_CANDIDATES);
-  const last = async (): Promise<SecretCandidate[] | null> => await readJsonFile(lastPath, z.array(secretCandidate).max(SECRET_CANDIDATES_MAX));
-  if (action === "candidates") {
-    const candidates = await last();
-    if (candidates === null) {
-      io.err(SCAN_FIRST);
-      return 1;
-    }
-    for (const line of candidateLines(candidates)) io.out(line);
-    return 0;
-  }
-  let item: SecretPlanRequest;
-  if (action === "scan") item = { request_id: newIdempotencyKey(createClock()), action: "scan" };
-  else {
-    const candidates = await last();
-    if (candidates === null) {
-      io.err(SCAN_FIRST);
-      return 1;
-    }
-    let raw: unknown;
-    try {
-      raw = JSON.parse(await readFile(file as string, "utf8"));
-    } catch {
-      io.err(`案 ${String(file)} を JSON として読めません`);
-      return 2;
-    }
-    const entries = planEntriesOf(raw, candidates);
-    if (typeof entries === "string") {
-      io.err(entries);
-      return 2;
-    }
-    item = { request_id: newIdempotencyKey(createClock()), action: "plan", entries };
-  }
-  const outcome = await relayAndWait(dir, item, resultFile, deps);
-  if (outcome === null) {
-    io.err(NOT_DELIVERED);
-    return 1;
-  }
+  const entries = planEntriesOf(raw, candidates);
+  return typeof entries === "string" ? quit(io, 2, entries) : { request_id: newIdempotencyKey(createClock()), action: "plan", entries };
+}
+
+/** 書き戻された結果を出し、終了コードを返す。探した候補は lastPath に控える */
+async function showOutcome(outcome: SecretPlanOutcome, lastPath: string, io: PlanIo): Promise<number> {
   switch (outcome.result) {
     case "scanned":
       await writeFileAtomic(lastPath, JSON.stringify(outcome.candidates), 0o600);
@@ -205,12 +179,37 @@ export async function ndSecretTransferCommand(args: readonly string[], io: Io, d
       io.out("転送を始めました。この PC が値を読んで登録します。登録できたかは、ブラウザーの「設定 > アカウント > シークレット > PC から転送」で行ごとに見られます");
       return 0;
     case "refused":
-      io.err(refusalText(outcome));
-      return 1;
+      return quit(io, 1, refusalText(outcome));
     case "failed":
-      io.err(`送れませんでした: ${outcome.text}`);
-      return 1;
+      return quit(io, 1, `送れませんでした: ${outcome.text}`);
   }
+}
+
+/**
+ * `nd-secret-transfer scan|candidates|plan`。
+ * 終了コード: 0 できた・1 断られたか届かなかった・2 引数の誤り
+ */
+export async function ndSecretTransferCommand(args: readonly string[], io: Io, deps: PlanCommandDeps = {}): Promise<number> {
+  const call = callOf(args);
+  if ("problems" in call) return quit(io, 2, ...call.problems);
+  const place = await containerPlace(io.home, deps.relayRoot ?? RELAY_ROOT);
+  if (place === null) return quit(io, 1, "nd-secret-transfer は、「ndf-home」のセッションのコンテナの中で実行します");
+  const dir = join(place.dir, PLANS_DIR);
+  const lastPath = join(dir, LAST_CANDIDATES);
+  let request: SecretPlanRequest | number;
+  if (call.action === "scan") request = { request_id: newIdempotencyKey(createClock()), action: "scan" };
+  else {
+    const candidates = await readJsonFile(lastPath, z.array(secretCandidate).max(SECRET_CANDIDATES_MAX));
+    if (candidates === null) return quit(io, 1, SCAN_FIRST);
+    if (call.action === "candidates") {
+      for (const line of candidateLines(candidates)) io.out(line);
+      return 0;
+    }
+    request = await planRequestOf(call.file, candidates, io);
+  }
+  if (typeof request === "number") return request;
+  const outcome = await relayAndWait(dir, request, resultFile, deps);
+  return outcome === null ? quit(io, 1, NOT_DELIVERED) : await showOutcome(outcome, lastPath, io);
 }
 
 // ---- nd ランタイムの側 ----
