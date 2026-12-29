@@ -1,4 +1,3 @@
-import { posix } from "node:path";
 import { NDF_SUPERVISOR_NAMES, type NdfSupervisorName, ndfTakesOrder } from "@nd-factory/contracts/ndf-run";
 import { omittedItems, pickItems } from "@nd-factory/contracts/queue-order";
 import {
@@ -10,11 +9,7 @@ import {
   QUEUE_STEPS_MAX,
   QUEUE_TALKS_MAX,
   QUEUE_TITLE_MAX,
-  QUEUE_TOGETHER_MAX,
-  QUEUE_VERIFIES_MAX,
   talkId,
-  type QueueItem,
-  queueItem,
   type QueueRun,
   queueRun,
   type QueueRunTarget,
@@ -30,12 +25,12 @@ import { NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
 import { SUB_PATROL_KINDS_MAX, SUB_PATROL_REPOSITORIES_MAX, SUB_PATROL_TRIGGERS_MAX, type SubPatrolTimes } from "@nd-factory/contracts/rows/local/sub-patrols";
 import { type IssueTracker, redmineUrl } from "@nd-factory/contracts/values";
 import type { queueFacts, RepoFacts } from "@nd-factory/contracts/runtime-channel/queues";
-import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
-import { cut, inScreenWords } from "./approvals.ts";
+import { cut } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { readDeliveryFlows } from "./delivery-flow.ts";
 import { planFactsOf } from "./plan-facts.ts";
+import { atLeast, looseInt, looseText, looseTime, queueItemOf, queueItemSchema, repoName, safeText, slotOf, slotSchema, word } from "./session-queue-items.ts";
 import { SESSION_ENV } from "./session-shell.ts";
 
 // セッションのコンテナの中のキュー（`ndf supervisor --status`）と実行（`ndf run --status`）を読み、送る形にする
@@ -169,10 +164,6 @@ const MAIN: Repo = { path: null, name: "-" };
 /** リポジトリの中で sh のスクリプトを打つ引数。主リポジトリは main、サブリポジトリは sub に、作業場所を先頭の引数で渡す */
 const shIn = (repo: Repo, main: string, sub: string, ...args: readonly string[]): string[] => (repo.path === null ? ["sh", "-c", main, "sh", ...args] : ["sh", "-c", sub, "sh", repo.path, ...args]);
 
-const looseText = z.string().nullish().catch(null);
-const looseInt = z.int().nullish().catch(null);
-const looseTime = z.iso.datetime({ offset: true }).nullish().catch(null);
-
 const statusOutput = z.looseObject({
   metrics: z.looseObject({
     status_version: z.unknown(),
@@ -186,45 +177,6 @@ const statusOutput = z.looseObject({
     acceptance_tests: z.array(z.unknown()).optional().catch(undefined),
   }),
   items: z.array(z.unknown()),
-});
-
-const waitSchema = z.looseObject({
-  kind: z.string(),
-  issues: z.array(z.looseObject({ repo: z.string(), number: z.int() })).nullish().catch(null),
-});
-// スロットの状態と、マージの工程の中の今（#1734）。返さない前の NDF では無い
-const slotSchema = { slot: looseText, merge_phase: looseText };
-/** スロットの状態とマージの工程の中の今を、語として写す。無いものは項目を付けない */
-function slotOf(raw: { slot?: string | null; merge_phase?: string | null }): Pick<QueueItem, "slot" | "merge_phase"> {
-  return { ...(raw.slot == null || raw.slot === "" ? {} : { slot: word(raw.slot) }), ...(raw.merge_phase == null || raw.merge_phase === "" ? {} : { merge_phase: word(raw.merge_phase) }) };
-}
-const queueItemSchema = z.looseObject({
-  kind: z.string(),
-  name: z.string(),
-  repo: z.string(),
-  result: z.string(),
-  reason: looseText,
-  title: looseText,
-  position: looseInt,
-  // 計画の全体で何番目に始まる見込みか（devbasex/ai-plugins#7228）。返さない前の NDF では無い
-  start_position: looseInt,
-  // 確認の Issue が確かめる元の Issue の番号の一覧（#1580）。返さない前の NDF では無い
-  verifies: z.array(z.unknown()).nullish().catch(null),
-  // 項目が無い（前の NDF）と、形の違うものを分ける
-  waits: z.array(z.unknown()).optional().catch(undefined),
-  // locked の項目の、ロックを持つマシンと今の工程。マシンの名前はフロントに出さないので読まない（#1658）
-  holder: z.looseObject({ step: looseText }).optional().catch(undefined),
-  // 運用の Issue の次の手順（#2513）。返さない前の NDF と、形の違うものでは無い
-  operation: z
-    .looseObject({ step: z.looseObject({ number: z.int().min(1), who: z.string(), text: z.string(), why: looseText }).nullable(), together: z.array(z.unknown()).nullish().catch(null) })
-    .optional()
-    .catch(undefined),
-  // 始めたリリースの進み（devbasex/ai-plugins#7043）。返さない前の NDF と、出すかを問うだけの行では step の項目が無い
-  step: looseText,
-  version: looseText,
-  pr: looseInt,
-  started_at: looseTime,
-  ...slotSchema,
 });
 
 const stepSchema = z.looseObject({
@@ -265,17 +217,6 @@ const talkSchema = z.looseObject({
   calls: z.array(z.looseObject({ step: looseText, fallback: looseText })).catch([]),
 });
 
-/** 人の読む文。秘密の形に当たる行を伏せてから切る（切ってから伏せると、切れ目で形が崩れた秘密を見逃す） */
-export function safeText(text: string, max: number): string {
-  return cut(
-    text
-      .split("\n")
-      .map((line) => redact(line) as string)
-      .join("\n"),
-    max,
-  );
-}
-
 /** 出力の末尾。伏せてから、前の方を切る */
 function safeTail(text: string, max: number): { text: string; cut: boolean } {
   const safe = safeText(text, Number.MAX_SAFE_INTEGER);
@@ -283,72 +224,8 @@ function safeTail(text: string, max: number): { text: string; cut: boolean } {
   return { text: safe.slice(safe.length - max).replace(/^[\uDC00-\uDFFF]/, ""), cut: true };
 }
 
-/** NDF が送った数。下限より小さいか無ければ null */
-const atLeast = (value: number | null | undefined, min: number): number | null => (value != null && value >= min ? value : null);
-const word = (text: string): string => cut(text, 32) || "-";
-const repoName = (path: string): string => cut(posix.basename(path) || "-", 128);
 /** 最後の行の JSON */
 const lastJson = (stdout: string): unknown => JSON.parse(stdout.trim().split("\n").at(-1) ?? "");
-
-/** NDF が送った番号の並び。1 以上の整数だけを、重ねず小さい順に、上限まで */
-const numbersOf = (raw: readonly unknown[] | null | undefined, max: number): number[] =>
-  [...new Set((raw ?? []).filter((n): n is number => Number.isInteger(n) && (n as number) >= 1))].sort((a, b) => a - b).slice(0, max);
-
-/** 確認の Issue が確かめる元の Issue の番号。1 つも無ければ項目を付けない */
-function verifiesOf(raw: readonly unknown[] | null | undefined): { verifies?: number[] } {
-  const numbers = numbersOf(raw, QUEUE_VERIFIES_MAX);
-  return numbers.length === 0 ? {} : { verifies: numbers };
-}
-
-/** 運用の Issue の次の手順。文は Issue の本文から来るので、伏せてから切る。NDF が返さなければ項目を付けない */
-function operationOf(raw: z.infer<typeof queueItemSchema>["operation"]): Pick<QueueItem, "operation"> {
-  if (raw === undefined) return {};
-  const { step, together } = raw;
-  return {
-    operation: {
-      step: step === null ? null : { number: step.number, who: word(step.who), text: safeText(step.text, QUEUE_REASON_MAX), why: step.why == null ? null : safeText(step.why, QUEUE_REASON_MAX) },
-      together: numbersOf(together, QUEUE_TOGETHER_MAX),
-    },
-  };
-}
-
-/** 始めたリリースの進み（#1968）。リリースでない項目と、進みを返さない行では項目を付けない */
-function releaseProgressOf({ kind, step, version, pr, started_at }: z.infer<typeof queueItemSchema>): Pick<QueueItem, "release_progress"> {
-  if (kind !== "release" || step === undefined) return {};
-  const textOf = (text: string | null | undefined): string | null => (text == null || text === "" ? null : cut(text, 64));
-  return { release_progress: { step: textOf(step), version: textOf(version), pr: atLeast(pr, 1), started_at: started_at == null ? null : new Date(started_at).toISOString() } };
-}
-
-/** キューの 1 件。形が違えば null */
-function queueItemOf(raw: unknown): QueueItem | null {
-  const parsed = queueItemSchema.safeParse(raw);
-  if (!parsed.success) return null;
-  const { kind, name, repo, result, reason, title, position, start_position, waits, verifies, holder, operation } = parsed.data;
-  const item = queueItem.safeParse({
-    kind: word(kind),
-    repo: repoName(repo),
-    name: cut(name, 64),
-    result: word(result),
-    // NDF の質問の文の語を、フロントの語にそろえる
-    reason: reason == null ? null : safeText(inScreenWords(reason), QUEUE_REASON_MAX),
-    title: title == null ? null : safeText(title, QUEUE_TITLE_MAX),
-    position: atLeast(position, 1),
-    ...(start_position != null && start_position >= 1 ? { start_position } : {}),
-    ...verifiesOf(verifies),
-    ...(holder === undefined ? {} : { holder: { step: holder.step == null || holder.step === "" ? null : cut(holder.step, 64) } }),
-    ...operationOf(operation),
-    ...releaseProgressOf(parsed.data),
-    ...slotOf(parsed.data),
-    waits:
-      waits === undefined
-        ? null
-        : waits.flatMap((w) => {
-            const one = waitSchema.safeParse(w).data;
-            return one === undefined ? [] : [{ kind: word(one.kind), issues: (one.issues ?? []).filter((i) => i.number >= 1 && i.repo.length > 0 && i.repo.length <= 141).slice(0, 10) }];
-          }).slice(0, 8),
-  });
-  return item.success ? item.data : null;
-}
 
 function stepOf(raw: unknown): QueueStep | null {
   const parsed = stepSchema.safeParse(raw);
