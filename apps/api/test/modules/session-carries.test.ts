@@ -635,7 +635,9 @@ describe("マシンの経路 session_carries", () => {
     expect(e.table.row("local", { pk: `MACHINE#${MCH3}`, sk: `CARRY#${SES}` })).toBeUndefined();
 
     const audits = e.table.rows("audit").filter((r) => String(r["operation"]).startsWith("machine.session_carries."));
-    expect(audits.map((r) => r["operation"]).sort()).toEqual(["complete", "create", "get", "settle"].map((name) => `machine.session_carries.${name}`));
+    // 成功した 4 つと、断った 2 つ（行の無いセッション・本文の形の違い）
+    const summary = audits.map((r) => `${String(r["operation"]).split(".").at(-1)} ${(r["result"] as { status: number }).status}`);
+    expect(summary.sort()).toEqual(["complete 200", "create 200", "create 400", "create 404", "get 200", "settle 200"]);
     expect(lines.length).toBeGreaterThan(0);
     expect(JSON.stringify([lines, audits])).not.toMatch(/carry\.example\.com|signed-/);
   });

@@ -47,7 +47,7 @@ const FLOW_INVALID = refused(409, "connection_flow_invalid");
 const CODE_REJECTED = refused(409, "connection_code_rejected");
 
 type Read = Loaded<ConnectorConnectionRow>;
-const connectionsOf = (db: Db, userId: string): Promise<Read[]> => loadAll(db, connectorConnectionCodec, connectorConnectionKey({ holder_id: userId, connection_id: "" }).pk, "CONNECTION#", TABLE);
+export const connectionsOf = (db: Db, userId: string): Promise<Read[]> => loadAll(db, connectorConnectionCodec, connectorConnectionKey({ holder_id: userId, connection_id: "" }).pk, "CONNECTION#", TABLE);
 const scopeOf = ({ scope }: Pick<ConnectorConnectionRow, "scope">): { readonly scope: PluginScope } => ({ scope: scope ?? { kind: "all", excluded_project_ids: [] } });
 const groupColumn = (column: ConnectorConnectionRow["account_group"]): Pick<ConnectorConnectionRow, "account_group"> => (column === undefined ? {} : { account_group: column });
 

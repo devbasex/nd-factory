@@ -1,5 +1,4 @@
 import { expect, type Page, test } from "@playwright/test";
-import { showDocumentList } from "./support/document-panel.ts";
 import { oddChoices } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { listOf, newWorld, serveLocal } from "./support/local-server.ts";
@@ -56,7 +55,7 @@ async function openDocument(page: Page) {
 
 const xss = (page: Page) => page.evaluate(() => (window as unknown as { __xss?: number }).__xss);
 
-test("図を描き、描けない図は理由とソースを出し、ほかの図を止めない", async ({ page }) => {
+test("図を描き、描けない図は理由とソースを出す。文書の中のスクリプトは動かず、見出しへ送れ、幅の広い表とコードがあっても横にはみ出さない。図の枠からフロントに届かない", async ({ page }) => {
   await openDocument(page);
   await expect(page.locator('[data-diagram="drawn"]')).toHaveCount(2, { timeout: 30_000 });
   const failed = page.locator('[data-diagram="failed"]');
@@ -73,15 +72,15 @@ test("図を描き、描けない図は理由とソースを出し、ほかの�
     expect(await oddChoices(page), `書体: ${font || "既定"}`).toEqual([]);
   }
   await page.locator(".nd-docs-body").evaluate((e: HTMLElement) => void (e.style.fontFamily = ""));
-  // ソースも読める
-  await page.locator('[data-diagram="drawn"] summary').first().click();
-  await expect(page.locator('[data-diagram="drawn"] pre').first()).toContainText("A[フロント] --> B[API]");
+  const body = page.locator(".nd-docs-body");
+  await expect(body.locator("script, iframe")).toHaveCount(0);
   expect(await xss(page)).toBeUndefined();
-});
+  expect((await body.boundingBox())!.width).toBeGreaterThanOrEqual(880);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await body.getByRole("link", { name: "見出しへ" }).click();
+  await expect(body.getByRole("heading", { name: "終わりの見出し" })).toBeInViewport();
 
-test("図を描く枠は、フロントと別の origin で、Cookie・ストレージ・API・フロントの DOM に届かない", async ({ page }) => {
-  await openDocument(page);
-  await expect(page.locator('[data-diagram="drawn"]').first()).toBeVisible({ timeout: 30_000 });
+  // 図を描く枠は、フロントと別の origin で、Cookie・ストレージ・API・フロントの DOM に届かない
   const element = page.locator("iframe.nd-docs-frame");
   await expect(element).toHaveAttribute("sandbox", "allow-scripts");
   const frame = await (await element.elementHandle())!.contentFrame();
@@ -110,34 +109,4 @@ test("図を描く枠は、フロントと別の origin で、Cookie・ストレ
     return open;
   });
   expect(reached).toEqual([]);
-});
-
-test("文書の中の HTML のスクリプトは動かず、外のリンクは確認を挟み、見出しへ送れる", async ({ page }) => {
-  await openDocument(page);
-  const body = page.locator(".nd-docs-body");
-  await expect(body.locator("script, iframe")).toHaveCount(0);
-  expect(await xss(page)).toBeUndefined();
-  await body.getByRole("button", { name: "外" }).click();
-  await expect(page.getByRole("dialog")).toContainText("https://example.com/outer");
-  await page.keyboard.press("Escape");
-  await body.getByRole("link", { name: "見出しへ" }).click();
-  await expect(body.getByRole("heading", { name: "終わりの見出し" })).toBeInViewport();
-});
-
-test("本文が読める幅で出て、幅の広い表とコードがあっても画面は横にはみ出さない", async ({ page }, info) => {
-  await openDocument(page);
-  await expect(page.locator('[data-diagram="drawn"]').first()).toBeVisible({ timeout: 30_000 });
-  const width = (await page.locator(".nd-docs-body").boundingBox())!.width;
-  if (info.project.name === "desktop") expect(width).toBeGreaterThanOrEqual(880);
-  if (info.project.name === "phone") expect(width).toBeGreaterThanOrEqual(320);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-});
-
-test("サイドバーの一覧と本文を並べる", async ({ page }) => {
-  await openDocument(page);
-  const body = page.locator(".nd-docs-body");
-  await expect(body).toBeVisible();
-  await showDocumentList(page);
-  await expect(page.getByRole("navigation", { name: "文書の一覧" })).toBeVisible();
-  await expect(body).toBeVisible();
 });

@@ -76,12 +76,14 @@ export type AuditEntry = {
   readonly feature?: FeatureFlagName;
   // SaaS 管理の変更。持つ行は区切り SAAS に置く
   readonly saas?: readonly AuditSaasChange[];
+  // 同じ要求の続きを件数にまとめた記録だけが持つ、まとめた要求の件数
+  readonly count?: number;
 };
 
 // 決まった事実の列。持つ記録は、どの要求でも残す。AuditEntry に省ける列を足すと、ここに書くまで型検査が落ちる
 type AuditFact = { [K in keyof AuditEntry]-?: Record<never, never> extends Pick<AuditEntry, K> ? K : never }[keyof AuditEntry];
 const AUDIT_FACTS = Object.keys({
-  setting: true, settings: true, github: true, browser: true, contextExtension: true, connector: true, placedPlugins: true, plugin: true, feature: true, saas: true,
+  setting: true, settings: true, github: true, browser: true, contextExtension: true, connector: true, placedPlugins: true, plugin: true, feature: true, saas: true, count: true,
 } satisfies Record<AuditFact, true>) as readonly AuditFact[];
 
 // 人のフロントの要求か。つないだ Chrome の要求（つないだタブと、開発者モードの接続中の本人）は、AI の操作が混ざるので当てない。
@@ -206,6 +208,7 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     ...(entry.plugin === undefined ? {} : { plugin: entry.plugin }),
     ...(entry.feature === undefined ? {} : { feature: entry.feature }),
     ...(entry.saas === undefined || entry.saas.length === 0 ? {} : { saas: entry.saas }),
+    ...(entry.count === undefined ? {} : { count: entry.count }),
     result: {
       outcome: entry.result.outcome,
       status: entry.result.status,

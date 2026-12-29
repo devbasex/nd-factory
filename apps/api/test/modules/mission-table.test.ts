@@ -277,6 +277,7 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["github_requests.dismiss", on(DEV, { request_id: REQUEST })],
   ["local_envs.open", localEnvIn("running")],
   ["local_envs.remove", localEnvIn("running")],
+  ["connector_confirmations.answer", { confirmation_id: `cnf_${uuid(0x77)}`, answer: "approve" }],
   ["session_terminals.open", on(DEV)],
   ["session_terminals.close", on(DEV, { terminal_id: `trm_${uuid(0x75)}` })],
   ["session_messages.dismiss", { machine_id: MCH, input_id: `inp_${uuid(0x74)}` }],

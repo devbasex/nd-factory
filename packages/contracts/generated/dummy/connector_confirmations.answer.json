@@ -1,0 +1,58 @@
+{
+"operation": "connector_confirmations.answer",
+"normal": [
+{
+"ok": true,
+"item": {
+"confirmation_id": "cnf_01935b4e-7c2a-7d10-8f3e-00000000fc01",
+"state": "approved"
+}
+}
+],
+"empty": null,
+"edge": [
+{
+"ok": true,
+"item": {
+"confirmation_id": "cnf_01935b4e-7c2a-7d10-8f3e-00000000fc01",
+"state": "declined"
+}
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "version_mismatch"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "state_mismatch"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
+}

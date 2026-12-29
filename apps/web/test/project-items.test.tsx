@@ -1,3 +1,4 @@
+import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { click, unmountAll } from "./support/render.tsx";
 import { deviceOf, handlerOf, list, pressQuick, PROJECT, PROJECT_ID, REPOSITORIES, resetBrowser, rowsReady, section, settingsScreen, TEAM_B, type Row, until } from "./support/project-settings-world.tsx";
@@ -124,6 +125,46 @@ describe("項目の行の動き", () => {
     toggle(host, "secrets");
     toggle(host, "secrets");
     expect(cancel()).toBeUndefined();
+  });
+
+  // 保留の間はページの中身を描かないので、欄の状態は消える。開くよう頼んだ欄だけを開き直す（入力の値は残さない）
+  describe("見られるかを確かめ直す間、ページが保留になったとき", () => {
+    /** 失効の世代を進めて保留にし、行が作り直されるまで待つ */
+    const holdOnce = async (host: HTMLElement) => {
+      const before = row(host, "secrets");
+      window.localStorage.setItem("nd-authz-gen", String(Number(window.localStorage.getItem("nd-authz-gen") ?? "0") + 1));
+      act(() => void window.dispatchEvent(new Event("focus")));
+      await until(() => {
+        expect(row(host, "secrets")).not.toBeNull();
+        expect(row(host, "secrets")).not.toBe(before);
+        expect(row(host, "secrets").dataset["itemState"]).not.toBe("unknown");
+      });
+    };
+    const search = (host: HTMLElement) => section(host, "secrets").querySelector('[data-part="secret-tools"] input');
+
+    it("行の「登録」で開いた登録の欄を、戻ったときに開き直す。閉じた後は開き直さない", async () => {
+      const { host } = settingsScreen(world({}));
+      await until(() => expect(row(host, "secrets").dataset["itemState"]).toBe("unset"));
+      pressQuick(host, "secrets");
+      expect(search(host)).not.toBeNull();
+      await holdOnce(host);
+      expect(search(host)).not.toBeNull();
+      click([...section(host, "secrets").querySelectorAll("button")].find((b) => b.textContent === "キャンセル"));
+      expect(search(host)).toBeNull();
+      await holdOnce(host);
+      expect(search(host)).toBeNull();
+    });
+
+    it("値の無いシークレットの値の欄は、一覧を読めてから同じ欄を開き直し、登録の欄にしない", async () => {
+      const { host } = settingsScreen(world({ secrets: [secret(1, "ACME_API_KEY", false)] }));
+      await until(() => expect(row(host, "secrets").dataset["itemState"]).toBe("action"));
+      const value = () => section(host, "secrets").querySelector("[data-save-field] input, [data-save-field] textarea");
+      click(need(host).querySelector(`[data-need="${secret(1, "ACME_API_KEY")["secret_id"] as string}"] button`));
+      expect(value()).not.toBeNull();
+      await holdOnce(host);
+      expect(value()).not.toBeNull();
+      expect(search(host)).toBeNull();
+    });
   });
 
   it("変えた結果は、変えた項目の行のすぐ下にだけ出し、ほかの項目を開くと消える", async () => {

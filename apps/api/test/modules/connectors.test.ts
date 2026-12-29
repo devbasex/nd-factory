@@ -53,6 +53,10 @@ async function world({ expiresInMs = 60 * MINUTE, connection = {}, value = {}, s
     // チームのアプリで結んだ接続は、本物の表の部品で connector-fn.test.ts が見る
     app: async () => null,
     appSecret: async () => null,
+    // 書き込みの確認は、本物の表の部品で connector-confirmations.test.ts が見る
+    confirmation: async () => null,
+    addConfirmation: async () => undefined,
+    replaceConfirmation: async () => null,
     replaceConnection: async (read, next) => {
       const written = replaced(rows.connection, read, next);
       if (written !== null) rows.connection = written;
@@ -74,7 +78,7 @@ async function world({ expiresInMs = 60 * MINUTE, connection = {}, value = {}, s
   const records: ConnectorCallRecord[] = [];
   const deps: ConnectorRelayDeps = {
     admit: async (proof) => {
-      const grants: ConnectorGrant[] = [{ connector: notion, connection: rows.connection, stopped }];
+      const grants: ConnectorGrant[] = [{ connector: notion, connection: rows.connection, access: rows.connection?.access ?? "read", stopped }];
       return proof === "proof-1" ? { userId: HOLDER, sessionId: SESSION, projectId: PROJECT, grants } : null;
     },
     store,
@@ -170,8 +174,8 @@ describe("呼び出し", () => {
     expect(w.upstream.requests).toEqual([]);
   });
 
-  it.each(["notion__notion-update-page", "connectors_call"])("書く道具は、%s からでも相手へ送らずに断る", async (name) => {
-    const w = await world({ connection: { access: "write" } });
+  it.each(["notion__notion-update-page", "connectors_call"])("接続が読むだけなら、書く道具は %s からでも相手へ送らずに断る", async (name) => {
+    const w = await world();
     const result = await (await w.session()).callTool({ name, arguments: name === "connectors_call" ? { connector: "notion", tool: "notion-update-page" } : {} });
     expect(result.isError).toBe(true);
     expect(w.upstream.requests).toEqual([]);

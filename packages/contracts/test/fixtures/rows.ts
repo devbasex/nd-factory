@@ -1299,7 +1299,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     schema: connectorConfirmationRow,
     keyOf: connectorConfirmationKey,
     overwrite: true,
-    sample: { schema_version: 1, version: 1, incarnation: INC, confirmation_id: id("cnf", 1), holder_id: USR, connection_id: id("cnn", 1), session_id: id("ses", 1), tool: "notion-update-page", arguments_ciphertext: new Uint8Array([1, 2, 3]), state: "waiting", created_at: AT, expires_at: AT, expire_at: 1_900_000_000 },
+    sample: { schema_version: 1, version: 1, incarnation: INC, confirmation_id: id("cnf", 1), holder_id: USR, connector: "notion", connection_id: id("cnn", 1), session_id: id("ses", 1), tool: "notion-update-page", arguments_ciphertext: new Uint8Array([1, 2, 3]), state: "waiting", created_at: AT, expires_at: AT, expire_at: 1_900_000_000 },
   },
   connector_proof: {
     schema: connectorProofRow,

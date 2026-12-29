@@ -71,20 +71,27 @@ describe("照合を終えた後の操作ごとの処理", () => {
     expect(audits[0]?.["target_ids"]).toEqual(targets.length === 0 ? [] : expect.arrayContaining([...targets]));
   });
 
-  it.each(REPRESENTATIVE_CASES)("$route: 本文の形が違えば 400 body_invalid で、行も記録も書かない", async ({ route }) => {
+  it.each(REPRESENTATIVE_CASES)("$route: 本文の形が違えば 400 body_invalid で、マシンの行を書かず、断ったことを記録に残す", async ({ route }) => {
     const e = await newEnv();
     const { response, nonce } = await post(e, route, { unknown_field: 1 });
     expect([response.statusCode, response.body]).toEqual([400, '{"type":"about:blank","status":400,"reason":"body_invalid"}']);
     expect(machineRowNow(e)?.["server_nonce"]).toBe(nonce);
-    expect(auditsOf(e, route)).toHaveLength(0);
+    expect(auditsOf(e, route)).toMatchObject([{ result: { outcome: "rejected", status: 400, reasons: ["body_invalid"] } }]);
   });
 
-  it.each(REPRESENTATIVE_CASES)("$route: 照合の後に行が変わっていれば 409 token_conflict で、記録を書かない", async ({ route, body }) => {
+  it.each(REPRESENTATIVE_CASES)("$route: 照合の後に行が変わっていれば 409 token_conflict で、断ったことだけを記録に残す", async ({ route, body }) => {
     const e = await newEnv();
     const { response } = await post(e, route, body, () => {
       e.afterMachineRead = () => e.table.seed("local", { ...(e.table.row("local", machineKeyOf()) as Record<string, unknown>), version: 99 });
     });
     expect([response.statusCode, response.body]).toEqual([409, '{"type":"about:blank","status":409,"reason":"token_conflict"}']);
-    expect(auditsOf(e, route)).toHaveLength(0);
+    expect(auditsOf(e, route)).toMatchObject([{ result: { outcome: "rejected", status: 409, reasons: ["token_conflict"] } }]);
+  });
+
+  it("使えない機能の要求は 404 で、断ったことを記録に残す", async () => {
+    const e = await newEnv();
+    const { response } = await post(e, "feature_usage/get", {});
+    expect([response.statusCode, response.body]).toEqual([404, '{"type":"about:blank","status":404,"reason":"not_found"}']);
+    expect(auditsOf(e, "feature_usage/get")).toMatchObject([{ result: { outcome: "rejected", status: 404, reasons: ["not_found"] } }]);
   });
 });

@@ -1057,10 +1057,13 @@ describe("エンドポイント machine", () => {
     ["ページの URL", { origins: [`${ORIGIN}/users/1?token=x`] }],
     ["命令", { command: "Page.navigate" }],
     ["開発者モードの申告", { developer: true }],
-  ])("頼みに%sを入れさせず、何も残さない", async (_name, over) => {
+  ])("頼みに%sを入れさせず、断ったことだけを、頼みの中身を載せずに記録に残す", async (_name, over) => {
     const { e, post } = await environment();
     expect(await post(CREATE, { session_id: SES, generation: 1, purpose: PURPOSE, origins: [ORIGIN], ...over })).toMatchObject({ status: 400, body: { reason: "body_invalid" } });
-    expect(e.table.rows("audit").filter((row) => row["operation"] === "machine.browser_connections.create")).toEqual([]);
+    const records = e.table.rows("audit").filter((row) => row["operation"] === "machine.browser_connections.create");
+    expect(records).toMatchObject([{ result: { outcome: "rejected", status: 400, reasons: ["body_invalid"] } }]);
+    expect(records[0]).not.toHaveProperty("browser");
+    expect(JSON.stringify(records)).not.toContain(PURPOSE);
   });
 
   it("切れた理由の読み取りは、目的・オリジン・接続の ID を返さず、フィーチャートグルが Off なら断る", async () => {

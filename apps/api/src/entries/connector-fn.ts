@@ -13,7 +13,8 @@ import { type Id, newId } from "@nd-factory/core/ids";
 import { createLogger, errorNameOf, type Logger } from "@nd-factory/core/log";
 import { awsClient } from "@nd-factory/core/outbound";
 import type { LambdaFunctionURLEvent } from "aws-lambda";
-import { type ConnectorCipher, createConnectorCipher } from "../modules/connectors/cipher.ts";
+import { type ConnectorCipher, createConnectorCipher, type ToolArguments } from "../modules/connectors/cipher.ts";
+import type { ConfirmationRef } from "../modules/connectors/confirmations.ts";
 import type { Admission, ConnectorCallRecord, ConnectorGrant, ConnectorRelayDeps } from "../modules/connectors/ports.ts";
 import { purgeConnectors } from "../modules/connectors/purge.ts";
 import { disconnect, type DisconnectTarget, type Removal } from "../modules/connectors/removal.ts";
@@ -27,7 +28,7 @@ import { tableNamesOf } from "./api-fn.ts";
 
 // コネクタの中継の関数（Lambda）の起点（docs/nd-factory/connectors.md の「コネクタの中継」）。関数の URL で受け、証明の確かめ・表・鍵・操作の記録を
 // 中継の本体につなぎ、応答を少しずつ流す。相手の token を復号できるのはこの関数だけなので、残せない接続の取り消しと削除（「消し方」）も、
-// 定期のスケジュールに起こされて行う。本人の切断も、api-fn に呼ばれて行う
+// 定期のスケジュールに起こされて行う。本人の切断と、書き込みの確認が持つ値の読み出しも、api-fn に呼ばれて行う
 
 const FN = "connector-fn";
 // 接続に取りかかる前に、残り時間がこれより短ければ止めて次の回に回す。取り消しの要求の全体の期限（http-connector-token の 20 秒）より長くする
@@ -38,6 +39,8 @@ type PurgeEvent = { readonly scheduled: "purge" };
 
 /** api-fn が切断のときに渡す入力（connector-disconnect.ts）。呼べるのは、この関数を呼ぶ権限を持つ api-fn だけ */
 export type DisconnectEvent = { readonly disconnect: DisconnectTarget };
+/** api-fn が、本人に書き込みの確認の中身を見せるときに渡す入力。本人の確認であることは、api-fn が先に確かめる */
+export type OpenArgumentsEvent = { readonly open_arguments: ConfirmationRef };
 
 export type ConnectorFnDeps = Pick<ConnectorRelayDeps, "fetch" | "wait"> & {
   readonly db: Db;
@@ -53,18 +56,18 @@ export type ConnectorFnDeps = Pick<ConnectorRelayDeps, "fetch" | "wait"> & {
 /** 種類 1 つの今の状態。トグルが Off の種類は、在ることも知らせないよう null にする */
 async function grantOf({ db, flags }: ConnectorFnDeps, caller: ConnectorCaller, connector: ConnectorGrant["connector"], isOpen: () => Promise<boolean>): Promise<ConnectorGrant | null> {
   const usable = await readUsableConnector(db, flags, caller, connector.id, isOpen);
-  if (usable.ok) return { connector, connection: usable.connection, stopped: false };
+  if (usable.ok) return { connector, connection: usable.connection, access: usable.access, stopped: false };
   switch (usable.refusal) {
     case "disabled":
       return null;
     case "stopped_by_team":
-      return { connector, connection: null, stopped: true };
+      return { connector, connection: null, access: "read", stopped: true };
     case "turned_off":
-      return { connector, connection: null, stopped: false, turnedOff: true };
+      return { connector, connection: null, access: "read", stopped: false, turnedOff: true };
     case "not_connected":
-      return { connector, connection: null, stopped: false };
+      return { connector, connection: null, access: "read", stopped: false };
     case "reauth_required":
-      return { connector, connection: usable.connection, stopped: false };
+      return { connector, connection: usable.connection, access: "read", stopped: false };
   }
 }
 
@@ -164,6 +167,12 @@ export function createConnectorHandler(deps: () => ConnectorFnDeps): (event: Lam
 export const disconnectConnection = ({ db, cipher, clock, logFor, fetch }: ConnectorFnDeps, { disconnect: target }: DisconnectEvent, requestId: string): Promise<Removal> =>
   disconnect({ db, cipher, clock, log: logFor(requestId), policy: "http-connector-connect", ...(fetch === undefined ? {} : { fetch }) }, target);
 
+/** 書き込みの確認が持つ、道具に渡す値。確認が無ければ null */
+export async function openConfirmationArguments({ db, cipher }: Pick<ConnectorFnDeps, "db" | "cipher">, { open_arguments: ref }: OpenArgumentsEvent): Promise<ToolArguments | null> {
+  const row = await createConnectorStore(db).confirmation(ref);
+  return row === null ? null : cipher.openArguments(row.arguments_ciphertext, { ...row, target_id: row.confirmation_id });
+}
+
 function defaultConnectorFnDeps(env: Readonly<Record<string, string | undefined>>): ConnectorFnDeps {
   const webOrigin = env[API_ENV_NAMES.webOrigin];
   const keyId = env[API_ENV_NAMES.connectorsKeyId];
@@ -182,10 +191,14 @@ let ready: ConnectorFnDeps | undefined;
 const deps = (): ConnectorFnDeps => (ready ??= defaultConnectorFnDeps(process.env));
 const handle = createConnectorHandler(deps);
 
-export const handler = awslambda.streamifyResponse<LambdaFunctionURLEvent | PurgeEvent | DisconnectEvent>(async (event, stream, context) => {
+export const handler = awslambda.streamifyResponse<LambdaFunctionURLEvent | PurgeEvent | DisconnectEvent | OpenArgumentsEvent>(async (event, stream, context) => {
   if ("disconnect" in event) {
     // 関数の URL への応答でないので、状態とヘッダーを付けずに、結果だけを返す
     stream.end(JSON.stringify(await disconnectConnection(deps(), event, context.awsRequestId)));
+    return;
+  }
+  if ("open_arguments" in event) {
+    stream.end(JSON.stringify(await openConfirmationArguments(deps(), event)));
     return;
   }
   await handle(event, (head) => awslambda.HttpResponseStream.from(stream, head), () => context.getRemainingTimeInMillis());

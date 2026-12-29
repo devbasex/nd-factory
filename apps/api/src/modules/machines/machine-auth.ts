@@ -14,6 +14,7 @@ import type { MachineDeps } from "./index.ts";
 import { timingSafeEqual } from "node:crypto";
 import { buildKeyRetire, decodeJtis, fitsStoredJti, readMachine, sha256Hex, type MachineAccept } from "./rows.ts";
 import type { FeatureFlags } from "../saas/flags.ts";
+import type { Refusal, RefusalCounts } from "./refusals.ts";
 
 // エンドポイント machine の照合（HTTP の要求と WebSocket の $connect の両方から呼ぶ）。
 // token の頭から持ち主とマシンの ID を読み、マシンの行を 1 回で引き、DPoP の判定表（verifyDpopRequest）に当てる。
@@ -32,6 +33,8 @@ export type MachineEndpointDeps = MachineDeps & {
   readonly signResponse?: ResponseSigner;
   // ハートビートの応答に載せる、マシンの持ち主に効くフィーチャートグル（#1750）。無ければ載せず、nd ランタイムは Off として扱う
   readonly featureFlags?: FeatureFlags;
+  // 照合を通った後に断った要求の件数。関数の実行環境ごとに 1 つ
+  readonly refusals: RefusalCounts;
 };
 
 export type MachineRequestInput = {
@@ -136,13 +139,13 @@ function subjectOf(row: MachineRow): DpopSubject {
 // system は、マシンの要求を受けてサーバーが自分で行ったこと（同じ問いへの前の答えの送り直し）の行で、主体を system にし、プロジェクトの区切りに残す
 function machineAuditEntry(
   deps: Pick<MachineEndpointDeps, "clock">,
-  input: { userId: Id<"usr">; machineId: Id<"mch">; requestId: string; operation: string | null; status: number; reasons: readonly string[]; outcome: "ok" | "rejected"; targetIds?: Readonly<Record<string, unknown>>; conversationRole?: "organizer" | "butler"; itemIndex?: number; system?: { readonly projectId: Id<"prj"> }; github?: AuditGithub; browser?: AuditBrowser; placedPlugins?: AuditPlacedPlugins },
+  input: { userId: Id<"usr">; machineId: Id<"mch">; requestId: string; operation: string | null; status: number; reasons: readonly string[]; outcome: "ok" | "rejected"; targetIds?: Readonly<Record<string, unknown>>; conversationRole?: "organizer" | "butler"; itemIndex?: number; system?: { readonly projectId: Id<"prj"> }; github?: AuditGithub; browser?: AuditBrowser; placedPlugins?: AuditPlacedPlugins; at?: string; count?: number },
 ): AuditEntry {
   const principal = input.system === undefined ? { kind: "machine" as const, userId: input.userId, machineId: input.machineId } : { kind: "system" as const };
   return {
     auditId: newId("aud", deps.clock),
     requestId: input.requestId,
-    at: deps.clock.iso(),
+    at: input.at ?? deps.clock.iso(),
     actor: { principal, mcpClientName: null, ...(input.conversationRole === undefined ? {} : { conversationRole: input.conversationRole }) },
     channel: "machine",
     operation: input.operation,
@@ -153,6 +156,7 @@ function machineAuditEntry(
     ...(input.github === undefined ? {} : { github: input.github }),
     ...(input.browser === undefined ? {} : { browser: input.browser }),
     ...(input.placedPlugins === undefined ? {} : { placedPlugins: input.placedPlugins }),
+    ...(input.count === undefined ? {} : { count: input.count }),
   };
 }
 
@@ -195,7 +199,7 @@ export async function authenticateMachine(input: MachineRequestInput, deps: Mach
   const ids = machineIdsOf(input.token);
   const record = async (row: MachineRow, reasons: readonly string[]): Promise<void> => {
     seen.recorded = true;
-    await writeRejectRecord(deps, row, input.requestId, input.operation, reasons, input.log);
+    await writeRejectRecord(deps, { userId: row.user_id as Id<"usr">, machineId: row.machine_id as Id<"mch">, requestId: input.requestId, operation: input.operation, status: 401, reasons }, input.log);
   };
   const port: DpopPort = {
     async load(token) {
@@ -248,14 +252,20 @@ export async function authenticateMachine(input: MachineRequestInput, deps: Mach
   return { ...verdict, principal };
 }
 
-// 拒んだ要求を持ち主の操作の記録へ残す（本文・token は載せない）。書けなくても要求の応答は変えない
-async function writeRejectRecord(deps: MachineEndpointDeps, row: MachineRow, requestId: string, operation: string | null, reasons: readonly string[], log: Logger): Promise<void> {
+// 拒んだ要求を持ち主の操作の記録へ残し、書けたかを返す（本文・token は載せない）。書けなくても要求の応答は変えない
+async function writeRejectRecord(deps: MachineEndpointDeps, refused: Omit<MachineAudit, "outcome">, log: Logger): Promise<boolean> {
   try {
-    const item = machineAuditItem(deps, { userId: row.user_id as Id<"usr">, machineId: row.machine_id as Id<"mch">, requestId, operation, status: 401, reasons, outcome: "rejected" });
-    await writeAtomically(deps.db, [item], log);
+    return (await writeAtomically(deps.db, [machineAuditItem(deps, { ...refused, outcome: "rejected" })], log)).ok;
   } catch (error) {
     log.warn("拒んだ要求の記録を書けない", { error: error instanceof Error ? error.name : "unknown" });
+    return false;
   }
+}
+
+/** 照合を通った後に断った要求を、持ち主の操作の記録へ残す。断られ続けても行が要求の数だけ増えないよう、続く分は件数にまとめる */
+export async function recordRefusal(deps: MachineEndpointDeps, auth: MachineAuthOk, refused: Pick<Refusal, "requestId" | "operation" | "status" | "reasons">, log: Logger): Promise<void> {
+  const refusal = { userId: auth.userId, machineId: auth.machineId, at: deps.clock.iso(), ...refused };
+  await deps.refusals.record(refusal, deps.clock.epochMs(), (first, count) => writeRejectRecord(deps, count === 1 ? first : { ...first, count }, log));
 }
 
 // 接続を扱う依存の型の再公開（socket.ts と index.ts が使う）

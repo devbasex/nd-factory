@@ -15,7 +15,7 @@ covers:
 - **文書を指さない R22 の URL を開くと、サイドバーを一覧に替え、プロジェクト・リポジトリ・版を合わせる**。R16 と同じく、URL はそのままにし、替えるのは開いたときの 1 回だけにする。会話も承認待ちの詳細も文書も開いていなければ、ページに一覧から選ぶ案内を出す。見られないプロジェクトなら、見つからないことを出す。Pull Request の版だけの URL では、一覧を合わせたうえで[その版の文書も開く](panel-layout.md#文書のパネル)
 - **設定の「文書を読む」と検索・コマンドの項目は、URL も履歴も変えずに一覧を開く**（`document-url.ts` の `DocumentListContext`）。新しいタブで開く操作と 640 px 未満では、R22 の URL を開く
 
-e2e（`e2e/document-list.spec.ts`）が確かめる。文書のタブは `e2e/document-panel.spec.ts` が、覚えた配置から一覧を外すことは `test/kept-layout.test.ts` も確かめる。
+フロントの全体を描く単体テスト（`test/documents-app.test.tsx`）が、文書のタブとのつながりも合わせて確かめる。一覧から文書を開く主な流れと、並び・スクロールは e2e（`e2e/document-list.spec.ts`・`e2e/document-panel.spec.ts`・`e2e/document-narrow.spec.ts`）が見る。覚えた配置から一覧を外すことは `test/kept-layout.test.ts` も確かめる。
 
 ## 狭い幅の一覧と文書
 

@@ -37,6 +37,7 @@ import { closeChromeLinks, closeLoginLinks, type LinkClosing, withDeveloperLinks
 import { createEditorStore } from "@nd-factory/core/editor-tickets";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
+import { createRefusalCounts } from "../modules/machines/refusals.ts";
 import { s3Declarations } from "../modules/machines/response-declarations.ts";
 import { kmsResponseKey } from "../modules/machines/response-key.ts";
 import { createAllowedDomainHandlers } from "../modules/allowed-domains/index.ts";
@@ -49,6 +50,7 @@ import type { CatalogCopies } from "../modules/plugins/catalog.ts";
 import { createCatalogCopies } from "../modules/plugins/catalog-copies.ts";
 import { createConnectorCipher } from "../modules/connectors/cipher.ts";
 import { createConnectorAppHandlers } from "../modules/connectors/apps.ts";
+import { createConfirmationHandlers } from "../modules/connectors/confirmations.ts";
 import { createConnectionHandlers } from "../modules/connectors/connections.ts";
 import { createPluginHandlers } from "../modules/plugins/index.ts";
 import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
@@ -63,7 +65,7 @@ import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
 import { createUnderstandingHandlers } from "../modules/understandings/index.ts";
 import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
-import { createDisconnector } from "./connector-disconnect.ts";
+import { createArgumentsOpener, createDisconnector } from "./connector-disconnect.ts";
 import { createUserHandlers, type UserModuleConfig, type UserModuleDeps } from "../modules/users/index.ts";
 import { createAuthReaders } from "../modules/users/readers.ts";
 
@@ -444,6 +446,7 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
     db,
     clock,
     featureFlags: featureFlagsOf(db, clock, createLogger({ request_id: "-", fn: FN, endpoint: "machine" })),
+    refusals: createRefusalCounts(),
     logFor: (context) => createLogger(context),
     socketUrl: socketUrl === undefined || socketUrl.length === 0 ? null : socketUrl,
     webOrigin: httpsUrl(env[API_ENV.webOrigin], true),
@@ -599,6 +602,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       seal: connectorCipher.seal,
       disconnect: createDisconnector(env[API_ENV.connectorFunctionName]),
     }),
+    ...createConfirmationHandlers({ flags, openArguments: createArgumentsOpener(env[API_ENV.connectorFunctionName]) }),
     ...createConnectorAppHandlers({ flags, sealAppSecret: connectorCipher.sealAppSecret }),
     ...createUnderstandingHandlers(flags),
     ...createSaasHandlers(flags, visibleProjects),

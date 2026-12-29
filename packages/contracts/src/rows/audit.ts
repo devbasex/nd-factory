@@ -56,7 +56,7 @@ export const auditContextExtension = z.strictObject({ wait_id: contextExtensionW
 export type AuditContextExtension = z.infer<typeof auditContextExtension>;
 // コネクタの道具の呼び出し 1 回（docs/nd-factory/connectors.md の「決めたことの一覧」の「記録」）。渡した値と返った中身は書かない。
 // 宣言に無い種類と道具の名前は、AI の書いた文字列なので写さず null にする
-export const auditConnector = z.strictObject({ connector: identifier.nullable(), tool: z.string().min(1).max(128).nullable(), outcome: z.enum(["done", "tool_error", "refused", "reauth_required", "failed"]) });
+export const auditConnector = z.strictObject({ connector: identifier.nullable(), tool: z.string().min(1).max(128).nullable(), outcome: z.enum(["done", "tool_error", "waiting", "refused", "reauth_required", "failed"]) });
 export type AuditConnector = z.infer<typeof auditConnector>;
 // nd ランタイムがセッションに置いたプラグイン（docs/nd-factory/plugins.md の「API と記録」）。セッションごとに、置いてあるものの全部。空の並びは、全部を消した
 // 1 回のハートビートで受けるセッションの数の上限。記録の 1 行が DynamoDB の 1 行の上限（400 KB）を超えないよう、ほかの並びの上限より小さくする
@@ -117,7 +117,7 @@ export const auditRow = auditRecordRow(1, {
   feature: flagName.optional(),
   // SaaS 管理の変更。持つ行は区切り SAAS に置き、SaaS オーナーだけが読む。成功した要素の行と移行の行だけが持つ
   saas: z.array(auditSaasChange).min(1).max(AUDIT_SAAS_CHANGES_MAX).optional(),
-  // 同じ要求の続きを件数にまとめた行だけが持つ。無い行は 1 件の要求。書き手はまだ無い
+  // 同じ要求の続きを件数にまとめた行だけが持つ。無い行は 1 件の要求
   count: auditCount.optional(),
   result: auditResult,
   expire_at: expireAt,

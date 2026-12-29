@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { oddChoices, smallTargets } from "./support/measure.ts";
+import { paneled } from "./support/panel.ts";
 
 // チェックボックスとラジオボタンの見た目（#928）。印は文字に合わせた大きさにし、押せる範囲だけを下限の大きさに保つ。
 // ほかのページの分は、そのページの操作を確かめる spec が oddChoices で測る
@@ -22,10 +23,14 @@ test("「所有PC」のチェックボックスは、狭い幅でも広い幅で
   for (const [item, part] of [["teams", "machine-teams"], ["environment", "auto-update"]] as const) {
     await page.goto(machine(item));
     const section = page.locator(`[data-part="${part}"]`);
-    await expect(section.getByRole("checkbox").first()).toBeVisible();
+    const checkbox = section.getByRole("checkbox").first();
+    await expect(checkbox).toBeVisible();
     if (item === "teams") await expect(section.locator("ul")).toHaveCSS("list-style-type", "none");
     for (const width of [360, 1440]) {
       await page.setViewportSize({ width, height: 800 });
+      // パネルの配置で描く幅との間を移ると、ページの描き先を付け直す。付け直す途中の、チェックボックスがまだ無いページを測らない
+      await expect(page.locator(".nd-panels")).toHaveCount(paneled({ width }) ? 1 : 0);
+      await expect(checkbox).toBeVisible();
       const at = `${part} ${width}px`;
       expect(await oddChoices(page), at).toEqual([]);
       expect(await smallTargets(page), at).toEqual([]);
