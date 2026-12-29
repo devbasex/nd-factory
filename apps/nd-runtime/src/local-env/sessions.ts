@@ -42,6 +42,7 @@ async function readSaved(dir: string): Promise<Map<string, Known>> {
   }
 }
 
+export type EnvSessions = Awaited<ReturnType<typeof createEnvSessions>>;
 export async function createEnvSessions({ dir, docker, now, containerOf, containers, underway }: EnvSessionsDeps) {
   /** プロジェクトは変わらないので、覚えたものを使い続ける。プロジェクトの無いセッション（テーマの相談）は project_id が null */
   const known = await readSaved(dir);

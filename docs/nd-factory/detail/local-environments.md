@@ -126,7 +126,7 @@ nd ランタイムは、[最後のセッションに連れて検証環境を止�
 
 ## つなぐ所
 
-`apps/nd-runtime/src/run/local-envs.ts` の `createLocalEnvKeeper` が、寿命の部品を次の 4 つにつなぐ。検証環境ごとの順番待ちは寿命の部品が持つので、どこから来た操作も 1 つずつ進む。
+`apps/nd-runtime/src/run/local-envs.ts` の `createLocalEnvKeeper` が、寿命の部品を次の 4 つにつなぐ。操作 1 つと名前は `local-env-work.ts`、頼みは `local-env-asks.ts`、止める決まりを見る時は `local-env-checks.ts`、`nd-app` の入口は `local-env-entries.ts`、知らせる状態は `local-env-reports.ts` が受け持つ。検証環境ごとの順番待ちは寿命の部品が持つので、どこから来た操作も 1 つずつ進む。
 
 | 相手 | すること |
 | --- | --- |
