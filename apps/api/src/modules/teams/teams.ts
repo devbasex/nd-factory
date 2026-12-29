@@ -30,7 +30,7 @@ export const isSolo = async (db: Db, teamId: Id<"team">): Promise<boolean> => (a
 
 const soloOf = ({ solo }: Pick<TeamRow, "solo">) => (solo === true ? { solo } : {});
 
-const detailOf = (row: TeamRow) => ({ team_id: row.team_id, name: row.name, version: row.version, created_at: row.created_at, ...soloOf(row), ...(row.child_mode === true ? { child_mode: row.child_mode } : {}) });
+const detailOf = (row: TeamRow) => ({ team_id: row.team_id, name: row.name, version: row.version, created_at: row.created_at, ...soloOf(row) });
 
 type ListItem = { readonly limit?: number; readonly cursor?: string };
 type GetItem = { readonly team_id: Id<"team"> };
@@ -91,7 +91,7 @@ export const teamsCreateHandler =
   };
 
 // 読んだチームの行を、読んだ version を条件に next へ書き換える件
-export const teamReplace = (team: NonNullable<Awaited<ReturnType<typeof readTeam>>>, next: TeamRow): TransactItem =>
+const teamReplace = (team: NonNullable<Awaited<ReturnType<typeof readTeam>>>, next: TeamRow): TransactItem =>
   replaceIfVersion({
     table: "teams",
     item: rowReplaceOf(teamCodec, team.raw, next) as Row,

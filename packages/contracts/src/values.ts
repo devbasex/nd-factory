@@ -116,9 +116,3 @@ export const githubLogin = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 export const NO_ASSIGNEE = "(none)";
 /** Issue を担当者で絞る値。GitHub のアカウントの名前か、NO_ASSIGNEE */
 export const issueAssignee = z.string().regex(/^(?:[A-Za-z0-9_-]{1,100}|\(none\))$/);
-
-// 今の「見守る人の約束」の文の版（docs/nd-factory/kids-mode.md の「チャイルドモードを許すチーム」）。約束の文を変えたら 1 上げる
-export const GUARDIAN_PROMISE_VERSION = 1;
-
-// 今の「子どもを足すときの同意」の文の版（docs/nd-factory/kids-mode.md の「子どもを足す」）。文を変えたら 1 上げる
-export const CHILD_CONSENT_VERSION = 1;
