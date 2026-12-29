@@ -103,6 +103,24 @@ export function maskOf(values: readonly string[]): Mask {
   };
 }
 
+/** 端末の文から渡した値を伏せる。伏せきれなければ null */
+export type ScreenMask = (text: string) => string | null;
+
+const countOf = (text: string, part: string): number => text.split(part).length - 1;
+
+/** 端末の幅や枠の線で切れた値は、行ごとに照らすと見つからない。見た目を除いてつないだ文（`join`）に、そのままの文より多く見つかれば、伏せきれない */
+export function screenMaskOf(values: readonly string[], join: (text: string) => string): ScreenMask {
+  const mask = maskOf(values);
+  const parts = [...new Set(values.flatMap((value) => [value, ...value.split(/\r?\n/)]))].map((raw) => ({ raw, joined: join(raw) })).filter(({ joined }) => joined.length >= MASK_MIN_LENGTH);
+  return (text) => {
+    const joined = join(text);
+    const isSplit = parts.some((part) => countOf(joined, part.joined) > countOf(text, part.raw));
+    // 前の行で始まり、表示の先頭で切れた値の残りが、折り返して続いている
+    const isCut = mask(joined).startsWith(REDACTED) && !mask(text).startsWith(REDACTED);
+    return isSplit || isCut ? null : mask(text);
+  };
+}
+
 /** JSON の文字列の値ごとに伏せる。JSON でなければ null */
 function maskedJson(text: string, mask: Mask): string | null {
   try {

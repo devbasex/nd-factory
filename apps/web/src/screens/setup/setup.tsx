@@ -25,9 +25,10 @@ import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { CreateTeam } from "../team-create.tsx";
 import { NdfHomeCreate } from "../work/ndf-home-create.tsx";
+import { AccountBody, GuideStart, Preparations, RepositoryAccessFigure, RepositoryBody } from "./setup-beginner.tsx";
 import { SetupContinue } from "./setup-continue.tsx";
 import { SetupContext, type SetupState } from "./setup-feed.ts";
-import { authsReady, type FirstSessionFacts, firstSession, readyMachines, type SetupProgress, type SetupStep, type SetupStepId } from "./setup-steps.ts";
+import { authsReady, currentStep, type FirstSessionFacts, firstSession, readyMachines, type SetupProgress, type SetupStep, type SetupStepId } from "./setup-steps.ts";
 
 // R18 サインイン直後のセットアップ（web-settings.md の「サインイン直後のセットアップ」・fewer-actions.md の「セットアップ」）。済んだかは今の状態から決め、進めるステップだけを開く。
 // チームの作成・GitHub App の導入（戻ると R18 へ戻り、接続まで済ませる）・PC の登録・最初のセッションは、R18 の中で済ませる。
@@ -37,6 +38,8 @@ const TITLES: Record<SetupStepId, MessageKey> = {
   team: "screens.setup.steps.team.title",
   join: "screens.setup.steps.join.title",
   home: "screens.setup.steps.home.title",
+  account: "screens.setup.steps.account.title",
+  repository: "screens.setup.steps.repository.title",
   github: "screens.setup.steps.github.title",
   machine: "screens.setup.steps.machine.title",
   auth: "screens.setup.steps.auth.title",
@@ -46,8 +49,8 @@ const TITLES: Record<SetupStepId, MessageKey> = {
 const teamPath = (teamId: string, item: string) => `${generatePath(routePath("R9"), { teamId })}?item=${item}`;
 const machinePath = (params: Record<string, string>) => `${routePath("R19")}?${new URLSearchParams(params).toString()}`;
 
-// GitHub App の導入とプロジェクトの作成は設定の「チーム」（R9）の、PC の登録は R20 の、セッションの開始は枠（R2）の操作で送る
-type SetupClients = { team: RouteClient<"R9">; machine: RouteClient<"R20">; session: RouteClient<"R2"> };
+// GitHub App の導入とプロジェクトの作成は設定の「チーム」（R9）の、PC の登録は R20 の、セッションの開始は枠（R2）の、進め方の選択は「アカウント」（R14）の操作で送る
+type SetupClients = { team: RouteClient<"R9">; machine: RouteClient<"R20">; session: RouteClient<"R2">; account: RouteClient<"R14"> };
 
 export type SetupProps = { client: RouteClient<"R18">; clients: SetupClients; io: ScreenIo; frame: FrameState; online: boolean };
 
@@ -55,12 +58,24 @@ export function SetupScreen({ client, clients, io, frame, online }: SetupProps) 
   const { t } = useI18n();
   const setup = useContext(SetupContext);
   const feed = useContext(SessionFeedContext);
+  const guideOn = useContext(FeatureFlagsContext).get("guide.beginner_mode") === true;
   const action = useSettingsAction(client, io, { returnTo: routePath("R18"), failed: "screens.team.states.failed", reload: setup.reload });
   let body;
   if (!online) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
   else if (feed.kind === "error" || feed.kind === "uncached") body = <ErrorNotice code="unavailable" onRetry={feed.reload} />;
   else if (setup.progress === null) body = <Loading />;
-  else body = <Steps progress={setup.progress} setup={setup} feed={feed} frame={frame} action={action} online={online} clients={clients} io={io} />;
+  else {
+    const steps = <Steps progress={setup.progress} setup={setup} feed={feed} frame={frame} action={action} online={online} clients={clients} io={io} />;
+    // 進め方をまだ選んでいなければ、ステップの前に選んでもらう。終えた人には聞かない
+    body =
+      guideOn && setup.progress.remaining > 0 ? (
+        <GuideStart client={clients.account} io={io}>
+          {steps}
+        </GuideStart>
+      ) : (
+        steps
+      );
+  }
   return (
     <>
       <TopBar title={t("routes.setup.title")} />
@@ -85,7 +100,11 @@ type StepsProps = {
 function Steps({ progress, setup, feed, frame, action, online, clients, io }: StepsProps) {
   const { t } = useI18n();
   const flags = useContext(FeatureFlagsContext);
-  const { steps, remaining, path } = progress;
+  const { steps, remaining, path, beginner } = progress;
+  // ビギナーモードは 1 つだけを開く。後のものは名前だけを見せ、進められるものは名前を押すと開く
+  const [picked, setPicked] = useState<SetupStepId | null>(null);
+  const current = beginner ? currentStep(steps, picked) : null;
+  const isOpen = (step: SetupStep) => (beginner ? step.id === current : step.state === "open");
   const owned = (frame.teams ?? []).filter((team) => team.my_role === "owner");
   const heading =
     remaining === 0 ? t("screens.setup.doneTitle") : path === "first" ? t("screens.setup.welcome") : t("screens.setup.joinedTitle", { team: progress.joined[0] ?? "" });
@@ -96,26 +115,42 @@ function Steps({ progress, setup, feed, frame, action, online, clients, io }: St
       <h2>{heading}</h2>
       <p className="nd-note">{remaining === 0 ? t("screens.setup.doneLead") : t("screens.setup.lead", { count: remaining })}</p>
       {remaining === 0 && flags.get("mission_scenarios") === true ? <SetupContinue client={clients.session} io={io} online={online} /> : null}
+      {remaining > 0 && flags.get("guide.beginner_mode") === true ? (
+        <details data-part="setup-preparations">
+          <summary>{t("screens.setup.prepare.title")}</summary>
+          <Preparations />
+          <p>
+            <Link to={`${routePath("R14")}?item=profile`}>{t("screens.setup.prepare.change")}</Link>
+          </p>
+        </details>
+      ) : null}
       <ol className="nd-setup-steps" aria-label={t("screens.setup.progress", { total: steps.length, done: steps.length - remaining })}>
         {steps.map((step, index) => (
-          <li key={step.id} data-setup-step={step.id} data-step-state={step.state}>
+          <li key={step.id} data-setup-step={step.id} data-step-state={beginner && step.state === "open" && !isOpen(step) ? "later" : step.state} aria-current={step.id === current ? "step" : undefined}>
             <p className="nd-setup-head">
               <span className="nd-setup-no" aria-hidden="true">
                 {step.state === "done" ? "✓" : index + 1}
               </span>
-              <b>{t(TITLES[step.id])}</b>
-              <StepBadge step={step} />
+              {beginner && step.state === "open" && !isOpen(step) ? (
+                <button type="button" className="nd-setup-pick" onClick={() => setPicked(step.id)}>
+                  {t(TITLES[step.id])}
+                </button>
+              ) : (
+                <b>{step.id === current ? t("screens.setup.next", { step: t(TITLES[step.id]) }) : t(TITLES[step.id])}</b>
+              )}
+              {!beginner || step.state === "done" ? <StepBadge step={step} /> : null}
             </p>
-            {step.state === "blocked" && step.blockedBy !== undefined ? (
+            {!beginner && step.state === "blocked" && step.blockedBy !== undefined ? (
               <p className="nd-note">{t("screens.setup.blocked", { step: t(TITLES[step.blockedBy]) })}</p>
             ) : null}
             {step.id === "join" ? <p className="nd-note">{t("screens.setup.steps.join.value", { teams: progress.joined.join(t("screens.setup.separator")) })}</p> : null}
-            {step.state === "open" ? <StepBody id={step.id} setup={setup} feed={feed} frame={frame} action={action} online={online} owned={owned} clients={clients} io={io} /> : null}
+            {isOpen(step) ? <StepBody id={step.id} beginner={beginner} setup={setup} feed={feed} frame={frame} action={action} online={online} owned={owned} clients={clients} io={io} /> : null}
           </li>
         ))}
       </ol>
       <h2>{t("screens.setup.later.title")}</h2>
       <ul className="nd-setup-later">
+        {beginner && path === "first" ? <Later title="screens.setup.steps.home.title" lead="screens.setup.later.homeLead" to={myWorkPath} /> : null}
         <Later title="screens.setup.later.notifications" lead="screens.setup.later.notificationsLead" to={`${routePath("R14")}?item=notifications`} />
         {owned[0] === undefined ? null : (
           <>
@@ -151,9 +186,9 @@ function Later({ title, lead, to }: { title: MessageKey; lead: MessageKey; to: s
   );
 }
 
-type BodyProps = Omit<StepsProps, "progress"> & { id: SetupStepId; owned: readonly { team_id: string }[] };
+type BodyProps = Omit<StepsProps, "progress"> & { id: SetupStepId; beginner: boolean; owned: readonly { team_id: string }[] };
 
-function StepBody({ id, setup, feed, frame, action, online, owned, clients, io }: BodyProps) {
+function StepBody({ id, beginner, setup, feed, frame, action, online, owned, clients, io }: BodyProps) {
   const { t } = useI18n();
   const go = (to: string, label: MessageKey) => (
     <p>
@@ -189,6 +224,10 @@ function StepBody({ id, setup, feed, frame, action, online, owned, clients, io }
           </Link>
         </div>
       );
+    case "account":
+      return <AccountBody onReady={setup.passAccount} />;
+    case "repository":
+      return <RepositoryBody onMade={setup.passRepository} />;
     case "github": {
       // GitHub から戻ると R18 へ戻り、導入が 1 つなら選ぶ欄を出さずに結ぶ
       const teamId = owned[0]?.team_id;
@@ -197,6 +236,7 @@ function StepBody({ id, setup, feed, frame, action, online, owned, clients, io }
           <p>
             <GuideText text={t("screens.setup.steps.github.lead")} />
           </p>
+          {beginner ? <RepositoryAccessFigure /> : null}
           <p className="nd-note">{t("screens.setup.steps.github.approval")}</p>
           {teamId === undefined ? null : (
             <GithubConnect client={clients.team} io={io} teamId={teamId} returnTo={routePath("R18")} back={routePath("R18")} ready={frame.deviceOpening !== true} onLinked={setup.reload} linkSingle />

@@ -238,6 +238,13 @@ function CommandRegister({ client, io, machineId, codes, onCodes, onLegacy, read
 const OS_HINT: Record<Os, MessageKey> = { macos: "screens.me.setup.osHint.macos", linux: "screens.me.setup.osHint.linux", wsl: "screens.me.setup.osHint.wsl" };
 const DOCKER_FIX: Record<Os, MessageKey> = { macos: "screens.me.setup.dockerFix.macos", linux: "screens.me.setup.dockerFix.linux", wsl: "screens.me.setup.dockerFix.wsl" };
 
+// ビギナーモードで出す、ターミナルの開き方と貼り付け方（beginner-mode.md の「セットアップ」）
+const TERMINAL_STEPS: Record<Os, readonly MessageKey[]> = {
+  macos: ["screens.me.setup.terminalSteps.macos.open", "screens.me.setup.terminalSteps.copy", "screens.me.setup.terminalSteps.macos.paste"],
+  linux: ["screens.me.setup.terminalSteps.linux.open", "screens.me.setup.terminalSteps.copy", "screens.me.setup.terminalSteps.linux.paste"],
+  wsl: ["screens.me.setup.terminalSteps.wsl.open", "screens.me.setup.terminalSteps.copy", "screens.me.setup.terminalSteps.wsl.paste"],
+};
+
 // 登録の段。番号を付けて並べ、今の段だけ中身を出す
 const STAGES: readonly MessageKey[] = ["screens.me.setup.stages.command", "screens.me.setup.stages.connect", "screens.me.setup.stages.environment"];
 
@@ -280,7 +287,7 @@ type ProgressProps = {
 
 // 段ごとの中身は、部品でなく描く関数にする。段が進んでも同じ要素の文が替わり、読み上げが変化を伝える
 // PC でコマンドが打たれるのを待つ段。コマンドは 1 回だけ出すので、読み直した後は出せないことを伝える
-function waitingStep(t: Translator, { commands, os, onOs, reissue }: Pick<ProgressProps, "os" | "onOs" | "reissue"> & { commands: Codes["commands"] }) {
+function waitingStep(t: Translator, { commands, os, onOs, reissue, beginner }: Pick<ProgressProps, "os" | "onOs" | "reissue"> & { commands: Codes["commands"]; beginner: boolean }) {
   return (
     <Stages current={0}>
       <div data-step="waiting">
@@ -296,6 +303,13 @@ function waitingStep(t: Translator, { commands, os, onOs, reissue }: Pick<Progre
               ))}
             </div>
             <p className="nd-note">{t(OS_HINT[os])}</p>
+            {beginner ? (
+              <ol data-part="terminal-steps">
+                {TERMINAL_STEPS[os].map((key) => (
+                  <li key={key}>{t(key)}</li>
+                ))}
+              </ol>
+            ) : null}
             <p className="nd-note">{t("screens.me.setup.monitoring")}</p>
             <Command label={t("screens.me.setup.command")} text={os === "macos" ? commands.macos : commands.linux} />
             <p className="nd-note">{t("screens.me.setup.expires")}</p>
@@ -366,7 +380,7 @@ function environmentStep(t: Translator, { containers, runtimeOutdated, os, reiss
 
 // 進みを間隔ごとに読み直して、段ごとの表示を出す
 function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRenew, busy, pollMs, talkPath }: ProgressProps) {
-  const { t } = useI18n();
+  const { t, guideMode } = useI18n();
   const online = io.online();
   const spec = useMemo(
     (): ReadSpec<"R20", Registration | null> => ({
@@ -390,7 +404,7 @@ function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRene
     if (read.kind === "error") return <ErrorNotice code="unavailable" onRetry={reload} />;
     return read.kind === "offline" ? <EmptyState kind="offlineNotCached" nextTo="/" /> : <Loading />;
   }
-  if (step === "waiting") return waitingStep(t, { commands: codes?.commands ?? null, os, onOs, reissue });
+  if (step === "waiting") return waitingStep(t, { commands: codes?.commands ?? null, os, onOs, reissue, beginner: guideMode === "beginner" });
   if (step === "found") return foundStep(t, { name: value?.name ?? "", os: machineOs, confirmCode: codes?.confirmCode ?? null, busy, online, onRenew });
   const closed = CLOSED_STEPS[step];
   if (closed !== undefined) {

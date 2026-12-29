@@ -48,6 +48,7 @@
 | `guide.kids_mode` | `team_child_modes.update`。今トグルが絞る操作はこれだけである。トグルは既定で Off なので、On にするまで `recent` になる |
 | `pc_diagnosis_guide` | `unmeasured`: 案内は端末で出すだけで、渡すのはほかの会話の文と同じ `local_inputs.create` である。専用の操作が無い |
 | `self_diagnosis` | `unmeasured`: `nd-diagnose` は PC の中だけで答え、API に何も送らない |
+| `stopped_session_reading` | `unmeasured`: 同じく、`nd-diagnose session` は PC の中だけで答える |
 | `account_groups` | `account_groups.create`。トグルは既定で Off なので、On にするまで `recent` になる |
 
 - [理解の記録](beginner-mode.md#理解の記録の操作) の操作（`understandings.*`）は、操作ごとの数にも入れない。答えた回数を、件数でも本人のほかの人に見せないためである

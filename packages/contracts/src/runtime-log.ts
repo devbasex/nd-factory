@@ -174,6 +174,9 @@ export const RUNTIME_LOG_LINES = {
   feature_usage_read: { kind: "session", scope: "session", shown: ["session_id", "result"] },
   // nd-diagnose でログか状態を読んだ。command は logs か status。読んだ中身は書かない
   diagnosis_read: { kind: "session", scope: "session", shown: ["session_id", "command", "kinds", "since", "until"] },
+  // nd-diagnose session で、ほかのセッションを読んだ。reader_id は読んだ側、target_id は読まれた側（読めない相手なら空）、outcome は read・started・not_found。
+  // 表示の文・種類の名前・最後の失敗の出力は書かない。2 つのセッションの ID が入るので、どのセッションにも出さない
+  session_screen_read: { kind: "session", scope: "none", hidden: ["reader_id", "target_id", "outcome"] },
   context_extension_not_given: { kind: "session", scope: "session", shown: ["session_id"] },
   mission_token_not_removed: { kind: "session", scope: "session", shown: ["session_id"] },
   connector_proof_not_removed: { kind: "session", scope: "session", shown: ["session_id"] },

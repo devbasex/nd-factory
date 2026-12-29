@@ -15,7 +15,7 @@ import { pcSettingsPath } from "./ndf-settings.ts";
 import { closeSessionMessages, endWork, startWork, takeMessage, waitForInterrupt, waitForMessage } from "./messages.ts";
 import { closeQuestion, closeSessionQuestions, exists, waitForAnswer } from "./questions.ts";
 import { processStart, type SessionProcess } from "./processes.ts";
-import { continueChain, isRelayPrompt, relayRole, sessionRelayed } from "./relay-chain.ts";
+import { AWAITING_FILE, continueChain, isRelayPrompt, relayRole, sessionRelayed, underOrganizerRelay } from "./relay-chain.ts";
 import { mentionContext, readSessionNumbers, SESSION_NUMBERS_FILE, startContext } from "./session-numbers.ts";
 import { noteHandoffs } from "./session-handoffs.ts";
 import { inMissionSession, parseToldProject, projectNewsSince, readProjectPatrols, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
@@ -83,7 +83,7 @@ type HookContext = { readonly place: HookPlace; readonly io: Io; readonly noRela
  * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、フロントの答えを渡すときと、応答の途中にフロントの文を渡すときと、中継が送る文の印を残すときと、短いセッション ID を会話の文脈として渡すときのほかは何も出さない。
  * `wait` なら裏でフロントの文を待ち、来たら標準エラーに出して 2 を返す（Claude Code が会話へ渡す）。`startedMs` は、このプロセスが始まった時刻
  */
-export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string; languageFile?: string; workDir?: string; ndf?: CommandRunner } = {}): Promise<number> {
+export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string; languageFile?: string; workDir?: string; awaitingFile?: string; ndf?: CommandRunner } = {}): Promise<number> {
   try {
     const chunks: Buffer[] = [];
     for await (const chunk of io.stdin) chunks.push(Buffer.from(chunk));
@@ -92,6 +92,8 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     // PC に残った、前の版が入れた hook から呼ばれた
     if (place === null) return 0;
     const input = hookInputSchema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+    // 会話が始まったら、端末の表示をほかのセッションへ渡さない（stopped-session.ts）。ほかの役目が失敗しても消えるよう、先に行う
+    if (input.hook_event_name === "SessionStart" && !("dev" in place) && underOrganizerRelay(io.env)) await rm(opts.awaitingFile ?? AWAITING_FILE, { force: true }).catch(() => undefined);
     // 人が話しかけられない会話は、セッションファイルも印も書かず、問いも文も受け渡さない
     if (!(await speaksToPerson(place, input.session_id, io.env))) return 0;
     const noRelay = (io.env[NO_RELAY_ENV] ?? "") !== "";
