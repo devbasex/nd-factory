@@ -149,16 +149,16 @@ function readers(world: World): AuthReaders {
   const guard = () => {
     if (world.fail !== undefined) throw world.fail;
   };
+  const bindingOf = (sub: string): CognitoBinding | null => (sub === "cognito-sub-1" ? { userId: USER, boundAuthTime: world.boundAuthTime ?? iso(NOW - 86_400_000) } : (world.bindings?.[sub] ?? null));
   return {
     async userOfSubject(sub) {
       guard();
-      if (sub === "cognito-sub-1") return { userId: USER, boundAuthTime: world.boundAuthTime ?? iso(NOW - 86_400_000) };
-      return world.bindings?.[sub] ?? null;
+      return bindingOf(sub);
     },
-    async sessionRevocation(sub, sessionId) {
+    async loginState(sub, sessionId) {
       guard();
       const revokedAt = world.revoked?.[`${sub}#${sessionId}`];
-      return revokedAt === undefined ? null : { revokedAt };
+      return { binding: bindingOf(sub), revocation: revokedAt === undefined ? null : { revokedAt } };
     },
     // 利用者プールの作り物: username は google_<sub>。利用者の無い主体（cognito-sub-missing）は null、
     // 作り直された主体（cognito-sub-recreated）は別の sub を返す
@@ -844,11 +844,7 @@ describe("authenticate: 読み手の失敗", () => {
 
   it("人の対応の行か取り消しの行を読めなければ unavailable", async () => {
     const failure = Object.assign(new Error("down"), { name: "InternalServerError" });
-    for (const reader of ["userOfSubject", "sessionRevocation"] as const) {
-      const { deps } = setup();
-      vi.spyOn(deps.readers, reader).mockRejectedValue(failure);
-      await expect(authenticate(req("user", cognitoToken()), deps)).resolves.toEqual(UNAVAILABLE);
-    }
+    await expect(authenticate(req("user", cognitoToken()), setup({ fail: failure }).deps)).resolves.toEqual(UNAVAILABLE);
     // 利用者プールに届かないときも unavailable
     const { deps } = setup();
     vi.spyOn(deps.readers, "cognitoIdentity").mockRejectedValue(failure);

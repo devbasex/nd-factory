@@ -2,6 +2,7 @@ import type { HeartbeatSession } from "@nd-factory/contracts/machine-endpoint";
 import { localSessionCodec, type LocalSessionRow, sessionCommandsKey, statusCodec } from "@nd-factory/contracts/rows/local";
 import { DIAGNOSIS_LOG_FIELDS as F } from "@nd-factory/contracts/server-diagnosis";
 import { writeRow } from "@nd-factory/contracts/row-codec";
+import { sessionRevocationCodec } from "@nd-factory/contracts/rows/users";
 import type { SessionCommands } from "@nd-factory/contracts/session-commands";
 import type { TransactItem } from "@nd-factory/core/conditional-write";
 import { describe, expect, it } from "vitest";
@@ -10,7 +11,7 @@ import { purgeConversation } from "../../src/modules/local/consultations.ts";
 import { buildSessionWrites } from "../../src/modules/local/rows.ts";
 import * as harness from "./machine-harness.ts";
 import { busyMachine, DAY, isoOf, loginOf, type Meter, meterOf, PROJECT_IDS, pullRequest, realWorld, RUNNING, seedApprovals, seedInputs, seedQueues, seedSessions, sesOf as realSes } from "./read-units-harness.ts";
-import { human, INC, MCH, OWNER, uuid, world } from "./world.ts";
+import { human, INC, MCH, OWNER, PRJ, uuid, world } from "./world.ts";
 
 const AT = "2026-12-10T00:00:00.000Z";
 
@@ -121,12 +122,12 @@ const sessionReads = (ended: number) => {
 // 行に大きい列を足すか、読む行を増やすと落ちる。今の値を変えたら、cost.md の見込みの表も置き直す
 type Real = { readonly operation: string; readonly measured: number; readonly before: number; readonly after: number; readonly goal: number; readonly seed: () => Promise<readonly Asked[]> };
 const REAL: readonly Real[] = [
-  { operation: "local_sessions.list", measured: 249, before: 226.3, after: 56, goal: 82.5, seed: async () => sessionReads(ENDED_REQUESTS_NOW) },
+  { operation: "local_sessions.list", measured: 249, before: 226.3, after: 55, goal: 82.5, seed: async () => sessionReads(ENDED_REQUESTS_NOW) },
   {
     operation: "session_messages.list",
     measured: 63,
     before: 53.5,
-    after: 41.5,
+    after: 40.5,
     goal: 47,
     seed: async () => {
       const w = realWorld();
@@ -138,7 +139,7 @@ const REAL: readonly Real[] = [
     operation: "session_queues.list",
     measured: 66,
     before: 64,
-    after: 52,
+    after: 51,
     goal: 58,
     seed: async () => {
       const w = realWorld();
@@ -150,7 +151,7 @@ const REAL: readonly Real[] = [
     operation: "approvals.list",
     measured: 159,
     before: 138.5,
-    after: 54.5,
+    after: 32.5,
     goal: 64,
     seed: async () => {
       const w = realWorld({ pullRequest });
@@ -179,6 +180,22 @@ describe("実際に近い量のデータでの、1 回の要求の読み取り�
       return [kinds["teams SEAT"]?.rows, kinds["projects PROJECT"]?.rows];
     };
     expect(await scopeRowsOf(PROJECT_IDS)).toEqual(await scopeRowsOf(PROJECT_IDS.slice(0, 1)));
+  });
+
+  it("承認の一覧の要求は、待っている依頼の数によらず、待ちの印を PC ごとに、リポジトリをプロジェクトごとに 1 度だけ読む", async () => {
+    const w = realWorld({ pullRequest });
+    await seedApprovals(w);
+    const { kinds } = await requestCost(w, "approvals.list", PROJECT_IDS.map((id) => ({ project_ids: [id], state: "waiting" })));
+    const registered = w.table.rows("projects").filter((row) => row["pk"] === `PROJECT#${PRJ}` && String(row["sk"]).startsWith("REPO#"));
+    expect([kinds["decisions OPEN"]?.rows, kinds["projects REPO"]?.rows]).toEqual([12, registered.length]);
+  });
+
+  // 直す前は、対応の行と取り消しの行を別々に読む 2 単位だった
+  it.each([1, 10])("人のログインの認証は、サインアウトの印が %i 個あっても 1 単位で済む", async (signouts) => {
+    const w = realWorld();
+    for (let n = 0; n < signouts; n += 1) w.table.seed("users", writeRow(sessionRevocationCodec, { schema_version: 1, incarnation: INC, cognito_sub: `sub-${OWNER}`, session_id: uuid(n), revoked_at: AT, expire_at: Math.floor((w.now.ms + 30 * DAY) / 1000) }));
+    const { kinds } = await requestCost(w, "machines.list", [{}]);
+    expect(Object.entries(kinds).filter(([kind]) => kind.startsWith("users "))).toEqual([["users -", expect.objectContaining({ units: 1 })]]);
   });
 
   it.each([

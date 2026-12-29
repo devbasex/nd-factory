@@ -84,7 +84,7 @@ export async function serveLocalApi(page: Page): Promise<LocalApi> {
     handlers: local.createLocalHandlers({ images: store }),
     scope: { seatsOf: async () => [], projectsOfTeams: async () => [], projectOfTarget: async (op: unknown) => local.localTargetOf(op), laneOf: async () => [], transferTargetOf: async () => null, isHumanOnlyItem: async () => false, isMissionClosedItem: async () => true },
     // 主体は呼び出しに載せて渡すので、token は照らさない
-    auth: { cognito: null, signingKey: null, webhookSecret: null, clock, readers: { sessionRevocation: async () => null } },
+    auth: { cognito: null, signingKey: null, webhookSecret: null, clock, readers: { loginState: async () => ({ binding: null, revocation: null }) } },
     db: table.db,
     clock,
     log: createLogger({ request_id: "req-e2e", fn: "e2e", endpoint: "user" }, () => {}),

@@ -50,11 +50,15 @@ export async function humanApprovalOf(db: Db, row: ApprovalRow): Promise<AnswerR
   return answer?.row.word === "approved" && answer.row.answered_by.kind === "human" ? answer.row : null;
 }
 
+/** その依頼の待ちの印か。同じセッションの同じ資料の印でも、出し直した別の依頼を指していれば違う */
+export const isWaitOf = (open: OpenApprovalRow, { origin, material_digest, approval_id }: ApprovalRow): boolean =>
+  open.approval_id === approval_id && open.machine_id === origin?.machine_id && open.container_id === origin.container_id && open.digest === material_digest;
+
 /** まだその承認を待っているか。印の行が今も同じ依頼を指している */
 export async function sessionWaits(db: Db, row: ApprovalRow): Promise<Loaded<OpenApprovalRow> | null> {
   if (row.origin === undefined) return null;
   const open = await load(db, openApprovalCodec, openApprovalKey({ ...row.origin, digest: row.material_digest }), "decisions");
-  return open?.row.approval_id === row.approval_id ? open : null;
+  return open !== null && isWaitOf(open.row, row) ? open : null;
 }
 
 /** 待っている印の行と、その依頼 */

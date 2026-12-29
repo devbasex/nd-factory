@@ -205,6 +205,9 @@ export type CognitoBinding = { readonly userId: Id<"usr">; readonly boundAuthTim
 // セッションの取り消しの行の読んだ値（docs/nd-factory/detail/signin.md の「サインアウトとセッションの取り消し」）。revokedAt は UTC の ISO 8601
 export type SessionRevocation = { readonly revokedAt: string };
 
+// 人の token の認証が、要求のたびに照らす 2 つ。どちらも無ければ null
+export type LoginState = { readonly binding: CognitoBinding | null; readonly revocation: SessionRevocation | null };
+
 export type CognitoIdentity = {
   readonly cognitoSub: string;
   readonly idp: "google" | "github";
@@ -218,8 +221,9 @@ export type AuthReaders = {
   // （COGNITO#<sub> / COGNITO。docs/nd-factory/detail/signin.md の「ログインの行」）で、LOGIN#<IdP>#<主体> の行は読まない
   // （sub は Cognito の利用者の ID で、IdP の主体ではない）。行が無ければ null（一度も結んでいない）
   userOfSubject(cognitoSub: string): Promise<CognitoBinding | null>;
-  // セッションの取り消しの行（COGNITO#<sub> / REVOKED#<origin_jti>）を読む。無ければ null。TTL の削除は遅れるため、行があれば expire_at によらず返す
-  sessionRevocation(cognitoSub: string, sessionId: string): Promise<SessionRevocation | null>;
+  // 対応の行と、そのセッションの取り消しの行（COGNITO#<sub> / REVOKED#<origin_jti>）を、同じ区切りの 1 回の読みで引く（別々に読むと 2 単位かかる）。
+  // サインアウトが次の要求から効くよう、読んだ結果を要求をまたいで使い回さない。TTL の削除は遅れるため、取り消しの行があれば expire_at によらず返す
+  loginState(cognitoSub: string, sessionId: string): Promise<LoginState>;
   // 検証した token の username で利用者プールの利用者を読み（AdminGetUser）、属性 sub と identities（IdP の名前と IdP の利用者の ID）を返す。
   // IdP の名前は設定で google か github に当てる。利用者が無い・identities が 1 件でない・当たる IdP が無ければ null。
   // email は属性 email（無ければ null）、emailVerified は属性 email_verified（無ければ false）。小文字へそろえるのは呼び手（loginOf）
@@ -333,8 +337,7 @@ async function human(token: string, operation: string, deps: AuthDeps): Promise<
   const checked = await deps.cognito(token, deps.clock.epochMs(), graceMs);
   if (!checked.ok) return checked;
   const claims = checked.value;
-  // 対応の行と取り消しの行を強い整合で並べて読む
-  const [binding, revocation] = await Promise.all([deps.readers.userOfSubject(claims.sub), deps.readers.sessionRevocation(claims.sub, claims.originJti)]);
+  const { binding, revocation } = await deps.readers.loginState(claims.sub, claims.originJti);
   // サインアウトしたセッションは断つ。sessions.delete だけは断たず、取り消し済みとその revoked_at を返す（ハンドラーが行を書かずに成功で返す）
   if (revocation !== null && operation !== SESSIONS_DELETE) return sessionEnded("revoked");
   const sessionRevokedAt = operation === SESSIONS_DELETE ? (revocation?.revokedAt ?? null) : null;
