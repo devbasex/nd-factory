@@ -2,7 +2,7 @@
 
 nd-factory・nd ランタイム・NDF は 1 日に何十回も新しくなり、落ち着いた版を使い続けたい人に選ぶ方法が無い。3 つの組み合わせを 1 つにまとめた署名つきの一覧（Release Manifest）を作り、アカウントごとに安定版（stable）と最新版（dev）のどちらの一覧に従うかを選べるようにする。採らなかった案は「[決めたことと理由](#決めたことと理由)」に、調べたことは「[調べた製品と仕様](#調べた製品と仕様)」にある。
 
-**設計は承認された（2026-12-28）。[作りの順](#作りの-issue-の分け方) の 3 と 4 と、5 のうちデータの形の番号・上げ忘れの検査・[書く形を選ぶ部品](detail/database.md#新しい形で書く前に選ぶ) を作った。反映で Release Manifest を作って `data` に番号を載せ（[Release Manifest を作る](detail/pipeline.md#release-manifest-を作る)）、それを読める nd ランタイムを年月日の番号で配っている（[Release Manifest を受ける](detail/runtime-update.md#release-manifest-を受ける)）。API はまだどの PC にも渡さず、チャンネルも選べず、書く形も限っていない。** 見た目は [モック](mock/release-channels/README.md) にある。nd-factory 自体の開発と配り方（A）の設計で、利用者のプロジェクトの開発（B）は変えない。
+**設計は承認された（2026-12-28）。[作りの順](#作りの-issue-の分け方) の 3 と 4 と、5 のうちデータの形の番号・上げ忘れの検査・[書く形を選ぶ部品](detail/database.md#新しい形で書く前に選ぶ)・[stable が読めない形への行の移行を止める確かめ](detail/database.md#行の版を上げる)・[stable の読める範囲が狭まるリリースを落とす検査](detail/ci.md#リリースをまたぐ変更) を作った。反映で Release Manifest を作って `data` に番号を載せ（[Release Manifest を作る](detail/pipeline.md#release-manifest-を作る)）、それを読める nd ランタイムを年月日の番号で配っている（[Release Manifest を受ける](detail/runtime-update.md#release-manifest-を受ける)）。API はまだどの PC にも渡さず、チャンネルも選べず、書く形も限っていない。** 見た目は [モック](mock/release-channels/README.md) にある。nd-factory 自体の開発と配り方（A）の設計で、利用者のプロジェクトの開発（B）は変えない。
 
 ## オーナーの要望
 

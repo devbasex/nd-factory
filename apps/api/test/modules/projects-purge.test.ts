@@ -170,7 +170,7 @@ describe("前にアーカイブしたプロジェクトへ、削除待ちの行�
 
   it("スケジュールの起動が、アーカイブした時の時刻で 1 回だけ足す。使っているプロジェクトには足さない", async () => {
     const w = await archivedBefore();
-    const handler = createMigrateHandler({ ...w.migration(), reinvoke: async () => undefined });
+    const handler = createMigrateHandler({ ...w.migration(), stableReads: Number.POSITIVE_INFINITY, reinvoke: async () => undefined });
     const run = () => handler({ purpose: "saas", migrate_id: "0b6e3c2a-5d4f-4a1b-9c8d-7e6f5a4b3c2d", cursor: null, refused: 0, refusedByReason: {} }, { getRemainingTimeInMillis: () => 60_000 } as Context);
     await run();
     expect(marks(w)).toEqual([[PRJ, ARCHIVED_AT]]);

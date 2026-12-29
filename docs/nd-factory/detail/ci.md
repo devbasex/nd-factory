@@ -20,6 +20,7 @@ covers:
   - "tools/checks/src/assembled-docs.ts"
   - "tools/checks/src/docs-images.ts"
   - "tools/checks/src/data-form-check.ts"
+  - "tools/checks/src/stable-reads-check.ts"
   - "packages/contracts/src/data-form.ts"
   - "apps/nd-runtime/scripts/build-data-forms.ts"
   - "apps/nd-runtime/scripts/state-forms.ts"
@@ -125,6 +126,8 @@ Renovate が上げない固定（例外）は、モックのビューアーの `
 | 決まり | 中身 | 理由 |
 | --- | --- | --- |
 | DB の変更は、足す・使う・消すを別々の Release に分ける | 1 つ目で新しい列・表・行の版を足し、読めるようにする。2 つ目で書き始め、前からある行を移す。3 つ目で、古い形の行が 0 件と数えてから古い形を消す。同じ Release に 2 つを入れない | 反映の間は新旧のコードが同じ表を読む。どの Release でも、1 つ前のコードが動く |
+| 安定版（stable）と最新版（dev）が並ぶときは、stable を待ってから次へ進む | 前からある行を移すのは、今の stable が `main` のコードの書く形を読めるようになってから。古い形・列・権限・環境変数を消すのは、stable も dev も使わなくなってから。stable がまだ無い間は待たない | 2 つの版が、反映の間だけでなく、いつも同じ表を読み書きする |
+| 次の stable が読める形の範囲を狭めない | 次の stable の `data.reads.to` は、前の stable 以上にする。[リリースの前](../../operations/pipeline-approval.md#リリースの承認と作り方) に `node tools/checks/src/stable-reads-check.ts <コミット>` が比べ、小さければ落とす | 前の stable に合わせて書いた行を、次の stable が読めなくなる |
 | 本番の API は、1 つ前の Release の nd ランタイムとも動く | 要求と応答の項目を足すのはいつでもよい。消す・必須にする・意味を変えるのは、前の Release の nd ランタイムがもう使っていないときだけにする。`ND_RUNTIME_MIN_VERSION` を、前の Release の nd ランタイムより新しい値にしない | PC の更新は反映より後になる。更新の途中や、電源の入っていない PC がある |
 
 行の版の細かい手順は [行の版を上げる](database.md#行の版を上げる) にある。
