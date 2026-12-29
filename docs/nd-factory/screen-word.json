@@ -250,12 +250,6 @@
         "other_product"
       ]
     },
-    "apps/web/e2e/allowed-domains.spec.ts": {
-      "lines": 1,
-      "reasons": [
-        "other_product"
-      ]
-    },
     "apps/web/e2e/app-window.spec.ts": {
       "lines": 1,
       "reasons": [
@@ -368,6 +362,12 @@
       "lines": 3,
       "reasons": [
         "physical",
+        "other_product"
+      ]
+    },
+    "apps/web/e2e/support/allowed-domains-world.ts": {
+      "lines": 1,
+      "reasons": [
         "other_product"
       ]
     },
