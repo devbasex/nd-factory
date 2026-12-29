@@ -6,7 +6,7 @@ import { overwriteRow, type RowKey, uuid, versionlessRow } from "./common.ts";
 import { emailLabel } from "./users.ts";
 
 // db-teams の行（チーム・席・招待・月の使った量）。
-// 利用者の ID を user_id の列に持つのは席の行だけにする（user-seats の索引に席の行だけが載る）
+// 利用者の ID を user_id の列に持つのは、席の行と子どもの利用者の行だけにする（どちらも利用者の属するチームで、user-seats の索引に載る）
 
 export const seatRole = z.enum(["owner", "member"]);
 // 招待のメールアドレスの入力の形。正規形に加えて、メールアドレスの形（空白を含まず @ の両側と . がある）を照らす
@@ -44,6 +44,16 @@ export const seatRow = overwriteRow(1, {
 });
 export type SeatRow = z.infer<typeof seatRow>;
 export const seatKey = (row: SeatRow): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: `SEAT#${row.user_id}` });
+
+// 子どもの利用者（TEAM#<チーム> / CHILD#<利用者>）。上書き。子どもは席を持たないので、席を直に読む所は子どもを通さない。
+// 見える範囲は認可の判定だけが決める（docs/nd-factory/kids-mode.md の「子どもの利用者の見える範囲」）
+export const childRow = overwriteRow(1, {
+  team_id: idOf("team"),
+  user_id: idOf("usr"),
+  added_at: utcDateTime,
+});
+export type ChildRow = z.infer<typeof childRow>;
+export const childKey = (row: Pick<ChildRow, "team_id" | "user_id">): RowKey => ({ pk: `TEAM#${row.team_id}`, sk: `CHILD#${row.user_id}` });
 
 // 招待（TEAM#<チーム> / INVITE#<招待>）。上書き。状態は accepted_at・withdrawn_at・expires_at から導く
 export const invitationRow = overwriteRow(1, {
@@ -92,3 +102,4 @@ export const seatCodec = rowCodec({ latest: { version: 1, schema: seatRow }, wri
 export const invitationCodec = rowCodec({ latest: { version: 1, schema: invitationRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: invitationKey });
 export const usageMonthCodec = rowCodec({ latest: { version: 1, schema: usageMonthRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: usageMonthKey });
 export const guardianConsentCodec = rowCodec({ latest: { version: 1, schema: guardianConsentRow }, writeVersion: 1, keyOf: guardianConsentKey });
+export const childCodec = rowCodec({ latest: { version: 1, schema: childRow }, writeVersion: 1, keyOf: childKey });

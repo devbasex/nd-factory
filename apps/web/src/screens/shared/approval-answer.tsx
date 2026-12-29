@@ -10,7 +10,6 @@ import { DetailList, type DetailListProps } from "../../ui/detail-list.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
-import { RoleIcon, roleOf, ROLES } from "../../ui/role-icon.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { FieldError } from "../../ui/text-field.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
@@ -145,16 +144,9 @@ function Heading({ approval, frame, now }: { approval: Approval; frame: FrameSta
   const repositories = approval.gate === "issue_request" ? [] : [...new Set([...approval.issues.map((ref) => issueOf(ref).repository), ...(approval.place === null ? [] : [approval.place.repository])])];
   // 承認の区分（要求の承認・設計の承認・リリースの承認）。区分に当たらない依頼（質問・検証依頼など）は承認と呼ばず、区分の行を出さない
   const category = APPROVAL_CATEGORIES[approval.gate];
-  const role = roleOf(approval.issuer);
   return (
     <section>
-      <p className={role === null ? undefined : "nd-speaker"} data-part="issuer">
-        {role === null ? null : (
-          <>
-            <RoleIcon role={role} named />
-            <span>{t(ROLES[role].nameKey)}</span>
-          </>
-        )}
+      <p>
         <StatusBadge tone="waiting" labelKey={GATE_KEYS[approval.gate]} />
       </p>
       <DetailList

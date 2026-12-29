@@ -28,4 +28,4 @@ VS Code（microsoft/vscode の `extensions/theme-*`、2026-12-20 の `main`）�
 | Monokai | 赤 #C4265E → #E36F98、青 #6A7EC8 → #8293D1、マゼンタ #8C6BC8 → #A389D3 |
 | Solarized Dark | 赤 #DC322F → #E87977、緑 #859900 → #8EA300、黄 #B58900 → #C29300、青 #268BD2 → #48A0DE、マゼンタ #D33682 → #E177AA、シアン #2AA198 → #2DABA2 |
 
-テーマを足すときは、`tokens.json` の色のうち `brand` と `role` のほかをすべて持つ `<テーマ>.json` を置き、`packages/contracts/src/values.ts` の `COLOR_THEMES` と `../themes.ts` の明暗の表に足して `npm run generate` を打つ。抜けと対比は `apps/web/test/build-tokens.test.ts` が落とす。
+テーマを足すときは、`tokens.json` の色のうち `brand` のほかをすべて持つ `<テーマ>.json` を置き、`packages/contracts/src/values.ts` の `COLOR_THEMES` と `../themes.ts` の明暗の表に足して `npm run generate` を打つ。抜けと対比は `apps/web/test/build-tokens.test.ts` が落とす。

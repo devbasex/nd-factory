@@ -13,7 +13,7 @@ import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInsta
 import { developerModeKey, developerModeRow, globalFlagKey, globalFlagRow, noticeFlagMarkKey, noticeFlagMarkRow, saasOwnerKey, saasOwnerMarkKey, saasOwnerMarkRow, saasOwnerRow, usageDayKey, usageDayRow, userFlagKey, userFlagRow } from "../../src/rows/saas.ts";
 import { secretDeletedKey, secretDeletedRow, secretKey, secretNameKey, secretNameRow, secretRow, secretValueKey, secretValueRow } from "../../src/rows/secrets.ts";
 import { issueRunKey, issueRunRow, laneKey, laneRow, laneSlotsKey, laneSlotsRow, sprintKey, sprintRefKey, sprintRefRow, sprintRow } from "../../src/rows/sprints.ts";
-import { guardianConsentKey, guardianConsentRow, invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
+import { childKey, childRow, guardianConsentKey, guardianConsentRow, invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
 import {
   authLoginKey,
   authLoginRow,
@@ -338,6 +338,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     sample: { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, name: "acme", plan: "unlimited", currency: "JPY", default_place: "machine", default_inference: "managed", created_at: AT },
   },
   seat: { schema: seatRow, keyOf: seatKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, user_id: USR, role: "owner", added_at: AT } },
+  child: { schema: childRow, keyOf: childKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, user_id: USR, added_at: AT } },
   guardian_consent: { schema: guardianConsentRow, keyOf: guardianConsentKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, consent_id: INC, team_id: TEAM, agreed_by: USR, agreed_at: AT, promise_version: 1 } },
   invitation: {
     schema: invitationRow,

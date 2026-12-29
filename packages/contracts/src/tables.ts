@@ -9,7 +9,7 @@ import { CONNECTOR_ROWS } from "./rows/connectors.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
 import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
-import { guardianConsentCodec, invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
+import { childCodec, guardianConsentCodec, invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
 import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, ownIssuesCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretCheckCodec, secretScanCodec, secretTransferCodec, sessionCommandsCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { subPatrolPointerCodec } from "./rows/local/sub-patrols.ts";
 import { acceptanceStartCodec, acceptanceTestCodec, acceptanceTestsCodec } from "./rows/local/acceptance-tests.ts";
@@ -144,11 +144,12 @@ export const TABLES = defineTables([
     ],
   }),
   table("teams", {
-    // 主体が席を持つチームの候補（ScopeReader.seatsOf）。db-teams で user_id の列を持つのは席の行だけ
+    // 主体が属するチームの候補（ScopeReader.seatsOf・childOf）。db-teams で user_id の列を持つのは席の行と子どもの利用者の行だけ
     indexes: [{ name: "user-seats", partitionKey: "user_id", sortKey: "team_id", projection: ["role"] }],
     rows: [
       { name: "team", skPattern: /^TEAM$/, codec: teamCodec, writes: "overwrite" },
       { name: "seat", skPattern: new RegExp(`^SEAT#${ID}$`), codec: seatCodec, writes: "overwrite" },
+      { name: "child", skPattern: new RegExp(`^CHILD#${ID}$`), codec: childCodec, writes: "overwrite" },
       { name: "invitation", skPattern: new RegExp(`^INVITE#${ID}$`), codec: invitationCodec, writes: "overwrite" },
       { name: "guardian_consent", skPattern: new RegExp(`^CONSENT#${ID}#${ID}$`), codec: guardianConsentCodec, writes: "append" },
       { name: "usage_month", skPattern: /^USAGE#\d{4}-\d{2}$/, codec: usageMonthCodec, writes: "overwrite" },

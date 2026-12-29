@@ -9,7 +9,6 @@ import { unitsOf } from "./chunks.ts";
 import type { ImageLoader } from "./image-view.tsx";
 import { SearchLink } from "../shared/place.tsx";
 import { runSearchOf, withPanel } from "./side-panel.tsx";
-import { Speaker, turnHeads } from "./talk-speaker.tsx";
 import { UnitView } from "./unit-view.tsx";
 
 // 実行の会話（ndf run と ndf supervisor が工程の中で呼ぶ AI の会話）を、進捗のパネルの中で読むだけの形で開く（#1458。
@@ -192,9 +191,6 @@ export function RunTalkBody({ client, place, queue, talk: talkId, search, halted
     );
   }
   const { talk } = found;
-  // Issue の実行の会話はワーカー、計画の判断の会話はレフェリー
-  const speaker = found.run === null ? "referee" : "worker";
-  const heads = turnHeads(units);
   const reason = reasonOf(talk, halted, rows.length > 0, nowMs);
   return (
     <div data-part="run-talk">
@@ -217,7 +213,6 @@ export function RunTalkBody({ client, place, queue, talk: talkId, search, halted
         <ol className="nd-chat-flow" aria-label={t("local.queue.talk.flow")} data-part="talk-flow">
           {units.map((unit, i) => (
             <li key={i}>
-              {heads[i] ? <Speaker role={speaker} /> : null}
               <UnitView unit={unit} images={NO_IMAGES} />
             </li>
           ))}

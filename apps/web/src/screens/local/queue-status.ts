@@ -1,6 +1,5 @@
 import { useI18n } from "../../i18n/context.ts";
 import type { Translator } from "../../i18n/translate.ts";
-import { roleOf } from "../../ui/role-icon.tsx";
 import { type QueueEntry, type QueueGroup, stepNow, type WaitLabel } from "./queue-view.ts";
 
 // 進捗の行の今の状態の文。組ごとに決めた 1 つの短い語だけにし、理由の全文は実行の詳細で出す
@@ -17,7 +16,7 @@ const labelText: StatusText = ({ state }, t) => ("key" in state ? t(state.key) :
 function withHolder({ holder }: QueueEntry, t: Translator, ...parts: (string | null)[]): string {
   if (holder === null) return joined(...parts);
   const held = t(`local.queue.holder.${holder.by}`);
-  return roleOf(holder.by) === null ? joined(...parts, held) : joined(held, ...parts);
+  return holder.by === "plan" ? joined(...parts, held) : joined(held, ...parts);
 }
 
 /** 止まった工程。工程が分からなければ、状態の語 */

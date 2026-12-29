@@ -55,7 +55,7 @@ import { createPrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
 import { createSecretDecryptor, createSecretEncryptor } from "../modules/secrets/encrypt.ts";
 import { createSecretEntryCheck, createSecretHandlers, createTransferCheck, createTransferRegister, type SecretModuleDeps } from "../modules/secrets/index.ts";
 import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaasOwnerOf, saasAdminOf } from "../modules/saas/index.ts";
-import { createSeatsOf } from "../modules/teams/seats-of.ts";
+import { createChildOf, createSeatsOf } from "../modules/teams/seats-of.ts";
 import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
 import { createUnderstandingHandlers } from "../modules/understandings/index.ts";
@@ -178,6 +178,7 @@ async function targetOf(db: Db, op: OperationDef, item: unknown): Promise<Target
 export function createApiScope(db: Db): ScopeReader {
   return {
     seatsOf: createSeatsOf(db),
+    childOf: createChildOf(db),
     projectsOfTeams: createProjectsOfTeams(db),
     projectOfTarget: (op, item) => targetOf(db, op, item),
     laneOf: async () => [],

@@ -42,6 +42,8 @@ import { SECRET_OPERATIONS } from "./secrets.ts";
 
 // 委任には在ることも見せない操作（要素ごとの 404 で断る）
 export const HIDDEN_FROM_DELEGATION = [...ACCOUNT_GROUPS_HIDDEN_FROM_DELEGATION, ...NDF_AUTHS_HIDDEN, ...SECRET_SCANS_HIDDEN_FROM_DELEGATION, ...SECRET_TRANSFERS_HIDDEN_FROM_DELEGATION, ...SECRET_CHECKS_HIDDEN_FROM_DELEGATION, ...SETTING_PLANS_HIDDEN_FROM_DELEGATION, ...SETTINGS_BACKUPS_HIDDEN_FROM_DELEGATION, ...LOCAL_BROWSERS_HIDDEN_FROM_DELEGATION, ...BROWSER_CONNECTIONS_HIDDEN_FROM_DELEGATION] as const;
+// 子どもの利用者が呼べない操作。どちらも席を作る（チームを作ると持ち主の席、招待を受けるとほかのチームの席）
+export const CLOSED_TO_CHILD = ["teams.create", "invitations.accept"] as const;
 import { SESSION_CONTAINER_OPERATIONS } from "./session-containers.ts";
 import { TEAM_OPERATIONS } from "./teams.ts";
 import { THEME_OPERATIONS } from "./themes.ts";

@@ -13,7 +13,6 @@ import { DetailList } from "../../ui/detail-list.tsx";
 import { Icon } from "../../ui/button.tsx";
 import { GithubRef, IssueRef, issueRefText, type Redmine, RefText } from "../../ui/github-ref.tsx";
 import { Menu, MenuItem } from "../../ui/menu.tsx";
-import { type AiRole, RoleIcon, roleOf } from "../../ui/role-icon.tsx";
 import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
@@ -289,9 +288,6 @@ function useRowLabel(): (entry: QueueEntry, ask: string | null) => RowLabelText 
 /** 行のラベル。short は行に出す短い語、full は元の状況の文（ツールチップと、ラベルを開いた中に出す） */
 type RowLabelText = { short: string; full: string };
 
-/** 行に「〜が対応中」と出している役。失敗を受け持つ者か、人へ出る前に先に捌いている者。役が対応していなければ（計画への追加待ちなど）null */
-const handlerOf = (entry: QueueEntry, ask: AskNow | null): AiRole | null => roleOf(ask?.kind === "triaging" ? ask.by : entry.holder?.by);
-
 type RowProps = {
   id: string;
   group: QueueGroup;
@@ -300,8 +296,6 @@ type RowProps = {
   /** 行の名前（題）。題の無い Issue は空 */
   name: string;
   label: RowLabelText;
-  /** ラベルの頭にアイコンを出す、対応中の役。無ければ null */
-  handler?: AiRole | null;
   to: string;
   action: ReactNode;
   fold: ReactNode;
@@ -328,7 +322,7 @@ type RowProps = {
 // 最後に見た中身（実行の詳細のパネルか、1 つずつ出す幅の隣のタブの資料）を開いた URL の後ろの値。無ければ空
 const OpenedContext = createContext("");
 
-function Row({ id, group, idText, name, label, handler = null, to, action, fold, issue = null, tag = null, handle = null, below = null, itemRef, dragging = false, dropping = false }: RowProps) {
+function Row({ id, group, idText, name, label, to, action, fold, issue = null, tag = null, handle = null, below = null, itemRef, dragging = false, dropping = false }: RowProps) {
   const head = [idText, tag, name].filter((part) => part !== null && part !== "").join(" ");
   // 最後に見た中身の行。一覧と詳細が離れていても、どの行の詳細かが見て分かるよう印を付ける
   const current = samePanel(to, useContext(OpenedContext));
@@ -375,14 +369,14 @@ function Row({ id, group, idText, name, label, handler = null, to, action, fold,
           </SearchLink>
         </details>
       )}
-      {action ?? <RowLabel label={label} handler={handler} head={head} />}
+      {action ?? <RowLabel label={label} head={head} />}
       {below}
     </li>
   );
 }
 
 /** 行のラベル。色だけで見分けさせず、短い語を持たせる。押すと元の状況の文を行の下に開き、もう一度押すと閉じる（#1674） */
-function RowLabel({ label, handler, head }: { label: RowLabelText; handler: AiRole | null; head: string }) {
+function RowLabel({ label, head }: { label: RowLabelText; head: string }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const text = useId();
@@ -398,8 +392,6 @@ function RowLabel({ label, handler, head }: { label: RowLabelText; handler: AiRo
         aria-label={t("local.queue.label.open", { name: head, label: label.short })}
         onClick={() => setOpen(!open)}
       >
-        {/* 役の名前は隣の文とボタンの名前が持つ */}
-        {handler === null ? null : <RoleIcon role={handler} named />}
         <span data-line="state">{label.short}</span>
       </button>
       {open ? (
@@ -637,7 +629,6 @@ function EntryRow({
       idText={idText}
       name={name}
       label={label}
-      handler={handlerOf(entry, ask)}
       to={withPanel(search, { panel: "run", repo: entry.repo, ...(issue === null ? { name: entry.name } : { issue: String(issue) }) })}
       action={action}
       fold={(group === "running" || group === "ci_merge") && entry.run !== null ? <RunSteps entry={entry} now={now} /> : null}
