@@ -1,4 +1,4 @@
 {
-  "announced": false,
+  "announced": true,
   "description": "ローカル検証環境の頼みの受け取りと、結果と状態の送信（#2947。知らせない版には頼みを渡さず、状態も受けない）"
 }

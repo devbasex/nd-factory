@@ -24,7 +24,7 @@ const startsWithHandoff = (row: SessionContainerRow): boolean => row.instruction
 type Machine = Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids" | "runtime_version" | "runtime_features">;
 
 /** 指示に添えるものを決める材料。セッションの ID で引く表は、添えるものがあるセッションだけを持つ */
-type Added = Required<Pick<Supports, "withCloudTokens" | "withHandoffs" | "withExtension" | "withForces" | "withConsultations">> & {
+type Added = Required<Pick<Supports, "withCloudTokens" | "withHandoffs" | "withExtension" | "withForces" | "withRestarts" | "withConsultations">> & {
   readonly machine: Machine;
   readonly clis: ReadonlyMap<string, SessionInstruction["clis"]>;
   readonly language: Awaited<ReturnType<typeof conversationLanguageOfUser>> | null;
@@ -69,6 +69,7 @@ const instructionOf = (row: SessionContainerRow, kind: NonNullable<SessionContai
   ...(kind === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}),
   ...(added.hands.has(row.session_id) ? { handover: added.hands.get(row.session_id) } : {}),
   ...(added.withForces && isForced(row) ? { force: true as const } : {}),
+  ...(added.withRestarts && kind === "stop" && row.restart_at !== undefined ? { restart: true as const } : {}),
   ...(added.moving.includes(row) ? { carry: true as const } : {}),
   ...consultationFields(row, added),
 });
@@ -87,10 +88,11 @@ const instructionOf = (row: SessionContainerRow, kind: NonNullable<SessionContai
 // 別の PC から移す準備の start には、コピーを戻す印 carry を付ける。withMoves でない版には渡さない（起こしてよいかを確かめずに起こす）
 // withExtension なら、start に、会話の量の上限の延長に答えられる印を付ける（context-extension.md の「nd ランタイムと API」）
 // withForces なら、強制の stop と delete に印を付ける。受けられない前の版には付けず、区切ってから止めさせる
+// withRestarts なら、再起動の途中の stop に印を付ける。印を知らない前の版には付けない
 // withPauses なら、一時停止とそこからの再開（pause・unpause）を返す。扱えない版と、フィーチャートグル session_pause が Off の間は返さない
-type Supports = { readonly withPauses?: boolean; readonly withExtension?: boolean; readonly withForces?: boolean; readonly withMoves?: boolean; readonly withMaterials?: boolean; readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly withHandoffs?: boolean; readonly withLanguages?: boolean; readonly withHandovers?: boolean; readonly nowMs: number };
+type Supports = { readonly withPauses?: boolean; readonly withExtension?: boolean; readonly withForces?: boolean; readonly withRestarts?: boolean; readonly withMoves?: boolean; readonly withMaterials?: boolean; readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly withHandoffs?: boolean; readonly withLanguages?: boolean; readonly withHandovers?: boolean; readonly nowMs: number };
 
-export async function sessionInstructions(db: Db, machine: Machine, { withPauses = false, withExtension = false, withForces = false, withMoves = false, withMaterials = false, withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, withHandovers = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
+export async function sessionInstructions(db: Db, machine: Machine, { withPauses = false, withExtension = false, withForces = false, withRestarts = false, withMoves = false, withMaterials = false, withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, withHandovers = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
   const all = await readContainers(db, machine.machine_id);
   const unable = withSecrets ? [] : all.filter((row) => startsWithSecrets(row, machine));
   for (const row of unable) await write(db, patched(row, { state: "failed", step: "secrets", problem: { code: "runtime_outdated", text: "" }, instruction: null }, new Date(nowMs).toISOString()));
@@ -116,7 +118,7 @@ export async function sessionInstructions(db: Db, machine: Machine, { withPauses
         .map(async (row) => [row.session_id, await materialsFor(db, machine.user_id, row.project_id, row.consultation?.materials ?? [], nowMs)] as const),
     ),
   );
-  const added: Added = { machine, withCloudTokens, withHandoffs, withExtension, withForces, withConsultations, clis, language, hands, moving, materials };
+  const added: Added = { machine, withCloudTokens, withHandoffs, withExtension, withForces, withRestarts, withConsultations, clis, language, hands, moving, materials };
   const open = handed.flatMap((row) => (row.instruction === null ? [] : [instructionOf(row, row.instruction, added)]));
   const teams = [...new Set(open.map((i) => i.team_id as Id<"team">))];
   const usable = await Promise.all(teams.map(async (id) => teamEnabled(machine, id) && (await seatOf(db, id, machine.user_id as Id<"usr">)) !== null));

@@ -47,7 +47,7 @@ const answerHeld = z.union([supervisorHeld, heldApproval]).nullable();
 export type AnswerHeld = z.infer<typeof answerHeld>;
 
 // 共有の場所の、コンテナの中のコマンドが依頼を書く置き場。オーガナイザーの返しの置き場は、結果を書き戻す仕事が別なので入れない
-const relayDir = z.enum(["setting-plans", "secret-transfers", "session-messages", "feature-usage", "browser-connections", "storage"]);
+const relayDir = z.enum(["setting-plans", "secret-transfers", "session-messages", "feature-usage", "browser-connections", "storage", "local-envs"]);
 
 // 中継（`ndf relay`）の子の会話。continues は、続きを受けた前の会話の ID（古い順）
 const relayedConversation = z.strictObject({ container_id: containerId, session_id: wrapperId, started_at: z.string(), continues: z.array(wrapperId) });

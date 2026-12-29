@@ -106,6 +106,38 @@ describe("始める・停止・再開・削除", () => {
     expect(docker.volumes.has(NAMES.work)).toBe(true);
   });
 
+  it("止めた・消したことを伝え、連れて止めた検証環境の名前を、止まった知らせに添える。再起動の印も渡す（#2948）", async () => {
+    const docker = fakeDocker();
+    const told: unknown[] = [];
+    const m: SessionManager = manager(docker, {
+      onSessionStopped: async (sessionId: string, isRestarting: boolean) => {
+        // 止まったことを伝えるときには、もう途中と数えない
+        told.push([sessionId, isRestarting, m.underway()]);
+        return isRestarting ? null : "shop";
+      },
+    });
+    m.accept([instruction()], [TEAM]);
+    expect(m.underway()).toEqual([SES]);
+    await m.idle();
+    m.sent(m.reports());
+    expect(m.underway()).toEqual([]);
+
+    m.accept([instruction({ kind: "stop", generation: 2, restart: true })], [TEAM]);
+    expect(m.underway()).toEqual([SES]);
+    await m.idle();
+    expect(m.reports().filter((r) => r.kind === "stopped")).toEqual([{ ...DONE, generation: 2, kind: "stopped" }]);
+    m.sent(m.reports());
+
+    await process(m, instruction({ generation: 3 }));
+    expect(await process(m, instruction({ kind: "stop", generation: 4 }))).toEqual([{ ...DONE, generation: 4, kind: "stopped", local_env: "shop" }]);
+    await process(m, instruction({ kind: "delete", generation: 5 }));
+    expect(told).toEqual([
+      [SES, true, []],
+      [SES, false, []],
+      [SES, false, []],
+    ]);
+  });
+
   it("PC を休ませている間は、再開・続きの実行の指示を行わずに machine_stopped で返し、止める指示は行う（#1721）", async () => {
     const docker = fakeDocker();
     let stopped = false;
