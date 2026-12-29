@@ -10,7 +10,7 @@ import type { ToolArguments } from "./cipher.ts";
 import { connectionsOf } from "./connections.ts";
 import { type Handle, NOT_FOUND, refused, whenConnectorsOn } from "./gate.ts";
 
-// 書き込みの確認を本人が読み、答える操作（docs/nd-factory/connectors.md の「書き込みの確認」）。確認を作るのも、答えの後に相手へ送るのも中継（relay.ts）で、
+// 書き込みの確認を本人が読み、答える操作（docs/nd-factory/connectors.md の「書き込みの確認」）。確認を作るのも、答えの後に相手へ送るのも中継（relay-confirmations.ts）で、
 // ここでは送らない。渡す値はこの関数では復号できず、中継の関数に頼む
 
 export type ConfirmationRef = Pick<ConnectorConfirmationRow, "holder_id" | "confirmation_id">;
