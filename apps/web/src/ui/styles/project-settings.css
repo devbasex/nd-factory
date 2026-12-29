@@ -190,3 +190,17 @@
   padding: var(--space-3) var(--space-2);
   padding-inline-start: calc(var(--space-2) + var(--nd-settings-indent));
 }
+/* 見守る人の約束のカード */
+.nd-child-promise {
+  margin-block: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+/* 子どもの同意の欄。枠の線を出さず、設定のほかの欄と左端をそろえる */
+.nd-field[data-part="consent"] {
+  min-inline-size: 0;
+  margin-inline: 0;
+  padding: 0;
+  border: 0;
+}
