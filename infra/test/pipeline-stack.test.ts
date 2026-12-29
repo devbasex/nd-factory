@@ -33,7 +33,7 @@ function build(s: Settings): Built {
   return { stack, template: Template.fromStack(stack) };
 }
 
-type Stage = { Name: string; Actions: Array<Record<string, unknown>> };
+type Stage = { Name: string; Actions: Array<Record<string, unknown>>; OnFailure?: unknown };
 
 function stages(template: Template): Stage[] {
   const p = Object.values(resources(template)).find((r) => r.Type === "AWS::CodePipeline::Pipeline");
@@ -647,6 +647,17 @@ describe("セッションのイメージの段（#1263）", () => {
     expect(configuration.ProjectName).toEqual({ Ref: expect.stringMatching(/^SessionImagePruneProject/) });
     expect(JSON.parse(configuration.EnvironmentVariables)).toEqual([{ name: "SESSION_IMAGE", type: "PLAINTEXT", value: "#{SessionImage.SESSION_IMAGE}" }]);
     expect(projectBuildSpec(built.template, "acme-test-image-prune")).toContain('node apps/nd-runtime/scripts/session-image.ts prune \\"$SESSION_IMAGE_REPOSITORY\\" \\"$SESSION_IMAGE\\"');
+  });
+
+  it("古いイメージを消す段だけが、失敗したら 1 回だけ自動でやり直す（#3306）", () => {
+    const onFailure = Object.fromEntries(stages(built.template).map((x) => [x.Name, x.OnFailure]));
+    expect(onFailure).toEqual({
+      Source: undefined,
+      SessionImage: undefined,
+      Prepare: undefined,
+      Deploy: undefined,
+      SessionImagePrune: expect.objectContaining({ Result: "RETRY", RetryConfiguration: { RetryMode: "FAILED_ACTIONS" } }),
+    });
   });
 
   it("イメージの段の役割は、ECR Public の認証と、設定の置き場 1 つを読むことと、置く（組み立てとまとめ）か消す（片付け）ことだけを持つ", () => {
