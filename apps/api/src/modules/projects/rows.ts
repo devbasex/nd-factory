@@ -2,7 +2,7 @@ import { readRow, type AnyRowCodec, type RowCodec } from "@nd-factory/contracts/
 import { projectCodec, type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import { isSelf } from "@nd-factory/core/auth";
-import type { ScopeReader, Target, TeamId } from "@nd-factory/core/authorize";
+import type { ScopeReader, Target, TeamId, TeamProject } from "@nd-factory/core/authorize";
 import { checkIfVersion, type ReadForReplace, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey, StoredRow, TableName } from "@nd-factory/core/db";
 import type { HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -86,14 +86,16 @@ export function distinctNamesOf(primary: string, subs: readonly string[] = []): 
 // 索引は候補を出すだけで、今の割り当ては本体を強い整合で読んで確かめる（決定 14）
 export function createProjectsOfTeams(db: Db): ScopeReader["projectsOfTeams"] {
   return async (teamIds) => {
-    const found: { projectId: Id<"prj">; teamId: TeamId }[] = [];
+    const found: TeamProject[] = [];
     for (const teamId of teamIds) {
       let startKey: StoredRow | null = null;
       do {
         const page = await db.queryIndex("projects", "team-projects", { partition: { column: "current_team_id", value: teamId } }, { startKey });
         const projects = await Promise.all(page.items.map((candidate) => loadProject(db, String(candidate["project_id"]))));
         for (const project of projects) {
-          if (project?.row.current_team_id === teamId) found.push({ projectId: project.row.project_id as Id<"prj">, teamId });
+          if (project?.row.current_team_id !== teamId) continue;
+          const child = project.row.child_user_id as Id<"usr"> | undefined;
+          found.push({ projectId: project.row.project_id as Id<"prj">, teamId, ...(child === undefined ? {} : { childUserId: child }) });
         }
         startKey = page.lastKey;
       } while (startKey !== null);

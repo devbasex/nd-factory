@@ -43,7 +43,7 @@ function world(machine: Partial<MachineRow> = {}, session: Partial<LocalSessionR
   const deps: DispatchDeps = {
     operations: OPERATIONS,
     handlers: createLocalHandlers({ images: images.store }),
-    scope: { seatsOf: async () => [], projectsOfTeams: async () => [], projectOfTarget: async (op) => localTargetOf(op), laneOf: async () => [], transferTargetOf: async () => null, isHumanOnlyItem: async () => false, isMissionClosedItem: (op, item, userId) => isMissionClosedItem(table.db, op.name as OperationName, item, userId) },
+    scope: { seatsOf: async () => [], childOf: async () => null, projectsOfTeams: async () => [], projectOfTarget: async (op) => localTargetOf(op), laneOf: async () => [], transferTargetOf: async () => null, isHumanOnlyItem: async () => false, isMissionClosedItem: (op, item, userId) => isMissionClosedItem(table.db, op.name as OperationName, item, userId) },
     auth: { cognito: null, webhookSecret: null, clock, readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null, mission: async () => null, connectedSession: async () => null } },
     db: table.db,
     clock,

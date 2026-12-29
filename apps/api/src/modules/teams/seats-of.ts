@@ -1,5 +1,5 @@
 import { readRow, type StoredIdentity } from "@nd-factory/contracts/row-codec";
-import { type SeatRow, seatCodec } from "@nd-factory/contracts/rows/teams";
+import { childCodec, childKey, type SeatRow, seatCodec } from "@nd-factory/contracts/rows/teams";
 import type { ScopeReader } from "@nd-factory/core/authorize";
 import { checkIfVersion, cond, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
@@ -11,23 +11,49 @@ import { failed } from "./rules.ts";
 
 export type SeatRead = { readonly row: SeatRow; readonly raw: StoredRow; readonly stored: StoredIdentity };
 
+// 利用者の属するチームの候補を、席の行と子どもの利用者の行に分ける
+async function candidateTeams(db: Db, userId: Id<"usr">): Promise<{ readonly seated: Id<"team">[]; readonly child: Id<"team">[] }> {
+  const teams = { seated: [] as Id<"team">[], child: [] as Id<"team">[] };
+  let startKey: StoredRow | null = null;
+  do {
+    const page = await db.queryIndex("teams", "user-seats", { partition: { column: "user_id", value: userId } }, { startKey });
+    for (const candidate of page.items) {
+      const teamId = candidate["team_id"];
+      if (typeof teamId !== "string") continue;
+      const isChild = candidate["sk"] === childKey({ team_id: teamId, user_id: userId }).sk;
+      teams[isChild ? "child" : "seated"].push(teamId as Id<"team">);
+    }
+    startKey = page.lastKey;
+  } while (startKey !== null);
+  return teams;
+}
+
 export function createSeatsOf(db: Db): ScopeReader["seatsOf"] {
   return async (userId) => {
+    const { seated, child } = await candidateTeams(db, userId);
+    // 子どもの利用者は席を持たない。席の行があっても、子どもとして絞る
+    if (child.length > 0) return [];
     const seats: { teamId: Id<"team">; role: SeatRow["role"] }[] = [];
-    let startKey: StoredRow | null = null;
-    do {
-      const page = await db.queryIndex("teams", "user-seats", { partition: { column: "user_id", value: userId } }, { startKey });
-      for (const candidate of page.items) {
-        const teamId = candidate["team_id"];
-        if (typeof teamId !== "string") continue;
-        const raw = await db.get("teams", { pk: `TEAM#${teamId}`, sk: `SEAT#${userId}` }, true);
-        if (raw === null) continue;
-        const read = readRow(seatCodec, raw);
-        if (read.ok) seats.push({ teamId: teamId as Id<"team">, role: read.row.role });
-      }
-      startKey = page.lastKey;
-    } while (startKey !== null);
+    for (const teamId of seated) {
+      const seat = await seatOf(db, teamId, userId);
+      if (seat !== null) seats.push({ teamId, role: seat.row.role });
+    }
     return seats;
+  };
+}
+
+// 子どもの利用者の属するチーム。子どもの行が無ければ null。行の形が合わないか、2 つのチームにあれば、何も見せない（teamId が null）
+export function createChildOf(db: Db): ScopeReader["childOf"] {
+  return async (userId) => {
+    const rows: { readonly teamId: Id<"team">; readonly readable: boolean }[] = [];
+    for (const teamId of (await candidateTeams(db, userId)).child) {
+      const { pk, sk } = childKey({ team_id: teamId, user_id: userId });
+      const raw = await db.get("teams", { pk, sk }, true);
+      if (raw !== null) rows.push({ teamId, readable: readRow(childCodec, raw).ok });
+    }
+    const [only, ...others] = rows;
+    if (only === undefined) return null;
+    return { teamId: others.length === 0 && only.readable ? only.teamId : null };
   };
 }
 

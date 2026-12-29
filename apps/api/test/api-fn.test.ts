@@ -45,6 +45,7 @@ const echo: Handler = async (item) => ({ result: { ok: true, item: { label: (ite
 
 const openScope: ScopeReader = {
   seatsOf: async () => [],
+  childOf: async () => null,
   projectsOfTeams: async () => [],
   projectOfTarget: async () => ({ kind: "none" }),
   laneOf: async () => [],
