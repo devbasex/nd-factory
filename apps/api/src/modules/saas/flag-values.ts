@@ -1,8 +1,9 @@
-import { FEATURE_FLAG_NAMES, FEATURE_FLAGS, isFeatureFlagName, isNdfFlagName } from "@nd-factory/contracts/feature-flags";
+import { FEATURE_FLAG_NAMES, FEATURE_FLAGS, isFeatureFlagName, isNdfFlagName, requiredFlagOf } from "@nd-factory/contracts/feature-flags";
 import { FLAGS_PK, globalFlagCodec, globalFlagKey, userFlagCodec, userFlagKey, type GlobalFlagRow, type UserFlagRow } from "@nd-factory/contracts/rows/saas";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import { decideFlag } from "@nd-factory/core/feature-flags";
 import type { Id } from "@nd-factory/core/ids";
 import { load, loadAll, type Loaded } from "../projects/rows.ts";
 import { failed } from "../teams/rules.ts";
@@ -79,13 +80,27 @@ async function isUpdatable(ctx: HandlerContext, { name, value }: UpdateItem): Pr
   return value === "unset" || (await readNdfFlagMachines(ctx)).some((m) => m.definitions.some((d) => d.key === name));
 }
 
-// saas_flags.update。定義に無い名前と居ない利用者は 404 not_found、段と利用者の組が合わなければ 400 item_invalid、読んだ版が今と違えば 409 version_mismatch
+// 先に On でなければならないトグル（定義の requires）が、変える段の人（全体の段なら、値を決めていない人）に Off か
+async function isRequiredFlagOff(db: Db, { name, user_id }: UpdateItem): Promise<boolean> {
+  const required = isFeatureFlagName(name) ? requiredFlagOf(name) : undefined;
+  if (required === undefined) return false;
+  const [global, user] = await Promise.all([
+    load(db, globalFlagCodec, globalFlagKey({ name: required } as GlobalFlagRow), "saas"),
+    user_id === undefined ? null : load(db, userFlagCodec, userFlagKey({ name: required, user_id } as UserFlagRow), "saas"),
+  ]);
+  const step = (read: Loaded<GlobalFlagRow> | Loaded<UserFlagRow> | null) => new Map(read === null ? [] : [[required, read.row.on]]);
+  return !decideFlag(required, { user: step(user), global: step(global) });
+}
+
+// saas_flags.update。定義に無い名前と居ない利用者は 404 not_found、段と利用者の組が合わなければ 400 item_invalid、読んだ版が今と違えば 409 version_mismatch、
+// 先に要るトグルが Off のまま On にする要求は 409 required_flag_off
 export async function updateFlagValue(ctx: HandlerContext, me: Extract<SaasOwnerCheck, { ok: true }>, item: UpdateItem): Promise<HandlerOutput> {
   if ((item.level === "user") !== (item.user_id !== undefined)) return refuse(400, "item_invalid");
   if (!(await isUpdatable(ctx, item))) return refuse(404, "not_found");
   if (item.user_id !== undefined && (await ctx.db.get("users", { pk: `USER#${item.user_id}`, sk: "USER" }, true)) === null) return refuse(404, "not_found");
   const current = await readLevel(ctx.db, item);
   if ((current?.row.version ?? null) !== item.version) return refuse(409, "version_mismatch");
+  if (item.value === "on" && (await isRequiredFlagOff(ctx.db, item))) return refuse(409, "required_flag_off");
   const on = item.value === "unset" ? null : item.value === "on";
   const write = levelWrite(item, current, on, ctx.clock.iso());
   const target = { name: item.name, level: item.level, ...(item.user_id === undefined ? {} : { user_id: item.user_id }) };
