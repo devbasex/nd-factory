@@ -36,6 +36,7 @@ import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { SecretNames } from "./shared/secret-names.tsx";
 import { ActionNotes, AskDialog, errorsOf, KeptNote, ListState as SharedListState, rowsOf } from "./shared/settings-parts.tsx";
+import { ChildModeSection, ChildrenSection } from "./team-children.tsx";
 import { CreateTeamEntry } from "./team-create.tsx";
 import { type UsageSummary, UsageScreen } from "./usage.tsx";
 
@@ -612,6 +613,23 @@ function secretsItem({ client, io, frame, returnTo, teamId, t, owner, secrets, s
   };
 }
 
+// チャイルドモードを許す欄と、許したチームの子どもの一覧。持ち主にだけ出し、トグル guide.kids_mode が Off の間は枠が隠す（served-items.ts）
+function childItems({ client, io, returnTo, t, team, owner }: TeamView): SettingsItem[] {
+  if (!owner) return [];
+  const allowed = team.child_mode === true;
+  const section = { client, io, returnTo, team };
+  return [
+    {
+      id: "child-mode",
+      title: "settings.team.childMode.title",
+      state: allowed ? "done" : "unset",
+      value: t(allowed ? "settings.team.childMode.on" : "settings.team.childMode.off"),
+      body: <ChildModeSection {...section} />,
+    },
+    ...(allowed ? [{ id: "children", title: "settings.team.children.title", state: null, value: t("settings.team.children.value"), body: <ChildrenSection {...section} /> } satisfies SettingsItem] : []),
+  ];
+}
+
 function teamItems(view: TeamView): SettingsItem[] {
   const { client, io, role, frame, self, teamId, t, team, seats, invitations, installations, projects, owner, action, online, usage, setUsage } = view;
   const routed = { client, io, role, frame, self };
@@ -641,6 +659,7 @@ function teamItems(view: TeamView): SettingsItem[] {
       value: t(owner ? "settings.team.auditOwner" : "settings.team.auditMember"),
       body: <AuditScreen {...routed} params={{ teamId }} />,
     },
+    ...childItems(view),
     // チームを消すのは持ち主だけ。メンバーには項目を出さない（決定 120）
     ...(owner
       ? [
