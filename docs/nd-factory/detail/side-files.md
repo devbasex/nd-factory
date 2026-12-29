@@ -28,4 +28,4 @@ covers:
 - 開いているファイル・AI の変更の印・開いているフォルダーは、どれもファイルの操作の path で覚える。サブリポジトリの path は `/<owner>/<name>/` から始まるので、同じ名前のファイルを 2 つのリポジトリから開いても別のものになる
 - ツリーと検索の部品（`@headless-tree` を含む）は、初めて出すときに読み込む。会話を開くまでに読む JS を増やさない
 
-e2e は `e2e/side-files.spec.ts` と `e2e/editor-rename.spec.ts`（名前の変更と行の「⋯」）、行の「⋯」と `F2` の単体テストは `test/editor-rename.test.tsx`、接続の数え方と残す長さは `test/editor-connection.test.ts`、ターミナルと 1 本を分け合うことは `test/terminal-tabs.test.ts`、開き直したときのツリーと片付け、ほかの PC と nd-factory の外のセッションで出す理由、外を指すリンクは `test/side-files.test.tsx` が確かめる。
+e2e は `e2e/side-files.spec.ts`（ツリーと検索から開いて直す流れ・送っても残る見出し・スマートフォンの幅のページの戻り）と `e2e/editor-rename.spec.ts`（名前の変更と行の「⋯」の見え方）、行の「⋯」と `F2` の単体テストは `test/editor-rename.test.tsx`、接続の数え方と残す長さは `test/editor-connection.test.ts`、ターミナルと 1 本を分け合うことは `test/terminal-tabs.test.ts`、開き直したときのツリーと片付け、ほかの PC と nd-factory の外のセッションで出す理由、外を指すリンク、リポジトリが 2 つ以上あるときの行、検索の結果のまとめ方は `test/side-files.test.tsx` が確かめる。

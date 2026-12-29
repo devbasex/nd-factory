@@ -5,19 +5,18 @@ import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal } f
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 共有文書で選んだ要素を、会話の入力欄に添える・見る・外す・送る（docs/nd-factory/element-pick.md の「操作の流れ」）。
-// 枠の隔離と、枠の中で選ぶ動きは shared-documents-live.spec.ts が見る
+// 添えられる数の上限と、添えられない会話の理由は test/attached-elements.test.tsx が見る。枠の隔離と、枠の中で選ぶ動きは shared-documents-live.spec.ts が見る
 
 test.use({ viewport: async ({ viewport }, use) => use(viewport!.width < 640 ? { width: 390, height: 844 } : viewport) });
 
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
-const OTHER = "prj_01935b4e-7c2a-7d10-8f3e-00000000a012";
 const DOCUMENT = "doc_01935b4e-7c2a-7d10-8f3e-00000000c001";
 const COMMIT = "a".repeat(40);
 const TITLE = "注文のページの案";
 const DOCS = `/p/${PROJECT}/docs?doc=${DOCUMENT}`;
 const TEXT = `<!doctype html><html><head><title>${TITLE}</title></head><body><section id="cart"><p>青いマグ</p><button class="buy">注文を確定する</button><p>送料は無料</p></section></body></html>`;
 
-function worldOf(projectId = PROJECT, state?: string): LocalWorld {
+function worldOf(): LocalWorld {
   const shared = { project_id: PROJECT, repository: "acme/shared-documents", commit: COMMIT };
   const path = `${PROJECT}/${DOCUMENT}/index.html`;
   const at = "2026-01-02T03:04:05.000Z";
@@ -30,7 +29,7 @@ function worldOf(projectId = PROJECT, state?: string): LocalWorld {
       "local_inputs.create": { ok: true, item: { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e303" } },
     },
   });
-  talkIn(world, projectId, state);
+  talkIn(world, PROJECT);
   pushLines(world, [humanLine(1)]);
   return world;
 }
@@ -124,36 +123,3 @@ test("キーボードだけで、選んで添えて送れる", async ({ page }) 
   await page.keyboard.press("Enter");
   await expect.poll(() => sent(world)).toEqual([expect.stringMatching(/^余白を広げて\n\n（.*）\n\[選んだ要素 1\] \{.*\}$/)]);
 });
-
-test("3 つ添えたら、それ以上は添えられず、理由が出る", async ({ page }) => {
-  await open(page, worldOf());
-  await button(page, "要素を選ぶ").click();
-  for (const text of ["青いマグ", "注文を確定する"]) {
-    await choose(page, text);
-    await button(page, "添えて続けて選ぶ").click();
-  }
-  await choose(page, "送料は無料");
-  await expect(button(page, "添えて続けて選ぶ")).toBeDisabled();
-  await button(page, "会話に添える").click();
-  await expect(elements(page)).toHaveCount(3);
-  await moveTo(page, DOCS);
-  await button(page, "要素を選ぶ").click();
-  await expect(bar(page)).toContainText("添えられるのは 3 つまでです");
-  await inFrame(page, "青いマグ").click();
-  await expect(button(page, "会話に添える")).toBeDisabled();
-});
-
-for (const [name, projectId, state, reason] of [
-  ["違うプロジェクトの会話", OTHER, "running", "添える会話がありません。このプロジェクトのセッションを開いてから、もう一度押してください"],
-  ["停止中のセッションの会話", PROJECT, "stopped", "このセッションは停止中です。再開すると添えられます"],
-] as const) {
-  test(`${name}には添えられず、理由が出る`, async ({ page }) => {
-    await open(page, worldOf(projectId, state));
-    await expect(async () => {
-      await button(page, "要素を選ぶ").click();
-      await expect(page.locator(".nd-docs").getByRole("alert")).toHaveText(reason, { timeout: 2_000 });
-    }).toPass();
-    await expect(page.locator(".nd-docs-pick")).toHaveCount(0);
-    expect(await noOverflow(page)).toBe(true);
-  });
-}
