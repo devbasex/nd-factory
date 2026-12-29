@@ -216,6 +216,62 @@ describe("createRelayEndpoint", () => {
     expect(toBrowser.frames).toEqual([]);
   });
 
+  it("何も届かないまま keepAliveMs が 4 回続くと onSilent を呼ぶ。通が届けば数え直し、keepAliveWhen が偽の間は数えない", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const toRuntime: Wire = { frames: [] };
+    const toBrowser: Wire = { frames: [] };
+    let watching = false;
+    const onSilent = vi.fn();
+    const quiet = { bundleMs: NEVER, retransmitMs: NEVER };
+    const browser = await createRelayEndpoint("browser", { send: (t) => toRuntime.frames.push(t) }, () => undefined, { ...quiet, keepAliveMs: 1_000, keepAliveWhen: () => watching, onSilent });
+    const runtime = await createRelayEndpoint("runtime", { send: (t) => toBrowser.frames.push(t) }, () => undefined, quiet);
+    const p: Pair = { browser, runtime, toRuntime, toBrowser, gotByBrowser: [], gotByRuntime: [] };
+    opened.push(p);
+    await handshake(p);
+    await settle(p);
+
+    vi.advanceTimersByTime(10_000);
+    await browser.flush();
+    expect(toRuntime.frames).toEqual([]);
+    watching = true;
+    vi.advanceTimersByTime(3_000);
+    await browser.flush();
+    // 返りを待つ通がある間は、中身の無い包みを重ねない
+    expect(toRuntime.frames.length).toBeGreaterThan(0);
+    expect(onSilent).not.toHaveBeenCalled();
+    await settle(p);
+    vi.advanceTimersByTime(3_000);
+    expect(onSilent).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_000);
+    expect(onSilent).toHaveBeenCalledTimes(1);
+  });
+
+  it("flush を呼ばなくても、束ねる時間の後に 1 つの包みで送る。閉じた後は送らない", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const toRuntime: Wire = { frames: [] };
+    const toBrowser: Wire = { frames: [] };
+    const got: RelayItem[][] = [];
+    const browser = await createRelayEndpoint("browser", { send: (t) => toRuntime.frames.push(t) }, () => undefined, { bundleMs: 8, retransmitMs: NEVER });
+    const runtime = await createRelayEndpoint("runtime", { send: (t) => toBrowser.frames.push(t) }, (items) => got.push(items), { bundleMs: NEVER, retransmitMs: NEVER });
+    const p: Pair = { browser, runtime, toRuntime, toBrowser, gotByBrowser: [], gotByRuntime: [] };
+    opened.push(p);
+    await handshake(p);
+    browser.send({ channel: 1, kind: RELAY_KINDS.files, data: text("a") });
+    browser.send({ channel: 2, kind: RELAY_KINDS.files, data: text("b") });
+    expect(toRuntime.frames).toEqual([]);
+    vi.advanceTimersByTime(8);
+    // 時計の始めた送信に続けて並び、その送信が終わるのを待つ
+    await browser.flush();
+    expect(browser.inFlight()).toBe(1);
+    await deliver(toRuntime, runtime);
+    expect(got.map((items) => items.map((item) => item.channel))).toEqual([[1, 2]]);
+
+    runtime.close();
+    browser.close();
+    browser.send({ channel: 3, kind: RELAY_KINDS.files, data: text("c") });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("公開鍵の返し（H）より先に中身の通が届いても、捨てずに待ち、鍵を交わしてから開く", async () => {
     const p = await pair();
     opened.push(p);

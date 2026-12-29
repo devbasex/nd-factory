@@ -86,6 +86,23 @@ describe("ログインのキャッシュ", () => {
     await expect(store.get("user:other")).resolves.toBeNull();
   });
 
+  it("確定した後はメモリの値を返し、remove はメモリだけを捨てて、次からは端末の行を読む", async () => {
+    const { store } = setup();
+    await expect(store.getAllKeys()).resolves.toEqual([]);
+    await store.set(KEY, exchange());
+    await store.confirmSignin(USER);
+    await expect(store.get(KEY)).resolves.toBe(exchange());
+    await expect(store.get("user:other")).resolves.toBeNull();
+    await expect(store.getAllKeys()).resolves.toEqual([KEY]);
+
+    await expect(store.remove(KEY)).resolves.toBe(exchange());
+    await expect(store.remove(KEY)).resolves.toBeNull();
+    expect((await row()).login).toBeDefined();
+    await expect(store.getAllKeys()).resolves.toEqual([KEY]);
+    await expect(store.get("user:other")).resolves.toBeNull();
+    expect(JSON.parse((await store.get(KEY))!)).not.toHaveProperty("access_token");
+  });
+
   it("留めた結果が無いか捨てた後は、確定できない", async () => {
     const { store } = setup();
     await store.set(KEY, exchange());
