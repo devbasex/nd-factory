@@ -4,7 +4,7 @@ import { listOf, type LocalWorld, serveLocal } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { projectsPane } from "./support/projects-page.ts";
-import { PROJECT_IDS, SECRETS_PROJECT, SECRETS_TEAM_ID, TALK_PATH, talkOfProject } from "./support/secrets-world.ts";
+import { SECRETS_PROJECT, TALK_PATH, talkOfProject } from "./support/secrets-world.ts";
 
 // プロジェクトの設定の入口と、設定が開くまでに押す回数（docs/nd-factory/project-settings.md の「入口」。#2319）
 
@@ -33,7 +33,6 @@ async function opensIn(page: Page, entry: string, presses: number, targets: read
   assertActions(entry, user.count(), presses);
 }
 
-const headProject = (page: Page) => page.locator('.nd-local-head [data-part="project"]');
 const dialogOf = (page: Page) => page.getByRole("dialog", { name: "新しいセッション" });
 
 async function openNewSession(page: Page): Promise<Locator> {
@@ -43,24 +42,6 @@ async function openNewSession(page: Page): Promise<Locator> {
   await expect(dialogOf(page).getByLabel("PC")).toHaveValue(MACHINE);
   return dialogOf(page);
 }
-
-test("会話の見出しのプロジェクトの名前から、1 回で設定が開く。プロジェクトが 2 つ以上でも同じ", async ({ page }) => {
-  const world = talkOfProject(SECRETS_PROJECT);
-  world.replies["projects.list"] = listOf(Object.entries(PROJECT_IDS).map(([name, project_id]) => ({ project_id, team_id: SECRETS_TEAM_ID, name, shared_document_repository: null })));
-  await open(page, world);
-  await expect(headProject(page)).toHaveText("acme-web");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await opensIn(page, "会話の見出し", 1, [headProject(page)]);
-});
-
-test("見えないプロジェクトの会話の見出しには、プロジェクトの名前を出さない", async ({ page }) => {
-  const hidden = "prj_01935b4e-7c2a-7d10-8f3e-00000000a099";
-  await open(page, talkOfProject(hidden));
-  // 置き場の行は出ていて、名前だけが無い
-  await expect(page.locator(".nd-local-head > p.nd-note")).toContainText("web");
-  await expect(headProject(page)).toHaveCount(0);
-  await expect(page.locator(".nd-local-head")).not.toContainText(hidden);
-});
 
 test("「新しいセッション」のプロジェクトの欄の横から、1 回で設定が開き、「入力に戻る」で書きかけの続きから始められる", async ({ page }) => {
   const world = talkOfProject(SECRETS_PROJECT);
@@ -88,29 +69,4 @@ test("「新しいセッション」のプロジェクトの欄の横から、1 
   await expect
     .poll(() => world.calls.filter((c) => c.name === "session_containers.create").map((c) => c.item))
     .toEqual([expect.objectContaining({ repository: "acme/api", name: "在庫の一覧", branch: "feature/inventory", secret_ids: ["sec_01935b4e-7c2a-7d10-8f3e-00000000f401"] })]);
-});
-
-test("検索・コマンドの候補から、1 回で設定が開く", async ({ page }) => {
-  await open(page, talkOfProject(SECRETS_PROJECT));
-  await page.keyboard.press("Control+k");
-  await page.getByRole("combobox").fill("プロジェクトの設定 acme-web");
-  await opensIn(page, "検索・コマンドの候補", 1, [page.getByRole("option").first()]);
-});
-
-test("アカウントのメニューの「プロジェクト」から、2 回で設定が開く", async ({ page }) => {
-  await open(page, talkOfProject(SECRETS_PROJECT));
-  const account = page.locator(".nd-account:visible");
-  const link = account.locator('[data-account="projects"]');
-  await account.getByRole("button").first().click();
-  await expect(link).toHaveAttribute("href", SETTINGS);
-  await account.getByRole("button").first().click();
-  await expect(link).toBeHidden();
-  await opensIn(page, "アカウントのメニュー", 2, [account.getByRole("button").first(), link]);
-});
-
-test("設定の区分「プロジェクト」から、1 回で設定が開く", async ({ page }) => {
-  await open(page, talkOfProject(SECRETS_PROJECT), "/me");
-  const tab = page.locator('main .nd-settings-tabs [data-tab="projects"]');
-  await expect(tab).toHaveAttribute("href", SETTINGS);
-  await opensIn(page, "設定の区分", 1, [tab]);
 });

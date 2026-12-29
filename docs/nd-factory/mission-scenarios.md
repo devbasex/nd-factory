@@ -183,7 +183,7 @@ metadata:
 
 ### プロジェクトの追加
 
-できた。正本は `packages/contracts/data/mission-scenarios/skills/add-project/SKILL.md` である。手順書がカードで待つ案を増やすか、最初のセッションを始める要素が API の受ける形と食い違うと、`packages/contracts/test/mission-scenarios.test.ts` が落とす。チームの作成から最初のセッションまでと、途中でやめて続ける道は、AI の返事と AI が直に呼ぶ操作を作り物にして `apps/web/e2e/add-project.spec.ts` が確かめる。本物の Claude が手順書のとおりに進むことは、まだ確かめていない。
+できた。正本は `packages/contracts/data/mission-scenarios/skills/add-project/SKILL.md` である。手順書がカードで待つ案を増やすか、最初のセッションを始める要素が API の受ける形と食い違うと、`packages/contracts/test/mission-scenarios.test.ts` が落とす。チームの作成から最初のセッションまでは、AI の返事と AI が直に呼ぶ操作を作り物にして `apps/web/e2e/add-project.spec.ts` が確かめる。途中でやめても、選んだチームと直した名前からカードを続けられることは、`apps/web/test/setting-plans.test.tsx` が確かめる。本物の Claude が手順書のとおりに進むことは、まだ確かめていない。
 
 | 項目 | 中身 |
 | --- | --- |

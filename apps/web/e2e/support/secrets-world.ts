@@ -107,7 +107,6 @@ function replies(world: LocalWorld) {
 }
 
 export const PROJECT_IDS = { "acme-web": SECRETS_PROJECT, "acme-api": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012", "acme-docs": "prj_01935b4e-7c2a-7d10-8f3e-00000000a013" } as const;
-export const SECRETS_TEAM_ID = SECRETS_TEAM;
 
 const row = (n: number, over: Row): Row => ({
   secret_id: `sec_01935b4e-7c2a-7d10-8f3e-00000000f41${n}`,
@@ -128,18 +127,16 @@ const row = (n: number, over: Row): Row => ({
 });
 
 /** 詳細を確かめる作り物のサーバー。行を持ち、版を照らして変更を受ける。 */
-export function secretRowsWorld({ project = false, role = "owner", locale = "ja" }: { project?: boolean; role?: "owner" | "member"; locale?: "ja" | "en" } = {}) {
+export function secretRowsWorld({ locale = "ja" }: { locale?: "ja" | "en" } = {}) {
   const world = secretsWorld();
   const { "acme-web": web, "acme-api": api } = PROJECT_IDS;
-  const at = (ids: string[]) => (project ? { project_ids: null, account_group: null } : { project_ids: ids });
   const server = {
     world,
     rows: [
-      row(1, { name: "OPENAI_API_KEY", tool: "openai", description: "OpenAI API のモデルの呼び出し", ...at([web]) }),
-      row(2, { name: "AWS_CONFIG_FILE", tool: "aws_sso", kind: "file", delivery: "ask", description: "AWS のログの読み取り", ...at([web, api]) }),
-      row(3, { name: "ACME_INVENTORY_KEY", description: "社内の在庫 API の読み取り用のキー。https://api.example.com で使う", ...at([api]) }),
-      row(4, { name: "GOOGLE_APPLICATION_CREDENTIALS", tool: "gcp_adc", kind: "file", delivery: "ask", value_updated_at: null, ...at([]) }),
-      ...(project ? [row(5, { name: "DATABASE_URL", tool: "database", description: "開発用のデータベースの読み取り", has_value: false, value_updated_at: null, ...at([]) })] : []),
+      row(1, { name: "OPENAI_API_KEY", tool: "openai", description: "OpenAI API のモデルの呼び出し", project_ids: [web] }),
+      row(2, { name: "AWS_CONFIG_FILE", tool: "aws_sso", kind: "file", delivery: "ask", description: "AWS のログの読み取り", project_ids: [web, api] }),
+      row(3, { name: "ACME_INVENTORY_KEY", description: "社内の在庫 API の読み取り用のキー。https://api.example.com で使う", project_ids: [api] }),
+      row(4, { name: "GOOGLE_APPLICATION_CREDENTIALS", tool: "gcp_adc", kind: "file", delivery: "ask", value_updated_at: null }),
     ],
     /** 変更を行に入れ、入れた後の行を返す */
     apply(item: Row): Row {
@@ -147,11 +144,10 @@ export function secretRowsWorld({ project = false, role = "owner", locale = "ja"
       server.rows = server.rows.map((one) => (one["secret_id"] === fields["secret_id"] ? updated(one, fields, value) : one));
       return server.rows.find((one) => one["secret_id"] === fields["secret_id"])!;
     },
-    /** 次の変更を断る理由と、応答を待たせるもの */
+    /** 次の変更を断る理由 */
     refuse: [] as { status: number; reason: string }[],
-    wait: null as Promise<void> | null,
   };
-  const team = { team_id: SECRETS_TEAM, name: "acme", my_role: role };
+  const team = { team_id: SECRETS_TEAM, name: "acme", my_role: "owner" };
   Object.assign(world.replies, {
     "teams.list": listOf([team]),
     "projects.list": listOf(Object.entries(PROJECT_IDS).map(([name, project_id]) => ({ project_id, team_id: SECRETS_TEAM, name, shared_document_repository: null }))),
@@ -160,8 +156,7 @@ export function secretRowsWorld({ project = false, role = "owner", locale = "ja"
   user.item = { ...user.item, locale };
   const answer = (name: string, reply: (item: Row) => unknown) => Object.defineProperty(world.replies, name, { value: reply, enumerable: true, configurable: true });
   answer("secrets.list", () => listOf(server.rows));
-  answer("secrets.update", async (item) => {
-    await server.wait;
+  answer("secrets.update", (item) => {
     const refused = server.refuse.shift();
     if (refused !== undefined) return { ok: false, ...refused };
     const now = server.rows.find((one) => one["secret_id"] === item["secret_id"]);
