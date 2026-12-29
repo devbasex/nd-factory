@@ -30,8 +30,8 @@ const countKeyOf = (userId: string): RowKey => ({ pk: `USER#${userId}`, sk: "MAC
 type NewMachine = Omit<MachineRow, "incarnation" | "schema_version">;
 
 // マシンの行を強整合で 1 回読む。無い行と、読めない行（形が合わない版）は null（無いものとして扱う）
-export async function readMachine(db: Db, userId: Id<"usr">, machineId: Id<"mch">): Promise<MachineRow | null> {
-  const raw = await db.get("local", { pk: `USER#${userId}`, sk: `MACHINE#${machineId}` }, true);
+export async function readMachine(db: Db, userId: Id<"usr">, machineId: Id<"mch">, consistent = true): Promise<MachineRow | null> {
+  const raw = await db.get("local", { pk: `USER#${userId}`, sk: `MACHINE#${machineId}` }, consistent);
   if (raw === null) return null;
   const read = readRow(machineCodec, raw);
   return read.ok ? read.row : null;

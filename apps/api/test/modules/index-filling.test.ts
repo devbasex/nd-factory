@@ -10,8 +10,8 @@ type Read = { readonly operation: string; readonly item: object };
 
 // 後から足した索引と、それを読む操作。索引を足したら、読む操作をここに足す
 const READS: Readonly<Record<string, readonly Read[]>> = {
+  "listed-sessions": [{ operation: "local_sessions.list", item: { state: "active" } }],
   "container-sessions": [
-    { operation: "local_sessions.list", item: { state: "active" } },
     { operation: "local_sessions.list", item: { machine_id: MCH, container_id: sesOf(0), session_id: "talk-0" } },
   ],
 };

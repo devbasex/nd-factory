@@ -106,6 +106,11 @@ const sessionContainer = z.strictObject({
   // このセッションの待っている承認の依頼が変わると変わる値。フロントは、これが変わったときだけ approvals.list を読み直す（web-data.md の「承認待ちの読み直し」）。
   // GitHub を読まずに作り、中身に意味は無い。委任での読み出しと、値を作れなかったときは無い
   approvals_mark: z.string().min(1).max(64).optional(),
+  // このセッションのあるマシンの、会話の状態と問い・キューが変わると変わる値（cost.md の「変わったときの読み直し」）。中身に意味は無い。API はまだ返さない。返すようにした後も、委任での読み出しと、まだ届いていないときは無い
+  sessions_mark: z.string().min(1).max(64).optional(),
+  queues_mark: z.string().min(1).max(64).optional(),
+  // このセッションの会話の末尾に出すカードのもとが新しくできると変わる値。API はまだ返さない。返すようにした後も、まだ 1 つもできていないときと、委任での読み出しでは無い
+  cards_mark: z.string().min(1).max(64).optional(),
   // 別の PC で再開する（docs/nd-factory/session-move.md）。移していなければ、どれも無い。
   // moving_to は移す準備中の元の行が持つ移す先の PC、moved_to は移動済みの行が持つ今そのセッションのある PC、moved_from は移した先の行が持つ元の PC。
   // 移す準備の間と移した後は、同じ session_id の行が PC ごとにある

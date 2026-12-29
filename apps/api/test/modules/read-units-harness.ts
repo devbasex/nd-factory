@@ -124,9 +124,21 @@ function seedTalks(table: Table, { machine_id, now, incarnation }: Where, contai
     const base = { schema_version: 1 as const, version: 1, incarnation, machine_id, container_id: sesOf(container), session_id: `talk-${talk}`, expire_at: Math.floor((now + 29 * DAY) / 1000) };
     const files = Object.fromEntries(Array.from({ length: 2 }, (_, n) => [`${"ab".repeat(8)}-${n}`, { next_offset: 1_000_000, last: { offset: 990_000, length: 10_000, sha256: keyOf(n) }, last_at: at }]));
     const row: LocalSessionRow = { ...base, name: "acme", role: talk === 0 ? "organizer" : "conductor", started_at: at, files, next_seq: now, last_chunk_at: at, open_questions: [], state: { kind: "waiting", at }, ndf_version: "12.20.4" };
-    table.seed("local", writeRow(localSessionCodec, row));
+    table.seed("local", writeRow(localSessionCodec, { ...row, listed_container_id: base.container_id }));
     table.seed("local", writeRow(statusCodec, { ...base, status: { schema: 1 }, received_at: at }));
     for (let n = 0; n < subagents; n += 1) table.seed("local", writeRow(localSessionCodec, { ...row, agent_id: `agent-${n}` }));
+  }
+}
+
+// 動いているセッションの中の、終わった会話。会話の量が多くなるか、NDF を入れ替えるたびに続きの会話へ替わり、前の会話は 30 日残る（#2950）
+function seedEnded(table: Table, { machine_id, now, incarnation }: Where, container: number, count: number): void {
+  for (let n = 0; n < count; n += 1) {
+    const at = isoOf(now - 2 * DAY - (count - n) * 3_600_000);
+    const base = { schema_version: 1 as const, version: 1, incarnation, machine_id, container_id: sesOf(container), session_id: `ended-${n}`, expire_at: Math.floor((now + 20 * DAY) / 1000) };
+    const row: LocalSessionRow = { ...base, name: "acme", role: "organizer", started_at: at, files: {}, next_seq: now, last_chunk_at: at, open_questions: [], state: { kind: "ended", at }, ndf_version: "12.20.4", ...(n === 0 ? {} : { continues: `ended-${n - 1}` }) };
+    table.seed("local", writeRow(localSessionCodec, { ...row, listed_container_id: base.container_id }));
+    table.seed("local", writeRow(statusCodec, { ...base, status: { schema: 1 }, received_at: at }));
+    for (let k = 0; k < SUBAGENTS; k += 1) table.seed("local", writeRow(localSessionCodec, { ...row, agent_id: `agent-${k}` }));
   }
 }
 
@@ -143,18 +155,21 @@ export const busyMachine = (now: number): Pick<MachineRow, "recent_jtis" | "stat
   status_keys: Object.fromEntries(Array.from({ length: 256 }, (_, n) => [`${sesOf(n % (RUNNING + STOPPED))}#talk-${n}`, now - n])),
 });
 
-export function seedSessions(table: Table, where: Where, deleted = DELETED): void {
+export function seedSessions(table: Table, where: Where, deleted = DELETED, endedTalks = 0): void {
   for (let n = 0; n < RUNNING + STOPPED; n += 1) seedContainer(table, where, n, n < RUNNING ? "running" : "stopped");
   for (let n = 0; n < RUNNING + STOPPED + deleted; n += 1) seedTalks(table, where, n, TALKS, n < RUNNING + STOPPED + DELETED ? SUBAGENTS : 0);
+  for (let n = 0; n < RUNNING; n += 1) seedEnded(table, where, n, endedTalks);
 }
 
-export function realWorld(options: { deleted?: number; stoppedTalks?: number } & Parameters<typeof world>[0] = {}): World {
+/** listed が偽なら、会話の行を一覧の索引に載せる前のマシン。endedTalks は、動いているセッション 1 本ごとの終わった会話の数 */
+export function realWorld(options: { deleted?: number; stoppedTalks?: number; endedTalks?: number; listed?: boolean } & Parameters<typeof world>[0] = {}): World {
   const w = world(options);
   seedScope(w);
-  w.machine(MCH, OWNER, busyMachine(T0));
-  w.machine(MCH2, OWNER, busyMachine(T0));
+  const machine = { ...busyMachine(T0), ...(options.listed === false ? {} : { sessions_listed: true as const }) };
+  w.machine(MCH, OWNER, machine);
+  w.machine(MCH2, OWNER, machine);
   const where = { machine_id: MCH, now: T0, incarnation: INC };
-  seedSessions(w.table, where, options.deleted);
+  seedSessions(w.table, where, options.deleted, options.endedTalks);
   if (options.stoppedTalks !== undefined) seedTalks(w.table, where, RUNNING, options.stoppedTalks);
   return w;
 }
@@ -172,10 +187,10 @@ export function seedQueues(w: World, failed = 0): object[] {
   });
 }
 
-// 送った文は 24 時間残る。その多くは、ほかのセッションの会話への文である
-export function seedInputs(w: World, count: number): void {
+// 送った文は 24 時間残る。sent は、読むセッションが送ったもの（ほかのセッションの会話への文）の数
+export function seedInputs(w: Pick<World, "table">, count: number, sentCount = 2): void {
   for (let n = 0; n < count; n += 1) {
-    const sent = n < 2 ? { origin: "session_message" as const, from_session: { session_id: sesOf(0), short_id: 1, request_id: uuid(n) } } : {};
+    const sent = n < sentCount ? { origin: "session_message" as const, from_session: { session_id: sesOf(0), short_id: 1, request_id: uuid(n) } } : {};
     w.table.seed("local", writeRow(localInputCodec, { schema_version: 2, version: 1, incarnation: INC, machine_id: MCH, input_id: `inp_${uuid(n)}`, container_id: sesOf(1), session_id: "talk-0", question_id: null, answers: ["文".repeat(550)], state: "delivered", created_at: isoOf(T0), expire_at: Math.floor((T0 + DAY) / 1000), ...sent } as never));
   }
 }

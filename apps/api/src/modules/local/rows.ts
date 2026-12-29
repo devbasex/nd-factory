@@ -4,7 +4,7 @@ import type { SessionCommands } from "@nd-factory/contracts/session-commands";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import type { RowKey } from "@nd-factory/contracts/rows/common";
 import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localInputCodec, type LocalInputRow, localSessionCodec, localSessionRow, readMarkCodec, sessionCommandsCodec, sessionCommandsKey, statusCodec, statusRow, tailCodec, type LocalSessionRow, type SessionContainerRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
-import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db, Page, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import type { Retention } from "./consultations.ts";
@@ -123,6 +123,50 @@ export async function readContainerSessions(db: Db, machineId: Id<"mch">, contai
   return readListed(db, machineId, await ofContainers(db, machineId, containerIds), "SESSION#", 3);
 }
 
+// 本体の会話の行だけが、並べる列ごと載る索引（tables.ts）
+const LISTED_SESSIONS_INDEX = "listed-sessions";
+
+// 写していない世代の代わり。読むためだけに使い、書かない
+const FILLER_INCARNATION = "00000000-0000-4000-8000-000000000000";
+
+// 索引の 1 件を会話の行にする。鍵にある値は写していないので、鍵から戻す。写していない版と会話ログの位置は、行の形を通すためだけに補う
+function listedOf(machineId: Id<"mch">, raw: StoredRow): ListedSessionRow[] {
+  const [, container_id, session_id] = String(raw["sk"]).split("#");
+  const read = readRow(localSessionCodec, { ...raw, schema_version: 1, version: 1, incarnation: FILLER_INCARNATION, machine_id: machineId, container_id, session_id, files: {}, next_seq: 0 });
+  return read.ok ? [read.row] : [];
+}
+
+/**
+ * 動いている置き場の、本体の会話の行。1 つのセッションに、引継ぎで替わった終わった会話が 30 日分たまるので、行を 1 本ずつ（1 本 1 単位）でなく、索引でまとめて読む（#2950）。
+ * 索引を埋め終わるまでと、前からある行に listed_container_id を付け終わるまで（isListed が偽）は、本体の行から同じ値を読む
+ */
+export async function readLiveSessions(db: Db, machineId: Id<"mch">, containerIds: readonly string[], isListed: boolean): Promise<readonly ListedSessionRow[]> {
+  if (!isListed) return readContainerSessions(db, machineId, containerIds);
+  const found = await Promise.all(containerIds.map((id) => allPages((startKey) => db.queryNewIndex("local", LISTED_SESSIONS_INDEX, { partition: { column: "listed_container_id", value: id } }, { startKey }))));
+  const readable = found.filter((rows) => rows !== null);
+  if (readable.length < found.length) return readContainerSessions(db, machineId, containerIds);
+  // コンテナの ID はマシンの間で重なりうる。頁の間に起動の時刻が替わった会話は 2 回出うる
+  const rows = new Map(readable.flat().filter((raw) => raw["pk"] === partitionOf(machineId)).map((raw) => [String(raw["sk"]), raw]));
+  return [...rows].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([, raw]) => listedOf(machineId, raw));
+}
+
+// 1 回のハートビートで listed_container_id を付ける行の数
+const LISTED_PER_BEAT = 100;
+
+/** listed_container_id の無い、前からある本体の会話の行に付ける。どの行にも付いたら真を返す */
+export async function listSessionRows(db: Db, machineId: Id<"mch">): Promise<boolean> {
+  const sorts = [...new Set((await ofMachine(db, machineId, () => true)).map((raw) => String(raw["sk"])).filter((sk) => sk.split("#").length === 3))];
+  const rows = await db.getMany("local", sorts.map((sk) => ({ pk: partitionOf(machineId), sk })), true, ["pk", "sk", "container_id", "listed_container_id"]);
+  const left = rows.filter((raw) => raw["listed_container_id"] === undefined);
+  // 途中で消えた行は、条件が外れるだけで残りに数えない
+  await Promise.all(
+    left.slice(0, LISTED_PER_BEAT).map((raw) =>
+      writeOne(db, { table: "local", op: "update", key: { pk: String(raw["pk"]), sk: String(raw["sk"]) }, update: [{ kind: "set", path: "listed_container_id", value: raw["container_id"] }], condition: cond.exists("pk"), onConflict: "fail" }),
+    ),
+  );
+  return left.length <= LISTED_PER_BEAT;
+}
+
 // その本体の下のサブエージェントの会話の行だけを返す。TTL を過ぎてまだ消えていない行を除いてから SUBAGENT_LIST_MAX 件で切り、
 // 最後にチャンクを受けた時刻の新しい順に返す（期限切れの行が枠を埋めて、期限内の会話が欠けないようにする）
 export async function readSubagentSessions(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string, nowMs: number): Promise<readonly ListedSessionRow[]> {
@@ -132,6 +176,20 @@ export async function readSubagentSessions(db: Db, machineId: Id<"mch">, contain
     .filter((row) => !isExpired(row.expire_at, nowMs))
     .slice(0, SUBAGENT_LIST_MAX)
     .sort((a, b) => (b.last_chunk_at ?? "").localeCompare(a.last_chunk_at ?? ""));
+}
+
+// 状態を読む、置き場ごとの終わった会話の数。新しい会話の状態がまだ届かない間、フロントが前の会話の状態で補う
+const ENDED_STATUSES = 2;
+
+/** 一覧で状態を返す会話。終わっていない会話と、置き場ごとに新しく始まった 2 本。それより前の終わった会話の状態は、その会話を指して読む */
+export function withShownStatus(rows: readonly ListedSessionRow[]): readonly ListedSessionRow[] {
+  const newest = [...rows].sort((a, b) => b.started_at.localeCompare(a.started_at));
+  const seen = new Map<string, number>();
+  return newest.filter((row) => {
+    const nth = (seen.get(row.container_id) ?? 0) + 1;
+    seen.set(row.container_id, nth);
+    return nth <= ENDED_STATUSES || row.state?.kind !== "ended";
+  });
 }
 
 const STATUS_COLUMNS = Object.keys(statusRow.shape);
@@ -223,6 +281,7 @@ export async function buildSessionWrites(db: Db, machineId: Id<"mch">, sessions:
       ...(session.ndf_version === undefined ? {} : { ndf_version: session.ndf_version }),
       ...(session.container_name === undefined ? {} : { container_name: session.container_name }),
       ...(session.continues === undefined ? {} : { continues: session.continues }),
+      listed_container_id: session.container_id,
     };
     if (row === null) {
       return putIfAbsent({
@@ -372,7 +431,7 @@ export function buildAccept(machineId: Id<"mch">, session: LocalSessionRow | nul
           machine_id: machineId,
           container_id: item.container_id,
           session_id: item.session_id,
-          ...(agentId === null ? {} : { agent_id: agentId }),
+          ...(agentId === null ? { listed_container_id: item.container_id } : { agent_id: agentId }),
           ...(item.parent_file_id === undefined ? {} : { parent_file_id: item.parent_file_id }),
           ...(item.tool_use_id === undefined ? {} : { tool_use_id: item.tool_use_id }),
           // 名前・起動の時刻・NDF のバージョンは次のハートビートで入る（サブエージェントの会話は持たない）

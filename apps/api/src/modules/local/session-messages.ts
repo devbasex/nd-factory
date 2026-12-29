@@ -78,6 +78,9 @@ async function shownTarget(db: Db, userId: Id<"usr">, container: SessionContaine
   return { short_id: container.short_id, name: container.name ?? null };
 }
 
+// もう変わらない状態
+const SETTLED_STATES: ReadonlySet<LocalInputRow["state"]> = new Set(["delivered", "withdrawn"]);
+
 /** 知らせの文。送り直してよいかは、届いていないと確かかで分ける。理由の無い結果（前の版の nd ランタイム）は、確かめられないとみなす */
 const failureText = ({ failure, from_session, created_at }: LocalInputRow, to: number | null): string => {
   const sent = `${to === null ? "見られなくなったセッション" : shortSessionId(to)} へ送った指示（ID: ${from_session?.request_id}、${created_at} に送信）`;
@@ -129,7 +132,8 @@ export async function sessionMessageStatusOf(db: Db, machine: MachineRow, { sess
 }
 
 /** 送り元のセッション 1 つから送った文と状態を、送った順に返す。文は送り先のマシンの入力の行だけが持つので、持ち主のマシンの行から引く。本人のログインでなければ空。
- * 5 秒ごとに読み直すので、大きいマシンの行と全部の入力の行は結果整合で読んで候補を出し、返す文だけを強整合で読み直す（閉じた直後の文を、前の状態で返さない） */
+ * 短い間隔で読み直すので、大きいマシンの行と全部の入力の行は結果整合で読んで候補を出し、まだ変わりうる文だけを強整合で読み直す（閉じた直後の文を、前の状態で返さない）。
+ * 渡し終えた文と取り下げた文は、もう変わらないので読み直さない。多く送った会話では、これが 1 本 1 単位でたまる（#2950） */
 export const sessionMessagesListHandler: Handler = async (raw, ctx) => {
   if (!isSelf(ctx.principal)) return EMPTY_LIST;
   const { userId } = ctx.principal;
@@ -141,7 +145,7 @@ export const sessionMessagesListHandler: Handler = async (raw, ctx) => {
   const sent = await Promise.all(
     machines.map(async ({ machine_id }) => {
       const found = (await readInputs(ctx.db, machine_id, nowMs, false)).filter(({ from_session }) => from_session?.session_id === sessionId);
-      const rows = (await Promise.all(found.map(({ input_id }) => readInput(ctx.db, machine_id, input_id, nowMs)))).filter((row) => row !== null);
+      const rows = (await Promise.all(found.map((row) => (SETTLED_STATES.has(row.state) ? row : readInput(ctx.db, machine_id, row.input_id, nowMs))))).filter((row) => row !== null);
       const targets = new Map(await Promise.all([...new Set(rows.map(({ container_id }) => container_id))].map(async (id) => [id, await shownTarget(ctx.db, userId, await readContainer(ctx.db, machine_id, id))] as const)));
       return rows.map(({ container_id, session_id, input_id, answers, state, failure, dismissed, created_at }) => ({
         machine_id,
