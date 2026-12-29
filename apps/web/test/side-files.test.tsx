@@ -58,8 +58,8 @@ const file = (name: string): EditorFileEntry => ({ name, kind: "file" });
 const folder = (name: string): EditorFileEntry => ({ name, kind: "directory" });
 
 /** サイドバーにリポジトリ（kind が search なら検索）を出す */
-async function openSide({ talk = TALK, kind = "workspace", state = "running", onChoose = () => {} }: { talk?: typeof TALK | null; kind?: "workspace" | "search"; state?: string; onChoose?: () => void } = {}) {
-  const feed = { ...NO_FEED, kind: "ready", machines: [{ machine_id: "mch_1", state: "online", paused: false }], containers: [{ ...CONTAINER, state }] } as unknown as SessionFeed;
+async function openSide({ talk = TALK, kind = "workspace", state = "running", canRename = false, onChoose = () => {} }: { talk?: typeof TALK | null; kind?: "workspace" | "search"; state?: string; canRename?: boolean; onChoose?: () => void } = {}) {
+  const feed = { ...NO_FEED, kind: "ready", machines: [{ machine_id: "mch_1", state: "online", paused: false, editor_rename: canRename }], containers: [{ ...CONTAINER, state }] } as unknown as SessionFeed;
   const { host } = render(
     <SessionFeedContext value={feed}>
       <SideFiles client={client} io={io as unknown as ScreenIo} kind={kind} talk={talk as never} name="alpha" onChoose={onChoose} onOpenEditor={() => {}} />
@@ -182,6 +182,99 @@ describe("リポジトリが 2 つ以上あるとき", () => {
     unmountAll();
     const { names } = await openSide();
     expect(names()).toEqual(["/acme/web", "/acme/api", "/acme/later"]);
+  });
+});
+
+// 現状固定（#3399）
+describe("ツリーの読み込みと行の操作", () => {
+  const press = (element: Element | null, key: string) => act(() => void element!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+  const shown = () => openFilesOf(sessionFilesOf(PLACE)).list().map((one) => [one.path, one.preview]);
+  const failure = (host: HTMLElement) => host.querySelector('[data-part="files-failed"]');
+
+  it("一覧を読めなかったフォルダーがあれば伝え、「もう一度」でそのフォルダーだけを読み直す", async () => {
+    const src = relay.disk["src"]!;
+    delete relay.disk["src"];
+    const { host, row, names } = await openSide();
+    await link();
+    expect(failure(host)).toBeNull();
+    click(row("src"));
+    await wait(10);
+    expect([names(), failure(host) === null]).toEqual([["src", "README.md"], false]);
+    relay.disk["src"] = src;
+    relay.asked.length = 0;
+    click(failure(host)!.querySelector("button"));
+    await wait(10);
+    expect([names(), failure(host), listed()]).toEqual([["src", "src/env.ts", "README.md"], null, ["src"]]);
+  });
+
+  it("空のリポジトリでは空と伝え、根を読めなければ空とは言わない", async () => {
+    relay.disk[""] = [];
+    const empty = await openSide();
+    await link();
+    expect([empty.host.querySelectorAll(".nd-files > p.nd-note").length, failure(empty.host)]).toEqual([1, null]);
+    unmountAll();
+    forgetSessionFiles();
+    relay.disk = {};
+    const { host } = await openSide();
+    await link();
+    expect([host.querySelectorAll(".nd-files > p.nd-note").length, failure(host) === null]).toEqual([1, false]);
+  });
+
+  it("ファイルは、押すか Enter か Space で入れ替わるタブに、2 回押すと残るタブに開く", async () => {
+    const { row } = await openSide();
+    await link();
+    press(row("README.md"), "Enter");
+    await wait(10);
+    expect(shown()).toEqual([["README.md", true]]);
+    press(row("src"), " ");
+    await wait(10);
+    click(row("src/env.ts"));
+    await wait(10);
+    expect(shown()).toEqual([["src/env.ts", true]]);
+    act(() => void row("src/env.ts")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    await wait(10);
+    expect(shown()).toEqual([["src/env.ts", false]]);
+  });
+
+  it("行には、深さの分の字下げ・種類・開閉の印・選んだ印・場所の全体を付ける", async () => {
+    const { host, row } = await openSide();
+    await link();
+    const looks = (path: string) => {
+      const one = row(path) as HTMLElement;
+      return [one.style.paddingInlineStart, one.dataset["fileKind"], one.dataset["chosen"], one.title, one.querySelector(".nd-files-mark")!.textContent, host.querySelector(`[id="${one.getAttribute("aria-labelledby")}"]`)!.textContent!.trim()];
+    };
+    expect(looks("src").slice(1)).toEqual(["directory", expect.any(String), "src", "▸", "src"]);
+    click(row("src"));
+    await wait(10);
+    expect(looks("src")).toEqual(["calc(var(--space-2) + 0 * var(--space-3))", "directory", "true", "src", "▾", "src"]);
+    expect(looks("src/env.ts")).toEqual(["calc(var(--space-2) + 1 * var(--space-3))", "file", "false", "src/env.ts", "", "env.ts"]);
+  });
+
+  it.each([
+    ["フォルダーの中", [], ["src"], "src/env.ts", "src/new.ts", "src"],
+    ["根", [], [], "README.md", "new.ts", ""],
+    ["2 つ以上あるときの主リポジトリの根", [{ repo: "acme/api", cloned: true }], [], "README.md", "new.ts", ""],
+    ["サブリポジトリ", [{ repo: "acme/api", cloned: true }], ["/acme/api"], "/acme/api/README.md", "/acme/api/new.ts", "/acme/api"],
+  ] as const)("名前を変えると（%s）、そのフォルダーだけを読み直し、新しい行を選び直す", async (_where, others, opens, from, to, folderPath) => {
+    relay.others = [...others];
+    relay.disk["/acme/api"] = [file("README.md")];
+    const { host, row, names } = await openSide({ canRename: true });
+    await link();
+    for (const path of opens) {
+      click(row(path));
+      await wait(10);
+    }
+    act(() => (row(from) as HTMLElement).focus());
+    press(row(from), "F2");
+    expect(host.querySelector("dialog")).not.toBeNull();
+    click(buttonNamed(host.querySelector("dialog")!, "キャンセル"));
+    act(() => (row(from) as HTMLElement).focus());
+    relay.asked.length = 0;
+    relay.disk[folderPath] = relay.disk[folderPath]!.map((one) => (from.endsWith(one.name) ? file("new.ts") : one));
+    await act(async () => void (await openFilesOf(sessionFilesOf(PLACE)).rename(from, "new.ts")));
+    await wait(100);
+    expect([names().includes(from), row(to)?.getAttribute("data-chosen"), listed()]).toEqual([false, "true", [folderPath]]);
+    expect(document.activeElement).toBe(row(to));
   });
 });
 
