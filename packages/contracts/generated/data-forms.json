@@ -1,5 +1,5 @@
 {
-  "digest": "5da7878a251b3db1",
+  "digest": "6f8035237353a162",
   "forms": {
     "db-audit/audit": {"written":"49384579bc521bd7","readable":["49384579bc521bd7"]},
     "db-connectors/connector_app": {"written":"00abdff5ace2fe52","readable":["00abdff5ace2fe52"]},
@@ -43,6 +43,7 @@
     "db-local/ndf_values": {"written":"2f9ddaad533e236f","readable":["2f9ddaad533e236f"]},
     "db-local/ndf_view": {"written":"e808c08747a02982","readable":["e808c08747a02982"]},
     "db-local/own_issues": {"written":"4ccccb7f431614c0","readable":["4ccccb7f431614c0"]},
+    "db-local/project_purge_mark": {"written":"c223d56f064699a2","readable":["c223d56f064699a2"]},
     "db-local/purge_mark": {"written":"8da1f1e87bbbec1d","readable":["8da1f1e87bbbec1d"]},
     "db-local/queue_view": {"written":"31d30e569ec0d671","readable":["31d30e569ec0d671"]},
     "db-local/read_mark": {"written":"55c880d5c01bc4c7","readable":["55c880d5c01bc4c7"]},
@@ -80,6 +81,7 @@
     "db-projects/primary_repository": {"written":"74e631a53af07a3a","readable":["74e631a53af07a3a"]},
     "db-projects/project": {"written":"bdc367e2e2509343","readable":["bdc367e2e2509343"]},
     "db-projects/repository": {"written":"6c31fde98a747b1b","readable":["6c31fde98a747b1b"]},
+    "db-saas/archived_projects_mark": {"written":"0743418efb2ebb8e","readable":["0743418efb2ebb8e"]},
     "db-saas/developer_mode": {"written":"9a54c62acc6cd01b","readable":["9a54c62acc6cd01b"]},
     "db-saas/global_flag": {"written":"cb98a15e71f57eed","readable":["cb98a15e71f57eed"]},
     "db-saas/notice_flag_mark": {"written":"ae5d41fed3e3a033","readable":["ae5d41fed3e3a033"]},

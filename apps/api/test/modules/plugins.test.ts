@@ -1,4 +1,5 @@
 import { createHash, generateKeyPairSync } from "node:crypto";
+import { PLUGIN_CONTENTS_MAX } from "@nd-factory/contracts/plugins";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { githubInstallationCodec, repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
@@ -113,6 +114,37 @@ const REPOS: Record<string, Repo> = {
         "plugins/go-lsp/README.md": "x",
         "plugins/asks-in-list/README.md": "x",
         ...under("plugins/both", { ...manifest("both"), "commands/run.md": "x", "extra/SKILL.md": "x" }),
+      },
+    },
+  },
+  // 中身の宣言の書き方ごとの形
+  "acme-open/shapes": {
+    isPublic: true,
+    commits: {
+      [SHA]: {
+        ...under("declared", {
+          ...manifest("declared", {
+            skills: ["./extra", "./gone"],
+            commands: ["./more/ship.md", "./missing"],
+            agents: { reviewer: {}, planner: {} },
+            hooks: { Stop: [] },
+            mcpServers: ["./servers.json", { inline: { url: "https://mcp.example.com/v1" } }],
+            lspServers: "./gone-lsp.json",
+            experimental: { monitors: "./watch.json" },
+          }),
+          "skills/one/SKILL.md": "x",
+          "skills/one/deep/er/SKILL.md": "x",
+          "extra/two/SKILL.md": "x",
+          "commands/unused.md": "x",
+          "more/ship.md": "x",
+          "servers.json": JSON.stringify({ mcpServers: { filed: { command: "node" } } }),
+          "watch.json": JSON.stringify([{ name: "deploys" }, {}]),
+          "bin/tools/run": "x",
+        }),
+        ...under("root-skill", { ...manifest("root-skill", { monitors: { any: 1 } }), "SKILL.md": "x" }),
+        ...under("lost-monitors", { ...manifest("lost-monitors", { monitors: "./gone.json" }), "commands/a.md": "x", "commands/b.txt": "x" }),
+        ...under("many-files", { ...manifest("many-files", { hooks: Array.from({ length: 20 }, () => "./h.json") }), "h.json": "{}" }),
+        ...under("many-contents", manifest("many-contents", { mcpServers: Object.fromEntries(Array.from({ length: PLUGIN_CONTENTS_MAX + 1 }, (_, n) => [`s${n}`, {}])) })),
       },
     },
   },
@@ -350,6 +382,21 @@ describe("名前と中身の判定", () => {
     const at = setup();
     await at.added(ME, "acme-open/skills", "broken");
     expect((await at.list())[0]!["contents"]).toEqual([{ kind: "hook", name: "hooks/hooks.json" }, { kind: "mcp_server", name: ".mcp.json" }]);
+  });
+
+  // 現状固定（#3424）
+  it.each([
+    ["declared", ["skill/one", "skill/two", "skill/./gone", "command/ship", "command/./missing", "agent/reviewer", "agent/planner", "hook/Stop", "mcp_server/filed", "mcp_server/inline", "lsp_server/./gone-lsp.json", "monitor/deploys", "monitor/monitor", "executable/tools/run"]],
+    ["root-skill", ["skill/root-skill", "monitor/monitor"]],
+    ["lost-monitors", ["command/a", "monitor/./gone.json"]],
+  ])("宣言の書き方ごとに、中身を決まった順に並べる: %s", async (path, expected) => {
+    const at = setup();
+    await at.added(ME, "acme-open/shapes", path);
+    expect(((await at.list())[0]!["contents"] as { kind: string; name: string }[]).map(({ kind, name }) => `${kind}/${name}`)).toEqual(expected);
+  });
+
+  it.each(["many-files", "many-contents"])("読むファイルか中身の数が上限を超えれば、409 plugin_too_large で断る: %s", async (path) => {
+    expect(await setup().add(ME, "acme-open/shapes", path)).toEqual(refusal(409, "plugin_too_large"));
   });
 
   it("GitHub の呼び出しの上限に当たれば 503 で断り、一覧は中身を除いて返す", async () => {

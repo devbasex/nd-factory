@@ -1,12 +1,15 @@
 import { readRow, RowCodecError, rowReplaceOf, sameValue, type AnyRowCodec, type RowCodecErrorCode } from "@nd-factory/contracts/row-codec";
 import { TABLE_PURPOSES, type RowSpec, type TablePurpose, type TableSpec } from "@nd-factory/contracts/tables";
 import type { Clock } from "@nd-factory/core/clock";
-import { replaceIfUnchanged, writeAtomically } from "@nd-factory/core/conditional-write";
+import { putIfAbsent, replaceIfUnchanged, rowToCreate, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, Row, RowKey, StoredRow } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
+import { assignmentCodec } from "@nd-factory/contracts/rows/projects";
+import { archivedProjectsMarkCodec, archivedProjectsMarkKey } from "@nd-factory/contracts/rows/saas";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { Id } from "@nd-factory/core/ids";
 import type { Context } from "aws-lambda";
+import { projectPurgeMark } from "../modules/projects/purge-mark.ts";
 import { assignFirstSaasOwnerByMigration, readMark } from "../modules/saas/owners.ts";
 
 // 表の移し（docs/nd-factory/detail/database.md の「行の版を上げる」、受け入れ条件 9）。保存の形が読み手の見る形と違う行を、書き手の版の行全体へ書き直す。
@@ -238,8 +241,11 @@ export function createMigrateHandler(deps: MigrateHandlerDeps): (event: MigrateE
     const fields = { purpose: event.purpose, refused, refusedByReason };
     if (refused > 0) log.error("migrate_done", fields);
     else log.info("migrate_done", fields);
-    // db-saas を移し終えたら、導入の時の移行（最初の SaaS オーナー）を流す。何度流しても結果は変わらない
-    if (event.purpose === "saas") await migrateSaas({ ...deps, log, remainingMs: () => context.getRemainingTimeInMillis() }, migrateId);
+    // db-saas を移し終えたら、導入の時の移行（最初の SaaS オーナーと、前にアーカイブしたプロジェクトの削除待ちの行）を流す。何度流しても結果は変わらない
+    if (event.purpose !== "saas") return;
+    const work: MigrateDeps = { ...deps, log, remainingMs: () => context.getRemainingTimeInMillis() };
+    await migrateSaas(work, migrateId);
+    await markArchivedProjects(work);
   };
 }
 
@@ -273,4 +279,28 @@ export async function migrateSaas(deps: MigrateDeps, migrateId: string): Promise
   }
   const result = await assignFirstSaasOwnerByMigration(deps.db, deps.clock, userId, migrateId);
   deps.log.info("saas_first_owner", { result });
+}
+
+// 前に永久にアーカイブしたプロジェクトへ、削除待ちの行を足す 1 回の移行（docs/nd-factory/detail/database.md の「永久にアーカイブしたプロジェクトの片付け」）。
+// 割り当ての履歴のアーカイブの行（team_id の無い行）を表 projects の全走査で探し、その確定の時刻をアーカイブの時刻にする。もう削除待ちの行があれば変えない。
+// 最後まで走査して読めない行が無かったときだけ、終えた印を書く。印が無ければ、次の回が初めからやり直す
+export async function markArchivedProjects(deps: MigrateDeps): Promise<void> {
+  if ((await deps.db.get("saas", archivedProjectsMarkKey(), true)) !== null) return;
+  let [marked, refused] = [0, 0];
+  const scanned = await scanTable({ purpose: "projects", cursor: null }, deps, async (raw) => {
+    if (!String(raw["sk"]).startsWith("ASSIGN#")) return;
+    const read = readRow(assignmentCodec, raw);
+    if (!read.ok) {
+      refused += 1;
+      return;
+    }
+    if (read.row.team_id !== undefined) return;
+    if ((await writeAtomically(deps.db, [projectPurgeMark(read.row.project_id, read.row.confirmed_at, "return_existing")])).ok) marked += 1;
+  });
+  if (!scanned.done || refused > 0) {
+    deps.log.error("archived_projects_mark", { result: scanned.done ? "row_unreadable" : "scan_incomplete", marked, refused });
+    return;
+  }
+  await writeAtomically(deps.db, [putIfAbsent({ table: "saas", item: rowToCreate(archivedProjectsMarkCodec, { marked_at: deps.clock.iso() }), onConflict: "return_existing" })]);
+  deps.log.info("archived_projects_mark", { result: "marked", marked });
 }

@@ -13,6 +13,7 @@ import { isSolo, readTeam } from "../teams/teams.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { withoutCloudFederation } from "./cloud-federation.ts";
 import { primaryClaim } from "./primary-repository.ts";
+import { projectPurgeMark } from "./purge-mark.ts";
 import { type Loaded, loadProject, ownedProject, ownedTeam, repositoriesOf } from "./rows.ts";
 
 // project_transfers.list・create・accept・delete と projects.archive、定期の処理が呼ぶ移しの続き。
@@ -191,12 +192,19 @@ export const transfersDeleteHandler =
 export const archiveBlock = async (db: Db, row: ProjectRow): Promise<string | null> => blockedBy(row) ?? ((await runningOf(db, row)) > 0 ? "sessions_not_stopped" : null);
 
 /**
- * 今の割り当てを外す書き込み。archiveBlock で確かめた行を渡す。確かめた後に始まったセッションがあれば、プロジェクトの行の版が変わって外れる（local/session-containers/starts.ts の startable）。
+ * 今の割り当てを外し、1 年の後に消す削除待ちの行を足す書き込み。archiveBlock で確かめた行を渡す。確かめた後に始まったセッションがあれば、プロジェクトの行の版が変わって外れる（local/session-containers/starts.ts の startable）。
  * 割り当ての無いプロジェクトは、どのチームからも見えない
  */
 export function archiveWrites(clock: Clock, { project, person, seatCheck }: Pick<Extract<Awaited<ReturnType<typeof ownedProject>>, { ok: true }>, "project" | "person" | "seatCheck">, onConflict: TransactItem["onConflict"]): TransactItem[] {
-  const archived = rowToCreate(assignmentCodec, { assign_id: newIdempotencyKey(clock), project_id: project.row.project_id, confirmed_by: person, confirmed_at: clock.iso() });
-  return [replaceProject(project, unassigned(project.row), undefined, onConflict), putIfAbsent({ table: "projects", item: archived, onConflict: "state_mismatch" }), seatCheck];
+  const { project_id } = project.row;
+  const archivedAt = clock.iso();
+  const archived = rowToCreate(assignmentCodec, { assign_id: newIdempotencyKey(clock), project_id, confirmed_by: person, confirmed_at: archivedAt });
+  return [
+    replaceProject(project, unassigned(project.row), undefined, onConflict),
+    putIfAbsent({ table: "projects", item: archived, onConflict: "state_mismatch" }),
+    projectPurgeMark(project_id, archivedAt, "state_mismatch"),
+    seatCheck,
+  ];
 }
 
 export const projectsArchiveHandler =

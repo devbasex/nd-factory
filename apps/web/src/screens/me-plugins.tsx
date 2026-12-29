@@ -1,5 +1,5 @@
 import { connectorsOn } from "@nd-factory/contracts/connectors";
-import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
@@ -15,7 +15,7 @@ import { type Notice, usePluginRemoval } from "./plugin-removal.ts";
 import { type ItemView, useOpenItem } from "./settings/settings-frame.tsx";
 import type { GroupScope } from "./shared/account-groups.ts";
 import { type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
-import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
+import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "./shared/read.ts";
 
 // R14 の「プラグイン」（docs/nd-factory/plugins.md の「「プラグイン」のページ」）。アカウントに入れたプラグインと Skill・つないだコネクタの一覧・有効と無効・削除。?add=1 の間は、追加するページを代わりに出す。
 // フィーチャートグル plugins が Off の間は、me.tsx がこの一覧を描かず、項目は「シークレット」のままにする
@@ -68,28 +68,30 @@ function PluginsWithConnectors({ types, ...props }: Props & Pick<Connectors, "ty
   return <Plugins {...props} connectors={useConnectors(props.client, props.io, types, props.group, props.ready)} />;
 }
 
-function Plugins({ client, io, group, onCount, connectors }: Props & { connectors: Connectors | null }) {
-  const { t } = useI18n();
-  const spec = useMemo(
-    (): ReadSpec<"R14", Plugin[]> => ({
-      reads: [{ op: "plugins.list", item: {}, pages: "all" }],
-      snapshot: { kind: "plugins", targetId: "self" },
-      offline: "readable",
-      returnTo: "/me",
-      select: (parts) => rowsOf<Plugin>(parts["plugins.list"]),
-    }),
-    [],
-  );
-  const read = useScreenRead(spec, client, io);
-  const online = io.online();
+const READ_PLUGINS: ReadSpec<"R14", Plugin[]> = {
+  reads: [{ op: "plugins.list", item: {}, pages: "all" }],
+  snapshot: { kind: "plugins", targetId: "self" },
+  offline: "readable",
+  returnTo: "/me",
+  select: (parts) => rowsOf<Plugin>(parts["plugins.list"]),
+};
+
+type PluginsRead = ScreenReadView<Plugin[]>;
+
+function usePluginsRead(client: Props["client"], io: ScreenIo): PluginsRead {
+  const read = useScreenRead(READ_PLUGINS, client, io);
   const { reload } = read;
   // つながらないまま開いたら、つながったときに読む
-  const unreadOffline = online && read.kind === "offline";
+  const unreadOffline = io.online() && read.kind === "offline";
   useEffect(() => {
     if (unreadOffline) reload();
   }, [unreadOffline, reload]);
-  const plugins = valueOf(read);
+  return read;
+}
 
+/** 有効と無効の切り替えと削除。shown は、押した結果を重ねた一覧。読めていなければ null */
+function usePluginActions(client: Props["client"], io: ScreenIo, read: PluginsRead, connectors: Connectors | null) {
+  const plugins = valueOf(read);
   const save = useInstantSave<Plugin, "R14">(client, io, {
     returnTo: "/me",
     read,
@@ -98,18 +100,6 @@ function Plugins({ client, io, group, onCount, connectors }: Props & { connector
     confirmed: ({ version }, after) => ({ ...after, version: version as number }),
   });
   const removal = usePluginRemoval(client, io);
-  const shown = plugins?.map((plugin) => save.shown(plugin.plugin_id) ?? plugin) ?? null;
-  const linked = connectors?.rows ?? [];
-  const all = shown === null ? null : shown.length + linked.length;
-  const enabled = [...(shown ?? []), ...linked].filter((one) => one.enabled).length;
-  useEffect(() => onCount(all === null ? null : { all, enabled }), [all, enabled, onCount]);
-
-  const adding = useSearchParams()[0].get("add") === "1";
-  const [find, setFind] = useState("");
-  const [kind, setKind] = useState<PluginKind>("all");
-  // 最後に押した行。まとまりを移ると行が作り直されるので、フォーカスを返すのに使う
-  const touched = useRef<string | null>(null);
-
   const toggle = (plugin: Plugin) => {
     removal.clear();
     connectors?.clear();
@@ -129,58 +119,81 @@ function Plugins({ client, io, group, onCount, connectors }: Props & { connector
     connectors?.clear();
     void removal.remove(plugin);
   };
+  return { save, removal, shown: plugins?.map((plugin) => save.shown(plugin.plugin_id) ?? plugin) ?? null, toggle, remove };
+}
+type PluginActions = ReturnType<typeof usePluginActions>;
 
-  const unread = read.kind === "error" || read.kind === "notFound" || read.kind === "held" || (online && read.kind === "rows" && read.failedAt !== null);
-  const found = shown?.filter((plugin) => MATCHES[kind](plugin) && plugin.name.includes(find.trim().toLowerCase())) ?? [];
-  const foundLinked = kind === "skills" ? [] : linked.filter(({ connector }) => connectors?.nameOf(connector).toLowerCase().includes(find.trim().toLowerCase()));
+type Found = { plugins: readonly Plugin[]; linked: NonNullable<Connectors["rows"]>; isNothing: boolean };
+
+/** 種類と検索の語に当たるもの */
+function foundIn(shown: readonly Plugin[] | null, connectors: Connectors | null, kind: PluginKind, find: string): Found {
+  const word = find.trim().toLowerCase();
+  const plugins = shown?.filter((plugin) => MATCHES[kind](plugin) && plugin.name.includes(word)) ?? [];
+  if (connectors === null || kind === "skills") return { plugins, linked: [], isNothing: plugins.length === 0 };
+  const linked = connectors.rows?.filter(({ connector }) => connectors.nameOf(connector).toLowerCase().includes(word)) ?? [];
   // コネクタを読めていない間は、何も無いとは言わない
-  const isNothing = found.length === 0 && foundLinked.length === 0 && (connectors === null || connectors.rows !== null || kind === "skills");
-  const isEmpty = all === 0 && kind === "all" && isNothing;
-  const section = (on: boolean): ReactNode => {
-    const rows = found.filter((plugin) => plugin.enabled === on);
-    const linkedRows = foundLinked.filter((row) => row.enabled === on);
-    if (rows.length === 0 && linkedRows.length === 0) return null;
-    const title = t(on ? "screens.plugins.on" : "screens.plugins.off");
-    return (
-      <section aria-label={title} data-group={on ? "on" : "off"}>
-        <h2>{title}</h2>
-        {connectors === null || linkedRows.length === 0 ? null : (
-          <>
-            <h3>{t("screens.plugins.connectors")}</h3>
-            <ul className="nd-plugin-rows">
-              {linkedRows.map((row) => (
-                <ConnectorItem key={row.connection_id} {...{ row, connectors, online }} />
-              ))}
-            </ul>
-          </>
-        )}
-        {rows.length === 0 ? null : (
-          <>
-            {linkedRows.length === 0 ? null : <h3>{t("screens.connectors.others")}</h3>}
-            <ul className="nd-plugin-rows">
-              {rows.map((plugin) => (
-                <PluginItem key={plugin.plugin_id} {...{ plugin, online, save, touched }} busy={removal.busy} onToggle={() => toggle(plugin)} onRemove={() => remove(plugin)} />
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
-    );
-  };
+  return { plugins, linked, isNothing: plugins.length === 0 && linked.length === 0 && connectors.rows !== null };
+}
 
-  if (adding) return <PluginAdd {...{ client, io, plugins, connectors }} />;
+function Plugins({ client, io, group, onCount, connectors }: Props & { connectors: Connectors | null }) {
+  const { t } = useI18n();
+  const online = io.online();
+  const read = usePluginsRead(client, io);
+  const actions = usePluginActions(client, io, read, connectors);
+  const { shown, removal } = actions;
+  const linked = connectors?.rows ?? [];
+  const all = shown === null ? null : shown.length + linked.length;
+  const enabled = [...(shown ?? []), ...linked].filter((one) => one.enabled).length;
+  useEffect(() => onCount(all === null ? null : { all, enabled }), [all, enabled, onCount]);
+
+  const adding = useSearchParams()[0].get("add") === "1";
+  const [find, setFind] = useState("");
+  const [kind, setKind] = useState<PluginKind>("all");
+  // 最後に押した行。まとまりを移ると行が作り直されるので、フォーカスを返すのに使う
+  const touched = useRef<string | null>(null);
+  if (adding) return <PluginAdd {...{ client, io, connectors }} plugins={valueOf(read)} />;
+
+  const found = foundIn(shown, connectors, kind, find);
   return (
     <section className="nd-plugins" data-part="plugins">
+      <ListNotes {...{ read, online, connectors, found }} isShared={group !== undefined} />
+      <RemovalNotice notice={removal.notice} busy={removal.busy} online={online} />
+      {shown === null ? null : (
+        <>
+          <input type="search" aria-label={t("screens.plugins.find")} placeholder={t("screens.plugins.find")} value={find} onChange={(event) => setFind(event.target.value)} />
+          <KindSwitch kind={kind} onKind={setKind} />
+          {found.isNothing ? <NothingFound isEmpty={all === 0 && kind === "all"} /> : null}
+          <PluginGroup isOn {...{ found, connectors, online, actions, touched }} />
+          <PluginGroup isOn={false} {...{ found, connectors, online, actions, touched }} />
+          {kind === "connectors" ? null : <BuiltIn />}
+          <p>
+            <Link data-part="add-more" to={PLUGIN_ADD_PATH}>
+              {t("screens.plugins.add.open")}
+            </Link>
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+const isUnread = (read: PluginsRead, online: boolean): boolean => read.kind === "error" || read.kind === "notFound" || read.kind === "held" || (online && read.kind === "rows" && read.failedAt !== null);
+
+/** 一覧の上の案内と、つながらない・読めないの知らせ */
+function ListNotes({ read, online, connectors, found, isShared }: { read: PluginsRead; online: boolean; connectors: Connectors | null; found: Found; isShared: boolean }) {
+  const { t } = useI18n();
+  return (
+    <>
       <p data-part="guide">
         {t("screens.plugins.guide")} <Link to={`${routePath("R14")}?item=secrets`}>{t("screens.plugins.secrets")}</Link>
       </p>
-      {group !== undefined ? <p className="nd-note">{t("screens.accountGroups.pluginsShared")}</p> : null}
+      {isShared ? <p className="nd-note">{t("screens.accountGroups.pluginsShared")}</p> : null}
       {online ? null : <p role="status">{t("screens.plugins.offline")}</p>}
       {read.kind === "loading" ? <p role="status">{t("common.loading")}</p> : null}
-      {unread ? (
+      {isUnread(read, online) ? (
         <div role="alert">
           <p>{t("screens.plugins.unread")}</p>
-          <Button variant="primary" onClick={reload}>
+          <Button variant="primary" onClick={read.reload}>
             {t("screens.plugins.readAgain")}
           </Button>
         </div>
@@ -188,38 +201,74 @@ function Plugins({ client, io, group, onCount, connectors }: Props & { connector
       {connectors === null ? null : (
         <>
           <ConnectorsUnread {...{ connectors, online }} />
-          {foundLinked.some(({ connection_id }) => connection_id === connectors.at) ? null : <ConnectorNotes {...{ connectors, online }} />}
+          {found.linked.some(({ connection_id }) => connection_id === connectors.at) ? null : <ConnectorNotes {...{ connectors, online }} />}
         </>
       )}
-      <RemovalNotice notice={removal.notice} busy={removal.busy} online={online} />
-      {shown === null ? null : (
+    </>
+  );
+}
+
+/** 当てはまるものが無いときの文。isEmpty は、絞っていなくても 1 つも無いか */
+function NothingFound({ isEmpty }: { isEmpty: boolean }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <p data-part="nothing">{t(isEmpty ? "screens.plugins.empty" : "screens.plugins.none")}</p>
+      {isEmpty ? (
+        <p>
+          <Link className="nd-button" data-variant="primary" data-part="add-first" to={PLUGIN_ADD_PATH}>
+            {t("screens.plugins.add.title")}
+          </Link>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** nd-factory が初めから渡すもの */
+function BuiltIn() {
+  const { t } = useI18n();
+  return (
+    <details data-part="built-in">
+      <summary>{t("screens.plugins.builtIn.title")}</summary>
+      <p>
+        <strong>ndf</strong> <span className="nd-badge">{t("screens.plugins.kind.plugin")}</span>
+      </p>
+      <p className="nd-note">{t("screens.plugins.builtIn.ndf")}</p>
+    </details>
+  );
+}
+
+type GroupProps = { isOn: boolean; found: Found; connectors: Connectors | null; online: boolean; actions: PluginActions; touched: ItemProps["touched"] };
+
+/** 有効か無効のまとまり。コネクタを先に分けて並べる */
+function PluginGroup({ isOn, found, connectors, online, actions: { save, removal, toggle, remove }, touched }: GroupProps) {
+  const { t } = useI18n();
+  const rows = found.plugins.filter((plugin) => plugin.enabled === isOn);
+  const linkedRows = found.linked.filter((row) => row.enabled === isOn);
+  if (rows.length === 0 && linkedRows.length === 0) return null;
+  const title = t(isOn ? "screens.plugins.on" : "screens.plugins.off");
+  return (
+    <section aria-label={title} data-group={isOn ? "on" : "off"}>
+      <h2>{title}</h2>
+      {connectors === null || linkedRows.length === 0 ? null : (
         <>
-          <input type="search" aria-label={t("screens.plugins.find")} placeholder={t("screens.plugins.find")} value={find} onChange={(event) => setFind(event.target.value)} />
-          <KindSwitch kind={kind} onKind={setKind} />
-          {!isNothing ? null : <p data-part="nothing">{t(isEmpty ? "screens.plugins.empty" : "screens.plugins.none")}</p>}
-          {isEmpty ? (
-            <p>
-              <Link className="nd-button" data-variant="primary" data-part="add-first" to={PLUGIN_ADD_PATH}>
-                {t("screens.plugins.add.title")}
-              </Link>
-            </p>
-          ) : null}
-          {section(true)}
-          {section(false)}
-          {kind === "connectors" ? null : (
-            <details data-part="built-in">
-              <summary>{t("screens.plugins.builtIn.title")}</summary>
-              <p>
-                <strong>ndf</strong> <span className="nd-badge">{t("screens.plugins.kind.plugin")}</span>
-              </p>
-              <p className="nd-note">{t("screens.plugins.builtIn.ndf")}</p>
-            </details>
-          )}
-          <p>
-            <Link data-part="add-more" to={PLUGIN_ADD_PATH}>
-              {t("screens.plugins.add.open")}
-            </Link>
-          </p>
+          <h3>{t("screens.plugins.connectors")}</h3>
+          <ul className="nd-plugin-rows">
+            {linkedRows.map((row) => (
+              <ConnectorItem key={row.connection_id} {...{ row, connectors, online }} />
+            ))}
+          </ul>
+        </>
+      )}
+      {rows.length === 0 ? null : (
+        <>
+          {linkedRows.length === 0 ? null : <h3>{t("screens.connectors.others")}</h3>}
+          <ul className="nd-plugin-rows">
+            {rows.map((plugin) => (
+              <PluginItem key={plugin.plugin_id} {...{ plugin, online, save, touched }} busy={removal.busy} onToggle={() => toggle(plugin)} onRemove={() => remove(plugin)} />
+            ))}
+          </ul>
         </>
       )}
     </section>

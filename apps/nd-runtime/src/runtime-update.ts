@@ -17,7 +17,7 @@ import { reloadService, restartCommand, RUNTIME_FILE } from "./install.ts";
 import type { Io } from "./io.ts";
 import { openLog, type RuntimeLog } from "./logs.ts";
 import type { RuntimeContainer } from "./runtime-container.ts";
-import { nodeMarker, type NodeEnv, nodeSwitchState, rollbackNode, RUNNING_NODE, runningOn, settleNode, switchNode } from "./node-switch.ts";
+import { ensureLauncher, nodeMarker, type NodeEnv, nodeSwitchState, rollbackNode, RUNNING_NODE, runningOn, settleNode, switchNode } from "./node-switch.ts";
 import { detectOwnService } from "./own-service.ts";
 import { hasReceived, isRunning, readReceipts, receivedAfter, refusalOf, type ReleaseReceipts, type ReleaseRefusal, writeReceipts } from "./release-receipts.ts";
 import { REQUEST_SPACING_MS } from "./schedule.ts";
@@ -345,6 +345,10 @@ function createNodeMove(deps: RuntimeUpdaterDeps, node: NodeEnv, settled: () => 
     /** 起動のとき。移る要があれば真 */
     begin: async (): Promise<boolean> => {
       own = (await detectOwnService(io, dir)) !== null;
+      // 入口を置かない前の版で同梱の Node.js へ移り終えた PC にも置く。置けなくても、常駐は動き続ける
+      await ensureLauncher(dir, io).catch((error: unknown) => {
+        deps.log("node_switch_failed", { node: node.version, reason: "launcher_write_failed", code: error instanceof Error && "code" in error ? String(error.code) : "error" });
+      });
       return (await nodeSwitchTarget()) !== null;
     },
     moveNode,
