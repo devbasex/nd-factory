@@ -27,7 +27,7 @@ it("help.json が、固定した NDF の目次の形に通る", () => {
 });
 
 it("載せると決めた今の文書がすべて目次にあり、本文に入っている", () => {
-  const left = ["browser-extension-store.md", "ci-checks.md", "editor-measurement.md", "retire-accounts-table.md"];
+  const left = ["browser-extension-store.md", "ci-checks.md", "editor-measurement.md", "retire-accounts-table.md", "retire-unused-tables.md"];
   const operations = readdirSync(join(ROOT, "docs/operations")).filter((name) => name.endsWith(".md") && !left.includes(name));
   const wanted = [
     ...operations.map((name) => ({ repository: undefined, path: `docs/operations/${name}` })),

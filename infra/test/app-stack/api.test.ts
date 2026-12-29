@@ -52,9 +52,9 @@ describe("AppStack の API の関数", () => {
     expect(fn.props["Timeout"]).toBe(API_FUNCTION_TIMING.functionTimeoutSeconds);
   });
 
-  it("api-fn の権限は 9 つの表の読み書きと、利用者プールの 3 つの管理の操作で、古い表に権限を持たない", () => {
+  it("api-fn の権限は 7 つの表の読み書きと、利用者プールの 3 つの管理の操作で、古い表に権限を持たない", () => {
     const statements = apiStatements(built.template);
-    const tableIds = ["acme-test-db-users", "acme-test-db-teams", "acme-test-db-projects", "acme-test-db-sprints", "acme-test-db-events", "acme-test-db-decisions", "acme-test-db-notices", "acme-test-db-audit", "acme-test-db-idempotency"].map(
+    const tableIds = ["acme-test-db-users", "acme-test-db-teams", "acme-test-db-projects", "acme-test-db-decisions", "acme-test-db-notices", "acme-test-db-audit", "acme-test-db-idempotency"].map(
       (name) => tableNamed(built.template, name).id,
     );
     const dynamo = JSON.stringify(statements.filter((s) => [s.Action].flat().some((a) => String(a).startsWith("dynamodb:"))));

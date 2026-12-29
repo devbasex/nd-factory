@@ -184,8 +184,9 @@ const STACK_TABLES: readonly string[] = ["users", "teams", "audit", "idempotency
 describe("tableNamesOf", () => {
   const env = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
 
-  it("用途ごとの環境変数から表の名前を組む", () => {
-    expect(tableNamesOf(env)).toEqual(Object.fromEntries(TABLE_PURPOSES.map((purpose) => [purpose, `acme-test-${purpose}`])));
+  it("用途ごとの環境変数から表の名前を組み、使わなくなった表（sprints・events・usage）は環境変数があっても空の名前にする（#3348）", () => {
+    const retired: readonly string[] = ["sprints", "events", "usage"];
+    expect(tableNamesOf(env)).toEqual(Object.fromEntries(TABLE_PURPOSES.map((purpose) => [purpose, retired.includes(purpose) ? "" : `acme-test-${purpose}`])));
   });
 
   // 表は課題ごとにスタックへ足す。アプリのスタックがまだ渡さない表は空の名前にし、触れた操作だけを createDb が断る

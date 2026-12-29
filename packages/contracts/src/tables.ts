@@ -34,6 +34,14 @@ export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events"
 
 export type TablePurpose = (typeof TABLE_PURPOSES)[number];
 
+// 使わなくなり、2 回の反映で消すテーブル（docs/operations/retire-unused-tables.md）。どの関数にも権限と環境変数を渡さず、infra は消す設定で作る
+const RETIRED_TABLE_PURPOSES: readonly TablePurpose[] = ["sprints", "events", "usage"];
+
+export const isRetiredTable = (purpose: TablePurpose): boolean => RETIRED_TABLE_PURPOSES.includes(purpose);
+
+// 関数が読み書きするテーブル
+export const SERVED_TABLE_PURPOSES: readonly TablePurpose[] = TABLE_PURPOSES.filter((purpose) => !isRetiredTable(purpose));
+
 // 行の書き方。上書き（作った後に書き換える行の種類はどれも version を持ち、読んだ version と incarnation で照らす）・
 // 作った後に書き換えない（追記だけ・作ると消すだけ・期限で消える。version を持たず、書き直すのは表の移しだけ）。
 // docs/nd-factory/detail/core.md の行の書き手の決定 2
@@ -174,8 +182,8 @@ export const TABLES = defineTables([
       { name: "primary_repository", skPattern: /^PRIMARY#[^#/]+\/[^#/]+$/, codec: primaryRepositoryCodec, writes: "overwrite" },
     ],
   }),
-  // sprints と events は、廃止したスプリントの表（#632）。サービスは読み書きしないが、保存済みのデータを消さないので、表と索引を残す。
-  // 消すのは別の Issue で、持ち主の承認を受けてから
+  // sprints と events は、廃止したスプリントの表（#632）。サービスは読み書きしない。
+  // 定義は、消す設定を反映するまで残す。外すのは 2 回目の反映で、持ち主の承認を受けてから（docs/operations/retire-unused-tables.md）
   table("sprints", {
     indexes: [
       { name: "machine-lanes", partitionKey: "open_machine_id", sortKey: "queued_at", projection: ["project_id", "sprint_id", "lane_id"] },

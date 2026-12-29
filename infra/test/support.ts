@@ -155,10 +155,13 @@ function withoutCors(r: Resource): unknown {
   return rest;
 }
 
+// 2 回の反映で消すために、消す設定へ変えた表（sprints・events。#3348）。2 回目の反映で定義を外すときに、ここからも外す
+export const RETIRING_IDS: readonly string[] = ["DbSprintsTable2AECE7A8", "DbEventsTable40077CAC"];
+
 // 残す資源と、それらが参照で辿れる資源
 function retainedIds(all: Resources): Set<string> {
   const ids = new Set<string>();
-  const queue = Object.keys(all).filter((id) => RETAINED_ROOT_TYPES.includes(all[id]!.Type));
+  const queue = Object.keys(all).filter((id) => RETAINED_ROOT_TYPES.includes(all[id]!.Type) && !RETIRING_IDS.includes(id));
   while (queue.length > 0) {
     const id = queue.pop()!;
     if (ids.has(id) || !all[id]) continue;

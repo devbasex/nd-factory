@@ -5,7 +5,7 @@ import { githubIssueRef, githubRepo, utcDateTime } from "../values.ts";
 import { ISSUE_STEP, ISSUE_TITLE_MAX, overwriteRow, reasonCode, type RowKey, sha256Hex, STOP_TEXT_MAX, versionlessRow } from "./common.ts";
 
 // db-sprints の行。スプリントとレーンは廃止し（#632）、サービスはこの表を読み書きしない。
-// 表と保存済みの行は消さないので、行の形だけを残す。データを読むか移すか消すときに、この形で読む（docs/nd-factory/detail/database.md の「使わなくなったテーブル」）
+// 2 回目の反映で表を消すまで、保存済みの行を読むための形だけを残す（docs/operations/retire-unused-tables.md）
 
 const sprintState = z.enum(["running", "finished", "stopped", "canceled"]);
 // 待ち・割り当て済み・動いている・人を待つ・止まった・完了・失敗・取り消した。終わりの状態は後ろの 3 つ
