@@ -10,7 +10,7 @@ import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { fold, includesWords, wordsOf } from "./frame/search-candidates.ts";
 import { ConnectorNotes, ConnectorOffer, type Connectors, ConnectorsUnread } from "./me-connectors.tsx";
-import { isSkillOnly, placeText, PluginAddingAsk, PluginOffer, refusedKey, useInView, usePluginAdding } from "./me-plugin-offer.tsx";
+import { isSkillOnly, placeText, type PluginAdding, PluginAddingAsk, PluginOffer, refusedKey, useInView, usePluginAdding } from "./me-plugin-offer.tsx";
 import { type Entry, type Folder, type Place, placeKey, type PluginFolders, useOfficialList, usePluginFolders } from "./me-plugin-reads.ts";
 
 // 追加のページの検索と、まとまりの一覧（docs/nd-factory/plugins.md の「検索して追加するページ」）
@@ -99,17 +99,8 @@ export function KindSwitch({ kind, onKind }: { kind: PluginKind; onKind: (kind: 
 
 type Props = { client: RouteClient<"R14">; io: ScreenIo; plugins: readonly Plugin[] | null; connectors: Connectors | null };
 
-export function PluginSearch({ client, io, plugins, connectors }: Props) {
-  const { t, locale } = useI18n();
-  const online = io.online();
-  const { official: listed, again } = useOfficialList(client, io);
-  const folders = usePluginFolders(client, io);
-  const adding = usePluginAdding(client, io, plugins);
-  const [find, setFind] = useState("");
-  const [kind, setKind] = useState<PluginKind>("all");
-  // 「すべて表示」を押したまとまり
-  const [opened, setOpened] = useState<ReadonlySet<GroupId>>(new Set());
-  // 今見えている行。数件だけ出している間のほかは、見えているものの中身だけを読む（公式の一覧は数百件あり、すべて読むと GitHub の呼び出しの上限に近づく）
+/** 今見えている行のキーと、行ごとの出入りの受け手 */
+function useKeysInView() {
   const [inView, setInView] = useState<ReadonlySet<string>>(new Set());
   const viewed = (key: string) => (isIn: boolean) =>
     setInView((now) => {
@@ -119,61 +110,56 @@ export function PluginSearch({ client, io, plugins, connectors }: Props) {
       else next.delete(key);
       return next;
     });
+  return { inView, viewed };
+}
 
+type Query = { find: string; kind: PluginKind; isFew: (id: GroupId) => boolean };
+
+/** GitHub のリポジトリから入れるものの、まとまりごとの行。出している行の中身も読みに行く */
+function usePlacedGroups({ client, io, plugins }: Omit<Props, "connectors">, { find, kind, isFew }: Query) {
+  const { locale } = useI18n();
+  const { official: listed, again } = useOfficialList(client, io);
+  const folders = usePluginFolders(client, io);
+  const { inView, viewed } = useKeysInView();
+  const unlisted = listed !== undefined && "refused" in listed ? listed.refused : null;
   const official = listed === undefined || "refused" in listed ? [] : listed.flatMap((entry) => offerOf(entry, locale));
   // 公式の一覧を読み終えるまでは、どれが自分で足したものかを分けられない
   const offers: Readonly<Record<PlacedId, readonly Offer[]>> = { official, own: listed === undefined ? [] : ownOffers(plugins ?? [], official) };
+  const groups = PLACED.filter((id) => SHOWN[kind].includes(id)).map((id) => groupOf(id, offers[id].filter(({ words }) => includesWords(words, find)), kind, isFew(id) ? FEW : Infinity, folders.known));
+  // 数件だけ出している間のほかは、見えているものの中身だけを読む（公式の一覧は数百件あり、すべて読むと GitHub の呼び出しの上限に近づく）
+  const wanted = groups.flatMap(({ id, rows, unread }) => (isFew(id) ? [...rows, ...unread] : [...rows.filter(({ key }) => inView.has(key)), ...(inView.has(edgeKey(id)) ? unread : [])]));
+  useEffect(() => folders.want(wanted.flatMap(({ place }) => place ?? [])));
+  return {
+    groups: groups.filter(({ rows, unread }) => rows.length > 0 || unread.length > 0),
+    folders,
+    viewed,
+    isLoading: io.online() && listed === undefined,
+    refused: unlisted ?? folders.stopped,
+    again: () => {
+      again();
+      folders.again();
+    },
+  };
+}
+type PlacedGroups = ReturnType<typeof usePlacedGroups>;
+
+export function PluginSearch({ client, io, plugins, connectors }: Props) {
+  const { t, locale } = useI18n();
+  const online = io.online();
+  const adding = usePluginAdding(client, io, plugins);
+  const [find, setFind] = useState("");
+  const [kind, setKind] = useState<PluginKind>("all");
+  // 「すべて表示」を押したまとまり
+  const [opened, setOpened] = useState<ReadonlySet<GroupId>>(new Set());
+  const onAll = (id: GroupId) => setOpened((now) => new Set([...now, id]));
 
   const isIdle = wordsOf(find).length === 0;
   const isFew = (id: GroupId) => isIdle && !opened.has(id);
-  const groups = PLACED.filter((id) => SHOWN[kind].includes(id)).map((id) => groupOf(id, offers[id].filter(({ words }) => includesWords(words, find)), kind, isFew(id) ? FEW : Infinity, folders.known));
-  const wanted = groups.flatMap(({ id, rows, unread }) => (isFew(id) ? [...rows, ...unread] : [...rows.filter(({ key }) => inView.has(key)), ...(inView.has(edgeKey(id)) ? unread : [])]));
-  useEffect(() => folders.want(wanted.flatMap(({ place }) => place ?? [])));
-
+  const placed = usePlacedGroups({ client, io, plugins }, { find, kind, isFew });
+  const { groups, refused, isLoading } = placed;
   const types = connectors === null || !SHOWN[kind].includes("connectors") ? [] : typesFor(connectors.types, find);
-
-  const refused = listed !== undefined && "refused" in listed ? listed.refused : folders.stopped;
-  const isLoading = online && listed === undefined;
   const tools = secretToolsFor(find, locale);
-  const isNothing = online && !isLoading && refused === null && tools.length === 0 && types.length === 0 && groups.every(({ rows, unread }) => rows.length === 0 && unread.length === 0);
-  const fromOf = (id: PlacedId, { repository, path }: Place) => (id === "own" ? t("screens.plugins.source", { repository: placeText(repository, path) }) : t("screens.plugins.add.official"));
-
-  const rowOf = (id: PlacedId, { key, name, title, description, kind: declared, place }: Offer) => {
-    const known = folders.known[key];
-    const folder = folderIn(folders.known, key);
-    const reason = known !== undefined && "refused" in known ? known.refused : (folder?.problem ?? null);
-    return (
-      <PluginOffer
-        key={key}
-        mark={{ "data-offer": name }}
-        {...{ description, place, folder, adding, online }}
-        name={title}
-        from={fromOf(id, place)}
-        kind={folder?.kind ?? declared}
-        refused={reason}
-        isReading={known === undefined && online && folders.stopped === null}
-        isOfficial={id === "official"}
-        onView={viewed(key)}
-      />
-    );
-  };
-
-  const section = (id: GroupId, hasMore: boolean, children: ReactNode) => {
-    const title = t(GROUP_TITLES[id]);
-    return (
-      <section key={id} aria-label={title} data-group={id}>
-        <div className="nd-plugin-head">
-          <h2>{title}</h2>
-          {hasMore ? (
-            <Button aria-label={t("screens.plugins.add.showAllOf", { name: title })} onClick={() => setOpened((now) => new Set([...now, id]))}>
-              {t("screens.plugins.add.showAll")}
-            </Button>
-          ) : null}
-        </div>
-        {children}
-      </section>
-    );
-  };
+  const isNothing = online && !isLoading && refused === null && [tools, types, groups].every(({ length }) => length === 0);
 
   return (
     <>
@@ -181,58 +167,12 @@ export function PluginSearch({ client, io, plugins, connectors }: Props) {
       <KindSwitch kind={kind} onKind={setKind} />
       {online ? null : <p role="status">{t("screens.plugins.add.offline")}</p>}
       {isLoading ? <p role="status">{t("common.loading")}</p> : null}
-      {refused === null ? null : (
-        <div role="alert" data-part="unread">
-          <p>{t(refusedKey(refused))}</p>
-          <Button
-            needsConnection={!online}
-            onClick={() => {
-              again();
-              folders.again();
-            }}
-          >
-            {t("screens.plugins.readAgain")}
-          </Button>
-        </div>
-      )}
-      {connectors === null || types.length === 0 ? null : (
-        section(
-          "connectors",
-          isFew("connectors") && types.length > FEW,
-          <>
-            {connectors.group === undefined ? null : <p data-part="connect-in">{t("screens.connectors.connectIn", { group: connectors.group.name })}</p>}
-            <ConnectorsUnread {...{ connectors, online }} />
-            {types.some(({ id }) => id === connectors.at) ? null : <ConnectorNotes {...{ connectors, online }} />}
-            <ul className="nd-plugin-rows">
-              {types.slice(0, isFew("connectors") ? FEW : Infinity).map((type) => (
-                <ConnectorOffer key={type.id} {...{ type, connectors, online }} />
-              ))}
-            </ul>
-          </>,
-        )
-      )}
-      {groups.map(({ id, rows, hasMore, unread, total }) => {
-        if (rows.length === 0 && unread.length === 0) return null;
-        return section(
-          id,
-          hasMore,
-          <>
-            <ul className="nd-plugin-rows">{rows.map((offer) => rowOf(id, offer))}</ul>
-            {unread.length === 0 ? null : <Checking done={total - unread.length} total={total} onView={viewed(edgeKey(id))} />}
-          </>,
-        );
-      })}
-      {tools.length === 0 ? null : (
-        <div className="nd-plugin-offer" data-part="secret">
-          <div>
-            <strong>{tools.join(" ・ ")}</strong> <span className="nd-badge">{t("settings.secrets.title")}</span>
-            <p className="nd-note">{t("screens.plugins.add.asSecret")}</p>
-          </div>
-          <Link className="nd-button" to={`${routePath("R14")}?item=secrets`}>
-            {t("screens.plugins.secrets")}
-          </Link>
-        </div>
-      )}
+      {refused === null ? null : <Unread refused={refused} online={online} onAgain={placed.again} />}
+      {connectors === null || types.length === 0 ? null : <ConnectorGroup {...{ types, connectors, online, onAll }} isFew={isFew("connectors")} />}
+      {groups.map((group) => (
+        <PlacedGroup key={group.id} {...{ group, placed, adding, online, onAll }} />
+      ))}
+      {tools.length === 0 ? null : <SecretOffer tools={tools} />}
       {isNothing ? (
         <p role="status" data-part="nothing">
           {isIdle ? t("screens.plugins.add.none") : t("screens.plugins.add.notFound", { word: find.trim() })}
@@ -240,6 +180,106 @@ export function PluginSearch({ client, io, plugins, connectors }: Props) {
       ) : null}
       <PluginAddingAsk adding={adding} />
     </>
+  );
+}
+
+/** 公式の一覧か中身を読めなかった理由と、「もう一度読む」 */
+function Unread({ refused, online, onAgain }: { refused: string; online: boolean; onAgain: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div role="alert" data-part="unread">
+      <p>{t(refusedKey(refused))}</p>
+      <Button needsConnection={!online} onClick={onAgain}>
+        {t("screens.plugins.readAgain")}
+      </Button>
+    </div>
+  );
+}
+
+type OnAll = (id: GroupId) => void;
+
+/** まとまりの見出しと中身。hasMore なら「すべて表示」を出す */
+function OfferGroup({ id, hasMore, onAll, children }: { id: GroupId; hasMore: boolean; onAll: OnAll; children: ReactNode }) {
+  const { t } = useI18n();
+  const title = t(GROUP_TITLES[id]);
+  return (
+    <section aria-label={title} data-group={id}>
+      <div className="nd-plugin-head">
+        <h2>{title}</h2>
+        {hasMore ? (
+          <Button aria-label={t("screens.plugins.add.showAllOf", { name: title })} onClick={() => onAll(id)}>
+            {t("screens.plugins.add.showAll")}
+          </Button>
+        ) : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function ConnectorGroup({ types, connectors, isFew, online, onAll }: { types: readonly Connector[]; connectors: Connectors; isFew: boolean; online: boolean; onAll: OnAll }) {
+  const { t } = useI18n();
+  return (
+    <OfferGroup id="connectors" hasMore={isFew && types.length > FEW} onAll={onAll}>
+      {connectors.group === undefined ? null : <p data-part="connect-in">{t("screens.connectors.connectIn", { group: connectors.group.name })}</p>}
+      <ConnectorsUnread {...{ connectors, online }} />
+      {types.some(({ id }) => id === connectors.at) ? null : <ConnectorNotes {...{ connectors, online }} />}
+      <ul className="nd-plugin-rows">
+        {types.slice(0, isFew ? FEW : Infinity).map((type) => (
+          <ConnectorOffer key={type.id} {...{ type, connectors, online }} />
+        ))}
+      </ul>
+    </OfferGroup>
+  );
+}
+
+type PlacedProps = { placed: PlacedGroups; adding: PluginAdding; online: boolean };
+
+function PlacedGroup({ group: { id, rows, hasMore, unread, total }, onAll, ...shared }: PlacedProps & { group: Group; onAll: OnAll }) {
+  return (
+    <OfferGroup {...{ id, hasMore, onAll }}>
+      <ul className="nd-plugin-rows">
+        {rows.map((offer) => (
+          <PlacedOffer key={offer.key} id={id} offer={offer} {...shared} />
+        ))}
+      </ul>
+      {unread.length === 0 ? null : <Checking done={total - unread.length} total={total} onView={shared.placed.viewed(edgeKey(id))} />}
+    </OfferGroup>
+  );
+}
+
+function PlacedOffer({ id, offer: { key, name, title, description, kind, place }, placed: { folders, viewed }, adding, online }: PlacedProps & { id: PlacedId; offer: Offer }) {
+  const { t } = useI18n();
+  const known = folders.known[key];
+  const folder = folderIn(folders.known, key);
+  return (
+    <PluginOffer
+      mark={{ "data-offer": name }}
+      {...{ description, place, folder, adding, online }}
+      name={title}
+      from={id === "own" ? t("screens.plugins.source", { repository: placeText(place.repository, place.path) }) : t("screens.plugins.add.official")}
+      kind={folder?.kind ?? kind}
+      refused={known !== undefined && "refused" in known ? known.refused : (folder?.problem ?? null)}
+      isReading={known === undefined && online && folders.stopped === null}
+      isOfficial={id === "official"}
+      onView={viewed(key)}
+    />
+  );
+}
+
+/** 値で使うほうが向くサービスの、シークレットの登録への案内 */
+function SecretOffer({ tools }: { tools: readonly string[] }) {
+  const { t } = useI18n();
+  return (
+    <div className="nd-plugin-offer" data-part="secret">
+      <div>
+        <strong>{tools.join(" ・ ")}</strong> <span className="nd-badge">{t("settings.secrets.title")}</span>
+        <p className="nd-note">{t("screens.plugins.add.asSecret")}</p>
+      </div>
+      <Link className="nd-button" to={`${routePath("R14")}?item=secrets`}>
+        {t("screens.plugins.secrets")}
+      </Link>
+    </div>
   );
 }
 

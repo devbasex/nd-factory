@@ -2,6 +2,7 @@ import { itemReasonsOf } from "@nd-factory/contracts/operation";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { PLUGIN_BYTES_MAX, PLUGIN_PROBLEMS, PLUGINS_MAX } from "@nd-factory/contracts/plugins";
 import { REQUEST_REASONS } from "@nd-factory/contracts/reasons";
+import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
@@ -26,7 +27,7 @@ beforeEach(() => installLocks());
 afterEach(unmountAll);
 
 /** 答えを決めた作り物の API につないで描く。requestReason は、要求の全体を断る理由 */
-function open({ locale = "ja", catalog = { ok: true, item: CATALOG }, official = EMPTY, create, requestReason }: { locale?: Locale; catalog?: Answer; official?: ListAnswer; create?: Answer; requestReason?: string }) {
+function open({ locale = "ja", catalog = { ok: true, item: CATALOG }, official = EMPTY, create, requestReason, plugins = [], online = true }: { plugins?: ComponentProps<typeof PluginAdd>["plugins"]; online?: boolean; locale?: Locale; catalog?: Answer; official?: ListAnswer; create?: Answer; requestReason?: string }) {
   const answers: Record<string, (item: Record<string, unknown>) => unknown> = { "plugin_catalog.get": () => catalog, "plugin_catalog.list": () => official, "plugins.create": () => create, "plugins.delete": () => ({ ok: true, item: {} }) };
   const sent: { name: string; item: Record<string, unknown> }[] = [];
   const client = {
@@ -37,13 +38,13 @@ function open({ locale = "ja", catalog = { ok: true, item: CATALOG }, official =
     },
   } as unknown as RouteClient<"R14">;
   const io = {
-    online: () => true,
+    online: () => online,
     readTime: async () => null,
     device: null,
     auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
     clock: { epochMs: () => NOW },
   } as unknown as ScreenIo;
-  const { host } = render(<PluginAdd client={client} io={io} plugins={[]} connectors={null} />, createI18n(locale, "UTC", () => NOW));
+  const { host } = render(<PluginAdd client={client} io={io} plugins={plugins} connectors={null} />, createI18n(locale, "UTC", () => NOW));
   const read = (repository: string, folder = "") => {
     click(host.querySelector(".nd-menu-button"));
     click(host.querySelector("[data-menu-item]"));
@@ -207,5 +208,61 @@ describe("追加のページの 1 行", () => {
     expect([row().querySelector("strong")!.textContent, row().querySelector('[data-part="description"]')!.textContent, row().querySelectorAll(".nd-badge").length]).toEqual(["listed-1", "一覧の説明", 1]);
     click(row().querySelector("button[aria-expanded]"));
     expect(partsOf(row())).toContain("not-safe");
+  });
+});
+
+// 現状固定（#3424）
+describe("追加のページの検索", () => {
+  const search = (host: HTMLElement, word: string) => typeInto(host.querySelector('input[type="search"]'), word);
+  const kindButton = (host: HTMLElement, n: number) => host.querySelectorAll('[role="group"] button')[n];
+  const offers = (host: HTMLElement) => [...host.querySelectorAll("section[data-group]")].map((group) => [group.getAttribute("data-group"), ...[...group.querySelectorAll("[data-offer]")].map((row) => row.getAttribute("data-offer"))]);
+  const listOf = (count: number): ListAnswer => ({ ok: true, items: Array.from({ length: count }, (_, n) => entry(n)), next_cursor: null });
+  const own = [{ name: "mine", kind: "skill", repository: "acme/own", path: "mine", commit_sha: SHA }, { name: "listed-0", kind: "plugin", repository: "acme/skills", path: "listed-0", commit_sha: SHA }] as unknown as ComponentProps<typeof PluginAdd>["plugins"];
+
+  it("まとまりごとに数件だけ出し、「すべて表示」か検索で残りも出す。一覧に無いものは、自分で足したもののまとまりに出す", async () => {
+    const { host } = open({ official: listOf(4), plugins: own });
+    await until(() => expect(offers(host)).toEqual([["official", "listed-0", "listed-1"], ["own", "mine"]]));
+    search(host, "listed-3");
+    expect(offers(host)).toEqual([["official", "listed-3"]]);
+    search(host, "");
+    click(host.querySelector('[data-group="official"] .nd-plugin-head button'));
+    expect(offers(host)[0]).toHaveLength(5);
+    expect(host.querySelector('[data-group="official"] .nd-plugin-head button')).toBeNull();
+  });
+
+  it("「Skills」は中身を確かめたものだけを出す", async () => {
+    const skills = { ...CATALOG, plugins: [{ ...FOLDER, path: "listed-0" }, { ...FOLDER, path: "listed-1", kind: "plugin", contents: [{ kind: "hook", name: "Stop" }] }] };
+    const { host } = open({ official: listOf(2), catalog: { ok: true, item: skills } });
+    await until(() => expect(offers(host)).toHaveLength(1));
+    click(kindButton(host, 2));
+    await until(() => expect(offers(host)).toEqual([["official", "listed-0"]]));
+    expect(host.querySelector('[data-part="checking"]')).toBeNull();
+  });
+
+  it("「Skills」で確かめ終えていなければ、確かめた数を出す", async () => {
+    const { host } = open({ official: listOf(2), catalog: { ok: false, status: 503, reason: "github_rate_limited" } });
+    await until(() => expect(offers(host)).toHaveLength(1));
+    click(kindButton(host, 2));
+    expect(offers(host)).toEqual([["official"]]);
+    expect(host.querySelector('[data-part="checking"]')?.textContent).toMatch(/0.*2|2.*0/);
+    expect(host.querySelector('[data-part="nothing"]')).toBeNull();
+  });
+
+  it("値で使うサービスの名前なら、シークレットの登録へ案内する。どこにも無ければ、その語が見つからないと出す", async () => {
+    const { host } = open({ official: listOf(1) });
+    await until(() => expect(offers(host)).toHaveLength(1));
+    search(host, "amazon");
+    expect(host.querySelector('[data-part="secret"] strong')?.textContent).toBe("AWS");
+    expect(host.querySelector('[data-part="nothing"]')).toBeNull();
+    search(host, " zzz ");
+    expect(host.querySelector('[data-part="secret"]')).toBeNull();
+    expect(host.querySelector('[data-part="nothing"]')?.textContent).toContain("「zzz」");
+  });
+
+  it("つながらなければ、読まずにそう出し、見つからないとは言わない", async () => {
+    const { host, sent } = open({ online: false });
+    await until(() => expect(host.querySelector('p[role="status"]')).not.toBeNull());
+    expect(host.querySelector('[data-part="nothing"]')).toBeNull();
+    expect(sent).toEqual([]);
   });
 });

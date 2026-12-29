@@ -104,12 +104,12 @@ function filesIn(entries: readonly Entry[], path: string): ReadonlyMap<string, F
 const listedFor = async (entries: readonly Entry[], path: string, commitSha: string, listed: ListedManifests): Promise<ReadonlyMap<string, string>> =>
   entries.some((entry) => entry.path === (path === "" ? MANIFEST : `${path}/${MANIFEST}`)) ? new Map() : await listed(commitSha);
 
-// listed は、一覧の側だけに中身があるときの、plugin.json にする文字列
-async function pluginAt(reader: RepositoryReader, repository: string, path: string, entries: readonly Entry[], listed: string | undefined): Promise<ShownPlugin> {
-  const files = filesIn(entries, path);
+type ReadJson = (place: string) => Promise<unknown>;
+
+/** 設定のファイルを JSON として読む関数。無いか JSON でなければ null。読んだ数は、1 つのプラグインの間で数える */
+function jsonReader(reader: RepositoryReader, files: ReadonlyMap<string, File>): ReadJson {
   let opened = 0;
-  // 無いか JSON でなければ null
-  const json = async (place: string): Promise<unknown> => {
+  return async (place) => {
     const file = files.get(place);
     if (file === undefined) return null;
     if (file.size > CONFIG_BYTES_MAX || (opened += 1) > CONFIG_FILES_MAX) throw new UnreadablePlugin("plugin_too_large");
@@ -121,88 +121,139 @@ async function pluginAt(reader: RepositoryReader, repository: string, path: stri
       return null;
     }
   };
+}
 
-  const isListed = listed !== undefined && files.size > 0 && !files.has(MANIFEST);
-  if (!isListed && !files.has(MANIFEST)) {
-    if (!files.has(SKILL_FILE)) throw new UnreadablePlugin("plugin_invalid");
-    // 単独の Skill は、フォルダの名前が Skill の名前になる。nd ランタイムが、同じ名前のプラグインに包む
-    const name = pluginName.safeParse(baseOf(path === "" ? repository : path).toLowerCase());
-    if (!name.success) throw new UnreadablePlugin("plugin_invalid");
-    return { name: name.data, kind: "skill", contents: [{ kind: "skill", name: name.data }], secret_names: [], mcp_hosts: [], problem: RESERVED_PLUGIN_NAMES.includes(name.data) ? "reserved_name" : null };
-  }
-
-  const manifest = recordOf(isListed ? JSON.parse(listed) : await json(MANIFEST));
-  const name = pluginName.safeParse(manifest["name"]);
+function nameFrom(value: unknown): string {
+  const name = pluginName.safeParse(value);
   if (!name.success) throw new UnreadablePlugin("plugin_invalid");
+  return name.data;
+}
+
+// 単独の Skill は、フォルダの名前が Skill の名前になる。nd ランタイムが、同じ名前のプラグインに包む
+function loneSkill(repository: string, path: string): ShownPlugin {
+  const name = nameFrom(baseOf(path === "" ? repository : path).toLowerCase());
+  return { name, kind: "skill", contents: [{ kind: "skill", name }], secret_names: [], mcp_hosts: [], problem: RESERVED_PLUGIN_NAMES.includes(name) ? "reserved_name" : null };
+}
+
+type Manifest = Readonly<Record<string, unknown>>;
+// 中身を集める途中のプラグイン。add は、見つけた順に、重なりを除いて一覧へ足す
+type Source = { readonly name: string; readonly manifest: Manifest; readonly files: ReadonlyMap<string, File>; readonly json: ReadJson; readonly found: Map<string, Content>; readonly add: (kind: Kind, names: readonly string[]) => void };
+
+function sourceOf(name: string, manifest: Manifest, files: ReadonlyMap<string, File>, json: ReadJson): Source {
   const found = new Map<string, Content>();
   const add = (kind: Kind, names: readonly string[]) => {
     for (const each of names) if (each !== "") found.set(`${kind}/${each}`, { kind, name: each.slice(0, NAME_MAX) });
   };
+  return { name, manifest, files, json, found, add };
+}
 
-  // Skill。決まった置き場に、宣言した置き場を足す
+// Skill。決まった置き場に、宣言した置き場を足す
+function addSkills({ name, manifest, files, found, add }: Source): void {
   const skillsIn = (dir: string) => [...files.keys()].filter((file) => baseOf(file) === SKILL_FILE && under(dir, file) && file.slice(dir === "" ? 0 : dir.length + 1).split("/").length <= 2);
-  const skillName = (file: string) => file.split("/").at(-2) ?? name.data;
+  const skillName = (file: string) => file.split("/").at(-2) ?? name;
   add("skill", skillsIn("skills").map(skillName));
   for (const declared of listOf(manifest["skills"]).map(String)) {
     const inside = skillsIn(placeOf(declared));
     add("skill", inside.length === 0 ? [declared] : inside.map(skillName));
   }
-  if (files.has(SKILL_FILE) && found.size === 0) add("skill", [name.data]);
+  if (files.has(SKILL_FILE) && found.size === 0) add("skill", [name]);
+}
 
-  // コマンドとエージェント。宣言があれば、決まった置き場の代わりになる
-  for (const [kind, key] of [["command", "commands"], ["agent", "agents"]] as const) {
-    for (const declared of manifest[key] === undefined ? [`./${key}`] : listOf(manifest[key])) {
-      if (typeof declared !== "string") {
-        add(kind, Object.keys(recordOf(declared)));
-        continue;
-      }
-      const place = placeOf(declared);
-      const inside = [...files.keys()].filter((file) => file.endsWith(".md") && (file === place || under(place, file)));
-      add(kind, inside.length === 0 && manifest[key] !== undefined ? [declared] : inside.map((file) => baseOf(file).slice(0, -".md".length)));
+// コマンドとエージェント。宣言があれば、決まった置き場の代わりになる
+function addMarkdowns({ manifest, files, add }: Source, kind: Kind, key: "commands" | "agents"): void {
+  const isDeclared = manifest[key] !== undefined;
+  for (const declared of isDeclared ? listOf(manifest[key]) : [`./${key}`]) {
+    if (typeof declared !== "string") {
+      add(kind, Object.keys(recordOf(declared)));
+      continue;
     }
+    const place = placeOf(declared);
+    const inside = [...files.keys()].filter((file) => file.endsWith(".md") && (file === place || under(place, file)));
+    add(kind, inside.length === 0 && isDeclared ? [declared] : inside.map((file) => baseOf(file).slice(0, -".md".length)));
   }
+}
 
-  // 決まった置き場のファイルと、宣言（ファイルか、その場に書いた設定）を合わせて読む。読めないファイルは、あることが分かるようにパスを出す
-  const merged = async (standard: string, declared: unknown, take: (config: unknown, isInline: boolean) => boolean, kind: Kind) => {
-    for (const source of [...(files.has(standard) ? [standard] : []), ...listOf(declared)]) {
-      const config = typeof source === "string" ? await json(placeOf(source)) : source;
-      if (!take(config, typeof source !== "string")) add(kind, [String(typeof source === "string" ? source : standard)]);
-    }
-  };
-  const takeKeys = (kind: Kind, wrapper: string) => (config: unknown, _isInline: boolean): boolean => {
-    const map = recordOf(config);
-    add(kind, Object.keys(recordOf(map[wrapper] ?? map)));
-    return config !== null;
-  };
-  await merged("hooks/hooks.json", manifest["hooks"], (config, isInline) => {
-    const { hooks, modules } = recordOf(config);
-    add("mod", listOf(modules).map(String));
-    add("hook", Object.keys(recordOf(isInline ? config : hooks)));
-    return isInline || hooks !== undefined || modules !== undefined;
-  }, "hook");
-  const servers: Readonly<Record<string, unknown>>[] = [];
-  const takeServers = takeKeys("mcp_server", "mcpServers");
-  await merged(".mcp.json", manifest["mcpServers"], (config, isInline) => {
-    const map = recordOf(config);
-    servers.push(...Object.values(recordOf(map["mcpServers"] ?? map)).map(recordOf));
-    return takeServers(config, isInline);
-  }, "mcp_server");
-  await merged(".lsp.json", manifest["lspServers"], takeKeys("lsp_server", "lspServers"), "lsp_server");
+// take は、読んだ設定から中身を足し、読めたかを返す
+type Config = { readonly kind: Kind; readonly standard: string; readonly key: string; readonly take: (config: unknown, isInline: boolean) => boolean };
 
-  const monitors = recordOf(manifest["experimental"])["monitors"] ?? manifest["monitors"] ?? (files.has("monitors/monitors.json") ? "monitors/monitors.json" : []);
+// 決まった置き場のファイルと、宣言（ファイルか、その場に書いた設定）を合わせて読む。読めないファイルは、あることが分かるようにパスを出す
+async function addConfigs({ manifest, files, json, add }: Source, { kind, standard, key, take }: Config): Promise<void> {
+  for (const source of [...(files.has(standard) ? [standard] : []), ...listOf(manifest[key])]) {
+    const isInline = typeof source !== "string";
+    const config = isInline ? source : await json(placeOf(source));
+    if (!take(config, isInline)) add(kind, [isInline ? standard : source]);
+  }
+}
+
+const addHooks = (source: Source): Promise<void> =>
+  addConfigs(source, {
+    kind: "hook",
+    standard: "hooks/hooks.json",
+    key: "hooks",
+    take: (config, isInline) => {
+      const { hooks, modules } = recordOf(config);
+      source.add("mod", listOf(modules).map(String));
+      source.add("hook", Object.keys(recordOf(isInline ? config : hooks)));
+      return isInline || hooks !== undefined || modules !== undefined;
+    },
+  });
+
+/** MCP か LSP のサーバーを足し、その設定を返す */
+async function addServers(source: Source, kind: "mcp_server" | "lsp_server", standard: string, key: "mcpServers" | "lspServers"): Promise<readonly Manifest[]> {
+  const servers: Manifest[] = [];
+  await addConfigs(source, {
+    kind,
+    standard,
+    key,
+    take: (config) => {
+      const map = recordOf(config);
+      const named = recordOf(map[key] ?? map);
+      servers.push(...Object.values(named).map(recordOf));
+      source.add(kind, Object.keys(named));
+      return config !== null;
+    },
+  });
+  return servers;
+}
+
+async function addMonitors({ manifest, files, json, add }: Source): Promise<void> {
+  const standard = "monitors/monitors.json";
+  const monitors = recordOf(manifest["experimental"])["monitors"] ?? manifest["monitors"] ?? (files.has(standard) ? standard : []);
   const watched = typeof monitors === "string" ? await json(placeOf(monitors)) : monitors;
   add("monitor", Array.isArray(watched) ? watched.map((each) => String(recordOf(each)["name"] ?? "monitor")) : [typeof monitors === "string" ? monitors : "monitor"]);
-  add("executable", [...files.keys()].filter((file) => under("bin", file)).map((file) => file.slice("bin/".length)));
+}
 
-  if (found.size > PLUGIN_CONTENTS_MAX) throw new UnreadablePlugin("plugin_too_large");
-  const problemOf = async (): Promise<PluginProblem | null> => {
-    if (RESERVED_PLUGIN_NAMES.includes(name.data)) return "reserved_name";
-    // 秘密の値の置き場はシークレットだけなので、プラグインの設定の欄に入れさせるものは足せない
-    if (Object.values(recordOf(manifest["userConfig"])).map(recordOf).some(({ required, sensitive }) => required === true && sensitive === true)) return "plugin_needs_secret_setting";
-    const scripts = servers.some((server) => RUNNER.test(JSON.stringify(server))) ? recordOf(recordOf(await json("package.json"))["scripts"]) : {};
-    return servers.some((server) => installsIntoItself(server, scripts)) ? "plugin_needs_writable_folder" : null;
-  };
-  return { name: name.data, kind: "plugin", contents: [...found.values()], secret_names: secretNamesOf(servers), mcp_hosts: hostsOf(servers), problem: await problemOf() };
+async function problemOf({ name, manifest, json }: Source, servers: readonly Manifest[]): Promise<PluginProblem | null> {
+  if (RESERVED_PLUGIN_NAMES.includes(name)) return "reserved_name";
+  // 秘密の値の置き場はシークレットだけなので、プラグインの設定の欄に入れさせるものは足せない
+  if (Object.values(recordOf(manifest["userConfig"])).map(recordOf).some(({ required, sensitive }) => required === true && sensitive === true)) return "plugin_needs_secret_setting";
+  const scripts = servers.some((server) => RUNNER.test(JSON.stringify(server))) ? recordOf(recordOf(await json("package.json"))["scripts"]) : {};
+  return servers.some((server) => installsIntoItself(server, scripts)) ? "plugin_needs_writable_folder" : null;
+}
+
+// listed は、一覧の側だけに中身があるときの、plugin.json にする文字列
+async function pluginAt(reader: RepositoryReader, repository: string, path: string, entries: readonly Entry[], listed: string | undefined): Promise<ShownPlugin> {
+  const files = filesIn(entries, path);
+  const json = jsonReader(reader, files);
+  const isListed = listed !== undefined && files.size > 0 && !files.has(MANIFEST);
+  if (!isListed && !files.has(MANIFEST)) {
+    if (!files.has(SKILL_FILE)) throw new UnreadablePlugin("plugin_invalid");
+    return loneSkill(repository, path);
+  }
+
+  const manifest = recordOf(isListed ? JSON.parse(listed) : await json(MANIFEST));
+  const source = sourceOf(nameFrom(manifest["name"]), manifest, files, json);
+  addSkills(source);
+  addMarkdowns(source, "command", "commands");
+  addMarkdowns(source, "agent", "agents");
+  await addHooks(source);
+  const servers = await addServers(source, "mcp_server", ".mcp.json", "mcpServers");
+  await addServers(source, "lsp_server", ".lsp.json", "lspServers");
+  await addMonitors(source);
+  source.add("executable", [...files.keys()].filter((file) => under("bin", file)).map((file) => file.slice("bin/".length)));
+
+  if (source.found.size > PLUGIN_CONTENTS_MAX) throw new UnreadablePlugin("plugin_too_large");
+  return { name: source.name, kind: "plugin", contents: [...source.found.values()], secret_names: secretNamesOf(servers), mcp_hosts: hostsOf(servers), problem: await problemOf(source, servers) };
 }
 
 /** 読めなければ理由のコードを返す。GitHub の呼び出しの上限に当たったら GithubContentsError を投げる */
