@@ -16,6 +16,7 @@ import { itemOn } from "../settings/served-items.ts";
 import { SettingsFrame } from "../settings/settings-frame.tsx";
 import { DeveloperMark } from "../shared/developer-mark.tsx";
 import { type ReadSpec, useScreenRead } from "../shared/read.ts";
+import { RecordCount } from "../shared/record-count.tsx";
 import { classifyRead, handleAuthReply } from "../shared/reply-verdict.ts";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog, rowsOf } from "../shared/settings-parts.tsx";
@@ -481,6 +482,7 @@ function RecordRow({ record }: { record: Record_ }) {
         ))}
       </span>
       <span className="nd-note">{t("settings.saas.history.when", { who, at: formatDateTime(record.occurred_at, i18n) })}</span>
+      <RecordCount count={record.count} />
       <DeveloperMark mark={record.developer_mode} />
     </li>
   );

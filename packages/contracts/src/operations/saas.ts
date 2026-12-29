@@ -2,7 +2,7 @@ import { z } from "zod";
 import { FEATURE_DISABLED, FEATURE_FLAGS_MAX, flagName } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
-import { developerMarkKind } from "../rows/audit.ts";
+import { auditCount, developerMarkKind } from "../rows/audit.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { NDF_SETTING_TEXT_MAX, ndfSettingValue, sessionNumber } from "../rows/local.ts";
 import { featureUsageReport } from "../rows/saas.ts";
@@ -120,6 +120,8 @@ const auditRow = z.strictObject({
   operation: z.string().regex(/^(?:[a-z_]+\.[a-z_]+)?$/),
   changes: z.array(change).min(1).max(100),
   developer_mode: developerMarkKind.nullable(),
+  // 件数にまとめた記録だけが持つ、まとめた要求の件数
+  count: auditCount.optional(),
 });
 
 export const SAAS_OPERATIONS = [
@@ -208,6 +210,7 @@ export const SAAS_OPERATIONS = [
             operation: "saas_developer_modes.update",
             changes: [{ kind: "developer_mode", user_id: SELF, display_name: "acme", project: null, before: false, after: true }],
             developer_mode: "connected",
+            count: 1234,
           },
         ]),
       ],
