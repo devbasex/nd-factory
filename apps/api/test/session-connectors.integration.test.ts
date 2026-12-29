@@ -86,7 +86,7 @@ describe("会話に登録したコネクタの中継", () => {
         return null;
       },
       store: { connection: unused, value: unused, app: unused, appSecret: unused, replaceConnection: unused, replaceValue: unused },
-      cipher: { seal: unused, open: unused, openAppSecret: unused },
+      cipher: { seal: unused, open: unused, sealAppSecret: unused, openAppSecret: unused },
       record: async () => undefined,
       settingsUrl,
       clock: createClock(),

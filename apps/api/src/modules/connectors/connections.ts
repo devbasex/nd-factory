@@ -1,5 +1,4 @@
-import { type Connector, connectorsOn } from "@nd-factory/contracts/connectors";
-import { FEATURE_DISABLED } from "@nd-factory/contracts/feature-flags";
+import type { Connector } from "@nd-factory/contracts/connectors";
 import type { HeldAccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorConnectionWriterOf, connectorFlowCodec, connectorFlowKey, type ConnectorFlowRow, connectorLimitCodec, connectorLimitKey, connectorValueCodec, connectorValueKey, isChosenProject } from "@nd-factory/contracts/rows/connectors";
@@ -11,15 +10,16 @@ import { type Id, newCodeVerifier, newId, newOauthState } from "@nd-factory/core
 import { errorNameOf } from "@nd-factory/core/log";
 import { type Caller, callerOf, isListed, isOwnerOnly, oneByOne, usedIn } from "../plugins/caller.ts";
 import { withFuture, withoutUnseen, withProjects } from "../plugins/scope.ts";
-import { load, loadAll, type Loaded, personOf } from "../projects/rows.ts";
+import { load, loadAll, type Loaded } from "../projects/rows.ts";
 import type { FeatureFlags } from "../saas/index.ts";
 import { groupToEnter, groupToList, refOf, visibleToCaller, whenGroupsOn } from "../secrets/account-group-choices.ts";
 import { isOpenProject, type PrivateRepositoryCheck } from "../secrets/delivery.ts";
-import { failed, pageOf } from "../teams/rules.ts";
+import { pageOf } from "../teams/rules.ts";
 import { readTeam } from "../teams/teams.ts";
 import { authorizeUrlOf, exchangeCode, isIssuer, registerClient } from "./authorization.ts";
 import type { ConnectorCipher, ConnectorTokens } from "./cipher.ts";
 import type { PeerDeps } from "./endpoints.ts";
+import { type Handle, NOT_FOUND, OFF, refused, whenConnectorsOn } from "./gate.ts";
 import { type DisconnectTarget, type Removal, revokeTokens } from "./removal.ts";
 import { expiryOf } from "./tokens.ts";
 
@@ -40,17 +40,11 @@ const TABLE = "connectors";
 // 許可のページを開いてから戻るまでに待つ長さ
 const FLOW_LIFETIME_MS = 10 * 60_000;
 
-const refused = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
-const NOT_FOUND = refused(404, "not_found");
-const OFF = refused(FEATURE_DISABLED.status, FEATURE_DISABLED.code);
 const SCOPE_INSUFFICIENT = refused(403, "scope_insufficient");
 const TAKEN = refused(409, "connection_taken");
 const UNREACHABLE = refused(503, "connector_unreachable");
 const FLOW_INVALID = refused(409, "connection_flow_invalid");
 const CODE_REJECTED = refused(409, "connection_code_rejected");
-
-// 出してよい種類（全体と種類のトグルが両方 On）。どちらかが Off の種類の接続は、読ませず、変えさせない
-type Handle = (item: unknown, ctx: HandlerContext, on: readonly Connector[]) => Promise<HandlerOutput>;
 
 type Read = Loaded<ConnectorConnectionRow>;
 const connectionsOf = (db: Db, userId: string): Promise<Read[]> => loadAll(db, connectorConnectionCodec, connectorConnectionKey({ holder_id: userId, connection_id: "" }).pk, "CONNECTION#", TABLE);
@@ -322,12 +316,7 @@ const remove = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
 };
 
 export function createConnectionHandlers(deps: ConnectionModuleDeps): Readonly<Record<string, Handler>> {
-  const guarded =
-    (handle: Handle): Handler =>
-    async (item, ctx) => {
-      const on = connectorsOn(new Map((await deps.flags.valuesFor(personOf(ctx))).map((flag) => [flag.name, flag.on])));
-      return on.length === 0 ? OFF : handle(item, ctx, on);
-    };
+  const guarded = (handle: Handle): Handler => whenConnectorsOn(deps.flags, handle);
   return {
     "connections.list": guarded(list(deps)),
     "connections.create": guarded((item, ctx, on) => whenGroupsOn(deps.flags, (raw, c) => create(deps)(raw, c, on))(item, ctx)),

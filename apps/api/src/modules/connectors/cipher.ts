@@ -10,6 +10,7 @@ export type ConnectorTokens = z.infer<typeof connectorTokens>;
 export type ConnectorCipher = {
   seal(tokens: ConnectorTokens, ref: ConnectorValueRef): Promise<Uint8Array<ArrayBuffer>>;
   open(ciphertext: Uint8Array, ref: ConnectorValueRef): Promise<ConnectorTokens>;
+  sealAppSecret(secret: string, ref: ConnectorValueRef): Promise<Uint8Array<ArrayBuffer>>;
   /** チームのアプリの登録の秘密。暗号文の中身は、相手が出した client secret の文字列そのまま */
   openAppSecret(ciphertext: Uint8Array, ref: ConnectorValueRef): Promise<string>;
 };
@@ -17,5 +18,6 @@ export type ConnectorCipher = {
 export const createConnectorCipher = (keyId: string, client: Kms): ConnectorCipher => ({
   seal: (tokens, ref) => sealEnvelope(keyId, client, Buffer.from(JSON.stringify(tokens)), connectorContextOf(ref)),
   open: async (ciphertext, ref) => connectorTokens.parse(JSON.parse(await openEnvelope(keyId, client, ciphertext, connectorContextOf(ref)))),
+  sealAppSecret: (secret, ref) => sealEnvelope(keyId, client, Buffer.from(secret), connectorContextOf(ref)),
   openAppSecret: (ciphertext, ref) => openEnvelope(keyId, client, ciphertext, connectorContextOf(ref)),
 });
