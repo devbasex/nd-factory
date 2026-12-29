@@ -124,68 +124,86 @@ export function PluginOffer({ mark, name, description, from, kind, place, folder
   const { t } = useI18n();
   const contents = folder?.contents ?? [];
   const isAdded = adding.isAdded(place);
-  const isPressed = adding.isPressed(place);
-  const undo = adding.undoOf(place, name);
   const [looking, setLooking] = useState(false);
   const inside = useId();
   const row = useInView<HTMLLIElement>(onView);
-  const act = useRef<HTMLSpanElement>(null);
-  // 押したボタンは結果が出ると入れ替わるので、入れ替わった先へフォーカスを移す
-  useEffect(() => {
-    if (isPressed && document.activeElement === document.body) act.current?.querySelector("button")?.focus();
-  }, [isPressed, isAdded, undo === null]);
-  const counts = kindsOf(contents).map((each) => `${t(`screens.plugins.contents.${each}`)} ${contents.filter((c) => c.kind === each).length}`);
-  const canAdd = folder !== null && refused === null && !isAdded;
   return (
     <li ref={row} {...mark}>
       <div className="nd-plugin-offer">
-        <div>
-          <strong>{name}</strong> {kind === null ? null : <span className="nd-badge">{t(`screens.plugins.kind.${kind}`)}</span>}
-          {description === null ? null : <p data-part="description">{description}</p>}
-          <p className="nd-note" data-part="from">
-            {from}
-          </p>
-          {counts.length === 0 ? null : (
-            <p className="nd-note" data-part="counts">
-              {t("screens.plugins.add.counts", { counts: counts.join(" ・ ") })}
-            </p>
-          )}
-          {isReading ? <p className="nd-note">{t("screens.plugins.add.readingContents")}</p> : null}
-          {refused === null ? null : (
-            <p className="nd-error" data-reason={refused}>
-              {isAdded ? null : `${t("screens.plugins.add.cannot")} `}
-              {t(refusedKey(refused))}
-            </p>
-          )}
-        </div>
+        <OfferAbout {...{ name, description, from, kind, contents, refused, isReading, isAdded }} />
         <div className="nd-plugin-kinds">
           {contents.length === 0 ? null : (
             <Button aria-label={t(looking ? "screens.plugins.add.closeLookOf" : "screens.plugins.add.lookOf", { name })} aria-expanded={looking} aria-controls={looking ? inside : undefined} onClick={() => setLooking(!looking)}>
               {t(looking ? "screens.plugins.closeLook" : "screens.plugins.look")}
             </Button>
           )}
-          <span ref={act} className="nd-plugin-kinds">
-            {isAdded ? <span className="nd-result">✓ {t("screens.plugins.add.already")}</span> : null}
-            {undo === null ? null : (
-              <Button needsConnection={!online} busy={adding.action.busy} onClick={undo}>
-                {t("instantSave.undo")}
-              </Button>
-            )}
-            {canAdd ? (
-              <Button variant="primary" aria-label={t("screens.plugins.add.addOf", { name })} needsConnection={!online} busy={adding.action.busy} onClick={() => adding.add(place, name)}>
-                {t("screens.plugins.add.add")}
-              </Button>
-            ) : null}
-          </span>
+          <OfferActions {...{ name, place, adding, online }} canAdd={folder !== null && refused === null && !isAdded} />
         </div>
       </div>
-      {isPressed ? <ActionNotes action={adding.action} online={online} /> : null}
+      {adding.isPressed(place) ? <ActionNotes action={adding.action} online={online} /> : null}
       {looking && folder !== null ? (
         <div id={inside} className="nd-plugin-more" data-part="look">
           <Inside {...{ folder, place, isOfficial }} />
         </div>
       ) : null}
     </li>
+  );
+}
+
+type OfferAboutProps = Pick<OfferProps, "name" | "description" | "from" | "kind" | "refused"> & { contents: readonly Content[]; isReading: boolean; isAdded: boolean };
+
+// 名前・用途・提供元・中身の数と、追加できない理由
+function OfferAbout({ name, description, from, kind, contents, refused, isReading, isAdded }: OfferAboutProps) {
+  const { t } = useI18n();
+  const counts = kindsOf(contents).map((each) => `${t(`screens.plugins.contents.${each}`)} ${contents.filter((c) => c.kind === each).length}`);
+  return (
+    <div>
+      <strong>{name}</strong> {kind === null ? null : <span className="nd-badge">{t(`screens.plugins.kind.${kind}`)}</span>}
+      {description === null ? null : <p data-part="description">{description}</p>}
+      <p className="nd-note" data-part="from">
+        {from}
+      </p>
+      {counts.length === 0 ? null : (
+        <p className="nd-note" data-part="counts">
+          {t("screens.plugins.add.counts", { counts: counts.join(" ・ ") })}
+        </p>
+      )}
+      {isReading ? <p className="nd-note">{t("screens.plugins.add.readingContents")}</p> : null}
+      {refused === null ? null : (
+        <p className="nd-error" data-reason={refused}>
+          {isAdded ? null : `${t("screens.plugins.add.cannot")} `}
+          {t(refusedKey(refused))}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// 「追加」と「元に戻す」
+function OfferActions({ name, place, adding, online, canAdd }: Pick<OfferProps, "name" | "place" | "adding" | "online"> & { canAdd: boolean }) {
+  const { t } = useI18n();
+  const isAdded = adding.isAdded(place);
+  const isPressed = adding.isPressed(place);
+  const undo = adding.undoOf(place, name);
+  const act = useRef<HTMLSpanElement>(null);
+  // 押したボタンは結果が出ると入れ替わるので、入れ替わった先へフォーカスを移す
+  useEffect(() => {
+    if (isPressed && document.activeElement === document.body) act.current?.querySelector("button")?.focus();
+  }, [isPressed, isAdded, undo === null]);
+  return (
+    <span ref={act} className="nd-plugin-kinds">
+      {isAdded ? <span className="nd-result">✓ {t("screens.plugins.add.already")}</span> : null}
+      {undo === null ? null : (
+        <Button needsConnection={!online} busy={adding.action.busy} onClick={undo}>
+          {t("instantSave.undo")}
+        </Button>
+      )}
+      {canAdd ? (
+        <Button variant="primary" aria-label={t("screens.plugins.add.addOf", { name })} needsConnection={!online} busy={adding.action.busy} onClick={() => adding.add(place, name)}>
+          {t("screens.plugins.add.add")}
+        </Button>
+      ) : null}
+    </span>
   );
 }
 
