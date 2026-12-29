@@ -1401,6 +1401,7 @@ describe("会話の文", () => {
     const callsOf = (world: World, name: string) => world.calls.filter((c) => c.name === name).map((c) => c.item);
     const none = () => ({ ok: true, items: [], next_cursor: null });
     const alertOf = (host: HTMLElement) => host.querySelector('.nd-chat-dock [role="alert"]')?.textContent ?? null;
+    const noteOf = (host: HTMLElement) => host.querySelector('[data-part="stop"]')?.textContent ?? null;
     const attached = (host: HTMLElement) => host.querySelectorAll(".nd-attached-images li").length;
 
     async function openHalt(kind: string, inputs: Row[] = [], { inputCancel = false, postForm = async () => true }: { inputCancel?: boolean; postForm?: () => Promise<boolean> } = {}) {
@@ -1484,6 +1485,78 @@ describe("会話の文", () => {
       await press(host, "送信を取り消す");
       expect(alertOf(host)).toContain("もう渡した後なので取り消せません");
       expect(textarea(host)?.value).toBe("書きかけ");
+    });
+
+    it("作成の返事の前に取り消すと、返事が来てから取り下げ、文が書きかけの後ろへ 1 つだけ戻る。応答は止めず、次の Esc で止める", async () => {
+      const { world, host } = await openHalt("working");
+      const give = await cancelBeforeReply(world, host);
+      typeInto(textarea(host), "書きかけ");
+      expect([noteOf(host), buttonNamed(host, "送信を取り消す")?.disabled]).toEqual([expect.stringContaining("送信を取り消しています"), true]);
+      await give(CREATED);
+      await advance(2000);
+      expect(callsOf(world, "local_inputs.withdraw")).toMatchObject([{ input_id: SENT }]);
+      expect([textarea(host)?.value, rows(host), buttonNamed(host, "送る")?.disabled]).toEqual(["書きかけ\n間違えた文", [], false]);
+      expect(callsOf(world, "local_inputs.interrupt")).toEqual([]);
+      act(() => void textarea(host)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+      await settle();
+      expect(callsOf(world, "local_inputs.interrupt")).toHaveLength(1);
+      expect(textarea(host)?.value).toBe("書きかけ\n間違えた文");
+    });
+
+    it("応答を止めると、止まるまで「止めています」を出して欄へフォーカスを戻し、終わると結果を出し、続けて送れる。空の Enter では止めない", async () => {
+      const { world, host } = await openHalt("working");
+      enter(host);
+      // 空の文を断る案内が消えるまで
+      await advance(5000);
+      expect(callsOf(world, "local_inputs.interrupt")).toEqual([]);
+      world.replies!["local_inputs.interrupt"] = () => {
+        world.inputs = [stopInput("pending")];
+        return { ok: true, item: { input_id: STOP } };
+      };
+      buttonNamed(host, "応答を止める")!.focus();
+      await press(host, "応答を止める");
+      expect([noteOf(host), host.querySelector('[data-part="stop"]')?.getAttribute("role")]).toEqual([expect.stringContaining("応答を止めています"), "status"]);
+      expect([buttonNamed(host, "応答を止める")?.disabled, document.activeElement === textarea(host)]).toEqual([true, true]);
+      expect(callsOf(world, "local_inputs.interrupt")).toMatchObject([{ container_id: SES, session_id: "organizer-1" }]);
+      world.session = stateNow("waiting");
+      world.inputs = [stopInput("delivered")];
+      await advance(4000);
+      expect(noteOf(host)).toContain("応答を止めました");
+      typeInto(textarea(host), "続けて");
+      await press(host, "送る");
+      expect(callsOf(world, "local_inputs.create")).toMatchObject([{ answers: ["続けて"] }]);
+    });
+
+    it("「送る」から応答の終わりまで、止めるボタンが 1 回も消えない（#2375）", async () => {
+      const { world, host } = await openHalt("waiting", [], { inputCancel: true });
+      const halt = () => host.querySelector<HTMLButtonElement>(".nd-halt button");
+      const give = holdCreate(world);
+      typeInto(textarea(host), "間違えた文");
+      await press(host, "送る");
+      expect(halt()?.textContent).toBe("送信を取り消す");
+      // ここから、ボタンが無くなった描画を 1 回でも見たら残す
+      let gone = false;
+      const seen = new MutationObserver(() => void (gone ||= halt() === null));
+      seen.observe(host, { childList: true, subtree: true });
+      world.inputs = [sentInput("pending")];
+      await give(CREATED);
+      expect(rows(host)).toEqual([["間違えた文", "送信中"]]);
+      world.inputs = [sentInput("claimed")];
+      await advance(4000);
+      expect([rows(host), halt()?.disabled]).toEqual([[["間違えた文", "送りました"]], false]);
+      // 会話に載ったが、応答が始まったことはまだ届いていない
+      world.main = chunks([human(1), screenLine("間違えた文", now())], 1000);
+      world.inputs = [sentInput("delivered")];
+      await advance(4000);
+      expect([halt()?.textContent, halt()?.disabled]).toEqual(["応答を止める", false]);
+      world.session = stateNow("working", { state: { kind: "working", at: now(), since: now() } });
+      await advance(6000);
+      expect(host.querySelector('.nd-activity[data-activity="thinking"]')).not.toBeNull();
+      expect([halt()?.disabled, gone]).toEqual([false, false]);
+      seen.disconnect();
+      world.session = stateNow("waiting");
+      await advance(6000);
+      expect(halt()).toBeNull();
     });
 
     it("中継が会話を切り替えた後は、今の会話の応答を止め、文も今の会話へ送る", async () => {

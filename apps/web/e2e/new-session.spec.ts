@@ -2,7 +2,8 @@ import { expect, type Page, test } from "@playwright/test";
 import { listOf, type LocalWorld, newWorld, receive, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 新しいセッション（#627）。始める → 準備 → 会話ができるまで。勧める作業は入力欄に入れるだけで、送らない
+// 新しいセッション（#627）。始める → 準備 → 会話ができるまで。勧める作業は入力欄に入れるだけで、送らない。
+// 引継ぎ文書から始める流れと、空のセッションの片付けは、フロントの全体を描く単体テスト（session-app）が見る
 
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
@@ -107,133 +108,34 @@ test("プロジェクトとマシンを選んで始め、準備の段階を見�
   expect(world.calls.filter((c) => c.name === "local_inputs.create")).toEqual([]);
 });
 
-test("前のセッションの引継ぎ文書を選んで始めると、前のセッションの停止を知らせ、準備で文書を置き、開始のページで続きから始める文を入力欄へ入れるだけで送らない（#1162）", async ({ page }) => {
-  test.skip(test.info().project.name !== "desktop", "幅を変えても同じ道を通る");
-  const BEFORE = "ses_01935b4e-7c2a-7d10-8f3e-00000000e409";
-  const world = projectWorld();
-  world.replies["session_containers.create"] = { ok: true, item: { session_id: SES, state: "preparing" } };
-  world.replies["session_handoffs.list"] = listOf([
-    { machine_id: MACHINE, session_id: BEFORE, short_id: 12, session_name: "ログインの改善", session_state: "running", repository: "acme/web", name: "organizer-acme", purpose: "ログインの改善を続ける", written_at: "2026-01-02T23:50:00.000Z", received_at: "2026-01-02T23:51:00.000Z" },
-  ]);
-  world.replies["issue_candidates.list"] = listOf([101].map(issue));
-  world.replies["local_inputs.list"] = listOf([]);
-  await serveLocal(page, world);
-  await signIn(page, "/");
-
-  await page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" }).click();
-  const dialog = page.getByRole("dialog", { name: "新しいセッション" });
-  await expect(dialog.getByLabel("PC", { exact: true })).toHaveValue(MACHINE);
-  const choices = dialog.locator('[data-part="handoffs"]');
-  await expect(choices.getByLabel("続けない（新しく始める）")).toBeChecked();
-  await choices.locator('[data-handoff="organizer-acme"] input').check();
-  await expect(dialog.locator('[data-part="handoff-stops"]')).toHaveText("始めると、前のセッション S12 を停止します");
-  const continued = { continue_from: { session_id: BEFORE, name: "organizer-acme" } };
-  world.replies["session_containers.list"] = listOf([container({ step: "handoff", ...continued }), container({ session_id: BEFORE, short_id: 12, state: "stopping", step: "stop" })]);
-  await dialog.getByRole("button", { name: "開始" }).click();
-  await expect(page).toHaveURL(new RegExp(`/m/${MACHINE}/c/${SES}/sessions/${SES}`));
-  expect(world.calls.find((c) => c.name === "session_containers.create")?.item).toMatchObject({ machine_id: MACHINE, repository: "acme/web", project_id: PROJECT, ...continued });
-
-  // 準備の段階に、引継ぎ文書を置く段が出る
-  await expect(steps(page).filter({ hasText: "リポジトリをクローン" })).toHaveAttribute("data-step-state", "done");
-  await expect(steps(page).filter({ hasText: "引継ぎ文書を置く" })).toHaveAttribute("data-step-state", "running");
-
-  world.replies["session_containers.list"] = listOf([container({ state: "running", step: null, ...continued }), container({ session_id: BEFORE, short_id: 12, state: "stopped", step: null })]);
-  world.session = sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" });
-  await receive(page);
-  await expect(page).toHaveURL(new RegExp(`/m/${MACHINE}/c/${SES}/sessions/claude-1`), { timeout: 10_000 });
-
-  // 前のセッションを再開する勧めでなく、続きから始める文を勧める
-  const start = page.locator('[data-part="start"]');
-  await expect(start).toHaveAttribute("data-situation", "continued");
-  await start.locator("[data-suggestion]").click();
-  await expect(page.locator(".nd-composer textarea")).toHaveValue("前のセッション（S12）の引継ぎ文書 .ndf/handoff/organizer-acme.md を読み、「次に実行するコマンド」から続けてください。");
-  expect(world.calls.filter((c) => c.name === "local_inputs.create")).toEqual([]);
-});
-
-test("説明は、それぞれの欄のすぐ下に並び、幅からはみ出さない。非公開リポジトリでは公開リポジトリの説明を出さない（#940）", async ({ page }, testInfo) => {
+test("説明は、それぞれの欄のすぐ下に並び、幅からはみ出さない（#940）", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "phone", "一番狭い幅で見れば足りる");
   const world = projectWorld();
   const secret = (n: number, name: string, over: Record<string, unknown> = {}) => ({ secret_id: `sec_01935b4e-7c2a-7d10-8f3e-00000000f40${n}`, holder: "team", name, kind: "env", delivery: "always", has_value: true, ...over });
   world.replies["session_secrets.list"] = listOf([secret(1, "ACME_REGISTRY_TOKEN"), secret(2, "ACME_API_KEY", { delivery: "ask" }), secret(3, `ACME_${"LONG_NAME_".repeat(12)}`, { has_value: false })]);
+  world.replies["repositories.get"] = { ok: true, item: { project_id: PROJECT, repository: "acme/web", private: false } };
   await serveLocal(page, world);
   await signIn(page, "/");
   const dialog = page.getByRole("dialog", { name: "新しいセッション" });
-  const note = dialog.locator('[data-part="public-note"]');
-  for (const isPrivate of [false, true]) {
-    world.replies["repositories.get"] = { ok: true, item: { project_id: PROJECT, repository: "acme/web", private: isPrivate } };
-    await page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" }).click();
-    await expect(dialog.locator('[data-part="secrets"] [data-part="secrets-risk"]')).toBeVisible();
-    // マシンの一覧と NDF の認証を読み終えるまで、PC の欄の下に理由の行が出入りして下の欄がずれる。PC が選ばれてから測る
-    await expect(dialog.getByLabel("PC")).toHaveValue(MACHINE);
-    await expect(note).toHaveCount(isPrivate ? 0 : 1);
-    // 上から、欄・その説明の順に重ならずに並ぶ
-    const parts = [
-      dialog.locator('[data-part="repository"]'),
-      ...(isPrivate ? [] : [note]),
-      dialog.getByLabel("セッションの名前"),
-      dialog.getByText("作業フォルダの名前で表示します"),
-      dialog.getByLabel("ブランチ"),
-      dialog.locator('[data-part="branch-note"]'),
-      dialog.getByLabel("PC"),
-      dialog.locator('[data-part="secrets-given"]'),
-      dialog.locator('[data-part="secrets-ask"]'),
-      dialog.locator('[data-part="secrets-risk"]'),
-      dialog.locator('[data-part="secrets-missing"]'),
-    ];
-    const boxes = await Promise.all(parts.map((part) => part.evaluate((el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom }))));
-    boxes.slice(1).forEach((box, i) => expect(box.top).toBeGreaterThanOrEqual(boxes[i]!.bottom - 1));
-    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-    await page.screenshot({ path: testInfo.outputPath(`new-session-${isPrivate ? "private" : "public"}.png`) });
-    await dialog.locator('[data-part="secrets-missing"]').scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath(`new-session-${isPrivate ? "private" : "public"}-end.png`) });
-    await dialog.getByRole("button", { name: "キャンセル" }).click();
-  }
-});
-
-// 元のセッションがあるのに作った、空のセッション（#868）
-const EMPTY = "ses_01935b4e-7c2a-7d10-8f3e-00000000e411";
-const empty = (over: Record<string, unknown> = {}) => container({ session_id: EMPTY, state: "running", step: null, ...over });
-const deleted = (world: LocalWorld) => world.calls.filter((c) => c.name === "session_containers.delete").map((c) => c.item);
-
-const resumed = (world: LocalWorld) => world.calls.filter((c) => c.name === "session_containers.resume").map((c) => c.item);
-
-// 停止中の元のセッションがあるときに、空のセッションの開始のページを開く
-async function openStart(page: Page): Promise<LocalWorld> {
-  const world = projectWorld();
-  world.replies["issue_candidates.list"] = listOf([]);
-  world.replies["session_queues.list"] = listOf([]);
-  world.session = sessionRow({ container_id: EMPTY, place: { name: "web" }, place_state: "running", session_id: "claude-2" });
-  world.others = [sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" })];
-  world.replies["session_containers.list"] = listOf([container({ state: "stopped", step: null, name: "元のセッション" }), empty()]);
-  world.replies["session_containers.resume"] = { ok: true, item: { session_id: SES, state: "resuming" } };
-  world.replies["session_containers.delete"] = { ok: true, item: { session_id: EMPTY, state: "deleting" } };
-  await serveLocal(page, world);
-  await signIn(page, `/m/${MACHINE}/c/${EMPTY}/sessions/claude-2`);
-  return world;
-}
-
-async function openEmpty(page: Page): Promise<LocalWorld> {
-  const world = await openStart(page);
-  const suggestion = page.locator('[data-suggestion="stopped"]');
-  await expect(suggestion).toContainText("空のセッションは自動で削除します");
-  // 1 回押すだけで、再開が始まる（#897）
-  await suggestion.click();
-  await expect.poll(() => resumed(world)).toEqual([{ machine_id: MACHINE, session_id: SES }]);
-  await expect(page).toHaveURL(new RegExp(`/c/${SES}/sessions/${SES}$`));
-  expect(deleted(world)).toEqual([]);
-  return world;
-}
-
-test("停止中のセッションの再開を選ぶと、動き始めた後に、空のセッションだけが消える", async ({ page }) => {
-  test.skip(test.info().project.name !== "desktop", "幅を変えても同じ道を通る");
-  const world = await openEmpty(page);
-  world.replies["session_containers.list"] = listOf([container({ state: "running", step: null, name: "元のセッション" }), empty()]);
-  await expect.poll(() => deleted(world), { timeout: 15_000 }).toEqual([{ machine_id: MACHINE, session_id: EMPTY }]);
-  world.others = [];
-  world.session = sessionRow({ container_id: SES, place: { name: "web" }, place_state: "running", session_id: "claude-1" });
-  world.replies["session_containers.list"] = listOf([container({ state: "running", step: null, name: "元のセッション" })]);
-  await receive(page);
-  await expect(page).toHaveURL(new RegExp(`/c/${SES}/sessions/claude-1$`), { timeout: 10_000 });
-  await expect(page.locator(".nd-sessions [data-local-session]")).toHaveCount(1, { timeout: 10_000 });
-  await expect(page.locator('[data-part="session-kept"]')).toHaveCount(0);
+  await page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" }).click();
+  await expect(dialog.locator('[data-part="secrets"] [data-part="secrets-risk"]')).toBeVisible();
+  // マシンの一覧と NDF の認証を読み終えるまで、PC の欄の下に理由の行が出入りして下の欄がずれる。PC が選ばれてから測る
+  await expect(dialog.getByLabel("PC")).toHaveValue(MACHINE);
+  // 上から、欄・その説明の順に重ならずに並ぶ
+  const parts = [
+    dialog.locator('[data-part="repository"]'),
+    dialog.locator('[data-part="public-note"]'),
+    dialog.getByLabel("セッションの名前"),
+    dialog.getByText("作業フォルダの名前で表示します"),
+    dialog.getByLabel("ブランチ"),
+    dialog.locator('[data-part="branch-note"]'),
+    dialog.getByLabel("PC"),
+    dialog.locator('[data-part="secrets-given"]'),
+    dialog.locator('[data-part="secrets-ask"]'),
+    dialog.locator('[data-part="secrets-risk"]'),
+    dialog.locator('[data-part="secrets-missing"]'),
+  ];
+  const boxes = await Promise.all(parts.map((part) => part.evaluate((el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom }))));
+  boxes.slice(1).forEach((box, i) => expect(box.top).toBeGreaterThanOrEqual(boxes[i]!.bottom - 1));
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });

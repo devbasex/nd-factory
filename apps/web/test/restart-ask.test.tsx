@@ -9,7 +9,7 @@ import { useRestartAsk } from "../src/screens/shared/restart-ask.tsx";
 import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
 import { clientOf, io, settle } from "./support/screen-io.ts";
 
-// 会話から頼まれた再起動の答え方（#1494。docs/nd-factory/detail/session-restarts.md の「会話から頼む」）。判断資料のパネルから答える流れは e2e（restart-ask.spec.ts）で確かめる
+// 会話から頼まれた再起動の答え方（#1494。docs/nd-factory/detail/session-restarts.md の「会話から頼む」）。判断資料のパネルから答える流れは session-app.test.tsxで確かめる
 
 const SAMPLES = (approvalsGetDoc as unknown as { normal: { item: Approval }[] }).normal;
 const ASK = SAMPLES.map(({ item }) => item).find(({ gate }) => gate === "ask")!;

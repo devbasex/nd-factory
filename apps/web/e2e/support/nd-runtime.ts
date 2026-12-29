@@ -45,8 +45,6 @@ const TOKEN = `ndfm_usr_0190a0b0-0000-7000-8000-00000000000a.mch_0190a0b0-0000-7
 export type RuntimeRig = {
   /** 開発コンテナの hook が書くセッションファイルと、会話ログを置く */
   addSession(id: string, transcript: string): Promise<void>;
-  /** 動いているセッションのコンテナ（`sessions` の 1 つ）の中に、会話を 1 つ置く */
-  addSessionIn(sessionId: string, id: string): Promise<void>;
   /** 始まっているセッションのコンテナの中で、nd ランタイムのコマンドを標準入力に `input` を渡して打つ。`env` は、会話の環境変数に足すもの */
   runInSession(sessionId: string, args: readonly string[], input: string, env?: Record<string, string>): Promise<{ code: number | null; out: string; err: string }>;
   /** 同じコンテナの中で、`nd-settings` を打つ。`plan` は `--file` に渡す案の中身、`os` は `--os` の値 */
@@ -80,11 +78,11 @@ export async function createRuntimeRig({ sessions: sessionIds = [], answer = asy
   // 収集コンテナへ写す配布物
   await writeFile(join(state, "nd-runtime.mjs"), "export {};\n");
 
-  const putSession = async (id: string, transcript: string, at: { projects: string; sessions: string; containerId: string }): Promise<void> => {
-    const path = join(at.projects, `${id}.jsonl`);
+  const addSession: RuntimeRig["addSession"] = async (id, transcript) => {
+    const path = join(projects, `${id}.jsonl`);
     await writeFile(path, transcript);
-    const session = { session_id: id, name: "acme-organizer", role: "organizer", started_at: new Date().toISOString(), ndf_version: "11.4.1", container_id: at.containerId, transcript_path: path };
-    await replaceFile(join(at.sessions, `${id}.json`), JSON.stringify(session));
+    const session = { session_id: id, name: "acme-organizer", role: "organizer", started_at: new Date().toISOString(), ndf_version: "11.4.1", container_id: CONTAINER_ID, transcript_path: path };
+    await replaceFile(join(sessions, `${id}.json`), JSON.stringify(session));
   };
 
   const log: string[] = [];
@@ -156,13 +154,7 @@ export async function createRuntimeRig({ sessions: sessionIds = [], answer = asy
   let running: ChildProcess | null = null;
   return {
     runInSession,
-    addSession: (id, transcript) => putSession(id, transcript, { projects, sessions, containerId: CONTAINER_ID }),
-    addSessionIn: async (sessionId, id) => {
-      const at = join(relayRoot, sessionId);
-      const places = { projects: join(at, "projects", "-work-app"), sessions: join(at, "sessions"), containerId: sessionId };
-      for (const dir of [places.projects, places.sessions, join(at, "accounts")]) await mkdir(dir, { recursive: true });
-      await putSession(id, "", places);
-    },
+    addSession,
     runSettings: async (sessionId, action, plan, os) => {
       const file = join(root, "plan.json");
       if (plan !== undefined) await writeFile(file, JSON.stringify(plan));
