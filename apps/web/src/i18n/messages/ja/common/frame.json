@@ -28,6 +28,8 @@
         "sub": "サブペイン",
         "terminal": "ターミナルペイン"
       },
+      "terminalWide": "ターミナルペイン（右端まで）",
+      "terminalNarrow": "ターミナルペイン（メインペインの下だけ）",
       "maximize": "最大化する",
       "restore": "元の大きさに戻す",
       "close": "このパネルを閉じる",

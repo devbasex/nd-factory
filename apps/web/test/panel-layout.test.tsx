@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { DockviewApi } from "dockview-react";
 import { act } from "react";
 import { createPortal } from "react-dom";
 import { type NavigateFunction, useLocation, useNavigate } from "react-router";
@@ -6,12 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import { documentUrlOf, urlTextOf } from "../src/screens/documents/document-url.ts";
 import { type DockPanels, type DockPlaces, isSessionPath, NO_PLACES, restored } from "../src/screens/frame/dock-places.ts";
-import { keepLayout, keptLayout } from "../src/screens/frame/kept-layout.ts";
+import { keepLayout, keepSizes, keptLayout } from "../src/screens/frame/kept-layout.ts";
 import { createPanelDock } from "../src/screens/frame/panel-dock.ts";
 import { usePanelHosts } from "../src/screens/frame/panel-hosts.tsx";
 import { PanelLayout } from "../src/screens/frame/panel-layout.tsx";
-import { moveToPane } from "../src/screens/frame/panes.ts";
-import type { LayoutForm, SessionIds } from "../src/ui/panels.ts";
+import { moveToPane, openPane } from "../src/screens/frame/panes.ts";
+import { closeTerminalPanel, openTerminalPanel } from "../src/screens/local/terminal-panels.ts";
+import type { LayoutForm, PaneId, SessionIds, TerminalPanelId } from "../src/ui/panels.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
 
 // 2 列の形（docs/nd-factory/panel-layout.md の「幅ごとの形」）の、パネルを足す所・「⋯」の項目・ドロップと、形の切り替え。4 つのペインの形の動かし方は e2e/panel-layout.spec.ts が見る
@@ -71,7 +73,7 @@ function open(first: LayoutForm, start = TALK) {
         onDocumentClosed={() => {}}
         page={!talk && !onWaiting && documentUrl === null}
         pageTitle="ホーム"
-        bodies={{ chat: () => <main tabIndex={-1} />, nameOf: () => null, currentOf: (ids) => ids, linksKnown: true, hasDraft: () => false, document: () => null, detailTitleOf: () => null }}
+        bodies={{ chat: () => <main tabIndex={-1}><textarea name="draft" /></main>, nameOf: () => null, currentOf: (ids) => ids, linksKnown: true, hasDraft: () => false, document: () => null, detailTitleOf: () => null }}
         onSideWidth={() => {}}
         routedOpen={{ settings, help: false }}
         focus="talk"
@@ -103,6 +105,9 @@ function open(first: LayoutForm, start = TALK) {
     go: (to: string) => act(() => void go(to)),
   };
 }
+
+/** id のパネルを、人が動かしたのと同じに、ペインのタブにする */
+const moveTo = (api: DockviewApi, id: string, pane: PaneId) => act(() => moveToPane([api.getPanel(id)!], openPane(api, pane, "desktop", false)));
 
 /** id のパネル（既定は会話）のある組の「⋯」を開き、出た項目の印を返す */
 function menuOf(host: HTMLElement, id = CHAT): (string | undefined)[] {
@@ -482,8 +487,8 @@ describe("幅が 1024 px を跨いで形が替わったとき", () => {
     const shown = open("desktop");
     act(() => shown.api.getPanel(CHAT)!.api.updateParameters({ preview: false }));
     shown.go(OTHER);
-    act(() => moveToPane(shown.api, [shown.api.getPanel("progress")!], "terminal"));
-    act(() => moveToPane(shown.api, [shown.api.getPanel(OTHER_CHAT)!], "sub"));
+    moveTo(shown.api, "progress", "terminal");
+    moveTo(shown.api, OTHER_CHAT, "sub");
     // Dockview は、配置の変化をまとめて後で知らせる
     await act(async () => {});
     return shown;
@@ -588,7 +593,7 @@ describe("システムメッセージの履歴", () => {
     const view = open("desktop");
     view.show({ flags: ON });
     openMessages(view);
-    act(() => moveToPane(view.api, [view.api.getPanel(MESSAGES)!], "main"));
+    moveTo(view.api, MESSAGES, "main");
     const tab = view.host.querySelector(`[data-layout-panel="${MESSAGES}"]`)!;
     click(tab.querySelector(".dv-default-tab-action"));
     expect(view.api.getPanel(MESSAGES)).toBeUndefined();
@@ -602,5 +607,224 @@ describe("システムメッセージの履歴", () => {
     expect(view.api.getPanel(MESSAGES)).toBeDefined();
     view.show({ flags: new Map([["message_history", false]]) });
     expect(view.api.getPanel(MESSAGES)).toBeUndefined();
+  });
+});
+
+describe("ターミナルペインの形（docs/nd-factory/panel-layout.md の「ターミナルペインの形」）", () => {
+  // 1024 px の窓からアクティビティバーを除いた配置の大きさ
+  const [WIDTH, HEIGHT] = [976, 700];
+  const SHELL = /^terminal:/;
+  /** jsdom は並べないので、Dockview が style に書いた位置と大きさを、外側から重ねて箱にする */
+  function boxOf(element: Element): DOMRect {
+    const box = new DOMRect(0, 0, WIDTH, HEIGHT);
+    const views: HTMLElement[] = [];
+    for (let at = element.closest<HTMLElement>(".dv-view"); at !== null; at = at.parentElement?.closest<HTMLElement>(".dv-view") ?? null) views.unshift(at);
+    const px = (value: string) => (value.endsWith("px") ? Number.parseFloat(value) : undefined);
+    for (const { style } of views) {
+      box.x += px(style.left) ?? 0;
+      box.y += px(style.top) ?? 0;
+      box.width = px(style.width) ?? box.width;
+      box.height = px(style.height) ?? box.height;
+    }
+    return box;
+  }
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal("requestAnimationFrame", (done: FrameRequestCallback) => (done(0), 0));
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(WIDTH);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(HEIGHT);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return boxOf(this).width; });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return boxOf(this).height; });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { return boxOf(this); });
+  });
+  const shells: TerminalPanelId[] = [];
+  const closeShells = () => {
+    for (const id of shells.splice(0)) act(() => closeTerminalPanel(id));
+  };
+  afterEach(() => {
+    closeShells();
+    vi.useRealTimers();
+  });
+
+  type View = ReturnType<typeof open>;
+  const paneBox = ({ api }: View, id: PaneId) => {
+    const group = api.groups.find((one) => one.id === id);
+    if (group === undefined) return null;
+    const { x, y, width, height } = boxOf(group.element);
+    return { left: x, top: y, width, height };
+  };
+  /** ターミナルを開き、そのパネルの id を返す */
+  function openShell({ api }: View): TerminalPanelId {
+    act(() => openTerminalPanel(SESSION));
+    const id = api.panels.findLast((panel) => SHELL.test(panel.id))!.id as TerminalPanelId;
+    shells.push(id);
+    return id;
+  }
+  const fire = (element: Element, type: string, x = 0, y = 0) =>
+    act(() => void element.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y }), { dataTransfer: { setData: () => {}, setDragImage: () => {}, items: [], types: [] } })));
+  /** id のタブを、ペインの左上からの割合 x・y の所へ運ぶ。離す前に見るものを look で読む */
+  function drag(view: View, id: string, pane: PaneId, x: number, y: number, look: () => void = () => {}): void {
+    const tab = view.host.querySelector(`[data-layout-panel="${id}"]`)!.closest(".dv-tab")!;
+    const body = view.api.groups.find((group) => group.id === pane)!.element.querySelector(".dv-content-container")!;
+    const box = boxOf(body);
+    const at = [box.x + box.width * x, box.y + box.height * y] as const;
+    fire(tab, "dragstart");
+    for (const type of ["dragenter", "dragover"]) fire(body, type, ...at);
+    look();
+    fire(body, "drop", ...at);
+    fire(tab, "dragend");
+    // Dockview は、つまんだタブの値を dragend の後のタイマーで片付ける
+    act(() => void vi.runAllTimers());
+  }
+  const widen = (view: View, id: string) => drag(view, id, "sub", 0.5, 0.9);
+  const narrow = (view: View, id: string) => drag(view, id, "main", 0.5, 0.9);
+  const homeOfPanel = ({ api }: View, id: string) => api.getPanel(id)!.group.id;
+  const NARROW_BOX = { left: 232, top: 455, width: 464, height: 245 };
+  const WIDE_BOX = { ...NARROW_BOX, width: 744 };
+
+  it("ターミナルのタブをサブペインの下の端へ落とすと右端まで広がって 2 つのペインの下に出て、メインペインの下の端へ落とすと元に戻る", () => {
+    const view = open("desktop");
+    const shell = openShell(view);
+    expect(paneBox(view, "terminal")).toEqual(NARROW_BOX);
+    widen(view, shell);
+    expect(paneBox(view, "terminal")).toEqual(WIDE_BOX);
+    expect([paneBox(view, "main"), paneBox(view, "sub")]).toEqual([{ left: 232, top: 0, width: 464, height: 455 }, { left: 696, top: 0, width: 280, height: 455 }]);
+    narrow(view, shell);
+    expect([paneBox(view, "terminal"), paneBox(view, "sub")]).toEqual([NARROW_BOX, { left: 696, top: 0, width: 280, height: HEIGHT }]);
+    expect(homeOfPanel(view, shell)).toBe("terminal");
+  });
+
+  it.each([["出ている", true], ["出ていない", false]] as const)("ターミナルペインが%sとき、ほかのペインのタブも、下の端へ落とした側の形のターミナルペインに入る", (_name, shown) => {
+    const view = open("desktop");
+    view.show({ settings: true });
+    if (shown) openShell(view);
+    widen(view, "settings");
+    expect([homeOfPanel(view, "settings"), paneBox(view, "terminal")]).toEqual(["terminal", WIDE_BOX]);
+    // 設定をメインペインに戻してから、メインペインの下の端へ落とす
+    drag(view, "settings", "main", 0.5, 0.5);
+    expect([homeOfPanel(view, "settings"), paneBox(view, "terminal")]).toEqual(["main", shown ? WIDE_BOX : null]);
+    narrow(view, "settings");
+    expect([homeOfPanel(view, "settings"), paneBox(view, "terminal")]).toEqual(["terminal", NARROW_BOX]);
+  });
+
+  it("下の端より上へ落とすと落とした先のペインのタブになり、ターミナルペインの上へ落としたときと「⋯」で移したときは形を替えない", () => {
+    const view = open("desktop");
+    view.show({ settings: true });
+    widen(view, openShell(view));
+    for (const pane of ["sub", "main"] as const) {
+      drag(view, "settings", pane, 0.5, 0.7);
+      expect([homeOfPanel(view, "settings"), paneBox(view, "terminal")]).toEqual([pane, WIDE_BOX]);
+    }
+    drag(view, "settings", "terminal", 0.5, 0.9);
+    expect([homeOfPanel(view, "settings"), paneBox(view, "terminal")]).toEqual(["terminal", WIDE_BOX]);
+    drag(view, "settings", "main", 0.5, 0.5);
+    act(() => view.api.getPanel("settings")!.api.setActive());
+    const items = menuOf(view.host, "settings");
+    // 形を替える項目は無い
+    expect(items).toEqual(["move-to-sub", "move-to-terminal", "maximize", "close", "reset"]);
+    click(view.host.querySelector('[data-control="move-to-terminal"]'));
+    expect([homeOfPanel(view, "settings"), paneBox(view, "terminal")]).toEqual(["terminal", WIDE_BOX]);
+  });
+
+  it("下の端の上にいる間は、落とした後のターミナルペインと同じ位置と大きさの枠に、形の名前を示す。端から離れると引っ込める", () => {
+    const view = open("desktop");
+    const shell = openShell(view);
+    const frame = view.host.querySelector<HTMLElement>(".nd-drop-frame")!;
+    const shown = () => (frame.hidden ? null : { name: frame.textContent, box: Object.fromEntries((["left", "top", "width", "height"] as const).map((side) => [side, Number.parseFloat(frame.style[side])])) });
+    expect(shown()).toBeNull();
+    drag(view, shell, "sub", 0.5, 0.9, () => expect(shown()).toEqual({ name: "ターミナルペイン（右端まで）", box: WIDE_BOX }));
+    expect(paneBox(view, "terminal")).toEqual(WIDE_BOX);
+    // 進捗だけだったサブペインは消え、サイドバーが覚えた幅に戻り、残りがメインペインとその下のターミナルペインになる
+    const alone = { ...NARROW_BOX, left: 270, width: 706 };
+    drag(view, "progress", "main", 0.5, 0.9, () => expect(shown()).toEqual({ name: "ターミナルペイン（メインペインの下だけ）", box: alone }));
+    expect(paneBox(view, "terminal")).toEqual(alone);
+    drag(view, "progress", "main", 0.5, 0.5, () => expect(shown()).toBeNull());
+  });
+
+  it("閉じて開き直しても、読み込み直しても、選んだ形と大きさに戻る", async () => {
+    // 人が境目で決めた高さを覚えている
+    keepSizes(() => window.localStorage, { terminal: 180 });
+    const again = open("desktop");
+    const wide = { left: 232, top: 520, width: 744, height: 180 };
+    const shell = openShell(again);
+    widen(again, shell);
+    expect(paneBox(again, "terminal")).toEqual(wide);
+    act(() => again.api.removePanel(again.api.getPanel("progress")!));
+    expect(paneBox(again, "main")).toEqual({ left: 270, top: 0, width: 706, height: 520 });
+    again.show({ progress: false });
+    again.show({ progress: true });
+    expect([paneBox(again, "sub"), paneBox(again, "terminal")]).toEqual([{ left: 696, top: 0, width: 280, height: 520 }, wide]);
+    act(() => closeTerminalPanel(shell));
+    expect([paneBox(again, "terminal"), paneBox(again, "sub")]).toEqual([null, { left: 696, top: 0, width: 280, height: HEIGHT }]);
+    openShell(again);
+    expect(paneBox(again, "terminal")).toEqual(wide);
+    // ターミナルのほかのタブも置いた形で、読み込み直す
+    drag(again, "progress", "terminal", 0.5, 0.5);
+    drag(again, "progress", "main", 0.9, 0.5);
+    await act(async () => {});
+    unmountAll();
+    // 読み込み直すと、開いているターミナルの一覧はメモリごと消える
+    closeShells();
+    const last = open("desktop");
+    expect([paneBox(last, "main"), paneBox(last, "sub")]).toEqual([{ left: 232, top: 0, width: 464, height: HEIGHT }, { left: 696, top: 0, width: 280, height: HEIGHT }]);
+    openShell(last);
+    expect(paneBox(last, "terminal")).toEqual(wide);
+  });
+
+  it("形を替えても、会話の書きかけと、ターミナルの描き先の中身を作り直さず、プレビューのタブも固定しない", () => {
+    const view = open("desktop");
+    const shell = openShell(view);
+    view.go("/p/prj_1/docs?doc=doc_1");
+    moveTo(view.api, "document:prj_1?doc=doc_1", "sub");
+    act(() => view.api.getPanel("document:prj_1?doc=doc_1")!.api.updateParameters({ preview: true }));
+    act(() => view.api.getPanel(CHAT)!.api.setActive());
+    const draft = view.host.querySelector<HTMLTextAreaElement>('[name="draft"]')!;
+    draft.value = "書きかけ";
+    const output = document.createElement("pre");
+    output.textContent = "$ npm test";
+    view.api.getPanel(shell)!.group.element.querySelector(".nd-slot [data-panel-host], .nd-slot > *")!.append(output);
+    for (const change of [widen, narrow]) {
+      change(view, shell);
+      expect(view.host.querySelector('[name="draft"]')).toBe(draft);
+      expect(draft.value).toBe("書きかけ");
+      expect(view.api.getPanel(shell)!.group.element.contains(output)).toBe(true);
+      expect(view.api.getPanel("document:prj_1?doc=doc_1")!.params?.["preview"]).toBe(true);
+    }
+  });
+
+  it("「初めの配置に戻す」で、メインペインの下だけの形に戻り、次に開くターミナルもその形で出る", () => {
+    const view = open("desktop");
+    const shell = openShell(view);
+    widen(view, shell);
+    act(() => view.dock.reset());
+    expect([paneBox(view, "terminal"), homeOfPanel(view, shell)]).toEqual([NARROW_BOX, "terminal"]);
+    act(() => closeTerminalPanel(shell));
+    openShell(view);
+    expect(paneBox(view, "terminal")).toEqual(NARROW_BOX);
+  });
+
+  it("広げた形でサブペインが空なら、メインペインの右の端で上の段に現れ、ターミナルペインの右の端では現れない", () => {
+    const view = open("desktop");
+    view.show({ settings: true });
+    widen(view, openShell(view));
+    drag(view, "progress", "main", 0.5, 0.5);
+    expect(paneBox(view, "sub")).toBeNull();
+    expect(paneBox(view, "main")).toMatchObject({ left: 270, width: 706 });
+    drag(view, "settings", "terminal", 0.95, 0.5);
+    expect([paneBox(view, "sub"), homeOfPanel(view, "settings")]).toEqual([null, "terminal"]);
+    drag(view, "progress", "main", 0.95, 0.4);
+    expect([paneBox(view, "sub"), paneBox(view, "terminal")]).toEqual([{ left: 696, top: 0, width: 280, height: 455 }, WIDE_BOX]);
+  });
+
+  it("広げた形を選んだ後でも 2 列の形は 2 つのペインのままで、1024 px 以上に戻すと広げた形に戻る", async () => {
+    const view = open("desktop");
+    const shell = openShell(view);
+    widen(view, shell);
+    await act(async () => {});
+    view.show({ form: "tablet" });
+    expect(view.groups()).toEqual([["side"], expect.arrayContaining([CHAT, "progress", shell])]);
+    expect(view.groups()).toHaveLength(2);
+    view.show({ form: "desktop" });
+    expect(paneBox(view, "terminal")).toEqual(WIDE_BOX);
   });
 });

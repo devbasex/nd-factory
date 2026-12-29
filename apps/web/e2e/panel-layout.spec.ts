@@ -396,11 +396,16 @@ test.describe("パネルを動かす", () => {
       await page.mouse.up();
       expect(await groups(page)).toEqual([["side"], ["chat", "progress"]]);
     }
-    // 下端へ落とすとターミナルペイン、右端へ落とすとサブペインが現れる
+    // 下端へ落とすとターミナルペイン、右端へ落とすとサブペインが現れる。下端では、落とした後と同じ位置と大きさの枠だけを出す
     await carry(page, "progress", "chat", 0.5, 0.9);
-    expect(await dropName(page)).toBe('"ターミナルペイン"');
+    const frame = page.locator(".nd-drop-frame");
+    await expect(frame).toHaveText("ターミナルペイン（メインペインの下だけ）");
+    await expect(page.locator(".nd-panels .dv-content-container .dv-drop-target-selection")).toBeHidden();
+    const framed = await frame.boundingBox();
     await page.mouse.up();
+    await expect(frame).toBeHidden();
     await expect.poll(() => groups(page)).toEqual([["side"], ["chat"], ["progress"]]);
+    expect(await boxOf(page, "progress")).toEqual(framed);
     expect((await boxOf(page, "progress")).x).toBe((await boxOf(page, "chat")).x);
     await carry(page, "progress", "chat", 0.9, 0.5);
     expect(await dropName(page)).toBe('"サブペイン"');

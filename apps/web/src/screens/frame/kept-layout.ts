@@ -20,7 +20,7 @@ export const PANEL_LAYOUT_KEY = "nd-panel-layout";
 export const PANEL_LAYOUT_VERSION = 5;
 
 // 配置は形ごとに分けて覚える（「幅ごとの形」）。desktop は 1024 px 以上、tablet は 640〜1023 px の 2 列の形。サイドバーの値はどちらの形でも同じものを使う。
-// sizes は、消えているペインを同じ大きさで戻すための、人が決めたサブペインの幅とターミナルペインの高さ。4 つのペインを並べる desktop だけのもの。
+// sizes は、消えているペインを同じ大きさと形で戻すための、人が決めたサブペインの幅と、ターミナルペインの高さと、右端まで広げた形か。形の無い値は、メインペインの下だけの形として読む。4 つのペインを並べる desktop だけのもの。
 // homes は、人が動かした種類の出現場所。動かしていない種類は持たない。これも desktop だけのもの。
 // documentProject は、文書の一覧で選んだプロジェクトの ID。今見ている会話に合わせている間は null。ID なのでサインアウトで消す
 type KeptParts = Partial<Record<LayoutForm, unknown>> & { side?: KeptSide | undefined; sizes?: unknown; homes?: unknown; documentProject?: unknown };
@@ -74,8 +74,11 @@ function withoutView(node: PaneNode, id: string): PaneNode | null {
   }
   const left = node.data.flatMap((child): PaneNode[] => {
     const rest = withoutView(child, id);
-    // 上下に並べたペインの片方だけが残ったら、並べた枠を外す
-    if (rest?.type === "branch" && rest.data.length === 1) return [{ ...rest.data[0]!, size: rest.size }];
+    // 上下か左右に並べたペインの片方だけが残ったら、並べた枠を外す。残った方がまた並べた枠なら、中の並びは node と同じ向きなので、そのまま node に並べる
+    if (rest?.type === "branch" && rest.data.length === 1) {
+      const [only] = rest.data as [PaneNode];
+      return only.type === "branch" ? only.data : [{ ...only, size: rest.size }];
+    }
     return rest === null ? [] : [rest];
   });
   if (left.length === 0) return null;
@@ -159,13 +162,13 @@ export function keepLayout(storage: () => LayoutStorage, form: LayoutForm, now: 
   write(storage, { [form]: { ...layout, panels } });
 }
 
-/** 覚えたペインの大きさ。無い・読めない欄は持たない（初めの大きさにする） */
+/** 覚えたペインの大きさと形。無い・読めない欄は持たない（初めの大きさと形にする） */
 export function keptSizes(storage: () => LayoutStorage): PaneSizes {
-  const { sub, terminal } = (layoutsOf(readObject(storage, PANEL_LAYOUT_KEY)).sizes ?? {}) as Partial<Record<keyof PaneSizes, unknown>>;
-  return { ...(typeof sub === "number" ? { sub } : {}), ...(typeof terminal === "number" ? { terminal } : {}) };
+  const { sub, terminal, wide } = (layoutsOf(readObject(storage, PANEL_LAYOUT_KEY)).sizes ?? {}) as Partial<Record<keyof PaneSizes, unknown>>;
+  return { ...(typeof sub === "number" ? { sub } : {}), ...(typeof terminal === "number" ? { terminal } : {}), ...(typeof wide === "boolean" ? { wide } : {}) };
 }
 
-/** ペインの大きさを覚える */
+/** ペインの大きさと形を覚える */
 export const keepSizes = (storage: () => LayoutStorage, sizes: PaneSizes): void => write(storage, { sizes });
 
 /** 動かした種類の、覚えた出現場所。知らない種類・動かせない種類・行き先にならないペインの行は捨てる */

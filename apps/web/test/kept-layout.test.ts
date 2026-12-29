@@ -87,6 +87,12 @@ describe("パネルの配置を覚える", () => {
     expect(of([leaf("side", 270, ["side"]), leaf("main", 650, [CHAT]), leaf("sub", 360, ["waiting"])], ["side", CHAT, "waiting"])?.data).toEqual([leaf("side", 270, ["side"]), leaf("main", 1010, [CHAT])]);
     // ターミナルペインに置いていたら、上のメインペインだけにする
     expect(of([leaf("side", 270, ["side"]), branch(1010, [leaf("main", 400, [CHAT]), leaf("terminal", 300, ["waiting"])])], ["side", CHAT, "waiting"])?.data).toEqual([leaf("side", 270, ["side"]), leaf("main", 1010, [CHAT])]);
+    // 広げたターミナルペインに置いていたら、上の段のメインペインとサブペインを、サイドバーの右に横に並べる
+    const row = branch(400, [leaf("main", 650, [CHAT]), leaf("sub", 360, ["progress"])]);
+    expect(of([leaf("side", 270, ["side"]), branch(1010, [row, leaf("terminal", 300, ["waiting"])])], ["side", CHAT, "progress", "waiting"])?.data).toEqual([leaf("side", 270, ["side"]), leaf("main", 650, [CHAT]), leaf("sub", 360, ["progress"])]);
+    // 上の段のサブペインに置いていたら、上の段をメインペインだけにする
+    const half = branch(400, [leaf("main", 650, [CHAT]), leaf("sub", 360, ["waiting"])]);
+    expect(of([leaf("side", 270, ["side"]), branch(1010, [half, leaf("terminal", 300, ["progress"])])], ["side", CHAT, "progress", "waiting"])?.data).toEqual([leaf("side", 270, ["side"]), branch(1010, [leaf("main", 400, [CHAT]), leaf("terminal", 300, ["progress"])])]);
     // 会話も文書も残らなければ、初めの配置にする
     expect(of([leaf("side", 270, ["side"]), leaf("main", 1010, ["waiting"])], ["side", "waiting"])).toBeNull();
   });
@@ -207,7 +213,19 @@ describe("1024 px 以上と 640〜1023 px の配置を分けて覚える", () =>
   });
 });
 
-describe("ペインの大きさを覚える", () => {
+describe("ペインの大きさと形を覚える", () => {
+  it("ターミナルペインの形も同じ所に覚える。形を持たない前の値は、大きさをそのまま読む", () => {
+    const { storage } = memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: LAYOUT, sizes: { sub: 420, terminal: 200 } }) });
+    expect(keptSizes(storage)).toEqual({ sub: 420, terminal: 200 });
+    expect(keptLayout(storage, "desktop")).toEqual(LAYOUT);
+    keepSizes(storage, { sub: 420, terminal: 200, wide: true });
+    keepLayout(storage, "desktop", LAYOUT);
+    expect(keptSizes(storage)).toEqual({ sub: 420, terminal: 200, wide: true });
+    forgetLayout(storage());
+    expect(keptSizes(storage)).toEqual({});
+    expect(keptSizes(memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version: PANEL_LAYOUT_VERSION, sizes: { wide: "yes" } }) }).storage)).toEqual({});
+  });
+
   it("配置を書いても残り、読めない欄は持たない。サインアウトで消える", () => {
     const { storage } = memoryStorage();
     keepSizes(storage, { sub: 420, terminal: 200 });

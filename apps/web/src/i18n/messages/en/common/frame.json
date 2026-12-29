@@ -28,6 +28,8 @@
         "sub": "Sub pane",
         "terminal": "Terminal pane"
       },
+      "terminalWide": "Terminal pane (to the right edge)",
+      "terminalNarrow": "Terminal pane (below the main pane only)",
       "maximize": "Maximize",
       "restore": "Restore size",
       "close": "Close this panel",

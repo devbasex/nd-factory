@@ -24,7 +24,7 @@ import { useLocation } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { Icon } from "../../ui/button.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
-import { PANEL_BODY, placeIn, type ReadingPlace, returnTo } from "../../ui/panel-body.ts";
+import { PANEL_BODY, type Reading, readingIn, resumeReading } from "../../ui/panel-body.ts";
 import { type DetailTabId, type EditorPanelId, homeOf, type HostedKindId, isDetailTabId, isDockPanelId, isPanelKind, kindName, type LayoutForm, MOVE_PANES, PANEL_KINDS, type PanelKindId, type PaneId, PANES, sessionOfPanel, type SideKindId, type TerminalPanelId } from "../../ui/panels.ts";
 import { type DocumentTab, DocumentTabContext, documentUrlOf, keepsFocus, urlTextOf } from "../documents/document-url.ts";
 import { type FileLabel, FileLabelText } from "../local/editor-file-label.tsx";
@@ -36,7 +36,7 @@ import { bindLayout, dropResolverOf, useDockBinding } from "./layout-bind.ts";
 import { closePanel, useCloseKeys } from "./layout-close.ts";
 import { type FOCUS_MOVED, focusTab } from "./layout-moves.ts";
 import { useSashes } from "./layout-sashes.ts";
-import { homeNow, type PanelLayoutProps, type TabBodies, useLayoutState } from "./layout-state.ts";
+import { homeNow, paneIn, type PanelLayoutProps, type TabBodies, useLayoutState } from "./layout-state.ts";
 import { useLayoutSync } from "./layout-sync.ts";
 import { MessageHistory } from "./message-history.tsx";
 import { HostSlot, type PanelHosts } from "./panel-hosts.tsx";
@@ -107,7 +107,7 @@ const TabBodiesContext = createContext<(TabBodies & { talk: string | null; route
 function useShownBody(api: IDockviewPanelProps["api"]) {
   const [shown, setShown] = useState(api.isVisible);
   const box = useRef<HTMLDivElement>(null);
-  const kept = useRef<{ place: ReadingPlace; bottom: boolean } | null>(null);
+  const kept = useRef<Reading | null>(null);
   useEffect(() => {
     setShown(api.isVisible);
     const changed = api.onDidVisibilityChange((event) => setShown(event.isVisible));
@@ -116,13 +116,11 @@ function useShownBody(api: IDockviewPanelProps["api"]) {
   useLayoutEffect(() => {
     const body = box.current?.querySelector<HTMLElement>(PANEL_BODY);
     if (!shown || body == null || kept.current === null) return;
-    if (kept.current.bottom) body.scrollTop = body.scrollHeight;
-    else returnTo(kept.current.place, body);
+    resumeReading(kept.current, body);
   }, [shown]);
   const onScroll = (event: { target: EventTarget | null }) => {
     if (!(event.target instanceof HTMLElement) || !event.target.matches(PANEL_BODY)) return;
-    const body = event.target;
-    kept.current = { place: placeIn(body), bottom: body.scrollTop + body.clientHeight >= body.scrollHeight - 2 };
+    kept.current = readingIn(event.target);
   };
   return { shown, box, onScroll };
 }
@@ -328,6 +326,7 @@ function GroupActions({ activePanel, group, containerApi }: IDockviewHeaderActio
   const { t } = useI18n();
   const close = useContext(CloseContext);
   const reset = useContext(ResetContext);
+  const move = useContext(MoveContext);
   const homeNow = useContext(HomeContext);
   const form = useContext(FormContext);
   if (activePanel === undefined || activePanel.api.component === "side") return null;
@@ -353,7 +352,7 @@ function GroupActions({ activePanel, group, containerApi }: IDockviewHeaderActio
                 icon="move"
                 onSelect={() => {
                   done();
-                  moveToPane(containerApi, [activePanel], pane);
+                  move(activePanel, pane);
                   // 空いたペインは「⋯」ごと消えるので、キーボードで続けられるよう、動かしたタブへフォーカスを移す
                   focusTab(activePanel);
                 }}
@@ -390,6 +389,9 @@ function GroupActions({ activePanel, group, containerApi }: IDockviewHeaderActio
 
 const ResetContext = createContext<() => void>(() => {});
 
+// パネルを別のペインのタブにする操作
+const MoveContext = createContext<(panel: IDockviewPanel, pane: PaneId) => void>(() => {});
+
 // その種類の今の出現場所。「⋯」に出す
 const HomeContext = createContext<(kind: PanelKindId) => PaneId>((kind) => homeOf({}, kind));
 
@@ -420,6 +422,7 @@ export function PanelLayout(props: PanelLayoutProps) {
         <CloseContext value={(panel) => closePanel(layout, panel)}>
           <FileLabelsContext value={fileLabels}>
           <ResetContext value={dock.reset}>
+          <MoveContext value={(panel, pane) => dock.state.api !== null && moveToPane([panel], paneIn(layout, dock.state.api, pane))}>
           <HomeContext value={(kind) => homeNow(layout, kind)}>
           <FormContext value={form}>
             <div className="nd-panels-root" ref={layout.root}>
@@ -437,9 +440,13 @@ export function PanelLayout(props: PanelLayoutProps) {
                 // 窓の大きさが変わったときやペインを増減したときは、VS Code と同じく列の最後のペインが差を受け、ほかのペインの幅（サイドバーなど）を保つ
                 proportionalLayout={false}
               />
+              <div className="nd-drop-frame" ref={layout.dropFrame} aria-hidden="true" hidden>
+                <span />
+              </div>
             </div>
           </FormContext>
           </HomeContext>
+          </MoveContext>
           </ResetContext>
           </FileLabelsContext>
         </CloseContext>
