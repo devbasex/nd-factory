@@ -6,6 +6,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signoutPortOf, type SignoutPortDeps, watchSignedOut } from "../src/app/compose.ts";
 import { frontStateOf } from "../src/app/front-state.ts";
+import { rememberServiceVersion } from "../src/app/service-version.ts";
 import { FrameFailed } from "../src/app/guarded-screen.tsx";
 import { createI18n, I18nContext } from "../src/i18n/context.ts";
 import { type ApiSession, createGuardedSender } from "../src/offline/api-transport.ts";
@@ -52,6 +53,7 @@ beforeEach(() => {
 afterEach(() => {
   unmountAll();
   forgetFrontFailures();
+  rememberServiceVersion(undefined);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -59,7 +61,7 @@ afterEach(() => {
 
 describe("フロントの状態を取り出す", () => {
   it("開いているページ・出ているエラー・直前の API の失敗・フロントと nd ランタイムのバージョンが、決めた項目だけの形でそろう", async () => {
-    vi.stubGlobal("__ND_SERVICE_VERSION__", "2026.12.27-0110+0123456789ab");
+    rememberServiceVersion("2026.12.27-0110+0123456789ab");
     render(<ErrorNotice code="unavailable" />);
     const send = sendWith(problem(503, "unavailable"));
     await send(COUNTS);

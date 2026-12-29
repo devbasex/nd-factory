@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiSessionOf, type AuthClient, boot, type BootDeps, type BootState, SELF_OFFLINE } from "../src/app/boot.ts";
 import type { SignoutPort } from "../src/app/signout.ts";
 import { SessionUnavailableError } from "../src/offline/api-transport.ts";
+import { serviceVersion } from "../src/app/service-version.ts";
 import { forgetDeviceMemory } from "../src/offline/erase.ts";
 import { createLoginStore, LOGIN_FORM_VERSION, sessionFingerprint } from "../src/offline/login-store.ts";
 import { freshIndexedDb, openDb } from "./offline/support.ts";
@@ -190,6 +191,14 @@ describe("Service Worker の登録", () => {
 });
 
 describe("サインインの前", () => {
+  it("config.json のサービスのバージョンを覚え、番号の無い config.json でも起動して、番号は無しになる（#3071）", async () => {
+    const waiting = { ...CONFIG, login_ready: false };
+    expect(await boot(setup({ config: { ...waiting, service_version: "2026.12.16-2230+0123456789ab" } }).deps)).toEqual({ kind: "login_waiting" });
+    expect(serviceVersion()).toEqual({ version: "2026.12.16-2230", commit: "0123456789ab" });
+    expect(await boot(setup({ config: waiting }).deps)).toEqual({ kind: "login_waiting" });
+    expect(serviceVersion()).toBeNull();
+  });
+
   it("設定が読めなければ config_unavailable", async () => {
     expect(await boot(setup({ configStatus: 404 }).deps)).toEqual({ kind: "config_unavailable" });
   });

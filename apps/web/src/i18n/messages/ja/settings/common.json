@@ -5,7 +5,13 @@
       "label": "設定を探す",
       "none": "当てはまる設定はありません"
     },
-    "serviceVersion": "nd-factory {{version}}（コミット {{commit}}）",
+    "serviceVersion": "nd-factory {{version}}",
+    "parts": {
+      "title": "部品のバージョン",
+      "service": "フロントと API",
+      "commit": "コミット {{commit}}",
+      "runtime": "nd ランタイム（{{machine}}）"
+    },
     "attentionCount_one": "要対応 {{count}} 件",
     "attentionCount_other": "要対応 {{count}} 件",
     "attention": {

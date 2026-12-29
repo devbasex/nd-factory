@@ -1,6 +1,7 @@
-import { describe, expect, it, afterEach, vi } from "vitest";
+import { describe, expect, it, afterEach } from "vitest";
 import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { ListRow } from "../src/app/operations.ts";
+import { rememberServiceVersion } from "../src/app/service-version.ts";
 import { attentionCounts, attentionOf, SettingsPlaceContext, type Attention } from "../src/screens/settings/attention.ts";
 import { type SettingsItem, SettingsFrame } from "../src/screens/settings/settings-frame.tsx";
 import { click, render, typeInto, unmountAll } from "./support/render.tsx";
@@ -107,13 +108,43 @@ describe("設定の枠", () => {
     expect(next.querySelector("a")!.getAttribute("href")).toBe("/me/machines?item=environment&machine=mch_a");
   });
 
-  it("開いているフロントのサービスのバージョンとコミットの番号を、nd-factory の名前を付けて出す", () => {
-    vi.stubGlobal("__ND_SERVICE_VERSION__", "2026.12.16-2230+0123456789ab");
-    try {
-      expect(draw([]).querySelector('[data-part="service-version"]')!.textContent).toBe("nd-factory 2026.12.16-2230（コミット 0123456789ab）");
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  describe("いちばん下のバージョン（#3071）", () => {
+    afterEach(() => rememberServiceVersion(undefined));
+    const machines = [
+      { machine_id: "mch_a", name: "acme-pc", runtime_version: "2027.105.903" },
+      { machine_id: "mch_b", name: "acme-mac", runtime_version: null },
+    ];
+    const drawParts = () =>
+      render(
+        <SettingsPlaceContext value={{ attention: [], teamId: "team_a", machines }}>
+          <SettingsFrame tab="me" items={ITEMS} />
+        </SettingsPlaceContext>,
+      ).host;
+    const rows = (host: HTMLElement) => [...host.querySelectorAll('[data-part="part-versions"] dl > div')].map((row) => [row.querySelector("dt")!.textContent, row.querySelector("dd")!.textContent]);
+
+    it("見せる番号は nd-factory の 1 つで、部品の番号は閉じた「部品のバージョン」の中にだけ出す", () => {
+      rememberServiceVersion("2026.12.16-2230+0123456789ab");
+      const host = drawParts();
+      expect(host.querySelector('[data-part="service-version"]')!.textContent).toBe("nd-factory 2026.12.16-2230");
+      const parts = host.querySelector<HTMLDetailsElement>('[data-part="part-versions"]')!;
+      expect([parts.open, parts.querySelector("summary")!.textContent]).toEqual([false, "部品のバージョン"]);
+      expect(rows(host)).toEqual([
+        ["フロントと API", "コミット 0123456789ab"],
+        ["nd ランタイム（acme-pc）", "2027.01.05-0903"],
+      ]);
+      parts.remove();
+      expect(host.textContent).not.toMatch(/0123456789ab|2027\.01\.05/);
+    });
+
+    it("番号の無い config.json で起動したら、分かる部品の番号だけを出す", () => {
+      const host = drawParts();
+      expect(host.querySelector('[data-part="service-version"]')).toBeNull();
+      expect(rows(host)).toEqual([["nd ランタイム（acme-pc）", "2027.01.05-0903"]]);
+    });
+
+    it("分かる番号が 1 つも無ければ、欄を出さない", () => {
+      expect(draw([]).querySelector('[data-part="part-versions"]')).toBeNull();
+    });
   });
 
   it("要対応が無ければ、その旨を出す", () => {

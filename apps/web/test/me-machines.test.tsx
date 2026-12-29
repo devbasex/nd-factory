@@ -626,8 +626,7 @@ describe("R19 の nd ランタイムの更新（#700）", () => {
   const part = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="runtime-update"]');
 
   it("新しい版があれば「更新する」を出し、押すと求めて、進んでいる段階から新しい版までを出す", async () => {
-    const { host, calls, item, rows } = await open(update());
-    expect(item.textContent).toContain("nd ランタイムのバージョン: 0.4.0");
+    const { host, calls, rows } = await open(update());
     expect(part(host)!.textContent).toContain("0.5.0 があります");
     rows[0] = machineRow({ runtime_version: "0.4.0", runtime_update: update({ state: at("fetching") }) });
     click(buttonNamed(part(host)!, "更新する"));
@@ -638,7 +637,6 @@ describe("R19 の nd ランタイムの更新（#700）", () => {
 
     const done = await open(update({ available_version: null, state: at("succeeded") }), { runtime_version: "2027.105.903" });
     expect(part(done.host)!.textContent).toBe("nd ランタイムを 2027.01.05-0903 に更新しました");
-    expect(done.host.querySelector('[data-part="runtime-version"]')!.textContent).toBe("nd ランタイムのバージョン: 2027.01.05-0903");
   });
 
   it.each([

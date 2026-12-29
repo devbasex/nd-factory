@@ -375,7 +375,7 @@
       "audience": "user",
       "en": {
         "title": "Register, update, rest, quit, or detach a PC",
-        "summary": "Choose what to do with your PC, and quit nd-factory with a command on the PC"
+        "summary": "Choose what to do with your PC, quit nd-factory with a command on the PC, and check which version you use"
       }
     },
     {

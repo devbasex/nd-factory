@@ -189,7 +189,7 @@ export type AppStackProps = StackProps & {
   webDistPath: string;
   // 束ねた nd ランタイム（apps/nd-runtime/dist/nd-runtime.mjs）。省くと既定の場所を読み、無ければ合成で投げる。テストは一時のファイルを渡す
   ndRuntimeBundlePath?: string;
-  // サービスのバージョンとコミットの番号。API が応答のヘッダで返す。省くと返さない
+  // サービスのバージョンとコミットの番号。API が応答のヘッダで返し、フロントは config.json から読む。省くとどちらも出さない
   serviceVersion?: string;
   // 反映のパイプラインが置いたセッションのイメージ（`<置き場>:<タグ>@sha256:<64 桁>`）。Release Manifest にダイジェストだけを載せる
   sessionImage?: string;
@@ -313,6 +313,8 @@ export class AppStack extends Stack {
       ...(s.web_push?.public_key ? { web_push_public_key: s.web_push.public_key } : {}),
       // 独自のドメインへ移した設置は、サインインのページで、サインインと通知の端末の追加をし直す案内を出す
       ...(s.domain ? { origin_moved: true as const } : {}),
+      // フロントが見せる番号。配布物に埋めず、ここにだけ書く
+      ...(props.serviceVersion === undefined ? {} : { service_version: props.serviceVersion }),
     };
 
     // 反映のステージがこの値に番号を足し、Release Manifest に署名する（release-manifest.ts）

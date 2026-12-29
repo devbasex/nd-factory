@@ -11,6 +11,7 @@ import { DeviceContext } from "../src/app/device-context.ts";
 import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import { FrameFailed } from "../src/app/guarded-screen.tsx";
 import { ProblemReport } from "../src/app/problem-report.tsx";
+import { rememberServiceVersion } from "../src/app/service-version.ts";
 import { createI18n, I18nContext } from "../src/i18n/context.ts";
 import { type ApiSession, createGuardedSender } from "../src/offline/api-transport.ts";
 import { apiFailureRecorder, forgetFrontFailures } from "../src/offline/front-failures.ts";
@@ -131,7 +132,7 @@ const sentText = (calls: { name: string; items: Record<string, unknown>[] }[]) =
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
-  vi.stubGlobal("__ND_SERVICE_VERSION__", "2026.12.27-0110+0123456789ab");
+  rememberServiceVersion("2026.12.27-0110+0123456789ab");
   vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { locks: { request: (_name: string, ...rest: unknown[]) => (rest.at(-1) as (lock: object) => Promise<unknown>)({}) } }));
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   host = document.createElement("div");
@@ -142,6 +143,7 @@ afterEach(() => {
   root = null;
   host.remove();
   forgetFrontFailures();
+  rememberServiceVersion(undefined);
   localStorage.clear();
   sessionStorage.clear();
   vi.useRealTimers();

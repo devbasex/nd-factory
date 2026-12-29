@@ -1,6 +1,4 @@
-import { serviceVersion } from "@nd-factory/contracts/git-version";
 import react from "@vitejs/plugin-react";
-import { join } from "node:path";
 import { defineConfig } from "vite";
 import { MODULE_LIST } from "./scripts/check-dummy-free.ts";
 import { browserExtensionPlugin } from "./scripts/browser-extension-plugin.ts";
@@ -14,8 +12,6 @@ import { themeBootPlugin } from "./scripts/theme-boot-plugin.ts";
 // mode dummy はフロントの状態と手数を確かめるためのビルドで、出力を dist-dummy に分ける
 export default defineConfig(({ mode }) => ({
   root: import.meta.dirname,
-  // フロントに出す、サービスのバージョンとコミットの番号（src/app/service-version.ts）
-  define: { __ND_SERVICE_VERSION__: JSON.stringify(serviceVersion(join(import.meta.dirname, "../.."))) },
   plugins: mode === "dummy" ? [react(), elementPickerPlugin(), browserExtensionPlugin(), helpPlugin(), themeBootPlugin()] : [react(), elementPickerPlugin(), browserExtensionPlugin(), helpPlugin(), themeBootPlugin(), stripExamplesPlugin(), moduleListPlugin(MODULE_LIST)],
   build: {
     outDir: mode === "dummy" ? "dist-dummy" : "dist",

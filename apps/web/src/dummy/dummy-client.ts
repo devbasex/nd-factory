@@ -822,6 +822,7 @@ const CONFIG = {
   client_id: "example-app-client",
   login_ready: true,
   idps: ["google", "github"],
+  service_version: "2027.01.05-0903+0123456789ab",
 };
 
 // サインインした利用者。見本のオーガナイザーを立てた人と同じ ID にする。設定の「SaaS 管理」を見られるよう、SaaS オーナーにする

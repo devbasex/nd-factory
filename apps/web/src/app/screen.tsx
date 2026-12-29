@@ -11,7 +11,7 @@ import { hasScenarioPanel } from "../screens/mission/mission-scenarios.tsx";
 import { SessionFeedContext } from "../screens/local/session-feed.ts";
 import { conversationKey, hasKeptDraft } from "../screens/local/kept-draft.ts";
 import { currentPlaceIn } from "../screens/local/session-move-chain.ts";
-import { openNdfVersion, teamChoices } from "../screens/local/session-list.ts";
+import { teamChoices } from "../screens/local/session-list.ts";
 import { isSameTalk } from "../screens/frame/session-tabs.ts";
 import { type TalkRequest, TalkRequestContext } from "../screens/frame/talk-request.ts";
 import { sessionNameOf, SessionNav, sessionPath } from "../screens/local/session-nav.tsx";
@@ -192,6 +192,7 @@ function useFrameTeam([picked, setPicked]: ReturnType<typeof useFrameMemory>["pi
     attention: attentionOf({ teams, machines: feed.kind === "ready" ? feed.machines : null }),
     teamId: teamId ?? teams?.[0]?.team_id ?? null,
     projects,
+    machines: feed.machines,
     header: { selected: teamId, picked, select: choice.setTeam },
   };
   // ヘッダーで人が選んだときだけ、設定の「チーム」をそのチームへ移す（選びの値の変化は、読み込みでも起きる）
@@ -326,7 +327,7 @@ function FramedScreen({ page, shown, clients, memory, paneled, panels }: FramedP
       side={<SessionNav feed={feed} teamId={teamId} onAllTeams={() => choice.setTeam(null)} mode={choice.mode} onMode={choice.setMode} owned={owned} setup={<SetupEntry />} />}
       bar={
         <>
-          <StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, talkOf(panels))} />
+          <StatusLine online={online} facts={online ? feed.facts : null} />
           <MessagesButton />
         </>
       }
