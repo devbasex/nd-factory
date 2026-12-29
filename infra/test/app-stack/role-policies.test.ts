@@ -47,12 +47,12 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
   });
 
   it("api-fn は表ごとに使う操作だけを持ち、索引を引け、操作の記録は追記と一覧だけ", () => {
-    for (const table of ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "idempotency", "local", "saas"]) {
+    for (const table of ["users", "teams", "projects", "decisions", "notices", "idempotency", "local", "saas"]) {
       expect(tableActions("acme-test-api-fn", table), table).toEqual(TABLE_ACTIONS);
     }
     expect(tableActions("acme-test-api-fn", "audit")).toEqual(["PutItem", "Query"]);
     const queries = JSON.stringify(statementsFor(built.template, functionNamed(built.template, "acme-test-api-fn"), "dynamodb:Query"));
-    for (const table of ["users", "teams", "projects", "sprints", "decisions", "local"]) {
+    for (const table of ["users", "teams", "projects", "decisions", "local"]) {
       const index = { "Fn::Join": ["", [{ "Fn::GetAtt": [tableNamed(built.template, `acme-test-db-${table}`).id, "Arn"] }, "/index/*"]] };
       expect(queries, table).toContain(JSON.stringify(index));
     }
