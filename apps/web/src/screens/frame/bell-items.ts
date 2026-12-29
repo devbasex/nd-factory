@@ -256,40 +256,56 @@ function placeOfQueue(failure: QueueFailure, container: ContainerRow | undefined
 /** 捌く会話が無いセッションの失敗をまとめる行の鍵 */
 const resumeKey = ({ machine_id, session_id }: Pick<QueueFailure, "machine_id" | "session_id">): string => `resume:${machine_id}/${session_id}`;
 
-function failureItems(failures: readonly QueueFailure[], containers: readonly ContainerRow[], context: BellContext): BellItem[] {
-  const orphans = new Map<string, { item: BellItem; count: number }>();
-  const items = failures.flatMap((failure): BellItem[] => {
-    const { machine_id, session_id, name, title, repo, issue, reason, interrupted, step, since, run: stopped, item: planned, continueProblem, waits, settled, github = null, held = false, escalated = null, login = false, orphan = false } = failure;
-    const container = containers.find((c) => c.machine_id === machine_id && c.session_id === session_id);
-    const place = placeOfQueue(failure, container, context);
-    if (place === null) return [];
-    // 人が手を打てない止まり（済んだもの・待てば進むもの・他のマシンの受け持ち・計画かレフェリーか会話が受け持つもの・人へ回した印の無いもの）は出さない。承認と同じ判定を使う
-    if (!isAnswerable({ kind: "stopped", step: stopped?.stepId ?? null, waits, settled, handed: held })) return [];
-    const run = stoppedRunOf(container, { repo, issue, step, run: stopped });
-    if (run !== null && isDismissedRun(container, run)) return [];
-    // 対処済みにした実行の無い項目。理由が変われば新しい失敗として、また並ぶ
-    const item = run === null ? planned : null;
-    if (isDismissedItem(container, item)) return [];
-    const base = { key: failureKey(failure), title: itemTitle(repo, name, title), ...place, since };
-    // 認証切れは失敗としてでなく、ログインし直す所へ送る
-    if (login) return [{ ...base, kind: "login", to: machineSettingsPath(machine_id, "auth"), about: { type: "login", reason } }];
-    // 捌く会話が無いセッションの失敗は 1 件ずつ並べず、セッションごとに 1 行の再開の案内にまとめる。いつからかは最も古い失敗
-    if (orphan) {
-      const key = resumeKey(failure);
-      const found = orphans.get(key);
-      const earliest = found === undefined || (since !== null && (found.item.since === null || since < found.item.since)) ? since : found.item.since;
-      orphans.set(key, { item: { ...base, key, title: null, since: earliest, kind: "resume", to: place.sessionKey === null ? waitingPath(key) : place.to.split("?")[0]!, about: { type: "resume", count: (found?.count ?? 0) + 1, machineId: machine_id, containerId: session_id } }, count: (found?.count ?? 0) + 1 });
-      return [];
-    }
-    return [
-      {
-        ...base,
-        kind: interrupted === null ? "failure" : "interrupted",
-        about: { ...(interrupted === null ? { type: "failure", reason } : { type: "interrupted", cause: interrupted, continueProblem }), run, item, recordAt: failurePlace({ repo: repo ?? "-", github }), ...(escalated === null ? {} : { escalated }) },
-      },
-    ];
+/** ベルに出す失敗と、行に使う値 */
+type ShownFailure = { readonly failure: QueueFailure; readonly run: ReturnType<typeof stoppedRunOf>; readonly item: QueueFailure["item"]; readonly base: Pick<BellItem, "key" | "title" | "session" | "machine" | "to" | "sessionKey" | "place" | "since"> };
+
+// 出す失敗だけを、行に使う値にする。出さないものは null
+function shownFailure(failure: QueueFailure, containers: readonly ContainerRow[], context: BellContext): ShownFailure | null {
+  const { machine_id, session_id, name, title, repo, issue, step, since, run: stopped, waits, settled, held = false } = failure;
+  const container = containers.find((c) => c.machine_id === machine_id && c.session_id === session_id);
+  const place = placeOfQueue(failure, container, context);
+  if (place === null) return null;
+  // 人が手を打てない止まり（済んだもの・待てば進むもの・他のマシンの受け持ち・計画かレフェリーか会話が受け持つもの・人へ回した印の無いもの）は出さない。承認と同じ判定を使う
+  if (!isAnswerable({ kind: "stopped", step: stopped?.stepId ?? null, waits, settled, handed: held })) return null;
+  const run = stoppedRunOf(container, { repo, issue, step, run: stopped });
+  if (run !== null && isDismissedRun(container, run)) return null;
+  // 対処済みにした実行の無い項目。理由が変われば新しい失敗として、また並ぶ
+  const item = run === null ? failure.item : null;
+  if (isDismissedItem(container, item)) return null;
+  return { failure, run, item, base: { key: failureKey(failure), title: itemTitle(repo, name, title), ...place, since } };
+}
+
+function failureItem({ failure, run, item, base }: ShownFailure): BellItem {
+  const { machine_id, repo, reason, interrupted, continueProblem, github = null, escalated = null, login = false } = failure;
+  // 認証切れは失敗としてでなく、ログインし直す所へ送る
+  if (login) return { ...base, kind: "login", to: machineSettingsPath(machine_id, "auth"), about: { type: "login", reason } };
+  const rest = { run, item, recordAt: failurePlace({ repo: repo ?? "-", github }), ...(escalated === null ? {} : { escalated }) };
+  if (interrupted === null) return { ...base, kind: "failure", about: { type: "failure", reason, ...rest } };
+  return { ...base, kind: "interrupted", about: { type: "interrupted", cause: interrupted, continueProblem, ...rest } };
+}
+
+/** 早い方の時刻。分からないものは後にする */
+const earlier = (a: string | null, b: string | null): string | null => (a === null || (b !== null && b < a) ? b : a);
+
+// 捌く会話が無いセッションの失敗は 1 件ずつ並べず、セッションごとに 1 行の再開の案内にまとめる。いつからかは最も古い失敗
+function resumeItems(orphans: readonly ShownFailure[]): BellItem[] {
+  const bySession = new Map<string, ShownFailure[]>();
+  for (const orphan of orphans) {
+    const key = resumeKey(orphan.failure);
+    bySession.set(key, [...(bySession.get(key) ?? []), orphan]);
+  }
+  return [...bySession].map(([key, found]): BellItem => {
+    const { failure, base } = found.at(-1)!;
+    const since = found.map((shown) => shown.base.since).reduce(earlier);
+    const to = base.sessionKey === null ? waitingPath(key) : base.to.split("?")[0]!;
+    return { ...base, key, title: null, since, kind: "resume", to, about: { type: "resume", count: found.length, machineId: failure.machine_id, containerId: failure.session_id } };
   });
-  return [...items, ...[...orphans.values()].map(({ item }) => item)];
+}
+
+function failureItems(failures: readonly QueueFailure[], containers: readonly ContainerRow[], context: BellContext): BellItem[] {
+  const shown = failures.flatMap((failure) => shownFailure(failure, containers, context) ?? []);
+  const isOrphan = ({ failure: { login = false, orphan = false } }: ShownFailure): boolean => orphan && !login;
+  return [...shown.filter((found) => !isOrphan(found)).map(failureItem), ...resumeItems(shown.filter(isOrphan))];
 }
 
 function loginItems(containers: readonly ContainerRow[], { machineName, heldProject }: BellContext): BellItem[] {
