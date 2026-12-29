@@ -3,7 +3,8 @@ import { Link } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatBytes } from "../../i18n/format.ts";
-import { reasonKey } from "../../i18n/translate.ts";
+import { reasonKey, type Translator } from "../../i18n/translate.ts";
+import type { Locale } from "../../i18n/locales.ts";
 import { machineSettingsPath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
@@ -77,6 +78,64 @@ type LeftDeleteProps = {
   returnTo: string;
 };
 
+type LeftList = ReturnType<typeof useLeftList>;
+
+// 残る分の大きさ。受け取っている間はそのことを出し、受け取れていなければ何も出さない
+function sizeText({ list, reading }: LeftList, t: Translator, locale: Locale): string | null {
+  if (reading) return t("local.move.left.measuring");
+  if (list === null) return null;
+  return list.left_bytes === undefined ? t("local.move.left.unmeasured") : formatBytes(list.left_bytes, locale);
+}
+
+// 引き継がなかったものの一覧。受け取れていなければ、受け取っている途中か、受け取り直すボタンを出す
+function LeftNames({ left: { list, reading, retry }, name }: { left: LeftList; name: string }) {
+  const { t } = useI18n();
+  if (list === null) {
+    return (
+      <div role="status" data-part="move-left-names">
+        <p>{t(reading ? "local.move.arrived.reading" : "local.move.left.confirm.unreachable", { name })}</p>
+        {reading ? null : <Button onClick={retry}>{t("common.retry")}</Button>}
+      </div>
+    );
+  }
+  const count = t("local.move.arrived.left", { count: list.omitted.length });
+  if (list.omitted.length === 0) return <p>{count}</p>;
+  return (
+    <>
+      <p>
+        <strong>{count}</strong> ・ {t("local.move.left.confirm.only")}
+      </p>
+      <OmittedList omitted={list.omitted} label={count} />
+    </>
+  );
+}
+
+type LeftConfirmProps = { unsaved: Unsaved | null; left: LeftList; name: string; blocked: boolean; onConfirm: () => void; onClose: () => void };
+
+// 削除の確認。未保存の数と、引き継がなかったものを見せる。名前を受け取れない間は削除させない
+function LeftConfirm({ unsaved, left, name, blocked, onConfirm, onClose }: LeftConfirmProps) {
+  const { t } = useI18n();
+  return (
+    <ConfirmDialog reason="lost" open danger title={t("local.move.left.confirm.title", { name })} body={t("local.move.left.confirm.body")} confirmLabel={t("local.move.left.confirm.action")} confirmDisabled={blocked || left.list === null} onConfirm={onConfirm} onClose={onClose}>
+      {unsaved === null ? null : (
+        <p data-part="confirm-unsaved">
+          {t("local.move.left.confirm.unsaved")} <UnsavedCounts unsaved={unsaved} />
+        </p>
+      )}
+      <LeftNames left={left} name={name} />
+    </ConfirmDialog>
+  );
+}
+
+// 削除させず、一覧も受け取りに行かない理由。無ければ null
+function blockedReason({ machine_id, moved_to, carry_settled }: ContainerRow, feed: Feed, online: boolean, t: Translator): string | null {
+  if (carry_settled !== true) return t("local.move.left.waiting", { name: machineName(feed, moved_to ?? "") });
+  if (!online) return t("common.needsConnection");
+  const machine = feed.machines.find((m) => m.machine_id === machine_id);
+  const block = machine === undefined ? "offline" : machineBlock(machine, null, "unknown");
+  return block === null ? null : t(BLOCK_KEYS[block]);
+}
+
 /** 1 つの PC に残る分の、大きさと「元の PC の分を削除」。移した先が受け取り終えるまでと、名前を受け取れない間は、削除させない */
 export function LeftDelete({ client: given, io, feed, container, returnTo }: LeftDeleteProps) {
   const { t, locale } = useI18n();
@@ -90,11 +149,10 @@ export function LeftDelete({ client: given, io, feed, container, returnTo }: Lef
   const [sent, setSent] = useState<{ unsaved: Unsaved | null } | null>(null);
   const isChanged = sent !== null && container.unsaved !== null && JSON.stringify(container.unsaved) !== JSON.stringify(sent.unsaved);
   const online = io.online();
-  const { machine_id, session_id, state, carry_settled, unsaved, problem } = container;
+  const { machine_id, session_id, state, unsaved, problem } = container;
   const name = machineName(feed, machine_id);
-  const machine = feed.machines.find((m) => m.machine_id === machine_id);
-  const block = machine === undefined ? "offline" : machineBlock(machine, null, "unknown");
-  const { list, reading, retry } = useLeftList(client, container, online && state === "moved" && carry_settled === true && block === null);
+  const reason = blockedReason(container, feed, online, t);
+  const left = useLeftList(client, container, state === "moved" && reason === null);
   if (state !== "moved") {
     return (
       <p role="status" className="nd-note" data-part="move-left" data-state={state}>
@@ -102,37 +160,30 @@ export function LeftDelete({ client: given, io, feed, container, returnTo }: Lef
       </p>
     );
   }
-  let reason: string | null = null;
-  if (carry_settled !== true) reason = t("local.move.left.waiting", { name: machineName(feed, container.moved_to ?? "") });
-  else if (!online) reason = t("common.needsConnection");
-  else if (block !== null) reason = t(BLOCK_KEYS[block]);
-  let size: string | null = null;
-  if (reading) size = t("local.move.left.measuring");
-  else if (list !== null) size = list.left_bytes === undefined ? t("local.move.left.unmeasured") : formatBytes(list.left_bytes, locale);
+  const shownNote = reason ?? sizeText(left, t, locale);
   const confirm = () => {
-    if (asking === null || list === null) return;
+    if (asking === null || left.list === null) return;
     setAsking(null);
     setSent(asking);
     action.run("session_containers.delete", asking.unsaved === null ? {} : { confirmed: asking.unsaved }, { ids: { machine_id, session_id } }, "local.move.left.sent");
   };
-  const left = t("local.move.arrived.left", { count: list?.omitted.length ?? 0 });
   return (
     <div className="nd-move-left" data-part="move-left" data-state={state}>
       <span>{t("local.move.left.title", { name })}</span>
       <Button
         data-control="move-left-delete"
         disabled={reason !== null || action.busy}
-        aria-describedby={reason === null && size === null ? undefined : note}
+        aria-describedby={shownNote === null ? undefined : note}
         onClick={() => {
-          if (list === null && !reading) retry();
+          if (left.list === null && !left.reading) left.retry();
           setAsking({ unsaved });
         }}
       >
         {t("local.move.left.delete")}
       </Button>
-      {reason === null && size === null ? null : (
+      {shownNote === null ? null : (
         <span id={note} className="nd-note" data-part="move-left-note">
-          {reason ?? size}
+          {shownNote}
         </span>
       )}
       {problem === null ? null : <p role="alert">{t(reasonKey(problem.code))}</p>}
@@ -143,30 +194,7 @@ export function LeftDelete({ client: given, io, feed, container, returnTo }: Lef
       ) : (
         <ActionNotes action={action} online={online} />
       )}
-      {asking === null ? null : (
-        <ConfirmDialog reason="lost" open danger title={t("local.move.left.confirm.title", { name })} body={t("local.move.left.confirm.body")} confirmLabel={t("local.move.left.confirm.action")} confirmDisabled={reason !== null || list === null} onConfirm={confirm} onClose={() => setAsking(null)}>
-          {asking.unsaved === null ? null : (
-            <p data-part="confirm-unsaved">
-              {t("local.move.left.confirm.unsaved")} <UnsavedCounts unsaved={asking.unsaved} />
-            </p>
-          )}
-          {list === null ? (
-            <div role="status" data-part="move-left-names">
-              <p>{t(reading ? "local.move.arrived.reading" : "local.move.left.confirm.unreachable", { name })}</p>
-              {reading ? null : <Button onClick={retry}>{t("common.retry")}</Button>}
-            </div>
-          ) : list.omitted.length === 0 ? (
-            <p>{left}</p>
-          ) : (
-            <>
-              <p>
-                <strong>{left}</strong> ・ {t("local.move.left.confirm.only")}
-              </p>
-              <OmittedList omitted={list.omitted} label={left} />
-            </>
-          )}
-        </ConfirmDialog>
-      )}
+      {asking === null ? null : <LeftConfirm unsaved={asking.unsaved} left={left} name={name} blocked={reason !== null} onConfirm={confirm} onClose={() => setAsking(null)} />}
       <AskDialog action={action} />
     </div>
   );

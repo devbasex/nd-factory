@@ -7,7 +7,7 @@ import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { type BellItem, bellItems, withAttention } from "../frame/bell-items.ts";
 import { progressOf, type QueueProgress } from "../mission/summary.ts";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
-import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
+import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "../shared/read.ts";
 import { useReloadOnChange, useReloadOnMark, useVisibleReload } from "../shared/visible-reload.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { lastBranchOf, lastHumanOf } from "./chunks.ts";
@@ -320,7 +320,8 @@ export function useForgetGoneFiles(containers: readonly ContainerRow[] | null, t
   }, [containers, teams, projects]);
 }
 
-export function useSessionFeed({ client, io, online, teams, projects, failed: frameFailed = false, followsMoves = false }: FeedSource): SessionFeed {
+// 一覧の読み出し。見えている間は POLL_MS ごとに、見える状態へ戻ったときとつながりが変わったときはすぐに読み直す
+function useListRead(client: RouteClient<"R2">, io: ScreenIo, online: boolean): ScreenReadView<Parts> {
   // 読み出しの最中は読み直さない（読み直しは前の読み出しの結果を捨てるので、遅い回線で出なくなる）
   const inflight = useRef(0);
   const counted = useMemo(
@@ -359,26 +360,64 @@ export function useSessionFeed({ client, io, online, teams, projects, failed: fr
     wasOnline.current = online;
     reload();
   }, [online, reload]);
+  return read;
+}
 
+type Steady = { isFresh: boolean; live: boolean; failedAt: number | null };
+
+// 読み直すたびに写しを先に出しても、出したり消したりしない判定。isFresh は今の値を読めた回だけ真になる
+function useSteady(read: ScreenReadView<Parts>, online: boolean): Steady {
   // 読み直すたびに写しを先に出すので、その間は前の判定を残す
   const current = useRef(false);
   const failedNow = read.kind === "rows" ? read.failedAt : null;
   const isFresh = read.kind === "empty" || (read.kind === "rows" && !read.stale && failedNow === null);
   if (isFresh) current.current = true;
   else if (read.kind !== "rows" || failedNow !== null) current.current = false;
-  const live = online && current.current;
   // 読み直せなかった知らせも、読み直す間に消さない。消すと、読み直すたびに一覧が上下に動く
   const failed = useRef<number | null>(null);
   if (read.kind !== "rows" || !read.stale || failedNow !== null) failed.current = failedNow;
-  const failedAt = failed.current;
+  return { isFresh, live: online && current.current, failedAt: failed.current };
+}
 
+// 今の承認待ちの値
+function useApprovalsMark(read: ScreenReadView<Parts>, containers: readonly ContainerRow[]): string | null {
+  // 読み直すたびに写しを先に出すので、今の値を読めた回だけ替える
+  const mark = useRef<string | null>(null);
+  if (read.kind === "rows" && !read.stale) mark.current = approvalsMarkOf(containers);
+  return mark.current;
+}
+
+// 止まったセッションのコンテナのキューが人を待つ（中断・失敗）とき、その会話は動いている置き場の会話に無い。
+// 「承認待ち・問い合わせ」に並べ、入口の件数に数えるため、その間は止まった置き場の会話も読む
+function useWatchPastForQueues(activeSessions: readonly SessionRow[] | null, failures: readonly QueueFailure[], watchPast: () => () => void): void {
+  const pastNeeded = useMemo(() => {
+    if (activeSessions === null) return false;
+    const known = new Set(activeSessions.map((row) => `${row.machine_id}/${row.container_id}`));
+    return failures.some(({ machine_id, session_id }) => !known.has(`${machine_id}/${session_id}`));
+  }, [activeSessions, failures]);
+  useEffect(() => (pastNeeded ? watchPast() : undefined), [pastNeeded, watchPast]);
+}
+
+function kindOf(hasValue: boolean, read: ScreenReadView<Parts>): SessionFeed["kind"] {
+  if (hasValue) return "ready";
+  if (read.kind === "offline") return "uncached";
+  return read.kind === "loading" ? "loading" : "error";
+}
+
+// チームを読めていない間は、読めたプロジェクトも places に入らない
+function projectsReadOf({ teams, projects, online, failed }: Pick<FeedSource, "teams" | "projects" | "online" | "failed">): SessionFeed["projectsRead"] {
+  if (teams !== null && projects !== null) return "read";
+  return failed || !online ? "failed" : "reading";
+}
+
+export function useSessionFeed({ client, io, online, teams, projects, failed = false, followsMoves = false }: FeedSource): SessionFeed {
+  const read = useListRead(client, io, online);
+  const { reload } = read;
+  const { isFresh, live, failedAt } = useSteady(read, online);
   const parts = valueOf(read);
   const past = usePastSessions(client, io.device, online);
   const activeOnly = useMemo(() => (parts === null ? null : listedOf(parts)), [parts]);
-  // 読み直すたびに写しを先に出すので、今の値を読めた回だけ替える
-  const mark = useRef<string | null>(null);
-  if (read.kind === "rows" && !read.stale) mark.current = approvalsMarkOf(activeOnly?.containers ?? []);
-  const approvalsMark = mark.current;
+  const approvalsMark = useApprovalsMark(read, activeOnly?.containers ?? NOTHING.containers);
   // 止まった置き場の会話は、読めていれば足す
   const value = useMemo(() => (activeOnly === null ? null : { ...activeOnly, sessions: withPast(activeOnly.sessions, past.rows) }), [activeOnly, past.rows]);
   useForgetRemovedMachines(io.device, value);
@@ -389,29 +428,19 @@ export function useSessionFeed({ client, io, online, teams, projects, failed: fr
   const { names, branches } = useLastSeen(io.device, sessions);
   const tick = useStatusTick();
   const places = useTeamPlaces({ client, io, online, teams, projects }, tick);
-  // チームを読めていない間は、読めたプロジェクトも places に入らない
-  const projectsRead = teams !== null && projects !== null ? "read" : frameFailed || !online ? "failed" : "reading";
+  const projectsRead = projectsReadOf({ teams, projects, online, failed });
   const teamOf = useMemo(() => (places === null ? () => null : teamFinder(places.teams, places.projects, places.repositories)), [places]);
   // つながらず枠の一覧が読めない間は、端末に残したプロジェクトで写しを読む
   const { approvals, reload: reloadApprovals } = useWaitingApprovals(client, io, projects ?? (teams === null ? (places?.projects ?? null) : null), approvalsMark);
   const { running: queueRunning, interrupted, failures, progress } = useQueues(client, held, online, io.clock);
-  // 止まったセッションのコンテナのキューが人を待つ（中断・失敗）とき、その会話は動いている置き場の会話に無い。
-  // 「承認待ち・問い合わせ」に並べ、入口の件数に数えるため、その間は止まった置き場の会話も読む
-  const activeSessions = activeOnly?.sessions ?? null;
-  const pastNeeded = useMemo(() => {
-    if (activeSessions === null) return false;
-    const known = new Set(activeSessions.map((row) => `${row.machine_id}/${row.container_id}`));
-    return failures.some(({ machine_id, session_id }) => !known.has(`${machine_id}/${session_id}`));
-  }, [activeSessions, failures]);
-  const watchPast = past.watch;
-  useEffect(() => (pastNeeded ? watchPast() : undefined), [pastNeeded, watchPast]);
+  useWatchPastForQueues(activeOnly?.sessions ?? null, failures, past.watch);
   // 答えた後に、一覧・入口の件数・会話から一度に消えるよう、待っている承認も読み直す
   const reloadAll = useCallback(() => {
     reload();
     reloadApprovals();
   }, [reload, reloadApprovals]);
   const clock = io.clock;
-  const kind = value !== null ? "ready" : read.kind === "offline" ? "uncached" : read.kind === "loading" ? "loading" : "error";
+  const kind = kindOf(value !== null, read);
 
   return useMemo(() => {
     void tick;

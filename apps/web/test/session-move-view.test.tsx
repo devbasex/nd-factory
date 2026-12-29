@@ -214,9 +214,9 @@ describe("再開した後の知らせ", () => {
 
 describe("元の PC に残る分の削除（#2388）", () => {
   const leftRow = (over: Row = {}) => container({ state: "moved", moved_to: HOME, carry: undefined, carry_settled: true, ...over });
-  async function showLeft(row: Row) {
+  async function showLeft(row: Row, { machines, online = true }: { machines?: Row[]; online?: boolean } = {}) {
     const { client, calls } = world();
-    const view = (next: Row) => <LeftDelete client={client} io={io} feed={feedOf([next, target({ state: "running", moved_from: OFFICE })])} container={next as unknown as ContainerRow} returnTo="/" />;
+    const view = (next: Row) => <LeftDelete client={client} io={{ ...io, online: () => online }} feed={feedOf([next, target({ state: "running", moved_from: OFFICE })], machines)} container={next as unknown as ContainerRow} returnTo="/" />;
     const { host, rerender } = render(view(row));
     await settle();
     return { ...partsOf(host, calls), become: async (next: Row) => (rerender(view(next)), await settle()) };
@@ -252,6 +252,42 @@ describe("元の PC に残る分の削除（#2388）", () => {
     click(shown.control("move-left-delete"));
     expect(shown.textOf("move-left-names")).toContain("から受け取っています");
     expect(shown.buttonIn(shown.dialog(), "もう一度")).toBeUndefined();
+  });
+
+  // 現状固定（#3369）。LeftDelete を分ける前の出力を期待値にした
+  it.each([
+    ["この端末がつながらない", { online: false }, "オンラインになると使えます"],
+    ["元の PC がオフラインの", { machines: [office({ state: "offline" }), home()] }, "オフライン"],
+    ["元の PC が一覧に無い", { machines: [home()] }, "オフライン"],
+  ])("%s間は、理由を出して押せず、つなぎにも行かない", async (_name, given, note) => {
+    const shown = await showLeft(leftRow(), given);
+    expect([shown.control("move-left-delete")!.disabled, shown.textOf("move-left-note")]).toEqual([true, note]);
+    expect(readOmitted).not.toHaveBeenCalled();
+  });
+
+  it("大きさがまだ無ければそのことを出し、引き継がなかったものも未保存も無ければ、件数だけを見せて数を添えずに送る", async () => {
+    readOmitted.mockResolvedValue({ ok: true, omitted: [] });
+    const shown = await showLeft(leftRow());
+    expect(shown.textOf("move-left-note")).toBe("大きさはまだ計測していません");
+    await shown.press(shown.control("move-left-delete"));
+    expect([shown.dialog()!.querySelectorAll("li[data-reason]").length, shown.part("confirm-unsaved"), shown.part("move-left-names")]).toEqual([0, null, null]);
+    expect(shown.dialog()!.textContent).toContain("引き継がなかったもの 0 件");
+    await shown.press(shown.buttonIn(shown.dialog(), "元の PC の分を削除"));
+    expect(shown.dialog()).toBeNull();
+    expect(shown.sent("session_containers.delete")).toEqual([AT_OFFICE]);
+  });
+
+  it("送った後は削除の途中を出し、PC が数え直して違う数で戻ったら、理由と、数が変わったことを出す", async () => {
+    const unsaved = { changes: 2, commits: 1, stashes: 0, unknown: false };
+    const shown = await showLeft(leftRow({ unsaved }));
+    await shown.press(shown.control("move-left-delete"));
+    expect(shown.part("confirm-unsaved")).not.toBeNull();
+    await shown.press(shown.buttonIn(shown.dialog(), "元の PC の分を削除"));
+    await shown.become(leftRow({ unsaved, state: "deleting" }));
+    expect([shown.textOf("move-left"), shown.control("move-left-delete")]).toEqual(["会社の MacBook に残っている分を削除しています", null]);
+    await shown.become(leftRow({ unsaved: { ...unsaved, changes: 3 }, problem: { code: "unsaved_changed" } }));
+    expect(shown.part("move-left-changed")).not.toBeNull();
+    expect(shown.host.querySelectorAll('[role="alert"]')).toHaveLength(2);
   });
 
   it("移した先のセッションを削除すると、元の PC の分が残っていることと、削除できるページを添える", async () => {
