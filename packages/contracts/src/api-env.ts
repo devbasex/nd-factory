@@ -23,8 +23,10 @@ export const API_ENV_NAMES = Object.freeze({
   vapidPrivateKeyId: "VAPID_PRIVATE_KEY_ID",
   // シークレットの値を暗号化する KMS の鍵の ID
   secretsKeyId: "SECRETS_KEY_ID",
-  // コネクタの相手の token を暗号化する KMS の鍵の ID。コネクタの中継の関数だけが読む
+  // コネクタの相手の token を暗号化する KMS の鍵の ID。コネクタの中継の関数と api-fn が読む（api-fn は暗号化だけができる）
   connectorsKeyId: "CONNECTORS_KEY_ID",
+  // コネクタの中継の関数の名前。api-fn だけが読み、切断のときに呼ぶ
+  connectorFunctionName: "CONNECTOR_FUNCTION_NAME",
   // コネクタの中継の関数の URL。マシンの API の関数だけが読み、コネクタの証明に添えて nd ランタイムへ渡す
   connectorRelayUrl: "CONNECTOR_RELAY_URL",
   // 会話の文に添える画像の一時置き場のバケットの名前。マシンの API の関数も読む

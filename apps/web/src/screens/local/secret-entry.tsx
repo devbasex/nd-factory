@@ -1,8 +1,10 @@
+import type { AccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
 import { SECRET_VALUE_MAX_BYTES } from "@nd-factory/contracts/rows/secrets";
 import type { SecretEntryChange, SecretEntryPlace } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { toolIdOf } from "@nd-factory/contracts/secret-tools";
 import { type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import { generatePath, Link } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { type I18n, useI18n } from "../../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
@@ -13,6 +15,7 @@ import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TextField } from "../../ui/text-field.tsx";
 import { DELIVERY_KEYS, registeredTool, type Secret, type SecretHolder, SsoField, ssoErrors, type SsoValues, takesSso, tooLongValue, ValueField } from "../secret-parts.tsx";
 import { ToolGuide } from "../secret-tools.tsx";
+import type { AccountGroup } from "../shared/account-groups.ts";
 import { projectNameOf } from "../shared/decision.tsx";
 import type { FieldErrors } from "../shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
@@ -45,9 +48,9 @@ export const hasSecretEntry = (plan: Plan): boolean => secretEntriesOf(plan).len
 type Value = { readonly text: string; readonly sso: SsoValues };
 const NO_VALUE: Value = { text: "", sso: { start_url: "", region: "" } };
 
-/** 人が直した所。値は入れない。holder は選び直した登録先の種類 */
-type Edits = { readonly names: Readonly<Record<number, string>>; readonly holder: SecretEntryPlace["holder"] | null; readonly delivery: Secret["delivery"] | null; readonly closed: boolean };
-const NO_EDITS: Edits = { names: {}, holder: null, delivery: null, closed: false };
+/** 人が直した所。値は入れない。holder は選び直した登録先の種類、group は 2 つ以上の人が選んだアカウントグループ */
+type Edits = { readonly names: Readonly<Record<number, string>>; readonly holder: SecretEntryPlace["holder"] | null; readonly delivery: Secret["delivery"] | null; readonly closed: boolean; readonly group: AccountGroupRef | null };
+const NO_EDITS: Edits = { names: {}, holder: null, delivery: null, closed: false, group: null };
 
 /** 登録したシークレットを使うプロジェクト */
 const projectIdsOf = (place: SecretEntryPlace): readonly string[] => (place.holder === "project" ? [place.project_id] : place.project_ids);
@@ -74,8 +77,8 @@ function placeLabel({ t }: Pick<I18n, "t">, frame: FrameState, place: SecretEntr
 
 const rejectedKey = (_status: number, reason: string): MessageKey => (reason === "name_taken" ? "local.secretEntry.nameTaken" : reasonKey(reason));
 
-/** 送る 1 件。existing は、同じ名前で登録済みの行。value が null なら、登録済みの値のまま使う。state が open でなければ案は確定済みで、値だけを入れ替える */
-type Sending = { readonly index: number; readonly state: PlanChange["state"]; readonly change: SecretEntryChange; readonly existing: Secret | undefined; readonly value: string | SsoValues | null };
+/** 送る 1 件。existing は、同じ名前で登録済みの行。group は入れるアカウントグループで、1 つだけの人には無い。value が null なら、登録済みの値のまま使う。state が open でなければ案は確定済みで、値だけを入れ替える */
+type Sending = { readonly index: number; readonly state: PlanChange["state"]; readonly change: SecretEntryChange; readonly existing: Secret | undefined; readonly group: AccountGroupRef | undefined; readonly value: string | SsoValues | null };
 
 type Props = { client: RouteClient<"R17">; io: ScreenIo; frame: FrameState; plan: Plan; kept: KeptDrafts; returnTo: string };
 
@@ -109,6 +112,10 @@ function useEntryInput(plan: Plan, kept: KeptDrafts) {
 }
 type EntryInput = ReturnType<typeof useEntryInput>;
 
+/** 登録先に入っているシークレットと、本人のアカウントグループ。グループは、登録先が本人で、トグル account_groups が On のときだけ読む */
+type CardRead = { readonly secrets: readonly Secret[]; readonly groups: readonly AccountGroup[] };
+const NOT_READ: CardRead = { secrets: [], groups: [] };
+
 /** カードのすべての変更に同じく当てるもの */
 type Common = { readonly place: SecretEntryPlace; readonly delivery: Secret["delivery"]; readonly purpose: string | undefined };
 
@@ -125,12 +132,20 @@ function outlineOf(planned: SecretEntryChange, edits: Edits, locale: I18n["local
   return { title: tool?.name[locale] ?? planned.name, tool, places, common };
 }
 
+/** このカードで登録済みの行。アカウントグループが 2 つ以上なら、選んだものの中だけを見る。選んだものが分からない登録済みの変更は、同じ名前が 1 つのときだけ決める */
+function existingOf(secrets: readonly Secret[], name: string, groups: readonly AccountGroup[], group: AccountGroupRef | null, isOpen: boolean): Secret | undefined {
+  const named = secrets.filter((secret) => secret.name === name);
+  if (groups.length < 2) return named[0];
+  if (group === null) return !isOpen && named.length === 1 ? named[0] : undefined;
+  return named.find(({ account_group }) => account_group === group);
+}
+
 /** カードに並べる 1 件。人が直した所を当てた変更と、同じ名前で登録済みの行と、入れた値 */
-function rowOf(entry: Entry, { place, delivery, purpose }: Common, { edits, values }: Pick<EntryInput, "edits" | "values">, secrets: readonly Secret[] | null) {
+function rowOf(entry: Entry, { place, delivery, purpose }: Common, { edits, values }: Pick<EntryInput, "edits" | "values">, { secrets, groups }: CardRead) {
   const { index, change: planned } = entry;
   const description = planned.description ?? purpose;
   const change: SecretEntryChange = { ...planned, place, delivery, name: (edits.names[index] ?? planned.name).trim(), ...(description === undefined ? {} : { description }) };
-  const existing = secrets?.find(({ name }) => name === change.name);
+  const existing = existingOf(secrets, change.name, groups, edits.group, entry.state === "open");
   const kind = existing?.kind ?? change.secret_kind;
   const { text, sso } = values[index] ?? NO_VALUE;
   const bySso = takesSso(change.name, kind);
@@ -155,7 +170,7 @@ function startCheck(action: SettingsAction, plan: Plan, { projectId, session }: 
 /** 1 件ずつ、登録が確定してから案を確定し、次を送る。断られたら止まり、残りはカードに残る。sent は、送り終えた変更の番号ごとのシークレットの ID */
 function sendEntries(action: SettingsAction, plan: Plan, [first, ...rest]: readonly Sending[], onAll?: (sent: ReadonlyMap<number, string>) => void, sent: ReadonlyMap<number, string> = new Map()): void {
   if (first === undefined) return onAll?.(sent);
-  const { index, state, change, existing, value } = first;
+  const { index, state, change, existing, group, value } = first;
   const apply = (secretId: string) => {
     const next = () => sendEntries(action, plan, rest, onAll, new Map(sent).set(index, secretId));
     if (state !== "open") return next();
@@ -165,7 +180,7 @@ function sendEntries(action: SettingsAction, plan: Plan, [first, ...rest]: reado
   if (value === null) return existing === undefined ? undefined : apply(existing.secret_id);
   const holder = holderOf(change.place);
   if (existing !== undefined) return action.run("secrets.update", { value }, { ids: { ...holder, secret_id: existing.secret_id }, check: { version: existing.version } }, "local.secretEntry.registered", registered);
-  return action.run("secrets.create", createValues(change, value), { ids: holder }, "local.secretEntry.registered", registered);
+  return action.run("secrets.create", { ...createValues(change, value), ...(group === undefined ? {} : { account_group: group }) }, { ids: holder }, "local.secretEntry.registered", registered);
 }
 
 export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Props) {
@@ -178,14 +193,24 @@ export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Pro
   const { title, tool, places, common } = outlineOf(entries[0]!.change, edits, locale);
   const { place, delivery } = common;
   const holderKey = JSON.stringify(holderOf(place));
+  const readsGroups = useContext(FeatureFlagsContext).get("account_groups") === true && place.holder === "user";
   const spec = useMemo(
-    (): ReadSpec<"R17", Secret[]> => ({ reads: [{ op: "secrets.list", item: JSON.parse(holderKey) as SecretHolder, pages: "all" }], offline: "unreadable", returnTo, select: (parts) => rowsOf<Secret>(parts["secrets.list"]) }),
-    [holderKey, returnTo],
+    (): ReadSpec<"R17", CardRead> => ({
+      reads: [{ op: "secrets.list", item: JSON.parse(holderKey) as SecretHolder, pages: "all" }, ...(readsGroups ? [{ op: "account_groups.list" as const, item: {} }] : [])],
+      offline: "unreadable",
+      returnTo,
+      select: (parts) => ({ secrets: rowsOf<Secret>(parts["secrets.list"]), groups: rowsOf<AccountGroup>(parts["account_groups.list"]) }),
+    }),
+    [holderKey, returnTo, readsGroups],
   );
   const read = useScreenRead(spec, client, io);
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.secrets.failed", reload: read.reload, rejectedKey });
 
-  const rows = entries.map((entry) => rowOf(entry, common, input, valueOf(read)));
+  const known = valueOf(read) ?? NOT_READ;
+  const groups = place.holder === "user" && known.groups.length > 1 ? known.groups : [];
+  // 選んだものが消えていれば、選び直してもらう
+  const group = groups.find(({ account_group }) => account_group === edits.group)?.account_group;
+  const rows = entries.map((entry) => rowOf(entry, common, input, { ...known, groups }));
   const open = rows.filter(({ state }) => state === "open");
   const entering = reentering ? rows : open;
   const filled = entering.filter(({ isBlank }) => !isBlank);
@@ -201,7 +226,7 @@ export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Pro
     input.setErrors(found);
     if (Object.keys(found).length > 0) return;
     input.clear();
-    const sending = filled.map(({ index, state, change, existing, written }) => ({ index, state, change, existing, value: written }));
+    const sending = filled.map(({ index, state, change, existing, written }) => ({ index, state, change, existing, group, value: written }));
     sendEntries(action, plan, sending, (sent) => {
       const secretIds = rows.flatMap(({ index, existing }) => sent.get(index) ?? existing?.secret_id ?? []);
       if (checksAfter !== null) startCheck(action, plan, checksAfter, secretIds);
@@ -209,14 +234,14 @@ export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Pro
   };
 
   if (edits.closed && open.length > 0) return <ClosedEntry title={title} onReopen={() => edit({ closed: false })} />;
-  const registration = { frame, target, checksAfter, delivery, online, busy: action.busy, isReady: read.kind !== "loading" && filled.length > 0, onRegister: register };
+  const registration = { frame, target, checksAfter, delivery, online, busy: action.busy, isReady: read.kind !== "loading" && filled.length > 0 && (reentering || groups.length === 0 || group !== undefined), onRegister: register };
   return (
     <section data-part="secret-entry" aria-label={t("local.secretEntry.title")}>
       <h2>{title}</h2>
       {rows.map((row) => (
         <div key={row.index} className="nd-secret-entry" data-entry={row.index} data-state={row.state}>
           {entering.includes(row) ? (
-            <EntryFields row={row} savedName={plannedName(plan, row.index)} tool={tool} input={input} online={online} busy={action.busy} onUseRegistered={() => sendEntries(action, plan, [{ ...row, value: null }])} />
+            <EntryFields row={row} savedName={plannedName(plan, row.index)} tool={tool} input={input} online={online} busy={action.busy} onUseRegistered={() => sendEntries(action, plan, [{ ...row, group, value: null }])} />
           ) : (
             <p>
               <code>{plannedName(plan, row.index)}</code> <StatusBadge tone="done" labelKey="screens.secrets.tools.entryDone" />
@@ -237,7 +262,7 @@ export function SecretEntryCard({ client, io, frame, plan, kept, returnTo }: Pro
         </RegisterActions>
       ) : null}
       {open.length === 0 ? null : (
-        <RegisterActions {...registration} settings={<EntrySettings frame={frame} places={places} common={common} tool={tool} busy={action.busy} edit={edit} />} footer={<TransferLink place={place} />}>
+        <RegisterActions {...registration} settings={<EntrySettings {...{ frame, places, common, tool, groups, edit }} group={group} busy={action.busy} />} footer={<TransferLink place={place} />}>
           <Button
             disabled={action.busy}
             onClick={() => {
@@ -365,16 +390,25 @@ function RegisterActions({ online, busy, isReady, onRegister, settings, footer, 
   );
 }
 
-type EntrySettingsProps = { frame: FrameState; places: readonly SecretEntryPlace[]; common: Common; tool: Tool; busy: boolean; edit: EntryInput["edit"] };
+type EntrySettingsProps = { frame: FrameState; places: readonly SecretEntryPlace[]; common: Common; tool: Tool; groups: readonly AccountGroup[]; group: AccountGroupRef | undefined; busy: boolean; edit: EntryInput["edit"] };
 
 /** 登録先と渡すときの欄と、用途と値の取り方 */
-function EntrySettings({ frame, places, common: { place, delivery, purpose }, tool, busy, edit }: EntrySettingsProps) {
+function EntrySettings({ frame, places, common: { place, delivery, purpose }, tool, groups, group, busy, edit }: EntrySettingsProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const projectIds = projectIdsOf(place);
   return (
     <>
       <SelectField label={t("local.secretEntry.place")} value={place.holder} disabled={busy} options={places.map((one) => ({ value: one.holder, label: placeLabel(i18n, frame, one) }))} onChange={(holder) => edit({ holder: holder as SecretEntryPlace["holder"] })} />
+      {groups.length === 0 ? null : (
+        <SelectField
+          label={t("screens.accountGroups.select")}
+          value={group ?? ""}
+          disabled={busy}
+          options={[{ value: "", label: t("screens.accountGroups.choose"), disabled: true }, ...groups.map(({ account_group, name }) => ({ value: account_group, label: name }))]}
+          onChange={(next) => edit({ group: next as AccountGroupRef })}
+        />
+      )}
       {place.holder === "project" ? null : (
         <p className="nd-note">{t("local.secretEntry.projects", { names: projectIds.length === 0 ? t("local.settingPlans.none") : projectIds.map((id) => projectNameOf(frame, id)).join("・") })}</p>
       )}

@@ -1,22 +1,22 @@
 import { PLUGINS_MAX } from "@nd-factory/contracts/plugins";
-import { PLUGIN_PREFIX, pluginCodec, pluginKey, type PluginRow, userCodec } from "@nd-factory/contracts/rows/users";
-import { developerAgentOf, isSelf } from "@nd-factory/core/auth";
-import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import { PLUGIN_PREFIX, pluginCodec, pluginKey, type PluginRow } from "@nd-factory/contracts/rows/users";
+import { developerAgentOf } from "@nd-factory/core/auth";
+import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { type GithubApp, GithubContentsError } from "../projects/github-app.ts";
-import { createProjectsOfTeams, load, loadAll, type Loaded, personOf } from "../projects/rows.ts";
+import { load, loadAll, type Loaded, personOf } from "../projects/rows.ts";
 import { type FeatureFlags, whenFlagOn } from "../saas/index.ts";
 import { failed, pageOf } from "../teams/rules.ts";
-import { createSeatsOf } from "../teams/seats-of.ts";
+import { type Caller, callerOf, isListed, isOwnerOnly, oneByOne, usedIn } from "./caller.ts";
 import { type CatalogCopies, type CatalogEntry, matches, readThroughCopy } from "./catalog.ts";
 import { connectorEntries } from "./catalog-connectors.ts";
 import { OFFICIAL_REPOSITORY, officialEntries } from "./catalog-official.ts";
 import { type FoundPlugin, readFolders, readPlugin } from "./contents.ts";
 import { repositoryOpener, type RepositoryReader } from "./repository.ts";
-import { isInScope, staysWithin, withFuture, withoutUnseen, withProjects } from "./scope.ts";
+import { withFuture, withoutUnseen, withProjects } from "./scope.ts";
 import { unplacedReasonsOf } from "./unplaced.ts";
 
 // アカウントに入れたプラグインと Skill の選択の操作（docs/nd-factory/plugins.md の「API と記録」）。どれも本人の行だけを読み書きする。
@@ -32,24 +32,7 @@ const SCOPE_INSUFFICIENT = refused(403, "scope_insufficient");
 
 const changed = ({ plugin_id, name, commit_sha }: Pick<PluginRow, "plugin_id" | "name" | "commit_sha">, version: number) => ({ ok: true as const, item: { plugin_id, name, commit_sha, version } });
 
-// 呼び出した人。visible は本人に見えるプロジェクト、shown はそのうち、委任なら委任の範囲の中のもの
-type Caller = { readonly userId: Id<"usr">; readonly isDelegated: boolean; readonly visible: ReadonlySet<string>; readonly shown: ReadonlySet<string> };
-
-async function callerOf(ctx: HandlerContext): Promise<Caller> {
-  const { principal, db } = ctx;
-  const userId = personOf(ctx);
-  const seats = await createSeatsOf(db)(userId);
-  const visible = new Set<string>((await createProjectsOfTeams(db)(seats.map((s) => s.teamId))).map((p) => p.projectId));
-  const shown = principal.kind === "delegation" ? new Set<string>(principal.scope.projectIds.filter((id) => visible.has(id))) : visible;
-  return { userId, isDelegated: !isSelf(principal), visible, shown };
-}
-
 const pluginsOf = (db: Db, userId: string): Promise<Loaded<PluginRow>[]> => loadAll(db, pluginCodec, `USER#${userId}`, PLUGIN_PREFIX, "users");
-
-// 委任には、委任の範囲のプロジェクトのどれかで使うものだけがある
-const usedIn = ({ scope }: PluginRow, { shown }: Caller): string[] => [...shown].filter((id) => isInScope(scope, id));
-const isListed = (row: PluginRow, caller: Caller): boolean => !caller.isDelegated || usedIn(row, caller).length > 0;
-const isOwnerOnly = ({ scope }: PluginRow, { isDelegated, visible, shown }: Caller): boolean => isDelegated && !staysWithin(withoutUnseen(scope, visible), shown);
 
 const listHandler = ({ github }: PluginModuleDeps): Handler => async (raw, ctx) => {
   const caller = await callerOf(ctx);
@@ -134,13 +117,6 @@ const searchHandler = (deps: PluginModuleDeps): Handler => async (raw, ctx) => {
   const found = entries.filter((entry) => (kind === undefined || entry.kind === kind) && matches(entry, query));
   return { result: { ok: true, ...pageOf(found, (entry) => entry.name, paging) }, writes: [] };
 };
-
-// 足すか更新する要素の書き込みに入れる件。利用者の行の版を上げ、並んだ追加と更新を片方ずつ通す（同じ名前を 2 つ入れない・上限を超えない）
-async function oneByOne(db: Db, userId: string): Promise<TransactItem> {
-  const user = await load(db, userCodec, { pk: `USER#${userId}`, sk: "USER" }, "users");
-  if (user === null) throw new Error("利用者の行が無い");
-  return replaceRead({ table: "users", codec: userCodec, read: user, next: user.row, onConflict: "rebuild" });
-}
 
 const audited = ({ name, repository, path, commit_sha }: Place & Pick<PluginRow, "name">, before: string | null) => ({ name, repository, path, before_commit_sha: before, after_commit_sha: commit_sha });
 

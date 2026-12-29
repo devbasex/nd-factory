@@ -34,6 +34,15 @@
     "backoff_limit_ms": 1000,
     "max_retry_after_ms": 1000
   },
+  "http-connector-connect": {
+    "kind": "http",
+    "limit": 1,
+    "timeout_ms": 4000,
+    "total_timeout_ms": 5000,
+    "backoff_limit_ms": 500,
+    "max_retry_after_ms": 500
+  },
+  "connector-disconnect": { "kind": "aws", "retry_mode": "standard", "max_attempts": 1, "request_timeout_ms": 8000 },
   "runner-to-api": {
     "kind": "http",
     "limit": 5,

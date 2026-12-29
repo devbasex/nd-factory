@@ -9,6 +9,7 @@ import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { candidatesOf, DELIVERY_KEYS, headingOf, KIND_KEYS, registeredTool, type Secret, type SecretHolder, SsoField, ssoErrors, tooLongValue, ValueField } from "./secret-parts.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
+import type { GroupScope } from "./shared/account-groups.ts";
 import type { FieldErrors } from "./shared/form.ts";
 import { type Change, type InstantSave, SaveField, SaveResult } from "./shared/instant-save.tsx";
 import { errorsOf } from "./shared/settings-parts.tsx";
@@ -83,6 +84,10 @@ export type DetailProps = {
   kept: { part: OpenField["part"]; note: ReactNode } | null;
   /** 欄の保存が済んだ */
   onSaved: (part: OpenField["part"]) => void;
+  /** アカウントグループを 2 つ以上持つ人が選んでいるもの。無ければ、移す欄を出さない */
+  group: GroupScope | undefined;
+  /** 別のアカウントグループへ移した */
+  onMoved: () => void;
   onDelete: () => void;
   deleting: boolean;
 };
@@ -387,11 +392,34 @@ function WhenPart({ detail }: PartProps) {
   );
 }
 
+/** アカウントグループを移す欄。選ぶとすぐ移る */
+function GroupPart({ detail, group: { places } }: PartProps & { group: GroupScope }) {
+  const { t } = useI18n();
+  const { secret, online, press, onMoved } = detail;
+  const labelOf = (value: Secret["account_group"]) => places.find((place) => place.value === value)?.label ?? "";
+  const move = (to: Secret["account_group"]) =>
+    press({
+      part: "group",
+      next: (now) => ({ ...now, account_group: to }),
+      fields: (after) => ({ account_group: after.account_group }),
+      landed: (read, after) => read.account_group === after.account_group,
+      done: { key: "screens.accountGroups.moved", params: { group: labelOf(to) } },
+      undo: { done: "screens.secrets.detail.undoneWide" },
+      onSaved: onMoved,
+    });
+  return (
+    <Part detail={detail} name="group" title="screens.accountGroups.select">
+      <SelectField label={t("screens.accountGroups.moveTo")} value={secret.account_group ?? ""} disabled={!online} options={places} onChange={(value) => move(value as Secret["account_group"])} />
+      <p className="nd-note">{t("screens.accountGroups.moveEffect")}</p>
+    </Part>
+  );
+}
+
 /** 詳細。よく使う順に、値・渡すプロジェクト・何に使うか・渡すとき・渡し方・最後の変更と削除 */
 export function SecretDetail(props: DetailProps) {
   const { t } = useI18n();
   const detail = useDetail(props);
-  const { secret, holder, editable, online, onDelete, deleting } = props;
+  const { secret, holder, editable, online, group, onDelete, deleting } = props;
   return (
     <div className="nd-secret-detail" data-part="secret-detail">
       <ValueParts detail={detail} />
@@ -400,6 +428,7 @@ export function SecretDetail(props: DetailProps) {
       </Part>
       <UsePart detail={detail} />
       <WhenPart detail={detail} />
+      {group === undefined ? null : <GroupPart detail={detail} group={group} />}
       <Part detail={detail} name="how" title="screens.secrets.detail.how">
         <p>{t(KIND_KEYS[secret.kind])}</p>
         {/* 2 つの値で登録したものは、ファイルでだけ渡せる */}

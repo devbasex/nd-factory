@@ -142,6 +142,8 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "local_browsers.create": REPEATABLE,
   // 自分が入れたものと同じ名前は 1 つなので、2 回目は断られる
   "plugins.create": REPEATABLE,
+  // チームの中のほかの子どもと同じニックネームは使えないので、2 回目は断られる
+  "children.create": REPEATABLE,
   // 許可のページの URL を出し直すだけで、接続は増えない
   "connections.create": REPEATABLE,
   // 戻りは 1 回しか受け取らず、2 回目は断られる

@@ -186,7 +186,7 @@ Public Suffix List は、ライブラリの `tldts`（MIT）で引く。一覧�
 | 利用者 | `modules/users/` | 利用者・ログインの組・一意の行・対応の行・外す予約・取り消しの行 |
 | 許可されたドメイン | `modules/allowed-domains/` | 許可されたドメイン |
 | 手元の Chrome | `modules/local-browsers/` | 手元の Chrome の登録・フロントを開いていること |
-| 入れたプラグイン | `modules/plugins/`・`screens/me-plugins.tsx`・`screens/me-plugin-*`・`screens/plugin-removal.ts` | [ページ](../plugins.md#プラグインのページ) と、プラグインの選択。足すときと更新のときは、利用者の行の版も上げて、並んだ書き込みを片方ずつ通す |
+| 入れたプラグイン | `modules/plugins/`・`screens/me-plugins.tsx`・`screens/me-plugin-*`・`screens/plugin-removal.ts` | [ページ](../plugins.md#プラグインのページ) と、プラグインの選択。足すときと更新のときは、利用者の行の版も上げて、並んだ書き込みを片方ずつ通す。この部品と、呼び出した人に見せて変えさせてよい範囲の判定（`caller.ts`。[委任の範囲](../plugins.md#委任の範囲)）は、[コネクタの接続の操作](../connector-connections.md#接続の操作) も使う |
 | 理解の記録 | `modules/understandings/` | 観点ごとの段の [追記だけの行](../beginner-mode.md#理解の記録の操作) と、最新の行から引く今の段 |
 | チーム | `modules/teams/` | チーム・席・[子どもの利用者](../kids-mode.md#子どもの利用者の見える範囲)・招待・[見守る人の約束への同意](../kids-mode.md#チャイルドモードを許すチーム)・[子どもを足したときの同意](../kids-mode.md#子どもを足す) |
 | プロジェクト | `modules/projects/` | プロジェクト・リポジトリ・メインの控え・割り当て・GitHub App の導入・結ぶ取引 |
