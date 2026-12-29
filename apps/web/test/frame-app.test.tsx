@@ -1,7 +1,7 @@
 import { act } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { listOf, newWorld } from "../e2e/support/local-server.ts";
-import { all, link, named, nameOf, on, one, textOf } from "./support/app-dom.ts";
+import { all, button, dialog, link, named, nameOf, on, one, textOf } from "./support/app-dom.ts";
 import { until } from "./support/render.tsx";
 import { closeApp, openApp, openWorld, settle } from "./support/whole-app.tsx";
 
@@ -140,6 +140,38 @@ describe("設定とメニュー", () => {
     await at("/projects");
     await press(() => one(`main [data-opens="${projects[1]!.project_id}"]`));
     await at(`/p/${projects[1]!.project_id}/settings`);
+  });
+});
+
+describe("チームの役割での出し分け", () => {
+  const menu = () => one(".nd-teams");
+  const teams = () => all("[data-team]", menu()).map(textOf);
+
+  it.each([
+    ["owner", [["acme にプロジェクトを作成", `/projects?team=${TEAM_A}&new=1`], ["acme-lab にプロジェクトを作成", `/projects?team=${LAB}&new=1`]]],
+    ["member", []],
+  ])("role=%s のチームの切り替えは、チームを名前順に出し、オーナーのチームにだけプロジェクトの作成を出す。チームはだれでも作成できる", async (role, projects) => {
+    await openApp(`/approvals?role=${role}`);
+    await press(() => one(".nd-teams > button"));
+    await settle(() => expect(teams()).toEqual(["すべてのチーム", "acme", "acme-lab"]));
+    expect(all("a[href]", menu()).map((a) => [textOf(a), a.getAttribute("href")])).toEqual(projects);
+    await press(() => button("チームを作成", menu()));
+    await settle(() => expect(nameOf(dialog())).toBe("チームを作成"));
+  });
+
+  it.each([["empty", 0], ["error", 1]])("scenario=%s のチームの切り替えは「すべてのチーム」だけを出し、読めないときはそう書く", async (scenario, unread) => {
+    await openApp(`/approvals?scenario=${scenario}`);
+    await press(() => one(".nd-teams > button"));
+    await settle(() => expect(textOf(menu()).split("チームを読み込めていません")).toHaveLength(unread + 1));
+    expect(teams()).toEqual(["すべてのチーム"]);
+  });
+
+  it.each([["owner", 1, []], ["member", 0, ["変更できるのはオーナーだけです。メンバーには、見られる項目だけを表示しています。"]]])("設定の「チーム」のシークレットは、role=%s でも一覧を出し、登録の操作はオーナーにだけ出す", async (role, creates, notes) => {
+    await openApp(`/t/${TEAM_A}?item=secrets&role=${role}`);
+    const secrets = () => one('main [data-item="secrets"]');
+    await settle(() => expect(all("[data-secret]", secrets()).length).toBeGreaterThan(0));
+    expect(all("button", secrets()).filter((b) => nameOf(b) === "シークレットを登録")).toHaveLength(creates);
+    expect(all('main [data-part="owner-only"]').map(textOf)).toEqual(notes);
   });
 });
 

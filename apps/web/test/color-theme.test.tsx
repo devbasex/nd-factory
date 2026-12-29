@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
+import { Diagram } from "../src/screens/documents/diagram.tsx";
+import type { DiagramRenderer } from "../src/screens/documents/diagram-frame.ts";
 import { ThemePicker, ThemeProvider } from "../src/screens/frame/theme-choice.tsx";
 import { schemeOf, showTheme, shownTheme, THEME_KEY } from "../src/ui/color-theme.ts";
 import { themeBootCode } from "../scripts/theme-boot-plugin.ts";
@@ -108,8 +110,8 @@ function clientOf(update: (item: Row) => unknown = () => ({ ok: true, item: { ve
   return { client, calls };
 }
 
-function choose(host: HTMLElement, value: string): void {
-  const select = host.querySelector<HTMLSelectElement>('[data-part="color-theme"] select')!;
+function choose(host: HTMLElement, value: string, place = 0): void {
+  const select = host.querySelectorAll<HTMLSelectElement>('[data-part="color-theme"] select')[place]!;
   act(() => {
     select.value = value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -142,6 +144,23 @@ describe("配色テーマの欄と保存", () => {
     expect(localStorage.getItem(THEME_KEY)).toBe("monokai");
   });
 
+  it("設定とアカウントのメニューの 2 つの欄は、どちらで選んでも同じ値になる", async () => {
+    const { client } = clientOf();
+    const { host } = render(
+      <ThemeProvider client={client} io={ioOf()}>
+        <ThemePicker />
+        <ThemePicker />
+      </ThemeProvider>,
+    );
+    const values = () => [...host.querySelectorAll("select")].map((select) => select.value);
+    choose(host, "monokai");
+    await settle();
+    expect(values()).toEqual(["monokai", "monokai"]);
+    choose(host, "quiet-light", 1);
+    await settle();
+    expect(values()).toEqual(["quiet-light", "quiet-light"]);
+  });
+
   it("保存を断られたら、前のテーマ（起動がアカウントの設定から出したテーマ）へ戻して理由を出す", async () => {
     const { client } = clientOf(() => ({ ok: false, status: 409, reason: "version_mismatch" }));
     const { host } = render(
@@ -172,5 +191,20 @@ describe("配色テーマの欄と保存", () => {
     expect(calls).toEqual([]);
     expect(root.hasAttribute("data-theme")).toBe(false);
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("オンラインになると使えます");
+  });
+});
+
+describe("mermaid の図", () => {
+  // OS は、jsdom に matchMedia が無いのでライトとして扱う
+  it("OS がライトでも、ダークのテーマではダークで描き、テーマをライトに替えると描き直す", async () => {
+    const drawn: boolean[] = [];
+    const renderer: DiagramRenderer = { render: async (_source, dark) => (drawn.push(dark), { kind: "drawn", svg: "<svg/>", width: 1, height: 1 }), dispose: () => {} };
+    showTheme("monokai");
+    render(<Diagram source="flowchart LR" renderer={renderer} />);
+    await settle();
+    expect(drawn).toEqual([true]);
+    await act(async () => showTheme("quiet-light"));
+    await settle();
+    expect(drawn).toEqual([true, false]);
   });
 });
