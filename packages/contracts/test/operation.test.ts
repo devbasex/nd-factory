@@ -403,8 +403,8 @@ describe("外へ働きかける操作の印（syncOutbound）", () => {
     expect(() => defineOperation(reportsGetInput(report, { ...pending, syncOutbound: true }))).toThrow(OperationDefinitionError);
   });
 
-  it("操作の表で印を持つのは、要求の中で外へ働きかける logins.delete・notification_targets.test・setting_plans.apply・users.delete だけ", () => {
-    expect(OPERATIONS.filter((op) => op.syncOutbound).map((op) => op.name).sort()).toEqual(["logins.delete", "notification_targets.test", "setting_plans.apply", "users.delete"]);
+  it("操作の表で印を持つのは、要求の中で外へ働きかける connections.complete・connections.delete・logins.delete・notification_targets.test・setting_plans.apply・users.delete だけ", () => {
+    expect(OPERATIONS.filter((op) => op.syncOutbound).map((op) => op.name).sort()).toEqual(["connections.complete", "connections.delete", "logins.delete", "notification_targets.test", "setting_plans.apply", "users.delete"]);
   });
 
   it("定義の項目の並びで secretInput の次に置く", () => {

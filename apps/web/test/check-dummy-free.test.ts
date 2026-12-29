@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { CONNECTORS } from "@nd-factory/contracts/connectors";
+import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
 import { findDummyLeaks, sampleValues } from "../scripts/check-dummy-free.ts";
 import { stripExamples } from "../scripts/strip-examples-plugin.ts";
@@ -33,6 +35,12 @@ describe("操作の見本の値", () => {
 
   it("画像の種類は「/」を含んでも列挙の値なので照らさず、同じ見本のパスは照らす", () => {
     expect(sampleValues([{ path: "docs/mock/login.png", media_type: "image/png" }, { media_type: "image/webp" }])).toEqual(["docs/mock/login.png"]);
+  });
+
+  it("操作の見本は、本番の束に入るコネクタの宣言の文や URL と同じ値を使わない", () => {
+    const declared = new Set(sampleValues(CONNECTORS));
+    expect(declared.size).toBeGreaterThan(0);
+    expect(sampleValues(OPERATIONS.map((op) => op.examples)).filter((value) => declared.has(value))).toEqual([]);
   });
 
   it("見本の値が文字列のリテラルの全体として成果物にあれば違反にし、文の一部なら通す", () => {

@@ -1,0 +1,64 @@
+{
+"operation": "connections.update",
+"normal": [
+{
+"ok": true,
+"item": {
+"connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01",
+"connector": "notion",
+"account_group": "default",
+"state": "connected",
+"enabled": false,
+"version": 2
+}
+}
+],
+"empty": null,
+"edge": [],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "version_mismatch"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "state_mismatch"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "scope_insufficient"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "connection_taken"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
+}

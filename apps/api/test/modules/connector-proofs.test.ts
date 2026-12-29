@@ -135,6 +135,7 @@ describe("呼び出しごとの確かめ", () => {
     ["切断", (t) => t.e.table.remove("connectors", connectorConnectionKey({ holder_id: OWNER, connection_id: CNN })), "not_connected"],
     ["チームの「止める」", (t) => t.limit("stopped"), "stopped_by_team"],
     ["再認証が要る", (t) => t.connection({ state: "reauth_required" }), "reauth_required"],
+    ["本人が無効にすること", (t) => t.connection({ enabled: false }), "turned_off"],
     ["チームのアプリの登録の削除", (t) => t.connection({ app: { kind: "team", team_id: TEAM, app_id: CAP } }), "not_connected"],
   ])("%sの後は、次の 1 回からそのコネクタを断る", async (_what, change, refusal) => {
     const t = await setup();
@@ -229,6 +230,12 @@ describe("アカウントグループを取り違えない守り（docs/nd-facto
     const t = await grouped(GROUP_A);
     t.connection({ account_group: GROUP_A, state: "reauth_required" });
     expect(await t.used()).toMatchObject({ ok: false, refusal: "reauth_required", connection: { connection_id: CNN } });
+  });
+
+  it("同じグループの接続を無効にしたとき、「どのグループでも使う」接続へは落とさない", async () => {
+    const t = await grouped(GROUP_A);
+    t.connection({ account_group: GROUP_A, enabled: false });
+    expect(await t.used()).toEqual({ ok: false, refusal: "turned_off" });
   });
 
   it("列の無い接続は、列の無いセッションからだけ使え、ほかのグループのセッションにはつないでいないのと同じ答えになる", async () => {
