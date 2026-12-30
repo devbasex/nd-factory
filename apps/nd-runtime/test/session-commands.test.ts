@@ -108,8 +108,9 @@ describe("commandStep（端末へ打ち込む決まり）", () => {
     expect(commandStep({ state: "pending" }, { ...base, terminal: "wait" })).toEqual({ kind: "wait" });
   });
 
-  it("端末に書きかけの文があるか、渡す先の会話が無ければ、打たずに届いていないと返す", () => {
-    for (const terminal of ["draft", "gone"] as const) expect(commandStep({ state: "pending" }, { ...base, terminal })).toEqual({ kind: "report", result: { state: "failed", failure: "not_delivered" } });
+  it("渡す先の会話が無ければ届いていないと返し、端末に書きかけの文があれば、理由を付けて渡す前のまま待たせる", () => {
+    expect(commandStep({ state: "pending" }, { ...base, terminal: "gone" })).toEqual({ kind: "report", result: { state: "failed", failure: "not_delivered" } });
+    expect(commandStep({ state: "pending" }, { ...base, terminal: "draft" })).toEqual({ kind: "report", result: { state: "pending", held: { result: "held", reason: "terminal_draft", next: "unblock" } } });
   });
 
   it("claimed を記した後に 1 度だけ打ち、打った後は打ち直さない", () => {

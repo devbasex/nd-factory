@@ -2,7 +2,7 @@ import { type LocalQuestion, localQuestionsOf } from "@nd-factory/contracts/loca
 import { useMemo } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import type { AssistantBlock } from "../../transcript/types.ts";
-import { QuestionAnswer } from "./question-answer.tsx";
+import { QuestionAnswer, UndeliveredAnswer } from "./question-answer.tsx";
 import { OptionDetails } from "./question-option.tsx";
 
 // AskUserQuestion の呼び出しを、問いの文と選択肢の枠で出す。まだ答えの無い問いは、手元で開いている間、答える欄（#400）に替わる。
@@ -37,7 +37,10 @@ export function QuestionCard({ block }: { block: Block }) {
     <section className="nd-question-card" data-answered={answered} aria-label={t("local.render.question")}>
       <p className="nd-note">{answered ? t("local.render.questionAnswered") : t("local.render.questionWaiting")}</p>
       {answered ? (
-        <QuestionList questions={questions} />
+        <>
+          <QuestionList questions={questions} />
+          <UndeliveredAnswer questions={questions} />
+        </>
       ) : (
         <QuestionAnswer questions={questions}>
           <QuestionList questions={questions} />

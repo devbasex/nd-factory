@@ -16,15 +16,15 @@ import { ownerName, storedContainerId } from "./shared.ts";
 // 会話の文は、渡し始めた後でも、会話に渡る前に手元で外せれば claimed から withdrawn に移る。
 // 会話の文は、渡し始めた後に手元で作業が始まって渡らなかったと分かれば、claimed から pending に戻る。渡せなかった文は、フロントで消すと failed から withdrawn に移る
 export const localInputState = z.enum(["pending", "claimed", "delivered", "failed", "withdrawn"]);
-// 渡せなかった会話の文が、届いていないと確かか（not_delivered）、届いたか確かめられないか（unconfirmed）
+// 渡せなかった会話の文か答えが、届いていないと確かか（not_delivered）、届いたか確かめられないか（unconfirmed）
 export const inputFailure = z.enum(["not_delivered", "unconfirmed"]);
 // 渡せなかった理由（failure）が not_delivered のとき、何で止まったか（#3599）。wake_no_response は起こしても会話が動き出さない、terminal_unreadable は端末の入力欄を見分けられない、
-// no_terminal は起こす端末が無い、conversation_replaced は別の会話に替わって渡す先が無い、wait_expired は待たせたまま渡す期限が来た。
-// wait_expired は API が読むときに決める。行に書くのは、送り元へ知らせた別のセッションの文だけである。nd ランタイムが知らせるのは、残りの 4 つ（reportedInputCause）
-export const inputCause = z.enum(["wake_no_response", "terminal_unreadable", "no_terminal", "conversation_replaced", "wait_expired"]);
+// no_terminal は起こす端末が無い、conversation_replaced は別の会話に替わって渡す先が無い、question_closed は答える問いがもう閉じている（#3560）、wait_expired は待たせたまま渡す期限が来た。
+// wait_expired は API が読むときに決める。行に書くのは、送り元へ知らせた別のセッションの文だけである。nd ランタイムが知らせるのは、残り（reportedInputCause）
+export const inputCause = z.enum(["wake_no_response", "terminal_unreadable", "no_terminal", "conversation_replaced", "question_closed", "wait_expired"]);
 export const reportedInputCause = inputCause.exclude(["wait_expired"]);
 
-// 会話の文を待たせている理由と、次にすること（#3599）。conversation_waking は会話を起こしている、terminal_draft は端末に書きかけがある、terminal_choice は選択の表示で止まっている、
+// 会話の文と問いへの答えを待たせている理由と、次にすること（#3599・#3560）。conversation_waking は会話を起こしている、terminal_draft は端末に書きかけがある、terminal_choice は選択の表示で止まっている、
 // session_resuming は再開している、session_stopped は止まっていて自動では再開しない、resume_refused は自動の再開を断られた（詳しい理由はセッションの problem）
 const INPUT_HELD_NEXT = {
   conversation_waking: "wait",
@@ -39,7 +39,7 @@ type InputHeldReason = z.infer<typeof inputHeldReason>;
 export const inputHeld = refusal.extend({ result: z.literal("held"), reason: inputHeldReason }).omit({ detail: true });
 export type InputHeld = z.infer<typeof inputHeld>;
 /** 待たせている結果の形。次にすることは、理由から決まる */
-export const heldInput = (reason: InputHeldReason): InputHeld => ({ result: "held", reason, next: INPUT_HELD_NEXT[reason] });
+export const heldInput = <R extends InputHeldReason>(reason: R): InputHeld & { readonly reason: R } => ({ result: "held", reason, next: INPUT_HELD_NEXT[reason] });
 // nd ランタイムが知らせる理由。残りの 2 つは、API がセッションの行から決める。session_stopped は、コンテナは動いているが Claude Code だけが終わったこと
 export const reportedInputHeld = inputHeld.extend({ reason: inputHeldReason.extract(["conversation_waking", "terminal_draft", "terminal_choice", "session_stopped"]) });
 
@@ -103,12 +103,12 @@ const localInputColumns = {
   // 会話の文にだけ付く、送った時点の持ち主の呼び名
   owner_name: ownerName,
   state: localInputState,
-  // 渡せなかった会話の文にだけ付く。0.10.1 までの nd ランタイムが返した結果には無い
+  // 渡せなかった会話の文と答えにだけ付く。0.10.1 までの nd ランタイムが返した結果には無い
   failure: inputFailure.optional(),
   // 渡せなかった別のセッションへの文を、本人が「閉じる」で送り元の会話の末尾から外した（#2721）。送り先の会話の表示には使わない
   dismissed: z.literal(true).optional(),
   created_at: utcDateTime,
-  // 人が送った会話の文と、別のセッションから届いた文にだけ付く、渡す期限（#3599・#3563）。過ぎた文は、行が消える（expire_at）まで「渡せなかった」として返す。この欄より前に作った行と、ほかの入力には無く、expire_at が渡す期限を兼ねる
+  // 人が送った会話の文と、別のセッションから届いた文と、問いへの答えにだけ付く、渡す期限（#3599・#3560・#3563）。過ぎた文は、行が消える（expire_at）まで「渡せなかった」として返す。この欄より前に作った行と、ほかの入力には無く、expire_at が渡す期限を兼ねる
   deliver_by: expireAt.optional(),
   expire_at: expireAt,
 };

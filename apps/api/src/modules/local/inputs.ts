@@ -17,7 +17,7 @@ import { ownerNameColumn, readMachine } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
 import type { Conversation } from "./conversation-form.ts";
-import { expiryOf, heldOf, INPUT_TTL_SECONDS, isHumanMessage, isMessage, PAUSED_INPUT_TTL_SECONDS, settledInput } from "./held-inputs.ts";
+import { expiryOf, heldOf, INPUT_TTL_SECONDS, isHumanMessage, PAUSED_INPUT_TTL_SECONDS, settledInput } from "./held-inputs.ts";
 import { holdImages, type ImageStore, imagesForInput, imagesForMachine, removeImages } from "./input-images.ts";
 import { missionSender } from "./missions.ts";
 import { activeAge, pausedSessions } from "./session-pauses.ts";
@@ -101,7 +101,7 @@ async function readStoredInputs(db: Db, machineId: string, nowMs: number, consis
   return rows;
 }
 
-// マシンの入力を読み、渡す期限を過ぎた会話の文を「渡せなかった」に替える。強整合で読み、consistent を偽にするのは、短い間隔で読み直す表示だけ
+// マシンの入力を読み、渡す期限を過ぎた会話の文と答えを「渡せなかった」に替える。強整合で読み、consistent を偽にするのは、短い間隔で読み直す表示だけ
 export const readInputs = async (db: Db, machineId: string, nowMs: number, consistent = true): Promise<LocalInputRow[]> => (await readStoredInputs(db, machineId, nowMs, consistent)).map((row) => settledInput(row, nowMs));
 
 /** 別のセッションから届いた文のうち、渡す期限を過ぎ、その結果をまだ行に書いていないもの。結果に替えて返す */
@@ -156,7 +156,7 @@ export const patchInput = (row: LocalInputRow, patch: Partial<Pick<LocalInputRow
   onConflict,
 });
 
-// 状態を移す書き込み。渡し終えたか取り下げた人の文は、渡す期限で消す（長く残すのは、渡せなかったと見せるためだけで、残すと読む行が増える）
+// 状態を移す書き込み。渡し終えたか取り下げた人の文と答えは、渡す期限で消す（長く残すのは、渡せなかったと見せるためだけで、残すと読む行が増える）
 export const moveTo = (row: LocalInputRow, { state, failure, cause }: Pick<LocalInputRow, "state" | "failure" | "cause">, onConflict: TransactItem["onConflict"]): TransactItem =>
   patchInput(row, { state, failure, cause, ...(state === "delivered" || state === "withdrawn" ? { expire_at: row.deliver_by } : {}) }, onConflict);
 
@@ -426,7 +426,7 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
   return { inputs, ...(ownerName === undefined ? {} : { owner_name: ownerName }) };
 }
 
-// 受けた結果に移れる今の状態。pending は、渡らなかったと分かった会話の文を渡す前に戻す。claimed と確定の送り直しは、書かずに記録済みとして返す
+// 受けた結果に移れる今の状態。pending は、渡らなかったと分かった文と答えを渡す前に戻す。claimed と確定の送り直しは、書かずに記録済みとして返す
 const FROM: Readonly<Record<InputResult["state"], readonly LocalInputRow["state"][]>> = {
   claimed: ["pending"],
   delivered: ["claimed"],
@@ -437,9 +437,9 @@ const FROM: Readonly<Record<InputResult["state"], readonly LocalInputRow["state"
 // 応答の停止は取り下げと競わないので、渡し始めを記さずに結果だけを受ける
 const INTERRUPT_FROM: typeof FROM = { claimed: [], delivered: ["pending"], failed: ["pending"], pending: [], withdrawn: [] };
 
-// 会話の文を待たせている理由を書く。付いていなければ、前の理由を消す。変わるものが無ければ null
+// 待たせている理由を書く。付いていなければ、前の理由を消す。変わるものが無ければ null
 function heldWrite(row: LocalInputRow, held: InputResult["held"], nowMs: number): TransactItem | null {
-  if (!isMessage(row) || (held === undefined && row.held === undefined && row.state === "pending")) return null;
+  if (held === undefined && row.held === undefined && row.state === "pending") return null;
   const now = new Date(nowMs).toISOString();
   return patchInput(row, { state: "pending", ...(held === undefined ? {} : { held, held_at: now }) }, "fail", held === undefined && row.held !== undefined ? ["held", "held_at"] : []);
 }
@@ -477,7 +477,7 @@ export async function inputResultsCreate(db: Db, machineId: Id<"mch">, body: unk
     // 手元で外せるのは会話の文だけ
     if (result.state === "withdrawn" && row.question_id !== null) return "closed";
     if (row.state !== result.state && !(row.interrupt === true ? INTERRUPT_FROM : FROM)[result.state].includes(row.state)) return "closed";
-    const write = result.state === "pending" && isMessage(row) ? heldWrite(row, result.held, nowMs) : row.state === result.state ? null : moveTo(row, { ...result, cause: result.failure === "not_delivered" ? result.cause : undefined }, "fail");
+    const write = result.state === "pending" && row.interrupt !== true ? heldWrite(row, result.held, nowMs) : row.state === result.state ? null : moveTo(row, { ...result, cause: result.failure === "not_delivered" ? result.cause : undefined }, "fail");
     if (write !== null) writes.push(write);
     if (result.state !== "claimed" && result.state !== "pending") ended.push(row);
     if (result.state === "delivered") delivered.push(row);

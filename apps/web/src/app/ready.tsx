@@ -33,7 +33,7 @@ import { GuideWording } from "./guide-wording.tsx";
 import { MovedRoute } from "./moved-route.tsx";
 import { useNoticePage } from "./notice-page.tsx";
 import { ProblemReport } from "./problem-report.tsx";
-import { ChromePresence, ContextExtension, SessionCleanupProvider, SessionFeedReader, ThemeSaver } from "./resident-parts.tsx";
+import { ChromePresence, ContextExtension, SessionCleanupProvider, SessionFeedReader, TerminalKeeper, ThemeSaver } from "./resident-parts.tsx";
 import { SaasLeftContext } from "./saas-left.ts";
 import { FRAMELESS, Screen } from "./screen.tsx";
 import { GuideModeContext, LinkContext } from "./settings-context.ts";
@@ -146,6 +146,7 @@ export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                                   <SystemMessagesContext value={systemMessages}>
                                   <SystemMessageHistoryContext value={history}>
                                     <ContextExtension deps={deps} state={state} />
+                                    {frameless ? null : <TerminalKeeper deps={deps} state={state} online={online} />}
                                     {frameless || flags.get("local_browser") !== true ? null : <ChromePresence deps={deps} state={state} />}
                                     <WatchMachineContext value={watch}>
                                       <WatchedContext value={watched}>

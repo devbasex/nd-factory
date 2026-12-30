@@ -5,7 +5,7 @@ import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { type HaltControl, isFromSession } from "./composer-halt.tsx";
 import { DockLine } from "./dock-line.tsx";
-import { isDelayed } from "./message-delay.ts";
+import { isDelayed, ownReasonOf } from "./message-delay.ts";
 import type { LocalInput } from "./question-answer.tsx";
 
 // 送った文のうち、会話に載っていないものを、入力欄の上の 1 行に出す。どれを出すかは message-composer.tsx が選ぶ
@@ -45,6 +45,8 @@ export type SentContext = {
 };
 
 function reasonOf(input: LocalInput, { stopped, resumable, runningPath, now, delayReason }: SentContext): { part: string; key: MessageKey } | null {
+  const own = ownReasonOf(input, delayReason);
+  if (own !== null) return { part: "own-reason", key: own };
   if (stopped) return input.state === "pending" && resumable && runningPath === null ? { part: "resume-first", key: "local.message.resumeFirst" } : null;
   return isDelayed(input, now) ? { part: "delay", key: delayReason } : null;
 }

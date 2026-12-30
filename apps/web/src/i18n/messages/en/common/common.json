@@ -91,7 +91,8 @@
     "command": "Copy command",
     "deviceCode": "Copy code",
     "url": "Copy URL",
-    "document": "Copy text"
+    "document": "Copy text",
+    "keptText": "Copy the draft"
   },
   "task": {
     "done": "Done",

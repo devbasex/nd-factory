@@ -58,8 +58,8 @@ export type TerminalStatus =
   | { readonly kind: "ended"; readonly reason: TerminalExitReason | null; readonly code: number | null }
   | { readonly kind: "blocked"; readonly block: TerminalBlock };
 
-/** number は題（「ターミナル 1」）の番号で、空いている一番小さい数。タブの間で重ならない */
-type TerminalTab = { readonly number: number; readonly status: TerminalStatus };
+/** number は題（「ターミナル 1」）の番号で、空いている一番小さい数。タブの間で重ならない。terminalId は、API が渡した ID で、まだなら null */
+type TerminalTab = { readonly number: number; readonly status: TerminalStatus; readonly terminalId: string | null };
 
 type TerminalsState = {
   /** 新しいターミナルを開けない理由。開けるなら null */
@@ -89,12 +89,15 @@ type Shell = {
   /** 最後に開く操作で認められた中継の ID */
   grantedOn: string | null;
   asking: boolean;
-  /** 1 度でも開いたか */
+  /** 読み込み直す前も含めて、1 度でも開いたか */
   opened: boolean;
   unknowns: number;
   unknownTimer: ReturnType<typeof setTimeout> | undefined;
 };
 type Tab = { readonly number: number; status: TerminalStatus; by: LocalClient | null; view: TerminalView | null; size: TerminalSize; shell: Shell };
+
+/** 端末の表示ができて測るまでの大きさ */
+const FIRST_SIZE: TerminalSize = { cols: 80, rows: 24 };
 
 const HIGH_SURROGATE = /[\uD800-\uDBFF]$/;
 
@@ -135,7 +138,7 @@ function createTabList(relay: TerminalRelay) {
 
   /** 変えた状態を知らせ、つなぐ相手のシェルがある間だけ中継を使う */
   const publish = (): void => {
-    state = { block: before ?? (tabs.length >= TERMINALS_PER_SESSION ? "limit" : null), tabs: tabs.map(({ number, status }) => ({ number, status })) };
+    state = { block: before ?? (tabs.length >= TERMINALS_PER_SESSION ? "limit" : null), tabs: tabs.map(({ number, status, shell }) => ({ number, status, terminalId: shell.terminalId })) };
     for (const notify of watchers) notify();
     const by = tabs.find(isLive)?.by ?? null;
     if (by === null) {
@@ -173,9 +176,16 @@ function createTabList(relay: TerminalRelay) {
       if (tabs.length >= TERMINALS_PER_SESSION) return null;
       let number = 1;
       while (tabOf(number) !== undefined) number += 1;
-      tabs = [...tabs, { number, status: { kind: "waiting" }, by: null, view: null, size: { cols: 80, rows: 24 }, shell: newShell() }];
+      tabs = [...tabs, { number, status: { kind: "waiting" }, by: null, view: null, size: FIRST_SIZE, shell: newShell() }];
       publish();
       return number;
+    },
+    /** 読み込み直す前のシェルを持つタブを戻す。端末の表示はまだ無い */
+    addKept(number: number, by: LocalClient, terminalId: string): Tab {
+      const tab: Tab = { number, status: { kind: "reconnecting" }, by, view: null, size: FIRST_SIZE, shell: { ...newShell(), terminalId, opened: true } };
+      tabs = [...tabs, tab];
+      publish();
+      return tab;
     },
     remove(tab: Tab): void {
       clearTimeout(tab.shell.unknownTimer);
@@ -299,13 +309,17 @@ export function createSessionTerminals(place: TerminalPlace, relay: TerminalRela
   const list = createTabList(relay);
   const links = createShellLinks(place, relay, list);
   const { getState, subscribe, tabOf, add, forget } = list;
-  const { grant, resume, endOnServer } = links;
+  const { grant, attach, resume, endOnServer } = links;
 
   return {
     getState,
     subscribe,
     add,
     forget,
+    /** 読み込み直す前のタブを戻し、端末の表示を待たずに、同じシェルへつなぐ */
+    restore(number: number, by: LocalClient, terminalId: string) {
+      resume(list.addKept(number, by, terminalId));
+    },
     /** 今のセッションとマシンの状態を受け、開けるかを決める。開けるようになったら、開けなかったタブを開き直す */
     check(at: TerminalPlaceState) {
       const next = terminalBlockOf(at);
@@ -315,12 +329,13 @@ export function createSessionTerminals(place: TerminalPlace, relay: TerminalRela
       relay.allow(terminalBlockOf({ ...at, online: true }) === null);
       if (isFreed) for (const tab of list.all()) if (tab.status.kind === "blocked") resume(tab);
     },
-    /** 端末の表示ができたタブで、シェルを開く */
+    /** 端末の表示ができたタブで、シェルを開く。戻したタブでは、測った大きさで同じシェルを開き直し、今の表示を受け取り直す */
     start(number: number, by: LocalClient, view: TerminalView, { cols, rows }: TerminalSize) {
       const tab = tabOf(number);
-      if (tab?.status.kind !== "waiting") return;
+      if (tab === undefined || tab.view !== null) return;
       Object.assign(tab, { by, view, size: { cols, rows } });
-      void grant(tab);
+      if (tab.status.kind === "waiting") void grant(tab);
+      else if (isLive(tab) && tab.status.kind !== "blocked") attach(tab);
     },
     /** 終わったタブでは新しいシェルを開き、開けなかったタブではもう一度開く */
     reopen(number: number) {
@@ -336,6 +351,8 @@ export function createSessionTerminals(place: TerminalPlace, relay: TerminalRela
       if (tab?.status.kind !== "open") return;
       for (const data of splitInput(text)) relay.send(tab.shell.channel, { op: "input", data });
     },
+    /** 端末の表示がまだ無いか */
+    isUnseen: (number: number): boolean => tabOf(number)?.view === null,
     /** 大きさを覚え、変わっていて開いていれば伝える。開いていなければ、開くときに伝える */
     resize(number: number, { cols, rows }: TerminalSize) {
       const tab = tabOf(number);

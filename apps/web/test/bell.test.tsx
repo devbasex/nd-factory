@@ -454,7 +454,7 @@ const item = (n: number, over: Partial<BellItem> = {}): BellItem => ({
   to: `/m/${PC}/c/dev-0/sessions/web?panel=approval&id=apr_${n}`,
   sessionKey: `${PC}/dev-0/web`,
   place: { machine_id: PC, container_id: "dev-0", session_id: "web" },
-  about: { type: "approval", approvalId: `apr_${n}`, projectId: "prj_a", gate: "design", issues: [], version: 1, estimate: null, hold: null },
+  about: { type: "approval", approvalId: `apr_${n}`, projectId: "prj_a", gate: "design", issues: [], version: 1, estimate: null, hold: null, sameKey: null },
   ...over,
 });
 

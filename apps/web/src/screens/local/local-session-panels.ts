@@ -17,7 +17,7 @@ import type { useProgressPane } from "./progress-pane.ts";
 import type { KnownRepos } from "./queue-panel.tsx";
 import { useStatusNow } from "./session-status-view.tsx";
 import { type PanelKind, panelOf, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
-import { terminalsOfSession, useTerminalPanels } from "./terminal-panels.ts";
+import { terminalsOfSession, useRestoringTerminals, useTerminalPanels } from "./terminal-panels.ts";
 
 // 会話の横のパネル（進捗・資料・エディターなど）のどれを描くかと、開く・閉じる・移る操作
 
@@ -39,8 +39,9 @@ type ShownPanelSource = { place: TalkPlace; editorAllowed: boolean; pane: Progre
 function useShownPanel({ place: { location, dock, owner, opened, requested, progressKind, progressSearch }, editorAllowed, pane, gone }: ShownPanelSource) {
   // 会話の中に描くパネル。描いている間は、会話を覆う。開いているファイルが無いエディターは描かない
   const openFile = lastSeenFile(useOpenFiles().rows, opened.container_id);
-  // 開いているターミナルが無い（読み込み直した・最後の 1 つを閉じた）なら、会話を出す
-  const lacksTerminal = terminalsOfSession(useTerminalPanels(), opened.container_id).front === undefined && requested === "terminal";
+  // 開いているターミナルが無い（最後の 1 つを閉じた・読み込み直した後に戻すものが無い）なら、会話を出す。戻すかを決めるまでは待つ
+  const isRestoring = useRestoringTerminals();
+  const lacksTerminal = terminalsOfSession(useTerminalPanels(), opened.container_id).front === undefined && requested === "terminal" && !isRestoring;
   const panel = lacksTerminal || (requested === "editor" && (!editorAllowed || openFile === undefined)) ? null : requested;
   // パネルの配置では、フォーカスのある会話の実行が動いていれば、進捗のパネルを開く
   const offered = owner && pane.open;

@@ -188,6 +188,23 @@ describe("許す命令を端末へ打ち込む（#1492）", () => {
     expect(await commandTerminal(async () => ({ code: 1, stdout: "", stderr: "" }))).toBe("wait");
   });
 
+  // Claude Code 2.1.358 の問い（AskUserQuestion）の表示。other は「ほかの回答」の欄の行
+  const question = (other: string, box: readonly string[] = [], head = "Ask · 方針", keys = "↑/↓ to navigate · enter to submit · esc to cancel") =>
+    ["❯ 前の発言", RULE_LINE, `  ${head}`, "  どちらにしますか", "    1. 進める", "       すぐ始める", "  ❯ 2. 待つ", "       明日にする", `    ${other}`, `  ${keys}`, ...box].join("\n");
+  it.each([
+    ["ほかの回答の欄に書いた文", question("3. 途中の回答"), "draft"],
+    ["複数選べる問いの、ほかの回答の欄に書いた文", question("3. [✔] 途中の回答"), "draft"],
+    ["書いている間に問いが出て、下に残った入力欄の文", question("3. Type something else", [RULE_LINE, "❯ 途中の文", RULE_LINE]), "draft"],
+    ["番号で始まる、下に残った入力欄の文", question("3. Type something else", [RULE_LINE, "❯ 1. 途中の文", RULE_LINE]), "draft"],
+    ["何も書いていない問い", question("3. Type something else"), "wait"],
+    ["何も書いていない、複数選べる問い", question("3. [ ] Type something else"), "wait"],
+    ["形を確かめていない、メモの欄のある問い", question("3. 三つ目", [], "Ask · 方針", "↑/↓ to navigate · n to add notes · esc to cancel"), "wait"],
+    ["送る前の確かめ", [RULE_LINE, "  Ask  方針 ✔   次 ✔   Submit", "  方針:  進める", "  ❯ 1. Submit answers", "    2. Cancel", "  ↑/↓ to navigate · enter to select · esc to cancel"].join("\n"), "wait"],
+    ["問いでない選択の表示", [RULE_LINE, " Bash command", " Do you want to proceed?", " ❯ 1. Yes", "   2. Yes, and don't ask again", "   3. No"].join("\n"), "wait"],
+  ])("問いの表示の書きかけを見分ける: %s", async (_, screen, expected) => {
+    expect(await commandTerminal(screenOf(screen))).toBe(expected);
+  });
+
   it("作業の印とプロセスと命令の 1 行を渡し、打った・作業の途中・端末が無い・結果が分からないを分ける", async () => {
     let given: readonly string[] = [];
     const result = await typeCommand(async (args) => {

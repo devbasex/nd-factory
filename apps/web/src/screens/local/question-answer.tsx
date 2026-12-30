@@ -2,12 +2,14 @@ import { isQuestionOf, localQuestionDigest, type LocalQuestion } from "@nd-facto
 import { createContext, type ReactNode, useContext, useEffect, useId, useMemo, useState } from "react";
 import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { useUnsaved } from "../../ui/draft.ts";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { FieldAlert, TextField } from "../../ui/text-field.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "../shared/form.ts";
 import type { KeptDrafts } from "./kept-draft.ts";
+import { isHeldByDraft } from "./message-delay.ts";
 import { OptionDetails } from "./question-option.tsx";
 
 // 手元の会話の問いのカードから答える欄（#400）。答えられるのは、手元で今開いている問いだけ。
@@ -31,6 +33,8 @@ export type QuestionAnswers = {
   draft: ((text: string) => void) | null;
   /** この会話の書きかけの置き場。欄が外れても、戻ったときに同じ選びと文を出す（#1040） */
   kept: KeptDrafts;
+  /** 答える欄の、今の文を受ける */
+  onText?: (questionId: string, texts: readonly string[]) => void;
 };
 
 // 会話のページの外（読むだけの所）では、答える欄を出さない
@@ -64,6 +68,31 @@ const STATES = {
   failed: { tone: "failed", labelKey: "local.answer.failed" },
 } as const;
 
+/** 渡せなかった答えの理由と次にすること。理由を知らせない前の版の nd ランタイムの結果なら null */
+const failedReasonOf = ({ state, cause }: LocalInput): MessageKey | null => {
+  if (state !== "failed") return null;
+  return cause === "question_closed" ? "local.answer.closed" : cause === "wait_expired" ? "local.answer.expired" : null;
+};
+
+/** 答えの決まった問いのカードに、渡せなかった答えとその理由を添える。端末で先に答えると、送った答えが渡らなかったことが、ほかに出ないため */
+export function UndeliveredAnswer({ questions }: { questions: readonly LocalQuestion[] }) {
+  const { t } = useI18n();
+  const answers = useContext(QuestionAnswersContext);
+  const digest = useMemo(() => localQuestionDigest(questions), [questions]);
+  const last = answers?.inputs.filter((i) => i.question_id !== null && isQuestionOf(i.question_id, digest)).at(-1);
+  const reason = last === undefined ? null : failedReasonOf(last);
+  if (last === undefined || reason === null) return null;
+  return (
+    <div data-part="undelivered-answer">
+      <p>
+        <StatusBadge tone="failed" labelKey="local.answer.failedShort" />
+      </p>
+      <p className="nd-note">{t(reason)}</p>
+      <p className="nd-plain">{last.answers.join("\n")}</p>
+    </div>
+  );
+}
+
 /** 答える欄を出せる間は、読むだけの並び（children）の代わりに答える欄を出す。送った答えがあれば、その状態を添える */
 export function QuestionAnswer({ questions, children }: { questions: readonly LocalQuestion[]; children: ReactNode }) {
   const { t } = useI18n();
@@ -73,6 +102,7 @@ export function QuestionAnswer({ questions, children }: { questions: readonly Lo
   const open = answers.openQuestions.find((id) => isQuestionOf(id, digest));
   const last = answers.inputs.filter((i) => i.question_id !== null && (open === undefined ? isQuestionOf(i.question_id, digest) : i.question_id === open)).at(-1);
   const state = last === undefined || last.state === "withdrawn" ? null : STATES[last.state];
+  const failedReason = last === undefined ? null : failedReasonOf(last);
   const answerable = open !== undefined && (state === null || last?.state === "failed");
   return (
     <div data-part="answer">
@@ -80,8 +110,18 @@ export function QuestionAnswer({ questions, children }: { questions: readonly Lo
       {last === undefined || state === null ? null : (
         <>
           <p>
-            <StatusBadge {...state} />
+            <StatusBadge {...(failedReason === null ? state : { tone: state.tone, labelKey: "local.answer.failedShort" })} />
           </p>
+          {failedReason === null ? null : (
+            <p className="nd-note" data-part="answer-failed">
+              {t(failedReason)}
+            </p>
+          )}
+          {!answers.held && isHeldByDraft(last) ? (
+            <p className="nd-note" data-part="answer-draft">
+              {t("local.answer.draft")}
+            </p>
+          ) : null}
           {answers.held && (last.state === "pending" || last.state === "claimed") ? (
             <p className="nd-note" data-part="answer-held">
               {t("local.control.paused.held")}
@@ -110,10 +150,13 @@ function AnswerForm({ questions, questionId, answers }: { questions: readonly Lo
   const [errors, setErrors] = useState<FieldErrors>({});
   // 今見せている問いの番号。問いが 1 つなら 0 のまま
   const [step, setStep] = useState(0);
-  const { kept } = answers;
+  const { kept, onText } = answers;
   useEffect(() => {
     kept.write(keptName, drafts.some((draft) => draft.picks.length > 0 || draft.text !== "" || draft.delegated === true) ? drafts : null);
   }, [kept, keptName, drafts]);
+  useEffect(() => {
+    onText?.(questionId, drafts.map((draft) => draft.text));
+  }, [onText, questionId, drafts]);
   // 書いた文は TextField が数える
   useUnsaved(drafts.some((draft) => draft.picks.length > 0 || draft.delegated === true));
   const change = (index: number, next: Draft) => setDrafts(drafts.map((draft, i) => (i === index ? next : draft)));

@@ -9,6 +9,7 @@
         "answeredAt": "Answered at",
         "none": "None"
       },
+      "keptText": "Your unfinished draft is still on this device",
       "states": {
         "changed": "The approval material has changed",
         "notWaiting": "This request is no longer waiting for an answer",
@@ -21,7 +22,8 @@
         "unconfirmed": "Could not check whether it was confirmed",
         "resultUnknown": "It is unknown whether your operation was confirmed",
         "failed": "Could not confirm",
-        "willSend": "The following will be sent. It is what you had when you pressed the answer button, without any changes made to the fields since"
+        "willSend": "The following will be sent. It is what you had when you pressed the answer button, without any changes made to the fields since",
+        "twinsLeft": "We couldn't confirm that your answer reached the other runs waiting for the same approval. If a request is still in the list, open it and answer again."
       }
     }
   }

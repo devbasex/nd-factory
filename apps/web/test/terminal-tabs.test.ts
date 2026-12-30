@@ -1,57 +1,13 @@
-import { createRelayEndpoint, RELAY_KINDS, RELAY_LIMITS, type RelayEndpoint } from "@nd-factory/core/editor-relay";
-import { encodeTerminalEvent, encodeTerminalOutput, TERMINAL_LIMITS, type TerminalEvent, type TerminalRequest, terminalRequest } from "@nd-factory/core/terminal-relay";
+import { RELAY_LIMITS } from "@nd-factory/core/editor-relay";
+import { encodeTerminalEvent, TERMINAL_LIMITS, type TerminalEvent, type TerminalRequest } from "@nd-factory/core/terminal-relay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouteClient } from "../src/app/operations.ts";
 import { forgetSessionFiles, sessionFilesOf } from "../src/screens/local/editor-connection.ts";
 import { EDITOR_LINGER_MS } from "../src/screens/local/editor-state.ts";
 import { TERMINAL_UNKNOWN_TRIES, TERMINAL_UNKNOWN_WAIT_MS } from "../src/screens/local/terminal-tabs.ts";
+import { Relay } from "./support/terminal-relay.ts";
 
 // ターミナルのタブの一覧とシェルの状態（docs/nd-factory/terminal-panel.md）。WebSocket と API だけを偽にし、暗号化した通の行き来と中継の持ち方は本物を通す
-
-type Sent = { readonly channel: number; readonly request: TerminalRequest };
-
-/** 中継の 1 本と、その先の nd ランタイム */
-class Relay extends EventTarget {
-  static readonly CONNECTING = 0;
-  static readonly OPEN = 1;
-  static readonly CLOSED = 3;
-  static made: Relay[] = [];
-  readyState: number = Relay.CONNECTING;
-  readonly got: Sent[] = [];
-  /** フロントが送った、中身のある通の数 */
-  packets = 0;
-  readonly ticket: string;
-  private readonly runtime: Promise<RelayEndpoint>;
-  constructor(_url: string, protocols: string[]) {
-    super();
-    this.ticket = protocols[1]!;
-    Relay.made.push(this);
-    const toBrowser = { send: (text: string) => void this.dispatchEvent(new MessageEvent("message", { data: text })) };
-    this.runtime = createRelayEndpoint("runtime", toBrowser, (items) => {
-      for (const { channel, kind, data } of items) if (kind === RELAY_KINDS.terminal) this.got.push({ channel, request: terminalRequest(data)! });
-    });
-  }
-  link() {
-    this.readyState = Relay.OPEN;
-    this.dispatchEvent(new Event("open"));
-  }
-  send(text: string) {
-    if (text.startsWith("d")) this.packets += 1;
-    void this.runtime.then((endpoint) => endpoint.receive(text));
-  }
-  /** nd ランタイムから、知らせか出力を送る */
-  async reply(channel: number, what: TerminalEvent | string) {
-    const data = typeof what === "string" ? encodeTerminalOutput(new TextEncoder().encode(what)) : encodeTerminalEvent(what);
-    (await this.runtime).send({ channel, kind: RELAY_KINDS.terminal, data });
-  }
-  close() {
-    this.readyState = Relay.CLOSED;
-  }
-  drop() {
-    this.close();
-    this.dispatchEvent(new Event("close"));
-  }
-}
 
 const OPENED: TerminalEvent = { event: "opened", resumed: false, screen: "$ " };
 const RUNNING = { online: true, container: { state: "running" }, machine: { state: "online", paused: false } } as const;
