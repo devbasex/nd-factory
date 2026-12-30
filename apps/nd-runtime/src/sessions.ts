@@ -7,7 +7,7 @@ import { utcDateTime } from "@nd-factory/contracts/values";
 import { z } from "zod";
 import { sessionProcess, type SessionProcess } from "./processes.ts";
 import { exists } from "./questions.ts";
-import { isErrno } from "./state.ts";
+import { isErrno, orMissing } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
 
 // 共有ディレクトリのセッションファイルと status のファイルを読み、会話ログのパスが読んでよい置き場の下かを確認する。
@@ -293,12 +293,15 @@ const subagentMetaSchema = z.looseObject({ toolUseId: z.string().min(1).max(128)
 
 /**
  * 本体の会話ログ（確認した実パス）の隣の `agent-<エージェントの ID>.jsonl` を並べる。本体と同じ確認（`checkTranscriptPath`）に加えて、
- * 途中のディレクトリがリンクのものも返さない。返さなかった理由の種類は `onRejected` に渡す
+ * 途中のディレクトリがリンクのものも返さない。返さなかった理由の種類は `onRejected` に渡す。
+ * 置き場が無ければ空で、あるのに読めなければ read_error を渡す
  */
 export async function listSubagents(bodyPath: string, projectsRoots: readonly string[], onRejected: (reason: string) => void = () => undefined): Promise<SubagentLog[]> {
   const dir = subagentsDir(bodyPath);
   const logs: SubagentLog[] = [];
-  for (const name of (await readdir(dir).catch(() => [])).sort()) {
+  const names = await orMissing(readdir(dir), []).catch(() => null);
+  if (names === null) onRejected("read_error");
+  for (const name of (names ?? []).sort()) {
     const id = /^agent-(.+)\.jsonl$/.exec(name)?.[1];
     if (id === undefined || !agentId.safeParse(id).success) continue;
     const path = join(dir, name);

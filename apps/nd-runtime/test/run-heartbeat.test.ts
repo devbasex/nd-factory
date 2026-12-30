@@ -54,6 +54,18 @@ describe("現状固定: ハートビートの places", () => {
     expect(placesOf(harness)).toContainEqual([CONTAINER_ID, "stopped"]);
   });
 
+  it.each([
+    ["止まった置き場を落とせば、全部ではない印を付ける（#3561）", ["d33 exited"], true],
+    ["落としたのが消えた置き場だけなら、載っていないことが正しいので印を付けない", [], undefined],
+  ])("上限で切るとき、%s", async (_name, last33, partial) => {
+    h = await createHarness({ server: { interval: 60 } });
+    for (let n = 2; n <= 33; n += 1) await makeContainer(join(h.root, "nd-relay"), `c${n}`, { dockerId: `d${n}` });
+    h.docker.ps = [...Array.from({ length: 32 }, (_, n) => `d${n + 1} running`), ...last33];
+    h.start();
+    await h.runUntil(() => last(h!)?.places?.length === 32);
+    expect([placesOf(h).some(([id]) => id === "c33"), last(h)?.places_partial]).toEqual([false, partial]);
+  });
+
   it("docker ps を打てなかった回は、置き場が消えたと伝えず、places を載せない", async () => {
     const harness = await started();
     harness.docker.failPs = true;

@@ -2,6 +2,7 @@ import { type ApprovalRequest, WAITING_APPROVALS_MAX, type WaitingPlace } from "
 import { type MachineRow, PLACES_MAX, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { describe, expect, it } from "vitest";
 import { asksAt, type CombinationAsk, type CombinationSession, type CombinationTrouble, combinationName, expectOutcome, PC_COMBINATIONS, type PlacesCombination, type SessionsCombination } from "../../../../packages/core/test/fixtures/pc-combinations.ts";
+import { ndfSettingReportsCreate } from "../../src/modules/local/ndf-settings.ts";
 import { sessionMessageCreate } from "../../src/modules/local/session-messages.ts";
 import { mergePlaces } from "../../src/modules/machines/heartbeats.ts";
 import { human, id, MCH, MCH2, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, T0, TEAM, uuid, world } from "./world.ts";
@@ -94,16 +95,24 @@ async function leaked(w: World): Promise<string[]> {
   return out;
 }
 
-/** 上限まで覚えた置き場がすべて動いたまま 1 つ増え、上限で切った報告が届いた後の、動いている置き場の数 */
-function runningPlaces({ count }: PlacesCombination): number {
+/** 上限まで覚えた置き場がすべて動いたまま 1 つ増え、上限で切った報告が届いた後に、消えたものとして扱われる置き場の数 */
+async function gonePlaces({ count }: PlacesCombination): Promise<number> {
   const at = new Date(T0).toISOString();
-  const places = Array.from({ length: count }, (_, n) => ({ container_id: `dev-${n}`, container_name: null, state: "running" as const, last_seen_at: at }));
-  return mergePlaces(places.slice(0, PLACES_MAX), places.slice(-PLACES_MAX), T0).filter(({ state }) => state === "running").length;
+  const all = Array.from({ length: count }, (_, n) => ({ container_id: `dev-${n}`, container_name: null, state: "running" as const, last_seen_at: at }));
+  const places = [...mergePlaces(all.slice(0, PLACES_MAX), all.slice(-PLACES_MAX), T0, true)];
+  const w = world();
+  const reading = { ndf_version: "12.0.0", definitions_digest: null, problem: null, values: [], unknown: [], read_at: at };
+  let gone = 0;
+  for (const { container_id } of all) {
+    const { result } = await ndfSettingReportsCreate(w.db, { machine_id: MCH, places, places_partial: true }, { reading: { place: container_id, ...reading } }, T0);
+    if (result === "closed" || places.some((place) => place.container_id === container_id && place.state === "removed")) gone += 1;
+  }
+  return gone;
 }
 
 describe("1 台の PC で起きる組み合わせ（API）", () => {
   it.each(PC_COMBINATIONS.map((combination) => [combinationName(combination, "api"), combination] as const))("%s", async (_name, combination) => {
-    if (combination.kind === "places") return expectOutcome(combination, "api", runningPlaces(combination), combination.count);
+    if (combination.kind === "places") return expectOutcome(combination, "api", await gonePlaces(combination), 0);
     const w = seeded(combination.sessions);
     expectOutcome(combination, "api", await keptByPhase(w, combination), combination.phases.map(({ kept }) => [...kept].sort()));
     expect(await leaked(w)).toEqual([]);
