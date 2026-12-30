@@ -1,7 +1,7 @@
 import type { MachineInput, MessageState } from "@nd-factory/contracts/machine-endpoint";
 import { triageReportText } from "@nd-factory/contracts/triage";
 import { describe, expect, it } from "vitest";
-import { planMessages } from "../src/messages.ts";
+import { type ConversationView, planMessages } from "../src/messages.ts";
 import { createRelayedSessions, followSwitches, SWITCH_WAIT_MS } from "../src/relay-switch.ts";
 import type { SessionNotice } from "../src/sessions.ts";
 
@@ -47,9 +47,17 @@ const watch = (jobMs = 0) => {
   };
 };
 
+/** 続きを待つ間だけ待たせ、過ぎた会話の文は渡せなかったとする、文の扱い。起こす部分は input-wakes.test.ts で確かめる */
+const viewOf = ({ awaited, currentOf }: ReturnType<ReturnType<typeof watch>["view"]>): ConversationView => ({
+  currentOf,
+  closed: (conversation) => (awaited(conversation) ? {} : { cause: "conversation_replaced" }),
+  toldHeld: () => undefined,
+  lost: () => false,
+});
+
 describe("切り替えの途中の文", () => {
   const planAt = (relayed: ReturnType<typeof watch>, at: number, one: MachineInput, states = [] as ReturnType<typeof phase>[]) =>
-    planMessages([one], states, { ...relayed.view(at), lost: () => false });
+    planMessages([one], states, viewOf(relayed.view(at)));
 
   it("中継の会話が閉じてから待つ長さまでは、渡す前のまま待たせ、過ぎたら渡せなかったと返す", async () => {
     const relayed = watch();
@@ -89,7 +97,7 @@ describe("切り替えの途中の文", () => {
   describe("返事の要らない知らせ（#3601）", () => {
     const report = triageReportText([{ outcome: "answered", title: "見本", repository: "acme/web", issue: null, reason: null }])!;
     const told = (state: MachineInput["state"] = "pending", over: Partial<MachineInput> = {}): MachineInput => ({ ...input("a", state), input_id: "inp_0190a0b0-0000-7000-8000-000000000002", origin: "ask_conversation", answers: [report], ...over });
-    const plan = (inputs: MachineInput[], states: ReturnType<typeof phase>[]) => planMessages(inputs, states, { ...watch().view(0), lost: () => false });
+    const plan = (inputs: MachineInput[], states: ReturnType<typeof phase>[]) => planMessages(inputs, states, viewOf(watch().view(0)));
 
     it("会話が文を受け取れない間は、失敗にせず渡す前のまま待たせ、受け取れるようになったら渡す", () => {
       for (const states of [[], [phase("a", "closed")]]) {
@@ -102,12 +110,12 @@ describe("切り替えの途中の文", () => {
 
     it("対処を頼む文・人の文・別のセッションから届いた文は、今までどおり渡せなかったと返す", () => {
       for (const one of [told("pending", { answers: ["対処してください"] }), told("pending", { origin: undefined }), told("pending", { origin: "session_message" })]) {
-        expect(plan([one], []).results).toEqual([{ input_id: one.input_id, state: "failed", failure: "not_delivered" }]);
+        expect(plan([one], []).results).toEqual([{ input_id: one.input_id, state: "failed", failure: "not_delivered", cause: "conversation_replaced" }]);
       }
     });
 
     it("待っている知らせは、同じ会話の後の文を止めない", () => {
-      expect(plan([told(), input("a")], []).results).toEqual([{ input_id: input("a").input_id, state: "failed", failure: "not_delivered" }]);
+      expect(plan([told(), input("a")], []).results).toEqual([{ input_id: input("a").input_id, state: "failed", failure: "not_delivered", cause: "conversation_replaced" }]);
     });
   });
 

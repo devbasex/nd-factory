@@ -162,6 +162,8 @@ export const RUNTIME_LOG_LINES = {
   session_carry_peer_rejected: { kind: "session", scope: "session", shown: ["session_id", "reason"] },
   session_carry_received: { kind: "session", scope: "session", shown: ["session_id", "part", "bytes", "omitted", "kept", "runs"] },
   session_carry_not_received: { kind: "session", scope: "session", shown: ["session_id", "part", "reason"] },
+  conversation_woken: { kind: "session", scope: "session", shown: ["session_id", "conversation_id"] },
+  conversation_wake_held: { kind: "session", scope: "session", shown: ["session_id", "conversation_id", "reason"] },
   message_not_landed: { kind: "session", scope: "session", shown: ["session_id", "conversation_id", "origin"] },
   message_not_delivered: { kind: "session", scope: "session", shown: ["session_id", "conversation_id", "origin", "reason"] },
   message_not_placed: { kind: "session", scope: "session", shown: ["session_id", "conversation_id"] },

@@ -35,6 +35,7 @@ import { load, type Loaded } from "../projects/rows.ts";
 import { pausedSessions } from "../local/session-pauses.ts";
 import { type AwaitDeps, awaitsPerson, notWaitedOf, registeredOf } from "./answerable.ts";
 import { approvalItems, returnedRow } from "./items.ts";
+import { malformedAsksHeartbeat } from "./malformed-asks.ts";
 import { cleanMaterial, fitted, readMaterial } from "./material.ts";
 import { syncMergeCheckOf } from "./merge-check.ts";
 import { withApprovedCriteria } from "./requirement.ts";
@@ -432,9 +433,10 @@ export async function closeMachineApprovals(db: Db, machineId: string, log: Logg
   for (const found of await openApprovals(db, machineId)) await close(db, found, false, log);
 }
 
-/** エンドポイント machine が、照合と記録の確定の後に呼ぶ部品の組。github は、承認のチェックを付けるときだけ使う */
+/** エンドポイント machine が、照合と記録の確定の後に呼ぶ部品の組（malformedAsks だけは、確定と一緒に書くものを返す）。github は、承認のチェックを付けるときだけ使う */
 export const createApprovalMachineRoutes = ({ github, ...flags }: { readonly github: Github } & Pick<AwaitDeps, "flags">) => ({
   heartbeat: (db: Db, input: Parameters<typeof approvalsHeartbeat>[1]) => approvalsHeartbeat({ db, ...flags }, input),
+  malformedAsks: malformedAsksHeartbeat,
   create: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger, resent: ResentAudit) => createApproval({ db, github, ...flags }, machine, request, clock, log, resent),
   answers: (db: Db, machineId: string, withAnsweredAt: boolean, log: Logger) => approvalAnswers(github, db, machineId, withAnsweredAt, log),
   answerFailed,

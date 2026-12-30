@@ -1,5 +1,6 @@
 import { type ApprovalRequest, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import { type ApprovalIssuer, UNREAD_REASONS, type UnreadWaiting } from "@nd-factory/contracts/rows/decisions";
+import { MALFORMED_ASKS_MAX, type MalformedAsk } from "@nd-factory/contracts/rows/local/malformed-asks";
 import type { PlaceApproval, PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessions";
 import { createClock } from "@nd-factory/core/clock";
 import { retractAsk } from "./approval-triages.ts";
@@ -176,6 +177,7 @@ export async function readSessionApprovalsOr(places: readonly SessionPlace[], si
         output_broken: [runs, askings, asks].filter((read) => read === OUTPUT_BROKEN).length,
         item_unknown: runUnknown + planUnknown + (asks === OUTPUT_BROKEN ? 0 : asks.unknown),
       }),
+      ...(asks === OUTPUT_BROKEN || asks.malformed.length === 0 ? {} : { malformed: asks.malformed }),
     });
   }
   return { places: out, unread };
@@ -213,6 +215,10 @@ export const waitingPlaces = (places: readonly PlaceApprovals[]): WaitingPlace[]
     const missing = [...unread, ...unreadOf({ limit_exceeded: approvals.length - WAITING_APPROVALS_MAX })];
     return { container_id, repository, digests: approvals.slice(0, WAITING_APPROVALS_MAX).map(({ digest }) => digest), complete: missing.length === 0, ...(missing.length === 0 ? {} : { unread: missing }) };
   });
+
+/** ハートビートに載せる、形に合わない質問と検証依頼。上限を超えた分は、先のものが直ってから載る */
+export const malformedAsks = (places: readonly PlaceApprovals[]): MalformedAsk[] =>
+  places.flatMap(({ container_id, malformed = [] }) => malformed.map(({ question_id, kind, fields }) => ({ container_id, question_id, kind, fields }))).slice(0, MALFORMED_ASKS_MAX);
 
 /** 承認 1 件を手元で見分ける値（コンテナと要約値） */
 export const approvalKey = ({ container_id, digest }: { container_id: string; digest: string }): string => `${container_id} ${digest}`;

@@ -215,8 +215,8 @@ async function activeReads({ auth, deps, local, context, settle }: Beat): Promis
 }
 
 // 照合の書き込みに重ねる列（set・remove）と、同じトランザクションで書く行（also）。応答と後の段が使う、書く前に決めたことも返す
-async function plannedWrites(beat: Beat, first: boolean) {
-  const { auth, request, deps, local, context, nowMs } = beat;
+async function plannedWrites(beat: Beat, approvals: ApprovalMachineRoutes, first: boolean) {
+  const { auth, request, deps, local, context, nowMs, settle } = beat;
   const { row } = auth;
   const devRequests = keptDevRequests(row, request);
   const set = machineSet(beat, devRequests);
@@ -228,6 +228,10 @@ async function plannedWrites(beat: Beat, first: boolean) {
   if (isUndone) also.push(dropDetachChanges(auth.machineId));
   const storage = storageHeartbeat(row, request, nowMs);
   Object.assign(set, storage.set);
+  // 形に合わない質問の一覧と、オーガナイザーの会話への知らせ（#3490）。一緒に書くので、知らせは 1 回だけ残る。読めなければ前の一覧を残し、次のハートビートで書く
+  const malformed = await settle("形に合わない質問を知らせられない", { set: {}, writes: [] }, () => approvals.malformedAsks(deps.db, row, request, { clock: deps.clock, audit: context.askAudit }));
+  Object.assign(set, malformed.set);
+  also.push(...malformed.writes);
   // 会話の案内で登録した PC が最初につながった。登録待ちを終える書き込みと一緒に書くので、知らせは 1 回だけ残る
   const connected = first ? await connectedNotice(deps.db, row, { clock: deps.clock, webOrigin: deps.webOrigin, audit: context.askAudit }) : null;
   also.push(...storage.writes, ...(connected?.writes ?? []), ...context.ownAudit(request.placed_plugins === undefined ? {} : { placedPlugins: request.placed_plugins }));
@@ -343,7 +347,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const secret = newTokenSecret();
   const token = `ndfm_${auth.userId}.${auth.machineId}.${secret}`;
 
-  const planned = await plannedWrites(beat, first);
+  const planned = await plannedWrites(beat, approvals, first);
   const outcome = await commitMachineRequest(
     deps.db,
     row,

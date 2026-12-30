@@ -1,10 +1,12 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { WAKE_LINE } from "@nd-factory/contracts/hook-notice";
 import { describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
-import { awaitsChoice, choiceKind, closableNotice, commandTerminal, interruptResponse, settleTerminal, terminalAwaitsChoice, terminalDraft, typeCommand } from "../src/terminal.ts";
+import { awaitsChoice, choiceKind, closableNotice, commandTerminal, interruptResponse, settleTerminal, terminalAwaitsChoice, terminalDraft, typeCommand, wakeConversation } from "../src/terminal.ts";
 
 const DIALOG = [" Try the new fullscreen renderer?", "", "   Flicker-free output", "", " ❯ 1. Yes", "   2. Not now", ""].join("\n");
 // Claude Code 2.1.349 の、フォルダの信頼の画面
@@ -265,5 +267,139 @@ describe.skipIf(process.platform !== "linux")("端末へ打つシェルの手順
   it("命令を打つ手順は、作業の途中なら打たず、会話のプロセスが端末の下に無ければ何も送らない", async () => {
     expect(await runScript((sh) => typeCommand(sh, notice, "/clear"), { pane: process.ppid, marker: true })).toEqual({ result: "busy", keys: [] });
     expect(await runScript((sh) => typeCommand(sh, notice, "/clear"), { pane: 999_999_999, marker: false })).toEqual({ result: "missing", keys: [] });
+  });
+});
+
+// 偽の tmux は入力欄の文をファイルに持ち、2026-12-30 に Claude Code 2.1.358 で見た形（折り返した行は 2 字下げ、欄の頭は `❯` と NBSP）で出す
+describe.skipIf(process.platform !== "linux")("会話を起こす手順（#3633）", () => {
+  type Terminal = {
+    /** 始めの入力欄の文 */
+    box?: string;
+    /** 入力欄の代わりに出す表示 */
+    screen?: string;
+    /** 起こす行を打った瞬間に、人が打った文字（前と後ろ） */
+    before?: string;
+    after?: string;
+    /** 起こす行を打った瞬間に、会話が自分で動き出すか */
+    starts?: boolean;
+    /** 始めからある印 */
+    marks?: readonly ("idle" | "busy" | "working")[];
+    /** 端末のプロセス。無ければ会話のプロセスの親 */
+    pane?: number;
+    /** 役の端末が無いか */
+    ended?: boolean;
+    role?: "organizer" | "butler";
+    action?: "wake" | "look" | "clear";
+    pid?: number | null;
+  };
+  const conversation = { containerId: "ses_01890a5d-ac96-774b-bcce-0000000000a1", sessionId: "w-org" };
+
+  async function wake({ box = "", marks = [], pane = process.ppid, role = "organizer", action = "wake", pid = process.pid, ...given }: Terminal = {}) {
+    const dir = await mkdtemp(join(tmpdir(), "nd-wake-"));
+    try {
+      const at = (name: string): string => join(dir, name);
+      await writeFile(at("box"), box);
+      for (const mark of marks) await writeFile(at(`w-org.${mark}`), "1");
+      await writeFile(
+        at("tmux"),
+        `#!${process.execPath}
+const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
+const given = ${JSON.stringify(given)};
+const args = process.argv.slice(4);
+const box = readFileSync("${at("box")}", "utf8");
+const set = (text) => writeFileSync("${at("box")}", text);
+if (args[0] === "has-session") process.exit(given.ended ? 1 : 0);
+if (args[0] === "display-message") console.log(${pane});
+if (args[0] === "capture-pane") {
+  const rule = "─".repeat(40);
+  const lines = box.match(/.{1,38}/gu) ?? [""];
+  console.log(given.screen ?? ["● 前の応答", rule, ...lines.map((line, i) => (i === 0 ? "❯\u00a0" : "  ") + line), rule, "  auto mode on"].join("\\n"));
+}
+if (args[0] === "send-keys") {
+  appendFileSync("${at("keys")}", args.slice(1).join(" ") + "\\n");
+  if (args.includes("-l")) {
+    set(box + (given.before ?? "") + args.at(-1) + (given.after ?? ""));
+    if (given.starts) writeFileSync("${at("w-org.busy")}", "1");
+  }
+  if (args.includes("BSpace")) set([...box].slice(0, -Number(args[args.indexOf("-N") + 1])).join(""));
+  if (args.includes("Enter")) set("");
+}
+`,
+      );
+      await writeFile(at("sleep"), "#!/bin/sh\n");
+      for (const name of ["tmux", "sleep"]) await chmod(at(name), 0o755);
+      let passed: readonly string[] = [];
+      const sh: CommandRunner = (args) =>
+        new Promise((resolve) => {
+          passed = args;
+          const here = args.map((arg) => (arg.startsWith("/nd-relay/") ? at(arg.split("/").at(-1) ?? "") : arg));
+          execFile("sh", here, { env: { ...process.env, PATH: `${dir}:${process.env["PATH"] ?? ""}` } }, (error, stdout, stderr) => resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, stdout, stderr }));
+        });
+      const result = await wakeConversation(sh, { ...conversation, ...(pid === null ? {} : { process: { pid, started: "900" } }) }, role, action);
+      const keys = existsSync(at("keys")) ? (await readFile(at("keys"), "utf8")).trimEnd().split("\n") : [];
+      return { result, keys, box: await readFile(at("box"), "utf8"), passed };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+  const CANCEL = "-t session -X cancel";
+  const TYPED = `-t session -l -- ${WAKE_LINE}`;
+  const ENTER = "-t session Enter";
+  const ERASE = `-t session -N ${[...WAKE_LINE].length} BSpace`;
+
+  it("入力欄が空なら、決まった起こす行だけを打ち、折り返した表示でも同じ文と読んでから Enter を打つ", async () => {
+    const { result, keys, box, passed } = await wake();
+    expect([result, keys, box]).toEqual(["woken", [CANCEL, TYPED, ENTER], ""]);
+    expect(passed.slice(3, 6)).toEqual([`/nd-relay/${conversation.containerId}/sessions/w-org.working`, String(process.pid), `/nd-relay/${conversation.containerId}/messages/w-org`]);
+  });
+
+  it("バトラーの会話は、バトラーの端末へ打つ", async () => {
+    expect((await wake({ role: "butler" })).keys).toEqual([CANCEL, TYPED, ENTER].map((keys) => keys.replace("session", "butler")));
+  });
+
+  it.each([
+    ["人の書きかけがある", { box: "人の書きかけ" }, "draft"],
+    ["起こす行の後ろに人の文が続く", { box: `${WAKE_LINE}続けて` }, "draft"],
+    ["番号の付いた選択の表示", { screen: DIALOG }, "choice"],
+    ["番号の無い選択の表示", { screen: TRUST }, "choice"],
+    ["入力欄が見つからない", { screen: "● 起動しています" }, "unreadable"],
+    ["応答の途中", { marks: ["working"] }, "working"],
+    ["文を待つ hook が居る", { marks: ["idle"] }, "awake"],
+    ["作業を始めている", { marks: ["busy"] }, "awake"],
+    ["会話のプロセスが端末の下に無い", { pane: 999_999_999 }, "elsewhere"],
+    ["会話のプロセスが無い", { pid: 999_999_999 }, "gone"],
+    ["会話のプロセスが分からない", { pid: null }, "gone"],
+    ["役の端末が無い", { ended: true, pid: null }, "ended"],
+    ["様子だけを見る", { action: "look" }, "waiting"],
+  ] as const satisfies readonly (readonly [string, Terminal, string])[])("%s ときは、キーを 1 つも打たない", async (_, terminal, expected) => {
+    const { result, keys } = await wake(terminal);
+    expect([result, keys]).toEqual([expected, []]);
+  });
+
+  it("Enter の前で切れて起こす行だけが残っていれば、書きかけとみなさず Enter だけを打つ", async () => {
+    expect(await wake({ box: WAKE_LINE })).toMatchObject({ result: "woken", keys: [ENTER], box: "" });
+  });
+
+  it("打つ瞬間に人の文字が前に混ざったら、Enter を打たず、起こす行だけを消して人の文字を残す", async () => {
+    expect(await wake({ before: "人の文" })).toMatchObject({ result: "draft", keys: [CANCEL, TYPED, ERASE], box: "人の文" });
+  });
+
+  it("打つ瞬間に人の文字が後ろに続いたら、Enter も消すキーも打たない", async () => {
+    expect(await wake({ after: "人の文" })).toMatchObject({ result: "draft", keys: [CANCEL, TYPED], box: `${WAKE_LINE}人の文` });
+  });
+
+  it("打った直後に会話が自分で動き出したら、Enter を打たずに起こす行を消す", async () => {
+    expect(await wake({ starts: true })).toMatchObject({ result: "awake", keys: [CANCEL, TYPED, ERASE], box: "" });
+  });
+
+  it("諦めるときは、残った起こす行だけを消し、人の書きかけには触らない", async () => {
+    expect(await wake({ box: WAKE_LINE, action: "clear" })).toMatchObject({ result: "waiting", keys: [ERASE], box: "" });
+    expect(await wake({ box: "人の書きかけ", action: "clear" })).toMatchObject({ result: "waiting", keys: [] });
+  });
+
+  it("手順を行えなかったか、知らない終了コードなら、見分けられないとする", async () => {
+    const notice = { ...conversation, process: { pid: 1, started: "1" } };
+    expect(await wakeConversation(async () => Promise.reject(new Error("ETIMEDOUT")), notice, "organizer", "wake")).toBe("unreadable");
+    expect(await wakeConversation(async () => ({ code: 1, stdout: "", stderr: "container is not running" }), notice, "organizer", "wake")).toBe("unreadable");
   });
 });
