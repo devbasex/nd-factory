@@ -55,6 +55,10 @@ export async function readSubPatrols(ndf: CommandRunner, main: string): Promise<
 const NEEDED = "利用者が求めたものと、主リポジトリの開発・運用に必要なもの";
 const NO_OTHERS = "どちらでもない改善は、見つけても起票も着手もしない。";
 
+/** サブリポジトリの Issue を計画で流すのに要るもの。ラベルは session.sh が計画へ加えるときの範囲（sub_scope）、行は NDF がサブリポジトリの Issue に求めるもの */
+export const SUB_ISSUE_RULE =
+  "サブリポジトリの Issue を計画で流すには、ラベル nd-factory-needs と、本文の「必要な理由: 要望」（利用者が求めたもの）か「必要な理由: owner/repo#番号」（それを必要とする主リポジトリの Issue）の行の、両方が要る。どちらかが無い Issue は計画の範囲の外になり、承認の後も始まらない。";
+
 /** この設定を受けない版の NDF での説明。サブリポジトリの clone の個人設定で見分ける */
 const OLD_RULE = `サブリポジトリで流してよいものは、その clone で ndf settings get ${OLD_KEY} を打って見分ける。個人設定（scope が local）の値が false のサブリポジトリは、巡回を戻したものなので、主リポジトリと同じに扱い、見つけた改善の起票と着手をしてよい。それ以外（値が true か、scope が default で値を書いていないもの）で流してよいのは、${NEEDED}だけである。${NO_OTHERS}`;
 

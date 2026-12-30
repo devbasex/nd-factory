@@ -22,7 +22,7 @@ import { usersUpdateHandler } from "../../src/modules/users/profile.ts";
 import { machineConcurrencyUpdateHandler } from "../../src/modules/local/machine-concurrency.ts";
 import { machineTeamsUpdateHandler } from "../../src/modules/local/machine-teams.ts";
 import { bodyOf, heartbeatBody, MCH as ENDPOINT_MCH, newEnv, OWNER as ENDPOINT_OWNER, send, serverNonceOf } from "./machine-harness.ts";
-import { delegation, human, INC, MCH, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, INC, MCH, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
 
 // ミッションのセッションからの設定の案の受け取り（#1935。docs/nd-factory/detail/api.md の「設定の案」）。
 // 案の行を直に置く確定のテストは setting-plans.test.ts に、種類ごとの案と確定は setting-plans-human.test.ts にある
@@ -271,6 +271,49 @@ describe("プロジェクトの作成の案と、GitHub App の接続", () => {
     expect(await connect([1, 3])).toEqual(refusal(409, "github_repository_not_readable"));
     expect(await connect([1, 2])).toMatchObject({ ok: true });
     expect(await w.apply(id, 0, project)).toMatchObject({ ok: true, item: { index: 0, team_id: TEAM } });
+  });
+});
+
+describe("今あるプロジェクトにリポジトリを足す案（#3492）", () => {
+  const ADD: SettingChange = { kind: "repository_add", project_id: PRJ, github_repo: "acme/new-site" };
+  const repositories = async (w: ReturnType<typeof setup>) => (await w.read(ME, "repositories.list", { project_id: PRJ })).items.map((one) => one["github_repo"]);
+
+  it("案を書いても何も変わらず、本人が確定すると、サブのリポジトリとして足される", async () => {
+    const w = setup();
+    const before = settingsOf(w);
+    const id = await w.planned(ADD);
+    expect(settingsOf(w)).toBe(before);
+    expect((await w.list()).items[0]!["changes"]).toEqual([{ change: ADD, before: {}, names: { team: null, project: "acme-web", machine: null }, state: "open" }]);
+    expect(await w.apply(id, 0, ADD)).toMatchObject({ ok: true, item: { plan_id: id, index: 0, project_id: PRJ, repo_id: expect.stringMatching(/^repo_/) } });
+    expect((await w.read(ME, "repositories.list", { project_id: PRJ })).items).toContainEqual(expect.objectContaining({ github_repo: "acme/new-site", primary: false }));
+  });
+
+  it("本人のほかと、カードに出したものと違う中身では確定できず、何も変わらない", async () => {
+    const w = setup();
+    const id = await w.planned(ADD);
+    const before = settingsOf(w);
+    const applyAs = (principal: Parameters<typeof w.call>[0], change: object) => w.call(principal, "setting_plans.apply", { plan_id: id, index: 0, change });
+    expect(await applyAs(human(MEMBER), ADD)).toEqual(NOT_FOUND);
+    expect(await applyAs(delegation(OWNER), ADD)).toMatchObject({ status: 403, reason: "human_only" });
+    expect(await applyAs(ME, { ...ADD, github_repo: "acme/docs" })).toEqual(refusal(409, "state_mismatch"));
+    expect(settingsOf(w)).toBe(before);
+  });
+
+  it("GitHub App から見えないリポジトリの案も受け、許すまでは確定を断る", async () => {
+    const w = setup({ linked: false });
+    const id = await w.planned(ADD);
+    expect(await w.apply(id, 0, ADD)).toEqual(refusal(409, "repository_not_allowed"));
+    expect(await repositories(w)).not.toContain("acme/new-site");
+  });
+
+  it("本人が変えられないプロジェクトと、登録済みのリポジトリの案は、理由を付けて断る", async () => {
+    const w = setup();
+    const refused = (reason: string) => ({ result: "refused", reason, index: 0 });
+    expect(await w.plan({ ...ADD, project_id: OTHER_PRJ })).toEqual(refused("not_found"));
+    expect(await w.plan({ ...ADD, github_repo: "acme/web" })).toEqual(refused("repository_already_added"));
+    w.seat(TEAM, OWNER, "member");
+    expect(await w.plan(ADD)).toEqual(refused("role_insufficient"));
+    expect((await w.list()).items).toEqual([]);
   });
 });
 

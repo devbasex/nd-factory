@@ -56,7 +56,6 @@ const NOT_CONFIRMED_HERE: Readonly<Record<Exclude<PlanChange["change"]["kind"], 
   ndf_user_setting: "hidden",
   notification_target: "hidden",
   solo_team_create: "hidden",
-  repository_add: "hidden",
 };
 // 前に書いた案の、同じ案で作るチームを指すプロジェクトの作成は、確定できないので出さない
 const isConfirmedHere = (change: PlanChange["change"]): change is Change => !(change.kind in NOT_CONFIRMED_HERE) && !("team_change" in change);
@@ -137,8 +136,8 @@ export function SettingPlans({ client, io, frame, machineId, sessionId, ready, k
   // 導入を読み終えて接続の欄が増えたときも、末尾へ送る
   const shownKey = [...shown.map((plan) => plan.plan_id), ...secretPlans.map((plan) => `secret:${plan.plan_id}`), ...linked.keys()].join(" ");
   useEffect(() => onShown(shownKey), [shownKey, onShown]);
-  // 会話の AI がこのページを開いた後に作ったチームは、枠の一覧に無い。プロジェクトを作る案が出たら読み直し、選べるようにする
-  const creating = shown.filter((plan) => entriesOf(plan).some(({ change }) => change.kind === "project_create")).map((plan) => plan.plan_id).join(" ");
+  // 会話の AI がこのページを開いた後に作ったチームと、その後にできたプロジェクトは、枠の一覧に無い。使う案が出たら読み直す
+  const creating = shown.filter((plan) => entriesOf(plan).some(({ change }) => change.kind === "project_create" || change.kind === "repository_add")).map((plan) => plan.plan_id).join(" ");
   const reloadFrame = frame.reload;
   useEffect(() => {
     if (creating !== "") reloadFrame?.();
@@ -169,6 +168,7 @@ export function SettingPlans({ client, io, frame, machineId, sessionId, ready, k
               linked={linked}
               kept={kept}
               teams={frame.teams}
+              projectTeams={frame.projectTeams}
               connection={(need) => <PlanGithub key={need.teamId} client={client} io={io} need={need} returnTo={pathname} ready={ready} onLinked={onLinked} />}
               moveField={(field) => <SecretMoveField client={client} io={io} returnTo={pathname} {...field} />}
               onConfirm={(chosen) => {
@@ -214,25 +214,36 @@ export function useAccountChanges(plans: readonly Plan[] | null, onSettings: ((s
 type ProjectCreate = Extract<Change, { kind: "project_create" }>;
 const repositoriesOf = (change: Pick<ProjectCreate, "primary_repository" | "sub_repositories">): string[] => [change.primary_repository, ...(change.sub_repositories ?? [])];
 
-/** 今すぐ確定できるか。プロジェクトの作成は、要るリポジトリをすべて許してあるときだけ、シークレットを移すのは、移す先を選んだときだけ */
-function isReady({ change, moveTo }: Entry, linked: LinkedRepositories): boolean {
-  if (change.kind === "secret_move") return moveTo !== undefined;
-  if (change.kind !== "project_create") return true;
-  const allowed = change.team_id === undefined ? undefined : linked.get(change.team_id);
-  return allowed !== undefined && repositoriesOf(change).every((repository) => allowed.has(repository.toLowerCase()));
+type Need = { readonly teamId: string | undefined; readonly repositories: readonly string[]; readonly primaries: readonly string[] };
+/** 変更が GitHub App で要るリポジトリと、それを許すチーム（まだ決まらないか読めなければ無い）。要らない変更は null */
+function needOf(change: Change, projectTeams: FrameState["projectTeams"]): Need | null {
+  if (change.kind === "project_create") return { teamId: change.team_id, repositories: repositoriesOf(change), primaries: [change.primary_repository] };
+  if (change.kind === "repository_add") return { teamId: projectTeams?.get(change.project_id), repositories: [change.github_repo], primaries: [] };
+  return null;
 }
 
-/** プロジェクトを作るチームごとの、要るリポジトリ */
-function needsOf(entries: readonly Entry[]): TeamNeed[] {
+/** 今すぐ確定できるか。リポジトリの要る変更は、すべて許してあるときだけ、シークレットを移すのは、移す先を選んだときだけ */
+function isReady({ change, moveTo }: Entry, linked: LinkedRepositories, projectTeams: FrameState["projectTeams"]): boolean {
+  if (change.kind === "secret_move") return moveTo !== undefined;
+  const need = needOf(change, projectTeams);
+  if (need === null) return true;
+  const allowed = need.teamId === undefined ? undefined : linked.get(need.teamId);
+  return allowed !== undefined && need.repositories.every((repository) => allowed.has(repository.toLowerCase()));
+}
+
+/** チームごとの、要るリポジトリ */
+function needsOf(entries: readonly Entry[], teams: FrameState["teams"], projectTeams: FrameState["projectTeams"]): TeamNeed[] {
   const needs = new Map<string, TeamNeed>();
-  for (const { change, names } of entries) {
-    if (change.kind !== "project_create" || change.team_id === undefined) continue;
-    const before = needs.get(change.team_id);
-    needs.set(change.team_id, {
-      teamId: change.team_id,
-      team: names.team,
-      repositories: [...new Set([...(before?.repositories ?? []), ...repositoriesOf(change)])],
-      primaries: [...(before?.primaries ?? []), change.primary_repository],
+  for (const { change } of entries) {
+    const need = needOf(change, projectTeams);
+    if (need?.teamId === undefined) continue;
+    const { teamId } = need;
+    const before = needs.get(teamId);
+    needs.set(teamId, {
+      teamId,
+      team: teams?.find(({ team_id }) => team_id === teamId)?.name ?? null,
+      repositories: [...new Set([...(before?.repositories ?? []), ...need.repositories])],
+      primaries: [...(before?.primaries ?? []), ...need.primaries],
     });
   }
   return [...needs.values()];
@@ -281,22 +292,23 @@ type OpenPlanProps = {
   linked: LinkedRepositories;
   kept: KeptDrafts;
   teams: FrameState["teams"];
-  // プロジェクトを作るチームの、GitHub App の接続の欄
+  projectTeams: FrameState["projectTeams"];
+  // プロジェクトを作るか、リポジトリを足すチームの、GitHub App の接続の欄
   connection: (need: TeamNeed) => ReactNode;
   // シークレットを移す先を選ぶ欄
   moveField: (field: MoveField) => ReactNode;
   onConfirm: (chosen: readonly Pick<Entry, "index" | "change">[]) => void;
 };
 
-/** 確定を待つ案 1 つ。はじめはすべて選んであり、外した変更は確定しない。接続を待つプロジェクトの作成は、そろうまで送らない */
-function OpenPlan({ plan, online, busy, linked, kept, teams, connection, moveField, onConfirm }: OpenPlanProps) {
+/** 確定を待つ案 1 つ。はじめはすべて選んであり、外した変更は確定しない。接続を待つプロジェクトの作成とリポジトリの追加は、そろうまで送らない */
+function OpenPlan({ plan, online, busy, linked, kept, teams, projectTeams, connection, moveField, onConfirm }: OpenPlanProps) {
   const { t } = useI18n();
   const [edits, setEdits] = useEdits(kept, plan.plan_id);
   const owned = ownedOf(teams);
   const entries = editedEntries(plan, edits, owned);
   if (entries.length === 0) return <TransferPlan plan={plan} />;
   const selected = entries.filter(({ index, state }) => state === "open" && !edits.skipped.includes(index));
-  const chosen = selected.filter((entry) => isReady(entry, linked)).map((entry) => ({ index: entry.index, change: sentChange(entry) }));
+  const chosen = selected.filter((entry) => isReady(entry, linked, projectTeams)).map((entry) => ({ index: entry.index, change: sentChange(entry) }));
   const toggle = (index: number, on: boolean) => setEdits({ ...edits, skipped: on ? edits.skipped.filter((other) => other !== index) : [...edits.skipped, index] });
   return (
     <div data-plan="open">
@@ -308,6 +320,7 @@ function OpenPlan({ plan, online, busy, linked, kept, teams, connection, moveFie
           <PlanChangeRow key={index} title={titleOf(t, entry)} kind={change.kind} state={entry.state} isSelected={isSelected} disabled={busy} onSelect={(on) => toggle(index, on)}>
             <ChangedValues entry={entry} />
             <LostNote entry={entry} />
+            <ReadersNote entry={entry} />
             {isSelected ? <NameField change={change} saved={plan.changes[index]!.change} onChange={(name) => setEdits({ ...edits, names: { ...edits.names, [index]: name } })} /> : null}
             {isSelected && change.kind === "project_create" ? (
               <TeamField teamId={change.team_id} owned={teams === null ? null : owned} disabled={busy} onChange={(team) => setEdits({ ...edits, teams: { ...edits.teams, [index]: team } })} />
@@ -316,7 +329,7 @@ function OpenPlan({ plan, online, busy, linked, kept, teams, connection, moveFie
           </PlanChangeRow>
         );
       })}
-      {needsOf(selected).map(connection)}
+      {needsOf(selected, teams, projectTeams).map(connection)}
       <Button variant="primary" needsConnection={!online} disabled={busy || chosen.length === 0 || chosen.some(({ change }) => hasBlank(change))} onClick={() => onConfirm(chosen)}>
         {t("local.settingPlans.confirm", { count: chosen.length })}
       </Button>
@@ -376,6 +389,7 @@ const TITLES: { readonly [K in DescribedChange["kind"]]: (t: I18n["t"], change: 
   project_transfer_accept: (t, _, { project, team }) => t("local.settingPlans.changes.project_transfer_accept", { project, team }),
   project_archive: (t, _, { project }) => t("local.settingPlans.changes.project_archive", { project }),
   invitation_create: (t, { email, role }, { team }) => t("local.settingPlans.changes.invitation_create", { team, email, role: t(`settings.team.roles.${role}`) }),
+  repository_add: (t, { github_repo: repository }, { project }) => t("local.settingPlans.changes.repository_add", { project, repository }),
   shared_document_place: (t, { github_repo: repository }, { project }) =>
     repository === null ? t("local.settingPlans.changes.shared_document_place_none", { project }) : t("local.settingPlans.changes.shared_document_place", { project, repository }),
   work_repository_create: (t, { github_repo: repository }, { team }) => t("local.settingPlans.changes.work_repository_create", { team, repository }),
@@ -423,6 +437,13 @@ function LostNote({ entry: { change, before, state } }: { entry: Entry }) {
       )}
     </div>
   );
+}
+
+/** 確定の前に読む、足すリポジトリを読めるようになる人 */
+function ReadersNote({ entry: { change, names, state } }: { entry: Entry }) {
+  const { t } = useI18n();
+  if (state !== "open" || change.kind !== "repository_add") return null;
+  return <p className="nd-note">{t("local.settingPlans.readers", { project: names.project ?? t("local.settingPlans.unknown"), repository: change.github_repo })}</p>;
 }
 
 /** アカウントの設定 1 つの値を、フロントに出す文にする */

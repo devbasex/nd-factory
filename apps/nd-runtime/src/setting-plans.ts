@@ -12,6 +12,7 @@ import { NOT_DELIVERED, type RelayReading, type RelayResultJobs, relayRequestsOf
 import { RELAY_ROOT } from "./collect.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
+import { SUB_ISSUE_RULE } from "./sub-patrols.ts";
 
 // 本人が確定する変更の「設定の案」（#2078。docs/nd-factory/detail/api.md の「設定の案」）。ほかの設定は、AI がミッションの証明で API を直に呼ぶ。ミッションのセッションの中の `nd-settings` は、
 // 今の設定を読むことと、案を書くことと、PC を追加する手順を読むことだけができ、確定する下位のコマンドを持たない。コンテナはマシンの鍵を持たないので、共有の場所（`/nd-relay/<コンテナ>/setting-plans/`）へ依頼を書き、
@@ -46,6 +47,7 @@ const USAGE = `使い方:
         {"kind": "project_transfer_accept", "transfer_id": <移しの ID>, "team_id": <受け入れるチームの ID>}
         {"kind": "project_archive", "project_id": <ID>}
         {"kind": "invitation_create", "team_id": <ID>, "email": <メールアドレス>, "role": "owner" | "member"}
+        {"kind": "repository_add", "project_id": <ID>, "github_repo": "owner/name"}（今あるプロジェクトにサブのリポジトリを足す）
         {"kind": "shared_document_place", "project_id": <ID>, "github_repo": "owner/name" か null（外す）}
         {"kind": "work_repository_create", "team_id": <1 人だけのチームの ID>, "github_repo": "owner/name"}
         {"kind": "work_repository_update", "project_id": <ndf-home の ID>, "github_repo": "owner/name"}
@@ -101,7 +103,7 @@ const REFUSAL_TEXTS: Readonly<Record<string, string>> = {
   description_looks_secret: "用途に、秘密の値の形をした文字があります。値を案に書かないでください",
   name_not_allowed: "この名前は、nd-factory か実行環境が使うので登録できません",
   cloud_key_not_allowed: "長く使えるクラウドのキーは登録できません。AWS は SSO、Google Cloud は ADC を案内してください",
-  repository_already_added: "同じリポジトリを 2 回書いています",
+  repository_already_added: "同じリポジトリを 2 回書いているか、そのプロジェクトに登録済みです",
   repository_is_work: "ndf-home のリポジトリは、プロジェクトに登録できません",
   repository_is_document_place: "共有文書の置き場のリポジトリは、プロジェクトに登録できません",
   team_solo: "1 人だけのチームには、招待もプロジェクトの移管もできません",
@@ -220,6 +222,7 @@ export async function ndSettingsCommand(args: readonly string[], io: Io, deps: R
       if (changes.some(({ kind }) => kind === "secret_entry")) io.out("シークレットの入力のカードを出しました。利用者に、この会話のカードに値を入れるよう伝えてください。登録されると、この会話に知らせが届きます");
       if (changes.every(({ kind }) => kind === "secret_entry")) return 0;
       io.out("設定の案を出しました。利用者に、この会話の「設定の案」を読んで確定するよう伝えてください。確定するまで何も変わりません");
+      if (changes.some(({ kind }) => kind === "repository_add")) io.out(`リポジトリを足した後のために: ${SUB_ISSUE_RULE}`);
       return 0;
     case "refused":
       io.err(refusalText(outcome));

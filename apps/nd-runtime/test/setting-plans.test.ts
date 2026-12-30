@@ -76,6 +76,27 @@ describe("コンテナの中の nd-settings", () => {
     for (const action of ["apply", "confirm", "revert", "allow"]) expect((await command([action])).code).toBe(2);
   });
 
+  it("リポジトリを足す案を出すと、足した後にサブリポジトリの Issue を計画で流すのに要るラベルと行の両方を伝える（#3492）", async () => {
+    const add = { kind: "repository_add", project_id: "prj_01890a5d-ac96-774b-bcce-000000000007", github_repo: "acme/tools" };
+    const planned = await command(["plan", "--file", await planFile({ changes: [add] })], { result: "planned", plan_id: PLAN });
+    expect([planned.code, planned.seen]).toEqual([0, [{ request_id: expect.any(String), changes: [add] }]]);
+    for (const part of ["確定するまで何も変わりません", "nd-factory-needs", "必要な理由: 要望", "必要な理由: owner/repo#番号", "両方"]) expect(planned.out).toContain(part);
+    // ほかの案では出さない
+    expect((await command(["plan", "--file", await planFile({ changes: [CHANGE] })], { result: "planned", plan_id: PLAN })).out).not.toContain("nd-factory-needs");
+  });
+
+  it("--help の案の種類の一覧に、repository_add とその項目が出る（#3492）", async () => {
+    const line = (await command(["--help"])).err.split("\n").find((text) => text.includes('"repository_add"')) ?? "";
+    expect([...line.matchAll(/"([a-z_]+)":/g)].map(([, key]) => key)).toEqual(["kind", "project_id", "github_repo"]);
+    expect(line).toContain('"owner/name"');
+  });
+
+  it("登録済みのリポジトリを足す案が断られたら、登録済みだと分かる文を出す（#3492）", async () => {
+    const add = { kind: "repository_add", project_id: "prj_01890a5d-ac96-774b-bcce-000000000007", github_repo: "acme/tools" };
+    const refused = await command(["plan", "--file", await planFile({ changes: [add] })], { result: "refused", reason: "repository_already_added", index: 0 });
+    expect([refused.code, refused.err]).toEqual([1, expect.stringMatching(/changes\[0\]: .*登録済み/)]);
+  });
+
   it("AI が直に変える設定は、案として出さずに 2 で断り、API の経路と書き方を出す（#2541）", async () => {
     const changes = [
       { kind: "team_create", name: "acme-lab" },
