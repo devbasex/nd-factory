@@ -6,7 +6,7 @@ import { dispatch, type DispatchDeps } from "@nd-factory/core/dispatch";
 import { createLogger } from "@nd-factory/core/log";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createMachineHandlers, machineTargetOf } from "../../src/modules/machines/index.ts";
-import { releaseOf } from "../../src/modules/machines/runtime-updates.ts";
+import { pointedReleaseOf, releaseOf } from "../../src/modules/machines/runtime-updates.ts";
 import { bodyOf, type Env, heartbeatBody, machineRowNow, MCH, newEnv, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
 
 // nd ランタイムの更新（#700）。フロントの 2 つの操作と、nd ランタイムとの受け渡しを、同じ表の上で通して確かめる。表と接続は偽
@@ -195,6 +195,65 @@ describe("最小の版より古い PC", () => {
     at.e.clock.ms += 20 * MINUTE;
     expect((await at.ask()).body).toMatchObject({ wanted: "auto", release: { version: "0.5.0" } });
     expect(machineRowNow(at.e)).toMatchObject({ runtime_version: "0.4.0", last_heartbeat_at: new Date(at.e.clock.ms).toISOString() });
+  });
+});
+
+describe("Release Manifest を渡す（#3496）", () => {
+  const DATED = { version: "2026.1228.524", manifest: "example.manifest.jws" };
+  const LEGACY = { version: "2026.1228.500", features: "runtime_update" };
+  const KNOWING = { ...LEGACY, features: "runtime_update,release_manifest" };
+  const POINTED = "12.21.1-dev.3";
+  const point = (value: string) => Object.assign(at.e.deps, { release: DATED, pointedRelease: pointedReleaseOf(value, DOWNLOADS.url) });
+  /** 更新があるかの 3 つの判定。知らせた版と機能で、ハートビート・一覧・更新を求める操作を順に通す */
+  const judged = async (runtime: { version: string; features: string }) => ({
+    heartbeat: (await at.heartbeat(runtime)).body["has_runtime_update"] ?? false,
+    list: (await at.view())["available_version"],
+    press: await at.press(),
+  });
+
+  it("指し先の版が SemVer なら、知らせる PC には Release Manifest を、知らせない PC には年月日の版を渡す", async () => {
+    point(`1042,${POINTED}`);
+    const knowing = (await at.ask(undefined, KNOWING)).body;
+    expect(knowing).toMatchObject({ release: null, release_manifest: { version: POINTED, url: "https://nd.example.com/releases/1042.jws", switched: false }, wanted: "auto" });
+    const legacy = (await at.ask(undefined, LEGACY)).body;
+    expect(legacy).toMatchObject({ release: { ...DATED, url: DOWNLOADS.url }, wanted: "auto" });
+    expect(legacy).not.toHaveProperty("release_manifest");
+  });
+
+  it.each([["年月日の番号", "1042,2026.1229.100"], ["まだ無い", ","], ["通し番号だけ", "1042,"]])("指し先の版が%sの間は、どの PC にも年月日の版を渡し、番号の大小で比べる", async (_, value) => {
+    point(value);
+    for (const runtime of [KNOWING, LEGACY]) {
+      const { body } = await at.ask(undefined, runtime);
+      expect(body).toMatchObject({ release: { ...DATED, url: DOWNLOADS.url }, wanted: "auto" });
+      expect(body).not.toHaveProperty("release_manifest");
+      const newer = { ...runtime, version: "2026.1229.1" };
+      expect(await judged(newer)).toEqual({ heartbeat: false, list: null, press: { ok: false, status: 409, reason: "runtime_update_unavailable" } });
+    }
+  });
+
+  it("今の版が年月日の番号で数が大きくても、3 つの判定とも更新があり、指し先と同じなら 3 つとも無い", async () => {
+    point(`1042,${POINTED}`);
+    expect(await judged(KNOWING)).toEqual({ heartbeat: true, list: POINTED, press: { ok: true, item: { machine_id: MCH, version: POINTED } } });
+    expect(await judged({ ...KNOWING, version: POINTED })).toEqual({ heartbeat: false, list: null, press: { ok: false, status: 409, reason: "runtime_update_unavailable" } });
+  });
+
+  it("求めた更新は、年月日の番号のままのハートビートでは済まず、指し先の版で届いたら済む", async () => {
+    point(`1042,${POINTED}`);
+    await at.auto(false);
+    await at.heartbeat(KNOWING);
+    await at.press();
+    expect((await at.heartbeat(KNOWING)).body).toMatchObject({ has_runtime_update: true });
+    expect(await at.view()).toMatchObject({ state: { phase: "requested", version: POINTED } });
+    expect((await at.ask(undefined, KNOWING)).body).toMatchObject({ wanted: "requested" });
+    await at.heartbeat({ ...KNOWING, version: POINTED });
+    expect(await at.view()).toMatchObject({ available_version: null, state: { phase: "succeeded", version: POINTED } });
+  });
+
+  it("最小の版を下回る PC も、通し番号を知らせなくても、更新の受け渡しは拒まず年月日の版を渡す", async () => {
+    point(`1042,${POINTED}`);
+    Object.assign(at.e.deps, { limits: { ...at.e.deps.limits, minRuntimeVersion: "2026.1228.524" } });
+    expect((await at.heartbeat(LEGACY)).status).toBe(426);
+    expect(await at.ask(undefined, LEGACY)).toMatchObject({ status: 200, body: { release: { version: DATED.version }, wanted: "auto" } });
   });
 });
 

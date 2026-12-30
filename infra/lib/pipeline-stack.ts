@@ -58,7 +58,7 @@ import { RELEASE_CLAIMS_PREFIX, RELEASES_PREFIX } from "@nd-factory/contracts/re
 import { WEB_BUCKET_ID } from "./diagnosis-function.ts";
 import { RELEASE_CLAIM_ENV, type ReleaseClaimTarget } from "./release-claim.ts";
 import { RELEASE_SEQUENCE_ENV } from "./release-manifest.ts";
-import { CHAIN_PARAMETER, CHANNEL_PARAMETER, RELEASE_PARAMETER } from "./response-key-chain.ts";
+import { CHAIN_PARAMETER, CHANNEL_PARAMETER, CHANNEL_RUNTIME_PARAMETER, RELEASE_PARAMETER } from "./response-key-chain.ts";
 
 // 反映のパイプラインのスタック。取る → 準備 → 反映 を CodePipeline で直に組む。人の承認の段は持たない（持ち主の決定、2026-11-25、#164）。
 // 反映するのと同じ合成の結果の差分を準備の記録に残すため、差分と要約値は準備のアクションが作り、
@@ -291,11 +291,13 @@ export function deployBuildSpec(appStack: string, cdkVersion: string, guard: str
           // 代入だけの命令にして、失敗を終了コードに残す。今の証明を読めないときだけ失敗する
           'RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"',
           'RUNTIME_RELEASE="$(node /tmp/nd-deploy-guard.mjs cdk.out runtime-release)"',
+          // <通し番号>,<nd ランタイムの版>。どちらも空のことがある
           'RELEASE_CHANNEL_DEV="$(node /tmp/nd-deploy-guard.mjs cdk.out release-manifest)"',
+          'RELEASE_CHANNEL_DEV_SEQUENCE="${RELEASE_CHANNEL_DEV%%,*}" RELEASE_CHANNEL_DEV_RUNTIME="${RELEASE_CHANNEL_DEV#*,}"',
           `if [ "$(($(date +%s) - GUARD_PASSED_AT))" -gt ${GUARD_VALID_SECONDS} ]; then node /tmp/nd-deploy-guard.mjs cdk.out; fi`,
           // 前の値を引き継がせない。専用の bootstrap へ切り替える前からあるスタックは、旧い版のパラメーターの名前を持つ。
           // 空の値は、テンプレートに無いパラメーターとして渡さないよう、引数ごと省く
-          `cdk deploy --app cdk.out --require-approval never --no-previous-parameters ${appStack} \${RESPONSE_KEY_CHAIN:+--parameters "${appStack}:${CHAIN_PARAMETER}=$RESPONSE_KEY_CHAIN"} \${RUNTIME_RELEASE:+--parameters "${appStack}:${RELEASE_PARAMETER}=$RUNTIME_RELEASE"} \${RELEASE_CHANNEL_DEV:+--parameters "${appStack}:${CHANNEL_PARAMETER}=$RELEASE_CHANNEL_DEV"}`,
+          `cdk deploy --app cdk.out --require-approval never --no-previous-parameters ${appStack} \${RESPONSE_KEY_CHAIN:+--parameters "${appStack}:${CHAIN_PARAMETER}=$RESPONSE_KEY_CHAIN"} \${RUNTIME_RELEASE:+--parameters "${appStack}:${RELEASE_PARAMETER}=$RUNTIME_RELEASE"} \${RELEASE_CHANNEL_DEV_SEQUENCE:+--parameters "${appStack}:${CHANNEL_PARAMETER}=$RELEASE_CHANNEL_DEV_SEQUENCE"} \${RELEASE_CHANNEL_DEV_RUNTIME:+--parameters "${appStack}:${CHANNEL_RUNTIME_PARAMETER}=$RELEASE_CHANNEL_DEV_RUNTIME"}`,
         ],
       },
     },

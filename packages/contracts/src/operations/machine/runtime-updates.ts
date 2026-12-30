@@ -37,7 +37,7 @@ export const runtimeUpdateResponse = z.strictObject({
   wanted: z.enum(["requested", "auto"]).nullable(),
   // 自動の更新がオンか。本体の版が変わらない更新（コンテナの部分だけ）を入れるかを、nd ランタイムが決める。機能 runtime_container を知らせた版にだけ載せる
   auto_update: z.boolean().optional(),
-  // あれば release より優先する。機能 release_manifest を知らせた版にだけ載せる。まだ API は載せない（登録済みの PC を切り替える手順の段 3 から）
+  // あれば release より優先する。機能 release_manifest を知らせた版にだけ、チャンネルの指し先の版が年月日の番号でなくなってから載せる。そのとき release は null にする
   release_manifest: releaseManifestOffer.optional(),
   request_interval_seconds: requestIntervalSeconds,
 });

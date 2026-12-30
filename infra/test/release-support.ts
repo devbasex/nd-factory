@@ -17,7 +17,7 @@ const REPOSITORY = "public.ecr.aws/example/nd-session";
 export const DIGEST = `sha256:${"9".repeat(64)}`;
 const PROTECTED = [{ type: "deletion" }, { type: "non_fast_forward" }, { type: "pull_request" }, { type: "required_status_checks", parameters: { required_status_checks: [{ context: "check" }] } }];
 const claimOf = (n: number) => ({ number: "2026.12.28-0524", commit: String(n).repeat(40), created_at: "2026-12-28T05:24:00.000Z" });
-const template = (draft: ReleaseDraft) => ({ Parameters: { ReleaseChannelDev: {} }, Metadata: { ReleaseDraft: draft } });
+const template = (draft: ReleaseDraft) => ({ Parameters: { ReleaseChannelDev: {}, ReleaseChannelDevRuntime: {} }, Metadata: { ReleaseDraft: draft } });
 
 export const synth = (settings: typeof BASE_SETTINGS, bundle?: string): { Metadata: { ReleaseDraft: ReleaseDraft }; Parameters: Record<string, unknown>; Resources: Record<string, unknown> } =>
   Template.fromStack(
@@ -34,7 +34,7 @@ export const loadCore = async (): Promise<Core> => ({ ...(await load("response-s
 export function world(core: Core, draft: ReleaseDraft) {
   const objects = new Map<string, string>();
   const key = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  const state = { channel: "", signing: key, failing: "", now: Date.parse("2026-12-28T04:46:00Z"), refused: (_now: number): Response | null => null };
+  const state = { channel: "", channelRuntime: "", signing: key, failing: "", now: Date.parse("2026-12-28T04:46:00Z"), refused: (_now: number): Response | null => null };
   const logs: string[] = [];
   const ok = (value: unknown) => ({ status: 0, stdout: JSON.stringify(value), stderr: "" });
   const refused = (code: string) => ({ status: 254, stdout: "", stderr: `An error occurred (${code}) when calling the operation` });
@@ -47,7 +47,7 @@ export function world(core: Core, draft: ReleaseDraft) {
       case "describe-stacks":
         return ok({
           Stacks: [{
-            Parameters: [{ ParameterKey: "ReleaseChannelDev", ParameterValue: state.channel }],
+            Parameters: [{ ParameterKey: "ReleaseChannelDev", ParameterValue: state.channel }, { ParameterKey: "ReleaseChannelDevRuntime", ParameterValue: state.channelRuntime }],
             Outputs: [{ OutputKey: "WebBucketName", OutputValue: BUCKET }, { OutputKey: "DistributionKeyArn", OutputValue: `arn:aws:kms:${TEST_ENV.region}:${TEST_ENV.account}:key/distribution` }],
           }],
         });
@@ -71,15 +71,16 @@ export function world(core: Core, draft: ReleaseDraft) {
   };
   const store = releaseStore({ bucket: BUCKET, account: "123456789012", region: "us-west-2" }, aws);
   const claim = (n = 1) => claimSequence(store, claimOf(n));
-  const make = (sequence: number | string, given = draft) =>
-    releaseManifest(GUARD, template(given), String(sequence), core, { aws, fetch: async () => state.refused(state.now) ?? Response.json(PROTECTED), sleep: async (ms) => { state.now += ms; }, log: (line) => logs.push(line) });
+  const point = (sequence: number | string, given = draft, into: object = template(given)) =>
+    releaseManifest(GUARD, into, String(sequence), core, { aws, fetch: async () => state.refused(state.now) ?? Response.json(PROTECTED), sleep: async (ms) => { state.now += ms; }, log: (line) => logs.push(line) });
+  const make = async (sequence: number | string, given = draft) => (await point(sequence, given)).sequence;
   return {
-    objects, state, logs, claim, make,
+    objects, state, logs, claim, point, make,
     /** 反映 1 回。cdk deploy が失敗すれば、CloudFormation はパラメーターを前の値へ戻す */
     async deploy({ given = draft, deployFails = false } = {}) {
       const sequence = await claim();
-      const channel = await make(sequence, given);
-      if (!deployFails) state.channel = channel;
+      const pointer = await point(sequence, given);
+      if (!deployFails) Object.assign(state, { channel: pointer.sequence, channelRuntime: pointer.runtime });
       return sequence;
     },
     async manifest(sequence: number | string) {

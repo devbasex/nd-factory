@@ -1,4 +1,4 @@
-import { compare, valid } from "semver";
+import { compare, major, valid } from "semver";
 import { RUNTIME_VERSION_MAX } from "./rows.ts";
 
 // 手元のマシンの nd ランタイムの版（semver）の比べ。行を読み書きしない。
@@ -9,6 +9,26 @@ import { RUNTIME_VERSION_MAX } from "./rows.ts";
 export function compareVersions(a: string, b: string): number | null {
   if (valid(a) === null || valid(b) === null) return null;
   return compare(a, b);
+}
+
+// 番号の付け方の世代。0.x → 年月日の番号（2026.1228.524）→ Release Manifest の番号（12.21.1-dev.3）の順に替わる
+// （docs/nd-factory/release-channels.md の「登録済みの PC を切り替える手順」）
+const DATED_SINCE = 2000;
+function generationOf(version: string): 0 | 1 | 2 {
+  const first = major(version);
+  if (first === 0) return 0;
+  return first >= DATED_SINCE ? 1 : 2;
+}
+
+// 年月日の番号から替えた後の番号か。semver として読めなければ false
+export const isReleaseNumber = (version: string): boolean => valid(version) !== null && generationOf(version) === 2;
+
+// version が than より古いか。世代が違えば数の大小でなく世代で比べる。どちらかが semver として読めなければ false
+export function isOlder(version: string, than: string): boolean {
+  const against = compareVersions(version, than);
+  if (against === null) return false;
+  const generations = generationOf(version) - generationOf(than);
+  return (generations === 0 ? against : generations) < 0;
 }
 
 // ヘッダ ND-Runtime-Version の値の形（<主>.<副>.<修正>。前リリースの印とビルドメタデータを持ってよい）。先頭の v や 2 つ組は読まない

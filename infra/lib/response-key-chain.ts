@@ -15,6 +15,8 @@ export const CHAIN_PARAMETER = "ResponseKeyChain";
 export const RELEASE_PARAMETER = "RuntimeRelease";
 // dev のチャンネルが指す Release Manifest の通し番号（release-manifest.ts）
 export const CHANNEL_PARAMETER = "ReleaseChannelDev";
+// その Release Manifest の nd ランタイムの版。前の版を引き継ぐので合成では決まらず、API は渡す版をここから読む
+export const CHANNEL_RUNTIME_PARAMETER = "ReleaseChannelDevRuntime";
 // Release Manifest の置き場（フロントの配信のバケット）の名前
 export const WEB_BUCKET_OUTPUT = "WebBucketName";
 export const DISTRIBUTION_KEY_OUTPUT = "DistributionKeyArn";
@@ -37,7 +39,7 @@ type SignatureParts = {
   derToRaw: (der: Uint8Array) => Uint8Array;
 };
 
-type StackState = { chain: string; release: string; channel: string; webBucket: string | undefined; distributionKey: string | undefined; previousDistributionKey: string | undefined; responseKey: string | undefined };
+type StackState = { chain: string; release: string; channel: string; channelRuntime: string; webBucket: string | undefined; distributionKey: string | undefined; previousDistributionKey: string | undefined; responseKey: string | undefined };
 
 // 反映済みのアプリのスタックの、今の証明・配っている nd ランタイムのマニフェスト・チャンネルの指し先・置き場・鍵の ARN。読めなければ投げて反映を止める。今の証明が分からないまま
 // 空で反映すると、署名を始めた設置のマシンが、すべて応答を受けなくなる
@@ -51,7 +53,7 @@ export async function stackState(config: Pick<GuardConfig, "region" | "appStack"
   const result = await aws([...args, "--output", "json"], env);
   if (result.status !== 0) {
     if (errorCode(result.stderr) === "ValidationError" && /does not exist/.test(result.stderr)) {
-      return { chain: "", release: "", channel: "", webBucket: undefined, distributionKey: undefined, previousDistributionKey: undefined, responseKey: undefined };
+      return { chain: "", release: "", channel: "", channelRuntime: "", webBucket: undefined, distributionKey: undefined, previousDistributionKey: undefined, responseKey: undefined };
     }
     throw new Error(`aws cloudformation describe-stacks に失敗した（${errorCode(result.stderr)}）`);
   }
@@ -69,6 +71,7 @@ export async function stackState(config: Pick<GuardConfig, "region" | "appStack"
     chain: parameter(CHAIN_PARAMETER),
     release: parameter(RELEASE_PARAMETER),
     channel: parameter(CHANNEL_PARAMETER),
+    channelRuntime: parameter(CHANNEL_RUNTIME_PARAMETER),
     webBucket: output(WEB_BUCKET_OUTPUT),
     distributionKey: output(DISTRIBUTION_KEY_OUTPUT),
     previousDistributionKey: output(PREVIOUS_DISTRIBUTION_KEY_OUTPUT),

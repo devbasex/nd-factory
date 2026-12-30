@@ -7,7 +7,7 @@ import { supportsFeature } from "./features.ts";
 import { detachView } from "./detach-rows.ts";
 import { stopView } from "./machine-stops.ts";
 import { makesCarries } from "./rows.ts";
-import { runtimeUpdateView } from "./runtime-updates.ts";
+import { type Releases, runtimeUpdateView } from "./runtime-updates.ts";
 import { silenceViewOf } from "./storage-alerts.ts";
 import { compareVersions } from "./version.ts";
 
@@ -105,8 +105,8 @@ function placesOf(row: MachineRow): MachineListRow["places"] {
   return (row.places ?? []).map((p) => ({ container_id: p.container_id, container_name: p.container_name, state: p.state, last_seen_at: p.last_seen_at, removed_at: p.removed_at ?? null }));
 }
 
-// machines.list の 1 行。登録を解除していないマシンの行から導く。token・フィンガープリント・要約値は載せない。release は配っている nd ランタイムの版
-export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number, release: string | null = null): MachineListRow {
+// machines.list の 1 行。登録を解除していないマシンの行から導く。token・フィンガープリント・要約値は載せない。releases は配っている nd ランタイム
+export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number, releases: Releases = { release: null, pointedRelease: null }): MachineListRow {
   const stored = storedBytesIn30Days(row.stored_bytes_by_day, nowMs);
   const reported = pickOrNull(row, REPORTED_OR_NULL);
   return {
@@ -148,7 +148,7 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number,
     editor_rename: supportsFeature(row, "editor_rename"),
     pc_diagnosis: supportsFeature(row, "pc_diagnosis"),
     response_unverified_at: responseUnverifiedOf(row, nowMs),
-    runtime_update: runtimeUpdateView(row, release, nowMs),
+    runtime_update: runtimeUpdateView(row, releases, nowMs),
     node_switch_problem: reported.node_switch_problem,
     own_service: reported.own_service,
     malformed_asks: (row.malformed_asks ?? []).map(({ told: _told, ...ask }) => ask),

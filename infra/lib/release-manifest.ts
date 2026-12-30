@@ -6,18 +6,21 @@ import type { ReleaseClaim, ReleaseDraft, ReleaseManifest } from "@nd-factory/co
 import type { GuardConfig } from "./assembly-check.ts";
 import { awsCli, guardConfigFrom, required } from "./deploy-guard.ts";
 import { releaseStore } from "./release-store.ts";
-import { CHANNEL_PARAMETER, deployedState, distributionSigner, publicKey, type Signer } from "./response-key-chain.ts";
+import { CHANNEL_PARAMETER, CHANNEL_RUNTIME_PARAMETER, deployedState, distributionSigner, publicKey, type Signer } from "./response-key-chain.ts";
 import { checkProtectedBranch, type ReleaseIo } from "./runtime-release.ts";
 
 // 反映のステージが、nd ランタイムの配布物の署名の後、cdk deploy の前に打つ（docs/nd-factory/release-channels.md の「Release Manifest」）。
-// 準備が取った通し番号の Release Manifest を作り、配布キーで署名して置き場に置き、dev のチャンネルの指し先（通し番号）を標準出力へ出す。
+// 準備が取った通し番号の Release Manifest を作り、配布キーで署名して置き場に置き、dev のチャンネルの指し先（<通し番号>,<nd ランタイムの版>）を標準出力へ出す。
 // 指し先はアプリのスタックのパラメーターなので、反映に失敗すれば CloudFormation が前の値へ戻し、その番号は欠番になる。
-// 作れないか署名できなければ、今の指し先を返して反映だけを続ける。まだどの PC も読まない（登録済みの PC を切り替える手順の段 2）
+// 作れないか署名できなければ、今の指し先を返して反映だけを続ける
 
 // テンプレートの Metadata のうち、Release Manifest の、合成のときに決まる分を持つキー（app-stack.ts が書く）
 export const RELEASE_DRAFT_METADATA = "ReleaseDraft";
 // 準備が取った通し番号を受ける環境変数。取れなかったときは 0
 export const RELEASE_SEQUENCE_ENV = "RELEASE_SEQUENCE";
+
+/** dev のチャンネルの指し先。sequence は通し番号、runtime はその nd ランタイムの版。空の文字列は、パラメーターを渡さない */
+export type ReleasePointer = { sequence: string; runtime: string };
 
 export type ReleaseManifestParts = {
   signReleaseManifest: (signer: Signer, manifest: ReleaseManifest) => Promise<string>;
@@ -36,16 +39,18 @@ function inherit(built: ReleaseDraft["components"], previous: ReleaseManifest | 
   };
 }
 
-export async function releaseManifest(config: GuardConfig, template: unknown, claimed: string, parts: ReleaseManifestParts, io: ReleaseIo): Promise<string> {
+export async function releaseManifest(config: GuardConfig, template: unknown, claimed: string, parts: ReleaseManifestParts, io: ReleaseIo): Promise<ReleasePointer> {
   const { Parameters: parameters, Metadata: metadata } = template as { Parameters?: Record<string, unknown>; Metadata?: Record<string, unknown> };
   const draft = metadata?.[RELEASE_DRAFT_METADATA] as ReleaseDraft | undefined;
   // この仕組みを知らない版へ戻す反映。テンプレートに無いパラメーターを渡すと CloudFormation が拒む
   if (parameters?.[CHANNEL_PARAMETER] === undefined || draft === undefined) {
     io.log("Release Manifest: テンプレートが指し先を受けないので、作らない");
-    return "";
+    return { sequence: "", runtime: "" };
   }
   // 読めなければ投げて反映を止める。今の指し先が分からないまま反映すると、指し先が消える
-  const { channel: current, webBucket: bucket, distributionKey, previousDistributionKey } = await deployedState(config, io.aws);
+  const { channel: current, channelRuntime, webBucket: bucket, distributionKey, previousDistributionKey } = await deployedState(config, io.aws);
+  // 通し番号だけを受けるテンプレートへ、版を渡さない
+  const pointer = (sequence: string, runtime: string): ReleasePointer => ({ sequence, runtime: parameters[CHANNEL_RUNTIME_PARAMETER] === undefined ? "" : runtime });
   try {
     const sequence = Number(claimed);
     if (!(sequence > 0)) throw new Error("準備が通し番号を取れていない");
@@ -81,10 +86,10 @@ export async function releaseManifest(config: GuardConfig, template: unknown, cl
       if (JSON.stringify(placed) !== JSON.stringify(manifest)) throw new Error(`通し番号 ${sequence} に、中身の違うものがもうある`);
     }
     io.log(`Release Manifest: 通し番号 ${sequence}（${number}）に署名して置いた`);
-    return String(sequence);
+    return pointer(String(sequence), manifest.components.runtime.version);
   } catch (e) {
     io.log(`警告: Release Manifest を作らない（${e instanceof Error ? e.message : String(e)}）。指し先を${current === "" ? "空" : ` ${current} `}のまま、反映を続ける`);
-    return current;
+    return pointer(current, channelRuntime);
   }
 }
 
@@ -99,7 +104,8 @@ export async function mainManifest(parts: ReleaseManifestParts): Promise<void> {
     const config = guardConfigFrom(required(process.env, "ND_GUARD_CONFIG"));
     const template: unknown = JSON.parse(await readFile(join(dir, `${config.appStack}.template.json`), "utf8"));
     const io = { aws: awsCli, fetch, sleep: delay, log: (line: string) => console.error(line) };
-    process.stdout.write(await releaseManifest(config, template, process.env[RELEASE_SEQUENCE_ENV] ?? "", parts, io));
+    const { sequence, runtime } = await releaseManifest(config, template, process.env[RELEASE_SEQUENCE_ENV] ?? "", parts, io);
+    process.stdout.write(`${sequence},${runtime}`);
   } catch (e) {
     console.error(`反映しない: ${e instanceof Error ? e.message : String(e)}`);
     process.exitCode = 1;

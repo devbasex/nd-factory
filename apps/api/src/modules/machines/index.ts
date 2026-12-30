@@ -1,3 +1,4 @@
+import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import type { Target } from "@nd-factory/core/authorize";
 import type { Handler } from "@nd-factory/core/dispatch";
@@ -10,7 +11,7 @@ import { machineDetachesCreateHandler } from "./machine-detaches.ts";
 import { machineRegistrationsConfirmCodeHandler, machineRegistrationsCreateHandler, machineRegistrationsGetHandler } from "./registrations.ts";
 import { machineStartsCreateHandler, machineStopsCreateHandler } from "./machine-stops.ts";
 import { storageAlertAcknowledgeHandler } from "./storage-alerts.ts";
-import { machineAutoUpdateHandler, machineRuntimeUpdateHandler, type ReleasedRuntime, releaseOf } from "./runtime-updates.ts";
+import { machineAutoUpdateHandler, machineRuntimeUpdateHandler, type PointedRelease, pointedReleaseOf, type ReleasedRuntime, releaseOf } from "./runtime-updates.ts";
 import { machineDownloadsListHandler, machinesCreateHandler, machinesDeleteHandler, machinesListHandler } from "./registry.ts";
 
 // 手元のマシンのモジュール（#399）。この入口は 12 の操作のハンドラーの表と、エンドポイント machine の要求の処理（createMachineHandler）を組む
@@ -22,6 +23,8 @@ export type MachineDeps = {
   readonly downloads: { readonly url: string; readonly sha256: string; readonly setup?: { readonly url: string; readonly sha256: string } } | null;
   // 配っている nd ランタイムの版と、配布キーで署名したマニフェスト。反映のステージが署名を始めるまでは null で、更新を勧めない
   readonly release: ReleasedRuntime | null;
+  // dev のチャンネルが指す Release Manifest。機能 release_manifest を知らせるマシンには、release の代わりに渡す。指し先の版が年月日の番号の間は null
+  readonly pointedRelease: PointedRelease | null;
   // API の URL（登録のコマンドと配布物の値に載せる）。無ければ null
   readonly apiUrl: string | null;
   // 応答キーの証明（ヘッダ ND-Response-Chain の 2 つ目）。登録のコマンドに入れる配布キーもここから引く。スタックが渡すまでは null で、応答に署名しない。
@@ -47,7 +50,7 @@ export function machineDepsOf(env: Readonly<Record<string, string | undefined>>)
   const setupUrl = nonEmpty("ND_SETUP_URL");
   const setupSha256 = nonEmpty("ND_SETUP_SHA256");
   const setup = setupUrl === null || setupSha256 === null ? {} : { setup: { url: setupUrl, sha256: setupSha256 } };
-  return { limits: localLimitsOf(env), downloads: url === null || sha256 === null ? null : { url, sha256, ...setup }, release: releaseOf(nonEmpty("ND_RUNTIME_RELEASE")), apiUrl: nonEmpty("API_URL"), responseChain: nonEmpty("RESPONSE_KEY_CHAIN") };
+  return { limits: localLimitsOf(env), downloads: url === null || sha256 === null ? null : { url, sha256, ...setup }, release: releaseOf(nonEmpty("ND_RUNTIME_RELEASE")), pointedRelease: pointedReleaseOf(nonEmpty(API_ENV_NAMES.releaseChannelDev), url), apiUrl: nonEmpty("API_URL"), responseChain: nonEmpty("RESPONSE_KEY_CHAIN") };
 }
 
 export function createMachineHandlers(deps: MachineDeps): Readonly<Record<string, Handler>> {
