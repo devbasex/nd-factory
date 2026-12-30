@@ -1,0 +1,76 @@
+{
+"operation": "connector_limits.list",
+"normal": [
+{
+"ok": true,
+"items": [
+{
+"connector": "acme_drive",
+"limit": null,
+"version": null
+},
+{
+"connector": "acme_chat",
+"limit": "read_only",
+"version": 1
+}
+],
+"next_cursor": null
+}
+],
+"empty": {
+"ok": true,
+"items": [],
+"next_cursor": null
+},
+"edge": [
+{
+"ok": true,
+"items": [],
+"next_cursor": null
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+}
+],
+"byRole": null,
+"after": {
+"connector_limits.update": {
+"acme_drive": {
+"row": {
+"connector": "acme_drive",
+"limit": "stopped",
+"version": 1
+}
+},
+"acme_chat": {
+"row": {
+"connector": "acme_chat",
+"limit": "stopped",
+"version": 2
+}
+}
+}
+},
+"byProject": null,
+"refusals": null
+}

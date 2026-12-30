@@ -66,6 +66,8 @@
 | `connector_apps.create` | `/v1/connector_apps/create` | F3 | 依頼と材料の読み出しだけ（`connector_apps.list`） | `human_only` | 書く |
 | `connector_apps.update` | `/v1/connector_apps/update` | F3 | 依頼と材料の読み出しだけ（`connector_apps.list`） | `human_only` | 書く |
 | `connector_apps.delete` | `/v1/connector_apps/delete` | F3 | 依頼と材料の読み出しだけ（`connector_apps.list`） | `human_only` | 書く |
+| `connector_limits.list` | `/v1/connector_limits/list` | F3 | ツール | — | 読む（read） |
+| `connector_limits.update` | `/v1/connector_limits/update` | F3 | 依頼と材料の読み出しだけ（`connector_limits.list`） | `human_only` | 書く |
 | `projects.list` | `/v1/projects/list` | F4・F7 | ツール | — | 読む（read） |
 | `projects.get` | `/v1/projects/get` | F4 | ツール | — | 読む（read） |
 | `projects.create` | `/v1/projects/create` | F4 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く（全部か無か） |
@@ -376,6 +378,7 @@
 | F2 のコネクタの書き込みの確認（`connector_confirmations.*`） | #2419 |
 | F2 の理解の記録（`understandings.*`） | #1710 |
 | F3 のチームが登録するコネクタのアプリ（`connector_apps.*`） | #3404 |
+| F3 のコネクタのチームの上限（`connector_limits.*`） | #2421 |
 | F4〜F6・F8（`projects.*`・`shared_document_places.*`・`github_installations.*`・`repositories.*`・`project_transfers.*`・`issue_candidates.list`） | #5 |
 | F38（`documents.*`） | #721 |
 | F43（`ndf_homes.*`・`work_repositories.*`・`themes.*`） | #813 |

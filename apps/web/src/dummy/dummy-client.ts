@@ -19,6 +19,8 @@ import connectorAppsCreate from "@nd-factory/contracts/generated/dummy/connector
 import connectorAppsDelete from "@nd-factory/contracts/generated/dummy/connector_apps.delete.json";
 import connectorAppsList from "@nd-factory/contracts/generated/dummy/connector_apps.list.json";
 import connectorAppsUpdate from "@nd-factory/contracts/generated/dummy/connector_apps.update.json";
+import connectorLimitsList from "@nd-factory/contracts/generated/dummy/connector_limits.list.json";
+import connectorLimitsUpdate from "@nd-factory/contracts/generated/dummy/connector_limits.update.json";
 import connectorConfirmationsAnswer from "@nd-factory/contracts/generated/dummy/connector_confirmations.answer.json";
 import connectorConfirmationsGet from "@nd-factory/contracts/generated/dummy/connector_confirmations.get.json";
 import connectorConfirmationsList from "@nd-factory/contracts/generated/dummy/connector_confirmations.list.json";
@@ -360,6 +362,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "connector_apps.delete": connectorAppsDelete as DummyDoc,
   "connector_apps.list": connectorAppsList as DummyDoc,
   "connector_apps.update": connectorAppsUpdate as DummyDoc,
+  "connector_limits.list": connectorLimitsList as DummyDoc,
+  "connector_limits.update": connectorLimitsUpdate as DummyDoc,
   "mfa_challenges.create": mfaChallengesCreate as DummyDoc,
   "mfa_confirmations.create": mfaConfirmationsCreate as DummyDoc,
   "mfa_methods.create": mfaMethodsCreate as DummyDoc,

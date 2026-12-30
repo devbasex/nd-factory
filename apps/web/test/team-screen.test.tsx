@@ -247,7 +247,7 @@ describe("コネクタの項目（#3405）", () => {
   });
 
   it.each(["owner", "member"] as const)("On なら、%s に使える種類を並べ、このチームの登録を読む", async (role) => {
-    const { host, named } = screen(handlerOf({ "connector_apps.list": () => list([]) }), { role, flags: ON, at: `/t/${TEAM_ID}?item=connectors` });
+    const { host, named } = screen(handlerOf({ "connector_apps.list": () => list([]), "connector_limits.list": () => list([{ connector: "notion", limit: null, version: null }]) }), { role, flags: ON, at: `/t/${TEAM_ID}?item=connectors` });
     await rowsReady(host);
     expect(connectorsRow(host)?.textContent).toContain("1 種類を使えます");
     expect(connectorsRow(host)?.querySelector('[data-connector="notion"]')?.textContent).toContain("アプリの登録は不要です");
@@ -258,7 +258,7 @@ describe("コネクタの項目（#3405）", () => {
     ["ja", "外部サービス", ["AI がサービスをツールとして使", "コマンドやスクリプトに渡す値"]],
     ["en", "External services", ["use a service as a tool", "values for commands and scripts"]],
   ] as const)("「外部サービス」の見出しの下にコネクタとシークレットを並べ、両方に違いの 1 文を出す（%s）", async (locale, title, words) => {
-    const { host } = screen(handlerOf({ "connector_apps.list": () => list([]) }), { locale, flags: ON, at: `/t/${TEAM_ID}?item=secrets` });
+    const { host } = screen(handlerOf({ "connector_apps.list": () => list([]), "connector_limits.list": () => list([{ connector: "notion", limit: null, version: null }]) }), { locale, flags: ON, at: `/t/${TEAM_ID}?item=secrets` });
     await rowsReady(host);
     const group = host.querySelector<HTMLElement>('[data-part="item-group"]')!;
     expect(group.querySelector("h2")?.textContent).toBe(title);

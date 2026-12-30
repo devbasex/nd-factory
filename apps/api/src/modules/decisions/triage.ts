@@ -1,11 +1,11 @@
 import type { ApprovalTriage, ApprovalTriageResult, TriageRefusal } from "@nd-factory/contracts/machine-endpoint";
 import { mockProblem, mockTargetOf } from "@nd-factory/contracts/relay-rules";
-import { approvalCodec, type ApprovalIssuer, type ApprovalRow, isAcceptanceTest, isHeld, isTriaging, materialPartCodec, openApprovalCodec, openApprovalKey, type OpenApprovalRow, organizerMayAnswer, RELAY_PART_FIRST, relayFits, TRIAGE_WINDOW_MS, triageReasonOf } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalIssuer, type ApprovalRow, isAcceptanceTest, isHeld, isTriaging, materialPartCodec, openApprovalCodec, openApprovalKey, type OpenApprovalRow, organizerMayAnswer, RELAY_PART_FIRST, relayFits, TRIAGE_WINDOW_MS, triageReasonOf } from "@nd-factory/contracts/rows/decisions";
 import { type MachineRow, sessionContainerCodec, sessionContainerKey, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { type Triager, triageAskText, type TriageReport, triageReportText } from "@nd-factory/contracts/triage";
 import type { Disconnection } from "@nd-factory/contracts/triage-window";
 import type { Clock } from "@nd-factory/core/clock";
-import { putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
+import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
@@ -18,6 +18,7 @@ import { load, type Loaded } from "../projects/rows.ts";
 import { conversationLanguageOfUser } from "../users/profile.ts";
 import { answeredWrites } from "./answer.ts";
 import { validAnswer } from "./answer-rules.ts";
+import { type ApprovalChange, replaceApprovals } from "./marks.ts";
 import { cleanRelay, materialParts, readMaterial } from "./material.ts";
 import { disconnectionsOfRow, isOpenToAnswer, loadApproval } from "./waiting.ts";
 
@@ -138,7 +139,7 @@ export async function reportTimedOut(db: Db, machineId: Id<"mch">, approvals: re
   if (expired.length === 0) return;
   const sessions = await readSessions(db, machineId);
   for (const containerId of new Set(expired.map((row) => row.origin?.container_id ?? ""))) {
-    const writes: TransactItem[] = [];
+    const changes: ApprovalChange[] = [];
     const reports: TriageReport[] = [];
     for (const row of expired.filter((r) => r.origin?.container_id === containerId)) {
       // 同じハートビートで答えられるようになった知らせが先に書いていることがあるので、読み直してから書き換える
@@ -146,12 +147,13 @@ export async function reportTimedOut(db: Db, machineId: Id<"mch">, approvals: re
       const reason = fresh === null ? null : expiredBy(fresh.row);
       if (fresh === null || reason === null) continue;
       const { triage_until: _until, ...rest } = fresh.row;
-      writes.push(replaceRead({ table: "decisions", codec: approvalCodec, read: fresh, next: { ...rest, triage: "human", triage_reason: reason }, onConflict: "rebuild" }));
+      changes.push({ read: fresh, next: { ...rest, triage: "human", triage_reason: reason } });
       if (fresh.row.triage === "butler") reports.push({ outcome: reason, title: row.title, repository: row.origin?.repository ?? "", issue: row.issue ?? null, reason: null });
     }
-    if (writes.length === 0) continue;
+    if (changes.length === 0) continue;
+    const writes = await replaceApprovals(db, changes, nowMs);
     const written = await writeAtomically(db, [...writes, ...(reports.length === 0 ? [] : await reportWrites(db, machineId, await containerOf(db, machineId, containerId), sessions, reports, ask))], log);
-    if (!written.ok) log.warn("期限を過ぎた依頼を人へ出せない", { machine_id: machineId, count: writes.length });
+    if (!written.ok) log.warn("期限を過ぎた依頼を人へ出せない", { machine_id: machineId, count: changes.length });
   }
 }
 
@@ -166,8 +168,8 @@ async function triagedOf(db: Db, machineId: MachineRow["machine_id"], item: Appr
 }
 
 /** 捌く者が自分で答えた。人の答えと同じ答えの行・同じ送達の道で届く。答えた者はバトラーかオーガナイザー（マシンの持ち主のセッション） */
-function answerWrites(open: Loaded<OpenApprovalRow>, approval: Loaded<ApprovalRow>, item: Extract<ApprovalTriage, { action: "answer" }>, by: Triager, now: string): TransactItem[] {
-  return answeredWrites(open, approval, {
+function answerWrites(db: Db, open: Loaded<OpenApprovalRow>, approval: Loaded<ApprovalRow>, item: Extract<ApprovalTriage, { action: "answer" }>, by: Triager, now: string): Promise<TransactItem[]> {
+  return answeredWrites(db, open, approval, {
     answer_id: item.request_id,
     word: item.word,
     ...(item.text === undefined ? {} : { reason: item.text }),
@@ -243,12 +245,12 @@ async function applyAnswer({ db, log, found, by, recorded, applied }: Held, item
   const fields = { answer: item.word, ...(item.text === undefined ? {} : { reason: item.text }), ...(item.option === undefined ? {} : { option: item.option }), ...(item.step === undefined ? {} : { step: item.step }) };
   // 差し戻しは、人の答えと同じく理由が要る
   if (!validAnswer(row.gate, fields, material) || (item.word === "request_changes" && item.text === undefined)) return plain(refused(400, "item_invalid"));
-  const written = await writeAtomically(db, [...answerWrites(open, approval, item, by, clock.iso()), recorded], log);
+  const written = await writeAtomically(db, [...(await answerWrites(db, open, approval, item, by, clock.iso())), recorded], log);
   return applied(written.ok ? RECORDED : refused(409, "state_mismatch"), "answered");
 }
 
 /** 取り次ぎの資料と、それを作った者を添えて人へ出す */
-async function applyEscalate({ db, log, found, by, recorded, applied }: Held, item: TriageOf<"escalate">, userId: MachineRow["user_id"]): Promise<Applied> {
+async function applyEscalate({ db, log, found, by, recorded, applied }: Held, item: TriageOf<"escalate">, userId: MachineRow["user_id"], nowMs: number): Promise<Applied> {
   const { approval } = found;
   const { row } = approval;
   // 質問の取り次ぎの選択肢は、元の質問の選択肢のどれかに当たる（選んだものを元の選択肢の名前で NDF へ渡すため。#1489）
@@ -262,7 +264,7 @@ async function applyEscalate({ db, log, found, by, recorded, applied }: Held, it
   const { triage_until: _until, ...rest } = row;
   const next: ApprovalRow = { ...rest, triage: "human", triage_reason: "escalated", relay: true, relay_by: by };
   const parts = materialParts(row.approval_id, cleanRelay(item.relay), RELAY_PART_FIRST).map((part) => putIfAbsent({ table: "decisions", item: rowToCreate(materialPartCodec, part), onConflict: "fail" }));
-  const written = await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" }), ...parts, recorded], log);
+  const written = await writeAtomically(db, [...(await replaceApprovals(db, [{ read: approval, next }], nowMs)), ...parts, recorded], log);
   return applied(written.ok ? RECORDED : refused(409, "state_mismatch"), "escalated");
 }
 
@@ -299,7 +301,7 @@ async function applyOne(db: Db, machine: Pick<MachineRow, "machine_id" | "user_i
   };
   if (item.action === "withdraw") return applyWithdraw(held);
   if (item.action === "answer") return applyAnswer(held, item, clock);
-  return applyEscalate(held, item, machine.user_id);
+  return applyEscalate(held, item, machine.user_id, nowMs);
 }
 
 /**

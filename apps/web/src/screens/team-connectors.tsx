@@ -1,5 +1,5 @@
 import { type Connector, CONNECTOR_RETURN_PATH } from "@nd-factory/contracts/connectors";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
@@ -17,10 +17,13 @@ import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts"
 import { type SettingsAction, usePressed, useSettingsAction } from "./shared/settings-action.ts";
 import { AskDialog, errorsOf } from "./shared/settings-parts.tsx";
 
-// 設定の「チーム」のコネクタの項目（docs/nd-factory/connector-connections.md の「チームのページ」）。オーナーが、種類ごとに会社のアプリを登録・入れ替え・削除する。
+// 設定の「チーム」のコネクタの項目（docs/nd-factory/connector-connections.md の「チームのページ」）。オーナーが、種類ごとにチームの上限を選び、会社のアプリを登録・入れ替え・削除する。
 // アプリの秘密は書くだけで、読む操作が無い。書いた値は欄の状態にだけ持ち、確定するか欄を閉じたら捨てる
 
 type App = ListRow<"connector_apps.list">;
+type LimitRow = ListRow<"connector_limits.list">;
+type Limit = LimitRow["limit"];
+type TeamRows = { apps: App[]; limits: LimitRow[] };
 /** 送る値。秘密を含む */
 type Values = Record<string, unknown>;
 
@@ -30,11 +33,24 @@ const REFUSED: Readonly<Partial<Record<string, MessageKey>>> = {
 };
 const rejectedKey = (_status: number, reason: string): MessageKey => REFUSED[reason] ?? reasonKey(reason);
 
-const appsSpec = (teamId: string, returnTo: string): ReadSpec<"R9", App[]> => ({
-  reads: [{ op: "connector_apps.list", item: { team_id: teamId }, pages: "all" }],
+// 選べる範囲と、選んだ後に出す文。上限が無ければ null
+type LimitOption = { limit: Limit; label: MessageKey; done: MessageKey };
+const LIMITS: readonly LimitOption[] = [
+  { limit: null, label: "screens.connectors.team.limit.none", done: "screens.connectors.team.limit.toNone" },
+  { limit: "read_only", label: "screens.connectors.team.limit.read_only", done: "screens.connectors.team.limit.toReadOnly" },
+  { limit: "stopped", label: "screens.connectors.team.limit.stopped", done: "screens.connectors.team.limit.toStopped" },
+];
+// 書く道具の無い種類には、読み書きを選ばせない。読むだけの上限は、上限が無いのと同じになる
+const READ_LIMITS: readonly LimitOption[] = [{ ...LIMITS[1]!, limit: null }, LIMITS[2]!];
+
+const rowsSpec = (teamId: string, returnTo: string): ReadSpec<"R9", TeamRows> => ({
+  reads: [
+    { op: "connector_apps.list", item: { team_id: teamId }, pages: "all" },
+    { op: "connector_limits.list", item: { team_id: teamId }, pages: "all" },
+  ],
   offline: "unreadable",
   returnTo,
-  select: (parts) => rowsOf<App>(parts["connector_apps.list"]),
+  select: (parts) => ({ apps: rowsOf<App>(parts["connector_apps.list"]), limits: rowsOf<LimitRow>(parts["connector_limits.list"]) }),
 });
 
 type Props = { client: RouteClient<"R9">; io: ScreenIo; teamId: string; returnTo: string; owner: boolean; types: readonly Connector[] };
@@ -47,7 +63,7 @@ export function TeamConnectors(props: Props) {
 
 function TeamConnectorList({ client, io, teamId, returnTo, owner, types }: Props) {
   const { t, locale } = useI18n();
-  const read = useScreenRead(useMemo(() => appsSpec(teamId, returnTo), [teamId, returnTo]), client, io);
+  const read = useScreenRead(useMemo(() => rowsSpec(teamId, returnTo), [teamId, returnTo]), client, io);
   const sent = useSettingsAction(client, io, { returnTo, failed: "screens.connectors.failed", rejectedKey });
   const { run, recheck } = usePressed(sent);
   const action: SettingsAction = { ...sent, recheck };
@@ -63,13 +79,17 @@ function TeamConnectorList({ client, io, teamId, returnTo, owner, types }: Props
   const [openId, setOpenId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
 
-  const apps = valueOf(read);
-  const appOf = (connector: string) => apps?.find((app) => app.connector === connector);
+  const rows = valueOf(read);
+  const appOf = (connector: string) => rows?.apps.find((app) => app.connector === connector);
   const nameOf = (connector: string | null) => types.find(({ id }) => id === connector)?.name[locale] ?? "";
   const press = (op: "create" | "update" | "delete", connector: string, values: Values | undefined, done: MessageKey) => {
     const version = appOf(connector)?.version;
     setAt(connector);
     run(`connector_apps.${op}`, values, { ids: { team_id: teamId, connector }, ...(op === "create" || version === undefined ? {} : { check: { version } }) }, { key: done, params: { name: nameOf(connector) } }, () => setOpenId(null));
+  };
+  const chooseLimit = ({ connector, version }: LimitRow, { limit, done }: LimitOption) => {
+    setAt(connector);
+    run("connector_limits.update", { limit }, { ids: { team_id: teamId, connector }, check: { version } }, { key: done, params: { name: nameOf(connector) } });
   };
   const toggle = (connector: string) => {
     sent.setNote(null);
@@ -85,14 +105,16 @@ function TeamConnectorList({ client, io, teamId, returnTo, owner, types }: Props
     <>
       <DifferenceGuide at="connectors" />
       <p className="nd-note">{t("screens.connectors.team.lead")}</p>
-      {types.some(({ app }) => app === "team") ? <ConnectorsUnread connectors={{ read }} online={online} /> : null}
+      <ConnectorsUnread connectors={{ read }} online={online} />
       <ul className="nd-plugin-rows" data-part="team-connectors">
         {types.map((type) => {
           const { id } = type;
           const app = appOf(id);
+          const limit = rows?.limits.find(({ connector }) => connector === id);
           return (
             <li key={id} data-connector={id}>
-              <TypeRow {...{ type, app, owner, online }} isRead={apps !== null} busy={action.busy} open={openId === id} onToggle={() => toggle(id)} onDelete={() => setDeleting(id)} />
+              <TypeRow {...{ type, app, owner, online }} isRead={rows !== null} busy={action.busy} open={openId === id} onToggle={() => toggle(id)} onDelete={() => setDeleting(id)} />
+              {limit === undefined ? null : <LimitChoice type={type} name={nameOf(id)} limit={limit.limit} owner={owner} disabled={!online || action.busy} onChoose={(choice) => chooseLimit(limit, choice)} />}
               {owner && openId === id ? (
                 <AppForm
                   name={nameOf(id)}
@@ -162,6 +184,37 @@ function TypeRow({ type, app, owner, online, isRead, busy, open, onToggle, onDel
         </div>
       )}
     </div>
+  );
+}
+
+type LimitChoiceProps = { type: Connector; name: string; limit: Limit; owner: boolean; disabled: boolean; onChoose: (choice: LimitOption) => void };
+
+/** チームの上限。オーナーには選ぶ欄を、メンバーには今の範囲だけを出す */
+function LimitChoice({ type, name, limit, owner, disabled, onChoose }: LimitChoiceProps) {
+  const { t } = useI18n();
+  const group = useId();
+  const title = t("screens.connectors.team.limit.title", { name });
+  const canWrite = type.tools.some(({ access }) => access === "write");
+  const choices = canWrite ? LIMITS : READ_LIMITS;
+  const chosen = !canWrite && limit === "read_only" ? null : limit;
+  if (!owner) {
+    const now = choices.find((choice) => choice.limit === chosen);
+    return now === undefined ? null : (
+      <p className="nd-note" data-part="limit">
+        {title}: {t(now.label)}
+      </p>
+    );
+  }
+  return (
+    <fieldset className="nd-field nd-plugin-projects" data-part="limit">
+      <legend>{title}</legend>
+      {choices.map((choice) => (
+        <label key={choice.label}>
+          <input type="radio" name={group} checked={choice.limit === chosen} disabled={disabled} onChange={() => onChoose(choice)} />
+          {t(choice.label)}
+        </label>
+      ))}
+    </fieldset>
   );
 }
 
