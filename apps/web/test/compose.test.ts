@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { composeApp, DEVICE_WAIT_MS, SIGNOUT_CHANNEL, senderFor, senderWithin, signoutPortOf, type SignoutPortDeps, watchSignedOut } from "../src/app/compose.ts";
 import { LOCALE_KEY } from "../src/i18n/locales.ts";
 import { PANEL_LAYOUT_KEY } from "../src/screens/frame/kept-layout.ts";
+import { TERMINAL_RECORD_KEY } from "../src/screens/local/terminal-record.ts";
 import { SIGNOUT_FLAG_KEY, UNLINK_FLAG_KEY } from "../src/offline/signout-flag.ts";
 import type { ApiSession } from "../src/offline/api-transport.ts";
 import { createConnectivity } from "../src/offline/connectivity.ts";
@@ -292,6 +293,17 @@ describe("signoutPortOf", () => {
     const { port } = await portWith(cached);
     port.forgetMemory();
     expect(window.localStorage.getItem(PANEL_LAYOUT_KEY)).toBeNull();
+  });
+
+  it("このタブでもほかのタブでもサインアウトすると、このタブに残したターミナルの記録も消す", async () => {
+    window.sessionStorage.setItem(TERMINAL_RECORD_KEY, "{}");
+    (await portWith(cached)).port.forgetMemory();
+    expect(window.sessionStorage.getItem(TERMINAL_RECORD_KEY)).toBeNull();
+    window.sessionStorage.setItem(TERMINAL_RECORD_KEY, "{}");
+    const stop = (await composeApp({ window })).signedOut!.watch(() => {});
+    window.dispatchEvent(new StorageEvent("storage", { key: SIGNOUT_FLAG_KEY, newValue: "1" }));
+    stop();
+    expect(window.sessionStorage.getItem(TERMINAL_RECORD_KEY)).toBeNull();
   });
 
   it("フロントの設定の値の API と Cognito の宛先を使い、メモリの access token を返す", async () => {

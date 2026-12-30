@@ -1,7 +1,7 @@
 import { useContext, useEffect, useLayoutEffect } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { HostSlot, TerminalHostContext } from "../frame/panel-hosts.tsx";
-import { closeTerminalPanel, raiseTerminal, terminalsOfSession, useTerminalPanels } from "./terminal-panels.ts";
+import { closeTerminalPanel, raiseTerminal, terminalsOfSession, useRestoringTerminals, useTerminalPanels } from "./terminal-panels.ts";
 
 // 1 つずつ出す幅（640 px 未満）のターミナル（docs/nd-factory/terminal-panel.md の「幅ごとの形」）。会話から開くパネル（side-panel.tsx）の、上の題と中身
 
@@ -60,13 +60,22 @@ function useKeyboardHeight(): void {
   }, []);
 }
 
-/** 前に出ているターミナル 1 つ */
+/** 前に出ているターミナル 1 つ。読み込み直した後、戻すかを決めるまでは、つなぎ直していることを出す */
 export function TerminalSingle({ containerId }: SessionProps) {
+  const { t } = useI18n();
   const host = useContext(TerminalHostContext);
+  const isRestoring = useRestoringTerminals();
   const id = terminalsOfSession(useTerminalPanels(), containerId).front?.id;
   useKeyboardHeight();
   useEffect(() => {
     if (id !== undefined) host?.onShown(id);
   }, [id]);
+  if (id === undefined && isRestoring) {
+    return (
+      <div className="nd-terminal-notice" role="status" data-terminal-notice="reconnecting">
+        <p>{t("local.terminal.reconnecting")}</p>
+      </div>
+    );
+  }
   return host === null || id === undefined ? null : <HostSlot key={id} host={host.hostOf(id)} />;
 }

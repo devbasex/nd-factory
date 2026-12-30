@@ -68,10 +68,16 @@ type DecisionOptions = {
   projectId: string;
   returnTo: string;
   reload: () => void;
+  // 同じ答えを届ける、同じ承認を待つほかの依頼（same-approval.ts）
+  twins?: readonly Twin[];
+  // この端末の答えが確定したときに呼ぶ
+  onConfirmed: () => void;
 };
+type Twin = { ids: Record<string, string>; targetId: string; version: number };
 
 const CHANGED: MessageKey = "screens.decision.states.changed";
 const NOT_WAITING: MessageKey = "screens.decision.states.notWaiting";
+const TWINS_LEFT: MessageKey = "screens.decision.states.twinsLeft";
 const RESULT_UNKNOWN: MessageKey = "screens.decision.states.resultUnknown";
 
 const rejectionNote = (reason: string): MessageKey =>
@@ -86,6 +92,9 @@ const unconfirmedNote = (row: RereadRow): MessageKey =>
       : row === "in_progress"
         ? "screens.decision.states.inProgress"
         : "screens.decision.states.unconfirmed";
+
+/** 押した答え。twins は、押した時点で見えていた、同じ承認を待つほかの依頼 */
+type Pressed = { values: unknown; check: Record<string, string | number>; sends: Sends; twins: readonly Twin[] };
 
 // 確定を押した時点の答えを、フロントの項目の名前と値で表したもの
 type Sends = DetailListProps["items"];
@@ -107,7 +116,7 @@ export type Decision = {
 };
 
 export function useDecision(o: DecisionOptions): Decision {
-  const { client, io, op, ids, targetId, projectId, returnTo, reload } = o;
+  const { client, io, op, ids, targetId, projectId, returnTo, reload, twins = [], onConfirmed } = o;
   const writer = useWriter(client, io, { returnTo, routeProjectId: projectId });
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<MessageKey | null>(null);
@@ -115,16 +124,26 @@ export function useDecision(o: DecisionOptions): Decision {
   // 確定した、または対象が操作を受けないと分かった。読み直しの結果が届くまでボタンを押せなくする
   const [closed, setClosed] = useState(false);
   // 直前に押した答え。「新しく送る」は残った件の中身でなく、これを送る
-  const [pressed, setPressed] = useState<{ values: unknown; check: Record<string, string | number>; sends: Sends } | null>(null);
+  const [pressed, setPressed] = useState<Pressed | null>(null);
   const onRejected = useCallback((reason: string) => setNote(rejectionNote(reason)), []);
   const pending = usePendingEntry(io.device, targetId, reload, onRejected);
 
-  const settle = (outcome: WriteOutcome) => {
+  // 先の依頼が受けた答えを、同じ承認を待つほかの依頼へも届ける。版は依頼ごとに違い、要約値は見せた資料のものを使う。
+  // 届いたと言えない依頼は一覧に残るので、そこから答えるよう知らせる
+  const deliverToTwins = async (sent: Pressed | null): Promise<void> => {
+    if (sent === null || sent.twins.length === 0) return;
+    const outcomes = await Promise.all(sent.twins.map((twin) => writer.submit(op, sent.values, { ids: twin.ids, check: { ...sent.check, version: twin.version } }).catch(() => null)));
+    if (!outcomes.every((outcome) => outcome?.kind === "confirmed" || outcome?.kind === "pending")) setNote(TWINS_LEFT);
+  };
+
+  const settle = async (outcome: WriteOutcome, sent: Pressed | null): Promise<void> => {
     setLeft(null);
     switch (outcome.kind) {
       case "confirmed":
         setNote(null);
         setClosed(true);
+        onConfirmed();
+        await deliverToTwins(sent);
         reload();
         return;
       case "rejected":
@@ -149,6 +168,9 @@ export function useDecision(o: DecisionOptions): Decision {
         setNote("common.needsConnection");
         return;
       case "pending":
+        setNote(null);
+        await deliverToTwins(sent);
+        return;
       case "queued":
       case "aborted":
         setNote(null);
@@ -158,11 +180,11 @@ export function useDecision(o: DecisionOptions): Decision {
     }
   };
 
-  const run = async (send: () => Promise<WriteOutcome>) => {
+  const run = async (send: () => Promise<WriteOutcome>, sent: Pressed | null) => {
     setBusy(true);
     setNote(null);
     try {
-      settle(await send());
+      await settle(await send(), sent);
     } catch {
       setNote("screens.decision.states.failed");
     } finally {
@@ -174,17 +196,18 @@ export function useDecision(o: DecisionOptions): Decision {
 
   return {
     submit: (values, check, sends) => {
-      setPressed({ values, check, sends });
-      void run(() => writer.submit(op, values, { ids, check, onChecking }));
+      const sent = { values, check, sends, twins };
+      setPressed(sent);
+      void run(() => writer.submit(op, values, { ids, check, onChecking }), sent);
     },
     locked: busy || closed || left !== null,
     note,
     left,
     recheck: () => {
-      if (left !== null) void run(() => writer.recheck(left));
+      if (left !== null) void run(() => writer.recheck(left), pressed);
     },
     startAnew: () => {
-      if (pressed !== null) void run(() => writer.startAnew({ op, values: pressed.values, ctx: { ids, check: pressed.check, onChecking } }));
+      if (pressed !== null) void run(() => writer.startAnew({ op, values: pressed.values, ctx: { ids, check: pressed.check, onChecking } }), pressed);
     },
     sends: pressed?.sends ?? [],
     pending,
@@ -192,10 +215,13 @@ export function useDecision(o: DecisionOptions): Decision {
       const device = io.device;
       if (pending === null || device === null) return;
       setNote(null);
-      withdrawEntry(device, pending, () => {
+      const unknown = () => {
         setNote(RESULT_UNKNOWN);
         reload();
-      });
+      };
+      withdrawEntry(device, pending, unknown);
+      // まとめて押した答えなので、ほかの依頼の確定待ちも一緒に取り下げる
+      for (const twin of twins) void device.pendingOf(twin.targetId).then((entry) => (entry === null ? undefined : withdrawEntry(device, entry, unknown)), unknown);
     },
   };
 }
