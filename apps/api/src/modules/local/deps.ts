@@ -14,6 +14,8 @@ import type { ConnectionApi } from "./wake.ts";
 export type LocalDeps = {
   // フィーチャートグルの評価。無ければ、どのトグルも Off とみなす
   readonly flags?: Pick<FeatureFlags, "isOn">;
+  // 今の stable が読めるデータの形の番号の上限（stableReadsTo）。無ければ、stable はどの新しい形も読めないとみなす
+  readonly stableReads?: number;
   // 読み出しのログ（件数と大きさだけを出す。本文は出さない）。無ければ出さない
   readonly log?: Logger;
   // WebSocket の接続への通知（wake）の送り手。無ければ起こさない

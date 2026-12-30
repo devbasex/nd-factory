@@ -1,5 +1,5 @@
 import type { SessionReport } from "@nd-factory/contracts/machine-endpoint";
-import { SESSION_PROBLEM_TEXT_MAX, SESSION_SECRETS_MAX, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { type RepositoryFacts, SESSION_PROBLEM_TEXT_MAX, SESSION_SECRETS_MAX, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
@@ -13,7 +13,7 @@ import { deletedWrites, purgeSession } from "../session-deletions.ts";
 import { addedSecrets, secretsGivenText } from "../session-secrets.ts";
 import { afterRestartStop, isRestartCancelled, restartEnd } from "../session-restarts.ts";
 import { withoutTexts } from "../handovers.ts";
-import { apartBranches, storedFacts } from "../session-branches.ts";
+import { type BranchesWrite, maySplitBranches, reportedBranches } from "../session-branches.ts";
 import { failedMoveWrites, openSourceOf } from "../session-moves.ts";
 import type { EditorAccess } from "../editors.ts";
 import { closeLinks } from "../relay-links.ts";
@@ -37,7 +37,7 @@ function afterRunning(row: SessionContainerRow, report: ReportOf<"running">, now
   // 凍った所から続いただけで、渡した組も用意したイメージも変わらない
   if (row.instruction === "unpause") return { ...ENDED, state: "running", unpaused_at: now };
   // 始めるときに今の組をすべて置いた。後から足したものは、ここからの差を知らせる
-  return { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: storedFacts(row, report.repository) }), secrets_placed: { revision: row.secrets_revision ?? 0, secret_ids: row.secret_ids ?? [] }, ...(report.live_secrets === true ? { live_secrets: true as const } : {}), ...(report.project_image === undefined ? {} : { project_image: report.project_image }), ...(report.docker_problem === undefined ? {} : { docker_problem: report.docker_problem }) };
+  return { ...ENDED, state: "running", secrets_placed: { revision: row.secrets_revision ?? 0, secret_ids: row.secret_ids ?? [] }, ...(report.live_secrets === true ? { live_secrets: true as const } : {}), ...(report.project_image === undefined ? {} : { project_image: report.project_image }), ...(report.docker_problem === undefined ? {} : { docker_problem: report.docker_problem }) };
 }
 
 // 止まった知らせ。再起動を取りやめた理由は残す
@@ -93,7 +93,7 @@ export type SecretsGivenNotice = { readonly userId: string; readonly clock: Cloc
  * 動いているセッションへ後から渡した組を置けた知らせ（secrets.md の「届ける道」「会話への知らせ」）。置けた版を行に残し、足したもの（addedSecrets）の名前・種類・用途を、
  * オーガナイザーとバトラーの今の会話へ、仕組みが組んだ文（出所 secrets_given）で送り、知らせた ID を行に足す。行の今の版と違う知らせ（置いた後にまた足した）は受けず、次の届け直しで知らせる
  */
-async function placedSecrets(db: Db, row: SessionContainerRow, report: ReportOf<"secrets_placed">, nowMs: number, notice: SecretsGivenNotice | undefined): Promise<"recorded" | "closed"> {
+async function placedSecrets(db: Db, row: SessionContainerRow, report: ReportOf<"secrets_placed">, nowMs: number, notice: SecretsGivenNotice | undefined, branchesOf: () => Promise<BranchesWrite>): Promise<"recorded" | "closed"> {
   if (row.state !== "running" || row.secrets_revision !== report.revision || (row.secrets_placed?.revision ?? 0) >= report.revision) return "closed";
   const given = notice === undefined ? [] : await addedSecrets(db, notice.userId, row);
   const added = given.map((secret) => secret.secret_id);
@@ -108,7 +108,8 @@ async function placedSecrets(db: Db, row: SessionContainerRow, report: ReportOf<
     writes.push(...conversations.flatMap((conversation) => askConversationWrites({ machineId: row.machine_id as Id<"mch">, conversation, text, origin: "secrets_given", clock: notice.clock, audit: notice.audit })));
   }
   const told = sent ? { secrets_noticed: [...noticed.filter((id) => !added.includes(id)), ...added].slice(-SESSION_SECRETS_MAX) } : {};
-  writes.push(patched(row, { secrets_placed: { revision: report.revision, secret_ids: row.secret_ids ?? [], ...(row.consultation === undefined || row.secrets_revised_at === undefined ? {} : { at: row.secrets_revised_at }) }, ...told }, new Date(nowMs).toISOString()));
+  const branches = await branchesOf();
+  writes.push(...branches.writes, patched(row, { ...branches.patch, secrets_placed: { revision: report.revision, secret_ids: row.secret_ids ?? [], ...(row.consultation === undefined || row.secrets_revised_at === undefined ? {} : { at: row.secrets_revised_at }) }, ...told }, new Date(nowMs).toISOString()));
   if (!(await writeAtomically(db, writes)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
   return "recorded";
 }
@@ -161,28 +162,32 @@ function endedMarks(row: SessionContainerRow, report: SessionReport, after: Patc
   return marks;
 }
 
-// リポジトリの値を行に写す知らせで、コンテナの行と別に置くブランチの一覧
-const branchesWrites = (row: SessionContainerRow, report: SessionReport, after: Patch): readonly TransactItem[] => (report.kind === "running" && report.repository !== undefined && after.repository_facts !== undefined ? apartBranches(row, report.repository) : []);
+// 動いた知らせが添えたリポジトリの値。凍った所から続いただけなら、クローンを確かめ直していないので使わない
+const factsOf = (row: SessionContainerRow, report: SessionReport): RepositoryFacts | undefined => (report.kind === "running" && row.instruction !== "unpause" ? report.repository : undefined);
 
 // 消さない知らせの書き込み。移す先の失敗は、移す元の行と一緒に書く
-const changedWrites = (row: SessionContainerRow, report: SessionReport, after: Patch, source: SessionContainerRow | null, now: string): readonly TransactItem[] =>
-  source === null ? [patched(row, after, now, endedMarks(row, report, after)), ...branchesWrites(row, report, after)] : failedMoveWrites(source, row, { step: after.step ?? null, problem: after.problem ?? null }, now);
+const changedWrites = (row: SessionContainerRow, report: SessionReport, after: Patch, source: SessionContainerRow | null, { patch, writes }: BranchesWrite, now: string): readonly TransactItem[] => [
+  ...(source === null ? [patched(row, { ...after, ...patch }, now, endedMarks(row, report, after))] : failedMoveWrites(source, row, { step: after.step ?? null, problem: after.problem ?? null, ...patch }, now)),
+  ...writes,
+];
 
 // 受けた知らせを 1 つずつ書く。前の世代の指示と、もう終わった指示の知らせは closed で返す。並んだ書き込みに外れたら投げる（マシンが同じ要求を送り直す）
-export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports: readonly SessionReport[], nowMs: number, editors?: EditorAccess, notice?: SecretsGivenNotice, log?: Logger): Promise<("recorded" | "closed")[]> {
+export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports: readonly SessionReport[], nowMs: number, editors?: EditorAccess, notice?: SecretsGivenNotice, log?: Logger, stableReads = 0): Promise<("recorded" | "closed")[]> {
   const now = new Date(nowMs).toISOString();
+  // 持ち主の分からない呼び出しでは、書く形を選べないので前の形のまま書く
+  const maySplit = notice === undefined ? async () => ({ kind: "none" as const }) : maySplitBranches({ db, stableReads, ...(log === undefined ? {} : { log }) }, notice.userId);
   const record = async (report: SessionReport): Promise<"recorded" | "closed"> => {
     const row = await readContainer(db, machineId, report.session_id);
     if (row === null) return "closed";
     // 置けた知らせは指示に当てない。動いている間に届く
-    if (report.kind === "secrets_placed") return row.generation === report.generation ? await placedSecrets(db, row, report, nowMs, notice) : "closed";
+    if (report.kind === "secrets_placed") return row.generation === report.generation ? await placedSecrets(db, row, report, nowMs, notice, () => reportedBranches(row, undefined, maySplit)) : "closed";
     const after = await reportedChange(db, row, report, notice?.userId, now);
     const source = await reportedSource(db, row, report);
     // 起こしてよいかを確かめていない移す先の、動いた知らせは受けない
     if (after === null || (source !== null && report.kind === "running")) return "closed";
     const isDeleted = after === "deleted";
     if (isDeleted) await purgeSession(db, row, notice?.userId);
-    const items = isDeleted ? await deletedWrites(db, row) : changedWrites(row, report, after, source, now);
+    const items = isDeleted ? await deletedWrites(db, row) : changedWrites(row, report, after, source, await reportedBranches(row, factsOf(row, report), maySplit), now);
     if (!(await writeAtomically(db, items)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
     const ended = isDeleted ? null : restartEnd(row, after);
     if (ended !== null) log?.warn("再起動したセッションが、再開せずに止まったままになった", { machine_id: machineId, session_id: row.session_id, force: row.force === true, ...ended });

@@ -110,6 +110,39 @@ describe("確かめられない依頼", () => {
   });
 });
 
+describe("承認を取り直す依頼（#3721）", () => {
+  const REASON = "main と衝突し、先頭が変わった";
+  const REASKED: ApprovalRow = { ...FIRST, reasked: true };
+  const merge = { pulls: [], head: null, into: null, deploys_checked: [], risks: [], reask: REASON };
+
+  it("一覧の題の頭に印を付け、同じ承認を待つ依頼は 1 枚のままにする", async () => {
+    const { host, idsIn } = await drawList([REASKED, { ...SECOND, reasked: true }]);
+    expect(host.querySelector('[data-part="question"]')?.textContent).toBe("【再承認依頼】設計の承認");
+    expect(idsIn("waiting")).toEqual([FIRST.approval_id]);
+  });
+
+  it("印の無い依頼と、前の版が端末に残した写しの題は変えない", async () => {
+    const { host } = await drawList([{ ...FIRST, reasked: false }]);
+    expect(host.querySelector('[data-part="question"]')?.textContent).toBe("設計の承認");
+    const { host: old } = await drawList([FIRST]);
+    expect(old.querySelector('[data-part="question"]')?.textContent).toBe("設計の承認");
+  });
+
+  it("詳細では、決めることより先に理由を 1 回だけ出す", async () => {
+    const { host } = await drawDetail(REASKED, [REASKED], { material: { ...DETAIL.material!, merge } });
+    const first = host.querySelector('[data-part="outline"] section');
+    expect(first?.getAttribute("data-part")).toBe("reask");
+    expect(first?.textContent).toContain(REASON);
+    expect(host.textContent?.split(REASON)).toHaveLength(2);
+  });
+
+  it("理由の無い詳細には、理由の節を出さない", async () => {
+    const { host } = await drawDetail(FIRST, [FIRST]);
+    expect(host.querySelector('[data-part="outline"]')).not.toBeNull();
+    expect(host.querySelector('[data-part="reask"]')).toBeNull();
+  });
+});
+
 describe("同じ承認を待つ依頼", () => {
   it("1 枚にまとめ、1 件と数える", async () => {
     const { host, idsIn } = await drawList([SECOND, FIRST]);

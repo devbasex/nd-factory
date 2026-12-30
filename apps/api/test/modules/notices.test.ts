@@ -92,9 +92,9 @@ function setup(realGithub?: GithubApp) {
       Records: w.table.rows("notices").map((r) => ({ eventName: "INSERT", dynamodb: { Keys: { pk: { S: r["pk"] }, sk: { S: r["sk"] } } } })),
     } as DynamoDBStreamEvent);
   // Issue 12 が要求の承認で止まり、マシンが承認の依頼を作る
-  const requestApproval = async (machineId = MCH, owner = OWNER, more: { step?: string; pr?: number | null; material?: object; digest?: string } = {}) => {
+  const requestApproval = async (machineId = MCH, owner = OWNER, more: { step?: string; pr?: number | null; material?: object; digest?: string; reask?: string | null } = {}) => {
     w.session({ machine_id: machineId });
-    const material = { ...more.material, summary: ISSUE_TITLE, design_review: { skipped: null, rounds: 1, findings: [] }, diff: "", merge: { pulls: [], head: HEAD.slice(0, 8), into: null, deploys_checked: [], risks: [], reask: null }, unknown_fields: [], truncated: [] };
+    const material = { ...more.material, summary: ISSUE_TITLE, design_review: { skipped: null, rounds: 1, findings: [] }, diff: "", merge: { pulls: [], head: HEAD.slice(0, 8), into: null, deploys_checked: [], risks: [], reask: more.reask ?? null }, unknown_fields: [], truncated: [] };
     const request = { container_id: SES, repository: "acme/web", issue: 12, pr: more.pr === undefined ? 80 : more.pr, step: more.step ?? "approve_requirement", what: ISSUE_TITLE, digest: more.digest ?? "a".repeat(64), material };
     const recorded = await w.requestApproval(request, machineId, owner);
     return { recorded, again: () => w.requestApproval(request, machineId, owner) };
@@ -575,6 +575,29 @@ describe("通知の文（#606）", () => {
     const m = message(kind, [7], ISSUE_TITLE, approval);
     expect(pushTitle({ ...m, details: { project: undefined, title: undefined, subject: "依頼の題" } }, language)).toBe(titled);
     expect(pushTitle(m, language)).toBe(plain);
+  });
+
+  // 印の文言は docs/nd-factory/detail/decisions.md の「通知」が出典（#3721）
+  it.each([
+    ["ja", MERGE, "【再承認依頼】承認: "],
+    ["ja", { gate: "requirement", ci: "none" }, "【再承認依頼】承認: "],
+    ["en", MERGE, "[Re-approval request] Approval: "],
+  ] as const)("%s の承認を取り直す依頼の通知の題は、長い題でも頭の印を切らない: %j", (language, approval, head) => {
+    const m: Message = { ...message("approval", [7], ISSUE_TITLE, approval), details: { project: undefined, title: undefined, subject: "長い題".repeat(100) } };
+    const plain = pushTitle(m, language);
+    expect(pushTitle({ ...m, reasked: true }, language)).toBe(`${head}${plain.slice(plain.indexOf(": ") + 2)}`);
+  });
+
+  it.each([["main と衝突した", true], [null, false]] as const)("もう一度承認を求めた理由が %s のとき、Web Push と Slack の頭の印の有無は %s", async (reask, marked) => {
+    const s = setup();
+    const phone = device();
+    await s.add(phone.item);
+    await s.slack();
+    await s.requestApproval(MCH, OWNER, { reask });
+    await s.deliver();
+    const { title } = phone.open(s.sent.find((r) => r.url === phone.item.endpoint)?.body as Buffer) as { title: string };
+    const { text } = JSON.parse(s.sent.find((r) => r.url === SLACK_URL)?.body.toString() ?? "") as { text: string };
+    expect([title, text].map((said) => said.startsWith("【再承認依頼】"))).toEqual([marked, marked]);
   });
 
   it.each(["test", "digest", "sprint_finished", "sprint_stopped", "cap_reached"] as const)("依頼でない %s の通知の題はサービスの名前にする", (kind) => {

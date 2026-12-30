@@ -29,6 +29,8 @@ const waitingRow = {
   title,
   // 検証依頼のかかる時間と影響。ほかの区分は null
   estimate: z.string().min(1).max(200).nullable(),
+  // 承認を取り直す依頼か。フロントが題の頭に印を付ける。無いことも許すわけは issuer と同じ（#3721）
+  reasked: z.boolean().optional(),
   state: decisionState,
   waiting_since: at.nullable(),
   version,

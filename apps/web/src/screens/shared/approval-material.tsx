@@ -346,12 +346,10 @@ function MergeLine({ approval }: { approval: Approval }) {
 function Overview({ approval }: { approval: Approval }) {
   const { t } = useI18n();
   const { material, gate } = approval;
-  const merge = material?.merge ?? null;
   // 中身を持つ項目だけを出す。無ければ出さない
   const target = [
     ...(material?.version === undefined ? [] : [{ name: t("screens.approvalDetail.items.version"), value: material.version }]),
     ...(material?.unreleased === undefined ? [] : [{ name: t("screens.approvalDetail.items.unreleased"), value: <UrlText text={material.unreleased} /> }]),
-    ...(merge === null || merge.reask === null ? [] : [{ name: t("screens.approvalDetail.items.reask"), value: <UrlText text={merge.reask} /> }]),
     ...(material?.on_github === undefined ? [] : [{ name: t("screens.approvalDetail.items.onGithub"), value: <UrlText text={material.on_github} /> }]),
   ];
   return (

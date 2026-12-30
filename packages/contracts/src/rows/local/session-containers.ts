@@ -212,6 +212,8 @@ export const sessionContainerKey = (row: Pick<SessionContainerRow, "machine_id" 
 // セッションのコンテナの行から分けた、リポジトリのブランチの一覧（MACHINE#<マシン> / BRANCHES#<セッションの ID>）。上書き。
 // 読むのは、session_containers.list でブランチの一覧を頼まれたときだけ
 export const SESSION_BRANCHES_PREFIX = "BRANCHES#";
+/** ブランチの一覧を分けた形で書き始めたデータの形の番号。安定版がこれを読めない間は、書く前に選ぶ（docs/nd-factory/detail/database.md の「新しい形で書く前に選ぶ」） */
+export const SESSION_BRANCHES_FORM = 46;
 export const sessionBranchesRow = overwriteRow(1, { machine_id: idOf("mch"), session_id: idOf("ses"), branches: repositoryFacts.shape.branches });
 export type SessionBranchesRow = z.infer<typeof sessionBranchesRow>;
 export const sessionBranchesKey = (row: Pick<SessionBranchesRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `${SESSION_BRANCHES_PREFIX}${row.session_id}` });

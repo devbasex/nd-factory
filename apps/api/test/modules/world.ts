@@ -95,7 +95,7 @@ const fakeIssuesApp = (issues: FakeIssues, assignees: Readonly<Record<number, st
   },
 });
 
-export function world(options: { images?: ImageStore; copies?: CatalogCopies; plan?: string; issues?: FakeIssues; assignees?: Readonly<Record<number, string>>; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; carries?: CarryAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; cognito?: Partial<UserModuleDeps["cognito"]>; connectors?: Omit<ConnectionModuleDeps, "flags" | "webOrigin" | "log" | "clock"> & Pick<ConfirmationModuleDeps, "openArguments">; sealAppSecret?: ConnectorAppModuleDeps["sealAppSecret"]; logSink?: (line: string) => void } = {}) {
+export function world(options: { images?: ImageStore; copies?: CatalogCopies; plan?: string; issues?: FakeIssues; assignees?: Readonly<Record<number, string>>; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; carries?: CarryAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; cognito?: Partial<UserModuleDeps["cognito"]>; connectors?: Omit<ConnectionModuleDeps, "flags" | "webOrigin" | "log" | "clock"> & Pick<ConfirmationModuleDeps, "openArguments">; sealAppSecret?: ConnectorAppModuleDeps["sealAppSecret"]; logSink?: (line: string) => void; stableReads?: number } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -169,7 +169,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; pl
     ...createMfaHandlers(flags),
     ...createAuditHandlers(),
     ...createSaasHandlers(flags, modules.visibleProjects),
-    ...createLocalHandlers({ ...(options.images === undefined ? {} : { images: options.images }), flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), isPrivateRepository }),
+    ...createLocalHandlers({ ...(options.images === undefined ? {} : { images: options.images }), flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), ...(options.stableReads === undefined ? {} : { stableReads: options.stableReads }), isPrivateRepository }),
     ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository, flags })),
     ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, flags, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
   }, (on) => ({ access: options.editors, db: on, nowMs: now.ms })), log);

@@ -115,7 +115,7 @@ covers:
 
 `data` には [データの形の番号](ci.md#データの形の番号を上げる) を載せる。`npm run build:web` が、固定の点の NDF の配布物から記録の番号（`plugins/ndf/contracts/record-format.json`）を取り、合成が `data-form.json` の `ndf` と照らす。違えば合成を止める。NDF の番号を足し合わせず分けて照らすのは、片方だけが先に読めるようになった版で、読めない形を「読める」と誤るためである。
 
-今の stable の `data.reads.to` は、パラメーター `StableDataReadsTo` から環境変数 `STABLE_DATA_READS_TO` で関数へ渡し、`packages/core/src/stable-reads.ts` が読む。stable のチャンネルはまだ無いので、反映のステージは値を渡さず、空（制限なし）のままである。この値で書く形を選ぶ部品は [新しい形で書く前に選ぶ](database.md#新しい形で書く前に選ぶ) にある。いま使うのは、[マシンの行を分けた形へ移す書き込み](machine-security.md#マシンの行の-2-つの形) だけである。[移行の関数](database.md#行の版を上げる) は、この値を起動のときに確かめる。
+今の stable の `data.reads.to` は、パラメーター `StableDataReadsTo` から環境変数 `STABLE_DATA_READS_TO` で関数へ渡し、`packages/core/src/stable-reads.ts` が読む。stable のチャンネルはまだ無いので、反映のステージは値を渡さず、空（制限なし）のままである。この値で書く形を選ぶ部品は [新しい形で書く前に選ぶ](database.md#新しい形で書く前に選ぶ) にある。いま使うのは、[マシンの行を分けた形へ移す書き込み](machine-security.md#マシンの行の-2-つの形) と、[セッションのコンテナの行からブランチの一覧を分ける書き込み](database.md#手元の会話のテーブル) である。[移行の関数](database.md#行の版を上げる) は、この値を起動のときに確かめる。
 
 準備と反映の役割に許す置き場への書き込みは、「同じ名前が無いときだけの書き込み」だけにする。条件の無い書き込みは IAM が拒むので、作った Release Manifest と番号の印は書き換えられない。`releases/` のファイルは、[古い版のファイルを消す](app-stack.md#フロントの古い版のファイルを消す) 決まりから外す。消すと、最後の通し番号が分からなくなる。
 
