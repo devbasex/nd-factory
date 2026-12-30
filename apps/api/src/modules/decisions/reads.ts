@@ -68,7 +68,9 @@ const listViews = (deps: DecisionModuleDeps, ctx: HandlerContext, rows: readonly
   Promise.all(
     rows.map(async (row) => {
       const nowMs = ctx.clock.epochMs();
-      return { ...listView(ctx, row, await answerableNow({ ...deps, db: ctx.db, reads: awaitReadsOf(ctx) }, row, waiting, nowMs)), triaged_by: stateOf(row) === "waiting" ? triagedBy(row, nowMs) : null };
+      const reads = awaitReadsOf(ctx);
+      const triaged_by = stateOf(row) === "waiting" ? triagedBy(row, nowMs, await reads.disconnectionsOfRow(ctx.db, row, nowMs)) : null;
+      return { ...listView(ctx, row, await answerableNow({ ...deps, db: ctx.db, reads }, row, waiting, nowMs)), triaged_by };
     }),
   );
 
@@ -80,7 +82,7 @@ export const waitingCountsGetHandler =
   (deps: DecisionModuleDeps): Handler =>
   async (_raw, ctx) => {
     const waiting = await waitingOf(ctx, await deps.visibleProjects(ctx.principal));
-    const answerable = await Promise.all(waiting.map((row) => answerableNow({ ...deps, db: ctx.db }, row, waiting, ctx.clock.epochMs())));
+    const answerable = await Promise.all(waiting.map((row) => answerableNow({ ...deps, db: ctx.db, reads: awaitReadsOf(ctx) }, row, waiting, ctx.clock.epochMs())));
     return { result: { ok: true, item: { waiting: answerable.filter(Boolean).length, stopped: 0 } }, writes: [] };
   };
 
@@ -141,16 +143,18 @@ async function readDetail(deps: DecisionModuleDeps, ctx: HandlerContext, row: Ap
   const { approval_id } = row;
   const repository = repositoryOf(row);
   const waiting = stateOf(row) === "waiting";
-  const [material, relay, answer, pullRequest, notWaited, elsewhere] = await Promise.all([
+  const reads = awaitReadsOf(ctx);
+  const [material, relay, answer, pullRequest, notWaited, elsewhere, disconnections] = await Promise.all([
     readMaterial(ctx.db, approval_id),
     row.relay === true ? readRelay(ctx.db, approval_id) : null,
     answerOf(ctx.db, row, personOf(ctx)),
     repository === undefined || row.pr === undefined ? null : pullRequestOf(deps.github, ctx.db, row.project_id, repository, row.pr),
     waiting ? waitingApprovals(ctx.db, row.project_id).then((rows) => notWaitedOf(ctx.db, row, rows)) : null,
-    waiting && isHandledElsewhere({ ...deps, db: ctx.db }, row, nowMs),
+    waiting && isHandledElsewhere({ ...deps, db: ctx.db, reads }, row, nowMs),
+    reads.disconnectionsOfRow(ctx.db, row, nowMs),
   ]);
   const pullTitles = repository === undefined ? [] : await pullTitlesOf(deps.github, ctx.db, row.project_id, repository, row.pr, material);
-  return { waiting, material, relay, answer, pullRequest, notWaited, elsewhere, pullTitles };
+  return { waiting, material, relay, answer, pullRequest, notWaited, elsewhere, disconnections, pullTitles };
 }
 type ApprovalDetail = Awaited<ReturnType<typeof readDetail>>;
 type ApprovalPlace = ReturnType<typeof placeOf>;
@@ -212,7 +216,7 @@ export const approvalsGetHandler =
           // オーガナイザーが人へ出すときに付け直した取り次ぎの資料と、人へ出た理由（#1385）。フロントは取り次ぎの資料を元の資料より先に出す
           relay: detail.relay,
           relay_by: row.relay_by ?? null,
-          triage_reason: triageReasonOf(row, nowMs),
+          triage_reason: triageReasonOf(row, nowMs, detail.disconnections),
         },
       },
       writes: [],

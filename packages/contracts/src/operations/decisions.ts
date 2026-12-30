@@ -132,7 +132,7 @@ const approvalDetail = z.strictObject({
   relay: relayMaterial.nullable(),
   // 取り次ぎの資料を作った者。API はいつも返し、資料の無い依頼と、値の無い前の資料は null（推測で埋めない）。無いことも許すわけは issuer と同じ（#3178）
   relay_by: triageState.exclude(["human"]).nullish(),
-  // 人へ出た理由。escalated はオーガナイザーが人へ出した、timed_out はオーガナイザーが期限までに捌かなかった、no_organizer はオーガナイザーがいなかった。
+  // 人へ出た理由。escalated はオーガナイザーが人へ出した、timed_out はオーガナイザーが期限までに捌かなかった、no_organizer はオーガナイザーがいなかった、disconnected は PC の接続が長く切れていて捌けなかった。
   // オーガナイザー待ちの依頼と、欄の無い前の依頼は null
   triage_reason: triageReason.nullable(),
 });

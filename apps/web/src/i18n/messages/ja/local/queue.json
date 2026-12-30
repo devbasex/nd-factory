@@ -158,6 +158,7 @@
         "why": "人に回した理由",
         "unhandled": "捌けなかった",
         "unhandledNote": "バトラーとオーガナイザーへ頼みましたが、捌かれませんでした",
+        "disconnectedNote": "PC の接続が 1 時間以上切れていて、AI が捌けていません",
         "history": "経過",
         "asked": "{{who}}へ頼んだ"
       },

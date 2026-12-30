@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
+import { type Disconnection, TRIAGE_WINDOW_MS, triageWait, type TriageWait } from "../triage-window.ts";
 import { conversationLanguage, githubIssueRef, githubRepo, issueTracker, utcDateTime } from "../values.ts";
 import { developerMark } from "./audit.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, STOP_TEXT_MAX, uuid, versionlessRow } from "./common.ts";
@@ -276,8 +277,8 @@ export type ApprovalIssuer = z.infer<typeof approvalIssuer>;
 // 依頼をだれが捌いているか。butler はバトラー待ち・organizer はオーガナイザー待ちでフロントに出さない、human は人へ出した（欄の無い前の行も同じ）
 export const triageState = z.enum(["butler", "organizer", "human"]);
 export type TriageState = z.infer<typeof triageState>;
-// 人へ出た理由。捌く者が人へ出した・捌く期限を過ぎた・バトラーもオーガナイザーもいない
-export const triageReason = z.enum(["escalated", "timed_out", "no_organizer"]);
+// 人へ出た理由。捌く者が人へ出した・捌く期限を過ぎた・バトラーもオーガナイザーもいない・PC の接続が長く切れていて捌けなかった（#3606）
+export const triageReason = z.enum(["escalated", "timed_out", "no_organizer", "disconnected"]);
 export type TriageReason = z.infer<typeof triageReason>;
 export { TRIAGE_WINDOW_MS } from "../triage-window.ts";
 
@@ -286,15 +287,25 @@ type TriageFacts = { readonly triage?: TriageState | undefined; readonly triage_
 /** バトラーかオーガナイザーが捌いている（フロントに出さない）か。期限の前かは問わない */
 export const isTriaging = (row: TriageFacts): boolean => row.triage === "butler" || row.triage === "organizer";
 
-/** バトラー待ちかオーガナイザー待ちで、期限の前か。真なら人は答えられない（isAnswerable の held） */
-export const isHeld = (row: TriageFacts, nowMs: number): boolean => isTriaging(row) && row.triage_until !== undefined && nowMs < Date.parse(row.triage_until);
+/** 捌く期限の今。捌く者を待っていないか、期限の無い行は null。triage_until は切断を数えない期限なので、そこから待ち始めた時刻を引く */
+function waitOf({ triage, triage_until }: TriageFacts, nowMs: number, disconnections: readonly Disconnection[]): TriageWait | null {
+  if ((triage !== "butler" && triage !== "organizer") || triage_until === undefined) return null;
+  const windowMs = TRIAGE_WINDOW_MS[triage];
+  return triageWait(Date.parse(triage_until) - windowMs, windowMs, disconnections, nowMs);
+}
+
+/** バトラー待ちかオーガナイザー待ちで、期限の前か。真なら人は答えられない（isAnswerable の held）。disconnections は、捌く会話のある PC の接続が切れていた間 */
+export const isHeld = (row: TriageFacts, nowMs: number, disconnections: readonly Disconnection[]): boolean => waitOf(row, nowMs, disconnections)?.kind === "held";
 
 /** 期限の前で、今捌いている者。人へ出したか期限を過ぎていれば null */
-export const triagedBy = (row: TriageFacts, nowMs: number): Exclude<TriageState, "human"> | null => (isHeld(row, nowMs) && row.triage !== undefined && row.triage !== "human" ? row.triage : null);
+export const triagedBy = (row: TriageFacts, nowMs: number, disconnections: readonly Disconnection[]): Exclude<TriageState, "human"> | null => (isHeld(row, nowMs, disconnections) && row.triage !== undefined && row.triage !== "human" ? row.triage : null);
 
-/** 人へ出た理由。捌く者を待ったまま期限を過ぎたものは timed_out。人へ出していなければ null */
-export const triageReasonOf = (row: TriageFacts & { readonly triage_reason?: TriageReason | undefined }, nowMs: number): TriageReason | null => {
-  if (isTriaging(row)) return isHeld(row, nowMs) ? null : "timed_out";
+/** 人へ出た理由。捌く者を待ったまま期限を過ぎたものは timed_out、接続が長く切れていたものは disconnected。人へ出していなければ null */
+export const triageReasonOf = (row: TriageFacts & { readonly triage_reason?: TriageReason | undefined }, nowMs: number, disconnections: readonly Disconnection[]): TriageReason | null => {
+  if (isTriaging(row)) {
+    const wait = waitOf(row, nowMs, disconnections)?.kind ?? "timed_out";
+    return wait === "held" ? null : wait;
+  }
   return row.triage_reason ?? null;
 };
 
@@ -461,7 +472,7 @@ export const approvalRow = overwriteRow(1, {
   // 依頼を出した者。送らない前の nd ランタイムの行と前に書いた行には無く、オーガナイザーが出したものとして扱う
   issuer: approvalIssuer.optional(),
   // オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」）。欄の無い行は人へ出したものと同じ。
-  // triage_until は butler か organizer の間だけ持つ捌く期限、triage_reason は人へ出た理由、relay は取り次ぎの資料を資料の切れ端の続き（RELAY_PART_FIRST から）に置いた印
+  // triage_until は butler か organizer の間だけ持つ捌く期限（PC の接続が切れていた分は、読むたびに延ばす）、triage_reason は人へ出た理由、relay は取り次ぎの資料を資料の切れ端の続き（RELAY_PART_FIRST から）に置いた印
   triage: triageState.optional(),
   triage_until: utcDateTime.optional(),
   triage_reason: triageReason.optional(),

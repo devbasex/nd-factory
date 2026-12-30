@@ -2,6 +2,7 @@ import { heartbeatRequest, type HeartbeatPlace } from "@nd-factory/contracts/mac
 import type { AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import { machineKey, PLACES_MAX, type PlaceEntry } from "@nd-factory/contracts/rows/local";
 import { machineTerminals } from "@nd-factory/contracts/rows/local/session-terminals";
+import { settledDisconnections } from "@nd-factory/contracts/triage-window";
 import { cond, type TransactItem, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
@@ -109,6 +110,12 @@ function keptDevRequests(row: MachineAuthOk["row"], request: HeartbeatRequest): 
   return row.dev_container_requests?.filter((r) => request.dev_containers?.some((c) => c.docker_container_id === r.docker_container_id) ?? true) ?? [];
 }
 
+/** 最後のハートビートから接続が切れていたら、その間をマシンの行に残す列（#3606）。残すものも前の値も無ければ空 */
+export function disconnectedSet(row: Pick<MachineAuthOk["row"], "last_heartbeat_at" | "disconnections">, nowMs: number): Pick<MachineAuthOk["row"], "disconnections"> {
+  const disconnections = settledDisconnections(row, nowMs);
+  return disconnections.length === 0 && row.disconnections === undefined ? {} : { disconnections };
+}
+
 // マシンの行に書く列（照合の書き込みに重ねる）
 function machineSet({ auth, request, context, nowMs }: Beat, devRequests: ReturnType<typeof keptDevRequests>): Record<string, unknown> {
   const set: Record<string, unknown> = {
@@ -131,6 +138,7 @@ function machineSet({ auth, request, context, nowMs }: Beat, devRequests: Return
     unplaced_plugins: request.unplaced_plugins ?? null,
     terminals: request.terminals === undefined ? null : machineTerminals.strip().parse(request.terminals),
   };
+  Object.assign(set, disconnectedSet(auth.row, nowMs));
   const finished = finishedUpdate(auth.row.runtime_update, context.runtime.runtime_version, new Date(nowMs).toISOString());
   if (finished !== null) set["runtime_update"] = finished;
   if (devRequests.length < (auth.row.dev_container_requests?.length ?? 0)) set["dev_container_requests"] = devRequests;
@@ -254,7 +262,7 @@ async function settleSessions({ auth, request, deps, local, nowMs, settle }: Bea
 // セッションのキューと、前に渡した頼みの結果を書く
 async function settleQueues({ auth, request, deps, local, context, nowMs, settle }: Beat): Promise<void> {
   // 一時停止の間は載らない（要求の形が断る）
-  await settle("セッションのキューを書けない", undefined, () => local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs, { clock: deps.clock, audit: context.askAudit }));
+  await settle("セッションのキューを書けない", undefined, () => local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs, { clock: deps.clock, audit: context.askAudit, disconnections: settledDisconnections(auth.row, nowMs) }));
   // 会話と、動いたことを行に書いた後に送る。has_inputs を読む前なので、同じ応答で nd ランタイムへ知らせる
   if (!request.paused) await settle("セッションの最初の文を送れない", undefined, () => local.firstMessagesHeartbeat(deps.db, auth, { clock: deps.clock, audit: context.askAudit }));
   // 並び順の結果は一時停止の間も受ける（打った後に一時停止しても、結果を捨てない）

@@ -8,6 +8,8 @@ import { uuid as uuidValue } from "../rows/common.ts";
 import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, dockerProblem, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, ownIssuesAuthored, ownIssuesFound, QUEUE_ADDS_MAX, queueAdd, queueOrder, repositoryFacts, SESSION_CARRY_RECIPIENTS_MAX, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
 import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
 import { localEnvName } from "../rows/local/local-envs.ts";
+import { disconnection } from "../rows/local/machines.ts";
+import { DISCONNECTIONS_MAX } from "../triage-window.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
@@ -218,8 +220,9 @@ const CREATED: SessionContainer[] = Array.from({ length: AFTER_ROWS }, (_, k) =>
 const triager = z.enum(["butler", "organizer"]);
 const askedFailure = dismissedItem.extend({ asks: z.array(failureAsk).min(1).max(FAILURE_ASKS_MAX) });
 // セッションのキュー。received_at は nd ランタイムから受けた時刻。asked は、そのキューの失敗のうち会話へ対処を頼んだもの。
-// triager は今失敗を捌ける会話の役（無ければ null）、escalated は捌く者が人へ回した失敗（#1507）
-const sessionQueueRow = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), queue: sessionQueue, received_at: at, asked: z.array(askedFailure).max(QUEUE_ITEMS_MAX + QUEUE_RUNS_MAX).optional(), triager: triager.nullable().optional(), escalated: z.array(escalatedFailure).max(DISMISSED_RUNS_MAX).optional() });
+// triager は今失敗を捌ける会話の役（無ければ null）、escalated は捌く者が人へ回した失敗（#1507）。
+// disconnections は PC の接続が切れていた間（古い順。to が null なら今も切れている）で、フロントが捌く期限を API と同じに数えるのに使う（#3606）。失敗が無ければ返さない
+const sessionQueueRow = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), queue: sessionQueue, received_at: at, asked: z.array(askedFailure).max(QUEUE_ITEMS_MAX + QUEUE_RUNS_MAX).optional(), triager: triager.nullable().optional(), escalated: z.array(escalatedFailure).max(DISMISSED_RUNS_MAX).optional(), disconnections: z.array(disconnection.extend({ to: at.nullable() })).max(DISCONNECTIONS_MAX + 1).optional() });
 
 // run_talk_messages.list の 1 ページの上限（チャンクの数）
 export const RUN_TALK_MESSAGES_PAGE_MAX = 50;

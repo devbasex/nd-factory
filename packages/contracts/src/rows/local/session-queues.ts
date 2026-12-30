@@ -43,8 +43,8 @@ export const failureText = z.string().min(1).max(FAILURE_TEXT_MAX);
 export const FAILURE_ASKS_MAX = 3;
 export const failureAsk = z.strictObject({ at: utcDateTime, by: z.enum(["butler", "organizer"]).optional() });
 export type FailureAsk = z.infer<typeof failureAsk>;
-// kind は、捌く者が回した（escalated。無ければこれ）か、段を尽くしても捌かれず API が書いた（unhandled）か。asks は unhandled の経過（頼んだ順）
-export const escalatedFailure = dismissedItem.extend({ why: failureText, todo: failureText, at: utcDateTime, kind: z.enum(["escalated", "unhandled"]).optional(), asks: z.array(failureAsk).max(FAILURE_ASKS_MAX).optional() });
+// kind は、捌く者が回した（escalated。無ければこれ）か、段を尽くしても捌かれず API が書いた（unhandled）か、PC の接続が長く切れていて捌けず API が書いた（disconnected。#3606）か。asks は unhandled と disconnected の経過（頼んだ順）
+export const escalatedFailure = dismissedItem.extend({ why: failureText, todo: failureText, at: utcDateTime, kind: z.enum(["escalated", "unhandled", "disconnected"]).optional(), asks: z.array(failureAsk).max(FAILURE_ASKS_MAX).optional() });
 export type EscalatedFailure = z.infer<typeof escalatedFailure>;
 // 最後に指示した、順番待ちの並び順（#1580。session-queues.md の「順番待ちの並び順」）。repo はキューの項目のリポジトリのディレクトリの名前、github は打つ clone の owner/name、
 // names はそのリポジトリの順番待ちの項目の名前を先に流すものから並べたもの。state は pending（nd ランタイムへ渡す前か、打った結果を待つ）・applied（NDF が受けた）・

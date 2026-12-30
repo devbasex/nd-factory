@@ -258,6 +258,13 @@ describe("止まった行の詳細", () => {
     expect(buttonNamed(host, "続きから実行")?.disabled).toBe(false);
   });
 
+  it("PC の接続が長く切れていて捌けなかった失敗は、そのことを出し、頼んでいなければ経過を出さない（#3606）", () => {
+    const item = failedRun("公開できない");
+    const { host } = screen({ ...item, about: { ...item.about, escalated: { why: "公開できない", todo: "続きから実行する", unhandled: [], disconnected: true } } as BellItem["about"] });
+    expect(host.querySelector('[data-part="escalated-unhandled"]')?.textContent).toContain("PC の接続");
+    expect(host.querySelector('[data-part="escalated-history"]')).toBeNull();
+  });
+
   it("人へ回した失敗は、人がすることと理由を出す（#1507）", () => {
     const item = failedRun("公開できない");
     const { host } = screen({ ...item, about: { ...item.about, escalated: { why: "公開の権限が無い", todo: "レジストリで権限を付ける" } } as BellItem["about"] });

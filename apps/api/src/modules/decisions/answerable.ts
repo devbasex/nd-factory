@@ -1,11 +1,13 @@
 import { isAnswerable } from "@nd-factory/contracts/answerable";
 import { type ApprovalMaterial, type ApprovalRow, isHeld, PULL_TITLE_MAX } from "@nd-factory/contracts/rows/decisions";
 import type { Db } from "@nd-factory/core/db";
+import type { Id } from "@nd-factory/core/ids";
+import { readMachine } from "../machines/rows.ts";
 import type { GithubApp } from "../projects/github-app.ts";
 import { repositoriesOf } from "../projects/rows.ts";
 import type { FeatureFlags } from "../saas/flags.ts";
 import { readMaterial } from "./material.ts";
-import { isOpenToAnswer, isWaitOf, openRows, sessionWaits, startOf } from "./waiting.ts";
+import { disconnectionsOfRow, isOpenToAnswer, isWaitOf, openRows, sessionWaits, startOf } from "./waiting.ts";
 
 // 依頼を人が今答えられるか（docs/nd-factory/detail/decisions.md の「人が今答えられるものだけを出す」）。
 // 一覧（approvals.list）・待つ数・詳細・通知が、どれもここを通って同じ判定（contracts の isAnswerable）を使う
@@ -14,25 +16,28 @@ type Github = GithubApp | null;
 /** 依頼が人を待っているかを決めるのに要る部品。flags の無い関数では、どのトグルも Off とする */
 export type AwaitDeps = { readonly db: Db; readonly flags?: Pick<FeatureFlags, "isOn">; readonly reads?: AwaitReads };
 /** 依頼ごとに読む行の読み手。渡さなければ、依頼ごとに読む */
-export type AwaitReads = { readonly sessionWaits: typeof sessionWaits; readonly repositoriesOf: typeof repositoriesOf };
+export type AwaitReads = { readonly sessionWaits: typeof sessionWaits; readonly disconnectionsOfRow: typeof disconnectionsOfRow; readonly repositoriesOf: typeof repositoriesOf };
 type PullRequestNow = Exclude<Awaited<ReturnType<GithubApp["pullRequest"]>>, null | "unreadable">;
 
-/** 同じ ID の読みを 1 度にまとめる */
-function once<T>(read: (db: Db, id: string) => Promise<T>): (db: Db, id: string) => Promise<T> {
+/** 同じ ID（の組）の読みを 1 度にまとめる */
+function once<const Ids extends readonly string[], T>(read: (db: Db, ...ids: Ids) => Promise<T>): (db: Db, ...ids: Ids) => Promise<T> {
   const held = new Map<string, Promise<T>>();
-  return (db, id) => {
-    const rows = held.get(id) ?? read(db, id);
-    held.set(id, rows);
+  return (db, ...ids) => {
+    const key = ids.join("/");
+    const rows = held.get(key) ?? read(db, ...ids);
+    held.set(key, rows);
     return rows;
   };
 }
 
-/** 1 回の要求の中だけで使う読み手。待ちの印は PC ごと、リポジトリはプロジェクトごとに 1 度だけ読む（どの依頼も、同じ区切りの小さい行を読むため） */
+/** 1 回の要求の中だけで使う読み手。待ちの印とマシンの行は PC ごと、リポジトリはプロジェクトごとに 1 度だけ読む（どの依頼も、同じ区切りの小さい行を読むため） */
 export function sharedAwaitReads(): AwaitReads {
-  const openOf = once(openRows);
+  const openOf = once((db: Db, machineId: string) => openRows(db, machineId));
+  const machineOf = once((db: Db, ownerId: Id<"usr">, machineId: Id<"mch">) => readMachine(db, ownerId, machineId));
   return {
     sessionWaits: async (db, row) => (row.origin === undefined ? null : ((await openOf(db, row.origin.machine_id)).find((open) => isWaitOf(open.row, row)) ?? null)),
-    repositoriesOf: once(repositoriesOf),
+    disconnectionsOfRow: (db, row, nowMs) => disconnectionsOfRow(db, row, nowMs, machineOf),
+    repositoriesOf: once((db: Db, projectId: string) => repositoriesOf(db, projectId)),
   };
 }
 
@@ -105,8 +110,8 @@ export async function notWaitedOf(db: Db, row: ApprovalRow, waiting: readonly Ap
  * ここに出さずに、ほかの所で受け持っている依頼か。バトラーかオーガナイザーが捌いているものと、人が始めた受け入れテストの検証依頼
  * （受け入れテストの詳細で答える。docs/nd-factory/human-checks.md の「人の番」）。トグルが Off の間はその詳細が無いので、始めた記録があっても外さない
  */
-export async function isHandledElsewhere({ db, flags }: AwaitDeps, row: ApprovalRow, nowMs: number): Promise<boolean> {
-  if (isHeld(row, nowMs)) return true;
+export async function isHandledElsewhere({ db, flags, reads }: AwaitDeps, row: ApprovalRow, nowMs: number): Promise<boolean> {
+  if (isHeld(row, nowMs, await (reads?.disconnectionsOfRow ?? disconnectionsOfRow)(db, row, nowMs))) return true;
   if ((await startOf(db, row, nowMs)) === null || row.origin === undefined) return false;
   return (await flags?.isOn("acceptance_tests", row.origin.owner_id)) === true;
 }
