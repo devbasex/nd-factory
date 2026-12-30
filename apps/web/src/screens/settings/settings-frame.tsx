@@ -3,7 +3,7 @@ import { type ReactNode, useContext, useId, useState } from "react";
 import { generatePath, Link, useLocation, useSearchParams } from "react-router";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import { serviceVersion } from "../../app/service-version.ts";
-import { useI18n } from "../../i18n/context.ts";
+import { type I18n, useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
@@ -108,6 +108,41 @@ export type SettingsFrameProps = {
   children?: ReactNode;
 };
 
+type Paths = Readonly<Record<SettingsTab, string | null>>;
+type Tabs = typeof TABS;
+type Found = { to: string; name: string; place: string };
+
+/** 開いている区分で探す項目。出している項目の名前と、行に出す文から探す。中で切り替える項目は、表示ごとに、まとめた名前からも探す */
+const listedHere = (items: readonly SettingsItem[], t: I18n["t"]) =>
+  items.flatMap((item) => viewsOf(item).map(({ id, title }) => ({ id, title, text: item.views === undefined ? (typeof item.value === "string" ? item.value : "") : t(item.title) })));
+
+/** 開いていない区分で探す項目 */
+const listedIn = (target: SettingsTab, flags: ReadonlyMap<string, boolean>, t: I18n["t"]) =>
+  ITEMS_OF[target]
+    .filter(({ id }) => itemOn(id, flags))
+    .map(({ id, title }) => {
+      const merged = target === "me" ? mergedTitle(id, flags) : null;
+      return { id, title, text: merged === null ? "" : t(merged) };
+    });
+
+type Search = { query: string; tab: SettingsTab; tabs: Tabs; paths: Paths; items: readonly SettingsItem[]; flags: ReadonlyMap<string, boolean>; machine: string | null; t: I18n["t"] };
+
+/** 探した文に当たる区分と項目。名前に当たるものを、添えた文だけに当たるものより先に出す */
+function findSettings({ query, tab, tabs, paths, items, flags, machine, t }: Search): Found[] {
+  return tabs.flatMap(({ tab: target, key }) => {
+    const to = paths[target];
+    if (to === null) return [];
+    const hits = (target === tab ? listedHere(items, t) : listedIn(target, flags, t)).filter(({ title, text }) => includesWords(`${t(title)}\n${text}`, query));
+    const named = hits.filter(({ title }) => includesWords(t(title), query));
+    // 開いている区分では、選んでいるマシンを替えない
+    const kept: Record<string, string> = target === tab && machine !== null ? { machine } : {};
+    return [
+      ...(includesWords(t(key), query) ? [{ to, name: t(key), place: "" }] : []),
+      ...[...named, ...hits.filter((hit) => !named.includes(hit))].map(({ id, title }) => ({ to: `${to}?${new URLSearchParams({ ...kept, item: id })}`, name: t(title), place: t(key) })),
+    ];
+  });
+}
+
 export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all, detail = false, children }: SettingsFrameProps) {
   const { t } = useI18n();
   const flags = useContext(FeatureFlagsContext);
@@ -116,10 +151,10 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all
   const place = useContext(SettingsPlaceContext);
   const { attention } = place;
   const teamId = shown ?? place.teamId;
-  const counts = attentionCounts(attention);
   // SaaS 管理の区分は、SaaS オーナーでなければ区分があることも伝えない
   const saasOwner = useContext(SaasAdminContext) !== null;
   const [query, setQuery] = useState("");
+  const clearQuery = () => setQuery("");
   const searching = query.trim() !== "";
   const machine = useSearchParams()[0].get("machine");
   const { open, show } = useOpenItem(detail);
@@ -130,112 +165,27 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all
   const quiet = detail && items.length > 0 && elsewhere === undefined;
   const isOpen = (item: SettingsItem) => viewsOf(item).some(({ id }) => id === open);
   const toggle = (item: SettingsItem) => {
-    setQuery("");
+    clearQuery();
     show(isOpen(item) ? null : viewsOf(item)[0].id);
   };
   // チームの区分は、開くチームが無ければ null
-  const paths: Readonly<Record<SettingsTab, string | null>> = { me: routePath("R14"), machines: routePath("R19"), projects: place.projects ?? routePath("R27"), team: teamId === null ? null : generatePath(routePath("R9"), { teamId }), ndf: routePath("R23"), saas: routePath("R26") };
-
+  const paths: Paths = { me: routePath("R14"), machines: routePath("R19"), projects: place.projects ?? routePath("R27"), team: teamId === null ? null : generatePath(routePath("R9"), { teamId }), ndf: routePath("R23"), saas: routePath("R26") };
   const tabs = TABS.filter(({ tab: target }) => target !== "saas" || saasOwner);
-  // 開いている区分は、出している項目の名前と、行に出す文から探す。中で切り替える項目は、表示ごとに、まとめた名前からも探す
-  const listedHere = items.flatMap((item) => viewsOf(item).map(({ id, title }) => ({ id, title, text: item.views === undefined ? (typeof item.value === "string" ? item.value : "") : t(item.title) })));
-  const listedIn = (target: SettingsTab) =>
-    ITEMS_OF[target]
-      .filter(({ id }) => itemOn(id, flags))
-      .map(({ id, title }) => {
-        const merged = target === "me" ? mergedTitle(id, flags) : null;
-        return { id, title, text: merged === null ? "" : t(merged) };
-      });
-  // 探した文に当たる区分と項目。名前に当たるものを、添えた文だけに当たるものより先に出す
-  const found = !searching
-    ? []
-    : tabs.flatMap(({ tab: target, key }) => {
-        const to = paths[target];
-        if (to === null) return [];
-        const hits = (target === tab ? listedHere : listedIn(target)).filter(({ title, text }) => includesWords(`${t(title)}\n${text}`, query));
-        const named = hits.filter(({ title }) => includesWords(t(title), query));
-        // 開いている区分では、選んでいるマシンを替えない
-        const kept: Record<string, string> = target === tab && machine !== null ? { machine } : {};
-        return [
-          ...(includesWords(t(key), query) ? [{ to, name: t(key), place: "" }] : []),
-          ...[...named, ...hits.filter((hit) => !named.includes(hit))].map(({ id, title }) => ({ to: `${to}?${new URLSearchParams({ ...kept, item: id })}`, name: t(title), place: t(key) })),
-        ];
-      });
 
   return (
     <div className="nd-settings" data-settings={tab}>
       <h1 className="nd-settings-title">{t("settings.title")}</h1>
       <input className="nd-settings-find" type="search" aria-label={t("settings.find.label")} placeholder={t("settings.find.label")} value={query} onChange={(event) => setQuery(event.target.value)} />
-      {quiet ? null : (
-        <section className="nd-settings-next" aria-label={t("settings.next.title")} data-part="next">
-          {here !== undefined ? (
-            <>
-              <p>
-                <strong>{t(here.title)}</strong>
-              </p>
-              <Button variant="primary" onClick={() => toggle(here)}>
-                {t("settings.next.act")}
-              </Button>
-            </>
-          ) : elsewhere !== undefined ? (
-            <>
-              <p>
-                <strong>{t(elsewhere.key)}</strong>
-              </p>
-              <Link className="nd-button" data-variant="primary" to={attentionPath(elsewhere, teamId)}>
-                {t("settings.next.act")}
-              </Link>
-            </>
-          ) : (
-            <p className="nd-note">{t("settings.next.none")}</p>
-          )}
-        </section>
-      )}
+      {quiet ? null : <NextAttention here={here} elsewhere={elsewhere} teamId={teamId} onAct={toggle} />}
       <div className="nd-settings-columns">
-        <nav className="nd-settings-tabs" aria-label={t("settings.tabs.label")}>
-          <ul>
-            {tabs.map(({ tab: target, key }) => {
-              const to = paths[target];
-              const count = counts[target];
-              const label = (
-                <>
-                  {t(key)}
-                  <AttentionCount count={count} at={target} />
-                </>
-              );
-              return (
-                <li key={target}>
-                  {to === null ? (
-                    <Link to={`${routePath("R14")}?item=teams`} data-tab={target}>
-                      {label}
-                    </Link>
-                  ) : (
-                    <Link to={to} aria-current={target === tab ? "page" : undefined} data-tab={target} onClick={() => setQuery("")}>
-                      {label}
-                    </Link>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
+        <SettingsTabs tab={tab} tabs={tabs} paths={paths} attention={attention} onMove={clearQuery} />
         <div>
           {searching ? (
-            <div role="status" data-part="settings-found">
-              {found.length === 0 ? <p className="nd-note">{t("settings.find.none")}</p> : null}
-              <ul className="nd-settings-items">
-                {found.map(({ to, name, place: of }) => (
-                  <li key={to}>
-                    <Link className="nd-settings-head" to={to} onClick={() => setQuery("")}>
-                      <span className="nd-settings-name">
-                        <strong>{name}</strong>
-                        {of === "" ? null : <small className="nd-note">{of}</small>}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <FoundSettings>
+              {findSettings({ query, tab, tabs, paths, items, flags, machine, t }).map((found) => (
+                <FoundRow key={found.to} found={found} onMove={clearQuery} />
+              ))}
+            </FoundSettings>
           ) : null}
           {/* 探している間も、入力の途中の値を失わないよう描いたまま隠す */}
           <div hidden={searching}>
@@ -254,6 +204,94 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all
       </div>
       <Versions machines={place.machines ?? []} />
     </div>
+  );
+}
+
+/** 次に必要な対応。この区分の項目（here）はその場で開き、ほかの区分のもの（elsewhere）はその項目へ移る */
+function NextAttention({ here, elsewhere, teamId, onAct }: { here: SettingsItem | undefined; elsewhere: Attention | undefined; teamId: string | null; onAct: (item: SettingsItem) => void }) {
+  const { t } = useI18n();
+  return (
+    <section className="nd-settings-next" aria-label={t("settings.next.title")} data-part="next">
+      {here !== undefined ? (
+        <>
+          <p>
+            <strong>{t(here.title)}</strong>
+          </p>
+          <Button variant="primary" onClick={() => onAct(here)}>
+            {t("settings.next.act")}
+          </Button>
+        </>
+      ) : elsewhere !== undefined ? (
+        <>
+          <p>
+            <strong>{t(elsewhere.key)}</strong>
+          </p>
+          <Link className="nd-button" data-variant="primary" to={attentionPath(elsewhere, teamId)}>
+            {t("settings.next.act")}
+          </Link>
+        </>
+      ) : (
+        <p className="nd-note">{t("settings.next.none")}</p>
+      )}
+    </section>
+  );
+}
+
+/** 区分の並びと、区分ごとの要対応の件数 */
+function SettingsTabs({ tab, tabs, paths, attention, onMove }: { tab: SettingsTab; tabs: Tabs; paths: Paths; attention: readonly Attention[]; onMove: () => void }) {
+  const { t } = useI18n();
+  const counts = attentionCounts(attention);
+  return (
+    <nav className="nd-settings-tabs" aria-label={t("settings.tabs.label")}>
+      <ul>
+        {tabs.map(({ tab: target, key }) => {
+          const to = paths[target];
+          const label = (
+            <>
+              {t(key)}
+              <AttentionCount count={counts[target]} at={target} />
+            </>
+          );
+          return (
+            <li key={target}>
+              {to === null ? (
+                <Link to={`${routePath("R14")}?item=teams`} data-tab={target}>
+                  {label}
+                </Link>
+              ) : (
+                <Link to={to} aria-current={target === tab ? "page" : undefined} data-tab={target} onClick={onMove}>
+                  {label}
+                </Link>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+/** 探した結果の欄。中身は当たったものの行で、無ければその旨を出す */
+function FoundSettings({ children }: { children: readonly ReactNode[] }) {
+  const { t } = useI18n();
+  return (
+    <div role="status" data-part="settings-found">
+      {children.length === 0 ? <p className="nd-note">{t("settings.find.none")}</p> : null}
+      <ul className="nd-settings-items">{children}</ul>
+    </div>
+  );
+}
+
+function FoundRow({ found: { to, name, place }, onMove }: { found: Found; onMove: () => void }) {
+  return (
+    <li>
+      <Link className="nd-settings-head" to={to} onClick={onMove}>
+        <span className="nd-settings-name">
+          <strong>{name}</strong>
+          {place === "" ? null : <small className="nd-note">{place}</small>}
+        </span>
+      </Link>
+    </li>
   );
 }
 
