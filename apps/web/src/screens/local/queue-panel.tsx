@@ -152,53 +152,67 @@ type QueueBandProps = {
  * 実行の無いセッションでは件数の代わりに無いことを出し、パネルで始め方を案内する。実行を読めない会話では、回答待ちだけを出す
  */
 export function QueueBand({ queue, halted, search, session, onOpen, answers, standbyAt = null, frozenAt = null }: QueueBandProps) {
-  const { t, now, locale, timeZone } = useI18n();
-  const counts = session ? queueCounts(queue, halted) : null;
-  if (!session && answers === null) return null;
-  // 計画の形の版を読めなければ、承認を待つものが無いとは言えない（#1608）
-  const unreadable = session && queue !== null && supervisorStatusUnreadable(queue.status_version) ? (
-    <span className="nd-note" role="status" data-group="approvals-unreadable">
-      {t("local.queue.band.approvalsUnreadable")}
-    </span>
-  ) : null;
+  const { t } = useI18n();
   const answer =
     answers === null ? null : (
       <Link to={answers.path} data-group="answer">
         {t("local.queue.band.answer", { count: answers.count })}
       </Link>
     );
+  if (session) return <SessionBand queue={queue} halted={halted} search={search} onOpen={onOpen} answer={answer} standbyAt={standbyAt} frozenAt={frozenAt} />;
+  if (answer === null) return null;
   return (
-    <div className="nd-queue-band" data-part="queue-band" data-empty={counts === null && answers === null && unreadable === null && !(session && standbyAt !== null)}>
-      {session ? (
-        <>
-          <SearchLink className="nd-queue-open" search={withPanel(search, { panel: "queue" })} onClick={onOpen} aria-label={t("local.queue.band.open")} />
-          <strong>{t("local.panel.queue")}</strong>
-        </>
+    <div className="nd-queue-band" data-part="queue-band" data-empty={false}>
+      {answer}
+    </div>
+  );
+}
+
+type SessionBandProps = Pick<QueueBandProps, "queue" | "halted" | "search" | "onOpen"> & { answer: ReactNode; standbyAt: string | null; frozenAt: string | null };
+
+/** 実行を読めるセッションの帯 */
+function SessionBand({ queue, halted, search, onOpen, answer, standbyAt, frozenAt }: SessionBandProps) {
+  const { t } = useI18n();
+  const counts = queueCounts(queue, halted);
+  // 計画の形の版を読めなければ、承認を待つものが無いとは言えない（#1608）
+  const unreadable = queue !== null && supervisorStatusUnreadable(queue.status_version);
+  return (
+    <div className="nd-queue-band" data-part="queue-band" data-empty={counts === null && answer === null && !unreadable && standbyAt === null}>
+      <SearchLink className="nd-queue-open" search={withPanel(search, { panel: "queue" })} onClick={onOpen} aria-label={t("local.queue.band.open")} />
+      <strong>{t("local.panel.queue")}</strong>
+      {unreadable ? (
+        <span className="nd-note" role="status" data-group="approvals-unreadable">
+          {t("local.queue.band.approvalsUnreadable")}
+        </span>
       ) : null}
-      {unreadable}
-      {session && frozenAt !== null ? (
+      {frozenAt === null ? null : (
         <span role="status" data-group="frozen">
           <FrozenNote />
         </span>
-      ) : null}
-      {/* 待機モード（#1568）。押すものは置かず、文を送れば戻ることだけを添える */}
-      {session && standbyAt !== null ? (
-        <span role="status" data-group="standby" title={t("local.queue.band.standbyNote")}>
-          {t("local.queue.band.standby", { time: formatShortDateTime(standbyAt, now(), { locale, timeZone }) })}
-          <span className="nd-note" data-part="standby-note">
-            {t("local.queue.band.standbyNote")}
-          </span>
-        </span>
-      ) : null}
+      )}
+      {standbyAt === null ? null : <StandbyNote at={standbyAt} />}
       {counts === null ? (
         <>
-          {session && unreadable === null ? <span className="nd-note" data-group="none">{t("local.queue.band.none")}</span> : null}
+          {unreadable ? null : <span className="nd-note" data-group="none">{t("local.queue.band.none")}</span>}
           {answer}
         </>
       ) : (
         <Counts counts={counts} first={queue === null ? undefined : queueView(queue, halted).groups.running[0]} answer={answer} />
       )}
     </div>
+  );
+}
+
+/** 待機モード（#1568）。押すものは置かず、文を送れば戻ることだけを添える */
+function StandbyNote({ at }: { at: string }) {
+  const { t, now, locale, timeZone } = useI18n();
+  return (
+    <span role="status" data-group="standby" title={t("local.queue.band.standbyNote")}>
+      {t("local.queue.band.standby", { time: formatShortDateTime(at, now(), { locale, timeZone }) })}
+      <span className="nd-note" data-part="standby-note">
+        {t("local.queue.band.standbyNote")}
+      </span>
+    </span>
   );
 }
 
