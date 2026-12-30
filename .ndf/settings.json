@@ -1,6 +1,7 @@
 {
   "version": 1,
   "queue": {
+    "judge_talk": "compare",
     "sub_patrols": {
       "devbasex/ai-plugins": "same_as_main",
       "devbasex/devbase": {}
