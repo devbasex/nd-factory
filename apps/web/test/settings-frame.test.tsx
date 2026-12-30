@@ -102,6 +102,26 @@ describe("設定の枠", () => {
     expect([find.value, host.querySelector('[data-part="settings-found"]')]).toEqual(["", null]);
   });
 
+  it("チームが無ければ、チームの区分はチームの作成へ移り、探しても当たらない。今いる区分だけに印を付ける", () => {
+    const { host } = render(
+      <SettingsPlaceContext value={{ attention: [], teamId: null }}>
+        <SettingsFrame tab="me" items={ITEMS} />
+      </SettingsPlaceContext>,
+      {},
+      "/me",
+    );
+    expect(host.querySelector('[data-tab="team"]')!.getAttribute("href")).toBe("/me?item=teams");
+    expect([...host.querySelectorAll('.nd-settings-tabs [aria-current="page"]')].map((a) => a.getAttribute("data-tab"))).toEqual(["me"]);
+    typeInto(host.querySelector<HTMLInputElement>('input[type="search"]')!, "メンバー");
+    expect(host.querySelectorAll('[data-part="settings-found"] a')).toHaveLength(0);
+  });
+
+  it("探した文が、行に出す文だけに当たる項目は、名前に当たる項目より後に出す", () => {
+    const host = draw([], [{ id: "profile", title: "settings.me.profile", state: "done", value: "通知の宛名", body: null }, ITEMS[1]!]);
+    typeInto(host.querySelector<HTMLInputElement>('input[type="search"]')!, "通知");
+    expect([...host.querySelectorAll('[data-part="settings-found"] a')].map((a) => a.getAttribute("href"))).toEqual(["/me?item=notifications", "/me?item=profile"]);
+  });
+
   it("この区分に要対応が無ければ、ほかの区分の要対応を次の対応に出し、その項目へ移る", () => {
     const host = draw(attentionOf({ teams: [{ team_id: "team_a" }], machines: [machine({ state: "suspended" })] }));
     const next = host.querySelector('[data-part="next"]')!;
