@@ -39,7 +39,8 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   // サインイン・通知・委任
   { pattern: /委任/u, use: "Personal Access Token" },
   { pattern: /手段/u, use: "サインイン方法・モデルの利用方法" },
-  { pattern: /つな/u, use: "連携・接続・オンライン・オフライン" },
+  // 「PC がつながると渡します」は、PC の不在で待っている文に添える、承認を受けた文（issues/3599/design.md）なので、そのまま出す（#3634）
+  { pattern: /(?<!PC が)つな/u, use: "連携・接続・オンライン・オフライン" },
   { pattern: /写[すしさ]/u, use: "コピー" },
   { pattern: /試しの/u, use: "テスト通知" },
   { pattern: /時刻帯/u, use: "タイムゾーン" },
@@ -98,7 +99,8 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /(?:ログイン|サインイン)が終わり|ログインを終え/u, use: "有効期限が切れ・中止し" },
   { pattern: /(?:最後の|ほかの|別の|同じ|この|その)ログイン(?:の連携|を|が進)|ログインの?を?連携/u, use: "サインイン方法" },
   { pattern: /承認待ちの一覧/u, use: "承認待ち・問い合わせ" },
-  { pattern: /起こ[しす]/u, use: "起動・再起動" },
+  // 「会話を起こす」は用語集にある名前なので、そのまま出す（#3634）
+  { pattern: /(?<!会話を)起こ[しす]/u, use: "起動・再起動" },
   { pattern: /道具/u, use: "ツール" },
   { pattern: /リポジトリの根/u, use: "リポジトリのルート" },
   { pattern: /描/u, use: "表示" },

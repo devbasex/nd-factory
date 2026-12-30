@@ -74,11 +74,11 @@ test("動いているセッションを確かめずに停止し、停止中の�
   await expect(head.locator('[data-part="control-progress"]')).toContainText("最長 120 秒");
   expect(sent(world, "stop")).toEqual([{ machine_id: MACHINE, session_id: SES }]);
 
-  // マシンが止めた。会話の最後の状態によらず停止中になり、文は送れない
+  // マシンが止めた。会話の最後の状態によらず停止中になる。送ると再開するので、入力欄は残る（#3634）
   become(world, { state: "stopped" });
   await receive(page);
   await expect(head.locator(".nd-badge").first()).toContainText("停止中", { timeout: 10_000 });
-  await expect(page.locator(".nd-composer textarea")).toHaveCount(0);
+  await expect(page.locator(".nd-composer textarea")).toBeInViewport();
 
   accept(world, "resume", "resuming");
   become(world, { state: "resuming", step: "claude" });

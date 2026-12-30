@@ -18,9 +18,9 @@ const machine = (over: Record<string, unknown> = {}) =>
 const container = (over: Record<string, unknown> = {}) =>
   ({ machine_id: "mch_1", session_id: "ses_1", project_id: "prj_a", repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, consultation: null, ...over }) as unknown as ContainerRow;
 
-function Probe({ held, at, online }: { held: ContainerRow; at: MachineRow | null; online: boolean }) {
+function Probe({ held, at, online, claudeEnded = false }: { held: ContainerRow; at: MachineRow | null; online: boolean; claudeEnded?: boolean }) {
   const client = { call: vi.fn() } as unknown as RouteClient<"R17">;
-  const control = useSessionControl({ client, io: { online: () => online, device: null, clock: { epochMs: () => Date.parse("2026-01-03T00:00:00.000Z") } } as unknown as ScreenIo, container: held, machine: at, teamId: TEAM, returnTo: "/", reload: () => {} });
+  const control = useSessionControl({ client, io: { online: () => online, device: null, clock: { epochMs: () => Date.parse("2026-01-03T00:00:00.000Z") } } as unknown as ScreenIo, container: held, machine: at, teamId: TEAM, returnTo: "/", reload: () => {}, claudeEnded });
   return control === null ? null : (
     <>
       <ControlButtons control={control} only={["restart", "stop", "resume", "delete"]} />
@@ -60,6 +60,11 @@ describe("停止・再開・削除のボタン", () => {
     // 再起動の停止の後に再開を断られたら、停止中のまま理由を出す
     const refused = show(container({ state: "stopped", problem: { code: "resume_refused", text: "team_not_enabled" } }));
     expect(refused.querySelector('[data-part="control-problem"]')!.textContent).toContain("再開できませんでした");
+  });
+
+  it("コンテナは動いていても Claude Code だけが終わったセッションには、「再開」を出す（#3634）", () => {
+    const { host } = render(<Probe held={container()} at={machine()} online claudeEnded />);
+    expect(buttons(host)).toEqual([["resume", false], ["stop", false], ["delete", false]]);
   });
 
   it("再起動の途中に PC の nd ランタイムから連絡が無ければ、つながるのを待っていることを出し、上限を過ぎたとは出さない（#1908）", () => {

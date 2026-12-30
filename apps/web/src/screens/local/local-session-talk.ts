@@ -22,6 +22,7 @@ import { useQueueAdds } from "./queue-adds.tsx";
 import { orderBlock, useQueueOrder } from "./queue-order.tsx";
 import { isQueueActive, type QueueRow } from "./queue-view.ts";
 import { useLearnTalk } from "./learn-talk.ts";
+import { blockReasonOf, isClaudeEnded, refusalOf } from "./message-delay.ts";
 import { useSafetyCards } from "./safety-card.tsx";
 import { withEarlier } from "./session-chain.ts";
 import { isProgressDocked, useSessionControl } from "./session-control.tsx";
@@ -130,8 +131,8 @@ function useTailCards() {
 }
 
 /** 停止・再開・削除の口。見出しと入力欄の場所の「再開」で 1 つを使い、押した後の確かめと準備を同じにする */
-function useTalkControl({ client, io, place: { feed, location }, read: { machine } }: TalkSource, { session, container }: OpenedTalk, teamId: string | null, phoneWidth: boolean) {
-  const control = useSessionControl({ client, io, container, machine, teamId, returnTo: session === null ? location.pathname : sessionPath(session), reload: feed.reload, feed });
+function useTalkControl({ client, io, place: { feed, location }, read: { machine } }: TalkSource, { session, container }: OpenedTalk, teamId: string | null, phoneWidth: boolean, claudeEnded: boolean) {
+  const control = useSessionControl({ client, io, container, machine, teamId, claudeEnded, returnTo: session === null ? location.pathname : sessionPath(session), reload: feed.reload, feed });
   // スマートフォンの幅では見出しの知らせが本文と流れるので、再起動と別の PC での再開の進みと理由は、いつも見える入力欄の上に出す
   const dockedControl = phoneWidth && control !== null && isProgressDocked(control) ? control : null;
   return { control, dockedControl };
@@ -168,7 +169,8 @@ export function useTalk(source: TalkSource) {
   const panels = useTalkPanels({ io, place, editorAllowed, pane, gone: read.status === "notFound", repository: repos.sessionRepository, knownRepos: repos.knownRepos });
   const [editorMenuHost, setEditorMenuHost] = useState<HTMLElement | null>(null);
   useReceivedRequest({ ownPaths, ready: session !== null, editorAllowed, appendDraft, panels });
-  const controls = useTalkControl(source, talk, repos.project?.team_id ?? null, phoneWidth);
-  const flow = useSentFlow({ units: transcript.units, shown, inputs, hasOlder, sending, sentKeys, machine, session, stopped, held, now: io.clock.epochMs() });
-  return { ...source, ...talk, returnTo: location.pathname, cards, writing, repos, shownTab, editorAllowed, browserOn, editorMachine, queue, panels, editorMenuHost, setEditorMenuHost, ...controls, flow };
+  const controls = useTalkControl(source, talk, repos.project?.team_id ?? null, phoneWidth, isClaudeEnded(container, inputs));
+  const wait = { block: blockReasonOf({ machine, held }), refusal: refusalOf(container) };
+  const flow = useSentFlow({ units: transcript.units, shown, inputs, hasOlder, sending, sentKeys, machine, session, stopped, held, wait, now: io.clock.epochMs() });
+  return { ...source, ...talk, returnTo: location.pathname, cards, writing, repos, shownTab, editorAllowed, browserOn, editorMachine, queue, panels, editorMenuHost, setEditorMenuHost, ...controls, wait, flow };
 }

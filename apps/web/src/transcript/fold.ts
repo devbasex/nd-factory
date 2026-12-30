@@ -32,6 +32,7 @@ type Building =
   | { kind: "file_switch"; key: string; rewritten: boolean }
   | { kind: "relay_switch"; key: string; at: string | null; handover: string | null; source: { lines: number[] } }
   | { kind: "relay_prompt"; key: string; at: string | null; text: string; source: { lines: number[] } }
+  | { kind: "wake"; key: string; at: string | null; source: { lines: number[] } }
   | { kind: "gap"; key: string; reason: "missing" | "paused" };
 
 type AssistantBuilding = Extract<Building, { kind: "assistant" }>;
@@ -207,6 +208,9 @@ function foldEntry(fold: Fold, entry: LineEntry): void {
       break;
     case "internal":
       foldInternal(fold, entry);
+      break;
+    case "wake":
+      units.push({ kind: "wake", key, at: entry.at, source: sourceOf(entry) });
       break;
     case "human":
       foldHuman(fold, entry);

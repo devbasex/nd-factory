@@ -5,7 +5,7 @@ import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { type HaltControl, isFromSession } from "./composer-halt.tsx";
 import { DockLine } from "./dock-line.tsx";
-import { isDelayed } from "./message-delay.ts";
+import { causeReasonOf, heldReasonOf, isDelayed, type WaitFacts } from "./message-delay.ts";
 import type { LocalInput } from "./question-answer.tsx";
 
 // 送った文のうち、会話に載っていないものを、入力欄の上の 1 行に出す。どれを出すかは message-composer.tsx が選ぶ
@@ -23,9 +23,9 @@ export type UnlandedInput = LocalInput & { state: keyof typeof STATES };
 export const unlandedOf = (messages: readonly LocalInput[], landed: ReadonlySet<LocalInput>): UnlandedInput[] =>
   messages.filter((input, i): input is UnlandedInput => input.state !== "withdrawn" && !landed.has(input) && !(input.state === "delivered" && i < messages.length - 1));
 
-/** 渡せなかった文は、届いていないと確かなときだけ、そう言い切る */
+/** 渡せなかった文は、届いていないと確かなときだけ、そう言い切り、何で止まったかが分かれば添える */
 const stateOf = (input: UnlandedInput) =>
-  input.state === "failed" && input.failure === "not_delivered" ? ({ tone: "failed", labelKey: "local.message.failed" } as const) : STATES[input.state];
+  input.state === "failed" && input.failure === "not_delivered" ? ({ tone: "failed", labelKey: causeReasonOf(input) ?? "local.message.failed" } as const) : STATES[input.state];
 
 /** 1 行に出す、短い状態 */
 const shortStateOf = (input: UnlandedInput) =>
@@ -36,26 +36,31 @@ export type SentContext = {
   online: boolean;
   busy: boolean;
   stopped: boolean;
+  // 入力欄を出しているか。停止中でも、送ると再開できる会話では出す
+  writable: boolean;
   resumable: boolean;
   runningPath: string | null;
   now: number;
   delayReason: MessageKey;
+  wait: WaitFacts;
   withdraw(inputId: string, done: MessageKey): void;
   pullBack: HaltControl["pullBack"];
 };
 
-function reasonOf(input: LocalInput, { stopped, resumable, runningPath, now, delayReason }: SentContext): { part: string; key: MessageKey } | null {
-  if (stopped) return input.state === "pending" && resumable && runningPath === null ? { part: "resume-first", key: "local.message.resumeFirst" } : null;
+function reasonOf(input: LocalInput, { stopped, resumable, runningPath, now, delayReason, wait }: SentContext): { part: string; key: MessageKey } | null {
+  const held = heldReasonOf(input, wait);
+  if (held !== null) return { part: "held", key: held };
+  if (stopped) return input.state === "pending" && resumable && runningPath === null ? { part: "resume-first", key: wait.block ?? "local.message.resumeFirst" } : null;
   return isDelayed(input, now) ? { part: "delay", key: delayReason } : null;
 }
 
-function SentActions({ input, context: { online, busy, stopped, withdraw, pullBack } }: { input: UnlandedInput; context: SentContext }) {
+function SentActions({ input, context: { online, busy, stopped, writable, withdraw, pullBack } }: { input: UnlandedInput; context: SentContext }) {
   const { t } = useI18n();
   if (input.state === "failed") {
     return (
       <div className="nd-sent-actions">
-        {/* 停止中は、戻す欄が無い。別のセッションから届いた文は、人の文として送り直させない */}
-        {stopped || isFromSession(input) ? null : (
+        {/* 欄を出していなければ、戻す先が無い。別のセッションから届いた文は、人の文として送り直させない */}
+        {!writable || isFromSession(input) ? null : (
           <Button needsConnection={!online} disabled={busy} onClick={() => pullBack(input, "local.message.returned")}>
             {t("local.message.resend")}
           </Button>

@@ -34,6 +34,7 @@
       "relaySwitch": "Continuing with a tidied-up context",
       "relayHandover": "Handover notes",
       "relayPrompt": "NDF sent an automatic instruction",
+      "wake": "The conversation was woken",
       "systemError": "Error",
       "systemWarning": "Warning",
       "taskNotice": {

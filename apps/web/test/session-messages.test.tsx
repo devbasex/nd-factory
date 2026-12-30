@@ -2,6 +2,7 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouteClient } from "../src/app/operations.ts";
+import { heldInput } from "@nd-factory/contracts/rows/local";
 import { MessageComposer } from "../src/screens/local/message-composer.tsx";
 import type { LocalInput } from "../src/screens/local/question-answer.tsx";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
@@ -28,10 +29,14 @@ const settle = async () => {
 };
 
 /** rows を書き換えれば、次の読み直しで届く。answers は、取り下げと「閉じる」への答え */
-async function open(rows: Row[], answers: Record<string, (item: Row) => unknown> = {}) {
+async function open(rows: Row[], answers: Record<string, (item: Row) => unknown> = {}, feed: Row = {}) {
   const { client: made, calls } = clientOf({ "session_messages.list": () => ({ ok: true, items: [...rows], next_cursor: null }), ...answers });
   const client = made as unknown as RouteClient<"R17">;
-  const view = render(<SessionMessages client={client} io={io} machineId={MACHINE} sessionId={FROM!} returnTo="/" />);
+  const view = render(
+    <SessionFeedContext value={{ ...NO_FEED, ...feed } as never}>
+      <SessionMessages client={client} io={io} machineId={MACHINE} sessionId={FROM!} returnTo="/" />
+    </SessionFeedContext>,
+  );
   await settle();
   return Object.assign(view.host, { calls });
 }
@@ -118,6 +123,27 @@ describe("送り元の会話", () => {
     click(buttonNamed(host, "取り下げる"));
     await settle();
     expect([host.querySelectorAll(".nd-session-message").length, host.querySelectorAll('[role="alert"]').length]).toEqual([0, 1]);
+  });
+
+  describe("待っている理由と、渡せなかった理由（#3634）", () => {
+    const reasonsOf = (host: HTMLElement) => [...host.querySelectorAll('[data-part="reason"]')].map((note) => note.textContent);
+    const place = (state: string, machine: Row = {}) => ({ containers: [{ machine_id: MACHINE, session_id: TO, state }], machines: [{ machine_id: MACHINE, state: "online", paused: false, ...machine }] });
+
+    it.each<[string, Row, Row, string]>([
+      ["止まっている", { held: heldInput("session_stopped") }, place("stopped"), "再開すると渡します"],
+      ["一時停止中", {}, place("paused"), "再開すると渡します"],
+      ["PC がつながっていない", {}, place("running", { state: "offline" }), "PC がつながると渡します"],
+      ["別の会話に替わった", { state: "failed", failure: "not_delivered", cause: "conversation_replaced" }, place("running"), "別の会話に替わっていて"],
+    ])("送り先が「%s」なら、その理由を出す", async (_name, over, feed, text) => {
+      const reasons = reasonsOf(await open([messageRow(1, over)], {}, feed));
+      expect(reasons).toHaveLength(1);
+      expect(reasons[0]).toContain(text);
+    });
+
+    it("理由の無い文には、何も足さない", async () => {
+      const host = await open([messageRow(1), messageRow(2, { state: "failed", failure: "not_delivered" }), messageRow(3, { state: "failed", failure: "unconfirmed" })], {}, place("running"));
+      expect(reasonsOf(host)).toEqual([]);
+    });
   });
 
   it("送り先を見られなくなっても、全文は出し、行き先は出さない", async () => {
