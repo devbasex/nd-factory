@@ -13,6 +13,10 @@ const SCREEN_MARK = "（nd-factory の(?:フロント|画面)から(?: [^\\n]* �
 const AGENT_MARK = "（nd-factory が送った依頼。人が書いた文ではない。出所: 「([^」\\n]+)」(?:を ([^\\n]*) が押した)?）\\n";
 // 別のセッションのオーガナイザーが書いて送った文の頭の 1 行。人の印とも、仕組みが組んだ文の印とも違う語で始める（#1983）
 const SESSION_MARK = "（nd-factory の別のセッション (S\\d+) から届いた依頼。[^\\n]*）\\n";
+// 起こす行（#3599）。文を受け取れない会話を起こすときに、nd ランタイムが端末へ打つ決まった 1 行で、届いた文の中身は入れない。会話ログには、人が打った文と同じ形で載る
+export const WAKE_LINE = "nd-factory からの自動の連絡で、人が書いた文ではない。届いた文をこの後に渡すために会話を起こした。ツールを使わずに「受け取ります」とだけ返し、次に届く文に従う。";
+/** 起こす行か。人の発言として扱わない。起こす行に人の文字が混ざった文は、人の発言のままにする */
+export const isWakeLine = (text: string): boolean => text.trim() === WAKE_LINE;
 type Marks = { readonly screen: RegExp; readonly agent: RegExp; readonly session: RegExp };
 const marksAfter = (head: string): Marks => ({ screen: new RegExp(head + SCREEN_MARK), agent: new RegExp(head + AGENT_MARK), session: new RegExp(head + SESSION_MARK) });
 const NOTICE_MARKS = marksAfter(NOTICE_HEAD);

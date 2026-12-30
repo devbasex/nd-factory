@@ -4,6 +4,7 @@ import type { Id } from "@nd-factory/core/ids";
 import type { LocalDeps } from "../deps.ts";
 import { localInputImagesCreateHandler, removeImages } from "../input-images.ts";
 import { hasInputs, inputResultsCreate, inputsList, localInputsCreateHandler, localInputsInterruptHandler, localInputsListHandler, localInputsWithdrawHandler } from "../inputs.ts";
+import { messageResume } from "../session-containers/message-resumes.ts";
 import { wakeMachines } from "../wake.ts";
 
 type MachineRoutes = {
@@ -26,7 +27,7 @@ export const machineRoutes = (deps: LocalDeps): MachineRoutes => ({
 
 export const handlers = (deps: LocalDeps) => ({
   "local_inputs.list": localInputsListHandler(deps),
-  "local_inputs.create": localInputsCreateHandler(deps),
+  "local_inputs.create": localInputsCreateHandler(deps, messageResume),
   "local_inputs.withdraw": localInputsWithdrawHandler(deps),
   "local_inputs.interrupt": localInputsInterruptHandler(deps),
   "local_input_images.create": localInputImagesCreateHandler(deps),

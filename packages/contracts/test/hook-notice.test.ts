@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inputMark, readHookContext, readHookNotice } from "../src/hook-notice.ts";
+import { inputMark, isWakeLine, readHookContext, readHookNotice, WAKE_LINE } from "../src/hook-notice.ts";
 
 const notice = (text: string): string => `<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": ${text}\n</system-reminder>`;
 const context = (text: string) => ({ type: "hook_additional_context", hookEvent: "PostToolBatch", content: [text] });
@@ -25,5 +25,17 @@ describe("別のセッションから届いた文の頭の 1 行（#1983）", ()
 
   it("文の途中にある同じ印は、送り元として読まない", () => {
     expect(readHookContext(context(`見本\n${sent}`))).toBeNull();
+  });
+});
+
+describe("起こす行（#3599）", () => {
+  it("起こす行だけを読み分け、人の文字が混ざった文と、フロントから送った文には当てない", () => {
+    expect(isWakeLine(WAKE_LINE)).toBe(true);
+    expect(isWakeLine(`${WAKE_LINE}\n`)).toBe(true);
+    for (const text of [`${WAKE_LINE}続けて`, `続けて${WAKE_LINE}`, "", inputMark(null, undefined)]) expect(isWakeLine(text)).toBe(false);
+  });
+
+  it("端末で 1 行として打てる", () => {
+    expect(WAKE_LINE).not.toMatch(/[\r\n]/);
   });
 });

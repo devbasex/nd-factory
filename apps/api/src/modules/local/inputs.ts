@@ -17,20 +17,19 @@ import { ownerNameColumn, readMachine } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
 import type { Conversation } from "./conversation-form.ts";
+import { expiryOf, heldOf, INPUT_TTL_SECONDS, isHumanMessage, isMessage, settledInput } from "./held-inputs.ts";
 import { holdImages, type ImageStore, imagesForInput, imagesForMachine, removeImages } from "./input-images.ts";
 import { missionSender } from "./missions.ts";
 import { activeAge, pausedSessions } from "./session-pauses.ts";
 import { isExpired, isPcConversation, readCommands, readInput, readSession } from "./rows.ts";
+import { patched, readContainer } from "./session-containers/rows.ts";
 import { readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // 手元の入力（フロントからの、問いへの答え #400・会話の文 #401・応答の停止 #765）。持ち主の 4 つの操作と、エンドポイント machine の 2 つの経路の部品。
 // 作る・取り下げるのはマシンの持ち主本人のログインと、そのミッションの証明だけ（I31。委任は操作の印 human_only で認可が断つ）。ミッションの証明の文には、送り元のセッションの印を必ず付ける。答えと文はログに出さない
 
-// 渡す前の入力を捨てるまで（秒）。手元の hook が答えを待つ長さと同じ
-export const INPUT_TTL_SECONDS = 86_400;
-
-// 一時停止中のセッションへの入力を捨てるまで（秒）。長く一時停止しても、再開したときに渡せるようにする（docs/nd-factory/session-pause.md の「文と答え」）
+// 一時停止中のセッションへの入力を渡す期限（秒）。長く一時停止しても、再開したときに渡せるようにする（docs/nd-factory/session-pause.md の「文と答え」）
 const PAUSED_INPUT_TTL_SECONDS = 30 * 86_400;
 
 // 入力・指示を残してからこの間だけ、フロントが読むたびにマシンを起こす（ミリ秒）。後はハートビートの応答が知らせる。
@@ -90,7 +89,7 @@ export async function ownSession(ctx: HandlerContext, item: { readonly machine_i
   return { machine, sessionId };
 }
 
-// マシンの入力を、作った順（入力の ID の順）に読む。TTL を過ぎてまだ消えていない行は除く。強整合で読み、consistent を偽にするのは、短い間隔で読み直す表示だけ
+// マシンの入力を、作った順（入力の ID の順）に読む。TTL を過ぎてまだ消えていない行は除き、渡す期限を過ぎた人の文は「渡せなかった」に替える。強整合で読み、consistent を偽にするのは、短い間隔で読み直す表示だけ
 export async function readInputs(db: Db, machineId: string, nowMs: number, consistent = true): Promise<LocalInputRow[]> {
   const rows: LocalInputRow[] = [];
   let startKey: StoredRow | null = null;
@@ -98,7 +97,7 @@ export async function readInputs(db: Db, machineId: string, nowMs: number, consi
     const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: `MACHINE#${machineId}` }, sort: { column: "sk", op: "begins_with", value: "INPUT#" } }, { consistent, startKey });
     for (const raw of page.items) {
       const read = readRow(localInputCodec, raw);
-      if (read.ok && !isExpired(read.row.expire_at, nowMs) && !isPcConversation(read.row)) rows.push(read.row);
+      if (read.ok && !isExpired(read.row.expire_at, nowMs) && !isPcConversation(read.row)) rows.push(settledInput(read.row, nowMs));
     }
     startKey = page.lastKey;
   } while (startKey !== null);
@@ -108,10 +107,8 @@ export async function readInputs(db: Db, machineId: string, nowMs: number, consi
 // 渡す長さを過ぎた、渡していない応答の停止か。一時停止の間は応答も進まないので、数えない
 const isMissedInterrupt = (row: LocalInputRow, session: SessionContainerRow | undefined, nowMs: number): boolean => row.interrupt === true && row.state === "pending" && !(session !== undefined && isPausedContainer(session)) && activeAge(row, session, nowMs) > INTERRUPT_WINDOW_MS;
 
-const expiryAfter = (nowMs: number, seconds: number): number => Math.floor(nowMs / 1000) + seconds;
-
 /** 一時停止のために、ふだんより長く待たせる入力か */
-export const isHeldLong = ({ created_at, expire_at }: Pick<LocalInputRow, "created_at" | "expire_at">): boolean => expire_at * 1000 - Date.parse(created_at) > INPUT_TTL_SECONDS * 1000;
+export const isHeldLong = ({ created_at, deliver_by, expire_at }: Pick<LocalInputRow, "created_at" | "deliver_by" | "expire_at">): boolean => (deliver_by ?? expire_at) * 1000 - Date.parse(created_at) > INPUT_TTL_SECONDS * 1000;
 
 const isOpenInput = (row: LocalInputRow): boolean => row.state === "pending" || row.state === "claimed";
 
@@ -132,27 +129,29 @@ export async function keepInputs(db: Db, store: ImageStore | undefined, { machin
     table: "local",
     op: "update",
     key: keyOf(row.machine_id, row.input_id),
-    update: [{ kind: "set", path: "expire_at", value: expiryAfter(nowMs, PAUSED_INPUT_TTL_SECONDS) }, { kind: "increment", path: "version", by: 1 }],
+    update: [...Object.entries(expiryOf(row, nowMs, PAUSED_INPUT_TTL_SECONDS)).map(([path, value]) => ({ kind: "set" as const, path, value })), { kind: "increment", path: "version", by: 1 }],
     condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
     onConflict: "rebuild",
   }));
 }
 
-// 渡した列だけを書き換える書き込み。undefined の列は変えない。読んだ版を条件にするので、並んだ 2 つの確定の片方だけが通る（I35）
-export const patchInput = (row: LocalInputRow, patch: Partial<Pick<LocalInputRow, "state" | "failure" | "dismissed">>, onConflict: TransactItem["onConflict"]): TransactItem => ({
+// 渡した列だけを書き換える書き込み。undefined の列は変えない。版 2 だけの列（held・cause）を書く行は、版 2 にする。読んだ版を条件にするので、並んだ 2 つの確定の片方だけが通る（I35）
+export const patchInput = (row: LocalInputRow, patch: Partial<Pick<LocalInputRow, "state" | "failure" | "cause" | "held" | "held_at" | "dismissed" | "expire_at">>, onConflict: TransactItem["onConflict"], removes: readonly ("held" | "held_at")[] = []): TransactItem => ({
   table: "local",
   op: "update",
   key: keyOf(row.machine_id, row.input_id),
   update: [
-    ...Object.entries(patch).flatMap(([path, value]) => (value === undefined ? [] : [{ kind: "set" as const, path, value }])),
+    ...Object.entries({ ...patch, ...(patch.held === undefined && patch.cause === undefined ? {} : { schema_version: localInputWithImagesCodec.latest.version }) }).flatMap(([path, value]) => (value === undefined ? [] : [{ kind: "set" as const, path, value }])),
+    ...removes.map((path) => ({ kind: "remove" as const, path })),
     { kind: "increment", path: "version", by: 1 },
   ],
   condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
   onConflict,
 });
 
-// 状態を移す書き込み
-export const moveTo = (row: LocalInputRow, { state, failure }: Pick<LocalInputRow, "state" | "failure">, onConflict: TransactItem["onConflict"]): TransactItem => patchInput(row, { state, failure }, onConflict);
+// 状態を移す書き込み。渡し終えたか取り下げた人の文は、渡す期限で消す（長く残すのは、渡せなかったと見せるためだけで、残すと読む行が増える）
+export const moveTo = (row: LocalInputRow, { state, failure, cause }: Pick<LocalInputRow, "state" | "failure" | "cause">, onConflict: TransactItem["onConflict"]): TransactItem =>
+  patchInput(row, { state, failure, cause, ...(state === "delivered" || state === "withdrawn" ? { expire_at: row.deliver_by } : {}) }, onConflict);
 
 // 会話 1 つの入力を返す。本人が読み、作ったばかりの渡す前の入力があれば、そのマシンを起こす（古いものは、ハートビートの応答が知らせる）。
 // 作る操作の中では確定の前にしか起こせず、nd ランタイムが先に読んで取りこぼすため、フロントが作った直後に読むここで起こす
@@ -167,10 +166,13 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
     if (isSelf(ctx.principal) && rows.some((row) => row.state === "pending" && nowMs - Date.parse(row.created_at) < WAKE_WINDOW_MS)) {
       await wakeMachines(deps, ctx.db, ctx.principal.userId, { type: "input", machineId: machine.machine_id });
     }
-    const session = rows.some((row) => row.interrupt === true && row.state === "pending") ? (await readContainers(ctx.db, machine.machine_id)).find((row) => row.session_id === body["container_id"]) : undefined;
+    // 渡す前の文と応答の停止だけが、セッションの状態で変わる
+    const containerId = String(body["container_id"]);
+    const session = isSessionContainer(containerId) && rows.some((row) => row.question_id === null && row.state === "pending") ? await readContainer(ctx.db, machine.machine_id, containerId) : null;
     const items = rows.map((row) => {
-      const { input_id, question_id, answers, images, interrupt, message_id, origin, from_session, state, failure, created_at } = row;
-      return { input_id, question_id, answers, ...(images === undefined ? {} : { images: images.map(({ image_id, type, bytes }) => ({ image_id, type, bytes })) }), ...(interrupt === undefined ? {} : { interrupt }), ...(message_id === undefined ? {} : { message_id }), ...(origin === undefined ? {} : { origin }), ...(from_session === undefined ? {} : { from_short_id: from_session.short_id }), state: isMissedInterrupt(row, session, nowMs) ? "withdrawn" : state, ...(failure === undefined ? {} : { failure }), created_at };
+      const { input_id, question_id, answers, images, interrupt, message_id, origin, from_session, state, failure, cause, created_at } = row;
+      const held = heldOf(row, session);
+      return { input_id, question_id, answers, ...(images === undefined ? {} : { images: images.map(({ image_id, type, bytes }) => ({ image_id, type, bytes })) }), ...(interrupt === undefined ? {} : { interrupt }), ...(message_id === undefined ? {} : { message_id }), ...(origin === undefined ? {} : { origin }), ...(from_session === undefined ? {} : { from_short_id: from_session.short_id }), state: isMissedInterrupt(row, session ?? undefined, nowMs) ? "withdrawn" : state, ...(failure === undefined ? {} : { failure }), ...(cause === undefined ? {} : { cause }), ...(held === undefined ? {} : { held }), created_at };
     });
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };
@@ -206,9 +208,10 @@ export async function checkImageSession(deps: LocalDeps, item: unknown, ctx: Han
 }
 
 /** 会話 1 つへの入力の行の書き込み */
-export async function inputWrite(ctx: HandlerContext, { machine, session }: OpenSession, input: SessionInput): Promise<{ readonly inputId: Id<"inp">; readonly write: TransactItem; readonly isHeld: boolean }> {
+export async function inputWrite(ctx: HandlerContext, { machine, session }: OpenSession, input: SessionInput): Promise<{ readonly inputId: Id<"inp">; readonly write: TransactItem; readonly isHeld: boolean; readonly createdAt: string }> {
   const inputId = newId("inp", ctx.clock);
   const isHeld = (await pausedSessions(ctx.db, machine.machine_id)).has(session.container_id);
+  const createdAt = ctx.clock.iso();
   const row = rowToCreate(input.images === undefined ? localInputCodec : localInputWithImagesCodec, {
     version: 1,
     machine_id: machine.machine_id,
@@ -218,17 +221,24 @@ export async function inputWrite(ctx: HandlerContext, { machine, session }: Open
     ...input,
     ...(input.question_id === null && input.interrupt !== true && input.from_session === undefined ? await ownerNameColumn(ctx.db, machine.user_id as Id<"usr">) : {}),
     state: "pending",
-    created_at: ctx.clock.iso(),
-    expire_at: expiryAfter(ctx.clock.epochMs(), isHeld ? PAUSED_INPUT_TTL_SECONDS : INPUT_TTL_SECONDS),
+    created_at: createdAt,
+    ...expiryOf(input, ctx.clock.epochMs(), isHeld ? PAUSED_INPUT_TTL_SECONDS : INPUT_TTL_SECONDS),
   });
-  return { inputId, write: putIfAbsent({ table: "local", item: row, onConflict: "fail" }), isHeld };
+  return { inputId, write: putIfAbsent({ table: "local", item: row, onConflict: "fail" }), isHeld, createdAt };
 }
 
+/** 人の文を残すのと一緒に、止まっているセッションの再開を書く口（session-containers/message-resumes.ts の messageResume）。createdAt は残す文の行の created_at */
+export type MessageResume = (deps: LocalDeps, ctx: HandlerContext, machine: MachineRow, sessionId: string, createdAt: string) => Promise<Pick<HandlerOutput, "writes" | "afterCommit">>;
+
+// 文の行と同じトランザクションに足す書き込み。createdAt は文の行の created_at
+type Added = (createdAt: string) => Promise<Pick<HandlerOutput, "writes" | "afterCommit">>;
+
 // 会話 1 つへの入力の行を作り、その ID を返す。一時停止の間の文の画像は、確定の前に残す（後にすると、残せなかったときに画像だけを黙って失う）
-async function createInput(ctx: HandlerContext, open: OpenSession, input: SessionInput, store?: ImageStore): Promise<HandlerOutput> {
-  const { inputId, write, isHeld } = await inputWrite(ctx, open, input);
+async function createInput(ctx: HandlerContext, open: OpenSession, input: SessionInput, store?: ImageStore, added?: Added): Promise<HandlerOutput> {
+  const { inputId, write, isHeld, createdAt } = await inputWrite(ctx, open, input);
   if (isHeld && store !== undefined) await holdImages(store, { machine_id: open.machine.machine_id, images: input.images });
-  return { result: { ok: true, item: { input_id: inputId } }, writes: [write] };
+  const { writes = [], afterCommit } = (await added?.(createdAt)) ?? {};
+  return { result: { ok: true, item: { input_id: inputId } }, writes: [write, ...writes], ...(afterCommit === undefined ? {} : { afterCommit }) };
 }
 
 // 文に添える画像を、置き場と、マシンのほかの入力と照らす
@@ -268,8 +278,12 @@ const textInputOf = async (ctx: HandlerContext, { questionId, answers, withOrigi
   ...(questionId === null && withOrigin.origin === undefined && (await isAllowedCommand(ctx, session, answers)) ? { command: true as const } : {}),
 });
 
+// 人の文なら、止まっているセッションの再開を、文の行と同じトランザクションに足す。一時停止中のセッションと開発コンテナには足らない
+const resumeFor = (resume: MessageResume, deps: LocalDeps, ctx: HandlerContext, { machine, session }: OpenSession, sent: Pick<SessionInput, "question_id" | "origin" | "from_session">): Added | undefined =>
+  isHumanMessage(sent) && isSessionContainer(session.container_id) ? (createdAt) => resume(deps, ctx, machine, session.container_id, createdAt) : undefined;
+
 // 開いている問いへの答えか、会話の文を作る。問いが開いているかは最後のハートビートの値で見て、渡す時点で手元の側がもう一度確かめる
-export function localInputsCreateHandler(deps: LocalDeps): Handler {
+export function localInputsCreateHandler(deps: LocalDeps, resume: MessageResume): Handler {
   return async (item, ctx) => {
     const given = inputFieldsOf(item);
     if (given === null) return { result: { ok: false, status: 400, reason: "item_invalid" }, writes: [] };
@@ -282,9 +296,10 @@ export function localInputsCreateHandler(deps: LocalDeps): Handler {
     if (fields.questionId !== null && open.session.open_questions?.includes(fields.questionId) !== true) return { result: { ok: false, status: 409, reason: "question_closed" }, writes: [] };
     const feature = record(item)["feature"] as MessageFeature | undefined;
     const used = feature === undefined ? {} : { auditFeature: feature };
-    if (fields.imageIds.length === 0) return { ...(await createInput(ctx, open, await textInputOf(ctx, fields, open.session))), ...used };
-    const checked = await inputImagesOf(deps, ctx, open.machine, fields.imageIds);
-    return checked.ok ? { ...(await createInput(ctx, open, { question_id: null, answers: fields.answers, images: checked.images, ...fields.withOrigin }, deps.images)), ...used } : { result: checked.result, writes: [] };
+    const checked = fields.imageIds.length === 0 ? null : await inputImagesOf(deps, ctx, open.machine, fields.imageIds);
+    if (checked?.ok === false) return { result: checked.result, writes: [] };
+    const input: SessionInput = checked === null ? await textInputOf(ctx, fields, open.session) : { question_id: null, answers: fields.answers, images: checked.images, ...fields.withOrigin };
+    return { ...(await createInput(ctx, open, input, deps.images, resumeFor(resume, deps, ctx, open, input))), ...used };
   };
 }
 
@@ -415,8 +430,30 @@ const FROM: Readonly<Record<InputResult["state"], readonly LocalInputRow["state"
 // 応答の停止は取り下げと競わないので、渡し始めを記さずに結果だけを受ける
 const INTERRUPT_FROM: typeof FROM = { claimed: [], delivered: ["pending"], failed: ["pending"], pending: [], withdrawn: [] };
 
-// マシンから受けた結果の書き込みと、結果ごとの扱いと、この書き込みで終わる入力（ended）と、そのうち渡ったもの（delivered）と渡せなかったもの（failed。結果の理由を持つ）。今の状態と合わないものは closed で返す。本文の形が違えば null。自分では書かない
-export async function inputResultsCreate(db: Db, machineId: Id<"mch">, body: unknown, nowMs: number): Promise<{ readonly writes: readonly TransactItem[]; readonly results: readonly ("recorded" | "closed")[]; readonly ended: readonly LocalInputRow[]; readonly delivered: readonly LocalInputRow[]; readonly failed: readonly LocalInputRow[] } | null> {
+// 会話の文を待たせている理由を書く。付いていなければ、前の理由を消す。変わるものが無ければ null
+function heldWrite(row: LocalInputRow, held: InputResult["held"], nowMs: number): TransactItem | null {
+  if (!isMessage(row) || (held === undefined && row.held === undefined && row.state === "pending")) return null;
+  const now = new Date(nowMs).toISOString();
+  return patchInput(row, { state: "pending", ...(held === undefined ? {} : { held, held_at: now }) }, "fail", held === undefined && row.held !== undefined ? ["held", "held_at"] : []);
+}
+
+// Claude Code だけが終わったセッションに、最後の再開より後の人の文が待っていれば、再開を求めた印を付ける書き込み。始めた直後に終わる会話を、同じ文で始め直し続けない
+async function endedResumeWrites(db: Db, machineId: Id<"mch">, containerIds: readonly string[], nowMs: number): Promise<TransactItem[]> {
+  if (containerIds.length === 0) return [];
+  const inputs = await readInputs(db, machineId, nowMs);
+  const writes = await Promise.all(
+    [...new Set(containerIds)].filter(isSessionContainer).map(async (containerId) => {
+      const session = await readContainer(db, machineId, containerId);
+      if (session?.state !== "running" || session.instruction !== null || session.resume_wanted_at !== undefined) return [];
+      const wanting = inputs.find((row) => row.container_id === containerId && row.state === "pending" && isHumanMessage(row) && row.created_at > (session.resumed_at ?? session.created_at));
+      return wanting === undefined ? [] : [patched(session, { resume_wanted_at: wanting.created_at }, new Date(nowMs).toISOString())];
+    }),
+  );
+  return writes.flat();
+}
+
+// マシンから受けた結果の書き込みと、結果ごとの扱いと、この書き込みで終わる入力（ended）と、そのうち渡ったもの（delivered）と渡せなかったもの（failed。結果の理由を持つ）。hasStopped は、Claude Code だけが終わったと知らせたか。今の状態と合わないものは closed で返す。本文の形が違えば null。自分では書かない
+export async function inputResultsCreate(db: Db, machineId: Id<"mch">, body: unknown, nowMs: number): Promise<{ readonly writes: readonly TransactItem[]; readonly results: readonly ("recorded" | "closed")[]; readonly ended: readonly LocalInputRow[]; readonly delivered: readonly LocalInputRow[]; readonly failed: readonly LocalInputRow[]; readonly hasStopped: boolean } | null> {
   const parsed = inputResultsRequest.safeParse(body);
   if (!parsed.success) return null;
   const reported = parsed.data.results;
@@ -429,15 +466,17 @@ export async function inputResultsCreate(db: Db, machineId: Id<"mch">, body: unk
   const results = reported.map((result, index) => {
     const row = rows[index] ?? null;
     if (row === null) return "closed";
-    if (row.state === result.state) return "recorded";
+    if (row.state === result.state && result.state !== "pending") return "recorded";
     // 手元で外せるのは会話の文だけ
     if (result.state === "withdrawn" && row.question_id !== null) return "closed";
-    if (!(row.interrupt === true ? INTERRUPT_FROM : FROM)[result.state].includes(row.state)) return "closed";
-    writes.push(moveTo(row, result, "fail"));
+    if (row.state !== result.state && !(row.interrupt === true ? INTERRUPT_FROM : FROM)[result.state].includes(row.state)) return "closed";
+    const write = result.state === "pending" && isMessage(row) ? heldWrite(row, result.held, nowMs) : row.state === result.state ? null : moveTo(row, { ...result, cause: result.failure === "not_delivered" ? result.cause : undefined }, "fail");
+    if (write !== null) writes.push(write);
     if (result.state !== "claimed" && result.state !== "pending") ended.push(row);
     if (result.state === "delivered") delivered.push(row);
     if (result.state === "failed") failed.push({ ...row, state: "failed", failure: result.failure });
     return "recorded";
   });
-  return { writes, results, ended, delivered, failed };
+  const stopped = reported.flatMap((result, index) => (result.held?.reason === "session_stopped" && results[index] === "recorded" ? (rows[index]?.container_id ?? []) : []));
+  return { writes: [...writes, ...(await endedResumeWrites(db, machineId, stopped, nowMs))], results, ended, delivered, failed, hasStopped: stopped.length > 0 };
 }

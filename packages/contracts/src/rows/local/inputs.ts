@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { rowCodec } from "../../row-codec.ts";
+import { refusal } from "../../refusal.ts";
 import { utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid } from "../common.ts";
 import { inputAnswers, questionId, wrapperId } from "./conversation-ids.ts";
@@ -17,6 +18,31 @@ import { ownerName, storedContainerId } from "./shared.ts";
 export const localInputState = z.enum(["pending", "claimed", "delivered", "failed", "withdrawn"]);
 // 渡せなかった会話の文が、届いていないと確かか（not_delivered）、届いたか確かめられないか（unconfirmed）
 export const inputFailure = z.enum(["not_delivered", "unconfirmed"]);
+// 渡せなかった理由（failure）が not_delivered のとき、何で止まったか（#3599）。wake_no_response は起こしても会話が動き出さない、terminal_unreadable は端末の入力欄を見分けられない、
+// no_terminal は起こす端末が無い、conversation_replaced は別の会話に替わって渡す先が無い、wait_expired は待たせたまま渡す期限が来た。
+// wait_expired は API が読むときに決め、行には書かない。nd ランタイムが知らせるのは、残りの 4 つ（reportedInputCause）
+export const inputCause = z.enum(["wake_no_response", "terminal_unreadable", "no_terminal", "conversation_replaced", "wait_expired"]);
+export const reportedInputCause = inputCause.exclude(["wait_expired"]);
+
+// 会話の文を待たせている理由と、次にすること（#3599）。conversation_waking は会話を起こしている、terminal_draft は端末に書きかけがある、terminal_choice は選択の表示で止まっている、
+// session_resuming は再開している、session_stopped は止まっていて自動では再開しない、resume_refused は自動の再開を断られた（詳しい理由はセッションの problem）
+const INPUT_HELD_NEXT = {
+  conversation_waking: "wait",
+  terminal_draft: "unblock",
+  terminal_choice: "unblock",
+  session_resuming: "wait",
+  session_stopped: "unblock",
+  resume_refused: "unblock",
+} as const satisfies Record<string, z.infer<typeof refusal>["next"]>;
+const inputHeldReason = z.enum(Object.keys(INPUT_HELD_NEXT) as [keyof typeof INPUT_HELD_NEXT]);
+type InputHeldReason = z.infer<typeof inputHeldReason>;
+export const inputHeld = refusal.extend({ result: z.literal("held"), reason: inputHeldReason }).omit({ detail: true });
+export type InputHeld = z.infer<typeof inputHeld>;
+/** 待たせている結果の形。次にすることは、理由から決まる */
+export const heldInput = (reason: InputHeldReason): InputHeld => ({ result: "held", reason, next: INPUT_HELD_NEXT[reason] });
+// nd ランタイムが知らせる理由。残りの 2 つは、API がセッションの行から決める。session_stopped は、コンテナは動いているが Claude Code だけが終わったこと
+export const reportedInputHeld = inputHeld.extend({ reason: inputHeldReason.extract(["conversation_waking", "terminal_draft", "terminal_choice", "session_stopped"]) });
+
 // 答える問いの ID。会話の文なら null で、文は answers の 1 つ目に入る。応答の停止なら null で、answers は空
 export const inputQuestionId = questionId.nullable();
 
@@ -82,12 +108,14 @@ const localInputColumns = {
   // 渡せなかった別のセッションへの文を、本人が「閉じる」で送り元の会話の末尾から外した（#2721）。送り先の会話の表示には使わない
   dismissed: z.literal(true).optional(),
   created_at: utcDateTime,
+  // 人が送った会話の文にだけ付く、渡す期限（#3599）。過ぎた文は、行が消える（expire_at）まで「渡せなかった」として返す。この欄より前に作った行と、ほかの入力には無く、expire_at が渡す期限を兼ねる
+  deliver_by: expireAt.optional(),
   expire_at: expireAt,
 };
 const localInputRowV1 = overwriteRow(1, localInputColumns);
-// 版 2 は、会話の文にだけ添えた画像（images）を持つ。版 1 の行は images を持たない。
-// 画像を持つ行だけを版 2 で書き、ほかの行は版 1 のまま書く（下の localInputWithImagesCodec）
-export const localInputRow = overwriteRow(2, { ...localInputColumns, images: inputImages.optional() });
+// 版 2 は、会話の文にだけ添えた画像（images）と、nd ランタイムが知らせた待たせている理由（held と、受けた時刻 held_at）・渡せなかった理由（cause）を持つ。版 1 の行はどれも持たない。
+// どれかを持つ行だけを版 2 で書き、ほかの行は版 1 のまま書く（下の localInputWithImagesCodec と、API の結果の受け取り）
+export const localInputRow = overwriteRow(2, { ...localInputColumns, images: inputImages.optional(), held: reportedInputHeld.optional(), held_at: utcDateTime.optional(), cause: inputCause.optional() });
 export type LocalInputRow = z.infer<typeof localInputRow>;
 export const localInputKey = (row: LocalInputRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `INPUT#${row.input_id}` });
 export const localInputCodec = rowCodec({
@@ -96,10 +124,10 @@ export const localInputCodec = rowCodec({
     version: 1,
     schema: localInputRowV1,
     upgrade: (row) => ({ ...row, schema_version: 2 }),
-    // 画像を持つ行は版 1 で表せない。この書き手で書くと writeRow が value_lost で投げる
+    // 画像か理由を持つ行は版 1 で表せない。この書き手で書くと writeRow が value_lost で投げる
     downgrade: (row: LocalInputRow): z.infer<typeof localInputRowV1> => {
-      const { images, ...previous } = row;
-      void images;
+      const { images, held, held_at, cause, ...previous } = row;
+      void [images, held, held_at, cause];
       return { ...previous, schema_version: 1 };
     },
   },

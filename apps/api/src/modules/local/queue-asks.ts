@@ -6,7 +6,7 @@ import type { Clock } from "@nd-factory/core/clock";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import { type Id, newId } from "@nd-factory/core/ids";
 import { sha256Hex } from "../machines/rows.ts";
-import { INPUT_TTL_SECONDS } from "./inputs.ts";
+import { expiryOf } from "./held-inputs.ts";
 import { isExpired, type ListedSessionRow } from "./rows.ts";
 
 // キューの失敗を、人に聞かずにそのセッションのバトラー（いなければオーガナイザー）の会話へ対処を頼む（#1084・#1507・#1656。docs/nd-factory/detail/decisions.md の「キューの失敗を会話へ自動で頼む」）。
@@ -151,7 +151,7 @@ export function messageWrites({ machineId, conversation, text, columns, clock, a
     ...columns,
     state: "pending",
     created_at: clock.iso(),
-    expire_at: Math.floor(clock.epochMs() / 1000) + INPUT_TTL_SECONDS,
+    ...expiryOf({ question_id: null, ...columns }, clock.epochMs()),
   });
   return [putIfAbsent({ table: "local", item: row, onConflict: "fail" }), ...(audit === undefined ? [] : [audit({ session_id: conversation.container_id, input_id })])];
 }

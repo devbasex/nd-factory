@@ -23709,6 +23709,54 @@
 "unconfirmed"
 ]
 },
+"cause": {
+"type": "string",
+"enum": [
+"wake_no_response",
+"terminal_unreadable",
+"no_terminal",
+"conversation_replaced",
+"wait_expired"
+]
+},
+"held": {
+"type": "object",
+"properties": {
+"result": {
+"type": "string",
+"const": "held"
+},
+"reason": {
+"type": "string",
+"enum": [
+"conversation_waking",
+"terminal_draft",
+"terminal_choice",
+"session_resuming",
+"session_stopped",
+"resume_refused"
+]
+},
+"next": {
+"type": "string",
+"enum": [
+"fix",
+"unblock",
+"wait",
+"update",
+"register",
+"reduce",
+"none"
+]
+}
+},
+"required": [
+"result",
+"reason",
+"next"
+],
+"additionalProperties": false
+},
 "created_at": {
 "type": "string",
 "format": "date-time",
@@ -30097,6 +30145,54 @@
 "not_delivered",
 "unconfirmed"
 ]
+},
+"cause": {
+"type": "string",
+"enum": [
+"wake_no_response",
+"terminal_unreadable",
+"no_terminal",
+"conversation_replaced",
+"wait_expired"
+]
+},
+"held": {
+"type": "object",
+"properties": {
+"result": {
+"type": "string",
+"const": "held"
+},
+"reason": {
+"type": "string",
+"enum": [
+"conversation_waking",
+"terminal_draft",
+"terminal_choice",
+"session_resuming",
+"session_stopped",
+"resume_refused"
+]
+},
+"next": {
+"type": "string",
+"enum": [
+"fix",
+"unblock",
+"wait",
+"update",
+"register",
+"reduce",
+"none"
+]
+}
+},
+"required": [
+"result",
+"reason",
+"next"
+],
+"additionalProperties": false
 },
 "dismissed": {
 "type": "boolean"
