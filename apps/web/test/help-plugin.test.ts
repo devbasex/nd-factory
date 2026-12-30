@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { build } from "vite";
+import { pinnedRepository } from "@nd-factory/contracts/help-docs";
 import { helpPlugin } from "../scripts/help-plugin.ts";
 
 // ヘルプの目次と本文の組み立て（docs/nd-factory/help.md の「文書の出し方」）。GitHub の代わりに、手元の Git のリポジトリから取る
@@ -92,4 +93,15 @@ it("目次にある ai-plugins の文書が固定したコミットに無けれ�
   for (const file of [`${path}.json`, `${path}-page.json`]) writeFileSync(file, readFileSync(file, "utf8").replace("docs/b.md", "docs/none.md"));
   await expect(buildFront()).rejects.toThrow("文書を取れない");
   expect(existsSync(join(root, OUT))).toBe(false);
+});
+
+it("先にまとめて取った文書は、後から 1 本ずつ取りに行かずに読める", () => {
+  git("config", "uploadpack.allowFilter", "true");
+  git("config", "uploadpack.allowAnySHA1InWant", "true");
+  const pinned = pinnedRepository(root, { repository: "acme/ndf", commit, tag: "ndf--v1.2.3" }, `file://${ndf}`);
+  pinned.prefetch(["docs/b.md"]);
+  rmSync(ndf, { recursive: true });
+  expect(pinned.read("docs/b.md")).toContain("# NDF の本文");
+  // まとめて取る対象に挙げなかったものは、手元に無い
+  expect(() => pinned.bytes("docs/images/b.png")).toThrow("文書を取れない");
 });
