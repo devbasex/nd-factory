@@ -1,3 +1,4 @@
+import type { Capacity } from "./capacity.ts";
 import { MAX_ITEMS, type OperationDef } from "./operation.ts";
 
 // 要求の本文（アイテムの配列）の検査と、キーの順によらない JSON（docs/nd-factory/detail/contracts.md の「呼び出しの規約」）。
@@ -6,6 +7,9 @@ import { MAX_ITEMS, type OperationDef } from "./operation.ts";
 
 // 要求全体の誤りの理由のうち、本文で決まるもの（readHttpCall の検査の順）
 export type BodyFaultReason = "body_not_json" | "body_not_array" | "body_empty" | "too_many_items" | "duplicate_item";
+
+// 本文の誤り。数の上限を超えたときだけ、今の値・上限・減らし方を持つ
+export type BodyFault = { readonly reason: BodyFaultReason; readonly capacity?: Capacity };
 
 // キーの順によらない JSON（同じ対象の重なりと冪等の鍵の fingerprint、同じ冪等の鍵のアイテムの中身の比べに使う）。
 // 値が undefined のオブジェクトの項目は、JSON.stringify と同じく書き出さない（項目の省略と undefined の指定を同じ中身とみなす）。
@@ -88,15 +92,15 @@ function targetOf(item: unknown, op: OperationDef | null): unknown {
 
 // 本文の検査の順: 配列でない → 空 → 数の上限 → 同じ対象の重なり（JSON でないは読む所で先に見る）。
 // 数の上限は全部か無かの操作では操作の定義の上限。MCP の入口の arguments.items も dispatch がこの関数で照らし、ダミーの送り手も要求ごとに照らす
-export function bodyFaultOf(items: unknown, op: OperationDef | null): BodyFaultReason | null {
-  if (!Array.isArray(items)) return "body_not_array";
-  if (items.length === 0) return "body_empty";
+export function bodyFaultOf(items: unknown, op: OperationDef | null): BodyFault | null {
+  if (!Array.isArray(items)) return { reason: "body_not_array" };
+  if (items.length === 0) return { reason: "body_empty" };
   const max = op?.allOrNothing?.maxItems ?? MAX_ITEMS;
-  if (items.length > max) return "too_many_items";
+  if (items.length > max) return { reason: "too_many_items", capacity: { now: items.length, limit: max, unit: "items", reduce: "split" } };
   const seen = new Set<string>();
   for (const item of items) {
     const key = canonicalJson(targetOf(item, op));
-    if (seen.has(key)) return "duplicate_item";
+    if (seen.has(key)) return { reason: "duplicate_item" };
     seen.add(key);
   }
   return null;

@@ -26,6 +26,7 @@ export function RegisterStep({ projectId, newTab = false }: { projectId: string;
 
 function OpenStep({ next }: { next: RefusalNext }) {
   const { t } = useI18n();
+  if (next.kind === "wait") return t("write.refused.wait");
   if ("projectId" in next) return <RegisterStep projectId={next.projectId} newTab />;
   if (next.href === null) return null;
   if (next.external) {
@@ -57,7 +58,7 @@ export function RefusalNextStep({ next, busy, onAgain }: RefusalNextStepProps) {
       <p>
         <OpenStep next={next} />
       </p>
-      <p className="nd-note">{t("write.refused.kept")}</p>
+      <p className="nd-note">{t(next.kind === "wait" ? "write.refused.keptWait" : "write.refused.kept")}</p>
       <Button busy={busy} onClick={onAgain}>
         {t("write.refused.again")}
       </Button>

@@ -20476,6 +20476,44 @@
 "url": {
 "type": "string",
 "format": "uri"
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -22456,6 +22494,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -22929,6 +23005,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -23702,6 +23816,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -24816,6 +24968,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -25530,6 +25720,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -25559,6 +25750,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -25588,6 +25780,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -25617,6 +25810,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -25646,6 +25840,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -25675,6 +25870,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -25704,6 +25900,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -25733,6 +25930,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -25762,6 +25960,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -25782,6 +25981,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -25791,6 +26028,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -25820,6 +26058,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -25849,6 +26088,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -25878,6 +26118,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -25898,6 +26139,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -25907,6 +26186,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -25936,6 +26216,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -25965,6 +26246,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -25994,6 +26276,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -26386,6 +26669,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -35735,6 +36056,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "oneOf": [
 {
@@ -36076,6 +36398,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -39845,6 +40205,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -40172,6 +40570,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -44982,6 +45418,7 @@
 "type": "string",
 "enum": [
 "items",
+"bytes",
 "MB",
 "GB"
 ]
@@ -45435,6 +45872,7 @@
 "type": "string",
 "enum": [
 "items",
+"bytes",
 "MB",
 "GB"
 ]
@@ -52625,6 +53063,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -55482,6 +55958,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -62150,6 +62664,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "oneOf": [
 {
@@ -62181,6 +62696,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62210,6 +62726,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62239,6 +62756,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62268,6 +62786,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62297,6 +62816,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62326,6 +62846,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62355,6 +62876,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62384,6 +62906,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62413,6 +62936,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62442,6 +62966,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62471,6 +62996,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62500,6 +63026,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62520,6 +63047,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -62529,6 +63094,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62549,6 +63115,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -62558,6 +63162,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62587,6 +63192,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62616,6 +63222,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62894,6 +63501,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "oneOf": [
 {
@@ -62925,6 +63533,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62954,6 +63563,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -62983,6 +63593,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -63012,6 +63623,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -63041,6 +63653,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -63070,6 +63683,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -63099,6 +63713,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -63128,6 +63743,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -63157,6 +63773,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -63186,6 +63803,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -63206,6 +63824,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -63215,6 +63871,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -63244,6 +63901,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -63273,6 +63931,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -63293,6 +63952,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -63302,6 +63999,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -63331,6 +64029,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -63360,6 +64059,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -63752,6 +64452,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -65094,6 +65832,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -66638,6 +67414,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "oneOf": [
 {
@@ -66669,6 +67446,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -66698,6 +67476,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -66727,6 +67506,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -66756,6 +67536,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -66785,6 +67566,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -66814,6 +67596,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -66843,6 +67626,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -66872,6 +67656,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -66901,6 +67686,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -66930,6 +67716,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -66959,6 +67746,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -66988,6 +67776,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -67008,6 +67797,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -67017,6 +67844,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -67037,6 +67865,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -67046,6 +67912,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -67075,6 +67942,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -67104,6 +67972,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -67496,6 +68365,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -69237,6 +70144,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "oneOf": [
 {
@@ -69549,6 +70457,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -82406,6 +83352,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -82940,6 +83924,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -83665,6 +84687,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -84412,6 +85472,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -89807,6 +90905,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -93419,6 +94555,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -94889,6 +96063,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -95544,6 +96756,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [

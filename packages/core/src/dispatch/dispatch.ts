@@ -798,8 +798,8 @@ async function run(req: Request): Promise<DispatchResult> {
   req.seen.principal = principal;
 
   // 本文の形（HTTP は readHttpCall が見つけた誤り、MCP の入口は arguments.items を同じ順で照らす）
-  const bodyFault = call.fault?.status === 400 ? call.fault.reason : bodyFaultOf(call.items, op);
-  if (bodyFault !== null) return finish(req, problem(400, bodyFault));
+  const bodyFault = call.fault?.status === 400 ? call.fault : bodyFaultOf(call.items, op);
+  if (bodyFault !== null) return finish(req, problem(400, bodyFault.reason, bodyFault.capacity));
   req.seen.items = call.items;
 
   // 形の未定か、ハンドラーの表に無い操作

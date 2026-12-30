@@ -539,7 +539,7 @@ describe("dispatch: 本文は配列（I12・受け入れ条件 5）", () => {
     await expect(dispatch(call("notes.get", [], mcp), deps)).resolves.toEqual(problem(400, "body_empty"));
     await expect(dispatch(call("notes.get", [{ project_id: P_A }, { project_id: P_A }], mcp), deps)).resolves.toEqual(problem(400, "duplicate_item"));
     const four = [1, 2, 3, 4].map((n) => ({ project_id: P_A, title: `t${n}` }));
-    await expect(dispatch(call("notes.import", four, mcp), deps)).resolves.toEqual(problem(400, "too_many_items"));
+    await expect(dispatch(call("notes.import", four, mcp), deps)).resolves.toEqual({ ...problem(400, "too_many_items"), capacity: { now: 4, limit: 3, unit: "items", reduce: "split" } });
   });
 });
 

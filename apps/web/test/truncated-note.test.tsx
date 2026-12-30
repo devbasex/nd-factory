@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { type Approval, Material } from "../src/screens/shared/approval-material.tsx";
 import { AskText } from "../src/screens/shared/ask-material.tsx";
 import { DecisionOutline } from "../src/screens/shared/decision-outline.tsx";
+import { RemainingNote } from "../src/screens/shared/truncated-note.tsx";
 import { render, unmountAll } from "./support/render.tsx";
 
 // 質問と検証依頼の、リンクの資料と、切った項目の名前・減らした数（#3484）。値はどれも作り物
@@ -29,6 +30,20 @@ describe("切った項目の名前", () => {
   it("検証依頼の切った項目をフロントの名前で出す", () => {
     const { host } = render(<Material approval={withMaterial(sampleOf("verify"), { truncated: ["why_you", "steps"] })} />);
     expect(host.textContent).toContain(`${CUT}: 理由, 手順`);
+  });
+});
+
+describe("上限で切った一覧の残り（#3566）", () => {
+  const shown = (remaining: number | undefined) => render(<RemainingNote remaining={remaining} all={<a href="https://github.com/acme/api">GitHub で全部を見る</a>} />).host;
+
+  it("残りの数と、全部を見る方法を出す", () => {
+    const host = shown(1_200);
+    expect(host.textContent).toContain("1,200 件");
+    expect(host.querySelector("a")?.textContent).toBe("GitHub で全部を見る");
+  });
+
+  it.each([undefined, 0])("残りの数が届いていないか、切っていなければ出さない: %s", (remaining) => {
+    expect(shown(remaining).textContent).toBe("");
   });
 });
 

@@ -34,7 +34,7 @@ const NEXT_TEXTS: Readonly<Record<Refusal["next"], string>> = {
   reduce: "数か量を減らして、出し直してください",
   none: "できることはありません",
 };
-const UNIT_TEXTS: Readonly<Record<"items" | "MB" | "GB", string>> = { items: "件", MB: " MB", GB: " GB" };
+const UNIT_TEXTS: Readonly<Record<"items" | "bytes" | "MB" | "GB", string>> = { items: "件", bytes: " バイト", MB: " MB", GB: " GB" };
 
 const detailText = (detail: Refusal["detail"]): string => {
   if (detail === undefined) return "";

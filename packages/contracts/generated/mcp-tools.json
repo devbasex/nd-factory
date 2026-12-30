@@ -1700,6 +1700,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -2573,6 +2611,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -2602,6 +2641,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -2631,6 +2671,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -2660,6 +2701,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -2689,6 +2731,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -2718,6 +2761,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -2747,6 +2791,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -2776,6 +2821,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -2805,6 +2851,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -2825,6 +2872,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -2834,6 +2919,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -2863,6 +2949,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -2892,6 +2979,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -2921,6 +3009,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -2941,6 +3030,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -2950,6 +3077,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -2979,6 +3107,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -3008,6 +3137,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -3037,6 +3167,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "type": "object",
 "properties": {
@@ -3505,6 +3636,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -11630,7 +11799,9 @@
 
 {
 "name": "documents.get",
+
 "description": "get documents",
+
 "inputSchema": {
 "type": "object",
 "properties": {
@@ -11703,6 +11874,7 @@
 "items"
 ]
 },
+
 "outputSchema": {
 "type": "array",
 "items": {
@@ -12083,6 +12255,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -12126,6 +12336,7 @@
 ]
 }
 },
+
 "annotations": {
 "readOnlyHint": true,
 "idempotentHint": false,
@@ -12468,6 +12679,44 @@
 "items": {
 "type": "string"
 }
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [
@@ -15942,6 +16191,7 @@
 "type": "string",
 "enum": [
 "items",
+"bytes",
 "MB",
 "GB"
 ]
@@ -16438,6 +16688,7 @@
 "type": "string",
 "enum": [
 "items",
+"bytes",
 "MB",
 "GB"
 ]

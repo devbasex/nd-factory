@@ -1,8 +1,10 @@
+import type { ReactNode } from "react";
 import { useI18n } from "../../i18n/context.ts";
+import { formatNumber } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import type { Approval } from "./approval-material.tsx";
 
-// 上限で切った項目の名前と、減らした件数（docs/nd-factory/detail/decisions.md の「判断資料」と「検証依頼」）
+// 上限で切った一覧の残りの数と、切った項目の名前・減らした件数（docs/nd-factory/refusal-rules.md の「断る・待たせる・減らすときに出すもの」、docs/nd-factory/detail/decisions.md の「判断資料」と「検証依頼」）
 
 type Material = NonNullable<Approval["material"]>;
 
@@ -46,4 +48,20 @@ export function TruncatedNote({ material }: { material: Material | null }) {
     return count === undefined ? label : t("screens.approvalDetail.items.omitted", { name: label, count });
   });
   return <p className="nd-note">{t("screens.approvalDetail.items.truncated", { names: names.join(", ") })}</p>;
+}
+
+/**
+ * 上限で切った一覧の下に、残りの数と、全部を見る方法を出す。all は全部を見る方法の文かリンク。
+ * 残りの数が届いていないか、切っていなければ何も出さない。
+ * 残りの数を返す API の一覧（#3687・#3688・#3689）が使う
+ * @internal
+ */
+export function RemainingNote({ remaining, all }: { remaining: number | undefined; all: ReactNode }) {
+  const { t, locale } = useI18n();
+  if (remaining === undefined || remaining === 0) return null;
+  return (
+    <p className="nd-note" data-part="remaining">
+      {t("common.remaining", { items: formatNumber(remaining, locale) })} {all}
+    </p>
+  );
 }

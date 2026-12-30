@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { type AfterReadOf, changedRowIdOf, createdInProject, createdSampleOf, madeIdOf, type ResolvedTarget, resolvedTargetsOf, successCandidatesOf } from "./after-pool.ts";
 import { unappliedOnFailure } from "./all-or-nothing.ts";
+import type { Capacity } from "./capacity.ts";
 import {
   type AfterChange,
   afterKindOf,
@@ -83,7 +84,7 @@ export async function dummyReplayOf(op: OperationDef, item: unknown, result: unk
   return { fingerprint: await replayFingerprintOf(op, item), result: withoutOnceOnly(result, op.onceOnly) };
 }
 
-export type RequestFailure = { ok: false; status: number; reason: string };
+export type RequestFailure = { ok: false; status: number; reason: string; capacity?: Capacity };
 
 export type CallResult<Op extends OperationDef> = { ok: true; results: ResultOf<Op>[] } | RequestFailure;
 
@@ -115,7 +116,7 @@ export function createOperationClient<const Ops extends readonly OperationDef[] 
         // 要求全体の誤りは、生成物と同じ problem の形で、本文の status が HTTP の状態と同じで、理由の表の組のときだけ受ける。
         // それ以外（中継が返した 502 の本文など）は API が返した正規の失敗とみなさない
         const problem = requestProblemOf(res.status, res.body);
-        return problem === null ? RESPONSE_INVALID : { ok: false, status: res.status, reason: problem.reason };
+        return problem === null ? RESPONSE_INVALID : { ok: false, status: res.status, reason: problem.reason, ...(problem.capacity === undefined ? {} : { capacity: problem.capacity }) };
       }
       if (isPending(op.result) || !Array.isArray(res.body) || res.body.length !== items.length) return RESPONSE_INVALID;
       const parsed = readTolerant(z.array(resultSchemaOf(op)), res.body);
@@ -482,7 +483,7 @@ export function createDummyTransport<N extends string>(
     if (now.offline) throw new TypeError("ダミーのつながりが無い");
     // 本文の誤り（同じ対象の重なり・数の上限）は、API と同じ検査で要求全体の 400 にする。冪等の鍵の照らしより先に効く
     const fault = bodyFaultOf(items, op);
-    if (fault !== null) return requestProblem(fault);
+    if (fault !== null) return requestProblem(fault.reason, fault.capacity);
     const doc = table[op.name] ?? null;
     if (doc === null) return UNAVAILABLE;
     const ctx: DummyContext = { ops, docs: table };

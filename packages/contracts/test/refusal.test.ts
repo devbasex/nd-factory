@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { type Capacity, capacity } from "../src/capacity.ts";
 import { itemFailure } from "../src/item-failure.ts";
 import { itemReasonsOf, resultSchemaOf } from "../src/operation.ts";
 import { operationByName, OPERATIONS } from "../src/operations/index.ts";
 import { approvalResponse, approvalTriageResult, heartbeatResponse } from "../src/operations/machine-endpoint.ts";
-import { ITEM_REASONS, REQUEST_REASONS, type ReasonDef } from "../src/reasons.ts";
+import { ITEM_REASONS, REQUEST_REASONS, type ReasonDef, requestProblem, requestProblemOf } from "../src/reasons.ts";
 import { refusal } from "../src/refusal.ts";
 
 const MEMORY = { result: "refused", reason: "memory_limit", next: "reduce", detail: { now: 18, limit: 16, unit: "GB" } };
@@ -53,6 +54,35 @@ describe("理由が、断ってよい理由のどれに当たるか", () => {
       });
     });
     expect(accepted).toEqual([]);
+  });
+});
+
+describe("待っても通らない上限で断るときの、今の値・上限・減らし方（#3566）", () => {
+  const OVER = { now: 65, limit: 64, unit: "items", reduce: "remove" };
+
+  it("失敗の結果は、ground が capacity の理由だけが持て、無くても読める", () => {
+    const wrong = OPERATIONS.flatMap((op) => {
+      const schema = itemFailure(itemReasonsOf(op));
+      return itemReasonsOf(op).flatMap(({ code, status, ground }: ReasonDef) => {
+        const accepted = schema.safeParse({ ok: false, status, reason: code, capacity: OVER }).success;
+        return accepted === (ground === "capacity") ? [] : [`${op.name}: ${code}`];
+      });
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  it.each([
+    ["減らし方が無い", { now: 65, limit: 64, unit: "items" }],
+    ["上限が無い", { now: 65, unit: "items", reduce: "remove" }],
+    ["減らし方が自由な文", { ...OVER, reduce: "acme を消す" }],
+  ])("3 つのどれかが欠けるか、決めた値でなければ受けない: %s", (_label, value) => {
+    expect(capacity.safeParse(value).success).toBe(false);
+  });
+
+  it("要求全体の誤りは、値を付けて返せ、読む側に届く", () => {
+    const { status, body } = requestProblem("too_many_items", { ...OVER, reduce: "split" } as Capacity);
+    expect(requestProblemOf(status, body)).toMatchObject({ reason: "too_many_items", capacity: { now: 65, limit: 64, reduce: "split" } });
+    expect(requestProblem("too_many_items").body).not.toHaveProperty("capacity");
   });
 });
 
