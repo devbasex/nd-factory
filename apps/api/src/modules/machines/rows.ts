@@ -20,7 +20,7 @@ import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
 import { DPOP_JTI_LIMIT, type DpopVerdict } from "@nd-factory/core/dpop";
 import type { Id } from "@nd-factory/core/ids";
 import { displayNameOf } from "../teams/seats.ts";
-import { ANY, assembleMachine, assembleMachines, isSplit, type Machine, recentProofs, setsOf, sha256Hex, splitWrites, stateWrites } from "./machine-form.ts";
+import { ANY, assembleMachine, assembleMachines, isSplit, type Machine, proofWrite, recentProofs, setsOf, sha256Hex, splitWrites, stateWrites } from "./machine-form.ts";
 
 // 手元のマシンの行の読み書き。マシンの行は持ち主のパーティション（USER#<持ち主>）に置き、チームの席も役割も見ない（machines.md の決定 218）
 
@@ -234,7 +234,7 @@ export async function commitMachineRequest(db: Db, row: Machine, accept: Machine
     log?.warn("マシンの行の形に合わない値を書かない", { machine_id: row.machine_id });
     return "invalid";
   }
-  const writes = isSplit(row) ? splitWrites(row, { nowMs: patch.nowMs, jti: accept.jti, expectState: patch.expectState, set: sets, remove: removed, next: next.data }) : [wholeWrite(row, patch.expectState, sets, removed)];
+  const writes = isSplit(row) ? splitWrites(row, { nowMs: patch.nowMs, jti: accept.jti, expectState: patch.expectState, set: sets, remove: removed, next: next.data }) : [wholeWrite(row, patch.expectState, sets, removed), proofWrite(row.machine_id, accept.jti, patch.nowMs)];
   const outcome = await writeAtomically(db, [...writes, ...also], log);
   return outcome.ok ? "ok" : "conflict";
 }

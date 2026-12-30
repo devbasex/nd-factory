@@ -33,6 +33,8 @@ import {
   connectionRow,
   localInputKey,
   localInputRow,
+  sessionBranchesKey,
+  sessionBranchesRow,
   sessionContainerKey,
   sessionContainerRow,
   ndfSchemaKey,
@@ -590,6 +592,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       created_at: AT,
       updated_at: AT,
     },
+  },
+  session_branches: {
+    schema: sessionBranchesRow,
+    keyOf: sessionBranchesKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), session_id: id("ses", 1), branches: ["main", "feature/login"] },
   },
   answered_digest: {
     schema: answeredDigestRow,

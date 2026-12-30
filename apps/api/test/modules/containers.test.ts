@@ -16,6 +16,7 @@ import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts
 import { createMachineHandler } from "../../src/modules/machines/endpoint.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 import { bodyOf, fakeConnections, heartbeatBody, MCH as ENDPOINT_MCH, newEnv, send, serverNonceOf } from "./machine-harness.ts";
+import { splitBranches } from "./machine-split.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
 
 // セッションのコンテナの操作と、マシンとの受け渡し（session-containers.md の「セッションのコンテナ」）
@@ -123,6 +124,61 @@ describe("始める・停止・再開・削除", () => {
     await at.change("resume", named);
     await at.report(named, { kind: "running" });
     expect(await at.list()).toMatchObject([{ name: "ログインの改善", repository_facts: facts }]);
+  });
+
+  describe("ブランチの一覧を分けた形（#3574）", () => {
+    const facts = { ndf: true, branches: ["main", "feature/login"], github_login: "acme-user" };
+    const branchesRow = (at: ReturnType<typeof setup>, session_id: string) => at.table.row("local", { pk: `MACHINE#${MCH}`, sk: `BRANCHES#${session_id}` });
+    // 前の形のセッションと、分けた形のセッション
+    const both = async () => {
+      const at = setup();
+      const sessions = [await at.created(), await at.created()] as const;
+      for (const session of sessions) await at.report(session, { kind: "running", repository: facts });
+      splitBranches(at.table, MCH, sessions[1]);
+      const queried: unknown[] = [];
+      const { query } = at.db;
+      Object.assign(at.db, { query: (...args: Parameters<typeof query>) => (queried.push(args[1].sort?.op === "begins_with" ? args[1].sort.value : null), query(...args)) });
+      const factsOf = async (item: object) => {
+        queried.length = 0;
+        const { items } = await at.read(human(OWNER), "session_containers.list", item);
+        const rows = items as { session_id: string; repository_facts: unknown }[];
+        return { facts: sessions.map((id) => rows.find((row) => row.session_id === id)?.repository_facts), isApartRead: queried.includes("BRANCHES#"), isContainersRead: queried.includes("CONTAINER#") };
+      };
+      return { at, sessions, factsOf };
+    };
+
+    it("頼むと、どちらの形のセッションでも同じ一覧を返す", async () => {
+      const { factsOf } = await both();
+      expect(await factsOf({ branches: true })).toEqual({ facts: [facts, facts], isApartRead: true, isContainersRead: true });
+    });
+
+    it("頼まなければ、前の形の応答は変わらず、分けた行を読まない", async () => {
+      const { factsOf } = await both();
+      expect(await factsOf({})).toEqual({ facts: [facts, { ...facts, branches: [] }], isApartRead: false, isContainersRead: true });
+    });
+
+    it("分けたセッションの再開で届いた一覧は、分けた行へ書き、コンテナの行へ戻さない", async () => {
+      const { at, sessions, factsOf } = await both();
+      const [whole, apart] = sessions;
+      const next = { ...facts, branches: ["main", "feature/search"] };
+      for (const session of sessions) {
+        await at.change("stop", session);
+        await at.report(session, { kind: "stopped" });
+        await at.change("resume", session);
+        await at.report(session, { kind: "running", repository: next });
+      }
+      expect((await factsOf({ branches: true })).facts).toEqual([next, next]);
+      expect(at.table.row("local", { pk: `MACHINE#${MCH}`, sk: `CONTAINER#${apart}` })?.["repository_facts"]).toEqual({ ndf: true, github_login: "acme-user" });
+      expect(branchesRow(at, whole)).toBeUndefined();
+    });
+
+    it("セッションを削除すると、分けた行も消える", async () => {
+      const { at, sessions } = await both();
+      expect(branchesRow(at, sessions[1])).toBeDefined();
+      await at.change("delete", sessions[1], { confirmed: UNSAVED });
+      await at.report(sessions[1], { kind: "deleted" });
+      expect(branchesRow(at, sessions[1])).toBeUndefined();
+    });
   });
 
   it("プロジェクトのイメージを用意できず共通のイメージで始めた理由を一覧に返し、次に用意できて始めたら消す（#1576）", async () => {

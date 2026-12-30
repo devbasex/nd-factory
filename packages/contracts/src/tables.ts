@@ -10,7 +10,7 @@ import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
 import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
-import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionFormsCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, ownIssuesCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretCheckCodec, secretScanCodec, secretTransferCodec, sessionCommandsCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionPositionCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, projectPurgeMarkCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
+import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionFormsCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, ownIssuesCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretCheckCodec, secretScanCodec, secretTransferCodec, sessionBranchesCodec, sessionCommandsCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionPositionCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, projectPurgeMarkCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { subPatrolPointerCodec } from "./rows/local/sub-patrols.ts";
 import { acceptanceStartCodec, acceptanceTestCodec, acceptanceTestsCodec } from "./rows/local/acceptance-tests.ts";
 import { browserConnectionCodec } from "./rows/local/browser-connections.ts";
@@ -245,7 +245,7 @@ export const TABLES = defineTables([
     ],
     rows: [
       { name: "machine", skPattern: new RegExp(`^MACHINE#${ID}$`), codec: machineFormsCodec, writes: "overwrite" },
-      // マシンの行の版 2 から分けた行（#3522）。版 1 のマシンには無い
+      // マシンの行の版 2 から分けた行（#3522）。版 1 のマシンには、proof の行だけがある
       { name: "machine_auth", skPattern: new RegExp(`^MACHINE_AUTH#${ID}$`), codec: machineAuthCodec, writes: "overwrite" },
       { name: "machine_pulse", skPattern: new RegExp(`^MACHINE_PULSE#${ID}$`), codec: machinePulseCodec, writes: "overwrite" },
       { name: "machine_bytes", skPattern: new RegExp(`^MACHINE_BYTES#${ID}$`), codec: machineBytesCodec, writes: "overwrite" },
@@ -268,6 +268,7 @@ export const TABLES = defineTables([
       { name: "runs", skPattern: /^RUNS$/, codec: runsCodec, writes: "overwrite" },
       { name: "local_input", skPattern: new RegExp(`^INPUT#${ID}$`), codec: localInputCodec, writes: "overwrite" },
       { name: "session_container", skPattern: new RegExp(`^CONTAINER#${ID}$`), codec: sessionContainerCodec, writes: "overwrite" },
+      { name: "session_branches", skPattern: new RegExp(`^BRANCHES#${ID}$`), codec: sessionBranchesCodec, writes: "overwrite" },
       // 前に答えた問い（同じ問いへ前の答えを送り直すための索引。行の形は rows/decisions.ts）
       { name: "answered_digest", skPattern: new RegExp(`^ANSWERED#${ID}#[0-9a-f]{64}$`), codec: answeredDigestCodec, writes: "overwrite" },
       { name: "session_queue", skPattern: new RegExp(`^QUEUE#${ID}$`), codec: sessionQueueCodec, writes: "overwrite" },

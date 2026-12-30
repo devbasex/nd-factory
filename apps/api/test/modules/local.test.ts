@@ -19,6 +19,7 @@ import { localReadAllowed } from "../../src/modules/local/visibility.ts";
 import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { fakeConnections } from "./machine-harness.ts";
 import * as mh from "./machine-harness.ts";
+import { splitStored } from "./machine-split.ts";
 import { createHash } from "node:crypto";
 import { tailCodec } from "@nd-factory/contracts/rows/local";
 import { seatCodec } from "@nd-factory/contracts/rows/teams";
@@ -792,7 +793,7 @@ describe("localSessionsListHandler", () => {
     expect(out.next_cursor).toBeNull();
   });
 
-  it("state で、置き場の止まっていない会話（active）と止まったか消えた置き場の会話（ended）に分け、省けば両方を返す（#1267）", async () => {
+  it.each(["前の形", "状態の行のキーを持たない新しい形"])("state で、置き場の止まっていない会話（active）と止まったか消えた置き場の会話（ended）に分け、省けば両方を返す（#1267。%s）", async (form) => {
     const e = env();
     e.table.seed(
       "local",
@@ -802,6 +803,13 @@ describe("localSessionsListHandler", () => {
         { container_id: "dev-3", container_name: null, state: "stopped", last_seen_at: "2026-12-10T03:00:00.000Z" },
       ], status_keys: { "dev-9#run-9": NOW } })),
     );
+    if (form !== "前の形") {
+      const key = { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` };
+      splitStored(e.table, key);
+      const { status_keys: _keys, ...machine } = e.table.row("local", key) as unknown as MachineRow;
+      e.table.seed("local", machine as never);
+      e.table.seed("local", writeRow(statusCodec, statusOf("dev-9", "run-9")));
+    }
     const sesOf = (n: number) => id("ses", n);
     // セッションのコンテナは、マシンが届けた置き場の状態でなくコンテナの状態で分ける
     const containerOf = (n: number, state: string) =>

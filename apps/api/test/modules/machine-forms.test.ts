@@ -27,7 +27,9 @@ const FORMS = ["前の形", "新しい形"] as const;
 type Form = (typeof FORMS)[number];
 const MOVED = ["token_sha256", "server_nonce", "recent_jtis", "rate_window_start", "rate_window_count", "last_heartbeat_at", "clock_skew_seconds", "free_memory_bytes", "storage", "stored_bytes_by_day"];
 
-const splitRowsOf = (e: Env) => e.table.rows("local").filter((row) => /^MACHINE_(AUTH|PULSE|BYTES)#/.test(String(row["sk"])) || String(row["pk"]).startsWith("PROOF#"));
+// 前の形のマシンが書かない行。proof の行は、どちらの形でも書く
+const splitRowsOf = (e: Env) => e.table.rows("local").filter((row) => /^(MACHINE_(AUTH|PULSE|BYTES)#|BEFORE$)/.test(String(row["sk"])));
+const seedProof = (e: Env, jti: string, received_ms: number) => e.table.seed("local", writeRow(machineProofCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id: MCH, proof_sha256: sha256Hex(jti), received_ms, expire_at: 1_900_000_000 }));
 const authOf = (e: Env) => e.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE_AUTH#${MCH}` });
 const localRows = (e: Env) => new Map(e.table.rows("local").map((row) => [`${String(row["pk"])}/${String(row["sk"])}`, row]));
 
@@ -229,6 +231,25 @@ describe.each(FORMS)("同じ要求の使い回しを断る守り（%s）", (form
     expect((await inputs({ jti: "again" })).statusCode).toBe(200);
   });
 
+  it("控えが前の列（移した後は、写した行）だけにある proof も、proof の行だけにある proof も断る", async () => {
+    const { e, inputs } = await pc(form, { recent_jtis: [`${NOW - 1_000}:column-only`] });
+    seedProof(e, "row-only", NOW - 1_000);
+    for (const jti of ["column-only", "row-only"]) {
+      const replay = await inputs({ jti });
+      expect([jti, replay.statusCode, bodyOf(replay)["reason"]]).toEqual([jti, 401, "dpop_replayed"]);
+    }
+    expect((await inputs({ jti: "fresh" })).statusCode).toBe(200);
+  });
+
+  it("照らした後に同じ proof の行ができていれば、確定しない", async () => {
+    const { e } = await pc(form);
+    const machine = (await readMachine(e.userDb, OWNER as never, MCH as never))!;
+    const commit = (nowMs: number) => commitMachineRequest(e.userDb, machine, { jti: "late", iat: 0, nextServerNonce: "n", tokenUse: "current" }, { nowMs, expectState: "online", rotation: "promote", advanceNonce: true });
+    seedProof(e, "late", NOW);
+    expect(await commit(NOW + 599_999)).toBe("conflict");
+    expect(await commit(NOW + 600_000)).toBe("ok");
+  });
+
   it("並んで届いた同じ proof は、片方だけを通す", async () => {
     const { inputs } = await pc(form);
     const statuses = (await Promise.all([inputs({ jti: "twin" }), inputs({ jti: "twin" })])).map(({ statusCode }) => statusCode);
@@ -284,6 +305,16 @@ describe.each(FORMS)("同じ要求の使い回しを断る守り（%s）", (form
   });
 });
 
+describe("前の形で受けた proof の控え", () => {
+  it("前の列と proof の行の両方に、同じトランザクションで書く", async () => {
+    const { e, inputs } = await pc("前の形");
+    expect((await inputs({ jti: "both" })).statusCode).toBe(200);
+    expect(machineRowNow(e)?.["recent_jtis"]).toContain(`${NOW}:both`);
+    const keys = e.table.transactions.at(-1)?.map(({ key }) => `${key.pk}/${key.sk}`);
+    expect(keys).toEqual(expect.arrayContaining([`USER#${OWNER}/MACHINE#${MCH}`, `PROOF#${MCH}/${sha256Hex("both")}`]));
+  });
+});
+
 describe("新しい形だけの守り", () => {
   it("移す前に受けた proof を、移した後も断る", async () => {
     const { e, inputs } = await pc("前の形");
@@ -291,15 +322,6 @@ describe("新しい形だけの守り", () => {
     splitStored(e.table, machineKeyOf());
     const replay = await inputs({ jti: "before-move" });
     expect([replay.statusCode, bodyOf(replay)["reason"]]).toEqual([401, "dpop_replayed"]);
-  });
-
-  it("照らした後に同じ proof の行ができていれば、確定しない", async () => {
-    const { e } = await pc("新しい形");
-    const machine = (await readMachine(e.userDb, OWNER as never, MCH as never))!;
-    const commit = (nowMs: number) => commitMachineRequest(e.userDb, machine, { jti: "late", iat: 0, nextServerNonce: "n", tokenUse: "current" }, { nowMs, expectState: "online", rotation: "promote", advanceNonce: true });
-    e.table.seed("local", writeRow(machineProofCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id: MCH, proof_sha256: sha256Hex("late"), received_ms: NOW, expire_at: 1_900_000_000 }));
-    expect(await commit(NOW + 599_999)).toBe("conflict");
-    expect(await commit(NOW + 600_000)).toBe("ok");
   });
 
   it("proof の行は 600 秒より前に消えない期限を持つ", async () => {

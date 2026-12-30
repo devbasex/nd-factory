@@ -82,6 +82,8 @@ export const sessionName = z.string().min(1).max(SESSION_NAME_MAX);
 export const REPOSITORY_BRANCHES_MAX = 30;
 export const repositoryFacts = z.strictObject({ ndf: z.boolean(), branches: z.array(branchName).max(REPOSITORY_BRANCHES_MAX), github_login: githubLogin.optional() });
 export type RepositoryFacts = z.infer<typeof repositoryFacts>;
+// 行に置く値。branches が無い行は、ブランチの一覧を sessionBranchesRow に分けた新しい形である
+const storedRepositoryFacts = repositoryFacts.partial({ branches: true });
 
 // 1 つのセッションに選んで渡せるシークレットの数。アカウントの全部を渡すミッションのセッションでは、1 回に届ける数
 export const SESSION_SECRETS_MAX = 64;
@@ -125,7 +127,7 @@ const sessionContainerColumns = {
   // このセッションに証明を出すと決めたクラウド（docs/nd-factory/detail/secrets.md の「渡し方」）。無ければ、どの証明も出さない。始める・再開するときに書く
   clouds: z.array(cloudName).max(cloudName.options.length).optional(),
   // マシンがまだ知らせていなければ無い
-  repository_facts: repositoryFacts.optional(),
+  repository_facts: storedRepositoryFacts.optional(),
   // 相談のセッションだけ
   consultation: consultation.optional(),
   push: consultationPush.optional(),
@@ -203,6 +205,14 @@ const sessionContainerRowV1 = overwriteRow(1, sessionContainerColumns);
 export const sessionContainerRow = overwriteRow(2, { ...sessionContainerColumns, account_group: sessionAccountGroup.optional() });
 export type SessionContainerRow = z.infer<typeof sessionContainerRow>;
 export const sessionContainerKey = (row: Pick<SessionContainerRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `CONTAINER#${row.session_id}` });
+
+// セッションのコンテナの行から分けた、リポジトリのブランチの一覧（MACHINE#<マシン> / BRANCHES#<セッションの ID>）。上書き。
+// 読むのは、session_containers.list でブランチの一覧を頼まれたときだけ
+export const SESSION_BRANCHES_PREFIX = "BRANCHES#";
+export const sessionBranchesRow = overwriteRow(1, { machine_id: idOf("mch"), session_id: idOf("ses"), branches: repositoryFacts.shape.branches });
+export type SessionBranchesRow = z.infer<typeof sessionBranchesRow>;
+export const sessionBranchesKey = (row: Pick<SessionBranchesRow, "machine_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `${SESSION_BRANCHES_PREFIX}${row.session_id}` });
+export const sessionBranchesCodec = rowCodec({ latest: { version: 1, schema: sessionBranchesRow }, writeVersion: 1, keyOf: sessionBranchesKey });
 
 // 渡したことのあるシークレット（TEAM#<チーム> / GIVEN#<利用者>#<シークレット>）。プロジェクトとチームの置き場の分だけを、その人のセッションへ渡すたびに上書きする。
 // 席を外すときに、元のサービスで替える値の名前を持ち主に出す。操作の記録は ID だけを持ち、人とチームで引けないので分けて持つ

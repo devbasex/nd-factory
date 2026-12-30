@@ -1,5 +1,5 @@
 import { FIRST_ACCOUNT_GROUP } from "@nd-factory/contracts/rows/account-groups";
-import { isPausedContainer, type MachineRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { isPausedContainer, type MachineRow, type RepositoryFacts, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { isSelf } from "@nd-factory/core/auth";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
@@ -14,6 +14,7 @@ import { withoutTexts } from "../handovers.ts";
 import { EMPTY_LIST, readsOwnLocal } from "../visibility.ts";
 import { wakeMachines } from "../wake.ts";
 import { carriedCopies, isMoveOn, usableCarries } from "../session-carries.ts";
+import { repositoryFactsReader } from "../session-branches.ts";
 import { isAwaited } from "../session-moves.ts";
 import { shownExtension } from "../context-extensions.ts";
 
@@ -75,6 +76,7 @@ type ValueOf<F extends (...args: never[]) => Promise<ReadonlyMap<string, unknown
 
 // 行の外から引いた値。undefined の欄は出さない
 type Looked = {
+  readonly repository_facts: RepositoryFacts | null;
   readonly isPausable: boolean;
   readonly isLocalEnvOn: boolean;
   readonly isOwnerLogin: boolean;
@@ -86,7 +88,7 @@ type Looked = {
 };
 
 // 一覧に出す 1 行
-function listedRow(row: SessionContainerRow, { isPausable, isLocalEnvOn, isOwnerLogin, ...looked }: Looked) {
+function listedRow(row: SessionContainerRow, { repository_facts, isPausable, isLocalEnvOn, isOwnerLogin, ...looked }: Looked) {
   const { machine_id, session_id, project_id, repository, branch, state, step, problem, unsaved, created_at, updated_at } = row;
   return {
     machine_id,
@@ -96,7 +98,7 @@ function listedRow(row: SessionContainerRow, { isPausable, isLocalEnvOn, isOwner
     branch,
     name: row.name ?? null,
     short_id: row.short_id ?? null,
-    repository_facts: row.repository_facts ?? null,
+    repository_facts,
     consultation: shownConsultation(row),
     continued_run: row.continued_run ?? null,
     dismissed_runs: row.dismissed_runs ?? [],
@@ -123,7 +125,7 @@ function listedRow(row: SessionContainerRow, { isPausable, isLocalEnvOn, isOwner
 function listHandler(deps: LocalDeps): Handler {
   return async (raw, ctx) => {
     const { principal } = ctx;
-    const wanted = (raw as { readonly machine_id?: string }).machine_id;
+    const { machine_id: wanted, branches: isBranchesAsked = false } = raw as { readonly machine_id?: string; readonly branches?: true };
     if (!readsOwnLocal(principal)) return EMPTY_LIST;
     const machines = (await readOwnerMachines(ctx.db, principal.userId, false)).filter((m) => m.state !== "deleted" && (wanted === undefined || m.machine_id === wanted));
     const [read, hidden, marks] = await Promise.all([
@@ -139,6 +141,7 @@ function listHandler(deps: LocalDeps): Handler {
     const carries = await Promise.all(machines.map((machine, index) => usableCarries(deps, ctx.db, machine, rows[index] ?? [], ctx.clock.epochMs())));
     const carried = await Promise.all(machines.map((machine, index) => carriedCopies(deps, ctx.db, machine, rows[index] ?? [], ctx.clock.epochMs())));
     const settled = await Promise.all(machines.map((machine, index) => settledMarks(deps, ctx.db, machine, rows[index] ?? [])));
+    const facts = await Promise.all(machines.map((machine, index) => repositoryFactsReader(ctx.db, machine.machine_id, rows[index] ?? [], isBranchesAsked)));
     // 延長の待ちは、答えられる人にだけ返す（context-extension.md の「API とフロント」）
     const isExtendable = isSelf(principal) && (await deps.flags?.isOn("context_extension", principal.userId)) === true;
     // 一時停止できるかは、操作できる人にだけ返す
@@ -149,6 +152,7 @@ function listHandler(deps: LocalDeps): Handler {
     const items = rows.flatMap((of, index) =>
       of.map((row) =>
         listedRow(row, {
+          repository_facts: facts[index]?.(row) ?? null,
           isPausable: isPauseOn && pausers.has(row.machine_id) && canPause(row),
           isLocalEnvOn,
           // ミッションのセッションの AI には、グループを分けていることも見せない

@@ -11,6 +11,7 @@ import { chooseClouds } from "../session-clouds.ts";
 import { chooseSecrets } from "../session-secrets.ts";
 import { restartStart } from "../session-restarts.ts";
 import { carryFor } from "../session-carries.ts";
+import { movedBranches } from "../session-branches.ts";
 import { moveWrites, openSourceOf, retireTargetOf } from "../session-moves.ts";
 import { whenFlagOn } from "../../saas/index.ts";
 import { type Change, type ChangeItem, changeHandler } from "./changes.ts";
@@ -70,7 +71,7 @@ async function startMove(deps: LocalDeps, row: SessionContainerRow, ctx: Handler
   const checked = await resumable(deps, ctx, target, row, { secret_ids: item.secret_ids ?? row.secret_ids ?? [], clouds: item.clouds ?? row.clouds ?? [] });
   if ("result" in checked) return checked;
   const moved = moveWrites(row, target, before, { team_id: checked.can.teamId, secret_ids: [...checked.secretIds], clouds: [...checked.clouds], carried: { created_at: carry.created_at, omitted: carry.omitted } }, ctx.clock.iso());
-  return accepted(moved.row, [...moved.writes, ...checked.can.checks]);
+  return accepted(moved.row, [...moved.writes, ...(await movedBranches(ctx.db, row, { machine_id: target.machine_id, session_id: row.session_id })), ...checked.can.checks]);
 }
 
 // 止まっているセッションを、照らしを通して始める指示に替える。別の PC へ移す準備の途中なら、取りやめる。前に作ったコピーは消し、古い中身で続けさせない
