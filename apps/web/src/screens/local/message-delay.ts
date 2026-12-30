@@ -28,6 +28,20 @@ export function delayReasonOf({ machine, session, held }: Reasoned): MessageKey 
   return state?.kind === "waiting" ? "local.message.delay.waiting" : "local.message.delay.unknown";
 }
 
+// PC につながらないか、人が止めている間の理由。これらを片付けるまで、端末の様子は変わっても分からない
+const BLOCKED_FIRST: ReadonlySet<MessageKey> = new Set(["local.message.delay.resting", "local.message.delay.offline", "local.message.delay.paused", "local.control.paused.held"]);
+
+type Input = Pick<ListRow<"local_inputs.list">, "state" | "held" | "cause">;
+
+/** 端末に書きかけの文があるので待たせている入力か（docs/nd-factory/detail/machine-messages.md の「文を待たせる理由」） */
+export const isHeldByDraft = ({ state, held }: Input): boolean => state === "pending" && held?.reason === "terminal_draft";
+
+/** nd ランタイムか API が知らせた、その文だけの理由と次にすること。待っている間は書きかけの文、渡せなかった後は待つ上限。無ければ null */
+export function ownReasonOf(input: Input, delayReason: MessageKey): MessageKey | null {
+  if (input.state === "failed" && input.cause === "wait_expired") return "local.message.expired";
+  return isHeldByDraft(input) && !BLOCKED_FIRST.has(delayReason) ? "local.message.delay.draft" : null;
+}
+
 /** 目安の時間を過ぎても渡っていないか */
 export const isDelayed = (input: Pick<ListRow<"local_inputs.list">, "state" | "created_at">, now: number): boolean =>
   (input.state === "pending" || input.state === "claimed") && now - Date.parse(input.created_at) > DELIVERY_TARGET_MS;

@@ -22,6 +22,7 @@
       "unconfirmed": "Claude could not be confirmed to have received the message, so send it again if it does not appear in the conversation",
       "failedShort": "Not sent",
       "unconfirmedShort": "Delivery unknown",
+      "expired": "Not delivered within the waiting limit (24 hours, or 30 days for a paused session), so delivery was cancelled. Send it again",
       "resend": "Send again",
       "remove": "Remove",
       "returned": "The message is back in the input field. Check it, then send it",
@@ -65,6 +66,7 @@
       "delay": {
         "offline": "Your machine is offline. The message is delivered when it is back online",
         "paused": "Your machine is paused. The message is delivered when you resume it",
+        "draft": "Not delivered yet because the terminal on your machine has unsent text. Send or clear that text and the message is delivered",
         "asking": "Claude is waiting for an answer to a question. The message is delivered after you answer",
         "terminal": "Claude Code is stopped at a confirmation screen, so the message has not reached it yet. Answer in the terminal and the message is delivered",
         "working": "Claude reads it at the next break between tools or when the response ends",

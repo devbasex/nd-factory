@@ -33,7 +33,10 @@
         "estimate": "Estimate: {{text}}",
         "organizer": "Started by organizer: {{title}}",
         "others": "Waiting for someone else",
-        "sent": "Answer sent"
+        "sent": "Answer sent",
+        "unconfirmed": "Requests whose sender could not be confirmed",
+        "sharedBy_one": "{{count}} run is waiting for this approval",
+        "sharedBy_other": "{{count}} runs are waiting for this approval"
       },
       "empty": {
         "waiting": "Nothing is waiting for you"
@@ -164,6 +167,20 @@
         "waiting": "Waiting for registration",
         "openSettings": "Open repository settings",
         "askOwner": "Ask a team owner to register the repository"
+      },
+      "unconfirmed": {
+        "note": "We can't confirm that the sender is still waiting, so you can read these but not answer them. They return to the waiting list once confirmed.",
+        "noReason": "No reason was reported.",
+        "originUnreadable_one": "The origin of {{count}} sub-repository could not be read.",
+        "originUnreadable_other": "The origins of {{count}} sub-repositories could not be read.",
+        "trackerUnreadable_one": "{{count}} issue tracker could not be read.",
+        "trackerUnreadable_other": "{{count}} issue trackers could not be read.",
+        "outputBroken_one": "{{count}} NDF output was broken and could not be read.",
+        "outputBroken_other": "{{count}} NDF outputs were broken and could not be read.",
+        "itemUnknown_one": "{{count}} request had an unknown format.",
+        "itemUnknown_other": "{{count}} requests had an unknown format.",
+        "limitExceeded_one": "{{count}} request was left out because the list hit its limit.",
+        "limitExceeded_other": "{{count}} requests were left out because the list hit its limit."
       }
     }
   }

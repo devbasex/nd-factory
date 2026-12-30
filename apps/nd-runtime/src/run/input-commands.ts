@@ -4,9 +4,10 @@ import type { SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import { commandLineOf, type ParsedCommand, parseBuiltinCommand } from "@nd-factory/contracts/session-commands";
 import { keyOf } from "../conversations.ts";
 import type { RelayedSessions } from "../relay-switch.ts";
-import { type CommandSituation, commandStep, type TypedCommand } from "../session-commands.ts";
+import { type CommandSituation, commandStep, HELD_BY_DRAFT, type TypedCommand } from "../session-commands.ts";
 import type { SessionNotice } from "../sessions.ts";
 import type { RunBase } from "./base.ts";
+import type { HeldReports } from "./input-holds.ts";
 import type { Notices } from "./notices.ts";
 import type { Readings } from "./readings.ts";
 import { type Cancelled, conversationOf, placeOf, type ReceivedInputs } from "./received-inputs.ts";
@@ -18,10 +19,11 @@ export type InputCommandsDeps = {
   readonly relayed: RelayedSessions;
   readonly readings: Readings;
   readonly notices: Notices;
+  readonly holds: HeldReports;
   readonly jobs: Pick<SessionJobs, "command_terminal" | "type_command">;
 };
 
-export function createInputCommands({ log, now, status }: RunBase, { received, relayed, readings, notices, jobs }: InputCommandsDeps) {
+export function createInputCommands({ log, now, status }: RunBase, { received, relayed, readings, notices, holds, jobs }: InputCommandsDeps) {
   /** 許す命令の入力（入力の ID ごと。メモリ）。この nd ランタイムが claimed を記したもの・打った会話と命令・まだ返していない結果 */
   const claimed = new Set<string>();
   const typedCommands = new Map<string, TypedCommand & { readonly sessionId: string }>();
@@ -40,7 +42,11 @@ export function createInputCommands({ log, now, status }: RunBase, { received, r
   const typeClaimed = async (input: MachineInput, parsed: ParsedCommand, notice: SessionNotice | undefined): Promise<void> => {
     claimed.delete(input.input_id);
     const again = await terminalOf(notice, false);
-    if (notice === undefined || again === "gone" || again === "draft") return report(input.input_id, { state: "failed", failure: "not_delivered" });
+    if (again === "draft") {
+      log("command_not_typed", { ...placeOf(input), reason: again });
+      return report(input.input_id, HELD_BY_DRAFT);
+    }
+    if (notice === undefined || again === "gone") return report(input.input_id, { state: "failed", failure: "not_delivered" });
     const result = again === "ready" ? await jobs.type_command({ ...conversationOf(notice), line: commandLineOf(parsed) }) : "busy";
     if (result === "typed" || result === "half") typedCommands.set(input.input_id, { command: parsed.command, at: now(), sessionId: notice.sessionId });
     if (result === "typed") return;
@@ -75,13 +81,15 @@ export function createInputCommands({ log, now, status }: RunBase, { received, r
           report(input.input_id, step.result);
           if (step.result.state === "claimed") claimed.add(input.input_id);
         } else if (step.kind === "type") await typeClaimed(input, parsed, notice);
+        // 書きかけは消えたが、応答の途中などでまだ待つ。前に知らせた理由を消す
+        else if (input.state === "pending") report(input.input_id, { state: "pending" });
       }
     },
-    /** 命令の結果。サーバーの今の状態と同じなら返さない（claimed を記せた後） */
+    /** 命令の結果。サーバーの今の値と同じなら返さない（claimed か、待たせている理由を記せた後） */
     results: (): InputResult[] =>
-      received.list.flatMap(({ input_id, state }) => {
-        const result = reports.get(input_id);
-        return result === undefined || result.state === state ? [] : [result];
+      received.list.flatMap((input) => {
+        const result = reports.get(input.input_id);
+        return result === undefined || !holds.isNews(input, result) ? [] : [result];
       }),
     /** 応答の停止 `stop` が添えた命令を、打つ前なら外す */
     cancel: ({ input_id, state }: MachineInput, stop: MachineInput): Cancelled => {

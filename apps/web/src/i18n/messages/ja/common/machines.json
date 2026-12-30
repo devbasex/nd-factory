@@ -1,7 +1,7 @@
 {
   "errors": {
     "reason": {
-      "machine_offline": "PC に接続できません",
+      "machine_offline": "PC に接続できません。PC が起動していて、ネットワークに接続しているかを確認してください",
       "local_env_not_running": "検証環境が動いていません。「動かす」を押してから開いてください",
       "local_env_removing": "検証環境を消しているため、操作できません",
       "not_machine_owner": "所有PC ではないか、登録を解除した PC です。所有PC から選んでください",
@@ -17,7 +17,7 @@
       "docker_too_old": "PC の Docker が古いです。26 以降に上げてから、やり直してください",
       "github_login_required": "PC の GitHub のログインが必要です。認証を設定してから、やり直してください",
       "claude_login_required": "PC の Claude のログインが必要です。認証を設定してから、やり直してください",
-      "runtime_outdated": "PC の nd ランタイムが古いため、この操作（シークレットの受け取り・相談・実行の続き・コンテナの ndf設定の変更・PC からの転送）を扱えません。PC で nd ランタイムを更新してから、やり直してください",
+      "runtime_outdated": "PC の nd ランタイムが古いため、この操作を使えません。nd ランタイムを更新すると、使えるようになります",
       "machine_key_retired": "このキーは停止したキーなので登録できません。PC で `node nd-runtime.mjs init --new-key` を実行してキーを再作成し、新しいフィンガープリントを入力してください",
       "login_in_progress": "同じ相手のログインか、認証を削除する操作を進めています。終えるか取り消してから始めてください。",
       "auth_name_required": "Claude アカウント名を入力してください。",

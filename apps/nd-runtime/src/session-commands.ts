@@ -1,6 +1,6 @@
 import type { InputResult, MachineInput } from "@nd-factory/contracts/machine-endpoint";
 import { BUILTIN_COMMANDS, type BuiltinCommand, SESSION_SKILLS_MAX, SKILL_DESCRIPTION_MAX, type SessionCommands, type SessionSkill, skillName } from "@nd-factory/contracts/session-commands";
-import { isSessionContainer } from "@nd-factory/contracts/rows/local";
+import { heldInput, isSessionContainer } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
 
 // 会話で使える命令の一覧を作る部分（docs/nd-factory/detail/machine-inputs.md の「一覧を送る」）。
@@ -103,15 +103,19 @@ export type CommandSituation = {
   readonly now: number;
 };
 
+/** 端末に人の書きかけの文があるので、渡す前のまま待たせている結果 */
+export const HELD_BY_DRAFT = { state: "pending", held: heldInput("terminal_draft") } as const satisfies Omit<InputResult, "input_id">;
+
 /**
  * 命令の入力の次の一歩。report はサーバーへ返す結果、type は端末へ打つ、wait は何もしない。
- * 渡す前は、打てる端末なら claimed を記す。書きかけがあれば待たずに届いていないと返す。claimed を記した後に 1 度だけ打ち、打った後は打ち直さない。
+ * 渡す前は、打てる端末なら claimed を記す。書きかけがあれば、理由を付けて渡す前のまま待たせる。claimed を記した後に 1 度だけ打ち、打った後は打ち直さない。
  * 起こし直して、打ったかが分からない claimed の入力は、届いたか確かめられないと返す
  */
 export function commandStep(input: Pick<MachineInput, "state">, s: CommandSituation): { kind: "report"; result: Omit<InputResult, "input_id"> } | { kind: "type" } | { kind: "wait" } {
   const report = (state: InputResult["state"], failure?: InputResult["failure"]) => ({ kind: "report" as const, result: { state, ...(failure === undefined ? {} : { failure }) } });
   if (input.state === "pending") {
-    if (s.terminal === "gone" || s.terminal === "draft") return report("failed", "not_delivered");
+    if (s.terminal === "gone") return report("failed", "not_delivered");
+    if (s.terminal === "draft") return { kind: "report", result: HELD_BY_DRAFT };
     return s.terminal === "ready" ? report("claimed") : { kind: "wait" };
   }
   if (s.typed === undefined) return s.claimed ? { kind: "type" } : report("failed", "unconfirmed");
