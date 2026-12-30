@@ -574,8 +574,9 @@ describe("課題の読み取り（GraphQL）", () => {
 
   it("Pull Request の変更の量と、先頭のコミットの検査の結果を返す", async () => {
     const head = "0123456789abcdef0123456789abcdef01234567";
+    const contexts = { totalCount: 1, checkRunCountsByState: [{ state: "COMPLETED", count: 1 }], statusContextCountsByState: [] };
     const answer = (state: string | null) => () =>
-      Response.json({ data: { repository: { pullRequest: { headRefOid: head, changedFiles: 2, additions: 30, deletions: 4, commits: { nodes: [{ commit: { statusCheckRollup: state === null ? null : { state } } }] } } } } });
+      Response.json({ data: { repository: { pullRequest: { headRefOid: head, changedFiles: 2, additions: 30, deletions: 4, commits: { nodes: [{ commit: { status: null, statusCheckRollup: state === null ? null : { state, contexts } } }] } } } } });
     const read = (state: string | null) => app(answer(state)).github.pullRequest(1001, "acme/Web", 5);
     expect(await read("SUCCESS")).toEqual({ head_sha: head, changed_files: 2, changed_lines: 34, ci: "success" });
     expect((await Promise.all(["FAILURE", "ERROR", "PENDING", "EXPECTED", null].map(read))).map((r) => (r as { ci: string }).ci)).toEqual(["failure", "failure", "pending", "pending", "none"]);

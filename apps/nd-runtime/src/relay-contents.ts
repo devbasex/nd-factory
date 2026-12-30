@@ -1,3 +1,4 @@
+import { MERGE_CHECK_CONTEXT } from "@nd-factory/contracts/pull-ci";
 import type { DocumentTarget } from "@nd-factory/contracts/relay-rules";
 import { clipRelayExcerpt, PULL_TITLE_MAX, RELAY_FILES_MAX, RELAY_PATH_MAX, type RelayChanges, type RelayContent, type RelayEvidence } from "@nd-factory/contracts/rows/decisions";
 import type { Clock } from "@nd-factory/core/clock";
@@ -83,10 +84,11 @@ const CHECK_RESULTS: Readonly<Record<string, CheckResult>> = {
   STARTUP_FAILURE: "failed",
 };
 
-/** 同じ名前のチェックは、後に始まったもの（再実行）だけを数える */
+/** 同じ名前のチェックは、後に始まったもの（再実行）だけを数える。nd-factory が付ける承認のチェックは、CI でないので数えない */
 function checksOf(checks: readonly Check[]): Record<CheckResult, number> {
   const latest = new Map<string, Check>();
   for (const one of checks) {
+    if (one.context === MERGE_CHECK_CONTEXT) continue;
     const key = JSON.stringify([one.workflowName ?? null, one.name ?? one.context ?? null]);
     const before = latest.get(key);
     if (before === undefined || (one.startedAt ?? "") >= (before.startedAt ?? "")) latest.set(key, one);
