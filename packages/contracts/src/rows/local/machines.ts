@@ -2,6 +2,7 @@ import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { pluginName, PLUGINS_MAX, PLUGIN_UNPLACED_REASONS } from "../../plugins.ts";
 import { rowCodec } from "../../row-codec.ts";
+import { DISCONNECTIONS_MAX } from "../../triage-window.ts";
 import { commitSha, utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex } from "../common.ts";
 import { containerId } from "./conversation-ids.ts";
@@ -26,6 +27,9 @@ export const keyStorage = z.enum(["secure_enclave", "tpm", "file"]);
 export const collectorState = z.enum(["running", "not_running", "docker_unavailable", "not_used"]);
 export const machineState = z.enum(["pending", "online", "suspended", "deleted"]);
 export const placeState = z.enum(["running", "stopped", "removed"]);
+
+// PC の接続が切れていた間の 1 件
+export const disconnection = z.strictObject({ from: utcDateTime, to: utcDateTime });
 
 // 置き場（コンテナ）の 1 件
 export const placeEntry = z.object({
@@ -82,6 +86,8 @@ const machineColumns = {
   deleted_at: utcDateTime.optional(),
   removal_kind: z.enum(["no_longer_used", "compromised", "owner_deleted"]).optional(),
   last_heartbeat_at: utcDateTime.optional(),
+  // 近ごろ接続が切れていた間（古い順）。捌く期限から除くのに使う（#3606。triage-window.ts）。切れたことが無ければ無い
+  disconnections: z.array(disconnection).max(DISCONNECTIONS_MAX).optional(),
   runtime_version: z.string().min(1).max(64).optional(),
   // 最後に知らせた、nd ランタイムが使える機能の名前。この項目ができる前の行には無い
   runtime_features: z.array(z.string().min(1).max(64)).max(RUNTIME_FEATURES_MAX).optional(),

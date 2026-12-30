@@ -1,7 +1,7 @@
 import { isAnswerable } from "./answerable.ts";
 import { NDF_UNFINISHED_RESULTS } from "./ndf-run.ts";
 import type { FailureAsk, QueueItem, QueueRun, SessionQueue } from "./rows/local.ts";
-import { TRIAGE_WINDOW_MS } from "./triage-window.ts";
+import { type Disconnection, TRIAGE_WINDOW_MS, triageWait } from "./triage-window.ts";
 
 // キューの失敗を、だれが受け持つかを決める（#1084・#1330・#1507・#1656。docs/nd-factory/detail/decisions.md の「キューの失敗を会話へ自動で頼む」）。
 // 失敗は種類によらず人に出さない。計画・レフェリー・会話（バトラーか、いなければオーガナイザー）が受け持ち、期限を過ぎたら次の段（頼み直す・オーガナイザーへ上げる）へ頼む。
@@ -46,8 +46,8 @@ const ADDED_WAITS_REASON = "流している間に、本文の着手の条件へ�
 const STOP_RESULTS: ReadonlySet<string> = new Set(["stopped", "lost"]);
 
 /**
- * 計画が待たせている止まった実行か（#1864）。止まりでなく、待てば進む。計画が条件待ちか切り出した Issue として待たせている（nd ランタイムが読んだ `held`）か、
- * 理由が着手の条件が足された止まりのもの。`held` は理由の文に依らず、ラベルを読む前の実行は理由の文で見分ける
+ * 計画が待たせている止まった実行か（#1864）。止まりでなく、待てば進む。計画が条件待ちか切り出した Issue として待たせているか、待機か条件待ちに置いた項目が送る上限から外れた（#3595）もの（どちらも nd ランタイムが付けた `held`）か、
+ * 理由が着手の条件が足された止まりのもの。`held` は理由の文に依らず、印の無い実行は理由の文で見分ける
  */
 export const isPlanWaitStop = (run: Pick<QueueRun, "result" | "reason" | "held">): boolean => STOP_RESULTS.has(run.result) && (run.held === true || (run.reason ?? "").startsWith(ADDED_WAITS_REASON));
 
@@ -108,7 +108,8 @@ export type StopHolder = { readonly by: "plan" | "referee" | Triager; readonly u
 type Triager = keyof typeof TRIAGE_WINDOW_MS;
 /**
  * 失敗の段を決めるのに要る値。triager は今捌ける会話の役（無ければ null）、organizer はオーガナイザーの会話があるか（分からなければ true とする）、
- * asks は同じ失敗へ会話へ頼んだ時刻と役の並び（頼んだ順）、escalatedAt は人へ回した印の時刻
+ * asks は同じ失敗へ会話へ頼んだ時刻と役の並び（頼んだ順）、escalatedAt は人へ回した印の時刻、
+ * disconnections は捌く会話のある PC の接続が切れていた間
  */
 export type StopFacts = {
   readonly owner: StopOwner;
@@ -117,17 +118,19 @@ export type StopFacts = {
   readonly organizer?: boolean;
   readonly asks: readonly FailureAsk[];
   readonly escalatedAt: string | null;
+  readonly disconnections: readonly Disconnection[];
 };
 
 /**
  * 失敗の今の段（#1656。decisions.md の「期限を過ぎたとき」）。
  * held は受け持つ者がいる（期限まで人に出さず、頼みもしない）。ask は今会話へ頼む（first は初めの頼み・again は同じ会話へ頼み直す・organizer はオーガナイザーへ上げる）。
- * unhandled は段を尽くしても捌かれなかった（API が人へ回した印を書く）。escalated は人へ回した印がある。orphan は捌く会話が無い（セッションごとに再開を案内する）
+ * unhandled は段を尽くしても捌かれなかった（API が人へ回した印を書く）。disconnected は PC の接続が長く切れていて捌けなかった（同じく人へ出す。#3606）。escalated は人へ回した印がある。orphan は捌く会話が無い（セッションごとに再開を案内する）
  */
 export type FailureStage =
   | { readonly kind: "held"; readonly holder: StopHolder }
   | { readonly kind: "ask"; readonly to: "first" | "again" | "organizer" }
   | { readonly kind: "unhandled" }
+  | { readonly kind: "disconnected" }
   | { readonly kind: "escalated" }
   | { readonly kind: "orphan" };
 
@@ -144,16 +147,17 @@ function nextStage(asks: readonly FailureAsk[], organizer: boolean): FailureStag
 
 /**
  * 失敗の今の段。期限は、最後に頼んだ時刻と、失敗が今の形で初めて届いた時刻の遅い方から数える。計画とレフェリーの受け持ち（段 0）は、まだ頼んでいない間だけで、
- * 期限はオーガナイザーと同じ長さ。期限を過ぎたら次の段へ頼み、捌く会話が無ければ orphan にする
+ * 期限はオーガナイザーと同じ長さ。PC の接続が切れている間は進めない。期限を過ぎたら次の段へ頼み、捌く会話が無ければ orphan にする
  */
-export function failureStage({ owner, since, triager, organizer = true, asks, escalatedAt }: StopFacts, nowMs: number): FailureStage {
+export function failureStage({ owner, since, triager, organizer = true, asks, escalatedAt, disconnections }: StopFacts, nowMs: number): FailureStage {
   if (isEscalated(since, escalatedAt)) return { kind: "escalated" };
   const last = asks.at(-1);
   const by: StopHolder["by"] | null = last !== undefined ? (last.by ?? "organizer") : owner === "conversation" ? null : owner;
   const start = last === undefined ? since : laterOf(since, last.at);
-  if (by !== null && start !== null) {
-    const untilMs = Date.parse(start) + windowOf(by);
-    if (nowMs < untilMs && (triager !== null || by === "plan" || by === "referee")) return { kind: "held", holder: { by, until: new Date(untilMs).toISOString() } };
+  if (by !== null && start !== null && (triager !== null || by === "plan" || by === "referee")) {
+    const wait = triageWait(Date.parse(start), windowOf(by), disconnections, nowMs);
+    if (wait.kind === "held") return { kind: "held", holder: { by, until: new Date(wait.untilMs).toISOString() } };
+    if (wait.kind === "disconnected") return { kind: "disconnected" };
   }
   const next = nextStage(asks, organizer);
   return next.kind === "ask" && triager === null ? { kind: "orphan" } : next;

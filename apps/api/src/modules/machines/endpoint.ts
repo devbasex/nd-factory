@@ -13,7 +13,7 @@ import type { CarryAnswer } from "../local/session-carries.ts";
 import { featureUsageForOwner } from "../saas/feature-usage.ts";
 import type { ApprovalMachineRoutes, ResentAudit } from "../decisions/session.ts";
 import type { Id } from "@nd-factory/core/ids";
-import { heartbeatsCreate } from "./heartbeats.ts";
+import { disconnectedSet, heartbeatsCreate } from "./heartbeats.ts";
 import { detachReport } from "./machine-detaches.ts";
 import { cutMachine } from "./registry.ts";
 import { judgeRequestRate } from "./limits.ts";
@@ -825,7 +825,7 @@ async function runtimeUpdatesCreate(exchange: Exchange): Promise<HttpResponse> {
     const { release, downloads } = deps;
     return { release: release === null || release.manifest === null || downloads === null ? null : { version: release.version, url: downloads.url, manifest: release.manifest }, wanted, ...(runtime.runtime_features.includes("runtime_container") ? { auto_update: auth.row.runtime_auto_update ?? true } : {}) };
   };
-  return commitAndReply(exchange, [...ownAudit()], bodyOf, { last_heartbeat_at: nowIso, ...runtime, ...(update === undefined ? {} : { runtime_update: update }) });
+  return commitAndReply(exchange, [...ownAudit()], bodyOf, { last_heartbeat_at: nowIso, ...disconnectedSet(auth.row, nowMs), ...runtime, ...(update === undefined ? {} : { runtime_update: update }) });
 }
 
 // つながっている PC の切り離しの進みと、変更の一覧の受け取り（detail/pc-stops.md の「つながっている PC の切り離しの受け渡し」）。一覧の場所と名前は、ログにも操作の記録にも出さない

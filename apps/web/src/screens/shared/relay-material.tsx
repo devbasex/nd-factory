@@ -18,13 +18,17 @@ import { asksIssueFix } from "./release-designs.tsx";
 const ANSWER = "approvals.answer";
 export type Relay = NonNullable<Approval["relay"]>;
 
-/** 5 つの並びと元の資料。children は 5 つと重なるものを除いた元の資料。期限を過ぎて出たものにはそのことを添える。titled は枠が依頼のタイトルを出しているか */
+/** 捌かれずに人へ出た理由の文 */
+const UNHANDLED_KEYS: Partial<Record<NonNullable<Approval["triage_reason"]>, MessageKey>> = { timed_out: "local.relay.timedOut", disconnected: "local.relay.disconnected" };
+
+/** 5 つの並びと元の資料。children は 5 つと重なるものを除いた元の資料。期限を過ぎたか、PC の接続が長く切れていて出たものにはそのことを添える。titled は枠が依頼のタイトルを出しているか */
 export function RelayMaterial({ approval, titled = false, children }: { approval: Approval; titled?: boolean; children: ReactNode }) {
   const { t } = useI18n();
-  const timedOut = approval.triage_reason === "timed_out" ? <p className="nd-note" data-triage="timed_out">{t("local.relay.timedOut")}</p> : null;
+  const unhandledKey = approval.triage_reason === null ? undefined : UNHANDLED_KEYS[approval.triage_reason];
+  const unhandled = unhandledKey === undefined ? null : <p className="nd-note" data-triage={approval.triage_reason}>{t(unhandledKey)}</p>;
   return (
     <>
-      {timedOut}
+      {unhandled}
       <DecisionOutline approval={approval} titled={titled} />
       {/* 要求の承認の受け入れ条件は、承認するものそのものなので、折り畳まない（#2559） */}
       {approval.relay === null || approval.gate === "requirement" ? (
