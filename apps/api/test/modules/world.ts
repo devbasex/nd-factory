@@ -20,6 +20,7 @@ import { createAllowedDomainHandlers } from "../../src/modules/allowed-domains/i
 import { createLocalBrowserHandlers } from "../../src/modules/local-browsers/index.ts";
 import type { CatalogCopies } from "../../src/modules/plugins/catalog.ts";
 import { type ConnectorAppModuleDeps, createConnectorAppHandlers } from "../../src/modules/connectors/apps.ts";
+import { createConnectorLimitHandlers } from "../../src/modules/connectors/limits.ts";
 import { type ConfirmationModuleDeps, createConfirmationHandlers } from "../../src/modules/connectors/confirmations.ts";
 import { type ConnectionModuleDeps, createConnectionHandlers } from "../../src/modules/connectors/connections.ts";
 import { createMfaHandlers, createStepUpPorts } from "../../src/modules/mfa/index.ts";
@@ -164,6 +165,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; pl
     ...createPluginHandlers({ flags, github, log, ...(options.copies === undefined ? {} : { copies: options.copies }) }),
     ...(options.connectors === undefined ? {} : createConnectionHandlers({ ...options.connectors, flags, webOrigin: "https://app.example.com", log, clock })),
     ...createConfirmationHandlers({ flags, openArguments: options.connectors?.openArguments ?? (async () => null) }),
+    ...createConnectorLimitHandlers({ flags }),
     ...(options.sealAppSecret === undefined ? {} : createConnectorAppHandlers({ flags, sealAppSecret: options.sealAppSecret })),
     ...createUnderstandingHandlers(flags),
     ...createMfaHandlers(flags),

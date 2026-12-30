@@ -57,6 +57,8 @@
 "connector_apps.create": "connector_apps.create.json",
 "connector_apps.update": "connector_apps.update.json",
 "connector_apps.delete": "connector_apps.delete.json",
+"connector_limits.list": "connector_limits.list.json",
+"connector_limits.update": "connector_limits.update.json",
 "projects.list": "projects.list.json",
 "projects.get": "projects.get.json",
 "projects.create": "projects.create.json",

@@ -1,0 +1,6 @@
+{
+  "operations": {
+    "connector_limits.list": {},
+    "connector_limits.update": { "ownerOnly": true, "sameTarget": ["team_id", "connector"] }
+  }
+}
