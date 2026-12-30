@@ -89,6 +89,13 @@ export const JOBS = {
   // オーガナイザーの端末へ、命令を打ってよいか
   command_terminal: { params: z.strictObject({ session_id: sessionId }), result: z.enum(["ready", "wait", "draft"]) },
   type_command: { params: z.strictObject({ ...conversation, line: z.string().min(1) }), result: z.enum(["typed", "busy", "missing", "half"]) },
+  // 文を受け取れない会話を起こす。wake は起こす行を打つ、look は打たずに様子だけを見る、clear は入力欄に残った起こす行を消す。端末へ打つ文は引数に取らない。
+  // woken は打った、awake は文を受け取れる、waiting は打たずに終えた（look と clear）、working は応答の途中、draft は人の書きかけがある、choice は選択の表示で止まっている、
+  // unreadable は入力欄を見分けられないか行えたか分からない、gone は会話のプロセスが無い、elsewhere は役の端末の外で動いている、ended は役の端末が無い
+  wake_conversation: {
+    params: z.strictObject({ ...conversation, role: terminalRole, action: z.enum(["wake", "look", "clear"]) }),
+    result: z.enum(["woken", "awake", "waiting", "working", "draft", "choice", "unreadable", "gone", "elsewhere", "ended"]),
+  },
   interrupt_response: { params: z.strictObject({ ...conversation, starting: z.boolean() }), result: z.enum(["delivered", "failed"]).nullable() },
   // コマンドが待っている、ブラウザーでの承認
   browser_approval: { params: z.strictObject({ session_id: sessionId, now: nowMs }), result: browserApproval.nullable() },
