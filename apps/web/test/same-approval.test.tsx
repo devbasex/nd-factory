@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 import approvalsGetDoc from "@nd-factory/contracts/generated/dummy/approvals.get.json";
 import approvalsListDoc from "@nd-factory/contracts/generated/dummy/approvals.list.json";
-import { act, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, type ReactNode, useState } from "react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../src/app/operations.ts";
+import type { Draft, Together } from "../src/offline/outbox.ts";
 import { approvalKey, type BellItem, bellItems, countedItems } from "../src/screens/frame/bell-items.ts";
 import { WaitingLink } from "../src/screens/frame/waiting-link.tsx";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import type { Approval } from "../src/screens/shared/approval-material.tsx";
-import { useDecision } from "../src/screens/shared/decision.tsx";
+import { DecisionStatus, useDecision } from "../src/screens/shared/decision.tsx";
 import { ApprovalWaiting } from "../src/screens/waiting-detail.tsx";
 import { createDetailMarks, DetailMarksContext } from "../src/screens/shared/detail-marks.ts";
 import { type ProjectsSource, WaitingSide } from "../src/screens/waiting-list.tsx";
@@ -186,37 +187,116 @@ it("リリースの承認は、すべて同じでも 1 件ずつ数える", () =
   expect(countedItems(bellOf([{ ...FIRST, gate: "merge" }, { ...SECOND, gate: "merge" }]))).toHaveLength(2);
 });
 
-it("つながらない間の回答は両方を確定待ちに置き、取り下げると両方を取り下げる", async () => {
-  const pressed: string[] = [];
-  const withdraw = vi.fn(async (_tag: string) => "removed" as const);
-  const device = {
-    ...io.device,
-    press: async ({ targetId }: { targetId: string }) => (pressed.push(targetId), `tag-${targetId}`),
-    pendingOf: async (id: string) => (pressed.includes(id) ? { answerTag: `tag-${id}`, deadline: "2026-01-02T06:00:00.000Z" } : null),
-    // 端末の列が変わった知らせの代わりに、登録した確かめを後で呼ぶ
-    watch: (check: () => void) => ((notify = check), () => {}),
-    withdraw,
-  };
-  let notify = () => {};
-  const offline = { ...io, online: () => false, device } as unknown as ScreenIo;
-  const { client } = clientOf({});
-  const twins = [{ ids: { approval_id: SECOND.approval_id }, targetId: SECOND.approval_id, version: 5 }];
-  const reload = () => {};
-  function Probe() {
-    const decision = useDecision({ client: client as unknown as RouteClient<"R6">, io: offline, op: "approvals.answer", ids: { approval_id: FIRST.approval_id }, targetId: FIRST.approval_id, projectId: FIRST.project_id, returnTo: "/", reload, twins, onConfirmed: () => {} });
-    return (
-      <>
-        <button type="button" onClick={() => decision.submit({ answer: "approved" }, { version: 3, material_digest: DIGEST }, [])}>答える</button>
-        {decision.pending === null ? null : <button type="button" onClick={decision.withdraw}>取り下げる</button>}
-      </>
-    );
+describe("つながらない間にまとめて押した回答の取り下げ", () => {
+  type Pending = { answerTag: string; deadline: string; together?: Together };
+  const TWIN = { ids: { approval_id: SECOND.approval_id }, targetId: SECOND.approval_id, version: 5 };
+  const NOT_WITHDRAWN = "取り下げたことを確認できませんでした";
+
+  /** 確定待ちを覚える端末。waiting は対象ごとの確定待ちで、ページを開き直しても残る */
+  function deviceOf() {
+    const waiting = new Map<string, Pending>();
+    const checks = new Set<() => void>();
+    const device = {
+      ...io.device,
+      press: async ({ targetId, together }: Draft) => {
+        waiting.set(targetId, { answerTag: `tag-${targetId}`, deadline: "2026-01-02T06:00:00.000Z", ...(together === undefined ? {} : { together }) });
+        return `tag-${targetId}`;
+      },
+      pendingOf: async (id: string) => waiting.get(id) ?? null,
+      withdraw: async (tag: string): Promise<"removed" | "held"> => (waiting.delete(tag.replace("tag-", "")), "removed"),
+      watch: (check: () => void) => (checks.add(check), () => checks.delete(check)),
+    };
+    const notify = () => act(async () => checks.forEach((check) => check()));
+    return { device, waiting, notify };
   }
-  const { host } = render(<Probe />);
-  click(buttonNamed(host, "答える"));
-  await settle();
-  expect(pressed).toEqual([FIRST.approval_id, SECOND.approval_id]);
-  await act(async () => notify());
-  click(buttonNamed(host, "取り下げる"));
-  await settle();
-  expect(withdraw.mock.calls.map(([tag]) => tag)).toEqual([`tag-${FIRST.approval_id}`, `tag-${SECOND.approval_id}`]);
+
+  /** 依頼の答えの口を開く。seen は、一覧に見えている同じ承認を待つほかの依頼で、「一覧が変わる」で空になる */
+  function open({ device }: ReturnType<typeof deviceOf>, row: ApprovalRow, seen: readonly (typeof TWIN)[]) {
+    const offline = { ...io, online: () => false, device } as unknown as ScreenIo;
+    const { client } = clientOf({});
+    const reload = () => {};
+    function Probe() {
+      const [twins, setTwins] = useState(seen);
+      const decision = useDecision({ client: client as unknown as RouteClient<"R6">, io: offline, op: "approvals.answer", ids: { approval_id: row.approval_id }, targetId: row.approval_id, projectId: row.project_id, returnTo: "/", reload, twins, onConfirmed: () => {} });
+      return (
+        <>
+          <button type="button" onClick={() => decision.submit({ answer: "approved" }, { version: 3, material_digest: DIGEST }, [])}>答える</button>
+          <button type="button" onClick={() => setTwins([])}>一覧が変わる</button>
+          {decision.pending === null ? null : <button type="button" onClick={decision.withdraw}>取り下げる</button>}
+          <DecisionStatus decision={{ ...decision, pending: null }} state="waiting" delivery={null} held={false} online={false} />
+        </>
+      );
+    }
+    return render(<Probe />).host;
+  }
+
+  const press = async (host: HTMLElement, name: string) => {
+    click(buttonNamed(host, name));
+    await settle();
+  };
+
+  /** 両方を確定待ちに置いてから、一覧が変わったところまで進める */
+  async function pressedBoth() {
+    const world = deviceOf();
+    const host = open(world, FIRST, [TWIN]);
+    await press(host, "答える");
+    expect([...world.waiting.keys()]).toEqual([FIRST.approval_id, SECOND.approval_id]);
+    await world.notify();
+    await press(host, "一覧が変わる");
+    return { ...world, world, host };
+  }
+
+  it("一覧の状態が変わった後でも、押した時点の両方を取り下げる", async () => {
+    const { host, waiting } = await pressedBoth();
+    await press(host, "取り下げる");
+    expect([...waiting.keys()]).toEqual([]);
+    expect(host.textContent).not.toContain(NOT_WITHDRAWN);
+  });
+
+  it.each([["押した依頼", FIRST], ["まとめた相手", SECOND]])("ページを開き直した後に%sから取り下げても、両方を取り下げる", async (_name, row) => {
+    const { world, waiting } = await pressedBoth();
+    unmountAll();
+    const host = open(world, row, []);
+    await settle();
+    await press(host, "取り下げる");
+    expect([...waiting.keys()]).toEqual([]);
+  });
+
+  it.each<[string, (world: ReturnType<typeof deviceOf>) => void]>([
+    ["読めない", ({ device }) => void (device.pendingOf = async () => Promise.reject(new Error("読めない")))],
+    ["もう無い", ({ waiting }) => void waiting.delete(SECOND.approval_id)],
+    ["送り始めていて消せない", ({ device }) => {
+      const { withdraw } = device;
+      device.withdraw = async (tag) => (tag === `tag-${SECOND.approval_id}` ? "held" : withdraw(tag));
+    }],
+  ])("相手の確定待ちが%sときは、取り下げが片方だけであることを出す", async (_name, broken) => {
+    const { world, host, waiting } = await pressedBoth();
+    broken(world);
+    await press(host, "取り下げる");
+    expect(waiting.has(FIRST.approval_id)).toBe(false);
+    expect(host.textContent).toContain(NOT_WITHDRAWN);
+  });
+
+  it("まとめずに押した依頼の確定待ちは、同じ承認の依頼が後から並んでも取り下げない", async () => {
+    const world = deviceOf();
+    await press(open(world, SECOND, []), "答える");
+    unmountAll();
+    await press(open(world, FIRST, []), "答える");
+    unmountAll();
+    const host = open(world, FIRST, [TWIN]);
+    await settle();
+    await press(host, "取り下げる");
+    expect([...world.waiting.keys()]).toEqual([SECOND.approval_id]);
+  });
+
+  it("相手だけを後から別に押し直していれば、その確定待ちは取り下げない", async () => {
+    const { world, waiting } = await pressedBoth();
+    unmountAll();
+    await press(open(world, SECOND, []), "答える");
+    unmountAll();
+    const host = open(world, FIRST, []);
+    await settle();
+    await press(host, "取り下げる");
+    expect([...waiting.keys()]).toEqual([SECOND.approval_id]);
+  });
 });

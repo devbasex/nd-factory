@@ -9,7 +9,7 @@ import { createDirectRecords, type DirectRecordStore } from "../offline/direct-r
 import type { DeviceDb } from "../offline/db.ts";
 import type { Owner } from "../offline/guarded-commit.ts";
 import { createHeldStore, type HeldItem, type HeldStore, type HeldView } from "../offline/held-store.ts";
-import { createOutbox, type Draft } from "../offline/outbox.ts";
+import { createOutbox, type Draft, type Together } from "../offline/outbox.ts";
 import { createSender } from "../offline/send.ts";
 import { createSendWait } from "../offline/send-wait.ts";
 import type { SnapshotKind } from "../offline/snapshot-kinds.ts";
@@ -68,8 +68,8 @@ export type ScreenDevice = {
   records: DirectRecordStore;
   // 確定待ちの件の対象の ID（一覧の行の確定待ちのバッジ）。読めなければ空
   pending(): Promise<readonly string[]>;
-  // この対象の確定待ちの件（承認の詳細と問いの、バッジ・期限・取り下げ）。無ければ null
-  pendingOf(targetId: string): Promise<{ answerTag: string; deadline: string } | null>;
+  // この対象の確定待ちの件（承認の詳細と問いの、バッジ・期限・取り下げ）。無ければ null。together は、まとめて押した件だけが持つ
+  pendingOf(targetId: string): Promise<{ answerTag: string; deadline: string; together?: Together } | null>;
   // この対象の件を後の送信でサーバーが拒んでいれば、その理由のコードを返し、拒否の知らせを外す。
   // この対象の最後の結果が拒否でなければ null
   takeRejection(targetId: string): string | null;
