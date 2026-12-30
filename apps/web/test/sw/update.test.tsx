@@ -256,6 +256,67 @@ describe("自動の切り替え", () => {
   });
 });
 
+// 根拠は今の実装の出力
+describe("自動の切り替え（現状固定）", () => {
+  it("見張りの間に新しい版を入れ終えると、API の応答を読めない版であることを知らせる", async () => {
+    const app = fakeApp();
+    const onStale = vi.fn();
+    app.update.apiUnreadable();
+    app.update.watch(onStale);
+    await app.flush();
+    const installing = new EventTarget();
+    app.registration.installing = installing;
+    app.registration.dispatchEvent(new Event("updatefound"));
+    app.arrive();
+    expect(onStale).not.toHaveBeenCalled();
+    installing.dispatchEvent(new Event("statechange"));
+    expect(onStale).toHaveBeenCalledTimes(1);
+  });
+
+  it("つながらない間は切り替えず、つながると切り替える", async () => {
+    const app = fakeApp();
+    app.update.watch(() => {});
+    await app.flush();
+    app.arrive();
+    app.win.navigator.onLine = false;
+    await app.pass(IDLE_MS);
+    expect(app.post).not.toHaveBeenCalled();
+    app.win.navigator.onLine = true;
+    await app.pass(0);
+    expect(app.post).toHaveBeenCalledTimes(1);
+  });
+
+  it("読んでいる印は見ている間だけ持ち、見張りを止めると放して、操作にも応えない", async () => {
+    const app = fakeApp();
+    const stop = app.update.watch(() => {});
+    await app.flush();
+    expect([...app.busy]).toEqual(["nd-reading"]);
+    app.doc.visibilityState = "hidden";
+    app.doc.dispatchEvent(new Event("visibilitychange"));
+    await app.flush();
+    expect([...app.busy]).toEqual([]);
+    app.doc.visibilityState = "visible";
+    app.doc.dispatchEvent(new Event("visibilitychange"));
+    await app.flush();
+    expect([[...app.busy], app.registration.update.mock.calls.length]).toEqual([["nd-reading"], 1]);
+    stop();
+    await app.flush();
+    app.win.dispatchEvent(new Event("keydown"));
+    app.container.dispatchEvent(new Event("controllerchange"));
+    await app.flush();
+    expect([[...app.busy], app.reload.mock.calls.length]).toEqual([[], 0]);
+  });
+
+  it("Service Worker を使えない窓では、見張りも切り替えも起こさない", async () => {
+    const app = fakeApp();
+    Object.assign(app.win.navigator, { serviceWorker: undefined });
+    const update = createAppUpdate(app.win as never, createClock(() => 0));
+    update.watch(() => {})();
+    await app.pass(IDLE_MS);
+    expect([[...app.busy], app.post.mock.calls.length]).toEqual([[], 0]);
+  });
+});
+
 describe("切り替える前に、最新の版を探す", () => {
   // 待っている版より新しい版が見つかり、端末に入れている途中にする。返す関数で入れ終える
   function findNewer(app: ReturnType<typeof fakeApp>) {

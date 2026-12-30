@@ -49,7 +49,30 @@ const elapsedOf = (ms: number): string => {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 };
 
-export function useVoice({ make, text, setText, box, online }: VoiceOptions): Voice {
+/** 録音中は Esc で取り消す。応答の停止の Esc（composer-halt.tsx）より先に受ける。タブが裏へ回ったら入れて、マイクを離す */
+function useRecordingStops(current: RefObject<Recording | null>, active: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      current.current?.control.cancel();
+    };
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") current.current?.control.finish();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      document.removeEventListener("visibilitychange", onHidden);
+    };
+  }, [current, active]);
+}
+
+/** 録音の始まりから終わりまで。聞き取った文字を欄へ入れ、終わったらカーソルを戻す */
+function useRecording({ make, text, setText, box }: Omit<VoiceOptions, "online">) {
   const { t, now: clock } = useI18n();
   const language = useConversationLanguage();
   const [recording, setRecording] = useState<Recording | null>(null);
@@ -116,26 +139,7 @@ export function useVoice({ make, text, setText, box, online }: VoiceOptions): Vo
   // 経過の時間を 1 秒ごとに描き直す
   const active = recording !== null;
   useTicker(1000, active);
-
-  // 録音中は Esc で取り消す。応答の停止の Esc（composer-halt.tsx）より先に受ける。タブが裏へ回ったら入れて、マイクを離す
-  useEffect(() => {
-    if (!active) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing) return;
-      event.preventDefault();
-      event.stopPropagation();
-      current.current?.control.cancel();
-    };
-    const onHidden = () => {
-      if (document.visibilityState === "hidden") current.current?.control.finish();
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    document.addEventListener("visibilitychange", onHidden);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown, true);
-      document.removeEventListener("visibilitychange", onHidden);
-    };
-  }, [active]);
+  useRecordingStops(current, active);
   // ほかのページへ移ったら、マイクを離す。書いた文は、書きかけの置き場に入っている
   useEffect(() => {
     mounted.current = true;
@@ -145,57 +149,74 @@ export function useVoice({ make, text, setText, box, online }: VoiceOptions): Vo
     };
   }, []);
 
-  const line =
-    recording === null ? null : (
-      <DockLine part="voice" more={<p className="nd-note">{t("local.message.voice.whereMore")}</p>}>
-        <span className="nd-voice-dot" aria-hidden="true" /> <strong>{t("local.message.voice.recording", { elapsed: elapsedOf(clock() - recording.since) })}</strong>{" "}
-        <span className="nd-voice-level" data-speaking={speaking} aria-hidden="true">
-          {Array.from({ length: BARS }, (_, i) => (
-            <i key={i} />
-          ))}
-        </span>{" "}
-        {t("local.message.voice.where")}
-      </DockLine>
-    );
+  return { recording, failure, setFailure, speaking, said, touched, doneButton, start };
+}
 
-  const mic =
-    recording === null ? (
-      <Button key="voice-start" data-part="voice-start" needsConnection={!online} title={t("local.message.voice.start")} onClick={start}>
-        <Icon>
-          <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" />
-        </Icon>
-        <span className="nd-visually-hidden">{t("local.message.voice.start")}</span>
-      </Button>
-    ) : (
-      <Button key="voice-cancel" data-part="voice-cancel" title={t("local.message.voice.cancel")} onClick={() => recording.control.cancel()}>
-        <Icon>
-          <path d="M6 6l12 12M18 6L6 18" />
-        </Icon>
-        <span className="nd-visually-hidden">{t("local.message.voice.cancel")}</span>
-      </Button>
-    );
+function VoiceLine({ since, speaking }: { since: number; speaking: boolean }) {
+  const { t, now: clock } = useI18n();
+  return (
+    <DockLine part="voice" more={<p className="nd-note">{t("local.message.voice.whereMore")}</p>}>
+      <span className="nd-voice-dot" aria-hidden="true" /> <strong>{t("local.message.voice.recording", { elapsed: elapsedOf(clock() - since) })}</strong>{" "}
+      <span className="nd-voice-level" data-speaking={speaking} aria-hidden="true">
+        {Array.from({ length: BARS }, (_, i) => (
+          <i key={i} />
+        ))}
+      </span>{" "}
+      {t("local.message.voice.where")}
+    </DockLine>
+  );
+}
 
-  const done =
-    recording === null ? null : (
-      <Button key="voice-done" ref={doneButton} data-part="voice-done" variant="primary" title={t("local.message.voice.done")} onClick={() => recording.control.finish()}>
-        <Icon>
-          <path d="M5 12l5 5 9-10" />
-        </Icon>
-        <span className="nd-visually-hidden">{t("local.message.voice.done")}</span>
-      </Button>
-    );
+function StartButton({ online, onStart }: { online: boolean; onStart(): void }) {
+  const { t } = useI18n();
+  return (
+    <Button data-part="voice-start" needsConnection={!online} title={t("local.message.voice.start")} onClick={onStart}>
+      <Icon>
+        <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" />
+      </Icon>
+      <span className="nd-visually-hidden">{t("local.message.voice.start")}</span>
+    </Button>
+  );
+}
 
+function CancelButton({ control }: { control: VoiceControl }) {
+  const { t } = useI18n();
+  return (
+    <Button data-part="voice-cancel" title={t("local.message.voice.cancel")} onClick={() => control.cancel()}>
+      <Icon>
+        <path d="M6 6l12 12M18 6L6 18" />
+      </Icon>
+      <span className="nd-visually-hidden">{t("local.message.voice.cancel")}</span>
+    </Button>
+  );
+}
+
+function DoneButton({ control, ref }: { control: VoiceControl; ref: RefObject<HTMLButtonElement | null> }) {
+  const { t } = useI18n();
+  return (
+    <Button ref={ref} data-part="voice-done" variant="primary" title={t("local.message.voice.done")} onClick={() => control.finish()}>
+      <Icon>
+        <path d="M5 12l5 5 9-10" />
+      </Icon>
+      <span className="nd-visually-hidden">{t("local.message.voice.done")}</span>
+    </Button>
+  );
+}
+
+export function useVoice({ online, ...options }: VoiceOptions): Voice {
+  const { t } = useI18n();
+  const { recording, failure, setFailure, speaking, said, touched, doneButton, start } = useRecording(options);
   return {
     recording: recording !== null,
-    line,
+    line: recording === null ? null : <VoiceLine since={recording.since} speaking={speaking} />,
     failure:
       failure === null ? null : (
         <p key={failure} className="nd-dock-text nd-error" role="alert" data-part="voice-error">
           {t(`local.message.voice.failure.${failure}`)}
         </p>
       ),
-    mic,
-    done,
+    mic: recording === null ? <StartButton key="voice-start" online={online} onStart={start} /> : <CancelButton key="voice-cancel" control={recording.control} />,
+    done: recording === null ? null : <DoneButton key="voice-done" ref={doneButton} control={recording.control} />,
     said: (
       <p className="nd-visually-hidden" aria-live="polite" data-part="voice-said">
         {said}

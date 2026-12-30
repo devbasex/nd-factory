@@ -43,41 +43,127 @@ type UpdateWindow = Pick<Window, "addEventListener" | "removeEventListener" | "s
   sessionStorage: Pick<Storage, "getItem" | "setItem">;
 };
 
+/** 失うものの有無を確かめ、新しい版を探し、切り替えを頼む */
+function createSwitcher(win: UpdateWindow) {
+  const { locks } = win.navigator;
+  let registration: ServiceWorkerRegistration | undefined;
+  const wait = (ms: number) => new Promise<void>((resolve) => void win.setTimeout(resolve, ms));
+  return {
+    wait,
+    found(next: ServiceWorkerRegistration) {
+      registration = next;
+    },
+    waiting: () => Boolean(registration?.waiting),
+    // 失うものがどのタブにも無いときだけ run を呼ぶ。待ちの列に並ぶと後から始まる書きかけのロックを塞ぐので、空いていなければやめる
+    whenFree: (run: () => void | Promise<void>): Promise<boolean> =>
+      locks.request(CHECK_LOCK, {}, () =>
+        locks.request(DRAFT_LOCK, { ifAvailable: true }, async (lock) => {
+          if (lock !== null) await run();
+          return lock !== null;
+        }),
+      ),
+    // 待っている版より新しい版が配信されていれば、それが待つまで待つ。古い方へ替えると、読み直した直後にまた切り替えが要る。
+    // 探せない・入れられない・時間が過ぎたときは、待っている版のままにする
+    findLatest: () => {
+      const search = async () => {
+        await registration?.update();
+        const next = registration?.installing;
+        if (next) await new Promise((resolve) => next.addEventListener("statechange", resolve, { once: true }));
+      };
+      return Promise.race([search().catch(() => {}), wait(LATEST_MS)]);
+    },
+    activate: () => registration?.waiting?.postMessage({ type: "activate" }),
+    // 探せない・入れられないときは、今の版で使い続け、次の回に探す
+    look: () => void registration?.update().catch(() => {}),
+  };
+}
+type Switcher = ReturnType<typeof createSwitcher>;
+
+const isVisible = (win: UpdateWindow) => win.document.visibilityState === "visible";
+
+/** このタブを読んでいる人がいる間、読んでいる印のロックを持つ */
+function createReadingMark(win: UpdateWindow, clock: Clock) {
+  let usedAt = clock.epochMs();
+  let stopReading: (() => void) | null = null;
+  const mark = () => {
+    const reading = isVisible(win) && clock.epochMs() - usedAt < IDLE_MS;
+    if (reading === (stopReading !== null)) return;
+    if (!reading) {
+      stopReading?.();
+      stopReading = null;
+      return;
+    }
+    const done = new Promise<void>((resolve) => (stopReading = resolve));
+    win.navigator.locks.request(READING_LOCK, { mode: "shared" }, () => done).catch(() => {});
+  };
+  return {
+    mark,
+    used() {
+      usedAt = clock.epochMs();
+      mark();
+    },
+    release: () => stopReading?.(),
+  };
+}
+
+/** 切り替えてよいときに、新しい版への切り替えと、替わった後の読み直しを進める。taken は、受け持ちがもう替わっているか */
+function createAutoSwitch(win: UpdateWindow, clock: Clock, switcher: Switcher, { switchedAt, taken }: { switchedAt: number | null; taken: boolean }) {
+  let waitingSince: number | null = null;
+  let reloading = false;
+  let switching = false;
+
+  const reload = () => {
+    if (reloading) return;
+    reloading = true;
+    saveViews(win, clock.epochMs());
+    win.location.reload();
+  };
+  // つながらない間に読み直すと、端末に写しの無い中身を失う
+  const ready = () => !taken && switcher.waiting() && win.navigator.onLine;
+  // 失うものが無く、読んでいる人もいないときだけ run を呼ぶ。待つ上限を過ぎたら、読んでいるかを見ない
+  const whenUnread = async (run: () => void): Promise<boolean> => {
+    let ran = false;
+    const go = () => ((ran = true), run());
+    const overdue = waitingSince !== null && clock.epochMs() - waitingSince >= READING_MAX_MS;
+    await switcher.whenFree(overdue ? go : () => win.navigator.locks.request(READING_LOCK, { ifAvailable: true }, (lock) => (lock === null ? undefined : go())));
+    return ran;
+  };
+  return {
+    take() {
+      taken = true;
+    },
+    async proceed() {
+      // 受け持ちはもう新しい版なので、このタブも読み直す。切り替えの途中で書き始めた文があれば、終わるまで待つ
+      if (taken) return void (await switcher.whenFree(reload));
+      if (switching || !ready()) return;
+      const now = clock.epochMs();
+      waitingSince ??= now;
+      if (switchedAt !== null && now - switchedAt < GAP_MS) return;
+      switching = true;
+      try {
+        if (!(await whenUnread(() => {}))) return;
+        await switcher.findLatest();
+        // 探す間に書き始めた文や読み始めた人があれば、次の回に任せる。頼んだ後は、替わるのを待ってから頼み直す
+        if (ready() && (await whenUnread(switcher.activate))) await switcher.wait(SWITCH_MS);
+      } finally {
+        switching = false;
+      }
+    },
+  };
+}
+
 export function createAppUpdate(win: UpdateWindow, clock: Clock = createClock()): AppUpdate {
   const container = win.navigator.serviceWorker;
-  const { locks } = win.navigator;
   const switchedAt = takeViews(win);
   // 起動の途中に替わると controllerchange を受け取れないので、組んだときの受け持ちを覚える
   const first = container?.controller;
-  let registration: ServiceWorkerRegistration | undefined;
+  const switcher = createSwitcher(win);
+  const { whenFree, look } = switcher;
   let unreadable = false;
   let notify = () => {};
-
-  // 失うものがどのタブにも無いときだけ run を呼ぶ。待ちの列に並ぶと後から始まる書きかけのロックを塞ぐので、空いていなければやめる
-  const whenFree = (run: () => void | Promise<void>): Promise<boolean> =>
-    locks.request(CHECK_LOCK, {}, () =>
-      locks.request(DRAFT_LOCK, { ifAvailable: true }, async (lock) => {
-        if (lock !== null) await run();
-        return lock !== null;
-      }),
-    );
-  const wait = (ms: number) => new Promise<void>((resolve) => void win.setTimeout(resolve, ms));
-  // 待っている版より新しい版が配信されていれば、それが待つまで待つ。古い方へ替えると、読み直した直後にまた切り替えが要る。
-  // 探せない・入れられない・時間が過ぎたときは、待っている版のままにする
-  const findLatest = () => {
-    const search = async () => {
-      await registration?.update();
-      const next = registration?.installing;
-      if (next) await new Promise((resolve) => next.addEventListener("statechange", resolve, { once: true }));
-    };
-    return Promise.race([search().catch(() => {}), wait(LATEST_MS)]);
-  };
-  const activate = () => registration?.waiting?.postMessage({ type: "activate" });
   const tellStale = () => {
-    if (unreadable && registration?.waiting) notify();
+    if (unreadable && switcher.waiting()) notify();
   };
-  // 探せない・入れられないときは、今の版で使い続け、次の回に探す
-  const look = () => void registration?.update().catch(() => {});
 
   return {
     watch(onStale) {
@@ -85,77 +171,22 @@ export function createAppUpdate(win: UpdateWindow, clock: Clock = createClock())
       notify = onStale;
       const stop = new AbortController();
       const { signal } = stop;
-      let usedAt = clock.epochMs();
-      let lookedAt = usedAt;
-      let waitingSince: number | null = null;
-      let taken = container.controller !== first;
-      let reloading = false;
-      let switching = false;
-      let stopReading: (() => void) | null = null;
-
-      const visible = () => win.document.visibilityState === "visible";
-      const markReading = () => {
-        const reading = visible() && clock.epochMs() - usedAt < IDLE_MS;
-        if (reading === (stopReading !== null)) return;
-        if (!reading) {
-          stopReading?.();
-          stopReading = null;
-          return;
-        }
-        const done = new Promise<void>((resolve) => (stopReading = resolve));
-        locks.request(READING_LOCK, { mode: "shared" }, () => done).catch(() => {});
-      };
-      const used = () => {
-        usedAt = clock.epochMs();
-        markReading();
-      };
-
-      const reload = () => {
-        if (reloading) return;
-        reloading = true;
-        saveViews(win, clock.epochMs());
-        win.location.reload();
-      };
-      // つながらない間に読み直すと、端末に写しの無い中身を失う
-      const ready = () => !taken && Boolean(registration?.waiting) && win.navigator.onLine;
-      // 失うものが無く、読んでいる人もいないときだけ run を呼ぶ。待つ上限を過ぎたら、読んでいるかを見ない
-      const whenUnread = async (run: () => void): Promise<boolean> => {
-        let ran = false;
-        const go = () => ((ran = true), run());
-        const overdue = waitingSince !== null && clock.epochMs() - waitingSince >= READING_MAX_MS;
-        await whenFree(overdue ? go : () => locks.request(READING_LOCK, { ifAvailable: true }, (lock) => (lock === null ? undefined : go())));
-        return ran;
-      };
-      const proceed = async () => {
-        // 受け持ちはもう新しい版なので、このタブも読み直す。切り替えの途中で書き始めた文があれば、終わるまで待つ
-        if (taken) return void (await whenFree(reload));
-        if (switching || !ready()) return;
-        const now = clock.epochMs();
-        waitingSince ??= now;
-        if (switchedAt !== null && now - switchedAt < GAP_MS) return;
-        switching = true;
-        try {
-          if (!(await whenUnread(() => {}))) return;
-          await findLatest();
-          // 探す間に書き始めた文や読み始めた人があれば、次の回に任せる。頼んだ後は、替わるのを待ってから頼み直す
-          if (ready() && (await whenUnread(activate))) await wait(SWITCH_MS);
-        } finally {
-          switching = false;
-        }
-      };
+      let lookedAt = clock.epochMs();
+      const reading = createReadingMark(win, clock);
+      const auto = createAutoSwitch(win, clock, switcher, { switchedAt, taken: container.controller !== first });
       const check = () => {
-        markReading();
-        if (!signal.aborted) void proceed().catch(() => {});
+        reading.mark();
+        if (!signal.aborted) void auto.proceed().catch(() => {});
       };
 
-      container.addEventListener("controllerchange", () => ((taken = true), check()), { signal });
-      for (const name of USES) win.addEventListener(name, used, { signal, capture: true, passive: true });
+      container.addEventListener("controllerchange", () => (auto.take(), check()), { signal });
+      for (const name of USES) win.addEventListener(name, reading.used, { signal, capture: true, passive: true });
       win.document.addEventListener(
         "visibilitychange",
         () => {
           // 表示へ戻った人は、これから読む。裏に回ったら、すぐに切り替えを試す
-          if (visible()) {
-            used();
+          if (isVisible(win)) {
+            reading.used();
             look();
           }
           check();
@@ -171,13 +202,13 @@ export function createAppUpdate(win: UpdateWindow, clock: Clock = createClock())
       }, CHECK_MS);
       signal.addEventListener("abort", () => {
         win.clearInterval(timer);
-        stopReading?.();
+        reading.release();
       });
-      markReading();
+      reading.mark();
 
       void container.ready.then((found) => {
         if (signal.aborted) return;
-        registration = found;
+        switcher.found(found);
         const installed = () => (tellStale(), check());
         const follow = () => found.installing?.addEventListener("statechange", installed, { signal });
         found.addEventListener("updatefound", follow, { signal });
@@ -188,9 +219,9 @@ export function createAppUpdate(win: UpdateWindow, clock: Clock = createClock())
     },
     async apply() {
       if (!(await whenFree(() => {}))) return "writing";
-      await findLatest();
-      if (!(await whenFree(activate))) return "writing";
-      await wait(SWITCH_MS);
+      await switcher.findLatest();
+      if (!(await whenFree(switcher.activate))) return "writing";
+      await switcher.wait(SWITCH_MS);
       // 替わっていても、途中で書き始めた文があれば読み直しを待っている
       return (await whenFree(() => {})) ? "stuck" : "writing";
     },
