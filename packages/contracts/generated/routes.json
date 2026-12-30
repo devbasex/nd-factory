@@ -890,6 +890,13 @@
 
 {
 "method": "POST",
+"path": "/v1/change_marks/get",
+"operation": "change_marks.get",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/local_inputs/list",
 "operation": "local_inputs.list",
 "endpoint": "user"

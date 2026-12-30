@@ -163,6 +163,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machine_registrations.get",
   "local_sessions.list",
   "local_messages.list",
+  "change_marks.get",
   "local_inputs.list",
   "local_inputs.create",
   "local_input_images.create",

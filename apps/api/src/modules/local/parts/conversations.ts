@@ -1,6 +1,7 @@
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { messagesCreate } from "../accept.ts";
+import { changeMarksGetHandler } from "../change-marks.ts";
 import { retentionOf } from "../consultations.ts";
 import type { LocalDeps } from "../deps.ts";
 import { localMessagesListHandler, localSessionsListHandler } from "../reads.ts";
@@ -31,6 +32,7 @@ export const machineRoutes = (_deps: LocalDeps): MachineRoutes => ({
 export const handlers = (deps: LocalDeps) => ({
   "local_sessions.list": localSessionsListHandler(deps),
   "local_messages.list": localMessagesListHandler(deps),
+  "change_marks.get": changeMarksGetHandler(deps),
 });
 
-export const TARGETLESS_OPERATIONS = ["local_sessions.list", "local_messages.list"] as const;
+export const TARGETLESS_OPERATIONS = ["local_sessions.list", "local_messages.list", "change_marks.get"] as const;
