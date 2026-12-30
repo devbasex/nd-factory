@@ -55,6 +55,28 @@ async function start<T>(call: () => Promise<T>): Promise<{ readonly done: Promis
 }
 
 describe("会話の Worker とのつなぎ", () => {
+  it("送るときに例外が投げられると、待っている側へ失敗を返し、次の要求は送る（#3593）", async () => {
+    vi.useFakeTimers();
+    const w = setup();
+    const opened = await start(() => w.now().append([chunk(1)]));
+    await w.reply(units("main"));
+    await opened.done;
+    const post = vi.spyOn(w.made[0]!, "postMessage").mockImplementationOnce(() => {
+      throw new Error("送れない");
+    });
+    const failed = await start(() => w.now().append([chunk(2)]).then(() => "読めた", () => "失敗"));
+    expect(await failed.done).toBe("失敗");
+    expect(frontFailures().failures).toMatchObject([{ operation: "transcript_worker.append", status: 0, reason: "send_failed" }]);
+
+    const next = await start(() => w.now().append([chunk(2)]));
+    await w.reply(units("main", { reload: ["f-2"] }));
+    expect(await next.done).toEqual(["f-2"]);
+    expect(post).toHaveBeenCalledTimes(2);
+    // 送れなかった要求の期限が残って、動いている Worker を落とさない
+    await act(async () => void (await vi.advanceTimersByTimeAsync(RESPONSE_TIMEOUT_MS)));
+    expect(w.made[0]!.terminated).toBe(0);
+  });
+
   it("使うまで Worker を作らず、前の答えを受けてから次を送る。待つ間に来た同じ流れの append は 1 つにまとめ、同じ答えを返す", async () => {
     const w = setup();
     expect(w.made).toHaveLength(0);

@@ -14,7 +14,7 @@ import { noticeSilentMachines } from "../../src/modules/machines/storage-alerts.
 import { remainingOf } from "../../src/modules/users/move.ts";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { bodyOf, type Env, heartbeatBody, INCARNATION, machineKeyOf, machineRowNow, machineRowOf, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
-import { splitStatusKeys, splitStored } from "./machine-split.ts";
+import { splitStored } from "./machine-split.ts";
 
 // マシンの行の前の形（版 1）と新しい形（版 2）の読み書き（#3571。issues/3522/design.md の決定 1・2・8）
 
@@ -28,7 +28,7 @@ type Form = (typeof FORMS)[number];
 const MOVED = ["token_sha256", "server_nonce", "recent_jtis", "rate_window_start", "rate_window_count", "last_heartbeat_at", "clock_skew_seconds", "free_memory_bytes", "storage", "stored_bytes_by_day"];
 
 // 前の形のマシンが書かない行。proof の行は、どちらの形でも書く
-const splitRowsOf = (e: Env) => e.table.rows("local").filter((row) => /^(MACHINE_(AUTH|PULSE|BYTES)#|STATUS_KEYS$|BEFORE$)/.test(String(row["sk"])));
+const splitRowsOf = (e: Env) => e.table.rows("local").filter((row) => /^(MACHINE_(AUTH|PULSE|BYTES)#|BEFORE$)/.test(String(row["sk"])));
 const seedProof = (e: Env, jti: string, received_ms: number) => e.table.seed("local", writeRow(machineProofCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id: MCH, proof_sha256: sha256Hex(jti), received_ms, expire_at: 1_900_000_000 }));
 const authOf = (e: Env) => e.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE_AUTH#${MCH}` });
 const localRows = (e: Env) => new Map(e.table.rows("local").map((row) => [`${String(row["pk"])}/${String(row["sk"])}`, row]));
@@ -301,25 +301,6 @@ describe("前の形で受けた proof の控え", () => {
     expect(machineRowNow(e)?.["recent_jtis"]).toContain(`${NOW}:both`);
     const keys = e.table.transactions.at(-1)?.map(({ key }) => `${key.pk}/${key.sk}`);
     expect(keys).toEqual(expect.arrayContaining([`USER#${OWNER}/MACHINE#${MCH}`, `PROOF#${MCH}/${sha256Hex("both")}`]));
-  });
-});
-
-describe("状態の行のキー", () => {
-  const status = (id: string) => ({ container_id: "dev-a", session_id: id, status: { schema: 1, updated_at: isoOf(NOW) }, read_at: isoOf(NOW) });
-
-  it("分けた行に置いたマシンでは、届いた状態のキーを分けた行へ足し、マシンの行へ戻さない", async () => {
-    const { e, beat } = await pc("新しい形", { status_keys: { "dev-a#talk-1": NOW - MIN } });
-    splitStatusKeys(e.table, machineKeyOf());
-    expect((await beat({ statuses: [status("talk-2")] })).statusCode).toBe(200);
-    expect(e.table.row("local", { pk: `MACHINE#${MCH}`, sk: "STATUS_KEYS" })).toMatchObject({ version: 2, status_keys: { "dev-a#talk-1": NOW - MIN, "dev-a#talk-2": NOW } });
-    expect(machineRowNow(e)).not.toHaveProperty("status_keys");
-  });
-
-  it("状態が届かないハートビートは、分けた行を読まない", async () => {
-    const { e, beat } = await pc("新しい形");
-    splitStatusKeys(e.table, machineKeyOf());
-    expect((await beat()).statusCode).toBe(200);
-    expect(e.table.reads.filter(({ key }) => key.sk === "STATUS_KEYS")).toEqual([]);
   });
 });
 

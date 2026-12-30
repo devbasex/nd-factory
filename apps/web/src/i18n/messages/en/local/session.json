@@ -14,7 +14,7 @@
       "olderOffline": "Anything before this can be read once you are connected",
       "olderExpired": "Earlier messages are past the 30-day retention period and can no longer be shown",
       "newer": "Read newer messages",
-      "latest": "Back to the latest",
+      "latest": "Newer messages are not loaded. Back to the latest",
       "unseen": "{{count}} new messages",
       "reloading": "Loading",
       "unit": {

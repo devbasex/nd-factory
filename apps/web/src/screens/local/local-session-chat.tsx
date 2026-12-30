@@ -162,7 +162,6 @@ function TailNotes({ talk, state: { session, behind } }: ChatProps) {
       {behind ? (
         <p className="nd-chat-newer">
           <Button onClick={() => void read.loadNewer()}>{t("local.session.newer")}</Button>
-          <Button onClick={() => void read.backToLatest()}>{t("local.session.latest")}</Button>
         </p>
       ) : null}
       {refused && !stopped && (session.open_questions ?? []).length > 0 ? (
@@ -241,9 +240,11 @@ export function TalkChat({ talk, state, onDeleted }: ChatProps & { onDeleted: ((
           olderLabel={t("local.session.older")}
           dataState="messages"
           followKey={followKeyWith(talk)}
-          onLoadOlder={writing.loadsOlder ? () => void read.loadOlder() : null}
+          onLoadOlder={writing.loadsOlder ? (ahead) => void read.loadOlder(ahead) : null}
           unseenLabel={(count) => t("local.session.unseen", { count })}
           toEndLabel={t("local.session.toEnd")}
+          atEndRef={read.atEnd}
+          behind={state.behind ? { label: t("local.session.latest"), onLatest: () => void read.backToLatest() } : null}
           layoutKey={dock === null ? panels.panel : openDocks(dock.places).map(({ id }) => id).join(" ")}
           items={showsExpired(talk) ? [expiredNote, ...items] : items}
           dock={<TalkDock talk={talk} state={state} />}

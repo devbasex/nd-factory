@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
 import type { UseTranscript } from "../../transcript/use-transcript.ts";
 import type { ForegroundPolling } from "../shared/foreground-polling.ts";
@@ -29,7 +30,10 @@ export type TalkRead = {
   cacheChecked: boolean;
   readAt: number | null;
   polling: ForegroundPolling;
-  loadOlder: () => Promise<void>;
+  // 流れの末尾に付いているか。流れが書き、読み出しが見る
+  atEnd: RefObject<boolean>;
+  // ahead は、押したのでなく、上端に近づいたための読み足しか
+  loadOlder: (ahead?: boolean) => Promise<void>;
   loadNewer: () => Promise<void>;
   backToLatest: () => Promise<void>;
   retry: () => Promise<void>;

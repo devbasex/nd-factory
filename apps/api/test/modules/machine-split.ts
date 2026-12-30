@@ -1,6 +1,6 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { type MachineRow, sessionBranchesCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
-import { machineAuthCodec, machineBytesCodec, machineProofsBeforeCodec, machinePulseCodec, machineRowV2, machineStatusKeysCodec } from "@nd-factory/contracts/rows/local/machine-parts";
+import { machineAuthCodec, machineBytesCodec, machineProofsBeforeCodec, machinePulseCodec, machineRowV2 } from "@nd-factory/contracts/rows/local/machine-parts";
 import type { FakeTable } from "../../../../packages/core/test/fakes/table.ts";
 
 // 版 1 で置いたマシンを、版 2 の行に置き換える。サーバーが移した後の表を作るためのテストの道具で、本物の移しは次の反映（#3522）が作る
@@ -29,14 +29,6 @@ export function splitStored(table: FakeTable, key: { readonly pk: string; readon
   table.seed("local", writeRow(machinePulseCodec, { ...part, ...defined({ last_heartbeat_at, clock_skew_seconds, free_memory_bytes, storage, places_seen_at: running?.last_seen_at }) }));
   if (stored_bytes_by_day !== undefined) table.seed("local", writeRow(machineBytesCodec, { ...part, stored_bytes_by_day }));
   if (recent_jtis.length > 0) table.seed("local", writeRow(machineProofsBeforeCodec, { schema_version: 1, version: 1, incarnation, machine_id, recent_jtis, expire_at: 1_900_000_000 }));
-}
-
-/** 版 2 のマシンの行の status_keys を、分けた行へ移す */
-export function splitStatusKeys(table: FakeTable, key: { readonly pk: string; readonly sk: string }): void {
-  const { status_keys = {}, ...rest } = table.row("local", key) as MachineRow & { pk: string; sk: string };
-  const { machine_id, incarnation } = rest;
-  table.seed("local", rest);
-  table.seed("local", writeRow(machineStatusKeysCodec, { schema_version: 1, version: 1, incarnation, machine_id, status_keys }));
 }
 
 /** セッションのコンテナの行のブランチの一覧を、分けた行へ移す */

@@ -8,8 +8,9 @@
 // 何回続けて失敗したら止まっているとみなすか
 export const STALL_THRESHOLD = 2;
 
-// 一度に読む実行の数。SUPERSEDED で置き換えられた実行と、止めた実行を飛ばしても、閾値の分の終わった実行を読める数にする
-const EXECUTIONS_TO_READ = 20;
+// 一度に読む実行の数。まとめの入口で待つ間に置き換えられた実行（SUPERSEDED）と、止めた実行を飛ばしても、
+// 閾値の分の終わった実行を読めるよう、API の上限まで読む
+const EXECUTIONS_TO_READ = 100;
 
 // 知らせのトピックの ARN を受ける環境変数
 export const STALL_TOPIC_ENV = "NOTIFY_TOPIC_ARN";

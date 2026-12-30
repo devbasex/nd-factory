@@ -153,12 +153,16 @@ export function pipelineResourceNames(s: Naming) {
     pipeline: resourceName(s, "pipeline"),
     prepareProject: resourceName(s, "prepare"),
     deployProject: resourceName(s, "deploy"),
-    // セッションのイメージの段のプロジェクト（CPU ごとの組み立てと、まとめて置く Publish と、反映の後に古いイメージを消す Prune）
-    imageProjects: { arm64: resourceName(s, "image-arm64"), amd64: resourceName(s, "image-amd64"), publish: resourceName(s, "image-publish"), prune: resourceName(s, "image-prune") },
+    // セッションのイメージの段のプロジェクト（組み立てが要るかを見る Check と、CPU ごとの組み立てと、まとめて置く Publish と、反映の後に古いイメージを消す Prune）
+    imageProjects: { check: resourceName(s, "image-check"), arm64: resourceName(s, "image-arm64"), amd64: resourceName(s, "image-amd64"), publish: resourceName(s, "image-publish"), prune: resourceName(s, "image-prune") },
     notifyTopic: resourceName(s, "notify"),
     failedRule: resourceName(s, "pipeline-failed"),
     // 失敗が続いたときに「反映が止まっている」を送る関数（deploy-stall.ts）
     stalledFunction: resourceName(s, "pipeline-stalled"),
+    // まとめの入口を開け閉めする関数と、それを起こす 2 つの規則（deploy-gate.ts）
+    gateFunction: resourceName(s, "pipeline-gate"),
+    gateTickRule: resourceName(s, "pipeline-gate-tick"),
+    gateStartedRule: resourceName(s, "pipeline-gate-started"),
     settingsParameter: settingsParameterName(s),
     checkRole: resourceName(s, "check"),
     // 診断の関数・そのロググループ・回数の表（diagnosis-function.ts）。アプリの反映のロールが触れる名前（<prefix>-<environment>- で始まる）から外す

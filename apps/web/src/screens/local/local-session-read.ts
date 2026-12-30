@@ -9,6 +9,7 @@ import { conversationKey } from "./kept-draft.ts";
 import type { LocalClient, MachineRow, SessionRow, TalkRead } from "./local-session-types.ts";
 import type { LocalInput } from "./question-answer.tsx";
 import { createSessionCache, type SessionCache, type SessionRows } from "./session-cache.ts";
+import { type BodyWatch, createBodyWatch } from "./body-watch.ts";
 import { type ChainReader, createChainReader, pageOf, type Place as TalkPlace } from "./session-chain.ts";
 
 // 手元の会話の読み出し（docs/nd-factory/detail/local-conversation.md の「表示の流れ」）。会話のページ（local-session.tsx）だけが使う。
@@ -54,6 +55,8 @@ type Position = {
   gone: boolean;
   // 枠の一覧から会話のつながりを受けたこと
   linked: boolean;
+  // 末尾に付いている間に、上限で落とした新しい側を読み直したこと。その後の自動の読み足しは、また新しい側を落とす
+  refilled: boolean;
 };
 
 /** 会話 1 つの読み出しの部品が分け合うもの。status の外は、会話を開いている間は作り直さない */
@@ -63,6 +66,9 @@ type TalkBase = {
   latest: RefObject<UseTranscript>;
   device: RefObject<ScreenIo["device"]>;
   position: RefObject<Position>;
+  /** 流れの末尾に付いているか */
+  atEnd: RefObject<boolean>;
+  watch: BodyWatch;
   status: TalkRead["status"];
   setStatus: Dispatch<SetStateAction<TalkRead["status"]>>;
   /** 読み出しと「古い分を読む」の入れ違いで連番の順を崩さないよう、1 つずつ行う。signal が中断になったら、終わりを待たずに次を始める */
@@ -95,7 +101,9 @@ function useTalkBase(client: LocalClient, io: ScreenIo, place: TalkPlace, transc
   latest.current = transcript;
   const device = useRef(io.device);
   device.current = io.device;
-  const position = useRef<Position>({ epoch: -1, loaded: false, restorable: true, newest: null, tip: conversationKey(place), gone: !exists, linked: false });
+  const position = useRef<Position>({ epoch: -1, loaded: false, restorable: true, newest: null, tip: conversationKey(place), gone: !exists, linked: false, refilled: false });
+  const atEnd = useRef(true);
+  const [watch] = useState(createBodyWatch);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const serial = useCallback(<T,>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> => {
     const run = () => {
@@ -118,7 +126,7 @@ function useTalkBase(client: LocalClient, io: ScreenIo, place: TalkPlace, transc
     if (pos.epoch === latest.current.epoch) return;
     Object.assign(pos, { epoch: latest.current.epoch, loaded: false, newest: null, restorable: true });
   }, []);
-  return { reader, cache, latest, device, position, status, setStatus, serial, markGone, syncEpoch };
+  return { reader, cache, latest, device, position, atEnd, watch, status, setStatus, serial, markGone, syncEpoch };
 }
 
 /** 会話・マシン・サブエージェントの行 */
@@ -175,7 +183,7 @@ function useTalkRestore({ cache, latest, device, position, serial, setStatus, sy
 }
 
 /** 最新のページと、その続きの読み出し。どちらも serial の中で呼ぶ */
-function useLatestPages({ reader, cache, latest, position, markGone }: TalkBase, setOlderMore: SetOlderMore) {
+function useLatestPages({ reader, cache, latest, position, atEnd, watch, markGone }: TalkBase, setOlderMore: SetOlderMore) {
   const loadLatest = useCallback(async (signal?: AbortSignal) => {
     const page = await reader.older(null);
     signal?.throwIfAborted();
@@ -184,19 +192,27 @@ function useLatestPages({ reader, cache, latest, position, markGone }: TalkBase,
       return;
     }
     if (page.kind === "error") throw new Error("read");
+    watch.received(page.items.length);
+    // 途中で失敗したら、次の読み直しでも最新のページから読む
+    position.current.loaded = false;
     await latest.current.reset();
     position.current.restorable = false;
     cache.replace(page.items, page.next !== null);
     const reload = await latest.current.append(page.items.map(toChunk), true);
-    position.current.loaded = true;
+    position.current.loaded = reload.length === 0;
     position.current.newest = newestOf(page.items);
     setOlderMore(page.next !== null);
-    if (reload.length > 0) position.current.loaded = false;
-  }, [cache, latest, markGone, position, reader, setOlderMore]);
+  }, [cache, latest, markGone, position, reader, setOlderMore, watch]);
 
   const readNewer = useCallback(async (signal?: AbortSignal) => {
-    // 新しい方の行を落としている間は、新しい方へ読まない
-    if (latest.current.trimmedAfter !== null) return;
+    const from = latest.current.trimmedAfter;
+    if (from !== null) {
+      // 新しい方の行を落としている間は、末尾に付いているときだけ読む。古い分を読んでいる途中で読むと、読んでいる所が落ちる
+      if (!atEnd.current) return;
+      // 落とした境目のチャンクも含めて読む
+      position.current.newest = from - 1;
+      position.current.refilled = true;
+    }
     for (let guard = 0; guard < 20; guard += 1) {
       const cursor = position.current.newest;
       const page = cursor === null ? await reader.older(null) : await reader.newer(cursor);
@@ -207,9 +223,11 @@ function useLatestPages({ reader, cache, latest, position, markGone }: TalkBase,
         return;
       }
       if (page.kind === "error") throw new Error("read");
+      watch.received(page.items.length);
       // 前の読み出しより後に届いた古い応答は捨てる
       const fresh = page.items.filter((row) => cursor === null || row.seq > cursor);
-      if (fresh.length > 0) {
+      // 落とした分がサーバーにもう無くても、末尾まで読んだことは伝える
+      if (fresh.length > 0 || from !== null) {
         cache.newer(fresh);
         const reload = await latest.current.append(fresh.map(toChunk), page.next === null);
         position.current.newest = newestOf(fresh) ?? position.current.newest;
@@ -220,14 +238,16 @@ function useLatestPages({ reader, cache, latest, position, markGone }: TalkBase,
       }
       if (page.next === null) return;
     }
-  }, [cache, latest, loadLatest, markGone, position, reader]);
+  }, [atEnd, cache, latest, loadLatest, markGone, position, reader, watch]);
   return { loadLatest, readNewer };
 }
 
 /** 流れの上端と下端から、利用者が頼んで読み足す分 */
-function useMorePages({ reader, cache, latest, position, serial }: TalkBase, loadLatest: () => Promise<void>, setOlderMore: SetOlderMore) {
+function useMorePages({ reader, cache, latest, position, atEnd, serial }: TalkBase, loadLatest: () => Promise<void>, setOlderMore: SetOlderMore) {
   const [olderFailed, setOlderFailed] = useState(false);
-  const loadOlder = useCallback(async () => {
+  const loadOlder = useCallback(async (ahead = false) => {
+    // 末尾に付いたまま上限に達した会話で、読み足しと新しい側の読み直しを繰り返さない
+    if (ahead && atEnd.current && position.current.refilled) return;
     setOlderFailed(false);
     await serial(async () => {
       const { oldestSeq, trimmedBefore } = latest.current;
@@ -244,7 +264,7 @@ function useMorePages({ reader, cache, latest, position, serial }: TalkBase, loa
         setOlderFailed(true);
       }
     });
-  }, [cache, latest, reader, serial, setOlderMore]);
+  }, [atEnd, cache, latest, position, reader, serial, setOlderMore]);
 
   const loadNewer = useCallback(async () => {
     await serial(async () => {
@@ -261,7 +281,8 @@ function useMorePages({ reader, cache, latest, position, serial }: TalkBase, loa
 
   // 最新の 1 ページから読み直す
   const backToLatest = useCallback(async () => {
-    await serial(() => loadLatest());
+    // 失敗は API か Worker の失敗の記録に残り、次の間隔でまた読む
+    await serial(() => loadLatest()).catch(() => {});
   }, [serial, loadLatest]);
   return { olderFailed, loadOlder, loadNewer, backToLatest };
 }
@@ -328,7 +349,7 @@ type ReadParts = {
 
 /** 1 回の読み直し。会話の行・送った文・マシンの状態を読んでから、会話を末尾まで読む。readFor は、最後に読めたときの端末のキャッシュで、まだ読めていなければ undefined */
 function useTalkReading(client: LocalClient, rows: readonly SessionRow[] | null, { base, talkRows, sent, restore, pages }: ReadParts) {
-  const { reader, cache, device, position, serial, markGone, setStatus, syncEpoch } = base;
+  const { reader, cache, latest, device, position, watch, serial, markGone, setStatus, syncEpoch } = base;
   const { setMachine, setSession, knownAgents, addAgents } = talkRows;
   const { readInputs, delivering } = sent;
   const { loadLatest, readNewer } = pages;
@@ -363,8 +384,12 @@ function useTalkReading(client: LocalClient, rows: readonly SessionRow[] | null,
     addAgents(agents);
     await serial(async () => {
       syncEpoch();
-      if (!pos.loaded) await loadLatest(signal);
-      else await readNewer(signal);
+      try {
+        if (!pos.loaded) await loadLatest(signal);
+        else await readNewer(signal);
+      } finally {
+        watch.check({ lastReceived: body.last_chunk_at, newest: pos.newest, trimmed: latest.current.trimmedAfter !== null });
+      }
     }, signal);
     signal?.throwIfAborted();
     if (pos.gone) return;
@@ -372,7 +397,7 @@ function useTalkReading(client: LocalClient, rows: readonly SessionRow[] | null,
     if (!body.status?.workspace?.branch) setBranch((prev) => lastBranchOf(cache.tail().items.slice(-BRANCH_CHUNKS)) ?? prev);
     cache.commit({ machine: found, session: body, agents: [...knownAgents.current.values()].flat() } satisfies SessionRows);
     setReadFor(kept);
-  }, [addAgents, cache, client, delivering, device, knownAgents, loadLatest, markGone, position, readInputs, readNewer, reader, restore, serial, setMachine, setSession, setStatus, syncEpoch]);
+  }, [addAgents, cache, client, delivering, device, knownAgents, latest, loadLatest, markGone, position, readInputs, readNewer, reader, restore, serial, setMachine, setSession, setStatus, syncEpoch, watch]);
   return { read, branch, readFor };
 }
 
@@ -421,5 +446,5 @@ export function useLocalSession(client: LocalClient, io: ScreenIo, place: TalkPl
   // 読んだ分より前に、切り替わる前の会話がある
   const olderConversation = reader.hasBefore(transcript.oldestSeq);
   // 端末の写しを先に出した間は、つながりを受けるまで古い分があると言わない。頼んでも空が返り、流れは同じ並びでもう一度は頼まない
-  return { transcript, machine, session, branch, inputs, readInputs, agents, status, olderMore: reader.isLinked(transcript.oldestSeq) && (olderMore || olderConversation), cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, ...more, retry: read };
+  return { transcript, machine, session, branch, inputs, readInputs, agents, status, olderMore: reader.isLinked(transcript.oldestSeq) && (olderMore || olderConversation), cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, atEnd: base.atEnd, ...more, retry: read };
 }

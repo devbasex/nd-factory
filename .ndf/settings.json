@@ -25,7 +25,7 @@
         "events": []
       },
       "deploy-notice": {
-        "when": "ndf supervisor を回している間、結果（--wait の戻り）を受けるたびに前景で 1 回打ち、検証環境への反映の失敗と、成功に戻ったことを受け取る。「反映の途中の実行がある」と出たら次の結果のときに打ち、計画が空なら反映が終わる頃にもう一度打つ。失敗が出たら docs/operations/develop-with-nd-factory.md の「反映の結果を見る」で理由を調べて直す",
+        "when": "ndf supervisor を回している間、結果（--wait の戻り）を受けるたびに前景で 1 回打ち、検証環境への反映の失敗と、成功に戻ったことを受け取る。「反映の途中の実行がある」と出たら次の結果のときに打ち、計画が空なら反映が終わる頃にもう一度打つ。「まとめて待っている反映がある」と出たら、出た時刻の後に打つ。待てないときは docs/operations/pipeline-approval.md の「急ぎの反映を始める」を行う。失敗が出たら docs/operations/develop-with-nd-factory.md の「反映の結果を見る」で理由を調べて直す",
         "command": "npm run --silent --prefix /work/nd-factory deploy-notice",
         "avoid": "背景で繰り返し打つ（作業が残っているとみなされ、会話の引継ぎが進まない）。確認のロールの AWS の連携を選んでいないセッションで打つ",
         "window": "screen",

@@ -15,8 +15,6 @@ import {
   machinePulseCodec,
   type MachinePulseRow,
   type MachineRowV2,
-  machineStatusKeysCodec,
-  machineStatusKeysKey,
 } from "@nd-factory/contracts/rows/local/machine-parts";
 import { type Condition, cond, type ConflictRule, putIfAbsent, rowToCreate, type TransactItem, type UpdateAction } from "@nd-factory/core/conditional-write";
 import type { Db, Row, StoredRow } from "@nd-factory/core/db";
@@ -140,27 +138,6 @@ export async function isProofReplayed(db: Db, machine: Machine, jti: string, now
   return (proof !== null && proof.received_ms > nowMs - DPOP_JTI_WINDOW_MS) || recentProofs([...machine.recent_jtis, ...(before?.recent_jtis ?? [])], nowMs).some((entry) => entry.jti === jti);
 }
 
-// ---- 状態の行のキー ----
-
-/** セッションの状態の行のキーと、書き換えるもの。set はマシンの行の列、writes は分けた行 */
-export type StatusKeys = {
-  readonly known: ReadonlyMap<string, number>;
-  replaced(keys: ReadonlyMap<string, number>): { readonly set: Partial<Pick<MachineRow, "status_keys">>; readonly writes: readonly TransactItem[] };
-};
-
-/** 状態の行のキーを、置いてある形のまま読み書きする。版 2 でマシンの行に列が無ければ、分けた行に置く */
-export async function statusKeysOf(db: Db, machine: Machine, consistent = true): Promise<StatusKeys> {
-  if (!isSplit(machine) || machine.status_keys !== undefined) {
-    return { known: new Map(Object.entries(machine.status_keys ?? {})), replaced: (keys) => ({ set: { status_keys: Object.fromEntries(keys) }, writes: [] }) };
-  }
-  const { machine_id } = machine;
-  const row = readable(machineStatusKeysCodec, await db.get("local", machineStatusKeysKey({ machine_id }), consistent));
-  return {
-    known: new Map(Object.entries(row?.status_keys ?? {})),
-    replaced: (keys) => ({ set: {}, writes: [overwrite(rowToCreate(machineStatusKeysCodec, { version: (row?.version ?? 0) + 1, machine_id, status_keys: Object.fromEntries(keys) }))] }),
-  };
-}
-
 // ---- 書く ----
 
 /** 版 2 のマシンに、読んだ後の要求がまだ届いていないことの照らし。版 1 はマシンの行の版がこれを兼ねるので空 */
@@ -202,8 +179,8 @@ function withoutSeenAt(places: readonly PlaceEntry[]): { readonly places: NonNul
 
 const samePlaces = (a: MachineRow["places"], b: MachineRow["places"]): boolean => (a === undefined || b === undefined ? a === b : sameValue(withoutSeenAt(a).places, withoutSeenAt(b).places));
 
-// 要求ごとに 1 つの書き手だけが書く行を、丸ごと置き換える。並んだ書き込みは照合の行の版が断る
-const overwrite = (item: Row): TransactItem => ({ ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
+// 要求ごとに 1 つの書き手だけが書く行を、丸ごと置き換える。並んだ書き込みは、同じトランザクションで版を照らす行（照合の行か会話の行）が断る
+export const overwrite = (item: Row): TransactItem => ({ ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
 
 /** 受けた proof の行。無いか、600 秒を過ぎているときだけ書けるので、並んだ同じ proof は片方しか確定しない。期限の秒は切り捨てなので 1 秒足し、600 秒より前に TTL で消えないようにする */
 export const proofWrite = (machine_id: MachineRow["machine_id"], jti: string, nowMs: number): TransactItem => ({

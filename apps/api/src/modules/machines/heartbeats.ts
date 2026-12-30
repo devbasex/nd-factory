@@ -17,7 +17,6 @@ import { commitMachineRequest, sha256Hex } from "./rows.ts";
 import { supportsFeature } from "./features.ts";
 import type { RuntimeFacts } from "./features.ts";
 import { detachWantedFor, dropDetachChanges, isDetachOver } from "./detach-rows.ts";
-import { statusKeysOf } from "./machine-form.ts";
 import { stopColumns, stopOrderFor } from "./machine-stops.ts";
 import { acknowledgedLevelOf, storageHeartbeat } from "./storage-alerts.ts";
 import { connectedNotice } from "./registrations.ts";
@@ -168,17 +167,11 @@ async function activeWrites({ auth, request, deps, local, nowMs }: Beat, set: Re
   if (request.places !== undefined) set["places"] = mergePlaces(row.places ?? [], request.places, nowMs);
   if (request.containers !== undefined) set["containers"] = request.containers.state;
   if (request.containers?.free_memory_bytes !== undefined) set["free_memory_bytes"] = request.containers.free_memory_bytes;
-  const statuses = request.statuses ?? [];
   const retention = await local.retentionOf(deps.db, auth.machineId);
-  const writes = [...(await local.buildSessionWrites(deps.db, auth.machineId, request.sessions, nowMs, retention))];
-  if (statuses.length > 0) {
-    const statusKeys = await statusKeysOf(deps.db, row);
-    const built = local.buildStatusWrites(auth.machineId, statuses, statusKeys.known, nowMs, retention);
-    const replaced = statusKeys.replaced(built.statusKeys);
-    writes.push(...built.writes, ...replaced.writes);
-    Object.assign(set, replaced.set);
-  }
-  return writes;
+  const sessions = await local.buildSessionWrites(deps.db, auth.machineId, request.sessions, nowMs, retention);
+  const statuses = await local.machineStatusWrites(deps.db, row, request.statuses ?? [], nowMs, retention);
+  Object.assign(set, statuses.machineSet);
+  return [...sessions, ...statuses.writes];
 }
 
 // 一時停止でない回だけ読み、応答に載せる欄（共有文書の置き場・短いセッション ID の一覧・読んでよいセッションの一覧・プロジェクトの設定の写し・渡すプラグインの一覧・後から渡すシークレット）

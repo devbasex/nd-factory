@@ -48,7 +48,7 @@ import {
   connectionKey,
   connectionRow,
   localSessionKey,
-  localSessionRow,
+  localSessionRowV2,
   machineCountKey,
   machineCountRow,
   machineKey,
@@ -306,7 +306,7 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
 
   it("ハートビートと会話の行は、会話の 4 つの状態と、状態の無い会話（前の版の nd ランタイム）を通し、知らない状態と時刻の無い状態を落とす", () => {
     const beat = (state?: unknown) => ok(heartbeatRequest, heartbeat({ sessions: [{ ...session("dev-0", "h1"), ...(state === undefined ? {} : { state }) }] }));
-    const row = (state?: unknown) => localSessionRow.safeParse({ ...ROW_CASES["local_session"]?.sample, ...(state === undefined ? {} : { state }) }).success;
+    const row = (state?: unknown) => localSessionRowV2.safeParse({ ...ROW_CASES["local_session"]?.sample, ...(state === undefined ? {} : { state }) }).success;
     for (const check of [beat, row]) {
       expect(["asking", "working", "waiting", "ended"].map((kind) => check({ kind, at: AT }))).toEqual([true, true, true, true]);
       expect([check(), check({ kind: "lost", at: AT }), check({ kind: "ended" })]).toEqual([true, false, false]);
@@ -422,7 +422,7 @@ describe("登録の token", () => {
 
 describe("db-local のキーの関数", () => {
   const sample = (name: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({ ...ROW_CASES[name]?.sample, ...over });
-  const session = (over: Record<string, unknown> = {}) => localSessionRow.parse(sample("local_session", over));
+  const session = (over: Record<string, unknown> = {}) => localSessionRowV2.parse(sample("local_session", over));
   const chunkOf = (over: Record<string, unknown> = {}) => chunkRow.parse(sample("chunk", over));
 
   it("見本の行からキーを作る", () => {
@@ -461,7 +461,7 @@ describe("db-local のキーの関数", () => {
 
   it("ID が 64 字・連番が 16 桁で通り、# を含む ID は形の検査で落ちる", () => {
     const long = "a".repeat(64);
-    const check = (over: Record<string, unknown>) => localSessionRow.safeParse(sample("local_session", over)).success;
+    const check = (over: Record<string, unknown>) => localSessionRowV2.safeParse(sample("local_session", over)).success;
     expect(check({ session_id: long, container_id: long })).toBe(true);
     // 前の版が書いた PC の会話の行は、期限で消えるまで読める
     expect(check({ container_id: "host" })).toBe(true);
