@@ -158,6 +158,54 @@ describe("控えとの差分", () => {
   });
 });
 
+describe("引き当ての分岐（現状固定）", () => {
+  const common = { kind: "env", delivery: "ask" };
+
+  it("数の ID がどちらにもあれば、リポジトリの名前が変わっていても同じとみなす", async () => {
+    const renamed = (github_id: number) => [project({ repositories: [{ github_id, github_repo: "acme/old-name", primary: true }] })];
+    const s = await setup({ teams: [{ team_id: THERE_TEAM, name: "acme" }], projects: renamed(42) });
+    const here = id("prj", 0x904);
+    s.project(here, TEAM);
+    s.table.seed("projects", writeRow(repositoryCodec, { ...base, repo_id: id("repo", 0x904), project_id: here, github_repo: "acme/new-name", github_id: 42, installation_id: 1001, primary: true, added_at: AT }));
+    expect((await s.got()).differences).toEqual([]);
+  });
+
+  it("メインのリポジトリの無いプロジェクトは、ID が違えば引き当てない", async () => {
+    const s = await setup({ projects: [project({ repositories: [{ github_repo: "acme/web", primary: false }] })] });
+    expect((await s.got()).differences).toMatchObject([{ file: "projects", current: null, team_to_confirm: { backup_team: null, team_id: null } }]);
+  });
+
+  it("引き当てられないチームとプロジェクトのシークレットは、置き場の名前を出さず、登録が無いものとして返す", async () => {
+    const [team_id, project_id] = [id("team", 0x905), id("prj", 0x905)];
+    const s = await setup({
+      secrets: [
+        { holder: "team", team_id, name: "TEAM_KEY", ...common, project_ids: [project_id] },
+        { holder: "project", project_id, name: "DB_PASSWORD", ...common },
+        { holder: "user", name: "NPM_TOKEN", ...common, project_ids: [project_id] },
+      ],
+    });
+    expect((await s.got()).secrets).toEqual([
+      { index: 0, name: "TEAM_KEY", ...common, holder: "team", holder_name: null, projects: [null], registered: false },
+      { index: 1, name: "DB_PASSWORD", ...common, holder: "project", holder_name: null, projects: [], registered: false },
+      { index: 2, name: "NPM_TOKEN", ...common, holder: "user", holder_name: null, projects: [null], registered: false },
+    ]);
+  });
+
+  it("登録済みでも、渡すプロジェクトか種類が違えば返し、同じプロジェクトのシークレットは返さない", async () => {
+    const s = await setup({
+      teams: [{ team_id: THERE_TEAM, name: "acme" }],
+      projects: [project()],
+      secrets: [
+        { holder: "user", name: "NPM_TOKEN", ...common, project_ids: [THERE_PRJ] },
+        { holder: "project", project_id: THERE_PRJ, name: "DB_PASSWORD", ...common },
+      ],
+    });
+    s.secret(OWNER, "NPM_TOKEN", { project_ids: [] });
+    s.secret(PRJ, "DB_PASSWORD", { team_id: TEAM });
+    expect((await s.got()).secrets).toEqual([{ index: 0, name: "NPM_TOKEN", ...common, holder: "user", holder_name: null, projects: ["acme-web"], registered: true }]);
+  });
+});
+
 describe("アカウントグループの違う、同じ名前のシークレット", () => {
   const [GROUP, OTHER_GROUP] = [`acg_${uuid(1)}`, `acg_${uuid(0x901)}`] as const;
   const common = { name: "NPM_TOKEN", kind: "env", delivery: "ask" };

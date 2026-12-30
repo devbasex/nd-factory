@@ -18,9 +18,9 @@ export function fakeEvent() {
 
 export type SessionRule = { id: number; condition: { tabIds?: number[] } };
 
-/** background.ts を動かせるだけの Chrome。`state.open` はつなぐ前から開いているタブと URL、`shown` は守りを掛けた後に開いているページの URL、`childOf` は守りを掛けると見つかる埋め込み、`silent` はページが答えないタブ。`patterns` は足してある許可、`rules` は前に動いたときに残った規則 */
+/** background.ts を動かせるだけの Chrome。`state.open` はつなぐ前から開いているタブと URL、`shown` は守りを掛けた後に開いているページの URL、`childOf` は守りを掛けると見つかる埋め込み、`silent` はページが答えないタブ、`blocked` は開けない URL とその誤り。`patterns` は足してある許可、`rules` は前に動いたときに残った規則 */
 export function fakeChrome({ patterns = [], rules = [] }: { patterns?: string[]; rules?: SessionRule[] } = {}) {
-  const state = { patterns, rules, registered: [] as { matches?: string[] }[], attached: new Set<number>(), badges: new Map<number, string>(), windows: 0, awake: 0, closed: [] as number[], commands: [] as [number, string][], nextTab: 7, open: new Map<number, string>(), shown: new Map<number, string>(), childOf: undefined as { tab: number; session: string; url: string } | undefined, silent: new Set<number>(), moved: [] as [number, string][] };
+  const state = { patterns, rules, registered: [] as { matches?: string[] }[], attached: new Set<number>(), badges: new Map<number, string>(), windows: 0, awake: 0, closed: [] as number[], commands: [] as [number, string][], nextTab: 7, open: new Map<number, string>(), shown: new Map<number, string>(), childOf: undefined as { tab: number; session: string; url: string } | undefined, silent: new Set<number>(), blocked: new Map<unknown, string>(), moved: [] as [number, string][] };
   const events = {
     installed: fakeEvent(),
     message: fakeEvent(),
@@ -52,12 +52,13 @@ export function fakeChrome({ patterns = [], rules = [] }: { patterns?: string[];
       onDetach: events.detached,
       attach: ({ tabId }: { tabId: number }) => Promise.resolve(void state.attached.add(tabId)),
       detach: ({ tabId }: { tabId: number }) => Promise.resolve(void state.attached.delete(tabId)),
-      sendCommand: ({ tabId, sessionId }: { tabId: number; sessionId?: string }, method: string) => {
+      sendCommand: ({ tabId, sessionId }: { tabId: number; sessionId?: string }, method: string, params?: Record<string, unknown>) => {
         state.commands.push([tabId, method]);
         const child = state.childOf;
         if (method === "Target.setAutoAttach" && sessionId === undefined && child?.tab === tabId) events.cdp.fire({ tabId }, "Target.attachedToTarget", { sessionId: child.session, targetInfo: { type: "iframe" } });
         const url = sessionId === undefined ? (state.shown.get(tabId) ?? state.open.get(tabId) ?? "about:blank") : child!.url;
         if (method === "Page.getFrameTree") return Promise.resolve({ frameTree: { frame: { url } } });
+        if (method === "Page.navigate") return Promise.resolve({ errorText: state.blocked.get(params?.["url"]) });
         if (method !== "Runtime.evaluate") return Promise.resolve({});
         return state.silent.has(tabId) ? new Promise(() => undefined) : Promise.resolve({ result: { value: { origin: new URL(url).origin, marked: false } } });
       },

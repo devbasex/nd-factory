@@ -68,6 +68,32 @@ describe("rowCodec", () => {
     expect(() => rowCodec({ latest: { version: 1, schema: v1 }, previous: { version: 0, schema: v0, upgrade: up, downgrade: down }, writeVersion: 0, keyOf })).toThrow(RowCodecError);
   });
 
+  // 誤りが重なったときに先に出るものも固定する
+  it.each<[string, Record<string, unknown>, string]>([
+    ["repair が関数でない", { repair: 1, narrow: 1 }, "repair は関数"],
+    ["narrow が関数でない", { narrow: 1, latest: { version: 0, schema: v2 } }, "narrow は関数"],
+    ["narrow があって previous が無い", { narrow: (r: V2) => r, previous: undefined, latest: { version: 0, schema: v2 } }, "narrow があれば downgradable は true（previous が要る）"],
+    ["narrow があって downgradable が false", { narrow: (r: V2) => r, downgradable: false }, "narrow があれば downgradable は true（previous が要る）"],
+    ["latest.version が整数でない", { latest: { version: 1.5, schema: v2 }, previous: { version: 0 } }, "latest.version は 1 以上の整数: 1.5"],
+    ["latest の schema が違う", { latest: { version: 2, schema: v1 }, previous: { version: 0 } }, "latest.schema の schema_version は z.literal(2)"],
+    ["previous.version が 0", { previous: { version: 0 } }, "previous.version は 1 以上の整数: 0"],
+    ["previous.version が離れている", { previous: { version: 2 } }, "previous.version は latest.version - 1: 2"],
+    ["upgrade が無い", { previous: { version: 1, schema: v2, downgrade } }, "previous は upgrade と downgrade を持つ"],
+    ["previous の schema が違う", { previous: { version: 1, schema: v2, upgrade, downgrade }, writeVersion: 9 }, "previous.schema の schema_version は z.literal(1)"],
+    ["writeVersion がどちらの版でもない", { writeVersion: 3, downgradable: false }, "writeVersion は latest.version か previous.version: 3"],
+    ["downgradable が false で前の版を書く", { writeVersion: 1, downgradable: false }, "downgradable が false なら writeVersion は latest.version"],
+  ])("引数の誤りごとの符号と文（現状固定）: %s", (_name, over, message) => {
+    const spec = { latest: { version: 2, schema: v2 }, previous: { version: 1, schema: v1, upgrade, downgrade }, writeVersion: 2, keyOf, ...over } as unknown as Parameters<typeof rowCodec>[0];
+    let thrown: unknown;
+    try {
+      rowCodec(spec);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(RowCodecError);
+    expect(thrown).toMatchObject({ code: "codec_invalid", message });
+  });
+
   it("schema の schema_version のリテラルが各 version と食い違う組・schema_version の列が無い形で投げる", () => {
     expect(() => rowCodec({ latest: { version: 2, schema: v1 as unknown as typeof v2 }, writeVersion: 2, keyOf })).toThrow(/latest.schema の schema_version/);
     expect(() => rowCodec({ latest: { version: 2, schema: v2 }, previous: { version: 1, schema: v2 as unknown as typeof v1, upgrade, downgrade }, writeVersion: 1, keyOf })).toThrow(/previous.schema の schema_version/);

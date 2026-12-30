@@ -213,6 +213,73 @@ describe("接続", () => {
   });
 });
 
+describe("頼みの答え（現状固定）", () => {
+  type Page = Awaited<ReturnType<typeof connected>>["page"];
+  /** 頼み 1 つを送り、その答えを返す */
+  const ask = async (page: Page, channel: number, request: Record<string, unknown>) => {
+    page.send({ type: "nd-extension:command", connection_id, channel, request });
+    const answer = () => page.received.find((given) => given["type"] === "nd-extension:reply" && given["channel"] === channel);
+    await settled(() => expect(answer()).toBeDefined());
+    return answer()!["reply"];
+  };
+  const command = (tab: number, method: string, params: Record<string, unknown> = {}, session: string | null = null) => ({ op: "command", tab, session, method, params });
+
+  it("本人が許すまでは、空のタブも開かずに断る", async () => {
+    const { state, connect } = fakeChrome({ patterns: [`${ND}:443/*`] });
+    await import("../src/background.ts");
+    const page = connect(ND);
+    page.send({ type: "nd-extension:connect", connection_id, origins: [STAGING] });
+    await settled(() => expect(state.windows).toBe(1));
+    expect(await ask(page, 1, { op: "open", url: "about:blank" })).toEqual({ ok: false, error: "origin" });
+    expect(state.nextTab).toBe(TAB);
+  });
+
+  it("タブの一覧・開く・閉じる", async () => {
+    const { page, state } = await connected((given) => given.open.set(USER, OTHER));
+    expect(await ask(page, 2, { op: "tabs" })).toMatchObject({ ok: true, tabs: expect.arrayContaining([expect.objectContaining({ tab: USER, url: OTHER }), expect.objectContaining({ tab: TAB, url: "about:blank" })]) });
+    expect(await ask(page, 3, { op: "open", url: STAGING })).toEqual({ ok: true, tab: 8 });
+    expect(state.commands).toContainEqual([8, "Page.navigate"]);
+    expect(state.commands).not.toContainEqual([TAB, "Page.navigate"]);
+    expect(await ask(page, 4, { op: "close", tab: 8 })).toEqual({ ok: true });
+    expect(state.closed).toEqual([8]);
+  });
+
+  it("印の付かないホストの nd-factory のページは開かず、開けなかった URL は、開いたタブを閉じて誤りを返す", async () => {
+    const { page, state } = await connected((given) => given.blocked.set(STAGING, "net::ERR_NAME_NOT_RESOLVED"));
+    expect(await ask(page, 2, { op: "open", url: `${ND}./sessions` })).toEqual({ ok: false, error: "origin" });
+    expect(state.nextTab).toBe(8);
+    expect(await ask(page, 3, { op: "open", url: STAGING })).toEqual({ ok: false, error: "failed", message: "net::ERR_NAME_NOT_RESOLVED" });
+    expect(state.closed).toEqual([8]);
+  });
+
+  it("操作の外のタブ・見せていないセッション・nd-factory への移動は断り、Chrome へ送らない", async () => {
+    const { page, state } = await connected((given) => given.open.set(USER, OTHER));
+    state.commands.length = 0;
+    expect(await ask(page, 2, { op: "close", tab: 99 })).toEqual({ ok: false, error: "tab" });
+    expect(await ask(page, 3, command(99, "DOM.enable"))).toEqual({ ok: false, error: "tab" });
+    expect(await ask(page, 4, command(TAB, "DOM.enable", {}, "child"))).toEqual({ ok: false, error: "tab" });
+    expect(await ask(page, 5, command(USER, "Page.navigate", { url: `${ND}/sessions` }))).toEqual({ ok: false, error: "origin" });
+    expect(state.commands).toEqual([]);
+    expect(state.closed).toEqual([]);
+  });
+
+  it("Target.setAutoAttach は Chrome へ送らずに済んだと答え、ほかの命令は送って結果を返す", async () => {
+    const { page, state } = await connected();
+    state.commands.length = 0;
+    expect(await ask(page, 2, command(TAB, "Target.setAutoAttach", { autoAttach: true }))).toEqual({ ok: true, result: {} });
+    expect(state.commands).toEqual([]);
+    expect(await ask(page, 3, command(TAB, "Page.getFrameTree"))).toEqual({ ok: true, result: { frameTree: { frame: { url: "about:blank" } } } });
+    expect(state.commands).toEqual([[TAB, "Page.getFrameTree"]]);
+  });
+
+  it("答えを待つ間に操作の外に出たタブの中身は渡さない", async () => {
+    const { events, page } = await connected();
+    const reply = ask(page, 2, command(TAB, "Page.getFrameTree"));
+    events.tabRemoved.fire(TAB);
+    expect(await reply).toEqual({ ok: false, error: "tab" });
+  });
+});
+
 describe("判定", () => {
   const LOCKED: Locked = { origins: [ND], opened: [] };
   it.each([`${ND}/a`, "https://nd.example.com./a", `blob:${ND}/1`])("%s は nd-factory のページ", (url) => {
