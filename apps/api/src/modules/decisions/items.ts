@@ -1,6 +1,6 @@
 import type { ApprovalAnswerResult, ApprovalRequest } from "@nd-factory/contracts/machine-endpoint";
 import { approvalCodec, approvalRefCodec, type ApprovalRow, gateOf, materialPartCodec } from "@nd-factory/contracts/rows/decisions";
-import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import { type MarkChange, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import { redact } from "@nd-factory/core/redact";
 import { cleanMaterial, fitted, materialParts } from "./material.ts";
 
@@ -10,32 +10,34 @@ const TITLE_MAX = 200;
 
 /**
  * 依頼・引き当て・資料の行を作る書き込み。answer_id があれば、答えを持って作る（同じ問いへの前の答えを送り直す依頼。待ちに載せず、送達を待つ）。
- * 答えの行は呼び手が足す
+ * 答えの行は呼び手が足す。marks は、依頼の行と一緒に進める変化の印
  */
 export function approvalItems(
   about: Pick<ApprovalRow, "approval_id" | "project_id" | "origin" | "tracker" | "issue" | "pr" | "notice_pending" | "issuer" | "triage" | "triage_until" | "triage_reason" | "repeated" | "owner_only" | "answer_id">,
   request: Pick<ApprovalRequest, "step" | "what" | "digest" | "material">,
   now: string,
+  marks: readonly MarkChange[] = [],
 ): TransactItem[] {
   const { approval_id, project_id } = about;
   const material = cleanMaterial(request.material);
   const state = about.answer_id === undefined ? ({ state: "waiting", waiting_since: now } as const) : ({ state: "answered", delivery: "pending" } as const);
   const create = (item: NonNullable<TransactItem["item"]>): TransactItem => putIfAbsent({ table: "decisions", item, onConflict: "fail" });
+  const approval = create(
+    rowToCreate(approvalCodec, {
+      ...about,
+      version: 1,
+      gate: gateOf(request.step),
+      title: fitted(redact(request.what) as string, TITLE_MAX).text,
+      ...(request.material.verify === undefined ? {} : { estimate: fitted(redact(request.material.verify.cost) as string, TITLE_MAX).text }),
+      ...((material.merge?.reask ?? "") === "" ? {} : { reasked: true as const }),
+      ...(material.verify?.acceptance_test_id === undefined ? {} : { acceptance_test_id: material.verify.acceptance_test_id }),
+      ...(about.pr === undefined ? {} : { asked_head: material.merge?.head ?? null }),
+      material_digest: request.digest,
+      ...state,
+    }),
+  );
   return [
-    create(
-      rowToCreate(approvalCodec, {
-        ...about,
-        version: 1,
-        gate: gateOf(request.step),
-        title: fitted(redact(request.what) as string, TITLE_MAX).text,
-        ...(request.material.verify === undefined ? {} : { estimate: fitted(redact(request.material.verify.cost) as string, TITLE_MAX).text }),
-        ...((material.merge?.reask ?? "") === "" ? {} : { reasked: true as const }),
-        ...(material.verify?.acceptance_test_id === undefined ? {} : { acceptance_test_id: material.verify.acceptance_test_id }),
-        ...(about.pr === undefined ? {} : { asked_head: material.merge?.head ?? null }),
-        material_digest: request.digest,
-        ...state,
-      }),
-    ),
+    { ...approval, marks },
     create(rowToCreate(approvalRefCodec, { approval_id, project_id })),
     ...materialParts(approval_id, material).map((part) => create(rowToCreate(materialPartCodec, part))),
   ];

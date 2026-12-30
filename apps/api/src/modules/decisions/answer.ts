@@ -1,13 +1,16 @@
-import { answerCodec, approvalCodec, type AnswerRow, type ApprovalRow, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
+import { answerCodec, type AnswerRow, type ApprovalRow, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
 import { acceptanceStartKey } from "@nd-factory/contracts/rows/local/acceptance-tests";
-import { checkIfVersion, deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import { checkIfVersion, deleteIfVersion, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import { developerMarkOf } from "@nd-factory/core/auth";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
+import { canSee } from "../notices/create.ts";
 import { type Loaded, personOf } from "../projects/rows.ts";
 import { failed } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
 import { type AnswerFields, isVerifyWord, validAnswer } from "./answer-rules.ts";
+import { replaceApproval, replaceApprovals } from "./marks.ts";
 import { readMaterial } from "./material.ts";
 import { notWaitedOf } from "./answerable.ts";
 import { isOpenToAnswer, loadApproval, sessionWaits, startOf, waitingApprovals } from "./waiting.ts";
@@ -26,20 +29,26 @@ export type AnswerOf = Omit<AnswerRow, "incarnation" | "schema_version" | "versi
 
 /**
  * 答えを確定する書き込み。フロントの回答とオーガナイザーの答えで同じで、依頼を答えた状態にし（送達は pending）、答えの行を足す。
- * 待っている印と依頼のどれかが変わっていたら読み直す。先に確定した答えがあれば、読み直しで state_mismatch になる
+ * 待っている印と依頼のどれかが変わっていたら読み直す。先に確定した答えがあれば、読み直しで state_mismatch になる。
+ * 変化の印は、マシンの持ち主がプロジェクトのチームに席を持つときだけ進める。席を外れた人に、プロジェクトの変化を番号から知らせない
  */
-export function answeredWrites(open: Loaded<OpenApprovalRow>, approval: Loaded<ApprovalRow>, answer: AnswerOf): TransactItem[] {
+export async function answeredWrites(db: Db, open: Loaded<OpenApprovalRow>, approval: Loaded<ApprovalRow>, answer: AnswerOf): Promise<TransactItem[]> {
   const { waiting_since: _waiting, delivery: _delivery, delivery_reason: _reason, delivery_text: _text, ...row } = approval.row;
   const next: ApprovalRow = { ...row, state: "answered", answer_id: answer.answer_id, delivery: "pending" };
+  const { origin } = row;
+  const isSeated = origin !== undefined && (await canSee(db, origin.owner_id, row.project_id));
+  const change = { read: approval, next };
+  const answerItem = putIfAbsent({
+    table: "decisions",
+    item: rowToCreate(answerCodec, { ...answer, version: 1, project_id: row.project_id, parent_id: row.approval_id, material_digest: row.material_digest }),
+    onConflict: "rebuild",
+  });
   return [
     // 待ちが解けた後の答えを通さない
     checkIfVersion({ table: "decisions", key: openApprovalKey(open.row), expect: open.stored, onConflict: "rebuild" }),
-    replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" }),
-    putIfAbsent({
-      table: "decisions",
-      item: rowToCreate(answerCodec, { ...answer, version: 1, project_id: row.project_id, parent_id: row.approval_id, material_digest: row.material_digest }),
-      onConflict: "rebuild",
-    }),
+    ...(isSeated ? await replaceApprovals(db, [change], Date.parse(answer.answered_at)) : [replaceApproval(change)]),
+    // 答えは PC が受け取るので、asks も進める
+    { ...answerItem, marks: isSeated ? [{ machine_id: origin.machine_id, machine: ["asks"] }] : [] },
   ];
 }
 
@@ -112,7 +121,7 @@ export const approvalsAnswerHandler =
     return {
       result: { ok: true, item: { approval_id: item.approval_id, state: "answered", version: approval.row.version + 1 } },
       writes: [
-        ...answeredWrites(open, approval, answer),
+        ...(await answeredWrites(ctx.db, open, approval, answer)),
         ...(start === null || item.answer !== "cannot" ? [] : [deleteIfVersion({ table: "local", key: acceptanceStartKey(start.row), expect: start.stored, onConflict: "rebuild" })]),
       ],
     };
