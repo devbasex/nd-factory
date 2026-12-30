@@ -1,4 +1,4 @@
-import { ndfValuesKey, ownIssuesKey, sessionContainerKey, type SessionContainerRow, sessionQueueKey } from "@nd-factory/contracts/rows/local";
+import { ndfValuesKey, ownIssuesKey, sessionBranchesKey, sessionContainerKey, type SessionContainerRow, sessionQueueKey } from "@nd-factory/contracts/rows/local";
 import { acceptanceTestPrefix, acceptanceTestsPrefix } from "@nd-factory/contracts/rows/local/acceptance-tests";
 import { cond, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -15,9 +15,9 @@ export async function purgeSession(db: Db, row: SessionContainerRow, userId: str
   for (const prefix of [acceptanceTestsPrefix(row.session_id), acceptanceTestPrefix(row.session_id)]) await purgePrefix(db, row.machine_id, prefix);
 }
 
-// 削除したセッションのキューと ndf設定の値と引継ぎ文書の写しは、行と一緒に消す
+// 削除したセッションのキューと分けたブランチの一覧と ndf設定の値と引継ぎ文書の写しは、行と一緒に消す
 export async function deletedWrites(db: Db, row: SessionContainerRow): Promise<TransactItem[]> {
-  const keys = [sessionQueueKey(row), ownIssuesKey(row), ownIssuesKey({ ...row, authored: true }), ndfValuesKey({ machine_id: row.machine_id, place: row.session_id })];
+  const keys = [sessionQueueKey(row), sessionBranchesKey(row), ownIssuesKey(row), ownIssuesKey({ ...row, authored: true }), ndfValuesKey({ machine_id: row.machine_id, place: row.session_id })];
   return [
     { table: "local", op: "delete", key: sessionContainerKey(row), condition: cond.eq("version", row.version), onConflict: "fail" },
     ...keys.map((key): TransactItem => ({ table: "local", op: "delete", key, condition: ANY, onConflict: "fail" })),

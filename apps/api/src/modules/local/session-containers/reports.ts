@@ -13,6 +13,7 @@ import { deletedWrites, purgeSession } from "../session-deletions.ts";
 import { addedSecrets, secretsGivenText } from "../session-secrets.ts";
 import { afterRestartStop, isRestartCancelled, restartEnd } from "../session-restarts.ts";
 import { withoutTexts } from "../handovers.ts";
+import { apartBranches, storedFacts } from "../session-branches.ts";
 import { failedMoveWrites, openSourceOf } from "../session-moves.ts";
 import type { EditorAccess } from "../editors.ts";
 import { closeLinks } from "../relay-links.ts";
@@ -36,7 +37,7 @@ function afterRunning(row: SessionContainerRow, report: ReportOf<"running">, now
   // 凍った所から続いただけで、渡した組も用意したイメージも変わらない
   if (row.instruction === "unpause") return { ...ENDED, state: "running", unpaused_at: now };
   // 始めるときに今の組をすべて置いた。後から足したものは、ここからの差を知らせる
-  return { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }), secrets_placed: { revision: row.secrets_revision ?? 0, secret_ids: row.secret_ids ?? [] }, ...(report.live_secrets === true ? { live_secrets: true as const } : {}), ...(report.project_image === undefined ? {} : { project_image: report.project_image }), ...(report.docker_problem === undefined ? {} : { docker_problem: report.docker_problem }) };
+  return { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: storedFacts(row, report.repository) }), secrets_placed: { revision: row.secrets_revision ?? 0, secret_ids: row.secret_ids ?? [] }, ...(report.live_secrets === true ? { live_secrets: true as const } : {}), ...(report.project_image === undefined ? {} : { project_image: report.project_image }), ...(report.docker_problem === undefined ? {} : { docker_problem: report.docker_problem }) };
 }
 
 // 止まった知らせ。再起動を取りやめた理由は残す
@@ -160,9 +161,12 @@ function endedMarks(row: SessionContainerRow, report: SessionReport, after: Patc
   return marks;
 }
 
+// リポジトリの値を行に写す知らせで、コンテナの行と別に置くブランチの一覧
+const branchesWrites = (row: SessionContainerRow, report: SessionReport, after: Patch): readonly TransactItem[] => (report.kind === "running" && report.repository !== undefined && after.repository_facts !== undefined ? apartBranches(row, report.repository) : []);
+
 // 消さない知らせの書き込み。移す先の失敗は、移す元の行と一緒に書く
 const changedWrites = (row: SessionContainerRow, report: SessionReport, after: Patch, source: SessionContainerRow | null, now: string): readonly TransactItem[] =>
-  source === null ? [patched(row, after, now, endedMarks(row, report, after))] : failedMoveWrites(source, row, { step: after.step ?? null, problem: after.problem ?? null }, now);
+  source === null ? [patched(row, after, now, endedMarks(row, report, after)), ...branchesWrites(row, report, after)] : failedMoveWrites(source, row, { step: after.step ?? null, problem: after.problem ?? null }, now);
 
 // 受けた知らせを 1 つずつ書く。前の世代の指示と、もう終わった指示の知らせは closed で返す。並んだ書き込みに外れたら投げる（マシンが同じ要求を送り直す）
 export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports: readonly SessionReport[], nowMs: number, editors?: EditorAccess, notice?: SecretsGivenNotice, log?: Logger): Promise<("recorded" | "closed")[]> {

@@ -1,5 +1,5 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import type { MachineRow } from "@nd-factory/contracts/rows/local";
+import { type MachineRow, sessionBranchesCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { machineAuthCodec, machineBytesCodec, machineProofsBeforeCodec, machinePulseCodec, machineRowV2 } from "@nd-factory/contracts/rows/local/machine-parts";
 import type { FakeTable } from "../../../../packages/core/test/fakes/table.ts";
 
@@ -29,4 +29,12 @@ export function splitStored(table: FakeTable, key: { readonly pk: string; readon
   table.seed("local", writeRow(machinePulseCodec, { ...part, ...defined({ last_heartbeat_at, clock_skew_seconds, free_memory_bytes, storage, places_seen_at: running?.last_seen_at }) }));
   if (stored_bytes_by_day !== undefined) table.seed("local", writeRow(machineBytesCodec, { ...part, stored_bytes_by_day }));
   if (recent_jtis.length > 0) table.seed("local", writeRow(machineProofsBeforeCodec, { schema_version: 1, version: 1, incarnation, machine_id, recent_jtis, expire_at: 1_900_000_000 }));
+}
+
+/** セッションのコンテナの行のブランチの一覧を、分けた行へ移す */
+export function splitBranches(table: FakeTable, machine_id: string, session_id: string): void {
+  const row = table.row("local", { pk: `MACHINE#${machine_id}`, sk: `CONTAINER#${session_id}` }) as unknown as SessionContainerRow;
+  const { branches = [], ...repository_facts } = row.repository_facts ?? { ndf: false };
+  table.seed("local", { ...row, repository_facts } as never);
+  table.seed("local", writeRow(sessionBranchesCodec, { schema_version: 1, version: 1, incarnation: row.incarnation, machine_id: row.machine_id, session_id: row.session_id, branches }));
 }
