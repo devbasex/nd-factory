@@ -79,6 +79,7 @@ import { RELEASE_METADATA } from "./runtime-release.ts";
 import { passStableReadsTo } from "./stable-reads.ts";
 import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, grantSecretPurge, type SecretStore } from "./secret-store.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
+import { webConfigOf } from "./web-config.ts";
 import { WEB_MARK_CODE, WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
 
 // アプリのスタック: 利用者プール・フロントの配信・API・サービスの表・フロントの設定の値と、GitHub のサインインの仲介と、費用の見張り。
@@ -181,23 +182,6 @@ function grantFlagReads(fn: NodejsFunction, saas: ServiceTable): void {
 // 人が値を入れた秘密の器の読み取りの許可を、1 文で与える
 function grantSecrets(fn: NodejsFunction, secrets: readonly Secret[]): void {
   fn.addToRolePolicy(new PolicyStatement({ actions: ["secretsmanager:GetSecretValue"], resources: secrets.map((s) => s.secretArn) }));
-}
-
-// 配信の置き場の config.json に書く値
-function webConfigOf(s: Settings, values: { apiUrl: string; authority: string; clientId: string; idps: WebConfig["idps"]; serviceVersion: string | undefined }): WebConfig {
-  return {
-    api_url: values.apiUrl,
-    authority: values.authority,
-    client_id: values.clientId,
-    // Google か GitHub のクライアントの ID が入るまでは、フロントはログインへ送らずに設定の待ちを示す
-    login_ready: s.login.google.client_id !== undefined || s.login.github?.client_id !== undefined,
-    idps: values.idps,
-    ...(s.web_push?.public_key ? { web_push_public_key: s.web_push.public_key } : {}),
-    // 独自のドメインへ移した設置は、サインインのページで、サインインと通知の端末の追加をし直す案内を出す
-    ...(s.domain ? { origin_moved: true as const } : {}),
-    // フロントが見せる番号。配布物に埋めず、ここにだけ書く
-    ...(values.serviceVersion === undefined ? {} : { service_version: values.serviceVersion }),
-  };
 }
 
 export type AppStackProps = StackProps & {
