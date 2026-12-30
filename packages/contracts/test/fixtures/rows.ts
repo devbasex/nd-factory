@@ -101,6 +101,7 @@ import {
 } from "../../src/rows/local.ts";
 import { connectorAppKey, connectorAppRow, connectorConfirmationKey, connectorConfirmationRow, connectorConnectionKey, connectorConnectionRow, connectorFlowKey, connectorFlowRow, connectorLimitKey, connectorLimitRow, connectorProofKey, connectorProofRow, connectorValueKey, connectorValueRow } from "../../src/rows/connectors.ts";
 import { detachChangesKey, detachChangesRow } from "../../src/rows/local/machine-detaches.ts";
+import { machineMarkKey, machineMarkRow, sessionMarkKey, sessionMarkRow } from "../../src/rows/local/change-marks.ts";
 import { machineAuthKey, machineAuthRow, machineBytesKey, machineBytesRow, machineProofKey, machineProofRow, machineProofsBeforeKey, machineProofsBeforeRow, machinePulseKey, machinePulseRow, machineRowV2 } from "../../src/rows/local/machine-parts.ts";
 import { missionTokenKey, missionTokenRow } from "../../src/rows/local/mission-tokens.ts";
 import { receivingKeyKey, receivingKeyRow } from "../../src/rows/local/receiving-keys.ts";
@@ -379,6 +380,18 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: machineAuthKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, machine_id: id("mch", 9), token_sha256: { current: SHA, retired: [] }, server_nonce: "acme-nonce", request_counts: [{ minute_start: 1_796_958_240_000, count: 3 }] },
+  },
+  machine_mark: {
+    schema: machineMarkRow,
+    keyOf: machineMarkKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 3, incarnation: INC, user_id: USR, machine_id: id("mch", 9), machines: 2, asks: 3, last_heartbeat_at: AT, running_team_ids: [id("team", 9)], next_triage_due_at: null },
+  },
+  session_mark: {
+    schema: sessionMarkRow,
+    keyOf: sessionMarkKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 3, incarnation: INC, user_id: USR, machine_id: id("mch", 9), container_id: "acme-dev.1", talk: 2, usage: 1, expire_at: 1_800_000_000 },
   },
   machine_pulse: {
     schema: machinePulseRow,

@@ -1,7 +1,8 @@
 import { type AcceptanceSummaries, type AcceptanceTestsCreateRequest, type AcceptanceWanted } from "@nd-factory/contracts/machine-endpoint";
 import { type MachineRow, sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import { acceptanceStart, acceptanceTest, acceptanceTestCodec, acceptanceTestKey, acceptanceTestPrefix, type AcceptanceTestRow, acceptanceTestsCodec, acceptanceTestsKey, acceptanceTestsPrefix, type AcceptanceTestsRow } from "@nd-factory/contracts/rows/local/acceptance-tests";
-import { cond, putIfAbsent, rowToCreate, TRANSACT_MAX_ITEMS, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { transactionsOf } from "@nd-factory/core/change-marks";
+import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
@@ -165,7 +166,7 @@ export async function acceptanceTestsCreate(deps: LocalDeps, db: Db, machine: Pi
     afterCommit: async () => {
       if (heading === undefined) return;
       const gone = [...known].filter((testId) => !kept.has(testId)).map((test_id): TransactItem => ({ table: "local", op: "delete", key: acceptanceTestKey({ machine_id, session_id, github, test_id }), condition: ANY, onConflict: "fail" }));
-      for (let from = 0; from < gone.length; from += TRANSACT_MAX_ITEMS) await writeAtomically(db, gone.slice(from, from + TRANSACT_MAX_ITEMS));
+      for (const group of transactionsOf(gone)) await writeAtomically(db, group);
       if (gone.length > 0) await deleteStarts(db, machine.user_id, session_id, github, (testId) => !kept.has(testId));
     },
   };

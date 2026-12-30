@@ -88,8 +88,8 @@ const setup = () => {
   const list = (principal = ME) => w.read(principal, "setting_plans.list", { machine_id: MCH, session_id: SES });
   const listed = async () => (await list()).items[0]!["changes"] as SettingPlanChange[];
   const apply = (plan_id: string, change: object, principal = ME, index = 0) => w.call(principal, "setting_plans.apply", { plan_id, index, change });
-  // 案の行を除く、設定に関わる行の全部
-  const rows = () => JSON.stringify([...(["teams", "projects", "users"] as const).map((table) => w.table.rows(table)), w.table.rows("local").filter((row) => !String(row["sk"]).startsWith("SETTING_PLAN#"))]);
+  // 案の行と、カードが変わった印の行を除く、設定に関わる行の全部
+  const rows = () => JSON.stringify([...(["teams", "projects", "users"] as const).map((table) => w.table.rows(table)), w.table.rows("local").filter((row) => !/^(?:SETTING_PLAN#|MARK)/.test(String(row["sk"])))]);
   const project = (project_id: string) => w.table.row("projects", { pk: `PROJECT#${project_id}`, sk: "PROJECT" }) as Record<string, unknown>;
   const user = () => w.table.row("users", { pk: `USER#${OWNER}`, sk: "USER" }) as Record<string, unknown>;
   return { ...w, outside, ndfHome, oldSession, plan, planned, list, listed, apply, rows, projectRow: project, user };

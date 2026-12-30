@@ -2,6 +2,7 @@
 covers:
   - "packages/core/package.json"
   - "packages/core/tsconfig.json"
+  - "packages/core/src/change-marks.ts"
   - "packages/core/src/clock.ts"
   - "packages/core/src/conditional-write.ts"
   - "packages/core/src/db.ts"
@@ -31,6 +32,7 @@ covers:
 | ログと伏せ字 | `log.ts`・`redact.ts` | 構造化したログ。秘密の形の値を伏せる。秘密の形の判定と、伏せた値の所に置く印は、[設定の控え](settings-backup.md#控えのファイル) の検査や[フロントの資料の表示](decisions.md#資料の開き方)なども使うので、contracts（`packages/contracts/src/secret-shapes.ts`）に 1 つだけ置く |
 | 状態の変化のログ | `state-changes.ts` | セッションの状態の変化を、書き込みが確定した後に 1 行で出す（[足すログ](../server-diagnosis.md#足すログ)） |
 | テーブルの読み書き | `db.ts`・`conditional-write.ts` | DynamoDB の読み出しと、条件つきの書き込み（1 行の書き込みと、2 行以上のトランザクション。[使い分け](cost.md#書き込みの量)） |
+| 変化の印 | `change-marks.ts` | 行の種類と番号の対応の表と、書く行から[印の行](../change-marks.md#印を進める場所)を作って同じトランザクションに足す処理。`db.ts` の 2 つの口が使う |
 | 冪等 | `idempotency.ts` | 同じ要求の 2 回目に、前の結果を返す |
 | 操作の記録 | `audit.ts`・`audit-folds.ts` | 記録の行を作る。本文や設定の値を載せず、ID を載せる。値を載せる例外は、操作ごとに決める（[操作の記録](api.md#操作の記録)）。[書くかの判定](audit-records.md) と、[同じ要求の続きを件数にまとめる所](audit-records.md#件数にまとめた行) も持つ |
 | 外への通信 | `outbound.ts`・`retry.ts` | 時間の制限とやり直しの決まり。`https:` のほかへは送らず、転送に従わない |
@@ -102,7 +104,7 @@ covers:
 | --- | --- |
 | まとめての読み（BatchGetItem）で、DynamoDB が一部の行を返しきれなかった | 残りの鍵を、すべて読めるまで読み直す。欠けたまま返すと、呼び出し元は行が無いものと取り違える |
 | 表の名前を環境変数で受け取っていない | 起動では落とさず、その表に触れた操作だけが失敗する。1 つの表の名前の渡し忘れで、同じ関数のほかの操作まで止めない。表をスタックに足す前に、それを使うコードを先に入れることもできる |
-| 1 つのトランザクションの上限（100 件）を超える | 書く前に落とす。分けて書くと、一部だけが残る |
+| [変化の印](../change-marks.md#印を進める場所)の行を含めて、1 つのトランザクションの上限（100 件）を超える | 書く前に落とす。分けて書くと、一部だけが残る |
 
 ## 決めたことと理由
 

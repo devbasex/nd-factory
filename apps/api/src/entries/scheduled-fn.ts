@@ -109,7 +109,8 @@ async function purgePartition(deps: ScheduledDeps, pk: string, keepSk: string | 
     if (rows.length === 0) return "done";
     const outcome = await writeAtomically(
       deps.db,
-      rows.map((row): TransactItem => ({ table, op: "delete", key: keyOf(row), condition: ALWAYS, onConflict: "fail" })),
+      // 消した PC の印の行を作り直さないよう、変化の印を進めない
+      rows.map((row): TransactItem => ({ table, op: "delete", key: keyOf(row), condition: ALWAYS, onConflict: "fail", marks: [] })),
     );
     if (!outcome.ok) return "partial";
   }
@@ -120,7 +121,7 @@ function keyOf(row: StoredRow): RowKey {
 }
 
 async function deleteRow(deps: ScheduledDeps, key: RowKey): Promise<void> {
-  await writeAtomically(deps.db, [{ table: TABLE, op: "delete", key, condition: ALWAYS, onConflict: "fail" }]);
+  await writeAtomically(deps.db, [{ table: TABLE, op: "delete", key, condition: ALWAYS, onConflict: "fail", marks: [] }]);
 }
 
 // スパースインデックス purge-pending から、ソートキーが sk の行（射影の列だけ）を全部引く。CARRY# だけは、セッションごとの行を頭の一致で引く

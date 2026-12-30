@@ -1,4 +1,4 @@
-import { readRow } from "@nd-factory/contracts/row-codec";
+import { readRow, sameValue } from "@nd-factory/contracts/row-codec";
 import { TAIL_BYTES, type ChunkItem, type HeartbeatSession, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
 import type { SessionCommands } from "@nd-factory/contracts/session-commands";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
@@ -10,7 +10,7 @@ import type { Id } from "@nd-factory/core/ids";
 import type { Machine } from "../machines/machine-form.ts";
 import type { Retention } from "./consultations.ts";
 import { settledInput } from "./held-inputs.ts";
-import { assembleConversation, type Conversation, type HeldPosition, IS_MOVED, isWorthSaving, moveConversation, positionWrite } from "./conversation-form.ts";
+import { assembleConversation, type Conversation, hasNews, type HeldPosition, IS_MOVED, isWorthSaving, moveConversation, positionWrite } from "./conversation-form.ts";
 
 // 手元の会話の行の読み取り。会話の本文（チャンクの行）は読まない。会話ごとの行はマシンのパーティション（MACHINE#<マシン>）に置く
 
@@ -244,7 +244,8 @@ export async function purgePrefix(db: Db, machineId: string, prefix: string): Pr
   let startKey: StoredRow | null = null;
   do {
     const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: pk }, sort: { column: "sk", op: "begins_with", value: prefix } }, { limit: PURGE_BATCH, consistent: true, startKey });
-    const writes = page.items.map((row): TransactItem => ({ table: "local", op: "delete", key: { pk, sk: String(row["sk"]) }, condition: ANY, onConflict: "fail" }));
+    // 消したセッションの印の行を作り直さないよう、変化の印を進めない
+    const writes = page.items.map((row): TransactItem => ({ table: "local", op: "delete", key: { pk, sk: String(row["sk"]) }, condition: ANY, onConflict: "fail", marks: [] }));
     if (writes.length > 0 && !(await writeAtomically(db, writes)).ok) throw new Error("セッションの行の削除が外れた");
     startKey = page.lastKey;
   } while (startKey !== null);
@@ -295,7 +296,8 @@ export async function buildSessionWrites(db: Db, machineId: Id<"mch">, sessions:
     }
     const key = { pk: partitionOf(machineId), sk: sessionSortOf(session.container_id, session.session_id, null) };
     const expired = isExpired(read.expire_at, nowMs);
-    if (!expired && read.commands === undefined && !isWorthSaving(read, { ...shared, state: session.state, ndf_version: session.ndf_version })) return [];
+    const facts = { ...shared, state: session.state, ndf_version: session.ndf_version };
+    if (!expired && read.commands === undefined && !isWorthSaving(read, facts)) return [];
     // 1 つのトランザクションの行の数を超えないよう、前の形の会話は 1 件ずつ先に移す
     const row = await moveConversation(db, read);
     const updated: TransactItem = {
@@ -315,6 +317,8 @@ export async function buildSessionWrites(db: Db, machineId: Id<"mch">, sessions:
       ],
       condition: cond.and(cond.eq("version", row.version), IS_MOVED),
       onConflict: "fail",
+      // 確かめた時刻を進めるだけなら、変化の印を進めない
+      ...(expired || hasNews(read, facts) ? {} : { marks: [] }),
     };
     return [updated];
   }));
@@ -324,15 +328,16 @@ export async function buildSessionWrites(db: Db, machineId: Id<"mch">, sessions:
 // 状態の行のキー（<コンテナの ID>#<ラッパーの ID>）から、最後に書いた時刻のミリ秒への写像
 type StatusKeys = ReadonlyMap<string, number>;
 
-const statusKeysOf = (rows: readonly StoredRow[]): StatusKeys => new Map(rows.map((row) => [`${String(row["container_id"])}#${String(row["session_id"])}`, Date.parse(String(row["received_at"]))]));
+const statusKeyOf = (row: StoredRow): string => `${String(row["container_id"])}#${String(row["session_id"])}`;
+const statusKeysOf = (rows: readonly StoredRow[]): StatusKeys => new Map(rows.map((row) => [statusKeyOf(row), Date.parse(String(row["received_at"]))]));
 
-// 状態を書くときに照らす、今ある状態の行のキー。どの会話にも状態の行がもうあれば、行は増えないので数えず、その会話の分だけを返す
-async function storedStatusKeys(db: Db, machineId: Id<"mch">, statuses: readonly StatusItem[]): Promise<StatusKeys> {
+// 状態を書くときに照らす、今ある状態の行。どの会話にも状態の行がもうあれば、行は増えないので数えず、その会話の分だけを返す
+async function storedStatuses(db: Db, machineId: Id<"mch">, statuses: readonly StatusItem[]): Promise<readonly StoredRow[]> {
   const pk = partitionOf(machineId);
   const sorts = new Set(statuses.map((item) => `STATUS#${item.container_id}#${item.session_id}`));
-  const held = await db.getMany("local", [...sorts].map((sk) => ({ pk, sk })), true, ["container_id", "session_id", "received_at"]);
-  if (held.length === sorts.size) return statusKeysOf(held);
-  return statusKeysOf(await allPages<never>((startKey) => db.query("local", { partition: { column: "pk", value: pk }, sort: { column: "sk", op: "begins_with", value: "STATUS#" } }, { consistent: true, startKey })));
+  const held = await db.getMany("local", [...sorts].map((sk) => ({ pk, sk })), true, ["container_id", "session_id", "received_at", "status"]);
+  if (held.length === sorts.size) return held;
+  return await allPages<never>((startKey) => db.query("local", { partition: { column: "pk", value: pk }, sort: { column: "sk", op: "begins_with", value: "STATUS#" } }, { consistent: true, startKey }));
 }
 
 // 状態の行のソートキーのうち、セッションのコンテナ（ses_…）の分を飛ばした 2 つの幅。キーは文字の順に並ぶ
@@ -357,7 +362,13 @@ export async function statusPlaces(db: Db, machine: Machine, consistent: boolean
  */
 export async function machineStatusWrites(db: Db, machineId: Id<"mch">, statuses: readonly StatusItem[], nowMs: number, retention: Retention): Promise<readonly TransactItem[]> {
   if (statuses.length === 0) return [];
-  return buildStatusWrites(machineId, statuses, await storedStatusKeys(db, machineId, statuses), nowMs, retention);
+  const held = await storedStatuses(db, machineId, statuses);
+  const before = new Map(held.map((row) => [statusKeyOf(row), row["status"]]));
+  // 中身が前と同じ状態の行は、受けた時刻だけを進め、変化の印を進めない
+  return buildStatusWrites(machineId, statuses, statusKeysOf(held), nowMs, retention).map((write) => {
+    const status = write.item === undefined ? undefined : before.get(statusKeyOf(write.item));
+    return status !== undefined && sameValue(status, write.item?.["status"]) ? { ...write, marks: [] } : write;
+  });
 }
 
 // known は今ある状態の行のキー。残す長さ（retention）より前に書いたキーを落とし、要素ごとに状態の行を条件なしで上書きする。キーが無く満ちていれば、最も前に書いたキー（この要求で書くキーを除く）を落として状態の行を消す。
@@ -376,7 +387,7 @@ export function buildStatusWrites(machineId: Id<"mch">, statuses: readonly Statu
       const oldest = [...keys].filter(([candidate]) => !written.has(candidate)).sort((a, b) => a[1] - b[1])[0];
       if (oldest !== undefined) {
         keys.delete(oldest[0]);
-        writes.push({ table: "local", op: "delete", key: { pk: partitionOf(machineId), sk: `STATUS#${oldest[0]}` }, condition: ANY, onConflict: "fail" });
+        writes.push({ table: "local", op: "delete", key: { pk: partitionOf(machineId), sk: `STATUS#${oldest[0]}` }, condition: ANY, onConflict: "fail", marks: [] });
       }
     }
     keys.set(key, nowMs);
