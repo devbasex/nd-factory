@@ -47,7 +47,7 @@ const create = (deps: ConnectorAppModuleDeps): Handle => async (raw, ctx, on) =>
   const item = raw as AppOp<"create">;
   const connector = on.find(({ id }) => id === item.connector);
   if (connector === undefined) return OFF;
-  if (connector.app !== "team") return UNNEEDED;
+  if (connector.type !== "oauth" || connector.app !== "team") return UNNEEDED;
   const owned = await ownedTeam(ctx, item.team_id as Id<"team">);
   if (!owned.ok) return owned.refused;
   const ref = refOf(item);

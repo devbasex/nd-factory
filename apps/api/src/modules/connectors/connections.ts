@@ -1,4 +1,4 @@
-import type { Connector } from "@nd-factory/contracts/connectors";
+import type { Connector, OauthConnector } from "@nd-factory/contracts/connectors";
 import type { HeldAccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorConnectionWriterOf, connectorFlowCodec, connectorFlowKey, type ConnectorFlowRow, connectorLimitCodec, connectorLimitKey, connectorValueCodec, connectorValueKey, isChosenProject } from "@nd-factory/contracts/rows/connectors";
@@ -131,7 +131,8 @@ const create = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
   const connector = on.find((one) => one.id === id);
   if (connector === undefined) return OFF;
   // チームが登録したアプリでつなぐ形は、チームの登録を作るとき（設計書の順 5）に足す
-  if (connector.app !== "auto") throw new Error("チームのアプリでつなぐ操作は、まだ作っていない");
+  // ログインの型は、許可のページへ移らず、本人の Chrome から Cookie を受け取るときにつなぐ
+  if (connector.type !== "oauth" || connector.app !== "auto") throw new Error("チームのアプリかログインの型でつなぐ操作は、まだ作っていない");
   const { caller, shown } = await readVisible(ctx);
   if (caller.isDelegated && account_group !== undefined) return NOT_FOUND;
 
@@ -176,7 +177,7 @@ const create = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
 };
 
 /** 相手と交換し終えた許可。確定の組み直しで呼び直されても、1 回しか使えない認可コードを送り直さない */
-type Granted = { readonly flow: ConnectorFlowRow; readonly connector: Connector; readonly clientId: string; readonly tokens: ConnectorTokens; readonly ciphertext: Uint8Array<ArrayBuffer>; readonly expiresIn: number | undefined };
+type Granted = { readonly flow: ConnectorFlowRow; readonly connector: OauthConnector; readonly clientId: string; readonly tokens: ConnectorTokens; readonly ciphertext: Uint8Array<ArrayBuffer>; readonly expiresIn: number | undefined };
 const GRANTED = Symbol("交換し終えた許可");
 function grantedOf({ requestScope }: HandlerContext): Map<string, Granted> {
   const found = (requestScope.get(GRANTED) as Map<string, Granted> | undefined) ?? new Map<string, Granted>();
@@ -224,7 +225,7 @@ async function exchange(deps: ConnectionModuleDeps, ctx: HandlerContext, on: rea
   if (read === null || Date.parse(read.row.expires_at) <= ctx.clock.epochMs()) return FLOW_INVALID;
   const flow = read.row;
   const connector = on.find(({ id }) => id === flow.connector);
-  if (connector === undefined) return OFF;
+  if (connector?.type !== "oauth") return OFF;
   if (flow.app.kind !== "auto") throw new Error("チームのアプリでつなぐ操作は、まだ作っていない");
   const place = await placeOf(ctx, flow);
   if (!place.ok) return place.refusal;

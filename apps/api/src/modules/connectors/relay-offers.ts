@@ -18,12 +18,17 @@ export function usableConnection({ connector, connection, stopped, turnedOff }: 
   if (stopped) return failure("refused", `${name} is stopped by the team. The team owner can allow it again.`);
   if (turnedOff === true) return failure("refused", `${name} is turned off by the user. Ask the user to turn it on at ${settingsUrl}`);
   if (connection === null) return failure("refused", `${name} is not connected. Ask the user to connect it at ${settingsUrl}`);
-  return connection.state === "reauth_required" ? failure("reauth_required", reauthText(name, settingsUrl)) : connection;
+  return connection.state === "reauth_required" ? failure("reauth_required", reauthText(connector, settingsUrl)) : connection;
 }
 
 export const accessOf = ({ connector }: ConnectorGrant, tool: string): ConnectorTool["access"] | undefined => connectorToolOf(connector, tool)?.access;
+// ログインの型は相手から一覧を読まず、宣言の説明と引数の形を出す
+const storedTools = ({ connector, connection }: ConnectorGrant): readonly ConnectorStoredTool[] => {
+  if (connector.type === "oauth") return connection?.tools ?? [];
+  return connection === null ? [] : connector.tools.map(({ name, description, input_schema }) => ({ name, description, input_schema }));
+};
 /** 保存した道具のうち、宣言にあって使える範囲のもの。宣言から外した道具と、読むだけの接続の書く道具は出さない */
-const offeredTools = (grant: ConnectorGrant): readonly ConnectorStoredTool[] => (grant.connection?.tools ?? []).filter(({ name }) => [grant.access, "read"].some((access) => access === accessOf(grant, name)));
+const offeredTools = (grant: ConnectorGrant): readonly ConnectorStoredTool[] => storedTools(grant).filter(({ name }) => [grant.access, "read"].some((access) => access === accessOf(grant, name)));
 
 /** セッションの道具の一覧に、つないだ種類ごとに出すもの */
 export const listedTools = ({ grants }: Admission): Tool[] =>
@@ -39,8 +44,8 @@ export const listedTools = ({ grants }: Admission): Tool[] =>
 export function overview({ grants }: Admission, settingsUrl: string): CallToolResult {
   const connectors = grants.map((grant) => {
     const usable = usableConnection(grant, settingsUrl);
-    const { id, name, use, tools } = grant.connector;
-    const namesOf = (access: "read" | "write"): string[] => tools.filter((tool) => tool.access === access).map((tool) => tool.name);
+    const { id, type, name, use, tools } = grant.connector;
+    const namesOf = (access: "read" | "write"): string[] => tools.flatMap((tool) => (tool.access === access ? [tool.name] : []));
     return {
       connector: id,
       name: name.en,
@@ -48,7 +53,7 @@ export function overview({ grants }: Admission, settingsUrl: string): CallToolRe
       ...("outcome" in usable ? { unavailable: usable.result.content } : {}),
       tools: offeredTools(grant).map(({ name: tool, description, input_schema, changed }) => (changed === undefined ? { tool, description, input_schema } : { tool, unavailable: changedText(tool, settingsUrl) })),
       // 道具の一覧は、初めの呼び出しの前に読む。それまでは、宣言にある道具の名前だけを知らせる
-      ...("outcome" in usable || usable.tools_read_at !== undefined ? {} : { unread_tools: { names: grant.access === "write" ? tools.map((tool) => tool.name) : namesOf("read"), note: UNREAD_TEXT } }),
+      ...("outcome" in usable || usable.tools_read_at !== undefined || type === "login" ? {} : { unread_tools: { names: grant.access === "write" ? tools.map((tool) => tool.name) : namesOf("read"), note: UNREAD_TEXT } }),
       write_tools: { names: namesOf("write"), ...(grant.access === "write" ? { note: CONFIRM_TEXT } : { unavailable: readOnlyText(settingsUrl) }) },
     };
   });

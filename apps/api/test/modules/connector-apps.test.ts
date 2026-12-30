@@ -1,4 +1,4 @@
-import { type Connector, CONNECTORS } from "@nd-factory/contracts/connectors";
+import { CONNECTORS, type OauthConnector } from "@nd-factory/contracts/connectors";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectorAppCodec, connectorAppKey, type ConnectorAppRow, type ConnectorConnectionRow, connectorConnectionWriterOf, connectorValueKey } from "@nd-factory/contracts/rows/connectors";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
@@ -17,7 +17,7 @@ import { delegation, human, MEMBER, mission, OTHER_TEAM, OUTSIDER, OWNER, PRJ, r
 // チームのアプリの登録の操作（docs/nd-factory/connector-connections.md の「チームのアプリの操作」）。偽にするのは表の中身と KMS だけである
 
 // チームの登録が要る種類は、まだ宣言に無い。Notion の宣言を、チームのアプリでつなぐ形に変えて確かめる
-const notion = CONNECTORS.find(({ id }) => id === "notion") as { app: Connector["app"] };
+const notion = CONNECTORS.find(({ id }) => id === "notion") as { app: OauthConnector["app"] };
 const declared = notion.app;
 beforeEach(() => void (notion.app = "team"));
 afterEach(() => void (notion.app = declared));

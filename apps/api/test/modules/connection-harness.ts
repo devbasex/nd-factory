@@ -18,6 +18,7 @@ import { API_FN_CONNECTOR_GRANTS, CONNECTOR_FN_GRANTS, MACHINE_API_GRANTS } from
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { createArgumentsOpener, createDisconnector } from "../../src/entries/connector-disconnect.ts";
 import { createConnectorCipher } from "../../src/modules/connectors/cipher.ts";
+import type { ConnectorBrowser } from "../../src/modules/connectors/ports.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { fakeKms, fakeNotion, MCP_URL, nextTurn, textsOf } from "./connector-harness.ts";
 import { delegation, human, id, INC, MCH, MEMBER, mission, OWNER, type PRJ, refusal, type Result, SES, TEAM, uuid, world } from "./world.ts";
@@ -39,7 +40,7 @@ export const [NOT_FOUND, OFF, SCOPE, TAKEN, FLOW_INVALID] = [refusal(404, "not_f
 export const CONNECTED = expect.objectContaining({ ok: true });
 
 /** 操作・中継・偽の相手を 1 つにつないだ世界 */
-export function setup({ on = FLAGS }: { on?: readonly string[] } = {}) {
+export function setup({ on = FLAGS, browser, wait = nextTurn }: { on?: readonly string[]; browser?: ConnectorBrowser; wait?: (ms: number) => Promise<unknown> } = {}) {
   const cipher = createConnectorCipher("acme-key", fakeKms());
   const { upstream, fetch } = fakeNotion({ access_token: "unused", refresh_token: "unused" });
   const lines: string[] = [];
@@ -47,7 +48,7 @@ export function setup({ on = FLAGS }: { on?: readonly string[] } = {}) {
   // 中継の関数の側。スタックが許す表と操作の外は拒む
   const hidden = new Set<string>(); // 公開に変えたリポジトリ
   const privateRepositories = () => async (row: { readonly github_repo: string }) => !row.github_repo.startsWith("acme-open/") && !hidden.has(row.github_repo);
-  const relayDeps = () => ({ privateRepositories, db: grantedDb(w.db, CONNECTOR_FN_GRANTS), flags: featureFlagsOf(w.db, w.clock, w.log), cipher, webOrigin: "https://app.example.com", clock: w.clock, logFor, fetch, wait: nextTurn });
+  const relayDeps = () => ({ privateRepositories, db: grantedDb(w.db, CONNECTOR_FN_GRANTS), flags: featureFlagsOf(w.db, w.clock, w.log), cipher, webOrigin: "https://app.example.com", clock: w.clock, logFor, fetch, wait, browser });
   const lambda = {
     send: async ({ input }: InvokeWithResponseStreamCommand) => {
       const event = JSON.parse(new TextDecoder().decode(input.Payload as Uint8Array));

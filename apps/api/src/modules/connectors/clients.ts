@@ -7,9 +7,10 @@ import type { ConnectorStore } from "./ports.ts";
 /** フォームに添える値。秘密を持つのは、チームのアプリで結んだ接続だけ */
 export type PeerClient = { readonly client_id: string; readonly client_secret?: string };
 
-/** 接続を結んだアプリ。チームのアプリの登録が消えたか、別の登録に替わっていれば null。登録だけが残って秘密の行が無ければ、秘密を持たずに返す */
+/** 接続を結んだアプリ。チームのアプリの登録が消えたか、別の登録に替わっているか、アプリを使わないログインの型なら null。登録だけが残って秘密の行が無ければ、秘密を持たずに返す */
 export async function clientOf({ store, cipher }: { readonly store: Pick<ConnectorStore, "app" | "appSecret">; readonly cipher: Pick<ConnectorCipher, "openAppSecret"> }, { app, connector }: ConnectorConnectionRow): Promise<PeerClient | null> {
   if (app.kind === "auto") return { client_id: app.client_id };
+  if (app.kind === "login") return null;
   const registered = await store.app({ holder_id: app.team_id, connector });
   if (registered?.app_id !== app.app_id) return null;
   const secret = await store.appSecret(registered);

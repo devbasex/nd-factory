@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
-import { type Connector, CONNECTORS, connectors, connectorsOn, connectorToolOf, isConnectorEndpoint } from "../src/connectors.ts";
+import { cookiesOf } from "../src/connector-login.ts";
+import { CONNECTORS, connectors, connectorsOn, connectorToolOf, isConnectorEndpoint, type OauthConnector } from "../src/connectors.ts";
 import { FEATURE_DISABLED, FEATURE_FLAG_NAMES } from "../src/feature-flags.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 import { readRow, writeRow } from "../src/row-codec.ts";
@@ -9,7 +10,7 @@ import { ROW_CASES } from "./fixtures/rows.ts";
 
 // コネクタの種類の宣言と、表 connectors の行の形（docs/nd-factory/connectors.md の「種類の宣言」「保管と更新」）
 
-const notion = CONNECTORS.find((one) => one.id === "notion")!;
+const notion = CONNECTORS.find((one) => one.id === "notion") as OauthConnector;
 
 describe("種類の宣言", () => {
   it("宣言にある道具だけを、読む・書くの区別と一緒に返す", () => {
@@ -41,7 +42,7 @@ describe("種類の宣言", () => {
     expect(isConnectorEndpoint(notion, url)).toBe(false);
   });
 
-  it.each<[string, (one: Connector) => unknown]>([
+  it.each<[string, (one: OauthConnector) => unknown]>([
     ["https でない URL", (one) => ({ ...one, endpoints: [{ use: "mcp", url: "http://mcp.notion.com/mcp" }] })],
     ["重なる道具", (one) => ({ ...one, tools: [...one.tools, { ...one.tools[0], access: "write" }] })],
     ["読む・書くの区別の無い道具", (one) => ({ ...one, tools: [{ ...one.tools[0], access: undefined }] })],
@@ -55,8 +56,41 @@ describe("種類の宣言", () => {
     expect(connectors.safeParse([broken(notion)]).success).toBe(false);
   });
 
+  const login = {
+    id: "notion",
+    name: notion.name,
+    use: notion.use,
+    type: "login",
+    origin: "https://hr.example.com",
+    tools: [{ name: "list", access: "read", label: { ja: "見る", en: "List" }, description: "List my records", input_schema: { type: "object" } }],
+    flag: "connectors.notion",
+  };
+  it("ログインの型は、アプリの登録と URL の一覧を持たずに読める", () => {
+    expect(connectors.safeParse([login]).success).toBe(true);
+  });
+
+  it.each([
+    ["オリジンの無い", { origin: undefined }],
+    ["https でないオリジン", { origin: "http://hr.example.com" }],
+    ["パスの付いたオリジン", { origin: "https://hr.example.com/login" }],
+    ["引数の形の無い道具", { tools: [{ ...login.tools[0], input_schema: undefined }] }],
+    ["アプリの登録の欄", { app: "auto" }],
+    ["ほかの種類のトグル", { flag: "connectors" }],
+  ])("ログインの型で、%sのある宣言は読めない", (_name, over) => {
+    expect(connectors.safeParse([{ ...login, ...over }]).success).toBe(false);
+  });
+
   it("id の重なる宣言は読めない", () => {
     expect(connectors.safeParse([notion, notion]).success).toBe(false);
+  });
+});
+
+describe("ログインの型の Cookie", () => {
+  it("サービスのオリジンへ送られるものだけを残し、認証の側と、隣や下のホストのものは残さない", () => {
+    const cookie = (domain: string) => ({ name: domain, value: "v", domain, path: "/", expires: -1, httpOnly: true, secure: true });
+    const kept = ["hr.example.com", ".hr.example.com", ".example.com", "HR.example.com"];
+    const dropped = [".google.com", "accounts.google.com", "pay.example.com", "a.hr.example.com", "xhr.example.com", "r.example.com"];
+    expect(cookiesOf("https://hr.example.com", [...kept, ...dropped].map(cookie)).map(({ name }) => name)).toEqual(kept);
   });
 });
 

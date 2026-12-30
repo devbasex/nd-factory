@@ -85,7 +85,7 @@ function TeamConnectorList({ client, io, teamId, returnTo, owner, types }: Props
     <>
       <DifferenceGuide at="connectors" />
       <p className="nd-note">{t("screens.connectors.team.lead")}</p>
-      {types.some(({ app }) => app === "team") ? <ConnectorsUnread connectors={{ read }} online={online} /> : null}
+      {types.some(needsTeamApp) ? <ConnectorsUnread connectors={{ read }} online={online} /> : null}
       <ul className="nd-plugin-rows" data-part="team-connectors">
         {types.map((type) => {
           const { id } = type;
@@ -123,13 +123,16 @@ function TeamConnectorList({ client, io, teamId, returnTo, owner, types }: Props
   );
 }
 
+/** チームのオーナーのアプリの登録が要る種類か */
+const needsTeamApp = (type: Connector): boolean => type.type === "oauth" && type.app === "team";
+
 type TypeRowProps = { type: Connector; app: App | undefined; owner: boolean; online: boolean; isRead: boolean; busy: boolean; open: boolean; onToggle: () => void; onDelete: () => void };
 
 /** 種類の 1 行。登録の有無は、読めてから出す。変える操作はオーナーにだけ出す */
 function TypeRow({ type, app, owner, online, isRead, busy, open, onToggle, onDelete }: TypeRowProps) {
   const { t, locale } = useI18n();
   const name = type.name[locale];
-  const needsApp = type.app === "team";
+  const needsApp = needsTeamApp(type);
   const openKey = app === undefined ? "screens.connectors.team.register" : "screens.connectors.team.replace";
   return (
     <div className="nd-plugin-offer">

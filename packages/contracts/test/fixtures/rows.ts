@@ -100,7 +100,7 @@ import {
   teamPurgeMarkKey,
   teamPurgeMarkRow,
 } from "../../src/rows/local.ts";
-import { connectorAppKey, connectorAppRow, connectorConfirmationKey, connectorConfirmationRow, connectorConnectionKey, connectorConnectionRow, connectorFlowKey, connectorFlowRow, connectorLimitKey, connectorLimitRow, connectorProofKey, connectorProofRow, connectorValueKey, connectorValueRow } from "../../src/rows/connectors.ts";
+import { connectorAppKey, connectorAppRow, connectorConfirmationKey, connectorConfirmationRow, connectorConnectionKey, connectorConnectionRow, connectorFlowKey, connectorFlowRow, connectorLimitKey, connectorLimitRow, connectorLoginKey, connectorLoginRow, connectorProofKey, connectorProofRow, connectorTurnKey, connectorTurnRow, connectorValueKey, connectorValueRow } from "../../src/rows/connectors.ts";
 import { detachChangesKey, detachChangesRow } from "../../src/rows/local/machine-detaches.ts";
 import { machineAuthKey, machineAuthRow, machineBytesKey, machineBytesRow, machineProofKey, machineProofRow, machineProofsBeforeKey, machineProofsBeforeRow, machinePulseKey, machinePulseRow, machineRowV2 } from "../../src/rows/local/machine-parts.ts";
 import { missionTokenKey, missionTokenRow } from "../../src/rows/local/mission-tokens.ts";
@@ -1346,6 +1346,8 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, target_id: id("cnn", 1), holder_id: USR, ciphertext: new Uint8Array([1, 2, 3]), token_expires_at: AT, refresh_started_at: AT, refresh_retried: true, updated_at: AT },
   },
+  connector_login: { schema: connectorLoginRow, keyOf: connectorLoginKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, connection_id: id("cnn", 1), holder_id: USR, ciphertext: new Uint8Array([1, 2, 3]), updated_at: AT } },
+  connector_turn: { schema: connectorTurnRow, keyOf: connectorTurnKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, holder_id: USR, connector: "notion", expires_at: AT, expire_at: 1_900_000_000 } },
   connector_app: { schema: connectorAppRow, keyOf: connectorAppKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, app_id: id("cap", 1), holder_id: TEAM, connector: "slack", client_id: "client-1", updated_by: USR, updated_at: AT } },
   connector_limit: { schema: connectorLimitRow, keyOf: connectorLimitKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, holder_id: TEAM, connector: "slack", limit: "read_only", updated_by: USR, updated_at: AT } },
   connector_confirmation: {
