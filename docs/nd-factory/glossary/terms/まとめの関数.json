@@ -1,0 +1,6 @@
+{
+  "term": "まとめの関数",
+  "context": "platform",
+  "meaning": "まとめの入口を開け閉めする Lambda の関数。前の反映を始めてから 1 時間たつと開け、次の反映が始まると閉じる。急ぎの反映もこの関数を通し、理由をログに残す。人が止めた入口は開けない",
+  "source": "docs/nd-factory/deploy-batching.md"
+}
