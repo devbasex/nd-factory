@@ -114,6 +114,32 @@ describe("カードに出す変更", () => {
   });
 });
 
+describe("今あるプロジェクトにリポジトリを足す案（#3492）", () => {
+  const ADD = { kind: "repository_add", project_id: WORK, github_repo: "acme/tools" };
+  const adding = () => entry(ADD, {}, { project: "acme-web" });
+  const frame = { ...FRAME, projectTeams: new Map([[WORK, TEAM]]) } as FrameState;
+
+  it("足す先のプロジェクトの名前とリポジトリと、読めるようになる人を出し、許してあれば確定できる", async () => {
+    const { host, applied } = await open([adding()], { allowed: ["Acme/Tools"], frame });
+    expect(titles(host)).toEqual(["プロジェクト「acme-web」にリポジトリ acme/tools を追加"]);
+    expect(host.querySelector('[data-change="repository_add"]')!.textContent).toContain("プロジェクト「acme-web」を読める人が、acme/tools も読めるようになります");
+    expect(host.querySelector('[data-part="plan-github"]')).toBeNull();
+    expect(applied()).toEqual([]);
+    await confirm(host, 1);
+    expect(applied()).toEqual([expect.objectContaining({ plan_id: PLAN, index: 0, change: ADD })]);
+  });
+
+  it("GitHub App から見えなければ、足りないリポジトリと接続のボタンを出し、そろうまで確定に含めない", async () => {
+    const { host } = await open([adding()], { allowed: ["acme/web"], frame });
+    const connection = host.querySelector('[data-part="plan-github"]')!;
+    expect([...connection.querySelectorAll("li")].map((one) => one.textContent)).toContain("acme/tools");
+    expect(connection.textContent).toContain("チーム「acme」");
+    expect(connection.querySelector('[data-part="create-repository"]')).toBeNull();
+    expect(connection.querySelectorAll("button").length).toBeGreaterThan(0);
+    expect(buttonNamed(host, "確定する（0 件）")!.disabled).toBe(true);
+  });
+});
+
 it("オーナーのチームが 2 つ以上あれば、プロジェクトを割り当てるチームを選ぶまで確定できない。選んだチームと直した名前は、開き直しても残る", async () => {
   const project = { kind: "project_create", name: "acme-shop", primary_repository: "acme/acme-shop" };
   const teams = [{ team_id: TEAM, name: "acme", my_role: "owner" }, { team_id: LAB, name: "acme-lab", my_role: "owner" }];

@@ -4,7 +4,7 @@ import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { type SessionProject, sessionProject } from "@nd-factory/contracts/machine-endpoint";
 import { z } from "zod";
 import type { CommandRunner } from "./command.ts";
-import { readSubPatrols, type SubPatrols, subPatrols, subPatrolsText, subPlanText } from "./sub-patrols.ts";
+import { readSubPatrols, SUB_ISSUE_RULE, type SubPatrols, subPatrols, subPatrolsText, subPlanText } from "./sub-patrols.ts";
 import { sha256Hex } from "./tail.ts";
 
 // セッションのコンテナの中の AI とスクリプトに、nd-factory のフロントで設定したプロジェクトの設定を伝える（docs/nd-factory/detail/session-claude.md の「プロジェクトの設定の写し」）。
@@ -55,7 +55,7 @@ function planText(project: SessionProject, patrols: SubPatrols): string | null {
   if (project.consultation) return "これは相談なので、ndf supervisor の計画へは加えない。";
   const subs = project.repositories.filter((r) => !r.primary).map((r) => r.github_repo);
   if (subs.length === 0) return null;
-  return [subPlanText(patrols, subs), subPatrolsText(patrols, subs), PLAN_RULE].join("\n");
+  return [subPlanText(patrols, subs), subPatrolsText(patrols, subs), SUB_ISSUE_RULE, PLAN_RULE].join("\n");
 }
 
 /** 説明に要る、サブリポジトリごとの巡回の設定を読む。計画へ加えるサブリポジトリが無ければ、読まずに null */

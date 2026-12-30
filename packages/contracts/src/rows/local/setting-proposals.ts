@@ -47,7 +47,10 @@ const account = z.strictObject({
   color_theme: colorTheme.optional(),
 });
 
-// 割り当てと見られる範囲を変える種類（docs/nd-factory/mission-freedom.md の K6。残りの 1 つは project_create）
+// 今あるプロジェクトに足すサブのリポジトリ。足すと、そのプロジェクトを読める人が読めるようになる。取り込みの案にも書ける
+const repositoryAdd = z.strictObject({ kind: z.literal("repository_add"), project_id: idOf("prj"), github_repo: githubRepo });
+
+// 割り当てと見られる範囲を変える種類（docs/nd-factory/mission-freedom.md の K6。残りは project_create と repository_add）
 const ACCESS_CHANGES = [
   z.strictObject({ kind: z.literal("project_transfer"), project_id: idOf("prj"), to_team_id: idOf("team") }),
   z.strictObject({ kind: z.literal("project_transfer_accept"), transfer_id: idOf("trf"), team_id: idOf("team") }),
@@ -98,7 +101,7 @@ export type SecretEntryChange = z.infer<typeof secretEntryChange>;
 // 移す先の欄を形に持たない。AI はほかのグループが在ることを知らず、移す先は本人が確定で選ぶ
 const secretMoveChange = z.strictObject({ kind: z.literal("secret_move"), secret_id: idOf("sec") });
 
-export const sessionSettingChange = z.discriminatedUnion("kind", [projectCreate, ...CONFIRMED_CHANGES, secretEntryChange, secretMoveChange]);
+export const sessionSettingChange = z.discriminatedUnion("kind", [projectCreate, repositoryAdd, ...CONFIRMED_CHANGES, secretEntryChange, secretMoveChange]);
 export type SessionSettingChange = z.infer<typeof sessionSettingChange>;
 
 // PC から転送の案（secret-transfer.md の「相談しながら送る」）。書くのは machine.secret_transfer_plans.create だけで、設定の案の経路では受けない。
@@ -118,18 +121,16 @@ const IMPORT_ONLY_CHANGES = [
   z.strictObject({ kind: z.literal("notification_target"), destination_id: idOf("dst"), show_details: z.boolean(), digest: z.boolean(), digest_hours: digestHours }),
   // 1 人だけのチームの作成
   z.strictObject({ kind: z.literal("solo_team_create"), name: settingName }),
-  // 今あるプロジェクトに足すサブのリポジトリ
-  z.strictObject({ kind: z.literal("repository_add"), project_id: idOf("prj"), github_repo: githubRepo }),
 ] as const;
 // 今あるプロジェクトの共有文書の置き場。控えからは、決めるだけで外さない
 const importedDocumentPlace = z.strictObject({ kind: z.literal("shared_document_place"), project_id: idOf("prj"), github_repo: githubRepo });
 
 // 取り込みの案に書ける変更の種類。PC とセッションを指す種類と、控えに無い表示名は無い。作るプロジェクトのチームは案に書かず、本人が確定で選ぶ（P2）
-export const importSettingChange = z.discriminatedUnion("kind", [teamCreate, teamRename, projectCreate.omit({ team_id: true }), projectRename, account.omit({ display_name: true }), ...IMPORT_ONLY_CHANGES, importedDocumentPlace]);
+export const importSettingChange = z.discriminatedUnion("kind", [teamCreate, teamRename, projectCreate.omit({ team_id: true }), projectRename, account.omit({ display_name: true }), ...IMPORT_ONLY_CHANGES, repositoryAdd, importedDocumentPlace]);
 export type ImportSettingChange = z.infer<typeof importSettingChange>;
 
 // 確定できる種類のうち、送る形が案の行と同じもの
-const APPLIED_CHANGES = [teamCreate, teamRename, projectCreate, projectRename, account, ...CONFIRMED_CHANGES, ...IMPORT_ONLY_CHANGES] as const;
+const APPLIED_CHANGES = [teamCreate, teamRename, projectCreate, projectRename, account, ...CONFIRMED_CHANGES, ...IMPORT_ONLY_CHANGES, repositoryAdd] as const;
 
 // 前にミッションのセッションの AI が書いた案の行にだけ残る種類。読めるだけで、もう書けず、確定もできない
 const madeByChange = z.int().min(0).max(SETTING_PLAN_CHANGES_MAX - 1).optional();
@@ -149,7 +150,7 @@ const FORMER_CHANGES = [
 ] as const;
 
 // 案の行が持つ変更の種類の全部。project_create の team_change（同じ案で作るチームの番号）も、前に書いた行にだけある
-export const settingChange = z.discriminatedUnion("kind", [teamCreate, teamRename, projectCreate.extend({ team_change: madeByChange }), projectRename, account, ...CONFIRMED_CHANGES, secretEntryChange, secretMoveChange, secretTransferChange, ...IMPORT_ONLY_CHANGES, ...FORMER_CHANGES]);
+export const settingChange = z.discriminatedUnion("kind", [teamCreate, teamRename, projectCreate.extend({ team_change: madeByChange }), projectRename, account, ...CONFIRMED_CHANGES, secretEntryChange, secretMoveChange, secretTransferChange, ...IMPORT_ONLY_CHANGES, repositoryAdd, ...FORMER_CHANGES]);
 export type SettingChange = z.infer<typeof settingChange>;
 
 // 確定で受ける変更。PC から転送の行は、人が書いたシークレットの用途（description）も持てる。用途は転送の確定の行だけに書き、案の行には残さない

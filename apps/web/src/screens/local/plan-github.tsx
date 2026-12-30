@@ -9,10 +9,10 @@ import { Loading } from "../../ui/loading.tsx";
 import { availableRepositories, GithubConnect, installationsSpec } from "../project-new-github.tsx";
 import { useScreenRead, valueOf } from "../shared/read.ts";
 
-// 設定の案のカードの、プロジェクトを作るチームの GitHub App の接続（docs/nd-factory/detail/api.md の「プロジェクトを作る案と GitHub App の接続」）。
+// 設定の案のカードの、プロジェクトを作るか、リポジトリを足すチームの GitHub App の接続（docs/nd-factory/detail/api.md の「プロジェクトを作る案と GitHub App の接続」）。
 // 要るリポジトリの名前は案から出すだけで、許すものは GithubConnect の欄で本人が選ぶ。案からは選ばない
 
-/** プロジェクトを作るチームと、要るリポジトリと、そのうちのメインのリポジトリ */
+/** プロジェクトを作るか、リポジトリを足すチームと、要るリポジトリと、そのうち作るプロジェクトのメインのリポジトリ */
 export type TeamNeed = { readonly teamId: string; readonly team: string | null; readonly repositories: readonly string[]; readonly primaries: readonly string[] };
 /** チームの ID から、許したリポジトリの小文字の名前。読めていないチームは無い */
 export type LinkedRepositories = ReadonlyMap<string, ReadonlySet<string>>;

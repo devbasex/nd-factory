@@ -2,10 +2,11 @@ import { DEFAULT_DOC_PATHS } from "@nd-factory/contracts/document-outline";
 import { projectCodec, repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { cond, deleteIfVersion, replaceRead } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import { newId } from "@nd-factory/core/ids";
 import { prepareToCreate } from "../local/ndf-setting-pulls.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import type { ProjectModuleDeps } from "./index.ts";
-import { allowedRepositories } from "./installations.ts";
+import { allowedRepositories, defersRepositories } from "./installations.ts";
 import { type DocumentPlaces, documentPlaceColumns, repositoryToCreate } from "./projects.ts";
 import { claims, load, ownedProject, projectPk, projectUnchanged, repositoriesOf, reservedReasonOf } from "./rows.ts";
 
@@ -50,11 +51,13 @@ export const repositoriesAddHandler =
     if (item.primary === true) return refuse(409, "primary_repository_exists");
     const name = item.github_repo.toLowerCase();
     const found = (await allowedRepositories(deps, ctx, owned.teamId, owned.person)).get(name);
-    if (found === undefined) return refuse(409, "repository_not_allowed");
+    if (found === undefined && !defersRepositories(deps, ctx)) return refuse(409, "repository_not_allowed");
     const added = await repositoriesOf(ctx.db, item.project_id);
     if (added.some((r) => r.row.github_repo.toLowerCase() === name) || !claims(ctx, `${item.project_id}/${name}`)) return refuse(409, "repository_already_added");
     const reserved = await reservedReasonOf(ctx.db, owned.person, () => deps.visibleProjects(ctx.principal), [name]);
     if (reserved !== null) return refuse(409, reserved);
+    // 確かめていないリポジトリの行は組まない
+    if (found === undefined) return { result: { ok: true, item: { repo_id: newId("repo", deps.clock), project_id: item.project_id } }, writes: [] };
     const { repoId, write } = repositoryToCreate(item.project_id, found, false, deps, item);
     // プロジェクトの行の版を上げ、並んだ登録を片方ずつ通す（同じリポジトリを 2 つ登録しない）。
     // 1 つの要求で同じ行を 2 回書けないため、上げるのは同じプロジェクトの最初の要素だけで、ほかは照らすだけにする

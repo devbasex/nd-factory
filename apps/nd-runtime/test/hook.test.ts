@@ -709,6 +709,7 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
         "- acme/web（主リポジトリ。clone の場所は /work/web）",
         "- acme/plugins（サブリポジトリ。clone の場所は /work/plugins）",
         "利用者に問わずに ndf supervisor の計画へ加えてよい",
+        "ラベル nd-factory-needs と、本文の「必要な理由: 要望」（利用者が求めたもの）か「必要な理由: owner/repo#番号」",
         "人が計画から外したサブリポジトリ（その clone で ndf supervisor --leave を打ったもの）は加え直さない",
         "- ACME_TOKEN（環境変数に値）: 社内のレジストリへの push",
         "- ACME_CONFIG（環境変数にファイルのパス）: 用途の説明は無い",
