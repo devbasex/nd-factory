@@ -33,10 +33,25 @@
 
 道具は案で、名前と数は種類ごとの Issue で、相手の一覧を読んで決める。
 
+## REST API の種類
+
+公式の MCP サーバーを使えない種類（今は Figma）は、宣言の道具を中継が REST API の GET に写す。Claude Code とは名のらない。
+
+| 決まり | 理由 |
+| --- | --- |
+| 道具ごとに、送る先の URL の型・説明・引数の形を宣言に持つ。URL の `{名前}` を渡す値で埋め、残りの値を問い合わせの文字列にする。引数の形に合わない値と、path が型から外れる値は、送らずに断る | 宣言した読み取りのほかの経路へ送らない |
+| 送るのは GET だけで、書く道具は宣言できない | 書く経路が無いので、確認も要らない |
+| 道具の一覧は宣言から出す。相手から読まず、保存もしない | 相手に一覧が無い。説明は nd-factory のもので、相手が後から変えられない |
+| 応答は 4 MB まで返す。超えたら返さずに、分けて読むよう伝える | 大きいファイルで、関数のメモリを使い切らない |
+| 401 と、本文が token の無効か期限切れを告げる 403 では、token を 1 回だけ更新して送り直す。ほかの 4xx は、つなぎ直しを求めずに相手の理由を返す | Figma は、token の期限切れを 403 で返す |
+
+Figma の道具は、ファイル（`figma-get-file`）・ファイルの一部（`figma-get-nodes`）・コメント（`figma-get-comments`）・画像（`figma-get-images`）の 4 つである。画像の道具が返すのは画像の URL で、中継は画像そのものを取りに行かない。URL は 30 日の間、ログインしなくても開ける。
+
 ## サービスごとの根拠
 
 ### Notion
 
+- 宣言の URL と権限は、Notion の公開の設定（`/.well-known/oauth-authorization-server`）から、道具の名前は[公式の文書](https://developers.notion.com/guides/mcp/mcp-supported-tools)から 2026-12-25 に写した。Notion の権限は `default` の 1 つだけで、読むだけの権限は無い。読むだけにするのは中継である
 - [MCP のクライアントの作り方](https://developers.notion.com/guides/mcp/build-mcp-client) が、第三者のクライアントのつなぎ方・自動の登録・更新の決まりを書く。同じ接続の更新を 2 つ同時に行わないこと、とある
 - [MCP の管理](https://www.notion.com/help/notion-mcp) に、管理者がつなげるアプリを選ぶ機能がある
 - [開発者向けの規約](https://notion.notion.site/Developer-Terms-ba4131408d0844e08330da2cbb225c20)（2026-04-02 の改訂版）の本文を、2026-12-29 に第 1 条から第 18 条まで読んだ。**nd-factory の使い方は、禁じられた使い方（第 3.1 条）に当たらない見立てである。** ほかの人に使わせる連携には開発者の義務が掛かるので、ほかの会社へ出す前に、下の表の「出す前に要ること」を満たす
@@ -85,6 +100,13 @@
 - [リモートの MCP サーバー](https://developers.figma.com/docs/figma-mcp-server/remote-server-installation) は、カタログに載ったクライアントだけがつなげる。Figma の社員が [フォーラム](https://forum.figma.com/ask-the-community-7/figma-s-mcp-product-57290) で、新しい掲載を止めていると答えている（2026-08-27）
 - Claude Code はカタログに載っている。しかし、つなぐのは nd-factory のサーバーなので、Claude Code と名のらない
 - [REST API の OAuth アプリ](https://developers.figma.com/docs/rest-api/oauth-apps/) は、自分のチームか組織だけの非公開のものなら、審査が要らない。デザインの書き込みは、REST API に無い
+- 同じ文書（2026-12-30 に読んだ）から、次のように作った。本物の Figma ではまだ確かめていない
+  - アプリの ID と秘密は HTTP の Basic 認証で送る。更新の URL は、token を受け取る URL と別である。更新用の token は替わらず、access token は 90 日で切れる
+  - 認可コードは 30 秒で切れる。Figma のページで許可しなかったときは、戻って来ない
+  - 1 人に 1 つのアプリで有効な access token は 1 つだけで、更新すると前のものは使えなくなる
+  - 取り消しの URL は書かれていない。切断したら、本人が Figma の設定で接続を解除する
+  - アプリに要る権限は `file_content:read` と `file_comments:read` の 2 つ。非公開で公開（Publish）するまで、作った人と管理者のほかは使えない
+- 見るだけの席の人が [ファイルと画像を読めるのは、多くて月 20 回](https://developers.figma.com/docs/rest-api/rate-limits/)
 
 ### カオナビとバクラク
 

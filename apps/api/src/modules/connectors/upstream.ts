@@ -12,12 +12,12 @@ import type { ConnectorTokenSource } from "./tokens.ts";
 // 1 回の用（つなぐ・token を読んで更新する・要求を送る）の期限。関数の上限の 5 分の中に、一覧の読み直しと呼び出しの両方と、
 // 記録を書いて答える間が収まるようにする
 const LIST_TIMEOUT_MS = 60_000;
-const CALL_TIMEOUT_MS = 180_000;
+export const CALL_TIMEOUT_MS = 180_000;
 
 const REDACTED = "[redacted]";
 
 /** 相手が応答に載せて返した token を伏せる。JSON の文字列にしてから替え、値がどこにあっても残さない */
-function withoutTokens<T>(value: T, seen: readonly ConnectorTokens[]): T {
+export function withoutTokens<T>(value: T, seen: readonly ConnectorTokens[]): T {
   const secrets = seen.flatMap(({ access_token, refresh_token }) => (refresh_token === undefined ? [access_token] : [access_token, refresh_token]));
   return JSON.parse(secrets.reduce((text, secret) => text.replaceAll(JSON.stringify(secret).slice(1, -1), REDACTED), JSON.stringify(value))) as T;
 }

@@ -16,7 +16,8 @@ import { groupToEnter, groupToList, refOf, visibleToCaller, whenGroupsOn } from 
 import { isOpenProject, type PrivateRepositoryCheck } from "../secrets/delivery.ts";
 import { pageOf } from "../teams/rules.ts";
 import { readTeam } from "../teams/teams.ts";
-import { authorizeUrlOf, exchangeCode, isIssuer, registerClient } from "./authorization.ts";
+import { readApp } from "./apps.ts";
+import { authorizeUrlOf, type Exchange, exchangeCode, isIssuer, registerClient, type ReturnedCode } from "./authorization.ts";
 import type { ConnectorCipher, ConnectorTokens } from "./cipher.ts";
 import type { PeerDeps } from "./endpoints.ts";
 import { type Handle, NOT_FOUND, OFF, refused, whenConnectorsOn } from "./gate.ts";
@@ -24,7 +25,11 @@ import { type DisconnectTarget, type Removal, revokeTokens } from "./removal.ts"
 import { expiryOf } from "./tokens.ts";
 
 // 本人のコネクタの接続の操作（docs/nd-factory/connector-connections.md の「接続の操作」）。どれも呼んだ人の行だけを読み書きする。
-// 相手の token は、認可コードと交換したときだけここを通り、暗号化して保存する。保存した token は、この関数では復号できない
+// 相手の token は、認可コードと交換したとき（チームのアプリなら、中継の関数が交換して返したとき）だけここを通り、暗号化して保存する。保存した token は、この関数では復号できない
+
+/** チームのアプリで受けた認可コード */
+export type TeamCode = ReturnedCode & { readonly connector: string; readonly app: TeamApp };
+type TeamApp = Extract<ConnectorFlowRow["app"], { kind: "team" }>;
 
 export type ConnectionModuleDeps = PeerDeps & {
   readonly flags: Pick<FeatureFlags, "isOn" | "valuesFor">;
@@ -34,6 +39,8 @@ export type ConnectionModuleDeps = PeerDeps & {
   readonly seal: ConnectorCipher["seal"];
   // token を復号できる中継の関数に、取り消しと削除を頼む
   readonly disconnect: (target: DisconnectTarget) => Promise<Removal>;
+  // アプリの秘密を復号できる中継の関数に、認可コードの交換を頼む
+  readonly exchangeTeamCode: (code: TeamCode) => Promise<Exchange>;
 };
 
 const TABLE = "connectors";
@@ -42,6 +49,8 @@ const FLOW_LIFETIME_MS = 10 * 60_000;
 
 const SCOPE_INSUFFICIENT = refused(403, "scope_insufficient");
 const TAKEN = refused(409, "connection_taken");
+const APP_MISSING = refused(409, "connector_app_missing");
+const ITEM_INVALID = refused(400, "item_invalid");
 const UNREACHABLE = refused(503, "connector_unreachable");
 const FLOW_INVALID = refused(409, "connection_flow_invalid");
 const CODE_REJECTED = refused(409, "connection_code_rejected");
@@ -124,24 +133,38 @@ async function enter(ctx: HandlerContext, userId: string, connector: string, wan
   return { ok: true, column: group.column, guards: [serial, ...group.guards] };
 }
 
-type Create = { readonly connector: string; readonly account_group?: HeldAccountGroupRef; readonly connection_id?: string };
+type Create = { readonly connector: string; readonly account_group?: HeldAccountGroupRef; readonly connection_id?: string; readonly team_id?: Id<"team"> };
+
+type Client = { readonly ok: true; readonly app: ConnectorFlowRow["app"]; readonly clientId: string } | { readonly ok: false; readonly refusal: HandlerOutput };
+
+/** 許可を受けるアプリ。相手へ自動で登録するか、チームの登録（teamId は、本人が席を持つチーム）を使う */
+async function clientToAsk(deps: ConnectionModuleDeps, ctx: HandlerContext, connector: Connector, teamId: Id<"team"> | undefined): Promise<Client> {
+  if (teamId === undefined) {
+    const clientId = await registerClient(deps, connector, deps.webOrigin);
+    return clientId === null ? { ok: false, refusal: UNREACHABLE } : { ok: true, app: { kind: "auto", client_id: clientId }, clientId };
+  }
+  const registered = await readApp(ctx, { holder_id: teamId, connector: connector.id });
+  if (registered === null) return { ok: false, refusal: APP_MISSING };
+  return { ok: true, app: { kind: "team", team_id: teamId, app_id: registered.row.app_id }, clientId: registered.row.client_id };
+}
 
 const create = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
-  const { connector: id, account_group, connection_id } = raw as Create;
+  const { connector: id, account_group, connection_id, team_id } = raw as Create;
   const connector = on.find((one) => one.id === id);
   if (connector === undefined) return OFF;
-  // チームが登録したアプリでつなぐ形は、チームの登録を作るとき（設計書の順 5）に足す
-  if (connector.app !== "auto") throw new Error("チームのアプリでつなぐ操作は、まだ作っていない");
+  // つなぎ直しは、アカウントグループもアプリのチームも変えない
+  if ((team_id !== undefined) !== (connector.app === "team" && connection_id === undefined)) return ITEM_INVALID;
   const { caller, shown } = await readVisible(ctx);
   if (caller.isDelegated && account_group !== undefined) return NOT_FOUND;
 
+  let teamId = team_id;
   let target: Pick<ConnectorFlowRow, "connection_id" | "reconnects" | "access" | "account_group" | "scope">;
   if (connection_id !== undefined) {
-    // つなぎ直しは、アカウントグループを変えない
-    if (account_group !== undefined) return refused(400, "item_invalid");
+    if (account_group !== undefined) return ITEM_INVALID;
     const row = shown.find((one) => one.row.connection_id === connection_id && one.row.connector === id)?.row;
     if (row === undefined) return NOT_FOUND;
     if (isOwnerOnly(scopeOf(row), caller)) return SCOPE_INSUFFICIENT;
+    if (row.app.kind === "team") teamId = row.app.team_id as Id<"team">;
     target = { connection_id: row.connection_id, reconnects: true, access: row.access };
   } else {
     if (caller.isDelegated && caller.shown.size === 0) return SCOPE_INSUFFICIENT;
@@ -155,8 +178,10 @@ const create = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
     target = { connection_id: newId("cnn", ctx.clock), reconnects: false, access: "read", scope, ...groupColumn(place.column) };
   }
 
-  const clientId = await registerClient(deps, connector, deps.webOrigin);
-  if (clientId === null) return UNREACHABLE;
+  if (teamId !== undefined && !caller.shownTeams.has(teamId)) return NOT_FOUND;
+  const client = await clientToAsk(deps, ctx, connector, teamId);
+  if (!client.ok) return client.refusal;
+  const { app, clientId } = client;
   const expiresAtMs = ctx.clock.epochMs() + FLOW_LIFETIME_MS;
   const flow = {
     version: 1,
@@ -164,7 +189,7 @@ const create = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
     holder_id: caller.userId,
     connector: id,
     ...target,
-    app: { kind: "auto" as const, client_id: clientId },
+    app,
     code_verifier: newCodeVerifier(),
     expires_at: new Date(expiresAtMs).toISOString(),
     expire_at: expireAtSeconds(expiresAtMs),
@@ -176,7 +201,7 @@ const create = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
 };
 
 /** 相手と交換し終えた許可。確定の組み直しで呼び直されても、1 回しか使えない認可コードを送り直さない */
-type Granted = { readonly flow: ConnectorFlowRow; readonly connector: Connector; readonly clientId: string; readonly tokens: ConnectorTokens; readonly ciphertext: Uint8Array<ArrayBuffer>; readonly expiresIn: number | undefined };
+type Granted = { readonly flow: ConnectorFlowRow; readonly connector: Connector; readonly tokens: ConnectorTokens; readonly ciphertext: Uint8Array<ArrayBuffer>; readonly expiresIn: number | undefined };
 const GRANTED = Symbol("交換し終えた許可");
 function grantedOf({ requestScope }: HandlerContext): Map<string, Granted> {
   const found = (requestScope.get(GRANTED) as Map<string, Granted> | undefined) ?? new Map<string, Granted>();
@@ -184,7 +209,32 @@ function grantedOf({ requestScope }: HandlerContext): Map<string, Granted> {
   return found;
 }
 
+/** 保存しない token の取り消しを求める。チームのアプリの種類（今は Figma）は取り消しの URL を持たないので、送らない。
+ * 取り消しの URL を持つチームのアプリの種類を足すときは、秘密が要るので、中継の関数に頼む形にする */
+async function discard(deps: ConnectionModuleDeps, { flow: { app }, connector, tokens }: Granted): Promise<void> {
+  if (app.kind === "team") return;
+  await revokeTokens({ ...deps, policy: "http-connector-connect" }, connector, { client_id: app.client_id }, tokens).catch((error: unknown) => deps.log.warn("保存しないコネクタの token を取り消せない", { error: errorNameOf(error), connector: connector.id }));
+}
+
 type Place = { readonly ok: true; readonly before: Read | null; readonly guards: readonly TransactItem[] } | { readonly ok: false; readonly refusal: HandlerOutput };
+
+/** 始めたときのチームのアプリを、本人が今も使えるか。登録が替わったか、席を外れていれば使えない */
+async function holdsApp(ctx: HandlerContext, connector: string, { team_id, app_id }: TeamApp): Promise<boolean> {
+  const holder_id = team_id as Id<"team">;
+  const [{ shownTeams }, registered] = await Promise.all([callerOf(ctx), readApp(ctx, { holder_id, connector })]);
+  return shownTeams.has(holder_id) && registered?.row.app_id === app_id;
+}
+
+/** 認可コードを交換する。チームのアプリの秘密はこの関数では復号できないので、中継の関数に頼む */
+async function exchangeWith(deps: ConnectionModuleDeps, connector: Connector, app: ConnectorFlowRow["app"], returned: ReturnedCode): Promise<Exchange> {
+  if (app.kind === "auto") return exchangeCode(deps, connector, { client_id: app.client_id }, returned, deps.webOrigin);
+  try {
+    return await deps.exchangeTeamCode({ ...returned, connector: connector.id, app });
+  } catch (error) {
+    deps.log.warn("コネクタの中継に認可コードの交換を頼めない", { error: errorNameOf(error), connector: connector.id });
+    return { kind: "unreachable" };
+  }
+}
 
 /** 許可を終えた接続を、今も書けるか。始めた後に、つなぎ直す接続か入れるアカウントグループが無くなっていれば、初めからつなぎ直す */
 async function placeOf(ctx: HandlerContext, flow: ConnectorFlowRow): Promise<Place> {
@@ -225,21 +275,20 @@ async function exchange(deps: ConnectionModuleDeps, ctx: HandlerContext, on: rea
   const flow = read.row;
   const connector = on.find(({ id }) => id === flow.connector);
   if (connector === undefined) return OFF;
-  if (flow.app.kind !== "auto") throw new Error("チームのアプリでつなぐ操作は、まだ作っていない");
+  if (flow.app.kind === "team" && !(await holdsApp(ctx, flow.connector, flow.app))) return FLOW_INVALID;
   const place = await placeOf(ctx, flow);
   if (!place.ok) return place.refusal;
 
   const taken = await ctx.checkRequester([deleteIfVersion({ table: TABLE, key: connectorFlowKey(flow), expect: read.stored, onConflict: "state_mismatch" })]);
   if (taken.kind !== "committed") return FLOW_INVALID;
   if (!isIssuer(connector, iss)) return CODE_REJECTED;
-  const clientId = flow.app.client_id;
-  const answer = await exchangeCode(deps, connector, { ...flow, clientId }, code, deps.webOrigin);
+  const answer = await exchangeWith(deps, connector, flow.app, { code, code_verifier: flow.code_verifier });
   if (answer.kind === "rejected") return CODE_REJECTED;
   // 届かなかっただけなら、同じ戻りでもう一度試せるよう、途中の行を戻す
   if (answer.kind === "unreachable") return { ...UNREACHABLE, writes: [putIfAbsent({ table: TABLE, item: rowToCreate(connectorFlowCodec, flow), onConflict: "fail" })] };
   const { tokens, expiresIn } = answer;
   const ciphertext = await deps.seal(tokens, { holder_id: flow.holder_id, target_id: flow.connection_id, connector: connector.id });
-  return { flow, connector, clientId, tokens, ciphertext, expiresIn };
+  return { flow, connector, tokens, ciphertext, expiresIn };
 }
 
 const complete = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
@@ -252,7 +301,7 @@ const complete = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) =>
   const place = await placeOf(ctx, granted.flow);
   if (!place.ok) {
     // 交換している間に、同じ種類をつないだか、つなぎ直す先が消えた。保存しない token を、相手に残さない
-    await revokeTokens({ ...deps, policy: "http-connector-connect" }, granted.connector, { client_id: granted.clientId }, granted.tokens).catch((error: unknown) => deps.log.warn("保存しないコネクタの token を取り消せない", { error: errorNameOf(error), connector: granted.connector.id }));
+    await discard(deps, granted);
     return place.refusal;
   }
   const { row, writes } = await connectionWrites(ctx, granted, place.before);

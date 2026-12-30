@@ -24,7 +24,8 @@ const UNNEEDED = refused(400, "connector_app_unneeded");
 const MISMATCH = refused(409, "version_mismatch");
 
 const refOf = ({ team_id, connector }: { readonly team_id: string; readonly connector: string }): AppRef => ({ holder_id: team_id as Id<"team">, connector });
-const readApp = (ctx: HandlerContext, ref: AppRef) => load(ctx.db, connectorAppCodec, connectorAppKey(ref), TABLE);
+/** チームのアプリの登録。無ければ null */
+export const readApp = (ctx: HandlerContext, ref: AppRef) => load(ctx.db, connectorAppCodec, connectorAppKey(ref), TABLE);
 const readSecret = (ctx: HandlerContext, { holder_id, app_id }: ConnectorAppRow) => load(ctx.db, connectorValueCodec, connectorValueKey({ holder_id, target_id: app_id }), TABLE);
 type ReadSecret = NonNullable<Awaited<ReturnType<typeof readSecret>>>;
 

@@ -28,4 +28,5 @@ export const FLAG_DEFINITIONS = {
   "stopped_session_reading": { descriptionKey: "feature_flag.stopped_session_reading", defaultValue: false, kind: "release", removeBy: "2027-03-28", issue: "#2820" },
   "mfa": { descriptionKey: "feature_flag.mfa", defaultValue: false, kind: "release", removeBy: "2027-03-30", issue: "#3499" },
   "change_marks": { descriptionKey: "feature_flag.change_marks", defaultValue: false, kind: "release", removeBy: "2027-03-30", issue: "#3521" },
+  "connectors.figma": { descriptionKey: "feature_flag.connectors_figma", defaultValue: true, kind: "ops", removeBy: null, issue: "#2430" },
 } as const;
