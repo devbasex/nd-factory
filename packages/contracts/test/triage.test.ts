@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type ApprovalGate, type AskMaterial, isHeld, organizerMayAnswer, type RelayMaterial, relayFits, relayTargetOf, relayUnmatched, TRIAGE_WINDOW_MS, triageReasonOf, type VerifyMaterial } from "../src/rows/decisions.ts";
 import { INPUT_ANSWER_MAX } from "../src/rows/local.ts";
-import { TRIAGE_REPEATED_NOTE, triageAskText, triageAskTriager, triageReportText } from "../src/triage.ts";
+import { isNoReplyNotice, TRIAGE_REPEATED_NOTE, triageAskText, triageAskTriager, triageReportText } from "../src/triage.ts";
 
 // オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「バトラーに替える」、#1385・#1445）
 
@@ -152,6 +152,11 @@ describe("バトラーが捌いた結果をオーガナイザーへ知らせる�
       "- acme/web・期限までに捌かず人へ出た・要求の承認",
     ]);
     expect(triageReportText([])).toBeNull();
+  });
+
+  it("返事の要らない知らせと見分けられる。対処を頼む文と、2 行目より後に同じ語がある文は当てない", () => {
+    const text = triageReportText([report]) ?? "";
+    expect([text, "キューの失敗に対処してください", `次の知らせを読んでください\n${text}`].map(isNoReplyNotice)).toEqual([true, false, false]);
   });
 
   it("長い理由は切り、会話への文 1 つの長さに収まらない行は件数だけを書く", () => {

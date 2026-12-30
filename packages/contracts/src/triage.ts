@@ -79,6 +79,12 @@ const OUTCOME_NAMES: Readonly<Record<TriageOutcome, string>> = { answered: "自�
 // 1 行に書く題と理由の長さの上限（字）。返し 10 件の行が会話への文 1 つ（INPUT_ANSWER_MAX）に収まる長さにする
 export const TRIAGE_REPORT_PART_MAX = 150;
 
+// 仕組みが組んだ、返事の要らない知らせの 1 行目に書く語。フロントは、この語で知らせを見分ける
+const NO_REPLY = "知らせだけで、返事は要りません";
+
+/** 返事の要らない知らせの文か。1 行目だけを見る。仕組みが組んだ文かは、呼ぶ側が出所で確かめる */
+export const isNoReplyNotice = (text: string): boolean => text.split("\n", 1)[0]!.includes(NO_REPLY);
+
 const shortened = (text: string): string => {
   const line = text.replace(/\s+/g, " ").trim();
   const chars = [...line];
@@ -91,7 +97,7 @@ const shortened = (text: string): string => {
  */
 export function triageReportText(reports: readonly TriageReport[]): string | null {
   if (reports.length === 0) return null;
-  const head = "バトラーが、人への問いを次のとおり捌きました（知らせだけで、返事は要りません）。";
+  const head = `バトラーが、人への問いを次のとおり捌きました（${NO_REPLY}）。`;
   const lines = reports.map((r) => {
     const reason = r.reason === null || r.reason.trim() === "" ? "" : `・${shortened(r.reason)}`;
     return `- ${r.issue ?? r.repository}・${OUTCOME_NAMES[r.outcome]}・${shortened(r.title)}${reason}`;
