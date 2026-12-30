@@ -5,6 +5,7 @@ import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { secretName } from "../rows/secrets.ts";
 import { DETACH_CHANGES_MAX, detachAnswer, detachChanges, machineDetach, ownerRemovalKind } from "../rows/local/machine-detaches.ts";
+import { malformedAsk } from "../rows/local/malformed-asks.ts";
 import { machineTerminals } from "../rows/local/session-terminals.ts";
 import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX, machineOwnService, machineStopMark, machineStopProgress, machineStorage, nodeSwitchProblem, offlineReason, runtimeUpdatePhase, runtimeUpdateProblem, storageAlertLevel, storageSilenceCause } from "../rows/local.ts";
 import { at, optionalReason } from "./fields.ts";
@@ -126,6 +127,8 @@ const machineRow = z.strictObject({
   node_switch_problem: nodeSwitchProblem.nullable(),
   // 最後のハートビートの値。起動の設定を利用者が自分で管理している PC の、設定の Node.js を替える先（#2202）。そうでないか、見分けない前の版では null
   own_service: machineOwnService.nullable(),
+  // 形に合わず、依頼にできない質問と検証依頼（docs/nd-factory/detail/decisions.md の「形に合わない質問の知らせ」）。本文は持たない。無いか、知らせない前の版では空
+  malformed_asks: z.array(malformedAsk),
   // 最後のハートビートの値。ターミナルパネルの、今動いているシェルの数と、nd ランタイムが起動してから終えた数・終え損ねた数。知らせない前の版では null
   terminals: machineTerminals.nullable(),
   // PC を休ませる・戻す（docs/nd-factory/pc-stop.md の「フロントと操作の形」）。supported は、この PC の版が休ませる・戻す指示を、quit_supported は終了する指示を受けられるか。
@@ -198,6 +201,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   runtime_update: { available_version: null, supported: true, auto: true, state: null },
   node_switch_problem: null,
   own_service: null,
+  malformed_asks: [],
   terminals: null,
   stop: { supported: true, quit_supported: true, reported: null, wanted: null },
   detach: { supported: false, progress: null },

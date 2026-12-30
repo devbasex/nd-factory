@@ -6,7 +6,7 @@ import { type ContainerScan, keyOf } from "../conversations.ts";
 import { isMachineStopped, readStopMark } from "../pc-stops.ts";
 import type { RuntimeContainer } from "../runtime-container.ts";
 import type { RuntimeUpdater } from "../runtime-update.ts";
-import { waitingPlaces } from "../session-approvals.ts";
+import { malformedAsks, waitingPlaces } from "../session-approvals.ts";
 import type { SessionNotice } from "../sessions.ts";
 import { readState, updateState } from "../state.ts";
 import type { Approvals } from "./approvals.ts";
@@ -132,6 +132,7 @@ function createBody({ initial, muted, now, status }: RunBase, deps: Pick<Heartbe
     const statuses = quiet ? [] : pendingStatuses().slice(0, STATUS_BATCH_MAX).map((s) => ({ ...s.item, read_at: readAt }));
     const rejected = readings.containerScan?.rejected ?? [];
     const waiting = approvals.waiting();
+    const malformed = malformedAsks(waiting ?? []);
     const nodeProblem = updater.nodeSwitchProblem();
     const ownService = updater.ownService();
     return heartbeatRequest.parse({
@@ -139,7 +140,7 @@ function createBody({ initial, muted, now, status }: RunBase, deps: Pick<Heartbe
       ...(places === undefined ? {} : { places }),
       ...(statuses.length > 0 ? { statuses } : {}),
       // 会話を送らない設定（muted）でも、セッションの承認は知らせる。変わらなくても毎回載せるので、サーバーが 1 回の書き込みに失敗しても次の回が同じ所から続く
-      ...(status.paused || waiting === null ? {} : { approvals_waiting: waitingPlaces(waiting) }),
+      ...(status.paused || waiting === null ? {} : { approvals_waiting: waitingPlaces(waiting), ...(malformed.length === 0 ? {} : { malformed_asks: malformed }) }),
       paused: status.paused,
       dev_container_input: dev.input,
       // 通り道が開くのを待つ間は異常ではないので、知らせの出ない running で送る。値を足すと、それを知らない前の版の API とフロントが受けられない

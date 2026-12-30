@@ -151,6 +151,7 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number,
     runtime_update: runtimeUpdateView(row, release, nowMs),
     node_switch_problem: reported.node_switch_problem,
     own_service: reported.own_service,
+    malformed_asks: (row.malformed_asks ?? []).map(({ told: _told, ...ask }) => ask),
     terminals: reported.terminals,
     stop: stopView(row),
     // 変更の一覧は別の行にあるので、machines.list が読んで重ねる
