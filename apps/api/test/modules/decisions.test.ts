@@ -533,6 +533,36 @@ describe("セッションの承認", () => {
     }
   });
 
+  // 現状固定: 書き込みが外れたら、並んだ同じ要求が書いた依頼があるかで、受けたと返すか送り直させるかを決める
+  describe("依頼の書き込みが外れたとき", () => {
+    it("並んだ同じ要求が先に書いていれば、受けたと返し、依頼を 2 つ作らない", async () => {
+      const w = sessionWorld();
+      const write = w.db.transactWrite;
+      vi.spyOn(w.db, "transactWrite").mockImplementationOnce(async (items) => {
+        await write(items);
+        return await write(items);
+      });
+      expect(await w.requestApproval(merging())).toBe("recorded");
+      expect(await listed(w)).toHaveLength(1);
+    });
+
+    it("書いた依頼も無ければ、受けたと返さず、マシンに送り直させる", async () => {
+      const w = sessionWorld();
+      const write = w.db.transactWrite;
+      vi.spyOn(w.db, "transactWrite").mockImplementationOnce(async (items) => {
+        await write(items);
+        // 先に書いた要求の依頼は、照らし直す前に取り消されて印が消えた
+        const refused = write(items);
+        await refused.catch(() => undefined);
+        const { pk, sk } = w.table.rows("decisions").find((r) => String(r["sk"]).startsWith("OPEN#") || String(r["pk"]).startsWith("OPEN#"))! as { pk: string; sk: string };
+        await write([{ op: "delete", table: "decisions", key: { pk, sk }, condition: { kind: "exists", path: "pk" } } as never]);
+        return await refused;
+      });
+      await expect(w.requestApproval(merging())).rejects.toThrow("セッションの承認の依頼を書けない");
+      expect(w.table.rows("notices")).toEqual([]);
+    });
+  });
+
   it("別のマシンの資料では作らない", async () => {
     const w = sessionWorld();
     expect(await w.requestApproval(merging(), MEMBER_MCH, MEMBER)).toBe("closed");
@@ -1804,6 +1834,14 @@ describe("同じ問いへ前の答えを送り直す（#1448）", () => {
     await deliver(w);
     const second = await ask(w);
     expect(answerOf(w, second["approval_id"])).toMatchObject({ word: "reply", option: "足す", reason: "今月だけ", answered_by: { kind: "system" } });
+  });
+
+  it("送り直した依頼にも、PR の番号と出した役を残す（現状固定）", async () => {
+    const w = butlerWorld();
+    await ask(w, { pr: 80 });
+    await butlerAnswers(w);
+    await deliver(w);
+    expect(await ask(w, { pr: 80 })).toMatchObject({ state: "answered", pr: 80, issuer: "worker", origin: { repository: "acme/web", container_id: SES } });
   });
 
   it.each([

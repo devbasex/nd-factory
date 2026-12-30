@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { type LocalQuestion, localQuestionDigest } from "@nd-factory/contracts/local-question";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { MessageKey } from "../src/i18n/translate.ts";
+import { createTranslator, type MessageKey } from "../src/i18n/translate.ts";
 import { NO_KEPT_DRAFTS } from "../src/screens/local/kept-draft.ts";
 import { MessageComposer } from "../src/screens/local/message-composer.tsx";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "../src/screens/local/question-answer.tsx";
@@ -21,23 +21,25 @@ const CLOSED = { state: "failed", failure: "not_delivered", cause: "question_clo
 const input = (over: Partial<LocalInput>): LocalInput => ({ input_id: "inp_1", question_id: null, answers: ["/clear"], state: "pending", created_at: AT, ...over }) as LocalInput;
 
 describe("送った命令の行", () => {
-  const context: SentContext = { now: NOW, working: false, stopped: false, held: false, delayReason: "local.message.delay.waiting", keys: new Map() };
+  const context: SentContext = { now: NOW, working: false, stopped: false, held: false, delayReason: "local.message.delay.waiting", wait: { block: null, refusal: null }, keys: new Map() };
   const shown = (over: Partial<LocalInput>, at: Partial<SentContext> = {}) => {
     const [row] = placeSent([], [input(over)], false, null, { ...context, ...at }).tail;
     return render(<SentState mark={row!.mark} />).host.textContent;
   };
 
   it("書きかけの文を待つ間は、送った直後から、理由と次にすることを出す", () => {
-    expect(shown(HELD)).toContain("PC のターミナルに書きかけの文があるため、まだ渡していません。ターミナルで書きかけの文を消すか送信すると渡します");
+    expect(shown(HELD)).toContain("ターミナルに書きかけの文があります。送るか消すと渡します");
     expect(shown({ state: "pending" })).not.toContain("書きかけ");
   });
 
-  it.each<MessageKey>(["local.message.delay.offline", "local.message.delay.paused", "local.message.delay.resting", "local.control.paused.held"])("PC につながらないか止めている間（%s）は、先に片付けるそちらを出す", (delayReason) => {
-    expect(shown(HELD, { delayReason, now: NOW + 60_000 })).not.toContain("書きかけ");
+  it.each<MessageKey>(["local.message.delay.offline", "local.message.delay.paused", "local.message.delay.resting", "local.control.paused.held"])("PC につながらないか止めている間（%s）は、先に片付けるそちらを出す", (block) => {
+    const text = shown(HELD, { delayReason: block, wait: { block, refusal: null }, now: NOW + 60_000 });
+    expect(text).toContain(createTranslator("ja")(block));
+    expect(text).not.toContain("書きかけ");
   });
 
-  it("待つ上限を過ぎたら、止まった会話でも、理由と次にすることを出す", () => {
-    for (const stopped of [false, true]) expect(shown(EXPIRED, { stopped })).toMatch(/送れませんでした.*待つ上限（24 時間.*）を過ぎた.*もう一度送ってください/);
+  it("渡す期限を過ぎたら、止まった会話でも、理由と次にすることを出す", () => {
+    for (const stopped of [false, true]) expect(shown(EXPIRED, { stopped })).toMatch(/送れませんでした.*渡す期限が過ぎた.*もう一度送ってください/);
   });
 
   it("入力欄の上の 1 行にも、同じ理由を出す", () => {
@@ -45,7 +47,7 @@ describe("送った命令の行", () => {
       const props = { inputs: [input(over)], landed: new Set<LocalInput>(), history: () => [], online: true, busy: false, takesImages: false, working: false, stopped: false, resumable: true, now: NOW, delayReason: "local.message.delay.waiting" as const, send: vi.fn(), withdraw: vi.fn(), approvalPath: null, stop: null, stopState: null, activity: null };
       return render(<MessageComposer {...props} />).host.querySelector('form > [data-part="sent"]')?.textContent ?? "";
     };
-    expect(lineOf(EXPIRED)).toContain("待つ上限");
+    expect(lineOf(EXPIRED)).toMatch(/送れませんでした.*渡す期限が過ぎた/);
   });
 });
 

@@ -15,7 +15,7 @@ import { TalkPanels } from "./local-session-side.tsx";
 import { type TalkState, talkStateOf } from "./local-session-state.ts";
 import type { Talk } from "./local-session-talk.ts";
 import type { SessionRow, TalkRead } from "./local-session-types.ts";
-import { QueueBand } from "./queue-panel.tsx";
+import { QueueBand } from "./queue-band.tsx";
 import { LocalSessionHead } from "./session-head.tsx";
 import { DockLoading, PanelToggle, ProgressOpen } from "./side-panel.tsx";
 import { TranscriptDetailToggle } from "./transcript-detail-toggle.tsx";

@@ -272,6 +272,11 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(host.textContent).toContain("見本: 引継ぎ文書を書き継ぐ");
   });
 
+  it("起こす行は、打った文を出さず、「会話を起こしました」の 1 行にする（#3634）", () => {
+    const { host } = view({ ...base, kind: "wake" });
+    expect(host.querySelector(".nd-unit-body")?.textContent).toBe("会話を起こしました");
+  });
+
   it("人の発言は 40 行を超えたら 40 行と「残り N 行を表示」で畳み、押すと全部を出す", () => {
     const { host } = view(human(lines(41)));
     expect(host.querySelector(".nd-plain")?.textContent).toBe(lines(40));

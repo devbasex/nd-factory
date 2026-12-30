@@ -4,7 +4,7 @@ import { isNoReplyNotice } from "@nd-factory/contracts/triage";
 import type { MessageKey } from "../../i18n/translate.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 import type { StatusBadgeProps } from "../../ui/status-badge.tsx";
-import { isDelayed, ownReasonOf } from "./message-delay.ts";
+import { causeReasonOf, heldReasonOf, isDelayed, type WaitFacts } from "./message-delay.ts";
 import { isMessage, loadedSince, matchDelivered, typedTextOf } from "./message-history.ts";
 import type { LocalInput } from "./question-answer.tsx";
 
@@ -32,7 +32,7 @@ export type SentPlacement = {
 };
 
 /** held は、セッションの一時停止で再開まで待たせているか。keys は、このページで送った文の ID から、押した時点で決めた行の鍵を引く表。確定した後も同じ鍵で描き、行を作り直さない */
-export type SentContext = { now: number; working: boolean; stopped: boolean; held: boolean; delayReason: MessageKey; keys: ReadonlyMap<string, string> };
+export type SentContext = { now: number; working: boolean; stopped: boolean; held: boolean; delayReason: MessageKey; wait: WaitFacts; keys: ReadonlyMap<string, string> };
 
 const SENDING: StatusBadgeProps = { tone: "pending", labelKey: "local.message.pending" };
 // PC が受け取った文は送ったとし、会話ログに載ったら Claude が読んだとする
@@ -58,7 +58,7 @@ const noticeOf = (input: LocalInput): SecretsNotice | null => {
 /**
  * 送った文を、会話に載った発言と、会話に載っていない行（tail）に分ける。tail は、終わっていない文・渡せなかった文と、最後に送った文で読んだが会話にまだ見えないもの。
  * 渡せなかった文は送った時刻の位置に並べるので、読み込んだ会話より前に送ったものは、その前の会話を読み込むまで入れない（#3592）。
- * Claude がいつ読むかの注記は、最後の行に 1 回だけ添える。その文だけの理由（ownReasonOf）は、どの行にも添える。シークレットを渡した知らせの行には添えず、渡し直しただけの知らせは並べない。
+ * Claude がいつ読むかの注記は、最後の行に 1 回だけ添える。渡せなかった理由（causeReasonOf）は、どの行にも添える。シークレットを渡した知らせの行には添えず、渡し直しただけの知らせは並べない。
  * AI に渡せなかった知らせは、人にできることが無いので、入れられなかった CLI があるときだけ並べる（#2043）。
  * 返事の要らない知らせも人にできることが無いので、渡るまで並べない。待っている間も、渡せなかったときも出さない（#3601）
  */
@@ -86,6 +86,9 @@ export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalI
   // 注記は、最後の行がまだ読まれていないときだけ出す。前の行が目安の時間を過ぎていれば、その理由を先にする
   const noteOf = (input: Listed | null): MessageKey | null => {
     if (context.stopped || input?.state === "failed" || input?.state === "delivered") return null;
+    // API が返した理由は、待っても渡らないことがあるので、目安の時間を待たずに出す。その文の理由を、前の行の理由より先にする
+    const held = [...(input === null ? [] : [input]), ...rows.map((row) => row.input)].map((each) => heldReasonOf(each, context.wait)).find((reason) => reason !== null);
+    if (held !== undefined) return held;
     // 一時停止の間は、待っても渡らないので、目安の時間を待たずに理由を出す
     if (context.held || rows.some((row) => isDelayed(row.input, context.now))) return context.delayReason;
     return context.working ? "local.message.delay.working" : null;
@@ -108,7 +111,7 @@ export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalI
       ...(notice === null ? {} : { notice }),
       inputId: input?.input_id ?? null,
       read: input?.state === "delivered",
-      mark: { badge: input === null ? SENDING : badgeOf(input), note: (input === null ? null : ownReasonOf(input, context.delayReason)) ?? (i === noted ? noteOf(input) : null) },
+      mark: { badge: input === null ? SENDING : badgeOf(input), note: (input === null ? null : causeReasonOf(input)) ?? (i === noted ? noteOf(input) : null) },
     })),
   };
 }

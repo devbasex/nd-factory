@@ -9,7 +9,7 @@ import { isMidTurn } from "./local-session-sending.ts";
 import type { TalkState } from "./local-session-state.ts";
 import type { Talk } from "./local-session-talk.ts";
 import { MessageComposer } from "./message-composer.tsx";
-import { delayReasonOf } from "./message-delay.ts";
+import { delayReasonOf, stoppedNoteOf } from "./message-delay.ts";
 import { sentTexts } from "./message-history.ts";
 import { responseStopOf } from "./response-stop.ts";
 import { SessionActivity, SessionActivitySpoken } from "./session-activity-view.tsx";
@@ -70,11 +70,13 @@ function TalkComposer({ talk, state, statusLine, alert, activityLine }: DockProp
     <MessageComposer
       working={isMidTurn(session)}
       stopped={talk.stopped}
+      stoppedNote={state.isCurrent ? stoppedNoteOf(talk.container, inputs) : null}
       resumable={isSession}
       movedAway={move === "moving" || move === "moved"}
       runningPath={state.running === null ? null : sessionPath(state.running)}
       now={now}
       delayReason={delayReasonOf({ machine, session, held: talk.held })}
+      wait={talk.wait}
       preset={writing.preset}
       inputs={inputs}
       landed={writing.landed}

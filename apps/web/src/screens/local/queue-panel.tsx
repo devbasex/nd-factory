@@ -7,7 +7,7 @@ import { createContext, Fragment, type ReactNode, useContext, useId, useRef, use
 import { Link } from "react-router";
 import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { formatElapsed, formatShortDateTime } from "../../i18n/format.ts";
+import { formatElapsed } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
 import { Icon } from "../../ui/button.tsx";
@@ -18,7 +18,7 @@ import { TimeText } from "../../ui/time-text.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { approvalKey, failureKey, waitingPath } from "../frame/bell-items.ts";
 import { Card, EMPTY_NOTES, HeldRows } from "./queue-card.tsx";
-import { ApprovalsUnreadable, commandOf, FrozenLine, FrozenNote, OrderNotes, QueueNotes } from "./queue-notes.tsx";
+import { ApprovalsUnreadable, commandOf, FrozenLine, OrderNotes, QueueNotes } from "./queue-notes.tsx";
 import type { QueueOrdering } from "./queue-order.tsx";
 import {
   type EscalatedNote,
@@ -41,7 +41,6 @@ import {
   type QueueGroup,
   type QueueRun,
   type QueueView,
-  queueCounts,
   queueView,
   reasonOf,
   releaseStep,
@@ -70,7 +69,7 @@ import { PanelDockContext } from "../frame/panel-dock.ts";
 import { BackLink, SearchLink, usePlace } from "../shared/place.tsx";
 import { type MaterialPanel, panelOfGate, samePanel, withPanel } from "./side-panel.tsx";
 
-// 会話の見出しの進捗の帯と、進捗と実行の詳細のパネル（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
+// 進捗と実行の詳細のパネル（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。会話の見出しの進捗の帯は queue-band.tsx が持つ。
 // 操作は、順番待ちの並び順を変えること（#1580）と、計画に無い自分の Issue を計画に入れること（#2616）だけ。止まった実行の続きは「承認待ち・問い合わせ」、ほかの指示は会話で頼む
 
 type ApprovalRow = ListRow<"approvals.list">;
@@ -132,101 +131,8 @@ function Wait({ wait, github, redmine }: { wait: WaitLabel; github: string | nul
   return <RefText text={"key" in wait ? t(wait.key, { issues: wait.issues }) : wait.text} repo={github} redmine={redmine} />;
 }
 
-type QueueBandProps = {
-  queue: SessionQueue | null;
-  halted: boolean;
-  search: string;
-  // フロントから始めたセッションのコンテナか。ほかの会話は実行を読めない
-  session: boolean;
-  onOpen: () => void;
-  // この会話の回答待ちの件数と、押したときに開く答える所。無ければ null
-  answers: { count: number; path: string } | null;
-  // セッションが待機モードに入った時刻（#1568）。待機モードでなければ null
-  standbyAt?: string | null;
-  // 一時停止で値が止まった時刻（session-list.ts の frozenAtOf）。一時停止中でなければ null
-  frozenAt?: string | null;
-};
-
-/**
- * 実行中・回答待ち・失敗・中断・前工程待ち・順番待ちの件数と、最初の実行中の今の工程の帯。回答待ちを押すと答える所へ進み、ほかの所を押すと進捗のパネルを開く。
- * 実行の無いセッションでは件数の代わりに無いことを出し、パネルで始め方を案内する。実行を読めない会話では、回答待ちだけを出す
- */
-export function QueueBand({ queue, halted, search, session, onOpen, answers, standbyAt = null, frozenAt = null }: QueueBandProps) {
-  const { t, now, locale, timeZone } = useI18n();
-  const counts = session ? queueCounts(queue, halted) : null;
-  if (!session && answers === null) return null;
-  // 計画の形の版を読めなければ、承認を待つものが無いとは言えない（#1608）
-  const unreadable = session && queue !== null && supervisorStatusUnreadable(queue.status_version) ? (
-    <span className="nd-note" role="status" data-group="approvals-unreadable">
-      {t("local.queue.band.approvalsUnreadable")}
-    </span>
-  ) : null;
-  const answer =
-    answers === null ? null : (
-      <Link to={answers.path} data-group="answer">
-        {t("local.queue.band.answer", { count: answers.count })}
-      </Link>
-    );
-  return (
-    <div className="nd-queue-band" data-part="queue-band" data-empty={counts === null && answers === null && unreadable === null && !(session && standbyAt !== null)}>
-      {session ? (
-        <>
-          <SearchLink className="nd-queue-open" search={withPanel(search, { panel: "queue" })} onClick={onOpen} aria-label={t("local.queue.band.open")} />
-          <strong>{t("local.panel.queue")}</strong>
-        </>
-      ) : null}
-      {unreadable}
-      {session && frozenAt !== null ? (
-        <span role="status" data-group="frozen">
-          <FrozenNote />
-        </span>
-      ) : null}
-      {/* 待機モード（#1568）。押すものは置かず、文を送れば戻ることだけを添える */}
-      {session && standbyAt !== null ? (
-        <span role="status" data-group="standby" title={t("local.queue.band.standbyNote")}>
-          {t("local.queue.band.standby", { time: formatShortDateTime(standbyAt, now(), { locale, timeZone }) })}
-          <span className="nd-note" data-part="standby-note">
-            {t("local.queue.band.standbyNote")}
-          </span>
-        </span>
-      ) : null}
-      {counts === null ? (
-        <>
-          {session && unreadable === null ? <span className="nd-note" data-group="none">{t("local.queue.band.none")}</span> : null}
-          {answer}
-        </>
-      ) : (
-        <Counts counts={counts} first={queue === null ? undefined : queueView(queue, halted).groups.running[0]} answer={answer} />
-      )}
-    </div>
-  );
-}
-
-function Counts({ counts, first, answer }: { counts: NonNullable<ReturnType<typeof queueCounts>>; first: QueueEntry | undefined; answer: ReactNode }) {
-  const { t } = useI18n();
-  const nameOf = useEntryName();
-  const step = first?.run == null ? null : stepNow(first.run);
-  return (
-    <>
-      {counts.running + counts.ciMerge > 0 ? <span data-group="running">{t("local.queue.band.running", { count: counts.running })}</span> : null}
-      {/* 上限に数えないもの（CI とマージを待つ実行とリリース）。実行中の数に混ぜず、別に添える（#1968） */}
-      {counts.ciMerge > 0 ? <span data-group="others">{t("local.queue.band.others", { count: counts.ciMerge })}</span> : null}
-      {first === undefined || step === null ? null : (
-        <span data-part="band-step">
-          {nameOf(first)} {step.label} {step.place === null ? null : t("local.queue.run.place", step.place)}
-        </span>
-      )}
-      {answer}
-      {counts.failed > 0 ? <span data-group="failed">{t("local.queue.band.failed", { count: counts.failed })}</span> : null}
-      {counts.paused > 0 ? <span data-group="paused">{t("local.queue.band.paused", { count: counts.paused })}</span> : null}
-      {counts.blocked > 0 ? <span data-group="blocked">{t("local.queue.band.blocked", { count: counts.blocked })}</span> : null}
-      <span data-group="waiting">{counts.waiting === null ? t("local.queue.band.waitingUnknown") : t("local.queue.band.waiting", { count: counts.waiting })}</span>
-    </>
-  );
-}
-
 /** 行の名前。Issue は番号（管理先が Redmine なら `#R番号`）、始めたリリースはリポジトリとバージョン（#1968）、リリースの判断は何の行か分かる語にする */
-function useEntryName(): (entry: QueueEntry) => string {
+export function useEntryName(): (entry: QueueEntry) => string {
   const { t } = useI18n();
   const branchOf = useBranchOf();
   return ({ release, releaseProgress, repo, name, issue, redmine }) => {

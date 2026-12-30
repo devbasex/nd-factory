@@ -17,7 +17,7 @@ import { contextExtensionAnswered, contextExtensionOutcome, contextExtensionRepo
 import { checkStatuses, statusList } from "./conversations.ts";
 import { localEnvAsk, localEnvReport, LOCAL_ENVS_MAX } from "./local-envs.ts";
 import { detachWanted } from "./machine-detaches.ts";
-import { projectDocumentPlace, readableSessionsOf, sessionDocumentPlace, sessionNumbersOf, sessionPluginsOf, sessionProjectOf } from "./session-projects.ts";
+import { projectDocumentPlace, readableSessionsOf, sessionDocumentPlace, sessionMembersAsk, sessionMembersOf, sessionNumbersOf, sessionPluginsOf, sessionProjectOf } from "./session-projects.ts";
 import { ownIssuesResult, ownIssuesWanted, queueAddResult, queueAddWanted, queueOrderResult, queueOrderWanted } from "./session-queues.ts";
 import { containerIdent, requestIntervalSeconds } from "./shared.ts";
 
@@ -143,6 +143,8 @@ export const heartbeatRequest = z
     // 満杯で Docker が止まる前に動いていて、再開してほしいセッション（#1762。storage-reserve.md の「止まる前のセッションの再開」）。
     // 応答の resumes_settled に載るまで毎回載せる。この項目を知らない前の版と、一時停止の間は載せない
     resume_sessions: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX).optional(),
+    // セッションごとのチームのメンバーの一覧を求める。毎回載せる。この項目を知らない前の版は載せず、サーバーは何も読まず何も返さない。一時停止の間は載せても返さない
+    session_members: sessionMembersAsk.optional(),
     // 自分のものと確かめた開発コンテナの一覧の全部。前に送ったものから変わったときだけ載せる。この項目を知らない前の版と、会話を送らない設定のマシンと、一時停止の間は載せない
     dev_containers: z.array(devContainer).max(DEV_CONTAINERS_MAX).optional(),
     // 開発コンテナの会話へのフロントからの送信と回答を、持ち主が PC で許しているか。毎回載せる。この項目を知らない前の版は載せず、サーバーは許していないものとして扱う
@@ -254,6 +256,8 @@ export const heartbeatResponse = z.object({
   // 始めるか動いているセッションごとの、使うプラグインと Skill の全部（plugins.md の「1 つを置くまで」）。使うものの無いセッションは載せず、nd ランタイムは、載っていないセッションのコンテナから消す。
   // 読めなかった回と、フィーチャートグル plugins が Off の間は、項目ごと載せない（読めなかった回は、nd ランタイムが前に置いたものを残す）
   session_plugins: z.array(sessionPluginsOf).max(SESSION_CONTAINERS_MAX).optional(),
+  // 要求の session_members への答え。始めるか動いているセッションのうち、版の違うものか、確かめ直しを求められたときの全部。読めなかった回と、返すものが無い回は、項目ごと載せない
+  session_members: z.array(sessionMembersOf).max(SESSION_CONTAINERS_MAX).optional(),
   // 後から渡したシークレットを、まだ置いていない動いているセッション（secrets.md の「届ける道」）。revision は届ける組の版。
   // nd ランタイムは machine.session_secrets.list で今の組を受け取って置き場を入れ替え、置けたら知らせ secrets_placed を送る。同じ版で置けなかったものは、版が上がるまで試し直さない
   session_secrets_wanted: z.array(z.strictObject({ ...containerIdent, revision: z.int().min(1) })).max(SESSION_CONTAINERS_MAX).optional(),

@@ -110,6 +110,8 @@ export function talkStateOf(talk: Talk, session: SessionRow) {
   const full = isFull(talk, session, isCurrent, now);
   return {
     session,
+    // 同じコンテナの今の会話か。前の会話へは送らせない
+    isCurrent,
     running,
     // キューを、止まったときのまま（中断）出すか
     queueHalted: halted || queue.beforeResume,

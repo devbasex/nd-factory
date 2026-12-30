@@ -42,7 +42,7 @@ afterEach(async () => {
 type Server = { confirmed: (string | null)[]; claims: unknown[]; proofsOk: boolean[] };
 
 /** 確認コードが CONFIRM なら confirmResult を返す偽のサーバー */
-async function registrationServer(over: { account?: string; claim?: (index: number) => { status: number; body: unknown } | undefined; confirm?: { status: number; body: unknown }; update?: boolean } = {}): Promise<Server> {
+async function registrationServer(over: { account?: string; claim?: (index: number) => { status: number; body: unknown } | undefined; confirm?: { status: number; body: unknown }; heartbeat?: { status: number; body: unknown }; update?: boolean } = {}): Promise<Server> {
   const seen: Server = { confirmed: [], claims: [], proofsOk: [] };
   let claims = 0;
   server = await startServer(async (req: Recorded, res) => {
@@ -73,6 +73,7 @@ async function registrationServer(over: { account?: string; claim?: (index: numb
       if (code !== CONFIRM) return reply(res, 409, { type: "about:blank", status: 409, reason: "confirm_code_mismatch", attempts_left: 2 });
       return reply(res, 200, over.update === true ? { result: "updated" } : { result: "registered", token: TOKEN });
     }
+    if (over.heartbeat !== undefined) return reply(res, over.heartbeat.status, over.heartbeat.body);
     return reply(res, 200, { request_interval_seconds: 60, owner_name: "acme-owner" });
   });
   return seen;
@@ -82,7 +83,7 @@ async function run(opts: {
   answers: string[];
   interactive?: boolean;
   nodeVersion?: string;
-  setup?: { api?: string; code?: string; distributionKey?: string; keyStorage?: "file" };
+  setup?: { api?: string; code?: string; name?: string; distributionKey?: string; keyStorage?: "file" };
   probe?: typeof PROBE;
   install?: (io: Io) => Promise<number>;
   env?: NodeJS.ProcessEnv;
@@ -229,6 +230,7 @@ describe("setupCommand", () => {
     // PC の Node.js の用意を案内せず、決まった版の Node.js を一緒に取るフロントのコマンドを案内する（#1718）
     expect(result.err.join("\n")).toContain("フロントに出たコマンド");
     expect(result.err.join("\n")).not.toContain("brew install");
+    expect(result.err.at(-1)).toBe("直してから、フロントのコマンドをもう一度実行してください。何も変更していません");
     expect(server!.requests).toHaveLength(0);
     expect(await exists(dir)).toBe(false);
   });
@@ -265,6 +267,42 @@ describe("setupCommand", () => {
     expect(wrong.code).toBe(1);
     expect(wrong.installs).toEqual([]);
     expect(wrong.err.join("\n")).toContain("同梱の Node.js を置けませんでした（digest_mismatch）");
+  });
+
+  // 現状固定: 登録の後の段階で進めなければ、その段階の終了コードと次にすることを返し、登録は残す
+  it("最初のハートビートが受け付けられなければ、その終了コードで止まり、登録したとは言わず、常駐サービスを入れない", async () => {
+    await registrationServer({ heartbeat: { status: 426, body: { type: "about:blank", status: 426, reason: "runtime_outdated", min_version: "9.9.9" } } });
+    const result = await run({ answers: [CONFIRM] });
+    expect(result.code).toBe(4);
+    expect(result.installs).toHaveLength(0);
+    expect(result.out).not.toContain("登録しました");
+    expect(await readState(dir)).toMatchObject({ token: TOKEN, send_declined: true });
+  });
+
+  it("同梱の Node.js を置けなければ、登録は済んだことと次にすることを出し、常駐サービスを入れない", async () => {
+    await registrationServer();
+    const result = await run({ answers: [CONFIRM], env: { ND_RUNTIME_NODE_ARCHIVE: join(root, "node.tar.gz") }, node: { dist: null, arch: "x64", version: "24.0.0" } });
+    expect(result.code).toBe(1);
+    expect(result.installs).toHaveLength(0);
+    expect(result.out).toContain("登録しました");
+    expect(result.err).toEqual(["同梱の Node.js を置けませんでした（unsupported）", "登録は完了しています。フロントのコマンドをもう一度実行してください"]);
+  });
+
+  it.each([
+    ["空の名前", "", "machine"],
+    ["64 字を超える名前", "a".repeat(65), "a".repeat(64)],
+  ])("%s は、決めた形に直して登録を申し込む", async (_label, name, claimed) => {
+    const seen = await registrationServer();
+    expect((await run({ answers: [CONFIRM], setup: { name } })).code).toBe(0);
+    expect(seen.claims[0]).toMatchObject({ name: claimed });
+  });
+
+  it.each([
+    [false, "登録しました"],
+    [true, "登録済みの PC です。常駐サービスをインストールし直します"],
+  ])("終わりに、登録か更新か（更新: %s）と、フロントに戻ることを出す", async (update, text) => {
+    await registrationServer({ update });
+    expect((await run({ answers: [CONFIRM] })).out.slice(-2)).toEqual([text, "終わりました。フロントに戻ってください"]);
   });
 
   it("別のアカウントに登録済みのマシンでは、何も変えずに止まる", async () => {

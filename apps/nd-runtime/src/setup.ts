@@ -151,56 +151,54 @@ async function confirmRegistration(sender: Sender, io: Io): Promise<Exclude<Regi
   }
 }
 
-export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps: SetupDeps): Promise<number> {
-  const api = checkedApi(opts, io);
-  if (api === null) return 2;
+/** 足りないものがあるか、常駐を自分で管理している PC なら、理由を出して true */
+async function refusesHere(dir: string, io: Io, deps: SetupDeps): Promise<boolean> {
   const missing = missingPrerequisites(io, deps);
   if (missing.length > 0) {
     for (const line of missing) io.err(line);
     io.err("直してから、フロントのコマンドをもう一度実行してください。何も変更していません");
-    return 1;
+    return true;
   }
+  return await refusesForOwnService(io, dir, "setup");
+}
 
-  if (await refusesForOwnService(io, dir, "setup")) return 1;
-
-  const before = await readState(dir);
-  const owner = opts.code.slice("ndfr_".length).split(".")[0];
+/** 登録コードと同じアカウントに登録済みなら、そのマシンの ID（登録していなければ undefined）。別のアカウントに登録済みなら、理由を出して null */
+function existingMachine(before: RuntimeState | null, code: string, io: Io): { id: string | undefined } | null {
+  const owner = code.slice("ndfr_".length).split(".")[0];
   const registeredOwner = before?.token?.slice("ndfm_".length).split(".")[0];
-  if (registeredOwner !== undefined && registeredOwner !== owner) {
+  if (registeredOwner === undefined) return { id: undefined };
+  if (registeredOwner !== owner) {
     io.err("このPCは、別のアカウントに登録されています。何も変更していません");
     io.err("登録し直すには、前のアカウントのフロントで登録を解除してから、uninstall --purge を実行してください");
-    return 1;
+    return null;
   }
-  const existingMachineId = registeredOwner === undefined ? undefined : machineIdOf(before ?? {});
+  return { id: machineIdOf(before ?? {}) };
+}
 
-  const prepared = await prepareKey(dir, before, opts.keyStorage, io, deps);
-  if ("code" in prepared) return prepared.code;
-  const { state, created } = prepared;
-
-  const sender = registrationSender(dir, api, opts, state, deps);
-  const claimBody: RegistrationClaimRequest = {
-    name: opts.name.slice(0, 64) || "machine",
+/** 登録の申し込みの中身 */
+async function claimOf(name: string, state: RuntimeState, existingMachineId: string | undefined, io: Io, deps: SetupDeps): Promise<RegistrationClaimRequest> {
+  return {
+    name: name.slice(0, 64) || "machine",
     os: await osOf(io, deps),
     key_storage: state.key_storage ?? "file",
     registration_jwk: state.key_jwk ?? {},
     ...(existingMachineId === undefined ? {} : { existing_machine_id: existingMachineId }),
   };
-  const confirmed = (await claimRegistration(sender, claimBody, api, io)) ? await confirmRegistration(sender, io) : null;
-  if (confirmed === null) {
-    await removeCreated(dir, created, io);
-    return 1;
-  }
-  if (confirmed.result === "registered") {
-    const heartbeat = await sendFirstHeartbeat(dir, state, { api, token: confirmed.token, ...(opts.distributionKey === undefined ? {} : { distributionKey: opts.distributionKey }) }, io, deps);
-    if (heartbeat.code !== 0) return heartbeat.code;
-    // 登録先のアカウントを見て確認コードを打ったので、会話ログを送ってよい
-    const { send_declined: _declined, ...rest } = (await readState(dir)) ?? heartbeat.pending;
-    await writeState(dir, rest);
-    io.out("登録しました");
-  } else {
-    io.out("登録済みの PC です。常駐サービスをインストールし直します");
-  }
+}
 
+/** 受けた token で最初のハートビートを送り、登録を終える。終了コードを返す */
+async function finishRegistration(dir: string, state: RuntimeState, target: Parameters<typeof sendFirstHeartbeat>[2], io: Io, deps: SetupDeps): Promise<number> {
+  const heartbeat = await sendFirstHeartbeat(dir, state, target, io, deps);
+  if (heartbeat.code !== 0) return heartbeat.code;
+  // 登録先のアカウントを見て確認コードを打ったので、会話ログを送ってよい
+  const { send_declined: _declined, ...rest } = (await readState(dir)) ?? heartbeat.pending;
+  await writeState(dir, rest);
+  io.out("登録しました");
+  return 0;
+}
+
+/** 登録の後に、同梱の Node.js を置いて常駐サービスを入れる。終了コードを返す */
+async function installService(dir: string, io: Io, deps: SetupDeps): Promise<number> {
   if (!(await placeBundledNode(dir, io, deps))) {
     io.err("登録は完了しています。フロントのコマンドをもう一度実行してください");
     return 1;
@@ -214,6 +212,35 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
   }
   io.out("終わりました。フロントに戻ってください");
   return 0;
+}
+
+export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps: SetupDeps): Promise<number> {
+  const api = checkedApi(opts, io);
+  if (api === null) return 2;
+  if (await refusesHere(dir, io, deps)) return 1;
+
+  const before = await readState(dir);
+  const existing = existingMachine(before, opts.code, io);
+  if (existing === null) return 1;
+
+  const prepared = await prepareKey(dir, before, opts.keyStorage, io, deps);
+  if ("code" in prepared) return prepared.code;
+  const { state, created } = prepared;
+
+  const sender = registrationSender(dir, api, opts, state, deps);
+  const claimed = await claimRegistration(sender, await claimOf(opts.name, state, existing.id, io, deps), api, io);
+  const confirmed = claimed ? await confirmRegistration(sender, io) : null;
+  if (confirmed === null) {
+    await removeCreated(dir, created, io);
+    return 1;
+  }
+  if (confirmed.result === "registered") {
+    const code = await finishRegistration(dir, state, { api, token: confirmed.token, ...(opts.distributionKey === undefined ? {} : { distributionKey: opts.distributionKey }) }, io, deps);
+    if (code !== 0) return code;
+  } else {
+    io.out("登録済みの PC です。常駐サービスをインストールし直します");
+  }
+  return await installService(dir, io, deps);
 }
 
 /**

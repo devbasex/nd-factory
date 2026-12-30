@@ -81,6 +81,9 @@ function kindsOfContainer(container: Pick<ContainerRow, "state" | "problem" | "r
   return kinds.filter((kind) => (kind !== "give" || container.consultation === null) && (kind !== "pause" || container.pausable === true));
 }
 
+// コンテナは動いているが Claude Code だけが終わったセッションに出す操作
+const ENDED_KINDS: readonly ControlKind[] = ["resume", "stop", "delete"];
+
 // 失敗の理由を出す状態。途中の状態では、次の知らせを待つ
 const PROBLEM_STATES: readonly ContainerRow["state"][] = ["failed", "stopped", "running", "paused"];
 
@@ -158,12 +161,14 @@ type ControlSource<R extends "R2" | "R17"> = {
   teamId: string | null;
   returnTo: string;
   reload: () => void;
+  // コンテナは動いているが、Claude Code だけが終わったか（会話のページだけが分かる）
+  claudeEnded?: boolean;
   // 渡すと、再開する PC を選ばせる（会話のページだけ）
   feed?: SessionFeed;
 };
 
 /** 停止・再開・削除の口。フロントから始めたセッションでなければ null */
-export function useSessionControl<R extends "R2" | "R17">({ client, io, container, machine, teamId, returnTo, reload, feed }: ControlSource<R>): SessionControl | null {
+export function useSessionControl<R extends "R2" | "R17">({ client, io, container, machine, teamId, returnTo, reload, claudeEnded = false, feed }: ControlSource<R>): SessionControl | null {
   const navigate = useNavigate();
   const action = useSettingsAction(client, io, { returnTo, failed: "local.answer.actionFailed", reload });
   const [asking, setAsking] = useState<SessionControl["asking"]>(null);
@@ -200,7 +205,7 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
   return {
     container,
     // 移している間は、取りやめるまでほかの操作を受けない
-    kinds: move?.phase?.kind === "moving" ? [] : kindsOfContainer(container),
+    kinds: move?.phase?.kind === "moving" ? [] : claudeEnded ? ENDED_KINDS : kindsOfContainer(container),
     action,
     moved: sent === null || (sent.kind !== "give" && container.updated_at !== sent.at),
     online,

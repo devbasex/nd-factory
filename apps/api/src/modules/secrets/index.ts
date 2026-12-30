@@ -277,50 +277,65 @@ const createHandler = (deps: SecretModuleDeps): Handler => {
   };
 };
 
+type SentSecret = Extract<ReadValue, { ok: true }>;
+
+/** 変更の中身を読む（sent は、値を送らなければ null）。渡す先とアカウントグループを照らす前に分かる誤りは、ここで断る */
+function readUpdate(item: UpdateItem, row: SecretRow): { readonly ok: true; readonly sent: SentSecret | null } | Extract<ReadValue, { ok: false }> {
+  const sent = item.value === undefined ? null : readValue(item.value, { ...row, kind: item.kind ?? row.kind });
+  if (sent?.ok === false) return sent;
+  const refusal = descriptionRefusal(item.description);
+  if (refusal !== null) return { ok: false, reason: refusal };
+  // 渡し方だけを変えると、前の値が違う形で渡る
+  if (row.has_value && item.value === undefined && item.kind !== undefined && item.kind !== row.kind) return { ok: false, reason: "value_required" };
+  return { ok: true, sent };
+}
+
+/** 変更の後の行。送られなかった欄は前のまま残す */
+function changedRow(row: SecretRow, item: UpdateItem, { sent, projectIds, column }: { readonly sent: SentSecret | null; readonly projectIds: SecretRow["project_ids"]; readonly column: SecretRow["account_group"] }, by: Pick<SecretRow, "updated_by" | "updated_at">): SecretRow {
+  const { description: before, sso_region: regionBefore, account_group: _groupBefore, ...kept } = row;
+  const description = item.description === undefined ? before : (item.description ?? undefined);
+  const region = sent === null ? regionBefore : sent.region;
+  return {
+    ...kept,
+    kind: item.kind ?? kept.kind,
+    delivery: item.delivery ?? kept.delivery,
+    ...(description === undefined ? {} : { description }),
+    ...(projectIds === undefined ? {} : { project_ids: projectIds }),
+    ...(sent === null ? {} : { has_value: true, value_updated_at: by.updated_at }),
+    ...(region === undefined ? {} : { sso_region: region }),
+    ...groupColumn(column),
+    ...by,
+  };
+}
+
+/** 暗号文の行を、無ければ作り、あれば置き換える書き込み */
+async function valueWrite(ctx: HandlerContext, ref: SecretRef, sealed: SealedSecret): Promise<TransactItem> {
+  const stored = await load(ctx.db, secretValueCodec, secretValueKey(ref), "secrets");
+  if (stored === null) return newValue(ref, sealed);
+  const { envelope: _envelope, ...kept } = stored.row;
+  return replaceRead({ table: "secrets", codec: valueCodecOf(sealed), read: stored, next: { ...kept, ...valueColumns(sealed) }, onConflict: "version_mismatch" });
+}
+
 const updateSecret =
   (deps: SecretModuleDeps) =>
   async (item: UpdateItem, ctx: HandlerContext): Promise<HandlerOutput> => {
     const found = await secretToChange(ctx, item);
     if (!found.ok) return found.refused;
     const { place, read } = found;
-    const sent = item.value === undefined ? null : readValue(item.value, { ...read.row, kind: item.kind ?? read.row.kind });
-    if (sent?.ok === false) return refuse(400, sent.reason);
-    const refusal = descriptionRefusal(item.description);
-    if (refusal !== null) return refuse(400, refusal);
-    // 渡し方だけを変えると、前の値が違う形で渡る
-    if (read.row.has_value && item.value === undefined && item.kind !== undefined && item.kind !== read.row.kind) return refuse(400, "value_required");
+    const update = readUpdate(item, read.row);
+    if (!update.ok) return refuse(400, update.reason);
+    const { sent } = update;
     const selectable = await selectableProjects(deps, ctx, item);
     const projectIds = projectIdsOf(item, selectable, read.row.project_ids);
     if (projectIds === null) return NOT_FOUND;
     const move = await moveOf(ctx, item, read.row);
     if (!move.ok) return move.refused;
 
-    const now = ctx.clock.iso();
-    const { description: before, sso_region: regionBefore, account_group: _groupBefore, ...kept } = read.row;
-    const description = item.description === undefined ? before : (item.description ?? undefined);
-    const region = sent === null ? regionBefore : sent.region;
-    const next: SecretRow = {
-      ...kept,
-      kind: item.kind ?? kept.kind,
-      delivery: item.delivery ?? kept.delivery,
-      ...(description === undefined ? {} : { description }),
-      ...(projectIds === undefined ? {} : { project_ids: projectIds }),
-      ...(sent === null ? {} : { has_value: true, value_updated_at: now }),
-      ...(region === undefined ? {} : { sso_region: region }),
-      ...groupColumn(move.column),
-      updated_by: personOf(ctx),
-      updated_at: now,
-    };
+    const next = changedRow(read.row, item, { sent, projectIds, column: move.column }, { updated_by: personOf(ctx), updated_at: ctx.clock.iso() });
     const writes = [replaceRead({ table: "secrets", codec: secretWriterOf(next), read, next, onConflict: "version_mismatch" }), ...move.writes, ...place.guards];
     if (sent?.secret !== undefined) {
       const ref = { holder_id: place.holderId, secret_id: item.secret_id };
-      const sealed = await deps.encrypt(sent.secret, ref);
-      const stored = await load(ctx.db, secretValueCodec, secretValueKey(ref), "secrets");
-      if (stored === null) writes.push(newValue(ref, sealed));
-      else {
-        const { envelope: _envelope, ...kept } = stored.row;
-        writes.push(replaceRead({ table: "secrets", codec: valueCodecOf(sealed), read: stored, next: { ...kept, ...valueColumns(sealed) }, onConflict: "version_mismatch" }));
-      }
+      writes.push(await valueWrite(ctx, ref, await deps.encrypt(sent.secret, ref)));
     }
     return { result: { ok: true, item: viewOf({ ...next, version: read.row.version + 1 }, selectable) }, writes };
   };

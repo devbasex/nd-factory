@@ -77,6 +77,8 @@ export type DisplayUnit =
   | { kind: "relay_switch"; key: string; at: string | null; handover: string | null; source: SourceRef }
   // 中継が同じ会話を起動し直して送った文。人の発言ではない
   | { kind: "relay_prompt"; key: string; at: string | null; text: string; source: SourceRef }
+  // nd ランタイムが会話を起こすために端末へ打った行（起こす行）。人の発言ではない
+  | { kind: "wake"; key: string; at: string | null; source: SourceRef }
   | { kind: "gap"; key: string; reason: GapReason };
 
 // user の行の内容のブロックを分けたもの
@@ -99,6 +101,7 @@ export type LineEntry = EntryBase &
     | { kind: "internal"; type: string; relayPrompt?: true }
     | { kind: "command"; name: string; args: string }
     | { kind: "command_output"; text: string }
+    | { kind: "wake" }
     | { kind: "human"; text: string; fromScreen?: true; agent?: AgentSender }
     | { kind: "user_blocks"; parts: readonly UserPart[]; resultAgentId: string | null }
     | { kind: "system"; level: "error" | "warning"; text: string }
