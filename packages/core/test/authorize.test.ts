@@ -328,8 +328,8 @@ describe("authorize: ミッションの証明", () => {
   const CLOSED = new Map([...table.matchAll(/^\| `([a-z_.]+)` \| (閉じる|要素ごと) \|/gm)].map((m) => [m[1]!, m[2]!]));
   const HUMAN_ONLY = OPERATIONS.filter((op) => op.humanOnly !== "never");
 
-  it("期待の表は、設計のいつも閉じる 22 個と後から足した 15 個と、要素ごとに決める 5 個を持つ", () => {
-    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(37);
+  it("期待の表は、設計のいつも閉じる 22 個と後から足した 23 個と、要素ごとに決める 5 個を持つ", () => {
+    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(45);
     // 後から足した閉じる操作。AI が開発者モードを入れると、つないだタブの守りを自分で緩められるため（docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）
     expect(CLOSED.get("saas_developer_modes.update")).toBe("閉じる");
     // 後から足した閉じる操作。本人が「切断」を押したセッションでもつながるため（docs/nd-factory/detail/browser-choice.md の「守り」）
@@ -349,6 +349,8 @@ describe("authorize: ミッションの証明", () => {
     expect([CLOSED.get("session_terminals.open"), CLOSED.get("session_terminals.close")]).toEqual(["閉じる", "閉じる"]);
     // 後から足した閉じる操作。合言葉は本人だけが受け取り、消したデータは戻せないから（docs/nd-factory/local-environment.md の「見せる相手の範囲」「持ち主と寿命」）
     expect([CLOSED.get("local_envs.open"), CLOSED.get("local_envs.remove")]).toEqual(["閉じる", "閉じる"]);
+    // 後から足した閉じる操作。本人の確かめを AI が済ませたり、手段を替えたりできると、確かめの意味が無くなるため（docs/nd-factory/mfa.md の「AI からは通せない」）
+    expect([...CLOSED].filter(([name, how]) => name.startsWith("mfa_") && how === "閉じる")).toHaveLength(8);
     expect([...CLOSED].flatMap(([name, how]) => (how === "要素ごと" ? [name] : [])).toSorted()).toEqual(["local_inputs.create", "session_containers.delete", "session_editors.close", "session_editors.extend", "session_editors.open"]);
     expect(HUMAN_ONLY.map((op) => op.name)).toEqual(expect.arrayContaining([...CLOSED.keys()]));
   });
@@ -364,7 +366,8 @@ describe("authorize: ミッションの証明", () => {
   });
 
   it.each([...CLOSED.keys()])("%s は、印を外すと本人と同じに通る（断っているのは印だけ）", async (name) => {
-    const op = { ...operationByName(name)!, missionClosed: null };
+    // 追加認証の印も、別にミッションを断る
+    const op = { ...operationByName(name)!, missionClosed: null, stepUp: false };
     const item = { project_id: P_A };
     const decision = await authorize(mission(OWNER), op, [item], fakeScope(world()));
     expect(items(decision)).toEqual([{ decision: "allow", projectId: P_A, role: "owner" }]);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { idOf } from "../src/ids.ts";
+import { FEATURE_DISABLED } from "../src/feature-flags.ts";
 import { defineOperation, MAX_ITEMS, missionClosedPath, okList, OperationDefinitionError, type OperationInput, type ResultShape, type Shape } from "../src/operation.ts";
 import { reportsGetInput } from "./fixtures/report-input.ts";
 
@@ -59,6 +60,9 @@ describe("defineOperation の印の検査の診断", () => {
     ["受け口 machine に委任の種類", machine({ delegationKind: "run" }), "machine.events.create: 委任から呼べない操作は委任の種類を持たない"],
     ["人だけでない操作にミッションの証明に閉じる印", write({ missionClosed: { when: "always", path: "/" } }), "reports.create: ミッションの証明に閉じる印は、人だけの操作が持つ"],
     ["人だけでない操作につないだタブに閉じる印", write({ closedInTab: true }), "reports.create: つないだタブに閉じる印は、人だけの操作が持つ"],
+    ["つないだタブに閉じない操作に追加認証の印", write({ ...CLOSED, stepUp: true, missionClosed: { when: "always", path: "/" }, reasons: [FEATURE_DISABLED] }), "reports.create: 追加認証の要る操作は、ミッションの証明とつないだタブに閉じる"],
+    ["ミッションの証明に閉じない操作に追加認証の印", write({ ...CLOSED, stepUp: true, closedInTab: true, missionClosed: null, reasons: [FEATURE_DISABLED] }), "reports.create: 追加認証の要る操作は、ミッションの証明とつないだタブに閉じる"],
+    ["追加認証の要る操作に、トグルが Off の間の理由が無い", write({ ...CLOSED, stepUp: true, closedInTab: true, missionClosed: { when: "always", path: "/" } }), "reports.create: 追加認証の要る操作は、トグルが Off の間に断る理由 feature_disabled を持つ"],
     ["本人が押すページの path の項目がアイテムに無い", write({ ...CLOSED, missionClosed: { when: "always", path: "/t/{team_id}" } }), "reports.create: 本人が押すページの path の項目がアイテムに無い: team_id"],
     ["list でない読む操作に並び", reportsGetInput(report, { order: "created_at の古い順" }), "reports.get: 並びは list の操作だけが持つ"],
     ["list でない書く操作に並び", write({ order: "created_at の古い順" }), "reports.create: 並びは list の操作だけが持つ"],

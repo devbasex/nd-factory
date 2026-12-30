@@ -4,6 +4,7 @@ import { assignmentCodec, githubFlowCodec, githubInstallationCodec, primaryRepos
 import { accountGroupsCodec } from "./rows/account-groups.ts";
 import { auditCodec } from "./rows/audit.ts";
 import { costRecordCodec } from "./rows/usage.ts";
+import { mfaChallengeCodec, mfaConfirmationCodec, mfaMethodCodec, mfaRecoveryCodec, mfaSummaryCodec } from "./rows/mfa.ts";
 import { allowedDomainCodec, browserPresenceCodec, cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, localBrowserCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, pluginCodec, sessionRevocationCodec, understandingCodec, userCodec } from "./rows/users.ts";
 import { CONNECTOR_ROWS } from "./rows/connectors.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
@@ -130,7 +131,7 @@ function table(purpose: TablePurpose, opts: { sortKey?: boolean; ttl?: boolean; 
 
 export const TABLES = defineTables([
   table("users", {
-    // ログインをつなぐ流れの行・セッションの取り消しの行・使った認可コードの印の行・Chrome でフロントを開いていることの行が TTL で消える
+    // ログインをつなぐ流れの行・セッションの取り消しの行・使った認可コードの印の行・多要素認証の問いと確認済みと登録し直しの行・Chrome でフロントを開いていることの行が TTL で消える
     ttl: true,
     // メールアドレスから利用者の候補を引く（saas_users.get。#1752）。account_label のある行（ログインの組と、ログインをつなぐ流れ）だけが載る
     indexes: [{ name: "account-labels", partitionKey: "account_label", sortKey: "user_id", projection: ["email_verified"] }],
@@ -152,6 +153,11 @@ export const TABLES = defineTables([
       { name: "browser_presence", skPattern: new RegExp(`^BROWSER_PRESENCE#${ID}$`), codec: browserPresenceCodec, writes: "overwrite" },
       { name: "plugin", skPattern: new RegExp(`^PLUGIN#${ID}$`), codec: pluginCodec, writes: "overwrite" },
       { name: "understanding", skPattern: /^UNDERSTANDING#[a-z_]+#.+$/, codec: understandingCodec, writes: "append" },
+      { name: "mfa_summary", skPattern: /^MFA$/, codec: mfaSummaryCodec, writes: "overwrite" },
+      { name: "mfa_method", skPattern: new RegExp(`^MFA#${ID}$`), codec: mfaMethodCodec, writes: "overwrite" },
+      { name: "mfa_challenge", skPattern: new RegExp(`^MFA_CHALLENGE#${ID}$`), codec: mfaChallengeCodec, writes: "append" },
+      { name: "mfa_confirmation", skPattern: new RegExp(`^CONFIRMED#${ID}$`), codec: mfaConfirmationCodec, writes: "overwrite" },
+      { name: "mfa_recovery", skPattern: new RegExp(`^MFA_RECOVERY#${ID}$`), codec: mfaRecoveryCodec, writes: "append" },
       { name: "account_groups", skPattern: /^ACCOUNT_GROUPS$/, codec: accountGroupsCodec, writes: "overwrite" },
     ],
   }),

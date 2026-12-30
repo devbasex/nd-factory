@@ -31,7 +31,7 @@ const onOf = (result: { flags: { name: string; on: boolean }[] }) => Object.from
 
 describe("feature_flags.get", () => {
   it("値の無い環境では、定義の既定値で返す", async () => {
-    expect(onOf(await flagsOf(world()))).toEqual({ "notice.web_push": true, "notice.slack": true, onboarding: true, mission_scenarios: true, local_browser: true, session_move: true, context_extension: true, element_pick: true, mission_token: true, connectors: false, "connectors.notion": false, acceptance_tests: true, message_history: true, terminal_panel: true, local_environment: false, machine_detach: true, plugins: true, session_pause: false, problem_report: false, "guide.safety_check": true, "guide.beginner_mode": false, self_diagnosis: true, pc_diagnosis_guide: true, account_groups: true, stopped_session_reading: false, change_marks: false });
+    expect(onOf(await flagsOf(world()))).toEqual({ "notice.web_push": true, "notice.slack": true, onboarding: true, mission_scenarios: true, local_browser: true, session_move: true, context_extension: true, element_pick: true, mission_token: true, connectors: false, "connectors.notion": false, acceptance_tests: true, message_history: true, terminal_panel: true, local_environment: false, machine_detach: true, plugins: true, session_pause: false, problem_report: false, "guide.safety_check": true, "guide.beginner_mode": false, self_diagnosis: true, pc_diagnosis_guide: true, account_groups: true, stopped_session_reading: false, mfa: false, change_marks: false });
   });
 
   it("呼んだ人の利用者の段が全体の値より先に効き、ほかの利用者には全体の値が効く", async () => {

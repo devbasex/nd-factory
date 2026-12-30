@@ -6,6 +6,7 @@ import type { StatusBadgeProps } from "../ui/status-badge.tsx";
 import { PullBadge } from "./ndf-settings-edit.tsx";
 import type { Pull } from "./ndf-settings-view.ts";
 import { type Project, repositoriesLine, type Repository } from "./project-item.ts";
+import type { UseCounts } from "./project-plugins.tsx";
 import type { Secret } from "./secret-parts.tsx";
 import type { SettingsItem } from "./settings/settings-frame.tsx";
 
@@ -15,10 +16,11 @@ import type { SettingsItem } from "./settings/settings-frame.tsx";
 /** 項目と名前。並びは行の並びで、済んだかどうかで動かさない。値は ?item= と data-section に使う */
 export const PROJECT_ITEMS = {
   repositories: "screens.projectSettings.sections.repositories",
+  plugins: "settings.me.plugins",
   secrets: "settings.secrets.title",
+  "cloud-federation": "screens.cloudFederation.title",
   "shared-documents": "screens.sharedDocuments.title",
   "session-image": "screens.projectSettings.sessionImage.title",
-  "cloud-federation": "screens.cloudFederation.title",
   "local-env": "local.env.title",
   name: "screens.projectSettings.sections.name",
   assignment: "screens.projectSettings.sections.assignment",
@@ -37,6 +39,8 @@ export type RowFacts = {
   project: Project;
   repositories: readonly Repository[];
   teamName: string;
+  // 本人が追加したものと、このプロジェクトで使うものの数。読めていなければ null
+  plugins: UseCounts | null;
   // シークレットと、セッションのイメージの最後の Pull Request（無ければ "none"）。どちらも、読めていなければ null
   secrets: readonly Secret[] | null;
   imagePull: Pull | "none" | null;
@@ -47,6 +51,9 @@ export type RowFacts = {
 };
 
 export type RowSummary = Pick<SettingsItem, "state" | "value">;
+
+// 印を持たない項目
+const UNMARKED: ReadonlySet<ProjectItemId> = new Set(["plugins", "local-env", "danger"]);
 
 const UNKNOWN: RowSummary = { state: null, value: null };
 const withoutValue = (secrets: readonly Secret[] | null): readonly Secret[] => (secrets ?? []).filter((secret) => !secret.has_value);
@@ -67,7 +74,7 @@ function imageRow(t: I18n["t"], pull: RowFacts["imagePull"]): RowSummary {
 }
 
 /** 項目ごとの印と今の値 */
-export function rowSummaries(t: I18n["t"], { project, repositories, teamName, secrets, imagePull, pending, localEnvs }: RowFacts): Readonly<Record<ProjectItemId, RowSummary>> {
+export function rowSummaries(t: I18n["t"], { project, repositories, teamName, plugins, secrets, imagePull, pending, localEnvs }: RowFacts): Readonly<Record<ProjectItemId, RowSummary>> {
   const primary = repositories.find((r) => r.primary);
   const place = project.shared_document_repository;
   const clouds = (["aws", "gcp"] as const).filter((cloud) => project.cloud_federation?.[cloud] != null);
@@ -75,6 +82,8 @@ export function rowSummaries(t: I18n["t"], { project, repositories, teamName, se
   const moving = transfer === null ? [] : [t("screens.projectSettings.items.moving", { team: transfer.to_team_name, state: t(TRANSFER_STATES[transfer.state].key) })];
   return {
     repositories: primary === undefined ? UNKNOWN : { state: "done", value: repositoriesLine(t, primary.github_repo, repositories.length - 1) },
+    // 本人だけの選択で、プロジェクトに足りないものではないので、印を付けない
+    plugins: plugins === null ? UNKNOWN : { state: null, value: plugins.all === 0 ? t("screens.projectSettings.plugins.none") : t("screens.projectSettings.plugins.count", { used: plugins.used, count: plugins.all }) },
     secrets: secretsRow(t, secrets),
     "shared-documents": place === null ? { state: "unset", value: t("screens.sharedDocuments.none") } : { state: "done", value: place },
     "session-image": imageRow(t, imagePull),
@@ -103,8 +112,7 @@ export function NeedPanel({ shown, summaries, secrets, onOpen, onPutValue }: Nee
     ...withoutValue(secrets).map(({ secret_id, name }) => ({ key: secret_id, text: missingText(t, [name]), act: () => onPutValue(secret_id) })),
     ...(shown.includes("session-image") && summaries["session-image"].state === "action" ? [{ key: "session-image", text: t("screens.projectSettings.need.image"), act: () => onOpen("session-image") }] : []),
   ];
-  // 印を持たない項目（危険な操作と検証環境）のほかに、読めていない項目があるか
-  const unread = shown.some((item) => item !== "danger" && item !== "local-env" && summaries[item].state === null);
+  const unread = shown.some((item) => !UNMARKED.has(item) && summaries[item].state === null);
   return (
     <section className="nd-need" aria-label={t("screens.projectSettings.need.title")} data-part="need">
       {actions.map(({ key, text, act }) => (

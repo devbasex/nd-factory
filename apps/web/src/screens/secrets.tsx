@@ -1,4 +1,5 @@
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from "react";
+import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
@@ -7,8 +8,10 @@ import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { type OpenField, SecretDetail, SecretRow } from "./secret-detail.tsx";
 import { type CreateSecrets, type KeptNew, NewSecret } from "./secret-new.tsx";
 import { headingOf, type Secret, type SecretHolder } from "./secret-parts.tsx";
+import { itemOn } from "./settings/served-items.ts";
 import { usePaneFocus } from "./settings/settings-pane.tsx";
 import type { GroupScope } from "./shared/account-groups.ts";
+import { DifferenceGuide } from "./shared/difference-guide.tsx";
 import { SaveResult, useInstantSave } from "./shared/instant-save.tsx";
 import { type ReadSpec, rowsOf as itemsOf, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
@@ -349,6 +352,9 @@ function useAsked(ask: SecretAsk | null, onEnd: (() => void) | undefined, { list
 export function SecretList<R extends SecretRoute>(props: Props<R>) {
   const { holder, frame, editable, group, ask = null, onAskEnd } = props;
   const { t } = useI18n();
+  const flags = useContext(FeatureFlagsContext);
+  // 違いを書く相手の項目。隠れていれば、違いも書かない
+  const other = holder.holder === "team" ? "connectors" : "plugins";
   const secrets = useSecrets(props);
   const { list, action, online } = secrets;
   const write = useLastWrite(action);
@@ -371,6 +377,7 @@ export function SecretList<R extends SecretRoute>(props: Props<R>) {
   const notes = write.left ? <WriteNotes action={action} online={online} onAnew={() => write.setAnew(true)} /> : <ActionNotes action={action} online={online} />;
   const lead = (
     <>
+      {itemOn(other, flags) ? <DifferenceGuide at={holder.holder === "team" ? "teamSecrets" : "secrets"} /> : null}
       <p className="nd-note">{t("screens.secrets.nextStart")}</p>
       <p className="nd-note">{t("screens.secrets.risk")}</p>
     </>

@@ -132,6 +132,7 @@
     "pc_diagnosis_guide": "Show the command that finds why a PC is offline, and pass its output to a session",
     "account_groups": "Add account groups and choose which group a secret belongs to",
     "stopped_session_reading": "Read the status and terminal screen of a session that stopped before its conversation began, from your own session in the same project (in progress)",
+    "mfa": "Register a passkey or an authenticator app, and confirm it is you only before critical actions (in progress)",
     "change_marks": "Reload only the lists that changed, to reduce traffic (in progress)"
   }
 }

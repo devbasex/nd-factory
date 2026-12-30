@@ -15,6 +15,7 @@ import { type Id, newId, newTokenSecret, parseId } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { newEditorTicket } from "../editors/tickets.ts";
 import { findOwnBrowser, pendingChoice, presencesOf, presenceState } from "../local-browsers/rows.ts";
+import { dropConfirmation } from "../mfa/index.ts";
 import { machineAuditItem } from "../machines/machine-auth.ts";
 import { readEveryMachine } from "../machines/rows.ts";
 import { type Loaded, load, loadAll } from "../projects/rows.ts";
@@ -128,6 +129,15 @@ export function createDeveloperConnectionReader({ flags, editors, log }: Pick<Lo
       return null;
     }
   };
+}
+
+/**
+ * そのサインインからつないだ Chrome を、AI が今使っているか。追加認証の要る操作でだけ引く（docs/nd-factory/mfa.md の「AI からは通せない」）。
+ * 開発者モードとフィーチャートグルによらない。確かめられないときは投げ、操作を断らせる
+ */
+export async function isSignInConnected(access: EditorAccess | undefined, db: Db, principal: HumanPrincipal, nowMs: number): Promise<boolean> {
+  const open = (await connectionsOfSignIn(db, principal, nowMs)).filter(isOpen);
+  return (await Promise.all(open.map((row) => endOf(access, row, nowMs)))).includes(null);
 }
 
 /** つないだタブの印（接続の ID）から、つないだセッションを引く認証の読み手。切れた直後の要求も引けるよう、接続の状態は見ない。本人の接続でなければ null */
@@ -286,6 +296,8 @@ function openHandler(deps: LocalDeps): Handler {
         change(read, { state: "open", challenge: newTokenSecret(), link: issued.link, end_reason: null, developer_mode, developer_rule_told: wasTold || rule.length > 0 }, nowMs, "rebuild"),
         ...rule,
         ...(developer ?? []),
+        // AI がこのサインインのページを使い始めるので、本人の確かめをやり直させる
+        ...(principal.kind === "human" ? [dropConfirmation(principal)] : []),
         // 登録の削除と並んでつながない
         replaceRead({ table: "users", codec: localBrowserCodec, read: browser, next: { ...browser.row, last_used_at: now }, onConflict: "rebuild" }),
         { table: "local", op: "check", key: sessionContainerKey(container), condition: cond.and(cond.eq("version", container.version), cond.eq("state", "running")), onConflict: "state_mismatch" },

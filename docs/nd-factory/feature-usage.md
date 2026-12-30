@@ -62,6 +62,7 @@
 | `stopped_session_reading` | `unmeasured`: 同じく、`nd-diagnose session` は PC の中だけで答える |
 | `change_marks` | `unmeasured`: 一覧の読み直し方が変わるだけで、人の操作が無い |
 | `account_groups` | `account_groups.create` |
+| `mfa` | `mfa_methods.create` |
 
 - [理解の記録](beginner-mode.md#理解の記録の操作) の操作（`understandings.*`）は、操作ごとの数にも入れない。答えた回数を、件数でも本人のほかの人に見せないためである
 - ひとりでに呼ばれる操作は、書かない。例えば `browser_connections.open` は途切れた接続をつなぎ直すときにも呼ばれ、`machine.session_carries.create` はセッションを止めるたびに呼ばれる

@@ -4,15 +4,16 @@ import { listOf } from "./support/local-server.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { signIn, USER_ID } from "./support/network.ts";
 import { changesOf, PROJECT, pull, type Row, serveNdfSettings } from "./support/ndf-settings-world.ts";
+import { pluginRow } from "./support/plugins-world.ts";
 import { projectsPane } from "./support/projects-page.ts";
 
-// プロジェクトの設定（R28）の 8 つの項目の行の配置（docs/nd-factory/project-settings.md の「項目の表」「項目の行」。#2317）。
+// プロジェクトの設定（R28）の項目の行の配置（docs/nd-factory/project-settings.md の「項目の表」「項目の行」。#2317）。
 // 何を出すか・だれに出すか・保存と「元に戻す」は、apps/web/test の project-items・project-cloud・project-name-place の単体テストが見る。値は作り物だけを使う
 
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 // 折り返せる所の無い、長い名前
 const LONG_ARN = `arn:aws:iam::123456789012:role/${"acmedeploy".repeat(6)}`;
-const ITEMS = ["repositories", "secrets", "shared-documents", "session-image", "cloud-federation", "name", "assignment", "danger"];
+const ITEMS = ["repositories", "plugins", "secrets", "cloud-federation", "shared-documents", "session-image", "name", "assignment", "danger"];
 
 const project = (aws: Row | null, version = 1): Row => ({ ok: true, item: { project_id: PROJECT, team_id: TEAM, name: "acme-web", version, transfer: null, running_sessions: 1, shared_document_repository: null, cloud_federation: { issuer: "https://api.example.com/oidc/cloud", subject: `${TEAM}:${PROJECT}`, aws, gcp: null } } });
 
@@ -28,6 +29,9 @@ async function open(page: Page) {
     "users.get": { ok: true, item: { user_id: USER_ID, display_name: "acme", locale: "en", conversation_language: "ja", color_theme: "standard", time_zone: "Asia/Tokyo", created_at: "2026-01-01T00:00:00.000Z", logins: [{ idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: "2026-01-01T00:00:00.000Z", delete_pending: false }], version: 1 } },
     "projects.get": project(null),
     "secrets.list": listOf([secret]),
+    "feature_flags.get": { ok: true, item: { flags: ["plugins", "connectors", "connectors.notion"].map((name) => ({ name, on: true })) } },
+    "plugins.list": listOf([pluginRow(1, { name: "acmedeploy".repeat(6), project_ids: [PROJECT] })]),
+    "connections.list": listOf([{ connection_id: "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01", connector: "notion", account_group: "default", state: "connected", access: "read", enabled: true, stopped_teams: [{ team_id: TEAM, name: "acme" }], project_ids: [], future_projects: true, owner_only: false, connected_at: "2026-01-01T00:00:00.000Z", version: 1 }]),
     "ndf_setting_changes.get": changesOf([], { pulls: [pull({ changes: [], dockerfile: "write", state: "open", number: 42 })] }),
     "github_installations.list": listOf([{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: ["acme/web", "acme/api", "acme/docs", "acme/reports"], private_repositories: ["acme/docs", "acme/reports"], readers: null }]),
     "shared_document_places.update": { ok: true, item: { project_id: PROJECT, version: 2 } },

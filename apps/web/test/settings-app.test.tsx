@@ -318,6 +318,19 @@ describe("「プラグインとシークレット」への入口", () => {
     expect(server.rows[0]!["enabled"]).toBe(false);
   });
 
+  it("会話からは、メニュー・項目・切り替えの 3 回で、シークレットの一覧を開ける。トグルが Off なら 2 回", async () => {
+    await open(urlOf());
+    await openAccount();
+    await click(() => one('.nd-account [data-account="plugins"]'));
+    await click(() => button("シークレット", one('main [data-part="views"]')));
+    await viewIs("secrets");
+    await closeApp();
+    await open(urlOf(), { on: false });
+    await openAccount();
+    await click(() => one('.nd-account [data-account="secrets"]'));
+    await settle(() => void secretsArea());
+  });
+
   it("会話からは、メニュー・項目・追加のページ・「追加」の 4 回で、検索したものを入れられ、「元に戻す」で戻せる", async () => {
     const server = await open(urlOf());
     await openAccount();
@@ -366,6 +379,24 @@ describe("「プラグインとシークレット」への入口", () => {
     await viewIs("secrets");
   });
 
+  it.each([
+    ["ja", "シークレットを開く", ["AI のツールと手順", "コマンドやスクリプトに渡す値"], "プラグインを開く"],
+    ["en", "Open secrets", ["tools and steps for the AI", "values for commands and scripts"], "Open plugins"],
+  ] as const)("アカウントとプロジェクトの「プラグイン」と「シークレット」の両方に違いの 1 文が出て、互いに 1 回で移る（%s）", async (locale, toSecrets, words, toPlugins) => {
+    for (const path of ["/me", `/p/${PROJECTS[0]}/settings`]) {
+      await open(`${path}?item=plugins`, { locale });
+      const guide = () => one('main [data-part="guide"]');
+      await shows(guide, ...words);
+      await click(() => link(toSecrets, guide()));
+      await at(`${path}?item=secrets`);
+      await settle(() => void link(toPlugins, guide()));
+      await shows(guide, ...words);
+      await click(() => link(toPlugins, guide()));
+      await at(`${path}?item=plugins`);
+      await closeApp();
+    }
+  });
+
   it.each([["On", true], ["Off", false]])("シークレットへ、検索・コマンドと設定の探す欄から、同じ手数で着く（トグルが %s）", async (_, enabled) => {
     await open(urlOf(), { on: enabled });
     await settle(() => void one('.nd-account > button[data-nav="account"]'));
@@ -392,10 +423,10 @@ describe("「プラグインとシークレット」への入口", () => {
     }
   });
 
-  it("チームとプロジェクトの設定の項目の名前と並びは、トグルが On でも変わらず、アカウントグループは出ない", async () => {
+  it("プロジェクトの設定では「プラグイン」を「シークレット」の隣に並べ、チームの設定の並びは変えず、アカウントグループは出ない", async () => {
     for (const [path, titles] of [
       ["/t/team_01935b4e-7c2a-7d10-8f3e-00000000a001", ["チームの名前", "メンバーと招待", "GitHub App 連携", "プロジェクト", "シークレット", "監査ログ", "チームを消す"]],
-      [`/p/${PROJECTS[0]}/settings`, ["リポジトリ", "シークレット", "共有文書の置き場", "セッションのイメージ", "クラウドの連携", "名前", "所属チーム", "危険な操作"]],
+      [`/p/${PROJECTS[0]}/settings`, ["リポジトリ", "プラグイン", "シークレット", "クラウドの連携", "共有文書の置き場", "セッションのイメージ", "名前", "所属チーム", "危険な操作"]],
     ] as const) {
       await open(path);
       await settle(() => expect(itemTitles()).toEqual([...titles]));

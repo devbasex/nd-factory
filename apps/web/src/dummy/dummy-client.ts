@@ -63,6 +63,14 @@ import machineDownloadsList from "@nd-factory/contracts/generated/dummy/machine_
 import machineRegistrationsConfirmCode from "@nd-factory/contracts/generated/dummy/machine_registrations.confirm_code.json";
 import machineRegistrationsCreate from "@nd-factory/contracts/generated/dummy/machine_registrations.create.json";
 import machineRegistrationsGet from "@nd-factory/contracts/generated/dummy/machine_registrations.get.json";
+import mfaChallengesCreate from "@nd-factory/contracts/generated/dummy/mfa_challenges.create.json";
+import mfaConfirmationsCreate from "@nd-factory/contracts/generated/dummy/mfa_confirmations.create.json";
+import mfaMethodsCreate from "@nd-factory/contracts/generated/dummy/mfa_methods.create.json";
+import mfaMethodsDelete from "@nd-factory/contracts/generated/dummy/mfa_methods.delete.json";
+import mfaMethodsList from "@nd-factory/contracts/generated/dummy/mfa_methods.list.json";
+import mfaMethodsUpdate from "@nd-factory/contracts/generated/dummy/mfa_methods.update.json";
+import mfaRecoveriesCreate from "@nd-factory/contracts/generated/dummy/mfa_recoveries.create.json";
+import mfaRecoveryCodesCreate from "@nd-factory/contracts/generated/dummy/mfa_recovery_codes.create.json";
 import ndfAuthLoginsCancel from "@nd-factory/contracts/generated/dummy/ndf_auth_logins.cancel.json";
 import ndfAuthLoginsCode from "@nd-factory/contracts/generated/dummy/ndf_auth_logins.code.json";
 import ndfAuthLoginsCreate from "@nd-factory/contracts/generated/dummy/ndf_auth_logins.create.json";
@@ -352,6 +360,14 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "connector_apps.delete": connectorAppsDelete as DummyDoc,
   "connector_apps.list": connectorAppsList as DummyDoc,
   "connector_apps.update": connectorAppsUpdate as DummyDoc,
+  "mfa_challenges.create": mfaChallengesCreate as DummyDoc,
+  "mfa_confirmations.create": mfaConfirmationsCreate as DummyDoc,
+  "mfa_methods.create": mfaMethodsCreate as DummyDoc,
+  "mfa_methods.delete": mfaMethodsDelete as DummyDoc,
+  "mfa_methods.list": mfaMethodsList as DummyDoc,
+  "mfa_methods.update": mfaMethodsUpdate as DummyDoc,
+  "mfa_recoveries.create": mfaRecoveriesCreate as DummyDoc,
+  "mfa_recovery_codes.create": mfaRecoveryCodesCreate as DummyDoc,
   "connector_confirmations.answer": connectorConfirmationsAnswer as DummyDoc,
   "connector_confirmations.get": connectorConfirmationsGet as DummyDoc,
   "connector_confirmations.list": connectorConfirmationsList as DummyDoc,

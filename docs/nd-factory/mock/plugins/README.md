@@ -65,7 +65,8 @@
 | --- | --- | --- |
 | アカウントのメニューの「プラグインとシークレット」 | [画像](issue-3251-pc-menu.png) | [画像](issue-3251-phone-menu.png) |
 | 「プラグイン」の表示 | [画像](issue-3251-pc-plugins.png) | [画像](issue-3251-phone-plugins.png) |
-| 「シークレット」の表示 | [画像](issue-3251-pc-secrets.png) | [画像](issue-3251-phone-secrets.png) |
+| 「シークレット」の表示 | [画像](issue-2423-pc-secrets.webp) | [画像](issue-2423-phone-secrets.webp) |
+| 追加のページで「aws」を探した。シークレット・クラウドの連携の順に並ぶ | [画像](../../manual/images/plugins-add-aws.webp) | [画像](issue-2423-phone-aws.webp) |
 | 「アカウントグループを追加」を押した | [画像](../../manual/images/account-groups-add.webp) | [画像](issue-3254-phone-add.png) |
 | 「プラグインを追加」のページの、接続する前の Notion | [画像](../../manual/images/connectors-add.webp) | [画像](issue-3320-phone-add.png) |
 | 接続した後の、同じページ | [画像](issue-3320-pc-add-connected.png) | [画像](issue-3320-phone-add-connected.png) |
