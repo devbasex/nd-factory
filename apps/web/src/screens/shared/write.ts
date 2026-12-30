@@ -1,3 +1,4 @@
+import type { Capacity } from "@nd-factory/contracts/capacity";
 import { IDEMPOTENCY_TTL_SECONDS, keepsAccessReason, type OperationDef, PROJECT_FIELD } from "@nd-factory/contracts/operation";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { createClock } from "@nd-factory/core/clock";
@@ -15,7 +16,7 @@ import type { ReadTicket } from "../../offline/sync.ts";
 import type { RouteId } from "../../routes/route-table.ts";
 import { type Found, type ListWords, pressCheckOf } from "./press-check.ts";
 import type { MemoryHold } from "./read.ts";
-import { type Caller, callerOf, classifyDirect, type DirectVerdict, type ItemResult, send, type SendPort, sendTimed } from "./write-send.ts";
+import { type Caller, callerOf, capacityOf, classifyDirect, type DirectVerdict, type ItemResult, send, type SendPort, sendTimed } from "./write-send.ts";
 
 // フロントの書き込み（#28 の詳細設計の「書き込み」）。入力の検査を通った値から共通の組み立てでアイテムを組み、
 // 操作の 3 つの区分に従って送る列・確定待ち・直の送信へ分ける。直の送信の結果は、確定した・確定していない・
@@ -416,7 +417,7 @@ const REPEATABLE: ReadonlySet<string> = new Set([WITHDRAW, "users.update", "secr
 export type WriteOutcome =
   // item は createOperationClient が検証した成功のアイテム。tokenLost は 1 度だけ返す値を受け取れなかった
   | { kind: "confirmed"; item: Record<string, unknown>; tokenLost?: true }
-  | { kind: "rejected"; status: number; reason: string; retryAfter: string | null }
+  | { kind: "rejected"; status: number; reason: string; retryAfter: string | null; capacity?: Capacity }
   | { kind: "unconfirmed"; row: RereadRow; state: unknown; pending: UnconfirmedWrite; checkAt?: RouteId }
   // answerTag は送る列に置いた件の答えの ID。会話の先映しした行の取り下げ（ScreenDevice.withdraw）に使う
   | { kind: "queued"; answerTag: string }
@@ -673,7 +674,7 @@ async function direct(tools: WriteTools, owner: SessionOwner, def: OperationDef,
   if (verdict.kind === "rejected") {
     await store.settle(claim);
     await passDenied(tools, sending, verdict);
-    return { kind: "rejected", status: verdict.status, reason: verdict.reason, retryAfter: verdict.retryAfter } as const;
+    return { kind: "rejected", status: verdict.status, reason: verdict.reason, retryAfter: verdict.retryAfter, ...capacityOf(verdict) } as const;
   }
   if (REPEATABLE.has(def.name)) {
     await store.settle(claim);

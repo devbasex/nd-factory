@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import type { Capacity } from "@nd-factory/contracts/capacity";
+import { ITEM_REASONS, REQUEST_REASONS } from "@nd-factory/contracts/reasons";
+import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RouteClient } from "../src/app/operations.ts";
@@ -20,6 +23,8 @@ const IDS = { project_id: PROJECT, repo_id: REPO };
 const UPDATE = "work_repositories.update";
 const t = createI18n("ja", "UTC", () => NOW).t;
 
+const WAITS = ["too_many_requests", "github_rate_limited", "queue_adds_full", "organizer_limit"];
+
 /** 欄に書いて押すページ。操作の共通の送り方だけを使う */
 function Form({ client, online }: { client: RouteClient<"R14">; online: () => boolean }) {
   const [text, setText] = useState("");
@@ -34,8 +39,8 @@ function Form({ client, online }: { client: RouteClient<"R14">; online: () => bo
 }
 
 function show({ role = "owner", guideMode = "standard" }: { role?: string; guideMode?: "standard" | "beginner" } = {}) {
-  const world = { online: true, reason: null as string | null };
-  const { client, calls } = clientOf({ [UPDATE]: () => (world.reason === null ? { ok: true, item: { project_id: PROJECT, new_repo_id: REPO } } : { ok: false, status: 409, reason: world.reason }) });
+  const world = { online: true, reason: null as string | null, status: 409, capacity: undefined as Capacity | undefined };
+  const { client, calls } = clientOf({ [UPDATE]: () => (world.reason === null ? { ok: true, item: { project_id: PROJECT, new_repo_id: REPO } } : { ok: false, status: world.status, reason: world.reason, ...(world.capacity === undefined ? {} : { capacity: world.capacity }) }) });
   const feed = { ...NO_FEED, teams: [{ team_id: "team_a", my_role: role }], projects: [{ project_id: PROJECT, team_id: "team_a" }] } as unknown as typeof NO_FEED;
   const { host } = render(
     <SessionFeedContext value={feed}>
@@ -81,6 +86,12 @@ describe("理由のコードごとの次の一手", () => {
   ])("%s は %s へ進み、理由の文がある", (reason, kind, href) => {
     expect(refusalNextOf(reason, { machineId: MACHINE, projectId: PROJECT, repository: "acme/notes" })).toMatchObject({ kind, href });
     expect(reasonKey(reason)).toBe(`errors.reason.${reason}`);
+  });
+
+  it.each(WAITS)("待てば空く上限の %s は、開く所の無い「待つ」になり、理由の表で ground が wait である", (reason) => {
+    expect(refusalNextOf(reason, { projectId: PROJECT })).toEqual({ kind: "wait" });
+    const grounds = [...REQUEST_REASONS, ...ITEM_REASONS, ...OPERATIONS.flatMap((op) => op.reasons)].filter((r) => r.code === reason).map((r) => r.ground);
+    expect(new Set(grounds)).toEqual(new Set(["wait"]));
   });
 
   it.each(["repo_not_in_project", "repository_unregistered"])("%s は、プロジェクトが分かればその登録へ、分からなければプロジェクトの一覧へ進む", (reason) => {
@@ -130,6 +141,43 @@ describe("操作の共通の送り方で断られたとき", () => {
     expect(page.sent()).toEqual(["acme/notes", "acme/notes"]);
     expect(page.next()).toBeNull();
     expect(page.host.querySelector('[role="status"]')?.textContent).toBe(t("result.confirmed"));
+  });
+
+  it.each([
+    ["github_rate_limited", 503],
+    ["queue_adds_full", 409],
+  ])("待てば空く上限の %s に達したら、入力を残して待てばよいことを出し、もう一度押すと同じ内容を送る", async (reason, status) => {
+    const page = show();
+    page.world.status = status;
+    await page.refuse(reason);
+    expect(page.next()?.getAttribute("data-next")).toBe("wait");
+    expect(page.next()?.textContent).toContain(t("write.refused.wait"));
+    expect(page.link()).toBeNull();
+    expect(page.host.querySelector("input")?.value).toBe("acme/notes");
+    page.world.reason = null;
+    await page.press(t("write.refused.again"));
+    expect(page.sent()).toEqual(["acme/notes", "acme/notes"]);
+    expect(page.next()).toBeNull();
+  });
+
+  it.each([
+    [{ now: 64, limit: 64, unit: "items", reduce: "remove" }, "64 件", "64 件"],
+    [{ now: 32_769, limit: 32_768, unit: "bytes", reduce: "shrink" }, "32,769 バイト", "32,768 バイト"],
+    [{ now: 18, limit: 16, unit: "GB", reduce: "stop" }, "18 GB", "16 GB"],
+  ] as const)("待っても通らない上限で断られ、値が届いたら、今の値・上限・減らし方を出す: %o", async (capacity, now, limit) => {
+    const page = show();
+    page.world.capacity = capacity;
+    await page.refuse("machine_limit_reached");
+    const text = page.host.querySelector('[data-part="refusal-capacity"]')?.textContent;
+    expect(text).toContain(t("write.refused.capacity.amounts", { now, limit }));
+    expect(text).toContain(t(`write.refused.capacity.reduce.${capacity.reduce}`));
+  });
+
+  it("上限の値が届かなければ、理由だけを出す", async () => {
+    const page = show();
+    await page.refuse("machine_limit_reached");
+    expect(page.host.querySelector('[role="alert"]')).not.toBeNull();
+    expect(page.host.querySelector('[data-part="refusal-capacity"]')).toBeNull();
   });
 
   it("まだできなければ、同じ理由と一手をまた出す", async () => {

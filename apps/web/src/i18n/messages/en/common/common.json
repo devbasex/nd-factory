@@ -4,6 +4,7 @@
     "skipToMain": "Skip to content"
   },
   "common": {
+    "remaining": "{{items}} more not shown.",
     "retry": "Try again",
     "cancel": "Cancel",
     "back": "Back",

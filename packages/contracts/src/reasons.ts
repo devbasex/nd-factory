@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { type Capacity, capacity } from "./capacity.ts";
 import { readTolerant } from "./tolerant.ts";
 
 // 理由のコードの共通の集まり。操作ごとのコードは操作の定義の reasons に足す（docs/nd-factory/detail/contracts.md の「エラーの形」）
@@ -65,6 +66,8 @@ export const problemBody = z.strictObject({
   reason: z.enum(REQUEST_REASONS.map((r) => r.code) as [RequestReasonCode, ...RequestReasonCode[]]),
   // 本人が押すページの URL。ミッションの証明を human_only で断ったときだけ付く
   url: z.url().optional(),
+  // 今の値・上限・減らし方。ground が capacity の理由だけに付く
+  capacity: capacity.optional(),
 });
 
 export type RequestReasonCode = (typeof REQUEST_REASONS)[number]["code"];
@@ -85,9 +88,9 @@ export type ItemReasonCode = (typeof ITEM_REASONS)[number]["code"];
 const ITEM_REASON_STATUS = new Map<string, ReasonStatus>(ITEM_REASONS.map((r) => [r.code, r.status]));
 
 // 要求全体の誤りの応答（HTTP の状態と problem の本文）。状態は理由の表（REQUEST_REASONS）から引き、手で写さない
-export function requestProblem(code: RequestReasonCode): { status: ReasonStatus; body: z.infer<typeof problemBody> } {
+export function requestProblem(code: RequestReasonCode, over?: Capacity): { status: ReasonStatus; body: z.infer<typeof problemBody> } {
   const status = REQUEST_REASON_STATUS.get(code) as ReasonStatus;
-  return { status, body: { type: "about:blank", status, reason: code } };
+  return { status, body: { type: "about:blank", status, reason: code, ...(over === undefined ? {} : { capacity: over }) } };
 }
 
 // 共通の理由の、アイテムの失敗の結果。状態は理由の表（ITEM_REASONS）から引き、手で写さない

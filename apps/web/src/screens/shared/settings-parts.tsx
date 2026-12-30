@@ -8,6 +8,7 @@ import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { FailureSteps } from "../../ui/failure-steps.tsx";
 import { Loading } from "../../ui/loading.tsx";
+import { CapacityNote } from "./capacity-note.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 import type { ScreenReadView } from "./read.ts";
 import { RefusalNextStep } from "./refusal-next-step.tsx";
@@ -42,12 +43,14 @@ export function ListState({ rows, emptyKey, unreadKey, children }: ListStateProp
   return <ul className="nd-queue">{children}</ul>;
 }
 
-// 書き込みの結果の文言。拒まれた理由と失敗は、補足でなく誤りの見た目で出し、次の一手があれば下に添える。part は、文言の行を指す名前
+// 書き込みの結果の文言。拒まれた理由と失敗は、補足でなく誤りの見た目で出し、上限の数と次の一手があれば下に添える。part は、文言の行を指す名前
 export function ActionNote({ action, part = "note" }: { action: SettingsAction; part?: string }) {
   const refused = action.note?.refused;
+  const capacity = action.note?.capacity;
   return (
     <>
       <NoteText note={action.note} part={part} />
+      {capacity === undefined ? null : <CapacityNote capacity={capacity} />}
       {refused === undefined ? null : <RefusalNextStep next={refused.next} busy={action.busy} onAgain={action.again} />}
     </>
   );

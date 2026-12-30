@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { capacity } from "./capacity.ts";
 import { OperationDefinitionError } from "./operation-error.ts";
 import type { ReasonDef } from "./reasons.ts";
 
@@ -30,6 +31,8 @@ export function itemFailure<const RS extends readonly [ReasonDef, ...ReasonDef[]
       fields: z.array(z.string()).optional(),
       // 本人が押すページの URL。ミッションの証明を断ったときだけ付く
       ...(r.code === "human_only" ? { url: z.url().optional() } : {}),
+      // 今の値・上限・減らし方。待っても通らない上限の理由だけが持てる
+      ...(r.ground === "capacity" ? { capacity: capacity.optional() } : {}),
     }),
   );
   const [first, ...rest] = branches;

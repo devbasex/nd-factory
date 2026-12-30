@@ -245,6 +245,16 @@ describe("classifyDirect", () => {
     expect(classifyDirect(itemFail(503, "github_rate_limited"), true)).toMatchObject({ kind: "unknown", next: "stop" });
   });
 
+  it("上限で断られたら、API が返した今の値・上限・減らし方を持ち、返さなければ持たない", () => {
+    const capacity = { now: 65, limit: 64, unit: "items", reduce: "remove" } as const;
+    const item = itemFail(409, "machine_limit_reached");
+    const full = { ...item, result: { ok: true, results: [{ ok: false, status: 409, reason: "machine_limit_reached", capacity }] } } as typeof item;
+    const request = whole(400, "too_many_items");
+    const over = { ...request, result: { ok: false, status: 400, reason: "too_many_items", capacity } } as typeof request;
+    for (const reply of [full, over]) expect(classifyDirect(reply, false)).toMatchObject({ kind: "rejected", capacity });
+    expect(classifyDirect(item, false)).not.toHaveProperty("capacity");
+  });
+
   it("初回のアイテムの成功で確定した", () => {
     expect(classifyDirect(itemOk({ id: "x" }), false)).toMatchObject({ kind: "confirmed", item: { ok: true, item: { id: "x" } } });
   });

@@ -1,7 +1,7 @@
 import { problemBody, REQUEST_REASONS } from "@nd-factory/contracts/reasons";
 import { operationByName } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
-import { bodyFaultOf } from "../src/dispatch/http.ts";
+import { bodyFaultOf, problem } from "../src/dispatch/http.ts";
 import { notesCreate } from "./fixtures/dispatch.ts";
 import { readHttpCall, writeHttpResponse, type DispatchResult, type HttpEvent, type OperationCall } from "../src/dispatch/dispatch.ts";
 
@@ -68,12 +68,12 @@ describe("readHttpCall", () => {
   it("要素 1 個と 100 個は通り、101 個は too_many_items", () => {
     expect(read({ path: "/v1/projects/update", body: updates(1) }).fault).toBeUndefined();
     expect(read({ path: "/v1/projects/update", body: updates(100) }).items).toHaveLength(100);
-    expect(read({ path: "/v1/projects/update", body: updates(101) }).fault).toEqual({ status: 400, reason: "too_many_items" });
+    expect(read({ path: "/v1/projects/update", body: updates(101) }).fault).toEqual({ status: 400, reason: "too_many_items", capacity: { now: 101, limit: 100, unit: "items", reduce: "split" } });
   });
 
   it("全部か無かの操作は操作の定義の上限で数える", () => {
     expect(read({ path: "/v1/projects/create", body: items(PROJECTS_CREATE_MAX_ITEMS) }).fault).toBeUndefined();
-    expect(read({ path: "/v1/projects/create", body: items(PROJECTS_CREATE_MAX_ITEMS + 1) }).fault).toEqual({ status: 400, reason: "too_many_items" });
+    expect(read({ path: "/v1/projects/create", body: items(PROJECTS_CREATE_MAX_ITEMS + 1) }).fault).toEqual({ status: 400, reason: "too_many_items", capacity: { now: PROJECTS_CREATE_MAX_ITEMS + 1, limit: PROJECTS_CREATE_MAX_ITEMS, unit: "items", reduce: "split" } });
   });
 
   it.each([
@@ -91,7 +91,7 @@ describe("readHttpCall", () => {
 
   it("検査は JSON でない → 配列でない → 空 → 数の上限 → 重なり の順で、最初に当たった理由にする", () => {
     const duplicatedAndTooMany = JSON.stringify(Array.from({ length: 101 }, () => ({ project_id: P_A })));
-    expect(read({ body: duplicatedAndTooMany }).fault).toEqual({ status: 400, reason: "too_many_items" });
+    expect(read({ body: duplicatedAndTooMany }).fault).toMatchObject({ status: 400, reason: "too_many_items" });
   });
 
   it("キーの順だけが違う要素も同じ対象の重なり", () => {
@@ -104,7 +104,7 @@ describe("readHttpCall", () => {
 
   it("冪等の鍵を持つ操作は、冪等の鍵だけが違う要素を同じ対象の重なりにする", () => {
     const one = { project_id: P_A, title: "a", idempotency_key: "0193a1b2-0000-7000-8000-000000000001" };
-    expect(bodyFaultOf([one, { ...one, idempotency_key: "0193a1b2-0000-7000-8000-000000000002" }], notesCreate)).toBe("duplicate_item");
+    expect(bodyFaultOf([one, { ...one, idempotency_key: "0193a1b2-0000-7000-8000-000000000002" }], notesCreate)).toEqual({ reason: "duplicate_item" });
     expect(bodyFaultOf([one, { ...one, title: "b", idempotency_key: "0193a1b2-0000-7000-8000-000000000002" }], notesCreate)).toBeNull();
   });
 
@@ -148,8 +148,8 @@ describe("bodyFaultOf: 同じ対象の決まり（sameTarget）で比べる（#1
 
   it("受け入れ条件 5: projects.update で同じ project_id を指し、更新の値か版だけが違う 2 アイテムは duplicate_item", () => {
     const one = { project_id: P_A, name: "acme-web", version: 1 };
-    expect(bodyFaultOf([one, { ...one, name: "acme-web-renamed" }], update)).toBe("duplicate_item");
-    expect(bodyFaultOf([one, { ...one, version: 2 }], update)).toBe("duplicate_item");
+    expect(bodyFaultOf([one, { ...one, name: "acme-web-renamed" }], update)).toEqual({ reason: "duplicate_item" });
+    expect(bodyFaultOf([one, { ...one, version: 2 }], update)).toEqual({ reason: "duplicate_item" });
   });
 
   it("受け入れ条件 6: logins.delete で subject だけが違う 2 アイテムは本文の検査を通る", () => {
@@ -158,37 +158,37 @@ describe("bodyFaultOf: 同じ対象の決まり（sameTarget）で比べる（#1
   });
 
   it("受け入れ条件 7: 中身が全部同じ 2 アイテムと、冪等キーだけが違う 2 アイテムは、並びの操作でも item の操作でも duplicate_item", () => {
-    expect(bodyFaultOf([login, { ...login }], logins)).toBe("duplicate_item");
-    expect(bodyFaultOf([login, { ...login, idempotency_key: K2 }], logins)).toBe("duplicate_item");
+    expect(bodyFaultOf([login, { ...login }], logins)).toEqual({ reason: "duplicate_item" });
+    expect(bodyFaultOf([login, { ...login, idempotency_key: K2 }], logins)).toEqual({ reason: "duplicate_item" });
     const made = { name: "acme-web", team_id: "team_01890a5d-ac96-774b-bcce-000000000010", idempotency_key: K1 };
     expect(create.sameTarget).toBe("item");
-    expect(bodyFaultOf([made, { ...made }], create)).toBe("duplicate_item");
-    expect(bodyFaultOf([made, { ...made, idempotency_key: K2 }], create)).toBe("duplicate_item");
+    expect(bodyFaultOf([made, { ...made }], create)).toEqual({ reason: "duplicate_item" });
+    expect(bodyFaultOf([made, { ...made, idempotency_key: K2 }], create)).toEqual({ reason: "duplicate_item" });
     expect(bodyFaultOf([made, { ...made, name: "acme-api", idempotency_key: K2 }], create)).toBeNull();
   });
 
   it("受け入れ条件 7: 並びの項目を持たない 2 アイテムは、冪等キーを除いた全体で比べ、ほかの項目が違えば通る", () => {
     const { subject: _s, ...noSubject } = login;
     expect(bodyFaultOf([noSubject, { ...noSubject, bound_auth_time: "2026-11-21T03:01:00.000Z", idempotency_key: K2 }], logins)).toBeNull();
-    expect(bodyFaultOf([noSubject, { ...noSubject, idempotency_key: K2 }], logins)).toBe("duplicate_item");
+    expect(bodyFaultOf([noSubject, { ...noSubject, idempotency_key: K2 }], logins)).toEqual({ reason: "duplicate_item" });
     // 値が undefined の項目は持たないとみなす
     const undef = { ...login, subject: undefined };
     expect(bodyFaultOf([undef, { ...undef, bound_auth_time: "2026-11-21T03:01:00.000Z", idempotency_key: K2 }], logins)).toBeNull();
     // 並びの項目を持たないアイテムと、並びの項目を持つアイテムは重ならない
     expect(bodyFaultOf([noSubject, { ...noSubject, subject: "acme-subject-1" }], logins)).toBeNull();
     // オブジェクトでないアイテムはそのもので比べる
-    expect(bodyFaultOf(["x", "x"], logins)).toBe("duplicate_item");
-    expect(bodyFaultOf([null, null], logins)).toBe("duplicate_item");
+    expect(bodyFaultOf(["x", "x"], logins)).toEqual({ reason: "duplicate_item" });
+    expect(bodyFaultOf([null, null], logins)).toEqual({ reason: "duplicate_item" });
   });
 
   it("受け入れ条件 8: 配列でない・空・数の上限を越える本文は、同じ対象の重なりを含んでも先の理由を返す", () => {
-    expect(bodyFaultOf({ 0: login }, logins)).toBe("body_not_array");
-    expect(bodyFaultOf([], logins)).toBe("body_empty");
+    expect(bodyFaultOf({ 0: login }, logins)).toEqual({ reason: "body_not_array" });
+    expect(bodyFaultOf([], logins)).toEqual({ reason: "body_empty" });
     const max = logins.allOrNothing?.maxItems ?? 100;
     const tooMany = Array.from({ length: max + 1 }, (_, i) => ({ ...login, bound_auth_time: `2026-11-21T03:${String(i % 60).padStart(2, "0")}:00.000Z` }));
-    expect(bodyFaultOf(tooMany, logins)).toBe("too_many_items");
+    expect(bodyFaultOf(tooMany, logins)).toEqual({ reason: "too_many_items", capacity: { now: max + 1, limit: max, unit: "items", reduce: "split" } });
     const sameUpdates = Array.from({ length: 101 }, (_, i) => ({ project_id: P_A, name: `n${i}`, version: 1 }));
-    expect(bodyFaultOf(sameUpdates, update)).toBe("too_many_items");
+    expect(bodyFaultOf(sameUpdates, update)).toMatchObject({ reason: "too_many_items", capacity: { now: 101, limit: 100 } });
     expect(read({ path: "/v1/logins/delete", body: "{" }).fault).toEqual({ status: 400, reason: "body_not_json" });
   });
 });
@@ -212,6 +212,12 @@ describe("writeHttpResponse", () => {
     const url = "https://app.example.com/signin";
     const body: unknown = JSON.parse(writeHttpResponse({ kind: "problem", status: 403, reason: "human_only", url }).body);
     expect(problemBody.parse(body)).toEqual({ type: "about:blank", status: 403, reason: "human_only", url });
+  });
+
+  it("数の上限を超えた要求は、今の値・上限・減らし方を本文に載せ、形の正本に合う", () => {
+    const over = { now: 101, limit: 100, unit: "items", reduce: "split" } as const;
+    const body: unknown = JSON.parse(writeHttpResponse(problem(400, "too_many_items", over)).body);
+    expect(problemBody.parse(body)).toEqual({ type: "about:blank", status: 400, reason: "too_many_items", capacity: over });
   });
 
   it.each(REQUEST_REASONS)("理由の表の行をそのまま渡しても、応答の本文に ground を載せない: $code", ({ code, ...row }) => {

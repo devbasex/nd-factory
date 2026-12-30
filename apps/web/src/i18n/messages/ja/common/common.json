@@ -4,6 +4,7 @@
     "skipToMain": "本文へ移る"
   },
   "common": {
+    "remaining": "ほかに {{items}} 件あります。",
     "retry": "もう一度",
     "cancel": "キャンセル",
     "back": "戻る",
