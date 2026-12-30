@@ -278,7 +278,8 @@ describe("runCommand: セッションのコンテナの指示", () => {
     const last = () => server.heartbeats.at(-1);
     await h.runUntil(() => last()?.malformed_asks !== undefined);
     expect(last()?.malformed_asks).toEqual([{ container_id: SES, question_id: "0123456789abcdef0123456789abcdef", kind: "ask", fields: ["source", "blocked", "findings", "evidence", "options", "recommendation", "asked_at"] }]);
-    expect(last()?.approvals_waiting).toEqual([{ container_id: SES, repository: "acme/web", digests: [] }]);
+    // 形に合わない分は、全部を読めていないことの理由（#3609）にも数える
+    expect(last()?.approvals_waiting).toEqual([{ container_id: SES, repository: "acme/web", digests: [], complete: false, unread: [{ reason: "item_unknown", count: 1 }] }]);
     expect(JSON.stringify(server.heartbeats) + h.io.err.join()).not.toContain("本文は載せない");
     // 変わらない間は、次の間隔（60 秒）を待たずに送ることをくり返さない
     const sent = server.heartbeats.length;
@@ -286,7 +287,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(server.heartbeats.length - sent).toBeLessThanOrEqual(3);
     asks = [];
     await h.runUntil(() => last()?.malformed_asks === undefined);
-    expect(last()?.approvals_waiting).toHaveLength(1);
+    expect(last()?.approvals_waiting).toMatchObject([{ complete: true }]);
     expect(server.invalid).toBe(0);
   });
 
@@ -314,7 +315,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
     const place = () => server.heartbeats.at(-1)?.approvals_waiting?.[0];
     await h.runUntil(() => place() !== undefined);
     const digest = place()?.digests[0] as string;
-    expect(place()).toEqual({ container_id: SES, repository: "acme/web", digests: [digest] });
+    expect(place()).toEqual({ container_id: SES, repository: "acme/web", digests: [digest], complete: true });
     expect(server.approvals).toEqual([]);
     server.wantedApprovals = [{ container_id: SES, digest }];
     await h.runUntil(() => server.approvals.length > 0);

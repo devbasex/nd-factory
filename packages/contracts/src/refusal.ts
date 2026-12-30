@@ -18,7 +18,10 @@ export const refusal = z.strictObject({
   result: z.enum(["refused", "held", "reduced"]),
   // 契約の理由の表（reasons.ts と操作ごとの reasons）のコード
   reason: z.string().regex(REASON_CODE),
-  // fix は直して出し直す、wait は待てば続く、update は更新する、register は登録・接続する、reduce は減らす、none はできることが無い
-  next: z.enum(["fix", "wait", "update", "register", "reduce", "none"]),
+  // fix は直して出し直す、unblock は人が妨げを除けば出し直さずに続く、wait は待てば続く、update は更新する、register は登録・接続する、reduce は減らす、none はできることが無い
+  next: z.enum(["fix", "unblock", "wait", "update", "register", "reduce", "none"]),
   detail: refusalDetail.optional(),
 });
+
+// 待たせている結果だけの形
+export const heldRefusal = refusal.extend({ result: z.literal("held") });

@@ -74,6 +74,17 @@ describe("形に合わない質問の知らせ", () => {
     expect(shown()).toEqual([]);
   });
 
+  it("ndf の出力が壊れていた回は前のまま残し、読めるようになっても、もう一度は知らせない", async () => {
+    const { beat, shown, told } = await setup();
+    await beat({ ...READ, malformed_asks: [ASK] });
+    await beat({ approvals_waiting: [{ ...READ.approvals_waiting[0], complete: false, unread: [{ reason: "output_broken", count: 1 }] }] });
+    expect(shown()).toEqual([ASK]);
+    await beat({ ...READ, malformed_asks: [ASK] });
+    expect(await told()).toHaveLength(1);
+    await beat(READ);
+    expect(shown()).toEqual([]);
+  });
+
   it("項目を送らない前の版の nd ランタイムのハートビートも受け、何も出さない", async () => {
     const { beat, shown, told } = await setup();
     await beat(READ);

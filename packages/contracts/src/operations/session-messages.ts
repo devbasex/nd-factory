@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
-import { containerId, inputFailure, localInputState, sessionName, sessionNumber, wrapperId } from "../rows/local.ts";
+import { containerId, inputCause, inputFailure, inputHeld, localInputState, sessionName, sessionNumber, wrapperId } from "../rows/local.ts";
 import { at } from "./fields.ts";
 import { missionClosed, ownedBy } from "./marks.ts";
 import { list, MACHINE, one, uuid } from "./samples.ts";
@@ -21,6 +21,9 @@ const sentMessage = z.strictObject({
   text: z.string().min(1),
   state: localInputState,
   failure: inputFailure.optional(),
+  // 渡せなかった理由と、待たせている理由。local_inputs.list と同じ
+  cause: inputCause.optional(),
+  held: inputHeld.optional(),
   // 本人が送り元の会話の末尾から外したか
   dismissed: z.boolean(),
   created_at: at,

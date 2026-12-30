@@ -289,7 +289,7 @@ describe("LocalSession", () => {
     expect(panel?.querySelector('[data-part="merge-line"]')?.textContent).toMatch(/^\S+ へ · [0-9a-f]{7}$/);
     click(buttonNamed(host, "質問する"));
     await advance(0);
-    expect(host.querySelector<HTMLTextAreaElement>(".nd-composer textarea")?.value).toContain("請求の一覧を絞り込む");
+    expect(host.querySelector<HTMLTextAreaElement>(".nd-composer textarea")?.value).toBe("「請求の一覧を絞り込む」の承認資料について質問です。");
     expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
   });
 

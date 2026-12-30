@@ -12,7 +12,7 @@ import { sessionCommands } from "../../session-commands.ts";
 import { guideMode, utcDateTime } from "../../values.ts";
 import { ownedBy, PERIODIC } from "../marks.ts";
 import { acceptanceSummaries, acceptanceWanted } from "./acceptance-tests.ts";
-import { WAITING_APPROVALS_MAX, waitingPlace, wantedApproval } from "./approvals.ts";
+import { heldApproval, WAITING_APPROVALS_MAX, waitingPlace, wantedApproval } from "./approvals.ts";
 import { contextExtensionAnswered, contextExtensionOutcome, contextExtensionReport } from "./context-extensions.ts";
 import { checkStatuses, statusList } from "./conversations.ts";
 import { localEnvAsk, localEnvReport, LOCAL_ENVS_MAX } from "./local-envs.ts";
@@ -186,6 +186,9 @@ export const heartbeatResponse = z.object({
   has_inputs: z.literal(true).optional(),
   // 依頼をまだ作っていない、セッションの承認
   approvals_wanted: z.array(wantedApproval).max(WAITING_APPROVALS_MAX).optional(),
+  // 今待たせている承認の全部。上限で切ったら、残りの数を approvals_held_remaining に入れる。使える機能 approval_refusals を知らせる版にだけ載せる（#3493）
+  approvals_held: z.array(heldApproval).max(WAITING_APPROVALS_MAX).optional(),
+  approvals_held_remaining: z.int().min(1).optional(),
   // まだ渡していない答えがある。nd ランタイムは machine.approval_answers.list を呼ぶ
   has_approval_answers: z.literal(true).optional(),
   // 終えていないセッションのコンテナの指示がある。nd ランタイムは machine.session_instructions.list を呼ぶ

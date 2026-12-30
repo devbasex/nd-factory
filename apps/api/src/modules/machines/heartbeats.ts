@@ -242,7 +242,9 @@ async function plannedWrites(beat: Beat, approvals: ApprovalMachineRoutes, first
 async function settleSessions({ auth, request, deps, local, nowMs, settle }: Beat) {
   const { row } = auth;
   const hasContainerInstructions = await settle("セッションのコンテナの状態を書けない", false, async () => {
-    const has = await local.containersHeartbeat(deps.db, auth, request.containers?.sessions, nowMs);
+    // 人の文が再開を求めたセッション（#3599）。送信の一時停止の間は始めない
+    const resumeWanted = request.paused ? undefined : () => local.wantedResumes({ db: deps.db, clock: deps.clock }, auth, request.containers?.sessions !== undefined);
+    const has = await local.containersHeartbeat(deps.db, auth, request.containers?.sessions, nowMs, resumeWanted);
     // 席を外れた人のターミナルを閉じた後に、終わったものを片付け、渡していないターミナルの指示があるかを見る
     const hasTerminals = request.terminals !== undefined && (await local.settleTerminals(deps.db, auth.machineId, request.terminals.ids));
     if (has || hasTerminals) return true;

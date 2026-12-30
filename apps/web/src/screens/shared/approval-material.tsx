@@ -6,9 +6,10 @@ import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { documentsPath } from "../../routes/route-table.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
-import { DocumentBody } from "../../ui/document-body.tsx";
-import { GithubRef, type RefRepo, RefRepoContext, RefText } from "../../ui/github-ref.tsx";
+import { DocumentBody, isHiddenUrl } from "../../ui/document-body.tsx";
+import { GithubRef, type RefRepo, RefRepoContext } from "../../ui/github-ref.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import { UrlText } from "../../ui/url-text.tsx";
 import { AskMaterial } from "./ask-material.tsx";
 import { RequirementMaterial } from "./requirement-material.tsx";
 import { TruncatedNote } from "./truncated-note.tsx";
@@ -73,14 +74,13 @@ function External({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-// URL だけの行はリンクにする。残っているのは API が確かめた GitHub の URL だけ。ほかの文は、中の PR と Issue の参照だけをリンクにする（#1153）
-const lineOf = (line: string): ReactNode => (/^https:\/\/github\.com\/\S+$/.test(line) ? <External href={line}>{line}</External> : <RefText text={line} />);
-
 function Lines({ lines }: { lines: readonly string[] }) {
   return (
     <ul>
       {lines.map((line, index) => (
-        <li key={index}>{lineOf(line)}</li>
+        <li key={index}>
+          <UrlText text={line} />
+        </li>
       ))}
     </ul>
   );
@@ -97,12 +97,12 @@ function PullLink({ approval, url }: { approval: Approval; url: string }) {
   return <External href={url}>{title === undefined ? url : `#${number} ${title}`}</External>;
 }
 
-// 含む Pull Request の並び。NDF が「見つからなかった」と書いた行は文字のまま出す
+// 含む Pull Request の並び。NDF が「見つからなかった」と書いた行と、伏せた印の入った URL は、ほかの文と同じに出す
 function PullLines({ approval, lines }: { approval: Approval; lines: readonly string[] }) {
   return (
     <ul>
       {lines.map((line, index) => (
-        <li key={index}>{PULL_URL.test(line) ? <PullLink approval={approval} url={line} /> : line}</li>
+        <li key={index}>{PULL_URL.test(line) && !isHiddenUrl(line) ? <PullLink approval={approval} url={line} /> : <UrlText text={line} />}</li>
       ))}
     </ul>
   );
@@ -116,9 +116,10 @@ function Risks({ lines }: { lines: readonly string[] }) {
       {groupRisks(lines).map((group) => (
         <li key={group.text} data-risk-count={group.lines.length}>
           {group.lines.length === 1 ? (
-            lineOf(group.lines[0] ?? "")
+            <UrlText text={group.lines[0] ?? ""} />
           ) : (
             <details>
+              {/* 押すと開く見出しなので、文の中の URL はリンクにしない。開いた行がリンクを持つ */}
               <summary>{t("screens.approvalDetail.items.sameRisks", { text: group.text, count: String(group.lines.length) })}</summary>
               <Lines lines={group.lines} />
             </details>
@@ -157,7 +158,11 @@ function ToldItem<T extends Told>({ name, told, children }: { name: string; told
   if (useContext(OnlyToldContext) && told === undefined) return null;
   return (
     <div data-item={name} data-told={missing?.kind ?? "known"}>
-      {missing === null ? children(told as Known<T>) : <p className="nd-note">{missing.text}</p>}
+      {missing === null ? children(told as Known<T>) : (
+        <p className="nd-note">
+          <UrlText text={missing.text} />
+        </p>
+      )}
     </div>
   );
 }
@@ -197,10 +202,10 @@ function Unverified({ material }: { material: RunMaterial | null }) {
         <ul>
           {found.map((item, index) => (
             <li key={index}>
-              <RefText text={item.what} />
+              <UrlText text={item.what} />
               <br />
               <span className="nd-note">
-                <RefText text={t("screens.approvalDetail.items.unverifiedImpact", { impact: item.impact })} />
+                <UrlText text={t("screens.approvalDetail.items.unverifiedImpact", { impact: item.impact })} />
               </span>
             </li>
           ))}
@@ -228,7 +233,7 @@ function ReleaseReason({ material }: { material: RunMaterial | null }) {
               items={[
                 { name: t("screens.approvalDetail.items.features"), value: impact.features.length === 0 ? t("screens.approvalDetail.told.noneShort") : <Lines lines={impact.features} /> },
                 { name: t("screens.approvalDetail.items.fixes"), value: impact.fixes.length === 0 ? t("screens.approvalDetail.told.noneShort") : <Lines lines={impact.fixes} /> },
-                { name: t("screens.approvalDetail.items.compatibility"), value: <RefText text={impact.compatibility} /> },
+                { name: t("screens.approvalDetail.items.compatibility"), value: <UrlText text={impact.compatibility} /> },
               ]}
             />
           )}
@@ -239,7 +244,7 @@ function ReleaseReason({ material }: { material: RunMaterial | null }) {
         <ToldItem name="level_reason" told={material?.level_reason}>
           {(reason) => (
             <p>
-              <RefText text={reason.text} />
+              <UrlText text={reason.text} />
             </p>
           )}
         </ToldItem>
@@ -256,8 +261,8 @@ function ChangeReason({ material }: { material: RunMaterial | null }) {
         {(change) => (
           <DetailList
             items={[
-              { name: t("screens.approvalDetail.items.before"), value: <RefText text={change.before} /> },
-              { name: t("screens.approvalDetail.items.after"), value: <RefText text={change.after} /> },
+              { name: t("screens.approvalDetail.items.before"), value: <UrlText text={change.before} /> },
+              { name: t("screens.approvalDetail.items.after"), value: <UrlText text={change.after} /> },
             ]}
           />
         )}
@@ -271,7 +276,7 @@ function ChangeReason({ material }: { material: RunMaterial | null }) {
                 name: t(`screens.approvalDetail.impact.${area}`),
                 value: (
                   <span data-impact={impact[area].result}>
-                    <strong>{t(`screens.approvalDetail.impact.${impact[area].result}`)}</strong> <RefText text={impact[area].detail} />
+                    <strong>{t(`screens.approvalDetail.impact.${impact[area].result}`)}</strong> <UrlText text={impact[area].detail} />
                   </span>
                 ),
               }))}
@@ -331,7 +336,7 @@ function MergeLine({ approval }: { approval: Approval }) {
     );
   return (
     <p data-part="merge-line">
-      {branch === null ? merge.into : t("screens.approvalDetail.items.intoBranch", { branch })}
+      {branch === null ? <UrlText text={merge.into ?? ""} /> : t("screens.approvalDetail.items.intoBranch", { branch })}
       {merge.into === null || head === null ? null : " · "}
       {head}
     </p>
@@ -345,9 +350,9 @@ function Overview({ approval }: { approval: Approval }) {
   // 中身を持つ項目だけを出す。無ければ出さない
   const target = [
     ...(material?.version === undefined ? [] : [{ name: t("screens.approvalDetail.items.version"), value: material.version }]),
-    ...(material?.unreleased === undefined ? [] : [{ name: t("screens.approvalDetail.items.unreleased"), value: <RefText text={material.unreleased} /> }]),
-    ...(merge === null || merge.reask === null ? [] : [{ name: t("screens.approvalDetail.items.reask"), value: <RefText text={merge.reask} /> }]),
-    ...(material?.on_github === undefined ? [] : [{ name: t("screens.approvalDetail.items.onGithub"), value: <RefText text={material.on_github} /> }]),
+    ...(material?.unreleased === undefined ? [] : [{ name: t("screens.approvalDetail.items.unreleased"), value: <UrlText text={material.unreleased} /> }]),
+    ...(merge === null || merge.reask === null ? [] : [{ name: t("screens.approvalDetail.items.reask"), value: <UrlText text={merge.reask} /> }]),
+    ...(material?.on_github === undefined ? [] : [{ name: t("screens.approvalDetail.items.onGithub"), value: <UrlText text={material.on_github} /> }]),
   ];
   return (
     <>
@@ -364,7 +369,7 @@ function Overview({ approval }: { approval: Approval }) {
         <section data-part="confirmations">
           <h3>{t("screens.approvalDetail.items.confirmations")}</h3>
           <p>
-            <RefText text={material.confirmations} />
+            <UrlText text={material.confirmations} />
           </p>
         </section>
       )}
@@ -381,7 +386,7 @@ function Overview({ approval }: { approval: Approval }) {
         {(rollback) => (
           <>
             <p className="nd-plain">
-              <RefText text={rollback.steps} />
+              <UrlText text={rollback.steps} />
             </p>
             <p>
               {t("screens.approvalDetail.items.rollbackMinutes", { minutes: String(rollback.minutes) })}{" "}
@@ -483,7 +488,9 @@ function DesignReview({ review }: { review: NonNullable<RunMaterial["design_revi
     <section data-review="">
       <h3>{t("screens.approvalDetail.items.designReview")}</h3>
       {review.skipped !== null ? (
-        <p>{t("screens.approvalDetail.items.reviewSkipped", { reason: review.skipped })}</p>
+        <p>
+          <UrlText text={t("screens.approvalDetail.items.reviewSkipped", { reason: review.skipped })} />
+        </p>
       ) : (
         <>
           <p>{t("screens.approvalDetail.items.reviewed", { rounds: review.rounds ?? 0, count: review.findings.length })}</p>
@@ -518,10 +525,10 @@ function Checks({ approval }: { approval: Approval }) {
               <li key={index}>
                 <StatusBadge tone={item.met ? "done" : "failed"} labelKey={item.met ? "screens.approvalDetail.items.met" : "screens.approvalDetail.items.unmet"} />
                 <span>
-                  <RefText text={item.criterion} />
+                  <UrlText text={item.criterion} />
                   <br />
                   <span className="nd-note">
-                    <RefText text={item.test} />
+                    <UrlText text={item.test} />
                   </span>
                 </span>
               </li>

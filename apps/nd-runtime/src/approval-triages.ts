@@ -403,6 +403,8 @@ export async function outcomeOf(
     const text = result.reason === "item_invalid" ? (unmatchedRelayText(item, askLabels) ?? (item.action === "escalate" && gate !== null ? mockProblem(gate, item.relay) : null)) : null;
     return text === null ? result : { ...result, text };
   }
+  // 結果のファイルの形は変えず、待たせている依頼も断りとして書く（#3493）
+  if (result.result === "held") return { result: "refused", status: 409, reason: result.reason };
   if (item.action !== "withdraw" || result.question_id === null) return { result: "recorded", issue };
   const problem = await retract(result.question_id, item.reason);
   return problem === null ? { result: "recorded", issue } : { result: "failed", text: problem };

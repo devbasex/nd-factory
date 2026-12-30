@@ -10,7 +10,8 @@ import { readOwnerMachines } from "../machines/rows.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { readContainers } from "./consultations.ts";
 import { isMissionRow, readContainer } from "./containers.ts";
-import { INPUT_TTL_SECONDS, ownerMachine, patchInput, readInputs } from "./inputs.ts";
+import { heldOf, INPUT_TTL_SECONDS } from "./held-inputs.ts";
+import { ownerMachine, patchInput, readInputs } from "./inputs.ts";
 import { type AskAudit, askConversationWrites, conversationOf, talkOf } from "./queue-asks.ts";
 import { isMovedAway, readInput, readSessions } from "./rows.ts";
 import { EMPTY_LIST } from "./visibility.ts";
@@ -146,19 +147,34 @@ export const sessionMessagesListHandler: Handler = async (raw, ctx) => {
     machines.map(async ({ machine_id }) => {
       const found = (await readInputs(ctx.db, machine_id, nowMs, false)).filter(({ from_session }) => from_session?.session_id === sessionId);
       const rows = (await Promise.all(found.map((row) => (SETTLED_STATES.has(row.state) ? row : readInput(ctx.db, machine_id, row.input_id, nowMs))))).filter((row) => row !== null);
-      const targets = new Map(await Promise.all([...new Set(rows.map(({ container_id }) => container_id))].map(async (id) => [id, await shownTarget(ctx.db, userId, await readContainer(ctx.db, machine_id, id))] as const)));
-      return rows.map(({ container_id, session_id, input_id, answers, state, failure, dismissed, created_at }) => ({
-        machine_id,
-        container_id,
-        session_id,
-        input_id,
-        to: targets.get(container_id) ?? null,
-        text: answers.join("\n"),
-        state,
-        ...(failure === undefined ? {} : { failure }),
-        dismissed: dismissed === true,
-        created_at,
-      }));
+      const targets = new Map(
+        await Promise.all(
+          [...new Set(rows.map(({ container_id }) => container_id))].map(async (id) => {
+            const container = await readContainer(ctx.db, machine_id, id);
+            return [id, { container, shown: await shownTarget(ctx.db, userId, container) }] as const;
+          }),
+        ),
+      );
+      return rows.map((row) => {
+        const { container_id, session_id, input_id, answers, state, failure, cause, dismissed, created_at } = row;
+        const target = targets.get(container_id);
+        // 見られなくなったセッションの状態は、待たせている理由からも分からないようにする
+        const held = target?.shown == null ? undefined : heldOf(row, target.container);
+        return {
+          machine_id,
+          container_id,
+          session_id,
+          input_id,
+          to: target?.shown ?? null,
+          text: answers.join("\n"),
+          state,
+          ...(failure === undefined ? {} : { failure }),
+          ...(cause === undefined ? {} : { cause }),
+          ...(held === undefined ? {} : { held }),
+          dismissed: dismissed === true,
+          created_at,
+        };
+      });
     }),
   );
   const items = sent.flat().sort((a, b) => a.created_at.localeCompare(b.created_at) || a.input_id.localeCompare(b.input_id));

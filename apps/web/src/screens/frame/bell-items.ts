@@ -41,8 +41,8 @@ export type WaitingItem = { repo: string; name: string; reason: string | null };
 
 /** 答えるのに要る値。`ndf ask` の質問と検証依頼は、承認と同じ依頼なので approval */
 type BellAbout =
-  // estimate は検証依頼のかかる時間と影響。ほかの区分と、前の版が端末に残した写しでは null
-  | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number; estimate: string | null }
+  // estimate は検証依頼のかかる時間と影響。ほかの区分と、前の版が端末に残した写しでは null。hold は待たせている依頼の理由と次にすること（#3493）
+  | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number; estimate: string | null; hold: ApprovalRow["hold"] | null }
   // 標準の質問（AskUserQuestion）。openQuestions は、フロントから答えられる質問の ID
   | { type: "question"; openQuestions: readonly string[] }
   // choice は、端末の選択画面の種類。種類を送らない版の nd ランタイムの会話では other
@@ -142,14 +142,19 @@ type BellContext = {
   readonly now: number;
 };
 
-// 自分で答えられる待っている承認。プロジェクトごとに読んだ一覧を重ねるので、同じ依頼は 1 つにする。承認と問い合わせの行は、人へ出た依頼（オーガナイザーが人へ出したか、
+/**
+ * 人が今手を打てば進む依頼か。答えられる依頼（answerable）と、リポジトリの登録などを待たせている依頼（hold。#3493）を出す。
+ * 前の版が端末に残した写しには answerable が無いので、偽と分かるものだけを外す
+ */
+export const isActionable = (row: ApprovalRow): boolean => row.answerable !== false || row.hold != null;
+
+// 自分が手を打てる待っている承認。プロジェクトごとに読んだ一覧を重ねるので、同じ依頼は 1 つにする。承認と問い合わせの行は、人へ出た依頼（オーガナイザーが人へ出したか、
 // 期限を過ぎたもの）だけを元にし、進捗のキューの計画の asking と実行の waiting からは足さない。オーガナイザーが先に捌くもので、読む周期も違い食い違うため（#1432）
 function openApprovals(approvals: readonly ApprovalRow[], { machineName, heldProject, isRefused }: BellContext): (ApprovalRow & { place: NonNullable<ApprovalRow["place"]> })[] {
   return [...new Map(approvals.map((row) => [row.approval_id, row])).values()].flatMap((approval) => {
     const place = approval.place;
-    // ほかの人のマシンの承認は、自分では答えられないので数えない。人が今答えても進まない承認（API の判定 answerable が偽）も出さない。
-    // 前の版が端末に残した写しには answerable が無いので、偽と分かるものだけを外す
-    if (approval.state !== "waiting" || approval.answerable === false || place === null || !machineName.has(place.machine_id) || !heldProject(approval.project_id) || isRefused(place.machine_id, place.container_id)) return [];
+    // ほかの人のマシンの承認は、自分では答えられないので数えない
+    if (approval.state !== "waiting" || !isActionable(approval) || place === null || !machineName.has(place.machine_id) || !heldProject(approval.project_id) || isRefused(place.machine_id, place.container_id)) return [];
     return [{ ...approval, place }];
   });
 }
@@ -174,7 +179,7 @@ function approvalItems(approvals: ReturnType<typeof openApprovals>, { machineNam
           : `${sessionPath(found.row)}${withPanel("", { panel: panelOfGate(approval.gate), id: approval.approval_id })}`,
       sessionKey: found?.key ?? null,
       place: found === null ? null : placeOf(found),
-      about: { type: "approval", approvalId: approval.approval_id, projectId: approval.project_id, gate: approval.gate, issues: approval.issues, version: approval.version, estimate: approval.estimate ?? null },
+      about: { type: "approval", approvalId: approval.approval_id, projectId: approval.project_id, gate: approval.gate, issues: approval.issues, version: approval.version, estimate: approval.estimate ?? null, hold: approval.hold ?? null },
     };
   });
 }

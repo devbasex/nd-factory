@@ -159,6 +159,11 @@
         "failed": "Your answer was not sent. Try again",
         "late": "This expired or was already answered. If you still need the write, ask again in the conversation",
         "offline": "You can't read the contents or answer while offline"
+      },
+      "hold": {
+        "waiting": "Waiting for registration",
+        "openSettings": "Open repository settings",
+        "askOwner": "Ask a team owner to register the repository"
       }
     }
   }

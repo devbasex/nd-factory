@@ -119,6 +119,8 @@ export const RESTART_ASK_SOURCE = "ndf-ask:session-restart";
  * その行は質問と同じ判断を指すので、人に問うただ 1 つの元は質問にし、計画の行をフロントに出さない（decisions.md の「人に問うもののただ 1 つの元」）
  */
 export const askIdOf = (reason: string | null | undefined): string | null => /`ndf ask show ([0-9a-f]{32})`/.exec(reason ?? "")?.[1] ?? null;
+/** 質問か検証依頼 1 件の全文を、セッションのコンテナの中で読むコマンド。フロントの「質問する」が、問い合わせの文に書く */
+export const ndfAskShowCommand = (questionId: string): string => `ndf ask show ${questionId}`;
 /** 回答を渡す引数。step は検証依頼の「期待と違う」で違った手順の番号で、ほかの回答には付けない（NDF 12.4.6 から受ける） */
 export function ndfAskAnswerArgs(answer: { readonly question_id: string; readonly option: string | null; readonly note: string | null; readonly by: string; readonly step?: number | undefined }): string[] {
   return [

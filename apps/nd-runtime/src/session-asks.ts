@@ -6,7 +6,7 @@ import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { type Approval, canonical, cut } from "./approvals.ts";
 import type { CommandRunner } from "./command.ts";
-import { failureOf } from "./ndf-runs.ts";
+import { failureOf, OUTPUT_BROKEN, outputOf, waitsOf } from "./ndf-runs.ts";
 import { isErrno } from "./state.ts";
 
 // セッションのコンテナの中の会話が `ndf ask` で出した、回答を待つ質問と検証依頼を読み、回答を渡す
@@ -264,27 +264,30 @@ export function askOf(raw: unknown, onMalformed: OnMalformed = () => undefined):
   return { asker: read.session ?? null, repo: read.repo ?? null, about, issue: null, step: ASK_STEP, what: cut(q.question, 200), digest, material: { summary: null, design_review: null, diff: null, merge: null, ask: material.data, unknown_fields: [], ...told() } };
 }
 
-/** クローンの `ndf ask` の質問。`waiting` は回答を待つ質問と検証依頼の依頼の材料、`malformed` は形に合わず依頼にできないもの、`ids` は回答済みと取り下げたものも含む、残っている質問の ID */
-export type Asks = { waiting: AskApproval[]; malformed: Malformed[]; ids: ReadonlySet<string> };
-const NO_ASKS: Asks = { waiting: [], malformed: [], ids: new Set() };
+/**
+ * クローンの `ndf ask` の質問。`waiting` は回答を待つ質問と検証依頼の依頼の材料、`malformed` は形に合わず依頼にできないもの、
+ * `ids` は回答済みと取り下げたものも含む、残っている質問の ID、`unknown` は待っているかもしれないのに形に合わず除いた数
+ */
+export type Asks = { waiting: AskApproval[]; malformed: Malformed[]; ids: ReadonlySet<string>; unknown: number };
+const NO_ASKS: Asks = { waiting: [], malformed: [], ids: new Set(), unknown: 0 };
 const idOf = (item: unknown): string[] => {
   const id = z.looseObject({ id: z.string() }).safeParse(item).data?.id;
   return id === undefined ? [] : [id];
 };
 
 /**
- * リポジトリのクローンで、質問と検証依頼を読む。`ndf ask` の無い版は空（会話は標準の質問で聞く）、読めなければ null。
+ * リポジトリのクローンで、質問と検証依頼を読む。`ndf ask` の無い版は空（会話は標準の質問で聞く）、読めなければ null、出力が壊れていれば OUTPUT_BROKEN。
  * 止める合図のほかでは投げない
  */
-export async function readAsks(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<Asks | null> {
+export async function readAsks(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<Asks | typeof OUTPUT_BROKEN | null> {
   try {
     const result = await ndf(NDF_ASK_LIST_ARGS, { cwd: path, timeoutMs: ASK_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
     if (result.code !== 0) return result.code === USAGE_ERROR_CODE ? NO_ASKS : null;
-    const output = listOutput.safeParse(JSON.parse(result.stdout));
-    if (!output.success) return null;
-    const { items } = output.data;
+    const output = outputOf(listOutput, result.stdout);
+    if (output === OUTPUT_BROKEN) return output;
     const malformed: Malformed[] = [];
-    return { waiting: items.flatMap((item) => askOf(item, (one) => malformed.push(one)) ?? []), malformed, ids: new Set(items.flatMap(idOf)) };
+    const { waits, unknown } = waitsOf(output.items, "state", "waiting", (item) => askOf(item, (one) => malformed.push(one)));
+    return { waiting: waits, malformed, ids: new Set(output.items.flatMap(idOf)), unknown };
   } catch (error) {
     signal?.throwIfAborted();
     return isErrno(error, "ENOENT") ? NO_ASKS : null;

@@ -23,14 +23,15 @@ import { stopWrites } from "./stops.ts";
 type Owned = { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> };
 
 // 持ち主が席を失ったチームのセッションを止め、マシンに実際にあるコンテナへ、指示の終わっている行を合わせる。
-// sessions が無ければ（Docker に聞けなかった回）状態を合わせない。返す値は、マシンがまだ終えていない指示があるか
-export async function containersHeartbeat(db: Db, owned: Owned, sessions: HeartbeatContainers["sessions"], nowMs: number, editors?: EditorAccess, carries?: CarryAccess): Promise<boolean> {
+// sessions が無ければ（Docker に聞けなかった回）状態を合わせない。人の文が再開を求めた印のある行があれば、合わせた後に resumeWanted を呼ぶ。返す値は、マシンがまだ終えていない指示があるか
+export async function containersHeartbeat(db: Db, owned: Owned, sessions: HeartbeatContainers["sessions"], nowMs: number, editors?: EditorAccess, carries?: CarryAccess, resumeWanted?: () => Promise<boolean>): Promise<boolean> {
   const { machineId, userId } = owned;
   const rows = await numberedAndNamed(db, owned);
   const seatless = await seatlessSessions(db, userId, rows);
   await stopSeatless(db, machineId, rows, seatless, nowMs, editors);
   const stopsMoved = sessions === undefined ? false : await matchActual(db, machineId, rows.filter((row) => !seatless.has(row.session_id) && row.instruction === null), sessions, nowMs, carries);
-  return stopsMoved || seatless.size > 0 || rows.some((row) => row.instruction !== null);
+  const hasResumed = rows.some((row) => row.resume_wanted_at !== undefined) && (await resumeWanted?.()) === true;
+  return hasResumed || stopsMoved || seatless.size > 0 || rows.some((row) => row.instruction !== null);
 }
 
 /**

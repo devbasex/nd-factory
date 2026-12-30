@@ -2,7 +2,7 @@ import type { AreaJobs, SessionJobParams } from "@nd-factory/contracts/runtime-c
 import { readRelay, retractAsk, writeRelayResult, writeTriageOutcome, type TriageOutcome } from "../approval-triages.ts";
 import { readBrowserApproval } from "../browser-approval.ts";
 import type { CommandRunner } from "../command.ts";
-import { answerSupervisor, ndfTakesAnswers, readRunApprovals, readSupervisorApprovals, runNdfCommand } from "../ndf-runs.ts";
+import { answerSupervisor, ndfTakesAnswers, OUTPUT_BROKEN, readRunApprovals, readSupervisorApprovals, runNdfCommand } from "../ndf-runs.ts";
 import { followSwitches } from "../relay-switch.ts";
 import { cloneFor, type OpenIssues, readSessionApprovals, type SessionPlace } from "../session-approvals.ts";
 import { answerAsk, readAsks } from "../session-asks.ts";
@@ -42,7 +42,7 @@ export function createJobs({ runnerOf, sharedRunnerOf, signal }: SessionJobsDeps
   };
   const findAsk = async (digest: string, ndf: CommandRunner, path: string): ReturnType<FindAnswer> => {
     const asks = await readAsks(ndf, path, signal);
-    if (asks === null) return { state: "unread" };
+    if (asks === null || asks === OUTPUT_BROKEN) return { state: "unread" };
     const held = asks.waiting.find((a) => a.digest === digest);
     return held === undefined ? { state: "gone" } : { state: "found", path, held };
   };

@@ -36,6 +36,11 @@ describe("会話へ対処を頼む止まり（#1330）", () => {
     expect(queueFailures(queue([], runs), NOW + PLAN_PICKUP_MS).map(({ name }) => name)).toEqual(["#3", "#4", "#5"]);
   });
 
+  it("外した項目の数だけが届き、印（held）を送らない前の nd ランタイムの止まりは、今までどおり頼む（#3595）", () => {
+    const sent: SessionQueue = { ...queue([item("#1", { result: "queued" })], [run(3)]), omitted: [{ repo: "web", result: "queued", count: 1 }] };
+    expect(queueFailures(sent, NOW + PLAN_PICKUP_MS).map(({ name }) => name)).toEqual(["#3"]);
+  });
+
   it("レフェリーが捌いている止まりも、期限を過ぎたら会話へ頼むので候補に入れる（#1656）", () => {
     expect(queueFailures(queue([item("#1")], [run(1)]), NOW).map(({ name, owner }) => [name, owner])).toEqual([["#1", "referee"]]);
   });

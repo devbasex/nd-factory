@@ -2,7 +2,7 @@ import { z } from "zod";
 import { MESSAGE_FEATURES } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
-import { agentId, containerId, fileId, gapReason, INPUT_IMAGES_MAX, inputAnswers, inputFailure, inputImageFacts, inputOrigin, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionId, sessionNumber, wrapperId } from "../rows/local.ts";
+import { agentId, containerId, fileId, gapReason, heldInput, INPUT_IMAGES_MAX, inputAnswers, inputCause, inputFailure, inputHeld, inputImageFacts, inputOrigin, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionId, sessionNumber, wrapperId } from "../rows/local.ts";
 import { localSessionStatusView } from "../local-session-status.ts";
 import { sessionCommands } from "../session-commands.ts";
 import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
@@ -139,6 +139,7 @@ const SESSION_IDS = { machine_id: idOf("mch"), container_id: containerId, sessio
 
 // 手元の入力の 1 件。state は、渡す前・渡し始めた・渡した・渡せなかった（問いが閉じていた・会話が受け取れない）・取り下げた。
 // failure は渡せなかった会話の文にだけ付く。届いていないと確かか、届いたか確かめられないか。無ければ、確かめられないとみなす。
+// cause は、failure が not_delivered のときの、何で止まったか。held は、渡す前の会話の文を待たせている理由と次にすること。一時停止と PC の不在は、フロントがセッションとマシンの状態から出すので載せない（#3599）
 // images は画像を添えた会話の文にだけ付く（中身は、渡した後に会話ログから読む）。interrupt は応答の停止にだけ付く。その state は、delivered が止めた、failed がもう終わっていた、withdrawn が時間内に PC で止められなかった
 // origin は、人でなく nd-factory の仕組み（エージェント）が組んだ会話の文にだけ付く（#1085）
 // message_id は、文の取り消しを兼ねた応答の停止にだけ付く、取り消す文の入力の ID
@@ -155,6 +156,8 @@ const localInput = z.strictObject({
   from_short_id: sessionNumber.optional(),
   state: localInputState,
   failure: inputFailure.optional(),
+  cause: inputCause.optional(),
+  held: inputHeld.optional(),
   created_at: at,
 });
 type LocalInput = z.infer<typeof localInput>;
@@ -225,12 +228,12 @@ export const LOCAL_OPERATIONS = [
     result: okList(localMessageRow),
     examples: { normal: [list(MESSAGES)], edge: [list([])] },
   }),
-  // 会話 1 つに送った入力を、作った順に返す。作ってから 24 時間で消える
+  // 会話 1 つに送った入力を、作った順に返す。作ってから 24 時間で消える。人が送った会話の文で渡せなかったものは、渡す期限の 7 日後まで残る
   readInput("local_inputs.list", ["F28"], {
     item: z.strictObject(SESSION_IDS),
     result: okList(localInput),
     rowId: "input_id",
-    examples: { normal: [list([input(1, { state: "failed" }), input(2, {}), input(3, { question_id: null, answers: ["テストも足して"] }), input(4, { question_id: null, answers: ["見本: 止まっています"], origin: "ask_conversation" })])], edge: [list([])] },
+    examples: { normal: [list([input(1, { state: "failed" }), input(2, {}), input(3, { question_id: null, answers: ["テストも足して"], held: heldInput("terminal_draft") }), input(4, { question_id: null, answers: ["見本: 止まっています"], origin: "ask_conversation" })])], edge: [list([])] },
   }),
   human("local_inputs.create", ["F28"], "local_inputs.list", { ...IDEMPOTENT, ...missionClosed("/m/{machine_id}/c/{container_id}/sessions/{session_id}", "per_item") }, {
     fields: ANSWER_FIELDS,

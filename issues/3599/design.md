@@ -2,7 +2,7 @@
 
 会話が文を受け取れない状態だと、Claude Code が動いていても、nd ランタイムは起こさずに「渡せなかった」と返す。nd ランタイムが端末へ決まった 1 行を打って会話を起こし、文は今と同じ hook の経路で 1 回だけ渡す。止まっているセッションは、人が送った依頼のときだけ API が再開する。採らなかった案は[決定の記録](#決定の記録)にある。
 
-nd-factory が回す開発（B）で使う製品の動きの設計で、NDF の工程は変えない。この文書は設計だけで、動きはまだ変わらない。要求と受け入れ条件は [#3599](https://github.com/devbasex/nd-factory/issues/3599) にある。
+nd-factory が回す開発（B）で使う製品の動きの設計で、NDF の工程は変えない。この設計のうち、API と契約はできている。nd ランタイムが会話を起こす部分と、フロントの変更は、まだできていない。要求と受け入れ条件は [#3599](https://github.com/devbasex/nd-factory/issues/3599) にある。
 
 ## 今の姿
 
@@ -127,6 +127,7 @@ nd ランタイムが打った直後に起き直すと、起こす行をもう�
 | 印があるが、待っている人の文がもう無い（取り下げた） | 印を消し、再開しない |
 | コンテナは動いているが Claude Code が終わったと、nd ランタイムが知らせた | 人の文が最後の再開（`resumed_at`）より後に作られていれば、始める指示を出す。始めた直後に終わる会話を、同じ文で始め直し続けない |
 | 再開の照らしで断られた | 文は待たせたまま、理由と「再開」を出す |
+| 別の PC へ移す準備の途中に人の文が来た | 再開しない。再開すると、移すのを取りやめてしまうためである |
 
 Claude Code が終わったかは、役の端末が tmux に無いことで見分ける。中継が終わると端末も消えるので、切り替えの途中とは取り違えない。
 
@@ -141,7 +142,7 @@ Claude Code が終わったかは、役の端末が tmux に無いことで見�
 | `conversation_waking` | 起こす行を打つ前か、打って印を待っている。切り替えを待つ間も含む | `wait` |
 | `terminal_draft` | 書きかけがある | `unblock` |
 | `terminal_choice` | 選択の表示で止まっている | `unblock` |
-| `session_resuming` | API が再開を指示した | `wait` |
+| `session_resuming` | API が再開を指示したか、止まりしだい再開する | `wait` |
 | `session_stopped` | 止まっていて、自動では再開しない | `unblock` |
 | `resume_refused` | 再開の照らしで断られた | `unblock` |
 
@@ -161,14 +162,14 @@ Claude Code が終わったかは、役の端末が tmux に無いことで見�
 | `conversation_replaced` | 別の会話に替わっていて、渡す先が無い（場面 e） |
 | `wait_expired` | 待たせたまま、文の期限（24 時間。一時停止なら 30 日）が来た |
 
-期限で行を黙って消すと、また気づかないままになる。人の文は、行を消す時刻を渡す期限の 7 日後に延ばし、渡す期限を過ぎた行を、API が読むときに `wait_expired` の「渡せなかった」として返し、nd ランタイムへは渡さない。過ぎた応答の停止を読むときに決める今の形と同じで、PC がつながっていなくても働く。別のセッションへ送った文の期限の知らせは #3563 が受け持つ。
+期限で行を黙って消すと、また気づかないままになる。人の文は、行を消す時刻を渡す期限の 7 日後に延ばし、渡す期限を過ぎた行を、API が読むときに `wait_expired` の「渡せなかった」として返し、nd ランタイムへは渡さない。過ぎた応答の停止を読むときに決める今の形と同じで、PC がつながっていなくても働く。渡し始めた後に期限が来た文は、届いたか確かめられないので `unconfirmed` として返す。渡し終えた文と取り下げた文は、長く残さず渡す期限で消す。別のセッションへ送った文の期限の知らせは #3563 が受け持つ。
 
 ログは 2 種類足す。`conversation_woken`（起こした）と `conversation_wake_held`（起こすのを待っている。同じ理由は 1 回だけ）で、どちらもコンテナの ID・会話の ID・理由だけを書き、文と端末の表示は書かない。
 
 ### 前の版との組み合わせ
 
 - 新しい nd ランタイムは、機能の印 `message_wake` を名乗る。名乗らない PC では、起こす部分だけが今の動きのままで、「渡せなかった」も今のとおり出る。API が行う再開は、前の版でも働く
-- `held`・`cause` を持つ行は、読める API を先に反映してから書く。画像を添えた文の行と同じく、版を上げた書き手だけが書く
+- `held`・`cause` を持つ行は、読める API を先に反映してから書く。この行だけを、画像を添えた文の行と同じ版 2 で書き、ほかの行は版 1 のまま書く
 
 ## フロントの変更
 
@@ -264,7 +265,7 @@ Claude Code が終わったかは、役の端末が tmux に無いことで見�
 - 理由: 今回は、渡っていないことにも理由にも数時間気づけなかった。フロントがマシンの状態から推し量る今の形では、端末の書きかけが分からない
 - 採らなかった案: ログだけに残す（フロントを見る人には、待てばよいのか動くべきかが分からない）
 - 採らなかった案: `failure` の値を増やす（送り直してよいかを決める値で、前の版の読み手もある）
-- 代償: 入力の行の版が 1 つ上がり、反映の順に決まりが要る
+- 代償: `held`・`cause` を持つ入力の行は版 2 になり、反映の順に決まりが要る
 - 根拠: Value 1・Value 4
 
 ## #3563 との分担
@@ -356,8 +357,8 @@ Claude Code が終わったかは、役の端末が tmux に無いことで見�
 | `apps/nd-runtime/src/terminal.ts`・`session-jobs/sessions.ts` | 起こす仕事 `wake_conversation` を足す。端末は役で選ぶ |
 | `apps/nd-runtime/src/run/input-messages.ts` | 起こした会話を覚え、待たせる理由とログを出す |
 | `packages/contracts/src/` の `refusal.ts`・`rows/local/inputs.ts`・`rows/local/session-containers.ts`・`operations/machine/local-inputs.ts`・`runtime-channel/sessions.ts`・`runtime-log.ts`・`hook-notice.ts` | 上の形・印・ログ・起こす行の読み方 |
-| `apps/api/src/modules/local/inputs.ts` | 人の文での再開、理由の保存、期限の扱い |
-| `apps/api/src/modules/local/session-containers/` の `auto-resumes.ts`・`reports.ts`・`rows.ts` | 印による再開と、「停止」で印を消すこと |
+| `apps/api/src/modules/local/` の `inputs.ts`・`held-inputs.ts` | 理由の保存、待たせている理由の決め方、期限の扱い |
+| `apps/api/src/modules/local/session-containers/` の `message-resumes.ts`・`heartbeats.ts`・`resumes.ts`・`rows.ts`・`stops.ts` と、`apps/api/src/modules/machines/` の `endpoint.ts`・`heartbeats.ts` | 人の文での再開、印による再開と、「停止」で印を消すこと |
 | `apps/web/src/screens/local/` の `message-composer.tsx`・`message-delay.ts`・`sent-line.tsx`・`session-messages.tsx` | 停止中の入力欄と、理由の表示 |
 | `docs/nd-factory/detail/machine-messages.md` ほか | 実装と同じ Pull Request で、今の決まりを書き換える |
 
