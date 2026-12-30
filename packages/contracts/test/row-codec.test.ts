@@ -658,7 +658,7 @@ describe("repairIdentity（旧形式の補い）", () => {
 
 describe("表の行の種類の RowCodec", () => {
   // 版を上げる途中の行の種類（読み手だけが次の版を読み、書き手は前の版で書く 1 回目の反映）
-  const RAISING = ["machine", "local_input", "secret_value", "secret", "connector_connection", "session_container"];
+  const RAISING = ["machine", "local_session", "local_input", "secret_value", "secret", "connector_connection", "session_container"];
 
   it("版を上げる途中の行のほかは、どの行の種類も版 1 だけを読み書きする", () => {
     for (const spec of Object.values(TABLES)) {

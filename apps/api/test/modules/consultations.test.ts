@@ -76,7 +76,7 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
     const body = Buffer.from("相談\n");
     const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
     const chunk = { container_id, session_id: "organizer-1", role: "organizer", file_id: `${"0".repeat(15)}1-0`, offset, length: body.length, sha256: sha(body), prev_tail_sha256: offset === 0 ? "" : sha(body), read_at: new Date(at).toISOString(), body: body.toString("base64") };
-    const got = await messagesCreate(w.db, { machineId: MCH, machine: machineRow(), body: { chunks: [chunk] }, nowMs: at, maxStoredBytes: 1e9 });
+    const got = await messagesCreate(w.db, { machineId: MCH, machine: { ...machineRow(), split: null }, body: { chunks: [chunk] }, nowMs: at, maxStoredBytes: 1e9 });
     if (got.kind !== "ok") throw new Error(got.kind);
     await w.db.transactWrite([...got.writes]);
     return got.results[0];

@@ -180,8 +180,8 @@ function withoutSeenAt(places: readonly PlaceEntry[]): { readonly places: NonNul
 
 const samePlaces = (a: MachineRow["places"], b: MachineRow["places"]): boolean => (a === undefined || b === undefined ? a === b : sameValue(withoutSeenAt(a).places, withoutSeenAt(b).places));
 
-// 要求ごとに 1 つの書き手だけが書く行を、丸ごと置き換える。並んだ書き込みは照合の行の版が断る
-const overwrite = (item: Row): TransactItem => ({ ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
+// 要求ごとに 1 つの書き手だけが書く行を、丸ごと置き換える。並んだ書き込みは、同じトランザクションで版を照らす行（照合の行か会話の行）が断る
+export const overwrite = (item: Row): TransactItem => ({ ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
 
 /** 照合を通った要求 1 つの、版 2 のマシンへの書き込み */
 export type SplitCommit = {
