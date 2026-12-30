@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { ListRow, RouteClient } from "../src/app/operations.ts";
@@ -160,9 +161,41 @@ describe("移している途中と失敗", () => {
   });
 });
 
+describe("移し終えた元の PC の会話", () => {
+  const moved = container({ state: "moved", moved_to: HOME });
+
+  it("移した先の名前と、その会話を開くリンクを出す", async () => {
+    const shown = await show(feedOf([moved, target({ state: "running", moved_from: OFFICE })]));
+    expect(shown.textOf("move-done")).toContain("家の Mac mini");
+    expect(shown.part("move-done")!.querySelector("a")!.getAttribute("href")).toContain(`/m/${HOME}/c/${SES}`);
+  });
+
+  it("移した先の行も PC も一覧に無ければ、リンクを出さず、PC の ID を出す", async () => {
+    const shown = await show(feedOf([moved], [office()]));
+    expect(shown.textOf("move-done")).toContain(HOME);
+    expect(shown.part("move-done")!.querySelector("a")).toBeNull();
+  });
+
+  it("選び直した PC で再開する", async () => {
+    const shown = await show(feedOf([container()]));
+    const select = shown.part("move-pick")!.querySelector("select")!;
+    await act(async () => {
+      select.value = HOME;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await shown.press(shown.control("resume"));
+    expect(shown.sent("session_containers.resume")).toEqual([{ ...AT_OFFICE, to_machine_id: HOME }]);
+  });
+});
+
 describe("元の PC が切れていてコピーも無いとき", () => {
   const handoff = (over: Row = {}): Row => ({ ...AT_OFFICE, short_id: 12, session_name: null, session_state: "stopped", repository: "acme/web", name: "organizer-acme", purpose: "ログインの改善を続ける", written_at: "2026-01-02T09:40:00.000Z", received_at: "2026-01-02T09:42:00.000Z", ...over });
   const stranded = feedOf([container({ carry: undefined })], [office({ state: "offline" }), home()]);
+
+  it("文書に目的が無ければ、文書の名前を出す", async () => {
+    const shown = await show(stranded, { handoffs: [handoff({ purpose: null })] });
+    expect(shown.part("move-handoff")!.querySelector("dd")!.textContent).toContain("organizer-acme");
+  });
 
   it("続くものと続かないものを出す", async () => {
     const shown = await show(stranded, { handoffs: [handoff()] });

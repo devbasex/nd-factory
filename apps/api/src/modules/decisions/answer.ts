@@ -10,7 +10,7 @@ import { displayNameOf } from "../teams/seats.ts";
 import { type AnswerFields, isVerifyWord, validAnswer } from "./answer-rules.ts";
 import { readMaterial } from "./material.ts";
 import { notWaitedOf } from "./answerable.ts";
-import { loadApproval, sessionWaits, startOf, waitingApprovals } from "./waiting.ts";
+import { isOpenToAnswer, loadApproval, sessionWaits, startOf, waitingApprovals } from "./waiting.ts";
 
 // approvals.answer。答えと依頼を 1 つのトランザクションで確定し、待っている印が残っていることを条件にする。委任は認可が先に拒む（I4）
 
@@ -70,8 +70,8 @@ async function answerableOf(ctx: HandlerContext, item: Item): Promise<Answerable
   if (personOf(ctx) !== owner) return refused(403, "not_machine_owner");
   if (!(await isAnswerFor(ctx, row, item))) return refused(400, "item_invalid");
   const open = await sessionWaits(ctx.db, row);
-  if (row.state !== "waiting" || open === null) return refused(409, "state_mismatch");
-  // 同じ承認を後から別の依頼が出し直したら、前の依頼への答えは待つ実行へ届かない（#1181）
+  if (!isOpenToAnswer(row) || open === null) return refused(409, "state_mismatch");
+  // 同じ承認を同じセッションが後から出し直したら、前の依頼への答えは待つ実行へ届かない（#1181）
   if ((await notWaitedOf(ctx.db, row, await waitingApprovals(ctx.db, row.project_id))) !== null) return refused(409, "state_mismatch");
   // 見ていない中身を承認させない（I5）
   if (row.version !== item.version || row.material_digest !== item.material_digest) return refused(409, "version_mismatch");
