@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { KnownReposContext, QueueBand, QueuePanelBody, RunDetailBody } from "../src/screens/local/queue-panel.tsx";
+import { QueueBand } from "../src/screens/local/queue-band.tsx";
+import { KnownReposContext, QueuePanelBody, RunDetailBody } from "../src/screens/local/queue-panel.tsx";
 import { failuresOf, freedSlot, GROUPS, isInterrupted, isQueueActive, queueCounts, queueView, type QueueItem, slotGroup, type QueueRun, type SessionQueue } from "../src/screens/local/queue-view.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
