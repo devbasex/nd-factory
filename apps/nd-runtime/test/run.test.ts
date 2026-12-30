@@ -1200,14 +1200,14 @@ describe("runCommand: フロントからの問いへの答え", () => {
     for (let i = 1; i < h.times.length; i += 1) expect(h.times[i]! - h.times[i - 1]!).toBeGreaterThanOrEqual(2_000);
   });
 
-  it("もう閉じた問いへの答えは置かずに failed を返し、渡す前に取り下げられた答えは置かない", async () => {
+  it("もう閉じた問いへの答えは置かずに、問いが閉じたことを理由に failed を返し、渡す前に取り下げられた答えは置かない", async () => {
     h = await createHarness();
     const relay = h.fake.relay;
     await addSession(h, "w-org", { content: jsonlLine(1) });
     h.server.inputs = [inputOf(1)];
     h.start();
     await h.runUntil(() => h!.server.inputs.length === 0);
-    expect(h.server.inputResults).toEqual([{ input_id: inputId(1), state: "failed" }]);
+    expect(h.server.inputResults).toEqual([{ input_id: inputId(1), state: "failed", failure: "not_delivered", cause: "question_closed" }]);
     await openIn(relay);
     h.server.inputs = [inputOf(2)];
     await h.runUntil(() => {
@@ -1232,6 +1232,7 @@ describe("runCommand: フロントからの問いへの答え", () => {
     await h.runUntil(() => h!.server.inputs.length === 0);
     await h.runFor(130_000);
     expect(states(h)).toEqual(["claimed", "failed"]);
+    expect(h.server.inputResults.at(-1)).toMatchObject({ failure: "not_delivered", cause: "question_closed" });
     const told = h.server.heartbeats.map((b) => b.sessions.map((s) => s.open_questions ?? [])).filter((s) => s.length > 0);
     expect(told).toEqual([[[QUESTION]], [[]]]);
   });
@@ -2940,7 +2941,7 @@ describe("runCommand: 会話の状態", () => {
   it.each([
     ["打つ前に会話のプロセスが無くなった", { code: 1 }, false, { state: "pending" }, "missing"],
     ["文字を打ったが Enter を打てたか分からない", { code: 9 }, false, { state: "failed", failure: "unconfirmed" }, "half"],
-    ["claimed を記した後に、人が端末に書きかけた", { code: 0 }, true, { state: "failed", failure: "not_delivered" }, null],
+    ["claimed を記した後に、人が端末に書きかけた", { code: 0 }, true, { state: "pending", held: { result: "held", reason: "terminal_draft", next: "unblock" } }, "draft"],
   ] as const)("許す命令を打てなかったときは、理由に合う結果を返す: %s", async (_, { code }, drafted, expected, reason) => {
     h = await createHarness();
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
@@ -2969,8 +2970,113 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.inputResults.slice(0, 2)).toEqual([{ input_id, state: "claimed" }, { input_id, ...expected }]);
     expect(typed).toBe(drafted ? 0 : 1);
     const logged = h.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "command_not_typed");
-    expect(logged.map((line) => line["reason"])).toEqual(reason === null ? [] : [reason]);
+    expect(logged.map((line) => line["reason"])).toEqual([reason]);
     expect(h.server.invalid).toBe(0);
+  });
+
+  describe("端末に書きかけの文がある間の、答えと許す命令（#3560）", () => {
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const HELD = { state: "pending", held: { result: "held", reason: "terminal_draft", next: "unblock" } };
+    const QUESTION = `${"0123456789abcdef".repeat(2)}-1`;
+    const RULE_LINE = "─".repeat(40);
+    const input_id = "inp_0190a0b0-0000-7000-8000-000000000001";
+    const command = { input_id, container_id: id, session_id: "w-org", question_id: null, answers: ["/clear"], command: true as const, state: "pending" as const };
+    const answer = { input_id, container_id: id, session_id: "w-org", question_id: QUESTION, answers: ["はい"], state: "pending" as const };
+
+    /** 書きかけの文がある端末と、開いた問い。typed は、端末へ打った命令 */
+    const drafted = async () => {
+      const harness = await createHarness();
+      h = harness;
+      const root = await relayRoot(harness);
+      const place = await makeContainer(root, id, { dockerId: "d9" });
+      await addContainerSession(place, "w-org", { content: jsonlLine(1), process: CLAUDE });
+      const fileOf = (kind: string, question = QUESTION): string => join(place.dir, "questions", `w-org.${question}.${kind}`);
+      await mkdir(join(place.dir, "questions"), { recursive: true });
+      await writeFile(fileOf("open"), "");
+      const at = { draft: "書きかけ", typed: [] as string[] };
+      const sessionDocker: CommandRunner = async (args) => {
+        if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+        if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+        if (args.includes("capture-pane")) return { code: 0, stdout: [RULE_LINE, `❯\u00a0${at.draft}`, RULE_LINE].join("\n"), stderr: "" };
+        if (!args.some((arg) => arg.includes("send-keys -t session -l"))) return { code: 1, stdout: "", stderr: "" };
+        at.typed.push(String(args.at(-1)));
+        return { code: 0, stdout: "", stderr: "" };
+      };
+      harness.start({ collector: createCollectorContext(fakeDocker(root, { ps: ["d9 running"] }).run, {}, join(harness.dir, "nd-runtime.mjs")), sessionDocker });
+      await harness.runUntil(() => statesOf(harness).length > 0);
+      return { harness, at, fileOf };
+    };
+
+    it("許す命令は、理由を 1 回だけ知らせて打たずに待ち、書きかけが消えると 1 回だけ打つ", async () => {
+      const { harness, at } = await drafted();
+      harness.server.inputs = [command];
+      await harness.runUntil(() => harness.server.inputResults.length > 0);
+      await harness.runFor(30_000);
+      expect(at.typed).toEqual([]);
+      expect(harness.server.inputResults).toEqual([{ input_id, ...HELD }]);
+      at.draft = "";
+      await harness.runUntil(() => at.typed.length > 0);
+      await harness.runFor(30_000);
+      expect(at.typed).toEqual(["/clear"]);
+      expect(harness.server.inputResults).toEqual([{ input_id, ...HELD }, { input_id, state: "claimed" }]);
+      expect(harness.server.invalid).toBe(0);
+    });
+
+    it("答えは、理由を 1 回だけ知らせて置かずに待ち、書きかけが消えると 1 回だけ置く", async () => {
+      const { harness, at, fileOf } = await drafted();
+      harness.server.inputs = [answer];
+      await harness.runUntil(() => harness.server.inputResults.length > 0);
+      await harness.runFor(30_000);
+      expect(existsSync(fileOf("answer"))).toBe(false);
+      expect(harness.server.inputResults).toEqual([{ input_id, ...HELD }]);
+      at.draft = "";
+      await harness.runUntil(() => existsSync(fileOf("answer")));
+      expect(JSON.parse(await readFile(fileOf("answer"), "utf8"))).toEqual({ input_id, answers: ["はい"] });
+      // hook が受け取った後に、もう一度は置かない
+      await rm(fileOf("answer"));
+      await harness.runFor(30_000);
+      expect(existsSync(fileOf("answer"))).toBe(false);
+      expect(harness.server.inputResults).toEqual([{ input_id, ...HELD }, { input_id, state: "claimed" }]);
+      expect(at.typed).toEqual([]);
+    });
+
+    it("渡し始めを記した後に書きかけが始まった答えも、置かずに渡す前へ戻す", async () => {
+      const { harness, at, fileOf } = await drafted();
+      harness.server.inputs = [{ ...answer, state: "claimed" }];
+      await harness.runUntil(() => harness.server.inputs[0]?.state === "pending");
+      expect(harness.server.inputResults).toEqual([{ input_id, ...HELD }]);
+      expect(existsSync(fileOf("answer"))).toBe(false);
+      at.draft = "";
+      await harness.runUntil(() => existsSync(fileOf("answer")));
+    });
+
+    it("待つ間に問いが閉じた答えは、理由を付けて failed を返し、開いている別の問いには渡さない", async () => {
+      const { harness, at, fileOf } = await drafted();
+      harness.server.inputs = [answer];
+      await harness.runUntil(() => harness.server.inputResults.length > 0);
+      const other = `${"fedcba9876543210".repeat(2)}-2`;
+      await writeFile(fileOf("open", other), "");
+      await rm(fileOf("open"));
+      await harness.runUntil(() => harness.server.inputs.length === 0);
+      expect(harness.server.inputResults.at(-1)).toEqual({ input_id, state: "failed", failure: "not_delivered", cause: "question_closed" });
+      at.draft = "";
+      await harness.runFor(30_000);
+      expect([existsSync(fileOf("answer")), existsSync(fileOf("answer", other))]).toEqual([false, false]);
+    });
+
+    it.each([["許す命令", command], ["答え", answer]] as const)("待つ上限を過ぎてサーバーが終わらせた%sは、その後に書きかけが消えても渡さない", async (_, input) => {
+      const { harness, at, fileOf } = await drafted();
+      harness.server.inputs = [input];
+      await harness.runUntil(() => harness.server.inputResults.length > 0);
+      // 上限を過ぎた入力は、サーバーが渡さず、結果に closed を返す
+      harness.server.inputs = [];
+      at.draft = "";
+      await harness.runUntil(() => harness.server.inputResults.length > 1);
+      await harness.runFor(30_000);
+      expect(harness.server.inputResults.slice(1)).toEqual([{ input_id, state: "claimed" }]);
+      expect(at.typed).toEqual([]);
+      expect(existsSync(fileOf("answer"))).toBe(false);
+    });
   });
 
   it("セッションのコンテナのコマンドがブラウザーでの承認を待つ間だけ、URL・コード・期限を人が話す会話の状態に添える（#763）", async () => {

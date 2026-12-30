@@ -1,7 +1,7 @@
 {
   "errors": {
     "reason": {
-      "machine_offline": "The local machine is offline",
+      "machine_offline": "The local machine is offline. Check that it is running and connected to the network",
       "local_env_not_running": "The local environment is not running. Start it, then open the app",
       "local_env_removing": "The local environment is being deleted, so you cannot use it",
       "not_machine_owner": "This is not your machine, or it was removed. Choose one of your machines",
@@ -17,7 +17,7 @@
       "docker_too_old": "Docker on the machine is too old. Upgrade to 26 or later, then try again",
       "github_login_required": "The machine needs a GitHub login. Set up the login, then try again",
       "claude_login_required": "The machine needs a Claude login. Set up the login, then try again",
-      "runtime_outdated": "The nd runtime on the machine is too old for this operation (receiving secrets, consultations, continuing runs or changing NDF settings in a container, transferring from a PC). Update it on the machine, then try again",
+      "runtime_outdated": "The nd runtime on the machine is too old for this operation. Update the nd runtime to use it",
       "machine_key_retired": "This key was revoked and cannot be registered. Run `node nd-runtime.mjs init --new-key` on the machine to make a new key, then enter the new fingerprint",
       "login_in_progress": "A sign-in or a removal for the same target is in progress. Finish or cancel it first.",
       "auth_name_required": "Enter a Claude account name.",

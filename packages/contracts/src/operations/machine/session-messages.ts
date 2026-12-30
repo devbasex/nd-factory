@@ -21,7 +21,7 @@ export const SESSION_MESSAGES_OPERATIONS = [
 export const sessionMessageRequest = z.strictObject({ request_id: uuid, session_id: idOf("ses"), to_short_id: sessionNumber, to_name: sessionName.nullable(), text: z.string().trim().min(1).max(INPUT_ANSWER_MAX) });
 export type SessionMessageRequest = z.infer<typeof sessionMessageRequest>;
 // 断る理由。not_mission は送り元が動いていないか、送り元と送り先のどちらもミッションのセッションでない、not_found は無い番号（ほかの人のセッションも同じ）、same_session は送り元と同じ、
-// name_mismatch は名前が違う、not_running は止まっているか動く途中、no_organizer はオーガナイザーの会話が無い
+// name_mismatch は名前が違う、not_running は削除の途中でもう戻らない（止まっているだけなら断らずに待たせる）、no_organizer はオーガナイザーの会話が無い
 export const sessionMessageRefusal = z.enum(["not_mission", "not_found", "same_session", "name_mismatch", "not_running", "no_organizer"]);
 export type SessionMessageRefusal = z.infer<typeof sessionMessageRefusal>;
 // accepted は、渡す前の入力として残した（まだ届いていない）

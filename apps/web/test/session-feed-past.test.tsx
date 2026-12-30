@@ -38,8 +38,10 @@ const ENDED = Array.from({ length: 120 }, (_, n) => talk(`old-${n}`, `old-${n}`,
 // local_sessions.list の state を API と同じく見て、呼ばれた入力を残す
 function fakeClient(replies: Readonly<Record<string, Row[]>> = {}, sessionsOf: (state: "active" | "ended") => Row[] = (state) => (state === "active" ? ACTIVE : ENDED)) {
   const sessionReads: Row[] = [];
+  const containerReads: Row[] = [];
   const client = {
     call: async (name: string, items: Row[]) => {
+      if (name === "session_containers.list") containerReads.push(...items);
       if (name === "machines.list") return reply(list([machine]));
       const given = replies[name];
       if (given !== undefined) return reply(list(given));
@@ -51,7 +53,7 @@ function fakeClient(replies: Readonly<Record<string, Row[]>> = {}, sessionsOf: (
       return reply(list([...ACTIVE, ...ENDED]));
     },
   } as unknown as RouteClient<"R2">;
-  return { client, sessionReads, statesRead: () => sessionReads.map((item) => item["state"] ?? "all") };
+  return { client, sessionReads, containerReads, statesRead: () => sessionReads.map((item) => item["state"] ?? "all") };
 }
 
 let feed: SessionFeed | null = null;
@@ -94,6 +96,16 @@ describe("枠のセッションの一覧の読み出し（#1267）", () => {
     expect(ids().sort()).toEqual(["live-1", "live-2"]);
     expect(statesRead()).toEqual(["active"]);
     expect(feed?.past).toBe("idle");
+  });
+
+  it("最初の描画でも 5 秒ごとの読み直しでも、ブランチの一覧を頼まない（#3575）", async () => {
+    const { client, containerReads } = fakeClient();
+    render(<Probe client={client} watch={false} />);
+    await settle();
+    await act(async () => void vi.advanceTimersByTime(5000));
+    await settle();
+    expect(containerReads.length).toBeGreaterThanOrEqual(2);
+    expect(containerReads.filter((item) => "branches" in item)).toEqual([]);
   });
 
   it("5 秒ごとの読み直しは動いているセッションだけを読み、過去のセッションを読まない", async () => {

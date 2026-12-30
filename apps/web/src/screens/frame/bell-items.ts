@@ -13,6 +13,7 @@ import { currentConversation, type ListedSession, sortSessions } from "../local/
 import { isAtSession } from "../local/session-place.ts";
 import { panelOfGate, withPanel } from "../local/side-panel.tsx";
 import { isInputRefused } from "../shared/dev-container-input.tsx";
+import { foldSame, sameApprovalKey } from "./same-approval.ts";
 
 // 自分の答えを待つもの（docs/nd-factory/detail/web-navigation.md の「承認待ち・問い合わせ」）。「承認待ち・問い合わせ」のページ・その入口の件数・
 // 会話の帯が、同じ値を使う。枠のセッションの一覧と同じ値から決め、一覧の「要対応」と食い違わせない
@@ -41,8 +42,9 @@ export type WaitingItem = { repo: string; name: string; reason: string | null };
 
 /** 答えるのに要る値。`ndf ask` の質問と検証依頼は、承認と同じ依頼なので approval */
 type BellAbout =
-  // estimate は検証依頼のかかる時間と影響。ほかの区分と、前の版が端末に残した写しでは null。hold は待たせている依頼の理由と次にすること（#3493）
-  | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number; estimate: string | null; hold: ApprovalRow["hold"] | null }
+  // estimate は検証依頼のかかる時間と影響。ほかの区分と、前の版が端末に残した写しでは null。hold は待たせている依頼の理由と次にすること（#3493）。
+  // sameKey は、1 枚にまとめる依頼どうしで同じになる鍵（same-approval.ts）。まとめない依頼は null
+  | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number; estimate: string | null; hold: ApprovalRow["hold"] | null; sameKey: string | null }
   // 標準の質問（AskUserQuestion）。openQuestions は、フロントから答えられる質問の ID
   | { type: "question"; openQuestions: readonly string[] }
   // choice は、端末の選択画面の種類。種類を送らない版の nd ランタイムの会話では other
@@ -144,9 +146,9 @@ type BellContext = {
 
 /**
  * 人が今手を打てば進む依頼か。答えられる依頼（answerable）と、リポジトリの登録などを待たせている依頼（hold。#3493）を出す。
- * 前の版が端末に残した写しには answerable が無いので、偽と分かるものだけを外す
+ * 確かめられない依頼（unconfirmed。#3610）は、答えても届くか分からないので出さない。前の版が端末に残した写しには answerable が無いので、偽と分かるものだけを外す
  */
-export const isActionable = (row: ApprovalRow): boolean => row.answerable !== false || row.hold != null;
+export const isActionable = (row: ApprovalRow): boolean => row.unconfirmed == null && (row.answerable !== false || row.hold != null);
 
 // 自分が手を打てる待っている承認。プロジェクトごとに読んだ一覧を重ねるので、同じ依頼は 1 つにする。承認と問い合わせの行は、人へ出た依頼（オーガナイザーが人へ出したか、
 // 期限を過ぎたもの）だけを元にし、進捗のキューの計画の asking と実行の waiting からは足さない。オーガナイザーが先に捌くもので、読む周期も違い食い違うため（#1432）
@@ -179,7 +181,7 @@ function approvalItems(approvals: ReturnType<typeof openApprovals>, { machineNam
           : `${sessionPath(found.row)}${withPanel("", { panel: panelOfGate(approval.gate), id: approval.approval_id })}`,
       sessionKey: found?.key ?? null,
       place: found === null ? null : placeOf(found),
-      about: { type: "approval", approvalId: approval.approval_id, projectId: approval.project_id, gate: approval.gate, issues: approval.issues, version: approval.version, estimate: approval.estimate ?? null, hold: approval.hold ?? null },
+      about: { type: "approval", approvalId: approval.approval_id, projectId: approval.project_id, gate: approval.gate, issues: approval.issues, version: approval.version, estimate: approval.estimate ?? null, hold: approval.hold ?? null, sameKey: sameApprovalKey(approval) },
     };
   });
 }
@@ -387,6 +389,16 @@ export function bellItems({ rows, machines, containers, failures, approvals, con
   ];
   return items.sort(bySince);
 }
+
+/** 1 枚にまとめる依頼どうしで同じになる鍵。承認でない行と、まとめない依頼は null */
+const sameKeyOf = ({ about }: BellItem): string | null => (about.type === "approval" ? about.sameKey : null);
+
+/** 入口の件数にするもの。同じ承認を待つ依頼は、一覧と同じく 1 つに数える。読めていなければ null */
+export const countedItems = (items: readonly BellItem[] | null): readonly BellItem[] | null => items && foldSame(items, sameKeyOf).map(({ first }) => first);
+
+/** 同じ承認を待つ依頼のうち、approvalId でないもの。1 回の回答を、この依頼へも届ける */
+export const twinsOf = (items: readonly BellItem[] | null, sameKey: string | null, approvalId: string): readonly { approvalId: string; version: number }[] =>
+  sameKey === null ? [] : (items ?? []).flatMap(({ about }) => (about.type === "approval" && about.sameKey === sameKey && about.approvalId !== approvalId ? [{ approvalId: about.approvalId, version: about.version }] : []));
 
 /**
  * 一覧の行の状態に、「承認待ち・問い合わせ」に並ぶものを重ねる。人を待つものがあれば、実行中でも要対応にする。答えられない問い（席の無いチームと、回答を許していない開発コンテナのもの）は要対応にしない。

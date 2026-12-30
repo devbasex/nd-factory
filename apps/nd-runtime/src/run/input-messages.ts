@@ -10,6 +10,7 @@ import type { RelayedSessions } from "../relay-switch.ts";
 import { terminalRoleOf } from "../terminal.ts";
 import type { RunBase } from "./base.ts";
 import type { DevWatch } from "./dev-watch.ts";
+import type { HeldReports } from "./input-holds.ts";
 import { createInputWakes } from "./input-wakes.ts";
 import type { Notices } from "./notices.ts";
 import type { Readings } from "./readings.ts";
@@ -27,6 +28,7 @@ export type InputMessagesDeps = {
   readonly readings: Readings;
   readonly dev: DevWatch;
   readonly notices: Notices;
+  readonly holds: HeldReports;
   readonly jobs: Pick<SessionJobs, "terminal_awaits_choice" | "wake_conversation">;
   /** 持ち主が PC で許していない、開発コンテナの会話への入力か */
   readonly isRefused: (input: MachineInput) => boolean;
@@ -60,12 +62,10 @@ function createLandingWatch({ now }: RunBase, { readings, notices, jobs }: Pick<
   };
 }
 
-export function createInputMessages(base: RunBase, { received, relayed, collector, readings, dev, notices, jobs, isRefused }: InputMessagesDeps) {
+export function createInputMessages(base: RunBase, { received, relayed, collector, readings, dev, notices, holds, jobs, isRefused }: InputMessagesDeps) {
   const { log, signal, waker } = base;
   const landing = createLandingWatch(base, { readings, notices, jobs });
   const wakes = createInputWakes(base, { received, relayed, readings, notices, jobs, isRefused });
-  /** 渡す前の文を待たせている理由のうち、サービスへ最後に知らせたもの（入力の ID ごと。メモリ） */
-  const toldHeld = new Map<string, InputResult["held"]>();
   /** 会話に渡る前に外した文（入力の ID。メモリ）。結果を返すまでの間に、もう一度置かない */
   const cancelled = new Set<string>();
   /** 文に添えた画像の受け取り。取れなければ、入力を受け取り直して、新しい取り出し先で試す */
@@ -109,15 +109,13 @@ export function createInputMessages(base: RunBase, { received, relayed, collecto
     noteHanded: landing.note,
     /** 今の状態を読めた入力 `known` の文のうち、渡すものと、返す結果。添えた画像を渡せないと決まった文は、文だけを渡さずに、届いていないと返す */
     plan: (known: readonly MachineInput[]): { results: InputResult[]; place: MachineInput[] } => {
-      const { results, place } = planMessages(known.filter(({ input_id }) => !cancelled.has(input_id)), readings.messageStates, { currentOf: relayed.view().currentOf, closed: wakes.stepOf, toldHeld: (inputId) => toldHeld.get(inputId), lost: landing.isLost });
+      const { results, place } = planMessages(known.filter(({ input_id }) => !cancelled.has(input_id)), readings.messageStates, { currentOf: relayed.view().currentOf, closed: wakes.stepOf, toldHeld: holds.toldOf, lost: landing.isLost });
       const imageless = place.filter(({ input_id }) => images.failed(input_id));
       return { results: [...results, ...imageless.map(({ input_id }): InputResult => ({ input_id, state: "failed", failure: "not_delivered" }))], place: place.filter((input) => !imageless.includes(input)) };
     },
     /** 文を待っている会話のうち、受け取れないものを起こす */
     wake: wakes.run,
     nextAtMs: wakes.nextAtMs,
-    /** 渡す前か渡し始めたと、サービスに記した */
-    told: ({ input_id, held }: InputResult): void => void toldHeld.set(input_id, held),
     /** 会話に渡る前に外した文の結果 */
     withdrawn: (): InputResult[] => received.list.filter(({ input_id }) => cancelled.has(input_id)).map(({ input_id }) => ({ input_id, state: "withdrawn" })),
     /** claimed を記した文を、待っている hook へ渡す。渡せなければ、次の繰り返しでもう一度試す */
@@ -144,7 +142,6 @@ export function createInputMessages(base: RunBase, { received, relayed, collecto
     /** 結果を返し終えた文を片付ける */
     close: async (input: MachineInput, result: InputResult | undefined): Promise<void> => {
       if (result?.state === "failed") logUndelivered(input, result.cause);
-      toldHeld.delete(input.input_id);
       landing.forget(input.input_id);
       cancelled.delete(input.input_id);
       images.forget(input.input_id);

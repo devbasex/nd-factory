@@ -51,13 +51,13 @@ const REFUSAL_TEXTS: Readonly<Record<SessionMessageRefusal, string>> = {
   not_found: "その番号のセッションは見つかりません",
   same_session: "このセッション自身へは送れません",
   name_mismatch: "送り先の今の名前が、指定した名前と違います。今の名前は /opt/nd-session/session-numbers.json にあります",
-  not_running: "送り先のセッションは動いていません。始めずに止めました。始めるかは利用者が決めます",
-  no_organizer: "送り先のセッションに、オーガナイザーの会話がありません",
+  not_running: "送り先のセッションは削除の途中で、もう動かないので、送れません",
+  no_organizer: "送り先のセッションに、オーガナイザーの会話がありません。始めたばかりのセッションなら、会話が始まってから送り直してください",
 };
 
 /** 渡ったかの読み取りの結果に添える文 */
 const STATUS_TEXTS: Readonly<Record<SessionMessageStatus, string>> = {
-  waiting: "渡す前か、渡している途中です",
+  waiting: "渡す前か、渡している途中です。送り先が止まっていれば、再開するまで待ちます",
   delivered: "渡しました",
   not_delivered: "渡せませんでした。送り先に届いていないので、送り直してよいです",
   unconfirmed: "渡ったか分かりません。送り直すと二度渡るおそれがあるので、送り先に届いていないと確かめてから送り直してください",
@@ -122,7 +122,7 @@ export async function ndSessionMessageCommand(args: readonly string[], io: Io, d
   if (!item.success) return usage(`送る内容の形が違います: ${item.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("、")}`);
   const outcome = await relayAndWait(dir, item.data, resultFile, deps);
   if (outcome?.result === "accepted") {
-    io.out(`${shortSessionId(to)} への指示を受け付けました（ID: ${item.data.request_id}）。送り先の会話の区切りで渡ります。渡せなかったときと、渡ったか分からないときは、この会話へ知らせが届きます。渡ったかは nd-session-message --status ${item.data.request_id} で読めます`);
+    io.out(`${shortSessionId(to)} への指示を受け付けました（ID: ${item.data.request_id}）。送り先の会話の区切りで渡ります。送り先が止まっていれば、始めずに待たせ、再開したら渡します。待たせるのは 24 時間（一時停止中なら 30 日）までです。渡せなかったときと、渡ったか分からないときは、この会話へ知らせが届きます。渡ったかは nd-session-message --status ${item.data.request_id} で読めます`);
     return 0;
   }
   if (outcome === null) io.err(unknownText(item.data.request_id));

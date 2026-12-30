@@ -357,14 +357,38 @@ function ExistingNote({ existing, feed, onClose }: { existing: NonNullable<Retur
   );
 }
 
-/** 始めるブランチの欄。候補を読めていなければ、そのことを添える */
-function BranchField({ branch, branches, onChange }: { branch: string; branches: readonly string[]; onChange: (branch: string) => void }) {
+type ContainerRow = SessionFeed["containers"][number];
+
+// ブランチの一覧を付けて読んだ、自分のセッションのコンテナ。読み直しの続くセッションの一覧では頼まず、ブランチの欄を出したときに 1 回だけ読む
+// （docs/nd-factory/change-marks.md の「行を小さくする」）。undefined は読んでいる途中、null は読めなかった
+function useBranchContainers(client: RouteClient<"R2">, online: boolean): readonly ContainerRow[] | null | undefined {
+  const [read, setRead] = useState<readonly ContainerRow[] | null>();
+  useEffect(() => {
+    if (!online) return;
+    return untilCleanup(
+      client.call("session_containers.list", [{ branches: true }]),
+      (reply) => {
+        const first = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
+        setRead(first?.ok === true ? first.items : null);
+      },
+      () => setRead(null),
+    );
+  }, [client, online]);
+  return online ? read : (read ?? null);
+}
+
+type BranchFieldProps = { client: RouteClient<"R2">; online: boolean; containers: readonly ContainerRow[]; repository: string; branch: string; onChange: (branch: string) => void };
+
+/** 始めるブランチの欄。候補を読めなければセッションの一覧にある分を使い、それも無ければそのことを添える */
+function BranchField({ client, online, containers, repository, branch, onChange }: BranchFieldProps) {
   const { t } = useI18n();
+  const read = useBranchContainers(client, online);
+  const { branches } = knownRepository(read ?? containers, repository);
   return (
     <>
       <TextField label={t("local.start.branch")} value={branch} onChange={onChange} suggestions={branches} />
       <p className="nd-note" data-part="branch-note">
-        {t("local.start.branchNote")} {branches.length === 0 ? t("local.start.branchesUnknown") : null}
+        {t("local.start.branchNote")} {read !== undefined && branches.length === 0 ? t("local.start.branchesUnknown") : null}
       </p>
     </>
   );
@@ -457,7 +481,7 @@ function OpenNewSession(props: OpenProps) {
   const publicRepository = usePublicRepository(client, project?.project_id, repo, online);
   const gives = useSessionGives(props, initial, place);
   const { handoff, group, secrets } = gives;
-  const known = knownRepository(feed.containers, repo);
+  const { ndf: hasNdf } = knownRepository(feed.containers, repo);
   const existing = existingToShow(feed, place, initial.from);
 
   const leaveForSettings = (projectId: string) => {
@@ -486,13 +510,13 @@ function OpenNewSession(props: OpenProps) {
       <div data-part="new-session" data-mission={mission}>
         <KindSwitch kind={place.kind} onChange={place.setKind} />
         {mission ? <MissionNote workProjectId={workProjectId} onClose={onClose} /> : null}
-        {mission ? null : <ProjectFields choice={choice} read={feed.projectsRead} isPublic={publicRepository === true} hasNdf={known.ndf} handoffs={handoff.part} onSettings={leaveForSettings} />}
+        {mission ? null : <ProjectFields choice={choice} read={feed.projectsRead} isPublic={publicRepository === true} hasNdf={hasNdf} handoffs={handoff.part} onSettings={leaveForSettings} />}
         {mission || project !== undefined ? group.part : null}
         {existing === null ? null : <ExistingNote existing={existing} feed={feed} onClose={onClose} />}
         {mission ? null : <CreateProjectLink teamId={teamId} owned={owned} onClose={onClose} />}
         <TextField label={t("local.start.name")} value={name} onChange={setName} maxLength={SESSION_NAME_MAX} />
         <p className="nd-note">{t("local.start.nameNote")}</p>
-        {mission || project === undefined ? null : <BranchField branch={branch} branches={known.branches} onChange={setBranch} />}
+        {mission || project === undefined ? null : <BranchField client={client} online={online} containers={feed.containers} repository={repo} branch={branch} onChange={setBranch} />}
         <MachineField choices={machines.choices} machine={machines.machine} onChange={machines.setMachineId} onClose={onClose} />
         <SecretFields {...{ mission, group, secrets }} />
         <ActionNotes action={action} online={online} />

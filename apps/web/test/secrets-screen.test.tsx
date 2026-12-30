@@ -993,5 +993,7 @@ describe("外からの頼みと、読み直し・取りやめ", () => {
     click(exact(dialog(host)!, "新しく送る"));
     await until(() => expect(sent("secrets.delete")).toHaveLength(before + 1));
     expect(sent("secrets.delete").at(-1)).toEqual({ ...TEAM, ...HOLDER_ID, version: 3 });
+    // 送り終わる前に終えると、結果が jsdom の消えた後に届く（#3550）
+    await until(() => expect(buttonNamed(host, "新しく送る")).toBeUndefined());
   });
 });

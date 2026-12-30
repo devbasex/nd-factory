@@ -271,6 +271,9 @@ async function settleQueues({ auth, request, deps, local, context, nowMs, settle
   await settle("セッションのキューを書けない", undefined, () => local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs, { clock: deps.clock, audit: context.askAudit, disconnections: settledDisconnections(auth.row, nowMs) }));
   // 会話と、動いたことを行に書いた後に送る。has_inputs を読む前なので、同じ応答で nd ランタイムへ知らせる
   if (!request.paused) await settle("セッションの最初の文を送れない", undefined, () => local.firstMessagesHeartbeat(deps.db, auth, { clock: deps.clock, audit: context.askAudit }));
+  // 別のセッションへの文のうち、渡す期限を過ぎたものを、送り元の会話へ知らせる。同じく has_inputs を読む前に行う
+  if (!request.paused)
+    await settle("渡す期限を過ぎた文を知らせられない", undefined, () => local.expireSessionMessages(deps.db, auth.userId, auth.row.last_heartbeat_at, deps.clock, context.askAudit, (machineId) => local.wakeForInput(deps.db, auth.userId, machineId)));
   // 並び順の結果は一時停止の間も受ける（打った後に一時停止しても、結果を捨てない）
   await settle("順番待ちの並び順の結果を書けない", undefined, () => local.queueOrderResults(deps.db, auth.machineId, request.queue_order_results ?? [], nowMs));
   await settle("計画に無い自分の Issue の結果を書けない", undefined, () => local.ownIssuesResults(deps.db, auth.machineId, request.own_issues_results ?? [], nowMs));

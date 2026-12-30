@@ -43,6 +43,9 @@ export const isDelayed = (input: Pick<ListRow<"local_inputs.list">, "state" | "c
 type Input = Pick<ListRow<"local_inputs.list">, "state" | "held" | "failure" | "cause">;
 type Container = Pick<ListRow<"session_containers.list">, "state" | "problem">;
 
+/** 端末に書きかけの文があるので待たせている入力か（docs/nd-factory/detail/machine-messages.md の「文を待たせる理由」） */
+export const isHeldByDraft = ({ state, held }: Pick<Input, "state" | "held">): boolean => state === "pending" && held?.reason === "terminal_draft";
+
 /** 待たせている理由を決めるときに、文のほかに見るもの。block は blockReasonOf の、refusal は refusalOf の結果 */
 export type WaitFacts = { block: MessageKey | null; refusal: MessageKey | null };
 
@@ -71,9 +74,9 @@ export function refusalOf(container: Container | null): MessageKey | null {
   return key === "errors.reason.unknown" ? null : key;
 }
 
-/** 渡せなかった文の、何で止まったか（cause）。届いていないと確かで、理由が分かるときだけ返し、ほかは null */
+/** 渡せなかった文の、何で止まったか（cause）。届いていないと確かで、理由が分かるときだけ返し、ほかは null。question_closed は質問への回答だけに付き、質問のカードが出す */
 export const causeReasonOf = ({ state, failure, cause }: Input): MessageKey | null =>
-  state === "failed" && failure === "not_delivered" && cause !== undefined ? `local.message.cause.${cause}` : null;
+  state === "failed" && failure === "not_delivered" && cause !== undefined && cause !== "question_closed" ? `local.message.cause.${cause}` : null;
 
 /** コンテナは動いているが Claude Code だけが終わったと、文を待たせている理由から分かるか。フロントから再開できる */
 export const isClaudeEnded = (container: Container | null, inputs: readonly Input[]): boolean =>

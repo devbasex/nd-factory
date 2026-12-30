@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
 import { sessionMessageCreate } from "../../src/modules/local/session-messages.ts";
-import { bodyOf, fakeConnections, INCARNATION, machineKeyOf, machineRowOf, makeKey, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
+import { bodyOf, fakeConnections, HEARTBEAT_PATH, heartbeatBody, INCARNATION, machineKeyOf, machineRowOf, makeKey, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
 import * as user from "./world.ts";
 
 // セッションのオーガナイザーから、同じ持ち主の別のセッションのオーガナイザーへ送る文（docs/nd-factory/detail/session-messages.md）
@@ -28,7 +28,7 @@ async function setup() {
   const container = (over: Partial<SessionContainerRow>) =>
     e.table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id: MCH, session_id: DEV, project_id: `prj_${uuid(1)}`, team_id: TEAM, repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: AT, updated_at: AT, ...over } as SessionContainerRow));
   const conversation = (machine_id: string, container_id: string, role: "organizer" | "butler" = "organizer") =>
-    e.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id, container_id, session_id: `${role}-1`, name: "", role, started_at: AT, files: {}, next_seq: 1, expire_at: Math.floor(NOW / 1000) + 86_400 } as never));
+    e.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id, container_id, session_id: `${role}-1`, name: "", role, started_at: AT, files: {}, next_seq: 1, expire_at: Math.floor(NOW / 1000) + 30 * 86_400 } as never));
   const machine = async (machine_id: string, user_id: string) => e.table.seed("local", writeRow(machineCodec, machineRowOf(await makeKey(), "other", { machine_id, user_id } as never)));
   for (const user_id of [OWNER, OTHER]) e.table.seed("teams", writeRow(seatCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, team_id: TEAM, user_id, role: "member", added_at: AT } as never));
   await machine(MCH2, OWNER);
@@ -72,11 +72,9 @@ describe("別のセッションへ指示を送る", () => {
     expect(row).not.toHaveProperty("command");
   });
 
-  it("開発のセッションから、止まっているミッションのセッションとほかの人のミッションのセッションへは送れない（#2426）", async () => {
+  it("開発のセッションから、ほかの人のミッションのセッションへは送れない（#2426）", async () => {
     const at = await setup();
-    at.container({ ...at.mission, state: "stopped" });
     at.container({ ...at.mission, machine_id: OTHER_MCH as never, session_id: THEIRS, short_id: 3, name: "ほかの人" });
-    expect(await at.post({ session_id: DEV, to_short_id: 1, to_name: "相談" })).toEqual(refused("not_running"));
     expect(await at.post({ session_id: DEV, to_short_id: 3, to_name: "ほかの人" })).toEqual(refused("not_found"));
     expect(at.inputs()).toEqual([]);
   });
@@ -137,12 +135,31 @@ describe("別のセッションへ指示を送る", () => {
     expect(await at.post()).toEqual(refused("not_found"));
   });
 
-  it.each(["stopped", "failed", "stopping", "resuming", "preparing", "deleting"] as const)("%s のセッションへは、始めずに理由を返す", async (state) => {
+  it.each([
+    ["stopped", 1],
+    ["failed", 1],
+    ["stopping", 1],
+    ["resuming", 1],
+    ["paused", 30],
+  ] as const)("%s のセッションへの文は、始めずに %d 日の間待たせる（#3563）", async (state, days) => {
     const at = await setup();
     at.container({ session_id: DEV, short_id: 2, name: "開発", state });
+    expect(await at.post()).toMatchObject({ result: "accepted" });
+    expect(at.inputs()).toMatchObject([{ container_id: DEV, session_id: "organizer-1", state: "pending", deliver_by: Math.floor(NOW / 1000) + days * 86_400 }]);
+    expect(at.e.table.rows("local").find((row) => row["sk"] === `CONTAINER#${DEV}`)).toMatchObject({ state, instruction: null, generation: 1 });
+  });
+
+  it("止まっている送り先でも、名前の違い・見えない相手・削除の途中は断る（#3563）", async () => {
+    const at = await setup();
+    at.container({ session_id: DEV, short_id: 2, name: "開発", state: "stopped" });
+    expect(await at.post({ to_name: "前の名前" })).toEqual(refused("name_mismatch"));
+    at.container({ machine_id: OTHER_MCH as never, session_id: THEIRS, short_id: 3, name: "ほかの人", state: "stopped" });
+    const missing = await at.post({ to_short_id: 99, to_name: "ほかの人" });
+    expect(missing).toEqual(refused("not_found"));
+    expect(await at.post({ to_short_id: 3, to_name: "ほかの人" })).toEqual(missing);
+    at.container({ session_id: DEV, short_id: 2, name: "開発", state: "deleting" });
     expect(await at.post()).toEqual(refused("not_running"));
     expect(at.inputs()).toEqual([]);
-    expect(at.e.table.rows("local").find((row) => row["sk"] === `CONTAINER#${DEV}`)).toMatchObject({ state, instruction: null, generation: 1 });
   });
 
   it("名前が違う・自分自身・オーガナイザーの会話が無い送り先へは送らない", async () => {
@@ -319,6 +336,61 @@ describe("渡らなかったことの知らせ（#3477）", () => {
     const origins = async (body: object) => ((await at.step(LIST, { messages: true, origins: true, session_messages: true, ...body })).body["inputs"] as Record<string, unknown>[]).map((input) => input["origin"] ?? null);
     expect(await origins({})).toEqual([null]);
     expect(await origins({ message_failures: true })).toEqual(["session_message_failed"]);
+  });
+});
+
+describe("止まっている相手への文（#3563）", () => {
+  const DAY_MS = 86_400_000;
+  const dev = (state: "stopped" | "running") => ({ session_id: DEV, short_id: 2, name: "開発", state }) as Partial<SessionContainerRow>;
+  const notices = (at: Awaited<ReturnType<typeof setup>>) => at.inputs().filter((row) => row["origin"] === "session_message_failed");
+  const given = async (at: Awaited<ReturnType<typeof setup>>) => (await at.step(LIST, { messages: true, origins: true, session_messages: true })).body["inputs"] as Record<string, unknown>[];
+  const beat = async (at: Awaited<ReturnType<typeof setup>>) => expect((await at.step(HEARTBEAT_PATH, heartbeatBody())).status).toBe(200);
+
+  it("相手が戻った後に 1 回だけ渡り、渡した文の知らせは出ない", async () => {
+    const at = await setup();
+    at.container(dev("stopped"));
+    await at.post();
+    at.container(dev("running"));
+    const [input] = await given(at);
+    expect(input).toMatchObject({ container_id: DEV, session_id: "organizer-1", answers: [TEXT], state: "pending" });
+    for (const state of ["claimed", "delivered"]) await at.step(RESULTS, { results: [{ input_id: input?.["input_id"], state }] });
+    expect(await given(at)).toEqual([]);
+    at.e.clock.ms += DAY_MS;
+    await beat(at);
+    expect(notices(at)).toEqual([]);
+  });
+
+  it("期限を過ぎたら、相手が戻っても渡さず、送り元の会話へ理由を 1 回だけ知らせる", async () => {
+    const at = await setup();
+    at.container(dev("stopped"));
+    await at.post();
+    at.e.clock.ms += DAY_MS - 1_000;
+    await beat(at);
+    expect(notices(at)).toEqual([]);
+    // 探すのは 10 分の区切りごと
+    for (const wait of [600_000, 600_000]) {
+      at.e.clock.ms += wait;
+      await beat(at);
+      expect(notices(at)).toMatchObject([{ machine_id: MCH, container_id: MISSION, state: "pending" }]);
+    }
+    const text = (notices(at)[0]?.["answers"] as string[])[0];
+    for (const part of ["S2", uuid(100), "渡す期限を過ぎて", "送り直してよい"]) expect(text).toContain(part);
+    expect(text).not.toContain(TEXT);
+    at.container(dev("running"));
+    expect(await given(at)).toEqual([]);
+    expect((await at.step(GET, { request_id: uuid(100), session_id: MISSION })).body["status"]).toBe("not_delivered");
+  });
+
+  it("相手の PC がつながっていなくても、送り元の PC のハートビートで知らせる。渡し始めた後に過ぎた文は、渡ったか分からないと知らせる", async () => {
+    const at = await setup();
+    at.container({ ...dev("stopped"), machine_id: MCH2 as never, session_id: ses(4), short_id: 4 });
+    at.conversation(MCH2, ses(4));
+    await at.post({ to_short_id: 4 });
+    at.e.table.seed("local", { ...at.inputs()[0], state: "claimed" } as never);
+    at.e.clock.ms += DAY_MS;
+    await beat(at);
+    expect(notices(at)).toMatchObject([{ machine_id: MCH, container_id: MISSION, answers: [expect.stringContaining("渡ったか分かりません")] }]);
+    expect(at.inputs().find((row) => row["machine_id"] === MCH2)).toMatchObject({ state: "failed", failure: "unconfirmed" });
   });
 });
 

@@ -539,7 +539,7 @@ describe("ローカル検証環境（#2905）", () => {
     const world = await openEnv(PLACES.プロジェクト);
     world.replies["local_envs.stop"] = { ok: false, status: 409, reason: "machine_offline" };
     await tapEnv("止める");
-    await settle(() => expect(textOf(one('[role="alert"]', card()))).toBe("PC に接続できません"));
+    await settle(() => expect(textOf(one('[role="alert"]', card()))).toContain("PC に接続できません"));
     await partIs("env-state", "動作中");
   });
 
