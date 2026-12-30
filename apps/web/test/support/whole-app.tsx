@@ -9,6 +9,7 @@ import { type BootDeps, boot } from "../../src/app/boot.ts";
 import { composeApp } from "../../src/app/compose.ts";
 import { forgetSessionFiles } from "../../src/screens/local/editor-connection.ts";
 import { DUMMY_SESSION } from "../../src/dummy/device.ts";
+import { DRAFT_LOCK } from "../../src/ui/draft.ts";
 import { snapshotKinds } from "../../e2e/support/device-db.ts";
 import { answerLocal, type LocalWorld } from "../../e2e/support/local-server.ts";
 import { until } from "./render.tsx";
@@ -106,10 +107,12 @@ export async function leaveApp(): Promise<void> {
 /**
  * ページを閉じ、端末のデータを消し、足した口を外す。
  * ブラウザーと違い、閉じたページの読み出しは jsdom では続く。遅れて受けた 404 が失効の世代（localStorage）を進めると、次のテストのページが
- * 保留の表示のままになるので、データベースを切って書けなくし、書いている最中の失効（nd-authz の錠の中）が終わってから消す
+ * 保留の表示のままになるので、データベースを切って書けなくし、書いている最中の失効（nd-authz の錠の中）が終わってから消す。
+ * 送った書き込みも閉じた後に続く。結果が jsdom の消えた後に届くと未処理のエラーになるので、送っている間の錠（DRAFT_LOCK）が空くまで待つ（#3550）
  */
 export async function closeApp(): Promise<void> {
   await leaveApp();
+  await locks.request(DRAFT_LOCK, async () => {});
   closeDatabases();
   await locks.request("nd-authz", async () => {});
   sessionStorage.clear();
