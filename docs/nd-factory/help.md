@@ -267,6 +267,8 @@ ai-plugins の載せる範囲に新しい文書が足されると、`include` �
 
 `tools/test/` の `help-catalog.test.ts` と `help-catalog.integration.test.ts` が、次のどれかで落とす。前の 1 つは、誤りの種類ごとのテストと、nd-factory の分を見る。後の 1 つは、ai-plugins を取って両方を見るので、`check-static` の結合のテストで動かす。
 
+`apps/web/test/help-catalog-samples.integration.test.ts` は、目次にある文書の例のコードに、操作の見本と同じ値を引用符で囲んで書いていると落とす。同じ誤りはフロントのビルドの後の検査も落とすので、ビルドの前に見つけるためにある。ai-plugins を取るので、これも `check-static` の結合のテストで動かす。
+
 | 落とすもの | 見る範囲 |
 | --- | --- |
 | 2 つのデータの形の誤り（NDF の形との食い違いを含む）、`id` の重なり、`first` が 1 つでない、片方にだけある行 | 2 つのデータの全体 |
