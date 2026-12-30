@@ -5,6 +5,7 @@ import { useI18n } from "../../i18n/context.ts";
 import type { Translator } from "../../i18n/translate.ts";
 import { issueRefText } from "../../ui/github-ref.tsx";
 import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
+import { UrlText } from "../../ui/url-text.tsx";
 import type { Approval } from "./approval-material.tsx";
 import { type DesignRow, DocumentLink, Files, type KnownDesign, MockImage } from "./design-material.tsx";
 import { DiffText } from "./diff-text.tsx";
@@ -108,20 +109,20 @@ function RowBody({ row, approval }: { row: DesignRow; approval: Approval }) {
   if (row.state === "unavailable") {
     return (
       <>
-        <p>{t("screens.approvalDetail.designs.unavailable", { reason: row.reason })}</p>
+        <p><UrlText text={t("screens.approvalDetail.designs.unavailable", { reason: row.reason })} /></p>
         {approval.gate === "merge" ? null : <p>{t("screens.approvalDetail.designs.seePulls")}</p>}
       </>
     );
   }
   if (state === "same") return <p>{t("screens.approvalDetail.designs.same")}</p>;
-  if (state === "none") return <p>{t("screens.approvalDetail.designs.none", { detail: row.detail ?? t("screens.approvalDetail.told.noneShort") })}</p>;
+  if (state === "none") return <p><UrlText text={t("screens.approvalDetail.designs.none", { detail: row.detail ?? t("screens.approvalDetail.told.noneShort") })} /></p>;
   if (row.state === "none") return null;
   const { approved, changes, detail, pr } = row;
   if (approved === undefined) {
     return (
       <>
         <Files row={row} projectId={approval.project_id} chaptersKey="screens.approvalDetail.designs.changedChapters" />
-        {detail === undefined ? null : <p className="nd-note">{t("screens.approvalDetail.designs.noChapters", { detail })}</p>}
+        {detail === undefined ? null : <p className="nd-note"><UrlText text={t("screens.approvalDetail.designs.noChapters", { detail })} /></p>}
       </>
     );
   }

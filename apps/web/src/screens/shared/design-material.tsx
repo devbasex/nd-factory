@@ -9,8 +9,8 @@ import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { documentsPath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
-import { RefText } from "../../ui/github-ref.tsx";
 import { openModal } from "../../ui/open-modal.ts";
+import { UrlText } from "../../ui/url-text.tsx";
 import type { Approval } from "./approval-material.tsx";
 import { useReturnPlace } from "./return-place.ts";
 
@@ -145,7 +145,7 @@ export function Files({ row, projectId, chaptersKey = "screens.approvalDetail.de
                   {t("screens.approvalDetail.designs.chapter", { path, chapter })}
                 </DocumentLink>
                 <br />
-                <RefText text={change} />
+                <UrlText text={change} />
               </li>
             ))}
           </ul>
@@ -191,7 +191,7 @@ export function DesignMaterial({ approval }: { approval: Approval }) {
             <Files row={row} projectId={approval.project_id} />
           ) : (
             <p className="nd-note">
-              {row.state === "none" ? t("screens.approvalDetail.told.none", { detail: row.detail }) : t("screens.approvalDetail.told.unavailable", { reason: row.reason })}
+              <UrlText text={row.state === "none" ? t("screens.approvalDetail.told.none", { detail: row.detail }) : t("screens.approvalDetail.told.unavailable", { reason: row.reason })} />
             </p>
           )}
         </div>
