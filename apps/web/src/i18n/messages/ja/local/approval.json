@@ -4,6 +4,9 @@
       "read": "承認資料を読む",
       "ask": "質問する",
       "askDraft": "「{{title}}」の承認資料について質問です。",
+      "askDraftId": "- ID: {{id}}（全文は `{{command}}` で読めます）",
+      "askDraftKind": "- 区分: {{kind}}",
+      "askDraftTarget": "- 対象: {{target}}",
       "waiting": "承認待ち",
       "empty": "この会話で待っている承認はありません。",
       "noRun": "この実行は見つかりません"

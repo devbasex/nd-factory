@@ -4,6 +4,9 @@
       "read": "Read the approval material",
       "ask": "Ask a question",
       "askDraft": "I have a question about the approval material for \"{{title}}\".",
+      "askDraftId": "- ID: {{id}} (run `{{command}}` to read the full text)",
+      "askDraftKind": "- Type: {{kind}}",
+      "askDraftTarget": "- Target: {{target}}",
       "waiting": "Waiting for approval",
       "empty": "No approval is waiting in this conversation.",
       "noRun": "This run was not found"

@@ -5,6 +5,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { closeNotices } from "../../sw/close-notices.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
+import { CopyButton } from "../../ui/copy-button.tsx";
 import { useUnsaved } from "../../ui/draft.ts";
 import { DetailList, type DetailListProps } from "../../ui/detail-list.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
@@ -15,6 +16,7 @@ import { FieldError } from "../../ui/text-field.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { keptDrafts } from "../local/kept-draft.ts";
 import { SessionFeedContext, useIsHeld } from "../local/session-feed.ts";
+import { questionIdOf } from "./approval-ask.tsx";
 import { type Approval, CATEGORY_KEYS, GATE_KEYS, issueOf, Material } from "./approval-material.tsx";
 import { type Decision, DecisionStatus, forgetAnswerDraft, KeptAnswerContext, projectNameOf, ReasonField, useAnswerDraft, useDecision, Waiting } from "./decision.tsx";
 import { DesignImageContext, type DesignImageLoader, designImageLoader } from "./design-material.tsx";
@@ -144,6 +146,7 @@ function Heading({ approval, frame, now }: { approval: Approval; frame: FrameSta
   const repositories = approval.gate === "issue_request" ? [] : [...new Set([...approval.issues.map((ref) => issueOf(ref).repository), ...(approval.place === null ? [] : [approval.place.repository])])];
   // 承認の区分（要求の承認・設計の承認・リリースの承認）。区分に当たらない依頼（質問・検証依頼など）は承認と呼ばず、区分の行を出さない
   const category = APPROVAL_CATEGORIES[approval.gate];
+  const questionId = questionIdOf(approval);
   return (
     <section>
       <p>
@@ -155,6 +158,7 @@ function Heading({ approval, frame, now }: { approval: Approval; frame: FrameSta
           { name: t("screens.decision.items.project"), value: projectNameOf(frame, approval.project_id) },
           ...(repositories.length === 0 ? [] : [{ name: t("screens.approvalDetail.items.repository"), value: repositories.join(" ") }]),
           ...(approval.waiting_since === null ? [] : [{ name: t("screens.decision.items.waitingSince"), value: <Waiting since={approval.waiting_since} now={now} /> }]),
+          ...(questionId === null ? [] : [{ name: t("screens.approvalDetail.items.questionId"), value: <CopyButton text={questionId} shown={questionId} labelKey="screens.approvalDetail.copyQuestionId" values={{ id: questionId }} /> }]),
         ]}
       />
     </section>
