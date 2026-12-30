@@ -6,7 +6,8 @@ import { loadProject } from "../../projects/rows.ts";
 import { accountSecretRows } from "../../secrets/delivery.ts";
 import type { LocalDeps } from "../deps.ts";
 import { isWorkSession, readContainers } from "../consultations.ts";
-import { ownMachine } from "../inputs.ts";
+import { isClaudeEnded } from "../held-inputs.ts";
+import { ownMachine, readInputs } from "../inputs.ts";
 import { chooseClouds } from "../session-clouds.ts";
 import { chooseSecrets } from "../session-secrets.ts";
 import { restartStart } from "../session-restarts.ts";
@@ -48,7 +49,9 @@ export const resume = (deps: LocalDeps): Change => async (row, ctx, machine, ite
   if (item.to_machine_id !== undefined && item.to_machine_id !== row.machine_id) return await startMove(deps, row, ctx, item, item.to_machine_id);
   if (row.state === "stopping") return await cancelStop(deps, row, ctx, machine);
   if (row.state === "deleting" || row.state === "moved") return STATE_MISMATCH;
-  if (row.state !== "stopped" && row.state !== "failed") return accepted(row);
+  // コンテナは動いているが Claude Code だけが終わったセッションは、始め直す
+  const isEnded = row.state === "running" && row.instruction === null && isClaudeEnded(row, await readInputs(ctx.db, row.machine_id, ctx.clock.epochMs()));
+  if (row.state !== "stopped" && row.state !== "failed" && !isEnded) return accepted(row);
   return await startAgain(deps, row, ctx, machine, item);
 };
 

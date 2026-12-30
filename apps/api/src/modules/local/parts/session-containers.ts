@@ -4,15 +4,18 @@ import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { containersHeartbeat, firstMessagesHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, readableSessions, restedResumes, type SecretsGivenNotice, sessionContainersHandlers, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionPlugins, sessionProjects, sessionReportsCreate, sessionSecretsWanted, sessionsResume } from "../containers.ts";
 import type { LocalDeps } from "../deps.ts";
+import { wantedResumes } from "../session-containers/message-resumes.ts";
 import { queueRunViewed } from "../queue-views.ts";
 
 type MachineRoutes = {
   // セッションのコンテナとキュー（session-containers/）。この 5 つは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
-  readonly containersHeartbeat: typeof containersHeartbeat;
+  readonly containersHeartbeat: (db: Db, owned: Parameters<typeof containersHeartbeat>[1], sessions: Parameters<typeof containersHeartbeat>[2], nowMs: number, resumeWanted?: () => Promise<boolean>) => Promise<boolean>;
   // 満杯で Docker が止まる前に動いていたセッションの再開（#1762）。containersHeartbeat の後に呼び、行ごとに自分で書く
   readonly sessionsResume: (ctx: Parameters<typeof sessionsResume>[1], ident: Parameters<typeof sessionsResume>[2], sessionIds: readonly string[]) => ReturnType<typeof sessionsResume>;
   // 休ませた PC を戻したときの、止めたセッションの再開（pc-stop.md の「戻す」）
   readonly restedResumes: typeof restedResumes;
+  // 人の文が再開を求めたセッションの再開（#3599）。止まった知らせ・Claude Code が終わった知らせを行に書いた後に呼び（ハートビートでは containersHeartbeat が、印のあるときだけ呼ぶ）、行ごとに自分で書く
+  readonly wantedResumes: (ctx: Parameters<typeof wantedResumes>[1], ident: Parameters<typeof wantedResumes>[2], isActual: boolean) => ReturnType<typeof wantedResumes>;
   readonly queuesHeartbeat: typeof queuesHeartbeat;
   // 始めるときに添えた最初の文を、始めた会話へ送る。containersHeartbeat の後に呼び、行ごとに自分で書く
   readonly firstMessagesHeartbeat: typeof firstMessagesHeartbeat;
@@ -34,9 +37,10 @@ type MachineRoutes = {
 };
 
 export const machineRoutes = (deps: LocalDeps): MachineRoutes => ({
-  containersHeartbeat: (db, ident, sessions, nowMs) => containersHeartbeat(db, ident, sessions, nowMs, deps.editors, deps.carries),
+  containersHeartbeat: (db, ident, sessions, nowMs, resumeWanted) => containersHeartbeat(db, ident, sessions, nowMs, deps.editors, deps.carries, resumeWanted),
   sessionsResume: (ctx, ident, sessionIds) => sessionsResume(deps, ctx, ident, sessionIds),
   restedResumes: (db, machine, mark, nowMs) => restedResumes(db, machine, mark, nowMs, deps.carries),
+  wantedResumes: (ctx, ident, isActual) => wantedResumes(deps, ctx, ident, isActual),
   queuesHeartbeat,
   firstMessagesHeartbeat,
   sessionDocumentPlaces,

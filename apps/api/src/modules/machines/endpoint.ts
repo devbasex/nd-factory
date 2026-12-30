@@ -320,6 +320,15 @@ async function inputsList(exchange: Exchange): Promise<HttpResponse> {
   return listed === null ? problem(400, "body_invalid") : commitAndReply(exchange, [...ownAudit()], async () => listed);
 }
 
+// 人の文が再開を求めたセッションに、始める指示を出す（#3599）。知らせは確定しているので、失敗しても投げず、次のハートビートで続ける
+async function resumeWanted({ auth, deps, local, log }: Exchange): Promise<void> {
+  try {
+    await local.wantedResumes({ db: deps.db, clock: deps.clock }, auth, false);
+  } catch (error) {
+    log.warn("人の文で再開を指示できない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
+  }
+}
+
 // 結果を確定させた後に、届け終えた入力の画像を一時置き場から消す。別のセッションから送った文が渡らなければ、送り元への知らせも同じトランザクションで残す
 async function inputResultsCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, ownAudit, auditOf, log, nowMs } = exchange;
@@ -329,6 +338,7 @@ async function inputResultsCreate(exchange: Exchange): Promise<HttpResponse> {
   const notices = await local.sessionMessageFailedWrites(deps.db, auth.userId, recorded.failed, deps.clock, (targetIds) => auditOf({ operation: "local_inputs.create", targetIds }));
   return commitAndReply(exchange, [...recorded.writes, ...starts, ...notices.writes, ...ownAudit()], async () => {
     await Promise.all(notices.machineIds.map((machineId) => local.wakeForInput(deps.db, auth.userId, machineId)));
+    if (recorded.hasStopped) await resumeWanted(exchange);
     // 消しそこねても、結果は確定している。残った画像は、置き場のライフサイクルが 1 日の後に消す
     await local.removeInputImages(recorded.ended).catch((error: unknown) => log.warn("届けた画像を一時置き場から消せない", { machine_id: auth.machineId, input_ids: recorded.ended.map(({ input_id }) => input_id), error: error instanceof Error ? error.name : "unknown" }));
     return { results: recorded.results };
@@ -398,7 +408,11 @@ async function sessionReportsCreate(exchange: Exchange): Promise<HttpResponse> {
   if (!reports.success) return problem(400, "body_invalid");
   // 後から渡したシークレットを会話へ知らせた文は、会話の文を作る操作として 1 行ずつ残す（ハートビートの自動の依頼と同じ）
   const notice = { userId: auth.userId, clock: deps.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) };
-  return commitAndReply(exchange, [...ownAudit()], async () => ({ results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs, notice, log) }));
+  return commitAndReply(exchange, [...ownAudit()], async () => {
+    const results = await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs, notice, log);
+    if (reports.data.reports.some(({ kind }) => kind === "stopped")) await resumeWanted(exchange);
+    return { results };
+  });
 }
 
 // セッションに渡すシークレットと、クラウドの 1 時間の証明と、ミッションの証明と、コネクタの証明。渡した記録と要求の照合を 1 回のトランザクションで確定させてから、包んだ値を返す。

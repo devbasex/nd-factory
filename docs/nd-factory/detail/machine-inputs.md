@@ -92,16 +92,16 @@ sequenceDiagram
 | `failed` | 渡せなかった。端末で先に答えたか、問いが閉じたか、会話が文を受け取れないか、hook が受け取った文が会話ログに載らない。文には、[届いていないと確かか](machine-messages.md#渡せなかった文の見分け) を `failure` で添える | 文だけは、フロントで消すと `withdrawn` |
 | `withdrawn` | 取り下げた。会話に渡る前に手元で外した。または、渡せなかった文をフロントで消した | — |
 
-- 答えも文も、作ってから 24 時間で捨てる。hook も同じ長さだけ待つ。[一時停止](../session-pause.md#文と答え) の間は、長く止めても文が消えないように 30 日へ延ばし、[添えた画像](machine-messages.md#画像で守ること) も同じ長さだけ残す
+- 答えも文も、作ってから 24 時間を過ぎたら渡さない。hook も同じ長さだけ待つ。答えは捨て、人が送った文は [「渡せなかった」として残す](machine-messages.md#渡す期限)。[一時停止](../session-pause.md#文と答え) の間は、長く止めても文が消えないように 30 日へ延ばし、[添えた画像](machine-messages.md#画像で守ること) も同じ長さだけ残す
 
 ### 手元の会話へ送る操作
 
 | 操作 | 決まり |
 | --- | --- |
-| `local_inputs.create`・`local_input_images.create`・`local_inputs.withdraw`・`local_inputs.interrupt` | 持ち主本人のログインと [ミッションの証明](../mission-freedom.md#受ける側でできていること) だけを受ける。ほかの人には 404、委任には 403 `human_only` を返す。ミッションの証明では、問いに答えられない。[開発者モードの接続](browser-connections.md#開発者モードの接続からの要求) の AI は答えられ、本人の答えとして渡る。MCP のツールにしない（I31）。`local_inputs.create` に添えた機能の名前（`feature`）は [機能の使われ方](../feature-usage.md#トグルと操作の対応) を数えるためのもので、操作の記録だけに残し、入力の行にも nd ランタイムにも渡さない |
+| `local_inputs.create`・`local_input_images.create`・`local_inputs.withdraw`・`local_inputs.interrupt` | 持ち主本人のログインと [ミッションの証明](../mission-freedom.md#受ける側でできていること) だけを受ける。止まっているセッションへ人が文を送ると、[再開も指示する](machine-messages.md#止まっているセッションへの文)。ほかの人には 404、委任には 403 `human_only` を返す。ミッションの証明では、問いに答えられない。[開発者モードの接続](browser-connections.md#開発者モードの接続からの要求) の AI は答えられ、本人の答えとして渡る。MCP のツールにしない（I31）。`local_inputs.create` に添えた機能の名前（`feature`）は [機能の使われ方](../feature-usage.md#トグルと操作の対応) を数えるためのもので、操作の記録だけに残し、入力の行にも nd ランタイムにも渡さない |
 | `local_inputs.list` | 会話 1 つの答え・文と状態を返す。範囲を選んだ委任も読める。本人のログインかミッションの証明で読んだとき、作って 10 秒以内の渡す前のものがあれば、そのマシンへ WebSocket で知らせる |
 | `/v1/machine/local_inputs/list` | 渡す前と渡している途中の答えと文を、古い順に 16 個まで返す。文は会話ごとに 1 つずつで、渡す前の [返事の要らない知らせ](machine-messages.md#切り替えと停止の間の文) は、ほかの入力の後に回す。文は、受け取れる版の nd ランタイム（要求に `messages` を付ける）にだけ返す。[応答の停止](#フロントから応答を止める) も、受け取れる版（`interrupts` を付ける）にだけ返す。[文の取り消しを兼ねた停止](#渡し始めた後の文を取り消す) は、`message_cancel` を知らせた nd ランタイムにだけ返す。[画像を添えた文](machine-messages.md#会話の文に画像を添える) は、`images` を知らせた nd ランタイムにだけ返す。[別のセッションから届いた文](session-messages.md)・[送った文が渡らなかったことの知らせ](session-messages.md#渡らなかったことの知らせ)・[受け入れテストの依頼](acceptance-tests.md#始める) も、それぞれを読めると名乗った版にだけ返す。[一時停止](../session-pause.md#文と答え) の間のセッションの分は、応答の停止も含めて再開するまで返さず、ハートビートの `has_inputs` でも知らせない |
-| `/v1/machine/local_input_results/create` | 渡した結果を記す。今の状態と合わないものは `closed` を返し、nd ランタイムはその入力を捨てる |
+| `/v1/machine/local_input_results/create` | 渡した結果を記す。今の状態と合わないものは `closed` を返し、nd ランタイムはその入力を捨てる。渡す前の文にも `pending` を送れ、[待たせている理由](machine-messages.md#文を待たせる理由) を `held` で添える。付けない `pending` は、前の理由を消す |
 
 知らせを作る操作でなく読む操作で送るのは、確定の前に送ると、nd ランタイムが先に読んで取りこぼすためである。フロントは作った直後に読み直す。届かなくても、ハートビートの応答の `has_inputs` で気づく。10 秒でやめるのは、再開を待つ文で起こし続けると、会話のチャンクを送る番が来なくなるためである。
 

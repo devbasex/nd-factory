@@ -27,6 +27,7 @@ const RESULT_TEXTS: Readonly<Record<Refusal["result"], string>> = {
 };
 const NEXT_TEXTS: Readonly<Record<Refusal["next"], string>> = {
   fix: "内容を直して、出し直してください",
+  unblock: "妨げを取り除くと続くので、出し直さないでください",
   wait: "待てば続くので、出し直さないでください",
   update: "nd ランタイムを更新してください",
   register: "必要なものを登録するか接続してください",

@@ -12,6 +12,7 @@ describe("断った・待たせた・減らした結果の形", () => {
   it.each([
     ["上限の数を持つ断り", MEMORY],
     ["待たせている結果", { result: "held", reason: "machine_offline", next: "wait" }],
+    ["人が妨げを除けば続く、待たせている結果", { result: "held", reason: "terminal_draft", next: "unblock" }],
     ["残りの数を持つ、減らした結果", { result: "reduced", reason: "too_many_items", next: "none", detail: { remaining: 3 } }],
   ])("受ける: %s", (_label, value) => {
     expect(refusal.parse(value)).toEqual(value);
