@@ -301,6 +301,11 @@ describe("nd ランタイムが返しを受け渡す", () => {
     expect(await outcomeOf(item, undefined, async () => null)).toMatchObject({ result: "failed" });
   });
 
+  it("待たせている依頼への返しは、受けたことにせず、理由のコードの付いた断りにする（#3493）", async () => {
+    const escalate = { request_id: REQUEST_ID, container_id: SESSION, digest: DIGEST, action: "escalate", relay: RELAY } as unknown as PlacedTriage;
+    expect(await outcomeOf(escalate, { result: "held", reason: "repository_unregistered", next: "register" }, async () => null)).toEqual({ result: "refused", status: 409, reason: "repository_unregistered" });
+  });
+
   it("元の質問の選択肢に当たらない選択肢を持つ取り次ぎの資料が断られたら、当たらない選択肢と使える選択肢の名前を添える（#1489）", async () => {
     const options = [
       { label: "承認する", description: "そのまま進める" },

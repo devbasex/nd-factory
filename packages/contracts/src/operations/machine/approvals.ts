@@ -3,6 +3,7 @@ import { idOf } from "../../ids.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, unreadWaitings, VERIFY_STEPS_MAX } from "../../rows/decisions.ts";
 import { substitution } from "../../rows/local/acceptance-environments.ts";
+import { heldRefusal, refusal } from "../../refusal.ts";
 import { githubRepo, issueTracker, utcDateTime } from "../../values.ts";
 import { ownedBy, PERIODIC } from "../marks.ts";
 import { requestIntervalSeconds } from "./shared.ts";
@@ -25,8 +26,12 @@ const approvalIdent = { container_id: idOf("ses"), repository: githubRepo, issue
 // tracker は依頼のリポジトリのチケットの管理先で、GitHub でないときだけ付ける（#2359）
 export const approvalRequest = z.strictObject({ ...approvalIdent, pr: z.int().min(1).nullable(), step: ISSUE_STEP, what: z.string().min(1).max(200), digest: sha256Hex, material: approvalMaterial, issuer: approvalIssuer.optional(), tracker: issueTracker.optional() });
 export type ApprovalRequest = z.infer<typeof approvalRequest>;
-// closed は、その承認をもう待っていない。何も変えない
-export const approvalResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), request_interval_seconds: requestIntervalSeconds });
+// closed は、その承認をもう待っていない。何も変えない。held（リポジトリが未登録など）と refused は、理由と次にすることを添える。
+// 使える機能 approval_refusals を知らせない版は読めないので、API は知らせる版にだけ返す（#3493）
+export const approvalResponse = z.discriminatedUnion("result", [
+  z.strictObject({ result: z.enum(["recorded", "closed"]), request_interval_seconds: requestIntervalSeconds }),
+  refusal.extend({ result: refusal.shape.result.extract(["refused", "held"]), request_interval_seconds: requestIntervalSeconds }),
+]);
 
 // セッションのコンテナごとの、今待っている承認の要約値。読めなかったコンテナは載せない（サーバーは前の依頼を保つ）。
 // complete は、待っているものを全部読めて、切ってもいなければ真。偽なら、サーバーは digests に無い依頼を取り消さず、確かめられない依頼として残す。
@@ -37,6 +42,8 @@ export type WaitingPlace = z.infer<typeof waitingPlace>;
 // 依頼をまだ作っていない承認。nd ランタイムは machine.approvals.create で承認資料を送る
 export const wantedApproval = z.object({ container_id: idOf("ses"), digest: sha256Hex });
 export type WantedApproval = z.infer<typeof wantedApproval>;
+// 届いているが、リポジトリの登録などが済むまで回答できない承認
+export const heldApproval = heldRefusal.pick({ reason: true, next: true }).extend({ container_id: idOf("ses"), digest: sha256Hex });
 
 // 1 回のやりとりに載る答えの数
 export const APPROVAL_ANSWERS_MAX = 64;
