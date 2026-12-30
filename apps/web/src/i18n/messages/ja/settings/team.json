@@ -23,6 +23,7 @@
       "incomingCount_one": "受け入れ待ち {{count}} 件",
       "incomingCount_other": "受け入れ待ち {{count}} 件",
       "openProjects": "プロジェクトの一覧を開く",
+      "external": "外部サービス",
       "connectors": "コネクタ",
       "connectorCount_one": "{{count}} 種類を使えます",
       "connectorCount_other": "{{count}} 種類を使えます",

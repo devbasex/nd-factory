@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buttonNamed, click, typeInto, unmountAll } from "./support/render.tsx";
 import { deviceOf, handlerOf, list, pressQuick, PROJECT, PROJECT_ID, REPOSITORIES, resetBrowser, rowsReady, section, settingsScreen, TEAM_B, type Row, until } from "./support/project-settings-world.tsx";
 
-// プロジェクトの設定の 8 項目の行と、足りないものの欄（docs/nd-factory/project-settings.md の「項目の行」。#2317）
+// プロジェクトの設定の 項目の行と、足りないものの欄（docs/nd-factory/project-settings.md の「項目の行」。#2317）
 
 beforeEach(resetBrowser);
 afterEach(unmountAll);
@@ -31,7 +31,7 @@ const need = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part=
 const opened = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>("[data-item]")].filter((el) => el.querySelector(".nd-settings-head")?.getAttribute("aria-expanded") === "true").map((el) => el.dataset["item"]);
 const toggle = (host: HTMLElement, id: string) => click(row(host, id).querySelector(".nd-settings-head"));
 
-describe("8 項目の印と今の値", () => {
+describe("項目の印と今の値", () => {
   it("済んでいれば、どの項目も設定済みと今の値を出し、足りないものは無いと出す", async () => {
     const transfer = { transfer_id: "trf_a", to_team_id: TEAM_B, to_team_name: "acme-lab", state: "waiting", created_at: "2026-01-02T03:00:00.000Z" };
     const { host } = settingsScreen(world({ project: { shared_document_repository: "acme/reports", cloud_federation: { ...CLOUD, aws: AWS }, transfer }, secrets: [secret(1, "SLACK_BOT_TOKEN"), secret(2, "NPM_TOKEN")], pulls: [pull("merged")] }));
@@ -39,9 +39,9 @@ describe("8 項目の印と今の値", () => {
     expect(rows(host)).toEqual([
       ["repositories", "done", "acme/web ・ サブ 1 件"],
       ["secrets", "done", "SLACK_BOT_TOKEN ・ NPM_TOKEN"],
+      ["cloud-federation", "done", "AWS"],
       ["shared-documents", "done", "acme/reports"],
       ["session-image", "done", expect.stringContaining("マージ")],
-      ["cloud-federation", "done", "AWS"],
       ["name", "done", PROJECT["name"]],
       ["assignment", "done", "acme ・ acme-lab へ移管（受け入れ待ち）"],
       ["danger", "unknown", "元に戻せない操作"],
@@ -54,14 +54,14 @@ describe("8 項目の印と今の値", () => {
     await until(() => expect(row(host, "session-image").dataset["itemState"]).toBe("unset"));
     expect(rows(host).slice(1, 5)).toEqual([
       ["secrets", "unset", "シークレットはまだありません"],
+      ["cloud-federation", "unset", "設定されていません"],
       ["shared-documents", "unset", "設定されていません"],
       ["session-image", "unset", "この設定から作成した Pull Request はありません"],
-      ["cloud-federation", "unset", "設定されていません"],
     ]);
-    expect([...need(host).querySelectorAll("button")].map((b) => b.textContent)).toEqual(["シークレット", "共有文書の置き場", "セッションのイメージ", "クラウドの連携"]);
+    expect([...need(host).querySelectorAll("button")].map((b) => b.textContent)).toEqual(["シークレット", "クラウドの連携", "共有文書の置き場", "セッションのイメージ"]);
     expect(need(host).querySelector("strong")).toBeNull();
     // 名前を押すと、その項目が開き、見出しへフォーカスが移る
-    click(need(host).querySelectorAll("button")[3]);
+    click(need(host).querySelectorAll("button")[1]);
     expect(opened(host)).toEqual(["cloud-federation"]);
     expect(document.activeElement).toBe(row(host, "cloud-federation").querySelector(".nd-settings-head"));
   });
@@ -210,7 +210,7 @@ describe("項目の行の動き", () => {
   it("メンバーには、行のボタン・足りないものの欄・セッションのイメージ・危険な操作を出さない", async () => {
     const { host, named } = settingsScreen(world({ secrets: [secret(1, "NPM_TOKEN", false)] }), { role: "member" });
     await until(() => expect(row(host, "secrets").dataset["itemState"]).toBe("action"));
-    expect(rows(host).map(([id]) => id)).toEqual(["repositories", "secrets", "shared-documents", "cloud-federation", "name", "assignment"]);
+    expect(rows(host).map(([id]) => id)).toEqual(["repositories", "secrets", "cloud-federation", "shared-documents", "name", "assignment"]);
     expect(host.querySelectorAll('[data-part="quick"], [data-part="need"], [data-part="next"]')).toHaveLength(0);
     expect(host.querySelector('[data-part="owner-only"]')?.textContent).toContain("変更できるのはオーナーだけです");
     expect(host.querySelector('[data-part="project-team"]')?.textContent).toBe("acme ・ メンバー");

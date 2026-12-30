@@ -93,6 +93,17 @@ a.nd-settings-head {
   margin: 0;
   padding: 0;
 }
+/* まとまりの項目。見出しのあるときだけ、左の線で、続く項目と分ける */
+.nd-settings-group:has(> h2) {
+  margin-block: var(--space-3);
+  padding-inline-start: var(--space-2);
+  border-inline-start: 2px solid var(--color-border);
+}
+.nd-settings-group > h2 {
+  margin: 0;
+  padding-inline: var(--space-2);
+  font-size: var(--font-size-note);
+}
 .nd-settings-item {
   /* 状態の印の幅と、印から項目名までの間隔。開いた中身の左端を項目名にそろえるのに使う */
   --nd-settings-mark-size: 1.5em;

@@ -4,6 +4,7 @@ import { assignmentCodec, githubFlowCodec, githubInstallationCodec, primaryRepos
 import { accountGroupsCodec } from "./rows/account-groups.ts";
 import { auditCodec } from "./rows/audit.ts";
 import { costRecordCodec } from "./rows/usage.ts";
+import { mfaChallengeCodec, mfaConfirmationCodec, mfaMethodCodec, mfaRecoveryCodec, mfaSummaryCodec } from "./rows/mfa.ts";
 import { allowedDomainCodec, browserPresenceCodec, cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, localBrowserCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, pluginCodec, sessionRevocationCodec, understandingCodec, userCodec } from "./rows/users.ts";
 import { CONNECTOR_ROWS } from "./rows/connectors.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
@@ -15,6 +16,7 @@ import { subPatrolPointerCodec } from "./rows/local/sub-patrols.ts";
 import { acceptanceStartCodec, acceptanceTestCodec, acceptanceTestsCodec } from "./rows/local/acceptance-tests.ts";
 import { browserConnectionCodec } from "./rows/local/browser-connections.ts";
 import { localEnvCodec } from "./rows/local/local-envs.ts";
+import { machineMarkCodec, sessionMarkCodec } from "./rows/local/change-marks.ts";
 import { detachChangesCodec } from "./rows/local/machine-detaches.ts";
 import { machineAuthCodec, machineBytesCodec, machineFormsCodec, machineProofCodec, machineProofsBeforeCodec, machinePulseCodec } from "./rows/local/machine-parts.ts";
 import { missionTokenCodec } from "./rows/local/mission-tokens.ts";
@@ -129,7 +131,7 @@ function table(purpose: TablePurpose, opts: { sortKey?: boolean; ttl?: boolean; 
 
 export const TABLES = defineTables([
   table("users", {
-    // ログインをつなぐ流れの行・セッションの取り消しの行・使った認可コードの印の行・Chrome でフロントを開いていることの行が TTL で消える
+    // ログインをつなぐ流れの行・セッションの取り消しの行・使った認可コードの印の行・多要素認証の問いと確認済みと登録し直しの行・Chrome でフロントを開いていることの行が TTL で消える
     ttl: true,
     // メールアドレスから利用者の候補を引く（saas_users.get。#1752）。account_label のある行（ログインの組と、ログインをつなぐ流れ）だけが載る
     indexes: [{ name: "account-labels", partitionKey: "account_label", sortKey: "user_id", projection: ["email_verified"] }],
@@ -151,6 +153,11 @@ export const TABLES = defineTables([
       { name: "browser_presence", skPattern: new RegExp(`^BROWSER_PRESENCE#${ID}$`), codec: browserPresenceCodec, writes: "overwrite" },
       { name: "plugin", skPattern: new RegExp(`^PLUGIN#${ID}$`), codec: pluginCodec, writes: "overwrite" },
       { name: "understanding", skPattern: /^UNDERSTANDING#[a-z_]+#.+$/, codec: understandingCodec, writes: "append" },
+      { name: "mfa_summary", skPattern: /^MFA$/, codec: mfaSummaryCodec, writes: "overwrite" },
+      { name: "mfa_method", skPattern: new RegExp(`^MFA#${ID}$`), codec: mfaMethodCodec, writes: "overwrite" },
+      { name: "mfa_challenge", skPattern: new RegExp(`^MFA_CHALLENGE#${ID}$`), codec: mfaChallengeCodec, writes: "append" },
+      { name: "mfa_confirmation", skPattern: new RegExp(`^CONFIRMED#${ID}$`), codec: mfaConfirmationCodec, writes: "overwrite" },
+      { name: "mfa_recovery", skPattern: new RegExp(`^MFA_RECOVERY#${ID}$`), codec: mfaRecoveryCodec, writes: "append" },
       { name: "account_groups", skPattern: /^ACCOUNT_GROUPS$/, codec: accountGroupsCodec, writes: "overwrite" },
     ],
   }),
@@ -273,6 +280,8 @@ export const TABLES = defineTables([
       { name: "session_branches", skPattern: new RegExp(`^BRANCHES#${ID}$`), codec: sessionBranchesCodec, writes: "overwrite" },
       // 前に答えた問い（同じ問いへ前の答えを送り直すための索引。行の形は rows/decisions.ts）
       { name: "answered_digest", skPattern: new RegExp(`^ANSWERED#${ID}#[0-9a-f]{64}$`), codec: answeredDigestCodec, writes: "overwrite" },
+      { name: "machine_mark", skPattern: /^MARK$/, codec: machineMarkCodec, writes: "overwrite" },
+      { name: "session_mark", skPattern: new RegExp(`^MARK#${ID}$`), codec: sessionMarkCodec, writes: "overwrite" },
       { name: "session_queue", skPattern: new RegExp(`^QUEUE#${ID}$`), codec: sessionQueueCodec, writes: "overwrite" },
       { name: "session_editor", skPattern: new RegExp(`^EDITOR#${ID}$`), codec: sessionEditorCodec, writes: "overwrite" },
       { name: "local_env", skPattern: new RegExp(`^LOCAL_ENV#${ID}$`), codec: localEnvCodec, writes: "overwrite" },

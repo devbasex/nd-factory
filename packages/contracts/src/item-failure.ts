@@ -31,6 +31,8 @@ export function itemFailure<const RS extends readonly [ReasonDef, ...ReasonDef[]
       fields: z.array(z.string()).optional(),
       // 本人が押すページの URL。ミッションの証明を断ったときだけ付く
       ...(r.code === "human_only" ? { url: z.url().optional() } : {}),
+      // コードをまた受ける時刻。パスキーか控えのコードで通るまで受けないときは null
+      ...(r.code === "code_locked" ? { locked_until: z.iso.datetime().nullable().optional() } : {}),
       // 今の値・上限・減らし方。待っても通らない上限の理由だけが持てる
       ...(r.ground === "capacity" ? { capacity: capacity.optional() } : {}),
     }),

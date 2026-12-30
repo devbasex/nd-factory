@@ -32,8 +32,8 @@ export type OperationShape<I extends z.ZodType = z.ZodType, R extends SuccessEnv
 export type OperationRow<N extends string, S extends OperationShape | undefined> =
   S extends OperationShape<infer I, infer R> ? OperationDef<N, I, R> : PendingOperation<N>;
 
-// 表の列の外から足す印（席の役割ごとの操作・冪等の鍵・全部か無か・要素ごとの人だけ・ミッションの証明に閉じるか・つないだタブに閉じるか・アイテムに秘密の値を含むか・要求の中で外へ働きかけるか・定期の通信か・操作の記録に残す ID の項目）
-export type ExtraMarks = Pick<Marks, "ownerOnly" | "idempotencyKey" | "allOrNothing" | "humanOnly" | "missionClosed" | "closedInTab" | "secretInput" | "syncOutbound" | "periodic" | "auditKeys">;
+// 表の列の外から足す印（席の役割ごとの操作・冪等の鍵・全部か無か・要素ごとの人だけ・ミッションの証明に閉じるか・つないだタブに閉じるか・追加認証が要るか・アイテムに秘密の値を含むか・要求の中で外へ働きかけるか・定期の通信か・操作の記録に残す ID の項目）
+export type ExtraMarks = Pick<Marks, "ownerOnly" | "idempotencyKey" | "allOrNothing" | "humanOnly" | "missionClosed" | "closedInTab" | "stepUp" | "secretInput" | "syncOutbound" | "periodic" | "auditKeys">;
 
 export const IDEMPOTENT = { idempotencyKey: true } as const satisfies ExtraMarks;
 export const OWNER_ONLY = { ownerOnly: true } as const satisfies ExtraMarks;
@@ -48,6 +48,8 @@ export const missionClosed = (path: MissionClosed["path"], when: MissionClosed["
 
 // 手元の Chrome のつないだタブからは、開発者モードの接続でも呼べない操作（docs/nd-factory/local-browser.md の「開発者モード」）
 export const CLOSED_IN_TAB = { closedInTab: true } as const satisfies ExtraMarks;
+// 追加認証の要る操作（docs/nd-factory/mfa.md の「求める操作」）。ミッションの証明とつないだタブに閉じる印も要る
+export const STEP_UP = { stepUp: true } as const satisfies ExtraMarks;
 
 // 受け持つ子ごとの行の作り手。read・write・human は最後の引数に形を受け、無ければ形の未定の行を作る
 export function ownedBy(owner: IssueNumber) {
@@ -80,6 +82,14 @@ export function ownedBy(owner: IssueNumber) {
       extra: ExtraMarks = {},
       shape?: S,
     ): OperationRow<N, S> => row(name, { features, access: "write", humanOnly: "always", mcpRead, ...extra }, shape as S),
+    // 人だけの読む操作。本人の守りの状態のように、本人のログインだけに見せるもの
+    humanRead: <const N extends string, S extends OperationShape | undefined = undefined>(
+      name: N,
+      features: readonly FeatureId[],
+      mcpRead: string,
+      extra: ExtraMarks = {},
+      shape?: S,
+    ): OperationRow<N, S> => row(name, { features, access: "read", humanOnly: "always", mcpRead, ...extra }, shape as S),
     // ランナー・手元のマシン向けの HTTP のルート
     self: <const N extends string>(endpoint: Exclude<Endpoint, "user">, name: N, access: Access, extra: Pick<ExtraMarks, "auditKeys" | "periodic"> & Pick<OperationShape, "reasons"> = {}): PendingOperation<N> =>
       pending(name, { endpoint, access, ...extra }),

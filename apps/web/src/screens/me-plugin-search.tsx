@@ -73,10 +73,14 @@ function groupOf(id: PlacedId, hits: readonly Offer[], kind: PluginKind, limit: 
   return { id, rows: found.slice(0, limit), hasMore: found.length > limit, unread, total: hits.length };
 }
 
-/** 値で使うほうが向くサービスのうち、検索の語が名前の初めに当たるもの */
-function secretToolsFor(query: string, locale: Locale): readonly string[] {
+// 1 つのサービスに方法が 2 つ以上あるときの、勧める順と案内（docs/nd-factory/connectors.md の「コネクタとシークレットの違い」）。ほかのツールは、値で使うほうを先に勧める
+const TOOL_FIRST: ReadonlySet<string> = new Set(["slack", "gcp_adc", "gcp_project"]);
+const WITH_FEDERATION: ReadonlySet<string> = new Set(["aws_sso", "gcp_adc", "gcp_project"]);
+
+/** 値で使えるサービスのうち、検索の語が名前の初めに当たるもの */
+function secretToolsFor(query: string) {
   const words = wordsOf(query).filter((word) => word.length > 1);
-  return SECRET_TOOLS.filter((tool) => "names" in tool && [tool.name.ja, tool.name.en, ...(tool.aliases ?? [])].some((name) => words.some((word) => fold(name).startsWith(word)))).map((tool) => tool.name[locale]);
+  return SECRET_TOOLS.filter((tool) => "names" in tool && [tool.name.ja, tool.name.en, ...(tool.aliases ?? [])].some((name) => words.some((word) => fold(name).startsWith(word))));
 }
 
 /** 使えるコネクタの種類のうち、検索の語が名前か用途に当たるもの */
@@ -158,7 +162,9 @@ export function PluginSearch({ client, io, plugins, connectors }: Props) {
   const placed = usePlacedGroups({ client, io, plugins }, { find, kind, isFew });
   const { groups, refused, isLoading } = placed;
   const types = connectors === null || !SHOWN[kind].includes("connectors") ? [] : typesFor(connectors.types, find);
-  const tools = secretToolsFor(find, locale);
+  const tools = secretToolsFor(find);
+  const byValue = tools.length === 0 ? null : <ValueOffers names={[...new Set(tools.map(({ name }) => name[locale]))]} hasFederation={tools.some(({ id }) => WITH_FEDERATION.has(id))} />;
+  const isValueFirst = !tools.some(({ id }) => TOOL_FIRST.has(id));
   const isNothing = online && !isLoading && refused === null && [tools, types, groups].every(({ length }) => length === 0);
 
   return (
@@ -168,11 +174,12 @@ export function PluginSearch({ client, io, plugins, connectors }: Props) {
       {online ? null : <p role="status">{t("screens.plugins.add.offline")}</p>}
       {isLoading ? <p role="status">{t("common.loading")}</p> : null}
       {refused === null ? null : <Unread refused={refused} online={online} onAgain={placed.again} />}
+      {isValueFirst ? byValue : null}
       {connectors === null || types.length === 0 ? null : <ConnectorGroup {...{ types, connectors, online, onAll }} isFew={isFew("connectors")} />}
       {groups.map((group) => (
         <PlacedGroup key={group.id} {...{ group, placed, adding, online, onAll }} />
       ))}
-      {tools.length === 0 ? null : <SecretOffer tools={tools} />}
+      {isValueFirst ? null : byValue}
       {isNothing ? (
         <p role="status" data-part="nothing">
           {isIdle ? t("screens.plugins.add.none") : t("screens.plugins.add.notFound", { word: find.trim() })}
@@ -267,19 +274,25 @@ function PlacedOffer({ id, offer: { key, name, title, description, kind, place }
   );
 }
 
-/** 値で使うほうが向くサービスの、シークレットの登録への案内 */
-function SecretOffer({ tools }: { tools: readonly string[] }) {
+/** 値で使えるサービスの、シークレットの登録への案内。クラウドには、プロジェクトの「クラウドの連携」への案内を続ける */
+function ValueOffers({ names, hasFederation }: { names: readonly string[]; hasFederation: boolean }) {
   const { t } = useI18n();
-  return (
-    <div className="nd-plugin-offer" data-part="secret">
+  const offer = (part: string, badge: MessageKey, text: MessageKey, link: MessageKey, to: string) => (
+    <div className="nd-plugin-offer" data-part={part}>
       <div>
-        <strong>{tools.join(" ・ ")}</strong> <span className="nd-badge">{t("settings.secrets.title")}</span>
-        <p className="nd-note">{t("screens.plugins.add.asSecret")}</p>
+        <strong>{names.join(" ・ ")}</strong> <span className="nd-badge">{t(badge)}</span>
+        <p className="nd-note">{t(text)}</p>
       </div>
-      <Link className="nd-button" to={`${routePath("R14")}?item=secrets`}>
-        {t("screens.plugins.secrets")}
+      <Link className="nd-button" to={to}>
+        {t(link)}
       </Link>
     </div>
+  );
+  return (
+    <>
+      {offer("secret", "settings.secrets.title", "screens.plugins.add.asSecret", "screens.plugins.secrets", `${routePath("R14")}?item=secrets`)}
+      {hasFederation ? offer("federation", "screens.cloudFederation.title", "screens.plugins.add.asFederation", "screens.plugins.add.openProjects", routePath("R27")) : null}
+    </>
   );
 }
 

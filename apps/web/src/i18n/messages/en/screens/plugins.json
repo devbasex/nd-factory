@@ -3,6 +3,8 @@
     "plugins": {
       "guide": "Plugins add tools and steps for the AI, while values for commands and scripts are registered as secrets.",
       "secrets": "Open secrets",
+      "secretGuide": "Secrets are values for commands and scripts, while plugins add tools and steps for the AI.",
+      "open": "Open plugins",
       "find": "Filter what you added",
       "kinds": "Type",
       "all": "All",
@@ -97,6 +99,8 @@
         "checking": "Looking for ones with only skills ({{done}} of {{total}} checked)",
         "notSafe": "Being on the official list does not guarantee that it is safe.",
         "asSecret": "When commands or scripts use the value directly, register it as a secret",
+        "asFederation": "When everyone in a project shares the same permissions, use \"Cloud federation\" in the project settings",
+        "openProjects": "Open project settings",
         "none": "There is nothing to add right now",
         "notFound": "\"{{word}}\" was not found. Use Add to point to a GitHub repository and add from there.",
         "offline": "You're offline. You can search and add once you're online"

@@ -113,6 +113,8 @@ export const helpPath = (documentId?: string, hash = ""): string => `/help${docu
 
 /** 設定の「プラグイン」を開く path */
 export const pluginsPath = `${routePath("R14")}?item=plugins`;
+/** プラグインを検索して追加するページ */
+export const pluginAddPath = `${pluginsPath}&add=1`;
 
 /** 設定の「ndf-home」を開く path */
 export const myWorkPath = `${routePath("R14")}?item=work`;

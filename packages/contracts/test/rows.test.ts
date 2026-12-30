@@ -42,6 +42,8 @@ const LOCAL_BROWSER_ROWS = ["local_browser", "browser_presence"];
 const PLUGIN_ROWS = ["plugin"];
 // 理解の記録（#1710）で足した行
 const UNDERSTANDING_ROWS = ["understanding"];
+// 多要素認証の行（#3499）
+const MFA_ROWS = ["mfa_summary", "mfa_method", "mfa_challenge", "mfa_confirmation", "mfa_recovery"];
 // アカウントグループ（#3252）で足した行
 const ACCOUNT_GROUP_ROWS = ["account_groups"];
 // GitHub App の導入を結ぶ流れ（#5）で足した行（取引・結んだ導入）
@@ -51,7 +53,7 @@ const PRIMARY_ROWS = ["primary_repository"];
 // ログインの連携の解除（#106）で足した行（解除の予約）
 const UNLINK_ROWS = ["login_delete"];
 // 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した）
-const LOCAL_ROWS = ["session_position", "machine_auth", "machine_pulse", "machine_bytes", "machine_proof", "machine_proofs_before", "local_env", "detach_changes", "machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "project_purge_mark", "purge_mark", "runs", "session_commands", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_branches", "session_queue", "session_editor", "session_terminal", "browser_connection", "session_handoff", "session_carry", "receiving_key", "mission_token", "consultation_diff", "auth_login", "auth_states", "secret_scan", "github_request", "secret_check", "secret_transfer", "setting_plan", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "sub_patrol_pointer", "own_issues", "acceptance_test", "acceptance_tests", "acceptance_start", "queue_view", "talk_view", "talk_chunk", "storage_watch", "storage_record", "ndf_user_settings", "settings_backup", "ndf_user_receipt", "ndf_change", "ndf_pull"];
+const LOCAL_ROWS = ["machine_mark", "session_mark", "session_position", "machine_auth", "machine_pulse", "machine_bytes", "machine_proof", "machine_proofs_before", "local_env", "detach_changes", "machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "project_purge_mark", "purge_mark", "runs", "session_commands", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_branches", "session_queue", "session_editor", "session_terminal", "browser_connection", "session_handoff", "session_carry", "receiving_key", "mission_token", "consultation_diff", "auth_login", "auth_states", "secret_scan", "github_request", "secret_check", "secret_transfer", "setting_plan", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "sub_patrol_pointer", "own_issues", "acceptance_test", "acceptance_tests", "acceptance_start", "queue_view", "talk_view", "talk_chunk", "storage_watch", "storage_record", "ndf_user_settings", "settings_backup", "ndf_user_receipt", "ndf_change", "ndf_pull"];
 // 廃止したスプリントの保存済みの行（#632）。枠・進めている課題の印・スプリントの ID の引き当て
 const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 // 承認の依頼が足す行の種類。詳細設計（decisions.md）の行
@@ -91,7 +93,7 @@ const cases = Object.entries(ROW_CASES);
 
 describe("行の形（受け入れ条件 8）", () => {
   it("行の形の見本がすべてそろい、どの表の行の種類とも 1 対 1 に当たる", () => {
-    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...ALLOWED_DOMAIN_ROWS, ...LOCAL_BROWSER_ROWS, ...PLUGIN_ROWS, ...UNDERSTANDING_ROWS, ...ACCOUNT_GROUP_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...PRIMARY_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS, ...SECRET_ROWS, ...SAAS_ROWS, ...CONNECTOR_ROW_NAMES].sort());
+    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...ALLOWED_DOMAIN_ROWS, ...LOCAL_BROWSER_ROWS, ...PLUGIN_ROWS, ...UNDERSTANDING_ROWS, ...ACCOUNT_GROUP_ROWS, ...MFA_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...PRIMARY_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS, ...SECRET_ROWS, ...SAAS_ROWS, ...CONNECTOR_ROW_NAMES].sort());
     const specRows = Object.values(TABLES).flatMap((t) => t.rows.map((r) => r.name));
     expect(specRows.sort()).toEqual(Object.keys(ROW_CASES).sort());
   });
@@ -484,7 +486,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["acceptance_start", "acceptance_test", "acceptance_tests", "answered_digest", "audit", "auth_login", "browser_connection", "browser_presence", "chunk", "connection", "connector_confirmation", "connector_flow", "connector_proof", "consultation_diff", "delegation", "delegation_used", "github_code", "github_flow", "github_request", "idempotency", "invitation", "local_input", "local_session", "login_link", "machine_proof", "machine_proofs_before", "mission_token", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "notice", "own_issues", "queue_view", "read_mark", "registration", "runs", "secret_check", "secret_deleted", "secret_scan", "secret_transfer", "session_carry", "session_commands", "session_editor", "session_handoff", "session_position", "session_queue", "session_revocation", "session_terminal", "setting_plan", "status", "storage_record", "sub_patrol_pointer", "tail", "talk_chunk", "talk_view", "usage_day"]);
+    expect(holders.sort()).toEqual(["acceptance_start", "acceptance_test", "acceptance_tests", "answered_digest", "audit", "auth_login", "browser_connection", "browser_presence", "chunk", "connection", "connector_confirmation", "connector_flow", "connector_proof", "consultation_diff", "delegation", "delegation_used", "github_code", "github_flow", "github_request", "idempotency", "invitation", "local_input", "local_session", "login_link", "machine_proof", "machine_proofs_before", "mfa_challenge", "mfa_confirmation", "mfa_recovery", "mission_token", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "notice", "own_issues", "queue_view", "read_mark", "registration", "runs", "secret_check", "secret_deleted", "secret_scan", "secret_transfer", "session_carry", "session_commands", "session_editor", "session_handoff", "session_mark", "session_position", "session_queue", "session_revocation", "session_terminal", "setting_plan", "status", "storage_record", "sub_patrol_pointer", "tail", "talk_chunk", "talk_view", "usage_day"]);
   });
 
   const base = Object.values(TABLES);

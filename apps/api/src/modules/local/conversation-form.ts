@@ -61,6 +61,8 @@ export async function moveConversation(db: Db, conversation: Conversation): Prom
       update: [...setsOf({ schema_version: 2 }), { kind: "remove", path: "files" }, { kind: "remove", path: "next_seq" }, { kind: "increment", path: "version", by: 1 }],
       condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
       onConflict: "fail",
+      // 値を変えない
+      marks: [],
     },
     positionWrite(row, { ...whole, expire_at: row.expire_at, version: 1 }),
   ]);
@@ -70,13 +72,19 @@ export async function moveConversation(db: Db, conversation: Conversation): Prom
 // 確かめた時刻（state.at）だけが進んだときに、会話の行を書く間隔。フロントが今の状態とみなす 180 秒に、ハートビートの間隔（最長 70 秒）を足しても収まる
 const CHECKED_AT_INTERVAL_MS = 60_000;
 
-/** ハートビートの値で会話の行を書くか。確かめた時刻のほかが変わっていればすぐ書き、時刻だけなら保存した時刻から 60 秒ごとに書く。どちらの時刻も PC の時計で付く */
-export function isWorthSaving(before: Conversation, after: Readonly<Record<string, unknown>> & Pick<Conversation, "state">): boolean {
+/** ハートビートの値で、会話の行の、確かめた時刻（state.at）のほかが変わったか */
+export function hasNews(before: Conversation, after: Readonly<Record<string, unknown>> & Pick<Conversation, "state">): boolean {
   const { state, ...facts } = after;
   const saved: Readonly<Record<string, unknown>> = before;
   if (Object.entries(facts).some(([column, value]) => !sameValue(value, saved[column]))) return true;
   if (state === undefined || before.state === undefined) return state !== before.state;
-  if (!sameValue({ ...state, at: null }, { ...before.state, at: null })) return true;
+  return !sameValue({ ...state, at: null }, { ...before.state, at: null });
+}
+
+/** ハートビートの値で会話の行を書くか。確かめた時刻のほかが変わっていればすぐ書き、時刻だけなら保存した時刻から 60 秒ごとに書く。どちらの時刻も PC の時計で付く */
+export function isWorthSaving(before: Conversation, after: Readonly<Record<string, unknown>> & Pick<Conversation, "state">): boolean {
+  if (hasNews(before, after)) return true;
+  if (after.state === undefined || before.state === undefined) return false;
   // 時計を戻した PC でも、離れた時刻は書き直す
-  return Math.abs(Date.parse(state.at) - Date.parse(before.state.at)) >= CHECKED_AT_INTERVAL_MS;
+  return Math.abs(Date.parse(after.state.at) - Date.parse(before.state.at)) >= CHECKED_AT_INTERVAL_MS;
 }

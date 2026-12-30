@@ -23,6 +23,7 @@
       "incomingCount_one": "{{count}} waiting for acceptance",
       "incomingCount_other": "{{count}} waiting for acceptance",
       "openProjects": "Open the project list",
+      "external": "External services",
       "connectors": "Connectors",
       "connectorCount_one": "{{count}} type available",
       "connectorCount_other": "{{count}} types available",

@@ -105,6 +105,14 @@ describe("候補", () => {
     expect([shown(new Map()), shown(new Map([["connectors", false]]))]).toEqual([[], []]);
   });
 
+  it("コネクタは、種類の名前と「コネクタ」のどちらで探しても、追加のページを開く候補が出る。トグルが 1 つでも Off なら出ない", () => {
+    const flags = [["plugins", true], ["connectors", true], ["connectors.notion", true]] as const;
+    const rows = all({ flags: new Map(flags) });
+    expect(toOf("connector:notion", rows)).toBe("/me?item=plugins&add=1");
+    for (const word of ["notion", "コネクタ"]) expect(findCandidates(rows, word).groups.flatMap(({ items }) => ids(items))).toContain("connector:notion");
+    for (const [off] of flags) expect(ids(all({ flags: new Map([...flags, [off, false]]) }), "connector:")).toEqual([]);
+  });
+
   it("チームの項目は席のあるどのチームにも出し、プロジェクトの設定と作成は持ち主のチームにだけ出す", () => {
     const items = ["name", "members", "github", "secrets", "audit"];
     expect(ids(all(), "setting:/t/team_b")).toEqual(["setting:/t/team_b", ...items.map((item) => `setting:/t/team_b?item=${item}`)]);

@@ -1,0 +1,12 @@
+{
+  "operations": {
+    "mfa_methods.list": {},
+    "mfa_challenges.create": { "sameTarget": ["purpose"] },
+    "mfa_methods.create": { "sameTarget": ["challenge_id"] },
+    "mfa_methods.update": { "sameTarget": ["method_id"] },
+    "mfa_methods.delete": { "sameTarget": ["method_id"] },
+    "mfa_recovery_codes.create": { "sameTarget": "item" },
+    "mfa_confirmations.create": { "sameTarget": ["kind"] },
+    "mfa_recoveries.create": { "sameTarget": "item" }
+  }
+}

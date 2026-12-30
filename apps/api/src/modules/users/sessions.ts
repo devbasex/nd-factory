@@ -4,6 +4,7 @@ import { SESSION_REVOKED_KEEP_MS } from "@nd-factory/core/auth";
 import { putIfAbsent, rowToCreate, cond, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { newId, type Id } from "@nd-factory/core/ids";
+import { dropSignInRows } from "../mfa/sign-in-rows.ts";
 import type { UserModuleDeps } from "./index.ts";
 import { load } from "./load.ts";
 import { buildFirstSignin, buildRelink } from "./writes.ts";
@@ -122,7 +123,8 @@ export const sessionsDeleteHandler =
     const { closeEditors } = deps;
     return {
       result: { ok: true, item: { revoked_at: revokedAt } },
-      writes: [write],
+      // 追加認証を通した状態と、登録し直しの途中も一緒に消す（docs/nd-factory/mfa.md の「保つ長さと単位」）
+      writes: [write, ...dropSignInRows(principal)],
       // そのサインインで開いたセッションのエディターも切る。切れなくても、結んだ接続の 15 分の期限で中継が止める
       ...(closeEditors === undefined ? {} : { afterCommit: async () => void (await closeEditors(ctx.db, principal.userId, { cognitoSub: principal.cognitoSub, sessionId: principal.sessionId })) }),
       conflicts: [
