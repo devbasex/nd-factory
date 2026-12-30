@@ -1,4 +1,4 @@
-import type { Connector } from "@nd-factory/contracts/connectors";
+import type { Connector, OauthConnector } from "@nd-factory/contracts/connectors";
 import type { HeldAccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorConnectionWriterOf, connectorFlowCodec, connectorFlowKey, type ConnectorFlowRow, connectorLimitCodec, connectorLimitKey, connectorValueCodec, connectorValueKey, isChosenProject } from "@nd-factory/contracts/rows/connectors";
@@ -138,7 +138,7 @@ type Create = { readonly connector: string; readonly account_group?: HeldAccount
 type Client = { readonly ok: true; readonly app: ConnectorFlowRow["app"]; readonly clientId: string } | { readonly ok: false; readonly refusal: HandlerOutput };
 
 /** 許可を受けるアプリ。相手へ自動で登録するか、チームの登録（teamId は、本人が席を持つチーム）を使う */
-async function clientToAsk(deps: ConnectionModuleDeps, ctx: HandlerContext, connector: Connector, teamId: Id<"team"> | undefined): Promise<Client> {
+async function clientToAsk(deps: ConnectionModuleDeps, ctx: HandlerContext, connector: OauthConnector, teamId: Id<"team"> | undefined): Promise<Client> {
   if (teamId === undefined) {
     const clientId = await registerClient(deps, connector, deps.webOrigin);
     return clientId === null ? { ok: false, refusal: UNREACHABLE } : { ok: true, app: { kind: "auto", client_id: clientId }, clientId };
@@ -152,6 +152,8 @@ const create = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
   const { connector: id, account_group, connection_id, team_id } = raw as Create;
   const connector = on.find((one) => one.id === id);
   if (connector === undefined) return OFF;
+  // ログインの型は、許可のページへ移らず、本人の Chrome から Cookie を受け取るときにつなぐ
+  if (connector.type !== "oauth") throw new Error("ログインの型でつなぐ操作は、まだ作っていない");
   // つなぎ直しは、アカウントグループもアプリのチームも変えない
   if ((team_id !== undefined) !== (connector.app === "team" && connection_id === undefined)) return ITEM_INVALID;
   const { caller, shown } = await readVisible(ctx);
@@ -201,7 +203,7 @@ const create = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
 };
 
 /** 相手と交換し終えた許可。確定の組み直しで呼び直されても、1 回しか使えない認可コードを送り直さない */
-type Granted = { readonly flow: ConnectorFlowRow; readonly connector: Connector; readonly tokens: ConnectorTokens; readonly ciphertext: Uint8Array<ArrayBuffer>; readonly expiresIn: number | undefined };
+type Granted = { readonly flow: ConnectorFlowRow; readonly connector: OauthConnector; readonly tokens: ConnectorTokens; readonly ciphertext: Uint8Array<ArrayBuffer>; readonly expiresIn: number | undefined };
 const GRANTED = Symbol("交換し終えた許可");
 function grantedOf({ requestScope }: HandlerContext): Map<string, Granted> {
   const found = (requestScope.get(GRANTED) as Map<string, Granted> | undefined) ?? new Map<string, Granted>();
@@ -226,7 +228,7 @@ async function holdsApp(ctx: HandlerContext, connector: string, { team_id, app_i
 }
 
 /** 認可コードを交換する。チームのアプリの秘密はこの関数では復号できないので、中継の関数に頼む */
-async function exchangeWith(deps: ConnectionModuleDeps, connector: Connector, app: ConnectorFlowRow["app"], returned: ReturnedCode): Promise<Exchange> {
+async function exchangeWith(deps: ConnectionModuleDeps, connector: OauthConnector, app: ConnectorFlowRow["app"], returned: ReturnedCode): Promise<Exchange> {
   if (app.kind === "auto") return exchangeCode(deps, connector, { client_id: app.client_id }, returned, deps.webOrigin);
   try {
     return await deps.exchangeTeamCode({ ...returned, connector: connector.id, app });
@@ -274,7 +276,7 @@ async function exchange(deps: ConnectionModuleDeps, ctx: HandlerContext, on: rea
   if (read === null || Date.parse(read.row.expires_at) <= ctx.clock.epochMs()) return FLOW_INVALID;
   const flow = read.row;
   const connector = on.find(({ id }) => id === flow.connector);
-  if (connector === undefined) return OFF;
+  if (connector?.type !== "oauth") return OFF;
   if (flow.app.kind === "team" && !(await holdsApp(ctx, flow.connector, flow.app))) return FLOW_INVALID;
   const place = await placeOf(ctx, flow);
   if (!place.ok) return place.refusal;

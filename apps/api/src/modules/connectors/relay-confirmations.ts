@@ -4,7 +4,7 @@ import { type Id, newId, parseId } from "@nd-factory/core/ids";
 import { errorNameOf } from "@nd-factory/core/log";
 import type { ToolArguments } from "./cipher.ts";
 import type { Admission, ConnectorGrant, ConnectorRelayDeps } from "./ports.ts";
-import { AGAIN_TEXT, type Answer, failure, NO_TOOL_TEXT, readOnlyText, textOf } from "./relay-answers.ts";
+import { AGAIN_TEXT, type Answer, failure, NO_TOOL_TEXT, readOnlyText, textOf, UNCERTAIN_TEXT } from "./relay-answers.ts";
 import { accessOf, usableConnection } from "./relay-offers.ts";
 import type { RelaySending, Send } from "./relay-sending.ts";
 import { ReauthRequiredError } from "./tokens.ts";
@@ -16,8 +16,6 @@ import { UpstreamProtocolError } from "./upstream.ts";
 const CONFIRMATION_LIFETIME_MS = 10 * 60_000;
 // 確認が持てる値の大きさ。包んだ暗号文が、行の列の上限（40 KB）に収まるようにする
 const ARGUMENTS_MAX_BYTES = 36_000;
-
-const UNCERTAIN_TEXT = "The write may have reached the service, and it is not sent again. Check the service before calling the tool again.";
 
 /** 確認が、今は送れない理由。送れれば null */
 function unsendable({ state, expires_at }: ConnectorConfirmationRow, nowMs: number): Answer | null {

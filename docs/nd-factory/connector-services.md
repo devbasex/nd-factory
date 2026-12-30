@@ -147,3 +147,11 @@ Figma の道具は、ファイル（`figma-get-file`）・ファイルの一部�
 Google は、組織の中だけのアプリを使うので、問い合わせは要らない。
 
 1 と 3 は、作るのを待たせない。念のために聞くもので、聞くかは契約した会社が決める。2 と 4 は、ほかの会社へ出す前に要る。5 も、nd-factory を他社へ出す前に要る。6 と 7 は急がない。
+
+## 似た製品
+
+| 製品 | している形 | 取り込むこと・採らないこと |
+| --- | --- | --- |
+| [claude.ai のコネクタ](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities) | オーナーが組織に足し、メンバーが 1 人ずつ認証する。道具ごとに許可を選べる | 分担を取り込む。Claude Code では claude.ai でサインインしたときだけ読み込まれるので、仕組みは使えない |
+| [Notion の MCP の管理](https://www.notion.com/help/notion-mcp) | 管理者が、つなげる AI のアプリを選び、選んだもののほかを止める | チームの「止める」を、読み込みでなく呼び出しの時点で効かせる形を取り込む |
+| [Bedrock AgentCore の Browser](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/browser-profiles.html) | Cookie をプロフィールに保存し、次のブラウザーで使う | 考え方は同じ。採らない理由は [ログインの型](connectors.md#ログインの型カオナビバクラク) にある |
