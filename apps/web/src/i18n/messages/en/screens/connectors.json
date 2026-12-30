@@ -35,7 +35,7 @@
         "disabled": "Connectors can't be used right now"
       },
       "team": {
-        "lead": "Register one app that your company created for each type. Each member then connects to the service in their own settings.",
+        "lead": "For each type, choose what this team can do with it and register your company's app. Each member then connects to the service in their own settings.",
         "difference": "Connectors let the AI use a service as a tool, while values for commands and scripts are registered as secrets.",
         "secretDifference": "Secrets are values for commands and scripts, while connectors let the AI use a service as a tool.",
         "open": "Open connectors",
@@ -63,7 +63,16 @@
         "replaced": "Replaced the {{name}} app",
         "deleted": "Deleted the {{name}} app",
         "deleteTitle": "Delete the {{name}} app?",
-        "deleteBody": "This deletes the registered client ID and secret. Members connected with this app can no longer use {{name}}. Even if you register the same app again, everyone must reconnect."
+        "deleteBody": "This deletes the registered client ID and secret. Members connected with this app can no longer use {{name}}. Even if you register the same app again, everyone must reconnect.",
+        "limit": {
+          "title": "What this team can do with {{name}}",
+          "none": "Read and write (each member confirms every write)",
+          "read_only": "Read only",
+          "stopped": "Stopped (not available in sessions of this team's projects)",
+          "toNone": "This team can now read and write with {{name}}",
+          "toReadOnly": "{{name}} is now read only for this team",
+          "toStopped": "{{name}} is now stopped for this team"
+        }
       },
       "scope": {
         "title": "What the AI can do",

@@ -116,6 +116,13 @@ const ACCOUNT_ROWS: readonly Row<Account>[] = [
     },
   ],
   ["saas_flags.update", { name: "session_move", level: "global", value: "off", version: 1 }],
+  [
+    "connector_limits.update",
+    (w) => {
+      for (const name of ["connectors", "connectors.notion"]) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name, on: true, updated_at: AT }));
+      return { team_id: TEAM, connector: "notion", limit: "stopped", version: null };
+    },
+  ],
   ["saas_owners.add", { user_id: MEMBER }],
   ["saas_owners.remove", async (w) => (await w.call(AI, "saas_owners.add", { user_id: MEMBER }), { user_id: MEMBER })],
 ];

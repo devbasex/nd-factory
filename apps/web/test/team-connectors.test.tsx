@@ -17,20 +17,26 @@ const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 const SECRET = "example-value-1";
 const typeOf = (id: string, name: string, app: Connector["app"]) => ({ id, name: { ja: name, en: name }, use: { ja: "ファイルの検索", en: "Search files" }, type: "oauth", app }) as unknown as Connector;
 const TYPES = [typeOf("acme_wiki", "Acme Wiki", "auto"), typeOf("acme_drive", "Acme Drive", "team"), typeOf("acme_chat", "Acme Chat", "team")];
+const limitRow = (connector: string, limit: string | null = null, version: number | null = null): Item => ({ connector, limit, version });
 const app = (connector: string, version = 1): Item => ({ connector, updated_at: "2026-01-01T00:00:00.000Z", version });
 
 beforeEach(() => installLocks());
 afterEach(unmountAll);
 
-type Options = { owner?: boolean; types?: readonly Connector[]; apps?: Item[]; refuse?: Answer; canList?: () => boolean };
+type Options = { owner?: boolean; types?: readonly Connector[]; apps?: Item[]; limits?: Item[]; refuse?: Answer; canList?: () => boolean };
 
 /** 登録を持つ作り物のサーバー。秘密は受け取るだけで、返さない */
-function open({ owner = true, types = TYPES, apps = [], refuse, canList = () => true }: Options = {}) {
+function open({ owner = true, types = TYPES, apps = [], limits = types.map(({ id }) => limitRow(id)), refuse, canList = () => true }: Options = {}) {
   const sent: { name: string; item: Item }[] = [];
-  const server = { apps, refuse };
+  const server = { apps, limits, refuse };
   const write = (name: string, item: Item): Answer => {
     if (server.refuse !== undefined) return server.refuse;
     const connector = item["connector"] as string;
+    if (name === "connector_limits.update") {
+      const chosen = limitRow(connector, item["limit"] as string | null, item["limit"] === null ? null : ((item["version"] as number | null) ?? 0) + 1);
+      server.limits = server.limits.map((one) => (one["connector"] === connector ? chosen : one));
+      return { ok: true, item: chosen };
+    }
     const others = server.apps.filter((one) => one["connector"] !== connector);
     if (name === "connector_apps.delete") {
       server.apps = others;
@@ -43,7 +49,7 @@ function open({ owner = true, types = TYPES, apps = [], refuse, canList = () => 
   const client = {
     call: async (name: string, [item]: readonly Item[]) => {
       sent.push({ name, item: item! });
-      const result = name !== "connector_apps.list" ? write(name, item!) : canList() ? { ok: true, items: server.apps, next_cursor: null } : { ok: false, status: 503, reason: "unavailable" };
+      const result = !name.endsWith(".list") ? write(name, item!) : canList() ? { ok: true, items: name === "connector_limits.list" ? server.limits : server.apps, next_cursor: null } : { ok: false, status: 503, reason: "unavailable" };
       return { kind: "response", status: 200, result: { ok: true, results: [result] }, retryAfter: null, date: null, owner: SESSION };
     },
   } as unknown as RouteClient<"R9">;
@@ -166,6 +172,52 @@ describe("オーナー", () => {
     click(buttonNamed(page.form()!, "登録"));
     await until(() => expect(page.row("acme_drive").querySelector('[data-part="connector-note"]')?.textContent).toContain(text));
     expect(page.field("クライアント ID")?.value).toBe("client-a");
+  });
+});
+
+describe("チームの上限", () => {
+  const choices = (page: ReturnType<typeof open>, connector: string) => [...page.row(connector).querySelectorAll<HTMLInputElement>('[data-part="limit"] input[type="radio"]')];
+  const chosen = (page: ReturnType<typeof open>, connector: string) => choices(page, connector).find((input) => input.checked)?.closest("label")?.textContent;
+
+  it("オーナーは、登録の要らない種類も、確認を挟まずに停止・読み取りだけ・読み書きへ変えられる", async () => {
+    const page = open();
+    await until(() => expect(chosen(page, "acme_wiki")).toContain("読み書き"));
+    for (const [at, label, done] of [[2, "停止", "停止しました"], [1, "読み取りだけ", "読み取りだけにしました"], [0, "読み書き", "読み書きできるようにしました"]] as const) {
+      click(choices(page, "acme_wiki")[at]);
+      await until(() => expect(chosen(page, "acme_wiki")).toContain(label));
+      await until(() => expect(page.row("acme_wiki").querySelector('[data-part="connector-note"]')?.textContent).toContain(done));
+    }
+    const target = { team_id: TEAM, connector: "acme_wiki" };
+    expect(page.calls("connector_limits.update")).toEqual([
+      { ...target, limit: "stopped", version: null },
+      { ...target, limit: "read_only", version: 1 },
+      { ...target, limit: null, version: 2 },
+    ]);
+    expect(chosen(page, "acme_drive")).toContain("読み書き");
+  });
+
+  it("メンバーには今の範囲だけを出し、選ぶ欄を出さない", async () => {
+    const page = open({ owner: false, limits: [limitRow("acme_wiki", "stopped", 1), limitRow("acme_drive", "read_only", 1), limitRow("acme_chat")] });
+    const shown = (connector: string) => page.row(connector).querySelector('[data-part="limit"]')?.textContent;
+    await until(() => expect(shown("acme_wiki")).toContain("停止"));
+    expect(shown("acme_drive")).toContain("読み取りだけ");
+    expect(shown("acme_chat")).toContain("読み書き");
+    expect(page.host.querySelectorAll("input, button")).toHaveLength(0);
+  });
+
+  it("断られたら理由をその行に出し、選んだ範囲を変えない", async () => {
+    const page = open({ refuse: { ok: false, status: 404, reason: "feature_disabled" } });
+    await until(() => expect(choices(page, "acme_wiki")).toHaveLength(3));
+    click(choices(page, "acme_wiki")[2]);
+    await until(() => expect(page.row("acme_wiki").querySelector('[data-part="connector-note"]')?.textContent).toContain("今はコネクタを使えません"));
+    expect(chosen(page, "acme_wiki")).toContain("読み書き");
+  });
+
+  it("アカウントグループの名前も欄も出さない", async () => {
+    const page = open({ apps: [app("acme_drive")] });
+    await until(() => expect(choices(page, "acme_wiki")).toHaveLength(3));
+    expect(page.host.textContent).not.toContain("グループ");
+    expect(page.host.querySelector('select, [data-part="account-groups"]')).toBeNull();
   });
 });
 
