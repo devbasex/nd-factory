@@ -27,6 +27,8 @@ export function usePendingEntry(
   targetId: string,
   reload: () => void,
   onRejected: (reason: string) => void,
+  // 件が、断られずに端末から無くなった。取り下げたときも呼ぶ
+  onGone?: () => void,
 ): PendingEntry | null {
   const [entry, setEntry] = useState<PendingEntry | null>(null);
   const had = useRef(false);
@@ -40,6 +42,7 @@ export function usePendingEntry(
           setEntry(found);
           const rejected = found === null ? device.takeRejection(targetId) : null;
           if (rejected !== null) onRejected(rejected);
+          else if (had.current && found === null) onGone?.();
           if (rejected !== null || (had.current && found === null)) reload();
           had.current = found !== null;
         },
@@ -51,7 +54,7 @@ export function usePendingEntry(
       alive = false;
       stop();
     };
-  }, [device, targetId, reload, onRejected]);
+  }, [device, targetId, reload, onRejected, onGone]);
   return entry;
 }
 
@@ -87,7 +90,7 @@ type DecisionOptions = {
   reload: () => void;
   // 同じ答えを届ける、同じ承認を待つほかの依頼（same-approval.ts）
   twins?: readonly Twin[];
-  // この端末の答えが確定したときに呼ぶ
+  // この端末の答えが確定したときと、確定待ちにした答えが、取り下げも断られもせずに端末から出ていったときに呼ぶ。保留になった答えの文は、保留の件の一覧で読める
   onConfirmed: () => void;
 };
 type Twin = { ids: Record<string, string>; targetId: string; version: number };
@@ -144,7 +147,13 @@ export function useDecision(o: DecisionOptions): Decision {
   // 直前に押した答え。「新しく送る」は残った件の中身でなく、これを送る
   const [pressed, setPressed] = useState<Pressed | null>(null);
   const onRejected = useCallback((reason: string) => setNote(rejectionNote(reason)), []);
-  const pending = usePendingEntry(io.device, targetId, reload, onRejected);
+  const withdrawing = useRef(false);
+  const confirmed = useRef(onConfirmed);
+  confirmed.current = onConfirmed;
+  const onGone = useCallback(() => {
+    if (!withdrawing.current) confirmed.current();
+  }, []);
+  const pending = usePendingEntry(io.device, targetId, reload, onRejected, onGone);
 
   // 先の依頼が受けた答えを、同じ承認を待つほかの依頼へも届ける。版は依頼ごとに違い、要約値は見せた資料のものを使う。
   // 届いたと言えない依頼は一覧に残るので、そこから答えるよう知らせる
@@ -234,10 +243,12 @@ export function useDecision(o: DecisionOptions): Decision {
       const device = io.device;
       if (pending === null || device === null) return;
       setNote(null);
+      withdrawing.current = true;
       // まとめて押した答えなので、押した時点の相手の確定待ちも一緒に取り下げる。一覧はその後に変わるので、相手は件から引く
       const { together } = pending;
       const others = together === undefined ? [] : together.targetIds.filter((other) => other !== targetId).map((other) => removeTwin(device, other, together.id));
       void Promise.all([removeEntry(device, pending), Promise.all(others)]).then(([removed, twinsRemoved]) => {
+        withdrawing.current = false;
         if (removed && twinsRemoved.every(Boolean)) return;
         setNote(removed ? TWINS_NOT_WITHDRAWN : RESULT_UNKNOWN);
         reload();

@@ -1,6 +1,6 @@
 import { createContext } from "react";
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
-import type { DetailPanelId, SessionIds, SideKindId } from "../../ui/panels.ts";
+import { type DetailPanelId, isDetailPanelId, type SessionIds, type SideKindId } from "../../ui/panels.ts";
 import { type DockState, initialDockState } from "./dock-state.ts";
 import { pinTab, tabOfTalk } from "./session-tabs.ts";
 import type { SidePane } from "./side-pane.ts";
@@ -25,6 +25,8 @@ export type PanelDock = {
   // 承認待ちの詳細を閉じ、依頼でないタブへ移る。固定したタブも、どのペインにあるタブも閉じる。同じペインにほかの依頼の詳細しか残らなければ、
   // 代わりに見えるその詳細の id を返す（URL とフォーカスは移さない）。ほかと、パネルの配置を描いていない幅では null
   closeDetail: (id: DetailPanelId) => DetailPanelId | null;
+  // 開いている承認待ちの詳細。前に出ていないタブも入る
+  openDetails: () => readonly DetailPanelId[];
   // パネルの配置を描いているか
   readonly bound: () => boolean;
 };
@@ -64,6 +66,7 @@ export function createPanelDock(): PanelDock & { state: DockState } {
       else state.openMessages(state.api);
     },
     closeDetail: (id) => (state.api === null ? null : state.closeDetail(state.api, id)),
+    openDetails: () => (state.api?.panels ?? []).map(({ id }) => id).filter(isDetailPanelId),
     bound: () => state.api !== null,
   };
 }

@@ -71,6 +71,10 @@ export type SessionFeed = {
   facts: BarFacts | null;
   // 「承認待ち・問い合わせ」に並べ、入口の件数にする、自分の対応を待つもの。読めていなければ null
   bell: readonly BellItem[] | null;
+  // 待っている承認の行。bell と違い、ほかの人の PC で待つものと、確かめられないものも入る。読めていなければ null
+  approvals: readonly ApprovalRow[] | null;
+  // この値が、今の値を読めた回のものか。読み直す間に先に出す端末の写しと、読めなかった回では偽
+  isFresh: boolean;
   // 承認待ちが変わると変わる値（API の approvals_mark をつないだもの）。読めていないか、値を返さない版の API なら null
   approvalsMark: string | null;
   // 止まった置き場の会話（過去のセッション）の読み出しの状態。最初の描画と 5 秒ごとの読み直しでは読まない
@@ -84,7 +88,7 @@ export type SessionFeed = {
   reloadApprovals: () => void;
 };
 
-export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], movedAway: [], followsMoves: false, withoutSession: [], teams: null, projectsRead: "reading", projects: [], repositories: [], containers: [], accountGroups: NO_GROUPS, interrupted: new Set(), failedAt: null, facts: null, bell: null, approvalsMark: null, past: "idle", watchPast: () => () => {}, queues: null, reload: () => {}, reloadApprovals: () => {} };
+export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], movedAway: [], followsMoves: false, withoutSession: [], teams: null, projectsRead: "reading", projects: [], repositories: [], containers: [], accountGroups: NO_GROUPS, interrupted: new Set(), failedAt: null, facts: null, bell: null, approvals: null, isFresh: false, approvalsMark: null, past: "idle", watchPast: () => () => {}, queues: null, reload: () => {}, reloadApprovals: () => {} };
 
 /** Ready が読んだ一覧を、枠と最初のページ（R2）へ渡す */
 export const SessionFeedContext = createContext<SessionFeed>(NO_FEED);
@@ -523,6 +527,8 @@ export function useSessionFeed({ client, io, online, teams, projects, failed = f
       failedAt,
       facts: live ? barFacts({ machines, rows: [...rows, ...withoutSession], now }) : null,
       bell,
+      approvals,
+      isFresh,
       approvalsMark,
       past: past.kind,
       watchPast: past.watch,
@@ -530,5 +536,5 @@ export function useSessionFeed({ client, io, online, teams, projects, failed = f
       reload: reloadAll,
       reloadApprovals,
     };
-  }, [kind, value, machines, sessions, containers, accountGroups, held, followsMoves, names, branches, teamOf, places, projectsRead, approvals, confirmations, queueRunning, interrupted, failures, progress, clock, tick, failedAt, live, past.kind, past.watch, reloadAll, reloadApprovals, approvalsMark]);
+  }, [kind, value, machines, sessions, containers, accountGroups, held, followsMoves, names, branches, teamOf, places, projectsRead, approvals, confirmations, queueRunning, interrupted, failures, progress, clock, tick, failedAt, live, isFresh, past.kind, past.watch, reloadAll, reloadApprovals, approvalsMark]);
 }

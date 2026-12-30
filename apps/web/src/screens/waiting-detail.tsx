@@ -9,7 +9,7 @@ import type { MessageKey } from "../i18n/translate.ts";
 import { CopyButton } from "../ui/copy-button.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { TimeText } from "../ui/time-text.tsx";
-import { approvalKey, type BellItem } from "./frame/bell-items.ts";
+import type { BellItem } from "./frame/bell-items.ts";
 import { useDetailTalk } from "./frame/talk-request.ts";
 import { type AskedQuestion, askedQuestionsOf } from "./local/chunks.ts";
 import { EditorOpenerContext } from "./local/editor-open.tsx";
@@ -92,11 +92,6 @@ export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSe
   const restart = useRestartAsk(client, io, "/approvals");
   const { ask, openFile } = useDetailTalk(open.approval?.place ?? null);
   const title = open.approval === null ? null : approvalTitle(open.approval, t);
-  const marks = useContext(DetailMarksContext);
-  const state = open.approval?.state;
-  useEffect(() => {
-    if (state !== undefined) marks.opened(approvalKey(approvalId), state !== "waiting");
-  }, [marks, approvalId, state]);
   const notFound = open.read.kind === "notFound" || open.read.kind === "empty";
   useEffect(() => {
     onRead?.({ title, missing: notFound });
@@ -134,7 +129,6 @@ function QuestionWaiting({ client, io, detailKey, place, openQuestions, asked, o
   const online = io.online();
   const held = useIsHeld(place);
   const marks = useContext(DetailMarksContext);
-  useEffect(() => marks.opened(detailKey, false), [marks, detailKey]);
   const answers = useMemo<QuestionAnswers>(
     () => ({
       openQuestions,
@@ -263,6 +257,8 @@ function PermissionWaiting({ item, place, choice }: { item: BellItem; place: Pla
 export function ItemWaiting({ client, io, item, asked, onSent, onDismissed, onAnswered }: DetailProps & { item: BellItem; asked: readonly AskedQuestion[]; onSent: () => void; onDismissed: () => void; onAnswered: (message: MessageKey) => void }) {
   const { t } = useI18n();
   const { about, place } = item;
+  const marks = useContext(DetailMarksContext);
+  useEffect(() => marks.opened(item.key, false), [marks, item.key]);
   return (
     <>
       {about.type === "question" && place !== null ? <QuestionWaiting client={client} io={io} detailKey={item.key} place={place} openQuestions={about.openQuestions} asked={asked} onSent={onSent} /> : null}

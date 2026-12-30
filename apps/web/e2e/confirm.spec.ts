@@ -76,13 +76,13 @@ test("確定待ちは、つながっていない間は確定せず、つなが�
   };
   if (kept) {
     await changed();
-    // 確定した依頼の行は一覧から消え、結果はその詳細のタブに残る
+    // 確定した依頼は、行が一覧から消え、詳細のタブも閉じる
     await expect(waitingRow(page, OPEN)).toHaveCount(0);
-    await page.locator(`.nd-panels [data-layout-panel="waiting:approval:${OPEN}"]`).click();
-  } else await waitingRow(page, OPEN).getByRole("link").click();
-  await expect(main(page).locator('[data-part="answered-notice"]')).toContainText("回答済み");
-  if (!kept) await page.goBack();
-  if (!kept) {
+    await expect(page.locator(`.nd-panels [data-layout-panel="waiting:approval:${OPEN}"]`)).toHaveCount(0);
+  } else {
+    await waitingRow(page, OPEN).getByRole("link").click();
+    await expect(main(page).locator('[data-part="answered-notice"]')).toContainText("回答済み");
+    await page.goBack();
     await waitingRow(page, CHANGED).getByRole("link").click();
     await changed();
   }
