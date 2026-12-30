@@ -11,6 +11,9 @@ export const loadApproval = (db: Db, projectId: string, approvalId: string) => l
 /** 依頼の今の状態。廃止したスプリントの依頼（origin が無い）は、待っている実行がもう無いので、答える前のものも取り消しとして見せる（#632） */
 export const stateOf = (row: ApprovalRow): ApprovalRow["state"] => (row.origin === undefined && row.state === "waiting" ? "canceled" : row.state);
 
+/** 答えを受けてよい状態か。待っていて、確かめられない依頼でない */
+export const isOpenToAnswer = (row: ApprovalRow): boolean => stateOf(row) === "waiting" && row.unconfirmed === undefined;
+
 /** 依頼を出した、マシンの持ち主本人のログインか。本人の委任とミッションの AI は含まない */
 export const isOwnerLogin = (principal: Principal, { origin }: Pick<ApprovalRow, "origin">): boolean => principal.kind === "human" && origin?.owner_id === principal.userId;
 

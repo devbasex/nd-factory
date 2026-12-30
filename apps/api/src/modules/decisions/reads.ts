@@ -12,7 +12,7 @@ import { wakeMachines } from "../local/wake.ts";
 import { answerableNow, type AwaitReads, isHandledElsewhere, notWaitedOf, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable, sharedAwaitReads } from "./answerable.ts";
 import type { DecisionModuleDeps } from "./index.ts";
 import { readMaterial, readRelay } from "./material.ts";
-import { canRead, isOwnerLogin, loadApproval, stateOf, waitingApprovals } from "./waiting.ts";
+import { canRead, isOpenToAnswer, isOwnerLogin, loadApproval, stateOf, waitingApprovals } from "./waiting.ts";
 
 // waiting_counts.get・approvals.list・approvals.get
 
@@ -49,6 +49,9 @@ const listView = (ctx: HandlerContext, row: ApprovalRow, answerable: boolean) =>
   place: placeOf(ctx, row),
   answerable,
   issuer: row.issuer ?? null,
+  unconfirmed: row.unconfirmed ?? null,
+  pr: row.pr ?? null,
+  material_digest: row.material_digest,
 });
 
 const AWAIT_READS = Symbol("decisions.await_reads");
@@ -153,14 +156,16 @@ type ApprovalDetail = Awaited<ReturnType<typeof readDetail>>;
 type ApprovalPlace = ReturnType<typeof placeOf>;
 
 /** 答えられない理由。待っていない依頼は、だれが読んでも同じ理由にする（#1181） */
-function cannotAnswerOf({ waiting, notWaited }: ApprovalDetail, place: ApprovalPlace) {
+function cannotAnswerOf(row: ApprovalRow, { waiting, notWaited }: ApprovalDetail, place: ApprovalPlace) {
   if (!waiting) return null;
-  return notWaited ?? (place === null ? "not_owner" : null);
+  if (notWaited !== null) return notWaited;
+  if (row.unconfirmed !== undefined) return "unconfirmed";
+  return place === null ? "not_owner" : null;
 }
 
 /** 待っている依頼を、今答えられるか。一覧と同じ判定を、ここで読んだ資料と PR の今の値で行う */
-const isDetailAnswerable = (row: ApprovalRow, { waiting, notWaited, material, pullRequest, elsewhere }: ApprovalDetail): boolean =>
-  waiting && requestAnswerable(notWaited === null, row.pr, material.merge?.head ?? null, pullRequest?.github ?? null, elsewhere);
+const isDetailAnswerable = (row: ApprovalRow, { notWaited, material, pullRequest, elsewhere }: ApprovalDetail): boolean =>
+  isOpenToAnswer(row) && requestAnswerable(notWaited === null, row.pr, material.merge?.head ?? null, pullRequest?.github ?? null, elsewhere);
 
 /**
  * 答えたばかりでまだ PC へ渡していなければ、その PC を起こし、次のハートビートを待たずに答えを取りに来させる（#1343）。
@@ -188,7 +193,7 @@ export const approvalsGetHandler =
     const place = placeOf(ctx, row);
     const nowMs = ctx.clock.epochMs();
     const detail = await readDetail(deps, ctx, row, nowMs);
-    const cannotAnswer = cannotAnswerOf(detail, place);
+    const cannotAnswer = cannotAnswerOf(row, detail, place);
     await wakeForAnswer(deps, ctx, row, place, detail.answer, nowMs);
     return {
       result: {
@@ -199,7 +204,6 @@ export const approvalsGetHandler =
           ...deliveryView(row, place),
           can_answer: detail.waiting && cannotAnswer === null,
           cannot_answer_reason: cannotAnswer,
-          material_digest: row.material_digest,
           material: detail.material,
           pull_request: detail.pullRequest,
           pull_titles: detail.pullTitles,

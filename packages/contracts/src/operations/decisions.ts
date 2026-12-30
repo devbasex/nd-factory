@@ -3,7 +3,7 @@ import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { developerMarkKind } from "../rows/audit.ts";
 import { sha256Hex, STOP_TEXT_MAX, uuid as uuidValue } from "../rows/common.ts";
-import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, approvalIssuer, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, PULL_TITLE_MAX, PULL_TITLES_MAX, relayMaterial, triageReason, triageState, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
+import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, approvalIssuer, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, PULL_TITLE_MAX, PULL_TITLES_MAX, relayMaterial, triageReason, triageState, unreadWaitings, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { containerId } from "../rows/local.ts";
 import { githubIssueRef, githubRepo, issueTracker } from "../values.ts";
 import { at, version } from "./fields.ts";
@@ -38,6 +38,11 @@ const waitingRow = {
   answerable: z.boolean(),
   // 依頼を出した者。API はいつも返し、行に値の無い前の依頼は null（推測で埋めない）。欄の無い前の応答も読めるよう、無いことも許す（#3178）
   issuer: approvalIssuer.nullish(),
+  // 確かめられない依頼なら、出した側を確かめられない理由と件数（理由が届かなければ空の配列）。確かめられている依頼は null。無いことも許すわけは issuer と同じ（#3558）
+  unconfirmed: unreadWaitings.nullish(),
+  // 同じ Pull Request を待つ依頼をフロントがまとめるのに使う、PR の番号（無ければ null）と承認資料の要約値。無いことも許すわけは issuer と同じ（#3558）
+  pr: z.int().min(1).nullish(),
+  material_digest: sha256Hex.optional(),
 };
 const approvalListRow = z.strictObject({
   approval_id: idOf("apr"),
@@ -85,8 +90,8 @@ const approvalDetail = z.strictObject({
   // 読んでいる人が答えられるか（マシンの持ち主本人のログインだけ）
   can_answer: z.boolean(),
   // 待っている依頼に答えられない理由。答えられるときと、待っていない依頼は null（#1181）。
-  // not_waiting は依頼を出した実行がもう待っていない、replaced は同じ承認を別の実行が出し直した、not_owner はマシンの持ち主本人でない
-  cannot_answer_reason: z.enum(["not_waiting", "replaced", "not_owner"]).nullable(),
+  // not_waiting は依頼を出した実行がもう待っていない、replaced は同じセッションが同じ承認を出し直した、unconfirmed は確かめられない依頼、not_owner はマシンの持ち主本人でない
+  cannot_answer_reason: z.enum(["not_waiting", "replaced", "unconfirmed", "not_owner"]).nullable(),
   material_digest: sha256Hex,
   // 起票の依頼は持たない
   material: approvalMaterial.nullable(),

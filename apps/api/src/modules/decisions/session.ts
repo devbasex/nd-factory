@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { APPROVAL_ANSWERS_MAX, type ApprovalAnswer, type ApprovalAnswerResult, type ApprovalRequest, type ApprovalTriage, type ApprovalTriageResult, type HeartbeatContainers, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import { NDF_VERIFY_OPTIONS } from "@nd-factory/contracts/ndf-run";
 import {
@@ -17,6 +18,7 @@ import {
   type OpenApprovalRow,
   organizerMayAnswer,
   REPEAT_WINDOW_MS,
+  type UnreadWaiting,
   VERIFY_WORDS,
   type VerifyWord,
 } from "@nd-factory/contracts/rows/decisions";
@@ -62,7 +64,7 @@ async function answeredDigestWrites(db: Db, open: OpenApprovalRow, approval: App
 async function close(db: Db, { open, approval }: Open, reachable: boolean, log: Logger): Promise<void> {
   const writes: TransactItem[] = [deleteIfVersion({ table: "decisions", key: openApprovalKey(open.row), expect: open.stored, onConflict: "rebuild" })];
   if (approval !== null) {
-    const { waiting_since: _waiting, ...row } = approval.row;
+    const { waiting_since: _waiting, unconfirmed: _unconfirmed, ...row } = approval.row;
     const next: ApprovalRow | null =
       row.state === "waiting" ? { ...row, state: "canceled" } : undelivered(row) ? { ...row, delivery: reachable && row.delivery === "delivering" ? "delivered" : "failed" } : null;
     if (next !== null) writes.push(replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" }));
@@ -73,7 +75,21 @@ async function close(db: Db, { open, approval }: Open, reachable: boolean, log: 
 }
 
 /**
- * 依頼を出した実行がもう待っていない依頼（待ちの行が無い・同じ承認を後から出し直した）を取り消す（#1714）。人が今答えても進まないまま「待っている」で
+ * 答えを待つ依頼を、確かめられない依頼にするか（unread に理由を渡す）、承認待ちに戻す（unread が null。#3558）。変わらなければ書かない。
+ * 答えた後の依頼は、届くまで渡し続けるので変えない。続きの処理が使う、今の行を返す
+ */
+async function markUnconfirmed(db: Db, found: Open, unread: readonly UnreadWaiting[] | null, log: Logger): Promise<Open> {
+  const { approval } = found;
+  if (approval === null || approval.row.state !== "waiting" || isDeepStrictEqual(approval.row.unconfirmed ?? null, unread)) return found;
+  const { unconfirmed: _before, ...rest } = approval.row;
+  const next: ApprovalRow = { ...rest, ...(unread === null ? {} : { unconfirmed: [...unread] }) };
+  // 並んだ書き込みに外れたら、次のハートビートが同じ一覧から続ける
+  await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" })], log);
+  return { ...found, approval: await loadApproval(db, approval.row.project_id, approval.row.approval_id) };
+}
+
+/**
+ * 依頼を出した実行がもう待っていない依頼（待ちの行が無い・同じ承認を同じセッションが後から出し直した）を取り消す（#1714）。人が今答えても進まないまま「待っている」で
  * 積み上がらないようにする。出し直された前の依頼の待ちの行は消さない。消すと、まだその要約値を載せるマシンへ資料を求め直し、同じ依頼をまた作るためである。
  * 行は要約値が一覧から消えたときに、ハートビートが消す。取り消せなくても依頼の作成は止めない（次に作るときにまた取り消す）
  */
@@ -84,7 +100,7 @@ async function cancelUnwaited(db: Db, projectId: string, log: Logger): Promise<v
       if ((await notWaitedOf(db, row, waiting)) === null) continue;
       const read = await loadApproval(db, projectId, row.approval_id);
       if (read === null || read.row.state !== "waiting") continue;
-      const { waiting_since: _waiting, ...rest } = read.row;
+      const { waiting_since: _waiting, unconfirmed: _unconfirmed, ...rest } = read.row;
       // 並んだ書き込みに外れたら、次に依頼を作るときに同じ行から続ける
       await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read, next: { ...rest, state: "canceled" }, onConflict: "rebuild" })], log);
     }
@@ -150,7 +166,7 @@ async function noticeWhenAwaited(deps: AwaitDeps, approval: Loaded<ApprovalRow>,
   await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" }), ...(await noticeOf(db, next, material, origin.owner_id, now))], log);
 }
 
-/** ハートビートに載った、今待っている承認の一覧を当てる。待ちが解けた依頼を閉じ、依頼の無い承認の資料を求め、人を待つようになった依頼を知らせる。一覧が無い一時停止の間は、何も変えない */
+/** ハートビートに載った、今待っている承認の一覧を当てる。待ちが解けた依頼を閉じ、全部ではない一覧に無い依頼を確かめられない依頼にし、依頼の無い承認の資料を求め、人を待つようになった依頼を知らせる。一覧が無い一時停止の間は、何も変えない */
 async function approvalsHeartbeat(
   deps: AwaitDeps,
   input: { readonly machineId: Id<"mch">; readonly waiting: readonly WaitingPlace[] | undefined; readonly containers: HeartbeatContainers["sessions"]; readonly now: string; readonly log: Logger; readonly ask?: TriageAsk },
@@ -164,9 +180,10 @@ async function approvalsHeartbeat(
     const { container_id, digest } = found.open.row;
     const place = waiting.find((p) => p.container_id === container_id);
     // 一覧に無いコンテナは、読めなかったか止まっている。Docker に聞けて、もう無いと分かったときだけ閉じる
-    const gone = place === undefined ? containers !== undefined && !containers.some((c) => c.session_id === container_id) : !place.digests.includes(digest);
+    const gone = place === undefined ? containers !== undefined && !containers.some((c) => c.session_id === container_id) : !place.digests.includes(digest) && place.complete !== false;
     if (gone) await close(db, found, place !== undefined, log);
-    else kept.push(found);
+    else if (place === undefined) kept.push(found);
+    else kept.push(await markUnconfirmed(db, found, place.digests.includes(digest) ? null : (place.unread ?? []), log));
   }
   // 知らせられない依頼があっても、ほかの依頼と資料の求めを止めない（次のハートビートがまた確かめる）
   const failures: { approval_id: string; error: string }[] = [];
@@ -189,7 +206,7 @@ async function approvalsHeartbeat(
   // 捌く者を待つ依頼を、バトラーかオーガナイザーの会話へ捌くよう頼み、バトラー待ちの期限切れをオーガナイザーへ知らせる（#1385・#1445）。
   // 頼めなくても、資料の求めは止めない（期限で人へ出る）
   if (input.ask !== undefined) {
-    const rows = kept.flatMap(({ approval }) => (approval === null ? [] : [approval.row]));
+    const rows = kept.flatMap(({ approval }) => (approval === null || approval.row.unconfirmed !== undefined ? [] : [approval.row]));
     try {
       await askTriagers(db, machineId, rows, input.ask, log);
       await reportTimedOut(db, machineId, rows, input.ask, log);

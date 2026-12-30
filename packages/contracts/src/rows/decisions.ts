@@ -415,6 +415,13 @@ export function relayFits(gate: ApprovalGate, relay: Pick<RelayMaterial, "option
 // セッションのコンテナの実行から作った依頼の出所。会話のコンテナの ID は、セッションの ID と同じ
 export const approvalOrigin = z.strictObject({ owner_id: idOf("usr"), machine_id: idOf("mch"), container_id: idOf("ses"), repository: githubRepo });
 
+// 待ちの一覧を全部は読めなかった理由と件数。origin_unreadable はサブリポジトリの `origin`、tracker_unreadable は課題の管理先を今だけ読めない、
+// output_broken は `ndf` の出力が壊れている、item_unknown は形に合わない 1 件を除いた、limit_exceeded は送る上限で切った
+export const UNREAD_REASONS = ["origin_unreadable", "tracker_unreadable", "output_broken", "item_unknown", "limit_exceeded"] as const;
+export const unreadWaiting = z.strictObject({ reason: z.enum(UNREAD_REASONS), count: z.int().min(1) });
+export const unreadWaitings = z.array(unreadWaiting).max(UNREAD_REASONS.length);
+export type UnreadWaiting = z.infer<typeof unreadWaiting>;
+
 // 承認の依頼（PROJECT#<プロジェクト> / APPROVAL#<依頼>）。上書き。
 // 依頼はセッションと Issue を指す。origin は依頼を出したセッションで、リリースの確認と質問は issue を持たないことがある。
 // sprint_id と lane_id は、廃止したスプリントの依頼の行だけが持つ（#632）。前の依頼を読むためだけに残し、新しい行には書かない。その行は origin を持たない
@@ -465,6 +472,9 @@ export const approvalRow = overwriteRow(1, {
   repeated: z.literal(true).optional(),
   // 持ち主だけが読める印。プロジェクトに登録していないリポジトリの質問と検証依頼に、作るときに付ける。origin.owner_id の本人のほかには、無い依頼と同じに扱う（#3487）
   owner_only: z.literal(true).optional(),
+  // 確かめられない依頼の印。出した側の待ちの一覧に無く、その一覧が全部ではないときに、読めなかった理由と件数を書く（理由が届かなければ空の配列）。
+  // 待っている依頼だけが持ち、一覧に戻るか、答えを待たなくなったら消す（#3558）
+  unconfirmed: unreadWaitings.optional(),
 });
 export type ApprovalRow = z.infer<typeof approvalRow>;
 export const approvalKey = (row: Pick<ApprovalRow, "project_id" | "approval_id">): RowKey => ({ pk: `PROJECT#${row.project_id}`, sk: `APPROVAL#${row.approval_id}` });

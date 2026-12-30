@@ -15845,6 +15845,58 @@
 }
 ]
 },
+"unconfirmed": {
+"anyOf": [
+{
+"maxItems": 5,
+"type": "array",
+"items": {
+"type": "object",
+"properties": {
+"reason": {
+"type": "string",
+"enum": [
+"origin_unreadable",
+"tracker_unreadable",
+"output_broken",
+"item_unknown",
+"limit_exceeded"
+]
+},
+"count": {
+"type": "integer",
+"minimum": 1,
+"maximum": 9007199254740991
+}
+},
+"required": [
+"reason",
+"count"
+],
+"additionalProperties": false
+}
+},
+{
+"type": "null"
+}
+]
+},
+"pr": {
+"anyOf": [
+{
+"type": "integer",
+"minimum": 1,
+"maximum": 9007199254740991
+},
+{
+"type": "null"
+}
+]
+},
+"material_digest": {
+"type": "string",
+"pattern": "^[0-9a-f]{64}$"
+},
 "triaged_by": {
 "anyOf": [
 {
@@ -16202,6 +16254,61 @@
 ]
 },
 
+"unconfirmed": {
+"anyOf": [
+{
+"maxItems": 5,
+"type": "array",
+"items": {
+"type": "object",
+"properties": {
+"reason": {
+"type": "string",
+"enum": [
+"origin_unreadable",
+"tracker_unreadable",
+"output_broken",
+"item_unknown",
+"limit_exceeded"
+]
+},
+"count": {
+"type": "integer",
+"minimum": 1,
+"maximum": 9007199254740991
+}
+},
+"required": [
+"reason",
+"count"
+],
+"additionalProperties": false
+}
+},
+{
+"type": "null"
+}
+]
+},
+
+"pr": {
+"anyOf": [
+{
+"type": "integer",
+"minimum": 1,
+"maximum": 9007199254740991
+},
+{
+"type": "null"
+}
+]
+},
+
+"material_digest": {
+"type": "string",
+"pattern": "^[0-9a-f]{64}$"
+},
+
 "tracker": {
 "type": "object",
 "properties": {
@@ -16285,6 +16392,7 @@
 "enum": [
 "not_waiting",
 "replaced",
+"unconfirmed",
 "not_owner"
 ]
 },
@@ -16292,11 +16400,6 @@
 "type": "null"
 }
 ]
-},
-
-"material_digest": {
-"type": "string",
-"pattern": "^[0-9a-f]{64}$"
 },
 
 "material": {
@@ -19095,12 +19198,12 @@
 "version",
 "place",
 "answerable",
+"material_digest",
 "delivery",
 "delivery_reason",
 "delivery_text",
 "can_answer",
 "cannot_answer_reason",
-"material_digest",
 "material",
 "pull_request",
 "pull_titles",
