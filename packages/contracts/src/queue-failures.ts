@@ -46,8 +46,8 @@ const ADDED_WAITS_REASON = "流している間に、本文の着手の条件へ�
 const STOP_RESULTS: ReadonlySet<string> = new Set(["stopped", "lost"]);
 
 /**
- * 計画が待たせている止まった実行か（#1864）。止まりでなく、待てば進む。計画が条件待ちか切り出した Issue として待たせている（nd ランタイムが読んだ `held`）か、
- * 理由が着手の条件が足された止まりのもの。`held` は理由の文に依らず、ラベルを読む前の実行は理由の文で見分ける
+ * 計画が待たせている止まった実行か（#1864）。止まりでなく、待てば進む。計画が条件待ちか切り出した Issue として待たせているか、待機か条件待ちに置いた項目が送る上限から外れた（#3595）もの（どちらも nd ランタイムが付けた `held`）か、
+ * 理由が着手の条件が足された止まりのもの。`held` は理由の文に依らず、印の無い実行は理由の文で見分ける
  */
 export const isPlanWaitStop = (run: Pick<QueueRun, "result" | "reason" | "held">): boolean => STOP_RESULTS.has(run.result) && (run.held === true || (run.reason ?? "").startsWith(ADDED_WAITS_REASON));
 

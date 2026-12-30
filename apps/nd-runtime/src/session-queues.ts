@@ -1,5 +1,5 @@
 import { NDF_SUPERVISOR_NAMES, type NdfSupervisorName, ndfTakesOrder } from "@nd-factory/contracts/ndf-run";
-import { omittedItems, pickItems } from "@nd-factory/contracts/queue-order";
+import { isPlanWaiting, omittedItems, pickItems } from "@nd-factory/contracts/queue-order";
 import {
   QUEUE_ITEMS_MAX,
   QUEUE_OMITTED_MAX,
@@ -374,18 +374,21 @@ const readNdfIn = (exec: Exec, repo: Repo, ...args: readonly string[]): Promise<
 const NO_PLAN = { status_version: "none", state: null, concurrency: null, running: null, items: [] } satisfies Partial<SessionQueue>;
 
 type Plan = Omit<SessionQueue, "runs" | "unread">;
+
+/** 計画の項目と実行を突き合わせる鍵。番号の同じ Issue が 2 つのリポジトリにあるので、リポジトリの名前も合わせる */
+const itemKey = (repo: string, name: string): string => `${repo}/${name}`;
 /** `metrics.repos` の 1 件の作業場所。文字列か、`repo` を持つ形 */
 const repoPathOf = (raw: unknown): string | null => (typeof raw === "string" ? raw : (z.looseObject({ repo: z.string() }).safeParse(raw).data?.repo ?? null));
 
 /**
  * キューの部分と、サブリポジトリかもしれない作業場所（`metrics.repos`。どれが主リポジトリかは中で見分ける）。
  * 1 つしか流していなければ、それは主リポジトリなので空にする。clones は、キューの送る名前（ディレクトリの名前）ごとの clone のパスで、origin を読むのに使い、送らない。
- * patrols は、サブリポジトリの clone のパスごとの、次の巡回の時期。none は、計画が無い（項目も作業場所も無い）か。
+ * patrols は、サブリポジトリの clone のパスごとの、次の巡回の時期。unsentWaits は、計画が待たせているのに上限のために送らない項目（itemKey の形）。none は、計画が無い（項目も作業場所も無い）か。
  * `ndf supervisor` を前の名前でも知らない版なら、計画の無いキュー
  */
-async function readPlan(exec: Exec, facts: Pick<IssueFacts, "plan" | "acceptance">, nowMs: number): Promise<Found<{ plan: Plan; none: boolean; paths: string[]; clones: ReadonlyMap<string, string>; patrols: ReadonlyMap<string, SubPatrolTimes> }>> {
+async function readPlan(exec: Exec, facts: Pick<IssueFacts, "plan" | "acceptance">, nowMs: number): Promise<Found<{ plan: Plan; none: boolean; paths: string[]; clones: ReadonlyMap<string, string>; patrols: ReadonlyMap<string, SubPatrolTimes>; unsentWaits: ReadonlySet<string> }>> {
   const { command, read } = await readSupervisor(exec);
-  if (!read.ok) return read.refused ? { value: { plan: NO_PLAN, none: true, paths: [], clones: new Map(), patrols: new Map() } } : { unread: read.reason };
+  if (!read.ok) return read.refused ? { value: { plan: NO_PLAN, none: true, paths: [], clones: new Map(), patrols: new Map(), unsentWaits: new Set() } } : { unread: read.reason };
   const output = statusOutput.safeParse(read.json);
   if (!output.success) return { unread: "shape" };
   facts.plan = planFactsOf(read.json, nowMs);
@@ -394,6 +397,7 @@ async function readPlan(exec: Exec, facts: Pick<IssueFacts, "plan" | "acceptance
   const all = items.flatMap((raw) => queueItemOf(raw) ?? []);
   const planned = pickItems(all, QUEUE_ITEMS_MAX);
   const omitted = omittedItems(all, planned).slice(0, QUEUE_OMITTED_MAX);
+  const unsentWaits = new Set(all.filter((item) => isPlanWaiting(item) && !planned.includes(item)).map((item) => itemKey(item.repo, item.name)));
   // 送る名前（ディレクトリの名前）ごとの clone のパス。origin を読むのに使い、送らない
   const clones = new Map(items.flatMap((raw) => queueItemSchema.safeParse(raw).data?.repo ?? []).map((path) => [repoName(path), path] as const));
   // 同じ名前の作業場所は 1 つにまとめる。送る値はディレクトリの名前で分けるため
@@ -403,7 +407,7 @@ async function readPlan(exec: Exec, facts: Pick<IssueFacts, "plan" | "acceptance
       return path === null || path === "" ? [] : [[repoName(path), path] as const];
     }),
   );
-  return { value: { none: items.length === 0 && (metrics.repos ?? []).length === 0, paths: named.size < 2 ? [] : [...named.values()].slice(0, REPOS_MAX), clones, patrols: patrolsOf(metrics.repos ?? []), plan: { ...planOf(command, metrics, planned, await takesOrder(exec, command, planned), exec.talks), ...(omitted.length === 0 ? {} : { omitted }) } } };
+  return { value: { none: items.length === 0 && (metrics.repos ?? []).length === 0, paths: named.size < 2 ? [] : [...named.values()].slice(0, REPOS_MAX), clones, patrols: patrolsOf(metrics.repos ?? []), unsentWaits, plan: { ...planOf(command, metrics, planned, await takesOrder(exec, command, planned), exec.talks), ...(omitted.length === 0 ? {} : { omitted }) } } };
 }
 
 /**
@@ -853,6 +857,8 @@ type RepoReads = {
   readonly plan: Plan | null;
   readonly clones: ReadonlyMap<string, string>;
   readonly patrols: ReadonlyMap<string, SubPatrolTimes>;
+  /** 計画が待たせているのに、上限のために送らない項目（itemKey の形） */
+  readonly unsentWaits: ReadonlySet<string>;
   readonly mainName: string | null;
   readonly main: RunsRead;
   readonly subs: readonly { readonly repo: Repo; readonly read: RunsRead }[];
@@ -865,7 +871,7 @@ type RepoReads = {
 /** 計画を読み、そこにあるサブリポジトリと主リポジトリの実行を読む */
 async function readRepos(exec: Exec, facts: IssueFacts, nowMs: number): Promise<RepoReads> {
   const planRead = await readPlan(exec, facts, nowMs);
-  const { plan, none, paths, clones, patrols } = "value" in planRead ? planRead.value : { plan: null, none: false, paths: [], clones: new Map<string, string>(), patrols: new Map<string, SubPatrolTimes>() };
+  const { plan, none, paths, clones, patrols, unsentWaits } = "value" in planRead ? planRead.value : { plan: null, none: false, paths: [], clones: new Map<string, string>(), patrols: new Map<string, SubPatrolTimes>(), unsentWaits: new Set<string>() };
   const issuesIn = (has: (repo: string) => boolean): Set<number> => new Set((plan?.items ?? []).flatMap((item) => (has(item.repo) ? (issueOf(item) ?? []) : [])));
   // 計画に無いサブリポジトリでも、停止で止めた実行があれば読む。人が直に流した実行の中断と、続けられなかった理由を出すため（#2450）
   const plannedRepos = paths.map((path): Repo => ({ path, name: repoName(path) }));
@@ -884,7 +890,7 @@ async function readRepos(exec: Exec, facts: IssueFacts, nowMs: number): Promise<
   const logged = [...unread, ...subs.flatMap(({ repo, read }) => ("unread" in read ? [`run:${repo.name}:${read.unread}`] : []))];
   // 計画があれば、手で始めたリリースも計画の項目に入っている。計画が無いときだけ実行の行から足し、二重に出さない（#3446）
   const withReleases = plan !== null && none && "value" in main ? { ...plan, items: main.value.releases } : plan;
-  return { plan: withReleases, clones, patrols, mainName, main, subs, unread, logged };
+  return { plan: withReleases, clones, patrols, unsentWaits, mainName, main, subs, unread, logged };
 }
 
 /** 読めなかった理由のうち、前の回に無かったものだけを知らせて覚える */
@@ -1010,6 +1016,10 @@ function unstartedRunOf({ issue, updated_at, problem, restart }: Unstarted, repo
   return { repo, ...placeOf(repo), issue, ...titleOf(known, issue), ...stop, step: null, reason: null, pr: null, usd: 0, started_at: null, updated_at, ...detailOf(null), continue_problem: problem, ...settledOf(known.states.get(issue)) };
 }
 
+/** 計画が待たせている項目を上限のために送らない実行に、計画に載っていない止まりと見分ける held を付ける（#3595） */
+const withUnsentWait = (run: QueueRun, unsentWaits: ReadonlySet<string>): QueueRun =>
+  NDF_UNFINISHED_RESULTS.has(run.result) && unsentWaits.has(itemKey(run.repo, `#${run.issue}`)) ? { ...run, held: true } : run;
+
 /**
  * 動いているセッションのコンテナの中のキューと実行を読む。実行は、主リポジトリと、`ndf supervisor` が同じセッションで流すサブリポジトリ（#1147）のものを読み、リポジトリの名前を付ける。`facts` は、このセッションで覚えた Issue の値（呼ぶ側が持ち続ける）。キューも実行も読めないか、読む間にコンテナが止まれば null（送らず、サーバーは前の値を保つ）。片方だけ読めなければ `unread` を付ける。
  * `shell` は、コンテナの中でコマンドを打つ実行器で、`masked` は、このセッションに渡したシークレットの値を出力から伏せる。`onUnread` は、読めなかったもの（supervisor・run・issue・tracker。サブリポジトリの run と issue はディレクトリの名前も）と理由の種類を受ける。前の回と同じ失敗では呼ばない。止める合図のほかでは投げない。
@@ -1062,5 +1072,5 @@ export async function readSessionQueue(
     const read = await readNdfIn(exec, repo, "run", "--report");
     return read.ok ? read.json : null;
   });
-  return sessionQueue.parse({ ...plan, items, ...(unread.length > 0 ? { unread: true } : {}), runs, ...(flows.length === 0 ? {} : { delivery_flows: flows }), ...(sub_patrols.length === 0 ? {} : { sub_patrols }) });
+  return sessionQueue.parse({ ...plan, items, ...(unread.length > 0 ? { unread: true } : {}), runs: runs.map((run) => withUnsentWait(run, reads.unsentWaits)), ...(flows.length === 0 ? {} : { delivery_flows: flows }), ...(sub_patrols.length === 0 ? {} : { sub_patrols }) });
 }
