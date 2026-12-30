@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { rowCodec } from "../../row-codec.ts";
+import type { ReasonDef } from "../../reasons.ts";
 import { refusal } from "../../refusal.ts";
 import { utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid } from "../common.ts";
@@ -26,20 +27,21 @@ export const reportedInputCause = inputCause.exclude(["wait_expired"]);
 
 // 会話の文と問いへの答えを待たせている理由と、次にすること（#3599・#3560）。conversation_waking は会話を起こしている、terminal_draft は端末に書きかけがある、terminal_choice は選択の表示で止まっている、
 // session_resuming は再開している、session_stopped は止まっていて自動では再開しない、resume_refused は自動の再開を断られた（詳しい理由はセッションの problem）
-const INPUT_HELD_NEXT = {
-  conversation_waking: "wait",
-  terminal_draft: "unblock",
-  terminal_choice: "unblock",
-  session_resuming: "wait",
-  session_stopped: "unblock",
-  resume_refused: "unblock",
-} as const satisfies Record<string, z.infer<typeof refusal>["next"]>;
-const inputHeldReason = z.enum(Object.keys(INPUT_HELD_NEXT) as [keyof typeof INPUT_HELD_NEXT]);
+// どれも、できるようになれば渡る理由なので、操作の理由の表と同じ ground の wait を持つ（#3568）
+export const INPUT_HELD_REASONS = {
+  conversation_waking: { ground: "wait", next: "wait" },
+  terminal_draft: { ground: "wait", next: "unblock" },
+  terminal_choice: { ground: "wait", next: "unblock" },
+  session_resuming: { ground: "wait", next: "wait" },
+  session_stopped: { ground: "wait", next: "unblock" },
+  resume_refused: { ground: "wait", next: "unblock" },
+} as const satisfies Record<string, { readonly ground: ReasonDef["ground"]; readonly next: z.infer<typeof refusal>["next"] }>;
+const inputHeldReason = z.enum(Object.keys(INPUT_HELD_REASONS) as [keyof typeof INPUT_HELD_REASONS]);
 type InputHeldReason = z.infer<typeof inputHeldReason>;
 export const inputHeld = refusal.extend({ result: z.literal("held"), reason: inputHeldReason }).omit({ detail: true });
 export type InputHeld = z.infer<typeof inputHeld>;
 /** 待たせている結果の形。次にすることは、理由から決まる */
-export const heldInput = <R extends InputHeldReason>(reason: R): InputHeld & { readonly reason: R } => ({ result: "held", reason, next: INPUT_HELD_NEXT[reason] });
+export const heldInput = <R extends InputHeldReason>(reason: R): InputHeld & { readonly reason: R } => ({ result: "held", reason, next: INPUT_HELD_REASONS[reason].next });
 // nd ランタイムが知らせる理由。残りの 2 つは、API がセッションの行から決める。session_stopped は、コンテナは動いているが Claude Code だけが終わったこと
 export const reportedInputHeld = inputHeld.extend({ reason: inputHeldReason.extract(["conversation_waking", "terminal_draft", "terminal_choice", "session_stopped"]) });
 
