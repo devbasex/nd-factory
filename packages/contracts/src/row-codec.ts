@@ -116,7 +116,7 @@ function assertSpec<L, P>({ latest, previous, writeVersion, repair, narrow }: Ro
   assertSchemaVersion("latest", latest.schema, latest.version);
   if (previous !== undefined) assertPreviousSpec(previous, latest.version);
   if (writeVersion !== latest.version && writeVersion !== previous?.version) throw new RowCodecError("codec_invalid", `writeVersion は latest.version か previous.version: ${writeVersion}`);
-  if (!downgradable && writeVersion === previous?.version) throw new RowCodecError("codec_invalid", "downgradable が false なら writeVersion は latest.version");
+  if (previous !== undefined && !downgradable && writeVersion === previous.version) throw new RowCodecError("codec_invalid", "downgradable が false なら writeVersion は latest.version");
 }
 
 export function rowCodec<L, P>(spec: RowCodecSpec<L, P>): RowCodec<L> {
