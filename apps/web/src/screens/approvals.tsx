@@ -228,7 +228,8 @@ function WaitingDetail({ client, io, frame, entry, text, back, asked, onAnswered
           <span>{text}</span>
         </h2>
       </div>
-      <p className="nd-note">{t(entry.blocks)}</p>
+      {/* 確かめられない依頼は回答できないので、回答を促す文を出さない。理由は答えの欄の所に出る */}
+      {entry.unconfirmed === null ? <p className="nd-note">{t(entry.blocks)}</p> : null}
       {entry.approval !== null ? (
         <ApprovalWaiting client={client} io={io} frame={frame} approvalId={entry.approval.id} projectId={entry.approval.projectId} onSettled={() => onAnswered("screens.approvals.notes.answered")} onRead={({ missing }) => void (missing && onMissing())} />
       ) : entry.item !== null ? (

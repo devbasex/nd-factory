@@ -68,7 +68,9 @@
         "review": "Review findings",
         "codeReviewed": "Rounds of review: {{rounds}}. Rounds of fixes: {{fixes}}. Findings: {{count}}",
         "readDocuments": "Read the documents in this pull request",
-        "category": "Approval category"
+        "category": "Approval category",
+        "sharedAnswer_one": "Your answer also goes to {{count}} other run waiting for the same approval.",
+        "sharedAnswer_other": "Your answer also goes to {{count}} other runs waiting for the same approval."
       },
       "words": {
         "approved": "Approve",

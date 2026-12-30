@@ -15,6 +15,9 @@ import { FieldError } from "../../ui/text-field.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { keptDrafts } from "../local/kept-draft.ts";
 import { SessionFeedContext, useIsHeld } from "../local/session-feed.ts";
+import { sameApprovalKey } from "../frame/same-approval.ts";
+import { twinsOf } from "../frame/bell-items.ts";
+import { UnconfirmedReasons } from "./approval-unconfirmed.tsx";
 import { HoldBadge, HoldNext, holdReasonKey } from "./approval-hold.tsx";
 import { type Approval, CATEGORY_KEYS, GATE_KEYS, issueOf, Material } from "./approval-material.tsx";
 import { type Decision, DecisionStatus, forgetAnswerDraft, KeptAnswerContext, projectNameOf, ReasonField, useAnswerDraft, useDecision, Waiting } from "./decision.tsx";
@@ -93,9 +96,9 @@ const DELIVERY_KEYS: Record<NonNullable<Approval["delivery_reason"]>, MessageKey
 /** R6 と R17 のクライアントは、どちらもこのページの操作を持つ */
 export type ApprovalClient = RouteClient<"R6">;
 
-export type OpenApproval = { read: ScreenReadView<Approval | null>; approval: Approval | null; decision: Decision; loadImage: DesignImageLoader };
+export type OpenApproval = { read: ScreenReadView<Approval | null>; approval: Approval | null; decision: Decision; loadImage: DesignImageLoader; twins: number };
 
-/** 承認の依頼を読み、答えの口を作る。projectId が分からない所（会話の横のパネル）では、読めた依頼のものを使う。onSettled は、開いている間に答えが確定したときに呼ぶ */
+/** 承認の依頼を読み、答えの口を作る。同じ承認を待つほかの依頼（twins はその件数）へも、同じ答えを届ける。projectId が分からない所（会話の横のパネル）では、読めた依頼のものを使う。onSettled は、開いている間に答えが確定したときに呼ぶ */
 export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalId: string; projectId?: string; returnTo: string; onSettled?: () => void }): OpenApproval {
   const { client, io, approvalId, projectId, returnTo } = o;
   const spec = useMemo(
@@ -116,9 +119,11 @@ export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalI
   const known = useRef(projectId ?? "");
   if (projectId === undefined && approval !== null) known.current = approval.project_id;
   const ids = useMemo(() => ({ approval_id: approvalId }), [approvalId]);
-  const decision = useDecision({ client, io, op: ANSWER, ids, targetId: approvalId, projectId: known.current, returnTo, reload: read.reload });
   // 開いている間に待ちが解けたら、一覧・入口の件数・会話からも消えるように、枠の一覧を読み直す
-  const { reload: reloadFeed } = useContext(SessionFeedContext);
+  const { reload: reloadFeed, bell } = useContext(SessionFeedContext);
+  // 鍵は、今見せている資料の要約値を含む。資料の違う依頼へは届かない
+  const twins = twinsOf(bell, approval === null ? null : sameApprovalKey(approval), approvalId).map((twin) => ({ ids: { approval_id: twin.approvalId }, targetId: twin.approvalId, version: twin.version }));
+  const decision = useDecision({ client, io, op: ANSWER, ids, targetId: approvalId, projectId: known.current, returnTo, reload: read.reload, twins });
   const settled = useRef({ waited: false, run: () => {} });
   settled.current.run = () => {
     reloadFeed();
@@ -137,7 +142,7 @@ export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalI
     }
   }, [state]);
   const loadImage = useMemo(() => designImageLoader(client), [client]);
-  return { read, approval, decision, loadImage };
+  return { read, approval, decision, loadImage, twins: twins.length };
 }
 
 function Heading({ approval, frame, now }: { approval: Approval; frame: FrameState; now: number }) {
@@ -373,10 +378,18 @@ export function AnswerPart({ open, io, extra, restart, acceptance }: { open: Ope
           <HoldNext hold={approval.hold} projectId={approval.project_id} />
         </div>
       ) : approval.can_answer ? (
-        <Answers key={approval.material_digest} approval={approval} decision={decision} extra={extra} restart={restart} io={io} acceptance={acceptance} />
+        <>
+          {open.twins > 0 ? (
+            <p className="nd-note" data-part="twins">
+              {t("screens.approvalDetail.items.sharedAnswer", { count: open.twins })}
+            </p>
+          ) : null}
+          <Answers key={approval.material_digest} approval={approval} decision={decision} extra={extra} restart={restart} io={io} acceptance={acceptance} />
+        </>
       ) : (
         <p className="nd-note" role="status" data-cannot-answer={approval.cannot_answer_reason ?? "not_owner"}>
-          {t(CANNOT_ANSWER_KEYS[approval.cannot_answer_reason ?? "not_owner"])}
+          {t(CANNOT_ANSWER_KEYS[approval.cannot_answer_reason ?? "not_owner"])}{" "}
+          {approval.cannot_answer_reason === "unconfirmed" ? <UnconfirmedReasons unconfirmed={approval.unconfirmed ?? []} /> : null}
         </p>
       )}
     </KeptAnswerContext>

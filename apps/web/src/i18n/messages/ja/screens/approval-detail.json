@@ -68,7 +68,9 @@
         "review": "レビューの指摘",
         "codeReviewed": "{{rounds}} 回レビューし、{{fixes}} 回直しました。指摘: {{count}} 件",
         "readDocuments": "この Pull Request の文書を読む",
-        "category": "承認の区分"
+        "category": "承認の区分",
+        "sharedAnswer_one": "同じ承認を待つほかの {{count}} 件の実行にも、この回答が届きます",
+        "sharedAnswer_other": "同じ承認を待つほかの {{count}} 件の実行にも、この回答が届きます"
       },
       "words": {
         "approved": "承認",

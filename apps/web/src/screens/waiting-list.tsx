@@ -13,8 +13,10 @@ import { detailPanelId } from "../ui/panels.ts";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { approvalKey, BELL_KINDS, type BellItem, type BellKind, bySince, isActionable, kindOfGate } from "./frame/bell-items.ts";
 import { PanelDockContext } from "./frame/panel-dock.ts";
+import { foldSame, sameApprovalKey } from "./frame/same-approval.ts";
 import type { AskedQuestion } from "./local/chunks.ts";
 import { type SessionFeed, SessionFeedContext } from "./local/session-feed.ts";
+import { type Unconfirmed, UnconfirmedReasons } from "./shared/approval-unconfirmed.tsx";
 import { type Hold, HoldBadge, HoldNext, holdReasonKey } from "./shared/approval-hold.tsx";
 import { GATE_KEYS } from "./shared/approval-material.tsx";
 import { isInputRefused } from "./shared/dev-container-input.tsx";
@@ -77,6 +79,12 @@ export type Entry = {
   estimate: string | null;
   // 待たせている依頼の理由と次にすること。ほかは null（#3493）
   hold: Hold | null;
+  // 確かめられない依頼の理由と件数。ほかは null（#3610）
+  unconfirmed: Unconfirmed | null;
+  // 1 枚にまとめる依頼どうしで同じになる鍵。まとめない行は null
+  sameKey: string | null;
+  // この行にまとめた、同じ承認を待つほかの依頼の行の鍵
+  twins: readonly string[];
   // 同じ鍵の中身が替わったかを見る値。答えた後に、読み直す前の古い行だけを外す
   mark: string;
   approval: { id: string; projectId: string } | null;
@@ -109,6 +117,9 @@ const entryOfApproval = (row: ApprovalRow, item: BellItem | null): Entry => ({
   // 前の版が端末に残した写しには estimate が無い
   estimate: row.estimate ?? null,
   hold: row.hold ?? null,
+  unconfirmed: row.unconfirmed ?? null,
+  sameKey: sameApprovalKey(row),
+  twins: [],
   mark: String(row.version),
   approval: { id: row.approval_id, projectId: row.project_id },
   organizer: row.organizer_title,
@@ -119,10 +130,10 @@ const isRun = (about: BellItem["about"]) => about.type === "failure" || about.ty
 
 function entryOfItem(item: BellItem, containerProject: (containerId: string | undefined) => string | null): Entry {
   const { about } = item;
-  const base = { key: item.key, kind: item.kind, title: item.title, since: item.since, organizer: null, item };
+  const base = { key: item.key, kind: item.kind, title: item.title, since: item.since, organizer: null, item, unconfirmed: null, twins: [] };
   if (about.type === "approval") {
-    const { gate, issues, projectId, approvalId, version, estimate, hold = null } = about;
-    return { ...base, badge: { tone: "waiting", labelKey: GATE_KEYS[gate] }, blocks: BLOCK_KEYS[gate], issues, projectId, estimate, hold, mark: String(version), approval: { id: approvalId, projectId } };
+    const { gate, issues, projectId, approvalId, version, estimate, hold = null, sameKey } = about;
+    return { ...base, badge: { tone: "waiting", labelKey: GATE_KEYS[gate] }, blocks: BLOCK_KEYS[gate], issues, projectId, estimate, hold, sameKey, mark: String(version), approval: { id: approvalId, projectId } };
   }
   return {
     ...base,
@@ -132,6 +143,7 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
     issues: [],
     estimate: null,
     hold: null,
+    sameKey: null,
     projectId: containerProject(item.place?.container_id),
     // 実行の無い項目（リリースの失敗など）は、止まった時刻が同じでも理由が変われば新しい失敗なので、理由も含める
     mark: about.type === "question" ? about.openQuestions.join() : isRun(about) ? [item.since ?? "", about.item?.reason ?? ""].join("\n") : about.type === "resume" ? String(about.count) : "",
@@ -152,23 +164,29 @@ const isAnsweredIn = (answered: ReadonlyMap<string, string>, entry: Entry) => an
 
 type EntryFeed = Pick<SessionFeed, "machines" | "containers">;
 
-// 一覧が読んだ承認と枠が読んだ一覧を 1 つの並びにし、自分の答えを待つものとほかの人の答えを待つものに分ける
+// 一覧が読んだ承認と枠が読んだ一覧を 1 つの並びにし、自分の答えを待つもの・ほかの人の答えを待つもの・確かめられない依頼に分ける
 function entriesOf(approvals: readonly ApprovalRow[], items: readonly BellItem[], feed: EntryFeed, answered: ReadonlyMap<string, string>) {
   const itemOf = new Map(items.map((item) => [item.key, item]));
   const containerProject = (id: string | undefined) => feed.containers.find((c) => c.session_id === id)?.project_id ?? null;
   // フロントから答えられない開発コンテナのものは、入口の件数と同じく並べない
   const isRefused = ({ place }: ApprovalRow) => place !== null && isInputRefused(feed.machines.find((m) => m.machine_id === place.machine_id), place.container_id);
   // 人が今手を打っても進まない依頼（オーガナイザーが先に捌いている依頼を含む。#1385）は並べない
-  const rows = approvals.filter((r) => r.state === "waiting" && isActionable(r) && !isRefused(r)).map((r) => entryOfApproval(r, itemOf.get(approvalKey(r.approval_id)) ?? null));
+  const open = approvals.filter((r) => r.state === "waiting" && !isRefused(r));
+  const rows = open.filter(isActionable).map((r) => entryOfApproval(r, itemOf.get(approvalKey(r.approval_id)) ?? null));
+  // 確かめられない依頼は、答えても届くか分からないので、件数に数えず別の節に出す（#3610）
+  const unconfirmed = open.filter((r) => r.unconfirmed != null).map((r) => entryOfApproval(r, null)).sort(bySince);
+  const unconfirmedKeys = new Set(unconfirmed.map((entry) => entry.key));
   const listed = new Set(rows.map((entry) => entry.key));
-  const all = [...rows, ...items.filter((item) => !listed.has(item.key)).map((item) => entryOfItem(item, containerProject))]
-    .filter((entry) => entry.kind === "question" && entry.approval === null ? true : !isAnsweredIn(answered, entry))
-    .sort(bySince);
+  const sorted = [...rows, ...items.filter((item) => !listed.has(item.key) && !unconfirmedKeys.has(item.key)).map((item) => entryOfItem(item, containerProject))].sort(bySince);
+  // 答えた行を外す前にまとめる。後にすると、答えた直後に、まとめた残りの依頼が別の行として出る
+  const actionable = foldSame(sorted, (entry) => entry.sameKey)
+    .map(({ first, others }): Entry => ({ ...first, twins: others.map((entry) => entry.key) }))
+    .filter((entry) => entry.kind === "question" && entry.approval === null ? true : !isAnsweredIn(answered, entry));
   // 置き場は、PC を登録した本人にだけ返る。ほかの人の PC で待つ承認は、読めるが答えられないので、件数に数えず別の節に出す
   const owned = new Set(approvals.filter((r) => r.place !== null).map((r) => approvalKey(r.approval_id)));
-  const waiting = all.filter((entry) => entry.item !== null || owned.has(entry.key));
-  const others = all.filter((entry) => entry.item === null && !owned.has(entry.key));
-  return { all, waiting, others };
+  const waiting = actionable.filter((entry) => entry.item !== null || owned.has(entry.key));
+  const others = actionable.filter((entry) => entry.item === null && !owned.has(entry.key));
+  return { all: [...actionable, ...unconfirmed], waiting, others, unconfirmed };
 }
 
 // 絞り込みの選択肢は、行のあるプロジェクトと種類だけにする。読めなかったプロジェクトの名前を出さない
@@ -235,12 +253,13 @@ function useMarkRead(writer: ReturnType<typeof useWriter>, unread: ReadonlyMap<s
 
 // 選んだ行。読み直しで一覧から外れても、書いている途中の答えを消さないよう、承認は開いたままにする
 function useSelected(all: readonly Entry[], search: string): { selectedKey: string | null; selected: Entry | null } {
-  const selectedKey = new URLSearchParams(search).get("item");
-  const found = all.find((entry) => entry.key === selectedKey) ?? null;
-  const last = useRef<Entry | null>(null);
-  if (found !== null) last.current = found;
-  const selected = found ?? (last.current?.key === selectedKey && last.current?.approval !== null ? last.current : null);
-  return { selectedKey, selected };
+  const asked = new URLSearchParams(search).get("item");
+  // まとめた依頼の通知やリンクから開いたときは、まとめた行を選ぶ
+  const found = all.find((entry) => entry.key === asked || (asked !== null && entry.twins.includes(asked))) ?? null;
+  const last = useRef<{ asked: string | null; entry: Entry } | null>(null);
+  if (found !== null) last.current = { asked, entry: found };
+  const selected = found ?? (last.current?.asked === asked && last.current?.entry.approval !== null ? last.current.entry : null);
+  return { selectedKey: selected?.key ?? asked, selected };
 }
 
 // 選ぶ行を変えた検索の文字列。前の行の詳細のタブと出来事の指定は外す
@@ -398,7 +417,7 @@ export function useWaitingList({ client, io, projects, keep }: WaitingListInput)
   // 答えた行。読み直すまでの間、承認と一覧から外した実行は出さず、標準の質問は送ったことを添える
   const own = useState<Answered>(new Map());
   const [answered, setAnswered] = useContext(AnsweredContext) ?? own;
-  const { all, waiting, others } = entriesOf(value ?? [], items, feed, answered);
+  const { all, waiting, others, unconfirmed } = entriesOf(value ?? [], items, feed, answered);
   const questions = useAskedQuestions(client, io, items);
   const pending = usePendingTargets(io.device, all.map((entry) => entry.key).join());
   const unreadProjects = unreadProjectsOf(read);
@@ -417,6 +436,7 @@ export function useWaitingList({ client, io, projects, keep }: WaitingListInput)
     unreadProjects,
     shownWaiting: within(waiting),
     shownOthers: within(others),
+    shownUnconfirmed: within(unconfirmed),
     questions,
     answered,
     setAnswered,
@@ -450,10 +470,10 @@ export function useWaitingList({ client, io, projects, keep }: WaitingListInput)
 
 type WaitingListProps = { list: ReturnType<typeof useWaitingList>; onOpen?: () => void };
 
-/** 絞り込みと行。自分の答えを待つものを先に、ほかの人の答えを待つものを後に出す */
+/** 絞り込みと行。自分の答えを待つもの、ほかの人の答えを待つもの、確かめられない依頼の順に出す */
 export function WaitingList({ list, onOpen }: WaitingListProps) {
   const { t } = useI18n();
-  const { read, feed, shownWaiting, shownOthers, rowOf } = list;
+  const { read, feed, shownWaiting, shownOthers, shownUnconfirmed, rowOf } = list;
   return (
     <>
       {read.kind === "error" ? <ErrorNotice code="unavailable" onRetry={read.reload} /> : null}
@@ -468,6 +488,13 @@ export function WaitingList({ list, onOpen }: WaitingListProps) {
         <section aria-label={t("screens.approvals.items.others")} data-section="others">
           <h2>{t("screens.approvals.items.others")}</h2>
           <ul className="nd-queue">{shownOthers.map((entry) => rowOf(entry, onOpen))}</ul>
+        </section>
+      )}
+      {shownUnconfirmed.length === 0 ? null : (
+        <section aria-label={t("screens.approvals.items.unconfirmed")} data-section="unconfirmed">
+          <h2>{t("screens.approvals.items.unconfirmed")}</h2>
+          <p className="nd-note">{t("screens.approvals.unconfirmed.note")}</p>
+          <ul className="nd-queue">{shownUnconfirmed.map((entry) => rowOf(entry, onOpen))}</ul>
         </section>
       )}
     </>
@@ -519,6 +546,11 @@ function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, to, 
             </span>
           </span>
         )}
+        {entry.twins.length === 0 ? null : (
+          <span className="nd-note" data-part="twins">
+            {t("screens.approvals.items.sharedBy", { count: entry.twins.length + 1 })}
+          </span>
+        )}
         {projectName === undefined ? null : <span className="nd-note">{projectName}</span>}
         {entry.issues.length === 0 ? null : <span className="nd-note">{entry.issues.join(" ")}</span>}
         {entry.since === null ? null : (
@@ -535,7 +567,7 @@ function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, to, 
         {answered ? <StatusBadge tone="pending" labelKey="screens.approvals.items.sent" /> : null}
         {entry.organizer === null ? null : <span className="nd-note">{t("screens.approvals.items.organizer", { title: entry.organizer })}</span>}
         <span className="nd-note nd-waiting-blocks" data-part="blocks">
-          {t(entry.hold === null ? entry.blocks : holdReasonKey(entry.hold))}
+          {entry.unconfirmed !== null ? <UnconfirmedReasons unconfirmed={entry.unconfirmed} /> : t(entry.hold === null ? entry.blocks : holdReasonKey(entry.hold))}
         </span>
       </SearchLink>
       {/* 行の全体がリンクなので、次の一手はその外に置く */}
