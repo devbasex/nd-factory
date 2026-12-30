@@ -1,7 +1,0 @@
-{
-  "term": "見守る人の約束への同意",
-  "identifier": "guardian_consent",
-  "context": "identity",
-  "meaning": "チームの持ち主がチャイルドモードを許すときに、見守る人の約束に同意した記録。同意した人・時刻・約束の文の版を追記だけで持ち、許すのをやめても消えない",
-  "source": "docs/nd-factory/kids-mode.md"
-}
