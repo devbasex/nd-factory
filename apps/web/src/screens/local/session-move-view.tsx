@@ -22,6 +22,7 @@ import { containerPath } from "./session-nav.tsx";
 // 会話（R17）の停止・再開・削除の口（session-control.tsx）が使う
 
 type ContainerRow = ListRow<"session_containers.list">;
+type MoveClient = RouteClient<"R2"> | RouteClient<"R17">;
 
 /** 会話の見出しと入力欄の場所で共有する、PC の選択と移している様子 */
 export type SessionMove = {
@@ -46,8 +47,44 @@ export type SessionMove = {
   readonly handoffDialog: ReactNode;
 };
 
+/** PC の名前。登録を解除していれば ID のまま */
+const nameIn = (machines: SessionFeed["machines"], machineId: string): string => machines.find((m) => m.machine_id === machineId)?.name ?? machineId;
+
+/** 引き継がなかったものの一覧を、今の PC から受け取る関数。つなぐ部品は、受け取るときに読み込む */
+function useReadOmitted(client: MoveClient, container: ContainerRow | null): () => Promise<CarryList | null> {
+  const { machine_id, session_id } = container ?? {};
+  return useCallback(async () => {
+    if (machine_id === undefined || session_id === undefined) return null;
+    const { readOmitted } = await import("./session-move-omitted.ts");
+    // feed を渡す口は会話のページ（R17）だけ
+    return await readOmitted(client as RouteClient<"R17">, { machine_id, session_id });
+  }, [client, machine_id, session_id]);
+}
+
+/** 再開できない会話（stranded）に勧める引継ぎ文書と、それを選んだ「新しいセッション」のダイアログ。勧めるときだけ、文書の一覧を読む */
+function useHandoffOffer(stranded: ContainerRow | null, feed: SessionFeed | null, teamId: string | null, online: boolean): Pick<SessionMove, "handoff" | "handoffDialog"> {
+  const writer = useContext(NewSessionWriterContext);
+  const document = useHandoffs(writer?.client ?? null, stranded?.project_id, stranded?.repository ?? "", online).find((row) => row.session_id === stranded?.session_id);
+  // 開いている間に元の PC がつながっても、選んだまま閉じない
+  const [starting, setStarting] = useState<HandoffStart | null>(null);
+  if (feed === null) return { handoff: null, handoffDialog: null };
+  const handoffDialog = starting === null ? null : <NewSessionDialog open onClose={() => setStarting(null)} feed={feed} teamId={teamId} owned={[]} from={starting} />;
+  if (stranded === null || document === undefined) return { handoff: null, handoffDialog };
+  const { project_id, repository, machine_id } = stranded;
+  const { session_id, name, purpose, received_at } = document;
+  return {
+    handoff: {
+      document: purpose ?? name,
+      receivedAt: received_at,
+      sourceName: nameIn(feed.machines, machine_id),
+      start: () => setStarting({ project_id, repository, continue_from: { session_id, name } }),
+    },
+    handoffDialog,
+  };
+}
+
 /** feed を渡した口だけが PC を選べる。フィーチャートグル session_move が Off の間は null で、何も出さず何も読まない */
-export function useSessionMove(client: RouteClient<"R2"> | RouteClient<"R17">, io: ScreenIo, feed: SessionFeed | null, container: ContainerRow | null, teamId: string | null, returnTo: string): SessionMove | null {
+export function useSessionMove(client: MoveClient, io: ScreenIo, feed: SessionFeed | null, container: ContainerRow | null, teamId: string | null, returnTo: string): SessionMove | null {
   const isOn = useContext(FeatureFlagsContext).get("session_move") === true;
   const writer = useContext(NewSessionWriterContext);
   const online = io.online();
@@ -57,47 +94,27 @@ export function useSessionMove(client: RouteClient<"R2"> | RouteClient<"R17">, i
   const listed = facts === null ? [] : moveChoices({ ...facts, authOf: () => "unknown" });
   const others = listed.flatMap((c) => (c.isSource ? [] : [c.machine.machine_id]));
   const authOf = useMachineAuths(writer?.client ?? null, others.sort(), online);
-  const { machine_id, session_id } = container ?? {};
-  // 引継ぎ文書を勧めるときだけ、一覧を読む
-  const stranded = container !== null && needsHandoff(container, listed) ? container : null;
-  const document = useHandoffs(writer?.client ?? null, stranded?.project_id, stranded?.repository ?? "", online).find((row) => row.session_id === session_id);
-  // 開いている間に元の PC がつながっても、選んだまま閉じない
-  const [starting, setStarting] = useState<HandoffStart | null>(null);
+  const offer = useHandoffOffer(container !== null && needsHandoff(container, listed) ? container : null, feed, teamId, online);
   // 閉じたことは、移すたびに分けて端末に覚える
-  const [closed, setClosed] = useRememberedFlag(`nd-move-closed:${session_id}:${container?.carried?.created_at}`);
-  const readOmitted = useCallback(async () => {
-    if (machine_id === undefined || session_id === undefined) return null;
-    const { readOmitted: read } = await import("./session-move-omitted.ts");
-    // feed を渡す口は会話のページ（R17）だけ
-    return await read(client as RouteClient<"R17">, { machine_id, session_id });
-  }, [client, machine_id, session_id]);
+  const [closed, setClosed] = useRememberedFlag(`nd-move-closed:${container?.session_id}:${container?.carried?.created_at}`);
+  const readOmitted = useReadOmitted(client, container);
   if (feed === null || facts === null) return null;
   const choices = moveChoices({ ...facts, authOf });
   const found = movePhase(facts.container, feed.containers);
   const phase = found?.kind === "arrived" && closed ? null : found;
   const machine = feed.machines.find((m) => m.machine_id === facts.container.machine_id) ?? null;
-  const nameOf = (machineId: string) => feed.machines.find((m) => m.machine_id === machineId)?.name ?? machineId;
   return {
     choices,
     chosen: chosenOf(choices, picked),
     choose: setPicked,
     phase,
     carry: facts.container.carry,
-    nameOf,
+    nameOf: (machineId) => nameIn(feed.machines, machineId),
     readOmitted: online && editorBlockOf(facts.container, machine) === null ? readOmitted : null,
     left: leftBehind(feed, facts.container).map((left) => <LeftDelete key={left.machine_id} {...{ client: client as RouteClient<"R17">, io, feed, returnTo }} container={left} />),
     closeArrival: () => setClosed(true),
     targetPath: phase?.kind === "moved" && phase.target !== null ? containerPath(feed, phase.target) : null,
-    handoff:
-      stranded === null || document === undefined
-        ? null
-        : {
-            document: document.purpose ?? document.name,
-            receivedAt: document.received_at,
-            sourceName: nameOf(stranded.machine_id),
-            start: () => setStarting({ project_id: stranded.project_id, repository: stranded.repository, continue_from: { session_id: document.session_id, name: document.name } }),
-          },
-    handoffDialog: starting === null ? null : <NewSessionDialog open onClose={() => setStarting(null)} feed={feed} teamId={teamId} owned={[]} from={starting} />,
+    ...offer,
   };
 }
 
