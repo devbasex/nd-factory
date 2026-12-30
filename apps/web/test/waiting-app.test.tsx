@@ -361,6 +361,13 @@ describe("会話の資料の URL", () => {
     expect(all('[data-part="kept-text"]', detail())).toEqual([]);
   });
 
+  it("質問の「質問する」は、ID・区分・対象の入った問い合わせの文を会話の入力欄に入れる（#3489）", async () => {
+    await openWorld(itemUrl("question"), twoSessions());
+    await reads("question");
+    await on(() => button("質問する", detail())).click();
+    await settle(() => expect(composer().value).toMatch(/^「.+」の承認資料について質問です。\n- ID: ([0-9a-f]{32})（全文は `ndf ask show \1` で読めます）\n- 区分: 質問\n- 対象: .+$/));
+  });
+
   it("答え済みで一覧に無い依頼も、答えを出す", async () => {
     const world = twoSessions();
     world.replies["approvals.list"] = listOf([]);

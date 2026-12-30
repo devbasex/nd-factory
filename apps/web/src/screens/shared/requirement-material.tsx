@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
-import { RefText } from "../../ui/github-ref.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import { UrlText } from "../../ui/url-text.tsx";
 import type { Approval } from "./approval-material.tsx";
 import { criteriaChanges } from "./criteria-changes.ts";
 
@@ -14,7 +14,7 @@ function Items({ lines }: { lines: readonly string[] }) {
     <ul>
       {lines.map((line, index) => (
         <li key={index}>
-          <RefText text={line} />
+          <UrlText text={line} />
         </li>
       ))}
     </ul>
@@ -31,14 +31,14 @@ function CriteriaDiff({ approved, current }: { approved: readonly string[]; curr
       body: (
         <DetailList
           items={[
-            { name: t("screens.approvalDetail.items.before"), value: <RefText text={before} /> },
-            { name: t("screens.approvalDetail.items.after"), value: <RefText text={after} /> },
+            { name: t("screens.approvalDetail.items.before"), value: <UrlText text={before} /> },
+            { name: t("screens.approvalDetail.items.after"), value: <UrlText text={after} /> },
           ]}
         />
       ),
     })),
-    ...added.map((text) => ({ kind: "added" as const, body: <RefText text={text} /> })),
-    ...removed.map((text) => ({ kind: "removed" as const, body: <RefText text={text} /> })),
+    ...added.map((text) => ({ kind: "added" as const, body: <UrlText text={text} /> })),
+    ...removed.map((text) => ({ kind: "removed" as const, body: <UrlText text={text} /> })),
   ];
   return (
     <section data-requirement="changes">
@@ -68,7 +68,7 @@ export function RequirementMaterial({ material }: { material: NonNullable<Approv
         <section data-requirement="purpose">
           <h3>{t("screens.approvalDetail.requirement.purpose")}</h3>
           <p className="nd-plain">
-            <RefText text={purpose} />
+            <UrlText text={purpose} />
           </p>
         </section>
       )}
@@ -93,12 +93,12 @@ export function RequirementMaterial({ material }: { material: NonNullable<Approv
             {decisions.map((decision, index) => (
               <li key={index}>
                 <strong>
-                  <RefText text={decision.decide} />
+                  <UrlText text={decision.decide} />
                 </strong>
                 <DetailList
                   items={[
-                    { name: t("screens.approvalDetail.requirement.recommendation"), value: <RefText text={decision.recommendation} /> },
-                    { name: t("screens.approvalDetail.requirement.reason"), value: <RefText text={decision.reason} /> },
+                    { name: t("screens.approvalDetail.requirement.recommendation"), value: <UrlText text={decision.recommendation} /> },
+                    { name: t("screens.approvalDetail.requirement.reason"), value: <UrlText text={decision.reason} /> },
                   ]}
                 />
               </li>

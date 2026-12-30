@@ -89,6 +89,8 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 
 初めの 2 つは、CI の `check` が `tools/checks/src/docs-images.ts` で落とす（落ちたときの扱いは [CI の異常系](ci.md#異常系)）。見るのは Pull Request が足したか中身を変えた画像だけで、前からある PNG は撮り直すときに WebP に替える。Chrome ウェブストアへ出す画像（`docs/operations/browser-extension-store/`）は、ストアが WebP を受け取らないので外す。
 
+手元の `npm run check` も同じ検査を打つ。`origin/main` との分岐点と、コミットの前のものを含む今のファイルを比べ、CI と同じ文で落とす。`origin/main` との分岐点が引けないとき（取っていない・浅い clone など）は、確かめられなかったことを出して通す。手元の事情でほかの検査まで止めないためで、Pull Request では CI が確かめる。
+
 3 つ目は機械で確かめない。画像を足すときも外すときも、ファイル名で検索して参照を確かめる。
 
 ## バージョン

@@ -69,12 +69,17 @@ test.afterEach(async () => {
 });
 
 const button = (page: Page) => page.getByRole("button");
-const pageAt = (path: string) => context.pages().find((one) => one.url().endsWith(path))!;
+/** 拡張機能が開いたと答えた時点では、タブがまだ一覧に無いか、アドレスが空のことがあるので、出るまで待つ */
+async function pageAt(path: string): Promise<Page> {
+  const found = () => context.pages().find((one) => one.url().endsWith(path));
+  await expect.poll(found).toBeDefined();
+  return found()!;
+}
 
 test("AI が開いた nd-factory のタブで承認のボタンを押すと、接続の ID の印が付いて 403 になり、答えが残らない。切断すると印が消え、本人の承認が通る", async () => {
   await front.allow(context);
   const tab = await front.open(`${nd!.origin}/approval`);
-  const page = pageAt("/approval");
+  const page = await pageAt("/approval");
   await front.run(tab, CLICK);
   await expect(button(page)).toHaveText("403");
   // Worker からの要求にも付く
@@ -105,7 +110,7 @@ for (const [how, open] of [
     const opened = async () => (await front.tabs()).find(({ url }) => url.endsWith("/approval"))?.tab;
     await expect.poll(opened).toBeDefined();
     await front.run((await opened())!, CLICK);
-    await expect(button(pageAt("/approval"))).toHaveText("403");
+    await expect(button(await pageAt("/approval"))).toHaveText("403");
     expect({ marks, answers }).toEqual({ marks: [CONNECTION], answers: 0 });
   });
 }

@@ -68,8 +68,10 @@
         "review": "レビューの指摘",
         "codeReviewed": "{{rounds}} 回レビューし、{{fixes}} 回直しました。指摘: {{count}} 件",
         "readDocuments": "この Pull Request の文書を読む",
-        "category": "承認の区分"
+        "category": "承認の区分",
+        "questionId": "質問の ID"
       },
+      "copyQuestionId": "質問の ID {{id}} をコピー",
       "words": {
         "approved": "承認",
         "request_changes": "却下",

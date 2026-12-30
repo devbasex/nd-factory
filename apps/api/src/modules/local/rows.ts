@@ -9,6 +9,7 @@ import type { Db, Page, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { isSplit, type Machine } from "../machines/machine-form.ts";
 import type { Retention } from "./consultations.ts";
+import { settledInput } from "./held-inputs.ts";
 import { assembleConversation, type Conversation, type HeldPosition, isWorthSaving, positionWrites } from "./conversation-form.ts";
 
 // 手元の会話の行の読み取り。会話の本文（チャンクの行）は読まない。会話ごとの行はマシンのパーティション（MACHINE#<マシン>）に置く
@@ -568,9 +569,9 @@ export function buildAccept(machineId: Id<"mch">, accepting: Accepting | null, t
   return writes;
 }
 
-/** 会話へ送った文 1 つ。無いか、期限を過ぎていれば null */
+/** 会話へ送った文 1 つ。無いか、期限を過ぎていれば null。渡す期限を過ぎた人の文は「渡せなかった」に替える */
 export async function readInput(db: Db, machineId: string, inputId: string, nowMs: number): Promise<LocalInputRow | null> {
   const raw = await db.get("local", { pk: `MACHINE#${machineId}`, sk: `INPUT#${inputId}` }, true);
   const read = raw === null ? null : readRow(localInputCodec, raw);
-  return read?.ok === true && !isExpired(read.row.expire_at, nowMs) ? read.row : null;
+  return read?.ok === true && !isExpired(read.row.expire_at, nowMs) ? settledInput(read.row, nowMs) : null;
 }

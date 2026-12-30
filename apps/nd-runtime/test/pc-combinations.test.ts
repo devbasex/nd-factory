@@ -62,7 +62,7 @@ function placeOf(session: CombinationSession, phase: number, trouble: Combinatio
 }
 
 /**
- * 段階ごとに、送る一覧からサーバーが残すべきと分かる依頼。一覧に無いコンテナと、全部は読めていない（`complete` が偽。#3558 が足す）一覧に無い依頼は、
+ * 段階ごとに、送る一覧からサーバーが残すべきと分かる依頼。一覧に無いコンテナと、全部は読めていない（`complete` が偽）一覧に無い依頼は、
  * 終わったと言っていないので前のまま残る
  */
 async function keptByPhase({ sessions, phases }: SessionsCombination): Promise<string[][]> {
@@ -79,7 +79,7 @@ async function keptByPhase({ sessions, phases }: SessionsCombination): Promise<s
         if (place === undefined) continue;
         const approvals = read.find(({ container_id }) => container_id === SESSION_IDS[name])?.approvals ?? [];
         const listed = approvals.flatMap(({ digest, issue }) => (place.digests.includes(digest) ? [`${name}#${issue}`] : []));
-        const incomplete = "complete" in place && place.complete === false;
+        const incomplete = place.complete === false;
         kept.set(name, incomplete ? [...new Set([...(kept.get(name) ?? []), ...listed])] : listed);
       }
     }

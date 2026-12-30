@@ -6,7 +6,6 @@ import type { FrameState, ListRow, RouteClient, ScreenIo } from "../app/operatio
 import { useI18n } from "../i18n/context.ts";
 import { formatElapsed } from "../i18n/format.ts";
 import type { MessageKey } from "../i18n/translate.ts";
-import { Button } from "../ui/button.tsx";
 import { CopyButton } from "../ui/copy-button.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { TimeText } from "../ui/time-text.tsx";
@@ -22,6 +21,7 @@ import { connectCommand } from "./local/terminal-dialog.tsx";
 import { containerOfRow } from "./local/session-list.ts";
 import { sessionPath } from "./local/session-nav.tsx";
 import { ApprovalBody, useApproval } from "./shared/approval-answer.tsx";
+import { AskButton } from "./shared/approval-ask.tsx";
 import { DetailMarksContext } from "./shared/detail-marks.ts";
 import { KeptText } from "./shared/kept-text.tsx";
 import { useRestartAsk } from "./shared/restart-ask.tsx";
@@ -86,7 +86,6 @@ type ApprovalWaitingProps = DetailProps & {
 
 /** 承認と `ndf ask` の質問。onSettled は、答えが確定したときに呼ぶ */
 export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSettled, missing, onRead }: ApprovalWaitingProps) {
-  const { t } = useI18n();
   const open = useApproval({ client, io, approvalId, ...(projectId === undefined ? {} : { projectId }), returnTo: "/approvals", onSettled });
   const restart = useRestartAsk(client, io, "/approvals");
   const { ask, openFile } = useDetailTalk(open.approval?.place ?? null);
@@ -108,7 +107,7 @@ export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSe
         io={io}
         frame={frame}
         restart={restart}
-        extra={ask === null || title === undefined ? null : <Button onClick={() => ask(t("local.approval.askDraft", { title }))}>{t("local.approval.ask")}</Button>}
+        extra={<AskButton approval={open.approval} onAsk={ask} />}
         // 一覧の行の詳細では、枠の見出しが依頼のタイトルを出すので、資料の中で繰り返さない（#1488）
         titled={projectId !== undefined}
       />

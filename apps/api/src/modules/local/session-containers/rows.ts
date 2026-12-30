@@ -20,7 +20,7 @@ export const accepted = (row: Pick<SessionContainerRow, "session_id" | "state">,
 
 export const readContainer = async (db: Db, machineId: string, sessionId: string): Promise<SessionContainerRow | null> => (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: sessionId }), "local"))?.row ?? null;
 
-export type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "account_secrets_seen" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "docker_problem" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "queue_adds" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "paused_at" | "unpaused_at" | "force" | "stop_left" | "stopped_local_env" | "context_extension" | "consultation" | "first_message" | "first_message_from" | "moving_to" | "moved_to" | "moved_from" | "carried" | "carry_settled">>;
+export type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "account_secrets_seen" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "docker_problem" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "queue_adds" | "resumed_at" | "restart_at" | "fell_at" | "resume_wanted_at" | "standby_at" | "paused_at" | "unpaused_at" | "force" | "stop_left" | "stopped_local_env" | "context_extension" | "consultation" | "first_message" | "first_message_from" | "moving_to" | "moved_to" | "moved_from" | "carried" | "carry_settled">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
 // 会話が終わる状態になるときは、延長の待ちも消す（一時停止では残す）。再開した後の会話に、前の会話の待ちを見せない
@@ -46,8 +46,9 @@ export function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "
   // 再起動の途中に別の指示（停止・削除など）を出したら、止まった後に再開しない。強制の印は、強制でない指示で消す
   // 前に止めたときの支度の残りは、次の指示で消す
   // 別の PC へ移す準備の印は、次の指示で消す（移す先は、もう動かしてよい行に替われない）
+  // 人の文が再開を求めた印は、次の指示で消す。始める指示なら果たしていて、「停止」なら後から押した停止が新しい意思である（#3599）
   // 待機モードの印は、次の指示で消す（再開の手順がコンテナの中の印を消し、nd ランタイムが知らせ直す）
-  const removes: (keyof Patch)[] = [...(row.restart_at !== undefined && patch.restart_at === undefined ? ["restart_at" as const] : []), ...(row.force !== undefined && patch.force === undefined ? ["force" as const] : []), ...(row.stop_left === undefined ? [] : ["stop_left" as const]), ...(row.stopped_local_env === undefined ? [] : ["stopped_local_env" as const]), ...(row.standby_at === undefined ? [] : ["standby_at" as const]), ...(row.fell_at === undefined ? [] : ["fell_at" as const]), ...(row.moving_to === undefined ? [] : ["moving_to" as const])];
+  const removes: (keyof Patch)[] = [...(row.restart_at !== undefined && patch.restart_at === undefined ? ["restart_at" as const] : []), ...(row.force !== undefined && patch.force === undefined ? ["force" as const] : []), ...(row.stop_left === undefined ? [] : ["stop_left" as const]), ...(row.stopped_local_env === undefined ? [] : ["stopped_local_env" as const]), ...(row.standby_at === undefined ? [] : ["standby_at" as const]), ...(row.fell_at === undefined ? [] : ["fell_at" as const]), ...(row.resume_wanted_at === undefined ? [] : ["resume_wanted_at" as const]), ...(row.moving_to === undefined ? [] : ["moving_to" as const])];
   const kept = Object.fromEntries(Object.entries(row).filter(([key]) => !(removes as string[]).includes(key))) as SessionContainerRow;
   return accepted({ ...kept, ...next }, [patched(row, next, now, removes)]);
 }

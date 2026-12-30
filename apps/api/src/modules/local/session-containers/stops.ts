@@ -24,8 +24,10 @@ const stop = (row: SessionContainerRow, now: string, force?: true): HandlerOutpu
   const cancelled = isRestarting(row) || isRestartCancelled(row) ? { problem: RESTART_CANCELLED } : {};
   // 支度の途中に強制停止を押したら、強制に切り替える（session-restarts.md の「支度の進みと切り替え」）。再起動の途中なら、再開もしない
   if (row.state === "stopping" && force === true && row.force !== true) return instruct(row, { state: "stopping", step: "stop", instruction: "stop", force, ...cancelled }, now);
-  if (isRestarting(row)) return accepted(row, [patched(row, cancelled, now, ["restart_at"])]);
-  if (row.state === "stopping" || row.state === "stopped") return accepted(row);
+  // 前に送って待っている文だけでは、もう再開しない（#3599）
+  const wanted = row.resume_wanted_at === undefined ? [] : (["resume_wanted_at"] as const);
+  if (isRestarting(row)) return accepted(row, [patched(row, cancelled, now, ["restart_at", ...wanted])]);
+  if (row.state === "stopping" || row.state === "stopped") return accepted(row, wanted.length === 0 ? [] : [patched(row, {}, now, wanted)]);
   return instruct(row, { state: "stopping", step: "stop", instruction: "stop", ...forced(force) }, now);
 };
 
