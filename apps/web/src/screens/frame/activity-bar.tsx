@@ -3,7 +3,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { Icon } from "../../ui/button.tsx";
 import { PANEL_KINDS, SIDE_KINDS, type SideKindId } from "../../ui/panels.ts";
 import { NewSessionDialog, type NewSessionDialogProps } from "../local/new-session-dialog.tsx";
-import { badgeCount } from "./bell-items.ts";
+import { badgeCount, countedItems } from "./bell-items.ts";
 import { PanelDockContext } from "./panel-dock.ts";
 import { useShortcut } from "./shortcut.ts";
 import type { SidePane } from "./side-pane.ts";
@@ -34,7 +34,7 @@ export function ActivityBar({ side, account, ...newSession }: ActivityBarProps) 
   // 一覧と同じく、選んでいないチームのセッションも知らせる
   const attention = newSession.feed.rows.some((row) => row.state === "attention");
   // 待つ件数。ヘッダーのベルと同じ値
-  const { bell } = newSession.feed;
+  const bell = countedItems(newSession.feed.bell);
   const count = badgeCount(bell);
   // アイコンに重ねる印の、読み上げの説明。印を出さなければ null
   const noteOf = (kind: SideKindId): string | null => {

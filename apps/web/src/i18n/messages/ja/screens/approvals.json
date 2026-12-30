@@ -33,7 +33,10 @@
         "estimate": "目安 {{text}}",
         "organizer": "始めたオーガナイザー: {{title}}",
         "others": "ほかの人の回答を待っているもの",
-        "sent": "回答を送信しました"
+        "sent": "回答を送信しました",
+        "unconfirmed": "出した側を確認できないもの",
+        "sharedBy_one": "同じ承認を {{count}} 件の実行が待っています",
+        "sharedBy_other": "同じ承認を {{count}} 件の実行が待っています"
       },
       "empty": {
         "waiting": "回答や対処を待っているものはありません"
@@ -164,6 +167,20 @@
         "waiting": "登録を待っています",
         "openSettings": "リポジトリの設定を開く",
         "askOwner": "チームのオーナーに登録を頼んでください"
+      },
+      "unconfirmed": {
+        "note": "出した側がまだ待っているかを確認できないため、回答できません。中身は読めます。確認できたら、回答を待つものに戻ります",
+        "noReason": "確認できない理由は届いていません",
+        "originUnreadable_one": "サブリポジトリの場所（origin）を読めませんでした（{{count}} 件）",
+        "originUnreadable_other": "サブリポジトリの場所（origin）を読めませんでした（{{count}} 件）",
+        "trackerUnreadable_one": "Issue の管理先を読めませんでした（{{count}} 件）",
+        "trackerUnreadable_other": "Issue の管理先を読めませんでした（{{count}} 件）",
+        "outputBroken_one": "NDF の出力が壊れていて読めませんでした（{{count}} 件）",
+        "outputBroken_other": "NDF の出力が壊れていて読めませんでした（{{count}} 件）",
+        "itemUnknown_one": "読み取れない形の依頼がありました（{{count}} 件）",
+        "itemUnknown_other": "読み取れない形の依頼がありました（{{count}} 件）",
+        "limitExceeded_one": "一度に送れる上限を超えたため、一覧に入りませんでした（{{count}} 件）",
+        "limitExceeded_other": "一度に送れる上限を超えたため、一覧に入りませんでした（{{count}} 件）"
       }
     }
   }
