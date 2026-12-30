@@ -3,7 +3,7 @@ import { machineCodec, type MachineRow, machineRow, sessionBranchesCodec, type S
 import { machineAuthCodec, machineBytesCodec, machineProofsBeforeCodec, machinePulseCodec, type MachineRowV2, machineRowV2 } from "@nd-factory/contracts/rows/local/machine-parts";
 import type { FakeTable } from "../../../../packages/core/test/fakes/table.ts";
 
-// 表の中のマシンの行の形を、サーバーを通さずに替えるテストの道具（本物の移しは moveMachine）。splitStored は版 1 を版 2 へ、joinStored は版 2 を前の版が書いた版 1 へ戻す
+// 表の中のマシンの行の形を、サーバーを通さずに替えるテストの道具（本物の移しは machineWrite と moveWrites）。splitStored は版 1 を版 2 へ、joinStored は版 2 を前の版が書いた版 1 へ戻す
 
 const MINUTE = 60_000;
 

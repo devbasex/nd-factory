@@ -7,7 +7,7 @@ import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localInputCodec, 
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db, Page, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
-import { isSplit, type Machine } from "../machines/machine-form.ts";
+import type { Machine } from "../machines/machine-form.ts";
 import type { Retention } from "./consultations.ts";
 import { settledInput } from "./held-inputs.ts";
 import { assembleConversation, type Conversation, type HeldPosition, IS_MOVED, isWorthSaving, moveConversation, positionWrite } from "./conversation-form.ts";
@@ -342,11 +342,11 @@ const OTHER_STATUSES = [
 ];
 
 /**
- * 状態の行がある、セッションのコンテナでない置き場。status_keys を持つマシンはその列から、持たない新しい形のマシンは状態の行から引く。
+ * 状態の行がある、セッションのコンテナでない置き場。前の形の行に status_keys が残っていればその列から、無ければ状態の行そのものから引く（要求がマシンの行を書くときは、移しても移さなくても status_keys を外すので、残っている間の一覧は古くない）。
  * 会話の索引から引かない。30 日分の会話を読むうえ、状態の届いていない置き場まで動いているとみなし、一覧の中身が変わる
  */
 export async function statusPlaces(db: Db, machine: Machine, consistent: boolean, nowMs: number): Promise<readonly string[]> {
-  if (!isSplit(machine) || machine.status_keys !== undefined) return Object.keys(machine.status_keys ?? {}).map((key) => key.split("#")[0] ?? "");
+  if (machine.status_keys !== undefined) return Object.keys(machine.status_keys).map((key) => key.split("#")[0] ?? "");
   const partition = { column: "pk", value: partitionOf(machine.machine_id as Id<"mch">) };
   const found = await Promise.all(OTHER_STATUSES.map((range) => allPages<never>((startKey) => db.query("local", { partition, sort: { column: "sk", op: "between", ...range } }, { consistent, startKey }))));
   return found.flat().filter((row) => !isExpired(Number(row["expire_at"]), nowMs)).map((row) => String(row["container_id"]));

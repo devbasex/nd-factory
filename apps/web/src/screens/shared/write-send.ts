@@ -1,3 +1,4 @@
+import type { Capacity } from "@nd-factory/contracts/capacity";
 import type { CallOptions, ScreenIo } from "../../app/operations.ts";
 import type { ApiReply } from "../../offline/api-transport.ts";
 import { checkDeadline } from "../../offline/resend-time.ts";
@@ -10,7 +11,10 @@ const AUTH_RETRY = 1;
 // 送り直し 1 回あたりの時刻の読み出しの回数（時刻の新しさの照合で送らなかったときに 1 度読み直す）
 const TIME_READS = 2;
 
-export type ItemResult = { ok: true; item?: unknown } | { ok: false; status: number; reason: string };
+export type ItemResult = { ok: true; item?: unknown } | { ok: false; status: number; reason: string; capacity?: Capacity };
+
+// 待っても通らない上限で断られたときの、今の値・上限・減らし方。API が返したときだけ持つ
+export const capacityOf = ({ capacity }: { capacity?: Capacity }): { capacity?: Capacity } => (capacity === undefined ? {} : { capacity });
 
 // ---- 応答の分け方 ----
 
@@ -18,7 +22,7 @@ export type ItemResult = { ok: true; item?: unknown } | { ok: false; status: num
 // （again は間を空けて送り直す、wait は Retry-After まで待って送り直す、stop は送り直しをやめて読み直す）
 export type DirectVerdict =
   | { kind: "confirmed"; item: Record<string, unknown> }
-  | { kind: "rejected"; scope: "item" | "request"; status: number; reason: string; retryAfter: string | null }
+  | { kind: "rejected"; scope: "item" | "request"; status: number; reason: string; retryAfter: string | null; capacity?: Capacity }
   | {
       kind: "unknown";
       next: "again" | "wait" | "stop";
@@ -59,7 +63,7 @@ export function classifyDirect(reply: Exclude<ApiReply, { kind: "aborted" }>, re
     // HTTP 200 の response_invalid（status 0）と 5xx は、サーバーで済んだかを確かめられない
     if (result.status === 0 || reply.status >= 500 || result.status >= 500) return unknown("again", "request", result.status, result.reason);
     if (resent) return unknown("stop", "request", result.status, result.reason);
-    return { kind: "rejected", scope: "request", status: result.status, reason: result.reason, retryAfter: reply.retryAfter };
+    return { kind: "rejected", scope: "request", status: result.status, reason: result.reason, retryAfter: reply.retryAfter, ...capacityOf(result) };
   }
   const item = result.results[0] as ItemResult | undefined;
   if (item === undefined) return unknown("again", "none", null, null);
@@ -68,7 +72,7 @@ export function classifyDirect(reply: Exclude<ApiReply, { kind: "aborted" }>, re
   if (!REJECTABLE.has(item.status) && item.reason !== REFUSED_BEFORE_WRITE) return unknown("again", "item", item.status, item.reason);
   // 送り直しには今の認可が掛かるので、送り直しの拒否は 1 回目の結果を示さない
   if (resent) return unknown("stop", "item", item.status, item.reason);
-  return { kind: "rejected", scope: "item", status: item.status, reason: item.reason, retryAfter: null };
+  return { kind: "rejected", scope: "item", status: item.status, reason: item.reason, retryAfter: null, ...capacityOf(item) };
 }
 
 // ---- 送る ----

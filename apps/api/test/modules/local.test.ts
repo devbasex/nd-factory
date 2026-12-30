@@ -610,7 +610,7 @@ describe("readSessions・readSubagentSessions・readStatuses", () => {
     const receivedOf = async (ended: number): Promise<{ items: string[]; rows: StoredRow[] }> => {
       const e = env();
       const place = (container_id: string, state: "running" | "stopped") => ({ container_id, container_name: container_id, state, last_seen_at: "2026-12-11T03:00:00.000Z" });
-      e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, MCH, { places: [place("dev-1", "running"), place("dev-2", "stopped")] })));
+      e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, MCH, { places: [place("dev-1", "running"), place("dev-2", "stopped")], status_keys: { "dev-1#live": NOW, ...Object.fromEntries(Array.from({ length: ended }, (_, i) => [`dev-2#old-${i}`, NOW])) } })));
       const commands = { skills: [{ name: "ndf:release", description: "Release a merged change." }], builtins: [] };
       const seed = (container_id: string, session_id: string) => {
         seedSession(e, { container_id, session_id, commands });

@@ -105,8 +105,11 @@ async function pc() {
 }
 
 describe("手元のマシンの要求 1 回の書き込み単位", () => {
-  it("自分では何も書かない要求は、照合の行と proof の行だけの 4 単位に収まる", async () => {
+  it("自分では何も書かない要求は、照合の行と proof の行だけの 4 単位（ハートビートの直後の 1 回は 6 単位）に収まる", async () => {
     const { e, post } = await pc();
+    // ハートビートの直後の 1 回だけは、送った未使用の token の分で照合の行が 1 KB を超える
+    const first = await post("local_inputs/list", {});
+    expect([kindsOf(first), unitsOf(first) <= 6]).toEqual([["MACHINE_AUTH", "PROOF"], true]);
     const written = await post("local_inputs/list", {});
     expect(e.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE_AUTH#${MCH}` })?.["request_counts"]).toHaveLength(5);
     expect(kindsOf(written)).toEqual(["MACHINE_AUTH", "PROOF"]);
@@ -139,6 +142,7 @@ describe("手元のマシンの要求 1 回の書き込み単位", () => {
     const { e, post } = await pc();
     const values = Array.from({ length: 100 }, (_, n) => ({ key: `acme.setting_${n}`, value: "v".repeat(135), scope: "project", path: "/work/acme/.ndf/settings.json", merged: [], unused: [] }));
     const reading = { place: "pc", ndf_version: "12.4.2", definitions_digest: null, values, unknown: [], problem: null, read_at: isoOf(NOW) };
+    await post("local_inputs/list", {});
     const written = await post("ndf_setting_reports/create", { reading });
     expect(kindsOf(written)).toEqual(["MACHINE_AUTH", "NDF_VALUES", "PROOF"]);
     expect(rowBytes(e.table.row("local", { pk: `MACHINE#${MCH}`, sk: "NDF_VALUES#pc" }) ?? {})).toBeGreaterThan(22 * KB);

@@ -1,7 +1,7 @@
 import { createDpopProof } from "@nd-factory/core/dpop";
 import { describe, expect, it } from "vitest";
 import { createSocketHandler, type WebSocketEvent } from "../../src/entries/machine-socket-fn.ts";
-import { MCH, NOW, OWNER, SOCKET_URL, machineRowNow, makeKey, newEnv, nextJti, register, tokenOf, type Env, changeMachine } from "./machine-harness.ts";
+import { changeMachine, MCH, NOW, OWNER, SOCKET_URL, machineRowNow, makeKey, newEnv, nextJti, register, tokenOf, type Env } from "./machine-harness.ts";
 
 // WebSocket の $connect の照合。エンドポイント machine と同じ判定（htm は GET、htu は WebSocket の URL、本文は空）を、本物の proof で確かめる
 
@@ -60,7 +60,7 @@ describe("socketConnect（$connect）", () => {
   it("登録を解除したマシンは 401 で、接続の行を作らない", async () => {
     const e = await newEnv();
     const first = await online(e);
-    e.table.seed("local", { ...(machineRowNow(e) as Record<string, unknown>), state: "deleted", deleted_at: new Date(NOW).toISOString() });
+    changeMachine(e, { state: "deleted", deleted_at: new Date(NOW).toISOString() });
     expect((await connect(e, { token: first.token, nonce: first.nonce })).statusCode).toBe(401);
     expect(connectionOf(e)).toBeUndefined();
   });
@@ -124,7 +124,8 @@ describe("socketConnect（$connect）", () => {
   });
 
   it("マシンの行の形に合わない値になる接続は 400 で、断ったことを記録に残す", async () => {
-    const e = await newEnv();
+    // 分けた形の接続は、マシンの行を読みも書きもしない
+    const e = await newEnv({ keepsWhole: true });
     const first = await online(e);
     // 版に 1 を足すと、行の形の整数の上限を超える
     e.table.seed("local", { ...(machineRowNow(e) as Record<string, unknown>), version: Number.MAX_SAFE_INTEGER });

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
 import { sessionMessageCreate } from "../../src/modules/local/session-messages.ts";
-import { bodyOf, fakeConnections, HEARTBEAT_PATH, heartbeatBody, INCARNATION, machineRowOf, makeKey, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf, changeMachine } from "./machine-harness.ts";
+import { bodyOf, changeMachine, fakeConnections, HEARTBEAT_PATH, heartbeatBody, INCARNATION, machineRowOf, makeKey, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
 import * as user from "./world.ts";
 
 // セッションのオーガナイザーから、同じ持ち主の別のセッションのオーガナイザーへ送る文（docs/nd-factory/detail/session-messages.md）

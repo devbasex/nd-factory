@@ -36,6 +36,17 @@ export const machineAuthRow = overwriteRow(1, {
   server_nonce: z.string().min(1).max(64).optional(),
   // 分の頭（UTC のミリ秒）と、その分に受けた要求の数。古い順
   request_counts: z.array(z.strictObject({ minute_start: z.int().min(0), count: z.int().min(1) })).max(REQUEST_MINUTES_MAX),
+  // online のマシンの、要求の照合に要る値の写し。照合を通った要求が書く。at_version がこの行の version と同じ間だけ使う（state を変える書き込みは version だけを上げるので、写しは自然に無効になる）
+  checked: z
+    .strictObject({
+      at_version: z.int().min(1),
+      fingerprint: machineColumns.fingerprint,
+      // token の期限の起点（最後のハートビートか、無ければ作った時刻）
+      alive_ms: z.int().min(0),
+      // 移す前の proof の行を、この時刻まで照らす。過ぎたら持たない
+      proofs_before_until_ms: z.int().min(0).optional(),
+    })
+    .optional(),
 });
 export type MachineAuthRow = z.infer<typeof machineAuthRow>;
 export const machineAuthKey = (row: Owned): RowKey => ({ pk: `USER#${row.user_id}`, sk: `MACHINE_AUTH#${row.machine_id}` });
@@ -70,19 +81,20 @@ export type MachineProofsBeforeRow = z.infer<typeof machineProofsBeforeRow>;
 export const machineProofsBeforeKey = (row: Pick<MachineProofsBeforeRow, "machine_id">): RowKey => ({ pk: `PROOF#${row.machine_id}`, sk: "BEFORE" });
 
 // マシンの行。版 1 と版 2 の両方を読み、版 2 で作る。版 1 の行は、次の書き込みで分けた行と一緒に版 2 へ移す
-export const machineFormsCodec = rowCodec({
+const machineForms = {
   latest: { version: 2, schema: machineRowV2 },
   previous: {
     version: 1,
     schema: machineRow,
-    upgrade: (row) => ({ ...row, schema_version: 2 }),
+    upgrade: (row: z.infer<typeof machineRow>): MachineRowV2 => ({ ...row, schema_version: 2 }),
     // 版 2 で保存した行は、分けた値を持たないので版 1 へ下げられない（downgradable を false にし、書き手は呼ばない）
     downgrade: (row: MachineRowV2) => ({ ...row, schema_version: 1 }) as z.infer<typeof machineRow>,
   },
-  writeVersion: 2,
-  downgradable: false,
-  keyOf: (row) => machineKey(row),
-});
+  keyOf: (row: MachineRowV2) => machineKey(row),
+};
+export const machineFormsCodec = rowCodec({ ...machineForms, writeVersion: 2, downgradable: false });
+/** 前の形のマシンの行を、PC の要求が分けた形（版 2）へ移してよいかを選ぶための組。form は、分けた形で書き始めたデータの形の番号 */
+export const MACHINE_SPLIT = { form: 44, next: machineFormsCodec, stable: rowCodec({ ...machineForms, writeVersion: 1 }) } as const;
 export const machineAuthCodec = rowCodec({ latest: { version: 1, schema: machineAuthRow }, writeVersion: 1, keyOf: machineAuthKey });
 export const machinePulseCodec = rowCodec({ latest: { version: 1, schema: machinePulseRow }, writeVersion: 1, keyOf: machinePulseKey });
 export const machineBytesCodec = rowCodec({ latest: { version: 1, schema: machineBytesRow }, writeVersion: 1, keyOf: machineBytesKey });

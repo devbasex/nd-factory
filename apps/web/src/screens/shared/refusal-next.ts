@@ -3,8 +3,10 @@ import { machineSettingsPath, projectsPath, routePath } from "../../routes/route
 
 // できるようになれば通る操作を断られたときの、理由のコードごとの次の一手（docs/nd-factory/refusal-rules.md の「待たせ方」）
 
-// update は nd ランタイムの更新、connect は PC の接続、link は GitHub の連携、register はリポジトリの登録、visibility は公開範囲の確認
-type NextKind = "update" | "connect" | "link" | "register" | "visibility";
+// update は nd ランタイムの更新、connect は PC の接続、link は GitHub の連携、register はリポジトリの登録、visibility は公開範囲の確認、
+// wait は待てば空く上限で、開く所は無い
+type OpenKind = "update" | "connect" | "link" | "register" | "visibility";
+type NextKind = OpenKind | "wait";
 
 const KINDS: Readonly<Record<string, NextKind>> = {
   runtime_outdated: "update",
@@ -17,6 +19,10 @@ const KINDS: Readonly<Record<string, NextKind>> = {
   repository_unregistered: "register",
   repository_not_private: "visibility",
   repo_not_private: "visibility",
+  too_many_requests: "wait",
+  github_rate_limited: "wait",
+  queue_adds_full: "wait",
+  organizer_limit: "wait",
 };
 
 /** 次の一手の対象。押した操作の値から分かったものだけを持つ */
@@ -25,13 +31,15 @@ export type RefusalTarget = { machineId?: string | undefined; projectId?: string
 /** register は、登録できる人かで出すものが変わるので、開く所でなくプロジェクトを持つ */
 export type RefusalNext =
   | { kind: "register"; projectId: string }
+  | { kind: "wait" }
   // href が null なら、開く所を決められない
-  | { kind: NextKind; labelKey: MessageKey; href: string | null; external: boolean };
+  | { kind: OpenKind; labelKey: MessageKey; href: string | null; external: boolean };
 
 /** 理由のコードと対象から、次の一手を決める。次の一手を持たない理由なら null */
 export function refusalNextOf(reason: string, { machineId, projectId, repository }: RefusalTarget): RefusalNext | null {
   const kind = Object.hasOwn(KINDS, reason) ? KINDS[reason]! : null;
   if (kind === null) return null;
+  if (kind === "wait") return { kind };
   if (kind === "register" && projectId !== undefined) return { kind, projectId };
   const labelKey = `write.refused.open.${kind}` as const;
   if (kind === "visibility") return { kind, labelKey, href: repository === undefined ? null : `https://github.com/${repository}/settings`, external: true };

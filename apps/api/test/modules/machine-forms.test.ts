@@ -9,12 +9,12 @@ import { dispatch, type DispatchDeps, type HttpResponse } from "@nd-factory/core
 import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
 import { createMachineHandlers, machineTargetOf } from "../../src/modules/machines/index.ts";
-import { countedRequests, type Machine, machineWrite, moveMachine } from "../../src/modules/machines/machine-form.ts";
+import { countedRequests, machineWrite } from "../../src/modules/machines/machine-form.ts";
 import { buildRetire, commitMachineRequest, readEveryMachine, readMachine, sha256Hex } from "../../src/modules/machines/rows.ts";
 import { noticeSilentMachines } from "../../src/modules/machines/storage-alerts.ts";
 import { remainingOf } from "../../src/modules/users/move.ts";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
-import { bodyOf, type Env, heartbeatBody, INCARNATION, machineKeyOf, storedMachine, machineRowOf, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
+import { bodyOf, type Env, heartbeatBody, INCARNATION, isCheckRead, machineKeyOf, storedMachine, machineRowOf, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
 import { joinStored, splitStored } from "./machine-split.ts";
 
 // マシンの行の前の形（版 1）と新しい形（版 2）の読み書き（#3571。issues/3522/design.md の決定 1・2・8）
@@ -24,7 +24,8 @@ const BOUND_AT = "2026-12-01T00:00:00.000Z";
 const ME: Principal = { kind: "human", userId: OWNER, cognitoSub: "acme-sub", sessionId: "acme-jti-1", boundAuthTime: BOUND_AT, authTime: Date.parse(BOUND_AT) / 1000 };
 const isoOf = (ms: number) => new Date(ms).toISOString();
 
-const FORMS = ["前の形", "新しい形"] as const;
+// 前の形のまま: 新しい形を読めない安定版の人の PC。要求では移らない。前の形: 次の要求で移る PC
+const FORMS = ["前の形のまま", "前の形", "新しい形"] as const;
 type Form = (typeof FORMS)[number];
 const MOVED = ["token_sha256", "server_nonce", "recent_jtis", "rate_window_start", "rate_window_count", "last_heartbeat_at", "clock_skew_seconds", "free_memory_bytes", "storage", "stored_bytes_by_day", "status_keys"];
 
@@ -36,7 +37,7 @@ const localRows = (e: Env) => new Map(e.table.rows("local").map((row) => [`${Str
 
 /** online のマシンを form で置き、続けて要求を送る PC */
 async function pc(form: Form, machine: Partial<MachineRow> = {}) {
-  const e = await newEnv({ machine });
+  const e = await newEnv({ machine, keepsWhole: form === "前の形のまま" });
   let last = (await register(e)).response;
   let token = String(bodyOf(last)["token"]);
   if (form === "前の形") joinStored(e.table, machineKeyOf());
@@ -82,13 +83,13 @@ const richBeat = (atMs: number, free: number) => ({
   storage: storageOf(free),
 });
 
-/** マシンの行を読んだ直後に、1 度だけ work を挟む */
+/** 照合がマシンを読んだ直後に、1 度だけ work を挟む */
 function afterMachineRead(e: Env, work: () => Promise<unknown>): void {
   const { get } = e.userDb;
   Object.assign(e.userDb, {
     get: async (...args: Parameters<typeof get>) => {
       const row = await get(...args);
-      if (args[1].sk?.startsWith("MACHINE#") === true) {
+      if (isCheckRead(args[1].sk, row)) {
         Object.assign(e.userDb, { get });
         await work();
       }
@@ -114,8 +115,8 @@ describe("前の形で保存済みのマシンを移す", () => {
     const sent = e.table.transactions.length;
     expect((await inputs()).statusCode).toBe(200);
     const kinds = e.table.transactions.slice(sent).map((items) => items.map(({ key }) => key.sk?.split("#")[0]));
-    expect(kinds[0]).toEqual(["MACHINE", "MACHINE_AUTH", "MACHINE_PULSE", "MACHINE_BYTES", "BEFORE"]);
-    expect(kinds.slice(1).flat()).not.toContain("MACHINE");
+    const moving = kinds.filter((items) => items.includes("MACHINE"));
+    expect(moving).toEqual([expect.arrayContaining(["MACHINE", "MACHINE_AUTH", "MACHINE_PULSE", "MACHINE_BYTES", "BEFORE"])]);
     const row = storedMachine(e) ?? {};
     expect(row).toMatchObject({ schema_version: 2, state: "online", name: "acme-pc" });
     expect(MOVED.filter((column) => column in row)).toEqual([]);
@@ -127,13 +128,10 @@ describe("前の形で保存済みのマシンを移す", () => {
     await beat(richBeat(NOW, 1_000));
     joinStored(e.table, machineKeyOf());
     const before = await valuesOf(e);
-    const moved = await moveMachine(e.userDb, (await readMachine(e.userDb, OWNER as never, MCH as never))!);
+    const machine = (await readMachine(e.userDb, OWNER as never, MCH as never))!;
+    expect((await writeAtomically(e.userDb, machineWrite(machine, []))).ok).toBe(true);
     expect(storedMachine(e)).toMatchObject({ schema_version: 2 });
     expect(await valuesOf(e)).toEqual(before);
-    // 読み直した値と同じものを返す（続く書き込みは、この版を条件にする）
-    const read = (await readMachine(e.userDb, OWNER as never, MCH as never))!;
-    const versionsOf = (machine: Machine | null) => [machine?.version, machine?.split?.auth.version, machine?.split?.pulse?.version, machine?.split?.bytes?.version, machine?.split?.auth.request_counts];
-    expect(versionsOf(moved)).toEqual(versionsOf(read));
   });
 
   it("要求の外でマシンの行だけを変えるときも、同じ確定で移す", async () => {
@@ -164,7 +162,7 @@ describe("前の形で保存済みのマシンを移す", () => {
     const machine = (await readMachine(e.userDb, OWNER as never, MCH as never))!;
     e.table.seed("local", { ...storedMachine(e), version: machine.version + 1 });
     const before = localRows(e);
-    expect(await moveMachine(e.userDb, machine)).toBeNull();
+    expect((await writeAtomically(e.userDb, machineWrite(machine, [], "fail"))).ok).toBe(false);
     expect(localRows(e)).toEqual(before);
   });
 });
@@ -215,7 +213,7 @@ describe("新しい形で書く", () => {
     const machine = (await readMachine(e.userDb, OWNER as never, MCH as never))!;
     const set = { stored_bytes_by_day: { "2026-12-11": 30 } };
     const version = storedMachine(e)?.["version"];
-    expect(await commitMachineRequest(e.userDb, machine, { jti: "bytes", iat: 0, nextServerNonce: "n", tokenUse: "current" }, { nowMs: NOW, expectState: "online", set, rotation: "promote", advanceNonce: true })).toBe("ok");
+    expect(await commitMachineRequest(e.userDb, machine, { jti: "bytes", iat: 0, nextServerNonce: "n", tokenUse: "current" }, { nowMs: NOW, expectState: "online", set, moves: true, rotation: "promote", advanceNonce: true })).toBe("ok");
     expect(e.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE_BYTES#${MCH}` })).toMatchObject(set);
     expect(storedMachine(e)?.["version"]).toBe(version);
     expect(await readMachine(e.userDb, OWNER as never, MCH as never)).toMatchObject(set);
@@ -315,7 +313,7 @@ describe.each(FORMS)("同じ要求の使い回しを断る守り（%s）", (form
 
   it("照らした後に同じ proof の行ができていれば、確定しない", async () => {
     const { e } = await pc(form);
-    const commit = async (nowMs: number) => commitMachineRequest(e.userDb, (await readMachine(e.userDb, OWNER as never, MCH as never))!, { jti: "late", iat: 0, nextServerNonce: "n", tokenUse: "current" }, { nowMs, expectState: "online", rotation: "promote", advanceNonce: true });
+    const commit = async (nowMs: number) => commitMachineRequest(e.userDb, (await readMachine(e.userDb, OWNER as never, MCH as never))!, { jti: "late", iat: 0, nextServerNonce: "n", tokenUse: "current" }, { nowMs, expectState: "online", moves: true, rotation: "promote", advanceNonce: true });
     seedProof(e, "late", NOW);
     expect(await commit(NOW + 599_999)).toBe("conflict");
     expect(await commit(NOW + 600_000)).toBe("ok");
@@ -375,6 +373,25 @@ describe.each(FORMS)("同じ要求の使い回しを断る守り（%s）", (form
     Object.assign(e.userDb, { transactWrite });
     expect((await request("registrations/delete", {})).statusCode).toBe(200);
     expect(storedMachine(e)).toMatchObject({ state: "deleted" });
+  });
+});
+
+describe("前の形のまま書く間の proof の控え", () => {
+  it("前の列と proof の行の両方に、同じトランザクションで書き、新しい形の行を作らない", async () => {
+    const { e, inputs } = await pc("前の形のまま");
+    expect((await inputs({ jti: "both" })).statusCode).toBe(200);
+    expect(storedMachine(e)?.["recent_jtis"]).toContain(`${NOW}:both`);
+    const keys = e.table.transactions.at(-1)?.map(({ key }) => `${key.pk}/${key.sk}`);
+    expect(keys).toEqual(expect.arrayContaining([`USER#${OWNER}/MACHINE#${MCH}`, `PROOF#${MCH}/${sha256Hex("both")}`]));
+    expect([storedMachine(e)?.["schema_version"], splitRowsOf(e)]).toEqual([1, []]);
+  });
+
+  it("書き足さなくなった状態の行の一覧を外し、古い一覧で置き場を数えない", async () => {
+    const { e, inputs } = await pc("前の形のまま");
+    e.table.seed("local", { ...storedMachine(e), status_keys: { "dev-0#talk-1": NOW } } as never);
+    expect((await inputs()).statusCode).toBe(200);
+    expect(storedMachine(e)).toMatchObject({ schema_version: 1 });
+    expect(storedMachine(e)).not.toHaveProperty("status_keys");
   });
 });
 

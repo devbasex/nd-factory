@@ -209,6 +209,17 @@ describe("フロントと端末のデータ", () => {
     t.db.close();
   });
 
+  it("まとめて押した件のまとまりは、端末のデータを開き直しても pendingOf が返す", async () => {
+    const t = await setup();
+    await t.connect(false);
+    const together = { id: "press-1", targetIds: ["q-1", "q-2"] };
+    await t.view.press({ ...t.draft("q-1"), together });
+    t.db.close();
+    const db = await openDb();
+    expect(await createDeviceView({ ...t.deps, db }).screen.pendingOf("q-1")).toMatchObject({ together });
+    db.close();
+  });
+
   it("つながっているときに押すと、30 秒を待たずに送る", async () => {
     const t = await setup();
     await t.view.press(t.draft("q-1"));

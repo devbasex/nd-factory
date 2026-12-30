@@ -19,7 +19,7 @@ import { buildStatusWrites } from "../../src/modules/local/rows.ts";
 import { mergePlaces } from "../../src/modules/machines/heartbeats.ts";
 import { judgeRequestRate, localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
 import { checkRuntimeVersion } from "../../src/modules/machines/version.ts";
-import { API_URL, HEARTBEAT_PATH, heartbeatBody, INCARNATION, MCH, NOW, OWNER, bodyOf, machineKeyOf, machineRowNow, machineRowOf, makeKey, newEnv, register, send, serverNonceOf, sha256Hex, tokenOf, type Env, changeMachine, conversationOf } from "./machine-harness.ts";
+import { API_URL, changeMachine, conversationOf, HEARTBEAT_PATH, heartbeatBody, INCARNATION, MCH, NOW, OWNER, bodyOf, machineKeyOf, machineRowNow, machineRowOf, makeKey, newEnv, register, send, serverNonceOf, sha256Hex, tokenOf, type Env } from "./machine-harness.ts";
 
 // エンドポイント machine のハートビートの照合と書き込み。表は偽の表、端末キーは WebCrypto の P-256 で作り、本物の proof で確かめる
 
@@ -42,7 +42,7 @@ describe("最初のハートビート（登録待ちから online へ）", () =>
     expect(String(body["token"])).toMatch(/^ndfm_usr_.+\.mch_.+\.[A-Za-z0-9_-]{43}$/);
     expect(serverNonceOf(response)).not.toBe("");
     const row = machineRowNow(e);
-    expect(row).toMatchObject({ state: "online", key_storage: "tpm", collector_state: "running", paused: false, runtime_version: "0.3.0", last_heartbeat_at: new Date(NOW).toISOString(), version: 3 });
+    expect(row).toMatchObject({ state: "online", key_storage: "tpm", collector_state: "running", paused: false, runtime_version: "0.3.0", last_heartbeat_at: new Date(NOW).toISOString(), version: 2 });
     expect(row?.["server_nonce"]).toBe(serverNonceOf(response));
     // 送った未使用の値だけが増え、使用中の値は変わらない
     expect(row?.["token_sha256"]).toEqual({ current: sha256Hex(e.secret), sent: sha256Hex(String(body["token"]).split(".")[2] ?? ""), retired: [] });
@@ -557,7 +557,8 @@ describe("版・要求の数・経路", () => {
     expect({ machine: machineRowNow(e), local: e.table.rows("local").length }).toEqual(before);
     // 1 分より長く途切れた後に、また上限に達する。この要求は新しい初めの 1 件になり、前の続きの 4 件は件数の行になる
     e.clock.ms = minute + 119_000;
-    e.table.seed("local", { ...(before.machine as Record<string, unknown>), rate_window_start: minute + 60_000, rate_window_count: 1 });
+    const auth = { pk: `USER#${OWNER}`, sk: `MACHINE_AUTH#${MCH}` };
+    e.table.seed("local", { ...(e.table.row("local", auth) as Record<string, unknown>), ...auth, request_counts: [{ minute_start: minute + 60_000, count: 1 }] });
     expect((await limited()).statusCode).toBe(429);
     const rows = auditRows(e);
     expect(rows).toHaveLength(3);
@@ -590,11 +591,13 @@ describe("版・要求の数・経路", () => {
 
   it("書き込みの障害は 503 で、nd ランタイムは同じ token で送り直せる", async () => {
     const e = await newEnv();
+    const { token, nonce } = await register(e);
+    const before = machineRowNow(e);
     e.table.failNext("unavailable");
-    const response = await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION] }, e.key) });
+    const response = await send(e, { token, nonce, body: heartbeatBody({ sessions: [DEV_SESSION] }) });
     expect(response.statusCode).toBe(503);
-    expect(machineRowNow(e)).toMatchObject({ state: "pending", version: 1 });
-    const retry = await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION] }, e.key) });
+    expect(machineRowNow(e)).toEqual(before);
+    const retry = await send(e, { token, nonce, body: heartbeatBody({ sessions: [DEV_SESSION] }) });
     expect(retry.statusCode).toBe(200);
   });
 });
@@ -739,7 +742,7 @@ describe("セッションの状態（statuses）", () => {
   const status = { schema: 1 as const, updated_at: "2026-12-11T03:03:00.000Z", model: { id: "claude-sonnet-5-5", display_name: "Sonnet 5.5" }, context: { used_percentage: 42.5 } };
   const item = (containerId: string, sessionId: string) => ({ container_id: containerId, session_id: sessionId, status, read_at: "2026-12-11T03:03:00.000Z" });
 
-  it("ハートビートの statuses が状態の行になり、マシンの行の status_keys に書いた時刻が残る", async () => {
+  it("ハートビートの statuses が状態の行になり、マシンの行には一覧を持たない", async () => {
     const e = await newEnv();
     await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION], statuses: [item("dev-0", "organizer-1")] }, e.key) });
     expect(e.table.row("local", { pk: `MACHINE#${MCH}`, sk: "STATUS#dev-0#organizer-1" })).toMatchObject({ container_id: "dev-0", session_id: "organizer-1", received_at: new Date(NOW).toISOString(), expire_at: Math.floor(NOW / 1000) + 30 * 86_400 });
@@ -807,7 +810,7 @@ describe("拒んだ要求を持ち主の操作の記録へ結ぶ条件", () => {
     const first = await register(e);
     const before = rejectedReasons(e).length;
     for (let i = 0; i < 3; i += 1) await send(e, { token: first.token, proof: false, body: heartbeatBody() });
-    e.table.seed("local", { ...machineRowNow(e), state: "suspended" } as never);
+    changeMachine(e, { state: "suspended" });
     await send(e, { token: first.token, body: heartbeatBody() });
     expect(rejectedReasons(e).slice(before)).toEqual([["dpop_invalid"], ["machine_suspended"]]);
   });

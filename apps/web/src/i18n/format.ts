@@ -87,9 +87,17 @@ export function formatDuration(ms: number, o: Pick<FormatOpts, "locale">): strin
   return minutes > 0 ? `${unit(minutes, "minute")} ${unit(seconds % 60, "second")}` : unit(seconds, "second");
 }
 
-/** 数を出すページは機能のページ（#28）が作る @internal */
+/** 数（「1,200」） */
 export function formatNumber(n: number, locale: Locale): string {
   return numberFormat(locale, {}).format(n);
+}
+
+const AMOUNT_UNITS = { bytes: "byte", MB: "megabyte", GB: "gigabyte" } as const;
+
+/** 上限と比べる数（「32,769 バイト」「18 GB」）。丸めると上限と同じに見えるので、渡された単位のまま出す。items は数だけを返す */
+export function formatAmount(value: number, unit: "items" | keyof typeof AMOUNT_UNITS, locale: Locale): string {
+  if (unit === "items") return formatNumber(value, locale);
+  return numberFormat(locale, { style: "unit", unit: AMOUNT_UNITS[unit], unitDisplay: unit === "bytes" ? "long" : "short" }).format(value);
 }
 
 const BYTE_UNITS = ["byte", "kilobyte", "megabyte", "gigabyte"] as const;

@@ -1,6 +1,7 @@
+import type { Capacity } from "@nd-factory/contracts/capacity";
 import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { OperationDef } from "@nd-factory/contracts/operation";
-import type { BodyFaultReason } from "@nd-factory/contracts/request-body";
+import type { BodyFault, BodyFaultReason } from "@nd-factory/contracts/request-body";
 import type { AuditBrowser, AuditContextExtension, AuditGithub, AuditPlugin, AuditSaasChange, AuditSetting } from "@nd-factory/contracts/rows/audit";
 import type { AuditChannel } from "../audit.ts";
 import type { AuthEndpoint, AuthSetup, Principal } from "../auth/authenticate.ts";
@@ -25,7 +26,7 @@ export type { BodyFaultReason };
 
 // readHttpCall が見つけた要求全体の誤り。dispatch が記録の行とともに返す（404・405 は認証の前、400 は認証の後）。404・405 は理由のコードを持たない。
 // 404 は表に無い HTTP の経路で、呼び出しの操作の名前は空（記録の行の操作は null）
-export type RequestFault = { readonly status: 400; readonly reason: BodyFaultReason } | { readonly status: 404 | 405; readonly reason: null };
+export type RequestFault = ({ readonly status: 400 } & BodyFault) | { readonly status: 404 | 405; readonly reason: null };
 
 export type OperationCall = {
   readonly endpoint: CallEndpoint;
@@ -46,8 +47,8 @@ export type OperationCall = {
 };
 
 // 要求全体の誤り（application/problem+json）。reason は REQUEST_REASONS のコードで、404・405 は持たない。
-// url は、ミッションの証明に閉じる操作を断ったときの、本人が押すページ
-export type Problem = { readonly kind: "problem"; readonly status: number; readonly reason: string | null; readonly url?: string };
+// url は、ミッションの証明に閉じる操作を断ったときの、本人が押すページ。capacity は、待っても通らない上限で断ったときの、今の値・上限・減らし方
+export type Problem = { readonly kind: "problem"; readonly status: number; readonly reason: string | null; readonly url?: string; readonly capacity?: Capacity };
 
 export type DispatchResult = { readonly kind: "items"; readonly items: readonly ItemResult[] } | Problem;
 

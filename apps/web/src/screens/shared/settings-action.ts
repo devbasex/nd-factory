@@ -1,3 +1,4 @@
+import type { Capacity } from "@nd-factory/contracts/capacity";
 import { useCallback, useRef, useState } from "react";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
@@ -5,12 +6,14 @@ import type { RouteId } from "../../routes/route-table.ts";
 import { type RefusalNext, refusalNextOf, refusalTargetOf } from "./refusal-next.ts";
 import { useWriter } from "./use-writer.ts";
 import type { PressAsk, SubmitContext, UnconfirmedWrite, WriteOutcome } from "./write.ts";
+import { capacityOf } from "./write-send.ts";
 
 // 設定のページ（R8〜R10）の書き込みの確定と結果の文言。確定の後と拒まれた後は、書いた後の読み直しの表（stale-reads.ts）が開いている読み出しを読み直す。
 // reload は、表で決まらないフロントの値（読み出しの外で持つ値）を読み直すときだけ渡す。
 // 確定待ちに置いた件はフロントの確定待ちのバッジ（usePendingEntry）が出す
 
-type ActionNote = { key: MessageKey; alert: boolean; params?: Readonly<Record<string, string | number>>; refused?: Refused };
+// capacity は、待っても通らない上限で断られ、API が今の値・上限・減らし方を返したときだけ持つ
+type ActionNote = { key: MessageKey; alert: boolean; params?: Readonly<Record<string, string | number>>; refused?: Refused; capacity?: Capacity };
 // 確定したときの文言。差し込む値（名前など）があれば params に渡す
 export type DoneNote = MessageKey | { key: MessageKey; params: Readonly<Record<string, string | number>> };
 const doneNote = (done: DoneNote): ActionNote => (typeof done === "string" ? { key: done, alert: false } : { ...done, alert: false });
@@ -103,7 +106,7 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
       case "rejected":
         if (pressed?.onRejected?.(outcome.reason) === true) return;
         setRejected(outcome.reason);
-        setNote({ key: rejectedKey(outcome.status, outcome.reason), alert: true, ...refusedOf(outcome.reason, pressed) });
+        setNote({ key: rejectedKey(outcome.status, outcome.reason), alert: true, ...refusedOf(outcome.reason, pressed), ...capacityOf(outcome) });
         reload();
         return;
       case "unconfirmed":

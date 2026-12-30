@@ -115,6 +115,18 @@
       },
       "first": "Finish the step below, then press \"Try again with the same input\".",
       "kept": "What you entered is kept. Press the button when you are done. Nothing is sent until you press it",
+      "wait": "Room opens up if you wait. There is nothing to fix",
+      "keptWait": "What you entered is kept. Wait a while, then press the button. Nothing is sent until you press it",
+      "capacity": {
+        "amounts": "Current: {{now}}, limit: {{limit}}",
+        "items": "{{items}}",
+        "reduce": {
+          "split": "Send fewer at a time, in several batches",
+          "remove": "Delete ones you do not use, then try again",
+          "stop": "Stop or close ones you are not using, then try again",
+          "shrink": "Make the content smaller, then try again"
+        }
+      },
       "again": "Try again with the same input"
     }
   }

@@ -37,6 +37,7 @@ import type { EditorAccess } from "../modules/local/editors.ts";
 import { withMembersVersioned } from "../modules/local/session-members.ts";
 import { closeChromeLinks, closeLoginLinks, type LinkClosing, withDeveloperLinksClosed } from "../modules/local/relay-links.ts";
 import { createEditorStore } from "@nd-factory/core/editor-tickets";
+import { stableReadsTo } from "@nd-factory/core/stable-reads";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
 import { s3Declarations } from "../modules/machines/response-declarations.ts";
@@ -446,6 +447,7 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
     ...editorAccessOf(env, client),
     db,
     clock,
+    stableReads: stableReadsTo(env),
     featureFlags: featureFlagsOf(db, clock, createLogger({ request_id: "-", fn: FN, endpoint: "machine" })),
     logFor: (context) => createLogger(context),
     socketUrl: socketUrl === undefined || socketUrl.length === 0 ? null : socketUrl,

@@ -21,6 +21,7 @@
     "./tokens": "./src/tokens.ts",
     "./reasons": "./src/reasons.ts",
     "./refusal": "./src/refusal.ts",
+    "./capacity": "./src/capacity.ts",
     "./runtime-log": "./src/runtime-log.ts",
     "./pc-diagnosis": "./src/pc-diagnosis.ts",
     "./request-body": "./src/request-body.ts",

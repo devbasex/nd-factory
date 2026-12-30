@@ -191,7 +191,7 @@ const QUESTION_OPTION = /^(?:❯\s*)?\d+\.\s+(?:\[.\]\s+)?(.*)$/;
 
 /**
  * 問いの表示の「ほかの回答」の欄に、書きかけの文があるか。欄は最後の選択肢で、空の間は「Type something else」と出る。
- * 問いの選択肢は 2 つ以上なので、欄を入れて 3 行に満たない表示（送る前の確かめなど）と、欄の形を確かめていない表示（メモの欄のある問い）は、書きかけとしない。
+ * 問いの選択肢は 2 つ以上なので、欄を入れて 3 行に満たない表示（送る前の確かめなど）と、欄の形を確かめていない表示（この形でメモの欄のある問い）は、書きかけとしない。
  * Claude Code 2.1.358 の表示で確かめた
  */
 function questionDraft(screen: string): boolean {
@@ -204,7 +204,26 @@ function questionDraft(screen: string): boolean {
   return !/^type something\b/i.test(labels.at(-1) ?? "");
 }
 
-/** 端末へ命令を打ってよいか。ready は打てる、wait は待つ（選択肢を出している・読めない・欄が分からない）、draft は人の書きかけがある（入力欄か、問いの「ほかの回答」の欄） */
+/** メモの欄が空の間の案内の文（空白を除く）。欄を選ぶ前の文は、狭い端末では折り返す。欄を選んだ後の文は「…」で切れる */
+const NOTE_HINT = "pressntoaddnotes";
+const NOTE_PLACEHOLDER = "Addnotesonthisdesign…";
+
+/**
+ * 選択肢に見本が付く問いの、メモの欄（`Notes:`）に書きかけの文があるか。この問いに「ほかの回答」の欄は無い。形が合わない表示は、書きかけとしない。
+ * Claude Code 2.1.337 の表示で確かめた。2.1.339 から、端末の問いに見本とメモの欄は出ない
+ */
+function noteDraft(screen: string): boolean {
+  const lines = screen.split("\n").map((line) => line.trim());
+  const bottom = lines.findLastIndex((line) => RULE.test(line));
+  const top = lines.findLastIndex((line, i) => i < bottom && RULE.test(line));
+  const box = lines.slice(top + 1, bottom);
+  const at = box.findLastIndex((line) => line.startsWith("Notes:"));
+  if (top === -1 || at === -1 || !/^❯?Chataboutthis.*ntoaddnotes/.test(compact(lines.slice(bottom + 1).join("")))) return false;
+  const note = compact(box.slice(at).join("")).slice("Notes:".length);
+  return note !== "" && note !== NOTE_HINT && !(note.endsWith("…") && NOTE_PLACEHOLDER.startsWith(note.slice(0, -1)));
+}
+
+/** 端末へ命令を打ってよいか。ready は打てる、wait は待つ（選択肢を出している・読めない・欄が分からない）、draft は人の書きかけがある（入力欄か、問いの「ほかの回答」の欄かメモの欄） */
 export type CommandTerminal = "ready" | "wait" | "draft";
 
 /** オーガナイザーの端末の今の表示から、命令を打ってよいかを決める */
@@ -213,7 +232,7 @@ export async function commandTerminal(tmux: CommandRunner): Promise<CommandTermi
   if (screen === null) return "wait";
   const draft = terminalDraft(screen);
   // 入力欄に書きかけがある間に問いが出ると、問いの下に入力欄が残る。書きかけが番号で始まると選択肢に見えるので、先に見る
-  if (draft === true || questionDraft(screen)) return "draft";
+  if (draft === true || questionDraft(screen) || noteDraft(screen)) return "draft";
   return draft === null || awaitsChoice(screen) ? "wait" : "ready";
 }
 

@@ -8,7 +8,7 @@ import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createTeamHandlers, TEAM_OPERATION_NAMES } from "../../src/modules/teams/index.ts";
-import { emailMatches, INVITATION_TTL_MS, invitationStateOf, ownersRemainAfter, pageOf } from "../../src/modules/teams/rules.ts";
+import { emailMatches, failed, INVITATION_TTL_MS, invitationStateOf, ownersRemainAfter, pageOf } from "../../src/modules/teams/rules.ts";
 import { createSeatsOf } from "../../src/modules/teams/seats-of.ts";
 
 // DynamoDB には触れない。表は偽の表（トランザクションは全件の条件を照らしてから書く）
@@ -454,5 +454,13 @@ describe("createTeamHandlers", () => {
   it("13 操作のハンドラーを返す", () => {
     expect(Object.keys(handlers).sort()).toEqual([...TEAM_OPERATION_NAMES].sort());
     expect(TEAM_OPERATION_NAMES).toHaveLength(13);
+  });
+});
+
+describe("要素の失敗の結果", () => {
+  it("上限で断るときに渡した今の値・上限・減らし方を持ち、渡さなければ項目ごと無い", () => {
+    const capacity = { now: 5, limit: 5, unit: "items", reduce: "remove" } as const;
+    expect(failed(409, "too_many_teams", capacity)).toStrictEqual({ ok: false, status: 409, reason: "too_many_teams", capacity });
+    expect(failed(409, "too_many_teams")).toStrictEqual({ ok: false, status: 409, reason: "too_many_teams" });
   });
 });

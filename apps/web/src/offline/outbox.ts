@@ -7,6 +7,9 @@ import { MissingCheckError, missingChecks, operationClassOf } from "./operation-
 
 // 送る列（キャッシュして送ると確定待ち）。件は利用者の入力を持つので、端末の判断では消さず保留へ移す（IW13）
 
+/** 1 回の押下で、同じ答えを届ける件のまとまり。id は押下ごとに違い、targetIds は届けるすべての対象（自分を含む） */
+export type Together = { id: string; targetIds: readonly string[] };
+
 export type Draft = {
   operation: string;
   targetId: string;
@@ -16,6 +19,8 @@ export type Draft = {
   check?: Record<string, string | number | null>;
   // 割り当ての受け入れだけが持つ、押した時点の受け入れ先
   transfer?: { teamId: string; transferId: string };
+  // まとめて押した件だけが持つ。取り下げるときに、押した時点の相手をここから引く
+  together?: Together;
   pressedFloor?: number | null;
   // 共通の組み立て（item-build.ts の buildItem）が完全なアイテムの形で検査したアイテム。送るときはこれをそのまま送る
   item: Record<string, unknown>;

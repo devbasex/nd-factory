@@ -1,6 +1,6 @@
 import { operationByName } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
-import { machineRowNow, newEnv, register, send, serverNonceOf, type Env, changeMachine } from "./machine-harness.ts";
+import { changeMachine, machineRowNow, newEnv, register, send, serverNonceOf, type Env } from "./machine-harness.ts";
 
 // 現状固定: 照合を終えた後の操作ごとの処理（endpoint.ts）が、確定・記録・応答する形を、今の実装の出力で固定する（#1077）。
 // 操作ごとの中身は、それぞれのモジュールのテストが見る。ハートビートは machine-endpoint.test.ts にある

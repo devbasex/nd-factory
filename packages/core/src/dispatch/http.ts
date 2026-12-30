@@ -1,4 +1,5 @@
 import { AGENT_CONNECTION_HEADER } from "@nd-factory/contracts/app-mark";
+import type { Capacity } from "@nd-factory/contracts/capacity";
 import { operationByRoute } from "@nd-factory/contracts/operations";
 import { bodyFaultOf, replayFingerprintOf } from "@nd-factory/contracts/request-body";
 import { DELEGATION_TOKEN_PREFIX, MISSION_TOKEN_PREFIX } from "@nd-factory/contracts/tokens";
@@ -7,8 +8,8 @@ import type { CallEndpoint, DispatchResult, HttpEvent, HttpResponse, OperationCa
 
 // HTTP の要求を共通の呼び出しへ読み、振り分けの結果を HTTP の応答へ書く（docs/nd-factory/detail/contracts.md の「呼び出しの規約」）
 
-export function problem(status: number, reason: string | null): Problem {
-  return { kind: "problem", status, reason };
+export function problem(status: number, reason: string | null, capacity?: Capacity): Problem {
+  return { kind: "problem", status, reason, ...(capacity === undefined ? {} : { capacity }) };
 }
 
 // 本文の検査（bodyFaultOf）と冪等の鍵のアイテムの指紋（replayFingerprintOf。キーの順によらない JSON の SHA-256）は、
@@ -74,15 +75,16 @@ export function readHttpCall(event: HttpEvent, remainingMs: () => number): Opera
   if (event.requestContext.http.method.toUpperCase() !== "POST") return withFault({ status: 405, reason: null });
   const body = readBody(event);
   if (!body.ok) return withFault({ status: 400, reason: "body_not_json" });
-  const reason = bodyFaultOf(body.value, op);
-  if (reason !== null) return withFault({ status: 400, reason });
+  const fault = bodyFaultOf(body.value, op);
+  if (fault !== null) return withFault({ status: 400, ...fault });
   return { ...base, items: body.value as unknown[] };
 }
 
 const BASE_HEADERS = { "cache-control": "no-store" } as const;
 
-function problemResponse(status: number, reason: string | null, url?: string): HttpResponse {
-  const body = { type: "about:blank", status, ...(reason === null ? {} : { reason }), ...(url === undefined ? {} : { url }) };
+function problemResponse({ status, reason, url, capacity }: Omit<Problem, "kind">): HttpResponse {
+  // 値の無い url と capacity は、JSON にするときに落ちる
+  const body = { type: "about:blank", status, ...(reason === null ? {} : { reason }), url, capacity };
   return { statusCode: status, headers: { ...BASE_HEADERS, "content-type": "application/problem+json" }, body: JSON.stringify(body) };
 }
 
@@ -97,9 +99,9 @@ export function writeHttpResponse(result: DispatchResult): HttpResponse {
     if (result?.kind === "items" && Array.isArray(result.items)) {
       return { statusCode: 200, headers: { ...BASE_HEADERS, "content-type": "application/json" }, body: JSON.stringify(result.items) };
     }
-    if (result?.kind === "problem" && isProblemStatus(result.status)) return problemResponse(result.status, typeof result.reason === "string" ? result.reason : null, result.url);
+    if (result?.kind === "problem" && isProblemStatus(result.status)) return problemResponse({ ...result, reason: typeof result.reason === "string" ? result.reason : null });
   } catch {
     // JSON にできない結果。下の 503 にする
   }
-  return problemResponse(503, "unavailable");
+  return problemResponse({ status: 503, reason: "unavailable" });
 }

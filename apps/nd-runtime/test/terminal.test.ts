@@ -205,6 +205,48 @@ describe("許す命令を端末へ打ち込む（#1492）", () => {
     expect(await commandTerminal(screenOf(screen))).toBe(expected);
   });
 
+  // Claude Code 2.1.337 の、選択肢に見本が付く問いの表示（作り物の API につないで取った）。note はメモの欄、keys は下の案内
+  const NOTE_KEYS = ["Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel"];
+  const previewed = (note: readonly string[], keys: readonly string[] = NOTE_KEYS, indent = " ".repeat(34)) =>
+    [
+      "❯ hello",
+      "",
+      RULE_LINE,
+      " ☐ Plan",
+      "",
+      "Which one do you want?",
+      "",
+      `❯ 1. Go now${indent.slice(11)}┌──────────────────┐`,
+      `  2. Wait${indent.slice(9)}│ sample Go now    │`,
+      `${indent}│ line two         │`,
+      `${indent}└──────────────────┘`,
+      "",
+      ...note.map((line) => `${indent}${line}`),
+      "",
+      RULE_LINE,
+      "  Chat about this",
+      "",
+      ...keys,
+      "",
+    ].join("\n");
+  it.each([
+    ["書いたメモ", previewed(["Notes: 途中のメモ"]), "draft"],
+    ["折り返した長いメモ", previewed(["Notes: a long memo that goes on and", "       on well past the width of", "       this narrow terminal, 1."]), "draft"],
+    ["複数の問いの、折り返した案内の上のメモ", previewed(["Notes: x"], ["Enter to select · ↑/↓ to navigate · n to add", "notes · Tab to switch questions · Esc to cancel"]), "draft"],
+    ["欄を選ぶ前", previewed(["Notes: press n to add notes"]), "wait"],
+    ["欄を選ぶ前で、案内が折り返した", previewed(["Notes: press n to add", "       notes"]), "wait"],
+    ["欄を選んで、何も書いていない", previewed(["Notes: Add notes on this design…"]), "wait"],
+    ["欄を選んで何も書かず、案内が切れた", previewed(["Notes: Add notes on th…"]), "wait"],
+    ["欄の見つからない表示", previewed(["Memo: 途中のメモ"]), "wait"],
+    ["下の案内が違う表示", previewed(["Notes: 途中のメモ"], ["Enter to select · Esc to cancel"]), "wait"],
+  ])("メモの欄のある問いの書きかけを見分ける（#3669）: %s", async (_, screen, expected) => {
+    expect(await commandTerminal(screenOf(screen))).toBe(expected);
+  });
+
+  it("会話に載った問いの写しの下に空の入力欄があれば、書きかけとしない（#3669）", async () => {
+    expect(await commandTerminal(screenOf(`${previewed(["Notes: 途中のメモ"])}\n${EMPTY}`))).toBe("ready");
+  });
+
   it("作業の印とプロセスと命令の 1 行を渡し、打った・作業の途中・端末が無い・結果が分からないを分ける", async () => {
     let given: readonly string[] = [];
     const result = await typeCommand(async (args) => {

@@ -160,7 +160,8 @@ export function createDeviceQueue(d: QueueDeps) {
       // 読めない行を保留へ移す読み出しなので、持ち主の照合が外れたタブでは読まない
       if (!(await sessionMatches(db, owner))) return null;
       const found = (await outbox.readBatch()).items.find((item) => item.kind === "confirm" && item.targetId === targetId);
-      return found === undefined ? null : { answerTag: found.answerTag, deadline: deadlineOf(found.pressedAt) };
+      if (found === undefined) return null;
+      return { answerTag: found.answerTag, deadline: deadlineOf(found.pressedAt), ...(found.together === undefined ? {} : { together: found.together }) };
     },
     settled: () => sending,
   };

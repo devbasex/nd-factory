@@ -34,8 +34,8 @@ const beatOf = (over: Record<string, unknown> = {}) => ({ ...TALK, name: "acme",
 const statusItem = (session_id: string, container_id = "dev-0") => ({ container_id, session_id, status: { schema: 1, updated_at: isoOf(NOW) }, read_at: isoOf(NOW) });
 
 /** online のマシンと、続けて要求を送る PC */
-async function pc(machine: Partial<MachineRow> = {}) {
-  const e = await newEnv({ machine });
+async function pc(machine: Partial<MachineRow> = {}, keepsWhole = false) {
+  const e = await newEnv({ machine, keepsWhole });
   let { token, nonce } = await register(e);
   const post = async (path: string, body: object) => {
     const response = await send(e, { path: `/v1/machine/${path}`, body, token, nonce });
@@ -315,7 +315,7 @@ describe("一覧と本文", () => {
   });
 
   it("status_keys を持たない新しい形のマシンでも、状態の届いた置き場の会話だけを動いているとみなす", async () => {
-    const { e, post, beat } = await pc();
+    const { e, post, beat } = await pc({}, true);
     await beat(...["dev-1", "zdev-1", "dev-2"].map((container_id) => beatOf({ container_id })));
     await post("heartbeats/create", heartbeatBody({ statuses: [statusItem("talk-1", "dev-1"), statusItem("talk-1", "zdev-1")] }));
     const active = async () => (await read(e, "local_sessions.list", { state: "active" })).map((row) => row["container_id"]).sort();

@@ -238,7 +238,7 @@ describe("createDummyTransport", () => {
     expect(res.ok && res.results.length).toBe(MAX_ITEMS);
     // 上限を越えると、API と同じく要求全体の 400
     const over = [...items, { ...LIST_ITEM, cursor: "over" }] as typeof items;
-    expect(await dummyClient("normal").call("fixture_notes.list", over)).toEqual({ ok: false, status: 400, reason: "too_many_items" });
+    expect(await dummyClient("normal").call("fixture_notes.list", over)).toEqual({ ok: false, status: 400, reason: "too_many_items", capacity: { now: MAX_ITEMS + 1, limit: MAX_ITEMS, unit: "items", reduce: "split" } });
   });
 
   it("形の未定の操作と、failures が 0 件の操作の error は要求全体の unavailable の 503", async () => {
