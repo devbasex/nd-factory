@@ -7,6 +7,9 @@ import { describe, expect, it } from "vitest";
 import { findDummyLeaks, sampleValues } from "../scripts/check-dummy-free.ts";
 import { stripExamples } from "../scripts/strip-examples-plugin.ts";
 
+// ヘルプの文書は公開のリポジトリから通信で取るので、テストの時間の上限が掛からない、ファイルの読み込みの間に読む
+const { bodies } = readHelp(resolve(import.meta.dirname, "../../.."));
+
 describe("findDummyLeaks", () => {
   it("違反が無ければ 0 件で、翻訳の文に connection があっても通る", () => {
     const modules = [{ id: "/repo/apps/web/src/main.tsx", renderedExports: [] }];
@@ -61,7 +64,6 @@ describe("操作の見本の値", () => {
 
   it("ヘルプに載せる文書は、例のコードに操作の見本と同じ値を引用符で囲んで書かない", () => {
     const modules = [{ id: "/repo/apps/web/src/main.tsx", renderedExports: [] }];
-    const { bodies } = readHelp(resolve(import.meta.dirname, "../../.."));
     const files = Object.entries(bodies).map(([path, text]) => ({ path, text }));
     expect(files.length).toBeGreaterThan(0);
     const samples = sampleValues(OPERATIONS.map((op) => op.examples));
