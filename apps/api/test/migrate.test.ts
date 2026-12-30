@@ -1,5 +1,7 @@
 import { DATA_FORMS } from "@nd-factory/contracts/data-form";
-import { repairIdentity, rowCodec, type AnyRowCodec } from "@nd-factory/contracts/row-codec";
+import { repairIdentity, rowCodec, writeRow, type AnyRowCodec } from "@nd-factory/contracts/row-codec";
+import { localSessionCodec, localSessionFormsCodec, machineCodec } from "@nd-factory/contracts/rows/local";
+import { machineFormsCodec } from "@nd-factory/contracts/rows/local/machine-parts";
 import { TABLES, type TablePurpose, type TableSpec } from "@nd-factory/contracts/tables";
 import { createClock } from "@nd-factory/core/clock";
 import { replaceIfVersion } from "@nd-factory/core/conditional-write";
@@ -181,6 +183,23 @@ describe("migrateTable（受け入れ条件 9 の移し）", () => {
     const out = await migrateTable({ purpose: "users", cursor: null }, depsOf(table, tablesWith("users", itemCodec({ writeVersion: 1 }))));
     expect(out).toMatchObject({ done: true, rewritten: 0, refused: 0 });
     expect(table.transactions).toEqual([]);
+  });
+
+  it("書き手が別の行と一緒に移す行の種類（手元のマシンと会話）は、前の版の行に触れず、次の版の行を拒まない（#3573）", async () => {
+    const table = fakeTable();
+    const [user_id, machine_id] = ["usr_01890a5d-ac96-774b-bcce-000000000001", "mch_01890a5d-ac96-774b-bcce-000000000001"] as const;
+    const base = { version: 1, incarnation: "0193a1b2-0000-4000-8000-000000000001", machine_id } as const;
+    const created_at = "2026-12-11T03:00:00.000Z";
+    const machine = { ...base, user_id, name: "acme-pc", fingerprint: "f".repeat(43), state: "online", created_at } as const;
+    const talk = { ...base, container_id: "dev-0", name: "acme", role: "organizer", started_at: created_at, expire_at: 1_900_000_000 } as const;
+    table.seed("local", writeRow(machineCodec, { ...machine, schema_version: 1, token_sha256: { current: "a".repeat(64), retired: [] }, recent_jtis: [] }));
+    table.seed("local", writeRow(machineFormsCodec, { ...machine, schema_version: 2, machine_id: "mch_01890a5d-ac96-774b-bcce-000000000002" }));
+    table.seed("local", writeRow(localSessionCodec, { ...talk, schema_version: 1, session_id: "talk-1", files: {}, next_seq: 5 }));
+    table.seed("local", writeRow(localSessionFormsCodec, { ...talk, schema_version: 2, session_id: "talk-2" }));
+    const before = table.rows("local");
+    const out = await migrateTable({ purpose: "local", cursor: null }, depsOf(table, TABLES));
+    expect(out).toMatchObject({ done: true, rewritten: 0, refused: 0 });
+    expect(table.rows("local")).toEqual(before);
   });
 
   it("残り時間がちょうど予備の時間なら、取りかかる前に止まり、受け取った cursor を返す", async () => {

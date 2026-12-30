@@ -7,10 +7,10 @@ import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localInputCodec, 
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db, Page, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
-import { isSplit, type Machine } from "../machines/machine-form.ts";
+import type { Machine } from "../machines/machine-form.ts";
 import type { Retention } from "./consultations.ts";
 import { settledInput } from "./held-inputs.ts";
-import { assembleConversation, type Conversation, type HeldPosition, isWorthSaving, positionWrites } from "./conversation-form.ts";
+import { assembleConversation, type Conversation, type HeldPosition, IS_MOVED, isWorthSaving, moveConversation, positionWrite } from "./conversation-form.ts";
 
 // 手元の会話の行の読み取り。会話の本文（チャンクの行）は読まない。会話ごとの行はマシンのパーティション（MACHINE#<マシン>）に置く
 
@@ -263,17 +263,17 @@ async function moveCommands(db: Db, machineId: Id<"mch">, sessions: readonly Hea
   );
 }
 
-// ハートビートのセッションファイル（コンテナの ID とラッパーの ID の組）ごとに、手元の会話の行をまとめて強整合で読み、行ごとの書き込みを返す。自分で書くのは使える命令の行だけ（moveCommands）。
+// ハートビートのセッションファイル（コンテナの ID とラッパーの ID の組）ごとに、手元の会話の行をまとめて強整合で読み、行ごとの書き込みを返す。自分で書くのは、使える命令の行（moveCommands）と、前の形の会話を新しい形へ移す書き込み（moveConversation）だけ。
 // 行があり TTL を過ぎていなければ、値が変わったとき（確かめた時刻だけなら 60 秒ごと）だけ、読んだ版を条件に名前・役割・起動の時刻・開いている問い・会話の状態・NDF のバージョン・コンテナの名前だけを書き（会話の状態と NDF のバージョンは、載せなければ消す）、会話ログの ID ごとの位置（files）・連番・TTL は変えない。
-// 行が無いか TTL を過ぎていれば、files を空にして作り直し（版 2 の送り済みの位置の行は、その行の期限で空とみなす）、TTL を今から残す長さ（retention）にする。連番は、TTL を過ぎてまだ消えていない行では次の値を残し、行が無いときは今のミリ秒から始める
+// 行が無ければ作り、TTL を過ぎていれば TTL を今から残す長さ（retention）にする（送り済みの位置の行は、その行の期限で空とみなす）。連番は、TTL を過ぎてまだ消えていない行では次の値を残し、行が無いときは今のミリ秒から始める
 export async function buildSessionWrites(db: Db, machineId: Id<"mch">, sessions: readonly HeartbeatSession[], nowMs: number, retention: Retention): Promise<readonly TransactItem[]> {
   // 同じ組が 2 つ並ぶと 1 つのトランザクションで同じ行を 2 回書くので、後の値を取る
   const unique = [...new Map(sessions.map((session) => [`${session.container_id}\u0000${session.session_id}`, session])).values()];
   const existing = await Promise.all(unique.map((session) => readSession(db, machineId, session.container_id, session.session_id, null)));
   await moveCommands(db, machineId, unique, existing, nowMs, retention);
-  return unique.flatMap((session, index): TransactItem[] => {
+  const writes = await Promise.all(unique.map(async (session, index): Promise<TransactItem[]> => {
     const expireAt = Math.floor(nowMs / 1000) + retention(session.container_id);
-    const row = existing[index] ?? null;
+    const read = existing[index] ?? null;
     const shared = {
       name: session.name,
       role: session.role,
@@ -285,17 +285,19 @@ export async function buildSessionWrites(db: Db, machineId: Id<"mch">, sessions:
       ...(session.continues === undefined ? {} : { continues: session.continues }),
       listed_container_id: session.container_id,
     };
-    if (row === null) {
+    if (read === null) {
       const created = putIfAbsent({
         table: "local",
-        item: rowToCreate(localSessionCodec, { version: 1, machine_id: machineId, container_id: session.container_id, session_id: session.session_id, ...shared, files: {}, next_seq: nowMs, expire_at: expireAt }),
+        item: rowToCreate(localSessionFormsCodec, { version: 1, machine_id: machineId, container_id: session.container_id, session_id: session.session_id, ...shared, expire_at: expireAt }),
         onConflict: "fail",
       });
       return [created];
     }
     const key = { pk: partitionOf(machineId), sk: sessionSortOf(session.container_id, session.session_id, null) };
-    const expired = isExpired(row.expire_at, nowMs);
-    if (!expired && row.commands === undefined && !isWorthSaving(row, { ...shared, state: session.state, ndf_version: session.ndf_version })) return [];
+    const expired = isExpired(read.expire_at, nowMs);
+    if (!expired && read.commands === undefined && !isWorthSaving(read, { ...shared, state: session.state, ndf_version: session.ndf_version })) return [];
+    // 1 つのトランザクションの行の数を超えないよう、前の形の会話は 1 件ずつ先に移す
+    const row = await moveConversation(db, read);
     const updated: TransactItem = {
       table: "local",
       op: "update",
@@ -308,19 +310,15 @@ export async function buildSessionWrites(db: Db, machineId: Id<"mch">, sessions:
         ...(session.ndf_version === undefined ? [{ kind: "remove" as const, path: "ndf_version" }] : []),
         // 使える命令は別の行へ移した（moveCommands）
         ...(row.commands === undefined ? [] : [{ kind: "remove" as const, path: "commands" }]),
-        ...(expired
-          ? [
-              ...(row.whole === null ? [] : [{ kind: "set" as const, path: "files", value: {} }]),
-              { kind: "set" as const, path: "expire_at", value: expireAt },
-            ]
-          : []),
+        ...(expired ? [{ kind: "set" as const, path: "expire_at", value: expireAt }] : []),
         { kind: "increment" as const, path: "version", by: 1 },
       ],
-      condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
+      condition: cond.and(cond.eq("version", row.version), IS_MOVED),
       onConflict: "fail",
     };
     return [updated];
-  });
+  }));
+  return writes.flat();
 }
 
 // 状態の行のキー（<コンテナの ID>#<ラッパーの ID>）から、最後に書いた時刻のミリ秒への写像
@@ -344,31 +342,27 @@ const OTHER_STATUSES = [
 ];
 
 /**
- * 状態の行がある、セッションのコンテナでない置き場。status_keys を持つマシンはその列から、持たない新しい形のマシンは状態の行から引く。
+ * 状態の行がある、セッションのコンテナでない置き場。前の形の行に status_keys が残っていればその列から、無ければ状態の行そのものから引く（要求がマシンの行を書くときは、移しても移さなくても status_keys を外すので、残っている間の一覧は古くない）。
  * 会話の索引から引かない。30 日分の会話を読むうえ、状態の届いていない置き場まで動いているとみなし、一覧の中身が変わる
  */
 export async function statusPlaces(db: Db, machine: Machine, consistent: boolean, nowMs: number): Promise<readonly string[]> {
-  if (!isSplit(machine) || machine.status_keys !== undefined) return Object.keys(machine.status_keys ?? {}).map((key) => key.split("#")[0] ?? "");
+  if (machine.status_keys !== undefined) return Object.keys(machine.status_keys).map((key) => key.split("#")[0] ?? "");
   const partition = { column: "pk", value: partitionOf(machine.machine_id as Id<"mch">) };
   const found = await Promise.all(OTHER_STATUSES.map((range) => allPages<never>((startKey) => db.query("local", { partition, sort: { column: "sk", op: "between", ...range } }, { consistent, startKey }))));
   return found.flat().filter((row) => !isExpired(Number(row["expire_at"]), nowMs)).map((row) => String(row["container_id"]));
 }
 
 /**
- * セッションの状態の行の書き込みと、マシンの行に重ねる列。
- * status_keys を持たない新しい形のマシンでは、今ある状態の行から数え、マシンの行には何も書かない（同じ事実を 2 か所に持たない）
+ * セッションの状態の行の書き込み。今ある状態の行から数え、マシンの行には何も書かない（同じ事実を 2 か所に持たない）
  */
-export async function machineStatusWrites(db: Db, machine: Machine, statuses: readonly StatusItem[], nowMs: number, retention: Retention): Promise<{ readonly writes: readonly TransactItem[]; readonly machineSet: Readonly<Record<string, unknown>> }> {
-  if (statuses.length === 0) return { writes: [], machineSet: {} };
-  const machineId = machine.machine_id as Id<"mch">;
-  if (isSplit(machine) && machine.status_keys === undefined) return { writes: buildStatusWrites(machineId, statuses, await storedStatusKeys(db, machineId, statuses), nowMs, retention).writes, machineSet: {} };
-  const { writes, statusKeys } = buildStatusWrites(machineId, statuses, new Map(Object.entries(machine.status_keys ?? {})), nowMs, retention);
-  return { writes, machineSet: { status_keys: Object.fromEntries(statusKeys) } };
+export async function machineStatusWrites(db: Db, machineId: Id<"mch">, statuses: readonly StatusItem[], nowMs: number, retention: Retention): Promise<readonly TransactItem[]> {
+  if (statuses.length === 0) return [];
+  return buildStatusWrites(machineId, statuses, await storedStatusKeys(db, machineId, statuses), nowMs, retention);
 }
 
 // known は今ある状態の行のキー。残す長さ（retention）より前に書いたキーを落とし、要素ごとに状態の行を条件なしで上書きする。キーが無く満ちていれば、最も前に書いたキー（この要求で書くキーを除く）を落として状態の行を消す。
 // status は parseLocalSessionStatus で読み、知らない項目を落とした値を書く
-export function buildStatusWrites(machineId: Id<"mch">, statuses: readonly StatusItem[], known: StatusKeys, nowMs: number, retention: Retention): { readonly writes: readonly TransactItem[]; readonly statusKeys: StatusKeys } {
+export function buildStatusWrites(machineId: Id<"mch">, statuses: readonly StatusItem[], known: StatusKeys, nowMs: number, retention: Retention): readonly TransactItem[] {
   const keys = new Map([...known].filter(([key, at]) => at > nowMs - retention(key.split("#")[0] ?? "") * 1000));
   const writes: TransactItem[] = [];
   const written = new Set(statuses.map((item) => `${item.container_id}#${item.session_id}`));
@@ -393,7 +387,7 @@ export function buildStatusWrites(machineId: Id<"mch">, statuses: readonly Statu
     });
     writes.push({ ...created, condition: ANY });
   }
-  return { writes, statusKeys: keys };
+  return writes;
 }
 
 // ---- チャンクの受け取りが書く行（手元の会話の行・チャンクの行・末尾の行） ----
@@ -474,24 +468,22 @@ export function buildAccept(machineId: Id<"mch">, accepting: Accepting | null, t
   const { files, dropped } = nextFiles(liveFiles(accepting?.held ?? null, nowMs), item.file_id, entry, nowMs, keepSeconds);
   const writes: TransactItem[] = [];
 
+  const talk = { machine_id: machineId, container_id: item.container_id, session_id: item.session_id, ...(agentId === null ? {} : { agent_id: agentId }) };
+  writes.push(positionWrite(talk, { files, next_seq: seq + 1, expire_at: expireAt, version: (accepting?.held.version ?? 0) + 1 }));
   if (accepting === null) {
     writes.push(
       putIfAbsent({
         table: "local",
-        item: rowToCreate(localSessionCodec, {
+        item: rowToCreate(localSessionFormsCodec, {
           version: 1,
-          machine_id: machineId,
-          container_id: item.container_id,
-          session_id: item.session_id,
-          ...(agentId === null ? { listed_container_id: item.container_id } : { agent_id: agentId }),
+          ...talk,
+          ...(agentId === null ? { listed_container_id: item.container_id } : {}),
           ...(item.parent_file_id === undefined ? {} : { parent_file_id: item.parent_file_id }),
           ...(item.tool_use_id === undefined ? {} : { tool_use_id: item.tool_use_id }),
           // 名前・起動の時刻・NDF のバージョンは次のハートビートで入る（サブエージェントの会話は持たない）
           name: "",
           role: item.role,
           started_at: nowIso,
-          files,
-          next_seq: seq + 1,
           last_chunk_at: nowIso,
           expire_at: expireAt,
         }),
@@ -499,21 +491,19 @@ export function buildAccept(machineId: Id<"mch">, accepting: Accepting | null, t
       }),
     );
   } else {
-    const { session, held } = accepting;
-    const position = positionWrites(session, held, { files, next_seq: seq + 1, expire_at: expireAt });
-    writes.push(...position.writes, {
+    const { session } = accepting;
+    writes.push({
       table: "local",
       op: "update",
       key: { pk: partitionOf(machineId), sk: sessionSortOf(item.container_id, item.session_id, agentId) },
       update: [
-        ...position.sets,
         { kind: "set", path: "last_chunk_at", value: nowIso },
         { kind: "set", path: "expire_at", value: expireAt },
         // サブエージェントの会話の tool_use_id は、後から届いたときだけ書き足す
         ...(agentId !== null && session.tool_use_id === undefined && item.tool_use_id !== undefined ? [{ kind: "set" as const, path: "tool_use_id", value: item.tool_use_id }] : []),
         { kind: "increment", path: "version", by: 1 },
       ],
-      condition: cond.and(cond.exists("pk"), cond.eq("version", session.version)),
+      condition: cond.and(cond.eq("version", session.version), IS_MOVED),
       onConflict: "fail",
     });
   }

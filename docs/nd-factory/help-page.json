@@ -2,8 +2,8 @@
   "version": 1,
   "source": {
     "repository": "devbasex/ai-plugins",
-    "commit": "66ba2162e52c0b520a9cac2e8323e1ffab02a89f",
-    "tag": "ndf--v12.20.12"
+    "commit": "c6f1854fa0434f33b4a18eff8f15f156e429f830",
+    "tag": "ndf--v12.21.0"
   },
   "sections": [
     {
@@ -89,6 +89,46 @@
       "en": {
         "title": "Answer the approval before work starts",
         "summary": "Read the request, then approve it, ask for changes, or cancel it"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/answer-in-chat.md",
+      "id": "ndf-answer-in-chat",
+      "audience": "user",
+      "en": {
+        "title": "Answer a question in the conversation",
+        "summary": "Answer an approval by talking to the AI instead of typing a command, and check that it arrived"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/others-request.md",
+      "id": "ndf-others-request",
+      "audience": "user",
+      "en": {
+        "title": "Decide whether to use a request someone else wrote",
+        "summary": "Read a request from another person, or a change to protected files, and allow it or not"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/comment-question.md",
+      "id": "ndf-comment-question",
+      "audience": "user",
+      "en": {
+        "title": "Decide whether to use other people's comments",
+        "summary": "Read comments others left on an issue, and choose which ones the AI may use"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/money-and-login.md",
+      "id": "ndf-money-and-login",
+      "audience": "user",
+      "en": {
+        "title": "Answer questions about costs, and sign in when asked",
+        "summary": "Decide on actions that cost money or cannot be undone, and complete a sign-in for the AI"
       }
     },
     {
@@ -417,6 +457,36 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/github-approval.md",
+      "id": "ndf-github-approval",
+      "audience": "user",
+      "en": {
+        "title": "Answer an approval on GitHub",
+        "summary": "Approve or merge a change on its GitHub page, or ask for something to be fixed"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/one-issue-check.md",
+      "id": "ndf-one-issue-check",
+      "audience": "user",
+      "en": {
+        "title": "Check just one issue before it is merged",
+        "summary": "Add a label to an issue so that you are asked before that one is merged"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/not-approved.md",
+      "id": "ndf-not-approved",
+      "audience": "user",
+      "en": {
+        "title": "Ask for a redo after you did not approve",
+        "summary": "Tell whether the work is being redone or has stopped, and ask for another try"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/new-version.md",
       "id": "ndf-new-version",
       "audience": "user",
@@ -453,6 +523,16 @@
       "en": {
         "title": "Change the order or put an issue on hold",
         "summary": "Move an issue ahead, or make it wait for another one"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/session-transfer.md",
+      "id": "ndf-session-transfer",
+      "audience": "user",
+      "en": {
+        "title": "Hand work in progress to another computer",
+        "summary": "Move only the issues you choose, continue them there, and take them back if needed"
       }
     },
     {
@@ -497,12 +577,42 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-choice.md",
+      "id": "ndf-setting-choice",
+      "audience": "user",
+      "en": {
+        "title": "Answer a question about a setting",
+        "summary": "Choose the value of important settings yourself, such as the phase and when to approve"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/sub-repository.md",
       "id": "ndf-sub-repository",
       "audience": "user",
       "en": {
         "title": "Choose automatic checks for a sub repository",
         "summary": "Pick which checks run in a supporting repository, and how often"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/dependency-updates.md",
+      "id": "ndf-dependency-updates",
+      "audience": "user",
+      "en": {
+        "title": "See who handles dependency updates",
+        "summary": "Find out which service updates each kind of dependency, and which ones you need to check"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/judge-compare.md",
+      "id": "ndf-judge-compare",
+      "audience": "user",
+      "en": {
+        "title": "Compare ways to instruct the planning AI",
+        "summary": "Try four ways of asking the AI that decides what to do next, and see which works best"
       }
     },
     {
@@ -558,6 +668,16 @@
       "en": {
         "title": "Resume stopped work, or stop it yourself",
         "summary": "Find out why work stopped and continue it, or pause work and resume later"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-errors.md",
+      "id": "ndf-setting-errors",
+      "audience": "user",
+      "en": {
+        "title": "When a settings command shows an error",
+        "summary": "Fix the errors for an unknown key or a protected key yourself"
       }
     },
     {
@@ -763,6 +883,16 @@
     {
       "path": "docs/nd-factory/manual/verification-repositories.md",
       "reason": "nd-factory を開発するプロジェクトのチームのオーナーだけが行う、確かめの準備"
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/guardian-approval.md",
+      "reason": "案内があるまで使わない、子どものセッションの設定の使い方。使い始めるときに目次へ移す"
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/guardian-new-version.md",
+      "reason": "案内があるまで使わない、子どものセッションの設定の使い方。使い始めるときに目次へ移す"
     }
   ]
 }

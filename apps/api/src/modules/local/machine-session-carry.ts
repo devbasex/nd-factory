@@ -1,5 +1,5 @@
 import type { Handler } from "@nd-factory/core/dispatch";
-import { machineWrite } from "../machines/rows.ts";
+import { machineWrite } from "../machines/machine-form.ts";
 import { whenFlagOn } from "../saas/index.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownerMachine } from "./inputs.ts";

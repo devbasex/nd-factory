@@ -1,7 +1,7 @@
 import type { ReasonDef } from "@nd-factory/contracts/reasons";
-import { refusal } from "@nd-factory/contracts/refusal";
+import { refusal, type RefusalCause } from "@nd-factory/contracts/refusal";
 import { describe, expect, it } from "vitest";
-import { checkRequest, type RefusalCause, refusalReply } from "../../src/modules/machines/refusals.ts";
+import { checkRequest, refusalReply } from "../../src/modules/machines/refusals.ts";
 
 // 断った・待たせた・減らした結果の返し方（docs/nd-factory/refusal-rules.md の「理由を出す相手」）
 
@@ -9,7 +9,7 @@ const NEW = { runtime_version: "2026.1230.0", runtime_features: ["refusal_result
 const OLD = { runtime_version: "2026.1229.0", runtime_features: ["pause"] };
 const legacyOf = ({ reason }: { reason: string }) => ({ status: 409, reason });
 
-const reasonOf = (code: string, ground: ReasonDef["ground"]): ReasonDef => ({ code, status: 409, when: "always", ground });
+const reasonOf = <G extends ReasonDef["ground"]>(code: string, ground: G): ReasonDef & { ground: G } => ({ code, status: 409, when: "always", ground });
 const MEMORY: RefusalCause = { result: "refused", reason: reasonOf("memory_limit", "capacity"), next: "reduce", detail: { now: 18, limit: 16, unit: "GB" } };
 const OFFLINE: RefusalCause = { result: "held", reason: reasonOf("machine_offline", "wait"), next: "wait" };
 const CUT: RefusalCause = { result: "reduced", reason: reasonOf("too_many_items", "capacity"), next: "none", detail: { remaining: 3 } };

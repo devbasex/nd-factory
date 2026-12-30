@@ -17,7 +17,7 @@ export const BATCH_BODY_LIMIT = 1_048_576;
 // 消したコンテナのディレクトリを消すまでの日数
 export const SWEEP_AFTER_DAYS = 30;
 export const STORED_DAYS_MAX = 31;
-// マシンの行の status_keys に持つ、セッションの状態の行のキーの数の上限。満ちたら最も前に書いたキーから入れ替える
+// 1 台のマシンの、セッションの状態の行の数の上限。満ちたら最も前に書いた行から入れ替える
 export const LOCAL_STATUS_ROWS_MAX = 256;
 
 // 会話の役。organizer は人が話す会話、conductor は Issue の実行、butler は依頼を捌く専用の会話（docs/nd-factory/detail/decisions.md の「バトラーに替える」）。
@@ -232,17 +232,18 @@ export const readMarkRow = overwriteRow(1, {
 export type ReadMarkRow = z.infer<typeof readMarkRow>;
 export const readMarkKey = (row: ReadMarkRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: "LOCAL_READ" });
 export const localSessionCodec = rowCodec({ latest: { version: 1, schema: localSessionRow }, writeVersion: 1, keyOf: localSessionKey });
-// 手元の会話の行の読み手。版 1 と版 2 の両方を読む。行を書くのは、読んだ形のまま一部の列だけを更新する書き手と、版 1 で作る localSessionCodec
+// 手元の会話の行。版 1 と版 2 の両方を読み、版 2 で作る。版 1 の行は、次の書き込みで送り済みの位置の行と一緒に版 2 へ移す
 export const localSessionFormsCodec = rowCodec({
   latest: { version: 2, schema: localSessionRowV2 },
   previous: {
     version: 1,
     schema: localSessionRow,
     upgrade: (row) => ({ ...row, schema_version: 2 }),
-    // 版 2 で保存した行は、分けた値を持たないので版 1 へ下げられない（localSessionRow の形を通らず、書き手が投げる）
+    // 版 2 で保存した行は、分けた値を持たないので版 1 へ下げられない（downgradable を false にし、書き手は呼ばない）
     downgrade: (row: LocalSessionRowV2) => ({ ...row, schema_version: 1 }) as LocalSessionRow,
   },
-  writeVersion: 1,
+  writeVersion: 2,
+  downgradable: false,
   keyOf: localSessionKey,
 });
 export const sessionPositionCodec = rowCodec({ latest: { version: 1, schema: sessionPositionRow }, writeVersion: 1, keyOf: sessionPositionKey });

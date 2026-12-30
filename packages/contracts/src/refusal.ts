@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { overLimit } from "./capacity.ts";
-import { REASON_CODE } from "./reasons.ts";
+import { REASON_CODE, type ReasonDef } from "./reasons.ts";
 
 // 断った・待たせた・減らした結果の形（docs/nd-factory/refusal-rules.md の「断る・待たせる・減らすときに出すもの」）
 
@@ -24,3 +24,12 @@ export const refusal = z.strictObject({
 
 // 待たせている結果だけの形
 export const heldRefusal = refusal.extend({ result: z.literal("held") });
+
+type RefusalForm = z.infer<typeof refusal>;
+
+// 通さない理由を、理由の表の行で渡す形。待てば通る理由（ground が wait）では断れない（docs/nd-factory/refusal-rules.md の決まり 3）
+export type RefusalCause = Omit<RefusalForm, "result" | "reason"> &
+  (
+    | { readonly result: "refused"; readonly reason: ReasonDef & { readonly ground: Exclude<ReasonDef["ground"], "wait"> } }
+    | { readonly result: Exclude<RefusalForm["result"], "refused">; readonly reason: ReasonDef }
+  );

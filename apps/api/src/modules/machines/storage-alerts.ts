@@ -24,8 +24,8 @@ import { type Id, newId } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import type { z } from "zod";
 import { ownMachine } from "../local/inputs.ts";
-import { noRequestSince } from "./machine-form.ts";
-import { machineWrite, readMachine } from "./rows.ts";
+import { machineWrite, noRequestSince } from "./machine-form.ts";
+import { readMachine } from "./rows.ts";
 
 // 所有PC のストレージの通知（docs/nd-factory/disk-space.md の「知らせ方」）。いつ知らせるかの決まりは contracts の storage-alerts.ts にあり、
 // ここはマシンの行・見張りの行・記録の行・通知の行の書き込みに直す。送るのは、通知の行ができたことで起きる関数（notices/deliver.ts）

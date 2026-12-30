@@ -1,11 +1,11 @@
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import { useEffect } from "react";
-import { type EditorPanelId, isDockPanelId, isEditorPanelId, isPanelKind, isRoutedKind, isSessionFilesId, isTalkDetailId, isTerminalPanelId, PANEL_KINDS, sessionOfPanel, type TalkTarget } from "../../ui/panels.ts";
+import { type DetailPanelId, type EditorPanelId, isDetailPanelId, isDockPanelId, isEditorPanelId, isPanelKind, isRoutedKind, isSessionFilesId, isTalkDetailId, isTerminalPanelId, PANEL_KINDS, sessionOfPanel, type TalkTarget } from "../../ui/panels.ts";
 import { closeOpenFile, isRead, openFileAt } from "../local/editor-open-files.ts";
 import { closeTerminalPanel } from "../local/terminal-panels.ts";
 import { BY_FOCUS, idsOfPath, lastDetailTab } from "./dock-places.ts";
 import { documentTabs, documentUrlOfPanel } from "./document-tabs.ts";
-import { FOCUS_MOVED, focusTab, goToList, isDocumentOwner, nextTalk, panelOfUrl, pathOf } from "./layout-moves.ts";
+import { FOCUS_MOVED, focusInto, focusTab, followFocus, goToList, isDocumentOwner, isUnaddressed, nextTalk, panelOfUrl, pathOf } from "./layout-moves.ts";
 import { type LayoutState, quietly } from "./layout-state.ts";
 import { keepTalk, settle } from "./layout-sync.ts";
 import { hidePanel } from "./panel-dock.ts";
@@ -73,6 +73,50 @@ function closeUnaddressed(api: DockviewApi, panel: IDockviewPanel): void {
   hidePanel(api, panel);
   // 閉じたタブと一緒に消えたフォーカスを、残ったタブへ置く
   if (document.activeElement === document.body) focusTab(api.activePanel);
+}
+
+/** フォーカスが、そのパネルの中身かタブにあるか */
+function hasFocus({ view }: IDockviewPanel): boolean {
+  const active = document.activeElement;
+  return active !== null && (view.content.element.contains(active) || view.tab.element.closest(".dv-tab")?.contains(active) === true);
+}
+
+/** 依頼の詳細を閉じた後に、URL を移すタブ。group（閉じたペイン）で見えるタブを先にし、無ければ会話、ほかのペインで見えるタブの順。依頼の詳細と、どの URL も指さないパネルは選ばない */
+function tabAfterDetail(api: DockviewApi, group: IDockviewPanel["group"], own: IDockviewPanel | undefined): IDockviewPanel | undefined {
+  const inPane = api.groups.filter((left) => left === group).flatMap((left) => [left.activePanel, ...left.panels]);
+  return [...inPane, own, ...api.groups.map(({ activePanel }) => activePanel), ...api.panels].find(
+    (panel) => panel !== undefined && !isDetailPanelId(panel.id) && panel.api.component !== "side" && !isUnaddressed(panel.api.component),
+  );
+}
+
+/**
+ * 承認待ちの詳細を、固定していてもどのペインにあっても閉じ、依頼でないタブへ移る。続けて押したときに読んでいない依頼へ答えないよう、ほかの依頼の詳細へは URL もフォーカスも移さない。
+ * フォーカスは、閉じる詳細にあったときだけ移す。同じペインにほかの依頼の詳細しか残らなければ、代わりに見えるその詳細の id を返す
+ */
+export function closeDetail(layout: LayoutState, api: DockviewApi, id: DetailPanelId): DetailPanelId | null {
+  const panel = api.getPanel(id);
+  if (panel === undefined) return null;
+  const { panels, focus } = layout.now;
+  const { group } = panel;
+  const active = api.activePanel;
+  const [onUrl, wasFront, focused] = [panels.places.url === id, group.activePanel === panel, hasFocus(panel)];
+  const own = focus === "talk" ? tabBefore(layout, api) : api.getPanel(focus);
+  let next: IDockviewPanel | undefined;
+  quietly(layout, () => {
+    hidePanel(api, panel);
+    // Dockview は前に見ていたタブを出すので、それがほかの依頼なら、同じペインの依頼でないタブに替える
+    if (wasFront && group.activePanel !== undefined && isDetailPanelId(group.activePanel.id)) [own, ...group.panels].find((left) => left?.group === group && !isDetailPanelId(left.id))?.api.setActive();
+    if (onUrl) next = tabAfterDetail(api, group, own);
+    else next = active === panel ? (own ?? tabAfterDetail(api, group, own)) : active;
+    if (next?.api.isActive === false) next.api.setActive();
+  });
+  panels.drop(id);
+  if (onUrl && next === undefined) goToList(layout);
+  else if (onUrl) followFocus(layout, next);
+  if (focused && next !== undefined) focusInto(next);
+  else layout.focusNext = focused && onUrl;
+  const front = wasFront ? group.activePanel?.id : undefined;
+  return front !== undefined && isDetailPanelId(front) ? front : null;
 }
 
 /** 種類ごとの閉じ方で、パネルを閉じる */

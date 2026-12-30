@@ -1,5 +1,4 @@
-import type { ReasonDef } from "@nd-factory/contracts/reasons";
-import type { refusal } from "@nd-factory/contracts/refusal";
+import type { refusal, RefusalCause } from "@nd-factory/contracts/refusal";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import type { z } from "zod";
 import { supportsFeature } from "./features.ts";
@@ -10,9 +9,6 @@ import { supportsFeature } from "./features.ts";
 
 type Refusal = z.infer<typeof refusal>;
 type Closed = { readonly result: "closed" };
-
-/** 通さない理由。理由は契約の表の行で渡す */
-export type RefusalCause = Omit<Refusal, "reason"> & { readonly reason: ReasonDef };
 
 const CLOSED: Closed = { result: "closed" };
 const NOT_FOUND: Refusal = { result: "refused", reason: "not_found", next: "none" };

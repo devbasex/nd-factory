@@ -5,7 +5,9 @@ import { itemReasonsOf, resultSchemaOf } from "../src/operation.ts";
 import { operationByName, OPERATIONS } from "../src/operations/index.ts";
 import { approvalResponse, approvalTriageResult, heartbeatResponse } from "../src/operations/machine-endpoint.ts";
 import { ITEM_REASONS, REQUEST_REASONS, type ReasonDef, requestProblem, requestProblemOf } from "../src/reasons.ts";
-import { refusal } from "../src/refusal.ts";
+import { refusal, type RefusalCause } from "../src/refusal.ts";
+import { INPUT_HELD_REASONS } from "../src/rows/local/inputs.ts";
+import { type ReasonRow, refusalFaults, refusalsInExamples, refusalsInSource, sourceFilesOf } from "./refusal-faults.ts";
 
 const MEMORY = { result: "refused", reason: "memory_limit", next: "reduce", detail: { now: 18, limit: 16, unit: "GB" } };
 
@@ -34,9 +36,36 @@ describe("断った・待たせた・減らした結果の形", () => {
 describe("理由が、断ってよい理由のどれに当たるか", () => {
   const reasons: readonly ReasonDef[] = [...REQUEST_REASONS, ...ITEM_REASONS, ...OPERATIONS.flatMap((op) => op.reasons)];
 
-  // 型でも必須だが、型を外して足した行（as や、組み立てた行）も見つける
-  it("共通の理由と、すべての操作の理由に、ground の無い行が無い", () => {
-    expect(reasons.filter((r: Partial<ReasonDef>) => r.ground === undefined).map((r) => r.code)).toEqual([]);
+  const table: readonly ReasonRow[] = [...reasons, ...Object.entries(INPUT_HELD_REASONS).map(([code, { ground }]) => ({ code, ground }))];
+
+  // ground は型でも必須だが、型を外して足した行（as や、組み立てた行）も見つける
+  it("理由の表と、契約の見本と、アプリのコードに書いた結果が、決まりのとおり", () => {
+    const written = ["packages/contracts/src", "apps/api/src", "apps/nd-runtime/src"].flatMap(sourceFilesOf).flatMap(refusalsInSource);
+    expect(written.map(({ reason }) => reason)).toContain("not_found");
+    const held = Object.keys(INPUT_HELD_REASONS).map((reason) => ({ result: "held", reason }));
+    expect(refusalFaults(table, [...held, ...OPERATIONS.flatMap((op) => refusalsInExamples(op.examples)), ...written])).toEqual([]);
+  });
+
+  it.each([
+    ["ground の無い理由", [{ code: "bad" }], "", "bad: ground が無い"],
+    ["表に無い理由のコード", [], '{ result: "held", reason: "bad", next: "wait" }', "bad: 理由の表に無い"],
+    ["ground が wait の理由で断る", [{ code: "bad", ground: "wait" }], '{ result: "refused", reason: "bad", next: "wait" }', "bad: 待てば通る理由（ground が wait）で断っている"],
+  ] as const)("見本の悪いコードを足すと見つける: %s", (_label, rows, source, fault) => {
+    expect(refusalFaults([...table, ...rows], refusalsInSource(source))).toEqual([expect.stringContaining(fault)]);
+  });
+
+  it("契約の見本に足した悪い結果も見つける", () => {
+    expect(refusalFaults(table, refusalsInExamples({ normal: [{ item: { hold: { result: "refused", reason: "machine_offline", next: "wait" } } }] }))).toHaveLength(1);
+  });
+
+  it("通さない理由を渡す型は、ground が wait の理由の refused と、ground の無い行を受けない（型の検査が見る）", () => {
+    const row = { code: "bad", status: 409, when: "always" } as const;
+    const held: RefusalCause = { result: "held", reason: { ...row, ground: "wait" }, next: "wait" };
+    // @ts-expect-error 待てば通る理由では断れない
+    const refused: RefusalCause = { result: "refused", reason: { ...row, ground: "wait" }, next: "wait" };
+    // @ts-expect-error ground は必須
+    const groundless: RefusalCause = { result: "held", reason: row, next: "wait" };
+    expect([held, refused, groundless]).toHaveLength(3);
   });
 
   it("同じコードの ground は、どの操作でも同じ", () => {

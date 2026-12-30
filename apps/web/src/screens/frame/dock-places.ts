@@ -272,6 +272,8 @@ export type DockPanels = {
   reopen: () => void;
   // パネルを閉じる。URL がそのパネルを指していれば、会話へ移る。会話が無ければ残った詳細のタブへ、それも無ければ一覧へ移る
   close: (id: DockPanelId) => void;
+  // 承認待ちの詳細の場所だけを外す。URL は変えないので、移り先は呼ぶ側が決める（layout-close.ts の closeDetail）
+  drop: (id: DetailPanelId) => void;
   // 進捗を今のセッションに固定するか、固定を外して今の会話に合わせる
   togglePin: () => void;
   leave: (pathname: string, next: string | null) => void;
@@ -352,6 +354,8 @@ export function useDockPanels(enabled: boolean, hasScenarios: HasScenarios = () 
     },
     [navigate, now, setClosed, setScenariosClosed, setPlaces, talk, url],
   );
+  // URL が替わるのは次の描き直しなので、外した詳細を指したままにしない。残すと、次の詳細を開くと読んで、ほかのプレビューのタブを入れ替える（layout-sync.ts の replacedDetail）
+  const drop = useCallback((id: DetailPanelId) => setPlaces((p) => ({ ...withDock(p, id, null), url: p.url === id ? null : p.url })), [setPlaces]);
   const togglePin = useCallback(
     () => setPlaces((p) => (p.pinned ? { ...p, pinned: false, progress: p.progress?.pathname === p.talk ? p.progress : following(p.talk) } : { ...p, pinned: true })),
     [setPlaces],
@@ -366,5 +370,5 @@ export function useDockPanels(enabled: boolean, hasScenarios: HasScenarios = () 
   useEffect(() => {
     if (aligned !== null) void navigate({ pathname: aligned.pathname, search: aligned.search }, { replace: true, state: aligned.state });
   }, [aligned, navigate]);
-  return useMemo(() => ({ places, offer, reopen, close, togglePin, leave, restore }), [places, offer, reopen, close, togglePin, leave, restore]);
+  return useMemo(() => ({ places, offer, reopen, close, drop, togglePin, leave, restore }), [places, offer, reopen, close, drop, togglePin, leave, restore]);
 }

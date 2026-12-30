@@ -3,7 +3,6 @@ import {
   connectionCodec,
   type MachineCountRow,
   type MachineRow,
-  machineCodec,
   machineCountCodec,
   machineKey,
   machineRow,
@@ -20,15 +19,12 @@ import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
 import { DPOP_JTI_LIMIT, type DpopVerdict } from "@nd-factory/core/dpop";
 import type { Id } from "@nd-factory/core/ids";
 import { displayNameOf } from "../teams/seats.ts";
-import { ANY, assembleMachine, assembleMachines, authWrites, checkOf, checkOfAuth, encodeJti, isSplit, type Machine, type MachineCheck, moveWrites, proofWrite, recentProofs, setsOf, sha256Hex, type SplitCheck, splitWrites, stateWrites, wholeCondition } from "./machine-form.ts";
+import { ANY, assembleMachine, assembleMachines, authWrites, checkOf, checkOfAuth, createWrites, encodeJti, isSplit, type Machine, type MachineCheck, moveWrites, type NewMachine, proofWrite, recentProofs, setsOf, sha256Hex, type SplitCheck, splitWrites, stateWrites, wholeCondition } from "./machine-form.ts";
 
 // 手元のマシンの行の読み書き。マシンの行は持ち主のパーティション（USER#<持ち主>）に置き、チームの席も役割も見ない（machines.md の決定 218）
 
 // 持ち主のマシンの数の行の鍵（USER#<持ち主> / MACHINE_COUNT）
 const countKeyOf = (userId: string): RowKey => ({ pk: `USER#${userId}`, sk: "MACHINE_COUNT" });
-
-// 作る登録待ちの行の列（schema_version と incarnation は書き手が入れる）
-type NewMachine = Omit<MachineRow, "incarnation" | "schema_version">;
 
 // 照合の行を先に読むので、読む間に移ったマシンは照合の行が無く見える。もう一度だけ読めば、移した後の形で読める
 const READ_ATTEMPTS = 2;
@@ -98,20 +94,6 @@ export async function readMachineCount(db: Db, userId: Id<"usr">): Promise<Machi
   return read.row;
 }
 
-// マシンの行だけを書き換える。ハートビートと並んだら組み直す
-export function machineWrite(machine: MachineRow, actions: UpdateAction[]): TransactItem[] {
-  return [
-    {
-      table: "local",
-      op: "update",
-      key: machineKey(machine),
-      update: [...actions, { kind: "increment", path: "version", by: 1 }],
-      condition: cond.and(cond.eq("version", machine.version), cond.ne("state", "deleted")),
-      onConflict: "rebuild",
-    },
-  ];
-}
-
 export type RegisterInput = {
   readonly row: NewMachine;
   // 持ち主のマシンの数の行（読んだ値。無ければ null）
@@ -124,18 +106,18 @@ export function buildKeyRetire(fingerprint: string): TransactItem {
   return { ...putIfAbsent({ table: "local", item: rowToCreate(retiredKeyCodec, { fingerprint }), onConflict: "fail" }), condition: ANY };
 }
 
-// 登録の書き込み: [マシンの行（登録待ち）を無いときだけ作る, マシンの数の行の active を 1 足す]。1 回のトランザクションで確定する。
+// 登録の書き込み: [マシンの行（登録待ち）を無いときだけ作る, マシンの数の行の active を 1 足す, 止めたキーの照合, 照合の行を作る]。1 回のトランザクションで確定する。
 // 数の行が無ければ active 1 の行を無いときだけ作る（外れたら、数の行を読み直して組み直す rebuild）。あれば active が上限より小さいことを条件に 1 足す。
-// 最後の 1 つは、フィンガープリントが止めたキーでないことの照合（止めた直後の登録も、同じトランザクションの強整合の読みで拒む）
-export function buildRegister(input: RegisterInput): readonly [TransactItem, TransactItem, TransactItem] {
-  const machine = putIfAbsent({ table: "local", item: rowToCreate(machineCodec, input.row), onConflict: "fail" });
+// 3 つ目は、フィンガープリントが止めたキーでないことの照合（止めた直後の登録も、同じトランザクションの強整合の読みで拒む）
+export function buildRegister(input: RegisterInput): readonly [TransactItem, TransactItem, TransactItem, TransactItem] {
+  const { machine, auth } = createWrites(input.row);
   const countKey = countKeyOf(input.row.user_id);
   const count: TransactItem =
     input.count === null
       ? putIfAbsent({ table: "local", item: rowToCreate(machineCountCodec, { version: 1, user_id: input.row.user_id, active: 1 }), onConflict: "rebuild" })
       : { table: "local", op: "update", key: countKey, update: [{ kind: "increment", path: "active", by: 1 }], condition: cond.and(cond.exists("pk"), cond.lt("active", input.maxMachines)), onConflict: "fail" };
   const keyCheck: TransactItem = { table: "local", op: "check", key: retiredKeyKey(input.row), condition: cond.notExists("pk"), onConflict: "fail" };
-  return [machine, count, keyCheck];
+  return [machine, count, keyCheck, auth];
 }
 
 // 持ち主の今の呼び名の列。人の操作を受ける api-fn が、行を作るときに入れる（マシンの API の関数は利用者のテーブルを読めない。#944）。呼び名が無ければ列を省く
@@ -248,7 +230,7 @@ export async function commitCheckedRequest(db: Db, check: SplitCheck, accept: Ma
   return (await writeAtomically(db, [...writes, ...also], log)).ok ? "ok" : "conflict";
 }
 
-// 版と token の組と状態を条件に、jti・サーバーの nonce・token の差し替え・経路ごとの列を 1 回で書く（machine-security.md の「要求の検証の判定」）。読んだ行の形のまま書くか、moves なら分けた形へ移す。
+// 版と token の組と状態を条件に、jti・サーバーの nonce・token の差し替え・経路ごとの列を 1 回で書く（machine-security.md の「要求の検証の判定」）。前の形（版 1）の行は、moves なら同じ確定で分けた形へ移し、書く形を選べなかったときだけ前の形のまま書く。
 // also は同じトランザクションに足す（手元の会話の行・状態の行・接続の行・操作の記録）。条件に外れたら "conflict"（呼び手が行を読み直して扱いを決める）。
 // 書いた後の行が行の形（machineRow）に合わなければ書かずに "invalid" を返す（受けた値で行を壊し、以後そのマシンを読めなくしないため）
 export async function commitMachineRequest(db: Db, row: Machine, accept: MachineAccept, patch: MachineRowPatch, also: readonly TransactItem[] = [], log?: Logger): Promise<"ok" | "conflict" | "invalid"> {
@@ -263,13 +245,13 @@ export async function commitMachineRequest(db: Db, row: Machine, accept: Machine
     return "invalid";
   }
   const commit = { nowMs: patch.nowMs, jti: accept.jti, expectState: patch.expectState, set: sets, remove: removed, next: next.data };
-  const inPlace = () => (isSplit(row) ? splitWrites(row, commit) : [wholeWrite(row, patch.expectState, sets, removed), proofWrite(row.machine_id, accept.jti, patch.nowMs)]);
+  const inPlace = () => (isSplit(row) ? splitWrites(row, commit) : [wholeWrite(row, patch.expectState, sets, row.status_keys === undefined ? removed : [...removed, "status_keys"]), proofWrite(row.machine_id, accept.jti, patch.nowMs)]);
   const writes = patch.moves && !isSplit(row) ? moveWrites(row, commit) : inPlace();
   const outcome = await writeAtomically(db, [...writes, ...also], log);
   return outcome.ok ? "ok" : "conflict";
 }
 
-// 照合を通った要求 1 つの、版 1 のマシンの行への書き込み
+// 照合を通った要求 1 つの、版 1 のマシンの行への書き込み。状態の行の一覧（status_keys）はもう書き足さないので、古くなる前に外す
 function wholeWrite(row: MachineRow, expectState: MachineRow["state"], sets: Readonly<Record<string, unknown>>, removed: readonly string[]): TransactItem {
   return {
     table: "local",
