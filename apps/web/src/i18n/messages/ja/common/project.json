@@ -18,7 +18,7 @@
       "github_installation_not_visible": "あなたの GitHub アカウントで使えるインストールが見つかりません。GitHub App をインストールしてから始め直してください",
       "github_repositories_too_many": "GitHub App の対象のリポジトリが 1000 件を超えています。GitHub の設定で対象を絞ってから始め直してください",
       "github_repository_not_readable": "選んだリポジトリの中に、あなたが読めないものがあります。始め直してください",
-      "repo_not_in_project": "このプロジェクトに登録していないリポジトリです。プロジェクトの設定でリポジトリを追加してください",
+      "repo_not_in_project": "このプロジェクトに登録していないリポジトリのため、この操作を使えません。プロジェクトの設定でリポジトリを追加すると、使えるようになります",
       "issues_unreadable": "GitHub App がこのリポジトリの Issue を読めません。GitHub で App の Issue の読み取り権限を承認し、対象のリポジトリにインストールしてください",
       "issue_not_open": "開いている Issue が見つかりません。番号を確認してください",
       "github_rate_limited": "GitHub の呼び出しの上限に達しました。時間をおいて（長くて 1 時間）読み直してください",
