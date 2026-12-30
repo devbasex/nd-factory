@@ -1,10 +1,10 @@
 import { type ApprovalRequest, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
-import type { ApprovalIssuer } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalIssuer, UNREAD_REASONS, type UnreadWaiting } from "@nd-factory/contracts/rows/decisions";
 import type { PlaceApproval, PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessions";
 import { createClock } from "@nd-factory/core/clock";
 import { retractAsk } from "./approval-triages.ts";
 import type { CommandRunner } from "./command.ts";
-import { githubRepoOf, readRunApprovals, readSupervisorAskings, UNKNOWN_VERSION } from "./ndf-runs.ts";
+import { githubRepoOf, OUTPUT_BROKEN, readRunWaits, readSupervisorAskings, UNKNOWN_VERSION } from "./ndf-runs.ts";
 import { type AskApproval, readAsks } from "./session-asks.ts";
 import { trackerOfProject } from "./session-queues.ts";
 
@@ -95,16 +95,27 @@ async function dropClosedAsks(place: SessionPlace, mainPath: string, asks: reado
   return kept;
 }
 
+/** 出力が壊れていて、1 件も読めない */
+const NO_WAITS = { waits: [], unknown: 0 };
+
+type UnreadCounts = Partial<Record<UnreadWaiting["reason"], number>>;
+/** 理由ごとの件数を、送る形にする。0 件の理由は載せない */
+const unreadOf = (counts: UnreadCounts): UnreadWaiting[] =>
+  UNREAD_REASONS.flatMap((reason) => {
+    const count = counts[reason] ?? 0;
+    return count > 0 ? [{ reason, count }] : [];
+  });
+
 /** コンテナ 1 つのクローンで、`ndf run`・スーパーバイザー・`ndf ask` が待つものを並べて読む */
 async function readWaiting(place: SessionPlace, path: string, signal?: AbortSignal) {
   const ndf = place.run("ndf");
   const status = place.status ?? ndf;
-  const [runs, askings, asks] = await Promise.all([readRunApprovals(status, path, signal), readSupervisorAskings(status, path, signal), readAsks(ndf, path, signal)]);
+  const [runs, askings, asks] = await Promise.all([readRunWaits(status, path, signal), readSupervisorAskings(status, path, signal), readAsks(ndf, path, signal)]);
   return { runs, askings, asks };
 }
 
 /**
- * 動いているコンテナの承認。読めなかったコンテナは載せない（サーバーは前の依頼を保つ）。
+ * 動いているコンテナの承認。まるごと読めなかったコンテナは載せない（サーバーは前の依頼を保つ）。一部だけ読めなければ、読めた分に理由と件数（`unread`）を添える（#3609）。
  * 計画と質問はセッションのコンテナごとに別なので、サブリポジトリ（コンテナの中の、主リポジトリでないクローン）の項目も、それを待つコンテナが登録する。
  * ほかのコンテナの主リポジトリや計画を理由に外すと、サーバーは待ちが解けたとみなして依頼を取り消す（#3539）
  */
@@ -136,16 +147,19 @@ export async function readSessionApprovalsOr(places: readonly SessionPlace[], si
     }
     // 回答の渡し方（reply・target）は答えるときに読み直すので、サーバーへ送る形（approvalRequest）には入れない
     // `ndf run` が待つ Issue は、スーパーバイザーも同じ承認を問うので、`ndf run` の依頼 1 つにする
-    const waiting = new Set(runs.map(({ issue }) => issue));
+    const { waits: runWaits, unknown: runUnknown } = runs === OUTPUT_BROKEN ? NO_WAITS : runs;
+    const waiting = new Set(runWaits.map(({ issue }) => issue));
     // 計画の行が `ndf ask` の質問を指すときは、質問が人に問うただ 1 つの元なので、計画の行を出さない。回答の後も、質問が残る間は出さない
-    const asked = askings.flatMap(({ repo, ask, approval: { reply: _reply, target: _target, ...approval } }) => (ask === null || !asks.ids.has(ask) ? [{ repo, approval: { ...approval, source: "plan" as const } }] : []));
+    // `ndf run` か質問の出力が壊れていて、同じものを問うか分からない計画の行も、二重に問わないよう出さない（壊れたことは unread で知らせる）
+    const { waits: planWaits, unknown: planUnknown } = askings === OUTPUT_BROKEN ? NO_WAITS : askings;
+    const asked = planWaits.flatMap(({ repo, ask, approval: { reply: _reply, target: _target, ...approval } }) => (ask === null || (asks !== OUTPUT_BROKEN && !asks.ids.has(ask)) ? [{ repo, approval: { ...approval, source: "plan" as const } }] : []));
     // `ndf ask` の質問も計画と同じくコンテナに 1 か所に置かれ、ほかのリポジトリの質問も並ぶ。どちらも項目の `repo` のリポジトリで登録する
     // 質問と検証依頼は PR を持たない（検証依頼は対象の Issue を指すが、承認するものではない）
-    const waitingAsks = await dropClosedAsks(place, clone.path, asks.waiting, open, nowMs, signal);
+    const waitingAsks = await dropClosedAsks(place, clone.path, asks === OUTPUT_BROKEN ? [] : asks.waiting, open, nowMs, signal);
     const questions = waitingAsks.map(({ repo, about: _about, ...ask }) => ({ repo, approval: { ...ask, pr: null, source: "ask" as const } }));
     const own = (items: typeof asked | typeof questions) => items.flatMap(({ repo, approval }) => (repo === null || repo === clone.path ? [approval] : []));
-    const others = own(asked).filter(({ issue }) => issue === null || !waiting.has(issue));
-    const main = [...runs.map((approval) => ({ ...approval, source: "run" as const })), ...others, ...own(questions)];
+    const others = own(asked).filter(({ issue }) => issue === null || (runs !== OUTPUT_BROKEN && !waiting.has(issue)));
+    const main = [...runWaits.map((approval) => ({ ...approval, source: "run" as const })), ...others, ...own(questions)];
     const tracker = main.length === 0 ? {} : await trackerAt(place, clone.path, signal);
     if (tracker === null) {
       unread.push({ container_id: place.container_id, reason: "failed" });
@@ -153,30 +167,52 @@ export async function readSessionApprovalsOr(places: readonly SessionPlace[], si
     }
     const subs = await subApprovals(place, clone.path, [...asked, ...questions], signal);
     const { repository } = clone;
-    out.push({ container_id: place.container_id, repository, approvals: [...main.map((approval) => ({ ...approval, repository, ...tracker })), ...subs] });
+    out.push({
+      container_id: place.container_id,
+      repository,
+      approvals: [...main.map((approval) => ({ ...approval, repository, ...tracker })), ...subs.approvals],
+      unread: unreadOf({
+        ...subs.unread,
+        output_broken: [runs, askings, asks].filter((read) => read === OUTPUT_BROKEN).length,
+        item_unknown: runUnknown + planUnknown + (asks === OUTPUT_BROKEN ? 0 : asks.unknown),
+      }),
+    });
   }
   return { places: out, unread };
 }
 
 /**
  * 計画の項目と質問のうち、コンテナの中のサブリポジトリのクローンのもの。クローンの `origin` のリポジトリで登録する。
- * クローンでない場所と `origin` か管理先を読めない場所の項目は、主リポジトリで補わずに載せない（違うリポジトリの Issue を指すリンクにしない）
+ * クローンでない場所と `origin` か管理先を読めない場所の項目は、主リポジトリで補わずに載せない（違うリポジトリの Issue を指すリンクにしない）。
+ * `origin` か管理先を読めない場所の項目は、理由ごとに数える
  */
-async function subApprovals(place: SessionPlace, mainPath: string, items: readonly { repo: string | null; approval: Omit<PlaceApproval, "repository"> }[], signal?: AbortSignal): Promise<PlaceApproval[]> {
+async function subApprovals(place: SessionPlace, mainPath: string, items: readonly { repo: string | null; approval: Omit<PlaceApproval, "repository"> }[], signal?: AbortSignal): Promise<{ approvals: PlaceApproval[]; unread: UnreadCounts }> {
   const paths = [...new Set(items.flatMap(({ repo }) => (repo !== null && repo !== mainPath && CLONE_PATH.test(repo) ? [repo] : [])))];
-  const out: PlaceApproval[] = [];
+  const approvals: PlaceApproval[] = [];
+  const unread = { origin_unreadable: 0, tracker_unreadable: 0 };
   for (const path of paths) {
+    const here = items.flatMap(({ repo, approval }) => (repo === path ? [approval] : []));
     const repository = await githubRepoOf(place.run("git"), path, signal);
-    const tracker = repository === null ? null : await trackerAt(place, path, signal);
-    if (repository === null || tracker === null) continue;
-    for (const { repo, approval } of items) if (repo === path) out.push({ ...approval, repository, ...tracker });
+    if (repository === null) {
+      unread.origin_unreadable += here.length;
+      continue;
+    }
+    const tracker = await trackerAt(place, path, signal);
+    if (tracker === null) {
+      unread.tracker_unreadable += here.length;
+      continue;
+    }
+    approvals.push(...here.map((approval) => ({ ...approval, repository, ...tracker })));
   }
-  return out;
+  return { approvals, unread };
 }
 
-/** ハートビートに載せる、待っている承認の要約値 */
+/** ハートビートに載せる、待っている承認の要約値と、全部を載せたか。上限で切った分も、載せられなかったものに数える */
 export const waitingPlaces = (places: readonly PlaceApprovals[]): WaitingPlace[] =>
-  places.map(({ container_id, repository, approvals }) => ({ container_id, repository, digests: approvals.slice(0, WAITING_APPROVALS_MAX).map(({ digest }) => digest) }));
+  places.map(({ container_id, repository, approvals, unread }) => {
+    const missing = [...unread, ...unreadOf({ limit_exceeded: approvals.length - WAITING_APPROVALS_MAX })];
+    return { container_id, repository, digests: approvals.slice(0, WAITING_APPROVALS_MAX).map(({ digest }) => digest), complete: missing.length === 0, ...(missing.length === 0 ? {} : { unread: missing }) };
+  });
 
 /** 承認 1 件を手元で見分ける値（コンテナと要約値） */
 export const approvalKey = ({ container_id, digest }: { container_id: string; digest: string }): string => `${container_id} ${digest}`;

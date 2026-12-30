@@ -1,4 +1,4 @@
-import type { ApprovalIssuer } from "@nd-factory/contracts/rows/decisions";
+import type { ApprovalIssuer, UnreadWaiting } from "@nd-factory/contracts/rows/decisions";
 import { TRIAGE_COMMANDS } from "@nd-factory/contracts/triage";
 import { redact } from "@nd-factory/core/redact";
 import { ndApprovalsTriageCommand } from "./approval-triages.ts";
@@ -30,6 +30,15 @@ nd-approvals stats [--days <日数>]
 
 /** 出した者の名前（#1385・#1445） */
 const ISSUER_NAMES: Readonly<Record<ApprovalIssuer, string>> = { worker: "ワーカー", referee: "レフェリー", organizer: "オーガナイザー", butler: "バトラー" };
+
+/** 載せられなかった理由の文 */
+const UNREAD_NAMES: Readonly<Record<UnreadWaiting["reason"], string>> = {
+  origin_unreadable: "サブリポジトリの origin を読めない",
+  tracker_unreadable: "サブリポジトリの課題の管理先を読めない",
+  output_broken: "ndf の出力が壊れている",
+  item_unknown: "項目の形が合わない",
+  limit_exceeded: "送る上限を超えた",
+};
 
 /** 行の種類。承認の行の元（`ndf run`・計画・`ndf ask` の質問か検証依頼） */
 function kindOf({ source, step }: PlaceApprovals["approvals"][number]): string {
@@ -96,5 +105,8 @@ export async function ndApprovalsCommand(args: readonly string[], io: Io, run: S
     return 1;
   }
   for (const line of approvalLines(places, await askersHere(io, relayRoot))) io.out(line);
-  return 0;
+  const missing = places.flatMap((place) => place.unread);
+  if (missing.length === 0) return 0;
+  io.err(`承認の行を全部は読めませんでした（上の行のほかにも待っているかもしれません）。${missing.map(({ reason, count }) => `${UNREAD_NAMES[reason]}: ${count} 件`).join("、")}`);
+  return 1;
 }

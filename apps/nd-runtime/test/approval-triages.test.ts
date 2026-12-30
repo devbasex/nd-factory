@@ -370,6 +370,7 @@ describe("依頼を出した者", () => {
         container_id: SESSION as PlaceApprovals["container_id"],
         repository: "acme/web",
         approvals: [{ issue: null, pr: null, step: "ask", what: "足すか", digest: DIGEST, material: { summary: null, design_review: null, diff: null, merge: null, unknown_fields: [], truncated: [] }, repository: "acme/web", source: "ask", asker: "organizer-1" }],
+        unread: [],
       },
     ];
     const request = sessionApprovalDue([{ container_id: SESSION, digest: DIGEST }], places, new Set(), () => new Map([["organizer-1", "organizer"]]));

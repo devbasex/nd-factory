@@ -4,7 +4,7 @@ import type { PlanFacts } from "@nd-factory/contracts/runtime-channel/queues";
 import { z } from "zod";
 import { githubRepo } from "@nd-factory/contracts/values";
 import { redact } from "@nd-factory/core/redact";
-import { type Approval, approvalOf, cut, type SupervisorApproval, supervisorApprovalOf } from "./approvals.ts";
+import { type Approval, approvalOf, cut, isOnGithub, type SupervisorApproval, supervisorApprovalOf } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { planFactsOf } from "./plan-facts.ts";
 import { isErrno } from "./state.ts";
@@ -32,6 +32,27 @@ export const WAITING_MARK_SCRIPT = `s="\${NDF_STATE_HOME:-\${XDG_STATE_HOME:-$HO
 } 2>/dev/null | cksum`;
 /** 1 つのリポジトリで待つ上限（ミリ秒） */
 const RUNS_TIMEOUT_MS = 30_000;
+/** `ndf` の出力の JSON が壊れているか、外側の形が違う。待っているものが無いとは言えない（#3609） */
+export const OUTPUT_BROKEN = "output_broken";
+/** 待っているものと、待っているかもしれないのに形に合わず除いた数 */
+export type WaitsRead<T> = { readonly waits: T[]; readonly unknown: number };
+
+/** `ndf` の出力の JSON を `shape` で読む */
+export function outputOf<T>(shape: z.ZodType<T>, stdout: string): T | typeof OUTPUT_BROKEN {
+  try {
+    return shape.safeParse(JSON.parse(stdout)).data ?? OUTPUT_BROKEN;
+  } catch {
+    return OUTPUT_BROKEN;
+  }
+}
+
+/** 項目から待っているものを読む。`field` が `waiting` のほかの語と読める項目は、待っていないと分かるので数えない。残りのうち、`read` が読めないものを数える */
+export function waitsOf<T>(items: readonly unknown[], field: "result" | "state", waiting: string, read: (item: unknown) => T | null): WaitsRead<T> {
+  const found = items.filter((item) => (z.looseObject({ [field]: z.string() }).safeParse(item).data?.[field] ?? waiting) === waiting).map(read);
+  const waits = found.filter((one) => one !== null);
+  return { waits, unknown: found.length - waits.length };
+}
+
 /** 待っている承認と、その Issue の PR の番号 */
 export type RunApproval = Approval & { pr: number | null };
 
@@ -146,11 +167,20 @@ export function failureOf(result: CommandResult): { kind: string | null; text: s
   return { kind: failure?.cause?.kind ?? null, text: text === null ? `ndf が終了コード ${result.code} で終わった` : cut(redact(text) as string, STOP_TEXT_MAX) };
 }
 
-/** セッションのコンテナの中のクローンで、待っている承認。読めないか、知らない版なら null */
+/** セッションのコンテナの中のクローンで、待っている承認。読めないか、壊れているか、知らない版なら null */
 export async function readRunApprovals(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<RunApproval[] | null> {
-  const items = await readItems(ndf, path, signal);
+  const read = await readRunWaits(ndf, path, signal);
+  return read === null || read === OUTPUT_BROKEN ? null : read.waits;
+}
+
+/** セッションのコンテナの中のクローンで、待っている承認と、形に合わず除いた数。読めないか、知らない版なら null。止める合図のほかでは投げない */
+export async function readRunWaits(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<WaitsRead<RunApproval> | typeof OUTPUT_BROKEN | null> {
+  const result = await ndf(NDF_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   signal?.throwIfAborted();
-  return items === null ? null : items.flatMap((item) => runApprovalOf(item) ?? []);
+  if (result?.code !== 0) return null;
+  const output = outputOf(ndfStatusOutput, result.stdout);
+  if (output === OUTPUT_BROKEN) return output;
+  return knowsStatusVersion(NDF_RUN_STATUS_VERSIONS, output.metrics.status_version) ? waitsOf(output.items, "result", "waiting", runApprovalOf) : null;
 }
 
 /**
@@ -160,7 +190,7 @@ export async function readRunApprovals(ndf: CommandRunner, path: string, signal?
 export async function readSupervisorApprovals(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<SupervisorApproval[] | null> {
   const askings = await readSupervisorAskings(ndf, path, signal);
   // 計画はセッションのコンテナに 1 つで、ほかのリポジトリの項目も入る
-  return askings === null || askings === UNKNOWN_VERSION ? null : askings.flatMap(({ repo, approval }) => (repo === null || repo === path ? [approval] : []));
+  return askings === null || askings === UNKNOWN_VERSION || askings === OUTPUT_BROKEN ? null : askings.waits.flatMap(({ repo, approval }) => (repo === null || repo === path ? [approval] : []));
 }
 
 /** `ndf supervisor --status` の形の版（`metrics.status_version`）を知らないので、承認を読めない（#1608）。NDF か nd ランタイムの更新が要る */
@@ -169,26 +199,37 @@ export const UNKNOWN_VERSION = "unknown_version";
 /**
  * `ndf supervisor` が人の承認か回答を待つものを、計画の項目の作業場所（`repo`。持たない前の版は null）ごとに読む。計画はセッションのコンテナに 1 つなので、
  * ほかのリポジトリの項目も返す。`ask` は、承認の材料を持たない行の理由が指す `ndf ask` の質問の ID（無ければ null）。
- * 無ければ空、読めなければ null、形の版を知らなければ UNKNOWN_VERSION（待っている承認が無いとは言えない）。止める合図のほかでは投げない
+ * 無ければ空、読めなければ null、形の版を知らなければ UNKNOWN_VERSION、壊れていれば OUTPUT_BROKEN（どれも、待っている承認が無いとは言えない）。止める合図のほかでは投げない
  */
-export async function readSupervisorAskings(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<{ repo: string | null; ask: string | null; approval: SupervisorApproval }[] | typeof UNKNOWN_VERSION | null> {
+export async function readSupervisorAskings(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<WaitsRead<SupervisorAsking> | typeof UNKNOWN_VERSION | typeof OUTPUT_BROKEN | null> {
   try {
     const result = await supervisorOf(ndf)(NDF_SUPERVISOR_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
-    if (result.code !== 0) return result.code === USAGE_ERROR_CODE ? [] : null;
-    const output = ndfStatusOutput.safeParse(JSON.parse(result.stdout));
-    if (!output.success) return null;
-    if (!knowsStatusVersion(NDF_SUPERVISOR_STATUS_VERSIONS, output.data.metrics.status_version)) return UNKNOWN_VERSION;
-    return output.data.items.flatMap((item) => {
-      const asking = ndfSupervisorAsking.safeParse(item).data;
-      const approval = asking === undefined ? null : supervisorApprovalOf(asking);
-      if (asking === undefined || approval === null) return [];
-      const ask = asking["approval"] == null && typeof asking["reason"] === "string" ? askIdOf(asking["reason"]) : null;
-      return [{ repo: asking.repo ?? null, ask, approval }];
-    });
+    if (result.code !== 0) return result.code === USAGE_ERROR_CODE ? NO_ASKINGS : null;
+    const output = outputOf(ndfStatusOutput, result.stdout);
+    if (output === OUTPUT_BROKEN) return output;
+    if (!knowsStatusVersion(NDF_SUPERVISOR_STATUS_VERSIONS, output.metrics.status_version)) return UNKNOWN_VERSION;
+    return waitsOf(output.items.filter((item) => !isAskedElsewhere(item)), "result", "asking", supervisorAskingOf);
   } catch (error) {
     signal?.throwIfAborted();
-    return error instanceof SyntaxError || isErrno(error, "ENOENT") ? [] : null;
+    return isErrno(error, "ENOENT") ? NO_ASKINGS : null;
   }
+}
+
+type SupervisorAsking = { repo: string | null; ask: string | null; approval: SupervisorApproval };
+const NO_ASKINGS: WaitsRead<SupervisorAsking> = { waits: [], unknown: 0 };
+
+/** 計画の行では問わない項目か。検証依頼などのほかの種類は `ndf ask` の側で読み、GitHub の上で待つものは回答を求めない。どちらも読めなかったとは数えない */
+function isAskedElsewhere(item: unknown): boolean {
+  const kind = z.looseObject({ kind: z.string() }).safeParse(item).data?.kind;
+  return (kind !== undefined && !ndfSupervisorAsking.shape.kind.safeParse(kind).success) || isOnGithub(item);
+}
+
+function supervisorAskingOf(item: unknown): SupervisorAsking | null {
+  const asking = ndfSupervisorAsking.safeParse(item).data;
+  const approval = asking === undefined ? null : supervisorApprovalOf(asking);
+  if (asking === undefined || approval === null) return null;
+  const ask = asking["approval"] == null && typeof asking["reason"] === "string" ? askIdOf(asking["reason"]) : null;
+  return { repo: asking.repo ?? null, ask, approval };
 }
 
 /**
@@ -202,17 +243,6 @@ export async function ndfTakesAnswers(ndf: CommandRunner, signal?: AbortSignal):
   const result = await ndf(["--version"], { timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   signal?.throwIfAborted();
   return result?.code === 0 && ndfVersionAtLeast(result.stdout, ANSWER_SAFE_VERSION);
-}
-
-/** 1 つのリポジトリの進みの、Issue ごとの項目。形はまだ見ていない。読めないか、知らない版なら null */
-async function readItems(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<readonly unknown[] | null> {
-  try {
-    const result = await ndf(NDF_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
-    const output = result.code === 0 ? ndfStatusOutput.safeParse(JSON.parse(result.stdout)).data : undefined;
-    return output !== undefined && knowsStatusVersion(NDF_RUN_STATUS_VERSIONS, output.metrics.status_version) ? output.items : null;
-  } catch {
-    return null;
-  }
 }
 
 function runApprovalOf(item: unknown): RunApproval | null {

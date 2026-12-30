@@ -282,7 +282,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
     const place = () => server.heartbeats.at(-1)?.approvals_waiting?.[0];
     await h.runUntil(() => place() !== undefined);
     const digest = place()?.digests[0] as string;
-    expect(place()).toEqual({ container_id: SES, repository: "acme/web", digests: [digest] });
+    expect(place()).toEqual({ container_id: SES, repository: "acme/web", digests: [digest], complete: true });
     expect(server.approvals).toEqual([]);
     server.wantedApprovals = [{ container_id: SES, digest }];
     await h.runUntil(() => server.approvals.length > 0);
