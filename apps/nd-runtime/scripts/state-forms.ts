@@ -52,6 +52,7 @@ export const UNCHECKED_STATE_FILES: Readonly<Record<string, string>> = {
   "last-candidates.json": "セッションの間だけの中継の置き場にある",
   "ndf-flag-names.json": "最後に読んだフラグの名前の写しで、読めなければ読み直す",
   "outdated.json": "最小の版の文字列 1 つだけで、読めなければ無いものとして扱う",
+  "refusal-notices.json": "断られたことを会話へ知らせた印だけで、読めなければ同じ知らせがもう 1 回届くだけである",
   "reserve.json": "予備のファイルの場所 1 つだけで、読めなければ探し直す",
   "runtime-status.json": "nd-runtime status が見せる今の様子で、常駐が書き直し続ける",
   "settings.json": "Claude Code の設定のファイルで、形は Claude Code が決める",
