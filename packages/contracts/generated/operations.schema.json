@@ -40163,6 +40163,7 @@
 "terminal_unreadable",
 "no_terminal",
 "conversation_replaced",
+"question_closed",
 "wait_expired"
 ]
 },
@@ -60488,6 +60489,7 @@
 "terminal_unreadable",
 "no_terminal",
 "conversation_replaced",
+"question_closed",
 "wait_expired"
 ]
 },

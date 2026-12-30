@@ -180,15 +180,35 @@ export function terminalDraft(screen: string): boolean | null {
   return box.some((line, i) => (i === 0 ? line.replace(PROMPT, "") : line).replaceAll("\u00a0", " ").trim() !== "");
 }
 
-/** 端末へ命令を打ってよいか。ready は打てる、wait は待つ（選択肢を出している・読めない・欄が分からない）、draft は人の書きかけがある */
+/** 問い（AskUserQuestion）の表示の、選択肢の行。複数選べる問いでは、番号の後に印の欄が付く */
+const QUESTION_OPTION = /^(?:❯\s*)?\d+\.\s+(?:\[.\]\s+)?(.*)$/;
+
+/**
+ * 問いの表示の「ほかの回答」の欄に、書きかけの文があるか。欄は最後の選択肢で、空の間は「Type something else」と出る。
+ * 問いの選択肢は 2 つ以上なので、欄を入れて 3 行に満たない表示（送る前の確かめなど）と、欄の形を確かめていない表示（メモの欄のある問い）は、書きかけとしない。
+ * Claude Code 2.1.358 の表示で確かめた
+ */
+function questionDraft(screen: string): boolean {
+  const lines = screen.split("\n").map((line) => line.trim());
+  const block = lines.slice(lines.findLastIndex((line) => RULE.test(line)) + 1);
+  const title = block.find((line) => line !== "") ?? "";
+  const labels = block.flatMap((line) => QUESTION_OPTION.exec(line)?.[1] ?? []);
+  const keys = block.find((line) => /\bto navigate\b/.test(line));
+  if (!/^Ask\s/.test(title) || keys === undefined || /\bnotes?\b/i.test(keys) || block.some((line) => /^notes?\s*:/i.test(line)) || labels.length < 3) return false;
+  return !/^type something\b/i.test(labels.at(-1) ?? "");
+}
+
+/** 端末へ命令を打ってよいか。ready は打てる、wait は待つ（選択肢を出している・読めない・欄が分からない）、draft は人の書きかけがある（入力欄か、問いの「ほかの回答」の欄） */
 export type CommandTerminal = "ready" | "wait" | "draft";
 
 /** オーガナイザーの端末の今の表示から、命令を打ってよいかを決める */
 export async function commandTerminal(tmux: CommandRunner): Promise<CommandTerminal> {
   const screen = await capture(tmux, "organizer");
-  if (screen === null || awaitsChoice(screen)) return "wait";
+  if (screen === null) return "wait";
   const draft = terminalDraft(screen);
-  return draft === null ? "wait" : draft ? "draft" : "ready";
+  // 入力欄に書きかけがある間に問いが出ると、問いの下に入力欄が残る。書きかけが番号で始まると選択肢に見えるので、先に見る
+  if (draft === true || questionDraft(screen)) return "draft";
+  return draft === null || awaitsChoice(screen) ? "wait" : "ready";
 }
 
 /** 打たずに終えたときの、下の手順の終了コード。会話が作業の途中になった */

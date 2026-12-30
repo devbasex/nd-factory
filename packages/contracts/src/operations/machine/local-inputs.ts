@@ -54,10 +54,10 @@ export const inputsResponse = z.strictObject({
 });
 
 // claimed は手元へ渡す直前に記す（記した後は取り下げられない）。failed は、渡す時点で問いが閉じていたか、会話が受け取れない。
-// pending は会話の文だけが使い、渡し始めたが渡らなかったと分かったときに渡す前へ戻す
+// pending は、渡し始めたが渡らなかったと分かったときに渡す前へ戻す
 // withdrawn も会話の文だけが使い、フロントで取り消した文を、会話に渡る前に外したときに記す
-// failure は、渡せなかった会話の文にだけ付ける。cause は、failure が not_delivered のときの、何で止まったか
-// held は、渡せずに待たせている会話の文を pending で知らせるときに付ける理由。渡す前の文にも送れ、理由が変わるたびに送る。付けない pending は、前の理由を消す
+// failure は、渡せなかった会話の文か答えにだけ付ける。cause は、failure が not_delivered のときの、何で止まったか
+// held は、渡せずに待たせている会話の文か答えを pending で知らせるときに付ける理由。渡す前の文にも送れ、理由が変わるたびに送る。付けない pending は、前の理由を消す
 export const inputResult = z.strictObject({ input_id: idOf("inp"), state: z.enum(["claimed", "delivered", "failed", "pending", "withdrawn"]), failure: inputFailure.optional(), cause: reportedInputCause.optional(), held: reportedInputHeld.optional() });
 export type InputResult = z.infer<typeof inputResult>;
 export const inputResultsRequest = z.strictObject({ results: z.array(inputResult).min(1).max(INPUT_BATCH_MAX) });

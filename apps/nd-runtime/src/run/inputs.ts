@@ -9,6 +9,7 @@ import type { RunBase } from "./base.ts";
 import type { DevWatch } from "./dev-watch.ts";
 import { createInputAnswers } from "./input-answers.ts";
 import { createInputCommands } from "./input-commands.ts";
+import { createHeldReports } from "./input-holds.ts";
 import { createInputInterrupts } from "./input-interrupts.ts";
 import { createInputMessages } from "./input-messages.ts";
 import { type Link, type Step, UNREADABLE } from "./link.ts";
@@ -35,23 +36,25 @@ function createInputKinds(base: RunBase, { collector, readings, dev, notices, jo
   const relayed = createRelayedSessions(jobs, base.now);
   /** 持ち主が PC で許していない、開発コンテナの会話への入力か */
   const isRefused = (input: MachineInput): boolean => !dev.input && !isSessionContainer(input.container_id);
-  const answers = createInputAnswers(base, { collector, dev });
-  const commands = createInputCommands(base, { received, relayed, readings, notices, jobs });
+  const holds = createHeldReports();
+  const answers = createInputAnswers(base, { received, collector, dev, jobs });
+  const commands = createInputCommands(base, { received, relayed, readings, notices, holds, jobs });
   const messages = createInputMessages(base, { received, relayed, collector, readings, dev, notices, jobs, isRefused });
   const interrupts = createInputInterrupts(base, { received, readings, commands, messages, jobs });
-  return { received, relayed, isRefused, answers, commands, messages, interrupts };
+  return { received, relayed, isRefused, holds, answers, commands, messages, interrupts };
 }
 
 type InputPlan = { results: InputResult[]; answers: AnswerInput[]; messages: MachineInput[] };
 
 /** 受け取った入力のうち、今渡すものと、今返す結果 */
-function planInputs({ received, isRefused, commands, messages, interrupts }: ReturnType<typeof createInputKinds>, { dev, readings }: Pick<InputsDeps, "dev" | "readings">): InputPlan {
+function planInputs({ received, isRefused, holds, answers: placing, commands, messages, interrupts }: ReturnType<typeof createInputKinds>, { dev, readings }: Pick<InputsDeps, "dev" | "readings">): InputPlan {
   // 読めていない間は、問いと会話の今の状態が分からないので、渡さずに待つ
   const readNow = ({ container_id }: MachineInput): boolean => (dev.relay.knows(container_id) ? !readings.devUnread.has(container_id) : readings.collectorOk);
   const known = received.list.filter(readNow);
-  const answers = planAnswers(known, readings.questions);
+  const answers = planAnswers(known, readings.questions, placing.drafted());
+  const answered = answers.results.filter((result) => known.some((input) => input.input_id === result.input_id && holds.isNews(input, result)));
   const planned = messages.plan(known);
-  const results = [...messages.withdrawn(), ...answers.results, ...planned.results];
+  const results = [...messages.withdrawn(), ...answered, ...planned.results];
   // 許していない開発コンテナの会話へは、何も置かずに断る。許しを取り消す前に渡ったものは、渡したと返す
   const refused = received.list.flatMap((input): InputResult[] => {
     if (!isRefused(input) || input.interrupt === true || (input.state !== "pending" && !readNow(input))) return [];
@@ -69,7 +72,7 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
   const { onTouched } = deps;
   const { exchange, finish, handleFailure, afterOk } = deps.link;
   const kinds = createInputKinds(base, deps);
-  const { received, answers, commands, messages, interrupts } = kinds;
+  const { received, holds, answers, commands, messages, interrupts } = kinds;
   const inputPlan = (): InputPlan => planInputs(kinds, deps);
 
   /** フロントからの入力を受け取る。前に受け取った分は、サーバーの今の値で置き換える（取り下げた入力は消える） */
@@ -110,7 +113,9 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
     }
     const ended = new Set<string>();
     const failedIds = new Set(results.flatMap(({ input_id, state }) => (state === "failed" ? [input_id] : [])));
-    for (const [index, { input_id, state }] of results.entries()) {
+    for (const [index, result] of results.entries()) {
+      const { input_id, state } = result;
+      holds.note(result);
       if ((state === "claimed" || state === "pending") && data.results[index] === "recorded") received.list = received.list.map((i) => (i.input_id === input_id ? { ...i, state } : i));
       else ended.add(input_id);
     }
@@ -134,6 +139,7 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
       await interrupts.run();
       if (muted || status.paused) return;
       await commands.type();
+      await answers.look();
       const plan = inputPlan();
       await messages.place(plan.messages);
       await answers.place(plan.answers);
