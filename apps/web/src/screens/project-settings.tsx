@@ -20,6 +20,7 @@ import { SessionFeedContext } from "./local/session-feed.ts";
 import { CloudFederationSection } from "./cloud-federation.tsx";
 import type { Project, ProjectDetail, ProjectItemProps, Repository } from "./project-item.ts";
 import { NameSection, PlaceChoice, SharedDocumentsSection } from "./project-name-place.tsx";
+import { ProjectPlugins, type UseCounts } from "./project-plugins.tsx";
 import { NeedPanel, PROJECT_ITEMS, type ProjectItemId, type RowFacts, rowSummaries, TRANSFER_STATES } from "./project-rows.tsx";
 import { AddRepository, RepositoriesSection } from "./project-repositories.tsx";
 import { SessionImageSection } from "./project-session-image.tsx";
@@ -262,6 +263,8 @@ type Page = {
   owner: boolean;
   changes: ProjectChanges;
   rows: ProjectRows;
+  plugins: UseCounts | null;
+  onPlugins: (counts: UseCounts | null) => void;
   secrets: readonly Secret[] | null;
   onSecrets: (secrets: readonly Secret[] | null) => void;
   onPull: (pull: RowFacts["imagePull"]) => void;
@@ -285,6 +288,7 @@ function itemBodies(page: Page): Readonly<Record<ProjectItemId, ReactNode>> {
   const primary = repositories.find((r) => r.primary);
   return {
     repositories: <RepositoriesSection {...propsAt(page, "repositories")} repositories={repositories} edits={repositoryEdits} open={open === "repositories"} onRemoved={() => focusQuick("repositories")} />,
+    plugins: <ProjectPlugins {...source} project={project} onCount={page.onPlugins} />,
     secrets: (
       <section aria-label={t("settings.secrets.title")} data-section="secrets">
         <SecretList {...source} frame={frame} holder={{ holder: "project", project_id: project.project_id }} editable={owner} onList={page.onSecrets} ask={open === "secrets" ? asked : null} onAskEnd={secretAskEnded} />
@@ -369,11 +373,12 @@ function belowOf(page: Page, item: ProjectItemId): ReactNode {
 
 /** 項目の行と、行より上の知らせ */
 function projectItems(page: Page, imagePull: RowFacts["imagePull"], created: boolean): { items: readonly SettingsItem[]; notice: ReactNode } {
-  const { t, projectId, source, frame, project, repositories, owner, changes, rows, secrets, hasLocalEnvs } = page;
+  const { t, projectId, source, frame, project, repositories, owner, changes, rows, plugins, secrets, hasLocalEnvs } = page;
   const summaries = rowSummaries(t, {
     project,
     repositories,
     teamName: teamNameOf(frame, project.team_id),
+    plugins,
     secrets,
     imagePull,
     pending: changes.pending !== null || changes.withdrawalPending !== null,
@@ -436,6 +441,7 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
   const changes = useProjectChanges(client, io, { projectId, returnTo, read, action });
   const rows = useProjectRows(heading, changes);
   // 項目の中で読むものを、行の印と今の値と、足りないものの欄に使う
+  const [plugins, setPlugins] = useState<UseCounts | null>(null);
   const [secrets, setSecrets] = useState<readonly Secret[] | null>(null);
   const [imagePull, setImagePull] = useState<RowFacts["imagePull"]>(null);
   const hasLocalEnvs = useContext(FeatureFlagsContext).get("local_environment") === true;
@@ -445,7 +451,7 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
   const page: Page | null =
     read.kind !== "rows" || project === null
       ? null
-      : { t, projectId, source: { client, io, returnTo }, frame, read, project, repositories: read.value.repositories, owner, changes, rows, secrets, onSecrets: setSecrets, onPull: setImagePull, hasLocalEnvs };
+      : { t, projectId, source: { client, io, returnTo }, frame, read, project, repositories: read.value.repositories, owner, changes, rows, plugins, onPlugins: setPlugins, secrets, onSecrets: setSecrets, onPull: setImagePull, hasLocalEnvs };
   const shown = page === null ? null : projectItems(page, imagePull, created);
 
   const teamId = project?.team_id ?? frame.projectTeams?.get(projectId);

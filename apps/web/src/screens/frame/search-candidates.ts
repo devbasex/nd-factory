@@ -1,9 +1,10 @@
+import { connectorsOn } from "@nd-factory/contracts/connectors";
 import { SHARED_DOCUMENTS } from "@nd-factory/contracts/operations";
 import { parseShortSessionId, shortSessionId } from "@nd-factory/contracts/rows/local";
 import { generatePath } from "react-router";
 import type { I18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
-import { documentsPath, helpPath, projectSettingsPath, projectsPath, routePath, titleKeyOf } from "../../routes/route-table.ts";
+import { documentsPath, helpPath, pluginAddPath, projectSettingsPath, projectsPath, routePath, titleKeyOf } from "../../routes/route-table.ts";
 import { byNameOrder } from "../local/group-sessions.ts";
 import type { SessionFeed } from "../local/session-feed.ts";
 import { inTeam } from "../local/session-list.ts";
@@ -101,6 +102,8 @@ export function candidatesOf({ feed, teamId, owned, flags, sideOpen, search, lay
       const merged = mergedTitle(id, flags);
       return setting(withQuery(me, { item: id }), t(title), join([meTitle, merged === null ? null : t(merged)]));
     }),
+    // コネクタは、種類の名前からも、つなぐページを開ける
+    ...(itemOn("plugins", flags) ? connectorsOn(flags) : []).map(({ id, name }): Candidate => ({ id: `connector:${id}`, kind: "setting", label: name[locale], detail: join([meTitle, t("settings.me.plugins"), t("screens.plugins.kind.connector")]), go: { to: pluginAddPath } })),
     setting(routePath("R19"), t(titleKeyOf("R19")), ""),
     setting(routePath("R23"), t(titleKeyOf("R23")), ""),
     ...teams.flatMap((team) => [

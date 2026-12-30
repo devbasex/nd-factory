@@ -23,6 +23,14 @@
         "documentsAt": "Documents: {{places}}",
         "filter": "Filter by name"
       },
+      "plugins": {
+        "lead": "Choose which of the items you added are used in this project. Only you can see this choice, and it does not affect other members.",
+        "connectorHint": "Projects that include a public repository do not use connectors at first. Select a connector here to use it.",
+        "none": "You have not added anything",
+        "count_one": "Using {{used}} of {{count}}",
+        "count_other": "Using {{used}} of {{count}}",
+        "manage": "Add and manage plugins"
+      },
       "empty": {
         "candidates": "No repositories can be added",
         "teams": "No team to move to",

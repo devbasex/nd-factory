@@ -78,6 +78,24 @@ describe("設定の枠", () => {
     expect(shown(new Map([["connectors", true]]))).toEqual(["profile", "notifications", "connectors"]);
   });
 
+  it("続いて並ぶ同じまとまりの項目を見出しの下に入れ、1 つだけなら見出しを出さず、増えても中身を作り直さない", () => {
+    const group = "settings.team.external" as const;
+    const body = (name: string) => <input aria-label={name} />;
+    const items: SettingsItem[] = [ITEMS[0]!, { id: "connectors", title: "settings.team.connectors", state: null, value: null, group, body: body("a") }, { id: "secrets", title: "settings.secrets.title", state: null, value: null, group, body: body("b") }, ITEMS[1]!];
+    const view = (isOn: boolean) => (
+      <FeatureFlagsContext value={new Map([["connectors", isOn]])}>
+        <SettingsFrame tab="team" items={items} />
+      </FeatureFlagsContext>
+    );
+    const { host, rerender } = render(view(false));
+    const shown = () => [...host.querySelectorAll('[data-part="item-group"]')].map((one) => [one.querySelector("h2")?.textContent ?? null, ...[...one.querySelectorAll("[data-item]")].map((item) => item.getAttribute("data-item"))]);
+    expect(shown()).toEqual([[null, "secrets"]]);
+    const input = host.querySelector('[aria-label="b"]');
+    rerender(view(true));
+    expect(shown()).toEqual([["外部サービス", "connectors", "secrets"]]);
+    expect(host.querySelector('[aria-label="b"]')).toBe(input);
+  });
+
   it("探す欄に書くと、当たる項目を区分をまたいで出し、出していた項目は隠すだけで残す。当たらなければその文を出す", () => {
     const host = draw([]);
     const find = host.querySelector<HTMLInputElement>('input[type="search"]')!;

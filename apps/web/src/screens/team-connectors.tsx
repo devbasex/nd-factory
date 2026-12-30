@@ -11,6 +11,7 @@ import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { ConnectorResult, ConnectorsUnread } from "./me-connectors.tsx";
 import { useCancel } from "./settings/settings-pane.tsx";
+import { DifferenceGuide } from "./shared/difference-guide.tsx";
 import type { FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
 import { type SettingsAction, usePressed, useSettingsAction } from "./shared/settings-action.ts";
@@ -82,6 +83,7 @@ function TeamConnectorList({ client, io, teamId, returnTo, owner, types }: Props
 
   return (
     <>
+      <DifferenceGuide at="connectors" />
       <p className="nd-note">{t("screens.connectors.team.lead")}</p>
       {types.some(({ app }) => app === "team") ? <ConnectorsUnread connectors={{ read }} online={online} /> : null}
       <ul className="nd-plugin-rows" data-part="team-connectors">

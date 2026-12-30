@@ -27,7 +27,7 @@ beforeEach(() => installLocks());
 afterEach(unmountAll);
 
 /** 答えを決めた作り物の API につないで描く。requestReason は、要求の全体を断る理由 */
-function open({ locale = "ja", catalog = { ok: true, item: CATALOG }, official = EMPTY, create, requestReason, plugins = [], online = true }: { plugins?: ComponentProps<typeof PluginAdd>["plugins"]; online?: boolean; locale?: Locale; catalog?: Answer; official?: ListAnswer; create?: Answer; requestReason?: string }) {
+function open({ locale = "ja", catalog = { ok: true, item: CATALOG }, official = EMPTY, create, requestReason, plugins = [], online = true, connectors = null }: { connectors?: ComponentProps<typeof PluginAdd>["connectors"]; plugins?: ComponentProps<typeof PluginAdd>["plugins"]; online?: boolean; locale?: Locale; catalog?: Answer; official?: ListAnswer; create?: Answer; requestReason?: string }) {
   const answers: Record<string, (item: Record<string, unknown>) => unknown> = { "plugin_catalog.get": () => catalog, "plugin_catalog.list": () => official, "plugins.create": () => create, "plugins.delete": () => ({ ok: true, item: {} }) };
   const sent: { name: string; item: Record<string, unknown> }[] = [];
   const client = {
@@ -44,7 +44,7 @@ function open({ locale = "ja", catalog = { ok: true, item: CATALOG }, official =
     auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
     clock: { epochMs: () => NOW },
   } as unknown as ScreenIo;
-  const { host } = render(<PluginAdd client={client} io={io} plugins={plugins} connectors={null} />, createI18n(locale, "UTC", () => NOW));
+  const { host } = render(<PluginAdd client={client} io={io} plugins={plugins} connectors={connectors} />, createI18n(locale, "UTC", () => NOW));
   const read = (repository: string, folder = "") => {
     click(host.querySelector(".nd-menu-button"));
     click(host.querySelector("[data-menu-item]"));
@@ -257,6 +257,24 @@ describe("追加のページの検索", () => {
     search(host, " zzz ");
     expect(host.querySelector('[data-part="secret"]')).toBeNull();
     expect(host.querySelector('[data-part="nothing"]')?.textContent).toContain("「zzz」");
+  });
+
+  // 種類の宣言にまだ無い Slack も、作り物の種類で見る
+  const typeOf = (id: string, name: string) => ({ id, name: { ja: name, en: name }, use: { ja: name, en: name } });
+  const CONNECTED = { types: [typeOf("slack", "Slack"), typeOf("notion", "Notion")], rows: [], group: undefined, read: { kind: "rows", failedAt: null }, action: { note: null, asked: null, busy: false }, at: null, nameOf: (id: string) => id, isConnected: () => false } as unknown as ComponentProps<typeof PluginAdd>["connectors"];
+  const named = (name: string) => ({ ...entry(0), name, title: { en: name, ja: null } });
+
+  it.each([
+    ["slack", ["connectors", "official", "secret"]],
+    ["aws", ["secret", "federation", "official"]],
+    ["openai", ["secret", "official"]],
+    ["gcloud", ["secret", "federation"]],
+  ])("「%s」を探すと、使える方法が勧める順に並ぶ", async (word, order) => {
+    const { host } = open({ official: { ok: true, items: ["slack", "aws", "openai"].map((name, n) => ({ ...named(name), place: { repository: "acme/skills", path: `listed-${n}`, commit_sha: SHA } })), next_cursor: null }, connectors: CONNECTED });
+    await until(() => expect(host.querySelector('[data-group="official"]')).not.toBeNull());
+    search(host, word);
+    expect([...host.querySelectorAll('section[data-group], [data-part="secret"], [data-part="federation"]')].map((one) => one.getAttribute("data-group") ?? one.getAttribute("data-part"))).toEqual(order);
+    expect(host.querySelector('[data-part="federation"] a')?.getAttribute("href") ?? "/projects").toBe("/projects");
   });
 
   it("つながらなければ、読まずにそう出し、見つからないとは言わない", async () => {

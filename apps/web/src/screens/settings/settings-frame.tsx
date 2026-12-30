@@ -34,6 +34,8 @@ export type SettingsItem = {
   below?: ReactNode;
   // 1 つの項目の中で切り替える表示。id は ?item= の値で、どれでもこの項目が開く。行を押すと先頭を開く。切り替えるボタンは body が持つ
   views?: readonly [ItemView, ...ItemView[]];
+  // 続いて並ぶ同じ名前の項目をまとめる見出し
+  group?: MessageKey;
 } & (
   | { body: ReactNode }
   // 開かずに、行の右のリンクからほかのページへ移る項目
@@ -43,6 +45,17 @@ export type SettingsItem = {
 export type ItemView = { id: string; title: MessageKey };
 
 const viewsOf = (item: SettingsItem): readonly [ItemView, ...ItemView[]] => item.views ?? [item];
+
+/** 続いて並ぶ、同じまとまりの項目。まとまりの無い項目は 1 つずつ分ける */
+function groupsOf(items: readonly SettingsItem[]): readonly { title: MessageKey | undefined; items: SettingsItem[] }[] {
+  const groups: { title: MessageKey | undefined; items: SettingsItem[] }[] = [];
+  for (const item of items) {
+    const last = groups.at(-1);
+    if (last !== undefined && last.title !== undefined && last.title === item.group) last.items.push(item);
+    else groups.push({ title: item.group, items: [item] });
+  }
+  return groups;
+}
 
 /** 件数で決まる項目の、状態と今の値。0 件なら未設定で none を、分からなければどちらも出さない */
 export function countItem(count: number | null, none: string, some: (count: number) => string): Pick<SettingsItem, "state" | "value"> {
@@ -193,9 +206,10 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all
             {notice}
             {items.length === 0 ? null : (
               <ul className="nd-settings-items">
-                {items.map((item) => (
-                  <ItemRow key={item.id} item={item} open={isOpen(item)} onToggle={() => toggle(item)} />
-                ))}
+                {groupsOf(items).map(({ title, items: rows }) => {
+                  const shown = rows.map((item) => <ItemRow key={item.id} item={item} open={isOpen(item)} onToggle={() => toggle(item)} />);
+                  return title === undefined ? shown : <ItemGroup key={title} title={title}>{shown}</ItemGroup>;
+                })}
               </ul>
             )}
             {children}
@@ -332,6 +346,17 @@ export function AttentionCount({ count, at }: { count: number; at: string }) {
       </span>
       <span className="nd-visually-hidden">{t("settings.attentionCount", { count })}</span>
     </>
+  );
+}
+
+/** まとまりの見出しと項目。見出しは 2 つ以上あるときだけ出す。トグルの値が後から届いて増えても中身を作り直さないよう、1 つでも同じ形で描く */
+function ItemGroup({ title, children }: { title: MessageKey; children: readonly ReactNode[] }) {
+  const { t } = useI18n();
+  return (
+    <li className="nd-settings-group" data-part="item-group">
+      {children.length < 2 ? null : <h2>{t(title)}</h2>}
+      <ul className="nd-settings-items">{children}</ul>
+    </li>
   );
 }
 

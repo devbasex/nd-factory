@@ -36,6 +36,9 @@
       },
       "team": {
         "lead": "Register one app that your company created for each type. Each member then connects to the service in their own settings.",
+        "difference": "Connectors let the AI use a service as a tool, while values for commands and scripts are registered as secrets.",
+        "secretDifference": "Secrets are values for commands and scripts, while connectors let the AI use a service as a tool.",
+        "open": "Open connectors",
         "none": "No connectors are available yet",
         "states": {
           "registered": "Registered",
