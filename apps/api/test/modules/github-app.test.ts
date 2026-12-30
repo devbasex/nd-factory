@@ -48,6 +48,7 @@ describe("GitHub の応答を読めないとき", () => {
     ["課題の一覧が無い", graphql({ data: { repository: { issues: {} } } }), (g) => g.openIssues(1001, REPO, null), "GitHub の課題の一覧の形が違う"],
     ["課題の形が違う", graphql({ data: { repository: { issue: { state: "OPEN" } } } }), (g) => g.openIssue(1001, REPO, 1), "GitHub の課題の形が違う"],
     ["Pull Request の形が違う", graphql({ data: { repository: { pullRequest: {} } } }), (g) => g.pullRequest(1001, REPO, 1), "GitHub の Pull Request の形が違う"],
+    ["Pull Request のチェックの形が違う", graphql({ data: { repository: { pullRequest: { headRefOid: "abc", changedFiles: 1, additions: 1, deletions: 1, commits: { nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS" } } }] } } } } }), (g) => g.pullRequest(1001, REPO, 1), "GitHub の Pull Request の形が違う"],
     ["GraphQL のほかの誤り", graphql({ errors: [{ type: "INTERNAL" }] }), (g) => g.openIssue(1001, REPO, 1), "GitHub の課題か Pull Request を読めない"],
     ["中身の GraphQL のほかの誤り", graphql({ data: { repository: {} }, errors: [{ type: "INTERNAL" }] }), query, "GitHub のリポジトリの中身を読めない"],
     ["チェックの書き込みの失敗が拒否でない", { [`/repos/${REPO}/statuses/abc`]: { status: 410 } }, (g) => g.commitStatus(1001, REPO, "abc", { state: "pending", description: "待ち" }), "GitHub の応答を読めない（状態 410）"],

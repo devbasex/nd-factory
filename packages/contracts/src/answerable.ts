@@ -27,6 +27,16 @@ export const sameHead = (asked: string, now: string): boolean => {
   return SHA.test(head) && now.toLowerCase().startsWith(head);
 };
 
+/** PR を持つ依頼を、PR の今の値のせいで答えられない理由。unreadable は PR を読めない、head_moved は先頭が資料の先頭と違う */
+export type PullBlock = "unreadable" | `ci_${Exclude<PullNow["ci"], "success">}` | "head_moved";
+
+/** PR の今の値のせいで答えられない理由。無ければ null。asked は資料の先頭（資料に無ければ null で、CI だけで決める）、now は PR の今の値（読めなければ null） */
+export function pullBlockOf(asked: string | null, now: PullNow | null): PullBlock | null {
+  if (now === null) return "unreadable";
+  if (now.ci !== "success") return `ci_${now.ci}`;
+  return asked === null || sameHead(asked, now.head_sha) ? null : "head_moved";
+}
+
 /**
  * 答えられるか。依頼を出した実行が待っていない依頼と、オーガナイザーが先に捌いている依頼は答えられない。待っていれば、PR を持たない依頼は答えられる。PR を持つ依頼は、CI が success で、資料の先頭が今の先頭と同じときだけ答えられる
  * （資料が先頭を持たなければ CI だけで決める）。止まった実行は、済んだもの・待てば進むもの・他のマシンの受け持ち・受け持つ者がいるものを除いて答えられる
@@ -35,7 +45,5 @@ export function isAnswerable(waiting: Waiting): boolean {
   if (waiting.kind === "stopped") return waiting.handed !== true && !waiting.settled && !waiting.waits.some((kind) => ONLY_WAIT.has(kind)) && !NOT_OURS_STEPS.has(waiting.step ?? "");
   const { pull, waited } = waiting;
   if (!waited || waiting.held === true) return false;
-  if (pull === null) return true;
-  if (pull.now === null || pull.now.ci !== "success") return false;
-  return pull.asked_head === null || sameHead(pull.asked_head, pull.now.head_sha);
+  return pull === null || pullBlockOf(pull.asked_head, pull.now) === null;
 }

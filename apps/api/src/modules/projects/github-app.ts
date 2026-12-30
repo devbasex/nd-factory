@@ -2,6 +2,7 @@ import { sign } from "node:crypto";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- GitHub App の秘密は Secrets Manager の SDK で直に読む（横断の部品に Secrets Manager の呼び出しは無い）
 import { GetSecretValueCommand, type SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
+import { MERGE_CHECK_CONTEXT, PULL_CI_FIELDS, pullCiOf } from "@nd-factory/contracts/pull-ci";
 import { githubRepo } from "@nd-factory/contracts/values";
 import type { Clock } from "@nd-factory/core/clock";
 import { callHttp, type HttpPolicyName, type OutboundDeps, type OutboundResult } from "@nd-factory/core/outbound";
@@ -57,8 +58,6 @@ export type GithubContents = {
 export type ContentsScope = "contents" | "contents_and_pulls";
 const CONTENTS_PERMISSIONS: Readonly<Record<ContentsScope, object>> = { contents: { contents: "read" }, contents_and_pulls: { contents: "read", pull_requests: "read" } };
 
-// 承認のチェック（docs/nd-factory/detail/decisions.md の「承認のないマージを GitHub で止める」）の名前。利用者は、この名前をブランチの必須のチェックにする
-export const MERGE_CHECK_CONTEXT = "nd-factory/approval";
 // コミットに付けるチェックの状態と、GitHub に出す 1 行の説明（GitHub の上限は 140 字）
 export type CommitStatus = { readonly state: "success" | "pending"; readonly description: string };
 
@@ -154,9 +153,7 @@ const ISSUE_FIELDS = "number title url updatedAt state author { login } mileston
 // GitHub は、担当者の絞りに null を渡すと担当者のいない課題だけを返すので、絞らないときは項目ごと渡さない
 const ISSUES_QUERY = `query($owner: String!, $name: String!, $after: String, $filter: IssueFilters) { repository(owner: $owner, name: $name) { issues(first: ${PER_PAGE}, after: $after, states: OPEN, filterBy: $filter, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${ISSUE_FIELDS} } pageInfo { hasNextPage endCursor } } } }`;
 const ISSUE_QUERY = `query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { ${ISSUE_FIELDS} } } }`;
-const PULL_REQUEST_QUERY =
-  "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid changedFiles additions deletions commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } }";
-const CI_STATES: Readonly<Record<string, GithubPullRequest["ci"]>> = { SUCCESS: "success", FAILURE: "failure", ERROR: "failure", PENDING: "pending", EXPECTED: "pending" };
+const PULL_REQUEST_QUERY = `query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid changedFiles additions deletions commits(last: 1) { nodes { commit { ${PULL_CI_FIELDS} } } } } } }`;
 // 導入の token を控える時間（GitHub の寿命は 1 時間）。App の権限を変えたら、この時間の後に効く
 const INSTALLATION_TOKEN_CACHE_MS = 300_000;
 
@@ -170,10 +167,10 @@ function issueOf(value: unknown): GithubIssue {
 
 function pullRequestOf(value: unknown): GithubPullRequest {
   const { headRefOid: head, changedFiles, additions, deletions, commits } = fieldsOf(value);
-  if (typeof head !== "string" || typeof changedFiles !== "number" || typeof additions !== "number" || typeof deletions !== "number") throw new Error("GitHub の Pull Request の形が違う");
   const nodes = fieldsOf(commits)["nodes"];
-  const rollup = fieldsOf(fieldsOf(Array.isArray(nodes) ? nodes[0] : null)["commit"])["statusCheckRollup"];
-  return { head_sha: head, changed_files: changedFiles, changed_lines: additions + deletions, ci: CI_STATES[String(fieldsOf(rollup)["state"])] ?? "none" };
+  const ci = pullCiOf(fieldsOf(Array.isArray(nodes) ? nodes[0] : null)["commit"]);
+  if (typeof head !== "string" || typeof changedFiles !== "number" || typeof additions !== "number" || typeof deletions !== "number" || ci === null) throw new Error("GitHub の Pull Request の形が違う");
+  return { head_sha: head, changed_files: changedFiles, changed_lines: additions + deletions, ci };
 }
 
 type SecretOf = (secretId: string) => Promise<string>;

@@ -120,6 +120,8 @@ describe("読む資料の中身を実物から取る（#1506）", () => {
       { name: "e2e", workflowName: "ci", status: "IN_PROGRESS", conclusion: "", startedAt: "2026-12-20T00:30:00Z" },
       { name: "docs", workflowName: "ci", status: "COMPLETED", conclusion: "SKIPPED" },
       { context: "leak", state: "FAILURE" },
+      // nd-factory が付ける承認のチェックは、この承認を待っているだけなので数えない（#3671）
+      { context: "nd-factory/approval", state: "PENDING" },
     ];
     const gh = ghOf({ [ISSUE]: { title: "t", body: null, pull_request: {} }, [PULL]: { ...pull, statusCheckRollup: checks, latestReviews: [{ state: "APPROVED" }, { state: "COMMENTED" }] } });
     const found = await first(doc("issue", "#12"), gh);
