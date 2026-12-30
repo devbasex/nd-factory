@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +17,7 @@ import { startLocalEnv, type LocalEnvStarted } from "../src/local-env/start.ts";
 // ローカル検証環境の部品を、本物の Docker と Caddy で通す（#2903）。検証環境を 1 つ立て、受付の守りを外から確かめる
 
 const run = createCommandRunner("docker");
-const deps = { docker: run, pipe: createPipeRunner("docker"), now: Date.now, sleep: async (ms: number) => await sleep(ms) };
+const deps = { docker: run, pipe: createPipeRunner("docker"), now: Date.now, sleep: async (ms: number) => await sleep(ms), space: { stage: () => null, measure: async () => null }, onImageAdded: async () => undefined };
 const ENV = `it-${randomBytes(4).toString("hex")}`;
 const WORK = `nd-local-env-it-${ENV}`;
 /** git と GNU の道具の入ったイメージ。セッションのイメージの代わり */
@@ -227,6 +227,32 @@ describe("本物の Docker に立てたローカル検証環境", () => {
     await inWork("printf '# syntax=example.com/other\\nFROM node:24-slim\\n' > docker/Dockerfile");
     expect(await startLocalEnv(deps, { env: ENV, definition: definition(), source })).toMatchObject({ ok: false, code: "dockerfile", details: ["docker/Dockerfile:1: syntax"] });
   });
+
+  it("使っている量を測り、止まった検証環境の caches とビルドキャッシュを消し、データとコードの写しと、元からあったイメージを残す", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "nd-local-env-it-"));
+    const volumes = async (): Promise<string> => await must(["volume", "ls", "--quiet", "--filter", `label=${LOCAL_ENV_LABEL}=${ENV}`]);
+    const ownCache = async (): Promise<readonly string[]> => Object.keys((JSON.parse(await readFile(join(dir, "local-env-storage.json"), "utf8")) as { build_cache: object }).build_cache);
+    try {
+      // 前のテストが、断られる Dockerfile に替えている
+      await inWork("printf 'FROM node:24-slim\\nRUN echo storage > /storage\\nUSER node\\n' > docker/Dockerfile");
+      const envs = await createLocalEnvs({ ...deps, dir });
+      const app = { project_id: "prj_0190a0b0-0000-7000-8000-000000000001", definition: definition(), source };
+      expect(await envs.start(ENV, app)).toMatchObject({ ok: true });
+      // 覚え書きの無い検証環境（前のテストの実行）のビルドキャッシュも、ここで消える
+      expect((await envs.clean(false)).failed).toBe(0);
+      expect((await envs.status(ENV)).storage_mb).toMatchObject({ data: expect.any(Number) as number, rebuildable: expect.any(Number) as number });
+      expect((await envs.status(ENV)).storage_mb!.data).toBeGreaterThan(20);
+      expect((await ownCache()).length).toBeGreaterThan(0);
+      await envs.stop(ENV, "storage");
+      expect((await envs.clean(true)).failed).toBe(0);
+      expect(await ownCache()).toEqual([]);
+      expect((await volumes()).trim().split("\n").sort()).toEqual([`nd-env_${ENV}_db_data_data`, `nd-env_${ENV}_web_code`]);
+      await must(["image", "inspect", "node:24-slim", "postgres:17", "caddy:2"]);
+      expect(await envs.start(ENV, null)).toMatchObject({ ok: true });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 300_000);
 
   it("消すと、コンテナ・データ・ネットワーク・組み立てたイメージが残らない", async () => {
     const dir = await mkdtemp(join(tmpdir(), "nd-local-env-it-"));

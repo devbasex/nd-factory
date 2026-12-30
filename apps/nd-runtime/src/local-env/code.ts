@@ -37,11 +37,14 @@ listed --cached --others --exclude-standard > "$tmp/all"
 listed --deleted > "$tmp/deleted"
 { printf '.\\0'; comm -z -23 "$tmp/all" "$tmp/deleted"; } | sed -zn ':a;p;s|/[^/]*$||;ta' | sort -zu > "$tmp/new"
 pack() { tar --create --file=- --no-recursion --numeric-owner "$@" --null --files-from="$tmp/new"; }
+size() { { pack 2> "$tmp/err" || true; } | head -c "$(($1 + 1))" | wc -c; }
+`;
+const SIZE = `${LIST}
+size "$2"
 `;
 const COPY = `${LIST}
 uid=$2; gid=$3; max=$4; to=${DESTINATION}
-size=$({ pack 2> "$tmp/err" || true; } | head -c "$((max + 1))" | wc -c)
-[ "$size" -le "$max" ] || exit ${TOO_LARGE}
+[ "$(size "$max")" -le "$max" ] || exit ${TOO_LARGE}
 if [ -f "$to/${LISTED}" ]; then
   # アプリが作ったファイルの残るフォルダは消せないので、そのまま残す
   comm -z -23 <(sort -zu "$to/${LISTED}") "$tmp/new" | sort -zr | (cd "$to" && xargs -0r rm -df -- 2> /dev/null) || true
@@ -68,6 +71,13 @@ const sourceRun = ({ volume, mount, path, image }: CodeSource, caps: readonly st
   ...["run", "--rm", "--interactive", "--network", "none", ...guardArgs(512, 256), "--user", "0", ...caps.flatMap((cap) => ["--cap-add", cap])],
   ...["--volume", `${volume}:${mount}:ro`, ...extra, "--entrypoint", "bash", image, "-c", script, "nd-code", path, ...args],
 ];
+
+/** 写すコードの大きさ（バイト）。上限を超えていれば code_too_large を投げる */
+export async function codeBytes(docker: CommandRunner, source: CodeSource, maxBytes = CODE_BYTES_MAX): Promise<number> {
+  const bytes = Number(checked(await docker(sourceRun(source, ["DAC_READ_SEARCH"], SIZE, [], [String(maxBytes)]), { timeoutMs: START_MS }), "copy_failed").stdout);
+  if (bytes > maxBytes) throw new LocalEnvFailure("code_too_large", [String(maxBytes)]);
+  return bytes;
+}
 
 /** コードをボリューム `to` へ写す。`owner` は、アプリのイメージの利用者（`<uid>:<gid>`） */
 export async function copyCode(docker: CommandRunner, source: CodeSource, to: string, owner: string, maxBytes = CODE_BYTES_MAX): Promise<void> {

@@ -29,6 +29,7 @@ const RUNNING: LocalEnv = {
   storage_mb: { data: 1229, rebuildable: 4505 },
   urls: { local: "http://shop.localhost:18081", tailnet: null },
   code_at: "2026-01-02T23:10:00.000Z",
+  last_used_at: "2026-01-02T23:50:00.000Z",
   requested: null,
   reported_at: "2026-01-02T23:59:00.000Z",
 };
@@ -49,7 +50,7 @@ export const LOCAL_ENV_OPERATIONS = [
     result: okList(localEnv),
     rowId: "project_id",
     reasons: [FEATURE_DISABLED],
-    examples: { normal: [list([RUNNING, STOPPED])], edge: [list([]), list([PREPARING]), list([{ ...STOPPED, state: "failed", reason: null, requested: "start" }])] },
+    examples: { normal: [list([RUNNING, STOPPED])], edge: [list([]), list([PREPARING]), list([{ ...STOPPED, state: "failed", reason: null, storage_shortage_mb: 3200, requested: "start" }])] },
   }),
   // 開く先と合言葉。持ち主本人のログインだけが受け取れ、委任とミッションの証明には返さない。
   // 冪等キーを持たない（合言葉を応答の控えに残さない）。止まっている検証環境は起こさない

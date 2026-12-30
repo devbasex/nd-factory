@@ -1,64 +1,29 @@
-import { type LocalEnvDefinition, parseLocalEnvDefinition } from "@nd-factory/contracts/local-env-definition";
 import type { CommandRunner } from "../command.ts";
 import { sleptBetween } from "../power-watch.ts";
 import { SHORT_MS } from "../session-containers.ts";
+import { type Book, openBook } from "./book.ts";
+import { type Cleaned, createEnvCleaner } from "./cleanup.ts";
 import type { CodeSource } from "./code.ts";
-import { checked, gateContainer, linesOf, LOCAL_ENV_LABEL, localEnvNetwork, removeContainers } from "./containers.ts";
+import { checked, gateContainer, linesOf, LOCAL_ENV_LABEL, localEnvNetwork, removeContainers, removeLabeled } from "./containers.ts";
 import { localEnvUrl } from "./gate.ts";
+import { imageRefs } from "./images.ts";
+import { openLedger } from "./ledger.ts";
 import { type EnvContainer, hasCrashed, isIdle, lastRequestAt, lastSessionEnded, machineRestarted, type ProjectSession, readContainers, readMemory } from "./lifetime.ts";
 import { gatePorts } from "./port.ts";
-import { type LocalEnvRecord, type LocalEnvStatus, readLocalEnvRecords, writeLocalEnvRecords } from "./records.ts";
+import { type LocalEnvRecord, type LocalEnvStatus, servicesOf } from "./records.ts";
 import { type LocalEnvDeps, type LocalEnvStart, startLocalEnv } from "./start.ts";
 
-// 検証環境を起こす・止める・消す・状態を読む所と、寿命の決まり（docs/nd-factory/local-environment.md の「持ち主と寿命」「メモリ」）。
+// 検証環境を起こす・止める・消す・状態を読む所と、寿命の決まり（docs/nd-factory/local-environment.md の「持ち主と寿命」「メモリ」「ストレージ」）。
 // `nd-app`・API の頼み・セッションと PC の停止とは、run/local-envs.ts がつなぐ
 
 /** PC で同時に動かす数の上限 */
 const RUNNING_MAX = 2;
+/** `caches` とコンテナの書き込みの層の上限。超えていたら、次に起こすときに空にする */
+const CACHES_MB_MAX = 5000;
 
 export type StopReason = NonNullable<LocalEnvStatus["reason"]>;
 export type LocalEnvGiven = { readonly project_id: string; readonly definition: unknown; readonly source: CodeSource };
 export type LocalEnvStopped = { readonly name: string; readonly project_id: string; readonly reason: StopReason };
-
-const servicesOf = (record: LocalEnvRecord): LocalEnvDefinition["services"] => {
-  const parsed = parseLocalEnvDefinition(record.definition);
-  return parsed.ok ? parsed.definition.services : {};
-};
-
-/** 検証環境のラベルを持つ資源を並べて消す。無ければ何もしない */
-async function removeLabeled(docker: CommandRunner, env: string, list: readonly string[], remove: readonly string[]): Promise<void> {
-  const found = linesOf(checked(await docker([...list, "--quiet", "--filter", `label=${LOCAL_ENV_LABEL}=${env}`], { timeoutMs: SHORT_MS }), "docker_failed"));
-  if (found.length > 0) checked(await docker([...remove, ...new Set(found)], { timeoutMs: SHORT_MS }), "docker_failed");
-}
-
-/** 検証環境の覚え書き。変えるたびに `dir` へ書く */
-async function openBook(dir: string) {
-  const records = new Map((await readLocalEnvRecords(dir)).map((record) => [record.name, record]));
-
-  // 書けなくても、動いている間はメモリの値で判定する
-  let saving: Promise<unknown> = Promise.resolve();
-  const save = async (): Promise<void> => {
-    saving = saving.then(async () => await writeLocalEnvRecords(dir, [...records.values()]));
-    await saving;
-  };
-  const put = async (record: LocalEnvRecord): Promise<void> => {
-    records.set(record.name, record);
-    await save();
-  };
-  const patch = async (name: string, fields: Partial<LocalEnvRecord>): Promise<void> => {
-    const record = records.get(name);
-    if (record !== undefined) await put({ ...record, ...fields });
-  };
-  const forget = async (name: string): Promise<void> => {
-    records.delete(name);
-    await save();
-  };
-  const markUsed = async (name: string, atMs: number): Promise<void> => {
-    const record = records.get(name);
-    if (record?.phase === "running" && record.used_at < atMs) await patch(name, { used_at: atMs });
-  };
-  return { records: records as ReadonlyMap<string, LocalEnvRecord>, put, patch, forget, markUsed };
-}
 
 /** 名前ごとに、操作を頼まれた順に並べる */
 function createOrder() {
@@ -74,8 +39,6 @@ function createOrder() {
   };
   return inOrder;
 }
-
-type Book = Awaited<ReturnType<typeof openBook>>;
 
 /** 覚え書きと Docker の今を突き合わせ、止め、状態を組み立てる */
 function createKeeper(docker: CommandRunner, { records, patch }: Book) {
@@ -96,7 +59,7 @@ function createKeeper(docker: CommandRunner, { records, patch }: Book) {
 
   /** 今のメモリを測って覚える。測れなければ前の値を残す */
   const measure = async (name: string, containers: ReadonlyMap<string, EnvContainer>): Promise<void> => {
-    const memory = await readMemory(docker, name, servicesOf(records.get(name)!), containers);
+    const memory = await readMemory(docker, name, servicesOf(records.get(name)!.definition), containers);
     if (memory !== null) await patch(name, { memory_mb: memory });
   };
 
@@ -116,37 +79,36 @@ function createKeeper(docker: CommandRunner, { records, patch }: Book) {
       state,
       reason: state === "stopped" ? (record?.reason ?? null) : null,
       memory_mb: record?.memory_mb ?? null,
-      storage_mb: null,
+      storage_mb: record?.storage_mb ?? null,
       urls: { local: port === undefined ? null : localEnvUrl(name, port), tailnet: null },
       code_at: codeAt === null ? null : new Date(codeAt).toISOString(),
+      ...(record === undefined ? {} : { last_used_at: new Date(record.used_at).toISOString() }),
+      ...(state !== "failed" || record?.shortage_mb == null ? {} : { storage_shortage_mb: record.shortage_mb }),
     };
   };
   const statusNow = async (name: string): Promise<LocalEnvStatus> => {
     const containers = await settle(name);
     if (containers === null) return await view(name, records.get(name)?.phase === "failed" ? "failed" : "stopped");
     await measure(name, containers);
-    return await view(name, hasCrashed(name, servicesOf(records.get(name)!), containers) ? "failed" : "running");
+    return await view(name, hasCrashed(name, servicesOf(records.get(name)!.definition), containers) ? "failed" : "running");
   };
   return { settle, halt, view, statusNow };
 }
 
 type Keeper = ReturnType<typeof createKeeper>;
 
-/** 起こす。`raise` が終わったら、取った分を `release` で返す */
-function createRaiser(deps: LocalEnvDeps, { records, put, patch, forget }: Book, { settle }: Keeper) {
+/** 起こす。`reserved` は、数の上限に数える起こしている途中のものと、それが使うイメージ。取った分は、`raise` が終わったら呼ぶ側が返す */
+function createRaiser(deps: LocalEnvDeps, { records, put, patch, forget }: Book, { settle }: Keeper, reserved: Map<string, readonly string[]>, cleaner: Pick<ReturnType<typeof createEnvCleaner>, "dropReplaced">) {
   const { docker, now } = deps;
-  /** 数の上限に数える、起こしている途中のもの */
-  const reserved = new Set<string>();
-
   /** 数の上限に空きがあれば、起こす分を取って null を返す。無ければ、動いているものの名前を返す */
-  const reserve = async (name: string): Promise<readonly string[] | null> => {
+  const reserve = async (name: string, refs: readonly string[]): Promise<readonly string[] | null> => {
     // 読んでいる間に起き終わったものを落とさないよう、読む前の分も数える
-    const before = [...reserved];
+    const before = [...reserved.keys()];
     const listed = checked(await docker(["ps", "--filter", `label=${LOCAL_ENV_LABEL}`, "--format", `{{.Label "${LOCAL_ENV_LABEL}"}}`], { timeoutMs: SHORT_MS }), "docker_failed");
-    const others = new Set([...linesOf(listed), ...before, ...reserved]);
+    const others = new Set([...linesOf(listed), ...before, ...reserved.keys()]);
     others.delete(name);
     if (others.size >= RUNNING_MAX) return [...others].sort();
-    reserved.add(name);
+    reserved.set(name, refs);
     return null;
   };
 
@@ -156,18 +118,26 @@ function createRaiser(deps: LocalEnvDeps, { records, put, patch, forget }: Book,
     const previous = records.get(name);
     const project = given?.project_id ?? previous?.project_id;
     if (project === undefined) return { ...refused, code: "definition", details: [] };
-    const others = await reserve(name);
+    const definition = given === null ? previous?.definition : given.definition;
+    const services = servicesOf(definition);
+    const isCodeMissing = given === null && previous?.code_at === null && Object.values(services).some(({ code, dockerfile }) => code !== undefined || dockerfile !== undefined);
+    if (isCodeMissing) return { ...refused, code: "code_missing", details: [] };
+    const others = await reserve(name, imageRefs(name, services));
     if (others !== null) return { ...refused, code: "too_many", details: others };
 
-    const definition = given === null ? previous?.definition : given.definition;
     const startedAt = now();
-    const blank = { gate_started_at: null, code_at: null, memory_mb: null, definition: null, used_at: startedAt, started_at: startedAt };
-    await put({ ...blank, ...previous, name, project_id: project, phase: "starting", reason: null });
-    const result = await startLocalEnv(deps, { env: name, definition, source: given?.source ?? null });
+    const blank = { gate_started_at: null, code_at: null, memory_mb: null, definition: null, used_at: startedAt, started_at: startedAt, stopped_at: null, storage_mb: null, caches_mb: 0 };
+    await put({ ...blank, ...previous, name, project_id: project, phase: "starting", reason: null, shortage_mb: null });
+    const dropCaches = (previous?.caches_mb ?? 0) > CACHES_MB_MAX;
+    const result = await startLocalEnv(deps, { env: name, definition, source: given?.source ?? null, dropCaches });
     if (!result.ok && !result.replaced) {
-      // 動いていたものには触れていないので、そのまま続ける。初めてなら、起こすものがまだ無い
-      if (previous === undefined) await forget(name);
-      else await patch(name, previous.phase === "running" ? previous : { ...previous, phase: "failed", reason: null });
+      const shortage_mb = result.shortageMb ?? null;
+      // 動いていたものには触れていないので、そのまま続ける。初めてなら、起こすものがまだ無い。空きが足りないときだけは、足りない量を出せるように残す
+      if (previous?.phase === "running") await patch(name, previous);
+      else if (previous === undefined && shortage_mb === null) await forget(name);
+      else await patch(name, { ...(previous ?? { definition }), phase: "failed", reason: null, shortage_mb });
+      // 大きすぎるイメージは、期限まで残さない
+      if (result.code === "images_too_large") await cleaner.dropReplaced(name, imageRefs(name, services));
       return result;
     }
     const gate = result.ok ? (await readContainers(docker, name)).get(gateContainer(name)) : undefined;
@@ -177,15 +147,17 @@ function createRaiser(deps: LocalEnvDeps, { records, put, patch, forget }: Book,
       started_at: startedAt,
       used_at: now(),
       gate_started_at: gate?.startedAt ?? null,
+      ...(dropCaches ? { caches_mb: 0 } : {}),
       ...((result.ok ? given !== null : result.copied) ? { code_at: startedAt } : {}),
     });
+    if (result.ok) await cleaner.dropReplaced(name, [...imageRefs(name, servicesOf(previous?.definition)), ...imageRefs(name, services)]);
     return result;
   };
-  return { raise, release: (name: string): void => void reserved.delete(name) };
+  return { raise };
 }
 
 /** 止める決まり */
-function createJudge({ docker, now }: LocalEnvDeps, { records, markUsed }: Book, { settle, halt }: Keeper) {
+function createJudge({ docker, now, space }: LocalEnvDeps, { records, markUsed }: Book, { settle, halt }: Keeper) {
   /** 止める決まりに当たれば止める。止まっていたと分かったものも返す */
   const judge = async (name: string, sessionsOf: (projectId: string) => readonly ProjectSession[]): Promise<LocalEnvStopped | null> => {
     if (records.get(name)?.phase !== "running") {
@@ -200,6 +172,7 @@ function createJudge({ docker, now }: LocalEnvDeps, { records, markUsed }: Book,
       await halt(name, reason, containers);
       return stopped(reason);
     };
+    if (space.stage() === "stop") return await stop("storage");
     if (lastSessionEnded(sessionsOf(project_id), started_at)) return await stop("last_session");
     if (!isIdle(used_at, now())) return null;
     const requestedAt = await lastRequestAt(docker, name);
@@ -211,17 +184,24 @@ function createJudge({ docker, now }: LocalEnvDeps, { records, markUsed }: Book,
 
 export type LocalEnvs = Awaited<ReturnType<typeof createLocalEnvs>>;
 /** `dir` は状態ディレクトリ。名前がプロジェクトごとに違うことは、呼ぶ側が守る */
-export async function createLocalEnvs(deps: LocalEnvDeps & { readonly dir: string }) {
-  const { dir, docker, now } = deps;
-  const book = await openBook(dir);
+export async function createLocalEnvs(given: Omit<LocalEnvDeps, "onImageAdded"> & { readonly dir: string }) {
+  const { dir, docker, now } = given;
+  const book = await openBook(dir, now);
+  const ledger = await openLedger(dir, now);
+  const deps: LocalEnvDeps = { ...given, onImageAdded: ledger.addImage };
   const { records, patch, forget, markUsed } = book;
   const keeper = createKeeper(docker, book);
   const { settle, halt, view, statusNow } = keeper;
-  const { raise, release } = createRaiser(deps, book, keeper);
   const judge = createJudge(deps, book, keeper);
   const inOrder = createOrder();
   /** 起こす頼みを受けて、まだ終えていないもの */
   const starting = new Set<string>();
+  const reserved = new Map<string, readonly string[]>();
+  const isReserved = (ref: string, except?: string): boolean => [...reserved].some(([name, refs]) => name !== except && refs.includes(ref));
+  const cleaner = createEnvCleaner({ docker, now, book, ledger, inOrder, isStarting: (name) => starting.has(name), isReserved });
+  const { raise } = createRaiser(deps, book, keeper, reserved, cleaner);
+  /** 初めて起きた後に、使っている量を測ったもの */
+  const measured = new Set<string>();
   /** 前に判定した時刻。スリープの見分けに使う */
   const checkedAt = new Map<string, number>();
 
@@ -238,7 +218,7 @@ export async function createLocalEnvs(deps: LocalEnvDeps & { readonly dir: strin
           return await raise(name, given);
         } finally {
           starting.delete(name);
-          release(name);
+          reserved.delete(name);
         }
       });
     },
@@ -286,5 +266,16 @@ export async function createLocalEnvs(deps: LocalEnvDeps & { readonly dir: strin
       );
       return judged.filter((stopped) => stopped !== null);
     },
+
+    /** 初めて起きた検証環境があれば、次の片付けを待たずに、使っている量を測る。測れなくても、片付けのときに測り直す */
+    measureNew: async (): Promise<void> => {
+      const unmeasured = [...records.values()].filter(({ name, phase, storage_mb }) => phase === "running" && storage_mb === null && !measured.has(name));
+      if (unmeasured.length === 0) return;
+      for (const { name } of unmeasured) measured.add(name);
+      await cleaner.measure();
+    },
+
+    /** 作り直せるものを、上限と期限で消す。`isTight` は、ストレージの段階が「注意」以上か */
+    clean: async (isTight: boolean): Promise<Cleaned> => await cleaner.clean(isTight),
   };
 }

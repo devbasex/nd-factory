@@ -35,6 +35,8 @@ export type StorageDeps = {
   readonly lastHeartbeatAtMs: () => number | null;
   /** セッションのオーガナイザーの会話へ、フロントの文と同じ道で置く */
   readonly sendToOrganizer: (sessionId: string, text: string) => Promise<boolean>;
+  /** ローカル検証環境の、作り直せるものを片付ける。消せないものがあれば偽 */
+  readonly cleanLocalEnvs: (isTight: boolean) => Promise<boolean>;
   /** 満杯で止まったセッションを、作業場所を確かめて再開する */
   readonly onInterrupted: (sessionIds: readonly string[]) => void;
 };
@@ -74,7 +76,7 @@ function createOfflineNotice({ deps, logger, now, waker }: RunBase, onSlept: (fr
 }
 
 /** 判断の要らない片付けと、判断の要る片付け。止まっているセッションも起こさずに片付け、サーバーに届かなくても続ける */
-function createCleanups({ logger, machineId, now }: RunBase, { docker, sessions, sendToOrganizer }: StorageDeps, storage: StorageMonitor) {
+function createCleanups({ logger, machineId, now }: RunBase, { docker, sessions, sendToOrganizer, cleanLocalEnvs }: StorageDeps, storage: StorageMonitor) {
   /** 片付けの側に渡すセッション。一時停止のものを触らないことは、片付けの側が決める */
   const sessionsToClean = async () => (await sessions.manager.state()).sessions ?? [];
   /** 判断の要らない片付け（disk-space.md の「消し方」） */
@@ -84,6 +86,7 @@ function createCleanups({ logger, machineId, now }: RunBase, { docker, sessions,
     now,
     sessions: sessionsToClean,
     logger,
+    cleanLocalEnvs,
     onCleaned: (summary) => void storage.note({ type: "cleaned", at: new Date(now()).toISOString(), ...summary }),
   });
   /** 判断の要る片付け（disk-space.md の「判断する AI」）。動いているセッションのオーガナイザーに先に頼み、返事が無ければ片付けの判断のコンテナに回す */
@@ -198,6 +201,8 @@ export function createStorage(base: RunBase, storageDeps: StorageDeps) {
     keeper,
     resumes,
     stage: () => storage.stage(),
+    /** 時刻を待たずに空きを測り直す。測れなければ null */
+    measure: storage.measureNow,
     sessionBytes: storage.sessionBytes,
     release: (sessionId: string): Promise<void> => cleaner.release(sessionId),
     /** 繰り返しの 1 回ごと。空きを測って渡し、片付けを進める。終わりは待たない */
