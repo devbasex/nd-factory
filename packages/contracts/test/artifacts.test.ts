@@ -273,6 +273,22 @@ describe("checkExamples", () => {
     }
   });
 
+  // 現状固定: 形のどの欄から出た値かで、種類と、同じ種類の値の中での位置が決まる
+  it.each([
+    ["列挙値", { enum: ["plain", "ops@corp.test"] }, "形の定数・列挙値", 1],
+    ["既定の値の中の鍵", { default: { "ops@corp.test": "plain" } }, "形の定数・列挙値", 0],
+    ["例の値", { examples: ["plain", "ops@corp.test"] }, "形の定数・列挙値", 1],
+    ["省ける項目の名前", { properties: { "ops@corp.test": { type: "string" } } }, "形の項目名", 1],
+    ["必須の項目の名前", { required: ["ops@corp.test"] }, "形の項目名", 1],
+    ["文字列だけでない required", { required: ["ops@corp.test", 1] }, "形の文字列・数（説明・形の決まり・拡張のメタデータなど）", 2],
+    ["オブジェクトでない properties", { properties: ["ops@corp.test"] }, "形の文字列・数（説明・形の決まり・拡張のメタデータなど）", 2],
+    ["値の無い properties と拡張のメタデータ", { properties: null, "x-note": null, "ops@corp.test": true }, "形の欄の名前", 3],
+  ])("%s を、決まった種類として照らす", (_label, meta, kind, index) => {
+    const fields = z.strictObject({ mode: z.string().meta(meta as never) });
+    const op = defineOperation({ ...FIXTURE_CREATE, name: "fixture_kinds.create", fields, item: itemWith(fields, { project_id: idOf("prj") }), owner: "#2" });
+    expect(checkExamples([op])).toEqual([{ operation: "fixture_kinds.create", scene: "schema.fields", index, problem: `${kind}: メールの域名が example.com でない` }]);
+  });
+
   it("JSON Schema に変換できない形を問題にし、診断に例外のメッセージ（形の ID）を含めない", () => {
     const id = "ghs_abcdefABCDEF0123";
     const fields = z.strictObject({ a: z.string().meta({ id }), b: z.int().meta({ id }) });
