@@ -5,6 +5,7 @@
       "connection_flow_invalid": "Couldn't continue. It took too long, or it was already done. If it isn't connected, connect again",
       "connection_taken": "A connector of this type is already connected. Reload the page",
       "connector_unreachable": "The service isn't responding. Wait a while, then try again",
+      "connector_app_missing": "This team has not registered an app yet. Ask the team owner to register one under Connectors in the team settings",
       "connector_app_taken": "An app was already registered by another operation. Check what is shown, then replace it if needed",
       "connector_app_unneeded": "This connector works without registering an app",
       "catalog_unavailable": "Anthropic's official list can't be read right now. Try again later (up to an hour)",

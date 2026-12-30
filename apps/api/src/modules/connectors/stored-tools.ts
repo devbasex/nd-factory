@@ -1,3 +1,4 @@
+import type { Connector } from "@nd-factory/contracts/connectors";
 import type { ConnectorConnectionRow, ConnectorStoredTool } from "@nd-factory/contracts/rows/connectors";
 import type { Clock } from "@nd-factory/core/clock";
 
@@ -5,8 +6,18 @@ import type { Clock } from "@nd-factory/core/clock";
 
 const READ_EVERY_MS = 24 * 60 * 60_000;
 
-/** 一覧を読み直す時か。まだ読めていないか、読んでから 1 日たった */
-export const toolsAreDue = ({ tools_read_at }: ConnectorConnectionRow, clock: Clock): boolean => tools_read_at === undefined || clock.epochMs() - Date.parse(tools_read_at) >= READ_EVERY_MS;
+/** 宣言が説明と引数の形まで持つ道具（REST API の種類）。相手から一覧を読む種類では空 */
+const declaredTools = ({ tools }: Connector): ConnectorStoredTool[] => tools.flatMap(({ name, rest }) => (rest === undefined ? [] : [{ name, description: rest.description, input_schema: rest.input_schema }]));
+
+/** 接続の道具の一覧。相手から一度も読めていなければ null */
+export function toolsOf(connector: Connector, { tools }: ConnectorConnectionRow): readonly ConnectorStoredTool[] | null {
+  const declared = declaredTools(connector);
+  return declared.length > 0 ? declared : (tools ?? null);
+}
+
+/** 一覧を読み直す時か。まだ読めていないか、読んでから 1 日たった。REST API の種類は、宣言が一覧なので読まない */
+export const toolsAreDue = (connector: Connector, { tools_read_at }: ConnectorConnectionRow, clock: Clock): boolean =>
+  declaredTools(connector).length === 0 && (tools_read_at === undefined || clock.epochMs() - Date.parse(tools_read_at) >= READ_EVERY_MS);
 
 const canonical = (value: unknown): unknown =>
   Array.isArray(value) ? value.map(canonical) : value !== null && typeof value === "object" ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, one]) => [key, canonical(one)])) : value;

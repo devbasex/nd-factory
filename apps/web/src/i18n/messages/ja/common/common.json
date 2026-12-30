@@ -118,6 +118,7 @@
     "mission_token": "ミッションのセッションの AI に、本人の権限で nd-factory を操作させる",
     "connectors": "外部サービスと 1 回連携し、どのセッションの AI からも使う（コネクタ）",
     "connectors_notion": "コネクタで Notion を使う",
+    "connectors_figma": "コネクタで Figma を使う",
     "acceptance_tests": "受け入れテストを、進捗のカードから始めて回答する",
     "message_history": "システムメッセージの履歴を開いて見返す",
     "terminal_panel": "ターミナルパネルで、セッションのコンテナのシェルを開く",
