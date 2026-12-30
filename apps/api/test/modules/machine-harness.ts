@@ -147,7 +147,7 @@ export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Par
     socketUrl: SOCKET_URL,
     webOrigin: WEB_ORIGIN,
   };
-  const localDeps: LocalDeps = { connections, ...over.local };
+  const localDeps: LocalDeps = { connections, stableReads: deps.stableReads, ...over.local };
   const built: Env = { table, userDb: db, deps, localDeps, connections, handler: createMachineHandler(deps, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github: null })), key, secret, clock, afterMachineRead: null };
   env.current = built;
   return built;

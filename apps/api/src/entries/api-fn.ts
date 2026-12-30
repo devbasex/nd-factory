@@ -559,7 +559,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   const confirmationStage = confirmationStageOf(env[API_ENV.confirmationStage]);
   // 設定の案は、下で組む同じハンドラーの表を引いて、フロントと同じ操作を呼ぶ
   const operate = createOperate({ scope, stage: confirmationStage, handlers: () => handlers });
-  const localDeps = { flags, webOrigin: endpoint.webOrigin, connectorRelayUrl: httpsUrl(env[API_ENV.connectorRelayUrl]), ...imageStoreOf(env), ...carryAccessOf(env, log), ...cloudSignerOf(env), github, ...connections, ...editors, isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), ...secretIntakeOf({ visibleProjects, encrypt, isPrivateRepository }), operate };
+  const localDeps = { flags, stableReads: endpoint.stableReads, webOrigin: endpoint.webOrigin, connectorRelayUrl: httpsUrl(env[API_ENV.connectorRelayUrl]), ...imageStoreOf(env), ...carryAccessOf(env, log), ...cloudSignerOf(env), github, ...connections, ...editors, isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), ...secretIntakeOf({ visibleProjects, encrypt, isPrivateRepository }), operate };
   const notices = { flags, ...notifierOf(env, settings, { client: secretsClient, read: secret }, outbound) };
   const link: UserModuleDeps["link"] = {
     exchange: linkExchangeOf(settings, outbound),
