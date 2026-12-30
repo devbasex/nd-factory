@@ -280,18 +280,27 @@ async function confirm(row: RegistrationRow, parts: CodeParts, json: unknown, jk
     log.info("端末で登録を断った", { machine_id: row.machine_id });
     return outcome.ok ? { status: 200, body: { result: "declined" } } : CLOSED;
   }
-  if (!sameDigest(confirmDigest(row.machine_id, code), row.confirm_sha256)) {
-    const failed = row.failed_attempts + 1;
-    const outcome = await writeAtomically(deps.db, [updateRegistration(row, { failed_attempts: failed, ...(failed >= CONFIRM_ATTEMPTS_MAX ? { state: "failed" } : {}) })], log);
-    log.warn("確認コードが違う", { machine_id: row.machine_id, failed });
-    if (!outcome.ok) return CLOSED;
-    return failed >= CONFIRM_ATTEMPTS_MAX ? CLOSED : reject(409, "confirm_code_mismatch", { attempts_left: CONFIRM_ATTEMPTS_MAX - failed });
-  }
+  if (!sameDigest(confirmDigest(row.machine_id, code), row.confirm_sha256)) return await countMismatch(row, deps.db, log);
   if (row.existing_machine_id !== undefined) {
     const outcome = await writeAtomically(deps.db, [updateRegistration(row, { state: "updated" })], log);
     log.info("登録済みのマシンを更新した", { machine_id: row.existing_machine_id });
     return outcome.ok ? { status: 200, body: { result: "updated" } } : CLOSED;
   }
+  return await registerMachine(row, parts, jkt, deps, nowMs, input);
+}
+
+/** 確認コードの違いを数える。上限に達したら、登録コードごと閉じる */
+async function countMismatch(row: RegistrationRow, db: Db, log: Logger): Promise<RegistrationReply> {
+  const failed = row.failed_attempts + 1;
+  const isLast = failed >= CONFIRM_ATTEMPTS_MAX;
+  const outcome = await writeAtomically(db, [updateRegistration(row, { failed_attempts: failed, ...(isLast ? { state: "failed" } : {}) })], log);
+  log.warn("確認コードが違う", { machine_id: row.machine_id, failed });
+  return !outcome.ok || isLast ? CLOSED : reject(409, "confirm_code_mismatch", { attempts_left: CONFIRM_ATTEMPTS_MAX - failed });
+}
+
+/** 確認の済んだ新しいマシンを登録し、端末キーに結んだ token を返す */
+async function registerMachine(row: RegistrationRow, parts: CodeParts, jkt: string, deps: MachineEndpointDeps, nowMs: number, input: RegistrationInput): Promise<RegistrationReply> {
+  const { log } = input;
   const count = await readMachineCount(deps.db, parts.userId);
   if (count !== null && count.active >= deps.limits.maxMachinesPerUser) return reject(409, "machine_limit_reached");
   const secret = newTokenSecret();
