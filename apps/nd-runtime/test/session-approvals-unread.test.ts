@@ -19,6 +19,12 @@ const BROKEN = '{"items": [';
 // 中身は作り物。`ndf run --status`・`ndf supervisor --status` の行と、`ndf ask list` の質問
 const RUN = { name: "#7", result: "waiting", step: "approve_merge", reason: null, pr: 31, usd: 0, updated_at: "2026-12-19T00:00:00+00:00", approval: { what: "本番へマージするか" } };
 const PLAN = { kind: "issue", name: "#8", repo: MAIN, result: "asking", reason: "閉じてよいか" };
+/** `ndf run --release` が承認を待つ間の、`ndf run --status` の行と、計画が問う行。Issue を持たず、名前は上げ幅 */
+const RELEASE_HELD = { version: "0.4.1", what: "本番へのリリース", pr: "https://github.com/acme/web/pull/40" };
+const RELEASE_RUN = { kind: "release", name: "patch", result: "waiting", step: "wait_approval", reason: "承認を待っている", pr: 40, usd: 0, version: "0.4.1", updated_at: "2026-12-19T00:00:00+00:00", approval: RELEASE_HELD };
+const RELEASE_PLAN = { kind: "release", name: "patch", repo: MAIN, result: "asking", reason: "承認を待っている", approval: RELEASE_HELD };
+/** 計画が動いていて、主リポジトリを流しているときの `metrics` */
+const RUNNING_PLAN = { state: "running", runner: { pid: 1 }, repos: [{ repo: MAIN }] };
 const ASK = {
   version: 1,
   id: "0123456789abcdef0123456789abcdef",
@@ -36,12 +42,12 @@ const ASK = {
   state: "waiting",
 };
 
-type Outputs = { run?: unknown[] | string; plan?: unknown[] | string; ask?: unknown[] | string; origin?: CommandResult; tracker?: CommandResult };
+type Outputs = { run?: unknown[] | string; plan?: unknown[] | string; ask?: unknown[] | string; planMetrics?: object; origin?: CommandResult; tracker?: CommandResult };
 
 /** 主リポジトリが web、サブリポジトリが api のコンテナ。文字列を渡した出力は、そのまま返す */
-function placeOf({ run = [], plan = [], ask = [], origin = ok("git@github.com:acme/api.git\n"), tracker = ok("") }: Outputs): SessionPlace {
-  const output = (items: unknown[] | string) => ok(typeof items === "string" ? items : JSON.stringify({ status: "ok", items, metrics: { status_version: 1, ask_version: 1 } }));
-  const ndf: CommandRunner = async (args) => output(args.includes("ask") ? ask : args.includes("supervisor") ? plan : run);
+function placeOf({ run = [], plan = [], ask = [], planMetrics = {}, origin = ok("git@github.com:acme/api.git\n"), tracker = ok("") }: Outputs): SessionPlace {
+  const output = (items: unknown[] | string, metrics: object = {}) => ok(typeof items === "string" ? items : JSON.stringify({ status: "ok", items, metrics: { status_version: 1, ask_version: 1, ...metrics } }));
+  const ndf: CommandRunner = async (args) => output(args.includes("ask") ? ask : args.includes("supervisor") ? plan : run, args.includes("supervisor") ? planMetrics : {});
   const git: CommandRunner = async (_args, opts) => (opts?.cwd === SUB ? origin : ok("git@github.com:acme/web.git\n"));
   const sh: CommandRunner = async (args) => (args[1]?.includes("ND_RELAY_CONTAINER_NAME") === true ? ok("web") : args.at(-1) === SUB ? tracker : ok(""));
   return { container_id: SESSION, run: (command) => (command === "git" ? git : command === "sh" ? sh : ndf) };
@@ -86,6 +92,55 @@ describe("待ちの一覧に、全部を読めたかと、読めなかった理�
       { ...PLAN, approval: { what: "GitHub で承認する", on_github: "review" } },
     ];
     expect(await sent({ run, plan, ask: [{ id: ASK.id, state: "retracted" }] })).toMatchObject({ complete: true, digests: [] });
+  });
+
+  describe("リリースの承認を待つ間（#3645）", () => {
+    it("リリースは計画の行として 1 行だけ載り、`ndf run` の行は読めない件数に数えない", async () => {
+      const outputs = { run: [RELEASE_RUN], plan: [RELEASE_PLAN], planMetrics: RUNNING_PLAN };
+      const place = await sent(outputs);
+      expect(place).toMatchObject({ complete: true, digests: { length: 1 } });
+      expect(place).not.toHaveProperty("unread");
+      const [read] = await readSessionApprovals([placeOf(outputs)]);
+      expect(read?.approvals).toEqual([expect.objectContaining({ issue: null, step: "release_pull", pr: 40, source: "plan" })]);
+    });
+
+    it("済んだ Issue の依頼は、全部を読めた一覧から外れる", async () => {
+      const release = { plan: [RELEASE_PLAN], planMetrics: RUNNING_PLAN };
+      const before = await sent({ run: [RUN, RELEASE_RUN], ...release });
+      const after = await sent({ run: [{ ...RUN, result: "done" }, RELEASE_RUN], ...release });
+      expect(before).toMatchObject({ complete: true, digests: { length: 2 } });
+      expect(after).toMatchObject({ complete: true, digests: [before.digests[1]] });
+    });
+
+    it.each([
+      ["計画が動いていて、まだ問わない", { plan: [{ ...RELEASE_PLAN, result: "approval_held" }], planMetrics: RUNNING_PLAN }],
+      ["計画が動いていて、人が「まだ出さない」と答えた後で行が無い", { planMetrics: RUNNING_PLAN }],
+    ] satisfies [string, Outputs][])("計画が受け持つ承認は、行が無くても数えない: %s", async (_name, outputs) => {
+      expect(await sent({ run: [RELEASE_RUN], ...outputs })).toMatchObject({ complete: true, digests: [] });
+    });
+
+    it("計画のプロセスが止まっていても、計画の行が出ていれば数えない", async () => {
+      expect(await sent({ run: [RELEASE_RUN], plan: [RELEASE_PLAN], planMetrics: { ...RUNNING_PLAN, runner: null } })).toMatchObject({ complete: true, digests: { length: 1 } });
+    });
+
+    it.each([
+      ["計画が無い", {}, 0],
+      ["計画のプロセスが止まっている", { plan: [{ ...RELEASE_PLAN, result: "approval_held" }], planMetrics: { ...RUNNING_PLAN, runner: null } }, 0],
+      ["計画が一時停止している", { planMetrics: { ...RUNNING_PLAN, state: "paused" } }, 0],
+      ["計画がほかのリポジトリだけを流し、そのリリースを問うている", { plan: [{ ...RELEASE_PLAN, repo: SUB }], planMetrics: { ...RUNNING_PLAN, repos: [SUB] } }, 1],
+      ["止まった計画の行が、出すかどうかの確認だけ", { plan: [{ ...RELEASE_PLAN, approval: undefined }] }, 1],
+    ] satisfies [string, Outputs, number][])("計画が受け持たないリリースの承認は、黙って消さずに読めない 1 件と数える: %s", async (_name, outputs, length) => {
+      expect(await sent({ run: [RELEASE_RUN], ...outputs })).toMatchObject({ complete: false, unread: [{ reason: "item_unknown", count: 1 }], digests: { length } });
+    });
+
+    it("リリースを待つ間も、形に合わない Issue の項目は数え、待っていないリリースは数えない", async () => {
+      expect(await sent({ run: [RELEASE_RUN, { ...RUN, name: "7" }], plan: [RELEASE_PLAN], planMetrics: RUNNING_PLAN })).toMatchObject({ complete: false, unread: [{ reason: "item_unknown", count: 1 }] });
+      expect(await sent({ run: [{ ...RELEASE_RUN, result: "running" }] })).toMatchObject({ complete: true, digests: [] });
+    });
+
+    it("計画の出力が壊れていれば、壊れたことだけを数える", async () => {
+      expect(await sent({ run: [RELEASE_RUN], plan: BROKEN })).toMatchObject({ complete: false, unread: [{ reason: "output_broken", count: 1 }] });
+    });
   });
 
   it.each([

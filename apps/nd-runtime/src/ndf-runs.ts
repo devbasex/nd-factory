@@ -7,6 +7,7 @@ import { redact } from "@nd-factory/core/redact";
 import { type Approval, approvalOf, cut, isOnGithub, type SupervisorApproval, supervisorApprovalOf } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { planFactsOf } from "./plan-facts.ts";
+import { repoPathOf } from "./session-queue-items.ts";
 import { isErrno } from "./state.ts";
 
 // セッションのコンテナの中の `ndf run` を、NDF の公開の口だけで読み、答えを渡す。待っている承認は `ndf run --status`、答えを渡せる版かは `ndf --version` で見る。
@@ -173,14 +174,20 @@ export async function readRunApprovals(ndf: CommandRunner, path: string, signal?
   return read === null || read === OUTPUT_BROKEN ? null : read.waits;
 }
 
+/** `releases` は、人の承認を待つリリースの数。計画が問うもので、ここからは答えを渡せないので、待っている承認にも形に合わない数にも入れない（#3645） */
+type RunWaits = WaitsRead<RunApproval> & { readonly releases: number };
+const isRelease = (item: unknown): boolean => z.looseObject({ kind: z.literal("release") }).safeParse(item).success;
+
 /** セッションのコンテナの中のクローンで、待っている承認と、形に合わず除いた数。読めないか、知らない版なら null。止める合図のほかでは投げない */
-export async function readRunWaits(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<WaitsRead<RunApproval> | typeof OUTPUT_BROKEN | null> {
+export async function readRunWaits(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<RunWaits | typeof OUTPUT_BROKEN | null> {
   const result = await ndf(NDF_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   signal?.throwIfAborted();
   if (result?.code !== 0) return null;
   const output = outputOf(ndfStatusOutput, result.stdout);
   if (output === OUTPUT_BROKEN) return output;
-  return knowsStatusVersion(NDF_RUN_STATUS_VERSIONS, output.metrics.status_version) ? waitsOf(output.items, "result", "waiting", runApprovalOf) : null;
+  if (!knowsStatusVersion(NDF_RUN_STATUS_VERSIONS, output.metrics.status_version)) return null;
+  const releases = waitsOf(output.items.filter(isRelease), "result", "waiting", (item) => item).waits.length;
+  return { ...waitsOf(output.items.filter((item) => !isRelease(item)), "result", "waiting", runApprovalOf), releases };
 }
 
 /**
@@ -201,14 +208,14 @@ export const UNKNOWN_VERSION = "unknown_version";
  * ほかのリポジトリの項目も返す。`ask` は、承認の材料を持たない行の理由が指す `ndf ask` の質問の ID（無ければ null）。
  * 無ければ空、読めなければ null、形の版を知らなければ UNKNOWN_VERSION、壊れていれば OUTPUT_BROKEN（どれも、待っている承認が無いとは言えない）。止める合図のほかでは投げない
  */
-export async function readSupervisorAskings(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<WaitsRead<SupervisorAsking> | typeof UNKNOWN_VERSION | typeof OUTPUT_BROKEN | null> {
+export async function readSupervisorAskings(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<SupervisorWaits | typeof UNKNOWN_VERSION | typeof OUTPUT_BROKEN | null> {
   try {
     const result = await supervisorOf(ndf)(NDF_SUPERVISOR_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
     if (result.code !== 0) return result.code === USAGE_ERROR_CODE ? NO_ASKINGS : null;
     const output = outputOf(ndfStatusOutput, result.stdout);
     if (output === OUTPUT_BROKEN) return output;
     if (!knowsStatusVersion(NDF_SUPERVISOR_STATUS_VERSIONS, output.metrics.status_version)) return UNKNOWN_VERSION;
-    return waitsOf(output.items.filter((item) => !isAskedElsewhere(item)), "result", "asking", supervisorAskingOf);
+    return { ...waitsOf(output.items.filter((item) => !isAskedElsewhere(item)), "result", "asking", supervisorAskingOf), takesRelease: takesReleaseOf(output, path) };
   } catch (error) {
     signal?.throwIfAborted();
     return isErrno(error, "ENOENT") ? NO_ASKINGS : null;
@@ -216,7 +223,25 @@ export async function readSupervisorAskings(ndf: CommandRunner, path: string, si
 }
 
 type SupervisorAsking = { repo: string | null; ask: string | null; approval: SupervisorApproval };
-const NO_ASKINGS: WaitsRead<SupervisorAsking> = { waits: [], unknown: 0 };
+/** `takesRelease` は、読んだリポジトリのリリースの承認を計画が受け持つか */
+type SupervisorWaits = WaitsRead<SupervisorAsking> & { readonly takesRelease: boolean };
+const NO_ASKINGS: SupervisorWaits = { waits: [], unknown: 0, takesRelease: false };
+
+/** 計画を回しているプロセスがあり（`runner`）、一時停止していないときの、流しているリポジトリ */
+const runningPlan = z.looseObject({ state: z.literal("running"), runner: z.looseObject({}), repos: z.array(z.unknown()) });
+const releaseAsking = z.looseObject({ kind: z.literal("release"), result: z.literal("asking"), repo: z.string().nullish(), approval: z.unknown().refine((value) => value !== undefined) });
+
+/**
+ * `path` のリポジトリのリリースの承認を、計画が受け持つか。もう問うているか、計画が動いていて、問うときを自分で決める（まだ問わない・人が「まだ出さない」と答えた）なら真。
+ * 出すかどうかの確認だけの行（`approval` が無い）は、リリースの承認を問うていない
+ */
+function takesReleaseOf({ items, metrics }: z.infer<typeof ndfStatusOutput>, path: string): boolean {
+  const asks = items.some((item) => {
+    const row = releaseAsking.safeParse(item).data;
+    return row !== undefined && (row.repo ?? path) === path;
+  });
+  return asks || (runningPlan.safeParse(metrics).data?.repos.some((raw) => repoPathOf(raw) === path) ?? false);
+}
 
 /** 計画の行では問わない項目か。検証依頼などのほかの種類は `ndf ask` の側で読み、GitHub の上で待つものは回答を求めない。どちらも読めなかったとは数えない */
 function isAskedElsewhere(item: unknown): boolean {

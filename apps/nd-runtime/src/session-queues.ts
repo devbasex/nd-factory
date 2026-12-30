@@ -31,7 +31,7 @@ import { cut } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { readDeliveryFlows } from "./delivery-flow.ts";
 import { planFactsOf } from "./plan-facts.ts";
-import { atLeast, looseInt, looseText, looseTime, queueItemOf, queueItemSchema, releaseItemOf, repoName, safeText, slotOf, slotSchema, word } from "./session-queue-items.ts";
+import { atLeast, looseInt, looseText, looseTime, queueItemOf, queueItemSchema, releaseItemOf, repoName, repoPathOf, safeText, slotOf, slotSchema, word } from "./session-queue-items.ts";
 import { SESSION_ENV } from "./session-shell.ts";
 
 // セッションのコンテナの中のキュー（`ndf supervisor --status`）と実行（`ndf run --status`）を読み、送る形にする
@@ -377,8 +377,6 @@ type Plan = Omit<SessionQueue, "runs" | "unread">;
 
 /** 計画の項目と実行を突き合わせる鍵。番号の同じ Issue が 2 つのリポジトリにあるので、リポジトリの名前も合わせる */
 const itemKey = (repo: string, name: string): string => `${repo}/${name}`;
-/** `metrics.repos` の 1 件の作業場所。文字列か、`repo` を持つ形 */
-const repoPathOf = (raw: unknown): string | null => (typeof raw === "string" ? raw : (z.looseObject({ repo: z.string() }).safeParse(raw).data?.repo ?? null));
 
 /**
  * キューの部分と、サブリポジトリかもしれない作業場所（`metrics.repos`。どれが主リポジトリかは中で見分ける）。
