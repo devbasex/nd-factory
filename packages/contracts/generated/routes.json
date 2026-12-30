@@ -57,6 +57,62 @@
 
 {
 "method": "POST",
+"path": "/v1/mfa_methods/list",
+"operation": "mfa_methods.list",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/mfa_challenges/create",
+"operation": "mfa_challenges.create",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/mfa_methods/create",
+"operation": "mfa_methods.create",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/mfa_methods/update",
+"operation": "mfa_methods.update",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/mfa_methods/delete",
+"operation": "mfa_methods.delete",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/mfa_recovery_codes/create",
+"operation": "mfa_recovery_codes.create",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/mfa_confirmations/create",
+"operation": "mfa_confirmations.create",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/mfa_recoveries/create",
+"operation": "mfa_recoveries.create",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/allowed_domains/list",
 "operation": "allowed_domains.list",
 "endpoint": "user"

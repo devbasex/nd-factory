@@ -1,0 +1,109 @@
+{
+"operation": "mfa_methods.create",
+"normal": [
+{
+"ok": true,
+"item": {
+"method_id": "mfa_01935b4e-7c2a-7d10-8f3e-00000000fa01",
+"kind": "passkey",
+"name": "Mac の Chrome",
+"created_at": "2026-01-01T00:00:00.000Z",
+"last_used_at": "2026-01-03T00:00:00.000Z",
+"usable": true,
+"recovery_codes": [
+"EXAMPLECODE00000",
+"EXAMPLECODE00001",
+"EXAMPLECODE00002",
+"EXAMPLECODE00003",
+"EXAMPLECODE00004",
+"EXAMPLECODE00005",
+"EXAMPLECODE00006",
+"EXAMPLECODE00007",
+"EXAMPLECODE00008",
+"EXAMPLECODE00009"
+]
+}
+}
+],
+"empty": null,
+"edge": [
+{
+"ok": true,
+"item": {
+"method_id": "mfa_01935b4e-7c2a-7d10-8f3e-00000000fa02",
+"kind": "totp",
+"name": "認証アプリ",
+"created_at": "2026-01-02T00:00:00.000Z",
+"last_used_at": null,
+"usable": true,
+"recovery_codes": null
+}
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "version_mismatch"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "state_mismatch"
+},
+{
+"ok": false,
+"status": 422,
+"reason": "idempotency_key_reused"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "in_progress"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "step_up_required"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "code_invalid"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "code_locked"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "mfa_method_limit"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
+}

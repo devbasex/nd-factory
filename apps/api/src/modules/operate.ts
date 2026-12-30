@@ -24,7 +24,8 @@ export function createOperate(deps: { readonly scope: ScopeReader; readonly stag
     const decision = await authorize(ctx.principal, op, [parsed.data], deps.scope, undefined, deps.stage);
     if ("reject" in decision) return { result: itemFailureOf("human_only"), writes: [] };
     const authz = decision.items[0];
-    if (authz === undefined || authz.decision === "deny") return { result: itemFailureOf(authz?.reason ?? "not_found"), writes: [] };
+    if (authz === undefined) return { result: itemFailureOf("not_found"), writes: [] };
+    if (authz.decision === "deny") return { result: { ok: false, status: authz.status, reason: authz.reason }, writes: [] };
     return handler(parsed.data, { ...ctx, authz });
   };
 }

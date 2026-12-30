@@ -40,6 +40,10 @@ export const REQUEST_REASONS = [
   { code: "session_ended", status: 401, when: "always", ground: "identity" },
   { code: "human_only", status: 403, when: "always", ground: "identity" },
   { code: "scope_insufficient", status: 403, when: "always", ground: "identity" },
+  // 追加認証の要る操作だけが返す（docs/nd-factory/mfa.md の「API」）。AI が同じサインインの Chrome を使っている・本人の確かめが要る・手段を登録していない
+  { code: "browser_connected", status: 403, when: "always", ground: "identity" },
+  { code: "step_up_required", status: 403, when: "always", ground: "identity" },
+  { code: "mfa_not_registered", status: 403, when: "always", ground: "identity" },
   { code: "unavailable", status: 503, when: "always", ground: "wait" },
   { code: "audit_unavailable", status: 503, when: "always", ground: "wait" },
   { code: "too_many_requests", status: 429, when: "always", ground: "wait" },

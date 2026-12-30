@@ -6,6 +6,7 @@ import { actorOfCreatedUser, isAuditKept, type AuditActor, type AuditEntry, type
 import { auditWriteOf, flushAudits, recordAudit, type AuditWrite } from "../audit-folds.ts";
 import { authenticate, idempotencyPrincipalKey, isFromTab, isSelf, SESSIONS_CREATE, SESSIONS_DELETE, type Principal } from "../auth/authenticate.ts";
 import { authorize, type ItemAuthz, type ProjectId } from "../authorize.ts";
+import { withMarks } from "../change-marks.ts";
 import { AuditAppendOnlyError, cond, TRANSACT_MAX_ITEMS, WriteSpecError, WriteUnavailableError, writeAtomically, writeOne, type ConflictRule, type TransactItem, type WriteOutcome } from "../conditional-write.ts";
 import type { RowKey, StoredRow } from "../db.ts";
 import { checkLeaseHeld, claimIdempotency, readIdempotency, releaseIdempotency, settleIdempotency, type IdempotencyClaimInput, type ItemResult } from "../idempotency.ts";
@@ -709,7 +710,8 @@ async function allOrNothingOnce(c: Ctx, parsed: readonly ParsedItem[], authz: re
       return results;
     }
     const { items, slots } = compose(parts, requesterGuards(op, principal));
-    if (items.length > TRANSACT_MAX_ITEMS) {
+    // 変化の印の行も同じトランザクションに入る
+    if (withMarks(items).length > TRANSACT_MAX_ITEMS) {
       req.log.error("全部か無かの書き込みが 1 つのトランザクションに収まらない", { count: items.length });
       throw halt(503, "unavailable");
     }
@@ -775,7 +777,7 @@ async function authorizeItems(req: Request, principal: Principal, op: OperationD
   const valid = parsed.flatMap((p, i) => (p.ok ? [{ index: i, value: p.value }] : []));
   let decision;
   try {
-    decision = await authorize(principal, op, valid.map((v) => authzItemOf(op, principal, v.value)), deps.scope, log, deps.confirmationStage);
+    decision = await authorize(principal, op, valid.map((v) => authzItemOf(op, principal, v.value)), deps.scope, log, deps.confirmationStage, deps.stepUp);
   } catch (error) {
     log.error("認可の読み手が失敗した", { error: errorNameOf(error) });
     return refused(problem(503, "unavailable"));

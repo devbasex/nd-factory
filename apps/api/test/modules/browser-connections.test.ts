@@ -6,6 +6,7 @@ import { localSessionCodec, type LocalSessionRow, type MachineRow, sessionContai
 import { BROWSER_CONNECTION_PREFIX } from "@nd-factory/contracts/rows/local/browser-connections";
 import { developerModeCodec, developerModeKey, globalFlagCodec, saasOwnerCodec, saasOwnerKey, saasOwnerMarkCodec } from "@nd-factory/contracts/rows/saas";
 import { seatCodec } from "@nd-factory/contracts/rows/teams";
+import { mfaConfirmationCodec, mfaConfirmationKey, mfaMethodCodec } from "@nd-factory/contracts/rows/mfa";
 import { loginCodec, loginSubjectCodec } from "@nd-factory/contracts/rows/users";
 import { createClock } from "@nd-factory/core/clock";
 import type { Id } from "@nd-factory/core/ids";
@@ -22,7 +23,7 @@ import { closeLinks, withDeveloperLinksClosed } from "../../src/modules/local/re
 import { FLAG_CACHE_MS } from "../../src/modules/saas/flags.ts";
 import { fakeEditorStore } from "./editor-store-fake.ts";
 import * as machineSide from "./machine-harness.ts";
-import { delegation, human, INC, MCH, MEMBER, mission, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, world } from "./world.ts";
+import { delegation, human, INC, MCH, MEMBER, mission, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // 手元の Chrome への接続（docs/nd-factory/detail/browser-connections.md と local-browser.md の「脅威と守り」）。振り分け・本物のハンドラー・中継の Lambda を偽の表の上で動かす
 
@@ -1107,5 +1108,67 @@ describe("操作の記録とログ", () => {
     for (const record of at.records()) expect(record["target_ids"]).toEqual(expect.arrayContaining([SES, connection_id]));
     const audits = JSON.stringify(at.table.rows("audit"));
     for (const hidden of [PURPOSE, item.challenge, item.signature, String(opened.item["ticket"])]) expect(audits).not.toContain(hidden);
+  });
+});
+
+describe("追加認証（docs/nd-factory/mfa.md の「AI からは通せない」）", () => {
+  const METHOD = `mfa_${uuid(0xa1)}`;
+  const DELETE = ["mfa_methods.delete", { method_id: METHOD }] as const;
+  const signInOf = (who: Who) => { const { cognitoSub, sessionId } = who as Extract<Who, { kind: "human" }>; return { cognito_sub: cognitoSub, session_id: sessionId }; };
+
+  /** トグル mfa が On で、2 つのサインインの両方で、確かめたばかりの人 */
+  async function confirmed() {
+    const at = await setup();
+    const base = { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER } as const;
+    at.table.seed("saas", writeRow(globalFlagCodec, { ...FLAG_ON, name: "mfa" }));
+    at.now.ms += FLAG_CACHE_MS;
+    at.table.seed("users", writeRow(mfaMethodCodec, { ...base, method_id: METHOD, name: "Mac の Chrome", created_at: "2026-12-01T00:00:00.000Z", last_used_at: null, credential: { kind: "totp", secret_ciphertext: "EXAMPLE", last_step: 0 } }));
+    const confirm = (who: Who) => at.table.seed("users", writeRow(mfaConfirmationCodec, { ...base, ...signInOf(who), method_id: METHOD, last_critical_at: new Date(at.now.ms).toISOString(), expire_at: Math.floor(at.now.ms / 1000) + 7200 }));
+    const row = (who: Who) => at.table.row("users", mfaConfirmationKey(signInOf(who)));
+    confirm(human(OWNER));
+    confirm(OTHER_SIGN_IN);
+    // 重要な操作の中身はまだ無いので、認可が通したかは、2 時間を数え直したかで見る
+    const act = async (who: Who = human(OWNER)) => {
+      const before = row(who)?.["version"];
+      const { reason } = await at.read(who, ...DELETE);
+      return row(who)?.["version"] === before ? reason : PASSED;
+    };
+    return { ...at, confirm, row, act };
+  }
+  const PASSED = "通した";
+
+  it("つなぐと、つないだサインインの確認済みだけが消える", async () => {
+    const at = await confirmed();
+    await at.linked();
+    expect(at.row(human(OWNER))).toBeUndefined();
+    expect(at.row(OTHER_SIGN_IN)).toBeDefined();
+  });
+
+  it("つながっている間は、開発者モードでなくても、同じサインインの印の無い要求を断り、切ると通す。別のサインインは通す", async () => {
+    const at = await confirmed();
+    expect(await at.act()).toBe(PASSED);
+    const connection_id = await at.linked();
+    at.confirm(human(OWNER));
+    expect(await at.act()).toBe("browser_connected");
+    expect(await at.act(OTHER_SIGN_IN)).toBe(PASSED);
+    await at.close(connection_id);
+    expect(await at.act()).toBe(PASSED);
+  });
+
+  it("つなぐ前の頼みと、途切れて終わった接続では断らない", async () => {
+    const at = await confirmed();
+    await at.asked();
+    expect(await at.act()).toBe(PASSED);
+    await at.linked();
+    at.now.ms += EDITOR_LINK_TTL_MS;
+    at.confirm(human(OWNER));
+    expect(await at.act()).toBe(PASSED);
+  });
+
+  it("接続を確かめられなければ、通さずに 503 で断る", async () => {
+    const at = await setup({ canReadConnections: false });
+    at.table.seed("saas", writeRow(globalFlagCodec, { ...FLAG_ON, name: "mfa" }));
+    at.now.ms += FLAG_CACHE_MS;
+    expect(await at.read(human(OWNER), ...DELETE)).toMatchObject({ status: 503, reason: "unavailable" });
   });
 });

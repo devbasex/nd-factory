@@ -29,7 +29,7 @@ export function createAuthReaders(db: Db, cognito: CognitoAdmin, idps: IdpNames)
       return raw === null ? null : bindingOf(raw);
     },
 
-    // この区切りには、対応の行と、その人の取り消しの行だけがある
+    // この区切りには、対応の行・その人の取り消しの行・追加認証の行（CONFIRMED#・MFA_RECOVERY#。rows/mfa.ts）がある。追加認証の行は、ここでは中身を見ず、判定にも使わない
     async loginState(cognitoSub, sessionId) {
       let [binding, revocation, startKey]: [CognitoBinding | null, SessionRevocation | null, StoredRow | null] = [null, null, null];
       do {

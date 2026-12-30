@@ -16,6 +16,14 @@
 | `logins.create` | `/v1/logins/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
 | `logins.delete` | `/v1/logins/delete` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
 | `users.delete` | `/v1/users/delete` | F2 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
+| `mfa_methods.list` | `/v1/mfa_methods/list` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 読む |
+| `mfa_challenges.create` | `/v1/mfa_challenges/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
+| `mfa_methods.create` | `/v1/mfa_methods/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
+| `mfa_methods.update` | `/v1/mfa_methods/update` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
+| `mfa_methods.delete` | `/v1/mfa_methods/delete` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
+| `mfa_recovery_codes.create` | `/v1/mfa_recovery_codes/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
+| `mfa_confirmations.create` | `/v1/mfa_confirmations/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
+| `mfa_recoveries.create` | `/v1/mfa_recoveries/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
 | `allowed_domains.list` | `/v1/allowed_domains/list` | F2 | ツール | — | 読む（read） |
 | `allowed_domains.create` | `/v1/allowed_domains/create` | F2 | 依頼と材料の読み出しだけ（`allowed_domains.list`） | `human_only` | 書く |
 | `allowed_domains.delete` | `/v1/allowed_domains/delete` | F2 | ツール | — | 書く（manage） |
@@ -247,6 +255,14 @@
 | `sessions.create` | 閉じる | `/signin` |
 | `login_links.create` | 閉じる | `/me?item=logins` |
 | `logins.create` | 閉じる | `/me?item=logins` |
+| `mfa_methods.list` | 閉じる | `/me?item=mfa` |
+| `mfa_challenges.create` | 閉じる | `/me?item=mfa` |
+| `mfa_methods.create` | 閉じる | `/me?item=mfa` |
+| `mfa_methods.update` | 閉じる | `/me?item=mfa` |
+| `mfa_methods.delete` | 閉じる | `/me?item=mfa` |
+| `mfa_recovery_codes.create` | 閉じる | `/me?item=mfa` |
+| `mfa_confirmations.create` | 閉じる | `/me?item=mfa` |
+| `mfa_recoveries.create` | 閉じる | `/me?item=mfa` |
 | `projects.create` | 閉じる | `/projects?team={team_id}&new=1` |
 | `project_transfers.create` | 閉じる | `/p/{project_id}/settings?item=assignment` |
 | `project_transfers.accept` | 閉じる | `/projects?team={team_id}` |
@@ -351,6 +367,7 @@
 | 操作とルート | 課題 |
 | --- | --- |
 | F1〜F3（`sessions.*`・`users.*`・`login_links.*`・`logins.*`・`teams.*`・`seats.*`・`invitations.*`） | #4 |
+| F1 の多要素認証（`mfa_methods.*`・`mfa_challenges.*`・`mfa_recovery_codes.*`・`mfa_confirmations.*`・`mfa_recoveries.*`） | #3499 |
 | F2 の許可されたドメイン（`allowed_domains.*`） | #770 |
 | F2 の手元の Chrome の登録（`local_browsers.*`） | #2206 |
 | F2 の入れたプラグインの選択（`plugins.*`）と、追加の前に見せる中身（`plugin_catalog.*`） | #2968 |

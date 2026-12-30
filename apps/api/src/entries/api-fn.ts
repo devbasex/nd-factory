@@ -29,7 +29,7 @@ import { createImageStore, type ImageStore } from "../modules/local/input-images
 import { type CarryAccess, createCarryStore } from "../modules/local/session-carries.ts";
 import { createOperate } from "../modules/operate.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
-import { createConnectedSessionReader, createDeveloperConnectionReader } from "../modules/local/browser-connections.ts";
+import { createConnectedSessionReader, createDeveloperConnectionReader, isSignInConnected } from "../modules/local/browser-connections.ts";
 import { createMissionReader } from "../modules/local/mission-tokens.ts";
 import { isMissionClosedItem } from "../modules/local/missions.ts";
 import { createConnectionApi, wakeMachines } from "../modules/local/wake.ts";
@@ -54,6 +54,7 @@ import { createConnectorCipher } from "../modules/connectors/cipher.ts";
 import { createConnectorAppHandlers } from "../modules/connectors/apps.ts";
 import { createConfirmationHandlers } from "../modules/connectors/confirmations.ts";
 import { createConnectionHandlers } from "../modules/connectors/connections.ts";
+import { createMfaHandlers, createStepUpPorts } from "../modules/mfa/index.ts";
 import { createPluginHandlers } from "../modules/plugins/index.ts";
 import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
 import { createProjectHandlers, type ProjectModuleDeps } from "../modules/projects/index.ts";
@@ -608,6 +609,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ...createConfirmationHandlers({ flags, openArguments: createArgumentsOpener(env[API_ENV.connectorFunctionName]) }),
     ...createConnectorAppHandlers({ flags, sealAppSecret: connectorCipher.sealAppSecret }),
     ...createUnderstandingHandlers(flags),
+    ...createMfaHandlers(flags),
     ...createSaasHandlers(flags, visibleProjects),
   }, linkClosing), log);
   return {
@@ -617,6 +619,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github, flags })),
     scope,
     confirmationStage,
+    stepUp: createStepUpPorts({ flags, db, clock, log, isBrowserConnected: (principal) => isSignInConnected(endpoint.editors, db, principal, clock.epochMs()) }),
     webOrigin: endpoint.webOrigin,
     auth,
     db,

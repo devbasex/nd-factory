@@ -235,7 +235,7 @@ describe("createDb", () => {
     );
     const db = createDb(client, NAMES);
     const chunk = putIfAbsent({ table: "local", item: { pk: "MACHINE#mch_1", sk: "CHUNK#ses_1", schema_version: 1, text: "x".repeat(3 * 1024) }, onConflict: "fail" });
-    const machine: TransactItem = { ...markRead(), key: { pk: "USER#u", sk: "MACHINE#mch_1" } };
+    const machine: TransactItem = { ...markRead(), key: { pk: "USER#u", sk: "MACHINE#mch_1" }, marks: [] };
     await db.writeOne(markRead());
     const written = await meterReads(async () => {
       await db.transactWrite([chunk, machine, auditPut()]);

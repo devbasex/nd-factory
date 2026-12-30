@@ -1,4 +1,5 @@
 import { RETRY_POLICIES } from "@nd-factory/contracts/data";
+import type { MachineNumber, SessionNumber } from "@nd-factory/contracts/rows/local/change-marks";
 import { rowReplaceOf, writeRow, type RowCodec, type Stored, type StoredIdentity } from "@nd-factory/contracts/row-codec";
 import pRetry from "p-retry";
 import { v4 } from "uuid";
@@ -19,8 +20,12 @@ export const TRANSACT_MAX_ITEMS = 100;
 // dispatch がハンドラーを呼び直して組み直す扱い。writeAtomically は訳さずに外れた件と一緒に返す（docs/nd-factory/detail/core.md の行の書き手の決定 6）
 export type ConflictRule = "version_mismatch" | "state_mismatch" | "return_existing" | "rebuild" | "fail";
 
-// 比べる値の列の道。入れ子の地図の中は . で区切る（列の名前は英小文字と _ だけで . を持たない）
+// 比べる値の列の道。入れ子の地図の中は . で区切る（列の名前は英小文字と _ だけで . を持たない）。
+// 例外は、変化の印の行がセッションごとに持つ最上位の列（s#<コンテナの ID>）だけで、ID が . を持てるので区切らない
 export type ColumnPath = string;
+
+/** 道を列の名前に分ける */
+export const columnsOf = (path: ColumnPath): readonly string[] => (path.startsWith("s#") ? [path] : path.split("."));
 
 export type Condition =
   | { readonly kind: "exists"; readonly path: ColumnPath }
@@ -30,12 +35,23 @@ export type Condition =
   | { readonly kind: "or"; readonly of: readonly Condition[] };
 
 export type UpdateAction =
-  | { readonly kind: "set"; readonly path: ColumnPath; readonly value: unknown }
-  // path = path + by。from があれば列が無いとき from から足す（if_not_exists）
-  | { readonly kind: "increment"; readonly path: ColumnPath; readonly by: number; readonly from?: number }
+  // ifAbsent があれば、列が無いときだけ書く（if_not_exists）
+  | { readonly kind: "set"; readonly path: ColumnPath; readonly value: unknown; readonly ifAbsent?: true }
+  // path = path + by。from があれば列が無いとき from から足す（if_not_exists）。base があれば、path でなく base の列の値に足して path に書く
+  | { readonly kind: "increment"; readonly path: ColumnPath; readonly by: number; readonly from?: number; readonly base?: ColumnPath }
   | { readonly kind: "remove"; readonly path: ColumnPath };
 
 export type Update = readonly UpdateAction[];
+
+/** 変化の印で進める番号（change-marks.ts）。machine は PC の印、session は container_id のセッションの印、conversation は PC の印が持つそのセッションの会話の番号 */
+export type MarkChange = {
+  readonly machine_id: string;
+  readonly machine?: readonly MachineNumber[];
+  readonly container_id?: string;
+  readonly session?: readonly SessionNumber[];
+  // stop は、止まったセッションの会話の番号の列を外す
+  readonly conversation?: "advance" | "stop";
+};
 
 export type TransactItem = {
   readonly table: TableName;
@@ -49,6 +65,8 @@ export type TransactItem = {
   readonly onConflict: ConflictRule;
   // この件でセッションの状態が変わるときの、前と後。表には書かず、確定した後のログだけに使う
   readonly stateChange?: StateChange;
+  // この件で進める変化の印の番号。省けば、行の種類の表（change-marks.ts の MARK_RULES）が決める。空なら進めない
+  readonly marks?: readonly MarkChange[];
 };
 
 export type WriteOutcome = { readonly ok: true } | { readonly ok: false; readonly failed: readonly { readonly index: number; readonly onConflict: ConflictRule }[] };
@@ -230,7 +248,8 @@ export function replaceIfUnchanged(spec: { table: TableName; item: Row; expect: 
   checkSchemaVersion("replaceIfUnchanged", spec.item);
   checkExpect("replaceIfUnchanged", spec.expect);
   const of = [cond.exists("pk"), storedCondition("schema_version", spec.expect.schema_version), storedCondition("version", spec.expect.version), storedCondition("incarnation", spec.expect.incarnation)];
-  const out: TransactItem = { table: spec.table, op: "put", key: keyOfItem(spec.item), item: spec.item, condition: cond.and(...of), onConflict: spec.onConflict };
+  // 読み手の見る中身が変わらないので、変化の印を進めない
+  const out: TransactItem = { table: spec.table, op: "put", key: keyOfItem(spec.item), item: spec.item, condition: cond.and(...of), onConflict: spec.onConflict, marks: [] };
   checkAuditAppendOnly([out]);
   return out;
 }
@@ -251,10 +270,9 @@ class Placeholders {
   private valueCount = 0;
 
   path(path: ColumnPath): string {
-    return path
-      .split(".")
+    return columnsOf(path)
       .map((segment) => {
-        if (!/^[a-z][a-z0-9_]*$/.test(segment)) throw new WriteSpecError(`列の名前の形が違う: ${segment}`);
+        if (!/^(?:[a-z][a-z0-9_]*|s#[a-z0-9][a-z0-9_.-]*)$/.test(segment)) throw new WriteSpecError(`列の名前の形が違う: ${segment}`);
         let placeholder = this.byName.get(segment);
         if (placeholder === undefined) {
           placeholder = `#n${this.byName.size}`;
@@ -295,10 +313,14 @@ function updateText(update: Update, ph: Placeholders): string {
   const sets: string[] = [];
   const removes: string[] = [];
   for (const action of update) {
-    if (action.kind === "set") sets.push(`${ph.path(action.path)} = ${ph.value(action.value)}`);
-    else if (action.kind === "increment") {
+    if (action.kind === "set") {
       const path = ph.path(action.path);
-      const base = action.from === undefined ? path : `if_not_exists(${path}, ${ph.value(action.from)})`;
+      const value = ph.value(action.value);
+      sets.push(`${path} = ${action.ifAbsent === true ? `if_not_exists(${path}, ${value})` : value}`);
+    } else if (action.kind === "increment") {
+      const path = ph.path(action.path);
+      const counted = action.base === undefined ? path : ph.path(action.base);
+      const base = action.from === undefined ? counted : `if_not_exists(${counted}, ${ph.value(action.from)})`;
       sets.push(`${path} = ${base} + ${ph.value(action.by)}`);
     } else removes.push(ph.path(action.path));
   }

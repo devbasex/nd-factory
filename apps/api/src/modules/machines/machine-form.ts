@@ -16,6 +16,7 @@ import {
   type MachinePulseRow,
   type MachineRowV2,
 } from "@nd-factory/contracts/rows/local/machine-parts";
+import { marksOf } from "@nd-factory/core/change-marks";
 import { type Condition, cond, type ConflictRule, putIfAbsent, rowToCreate, type TransactItem, type UpdateAction } from "@nd-factory/core/conditional-write";
 import type { Db, Row, StoredRow } from "@nd-factory/core/db";
 import { DPOP_JTI_WINDOW_MS } from "@nd-factory/core/dpop";
@@ -353,21 +354,46 @@ export function moveWrites(machine: Machine, commit: SplitCommit): TransactItem[
 export const wholeCondition = (row: MachineRow, expectState: MachineRow["state"]): Condition =>
   cond.and(cond.exists("pk"), cond.eq("version", row.version), cond.eq("state", expectState), cond.eq("token_sha256.current", row.token_sha256.current));
 
+type Changing = Pick<SplitCommit, "set" | "remove" | "next">;
+
+// マシンの行の版 2 に置く列のうち、この要求が変える列と消す列
+function changedColumns(machine: MachineRow, { set, remove, next }: Changing) {
+  const before: Readonly<Record<string, unknown>> = machine;
+  return {
+    changed: Object.entries(set).filter(([path, value]) => !MOVED_COLUMNS.has(path) && !(path === "places" ? samePlaces(machine.places, next.places) : sameValue(value, before[path]))),
+    removed: remove.filter((path) => before[path] !== undefined),
+  };
+}
+
+// 様子の行の列のうち、変わったら PC の一覧を読み直すもの。どの回も進む時刻と、時計のずれの揺れは入れない
+const shownOf = ({ free_memory_bytes, storage }: Pick<MachineRow, "free_memory_bytes" | "storage">) => ({ free_memory_bytes, storage: storage === undefined ? undefined : { ...storage, measured_at: null } });
+
+// 動いていた置き場のうち、止まったか消えたもの
+const stoppedPlaces = (before: MachineRow["places"] = [], after: MachineRow["places"] = []): string[] =>
+  before.filter((place) => place.state === "running" && !after.some(({ container_id, state }) => container_id === place.container_id && state === "running")).map(({ container_id }) => container_id);
+
+/** 照合を通った要求が、時刻と照合の値のほかに、フロントか PC の見る値を変えるか。変えなければ、変化の印を進めない */
+export function isMachineChanged(machine: MachineRow, commit: Changing): boolean {
+  const { changed, removed } = changedColumns(machine, commit);
+  return changed.length + removed.length > 0 || !sameValue(shownOf(machine), shownOf(commit.next));
+}
+
 /** 照合の行と proof の行をいつも書き、様子の行・保存した量の行・マシンの行は、値が変わったときだけ書く */
 export function splitWrites(machine: SplitMachine, commit: SplitCommit): TransactItem[] {
-  const { set, next } = commit;
+  const { next } = commit;
   const { auth, pulse, bytes } = machine.split;
   const { user_id, machine_id } = machine;
   const writes = authWrites({ auth, user_id, machine_id }, { ...commit, next: checkOf({ ...next, split: null }) });
 
   const seen = pulseOf(next);
-  if (!sameValue(seen, pick(pulse ?? {}, [...PULSE_COLUMNS, "places_seen_at"]))) writes.push(overwrite(rowToCreate(machinePulseCodec, { version: (pulse?.version ?? 0) + 1, user_id, machine_id, ...seen })));
+  if (!sameValue(seen, pick(pulse ?? {}, [...PULSE_COLUMNS, "places_seen_at"]))) {
+    const item = overwrite(rowToCreate(machinePulseCodec, { version: (pulse?.version ?? 0) + 1, user_id, machine_id, ...seen }));
+    writes.push(sameValue(shownOf(machine), shownOf(next)) ? { ...item, marks: [] } : item);
+  }
   const { stored_bytes_by_day } = next;
   if (stored_bytes_by_day !== undefined && !sameValue(stored_bytes_by_day, bytes?.stored_bytes_by_day)) writes.push(overwrite(rowToCreate(machineBytesCodec, { version: (bytes?.version ?? 0) + 1, user_id, machine_id, stored_bytes_by_day })));
 
-  const before: Readonly<Record<string, unknown>> = machine;
-  const changed = Object.entries(set).filter(([path, value]) => !MOVED_COLUMNS.has(path) && !(path === "places" ? samePlaces(machine.places, next.places) : sameValue(value, before[path])));
-  const removed = commit.remove.filter((path) => before[path] !== undefined);
+  const { changed, removed } = changedColumns(machine, commit);
   if (changed.length + removed.length > 0) {
     writes.push({
       table: "local",
@@ -380,6 +406,7 @@ export function splitWrites(machine: SplitMachine, commit: SplitCommit): Transac
       ],
       condition: cond.and(cond.exists("pk"), cond.eq("version", machine.version), cond.eq("state", commit.expectState)),
       onConflict: "fail",
+      marks: [...marksOf("machine", { machine_id }), ...stoppedPlaces(machine.places, next.places).map((container_id) => ({ machine_id, container_id, conversation: "stop" as const }))],
     });
   }
   return writes;

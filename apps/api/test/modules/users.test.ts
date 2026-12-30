@@ -409,7 +409,7 @@ describe("sessionsDeleteHandler", () => {
     const table = fakeTable();
     const out = await sessionsDeleteHandler(deps)({}, revokeCtx(table));
     expect(out.result).toEqual({ ok: true, item: { revoked_at: NOW_ISO } });
-    expect(out.writes).toHaveLength(1);
+    expect(out.writes.filter(({ op }) => op === "put")).toHaveLength(1);
     expect(out.writes[0]).toMatchObject({ table: "users", op: "put", condition: { kind: "not_exists", path: "pk" } });
     expect(out.writes[0]?.item).toMatchObject({ cognito_sub: "acme-sub-a", session_id: "acme-jti-a", revoked_at: NOW_ISO, expire_at: Math.floor((NOW + SESSION_REVOKED_KEEP_MS) / 1000) });
     expect(out.writes[0]?.key).toEqual({ pk: "COGNITO#acme-sub-a", sk: "REVOKED#acme-jti-a" });

@@ -82,6 +82,7 @@ describe("defineOperation", () => {
       "humanOnly",
       "missionClosed",
       "closedInTab",
+      "stepUp",
       "mcpRead",
       "delegationKind",
       "ownerOnly",

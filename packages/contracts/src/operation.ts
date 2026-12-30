@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FEATURE_DISABLED } from "./feature-flags.ts";
 import { itemFailure, type ItemFailureSchema } from "./item-failure.ts";
 import { OperationDefinitionError } from "./operation-error.ts";
 import { ITEM_REASONS, REASON_CODE, type ReasonDef } from "./reasons.ts";
@@ -76,6 +77,7 @@ export type OperationInput<N extends string, I extends Shape, R extends ResultSh
   humanOnly?: HumanOnly;
   missionClosed?: MissionClosed | null;
   closedInTab?: boolean;
+  stepUp?: boolean;
   mcpRead?: string | null;
   delegationKind?: DelegationKind | null;
   ownerOnly?: boolean;
@@ -117,6 +119,8 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   readonly missionClosed: MissionClosed | null;
   // 手元の Chrome のつないだタブの要求には、開発者モードの接続でも閉じる操作の印（docs/nd-factory/local-browser.md の「開発者モード」）
   readonly closedInTab: boolean;
+  // 追加認証の要る操作の印（docs/nd-factory/mfa.md の「求める操作」）。確認済みの行は、この印の付いた操作でだけ読む
+  readonly stepUp: boolean;
   readonly mcpRead: string | null;
   readonly delegationKind: DelegationKind | null;
   readonly ownerOnly: boolean;
@@ -673,7 +677,7 @@ export function resolveSameTarget(name: string, access: Access, item: Shape, giv
 }
 
 // 定義の印どうしを照らす。受け口と機能・読む操作が持てない印・全部か無かの上限・人だけの操作・委任・並び
-type MarkFields = "name" | "verb" | "endpoint" | "features" | "access" | "humanOnly" | "missionClosed" | "closedInTab" | "mcpRead" | "delegationKind" | "allOrNothing" | "idempotencyKey" | "syncOutbound" | "order";
+type MarkFields = "name" | "verb" | "endpoint" | "features" | "access" | "humanOnly" | "missionClosed" | "closedInTab" | "stepUp" | "reasons" | "mcpRead" | "delegationKind" | "allOrNothing" | "idempotencyKey" | "syncOutbound" | "order";
 type MarkOp = Pick<OperationDef, MarkFields>;
 const needsDelegation = (op: MarkOp): boolean => op.endpoint === "user" && op.humanOnly !== "always";
 
@@ -686,6 +690,8 @@ const MARK_RULES: readonly (readonly [broken: (op: MarkOp) => boolean, message: 
   [(op) => op.access === "read" && op.syncOutbound, "読む操作は外へ働きかける印を持たない"],
   [(op) => op.missionClosed !== null && op.humanOnly !== "always", "ミッションの証明に閉じる印は、人だけの操作が持つ"],
   [(op) => op.closedInTab && op.humanOnly !== "always", "つないだタブに閉じる印は、人だけの操作が持つ"],
+  [(op) => op.stepUp && !(op.missionClosed?.when === "always" && op.closedInTab), "追加認証の要る操作は、ミッションの証明とつないだタブに閉じる"],
+  [(op) => op.stepUp && !op.reasons.some(({ code }) => code === FEATURE_DISABLED.code), "追加認証の要る操作は、トグルが Off の間に断る理由 feature_disabled を持つ"],
 ];
 const DELEGATION_RULES: readonly (readonly [broken: (op: MarkOp) => boolean, message: string])[] = [
   [(op) => op.humanOnly === "always" && op.mcpRead === null, "人だけの操作は読み出しの道具を持つ"],
@@ -744,6 +750,7 @@ const DEFAULTS = {
   humanOnly: "never",
   missionClosed: null,
   closedInTab: false,
+  stepUp: false,
   mcpRead: null,
   delegationKind: null,
   ownerOnly: false,
@@ -788,6 +795,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
     humanOnly: given.humanOnly,
     missionClosed: given.missionClosed,
     closedInTab: given.closedInTab,
+    stepUp: given.stepUp,
     mcpRead: given.mcpRead,
     delegationKind: given.delegationKind,
     ownerOnly: given.ownerOnly,

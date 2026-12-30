@@ -1,4 +1,5 @@
 import { accountGroupsKey, accountGroupsRow } from "../../src/rows/account-groups.ts";
+import { mfaChallengeKey, mfaChallengeRow, mfaConfirmationKey, mfaConfirmationRow, mfaMethodKey, mfaMethodRow, mfaRecoveryKey, mfaRecoveryRow, mfaSummaryKey, mfaSummaryRow } from "../../src/rows/mfa.ts";
 import { subPatrolPointerKey, subPatrolPointerRow } from "../../src/rows/local/sub-patrols.ts";
 import { acceptanceStartKey, acceptanceStartRow, acceptanceTestKey, acceptanceTestRow, acceptanceTestsKey, acceptanceTestsRow } from "../../src/rows/local/acceptance-tests.ts";
 import type { z } from "zod";
@@ -101,6 +102,7 @@ import {
 } from "../../src/rows/local.ts";
 import { connectorAppKey, connectorAppRow, connectorConfirmationKey, connectorConfirmationRow, connectorConnectionKey, connectorConnectionRow, connectorFlowKey, connectorFlowRow, connectorLimitKey, connectorLimitRow, connectorProofKey, connectorProofRow, connectorValueKey, connectorValueRow } from "../../src/rows/connectors.ts";
 import { detachChangesKey, detachChangesRow } from "../../src/rows/local/machine-detaches.ts";
+import { machineMarkKey, machineMarkRow, sessionMarkKey, sessionMarkRow } from "../../src/rows/local/change-marks.ts";
 import { machineAuthKey, machineAuthRow, machineBytesKey, machineBytesRow, machineProofKey, machineProofRow, machineProofsBeforeKey, machineProofsBeforeRow, machinePulseKey, machinePulseRow, machineRowV2 } from "../../src/rows/local/machine-parts.ts";
 import { missionTokenKey, missionTokenRow } from "../../src/rows/local/mission-tokens.ts";
 import { receivingKeyKey, receivingKeyRow } from "../../src/rows/local/receiving-keys.ts";
@@ -272,6 +274,11 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, local_browser_id: id("lbr", 1), state: "ready", seen_at: AT, choice: { machine_id: id("mch", 1), session_id: id("ses", 1), connection_id: id("bcn", 1), chosen_at: AT }, expire_at: 1_800_000_000 },
   },
+  mfa_summary: { schema: mfaSummaryRow, keyOf: mfaSummaryKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, method_count: 1, failed_codes: 0, codes_locked_until: null, recovery_code_hashes: [SHA], last_change: { kind: "method_added", at: AT } } },
+  mfa_method: { schema: mfaMethodRow, keyOf: mfaMethodKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, method_id: id("mfa", 1), name: "Mac の Chrome", created_at: AT, last_used_at: null, credential: { kind: "passkey", credential_id: "EXAMPLE", public_key: "EXAMPLE", sign_count: 0, host: "app.example.com" } } },
+  mfa_challenge: { schema: mfaChallengeRow, keyOf: mfaChallengeKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, user_id: USR, challenge_id: id("mfc", 1), cognito_sub: UUID, session_id: "session-1", use: { purpose: "register_totp", secret_ciphertext: "EXAMPLE" }, expires_at: AT, expire_at: 1797595445 } },
+  mfa_confirmation: { schema: mfaConfirmationRow, keyOf: mfaConfirmationKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, cognito_sub: UUID, session_id: "session-1", user_id: USR, method_id: id("mfa", 1), last_critical_at: AT, expire_at: 1797595445 } },
+  mfa_recovery: { schema: mfaRecoveryRow, keyOf: mfaRecoveryKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, cognito_sub: UUID, session_id: "session-1", user_id: USR, started_at: AT, expire_at: 1797595445 } },
   account_groups: { schema: accountGroupsRow, keyOf: accountGroupsKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, default_name: "default", groups: [{ group_id: id("acg", 1), name: "acme" }] } },
   plugin: {
     schema: pluginRow,
@@ -379,6 +386,18 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: machineAuthKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, machine_id: id("mch", 9), token_sha256: { current: SHA, retired: [] }, server_nonce: "acme-nonce", request_counts: [{ minute_start: 1_796_958_240_000, count: 3 }] },
+  },
+  machine_mark: {
+    schema: machineMarkRow,
+    keyOf: machineMarkKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 3, incarnation: INC, user_id: USR, machine_id: id("mch", 9), machines: 2, asks: 3, last_heartbeat_at: AT, running_team_ids: [id("team", 9)], next_triage_due_at: null },
+  },
+  session_mark: {
+    schema: sessionMarkRow,
+    keyOf: sessionMarkKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 3, incarnation: INC, user_id: USR, machine_id: id("mch", 9), container_id: "acme-dev.1", talk: 2, usage: 1, expire_at: 1_800_000_000 },
   },
   machine_pulse: {
     schema: machinePulseRow,
