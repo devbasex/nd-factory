@@ -254,6 +254,20 @@ describe("コネクタの項目（#3405）", () => {
     expect(named("connector_apps.list")[0]!.item).toMatchObject({ team_id: TEAM_ID });
   });
 
+  it.each([
+    ["ja", "外部サービス", ["AI がサービスをツールとして使", "コマンドやスクリプトに渡す値"]],
+    ["en", "External services", ["use a service as a tool", "values for commands and scripts"]],
+  ] as const)("「外部サービス」の見出しの下にコネクタとシークレットを並べ、両方に違いの 1 文を出す（%s）", async (locale, title, words) => {
+    const { host } = screen(handlerOf({ "connector_apps.list": () => list([]) }), { locale, flags: ON, at: `/t/${TEAM_ID}?item=secrets` });
+    await rowsReady(host);
+    const group = host.querySelector<HTMLElement>('[data-part="item-group"]')!;
+    expect(group.querySelector("h2")?.textContent).toBe(title);
+    expect([...group.querySelectorAll("[data-item]")].map((item) => item.getAttribute("data-item"))).toEqual(["connectors", "secrets"]);
+    const guides = [...group.querySelectorAll('[data-part="guide"]')];
+    expect(guides.map((guide) => guide.querySelector("a")?.getAttribute("href"))).toEqual([`/t/${TEAM_ID}?item=secrets`, `/t/${TEAM_ID}?item=connectors`]);
+    for (const guide of guides) for (const word of words) expect(guide.textContent).toContain(word);
+  });
+
   it("全体だけが On なら、使える種類が無いことを出す", async () => {
     const { host, named } = screen(handlerOf(), { flags: new Map([["connectors", true]]), at: `/t/${TEAM_ID}?item=connectors` });
     await rowsReady(host);

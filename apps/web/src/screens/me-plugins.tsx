@@ -5,18 +5,19 @@ import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
-import { routePath } from "../routes/route-table.ts";
+import { pluginAddPath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { ConnectorItem, ConnectorNotes, type Connectors, ConnectorsUnread, useConnectors } from "./me-connectors.tsx";
-import { PLUGIN_ADD_PATH, PluginAdd } from "./me-plugin-add.tsx";
+import { PluginAdd } from "./me-plugin-add.tsx";
 import { NewVersion, ProjectChoice, projectChange, type UseSpot } from "./me-plugin-more.tsx";
 import { isSkillOnly, PluginContents, refusedKey } from "./me-plugin-offer.tsx";
 import { KindSwitch, type PluginKind } from "./me-plugin-search.tsx";
 import { type Notice, usePluginRemoval } from "./plugin-removal.ts";
 import { type ItemView, useOpenItem } from "./settings/settings-frame.tsx";
 import type { GroupScope } from "./shared/account-groups.ts";
+import { DifferenceGuide } from "./shared/difference-guide.tsx";
 import { type Change, type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
-import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "./shared/read.ts";
+import { isReadFailed, type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "./shared/read.ts";
 
 // R14 の「プラグイン」（docs/nd-factory/plugins.md の「「プラグイン」のページ」）。アカウントに入れたプラグインと Skill・つないだコネクタの一覧・有効と無効・使うプロジェクト・更新・削除。?add=1 の間は、追加するページを代わりに出す。
 // フィーチャートグル plugins が Off の間は、me.tsx がこの一覧を描かず、項目は「シークレット」のままにする
@@ -192,7 +193,7 @@ function Plugins({ client, io, group, projects, onCount, connectors }: Props & {
           <PluginGroup isOn={false} {...{ client, io, found, connectors, projects, online, actions, touched }} />
           {kind === "connectors" ? null : <BuiltIn />}
           <p>
-            <Link data-part="add-more" to={PLUGIN_ADD_PATH}>
+            <Link data-part="add-more" to={pluginAddPath}>
               {t("screens.plugins.add.open")}
             </Link>
           </p>
@@ -202,20 +203,16 @@ function Plugins({ client, io, group, projects, onCount, connectors }: Props & {
   );
 }
 
-const isUnread = (read: PluginsRead, online: boolean): boolean => read.kind === "error" || read.kind === "notFound" || read.kind === "held" || (online && read.kind === "rows" && read.failedAt !== null);
-
 /** 一覧の上の案内と、つながらない・読めないの知らせ */
 function ListNotes({ read, online, connectors, found, isShared }: { read: PluginsRead; online: boolean; connectors: Connectors | null; found: Found; isShared: boolean }) {
   const { t } = useI18n();
   return (
     <>
-      <p data-part="guide">
-        {t("screens.plugins.guide")} <Link to={`${routePath("R14")}?item=secrets`}>{t("screens.plugins.secrets")}</Link>
-      </p>
+      <DifferenceGuide at="plugins" />
       {isShared ? <p className="nd-note">{t("screens.accountGroups.pluginsShared")}</p> : null}
       {online ? null : <p role="status">{t("screens.plugins.offline")}</p>}
       {read.kind === "loading" ? <p role="status">{t("common.loading")}</p> : null}
-      {isUnread(read, online) ? (
+      {isReadFailed(read, online) ? (
         <div role="alert">
           <p>{t("screens.plugins.unread")}</p>
           <Button variant="primary" onClick={read.reload}>
@@ -241,7 +238,7 @@ function NothingFound({ isEmpty }: { isEmpty: boolean }) {
       <p data-part="nothing">{t(isEmpty ? "screens.plugins.empty" : "screens.plugins.none")}</p>
       {isEmpty ? (
         <p>
-          <Link className="nd-button" data-variant="primary" data-part="add-first" to={PLUGIN_ADD_PATH}>
+          <Link className="nd-button" data-variant="primary" data-part="add-first" to={pluginAddPath}>
             {t("screens.plugins.add.title")}
           </Link>
         </p>

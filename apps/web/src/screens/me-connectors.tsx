@@ -9,7 +9,7 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import type { GroupScope } from "./shared/account-groups.ts";
 import { ProjectChoice, projectChange, type UseSpot } from "./me-plugin-more.tsx";
 import { type Change, type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
-import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "./shared/read.ts";
+import { isReadFailed, type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "./shared/read.ts";
 import { type SettingsAction, usePressed, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
@@ -219,7 +219,7 @@ export function ConnectorResult({ action, online }: { action: SettingsAction; on
 /** コネクタを読めないときの、読み直し */
 export function ConnectorsUnread({ connectors: { read }, online }: { connectors: Pick<Connectors, "read">; online: boolean }) {
   const { t } = useI18n();
-  if (!online || (read.kind !== "error" && read.kind !== "notFound" && read.kind !== "held" && !(read.kind === "rows" && read.failedAt !== null))) return null;
+  if (!online || !isReadFailed(read, online)) return null;
   return (
     <div role="alert" data-part="connectors-unread">
       <p>{t("screens.connectors.unread")}</p>

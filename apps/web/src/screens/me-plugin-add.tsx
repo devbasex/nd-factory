@@ -17,8 +17,6 @@ import { PluginSearch } from "./me-plugin-search.tsx";
 // プラグインを追加するページ（/me?item=plugins&add=1。docs/nd-factory/plugins.md の「検索して追加するページ」と「追加の前に見せるもの」）。
 // 検索の一覧から足すのと、「追加」のメニューから GitHub のリポジトリを読んで足すのとの 2 つがある。どちらも、見せたのと同じ SHA で足す
 
-export const PLUGIN_ADD_PATH = `${pluginsPath}&add=1`;
-
 /** 欄の文を owner/name にする。リポジトリの URL も受ける。形が違えば null */
 function repositoryOf(text: string): string | null {
   const name = text.trim().replace(/^https:\/\/github\.com\//i, "").replace(/\/$/, "").replace(/\.git$/, "");

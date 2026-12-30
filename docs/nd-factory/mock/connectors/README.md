@@ -31,13 +31,14 @@
 
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
-| オーナーが開いた。登録が要らない種類・未登録・登録済みが並ぶ | [画像](../../manual/images/connectors-team.webp) | [画像](issue-3405-phone-owner.webp) |
+| オーナーが開いた。登録が要らない種類・未登録・登録済みが並ぶ | [画像](../../manual/images/connectors-team.webp) | [画像](issue-2423-phone-owner.webp) |
 | 「アプリを登録」を押して、欄に入れた | [画像](../../manual/images/connectors-team-form.webp) | [画像](issue-3405-phone-form.webp) |
 | 登録した直後 | [画像](issue-3405-pc-registered.webp) | [画像](issue-3405-phone-registered.webp) |
 | 「入れ替える」を押した | [画像](issue-3405-pc-replace.webp) | [画像](issue-3405-phone-replace.webp) |
 | 「削除」を押した後の確認 | [画像](issue-3405-pc-delete.webp) | [画像](issue-3405-phone-delete.webp) |
 | 削除した直後 | [画像](issue-3405-pc-deleted.webp) | [画像](issue-3405-phone-deleted.webp) |
 | メンバーが開いた | [画像](issue-3405-pc-member.webp) | [画像](issue-3405-phone-member.webp) |
-| 今のフロント。登録の要らない Notion だけが並ぶ | [画像](../../manual/images/connectors-team-notion.webp) | [画像](issue-3405-phone-notion.webp) |
+| 今のフロント。登録の要らない Notion だけが並ぶ | [画像](../../manual/images/connectors-team-notion.webp) | [画像](issue-2423-phone-team.webp) |
+| 「外部サービス」の「シークレット」を開いた。コネクタとの違いの 1 文が出る | [画像](issue-2423-pc-team-secrets.webp) | [画像](issue-2423-phone-team-secrets.webp) |
 
 モックにあるチームの上限（止める・読むだけ）を変える所は、実装したページにはまだ無い。

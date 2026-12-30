@@ -605,6 +605,7 @@ function projectsItem({ teamId, t, projects, transfers, owner }: TeamView): Sett
 function connectorsItem({ client, io, returnTo, teamId, t, owner, connectors }: TeamView): SettingsItem {
   return {
     id: "connectors",
+    group: "settings.team.external",
     title: "settings.team.connectors",
     state: null,
     value: t(connectors.length === 0 ? "screens.connectors.team.none" : "settings.team.connectorCount", { count: connectors.length }),
@@ -615,6 +616,7 @@ function connectorsItem({ client, io, returnTo, teamId, t, owner, connectors }: 
 function secretsItem({ client, io, frame, returnTo, teamId, t, owner, secrets, setSecrets }: TeamView): SettingsItem {
   return {
     id: "secrets",
+    group: "settings.team.external",
     title: "settings.secrets.title",
     ...countItem(secrets?.length ?? null, t("settings.secrets.none"), (count) => t("settings.secrets.count", { count })),
     body: (

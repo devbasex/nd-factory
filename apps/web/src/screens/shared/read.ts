@@ -387,6 +387,9 @@ export type ScreenReadView<T> = ReadState<T> & {
 };
 
 /** 読み出しの応答の一覧の値を行の並びにする。配列でなければ 0 件 */
+/** 読めていないか、読み直しに失敗しているか。つながらない間の、前に読んだ値は数えない */
+export const isReadFailed = (read: ScreenReadView<unknown>, online: boolean): boolean => read.kind === "error" || read.kind === "notFound" || read.kind === "held" || (online && read.kind === "rows" && read.failedAt !== null);
+
 export const rowsOf = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
 
 // 読み出しの値。読み込み中・エラーなどで値が無ければ null
