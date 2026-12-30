@@ -53,7 +53,7 @@ export const machineRoutes = (deps: LocalDeps): MachineRoutes => ({
   sessionMembers,
   sessionSecretsWanted,
   sessionInstructions,
-  sessionReportsCreate: (db, machineId, reports, nowMs, notice, log) => sessionReportsCreate(db, machineId, reports, nowMs, deps.editors, notice, log),
+  sessionReportsCreate: (db, machineId, reports, nowMs, notice, log) => sessionReportsCreate(db, machineId, reports, nowMs, deps.editors, notice, log, deps.stableReads),
   queueOrdersWanted,
   queueOrderResults,
   queueRunViewed,

@@ -27,7 +27,12 @@ export function sharedRowCodec<L>(change: FormChange<L>, stableReads: number): R
  * 利用者の行の version が上がりうるので、同じ処理で利用者の行も書き換えるなら、その行を読む前に呼ぶ
  */
 export async function ownRowCodec<L>(deps: FormDeps, userId: string, change: FormChange<L>): Promise<RowCodec<L>> {
-  return (await raiseDataForm(deps, userId, change.form)) ? change.next : sharedRowCodec(change, deps.stableReads);
+  return (await mayWriteOwnForm(deps, userId, change.form)) ? change.next : change.stable;
+}
+
+/** 本人だけの行を、番号 form の形で書いてよいか。行の版を変えずに形を替えるとき（欄を別の行へ分けるなど）は、書き手の代わりにこれで選ぶ */
+export async function mayWriteOwnForm(deps: FormDeps, userId: string, form: number): Promise<boolean> {
+  return (await raiseDataForm(deps, userId, form)) || form <= deps.stableReads;
 }
 
 /** 番号が form 以上になったか。読んだ行のままであることを条件に書くので、並んだ書き手がチャンネルを替えるか番号を上げれば読み直す */
