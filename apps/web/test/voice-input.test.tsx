@@ -220,4 +220,63 @@ describe("入力欄", () => {
     const box = denied.querySelector("textarea")!;
     expect([box.value, box.readOnly, buttonNamed(denied, "音声入力を始める")?.disabled]).toEqual(["書きかけ", false, false]);
   });
+
+  // ここから下は現状固定（根拠は今の実装の出力）
+  it("欄に触れていれば、選んだ範囲を話した文字に替え、カーソルをその後に置く。取り消すと選んだ範囲の終わりに戻す", () => {
+    const fake = fakeRecognizer();
+    const { host } = render(<MessageComposer {...props({ recognizer: fake.make })} />);
+    const box = host.querySelector("textarea")!;
+    typeInto(box, "あいうえお");
+    const select = () => act(() => {
+      box.focus();
+      box.setSelectionRange(1, 3);
+      box.dispatchEvent(new Event("select", { bubbles: true }));
+    });
+    select();
+    click(buttonNamed(host, "音声入力を始める"));
+    fake.say("ABC");
+    click(buttonNamed(host, "入力する"));
+    expect([box.value, box.selectionStart, box.selectionEnd]).toEqual(["あABCえお", 4, 4]);
+    select();
+    click(buttonNamed(host, "音声入力を始める"));
+    fake.say("ん");
+    click(buttonNamed(host, "取り消す"));
+    expect([box.value, box.selectionStart, box.selectionEnd]).toEqual(["あABCえお", 3, 3]);
+  });
+
+  it("タブが裏へ回ると話した文字を入れて終え、ほかのページへ移るとマイクを離す", () => {
+    const fake = fakeRecognizer();
+    const { host, rerender } = render(<MessageComposer {...props({ recognizer: fake.make })} />);
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    click(buttonNamed(host, "音声入力を始める"));
+    fake.say("こんにちは");
+    visibility.mockReturnValue("hidden");
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    visibility.mockRestore();
+    expect([host.querySelector("textarea")!.value, fake.last().aborted, said(host)]).toEqual(["こんにちは", true, "5 文字を入力しました"]);
+    click(buttonNamed(host, "音声入力を始める"));
+    expect(fake.last().aborted).toBe(false);
+    rerender(<p />);
+    expect(fake.last().aborted).toBe(true);
+  });
+
+  it("始めるときに失敗したら、録音中にせず理由を出す。声が聞こえている間だけ、大きさの棒を動かす", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fake = fakeRecognizer();
+    let broken = true;
+    const make = () => {
+      const recognition = fake.make();
+      if (broken) recognition.start = () => { throw new Error("busy"); };
+      return recognition;
+    };
+    const { host } = render(<MessageComposer {...props({ recognizer: make })} />);
+    click(buttonNamed(host, "音声入力を始める"));
+    expect([host.querySelector("[data-part=voice]"), host.querySelector("[data-part=voice-error]") !== null, said(host)]).toEqual([null, true, ""]);
+    broken = false;
+    click(buttonNamed(host, "音声入力を始める"));
+    const level = () => host.querySelector(".nd-voice-level")?.getAttribute("data-speaking");
+    expect([host.querySelector("[data-part=voice-error]"), level()]).toEqual([null, "false"]);
+    act(() => fake.last().onspeechstart?.call(fake.last() as unknown as SpeechRecognition, new Event("speechstart")));
+    expect(level()).toBe("true");
+  });
 });
