@@ -27,7 +27,7 @@
 
 ## 実装したページ
 
-設定の「チーム」の [「コネクタ」](../../connector-connections.md#チームのページ) を、作り物の値で動かして撮ったものである。チームがアプリを登録する種類は、まだ出せるものが無い。登録の様子は、作り物の種類「Acme Drive」「Acme Chat」を足して撮った。
+設定の「チーム」の [「コネクタ」](../../connector-connections.md#チームのページ) を、作り物の値で動かして撮ったものである。登録の様子は、作り物の種類「Acme Drive」「Acme Chat」を足して撮った。今、登録が要るのは Figma だけである。
 
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
@@ -38,7 +38,18 @@
 | 「削除」を押した後の確認 | [画像](issue-3405-pc-delete.webp) | [画像](issue-3405-phone-delete.webp) |
 | 削除した直後 | [画像](issue-3405-pc-deleted.webp) | [画像](issue-3405-phone-deleted.webp) |
 | メンバーが開いた | [画像](issue-3405-pc-member.webp) | [画像](issue-3405-phone-member.webp) |
-| 今のフロント。登録の要らない Notion だけが並ぶ | [画像](../../manual/images/connectors-team-notion.webp) | [画像](issue-2423-phone-team.webp) |
+| 今のフロント。登録の要らない Notion と、未登録の Figma が並ぶ | [画像](../../manual/images/connectors-team-figma.webp) | [画像](issue-2430-team-phone.webp) |
+| Figma のアプリを登録した後 | [画像](issue-2430-team-registered-pc.webp) | [画像](issue-2430-team-registered-phone.webp) |
 | 「外部サービス」の「シークレット」を開いた。コネクタとの違いの 1 文が出る | [画像](issue-2423-pc-team-secrets.webp) | [画像](issue-2423-phone-team-secrets.webp) |
+
+アカウントの「プラグインとシークレット」の、Figma の行は次のとおりである。Notion の行は [プラグインのモック](../plugins/README.md) にある。
+
+| 場面 | 1280 px | 390 px |
+| --- | --- | --- |
+| 接続する前。チームが 2 つ以上の人には「アプリを登録したチーム」が出る | [画像](../../manual/images/connectors-figma-teams.webp) | [画像](issue-2430-teams-phone.webp) |
+| 選んだチームがアプリを登録していない | [画像](issue-2430-missing-pc.webp) | [画像](issue-2430-missing-phone.webp) |
+| どのチームにも入っていない | [画像](issue-2430-noteam-pc.webp) | [画像](issue-2430-noteam-phone.webp) |
+| 接続した後に「⋯」を押した。「AI が行える範囲」は出ない | [画像](issue-2430-more-pc.webp) | [画像](issue-2430-more-phone.webp) |
+| 切断した。取り消しは相手に届かず、Figma の側での解除を案内する | [画像](../../manual/images/connectors-figma-disconnected.webp) | [画像](issue-2430-disconnected-phone.webp) |
 
 モックにあるチームの上限（止める・読むだけ）を変える所は、実装したページにはまだ無い。

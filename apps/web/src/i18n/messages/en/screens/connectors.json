@@ -15,6 +15,8 @@
       "reauth": "The sign-in expired. Reconnect to use it again.",
       "stopped": "{{teams}} stopped this connector. Sessions in that team's projects can't use it.",
       "connect": "Connect",
+      "connectTeam": "Team that registered the app",
+      "noTeam": "You can connect after you join a team that registered an app",
       "connectOf": "Connect {{name}}",
       "connectIn": "Connects to the account group \"{{group}}\".",
       "reconnect": "Reconnect",
@@ -26,7 +28,8 @@
       "disconnected": "Disconnected {{name}} and deleted the stored sign-in. Connect again to get it back",
       "notRevoked": "Disconnected {{name}} and deleted the stored sign-in, but {{name}} did not receive the request to revoke access. {{steps}}",
       "revokeSteps": {
-        "notion": "In Notion, open Settings, find the list of connected apps, and disconnect nd-factory."
+        "notion": "In Notion, open Settings, find the list of connected apps, and disconnect nd-factory.",
+        "figma": "In Figma, open Settings, then Security, find the list of connected apps, and disconnect your company's app."
       },
       "failed": "That didn't work. Press it again",
       "unread": "Couldn't load connectors",

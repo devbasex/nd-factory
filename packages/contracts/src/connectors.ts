@@ -10,6 +10,16 @@ const text = z.string().min(1);
 const localized = z.strictObject({ ja: text, en: text });
 const isUnique = (values: readonly string[]): boolean => new Set(values).size === values.length;
 
+// 公式の MCP サーバーを使えない種類の道具の呼び出し。中継が GET で送る。url の {名前} は渡す値で埋め、残りの値は問い合わせの文字列にする。
+// description と input_schema は AI が読む。中継は、input_schema に合わない値を送らない
+const restCall = z
+  .strictObject({
+    url: z.string().regex(/^https:\/\/[a-z0-9.-]+\/[^?#]*$/),
+    description: text,
+    input_schema: z.strictObject({ type: z.literal("object"), properties: z.record(text, z.looseObject({ type: text, description: text })), required: z.array(text), additionalProperties: z.literal(false) }),
+  })
+  .refine(({ url, input_schema }) => [...url.matchAll(/\{(\w+)\}/g)].every(([, name]) => input_schema.required.includes(name!)), { message: "URL に入れる値は、必ず渡す値にする" });
+
 const connector = z
   .strictObject({
     id: connectorId,
@@ -20,22 +30,28 @@ const connector = z
     type: z.enum(["oauth", "login"]),
     // アプリの登録。auto は自動の登録、team はチームのオーナーが登録する
     app: z.enum(["auto", "team"]),
-    // 相手の URL。mcp は道具の呼び出し、token は token の受け取りと更新、revoke は取り消し、register はアプリの自動の登録。
+    // アプリの ID と秘密の送り方。basic は HTTP の Basic 認証。無ければフォームに入れる
+    client_auth: z.literal("basic").optional(),
+    // 相手の URL。mcp は道具の呼び出し、token は token の受け取りと更新、refresh は更新だけの URL が別にある相手の更新、revoke は取り消し、register はアプリの自動の登録。
     // authorize は本人のブラウザーが開く許可のページで、サーバーからは送らない
-    endpoints: z.array(z.strictObject({ use: z.enum(["mcp", "token", "revoke", "authorize", "register"]), url: z.url({ protocol: /^https$/ }) })).min(1),
+    endpoints: z.array(z.strictObject({ use: z.enum(["mcp", "token", "refresh", "revoke", "authorize", "register"]), url: z.url({ protocol: /^https$/ }) })).min(1),
     // 読むだけのときと、書くときに相手へ求める権限
     scopes: z.strictObject({ read: z.array(text), write: z.array(text) }),
     // 読む・書くの区別は、相手の印（readOnlyHint）でなくこの宣言を正とする
     // label は確認に出す操作の名前、target は渡す値のうち書く先を指す項目の名前
-    tools: z.array(z.strictObject({ name: text, access: connectorAccess, label: localized, target: text.optional() })).min(1).refine((tools) => isUnique(tools.map((tool) => tool.name)), { message: "道具の名前が重なる" }),
+    tools: z.array(z.strictObject({ name: text, access: connectorAccess, label: localized, target: text.optional(), rest: restCall.optional() })).min(1).refine((tools) => isUnique(tools.map((tool) => tool.name)), { message: "道具の名前が重なる" }),
     flag: z.enum(FEATURE_FLAG_NAMES),
   })
   .refine(({ id, flag }) => flag === `connectors.${id}`, { message: "flag は connectors.<id>" })
   .refine(({ type, endpoints }) => type !== "oauth" || endpoints.some(({ use }) => use === "authorize"), { message: "oauth の型は許可のページの URL を持つ" })
-  .refine(({ app, endpoints }) => app !== "auto" || endpoints.some(({ use }) => use === "register"), { message: "自動の登録は、登録の URL を持つ" });
+  .refine(({ app, endpoints }) => app !== "auto" || endpoints.some(({ use }) => use === "register"), { message: "自動の登録は、登録の URL を持つ" })
+  // login の型は、道具の呼び出し方をまだ持たない
+  .refine(({ type, endpoints, tools }) => type !== "oauth" || tools.every(({ rest }) => (rest === undefined) === endpoints.some(({ use }) => use === "mcp")), { message: "道具は、MCP サーバーか REST API のどちらか一方で呼ぶ" })
+  .refine(({ tools }) => tools.every(({ access, rest }) => rest === undefined || access === "read"), { message: "REST API の道具は読むだけにする" });
 
 export type Connector = z.infer<typeof connector>;
 export type ConnectorTool = Connector["tools"][number];
+export type ConnectorRestCall = NonNullable<ConnectorTool["rest"]>;
 
 export const connectors = z.array(connector).refine((all) => isUnique(all.map(({ id }) => id)), { message: "id が重なる" });
 export const CONNECTORS: readonly Connector[] = connectors.parse(data);
