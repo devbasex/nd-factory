@@ -22,6 +22,8 @@ import type { CatalogCopies } from "../../src/modules/plugins/catalog.ts";
 import { type ConnectorAppModuleDeps, createConnectorAppHandlers } from "../../src/modules/connectors/apps.ts";
 import { type ConfirmationModuleDeps, createConfirmationHandlers } from "../../src/modules/connectors/confirmations.ts";
 import { type ConnectionModuleDeps, createConnectionHandlers } from "../../src/modules/connectors/connections.ts";
+import { createMfaHandlers, createStepUpPorts } from "../../src/modules/mfa/index.ts";
+import { isSignInConnected } from "../../src/modules/local/browser-connections.ts";
 import { createPluginHandlers } from "../../src/modules/plugins/index.ts";
 import { createSaasHandlers } from "../../src/modules/saas/index.ts";
 import { createUnderstandingHandlers } from "../../src/modules/understandings/index.ts";
@@ -164,6 +166,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; pl
     ...createConfirmationHandlers({ flags, openArguments: options.connectors?.openArguments ?? (async () => null) }),
     ...(options.sealAppSecret === undefined ? {} : createConnectorAppHandlers({ flags, sealAppSecret: options.sealAppSecret })),
     ...createUnderstandingHandlers(flags),
+    ...createMfaHandlers(flags),
     ...createAuditHandlers(),
     ...createSaasHandlers(flags, modules.visibleProjects),
     ...createLocalHandlers({ ...(options.images === undefined ? {} : { images: options.images }), flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), isPrivateRepository }),
@@ -174,6 +177,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; pl
     operations: OPERATIONS,
     handlers,
     scope,
+    stepUp: createStepUpPorts({ flags, db, clock, log, isBrowserConnected: (principal) => isSignInConnected(options.editors, db, principal, now.ms) }),
     webOrigin: "https://app.example.com",
     auth: {} as AuthSetup,
     db,

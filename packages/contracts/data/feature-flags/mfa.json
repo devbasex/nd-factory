@@ -1,0 +1,10 @@
+{
+  "order": 260,
+  "description": "多要素認証と追加認証（docs/nd-factory/mfa.md）。Off の間、追加認証の要る操作（印 stepUp）は API がすべて断る",
+  "descriptionKey": "feature_flag.mfa",
+  "defaultValue": false,
+  "offReason": "手段の登録と確かめ・知らせ・フロントがそろうまで通して使えない（#3499）",
+  "kind": "release",
+  "removeBy": "2027-03-30",
+  "issue": "#3499"
+}

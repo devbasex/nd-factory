@@ -10,7 +10,11 @@ covers:
   - "apps/api/src/modules/users/sessions.ts"
   - "apps/api/src/modules/users/readers.ts"
   - "apps/api/src/modules/users/writes.ts"
+  - "apps/api/src/modules/mfa/**"
+  - "packages/contracts/src/operations/mfa.ts"
+  - "packages/contracts/src/rows/mfa.ts"
   - "packages/core/src/auth/verify-login-link.ts"
+  - "packages/core/src/step-up.ts"
   - "apps/web/src/auth.ts"
   - "apps/web/src/app/boot.ts"
   - "apps/web/src/app/link-flow.ts"
@@ -164,6 +168,8 @@ IdP の種類と主体は、Cognito が書く `identities` からだけ読む。
 
 Cognito の access token は、サインアウトの後も期限まで形の上では有効である。そこで、サインアウトのときに、セッション（`sub` と `origin_jti` の組）の取り消しの行を書く。認証は毎回、この行と対応の行を 1 回の強整合の読みで引き、取り消しの行があれば残す期限によらず断つ。読んだ結果を要求をまたいで使い回さないので、サインアウトは次の要求から効く。
 
+取り消しの行と同じトランザクションで、そのサインインの [追加認証の行](../mfa.md#保存する行)（確認済みと、登録し直しの途中）も消す。どちらも対応の行と同じ区切りにあるので、認証の 1 回の読みに入るが、認証の判定には使わない。
+
 | 決まり | 理由 |
 | --- | --- |
 | 残す長さは 61 日 15 分。refresh token の 30 日・access token の 15 分・送り直しを受ける 30 日・余裕の 1 日の和 | 先に消えると、断ったセッションが生き返る。送り直しが、1 回目と違う時刻を返すことも起きる |
@@ -310,3 +316,4 @@ GitHub のサインインをやめるときは、設定から `login.github` を
 
 - 中身の残る利用者どうしを 1 人へまとめる方法
 - 仲介の書き込みの権限を、使った認可コードの行（`GHCODE#`）だけに限る条件（`dynamodb:LeadingKeys`）。今はテーブルの単位で許しており、同じテーブルに利用者の行がある
+- 多要素認証と追加認証の、手段の登録と確かめの処理。今は土台（行・操作・追加認証の判定）だけがある。決まったことと残りは [多要素認証と追加認証](../mfa.md) にあり、すべてを作ったらこの文書へ移す

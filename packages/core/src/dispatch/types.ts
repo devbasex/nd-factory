@@ -12,6 +12,7 @@ import type { Db, StoredRow } from "../db.ts";
 import type { ItemResult } from "../idempotency.ts";
 import type { Id } from "../ids.ts";
 import type { Logger } from "../log.ts";
+import type { StepUpPorts } from "../step-up.ts";
 
 // 操作の振り分けの型（docs/nd-factory/detail/api.md の「流れ」）。
 // MCP の型（McpCall ほか）は #11 が mcp.ts に置く（決定 7）
@@ -147,6 +148,8 @@ export type DispatchDeps = {
   readonly log: Logger;
   // 人の確定の段階。無ければ human とみなす（API の起点が環境変数 ND_CONFIRMATION_STAGE から決める）
   readonly confirmationStage?: ConfirmationStage;
+  // 追加認証の読み手。無ければ、追加認証の要る操作（印 stepUp）をすべて断る
+  readonly stepUp?: StepUpPorts;
   // フロントのオリジン。ミッションの証明を断った答えに、本人が押すページの URL を付けるのに使う。無ければ URL を付けない
   readonly webOrigin?: string | null;
 };
