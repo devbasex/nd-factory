@@ -1,7 +1,0 @@
-{
-  "term": "子どもを足したときの同意",
-  "identifier": "child_consent",
-  "context": "identity",
-  "meaning": "見守る人が子どもの利用者を足すときに、保護者として同意したか、保護者の同意を得ていると選んだ記録。足した子ども・同意した人・時刻・文の版を追記だけで持ち、子どもを外しても消えない",
-  "source": "docs/nd-factory/kids-mode.md"
-}
