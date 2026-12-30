@@ -509,6 +509,40 @@ describe("ローカル検証環境（#2905）", () => {
     expect(all('[data-part="env-title"]').map(textOf)).toEqual(["acme-web", "user", "last-session", "idle", "machine", "storage"]);
   });
 
+  const lines = () => [...card().children].flatMap((e) => (e instanceof HTMLParagraphElement ? [textOf(e)] : []));
+
+  it("初めの準備に失敗した検証環境は、やり直せることと、まだ量の分からないことを出す", async () => {
+    await openEnv(PLACES.プロジェクト, { envs: [envRow({ state: "failed", memory_mb: null, storage_mb: null, code_at: null })] });
+    await partIs("env-state", "起動できません");
+    expect(lines()).toEqual(["acme-pc", "起動できません", "アプリが起動しませんでした。会話で「検証環境を直して」と頼めます。", "動かしたときのメモリは、まだ測っていません"]);
+    expect(enabledButtons()).toEqual(["もう一度動かす", "消す"]);
+    await tapEnv("消す");
+    await shows(dialog, "検証用のデータを消します");
+  });
+
+  it("PC が一覧に無ければ、検証環境の名前と、分からない PC として出し、どのボタンも押せない", async () => {
+    await openEnv(PLACES.プロジェクト, { envs: [envRow({ machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e2ff" })] });
+    await partIs("env-title", "shop");
+    expect(lines()).toEqual([
+      "shop",
+      "動作中",
+      "動かす PC: 所有PC",
+      "コードを反映した時刻: 2026/01/02 03:10 UTC",
+      "所有PC がオンラインになると操作できます。最後に状態が届いた時刻: 2026/01/02 03:20 UTC",
+      "メモリ 540 MB を使っています（うち DB 60 MB）",
+      "1 時間使わないか、最後のセッションが止まると、止まります。データは残ります。",
+    ]);
+    expect(enabledButtons()).toEqual([]);
+  });
+
+  it("頼みを断られたら、理由を出し、状態を変えない", async () => {
+    const world = await openEnv(PLACES.プロジェクト);
+    world.replies["local_envs.stop"] = { ok: false, status: 409, reason: "machine_offline" };
+    await tapEnv("止める");
+    await settle(() => expect(textOf(one('[role="alert"]', card()))).toBe("PC に接続できません"));
+    await partIs("env-state", "動作中");
+  });
+
   it("消すときだけ確認を出し、やめると何も送らない", async () => {
     const world = await openEnv(PLACES.所有PC);
     await tapEnv("消す");

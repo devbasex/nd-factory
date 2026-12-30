@@ -30,7 +30,7 @@ function seeded(sessions: readonly CombinationSession[]): World {
 
 /**
  * 1 つのセッションの待ちの一覧。計画を読めないセッションと止まったセッションは一覧に載らず（null）、サブリポジトリを読めないか上限で切った一覧には、
- * 全部ではない印（`complete` が偽。#3558 が読む）が付く
+ * 全部ではない印（`complete` が偽）が付く
  */
 function listed(session: CombinationSession, phase: number, trouble: CombinationTrouble | undefined): WaitingPlace | null {
   const isPartial = trouble === "origin_unreadable" || trouble === "tracker_unreadable";

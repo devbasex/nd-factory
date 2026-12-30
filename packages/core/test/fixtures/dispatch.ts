@@ -131,9 +131,9 @@ const loginsDelete = defineOperation({
   result: okItem(z.strictObject({ cognito_sub: z.string() })),
   // 最後のログインは外せない・別の解除の予約がある（操作の契約にある失敗の結果）
   reasons: [
-    { code: "last_login", status: 409, when: "always" },
-    { code: "login_delete_in_progress", status: 409, when: "always" },
-    { code: "result_unknown", status: 409, when: "always" },
+    { code: "last_login", status: 409, when: "always", ground: "irreversible" },
+    { code: "login_delete_in_progress", status: 409, when: "always", ground: "wait" },
+    { code: "result_unknown", status: 409, when: "always", ground: "irreversible" },
   ],
   owner: "#2",
 });

@@ -135,8 +135,8 @@ const result = okItem(z.strictObject({ login_id: idOf("aul"), state: authLoginSt
 const target = (n: number, state: Login["state"]) => one({ login_id: LOGIN(n), state });
 
 const START_REASONS = [
-  { code: "login_in_progress", status: 409, when: "always" },
-  { code: "auth_name_required", status: 400, when: "always" },
+  { code: "login_in_progress", status: 409, when: "always", ground: "wait" },
+  { code: "auth_name_required", status: 400, when: "always", ground: "corruption" },
 ] as const;
 
 // 「この PC では使わない」の印を読み書きする操作。委任には、403 でなく 404 を返す（machine-auth.md の「この PC では使わない」）
@@ -188,7 +188,7 @@ export const NDF_AUTH_OPERATIONS = [
     item: itemWith(UNUSED_FIELDS, { machine_id: idOf("mch") }),
     sameTarget: ["machine_id", "kind", "name"],
     result: okItem(z.strictObject({ machine_id: idOf("mch"), unused: z.array(unusedAuth).max(NDF_AUTHS_MAX) })),
-    reasons: [{ code: "auth_name_required", status: 400, when: "always" }],
+    reasons: [{ code: "auth_name_required", status: 400, when: "always", ground: "corruption" }],
     examples: { normal: [one({ machine_id: MACHINE, unused: [{ kind: "claude", name: "sub" }] })], edge: [one({ machine_id: MACHINE, unused: [] })] },
   }),
   // 新しいログインを始める。同じ相手の閉じていないログインがあれば 409。期限切れ・取り消し・失敗の後は、新しく始め直す
@@ -206,7 +206,7 @@ export const NDF_AUTH_OPERATIONS = [
     item: itemWith(CODE_FIELDS, TARGET),
     sameTarget: ["login_id"],
     result,
-    reasons: [{ code: "login_not_waiting", status: 409, when: "always" }],
+    reasons: [{ code: "login_not_waiting", status: 409, when: "always", ground: "corruption" }],
     examples: { normal: [target(1, "sent")], edge: [] },
   }),
   // 閉じていないログインを取り消す。置いた暗号文も消す
@@ -215,7 +215,7 @@ export const NDF_AUTH_OPERATIONS = [
     item: itemWith(NO_FIELDS, TARGET),
     sameTarget: ["login_id"],
     result,
-    reasons: [{ code: "login_closed", status: 409, when: "always" }],
+    reasons: [{ code: "login_closed", status: 409, when: "always", ground: "corruption" }],
     examples: { normal: [target(1, "failed")], edge: [] },
   }),
 ] as const;

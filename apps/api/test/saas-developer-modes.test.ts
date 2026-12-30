@@ -5,6 +5,7 @@ import { settingChange } from "@nd-factory/contracts/rows/local/setting-proposal
 import { globalFlagCodec, saasOwnerCodec, saasOwnerMarkCodec } from "@nd-factory/contracts/rows/saas";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { Principal } from "@nd-factory/core/auth";
+import { writeHttpResponse } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { releaseSaasOwnerOf } from "../src/modules/saas/index.ts";
@@ -121,6 +122,13 @@ describe("開発者モードの守り", () => {
 
   it("設定の案は、開発者モードの種類を受けない", () => {
     expect(settingChange.options.map((option) => option.shape.kind.value).filter((kind) => kind.includes("developer"))).toEqual([]);
+  });
+
+  it("ground を持つ理由で断っても、応答の本文に ground が載らない", async () => {
+    const w = await setup(false);
+    expect(OPERATIONS.find((op) => op.name === UPDATE)?.reasons.find((r) => r.code === "feature_disabled")).toMatchObject({ ground: "off" });
+    const { body } = writeHttpResponse({ kind: "items", items: [await w.update(ME, true)] });
+    expect(JSON.parse(body)).toEqual([{ ok: false, status: 404, reason: "feature_disabled" }]);
   });
 
   it("local_browser が Off の間は、読むことも切り替えることも feature_disabled で断る", async () => {

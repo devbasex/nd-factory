@@ -118,6 +118,13 @@ describe("会話に載っていない文", () => {
     expect(withdraw.mock.calls.map(([id]) => id)).toEqual(["f", "f"]);
   });
 
+  it.each([false, true])("返事の要らない知らせは、待っていても渡せなくても行に出さず、取り消す文にも数えない（停止中: %s。#3601）", (stopped) => {
+    const notice = (id: string, state: Input["state"]) => input(id, state, { origin: "ask_conversation", answers: ["見本（知らせだけで、返事は要りません）。"] });
+    const { host, line } = open({ stopped, inputs: [notice("a", "failed"), notice("b", "pending")] });
+    expect(line()).toBe("activity");
+    expect(buttonNamed(host, "送信を取り消す")).toBeUndefined();
+  });
+
   it("送れなかった文を欄に戻すと書きかけの後ろへ足し、画像つきなら戻せないと伝える。消すと欄は変えない", () => {
     const withdraw = vi.fn<MessageComposerProps["withdraw"]>((_id, _done, onWithdrawn) => onWithdrawn?.());
     const { host, box, update } = open({ withdraw, inputs: [FAILED] });

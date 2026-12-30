@@ -37,6 +37,7 @@
         "ownerOnly": "Only the person who registered the machine running this can answer.",
         "notWaiting": "The run that made this request is no longer waiting. Its container stopped or the plan moved elsewhere, so an answer from here would not reach it.",
         "replaced": "Another run asked for the same approval again. Open the newer request to answer.",
+        "unconfirmed": "We can't confirm that the run that made this request is still waiting. Once confirmed, it returns to the waiting list and you can answer it.",
         "decide": "What to decide",
         "behaviorChange": "Behavior change",
         "before": "Before",

@@ -159,7 +159,7 @@ describe("arrangeFlow", () => {
     blocks: [{ type: "text", text: "答え" }],
     source: { lines: [0] },
   });
-  const order = (flow: ReturnType<typeof arrangeFlow>) => flow.items.map((item) => ("unit" in item ? item.unit.key : "row" in item ? item.row.text : item.notices.map((row) => row.inputId)));
+  const order = (flow: ReturnType<typeof arrangeFlow>) => flow.items.map((item) => ("unit" in item ? item.unit.key : item.row.text));
 
   it("読んだのに当てられない文は、送った時刻より後の最初の単位の前に置き、その後の答えより上に出す。置き直した行を返す", () => {
     const units = [answer(1), answer(5), answer(9)];
@@ -194,13 +194,16 @@ describe("arrangeFlow", () => {
       expect(order(flowOf(units, [sentAt(1, "failed", 3)]))).toEqual(["文 1", "a-5", "a-9"]);
     });
 
-    it("返事の要らない知らせは、続けて並んだ分を 1 つにまとめる。間に発言があれば分ける", () => {
-      expect(order(flowOf([answer(1), answer(5)], [notice(1, 2), notice(2, 3), notice(3, 4), notice(4, 6)]))).toEqual(["a-1", ["inp_1", "inp_2", "inp_3"], "a-5", ["inp_4"]]);
+    it("返事の要らない知らせは、待っている間も渡せなかったときも並べず、ほかの文だけを出す（#3601）", () => {
+      const units = [answer(1), answer(5)];
+      const hidden = (["pending", "claimed", "failed"] as const).map((state, i) => notice(i + 1, i + 2, { state }));
+      expect(order(flowOf(units, [...hidden, sentAt(9, "pending", 9)]))).toEqual(["a-1", "a-5", "文 9"]);
+      expect(order(flowOf(units, hidden))).toEqual(["a-1", "a-5"]);
     });
 
-    it("人の文・別のセッションから届いた文・対処を頼む文・まだ渡っていない知らせは、まとめない", () => {
-      const inputs = [notice(1, 1, { origin: undefined } as never), notice(2, 1, { origin: "session_message" }), notice(3, 1, { answers: ["対処してください"] }), notice(4, 1, { state: "pending" })];
-      expect(flowOf([], inputs).items.map((item) => Object.keys(item)[0])).toEqual(["row", "row", "row", "row"]);
+    it("人の文・別のセッションから届いた文・対処を頼む文は、同じ語があっても今までどおり並べる", () => {
+      const inputs = [notice(1, 1, { origin: undefined } as never), notice(2, 1, { origin: "session_message" }), notice(3, 1, { answers: ["対処してください"] })];
+      expect(flowOf([], inputs).items).toHaveLength(3);
     });
   });
 });

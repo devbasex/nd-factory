@@ -280,7 +280,7 @@ const AUTO_UPDATE_FIELDS = z.strictObject({ enabled: z.boolean() });
 const SESSION_CARRY_FIELDS = z.strictObject({ enabled: z.boolean() });
 
 // この PC の nd ランタイムの版が、休ませる・戻す・切り離す指示を受けられない
-const STOP_UNSUPPORTED = { code: "runtime_outdated", status: 409, when: "always" } as const;
+const STOP_UNSUPPORTED = { code: "runtime_outdated", status: 409, when: "always", ground: "wait" } as const;
 
 export const MACHINE_OPERATIONS = [
   read("machines.list", ["F18"], {
@@ -303,8 +303,8 @@ export const MACHINE_OPERATIONS = [
     after: [{ read: "machines.list", target: "result.item.machine_id" }],
     // machine_key_retired は、止めたキーのフィンガープリントを入れた。だれのキーかは返さない
     reasons: [
-      { code: "machine_limit_reached", when: "always", status: 409 },
-      { code: "machine_key_retired", when: "always", status: 409 },
+      { code: "machine_limit_reached", when: "always", status: 409, ground: "capacity" },
+      { code: "machine_key_retired", when: "always", status: 409, ground: "identity" },
     ],
     examples: {
       normal: CREATED.map((m, k) => ({
@@ -331,7 +331,7 @@ export const MACHINE_OPERATIONS = [
     item: itemWith(DELETE_FIELDS, { machine_id: idOf("mch"), connected: CONNECTED_DETACH.optional(), idempotency_key: uuidValue }),
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch"), secret_names: z.array(secretName) })),
-    reasons: [FEATURE_DISABLED, STOP_UNSUPPORTED, { code: "detach_changes_mismatch", when: "always", status: 409 }],
+    reasons: [FEATURE_DISABLED, STOP_UNSUPPORTED, { code: "detach_changes_mismatch", when: "always", status: 409, ground: "irreversible" }],
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, secret_names: ["ACME_API_TOKEN"] } }], edge: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, secret_names: [] } }] },
   }),
   // 反映先を持たない。フロントは確定の後に読み直す
@@ -357,7 +357,7 @@ export const MACHINE_OPERATIONS = [
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch"), version: z.string().min(1).max(64) })),
     // 入れる新しい版が無いか、この PC の版がフロントからの更新を受けられない
-    reasons: [{ code: "runtime_update_unavailable", when: "always", status: 409 }],
+    reasons: [{ code: "runtime_update_unavailable", when: "always", status: 409, ground: "wait" }],
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, version: "0.2.2" } }], edge: [] },
   }),
   humanUpdate("machine_auto_update.update", ["F18"], "machines.list", {}, {

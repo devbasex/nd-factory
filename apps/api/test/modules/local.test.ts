@@ -2,6 +2,7 @@ import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { chunkCodec, connectionCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, readMarkCodec, sessionContainerCodec, statusCodec, type ChunkRow, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Principal } from "@nd-factory/core/auth";
+import { triageReportText } from "@nd-factory/contracts/triage";
 import { createClock } from "@nd-factory/core/clock";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, KeyCondition, StoredRow } from "@nd-factory/core/db";
@@ -1924,6 +1925,22 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     expect(await report("delivered")).toEqual(["recorded"]);
     expect(await report("pending")).toEqual(["closed"]);
     expect(ids(await list({ messages: true }))).toEqual([1, 3, 4].map(inputId));
+  });
+
+  it("待っている返事の要らない知らせは、同じ会話の後の文の後に返す。渡し始めた知らせは追い越さない（#3601）", async () => {
+    const s = await online();
+    const notice = triageReportText([{ outcome: "answered", title: "見本", repository: "acme/web", issue: null, reason: null }])!;
+    seedInput(s.e, 1, { question_id: null, origin: "ask_conversation", answers: [notice] });
+    seedInput(s.e, 2, { question_id: null });
+    const ids = async () => ((await s.step(INPUTS_PATH, { messages: true, origins: true })).body["inputs"] as { input_id: string }[]).map((i) => i.input_id);
+    const report = async (n: number, state: string) => expect((await s.step(RESULTS_PATH, { results: [{ input_id: inputId(n), state }] })).body["results"]).toEqual(["recorded"]);
+    expect(await ids()).toEqual([inputId(2)]);
+    await report(2, "claimed");
+    await report(2, "delivered");
+    expect(await ids()).toEqual([inputId(1)]);
+    await report(1, "claimed");
+    seedInput(s.e, 3, { question_id: null });
+    expect(await ids()).toEqual([inputId(1)]);
   });
 
   it("命令の印の付いた入力は、印を読める版にだけ印ごと渡し、前の版には渡さない。同じ会話の次の文は命令が終わるまで待つ（#1492）", async () => {

@@ -1,5 +1,6 @@
 import { landingForm } from "@nd-factory/contracts/hook-notice";
 import { splitImageLines } from "@nd-factory/contracts/image-lines";
+import { isNoReplyNotice } from "@nd-factory/contracts/triage";
 import type { ListRow } from "../../app/operations.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 
@@ -41,6 +42,9 @@ export const typedTextOf = (unitText: string, input: SentInput): string => textO
 
 /** フロントから送った文か（問いへの答えと、応答の停止を除く） */
 export const isMessage = (input: SentInput): boolean => input.question_id === null && input.interrupt !== true;
+
+/** 欄の上の行と、取り消し・止める操作の対象にする文か。人の文でも対処を頼む文でもない、シークレットを渡した知らせと、返事の要らない知らせを除く（#3601） */
+export const isActionable = (input: SentInput): boolean => isMessage(input) && input.origin !== "secrets_given" && !isNoReplyNotice(input);
 
 /** まだ読み込んでいない前の会話があるとき、読み込んだ会話の始まりの時刻。前の会話が無いか、時刻が分からなければ null */
 export function loadedSince(units: readonly DisplayUnit[], hasOlder: boolean): number | null {

@@ -2,7 +2,8 @@ import { z } from "zod";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, okItem, okList } from "../operation.ts";
-import { PLUGIN_CONTENTS_MAX, PLUGIN_FOLDERS_MAX, PLUGIN_PROBLEMS, PLUGIN_UNPLACED_REASONS, pluginName, pluginPath } from "../plugins.ts";
+import { PLUGIN_CONTENTS_MAX, PLUGIN_FOLDERS_MAX, PLUGIN_PROBLEMS, PLUGIN_UNPLACED_REASONS, type PluginProblem, pluginName, pluginPath } from "../plugins.ts";
+import type { ReasonDef } from "../reasons.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { secretName } from "../rows/secrets.ts";
 import { pluginRow } from "../rows/users.ts";
@@ -120,14 +121,21 @@ const CHANGED: Record<string, AfterChange> = Object.fromEntries([...PLUGINS, ...
 const changed = ({ plugin_id, name, commit_sha, version: v }: ListedRow) => one({ plugin_id, name, commit_sha, version: v });
 
 // 委任の範囲の外にも効くものを、委任から変えられない
-const SCOPE = { code: "scope_insufficient", status: 403, when: "always", keepsAccess: true } as const;
+const SCOPE = { code: "scope_insufficient", status: 403, when: "always", ground: "identity", keepsAccess: true } as const;
 // リポジトリを読むときの理由。読めないリポジトリは、無いリポジトリと同じ not_found で断る
 const OPENING = [
-  { code: "github_app_unconfigured", status: 409, when: "always" },
-  { code: "github_rate_limited", status: 503, when: "always" },
+  { code: "github_app_unconfigured", status: 409, when: "always", ground: "off" },
+  { code: "github_rate_limited", status: 503, when: "always", ground: "wait" },
 ] as const;
+const PROBLEM_GROUNDS = {
+  plugin_invalid: "corruption",
+  plugin_too_large: "capacity",
+  reserved_name: "corruption",
+  plugin_needs_writable_folder: "corruption",
+  plugin_needs_secret_setting: "visibility",
+} as const satisfies Record<PluginProblem, ReasonDef["ground"]>;
 // 足すか更新するときの理由
-const READING = [...OPENING, ...PLUGIN_PROBLEMS.map((code) => ({ code, status: 409, when: "always" }) as const), { code: "name_taken", status: 409, when: "always" }] as const;
+const READING = [...OPENING, ...PLUGIN_PROBLEMS.map((code) => ({ code, status: 409, when: "always", ground: PROBLEM_GROUNDS[code] }) as const), { code: "name_taken", status: 409, when: "always", ground: "corruption" }] as const;
 
 const target = { plugin_id: idOf("plg") };
 const AUDITED = { auditKeys: ["plugin_id"] } as const;
@@ -144,9 +152,9 @@ export const PLUGIN_OPERATIONS = [
       FEATURE_DISABLED,
       ...OPENING,
       // その SHA が無いか、path の下に、見せるフォルダが 1 つも無い
-      { code: "plugin_invalid", status: 409, when: "always" },
+      { code: "plugin_invalid", status: 409, when: "always", ground: "corruption" },
       // ファイルが多すぎて、GitHub が一覧を途中で切った
-      { code: "plugin_too_large", status: 409, when: "always" },
+      { code: "plugin_too_large", status: 409, when: "always", ground: "capacity" },
     ],
     examples: {
       normal: [
@@ -169,7 +177,7 @@ export const PLUGIN_OPERATIONS = [
     result: okList(catalogEntry),
     rowId: "name",
     // catalog_unavailable: 公式の一覧を今読めず、前の写しも無い
-    reasons: [FEATURE_DISABLED, { code: "catalog_unavailable", status: 503, when: "always" }],
+    reasons: [FEATURE_DISABLED, { code: "catalog_unavailable", status: 503, when: "always", ground: "wait" }],
     examples: {
       normal: [
         list([
@@ -194,7 +202,7 @@ export const PLUGIN_OPERATIONS = [
   write("plugins.create", ["F2"], "manage", { ...IDEMPOTENT, ...AUDITED }, {
     item: z.strictObject({ repository: githubRepo, path: pluginPath, commit_sha: commitSha, idempotency_key: uuidValue }),
     sameTarget: ["repository", "path"],
-    reasons: [FEATURE_DISABLED, SCOPE, { code: "plugin_limit", status: 409, when: "always" }, ...READING],
+    reasons: [FEATURE_DISABLED, SCOPE, { code: "plugin_limit", status: 409, when: "always", ground: "capacity" }, ...READING],
     result: okItem(changedRow),
     after: [{ read: "plugins.list", target: "result.item.plugin_id" }],
     examples: { normal: CREATED.map(changed), edge: [] },

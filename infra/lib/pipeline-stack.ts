@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { brotliCompressSync } from "node:zlib";
+import { DEPLOY_INTERVAL_MINUTES, DEPLOY_PATHS } from "@nd-factory/contracts/deploy-batching";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { Duration, Stack, type StackProps } from "aws-cdk-lib";
 import { type BuildEnvironmentVariable, BuildEnvironmentVariableType, BuildSpec, ComputeType, LinuxArmBuildImage, LinuxBuildImage, PipelineProject } from "aws-cdk-lib/aws-codebuild";
 import {
   Artifact,
+  type Conditions,
   ExecutionMode,
   GlobalVariables,
   Pipeline,
@@ -13,12 +15,15 @@ import {
   ProviderType,
   Result,
   RetryMode,
+  type StageProps,
+  Rule as StageRule,
 } from "aws-cdk-lib/aws-codepipeline";
 import {
   CodeBuildAction,
   CodeStarConnectionsSourceAction,
 } from "aws-cdk-lib/aws-codepipeline-actions";
 import { CfnConnection } from "aws-cdk-lib/aws-codestarconnections";
+import { Rule, Schedule } from "aws-cdk-lib/aws-events";
 import { LambdaFunction, SnsTopic } from "aws-cdk-lib/aws-events-targets";
 import { Effect, PolicyStatement, Role, ServicePrincipal } from "aws-cdk-lib/aws-iam";
 import { Code, Function as LambdaCode, Runtime } from "aws-cdk-lib/aws-lambda";
@@ -32,6 +37,7 @@ import { buildSync } from "esbuild";
 import { appExecutionPolicy, appLocalExecutionPolicy, appPermissionsBoundary } from "./app-bootstrap-template.ts";
 import { type GuardConfig, policyDigest } from "./assembly-check.ts";
 import { ASSEMBLY_DIGEST_SHELL } from "./assembly-digest.ts";
+import { deployGateCode, GATE_PIPELINE_ENV, GATE_STAGE_ENV } from "./deploy-gate.ts";
 import { DEPLOY_STALL_CODE, STALL_TOPIC_ENV } from "./deploy-stall.ts";
 import { addCheckRole } from "./check-role.ts";
 import { addLogGroups } from "./log-groups.ts";
@@ -80,8 +86,9 @@ const INFRA_DIR = '"$CODEBUILD_SRC_DIR/infra"';
 // 準備と反映のプロジェクトの実行の環境
 const BUILD_ENVIRONMENT = { buildImage: LinuxBuildImage.STANDARD_7_0, computeType: ComputeType.SMALL };
 
-// セッションのイメージの段の変数の名前空間。準備の設定から #{SessionImage.SESSION_IMAGE} で読む
-const SESSION_IMAGE_NAMESPACE = "SessionImage";
+// 組み立てが要るかを見る段の変数の名前空間。イメージの段に入る条件が #{SessionImageCheck.IMAGE_BUILD_NEEDED} で読む
+const IMAGE_CHECK_NAMESPACE = "SessionImageCheck";
+const IMAGE_BUILD_NEEDED = "IMAGE_BUILD_NEEDED";
 // ECR Public の置き場と認証は us-east-1 にだけある
 const ECR_PUBLIC_REGION = "us-east-1";
 // セッションのイメージを組み立てる CPU ごとの実行の環境（apps/nd-runtime/scripts/session-image.ts の CPU の名前）。docker を使うので特権で動かす
@@ -90,11 +97,11 @@ const IMAGE_ENVIRONMENTS = {
   amd64: { buildImage: LinuxBuildImage.STANDARD_7_0, computeType: ComputeType.SMALL, privileged: true },
 } as const;
 type ImageArch = keyof typeof IMAGE_ENVIRONMENTS;
-type ImageStep = ImageArch | "publish" | "prune";
+type ImageStep = "check" | ImageArch | "publish" | "prune";
 // 置き場の名前を受ける環境変数。手順に値を書かない
 const IMAGE_REPOSITORY_ENV = "SESSION_IMAGE_REPOSITORY";
-// 置いたイメージの名前（ダイジェストつき）の変数。まとめ（publish）が出し、片付け（prune）が環境変数で受ける
-const SESSION_IMAGE_ENV = "SESSION_IMAGE";
+// 置いたイメージの名前（ダイジェストつき）の変数。準備が置き場から読んで束ねる nd ランタイムに入れ、片付け（prune）が環境変数で受ける
+const SESSION_IMAGE_ENV = "ND_SESSION_IMAGE";
 const SESSION_IMAGE_SCRIPT = "apps/nd-runtime/scripts/session-image.ts";
 
 // Docker Hub へのログイン。printf はシェルの組み込みなので、token はどのコマンドの引数にも入らない
@@ -114,19 +121,23 @@ function ecrPublicRepositoryName(repository: string): string {
   return repository.split("/").slice(2).join("/");
 }
 
-// セッションのイメージの段の手順。CPU ごとのイメージを組み立てて置くか（arch）、2 つを 1 つのタグにまとめてダイジェストを出すか（publish）、
+// 置き場 1 つのイメージの一覧を読む許可
+const readImages = (repositoryArn: string) => new PolicyStatement({ actions: ["ecr-public:DescribeImages"], resources: [repositoryArn] });
+
+// セッションのイメージの段の手順。組み立てが要るかを変数に出すか（check）、CPU ごとのイメージを組み立てて置くか（arch）、2 つを 1 つのタグにまとめるか（publish）、
 // 反映の後に古いイメージを消す（prune）。
 // dockerHub が真なら、土台のイメージを取る前に Docker Hub へログインする
 function sessionImageBuildSpec(step: ImageStep, dockerHub: boolean): BuildSpec {
   const commands: Record<ImageStep, string> = {
+    check: `${IMAGE_BUILD_NEEDED}="$(node ${SESSION_IMAGE_SCRIPT} check "$${IMAGE_REPOSITORY_ENV}")"`,
     arm64: `node ${SESSION_IMAGE_SCRIPT} build "$${IMAGE_REPOSITORY_ENV}" arm64`,
     amd64: `node ${SESSION_IMAGE_SCRIPT} build "$${IMAGE_REPOSITORY_ENV}" amd64`,
-    publish: `${SESSION_IMAGE_ENV}="$(node ${SESSION_IMAGE_SCRIPT} publish "$${IMAGE_REPOSITORY_ENV}")"`,
+    publish: `node ${SESSION_IMAGE_SCRIPT} publish "$${IMAGE_REPOSITORY_ENV}"`,
     prune: `node ${SESSION_IMAGE_SCRIPT} prune "$${IMAGE_REPOSITORY_ENV}" "$${SESSION_IMAGE_ENV}"`,
   };
   return BuildSpec.fromObject({
     version: "0.2",
-    env: { shell: "bash", ...(step === "publish" ? { "exported-variables": [SESSION_IMAGE_ENV] } : {}) },
+    env: { shell: "bash", ...(step === "check" ? { "exported-variables": [IMAGE_BUILD_NEEDED] } : {}) },
     phases: {
       install: {
         "runtime-versions": { nodejs: 22 },
@@ -135,10 +146,11 @@ function sessionImageBuildSpec(step: ImageStep, dockerHub: boolean): BuildSpec {
       },
       build: {
         commands: [
-          `aws ecr-public get-login-password --region ${ECR_PUBLIC_REGION} | docker login --username AWS --password-stdin public.ecr.aws`,
+          // 組み立てが要るかは、docker を使わずに置き場の一覧だけで決まる
+          ...(step === "check" ? [] : [`aws ecr-public get-login-password --region ${ECR_PUBLIC_REGION} | docker login --username AWS --password-stdin public.ecr.aws`]),
           ...(dockerHub ? [DOCKERHUB_LOGIN] : []),
           commands[step],
-          ...(step === "publish" ? [`echo "セッションのイメージ $${SESSION_IMAGE_ENV}"`] : []),
+          ...(step === "check" ? [`echo "イメージの組み立てが要るか: $${IMAGE_BUILD_NEEDED}"`] : []),
         ],
       },
     },
@@ -161,6 +173,7 @@ export function cdkCliVersion(): string {
 // アプリのスタックだけを合成して差分と要約値を作る
 export function prepareBuildSpec(s: Settings, appStack: string): BuildSpec {
   const parameter = settingsParameterName(s);
+  const image = s.pipeline?.session_image !== undefined;
   return BuildSpec.fromObject({
     version: "0.2",
     env: {
@@ -174,6 +187,7 @@ export function prepareBuildSpec(s: Settings, appStack: string): BuildSpec {
         "SETTINGS_VERSION",
         "SETTINGS_SHA256",
         RELEASE_SEQUENCE_ENV,
+        ...(image ? [SESSION_IMAGE_ENV] : []),
       ],
     },
     phases: {
@@ -194,6 +208,8 @@ export function prepareBuildSpec(s: Settings, appStack: string): BuildSpec {
           "mkdir -p infra/approval",
           // 食い違いで合成へ進まないよう、ほかの命令とつながずに打つ
           "npm run ndf-contract -- --summary infra/approval/ndf-contract.md",
+          // 束ねる nd ランタイムに、置き場にある今のイメージの名前を入れる。PC はそれを取り、組み立てない。イメージの段を飛ばしたときは、前のイメージの名前になる
+          ...(image ? [`${SESSION_IMAGE_ENV}="$(node ${SESSION_IMAGE_SCRIPT} resolve "$${IMAGE_REPOSITORY_ENV}")"`, `export ${SESSION_IMAGE_ENV}`] : []),
           "npm run build:web",
           `cd ${INFRA_DIR} && ND_SETTINGS=${SETTINGS_COPY} ND_STACKS=app npx --no-install cdk synth -q -o cdk.out`,
           `cd ${INFRA_DIR} && mkdir -p approval && set -o pipefail && npx --no-install cdk diff --app cdk.out --method=template ${appStack} 2>&1 | tee approval/diff.txt`,
@@ -384,16 +400,15 @@ export class PipelineStack extends Stack {
     const source = new Artifact("Source");
     const assembly = new Artifact("Assembly");
 
-    const imageActions = p.session_image ? this.createSessionImageActions(s, p.session_image.repository, source) : null;
     const prepareAction = new CodeBuildAction({
       actionName: "Prepare",
       project: prepareProject,
       input: source,
       outputs: [assembly],
       variablesNamespace: PREPARE_NAMESPACE,
-      // 束ねる nd ランタイムに、置いたセッションのイメージを入れる。PC はそれを取り、組み立てない
-      ...(imageActions ? { environmentVariables: { ND_SESSION_IMAGE: { value: imageActions.published } } } : {}),
     });
+    const imageStages = p.session_image ? this.createSessionImageStages(s, p.session_image.repository, source, prepareAction.variable(SESSION_IMAGE_ENV)) : null;
+    const gateStage = imageStages ? imageStages.check.stageName : "Prepare";
 
     // 反映の直前の検査は始まり方が push のトリガーの実行だけを通すため、ソースの変更の検知は使わない
     const sourceAction = new CodeStarConnectionsSourceAction({
@@ -415,12 +430,12 @@ export class PipelineStack extends Stack {
       triggers: [
         {
           providerType: ProviderType.CODE_STAR_SOURCE_CONNECTION,
-          gitConfiguration: { sourceAction, pushFilter: [{ branchesIncludes: [p.branch] }] },
+          gitConfiguration: { sourceAction, pushFilter: [{ branchesIncludes: [p.branch], filePathsIncludes: [...DEPLOY_PATHS] }] },
         },
       ],
       stages: [
         { stageName: "Source", actions: [sourceAction] },
-        ...(imageActions ? [{ stageName: "SessionImage", actions: imageActions.build }] : []),
+        ...(imageStages ? [imageStages.check, imageStages.build] : []),
         { stageName: "Prepare", actions: [prepareAction] },
         {
           stageName: "Deploy",
@@ -439,11 +454,7 @@ export class PipelineStack extends Stack {
             }),
           ],
         },
-        // 反映が済んでから消す。前の段で止まった実行は何も消さないので、配っている nd ランタイムが指すイメージが残る。
-        // AWS の一時的な混雑で CodeBuild が始まらないことがあるので、失敗したら CodePipeline が 1 回だけやり直す（#3306）
-        ...(imageActions
-          ? [{ stageName: "SessionImagePrune", actions: [imageActions.prune], onFailure: { result: Result.RETRY, retryMode: RetryMode.FAILED_ACTIONS } }]
-          : []),
+        ...(imageStages ? [imageStages.prune] : []),
       ],
     });
 
@@ -465,17 +476,43 @@ export class PipelineStack extends Stack {
     topic.grantPublish(stalled);
     failed.addTarget(new LambdaFunction(stalled));
 
+    this.addDeployGate(names, pipeline, gateStage);
+
     if (p.check_role) addCheckRole(this, s, p.check_role, props.appStackName);
     addLogGroups(this);
 
     applyTags(this, s);
   }
 
-  // セッションのイメージの段（docs/nd-factory/detail/pipeline.md の「セッションのイメージ」）。CPU ごとに組み立てて置き、
-  // 両方が済んだら 1 つのタグにまとめる。反映の後の段で古いイメージを消す。権限は、この置き場 1 つを読むことと、置く（組み立てとまとめ）か消す（片付け）ことだけにする
-  private createSessionImageActions(s: Settings, repository: string, source: Artifact): { build: CodeBuildAction[]; prune: CodeBuildAction; published: string } {
+  // まとめの入口（取る段の次の段の入口）を開け閉めする関数（deploy-gate.ts）。許すのは、このパイプラインの状態を読むことと、この入口 1 つの開け閉めだけ
+  private addDeployGate(names: ReturnType<typeof pipelineResourceNames>, pipeline: Pipeline, gateStage: string): void {
+    const gate = new LambdaCode(this, "DeployGate", {
+      functionName: names.gateFunction,
+      runtime: Runtime.NODEJS_24_X,
+      handler: "index.handler",
+      code: Code.fromInline(deployGateCode(DEPLOY_INTERVAL_MINUTES)),
+      timeout: Duration.seconds(30),
+      environment: { [GATE_PIPELINE_ENV]: names.pipeline, [GATE_STAGE_ENV]: gateStage },
+    });
+    gate.addToRolePolicy(new PolicyStatement({ actions: ["codepipeline:GetPipelineState", "codepipeline:ListActionExecutions"], resources: [pipeline.pipelineArn] }));
+    gate.addToRolePolicy(
+      new PolicyStatement({ actions: ["codepipeline:EnableStageTransition", "codepipeline:DisableStageTransition"], resources: [`${pipeline.pipelineArn}/${gateStage}`] }),
+    );
+    const target = new LambdaFunction(gate);
+    new Rule(this, "DeployGateTick", { ruleName: names.gateTickRule, schedule: Schedule.rate(Duration.minutes(1)), targets: [target] });
+    pipeline.onEvent("DeployGateStarted", {
+      ruleName: names.gateStartedRule,
+      eventPattern: { detailType: ["CodePipeline Stage Execution State Change"], detail: { stage: [gateStage], state: ["STARTED"] } },
+      target,
+    });
+  }
+
+  // セッションのイメージの段（docs/nd-factory/detail/pipeline.md の「セッションのイメージ」）。組み立てが要るかを見て、要るときだけ、
+  // CPU ごとに組み立てて置き、1 つのタグにまとめ、反映の後に古いイメージを消す。要らなければ、組み立てと片付けの段を飛ばす。
+  // 権限は、この置き場 1 つを読むことと、置く（組み立てとまとめ）か消す（片付け）ことだけにする。`distributed` は、準備が nd ランタイムに入れたイメージの名前
+  private createSessionImageStages(s: Settings, repository: string, source: Artifact, distributed: string): Record<"check" | "build" | "prune", StageProps> {
     const names = pipelineResourceNames(s);
-    const repositoryArn = `arn:${this.partition}:ecr-public::${this.account}:repository/${ecrPublicRepositoryName(repository)}`;
+    const repositoryArn = this.ecrPublicArn(repository);
     const project = (step: ImageStep, id: string): PipelineProject => {
       // まとめ（publish）と片付け（prune）は Docker Hub を読まないので、認証情報を渡さない
       const builds = step === "arm64" || step === "amd64";
@@ -483,10 +520,14 @@ export class PipelineStack extends Stack {
       const made = new PipelineProject(this, id, {
         projectName: names.imageProjects[step],
         buildSpec: sessionImageBuildSpec(step, Object.keys(dockerHub).length > 0),
-        environment: builds ? IMAGE_ENVIRONMENTS[step] : { ...BUILD_ENVIRONMENT, privileged: true },
+        environment: builds ? IMAGE_ENVIRONMENTS[step] : { ...BUILD_ENVIRONMENT, privileged: step !== "check" },
         environmentVariables: { [IMAGE_REPOSITORY_ENV]: { value: repository }, ...dockerHub },
         timeout: Duration.minutes(60),
       });
+      if (step === "check") {
+        made.addToRolePolicy(readImages(repositoryArn));
+        return made;
+      }
       // ECR Public の認証。AWS の管理ポリシー（AmazonElasticContainerRegistryPublicFullAccess）と同じく、条件を付けない。
       // sts:AWSServiceName を ecr-public.amazonaws.com に限ると、検証環境で docker login が断られた（#2056）
       made.addToRolePolicy(new PolicyStatement({ actions: ["ecr-public:GetAuthorizationToken", "sts:GetServiceBearerToken"], resources: ["*"] }));
@@ -518,28 +559,58 @@ export class PipelineStack extends Stack {
       project: project("publish", "SessionImagePublishProject"),
       input: source,
       runOrder: 2,
-      variablesNamespace: SESSION_IMAGE_NAMESPACE,
     });
-    const published = publish.variable(SESSION_IMAGE_ENV);
+    const check = new CodeBuildAction({
+      actionName: "Check",
+      project: project("check", "SessionImageCheckProject"),
+      input: source,
+      variablesNamespace: IMAGE_CHECK_NAMESPACE,
+    });
     const prune = new CodeBuildAction({
       actionName: "Prune",
       project: project("prune", "SessionImagePruneProject"),
       input: source,
-      environmentVariables: { [SESSION_IMAGE_ENV]: { value: published } },
+      environmentVariables: { [SESSION_IMAGE_ENV]: { value: distributed } },
     });
-    return { build: [...builds, publish], prune, published };
+    // 組み立てが要ると出たときだけ段に入る。要らなければ段ごと飛ばし、CodeBuild を動かさない
+    const whenNeeded = (name: string): Conditions => ({
+      conditions: [
+        {
+          result: Result.SKIP,
+          rules: [new StageRule({ name, provider: "VariableCheck", version: "1", configuration: { Variable: check.variable(IMAGE_BUILD_NEEDED), Value: "true", Operator: "EQ" } })],
+        },
+      ],
+    });
+    return {
+      check: { stageName: "SessionImageCheck", actions: [check] },
+      build: { stageName: "SessionImage", actions: [...builds, publish], beforeEntry: whenNeeded("BuildNeeded") },
+      // 反映が済んでから消す。前の段で止まった実行は何も消さないので、配っている nd ランタイムが指すイメージが残る。
+      // AWS の一時的な混雑で CodeBuild が始まらないことがあるので、失敗したら CodePipeline が 1 回だけやり直す（#3306）
+      prune: {
+        stageName: "SessionImagePrune",
+        actions: [prune],
+        beforeEntry: whenNeeded("PruneNeeded"),
+        onFailure: { result: Result.RETRY, retryMode: RetryMode.FAILED_ACTIONS },
+      },
+    };
+  }
+
+  private ecrPublicArn(repository: string): string {
+    return `arn:${this.partition}:ecr-public::${this.account}:repository/${ecrPublicRepositoryName(repository)}`;
   }
 
   // 準備のプロジェクトと、その権限
   private createPrepareProject(s: Settings, appStack: string, guard: GuardConfig, settingsParam: StringParameter): PipelineProject {
     const claimTarget: ReleaseClaimTarget = { region: guard.region, account: guard.account, appStack, lookupRole: cdkRoleArn(guard, guard.qualifier, "lookup") };
+    const repository = s.pipeline?.session_image?.repository;
     const prepareProject = new PipelineProject(this, "PrepareProject", {
       projectName: pipelineResourceNames(s).prepareProject,
       buildSpec: prepareBuildSpec(s, appStack),
       environment: BUILD_ENVIRONMENT,
-      environmentVariables: { ...dockerHubVariables(s), [RELEASE_CLAIM_ENV]: { value: this.toJsonString(claimTarget) } },
+      environmentVariables: { ...dockerHubVariables(s), ...(repository === undefined ? {} : { [IMAGE_REPOSITORY_ENV]: { value: repository } }), [RELEASE_CLAIM_ENV]: { value: this.toJsonString(claimTarget) } },
       timeout: Duration.minutes(30),
     });
+    if (repository !== undefined) prepareProject.addToRolePolicy(readImages(this.ecrPublicArn(repository)));
     // 読むだけ: 設定のパラメーターと、差分のための lookup の役割
     prepareProject.addToRolePolicy(
       new PolicyStatement({ actions: ["ssm:GetParameter"], resources: [settingsParam.parameterArn] }),

@@ -5,7 +5,7 @@ import type { GithubApp } from "../projects/github-app.ts";
 import { repositoriesOf } from "../projects/rows.ts";
 import type { FeatureFlags } from "../saas/flags.ts";
 import { readMaterial } from "./material.ts";
-import { isWaitOf, openRows, sessionWaits, startOf, stateOf } from "./waiting.ts";
+import { isOpenToAnswer, isWaitOf, openRows, sessionWaits, startOf } from "./waiting.ts";
 
 // 依頼を人が今答えられるか（docs/nd-factory/detail/decisions.md の「人が今答えられるものだけを出す」）。
 // 一覧（approvals.list）・待つ数・詳細・通知が、どれもここを通って同じ判定（contracts の isAnswerable）を使う
@@ -79,18 +79,19 @@ export const requestAnswerable = (waited: boolean, pr: number | undefined | null
   isAnswerable({ kind: "request", waited, held, pull: pr === undefined || pr === null ? null : { asked_head: askedHead, now } });
 
 /**
- * 同じ承認か。PR を持つ依頼は同じリポジトリの同じ PR の同じ区分、PR を持たない依頼は同じ区分の同じ資料（要約値）。
+ * 同じセッションが出した同じ承認か。別のセッションの依頼は、同じ PR でもそれぞれが答えを待つので、違う承認とする（#3558）。PR を持つ依頼は同じリポジトリの同じ PR の同じ区分、PR を持たない依頼は同じ区分の同じ資料（要約値）。
  * 持ち主だけが読める依頼は、同じ持ち主の依頼とだけ比べる（ほかの人の依頼を取り消さず、あることも伝えない）
  */
 const sameRequest = (a: ApprovalRow, b: ApprovalRow): boolean =>
   a.project_id === b.project_id &&
+  a.origin?.container_id === b.origin?.container_id &&
   a.gate === b.gate &&
   ((a.owner_only !== true && b.owner_only !== true) || a.origin?.owner_id === b.origin?.owner_id) &&
   (a.pr === undefined ? b.pr === undefined && a.material_digest === b.material_digest : a.pr === b.pr && repositoryOf(a)?.toLowerCase() === repositoryOf(b)?.toLowerCase());
 
 /**
  * 依頼を出した実行がもう待っていない理由。待っていれば null（#1181）。not_waiting は待ちの行が無い（コンテナが止まった・計画を移したなど）、
- * replaced は同じ承認を後から別の依頼が出し直し、そちらを待っている（前の依頼へ答えても、待つ実行へは届かない）。
+ * replaced は同じ承認を同じセッションが後から別の依頼で出し直し、そちらを待っている（前の依頼へ答えても、待つ実行へは届かない）。
  * waiting は同じプロジェクトの待っている依頼で、後から出し直した依頼を探す
  */
 export async function notWaitedOf(db: Db, row: ApprovalRow, waiting: readonly ApprovalRow[], read = sessionWaits): Promise<"not_waiting" | "replaced" | null> {
@@ -111,12 +112,12 @@ export async function isHandledElsewhere({ db, flags }: AwaitDeps, row: Approval
 }
 
 /**
- * GitHub を読まずに分かる分だけで、依頼が人を待っているか。待っていない依頼と、ほかの所で受け持っている依頼（isHandledElsewhere）は偽。
+ * GitHub を読まずに分かる分だけで、依頼が人を待っているか。待っていない依頼と、確かめられない依頼と、ほかの所で受け持っている依頼（isHandledElsewhere）は偽。
  * PR を持つ依頼が今答えられるか（先頭と CI）は answerableNow が決める。waiting は notWaitedOf と同じ。
  * nowMs は今の時刻で、捌く者を待つ期限と比べる（読むたびに比べるので、期限を過ぎた依頼は見張りなしに人へ出る）
  */
 export async function awaitsPerson(deps: AwaitDeps, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<boolean> {
-  if (stateOf(row) !== "waiting") return false;
+  if (!isOpenToAnswer(row)) return false;
   return requestAnswerable((await notWaitedOf(deps.db, row, waiting, deps.reads?.sessionWaits)) === null, null, null, null, await isHandledElsewhere(deps, row, nowMs));
 }
 

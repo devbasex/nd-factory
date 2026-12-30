@@ -1,4 +1,5 @@
 import type { MachineInput, MessageState } from "@nd-factory/contracts/machine-endpoint";
+import { triageReportText } from "@nd-factory/contracts/triage";
 import { describe, expect, it } from "vitest";
 import { planMessages } from "../src/messages.ts";
 import { createRelayedSessions, followSwitches, SWITCH_WAIT_MS } from "../src/relay-switch.ts";
@@ -83,6 +84,31 @@ describe("切り替えの途中の文", () => {
     expect(planAt(relayed, 1_000, input("a")).results).toEqual([]);
     await relayed.update([notice("c", ["a", "b"], "2026-12-10T02:00:00Z")], [phase("c", "idle")], 2_000);
     expect(planAt(relayed, 2_000, input("a", "claimed"), [phase("c", "idle")]).place).toMatchObject([{ session_id: "c" }]);
+  });
+
+  describe("返事の要らない知らせ（#3601）", () => {
+    const report = triageReportText([{ outcome: "answered", title: "見本", repository: "acme/web", issue: null, reason: null }])!;
+    const told = (state: MachineInput["state"] = "pending", over: Partial<MachineInput> = {}): MachineInput => ({ ...input("a", state), input_id: "inp_0190a0b0-0000-7000-8000-000000000002", origin: "ask_conversation", answers: [report], ...over });
+    const plan = (inputs: MachineInput[], states: ReturnType<typeof phase>[]) => planMessages(inputs, states, { ...watch().view(0), lost: () => false });
+
+    it("会話が文を受け取れない間は、失敗にせず渡す前のまま待たせ、受け取れるようになったら渡す", () => {
+      for (const states of [[], [phase("a", "closed")]]) {
+        expect(plan([told()], states)).toEqual({ results: [], place: [] });
+        expect(plan([told("claimed")], states)).toEqual({ results: [{ input_id: told().input_id, state: "pending" }], place: [] });
+      }
+      expect(plan([told()], [phase("a", "idle")]).results).toEqual([{ input_id: told().input_id, state: "claimed" }]);
+      expect(plan([told("claimed")], [phase("a", "idle")]).place).toEqual([told("claimed")]);
+    });
+
+    it("対処を頼む文・人の文・別のセッションから届いた文は、今までどおり渡せなかったと返す", () => {
+      for (const one of [told("pending", { answers: ["対処してください"] }), told("pending", { origin: undefined }), told("pending", { origin: "session_message" })]) {
+        expect(plan([one], []).results).toEqual([{ input_id: one.input_id, state: "failed", failure: "not_delivered" }]);
+      }
+    });
+
+    it("待っている知らせは、同じ会話の後の文を止めない", () => {
+      expect(plan([told(), input("a")], []).results).toEqual([{ input_id: input("a").input_id, state: "failed", failure: "not_delivered" }]);
+    });
   });
 
   describe("セッションのコンテナが止まっている間（#849）", () => {

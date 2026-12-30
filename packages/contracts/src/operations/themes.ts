@@ -108,9 +108,9 @@ const DETAIL: z.infer<typeof themeDetail> = {
 
 // documents_unreadable は GitHub App がリポジトリの中身を読めない（権限・導入の範囲・止められた導入）、version_not_found は設定したブランチが無い
 const REASONS = [
-  { code: "documents_unreadable", status: 409, when: "always" },
-  { code: "version_not_found", status: 409, when: "always" },
-  { code: "github_rate_limited", status: 503, when: "always" },
+  { code: "documents_unreadable", status: 409, when: "always", ground: "wait" },
+  { code: "version_not_found", status: 409, when: "always", ground: "corruption" },
+  { code: "github_rate_limited", status: 503, when: "always", ground: "wait" },
 ] as const;
 
 // 本人の導入で読める、ndf-home の名前（ndf-home・ndf-home-<番号>）のリポジトリ 1 つ。印と中身の有無で、つなぐか作るかを決める
@@ -119,13 +119,13 @@ const ndfHomeRow = z.strictObject({ github_repo: githubRepo, mark: z.enum(NDF_HO
 
 // 登録と、別のリポジトリへの変更を断る理由
 const REGISTER_REFUSED = [
-  { code: "team_not_solo", status: 409, when: "always" },
-  { code: "work_repository_exists", status: 409, when: "always" },
-  { code: "repository_not_allowed", status: 409, when: "always" },
+  { code: "team_not_solo", status: 409, when: "always", ground: "visibility" },
+  { code: "work_repository_exists", status: 409, when: "always", ground: "corruption" },
+  { code: "repository_not_allowed", status: 409, when: "always", ground: "identity" },
   // GitHub で private と確かめられない（公開・組織の内部への公開を含む。I38）
-  { code: "repository_not_private", status: 409, when: "always" },
+  { code: "repository_not_private", status: 409, when: "always", ground: "visibility" },
   // 呼び出した人に見えるプロジェクトが、もう登録している。そのチームの人に見えてしまう
-  { code: "repository_in_project", status: 409, when: "always" },
+  { code: "repository_in_project", status: 409, when: "always", ground: "visibility" },
   PRIMARY_TAKEN,
   REPOSITORY_IS_DOCUMENT_PLACE,
 ] as const;
@@ -136,7 +136,7 @@ export const THEME_OPERATIONS = [
     item: z.strictObject({ team_id: idOf("team") }),
     result: okList(ndfHomeRow),
     rowId: "github_repo",
-    reasons: [{ code: "team_not_solo", status: 409, when: "always" }, { code: "github_rate_limited", status: 503, when: "always" }],
+    reasons: [{ code: "team_not_solo", status: 409, when: "always", ground: "visibility" }, { code: "github_rate_limited", status: 503, when: "always", ground: "wait" }],
     examples: {
       normal: [list([{ github_repo: "example-user/ndf-home", mark: "current", empty: false, private: true }])],
       edge: [

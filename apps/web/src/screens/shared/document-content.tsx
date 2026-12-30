@@ -8,7 +8,10 @@ import type { Approval } from "./approval-material.tsx";
 // 長い抜粋は初めの数行だけを出し、続きは折り畳む。中身を持たない前の版の資料は、抜粋があればそれだけを出す。
 // Markdown の資料（Issue と PR の本文・.md のファイル）の抜粋は、文書と同じ部品で描き、ブロックの切れ目で切る（#1661）。ほかは等幅のまま出す
 
+/** @internal */
 export type DocumentEvidence = NonNullable<Approval["relay"]>["evidence"][number];
+/** 中身を出すのに要る欄。取り次ぎの資料の読む資料と、質問の根拠のどちらも持つ */
+export type ShownEvidence = Omit<DocumentEvidence, "kind" | "title"> & { readonly kind: string };
 type Content = NonNullable<DocumentEvidence["content"]>;
 type Pull = Extract<Content, { kind: "pull" }>;
 
@@ -66,7 +69,7 @@ export function splitMarkdownExcerpt(excerpt: string): { readonly head: string; 
 export function ExcerptBody({ text, markdown }: { text: string; markdown: boolean }) {
   return markdown ? (
     <div className="nd-excerpt" data-format="markdown">
-      <DocumentBody markdown={text} links="app-or-github" />
+      <DocumentBody markdown={text} links="app-or-web-confirm" />
     </div>
   ) : (
     <div className="nd-scroll nd-code nd-excerpt">
@@ -124,7 +127,7 @@ function Excerpt({ excerpt, markdown }: { excerpt: string; markdown: boolean }) 
 }
 
 /** 読む資料 1 件の中身 */
-export function DocumentContent({ evidence: { kind, ref, url, content, excerpt, clipped, redacted } }: { evidence: DocumentEvidence }) {
+export function DocumentContent({ evidence: { kind, ref, url, content, excerpt, clipped, redacted } }: { evidence: ShownEvidence }) {
   const { t } = useI18n();
   if (content?.kind === "unavailable") {
     return (
@@ -139,7 +142,7 @@ export function DocumentContent({ evidence: { kind, ref, url, content, excerpt, 
       {content?.kind === "pull" || content?.kind === "commit" ? <Changes changes={content.changes} /> : null}
       {content?.kind === "pull" ? <PullState ci={content.ci} reviews={content.reviews} /> : null}
       {excerpt === "" ? null : <Excerpt excerpt={excerpt} markdown={isMarkdownEvidence(kind, ref)} />}
-      {clipped ? <p className="nd-note">{t("local.outline.content.clipped")}</p> : null}
+      {clipped ? <p className="nd-note">{t(url === null ? "local.ask.clipped" : "local.outline.content.clipped")}</p> : null}
       {redacted ? <p className="nd-note">{t("local.ask.redacted")}</p> : null}
     </>
   );

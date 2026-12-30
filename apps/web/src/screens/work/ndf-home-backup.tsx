@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { useLocation } from "react-router";
 import type { FrameState, OneItem, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -10,7 +10,7 @@ import { Loading } from "../../ui/loading.tsx";
 import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import type { DisplaySettings } from "../me.tsx";
-import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
+import { type ReadSpec, type ScreenReadView, useScreenRead, valueOf } from "../shared/read.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { hasRemaining, NdfHomeImport } from "./ndf-home-import.tsx";
@@ -36,6 +36,50 @@ function isListedAtOnce(value: Backup): boolean {
   if (backup.state === "stopped") return false;
   const isOwn = files.every((file) => file.state !== "read" || file.written_at === backup.written_at);
   return isOwn ? backup.state === "written" && differences.length > 0 : hasRemaining(value);
+}
+
+/** 控えの状態と、最後に書いた時刻。children は、その状態で行える操作 */
+function BackupState({ backup: { state, written_at }, children }: { backup: Backup["backup"]; children: ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <p data-backup-state={state}>
+        <StatusBadge tone={TONES[state]} labelKey={`screens.work.backup.state.${state}`} />
+      </p>
+      {written_at === null ? null : (
+        <p data-part="backup-written-at">
+          {t("screens.work.backup.writtenAt")} <TimeText iso={written_at} mode="absolute" />
+        </p>
+      )}
+      <p className="nd-note">{t(`screens.work.backup.note.${state}`)}</p>
+      {children}
+    </>
+  );
+}
+
+/** 止まった控えの「取り込む」と「こちらで上書きする」。差分を選んでもらっている間（onImport が null）は、上書きだけを出す */
+function StoppedActions({ online, disabled, onImport, onOverwrite }: { online: boolean; disabled: boolean; onImport: (() => void) | null; onOverwrite: () => void }) {
+  const { t } = useI18n();
+  return (
+    <p>
+      {onImport === null ? null : (
+        <Button variant="primary" needsConnection={!online} disabled={disabled} onClick={onImport}>
+          {t("screens.work.import.action")}
+        </Button>
+      )}
+      <Button needsConnection={!online} disabled={disabled} onClick={onOverwrite}>
+        {t("screens.work.backup.overwrite.action")}
+      </Button>
+    </p>
+  );
+}
+
+/** 控えを読めていない間の表示。写しがあれば、つながらないことは出さない */
+function BackupReadState({ read, isMissing }: { read: ScreenReadView<Backup | null>; isMissing: boolean }) {
+  const { t } = useI18n();
+  if (read.kind === "loading" || read.kind === "held") return <Loading />;
+  if (read.kind === "error") return <ErrorNotice code={read.reason ?? "unavailable"} onRetry={read.reload} />;
+  return read.kind === "offline" && isMissing ? <p className="nd-note">{t("state.offlineNotCached")}</p> : null;
 }
 
 type Props = { client: RouteClient<"R14">; io: ScreenIo; frame: FrameState; projectId: string; onSettings?: ((settings: DisplaySettings) => void) | undefined };
@@ -71,44 +115,26 @@ export function NdfHomeBackup({ client, io, frame, projectId, onSettings }: Prop
   };
   // 取り込みを終えたことを知らせる。取り込んでいないものが残っていれば、サーバーが断り、控えは止まったままになる
   const finish = (seen: string) => finishing.run("settings_backups.complete_import", { commit: seen }, { ids: { project_id: projectId } }, "screens.work.import.completed", () => setIsImporting(false));
-  const { backup, commit } = value ?? { backup: null, commit: null };
+  // 止まった控えのコミット。止まっていなければ null
+  const stopped = value?.backup.state === "stopped" ? value.commit : null;
+  const remains = value !== null && hasRemaining(value);
   // 止まった控えの差分を出して、選んでもらっている間
-  const isChoosing = value !== null && value.backup.state === "stopped" && isImporting && hasRemaining(value);
+  const isChoosing = value?.backup.state === "stopped" && isImporting && remains;
   return (
     <section data-section="work-backup" aria-label={t("screens.work.backup.title")}>
       <h2>{t("screens.work.backup.title")}</h2>
-      {read.kind === "loading" || read.kind === "held" ? <Loading /> : null}
-      {read.kind === "offline" && value === null ? <p className="nd-note">{t("state.offlineNotCached")}</p> : null}
-      {read.kind === "error" ? <ErrorNotice code={read.reason ?? "unavailable"} onRetry={read.reload} /> : null}
-      {backup === null ? null : (
-        <>
-          <p data-backup-state={backup.state}>
-            <StatusBadge tone={TONES[backup.state]} labelKey={`screens.work.backup.state.${backup.state}`} />
-          </p>
-          {backup.written_at === null ? null : (
-            <p data-part="backup-written-at">
-              {t("screens.work.backup.writtenAt")} <TimeText iso={backup.written_at} mode="absolute" />
-            </p>
+      <BackupReadState read={read} isMissing={value === null} />
+      {value === null ? null : (
+        <BackupState backup={value.backup}>
+          {stopped === null ? null : (
+            <StoppedActions
+              online={io.online()}
+              disabled={action.busy || finishing.busy || read.reloading}
+              onImport={isChoosing ? null : () => (remains ? setIsImporting(true) : finish(stopped))}
+              onOverwrite={() => setConfirming(stopped)}
+            />
           )}
-          <p className="nd-note">{t(`screens.work.backup.note.${backup.state}`)}</p>
-          {backup.state === "stopped" && commit !== null ? (
-            <p>
-              {isChoosing ? null : (
-                <Button
-                  variant="primary"
-                  needsConnection={!io.online()}
-                  disabled={action.busy || finishing.busy || read.reloading}
-                  onClick={() => (value !== null && hasRemaining(value) ? setIsImporting(true) : finish(commit))}
-                >
-                  {t("screens.work.import.action")}
-                </Button>
-              )}
-              <Button needsConnection={!io.online()} disabled={action.busy || finishing.busy || read.reloading} onClick={() => setConfirming(commit)}>
-                {t("screens.work.backup.overwrite.action")}
-              </Button>
-            </p>
-          ) : null}
-        </>
+        </BackupState>
       )}
       <ActionNotes action={action} online={io.online()} />
       {value === null ? null : (
@@ -116,7 +142,7 @@ export function NdfHomeBackup({ client, io, frame, projectId, onSettings }: Prop
           {...{ client, io, frame, onSettings }}
           backup={value}
           isListed={(value.commit !== discarded && isListedAtOnce(value)) || isChoosing}
-          onApplied={() => value.backup.state === "stopped" && value.commit !== null && finish(value.commit)}
+          onApplied={() => stopped !== null && finish(stopped)}
         >
           <ActionNotes action={finishing} online={io.online()} part="finish-note" />
         </NdfHomeImport>

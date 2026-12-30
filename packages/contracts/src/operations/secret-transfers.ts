@@ -94,11 +94,11 @@ export const SECRET_TRANSFER_OPERATIONS = [
     // account_group_required: 2 つ以上の人が、利用者の置き場の候補に登録先のアカウントグループを指していない。feature_disabled: トグル account_groups が Off なのに指した。
     // 探した結果が無いか期限を過ぎたときは state_mismatch
     reasons: [
-      { code: "runtime_outdated", status: 409, when: "always" },
-      { code: "not_copyable", status: 400, when: "always" },
-      { code: "description_required", status: 400, when: "always" },
-      { code: "description_looks_secret", status: 400, when: "always" },
-      { code: "account_group_required", status: 400, when: "always" },
+      { code: "runtime_outdated", status: 409, when: "always", ground: "wait" },
+      { code: "not_copyable", status: 400, when: "always", ground: "corruption" },
+      { code: "description_required", status: 400, when: "always", ground: "corruption" },
+      { code: "description_looks_secret", status: 400, when: "always", ground: "visibility" },
+      { code: "account_group_required", status: 400, when: "always", ground: "corruption" },
       FEATURE_DISABLED,
     ],
     result: okItem(transfer),

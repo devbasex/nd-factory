@@ -154,9 +154,11 @@ describe("バトラーが捌いた結果をオーガナイザーへ知らせる�
     expect(triageReportText([])).toBeNull();
   });
 
-  it("返事の要らない知らせと見分けられる。対処を頼む文と、2 行目より後に同じ語がある文は当てない", () => {
+  it("返事の要らない知らせと見分けられる。対処を頼む文・2 行目より後に同じ語がある文・人の文・別のセッションから届いた文は当てない", () => {
     const text = triageReportText([report]) ?? "";
-    expect([text, "キューの失敗に対処してください", `次の知らせを読んでください\n${text}`].map(isNoReplyNotice)).toEqual([true, false, false]);
+    const asked = (answer: string) => isNoReplyNotice({ origin: "ask_conversation", answers: [answer] });
+    expect([text, "キューの失敗に対処してください", `次の知らせを読んでください\n${text}`].map(asked)).toEqual([true, false, false]);
+    expect([undefined, "session_message" as const].map((origin) => isNoReplyNotice({ origin, answers: [text] }))).toEqual([false, false]);
   });
 
   it("長い理由は切り、会話への文 1 つの長さに収まらない行は件数だけを書く", () => {
@@ -164,5 +166,31 @@ describe("バトラーが捌いた結果をオーガナイザーへ知らせる�
     expect([...text].length).toBeLessThanOrEqual(INPUT_ANSWER_MAX);
     expect(text).toMatch(/- ほか \d+ 件$/);
     expect(text.split("\n")[1]).toContain(`${"理".repeat(149)}…`);
+  });
+
+  describe("まだ渡っていない前の知らせとまとめる（#3601）", () => {
+    const rowsOf = (text: string | null) => (text ?? "").split("\n").slice(1);
+    const many = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ ...report, issue: `acme/web#${from + i}`, reason: "理".repeat(150) }));
+    /** 書いた行と、件数だけにした分の合計 */
+    const totalOf = (text: string | null) => rowsOf(text).reduce((sum, row) => sum + Number(/^- ほか (\d+) 件$/.exec(row)?.[1] ?? 1), 0);
+
+    it("前の知らせの行を先に並べ、依頼ごとの結果を 1 件も落とさない", () => {
+      const first = triageReportText([report]);
+      const second = triageReportText([{ ...report, title: "2 件目" }]);
+      const merged = triageReportText([{ ...report, title: "3 件目" }], [first!, second!]);
+      expect(rowsOf(merged)).toEqual([...rowsOf(first), ...rowsOf(second), "- acme/web#12・自分で回答した・3 件目・待ちは 1 日"]);
+      expect(isNoReplyNotice({ origin: "ask_conversation", answers: [merged!] })).toBe(true);
+    });
+
+    it("収まらない分は件数だけを書き、続けてまとめても件数を失わない", () => {
+      let text = triageReportText(many(1, 10));
+      for (const from of [11, 21, 31, 41]) text = triageReportText(many(from, 10), [text!]);
+      expect([...text!].length).toBeLessThanOrEqual(INPUT_ANSWER_MAX);
+      expect(totalOf(text)).toBe(50);
+      expect(rowsOf(text).filter((row) => row.startsWith("- ほか"))).toHaveLength(1);
+      // 件数だけになった後も、収まる行は書く
+      const short = triageReportText([{ ...report, title: "短", reason: null }], [`見出し\n- acme/web・取り下げた・前\n- ほか 3 件`]);
+      expect(rowsOf(short)).toEqual(["- acme/web・取り下げた・前", "- acme/web#12・自分で回答した・短", "- ほか 3 件"]);
+    });
   });
 });

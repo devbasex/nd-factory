@@ -10,9 +10,10 @@ import { approvalsAnswerHandler } from "../../src/modules/decisions/answer.ts";
 import { materialParts } from "../../src/modules/decisions/material.ts";
 import { readinessOf } from "../../src/modules/notices/deliver.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
-import { connectionCodec, localSessionCodec } from "@nd-factory/contracts/rows/local";
+import { connectionCodec, localSessionCodec, type LocalInputRow } from "@nd-factory/contracts/rows/local";
 import { TRIAGE_REPEATED_NOTE } from "@nd-factory/contracts/triage";
-import { readInputs } from "../../src/modules/local/inputs.ts";
+import { writeAtomically } from "@nd-factory/core/conditional-write";
+import { inputsList, moveTo, readInputs } from "../../src/modules/local/inputs.ts";
 import { bodyOf, fakeConnections, newEnv, register, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OUTSIDER, OWNER, PRJ, refusal, SES, uuid, world } from "./world.ts";
 
@@ -640,19 +641,31 @@ describe("セッションの承認", () => {
       expect(await answerTo(w, id, { answer: "approved" })).toMatchObject(refusal(409, "state_mismatch"));
     });
 
-    it("計画を別のコンテナへ移した後は、同じ承認は移った先の依頼だけを出し、前の依頼は取り消して答えを受けない（#1714）", async () => {
+    it("別のセッションが同じ PR の承認を待つと、前の依頼を取り消さず、それぞれに答えられる（#3558）", async () => {
       const { w, id } = await made();
-      // 前のマシンはハートビートを送らなくなり、待ちの行が残ったまま
       w.session({ machine_id: MCH2, session_id: MOVED as never });
       w.now.ms += 60_000;
       expect(await w.requestApproval(merging({ container_id: MOVED }), MCH2)).toBe("recorded");
+      const rows = await listed(w);
+      const other = rows.find((row) => row["approval_id"] !== id)?.["approval_id"];
+      // フロントが 2 つをまとめられるよう、PR と資料の要約値が同じ値で並ぶ
+      expect(rows).toEqual([id, other].map((approval_id) => expect.objectContaining({ approval_id, answerable: true, pr: 80, material_digest: DIGEST })));
+      expect(await counted(w)).toEqual({ waiting: 2, stopped: 0 });
+      expect(await answerTo(w, id, { answer: "approved" })).toMatchObject({ ok: true });
+      expect(await detail(w, other)).toMatchObject({ state: "waiting", can_answer: true });
+      expect(await answerTo(w, other, { answer: "approved" })).toMatchObject({ ok: true });
+    });
+
+    it("同じセッションを別の PC へ移して同じ承認を出し直すと、前の依頼を取り消して答えを受けない（#1714）", async () => {
+      const { w, id } = await made();
+      // 前のマシンはハートビートを送らなくなり、待ちの行が残ったまま
+      w.session({ machine_id: MCH2 });
+      w.now.ms += 60_000;
+      expect(await w.requestApproval(merging(), MCH2)).toBe("recorded");
       const moved = (await listed(w)).find((row) => row["approval_id"] !== id)?.["approval_id"];
       expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: moved, answerable: true })]);
-      expect(await counted(w)).toEqual({ waiting: 1, stopped: 0 });
       expect(await detail(w, id)).toMatchObject({ state: "canceled", answerable: false, can_answer: false });
-      expect(await detail(w, moved)).toMatchObject({ answerable: true, can_answer: true, cannot_answer_reason: null });
       expect(await answerTo(w, id, { answer: "approved" })).toMatchObject(refusal(409, "state_mismatch"));
-      expect(await answerTo(w, moved, { answer: "approved" })).toMatchObject({ ok: true });
     });
 
     it("待ちの行が無い依頼は、同じプロジェクトに次の依頼ができたときに取り消す（#1714）", async () => {
@@ -681,6 +694,72 @@ describe("セッションの承認", () => {
       w.now.ms += 60_000;
       expect(await w.requestApproval(merging({ container_id: MOVED, pr: 81, issue: 13 }), MCH2)).toBe("recorded");
       expect(await detail(w, id)).toMatchObject({ answerable: true, can_answer: true, cannot_answer_reason: null });
+    });
+  });
+
+  describe("待ちの一覧が全部かどうか（#3558）", () => {
+    const UNREAD = [{ reason: "origin_unreadable" as const, count: 1 }];
+    const partial = (digests: string[] = []) => ({ ...place(digests), complete: false, unread: UNREAD });
+    const counted = async (w: World) => (await w.read(human(OWNER), "waiting_counts.get", {})).item;
+    const readiness = (w: World, id: unknown) => readinessOf({ db: w.db, github: { pullRequest: async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci: "success" }) } as unknown as GithubApp, clock: w.clock, flags: { isOn: async () => false } }, { project_id: PRJ, target_id: String(id) });
+
+    it.each([
+      ["全部を読めた一覧（complete が真）", { complete: true }],
+      ["complete を送らない前の版の一覧", {}],
+    ])("%s に無い承認は、取り消す", async (_name, mark) => {
+      const { w, id } = await made();
+      await w.waits([{ ...place([]), ...mark }]);
+      expect(await detail(w, id)).toMatchObject({ state: "canceled" });
+    });
+
+    it("全部ではない一覧に無い承認は、取り消さず、理由と一緒に残す。数にも通知にも入れず、答えも受けない", async () => {
+      const { w, id } = await made();
+      expect(await readiness(w, id)).toBe("ready");
+      expect(await w.waits([partial()])).toEqual({});
+      expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, state: "waiting", answerable: false, unconfirmed: UNREAD })]);
+      expect(await detail(w, id)).toMatchObject({ state: "waiting", answerable: false, can_answer: false, cannot_answer_reason: "unconfirmed", unconfirmed: UNREAD });
+      expect(shapeOf("approvals.get").safeParse(await w.read(human(OWNER), "approvals.get", { approval_id: id })).error).toBeUndefined();
+      expect(await counted(w)).toEqual({ waiting: 0, stopped: 0 });
+      // 通知は閉じずに待たせる。確かめられたら送る
+      expect(await readiness(w, id)).toBe("later");
+      expect(await answerTo(w, id, { answer: "approved" })).toMatchObject(refusal(409, "state_mismatch"));
+    });
+
+    it("理由の届かない、全部ではない一覧でも、取り消さない", async () => {
+      const { w, id } = await made();
+      await w.waits([{ ...place([]), complete: false }]);
+      expect(await detail(w, id)).toMatchObject({ state: "waiting", cannot_answer_reason: "unconfirmed", unconfirmed: [] });
+    });
+
+    it("同じ理由の一覧が続いても、依頼を書き直さない", async () => {
+      const { w, id } = await made();
+      await w.waits([partial()]);
+      const version = versionOf(w, id);
+      await w.waits([partial()]);
+      expect(versionOf(w, id)).toBe(version);
+    });
+
+    it("確かめられない依頼は、次の一覧に戻れば、同じ依頼のまま承認待ちに戻る", async () => {
+      const { w, id } = await made();
+      await w.waits([partial()]);
+      // 一覧がまだ全部ではなくても、載っていれば確かめられている
+      expect(await w.waits([partial([DIGEST])])).toEqual({});
+      expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, answerable: true, unconfirmed: null })]);
+      expect(await answerTo(w, id, { answer: "approved" })).toMatchObject({ ok: true });
+    });
+
+    it("確かめられない依頼も、全部を読めた一覧に無ければ取り消す", async () => {
+      const { w, id } = await made();
+      await w.waits([partial()]);
+      await w.waits([{ ...place([]), complete: true }]);
+      expect(await detail(w, id)).toMatchObject({ state: "canceled", unconfirmed: null });
+    });
+
+    it("答えた後の承認は、全部ではない一覧に無くても、答えを渡し続ける", async () => {
+      const { w, id } = await made();
+      expect(await answerTo(w, id, { answer: "approved" })).toMatchObject({ ok: true });
+      expect(await w.waits([partial()])).toEqual({ has_approval_answers: true });
+      expect(await w.answers()).toEqual([expect.objectContaining({ word: "approved", digest: DIGEST })]);
     });
   });
 
@@ -1123,6 +1202,13 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
   });
 
+  it("確かめられない依頼には、オーガナイザーの答えも受けず、捌くよう頼まない（#3558）", async () => {
+    const { w, asks } = await held(asking({ material: MATERIAL, step: "approve_merge" }));
+    await w.waits([{ ...place([]), complete: false }]);
+    expect(await asks()).toEqual([]);
+    expect(await w.triages([triage({ action: "answer", word: "approved" })])).toEqual([{ result: "refused", status: 409, reason: "state_mismatch" }]);
+  });
+
   it("人へ出すと、取り次ぎの資料（選択肢・記述欄・材料・利用者の言語の文）と一緒に答えられるようになり、1 回だけ知らせる", async () => {
     const { w, id, counts } = await held();
     const secret = `ghp_${"A1b2".repeat(9)}`;
@@ -1422,6 +1508,77 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(await toldTo(w, "organizer-1")).toHaveLength(1);
   });
 
+  describe("まだ渡っていない前の知らせがあるとき（#3601）", () => {
+    const notices = async (w: World) => (await readInputs(w.db, MCH, w.now.ms)).filter((r) => r.session_id === "organizer-1" && r.answers[0]?.startsWith("バトラーが") === true);
+    const rowsOf = (row: LocalInputRow | undefined) => row?.answers[0]?.split("\n").slice(1);
+    const ANSWERED = `- acme/web・自分で回答した・${ASK.question}・待ちは 1 日`;
+    const ESCALATED = `- acme/web・人へ出した・${ASK.question}・${RELAY.title}`;
+    const answer = () => triage({ action: "answer", word: "reply" as const, option: "足さない", text: "待ちは 1 日" });
+    const escalate = () => ({ ...triage({ action: "escalate", relay: RELAY }), digest: CHANGED });
+    const twoAsks = async () => {
+      const { w } = await held(asking(), { butler: true });
+      expect(await w.requestApproval({ ...asking(), digest: CHANGED })).toBe("recorded");
+      return w;
+    };
+
+    it("別々の返しの結果を、待っている 1 つの文にまとめ、前の文は渡さない", async () => {
+      const w = await twoAsks();
+      await w.triages([answer()]);
+      await w.triages([escalate()]);
+      expect((await notices(w)).map((row) => row.state)).toEqual(["withdrawn", "pending"]);
+      const { inputs } = (await inputsList(w.db, MCH, { messages: true, origins: true }, w.now.ms))!;
+      expect(inputs.filter((i) => i.session_id === "organizer-1").map((i) => i.answers[0]?.split("\n").slice(1))).toEqual([[ANSWERED, ESCALATED]]);
+    });
+
+    it("期限切れの知らせも、待っている文にまとめる", async () => {
+      const w = await twoAsks();
+      await w.triages([answer()]);
+      w.now.ms += 10 * 60_000;
+      await w.waits([place([DIGEST, CHANGED])]);
+      const waiting = (await notices(w)).filter((row) => row.state === "pending");
+      expect(waiting.map(rowsOf)).toEqual([[ANSWERED, `- acme/web・期限までに捌かず人へ出た・${ASK.question}`]]);
+    });
+
+    it("渡し始めた知らせには足さず、新しい文を作る", async () => {
+      const w = await twoAsks();
+      await w.triages([answer()]);
+      const [first] = await notices(w);
+      expect((await writeAtomically(w.db, [moveTo(first!, { state: "claimed", failure: undefined }, "fail")])).ok).toBe(true);
+      await w.triages([escalate()]);
+      expect((await notices(w)).map((row) => [row.state, rowsOf(row)])).toEqual([["claimed", [ANSWERED]], ["pending", [ESCALATED]]]);
+    });
+
+    it("まとめる間に前の知らせを渡し始めたら、読み直して新しい文を作り、結果を失わない", async () => {
+      const w = await twoAsks();
+      await w.triages([answer()]);
+      const [first] = await notices(w);
+      const { transactWrite } = w.db;
+      let raced = false;
+      w.db.transactWrite = async (items) => {
+        if (!raced && items.some((item) => "key" in item && item.key["sk"] === `INPUT#${first!.input_id}`)) {
+          raced = true;
+          w.table.seed("local", { ...w.table.rows("local").find((r) => r["input_id"] === first!.input_id)!, state: "claimed", version: first!.version + 1 });
+        }
+        return await transactWrite.call(w.db, items);
+      };
+      await w.triages([escalate()]);
+      expect(raced).toBe(true);
+      expect((await notices(w)).map((row) => [row.state, rowsOf(row)])).toEqual([["claimed", [ANSWERED]], ["pending", [ESCALATED]]]);
+    });
+
+    it("止まっているセッションは、知らせが待っていても再開しない", async () => {
+      const w = await twoAsks();
+      await w.triages([answer()]);
+      const containers = () => w.table.rows("local").filter((r) => String(r["sk"]).startsWith("CONTAINER#") || r["session_id"] === SES);
+      const row = containers().find((r) => r["state"] === "running")!;
+      w.table.seed("local", { ...row, state: "stopped" });
+      const before = containers();
+      await w.waits([place([DIGEST, CHANGED])]);
+      expect(containers()).toEqual(before);
+      expect((await notices(w)).map((r) => r.state)).toEqual(["pending"]);
+    });
+  });
+
   it("オーガナイザーがいなければ、バトラーが捌いた結果も期限切れも送らない", async () => {
     const { w } = await held(asking(), { conversation: false, butler: true });
     expect(await w.triages([triage({ action: "withdraw", reason: "自分で決めた" })])).toEqual([{ result: "recorded", question_id: QUESTION }]);
@@ -1685,11 +1842,11 @@ describe("答えを受けるかの確かめと、答えに残す欄", () => {
 
   it("前の依頼の取り消しが届く前でも、出し直された承認への答えは受けない", async () => {
     const { w, id, answer } = await requested();
-    const moved = `ses_${uuid(0x53)}`;
     const before = w.table.rows("decisions").filter((row) => row["approval_id"] === id && (row["sk"] === `APPROVAL#${String(id)}` || row["sk"] === `OPEN#${SES}#${DIGEST}`));
-    w.session({ machine_id: MCH2, session_id: moved as never });
+    // 同じセッションを別の PC へ移した
+    w.session({ machine_id: MCH2 });
     w.now.ms += 60_000;
-    expect(await w.requestApproval(requestOf({ container_id: moved }), MCH2)).toBe("recorded");
+    expect(await w.requestApproval(requestOf(), MCH2)).toBe("recorded");
     for (const row of before) w.table.seed("decisions", row);
     expect(await detail(w, id)).toMatchObject({ state: "waiting" });
     expect(await answer({ answer: "approved" })).toMatchObject(refusal(409, "state_mismatch"));

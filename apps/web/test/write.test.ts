@@ -53,7 +53,7 @@ const OPS: OperationDef[] = [
       idempotency_key: z.string(),
     }),
     reasons: [
-      { code: "monthly_cap_reached", status: 403, when: "always", keepsAccess: true },
+      { code: "monthly_cap_reached", status: 403, when: "always", ground: "capacity", keepsAccess: true },
     ],
   }),
   op("projects.create", {

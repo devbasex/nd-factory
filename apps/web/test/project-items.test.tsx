@@ -1,6 +1,6 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { click, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, typeInto, unmountAll } from "./support/render.tsx";
 import { deviceOf, handlerOf, list, pressQuick, PROJECT, PROJECT_ID, REPOSITORIES, resetBrowser, rowsReady, section, settingsScreen, TEAM_B, type Row, until } from "./support/project-settings-world.tsx";
 
 // プロジェクトの設定の 8 項目の行と、足りないものの欄（docs/nd-factory/project-settings.md の「項目の行」。#2317）
@@ -23,6 +23,7 @@ const world = ({ project = {}, secrets = [], pulls = null }: { project?: Row; se
     "ndf_setting_changes.get": () => ({ ok: true, item: { changes: [], pulls: pulls ?? [] } }),
   });
 
+const fieldNamed = (within: HTMLElement, name: RegExp) => [...within.querySelectorAll<HTMLInputElement>("input, textarea")].find((e) => name.test(e.labels?.[0]?.textContent ?? ""));
 const row = (host: HTMLElement, id: string) => host.querySelector<HTMLElement>(`[data-item="${id}"]`)!;
 /** 行の並びの順に、項目・印・今の値 */
 const rows = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>("[data-item]")].map((el) => [el.dataset["item"], el.dataset["itemState"], el.querySelector(".nd-settings-name small")?.textContent ?? null]);
@@ -152,6 +153,33 @@ describe("項目の行の動き", () => {
       click([...section(host, "secrets").querySelectorAll("button")].find((b) => b.textContent === "キャンセル"));
       expect(search(host)).toBeNull();
       await holdOnce(host);
+      expect(search(host)).toBeNull();
+    });
+
+    // 送った後に作り直した部品は、確定を受け取れない。登録の欄を開き直すと、登録できた行が空の欄に隠れる（#3538）
+    it("登録を送った後に保留になったら、登録の欄を開き直さず、登録できた行を出す", async () => {
+      const secrets: Row[] = [];
+      let confirm = () => {};
+      const { host, named } = settingsScreen((name, item) => {
+        if (name !== "secrets.create") return world({ secrets })(name, item);
+        return new Promise((resolve) => {
+          confirm = () => {
+            secrets.push(secret(1, "ACME_API_KEY"));
+            resolve({ ok: true, item: secrets[0] });
+          };
+        });
+      });
+      await until(() => expect(row(host, "secrets").dataset["itemState"]).toBe("unset"));
+      pressQuick(host, "secrets");
+      typeInto(search(host), "ACME_API_KEY");
+      const form = () => section(host, "secrets").querySelector<HTMLElement>('[data-part="secret-form"]')!;
+      typeInto(form().querySelector('input[type="password"]'), "example-secret-value");
+      typeInto(fieldNamed(form(), /^何のキーか/), "見本の用途");
+      click(buttonNamed(form(), "登録"));
+      await until(() => expect(named("secrets.create")).toHaveLength(1));
+      await holdOnce(host);
+      confirm();
+      await until(() => expect(section(host, "secrets").querySelector('[data-secret="ACME_API_KEY"]')).not.toBeNull());
       expect(search(host)).toBeNull();
     });
 

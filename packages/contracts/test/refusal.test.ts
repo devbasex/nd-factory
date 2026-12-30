@@ -1,19 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { FEATURE_DISABLED } from "../src/feature-flags.ts";
-import type { OperationDef } from "../src/operation.ts";
-import { ACCEPTANCE_TEST_OPERATIONS } from "../src/operations/acceptance-tests.ts";
-import { ACCOUNT_GROUP_OPERATIONS } from "../src/operations/account-groups.ts";
-import { ALLOWED_DOMAIN_OPERATIONS } from "../src/operations/allowed-domains.ts";
-import { BROWSER_CONNECTION_OPERATIONS } from "../src/operations/browser-connections.ts";
-import { CONNECTION_OPERATIONS } from "../src/operations/connections.ts";
-import { CONNECTOR_APP_OPERATIONS } from "../src/operations/connector-apps.ts";
-import { CONNECTOR_CONFIRMATION_OPERATIONS } from "../src/operations/connector-confirmations.ts";
-import { DECISION_OPERATIONS } from "../src/operations/decisions.ts";
-import { DOCUMENT_OPERATIONS } from "../src/operations/documents.ts";
-import { TEAM_SOLO } from "../src/operations/fields.ts";
-import { GITHUB_REQUEST_OPERATIONS } from "../src/operations/github-requests.ts";
-import { LOCAL_BROWSER_OPERATIONS } from "../src/operations/local-browsers.ts";
-import { LOCAL_ENV_OPERATIONS } from "../src/operations/local-envs.ts";
+import { itemFailure } from "../src/item-failure.ts";
+import { itemReasonsOf } from "../src/operation.ts";
+import { OPERATIONS } from "../src/operations/index.ts";
 import { ITEM_REASONS, REQUEST_REASONS, type ReasonDef } from "../src/reasons.ts";
 import { refusal } from "../src/refusal.ts";
 
@@ -41,29 +29,27 @@ describe("断った・待たせた・減らした結果の形", () => {
 });
 
 describe("理由が、断ってよい理由のどれに当たるか", () => {
-  // ground を書き終えた操作。残りの操作へ書き終えたら（#3585）、型で必須にして、この一覧を外す
-  const operations: readonly OperationDef[] = [
-    ...ACCEPTANCE_TEST_OPERATIONS,
-    ...ACCOUNT_GROUP_OPERATIONS,
-    ...ALLOWED_DOMAIN_OPERATIONS,
-    ...BROWSER_CONNECTION_OPERATIONS,
-    ...CONNECTION_OPERATIONS,
-    ...CONNECTOR_APP_OPERATIONS,
-    ...CONNECTOR_CONFIRMATION_OPERATIONS,
-    ...DECISION_OPERATIONS,
-    ...DOCUMENT_OPERATIONS,
-    ...GITHUB_REQUEST_OPERATIONS,
-    ...LOCAL_BROWSER_OPERATIONS,
-    ...LOCAL_ENV_OPERATIONS,
-  ];
-  const reasons: readonly ReasonDef[] = [...REQUEST_REASONS, ...ITEM_REASONS, FEATURE_DISABLED, TEAM_SOLO, ...operations.flatMap((op) => op.reasons)];
+  const reasons: readonly ReasonDef[] = [...REQUEST_REASONS, ...ITEM_REASONS, ...OPERATIONS.flatMap((op) => op.reasons)];
 
-  it("共通の理由と、書き終えた操作の理由に、ground の無い行が無い", () => {
-    expect(reasons.filter((r) => r.ground === undefined).map((r) => r.code)).toEqual([]);
+  // 型でも必須だが、型を外して足した行（as や、組み立てた行）も見つける
+  it("共通の理由と、すべての操作の理由に、ground の無い行が無い", () => {
+    expect(reasons.filter((r: Partial<ReasonDef>) => r.ground === undefined).map((r) => r.code)).toEqual([]);
   });
 
   it("同じコードの ground は、どの操作でも同じ", () => {
     const grounds = new Map(reasons.map((r) => [r.code, r.ground]));
     expect(reasons.filter((r) => grounds.get(r.code) !== r.ground).map((r) => r.code)).toEqual([]);
+  });
+
+  it("どの操作の失敗の結果の形も、ground を受けない", () => {
+    const accepted = OPERATIONS.flatMap((op) => {
+      const schema = itemFailure(itemReasonsOf(op));
+      return itemReasonsOf(op).flatMap(({ code, status, ground }) => {
+        const failure = { ok: false, status, reason: code };
+        expect(schema.safeParse(failure).success).toBe(true);
+        return schema.safeParse({ ...failure, ground }).success ? [`${op.name}: ${code}`] : [];
+      });
+    });
+    expect(accepted).toEqual([]);
   });
 });

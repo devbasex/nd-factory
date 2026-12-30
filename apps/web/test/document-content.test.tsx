@@ -121,6 +121,6 @@ describe("資料の種類ごとの中身（#1506）", () => {
   });
 
   it("途中までの抜粋には、続きをリンクで読めることを添える", () => {
-    expect(withContent("issue", { kind: "issue", title: "環境を足す" }, { excerpt: "条件 1", clipped: true }).textContent).toContain("続きはリンクで確認できます");
+    expect(withContent("issue", { kind: "issue", title: "環境を足す" }, { excerpt: "条件 1", clipped: true, url: "https://github.com/acme/api/issues/40" }).textContent).toContain("続きはリンクで確認できます");
   });
 });

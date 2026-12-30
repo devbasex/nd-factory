@@ -21,7 +21,7 @@ const { read: readMode, human: humanMode } = ownedBy("#2209");
 const { read: readUsage } = ownedBy("#2580");
 
 // 最後の SaaS オーナーを外す・退会する要求の拒み（docs/nd-factory/feature-toggles.md の「SaaS オーナー」）
-export const LAST_SAAS_OWNER = { code: "last_saas_owner", status: 409, when: "always" } as const;
+export const LAST_SAAS_OWNER = { code: "last_saas_owner", status: 409, when: "always", ground: "irreversible" } as const;
 
 const SELF = `usr_${uuid(0xb001)}`;
 const OTHER = `usr_${uuid(0xb002)}`;
@@ -143,7 +143,7 @@ export const SAAS_OPERATIONS = [
     sameTarget: ["name", "level", "user_id"],
     result: okItem(z.strictObject({ name: flagName, level, user_id: idOf("usr").optional(), on: z.boolean().nullable(), version: version.nullable() })),
     // required_flag_off: 先に On でなければならないトグル（定義の requires）が、変える段の人に Off
-    reasons: [{ code: "required_flag_off", status: 409, when: "always" }],
+    reasons: [{ code: "required_flag_off", status: 409, when: "always", ground: "wait" }],
     examples: { normal: [one({ name: "notice.web_push", level: "global", on: true, version: 3 })], edge: [] },
   }),
   read("saas_owners.list", ["F47"], {
@@ -156,7 +156,7 @@ export const SAAS_OPERATIONS = [
     item: z.strictObject({ user_id: idOf("usr"), idempotency_key: uuidValue }),
     sameTarget: ["user_id"],
     result: okItem(z.strictObject({ user_id: idOf("usr") })),
-    reasons: [{ code: "already_saas_owner", status: 409, when: "always" }],
+    reasons: [{ code: "already_saas_owner", status: 409, when: "always", ground: "corruption" }],
     examples: { normal: [one({ user_id: OTHER })], edge: [] },
   }),
   // 自分を外すこともできる。最後の 1 人は外せない
@@ -179,7 +179,7 @@ export const SAAS_OPERATIONS = [
     item: z.strictObject({ project_id: idOf("prj"), on: z.boolean() }),
     sameTarget: ["project_id"],
     result: okItem(z.strictObject({ project_id: idOf("prj"), on: z.boolean() })),
-    reasons: [FEATURE_DISABLED, { code: "developer_mode_limit", status: 409, when: "always" }],
+    reasons: [FEATURE_DISABLED, { code: "developer_mode_limit", status: 409, when: "always", ground: "capacity" }],
     examples: { normal: [one({ project_id: PROJECT, on: true })], edge: [] },
   }),
   read("saas_audit_records.list", ["F47"], {

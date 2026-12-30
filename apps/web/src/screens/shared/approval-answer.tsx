@@ -340,6 +340,7 @@ function Answers({ approval, decision, extra, restart, io, acceptance }: { appro
 const CANNOT_ANSWER_KEYS = {
   not_waiting: "screens.approvalDetail.items.notWaiting",
   replaced: "screens.approvalDetail.items.replaced",
+  unconfirmed: "screens.approvalDetail.items.unconfirmed",
   not_owner: "screens.approvalDetail.items.ownerOnly",
 } as const satisfies Record<NonNullable<Approval["cannot_answer_reason"]>, MessageKey>;
 

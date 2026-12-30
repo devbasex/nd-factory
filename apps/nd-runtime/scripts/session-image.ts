@@ -8,6 +8,8 @@ import { contentTag, IMAGE_MAX_AGE_MS, readSessionFiles, sessionBuildArgs, type 
 
 // 反映のパイプライン（infra/lib/pipeline-stack.ts の「セッションのイメージ」の段）が、版ごとのセッションのイメージを組み立てて置き場へ置く
 // （docs/nd-factory/detail/session-images.md の「置き場から取る」）。PC の nd ランタイムと同じファイルと同じ要約値でタグを付ける。
+//   check <置き場>: 組み立てが要れば `true`、要らなければ `false` を標準出力へ出す。要らなければ、パイプラインは build・publish・prune を飛ばす
+//   resolve <置き場>: 置き場にある今のイメージの名前（publish が出すものと同じ形）を標準出力へ出す。無ければ失敗する
 //   build <置き場> <CPU>: その CPU のイメージを、組み立てる時点の最新のツールとイメージで組み立て、置く前の検査を通してから `<置き場>:<タグ>-<CPU>` へ置く。
 //     置いてから 1 日以内の同じタグが置き場にあれば、組み立てない
 //   publish <置き場>: 2 つの CPU のイメージを 1 つのタグ `<置き場>:<タグ>` にまとめ、`<置き場>:<タグ>@sha256:<64 桁>` を標準出力へ出す。
@@ -94,13 +96,35 @@ async function verifyPublished(files: SessionFiles, ref: string, arch: Arch, doc
   must(docker, ["run", "--rm", ref, "bash", "-c", USE_PROBE]);
 }
 
+/** 置いてから 1 日以内なら、同じタグのイメージをそのまま使う。タグは版を含まないので、過ぎたら最新のツールとイメージで組み立て直す（session-images.md の「古くならないようにする」） */
+const isFresh = (image: StoredImage | undefined, now: number): boolean => image !== undefined && now - image.pushedAt <= IMAGE_MAX_AGE_MS;
+
+/** 置き場の `tag` のまとめ。CPU ごとのイメージが、まとめた後に置き直されていれば undefined */
+function currentManifest(images: readonly StoredImage[], tag: string): StoredImage | undefined {
+  const current = tagged(images, tag);
+  return current !== undefined && IMAGE_ARCHES.every((arch) => (tagged(images, `${tag}-${arch}`)?.pushedAt ?? Infinity) <= current.pushedAt) ? current : undefined;
+}
+
+/** 組み立てが要るか。どの CPU のイメージも置いてから 1 日以内で、まとめ直しも要らなければ、要らない */
+export function buildNeeded(files: SessionFiles, repository: string, aws: Cli, now = Date.now()): boolean {
+  const tag = publishedTag(files);
+  const images = storedImages(repository, aws);
+  return currentManifest(images, tag) === undefined || !IMAGE_ARCHES.every((arch) => isFresh(tagged(images, `${tag}-${arch}`), now));
+}
+
+/** 置き場にある今のイメージの名前（ダイジェストつき）。このリポジトリのファイルで組み立てたものが無ければ投げる */
+export function resolvePublished(files: SessionFiles, repository: string, aws: Cli): string {
+  const tag = publishedTag(files);
+  const current = currentManifest(storedImages(repository, aws), tag);
+  if (current === undefined) throw new Error(`置き場に ${tag} のイメージが無い`);
+  return `${repository}:${tag}@${current.digest}`;
+}
+
 /** その CPU のイメージを組み立て、置く前の検査を通してから置く。置いてから 1 日以内の同じタグがあれば何もしない。置き場の名前を返す */
 export async function buildPublished(files: SessionFiles, repository: string, arch: Arch, docker: Cli, aws: Cli, dir: string, fetch: FetchText = fetchText, now = Date.now()): Promise<string> {
   const tag = `${publishedTag(files)}-${arch}`;
   const ref = `${repository}:${tag}`;
-  // タグは版を含まないので、1 日を過ぎたら、最新のツールとイメージで組み立て直して置き直す（session-images.md の「古くならないようにする」）
-  const stored = tagged(storedImages(repository, aws), tag);
-  if (stored !== undefined && now - stored.pushedAt <= IMAGE_MAX_AGE_MS) return ref;
+  if (isFresh(tagged(storedImages(repository, aws), tag), now)) return ref;
   await writeImageContext(dir, files);
   const args = sessionBuildArgs(dir, { ...sessionImageTags(files), session: ref });
   must(docker, ["build", ...args.base]);
@@ -114,9 +138,8 @@ export async function buildPublished(files: SessionFiles, repository: string, ar
 export function publishManifest(files: SessionFiles, repository: string, docker: Cli, aws: Cli): string {
   const tag = publishedTag(files);
   const ref = `${repository}:${tag}`;
-  const images = storedImages(repository, aws);
-  const current = tagged(images, tag);
-  if (current !== undefined && IMAGE_ARCHES.every((arch) => (tagged(images, `${tag}-${arch}`)?.pushedAt ?? Infinity) <= current.pushedAt)) return `${ref}@${current.digest}`;
+  const current = currentManifest(storedImages(repository, aws), tag);
+  if (current !== undefined) return `${ref}@${current.digest}`;
   must(docker, ["manifest", "create", "--amend", ref, ...IMAGE_ARCHES.map((arch) => `${ref}-${arch}`)]);
   const digest = /sha256:[0-9a-f]{64}/.exec(must(docker, ["manifest", "push", "--purge", ref]))?.[0];
   if (digest === undefined) throw new Error(`${ref} のダイジェストを読めない`);
@@ -187,11 +210,15 @@ async function main([command, repository, target]: readonly string[]): Promise<v
     return;
   }
   const files = await readSessionFiles();
+  if (command === "check" || command === "resolve") {
+    process.stdout.write(command === "check" ? String(buildNeeded(files, repository, awsCli)) : resolvePublished(files, repository, awsCli));
+    return;
+  }
   if (command === "publish") {
     process.stdout.write(publishManifest(files, repository, dockerCli, awsCli));
     return;
   }
-  if (command !== "build" || !IMAGE_ARCHES.includes(target as Arch)) throw new Error(`使い方: session-image.ts build <置き場> <${IMAGE_ARCHES.join("|")}> か publish <置き場> か prune <置き場> <名前>`);
+  if (command !== "build" || !IMAGE_ARCHES.includes(target as Arch)) throw new Error(`使い方: session-image.ts check <置き場> か resolve <置き場> か build <置き場> <${IMAGE_ARCHES.join("|")}> か publish <置き場> か prune <置き場> <名前>`);
   const dir = await mkdtemp(join(tmpdir(), "nd-session-image-"));
   try {
     console.error(`置き場のイメージ: ${await buildPublished(files, repository, target as Arch, dockerCli, awsCli, dir)}`);

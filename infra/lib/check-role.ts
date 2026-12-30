@@ -67,5 +67,7 @@ export function addCheckRole(stack: Stack, s: Settings, { issuer_url, subject }:
   if (s.environment_kind === "development") {
     const diagnosis = addDiagnosisFunction(stack, s, appStack);
     role.addToPolicy(new PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: [diagnosis.functionArn] }));
+    // 急ぎの反映（tools/checks/src/deploy-now.ts）。入口を直に開ける権限は渡さず、理由を残すまとめの関数を通す。本番の環境では渡さない
+    role.addToPolicy(new PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: [arn("lambda", `function:${names.gateFunction}`)] }));
   }
 }
