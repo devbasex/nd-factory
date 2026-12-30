@@ -1,5 +1,5 @@
 {
-  "digest": "ddaf4f40919a1c05",
+  "digest": "67a68e1555d44949",
   "forms": {
     "db-audit/audit": {"written":"050a43efb5f686e0","readable":["050a43efb5f686e0"]},
     "db-connectors/connector_app": {"written":"00abdff5ace2fe52","readable":["00abdff5ace2fe52"]},
@@ -36,6 +36,7 @@
     "db-local/machine_auth": {"written":"7b0fe7d9b9e17e9b","readable":["7b0fe7d9b9e17e9b"]},
     "db-local/machine_bytes": {"written":"61e8151219488ac9","readable":["61e8151219488ac9"]},
     "db-local/machine_count": {"written":"678a31b95f8573a2","readable":["678a31b95f8573a2"]},
+    "db-local/machine_mark": {"written":"843a964171162b6d","readable":["843a964171162b6d"]},
     "db-local/machine_proof": {"written":"3460a99c64546cdc","readable":["3460a99c64546cdc"]},
     "db-local/machine_proofs_before": {"written":"de2bccf6665523c1","readable":["de2bccf6665523c1"]},
     "db-local/machine_pulse": {"written":"642f70bfe68c3aa3","readable":["642f70bfe68c3aa3"]},
@@ -65,6 +66,7 @@
     "db-local/session_container": {"written":"6ae71c5f1610e49b","readable":["36bf04c32e20d124","6ae71c5f1610e49b"]},
     "db-local/session_editor": {"written":"29413e84da4fdfd5","readable":["29413e84da4fdfd5"]},
     "db-local/session_handoff": {"written":"ebf943b92e3b437e","readable":["ebf943b92e3b437e"]},
+    "db-local/session_mark": {"written":"2ee725dcfa126c10","readable":["2ee725dcfa126c10"]},
     "db-local/session_number": {"written":"1d60678dcc4ca0d0","readable":["1d60678dcc4ca0d0"]},
     "db-local/session_position": {"written":"0a8f6558f290dc60","readable":["0a8f6558f290dc60"]},
     "db-local/session_queue": {"written":"12a1a68b3dbfa0a5","readable":["12a1a68b3dbfa0a5"]},

@@ -1,6 +1,7 @@
 import { chunkRequest, TAIL_BYTES, type ChunkItem, type ChunkResponse } from "@nd-factory/contracts/machine-endpoint";
 import type { LocalSessionRow } from "@nd-factory/contracts/rows/local";
-import { TRANSACT_MAX_ITEMS, type TransactItem } from "@nd-factory/core/conditional-write";
+import { transactionsOf, withMarks } from "@nd-factory/core/change-marks";
+import { TRANSACT_MAX_ITEMS, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
@@ -18,8 +19,8 @@ import { buildAccept, machineStatusWrites, liveFile, readSession, readTail } fro
 const TRANSACT_MAX_BYTES = 4 * 1024 * 1024;
 // 本文と末尾のほかに 1 項目が持つ列（鍵・メタデータ・files の写像）の見積もり
 const ITEM_OVERHEAD_BYTES = 8 * 1024;
-// 手元のマシンのモジュールが同じトランザクションに入れる項目（新しい形のマシンの、照合の行・proof の行・保存した量の行・マシンの行と、操作の記録）
-const RESERVED_ITEMS = 5;
+// 手元のマシンのモジュールが同じトランザクションに入れる項目（新しい形のマシンの、照合の行・proof の行・保存した量の行・マシンの行と、操作の記録と、PC の変化の印の行）
+const RESERVED_ITEMS = 6;
 
 type FileCursor = LocalSessionRow["files"][string];
 
@@ -99,21 +100,20 @@ function refusedResult(verdict: Exclude<OffsetVerdict, { readonly kind: "accept"
 }
 
 // 1 つのトランザクションへ積む書き込みの束。上限を超えるチャンクが来たら、それから後ろは書かない
-type Batch = { readonly writes: TransactItem[]; items: number; bytes: number; deferring: boolean; storedBytes: number };
+type Batch = { readonly writes: TransactItem[]; bytes: number; deferring: boolean; storedBytes: number };
 
 function newBatch(writes: TransactItem[]): Batch {
-  return { writes, items: RESERVED_ITEMS + writes.length, bytes: sizeOf(writes, null), deferring: false, storedBytes: 0 };
+  return { writes, bytes: sizeOf(writes, null), deferring: false, storedBytes: 0 };
 }
 
-// 受けるチャンクの書き込みを束へ足す。足すと 100 項目か 4 MB を超えるなら足さずに、後ろを書かない印を立てて false を返す
+// 受けるチャンクの書き込みを束へ足す。足すと、変化の印の行を含めて 100 項目か 4 MB を超えるなら足さずに、後ろを書かない印を立てて false を返す
 function addToBatch(batch: Batch, accepted: readonly TransactItem[], body: Uint8Array | null): boolean {
   const size = sizeOf(accepted, body);
-  if (batch.items + accepted.length > TRANSACT_MAX_ITEMS || batch.bytes + size > TRANSACT_MAX_BYTES) {
+  if (RESERVED_ITEMS + withMarks([...batch.writes, ...accepted]).length > TRANSACT_MAX_ITEMS || batch.bytes + size > TRANSACT_MAX_BYTES) {
     batch.deferring = true;
     return false;
   }
   batch.writes.push(...accepted);
-  batch.items += accepted.length;
   batch.bytes += size;
   if (body !== null) batch.storedBytes += body.length;
   return true;
@@ -155,7 +155,10 @@ export async function messagesCreate(db: Db, input: MessagesCreateInput): Promis
 
   const retention = await retentionOf(db, machineId);
   const statuses = parsed.data.statuses ?? [];
-  const writes = [...(await machineStatusWrites(db, machineId, statuses, nowMs, retention))];
+  // 状態の行が 1 つのトランザクションに収まらなければ、あふれた分を先に確定する。どれも条件の無い上書きなので、後の確定が外れても次の要求が書き直せる
+  const groups = transactionsOf(await machineStatusWrites(db, machineId, statuses, nowMs, retention), RESERVED_ITEMS);
+  for (const group of groups.slice(0, -1)) await writeAtomically(db, group, log);
+  const writes = [...(groups.at(-1) ?? [])];
 
   const ctx: ChunkContext = { db, machineId, nowMs, retention };
   const batch = newBatch(writes);

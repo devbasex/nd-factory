@@ -377,7 +377,7 @@ function secretsItem({ client, io, frame, t, returnTo }: ItemPlace, merged: Mess
       <AccountGroups {...{ client, io, returnTo }}>
         {(group) => (
           <PluginsAndSecrets
-            plugins={merged === null ? null : <PluginList {...{ client, io, group }} projects={frame.projectTeams === null ? null : frame.projectNames} ready={frame.deviceOpening !== true} onCount={setPlugins} />}
+            plugins={merged === null ? null : <PluginList {...{ client, io, group }} teams={frame.teams} projects={frame.projectTeams === null ? null : frame.projectNames} ready={frame.deviceOpening !== true} onCount={setPlugins} />}
             secrets={
               <>
                 <SecretList {...{ client, io, frame, returnTo, group }} holder={{ holder: "user" }} editable onList={setSecrets} />

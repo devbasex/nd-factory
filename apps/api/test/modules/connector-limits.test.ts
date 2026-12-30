@@ -18,7 +18,8 @@ const STOP: Change = { limit: "stopped", version: null };
 
 function setup({ on = ["connectors", "connectors.notion"] }: { on?: readonly string[] } = {}) {
   const w = world();
-  for (const name of on) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name, on: true, updated_at: AT }));
+  // 種類のトグルの既定は種類ごとに違うので、On にしないものは Off と書く
+  for (const name of ["connectors", "connectors.notion", "connectors.figma"]) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name, on: on.includes(name), updated_at: AT }));
   // 書ける接続を、本人が 1 つ持つ
   const connection: ConnectorConnectionRow = { ...base, connection_id: CNN, holder_id: MEMBER, connector: "notion", app: { kind: "auto", client_id: "acme-client" }, access: "write", state: "connected", connected_at: AT, updated_at: AT };
   w.table.seed("connectors", writeRow(connectorConnectionWriterOf(connection), connection));

@@ -34,11 +34,14 @@ const REFUSED: Readonly<Partial<Record<string, MessageKey>>> = {
 const rejectedKey = (_status: number, reason: string): MessageKey => REFUSED[reason] ?? reasonKey(reason);
 
 // 選べる範囲と、選んだ後に出す文。上限が無ければ null
-const LIMITS: readonly { limit: Limit; label: MessageKey; done: MessageKey }[] = [
+type LimitOption = { limit: Limit; label: MessageKey; done: MessageKey };
+const LIMITS: readonly LimitOption[] = [
   { limit: null, label: "screens.connectors.team.limit.none", done: "screens.connectors.team.limit.toNone" },
   { limit: "read_only", label: "screens.connectors.team.limit.read_only", done: "screens.connectors.team.limit.toReadOnly" },
   { limit: "stopped", label: "screens.connectors.team.limit.stopped", done: "screens.connectors.team.limit.toStopped" },
 ];
+// 書く道具の無い種類には、読み書きを選ばせない。読むだけの上限は、上限が無いのと同じになる
+const READ_LIMITS: readonly LimitOption[] = [{ ...LIMITS[1]!, limit: null }, LIMITS[2]!];
 
 const rowsSpec = (teamId: string, returnTo: string): ReadSpec<"R9", TeamRows> => ({
   reads: [
@@ -84,7 +87,7 @@ function TeamConnectorList({ client, io, teamId, returnTo, owner, types }: Props
     setAt(connector);
     run(`connector_apps.${op}`, values, { ids: { team_id: teamId, connector }, ...(op === "create" || version === undefined ? {} : { check: { version } }) }, { key: done, params: { name: nameOf(connector) } }, () => setOpenId(null));
   };
-  const chooseLimit = ({ connector, version }: LimitRow, { limit, done }: (typeof LIMITS)[number]) => {
+  const chooseLimit = ({ connector, version }: LimitRow, { limit, done }: LimitOption) => {
     setAt(connector);
     run("connector_limits.update", { limit }, { ids: { team_id: teamId, connector }, check: { version } }, { key: done, params: { name: nameOf(connector) } });
   };
@@ -111,7 +114,7 @@ function TeamConnectorList({ client, io, teamId, returnTo, owner, types }: Props
           return (
             <li key={id} data-connector={id}>
               <TypeRow {...{ type, app, owner, online }} isRead={rows !== null} busy={action.busy} open={openId === id} onToggle={() => toggle(id)} onDelete={() => setDeleting(id)} />
-              {limit === undefined ? null : <LimitChoice name={nameOf(id)} limit={limit.limit} owner={owner} disabled={!online || action.busy} onChoose={(choice) => chooseLimit(limit, choice)} />}
+              {limit === undefined ? null : <LimitChoice type={type} name={nameOf(id)} limit={limit.limit} owner={owner} disabled={!online || action.busy} onChoose={(choice) => chooseLimit(limit, choice)} />}
               {owner && openId === id ? (
                 <AppForm
                   name={nameOf(id)}
@@ -184,15 +187,18 @@ function TypeRow({ type, app, owner, online, isRead, busy, open, onToggle, onDel
   );
 }
 
-type LimitChoiceProps = { name: string; limit: Limit; owner: boolean; disabled: boolean; onChoose: (choice: (typeof LIMITS)[number]) => void };
+type LimitChoiceProps = { type: Connector; name: string; limit: Limit; owner: boolean; disabled: boolean; onChoose: (choice: LimitOption) => void };
 
 /** チームの上限。オーナーには選ぶ欄を、メンバーには今の範囲だけを出す */
-function LimitChoice({ name, limit, owner, disabled, onChoose }: LimitChoiceProps) {
+function LimitChoice({ type, name, limit, owner, disabled, onChoose }: LimitChoiceProps) {
   const { t } = useI18n();
   const group = useId();
   const title = t("screens.connectors.team.limit.title", { name });
+  const canWrite = type.tools.some(({ access }) => access === "write");
+  const choices = canWrite ? LIMITS : READ_LIMITS;
+  const chosen = !canWrite && limit === "read_only" ? null : limit;
   if (!owner) {
-    const now = LIMITS.find((choice) => choice.limit === limit);
+    const now = choices.find((choice) => choice.limit === chosen);
     return now === undefined ? null : (
       <p className="nd-note" data-part="limit">
         {title}: {t(now.label)}
@@ -202,9 +208,9 @@ function LimitChoice({ name, limit, owner, disabled, onChoose }: LimitChoiceProp
   return (
     <fieldset className="nd-field nd-plugin-projects" data-part="limit">
       <legend>{title}</legend>
-      {LIMITS.map((choice) => (
+      {choices.map((choice) => (
         <label key={choice.label}>
-          <input type="radio" name={group} checked={choice.limit === limit} disabled={disabled} onChange={() => onChoose(choice)} />
+          <input type="radio" name={group} checked={choice.limit === chosen} disabled={disabled} onChange={() => onChoose(choice)} />
           {t(choice.label)}
         </label>
       ))}

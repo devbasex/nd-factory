@@ -20,5 +20,96 @@
       { "name": "notion-update-page", "access": "write", "label": { "ja": "ページを書き換える", "en": "Update a page" }, "target": "page_id" }
     ],
     "flag": "connectors.notion"
+  },
+  {
+    "id": "figma",
+    "name": { "ja": "Figma", "en": "Figma" },
+    "use": { "ja": "デザインとコメントの読み取り", "en": "Read designs and comments" },
+    "type": "oauth",
+    "app": "team",
+    "client_auth": "basic",
+    "endpoints": [
+      { "use": "token", "url": "https://api.figma.com/v1/oauth/token" },
+      { "use": "refresh", "url": "https://api.figma.com/v1/oauth/refresh" },
+      { "use": "authorize", "url": "https://www.figma.com/oauth" }
+    ],
+    "scopes": { "read": ["file_content:read", "file_comments:read"], "write": ["file_content:read", "file_comments:read"] },
+    "tools": [
+      {
+        "name": "figma-get-file",
+        "access": "read",
+        "label": { "ja": "ファイルを読む", "en": "Read a file" },
+        "rest": {
+          "url": "https://api.figma.com/v1/files/{file_key}",
+          "description": "Read a Figma file as JSON: its name, pages, and layers. Files can be very large, so start with depth 1 or 2 and read the parts you need with figma-get-nodes.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "file_key": { "type": "string", "pattern": "^[0-9A-Za-z]{1,128}$", "description": "Key of the file: the part after /design/, /file/, or /board/ in its Figma URL" },
+              "depth": { "type": "integer", "minimum": 1, "maximum": 100, "description": "How deep to read: 1 is pages only, 2 adds the top level objects of each page. Without it, everything is returned" }
+            },
+            "required": ["file_key"],
+            "additionalProperties": false
+          }
+        }
+      },
+      {
+        "name": "figma-get-nodes",
+        "access": "read",
+        "label": { "ja": "ファイルの一部を読む", "en": "Read parts of a file" },
+        "rest": {
+          "url": "https://api.figma.com/v1/files/{file_key}/nodes",
+          "description": "Read the chosen nodes of a Figma file, with the layers under them, as JSON.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "file_key": { "type": "string", "pattern": "^[0-9A-Za-z]{1,128}$", "description": "Key of the file: the part after /design/, /file/, or /board/ in its Figma URL" },
+              "ids": { "type": "string", "pattern": "^[0-9A-Za-z:;,_-]{1,2000}$", "description": "Comma separated node ids, like 1:2,1:3. In a Figma URL the id is node-id, with - written instead of :" },
+              "depth": { "type": "integer", "minimum": 1, "maximum": 100, "description": "How deep to read below the chosen nodes. Without it, everything below them is returned" }
+            },
+            "required": ["file_key", "ids"],
+            "additionalProperties": false
+          }
+        }
+      },
+      {
+        "name": "figma-get-comments",
+        "access": "read",
+        "label": { "ja": "コメントを読む", "en": "Read comments" },
+        "rest": {
+          "url": "https://api.figma.com/v1/files/{file_key}/comments",
+          "description": "Read the comments left on a Figma file.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "file_key": { "type": "string", "pattern": "^[0-9A-Za-z]{1,128}$", "description": "Key of the file: the part after /design/, /file/, or /board/ in its Figma URL" }
+            },
+            "required": ["file_key"],
+            "additionalProperties": false
+          }
+        }
+      },
+      {
+        "name": "figma-get-images",
+        "access": "read",
+        "label": { "ja": "画像を読む", "en": "Read images" },
+        "rest": {
+          "url": "https://api.figma.com/v1/images/{file_key}",
+          "description": "Render the chosen nodes of a Figma file as images. Returns one URL per node; a URL works without signing in for 30 days, so do not post it in public places. null means that node could not be rendered.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "file_key": { "type": "string", "pattern": "^[0-9A-Za-z]{1,128}$", "description": "Key of the file: the part after /design/, /file/, or /board/ in its Figma URL" },
+              "ids": { "type": "string", "pattern": "^[0-9A-Za-z:;,_-]{1,2000}$", "description": "Comma separated node ids, like 1:2,1:3. In a Figma URL the id is node-id, with - written instead of :" },
+              "format": { "type": "string", "enum": ["png", "jpg", "svg", "pdf"], "description": "Image format. The default is png" },
+              "scale": { "type": "number", "minimum": 0.01, "maximum": 4, "description": "Image scale. The default is 1" }
+            },
+            "required": ["file_key", "ids"],
+            "additionalProperties": false
+          }
+        }
+      }
+    ],
+    "flag": "connectors.figma"
   }
 ]

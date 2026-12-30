@@ -7,7 +7,7 @@ import { buttonNamed, click, NOW, render, typeInto, unmountAll, until } from "./
 import { installLocks } from "./support/signout-env.ts";
 
 // 設定の「チーム」のコネクタの項目（docs/nd-factory/connector-connections.md の「チームのページ」）。
-// チームが登録する種類は宣言にまだ無いので、作り物の種類を渡す。トグルでの出し分けは team-screen.test.tsx が見る
+// 書く道具の有無と登録の要否を組み合わせて見るので、作り物の種類を渡す。トグルでの出し分けは team-screen.test.tsx が見る
 
 type Item = Record<string, unknown>;
 type Answer = { ok: true; item: unknown } | { ok: false; status: number; reason: string };
@@ -15,7 +15,7 @@ type Answer = { ok: true; item: unknown } | { ok: false; status: number; reason:
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 const SECRET = "example-value-1";
-const typeOf = (id: string, name: string, app: Connector["app"]) => ({ id, name: { ja: name, en: name }, use: { ja: "ファイルの検索", en: "Search files" }, type: "oauth", app }) as unknown as Connector;
+const typeOf = (id: string, name: string, app: Connector["app"], accesses: readonly ("read" | "write")[] = ["read", "write"]) => ({ id, name: { ja: name, en: name }, use: { ja: "ファイルの検索", en: "Search files" }, type: "oauth", app, tools: accesses.map((access) => ({ name: `acme-${access}`, access })) }) as unknown as Connector;
 const TYPES = [typeOf("acme_wiki", "Acme Wiki", "auto"), typeOf("acme_drive", "Acme Drive", "team"), typeOf("acme_chat", "Acme Chat", "team")];
 const limitRow = (connector: string, limit: string | null = null, version: number | null = null): Item => ({ connector, limit, version });
 const app = (connector: string, version = 1): Item => ({ connector, updated_at: "2026-01-01T00:00:00.000Z", version });
@@ -203,6 +203,23 @@ describe("チームの上限", () => {
     expect(shown("acme_drive")).toContain("読み取りだけ");
     expect(shown("acme_chat")).toContain("読み書き");
     expect(page.host.querySelectorAll("input, button")).toHaveLength(0);
+  });
+
+  it("書く道具の無い種類は、読み取りだけと停止の 2 つから選ばせ、読み書きできるとは出さない", async () => {
+    const page = open({ types: [typeOf("acme_design", "Acme Design", "team", ["read"])], limits: [limitRow("acme_design", "read_only", 1)] });
+    await until(() => expect(chosen(page, "acme_design")).toContain("読み取りだけ"));
+    expect(choices(page, "acme_design")).toHaveLength(2);
+    for (const [at, done] of [[1, "停止しました"], [0, "読み取りだけにしました"]] as const) {
+      click(choices(page, "acme_design")[at]);
+      await until(() => expect(page.row("acme_design").querySelector('[data-part="connector-note"]')?.textContent).toContain(done));
+    }
+    expect(page.calls("connector_limits.update").map(({ limit }) => limit)).toEqual(["stopped", null]);
+    expect(page.row("acme_design").textContent).not.toContain("読み書き");
+  });
+
+  it("書く道具の無い種類は、メンバーにも読み取りだけと出す", async () => {
+    const page = open({ owner: false, types: [typeOf("acme_design", "Acme Design", "team", ["read"])] });
+    await until(() => expect(page.row("acme_design").querySelector('[data-part="limit"]')?.textContent).toContain("読み取りだけ"));
   });
 
   it("断られたら理由をその行に出し、選んだ範囲を変えない", async () => {

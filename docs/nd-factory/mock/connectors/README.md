@@ -27,7 +27,7 @@
 
 ## 実装したページ
 
-設定の「チーム」の [「コネクタ」](../../connector-connections.md#チームのページ) を、作り物の値で動かして撮ったものである。チームがアプリを登録する種類は、まだ出せるものが無い。登録の様子は、作り物の種類「Acme Drive」「Acme Chat」を足して撮った。
+設定の「チーム」の [「コネクタ」](../../connector-connections.md#チームのページ) を、作り物の値で動かして撮ったものである。登録の様子は、作り物の種類「Acme Drive」「Acme Chat」を足して撮った。今、登録が要るのは Figma だけである。
 
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
@@ -38,10 +38,21 @@
 | 「削除」を押した後の確認 | [画像](issue-2421-pc-delete.webp) | [画像](issue-2421-phone-delete.webp) |
 | 削除した直後 | [画像](issue-2421-pc-deleted.webp) | [画像](issue-2421-phone-deleted.webp) |
 | メンバーが開いた。登録の有無と今の範囲だけが出る | [画像](issue-2421-pc-acme-member.webp) | [画像](issue-2421-phone-acme-member.webp) |
-| 今のフロント。登録の要らない Notion だけが並ぶ | [画像](../../manual/images/connectors-team-notion.webp) | [画像](issue-2421-phone-notion.webp) |
+| 今のフロント。登録の要らない Notion と、未登録の Figma が並ぶ | [画像](../../manual/images/connectors-team-figma.webp) | [画像](issue-2430-team-phone.webp) |
+| Figma のアプリを登録した後 | [画像](issue-2430-team-registered-pc.webp) | [画像](issue-2430-team-registered-phone.webp) |
 | Notion で「停止」を選んだ直後 | [画像](../../manual/images/connectors-team-stopped.webp) | [画像](issue-2421-phone-stopped.webp) |
 | Notion で「読み取りだけ」を選んだ直後 | [画像](issue-2421-pc-readonly.webp) | [画像](issue-2421-phone-readonly.webp) |
 | Notion を停止したチームを、メンバーが開いた | [画像](issue-2421-pc-member.webp) | [画像](issue-2421-phone-member.webp) |
 | 「外部サービス」の「シークレット」を開いた。コネクタとの違いの 1 文が出る | [画像](issue-2423-pc-team-secrets.webp) | [画像](issue-2423-phone-team-secrets.webp) |
 
-チームの上限（止める・読むだけ）は、モックのボタンでなく、3 つから 1 つを選ぶ欄にした。今の範囲と、ほかに選べる範囲を同時に見せるためである。
+チームの上限（止める・読むだけ）は、モックのボタンでなく、3 つから 1 つを選ぶ欄にした。今の範囲と、ほかに選べる範囲を同時に見せるためである。書く道具の無い Figma には、読み取りだけと停止の 2 つを出す。
+
+アカウントの「プラグインとシークレット」の、Figma の行は次のとおりである。Notion の行は [プラグインのモック](../plugins/README.md) にある。
+
+| 場面 | 1280 px | 390 px |
+| --- | --- | --- |
+| 接続する前。チームが 2 つ以上の人には「アプリを登録したチーム」が出る | [画像](../../manual/images/connectors-figma-teams.webp) | [画像](issue-2430-teams-phone.webp) |
+| 選んだチームがアプリを登録していない | [画像](issue-2430-missing-pc.webp) | [画像](issue-2430-missing-phone.webp) |
+| どのチームにも入っていない | [画像](issue-2430-noteam-pc.webp) | [画像](issue-2430-noteam-phone.webp) |
+| 接続した後に「⋯」を押した。「AI が行える範囲」は出ない | [画像](issue-2430-more-pc.webp) | [画像](issue-2430-more-phone.webp) |
+| 切断した。取り消しは相手に届かず、Figma の側での解除を案内する | [画像](../../manual/images/connectors-figma-disconnected.webp) | [画像](issue-2430-disconnected-phone.webp) |

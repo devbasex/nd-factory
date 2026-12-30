@@ -118,6 +118,7 @@
     "mission_token": "Let the AI in mission sessions operate nd-factory with your permissions",
     "connectors": "Connect external services once and use them from AI in any session (connectors)",
     "connectors_notion": "Use Notion through connectors",
+    "connectors_figma": "Use Figma through connectors",
     "acceptance_tests": "Start and answer acceptance tests from the progress card",
     "message_history": "Open the system message history",
     "terminal_panel": "Open a shell in the session container from the terminal panel",
@@ -132,6 +133,7 @@
     "pc_diagnosis_guide": "Show the command that finds why a PC is offline, and pass its output to a session",
     "account_groups": "Add account groups and choose which group a secret belongs to",
     "stopped_session_reading": "Read the status and terminal screen of a session that stopped before its conversation began, from your own session in the same project (in progress)",
-    "mfa": "Register a passkey or an authenticator app, and confirm it is you only before critical actions (in progress)"
+    "mfa": "Register a passkey or an authenticator app, and confirm it is you only before critical actions (in progress)",
+    "change_marks": "Reload only the lists that changed, to reduce traffic (in progress)"
   }
 }
