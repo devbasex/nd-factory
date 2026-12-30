@@ -80,7 +80,7 @@ describe("アクティビティバー", () => {
 
   it("承認待ちのアイコンに待つ件数を出し、読み上げでも伝える。0 件と、読めていない間は出さない", () => {
     const shownFor = (count: number | null) => {
-      const bell = count === null ? null : (Array.from({ length: count }, () => ({})) as unknown as SessionFeed["bell"]);
+      const bell = count === null ? null : (Array.from({ length: count }, () => ({ about: { type: "approval", sameKey: null } })) as unknown as SessionFeed["bell"]);
       const { host } = render(<Pane feed={{ ...NO_FEED, bell }} />);
       const button = icon(host, "approvals");
       const note = button.getAttribute("aria-describedby");
