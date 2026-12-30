@@ -183,7 +183,7 @@ describe("開いた面", () => {
   const show = (onTeamList = vi.fn(), side: Parameters<typeof SearchCommand>[0]["side"] = null) => {
     const { host } = render(
       <>
-        <NewSessionWriterContext value={{ client: { call: vi.fn() }, io: { online: () => true } } as never}>
+        <NewSessionWriterContext value={{ client: { call: vi.fn(async () => ({ kind: "network" })) }, io: { online: () => true } } as never}>
           <SearchCommand feed={FEED} teamId={null} owned={[]} onTeamList={onTeamList} side={side} />
         </NewSessionWriterContext>
         <Where />

@@ -5,6 +5,7 @@ import { isQuestionOf, localQuestionDigest, localQuestionsOf } from "@nd-factory
 import { questionState, type InputResult, type MachineInput, type QuestionState } from "@nd-factory/contracts/machine-endpoint";
 import { questionAnswers } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
+import { HELD_BY_DRAFT } from "./session-commands.ts";
 import { writeFileAtomic } from "./state.ts";
 
 // Claude Code の問い（AskUserQuestion）へ、フロントの答えを渡す部分。hook と nd ランタイムは、共有ディレクトリの `questions/` のファイルでやり取りする。
@@ -89,9 +90,10 @@ type Place = { readonly container_id: string };
 
 /**
  * 受けた入力のうち問いへの答えと、今の問いの状態から、サービスへ返す結果と、手元に置く答えを決める。問いを読めた回だけ呼ぶ。
- * 答えを置くのは claimed を記した後だけ（記した後はフロントから取り下げられない）で、1 つの問いには 1 つずつ渡す
+ * 答えを置くのは claimed を記した後だけ（記した後はフロントから取り下げられない）で、1 つの問いには 1 つずつ渡す。
+ * drafted は、渡す先の端末に人の書きかけの文がある答え（入力の ID）。まだ置いていなければ、渡す前に戻して、書きかけが消えるまで待たせる
  */
-export function planAnswers(inputs: readonly MachineInput[], questions: readonly (QuestionState & Place)[]): { results: InputResult[]; place: AnswerInput[] } {
+export function planAnswers(inputs: readonly MachineInput[], questions: readonly (QuestionState & Place)[], drafted: ReadonlySet<string> = new Set()): { results: InputResult[]; place: AnswerInput[] } {
   const results: InputResult[] = [];
   const place: AnswerInput[] = [];
   const busy = new Set<string>();
@@ -100,10 +102,11 @@ export function planAnswers(inputs: readonly MachineInput[], questions: readonly
     if (question_id === null) continue;
     const key = `${input.container_id} ${input.session_id} ${question_id}`;
     const question = questions.find((q) => q.container_id === input.container_id && q.session_id === input.session_id && q.question_id === question_id);
-    if (question?.result?.input_id === input.input_id) results.push({ input_id: input.input_id, state: question.result.delivered ? "delivered" : "failed" });
-    else if (question?.open !== true) results.push({ input_id: input.input_id, state: "failed" });
+    if (question?.result?.input_id === input.input_id) results.push(question.result.delivered ? { input_id: input.input_id, state: "delivered" } : { input_id: input.input_id, state: "failed", failure: "not_delivered", ...(question.open ? {} : { cause: "question_closed" }) });
+    else if (question?.open !== true) results.push({ input_id: input.input_id, state: "failed", failure: "not_delivered", cause: "question_closed" });
     else if (!busy.has(key) && question.result === null && (question.answer === null || question.answer === input.input_id)) {
-      if (input.state === "pending") results.push({ input_id: input.input_id, state: "claimed" });
+      if (question.answer === null && drafted.has(input.input_id)) results.push({ input_id: input.input_id, ...HELD_BY_DRAFT });
+      else if (input.state === "pending") results.push({ input_id: input.input_id, state: "claimed" });
       else if (question.answer === null) place.push({ ...input, question_id });
     }
     busy.add(key);

@@ -88,9 +88,13 @@ describe("新しいセッションのダイアログ", () => {
   });
   // auths はマシンの ID から認証の状態。null は読めない
   // authsRead は、NDF の認証の答えを返すまで待たせる
-  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY, secrets: (repository: string) => unknown[] | null = () => [], isPrivate: (repository: string) => boolean | null = () => null, authsRead: Promise<void> = Promise.resolve(), clouds: () => unknown[] | null = () => [], handoffs: () => unknown[] | null = () => [], owned: readonly { team_id: string }[] = [{ team_id: TEAM }], draft?: NewSessionDraft) => {
+  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY, secrets: (repository: string) => unknown[] | null = () => [], isPrivate: (repository: string) => boolean | null = () => null, authsRead: Promise<void> = Promise.resolve(), clouds: () => unknown[] | null = () => [], handoffs: () => unknown[] | null = () => [], owned: readonly { team_id: string }[] = [{ team_id: TEAM }], draft?: NewSessionDraft, branchRows: () => Promise<unknown[] | null> = async () => null) => {
     const call = vi.fn(async (name: string, items: readonly Record<string, unknown>[]) => {
       if (name === "ndf_auths.get") await authsRead;
+      if (name === "session_containers.list") {
+        const found = items[0]?.["branches"] === true ? await branchRows() : null;
+        return found === null ? { kind: "network" } : { kind: "response", result: { ok: true, results: [{ ok: true, items: found, next_cursor: null }] } };
+      }
       if (name === "session_handoffs.list") {
         const found = handoffs();
         return found === null ? { kind: "network" } : { kind: "response", result: { ok: true, results: [{ ok: true, items: found, next_cursor: null }] } };
@@ -137,7 +141,7 @@ describe("新しいセッションのダイアログ", () => {
       });
       return call.mock.calls.filter(([name]) => name === "session_containers.create").map(([, items]) => items[0]);
     };
-    return { host, field, start, arrive, keep };
+    return { host, field, start, arrive, keep, call };
   };
   const pick = (select: Element, value: string) =>
     act(async () => {
@@ -365,6 +369,50 @@ describe("新しいセッションのダイアログ", () => {
     expect(host.querySelector('[data-part="branch-note"]')?.textContent).toContain("名前を入力して始められます");
     typeInto(field("ブランチ"), "feature/login");
     expect(await start()).toEqual([expect.objectContaining({ machine_id: MACHINE, repository: "acme/web", branch: "feature/login" })]);
+  });
+
+  describe("ブランチの候補の読み取り", () => {
+    // 別の行に分けた形。セッションの一覧では空で、branches を付けて読んだときだけ一覧が返る
+    const apart = (branches: readonly string[], over: Record<string, unknown> = {}) => container(SELF, { repository_facts: { ndf: true, branches }, ...over });
+    const candidates = (host: HTMLElement) => [...host.querySelectorAll("datalist option")].map((o) => (o as HTMLOptionElement).value);
+    const note = (host: HTMLElement) => host.querySelector('[data-part="branch-note"]')?.textContent;
+    const machines = [machine("acme-pc", { machine_id: MACHINE })] as never;
+    const showWith = (feed: SessionFeed, branchRows: () => Promise<unknown[] | null>) => show(feed, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, branchRows);
+    const asked = (call: Awaited<ReturnType<typeof show>>["call"]) => call.mock.calls.filter(([name]) => name === "session_containers.list").map(([, items]) => items);
+
+    it("一覧を分けたセッションでも、branches を付けて 1 回だけ読み、選んだリポジトリのいちばん新しいセッションの候補を出す", async () => {
+      const repositories = ["acme/web", "acme/api"].map((github_repo, i) => ({ project_id: PROJECT, github_repo, primary: i === 0 }));
+      const read = [
+        apart(["old"], { created_at: "2026-01-01T00:00:00.000Z" }),
+        apart(["main", "feature/login"], { session_id: TALKING }),
+        apart(["api"], { session_id: "ses_api", repository: "acme/api" }),
+      ];
+      const { host, field, call } = await showWith(feedOf({ machines, repositories: repositories as never, containers: [apart([])] as never }), async () => read);
+      expect(candidates(host)).toEqual(["main", "feature/login"]);
+      await pick(field("リポジトリ"), "acme/api");
+      expect(candidates(host)).toEqual(["api"]);
+      expect(asked(call)).toEqual([[{ branches: true }]]);
+    });
+
+    it("読めなければ、セッションの一覧にある候補を出す", async () => {
+      const { host } = await showWith(feedOf({ machines, containers: [apart(["main"])] as never }), async () => null);
+      expect(candidates(host)).toEqual(["main"]);
+    });
+
+    it("読んでいる間は候補が無いと知らせず、読めて候補が無ければ知らせる", async () => {
+      let finish: (rows: unknown[]) => void = () => {};
+      const reading = new Promise<unknown[]>((resolve) => (finish = resolve));
+      const { host } = await showWith(feedOf({ machines }), () => reading);
+      expect(note(host)).not.toContain("名前を入力して始められます");
+      await act(async () => finish([]));
+      expect(note(host)).toContain("名前を入力して始められます");
+    });
+
+    it("ブランチの欄が無いミッションモードでは読まない", async () => {
+      const { host, call } = await showWith(feedOf({ projects: [], repositories: [] }), async () => []);
+      expect(host.querySelector('[data-part="branch-note"]')).toBeNull();
+      expect(asked(call)).toEqual([]);
+    });
   });
 
   it("ブランチを候補に並べ、セッションの名前を付けて始められる", async () => {
