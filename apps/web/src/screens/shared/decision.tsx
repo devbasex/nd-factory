@@ -1,8 +1,10 @@
+import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatElapsed } from "../../i18n/format.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
+import type { Together } from "../../offline/outbox.ts";
 import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { DetailList, type DetailListProps } from "../../ui/detail-list.tsx";
@@ -16,7 +18,7 @@ import type { RereadRow, UnconfirmedWrite, Writer, WriteOutcome } from "./write.
 
 // 承認の詳細（R6）の、答えの確定と状態の出し方（web-screens.md の「承認の流れ」）
 
-export type PendingEntry = { answerTag: string; deadline: string };
+export type PendingEntry = { answerTag: string; deadline: string; together?: Together };
 
 // この対象の確定待ちの 1 件。端末のデータを使えないときは無い。件が無くなったら（送ったか保留になった）読み直す。
 // 後の送信が拒まれていれば、その理由を onRejected へ渡して読み直す。プロジェクトの設定も使う
@@ -53,9 +55,24 @@ export function usePendingEntry(
   return entry;
 }
 
+type Device = NonNullable<ScreenIo["device"]>;
+
+// 確定待ちの 1 件を端末から消せたら真。消せなかった件は、サーバーに届いたかが分からない
+const removeEntry = (device: Device, entry: PendingEntry): Promise<boolean> =>
+  device.withdraw(entry.answerTag).then(
+    (result) => result === "removed",
+    () => false,
+  );
+
+// まとめて押した相手の確定待ちを消せたら真。相手が後から別に押した答えは消さない
+async function removeTwin(device: Device, targetId: string, togetherId: string): Promise<boolean> {
+  const entry = await device.pendingOf(targetId).catch(() => null);
+  return entry !== null && entry.together?.id === togetherId && (await removeEntry(device, entry));
+}
+
 // 確定待ちの 1 件を取り下げる。端末から消せた件のほかは、サーバーに届いたかが分からないので unknown を呼ぶ
-export function withdrawEntry(device: NonNullable<ScreenIo["device"]>, entry: PendingEntry, unknown: () => void): void {
-  void device.withdraw(entry.answerTag).then((result) => (result === "removed" ? undefined : unknown()), unknown);
+export function withdrawEntry(device: Device, entry: PendingEntry, unknown: () => void): void {
+  void removeEntry(device, entry).then((removed) => (removed ? undefined : unknown()));
 }
 
 type DecisionOptions = {
@@ -78,6 +95,7 @@ type Twin = { ids: Record<string, string>; targetId: string; version: number };
 const CHANGED: MessageKey = "screens.decision.states.changed";
 const NOT_WAITING: MessageKey = "screens.decision.states.notWaiting";
 const TWINS_LEFT: MessageKey = "screens.decision.states.twinsLeft";
+const TWINS_NOT_WITHDRAWN: MessageKey = "screens.decision.states.twinsNotWithdrawn";
 const RESULT_UNKNOWN: MessageKey = "screens.decision.states.resultUnknown";
 
 const rejectionNote = (reason: string): MessageKey =>
@@ -93,8 +111,8 @@ const unconfirmedNote = (row: RereadRow): MessageKey =>
         ? "screens.decision.states.inProgress"
         : "screens.decision.states.unconfirmed";
 
-/** 押した答え。twins は、押した時点で見えていた、同じ承認を待つほかの依頼 */
-type Pressed = { values: unknown; check: Record<string, string | number>; sends: Sends; twins: readonly Twin[] };
+/** 押した答え。twins は、押した時点で見えていた、同じ承認を待つほかの依頼。together は、それを取り下げのために確定待ちの件へ残す形 */
+type Pressed = { values: unknown; check: Record<string, string | number>; sends: Sends; twins: readonly Twin[]; together: Together | undefined };
 
 // 確定を押した時点の答えを、フロントの項目の名前と値で表したもの
 type Sends = DetailListProps["items"];
@@ -132,7 +150,7 @@ export function useDecision(o: DecisionOptions): Decision {
   // 届いたと言えない依頼は一覧に残るので、そこから答えるよう知らせる
   const deliverToTwins = async (sent: Pressed | null): Promise<void> => {
     if (sent === null || sent.twins.length === 0) return;
-    const outcomes = await Promise.all(sent.twins.map((twin) => writer.submit(op, sent.values, { ids: twin.ids, check: { ...sent.check, version: twin.version } }).catch(() => null)));
+    const outcomes = await Promise.all(sent.twins.map((twin) => writer.submit(op, sent.values, { ids: twin.ids, check: { ...sent.check, version: twin.version }, together: sent.together }).catch(() => null)));
     if (!outcomes.every((outcome) => outcome?.kind === "confirmed" || outcome?.kind === "pending")) setNote(TWINS_LEFT);
   };
 
@@ -196,9 +214,10 @@ export function useDecision(o: DecisionOptions): Decision {
 
   return {
     submit: (values, check, sends) => {
-      const sent = { values, check, sends, twins };
+      const together = twins.length === 0 ? undefined : { id: newIdempotencyKey(io.clock), targetIds: [targetId, ...twins.map((twin) => twin.targetId)] };
+      const sent = { values, check, sends, twins, together };
       setPressed(sent);
-      void run(() => writer.submit(op, values, { ids, check, onChecking }), sent);
+      void run(() => writer.submit(op, values, { ids, check, together, onChecking }), sent);
     },
     locked: busy || closed || left !== null,
     note,
@@ -207,7 +226,7 @@ export function useDecision(o: DecisionOptions): Decision {
       if (left !== null) void run(() => writer.recheck(left), pressed);
     },
     startAnew: () => {
-      if (pressed !== null) void run(() => writer.startAnew({ op, values: pressed.values, ctx: { ids, check: pressed.check, onChecking } }), pressed);
+      if (pressed !== null) void run(() => writer.startAnew({ op, values: pressed.values, ctx: { ids, check: pressed.check, together: pressed.together, onChecking } }), pressed);
     },
     sends: pressed?.sends ?? [],
     pending,
@@ -215,13 +234,14 @@ export function useDecision(o: DecisionOptions): Decision {
       const device = io.device;
       if (pending === null || device === null) return;
       setNote(null);
-      const unknown = () => {
-        setNote(RESULT_UNKNOWN);
+      // まとめて押した答えなので、押した時点の相手の確定待ちも一緒に取り下げる。一覧はその後に変わるので、相手は件から引く
+      const { together } = pending;
+      const others = together === undefined ? [] : together.targetIds.filter((other) => other !== targetId).map((other) => removeTwin(device, other, together.id));
+      void Promise.all([removeEntry(device, pending), Promise.all(others)]).then(([removed, twinsRemoved]) => {
+        if (removed && twinsRemoved.every(Boolean)) return;
+        setNote(removed ? TWINS_NOT_WITHDRAWN : RESULT_UNKNOWN);
         reload();
-      };
-      withdrawEntry(device, pending, unknown);
-      // まとめて押した答えなので、ほかの依頼の確定待ちも一緒に取り下げる
-      for (const twin of twins) void device.pendingOf(twin.targetId).then((entry) => (entry === null ? undefined : withdrawEntry(device, entry, unknown)), unknown);
+      });
     },
   };
 }

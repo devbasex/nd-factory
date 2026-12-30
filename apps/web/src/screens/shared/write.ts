@@ -9,7 +9,7 @@ import { WITHDRAW } from "../../offline/conversation.ts";
 import { lockNameOf } from "../../offline/direct-records.ts";
 import { buildItem } from "../../offline/item-build.ts";
 import { missingChecks, operationClassOf } from "../../offline/operation-classes.ts";
-import type { Draft, HeldCheck } from "../../offline/outbox.ts";
+import type { Draft, HeldCheck, Together } from "../../offline/outbox.ts";
 import { retryUntilFrom } from "../../offline/send-wait.ts";
 import type { ReadTicket } from "../../offline/sync.ts";
 import type { RouteId } from "../../routes/route-table.ts";
@@ -446,6 +446,8 @@ export type SubmitContext = {
   check?: Record<string, string | number | null>;
   // 割り当ての受け入れの、押した時点の受け入れ先
   transfer?: { teamId: string; transferId: string };
+  // 同じ答えをまとめて届ける件のまとまり。確定待ちに置く件に残す
+  together?: Together | undefined;
   // 送り直しを始めた（「確定を確かめています」を出し、確定のボタンを押せなくする）
   onChecking?: () => void;
 };
@@ -714,6 +716,7 @@ async function pressQueued(device: NonNullable<ScreenIo["device"]>, { routeProje
     input: values,
     ...(ctx.check === undefined ? {} : { check: { ...ctx.check } }),
     ...(ctx.transfer === undefined ? {} : { transfer: ctx.transfer }),
+    ...(ctx.together === undefined ? {} : { together: ctx.together }),
     item: built.item,
     localId: built.localId,
     idempotencyKey: built.idempotencyKey,
