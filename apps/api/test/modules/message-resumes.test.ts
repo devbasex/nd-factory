@@ -17,6 +17,7 @@ const ME = human(OWNER);
 const TALK = { machine_id: MCH, container_id: SES, session_id: "organizer-1" };
 const OWNED = { machineId: MCH, userId: OWNER };
 const DAY_MS = 86_400_000;
+const QUESTION = `${"0123456789abcdef".repeat(2)}-1767000000000`;
 const LONG_AGO = "2026-01-01T00:00:00.000Z";
 const GONE = `sec_${uuid(0x77)}`;
 
@@ -33,6 +34,14 @@ function setup(session: Session = {}, startMs?: number) {
   const row = () => w.table.row("local", key) as unknown as SessionContainerRow;
   const say = async (text = "続けて", who: Parameters<typeof w.call>[0] = ME): Promise<string> => {
     const sent = await w.call(who, "local_inputs.create", { ...TALK, question_id: null, answers: [text] });
+    expect(sent).toMatchObject({ ok: true });
+    return sent.item["input_id"] as string;
+  };
+  /** 開いている問いに答える */
+  const answer = async (): Promise<string> => {
+    const session = w.table.rows("local").find((stored) => stored["name"] === "acme-organizer")!;
+    w.table.seed("local", { ...session, open_questions: [QUESTION] } as never);
+    const sent = await w.call(ME, "local_inputs.create", { ...TALK, question_id: QUESTION, answers: ["はい"] });
     expect(sent).toMatchObject({ ok: true });
     return sent.item["input_id"] as string;
   };
@@ -56,7 +65,7 @@ function setup(session: Session = {}, startMs?: number) {
   };
   /** Claude Code だけが終わったと知らせる */
   const ended = (input_id: string) => result({ input_id, state: "pending", held: { result: "held", reason: "session_stopped", next: "unblock" } } as never);
-  return { ...w, machine, row, say, tell, withdraw, operate, inputs, given, wanted, report, beat, result, ended };
+  return { ...w, machine, row, say, answer, tell, withdraw, operate, inputs, given, wanted, report, beat, result, ended };
 }
 
 const held = (reason: string, next = "unblock") => ({ result: "held", reason, next });
@@ -336,6 +345,22 @@ describe("nd ランタイムが知らせる、待たせている理由と渡せ�
     expect((await at.inputs())[0]).not.toHaveProperty("held");
   });
 
+  it("問いへの答えにも、待たせている理由と、問いが閉じて渡せなかった理由を返す（#3560）", async () => {
+    const at = setup();
+    const input_id = await at.answer();
+    expect(await at.result({ input_id, state: "pending", held: held("terminal_draft") } as never)).toBe("recorded");
+    expect(await at.inputs()).toMatchObject([{ state: "pending", held: held("terminal_draft") }]);
+    await at.result({ input_id, state: "claimed" });
+    expect((await at.inputs())[0]).not.toHaveProperty("held");
+    // 渡し始めた後に書きかけが始まれば、渡す前に戻る
+    await at.result({ input_id, state: "pending", held: held("terminal_draft") } as never);
+    expect(await at.inputs()).toMatchObject([{ state: "pending", held: held("terminal_draft") }]);
+    await at.result({ input_id, state: "failed", failure: "not_delivered", cause: "question_closed" });
+    const [failed] = await at.inputs();
+    expect(failed).toMatchObject({ state: "failed", failure: "not_delivered", cause: "question_closed" });
+    expect(failed).not.toHaveProperty("held");
+  });
+
   it("API が決める理由と、決めていない理由は受けない", async () => {
     const at = setup();
     const input_id = await at.say();
@@ -376,6 +401,32 @@ describe("渡す期限を過ぎた文", () => {
     expect(await hasInputs(at.db, MCH, at.now.ms)).toBe(false);
     expect(await at.result({ input_id, state: "claimed" })).toBe("closed");
     at.now.ms += 7 * DAY_MS;
+    expect(await at.inputs()).toEqual([]);
+  });
+
+  it.each([
+    ["問いへの答え", (at: ReturnType<typeof setup>) => at.answer()],
+    ["命令の文", (at: ReturnType<typeof setup>) => at.say("/clear")],
+  ])("書きかけの文を待ったまま期限を過ぎた%sも「渡せなかった」として返し、その後は渡さない（#3560）", async (_, send) => {
+    const at = setup();
+    const input_id = await send(at);
+    await at.result({ input_id, state: "pending", held: held("terminal_draft") } as never);
+    at.now.ms += DAY_MS - 1_000;
+    expect(await at.inputs()).toMatchObject([{ state: "pending" }]);
+    at.now.ms += 1_000;
+    const [expired] = await at.inputs();
+    expect(expired).toMatchObject({ input_id, state: "failed", failure: "not_delivered", cause: "wait_expired" });
+    expect(expired).not.toHaveProperty("held");
+    expect(await at.given()).toEqual([]);
+    expect(await at.result({ input_id, state: "claimed" })).toBe("closed");
+  });
+
+  it("渡し終えた答えは、長く残さない（#3560）", async () => {
+    const at = setup();
+    const input_id = await at.answer();
+    await at.result({ input_id, state: "claimed" });
+    await at.result({ input_id, state: "delivered" });
+    at.now.ms += DAY_MS;
     expect(await at.inputs()).toEqual([]);
   });
 

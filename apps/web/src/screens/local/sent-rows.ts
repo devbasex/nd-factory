@@ -4,7 +4,7 @@ import { isNoReplyNotice } from "@nd-factory/contracts/triage";
 import type { MessageKey } from "../../i18n/translate.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 import type { StatusBadgeProps } from "../../ui/status-badge.tsx";
-import { isDelayed } from "./message-delay.ts";
+import { isDelayed, ownReasonOf } from "./message-delay.ts";
 import { isMessage, loadedSince, matchDelivered, typedTextOf } from "./message-history.ts";
 import type { LocalInput } from "./question-answer.tsx";
 
@@ -58,7 +58,7 @@ const noticeOf = (input: LocalInput): SecretsNotice | null => {
 /**
  * 送った文を、会話に載った発言と、会話に載っていない行（tail）に分ける。tail は、終わっていない文・渡せなかった文と、最後に送った文で読んだが会話にまだ見えないもの。
  * 渡せなかった文は送った時刻の位置に並べるので、読み込んだ会話より前に送ったものは、その前の会話を読み込むまで入れない（#3592）。
- * Claude がいつ読むかの注記は、最後の行に 1 回だけ添える。シークレットを渡した知らせの行には添えず、渡し直しただけの知らせは並べない。
+ * Claude がいつ読むかの注記は、最後の行に 1 回だけ添える。その文だけの理由（ownReasonOf）は、どの行にも添える。シークレットを渡した知らせの行には添えず、渡し直しただけの知らせは並べない。
  * AI に渡せなかった知らせは、人にできることが無いので、入れられなかった CLI があるときだけ並べる（#2043）。
  * 返事の要らない知らせも人にできることが無いので、渡るまで並べない。待っている間も、渡せなかったときも出さない（#3601）
  */
@@ -108,7 +108,7 @@ export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalI
       ...(notice === null ? {} : { notice }),
       inputId: input?.input_id ?? null,
       read: input?.state === "delivered",
-      mark: { badge: input === null ? SENDING : badgeOf(input), note: i === noted ? noteOf(input) : null },
+      mark: { badge: input === null ? SENDING : badgeOf(input), note: (input === null ? null : ownReasonOf(input, context.delayReason)) ?? (i === noted ? noteOf(input) : null) },
     })),
   };
 }
