@@ -204,4 +204,34 @@ describe("端末のキャッシュ", () => {
     expect(log.warn).toHaveBeenCalledWith(expect.any(String), { kind: "self" });
     db.close();
   });
+
+  it("端末のデータの持ち主がいなければ、写しも受け取った時刻も null", async () => {
+    const db = await openDb();
+    const store = createCacheStore({ db, wallNow: () => 0, log: { warn: vi.fn() }, notify: vi.fn() });
+    await expect(store.read("self", "me")).resolves.toBeNull();
+    await expect(store.lastReceivedAt()).resolves.toBeNull();
+    db.close();
+  });
+
+  it("表に無い種類には、削除の印を置かない", async () => {
+    const { db, store, guard, notify } = await setup();
+    const unknown = "audit" as SnapshotKind;
+    await store.markGone(await guard(), unknown, "a", 5);
+    await expect(store.prepareGone(await guard(), unknown, "a", 5)).resolves.toBeNull();
+    await expect(db.count("snapshots")).resolves.toBe(0);
+    expect(notify).not.toHaveBeenCalled();
+    db.close();
+  });
+
+  it("最後に受け取った時刻は、復号できない写しを飛ばして数え、消さない", async () => {
+    const { db, store, replace, advance } = await setup();
+    await replace("approval", "s", approval("x"), 1);
+    advance(5);
+    await replace("self", "me", {}, 2);
+    const self = (await db.getAll("snapshots")).find((r) => r.kind === "self")!;
+    await db.put("snapshots", { ...self, data: new ArrayBuffer(32) });
+    await expect(store.lastReceivedAt()).resolves.toBe(1_000_000);
+    await expect(db.count("snapshots")).resolves.toBe(2);
+    db.close();
+  });
 });

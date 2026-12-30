@@ -10,6 +10,7 @@
     "./web-config": "./src/web-config.ts",
     "./web-files": "./src/web-files.ts",
     "./data-form": "./src/data-form.ts",
+    "./deploy-batching": "./src/deploy-batching.ts",
     "./release-files": "./src/release-files.ts",
     "./release-manifest": "./src/release-manifest.ts",
     "./server-diagnosis": "./src/server-diagnosis.ts",

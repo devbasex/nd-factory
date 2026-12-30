@@ -1,7 +1,7 @@
 import type { MessageFeature } from "@nd-factory/contracts/feature-flags";
 import { INPUT_BATCH_MAX, inputResultsRequest, inputsRequest, type InputResult, type MachineInput } from "@nd-factory/contracts/machine-endpoint";
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { acceptsScreenInput, type InputImage, isAcceptanceOrigin, isPausedContainer, isSessionContainer, localInputCodec, localInputWithImagesCodec, type LocalInputRow, type LocalSessionRow, type MachineRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { acceptsScreenInput, type InputImage, isAcceptanceOrigin, isPausedContainer, isSessionContainer, localInputCodec, localInputWithImagesCodec, type LocalInputRow, type MachineRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { parseBuiltinCommand } from "@nd-factory/contracts/session-commands";
 import { isNoReplyNotice } from "@nd-factory/contracts/triage";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
@@ -16,6 +16,7 @@ import type { Machine } from "../machines/machine-form.ts";
 import { ownerNameColumn, readMachine } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
+import type { Conversation } from "./conversation-form.ts";
 import { holdImages, type ImageStore, imagesForInput, imagesForMachine, removeImages } from "./input-images.ts";
 import { missionSender } from "./missions.ts";
 import { activeAge, pausedSessions } from "./session-pauses.ts";
@@ -177,7 +178,7 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
 
 type SessionInput = Pick<LocalInputRow, "question_id" | "answers" | "interrupt" | "message_id" | "command" | "images" | "origin" | "from_session">;
 type Refused = { readonly ok: false; readonly result: HandlerOutput["result"] };
-type OpenSession = { readonly ok: true; readonly machine: MachineRow; readonly session: LocalSessionRow };
+type OpenSession = { readonly ok: true; readonly machine: MachineRow; readonly session: Conversation };
 const refuse = (status: number, reason: string): Refused => ({ ok: false, result: { ok: false, status, reason } });
 
 // フロントから書いてよい会話か。持ち主本人の、フロントから送ることを PC で許している、読むだけでない会話
@@ -240,7 +241,7 @@ async function inputImagesOf(deps: LocalDeps, ctx: HandlerContext, machine: Mach
 }
 
 // 人が書いた文が許す命令の形で、その会話の nd ランタイムが打てると知らせた命令（commands.builtins）か。ほかの / の文と ! の文は、ふつうの文として渡す
-const isAllowedCommand = async (ctx: HandlerContext, session: LocalSessionRow, answers: readonly string[]): Promise<boolean> => {
+const isAllowedCommand = async (ctx: HandlerContext, session: Conversation, answers: readonly string[]): Promise<boolean> => {
   const parsed = answers.length === 1 ? parseBuiltinCommand(answers[0] ?? "") : null;
   if (parsed === null || !isSessionContainer(session.container_id)) return false;
   return (await readCommands(ctx.db, session, ctx.clock.epochMs()))?.builtins.includes(parsed.command) === true;
@@ -260,7 +261,7 @@ const inputFieldsOf = (item: unknown): InputFields | null => {
 };
 
 // 画像の無い入力。命令の印は、出所の無い会話の文が許す命令の形のときだけ付ける
-const textInputOf = async (ctx: HandlerContext, { questionId, answers, withOrigin }: InputFields, session: LocalSessionRow): Promise<SessionInput> => ({
+const textInputOf = async (ctx: HandlerContext, { questionId, answers, withOrigin }: InputFields, session: Conversation): Promise<SessionInput> => ({
   question_id: questionId,
   answers,
   ...withOrigin,

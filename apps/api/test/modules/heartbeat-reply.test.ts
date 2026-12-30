@@ -99,7 +99,7 @@ describe("ハートビートの読み書きが失敗したときの応答（現�
   const SES = ACCOUNT.session_id;
   const FEATURES = "own_issues,editor,context_extension,local_environment,secret_check,machine_detach";
   // 記録の確定の前に呼ぶものと、応答の印をまとめて読むもの。どちらも、投げれば応答を返さない
-  const UNSETTLED = ["retentionOf", "buildSessionWrites", "buildStatusWrites", "buildDevContainersWrite", "intervalFor", "hasInputs", "hasAuthLogins", "ndfSettingsViewed", "queueRunViewed", "runTalkViewed", "hasNdfSettingChanges", "hasSecretScans", "hasSecretTransfers", "hasGithubRequests"];
+  const UNSETTLED = ["retentionOf", "buildSessionWrites", "machineStatusWrites", "buildDevContainersWrite", "intervalFor", "hasInputs", "hasAuthLogins", "ndfSettingsViewed", "queueRunViewed", "runTalkViewed", "hasNdfSettingChanges", "hasSecretScans", "hasSecretTransfers", "hasGithubRequests"];
   const ACTIVE = { owner_wanted: true, stop: { kind: "rest", generation: 3, stopped_at: "2026-12-11T02:00:00.000Z", from: "front", sessions: [SES], phase: "starting", left: [] }, containers: { state: "ready", sessions: [] }, terminals: { open: 0, ended: 0, end_failed: 0, ids: [] }, dev_containers: [] };
 
   // 確定の後の読み書きをすべて失敗させる

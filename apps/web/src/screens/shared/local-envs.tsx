@@ -191,29 +191,14 @@ function EnvDetails({ env, opening, machineName }: { env: LocalEnv; opening: Ope
   );
 }
 
-type CardProps<R extends EnvRoute> = Omit<Source<R>, "target"> & { env: LocalEnv; title: string; reload: () => void };
-
-/** 検証環境 1 つ */
-function LocalEnvCard<R extends EnvRoute>({ env, title, client, io, returnTo, reload }: CardProps<R>) {
+/** 検証環境の題と状態と、そうなっている理由・動かす PC・使っているメモリ。isUnreachable は、フロントはつながっていて PC に届かないとき */
+function EnvFacts({ env, title, machineName, isUnreachable }: { env: LocalEnv; title: string; machineName: string; isUnreachable: boolean }) {
   const { t, locale, timeZone } = useI18n();
-  const { machines } = useContext(SessionFeedContext);
-  const machine = machines.find(({ machine_id }) => machine_id === env.machine_id) ?? null;
-  const machineName = machine?.name ?? t("local.env.unknownMachine");
-  const size = useMegabytes();
-  const action = useSettingsAction(client, io, { returnTo, failed: "local.answer.actionFailed", reload });
-  const opening = useOpening(client, env);
-  const [removing, setRemoving] = useState(false);
-  const online = io.online();
   const shown = shownOf(env);
   const memory = useMemoryText(env, shown);
   const at = (iso: string) => formatDateTime(iso, { locale, timeZone });
-  const reachable = isReachable(machine);
-  // 消す頼みの後は、どの頼みも受けない
-  const isLocked = !online || !reachable || shown === "removing";
-  const isUp = shown === "running" || shown === "preparing" || shown === "stopping";
-  const send = (op: "local_envs.start" | "local_envs.stop" | "local_envs.remove") => action.run(op, {}, { ids: { machine_id: env.machine_id, project_id: env.project_id } }, "local.env.sent");
   return (
-    <section className="nd-local-env" aria-label={t("local.env.of", { name: title })} data-env={env.project_id} data-state={shown}>
+    <>
       <p data-part="env-title">
         <strong>{title}</strong>
       </p>
@@ -224,30 +209,67 @@ function LocalEnvCard<R extends EnvRoute>({ env, title, client, io, returnTo, re
       {shown === "failed" ? <p data-part="env-reason">{t("local.env.failedHelp")}</p> : null}
       {title === machineName ? null : <p className="nd-note">{t("local.env.machine", { machine: machineName })}</p>}
       {env.code_at === null ? null : <p className="nd-note">{t("local.env.code", { at: at(env.code_at) })}</p>}
-      {online && !reachable ? (
+      {isUnreachable ? (
         <p role="status" data-part="env-offline">
           {t("local.env.offline", { machine: machineName, at: at(env.reported_at) })}
         </p>
       ) : null}
       <p data-part="env-memory">{memory}</p>
-      <div className="nd-control-buttons">
-        {isUp ? null : (
-          <Button variant="primary" needsConnection={!online} disabled={isLocked} busy={action.busy} onClick={() => send("local_envs.start")}>
-            {t(shown === "failed" ? "local.env.startAgain" : "local.env.start")}
-          </Button>
-        )}
-        <Button variant={isUp ? "primary" : "normal"} disabled={isLocked || shown !== "running"} busy={opening.busy} onClick={opening.press}>
-          {t("local.env.open.button")}
+    </>
+  );
+}
+
+type EnvOrder = "local_envs.start" | "local_envs.stop" | "local_envs.remove";
+type ButtonsProps = { shown: Shown; online: boolean; reachable: boolean; busy: boolean; opening: Opening; send: (op: EnvOrder) => void; onRemove: () => void };
+
+/** 動かす・開く・止める・消すのボタン。今の状態でできることだけを押せる */
+function EnvButtons({ shown, online, reachable, busy, opening, send, onRemove }: ButtonsProps) {
+  const { t } = useI18n();
+  // 消す頼みの後は、どの頼みも受けない
+  const isLocked = !online || !reachable || shown === "removing";
+  const isUp = shown === "running" || shown === "preparing" || shown === "stopping";
+  return (
+    <div className="nd-control-buttons">
+      {isUp ? null : (
+        <Button variant="primary" needsConnection={!online} disabled={isLocked} busy={busy} onClick={() => send("local_envs.start")}>
+          {t(shown === "failed" ? "local.env.startAgain" : "local.env.start")}
         </Button>
-        {isUp ? (
-          <Button needsConnection={!online} disabled={isLocked || shown === "stopping"} busy={action.busy} onClick={() => send("local_envs.stop")}>
-            {t("local.env.stop")}
-          </Button>
-        ) : null}
-        <Button variant="danger" disabled={isLocked} busy={action.busy} onClick={() => setRemoving(true)}>
-          {t("local.env.remove.button")}
+      )}
+      <Button variant={isUp ? "primary" : "normal"} disabled={isLocked || shown !== "running"} busy={opening.busy} onClick={opening.press}>
+        {t("local.env.open.button")}
+      </Button>
+      {isUp ? (
+        <Button needsConnection={!online} disabled={isLocked || shown === "stopping"} busy={busy} onClick={() => send("local_envs.stop")}>
+          {t("local.env.stop")}
         </Button>
-      </div>
+      ) : null}
+      <Button variant="danger" disabled={isLocked} busy={busy} onClick={onRemove}>
+        {t("local.env.remove.button")}
+      </Button>
+    </div>
+  );
+}
+
+type CardProps<R extends EnvRoute> = Omit<Source<R>, "target"> & { env: LocalEnv; title: string; reload: () => void };
+
+/** 検証環境 1 つ */
+function LocalEnvCard<R extends EnvRoute>({ env, title, client, io, returnTo, reload }: CardProps<R>) {
+  const { t } = useI18n();
+  const { machines } = useContext(SessionFeedContext);
+  const machine = machines.find(({ machine_id }) => machine_id === env.machine_id) ?? null;
+  const machineName = machine?.name ?? t("local.env.unknownMachine");
+  const size = useMegabytes();
+  const action = useSettingsAction(client, io, { returnTo, failed: "local.answer.actionFailed", reload });
+  const opening = useOpening(client, env);
+  const [removing, setRemoving] = useState(false);
+  const online = io.online();
+  const shown = shownOf(env);
+  const reachable = isReachable(machine);
+  const send = (op: EnvOrder) => action.run(op, {}, { ids: { machine_id: env.machine_id, project_id: env.project_id } }, "local.env.sent");
+  return (
+    <section className="nd-local-env" aria-label={t("local.env.of", { name: title })} data-env={env.project_id} data-state={shown}>
+      <EnvFacts {...{ env, title, machineName }} isUnreachable={online && !reachable} />
+      <EnvButtons {...{ shown, online, reachable, opening, send }} busy={action.busy} onRemove={() => setRemoving(true)} />
       {/* 受けた後は状態が変わるので、断られたときと確かめられないときだけ文を出す */}
       {action.note?.alert === true || action.left !== null ? <ActionNotes action={action} online={online} /> : null}
       <AskDialog action={action} />

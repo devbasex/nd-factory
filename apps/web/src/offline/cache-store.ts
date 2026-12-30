@@ -82,46 +82,36 @@ export function limited(kind: SnapshotKind, value: unknown): unknown {
   return kept.length === items.length ? value : { ...(value as object), items: kept };
 }
 
-export function createCacheStore({ db, wallNow, log, notify }: CacheDeps): CacheStore {
-  // 行を読んで復号する。書くときに iv を比べるため、行の iv も返す
-  async function load(key: CryptoKey, id: string) {
-    const row = await db.get("snapshots", id);
-    return row === undefined ? null : { row, body: await unseal<Body>(key, row) };
-  }
+// 行を読んで復号する。書くときに iv を比べるため、行の iv も返す
+async function load(db: DeviceDb, key: CryptoKey, id: string) {
+  const row = await db.get("snapshots", id);
+  return row === undefined ? null : { row, body: await unseal<Body>(key, row) };
+}
 
-  const unchanged = async (tx: GuardedTx, id: string, iv: Uint8Array | null) =>
-    sameBytes((await tx.objectStore("snapshots").get(id))?.iv ?? null, iv);
+const unchanged = async (tx: GuardedTx, id: string, iv: Uint8Array | null) =>
+  sameBytes((await tx.objectStore("snapshots").get(id))?.iv ?? null, iv);
 
-  // 行の iv が読んだときのままなら行を置き換え、真を返す
-  const putIfUnchanged =
-    (id: string, seenIv: Uint8Array | null, next: ReturnType<typeof row>): Write =>
-    async (tx) => {
-      if (!(await unchanged(tx, id, seenIv))) return false;
-      await tx.objectStore("snapshots").put(next);
-      return true;
-    };
+const rowOf = (id: string, kind: string, projectTags: string[], sealed: Sealed, receivedAt: number) => ({
+  id,
+  kind,
+  receivedAt,
+  projectTags,
+  ...sealed,
+});
 
-  const row = (id: string, kind: string, projectTags: string[], sealed: Sealed, receivedAt = wallNow()) => ({
-    id,
-    kind,
-    receivedAt,
-    projectTags,
-    ...sealed,
-  });
+// 行の iv が読んだときのままなら行を置き換え、真を返す
+const putIfUnchanged =
+  (id: string, seenIv: Uint8Array | null, next: ReturnType<typeof rowOf>): Write =>
+  async (tx) => {
+    if (!(await unchanged(tx, id, seenIv))) return false;
+    await tx.objectStore("snapshots").put(next);
+    return true;
+  };
 
-  async function commitAndNotify(guard: Guard, write: Write): Promise<void> {
-    const result = await withAuthzLock("exclusive", () => commitGuarded(guard, write));
-    if (result === "committed") notify({ type: "gone" });
-  }
+export const createCacheStore = (deps: CacheDeps): CacheStore => ({ ...readsOf(deps), ...replacesOf(deps), ...gonesOf(deps), ...clearsOf(deps) });
 
-  async function goneWrite(guard: Guard, kind: string, id: string, goneSeq: number): Promise<Write | null> {
-    const { key } = guard.keys;
-    const current = await load(key, id);
-    if (current !== null && current.body.fetchSeq >= goneSeq) return null;
-    const next = row(id, kind, current?.row.projectTags ?? [], await seal(key, { type: "gone", fetchSeq: goneSeq }));
-    return putIfUnchanged(id, current?.row.iv ?? null, next);
-  }
-
+// 写しを読む
+function readsOf({ db, wallNow, log }: CacheDeps): Pick<CacheStore, "read" | "readGuarded" | "lastReceivedAt"> {
   return {
     async read(kind, targetId) {
       const owner = await readOwner(db);
@@ -129,7 +119,7 @@ export function createCacheStore({ db, wallNow, log, notify }: CacheDeps): Cache
       const id = await tagOf(owner.tagKey, kind, targetId);
       let found: Awaited<ReturnType<typeof load>>;
       try {
-        found = await load(owner.key, id);
+        found = await load(db, owner.key, id);
       } catch {
         log.warn("写しを復号できないため、写しをすべて消した", { kind });
         await db.clear("snapshots");
@@ -157,6 +147,83 @@ export function createCacheStore({ db, wallNow, log, notify }: CacheDeps): Cache
       return { found, unreadable, unchanged: same };
     },
 
+    // 印は写しが無いものとして数えない
+    async lastReceivedAt() {
+      const owner = await readOwner(db);
+      if (owner === null) return null;
+      const rows = await db.getAllFromIndex("snapshots", "receivedAt");
+      for (const found of rows.reverse()) {
+        const body = await unseal<Body>(owner.key, found).catch(() => null);
+        if (body?.type === "value") return found.receivedAt;
+      }
+      return null;
+    },
+  };
+}
+
+// 受け取った中身と、端末で先に映す中身を置く
+function replacesOf({ db, wallNow }: CacheDeps): Pick<CacheStore, "prepareReplace" | "applyOptimistic"> {
+  return {
+    async prepareReplace(guard, kind, targetId, value, fetchSeq, receivedAt) {
+      const def = kindDefOf(kind);
+      if (def === null) return null;
+      const { key, tagKey } = guard.keys;
+      const projects = projectIdsOf(kind, value);
+      if (projects.some((project) => judgeVisibility(guard.authz, { project }, fetchSeq) !== "show")) return null;
+      const id = await tagOf(tagKey, kind, targetId);
+      const current = await load(db, key, id);
+      if (current !== null && current.body.fetchSeq > fetchSeq) return null;
+
+      const projectTags = await Promise.all(projects.map((p) => tagOf(tagKey, p)));
+      const next = rowOf(id, kind, projectTags, await seal(key, { type: "value", value: limited(kind, value), fetchSeq }), receivedAt ?? wallNow());
+      return putIfUnchanged(id, current?.row.iv ?? null, next);
+    },
+
+    async applyOptimistic(guard, kind, targetId, change) {
+      const { key, tagKey } = guard.keys;
+      const id = await tagOf(tagKey, kind, targetId);
+      const current = await load(db, key, id);
+      if (current === null || current.body.type !== "value") return;
+      const body: Body = { ...current.body, value: change(current.body.value) };
+      // 受け取った時刻と番号は変えない
+      const next = rowOf(id, kind, current.row.projectTags, await seal(key, body), current.row.receivedAt);
+      await commitGuarded(guard, putIfUnchanged(id, current.row.iv, next));
+    },
+  };
+}
+
+// 消えた対象に削除の印を置く
+function gonesOf({ db, wallNow, notify }: CacheDeps): Pick<CacheStore, "markGone" | "prepareGone"> {
+  async function commitAndNotify(guard: Guard, write: Write): Promise<void> {
+    const result = await withAuthzLock("exclusive", () => commitGuarded(guard, write));
+    if (result === "committed") notify({ type: "gone" });
+  }
+
+  async function goneWrite(guard: Guard, kind: string, id: string, goneSeq: number): Promise<Write | null> {
+    const { key } = guard.keys;
+    const current = await load(db, key, id);
+    if (current !== null && current.body.fetchSeq >= goneSeq) return null;
+    const next = rowOf(id, kind, current?.row.projectTags ?? [], await seal(key, { type: "gone", fetchSeq: goneSeq }), wallNow());
+    return putIfUnchanged(id, current?.row.iv ?? null, next);
+  }
+
+  return {
+    async markGone(guard, kind, targetId, goneSeq) {
+      if (kindDefOf(kind) === null) return;
+      const write = await goneWrite(guard, kind, await tagOf(guard.keys.tagKey, kind, targetId), goneSeq);
+      if (write !== null) await commitAndNotify(guard, write);
+    },
+
+    async prepareGone(guard, kind, targetId, goneSeq) {
+      if (kindDefOf(kind) === null) return null;
+      return goneWrite(guard, kind, await tagOf(guard.keys.tagKey, kind, targetId), goneSeq);
+    },
+  };
+}
+
+// 写しをまとめて消す
+function clearsOf({ db, wallNow, log }: CacheDeps): Pick<CacheStore, "dropAll" | "dropProjects" | "purgeExpired"> {
+  return {
     async dropAll(guard, seen) {
       let changed = false;
       const result = await commitGuarded(guard, async (tx) => {
@@ -172,47 +239,6 @@ export function createCacheStore({ db, wallNow, log, notify }: CacheDeps): Cache
       return changed ? "changed" : result;
     },
 
-    async prepareReplace(guard, kind, targetId, value, fetchSeq, receivedAt) {
-      const def = kindDefOf(kind);
-      if (def === null) return null;
-      const { key, tagKey } = guard.keys;
-      const projects = projectIdsOf(kind, value);
-      if (projects.some((project) => judgeVisibility(guard.authz, { project }, fetchSeq) !== "show")) return null;
-      const id = await tagOf(tagKey, kind, targetId);
-      const current = await load(key, id);
-      if (current !== null && current.body.fetchSeq > fetchSeq) return null;
-
-      const projectTags = await Promise.all(projects.map((p) => tagOf(tagKey, p)));
-      const next = row(id, kind, projectTags, await seal(key, { type: "value", value: limited(kind, value), fetchSeq }), receivedAt);
-      return async (tx) => {
-        if (!(await unchanged(tx, id, current?.row.iv ?? null))) return false;
-        await tx.objectStore("snapshots").put(next);
-        return true;
-      };
-    },
-
-    async applyOptimistic(guard, kind, targetId, change) {
-      const { key, tagKey } = guard.keys;
-      const id = await tagOf(tagKey, kind, targetId);
-      const current = await load(key, id);
-      if (current === null || current.body.type !== "value") return;
-      const body: Body = { ...current.body, value: change(current.body.value) };
-      // 受け取った時刻と番号は変えない
-      const next = row(id, kind, current.row.projectTags, await seal(key, body), current.row.receivedAt);
-      await commitGuarded(guard, putIfUnchanged(id, current.row.iv, next));
-    },
-
-    async markGone(guard, kind, targetId, goneSeq) {
-      if (kindDefOf(kind) === null) return;
-      const write = await goneWrite(guard, kind, await tagOf(guard.keys.tagKey, kind, targetId), goneSeq);
-      if (write !== null) await commitAndNotify(guard, write);
-    },
-
-    async prepareGone(guard, kind, targetId, goneSeq) {
-      if (kindDefOf(kind) === null) return null;
-      return goneWrite(guard, kind, await tagOf(guard.keys.tagKey, kind, targetId), goneSeq);
-    },
-
     async dropProjects(tx, projectTags) {
       const store = tx.objectStore("snapshots");
       for (const tag of projectTags) {
@@ -226,18 +252,6 @@ export function createCacheStore({ db, wallNow, log, notify }: CacheDeps): Cache
       await Promise.all(expired.map((id) => tx.store.delete(id)));
       await tx.done;
       return expired.length;
-    },
-
-    // 印は写しが無いものとして数えない
-    async lastReceivedAt() {
-      const owner = await readOwner(db);
-      if (owner === null) return null;
-      const rows = await db.getAllFromIndex("snapshots", "receivedAt");
-      for (const found of rows.reverse()) {
-        const body = await unseal<Body>(owner.key, found).catch(() => null);
-        if (body?.type === "value") return found.receivedAt;
-      }
-      return null;
     },
   };
 }

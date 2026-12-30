@@ -1,5 +1,5 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { chunkCodec, chunkSeqKey, readMarkCodec, CHUNK_SEQ_DIGITS, type ChunkRow, isListedConversation, isSessionContainer, type LocalSessionRow, type MachineRow, type StatusRow, STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
+import { chunkCodec, chunkSeqKey, readMarkCodec, CHUNK_SEQ_DIGITS, type ChunkRow, isListedConversation, isSessionContainer, type MachineRow, type StatusRow, STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
 import { isSelf, type Principal } from "@nd-factory/core/auth";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
@@ -10,8 +10,10 @@ import { LOCAL_MESSAGES_PAGE_MAX } from "@nd-factory/contracts/operations";
 import { record } from "../machines/registry.ts";
 import { readMachine, readOwnerMachines } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
+import type { Machine } from "../machines/machine-form.ts";
+import type { Conversation } from "./conversation-form.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
-import { isExpired, type ListedSessionRow, readCommands, readLiveSessions, readMarkKeyOf, readReadMark, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW, withShownStatus } from "./rows.ts";
+import { isExpired, type ListedSessionRow, readCommands, readLiveSessions, readMarkKeyOf, readReadMark, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, statusPlaces, WATCHING_WINDOW, withShownStatus } from "./rows.ts";
 import { EMPTY_LIST, localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
@@ -101,7 +103,7 @@ function placeStateOf(machine: MachineRow, containerId: string): "running" | "st
 }
 
 // 応答にする会話の行。使える命令は長いので、1 つの会話を指して読んだ本体の行にだけ付ける
-type ViewedSessionRow = ListedSessionRow & Pick<LocalSessionRow, "commands">;
+type ViewedSessionRow = ListedSessionRow & Pick<Conversation, "commands">;
 
 // 行に無い任意の項目は null で返す。keys の順に並べる
 function nullsOf<K extends keyof ViewedSessionRow>(row: ViewedSessionRow, keys: readonly K[]): Record<K, ViewedSessionRow[K] | null> {
@@ -133,9 +135,9 @@ function sessionView(machine: MachineRow, row: ViewedSessionRow, statuses: Reado
 // 会話の置き場が止まっても消えてもいないマシンの置き場。セッションのコンテナならその状態で、ほかの置き場はマシンが届けた置き場の状態で決める（フロントの一覧の停止中と同じ分け方）。
 // 行の無いセッションのコンテナは、削除したもの。状態の届いていない置き場は、会話の状態が届いていれば動いているとみなす（作ったばかりで、次のハートビートが置き場を届ける）。
 // 会話の行を読まずに決めるので、終わった会話が増えても読む量は変わらない（#2940）
-async function livePlacesOf(db: Db, machine: MachineRow, consistent: boolean): Promise<ReadonlySet<string>> {
+async function livePlacesOf(db: Db, machine: Machine, consistent: boolean, nowMs: number): Promise<ReadonlySet<string>> {
   const containers = (await readContainers(db, machine.machine_id, consistent)).filter((row) => !STOPPED_CONTAINER_STATES.includes(row.state)).map((row) => row.session_id as string);
-  const others = [...(machine.places ?? []).map((place) => place.container_id), ...Object.keys(machine.status_keys ?? {}).map((key) => key.split("#")[0] ?? "")].filter((id) => {
+  const others = [...(machine.places ?? []).map((place) => place.container_id), ...(await statusPlaces(db, machine, consistent, nowMs))].filter((id) => {
     const state = placeStateOf(machine, id);
     return !isSessionContainer(id) && state !== "stopped" && state !== "removed";
   });
@@ -165,7 +167,7 @@ export function localSessionsListHandler(deps: LocalDeps): Handler {
     const items: Record<string, unknown>[] = [];
     for (const machine of machines) {
       const machineId = machine.machine_id as Id<"mch">;
-      const live = state === null ? null : await livePlacesOf(ctx.db, machine, isPointed);
+      const live = state === null ? null : await livePlacesOf(ctx.db, machine, isPointed, nowMs);
       const isShown = (container: string): boolean => !hidden.has(container) && (live === null || live.has(container) === (state === "active"));
       const rows = (await (isPointed ? pointedRowsOf(ctx.db, machineId, containerId, sessionId, isShown, nowMs) : state === "active" && live !== null ? readLiveSessions(ctx.db, machineId, [...live].filter(isShown), machine.sessions_listed === true) : readSessions(ctx.db, machineId, isShown))).filter((row) => isListedConversation(row) && !isExpired(row.expire_at, nowMs));
       const bodies = rows.filter((row) => row.agent_id === undefined);

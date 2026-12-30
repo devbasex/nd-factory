@@ -72,14 +72,19 @@ export const localSessionStateShape = {
   background: z.strictObject({ count: z.int().min(1), since: utcDateTime }).optional(),
 };
 
-// 手元の会話（MACHINE#<マシン> / SESSION#…）。上書き。files は会話ログの ID ごとの送り済みの位置（最大 32 個）
 const sessionFile = z.object({
   next_offset: z.int().min(0),
   last: z.object({ offset: z.int().min(0), length: z.int().min(1), sha256: sha256Hex }).optional(),
   last_at: utcDateTime,
 });
+const positionColumns = {
+  // 会話ログの ID ごとの送り済みの位置。32 個まで（個数の上限は書き手が守る。JSON Schema に出る形は refinement を使わない）
+  files: z.record(fileId, sessionFile),
+  // 次に振る連番の下限（行を作った時刻のミリ秒の値から始める）
+  next_seq: z.int().min(0),
+};
 
-export const localSessionRow = overwriteRow(1, {
+const sessionColumns = {
   machine_id: idOf("mch"),
   container_id: storedContainerId,
   container_name: z.string().min(1).max(64).optional(),
@@ -93,10 +98,6 @@ export const localSessionRow = overwriteRow(1, {
   role: localRole,
   started_at: utcDateTime,
   ndf_version: z.string().min(1).max(32).optional(),
-  // 会話ログは 32 個まで（個数の上限は書き手が守る。JSON Schema に出る形は refinement を使わない）
-  files: z.record(fileId, sessionFile),
-  // 次に振る連番の下限（行を作った時刻のミリ秒の値から始める）
-  next_seq: z.int().min(0),
   last_chunk_at: utcDateTime.optional(),
   // 最後のハートビートで開いていた問い
   open_questions: z.array(questionId).max(OPEN_QUESTIONS_MAX).optional(),
@@ -108,8 +109,29 @@ export const localSessionRow = overwriteRow(1, {
   // 移す前に終わった会話の行が期限で消えたら（反映から 31 日の後）消す（#2123）
   commands: sessionCommands.optional(),
   expire_at: expireAt,
-});
+};
+// 手元の会話（MACHINE#<マシン> / SESSION#…）。上書き。版 1 は送り済みの位置も同じ行に持つ
+export const localSessionRow = overwriteRow(1, { ...sessionColumns, ...positionColumns });
 export type LocalSessionRow = z.infer<typeof localSessionRow>;
+
+// 手元の会話の行の版 2（issues/3522/design.md の決定 4）。送り済みの位置と連番は、送り済みの位置の行（sessionPositionRow）にある。
+// 版 1 の行をこの形へ上げても値を失わないよう、形の上では省ける列として残す。読み書きは apps/api の modules/local/conversation-form.ts が形の違いを吸収する
+export const localSessionRowV2 = overwriteRow(2, { ...sessionColumns, files: positionColumns.files.optional(), next_seq: positionColumns.next_seq.optional() });
+export type LocalSessionRowV2 = z.infer<typeof localSessionRowV2>;
+
+// 送り済みの位置の行（MACHINE#<マシン> / FILES#<コンテナの ID>#<ラッパーの ID>[#SUB#<エージェントの ID>]）。上書き。版 2 の会話だけが持ち、本文を受けたときに書く。
+// 書くときは会話の行の版も同じトランザクションで上げるので、並んだ書き込みは会話の行の版が断る
+export const sessionPositionRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  container_id: storedContainerId,
+  session_id: wrapperId,
+  agent_id: agentId.optional(),
+  ...positionColumns,
+  // 会話の行と同じ期限
+  expire_at: expireAt,
+});
+export type SessionPositionRow = z.infer<typeof sessionPositionRow>;
+export const sessionPositionKey = (row: Pick<SessionPositionRow, "machine_id" | "container_id" | "session_id" | "agent_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: sessionSort(row).replace(/^SESSION#/, "FILES#") });
 
 /** 今の会話を選ぶのに見る会話の値。フロントの一覧の行（state は null になりうる）と、サーバーの会話の行の両方が当たる */
 type ConversationFacts = { readonly started_at: string; readonly state?: { readonly kind: LocalSessionStateKind } | null | undefined };
@@ -210,6 +232,20 @@ export const readMarkRow = overwriteRow(1, {
 export type ReadMarkRow = z.infer<typeof readMarkRow>;
 export const readMarkKey = (row: ReadMarkRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: "LOCAL_READ" });
 export const localSessionCodec = rowCodec({ latest: { version: 1, schema: localSessionRow }, writeVersion: 1, keyOf: localSessionKey });
+// 手元の会話の行の読み手。版 1 と版 2 の両方を読む。行を書くのは、読んだ形のまま一部の列だけを更新する書き手と、版 1 で作る localSessionCodec
+export const localSessionFormsCodec = rowCodec({
+  latest: { version: 2, schema: localSessionRowV2 },
+  previous: {
+    version: 1,
+    schema: localSessionRow,
+    upgrade: (row) => ({ ...row, schema_version: 2 }),
+    // 版 2 で保存した行は、分けた値を持たないので版 1 へ下げられない（localSessionRow の形を通らず、書き手が投げる）
+    downgrade: (row: LocalSessionRowV2) => ({ ...row, schema_version: 1 }) as LocalSessionRow,
+  },
+  writeVersion: 1,
+  keyOf: localSessionKey,
+});
+export const sessionPositionCodec = rowCodec({ latest: { version: 1, schema: sessionPositionRow }, writeVersion: 1, keyOf: sessionPositionKey });
 export const chunkCodec = rowCodec({ latest: { version: 1, schema: chunkRow }, writeVersion: 1, keyOf: chunkKey });
 export const tailCodec = rowCodec({ latest: { version: 1, schema: tailRow }, writeVersion: 1, keyOf: tailKey });
 export const sessionCommandsCodec = rowCodec({ latest: { version: 1, schema: sessionCommandsRow }, writeVersion: 1, keyOf: sessionCommandsKey });

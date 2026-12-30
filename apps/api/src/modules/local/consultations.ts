@@ -75,7 +75,7 @@ const ALWAYS = cond.or(cond.exists("pk"), cond.notExists("pk"));
 /** 相談 1 つの会話・末尾・状態・入力と、GitHub への書き込みの依頼と許可の行を、期限を待たずに消す。途中で止まっても、もう一度呼べば続きから消す */
 export async function purgeConversation(db: Db, machineId: string, containerId: string): Promise<void> {
   const pk = `MACHINE#${machineId}`;
-  for (const prefix of [`SESSION#${containerId}#`, `TAIL#${containerId}#`, `STATUS#${containerId}#`, `COMMANDS#${containerId}#`, `GITHUB#${containerId}#`, "INPUT#"]) {
+  for (const prefix of [`SESSION#${containerId}#`, `FILES#${containerId}#`, `TAIL#${containerId}#`, `STATUS#${containerId}#`, `COMMANDS#${containerId}#`, `GITHUB#${containerId}#`, "INPUT#"]) {
     let startKey: StoredRow | null = null;
     do {
       const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: pk }, sort: { column: "sk", op: "begins_with", value: prefix } }, { limit: PURGE_BATCH, consistent: true, startKey });
