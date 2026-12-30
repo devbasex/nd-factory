@@ -1,4 +1,4 @@
-import { readHookContext, readHookNotice, type SentText } from "@nd-factory/contracts/hook-notice";
+import { isWakeLine, readHookContext, readHookNotice, type SentText } from "@nd-factory/contracts/hook-notice";
 import { isRelayPromptMark } from "@nd-factory/contracts/relay-prompt";
 import { readSecretsNotice } from "@nd-factory/contracts/secrets-notice";
 import type { AssistantBlock, ImageRef, LineEntry, SourceLine, TaskNoticeStatus, ToolResult, ToolResultPart, UserPart } from "./types.ts";
@@ -186,6 +186,7 @@ function classifyUserText(content: string, obj: Json, base: Base): LineEntry {
   const command = COMMAND_LINE.exec(content);
   if (command !== null) return { ...base, kind: "command", name: command[1] ?? "", args: command[2] ?? "" };
   if (content.startsWith(`<${COMMAND_STDOUT}>`)) return { ...base, kind: "command_output", text: tagBody(content, COMMAND_STDOUT) ?? "" };
+  if (isWakeLine(content)) return { ...base, kind: "wake" };
   const origin = isObject(obj["origin"]) ? str(obj["origin"]["kind"]) : null;
   // 人が打った行は、通知や hook の知らせを貼り付けた文でも、そのまま人の発言にする
   const hook = origin === null || origin === TASK_NOTICE ? hookNotice(content, base) : null;

@@ -182,14 +182,14 @@ describe("一時停止の間に送った文と答え（#3236）", () => {
 
   it.each(["pending", "claimed"])("送った文（%s）は会話の末尾に残り、送った直後から、応答の途中でも「再開すると渡します」と添える", (state) => {
     const session = talkOf();
-    const rowOf = (held: boolean) => placeSent([], [input(state)], false, null, { now: NOW, working: true, stopped: false, held, delayReason: delayReasonOf({ machine: machineOf(), session, held }), keys: new Map() }).tail[0]!;
+    const rowOf = (held: boolean) => placeSent([], [input(state)], false, null, { now: NOW, working: true, stopped: false, held, delayReason: delayReasonOf({ machine: machineOf(), session, held }), wait: { block: null, refusal: null }, keys: new Map() }).tail[0]!;
     expect(rowOf(true).text).toBe("続きもお願い");
     expect(t(rowOf(true).mark.note!)).toContain(HELD);
     expect(t(rowOf(false).mark.note!)).not.toContain(HELD);
   });
 
-  it("PC がオフラインなら、先に片付けることとして、オンラインになると渡すと出す", () => {
-    expect(t(delayReasonOf({ machine: machineOf({ state: "offline" }), session: talkOf(), held: true }))).toContain("オンラインになると渡します");
+  it("PC がオフラインなら、先に片付けることとして、PC がつながると渡すと出す", () => {
+    expect(t(delayReasonOf({ machine: machineOf({ state: "offline" }), session: talkOf(), held: true }))).toContain("PC がつながると渡します");
   });
 
   it("質問への回答に添える。渡し終えた回答には添えない", () => {

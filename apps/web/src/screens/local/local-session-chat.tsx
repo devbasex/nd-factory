@@ -61,6 +61,7 @@ function unitLabelKey(unit: DisplayUnit): "human" | "agent" | "session" | "assis
     case "file_switch":
     case "relay_switch":
     case "relay_prompt":
+    case "wake":
       return "system";
     default:
       return "other";

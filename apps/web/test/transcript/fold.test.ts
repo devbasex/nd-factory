@@ -1,3 +1,4 @@
+import { WAKE_LINE } from "@nd-factory/contracts/hook-notice";
 import { RELAY_PROMPT_MARK } from "@nd-factory/contracts/relay-prompt";
 import { describe, expect, it, vi } from "vitest";
 import { classifyLine } from "../../src/transcript/classify.ts";
@@ -17,6 +18,13 @@ function foldIds(ids: readonly string[]): readonly DisplayUnit[] {
 
 const human = (uuid: string, text: string) => JSON.stringify({ type: "user", uuid, message: { role: "user", content: text } });
 const meta = (uuid: string) => JSON.stringify({ type: "user", uuid, isMeta: true, message: { role: "user", content: "見本: 注記" } });
+
+describe("起こす行（#3634）", () => {
+  it("人の発言にせず、別の単位にする。人の文字が混ざった行は、人の発言のまま出す", () => {
+    const units = fold(sourceLines([human("u-0", "見本: 依頼"), human("u-1", WAKE_LINE), human("u-2", `${WAKE_LINE}続けて`)]));
+    expect(units.map((unit) => unit.kind)).toEqual(["human", "wake", "human"]);
+  });
+});
 
 describe("foldEntries の正常", () => {
   it("見本の会話が、人の発言・応答・ツール・思考などそれぞれの単位になり、文が元の値と同じ", () => {

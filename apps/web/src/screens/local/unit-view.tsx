@@ -296,6 +296,8 @@ function Body({ unit, images, subagents, sources }: BodyProps): ReactNode {
       return <Divider note={t("local.render.relaySwitch")} label={t("local.render.relayHandover")} markdown={unit.handover} />;
     case "relay_prompt":
       return <DocumentDisclosure label={t("local.render.relayPrompt")} markdown={unit.text} />;
+    case "wake":
+      return <p className="nd-note">{t("local.render.wake")}</p>;
     case "file_switch":
       return <p className="nd-note">{unit.rewritten ? t("local.render.fileRewritten") : t("local.render.fileSwitch")}</p>;
     case "gap":

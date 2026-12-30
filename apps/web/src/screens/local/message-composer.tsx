@@ -16,6 +16,7 @@ import { useWriting, type Writing } from "./composer-writing.ts";
 import { DockLine } from "./dock-line.tsx";
 import type { Attachments } from "./image-attachments.tsx";
 import type { KeptDrafts } from "./kept-draft.ts";
+import type { WaitFacts } from "./message-delay.ts";
 import { isActionable } from "./message-history.ts";
 import type { LocalInput } from "./question-answer.tsx";
 import { type SentContext, sentLine, unlandedOf } from "./sent-line.tsx";
@@ -36,8 +37,10 @@ export type MessageComposerProps = {
   takesImages: boolean;
   // 会話が処理の途中。今送った文は、その処理が終わるまで渡らない
   working: boolean;
-  // 渡す先が動いていない。欄を出さず、送った文の結果だけを並べる
+  // 渡す先が動いていない。送ると再開できる会話（stoppedNote のある会話）でだけ欄を出し、ほかでは送った文の結果だけを並べる
   stopped: boolean;
+  /** 停止中に、欄に添える案内。欄から送っても渡らない会話なら null */
+  stoppedNote?: MessageKey | null;
   // フロントから再開できるセッションか。止まっている間の文は、再開した後に渡る
   resumable: boolean;
   // 別の PC で再開している途中か、移した後。見出しか欄の上に様子を出しているので、再開の案内を出さない
@@ -47,6 +50,8 @@ export type MessageComposerProps = {
   // 今の時刻と、渡っていない文に出す理由
   now: number;
   delayReason: MessageKey;
+  /** API が返した待たせている理由（held）と合わせて見るもの */
+  wait?: WaitFacts;
   preset?: ComposerPreset | null;
   /** 送る。欄は押した時点で空にするので、確定しなかったら onFailed を呼んで文を戻させる */
   // feature は、この文を送るのに使った機能
@@ -127,15 +132,13 @@ function typingLine({ t, writing, approvalPath }: LineSources): ReactNode {
 function lineOf(sources: LineSources): ReactNode {
   const { id, t, progress, activity, context } = sources;
   const { error, voice } = sources.writing;
-  const { sent, stopped } = context;
+  const { sent, stopped, writable } = context;
   // 人が送った文を、仕組みが送った知らせより先にする。先に失敗した知らせが残っていても、送り直しと取り消しを 1 回で押せる（#3592）
   const failures = sent.filter((input) => input.state === "failed");
   const failed = failures.find((input) => input.origin === undefined) ?? failures[0];
-  if (stopped) {
-    // 停止中は、待っている文の取り下げと再開の案内をここに出す。動いている間の文は、会話の末尾の行で分かる
-    const shown = failed ?? sent.at(-1);
-    return shown === undefined ? activity : sentLine(shown, context, t);
-  }
+  // 停止中は、待っている文の取り下げと再開の案内もここに出す。動いている間の文は、会話の末尾の行で分かる
+  const shown = failed ?? (stopped ? sent.at(-1) : undefined);
+  if (!writable) return shown === undefined ? activity : sentLine(shown, context, t);
   if (voice.failure !== null) return voice.failure;
   if (error !== null) {
     return (
@@ -146,32 +149,31 @@ function lineOf(sources: LineSources): ReactNode {
   }
   // 録音は人が今している操作なので、送れなかった文より先にする
   if (voice.line !== null) return voice.line;
-  if (failed !== undefined) return sentLine(failed, context, t);
+  if (shown !== undefined) return sentLine(shown, context, t);
   return typingLine(sources) ?? (progress === null ? activity : <DockLine part="stop" role="status">{t(progress)}</DockLine>);
 }
 
-/** 停止中に、欄の代わりに出すもの。再開の案内か、動いている別の会話への案内と、セッションの状態の 1 行 */
-function StoppedField({ movedAway, runningPath, resume, statusLine }: Pick<MessageComposerProps, "movedAway" | "resume" | "statusLine"> & { runningPath: string | null }) {
+/** 停止中の案内。再開の案内か、動いている別の会話への案内 */
+function StoppedNote({ movedAway, runningPath, stoppedNote, resume }: Pick<MessageComposerProps, "movedAway" | "stoppedNote" | "resume"> & { runningPath: string | null }) {
   const { t } = useI18n();
-  return (
-    <>
-      {movedAway ? null : runningPath === null ? (
-        <div className="nd-composer-resume" data-part="composer-resume">
-          <p className="nd-note">{t("local.message.stopped")}</p>
-          {resume}
-        </div>
-      ) : (
-        <p className="nd-note">
-          {t("local.message.movedOn")} <Link to={runningPath}>{t("local.message.openRunning")}</Link>
-        </p>
-      )}
-      {statusLine}
-    </>
+  if (movedAway) return null;
+  return runningPath === null ? (
+    <div className="nd-composer-resume" data-part="composer-resume">
+      <p className="nd-note">{t(stoppedNote ?? "local.message.stopped")}</p>
+      {resume}
+    </div>
+  ) : (
+    <p className="nd-note">
+      {t("local.message.movedOn")} <Link to={runningPath}>{t("local.message.openRunning")}</Link>
+    </p>
   );
 }
 
+const NO_WAIT: WaitFacts = { block: null, refusal: null };
+
 export function MessageComposer(props: MessageComposerProps) {
-  const { online, stopped, runningPath = null, approvalPath, statusLine } = props;
+  const { online, stopped, stoppedNote = null, movedAway = false, runningPath = null, approvalPath, statusLine } = props;
+  const writable = !stopped || (stoppedNote !== null && !movedAway && runningPath === null);
   const { t } = useI18n();
   const id = useId();
   useVisibleHeight();
@@ -185,16 +187,17 @@ export function MessageComposer(props: MessageComposerProps) {
   // チャットのタブを並べているときは、最後にフォーカスのあった会話だけが Esc を受け、設定のパネルにフォーカスがある間は受けない。見えない会話の応答を止めない
   const takesEsc = !voice.recording && (tab?.focused ?? true);
   useEscHalt(halt, online && takesEsc);
-  const context: SentContext = { ...props, runningPath, sent: unlandedOf(messages, props.landed), pullBack };
+  const context: SentContext = { ...props, writable, runningPath, wait: props.wait ?? NO_WAIT, sent: unlandedOf(messages, props.landed), pullBack };
   const line = props.alert ?? lineOf({ id, t, writing, approvalPath, progress, activity: props.activity, context });
   return (
-    <form className="nd-composer" onSubmit={writing.submit} onMouseDown={keepFieldFocus} {...(stopped ? {} : dropHandlers(attachments.add))} noValidate>
+    <form className="nd-composer" onSubmit={writing.submit} onMouseDown={keepFieldFocus} {...(writable ? dropHandlers(attachments.add) : {})} noValidate>
       {line}
       {halt === null ? null : <HaltButton id={id} halt={halt} hint={takesEsc && !touch} online={online} focusField={focusField} />}
-      {stopped ? (
-        <StoppedField movedAway={props.movedAway} runningPath={runningPath} resume={props.resume} statusLine={statusLine} />
+      {stopped ? <StoppedNote movedAway={movedAway} runningPath={runningPath} stoppedNote={stoppedNote} resume={props.resume} /> : null}
+      {writable ? (
+        <ComposerField id={id} writing={writing} awaitsApproval={approvalPath !== null} working={props.working && !stopped} online={online} touch={touch} takesImages={props.takesImages} statusLine={statusLine} />
       ) : (
-        <ComposerField id={id} writing={writing} awaitsApproval={approvalPath !== null} working={props.working} online={online} touch={touch} takesImages={props.takesImages} statusLine={statusLine} />
+        statusLine
       )}
     </form>
   );

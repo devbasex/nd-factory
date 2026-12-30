@@ -2371,13 +2371,21 @@ describe("R17: セッションのキュー（#625）", () => {
     ["見出し", headResume],
   ])("停止中の会話では、%sの「再開」から再開を指示する。選ぶものが無ければ確かめを出さない（#1135・#1539）", async (_name, pick) => {
     const { host, world, resumed } = await openSession([], "/", { container: "stopped", kind: "waiting" }, { containers: "ready" });
-    expect(host.querySelector('.nd-composer [data-part="composer-resume"]')?.textContent).toContain("停止中のセッションです");
+    expect(host.querySelector('.nd-composer [data-part="composer-resume"]')?.textContent).toContain("停止中です。送ると再開して渡します");
     expect([pick(host)?.disabled, blockOf(host)]).toEqual([false, null]);
     await act(async () => click(pick(host)));
     await advance(0);
     expect(document.querySelector("dialog")).toBeNull();
     await act(async () => await resumed);
     expect(world.calls.filter((c) => c.name === "session_containers.resume").map((c) => c.item)).toEqual([{ machine_id: MACHINE, session_id: SES, clouds: ["aws"] }]);
+  });
+
+  it("消えたセッションと、削除しているセッションには、入力欄を出さない（#3634）", async () => {
+    for (const container of ["deleting", "moved"]) {
+      const { host } = await openSession([], "/", { container, kind: "waiting" }, { containers: "ready" });
+      expect(host.querySelector(".nd-composer textarea")).toBeNull();
+      unmountAll();
+    }
   });
 
   it("再開できないときは、入力欄の場所の「再開」も押せず、見出しと同じ理由を出す（#1135）", async () => {

@@ -1,3 +1,4 @@
+import { heldInput } from "@nd-factory/contracts/rows/local";
 import approvalsGet from "@nd-factory/contracts/generated/dummy/approvals.get.json";
 import approvalsList from "@nd-factory/contracts/generated/dummy/approvals.list.json";
 import projectsList from "@nd-factory/contracts/generated/dummy/projects.list.json";
@@ -399,6 +400,34 @@ describe("人が話さない会話", () => {
     expect(all("button", history()).map(textOf).filter((name) => /送る|送信|止める|停止|再開|削除|答える/.test(name))).toEqual([]);
     await press(() => link("戻る", history().closest<HTMLElement>("aside")!), ["click"]);
     await settle(() => void row());
+  });
+});
+
+describe("停止中の会話へ送る（#3634）", () => {
+  it("入力欄から送ると、再開を待つ理由が出て、取り下げると文が欄へ戻る", async () => {
+    const world = worldOf();
+    become(world, container({ state: "stopped" }));
+    const inputId = id("inp", "0001");
+    const row = (state: string) => ({ input_id: inputId, question_id: null, answers: ["続きをお願い"], state, created_at: new Date().toISOString(), ...(state === "pending" ? { held: heldInput("session_resuming") } : {}) });
+    world.replies["local_inputs.create"] = () => {
+      world.replies["local_inputs.list"] = listOf([row("pending")]);
+      become(world, container({ state: "resuming" }));
+      return { ok: true, item: { input_id: inputId } };
+    };
+    world.replies["local_inputs.withdraw"] = () => {
+      world.replies["local_inputs.list"] = listOf([row("withdrawn")]);
+      return { ok: true, item: { input_id: inputId, state: "withdrawn" } };
+    };
+    await openTalk(world);
+    await shows(part("composer-resume"), "停止中です。送ると再開して渡します");
+    await on(composer).fill("続きをお願い");
+    await press(() => button("送る"), ["click"]);
+    await received(() => expect(textOf(part("sent")())).toContain("再開しています。始まると渡します"));
+    expect(sent(world, "local_inputs.create")).toEqual([expect.objectContaining({ container_id: SES, answers: ["続きをお願い"] })]);
+    // 再開を指示するのは API で、フロントは重ねて指示しない
+    expect(sent(world, "session_containers.resume")).toEqual([]);
+    await press(() => button("送信を取り消す", part("sent")()), ["click"]);
+    await settle(() => expect(composer().value).toBe("続きをお願い"));
   });
 });
 
