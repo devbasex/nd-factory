@@ -1,4 +1,4 @@
-import { useContext, useId } from "react";
+import { type ContextType, useContext, useId } from "react";
 import { useNavigate } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -153,6 +153,27 @@ function RunNotes({ run, seen: { continued, again, same, moving }, stopped, cont
 
 type RunWaitingProps<R extends StoppedRoute> = { client: RouteClient<R>; io: ScreenIo; action: SettingsAction; place: Place; run: WaitingRun; ask: () => void; onDismissed: () => void };
 
+type Feed = ContextType<typeof SessionFeedContext>;
+
+/** 止まった実行の行に出す操作と、押せない理由（block）。reason は、押せないボタンを出すときだけ添える理由 */
+function runControlsOf(container: ListRow<"session_containers.list">, run: WaitingRun, feed: Feed, online: boolean, nowMs: number) {
+  const machine = feed.machines.find((m) => m.machine_id === container.machine_id) ?? null;
+  const teamId = feed.projects.find((p) => p.project_id === container.project_id)?.team_id ?? null;
+  const seen = continuedRunOf(container.continued_run ?? null, run, nowMs);
+  const block = controlBlock("resume", { online, machine, teamId });
+  const stopped = container.state === "stopped" || container.state === "failed";
+  const ready = container.state === "running" && !seen.moving;
+  return {
+    seen,
+    stopped,
+    ready,
+    // 同じ所でまた止まった動いているセッションでは、原因を直すのが先なので、会話に頼むを主のボタンにする
+    askFirst: seen.same && !stopped,
+    block,
+    reason: stopped || ready ? block : null,
+  };
+}
+
 /** 続きから実行・会話に対処を頼む・一覧から削除。セッションが動いていなければ、続きから実行の代わりに再開を出す */
 function RunWaiting<R extends StoppedRoute>({ client, io, action, place, run, ask, onDismissed }: RunWaitingProps<R>) {
   const { t } = useI18n();
@@ -165,15 +186,8 @@ function RunWaiting<R extends StoppedRoute>({ client, io, action, place, run, as
   if (container === undefined) return null;
 
   const online = io.online();
-  const machine = feed.machines.find((m) => m.machine_id === ids.machine_id) ?? null;
-  const block = controlBlock("resume", { online, machine, teamId: feed.projects.find((p) => p.project_id === container.project_id)?.team_id ?? null });
-  const seen = continuedRunOf(container.continued_run ?? null, run, io.clock.epochMs());
-  const { same, moving } = seen;
-  const stopped = container.state === "stopped" || container.state === "failed";
-  const ready = container.state === "running" && !moving;
+  const { seen, stopped, ready, askFirst, block, reason } = runControlsOf(container, run, feed, online, io.clock.epochMs());
   const target = { issue: run.issue, updated_at: run.updatedAt };
-  // 同じ所でまた止まった動いているセッションでは、原因を直すのが先なので、会話に頼むを主のボタンにする
-  const askFirst = same && !stopped;
   const pressable = { disabled: action.busy || resume.reading || block !== null, "aria-describedby": block === null ? undefined : note };
   const askButton = (
     <Button variant={askFirst ? "primary" : "normal"} needsConnection={!online} disabled={action.busy} onClick={ask}>
@@ -201,14 +215,14 @@ function RunWaiting<R extends StoppedRoute>({ client, io, action, place, run, as
           {t("screens.approvals.actions.dismissRun")}
         </Button>
       </div>
-      {block !== null && (stopped || ready) ? (
+      {reason === null ? null : (
         <p className="nd-note" id={note}>
-          {t(block)}
+          {t(reason)}
         </p>
-      ) : null}
+      )}
       <p className="nd-note">{t("screens.approvals.detail.dismissNote")}</p>
       {/* 始める間は、上の今の様子だけを出す */}
-      <ActionNotes action={moving && action.note?.alert === false ? { ...action, note: null } : action} online={online} />
+      <ActionNotes action={seen.moving && action.note?.alert === false ? { ...action, note: null } : action} online={online} />
       {resume.dialog}
     </div>
   );
