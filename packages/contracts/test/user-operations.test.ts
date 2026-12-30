@@ -31,7 +31,7 @@ describe("users.get", () => {
 
 describe("ログインの連携の解除の予約（#106）", () => {
   it("logins.delete の理由のコードに 409 login_delete_in_progress がある（受け入れ条件 2）", () => {
-    expect(op("logins.delete").reasons).toContainEqual({ code: "login_delete_in_progress", status: 409, when: "always" });
+    expect(op("logins.delete").reasons).toContainEqual({ code: "login_delete_in_progress", status: 409, when: "always", ground: "wait" });
   });
 
   it("users.get のログインは delete_pending（真偽値・必須）を持ち、見本はどれも false（受け入れ条件 11）", () => {
@@ -76,7 +76,7 @@ describe("logins.delete のアイテム", () => {
 
   it("定義が項目の名前を持ち、理由のコードに 409 result_unknown がある（#158 の受け入れ条件 1）", () => {
     expect(op("logins.delete").resultOnlyField).toBe("result_only");
-    expect(op("logins.delete").reasons).toContainEqual({ code: "result_unknown", status: 409, when: "always" });
+    expect(op("logins.delete").reasons).toContainEqual({ code: "result_unknown", status: 409, when: "always", ground: "irreversible" });
   });
 });
 
@@ -176,7 +176,7 @@ describe("理由のコード（#4）", () => {
   const codes = (name: string) => op(name).reasons.map((r) => r.code);
 
   it("logins.delete は last_login を持つ", () => {
-    expect(op("logins.delete").reasons).toContainEqual({ code: "last_login", status: 409, when: "always" });
+    expect(op("logins.delete").reasons).toContainEqual({ code: "last_login", status: 409, when: "always", ground: "irreversible" });
   });
 
   it("invitations.accept は 3 つ、invitations.delete は 2 つの招待の状態の理由を持つ", () => {

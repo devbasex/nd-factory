@@ -15,7 +15,7 @@ import { openDb, signedIn, USER } from "./support.ts";
 const any = z.looseObject({});
 // 権限の喪失を示し得る 403（keepsAccess の印の無い理由）。共通の要素の理由の 403 は印を持つので、作り物の操作に足す
 export const ACCESS_LOST = "access_lost_example";
-const LOST: ReasonDef = { code: ACCESS_LOST, status: 403, when: "always" };
+const LOST: ReasonDef = { code: ACCESS_LOST, status: 403, when: "always", ground: "identity" };
 
 const write = (name: string, idempotencyKey: boolean, reasons: readonly ReasonDef[] = []): OperationDef =>
   testWrite(name, { idempotencyKey, reasons, result: okItem(z.object({ id: z.string(), message_id: z.string().optional() })) });
@@ -36,7 +36,7 @@ export const OPS: OperationDef[] = [
   write("users.update", false),
   write("projects.archive", false),
   write("organizer_messages.create", true),
-  write("organizer_messages.withdraw", false, [{ code: "already_delivered", status: 409, when: "always" }]),
+  write("organizer_messages.withdraw", false, [{ code: "already_delivered", status: 409, when: "always", ground: "irreversible" }]),
   write("notices.mark_read", false),
 ];
 

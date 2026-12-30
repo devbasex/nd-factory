@@ -9,7 +9,7 @@ const NEW = { runtime_version: "2026.1230.0", runtime_features: ["refusal_result
 const OLD = { runtime_version: "2026.1229.0", runtime_features: ["pause"] };
 const legacyOf = ({ reason }: { reason: string }) => ({ status: 409, reason });
 
-const reasonOf = (code: string, ground: NonNullable<ReasonDef["ground"]>): ReasonDef => ({ code, status: 409, when: "always", ground });
+const reasonOf = (code: string, ground: ReasonDef["ground"]): ReasonDef => ({ code, status: 409, when: "always", ground });
 const MEMORY: RefusalCause = { result: "refused", reason: reasonOf("memory_limit", "capacity"), next: "reduce", detail: { now: 18, limit: 16, unit: "GB" } };
 const OFFLINE: RefusalCause = { result: "held", reason: reasonOf("machine_offline", "wait"), next: "wait" };
 const CUT: RefusalCause = { result: "reduced", reason: reasonOf("too_many_items", "capacity"), next: "none", detail: { remaining: 3 } };

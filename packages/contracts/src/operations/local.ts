@@ -178,9 +178,9 @@ const IMAGE_FIELDS = z.strictObject({ images: z.array(z.strictObject(inputImageF
 // 画像の送り先。url へ、fields を先に、画像を最後の file の欄に入れて、multipart/form-data の POST で送る
 const imageTarget = z.strictObject({ image_id: idOf("img"), url: z.string().min(1), fields: z.array(z.strictObject({ name: z.string().min(1), value: z.string() })), expires_at: at });
 // 開発コンテナの会話で持ち主が PC で許していないことと、画像を受け取れない版の nd ランタイム
-const READONLY = { code: "local_readonly", status: 403, when: "always", keepsAccess: true } as const;
-const MACHINE_READ_ONLY = { code: "local_machine_read_only", status: 409, when: "always" } as const;
-const IMAGES_UNSUPPORTED = { code: "images_unsupported", status: 409, when: "always" } as const;
+const READONLY = { code: "local_readonly", status: 403, when: "always", ground: "identity", keepsAccess: true } as const;
+const MACHINE_READ_ONLY = { code: "local_machine_read_only", status: 409, when: "always", ground: "wait" } as const;
+const IMAGES_UNSUPPORTED = { code: "images_unsupported", status: 409, when: "always", ground: "wait" } as const;
 const NO_FIELDS = z.strictObject({});
 
 // 配布物の 1 件（nd ランタイムの配布物と、その SHA-256 と、API の端点）
@@ -240,10 +240,10 @@ export const LOCAL_OPERATIONS = [
     reasons: [
       READONLY,
       MACHINE_READ_ONLY,
-      { code: "question_closed", status: 409, when: "always" },
+      { code: "question_closed", status: 409, when: "always", ground: "corruption" },
       IMAGES_UNSUPPORTED,
       // 画像が置き場に無いか、求めたときと違うか、ほかの入力が使った
-      { code: "image_mismatch", status: 409, when: "always" },
+      { code: "image_mismatch", status: 409, when: "always", ground: "corruption" },
     ],
     examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ input_id: input(0x10 + k, {}).input_id })), edge: [] },
   }),
@@ -263,8 +263,8 @@ export const LOCAL_OPERATIONS = [
     sameTarget: ["input_id"],
     result: okItem(z.strictObject({ input_id: idOf("inp") })),
     reasons: [
-      { code: "already_delivered", status: 409, when: "always" },
-      { code: "input_closed", status: 409, when: "always" },
+      { code: "already_delivered", status: 409, when: "always", ground: "irreversible" },
+      { code: "input_closed", status: 409, when: "always", ground: "corruption" },
     ],
     examples: { normal: [one({ input_id: input(2, {}).input_id })], edge: [] },
   }),
@@ -278,8 +278,8 @@ export const LOCAL_OPERATIONS = [
     reasons: [
       READONLY,
       // 渡し始めた後の取り消しを受け取れない版の nd ランタイムか、取り下げる間に渡し始めた
-      { code: "already_delivered", status: 409, when: "always" },
-      { code: "input_closed", status: 409, when: "always" },
+      { code: "already_delivered", status: 409, when: "always", ground: "irreversible" },
+      { code: "input_closed", status: 409, when: "always", ground: "corruption" },
     ],
     examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ input_id: input(0x20 + k, {}).input_id })), edge: [] },
   }),

@@ -340,37 +340,37 @@ const result = okItem(z.strictObject({ session_id: idOf("ses"), state: sessionCo
 const ORDER_ITEM = z.strictObject({ ...TARGET, repo: queueOrder.shape.repo, names: queueOrder.shape.names });
 const ordered = okItem(z.strictObject({ session_id: idOf("ses"), order_id: queueOrder.shape.order_id }));
 // コンテナの NDF が並び順を受けない（前の NDF か、前の nd ランタイム）か、項目のリポジトリの GitHub の owner/name が分からない
-const ORDER_UNAVAILABLE = { code: "order_unavailable", status: 409, when: "always" } as const;
+const ORDER_UNAVAILABLE = { code: "order_unavailable", status: 409, when: "always", ground: "wait" } as const;
 // 計画に無い自分の Issue / チケット。reading は nd ランタイムの結果を待っている間で、前の結果があれば一緒に返す。read_at は読んだ時刻で、まだ無ければ null
 const ownIssues = z.strictObject({ ...TARGET, reading: z.boolean(), read_at: at.nullable(), ...ownIssuesFound.shape });
 const ADD_ITEM = z.strictObject({ ...TARGET, ...queueAdd.pick({ github: true, tracker: true, number: true, how: true }).shape, idempotency_key: uuidValue });
 const added = okItem(z.strictObject({ session_id: idOf("ses"), add_id: queueAdd.shape.add_id }));
 // マシンとつながっていないか、マシンで Docker を使えない
-const UNAVAILABLE = { code: "containers_unavailable", status: 409, when: "always" } as const;
+const UNAVAILABLE = { code: "containers_unavailable", status: 409, when: "always", ground: "wait" } as const;
 // プロジェクトを別のチームへ移している
-const TRANSFERRING = { code: "project_transfer_in_progress", status: 409, when: "always" } as const;
+const TRANSFERRING = { code: "project_transfer_in_progress", status: 409, when: "always", ground: "wait" } as const;
 // マシンで始めてよいかの照らし。再開のときも同じものを見る
-const REPO_NOT_IN_PROJECT = { code: "repo_not_in_project", status: 409, when: "always" } as const;
+const REPO_NOT_IN_PROJECT = { code: "repo_not_in_project", status: 409, when: "always", ground: "wait" } as const;
 
 // 登録を解除した ndf-home のセッション。会話は残るが、再開できない
-const WORK_REMOVED = { code: "work_repository_removed", status: 409, when: "always" } as const;
+const WORK_REMOVED = { code: "work_repository_removed", status: 409, when: "always", ground: "corruption" } as const;
 // マシンの nd ランタイムが、相談のセッションを扱えない古い版
-const RUNTIME_TOO_OLD = { code: "runtime_outdated", status: 409, when: "always" } as const;
+const RUNTIME_TOO_OLD = { code: "runtime_outdated", status: 409, when: "always", ground: "wait" } as const;
 
 // 一時停止の途中か一時停止中で、コンテナが凍っている（docs/nd-factory/session-pause.md の「止める順と戻す順」）
 export const SESSION_PAUSED = { code: "session_paused", status: 409, when: "always", ground: "wait" } as const;
 
 // 利用者が PC を休ませている（pc-stop.md の「自動では動き出さない」）
-const MACHINE_STOPPED = { code: "machine_stopped", status: 409, when: "always" } as const;
+const MACHINE_STOPPED = { code: "machine_stopped", status: 409, when: "always", ground: "wait" } as const;
 
 // 1 台のマシンに作れる数の上限に達している
-const CONTAINERS_FULL = { code: "session_containers_full", status: 409, when: "always" } as const;
+const CONTAINERS_FULL = { code: "session_containers_full", status: 409, when: "always", ground: "capacity" } as const;
 
 // 移す先の PC を選んだ再開で、元の PC の再開用のコピーが無いか期限が切れた・コピーがその PC では開けない
-const CARRY_MISSING = { code: "carry_missing", status: 409, when: "always" } as const;
-const CARRY_NOT_FOR_MACHINE = { code: "carry_not_for_machine", status: 409, when: "always" } as const;
+const CARRY_MISSING = { code: "carry_missing", status: 409, when: "always", ground: "corruption" } as const;
+const CARRY_NOT_FOR_MACHINE = { code: "carry_not_for_machine", status: 409, when: "always", ground: "identity" } as const;
 
-const START_REASONS = [UNAVAILABLE, MACHINE_STOPPED, REPO_NOT_IN_PROJECT, TEAM_NOT_ENABLED, TRANSFERRING, { code: "too_many_secrets", status: 409, when: "always" }] as const;
+const START_REASONS = [UNAVAILABLE, MACHINE_STOPPED, REPO_NOT_IN_PROJECT, TEAM_NOT_ENABLED, TRANSFERRING, { code: "too_many_secrets", status: 409, when: "always", ground: "capacity" }] as const;
 
 // セッションのエディター。開くと、ブラウザー用の接続チケットを 1 回だけ返す（サーバーは SHA-256 の要約値だけを持つ）。
 // ticket は 60 秒で切れ、エディターのパネルが relay_url へ Sec-WebSocket-Protocol に載せてつなぐ。URL には入れない
@@ -386,12 +386,12 @@ const RELAY_URL = "wss://relay.example.com/acme-dev-ws";
 // 見本のチケット（作り物の値）
 const EXAMPLE_TICKET = "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke";
 // 中継の無い設置か、マシンがつながっていない・一時停止中か、nd ランタイムがエディターを受けない版
-const EDITOR_REASONS = [{ code: "editors_unavailable", status: 409, when: "always" }, UNAVAILABLE, TEAM_NOT_ENABLED, REPO_NOT_IN_PROJECT, RUNTIME_TOO_OLD, SESSION_PAUSED] as const;
+const EDITOR_REASONS = [{ code: "editors_unavailable", status: 409, when: "always", ground: "off" }, UNAVAILABLE, TEAM_NOT_ENABLED, REPO_NOT_IN_PROJECT, RUNTIME_TOO_OLD, SESSION_PAUSED] as const;
 
 // ターミナルパネル。持ち主でない人には、マシンとセッションがあるかも同じ理由で隠す
 const TERMINAL = `trm_${uuid(0x7e01)}`;
-const TERMINAL_NOT_OWNER = { code: "terminal_not_owner", status: 403, when: "always" } as const;
-const TERMINAL_CLOSED = { code: "terminal_closed", status: 409, when: "always" } as const;
+const TERMINAL_NOT_OWNER = { code: "terminal_not_owner", status: 403, when: "always", ground: "identity" } as const;
+const TERMINAL_CLOSED = { code: "terminal_closed", status: 409, when: "always", ground: "corruption" } as const;
 const TERMINAL_AUDIT = { auditKeys: ["machine_id", "session_id", "terminal_id"] } as const;
 
 const target = (n: number, state: SessionContainer["state"]) => one({ session_id: container(n, {}).session_id, state });
@@ -465,7 +465,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     sameTarget: "item",
     result,
     // handoff_not_found: 選んだ引継ぎ文書の写しが無いか、持ち主・プロジェクト・リポジトリが違う。runtime_outdated: 続きから始めるマシンの nd ランタイムが引継ぎ文書を扱えない
-    reasons: [...START_REASONS, CONTAINERS_FULL, { code: "handoff_not_found", status: 409, when: "always" }, RUNTIME_TOO_OLD, FEATURE_DISABLED],
+    reasons: [...START_REASONS, CONTAINERS_FULL, { code: "handoff_not_found", status: 409, when: "always", ground: "corruption" }, RUNTIME_TOO_OLD, FEATURE_DISABLED],
     after: [{ read: "session_containers.list", target: "result.item.session_id" }],
     examples: { normal: CREATED.map((c) => one({ session_id: c.session_id, state: c.state })), edge: [] },
   }),
@@ -566,7 +566,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     sameTarget: ["session_id", "github", "number"],
     result: added,
     // github_not_linked: 本人が GitHub のアカウントをつないでいない。queue_adds_full: 結果を待つ頼みが上限に達している。order_unavailable: 位置を決めたのに、NDF が並び順を受けない
-    reasons: [UNAVAILABLE, ORDER_UNAVAILABLE, REPO_NOT_IN_PROJECT, RUNTIME_TOO_OLD, TEAM_NOT_ENABLED, TRANSFERRING, { code: "github_not_linked", status: 409, when: "always" }, { code: "queue_adds_full", status: 409, when: "always" }],
+    reasons: [UNAVAILABLE, ORDER_UNAVAILABLE, REPO_NOT_IN_PROJECT, RUNTIME_TOO_OLD, TEAM_NOT_ENABLED, TRANSFERRING, { code: "github_not_linked", status: 409, when: "always", ground: "wait" }, { code: "queue_adds_full", status: 409, when: "always", ground: "wait" }],
     examples: { normal: [one({ session_id: container(1, {}).session_id, add_id: uuid(0x0d02) })], edge: [] },
   }),
   // 会話の量の上限の延長の待ちに答える。答えは待ちに 1 つだけで、先に届いた方が通る。同じ答えの 2 回目は、受けたものとして返す。
@@ -575,7 +575,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: z.strictObject({ ...TARGET, wait_id: contextExtensionWait.shape.wait_id, answer: contextExtensionAnswer }),
     sameTarget: ["session_id"],
     result: okItem(z.strictObject({ session_id: idOf("ses"), wait_id: contextExtensionWait.shape.wait_id, answer: contextExtensionAnswer })),
-    reasons: [FEATURE_DISABLED, { code: "extension_expired", status: 409, when: "always" }, { code: "extension_answered", status: 409, when: "always" }],
+    reasons: [FEATURE_DISABLED, { code: "extension_expired", status: 409, when: "always", ground: "corruption" }, { code: "extension_answered", status: 409, when: "always", ground: "corruption" }],
     examples: { normal: [one({ session_id: container(8, {}).session_id, wait_id: WAIT.wait_id, answer: "extend" })], edge: [] },
   }),
   // テーマの相談を始める。テーマごとに 1 つで、どのマシンかにあれば、それを再開して返す（machine_id・folder は、新しく作るときだけ使う）。
@@ -589,7 +589,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: z.strictObject({ project_id: idOf("prj"), theme_id: idOf("thm").optional(), name: sessionName.optional(), machine_id: idOf("mch"), web: z.boolean().optional(), folder: repoDirectory.optional(), materials: z.array(idOf("prj")).max(CONSULTATION_MATERIALS_MAX).optional(), account_group: accountGroup, idempotency_key: uuidValue }),
     sameTarget: "item",
     result,
-    reasons: [...START_REASONS, { code: "session_containers_full", status: 409, when: "always" }, RUNTIME_TOO_OLD, { code: "version_not_found", status: 409, when: "always" }, FEATURE_DISABLED],
+    reasons: [...START_REASONS, { code: "session_containers_full", status: 409, when: "always", ground: "capacity" }, RUNTIME_TOO_OLD, { code: "version_not_found", status: 409, when: "always", ground: "corruption" }, FEATURE_DISABLED],
     examples: { normal: [target(5, "preparing")], edge: [] },
   }),
   // 人が差分を見て確かめたコミットだけを push する。結果は list の consultation.push で知らせる。
@@ -599,7 +599,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: z.strictObject({ ...TARGET, commit: commitSha }),
     sameTarget: ["session_id"],
     result,
-    reasons: [...START_REASONS, RUNTIME_TOO_OLD, { code: "diff_changed", status: 409, when: "always" }, { code: "diff_behind", status: 409, when: "always" }, { code: "diff_incomplete", status: 409, when: "always" }],
+    reasons: [...START_REASONS, RUNTIME_TOO_OLD, { code: "diff_changed", status: 409, when: "always", ground: "irreversible" }, { code: "diff_behind", status: 409, when: "always", ground: "corruption" }, { code: "diff_incomplete", status: 409, when: "always", ground: "irreversible" }],
     examples: { normal: [target(5, "running")], edge: [] },
   }),
   // 人が読んだ文を、既存のプロジェクトの Issue にする。結果は list の consultation.handover で知らせる。動いている相談だけが受ける。
@@ -613,11 +613,11 @@ export const SESSION_CONTAINER_OPERATIONS = [
     reasons: [
       REPO_NOT_IN_PROJECT,
       RUNTIME_TOO_OLD,
-      { code: "read_changed", status: 409, when: "always" },
-      { code: "visibility_changed", status: 409, when: "always" },
-      { code: "handover_blocked", status: 409, when: "always" },
-      { code: "repository_is_work", status: 409, when: "always" },
-      { code: "mvv_prerequisite_missing", status: 409, when: "always" },
+      { code: "read_changed", status: 409, when: "always", ground: "irreversible" },
+      { code: "visibility_changed", status: 409, when: "always", ground: "visibility" },
+      { code: "handover_blocked", status: 409, when: "always", ground: "visibility" },
+      { code: "repository_is_work", status: 409, when: "always", ground: "visibility" },
+      { code: "mvv_prerequisite_missing", status: 409, when: "always", ground: "corruption" },
     ],
     examples: { normal: [target(5, "running")], edge: [] },
   }),
@@ -654,7 +654,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: z.strictObject({ ...TARGET, editor_id: idOf("edt") }),
     sameTarget: ["editor_id"],
     result: okItem(z.strictObject({ editor_id: idOf("edt"), link_expires_at: at })),
-    reasons: [{ code: "editor_closed", status: 409, when: "always" }],
+    reasons: [{ code: "editor_closed", status: 409, when: "always", ground: "corruption" }],
     examples: { normal: [one({ editor_id: EDITOR, link_expires_at: "2026-01-03T00:15:00.000Z" })], edge: [] },
   }),
   // ターミナルを開くか、terminal_id を渡して続きから使う。nd ランタイムへ、その ID を開いてよいと渡す。持ち主本人のログインだけで、委任とミッションの証明は 403。
@@ -667,12 +667,12 @@ export const SESSION_CONTAINER_OPERATIONS = [
     reasons: [
       FEATURE_DISABLED,
       TERMINAL_NOT_OWNER,
-      { code: "session_not_running", status: 409, when: "always" },
-      { code: "machine_offline", status: 409, when: "always" },
+      { code: "session_not_running", status: 409, when: "always", ground: "wait" },
+      { code: "machine_offline", status: 409, when: "always", ground: "wait" },
       RUNTIME_TOO_OLD,
-      { code: "terminal_limit", status: 409, when: "always" },
+      { code: "terminal_limit", status: 409, when: "always", ground: "capacity" },
       TERMINAL_CLOSED,
-      { code: "editors_unavailable", status: 409, when: "always" },
+      { code: "editors_unavailable", status: 409, when: "always", ground: "off" },
       TEAM_NOT_ENABLED,
       REPO_NOT_IN_PROJECT,
     ],

@@ -57,8 +57,8 @@ export const FIXTURE_REVIEW_ANSWER = defineOperation({
   result: okItem(z.strictObject({ review_id: idOf("apr"), version: z.int().min(1) })),
   after: [{ read: "fixture_reviews.get", target: "item.review_id", discriminator: "answer" }],
   reasons: [
-    { code: "fixture_cap_reached", status: 403, when: "always", keepsAccess: true },
-    { code: "fixture_locked", status: 409, when: "always" },
+    { code: "fixture_cap_reached", status: 403, when: "always", ground: "capacity", keepsAccess: true },
+    { code: "fixture_locked", status: 409, when: "always", ground: "wait" },
   ],
   owner: "#28",
 });

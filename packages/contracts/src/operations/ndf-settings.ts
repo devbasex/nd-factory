@@ -146,11 +146,11 @@ const PROJECT = `prj_${uuid(0xe801)}` as const;
 const SUB_PATROL_PULL: z.infer<typeof subPatrolPull> = { change_id: CHANGE(0x50), value: { mode: "same_as_main" }, state: "open", number: 42, problem: null, current: null, updated_at: "2026-01-02T23:58:30.000Z" };
 // 変更を受け付けないとき。1 つのキーの変更と、まとめた Pull Request の両方で確かめる
 const WRITE_REASONS = [
-  { code: "ndf_setting_not_allowed", when: "always", status: 409 },
-  { code: "ndf_setting_invalid", when: "always", status: 409 },
-  { code: "ndf_setting_changed", when: "always", status: 409 },
-  { code: "ndf_setting_not_read", when: "always", status: 409 },
-  { code: "runtime_outdated", when: "always", status: 409 },
+  { code: "ndf_setting_not_allowed", when: "always", status: 409, ground: "corruption" },
+  { code: "ndf_setting_invalid", when: "always", status: 409, ground: "corruption" },
+  { code: "ndf_setting_changed", when: "always", status: 409, ground: "corruption" },
+  { code: "ndf_setting_not_read", when: "always", status: 409, ground: "wait" },
+  { code: "runtime_outdated", when: "always", status: 409, ground: "wait" },
 ] as const;
 
 export const NDF_SETTING_OPERATIONS = [
@@ -189,7 +189,7 @@ export const NDF_SETTING_OPERATIONS = [
     item: z.strictObject({ machine_id: idOf("mch"), change_id: idOf("nsc") }),
     sameTarget: ["machine_id", "change_id"],
     result: okItem(z.strictObject({ change_id: idOf("nsc"), state: ndfChangeState })),
-    reasons: [{ code: "ndf_setting_change_started", when: "always", status: 409 }],
+    reasons: [{ code: "ndf_setting_change_started", when: "always", status: 409, ground: "irreversible" }],
     examples: { normal: [one({ change_id: CHANGE(0x10), state: "withdrawn" })], edge: [] },
   }),
   // 見ているセッションのリポジトリの変更を、まとめて 1 つの Pull Request にする。PC が受け取ってから作る。効くのはマージの後。
@@ -201,9 +201,9 @@ export const NDF_SETTING_OPERATIONS = [
     result: okItem(z.strictObject({ change_id: idOf("nsc"), state: ndfPullState })),
     reasons: [
       ...WRITE_REASONS,
-      { code: "team_not_enabled", when: "always", status: 409 },
-      { code: "repo_not_in_project", when: "always", status: 409 },
-      { code: "project_transfer_in_progress", when: "always", status: 409 },
+      { code: "team_not_enabled", when: "always", status: 409, ground: "identity" },
+      { code: "repo_not_in_project", when: "always", status: 409, ground: "wait" },
+      { code: "project_transfer_in_progress", when: "always", status: 409, ground: "wait" },
     ],
     examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ change_id: CHANGE(0x30 + k), state: "pending" })), edge: [] },
   }),
@@ -237,11 +237,11 @@ export const NDF_SETTING_OPERATIONS = [
     result: okItem(z.strictObject({ change_id: idOf("nsc"), state: ndfPullState })),
     reasons: [
       // 同じ種類か同じ契機を 2 回書いた
-      { code: "ndf_setting_invalid", when: "always", status: 409 },
-      ...subPatrolUnavailable.options.map((code) => ({ code, when: "always" as const, status: 409 as const })),
-      { code: "team_not_enabled", when: "always", status: 409 },
-      { code: "repo_not_in_project", when: "always", status: 409 },
-      { code: "project_transfer_in_progress", when: "always", status: 409 },
+      { code: "ndf_setting_invalid", when: "always", status: 409, ground: "corruption" },
+      ...subPatrolUnavailable.options.map((code) => ({ code, when: "always" as const, status: 409 as const, ground: "wait" as const })),
+      { code: "team_not_enabled", when: "always", status: 409, ground: "identity" },
+      { code: "repo_not_in_project", when: "always", status: 409, ground: "wait" },
+      { code: "project_transfer_in_progress", when: "always", status: 409, ground: "wait" },
     ],
     examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ change_id: CHANGE(0x60 + k), state: "pending" })), edge: [] },
   }),

@@ -139,9 +139,9 @@ const WITHDRAWN = Object.fromEntries(
 );
 
 // 招待の状態の理由（招待の行の accepted_at・withdrawn_at・expires_at から導く状態の 409）。招待の相手でない人には返さない（404 not_found）
-const INVITATION_ACCEPTED = { code: "invitation_accepted", status: 409, when: "always" } as const;
-const INVITATION_WITHDRAWN = { code: "invitation_withdrawn", status: 409, when: "always" } as const;
-const INVITATION_EXPIRED = { code: "invitation_expired", status: 409, when: "always" } as const;
+const INVITATION_ACCEPTED = { code: "invitation_accepted", status: 409, when: "always", ground: "corruption" } as const;
+const INVITATION_WITHDRAWN = { code: "invitation_withdrawn", status: 409, when: "always", ground: "corruption" } as const;
+const INVITATION_EXPIRED = { code: "invitation_expired", status: 409, when: "always", ground: "corruption" } as const;
 
 // 招待のリンクの見本の招待。受け先のチームは INVITED_TEAMS の先頭
 const INVITATION_LINK = `inv_${uuid(0xb201)}`;
@@ -158,7 +158,7 @@ const SEAT_KEY = { team_id: idOf("team"), user_id: idOf("usr"), version };
 
 // 通るとチームの持ち主の席が 0 になる要求の拒み。席の役割を変える・席を外す 2 操作が同じ理由で返す
 // （docs/nd-factory/detail/users-and-teams.md の「持ち主を 0 人にしない」）。判定は版・状態の食い違いの後に掛かる
-const LAST_OWNER = [{ code: "last_owner", status: 409, when: "always" }] as const;
+const LAST_OWNER = [{ code: "last_owner", status: 409, when: "always", ground: "irreversible" }] as const;
 
 // 席と招待の一覧への反映先は、読み出しの対象（一覧のアイテムのチームの ID）を指す。ダミーは一覧を読むアイテムの ID で書いた後の記録を引くため、
 // 行の ID（利用者・招待）を指すと記録が読み出しに当たらない（#28 の設計の「書いた後の反映先」）
@@ -252,7 +252,7 @@ export const TEAM_OPERATIONS = [
   human("teams.delete", ["F3"], "teams.get", { ...OWNER_ONLY, ...missionClosed("/t/{team_id}?item=delete") }, {
     item: z.strictObject({ team_id: idOf("team"), version }),
     sameTarget: ["team_id"],
-    reasons: [{ code: "team_has_projects", status: 409, when: "always" }],
+    reasons: [{ code: "team_has_projects", status: 409, when: "always", ground: "irreversible" }],
     result: okItem(z.strictObject({ team_id: idOf("team") })),
     examples: { normal: [one({ team_id: TEAM_B })], edge: [] },
   }),

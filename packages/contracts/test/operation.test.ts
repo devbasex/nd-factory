@@ -225,15 +225,15 @@ describe("defineOperation", () => {
     ["名前の区切りが 3 つ", { name: "reports.parts.get" }],
     ["受け口 machine の名前の頭が違う", { name: "reports.events.create", endpoint: "machine", features: [], delegationKind: null }],
     ["list でない操作に並び", { order: "created_at の古い順" }],
-    ["共通の理由のコードを書く", { reasons: [{ code: "not_found", status: 404, when: "always" }] }],
-    ["理由のコードの形が違う", { reasons: [{ code: "Bad-Code", status: 409, when: "always" }] }],
-    ["操作ごとの理由の when が always でない", { reasons: [{ code: "report_closed", status: 409, when: "write" }] }],
+    ["共通の理由のコードを書く", { reasons: [{ code: "not_found", status: 404, when: "always", ground: "visibility" }] }],
+    ["理由のコードの形が違う", { reasons: [{ code: "Bad-Code", status: 409, when: "always", ground: "corruption" }] }],
+    ["操作ごとの理由の when が always でない", { reasons: [{ code: "report_closed", status: 409, when: "write", ground: "corruption" }] }],
     [
       "操作ごとの理由のコードが重なる",
       {
         reasons: [
-          { code: "report_closed", status: 409, when: "always" },
-          { code: "report_closed", status: 409, when: "always" },
+          { code: "report_closed", status: 409, when: "always", ground: "corruption" },
+          { code: "report_closed", status: 409, when: "always", ground: "corruption" },
         ],
       },
     ],
@@ -447,9 +447,9 @@ describe("okItem・okList", () => {
 
 describe("itemFailure", () => {
   const reasons = [
-    { code: "not_found", status: 404, when: "always" },
-    { code: "version_mismatch", status: 409, when: "write" },
-    { code: "report_closed", status: 409, when: "always" },
+    { code: "not_found", status: 404, when: "always", ground: "visibility" },
+    { code: "version_mismatch", status: 409, when: "write", ground: "corruption" },
+    { code: "report_closed", status: 409, when: "always", ground: "corruption" },
   ] as const satisfies readonly ReasonDef[];
 
   it("理由ごとの失敗を通し、位置を足せる", () => {
@@ -460,7 +460,7 @@ describe("itemFailure", () => {
   });
 
   it("理由が 1 つでも組める", () => {
-    const schema = itemFailure([{ code: "not_found", status: 404, when: "always" }]);
+    const schema = itemFailure([{ code: "not_found", status: 404, when: "always", ground: "visibility" }]);
     expect(passes(schema, { ok: false, status: 404, reason: "not_found" })).toBe(true);
     expect(passes(schema, { ok: false, status: 409, reason: "not_found" })).toBe(false);
   });
@@ -478,7 +478,7 @@ describe("itemFailure", () => {
 
 describe("itemReasonsOf", () => {
   it("読む操作は always の 3 つと操作ごとの理由", () => {
-    const op = defineOperation(reportsGetInput(report, { reasons: [{ code: "report_closed", status: 409, when: "always" }] }));
+    const op = defineOperation(reportsGetInput(report, { reasons: [{ code: "report_closed", status: 409, when: "always", ground: "corruption" }] }));
     expect(itemReasonsOf(op).map((r) => r.code)).toEqual(["item_invalid", "not_found", "role_insufficient", "report_closed"]);
   });
 
@@ -517,7 +517,7 @@ describe("resultSchemaOf", () => {
     item: z.strictObject({ report_id: idOf("msg") }),
     result: okItem(report),
     sameTarget: ["report_id"],
-    reasons: [{ code: "report_closed", status: 409, when: "always" }],
+    reasons: [{ code: "report_closed", status: 409, when: "always", ground: "corruption" }],
     owner: "#6",
   });
   const schema = resultSchemaOf(op);
@@ -789,8 +789,8 @@ describe("keepsAccessReason", () => {
   const op = defineOperation(
     answerOp({
       reasons: [
-        { code: "monthly_cap_reached", status: 403, when: "always", keepsAccess: true },
-        { code: "fixture_forbidden", status: 403, when: "always" },
+        { code: "monthly_cap_reached", status: 403, when: "always", ground: "capacity", keepsAccess: true },
+        { code: "fixture_forbidden", status: 403, when: "always", ground: "identity" },
       ],
     }),
   );

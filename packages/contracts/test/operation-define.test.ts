@@ -72,7 +72,7 @@ describe("defineOperation の検査の順", () => {
       ],
       [
         "理由",
-        () => ({ reasons: [{ code: "Bad", status: 409, when: "always" }] }),
+        () => ({ reasons: [{ code: "Bad", status: 409, when: "always", ground: "corruption" }] }),
         "reports.get: 理由のコードの形が違う: Bad",
       ],
       [
@@ -147,9 +147,9 @@ describe("defineOperation の検査の順", () => {
 
   it("理由の検査は、成功の結果より先に、理由の並びの前から照らす", () => {
     const reasons = [
-      { code: "dup", status: 409, when: "always" },
-      { code: "not_found", status: 404, when: "always" },
-      { code: "dup", status: 409, when: "always" },
+      { code: "dup", status: 409, when: "always", ground: "corruption" },
+      { code: "not_found", status: 404, when: "always", ground: "visibility" },
+      { code: "dup", status: 409, when: "always", ground: "corruption" },
     ] as const;
     expect(diagnosis(write({ reasons }))).toBe(
       "reports.create: 共通の理由のコードを書いている: not_found",
@@ -392,7 +392,7 @@ describe("defineOperation が返す定義", () => {
       secretInput: true,
       syncOutbound: true,
       periodic: true,
-      reasons: [{ code: "report_closed", status: 409, when: "always" }],
+      reasons: [{ code: "report_closed", status: 409, when: "always", ground: "corruption" }],
       auditKeys: ["title"],
       order: null,
       examples,
@@ -429,7 +429,7 @@ describe("defineOperation が返す定義", () => {
       secretInput: true,
       syncOutbound: true,
       periodic: true,
-      reasons: [{ code: "report_closed", status: 409, when: "always" }],
+      reasons: [{ code: "report_closed", status: 409, when: "always", ground: "corruption" }],
       auditKeys: ["title"],
       order: null,
       examples,

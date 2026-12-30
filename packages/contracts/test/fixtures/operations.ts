@@ -24,7 +24,7 @@ export const FIXTURE_CREATE = defineOperation({
   }),
   sameTarget: "item",
   result: okItem(z.strictObject({ note_id: idOf("ntc"), version: z.int().min(1), created_at: utcDateTime })),
-  reasons: [{ code: "fixture_limit", status: 409, when: "always" }],
+  reasons: [{ code: "fixture_limit", status: 409, when: "always", ground: "capacity" }],
   owner: "#2",
 });
 

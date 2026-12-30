@@ -1,4 +1,4 @@
-import { problemBody } from "@nd-factory/contracts/reasons";
+import { problemBody, REQUEST_REASONS } from "@nd-factory/contracts/reasons";
 import { operationByName } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
 import { bodyFaultOf } from "../src/dispatch/http.ts";
@@ -212,6 +212,11 @@ describe("writeHttpResponse", () => {
     const url = "https://app.example.com/signin";
     const body: unknown = JSON.parse(writeHttpResponse({ kind: "problem", status: 403, reason: "human_only", url }).body);
     expect(problemBody.parse(body)).toEqual({ type: "about:blank", status: 403, reason: "human_only", url });
+  });
+
+  it.each(REQUEST_REASONS)("理由の表の行をそのまま渡しても、応答の本文に ground を載せない: $code", ({ code, ...row }) => {
+    const body: unknown = JSON.parse(writeHttpResponse({ ...row, kind: "problem", reason: code }).body);
+    expect(body).toEqual({ type: "about:blank", status: row.status, reason: code });
   });
 
   it("理由のコードを持たない 404・405 は reason を書かない", () => {
