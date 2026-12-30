@@ -38,6 +38,7 @@
     "./sub-patrols": "./src/sub-patrols.ts",
     "./session-dockerfile": "./src/session-dockerfile.ts",
     "./authorize": "./src/authorize.ts",
+    "./step-up": "./src/step-up.ts",
     "./usage-limit": "./src/usage-limit.ts",
     "./feature-flags": "./src/feature-flags.ts",
     "./dispatch": "./src/dispatch/dispatch.ts",

@@ -228,7 +228,7 @@ describe("idOf", () => {
 
   it("どの頭も同じ形で作れる", () => {
     for (const kind of ID_KINDS) expect(passes(idOf(kind), `${kind}_${UUID_V7}`)).toBe(true);
-    expect(ID_KINDS).toHaveLength(38);
+    expect(ID_KINDS).toHaveLength(40);
   });
 
   it.each([
@@ -299,7 +299,7 @@ describe("理由のコード", () => {
     ]);
   });
 
-  it("要求全体の理由は 13 で、状態が決まっている", () => {
+  it("要求全体の理由は 16 で、状態が決まっている", () => {
     expect(REQUEST_REASONS.map((r) => [r.code, r.status])).toEqual([
       ["body_not_json", 400],
       ["body_not_array", 400],
@@ -311,6 +311,9 @@ describe("理由のコード", () => {
       ["session_ended", 401],
       ["human_only", 403],
       ["scope_insufficient", 403],
+      ["browser_connected", 403],
+      ["step_up_required", 403],
+      ["mfa_not_registered", 403],
       ["unavailable", 503],
       ["audit_unavailable", 503],
       ["too_many_requests", 429],

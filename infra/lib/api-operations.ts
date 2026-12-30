@@ -159,6 +159,8 @@ export const SECRET_OPERATIONS: readonly string[] = ["secrets.list", "secrets.cr
 export const ACCOUNT_GROUP_OPERATIONS: readonly string[] = ["account_groups.list", "account_groups.create", "account_groups.update", "account_groups.delete"];
 // 同じく api-fn へ経路をつなぐ、許可されたドメインの操作（#770）
 export const ALLOWED_DOMAIN_OPERATIONS: readonly string[] = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
+// 同じく api-fn へ経路をつなぐ、多要素認証の操作（#3499）
+export const MFA_OPERATIONS: readonly string[] = ["mfa_methods.list", "mfa_challenges.create", "mfa_methods.create", "mfa_methods.update", "mfa_methods.delete", "mfa_recovery_codes.create", "mfa_confirmations.create", "mfa_recoveries.create"];
 // 同じく api-fn へ経路をつなぐ、手元の Chrome の登録の操作（#2206）
 export const LOCAL_BROWSER_OPERATIONS: readonly string[] = ["local_browsers.list", "local_browsers.create", "local_browsers.update", "local_browsers.report", "local_browsers.delete"];
 // 同じく api-fn へ経路をつなぐ、入れたプラグインの選択の操作（#2968）と、追加の前に中身を見る操作（#2962）、足すものを探す操作（#2963）
@@ -173,4 +175,4 @@ export const CONNECTOR_APP_OPERATIONS: readonly string[] = ["connector_apps.list
 export const UNDERSTANDING_OPERATIONS: readonly string[] = ["understandings.list", "understandings.advance", "understandings.revert"];
 // 同じく api-fn へ経路をつなぐ、フィーチャートグルの操作（#1750）と SaaS 管理の操作（#1751）
 export const FEATURE_FLAG_OPERATIONS: readonly string[] = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_developer_modes.list", "saas_developer_modes.update", "saas_audit_records.list", "saas_feature_usage.get"];
-export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...PLUGIN_OPERATIONS, ...CONNECTION_OPERATIONS, ...CONNECTOR_CONFIRMATION_OPERATIONS, ...CONNECTOR_APP_OPERATIONS, ...UNDERSTANDING_OPERATIONS, ...SECRET_OPERATIONS, ...ACCOUNT_GROUP_OPERATIONS, ...FEATURE_FLAG_OPERATIONS];
+export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...MFA_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...PLUGIN_OPERATIONS, ...CONNECTION_OPERATIONS, ...CONNECTOR_CONFIRMATION_OPERATIONS, ...CONNECTOR_APP_OPERATIONS, ...UNDERSTANDING_OPERATIONS, ...SECRET_OPERATIONS, ...ACCOUNT_GROUP_OPERATIONS, ...FEATURE_FLAG_OPERATIONS];

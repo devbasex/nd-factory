@@ -18,7 +18,8 @@ import { z } from "zod";
 // trm は、ターミナルパネルのターミナル 1 つの ID（docs/nd-factory/terminal-panel.md の「API の操作」）
 // plg は、アカウントに入れたプラグインか Skill 1 つの選択の ID（docs/nd-factory/plugins.md の「保存するもの」）
 // acg は、2 つ目から後のアカウントグループの ID（docs/nd-factory/work-teams.md の「保存する形と操作」）
-export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn", "stf", "spl", "lbr", "bcn", "sck", "cnn", "cap", "cnf", "trm", "plg", "acg"] as const;
+// mfa は多要素認証の手段 1 つ、mfc はその登録か確認の問い 1 つの ID（docs/nd-factory/mfa.md の「保存する行」）
+export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn", "stf", "spl", "lbr", "bcn", "sck", "cnn", "cap", "cnf", "trm", "plg", "acg", "mfa", "mfc"] as const;
 
 export type IdKind = (typeof ID_KINDS)[number];
 

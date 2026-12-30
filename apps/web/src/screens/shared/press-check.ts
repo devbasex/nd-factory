@@ -154,6 +154,12 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "organizers.resume": REPEATABLE,
   // 既に SaaS オーナーの人を足し直すと 409 already_saas_owner で、印の行は増えない
   "saas_owners.add": REPEATABLE,
+  // 多要素認証の問いと答えは 1 回だけ使え、2 回目は断られる。作り直した控えのコードは、後の組だけが使える
+  "mfa_challenges.create": REPEATABLE,
+  "mfa_methods.create": REPEATABLE,
+  "mfa_confirmations.create": REPEATABLE,
+  "mfa_recoveries.create": REPEATABLE,
+  "mfa_recovery_codes.create": REPEATABLE,
 
   // 作る操作。一覧を読み直す
   "teams.create": { kind: "list", words: "team", find: findTeam },

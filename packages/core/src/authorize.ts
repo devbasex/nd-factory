@@ -1,8 +1,10 @@
+import { FEATURE_DISABLED } from "@nd-factory/contracts/feature-flags";
 import type { DelegationKind, OperationDef } from "@nd-factory/contracts/operation";
 import { HIDDEN_FROM_DELEGATION, LOCAL_READ_OPERATIONS } from "@nd-factory/contracts/operations";
 import { isFromTab, SESSIONS_CREATE, type Principal } from "./auth/authenticate.ts";
 import type { Id } from "./ids.ts";
 import type { Logger } from "./log.ts";
+import { checkStepUp, type StepUpPorts, type StepUpReject } from "./step-up.ts";
 
 // 認可の判定（docs/nd-factory/detail/api.md の「認可」、I2）。操作の表の印と主体から、要求全体と要素ごとに通すかを 1 か所で決める。
 // 見えない要素は存在しないときと同じ 404 not_found で返し、見えない要素の役割を照らさない（403 で存在を明かさない）。
@@ -54,18 +56,21 @@ export type ScopeReader = {
   isMissionClosedItem(op: OperationDef, item: unknown, userId: Id<"usr">): Promise<boolean>;
 };
 
-export type ItemDenyReason = "not_found" | "role_insufficient" | "human_only";
+export type ItemDenyReason = "not_found" | "role_insufficient" | "human_only" | typeof FEATURE_DISABLED.code;
 
 export type ItemAuthz =
   | { readonly decision: "allow"; readonly projectId: ProjectId | null; readonly role: SeatRole | null }
   | { readonly decision: "deny"; readonly status: 404 | 403; readonly reason: ItemDenyReason };
 
-export type AuthzDecision = { readonly reject: "human_only" | "scope_insufficient" } | { readonly items: readonly ItemAuthz[] };
+export type AuthzDecision = { readonly reject: "scope_insufficient" | StepUpReject } | { readonly items: readonly ItemAuthz[] };
 
 // 見えない要素と無い要素は同じ値（本文も同じ）
 const NOT_FOUND: ItemAuthz = Object.freeze({ decision: "deny", status: 404, reason: "not_found" });
 const ROLE_INSUFFICIENT: ItemAuthz = Object.freeze({ decision: "deny", status: 403, reason: "role_insufficient" });
 const HUMAN_ONLY: ItemAuthz = Object.freeze({ decision: "deny", status: 403, reason: "human_only" });
+
+// トグルが Off の間の、追加認証の要る操作
+const TURNED_OFF = Object.freeze({ decision: "deny", status: FEATURE_DISABLED.status, reason: FEATURE_DISABLED.code } as const);
 
 const LOCAL_READ_SET: ReadonlySet<string> = new Set(LOCAL_READ_OPERATIONS);
 
@@ -247,22 +252,34 @@ async function itemAuthz(principal: Principal, viewOnce: () => Promise<View>, op
   return { decision: "allow", projectId: seen.projectId, role: seen.role };
 }
 
-// stage は人の確定の段階で、無ければ human とみなす
-export async function authorize(principal: Principal, op: OperationDef, items: readonly unknown[], scope: ScopeReader, log?: Logger, stage: ConfirmationStage = "human"): Promise<AuthzDecision> {
+const isAllowed = (authz: ItemAuthz): boolean => authz.decision === "allow";
+
+// 判定の順は、主体 → つないだ Chrome → 追加認証 → 要素ごと（docs/nd-factory/mfa.md の「API」）。
+// stage は人の確定の段階で、無ければ human とみなす。stepUp は追加認証の読み手で、印 stepUp の付いた操作でだけ使い、無ければその操作をすべて断る
+export async function authorize(principal: Principal, op: OperationDef, items: readonly unknown[], scope: ScopeReader, log?: Logger, stage: ConfirmationStage = "human", stepUp?: StepUpPorts): Promise<AuthzDecision> {
   if (principal.kind === "delegation" && HIDDEN_SET.has(op.name)) {
     log?.info("認可を判定した", { operation: op.name, principal: principal.kind, items: items.length, denied: items.length, reasons: ["not_found"] });
     return { items: items.map(() => NOT_FOUND) };
   }
-  const reject = requestReject(principal, op, stage);
-  if (reject !== null) {
+  const refuse = (reject: Extract<AuthzDecision, { reject: unknown }>["reject"]): AuthzDecision => {
     log?.info("認可で要求全体を断った", { operation: op.name, principal: principal.kind, items: items.length, reason: reject });
     return { reject };
+  };
+  const reject = requestReject(principal, op, stage);
+  if (reject !== null) return refuse(reject);
+  const confirmed = op.stepUp ? await checkStepUp(principal, stepUp) : null;
+  if (confirmed?.kind === "reject") return refuse(confirmed.reason);
+  if (confirmed?.kind === "off") {
+    log?.info("認可を判定した", { operation: op.name, principal: principal.kind, items: items.length, denied: items.length, reasons: [TURNED_OFF.reason] });
+    return { items: items.map(() => TURNED_OFF) };
   }
   // 見える集まりは、要る要素があるときに要求ごとに 1 回だけ求める。数秒ごとに読む手元の一覧は要らず、
   // 毎回求めると、その要求の読み取りの多くを席とプロジェクトの行が占める（docs/nd-factory/detail/cost.md の「読み取りの多い操作」）
   let view: Promise<View> | null = null;
   const viewOnce = (): Promise<View> => (view ??= viewOf(principal, scope));
   const results = await Promise.all(items.map((item) => itemAuthz(principal, viewOnce, op, item, scope, stage)));
+  // 重要な操作が通るので、2 時間を数え直す。判定した後にサインアウトなどで行が消えていれば、通さない
+  if (confirmed !== null && results.some(isAllowed) && !(await confirmed.extend())) return refuse("step_up_required");
   const denied = results.filter((r): r is Extract<ItemAuthz, { decision: "deny" }> => r.decision === "deny");
   // すべて許したときは、要求の終わりの行と重なるので出さない（docs/nd-factory/detail/cost.md の「ログの量」）。
   // 見えないプロジェクトの ID と絞る前の数は出さない（I2 の件数の出口）

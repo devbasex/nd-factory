@@ -775,7 +775,7 @@ async function authorizeItems(req: Request, principal: Principal, op: OperationD
   const valid = parsed.flatMap((p, i) => (p.ok ? [{ index: i, value: p.value }] : []));
   let decision;
   try {
-    decision = await authorize(principal, op, valid.map((v) => authzItemOf(op, principal, v.value)), deps.scope, log, deps.confirmationStage);
+    decision = await authorize(principal, op, valid.map((v) => authzItemOf(op, principal, v.value)), deps.scope, log, deps.confirmationStage, deps.stepUp);
   } catch (error) {
     log.error("認可の読み手が失敗した", { error: errorNameOf(error) });
     return refused(problem(503, "unavailable"));
