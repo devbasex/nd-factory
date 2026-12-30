@@ -17,8 +17,9 @@ export const MACHINE_API_GRANTS: TableGrants = {
   teams: ["GetItem", "Query", "QueryIndex"],
   projects: ["GetItem", "Query", "QueryIndex", "UpdateItem", "ConditionCheckItem"],
   secrets: ["GetItem", "Query"],
-  // 始める指示に載せる持ち主の対話の言語（#1265）と、ハートビートの応答に載せる、入れたプラグインの選択（#2961）
-  users: ["GetItem", "Query"],
+  // 始める指示に載せる持ち主の対話の言語（#1265）と、ハートビートの応答に載せる、入れたプラグインの選択（#2961）。
+  // PutItem は、マシンの行を分けた形へ移す前に、利用者の行のデータの形の番号を上げる（#3663）
+  users: ["GetItem", "Query", "PutItem"],
   // ハートビートの応答に載せる、持ち主に効くフィーチャートグル（#1750）
   saas: ["Query"],
   // コネクタの証明の発行（#2537）
@@ -34,6 +35,13 @@ export const CONNECTOR_FN_GRANTS: TableGrants = {
   local: ["GetItem"],
   saas: ["Query"],
   audit: ["PutItem"],
+};
+
+// WebSocket の関数（machine-socket-fn）が触ってよいテーブルと操作。users は、書く形を選ぶための、利用者の行の読みと番号の置き換え（#3663）
+export const MACHINE_SOCKET_GRANTS: TableGrants = {
+  local: [...READ_WRITE, "QueryIndex"],
+  audit: ["PutItem"],
+  users: ["GetItem", "PutItem"],
 };
 
 // PC から転送の値を受ける関数（secret-intake-fn。#1505）が触ってよいテーブルと操作。マシンの要求の照合（表 local と記録）と、

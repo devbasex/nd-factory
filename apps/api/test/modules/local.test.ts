@@ -1447,7 +1447,6 @@ describe("messagesCreate（チャンクの受け取り）", () => {
     expect(response.status).toBe(200);
     expect(results(response.body).every((r) => r["result"] === "stored")).toBe(true);
     expect(s.e.table.rows("local").filter((row) => String(row["sk"]).startsWith("STATUS#"))).toHaveLength(16);
-    expect(Object.keys((mh.machineRowNow(s.e)?.["status_keys"] as Record<string, number>) ?? {})).toHaveLength(16);
   });
 });
 

@@ -1,6 +1,7 @@
 import { calculateJwkThumbprint, type JWK } from "jose";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { machineCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { MACHINE_SPLIT } from "@nd-factory/contracts/rows/local/machine-parts";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import { createClock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
@@ -11,6 +12,7 @@ import { createLogger } from "@nd-factory/core/log";
 import { createLocalMachineRoutes, type LocalDeps } from "../../src/modules/local/index.ts";
 import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
+import { assembleMachines } from "../../src/modules/machines/machine-form.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../../src/modules/machines/machine-auth.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
@@ -79,9 +81,12 @@ export type Env = {
   readonly key: KeyPair;
   readonly secret: string;
   readonly clock: { ms: number };
-  // 照合のために machine の行を読んだ直後に呼ぶ関数（読んだ後・書く前の割り込みを作る）
+  // 照合のためにマシンを読んだ直後に呼ぶ関数（読んだ後・書く前の割り込みを作る）
   afterMachineRead: (() => void) | null;
 };
+
+// 照合が値を決める読み。分けた形は照合の行、前の形はマシンの行
+export const isCheckRead = (sk: string | null | undefined, row: unknown): boolean => sk?.startsWith("MACHINE#") === true || (sk?.startsWith("MACHINE_AUTH#") === true && row !== null);
 
 export const machineKeyOf = (machineId: string = MCH) => ({ pk: `USER#${OWNER}`, sk: `MACHINE#${machineId}` });
 
@@ -104,11 +109,12 @@ export function machineRowOf(key: KeyPair, secret: string, over: Partial<Machine
 
 // 表は、スタックがマシンの API の関数に許した範囲でだけ触れる（外れると本番と同じく 503 になる）。
 // 状態 pending のマシンの行（登録の token と端末キーのフィンガープリントを結んだもの）と持ち主の行を置いた環境
-export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Partial<typeof LIMITS>; local?: Partial<LocalDeps>; logSink?: (line: string) => void } = {}): Promise<Env> {
+// keepsWhole は、新しい形を読めない安定版の人にして、マシンの行を前の形のまま書かせる
+export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Partial<typeof LIMITS>; keepsWhole?: boolean; local?: Partial<LocalDeps>; logSink?: (line: string) => void } = {}): Promise<Env> {
   const table = fakeTable();
   const key = await makeKey();
   const secret = newTokenSecret();
-  table.seed("users", writeRow(userCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, user_id: OWNER, login_count: 1, display_name: "acme-owner", created_at: "2026-12-01T00:00:00.000Z" }));
+  table.seed("users", writeRow(userCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, user_id: OWNER, login_count: 1, display_name: "acme-owner", ...(over.keepsWhole === true ? { release_channel: "stable" as const } : {}), created_at: "2026-12-01T00:00:00.000Z" }));
   table.seed("local", writeRow(machineCodec, machineRowOf(key, secret, over.machine)));
   const clock = { ms: NOW };
   const connections = fakeConnections();
@@ -117,7 +123,7 @@ export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Par
     ...table.db,
     async get(t, k, consistent) {
       const row = await table.db.get(t, k, consistent);
-      if (t === "local" && k.sk?.startsWith("MACHINE#") === true && env.current?.afterMachineRead != null) {
+      if (t === "local" && isCheckRead(k.sk, row) && env.current?.afterMachineRead != null) {
         const hook = env.current.afterMachineRead;
         env.current.afterMachineRead = null;
         hook();
@@ -134,6 +140,7 @@ export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Par
     connections,
     db: grantedDb(db),
     clock: createClock(() => clock.ms),
+    stableReads: over.keepsWhole === true ? MACHINE_SPLIT.form - 1 : Number.POSITIVE_INFINITY,
     featureFlags: featureFlagsOf(grantedDb(db), createClock(() => clock.ms), createLogger({ request_id: "-", fn: "test", endpoint: "machine" }, () => {})),
     logFor: (context) => createLogger(context, over.logSink ?? (() => {})),
     socketUrl: SOCKET_URL,
@@ -145,7 +152,25 @@ export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Par
   return built;
 }
 
-export const machineRowNow = (e: Env, machineId: string = MCH): Record<string, unknown> | undefined => e.table.row("local", machineKeyOf(machineId));
+/** 表にあるマシンの行そのもの */
+export const storedMachine = (e: Env, machineId: string = MCH): Record<string, unknown> | undefined => e.table.row("local", machineKeyOf(machineId));
+
+/** 分けた行を合わせた、マシンの今の値（分ける前の 1 行の形） */
+export function machineRowNow(e: Env, machineId: string = MCH): Record<string, unknown> | undefined {
+  const machine = assembleMachines(e.table.rows("local").filter((row) => String(row["sk"]).endsWith(`#${machineId}`))).machines[0];
+  if (machine === undefined) return undefined;
+  const { split: _split, ...row } = machine;
+  return { ...row, ...machineKeyOf(machineId) };
+}
+
+/** 並んだ書き込みがマシンの状態を変えたことにする。本物の書き込みと同じく、マシンの行と照合の行の版を上げる */
+export function changeMachine(e: Env, over: Record<string, unknown> = {}): void {
+  const auth = { pk: `USER#${OWNER}`, sk: `MACHINE_AUTH#${MCH}` };
+  for (const [key, set] of [[machineKeyOf(), over], [auth, {}]] as const) {
+    const row = e.table.row("local", key);
+    if (row !== undefined) e.table.seed("local", { ...row, ...set, version: Number(row["version"]) + 1 });
+  }
+}
 
 export type SendOptions = {
   readonly path?: string;

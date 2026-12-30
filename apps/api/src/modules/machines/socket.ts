@@ -1,7 +1,7 @@
 import { RUNTIME_MIN_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
-import { authenticateMachine, keptMachineAudit, recordRefusal, type MachineEndpointDeps } from "./machine-auth.ts";
+import { authenticateMachine, commitUnchanged, keptMachineAudit, recordRefusal, type MachineEndpointDeps } from "./machine-auth.ts";
 import { judgeRequestRate } from "./limits.ts";
-import { buildConnectionPut, commitMachineRequest } from "./rows.ts";
+import { buildConnectionPut } from "./rows.ts";
 import { checkRuntimeVersion } from "./version.ts";
 
 // WebSocket の $connect の照合。エンドポイント machine と同じ判定（htm は GET、htu は WebSocket の URL、本文は空）で、
@@ -45,17 +45,16 @@ export async function socketConnect(input: SocketConnectInput, deps: MachineEndp
     return headers === undefined ? { status } : { status, headers };
   };
   const nowMs = deps.clock.epochMs();
-  const rate = judgeRequestRate(auth.row, nowMs, deps.limits.maxRequestsPerMinute);
+  const rate = judgeRequestRate(auth.check, nowMs, deps.limits.maxRequestsPerMinute);
   if (!rate.ok) {
     log.warn("要求の数が上限に達した（接続）", { machine_id: auth.machineId, reason: "request_limit" });
     return refuse(429, "request_limit", { "retry-after": String(rate.retryAfterSeconds) });
   }
   const audit = keptMachineAudit(deps, { userId: auth.userId, machineId: auth.machineId, requestId: input.requestId, operation: null, status: 200, reasons: [], outcome: "ok" }, CONNECT_MARKS);
-  const outcome = await commitMachineRequest(
-    deps.db,
-    auth.row,
-    auth.accept,
-    { nowMs, expectState: "online", set: { ...rate.patch }, rotation: "keep", advanceNonce: false },
+  const outcome = await commitUnchanged(
+    deps,
+    auth,
+    { nowMs, set: { ...rate.patch }, rotation: "keep", advanceNonce: false },
     [buildConnectionPut({ userId: auth.userId, machineId: auth.machineId, connectionId: input.connectionId, nowMs }), ...audit],
     log,
   );

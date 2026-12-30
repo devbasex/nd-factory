@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { purgeConversation } from "../../src/modules/local/consultations.ts";
 import { createLocalHandlers, localTargetOf } from "../../src/modules/local/index.ts";
 import { splitConversations } from "./conversation-split.ts";
-import { bodyOf, type Env, heartbeatBody, INCARNATION, machineKeyOf, machineRowNow, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
+import { bodyOf, type Env, heartbeatBody, INCARNATION, machineKeyOf, machineRowNow, storedMachine, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
 import { splitStored } from "./machine-split.ts";
 
 // 手元の会話の行の前の形（版 1）と新しい形（版 2）の読み書き（#3572。issues/3522/design.md の決定 3・4・8）
@@ -34,8 +34,8 @@ const beatOf = (over: Record<string, unknown> = {}) => ({ ...TALK, name: "acme",
 const statusItem = (session_id: string, container_id = "dev-0") => ({ container_id, session_id, status: { schema: 1, updated_at: isoOf(NOW) }, read_at: isoOf(NOW) });
 
 /** online のマシンと、続けて要求を送る PC */
-async function pc(machine: Partial<MachineRow> = {}) {
-  const e = await newEnv({ machine });
+async function pc(machine: Partial<MachineRow> = {}, keepsWhole = false) {
+  const e = await newEnv({ machine, keepsWhole });
   let { token, nonce } = await register(e);
   const post = async (path: string, body: object) => {
     const response = await send(e, { path: `/v1/machine/${path}`, body, token, nonce });
@@ -105,7 +105,6 @@ describe("読んだ形のまま書く", () => {
 
   it("新しく作る会話は、ハートビートで作っても本文で作っても、マシンが新しい形でも前の形で、送り済みの位置の行を作らない", async () => {
     const { e, beat, chunks } = await pc();
-    splitStored(e.table, machineKeyOf());
     await beat(beatOf({ session_id: "by-beat" }));
     await chunks(chunk(0, 100), chunk(0, 100, SUB));
     await beat(beatOf(), beatOf({ session_id: "by-beat", name: "renamed" }));
@@ -262,13 +261,13 @@ describe("一覧と本文", () => {
   });
 
   it("status_keys を持たない新しい形のマシンでも、状態の届いた置き場の会話だけを動いているとみなす", async () => {
-    const { e, post, beat } = await pc();
+    const { e, post, beat } = await pc({}, true);
     await beat(...["dev-1", "zdev-1", "dev-2"].map((container_id) => beatOf({ container_id })));
     await post("heartbeats/create", heartbeatBody({ statuses: [statusItem("talk-1", "dev-1"), statusItem("talk-1", "zdev-1")] }));
     const active = async () => (await read(e, "local_sessions.list", { state: "active" })).map((row) => row["container_id"]).sort();
     expect(await active()).toEqual(["dev-1", "zdev-1"]);
     splitStored(e.table, machineKeyOf());
-    const { status_keys: _keys, ...machine } = machineRowNow(e)!;
+    const { status_keys: _keys, ...machine } = storedMachine(e)!;
     e.table.seed("local", machine as never);
     expect(await active()).toEqual(["dev-1", "zdev-1"]);
   });
@@ -279,7 +278,6 @@ describe("status_keys を持たない新しい形のマシンの、状態の行�
   async function counted(count: number) {
     const held = await pc();
     const { e } = held;
-    splitStored(e.table, machineKeyOf());
     for (let n = 0; n < count; n += 1) {
       e.table.seed("local", writeRow(statusCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id: MCH as MachineRow["machine_id"], container_id: "dev-0", session_id: `w-${n}`, status: { schema: 1 } as never, received_at: isoOf(NOW - DAY - n * 1_000), expire_at: Math.floor((NOW + DAY) / 1000) }));
     }

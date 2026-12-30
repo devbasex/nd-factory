@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
 import { sessionMessageCreate } from "../../src/modules/local/session-messages.ts";
-import { bodyOf, fakeConnections, HEARTBEAT_PATH, heartbeatBody, INCARNATION, machineKeyOf, machineRowOf, makeKey, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
+import { bodyOf, changeMachine, fakeConnections, HEARTBEAT_PATH, heartbeatBody, INCARNATION, machineRowOf, makeKey, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
 import * as user from "./world.ts";
 
 // セッションのオーガナイザーから、同じ持ち主の別のセッションのオーガナイザーへ送る文（docs/nd-factory/detail/session-messages.md）
@@ -220,7 +220,7 @@ describe("別のセッションへ指示を送る", () => {
 
   it("照合の後にマシンの行が変わっていれば 409 で、文を残さない", async () => {
     const at = await setup();
-    at.e.afterMachineRead = () => at.e.table.seed("local", { ...(at.e.table.row("local", machineKeyOf()) as Record<string, unknown>), version: 99 });
+    at.e.afterMachineRead = () => changeMachine(at.e);
     const response = await at.step(CREATE, { request_id: uuid(100), session_id: MISSION, to_short_id: 2, to_name: "開発", text: TEXT });
     expect(response.status).toBe(409);
     expect(at.inputs()).toEqual([]);

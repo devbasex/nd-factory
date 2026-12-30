@@ -1,7 +1,7 @@
 import { TABLE_PURPOSES } from "@nd-factory/contracts/tables";
 import { beforeAll, describe, expect, it } from "vitest";
 import { MACHINE_API_ENV } from "../../../packages/contracts/test/fixtures/machine-env.ts";
-import { MACHINE_API_GRANTS, SECRET_INTAKE_GRANTS } from "../../../packages/contracts/test/fixtures/machine-tables.ts";
+import { MACHINE_API_GRANTS, MACHINE_SOCKET_GRANTS, SECRET_INTAKE_GRANTS } from "../../../packages/contracts/test/fixtures/machine-tables.ts";
 import { INFRA_SETTINGS, GOOGLE_CLIENT_ID, resources } from "../support.ts";
 import { type Built, type PolicyStatementJson, build, functionNamed, statementsFor, tableNamed, variablesOf, webDistribution } from "./support.ts";
 
@@ -84,6 +84,13 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
     const expected = TABLE_PURPOSES.filter((purpose) => purpose !== "usage").map((purpose) => [purpose, [...(MACHINE_API_GRANTS[purpose] ?? [])].sort()]);
     expect(Object.fromEntries(granted)).toEqual(Object.fromEntries(expected));
     expect(MACHINE_API_GRANTS).not.toHaveProperty("usage");
+  });
+
+  it("WebSocket の関数の許可は、apps/api のテストが触ってよいとするテーブルと操作と同じで、利用者のテーブルは書く形を選ぶ読みと置き換えだけを持つ（#3663）", () => {
+    const fn = "acme-test-machine-socket";
+    const purposes = TABLE_PURPOSES.filter((purpose) => purpose !== "usage");
+    const direct = (purpose: (typeof purposes)[number]) => (MACHINE_SOCKET_GRANTS[purpose] ?? []).filter((action) => action !== "QueryIndex").sort();
+    expect(Object.fromEntries(purposes.map((purpose) => [purpose, [...tableActions(fn, purpose)].sort()]))).toEqual(Object.fromEntries(purposes.map((purpose) => [purpose, direct(purpose)])));
   });
 
   it("PC から転送の値を受ける関数の許可は、apps/api のテストが触ってよいとするテーブルと操作と同じで、起点が読む環境変数だけを受ける（#1505）", () => {
