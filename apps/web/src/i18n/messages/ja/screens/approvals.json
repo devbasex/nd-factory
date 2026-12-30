@@ -31,6 +31,7 @@
         "unread": "未読",
         "waitingFor": "待機 {{time}}",
         "estimate": "目安 {{text}}",
+        "reasked": "【再承認依頼】{{title}}",
         "organizer": "始めたオーガナイザー: {{title}}",
         "others": "ほかの人の回答を待っているもの",
         "sent": "回答を送信しました",

@@ -7,6 +7,7 @@ import { TimeNote } from "../../ui/time-text.tsx";
 import { ApprovalBody, useApproval } from "../shared/approval-answer.tsx";
 import { AskButton } from "../shared/approval-ask.tsx";
 import { GATE_KEYS } from "../shared/approval-material.tsx";
+import { approvalTitle } from "../shared/approval-title.ts";
 import { useNoticeRead } from "../shared/notice-read.ts";
 import { SearchLink, usePlace } from "../shared/place.tsx";
 import { useRestartAsk } from "../shared/restart-ask.tsx";
@@ -110,7 +111,7 @@ function WaitingRows({ rows }: { rows: readonly ApprovalRow[] }) {
         <li key={row.approval_id} data-row={row.approval_id}>
           <SearchLink className="nd-queue-row" search={withPanel(search, { panel: panelOfGate(row.gate), id: row.approval_id })}>
             <StatusBadge tone="waiting" labelKey={GATE_KEYS[row.gate]} />
-            <span>{row.title}</span>
+            <span>{approvalTitle(row, t)}</span>
             {row.waiting_since === null ? null : <TimeNote iso={row.waiting_since} />}
             <span>{t(READ_KEYS[panelOfGate(row.gate)])}</span>
           </SearchLink>

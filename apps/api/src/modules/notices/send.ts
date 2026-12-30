@@ -2,7 +2,7 @@ import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import type { DestinationRow, NoticeRow } from "@nd-factory/contracts/rows/notices";
 import { callHttp, type OutboundDeps, type OutboundResult } from "@nd-factory/core/outbound";
 import { generateRequestDetails } from "web-push";
-import { type Language, type Message, messageText, pushTitle, slackPlain } from "./text.ts";
+import { type Language, type Message, messageText, pushTitle, reaskedMark, slackPlain } from "./text.ts";
 
 // 通知先 1 つへ送る。宛先の値は秘密の器からだけ読み、ログに出さない
 
@@ -74,7 +74,7 @@ export function createSender(deps: SenderDeps): Sender {
   };
   const slack = async (to: DestinationRow, message: Message, language: Language): Promise<SendResult> => {
     const { webhook_url } = JSON.parse(await deps.secret(to.secret_name)) as { webhook_url: string };
-    const title = message.storage === undefined ? "" : `${slackPlain(pushTitle(message, language))}\n`;
+    const title = message.storage === undefined ? reaskedMark(message, language) : `${slackPlain(pushTitle(message, language))}\n`;
     const answer = await callHttp(
       { method: "post", url: webhook_url, body: { text: `${title}${messageText(message, language, to, slackPlain)}\n${message.url}` }, idempotent: repeatable(message), peer: "slack" },
       "http-notify",

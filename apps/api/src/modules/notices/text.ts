@@ -16,6 +16,8 @@ export type Message = {
   readonly issues?: readonly number[] | undefined;
   // 承認の通知の、何を承認するかと CI。前の版の書き手が作った通知には無い
   readonly approval?: NoticeRow["approval"];
+  // 承認を取り直す依頼か。通知の頭に印を付ける。印は中身を伝えないので、題を載せない依頼でも持つ（#3721）
+  readonly reasked?: boolean;
   // subject は依頼の題（「承認待ち・問い合わせ」の行の題）。Web Push の通知の題に、どの通知先でも載せる。仕事のリポジトリの依頼では持たない
   readonly details?: { readonly project: string | undefined; readonly title: string | undefined; readonly subject?: string | undefined };
   // 所有PC のストレージの通知の、文の材料（storage だけが持つ）
@@ -142,6 +144,11 @@ const SUBJECT_HEAD: Record<Language, { readonly approval: string; readonly quest
   en: { approval: "Approval", question: "Question", verification: "Verification" },
 };
 
+const REASKED_MARK: Record<Language, string> = { ja: "【再承認依頼】", en: "[Re-approval request] " };
+
+/** 承認を取り直す依頼の通知の頭に付ける印。ほかの通知では空 */
+export const reaskedMark = (message: Message, language: Language): string => (message.reasked === true ? REASKED_MARK[language] : "");
+
 /**
  * Web Push の通知の題。依頼の通知は「承認: 依頼の題」の形にする。依頼の題を持たない通知（仕事のリポジトリの依頼など）は、何を承認するかを載せる。
  * ストレージの通知の題は PC の名前で、Slack にも付ける。依頼でない通知（試し・まとめた 1 通）はサービスの名前にする
@@ -154,5 +161,5 @@ export function pushTitle(message: Message, language: Language): string {
   const head = kind === "approval" && approval !== undefined && APPROVAL_CATEGORIES[approval.gate] === null ? heads.question : heads[kind];
   const subject = oneLine(message.details?.subject ?? "", TITLE_MAX);
   const fallback = gateText(language, approval ?? {}, (text) => text) ?? "nd-factory";
-  return `${head}: ${subject === "" ? fallback : subject}`;
+  return `${reaskedMark(message, language)}${head}: ${subject === "" ? fallback : subject}`;
 }

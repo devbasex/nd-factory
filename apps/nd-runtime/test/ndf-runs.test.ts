@@ -120,6 +120,10 @@ describe("承認資料", () => {
       expect(await materialOf(REQUIREMENT)).toEqual({ summary: null, diff: null, design_review: null, merge: null, ...fields, unknown_fields: [], truncated: [] });
     });
 
+    it("本番へのマージでなくても、もう一度承認を求めた理由を送る（#3721）", async () => {
+      expect((await materialOf({ ...REQUIREMENT, reask: "受け入れ条件が変わった" }))?.merge?.reask).toBe("受け入れ条件が変わった");
+    });
+
     it("項目の無い資料では項目ごと無いまま送り、形の違う項目は名前だけを、長い並びは切ったことを送る", async () => {
       expect(Object.keys((await materialOf({ what: "作ってよいか" })) ?? {})).toEqual(["summary", "design_review", "diff", "merge", "unknown_fields", "truncated"]);
       const material = await materialOf({ ...REQUIREMENT, decisions: [{ decide: "選び方" }], acceptance_criteria: Array.from({ length: 101 }, () => "x") });

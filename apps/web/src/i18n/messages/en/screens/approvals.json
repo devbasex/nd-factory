@@ -31,6 +31,7 @@
         "unread": "Unread",
         "waitingFor": "Waiting for {{time}}",
         "estimate": "Estimate: {{text}}",
+        "reasked": "[Re-approval request] {{title}}",
         "organizer": "Started by organizer: {{title}}",
         "others": "Waiting for someone else",
         "sent": "Answer sent",

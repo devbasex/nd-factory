@@ -22,6 +22,7 @@ import {
   pullDocumentsPath,
   refRepoOf,
 } from "./approval-material.tsx";
+import { approvalTitle } from "./approval-title.ts";
 import { type Ask, AskText, EvidenceLink, NoLinkNote } from "./ask-material.tsx";
 import { DesignMaterial } from "./design-material.tsx";
 import { DocumentContent, type ShownEvidence } from "./document-content.tsx";
@@ -395,12 +396,17 @@ export function outlineOf(
   const shown = [body.decide ?? "", ...(titled ? [approval.title] : [])].map(
     plainText,
   );
-  const heading =
+  const found =
     [relay?.title, titled ? undefined : approval.title].find(
       (text) => text !== undefined && !shown.includes(plainText(text)),
     ) ?? null;
+  // 承認を取り直す依頼は、枠がタイトルを出していなければ、見出しをいつも出して頭に印を付ける
+  const marked = !titled && approval.reasked === true;
+  const heading = marked
+    ? approvalTitle({ title: found ?? approval.title, reasked: true }, t)
+    : found;
   const decide =
-    titled &&
+    (titled || (marked && found === null)) &&
     body.decide !== null &&
     plainText(body.decide) === plainText(approval.title)
       ? null
@@ -478,6 +484,7 @@ export function DecisionOutline({
   const { t } = useI18n();
   const outline = outlineOf(approval, t, titled);
   const { relay } = approval;
+  const reask = approval.material?.merge?.reask ?? "";
   const designs = useRef<HTMLHeadingElement>(null);
   const look = lookPointOf(approval, t);
   const recommended = outline.recommendation?.option ?? null;
@@ -493,6 +500,14 @@ export function DecisionOutline({
         )}
         {outline.heading === null ? null : (
           <h2>{plainText(outline.heading)}</h2>
+        )}
+        {reask === "" ? null : (
+          <section data-part="reask">
+            <h3>{t("screens.approvalDetail.items.reask")}</h3>
+            <p>
+              <UrlText text={reask} />
+            </p>
+          </section>
         )}
         {outline.decide === null ? null : (
           <section data-outline="decide">

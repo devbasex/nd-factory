@@ -1,0 +1,7 @@
+{
+  "term": "再承認依頼",
+  "identifier": "reasked",
+  "context": "judgment",
+  "meaning": "承認を取り直す依頼。承認資料に、もう一度承認を求めた理由を持つ。フロントの題と通知の頭に【再承認依頼】を付け、初めての依頼と見分ける。承認の区分ではなく、どの区分の承認にも付く",
+  "source": "docs/nd-factory/detail/decisions.md"
+}

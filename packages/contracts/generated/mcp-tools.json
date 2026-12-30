@@ -16023,6 +16023,9 @@
 }
 ]
 },
+"reasked": {
+"type": "boolean"
+},
 "state": {
 "type": "string",
 "enum": [
@@ -16509,6 +16512,10 @@
 "type": "null"
 }
 ]
+},
+
+"reasked": {
+"type": "boolean"
 },
 
 "state": {
