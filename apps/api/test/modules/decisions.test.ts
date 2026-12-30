@@ -656,7 +656,7 @@ describe("セッションの承認", () => {
   it.each([
     ["別の承認に替わった", (w: World) => w.waits([place([CHANGED])])],
     ["コンテナが消えた", (w: World) => w.waits([], [])],
-    ["マシンの登録を解除した", (w: World) => closeMachineApprovals(w.db, MCH, w.log)],
+    ["マシンの登録を解除した", (w: World) => closeMachineApprovals(w.db, MCH, w.now.ms, w.log)],
   ])("待ちが解けた依頼は取り消し、答えを受けない（I4）: %s", async (_name, release) => {
     const { w, id } = await made();
     await release(w);

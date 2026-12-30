@@ -394,6 +394,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
 
   // ここから先は、応答に載せる値を読むだけの段である
   const reading: Beat = { ...beat, deps: { ...deps, db: containersOnce(deps.db) } };
+  // PC の変化の印の、動いているセッションのチームと捌く期限を合わせる。上の段でセッションの状態と依頼を書いた後に行う
+  await settle("変化の印を合わせられない", undefined, () => approvals.settleMark(reading.deps.db, auth.machineId, settledDisconnections(row, nowMs), nowMs));
   // 一時停止の間は読まず、載せない
   const activeReply = request.paused ? {} : await activeReads(reading);
   // 持ち主に効くフィーチャートグル（#1750）。一時停止の間も載せる。値を読めないときは、評価が Off を返す

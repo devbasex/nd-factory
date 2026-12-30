@@ -371,7 +371,7 @@ async function approvalsCreate(exchange: Exchange): Promise<HttpResponse> {
 async function approvalAnswersList(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, approvals, ownAudit, log, runtime } = exchange;
   if (!approvalAnswersRequest.safeParse(json).success) return problem(400, "body_invalid");
-  return commitAndReply(exchange, [...ownAudit()], async () => ({ answers: await approvals.answers(deps.db, auth.machineId, supportsFeature(runtime, "approval_evidence"), log) }));
+  return commitAndReply(exchange, [...ownAudit()], async () => ({ answers: await approvals.answers(deps.db, auth.machineId, supportsFeature(runtime, "approval_evidence"), deps.clock.epochMs(), log) }));
 }
 
 async function approvalAnswerResultsCreate(exchange: Exchange): Promise<HttpResponse> {
