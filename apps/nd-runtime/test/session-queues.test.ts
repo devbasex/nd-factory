@@ -1003,6 +1003,40 @@ describe("readSessionQueue", () => {
         expect(queue).not.toHaveProperty("omitted");
       });
 
+      describe("送る項目から外れた Issue の、前の止まり（#3595）", () => {
+        // 順番待ちで上限を埋め、最後に並ぶ #900 を外す
+        const CROWD = rows("acme-app", 100, 70, "queued", placed);
+        const readStopped = async (last: object[]) => {
+          const { docker } = subDocker((place, command) => {
+            if (isQueue(command)) return ok({ ...SUB_QUEUE, items: [...CROWD, ...last] });
+            return place === null && !command.some((part) => part.includes("runs-interrupted")) ? ok({ items: [runAt(900, "stopped", 40)] }) : null;
+          });
+          const queue = (await readQueueIn(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore))!;
+          expect(queue.items).toHaveLength(60);
+          expect(queue.items.some(({ name }) => name === "#900")).toBe(false);
+          return { queue, asked: queueFailures(queue, NOW + 3_600_000).filter(({ repo }) => repo === "acme-app").map(({ name }) => name) };
+        };
+
+        it.each([
+          ["待機（順番待ち）", "queued", { position: 71, waits: [{ kind: "slot" }] }],
+          ["着手の条件待ち", "waiting_on", {}],
+          ["先の Issue の完了待ち", "blocked", {}],
+        ])("計画が%sに戻していれば held を付け、会話へ頼む失敗にしない", async (_name, result, over) => {
+          const { queue, asked } = await readStopped(rows("acme-app", 900, 1, result, () => over));
+          expect(queue.runs.find((run) => run.issue === 900)).toMatchObject({ result: "stopped", settled: false, held: true });
+          expect(asked).toEqual([]);
+        });
+
+        it.each([
+          ["計画に無い", []],
+          ["同じ番号の別のリポジトリの Issue だけが計画で待っている", rows("acme-tools", 900, 1, "waiting_on")],
+        ])("%s止まった実行は、held を付けず、今までどおり会話へ頼む", async (_name, last) => {
+          const { queue, asked } = await readStopped(last);
+          expect(queue.runs.find((run) => run.repo === "acme-app" && run.issue === 900)).not.toHaveProperty("held");
+          expect(asked).toEqual(["#900"]);
+        });
+      });
+
       it("送らなかった Issue があるまま並べ替えても、ほかの Issue の順番は変わらない", async () => {
         const plan = numbers(100, 70);
         const sent = namesOf(await readPlanned(MAIN_ITEMS), "acme-app", "queued");

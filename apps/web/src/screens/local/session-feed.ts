@@ -30,7 +30,8 @@ const QUEUE_POLL_MS = 10_000;
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
-type TeamRow = Pick<ListRow<"teams.list">, "team_id" | "name">;
+// my_role は、端末に残した写しには無い
+type TeamRow = Pick<ListRow<"teams.list">, "team_id" | "name"> & { my_role?: string };
 // name は、前の版が端末に残した写しには無い
 type ProjectRow = Pick<ListRow<"projects.list">, "project_id" | "team_id"> & { name?: string };
 // primary は、前の版が端末に残した写しには無い

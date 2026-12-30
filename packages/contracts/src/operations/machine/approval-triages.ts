@@ -3,6 +3,7 @@ import { idOf } from "../../ids.ts";
 import { sha256Hex, uuid } from "../../rows/common.ts";
 import { ANSWER_REASON_MAX, askMaterial, askOption, relayMaterial, VERIFY_STEPS_MAX } from "../../rows/decisions.ts";
 import { failureText } from "../../rows/local.ts";
+import { heldRefusal } from "../../refusal.ts";
 import { ownedBy } from "../marks.ts";
 import { requestIntervalSeconds } from "./shared.ts";
 
@@ -55,6 +56,8 @@ export type TriageRefusal = z.infer<typeof triageRefusal>;
 export const approvalTriageResult = z.discriminatedUnion("result", [
   z.strictObject({ result: z.literal("recorded"), question_id: askMaterial.shape.question_id.nullable() }),
   z.strictObject({ result: z.literal("refused"), status: z.int().min(400).max(499), reason: triageRefusal }),
+  // 依頼を待たせている（リポジトリが未登録など）ので、捌けない。使える機能 approval_refusals を知らせる版にだけ返す（#3493）
+  heldRefusal,
 ]);
 export type ApprovalTriageResult = z.infer<typeof approvalTriageResult>;
 export const approvalTriagesResponse = z.strictObject({ results: z.array(approvalTriageResult).max(APPROVAL_TRIAGES_MAX), request_interval_seconds: requestIntervalSeconds });

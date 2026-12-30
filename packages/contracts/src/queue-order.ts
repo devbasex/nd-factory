@@ -15,6 +15,9 @@ export const byStart = (a: Pick<QueueItem, "position" | "start_position">, b: Pi
 /** 人が動いても空きができても、すぐには始まらない状態（着手の条件・前工程・確かめの残り・続きを待つもの） */
 const HELD_RESULTS: ReadonlySet<string> = new Set(["blocked", "waiting_on", "verifying", "continues"]);
 
+/** 計画が待機（順番待ち）か条件待ちなどに置いている項目か。止まりでなく、待てば進む */
+export const isPlanWaiting = (item: Pick<QueueItem, "kind" | "result">): boolean => isOrderable(item) || HELD_RESULTS.has(item.result);
+
 /** 上限まで絞るときに残す順。0 実行中、1 人の作業・判断・対処を待つものなど、2 順番待ち、3 条件を待つもの、4 終わったもの */
 function keepRank(item: QueueItem): number {
   if (item.result === "running") return 0;
