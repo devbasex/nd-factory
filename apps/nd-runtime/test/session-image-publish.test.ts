@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { publishedImage } from "../scripts/bundle.ts";
-import { buildPublished, type Cli, type FetchText, pruneImages, publishedTag, publishManifest } from "../scripts/session-image.ts";
+import { buildNeeded, buildPublished, type Cli, type FetchText, pruneImages, publishedTag, publishManifest, resolvePublished } from "../scripts/session-image.ts";
 import { parsePublishedImage, readSessionFiles, type SessionFiles, sessionImageTags } from "../src/session-image.ts";
 
 // 反映のパイプラインが版ごとのセッションのイメージを置き、束ねる nd ランタイムに名前を書く（#1263。session-images.md の「置き場から取る」）
@@ -237,6 +237,41 @@ describe("2 つの CPU のイメージをまとめる", () => {
   it("ダイジェストを読めなければ止める", () => {
     const docker: Cli = () => ({ code: 0, stdout: "" });
     expect(() => publishManifest(files, REPOSITORY, docker, fakeAws().aws)).toThrow("ダイジェスト");
+  });
+});
+
+describe("組み立てが要るかと、今あるイメージの名前（#3523）", () => {
+  const stored = (age: number, amd64Age = age): Stored[] => {
+    const tag = publishedTag(files);
+    return [
+      { digest: DIGEST, age: age - 1, tags: [tag], children: ["sha256:a", "sha256:b"] },
+      { digest: "sha256:a", age, tags: [`${tag}-arm64`] },
+      { digest: "sha256:b", age: amd64Age, tags: [`${tag}-amd64`] },
+    ];
+  };
+  const needed = (images: Stored[]) => buildNeeded(files, REPOSITORY, fakeAws(images).aws, NOW);
+
+  it("同じファイルで組み立てたイメージが、どの CPU も置いてから 1 日以内なら、組み立ては要らない", () => {
+    expect(needed(stored(DAY))).toBe(false);
+  });
+
+  it("1 日を過ぎた CPU があるか、ファイルが変わっていれば、組み立てが要る", () => {
+    expect(needed(stored(DAY + 1))).toBe(true);
+    expect(needed(stored(HOUR, DAY + 1))).toBe(true);
+    const before = stored(HOUR);
+    files = { ...files, "kiro.sh": `${files["kiro.sh"]}\n# 変えた` };
+    expect(needed(before)).toBe(true);
+  });
+
+  it("CPU ごとのイメージを置いた後にまとめていなければ、組み立ての段が要り、名前も出さない", () => {
+    const images = stored(HOUR).map((image) => (image.children ? { ...image, age: DAY } : image));
+    expect(needed(images)).toBe(true);
+    expect(() => resolvePublished(files, REPOSITORY, fakeAws(images).aws)).toThrow();
+  });
+
+  it("組み立てを飛ばしたときも、置き場にある前のイメージの名前をダイジェストつきで返す。無ければ止める", () => {
+    expect(resolvePublished(files, REPOSITORY, fakeAws(stored(HOUR)).aws)).toBe(`${REPOSITORY}:${publishedTag(files)}@${DIGEST}`);
+    expect(() => resolvePublished(files, REPOSITORY, fakeAws([]).aws)).toThrow();
   });
 });
 

@@ -4,12 +4,14 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
+import { DEPLOY_INTERVAL_MINUTES, DEPLOY_PATHS } from "@nd-factory/contracts/deploy-batching";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { App, Stack } from "aws-cdk-lib";
 import type { BuildSpec } from "aws-cdk-lib/aws-codebuild";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ASSEMBLY_DIGEST_SHELL } from "../lib/assembly-digest.ts";
+import { deployGateCode } from "../lib/deploy-gate.ts";
 import {
   PipelineStack,
   bundleDeployGuard,
@@ -33,7 +35,7 @@ function build(s: Settings): Built {
   return { stack, template: Template.fromStack(stack) };
 }
 
-type Stage = { Name: string; Actions: Array<Record<string, unknown>>; OnFailure?: unknown };
+type Stage = { Name: string; Actions: Array<Record<string, unknown>>; OnFailure?: unknown; BeforeEntry?: unknown };
 
 function stages(template: Template): Stage[] {
   const p = Object.values(resources(template)).find((r) => r.Type === "AWS::CodePipeline::Pipeline");
@@ -163,16 +165,47 @@ describe("PipelineStack", () => {
     built.template.resourceCountIs("AWS::IAM::ManagedPolicy", 0);
   });
 
-  it("起点のブランチだけを含む push のトリガーを 1 つ持ち、ソースのアクションは変更を検知しない", () => {
+  it("起点のブランチの、反映の要る置き場を変えた push だけのトリガーを 1 つ持ち、ソースのアクションは変更を検知しない", () => {
     const pipeline = Object.values(resources(built.template)).find((r) => r.Type === "AWS::CodePipeline::Pipeline");
     expect(pipeline?.Properties?.Triggers).toEqual([
       {
         ProviderType: "CodeStarSourceConnection",
-        GitConfiguration: { SourceActionName: "Source", Push: [{ Branches: { Includes: ["main"] } }] },
+        GitConfiguration: { SourceActionName: "Source", Push: [{ Branches: { Includes: ["main"] }, FilePaths: { Includes: [...DEPLOY_PATHS] } }] },
       },
     ]);
     const source = stages(built.template)[0]!.Actions[0]! as { Configuration: Record<string, unknown> };
     expect(source.Configuration.DetectChanges).toBe(false);
+  });
+
+  it("まとめの関数は、取る段の次の段の入口だけを開け閉めでき、1 分ごとと、その段が始まったときに動く（#3523）", () => {
+    const all = resources(built.template);
+    const [gateId, gate] = Object.entries(all).find(([, r]) => r.Type === "AWS::Lambda::Function" && r.Properties?.FunctionName === "acme-test-pipeline-gate")!;
+    expect(gate.Properties).toMatchObject({
+      Code: { ZipFile: deployGateCode(DEPLOY_INTERVAL_MINUTES) },
+      Environment: { Variables: { PIPELINE_NAME: "acme-test-pipeline", GATE_STAGE: "Prepare" } },
+    });
+    // インラインのコードの上限
+    expect(deployGateCode(DEPLOY_INTERVAL_MINUTES).length).toBeLessThanOrEqual(4096);
+    const roleId = (gate.Properties?.Role as { "Fn::GetAtt": string[] })["Fn::GetAtt"][0];
+    const statements = Object.values(all)
+      .filter((r) => r.Type === "AWS::IAM::Policy" && JSON.stringify(r.Properties?.Roles).includes(`"${roleId}"`))
+      .flatMap((r) => (r.Properties?.PolicyDocument as { Statement: { Action: string | string[]; Resource: unknown }[] }).Statement)
+      .filter(({ Action }) => [Action].flat().some((a) => a.startsWith("codepipeline:")));
+    expect(statements.map(({ Action }) => Action)).toEqual([
+      ["codepipeline:GetPipelineState", "codepipeline:ListActionExecutions"],
+      ["codepipeline:EnableStageTransition", "codepipeline:DisableStageTransition"],
+    ]);
+    expect(JSON.stringify(statements[1]!.Resource)).toMatch(/"\/Prepare"/);
+    const rules = Object.values(all).filter((r) => r.Type === "AWS::Events::Rule" && JSON.stringify(r.Properties?.Targets).includes(`"${gateId}"`));
+    expect(rules).toHaveLength(2);
+    expect(rules).toContainEqual(expect.objectContaining({ Properties: expect.objectContaining({ ScheduleExpression: "rate(1 minute)" }) }));
+    expect(rules).toContainEqual(
+      expect.objectContaining({
+        Properties: expect.objectContaining({
+          EventPattern: expect.objectContaining({ "detail-type": ["CodePipeline Stage Execution State Change"], detail: { stage: ["Prepare"], state: ["STARTED"] } }),
+        }),
+      }),
+    );
   });
 
   it("パイプラインのスタックの合成は既定の qualifier のまま", () => {
@@ -601,19 +634,19 @@ describe("セッションのイメージの段（#1263）", () => {
   it("置き場が無い設定では段を作らず、準備に置いたイメージを渡さない", () => {
     const plain = build(PIPELINE_SETTINGS);
     expect(stages(plain.template).map((x) => x.Name)).toEqual(["Source", "Prepare", "Deploy"]);
-    expect(stages(plain.template)[1]?.Actions[0]?.Configuration).not.toHaveProperty("EnvironmentVariables");
+    expect(projectBuildSpec(plain.template, "acme-test-prepare")).not.toContain("session-image.ts");
   });
 
-  it("取る段と準備の間に段を置き、arm64 と x86_64 を並べて組み立ててから、2 つをまとめる", () => {
+  it("取る段と準備の間に、組み立てが要るかを見る段と組み立てる段を置き、arm64 と x86_64 を並べて組み立ててから、2 つをまとめる", () => {
     const s = stages(built.template);
-    expect(s.map((x) => x.Name)).toEqual(["Source", "SessionImage", "Prepare", "Deploy", "SessionImagePrune"]);
-    const actions = s[1]!.Actions.map((a) => [a.Name, a.RunOrder, (a.Configuration as { ProjectName: unknown }).ProjectName]);
+    expect(s.map((x) => x.Name)).toEqual(["Source", "SessionImageCheck", "SessionImage", "Prepare", "Deploy", "SessionImagePrune"]);
+    const actions = s[2]!.Actions.map((a) => [a.Name, a.RunOrder, (a.Configuration as { ProjectName: unknown }).ProjectName]);
     expect(actions).toEqual([
       ["Build-arm64", 1, { Ref: expect.stringMatching(/^SessionImageArm64Project/) }],
       ["Build-amd64", 1, { Ref: expect.stringMatching(/^SessionImageAmd64Project/) }],
       ["Publish", 2, { Ref: expect.stringMatching(/^SessionImagePublishProject/) }],
     ]);
-    expect(s[1]!.Actions.every((a) => JSON.stringify(a.InputArtifacts) === JSON.stringify([{ Name: "Source" }]))).toBe(true);
+    expect(s[2]!.Actions.every((a) => JSON.stringify(a.InputArtifacts) === JSON.stringify([{ Name: "Source" }]))).toBe(true);
   });
 
   it("CPU ごとの組み立ては、その CPU の環境で docker を使い、置き場の名前を環境変数で受けて手順のスクリプトを打つ", () => {
@@ -630,14 +663,39 @@ describe("セッションのイメージの段（#1263）", () => {
     }
   });
 
-  it("まとめた名前（ダイジェストで固定）を変数で出し、準備が束ねる nd ランタイムへ渡す", () => {
-    const spec = projectBuildSpec(built.template, "acme-test-image-publish");
-    expect(spec).toContain('SESSION_IMAGE=\\"$(node apps/nd-runtime/scripts/session-image.ts publish \\"$SESSION_IMAGE_REPOSITORY\\")\\"');
-    expect(JSON.parse(spec)).toMatchObject({ env: { "exported-variables": ["SESSION_IMAGE"] } });
-    const s = stages(built.template);
-    expect(s[1]!.Actions.find((a) => a.Name === "Publish")?.Namespace).toBe("SessionImage");
-    const prepare = s[2]!.Actions[0]!.Configuration as { EnvironmentVariables: string };
-    expect(JSON.parse(prepare.EnvironmentVariables)).toEqual([{ name: "ND_SESSION_IMAGE", type: "PLAINTEXT", value: "#{SessionImage.SESSION_IMAGE}" }]);
+  it("準備が、置き場にある今のイメージの名前を自分で読んでから、nd ランタイムを束ねる。段を飛ばしても、前のイメージを指す（#3523）", () => {
+    const spec = JSON.parse(projectBuildSpec(built.template, "acme-test-prepare")) as { env: { "exported-variables": string[] }; phases: { build: { commands: string[] } } };
+    expect(spec.env["exported-variables"]).toContain("ND_SESSION_IMAGE");
+    const { commands } = spec.phases.build;
+    const read = commands.indexOf('ND_SESSION_IMAGE="$(node apps/nd-runtime/scripts/session-image.ts resolve "$SESSION_IMAGE_REPOSITORY")"');
+    expect(read).toBeGreaterThan(-1);
+    expect(commands[read + 1]).toBe("export ND_SESSION_IMAGE");
+    expect(commands.indexOf("npm run build:web")).toBeGreaterThan(read + 1);
+    expect(rolePolicyFor(built.template, "acme-test-prepare")).toContain('"Action":"ecr-public:DescribeImages"');
+  });
+
+  it("組み立てが要ると出たときだけ、組み立てる段と片付ける段に入る。要らなければ段ごと飛ばす（#3523）", () => {
+    const spec = projectBuildSpec(built.template, "acme-test-image-check");
+    expect(JSON.parse(spec)).toMatchObject({ env: { "exported-variables": ["IMAGE_BUILD_NEEDED"] } });
+    expect(spec).toContain('IMAGE_BUILD_NEEDED=\\"$(node apps/nd-runtime/scripts/session-image.ts check \\"$SESSION_IMAGE_REPOSITORY\\")\\"');
+    const conditioned = stages(built.template).filter((x) => x.BeforeEntry !== undefined);
+    expect(conditioned.map((x) => x.Name)).toEqual(["SessionImage", "SessionImagePrune"]);
+    for (const { BeforeEntry } of conditioned)
+      expect(BeforeEntry).toEqual({
+        Conditions: [
+          {
+            Result: "SKIP",
+            Rules: [
+              expect.objectContaining({
+                RuleTypeId: expect.objectContaining({ Provider: "VariableCheck" }),
+                Configuration: { Variable: "#{SessionImageCheck.IMAGE_BUILD_NEEDED}", Value: "true", Operator: "EQ" },
+              }),
+            ],
+          },
+        ],
+      });
+    const gate = Object.values(resources(built.template)).find((r) => r.Properties?.FunctionName === "acme-test-pipeline-gate");
+    expect(gate?.Properties?.Environment).toMatchObject({ Variables: { GATE_STAGE: "SessionImageCheck" } });
   });
 
   it("反映の後の段で、反映した nd ランタイムに書いたイメージの名前を渡して、古いイメージを消す（#2028）", () => {
@@ -645,14 +703,15 @@ describe("セッションのイメージの段（#1263）", () => {
     expect(others).toEqual([]);
     const configuration = prune!.Configuration as { ProjectName: unknown; EnvironmentVariables: string };
     expect(configuration.ProjectName).toEqual({ Ref: expect.stringMatching(/^SessionImagePruneProject/) });
-    expect(JSON.parse(configuration.EnvironmentVariables)).toEqual([{ name: "SESSION_IMAGE", type: "PLAINTEXT", value: "#{SessionImage.SESSION_IMAGE}" }]);
-    expect(projectBuildSpec(built.template, "acme-test-image-prune")).toContain('node apps/nd-runtime/scripts/session-image.ts prune \\"$SESSION_IMAGE_REPOSITORY\\" \\"$SESSION_IMAGE\\"');
+    expect(JSON.parse(configuration.EnvironmentVariables)).toEqual([{ name: "ND_SESSION_IMAGE", type: "PLAINTEXT", value: "#{Prepare.ND_SESSION_IMAGE}" }]);
+    expect(projectBuildSpec(built.template, "acme-test-image-prune")).toContain('node apps/nd-runtime/scripts/session-image.ts prune \\"$SESSION_IMAGE_REPOSITORY\\" \\"$ND_SESSION_IMAGE\\"');
   });
 
   it("古いイメージを消す段だけが、失敗したら 1 回だけ自動でやり直す（#3306）", () => {
     const onFailure = Object.fromEntries(stages(built.template).map((x) => [x.Name, x.OnFailure]));
     expect(onFailure).toEqual({
       Source: undefined,
+      SessionImageCheck: undefined,
       SessionImage: undefined,
       Prepare: undefined,
       Deploy: undefined,

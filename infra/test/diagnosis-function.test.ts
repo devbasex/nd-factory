@@ -58,11 +58,14 @@ describe("診断の関数", () => {
     ]);
   });
 
-  it("確認のロールに増えるのは、診断の関数 1 つを呼ぶ権限だけ", () => {
+  it("確認のロールに増えるのは、診断の関数とまとめの関数（急ぎの反映）を呼ぶ権限だけ", () => {
     const before = build(CHECKED).all;
     const known = statementsOf(before, checkRoleId(before)).map((s) => JSON.stringify(s));
     const added = statementsOf(all, checkRoleId(all)).filter((s) => !known.includes(JSON.stringify(s)));
-    expect(added).toEqual([{ Action: "lambda:InvokeFunction", Effect: "Allow", Resource: { "Fn::GetAtt": [functionId, "Arn"] } }]);
+    expect(added).toEqual([
+      { Action: "lambda:InvokeFunction", Effect: "Allow", Resource: { "Fn::GetAtt": [functionId, "Arn"] } },
+      { Action: "lambda:InvokeFunction", Effect: "Allow", Resource: arn("lambda:us-west-2:123456789012:function:acme-test-pipeline-gate") },
+    ]);
   });
 
   it.each([
